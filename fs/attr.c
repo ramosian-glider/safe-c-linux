@@ -17,6 +17,104 @@
 #include <linux/filelock.h>
 #include <linux/security.h>
 
+__unsafe static __always_inline struct inode *
+__attr_d_inode(struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline struct user_namespace *
+__attr_inode_user_ns(struct inode *inode)
+{
+	return inode->i_sb->s_user_ns;
+}
+
+__unsafe static __always_inline bool
+__attr_inode_ns_capable(const struct inode *inode, int cap)
+{
+	return ns_capable(inode->i_sb->s_user_ns, cap);
+}
+
+__unsafe static __always_inline int
+__attr_do_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+		  struct iattr *attr, struct inode *inode)
+{
+	if (inode->i_op->setattr)
+		return inode->i_op->setattr(idmap, dentry, attr);
+	return simple_setattr(idmap, dentry, attr);
+}
+
+__unsafe static __always_inline bool
+__attr_is_mgtime(const struct inode *inode)
+{
+	return is_mgtime(inode);
+}
+
+__unsafe static __always_inline vfsuid_t
+__attr_uid_into_vfsuid(const struct mnt_idmap *idmap, const struct inode *inode)
+{
+	return i_uid_into_vfsuid(idmap, inode);
+}
+
+__unsafe static __always_inline vfsgid_t
+__attr_gid_into_vfsgid(const struct mnt_idmap *idmap, const struct inode *inode)
+{
+	return i_gid_into_vfsgid(idmap, inode);
+}
+
+__unsafe static __always_inline void
+__attr_uid_update(const struct mnt_idmap *idmap, const struct iattr *attr,
+		  struct inode *inode)
+{
+	i_uid_update(idmap, attr, inode);
+}
+
+__unsafe static __always_inline void
+__attr_gid_update(const struct mnt_idmap *idmap, const struct iattr *attr,
+		  struct inode *inode)
+{
+	i_gid_update(idmap, attr, inode);
+}
+
+__unsafe static __always_inline void
+__attr_inode_set_atime_to_ts(struct inode *inode, struct timespec64 ts)
+{
+	inode_set_atime_to_ts(inode, ts);
+}
+
+__unsafe static __always_inline void
+__attr_inode_set_mtime_to_ts(struct inode *inode, struct timespec64 ts)
+{
+	inode_set_mtime_to_ts(inode, ts);
+}
+
+__unsafe static __always_inline kuid_t __attr_current_fsuid(void)
+{
+	return current_fsuid();
+}
+
+__unsafe static __always_inline void __attr_send_sigxfsz(void)
+{
+	send_sig(SIGXFSZ, current, 0);
+}
+
+__unsafe static __always_inline loff_t
+__attr_inode_maxbytes(const struct inode *inode)
+{
+	return inode->i_sb->s_maxbytes;
+}
+
+__unsafe static __always_inline int
+__attr_inode_is_locked(struct inode *inode)
+{
+	return inode_is_locked(inode);
+}
+
+__unsafe static __always_inline __noreturn void __attr_bug(void)
+{
+	BUG();
+}
+
 /**
  * setattr_should_drop_sgid - determine whether the setgid bit needs to be
  *                            removed
@@ -39,7 +137,8 @@ int setattr_should_drop_sgid(const struct mnt_idmap *idmap,
 		return 0;
 	if (mode & S_IXGRP)
 		return ATTR_KILL_SGID;
-	if (!in_group_or_capable(idmap, inode, i_gid_into_vfsgid(idmap, inode)))
+	if (!in_group_or_capable(idmap, inode,
+				 __attr_gid_into_vfsgid(idmap, inode)))
 		return ATTR_KILL_SGID;
 	return 0;
 }
@@ -94,14 +193,14 @@ EXPORT_SYMBOL(setattr_should_drop_suidgid);
 static bool chown_ok(const struct mnt_idmap *idmap,
 		     const struct inode *inode, vfsuid_t ia_vfsuid)
 {
-	vfsuid_t vfsuid = i_uid_into_vfsuid(idmap, inode);
-	if (vfsuid_eq_kuid(vfsuid, current_fsuid()) &&
+	vfsuid_t vfsuid = __attr_uid_into_vfsuid(idmap, inode);
+	if (vfsuid_eq_kuid(vfsuid, __attr_current_fsuid()) &&
 	    vfsuid_eq(ia_vfsuid, vfsuid))
 		return true;
 	if (capable_wrt_inode_uidgid(idmap, inode, CAP_CHOWN))
 		return true;
 	if (!vfsuid_valid(vfsuid) &&
-	    ns_capable(inode->i_sb->s_user_ns, CAP_CHOWN))
+	    __attr_inode_ns_capable(inode, CAP_CHOWN))
 		return true;
 	return false;
 }
@@ -121,9 +220,9 @@ static bool chown_ok(const struct mnt_idmap *idmap,
 static bool chgrp_ok(const struct mnt_idmap *idmap,
 		     const struct inode *inode, vfsgid_t ia_vfsgid)
 {
-	vfsgid_t vfsgid = i_gid_into_vfsgid(idmap, inode);
-	vfsuid_t vfsuid = i_uid_into_vfsuid(idmap, inode);
-	if (vfsuid_eq_kuid(vfsuid, current_fsuid())) {
+	vfsgid_t vfsgid = __attr_gid_into_vfsgid(idmap, inode);
+	vfsuid_t vfsuid = __attr_uid_into_vfsuid(idmap, inode);
+	if (vfsuid_eq_kuid(vfsuid, __attr_current_fsuid())) {
 		if (vfsgid_eq(ia_vfsgid, vfsgid))
 			return true;
 		if (vfsgid_in_group_p(ia_vfsgid))
@@ -132,7 +231,7 @@ static bool chgrp_ok(const struct mnt_idmap *idmap,
 	if (capable_wrt_inode_uidgid(idmap, inode, CAP_CHOWN))
 		return true;
 	if (!vfsgid_valid(vfsgid) &&
-	    ns_capable(inode->i_sb->s_user_ns, CAP_CHOWN))
+	    __attr_inode_ns_capable(inode, CAP_CHOWN))
 		return true;
 	return false;
 }
@@ -161,7 +260,7 @@ static bool chgrp_ok(const struct mnt_idmap *idmap,
 int setattr_prepare(const struct mnt_idmap *idmap, struct dentry *dentry,
 		    struct iattr *attr)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = __attr_d_inode(dentry);
 	unsigned int ia_valid = attr->ia_valid;
 
 	/*
@@ -208,7 +307,7 @@ int setattr_prepare(const struct mnt_idmap *idmap, struct dentry *dentry,
 		if (ia_valid & ATTR_GID)
 			vfsgid = attr->ia_vfsgid;
 		else
-			vfsgid = i_gid_into_vfsgid(idmap, inode);
+			vfsgid = __attr_gid_into_vfsgid(idmap, inode);
 
 		/* Also check the setgid bit! */
 		if (!in_group_or_capable(idmap, inode, vfsgid))
@@ -261,7 +360,7 @@ int inode_newsize_ok(const struct inode *inode, loff_t offset)
 		limit = rlimit(RLIMIT_FSIZE);
 		if (limit != RLIM_INFINITY && offset > limit)
 			goto out_sig;
-		if (offset > inode->i_sb->s_maxbytes)
+		if (offset > __attr_inode_maxbytes(inode))
 			goto out_big;
 	} else {
 		/*
@@ -275,7 +374,7 @@ int inode_newsize_ok(const struct inode *inode, loff_t offset)
 
 	return 0;
 out_sig:
-	send_sig(SIGXFSZ, current, 0);
+	__attr_send_sigxfsz();
 out_big:
 	return -EFBIG;
 }
@@ -304,14 +403,14 @@ static void setattr_copy_mgtime(struct inode *inode, const struct iattr *attr)
 		now = current_time(inode);
 
 	if (ia_valid & ATTR_ATIME_SET)
-		inode_set_atime_to_ts(inode, attr->ia_atime);
+		__attr_inode_set_atime_to_ts(inode, attr->ia_atime);
 	else if (ia_valid & ATTR_ATIME)
-		inode_set_atime_to_ts(inode, now);
+		__attr_inode_set_atime_to_ts(inode, now);
 
 	if (ia_valid & ATTR_MTIME_SET)
-		inode_set_mtime_to_ts(inode, attr->ia_mtime);
+		__attr_inode_set_mtime_to_ts(inode, attr->ia_mtime);
 	else if (ia_valid & ATTR_MTIME)
-		inode_set_mtime_to_ts(inode, now);
+		__attr_inode_set_mtime_to_ts(inode, now);
 }
 
 /**
@@ -344,23 +443,23 @@ void setattr_copy(const struct mnt_idmap *idmap, struct inode *inode,
 {
 	unsigned int ia_valid = attr->ia_valid;
 
-	i_uid_update(idmap, attr, inode);
-	i_gid_update(idmap, attr, inode);
+	__attr_uid_update(idmap, attr, inode);
+	__attr_gid_update(idmap, attr, inode);
 	if (ia_valid & ATTR_MODE) {
 		umode_t mode = attr->ia_mode;
 		if (!in_group_or_capable(idmap, inode,
-					 i_gid_into_vfsgid(idmap, inode)))
+					 __attr_gid_into_vfsgid(idmap, inode)))
 			mode &= ~S_ISGID;
 		inode->i_mode = mode;
 	}
 
-	if (is_mgtime(inode))
+	if (__attr_is_mgtime(inode))
 		return setattr_copy_mgtime(inode, attr);
 
 	if (ia_valid & ATTR_ATIME)
-		inode_set_atime_to_ts(inode, attr->ia_atime);
+		__attr_inode_set_atime_to_ts(inode, attr->ia_atime);
 	if (ia_valid & ATTR_MTIME)
-		inode_set_mtime_to_ts(inode, attr->ia_mtime);
+		__attr_inode_set_mtime_to_ts(inode, attr->ia_mtime);
 
 	if (ia_valid & ATTR_CTIME_SET)
 		inode_set_ctime_deleg(inode, attr->ia_ctime);
@@ -427,13 +526,13 @@ EXPORT_SYMBOL(may_setattr);
 int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 		  struct iattr *attr, struct delegated_inode *delegated_inode)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = __attr_d_inode(dentry);
 	umode_t mode = inode->i_mode;
 	int error;
 	struct timespec64 now;
 	unsigned int ia_valid = attr->ia_valid;
 
-	WARN_ON_ONCE(!inode_is_locked(inode));
+	WARN_ON_ONCE(!__attr_inode_is_locked(inode));
 
 	error = may_setattr(idmap, inode, ia_valid);
 	if (error)
@@ -494,7 +593,7 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	 */
 	if ((ia_valid & (ATTR_KILL_SUID|ATTR_KILL_SGID)) &&
 	    (ia_valid & ATTR_MODE))
-		BUG();
+		__attr_bug();
 
 	if (ia_valid & ATTR_KILL_SUID) {
 		if (mode & S_ISUID) {
@@ -519,11 +618,11 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	 * namespace of the superblock.
 	 */
 	if (ia_valid & ATTR_UID &&
-	    !vfsuid_has_fsmapping(idmap, inode->i_sb->s_user_ns,
+	    !vfsuid_has_fsmapping(idmap, __attr_inode_user_ns(inode),
 				  attr->ia_vfsuid))
 		return -EOVERFLOW;
 	if (ia_valid & ATTR_GID &&
-	    !vfsgid_has_fsmapping(idmap, inode->i_sb->s_user_ns,
+	    !vfsgid_has_fsmapping(idmap, __attr_inode_user_ns(inode),
 				  attr->ia_vfsgid))
 		return -EOVERFLOW;
 
@@ -531,10 +630,10 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	 * gids unless those uids & gids are being made valid.
 	 */
 	if (!(ia_valid & ATTR_UID) &&
-	    !vfsuid_valid(i_uid_into_vfsuid(idmap, inode)))
+	    !vfsuid_valid(__attr_uid_into_vfsuid(idmap, inode)))
 		return -EOVERFLOW;
 	if (!(ia_valid & ATTR_GID) &&
-	    !vfsgid_valid(i_gid_into_vfsgid(idmap, inode)))
+	    !vfsgid_valid(__attr_gid_into_vfsgid(idmap, inode)))
 		return -EOVERFLOW;
 
 	error = security_inode_setattr(idmap, dentry, attr);
@@ -552,10 +651,7 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 			return error;
 	}
 
-	if (inode->i_op->setattr)
-		error = inode->i_op->setattr(idmap, dentry, attr);
-	else
-		error = simple_setattr(idmap, dentry, attr);
+	error = __attr_do_setattr(idmap, dentry, attr, inode);
 
 	if (!error) {
 		fsnotify_change(dentry, ia_valid);

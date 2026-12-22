@@ -87,8 +87,13 @@ struct keyctl_dh_params {
 };
 
 struct keyctl_kdf_params {
+#ifdef __SAFE_C__
+	char __user *_Unchecked _Nullable hashname;
+	char __user *_Unchecked _Nullable otherinfo;
+#else
 	char __user *hashname;
 	char __user *otherinfo;
+#endif
 	__u32 otherinfolen;
 	__u32 __spare[8];
 };

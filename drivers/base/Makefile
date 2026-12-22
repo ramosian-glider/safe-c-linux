@@ -44,3 +44,7 @@ SAFEC_OWNERSHIP_faux.o := y
 SAFEC_OWNERSHIP_init.o := y
 SAFEC_OWNERSHIP_topology.o := y
 SAFEC_OWNERSHIP_transport_class.o := y
+SAFEC_OWNERSHIP_devtmpfs.o := y
+SAFEC_OWNERSHIP_firmware.o := y
+SAFEC_OWNERSHIP_swnode.o := y
+SAFEC_OWNERSHIP_bus.o := y

@@ -36,25 +36,79 @@ unsigned long sysctl_long_vals[] = { 0, 1, LONG_MAX };
 EXPORT_SYMBOL_GPL(sysctl_long_vals);
 
 #ifdef __SAFE_C__
+__unsafe static inline void *__single __safec_nullable
+sysctl_table_data(const struct ctl_table *table)
+{
+	return table->data;
+}
+
+__unsafe static inline bool
+sysctl_uint_in_range(const struct ctl_table *tbl, uint val)
+{
+	return (!tbl->extra1 || *(const uint *)tbl->extra1 <= val) &&
+	       (!tbl->extra2 || *(const uint *)tbl->extra2 >= val);
+}
+
+__unsafe static inline bool
+sysctl_int_in_range(const struct ctl_table *tbl, int val)
+{
+	return (!tbl->extra1 || *(const int *)tbl->extra1 <= val) &&
+	       (!tbl->extra2 || *(const int *)tbl->extra2 >= val);
+}
+
+__unsafe static inline bool
+sysctl_ulong_in_range(const struct ctl_table *tbl, ulong val)
+{
+	return (!tbl->extra1 || *(const ulong *)tbl->extra1 <= val) &&
+	       (!tbl->extra2 || *(const ulong *)tbl->extra2 >= val);
+}
+
+__unsafe static inline int
+sysctl_dointvec_local(const struct ctl_table *table, int dir, void *buffer,
+		      size_t *lenp, loff_t *ppos, int *val)
+{
+	struct ctl_table tmp = *table;
+
+	tmp.maxlen = sizeof(*val);
+	tmp.data = val;
+	return proc_dointvec(&tmp, dir, buffer, lenp, ppos);
+}
+
+__unsafe static inline int
+sysctl_dou8_range_local(const struct ctl_table *table, int dir, void *buffer,
+			size_t *lenp, loff_t *ppos, unsigned int *val,
+			unsigned int *min, unsigned int *max)
+{
+	struct ctl_table tmp = *table;
+
+	tmp.maxlen = sizeof(*val);
+	tmp.data = val;
+	if (!tmp.extra1)
+		tmp.extra1 = min;
+	if (!tmp.extra2)
+		tmp.extra2 = max;
+	return proc_douintvec_minmax(&tmp, dir, buffer, lenp, ppos);
+}
+
+__unsafe static inline int
+sysctl_static_key_dointvec(const struct ctl_table *table, int dir,
+			   void *buffer, size_t *lenp, loff_t *ppos, int *val)
+{
+	struct ctl_table tmp = {
+		.data   = val,
+		.maxlen = sizeof(*val),
+		.mode   = table->mode,
+		.extra1 = SYSCTL_ZERO,
+		.extra2 = SYSCTL_ONE,
+	};
+
+	return proc_dointvec_minmax(&tmp, dir, buffer, lenp, ppos);
+}
+
 __unsafe static inline char *__bidi_indexable
 sysctl_bidi_ptr(void *p, size_t n)
 {
 	return __unsafe_forge_bidi_indexable(char *, p, n);
-}
-
-__unsafe static inline int sysctl_read_int(const void *p)
-{
-	return *(const int *)__unsafe_forge_single(const int *, p);
-}
-
-__unsafe static inline uint sysctl_read_uint(const void *p)
-{
-	return *(const uint *)__unsafe_forge_single(const uint *, p);
-}
-
-__unsafe static inline ulong sysctl_read_ulong(const void *p)
-{
-	return *(const ulong *)__unsafe_forge_single(const ulong *, p);
 }
 
 __unsafe static inline unsigned long *__single
@@ -248,14 +302,15 @@ int proc_dostring(const struct ctl_table *table, int dir,
 #ifdef __SAFE_C__
 	{
 		size_t buf_sz = *lenp;
+		void *__single __safec_nullable raw_data = sysctl_table_data(table);
 		char *__bidi_indexable data_buf;
 		char *__bidi_indexable user_buf;
 
-		if (!table->data || table->maxlen <= 0 || !buf_sz) {
+		if (!raw_data || table->maxlen <= 0 || !buf_sz) {
 			*lenp = 0;
 			return 0;
 		}
-		data_buf = sysctl_bidi_ptr(table->data, table->maxlen);
+		data_buf = sysctl_bidi_ptr(raw_data, table->maxlen);
 		user_buf = sysctl_bidi_ptr(buffer, buf_sz);
 		return _proc_do_string(data_buf, table->maxlen, dir,
 				       user_buf, lenp, ppos);
@@ -338,9 +393,7 @@ static int strtoul_lenient(const char *cp, size_t *end_off, unsigned int base,
 	size_t prefix_off;
 
 	fixed = _parse_integer_fixup_radix(cp, &base);
-	__unsafe {
-		prefix_off = (unsigned long)fixed - (unsigned long)cp;
-	}
+	prefix_off = (unsigned long)fixed - (unsigned long)cp;
 	rv = _parse_integer(fixed, base, &result);
 	if ((rv & KSTRTOX_OVERFLOW) || (result != (unsigned long)result))
 		return -ERANGE;
@@ -654,10 +707,7 @@ int proc_uint_conv(ulong *u_ptr, uint *k_ptr, int dir,
 		if (ret)
 			return ret;
 #ifdef __SAFE_C__
-		if ((tbl->extra1 &&
-		     sysctl_read_uint(tbl->extra1) > tmp_k) ||
-		    (tbl->extra2 &&
-		     sysctl_read_uint(tbl->extra2) < tmp_k))
+		if (!sysctl_uint_in_range(tbl, tmp_k))
 #else
 		if ((tbl->extra1 &&
 		     *(uint *)tbl->extra1 > tmp_k) ||
@@ -781,8 +831,7 @@ int proc_int_conv(bool *negp, ulong *u_ptr, int *k_ptr, int dir,
 		if (ret)
 			return ret;
 #ifdef __SAFE_C__
-		if ((tbl->extra1 && sysctl_read_int(tbl->extra1) > tmp_k) ||
-		    (tbl->extra2 && sysctl_read_int(tbl->extra2) < tmp_k))
+		if (!sysctl_int_in_range(tbl, tmp_k))
 #else
 		if ((tbl->extra1 && *(int *)tbl->extra1 > tmp_k) ||
 		    (tbl->extra2 && *(int *)tbl->extra2 < tmp_k))
@@ -976,6 +1025,7 @@ static int apply_conv_on_vec(const struct proc_vec_conv *conv,
 	int vec_left, err = 0;
 	size_t buf_left, nr_conv = 0;
 	void *__single __safec_nullable data_base;
+	void *__single data_orig;
 	void *__single __safec_nullable data_stage = NULL;
 	char *__bidi_indexable p;
 	char *__bidi_indexable out;
@@ -983,9 +1033,10 @@ static int apply_conv_on_vec(const struct proc_vec_conv *conv,
 
 	buf_left = buf_nbyte;
 
-	data_base = table->data;
+	data_base = sysctl_table_data(table);
 	if (!data_base)
 		return -EINVAL;
+	data_orig = data_base;
 
 	if (SYSCTL_USER_TO_KERN(conv_dir)) {
 		if (buf_left > PAGE_SIZE - 1)
@@ -1053,7 +1104,8 @@ static int apply_conv_on_vec(const struct proc_vec_conv *conv,
 			goto out_free;
 		}
 		if (!err && data_stage)
-			err = commit_conv_vec(data_type, data_base == data_stage ? table->data : data_base, data_stage, nr_conv);
+			err = commit_conv_vec(data_type, data_orig,
+					      data_stage, nr_conv);
 	} else {
 		if (nr_conv && buf_left && !err)
 			out = proc_put_char(out, &buf_left, '\n');
@@ -1176,8 +1228,13 @@ static int proc_vec(const struct ctl_table *table, int dir, void *buffer,
 		return -EINVAL;
 	}
 
+#ifdef __SAFE_C__
+	if (!sysctl_table_data(table) || !table->maxlen || !*lenp ||
+	    (*ppos && SYSCTL_KERN_TO_USER(dir))) {
+#else
 	if (!table->data || !table->maxlen || !*lenp ||
 	    (*ppos && SYSCTL_KERN_TO_USER(dir))) {
+#endif
 		*lenp = 0;
 		return 0;
 	}
@@ -1261,10 +1318,10 @@ int proc_douintvec_conv(const struct ctl_table *table, int dir, void *buffer,
 int proc_dobool(const struct ctl_table *table, int dir, void *buffer,
 		size_t *lenp, loff_t *ppos)
 {
-	struct ctl_table tmp;
 #ifdef __SAFE_C__
 	bool *__single data;
 #else
+	struct ctl_table tmp;
 	bool *data = table->data;
 #endif
 	int res, val;
@@ -1274,17 +1331,24 @@ int proc_dobool(const struct ctl_table *table, int dir, void *buffer,
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (!table->data)
-		return -EINVAL;
-	data = sysctl_to_bool(table->data);
+	{
+		void *__single __safec_nullable raw_data = sysctl_table_data(table);
+
+		if (!raw_data)
+			return -EINVAL;
+		data = sysctl_to_bool(raw_data);
+	}
 #endif
 
+	val = READ_ONCE(*data);
+#ifdef __SAFE_C__
+	res = sysctl_dointvec_local(table, dir, buffer, lenp, ppos, &val);
+#else
 	tmp = *table;
 	tmp.maxlen = sizeof(val);
 	tmp.data = &val;
-
-	val = READ_ONCE(*data);
 	res = proc_dointvec(&tmp, dir, buffer, lenp, ppos);
+#endif
 	if (res)
 		return res;
 	if (SYSCTL_USER_TO_KERN(dir))
@@ -1411,11 +1475,11 @@ int proc_douintvec_minmax(const struct ctl_table *table, int dir,
 int proc_dou8vec_minmax(const struct ctl_table *table, int dir,
 			void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct ctl_table tmp;
 	unsigned int min = 0, max = 255U, val;
 #ifdef __SAFE_C__
 	u8 *__single data;
 #else
+	struct ctl_table tmp;
 	u8 *data = table->data;
 #endif
 	int res;
@@ -1425,11 +1489,20 @@ int proc_dou8vec_minmax(const struct ctl_table *table, int dir,
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (!table->data)
-		return -EINVAL;
-	data = sysctl_to_u8(table->data);
+	{
+		void *__single __safec_nullable raw_data = sysctl_table_data(table);
+
+		if (!raw_data)
+			return -EINVAL;
+		data = sysctl_to_u8(raw_data);
+	}
 #endif
 
+	val = READ_ONCE(*data);
+#ifdef __SAFE_C__
+	res = sysctl_dou8_range_local(table, dir, buffer, lenp, ppos,
+				      &val, &min, &max);
+#else
 	tmp = *table;
 
 	tmp.maxlen = sizeof(val);
@@ -1439,8 +1512,8 @@ int proc_dou8vec_minmax(const struct ctl_table *table, int dir,
 	if (!tmp.extra2)
 		tmp.extra2 = (unsigned int *) &max;
 
-	val = READ_ONCE(*data);
 	res = proc_douintvec_minmax(&tmp, dir, buffer, lenp, ppos);
+#endif
 	if (res)
 		return res;
 	if (SYSCTL_USER_TO_KERN(dir))
@@ -1483,8 +1556,7 @@ int proc_ulong_conv(ulong *u_ptr, ulong *k_ptr, int dir,
 		if (ret)
 			return ret;
 #ifdef __SAFE_C__
-		if ((tbl->extra1 && sysctl_read_ulong(tbl->extra1) > tmp_k) ||
-		    (tbl->extra2 && sysctl_read_ulong(tbl->extra2) < tmp_k))
+		if (!sysctl_ulong_in_range(tbl, tmp_k))
 #else
 		if ((tbl->extra1 && *(ulong *)tbl->extra1 > tmp_k) ||
 		    (tbl->extra2 && *(ulong *)tbl->extra2 < tmp_k))
@@ -1663,6 +1735,23 @@ __safec_forge_bitmap(unsigned long *__single raw, unsigned long bitmap_len)
 	return __unsafe_forge_bidi_indexable(unsigned long *, raw,
 					     BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
 }
+
+__unsafe static __always_inline unsigned long *_Owned __bidi_indexable __safec_nullable
+sysctl_alloc_bitmap(unsigned long bitmap_len)
+{
+	unsigned long *__single __safec_nullable raw_tmp =
+		bitmap_zalloc(bitmap_len, GFP_KERNEL);
+
+	if (!raw_tmp)
+		return NULL;
+	return __safec_forge_bitmap(raw_tmp, bitmap_len);
+}
+
+__unsafe static __always_inline void
+sysctl_free_bitmap(unsigned long *_Owned __bidi_indexable __safec_nullable b)
+{
+	bitmap_free(b);
+}
 #endif
 
 int proc_do_large_bitmap(const struct ctl_table *table, int dir,
@@ -1672,10 +1761,11 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 	size_t left = *lenp;
 	unsigned long bitmap_len = table->maxlen;
 #ifdef __SAFE_C__
+	void *__single __safec_nullable raw_data = sysctl_table_data(table);
 	unsigned long *__bidi_indexable bitmap = 0;
 	unsigned long *__single __safec_nullable bitmap_raw =
-		table->data ? sysctl_deref_ulong_ptr(table->data) : 0;
-	unsigned long *__bidi_indexable tmp_bitmap = 0;
+		raw_data ? sysctl_deref_ulong_ptr(raw_data) : 0;
+	unsigned long *_Owned __bidi_indexable __safec_nullable tmp_bitmap = 0;
 #else
 	unsigned long *bitmap = *(unsigned long **) table->data;
 	unsigned long *tmp_bitmap = NULL;
@@ -1713,15 +1803,9 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 #endif
 
 #ifdef __SAFE_C__
-		__unsafe {
-			unsigned long *__single __safec_nullable raw_tmp =
-				bitmap_zalloc(bitmap_len, GFP_KERNEL);
-			if (!raw_tmp)
-				return -ENOMEM;
-			tmp_bitmap = __unsafe_forge_bidi_indexable(
-				unsigned long *, raw_tmp,
-				BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
-		}
+		tmp_bitmap = sysctl_alloc_bitmap(bitmap_len);
+		if (!tmp_bitmap)
+			return -ENOMEM;
 #else
 		tmp_bitmap = bitmap_zalloc(bitmap_len, GFP_KERNEL);
 		if (!tmp_bitmap)
@@ -1867,22 +1951,27 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 		*ppos += *lenp;
 	}
 
+#ifdef __SAFE_C__
+	sysctl_free_bitmap(tmp_bitmap);
+#else
 	if (tmp_bitmap)
 		bitmap_free(tmp_bitmap);
+#endif
 	return err;
 }
+
+__unsafe static DEFINE_MUTEX(static_key_mutex);
 
 int proc_do_static_key(const struct ctl_table *table, int dir,
 		       void *buffer, size_t *lenp, loff_t *ppos)
 {
+	int val, ret;
 #ifdef __SAFE_C__
-	struct static_key *__single key = table->data ? sysctl_to_static_key(table->data) : 0;
-	__unsafe static DEFINE_MUTEX(static_key_mutex);
+	void *__single __safec_nullable raw_data = sysctl_table_data(table);
+	struct static_key *__single __safec_nullable key =
+		raw_data ? sysctl_to_static_key(raw_data) : 0;
 #else
 	struct static_key *key = (struct static_key *)table->data;
-	static DEFINE_MUTEX(static_key_mutex);
-#endif
-	int val, ret;
 	struct ctl_table tmp = {
 		.data   = &val,
 		.maxlen = sizeof(val),
@@ -1890,6 +1979,7 @@ int proc_do_static_key(const struct ctl_table *table, int dir,
 		.extra1 = SYSCTL_ZERO,
 		.extra2 = SYSCTL_ONE,
 	};
+#endif
 
 	if (!key)
 		return -EINVAL;
@@ -1899,7 +1989,11 @@ int proc_do_static_key(const struct ctl_table *table, int dir,
 
 	mutex_lock(&static_key_mutex);
 	val = static_key_enabled(key);
+#ifdef __SAFE_C__
+	ret = sysctl_static_key_dointvec(table, dir, buffer, lenp, ppos, &val);
+#else
 	ret = proc_dointvec_minmax(&tmp, dir, buffer, lenp, ppos);
+#endif
 	if (SYSCTL_USER_TO_KERN(dir) && !ret) {
 		if (val)
 			static_key_enable(key);

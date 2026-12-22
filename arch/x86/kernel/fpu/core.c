@@ -55,7 +55,15 @@ DEFINE_PER_CPU(bool, kernel_fpu_allowed);
 /*
  * Track which context is using the FPU on the CPU:
  */
+#ifdef __SAFE_C__
+struct safec_fpu_owner_box {
+	struct fpu *_Unchecked __safec_nullable ptr;
+};
+__unsafe DEFINE_PER_CPU(struct safec_fpu_owner_box, __safec_fpu_fpregs_owner_ctx_box);
+__asm__(".globl fpu_fpregs_owner_ctx\n\t.set fpu_fpregs_owner_ctx, __safec_fpu_fpregs_owner_ctx_box");
+#else
 DEFINE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
+#endif
 
 #ifdef CONFIG_X86_DEBUG_FPU
 struct fpu *x86_task_fpu(struct task_struct *task)
@@ -66,6 +74,133 @@ struct fpu *x86_task_fpu(struct task_struct *task)
 	return (void *)task + sizeof(*task);
 }
 #endif
+
+__unsafe static __always_inline bool fpu_kernel_allowed_read(void)
+{
+	return this_cpu_read(kernel_fpu_allowed);
+}
+
+__unsafe static __always_inline void fpu_kernel_allowed_write(bool val)
+{
+	this_cpu_write(kernel_fpu_allowed, val);
+}
+
+static __always_inline struct fpstate *
+fpu_get_fpstate(const struct fpu *fpu)
+{
+	struct fpstate *fpstate;
+
+	__unsafe { fpstate = fpu->fpstate; }
+	return fpstate;
+}
+
+__unsafe static __always_inline void fpu_fnsave_wait(struct fpu *fpu)
+{
+	asm volatile("fnsave %[fp]; fwait" : [fp] "=m" (fpu->fpstate->regs.fsave));
+}
+
+__unsafe static __always_inline void fpu_fxsave_leak_clear(struct fpstate *fpstate)
+{
+	asm volatile(
+		"fnclex\n\t"
+		"emms\n\t"
+		"fildl %[addr]"	/* set F?P to defined value */
+		: : [addr] "m" (*fpstate));
+}
+
+__unsafe static __always_inline void fpu_fninit_asm(void)
+{
+	asm volatile ("fninit");
+}
+
+__unsafe static __always_inline void fpu_fwait_asm(void)
+{
+	asm volatile("1: fwait\n"
+		     "2:\n"
+		     _ASM_EXTABLE(1b, 2b));
+}
+
+__unsafe static __always_inline bool fpu_test_thread_flag(int flag)
+{
+	return test_thread_flag(flag);
+}
+
+__unsafe static __always_inline void fpu_set_thread_flag(int flag)
+{
+	set_thread_flag(flag);
+}
+
+__unsafe static __always_inline void fpu_clear_thread_flag(int flag)
+{
+	clear_thread_flag(flag);
+}
+
+__unsafe static __always_inline struct fpu *
+fpu_from_task_alloc(struct task_struct *dst)
+{
+	return __unsafe_forge_single(struct fpu *,
+				     (unsigned long)dst + sizeof(*dst));
+}
+
+__unsafe static __always_inline void fpu_begin_update_current(void)
+{
+	if (!(current->flags & (PF_KTHREAD | PF_USER_WORKER)) &&
+	    !test_thread_flag(TIF_NEED_FPU_LOAD))
+		update_fpu_state_and_flag(x86_task_fpu(current), current);
+}
+
+static __always_inline void
+fpu_warn_not_current(const struct fpu *fpu)
+{
+	__unsafe { WARN_ON_FPU(fpu != x86_task_fpu(current)); }
+}
+
+__unsafe static __always_inline void fpu_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline void
+fpu_copy_parent_perms(struct fpu *dst_fpu)
+{
+	if (fpu_state_size_dynamic()) {
+		struct fpu *src_fpu = x86_task_fpu(current->group_leader);
+
+		spin_lock_irq(&current->sighand->siglock);
+		/* Fork also inherits the permissions of the parent */
+		dst_fpu->perm = src_fpu->perm;
+		dst_fpu->guest_perm = src_fpu->guest_perm;
+		spin_unlock_irq(&current->sighand->siglock);
+	}
+}
+
+__unsafe static __always_inline void fpu_drop_if_current(struct fpu *fpu)
+{
+	if (fpu == x86_task_fpu(current)) {
+		/* Ignore delayed exceptions from user space */
+		fpu_fwait_asm();
+		fpregs_deactivate(fpu);
+	}
+}
+
+__unsafe static __always_inline void fpu_flush_current_fpstate(void)
+{
+	fpstate_reset(x86_task_fpu(current));
+}
+
+__unsafe static __always_inline void fpu_warn_if_kthread(void)
+{
+	WARN_ON_ONCE(current->flags & PF_KTHREAD);
+}
+
+__unsafe static __always_inline void fpu_activate_current(void)
+{
+	struct fpu *fpu = x86_task_fpu(current);
+
+	fpregs_activate(fpu);
+	fpu->last_cpu = smp_processor_id();
+	clear_thread_flag(TIF_NEED_FPU_LOAD);
+}
 
 /*
  * Can we use the FPU in kernel mode with the
@@ -87,7 +222,7 @@ bool irq_fpu_usable(void)
 	 *
 	 * The single boolean check below handles both cases:
 	 */
-	if (!this_cpu_read(kernel_fpu_allowed))
+	if (!fpu_kernel_allowed_read())
 		return false;
 
 	/*
@@ -120,7 +255,7 @@ static void update_avx_timestamp(struct fpu *fpu)
 
 #define AVX512_TRACKING_MASK	(XFEATURE_MASK_ZMM_Hi256 | XFEATURE_MASK_Hi16_ZMM)
 
-	if (fpu->fpstate->regs.xsave.header.xfeatures & AVX512_TRACKING_MASK)
+	if (fpu_get_fpstate(fpu)->regs.xsave.header.xfeatures & AVX512_TRACKING_MASK)
 		fpu->avx512_timestamp = jiffies;
 }
 
@@ -141,13 +276,13 @@ static void update_avx_timestamp(struct fpu *fpu)
 void save_fpregs_to_fpstate(struct fpu *fpu)
 {
 	if (likely(use_xsave())) {
-		os_xsave(fpu->fpstate);
+		os_xsave(fpu_get_fpstate(fpu));
 		update_avx_timestamp(fpu);
 		return;
 	}
 
 	if (likely(use_fxsr())) {
-		fxsave(&fpu->fpstate->regs.fxsave);
+		fxsave(&fpu_get_fpstate(fpu)->regs.fxsave);
 		return;
 	}
 
@@ -155,10 +290,8 @@ void save_fpregs_to_fpstate(struct fpu *fpu)
 	 * Legacy FPU register saving, FNSAVE always clears FPU registers,
 	 * so we have to reload them from the memory state.
 	 */
-	__unsafe {
-		asm volatile("fnsave %[fp]; fwait" : [fp] "=m" (fpu->fpstate->regs.fsave));
-	}
-	frstor(&fpu->fpstate->regs.fsave);
+	fpu_fnsave_wait(fpu);
+	frstor(&fpu_get_fpstate(fpu)->regs.fsave);
 }
 
 void restore_fpregs_from_fpstate(struct fpstate *fpstate, u64 mask)
@@ -169,15 +302,8 @@ void restore_fpregs_from_fpstate(struct fpstate *fpstate, u64 mask)
 	 * here by setting it to fixed values.  "m" is a random variable
 	 * that should be in L1.
 	 */
-	if (unlikely(static_cpu_has_bug(X86_BUG_FXSAVE_LEAK))) {
-		__unsafe {
-			asm volatile(
-				"fnclex\n\t"
-				"emms\n\t"
-				"fildl %[addr]"	/* set F?P to defined value */
-				: : [addr] "m" (*fpstate));
-		}
-	}
+	if (unlikely(static_cpu_has_bug(X86_BUG_FXSAVE_LEAK)))
+		fpu_fxsave_leak_clear(fpstate);
 
 	if (use_xsave()) {
 		/*
@@ -391,7 +517,7 @@ EXPORT_SYMBOL_FOR_KVM(fpu_sync_guest_vmexit_xfd_state);
 int fpu_swap_kvm_fpstate(struct fpu_guest *guest_fpu, bool enter_guest)
 {
 	struct fpstate *guest_fps = guest_fpu->fpstate;
-	struct fpu *fpu = x86_task_fpu(current);
+	struct fpu *fpu = x86_task_fpu(fpu_current());
 	struct fpstate *cur_fps = fpu->fpstate;
 
 	fpregs_lock();
@@ -504,29 +630,26 @@ void kernel_fpu_begin_mask(unsigned int kfpu_mask)
 	WARN_ON_FPU(!irq_fpu_usable());
 
 	/* Toggle kernel_fpu_allowed to false: */
-	WARN_ON_FPU(!this_cpu_read(kernel_fpu_allowed));
-	this_cpu_write(kernel_fpu_allowed, false);
+	WARN_ON_FPU(!fpu_kernel_allowed_read());
+	fpu_kernel_allowed_write(false);
 
-	if (!(current->flags & (PF_KTHREAD | PF_USER_WORKER)) &&
-	    !test_thread_flag(TIF_NEED_FPU_LOAD))
-		update_fpu_state_and_flag(x86_task_fpu(current), current);
+	fpu_begin_update_current();
 	__cpu_invalidate_fpregs_state();
 
 	/* Put sane initial values into the control registers. */
 	if (likely(kfpu_mask & KFPU_MXCSR) && boot_cpu_has(X86_FEATURE_XMM))
 		ldmxcsr(MXCSR_DEFAULT);
 
-	if (unlikely(kfpu_mask & KFPU_387)) {
-		__unsafe { asm volatile ("fninit"); }
-	}
+	if (unlikely(kfpu_mask & KFPU_387))
+		fpu_fninit_asm();
 }
 EXPORT_SYMBOL_GPL(kernel_fpu_begin_mask);
 
 void kernel_fpu_end(void)
 {
 	/* Toggle kernel_fpu_allowed back to true: */
-	WARN_ON_FPU(this_cpu_read(kernel_fpu_allowed));
-	this_cpu_write(kernel_fpu_allowed, true);
+	WARN_ON_FPU(fpu_kernel_allowed_read());
+	fpu_kernel_allowed_write(true);
 
 	if (!irqs_disabled())
 		fpregs_unlock();
@@ -539,12 +662,12 @@ EXPORT_SYMBOL_GPL(kernel_fpu_end);
  */
 void fpu_sync_fpstate(struct fpu *fpu)
 {
-	WARN_ON_FPU(fpu != x86_task_fpu(current));
+	fpu_warn_not_current(fpu);
 
 	fpregs_lock();
 	trace_x86_fpu_before_save(fpu);
 
-	if (!test_thread_flag(TIF_NEED_FPU_LOAD))
+	if (!fpu_test_thread_flag(TIF_NEED_FPU_LOAD))
 		save_fpregs_to_fpstate(fpu);
 
 	trace_x86_fpu_after_save(fpu);
@@ -618,11 +741,18 @@ static void __fpstate_reset(struct fpstate *fpstate)
 	fpstate->user_xfeatures	= fpu_user_cfg.default_features;
 }
 
+static __always_inline void fpu_init_default_fpstate(struct fpu *fpu)
+{
+	__unsafe {
+		fpu->fpstate = &fpu->__fpstate;
+		__fpstate_reset(fpu->fpstate);
+	}
+}
+
 void fpstate_reset(struct fpu *fpu)
 {
 	/* Set the fpstate pointer to the default fpstate */
-	fpu->fpstate = &fpu->__fpstate;
-	__fpstate_reset(fpu->fpstate);
+	fpu_init_default_fpstate(fpu);
 
 	/* Initialize the permission related info in fpu */
 	fpu->perm.__state_perm		= fpu_kernel_cfg.default_features;
@@ -640,15 +770,7 @@ void fpstate_reset(struct fpu *fpu)
 
 static inline void fpu_inherit_perms(struct fpu *dst_fpu)
 {
-	if (fpu_state_size_dynamic()) {
-		struct fpu *src_fpu = x86_task_fpu(current->group_leader);
-
-		spin_lock_irq(&current->sighand->siglock);
-		/* Fork also inherits the permissions of the parent */
-		dst_fpu->perm = src_fpu->perm;
-		dst_fpu->guest_perm = src_fpu->guest_perm;
-		spin_unlock_irq(&current->sighand->siglock);
-	}
+	fpu_copy_parent_perms(dst_fpu);
 }
 
 /* A passed ssp of zero will not cause any update */
@@ -661,7 +783,7 @@ static int update_fpu_shstk(struct task_struct *dst, unsigned long ssp)
 	if (!ssp)
 		return 0;
 
-	xstate = get_xsave_addr(&x86_task_fpu(dst)->fpstate->regs.xsave,
+	xstate = get_xsave_addr(&fpu_get_fpstate(x86_task_fpu(dst))->regs.xsave,
 				XFEATURE_CET_USER);
 
 	/*
@@ -689,23 +811,9 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	 * This is safe because task_struct size is a multiple of cacheline size,
 	 * thus x86_task_fpu() will always be cacheline aligned as well.
 	 */
-#ifdef __SAFE_C__
 	struct fpu *dst_fpu;
 
-	__unsafe {
-		dst_fpu = __unsafe_forge_single(struct fpu *,
-						(unsigned long)dst + sizeof(*dst));
-	}
-#else
-	struct fpu *dst_fpu = (void *)dst + sizeof(*dst);
-#endif
-
 	BUILD_BUG_ON(sizeof(*dst) % SMP_CACHE_BYTES != 0);
-
-	/* The new task's FPU state cannot be valid in the hardware. */
-	dst_fpu->last_cpu = -1;
-
-	fpstate_reset(dst_fpu);
 
 	/*
 	 * Enforce reload for user space tasks and prevent kernel threads
@@ -713,13 +821,20 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	 */
 	set_tsk_thread_flag(dst, TIF_NEED_FPU_LOAD);
 
+	dst_fpu = fpu_from_task_alloc(dst);
+
+	/* The new task's FPU state cannot be valid in the hardware. */
+	dst_fpu->last_cpu = -1;
+
+	fpstate_reset(dst_fpu);
+
 	/*
 	 * No FPU state inheritance for kernel threads and IO
 	 * worker threads.
 	 */
 	if (minimal) {
 		/* Clear out the minimal state */
-		memcpy(&dst_fpu->fpstate->regs, &init_fpstate.regs,
+		memcpy(&fpu_get_fpstate(dst_fpu)->regs, &init_fpstate.regs,
 		       init_fpstate_copy_size());
 		return 0;
 	}
@@ -740,7 +855,7 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	 * copying is not valid when current uses non-default states.
 	 */
 	fpregs_lock();
-	if (test_thread_flag(TIF_NEED_FPU_LOAD))
+	if (fpu_test_thread_flag(TIF_NEED_FPU_LOAD))
 		fpregs_restore_userregs();
 	save_fpregs_to_fpstate(dst_fpu);
 	fpregs_unlock();
@@ -752,7 +867,7 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	 * Force it to have its init value:
 	 */
 	if (use_xsave())
-		dst_fpu->fpstate->regs.xsave.header.xfeatures &= ~XFEATURE_MASK_PASID;
+		fpu_get_fpstate(dst_fpu)->regs.xsave.header.xfeatures &= ~XFEATURE_MASK_PASID;
 
 	/*
 	 * Update shadow stack pointer, in case it changed during clone.
@@ -760,7 +875,7 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
 	if (update_fpu_shstk(dst, ssp))
 		return 1;
 
-	trace_x86_fpu_copy_dst(dst_fpu);
+	trace_x86_fpu_copy_dst(fpu_from_task_alloc(dst));
 
 	return 0;
 }
@@ -799,19 +914,11 @@ void fpu__drop(struct task_struct *tsk)
 
 	preempt_disable();
 
-	if (fpu == x86_task_fpu(current)) {
-		/* Ignore delayed exceptions from user space */
-		__unsafe {
-			asm volatile("1: fwait\n"
-				     "2:\n"
-				     _ASM_EXTABLE(1b, 2b));
-		}
-		fpregs_deactivate(fpu);
-	}
+	fpu_drop_if_current(fpu);
 
 	trace_x86_fpu_dropped(fpu);
 
-	preempt_enable();
+	fpu_preempt_enable();
 }
 
 /*
@@ -833,7 +940,7 @@ static inline void restore_fpregs_from_init_fpstate(u64 features_mask)
 /*
  * Reset current->fpu memory state to the init values.
  */
-static void fpu_reset_fpstate_regs(void)
+__unsafe static __always_inline void fpu_reset_current_fpstate(void)
 {
 	struct fpu *fpu = x86_task_fpu(current);
 
@@ -857,6 +964,11 @@ static void fpu_reset_fpstate_regs(void)
 	fpregs_unlock();
 }
 
+static void fpu_reset_fpstate_regs(void)
+{
+	fpu_reset_current_fpstate();
+}
+
 /*
  * Reset current's user FPU states to the init states.  current's
  * supervisor states, if any, are not modified by this function.  The
@@ -864,7 +976,7 @@ static void fpu_reset_fpstate_regs(void)
  */
 void fpu__clear_user_states(struct fpu *fpu)
 {
-	WARN_ON_FPU(fpu != x86_task_fpu(current));
+	fpu_warn_not_current(fpu);
 
 	fpregs_lock();
 
@@ -874,10 +986,10 @@ void fpu__clear_user_states(struct fpu *fpu)
 	 */
 	if (xfeatures_mask_supervisor() &&
 	    !fpregs_state_valid(fpu, smp_processor_id()))
-		os_xrstor_supervisor(fpu->fpstate);
+		os_xrstor_supervisor(fpu_get_fpstate(fpu));
 
 	/* Ensure XFD state is in sync before reloading XSTATE */
-	xfd_update_state(fpu->fpstate);
+	xfd_update_state(fpu_get_fpstate(fpu));
 
 	/* Reset user states in registers. */
 	restore_fpregs_from_init_fpstate(XFEATURE_MASK_USER_RESTORE);
@@ -895,7 +1007,7 @@ void fpu__clear_user_states(struct fpu *fpu)
 
 void fpu_flush_thread(void)
 {
-	fpstate_reset(x86_task_fpu(current));
+	fpu_flush_current_fpstate();
 	fpu_reset_fpstate_regs();
 }
 /*
@@ -915,13 +1027,13 @@ void fpregs_lock_and_load(void)
 	 * Warn about it.
 	 */
 	WARN_ON_ONCE(!irq_fpu_usable());
-	WARN_ON_ONCE(current->flags & PF_KTHREAD);
+	fpu_warn_if_kthread();
 
 	fpregs_lock();
 
 	fpregs_assert_state_consistent();
 
-	if (test_thread_flag(TIF_NEED_FPU_LOAD))
+	if (fpu_test_thread_flag(TIF_NEED_FPU_LOAD))
 		fpregs_restore_userregs();
 }
 
@@ -933,9 +1045,9 @@ void fpregs_lock_and_load(void)
  */
 void fpregs_assert_state_consistent(void)
 {
-	struct fpu *fpu = x86_task_fpu(current);
+	struct fpu *fpu = x86_task_fpu(fpu_current());
 
-	if (test_thread_flag(TIF_NEED_FPU_LOAD))
+	if (fpu_test_thread_flag(TIF_NEED_FPU_LOAD))
 		return;
 
 	WARN_ON_FPU(!fpregs_state_valid(fpu, smp_processor_id()));
@@ -945,11 +1057,7 @@ EXPORT_SYMBOL_FOR_KVM(fpregs_assert_state_consistent);
 
 void fpregs_mark_activate(void)
 {
-	struct fpu *fpu = x86_task_fpu(current);
-
-	fpregs_activate(fpu);
-	fpu->last_cpu = smp_processor_id();
-	clear_thread_flag(TIF_NEED_FPU_LOAD);
+	fpu_activate_current();
 }
 
 /*
@@ -973,11 +1081,11 @@ int fpu__exception_code(struct fpu *fpu, int trap_nr)
 		 * fully reproduce the context of the exception.
 		 */
 		if (boot_cpu_has(X86_FEATURE_FXSR)) {
-			cwd = fpu->fpstate->regs.fxsave.cwd;
-			swd = fpu->fpstate->regs.fxsave.swd;
+			cwd = fpu_get_fpstate(fpu)->regs.fxsave.cwd;
+			swd = fpu_get_fpstate(fpu)->regs.fxsave.swd;
 		} else {
-			cwd = (unsigned short)fpu->fpstate->regs.fsave.cwd;
-			swd = (unsigned short)fpu->fpstate->regs.fsave.swd;
+			cwd = (unsigned short)fpu_get_fpstate(fpu)->regs.fsave.cwd;
+			swd = (unsigned short)fpu_get_fpstate(fpu)->regs.fsave.swd;
 		}
 
 		err = swd & ~cwd;
@@ -991,7 +1099,7 @@ int fpu__exception_code(struct fpu *fpu, int trap_nr)
 		unsigned short mxcsr = MXCSR_DEFAULT;
 
 		if (boot_cpu_has(X86_FEATURE_XMM))
-			mxcsr = fpu->fpstate->regs.fxsave.mxcsr;
+			mxcsr = fpu_get_fpstate(fpu)->regs.fxsave.mxcsr;
 
 		err = ~(mxcsr >> 7) & mxcsr;
 	}

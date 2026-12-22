@@ -15,8 +15,8 @@ struct swap_iocb {
 };
 
 struct swap_io_ctx {
-	struct swap_iocb	*sio;
-	struct swap_info_struct	*sis;
+	struct swap_iocb	*_Unchecked __safec_nullable sio;
+	struct swap_info_struct	*_Unchecked __safec_nullable sis;
 };
 
 /*

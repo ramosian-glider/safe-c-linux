@@ -130,10 +130,10 @@ unsigned char *font_data_rotate(font_data_t *fd, unsigned int width, unsigned in
 
 struct font_desc {
     int idx;
-    const char *name;
+    const char *_Static name;
     unsigned int width, height;
     unsigned int charcount;
-    font_data_t *data;
+    font_data_t *_Static data;
     int pref;
 };
 

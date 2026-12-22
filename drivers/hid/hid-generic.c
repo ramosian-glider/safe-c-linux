@@ -23,14 +23,27 @@
 
 __unsafe static struct hid_driver hid_generic;
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct hid_driver *
+hid_generic_to_driver(struct device_driver *drv)
+{
+	return to_hid_driver(drv);
+}
+
+__unsafe static __always_inline struct hid_device *__single
+hid_generic_hdev(void *data)
+{
+	return data;
+}
+#endif
+
 static int __check_hid_generic(struct device_driver *drv, void *data)
 {
-	struct hid_driver *hdrv = to_hid_driver(drv);
 #ifdef __SAFE_C__
-	struct hid_device *__single hdev;
-
-	__unsafe { hdev = data; }
+	struct hid_driver *hdrv = hid_generic_to_driver(drv);
+	struct hid_device *__single hdev = hid_generic_hdev(data);
 #else
+	struct hid_driver *hdrv = to_hid_driver(drv);
 	struct hid_device *hdev = data;
 #endif
 
@@ -39,6 +52,14 @@ static int __check_hid_generic(struct device_driver *drv, void *data)
 
 	return hid_match_device(hdev, hdrv) != NULL;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+hid_generic_has_other_drv(struct hid_device *hdev)
+{
+	return bus_for_each_drv(&hid_bus_type, NULL, hdev, __check_hid_generic);
+}
+#endif
 
 static bool hid_generic_match(struct hid_device *hdev,
 			      bool ignore_special_driver)
@@ -56,10 +77,13 @@ static bool hid_generic_match(struct hid_device *hdev,
 	 * If any other driver wants the device, leave the device to this other
 	 * driver.
 	 */
-	__unsafe {
-		if (bus_for_each_drv(&hid_bus_type, NULL, hdev, __check_hid_generic))
-			return false;
-	}
+#ifdef __SAFE_C__
+	if (hid_generic_has_other_drv(hdev))
+		return false;
+#else
+	if (bus_for_each_drv(&hid_bus_type, NULL, hdev, __check_hid_generic))
+		return false;
+#endif
 
 	return true;
 }

@@ -22,11 +22,30 @@
 
 struct cma;
 
-extern unsigned long totalcma_pages;
+__unsafe extern unsigned long totalcma_pages;
 extern phys_addr_t cma_get_base(const struct cma *cma);
 extern unsigned long cma_get_size(const struct cma *cma);
 extern const char *cma_get_name(const struct cma *cma);
 
+/* cma_declare_contiguous_nid, cma_declare_contiguous, cma_declare_contiguous_multi, and cma_init_reserved_mem moved below under safe_c legacy mode. */
+extern struct page *cma_alloc(struct cma *cma, unsigned long count, unsigned int align,
+			      bool no_warn);
+extern bool cma_release(struct cma *cma, const struct page *pages, unsigned long count);
+
+struct page *cma_alloc_frozen(struct cma *cma, unsigned long count,
+		unsigned int align, bool no_warn);
+struct page *cma_alloc_frozen_compound(struct cma *cma, unsigned int order);
+bool cma_release_frozen(struct cma *cma, const struct page *pages,
+		unsigned long count);
+
+extern int cma_for_each_area(int (*it)(struct cma *cma, void *data), void *data);
+extern bool cma_intersects(struct cma *cma, unsigned long start, unsigned long end);
+
+extern void cma_reserve_pages_on_error(struct cma *cma);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 extern int __init cma_declare_contiguous_nid(phys_addr_t base,
 			phys_addr_t size, phys_addr_t limit,
 			phys_addr_t alignment, unsigned int order_per_bit,
@@ -47,18 +66,4 @@ extern int cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 					unsigned int order_per_bit,
 					const char *name,
 					struct cma **res_cma);
-extern struct page *cma_alloc(struct cma *cma, unsigned long count, unsigned int align,
-			      bool no_warn);
-extern bool cma_release(struct cma *cma, const struct page *pages, unsigned long count);
-
-struct page *cma_alloc_frozen(struct cma *cma, unsigned long count,
-		unsigned int align, bool no_warn);
-struct page *cma_alloc_frozen_compound(struct cma *cma, unsigned int order);
-bool cma_release_frozen(struct cma *cma, const struct page *pages,
-		unsigned long count);
-
-extern int cma_for_each_area(int (*it)(struct cma *cma, void *data), void *data);
-extern bool cma_intersects(struct cma *cma, unsigned long start, unsigned long end);
-
-extern void cma_reserve_pages_on_error(struct cma *cma);
 #endif

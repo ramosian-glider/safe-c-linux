@@ -6,17 +6,24 @@
 #include <linux/blkdev.h>
 #include "internal.h"
 
+__unsafe static __always_inline loff_t devinfo_pos(const void *v)
+{
+	return *(const loff_t *)v;
+}
+
+__unsafe static __always_inline void *_Static devinfo_pos_void(loff_t *pos)
+{
+	return pos;
+}
+
+static __always_inline void *_Static devinfo_null_void(void)
+{
+	__unsafe { return NULL; }
+}
+
 static int devinfo_show(struct seq_file *f, void *v)
 {
-#ifdef __SAFE_C__
-	int i;
-
-	__unsafe {
-		i = *(loff_t *) v;
-	}
-#else
-	int i = *(loff_t *) v;
-#endif
+	int i = devinfo_pos(v);
 
 	if (i < CHRDEV_MAJOR_MAX) {
 		if (i == 0)
@@ -37,21 +44,16 @@ static int devinfo_show(struct seq_file *f, void *v)
 static void *devinfo_start(struct seq_file *f, loff_t *pos)
 {
 	if (*pos < (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX))
-		return pos;
-	__unsafe {
-		return NULL;
-	}
+		return devinfo_pos_void(pos);
+	return devinfo_null_void();
 }
 
 static void *devinfo_next(struct seq_file *f, void *v, loff_t *pos)
 {
 	(*pos)++;
-	if (*pos >= (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX)) {
-		__unsafe {
-			return NULL;
-		}
-	}
-	return pos;
+	if (*pos >= (BLKDEV_MAJOR_MAX + CHRDEV_MAJOR_MAX))
+		return devinfo_null_void();
+	return devinfo_pos_void(pos);
 }
 
 static void devinfo_stop(struct seq_file *f, void *v)
@@ -66,14 +68,18 @@ static const struct seq_operations devinfo_ops = {
 	.show  = devinfo_show
 };
 
+__unsafe static __always_inline void
+devices_pde_make_permanent(struct proc_dir_entry *pde)
+{
+	pde_make_permanent(pde);
+}
+
 static int __init proc_devices_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	__unsafe {
-		pde = proc_create_seq("devices", 0, NULL, &devinfo_ops);
-	}
-	pde_make_permanent(pde);
+	pde = proc_create_seq("devices", 0, NULL, &devinfo_ops);
+	devices_pde_make_permanent(pde);
 	return 0;
 }
 fs_initcall(proc_devices_init);

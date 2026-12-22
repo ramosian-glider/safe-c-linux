@@ -98,6 +98,192 @@
 #ifndef GET_FPEXC_CTL
 # define GET_FPEXC_CTL(a, b)	(-EINVAL)
 #endif
+
+struct pids_box {
+	struct pid *_Unchecked entries[PIDTYPE_MAX];
+};
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __user *_Static sys_uptr(unsigned long addr)
+{
+	return __unsafe_forge_single(void __user *, addr);
+}
+
+__unsafe static __always_inline const void __user *_Static sys_cuptr(unsigned long addr)
+{
+	return __unsafe_forge_single(const void __user *, addr);
+}
+
+__unsafe static __always_inline const char __user *_Static __null_terminated
+sys_ucstr(unsigned long addr)
+{
+	return __unsafe_forge_null_terminated(const char __user *, addr);
+}
+
+__unsafe static __always_inline char __user *_Static sys_uchar_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(char __user *, addr);
+}
+
+__unsafe static __always_inline int __user *_Static sys_uint_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(int __user *, addr);
+}
+
+__unsafe static __always_inline unsigned long __user *_Static sys_uulong_ptr(unsigned long addr)
+{
+	return __unsafe_forge_single(unsigned long __user *, addr);
+}
+
+__unsafe static __always_inline int sys_put_user_uint(unsigned int val, unsigned int __user *p)
+{
+	return put_user(val, p);
+}
+
+__unsafe static __always_inline int sys_task_tgid_vnr_current(void)
+{
+	return task_tgid_vnr(current);
+}
+
+__unsafe static __always_inline int sys_task_pid_vnr_current(void)
+{
+	return task_pid_vnr(current);
+}
+
+__unsafe static __always_inline int sys_getppid_rcu(void)
+{
+	int pid;
+
+	rcu_read_lock();
+	pid = task_tgid_vnr(rcu_dereference(current->real_parent));
+	rcu_read_unlock();
+	return pid;
+}
+
+__unsafe static __always_inline uid_t sys_current_uid(void)
+{
+	return from_kuid_munged(current_user_ns(), current_uid());
+}
+
+__unsafe static __always_inline uid_t sys_current_euid(void)
+{
+	return from_kuid_munged(current_user_ns(), current_euid());
+}
+
+__unsafe static __always_inline gid_t sys_current_gid(void)
+{
+	return from_kgid_munged(current_user_ns(), current_gid());
+}
+
+__unsafe static __always_inline gid_t sys_current_egid(void)
+{
+	return from_kgid_munged(current_user_ns(), current_egid());
+}
+
+__unsafe static __always_inline unsigned int sys_current_personality(void)
+{
+	return current->personality;
+}
+
+__unsafe static __always_inline void sys_copy_new_utsname(struct new_utsname *dst)
+{
+	memcpy(dst, utsname(), sizeof(*dst));
+}
+
+__unsafe static __always_inline bool sys_uts_ns_capable(void)
+{
+	return ns_capable(current->nsproxy->uts_ns->user_ns, CAP_SYS_ADMIN);
+}
+
+__unsafe static __always_inline void sys_write_nodename(const char *__counted_by(len) src, int len)
+{
+	struct new_utsname *u = utsname();
+
+	memcpy(u->nodename, src, len);
+	memset(u->nodename + len, 0, sizeof(u->nodename) - len);
+}
+
+__unsafe static __always_inline void sys_write_domainname(const char *__counted_by(len) src, int len)
+{
+	struct new_utsname *u = utsname();
+
+	memcpy(u->domainname, src, len);
+	memset(u->domainname + len, 0, sizeof(u->domainname) - len);
+}
+
+__unsafe static __always_inline unsigned int sys_rlimit_index_nospec(unsigned int resource)
+{
+	return array_index_nospec(resource, RLIM_NLIMITS);
+}
+
+__unsafe static __always_inline int sys_swap_umask(int mask)
+{
+	return xchg(&current->fs->umask, mask & S_IRWXUGO);
+}
+
+__unsafe static __always_inline int sys_prctl_set_exe_fd(struct mm_struct *mm, struct fd exe)
+{
+	struct inode *inode = file_inode(fd_file(exe));
+	int err;
+
+	if (!S_ISREG(inode->i_mode) || path_noexec(&fd_file(exe)->f_path))
+		return -EACCES;
+
+	err = file_permission(fd_file(exe), MAY_EXEC);
+	if (err)
+		return err;
+
+	return replace_mm_exe_file(mm, fd_file(exe));
+}
+
+__unsafe static __always_inline unsigned long sys_task_size(void)
+{
+	return TASK_SIZE;
+}
+
+__unsafe static __always_inline struct rlimit sys_get_current_rlimit(unsigned int resource)
+{
+	struct rlimit x;
+
+	task_lock(current->group_leader);
+	x = current->signal->rlim[resource];
+	task_unlock(current->group_leader);
+	return x;
+}
+
+__unsafe static __always_inline size_t sys_fmt_uname26(char *__sized_by(cap) dst,
+						       size_t cap, size_t sz,
+						       unsigned int v,
+						       const char *__null_terminated rest)
+{
+	return scnprintf(dst, sz, "2.6.%u%s", v, rest);
+}
+
+__unsafe static __always_inline void sys_update_mm_auxv(struct mm_struct *mm,
+							  const unsigned long *__sized_by(sz) src,
+							  size_t sz)
+{
+	task_lock(current);
+	memcpy(mm->saved_auxv, src, sz);
+	task_unlock(current);
+}
+#else
+#define sys_uptr(addr) ((void __user *)(addr))
+#define sys_cuptr(addr) ((const void __user *)(addr))
+#define sys_ucstr(addr) ((const char __user *)(addr))
+#define sys_uchar_ptr(addr) ((char __user *)(addr))
+#define sys_uint_ptr(addr) ((int __user *)(addr))
+#define sys_uint_pptr(addr) ((int __user * __user *)(addr))
+#define sys_uulong_ptr(addr) ((unsigned long __user *)(addr))
+#define sys_put_user_uint(val, p) put_user((val), (p))
+#define sys_task_tgid_vnr_current() task_tgid_vnr(current)
+#define sys_task_pid_vnr_current() task_pid_vnr(current)
+#define sys_current_personality() (current->personality)
+#define sys_uts_ns_capable() ns_capable(current->nsproxy->uts_ns->user_ns, CAP_SYS_ADMIN)
+#define sys_rlimit_index_nospec(resource) array_index_nospec((resource), RLIM_NLIMITS)
+#define sys_swap_umask(mask) xchg(&current->fs->umask, (mask) & S_IRWXUGO)
+#define sys_task_size() TASK_SIZE
+#endif
 #ifndef GET_ENDIAN
 # define GET_ENDIAN(a, b)	(-EINVAL)
 #endif
@@ -216,7 +402,7 @@ postcore_initcall(init_overflow_sysctl);
  *
  * Called with rcu_read_lock, creds are safe
  */
-static bool set_one_prio_perm(struct task_struct *p)
+__unsafe static bool set_one_prio_perm(struct task_struct *p)
 {
 	const struct cred *cred = current_cred(), *pcred = __task_cred(p);
 
@@ -256,24 +442,14 @@ out:
 	return error;
 }
 
-SYSCALL_DEFINE3(setpriority, int, which, int, who, int, niceval)
+__unsafe static int do_setpriority(int which, int who, int niceval)
 {
 	struct task_struct *g, *p;
 	struct user_struct *user;
 	const struct cred *cred = current_cred();
-	int error = -EINVAL;
+	int error = -ESRCH;
 	struct pid *pgrp;
 	kuid_t uid;
-
-	if (which > PRIO_USER || which < PRIO_PROCESS)
-		goto out;
-
-	/* normalize: avoid signed division (rounding problems) */
-	error = -ESRCH;
-	if (niceval < MIN_NICE)
-		niceval = MIN_NICE;
-	if (niceval > MAX_NICE)
-		niceval = MAX_NICE;
 
 	rcu_read_lock();
 	switch (which) {
@@ -316,8 +492,21 @@ SYSCALL_DEFINE3(setpriority, int, which, int, who, int, niceval)
 	}
 out_unlock:
 	rcu_read_unlock();
-out:
 	return error;
+}
+
+SYSCALL_DEFINE3(setpriority, int, which, int, who, int, niceval)
+{
+	if (which > PRIO_USER || which < PRIO_PROCESS)
+		return -EINVAL;
+
+	/* normalize: avoid signed division (rounding problems) */
+	if (niceval < MIN_NICE)
+		niceval = MIN_NICE;
+	if (niceval > MAX_NICE)
+		niceval = MAX_NICE;
+
+	return do_setpriority(which, who, niceval);
 }
 
 /*
@@ -326,7 +515,7 @@ out:
  * has been offset by 20 (ie it returns 40..1 instead of -20..19)
  * to stay compatible.
  */
-SYSCALL_DEFINE2(getpriority, int, which, int, who)
+__unsafe static long do_getpriority(int which, int who)
 {
 	struct task_struct *g, *p;
 	struct user_struct *user;
@@ -334,9 +523,6 @@ SYSCALL_DEFINE2(getpriority, int, which, int, who)
 	long niceval, retval = -ESRCH;
 	struct pid *pgrp;
 	kuid_t uid;
-
-	if (which > PRIO_USER || which < PRIO_PROCESS)
-		return -EINVAL;
 
 	rcu_read_lock();
 	switch (which) {
@@ -389,6 +575,14 @@ out_unlock:
 	rcu_read_unlock();
 
 	return retval;
+}
+
+SYSCALL_DEFINE2(getpriority, int, which, int, who)
+{
+	if (which > PRIO_USER || which < PRIO_PROCESS)
+		return -EINVAL;
+
+	return do_getpriority(which, who);
 }
 
 /*
@@ -998,13 +1192,13 @@ SYSCALL_DEFINE1(setfsgid, gid_t, gid)
  */
 SYSCALL_DEFINE0(getpid)
 {
-	return task_tgid_vnr(current);
+	return sys_task_tgid_vnr_current();
 }
 
 /* Thread ID - the internal kernel "pid" */
 SYSCALL_DEFINE0(gettid)
 {
-	return task_pid_vnr(current);
+	return sys_task_pid_vnr_current();
 }
 
 /*
@@ -1015,6 +1209,9 @@ SYSCALL_DEFINE0(gettid)
  */
 SYSCALL_DEFINE0(getppid)
 {
+#ifdef __SAFE_C__
+	return sys_getppid_rcu();
+#else
 	int pid;
 
 	rcu_read_lock();
@@ -1022,33 +1219,50 @@ SYSCALL_DEFINE0(getppid)
 	rcu_read_unlock();
 
 	return pid;
+#endif
 }
 
 SYSCALL_DEFINE0(getuid)
 {
 	/* Only we change this so SMP safe */
+#ifdef __SAFE_C__
+	return sys_current_uid();
+#else
 	return from_kuid_munged(current_user_ns(), current_uid());
+#endif
 }
 
 SYSCALL_DEFINE0(geteuid)
 {
 	/* Only we change this so SMP safe */
+#ifdef __SAFE_C__
+	return sys_current_euid();
+#else
 	return from_kuid_munged(current_user_ns(), current_euid());
+#endif
 }
 
 SYSCALL_DEFINE0(getgid)
 {
 	/* Only we change this so SMP safe */
+#ifdef __SAFE_C__
+	return sys_current_gid();
+#else
 	return from_kgid_munged(current_user_ns(), current_gid());
+#endif
 }
 
 SYSCALL_DEFINE0(getegid)
 {
 	/* Only we change this so SMP safe */
+#ifdef __SAFE_C__
+	return sys_current_egid();
+#else
 	return from_kgid_munged(current_user_ns(), current_egid());
+#endif
 }
 
-static void do_sys_times(struct tms *tms)
+__unsafe static void do_sys_times(struct tms *tms)
 {
 	u64 tgutime, tgstime, cutime, cstime;
 
@@ -1114,11 +1328,11 @@ COMPAT_SYSCALL_DEFINE1(times, struct compat_tms __user *, tbuf)
  *
  * !PF_FORKNOEXEC check to conform completely to POSIX.
  */
-SYSCALL_DEFINE2(setpgid, pid_t, pid, pid_t, pgid)
+__unsafe static int do_setpgid(pid_t pid, pid_t pgid)
 {
 	struct task_struct *p;
 	struct task_struct *group_leader = current->group_leader;
-	struct pid *pids[PIDTYPE_MAX] = { 0 };
+	struct pids_box pids = { 0 };
 	struct pid *pgrp;
 	int err;
 
@@ -1176,18 +1390,23 @@ SYSCALL_DEFINE2(setpgid, pid_t, pid, pid_t, pgid)
 		goto out;
 
 	if (pgrp && task_pgrp(p) != pgrp)
-		change_pid(pids, p, PIDTYPE_PGID, pgrp);
+		change_pid(pids.entries, p, PIDTYPE_PGID, pgrp);
 
 	err = 0;
 out:
 	/* All paths lead to here, thus we are safe. -DaveM */
 	write_unlock_irq(&tasklist_lock);
 	rcu_read_unlock();
-	free_pids(pids);
+	free_pids(pids.entries);
 	return err;
 }
 
-static int do_getpgid(pid_t pid)
+SYSCALL_DEFINE2(setpgid, pid_t, pid, pid_t, pgid)
+{
+	return do_setpgid(pid, pgid);
+}
+
+__unsafe static int do_getpgid(pid_t pid)
 {
 	struct task_struct *p;
 	struct pid *grp;
@@ -1232,7 +1451,7 @@ SYSCALL_DEFINE0(getpgrp)
 
 #endif
 
-SYSCALL_DEFINE1(getsid, pid_t, pid)
+__unsafe static int do_getsid(pid_t pid)
 {
 	struct task_struct *p;
 	struct pid *sid;
@@ -1263,28 +1482,23 @@ out:
 	return retval;
 }
 
-struct pids_box {
-	struct pid *_Unchecked entries[PIDTYPE_MAX];
-};
+SYSCALL_DEFINE1(getsid, pid_t, pid)
+{
+	return do_getsid(pid);
+}
 
-static void set_special_pids(struct pids_box *pids, struct pid *pid)
+__unsafe static void set_special_pids(struct pids_box *pids, struct pid *pid)
 {
 	struct task_struct *curr = current->group_leader;
 
-	if (task_session(curr) != pid) {
-		__unsafe {
-			change_pid(pids->entries, curr, PIDTYPE_SID, pid);
-		}
-	}
+	if (task_session(curr) != pid)
+		change_pid(pids->entries, curr, PIDTYPE_SID, pid);
 
-	if (task_pgrp(curr) != pid) {
-		__unsafe {
-			change_pid(pids->entries, curr, PIDTYPE_PGID, pid);
-		}
-	}
+	if (task_pgrp(curr) != pid)
+		change_pid(pids->entries, curr, PIDTYPE_PGID, pid);
 }
 
-int ksys_setsid(void)
+__unsafe int ksys_setsid(void)
 {
 	struct task_struct *group_leader = current->group_leader;
 	struct pid *sid = task_pid(group_leader);
@@ -1311,9 +1525,7 @@ int ksys_setsid(void)
 	err = session;
 out:
 	write_unlock_irq(&tasklist_lock);
-	__unsafe {
-		free_pids(pids.entries);
-	}
+	free_pids(pids.entries);
 	if (err > 0) {
 		proc_sid_connector(group_leader);
 		sched_autogroup_create_attach(group_leader);
@@ -1329,10 +1541,17 @@ SYSCALL_DEFINE0(setsid)
 DECLARE_RWSEM(uts_sem);
 
 #ifdef COMPAT_UTS_MACHINE
+#ifdef __SAFE_C__
+#define override_architecture(name) \
+	(personality(sys_current_personality()) == PER_LINUX32 && \
+	 copy_to_user(name->machine, COMPAT_UTS_MACHINE, \
+		      sizeof(COMPAT_UTS_MACHINE)))
+#else
 #define override_architecture(name) \
 	(personality(current->personality) == PER_LINUX32 && \
 	 copy_to_user(name->machine, COMPAT_UTS_MACHINE, \
 		      sizeof(COMPAT_UTS_MACHINE)))
+#endif
 #else
 #define override_architecture(name)	0
 #endif
@@ -1347,7 +1566,7 @@ static int override_release(char __user *release, size_t len)
 {
 	int ret = 0;
 
-	if (current->personality & UNAME26) {
+	if (sys_current_personality() & UNAME26) {
 		const char *__null_terminated rest = UTS_RELEASE;
 		char buf[65] = { 0 };
 		int ndots = 0;
@@ -1363,7 +1582,11 @@ static int override_release(char __user *release, size_t len)
 		}
 		v = LINUX_VERSION_PATCHLEVEL + 60;
 		copy = clamp_t(size_t, len, 1, sizeof(buf));
+#ifdef __SAFE_C__
+		copy = sys_fmt_uname26(buf, sizeof(buf), copy, v, rest);
+#else
 		copy = scnprintf(buf, copy, "2.6.%u%s", v, rest);
+#endif
 		ret = copy_to_user(release, buf, copy + 1);
 	}
 	return ret;
@@ -1374,7 +1597,11 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 	struct new_utsname tmp;
 
 	down_read(&uts_sem);
+#ifdef __SAFE_C__
+	sys_copy_new_utsname(&tmp);
+#else
 	memcpy(&tmp, utsname(), sizeof(tmp));
+#endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;
@@ -1387,6 +1614,23 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 }
 
 #ifdef __ARCH_WANT_SYS_OLD_UNAME
+#ifdef __SAFE_C__
+__unsafe static __always_inline void sys_copy_old_utsname(struct old_utsname *dst)
+{
+	memcpy(dst, utsname(), sizeof(*dst));
+}
+
+__unsafe static __always_inline void sys_copy_oldold_utsname(struct oldold_utsname *dst)
+{
+	struct new_utsname *u = utsname();
+
+	memcpy(dst->sysname, u->sysname, __OLD_UTS_LEN);
+	memcpy(dst->nodename, u->nodename, __OLD_UTS_LEN);
+	memcpy(dst->release, u->release, __OLD_UTS_LEN);
+	memcpy(dst->version, u->version, __OLD_UTS_LEN);
+	memcpy(dst->machine, u->machine, __OLD_UTS_LEN);
+}
+#endif
 /*
  * Old cruft
  */
@@ -1398,7 +1642,11 @@ SYSCALL_DEFINE1(uname, struct old_utsname __user *, name)
 		return -EFAULT;
 
 	down_read(&uts_sem);
+#ifdef __SAFE_C__
+	sys_copy_old_utsname(&tmp);
+#else
 	memcpy(&tmp, utsname(), sizeof(tmp));
+#endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;
@@ -1420,11 +1668,15 @@ SYSCALL_DEFINE1(olduname, struct oldold_utsname __user *, name)
 	memset(&tmp, 0, sizeof(tmp));
 
 	down_read(&uts_sem);
+#ifdef __SAFE_C__
+	sys_copy_oldold_utsname(&tmp);
+#else
 	memcpy(&tmp.sysname, &utsname()->sysname, __OLD_UTS_LEN);
 	memcpy(&tmp.nodename, &utsname()->nodename, __OLD_UTS_LEN);
 	memcpy(&tmp.release, &utsname()->release, __OLD_UTS_LEN);
 	memcpy(&tmp.version, &utsname()->version, __OLD_UTS_LEN);
 	memcpy(&tmp.machine, &utsname()->machine, __OLD_UTS_LEN);
+#endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;
@@ -1442,20 +1694,25 @@ SYSCALL_DEFINE2(sethostname, char __user *, name, int, len)
 	int errno;
 	char tmp[__NEW_UTS_LEN];
 
-	if (!ns_capable(current->nsproxy->uts_ns->user_ns, CAP_SYS_ADMIN))
+	if (!sys_uts_ns_capable())
 		return -EPERM;
 
 	if (len < 0 || len > __NEW_UTS_LEN)
 		return -EINVAL;
 	errno = -EFAULT;
 	if (!copy_from_user(tmp, name, len)) {
-		struct new_utsname *u;
-
 		add_device_randomness(tmp, len);
 		down_write(&uts_sem);
-		u = utsname();
-		memcpy(u->nodename, tmp, len);
-		memset(u->nodename + len, 0, sizeof(u->nodename) - len);
+#ifdef __SAFE_C__
+		sys_write_nodename(tmp, len);
+#else
+		{
+			struct new_utsname *u = utsname();
+
+			memcpy(u->nodename, tmp, len);
+			memset(u->nodename + len, 0, sizeof(u->nodename) - len);
+		}
+#endif
 		errno = 0;
 		uts_proc_notify(UTS_PROC_HOSTNAME);
 		up_write(&uts_sem);
@@ -1464,21 +1721,42 @@ SYSCALL_DEFINE2(sethostname, char __user *, name, int, len)
 }
 
 #ifdef __ARCH_WANT_SYS_GETHOSTNAME
+#ifdef __SAFE_C__
+__unsafe static __always_inline int sys_copy_nodename(char *__counted_by(dst_sz) dst,
+						      size_t dst_sz, int len)
+{
+	struct new_utsname *u = utsname();
+	int i = 1 + strlen(u->nodename);
+
+	if (i > len)
+		i = len;
+	if ((size_t)i > dst_sz)
+		i = dst_sz;
+	memcpy(dst, u->nodename, i);
+	return i;
+}
+#endif
 
 SYSCALL_DEFINE2(gethostname, char __user *, name, int, len)
 {
 	int i;
-	struct new_utsname *u;
 	char tmp[__NEW_UTS_LEN + 1];
 
 	if (len < 0)
 		return -EINVAL;
 	down_read(&uts_sem);
-	u = utsname();
-	i = 1 + strlen(u->nodename);
-	if (i > len)
-		i = len;
-	memcpy(tmp, u->nodename, i);
+#ifdef __SAFE_C__
+	i = sys_copy_nodename(tmp, sizeof(tmp), len);
+#else
+	{
+		struct new_utsname *u = utsname();
+
+		i = 1 + strlen(u->nodename);
+		if (i > len)
+			i = len;
+		memcpy(tmp, u->nodename, i);
+	}
+#endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, tmp, i))
 		return -EFAULT;
@@ -1496,20 +1774,25 @@ SYSCALL_DEFINE2(setdomainname, char __user *, name, int, len)
 	int errno;
 	char tmp[__NEW_UTS_LEN];
 
-	if (!ns_capable(current->nsproxy->uts_ns->user_ns, CAP_SYS_ADMIN))
+	if (!sys_uts_ns_capable())
 		return -EPERM;
 	if (len < 0 || len > __NEW_UTS_LEN)
 		return -EINVAL;
 
 	errno = -EFAULT;
 	if (!copy_from_user(tmp, name, len)) {
-		struct new_utsname *u;
-
 		add_device_randomness(tmp, len);
 		down_write(&uts_sem);
-		u = utsname();
-		memcpy(u->domainname, tmp, len);
-		memset(u->domainname + len, 0, sizeof(u->domainname) - len);
+#ifdef __SAFE_C__
+		sys_write_domainname(tmp, len);
+#else
+		{
+			struct new_utsname *u = utsname();
+
+			memcpy(u->domainname, tmp, len);
+			memset(u->domainname + len, 0, sizeof(u->domainname) - len);
+		}
+#endif
 		errno = 0;
 		uts_proc_notify(UTS_PROC_DOMAINNAME);
 		up_write(&uts_sem);
@@ -1519,14 +1802,15 @@ SYSCALL_DEFINE2(setdomainname, char __user *, name, int, len)
 
 /* make sure you are allowed to change @tsk limits before calling this */
 static int do_prlimit(struct task_struct *tsk, unsigned int resource,
-		      struct rlimit *new_rlim, struct rlimit *old_rlim)
+		      struct rlimit *__safec_nullable new_rlim,
+		      struct rlimit *__safec_nullable old_rlim)
 {
 	struct rlimit *rlim;
 	int retval = 0;
 
 	if (resource >= RLIM_NLIMITS)
 		return -EINVAL;
-	resource = array_index_nospec(resource, RLIM_NLIMITS);
+	resource = sys_rlimit_index_nospec(resource);
 
 	if (new_rlim) {
 		if (new_rlim->rlim_cur > new_rlim->rlim_max)
@@ -1537,8 +1821,15 @@ static int do_prlimit(struct task_struct *tsk, unsigned int resource,
 	}
 
 	/* Holding a refcount on tsk protects tsk->signal from disappearing. */
+#ifdef __SAFE_C__
+	__unsafe {
+		rlim = tsk->signal->rlim + resource;
+		task_lock(tsk->group_leader);
+	}
+#else
 	rlim = tsk->signal->rlim + resource;
 	task_lock(tsk->group_leader);
+#endif
 	if (new_rlim) {
 		/*
 		 * Keep the capable check against init_user_ns until cgroups can
@@ -1556,7 +1847,11 @@ static int do_prlimit(struct task_struct *tsk, unsigned int resource,
 		if (new_rlim)
 			*rlim = *new_rlim;
 	}
+#ifdef __SAFE_C__
+	__unsafe { task_unlock(tsk->group_leader); }
+#else
 	task_unlock(tsk->group_leader);
+#endif
 
 	/*
 	 * RLIMIT_CPU handling. Arm the posix CPU timer if the limit is not
@@ -1575,10 +1870,21 @@ static int do_prlimit(struct task_struct *tsk, unsigned int resource,
 		 * cannot update_rlimit_cpu on it, then the entire process is
 		 * exiting and we do not need to update at all.
 		 */
+#ifdef __SAFE_C__
+		__unsafe { update_rlimit_cpu(tsk->group_leader, new_rlim->rlim_cur); }
+#else
 		update_rlimit_cpu(tsk->group_leader, new_rlim->rlim_cur);
+#endif
 	}
 
 	return retval;
+}
+
+__unsafe static __always_inline int sys_do_prlimit_current(unsigned int resource,
+								   struct rlimit *__safec_nullable new_rlim,
+								   struct rlimit *__safec_nullable old_rlim)
+{
+	return do_prlimit(current, resource, new_rlim, old_rlim);
 }
 
 SYSCALL_DEFINE2(getrlimit, unsigned int, resource, struct rlimit __user *, rlim)
@@ -1586,7 +1892,7 @@ SYSCALL_DEFINE2(getrlimit, unsigned int, resource, struct rlimit __user *, rlim)
 	struct rlimit value;
 	int ret;
 
-	ret = do_prlimit(current, resource, NULL, &value);
+	ret = sys_do_prlimit_current(resource, NULL, &value);
 	if (!ret)
 		ret = copy_to_user(rlim, &value, sizeof(*rlim)) ? -EFAULT : 0;
 
@@ -1612,7 +1918,7 @@ COMPAT_SYSCALL_DEFINE2(setrlimit, unsigned int, resource,
 		r.rlim_max = RLIM_INFINITY;
 	else
 		r.rlim_max = r32.rlim_max;
-	return do_prlimit(current, resource, &r, NULL);
+	return sys_do_prlimit_current(resource, &r, NULL);
 }
 
 COMPAT_SYSCALL_DEFINE2(getrlimit, unsigned int, resource,
@@ -1621,7 +1927,7 @@ COMPAT_SYSCALL_DEFINE2(getrlimit, unsigned int, resource,
 	struct rlimit r;
 	int ret;
 
-	ret = do_prlimit(current, resource, NULL, &r);
+	ret = sys_do_prlimit_current(resource, NULL, &r);
 	if (!ret) {
 		struct compat_rlimit r32;
 		if (r.rlim_cur > COMPAT_RLIM_INFINITY)
@@ -1653,10 +1959,14 @@ SYSCALL_DEFINE2(old_getrlimit, unsigned int, resource,
 	if (resource >= RLIM_NLIMITS)
 		return -EINVAL;
 
-	resource = array_index_nospec(resource, RLIM_NLIMITS);
+	resource = sys_rlimit_index_nospec(resource);
+#ifdef __SAFE_C__
+	x = sys_get_current_rlimit(resource);
+#else
 	task_lock(current->group_leader);
 	x = current->signal->rlim[resource];
 	task_unlock(current->group_leader);
+#endif
 	if (x.rlim_cur > 0x7FFFFFFF)
 		x.rlim_cur = 0x7FFFFFFF;
 	if (x.rlim_max > 0x7FFFFFFF)
@@ -1725,8 +2035,8 @@ static void rlim64_to_rlim(const struct rlimit64 *rlim64, struct rlimit *rlim)
 }
 
 /* rcu lock must be held */
-static int check_prlimit_permission(struct task_struct *task,
-				    unsigned int flags)
+__unsafe static int check_prlimit_permission(struct task_struct *task,
+						 unsigned int flags)
 {
 	const struct cred *cred = current_cred(), *tcred;
 	bool id_match;
@@ -1747,26 +2057,16 @@ static int check_prlimit_permission(struct task_struct *task,
 	return security_task_prlimit(cred, tcred, flags);
 }
 
-SYSCALL_DEFINE4(prlimit64, pid_t, pid, unsigned int, resource,
-		const struct rlimit64 __user *, new_rlim,
-		struct rlimit64 __user *, old_rlim)
+__unsafe static int do_prlimit64_task(pid_t pid, unsigned int resource,
+				      struct rlimit *__safec_nullable new_rlim,
+				      bool has_new,
+				      struct rlimit *__safec_nullable old_rlim,
+				      bool has_old,
+				      unsigned int checkflags)
 {
-	struct rlimit64 old64, new64;
-	struct rlimit old, new;
 	struct task_struct *tsk;
-	unsigned int checkflags = 0;
 	bool need_tasklist;
 	int ret;
-
-	if (old_rlim)
-		checkflags |= LSM_PRLIMIT_READ;
-
-	if (new_rlim) {
-		if (copy_from_user(&new64, new_rlim, sizeof(new64)))
-			return -EFAULT;
-		rlim64_to_rlim(&new64, &new);
-		checkflags |= LSM_PRLIMIT_WRITE;
-	}
 
 	rcu_read_lock();
 	tsk = pid ? find_task_by_vpid(pid) : current;
@@ -1794,13 +2094,39 @@ SYSCALL_DEFINE4(prlimit64, pid_t, pid, unsigned int, resource,
 			ret = -ESRCH;
 	}
 
-	if (!ret) {
-		ret = do_prlimit(tsk, resource, new_rlim ? &new : NULL,
-				old_rlim ? &old : NULL);
-	}
+	if (!ret)
+		ret = do_prlimit(tsk, resource,
+				 has_new ? new_rlim : NULL,
+				 has_old ? old_rlim : NULL);
 
 	if (need_tasklist)
 		read_unlock(&tasklist_lock);
+
+	put_task_struct(tsk);
+	return ret;
+}
+
+SYSCALL_DEFINE4(prlimit64, pid_t, pid, unsigned int, resource,
+		const struct rlimit64 __user *, new_rlim,
+		struct rlimit64 __user *, old_rlim)
+{
+	struct rlimit64 old64, new64;
+	struct rlimit old = {}, new = {};
+	unsigned int checkflags = 0;
+	int ret;
+
+	if (old_rlim)
+		checkflags |= LSM_PRLIMIT_READ;
+
+	if (new_rlim) {
+		if (copy_from_user(&new64, new_rlim, sizeof(new64)))
+			return -EFAULT;
+		rlim64_to_rlim(&new64, &new);
+		checkflags |= LSM_PRLIMIT_WRITE;
+	}
+
+	ret = do_prlimit64_task(pid, resource, &new, new_rlim != NULL,
+				&old, old_rlim != NULL, checkflags);
 
 	if (!ret && old_rlim) {
 		rlim_to_rlim64(&old, &old64);
@@ -1808,7 +2134,6 @@ SYSCALL_DEFINE4(prlimit64, pid_t, pid, unsigned int, resource,
 			ret = -EFAULT;
 	}
 
-	put_task_struct(tsk);
 	return ret;
 }
 
@@ -1818,7 +2143,7 @@ SYSCALL_DEFINE2(setrlimit, unsigned int, resource, struct rlimit __user *, rlim)
 
 	if (copy_from_user(&new_rlim, rlim, sizeof(*rlim)))
 		return -EFAULT;
-	return do_prlimit(current, resource, &new_rlim, NULL);
+	return sys_do_prlimit_current(resource, &new_rlim, NULL);
 }
 
 /*
@@ -1864,7 +2189,7 @@ static void accumulate_thread_rusage(struct task_struct *t, struct rusage *r)
 	r->ru_oublock += task_io_get_oublock(t);
 }
 
-void getrusage(struct task_struct *p, int who, struct rusage *r)
+__unsafe static void do_getrusage(struct task_struct *p, int who, struct rusage *r)
 {
 	struct task_struct *t;
 	unsigned long flags;
@@ -1952,6 +2277,16 @@ out_children:
 	r->ru_stime = ns_to_kernel_old_timeval(stime);
 }
 
+void getrusage(struct task_struct *p, int who, struct rusage *r)
+{
+	do_getrusage(p, who, r);
+}
+
+__unsafe static inline void sys_getrusage_current(int who, struct rusage *r)
+{
+	getrusage(current, who, r);
+}
+
 SYSCALL_DEFINE2(getrusage, int, who, struct rusage __user *, ru)
 {
 	struct rusage r;
@@ -1960,7 +2295,7 @@ SYSCALL_DEFINE2(getrusage, int, who, struct rusage __user *, ru)
 	    who != RUSAGE_THREAD)
 		return -EINVAL;
 
-	getrusage(current, who, &r);
+	sys_getrusage_current(who, &r);
 	return copy_to_user(ru, &r, sizeof(r)) ? -EFAULT : 0;
 }
 
@@ -1973,41 +2308,41 @@ COMPAT_SYSCALL_DEFINE2(getrusage, int, who, struct compat_rusage __user *, ru)
 	    who != RUSAGE_THREAD)
 		return -EINVAL;
 
-	getrusage(current, who, &r);
+	sys_getrusage_current(who, &r);
 	return put_compat_rusage(&r, ru);
 }
 #endif
 
 SYSCALL_DEFINE1(umask, int, mask)
 {
-	mask = xchg(&current->fs->umask, mask & S_IRWXUGO);
-	return mask;
+	return sys_swap_umask(mask);
 }
 
 static int prctl_set_mm_exe_file(struct mm_struct *mm, unsigned int fd)
 {
-	CLASS(fd, exe)(fd);
-	struct inode *inode;
+	struct fd exe = fdget(fd);
 	int err;
 
 	if (fd_empty(exe))
 		return -EBADF;
 
-	inode = file_inode(fd_file(exe));
+#ifdef __SAFE_C__
+	err = sys_prctl_set_exe_fd(mm, exe);
+#else
+	{
+		struct inode *inode = file_inode(fd_file(exe));
 
-	/*
-	 * Because the original mm->exe_file points to executable file, make
-	 * sure that this one is executable as well, to avoid breaking an
-	 * overall picture.
-	 */
-	if (!S_ISREG(inode->i_mode) || path_noexec(&fd_file(exe)->f_path))
-		return -EACCES;
-
-	err = file_permission(fd_file(exe), MAY_EXEC);
-	if (err)
-		return err;
-
-	return replace_mm_exe_file(mm, fd_file(exe));
+		if (!S_ISREG(inode->i_mode) || path_noexec(&fd_file(exe)->f_path))
+			err = -EACCES;
+		else {
+			err = file_permission(fd_file(exe), MAY_EXEC);
+			if (!err)
+				err = replace_mm_exe_file(mm, fd_file(exe));
+		}
+	}
+#endif
+	fdput(exe);
+	return err;
 }
 
 /*
@@ -2018,7 +2353,7 @@ static int prctl_set_mm_exe_file(struct mm_struct *mm, unsigned int fd)
  */
 static int validate_prctl_map_addr(struct prctl_mm_map *prctl_map)
 {
-	unsigned long mmap_max_addr = TASK_SIZE;
+	unsigned long mmap_max_addr = sys_task_size();
 	int error = -EINVAL, i;
 
 #ifndef __SAFE_C__
@@ -2209,46 +2544,18 @@ static int prctl_set_mm_map(int opt, const void __user *addr, unsigned long data
 #endif /* CONFIG_CHECKPOINT_RESTORE */
 
 #ifdef __SAFE_C__
-__unsafe static inline void __user *sys_uptr(unsigned long addr)
+__unsafe static inline int sys_set_task_name_from_user(struct task_struct *me,
+						       unsigned long arg2)
 {
-	return __unsafe_forge_single(void __user *, addr);
-}
+	unsigned char comm[sizeof(me->comm)];
 
-__unsafe static inline const void __user *sys_cuptr(unsigned long addr)
-{
-	return __unsafe_forge_single(const void __user *, addr);
-}
-
-__unsafe static inline const char __user *__null_terminated sys_ucstr(unsigned long addr)
-{
-	return __unsafe_forge_null_terminated(const char __user *, addr);
-}
-
-__unsafe static inline char __user *sys_uchar_ptr(unsigned long addr)
-{
-	return __unsafe_forge_single(char __user *, addr);
-}
-
-__unsafe static inline int __user *sys_uint_ptr(unsigned long addr)
-{
-	return __unsafe_forge_single(int __user *, addr);
-}
-
-__unsafe static inline unsigned long __user *sys_uulong_ptr(unsigned long addr)
-{
-	return __unsafe_forge_single(unsigned long __user *, addr);
-}
-
-__unsafe static inline long sys_strncpy_comm(unsigned char *comm, unsigned long arg2)
-{
-	return strncpy_from_user((char *)comm, (char __user *)arg2,
-				 sizeof(current->comm) - 1);
-}
-
-__unsafe static inline void sys_set_task_comm(struct task_struct *me,
-					      const unsigned char *comm)
-{
-	__set_task_comm(me, (const char *)comm, false);
+	comm[sizeof(me->comm) - 1] = 0;
+	if (strncpy_from_user((char *)comm, (char __user *)arg2,
+			      sizeof(me->comm) - 1) < 0)
+		return -EFAULT;
+	__set_task_comm(me, __unsafe_forge_null_terminated(const char *, comm),
+			false);
+	return 0;
 }
 
 __unsafe static inline long sys_get_task_comm_to_user(struct task_struct *me,
@@ -2259,14 +2566,6 @@ __unsafe static inline long sys_get_task_comm_to_user(struct task_struct *me,
 	get_task_comm(comm, me);
 	return copy_to_user(sys_uptr(arg2), comm, sizeof(comm));
 }
-#else
-#define sys_uptr(addr) ((void __user *)(addr))
-#define sys_cuptr(addr) ((const void __user *)(addr))
-#define sys_ucstr(addr) ((const char __user *)(addr))
-#define sys_uchar_ptr(addr) ((char __user *)(addr))
-#define sys_uint_ptr(addr) ((int __user *)(addr))
-#define sys_uint_pptr(addr) ((int __user * __user *)(addr))
-#define sys_uulong_ptr(addr) ((unsigned long __user *)(addr))
 #endif
 
 static int prctl_set_auxv(struct mm_struct *mm, unsigned long addr,
@@ -2292,17 +2591,20 @@ static int prctl_set_auxv(struct mm_struct *mm, unsigned long addr,
 
 	BUILD_BUG_ON(sizeof(user_auxv) != sizeof(mm->saved_auxv));
 
+#ifdef __SAFE_C__
+	sys_update_mm_auxv(mm, user_auxv, sizeof(user_auxv));
+#else
 	task_lock(current);
 	memcpy(mm->saved_auxv, user_auxv, sizeof(user_auxv));
 	task_unlock(current);
+#endif
 
 	return 0;
 }
 
-static int prctl_set_mm(int opt, unsigned long addr,
-			unsigned long arg4, unsigned long arg5)
+static int do_prctl_set_mm(struct mm_struct *mm, int opt, unsigned long addr,
+			   unsigned long arg4, unsigned long arg5)
 {
-	struct mm_struct *mm = __safec_current_mm();
 	struct prctl_mm_map prctl_map = {
 		.auxv = NULL,
 		.auxv_size = 0,
@@ -2330,7 +2632,7 @@ static int prctl_set_mm(int opt, unsigned long addr,
 	if (opt == PR_SET_MM_AUXV)
 		return prctl_set_auxv(mm, addr, arg4);
 
-	if (addr >= TASK_SIZE || addr < mmap_min_addr)
+	if (addr >= sys_task_size() || addr < mmap_min_addr)
 		return -EINVAL;
 
 	error = -EINVAL;
@@ -2451,7 +2753,7 @@ static int prctl_get_tid_address(struct task_struct *me, unsigned long addr)
 }
 #endif
 
-static int propagate_has_child_subreaper(struct task_struct *p, void *data)
+__unsafe static int propagate_has_child_subreaper(struct task_struct *p, void *data)
 {
 	/*
 	 * If task has has_child_subreaper - all its descendants
@@ -2563,7 +2865,13 @@ static int prctl_set_vma(unsigned long opt, unsigned long addr,
 	return error;
 }
 
-static inline unsigned long get_current_mdwe(void)
+__unsafe static int prctl_set_mm(int opt, unsigned long addr,
+				 unsigned long arg4, unsigned long arg5)
+{
+	return do_prctl_set_mm(__safec_current_mm(), opt, addr, arg4, arg5);
+}
+
+__unsafe static inline unsigned long get_current_mdwe(void)
 {
 	struct mm_struct *mm = __safec_current_mm();
 	unsigned long ret = 0;
@@ -2576,8 +2884,8 @@ static inline unsigned long get_current_mdwe(void)
 	return ret;
 }
 
-static inline int prctl_set_mdwe(unsigned long bits, unsigned long arg3,
-				 unsigned long arg4, unsigned long arg5)
+__unsafe static inline int prctl_set_mdwe(unsigned long bits, unsigned long arg3,
+					  unsigned long arg4, unsigned long arg5)
 {
 	struct mm_struct *mm;
 	unsigned long current_bits;
@@ -2620,24 +2928,26 @@ static inline int prctl_get_mdwe(unsigned long arg2, unsigned long arg3,
 	return get_current_mdwe();
 }
 
-static int prctl_get_auxv(void __user *addr, unsigned long len)
+__unsafe static void sys_copy_current_auxv(void *__sized_by(sz) dst, size_t sz)
 {
 	struct mm_struct *mm = __safec_current_mm();
-	unsigned long size = min_t(unsigned long, sizeof(mm->saved_auxv), len);
 
-	if (size && copy_to_user(addr, mm->saved_auxv, size))
-		return -EFAULT;
-	return sizeof(mm->saved_auxv);
+	memcpy(dst, mm->saved_auxv, sz);
 }
 
-static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
-				 unsigned long arg4, unsigned long arg5)
+static int prctl_get_auxv(void __user *addr, unsigned long len)
 {
-	struct mm_struct *mm = __safec_current_mm();
+	unsigned long buf[AT_VECTOR_SIZE];
+	unsigned long size = min_t(unsigned long, sizeof(buf), len);
 
-	if (arg2 || arg3 || arg4 || arg5)
-		return -EINVAL;
+	sys_copy_current_auxv(buf, sizeof(buf));
+	if (size && copy_to_user(addr, buf, size))
+		return -EFAULT;
+	return sizeof(buf);
+}
 
+static int do_prctl_get_thp_disable(struct mm_struct *mm)
+{
 	/* If disabled, we return "1 | flags", otherwise 0. */
 	if (mm_flags_test(MMF_DISABLE_THP_COMPLETELY, mm))
 		return 1;
@@ -2646,17 +2956,18 @@ static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
 	return 0;
 }
 
-static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
-				 unsigned long arg4, unsigned long arg5)
+__unsafe static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
+					  unsigned long arg4, unsigned long arg5)
 {
-	struct mm_struct *mm = __safec_current_mm();
-
-	if (arg4 || arg5)
+	if (arg2 || arg3 || arg4 || arg5)
 		return -EINVAL;
 
-	/* Flags are only allowed when disabling. */
-	if ((!thp_disable && flags) || (flags & ~PR_THP_DISABLE_EXCEPT_ADVISED))
-		return -EINVAL;
+	return do_prctl_get_thp_disable(__safec_current_mm());
+}
+
+static int do_prctl_set_thp_disable(struct mm_struct *mm, bool thp_disable,
+				    unsigned long flags)
+{
 	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 	if (thp_disable) {
@@ -2675,11 +2986,39 @@ static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
 	return 0;
 }
 
-SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
-		unsigned long, arg4, unsigned long, arg5)
+__unsafe static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
+					  unsigned long arg4, unsigned long arg5)
 {
-	struct task_struct *me = current;
+	if (arg4 || arg5)
+		return -EINVAL;
+
+	/* Flags are only allowed when disabling. */
+	if ((!thp_disable && flags) || (flags & ~PR_THP_DISABLE_EXCEPT_ADVISED))
+		return -EINVAL;
+	return do_prctl_set_thp_disable(__safec_current_mm(), thp_disable, flags);
+}
+
+__unsafe static inline int sys_task_get_subreaper(struct task_struct *me, int __user *p)
+{
+	return put_user(me->signal->is_child_subreaper, p);
+}
+
+__unsafe static inline void sys_task_set_subreaper(struct task_struct *me, bool val)
+{
+	me->signal->is_child_subreaper = val;
+}
+
+__unsafe static inline int sys_task_get_pdeathsig(struct task_struct *me, int __user *p)
+{
+	return put_user(me->pdeath_signal, p);
+}
+
+static long do_sys_prctl(struct task_struct *me, int option, unsigned long arg2,
+			 unsigned long arg3, unsigned long arg4, unsigned long arg5)
+{
+#ifndef __SAFE_C__
 	unsigned char comm[sizeof(me->comm)];
+#endif
 	long error;
 
 	error = security_task_prctl(option, arg2, arg3, arg4, arg5);
@@ -2706,7 +3045,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		read_unlock(&tasklist_lock);
 		break;
 	case PR_GET_PDEATHSIG:
-		error = put_user(me->pdeath_signal, sys_uint_ptr(arg2));
+		error = sys_task_get_pdeathsig(me, sys_uint_ptr(arg2));
 		break;
 	case PR_GET_DUMPABLE:
 		error = task_exec_state_get_dumpable(me);
@@ -2745,12 +3084,11 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 			error = -EINVAL;
 		break;
 	case PR_SET_NAME:
-		comm[sizeof(me->comm) - 1] = 0;
 #ifdef __SAFE_C__
-		if (sys_strncpy_comm(comm, arg2) < 0)
+		if (sys_set_task_name_from_user(me, arg2) < 0)
 			return -EFAULT;
-		sys_set_task_comm(me, comm);
 #else
+		comm[sizeof(me->comm) - 1] = 0;
 		if (strncpy_from_user(comm, (char __user *)arg2,
 				      sizeof(me->comm) - 1) < 0)
 			return -EFAULT;
@@ -2793,19 +3131,19 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		error = perf_event_task_enable();
 		break;
 	case PR_GET_TIMERSLACK:
-		if (current->timer_slack_ns > ULONG_MAX)
+		if (me->timer_slack_ns > ULONG_MAX)
 			error = ULONG_MAX;
 		else
-			error = current->timer_slack_ns;
+			error = me->timer_slack_ns;
 		break;
 	case PR_SET_TIMERSLACK:
-		if (rt_or_dl_task_policy(current))
+		if (rt_or_dl_task_policy(me))
 			break;
 		if (arg2 <= 0)
-			current->timer_slack_ns =
-					current->default_timer_slack_ns;
+			me->timer_slack_ns =
+					me->default_timer_slack_ns;
 		else
-			current->timer_slack_ns = arg2;
+			me->timer_slack_ns = arg2;
 		break;
 	case PR_MCE_KILL:
 		if (arg4 | arg5)
@@ -2814,16 +3152,16 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		case PR_MCE_KILL_CLEAR:
 			if (arg3 != 0)
 				return -EINVAL;
-			current->flags &= ~PF_MCE_PROCESS;
+			me->flags &= ~PF_MCE_PROCESS;
 			break;
 		case PR_MCE_KILL_SET:
-			current->flags |= PF_MCE_PROCESS;
+			me->flags |= PF_MCE_PROCESS;
 			if (arg3 == PR_MCE_KILL_EARLY)
-				current->flags |= PF_MCE_EARLY;
+				me->flags |= PF_MCE_EARLY;
 			else if (arg3 == PR_MCE_KILL_LATE)
-				current->flags &= ~PF_MCE_EARLY;
+				me->flags &= ~PF_MCE_EARLY;
 			else if (arg3 == PR_MCE_KILL_DEFAULT)
-				current->flags &=
+				me->flags &=
 						~(PF_MCE_EARLY|PF_MCE_PROCESS);
 			else
 				return -EINVAL;
@@ -2835,8 +3173,8 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 	case PR_MCE_KILL_GET:
 		if (arg2 | arg3 | arg4 | arg5)
 			return -EINVAL;
-		if (current->flags & PF_MCE_PROCESS)
-			error = (current->flags & PF_MCE_EARLY) ?
+		if (me->flags & PF_MCE_PROCESS)
+			error = (me->flags & PF_MCE_EARLY) ?
 				PR_MCE_KILL_EARLY : PR_MCE_KILL_LATE;
 		else
 			error = PR_MCE_KILL_DEFAULT;
@@ -2848,7 +3186,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		error = prctl_get_tid_address(me, arg2);
 		break;
 	case PR_SET_CHILD_SUBREAPER:
-		me->signal->is_child_subreaper = !!arg2;
+		sys_task_set_subreaper(me, !!arg2);
 		if (!arg2)
 			break;
 
@@ -2859,19 +3197,18 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		}
 		break;
 	case PR_GET_CHILD_SUBREAPER:
-		error = put_user(me->signal->is_child_subreaper,
-				 sys_uint_ptr(arg2));
+		error = sys_task_get_subreaper(me, sys_uint_ptr(arg2));
 		break;
 	case PR_SET_NO_NEW_PRIVS:
 		if (arg2 != 1 || arg3 || arg4 || arg5)
 			return -EINVAL;
 
-		task_set_no_new_privs(current);
+		task_set_no_new_privs(me);
 		break;
 	case PR_GET_NO_NEW_PRIVS:
 		if (arg2 || arg3 || arg4 || arg5)
 			return -EINVAL;
-		return task_no_new_privs(current) ? 1 : 0;
+		return task_no_new_privs(me) ? 1 : 0;
 	case PR_GET_THP_DISABLE:
 		error = prctl_get_thp_disable(arg2, arg3, arg4, arg5);
 		break;
@@ -2943,9 +3280,9 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 			return -EINVAL;
 
 		if (arg2 == 1)
-			current->flags |= PR_IO_FLUSHER;
+			me->flags |= PR_IO_FLUSHER;
 		else if (!arg2)
-			current->flags &= ~PR_IO_FLUSHER;
+			me->flags &= ~PR_IO_FLUSHER;
 		else
 			return -EINVAL;
 		break;
@@ -2956,7 +3293,7 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		if (arg2 || arg3 || arg4 || arg5)
 			return -EINVAL;
 
-		error = (current->flags & PR_IO_FLUSHER) == PR_IO_FLUSHER;
+		error = (me->flags & PR_IO_FLUSHER) == PR_IO_FLUSHER;
 		break;
 	case PR_SET_SYSCALL_USER_DISPATCH:
 		error = set_syscall_user_dispatch(arg2, arg3, arg4,
@@ -3082,15 +3419,29 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 	return error;
 }
 
+__unsafe static inline long sys_prctl_current(int option, unsigned long arg2,
+					      unsigned long arg3,
+					      unsigned long arg4,
+					      unsigned long arg5)
+{
+	return do_sys_prctl(current, option, arg2, arg3, arg4, arg5);
+}
+
+SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
+		unsigned long, arg4, unsigned long, arg5)
+{
+	return sys_prctl_current(option, arg2, arg3, arg4, arg5);
+}
+
 SYSCALL_DEFINE3(getcpu, unsigned __user *, cpup, unsigned __user *, nodep, void __user *, unused)
 {
 	int err = 0;
 	int cpu = raw_smp_processor_id();
 
 	if (cpup)
-		err |= put_user(cpu, cpup);
+		err |= sys_put_user_uint(cpu, cpup);
 	if (nodep)
-		err |= put_user(cpu_to_node(cpu), nodep);
+		err |= sys_put_user_uint(cpu_to_node(cpu), nodep);
 	return err ? -EFAULT : 0;
 }
 

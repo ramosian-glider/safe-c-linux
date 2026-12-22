@@ -18,7 +18,11 @@
  * HPET replaces the PIT, when enabled. So we need to know, which of
  * the two timers is used
  */
+#ifdef __SAFE_C__
+__unsafe struct safec_global_clock_event_box __safec_global_clock_event_box;
+#else
 struct clock_event_device *__safec_nullable global_clock_event;
+#endif
 
 /*
  * Modern chipsets can disable the PIT clock which makes it unusable. It
@@ -46,8 +50,9 @@ bool __init pit_timer_init(void)
 		 * VMMs otherwise steal CPU time just to pointlessly waggle
 		 * the (masked) IRQ.
 		 */
-		scoped_guard(irq)
-			clockevent_i8253_disable();
+		local_irq_disable();
+		clockevent_i8253_disable();
+		local_irq_enable();
 		return false;
 	}
 	clockevent_i8253_init(true);

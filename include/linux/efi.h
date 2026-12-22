@@ -213,17 +213,7 @@ struct efi_image_auth {
 #define EFI_CAPSULE_POPULATE_SYSTEM_TABLE	0x00020000
 #define EFI_CAPSULE_INITIATE_RESET		0x00040000
 
-struct capsule_info {
-	efi_capsule_header_t	header;
-	efi_capsule_header_t	*capsule;
-	int			reset_type;
-	long			index;
-	size_t			count;
-	size_t			total_size;
-	struct page		**pages;
-	phys_addr_t		*phys;
-	size_t			page_bytes_remain;
-};
+struct capsule_info;
 
 int efi_capsule_setup_info(struct capsule_info *cap_info, void *kbuff,
                            size_t hdr_bytes);
@@ -313,37 +303,9 @@ typedef efi_status_t efi_query_variable_info_t(u32 attr,
 					       u64 *storage_space,
 					       u64 *remaining_space,
 					       u64 *max_variable_size);
-typedef efi_status_t efi_update_capsule_t(efi_capsule_header_t **capsules,
-					  unsigned long count,
-					  unsigned long sg_list);
-typedef efi_status_t efi_query_capsule_caps_t(efi_capsule_header_t **capsules,
-					      unsigned long count,
-					      u64 *max_size,
-					      int *reset_type);
 typedef efi_status_t efi_query_variable_store_t(u32 attributes,
 						unsigned long size,
 						bool nonblocking);
-
-typedef union {
-	struct {
-		efi_table_hdr_t				hdr;
-		efi_get_time_t __efiapi			*get_time;
-		efi_set_time_t __efiapi			*set_time;
-		efi_get_wakeup_time_t __efiapi		*get_wakeup_time;
-		efi_set_wakeup_time_t __efiapi		*set_wakeup_time;
-		efi_set_virtual_address_map_t __efiapi	*set_virtual_address_map;
-		void					*convert_pointer;
-		efi_get_variable_t __efiapi		*get_variable;
-		efi_get_next_variable_t __efiapi	*get_next_variable;
-		efi_set_variable_t __efiapi		*set_variable;
-		efi_get_next_high_mono_count_t __efiapi	*get_next_high_mono_count;
-		efi_reset_system_t __efiapi		*reset_system;
-		efi_update_capsule_t __efiapi		*update_capsule;
-		efi_query_capsule_caps_t __efiapi	*query_capsule_caps;
-		efi_query_variable_info_t __efiapi	*query_variable_info;
-	};
-	efi_runtime_services_32_t mixed_mode;
-} efi_runtime_services_t;
 
 void efi_native_runtime_setup(void);
 
@@ -463,17 +425,9 @@ typedef struct {
 	u32 table;
 } efi_config_table_32_t;
 
-typedef union {
-	struct {
-		efi_guid_t guid;
-		void *table;
-	};
-	efi_config_table_32_t mixed_mode;
-} efi_config_table_t;
-
 typedef struct {
 	efi_guid_t guid;
-	unsigned long *ptr;
+	unsigned long *_Unchecked ptr;
 	const char name[16];
 } efi_config_table_type_t;
 
@@ -524,25 +478,6 @@ typedef struct {
 typedef union efi_simple_text_input_protocol efi_simple_text_input_protocol_t;
 typedef union efi_simple_text_output_protocol efi_simple_text_output_protocol_t;
 
-typedef union {
-	struct {
-		efi_table_hdr_t hdr;
-		unsigned long fw_vendor;	/* physical addr of CHAR16 vendor string */
-		u32 fw_revision;
-		unsigned long con_in_handle;
-		efi_simple_text_input_protocol_t *con_in;
-		unsigned long con_out_handle;
-		efi_simple_text_output_protocol_t *con_out;
-		unsigned long stderr_handle;
-		unsigned long stderr;
-		efi_runtime_services_t *runtime;
-		efi_boot_services_t *boottime;
-		unsigned long nr_tables;
-		unsigned long tables;
-	};
-	efi_system_table_32_t mixed_mode;
-} efi_system_table_t;
-
 struct efi_boot_memmap {
 	unsigned long		map_size;
 	unsigned long		desc_size;
@@ -575,8 +510,8 @@ struct efi_memory_map_data {
 
 struct efi_memory_map {
 	phys_addr_t phys_map;
-	void *map;
-	void *map_end;
+	void *_Unchecked map;
+	void *_Unchecked map_end;
 	int nr_map;
 	unsigned long desc_version;
 	unsigned long desc_size;
@@ -638,53 +573,7 @@ typedef struct {
 	efi_time_t time_of_revocation;
 } efi_cert_x509_sha256_t;
 
-extern unsigned long __ro_after_init efi_rng_seed;		/* RNG Seed table */
-
 enum efi_rts_ids;
-
-/*
- * All runtime access to EFI goes through this structure:
- */
-extern struct efi {
-	const efi_runtime_services_t	*runtime;		/* EFI runtime services table */
-	unsigned int			runtime_version;	/* Runtime services version */
-	unsigned int			runtime_supported_mask;
-
-	unsigned long			acpi;			/* ACPI table  (IA64 ext 0.71) */
-	unsigned long			acpi20;			/* ACPI table  (ACPI 2.0) */
-	unsigned long			smbios;			/* SMBIOS table (32 bit entry point) */
-	unsigned long			smbios3;		/* SMBIOS table (64 bit entry point) */
-	unsigned long			esrt;			/* ESRT table */
-	unsigned long			tpm_log;		/* TPM2 Event Log table */
-	unsigned long			tpm_final_log;		/* TPM2 Final Events Log table */
-	unsigned long                   ovmf_debug_log;
-	unsigned long			mokvar_table;		/* MOK variable config table */
-	unsigned long			coco_secret;		/* Confidential computing secret table */
-	unsigned long			unaccepted;		/* Unaccepted memory table */
-	unsigned long			mem_reserve;		/* Persistent memory reservations */
-
-	efi_get_time_t			*get_time;
-	efi_set_time_t			*set_time;
-	efi_get_wakeup_time_t		*get_wakeup_time;
-	efi_set_wakeup_time_t		*set_wakeup_time;
-	efi_get_variable_t		*get_variable;
-	efi_get_next_variable_t		*get_next_variable;
-	efi_set_variable_t		*set_variable;
-	efi_set_variable_t		*set_variable_nonblocking;
-	efi_query_variable_info_t	*query_variable_info;
-	efi_query_variable_info_t	*query_variable_info_nonblocking;
-	efi_update_capsule_t		*update_capsule;
-	efi_query_capsule_caps_t	*query_capsule_caps;
-	efi_get_next_high_mono_count_t	*get_next_high_mono_count;
-	efi_reset_system_t		*reset_system;
-
-#if IS_ENABLED(CONFIG_LKDTM)
-	efi_status_t			(*lkdtm_rt_test)(enum efi_rts_ids id);
-#endif
-
-	struct efi_memory_map		memmap;
-	unsigned long			flags;
-} efi;
 
 #define EFI_RT_SUPPORTED_GET_TIME				0x0001
 #define EFI_RT_SUPPORTED_SET_TIME				0x0002
@@ -706,13 +595,6 @@ extern struct efi {
 #define EFI_RT_SUPPORTED_TIME_SERVICES				0x0003
 #define EFI_RT_SUPPORTED_WAKEUP_SERVICES			0x000c
 #define EFI_RT_SUPPORTED_VARIABLE_SERVICES			0x0070
-
-extern struct mm_struct efi_mm;
-
-static inline bool mm_is_efi(struct mm_struct *mm)
-{
-	return IS_ENABLED(CONFIG_EFI) && mm == &efi_mm;
-}
 
 static inline int
 efi_guidcmp (efi_guid_t left, efi_guid_t right)
@@ -758,9 +640,6 @@ extern void __init efi_esrt_init(void);
 #else
 static inline void efi_esrt_init(void) { }
 #endif
-extern int efi_config_parse_tables(const efi_config_table_t *config_tables,
-				   int count,
-				   const efi_config_table_type_t *arch_tables);
 extern int efi_systab_check_header(const efi_table_hdr_t *systab_hdr);
 extern void efi_systab_report_header(const efi_table_hdr_t *systab_hdr,
 				     unsigned long fw_vendor);
@@ -775,12 +654,8 @@ extern int __efi_mem_desc_lookup(u64 phys_addr, efi_memory_desc_t *out_md);
 extern void efi_mem_reserve(phys_addr_t addr, u64 size);
 extern int efi_mem_reserve_persistent(phys_addr_t addr, u64 size);
 extern u64 efi_get_fdt_params(struct efi_memory_map_data *data);
-extern struct kobject *efi_kobj;
 
-extern int efi_reboot_quirk_mode;
 extern bool efi_poweroff_required(void);
-
-extern unsigned long efi_mem_attr_table;
 
 /*
  * efi_memattr_perm_setter - arch specific callback function passed into
@@ -843,10 +718,6 @@ char * __init efi_md_typeattr_format(char *buf, size_t size,
 typedef void (*efi_element_handler_t)(const char *source,
 				      const void *element_data,
 				      size_t element_size);
-extern int __init parse_efi_signature_list(
-	const char *source,
-	const void *data, size_t size,
-	efi_element_handler_t (*get_handler_for_guid)(const efi_guid_t *));
 
 /*
  * We play games with efi_enabled so that the compiler will, if
@@ -865,13 +736,6 @@ extern int __init parse_efi_signature_list(
 #define EFI_PRESERVE_BS_REGIONS	11	/* Are EFI boot-services memory segments available? */
 
 #ifdef CONFIG_EFI
-/*
- * Test whether the above EFI_* bits are enabled.
- */
-static inline bool efi_enabled(int feature)
-{
-	return test_bit(feature, &efi.flags) != 0;
-}
 extern void efi_reboot(enum reboot_mode reboot_mode, const char *__safec_nullable __unused);
 
 bool __pure __efi_soft_reserve_enabled(void);
@@ -882,25 +746,12 @@ static inline bool __pure efi_soft_reserve_enabled(void)
 		&& __efi_soft_reserve_enabled();
 }
 
-static inline bool efi_rt_services_supported(unsigned int mask)
-{
-	return (efi.runtime_supported_mask & mask) == mask;
-}
 extern void efi_find_mirror(void);
 #else
-static inline bool efi_enabled(int feature)
-{
-	return false;
-}
 static inline void
 efi_reboot(enum reboot_mode reboot_mode, const char *__safec_nullable __unused) {}
 
 static inline bool efi_soft_reserve_enabled(void)
-{
-	return false;
-}
-
-static inline bool efi_rt_services_supported(unsigned int mask)
 {
 	return false;
 }
@@ -1048,9 +899,6 @@ struct efi_dev_path {
 	};
 } __packed;
 
-struct device *efi_get_device_by_path(const struct efi_dev_path **node,
-				      size_t *len);
-
 static inline void memrange_efi_to_native(u64 *addr, u64 *npages)
 {
 	*npages = PFN_UP(*addr + (*npages<<EFI_PAGE_SHIFT)) - PFN_DOWN(*addr);
@@ -1074,8 +922,8 @@ struct efivar_operations {
 };
 
 struct efivars {
-	struct kset *kset;
-	const struct efivar_operations *ops;
+	struct kset *_Unchecked kset;
+	const struct efivar_operations *_Unchecked ops;
 };
 
 #ifdef CONFIG_X86
@@ -1244,9 +1092,6 @@ struct efi_tcg2_final_events_table {
 	u64 nr_events;
 	u8 events[];
 };
-extern int efi_tpm_final_log_size;
-
-extern unsigned long rci2_table_phys;
 
 efi_status_t
 efi_call_acpi_prm_handler(efi_status_t (__efiapi *handler_addr)(u64, void *),
@@ -1289,18 +1134,13 @@ union efi_rts_args;
  * @caller:		The caller of the runtime service
  */
 struct efi_runtime_work {
-	union efi_rts_args	*args;
+	union efi_rts_args	*_Unchecked args;
 	efi_status_t		status;
 	struct work_struct	work;
 	enum efi_rts_ids	efi_rts_id;
 	struct completion	efi_rts_comp;
-	const void		*caller;
+	const void		*_Unchecked caller;
 };
-
-extern struct efi_runtime_work efi_rts_work;
-
-/* Workqueue to queue EFI Runtime Services */
-extern struct workqueue_struct *efi_rts_wq;
 
 void __noreturn efi_rts_park_worker(void);
 
@@ -1334,16 +1174,9 @@ struct efi_mokvar_table_entry {
 
 #ifdef CONFIG_LOAD_UEFI_KEYS
 extern void __init efi_mokvar_table_init(void);
-extern struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
-			struct efi_mokvar_table_entry **mokvar_entry);
 extern struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_find(const char *name);
 #else
 static inline void efi_mokvar_table_init(void) { }
-static inline struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
-			struct efi_mokvar_table_entry **mokvar_entry)
-{
-	return NULL;
-}
 static inline struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_find(
 			const char *name)
 {
@@ -1390,9 +1223,180 @@ int ovmf_log_probe(unsigned long ovmf_debug_log_table);
 #define EFIVAR_OPS_RDONLY 0
 #define EFIVAR_OPS_RDWR 1
 
-extern struct blocking_notifier_head efivar_ops_nh;
-
 void efivars_generic_ops_register(void);
 void efivars_generic_ops_unregister(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct capsule_info {
+	efi_capsule_header_t	header;
+	efi_capsule_header_t	*capsule;
+	int			reset_type;
+	long			index;
+	size_t			count;
+	size_t			total_size;
+	struct page		**pages;
+	phys_addr_t		*phys;
+	size_t			page_bytes_remain;
+};
+
+typedef efi_status_t efi_update_capsule_t(efi_capsule_header_t **capsules,
+					  unsigned long count,
+					  unsigned long sg_list);
+typedef efi_status_t efi_query_capsule_caps_t(efi_capsule_header_t **capsules,
+					      unsigned long count,
+					      u64 *max_size,
+					      int *reset_type);
+
+typedef union {
+	struct {
+		efi_table_hdr_t				hdr;
+		efi_get_time_t __efiapi			*get_time;
+		efi_set_time_t __efiapi			*set_time;
+		efi_get_wakeup_time_t __efiapi		*get_wakeup_time;
+		efi_set_wakeup_time_t __efiapi		*set_wakeup_time;
+		efi_set_virtual_address_map_t __efiapi	*set_virtual_address_map;
+		void					*convert_pointer;
+		efi_get_variable_t __efiapi		*get_variable;
+		efi_get_next_variable_t __efiapi	*get_next_variable;
+		efi_set_variable_t __efiapi		*set_variable;
+		efi_get_next_high_mono_count_t __efiapi	*get_next_high_mono_count;
+		efi_reset_system_t __efiapi		*reset_system;
+		efi_update_capsule_t __efiapi		*update_capsule;
+		efi_query_capsule_caps_t __efiapi	*query_capsule_caps;
+		efi_query_variable_info_t __efiapi	*query_variable_info;
+	};
+	efi_runtime_services_32_t mixed_mode;
+} efi_runtime_services_t;
+
+typedef union {
+	struct {
+		efi_guid_t guid;
+		void *table;
+	};
+	efi_config_table_32_t mixed_mode;
+} efi_config_table_t;
+
+typedef union {
+	struct {
+		efi_table_hdr_t hdr;
+		unsigned long fw_vendor;	/* physical addr of CHAR16 vendor string */
+		u32 fw_revision;
+		unsigned long con_in_handle;
+		efi_simple_text_input_protocol_t *con_in;
+		unsigned long con_out_handle;
+		efi_simple_text_output_protocol_t *con_out;
+		unsigned long stderr_handle;
+		unsigned long stderr;
+		efi_runtime_services_t *runtime;
+		efi_boot_services_t *boottime;
+		unsigned long nr_tables;
+		unsigned long tables;
+	};
+	efi_system_table_32_t mixed_mode;
+} efi_system_table_t;
+
+struct efi {
+	const efi_runtime_services_t	*runtime;		/* EFI runtime services table */
+	unsigned int			runtime_version;	/* Runtime services version */
+	unsigned int			runtime_supported_mask;
+
+	unsigned long			acpi;			/* ACPI table  (IA64 ext 0.71) */
+	unsigned long			acpi20;			/* ACPI table  (ACPI 2.0) */
+	unsigned long			smbios;			/* SMBIOS table (32 bit entry point) */
+	unsigned long			smbios3;		/* SMBIOS table (64 bit entry point) */
+	unsigned long			esrt;			/* ESRT table */
+	unsigned long			tpm_log;		/* TPM2 Event Log table */
+	unsigned long			tpm_final_log;		/* TPM2 Final Events Log table */
+	unsigned long                   ovmf_debug_log;
+	unsigned long			mokvar_table;		/* MOK variable config table */
+	unsigned long			coco_secret;		/* Confidential computing secret table */
+	unsigned long			unaccepted;		/* Unaccepted memory table */
+	unsigned long			mem_reserve;		/* Persistent memory reservations */
+
+	efi_get_time_t			*get_time;
+	efi_set_time_t			*set_time;
+	efi_get_wakeup_time_t		*get_wakeup_time;
+	efi_set_wakeup_time_t		*set_wakeup_time;
+	efi_get_variable_t		*get_variable;
+	efi_get_next_variable_t		*get_next_variable;
+	efi_set_variable_t		*set_variable;
+	efi_set_variable_t		*set_variable_nonblocking;
+	efi_query_variable_info_t	*query_variable_info;
+	efi_query_variable_info_t	*query_variable_info_nonblocking;
+	efi_update_capsule_t		*update_capsule;
+	efi_query_capsule_caps_t	*query_capsule_caps;
+	efi_get_next_high_mono_count_t	*get_next_high_mono_count;
+	efi_reset_system_t		*reset_system;
+
+#if IS_ENABLED(CONFIG_LKDTM)
+	efi_status_t			(*lkdtm_rt_test)(enum efi_rts_ids id);
+#endif
+
+	struct efi_memory_map		memmap;
+	unsigned long			flags;
+};
+
+extern int efi_config_parse_tables(const efi_config_table_t *config_tables,
+				   int count,
+				   const efi_config_table_type_t *arch_tables);
+extern unsigned long __ro_after_init efi_rng_seed;
+extern struct efi efi;
+extern struct mm_struct efi_mm;
+
+static inline bool mm_is_efi(struct mm_struct *mm)
+{
+	return IS_ENABLED(CONFIG_EFI) && mm == &efi_mm;
+}
+
+extern struct kobject *efi_kobj;
+extern int efi_reboot_quirk_mode;
+extern unsigned long efi_mem_attr_table;
+
+extern int __init parse_efi_signature_list(
+	const char *source,
+	const void *data, size_t size,
+	efi_element_handler_t (*get_handler_for_guid)(const efi_guid_t *));
+
+#ifdef CONFIG_EFI
+static inline bool efi_enabled(int feature)
+{
+	return test_bit(feature, &efi.flags) != 0;
+}
+
+static inline bool efi_rt_services_supported(unsigned int mask)
+{
+	return (efi.runtime_supported_mask & mask) == mask;
+}
+#else
+static inline bool efi_enabled(int feature)
+{
+	return false;
+}
+
+static inline bool efi_rt_services_supported(unsigned int mask)
+{
+	return false;
+}
+#endif
+
+struct device *efi_get_device_by_path(const struct efi_dev_path **node,
+				      size_t *len);
+extern int efi_tpm_final_log_size;
+extern unsigned long rci2_table_phys;
+extern struct efi_runtime_work efi_rts_work;
+extern struct workqueue_struct *efi_rts_wq;
+#ifdef CONFIG_LOAD_UEFI_KEYS
+extern struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
+			struct efi_mokvar_table_entry **mokvar_entry);
+#else
+static inline struct efi_mokvar_table_entry *__safec_nullable efi_mokvar_entry_next(
+			struct efi_mokvar_table_entry **mokvar_entry)
+{
+	return NULL;
+}
+#endif
+extern struct blocking_notifier_head efivar_ops_nh;
 
 #endif /* _LINUX_EFI_H */

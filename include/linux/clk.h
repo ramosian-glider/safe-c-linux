@@ -18,13 +18,6 @@ struct clk;
 struct device_node;
 struct of_phandle_args;
 
-#ifdef __SAFE_C__
-__unsafe static inline struct clk *__safec_clk_err_ptr(long err)
-{
-	return (struct clk *)ERR_PTR(err);
-}
-#endif
-
 /**
  * DOC: clk notifier callback types
  *
@@ -59,7 +52,7 @@ __unsafe static inline struct clk *__safec_clk_err_ptr(long err)
  * @notifier_head.
  */
 struct clk_notifier {
-	struct clk			*clk;
+	struct clk			*_Unchecked clk;
 	struct srcu_notifier_head	notifier_head;
 	struct list_head		node;
 };
@@ -76,7 +69,7 @@ struct clk_notifier {
  * current rate (this was done to optimize the implementation).
  */
 struct clk_notifier_data {
-	struct clk		*clk;
+	struct clk		*_Unchecked clk;
 	unsigned long		old_rate;
 	unsigned long		new_rate;
 };
@@ -92,8 +85,8 @@ struct clk_notifier_data {
  * structure is used to manage data for these calls.
  */
 struct clk_bulk_data {
-	const char		*id;
-	struct clk		*clk;
+	const char		*_Unchecked id;
+	struct clk		*_Unchecked clk;
 };
 
 #ifdef CONFIG_COMMON_CLK
@@ -452,25 +445,6 @@ int __must_check clk_bulk_get(struct device *dev, int num_clks,
 			      struct clk_bulk_data *clks);
 /**
  * clk_bulk_get_all - lookup and obtain all available references to clock
- *		      producer.
- * @dev: device for clock "consumer"
- * @clks: pointer to the clk_bulk_data table of consumer
- *
- * This helper function allows drivers to get all clk consumers in one
- * operation. If any of the clk cannot be acquired then any clks
- * that were obtained will be freed before returning to the caller.
- *
- * Returns a positive value for the number of clocks obtained while the
- * clock references are stored in the clk_bulk_data table in @clks field.
- * Returns 0 if there're none and a negative value if something failed.
- *
- * Drivers must assume that the clock source is not enabled.
- *
- * clk_bulk_get should not be called from within interrupt context.
- */
-int __must_check clk_bulk_get_all(struct device *dev,
-				  struct clk_bulk_data **clks);
-
 /**
  * clk_bulk_get_optional - lookup and obtain a number of references to clock producer
  * @dev: device for clock "consumer"
@@ -552,41 +526,6 @@ int __must_check devm_clk_bulk_get_enable(struct device *dev, int num_clks,
  */
 int __must_check devm_clk_bulk_get_optional_enable(struct device *dev, int num_clks,
 						   struct clk_bulk_data *clks);
-/**
- * devm_clk_bulk_get_all - managed get multiple clk consumers
- * @dev: device for clock "consumer"
- * @clks: pointer to the clk_bulk_data table of consumer
- *
- * Returns a positive value for the number of clocks obtained while the
- * clock references are stored in the clk_bulk_data table in @clks field.
- * Returns 0 if there're none and a negative value if something failed.
- *
- * This helper function allows drivers to get several clk
- * consumers in one operation with management, the clks will
- * automatically be freed when the device is unbound.
- */
-
-int __must_check devm_clk_bulk_get_all(struct device *dev,
-				       struct clk_bulk_data **clks);
-
-/**
- * devm_clk_bulk_get_all_enabled - Get and enable all clocks of the consumer (managed)
- * @dev: device for clock "consumer"
- * @clks: pointer to the clk_bulk_data table of consumer
- *
- * Returns a positive value for the number of clocks obtained while the
- * clock references are stored in the clk_bulk_data table in @clks field.
- * Returns 0 if there're none and a negative value if something failed.
- *
- * This helper function allows drivers to get all clocks of the
- * consumer and enables them in one operation with management.
- * The clks will automatically be disabled and freed when the device
- * is unbound.
- */
-
-int __must_check devm_clk_bulk_get_all_enabled(struct device *dev,
-					       struct clk_bulk_data **clks);
-
 /**
  * devm_clk_get - lookup and obtain a managed reference to a clock producer.
  * @dev: device for clock "consumer"
@@ -1038,12 +977,6 @@ static inline int __must_check clk_bulk_get_optional(struct device *dev,
 	return 0;
 }
 
-static inline int __must_check clk_bulk_get_all(struct device *dev,
-					 struct clk_bulk_data **clks)
-{
-	return 0;
-}
-
 static inline struct clk *__safec_nullable devm_clk_get(struct device *dev,
 							    const char *__safec_nullable id)
 {
@@ -1110,19 +1043,6 @@ static inline int __must_check devm_clk_bulk_get_enable(struct device *dev,
 static inline int __must_check devm_clk_bulk_get_optional_enable(struct device *dev,
 								 int num_clks,
 								 struct clk_bulk_data *clks)
-{
-	return 0;
-}
-
-static inline int __must_check devm_clk_bulk_get_all(struct device *dev,
-						     struct clk_bulk_data **clks)
-{
-
-	return 0;
-}
-
-static inline int __must_check devm_clk_bulk_get_all_enabled(struct device *dev,
-						struct clk_bulk_data **clks)
 {
 	return 0;
 }
@@ -1284,19 +1204,20 @@ static inline int clk_drop_range(struct clk *__safec_nullable clk)
  * Behaves the same as clk_get() except where there is no clock producer. In
  * this case, instead of returning -ENOENT, the function returns NULL.
  */
+__unsafe static inline bool
+__safec_clk_is_enoent(const struct clk *__safec_nullable clk)
+{
+	return IS_ERR(clk) && PTR_ERR(clk) == -ENOENT;
+}
+
 static inline struct clk *__safec_nullable
 clk_get_optional(struct device *__safec_nullable dev,
 		 const char *__safec_nullable id)
 {
 	struct clk *__safec_nullable clk = clk_get(dev, id);
 
-#ifdef __SAFE_C__
-	if (clk == __safec_clk_err_ptr(-ENOENT))
+	if (__safec_clk_is_enoent(clk))
 		return NULL;
-#else
-	if (clk == ERR_PTR(-ENOENT))
-		return NULL;
-#endif
 
 	return clk;
 }
@@ -1306,32 +1227,47 @@ struct clk *of_clk_get(struct device_node *np, int index);
 struct clk *of_clk_get_by_name(struct device_node *np, const char *name);
 struct clk *of_clk_get_from_provider(struct of_phandle_args *clkspec);
 #else
-static inline struct clk *of_clk_get(struct device_node *np, int index)
+__unsafe static inline struct clk *of_clk_get(struct device_node *np, int index)
 {
-#ifdef __SAFE_C__
-	return __safec_clk_err_ptr(-ENOENT);
-#else
 	return ERR_PTR(-ENOENT);
-#endif
 }
-static inline struct clk *of_clk_get_by_name(struct device_node *np,
-					     const char *name)
+__unsafe static inline struct clk *of_clk_get_by_name(struct device_node *np,
+						     const char *name)
 {
-#ifdef __SAFE_C__
-	return __safec_clk_err_ptr(-ENOENT);
-#else
 	return ERR_PTR(-ENOENT);
-#endif
 }
-static inline struct clk *of_clk_get_from_provider(struct of_phandle_args *clkspec)
+__unsafe static inline struct clk *of_clk_get_from_provider(struct of_phandle_args *clkspec)
 {
-#ifdef __SAFE_C__
-	return __safec_clk_err_ptr(-ENOENT);
-#else
 	return ERR_PTR(-ENOENT);
-#endif
 }
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifdef CONFIG_COMMON_CLK
+int __must_check clk_bulk_get_all(struct device *dev,
+				  struct clk_bulk_data **clks);
+int __must_check devm_clk_bulk_get_all(struct device *dev,
+				       struct clk_bulk_data **clks);
+int __must_check devm_clk_bulk_get_all_enabled(struct device *dev,
+					       struct clk_bulk_data **clks);
+#else
+static inline int __must_check clk_bulk_get_all(struct device *dev,
+					 struct clk_bulk_data **clks)
+{
+	return 0;
+}
+static inline int __must_check devm_clk_bulk_get_all(struct device *dev,
+						     struct clk_bulk_data **clks)
+{
+	return 0;
+}
+static inline int __must_check devm_clk_bulk_get_all_enabled(struct device *dev,
+						struct clk_bulk_data **clks)
+{
+	return 0;
+}
+#endif
 
 #endif

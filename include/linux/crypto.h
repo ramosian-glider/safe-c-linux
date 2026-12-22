@@ -188,8 +188,8 @@ typedef void (*crypto_completion_t)(void *req, int err);
 struct crypto_async_request {
 	struct list_head list;
 	crypto_completion_t complete;
-	void *data;
-	struct crypto_tfm *tfm;
+	void *_Unchecked data;
+	struct crypto_tfm *_Unchecked tfm;
 
 	u32 flags;
 };
@@ -345,7 +345,7 @@ struct crypto_alg {
 	char cra_name[CRYPTO_MAX_ALG_NAME];
 	char cra_driver_name[CRYPTO_MAX_ALG_NAME];
 
-	const struct crypto_type *cra_type;
+	const struct crypto_type *_Unchecked cra_type;
 
 	union {
 		struct cipher_alg cipher;
@@ -355,7 +355,7 @@ struct crypto_alg {
 	void (*cra_exit)(struct crypto_tfm *tfm);
 	void (*cra_destroy)(struct crypto_alg *alg);
 	
-	struct module *cra_module;
+	struct module *_Unchecked cra_module;
 } CRYPTO_MINALIGN_ATTR;
 
 /*
@@ -414,13 +414,13 @@ struct crypto_tfm {
 
 	int node;
 
-	struct crypto_tfm *fb;
+	struct crypto_tfm *_Unchecked fb;
 
 	void (*exit)(struct crypto_tfm *tfm);
 
-	struct crypto_alg *__crt_alg;
+	struct crypto_alg *_Unchecked __crt_alg;
 
-	void *__crt_ctx[] CRYPTO_MINALIGN_ATTR;
+	void *_Unchecked __crt_ctx[] CRYPTO_MINALIGN_ATTR;
 };
 
 /* 
@@ -477,17 +477,17 @@ static inline const char *crypto_tfm_alg_driver_name(struct crypto_tfm *tfm)
 
 static inline unsigned int crypto_tfm_alg_blocksize(struct crypto_tfm *tfm)
 {
-	return tfm->__crt_alg->cra_blocksize;
+	__unsafe { return tfm->__crt_alg->cra_blocksize; }
 }
 
 static inline unsigned int crypto_tfm_alg_alignmask(struct crypto_tfm *tfm)
 {
-	return tfm->__crt_alg->cra_alignmask;
+	__unsafe { return tfm->__crt_alg->cra_alignmask; }
 }
 
 static inline unsigned int crypto_tfm_alg_reqsize(struct crypto_tfm *tfm)
 {
-	return tfm->__crt_alg->cra_reqsize;
+	__unsafe { return tfm->__crt_alg->cra_reqsize; }
 }
 
 static inline u32 crypto_tfm_get_flags(struct crypto_tfm *tfm)
@@ -513,7 +513,7 @@ static inline unsigned int crypto_tfm_ctx_alignment(void)
 
 static inline bool crypto_tfm_is_async(struct crypto_tfm *tfm)
 {
-	return tfm->__crt_alg->cra_flags & CRYPTO_ALG_ASYNC;
+	__unsafe { return tfm->__crt_alg->cra_flags & CRYPTO_ALG_ASYNC; }
 }
 
 static inline bool crypto_req_on_stack(struct crypto_async_request *req)

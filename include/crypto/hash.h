@@ -55,22 +55,7 @@ struct crypto_ahash;
 }
 struct hash_alg_common HASH_ALG_COMMON;
 
-struct ahash_request {
-	struct crypto_async_request base;
-
-	unsigned int nbytes;
-	union {
-		struct scatterlist *src;
-		const u8 *svirt;
-	};
-	u8 *result;
-
-	struct scatterlist sg_head[2];
-	crypto_completion_t saved_complete;
-	void *saved_data;
-
-	void *__ctx[] CRYPTO_MINALIGN_ATTR;
-};
+struct ahash_request;
 
 /**
  * struct ahash_alg - asynchronous message digest definition
@@ -169,8 +154,8 @@ struct ahash_alg {
 };
 
 struct shash_desc {
-	struct crypto_shash *tfm;
-	void *__ctx[] __aligned(ARCH_SLAB_MINALIGN);
+	struct crypto_shash *_Unchecked tfm;
+	void *_Unchecked __ctx[] __aligned(ARCH_SLAB_MINALIGN);
 };
 
 #define HASH_MAX_DIGESTSIZE	 64
@@ -257,32 +242,7 @@ struct shash_desc {
  * @halg: see struct hash_alg_common
  * @HASH_ALG_COMMON: see struct hash_alg_common
  */
-struct shash_alg {
-	int (*init)(struct shash_desc *desc);
-	int (*update)(struct shash_desc *desc, const u8 *data,
-		      unsigned int len);
-	int (*final)(struct shash_desc *desc, u8 *out);
-	int (*finup)(struct shash_desc *desc, const u8 *data,
-		     unsigned int len, u8 *out);
-	int (*digest)(struct shash_desc *desc, const u8 *data,
-		      unsigned int len, u8 *out);
-	int (*export)(struct shash_desc *desc, void *out);
-	int (*import)(struct shash_desc *desc, const void *in);
-	int (*export_core)(struct shash_desc *desc, void *out);
-	int (*import_core)(struct shash_desc *desc, const void *in);
-	int (*setkey)(struct crypto_shash *tfm, const u8 *key,
-		      unsigned int keylen);
-	int (*init_tfm)(struct crypto_shash *tfm);
-	void (*exit_tfm)(struct crypto_shash *tfm);
-
-	unsigned int descsize;
-
-	union {
-		struct HASH_ALG_COMMON;
-		struct hash_alg_common halg;
-	};
-};
-#undef HASH_ALG_COMMON
+struct shash_alg;
 
 struct crypto_ahash {
 	bool using_shash; /* Underlying algorithm is shash, not ahash */
@@ -305,12 +265,7 @@ struct crypto_shash {
  * CRYPTO_ALG_TYPE_SKCIPHER API applies here as well.
  */
 
-static inline bool ahash_req_on_stack(struct ahash_request *req)
-{
-	return crypto_req_on_stack(&req->base);
-}
-
-static inline struct crypto_ahash *__crypto_ahash_cast(struct crypto_tfm *tfm)
+__unsafe static inline struct crypto_ahash *__crypto_ahash_cast(struct crypto_tfm *tfm)
 {
 	return container_of(tfm, struct crypto_ahash, base);
 }
@@ -343,9 +298,9 @@ static inline struct crypto_tfm *crypto_ahash_tfm(struct crypto_ahash *tfm)
  *
  * If @tfm is a NULL or error pointer, this function does nothing.
  */
-static inline void crypto_free_ahash(struct crypto_ahash *tfm)
+__unsafe static inline void crypto_free_ahash(struct crypto_ahash *tfm)
 {
-	__unsafe { crypto_destroy_tfm(tfm, crypto_ahash_tfm(tfm)); }
+	crypto_destroy_tfm(tfm, crypto_ahash_tfm(tfm));
 }
 
 /**
@@ -384,7 +339,7 @@ static inline unsigned int crypto_ahash_blocksize(struct crypto_ahash *tfm)
 	return crypto_tfm_alg_blocksize(crypto_ahash_tfm(tfm));
 }
 
-static inline struct hash_alg_common *__crypto_hash_alg_common(
+__unsafe static inline struct hash_alg_common *__crypto_hash_alg_common(
 	struct crypto_alg *alg)
 {
 	return container_of(alg, struct hash_alg_common, base);
@@ -393,7 +348,9 @@ static inline struct hash_alg_common *__crypto_hash_alg_common(
 static inline struct hash_alg_common *crypto_hash_alg_common(
 	struct crypto_ahash *tfm)
 {
-	return __crypto_hash_alg_common(crypto_ahash_tfm(tfm)->__crt_alg);
+	__unsafe {
+		return __crypto_hash_alg_common(crypto_ahash_tfm(tfm)->__crt_alg);
+	}
 }
 
 /**
@@ -442,22 +399,6 @@ static inline void crypto_ahash_clear_flags(struct crypto_ahash *tfm, u32 flags)
 }
 
 /**
- * crypto_ahash_reqtfm() - obtain cipher handle from request
- * @req: asynchronous request handle that contains the reference to the ahash
- *	 cipher handle
- *
- * Return the ahash cipher handle that is registered with the asynchronous
- * request handle ahash_request.
- *
- * Return: ahash cipher handle
- */
-static inline struct crypto_ahash *crypto_ahash_reqtfm(
-	struct ahash_request *req)
-{
-	return __crypto_ahash_cast(req->base.tfm);
-}
-
-/**
  * crypto_ahash_reqsize() - obtain size of the request data structure
  * @tfm: cipher handle
  *
@@ -466,20 +407,6 @@ static inline struct crypto_ahash *crypto_ahash_reqtfm(
 static inline unsigned int crypto_ahash_reqsize(struct crypto_ahash *tfm)
 {
 	return tfm->reqsize;
-}
-
-static inline void *ahash_request_ctx(struct ahash_request *req)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(
-			void *,
-			(unsigned long)req +
-			offsetof(struct ahash_request, __ctx));
-	}
-#else
-	return req->__ctx;
-#endif
 }
 
 /**
@@ -508,27 +435,6 @@ int crypto_ahash_setkey(struct crypto_ahash *tfm, const u8 *key,
  * Return: see crypto_ahash_final()
  */
 int crypto_ahash_finup(struct ahash_request *req);
-
-/**
- * crypto_ahash_final() - calculate message digest
- * @req: reference to the ahash_request handle that holds all information
- *	 needed to perform the cipher operation
- *
- * Finalize the message digest operation and create the message digest
- * based on all data added to the cipher handle. The message digest is placed
- * into the output buffer registered with the ahash_request handle.
- *
- * Return:
- * 0		if the message digest was successfully calculated;
- * -EINPROGRESS	if data is fed into hardware (DMA) or queued for later;
- * -EBUSY	if queue is full and request should be resubmitted later;
- * other < 0	if an error occurred
- */
-static inline int crypto_ahash_final(struct ahash_request *req)
-{
-	req->nbytes = 0;
-	return crypto_ahash_finup(req);
-}
 
 /**
  * crypto_ahash_digest() - calculate message digest for a buffer
@@ -614,139 +520,7 @@ int crypto_ahash_update(struct ahash_request *req);
  * Allow the caller to replace the existing ahash handle in the request
  * data structure with a different one.
  */
-static inline void ahash_request_set_tfm(struct ahash_request *req,
-					 struct crypto_ahash *tfm)
-{
-	crypto_request_set_tfm(&req->base, crypto_ahash_tfm(tfm));
-}
-
-/**
- * ahash_request_alloc() - allocate request data structure
- * @tfm: cipher handle to be registered with the request
- * @gfp: memory allocation flag that is handed to kmalloc by the API call.
- *
- * Allocate the request data structure that must be used with the ahash
- * message digest API calls. During
- * the allocation, the provided ahash handle
- * is registered in the request data structure.
- *
- * Return: allocated request handle in case of success, or NULL if out of memory
- */
-static inline struct ahash_request *__safec_nullable ahash_request_alloc_noprof(
-	struct crypto_ahash *tfm, gfp_t gfp)
-{
-	struct ahash_request *__safec_nullable req;
-
-	req = kmalloc_noprof(sizeof(struct ahash_request) +
-			     crypto_ahash_reqsize(tfm), gfp);
-
-	if (likely(req))
-		ahash_request_set_tfm(req, tfm);
-
-	return req;
-}
-#define ahash_request_alloc(...)	alloc_hooks(ahash_request_alloc_noprof(__VA_ARGS__))
-
-/**
- * ahash_request_free() - zeroize and free the request data structure
- * @req: request data structure cipher handle to be freed
- */
 void ahash_request_free(struct ahash_request *req);
-
-static inline void ahash_request_zero(struct ahash_request *req)
-{
-	__unsafe {
-		memzero_explicit(req, sizeof(*req) +
-				 crypto_ahash_reqsize(crypto_ahash_reqtfm(req)));
-	}
-}
-
-static inline struct ahash_request *ahash_request_cast(
-	struct crypto_async_request *req)
-{
-	return container_of(req, struct ahash_request, base);
-}
-
-/**
- * ahash_request_set_callback() - set asynchronous callback function
- * @req: request handle
- * @flags: specify zero or an ORing of the flags
- *	   CRYPTO_TFM_REQ_MAY_BACKLOG the request queue may back log and
- *	   increase the wait queue beyond the initial maximum size;
- *	   CRYPTO_TFM_REQ_MAY_SLEEP the request processing may sleep
- * @compl: callback function pointer to be registered with the request handle
- * @data: The data pointer refers to memory that is not used by the kernel
- *	  crypto API, but provided to the callback function for it to use. Here,
- *	  the caller can provide a reference to memory the callback function can
- *	  operate on. As the callback function is invoked asynchronously to the
- *	  related functionality, it may need to access data structures of the
- *	  related functionality which can be referenced using this pointer. The
- *	  callback function can access the memory via the "data" field in the
- *	  &crypto_async_request data structure provided to the callback function.
- *
- * This function allows setting the callback function that is triggered once
- * the cipher operation completes.
- *
- * The callback function is registered with the &ahash_request handle and
- * must comply with the following template::
- *
- *	void callback_function(struct crypto_async_request *req, int error)
- */
-static inline void ahash_request_set_callback(struct ahash_request *req,
-					      u32 flags,
-					      crypto_completion_t compl,
-					      void *data)
-{
-	flags &= ~CRYPTO_AHASH_REQ_PRIVATE;
-	flags |= req->base.flags & CRYPTO_AHASH_REQ_PRIVATE;
-	crypto_request_set_callback(&req->base, flags, compl, data);
-}
-
-/**
- * ahash_request_set_crypt() - set data buffers
- * @req: ahash_request handle to be updated
- * @src: source scatter/gather list
- * @result: buffer that is filled with the message digest -- the caller must
- *	    ensure that the buffer has sufficient space by, for example, calling
- *	    crypto_ahash_digestsize()
- * @nbytes: number of bytes to process from the source scatter/gather list
- *
- * By using this call, the caller references the source scatter/gather list.
- * The source scatter/gather list points to the data the message digest is to
- * be calculated for.
- */
-static inline void ahash_request_set_crypt(struct ahash_request *req,
-					   struct scatterlist *src, u8 *result,
-					   unsigned int nbytes)
-{
-	__unsafe { req->src = src; }
-	req->nbytes = nbytes;
-	req->result = result;
-	req->base.flags &= ~CRYPTO_AHASH_REQ_VIRT;
-}
-
-/**
- * ahash_request_set_virt() - set virtual address data buffers
- * @req: ahash_request handle to be updated
- * @src: source virtual address
- * @result: buffer that is filled with the message digest -- the caller must
- *	    ensure that the buffer has sufficient space by, for example, calling
- *	    crypto_ahash_digestsize()
- * @nbytes: number of bytes to process from the source virtual address
- *
- * By using this call, the caller references the source virtual address.
- * The source virtual address points to the data the message digest is to
- * be calculated for.
- */
-static inline void ahash_request_set_virt(struct ahash_request *req,
-					  const u8 *src, u8 *result,
-					  unsigned int nbytes)
-{
-	__unsafe { req->svirt = src; }
-	req->nbytes = nbytes;
-	req->result = result;
-	req->base.flags |= CRYPTO_AHASH_REQ_VIRT;
-}
 
 /**
  * DOC: Synchronous Message Digest API
@@ -791,9 +565,9 @@ static inline struct crypto_tfm *crypto_shash_tfm(struct crypto_shash *tfm)
  *
  * If @tfm is a NULL or error pointer, this function does nothing.
  */
-static inline void crypto_free_shash(struct crypto_shash *tfm)
+__unsafe static inline void crypto_free_shash(struct crypto_shash *tfm)
 {
-	__unsafe { crypto_destroy_tfm(tfm, crypto_shash_tfm(tfm)); }
+	crypto_destroy_tfm(tfm, crypto_shash_tfm(tfm));
 }
 
 static inline const char *crypto_shash_alg_name(struct crypto_shash *tfm)
@@ -820,35 +594,6 @@ static inline unsigned int crypto_shash_blocksize(struct crypto_shash *tfm)
 	return crypto_tfm_alg_blocksize(crypto_shash_tfm(tfm));
 }
 
-static inline struct shash_alg *__crypto_shash_alg(struct crypto_alg *alg)
-{
-	__unsafe { return container_of(alg, struct shash_alg, base); }
-}
-
-static inline struct shash_alg *crypto_shash_alg(struct crypto_shash *tfm)
-{
-	return __crypto_shash_alg(crypto_shash_tfm(tfm)->__crt_alg);
-}
-
-/**
- * crypto_shash_digestsize() - obtain message digest size
- * @tfm: cipher handle
- *
- * The size for the message digest created by the message digest cipher
- * referenced with the cipher handle is returned.
- *
- * Return: digest size of cipher
- */
-static inline unsigned int crypto_shash_digestsize(struct crypto_shash *tfm)
-{
-	__unsafe { return crypto_shash_alg(tfm)->digestsize; }
-}
-
-static inline unsigned int crypto_shash_statesize(struct crypto_shash *tfm)
-{
-	__unsafe { return crypto_shash_alg(tfm)->statesize; }
-}
-
 static inline u32 crypto_shash_get_flags(struct crypto_shash *tfm)
 {
 	return crypto_tfm_get_flags(crypto_shash_tfm(tfm));
@@ -864,35 +609,13 @@ static inline void crypto_shash_clear_flags(struct crypto_shash *tfm, u32 flags)
 	crypto_tfm_clear_flags(crypto_shash_tfm(tfm), flags);
 }
 
-/**
- * crypto_shash_descsize() - obtain the operational state size
- * @tfm: cipher handle
- *
- * The size of the operational state the cipher needs during operation is
- * returned for the hash referenced with the cipher handle. This size is
- * required to calculate the memory requirements to allow the caller allocating
- * sufficient memory for operational state.
- *
- * The operational state is defined with struct shash_desc where the size of
- * that data structure is to be calculated as
- * sizeof(struct shash_desc) + crypto_shash_descsize(alg)
- *
- * Return: size of the operational state
- */
-static inline unsigned int crypto_shash_descsize(struct crypto_shash *tfm)
-{
-	return crypto_shash_alg(tfm)->descsize;
-}
-
-static inline void *shash_desc_ctx(struct shash_desc *desc)
+__unsafe static inline void *shash_desc_ctx(struct shash_desc *desc)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(
-			void *,
-			(unsigned long)desc +
-			offsetof(struct shash_desc, __ctx));
-	}
+	return __unsafe_forge_single(
+		void *,
+		(unsigned long)desc +
+		offsetof(struct shash_desc, __ctx));
 #else
 	return desc->__ctx;
 #endif
@@ -1051,17 +774,188 @@ static inline int crypto_shash_final(struct shash_desc *desc, u8 *out)
 	return crypto_shash_finup(desc, NULL, 0, out);
 }
 
+static inline bool ahash_is_async(struct crypto_ahash *tfm)
+{
+	return crypto_tfm_is_async(&tfm->base);
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct ahash_request {
+	struct crypto_async_request base;
+
+	unsigned int nbytes;
+	union {
+		struct scatterlist *_Unchecked src;
+		const u8 *_Unchecked svirt;
+	};
+	u8 *_Unchecked result;
+
+	struct scatterlist sg_head[2];
+	crypto_completion_t saved_complete;
+	void *_Unchecked saved_data;
+
+	void *_Unchecked __ctx[] CRYPTO_MINALIGN_ATTR;
+};
+
+struct shash_alg {
+	int (*init)(struct shash_desc *desc);
+	int (*update)(struct shash_desc *desc, const u8 *data,
+		      unsigned int len);
+	int (*final)(struct shash_desc *desc, u8 *out);
+	int (*finup)(struct shash_desc *desc, const u8 *data,
+		     unsigned int len, u8 *out);
+	int (*digest)(struct shash_desc *desc, const u8 *data,
+		      unsigned int len, u8 *out);
+	int (*export)(struct shash_desc *desc, void *out);
+	int (*import)(struct shash_desc *desc, const void *in);
+	int (*export_core)(struct shash_desc *desc, void *out);
+	int (*import_core)(struct shash_desc *desc, const void *in);
+	int (*setkey)(struct crypto_shash *tfm, const u8 *key,
+		      unsigned int keylen);
+	int (*init_tfm)(struct crypto_shash *tfm);
+	void (*exit_tfm)(struct crypto_shash *tfm);
+
+	unsigned int descsize;
+
+	union {
+		struct HASH_ALG_COMMON;
+		struct hash_alg_common halg;
+	};
+};
+#undef HASH_ALG_COMMON
+
+static inline bool ahash_req_on_stack(struct ahash_request *req)
+{
+	return crypto_req_on_stack(&req->base);
+}
+
+static inline struct crypto_ahash *crypto_ahash_reqtfm(
+	struct ahash_request *req)
+{
+	__unsafe { return __crypto_ahash_cast(req->base.tfm); }
+}
+
+static inline void *ahash_request_ctx(struct ahash_request *req)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_single(
+			void *,
+			(unsigned long)req +
+			offsetof(struct ahash_request, __ctx));
+	}
+#else
+	return req->__ctx;
+#endif
+}
+
+static inline int crypto_ahash_final(struct ahash_request *req)
+{
+	req->nbytes = 0;
+	return crypto_ahash_finup(req);
+}
+
+static inline void ahash_request_set_tfm(struct ahash_request *req,
+					 struct crypto_ahash *tfm)
+{
+	crypto_request_set_tfm(&req->base, crypto_ahash_tfm(tfm));
+}
+
+static inline struct ahash_request *__safec_nullable ahash_request_alloc_noprof(
+	struct crypto_ahash *tfm, gfp_t gfp)
+{
+	struct ahash_request *__safec_nullable req;
+
+	req = kmalloc_noprof(sizeof(struct ahash_request) +
+			     crypto_ahash_reqsize(tfm), gfp);
+
+	if (likely(req))
+		ahash_request_set_tfm(req, tfm);
+
+	return req;
+}
+#define ahash_request_alloc(...)	alloc_hooks(ahash_request_alloc_noprof(__VA_ARGS__))
+
+static inline void ahash_request_zero(struct ahash_request *req)
+{
+	__unsafe {
+		memzero_explicit(req, sizeof(*req) +
+				 crypto_ahash_reqsize(crypto_ahash_reqtfm(req)));
+	}
+}
+
+static inline struct ahash_request *ahash_request_cast(
+	struct crypto_async_request *req)
+{
+	return container_of(req, struct ahash_request, base);
+}
+
+static inline void ahash_request_set_callback(struct ahash_request *req,
+					      u32 flags,
+					      crypto_completion_t compl,
+					      void *data)
+{
+	flags &= ~CRYPTO_AHASH_REQ_PRIVATE;
+	flags |= req->base.flags & CRYPTO_AHASH_REQ_PRIVATE;
+	crypto_request_set_callback(&req->base, flags, compl, data);
+}
+
+static inline void ahash_request_set_crypt(struct ahash_request *req,
+					   struct scatterlist *src, u8 *result,
+					   unsigned int nbytes)
+{
+	__unsafe { req->src = src; }
+	req->nbytes = nbytes;
+	req->result = result;
+	req->base.flags &= ~CRYPTO_AHASH_REQ_VIRT;
+}
+
+static inline void ahash_request_set_virt(struct ahash_request *req,
+					  const u8 *src, u8 *result,
+					  unsigned int nbytes)
+{
+	__unsafe { req->svirt = src; }
+	req->nbytes = nbytes;
+	req->result = result;
+	req->base.flags |= CRYPTO_AHASH_REQ_VIRT;
+}
+
+static inline struct shash_alg *__crypto_shash_alg(struct crypto_alg *alg)
+{
+	__unsafe { return container_of(alg, struct shash_alg, base); }
+}
+
+static inline struct shash_alg *crypto_shash_alg(struct crypto_shash *tfm)
+{
+	__unsafe {
+		return __crypto_shash_alg(crypto_shash_tfm(tfm)->__crt_alg);
+	}
+}
+
+static inline unsigned int crypto_shash_digestsize(struct crypto_shash *tfm)
+{
+	__unsafe { return crypto_shash_alg(tfm)->digestsize; }
+}
+
+static inline unsigned int crypto_shash_statesize(struct crypto_shash *tfm)
+{
+	__unsafe { return crypto_shash_alg(tfm)->statesize; }
+}
+
+static inline unsigned int crypto_shash_descsize(struct crypto_shash *tfm)
+{
+	return crypto_shash_alg(tfm)->descsize;
+}
+
 static inline void shash_desc_zero(struct shash_desc *desc)
 {
 	__unsafe {
 		memzero_explicit(desc,
 				 sizeof(*desc) + crypto_shash_descsize(desc->tfm));
 	}
-}
-
-static inline bool ahash_is_async(struct crypto_ahash *tfm)
-{
-	return crypto_tfm_is_async(&tfm->base);
 }
 
 static inline struct ahash_request *ahash_request_on_stack_init(

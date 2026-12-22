@@ -97,6 +97,179 @@
 #include <asm/processor.h>
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct user_namespace *
+arr_seq_user_ns(struct seq_file *m)
+{
+	return seq_user_ns(m);
+}
+
+__unsafe static __always_inline void
+arr_read_umask_maxfds(struct task_struct *p, int *umask, unsigned int *max_fds)
+{
+	task_lock(p);
+	if (p->real_fs)
+		*umask = p->real_fs->umask;
+	if (p->files)
+		*max_fds = files_fdtable(p->files)->max_fds;
+	task_unlock(p);
+}
+
+__unsafe static __always_inline void arr_print_kthread(struct seq_file *m,
+						       const struct task_struct *p)
+{
+	seq_printf(m, "Kthread:\t%c\n", p->flags & PF_KTHREAD ? '1' : '0');
+}
+
+__unsafe static __always_inline void arr_print_umask(struct seq_file *m, int umask)
+{
+	if (umask >= 0)
+		seq_printf(m, "Umask:\t%#04o\n", umask);
+}
+
+static __always_inline struct signal_struct *
+arr_task_signal(const struct task_struct *t)
+{
+	__unsafe { return t->signal; }
+}
+
+__unsafe static __always_inline unsigned int
+arr_sigpending_qsize(struct task_struct *p)
+{
+	return get_rlimit_value(task_ucounts(p), UCOUNT_RLIMIT_SIGPENDING);
+}
+
+__unsafe static __always_inline void
+arr_print_groups(struct seq_file *m, const struct cred *cred)
+{
+	struct user_namespace *user_ns = arr_seq_user_ns(m);
+	struct group_info *group_info = cred->group_info;
+	int g;
+
+	for (g = 0; g < group_info->ngroups; g++)
+		seq_put_decimal_ull(m, g ? " " : "",
+				    from_kgid_munged(user_ns, group_info->gid[g]));
+}
+
+__unsafe static __always_inline void arr_put_cred(const struct cred *c)
+{
+	put_cred(c);
+}
+
+static __always_inline void
+arr_up_read_exec_update_lock(struct task_struct *task)
+{
+	__unsafe { up_read(&task->signal->exec_update_lock); }
+}
+
+struct arr_held_mm {
+	struct mm_struct *_Unchecked __safec_nullable mm;
+};
+
+__unsafe static __always_inline void
+arr_get_held_mm(struct arr_held_mm *h, struct task_struct *task)
+{
+	h->mm = __unsafe_forge_single(struct mm_struct *_Unchecked __safec_nullable,
+				      get_task_mm(task));
+}
+
+static __always_inline bool arr_held_mm_present(const struct arr_held_mm *h)
+{
+	return h->mm != NULL;
+}
+
+__unsafe static __always_inline unsigned long
+arr_held_mm_vsize(const struct arr_held_mm *h)
+{
+	struct mm_struct *__safec_nullable mm =
+		__unsafe_forge_single(struct mm_struct *__safec_nullable, h->mm);
+
+	return mm ? task_vsize(mm) : 0;
+}
+
+__unsafe static __always_inline void
+arr_held_mm_print_summary(struct seq_file *m, const struct arr_held_mm *h,
+			  unsigned long rsslim, int permitted)
+{
+	struct mm_struct *__safec_nullable mm =
+		__unsafe_forge_single(struct mm_struct *__safec_nullable, h->mm);
+
+	seq_put_decimal_ull(m, " ", mm ? get_mm_rss(mm) : 0);
+	seq_put_decimal_ull(m, " ", rsslim);
+	seq_put_decimal_ull(m, " ", mm ? (permitted ? mm->start_code : 1) : 0);
+	seq_put_decimal_ull(m, " ", mm ? (permitted ? mm->end_code : 1) : 0);
+	seq_put_decimal_ull(m, " ", (permitted && mm) ? mm->start_stack : 0);
+}
+
+__unsafe static __always_inline void
+arr_held_mm_print_bounds(struct seq_file *m, const struct arr_held_mm *h,
+			 int permitted)
+{
+	struct mm_struct *__safec_nullable mm =
+		__unsafe_forge_single(struct mm_struct *__safec_nullable, h->mm);
+
+	if (mm && permitted) {
+		seq_put_decimal_ull(m, " ", mm->start_data);
+		seq_put_decimal_ull(m, " ", mm->end_data);
+		seq_put_decimal_ull(m, " ", mm->start_brk);
+		seq_put_decimal_ull(m, " ", mm->arg_start);
+		seq_put_decimal_ull(m, " ", mm->arg_end);
+		seq_put_decimal_ull(m, " ", mm->env_start);
+		seq_put_decimal_ull(m, " ", mm->env_end);
+	} else {
+		seq_puts(m, " 0 0 0 0 0 0 0");
+	}
+}
+
+__unsafe static __always_inline void arr_put_held_mm(struct arr_held_mm *h)
+{
+	struct mm_struct *__safec_nullable mm =
+		__unsafe_forge_single(struct mm_struct *__safec_nullable, h->mm);
+
+	if (mm)
+		mmput(mm);
+	h->mm = NULL;
+}
+
+__unsafe static __always_inline void
+arr_read_caps(struct task_struct *p, kernel_cap_t *inh, kernel_cap_t *prm,
+	      kernel_cap_t *eff, kernel_cap_t *bset, kernel_cap_t *amb)
+{
+	const struct cred *cred;
+
+	rcu_read_lock();
+	cred = __task_cred(p);
+	*inh = cred->cap_inheritable;
+	*prm = cred->cap_permitted;
+	*eff = cred->cap_effective;
+	*bset = cred->cap_bset;
+	*amb = cred->cap_ambient;
+	rcu_read_unlock();
+}
+
+__unsafe static __always_inline void
+arr_sum_thread_stats(struct signal_struct *sig, unsigned long *min_fltp,
+		     unsigned long *maj_fltp, u64 *gtimep)
+{
+	struct task_struct *t;
+	unsigned long min_flt = *min_fltp;
+	unsigned long maj_flt = *maj_fltp;
+	u64 gtime = *gtimep;
+
+	__for_each_thread(sig, t) {
+		min_flt += t->min_flt;
+		maj_flt += t->maj_flt;
+		gtime += task_gtime(t);
+	}
+	*min_fltp = min_flt;
+	*maj_fltp = maj_flt;
+	*gtimep = gtime;
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void proc_task_name(struct seq_file *m, struct task_struct *p, bool escape)
 {
 	char tcomm[64];
@@ -105,19 +278,17 @@ void proc_task_name(struct seq_file *m, struct task_struct *p, bool escape)
 	 * Test before PF_KTHREAD because all workqueue worker threads are
 	 * kernel threads.
 	 */
-	__unsafe {
-		if (p->flags & PF_WQ_WORKER)
-			wq_worker_comm(tcomm, sizeof(tcomm), p);
-		else if (p->flags & PF_KTHREAD)
-			get_kthread_comm(tcomm, sizeof(tcomm), p);
-		else
-			get_task_comm(tcomm, p);
+	if (p->flags & PF_WQ_WORKER)
+		wq_worker_comm(tcomm, sizeof(tcomm), p);
+	else if (p->flags & PF_KTHREAD)
+		get_kthread_comm(tcomm, sizeof(tcomm), p);
+	else
+		get_task_comm(tcomm, p);
 
-		if (escape)
-			seq_escape_str(m, tcomm, ESCAPE_SPACE | ESCAPE_SPECIAL, "\n\\");
-		else
-			seq_printf(m, "%.64s", tcomm);
-	}
+	if (escape)
+		seq_escape_str(m, tcomm, ESCAPE_SPACE | ESCAPE_SPECIAL, "\n\\");
+	else
+		seq_printf(m, "%.64s", tcomm);
 }
 
 /*
@@ -148,10 +319,22 @@ static inline const char *get_task_state(struct task_struct *tsk)
 	return task_state_array[task_state_index(tsk)];
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *
+arr_get_task_state(const struct task_struct *p)
+{
+	return get_task_state((struct task_struct *)p);
+}
+#endif
+
 static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 				struct pid *pid, struct task_struct *p)
 {
+#ifdef __SAFE_C__
+	struct user_namespace *user_ns = arr_seq_user_ns(m);
+#else
 	struct user_namespace *user_ns = seq_user_ns(m);
+#endif
 	struct group_info *group_info;
 	int g, umask = -1;
 	struct task_struct *tracer;
@@ -167,20 +350,32 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 	ppid = task_ppid_nr_ns(p, ns);
 	tgid = task_tgid_nr_ns(p, ns);
 	ngid = task_numa_group_id(p);
-	cred = get_task_cred(p);
 
+#ifdef __SAFE_C__
+	arr_read_umask_maxfds(p, &umask, &max_fds);
+#else
 	task_lock(p);
 	if (p->real_fs)
 		umask = p->real_fs->umask;
 	if (p->files)
 		max_fds = files_fdtable(p->files)->max_fds;
 	task_unlock(p);
+#endif
+	cred = get_task_cred(p);
 	rcu_read_unlock();
 
+#ifdef __SAFE_C__
+	arr_print_umask(m, umask);
+#else
 	if (umask >= 0)
 		seq_printf(m, "Umask:\t%#04o\n", umask);
+#endif
 	seq_puts(m, "State:\t");
+#ifdef __SAFE_C__
+	seq_puts(m, arr_get_task_state(p));
+#else
 	seq_puts(m, get_task_state(p));
+#endif
 
 	seq_put_decimal_ull(m, "\nTgid:\t", tgid);
 	seq_put_decimal_ull(m, "\nNgid:\t", ngid);
@@ -198,13 +393,19 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 	seq_put_decimal_ull(m, "\nFDSize:\t", max_fds);
 
 	seq_puts(m, "\nGroups:\t");
+#ifdef __SAFE_C__
+	arr_print_groups(m, cred);
+#else
 	group_info = cred->group_info;
-	__unsafe {
-		for (g = 0; g < group_info->ngroups; g++)
-			seq_put_decimal_ull(m, g ? " " : "",
-					from_kgid_munged(user_ns, group_info->gid[g]));
-	}
+	for (g = 0; g < group_info->ngroups; g++)
+		seq_put_decimal_ull(m, g ? " " : "",
+				from_kgid_munged(user_ns, group_info->gid[g]));
+#endif
+#ifdef __SAFE_C__
+	arr_put_cred(cred);
+#else
 	put_cred(cred);
+#endif
 	/* Trailing space shouldn't have been added in the first place. */
 	seq_putc(m, ' ');
 
@@ -224,7 +425,11 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 #endif
 	seq_putc(m, '\n');
 
+#ifdef __SAFE_C__
+	arr_print_kthread(m, p);
+#else
 	seq_printf(m, "Kthread:\t%c\n", p->flags & PF_KTHREAD ? '1' : '0');
+#endif
 }
 
 void render_sigset_t(struct seq_file *m, const char *header,
@@ -249,6 +454,9 @@ void render_sigset_t(struct seq_file *m, const char *header,
 	seq_putc(m, '\n');
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void collect_sigign_sigcatch(struct task_struct *p, sigset_t *sigign,
 				    sigset_t *sigcatch)
 {
@@ -257,12 +465,10 @@ static void collect_sigign_sigcatch(struct task_struct *p, sigset_t *sigign,
 
 	k = p->sighand->action;
 	for (i = 1; i <= _NSIG; ++i, ++k) {
-		__unsafe {
-			if (k->sa.sa_handler == SIG_IGN)
-				sigaddset(sigign, i);
-			else if (k->sa.sa_handler != SIG_DFL)
-				sigaddset(sigcatch, i);
-		}
+		if (k->sa.sa_handler == SIG_IGN)
+			sigaddset(sigign, i);
+		else if (k->sa.sa_handler != SIG_DFL)
+			sigaddset(sigcatch, i);
 	}
 }
 
@@ -282,12 +488,20 @@ static inline void task_sig(struct seq_file *m, struct task_struct *p)
 
 	if (lock_task_sighand(p, &flags)) {
 		pending = p->pending.signal;
+#ifdef __SAFE_C__
+		__unsafe { shpending = p->signal->shared_pending.signal; }
+#else
 		shpending = p->signal->shared_pending.signal;
+#endif
 		blocked = p->blocked;
 		collect_sigign_sigcatch(p, &ignored, &caught);
 		num_threads = get_nr_threads(p);
 		rcu_read_lock();
+#ifdef __SAFE_C__
+		qsize = arr_sigpending_qsize(p);
+#else
 		qsize = get_rlimit_value(task_ucounts(p), UCOUNT_RLIMIT_SIGPENDING);
+#endif
 		rcu_read_unlock();
 		qlim = task_rlimit(p, RLIMIT_SIGPENDING);
 		unlock_task_sighand(p, &flags);
@@ -317,9 +531,14 @@ static void render_cap_t(struct seq_file *m, const char *header,
 
 static inline void task_cap(struct seq_file *m, struct task_struct *p)
 {
-	const struct cred *cred;
 	kernel_cap_t cap_inheritable, cap_permitted, cap_effective,
 			cap_bset, cap_ambient;
+
+#ifdef __SAFE_C__
+	arr_read_caps(p, &cap_inheritable, &cap_permitted, &cap_effective,
+		      &cap_bset, &cap_ambient);
+#else
+	const struct cred *cred;
 
 	rcu_read_lock();
 	cred = __task_cred(p);
@@ -329,6 +548,7 @@ static inline void task_cap(struct seq_file *m, struct task_struct *p)
 	cap_bset	= cred->cap_bset;
 	cap_ambient	= cred->cap_ambient;
 	rcu_read_unlock();
+#endif
 
 	render_cap_t(m, "CapInh:\t", &cap_inheritable);
 	render_cap_t(m, "CapPrm:\t", &cap_permitted);
@@ -410,6 +630,9 @@ static inline void task_context_switch_counts(struct seq_file *m,
 	seq_putc(m, '\n');
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void task_cpus_allowed(struct seq_file *m, struct task_struct *task)
 {
 	seq_printf(m, "Cpus_allowed:\t%*pb\n",
@@ -418,12 +641,22 @@ static void task_cpus_allowed(struct seq_file *m, struct task_struct *task)
 		   cpumask_pr_args(&task->cpus_mask));
 }
 
-static inline void task_core_dumping(struct seq_file *m, struct task_struct *task)
+static inline void task_core_dumping(struct seq_file *m,
+				     const struct task_struct *task)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		seq_put_decimal_ull(m, "CoreDumping:\t", !!task->signal->core_state);
+	}
+#else
 	seq_put_decimal_ull(m, "CoreDumping:\t", !!task->signal->core_state);
+#endif
 	seq_putc(m, '\n');
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void task_thp_status(struct seq_file *m, struct mm_struct *mm)
 {
 	bool thp_enabled = IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE);
@@ -433,6 +666,9 @@ static inline void task_thp_status(struct seq_file *m, struct mm_struct *mm)
 	seq_printf(m, "THP_enabled:\t%d\n", thp_enabled);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void task_untag_mask(struct seq_file *m, struct mm_struct *mm)
 {
 	seq_printf(m, "untag_mask:\t%#lx\n", mm_untag_mask(mm));
@@ -451,7 +687,7 @@ void arch_proc_pid_thread_features(struct seq_file *m,
 int proc_pid_status(struct seq_file *m, struct pid_namespace *ns,
 			struct pid *pid, struct task_struct *task)
 {
-	struct mm_struct *mm = get_task_mm(task);
+	struct mm_struct *mm;
 
 	seq_puts(m, "Name:\t");
 	proc_task_name(m, task, true);
@@ -459,6 +695,7 @@ int proc_pid_status(struct seq_file *m, struct pid_namespace *ns,
 
 	task_state(m, ns, pid, task);
 
+	mm = get_task_mm(task);
 	if (mm) {
 		task_mem(m, mm);
 		task_core_dumping(m, task);
@@ -487,26 +724,40 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	pid_t ppid = 0, pgid = -1, sid = -1;
 	int num_threads = 0;
 	int permitted;
+#ifdef __SAFE_C__
+	struct arr_held_mm hmm;
+#else
 	struct mm_struct *mm;
+#endif
 	unsigned long long start_time;
 	unsigned long cmin_flt, cmaj_flt, min_flt = 0, maj_flt = 0;
 	u64 cutime, cstime, cgtime, utime, stime, gtime = 0;
 	unsigned long rsslim = 0;
 	unsigned long flags;
 	int exit_code = task->exit_code;
+#ifdef __SAFE_C__
+	struct signal_struct *sig = arr_task_signal(task);
+#else
 	struct signal_struct *sig = task->signal;
+#endif
 	int ret;
 
-	ret = down_read_killable(&task->signal->exec_update_lock);
+	ret = down_read_killable(&sig->exec_update_lock);
 	if (ret)
 		return ret;
 
 	state = *get_task_state(task);
 	vsize = eip = esp = 0;
 	permitted = ptrace_may_access(task, PTRACE_MODE_READ_FSCREDS | PTRACE_MODE_NOAUDIT);
+#ifdef __SAFE_C__
+	arr_get_held_mm(&hmm, task);
+	if (arr_held_mm_present(&hmm)) {
+		vsize = arr_held_mm_vsize(&hmm);
+#else
 	mm = get_task_mm(task);
 	if (mm) {
 		vsize = task_vsize(mm);
+#endif
 		/*
 		 * esp and eip are intentionally zeroed out.  There is no
 		 * non-racy way to read them without freezing the task.
@@ -529,7 +780,14 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	sigemptyset(&sigcatch);
 
 	if (lock_task_sighand(task, &flags)) {
+#ifdef __SAFE_C__
+		struct tty_struct *__safec_nullable tty;
+
+		sig = arr_task_signal(task);
+		__unsafe { tty = sig->tty; }
+#else
 		struct tty_struct *__safec_nullable tty = sig->tty;
+#endif
 
 		if (tty) {
 			struct pid *pgrp = tty_get_pgrp(tty);
@@ -541,6 +799,9 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 		num_threads = get_nr_threads(task);
 		collect_sigign_sigcatch(task, &sigign, &sigcatch);
 
+#ifdef __SAFE_C__
+		sig = arr_task_signal(task);
+#endif
 		rsslim = READ_ONCE(sig->rlim[RLIMIT_RSS].rlim_cur);
 
 		if (whole) {
@@ -558,8 +819,10 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	if (permitted && (!whole || num_threads < 2))
 		wchan = !task_is_running(task);
 
-	scoped_guard(rcu) {
 #ifdef __SAFE_C__
+	sig = arr_task_signal(task);
+	rcu_read_lock();
+	{
 		unsigned int __seq = read_seqbegin(&sig->stats_lock);
 		bool __locked = false;
 		unsigned long __sflags = 0;
@@ -572,17 +835,11 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 			cgtime = sig->cgtime;
 
 			if (whole) {
-				struct task_struct *t;
-
 				min_flt = sig->min_flt;
 				maj_flt = sig->maj_flt;
 				gtime = sig->gtime;
 
-				__for_each_thread(sig, t) {
-					min_flt += t->min_flt;
-					maj_flt += t->maj_flt;
-					gtime += task_gtime(t);
-				}
+				arr_sum_thread_stats(sig, &min_flt, &maj_flt, &gtime);
 			}
 			if (__locked) {
 				spin_unlock_irqrestore(&sig->stats_lock.lock, __sflags);
@@ -593,7 +850,10 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 			spin_lock_irqsave(&sig->stats_lock.lock, __sflags);
 			__locked = true;
 		}
+	}
+	rcu_read_unlock();
 #else
+	scoped_guard(rcu) {
 		scoped_seqlock_read (&sig->stats_lock, ss_lock_irqsave) {
 			cmin_flt = sig->cmin_flt;
 			cmaj_flt = sig->cmaj_flt;
@@ -615,8 +875,8 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 				}
 			}
 		}
-#endif
 	}
+#endif
 
 	if (whole) {
 		thread_group_cputime_adjusted(task, &utime, &stime);
@@ -661,11 +921,15 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	seq_put_decimal_ull(m, " ", 0);
 	seq_put_decimal_ull(m, " ", start_time);
 	seq_put_decimal_ull(m, " ", vsize);
+#ifdef __SAFE_C__
+	arr_held_mm_print_summary(m, &hmm, rsslim, permitted);
+#else
 	seq_put_decimal_ull(m, " ", mm ? get_mm_rss(mm) : 0);
 	seq_put_decimal_ull(m, " ", rsslim);
 	seq_put_decimal_ull(m, " ", mm ? (permitted ? mm->start_code : 1) : 0);
 	seq_put_decimal_ull(m, " ", mm ? (permitted ? mm->end_code : 1) : 0);
 	seq_put_decimal_ull(m, " ", (permitted && mm) ? mm->start_stack : 0);
+#endif
 	seq_put_decimal_ull(m, " ", esp);
 	seq_put_decimal_ull(m, " ", eip);
 	/* The signal information here is obsolete.
@@ -696,6 +960,9 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 	seq_put_decimal_ull(m, " ", nsec_to_clock_t(gtime));
 	seq_put_decimal_ll(m, " ", nsec_to_clock_t(cgtime));
 
+#ifdef __SAFE_C__
+	arr_held_mm_print_bounds(m, &hmm, permitted);
+#else
 	if (mm && permitted) {
 		seq_put_decimal_ull(m, " ", mm->start_data);
 		seq_put_decimal_ull(m, " ", mm->end_data);
@@ -706,6 +973,7 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 		seq_put_decimal_ull(m, " ", mm->env_end);
 	} else
 		seq_puts(m, " 0 0 0 0 0 0 0");
+#endif
 
 	if (permitted)
 		seq_put_decimal_ll(m, " ", exit_code);
@@ -713,9 +981,14 @@ static int do_task_stat(struct seq_file *m, struct pid_namespace *ns,
 		seq_puts(m, " 0");
 
 	seq_putc(m, '\n');
+#ifdef __SAFE_C__
+	arr_up_read_exec_update_lock(task);
+	arr_put_held_mm(&hmm);
+#else
 	up_read(&task->signal->exec_update_lock);
 	if (mm)
 		mmput(mm);
+#endif
 	return 0;
 }
 

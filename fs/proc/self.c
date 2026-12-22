@@ -5,6 +5,46 @@
 #include <linux/pid_namespace.h>
 #include "internal.h"
 
+__unsafe static __always_inline struct pid_namespace *
+proc_self_pid_ns(const struct inode *inode)
+{
+	return proc_pid_ns(inode->i_sb);
+}
+
+__unsafe static __always_inline pid_t
+proc_self_tgid(struct pid_namespace *ns)
+{
+	return task_tgid_nr_ns(current, ns);
+}
+
+__unsafe static __always_inline const char *
+proc_self_link_err(struct dentry *__safec_nullable anchor, int err)
+{
+	return __unsafe_forge_null_terminated(const char *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline const char *
+proc_self_set_link(struct dentry *__safec_nullable anchor,
+		   struct delayed_call *done, char *_Owned name, pid_t tgid)
+{
+	sprintf(name, "%u", tgid);
+	set_delayed_call(done, kfree_link, name);
+	return __unsafe_forge_null_terminated(const char *, name);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+proc_self_sb_root(const struct super_block *s)
+{
+	return s->s_root;
+}
+
+__unsafe static __always_inline void
+proc_self_set_iops(struct inode *inode,
+		   const struct inode_operations *iops)
+{
+	inode->i_op = iops;
+}
+
 /*
  * /proc/self:
  */
@@ -12,29 +52,17 @@ static const char *proc_self_get_link(struct dentry *dentry,
 				      struct inode *inode,
 				      struct delayed_call *done)
 {
-	struct pid_namespace *ns = proc_pid_ns(inode->i_sb);
-	pid_t tgid = task_tgid_nr_ns(current, ns);
-	char *name;
+	struct pid_namespace *ns = proc_self_pid_ns(inode);
+	pid_t tgid = proc_self_tgid(ns);
+	char *_Owned __safec_nullable name;
 
-	if (!tgid) {
-		__unsafe {
-			return __unsafe_forge_null_terminated(const char *,
-							      ERR_PTR(-ENOENT));
-		}
-	}
+	if (!tgid)
+		return proc_self_link_err(dentry, -ENOENT);
 	/* max length of unsigned int in decimal + NULL term */
 	name = kmalloc(10 + 1, dentry ? GFP_KERNEL : GFP_ATOMIC);
-	if (unlikely(!name)) {
-		__unsafe {
-			return __unsafe_forge_null_terminated(const char *,
-							      dentry ? ERR_PTR(-ENOMEM) : ERR_PTR(-ECHILD));
-		}
-	}
-	sprintf(name, "%u", tgid);
-	set_delayed_call(done, kfree_link, name);
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *, name);
-	}
+	if (!name)
+		return proc_self_link_err(dentry, dentry ? -ENOMEM : -ECHILD);
+	return proc_self_set_link(dentry, done, name, tgid);
 }
 
 static const struct inode_operations proc_self_inode_operations = {
@@ -45,7 +73,7 @@ unsigned self_inum __ro_after_init;
 
 int proc_setup_self(struct super_block *s)
 {
-	struct dentry *__safec_nullable root = s->s_root;
+	struct dentry *__safec_nullable root = proc_self_sb_root(s);
 	struct dentry *self;
 	int ret = -ENOMEM;
 
@@ -60,7 +88,7 @@ int proc_setup_self(struct super_block *s)
 			inode->i_mode = S_IFLNK | S_IRWXUGO;
 			inode->i_uid = GLOBAL_ROOT_UID;
 			inode->i_gid = GLOBAL_ROOT_GID;
-			inode->i_op = &proc_self_inode_operations;
+			proc_self_set_iops(inode, &proc_self_inode_operations);
 			d_make_persistent(self, inode);
 			ret = 0;
 		}

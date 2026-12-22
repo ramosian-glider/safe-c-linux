@@ -99,9 +99,9 @@ u64 select_estimate_accuracy(struct timespec64 *tv)
 #endif
 
 struct poll_table_page {
-	struct poll_table_page *__safec_nullable next;
+	struct poll_table_page *__safec_nullable _Unchecked next;
 #ifdef __SAFE_C__
-	struct poll_table_entry *__unsafe_indexable entry;
+	struct poll_table_entry *__unsafe_indexable _Unchecked entry;
 	struct poll_table_entry entries[POLL_TABLE_ENTRIES];
 #else
 	struct poll_table_entry * entry;
@@ -174,7 +174,7 @@ void poll_freewait(struct poll_wqueues *pwq)
 		} while (entry > p->entries);
 #endif
 		old = p;
-		p = p->next;
+		__unsafe { p = p->next; }
 		kfree(old);
 	}
 }
@@ -415,17 +415,68 @@ sticky:
 typedef struct {
 #ifdef __SAFE_C__
 	size_t nr_longs;
-	unsigned long *__counted_by(nr_longs) in;
-	unsigned long *__counted_by(nr_longs) out;
-	unsigned long *__counted_by(nr_longs) ex;
-	unsigned long *__counted_by(nr_longs) res_in;
-	unsigned long *__counted_by(nr_longs) res_out;
-	unsigned long *__counted_by(nr_longs) res_ex;
+	unsigned long *_Unchecked in;
+	unsigned long *_Unchecked out;
+	unsigned long *_Unchecked ex;
+	unsigned long *_Unchecked res_in;
+	unsigned long *_Unchecked res_out;
+	unsigned long *_Unchecked res_ex;
 #else
 	unsigned long *in, *out, *ex;
 	unsigned long *res_in, *res_out, *res_ex;
 #endif
 } fd_set_bits;
+
+#ifdef __SAFE_C__
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_in(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->in,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_out(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->out,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_ex(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->ex,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_res_in(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->res_in,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_res_out(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->res_out,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+
+__unsafe static inline unsigned long *__bidi_indexable
+__safec_fds_res_ex(const fd_set_bits *fds)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *, fds->res_ex,
+					     fds->nr_longs * sizeof(unsigned long));
+}
+#else
+#define __safec_fds_in(fds)		((fds)->in)
+#define __safec_fds_out(fds)		((fds)->out)
+#define __safec_fds_ex(fds)		((fds)->ex)
+#define __safec_fds_res_in(fds)		((fds)->res_in)
+#define __safec_fds_res_out(fds)	((fds)->res_out)
+#define __safec_fds_res_ex(fds)		((fds)->res_ex)
+#endif
 
 /*
  * How many longwords for "nr" bits?
@@ -465,9 +516,9 @@ void zero_fd_set(unsigned long nr,
 	memset(fdset, 0, FDS_BYTES(nr));
 }
 
-#define FDS_IN(fds, n)		(fds->in + n)
-#define FDS_OUT(fds, n)		(fds->out + n)
-#define FDS_EX(fds, n)		(fds->ex + n)
+#define FDS_IN(fds, n)		(__safec_fds_in(fds) + n)
+#define FDS_OUT(fds, n)		(__safec_fds_out(fds) + n)
+#define FDS_EX(fds, n)		(__safec_fds_ex(fds) + n)
 
 #define BITS(fds, n)	(*FDS_IN(fds, n)|*FDS_OUT(fds, n)|*FDS_EX(fds, n))
 
@@ -584,8 +635,8 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
 		unsigned long *rinp, *routp, *rexp, *inp, *outp, *exp;
 		bool can_busy_loop = false;
 
-		inp = fds->in; outp = fds->out; exp = fds->ex;
-		rinp = fds->res_in; routp = fds->res_out; rexp = fds->res_ex;
+		inp = __safec_fds_in(fds); outp = __safec_fds_out(fds); exp = __safec_fds_ex(fds);
+		rinp = __safec_fds_res_in(fds); routp = __safec_fds_res_out(fds); rexp = __safec_fds_res_ex(fds);
 
 		for (i = 0; i < n; ++rinp, ++routp, ++rexp) {
 			unsigned long in, out, ex, all_bits, bit = 1, j;
@@ -753,13 +804,13 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 	fds.res_ex  = bits + 5*size;
 #endif
 
-	if ((ret = get_fd_set(n, inp, fds.in)) ||
-	    (ret = get_fd_set(n, outp, fds.out)) ||
-	    (ret = get_fd_set(n, exp, fds.ex)))
+	if ((ret = get_fd_set(n, inp, __safec_fds_in(&fds))) ||
+	    (ret = get_fd_set(n, outp, __safec_fds_out(&fds))) ||
+	    (ret = get_fd_set(n, exp, __safec_fds_ex(&fds))))
 		goto out;
-	zero_fd_set(n, fds.res_in);
-	zero_fd_set(n, fds.res_out);
-	zero_fd_set(n, fds.res_ex);
+	zero_fd_set(n, __safec_fds_res_in(&fds));
+	zero_fd_set(n, __safec_fds_res_out(&fds));
+	zero_fd_set(n, __safec_fds_res_ex(&fds));
 
 	ret = do_select(n, &fds, end_time);
 
@@ -772,9 +823,9 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 		ret = 0;
 	}
 
-	if (set_fd_set(n, inp, fds.res_in) ||
-	    set_fd_set(n, outp, fds.res_out) ||
-	    set_fd_set(n, exp, fds.res_ex))
+	if (set_fd_set(n, inp, __safec_fds_res_in(&fds)) ||
+	    set_fd_set(n, outp, __safec_fds_res_out(&fds)) ||
+	    set_fd_set(n, exp, __safec_fds_res_ex(&fds)))
 		ret = -EFAULT;
 
 out:
@@ -867,22 +918,19 @@ static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
  * the sigset size.
  */
 struct sigset_argpack {
-	sigset_t __user *p;
+	sigset_t __user *_Unchecked p;
 	size_t size;
 };
 
-static inline int get_sigset_argpack(struct sigset_argpack *to,
-				     void __user *__safec_nullable ufrom)
+__unsafe static inline int get_sigset_argpack(struct sigset_argpack *to,
+						void __user *__safec_nullable ufrom)
 {
 	// the path is hot enough for overhead of copy_from_user() to matter
 	if (ufrom) {
 #ifdef __SAFE_C__
-		struct sigset_argpack __user *__single from;
-
-		__unsafe {
-			from = __unsafe_forge_single(struct sigset_argpack __user *,
-						     ufrom);
-		}
+		struct sigset_argpack __user *__single from =
+			__unsafe_forge_single(struct sigset_argpack __user *,
+					      ufrom);
 #else
 		struct sigset_argpack __user *from = ufrom;
 #endif
@@ -901,11 +949,13 @@ SYSCALL_DEFINE6(pselect6, int, n, fd_set __user *, inp, fd_set __user *, outp,
 		void __user *, sig)
 {
 	struct sigset_argpack x = {NULL, 0};
+	sigset_t __user *p;
 
 	if (get_sigset_argpack(&x, sig))
 		return -EFAULT;
 
-	return do_pselect(n, inp, outp, exp, tsp, x.p, x.size, PT_TIMESPEC);
+	__unsafe { p = x.p; }
+	return do_pselect(n, inp, outp, exp, tsp, p, x.size, PT_TIMESPEC);
 }
 
 #if defined(CONFIG_COMPAT_32BIT_TIME) && !defined(CONFIG_64BIT)
@@ -915,11 +965,13 @@ SYSCALL_DEFINE6(pselect6_time32, int, n, fd_set __user *, inp, fd_set __user *, 
 		void __user *, sig)
 {
 	struct sigset_argpack x = {NULL, 0};
+	sigset_t __user *p;
 
 	if (get_sigset_argpack(&x, sig))
 		return -EFAULT;
 
-	return do_pselect(n, inp, outp, exp, tsp, x.p, x.size, PT_OLD_TIMESPEC);
+	__unsafe { p = x.p; }
+	return do_pselect(n, inp, outp, exp, tsp, p, x.size, PT_OLD_TIMESPEC);
 }
 
 #endif
@@ -942,10 +994,16 @@ SYSCALL_DEFINE1(old_select, struct sel_arg_struct __user *, arg)
 #endif
 
 struct poll_list {
-	struct poll_list *__safec_nullable next;
+	struct poll_list *__safec_nullable _Unchecked next;
 	unsigned int len;
 	struct pollfd entries[] __counted_by(len);
 };
+
+__unsafe static inline struct poll_list *__safec_nullable
+__safec_poll_list_next(const struct poll_list *p)
+{
+	return p->next;
+}
 
 #define POLLFD_PER_PAGE  ((PAGE_SIZE-sizeof(struct poll_list)) / sizeof(struct pollfd))
 
@@ -1002,7 +1060,7 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 		struct poll_list *__safec_nullable walk;
 		bool can_busy_loop = false;
 
-		for (walk = list; walk != NULL; walk = walk->next) {
+		for (walk = list; walk != NULL; walk = __safec_poll_list_next(walk)) {
 			struct pollfd * pfd, * pfd_end;
 
 			pfd = walk->entries;
@@ -1108,7 +1166,7 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 	for (;;) {
 		struct poll_list *__safec_nullable next;
 
-		walk->next = NULL;
+		__unsafe { walk->next = NULL; }
 		walk->len = len;
 		if (!len)
 			break;
@@ -1123,7 +1181,7 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 
 		len = min(todo, POLLFD_PER_PAGE);
 		next = kmalloc_flex(*walk, entries, len);
-		walk->next = next;
+		__unsafe { walk->next = next; }
 		if (!next) {
 			err = -ENOMEM;
 			goto out_fds;
@@ -1148,7 +1206,7 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 		struct pollfd __user *_ufds = ufds;
 #endif
 
-		for (cur = head; cur; cur = cur->next) {
+		for (cur = head; cur; cur = __safec_poll_list_next(cur)) {
 			struct pollfd *fds = cur->entries;
 			unsigned int j;
 
@@ -1159,10 +1217,10 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 
 	err = fdcount;
 out_fds:
-	cur = head->next;
+	__unsafe { cur = head->next; }
 	while (cur) {
 		struct poll_list *pos = cur;
-		cur = cur->next;
+		__unsafe { cur = cur->next; }
 		kfree(pos);
 	}
 
@@ -1375,13 +1433,13 @@ static int compat_core_sys_select(int n, compat_ulong_t __user *inp,
 	fds.res_ex  = (unsigned long *) (bits + 5*size);
 #endif
 
-	if ((ret = compat_get_fd_set(n, inp, fds.in)) ||
-	    (ret = compat_get_fd_set(n, outp, fds.out)) ||
-	    (ret = compat_get_fd_set(n, exp, fds.ex)))
+	if ((ret = compat_get_fd_set(n, inp, __safec_fds_in(&fds))) ||
+	    (ret = compat_get_fd_set(n, outp, __safec_fds_out(&fds))) ||
+	    (ret = compat_get_fd_set(n, exp, __safec_fds_ex(&fds))))
 		goto out;
-	zero_fd_set(n, fds.res_in);
-	zero_fd_set(n, fds.res_out);
-	zero_fd_set(n, fds.res_ex);
+	zero_fd_set(n, __safec_fds_res_in(&fds));
+	zero_fd_set(n, __safec_fds_res_out(&fds));
+	zero_fd_set(n, __safec_fds_res_ex(&fds));
 
 	ret = do_select(n, &fds, end_time);
 
@@ -1394,9 +1452,9 @@ static int compat_core_sys_select(int n, compat_ulong_t __user *inp,
 		ret = 0;
 	}
 
-	if (compat_set_fd_set(n, inp, fds.res_in) ||
-	    compat_set_fd_set(n, outp, fds.res_out) ||
-	    compat_set_fd_set(n, exp, fds.res_ex))
+	if (compat_set_fd_set(n, inp, __safec_fds_res_in(&fds)) ||
+	    compat_set_fd_set(n, outp, __safec_fds_res_out(&fds)) ||
+	    compat_set_fd_set(n, exp, __safec_fds_res_ex(&fds)))
 		ret = -EFAULT;
 out:
 	if (bits != stack_fds)

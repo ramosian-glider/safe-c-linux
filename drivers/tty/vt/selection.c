@@ -49,14 +49,98 @@ __unsafe static struct vc_selection vc_sel = {
 	.start = -1,
 };
 
-static __always_inline struct vc_data *__safec_nullable vc_sel_cons(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline char *__bidi_indexable
+vc_sel_forge_buf(void *__single raw, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(char *, raw, len);
+}
+
+__unsafe static __always_inline void
+vc_sel_commit_buf(void *__single _Owned raw, unsigned int len)
+{
+	kfree(vc_sel.buffer);
+	vc_sel.buffer = raw;
+	vc_sel.buf_len = len;
+}
+
+__unsafe static __always_inline void
+vc_sel_set_interruptible(void)
+{
+	set_current_state(TASK_INTERRUPTIBLE);
+}
+
+__unsafe static __always_inline void
+vc_sel_set_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+__unsafe static __always_inline bool
+vc_sel_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline struct tty_ldisc *_Owned __safec_nullable
+vc_sel_ldisc_ref_wait(struct tty_struct *tty)
+{
+	return tty_ldisc_ref_wait(tty);
+}
+
+__unsafe static __always_inline void
+vc_sel_ldisc_deref(struct tty_ldisc *_Owned ld)
+{
+	tty_ldisc_deref(ld);
+}
+
+__unsafe static __always_inline struct vc_data *
+vc_sel_tty_vc(const struct tty_struct *tty)
+{
+	return tty->driver_data;
+}
+
+static __always_inline bool
+vc_sel_tty_throttled(const struct tty_struct *tty)
+{
+	return test_bit(TTY_THROTTLED, &tty->flags);
+}
+
+__unsafe static __always_inline void
+vc_sel_init_wait(struct wait_queue_entry *wait)
+{
+	init_waitqueue_entry(wait, current);
+	INIT_LIST_HEAD(&wait->entry);
+}
+
+static __always_inline size_t
+vc_sel_receive_cstr(struct tty_ldisc *ld, const char *__bidi_indexable s)
+{
+	__unsafe {
+		return tty_ldisc_receive_buf(ld, s, NULL,
+					     strlen(__unsafe_null_terminated_from_indexable(s)));
+	}
+}
+
+__unsafe static __always_inline int
+vc_sel_receive_buf(struct tty_ldisc *ld, unsigned int pasted, size_t count)
+{
+	char *__bidi_indexable sel_buf;
+
+	sel_buf = __unsafe_forge_bidi_indexable(char *, vc_sel.buffer,
+						vc_sel.buf_len);
+	return tty_ldisc_receive_buf(ld, sel_buf + pasted, NULL, count);
+}
+#endif
+
+static __always_inline struct vc_data *_Static __safec_nullable vc_sel_cons(void)
 {
 	__unsafe { return vc_sel.cons; }
 }
 
 static __always_inline bool vc_sel_has_buffer(void)
 {
-	__unsafe { return vc_sel.buffer != NULL; }
+	return vc_sel.buffer != NULL;
 }
 
 /* clear_selection, highlight and highlight_pointer can be called
@@ -148,8 +232,9 @@ int sel_loadlut(u32 __user *lut)
 	if (copy_from_user(tmplut, lut, sizeof(inwordLut)))
 		return -EFAULT;
 
-	guard(console_lock)();
+	console_lock();
 	memcpy(inwordLut, tmplut, sizeof(inwordLut));
+	console_unlock();
 
 	return 0;
 }
@@ -234,7 +319,7 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 	char *__bidi_indexable bp;
 	char *__bidi_indexable obp;
 	char *__bidi_indexable buf;
-	void *__single __safec_nullable raw;
+	void *__single _Owned __safec_nullable raw;
 	size_t nr = (vc_sel.end - vc_sel.start) / 2 + 1;
 	size_t esz = unicode ? 4 : 1;
 #else
@@ -251,11 +336,7 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 		clear_selection();
 		return -ENOMEM;
 	}
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(char *, raw, nr * esz);
-		kfree(vc_sel.buffer);
-		vc_sel.buffer = buf;
-	}
+	buf = vc_sel_forge_buf(raw, nr * esz);
 	bp = buf;
 	obp = buf;
 #else
@@ -290,7 +371,7 @@ static int vc_selection_store_chars(struct vc_data *vc, bool unicode)
 		}
 	}
 #ifdef __SAFE_C__
-	vc_sel.buf_len = bp - buf;
+	vc_sel_commit_buf(raw, bp - buf);
 #else
 	vc_sel.buf_len = bp - vc_sel.buffer;
 #endif
@@ -417,7 +498,7 @@ static int vc_selection(struct vc_data *vc, struct tiocl_selection *v,
 
 	if (vc_sel_cons() != vc) {
 		clear_selection();
-		__unsafe { vc_sel.cons = vc; }
+		vc_sel.cons = vc;
 	}
 
 	return vc_do_selection(vc, v->sel_mode, ps, pe);
@@ -426,13 +507,18 @@ static int vc_selection(struct vc_data *vc, struct tiocl_selection *v,
 int set_selection_kernel(struct tiocl_selection *v, struct tty_struct *tty)
 {
 	struct vc_data *__safec_nullable vc;
+	int ret;
 
-	guard(mutex)(&vc_sel.lock);
-	guard(console_lock)();
-	vc = vc_cons[fg_console].d;
+	mutex_lock(&vc_sel.lock);
+	console_lock();
+	__unsafe { vc = vc_cons[fg_console].d; }
 	if (!vc)
-		return -ENXIO;
-	return vc_selection(vc, v, tty);
+		ret = -ENXIO;
+	else
+		ret = vc_selection(vc, v, tty);
+	console_unlock();
+	mutex_unlock(&vc_sel.lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(set_selection_kernel);
 
@@ -454,7 +540,11 @@ int paste_selection(struct tty_struct *tty)
 #endif
 	int	pasted = 0;
 	size_t count;
-	struct  tty_ldisc *ld;
+#ifdef __SAFE_C__
+	struct tty_ldisc *_Owned __safec_nullable ld;
+#else
+	struct tty_ldisc *ld;
+#endif
 	int ret = 0;
 	bool bp;
 	static const char bracketed_paste_start[] = "\033[200~";
@@ -463,11 +553,8 @@ int paste_selection(struct tty_struct *tty)
 	const char *__bidi_indexable __safec_nullable bps;
 	const char *__bidi_indexable __safec_nullable bpe;
 
-	__unsafe {
-		vc = tty->driver_data;
-		init_waitqueue_entry(&wait, current);
-		INIT_LIST_HEAD(&wait.entry);
-	}
+	vc = vc_sel_tty_vc(tty);
+	vc_sel_init_wait(&wait);
 #else
 	const char *bps;
 	const char *bpe;
@@ -476,36 +563,54 @@ int paste_selection(struct tty_struct *tty)
 	bps = bp ? bracketed_paste_start : NULL;
 	bpe = bp ? bracketed_paste_end : NULL;
 
-	scoped_guard(console_lock)
-		poke_blanked_console();
+	console_lock();
+	poke_blanked_console();
+	console_unlock();
 
+#ifdef __SAFE_C__
+	ld = vc_sel_ldisc_ref_wait(tty);
+	if (!ld)
+		return -EIO;	/* ldisc was hung up */
+	vc = vc_sel_tty_vc(tty);
+#else
 	ld = tty_ldisc_ref_wait(tty);
 	if (!ld)
 		return -EIO;	/* ldisc was hung up */
+#endif
 	tty_buffer_lock_exclusive(&vc->port);
 
 	add_wait_queue(&vc->paste_wait, &wait);
 	mutex_lock(&vc_sel.lock);
 	while (vc_sel_has_buffer() && (vc_sel.buf_len > pasted || bpe)) {
+#ifdef __SAFE_C__
+		vc_sel_set_interruptible();
+		if (vc_sel_signal_pending()) {
+#else
 		set_current_state(TASK_INTERRUPTIBLE);
 		if (signal_pending(current)) {
+#endif
 			ret = -EINTR;
 			break;
 		}
+#ifdef __SAFE_C__
+		if (vc_sel_tty_throttled(tty)) {
+#else
 		if (tty_throttled(tty)) {
+#endif
 			mutex_unlock(&vc_sel.lock);
 			schedule();
 			mutex_lock(&vc_sel.lock);
 			continue;
 		}
+#ifdef __SAFE_C__
+		vc_sel_set_running();
+#else
 		__set_current_state(TASK_RUNNING);
+#endif
 
 		if (bps) {
 #ifdef __SAFE_C__
-			__unsafe {
-				bps += tty_ldisc_receive_buf(ld, bps, NULL,
-					strlen(__unsafe_null_terminated_from_indexable(bps)));
-			}
+			bps += vc_sel_receive_cstr(ld, bps);
 #else
 			bps += tty_ldisc_receive_buf(ld, bps, NULL, strlen(bps));
 #endif
@@ -517,16 +622,7 @@ int paste_selection(struct tty_struct *tty)
 		if (vc_sel.buf_len > pasted) {
 			count = vc_sel.buf_len - pasted;
 #ifdef __SAFE_C__
-			{
-				char *__bidi_indexable sel_buf;
-
-				__unsafe {
-					sel_buf = __unsafe_forge_bidi_indexable(
-						char *, vc_sel.buffer, vc_sel.buf_len);
-					pasted += tty_ldisc_receive_buf(ld, sel_buf + pasted,
-									NULL, count);
-				}
-			}
+			pasted += vc_sel_receive_buf(ld, pasted, count);
 #else
 			pasted += tty_ldisc_receive_buf(ld, vc_sel.buffer + pasted,
 							NULL, count);
@@ -537,10 +633,7 @@ int paste_selection(struct tty_struct *tty)
 
 		if (bpe) {
 #ifdef __SAFE_C__
-			__unsafe {
-				bpe += tty_ldisc_receive_buf(ld, bpe, NULL,
-					strlen(__unsafe_null_terminated_from_indexable(bpe)));
-			}
+			bpe += vc_sel_receive_cstr(ld, bpe);
 #else
 			bpe += tty_ldisc_receive_buf(ld, bpe, NULL, strlen(bpe));
 #endif
@@ -550,10 +643,18 @@ int paste_selection(struct tty_struct *tty)
 	}
 	mutex_unlock(&vc_sel.lock);
 	remove_wait_queue(&vc->paste_wait, &wait);
+#ifdef __SAFE_C__
+	vc_sel_set_running();
+#else
 	__set_current_state(TASK_RUNNING);
+#endif
 
 	tty_buffer_unlock_exclusive(&vc->port);
+#ifdef __SAFE_C__
+	vc_sel_ldisc_deref(ld);
+#else
 	tty_ldisc_deref(ld);
+#endif
 	return ret;
 }
 EXPORT_SYMBOL_GPL(paste_selection);

@@ -150,7 +150,7 @@ static inline void device_pm_move_last(struct device *dev) {}
 
 static inline void device_pm_check_callbacks(struct device *dev) {}
 
-static inline bool device_pm_initialized(struct device *dev)
+__unsafe static inline bool device_pm_initialized(struct device *dev)
 {
 	return device_is_registered(dev);
 }

@@ -118,12 +118,62 @@ static void free_fdtable_rcu(struct rcu_head *rcu)
 #define fdt_words(fdt) ((fdt)->max_fds / BITS_PER_LONG) // words in ->open_fds
 
 #ifdef __SAFE_C__
-static inline struct file __rcu **__bidi_indexable
-fdt_fd_arr(const struct fdtable *fdt)
+static inline struct file *__safec_nullable
+fdt_fd_access(const struct fdtable *fdt, unsigned int fd)
+{
+	__unsafe { return rcu_access_pointer(fdt->fd[fd]); }
+}
+
+static inline struct file *__safec_nullable
+fdt_fd_deref_raw(const struct fdtable *fdt, unsigned int fd)
+{
+	__unsafe { return rcu_dereference_raw(fdt->fd[fd]); }
+}
+
+static inline struct file *__safec_nullable
+fdt_fd_deref_raw_masked(const struct fdtable *fdt, unsigned int fd,
+			unsigned long mask)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct file __rcu **,
-			fdt->fd, (size_t)fdt->max_fds * sizeof(struct file *));
+		struct file *__safec_nullable f =
+			rcu_dereference_raw(fdt->fd[fd & mask]);
+		return __unsafe_forge_single(struct file *__safec_nullable,
+					     mask & (unsigned long)f);
+	}
+}
+
+static inline struct file *__safec_nullable
+fdt_fd_deref_check(const struct files_struct *files,
+		   const struct fdtable *fdt, unsigned int fd)
+{
+	__unsafe { return rcu_dereference_check_fdtable(files, fdt->fd[fd]); }
+}
+
+static inline void
+fdt_fd_assign(struct fdtable *fdt, unsigned int fd,
+	      struct file *__safec_nullable file)
+{
+	__unsafe { rcu_assign_pointer(fdt->fd[fd], file); }
+}
+
+static inline void
+fdt_copy_fds(struct fdtable *nfdt, const struct fdtable *ofdt)
+{
+	__unsafe {
+		size_t cpy = (size_t)ofdt->max_fds * sizeof(struct file *);
+		size_t set = (size_t)(nfdt->max_fds - ofdt->max_fds) *
+			     sizeof(struct file *);
+		memcpy(nfdt->fd, ofdt->fd, cpy);
+		memset((char *)nfdt->fd + cpy, 0, set);
+	}
+}
+
+static inline void
+fdt_zero_fds_tail(struct fdtable *fdt, unsigned int open_files)
+{
+	__unsafe {
+		memset(fdt->fd + open_files, 0,
+		       (size_t)(fdt->max_fds - open_files) * sizeof(struct file *));
 	}
 }
 
@@ -159,7 +209,7 @@ __unsafe static inline fl_owner_t files_owner(struct files_struct *files)
 	return files;
 }
 
-static inline struct files_struct *__single __safec_nullable
+__unsafe static inline struct files_struct *__single __safec_nullable
 __files_cache_alloc(void)
 {
 	struct kmem_cache *__safec_nullable cache = files_cachep;
@@ -169,9 +219,7 @@ __files_cache_alloc(void)
 		return 0;
 	p = kmem_cache_alloc(cache, GFP_KERNEL);
 
-	__unsafe {
-		return __unsafe_forge_single(struct files_struct *__single __safec_nullable, p);
-	}
+	return __unsafe_forge_single(struct files_struct *__single __safec_nullable, p);
 }
 
 static inline void __files_cache_free(struct files_struct *files)
@@ -179,9 +227,27 @@ static inline void __files_cache_free(struct files_struct *files)
 	__unsafe { kmem_cache_free(files_cachep, files); }
 }
 #else
-static inline struct file __rcu **fdt_fd_arr(const struct fdtable *fdt)
+#define fdt_fd_access(fdt, slot) rcu_access_pointer((fdt)->fd[slot])
+#define fdt_fd_deref_raw(fdt, slot) rcu_dereference_raw((fdt)->fd[slot])
+#define fdt_fd_deref_raw_masked(fdt, slot, mask) \
+	((struct file *)((mask) & (unsigned long)rcu_dereference_raw((fdt)->fd[(slot) & (mask)])))
+#define fdt_fd_deref_check(files, fdt, slot) \
+	rcu_dereference_check_fdtable((files), (fdt)->fd[slot])
+#define fdt_fd_assign(fdt, slot, file) rcu_assign_pointer((fdt)->fd[slot], (file))
+
+static inline void fdt_copy_fds(struct fdtable *nfdt, const struct fdtable *ofdt)
 {
-	return fdt->fd;
+	size_t cpy = ofdt->max_fds * sizeof(struct file *);
+	size_t set = (nfdt->max_fds - ofdt->max_fds) * sizeof(struct file *);
+
+	memcpy(nfdt->fd, ofdt->fd, cpy);
+	memset((char *)nfdt->fd + cpy, 0, set);
+}
+
+static inline void fdt_zero_fds_tail(struct fdtable *fdt, unsigned int open_files)
+{
+	memset(fdt->fd + open_files, 0,
+	       (fdt->max_fds - open_files) * sizeof(struct file *));
 }
 
 static inline unsigned long *fdt_open_fds_arr(const struct fdtable *fdt)
@@ -236,25 +302,9 @@ static inline void copy_fd_bitmaps(struct fdtable *nfdt, struct fdtable *ofdt,
  */
 static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
 {
-#ifdef __SAFE_C__
-	struct file __rcu **__bidi_indexable nfds = fdt_fd_arr(nfdt);
-	struct file __rcu **__bidi_indexable ofds = fdt_fd_arr(ofdt);
-
 	BUG_ON(nfdt->max_fds < ofdt->max_fds);
 
-	memcpy(nfds, ofds, (size_t)ofdt->max_fds * sizeof(struct file *));
-	memset(nfds + ofdt->max_fds, 0,
-	       (size_t)(nfdt->max_fds - ofdt->max_fds) * sizeof(struct file *));
-#else
-	size_t cpy, set;
-
-	BUG_ON(nfdt->max_fds < ofdt->max_fds);
-
-	cpy = ofdt->max_fds * sizeof(struct file *);
-	set = (nfdt->max_fds - ofdt->max_fds) * sizeof(struct file *);
-	memcpy(nfdt->fd, ofdt->fd, cpy);
-	memset((char *)nfdt->fd + cpy, 0, set);
-#endif
+	fdt_copy_fds(nfdt, ofdt);
 
 	copy_fd_bitmaps(nfdt, ofdt, fdt_words(ofdt));
 }
@@ -604,11 +654,8 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 {
 #ifdef __SAFE_C__
 	struct files_struct *__single __safec_nullable newf;
-	struct file __rcu **__bidi_indexable old_fds;
-	struct file __rcu **__bidi_indexable new_fds;
 #else
 	struct files_struct *newf;
-	struct file **old_fds, **new_fds;
 #endif
 	unsigned int open_files, fd;
 	unsigned long dropped = 0;
@@ -669,9 +716,6 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 
 	copy_fd_bitmaps(new_fdt, old_fdt, open_files / BITS_PER_LONG);
 
-	old_fds = fdt_fd_arr(old_fdt);
-	new_fds = fdt_fd_arr(new_fdt);
-
 	/*
 	 * We may be racing against fd allocation from other threads using this
 	 * files_struct, despite holding ->file_lock.
@@ -688,7 +732,7 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 	 * Descriptors dup_fd() is asked to leave behind get the same treatment.
 	 */
 	for (fd = 0; fd < open_files; fd++) {
-		struct file *f = rcu_dereference_raw(*old_fds++);
+		struct file *f = fdt_fd_deref_raw(old_fdt, fd);
 
 		if (!(fd % BITS_PER_LONG))
 			dropped = dup_fd_dropped_word(old_fdt, fd / BITS_PER_LONG, range);
@@ -698,13 +742,13 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 			f = NULL;
 			__clear_open_fd(fd, new_fdt);
 		}
-		rcu_assign_pointer(*new_fds++, f);
+		fdt_fd_assign(new_fdt, fd, f);
 	}
 	spin_unlock(&oldf->file_lock);
 
 	/* clear the remainder */
 	if (new_fdt->max_fds > open_files)
-		memset(new_fds, 0, (new_fdt->max_fds - open_files) * sizeof(struct file *));
+		fdt_zero_fds_tail(new_fdt, open_files);
 
 	rcu_assign_pointer(newf->fdt, new_fdt);
 
@@ -738,7 +782,6 @@ static struct fdtable *close_files(struct files_struct *files)
 	 */
 	struct fdtable *fdt = rcu_dereference_raw(files->fdt);
 	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
-	struct file __rcu **__bidi_indexable fds = fdt_fd_arr(fdt);
 	unsigned int j = fdt->max_fds / BITS_PER_LONG;
 
 	/* Highest fd first, the order the deferred puts ran in. */
@@ -747,7 +790,8 @@ static struct fdtable *close_files(struct files_struct *files)
 
 		while (set) {
 			unsigned int bit = __fls(set);
-			struct file *file = fds[j * BITS_PER_LONG + bit];
+			struct file *file = fdt_fd_deref_raw(fdt,
+						j * BITS_PER_LONG + bit);
 
 			set ^= 1UL << bit;
 			if (file) {
@@ -794,7 +838,7 @@ void exit_files(struct task_struct *tsk)
 	}
 }
 
-struct files_struct init_files = {
+__unsafe struct files_struct init_files = {
 	.count		= ATOMIC_INIT(1),
 	.fdt		= &init_files.fdtab,
 	.fdtab		= {
@@ -804,7 +848,7 @@ struct files_struct init_files = {
 		.open_fds	= init_files.open_fds_init,
 		.full_fds_bits	= init_files.full_fds_bits_init,
 	},
-	.file_lock	= __SPIN_LOCK_UNLOCKED(init_files.file_lock),
+	.file_lock	= __SPIN_LOCK_INITIALIZER(init_files.file_lock),
 	.resize_wait	= __WAIT_QUEUE_HEAD_INITIALIZER(init_files.resize_wait),
 };
 
@@ -872,7 +916,7 @@ repeat:
 
 	__set_open_fd(fd, fdt, flags & O_CLOEXEC);
 	error = fd;
-	VFS_BUG_ON(rcu_access_pointer(fdt_fd_arr(fdt)[fd]) != NULL);
+	VFS_BUG_ON(fdt_fd_access(fdt, fd) != NULL);
 
 out:
 	spin_unlock(&files->file_lock);
@@ -928,13 +972,11 @@ static void noinline fd_install_slowpath(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
-	struct file __rcu **__bidi_indexable fds;
 
 	spin_lock(&files->file_lock);
 	fdt = files_fdtable(files);
-	fds = fdt_fd_arr(fdt);
-	VFS_BUG_ON(rcu_access_pointer(fds[fd]) != NULL);
-	rcu_assign_pointer(fds[fd], file);
+	VFS_BUG_ON(fdt_fd_access(fdt, fd) != NULL);
+	fdt_fd_assign(fdt, fd, file);
 	spin_unlock(&files->file_lock);
 }
 
@@ -950,7 +992,6 @@ void fd_install(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
-	struct file __rcu **__bidi_indexable fds;
 
 	if (WARN_ON_ONCE(unlikely(file->f_mode & FMODE_BACKING)))
 		return;
@@ -964,9 +1005,8 @@ void fd_install(unsigned int fd, struct file *file)
 	/* coupled with smp_wmb() in expand_fdtable() */
 	smp_rmb();
 	fdt = rcu_dereference_sched(files->fdt);
-	fds = fdt_fd_arr(fdt);
-	VFS_BUG_ON(rcu_access_pointer(fds[fd]) != NULL);
-	rcu_assign_pointer(fds[fd], file);
+	VFS_BUG_ON(fdt_fd_access(fdt, fd) != NULL);
+	fdt_fd_assign(fdt, fd, file);
 	rcu_read_unlock_sched();
 }
 
@@ -986,7 +1026,6 @@ EXPORT_SYMBOL(fd_install);
 struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
 {
 	struct fdtable *fdt = files_fdtable(files);
-	struct file __rcu **__bidi_indexable fds;
 	struct file *file;
 
 	lockdep_assert_held(&files->file_lock);
@@ -1000,13 +1039,17 @@ struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
 	}
 
 	__unsafe { fd = array_index_nospec(fd, fdt->max_fds); }
-	fds = fdt_fd_arr(fdt);
-	file = rcu_dereference_raw(fds[fd]);
+	file = fdt_fd_deref_raw(fdt, fd);
 	if (file) {
-		rcu_assign_pointer(fds[fd], NULL);
+		fdt_fd_assign(fdt, fd, NULL);
 		__put_unused_fd(files, fd);
+		return file;
 	}
-	return file;
+#ifdef __SAFE_C__
+	__unsafe { return 0; }
+#else
+	return NULL;
+#endif
 }
 
 int close_fd(unsigned fd)
@@ -1251,11 +1294,9 @@ void close_cloexec_files(struct files_struct *files)
 	for (i = fdt->max_fds / BITS_PER_LONG; i--; ) {
 		unsigned long set;
 		unsigned long *__bidi_indexable cloexec;
-		struct file __rcu **__bidi_indexable fds;
 
 		fdt = files_fdtable(files);
 		cloexec = fdt_cloexec_arr(fdt);
-		fds = fdt_fd_arr(fdt);
 		set = cloexec[i];
 		if (!set)
 			continue;
@@ -1266,10 +1307,10 @@ void close_cloexec_files(struct files_struct *files)
 			struct file *file;
 
 			set ^= 1UL << bit;
-			file = fds[fd];
+			file = fdt_fd_deref_raw(fdt, fd);
 			if (!file)
 				continue;
-			rcu_assign_pointer(fds[fd], NULL);
+			fdt_fd_assign(fdt, fd, NULL);
 			__put_unused_fd(files, fd);
 			spin_unlock(&files->file_lock);
 			filp_close_sync(file, files_owner(files));
@@ -1281,6 +1322,41 @@ void close_cloexec_files(struct files_struct *files)
 	spin_unlock(&files->file_lock);
 }
 
+#ifdef __SAFE_C__
+#define __get_file_rcu_into(f, out_file)				\
+do {									\
+	struct file __rcu *__safec_nullable _gf_file;			\
+	struct file __rcu *_gf_reloaded;				\
+	struct file __rcu *__single _gf_cmp;				\
+									\
+	_gf_file = rcu_dereference_raw(*(f));				\
+	if (!_gf_file) {						\
+		(out_file) = NULL;					\
+		break;							\
+	}								\
+	if (unlikely(!file_ref_get(&_gf_file->f_ref))) {		\
+		__unsafe {						\
+			(out_file) = __unsafe_forge_single(		\
+				struct file *__safec_nullable,		\
+				ERR_PTR(-EAGAIN));			\
+		}							\
+		break;							\
+	}								\
+	_gf_reloaded = rcu_dereference_raw(*(f));			\
+	_gf_cmp = _gf_reloaded;						\
+	__unsafe { OPTIMIZER_HIDE_VAR(_gf_cmp); }			\
+	if (_gf_file == _gf_cmp) {					\
+		(out_file) = _gf_reloaded;				\
+		break;							\
+	}								\
+	fput(_gf_file);							\
+	__unsafe {							\
+		(out_file) = __unsafe_forge_single(			\
+			struct file *__safec_nullable,			\
+			ERR_PTR(-EAGAIN));				\
+	}								\
+} while (0)
+#else
 static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
 {
 	struct file __rcu *file;
@@ -1291,12 +1367,8 @@ static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
 	if (!file)
 		return NULL;
 
-	if (unlikely(!file_ref_get(&file->f_ref))) {
-		__unsafe {
-			return __unsafe_forge_single(struct file *__safec_nullable,
-						     ERR_PTR(-EAGAIN));
-		}
-	}
+	if (unlikely(!file_ref_get(&file->f_ref)))
+		return ERR_PTR(-EAGAIN);
 
 	file_reloaded = rcu_dereference_raw(*f);
 
@@ -1306,7 +1378,7 @@ static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
 	 * between reuse/allocation and the pointer check below.
 	 */
 	file_reloaded_cmp = file_reloaded;
-	__unsafe { OPTIMIZER_HIDE_VAR(file_reloaded_cmp); }
+	OPTIMIZER_HIDE_VAR(file_reloaded_cmp);
 
 	/*
 	 * file_ref_get() above provided a full memory barrier when we
@@ -1324,11 +1396,9 @@ static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
 		return file_reloaded;
 
 	fput(file);
-	__unsafe {
-		return __unsafe_forge_single(struct file *__safec_nullable,
-					     ERR_PTR(-EAGAIN));
-	}
+	return ERR_PTR(-EAGAIN);
 }
+#endif
 
 /**
  * get_file_rcu - try go get a reference to a file under rcu
@@ -1347,7 +1417,11 @@ struct file *get_file_rcu(struct file __rcu **f)
 	for (;;) {
 		struct file __rcu *__safec_nullable file;
 
+#ifdef __SAFE_C__
+		__get_file_rcu_into(f, file);
+#else
 		file = __get_file_rcu(f);
+#endif
 		if (!IS_ERR(file)) {
 			__unsafe { return __unsafe_forge_single(struct file *, file); }
 		}
@@ -1372,7 +1446,11 @@ struct file *get_file_active(struct file **f)
 	struct file __rcu *__safec_nullable file;
 
 	rcu_read_lock();
+#ifdef __SAFE_C__
+	__get_file_rcu_into(f, file);
+#else
 	file = __get_file_rcu(f);
+#endif
 	rcu_read_unlock();
 	if (IS_ERR(file))
 		file = NULL;
@@ -1386,29 +1464,17 @@ static inline struct file *__safec_nullable __fget_files_rcu(struct files_struct
 	for (;;) {
 		struct file *__safec_nullable file;
 		struct fdtable *fdt = rcu_dereference_raw(files->fdt);
-		struct file __rcu **__bidi_indexable fdentry;
 		unsigned long nospec_mask;
 
 		/* Mask is a 0 for invalid fd's, ~0 for valid ones */
 		__unsafe { nospec_mask = array_index_mask_nospec(fd, fdt->max_fds); }
 
 		/*
-		 * fdentry points to the 'fd' offset, or fdt->fd[0].
+		 * Do the load from fdt->fd[fd & nospec_mask] and mask invalid result.
 		 * Loading from fdt->fd[0] is always safe, because the
 		 * array always exists.
 		 */
-		fdentry = fdt_fd_arr(fdt) + (fd & nospec_mask);
-
-		/* Do the load, then mask any invalid result */
-		file = rcu_dereference_raw(*fdentry);
-#ifdef __SAFE_C__
-		__unsafe {
-			file = __unsafe_forge_single(struct file *__safec_nullable,
-						     nospec_mask & (unsigned long)file);
-		}
-#else
-		file = (void *)(nospec_mask & (unsigned long)file);
-#endif
+		file = fdt_fd_deref_raw_masked(fdt, fd, nospec_mask);
 		if (unlikely(!file))
 			return NULL;
 
@@ -1440,7 +1506,7 @@ static inline struct file *__safec_nullable __fget_files_rcu(struct files_struct
 		 *
 		 * If so, we need to put our ref and try again.
 		 */
-		if (unlikely(file != rcu_dereference_raw(*fdentry)) ||
+		if (unlikely(file != fdt_fd_deref_raw(fdt, fd & nospec_mask)) ||
 		    unlikely(rcu_dereference_raw(files->fdt) != fdt)) {
 			fput(file);
 			continue;
@@ -1685,7 +1751,6 @@ __releases(&files->file_lock)
 {
 	struct file *tofree;
 	struct fdtable *fdt;
-	struct file __rcu **__bidi_indexable fds;
 
 	/*
 	 * dup2() is expected to close the file installed in the target fd slot
@@ -1715,12 +1780,11 @@ __releases(&files->file_lock)
 	 */
 	fdt = files_fdtable(files);
 	__unsafe { fd = array_index_nospec(fd, fdt->max_fds); }
-	fds = fdt_fd_arr(fdt);
-	tofree = rcu_dereference_raw(fds[fd]);
+	tofree = fdt_fd_deref_raw(fdt, fd);
 	if (!tofree && fd_is_open(fd, fdt))
 		goto Ebusy;
 	get_file(file);
-	rcu_assign_pointer(fds[fd], file);
+	fdt_fd_assign(fdt, fd, file);
 	__set_open_fd(fd, fdt, flags & O_CLOEXEC);
 	spin_unlock(&files->file_lock);
 
@@ -1904,16 +1968,14 @@ int iterate_fd(struct files_struct *files, unsigned n,
 		const void *p)
 {
 	struct fdtable *fdt;
-	struct file __rcu **__bidi_indexable fds;
 	int res = 0;
 	if (!files)
 		return 0;
 	spin_lock(&files->file_lock);
 	fdt = files_fdtable(files);
-	fds = fdt_fd_arr(fdt);
 	for (; n < fdt->max_fds; n++) {
 		struct file *file;
-		file = rcu_dereference_check_fdtable(files, fds[n]);
+		file = fdt_fd_deref_check(files, fdt, n);
 		if (!file)
 			continue;
 		res = f(p, file, n);

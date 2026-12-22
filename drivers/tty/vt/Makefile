@@ -10,8 +10,12 @@ obj-$(CONFIG_VT)			+= vt_ioctl.o vc_screen.o \
 obj-$(CONFIG_CONSOLE_TRANSLATIONS)	+= consolemap.o consolemap_deftbl.o \
 					   ucs.o
 
+SAFEC_OWNERSHIP_consolemap.o := y
 SAFEC_OWNERSHIP_consolemap_deftbl.o := y
+SAFEC_OWNERSHIP_selection.o := y
 SAFEC_OWNERSHIP_ucs.o := y
+SAFEC_OWNERSHIP_vc_screen.o := y
+SAFEC_OWNERSHIP_vt_ioctl.o := y
 
 # Files generated that shall be removed upon make clean
 clean-files :=	consolemap_deftbl.c defkeymap.c \

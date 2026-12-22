@@ -3603,6 +3603,12 @@ struct dentry *d_obtain_root(struct inode *inode)
 }
 EXPORT_SYMBOL(d_obtain_root);
 
+__unsafe static __always_inline struct dentry *
+__dc_borrow_from(const struct dentry *first, struct dentry *ret)
+{
+	return ret;
+}
+
 /**
  * d_add_ci - lookup or allocate new dentry with case-exact name
  * @dentry: the negative dentry that was passed to the parent's lookup func
@@ -3651,7 +3657,7 @@ struct dentry *d_add_ci(struct dentry *dentry, struct inode *inode,
 	if (res) {
 		__dc_d_lookup_done(found);
 		dput(found);
-		return res;
+		return __dc_borrow_from(dentry, res);
 	}
 	return found;
 }
@@ -4497,7 +4503,7 @@ struct dentry *d_ancestor(struct dentry *p1, struct dentry *p2)
 
 	for (p = p2; !__dc_is_root(p); p = __dc_d_parent(p)) {
 		if (__dc_d_parent(p) == p1)
-			return p;
+			return __dc_borrow_from(p1, p);
 	}
 	__unsafe { return 0; }
 }

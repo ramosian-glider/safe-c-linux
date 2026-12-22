@@ -157,13 +157,10 @@ static inline bool swp_tb_is_folio(unsigned long swp_tb)
 	return ((swp_tb & SWP_TB_PFN_MARK_MASK) == SWP_TB_PFN_MARK);
 }
 
-static inline bool swp_tb_is_shadow(unsigned long swp_tb)
+__unsafe static inline bool swp_tb_is_shadow(unsigned long swp_tb)
 {
 #ifdef __SAFE_C__
-	const void *__single __p;
-
-	__unsafe { __p = __unsafe_forge_single(const void *, swp_tb); }
-	return xa_is_value(__p);
+	return xa_is_value(__unsafe_forge_single(const void *, swp_tb));
 #else
 	return xa_is_value((void *)swp_tb);
 #endif
@@ -189,20 +186,12 @@ static inline struct folio *swp_tb_to_folio(unsigned long swp_tb)
 	return pfn_folio((swp_tb & ~SWP_TB_FLAGS_MASK) >> SWAP_CACHE_PFN_MARK_BITS);
 }
 
-static inline void *swp_tb_to_shadow(unsigned long swp_tb)
+__unsafe static inline void *swp_tb_to_shadow(unsigned long swp_tb)
 {
 	VM_WARN_ON(!swp_tb_is_shadow(swp_tb));
 	/* No shift needed, xa_value is stored as it is in the lower bits. */
 #ifdef __SAFE_C__
-	{
-		void *__single __ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(void *,
-						      swp_tb & ~SWP_TB_FLAGS_MASK);
-		}
-		return __ret;
-	}
+	return __unsafe_forge_single(void *, swp_tb & ~SWP_TB_FLAGS_MASK);
 #else
 	return (void *)(swp_tb & ~SWP_TB_FLAGS_MASK);
 #endif
@@ -236,7 +225,7 @@ static inline unsigned long __swp_tb_mk_count(unsigned long swp_tb, int count)
  * Helpers for accessing or modifying the swap table of a cluster,
  * the swap cluster must be locked.
  */
-static inline void __swap_table_set(struct swap_cluster_info *ci,
+__unsafe static inline void __swap_table_set(struct swap_cluster_info *ci,
 				    unsigned int off, unsigned long swp_tb)
 {
 	atomic_long_t *table = rcu_dereference_protected(ci->table, true);
@@ -246,7 +235,7 @@ static inline void __swap_table_set(struct swap_cluster_info *ci,
 	atomic_long_set(&table[off], swp_tb);
 }
 
-static inline unsigned long __swap_table_xchg(struct swap_cluster_info *ci,
+__unsafe static inline unsigned long __swap_table_xchg(struct swap_cluster_info *ci,
 					      unsigned int off, unsigned long swp_tb)
 {
 	atomic_long_t *table = rcu_dereference_protected(ci->table, true);
@@ -257,7 +246,7 @@ static inline unsigned long __swap_table_xchg(struct swap_cluster_info *ci,
 	return atomic_long_xchg_relaxed(&table[off], swp_tb);
 }
 
-static inline unsigned long __swap_table_get(struct swap_cluster_info *ci,
+__unsafe static inline unsigned long __swap_table_get(struct swap_cluster_info *ci,
 					     unsigned int off)
 {
 	atomic_long_t *table;
@@ -268,7 +257,7 @@ static inline unsigned long __swap_table_get(struct swap_cluster_info *ci,
 	return atomic_long_read(&table[off]);
 }
 
-static inline unsigned long swap_table_get(struct swap_cluster_info *ci,
+__unsafe static inline unsigned long swap_table_get(struct swap_cluster_info *ci,
 					unsigned int off)
 {
 	atomic_long_t *table;

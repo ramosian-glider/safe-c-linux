@@ -38,7 +38,7 @@ struct amd_iommu_pi_data {
 	int cpu;
 	bool ga_log_intr;
 	bool is_guest_mode;
-	void *ir_data;
+	void *_Unchecked __safec_nullable ir_data;
 };
 
 struct intel_iommu_pi_data {
@@ -48,7 +48,7 @@ struct intel_iommu_pi_data {
 
 #ifdef CONFIG_IRQ_REMAP
 
-extern raw_spinlock_t irq_2_ir_lock;
+__unsafe extern raw_spinlock_t irq_2_ir_lock;
 
 extern bool irq_remapping_cap(enum irq_remap_cap cap);
 extern void set_irq_remapping_broken(void);
@@ -60,12 +60,12 @@ extern int irq_remap_enable_fault_handling(void);
 extern void panic_if_irq_remap(const char *msg);
 
 /* Get parent irqdomain for interrupt remapping irqdomain */
-static inline struct irq_domain *arch_get_ir_parent_domain(void)
+static inline struct irq_domain *__safec_nullable arch_get_ir_parent_domain(void)
 {
-	return x86_vector_domain;
+	__unsafe { return x86_vector_domain; }
 }
 
-extern bool enable_posted_msi;
+__unsafe extern bool enable_posted_msi;
 
 static inline bool posted_msi_enabled(void)
 {

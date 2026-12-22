@@ -10,6 +10,108 @@
 
 #include "internal.h"
 
+__unsafe static __always_inline struct inode *
+fileattr_d_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline bool fileattr_in_init_user_ns(void)
+{
+	return current_user_ns() == &init_user_ns;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+fileattr_file_dentry(const struct file *file)
+{
+	return file->f_path.dentry;
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+fileattr_file_mnt_idmap(const struct file *file)
+{
+	return file_mnt_idmap(file);
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+fileattr_mnt_idmap(const struct vfsmount *mnt)
+{
+	return mnt_idmap(mnt);
+}
+
+__unsafe static __always_inline int
+fileattr_put_flags(u32 flags, unsigned int __user *argp)
+{
+	return put_user(flags, argp);
+}
+
+__unsafe static __always_inline int
+fileattr_get_flags(unsigned int *flags, unsigned int __user *argp)
+{
+	return get_user(*flags, argp);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+fileattr_path_dentry(const struct path *p)
+{
+	return p->dentry;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+fileattr_path_mnt(const struct path *p)
+{
+	return p->mnt;
+}
+
+__unsafe static __always_inline bool
+fileattr_has_get(const struct inode *inode)
+{
+	return inode->i_op->fileattr_get != NULL;
+}
+
+__unsafe static __always_inline int
+fileattr_op_get(const struct inode *inode, struct dentry *dentry,
+		struct file_kattr *fa)
+{
+	return inode->i_op->fileattr_get(dentry, fa);
+}
+
+__unsafe static __always_inline bool
+fileattr_has_set(const struct inode *inode)
+{
+	return inode->i_op->fileattr_set != NULL;
+}
+
+__unsafe static __always_inline int
+fileattr_op_set(const struct inode *inode, const struct mnt_idmap *idmap,
+		struct dentry *dentry, struct file_kattr *fa)
+{
+	return inode->i_op->fileattr_set(idmap, dentry, fa);
+}
+
+__unsafe static __always_inline void fileattr_inode_lock(struct inode *inode)
+{
+	inode_lock(inode);
+}
+
+__unsafe static __always_inline void fileattr_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+
+__unsafe static __always_inline int
+fileattr_fd_get_path(int dfd, struct path *filepath)
+{
+	struct fd f = fdget(dfd);
+
+	if (fd_empty(f))
+		return -EBADF;
+	*filepath = fd_file(f)->f_path;
+	path_get(filepath);
+	fdput(f);
+	return 0;
+}
+
 /**
  * fileattr_fill_xflags - initialize fileattr with xflags
  * @fa:		fileattr pointer
@@ -85,17 +187,17 @@ EXPORT_SYMBOL(fileattr_fill_flags);
  */
 int vfs_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = fileattr_d_inode(dentry);
 	int error;
 
-	if (!inode->i_op->fileattr_get)
+	if (!fileattr_has_get(inode))
 		return -ENOIOCTLCMD;
 
 	error = security_inode_file_getattr(dentry, fa);
 	if (error)
 		return error;
 
-	return inode->i_op->fileattr_get(dentry, fa);
+	return fileattr_op_get(inode, dentry, fa);
 }
 EXPORT_SYMBOL(vfs_fileattr_get);
 
@@ -204,7 +306,7 @@ static int fileattr_set_prepare(struct inode *inode,
 	 * namespace. Enforce that restriction only if we are trying to change
 	 * the quota ID state. Everything else is allowed in user namespaces.
 	 */
-	if (current_user_ns() != &init_user_ns) {
+	if (!fileattr_in_init_user_ns()) {
 		if (old_ma->fsx_projid != fa->fsx_projid)
 			return -EINVAL;
 		if ((old_ma->fsx_xflags ^ fa->fsx_xflags) &
@@ -273,17 +375,17 @@ static int fileattr_set_prepare(struct inode *inode,
 int vfs_fileattr_set(const struct mnt_idmap *idmap, struct dentry *dentry,
 		     struct file_kattr *fa)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = fileattr_d_inode(dentry);
 	struct file_kattr old_ma = {};
 	int err;
 
-	if (!inode->i_op->fileattr_set)
+	if (!fileattr_has_set(inode))
 		return -ENOIOCTLCMD;
 
 	if (!inode_owner_or_capable(idmap, inode))
 		return -EPERM;
 
-	inode_lock(inode);
+	fileattr_inode_lock(inode);
 	err = vfs_fileattr_get(dentry, &old_ma);
 	if (!err) {
 		/* initialize missing bits from old_ma */
@@ -303,21 +405,21 @@ int vfs_fileattr_set(const struct mnt_idmap *idmap, struct dentry *dentry,
 		err = security_inode_file_setattr(dentry, fa);
 		if (err)
 			goto out;
-		err = inode->i_op->fileattr_set(idmap, dentry, fa);
+		err = fileattr_op_set(inode, idmap, dentry, fa);
 		if (err)
 			goto out;
 		fsnotify_xattr(dentry);
 	}
 
 out:
-	inode_unlock(inode);
+	fileattr_inode_unlock(inode);
 	return err;
 }
 EXPORT_SYMBOL(vfs_fileattr_set);
 
 int ioctl_getflags(struct file *file, unsigned int __user *argp)
 {
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = fileattr_file_dentry(file);
 	struct file_kattr fa = { .flags_valid = true }; /* hint only */
 	int err;
 
@@ -325,21 +427,21 @@ int ioctl_getflags(struct file *file, unsigned int __user *argp)
 		return -ENOENT;
 	err = vfs_fileattr_get(dentry, &fa);
 	if (!err)
-		err = put_user(fa.flags, argp);
+		err = fileattr_put_flags(fa.flags, argp);
 	return err;
 }
 
 int ioctl_setflags(struct file *file, unsigned int __user *argp)
 {
-	const struct mnt_idmap *idmap = file_mnt_idmap(file);
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	const struct mnt_idmap *idmap = fileattr_file_mnt_idmap(file);
+	struct dentry *__safec_nullable dentry = fileattr_file_dentry(file);
 	struct file_kattr fa = {};
 	unsigned int flags;
 	int err;
 
 	if (!dentry)
 		return -ENOENT;
-	err = get_user(flags, argp);
+	err = fileattr_get_flags(&flags, argp);
 	if (!err) {
 		err = mnt_want_write_file(file);
 		if (!err) {
@@ -351,32 +453,43 @@ int ioctl_setflags(struct file *file, unsigned int __user *argp)
 	return err;
 }
 
+__unsafe static __always_inline int
+fileattr_copy_fsxattr_to_user(const struct file_kattr *fa, void __user *argp)
+{
+	return copy_fsxattr_to_user(fa, argp);
+}
+
+__unsafe static __always_inline int
+fileattr_copy_fsxattr_from_user(struct file_kattr *fa, void __user *argp)
+{
+	return copy_fsxattr_from_user(fa, argp);
+}
+
 int ioctl_fsgetxattr(struct file *file, void __user *argp)
 {
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = fileattr_file_dentry(file);
 	struct file_kattr fa = { .fsx_valid = true }; /* hint only */
 	int err;
 
 	if (!dentry)
 		return -ENOENT;
 	err = vfs_fileattr_get(dentry, &fa);
-	if (!err) {
-		__unsafe { err = copy_fsxattr_to_user(&fa, argp); }
-	}
+	if (!err)
+		err = fileattr_copy_fsxattr_to_user(&fa, argp);
 
 	return err;
 }
 
 int ioctl_fssetxattr(struct file *file, void __user *argp)
 {
-	const struct mnt_idmap *idmap = file_mnt_idmap(file);
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	const struct mnt_idmap *idmap = fileattr_file_mnt_idmap(file);
+	struct dentry *__safec_nullable dentry = fileattr_file_dentry(file);
 	struct file_kattr fa = {};
 	int err;
 
 	if (!dentry)
 		return -ENOENT;
-	__unsafe { err = copy_fsxattr_from_user(&fa, argp); }
+	err = fileattr_copy_fsxattr_from_user(&fa, argp);
 	if (!err) {
 		err = mnt_want_write_file(file);
 		if (!err) {
@@ -391,8 +504,9 @@ SYSCALL_DEFINE5(file_getattr, int, dfd, const char __user *, filename,
 		struct file_attr __user *, ufattr, size_t, usize,
 		unsigned int, at_flags)
 {
-	struct path filepath __free(path_put) = {};
+	struct path filepath = {};
 	struct dentry *__safec_nullable dentry;
+	struct filename *__safec_nullable name;
 	unsigned int lookup_flags = 0;
 	struct file_attr fattr;
 	struct file_kattr fa = { .flags_valid = true }; /* hint only */
@@ -413,35 +527,36 @@ SYSCALL_DEFINE5(file_getattr, int, dfd, const char __user *, filename,
 	if (usize < FILE_ATTR_SIZE_VER0)
 		return -EINVAL;
 
-	CLASS(filename_maybe_null, name)(filename, at_flags);
+	name = getname_maybe_null(filename, at_flags);
 	if (!name && dfd >= 0) {
-		CLASS(fd, f)(dfd);
-		if (fd_empty(f))
-			return -EBADF;
-
-		filepath = fd_file(f)->f_path;
-		path_get(&filepath);
+		error = fileattr_fd_get_path(dfd, &filepath);
 	} else {
 		error = filename_lookup(dfd, name, lookup_flags, &filepath,
 					NULL);
-		if (error)
-			return error;
+		if (name)
+			putname(name);
 	}
+	if (error)
+		return error;
 
-	dentry = filepath.dentry;
-	if (!dentry)
-		return -ENOENT;
+	dentry = fileattr_path_dentry(&filepath);
+	if (!dentry) {
+		error = -ENOENT;
+		goto out_put;
+	}
 
 	error = vfs_fileattr_get(dentry, &fa);
 	if (error == -ENOIOCTLCMD || error == -ENOTTY)
 		error = -EOPNOTSUPP;
 	if (error)
-		return error;
+		goto out_put;
 
 	fileattr_to_file_attr(&fa, &fattr);
 	error = copy_struct_to_user(ufattr, usize, &fattr,
 				    sizeof(struct file_attr), NULL);
 
+out_put:
+	path_put(&filepath);
 	return error;
 }
 
@@ -449,9 +564,10 @@ SYSCALL_DEFINE5(file_setattr, int, dfd, const char __user *, filename,
 		struct file_attr __user *, ufattr, size_t, usize,
 		unsigned int, at_flags)
 {
-	struct path filepath __free(path_put) = {};
+	struct path filepath = {};
 	struct vfsmount *__safec_nullable mnt;
 	struct dentry *__safec_nullable dentry;
+	struct filename *__safec_nullable name;
 	unsigned int lookup_flags = 0;
 	struct file_attr fattr;
 	struct file_kattr fa = {};
@@ -481,33 +597,34 @@ SYSCALL_DEFINE5(file_setattr, int, dfd, const char __user *, filename,
 	if (error)
 		return error;
 
-	CLASS(filename_maybe_null, name)(filename, at_flags);
+	name = getname_maybe_null(filename, at_flags);
 	if (!name && dfd >= 0) {
-		CLASS(fd, f)(dfd);
-		if (fd_empty(f))
-			return -EBADF;
-
-		filepath = fd_file(f)->f_path;
-		path_get(&filepath);
+		error = fileattr_fd_get_path(dfd, &filepath);
 	} else {
 		error = filename_lookup(dfd, name, lookup_flags, &filepath,
 					NULL);
-		if (error)
-			return error;
+		if (name)
+			putname(name);
 	}
+	if (error)
+		return error;
 
-	mnt = filepath.mnt;
-	dentry = filepath.dentry;
-	if (!mnt || !dentry)
-		return -ENOENT;
+	mnt = fileattr_path_mnt(&filepath);
+	dentry = fileattr_path_dentry(&filepath);
+	if (!mnt || !dentry) {
+		error = -ENOENT;
+		goto out_put;
+	}
 
 	error = mnt_want_write(mnt);
 	if (!error) {
-		error = vfs_fileattr_set(mnt_idmap(mnt), dentry, &fa);
+		error = vfs_fileattr_set(fileattr_mnt_idmap(mnt), dentry, &fa);
 		if (error == -ENOIOCTLCMD || error == -ENOTTY)
 			error = -EOPNOTSUPP;
 		mnt_drop_write(mnt);
 	}
 
+out_put:
+	path_put(&filepath);
 	return error;
 }

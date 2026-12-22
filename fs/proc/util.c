@@ -1,22 +1,19 @@
 #include <linux/dcache.h>
 #include "internal.h"
 
+__unsafe static __always_inline const unsigned char *__bidi_indexable
+proc_qstr_name(const struct qstr *qstr, int len)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *,
+					     qstr->name, len ?: 1);
+}
+
 unsigned name_to_int(const struct qstr *qstr)
 {
-#ifdef __SAFE_C__
-	const unsigned char *name;
-#else
-	const char *name = qstr->name;
-#endif
 	int len = qstr->len;
+	const unsigned char *__bidi_indexable name = proc_qstr_name(qstr, len);
 	unsigned n = 0;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		name = __unsafe_forge_bidi_indexable(const unsigned char *,
-						     qstr->name, len ?: 1);
-	}
-#endif
 	if (len > 1 && *name == '0')
 		goto out;
 	do {

@@ -17,24 +17,15 @@ struct file;
 #define UMH_KILLABLE	0x04	/* wait for EXEC/PROC killable */
 #define UMH_FREEZABLE	0x08	/* wait for EXEC/PROC freezable */
 
-struct subprocess_info {
-	struct work_struct work;
-	struct completion *__safec_nullable complete;
-	const char *path;
-	char **argv;
-	char **envp;
-	int wait;
-	int retval;
-	int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new);
-	void (*__safec_nullable cleanup)(struct subprocess_info *info);
-	void *__safec_nullable data;
-} __randomize_layout;
+struct subprocess_info;
 
 extern int
-call_usermodehelper(const char *path, char **argv, char **envp, int wait);
+call_usermodehelper(const char *path, char *_Unchecked *argv,
+		    char *_Unchecked *__safec_nullable envp, int wait);
 
 extern struct subprocess_info *__safec_nullable
-call_usermodehelper_setup(const char *path, char **argv, char **envp,
+call_usermodehelper_setup(const char *path, char *_Unchecked *argv,
+			  char *_Unchecked *__safec_nullable envp,
 			  gfp_t gfp_mask,
 			  int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new),
 			  void (*__safec_nullable cleanup)(struct subprocess_info *), void *__safec_nullable data);
@@ -64,5 +55,22 @@ static inline void usermodehelper_enable(void)
 extern int usermodehelper_read_trylock(void);
 extern long usermodehelper_read_lock_wait(long timeout);
 extern void usermodehelper_read_unlock(void);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct subprocess_info {
+	struct work_struct work;
+	struct completion *__safec_nullable complete;
+	const char *path;
+	char *_Unchecked *__safec_nullable argv;
+	char *_Unchecked *__safec_nullable envp;
+	int wait;
+	int retval;
+	int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new);
+	void (*__safec_nullable cleanup)(struct subprocess_info *info);
+	void *__safec_nullable data;
+} __randomize_layout;
 
 #endif /* __LINUX_UMH_H__ */

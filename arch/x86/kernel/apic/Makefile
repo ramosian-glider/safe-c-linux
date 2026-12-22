@@ -33,3 +33,5 @@ SAFEC_OWNERSHIP_hw_nmi.o := y
 SAFEC_OWNERSHIP_init.o := y
 SAFEC_OWNERSHIP_ipi.o := y
 SAFEC_OWNERSHIP_probe_64.o := y
+SAFEC_OWNERSHIP_apic_flat_64.o := y
+SAFEC_OWNERSHIP_vector.o := y

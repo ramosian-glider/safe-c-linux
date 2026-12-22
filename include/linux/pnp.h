@@ -206,15 +206,15 @@ struct pnp_card {
 	struct list_head protocol_list;	/* node in protocol's list of cards */
 	struct list_head devices;	/* devices attached to the card */
 
-	struct pnp_protocol *protocol;
-	struct pnp_id *id;		/* contains supported EISA IDs */
+	struct pnp_protocol *_Unchecked protocol;
+	struct pnp_id *_Unchecked id;		/* contains supported EISA IDs */
 
 	char name[PNP_NAME_LEN];	/* contains a human-readable name */
 	unsigned char pnpver;		/* Plug & Play version */
 	unsigned char productver;	/* product version */
 	unsigned int serial;		/* serial number */
 	unsigned char checksum;		/* if zero - checksum passed */
-	struct proc_dir_entry *__safec_nullable procdir;	/* directory entry in /proc/bus/isapnp */
+	struct proc_dir_entry *_Unchecked __safec_nullable procdir;	/* directory entry in /proc/bus/isapnp */
 };
 
 #define global_to_pnp_card(n) list_entry(n, struct pnp_card, global_list)
@@ -224,15 +224,18 @@ struct pnp_card {
 	list_for_each_entry(card, &pnp_cards, global_list)
 
 struct pnp_card_link {
-	struct pnp_card *card;
-	struct pnp_card_driver *driver;
-	void *driver_data;
+	struct pnp_card *_Unchecked card;
+	struct pnp_card_driver *_Unchecked driver;
+	void *_Unchecked driver_data;
 	pm_message_t pm_state;
 };
 
-static inline void *pnp_get_card_drvdata(struct pnp_card_link *pcard)
+static inline void *__safec_nullable pnp_get_card_drvdata(struct pnp_card_link *pcard)
 {
-	return pcard->driver_data;
+	void *__single __safec_nullable data;
+
+	__unsafe { data = pcard->driver_data; }
+	return data;
 }
 
 static inline void pnp_set_card_drvdata(struct pnp_card_link *pcard, void *data)
@@ -251,12 +254,12 @@ struct pnp_dev {
 	struct list_head card_list;	/* node in card's list of devices */
 	struct list_head rdev_list;	/* node in cards list of requested devices */
 
-	struct pnp_protocol *__safec_nullable protocol;
-	struct pnp_card *__safec_nullable card;	/* card the device is attached to, none if NULL */
-	struct pnp_driver *__safec_nullable driver;
-	struct pnp_card_link *__safec_nullable card_link;
+	struct pnp_protocol *_Unchecked __safec_nullable protocol;
+	struct pnp_card *_Unchecked __safec_nullable card;	/* card the device is attached to, none if NULL */
+	struct pnp_driver *_Unchecked __safec_nullable driver;
+	struct pnp_card_link *_Unchecked __safec_nullable card_link;
 
-	struct pnp_id *__safec_nullable id;		/* supported EISA IDs */
+	struct pnp_id *_Unchecked __safec_nullable id;		/* supported EISA IDs */
 
 	int active;
 	int capabilities;
@@ -266,8 +269,8 @@ struct pnp_dev {
 
 	char name[PNP_NAME_LEN];	/* contains a human-readable name */
 	int flags;			/* used by protocols */
-	struct proc_dir_entry *__safec_nullable procent;	/* device entry in /proc/bus/isapnp */
-	void *__safec_nullable data;
+	struct proc_dir_entry *_Unchecked __safec_nullable procent;	/* device entry in /proc/bus/isapnp */
+	void *_Unchecked __safec_nullable data;
 };
 
 #define global_to_pnp_dev(n) list_entry(n, struct pnp_dev, global_list)
@@ -279,12 +282,12 @@ struct pnp_dev {
 	list_for_each_entry(dev, &(card)->devices, card_list)
 #define pnp_dev_name(dev) (dev)->name
 
-static inline void *pnp_get_drvdata(struct pnp_dev *pdev)
+__unsafe static inline void *__safec_nullable pnp_get_drvdata(struct pnp_dev *pdev)
 {
 	return dev_get_drvdata(&pdev->dev);
 }
 
-static inline void pnp_set_drvdata(struct pnp_dev *pdev, void *data)
+__unsafe static inline void pnp_set_drvdata(struct pnp_dev *pdev, void *data)
 {
 	dev_set_drvdata(&pdev->dev, data);
 }
@@ -322,15 +325,12 @@ struct pnp_fixup {
 
 
 #ifdef CONFIG_ISAPNP
-extern struct pnp_protocol isapnp_protocol;
 #define pnp_device_is_isapnp(dev) ((dev)->protocol == (&isapnp_protocol))
 #else
 #define pnp_device_is_isapnp(dev) 0
 #endif
-extern struct mutex pnp_res_mutex;
 
 #ifdef CONFIG_PNPBIOS
-extern struct pnp_protocol pnpbios_protocol;
 extern bool arch_pnpbios_disabled(void);
 #define pnp_device_is_pnpbios(dev) ((dev)->protocol == (&pnpbios_protocol))
 #else
@@ -338,21 +338,7 @@ extern bool arch_pnpbios_disabled(void);
 #define arch_pnpbios_disabled()	false
 #endif
 
-#ifdef CONFIG_PNPACPI
-extern struct pnp_protocol pnpacpi_protocol;
-
-static inline struct acpi_device *__safec_nullable pnp_acpi_device(struct pnp_dev *dev)
-{
-#ifdef __SAFE_C__
-	if (dev->protocol == &pnpacpi_protocol)
-		__unsafe { return dev->data; }
-#else
-	if (dev->protocol == &pnpacpi_protocol)
-		return dev->data;
-#endif
-	return NULL;
-}
-#else
+#ifndef CONFIG_PNPACPI
 #define pnp_acpi_device(dev) 0
 #endif
 
@@ -373,12 +359,12 @@ static inline struct acpi_device *__safec_nullable pnp_acpi_device(struct pnp_de
 
 struct pnp_id {
 	char id[PNP_ID_LEN];
-	struct pnp_id *next;
+	struct pnp_id *_Unchecked next;
 };
 
 struct pnp_driver {
-	const char *name;
-	const struct pnp_device_id *__safec_nullable id_table;
+	const char *_Unchecked name;
+	const struct pnp_device_id *_Unchecked __safec_nullable id_table;
 	unsigned int flags;
 	int (*__safec_nullable probe) (struct pnp_dev *dev, const struct pnp_device_id *dev_id);
 	void (*__safec_nullable remove) (struct pnp_dev *dev);
@@ -392,8 +378,8 @@ struct pnp_driver {
 
 struct pnp_card_driver {
 	struct list_head global_list;
-	char *name;
-	const struct pnp_card_device_id *__safec_nullable id_table;
+	char *_Unchecked name;
+	const struct pnp_card_device_id *_Unchecked __safec_nullable id_table;
 	unsigned int flags;
 	int (*__safec_nullable probe) (struct pnp_card_link *card,
 		      const struct pnp_card_device_id *card_id);
@@ -415,7 +401,7 @@ struct pnp_card_driver {
 
 struct pnp_protocol {
 	struct list_head protocol_list;
-	char *name;
+	char *_Unchecked name;
 
 	/* resource control functions */
 	int (*__safec_nullable get) (struct pnp_dev *dev);
@@ -445,8 +431,6 @@ struct pnp_protocol {
 /* device management */
 int pnp_device_attach(struct pnp_dev *pnp_dev);
 void pnp_device_detach(struct pnp_dev *pnp_dev);
-extern struct list_head pnp_global;
-extern int pnp_platform_devices;
 
 /* multidevice card support */
 struct pnp_dev *__safec_nullable pnp_request_card_device(struct pnp_card_link *clink,
@@ -454,7 +438,6 @@ struct pnp_dev *__safec_nullable pnp_request_card_device(struct pnp_card_link *c
 void pnp_release_card_device(struct pnp_dev *dev);
 int pnp_register_card_driver(struct pnp_card_driver *drv);
 void pnp_unregister_card_driver(struct pnp_card_driver *drv);
-extern struct list_head pnp_cards;
 
 /* resource management */
 int pnp_possible_config(struct pnp_dev *dev, int type, resource_size_t base,
@@ -520,5 +503,36 @@ static inline bool dev_is_pnp(const struct device *dev) { return false; }
 #define module_pnp_driver(__pnp_driver) \
 	module_driver(__pnp_driver, pnp_register_driver, \
 				    pnp_unregister_driver)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct mutex pnp_res_mutex;
+#ifdef CONFIG_ISAPNP
+extern struct pnp_protocol isapnp_protocol;
+#endif
+#ifdef CONFIG_PNPBIOS
+extern struct pnp_protocol pnpbios_protocol;
+#endif
+#ifdef CONFIG_PNPACPI
+extern struct pnp_protocol pnpacpi_protocol;
+
+static inline struct acpi_device *__safec_nullable pnp_acpi_device(struct pnp_dev *dev)
+{
+#ifdef __SAFE_C__
+	if (dev->protocol == &pnpacpi_protocol)
+		__unsafe { return dev->data; }
+#else
+	if (dev->protocol == &pnpacpi_protocol)
+		return dev->data;
+#endif
+	return NULL;
+}
+#endif
+#if defined(CONFIG_PNP)
+extern struct list_head pnp_global;
+extern int pnp_platform_devices;
+extern struct list_head pnp_cards;
+#endif
 
 #endif /* _LINUX_PNP_H */

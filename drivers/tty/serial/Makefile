@@ -102,3 +102,6 @@ obj-$(CONFIG_SERIAL_NUVOTON_MA35D1) += ma35d1_serial.o
 
 SAFEC_OWNERSHIP_serial_base_bus.o := y
 SAFEC_OWNERSHIP_serial_ctrl.o := y
+SAFEC_OWNERSHIP_earlycon.o := y
+SAFEC_OWNERSHIP_serial_core.o := y
+SAFEC_OWNERSHIP_serial_port.o := y

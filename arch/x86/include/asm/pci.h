@@ -15,27 +15,23 @@ struct pci_sysdata {
 	int		domain;		/* PCI domain */
 	int		node;		/* NUMA node */
 #ifdef CONFIG_ACPI
-	struct acpi_device *companion;	/* ACPI companion device */
+	struct acpi_device *_Unchecked companion;	/* ACPI companion device */
 #endif
 #ifdef CONFIG_X86_64
-	void		*iommu;		/* IOMMU private data */
+	void		*_Unchecked iommu;		/* IOMMU private data */
 #endif
 #ifdef CONFIG_PCI_MSI
-	void		*fwnode;	/* IRQ domain for MSI assignment */
+	void		*_Unchecked fwnode;	/* IRQ domain for MSI assignment */
 #endif
 #if IS_ENABLED(CONFIG_VMD)
-	struct pci_dev	*vmd_dev;	/* VMD Device if in Intel VMD domain */
+	struct pci_dev	*_Unchecked vmd_dev;	/* VMD Device if in Intel VMD domain */
 #endif
 };
 
-extern int pci_routeirq;
-extern int noioapicquirk;
-extern int noioapicreroute;
-
-static inline struct pci_sysdata *to_pci_sysdata(const struct pci_bus *bus)
+__unsafe static inline struct pci_sysdata *to_pci_sysdata(const struct pci_bus *bus)
 {
 #ifdef __SAFE_C__
-	__unsafe { return (struct pci_sysdata *)bus->sysdata; }
+	return (struct pci_sysdata *)bus->sysdata;
 #else
 	return bus->sysdata;
 #endif
@@ -83,13 +79,11 @@ extern int pci_legacy_init(void);
 static inline int pcibios_assign_all_busses(void) { return 0; }
 #endif
 
-extern unsigned long pci_mem_start;
 #define PCIBIOS_MIN_IO		0x1000
 #define PCIBIOS_MIN_MEM		(pci_mem_start)
 
 #define PCIBIOS_MIN_CARDBUS_IO	0x4000
 
-extern int pcibios_enabled;
 void pcibios_scan_root(int bus);
 
 struct irq_routing_table *pcibios_get_irq_routing_table(void);
@@ -126,5 +120,14 @@ cpumask_of_pcibus(const struct pci_bus *bus)
 			      cpumask_of_node(node);
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern int pci_routeirq;
+extern int noioapicquirk;
+extern int noioapicreroute;
+extern unsigned long pci_mem_start;
+extern int pcibios_enabled;
 
 #endif /* _ASM_X86_PCI_H */

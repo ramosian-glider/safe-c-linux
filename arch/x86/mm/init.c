@@ -123,20 +123,118 @@ __unsafe static bool __initdata can_use_brk_pgt = true;
  *
  * for detailed information.
  */
+__unsafe static __always_inline void *_Static
+__x86_init_alloc_pages_zero(unsigned int num)
+{
+	unsigned int order = get_order((unsigned long)num << PAGE_SHIFT);
+
+	return __unsafe_forge_single(void *,
+			__get_free_pages(GFP_ATOMIC | __GFP_ZERO, order));
+}
+
+__unsafe static __always_inline phys_addr_t
+__x86_init_extend_brk_pa(unsigned long size, unsigned long align)
+{
+	return __pa(extend_brk(size, align));
+}
+
+__unsafe static __always_inline void __noreturn __x86_init_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline void __x86_init_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline unsigned long __x86_init_poking_addr(void)
+{
+	unsigned long addr = TASK_UNMAPPED_BASE;
+
+	if (IS_ENABLED(CONFIG_RANDOMIZE_BASE))
+		addr += (kaslr_get_random_long("Poking") & PAGE_MASK) %
+			(TASK_SIZE - TASK_UNMAPPED_BASE - 3 * PAGE_SIZE);
+	return addr;
+}
+
+__unsafe static __always_inline void
+__x86_init_kmemleak_free_part(unsigned long begin, unsigned long size)
+{
+	kmemleak_free_part(__unsafe_forge_single(const void *, begin), size);
+}
+
+__unsafe static __always_inline void
+__x86_init_free_reserved_area(unsigned long begin, unsigned long end,
+			      int poison, const char *what)
+{
+	free_reserved_area(__unsafe_forge_single(void *, begin),
+			   __unsafe_forge_single(void *, end), poison, what);
+}
+
+__unsafe static __always_inline void __x86_init_clear_pfn(unsigned long pfn)
+{
+	clear_page(__va(pfn << PAGE_SHIFT));
+}
+
+__unsafe static __always_inline void
+__x86_init_set_trampoline_cr4(unsigned long val)
+{
+	if (trampoline_cr4_features)
+		*trampoline_cr4_features = val;
+}
+
+__unsafe static __always_inline void __init
+__x86_init_poking_mm(void)
+{
+	spinlock_t *__single ptl;
+	struct mm_struct *__safec_nullable mm;
+	pte_t *__safec_nullable ptep;
+
+	mm = mm_alloc();
+	if (!mm)
+		__x86_init_bug();
+	text_poke_mm = mm;
+
+	/* Xen PV guests need the PGD to be pinned. */
+	paravirt_enter_mmap(mm);
+
+	set_notrack_mm(mm);
+
+	/*
+	 * Randomize the poking address, but make sure that the following page
+	 * will be mapped at the same PMD. We need 2 pages, so find space for 3,
+	 * and adjust the address if the PMD ends after the first one.
+	 */
+	text_poke_mm_addr = __x86_init_poking_addr();
+
+	if (((text_poke_mm_addr + PAGE_SIZE) & ~PMD_MASK) == 0)
+		text_poke_mm_addr += PAGE_SIZE;
+
+	/*
+	 * We need to trigger the allocation of the page-tables that will be
+	 * needed for poking now. Later, poking may be performed in an atomic
+	 * section, which might cause allocation to fail.
+	 */
+	ptep = get_locked_pte(mm, text_poke_mm_addr, &ptl);
+	if (!ptep)
+		__x86_init_bug();
+	pte_unmap_unlock(ptep, ptl);
+}
+
+__unsafe static __always_inline void *_Static
+__x86_init_pfn_va_static(unsigned long pfn)
+{
+	return __unsafe_forge_single(void *, __va(pfn << PAGE_SHIFT));
+}
+
 __ref void *_Static alloc_low_pages(unsigned int num)
 {
 	unsigned long pfn;
 	int i;
 
-	if (after_bootmem) {
-		unsigned int order;
-
-		order = get_order((unsigned long)num << PAGE_SHIFT);
-		__unsafe {
-			return __unsafe_forge_single(void *,
-					__get_free_pages(GFP_ATOMIC | __GFP_ZERO, order));
-		}
-	}
+	if (after_bootmem)
+		return __x86_init_alloc_pages_zero(num);
 
 	if ((pgt_buf_end + num) > pgt_buf_top || !can_use_brk_pgt) {
 		unsigned long ret = 0;
@@ -148,7 +246,7 @@ __ref void *_Static alloc_low_pages(unsigned int num)
 					max_pfn_mapped << PAGE_SHIFT);
 		}
 		if (!ret && can_use_brk_pgt)
-			ret = __pa(extend_brk(PAGE_SIZE * num, PAGE_SIZE));
+			ret = __x86_init_extend_brk_pa(PAGE_SIZE * num, PAGE_SIZE);
 
 		if (!ret)
 			panic("alloc_low_pages: can not alloc memory");
@@ -160,9 +258,9 @@ __ref void *_Static alloc_low_pages(unsigned int num)
 	}
 
 	for (i = 0; i < num; i++)
-		clear_page(__va((pfn + i) << PAGE_SHIFT));
+		__x86_init_clear_pfn(pfn + i);
 
-	return __va(pfn << PAGE_SHIFT);
+	return __x86_init_pfn_va_static(pfn);
 }
 
 /*
@@ -188,7 +286,7 @@ void  __init early_alloc_pgt_buf(void)
 	unsigned long tables = INIT_PGT_BUF_SIZE;
 	phys_addr_t base;
 
-	base = __pa(extend_brk(tables, PAGE_SIZE));
+	base = __x86_init_extend_brk_pa(tables, PAGE_SIZE);
 
 	pgt_buf_start = base >> PAGE_SHIFT;
 	pgt_buf_end = pgt_buf_start;
@@ -215,10 +313,7 @@ __unsafe static int page_size_mask;
 static inline void cr4_set_bits_and_update_boot(unsigned long mask)
 {
 	mmu_cr4_features |= mask;
-	__unsafe {
-		if (trampoline_cr4_features)
-			*trampoline_cr4_features = mmu_cr4_features;
-	}
+	__x86_init_set_trampoline_cr4(mmu_cr4_features);
 	cr4_set_bits(mask);
 }
 
@@ -821,43 +916,7 @@ void __init init_mem_mapping(void)
  */
 void __init poking_init(void)
 {
-	spinlock_t *__single ptl;
-	struct mm_struct *__safec_nullable mm;
-	pte_t *ptep;
-
-	mm = mm_alloc();
-	if (!mm)
-		BUG();
-	__unsafe {
-		text_poke_mm = mm;
-	}
-
-	/* Xen PV guests need the PGD to be pinned. */
-	paravirt_enter_mmap(mm);
-
-	set_notrack_mm(mm);
-
-	/*
-	 * Randomize the poking address, but make sure that the following page
-	 * will be mapped at the same PMD. We need 2 pages, so find space for 3,
-	 * and adjust the address if the PMD ends after the first one.
-	 */
-	text_poke_mm_addr = TASK_UNMAPPED_BASE;
-	if (IS_ENABLED(CONFIG_RANDOMIZE_BASE))
-		text_poke_mm_addr += (kaslr_get_random_long("Poking") & PAGE_MASK) %
-			(TASK_SIZE - TASK_UNMAPPED_BASE - 3 * PAGE_SIZE);
-
-	if (((text_poke_mm_addr + PAGE_SIZE) & ~PMD_MASK) == 0)
-		text_poke_mm_addr += PAGE_SIZE;
-
-	/*
-	 * We need to trigger the allocation of the page-tables that will be
-	 * needed for poking now. Later, poking may be performed in an atomic
-	 * section, which might cause allocation to fail.
-	 */
-	ptep = get_locked_pte(mm, text_poke_mm_addr, &ptl);
-	BUG_ON(!ptep);
-	pte_unmap_unlock(ptep, ptl);
+	__x86_init_poking_mm();
 }
 
 /*
@@ -931,10 +990,7 @@ void free_init_pages(const char *what, unsigned long begin, unsigned long end)
 		 * corresponding pages will be unmapped.
 		 */
 #ifdef __SAFE_C__
-		__unsafe {
-			kmemleak_free_part(__unsafe_forge_single(const void *, begin),
-					   end - begin);
-		}
+		__x86_init_kmemleak_free_part(begin, end - begin);
 #else
 		kmemleak_free_part((void *)begin, end - begin);
 #endif
@@ -948,11 +1004,8 @@ void free_init_pages(const char *what, unsigned long begin, unsigned long end)
 		set_memory_nx(begin, (end - begin) >> PAGE_SHIFT);
 		set_memory_rw(begin, (end - begin) >> PAGE_SHIFT);
 
-		__unsafe {
-			free_reserved_area(__unsafe_forge_single(void *, begin),
-					   __unsafe_forge_single(void *, end),
-					   POISON_FREE_INITMEM, what);
-		}
+		__x86_init_free_reserved_area(begin, end, POISON_FREE_INITMEM,
+					      what);
 	}
 }
 
@@ -1042,7 +1095,7 @@ EXPORT_PER_CPU_SYMBOL(tlbstate_untag_mask);
 void update_cache_mode_entry(unsigned entry, enum page_cache_mode cache)
 {
 	/* entry 0 MUST be WB (hardwired to speed up translations) */
-	BUG_ON(!entry && cache != _PAGE_CACHE_MODE_WB);
+	__x86_init_bug_on(!entry && cache != _PAGE_CACHE_MODE_WB);
 
 	__cachemode2pte_tbl[cache] = __cm_idx2pte(entry);
 	__pte2cachemode_tbl[entry] = cache;

@@ -1187,7 +1187,7 @@ __unsafe static DEFINE_MUTEX(dquirks_lock);
  *
  * Return: NULL if no quirk found, struct hid_device_id * if found.
  */
-static struct hid_device_id *__safec_nullable hid_exists_dquirk(const struct hid_device *hdev)
+__unsafe static struct hid_device_id *__safec_nullable hid_exists_dquirk(const struct hid_device *hdev)
 {
 	struct quirks_list_struct *q;
 	struct hid_device_id *bl_entry = NULL;
@@ -1220,7 +1220,7 @@ static struct hid_device_id *__safec_nullable hid_exists_dquirk(const struct hid
  *
  * Return: 0 OK, -error on failure.
  */
-static int hid_modify_dquirk(const struct hid_device_id *id,
+__unsafe static int hid_modify_dquirk(const struct hid_device_id *id,
 			     const unsigned long quirks)
 {
 	struct hid_device *hdev;
@@ -1278,7 +1278,7 @@ static int hid_modify_dquirk(const struct hid_device_id *id,
  *         module unload.
  *
  */
-static void hid_remove_all_dquirks(__u16 bus)
+__unsafe static void hid_remove_all_dquirks(__u16 bus)
 {
 	struct quirks_list_struct *q, *temp;
 

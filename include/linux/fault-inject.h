@@ -93,10 +93,10 @@ struct dentry *fault_create_debugfs_attr(const char *name,
 
 #else /* CONFIG_FAULT_INJECTION_DEBUG_FS */
 
-static inline struct dentry *fault_create_debugfs_attr(const char *name,
+__unsafe static inline struct dentry *fault_create_debugfs_attr(const char *name,
 			struct dentry *__safec_nullable parent, struct fault_attr *attr)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 #endif /* CONFIG_FAULT_INJECTION_DEBUG_FS */

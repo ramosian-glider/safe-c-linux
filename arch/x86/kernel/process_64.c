@@ -66,6 +66,104 @@
 
 #include "process.h"
 
+__unsafe static __always_inline bool
+p64_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
+__unsafe static __always_inline bool
+p64_is_current_pt_regs(const struct pt_regs *regs)
+{
+	return regs == current_pt_regs();
+}
+
+__unsafe static __always_inline void p64_set_personality_64bit_current(void)
+{
+	clear_thread_flag(TIF_ADDR32);
+	task_pt_regs(current)->orig_ax = __NR_execve;
+	current_thread_info()->status &= ~TS_COMPAT;
+	if (current->mm)
+		__set_bit(MM_CONTEXT_HAS_VSYSCALL, &current->mm->context.flags);
+	current->personality &= ~READ_IMPLIES_EXEC;
+}
+
+static __always_inline void p64_set_personality_x32_current(void)
+{
+#ifdef CONFIG_X86_X32_ABI
+	__unsafe {
+		if (current->mm)
+			current->mm->context.flags = 0;
+
+		current->personality &= ~READ_IMPLIES_EXEC;
+		task_pt_regs(current)->orig_ax = __NR_x32_execve | __X32_SYSCALL_BIT;
+		current_thread_info()->status &= ~TS_COMPAT;
+	}
+#endif
+}
+
+static __always_inline void p64_set_personality_ia32_current(void)
+{
+#ifdef CONFIG_IA32_EMULATION
+	__unsafe {
+		if (current->mm)
+			__set_bit(MM_CONTEXT_UPROBE_IA32, &current->mm->context.flags);
+
+		current->personality |= force_personality32;
+		task_pt_regs(current)->orig_ax = __NR_ia32_execve;
+		current_thread_info()->status |= TS_COMPAT;
+	}
+#endif
+}
+
+__unsafe static __always_inline void p64_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline bool p64_current_mm_ne(const struct mm_struct *mm)
+{
+	return current->mm != mm;
+}
+
+__unsafe static __always_inline bool p64_hardirq_stack_inuse(void)
+{
+	return this_cpu_read(hardirq_stack_inuse);
+}
+
+__unsafe static __always_inline void
+p64_set_current_task(struct task_struct *next_p)
+{
+	raw_cpu_write(current_task, next_p);
+}
+
+__unsafe static __always_inline void
+p64_set_current_top_of_stack(struct task_struct *next_p)
+{
+	raw_cpu_write(cpu_current_top_of_stack, task_top_of_stack(next_p));
+}
+
+__unsafe static __always_inline void p64_set_addr32(void)
+{
+	set_thread_flag(TIF_ADDR32);
+}
+
+__unsafe static __always_inline struct mm_struct *p64_to_mm(void *raw)
+{
+	return (struct mm_struct *)raw;
+}
+
+__unsafe static __always_inline bool p64_loaded_mm_eq(const struct mm_struct *mm)
+{
+	return this_cpu_read(cpu_tlbstate.loaded_mm) == mm;
+}
+
+__unsafe static __always_inline int
+p64_put_user_ulong(unsigned long val, unsigned long addr)
+{
+	return put_user(val, (unsigned long __user *)addr);
+}
+
 /* Prints also some state that isn't saved in the pt_regs */
 void __show_regs(struct pt_regs *regs, enum show_regs_mode mode,
 		 const char *log_lvl)
@@ -295,13 +393,18 @@ static __always_inline void save_fsgs(struct task_struct *task)
  * While a process is running,current->thread.fsbase and current->thread.gsbase
  * may not match the corresponding CPU registers (see save_base_legacy()).
  */
+__unsafe static __always_inline void p64_save_current_fsgs(void)
+{
+	save_fsgs(current);
+}
+
 void current_save_fsgs(void)
 {
 	unsigned long flags;
 
 	/* Interrupts need to be off for FSGSBASE */
 	local_irq_save(flags);
-	save_fsgs(current);
+	p64_save_current_fsgs();
 	local_irq_restore(flags);
 }
 EXPORT_SYMBOL_FOR_KVM(current_save_fsgs);
@@ -486,7 +589,7 @@ unsigned long x86_fsbase_read_task(struct task_struct *task)
 {
 	unsigned long fsbase;
 
-	if (task == current)
+	if (p64_is_current(task))
 		fsbase = x86_fsbase_read_cpu();
 	else if (boot_cpu_has(X86_FEATURE_FSGSBASE) ||
 		 (task->thread.fsindex == 0))
@@ -501,7 +604,7 @@ unsigned long x86_gsbase_read_task(struct task_struct *task)
 {
 	unsigned long gsbase;
 
-	if (task == current)
+	if (p64_is_current(task))
 		gsbase = x86_gsbase_read_cpu_inactive();
 	else if (boot_cpu_has(X86_FEATURE_FSGSBASE) ||
 		 (task->thread.gsindex == 0))
@@ -514,14 +617,14 @@ unsigned long x86_gsbase_read_task(struct task_struct *task)
 
 void x86_fsbase_write_task(struct task_struct *task, unsigned long fsbase)
 {
-	WARN_ON_ONCE(task == current);
+	WARN_ON_ONCE(p64_is_current(task));
 
 	task->thread.fsbase = fsbase;
 }
 
 void x86_gsbase_write_task(struct task_struct *task, unsigned long gsbase)
 {
-	WARN_ON_ONCE(task == current);
+	WARN_ON_ONCE(p64_is_current(task));
 
 	task->thread.gsbase = gsbase;
 }
@@ -531,7 +634,7 @@ start_thread_common(struct pt_regs *regs, unsigned long new_ip,
 		    unsigned long new_sp,
 		    u16 _cs, u16 _ss, u16 _ds)
 {
-	WARN_ON_ONCE(regs != current_pt_regs());
+	WARN_ON_ONCE(!p64_is_current_pt_regs(regs));
 
 	if (cpu_feature_enabled(X86_BUG_NULL_SEG)) {
 		/* Loading zero below won't clear the base. */
@@ -614,7 +717,7 @@ __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
 	int cpu = smp_processor_id();
 
 	WARN_ON_ONCE(IS_ENABLED(CONFIG_DEBUG_ENTRY) &&
-		     this_cpu_read(hardirq_stack_inuse));
+		     p64_hardirq_stack_inuse());
 
 	switch_fpu(prev_p, cpu);
 
@@ -624,6 +727,7 @@ __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
 	 * (e.g. xen_load_tls())
 	 */
 	save_fsgs(prev_p);
+	prev = &prev_p->thread;
 
 	/*
 	 * Load TLS before restoring any segments so that segment loads
@@ -637,6 +741,7 @@ __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
 	 * loading segments that might reference them.
 	 */
 	arch_end_context_switch(next_p);
+	next = &next_p->thread;
 
 	/* Switch DS and ES.
 	 *
@@ -667,8 +772,8 @@ __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
 	/*
 	 * Switch the PDA and FPU contexts.
 	 */
-	__unsafe { raw_cpu_write(current_task, next_p); }
-	raw_cpu_write(cpu_current_top_of_stack, task_top_of_stack(next_p));
+	p64_set_current_task(next_p);
+	p64_set_current_top_of_stack(next_p);
 
 	/* Reload sp0. */
 	update_task_stack(next_p);
@@ -718,62 +823,28 @@ void set_personality_64bit(void)
 	/* inherit personality from parent */
 
 	/* Make sure to be in 64bit mode */
-	clear_thread_flag(TIF_ADDR32);
 	/* Pretend that this comes from a 64bit execve */
-	task_pt_regs(current)->orig_ax = __NR_execve;
-	current_thread_info()->status &= ~TS_COMPAT;
-	if (current->mm)
-		__set_bit(MM_CONTEXT_HAS_VSYSCALL, &current->mm->context.flags);
-
 	/* TBD: overwrites user setup. Should have two bits.
 	   But 64bit processes have always behaved this way,
 	   so it's not too bad. The main problem is just that
 	   32bit children are affected again. */
-	current->personality &= ~READ_IMPLIES_EXEC;
+	p64_set_personality_64bit_current();
 }
 
 static void __set_personality_x32(void)
 {
-#ifdef CONFIG_X86_X32_ABI
-	if (current->mm)
-		current->mm->context.flags = 0;
-
-	current->personality &= ~READ_IMPLIES_EXEC;
-	/*
-	 * in_32bit_syscall() uses the presence of the x32 syscall bit
-	 * flag to determine compat status.  The x86 mmap() code relies on
-	 * the syscall bitness so set x32 syscall bit right here to make
-	 * in_32bit_syscall() work during exec().
-	 *
-	 * Pretend to come from a x32 execve.
-	 */
-	task_pt_regs(current)->orig_ax = __NR_x32_execve | __X32_SYSCALL_BIT;
-	current_thread_info()->status &= ~TS_COMPAT;
-#endif
+	p64_set_personality_x32_current();
 }
 
 static void __set_personality_ia32(void)
 {
-#ifdef CONFIG_IA32_EMULATION
-	if (current->mm) {
-		/*
-		 * uprobes applied to this MM need to know this and
-		 * cannot use user_64bit_mode() at that time.
-		 */
-		__set_bit(MM_CONTEXT_UPROBE_IA32, &current->mm->context.flags);
-	}
-
-	current->personality |= force_personality32;
-	/* Prepare the first "return" to user space */
-	task_pt_regs(current)->orig_ax = __NR_ia32_execve;
-	current_thread_info()->status |= TS_COMPAT;
-#endif
+	p64_set_personality_ia32_current();
 }
 
 void set_personality_ia32(bool x32)
 {
 	/* Make sure to be in 32bit mode */
-	set_thread_flag(TIF_ADDR32);
+	p64_set_addr32();
 
 	if (x32)
 		__set_personality_x32();
@@ -801,10 +872,10 @@ static long prctl_map_vdso(const struct vdso_image *image, unsigned long addr)
 
 static void enable_lam_func(void *__mm)
 {
-	struct mm_struct *mm = __mm;
+	struct mm_struct *mm = p64_to_mm(__mm);
 	unsigned long lam;
 
-	if (this_cpu_read(cpu_tlbstate.loaded_mm) == mm) {
+	if (p64_loaded_mm_eq(mm)) {
 		lam = mm_lam_cr3_mask(mm);
 		write_cr3(__read_cr3() | lam);
 		cpu_tlbstate_update_lam(lam, mm_untag_mask(mm));
@@ -831,7 +902,7 @@ static int prctl_enable_tagged_addr(struct mm_struct *mm, unsigned long nr_bits)
 		return -ENODEV;
 
 	/* PTRACE_ARCH_PRCTL */
-	if (current->mm != mm)
+	if (p64_current_mm_ne(mm))
 		return -EINVAL;
 
 	if (mm_valid_pasid(mm) &&
@@ -879,7 +950,7 @@ long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2)
 		 * to put in the index, and is the only value that
 		 * makes any sense if FSGSBASE is unavailable.
 		 */
-		if (task == current) {
+		if (p64_is_current(task)) {
 			loadseg(GS, 0);
 			x86_gsbase_write_cpu_inactive(arg2);
 
@@ -893,7 +964,7 @@ long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2)
 			task->thread.gsindex = 0;
 			x86_gsbase_write_task(task, arg2);
 		}
-		preempt_enable();
+		p64_preempt_enable();
 		break;
 	}
 	case ARCH_SET_FS: {
@@ -909,7 +980,7 @@ long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2)
 		 * Set the selector to 0 for the same reason
 		 * as %gs above.
 		 */
-		if (task == current) {
+		if (p64_is_current(task)) {
 			loadseg(FS, 0);
 			x86_fsbase_write_cpu(arg2);
 
@@ -922,19 +993,19 @@ long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2)
 			task->thread.fsindex = 0;
 			x86_fsbase_write_task(task, arg2);
 		}
-		preempt_enable();
+		p64_preempt_enable();
 		break;
 	}
 	case ARCH_GET_FS: {
 		unsigned long base = x86_fsbase_read_task(task);
 
-		ret = put_user(base, (unsigned long __user *)arg2);
+		ret = p64_put_user_ulong(base, arg2);
 		break;
 	}
 	case ARCH_GET_GS: {
 		unsigned long base = x86_gsbase_read_task(task);
 
-		ret = put_user(base, (unsigned long __user *)arg2);
+		ret = p64_put_user_ulong(base, arg2);
 		break;
 	}
 
@@ -952,20 +1023,19 @@ long do_arch_prctl_64(struct task_struct *task, int option, unsigned long arg2)
 #endif
 #ifdef CONFIG_ADDRESS_MASKING
 	case ARCH_GET_UNTAG_MASK:
-		return put_user(task->mm->context.untag_mask,
-				(unsigned long __user *)arg2);
+		return p64_put_user_ulong(task->mm->context.untag_mask, arg2);
 	case ARCH_ENABLE_TAGGED_ADDR:
 		return prctl_enable_tagged_addr(task->mm, arg2);
 	case ARCH_FORCE_TAGGED_SVA:
-		if (current != task)
+		if (!p64_is_current(task))
 			return -EINVAL;
 		set_bit(MM_CONTEXT_FORCE_TAGGED_SVA, &task->mm->context.flags);
 		return 0;
 	case ARCH_GET_MAX_TAG_BITS:
 		if (!cpu_feature_enabled(X86_FEATURE_LAM))
-			return put_user(0, (unsigned long __user *)arg2);
+			return p64_put_user_ulong(0, arg2);
 		else
-			return put_user(LAM_U57_BITS, (unsigned long __user *)arg2);
+			return p64_put_user_ulong(LAM_U57_BITS, arg2);
 #endif
 	case ARCH_SHSTK_ENABLE:
 	case ARCH_SHSTK_DISABLE:

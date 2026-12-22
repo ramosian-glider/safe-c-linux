@@ -37,6 +37,24 @@ static const char ucode_path[] = "kernel/x86/microcode/GenuineIntel.bin";
 
 #define UCODE_BSP_LOADED	((struct microcode_intel *)0x1UL)
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct microcode_intel *__safec_nullable _Static
+ucode_bsp_loaded_sentinel(void)
+{
+	return __unsafe_forge_single(struct microcode_intel *__safec_nullable _Static,
+				     0x1UL);
+}
+#else
+#define ucode_bsp_loaded_sentinel()	UCODE_BSP_LOADED
+#endif
+
+__unsafe static __always_inline void
+ucode_set_cpio_from_addr(struct cpio_data *cp, size_t size, unsigned long addr)
+{
+	cp->size = size;
+	cp->data = __unsafe_forge_single(void *, addr);
+}
+
 /* Defines for the microcode staging mailbox interface */
 #define MBOX_REG_NUM		4
 #define MBOX_REG_SIZE		sizeof(u32)
@@ -70,21 +88,163 @@ static const char ucode_path[] = "kernel/x86/microcode/GenuineIntel.bin";
 #define MBOX_XACTION_TIMEOUT_MS	(10 * MSEC_PER_SEC)
 
 /* Current microcode patch used in early patching on the APs. */
+struct ucode_cpu_info;
+struct microcode_intel;
+static enum ucode_state __apply_microcode(struct ucode_cpu_info *uci,
+					  const struct microcode_intel *__safec_nullable mc,
+					  u32 *cur_rev);
+
+#ifdef __SAFE_C__
+struct safec_intel_patch_box {
+	struct microcode_intel *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_intel_patch_box __safec_ucode_patch_va __read_mostly;
+__unsafe static struct safec_intel_patch_box __safec_ucode_patch_late __read_mostly;
+
+static __always_inline void
+intel_set_patch_va(struct microcode_intel *__safec_nullable mc)
+{
+	__unsafe { __safec_ucode_patch_va.ptr = mc; }
+}
+
+static __always_inline void
+intel_update_patch_va(struct microcode_intel *mc)
+{
+	__unsafe {
+		kvfree(__safec_ucode_patch_va.ptr);
+		__safec_ucode_patch_va.ptr = mc;
+	}
+}
+
+__unsafe static __always_inline bool intel_xchg_patch_va_is_bsp_loaded(void)
+{
+	return xchg(&__safec_ucode_patch_va.ptr, NULL) ==
+	       ucode_bsp_loaded_sentinel();
+}
+
+__unsafe static __always_inline struct microcode_intel *__safec_nullable _Static
+intel_forge_patch_ptr(struct microcode_intel *_Unchecked __safec_nullable raw)
+{
+	return __unsafe_forge_single(struct microcode_intel *__safec_nullable _Static,
+				     (unsigned long)raw);
+}
+
+static __always_inline void
+intel_get_cpu_sig(int cpu, struct cpu_signature *sig)
+{
+	__unsafe { *sig = ucode_cpu_info[cpu].cpu_sig; }
+}
+
+static __always_inline enum ucode_state
+intel_apply_late_raw(int cpu, struct microcode_intel *mc, u32 *cur_rev, u32 *new_rev)
+{
+	enum ucode_state ret;
+
+	__unsafe {
+		struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
+
+		ret = __apply_microcode(uci, mc, cur_rev);
+		*new_rev = uci->cpu_sig.rev;
+	}
+	return ret;
+}
+
+static __always_inline bool intel_force_minrev(void)
+{
+	bool val;
+
+	__unsafe { val = force_minrev; }
+	return val;
+}
+
+__unsafe static __always_inline void
+intel_set_patch_late(void *__safec_nullable raw)
+{
+	__safec_ucode_patch_late.ptr = (struct microcode_intel *)raw;
+}
+#else
 static struct microcode_intel *__safec_nullable ucode_patch_va __read_mostly;
 static struct microcode_intel *__safec_nullable ucode_patch_late __read_mostly;
 
-static __always_inline struct microcode_intel *__safec_nullable ucode_bsp_loaded_sentinel(void)
+static __always_inline void
+intel_set_patch_va(struct microcode_intel *__safec_nullable mc)
 {
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct microcode_intel *, 0x1UL); }
-#else
-	return UCODE_BSP_LOADED;
-#endif
+	ucode_patch_va = mc;
 }
 
-static __always_inline void *ucode_unconst(const void *p)
+static __always_inline void
+intel_update_patch_va(struct microcode_intel *mc)
 {
-	__unsafe { return (void *)p; }
+	kvfree(ucode_patch_va);
+	ucode_patch_va = mc;
+}
+
+static __always_inline bool intel_xchg_patch_va_is_bsp_loaded(void)
+{
+	return xchg(&ucode_patch_va, NULL) == ucode_bsp_loaded_sentinel();
+}
+
+static __always_inline void intel_get_cpu_sig(int cpu, struct cpu_signature *sig)
+{
+	*sig = ucode_cpu_info[cpu].cpu_sig;
+}
+
+static __always_inline enum ucode_state
+intel_apply_late_raw(int cpu, struct microcode_intel *mc, u32 *cur_rev, u32 *new_rev)
+{
+	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
+	enum ucode_state ret;
+
+	ret = __apply_microcode(uci, mc, cur_rev);
+	*new_rev = uci->cpu_sig.rev;
+	return ret;
+}
+
+static __always_inline bool intel_force_minrev(void)
+{
+	return force_minrev;
+}
+
+static __always_inline void intel_set_patch_late(void *__safec_nullable raw)
+{
+	ucode_patch_late = (struct microcode_intel *)raw;
+}
+#endif
+
+__unsafe static __always_inline struct microcode_intel *__safec_nullable
+intel_uci_mc(const struct ucode_cpu_info *uci)
+{
+	return uci->mc;
+}
+
+__unsafe static __always_inline struct cpuinfo_x86 *_Static
+intel_cpu_data_ptr(unsigned int cpu)
+{
+	return __unsafe_forge_single(struct cpuinfo_x86 *_Static,
+				     &cpu_data(cpu));
+}
+
+__unsafe static __always_inline void intel_set_cpu_rev(unsigned int cpu, u32 rev)
+{
+	cpu_data(cpu).microcode = rev;
+}
+
+__unsafe static __always_inline u8 *__safec_bidi_indexable
+intel_forge_mc_bytes(void *data, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, data, size);
+}
+
+__unsafe static __always_inline struct microcode_header_intel *
+intel_mc_header_at(const u8 *__safec_bidi_indexable p)
+{
+	return __unsafe_forge_single(struct microcode_header_intel *, p);
+}
+
+__unsafe static __always_inline struct microcode_intel *
+intel_mc_patch_at(u8 *__safec_bidi_indexable p)
+{
+	return __unsafe_forge_single(struct microcode_intel *, p);
 }
 
 /* last level cache size per core */
@@ -123,6 +283,41 @@ struct staging_state {
 #define EXT_HEADER_SIZE		(sizeof(struct extended_sigtable))
 #define EXT_SIGNATURE_SIZE	(sizeof(struct extended_signature))
 
+__unsafe static __always_inline struct microcode_header_intel *
+intel_mc_header(void *mc)
+{
+	return __unsafe_forge_single(struct microcode_header_intel *, mc);
+}
+
+__unsafe static __always_inline struct extended_sigtable *
+intel_mc_ext_table(void *mc, unsigned long data_size)
+{
+	unsigned long off = MC_HEADER_SIZE + data_size;
+	u8 *__safec_bidi_indexable p =
+		__unsafe_forge_bidi_indexable(u8 *, mc, off + EXT_HEADER_SIZE);
+
+	return __unsafe_forge_single(struct extended_sigtable *, p + off);
+}
+
+__unsafe static __always_inline struct extended_signature *
+intel_mc_ext_sig(struct extended_sigtable *ext_hdr, unsigned int idx)
+{
+	unsigned long off = EXT_HEADER_SIZE + idx * EXT_SIGNATURE_SIZE;
+	u8 *__safec_bidi_indexable p =
+		__unsafe_forge_bidi_indexable(u8 *, ext_hdr, off + EXT_SIGNATURE_SIZE);
+
+	return __unsafe_forge_single(struct extended_signature *, p + off);
+}
+
+__unsafe static __always_inline u32
+intel_mc_read_u32(const void *base, unsigned long idx)
+{
+	const u32 *__safec_bidi_indexable p =
+		__unsafe_forge_bidi_indexable(const u32 *, base, (idx + 1) * sizeof(u32));
+
+	return p[idx];
+}
+
 static inline unsigned int get_totalsize(struct microcode_header_intel *hdr)
 {
 	return hdr->datasize ? hdr->totalsize : DEFAULT_UCODE_TOTALSIZE;
@@ -160,33 +355,8 @@ static inline bool cpu_signatures_match(struct cpu_signature *s1, unsigned int s
 
 bool intel_find_matching_signature(void *mc, struct cpu_signature *sig)
 {
-#ifdef __SAFE_C__
-	struct microcode_header_intel *__single mc_hdr;
-	struct extended_signature *__safec_bidi_indexable ext_sig;
-	struct extended_sigtable *__single ext_hdr;
+	struct microcode_header_intel *mc_hdr = intel_mc_header(mc);
 	unsigned int data_size, total_size;
-	u8 *__safec_bidi_indexable mc_bytes;
-	int i;
-
-	__unsafe { mc_hdr = mc; }
-	if (cpu_signatures_match(sig, mc_hdr->sig, mc_hdr->pf))
-		return true;
-
-	total_size = get_totalsize(mc_hdr);
-	data_size = intel_microcode_get_datasize(mc_hdr);
-	if (total_size <= data_size + MC_HEADER_SIZE)
-		return false;
-
-	__unsafe {
-		mc_bytes = __unsafe_forge_bidi_indexable(u8 *, mc, total_size);
-		ext_hdr = (struct extended_sigtable *)(mc_bytes + data_size + MC_HEADER_SIZE);
-		ext_sig = __unsafe_forge_bidi_indexable(struct extended_signature *,
-							mc_bytes + data_size + MC_HEADER_SIZE + EXT_HEADER_SIZE,
-							ext_hdr->count * EXT_SIGNATURE_SIZE);
-	}
-#else
-	struct microcode_header_intel *mc_hdr = mc;
-	struct extended_signature *ext_sig;
 	struct extended_sigtable *ext_hdr;
 	int i;
 
@@ -194,17 +364,17 @@ bool intel_find_matching_signature(void *mc, struct cpu_signature *sig)
 		return true;
 
 	/* Look for ext. headers: */
-	if (get_totalsize(mc_hdr) <= intel_microcode_get_datasize(mc_hdr) + MC_HEADER_SIZE)
+	total_size = get_totalsize(mc_hdr);
+	data_size = intel_microcode_get_datasize(mc_hdr);
+	if (total_size <= data_size + MC_HEADER_SIZE)
 		return false;
 
-	ext_hdr = mc + intel_microcode_get_datasize(mc_hdr) + MC_HEADER_SIZE;
-	ext_sig = (void *)ext_hdr + EXT_HEADER_SIZE;
-#endif
-
+	ext_hdr = intel_mc_ext_table(mc, data_size);
 	for (i = 0; i < ext_hdr->count; i++) {
+		struct extended_signature *ext_sig = intel_mc_ext_sig(ext_hdr, i);
+
 		if (cpu_signatures_match(sig, ext_sig->sig, ext_sig->pf))
 			return true;
-		ext_sig++;
 	}
 	return 0;
 }
@@ -226,22 +396,11 @@ EXPORT_SYMBOL_GPL(intel_find_matching_signature);
  */
 int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 {
+	struct microcode_header_intel *mc_header = intel_mc_header(mc);
+	struct extended_sigtable *__safec_nullable ext_header = NULL;
 	unsigned long total_size, data_size, ext_table_size;
-#ifdef __SAFE_C__
-	struct microcode_header_intel *__single mc_header;
-	struct extended_sigtable *__single __safec_nullable ext_header = NULL;
-	u8 *__safec_bidi_indexable mc_bytes;
-	u32 *__safec_bidi_indexable mc_words;
-#else
-	struct microcode_header_intel *mc_header = mc;
-	struct extended_sigtable *ext_header = NULL;
-#endif
 	u32 sum, orig_sum, ext_sigcount = 0, i;
-	struct extended_signature *__safec_bidi_indexable __safec_nullable ext_sig;
 
-#ifdef __SAFE_C__
-	__unsafe { mc_header = mc; }
-#endif
 	total_size = get_totalsize(mc_header);
 	data_size = intel_microcode_get_datasize(mc_header);
 
@@ -259,13 +418,9 @@ int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 	}
 
 	ext_table_size = total_size - (MC_HEADER_SIZE + data_size);
-#ifdef __SAFE_C__
-	__unsafe { mc_bytes = __unsafe_forge_bidi_indexable(u8 *, mc, total_size); }
-#endif
 	if (ext_table_size) {
-		struct extended_sigtable *__single ext_hdr;
+		struct extended_sigtable *ext_hdr;
 		u32 ext_table_sum = 0;
-		u32 *__safec_bidi_indexable ext_tablep;
 
 		if (ext_table_size < EXT_HEADER_SIZE ||
 		    ((ext_table_size - EXT_HEADER_SIZE) % EXT_SIGNATURE_SIZE)) {
@@ -274,13 +429,7 @@ int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 			return -EINVAL;
 		}
 
-#ifdef __SAFE_C__
-		__unsafe {
-			ext_hdr = (struct extended_sigtable *)(mc_bytes + MC_HEADER_SIZE + data_size);
-		}
-#else
-		ext_hdr = mc + MC_HEADER_SIZE + data_size;
-#endif
+		ext_hdr = intel_mc_ext_table(mc, data_size);
 		if (ext_table_size != exttable_size(ext_hdr)) {
 			if (print_err)
 				pr_err("Error: extended signature table size mismatch.\n");
@@ -294,13 +443,9 @@ int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 		 * Check extended table checksum: the sum of all dwords that
 		 * comprise a valid table must be 0.
 		 */
-		__unsafe {
-			ext_tablep = __unsafe_forge_bidi_indexable(u32 *, ext_hdr, ext_table_size);
-		}
-
 		i = ext_table_size / sizeof(u32);
 		while (i--)
-			ext_table_sum += ext_tablep[i];
+			ext_table_sum += intel_mc_read_u32(ext_hdr, i);
 
 		if (ext_table_sum) {
 			if (print_err)
@@ -314,19 +459,10 @@ int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 	 * valid update data and header including the extended signature table
 	 * must be 0.
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		mc_words = __unsafe_forge_bidi_indexable(u32 *, mc, MC_HEADER_SIZE + data_size);
-	}
-#endif
 	orig_sum = 0;
 	i = (MC_HEADER_SIZE + data_size) / sizeof(u32);
 	while (i--)
-#ifdef __SAFE_C__
-		orig_sum += mc_words[i];
-#else
-		orig_sum += ((u32 *)mc)[i];
-#endif
+		orig_sum += intel_mc_read_u32(mc, i);
 
 	if (orig_sum) {
 		if (print_err)
@@ -341,18 +477,7 @@ int intel_microcode_sanity_check(void *mc, bool print_err, int hdr_type)
 	 * Check extended signature checksum: 0 => valid.
 	 */
 	for (i = 0; i < ext_sigcount; i++) {
-#ifdef __SAFE_C__
-		__unsafe {
-			ext_sig = __unsafe_forge_bidi_indexable(struct extended_signature *,
-					mc_bytes + MC_HEADER_SIZE + data_size + EXT_HEADER_SIZE + EXT_SIGNATURE_SIZE * i,
-					EXT_SIGNATURE_SIZE);
-		}
-		if (!ext_sig)
-			return -EINVAL;
-#else
-		ext_sig = (void *)ext_header + EXT_HEADER_SIZE +
-			  EXT_SIGNATURE_SIZE * i;
-#endif
+		struct extended_signature *ext_sig = intel_mc_ext_sig(ext_header, i);
 
 		sum = (mc_header->sig + mc_header->pf + mc_header->cksum) -
 		      (ext_sig->sig + ext_sig->pf + ext_sig->cksum);
@@ -368,24 +493,29 @@ EXPORT_SYMBOL_GPL(intel_microcode_sanity_check);
 
 static void update_ucode_pointer(struct microcode_intel *mc)
 {
-	kvfree(ucode_patch_va);
-
 	/*
 	 * Save the virtual address for early loading and for eventual free
 	 * on late loading.
 	 */
-	ucode_patch_va = mc;
+	intel_update_patch_va(mc);
+}
+
+__unsafe static __always_inline bool
+intel_save_patch_copy(const struct microcode_intel *patch, unsigned int size)
+{
+	struct microcode_intel *mc = kvmemdup(patch, size, GFP_KERNEL);
+
+	if (!mc)
+		return false;
+	update_ucode_pointer(mc);
+	return true;
 }
 
 static void save_microcode_patch(struct microcode_intel *patch)
 {
 	unsigned int size = get_totalsize(&patch->hdr);
-	struct microcode_intel *mc;
 
-	mc = kvmemdup(patch, size, GFP_KERNEL);
-	if (mc)
-		update_ucode_pointer(mc);
-	else
+	if (!intel_save_patch_copy(patch, size))
 		pr_err("Unable to allocate microcode memory size: %u\n", size);
 }
 
@@ -414,25 +544,17 @@ static __init struct microcode_intel *__safec_nullable scan_microcode(void *data
 						     struct ucode_cpu_info *uci,
 						     bool save)
 {
-#ifdef __SAFE_C__
-	struct microcode_header_intel *__single mc_header;
-	struct microcode_intel *__single __safec_nullable patch = NULL;
-	u8 *__safec_bidi_indexable p;
-#else
 	struct microcode_header_intel *mc_header;
-	struct microcode_intel *patch = NULL;
-	u8 *p = data;
-#endif
+	struct microcode_intel *__safec_nullable patch = NULL;
+	u8 *__safec_bidi_indexable p;
 	u32 cur_rev = uci->cpu_sig.rev;
 	unsigned int mc_size;
 
 	if (size < sizeof(struct microcode_header_intel))
 		return NULL;
-#ifdef __SAFE_C__
-	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, data, size); }
-#endif
+	p = intel_forge_mc_bytes(data, size);
 	for (; size >= sizeof(struct microcode_header_intel); size -= mc_size, p += mc_size) {
-		__unsafe { mc_header = (struct microcode_header_intel *)p; }
+		mc_header = intel_mc_header_at(p);
 
 		mc_size = get_totalsize(mc_header);
 		if (!mc_size || mc_size > size ||
@@ -459,7 +581,7 @@ static __init struct microcode_intel *__safec_nullable scan_microcode(void *data
 			continue;
 		}
 
-		__unsafe { patch = (struct microcode_intel *)p; }
+		patch = intel_mc_patch_at(p);
 		cur_rev = mc_header->rev;
 	}
 
@@ -616,6 +738,15 @@ static int wait_for_transaction(void __iomem *__safec_bidi_indexable mmio_base)
  * Transmit a chunk of the microcode image to the hardware.
  * Return 0 on success, or an error code on failure.
  */
+__unsafe static __always_inline u32 *__safec_bidi_indexable
+intel_ucode_chunk(struct microcode_intel *ucode, unsigned int offset,
+		  unsigned int chunk_size)
+{
+	return __unsafe_forge_bidi_indexable(u32 *,
+					     (unsigned long)ucode + offset,
+					     chunk_size);
+}
+
 static int send_data_chunk(struct staging_state *ss,
 			   void __iomem *__safec_bidi_indexable mmio_base,
 			   struct microcode_intel *ucode)
@@ -623,14 +754,7 @@ static int send_data_chunk(struct staging_state *ss,
 	u32 *__safec_bidi_indexable src_chunk;
 	u16 mbox_size;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		src_chunk = __unsafe_forge_bidi_indexable(u32 *,
-				(unsigned long)ucode + ss->offset, ss->chunk_size);
-	}
-#else
-	src_chunk = (u32 *)((u8 *)ucode + ss->offset);
-#endif
+	src_chunk = intel_ucode_chunk(ucode, ss->offset, ss->chunk_size);
 
 	/*
 	 * Write a 'request' mailbox object in this order:
@@ -703,31 +827,39 @@ static int fetch_next_offset(struct staging_state *ss,
  * Return 0 on success or an error code on failure.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __iomem *__safec_bidi_indexable
-intel_staging_mmio(void __iomem *raw_base, size_t size)
+__unsafe static __always_inline void __iomem *__safec_bidi_indexable __safec_nullable _Static
+intel_ioremap_mbox(u64 mmio_pa, size_t size)
 {
-	return __unsafe_forge_bidi_indexable(void __iomem *, raw_base, size);
+	void __iomem *__single __safec_nullable raw = ioremap(mmio_pa, size);
+
+	if (!raw)
+		return NULL;
+	return __unsafe_forge_bidi_indexable(void __iomem *__safec_nullable _Static,
+					     raw, size);
+}
+
+__unsafe static __always_inline void
+intel_iounmap_mbox(void __iomem *__safec_bidi_indexable mmio_base)
+{
+	iounmap(__unsafe_forge_single(void __iomem *, mmio_base));
 }
 #endif
 
 static int do_stage(u64 mmio_pa, struct microcode_intel *patch)
 {
-	void __iomem *__single __safec_nullable raw_base;
-	void __iomem *__safec_bidi_indexable mmio_base;
+	void __iomem *__safec_bidi_indexable __safec_nullable mmio_base;
 	struct staging_state ss = {};
 	int err;
 
-	raw_base = ioremap(mmio_pa, MBOX_REG_NUM * MBOX_REG_SIZE);
-	if (!raw_base) {
+#ifdef __SAFE_C__
+	mmio_base = intel_ioremap_mbox(mmio_pa, MBOX_REG_NUM * MBOX_REG_SIZE);
+#else
+	mmio_base = ioremap(mmio_pa, MBOX_REG_NUM * MBOX_REG_SIZE);
+#endif
+	if (!mmio_base) {
 		WARN_ON_ONCE(1);
 		return -EADDRNOTAVAIL;
 	}
-
-#ifdef __SAFE_C__
-	mmio_base = intel_staging_mmio(raw_base, MBOX_REG_NUM * MBOX_REG_SIZE);
-#else
-	mmio_base = raw_base;
-#endif
 	init_stage(&ss, mmio_base, patch);
 
 	/* Perform the staging process while within the retry limit */
@@ -745,14 +877,38 @@ static int do_stage(u64 mmio_pa, struct microcode_intel *patch)
 			break;
 	}
 
-	iounmap(raw_base);
+#ifdef __SAFE_C__
+	intel_iounmap_mbox(mmio_base);
+#else
+	iounmap(mmio_base);
+#endif
 
 	return err;
 }
 
+#ifdef __SAFE_C__
+static __always_inline struct microcode_intel *__safec_nullable _Static
+intel_get_patch_late(void)
+{
+	struct microcode_intel *__safec_nullable _Static p;
+
+	__unsafe { p = intel_forge_patch_ptr(__safec_ucode_patch_late.ptr); }
+	return p;
+}
+#endif
+
+__unsafe static __always_inline unsigned int intel_logical_pkg_id(int cpu)
+{
+	return topology_logical_package_id(cpu);
+}
+
 static void stage_microcode(void)
 {
+#ifdef __SAFE_C__
+	struct microcode_intel *__safec_nullable patch = intel_get_patch_late();
+#else
 	struct microcode_intel *__safec_nullable patch = ucode_patch_late;
+#endif
 	unsigned int pkg_id = UINT_MAX;
 	int cpu, err;
 	u64 mmio_pa;
@@ -774,10 +930,10 @@ static void stage_microcode(void)
 	 * their package IDs to avoid duplicate staging.
 	 */
 	for_each_cpu(cpu, cpu_primary_thread_mask) {
-		if (topology_logical_package_id(cpu) == pkg_id)
+		if (intel_logical_pkg_id(cpu) == pkg_id)
 			continue;
 
-		pkg_id = topology_logical_package_id(cpu);
+		pkg_id = intel_logical_pkg_id(cpu);
 
 		err = rdmsrq_on_cpu(cpu, MSR_IA32_MCU_STAGING_MBOX_ADDR, &mmio_pa);
 		if (WARN_ON_ONCE(err))
@@ -795,7 +951,7 @@ static void stage_microcode(void)
 }
 
 static enum ucode_state __apply_microcode(struct ucode_cpu_info *uci,
-					  struct microcode_intel *__safec_nullable mc,
+					  const struct microcode_intel *__safec_nullable mc,
 					  u32 *cur_rev)
 {
 	u32 rev;
@@ -816,7 +972,9 @@ static enum ucode_state __apply_microcode(struct ucode_cpu_info *uci,
 
 	/* write microcode via MSR 0x79 */
 	__unsafe {
-		native_wrmsrq(MSR_IA32_UCODE_WRITE, (unsigned long)mc->bits);
+		native_wrmsrq(MSR_IA32_UCODE_WRITE,
+			      (unsigned long)mc +
+			      offsetof(struct microcode_intel, bits));
 	}
 
 	rev = intel_get_microcode_revision();
@@ -827,18 +985,17 @@ static enum ucode_state __apply_microcode(struct ucode_cpu_info *uci,
 	return UCODE_UPDATED;
 }
 
+__unsafe static __always_inline enum ucode_state
+intel_apply_microcode_early(struct ucode_cpu_info *uci, u32 *cur_rev)
+{
+	return __apply_microcode(uci, uci->mc, cur_rev);
+}
+
 static enum ucode_state apply_microcode_early(struct ucode_cpu_info *uci)
 {
-#ifdef __SAFE_C__
-	struct microcode_intel *__single __safec_nullable mc;
-
-	__unsafe { mc = uci->mc; }
-#else
-	struct microcode_intel *mc = uci->mc;
-#endif
 	u32 cur_rev;
 
-	return __apply_microcode(uci, mc, &cur_rev);
+	return intel_apply_microcode_early(uci, &cur_rev);
 }
 
 static __init bool load_builtin_intel_microcode(struct cpio_data *cp)
@@ -856,28 +1013,41 @@ static __init bool load_builtin_intel_microcode(struct cpio_data *cp)
 		x86_family(eax), x86_model(eax), x86_stepping(eax));
 
 	if (firmware_request_builtin(&fw, name)) {
-		cp->size = fw.size;
-		cp->data = ucode_unconst(fw.data);
+		ucode_set_cpio_from_addr(cp, fw.size, (unsigned long)fw.data);
 		return true;
 	}
 	return false;
 }
 
+__unsafe static __always_inline void
+intel_find_ucode_in_initrd(const char *path, struct cpio_data *cp)
+{
+	__find_microcode_in_initrd(path, cp);
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+intel_cpio_data(const struct cpio_data *cp, size_t *size)
+{
+	*size = cp->size;
+	return __unsafe_forge_single(void *__safec_nullable _Static, cp->data);
+}
+
 static __init struct microcode_intel *__safec_nullable get_microcode_blob(struct ucode_cpu_info *uci, bool save)
 {
+	void *__single __safec_nullable data;
 	struct cpio_data cp;
+	size_t size;
 
 	intel_collect_cpu_info(&uci->cpu_sig);
 
-	__unsafe {
-		if (!load_builtin_intel_microcode(&cp))
-			cp = find_microcode_in_initrd(ucode_path);
-	}
+	if (!load_builtin_intel_microcode(&cp))
+		intel_find_ucode_in_initrd(ucode_path, &cp);
 
-	if (!(cp.data && cp.size))
+	data = intel_cpio_data(&cp, &size);
+	if (!(data && size))
 		return NULL;
 
-	return scan_microcode(cp.data, cp.size, uci, save);
+	return scan_microcode(data, size, uci, save);
 }
 
 /*
@@ -891,7 +1061,7 @@ static int __init save_builtin_microcode(void)
 {
 	struct ucode_cpu_info uci;
 
-	if (xchg(&ucode_patch_va, NULL) != ucode_bsp_loaded_sentinel())
+	if (!intel_xchg_patch_va_is_bsp_loaded())
 		return 0;
 
 	if (microcode_loader_disabled() || boot_cpu_data.x86_vendor != X86_VENDOR_INTEL)
@@ -899,14 +1069,10 @@ static int __init save_builtin_microcode(void)
 
 	uci.mc = get_microcode_blob(&uci, true);
 	if (uci.mc) {
-#ifdef __SAFE_C__
-		struct microcode_intel *__single patch;
+		struct microcode_intel *__safec_nullable patch = intel_uci_mc(&uci);
 
-		__unsafe { patch = uci.mc; }
-		save_microcode_patch(patch);
-#else
-		save_microcode_patch(uci.mc);
-#endif
+		if (patch)
+			save_microcode_patch(patch);
 	}
 	return 0;
 }
@@ -921,27 +1087,42 @@ void __init load_ucode_intel_bsp(struct early_load_data *ed)
 	ed->old_rev = uci.cpu_sig.rev;
 
 	if (uci.mc && apply_microcode_early(&uci) == UCODE_UPDATED) {
-		ucode_patch_va = ucode_bsp_loaded_sentinel();
+		intel_set_patch_va(ucode_bsp_loaded_sentinel());
 		ed->new_rev = uci.cpu_sig.rev;
 	}
 }
 
-void load_ucode_intel_ap(void)
+#ifdef __SAFE_C__
+static __always_inline void __intel_apply_patch_va(void)
 {
-	struct ucode_cpu_info uci;
+	__unsafe {
+		struct ucode_cpu_info uci = {
+			.mc = intel_forge_patch_ptr(__safec_ucode_patch_va.ptr),
+		};
 
-	uci.mc = ucode_patch_va;
-	if (uci.mc)
-		apply_microcode_early(&uci);
+		if (uci.mc)
+			apply_microcode_early(&uci);
+	}
 }
-
-/* Reload microcode on resume */
-void reload_ucode_intel(void)
+#else
+static __always_inline void __intel_apply_patch_va(void)
 {
 	struct ucode_cpu_info uci = { .mc = ucode_patch_va, };
 
 	if (uci.mc)
 		apply_microcode_early(&uci);
+}
+#endif
+
+void load_ucode_intel_ap(void)
+{
+	__intel_apply_patch_va();
+}
+
+/* Reload microcode on resume */
+void reload_ucode_intel(void)
+{
+	__intel_apply_patch_va();
 }
 
 static int collect_cpu_info(int cpu_num, struct cpu_signature *csig)
@@ -952,21 +1133,29 @@ static int collect_cpu_info(int cpu_num, struct cpu_signature *csig)
 
 static enum ucode_state apply_microcode_late(int cpu)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
+#ifdef __SAFE_C__
+	struct microcode_intel *mc;
+#else
 	struct microcode_intel *mc = ucode_patch_late;
+#endif
 	enum ucode_state ret;
-	u32 cur_rev;
+	u32 cur_rev, new_rev;
 
 	if (WARN_ON_ONCE(smp_processor_id() != cpu))
 		return UCODE_ERROR;
 
-	ret = __apply_microcode(uci, mc, &cur_rev);
+#ifdef __SAFE_C__
+	__unsafe { mc = intel_forge_patch_ptr(__safec_ucode_patch_late.ptr); }
+#endif
+	if (!mc)
+		return UCODE_ERROR;
+	ret = intel_apply_late_raw(cpu, mc, &cur_rev, &new_rev);
 	if (ret != UCODE_UPDATED && ret != UCODE_OK)
 		return ret;
 
-	cpu_data(cpu).microcode	 = uci->cpu_sig.rev;
+	intel_set_cpu_rev(cpu, new_rev);
 	if (!cpu)
-		boot_cpu_data.microcode = uci->cpu_sig.rev;
+		boot_cpu_data.microcode = new_rev;
 
 	return ret;
 }
@@ -997,18 +1186,91 @@ static bool ucode_validate_minrev(struct microcode_header_intel *mc_header)
 	return true;
 }
 
+__unsafe static __always_inline size_t
+intel_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+struct safec_mc_slot {
+	u8 *_Unchecked __safec_bidi_indexable __safec_nullable ptr;
+};
+
+__unsafe static __always_inline bool
+intel_mc_slot_realloc(struct safec_mc_slot *slot, unsigned int size)
+{
+	void *raw;
+
+	kvfree(slot->ptr);
+	slot->ptr = NULL;
+	raw = kvmalloc(size, GFP_KERNEL);
+	if (!raw)
+		return false;
+	slot->ptr = __unsafe_forge_bidi_indexable(u8 *, raw, size);
+	return true;
+}
+
+static __always_inline void
+intel_mc_slot_free(struct safec_mc_slot *slot)
+{
+	__unsafe {
+		kvfree(slot->ptr);
+		slot->ptr = NULL;
+	}
+}
+
+static __always_inline void
+intel_mc_slot_move(struct safec_mc_slot *dst, struct safec_mc_slot *src)
+{
+	__unsafe {
+		kvfree(dst->ptr);
+		dst->ptr = src->ptr;
+		src->ptr = NULL;
+	}
+}
+
+static __always_inline u8 *__safec_bidi_indexable __safec_nullable
+intel_mc_slot_bytes(const struct safec_mc_slot *slot)
+{
+	u8 *__safec_bidi_indexable __safec_nullable ptr;
+
+	__unsafe { ptr = slot->ptr; }
+	return ptr;
+}
+
+static __always_inline bool
+intel_mc_slot_valid(const struct safec_mc_slot *slot)
+{
+	bool valid;
+
+	__unsafe { valid = slot->ptr != NULL; }
+	return valid;
+}
+
+static __always_inline void
+intel_set_patch_late_slot(struct safec_mc_slot *slot)
+{
+	__unsafe {
+		intel_set_patch_late(slot->ptr);
+		slot->ptr = NULL;
+	}
+}
+
 static enum ucode_state parse_microcode_blobs(int cpu, struct iov_iter *iter)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
+	struct cpu_signature cpu_sig;
 	bool is_safe, new_is_safe = false;
-	int cur_rev = uci->cpu_sig.rev;
+	int cur_rev;
 	unsigned int curr_mc_size = 0;
-	u8 *__safec_bidi_indexable __safec_nullable new_mc = NULL;
-	u8 *__safec_bidi_indexable __safec_nullable mc = NULL;
+	struct safec_mc_slot mc_slot = {}, new_slot = {};
 
-	while (iov_iter_count(iter)) {
+	intel_get_cpu_sig(cpu, &cpu_sig);
+	cur_rev = cpu_sig.rev;
+
+	while (intel_iov_iter_count(iter)) {
 		struct microcode_header_intel mc_header;
 		unsigned int mc_size, data_size;
+		u8 *__safec_bidi_indexable __safec_nullable mc;
 		u8 *__safec_bidi_indexable data;
 
 		if (!copy_from_iter_full(&mc_header, sizeof(mc_header), iter)) {
@@ -1022,26 +1284,18 @@ static enum ucode_state parse_microcode_blobs(int cpu, struct iov_iter *iter)
 			goto fail;
 		}
 		data_size = mc_size - sizeof(mc_header);
-		if (data_size > iov_iter_count(iter)) {
+		if (data_size > intel_iov_iter_count(iter)) {
 			pr_err("error! Bad data in microcode data file (truncated file?)\n");
 			goto fail;
 		}
 
 		/* For performance reasons, reuse mc area when possible */
-		if (!mc || mc_size > curr_mc_size) {
-			void *__safec_nullable raw_mc;
-
-			kvfree(mc);
-			raw_mc = kvmalloc(mc_size, GFP_KERNEL);
-			if (!raw_mc) {
-				mc = NULL;
+		if (!intel_mc_slot_valid(&mc_slot) || mc_size > curr_mc_size) {
+			if (!intel_mc_slot_realloc(&mc_slot, mc_size))
 				goto fail;
-			}
-			__unsafe {
-				mc = __unsafe_forge_bidi_indexable(u8 *, raw_mc, mc_size);
-			}
 			curr_mc_size = mc_size;
 		}
+		mc = intel_mc_slot_bytes(&mc_slot);
 		if (!mc)
 			goto fail;
 
@@ -1054,42 +1308,40 @@ static enum ucode_state parse_microcode_blobs(int cpu, struct iov_iter *iter)
 		if (cur_rev >= mc_header.rev)
 			continue;
 
-		if (!intel_find_matching_signature(mc, &uci->cpu_sig))
+		if (!intel_find_matching_signature(mc, &cpu_sig))
 			continue;
 
-		if (!revision_is_safe(&uci->cpu_sig, mc_header.rev))
+		if (!revision_is_safe(&cpu_sig, mc_header.rev))
 			continue;
 
 		is_safe = ucode_validate_minrev(&mc_header);
-		if (force_minrev && !is_safe)
+		if (intel_force_minrev() && !is_safe)
 			continue;
 
-		kvfree(new_mc);
 		cur_rev = mc_header.rev;
-		new_mc  = mc;
+		intel_mc_slot_move(&new_slot, &mc_slot);
 		new_is_safe = is_safe;
-		mc = NULL;
 	}
 
-	if (iov_iter_count(iter))
+	if (intel_iov_iter_count(iter))
 		goto fail;
 
-	kvfree(mc);
-	if (!new_mc)
+	intel_mc_slot_free(&mc_slot);
+	if (!intel_mc_slot_valid(&new_slot))
 		return UCODE_NFOUND;
 
-	__unsafe { ucode_patch_late = (struct microcode_intel *)new_mc; }
+	intel_set_patch_late_slot(&new_slot);
 	return new_is_safe ? UCODE_NEW_SAFE : UCODE_NEW;
 
 fail:
-	kvfree(mc);
-	kvfree(new_mc);
+	intel_mc_slot_free(&mc_slot);
+	intel_mc_slot_free(&new_slot);
 	return UCODE_ERROR;
 }
 
 static bool is_blacklisted(unsigned int cpu)
 {
-	struct cpuinfo_x86 *c = &cpu_data(cpu);
+	struct cpuinfo_x86 *c = intel_cpu_data_ptr(cpu);
 
 	/*
 	 * Late loading on model 79 with microcode revision less than 0x0b000021
@@ -1109,13 +1361,48 @@ static bool is_blacklisted(unsigned int cpu)
 	return false;
 }
 
+struct safec_fw_box {
+	const struct firmware *_Unchecked __safec_nullable ptr;
+};
+
+__unsafe static __always_inline int
+intel_request_fw_box(struct safec_fw_box *box, const char *name,
+		     struct device *device)
+{
+	const struct firmware *__single fw = NULL;
+	int ret = request_firmware_direct(&fw, name, device);
+
+	box->ptr = fw;
+	return ret;
+}
+
+__unsafe static __always_inline size_t
+intel_init_kvec_from_fw_box(struct kvec *kvec, const struct safec_fw_box *box)
+{
+	const struct firmware *fw = box->ptr;
+
+	kvec->iov_base = (void *)fw->data;
+	kvec->iov_len = fw->size;
+	return fw->size;
+}
+
+static __always_inline void
+intel_release_fw_box(struct safec_fw_box *box)
+{
+	__unsafe {
+		release_firmware(box->ptr);
+		box->ptr = NULL;
+	}
+}
+
 static enum ucode_state request_microcode_fw(int cpu, struct device *device)
 {
-	struct cpuinfo_x86 *c = &cpu_data(cpu);
-	const struct firmware *__single firmware;
+	struct cpuinfo_x86 *c = intel_cpu_data_ptr(cpu);
+	struct safec_fw_box fw_box = {};
 	struct iov_iter iter;
 	enum ucode_state ret;
 	struct kvec kvec;
+	size_t fw_size;
 	char name[30];
 
 	if (is_blacklisted(cpu))
@@ -1124,21 +1411,32 @@ static enum ucode_state request_microcode_fw(int cpu, struct device *device)
 	sprintf(name, "intel-ucode/%02x-%02x-%02x",
 		c->x86, c->x86_model, c->x86_stepping);
 
-	if (request_firmware_direct(&firmware, name, device)) {
+	if (intel_request_fw_box(&fw_box, name, device)) {
 		pr_debug("data file %s load failed\n", name);
 		return UCODE_NFOUND;
 	}
 
-	kvec.iov_base = ucode_unconst(firmware->data);
-	kvec.iov_len = firmware->size;
-	iov_iter_kvec(&iter, ITER_SOURCE, &kvec, 1, firmware->size);
+	fw_size = intel_init_kvec_from_fw_box(&kvec, &fw_box);
+	iov_iter_kvec(&iter, ITER_SOURCE, &kvec, 1, fw_size);
 	ret = parse_microcode_blobs(cpu, &iter);
 
-	release_firmware(firmware);
+	intel_release_fw_box(&fw_box);
 
 	return ret;
 }
 
+#ifdef __SAFE_C__
+static void finalize_late_load(int result)
+{
+	struct microcode_intel *__safec_nullable patch = intel_get_patch_late();
+
+	if (!result && patch)
+		update_ucode_pointer(patch);
+	else
+		kvfree(patch);
+	intel_set_patch_late(NULL);
+}
+#else
 static void finalize_late_load(int result)
 {
 	struct microcode_intel *__safec_nullable patch = ucode_patch_late;
@@ -1149,6 +1447,7 @@ static void finalize_late_load(int result)
 		kvfree(patch);
 	ucode_patch_late = NULL;
 }
+#endif
 
 __unsafe static struct microcode_ops microcode_intel_ops = {
 	.request_microcode_fw	= request_microcode_fw,

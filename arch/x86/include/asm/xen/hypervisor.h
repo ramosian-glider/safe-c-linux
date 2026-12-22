@@ -33,9 +33,6 @@
 #ifndef _ASM_X86_XEN_HYPERVISOR_H
 #define _ASM_X86_XEN_HYPERVISOR_H
 
-extern struct shared_info *HYPERVISOR_shared_info;
-extern struct start_info *xen_start_info;
-
 #include <asm/bug.h>
 #include <asm/cpuid/api.h>
 #include <asm/processor.h>
@@ -70,10 +67,16 @@ bool xen_is_cpu_lazy_mode(void);
 #if defined(CONFIG_XEN_DOM0) && defined(CONFIG_ACPI)
 void xen_sanitize_proc_cap_bits(uint32_t *buf);
 #else
-static inline void xen_sanitize_proc_cap_bits(uint32_t *buf)
+__unsafe static inline void xen_sanitize_proc_cap_bits(uint32_t *buf)
 {
 	BUG();
 }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct shared_info *HYPERVISOR_shared_info;
+extern struct start_info *xen_start_info;
 
 #endif /* _ASM_X86_XEN_HYPERVISOR_H */

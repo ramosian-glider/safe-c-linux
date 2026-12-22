@@ -39,6 +39,288 @@
 
 #include "internal.h"
 
+__unsafe static inline struct page *
+__safec_pipe_buf_page(const struct pipe_buffer *buf)
+{
+	return buf->page;
+}
+
+__unsafe static inline struct pipe_buffer *
+__safec_pipe_buf(const struct pipe_inode_info *pipe, unsigned int slot)
+{
+	return pipe_buf(pipe, slot);
+}
+
+__unsafe static inline void
+__safec_pipe_buf_release(struct pipe_inode_info *pipe, struct pipe_buffer *buf)
+{
+	pipe_buf_release(pipe, buf);
+}
+
+__unsafe static inline int
+__safec_pipe_buf_confirm_at(struct pipe_inode_info *pipe, unsigned int slot)
+{
+	return pipe_buf_confirm(pipe, pipe_buf(pipe, slot));
+}
+
+__unsafe static inline void
+__safec_pipe_buf_release_at(struct pipe_inode_info *pipe, unsigned int slot)
+{
+	pipe_buf_release(pipe, pipe_buf(pipe, slot));
+}
+
+__unsafe static inline int
+__safec_call_splice_actor(splice_actor *actor, struct pipe_inode_info *pipe,
+			  unsigned int slot, struct splice_desc *sd)
+{
+	return actor(pipe, pipe_buf(pipe, slot), sd);
+}
+
+__unsafe static inline void
+__safec_bvec_set_page(struct bio_vec *bv, struct page *page,
+		      unsigned int len, unsigned int offset)
+{
+	bvec_set_page(bv, page, len, offset);
+}
+
+__unsafe static inline bool
+__safec_pipe_buf_get_at(struct pipe_inode_info *pipe, unsigned int slot)
+{
+	return pipe_buf_get(pipe, pipe_buf(pipe, slot));
+}
+
+__unsafe static inline void
+__safec_kill_fasync_readers(struct pipe_inode_info *pipe)
+{
+	kill_fasync(&pipe->fasync_readers, SIGIO, POLL_IN);
+}
+
+__unsafe static inline void
+__safec_kill_fasync_writers(struct pipe_inode_info *pipe)
+{
+	kill_fasync(&pipe->fasync_writers, SIGIO, POLL_OUT);
+}
+
+__unsafe static inline void __safec_file_start_write(struct file *f)
+{
+	file_start_write(f);
+}
+
+__unsafe static inline void __safec_file_end_write(struct file *f)
+{
+	file_end_write(f);
+}
+
+static inline void
+__safec_pipe_buf_copy(struct pipe_buffer *dst, const struct pipe_buffer *src)
+{
+	*dst = *src;
+}
+
+static inline void
+__safec_pipe_buf_clear_ops(struct pipe_buffer *buf)
+{
+	buf->ops = NULL;
+}
+
+__unsafe static inline void
+__safec_spd_fill_buf(struct pipe_buffer *buf, struct splice_pipe_desc *spd,
+		     int page_nr)
+{
+	struct page *__single *__unsafe_indexable pages = spd->pages;
+	struct partial_page *__unsafe_indexable partial = spd->partial;
+
+	buf->page = pages[page_nr];
+	buf->offset = partial[page_nr].offset;
+	buf->len = partial[page_nr].len;
+	buf->private = partial[page_nr].private;
+	buf->ops = spd->ops;
+	buf->flags = 0;
+}
+
+__unsafe static inline void
+__safec_spd_release(struct splice_pipe_desc *spd, unsigned int page_nr)
+{
+	spd->spd_release(spd, page_nr);
+}
+
+__unsafe static inline int
+__safec_spd_alloc(struct splice_pipe_desc *spd, unsigned int max_usage)
+{
+	spd->pages = kmalloc_objs(struct page *, max_usage);
+	spd->partial = kmalloc_objs(struct partial_page, max_usage);
+
+	if (spd->pages && spd->partial)
+		return 0;
+
+	kfree(spd->pages);
+	kfree(spd->partial);
+	return -ENOMEM;
+}
+
+__unsafe static inline void __safec_spd_free(struct splice_pipe_desc *spd)
+{
+	kfree(spd->pages);
+	kfree(spd->partial);
+}
+
+__unsafe static inline void __safec_wake_up_poll(wait_queue_head_t *wq,
+						 __poll_t key)
+{
+	__wake_up(wq, TASK_INTERRUPTIBLE, 1,
+		  __unsafe_forge_single(void *, poll_to_key(key)));
+}
+
+__unsafe static inline int __safec_send_sigpipe(void)
+{
+	return send_sig(SIGPIPE, current, 0);
+}
+
+__unsafe static inline bool __safec_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static inline struct bio_vec *__safec_nullable _Owned __bidi_indexable
+__safec_alloc_bvecs(size_t n)
+{
+	struct bio_vec *p = kzalloc_objs(struct bio_vec, n);
+
+	return p ? __unsafe_forge_bidi_indexable(struct bio_vec *, p,
+						 n * sizeof(*p)) : NULL;
+}
+
+__unsafe static inline void
+__safec_free_bvecs(struct bio_vec *__safec_nullable _Owned __bidi_indexable p)
+{
+	kfree(p);
+}
+
+__unsafe static inline size_t __safec_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static inline bool __safec_file_has_write_iter(const struct file *f)
+{
+	return f->f_op->write_iter != NULL;
+}
+
+__unsafe static inline ssize_t
+__safec_file_write_iter(struct file *f, loff_t *pos, struct iov_iter *from)
+{
+	struct kiocb kiocb;
+	ssize_t ret;
+
+	init_sync_kiocb(&kiocb, f);
+	kiocb.ki_pos = *pos;
+	ret = f->f_op->write_iter(&kiocb, from);
+	*pos = kiocb.ki_pos;
+	return ret;
+}
+
+__unsafe static inline bool
+__safec_file_has_splice_write(const struct file *f)
+{
+	return f->f_op->splice_write != NULL;
+}
+
+__unsafe static inline ssize_t
+__safec_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
+			  loff_t *ppos, size_t len, unsigned int flags)
+{
+	return out->f_op->splice_write(pipe, out, ppos, len, flags);
+}
+
+__unsafe static inline bool __safec_file_has_splice_read(const struct file *f)
+{
+	return f->f_op->splice_read != NULL;
+}
+
+__unsafe static inline ssize_t
+__safec_file_splice_read(struct file *in, loff_t *ppos,
+			 struct pipe_inode_info *pipe, size_t len,
+			 unsigned int flags)
+{
+	return in->f_op->splice_read(in, ppos, pipe, len, flags);
+}
+
+__unsafe static inline bool __safec_file_is_dax(const struct file *in)
+{
+	return IS_DAX(in->f_mapping->host);
+}
+
+__unsafe static inline void __safec_file_splice_eof(struct file *file)
+{
+	if (file->f_op->splice_eof)
+		file->f_op->splice_eof(file);
+}
+
+__unsafe static inline struct splice_desc
+__safec_splice_desc_file(size_t len, size_t total_len, unsigned int flags,
+			 loff_t pos, struct file *file,
+			 void (*__safec_nullable splice_eof)(struct splice_desc *),
+			 loff_t *__safec_nullable opos)
+{
+	return (struct splice_desc) {
+		.len		= len,
+		.total_len	= total_len,
+		.flags		= flags,
+		.pos		= pos,
+		.u.file		= file,
+		.splice_eof	= splice_eof,
+		.opos		= opos,
+	};
+}
+
+__unsafe static inline struct splice_desc
+__safec_splice_desc_data(size_t total_len, unsigned int flags, loff_t pos,
+			 void *data)
+{
+	return (struct splice_desc) {
+		.total_len	= total_len,
+		.flags		= flags,
+		.pos		= pos,
+		.u.data		= data,
+	};
+}
+
+__unsafe static inline struct splice_desc
+__safec_splice_desc_iter(size_t total_len, unsigned int flags, loff_t pos,
+			 struct iov_iter *iter)
+{
+	return (struct splice_desc) {
+		.total_len	= total_len,
+		.flags		= flags,
+		.pos		= pos,
+		.u.data		= iter,
+	};
+}
+
+__unsafe static inline struct file *
+__safec_splice_desc_get_file(const struct splice_desc *sd)
+{
+	return sd->u.file;
+}
+
+__unsafe static inline struct iov_iter *__single
+__safec_splice_desc_get_iter(const struct splice_desc *sd)
+{
+	return sd->u.data;
+}
+
+__unsafe static inline loff_t *
+__safec_splice_desc_get_opos(const struct splice_desc *sd)
+{
+	return sd->opos;
+}
+
+__unsafe static inline void __safec_splice_eof_call(struct splice_desc *sd)
+{
+	if (sd->splice_eof)
+		sd->splice_eof(sd);
+}
+
 /*
  * Splice doesn't support FMODE_NOWAIT. Since pipes may set this flag to
  * indicate they support non-blocking reads or writes, we must clear it
@@ -62,7 +344,7 @@ static noinline void pipe_clear_nowait(struct file *file)
 static int page_cache_pipe_buf_confirm(struct pipe_inode_info *pipe,
 				       struct pipe_buffer *buf)
 {
-	struct folio *folio = page_folio(buf->page);
+	struct folio *folio = page_folio(__safec_pipe_buf_page(buf));
 	int err;
 
 	if (!folio_test_uptodate(folio)) {
@@ -120,19 +402,9 @@ static const struct pipe_buf_operations user_page_pipe_buf_ops = {
 
 static void wakeup_pipe_readers(struct pipe_inode_info *pipe)
 {
-	if (wq_has_sleeper(&pipe->rd_wait)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			__wake_up(&pipe->rd_wait, TASK_INTERRUPTIBLE, 1,
-				  __unsafe_forge_single(void *,
-							poll_to_key(EPOLLIN | EPOLLRDNORM)));
-		}
-#else
-		wake_up_interruptible_poll(&pipe->rd_wait,
-					   EPOLLIN | EPOLLRDNORM);
-#endif
-	}
-	kill_fasync(&pipe->fasync_readers, SIGIO, POLL_IN);
+	if (wq_has_sleeper(&pipe->rd_wait))
+		__safec_wake_up_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+	__safec_kill_fasync_readers(pipe);
 }
 
 /**
@@ -154,47 +426,20 @@ ssize_t splice_to_pipe(struct pipe_inode_info *pipe,
 	unsigned int head = pipe->head;
 	ssize_t ret = 0;
 	int page_nr = 0;
-#ifdef __SAFE_C__
-	struct page *__single *__bidi_indexable spd_pages_arr;
-	struct partial_page *__bidi_indexable spd_partial_arr;
-#endif
 
 	if (!spd_pages)
 		return 0;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		spd_pages_arr = __unsafe_forge_bidi_indexable(struct page *__single *,
-							      spd->pages,
-							      (size_t)spd_pages * sizeof(struct page *__single));
-		spd_partial_arr = __unsafe_forge_bidi_indexable(struct partial_page *,
-								spd->partial,
-								(size_t)spd_pages * sizeof(struct partial_page));
-	}
-#endif
-
 	if (unlikely(!pipe->readers)) {
-		send_sig(SIGPIPE, current, 0);
+		__safec_send_sigpipe();
 		ret = -EPIPE;
 		goto out;
 	}
 
 	while (!pipe_full(head, tail, pipe->max_usage)) {
-		struct pipe_buffer *buf = pipe_buf(pipe, head);
+		struct pipe_buffer *buf = __safec_pipe_buf(pipe, head);
 
-#ifdef __SAFE_C__
-		buf->page = spd_pages_arr[page_nr];
-		buf->offset = spd_partial_arr[page_nr].offset;
-		buf->len = spd_partial_arr[page_nr].len;
-		buf->private = spd_partial_arr[page_nr].private;
-#else
-		buf->page = spd->pages[page_nr];
-		buf->offset = spd->partial[page_nr].offset;
-		buf->len = spd->partial[page_nr].len;
-		buf->private = spd->partial[page_nr].private;
-#endif
-		buf->ops = spd->ops;
-		buf->flags = 0;
+		__safec_spd_fill_buf(buf, spd, page_nr);
 
 		head++;
 		pipe->head = head;
@@ -210,7 +455,7 @@ ssize_t splice_to_pipe(struct pipe_inode_info *pipe,
 
 out:
 	while (page_nr < spd_pages)
-		spd->spd_release(spd, page_nr++);
+		__safec_spd_release(spd, page_nr++);
 
 	return ret;
 }
@@ -223,16 +468,16 @@ ssize_t add_to_pipe(struct pipe_inode_info *pipe, struct pipe_buffer *buf)
 	int ret;
 
 	if (unlikely(!pipe->readers)) {
-		send_sig(SIGPIPE, current, 0);
+		__safec_send_sigpipe();
 		ret = -EPIPE;
 	} else if (pipe_full(head, tail, pipe->max_usage)) {
 		ret = -EAGAIN;
 	} else {
-		*pipe_buf(pipe, head) = *buf;
+		__safec_pipe_buf_copy(__safec_pipe_buf(pipe, head), buf);
 		pipe->head = head + 1;
 		return buf->len;
 	}
-	pipe_buf_release(pipe, buf);
+	__safec_pipe_buf_release(pipe, buf);
 	return ret;
 }
 EXPORT_SYMBOL(add_to_pipe);
@@ -249,15 +494,7 @@ int splice_grow_spd(const struct pipe_inode_info *pipe, struct splice_pipe_desc 
 	if (max_usage <= PIPE_DEF_BUFFERS)
 		return 0;
 
-	spd->pages = kmalloc_objs(struct page *, max_usage);
-	spd->partial = kmalloc_objs(struct partial_page, max_usage);
-
-	if (spd->pages && spd->partial)
-		return 0;
-
-	kfree(spd->pages);
-	kfree(spd->partial);
-	return -ENOMEM;
+	return __safec_spd_alloc(spd, max_usage);
 }
 
 void splice_shrink_spd(struct splice_pipe_desc *spd)
@@ -265,8 +502,7 @@ void splice_shrink_spd(struct splice_pipe_desc *spd)
 	if (spd->nr_pages_max <= PIPE_DEF_BUFFERS)
 		return;
 
-	kfree(spd->pages);
-	kfree(spd->partial);
+	__safec_spd_free(spd);
 }
 
 /**
@@ -289,51 +525,24 @@ void splice_shrink_spd(struct splice_pipe_desc *spd)
  * if the pipe has insufficient space, we reach the end of the data or we hit a
  * hole.
  */
-ssize_t copy_splice_read(struct file *in, loff_t *ppos,
-			 struct pipe_inode_info *pipe,
-			 size_t len, unsigned int flags)
+__unsafe static ssize_t do_copy_splice_read(struct file *in, loff_t *ppos,
+					    struct pipe_inode_info *pipe,
+					    size_t len, size_t npages)
 {
 	struct iov_iter to;
-#ifdef __SAFE_C__
-	struct bio_vec *__bidi_indexable bv;
-	struct page *__single *__bidi_indexable pages;
-	void *__bidi_indexable mem;
-#else
 	struct bio_vec *bv;
 	struct page **pages;
-#endif
 	struct kiocb kiocb;
 	ssize_t ret;
-	size_t used, npages, chunk, remain, keep = 0;
+	size_t chunk, remain, keep = 0;
 	int i;
 
-	/* Work out how much data we can actually add into the pipe */
-	used = pipe_buf_usage(pipe);
-	npages = max_t(ssize_t, pipe->max_usage - used, 0);
-	len = min_t(size_t, len, npages * PAGE_SIZE);
-	npages = DIV_ROUND_UP(len, PAGE_SIZE);
-
-#ifdef __SAFE_C__
-	mem = kzalloc(array_size(npages, sizeof(bv[0])) +
-		      array_size(npages, sizeof(struct page *)), GFP_KERNEL);
-	if (!mem)
-		return -ENOMEM;
-
-	__unsafe {
-		bv = __unsafe_forge_bidi_indexable(struct bio_vec *, mem,
-						   (size_t)npages * sizeof(struct bio_vec));
-		pages = __unsafe_forge_bidi_indexable(struct page *__single *,
-						      (struct bio_vec *)mem + npages,
-						      (size_t)npages * sizeof(struct page *__single));
-	}
-#else
 	bv = kzalloc(array_size(npages, sizeof(bv[0])) +
 		     array_size(npages, sizeof(struct page *)), GFP_KERNEL);
 	if (!bv)
 		return -ENOMEM;
 
 	pages = (struct page **)(bv + npages);
-#endif
 	npages = alloc_pages_bulk(GFP_USER, npages, pages);
 	if (!npages) {
 		kfree(bv);
@@ -394,6 +603,21 @@ ssize_t copy_splice_read(struct file *in, loff_t *ppos,
 	kfree(bv);
 	return ret;
 }
+
+ssize_t copy_splice_read(struct file *in, loff_t *ppos,
+			 struct pipe_inode_info *pipe,
+			 size_t len, unsigned int flags)
+{
+	size_t used, npages;
+
+	/* Work out how much data we can actually add into the pipe */
+	used = pipe_buf_usage(pipe);
+	npages = max_t(ssize_t, pipe->max_usage - used, 0);
+	len = min_t(size_t, len, npages * PAGE_SIZE);
+	npages = DIV_ROUND_UP(len, PAGE_SIZE);
+
+	return do_copy_splice_read(in, ppos, pipe, len, npages);
+}
 EXPORT_SYMBOL(copy_splice_read);
 
 const struct pipe_buf_operations default_pipe_buf_ops = {
@@ -404,19 +628,9 @@ EXPORT_SYMBOL(default_pipe_buf_ops);
 
 static void wakeup_pipe_writers(struct pipe_inode_info *pipe)
 {
-	if (wq_has_sleeper(&pipe->wr_wait)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			__wake_up(&pipe->wr_wait, TASK_INTERRUPTIBLE, 1,
-				  __unsafe_forge_single(void *,
-							poll_to_key(EPOLLOUT | EPOLLWRNORM)));
-		}
-#else
-		wake_up_interruptible_poll(&pipe->wr_wait,
-					   EPOLLOUT | EPOLLWRNORM);
-#endif
-	}
-	kill_fasync(&pipe->fasync_writers, SIGIO, POLL_OUT);
+	if (wq_has_sleeper(&pipe->wr_wait))
+		__safec_wake_up_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+	__safec_kill_fasync_writers(pipe);
 }
 
 /**
@@ -447,23 +661,25 @@ static int splice_from_pipe_feed(struct pipe_inode_info *pipe, struct splice_des
 	int ret;
 
 	while (!pipe_empty(head, tail)) {
-		struct pipe_buffer *buf = pipe_buf(pipe, tail);
+		struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 
 		sd->len = buf->len;
 		if (sd->len > sd->total_len)
 			sd->len = sd->total_len;
 
-		ret = pipe_buf_confirm(pipe, buf);
+		ret = __safec_pipe_buf_confirm_at(pipe, tail);
 		if (unlikely(ret)) {
 			if (ret == -ENODATA)
 				ret = 0;
 			return ret;
 		}
+		buf = __safec_pipe_buf(pipe, tail);
 
-		ret = actor(pipe, buf, sd);
+		ret = __safec_call_splice_actor(actor, pipe, tail, sd);
 		if (ret <= 0)
 			return ret;
 
+		buf = __safec_pipe_buf(pipe, tail);
 		buf->offset += ret;
 		buf->len -= ret;
 
@@ -473,7 +689,7 @@ static int splice_from_pipe_feed(struct pipe_inode_info *pipe, struct splice_des
 		sd->total_len -= ret;
 
 		if (!buf->len) {
-			pipe_buf_release(pipe, buf);
+			__safec_pipe_buf_release_at(pipe, tail);
 			tail++;
 			pipe->tail = tail;
 			if (pipe->files)
@@ -491,10 +707,10 @@ static int splice_from_pipe_feed(struct pipe_inode_info *pipe, struct splice_des
 static inline bool eat_empty_buffer(struct pipe_inode_info *pipe)
 {
 	unsigned int tail = pipe->tail;
-	struct pipe_buffer *buf = pipe_buf(pipe, tail);
+	struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 
 	if (unlikely(!buf->len)) {
-		pipe_buf_release(pipe, buf);
+		__safec_pipe_buf_release_at(pipe, tail);
 		pipe->tail = tail+1;
 		return true;
 	}
@@ -518,7 +734,7 @@ static int splice_from_pipe_next(struct pipe_inode_info *pipe, struct splice_des
 	 * Check for signal early to make process killable when there are
 	 * always buffers available
 	 */
-	if (signal_pending(current))
+	if (__safec_signal_pending())
 		return -ERESTARTSYS;
 
 repeat:
@@ -532,7 +748,7 @@ repeat:
 		if (sd->flags & SPLICE_F_NONBLOCK)
 			return -EAGAIN;
 
-		if (signal_pending(current))
+		if (__safec_signal_pending())
 			return -ERESTARTSYS;
 
 		if (sd->need_wakeup) {
@@ -630,12 +846,8 @@ ssize_t splice_from_pipe(struct pipe_inode_info *pipe, struct file *out,
 			 splice_actor *actor)
 {
 	ssize_t ret;
-	struct splice_desc sd = {
-		.total_len = len,
-		.flags = flags,
-		.pos = *ppos,
-		.u.file = out,
-	};
+	struct splice_desc sd = __safec_splice_desc_file(0, len, flags, *ppos,
+							 out, NULL, NULL);
 
 	pipe_lock(pipe);
 	ret = __splice_from_pipe(pipe, &sd, actor);
@@ -662,28 +874,25 @@ ssize_t
 iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 			  loff_t *ppos, size_t len, unsigned int flags)
 {
-	struct splice_desc sd = {
-		.total_len = len,
-		.flags = flags,
-		.pos = *ppos,
-		.u.file = out,
-	};
+	struct splice_desc sd = __safec_splice_desc_file(0, len, flags, *ppos,
+							 out, NULL, NULL);
 	int nbufs = pipe->max_usage;
-	struct bio_vec *array;
+	struct bio_vec *__safec_nullable _Owned __bidi_indexable array;
 	ssize_t ret = 0;
 
-	if (!out->f_op->write_iter)
+	if (!__safec_file_has_write_iter(out))
 		return -EINVAL;
 
-	array = kzalloc_objs(struct bio_vec, nbufs);
-	if (unlikely(!array))
+	array = __safec_alloc_bvecs(nbufs);
+	if (unlikely(!array)) {
+		__safec_free_bvecs(array);
 		return -ENOMEM;
+	}
 
 	pipe_lock(pipe);
 
 	splice_from_pipe_begin(&sd);
 	while (sd.total_len) {
-		struct kiocb kiocb;
 		struct iov_iter from;
 		unsigned int head, tail;
 		size_t left;
@@ -694,9 +903,9 @@ iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 			break;
 
 		if (unlikely(nbufs < pipe->max_usage)) {
-			kfree(array);
+			__safec_free_bvecs(array);
 			nbufs = pipe->max_usage;
-			array = kzalloc_objs(struct bio_vec, nbufs);
+			array = __safec_alloc_bvecs(nbufs);
 			if (!array) {
 				ret = -ENOMEM;
 				break;
@@ -709,7 +918,7 @@ iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 		/* build the vector */
 		left = sd.total_len;
 		for (n = 0; !pipe_empty(head, tail) && left && n < nbufs; tail++) {
-			struct pipe_buffer *buf = pipe_buf(pipe, tail);
+			struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 			size_t this_len = buf->len;
 
 			/* zero-length bvecs are not supported, skip them */
@@ -717,24 +926,24 @@ iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 				continue;
 			this_len = min(this_len, left);
 
-			ret = pipe_buf_confirm(pipe, buf);
+			ret = __safec_pipe_buf_confirm_at(pipe, tail);
 			if (unlikely(ret)) {
 				if (ret == -ENODATA)
 					ret = 0;
 				goto done;
 			}
+			buf = __safec_pipe_buf(pipe, tail);
 
-			bvec_set_page(&array[n], buf->page, this_len,
-				      buf->offset);
+			__safec_bvec_set_page(&array[n],
+					      __safec_pipe_buf_page(buf),
+					      this_len, buf->offset);
 			left -= this_len;
 			n++;
 		}
 
-		iov_iter_bvec(&from, ITER_SOURCE, array, n, sd.total_len - left);
-		init_sync_kiocb(&kiocb, out);
-		kiocb.ki_pos = sd.pos;
-		ret = out->f_op->write_iter(&kiocb, &from);
-		sd.pos = kiocb.ki_pos;
+		iov_iter_bvec(&from, ITER_SOURCE, array, n,
+			      sd.total_len - left);
+		ret = __safec_file_write_iter(out, &sd.pos, &from);
 		if (ret <= 0)
 			break;
 		if (unlikely(ret > sd.total_len - left)) {
@@ -751,11 +960,11 @@ iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 		/* dismiss the fully eaten buffers, adjust the partial one */
 		tail = pipe->tail;
 		while (ret) {
-			struct pipe_buffer *buf = pipe_buf(pipe, tail);
+			struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 			if (ret >= buf->len) {
 				ret -= buf->len;
 				buf->len = 0;
-				pipe_buf_release(pipe, buf);
+				__safec_pipe_buf_release_at(pipe, tail);
 				tail++;
 				pipe->tail = tail;
 				if (pipe->files)
@@ -768,7 +977,7 @@ iter_file_splice_write(struct pipe_inode_info *pipe, struct file *out,
 		}
 	}
 done:
-	kfree(array);
+	__safec_free_bvecs(array);
 	splice_from_pipe_end(pipe, &sd);
 
 	pipe_unlock(pipe);
@@ -816,7 +1025,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 		 * are always buffers available
 		 */
 		ret = -ERESTARTSYS;
-		if (signal_pending(current))
+		if (__safec_signal_pending())
 			break;
 
 		while (pipe_is_empty(pipe)) {
@@ -832,7 +1041,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 				goto out;
 
 			ret = -ERESTARTSYS;
-			if (signal_pending(current))
+			if (__safec_signal_pending())
 				goto out;
 
 			if (need_wakeup) {
@@ -847,7 +1056,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 		tail = pipe->tail;
 
 		while (!pipe_empty(head, tail)) {
-			struct pipe_buffer *buf = pipe_buf(pipe, tail);
+			struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 			size_t seg;
 
 			if (!buf->len) {
@@ -857,14 +1066,16 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 
 			seg = min_t(size_t, remain, buf->len);
 
-			ret = pipe_buf_confirm(pipe, buf);
+			ret = __safec_pipe_buf_confirm_at(pipe, tail);
 			if (unlikely(ret)) {
 				if (ret == -ENODATA)
 					ret = 0;
 				break;
 			}
 
-			bvec_set_page(&bvec[bc++], buf->page, seg, buf->offset);
+			__safec_bvec_set_page(&bvec[bc++],
+					      __safec_pipe_buf_page(buf),
+					      seg, buf->offset);
 			remain -= seg;
 			tail++;
 			if (remain == 0 || bc >= ARRAY_SIZE(bvec))
@@ -892,7 +1103,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 		len -= ret;
 		tail = pipe->tail;
 		while (ret > 0) {
-			struct pipe_buffer *buf = pipe_buf(pipe, tail);
+			struct pipe_buffer *buf = __safec_pipe_buf(pipe, tail);
 			size_t seg = min_t(size_t, ret, buf->len);
 
 			buf->offset += seg;
@@ -900,7 +1111,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 			ret -= seg;
 
 			if (!buf->len) {
-				pipe_buf_release(pipe, buf);
+				__safec_pipe_buf_release_at(pipe, tail);
 				tail++;
 			}
 		}
@@ -920,14 +1131,12 @@ out:
 }
 #endif
 
-static int warn_unsupported(struct file *file, const char *op)
+__unsafe static int warn_unsupported(struct file *file, const char *op)
 {
-	__unsafe {
-		pr_debug_ratelimited(
-			"splice %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
-			op, file, current->pid,
-			__unsafe_forge_null_terminated(const char *, current->comm));
-	}
+	pr_debug_ratelimited(
+		"splice %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
+		op, file, current->pid,
+		__unsafe_forge_null_terminated(const char *, current->comm));
 	return -EINVAL;
 }
 
@@ -937,9 +1146,9 @@ static int warn_unsupported(struct file *file, const char *op)
 static ssize_t do_splice_from(struct pipe_inode_info *pipe, struct file *out,
 			      loff_t *ppos, size_t len, unsigned int flags)
 {
-	if (unlikely(!out->f_op->splice_write))
+	if (unlikely(!__safec_file_has_splice_write(out)))
 		return warn_unsupported(out, "write");
-	return out->f_op->splice_write(pipe, out, ppos, len, flags);
+	return __safec_file_splice_write(pipe, out, ppos, len, flags);
 }
 
 /*
@@ -949,8 +1158,7 @@ static ssize_t do_splice_from(struct pipe_inode_info *pipe, struct file *out,
  */
 static void do_splice_eof(struct splice_desc *sd)
 {
-	if (sd->splice_eof)
-		sd->splice_eof(sd);
+	__safec_splice_eof_call(sd);
 }
 
 /*
@@ -975,15 +1183,15 @@ static ssize_t do_splice_read(struct file *in, loff_t *ppos,
 	if (unlikely(len > MAX_RW_COUNT))
 		len = MAX_RW_COUNT;
 
-	if (unlikely(!in->f_op->splice_read))
+	if (unlikely(!__safec_file_has_splice_read(in)))
 		return warn_unsupported(in, "read");
 	/*
 	 * O_DIRECT and DAX don't deal with the pagecache, so we allocate a
 	 * buffer, copy into it and splice that into the pipe.
 	 */
-	if ((in->f_flags & O_DIRECT) || IS_DAX(in->f_mapping->host))
+	if ((in->f_flags & O_DIRECT) || __safec_file_is_dax(in))
 		return copy_splice_read(in, ppos, pipe, len, flags);
-	return in->f_op->splice_read(in, ppos, pipe, len, flags);
+	return __safec_file_splice_read(in, ppos, pipe, len, flags);
 }
 
 /**
@@ -1021,8 +1229,9 @@ EXPORT_SYMBOL_GPL(vfs_splice_read);
  * pipe is cached in the process, and reused during the lifetime of
  * that process.
  */
-static ssize_t splice_direct_to_actor(struct file *in, struct splice_desc *sd,
-				      splice_direct_actor *actor)
+__unsafe static ssize_t do_splice_direct_cached(struct file *in,
+						  struct splice_desc *sd,
+						  splice_direct_actor *actor)
 {
 	struct pipe_inode_info *pipe;
 	ssize_t ret, bytes;
@@ -1030,38 +1239,9 @@ static ssize_t splice_direct_to_actor(struct file *in, struct splice_desc *sd,
 	int i, flags, more;
 
 	/*
-	 * We require the input to be seekable, as we don't want to randomly
-	 * drop data for eg socket -> socket splicing. Use the piped splicing
-	 * for that!
-	 */
-	if (unlikely(!(in->f_mode & FMODE_LSEEK)))
-		return -EINVAL;
-
-	/*
 	 * neither in nor out is a pipe, setup an internal pipe attached to
 	 * 'out' and transfer the wanted data from 'in' to 'out' through that
 	 */
-#ifdef __SAFE_C__
-	{
-		struct pipe_inode_info *__safec_nullable cached = current->splice_pipe;
-
-		if (unlikely(!cached)) {
-			cached = alloc_pipe_info();
-			if (!cached)
-				return -ENOMEM;
-
-			/*
-			 * We don't have an immediate reader, but we'll read the stuff
-			 * out of the pipe right after the splice_to_pipe(). So set
-			 * PIPE_READERS appropriately.
-			 */
-			cached->readers = 1;
-
-			current->splice_pipe = cached;
-		}
-		pipe = cached;
-	}
-#else
 	pipe = current->splice_pipe;
 	if (unlikely(!pipe)) {
 		pipe = alloc_pipe_info();
@@ -1077,7 +1257,6 @@ static ssize_t splice_direct_to_actor(struct file *in, struct splice_desc *sd,
 
 		current->splice_pipe = pipe;
 	}
-#endif
 
 	/*
 	 * Do the splice.
@@ -1157,11 +1336,7 @@ out_release:
 	 * the pipe buffers in question:
 	 */
 	for (i = 0; i < pipe->ring_size; i++) {
-#ifdef __SAFE_C__
 		struct pipe_buffer *buf = pipe_buf(pipe, i);
-#else
-		struct pipe_buffer *buf = &pipe->bufs[i];
-#endif
 
 		if (buf->ops)
 			pipe_buf_release(pipe, buf);
@@ -1171,6 +1346,20 @@ out_release:
 		bytes = ret;
 
 	goto done;
+}
+
+static ssize_t splice_direct_to_actor(struct file *in, struct splice_desc *sd,
+				      splice_direct_actor *actor)
+{
+	/*
+	 * We require the input to be seekable, as we don't want to randomly
+	 * drop data for eg socket -> socket splicing. Use the piped splicing
+	 * for that!
+	 */
+	if (unlikely(!(in->f_mode & FMODE_LSEEK)))
+		return -EINVAL;
+
+	return do_splice_direct_cached(in, sd, actor);
 }
 
 /**
@@ -1191,11 +1380,7 @@ out_release:
 ssize_t vfs_splice_to_actor(struct file *in, loff_t pos, size_t count,
 			    splice_direct_actor *actor, void *private)
 {
-	struct splice_desc sd = {
-		.total_len	= count,
-		.pos		= pos,
-		.u.data		= private,
-	};
+	struct splice_desc sd = __safec_splice_desc_data(count, 0, pos, private);
 	ssize_t ret;
 
 	ret = rw_verify_area(READ, in, &sd.pos, sd.total_len);
@@ -1212,48 +1397,30 @@ EXPORT_SYMBOL(vfs_splice_to_actor);
 static int direct_splice_actor(struct pipe_inode_info *pipe,
 			       struct splice_desc *sd)
 {
-#ifdef __SAFE_C__
-	struct file *file;
+	struct file *file = __safec_splice_desc_get_file(sd);
 	long ret;
 
-	__unsafe { file = sd->u.file; }
-#else
-	struct file *file = sd->u.file;
-	long ret;
-#endif
-
-	file_start_write(file);
-	ret = do_splice_from(pipe, file, sd->opos, sd->total_len, sd->flags);
-	file_end_write(file);
+	__safec_file_start_write(file);
+	ret = do_splice_from(pipe, file, __safec_splice_desc_get_opos(sd),
+			     sd->total_len, sd->flags);
+	__safec_file_end_write(file);
 	return ret;
 }
 
 static int splice_file_range_actor(struct pipe_inode_info *pipe,
 					struct splice_desc *sd)
 {
-#ifdef __SAFE_C__
-	struct file *file;
+	struct file *file = __safec_splice_desc_get_file(sd);
 
-	__unsafe { file = sd->u.file; }
-#else
-	struct file *file = sd->u.file;
-#endif
-
-	return do_splice_from(pipe, file, sd->opos, sd->total_len, sd->flags);
+	return do_splice_from(pipe, file, __safec_splice_desc_get_opos(sd),
+			      sd->total_len, sd->flags);
 }
 
 static void direct_file_splice_eof(struct splice_desc *sd)
 {
-#ifdef __SAFE_C__
-	struct file *file;
+	struct file *file = __safec_splice_desc_get_file(sd);
 
-	__unsafe { file = sd->u.file; }
-#else
-	struct file *file = sd->u.file;
-#endif
-
-	if (file->f_op->splice_eof)
-		file->f_op->splice_eof(file);
+	__safec_file_splice_eof(file);
 }
 
 static ssize_t do_splice_direct_actor(struct file *in, loff_t *ppos,
@@ -1261,15 +1428,10 @@ static ssize_t do_splice_direct_actor(struct file *in, loff_t *ppos,
 				      size_t len, unsigned int flags,
 				      splice_direct_actor *actor)
 {
-	struct splice_desc sd = {
-		.len		= len,
-		.total_len	= len,
-		.flags		= flags,
-		.pos		= *ppos,
-		.u.file		= out,
-		.splice_eof	= direct_file_splice_eof,
-		.opos		= opos,
-	};
+	struct splice_desc sd = __safec_splice_desc_file(len, len, flags,
+							 *ppos, out,
+							 direct_file_splice_eof,
+							 opos);
 	ssize_t ret;
 
 	if (unlikely(!(out->f_mode & FMODE_WRITE)))
@@ -1339,14 +1501,14 @@ static int wait_for_space(struct pipe_inode_info *pipe, unsigned flags)
 {
 	for (;;) {
 		if (unlikely(!pipe->readers)) {
-			send_sig(SIGPIPE, current, 0);
+			__safec_send_sigpipe();
 			return -EPIPE;
 		}
 		if (!pipe_is_full(pipe))
 			return 0;
 		if (flags & SPLICE_F_NONBLOCK)
 			return -EAGAIN;
-		if (signal_pending(current))
+		if (__safec_signal_pending())
 			return -ERESTARTSYS;
 		pipe_wait_writable(pipe);
 	}
@@ -1424,9 +1586,9 @@ ssize_t do_splice(struct file *in, loff_t *off_in, struct file *out,
 		if (in->f_flags & O_NONBLOCK)
 			flags |= SPLICE_F_NONBLOCK;
 
-		file_start_write(out);
+		__safec_file_start_write(out);
 		ret = do_splice_from(ipipe, out, &offset, len, flags);
-		file_end_write(out);
+		__safec_file_end_write(out);
 
 		if (off_out)
 			*off_out = offset;
@@ -1519,8 +1681,8 @@ static ssize_t __do_splice(struct file *in, loff_t __user *off_in,
 	return ret;
 }
 
-static ssize_t iter_to_pipe(struct iov_iter *from,
-			    struct pipe_inode_info *pipe)
+__unsafe static ssize_t iter_to_pipe(struct iov_iter *from,
+				     struct pipe_inode_info *pipe)
 {
 	struct pipe_buffer buf = {
 		.ops = &user_page_pipe_buf_ops,
@@ -1567,15 +1729,10 @@ out:
 static int pipe_to_user(struct pipe_inode_info *pipe, struct pipe_buffer *buf,
 			struct splice_desc *sd)
 {
-#ifdef __SAFE_C__
-	struct iov_iter *__single iter;
-	int n;
+	struct iov_iter *__single iter = __safec_splice_desc_get_iter(sd);
+	int n = copy_page_to_iter(__safec_pipe_buf_page(buf),
+				  buf->offset, sd->len, iter);
 
-	__unsafe { iter = sd->u.data; }
-	n = copy_page_to_iter(buf->page, buf->offset, sd->len, iter);
-#else
-	int n = copy_page_to_iter(buf->page, buf->offset, sd->len, sd->u.data);
-#endif
 	return n == sd->len ? n : -EFAULT;
 }
 
@@ -1587,22 +1744,9 @@ static ssize_t vmsplice_to_user(struct file *file, struct iov_iter *iter,
 				unsigned int flags)
 {
 	struct pipe_inode_info *pipe = get_pipe_info(file, true);
-#ifdef __SAFE_C__
-	struct splice_desc sd = {
-		.total_len = iov_iter_count(iter),
-		.flags = flags,
-	};
+	struct splice_desc sd = __safec_splice_desc_iter(
+		__safec_iov_iter_count(iter), flags, 0, iter);
 	ssize_t ret = 0;
-
-	__unsafe { sd.u.data = (void *)iter; }
-#else
-	struct splice_desc sd = {
-		.total_len = iov_iter_count(iter),
-		.flags = flags,
-		.u.data = iter
-	};
-	ssize_t ret = 0;
-#endif
 
 	if (!pipe)
 		return -EBADF;
@@ -1666,17 +1810,15 @@ static ssize_t vmsplice_to_pipe(struct file *file, struct iov_iter *iter,
  * Currently we punt and implement it as a normal copy, see pipe_to_user().
  *
  */
-SYSCALL_DEFINE4(vmsplice, int, fd, const struct iovec __user *, uiov,
-		unsigned long, nr_segs, unsigned int, flags)
+__unsafe static ssize_t __do_vmsplice_fd(int fd, const struct iovec __user *uiov,
+					  unsigned long nr_segs,
+					  unsigned int flags)
 {
 	struct iovec iovstack[UIO_FASTIOV];
 	struct iovec *__single iov = iovstack;
 	struct iov_iter iter;
 	ssize_t error;
 	int type;
-
-	if (unlikely(flags & ~SPLICE_F_ALL))
-		return -EINVAL;
 
 	CLASS(fd, f)(fd);
 	if (fd_empty(f))
@@ -1704,6 +1846,31 @@ SYSCALL_DEFINE4(vmsplice, int, fd, const struct iovec __user *, uiov,
 	return error;
 }
 
+SYSCALL_DEFINE4(vmsplice, int, fd, const struct iovec __user *, uiov,
+		unsigned long, nr_segs, unsigned int, flags)
+{
+	if (unlikely(flags & ~SPLICE_F_ALL))
+		return -EINVAL;
+
+	return __do_vmsplice_fd(fd, uiov, nr_segs, flags);
+}
+
+__unsafe static ssize_t __do_splice_fd(int fd_in, loff_t __user *off_in,
+					int fd_out, loff_t __user *off_out,
+					size_t len, unsigned int flags)
+{
+	CLASS(fd, in)(fd_in);
+	if (fd_empty(in))
+		return -EBADF;
+
+	CLASS(fd, out)(fd_out);
+	if (fd_empty(out))
+		return -EBADF;
+
+	return __do_splice(fd_file(in), off_in, fd_file(out), off_out,
+			   len, flags);
+}
+
 SYSCALL_DEFINE6(splice, int, fd_in, loff_t __user *, off_in,
 		int, fd_out, loff_t __user *, off_out,
 		size_t, len, unsigned int, flags)
@@ -1714,16 +1881,7 @@ SYSCALL_DEFINE6(splice, int, fd_in, loff_t __user *, off_in,
 	if (unlikely(flags & ~SPLICE_F_ALL))
 		return -EINVAL;
 
-	CLASS(fd, in)(fd_in);
-	if (fd_empty(in))
-		return -EBADF;
-
-	CLASS(fd, out)(fd_out);
-	if (fd_empty(out))
-		return -EBADF;
-
-	return __do_splice(fd_file(in), off_in, fd_file(out), off_out,
-					    len, flags);
+	return __do_splice_fd(fd_in, off_in, fd_out, off_out, len, flags);
 }
 
 /*
@@ -1745,7 +1903,7 @@ static int ipipe_prep(struct pipe_inode_info *pipe, unsigned int flags)
 	pipe_lock(pipe);
 
 	while (pipe_is_empty(pipe)) {
-		if (signal_pending(current)) {
+		if (__safec_signal_pending()) {
 			ret = -ERESTARTSYS;
 			break;
 		}
@@ -1782,7 +1940,7 @@ static int opipe_prep(struct pipe_inode_info *pipe, unsigned int flags)
 
 	while (pipe_is_full(pipe)) {
 		if (!pipe->readers) {
-			send_sig(SIGPIPE, current, 0);
+			__safec_send_sigpipe();
 			ret = -EPIPE;
 			break;
 		}
@@ -1790,7 +1948,7 @@ static int opipe_prep(struct pipe_inode_info *pipe, unsigned int flags)
 			ret = -EAGAIN;
 			break;
 		}
-		if (signal_pending(current)) {
+		if (__safec_signal_pending()) {
 			ret = -ERESTARTSYS;
 			break;
 		}
@@ -1838,7 +1996,7 @@ retry:
 		size_t o_len;
 
 		if (!opipe->readers) {
-			send_sig(SIGPIPE, current, 0);
+			__safec_send_sigpipe();
 			if (!ret)
 				ret = -EPIPE;
 			break;
@@ -1875,15 +2033,15 @@ retry:
 			goto retry;
 		}
 
-		ibuf = pipe_buf(ipipe, i_tail);
-		obuf = pipe_buf(opipe, o_head);
+		ibuf = __safec_pipe_buf(ipipe, i_tail);
+		obuf = __safec_pipe_buf(opipe, o_head);
 
 		if (len >= ibuf->len) {
 			/*
 			 * Simply move the whole buffer from ipipe to opipe
 			 */
-			*obuf = *ibuf;
-			ibuf->ops = NULL;
+			__safec_pipe_buf_copy(obuf, ibuf);
+			__safec_pipe_buf_clear_ops(ibuf);
 			i_tail++;
 			ipipe->tail = i_tail;
 			input_wakeup = true;
@@ -1895,12 +2053,13 @@ retry:
 			 * Get a reference to this pipe buffer,
 			 * so we can copy the contents over.
 			 */
-			if (!pipe_buf_get(ipipe, ibuf)) {
+			if (!__safec_pipe_buf_get_at(ipipe, i_tail)) {
 				if (ret == 0)
 					ret = -EFAULT;
 				break;
 			}
-			*obuf = *ibuf;
+			ibuf = __safec_pipe_buf(ipipe, i_tail);
+			__safec_pipe_buf_copy(obuf, ibuf);
 
 			/* The page is shared with ipipe: don't append to it */
 			obuf->flags &= ~PIPE_BUF_FLAG_CAN_MERGE;
@@ -1964,7 +2123,7 @@ retry:
 
 	do {
 		if (!opipe->readers) {
-			send_sig(SIGPIPE, current, 0);
+			__safec_send_sigpipe();
 			if (!ret)
 				ret = -EPIPE;
 			break;
@@ -2000,20 +2159,21 @@ retry:
 			goto retry;
 		}
 
-		ibuf = pipe_buf(ipipe, i_tail);
-		obuf = pipe_buf(opipe, o_head);
+		ibuf = __safec_pipe_buf(ipipe, i_tail);
+		obuf = __safec_pipe_buf(opipe, o_head);
 
 		/*
 		 * Get a reference to this pipe buffer,
 		 * so we can copy the contents over.
 		 */
-		if (!pipe_buf_get(ipipe, ibuf)) {
+		if (!__safec_pipe_buf_get_at(ipipe, i_tail)) {
 			if (ret == 0)
 				ret = -EFAULT;
 			break;
 		}
 
-		*obuf = *ibuf;
+		ibuf = __safec_pipe_buf(ipipe, i_tail);
+		__safec_pipe_buf_copy(obuf, ibuf);
 
 		/* The page is shared with ipipe: don't append to it */
 		obuf->flags &= ~PIPE_BUF_FLAG_CAN_MERGE;
@@ -2076,14 +2236,9 @@ ssize_t do_tee(struct file *in, struct file *out, size_t len,
 	return ret;
 }
 
-SYSCALL_DEFINE4(tee, int, fdin, int, fdout, size_t, len, unsigned int, flags)
+__unsafe static ssize_t __do_tee_fd(int fdin, int fdout, size_t len,
+				   unsigned int flags)
 {
-	if (unlikely(flags & ~SPLICE_F_ALL))
-		return -EINVAL;
-
-	if (unlikely(!len))
-		return 0;
-
 	CLASS(fd, in)(fdin);
 	if (fd_empty(in))
 		return -EBADF;
@@ -2093,4 +2248,15 @@ SYSCALL_DEFINE4(tee, int, fdin, int, fdout, size_t, len, unsigned int, flags)
 		return -EBADF;
 
 	return do_tee(fd_file(in), fd_file(out), len, flags);
+}
+
+SYSCALL_DEFINE4(tee, int, fdin, int, fdout, size_t, len, unsigned int, flags)
+{
+	if (unlikely(flags & ~SPLICE_F_ALL))
+		return -EINVAL;
+
+	if (unlikely(!len))
+		return 0;
+
+	return __do_tee_fd(fdin, fdout, len, flags);
 }

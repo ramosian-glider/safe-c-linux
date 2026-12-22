@@ -1118,9 +1118,9 @@ static inline int acpi_get_local_address(acpi_handle handle, u32 *addr)
 	return -ENODEV;
 }
 
-static inline const char *acpi_get_subsystem_id(acpi_handle handle)
+__unsafe static inline const char *acpi_get_subsystem_id(acpi_handle handle)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 static inline struct device *__safec_nullable acpi_bus_find_device_by_name(const char *name)
@@ -1470,11 +1470,11 @@ acpi_node_get_property_reference(const struct fwnode_handle *fwnode,
 	return -ENXIO;
 }
 
-static inline struct fwnode_handle *
+__unsafe static inline struct fwnode_handle *
 acpi_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 			     struct fwnode_handle *prev)
 {
-	__unsafe { return ERR_PTR(-ENXIO); }
+	return ERR_PTR(-ENXIO);
 }
 
 #define ACPI_DECLARE_PROBE_ENTRY(table, name, table_id, subtable, valid, data, fn) \

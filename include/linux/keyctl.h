@@ -27,10 +27,10 @@ enum kernel_pkey_operation {
 };
 
 struct kernel_pkey_params {
-	struct key	*key;
-	const char	*encoding;	/* Encoding (eg. "oaep" or "raw" for none) */
-	const char	*hash_algo;	/* Digest algorithm used (eg. "sha1") or NULL if N/A */
-	char		*info;		/* Modified info string to be released later */
+	struct key	*_Unchecked __safec_nullable key;
+	const char	*_Unchecked __safec_nullable encoding;	/* Encoding (eg. "oaep" or "raw" for none) */
+	const char	*_Unchecked __safec_nullable hash_algo;	/* Digest algorithm used (eg. "sha1") or NULL if N/A */
+	char		*_Unchecked __safec_nullable info;		/* Modified info string to be released later */
 	__u32		in_len;		/* Input data size */
 	union {
 		__u32	out_len;	/* Output buffer size (enc/dec/sign) */

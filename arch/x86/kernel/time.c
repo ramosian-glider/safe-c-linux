@@ -36,7 +36,11 @@ EXPORT_SYMBOL(profile_pc);
  */
 static irqreturn_t timer_interrupt(int irq, void *dev_id)
 {
-	struct clock_event_device *__safec_nullable evt = global_clock_event;
+	struct clock_event_device *__safec_nullable evt;
+
+	__unsafe {
+		evt = global_clock_event;
+	}
 
 	if (evt && evt->event_handler)
 		evt->event_handler(evt);
@@ -98,6 +102,14 @@ void __init time_init(void)
 	late_time_init = x86_late_time_init;
 }
 
+#ifdef __SAFE_C__
+__unsafe static void clocksource_warn_vdso(const struct clocksource *cs)
+{
+	pr_warn("clocksource %s registered with invalid mask %016llx for VDSO. Disabling VDSO support.\n",
+		cs->name, cs->mask);
+}
+#endif
+
 /*
  * Sanity check the vdso related archdata content.
  */
@@ -107,8 +119,12 @@ void clocksource_arch_init(struct clocksource *cs)
 		return;
 
 	if (cs->mask != CLOCKSOURCE_MASK(64)) {
+#ifdef __SAFE_C__
+		clocksource_warn_vdso(cs);
+#else
 		pr_warn("clocksource %s registered with invalid mask %016llx for VDSO. Disabling VDSO support.\n",
 			cs->name, cs->mask);
+#endif
 		cs->vdso_clock_mode = VDSO_CLOCKMODE_NONE;
 	}
 }

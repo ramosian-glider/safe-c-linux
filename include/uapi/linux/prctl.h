@@ -143,7 +143,11 @@ struct prctl_mm_map {
 	__u64	arg_end;
 	__u64	env_start;		/* environment variables bounds */
 	__u64	env_end;
+#ifdef __SAFE_C__
+	__u64	*_Unchecked _Nullable auxv;	/* auxiliary vector */
+#else
 	__u64	*auxv;			/* auxiliary vector */
+#endif
 	__u32	auxv_size;		/* vector size */
 	__u32	exe_fd;			/* /proc/$pid/exe link file */
 };

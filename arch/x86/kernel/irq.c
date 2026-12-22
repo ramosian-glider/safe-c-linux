@@ -37,7 +37,16 @@ EXPORT_PER_CPU_SYMBOL(irq_stat);
 DEFINE_PER_CPU_CACHE_HOT(u16, __softirq_pending);
 EXPORT_PER_CPU_SYMBOL(__softirq_pending);
 
+#ifdef __SAFE_C__
+struct safec_hardirq_stack_ptr_box {
+	struct irq_stack *_Unchecked __safec_nullable ptr;
+};
+__unsafe DEFINE_PER_CPU_CACHE_HOT(struct safec_hardirq_stack_ptr_box,
+				  __safec_hardirq_stack_ptr_box);
+__asm__(".globl hardirq_stack_ptr\n\t.set hardirq_stack_ptr, __safec_hardirq_stack_ptr_box");
+#else
 DEFINE_PER_CPU_CACHE_HOT(struct irq_stack *__safec_nullable, hardirq_stack_ptr);
+#endif
 
 /*
  * 'what should we do if we get a hw irq event on an illegal vector'.
@@ -62,8 +71,8 @@ void ack_bad_irq(unsigned int irq)
 
 struct irq_stat_info {
 	unsigned int	skip_vector;
-	const char	*symbol;
-	const char	*text;
+	const char	*_Static symbol;
+	const char	*_Static text;
 };
 
 #define DEFAULT_SUPPRESSED_VECTOR	UINT_MAX
@@ -128,7 +137,19 @@ static const struct irq_stat_info irq_stat_info[IRQ_COUNT_MAX] = {
 #endif
 };
 
-static DECLARE_BITMAP(irq_stat_count_show, IRQ_COUNT_MAX) __read_mostly;
+#ifdef CONFIG_X86_LOCAL_APIC
+#ifdef __SAFE_C__
+struct safec_x86_platform_ipi_callback_box {
+	void (*_Unchecked __safec_nullable ptr)(void);
+};
+__unsafe struct safec_x86_platform_ipi_callback_box __safec_x86_platform_ipi_callback_box __ro_after_init;
+__asm__(".globl x86_platform_ipi_callback\n\t.set x86_platform_ipi_callback, __safec_x86_platform_ipi_callback_box");
+#else
+void (*__safec_nullable x86_platform_ipi_callback)(void) __ro_after_init = NULL;
+#endif
+#endif
+
+__unsafe static DECLARE_BITMAP(irq_stat_count_show, IRQ_COUNT_MAX) __read_mostly;
 
 static int __init irq_init_stats(void)
 {
@@ -141,10 +162,15 @@ static int __init irq_init_stats(void)
 	}
 
 #ifdef CONFIG_X86_LOCAL_APIC
+#ifdef __SAFE_C__
+	if (!__safec_x86_platform_ipi_callback_box.ptr)
+		clear_bit(IRQ_COUNT_X86_PLATFORM_IPI, irq_stat_count_show);
+#else
 	__unsafe {
 		if (!x86_platform_ipi_callback)
 			clear_bit(IRQ_COUNT_X86_PLATFORM_IPI, irq_stat_count_show);
 	}
+#endif
 #endif
 
 #ifdef CONFIG_X86_POSTED_MSI
@@ -161,13 +187,38 @@ static int __init irq_init_stats(void)
 }
 late_initcall(irq_init_stats);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_inc_irq_stat(enum irq_stat_counts which)
+{
+	this_cpu_inc(irq_stat.counts[which]);
+}
+
+__unsafe static void __safec_emit_irq_stat_symbol(struct seq_file *p, int prec,
+						   const char *_Static sym)
+{
+	seq_printf(p, "%*s:", prec, sym);
+}
+
+__unsafe static __always_inline u64 __safec_irq_stat_cpu_count(unsigned int cpu,
+							       unsigned int i)
+{
+	irq_cpustat_t *p = per_cpu_ptr(&irq_stat, cpu);
+
+	return p->counts[i];
+}
+#endif
+
 /*
  * Used for default disabled counters to increment the stats and to enable the
  * entry for /proc/interrupts output.
  */
 void irq_stat_inc_and_enable(enum irq_stat_counts which)
 {
+#ifdef __SAFE_C__
+	__safec_inc_irq_stat(which);
+#else
 	this_cpu_inc(irq_stat.counts[which]);
+#endif
 	set_bit(which, irq_stat_count_show);
 }
 
@@ -183,7 +234,11 @@ int arch_show_interrupts(struct seq_file *p, int prec)
 		if (!test_bit(i, irq_stat_count_show))
 			continue;
 
+#ifdef __SAFE_C__
+		__safec_emit_irq_stat_symbol(p, prec, info->symbol);
+#else
 		seq_printf(p, "%*s:", prec, info->symbol);
+#endif
 		irq_proc_emit_counts(p, &irq_stat.counts[i]);
 		seq_puts(p, info->text);
 	}
@@ -195,11 +250,17 @@ int arch_show_interrupts(struct seq_file *p, int prec)
  */
 u64 arch_irq_stat_cpu(unsigned int cpu)
 {
-	irq_cpustat_t *p = per_cpu_ptr(&irq_stat, cpu);
 	u64 sum = 0;
+
+#ifdef __SAFE_C__
+	for (unsigned int i = 0; i < ARRAY_SIZE(irq_stat_info); i++)
+		sum += __safec_irq_stat_cpu_count(cpu, i);
+#else
+	irq_cpustat_t *p = per_cpu_ptr(&irq_stat, cpu);
 
 	for (unsigned int i = 0; i < ARRAY_SIZE(irq_stat_info); i++)
 		sum += p->counts[i];
+#endif
 	return sum;
 }
 #endif /* CONFIG_PROC_FS */
@@ -213,11 +274,41 @@ static __always_inline void handle_irq(struct irq_desc *desc,
 		__handle_irq(desc, regs);
 }
 
-static struct irq_desc *__safec_nullable reevaluate_vector(int vector)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct irq_desc *_Unchecked __safec_nullable
+__safec_read_vector_irq(int vector)
 {
-	struct irq_desc *desc;
+	return __this_cpu_read(vector_irq[vector]);
+}
 
-	__unsafe { desc = __this_cpu_read(vector_irq[vector]); }
+__unsafe static __always_inline void
+__safec_write_vector_irq(int vector, struct irq_desc *_Unchecked __safec_nullable desc)
+{
+	__this_cpu_write(vector_irq[vector], desc);
+}
+
+__unsafe static __always_inline bool
+__safec_desc_valid(struct irq_desc *_Unchecked __safec_nullable desc)
+{
+	return !IS_ERR_OR_NULL(desc);
+}
+#endif
+
+static struct irq_desc *_Unchecked __safec_nullable reevaluate_vector(int vector)
+{
+#ifdef __SAFE_C__
+	struct irq_desc *_Unchecked __safec_nullable desc = __safec_read_vector_irq(vector);
+
+	if (desc && __safec_desc_valid(desc))
+		return desc;
+
+	if (desc == VECTOR_UNUSED)
+		pr_emerg_ratelimited("No irq handler for %d.%u\n", smp_processor_id(), vector);
+	else
+		__safec_write_vector_irq(vector, VECTOR_UNUSED);
+	return NULL;
+#else
+	struct irq_desc *desc = __this_cpu_read(vector_irq[vector]);
 
 	if (!IS_ERR_OR_NULL(desc))
 		return desc;
@@ -225,17 +316,26 @@ static struct irq_desc *__safec_nullable reevaluate_vector(int vector)
 	if (desc == VECTOR_UNUSED)
 		pr_emerg_ratelimited("No irq handler for %d.%u\n", smp_processor_id(), vector);
 	else
-		__unsafe { __this_cpu_write(vector_irq[vector], VECTOR_UNUSED); }
+		__this_cpu_write(vector_irq[vector], VECTOR_UNUSED);
 	return NULL;
+#endif
 }
 
 static __always_inline bool call_irq_handler(int vector, struct pt_regs *regs)
 {
 	struct irq_desc *desc;
 
+#ifdef __SAFE_C__
+	__unsafe { desc = __safec_read_vector_irq(vector); }
+#else
 	__unsafe { desc = __this_cpu_read(vector_irq[vector]); }
+#endif
 
-	if (likely(!IS_ERR_OR_NULL(desc))) {
+#ifdef __SAFE_C__
+	if (desc && __safec_desc_valid(desc)) {
+#else
+	if (desc && likely(!IS_ERR(desc))) {
+#endif
 		handle_irq(desc, regs);
 		return true;
 	}
@@ -262,7 +362,11 @@ static __always_inline bool call_irq_handler(int vector, struct pt_regs *regs)
 	 * handed out or that a spurious interrupt hits that CPU/vector.
 	 */
 	lock_vector_lock();
+#ifdef __SAFE_C__
+	__unsafe { desc = reevaluate_vector(vector); }
+#else
 	desc = reevaluate_vector(vector);
+#endif
 	unlock_vector_lock();
 
 	if (!desc)
@@ -276,7 +380,32 @@ static __always_inline bool call_irq_handler(int vector, struct pt_regs *regs)
  * common_interrupt() handles all normal device IRQ's (the special SMP
  * cross-CPU interrupts have their own entry points).
  */
+#ifdef __SAFE_C__
+static void __common_interrupt(struct pt_regs *regs, u32 vector);
+
+__unsafe static __always_inline void __safec_run_common_interrupt(struct pt_regs *regs,
+								  u32 vector)
+{
+	run_irq_on_irqstack_cond(__common_interrupt, regs, vector);
+}
+
+__visible noinstr void common_interrupt(struct pt_regs *regs,
+					unsigned long error_code)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+	u32 vector = (u32)(u8)error_code;
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	__safec_run_common_interrupt(regs, vector);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+static noinline void __common_interrupt(struct pt_regs *regs, u32 vector)
+#else
 DEFINE_IDTENTRY_IRQ(common_interrupt)
+#endif
 {
 	struct pt_regs *old_regs = set_irq_regs(regs);
 
@@ -291,19 +420,51 @@ DEFINE_IDTENTRY_IRQ(common_interrupt)
 
 #ifdef CONFIG_X86_LOCAL_APIC
 /* Function pointer for generic interrupt vector handling */
-void (*__safec_nullable x86_platform_ipi_callback)(void) __ro_after_init = NULL;
 /*
  * Handler for X86_PLATFORM_IPI_VECTOR.
  */
+#ifdef __SAFE_C__
+static void __sysvec_x86_platform_ipi(struct pt_regs *regs);
+
+__unsafe static __always_inline void instr_sysvec_x86_platform_ipi(struct pt_regs *regs)
+{
+	run_sysvec_on_irqstack_cond(__sysvec_x86_platform_ipi, regs);
+}
+
+__visible noinstr void sysvec_x86_platform_ipi(struct pt_regs *regs)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	instr_sysvec_x86_platform_ipi(regs);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+void fred_sysvec_x86_platform_ipi(struct pt_regs *regs)
+{
+	instr_sysvec_x86_platform_ipi(regs);
+}
+
+static noinline void __sysvec_x86_platform_ipi(struct pt_regs *regs)
+#else
 DEFINE_IDTENTRY_SYSVEC(sysvec_x86_platform_ipi)
+#endif
 {
 	struct pt_regs *old_regs = set_irq_regs(regs);
 
 	apic_eoi();
 	trace_x86_platform_ipi_entry(X86_PLATFORM_IPI_VECTOR);
+#ifdef __SAFE_C__
+	__safec_inc_irq_stat(IRQ_COUNT_X86_PLATFORM_IPI);
+	if (__safec_x86_platform_ipi_callback_box.ptr)
+		__safec_x86_platform_ipi_callback_box.ptr();
+#else
 	inc_irq_stat(X86_PLATFORM_IPI);
 	if (x86_platform_ipi_callback)
 		x86_platform_ipi_callback();
+#endif
 	trace_x86_platform_ipi_exit(X86_PLATFORM_IPI_VECTOR);
 	set_irq_regs(old_regs);
 }

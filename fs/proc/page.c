@@ -57,19 +57,51 @@ static u64 get_kpage_count(const struct page *page)
 	return ret;
 }
 
+__unsafe static __always_inline u64 __user *__bidi_indexable
+kpage_user_out(char __user *buf, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u64 __user *, buf, count);
+}
+
+__unsafe static __always_inline u64
+kpage_read_entry(unsigned long pfn, enum kpage_operation op)
+{
+	/*
+	 * TODO: ZONE_DEVICE support requires to identify
+	 * memmaps that were actually initialized.
+	 */
+	struct page *__safec_nullable page = pfn_to_online_page(pfn);
+
+	if (!page)
+		return 0;
+
+	switch (op) {
+	case KPAGE_FLAGS:
+		return stable_page_flags(page);
+	case KPAGE_COUNT:
+		return get_kpage_count(page);
+	case KPAGE_CGROUP:
+		return page_cgroup_ino(page);
+	default:
+		return 0;
+	}
+}
+
+__unsafe static __always_inline int
+kpage_put_user(u64 info, u64 __user *out)
+{
+	return put_user(info, out);
+}
+
 static ssize_t kpage_read(struct file *file, char __user *buf,
 		size_t count, loff_t *ppos,
 		enum kpage_operation op)
 {
 	const unsigned long max_dump_pfn = get_max_dump_pfn();
-#ifdef __SAFE_C__
-	u64 __user *out;
-#else
-	u64 __user *out = (u64 __user *)buf;
-#endif
-	struct page *page;
+	u64 __user *__bidi_indexable out;
 	unsigned long src = *ppos;
 	unsigned long pfn;
+	size_t done = 0;
 	ssize_t ret = 0;
 	u64 info;
 
@@ -79,38 +111,12 @@ static ssize_t kpage_read(struct file *file, char __user *buf,
 	if (src >= max_dump_pfn * KPMSIZE)
 		return 0;
 	count = min_t(unsigned long, count, (max_dump_pfn * KPMSIZE) - src);
-#ifdef __SAFE_C__
-	__unsafe {
-		out = __unsafe_forge_bidi_indexable(u64 __user *, buf, count);
-	}
-#endif
+	out = kpage_user_out(buf, count);
 
 	while (count > 0) {
-		/*
-		 * TODO: ZONE_DEVICE support requires to identify
-		 * memmaps that were actually initialized.
-		 */
-		page = pfn_to_online_page(pfn);
+		info = kpage_read_entry(pfn, op);
 
-		if (page) {
-			switch (op) {
-			case KPAGE_FLAGS:
-				info = stable_page_flags(page);
-				break;
-			case KPAGE_COUNT:
-				info = get_kpage_count(page);
-				break;
-			case KPAGE_CGROUP:
-				info = page_cgroup_ino(page);
-				break;
-			default:
-				info = 0;
-				break;
-			}
-		} else
-			info = 0;
-
-		if (put_user(info, out)) {
+		if (kpage_put_user(info, out)) {
 			ret = -EFAULT;
 			break;
 		}
@@ -118,15 +124,14 @@ static ssize_t kpage_read(struct file *file, char __user *buf,
 		pfn++;
 		out++;
 		count -= KPMSIZE;
+		done += KPMSIZE;
 
 		cond_resched();
 	}
 
-	__unsafe {
-		*ppos += (char __user *)out - buf;
-		if (!ret)
-			ret = (char __user *)out - buf;
-	}
+	*ppos += done;
+	if (!ret)
+		ret = done;
 	return ret;
 }
 
@@ -290,20 +295,10 @@ static const struct proc_ops kpagecgroup_proc_ops = {
 
 static int __init proc_page_init(void)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		proc_create("kpagecount", S_IRUSR, NULL, &kpagecount_proc_ops);
-		proc_create("kpageflags", S_IRUSR, NULL, &kpageflags_proc_ops);
-#ifdef CONFIG_MEMCG
-		proc_create("kpagecgroup", S_IRUSR, NULL, &kpagecgroup_proc_ops);
-#endif
-	}
-#else
 	proc_create("kpagecount", S_IRUSR, NULL, &kpagecount_proc_ops);
 	proc_create("kpageflags", S_IRUSR, NULL, &kpageflags_proc_ops);
 #ifdef CONFIG_MEMCG
 	proc_create("kpagecgroup", S_IRUSR, NULL, &kpagecgroup_proc_ops);
-#endif
 #endif
 	return 0;
 }

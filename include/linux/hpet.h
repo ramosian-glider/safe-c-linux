@@ -94,7 +94,7 @@ struct hpet {
 
 struct hpet_data {
 	unsigned long hd_phys_address;
-	void __iomem *hd_address;
+	void __iomem *_Unchecked __safec_nullable hd_address;
 	unsigned short hd_nirqs;
 	unsigned int hd_state;	/* timer allocated */
 	unsigned int hd_irq[HPET_MAX_TIMERS];

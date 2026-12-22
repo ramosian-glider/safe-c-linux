@@ -152,6 +152,59 @@ void backing_file_set_security(struct file *f, void *security)
 }
 #endif /* CONFIG_SECURITY */
 
+__unsafe static __always_inline void
+__ft_put_file_cred(struct file *f)
+{
+	put_cred(f->f_cred);
+}
+
+__unsafe static __always_inline struct backing_file *
+__ft_backing_file(struct file *f)
+{
+	return backing_file(f);
+}
+
+static __always_inline void
+__ft_add_fmode(struct file *f, fmode_t mode)
+{
+	f->f_mode |= mode;
+}
+
+__unsafe static __always_inline struct file *_Static
+__ft_bfile_to_file(struct backing_file *ff, fmode_t mode)
+{
+	ff->file.f_mode |= mode;
+	return &ff->file;
+}
+
+__unsafe static __always_inline struct inode *
+__ft_file_inode(const struct file *file)
+{
+	return file->f_inode;
+}
+
+__unsafe static __always_inline void
+__ft_clone_finish(struct file *f, struct file *base)
+{
+	path_get(&f->f_path);
+	f->f_mapping = base->f_mapping;
+}
+
+__unsafe static __always_inline void
+__ft_fput_ops(struct file *file, struct inode *inode)
+{
+	if (unlikely(file->f_flags & FASYNC)) {
+		if (file->f_op->fasync)
+			file->f_op->fasync(-1, file, 0);
+	}
+	if (file->f_op->release)
+		file->f_op->release(inode, file);
+	if (unlikely(S_ISCHR(inode->i_mode) && inode->i_cdev != NULL &&
+		     !(file->f_mode & FMODE_PATH)))
+		cdev_put(inode->i_cdev);
+	fops_put(file->f_op);
+}
+
 static inline void backing_file_free(struct backing_file *ff)
 {
 	security_backing_file_free(&ff->file);
@@ -164,9 +217,9 @@ static inline void file_free(struct file *f)
 	security_file_free(f);
 	if (likely(!(f->f_mode & FMODE_NOACCOUNT)))
 		percpu_counter_dec(&nr_files);
-	put_cred(f->f_cred);
+	__ft_put_file_cred(f);
 	if (unlikely(f->f_mode & FMODE_BACKING)) {
-		backing_file_free(backing_file(f));
+		backing_file_free(__ft_backing_file(f));
 	} else {
 		__ft_free_file(f);
 	}
@@ -259,6 +312,27 @@ __ft_init_cred(struct file *f, const struct cred *cred)
 	f->f_cred = get_cred(cred);
 }
 
+__unsafe static __always_inline void
+__ft_init_zero_fields(struct file *f)
+{
+	mutex_init(&f->f_pos_lock);
+	memset(&f->__f_path, 0, sizeof(f->f_path));
+	memset(&f->f_ra, 0, sizeof(f->f_ra));
+	file_set_fsnotify_mode(f, FMODE_NONOTIFY_PERM);
+}
+
+__unsafe static __always_inline void
+__ft_set_fsnotify_mode(struct file *file, fmode_t mode)
+{
+	file_set_fsnotify_mode(file, mode);
+}
+
+__unsafe static __always_inline void
+__ft_file_f_owner_release(struct file *file)
+{
+	file_f_owner_release(file);
+}
+
 static int init_file(struct file *f, int flags, const struct cred *cred)
 {
 	int error;
@@ -266,7 +340,7 @@ static int init_file(struct file *f, int flags, const struct cred *cred)
 	__ft_init_cred(f, cred);
 	error = security_file_alloc(f);
 	if (unlikely(error)) {
-		put_cred(f->f_cred);
+		__ft_put_file_cred(f);
 		return error;
 	}
 
@@ -278,17 +352,10 @@ static int init_file(struct file *f, int flags, const struct cred *cred)
 	 * the space for other purposes. They are expected to initialize
 	 * the respective member when opening the file.
 	 */
-	__unsafe { mutex_init(&f->f_pos_lock); }
-	memset(&f->__f_path, 0, sizeof(f->f_path));
-	memset(&f->f_ra, 0, sizeof(f->f_ra));
+	__ft_init_zero_fields(f);
 
 	f->f_flags	= flags;
 	f->f_mode	= OPEN_FMODE(flags);
-	/*
-	 * Disable permission and pre-content events for all files by default.
-	 * They may be enabled later by fsnotify_open_perm_and_set_mode().
-	 */
-	file_set_fsnotify_mode(f, FMODE_NONOTIFY_PERM);
 
 #ifdef __SAFE_C__
 	__unsafe {
@@ -399,7 +466,7 @@ struct file *alloc_empty_file_noaccount(int flags, const struct cred *cred)
 		return __safec_file_err(error);
 	}
 
-	f->f_mode |= FMODE_NOACCOUNT;
+	__ft_add_fmode(f, FMODE_NOACCOUNT);
 
 	return f;
 }
@@ -442,41 +509,32 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 	}
 
 	/* The f_mode flags must be set before fput(). */
-	ff->file.f_mode |= FMODE_BACKING | FMODE_NOACCOUNT;
-	error = init_backing_file(ff, user_file);
-	if (unlikely(error)) {
-		fput(&ff->file);
-		return __safec_file_err(error);
-	}
+	{
+		struct file *ret_f =
+			__ft_bfile_to_file(ff, FMODE_BACKING | FMODE_NOACCOUNT);
 
-	return &ff->file;
+		error = init_backing_file(ff, user_file);
+		if (unlikely(error)) {
+			fput(ret_f);
+			return __safec_file_err(error);
+		}
+		return ret_f;
+	}
 }
 EXPORT_SYMBOL_GPL(alloc_empty_backing_file);
 
-__unsafe static __always_inline struct dentry *__safec_nullable
-__ft_path_dentry(const struct path *path)
+__unsafe static __always_inline int
+__ft_file_init_path(struct file *file, const struct path *path,
+		    const struct file_operations *fop)
 {
-	return path->dentry;
-}
-
-/**
- * file_init_path - initialize a 'struct file' based on path
- *
- * @file: the file to set up
- * @path: the (dentry, vfsmount) pair for the new file
- * @fop: the 'struct file_operations' for the new file
- */
-static int file_init_path(struct file *file, const struct path *path,
-			  const struct file_operations *fop)
-{
-	struct dentry *__safec_nullable dentry = __ft_path_dentry(path);
+	struct dentry *__safec_nullable dentry = path->dentry;
 
 	if (!dentry)
 		return -ENOENT;
 
 	file->__f_path = *path;
-	file->f_inode = __ft_d_inode(dentry);
-	file->f_mapping = __ft_d_inode(dentry)->i_mapping;
+	file->f_inode = d_inode(dentry);
+	file->f_mapping = d_inode(dentry)->i_mapping;
 	file->f_wb_err = filemap_sample_wb_err(file->f_mapping);
 	file->f_sb_err = file_sample_sb_err(file);
 	if (fop->llseek)
@@ -491,8 +549,21 @@ static int file_init_path(struct file *file, const struct path *path,
 	file->f_mode |= FMODE_OPENED;
 	file->f_op = fop;
 	if ((file->f_mode & (FMODE_READ | FMODE_WRITE)) == FMODE_READ)
-		i_readcount_inc(__ft_d_inode(dentry));
+		i_readcount_inc(d_inode(dentry));
 	return 0;
+}
+
+/**
+ * file_init_path - initialize a 'struct file' based on path
+ *
+ * @file: the file to set up
+ * @path: the (dentry, vfsmount) pair for the new file
+ * @fop: the 'struct file_operations' for the new file
+ */
+static int file_init_path(struct file *file, const struct path *path,
+			  const struct file_operations *fop)
+{
+	return __ft_file_init_path(file, path, fop);
 }
 
 /**
@@ -502,19 +573,19 @@ static int file_init_path(struct file *file, const struct path *path,
  * @flags: O_... flags with which the new file will be opened
  * @fop: the 'struct file_operations' for the new file
  */
-__unsafe static __always_inline struct file *
+__unsafe static __always_inline struct file *_Static
 __ft_alloc_empty_file_cur(int flags)
 {
 	return alloc_empty_file(flags, current_cred());
 }
 
-__unsafe static __always_inline struct file *
+__unsafe static __always_inline struct file *_Static
 __ft_alloc_empty_file_noaccount_cur(int flags)
 {
 	return alloc_empty_file_noaccount(flags, current_cred());
 }
 
-static struct file *alloc_file(const struct path *path, int flags,
+static struct file *_Static alloc_file(const struct path *path, int flags,
 		const struct file_operations *fop)
 {
 	struct file *file;
@@ -580,7 +651,7 @@ struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt,
 	 * Disable all fsnotify events for pseudo files by default.
 	 * They may be enabled by caller with file_set_fsnotify_mode().
 	 */
-	file_set_fsnotify_mode(file, FMODE_NONOTIFY);
+	__ft_set_fsnotify_mode(file, FMODE_NONOTIFY);
 	return file;
 }
 EXPORT_SYMBOL(alloc_file_pseudo);
@@ -614,28 +685,19 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 	 * Disable all fsnotify events for pseudo files by default.
 	 * They may be enabled by caller with file_set_fsnotify_mode().
 	 */
-	file_set_fsnotify_mode(file, FMODE_NONOTIFY);
+	__ft_set_fsnotify_mode(file, FMODE_NONOTIFY);
 	return file;
 }
 EXPORT_SYMBOL_GPL(alloc_file_pseudo_noaccount);
-
-__unsafe static __always_inline struct file *
-__ft_alloc_file_clone(struct file *base, int flags,
-		      const struct file_operations *fops)
-{
-	return alloc_file(&base->f_path, flags, fops);
-}
 
 struct file *alloc_file_clone(struct file *base, int flags,
 				const struct file_operations *fops)
 {
 	struct file *f;
 
-	f = __ft_alloc_file_clone(base, flags, fops);
-	if (!__ft_file_is_err(f)) {
-		path_get(&f->f_path);
-		f->f_mapping = base->f_mapping;
-	}
+	f = alloc_file(&base->f_path, flags, fops);
+	if (!__ft_file_is_err(f))
+		__ft_clone_finish(f, base);
 	return f;
 }
 
@@ -657,7 +719,7 @@ static void __fput(struct file *file)
 {
 	struct dentry *__safec_nullable dentry = __ft_file_dentry(file);
 	struct vfsmount *__safec_nullable mnt = __ft_file_mnt(file);
-	struct inode *inode = file->f_inode;
+	struct inode *inode = __ft_file_inode(file);
 	fmode_t mode = file->f_mode;
 
 	if (unlikely(!(file->f_mode & FMODE_OPENED)))
@@ -674,28 +736,8 @@ static void __fput(struct file *file)
 	locks_remove_file(file);
 
 	security_file_release(file);
-	if (unlikely(file->f_flags & FASYNC)) {
-		if (file->f_op->fasync)
-			file->f_op->fasync(-1, file, 0);
-	}
-	if (file->f_op->release)
-		file->f_op->release(inode, file);
-#ifdef __SAFE_C__
-	if (unlikely(S_ISCHR(inode->i_mode) && !(mode & FMODE_PATH))) {
-		struct cdev *__safec_nullable cdev;
-
-		__unsafe { cdev = inode->i_cdev; }
-		if (cdev)
-			cdev_put(cdev);
-	}
-#else
-	if (unlikely(S_ISCHR(inode->i_mode) && inode->i_cdev != NULL &&
-		     !(mode & FMODE_PATH))) {
-		cdev_put(inode->i_cdev);
-	}
-#endif
-	fops_put(file->f_op);
-	file_f_owner_release(file);
+	__ft_fput_ops(file, inode);
+	__ft_file_f_owner_release(file);
 	put_file_access(file);
 	dput(dentry);
 	if (unlikely(mode & FMODE_NEED_UNMOUNT)) {

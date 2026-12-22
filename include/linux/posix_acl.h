@@ -71,12 +71,11 @@ posix_acl_dup(struct posix_acl *__safec_nullable acl)
 /*
  * Free an ACL handle.
  */
-static inline void
+__unsafe static inline void
 posix_acl_release(struct posix_acl *__safec_nullable acl)
 {
-	if (acl && refcount_dec_and_test(&acl->a_refcount)) {
-		__unsafe { kfree_rcu(acl, a_rcu); }
-	}
+	if (acl && refcount_dec_and_test(&acl->a_refcount))
+		kfree_rcu(acl, a_rcu);
 }
 
 
@@ -150,14 +149,11 @@ static inline int vfs_set_acl(const struct mnt_idmap *idmap,
 	return -EOPNOTSUPP;
 }
 
-static inline struct posix_acl *vfs_get_acl(const struct mnt_idmap *idmap,
+__unsafe static inline struct posix_acl *vfs_get_acl(const struct mnt_idmap *idmap,
 					    struct dentry *dentry,
 					    const char *acl_name)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct posix_acl *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct posix_acl *, ERR_PTR(-EOPNOTSUPP));
 }
 
 static inline int vfs_remove_acl(const struct mnt_idmap *idmap,

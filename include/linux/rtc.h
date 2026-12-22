@@ -77,7 +77,7 @@ struct rtc_timer {
 	struct timerqueue_node node;
 	ktime_t period;
 	void (*func)(struct rtc_device *rtc);
-	struct rtc_device *rtc;
+	struct rtc_device *_Unchecked rtc;
 	int enabled;
 };
 
@@ -87,11 +87,11 @@ struct rtc_timer {
 
 struct rtc_device {
 	struct device dev;
-	struct module *owner;
+	struct module *_Unchecked __safec_nullable owner;
 
 	int id;
 
-	const struct rtc_class_ops *ops;
+	const struct rtc_class_ops *_Unchecked __safec_nullable ops;
 	struct mutex ops_lock;
 
 	struct cdev char_dev;
@@ -100,7 +100,7 @@ struct rtc_device {
 	unsigned long irq_data;
 	spinlock_t irq_lock;
 	wait_queue_head_t irq_queue;
-	struct fasync_struct *async_queue;
+	struct fasync_struct *_Unchecked __safec_nullable async_queue;
 
 	int irq_freq;
 	int max_user_freq;
@@ -272,18 +272,26 @@ static inline int devm_rtc_nvmem_register(struct rtc_device *rtc,
 
 #ifdef CONFIG_RTC_INTF_SYSFS
 int rtc_add_group(struct rtc_device *rtc, const struct attribute_group *grp);
-int rtc_add_groups(struct rtc_device *rtc, const struct attribute_group **grps);
 #else
 static inline
 int rtc_add_group(struct rtc_device *rtc, const struct attribute_group *grp)
 {
 	return 0;
 }
+#endif
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_RTC_INTF_SYSFS
+int rtc_add_groups(struct rtc_device *rtc, const struct attribute_group **grps);
+#else
 static inline
 int rtc_add_groups(struct rtc_device *rtc, const struct attribute_group **grps)
 {
 	return 0;
 }
 #endif
+
 #endif /* _LINUX_RTC_H_ */

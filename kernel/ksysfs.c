@@ -36,11 +36,32 @@ __unsafe static struct kobj_attribute _name##_attr = __ATTR_RO(_name)
 #define KERNEL_ATTR_RW(_name) \
 __unsafe static struct kobj_attribute _name##_attr = __ATTR_RW(_name)
 
+__unsafe static __always_inline int ksysfs_emit_ull(char *buf, u64 val)
+{
+	return sysfs_emit(buf, "%llu\n", val);
+}
+
+__unsafe static __always_inline int
+ksysfs_emit_str(char *buf, const char *s)
+{
+	return sysfs_emit(buf, "%s\n", s);
+}
+
+__unsafe static __always_inline int ksysfs_emit_zu(char *buf, size_t val)
+{
+	return sysfs_emit(buf, "%zu\n", val);
+}
+
+__unsafe static __always_inline int ksysfs_emit_int(char *buf, int val)
+{
+	return sysfs_emit(buf, "%d\n", val);
+}
+
 /* current uevent sequence number */
 static ssize_t uevent_seqnum_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%llu\n", (u64)atomic64_read(&uevent_seqnum));
+	return ksysfs_emit_ull(buf, (u64)atomic64_read(&uevent_seqnum));
 }
 KERNEL_ATTR_RO(uevent_seqnum);
 
@@ -48,7 +69,7 @@ KERNEL_ATTR_RO(uevent_seqnum);
 static ssize_t cpu_byteorder_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%s\n", CPU_BYTEORDER_STRING);
+	return ksysfs_emit_str(buf, CPU_BYTEORDER_STRING);
 }
 KERNEL_ATTR_RO(cpu_byteorder);
 
@@ -56,7 +77,7 @@ KERNEL_ATTR_RO(cpu_byteorder);
 static ssize_t address_bits_show(struct kobject *kobj,
 				 struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%zu\n", sizeof(void *) * 8 /* CHAR_BIT */);
+	return ksysfs_emit_zu(buf, sizeof(void *) * 8 /* CHAR_BIT */);
 }
 KERNEL_ATTR_RO(address_bits);
 
@@ -65,7 +86,7 @@ KERNEL_ATTR_RO(address_bits);
 static ssize_t uevent_helper_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%s\n", uevent_helper);
+	return ksysfs_emit_str(buf, uevent_helper);
 }
 static ssize_t uevent_helper_store(struct kobject *kobj,
 				   struct kobj_attribute *attr,
@@ -137,7 +158,7 @@ KERNEL_ATTR_RO(vmcoreinfo);
 static ssize_t fscaps_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%d\n", file_caps_enabled);
+	return ksysfs_emit_int(buf, file_caps_enabled);
 }
 KERNEL_ATTR_RO(fscaps);
 
@@ -186,8 +207,28 @@ extern const void __stop_notes;
 
 __unsafe static __ro_after_init BIN_ATTR_SIMPLE_RO(notes);
 
+#ifdef __SAFE_C__
+struct safec_kernel_kobj_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_kernel_kobj_box __safec_kernel_kobj_box;
+__asm__(".globl kernel_kobj\n\t.set kernel_kobj, __safec_kernel_kobj_box");
+__ADDRESSABLE(__safec_kernel_kobj_box)
+asm(__stringify(___EXPORT_SYMBOL(kernel_kobj, "GPL", "")));
+
+__unsafe static __always_inline struct kobject *__safec_nullable
+ksysfs_kobj_set(struct kobject *__safec_nullable k)
+{
+	__safec_kernel_kobj_box.ptr =
+		__unsafe_forge_single(struct kobject *_Unchecked __safec_nullable, k);
+	return __unsafe_forge_single(struct kobject *__safec_nullable,
+				     __safec_kernel_kobj_box.ptr);
+}
+#else
 struct kobject *__safec_nullable kernel_kobj;
 EXPORT_SYMBOL_GPL(kernel_kobj);
+#define ksysfs_kobj_set(k) (kernel_kobj = (k))
+#endif
 
 static const struct {
 	struct attribute *_Unchecked attrs[10];
@@ -222,26 +263,30 @@ __unsafe static inline void kernel_bind_attrs(void)
 		(struct attribute **)kernel_attrs_box.attrs;
 }
 
+__unsafe static __always_inline void ksysfs_set_notes_private(void)
+{
+	bin_attr_notes.private = (void *)&__start_notes;
+}
+
 void __init ksysfs_init(void)
 {
+	struct kobject *__safec_nullable kobj;
 	int error;
 
 	kernel_bind_attrs();
-	kernel_kobj = kobject_create_and_add("kernel", NULL);
-	if (!kernel_kobj) {
+	kobj = ksysfs_kobj_set(kobject_create_and_add("kernel", NULL));
+	if (!kobj) {
 		error = -ENOMEM;
 		goto exit;
 	}
-	error = sysfs_create_group(kernel_kobj, &kernel_attr_group);
+	error = sysfs_create_group(kobj, &kernel_attr_group);
 	if (error)
 		goto kset_exit;
 
 	if (notes_size > 0) {
-		__unsafe {
-			bin_attr_notes.private = (void *)&__start_notes;
-		}
+		ksysfs_set_notes_private();
 		bin_attr_notes.size = notes_size;
-		error = sysfs_create_bin_file(kernel_kobj, &bin_attr_notes);
+		error = sysfs_create_bin_file(kobj, &bin_attr_notes);
 		if (error)
 			goto group_exit;
 	}
@@ -249,9 +294,9 @@ void __init ksysfs_init(void)
 	return;
 
 group_exit:
-	sysfs_remove_group(kernel_kobj, &kernel_attr_group);
+	sysfs_remove_group(kobj, &kernel_attr_group);
 kset_exit:
-	kobject_put(kernel_kobj);
+	kobject_put(kobj);
 exit:
 	pr_err("failed to initialize the kernel kobject: %d\n", error);
 }

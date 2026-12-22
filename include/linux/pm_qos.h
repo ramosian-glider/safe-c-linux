@@ -57,12 +57,12 @@ struct pm_qos_constraints {
 	s32 default_value;
 	s32 no_constraint_value;
 	enum pm_qos_type type;
-	struct blocking_notifier_head *notifiers;
+	struct blocking_notifier_head *_Unchecked notifiers;
 };
 
 struct pm_qos_request {
 	struct plist_node node;
-	struct pm_qos_constraints *__safec_nullable qos;
+	struct pm_qos_constraints *_Unchecked __safec_nullable qos;
 };
 
 struct pm_qos_flags_request {
@@ -94,7 +94,7 @@ struct freq_constraints {
 struct freq_qos_request {
 	enum freq_qos_req_type type;
 	struct plist_node pnode;
-	struct freq_constraints *__safec_nullable qos;
+	struct freq_constraints *_Unchecked __safec_nullable qos;
 };
 
 
@@ -106,25 +106,9 @@ enum dev_pm_qos_req_type {
 	DEV_PM_QOS_FLAGS,
 };
 
-struct dev_pm_qos_request {
-	enum dev_pm_qos_req_type type;
-	union {
-		struct plist_node pnode;
-		struct pm_qos_flags_request flr;
-		struct freq_qos_request freq;
-	} data;
-	struct device *dev;
-};
-
-struct dev_pm_qos {
-	struct pm_qos_constraints resume_latency;
-	struct pm_qos_constraints latency_tolerance;
-	struct freq_constraints freq;
-	struct pm_qos_flags flags;
-	struct dev_pm_qos_request *resume_latency_req;
-	struct dev_pm_qos_request *latency_tolerance_req;
-	struct dev_pm_qos_request *flags_req;
-};
+/* struct dev_pm_qos_request and struct dev_pm_qos moved below under safe_c legacy mode. */
+struct dev_pm_qos_request;
+struct dev_pm_qos;
 
 /* Action requested to pm_qos_update_target */
 enum pm_qos_req_action {
@@ -133,10 +117,7 @@ enum pm_qos_req_action {
 	PM_QOS_REMOVE_REQ	/* Remove an existing request */
 };
 
-static inline int dev_pm_qos_request_active(struct dev_pm_qos_request *req)
-{
-	return req->dev != NULL;
-}
+/* dev_pm_qos_request_active moved below under safe_c legacy mode. */
 
 s32 pm_qos_read_value(struct pm_qos_constraints *c);
 int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
@@ -203,28 +184,7 @@ int dev_pm_qos_update_user_latency_tolerance(struct device *dev, s32 val);
 int dev_pm_qos_expose_latency_tolerance(struct device *dev);
 void dev_pm_qos_hide_latency_tolerance(struct device *dev);
 
-static inline s32 dev_pm_qos_requested_resume_latency(struct device *dev)
-{
-	return dev->power.qos->resume_latency_req->data.pnode.prio;
-}
-
-static inline s32 dev_pm_qos_requested_flags(struct device *dev)
-{
-	return dev->power.qos->flags_req->data.flr.flags;
-}
-
-static inline s32 dev_pm_qos_raw_resume_latency(struct device *dev)
-{
-	return IS_ERR_OR_NULL(dev->power.qos) ?
-		PM_QOS_RESUME_LATENCY_NO_CONSTRAINT :
-		pm_qos_read_value(&dev->power.qos->resume_latency);
-}
-
-static inline s32 dev_pm_qos_raw_flags(struct device *dev)
-{
-	return IS_ERR_OR_NULL(dev->power.qos) ?
-		0 : READ_ONCE(dev->power.qos->flags.effective_flags);
-}
+/* dev_pm_qos_requested_* and dev_pm_qos_raw_* moved below under safe_c legacy mode. */
 #else
 static inline enum pm_qos_flags_status __dev_pm_qos_flags(struct device *dev,
 							  s32 mask)
@@ -309,7 +269,7 @@ static inline s32 dev_pm_qos_raw_resume_latency(struct device *dev)
 static inline s32 dev_pm_qos_raw_flags(struct device *dev) { return 0; }
 #endif
 
-static inline int freq_qos_request_active(struct freq_qos_request *req)
+__unsafe static inline int freq_qos_request_active(struct freq_qos_request *req)
 {
 	return !IS_ERR_OR_NULL(req->qos);
 }
@@ -333,5 +293,59 @@ int freq_qos_add_notifier(struct freq_constraints *qos,
 int freq_qos_remove_notifier(struct freq_constraints *qos,
 			     enum freq_qos_req_type type,
 			     struct notifier_block *notifier);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct dev_pm_qos_request {
+	enum dev_pm_qos_req_type type;
+	union {
+		struct plist_node pnode;
+		struct pm_qos_flags_request flr;
+		struct freq_qos_request freq;
+	} data;
+	struct device *dev;
+};
+
+struct dev_pm_qos {
+	struct pm_qos_constraints resume_latency;
+	struct pm_qos_constraints latency_tolerance;
+	struct freq_constraints freq;
+	struct pm_qos_flags flags;
+	struct dev_pm_qos_request *resume_latency_req;
+	struct dev_pm_qos_request *latency_tolerance_req;
+	struct dev_pm_qos_request *flags_req;
+};
+
+static inline int dev_pm_qos_request_active(struct dev_pm_qos_request *req)
+{
+	return req->dev != NULL;
+}
+
+#ifdef CONFIG_PM
+static inline s32 dev_pm_qos_requested_resume_latency(struct device *dev)
+{
+	return dev->power.qos->resume_latency_req->data.pnode.prio;
+}
+
+static inline s32 dev_pm_qos_requested_flags(struct device *dev)
+{
+	return dev->power.qos->flags_req->data.flr.flags;
+}
+
+static inline s32 dev_pm_qos_raw_resume_latency(struct device *dev)
+{
+	return IS_ERR_OR_NULL(dev->power.qos) ?
+		PM_QOS_RESUME_LATENCY_NO_CONSTRAINT :
+		pm_qos_read_value(&dev->power.qos->resume_latency);
+}
+
+static inline s32 dev_pm_qos_raw_flags(struct device *dev)
+{
+	return IS_ERR_OR_NULL(dev->power.qos) ?
+		0 : READ_ONCE(dev->power.qos->flags.effective_flags);
+}
+#endif
 
 #endif

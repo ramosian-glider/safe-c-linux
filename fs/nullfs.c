@@ -18,9 +18,15 @@ static loff_t nullfs_dir_llseek(struct file *file, loff_t offset, int whence)
 	return generic_file_llseek_size(file, offset, whence, 2, 2);
 }
 
-static int nullfs_dir_readdir(struct file *file, struct dir_context *ctx)
+__unsafe static __always_inline void
+__nullfs_dir_emit_dots(struct file *file, struct dir_context *ctx)
 {
 	dir_emit_dots(file, ctx);
+}
+
+static int nullfs_dir_readdir(struct file *file, struct dir_context *ctx)
+{
+	__nullfs_dir_emit_dots(file, ctx);
 	return 0;
 }
 
@@ -53,9 +59,15 @@ static ssize_t nullfs_file_splice_read(struct file *in, loff_t *ppos,
 	return 0;
 }
 
+__unsafe static __always_inline size_t
+__nullfs_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
 static ssize_t nullfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 {
-	size_t count = iov_iter_count(from);
+	size_t count = __nullfs_iov_iter_count(from);
 
 	iov_iter_advance(from, count);
 	return count;
@@ -98,6 +110,40 @@ static const struct file_operations nullfs_file_operations = {
 	.flock		= nullfs_nolock,
 };
 
+__unsafe static __always_inline struct dentry *_Static
+__nullfs_dentry_err(long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline void
+__nullfs_init_file_ops(struct inode *inode)
+{
+	inode->i_op = &nullfs_file_inode_operations;
+	inode->i_fop = &nullfs_file_operations;
+}
+
+__unsafe static __always_inline void
+__nullfs_init_dir_ops(struct inode *inode)
+{
+	inode->i_fop = &nullfs_dir_operations;
+}
+
+__unsafe static __always_inline void
+__nullfs_init_sb_ops(struct super_block *s)
+{
+	s->s_op		= &nullfs_super_operations;
+	s->s_export_op	= NULL;
+	s->s_xattr	= NULL;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+__nullfs_make_root(struct super_block *s, struct inode *inode)
+{
+	s->s_root = d_make_root(inode);
+	return s->s_root;
+}
+
 /*
  * An empty regular file on @sb as a dentry of its own, never hashed under
  * the root so no lookup finds it.
@@ -108,22 +154,20 @@ struct dentry *nullfs_new_file(struct super_block *sb)
 	struct inode *inode;
 
 	inode = new_inode(sb);
-	if (!inode) {
-		__unsafe { return ERR_PTR(-ENOMEM); }
-	}
+	if (!inode)
+		return __nullfs_dentry_err(-ENOMEM);
 
 	/* the root directory is 1 */
 	inode->i_ino = 2;
 	inode->i_mode = S_IFREG | 0666;
-	inode->i_op = &nullfs_file_inode_operations;
-	__unsafe { inode->i_fop = &nullfs_file_operations; }
+	__nullfs_init_file_ops(inode);
 	simple_inode_init_ts(inode);
 	inode->i_flags |= S_NOATIME;
 
 	dentry = d_alloc_anon(sb);
 	if (!dentry) {
 		iput(inode);
-		__unsafe { return ERR_PTR(-ENOMEM); }
+		return __nullfs_dentry_err(-ENOMEM);
 	}
 	d_instantiate(dentry, inode);
 	return dentry;
@@ -137,16 +181,7 @@ static int nullfs_fs_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_blocksize		= PAGE_SIZE;
 	s->s_blocksize_bits	= PAGE_SHIFT;
 	s->s_magic		= NULL_FS_MAGIC;
-	s->s_op			= &nullfs_super_operations;
-#ifdef __SAFE_C__
-	__unsafe {
-		s->s_export_op	= 0;
-		s->s_xattr	= 0;
-	}
-#else
-	s->s_export_op		= NULL;
-	s->s_xattr		= NULL;
-#endif
+	__nullfs_init_sb_ops(s);
 	s->s_time_gran		= 1;
 	s->s_d_flags		= 0;
 
@@ -156,14 +191,13 @@ static int nullfs_fs_fill_super(struct super_block *s, struct fs_context *fc)
 
 	/* nullfs is permanently empty... */
 	make_empty_dir_inode(inode);
-	__unsafe { inode->i_fop = &nullfs_dir_operations; }
+	__nullfs_init_dir_ops(inode);
 	simple_inode_init_ts(inode);
 	inode->i_ino	= 1;
 	/* ... and immutable, reading it leaves no trace either. */
 	inode->i_flags |= S_IMMUTABLE | S_NOATIME;
 
-	s->s_root = d_make_root(inode);
-	if (!s->s_root)
+	if (!__nullfs_make_root(s, inode))
 		return -ENOMEM;
 
 	return 0;

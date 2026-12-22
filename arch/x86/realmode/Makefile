@@ -14,6 +14,7 @@ KCSAN_SANITIZE			:= n
 subdir- := rm
 
 obj-y += init.o
+SAFEC_OWNERSHIP_init.o := y
 obj-y += rmpiggy.o
 
 $(obj)/rmpiggy.o: $(obj)/rm/realmode.bin

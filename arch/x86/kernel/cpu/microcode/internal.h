@@ -44,13 +44,6 @@ struct early_load_data {
 	u32 new_rev;
 };
 
-extern struct early_load_data early_data;
-extern struct ucode_cpu_info ucode_cpu_info[NR_CPUS];
-extern u32 microcode_rev[NR_CPUS];
-extern u32 base_rev;
-
-struct cpio_data find_microcode_in_initrd(const char *path);
-
 #define MAX_UCODE_COUNT 128
 
 #define QCHAR(a, b, c, d) ((a) + ((b) << 8) + ((c) << 16) + ((d) << 24))
@@ -99,8 +92,6 @@ static inline unsigned int x86_cpuid_family(void)
 	return x86_family(eax);
 }
 
-extern bool force_minrev;
-
 #ifdef CONFIG_CPU_SUP_AMD
 void load_ucode_amd_bsp(struct early_load_data *ed, unsigned int family);
 void load_ucode_amd_ap(unsigned int family);
@@ -132,5 +123,23 @@ static inline struct microcode_ops *__safec_nullable init_intel_microcode(void) 
 	if (IS_ENABLED(CONFIG_MICROCODE_DBG))			\
 		pr_info(fmt, ##__VA_ARGS__);			\
 })
+
+__unsafe extern struct early_load_data early_data;
+__unsafe extern struct ucode_cpu_info ucode_cpu_info[NR_CPUS];
+__unsafe extern u32 microcode_rev[NR_CPUS];
+__unsafe extern u32 base_rev;
+__unsafe extern bool force_minrev;
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+void __init __find_microcode_in_initrd(const char *path, struct cpio_data *out);
+static inline struct cpio_data find_microcode_in_initrd(const char *path)
+{
+	struct cpio_data cd;
+
+	__find_microcode_in_initrd(path, &cd);
+	return cd;
+}
 
 #endif /* _X86_MICROCODE_INTERNAL_H */

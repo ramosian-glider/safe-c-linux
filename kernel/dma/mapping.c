@@ -32,31 +32,65 @@ bool dma_default_coherent = IS_ENABLED(CONFIG_ARCH_DMA_DEFAULT_COHERENT);
  */
 struct dma_devres {
 	size_t		size;
-	void		*__safec_nullable vaddr;
+	void		*_Unchecked __safec_nullable vaddr;
 	dma_addr_t	dma_handle;
 	unsigned long	attrs;
 };
 
-static inline struct dma_devres *__safec_nullable
+__unsafe static __always_inline struct dma_devres *__safec_nullable
 dma_res_to_devres_nullable(void *__safec_nullable res)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct dma_devres *__safec_nullable, res);
-	}
+	return __unsafe_forge_single(struct dma_devres *__safec_nullable, res);
 }
 
-static inline struct dma_devres *dma_res_to_devres(void *res)
+__unsafe static __always_inline struct dma_devres *
+dma_res_to_devres(void *res)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct dma_devres *, res);
-	}
+	return __unsafe_forge_single(struct dma_devres *, res);
+}
+
+__unsafe static __always_inline void *__single
+dmam_devres_vaddr(const struct dma_devres *dr)
+{
+	return __unsafe_forge_single(void *, dr->vaddr);
+}
+
+__unsafe static __always_inline bool
+dmam_devres_vaddr_eq(const struct dma_devres *a, const struct dma_devres *b)
+{
+	return a->vaddr == b->vaddr;
+}
+
+__unsafe static __always_inline int
+dmam_devres_destroy(struct device *dev, dr_release_t release, dr_match_t match,
+		    struct dma_devres *match_data, void *vaddr)
+{
+	match_data->vaddr = vaddr;
+	return devres_destroy(dev, release, match, match_data);
+}
+
+__unsafe static __always_inline void
+dmam_devres_add(struct device *dev, struct dma_devres *dr, void *vaddr,
+		dma_addr_t dma_handle, size_t size, unsigned long attrs)
+{
+	dr->vaddr = vaddr;
+	dr->dma_handle = dma_handle;
+	dr->size = size;
+	dr->attrs = attrs;
+	devres_add(dev, dr);
+}
+
+__unsafe static __always_inline void dmam_devres_free(struct dma_devres *dr)
+{
+	devres_free(dr);
 }
 
 static void dmam_release(struct device *dev, void *res)
 {
 	struct dma_devres *this = dma_res_to_devres(res);
+	void *__single vaddr = dmam_devres_vaddr(this);
 
-	dma_free_attrs(dev, this->size, this->vaddr, this->dma_handle,
+	dma_free_attrs(dev, this->size, vaddr, this->dma_handle,
 			this->attrs);
 }
 
@@ -65,7 +99,7 @@ static int dmam_match(struct device *dev, void *res, void *match_data)
 	struct dma_devres *this = dma_res_to_devres(res);
 	struct dma_devres *match = dma_res_to_devres(match_data);
 
-	if (this->vaddr == match->vaddr) {
+	if (dmam_devres_vaddr_eq(this, match)) {
 		WARN_ON(this->size != match->size ||
 			this->dma_handle != match->dma_handle);
 		return 1;
@@ -85,12 +119,11 @@ static int dmam_match(struct device *dev, void *res, void *match_data)
 void dmam_free_coherent(struct device *dev, size_t size, void *vaddr,
 			dma_addr_t dma_handle)
 {
-	struct dma_devres match_data = { size, vaddr, dma_handle };
+	struct dma_devres match_data = { .size = size, .dma_handle = dma_handle };
 	int ret;
 
-	__unsafe {
-		ret = devres_destroy(dev, dmam_release, dmam_match, &match_data);
-	}
+	ret = dmam_devres_destroy(dev, dmam_release, dmam_match, &match_data,
+				  vaddr);
 	WARN_ON(ret);
 	dma_free_coherent(dev, size, vaddr, dma_handle);
 }
@@ -122,24 +155,111 @@ void *dmam_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
 
 	vaddr = dma_alloc_attrs(dev, size, dma_handle, gfp, attrs);
 	if (!vaddr) {
-		__unsafe {
-			devres_free(dr);
-		}
+		dmam_devres_free(dr);
 		return NULL;
 	}
 
-	dr->vaddr = vaddr;
-	dr->dma_handle = *dma_handle;
-	dr->size = size;
-	dr->attrs = attrs;
-
-	__unsafe {
-		devres_add(dev, dr);
-	}
+	dmam_devres_add(dev, dr, vaddr, *dma_handle, size, attrs);
 
 	return vaddr;
 }
 EXPORT_SYMBOL(dmam_alloc_attrs);
+
+__unsafe static __always_inline void dma_check_direction(enum dma_data_direction dir)
+{
+	BUG_ON(!valid_dma_direction(dir));
+}
+
+__unsafe static __always_inline u64 dma_read_mask(const struct device *dev, bool *valid)
+{
+	const u64 *__safec_nullable mask = dev->dma_mask;
+
+	if (!mask) {
+		*valid = false;
+		return 0;
+	}
+	*valid = true;
+	return *mask;
+}
+
+__unsafe static __always_inline void dma_write_mask(struct device *dev, u64 mask)
+{
+	*dev->dma_mask = mask;
+}
+
+__unsafe static __always_inline struct scatterlist *
+dma_sgt_sgl(const struct sg_table *sgt)
+{
+	return __unsafe_forge_single(struct scatterlist *, sgt->sgl);
+}
+
+__unsafe static __always_inline bool dma_has_mask(const struct device *dev)
+{
+	return dev->dma_mask != NULL;
+}
+
+__unsafe static __always_inline bool dma_dev_skip_sync(const struct device *dev)
+{
+	return dev_dma_skip_sync(dev);
+}
+
+__unsafe static __always_inline void
+dma_dev_assign_skip_sync(struct device *dev, bool val)
+{
+	dev_assign_dma_skip_sync(dev, val);
+}
+
+__unsafe static __always_inline void dma_dev_set_skip_sync(struct device *dev)
+{
+	dev_set_dma_skip_sync(dev);
+}
+
+__unsafe static __always_inline void dma_dev_clear_skip_sync(struct device *dev)
+{
+	dev_clear_dma_skip_sync(dev);
+}
+
+__unsafe static __always_inline void
+dma_trace_alloc_pages(struct device *dev, struct page *page,
+		      dma_addr_t dma_handle, size_t size,
+		      enum dma_data_direction dir, gfp_t gfp)
+{
+	trace_dma_alloc_pages(dev, page_to_virt(page), dma_handle, size, dir,
+			      gfp, 0);
+}
+
+__unsafe static __always_inline void
+dma_trace_free_pages(struct device *dev, struct page *page,
+		     dma_addr_t dma_handle, size_t size,
+		     enum dma_data_direction dir)
+{
+	trace_dma_free_pages(dev, page_to_virt(page), dma_handle, size, dir, 0);
+}
+
+__unsafe static __always_inline struct sg_table *__safec_nullable
+dma_alloc_sgt_struct(struct device *dev, gfp_t gfp)
+{
+	return kmalloc_obj(struct sg_table, gfp);
+}
+
+__unsafe static __always_inline void dma_free_sgt_struct(struct sg_table *sgt)
+{
+	kfree(sgt);
+}
+
+__unsafe static __always_inline void
+dma_trace_alloc_sgt(struct device *dev, const struct sg_table *sgt, size_t size,
+		    enum dma_data_direction dir, gfp_t gfp, unsigned long attrs)
+{
+	trace_dma_alloc_sgt(dev, (struct sg_table *)sgt, size, dir, gfp, attrs);
+}
+
+__unsafe static __always_inline void *__safec_nullable _Static
+dma_vmap_sg_page(const struct sg_table *sgt)
+{
+	return __unsafe_forge_single(void *__safec_nullable _Static,
+				     page_address(sg_page(sgt->sgl)));
+}
 
 static bool dma_go_direct(struct device *dev, dma_addr_t mask,
 		const struct dma_map_ops *__safec_nullable ops)
@@ -171,11 +291,12 @@ static inline bool dma_alloc_direct(struct device *dev,
 static inline bool dma_map_direct(struct device *dev,
 		const struct dma_map_ops *__safec_nullable ops)
 {
-	const u64 *__safec_nullable mask = dev->dma_mask;
+	bool valid;
+	u64 mask = dma_read_mask(dev, &valid);
 
-	if (!mask)
+	if (!valid)
 		return false;
-	return dma_go_direct(dev, *mask, ops);
+	return dma_go_direct(dev, mask, ops);
 }
 
 dma_addr_t dma_map_phys(struct device *dev, phys_addr_t phys, size_t size,
@@ -186,9 +307,9 @@ dma_addr_t dma_map_phys(struct device *dev, phys_addr_t phys, size_t size,
 	bool is_cc_shared = attrs & DMA_ATTR_CC_SHARED;
 	dma_addr_t addr = DMA_MAPPING_ERROR;
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 
-	if (WARN_ON_ONCE(!dev->dma_mask))
+	if (WARN_ON_ONCE(!dma_has_mask(dev)))
 		return DMA_MAPPING_ERROR;
 
 	if (!dev_is_dma_coherent(dev) && (attrs & DMA_ATTR_REQUIRE_COHERENT))
@@ -238,7 +359,7 @@ void dma_unmap_phys(struct device *dev, dma_addr_t addr, size_t size,
 	bool is_mmio = attrs & DMA_ATTR_MMIO;
 	bool is_cc_shared = attrs & DMA_ATTR_CC_SHARED;
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 
 	if (dma_map_direct(dev, ops) ||
 	    (!is_mmio && !is_cc_shared &&
@@ -271,12 +392,12 @@ static int __dma_map_sg_attrs(struct device *dev, struct scatterlist *sg,
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 	int ents;
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 
 	if (!dev_is_dma_coherent(dev) && (attrs & DMA_ATTR_REQUIRE_COHERENT))
 		return -EOPNOTSUPP;
 
-	if (WARN_ON_ONCE(!dev->dma_mask))
+	if (WARN_ON_ONCE(!dma_has_mask(dev)))
 		return 0;
 
 	if (dma_map_direct(dev, ops) ||
@@ -363,7 +484,7 @@ int dma_map_sgtable(struct device *dev, struct sg_table *sgt,
 {
 	int nents;
 
-	nents = __dma_map_sg_attrs(dev, sgt->sgl, sgt->orig_nents, dir, attrs);
+	nents = __dma_map_sg_attrs(dev, dma_sgt_sgl(sgt), sgt->orig_nents, dir, attrs);
 	if (nents < 0)
 		return nents;
 	sgt->nents = nents;
@@ -377,7 +498,7 @@ void dma_unmap_sg_attrs(struct device *dev, struct scatterlist *sg,
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 	trace_dma_unmap_sg(dev, sg, nents, dir, attrs);
 	debug_dma_unmap_sg(dev, sg, nents, dir, attrs);
 	if (dma_map_direct(dev, ops) ||
@@ -410,7 +531,7 @@ void __dma_sync_single_for_cpu(struct device *dev, dma_addr_t addr, size_t size,
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 	if (dma_map_direct(dev, ops))
 		dma_direct_sync_single_for_cpu(dev, addr, size, dir, true);
 	else if (use_dma_iommu(dev))
@@ -427,7 +548,7 @@ void __dma_sync_single_for_device(struct device *dev, dma_addr_t addr,
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 	if (dma_map_direct(dev, ops))
 		dma_direct_sync_single_for_device(dev, addr, size, dir);
 	else if (use_dma_iommu(dev))
@@ -444,7 +565,7 @@ void __dma_sync_sg_for_cpu(struct device *dev, struct scatterlist *sg,
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 	if (dma_map_direct(dev, ops))
 		dma_direct_sync_sg_for_cpu(dev, sg, nelems, dir);
 	else if (use_dma_iommu(dev))
@@ -461,7 +582,7 @@ void __dma_sync_sg_for_device(struct device *dev, struct scatterlist *sg,
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 
-	BUG_ON(!valid_dma_direction(dir));
+	dma_check_direction(dir);
 	if (dma_map_direct(dev, ops))
 		dma_direct_sync_sg_for_device(dev, sg, nelems, dir);
 	else if (use_dma_iommu(dev))
@@ -500,7 +621,7 @@ bool dma_need_unmap(struct device *dev)
 {
 	if (!dma_map_direct(dev, get_dma_ops(dev)))
 		return true;
-	if (!dev_dma_skip_sync(dev))
+	if (!dma_dev_skip_sync(dev))
 		return true;
 	return IS_ENABLED(CONFIG_DMA_API_DEBUG);
 }
@@ -516,16 +637,16 @@ static void dma_setup_need_sync(struct device *dev)
 		 * mapping, if any. During the device initialization, it's
 		 * enough to check only for the DMA coherence.
 		 */
-		dev_assign_dma_skip_sync(dev, dev_is_dma_coherent(dev));
+		dma_dev_assign_skip_sync(dev, dev_is_dma_coherent(dev));
 	else if (ops && !ops->sync_single_for_device && !ops->sync_single_for_cpu &&
 		 !ops->sync_sg_for_device && !ops->sync_sg_for_cpu)
 		/*
 		 * Synchronization is not possible when none of DMA sync ops
 		 * is set.
 		 */
-		dev_set_dma_skip_sync(dev);
+		dma_dev_set_skip_sync(dev);
 	else
-		dev_clear_dma_skip_sync(dev);
+		dma_dev_clear_skip_sync(dev);
 }
 #else /* !CONFIG_DMA_NEED_SYNC */
 static inline void dma_setup_need_sync(struct device *dev) { }
@@ -772,8 +893,7 @@ struct page *__safec_nullable dma_alloc_pages(struct device *dev, size_t size,
 	struct page *__safec_nullable page = __dma_alloc_pages(dev, size, dma_handle, dir, gfp);
 
 	if (page) {
-		trace_dma_alloc_pages(dev, page_to_virt(page), *dma_handle,
-				      size, dir, gfp, 0);
+		dma_trace_alloc_pages(dev, page, *dma_handle, size, dir, gfp);
 		debug_dma_alloc_pages(dev, page, size, dir, *dma_handle);
 	} else {
 		trace_dma_alloc_pages(dev, NULL, 0, size, dir, gfp, 0);
@@ -799,7 +919,7 @@ static void __dma_free_pages(struct device *dev, size_t size, struct page *page,
 void dma_free_pages(struct device *dev, size_t size, struct page *page,
 		dma_addr_t dma_handle, enum dma_data_direction dir)
 {
-	trace_dma_free_pages(dev, page_to_virt(page), dma_handle, size, dir, 0);
+	dma_trace_free_pages(dev, page, dma_handle, size, dir);
 	debug_dma_free_pages(dev, page, size, dir, dma_handle);
 	__dma_free_pages(dev, size, page, dma_handle, dir);
 }
@@ -826,21 +946,23 @@ static struct sg_table *__safec_nullable alloc_single_sgt(struct device *dev, si
 	struct sg_table *__single __safec_nullable sgt;
 	struct page *__safec_nullable page;
 
-	sgt = kmalloc_obj(*sgt, gfp);
+	sgt = dma_alloc_sgt_struct(dev, gfp);
 	if (!sgt)
 		return NULL;
 	if (sg_alloc_table(sgt, 1, gfp))
 		goto out_free_sgt;
-	page = __dma_alloc_pages(dev, size, &sgt->sgl->dma_address, dir, gfp);
+	struct scatterlist *sg = dma_sgt_sgl(sgt);
+
+	page = __dma_alloc_pages(dev, size, &sg->dma_address, dir, gfp);
 	if (!page)
 		goto out_free_table;
-	sg_set_page(sgt->sgl, page, PAGE_ALIGN(size), 0);
-	sg_dma_len(sgt->sgl) = sgt->sgl->length;
+	sg_set_page(sg, page, PAGE_ALIGN(size), 0);
+	sg_dma_len(sg) = sg->length;
 	return sgt;
 out_free_table:
 	sg_free_table(sgt);
 out_free_sgt:
-	kfree(sgt);
+	dma_free_sgt_struct(sgt);
 	return NULL;
 }
 
@@ -861,8 +983,8 @@ struct sg_table *dma_alloc_noncontiguous(struct device *dev, size_t size,
 
 	if (sgt) {
 		sgt->nents = 1;
-		trace_dma_alloc_sgt(dev, sgt, size, dir, gfp, attrs);
-		debug_dma_map_sg(dev, sgt->sgl, sgt->orig_nents, 1, dir, attrs);
+		dma_trace_alloc_sgt(dev, sgt, size, dir, gfp, attrs);
+		debug_dma_map_sg(dev, dma_sgt_sgl(sgt), sgt->orig_nents, 1, dir, attrs);
 	} else {
 		trace_dma_alloc_sgt_err(dev, NULL, 0, size, dir, gfp, attrs);
 	}
@@ -873,17 +995,19 @@ EXPORT_SYMBOL_GPL(dma_alloc_noncontiguous);
 static void free_single_sgt(struct device *dev, size_t size,
 		struct sg_table *sgt, enum dma_data_direction dir)
 {
-	__dma_free_pages(dev, size, sg_page(sgt->sgl), sgt->sgl->dma_address,
+	struct scatterlist *sg = dma_sgt_sgl(sgt);
+
+	__dma_free_pages(dev, size, sg_page(sg), sg->dma_address,
 			 dir);
 	sg_free_table(sgt);
-	kfree(sgt);
+	dma_free_sgt_struct(sgt);
 }
 
 void dma_free_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt, enum dma_data_direction dir)
 {
 	trace_dma_free_sgt(dev, sgt, size, dir);
-	debug_dma_unmap_sg(dev, sgt->sgl, sgt->orig_nents, dir, 0);
+	debug_dma_unmap_sg(dev, dma_sgt_sgl(sgt), sgt->orig_nents, dir, 0);
 
 	if (use_dma_iommu(dev))
 		iommu_dma_free_noncontiguous(dev, size, sgt, dir);
@@ -899,7 +1023,7 @@ void *dma_vmap_noncontiguous(struct device *dev, size_t size,
 	if (use_dma_iommu(dev))
 		return iommu_dma_vmap_noncontiguous(dev, size, sgt);
 
-	return page_address(sg_page(sgt->sgl));
+	return dma_vmap_sg_page(sgt);
 }
 EXPORT_SYMBOL_GPL(dma_vmap_noncontiguous);
 
@@ -915,7 +1039,7 @@ int dma_mmap_noncontiguous(struct device *dev, struct vm_area_struct *vma,
 {
 	if (use_dma_iommu(dev))
 		return iommu_dma_mmap_noncontiguous(dev, vma, size, sgt);
-	return dma_mmap_pages(dev, vma, size, sg_page(sgt->sgl));
+	return dma_mmap_pages(dev, vma, size, sg_page(dma_sgt_sgl(sgt)));
 }
 EXPORT_SYMBOL_GPL(dma_mmap_noncontiguous);
 
@@ -965,11 +1089,11 @@ int dma_set_mask(struct device *dev, u64 mask)
 	 */
 	mask = (dma_addr_t)mask;
 
-	if (!dev->dma_mask || !dma_supported(dev, mask))
+	if (!dma_has_mask(dev) || !dma_supported(dev, mask))
 		return -EIO;
 
 	arch_dma_set_mask(dev, mask);
-	*dev->dma_mask = mask;
+	dma_write_mask(dev, mask);
 	dma_setup_need_sync(dev);
 
 	return 0;
@@ -1028,7 +1152,7 @@ size_t dma_max_mapping_size(struct device *dev)
 	const struct dma_map_ops *ops = get_dma_ops(dev);
 	size_t size = SIZE_MAX;
 
-	if (!dev->dma_mask)
+	if (!dma_has_mask(dev))
 		return 0;
 
 	if (dma_map_direct(dev, ops))

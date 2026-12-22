@@ -64,7 +64,7 @@ static inline void acpi_os_free(void *memory)
 	kfree(memory);
 }
 
-static inline acpi_thread_id acpi_os_get_thread_id(void)
+__unsafe static inline acpi_thread_id acpi_os_get_thread_id(void)
 {
 	return (acpi_thread_id) (unsigned long)current;
 }

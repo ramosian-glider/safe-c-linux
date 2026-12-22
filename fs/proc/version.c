@@ -7,26 +7,33 @@
 #include <linux/utsname.h>
 #include "internal.h"
 
+__unsafe static __always_inline void version_seq_printf(struct seq_file *m)
+{
+	seq_printf(m, __unsafe_forge_null_terminated(const char *,
+						     linux_proc_banner),
+		   utsname()->sysname,
+		   utsname()->release,
+		   utsname()->version);
+}
+
 static int version_proc_show(struct seq_file *m, void *v)
 {
-	__unsafe {
-		seq_printf(m, __unsafe_forge_null_terminated(const char *,
-							     linux_proc_banner),
-			   utsname()->sysname,
-			   utsname()->release,
-			   utsname()->version);
-	}
+	version_seq_printf(m);
 	return 0;
+}
+
+__unsafe static __always_inline void
+version_pde_make_permanent(struct proc_dir_entry *pde)
+{
+	pde_make_permanent(pde);
 }
 
 static int __init proc_version_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	__unsafe {
-		pde = proc_create_single("version", 0, NULL, version_proc_show);
-	}
-	pde_make_permanent(pde);
+	pde = proc_create_single("version", 0, NULL, version_proc_show);
+	version_pde_make_permanent(pde);
 	return 0;
 }
 fs_initcall(proc_version_init);

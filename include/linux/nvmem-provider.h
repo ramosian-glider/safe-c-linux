@@ -13,7 +13,12 @@
 #include <linux/device/driver.h>
 #include <linux/err.h>
 #include <linux/errno.h>
+
+#if IS_ENABLED(CONFIG_NVMEM)
 #include <linux/gpio/consumer.h>
+#else
+struct gpio_desc;
+#endif
 
 struct nvmem_device;
 typedef int (*nvmem_reg_read_t)(void *priv, unsigned int offset,
@@ -63,15 +68,15 @@ struct nvmem_keepout {
  * @priv:	Opaque data passed to the read_post_process hook.
  */
 struct nvmem_cell_info {
-	const char		*name;
+	const char		*_Unchecked __safec_nullable name;
 	unsigned int		offset;
 	size_t			raw_len;
 	unsigned int		bytes;
 	unsigned int		bit_offset;
 	unsigned int		nbits;
-	struct device_node	*np;
-	nvmem_cell_post_process_t read_post_process;
-	void			*priv;
+	struct device_node	*_Unchecked __safec_nullable np;
+	nvmem_cell_post_process_t __safec_nullable read_post_process;
+	void			*_Unchecked __safec_nullable priv;
 };
 
 /**
@@ -109,32 +114,32 @@ struct nvmem_cell_info {
  * whose name is provided as-is (kept unaltered).
  */
 struct nvmem_config {
-	struct device		*dev;
-	const char		*name;
+	struct device		*_Unchecked __safec_nullable dev;
+	const char		*_Unchecked __safec_nullable name;
 	int			id;
-	struct module		*owner;
-	const struct nvmem_cell_info	*cells;
+	struct module		*_Unchecked __safec_nullable owner;
+	const struct nvmem_cell_info	*_Unchecked __safec_nullable cells;
 	int			ncells;
 	bool			add_legacy_fixed_of_cells;
-	void (*fixup_dt_cell_info)(struct nvmem_device *nvmem,
+	void (*__safec_nullable fixup_dt_cell_info)(struct nvmem_device *nvmem,
 				   struct nvmem_cell_info *cell);
-	const struct nvmem_keepout *keepout;
+	const struct nvmem_keepout *_Unchecked __safec_nullable keepout;
 	unsigned int		nkeepout;
 	enum nvmem_type		type;
 	bool			read_only;
 	bool			root_only;
 	bool			ignore_wp;
-	struct nvmem_layout	*layout;
-	struct device_node	*of_node;
-	nvmem_reg_read_t	reg_read;
-	nvmem_reg_write_t	reg_write;
+	struct nvmem_layout	*_Unchecked __safec_nullable layout;
+	struct device_node	*_Unchecked __safec_nullable of_node;
+	nvmem_reg_read_t	__safec_nullable reg_read;
+	nvmem_reg_write_t	__safec_nullable reg_write;
 	int	size;
 	int	word_size;
 	int	stride;
-	void	*priv;
+	void	*_Unchecked __safec_nullable priv;
 	/* To be only used by old driver/misc/eeprom drivers */
 	bool			compat;
-	struct device		*base_dev;
+	struct device		*_Unchecked __safec_nullable base_dev;
 };
 
 /**
@@ -153,7 +158,7 @@ struct nvmem_config {
  */
 struct nvmem_layout {
 	struct device dev;
-	struct nvmem_device *nvmem;
+	struct nvmem_device *_Unchecked __safec_nullable nvmem;
 	int (*add_cells)(struct nvmem_layout *layout);
 };
 
@@ -162,6 +167,10 @@ struct nvmem_layout_driver {
 	int (*probe)(struct nvmem_layout *layout);
 	void (*remove)(struct nvmem_layout *layout);
 };
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 #if IS_ENABLED(CONFIG_NVMEM)
 
@@ -190,7 +199,7 @@ void nvmem_layout_driver_unregister(struct nvmem_layout_driver *drv);
 
 static inline struct nvmem_device *nvmem_register(const struct nvmem_config *c)
 {
-	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
+	return ERR_PTR(-EOPNOTSUPP);
 }
 
 static inline void nvmem_unregister(struct nvmem_device *nvmem) {}

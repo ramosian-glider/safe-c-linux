@@ -44,7 +44,7 @@
  * or pm_qos_object list and pm_qos_objects need to happen with pm_qos_lock
  * held, taken with _irqsave.  One lock to rule them all
  */
-static DEFINE_SPINLOCK(pm_qos_lock);
+__unsafe static DEFINE_SPINLOCK(pm_qos_lock);
 
 /**
  * pm_qos_read_value - Return the current effective constraint value.

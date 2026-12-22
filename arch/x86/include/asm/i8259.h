@@ -71,17 +71,38 @@ struct legacy_pic {
 
 void legacy_pic_pcat_compat(void);
 
-extern struct legacy_pic *legacy_pic;
 __unsafe extern struct legacy_pic null_legacy_pic;
+
+#ifdef __SAFE_C__
+struct safec_legacy_pic_box {
+	struct legacy_pic *_Unchecked ptr;
+};
+__unsafe extern struct safec_legacy_pic_box __safec_legacy_pic_box;
+#define legacy_pic (__safec_legacy_pic_box.ptr)
+#else
+extern struct legacy_pic *legacy_pic;
+#endif
 
 static inline bool has_legacy_pic(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return legacy_pic != &null_legacy_pic;
+	}
+#else
 	return legacy_pic != &null_legacy_pic;
+#endif
 }
 
 static inline int nr_legacy_irqs(void)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		return legacy_pic->nr_legacy_irqs;
+	}
+#else
 	return legacy_pic->nr_legacy_irqs;
+#endif
 }
 
 #endif /* _ASM_X86_I8259_H */

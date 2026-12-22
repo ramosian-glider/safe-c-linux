@@ -648,7 +648,11 @@ static struct kmem_cache *__safec_nullable signal_cachep;
 struct kmem_cache *__safec_nullable sighand_cachep;
 
 /* SLAB cache for files_struct structures (tsk->files) */
+#ifdef __SAFE_C__
+__unsafe struct safec_files_cachep_box __safec_files_cachep_box;
+#else
 struct kmem_cache *__safec_nullable files_cachep;
+#endif
 
 /* SLAB cache for fs_struct structures (tsk->fs) */
 struct kmem_cache *__safec_nullable fs_cachep;

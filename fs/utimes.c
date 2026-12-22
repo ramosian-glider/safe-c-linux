@@ -10,6 +10,88 @@
 #include <linux/filelock.h>
 #include "internal.h"
 
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+__utimes_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+__utimes_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline struct inode *
+__utimes_d_inode(struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+__utimes_mnt_idmap(struct vfsmount *mnt)
+{
+	return mnt_idmap(mnt);
+}
+
+__unsafe static __always_inline void
+__utimes_inode_lock(struct inode *inode)
+{
+	inode_lock(inode);
+}
+
+__unsafe static __always_inline void
+__utimes_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct timespec64 *__bidi_indexable
+__utimes_forge_ts(struct timespec64 *times)
+{
+	return __unsafe_forge_bidi_indexable(struct timespec64 *, times,
+					     2 * sizeof(struct timespec64));
+}
+
+__unsafe static __always_inline struct __kernel_timespec __user *__bidi_indexable
+__utimes_forge_uts(struct __kernel_timespec __user *utimes)
+{
+	return __unsafe_forge_bidi_indexable(struct __kernel_timespec __user *,
+					     utimes,
+					     2 * sizeof(struct __kernel_timespec));
+}
+
+__unsafe static __always_inline const char __user *__null_terminated
+__utimes_forge_filename(char __user *filename)
+{
+	return __unsafe_forge_null_terminated(const char __user *, filename);
+}
+
+__unsafe static __always_inline int
+__utimes_get_utimbuf(struct timespec64 *__bidi_indexable tv,
+		     struct utimbuf __user *times)
+{
+	if (get_user(tv[0].tv_sec, &times->actime) ||
+	    get_user(tv[1].tv_sec, &times->modtime))
+		return -EFAULT;
+	return 0;
+}
+#endif
+
+__unsafe static __always_inline int
+__utimes_fd(int fd, struct timespec64 *times)
+{
+	struct fd f = fdget(fd);
+	int ret;
+
+	if (fd_empty(f))
+		return -EBADF;
+	ret = vfs_utimes(&fd_file(f)->f_path, times);
+	fdput(f);
+	return ret;
+}
+
 static bool nsec_valid(long nsec)
 {
 	if (nsec == UTIME_OMIT || nsec == UTIME_NOW)
@@ -22,20 +104,19 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 {
 	int error;
 	struct iattr newattrs;
-	struct vfsmount *__safec_nullable mnt = path->mnt;
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = __utimes_path_mnt(path);
+	struct dentry *__safec_nullable dentry = __utimes_path_dentry(path);
 	struct inode *inode;
 	struct delegated_inode delegated_inode = { };
 
 	if (!mnt || !dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = __utimes_d_inode(dentry);
 
 #ifdef __SAFE_C__
 	if (times) {
-		struct timespec64 *__bidi_indexable t;
+		struct timespec64 *__bidi_indexable t = __utimes_forge_ts(times);
 
-		__unsafe { t = __unsafe_forge_bidi_indexable(struct timespec64 *, times, 2 * sizeof(struct timespec64)); }
 		if (!nsec_valid(t[0].tv_nsec) ||
 		    !nsec_valid(t[1].tv_nsec))
 			return -EINVAL;
@@ -50,9 +131,7 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 
 	newattrs.ia_valid = ATTR_CTIME | ATTR_MTIME | ATTR_ATIME;
 	if (times) {
-		struct timespec64 *__bidi_indexable t;
-
-		__unsafe { t = __unsafe_forge_bidi_indexable(struct timespec64 *, times, 2 * sizeof(struct timespec64)); }
+		struct timespec64 *__bidi_indexable t = __utimes_forge_ts(times);
 		if (t[0].tv_nsec == UTIME_OMIT)
 			newattrs.ia_valid &= ~ATTR_ATIME;
 		else if (t[0].tv_nsec != UTIME_NOW) {
@@ -115,10 +194,10 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 	}
 #endif
 retry_deleg:
-	inode_lock(inode);
-	error = notify_change(mnt_idmap(mnt), dentry, &newattrs,
+	__utimes_inode_lock(inode);
+	error = notify_change(__utimes_mnt_idmap(mnt), dentry, &newattrs,
 			      &delegated_inode);
-	inode_unlock(inode);
+	__utimes_inode_unlock(inode);
 	if (is_delegated(&delegated_inode)) {
 		error = break_deleg_wait(&delegated_inode);
 		if (!error)
@@ -143,6 +222,23 @@ static int do_utimes_path(int dfd, const char __user *filename,
 	if (!(flags & AT_SYMLINK_NOFOLLOW))
 		lookup_flags |= LOOKUP_FOLLOW;
 
+#ifdef __SAFE_C__
+	{
+		struct filename *name = getname_uflags(filename, flags);
+retry:
+		error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
+		if (!error) {
+			error = vfs_utimes(&path, times);
+			path_put(&path);
+			if (retry_estale(error, lookup_flags)) {
+				lookup_flags |= LOOKUP_REVAL;
+				goto retry;
+			}
+		}
+		putname(name);
+		return error;
+	}
+#else
 	CLASS(filename_uflags, name)(filename, flags);
 retry:
 	error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
@@ -155,6 +251,7 @@ retry:
 		goto retry;
 	}
 	return error;
+#endif
 }
 
 static int do_utimes_fd(int fd, struct timespec64 *times, int flags)
@@ -162,10 +259,14 @@ static int do_utimes_fd(int fd, struct timespec64 *times, int flags)
 	if (flags)
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	return __utimes_fd(fd, times);
+#else
 	CLASS(fd, f)(fd);
 	if (fd_empty(f))
 		return -EBADF;
 	return vfs_utimes(&fd_file(f)->f_path, times);
+#endif
 }
 
 /*
@@ -198,13 +299,8 @@ SYSCALL_DEFINE4(utimensat, int, dfd, const char __user *, filename,
 
 	if (utimes) {
 #ifdef __SAFE_C__
-		struct __kernel_timespec __user *__bidi_indexable ut;
-
-		__unsafe {
-			ut = __unsafe_forge_bidi_indexable(struct __kernel_timespec __user *,
-							   utimes,
-							   2 * sizeof(struct __kernel_timespec));
-		}
+		struct __kernel_timespec __user *__bidi_indexable ut =
+			__utimes_forge_uts(utimes);
 		if ((get_timespec64(&tstimes[0], &ut[0]) ||
 			get_timespec64(&tstimes[1], &ut[1])))
 			return -EFAULT;
@@ -276,11 +372,11 @@ SYSCALL_DEFINE3(futimesat, int, dfd, const char __user *, filename,
 SYSCALL_DEFINE2(utimes, char __user *, filename,
 		struct __kernel_old_timeval __user *, utimes)
 {
-	__unsafe {
-		return do_futimesat(AT_FDCWD,
-				    __unsafe_forge_null_terminated(const char __user *, filename),
-				    utimes);
-	}
+#ifdef __SAFE_C__
+	return do_futimesat(AT_FDCWD, __utimes_forge_filename(filename), utimes);
+#else
+	return do_futimesat(AT_FDCWD, filename, utimes);
+#endif
 }
 
 SYSCALL_DEFINE2(utime, char __user *, filename, struct utimbuf __user *, times)
@@ -288,16 +384,21 @@ SYSCALL_DEFINE2(utime, char __user *, filename, struct utimbuf __user *, times)
 	struct timespec64 tv[2];
 
 	if (times) {
+#ifdef __SAFE_C__
+		if (__utimes_get_utimbuf(tv, times))
+			return -EFAULT;
+#else
 		if (get_user(tv[0].tv_sec, &times->actime) ||
 		    get_user(tv[1].tv_sec, &times->modtime))
 			return -EFAULT;
+#endif
 		tv[0].tv_nsec = 0;
 		tv[1].tv_nsec = 0;
 	}
 #ifdef __SAFE_C__
 	__unsafe {
 		return do_utimes(AT_FDCWD,
-				 __unsafe_forge_null_terminated(const char __user *, filename),
+				 __utimes_forge_filename(filename),
 				 times ? tv : 0, 0);
 	}
 #else

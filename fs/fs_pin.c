@@ -6,7 +6,7 @@
 #include "internal.h"
 #include "mount.h"
 
-static DEFINE_SPINLOCK(pin_lock);
+__unsafe static DEFINE_SPINLOCK(pin_lock);
 
 void pin_remove(struct fs_pin *pin)
 {
@@ -20,11 +20,35 @@ void pin_remove(struct fs_pin *pin)
 	spin_unlock_irq(&pin->wait.lock);
 }
 
+__unsafe static __always_inline void
+__fspin_add_lists(struct fs_pin *pin, struct vfsmount *m)
+{
+	hlist_add_head_rcu(&pin->s_list, &m->mnt_sb->s_pins);
+	hlist_add_head_rcu(&pin->m_list, &real_mount(m)->mnt_pins);
+}
+
+__unsafe static __always_inline struct fs_pin *__safec_nullable
+__fspin_first_mnt_pin(struct mount *m)
+{
+	struct hlist_node *__safec_nullable p =
+		rcu_dereference(hlist_first_rcu(&m->mnt_pins));
+
+	return p ? hlist_entry(p, struct fs_pin, m_list) : NULL;
+}
+
+__unsafe static __always_inline struct fs_pin *__safec_nullable
+__fspin_first_group_pin(struct hlist_head *head)
+{
+	struct hlist_node *__safec_nullable q =
+		rcu_dereference(hlist_first_rcu(head));
+
+	return q ? hlist_entry(q, struct fs_pin, s_list) : NULL;
+}
+
 void pin_insert(struct fs_pin *pin, struct vfsmount *m)
 {
 	spin_lock(&pin_lock);
-	hlist_add_head_rcu(&pin->s_list, &m->mnt_sb->s_pins);
-	hlist_add_head_rcu(&pin->m_list, &real_mount(m)->mnt_pins);
+	__fspin_add_lists(pin, m);
 	spin_unlock(&pin_lock);
 }
 
@@ -41,6 +65,17 @@ static int pin_kill_wake_function(struct wait_queue_entry *wait,
 	return ret;
 }
 
+__unsafe static __always_inline void
+__fspin_init_wait_entry(wait_queue_entry_t *wait)
+{
+	init_wait_func(wait, pin_kill_wake_function);
+}
+
+__unsafe static __always_inline void __fspin_set_uninterruptible(void)
+{
+	set_current_state(TASK_UNINTERRUPTIBLE);
+}
+
 void pin_kill(struct fs_pin *p)
 {
 	wait_queue_entry_t wait;
@@ -49,7 +84,7 @@ void pin_kill(struct fs_pin *p)
 		rcu_read_unlock();
 		return;
 	}
-	__unsafe { init_wait_func(&wait, pin_kill_wake_function); }
+	__fspin_init_wait_entry(&wait);
 	spin_lock_irq(&p->wait.lock);
 	if (likely(!p->done)) {
 		p->done = -1;
@@ -65,7 +100,7 @@ void pin_kill(struct fs_pin *p)
 	}
 	__add_wait_queue(&p->wait, &wait);
 	while (1) {
-		set_current_state(TASK_UNINTERRUPTIBLE);
+		__fspin_set_uninterruptible();
 		spin_unlock_irq(&p->wait.lock);
 		rcu_read_unlock();
 		schedule();
@@ -85,27 +120,27 @@ void pin_kill(struct fs_pin *p)
 void mnt_pin_kill(struct mount *m)
 {
 	while (1) {
-		struct hlist_node *p;
+		struct fs_pin *__safec_nullable pin;
 		rcu_read_lock();
-		p = rcu_dereference(hlist_first_rcu(&m->mnt_pins));
-		if (!p) {
+		pin = __fspin_first_mnt_pin(m);
+		if (!pin) {
 			rcu_read_unlock();
 			break;
 		}
-		pin_kill(hlist_entry(p, struct fs_pin, m_list));
+		pin_kill(pin);
 	}
 }
 
 void group_pin_kill(struct hlist_head *p)
 {
 	while (1) {
-		struct hlist_node *q;
+		struct fs_pin *__safec_nullable pin;
 		rcu_read_lock();
-		q = rcu_dereference(hlist_first_rcu(p));
-		if (!q) {
+		pin = __fspin_first_group_pin(p);
+		if (!pin) {
 			rcu_read_unlock();
 			break;
 		}
-		pin_kill(hlist_entry(q, struct fs_pin, s_list));
+		pin_kill(pin);
 	}
 }

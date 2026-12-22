@@ -26,3 +26,4 @@ obj-$(CONFIG_X86_FRED)		+= entry_64_fred.o entry_fred.o
 obj-$(CONFIG_IA32_EMULATION)	+= entry_64_compat.o syscall_32.o
 
 SAFEC_OWNERSHIP_common.o := y
+SAFEC_OWNERSHIP_syscall_64.o := y

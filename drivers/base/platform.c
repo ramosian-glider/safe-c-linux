@@ -55,19 +55,103 @@ __unsafe struct device platform_bus = {
 EXPORT_SYMBOL_GPL(platform_bus);
 
 #ifdef __SAFE_C__
-static inline struct resource *__bidi_indexable __safec_nullable
+__unsafe static inline struct resource *__bidi_indexable __safec_nullable
 pdev_resources(const struct platform_device *pdev)
 {
 	if (!pdev->resource)
 		return 0;
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct resource *,
-						     pdev->resource,
-						     (size_t)pdev->num_resources *
-						     sizeof(struct resource));
-	}
+	return __unsafe_forge_bidi_indexable(struct resource *,
+					     pdev->resource,
+					     (size_t)pdev->num_resources *
+					     sizeof(struct resource));
 }
 #endif
+
+__unsafe static __always_inline bool
+plat_setup_irq_trigger(struct resource *r)
+{
+	struct irq_data *irqd = irq_get_irq_data(r->start);
+
+	if (!irqd)
+		return false;
+	irqd_set_trigger_type(irqd, r->flags & IORESOURCE_BITS);
+	return true;
+}
+
+__unsafe static __always_inline int
+plat_reg_drv_at(struct platform_driver *_Unchecked const *drivers,
+		unsigned int i, unsigned int count,
+		struct module *owner, const char *mod_name)
+{
+	int err;
+#ifdef __SAFE_C__
+	struct platform_driver *_Unchecked const *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct platform_driver *_Unchecked const *,
+					      drivers, (size_t)count * sizeof(*drivers));
+	struct platform_driver *drv = arr[i];
+#else
+	struct platform_driver *drv = drivers[i];
+#endif
+
+	pr_debug("registering platform driver %ps\n", drv);
+	err = __platform_driver_register(drv, owner, mod_name);
+	if (err < 0)
+		pr_err("failed to register platform driver %ps: %d\n", drv, err);
+	return err;
+}
+
+__unsafe static __always_inline void
+plat_unreg_drv_at(struct platform_driver *_Unchecked const *drivers,
+		  unsigned int i, unsigned int count)
+{
+#ifdef __SAFE_C__
+	struct platform_driver *_Unchecked const *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct platform_driver *_Unchecked const *,
+					      drivers, (size_t)count * sizeof(*drivers));
+	pr_debug("unregistering platform driver %ps\n", arr[i]);
+	platform_driver_unregister(arr[i]);
+#else
+	pr_debug("unregistering platform driver %ps\n", drivers[i]);
+	platform_driver_unregister(drivers[i]);
+#endif
+}
+
+__unsafe static __always_inline int
+plat_err_probe_irq_idx(struct device *dev, int ret, unsigned int num)
+{
+	return dev_err_probe(dev, ret, "IRQ index %u not found\n", num);
+}
+
+__unsafe static __always_inline int
+plat_err_probe_irq_name(struct device *dev, int ret, const char *name)
+{
+	return dev_err_probe(dev, ret, "IRQ %s not found\n", name);
+}
+
+__unsafe static __always_inline bool
+plat_is_err_pdev(const struct platform_device *__safec_nullable pdev)
+{
+	return IS_ERR(pdev);
+}
+
+__unsafe static __always_inline bool
+plat_is_err_or_null_pdev(const struct platform_device *__safec_nullable pdev)
+{
+	return IS_ERR_OR_NULL(pdev);
+}
+
+__unsafe static __always_inline struct platform_device *
+plat_dev_at(struct platform_device *_Unchecked *devs, int i, int num)
+{
+#ifdef __SAFE_C__
+	struct platform_device *_Unchecked *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct platform_device *_Unchecked *,
+					      devs, (size_t)num * sizeof(*devs));
+	return arr[i];
+#else
+	return devs[i];
+#endif
+}
 
 /**
  * platform_get_resource - get a resource for a device
@@ -148,20 +232,18 @@ EXPORT_SYMBOL_GPL(platform_get_mem_or_io);
  * Return: a pointer to the remapped memory or an ERR_PTR() encoded error code
  * on failure.
  */
-void __iomem *
+__unsafe void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
 				       unsigned int index,
-				       struct resource *_Unchecked *res)
+				       struct resource *_Unchecked __safec_nullable *__safec_nullable res)
 {
 	struct resource *r;
 
 	r = platform_get_resource(pdev, IORESOURCE_MEM, index);
-	__unsafe {
-		if (res)
-			*res = __unsafe_forge_single(struct resource *, r);
-		return devm_ioremap_resource(&pdev->dev,
-					     __unsafe_forge_single(struct resource *, r));
-	}
+	if (res)
+		*res = __unsafe_forge_single(struct resource *, r);
+	return devm_ioremap_resource(&pdev->dev,
+				     __unsafe_forge_single(struct resource *, r));
 }
 EXPORT_SYMBOL_GPL(devm_platform_get_and_ioremap_resource);
 
@@ -195,17 +277,15 @@ EXPORT_SYMBOL_GPL(devm_platform_ioremap_resource);
  * Return: a pointer to the remapped memory or an ERR_PTR() encoded error code
  * on failure.
  */
-void __iomem *
+__unsafe void __iomem *
 devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 				      const char *name)
 {
 	struct resource *res;
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
-	__unsafe {
-		return devm_ioremap_resource(&pdev->dev,
-					     __unsafe_forge_single(struct resource *, res));
-	}
+	return devm_ioremap_resource(&pdev->dev,
+				     __unsafe_forge_single(struct resource *, res));
 }
 EXPORT_SYMBOL_GPL(devm_platform_ioremap_resource_byname);
 #endif /* CONFIG_HAS_IOMEM */
@@ -247,7 +327,7 @@ static const struct cpumask *get_irq_affinity(struct platform_device *dev,
  * Return: non-zero interrupt number on success, negative error number on failure.
  */
 int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
-			      const struct cpumask *_Unchecked *affinity)
+			      const struct cpumask *_Unchecked __safec_nullable *__safec_nullable affinity)
 {
 	int ret;
 #ifdef CONFIG_SPARC
@@ -271,6 +351,7 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 	}
 
 	r = platform_get_resource(dev, IORESOURCE_IRQ, num);
+	fwnode = __dev_fwnode(&dev->dev);
 	if (is_acpi_device_node(fwnode)) {
 		if (r && r->flags & IORESOURCE_DISABLED) {
 			acpi_handle __safec_nullable handle = ACPI_HANDLE_FWNODE(fwnode);
@@ -290,12 +371,8 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 	 * settings.
 	 */
 	if (r && r->flags & IORESOURCE_BITS) {
-		struct irq_data *irqd;
-
-		irqd = irq_get_irq_data(r->start);
-		if (!irqd)
+		if (!plat_setup_irq_trigger(r))
 			goto out_not_found;
-		irqd_set_trigger_type(irqd, r->flags & IORESOURCE_BITS);
 	}
 
 	if (r) {
@@ -310,14 +387,17 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 	 * the device will only expose one IRQ, and this fallback
 	 * allows a common code path across either kind of resource.
 	 */
-	if (num == 0 && is_acpi_device_node(fwnode)) {
-		struct acpi_device *__safec_nullable adev = to_acpi_device_node(fwnode);
+	if (num == 0) {
+		fwnode = __dev_fwnode(&dev->dev);
+		if (is_acpi_device_node(fwnode)) {
+			struct acpi_device *__safec_nullable adev = to_acpi_device_node(fwnode);
 
-		if (adev) {
-			ret = acpi_dev_gpio_irq_get(adev, num);
-			/* Our callers expect -ENXIO for missing IRQs. */
-			if (ret >= 0 || ret == -EPROBE_DEFER)
-				goto out;
+			if (adev) {
+				ret = acpi_dev_gpio_irq_get(adev, num);
+				/* Our callers expect -ENXIO for missing IRQs. */
+				if (ret >= 0 || ret == -EPROBE_DEFER)
+					goto out;
+			}
 		}
 	}
 
@@ -383,8 +463,7 @@ int platform_get_irq(struct platform_device *dev, unsigned int num)
 
 	ret = platform_get_irq_optional(dev, num);
 	if (ret < 0)
-		return dev_err_probe(&dev->dev, ret,
-				     "IRQ index %u not found\n", num);
+		return plat_err_probe_irq_idx(&dev->dev, ret, num);
 
 	return ret;
 }
@@ -424,15 +503,11 @@ static void platform_disable_acpi_irq(struct platform_device *pdev, int index)
 		irqresource_disabled(r, 0);
 }
 
-static void devm_platform_get_irqs_affinity_release(struct device *dev,
-						    void *res)
+__unsafe static void devm_platform_get_irqs_affinity_release(struct device *dev,
+								     void *res)
 {
 #ifdef __SAFE_C__
-	struct irq_affinity_devres *__single ptr;
-
-	__unsafe {
-		ptr = res;
-	}
+	struct irq_affinity_devres *__single ptr = res;
 #else
 	struct irq_affinity_devres *ptr = res;
 #endif
@@ -460,11 +535,11 @@ static void devm_platform_get_irqs_affinity_release(struct device *dev,
  *
  * Return: Number of vectors on success, negative error number on failure.
  */
-int devm_platform_get_irqs_affinity(struct platform_device *dev,
-				    struct irq_affinity *affd,
-				    unsigned int minvec,
-				    unsigned int maxvec,
-				    int *_Unchecked *irqs)
+__unsafe int devm_platform_get_irqs_affinity(struct platform_device *dev,
+					     struct irq_affinity *affd,
+					     unsigned int minvec,
+					     unsigned int maxvec,
+					     int *_Unchecked *irqs)
 {
 #ifdef __SAFE_C__
 	struct irq_affinity_devres *__single ptr;
@@ -505,11 +580,9 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 	if (!raw)
 		return -ENOMEM;
 
-	__unsafe {
-		ptr = __unsafe_forge_bidi_indexable(struct irq_affinity_devres *,
-						    raw, size);
-		ptr->count = nvec;
-	}
+	ptr = __unsafe_forge_bidi_indexable(struct irq_affinity_devres *,
+					    raw, size);
+	ptr->count = nvec;
 #else
 	ptr = devres_alloc(devm_platform_get_irqs_affinity_release, size,
 			   GFP_KERNEL);
@@ -534,11 +607,9 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 		ret = -ENOMEM;
 		goto err_free_devres;
 	}
-	__unsafe {
-		desc = __unsafe_forge_bidi_indexable(struct irq_affinity_desc *,
-						     desc_raw,
-						     (size_t)nvec * sizeof(*desc));
-	}
+	desc = __unsafe_forge_bidi_indexable(struct irq_affinity_desc *,
+					     desc_raw,
+					     (size_t)nvec * sizeof(*desc));
 #else
 	desc = irq_create_affinity_masks(nvec, affd);
 	if (!desc) {
@@ -557,9 +628,7 @@ int devm_platform_get_irqs_affinity(struct platform_device *dev,
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
-		devres_add(&dev->dev, ptr);
-	}
+	devres_add(&dev->dev, ptr);
 	kfree(desc_raw);
 #else
 	devres_add(&dev->dev, ptr);
@@ -577,9 +646,7 @@ err_free_desc:
 	kfree(desc);
 #endif
 err_free_devres:
-	__unsafe {
-		devres_free(ptr);
-	}
+	devres_free(ptr);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(devm_platform_get_irqs_affinity);
@@ -602,7 +669,11 @@ struct resource *platform_get_resource_byname(struct platform_device *dev,
 		return NULL;
 	for (i = 0; i < dev->num_resources; i++) {
 		struct resource *r = &res[i];
-		const char *__safec_nullable rname = r->name;
+		const char *__safec_null_terminated __safec_nullable rname;
+
+		__unsafe {
+			rname = r->name;
+		}
 
 		if (unlikely(!rname))
 			continue;
@@ -662,8 +733,7 @@ int platform_get_irq_byname(struct platform_device *dev, const char *name)
 
 	ret = __platform_get_irq_byname(dev, name);
 	if (ret < 0)
-		return dev_err_probe(&dev->dev, ret, "IRQ %s not found\n",
-				     name);
+		return plat_err_probe_irq_name(&dev->dev, ret, name);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(platform_get_irq_byname);
@@ -695,37 +765,15 @@ EXPORT_SYMBOL_GPL(platform_get_irq_byname_optional);
 int platform_add_devices(struct platform_device *_Unchecked *devs, int num)
 {
 	int i, ret = 0;
-#ifdef __SAFE_C__
-	if (num <= 0)
-		return 0;
 
-	{
-		struct platform_device *__single *__bidi_indexable devs_arr;
-
-		__unsafe {
-			devs_arr = __unsafe_forge_bidi_indexable(
-				struct platform_device *__single *,
-				devs, (size_t)num * sizeof(*devs));
-		}
-		for (i = 0; i < num; i++) {
-			ret = platform_device_register(devs_arr[i]);
-			if (ret) {
-				while (--i >= 0)
-					platform_device_unregister(devs_arr[i]);
-				break;
-			}
-		}
-	}
-#else
 	for (i = 0; i < num; i++) {
-		ret = platform_device_register(devs[i]);
+		ret = platform_device_register(plat_dev_at(devs, i, num));
 		if (ret) {
 			while (--i >= 0)
-				platform_device_unregister(devs[i]);
+				platform_device_unregister(plat_dev_at(devs, i, num));
 			break;
 		}
 	}
-#endif
 
 	return ret;
 }
@@ -740,7 +788,7 @@ struct platform_object {
  * Set up default DMA mask for platform devices if the they weren't
  * previously set by the architecture / DT.
  */
-static void setup_pdev_dma_masks(struct platform_device *pdev)
+__unsafe static void setup_pdev_dma_masks(struct platform_device *pdev)
 {
 	pdev->dev.dma_parms = &pdev->dma_parms;
 
@@ -761,12 +809,12 @@ static void setup_pdev_dma_masks(struct platform_device *pdev)
  */
 void platform_device_put(struct platform_device *__safec_nullable pdev)
 {
-	if (pdev && !IS_ERR(pdev))
+	if (pdev && !plat_is_err_pdev(pdev))
 		put_device(&pdev->dev);
 }
 EXPORT_SYMBOL_GPL(platform_device_put);
 
-static void platform_device_release(struct device *dev)
+__unsafe static void platform_device_release(struct device *dev)
 {
 	struct platform_object *pa = container_of(dev, struct platform_object,
 						  pdev.dev);
@@ -799,23 +847,20 @@ static void platform_device_release(struct device *dev)
  * required to use dedicated helpers for adding resources, platform data or
  * assigning firmware nodes.
  */
-struct platform_device *platform_device_alloc(const char *name, int id)
+__unsafe struct platform_device *platform_device_alloc(const char *name, int id)
 {
 	struct platform_object *pa;
 #ifdef __SAFE_C__
 	size_t len = strlen(name) + 1;
+	char *__bidi_indexable pname;
 
-	__unsafe {
-		char *__bidi_indexable pname;
+	pa = kzalloc(sizeof(*pa) + len, GFP_KERNEL);
+	if (!pa)
+		return __unsafe_forge_single(struct platform_device *, 0);
 
-		pa = kzalloc(sizeof(*pa) + len, GFP_KERNEL);
-		if (!pa)
-			return __unsafe_forge_single(struct platform_device *, 0);
-
-		pname = __unsafe_forge_bidi_indexable(char *, pa->name, len);
-		strscpy(pname, name, len);
-		pa->pdev.name = __unsafe_forge_null_terminated(const char *, pa->name);
-	}
+	pname = __unsafe_forge_bidi_indexable(char *, pa->name, len);
+	strscpy(pname, name, len);
+	pa->pdev.name = __unsafe_forge_null_terminated(const char *, pa->name);
 #else
 	pa = kzalloc(sizeof(*pa) + strlen(name) + 1, GFP_KERNEL);
 	if (!pa)
@@ -843,8 +888,8 @@ EXPORT_SYMBOL_GPL(platform_device_alloc);
  * associated with the resources will be freed when the platform device is
  * released.
  */
-int platform_device_add_resources(struct platform_device *pdev,
-				  const struct resource *res, unsigned int num)
+__unsafe int platform_device_add_resources(struct platform_device *pdev,
+					   const struct resource *res, unsigned int num)
 {
 	struct resource *__safec_nullable r = NULL;
 
@@ -855,9 +900,7 @@ int platform_device_add_resources(struct platform_device *pdev,
 	}
 
 	kfree(pdev->resource);
-	__unsafe {
-		pdev->resource = __unsafe_forge_single(struct resource *, r);
-	}
+	pdev->resource = __unsafe_forge_single(struct resource *, r);
 	pdev->num_resources = num;
 	return 0;
 }
@@ -873,8 +916,8 @@ EXPORT_SYMBOL_GPL(platform_device_add_resources);
  * platform_data pointer.  The memory associated with the platform data
  * will be freed when the platform device is released.
  */
-int platform_device_add_data(struct platform_device *pdev, const void *data,
-			     size_t size)
+__unsafe int platform_device_add_data(struct platform_device *pdev, const void *data,
+				      size_t size)
 {
 	void *__safec_nullable d = NULL;
 
@@ -885,9 +928,7 @@ int platform_device_add_data(struct platform_device *pdev, const void *data,
 	}
 
 	kfree(pdev->dev.platform_data);
-	__unsafe {
-		pdev->dev.platform_data = __unsafe_forge_single(void *, d);
-	}
+	pdev->dev.platform_data = __unsafe_forge_single(void *, d);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(platform_device_add_data);
@@ -923,8 +964,8 @@ EXPORT_SYMBOL_GPL(platform_device_set_of_node);
  * called for a platform device that already has a software node as its primary
  * firmware node assigned.
  */
-void platform_device_set_fwnode(struct platform_device *pdev,
-				struct fwnode_handle *fwnode)
+__unsafe void platform_device_set_fwnode(struct platform_device *pdev,
+					 struct fwnode_handle *fwnode)
 {
 	/*
 	 * If we call this function for a platform device whose primary
@@ -949,16 +990,14 @@ EXPORT_SYMBOL_GPL(platform_device_set_fwnode);
  * called for a platform device that already has a software node as its primary
  * firmware node assigned.
  */
-void platform_device_set_of_node_from_dev(struct platform_device *pdev,
-					  const struct device *dev2)
+__unsafe void platform_device_set_of_node_from_dev(struct platform_device *pdev,
+						   const struct device *dev2)
 {
 	/* See platform_device_set_fwnode(). */
 	WARN_ON(is_software_node(__dev_fwnode(&pdev->dev)));
 	device_set_of_node_from_dev(&pdev->dev, dev2);
-	__unsafe {
-		pdev->dev.fwnode = __unsafe_forge_single(struct fwnode_handle *,
-							 of_fwnode_handle(pdev->dev.of_node));
-	}
+	pdev->dev.fwnode = __unsafe_forge_single(struct fwnode_handle *,
+						 of_fwnode_handle(pdev->dev.of_node));
 }
 EXPORT_SYMBOL_GPL(platform_device_set_of_node_from_dev);
 
@@ -969,7 +1008,7 @@ EXPORT_SYMBOL_GPL(platform_device_set_of_node_from_dev);
  * This is part 2 of platform_device_register(), though may be called
  * separately _iff_ pdev was allocated by platform_device_alloc().
  */
-int platform_device_add(struct platform_device *pdev)
+__unsafe int platform_device_add(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	u32 i;
@@ -1119,7 +1158,7 @@ void platform_device_del(struct platform_device *pdev)
 {
 	u32 i;
 
-	if (!IS_ERR_OR_NULL(pdev)) {
+	if (!plat_is_err_or_null_pdev(pdev)) {
 		device_del(&pdev->dev);
 
 		if (pdev->id_auto) {
@@ -1190,7 +1229,7 @@ EXPORT_SYMBOL_GPL(platform_device_unregister);
  *
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
-struct platform_device *platform_device_register_full(const struct platform_device_info *pdevinfo)
+__unsafe struct platform_device *platform_device_register_full(const struct platform_device_info *pdevinfo)
 {
 	int ret;
 	struct platform_device *pdev;
@@ -1200,25 +1239,19 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 	 * accept or create two.
 	 */
 #ifdef __SAFE_C__
-	__unsafe {
-		if ((pdevinfo->swnode && pdevinfo->properties) ||
-		    (pdevinfo->swnode && is_software_node(pdevinfo->fwnode)) ||
-		    (pdevinfo->properties && is_software_node(pdevinfo->fwnode)))
-			return __unsafe_forge_single(struct platform_device *,
-						     ERR_PTR(-EINVAL));
-	}
+	if ((pdevinfo->swnode && pdevinfo->properties) ||
+	    (pdevinfo->swnode && is_software_node(pdevinfo->fwnode)) ||
+	    (pdevinfo->properties && is_software_node(pdevinfo->fwnode)))
+		return __unsafe_forge_single(struct platform_device *,
+					     ERR_PTR(-EINVAL));
 
 	pdev = platform_device_alloc(pdevinfo->name, pdevinfo->id);
 	if (!pdev)
-		__unsafe {
-			return __unsafe_forge_single(struct platform_device *,
-						     ERR_PTR(-ENOMEM));
-		}
+		return __unsafe_forge_single(struct platform_device *,
+					     ERR_PTR(-ENOMEM));
 
-	__unsafe {
-		pdev->dev.parent = pdevinfo->parent;
-		device_set_node(&pdev->dev, fwnode_handle_get(pdevinfo->fwnode));
-	}
+	pdev->dev.parent = pdevinfo->parent;
+	device_set_node(&pdev->dev, fwnode_handle_get(pdevinfo->fwnode));
 #else
 	if ((pdevinfo->swnode && pdevinfo->properties) ||
 	    (pdevinfo->swnode && is_software_node(pdevinfo->fwnode)) ||
@@ -1253,10 +1286,8 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 		if (ret)
 			goto err;
 	} else if (pdevinfo->properties) {
-		__unsafe {
-			ret = device_create_managed_software_node(&pdev->dev,
-								  pdevinfo->properties, NULL);
-		}
+		ret = device_create_managed_software_node(&pdev->dev,
+							  pdevinfo->properties, NULL);
 		if (ret)
 			goto err;
 	}
@@ -1266,10 +1297,8 @@ struct platform_device *platform_device_register_full(const struct platform_devi
 err:
 		ACPI_COMPANION_SET(&pdev->dev, NULL);
 		platform_device_put(pdev);
-		__unsafe {
-			return __unsafe_forge_single(struct platform_device *,
-						     ERR_PTR(ret));
-		}
+		return __unsafe_forge_single(struct platform_device *,
+					     ERR_PTR(ret));
 	}
 
 	return pdev;
@@ -1282,8 +1311,8 @@ EXPORT_SYMBOL_GPL(platform_device_register_full);
  * @owner: owning module/driver
  * @mod_name: module name string
  */
-int __platform_driver_register(struct platform_driver *drv, struct module *owner,
-			       const char *mod_name)
+__unsafe int __platform_driver_register(struct platform_driver *drv, struct module *owner,
+					const char *mod_name)
 {
 	drv->driver.owner = owner;
 	drv->driver.bus = &platform_bus_type;
@@ -1308,17 +1337,28 @@ static int platform_probe_fail(struct platform_device *pdev)
 	return -ENXIO;
 }
 
-static int is_bound_to_driver(struct device *dev, void *driver)
+__unsafe static int is_bound_to_driver(struct device *dev, void *driver)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return dev->driver == driver;
-	}
+	return dev->driver == driver;
 #else
 	if (dev->driver == driver)
 		return 1;
 	return 0;
 #endif
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated
+plat_drv_name(struct device_driver *drv)
+{
+	return drv->name;
+}
+
+__unsafe static __always_inline int
+plat_any_bound_to_driver(struct device_driver *drv)
+{
+	return bus_for_each_dev(&platform_bus_type, NULL, drv,
+				is_bound_to_driver);
 }
 
 /**
@@ -1351,7 +1391,7 @@ int __init_or_module __platform_driver_probe(struct platform_driver *drv,
 
 	if (drv->driver.probe_type == PROBE_PREFER_ASYNCHRONOUS) {
 		pr_err("%s: drivers registered with %s can not be probed asynchronously\n",
-		       drv->driver.name, (const char *__null_terminated)__func__);
+		       plat_drv_name(&drv->driver), (const char *__null_terminated)__func__);
 		return -EINVAL;
 	}
 
@@ -1383,25 +1423,10 @@ int __init_or_module __platform_driver_probe(struct platform_driver *drv,
 	/* Walk all platform devices and see if any actually bound to this driver.
 	 * If not, return an error as the device should have done so by now.
 	 */
-#ifdef __SAFE_C__
-	{
-		int found;
-
-		__unsafe {
-			found = bus_for_each_dev(&platform_bus_type, NULL,
-						 &drv->driver, is_bound_to_driver);
-		}
-		if (!found) {
-			retval = -ENODEV;
-			platform_driver_unregister(drv);
-		}
-	}
-#else
-	if (!bus_for_each_dev(&platform_bus_type, NULL, &drv->driver, is_bound_to_driver)) {
+	if (!plat_any_bound_to_driver(&drv->driver)) {
 		retval = -ENODEV;
 		platform_driver_unregister(drv);
 	}
-#endif
 
 	return retval;
 }
@@ -1423,7 +1448,7 @@ EXPORT_SYMBOL_GPL(__platform_driver_probe);
  *
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
-struct platform_device * __init_or_module
+__unsafe struct platform_device * __init_or_module
 __platform_create_bundle(struct platform_driver *driver,
 			 int (*probe)(struct platform_device *),
 			 struct resource *res, unsigned int n_res,
@@ -1461,10 +1486,8 @@ err_pdev_del:
 err_pdev_put:
 	platform_device_put(pdev);
 err_out:
-	__unsafe {
-		return __unsafe_forge_single(struct platform_device *,
-					     ERR_PTR(error));
-	}
+	return __unsafe_forge_single(struct platform_device *,
+				     ERR_PTR(error));
 }
 EXPORT_SYMBOL_GPL(__platform_create_bundle);
 
@@ -1487,55 +1510,18 @@ int __platform_register_drivers(struct platform_driver *_Unchecked const *driver
 {
 	unsigned int i;
 	int err;
-#ifdef __SAFE_C__
-	struct platform_driver *__single const *__bidi_indexable drvs;
 
-	if (!count)
-		return 0;
-
-	__unsafe {
-		drvs = __unsafe_forge_bidi_indexable(
-			struct platform_driver *__single const *,
-			drivers, (size_t)count * sizeof(*drivers));
-	}
 	for (i = 0; i < count; i++) {
-		pr_debug("registering platform driver %ps\n", drvs[i]);
-
-		err = __platform_driver_register(drvs[i], owner, mod_name);
-		if (err < 0) {
-			pr_err("failed to register platform driver %ps: %d\n",
-			       drvs[i], err);
+		err = plat_reg_drv_at(drivers, i, count, owner, mod_name);
+		if (err < 0)
 			goto error;
-		}
 	}
 
 	return 0;
 
 error:
-	while (i--) {
-		pr_debug("unregistering platform driver %ps\n", drvs[i]);
-		platform_driver_unregister(drvs[i]);
-	}
-#else
-	for (i = 0; i < count; i++) {
-		pr_debug("registering platform driver %ps\n", drivers[i]);
-
-		err = __platform_driver_register(drivers[i], owner, mod_name);
-		if (err < 0) {
-			pr_err("failed to register platform driver %ps: %d\n",
-			       drivers[i], err);
-			goto error;
-		}
-	}
-
-	return 0;
-
-error:
-	while (i--) {
-		pr_debug("unregistering platform driver %ps\n", drivers[i]);
-		platform_driver_unregister(drivers[i]);
-	}
-#endif
+	while (i--)
+		plat_unreg_drv_at(drivers, i, count);
 
 	return err;
 }
@@ -1553,43 +1539,24 @@ EXPORT_SYMBOL_GPL(__platform_register_drivers);
 void platform_unregister_drivers(struct platform_driver *_Unchecked const *drivers,
 				 unsigned int count)
 {
-#ifdef __SAFE_C__
-	struct platform_driver *__single const *__bidi_indexable drvs;
+	unsigned int total = count;
 
-	if (!count)
-		return;
-
-	__unsafe {
-		drvs = __unsafe_forge_bidi_indexable(
-			struct platform_driver *__single const *,
-			drivers, (size_t)count * sizeof(*drivers));
-	}
-	while (count--) {
-		pr_debug("unregistering platform driver %ps\n", drvs[count]);
-		platform_driver_unregister(drvs[count]);
-	}
-#else
-	while (count--) {
-		pr_debug("unregistering platform driver %ps\n", drivers[count]);
-		platform_driver_unregister(drivers[count]);
-	}
-#endif
+	while (count--)
+		plat_unreg_drv_at(drivers, count, total);
 }
 EXPORT_SYMBOL_GPL(platform_unregister_drivers);
 
-static const struct platform_device_id *__safec_nullable
+__unsafe static const struct platform_device_id *__safec_nullable
 platform_match_id(const struct platform_device_id *id, struct platform_device *pdev)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		while (id->name[0]) {
-			if (strcmp(pdev->name, id->name) == 0) {
-				pdev->id_entry = id;
-				return id;
-			}
-			id = __unsafe_forge_single(const struct platform_device_id *,
-						   (unsigned long)id + sizeof(*id));
+	while (id->name[0]) {
+		if (strcmp(pdev->name, id->name) == 0) {
+			pdev->id_entry = id;
+			return id;
 		}
+		id = __unsafe_forge_single(const struct platform_device_id *,
+					   (unsigned long)id + sizeof(*id));
 	}
 #else
 	while (id->name[0]) {
@@ -1753,8 +1720,8 @@ int platform_pm_restore(struct device *dev)
  * (b) sysfs attribute lets new-style coldplug recover from hotplug events
  *     mishandled before system is fully running:  "modprobe $(cat modalias)"
  */
-static ssize_t modalias_show(struct device *dev,
-			     struct device_attribute *attr, char *buf)
+__unsafe static ssize_t modalias_show(struct device *dev,
+				      struct device_attribute *attr, char *buf)
 {
 	struct platform_device *pdev = to_platform_device(dev);
 	int len;
@@ -1771,8 +1738,8 @@ static ssize_t modalias_show(struct device *dev,
 }
 __unsafe static DEVICE_ATTR_RO(modalias);
 
-static ssize_t numa_node_show(struct device *dev,
-			      struct device_attribute *attr, char *buf)
+__unsafe static ssize_t numa_node_show(struct device *dev,
+				       struct device_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", dev_to_node(dev));
 }
@@ -1789,8 +1756,8 @@ static const struct {
 	}
 };
 
-static umode_t platform_dev_attrs_visible(struct kobject *kobj,
-					  struct attribute *a, int n)
+__unsafe static umode_t platform_dev_attrs_visible(struct kobject *kobj,
+						   struct attribute *a, int n)
 {
 	struct device *dev = container_of(kobj, typeof(*dev), kobj);
 
@@ -1853,7 +1820,7 @@ __ATTRIBUTE_GROUPS(platform_dev);
  * and compare it against the name of the driver. Return whether they match
  * or not.
  */
-static int platform_match(struct device *dev, const struct device_driver *drv)
+__unsafe static int platform_match(struct device *dev, const struct device_driver *drv)
 {
 	struct platform_device *pdev = to_platform_device(dev);
 	struct platform_driver *pdrv = to_platform_driver(drv);
@@ -1880,7 +1847,7 @@ static int platform_match(struct device *dev, const struct device_driver *drv)
 	return (strcmp(pdev->name, drv->name) == 0);
 }
 
-static int platform_uevent(const struct device *dev, struct kobj_uevent_env *env)
+__unsafe static int platform_uevent(const struct device *dev, struct kobj_uevent_env *env)
 {
 	const struct platform_device *pdev = to_platform_device(dev);
 	int rc;
@@ -1898,7 +1865,7 @@ static int platform_uevent(const struct device *dev, struct kobj_uevent_env *env
 	return 0;
 }
 
-static int platform_probe(struct device *_dev)
+__unsafe static int platform_probe(struct device *_dev)
 {
 	struct platform_driver *drv = to_platform_driver(_dev->driver);
 	struct platform_device *dev = to_platform_device(_dev);
@@ -1937,7 +1904,7 @@ out:
 	return ret;
 }
 
-static void platform_remove(struct device *_dev)
+__unsafe static void platform_remove(struct device *_dev)
 {
 	struct platform_driver *drv = to_platform_driver(_dev->driver);
 	struct platform_device *dev = to_platform_device(_dev);
@@ -1946,7 +1913,7 @@ static void platform_remove(struct device *_dev)
 		drv->remove(dev);
 }
 
-static void platform_shutdown(struct device *_dev)
+__unsafe static void platform_shutdown(struct device *_dev)
 {
 	struct platform_device *dev = to_platform_device(_dev);
 	struct platform_driver *drv;
@@ -1959,20 +1926,18 @@ static void platform_shutdown(struct device *_dev)
 		drv->shutdown(dev);
 }
 
-static int platform_dma_configure(struct device *dev)
+__unsafe static int platform_dma_configure(struct device *dev)
 {
 	struct device_driver *drv = READ_ONCE(dev->driver);
 	struct fwnode_handle *fwnode = dev_fwnode(dev);
 	enum dev_dma_attr attr;
 	int ret = 0;
 
-	__unsafe {
-		if (is_of_node(fwnode)) {
-			ret = of_dma_configure(dev, to_of_node(fwnode), true);
-		} else if (is_acpi_device_node(fwnode)) {
-			attr = acpi_get_dma_attr(to_acpi_device_node(fwnode));
-			ret = acpi_dma_configure(dev, attr);
-		}
+	if (is_of_node(fwnode)) {
+		ret = of_dma_configure(dev, to_of_node(fwnode), true);
+	} else if (is_acpi_device_node(fwnode)) {
+		attr = acpi_get_dma_attr(to_acpi_device_node(fwnode));
+		ret = acpi_dma_configure(dev, attr);
 	}
 	/* @dev->driver may not be valid when we're called from the IOMMU layer */
 	if (ret || !drv || to_platform_driver(drv)->driver_managed_dma)
@@ -1985,7 +1950,7 @@ static int platform_dma_configure(struct device *dev)
 	return ret;
 }
 
-static void platform_dma_cleanup(struct device *dev)
+__unsafe static void platform_dma_cleanup(struct device *dev)
 {
 	struct platform_driver *drv = to_platform_driver(dev->driver);
 
@@ -2013,11 +1978,9 @@ const struct bus_type platform_bus_type = {
 };
 EXPORT_SYMBOL_GPL(platform_bus_type);
 
-static inline int __platform_match(struct device *dev, const void *drv)
+__unsafe static inline int __platform_match(struct device *dev, const void *drv)
 {
-	__unsafe {
-		return platform_match(dev, (struct device_driver *)drv);
-	}
+	return platform_match(dev, (struct device_driver *)drv);
 }
 
 /**
@@ -2026,8 +1989,8 @@ static inline int __platform_match(struct device *dev, const void *drv)
  * @start: The device to start the search from.
  * @drv: The device driver to look for.
  */
-struct device *platform_find_device_by_driver(struct device *start,
-					      const struct device_driver *drv)
+__unsafe struct device *platform_find_device_by_driver(struct device *start,
+							   const struct device_driver *drv)
 {
 	return bus_find_device(&platform_bus_type, start, drv,
 			       __platform_match);

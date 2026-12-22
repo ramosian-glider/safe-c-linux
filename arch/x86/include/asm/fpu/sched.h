@@ -31,7 +31,7 @@ extern void fpu_flush_thread(void);
  * The FPU context is only stored/restored for a user task and
  * PF_KTHREAD is used to distinguish between kernel and user threads.
  */
-static inline void switch_fpu(struct task_struct *old, int cpu)
+__unsafe static inline void switch_fpu(struct task_struct *old, int cpu)
 {
 	if (!test_tsk_thread_flag(old, TIF_NEED_FPU_LOAD) &&
 	    !(old->flags & (PF_KTHREAD | PF_USER_WORKER))) {

@@ -20,7 +20,7 @@
 
 #ifdef __KERNEL__
 #include <linux/spinlock.h>		/* spinlock_t */
-extern spinlock_t rtc_lock;		/* serialize CMOS RAM access */
+__unsafe extern spinlock_t rtc_lock;		/* serialize CMOS RAM access */
 
 /* Some RTCs extend the mc146818 register set to support alarms of more
  * than 24 hours in the future; or dates that include a century code.
@@ -129,8 +129,8 @@ bool mc146818_does_rtc_work(void);
 int mc146818_get_time(struct rtc_time *time, int timeout);
 int mc146818_set_time(struct rtc_time *time);
 
-bool mc146818_avoid_UIP(void (*callback)(unsigned char seconds, void *param),
+bool mc146818_avoid_UIP(void (*__safec_nullable callback)(unsigned char seconds, void *__safec_nullable param),
 			int timeout,
-			void *param);
+			void *__safec_nullable param);
 
 #endif /* _MC146818RTC_H */

@@ -35,3 +35,4 @@ obj-$(CONFIG_USERIO)		+= userio.o
 SAFEC_OWNERSHIP_libps2.o := y
 SAFEC_OWNERSHIP_serio.o := y
 SAFEC_OWNERSHIP_serport.o := y
+SAFEC_OWNERSHIP_i8042.o := y

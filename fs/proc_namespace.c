@@ -18,25 +18,28 @@
 #include "pnode.h"
 #include "internal.h"
 
-static __poll_t mounts_poll(struct file *file, poll_table *wait)
+__unsafe static __always_inline struct seq_file *
+proc_ns_file_seq(const struct file *file)
 {
-#ifdef __SAFE_C__
-	struct seq_file *__single m;
-	struct proc_mounts *__single p;
+	return file->private_data;
+}
 
-	__unsafe {
-		m = file->private_data;
-		p = m->private;
-	}
-#else
-	struct seq_file *m = file->private_data;
-	struct proc_mounts *p = m->private;
-#endif
+__unsafe static __always_inline struct proc_mounts *
+proc_ns_seq_priv(const struct seq_file *m)
+{
+	return m->private;
+}
+
+__unsafe static __always_inline __poll_t
+proc_ns_mounts_poll_step(struct file *file, poll_table *wait)
+{
+	struct seq_file *__single m = file->private_data;
+	struct proc_mounts *__single p = m->private;
 	struct mnt_namespace *ns = p->ns;
 	__poll_t res = EPOLLIN | EPOLLRDNORM;
 	int event;
 
-	poll_wait(file, &p->ns->poll, wait);
+	poll_wait(file, &ns->poll, wait);
 
 	event = READ_ONCE(ns->event);
 	if (m->poll_event != event) {
@@ -47,9 +50,14 @@ static __poll_t mounts_poll(struct file *file, poll_table *wait)
 	return res;
 }
 
+static __poll_t mounts_poll(struct file *file, poll_table *wait)
+{
+	return proc_ns_mounts_poll_step(file, wait);
+}
+
 struct proc_fs_opts {
 	int flag;
-	const char *str;
+	const char *_Static __safec_nullable str;
 };
 
 static int show_sb_opts(struct seq_file *m, struct super_block *sb)
@@ -64,8 +72,10 @@ static int show_sb_opts(struct seq_file *m, struct super_block *sb)
 	const struct proc_fs_opts *fs_infop;
 
 	for (fs_infop = fs_opts; fs_infop->flag; fs_infop++) {
-		if (sb->s_flags & fs_infop->flag)
-			seq_puts(m, fs_infop->str);
+		const char *_Static __safec_nullable str = fs_infop->str;
+
+		if ((sb->s_flags & fs_infop->flag) && str)
+			seq_puts(m, str);
 	}
 
 	return security_sb_show_options(m, sb);
@@ -86,8 +96,10 @@ static void show_vfsmnt_opts(struct seq_file *m, struct vfsmount *mnt)
 	const struct proc_fs_opts *fs_infop;
 
 	for (fs_infop = mnt_opts; fs_infop->flag; fs_infop++) {
-		if (mnt->mnt_flags & fs_infop->flag)
-			seq_puts(m, fs_infop->str);
+		const char *_Static __safec_nullable str = fs_infop->str;
+
+		if ((mnt->mnt_flags & fs_infop->flag) && str)
+			seq_puts(m, str);
 	}
 
 	if (is_idmapped_mnt(mnt))
@@ -99,40 +111,199 @@ static inline void mangle(struct seq_file *m, const char *s)
 	seq_escape(m, s, " \t\n\\#");
 }
 
+__unsafe static __always_inline const char *
+proc_ns_sb_type_name(const struct super_block *sb)
+{
+	return sb->s_type->name;
+}
+
+__unsafe static __always_inline const char *__safec_nullable
+proc_ns_sb_subtype(const struct super_block *sb)
+{
+	return sb->s_subtype;
+}
+
+__unsafe static __always_inline struct mount *
+proc_ns_real_mount(struct vfsmount *mnt)
+{
+	return real_mount(mnt);
+}
+
+__unsafe static __always_inline struct dentry *
+proc_ns_mnt_root(const struct vfsmount *mnt)
+{
+	return mnt->mnt_root;
+}
+
+__unsafe static __always_inline struct super_block *
+proc_ns_mnt_sb(const struct vfsmount *mnt)
+{
+	return mnt->mnt_sb;
+}
+
+static __always_inline struct super_block *
+proc_ns_dentry_sb(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_sb; }
+}
+
+__unsafe static __always_inline int
+proc_ns_show_devname(struct seq_file *m, struct super_block *sb,
+		     struct dentry *dentry, struct mount *r)
+{
+	if (sb->s_op->show_devname)
+		return sb->s_op->show_devname(m, dentry);
+	mangle(m, r->mnt_devname);
+	return 0;
+}
+
+__unsafe static __always_inline int
+proc_ns_seq_path_root(struct seq_file *m, struct vfsmount *mnt)
+{
+	struct proc_mounts *__single p = m->private;
+	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
+
+	return seq_path_root(m, &mnt_path, &p->root, " \t\n\\");
+}
+
+__unsafe static __always_inline int
+proc_ns_show_options(struct seq_file *m, struct super_block *sb,
+		     struct dentry *dentry)
+{
+	if (sb->s_op->show_options)
+		return sb->s_op->show_options(m, dentry);
+	return 0;
+}
+
+__unsafe static __always_inline int
+proc_ns_show_stats(struct seq_file *m, struct super_block *sb,
+		   struct dentry *dentry)
+{
+	if (sb->s_op->show_stats) {
+		seq_putc(m, ' ');
+		return sb->s_op->show_stats(m, dentry);
+	}
+	return 0;
+}
+
+__unsafe static __always_inline void
+proc_ns_print_mountinfo_ids(struct seq_file *m, struct mount *r,
+			    struct super_block *sb)
+{
+	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
+		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
+}
+
+__unsafe static __always_inline void
+proc_ns_print_shared_master(struct seq_file *m, struct mount *r)
+{
+	struct proc_mounts *__single p = m->private;
+	struct mount *__safec_nullable mnt_master;
+
+	if (IS_MNT_SHARED(r))
+		seq_printf(m, " shared:%i", r->mnt_group_id);
+	mnt_master = r->mnt_master;
+	if (mnt_master) {
+		int master = mnt_master->mnt_group_id;
+		int dom = get_dominating_id(r, &p->root);
+
+		seq_printf(m, " master:%i", master);
+		if (dom && dom != master)
+			seq_printf(m, " propagate_from:%i", dom);
+	}
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+proc_ns_get_proc_task(const struct inode *inode)
+{
+	return get_proc_task(inode);
+}
+
+struct proc_ns_grab_result {
+	struct mnt_namespace *_Unchecked __safec_nullable ns;
+	struct path root;
+};
+
+__unsafe static __always_inline int
+proc_ns_grab_task_ns_root(struct task_struct *task,
+			  struct proc_ns_grab_result *res)
+{
+	struct nsproxy *__safec_nullable nsp;
+	struct mnt_namespace *__safec_nullable ns;
+
+	task_lock(task);
+	nsp = task->nsproxy;
+	if (!nsp || !nsp->mnt_ns) {
+		task_unlock(task);
+		put_task_struct(task);
+		return -EINVAL;
+	}
+	ns = nsp->mnt_ns;
+	get_mnt_ns(ns);
+	if (!task->real_fs) {
+		task_unlock(task);
+		put_task_struct(task);
+		put_mnt_ns(ns);
+		return -ENOENT;
+	}
+	get_fs_root(task->real_fs, &res->root);
+	task_unlock(task);
+	put_task_struct(task);
+	res->ns = ns;
+	return 0;
+}
+
+static __always_inline void
+proc_ns_release_grab(struct proc_ns_grab_result *res)
+{
+	path_put(&res->root);
+	__unsafe { put_mnt_ns(res->ns); }
+}
+
+__unsafe static __always_inline void
+proc_ns_attach_mounts(struct file *file, const struct proc_ns_grab_result *res,
+		      int (*show)(struct seq_file *, struct vfsmount *))
+{
+	struct seq_file *__single m = file->private_data;
+	struct proc_mounts *__single p = m->private;
+
+	m->poll_event = res->ns->event;
+	p->ns = res->ns;
+	p->root = res->root;
+	p->show = show;
+}
+
+static __always_inline void
+proc_ns_release_mounts(struct proc_mounts *p)
+{
+	path_put(&p->root);
+	__unsafe { put_mnt_ns(p->ns); }
+}
+
 static void show_type(struct seq_file *m, struct super_block *sb)
 {
-	mangle(m, sb->s_type->name);
-	if (sb->s_subtype) {
+	const char *__safec_nullable subtype = proc_ns_sb_subtype(sb);
+
+	mangle(m, proc_ns_sb_type_name(sb));
+	if (subtype) {
 		seq_putc(m, '.');
-		mangle(m, sb->s_subtype);
+		mangle(m, subtype);
 	}
 }
 
 static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 {
-#ifdef __SAFE_C__
-	struct proc_mounts *__single p;
-
-	__unsafe { p = m->private; }
-#else
-	struct proc_mounts *p = m->private;
-#endif
-	struct mount *r = real_mount(mnt);
-	struct dentry *dentry = mnt->mnt_root;
-	struct path mnt_path = { .dentry = dentry, .mnt = mnt };
-	struct super_block *sb = dentry->d_sb;
+	struct mount *r = proc_ns_real_mount(mnt);
+	struct dentry *dentry = proc_ns_mnt_root(mnt);
+	struct super_block *sb = proc_ns_dentry_sb(dentry);
 	int err;
 
-	if (sb->s_op->show_devname) {
-		err = sb->s_op->show_devname(m, dentry);
-		if (err)
-			goto out;
-	} else {
-		mangle(m, r->mnt_devname);
-	}
+	err = proc_ns_show_devname(m, sb, dentry, r);
+	if (err)
+		goto out;
 	seq_putc(m, ' ');
 	/* mountpoints outside of chroot jail will give SEQ_SKIP on this */
-	err = seq_path_root(m, &mnt_path, &p->root, " \t\n\\");
+	err = proc_ns_seq_path_root(m, mnt);
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
@@ -142,8 +313,7 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 	if (err)
 		goto out;
 	show_vfsmnt_opts(m, mnt);
-	if (sb->s_op->show_options)
-		err = sb->s_op->show_options(m, dentry);
+	err = proc_ns_show_options(m, sb, dentry);
 	seq_puts(m, " 0 0\n");
 out:
 	return err;
@@ -151,27 +321,19 @@ out:
 
 static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 {
-#ifdef __SAFE_C__
-	struct proc_mounts *__single p;
-
-	__unsafe { p = m->private; }
-#else
-	struct proc_mounts *p = m->private;
-#endif
-	struct mount *r = real_mount(mnt);
-	struct super_block *sb = mnt->mnt_sb;
-	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
+	struct mount *r = proc_ns_real_mount(mnt);
+	struct dentry *dentry = proc_ns_mnt_root(mnt);
+	struct super_block *sb = proc_ns_mnt_sb(mnt);
 	int err;
 
-	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
-		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
-	err = show_path(m, mnt->mnt_root);
+	proc_ns_print_mountinfo_ids(m, r, sb);
+	err = show_path(m, dentry);
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
 
 	/* mountpoints outside of chroot jail will give SEQ_SKIP on this */
-	err = seq_path_root(m, &mnt_path, &p->root, " \t\n\\");
+	err = proc_ns_seq_path_root(m, mnt);
 	if (err)
 		goto out;
 
@@ -179,19 +341,7 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	show_vfsmnt_opts(m, mnt);
 
 	/* Tagged fields ("foo:X" or "bar") */
-	if (IS_MNT_SHARED(r))
-		seq_printf(m, " shared:%i", r->mnt_group_id);
-	{
-		struct mount *__safec_nullable mnt_master = r->mnt_master;
-
-		if (mnt_master) {
-			int master = mnt_master->mnt_group_id;
-			int dom = get_dominating_id(r, &p->root);
-			seq_printf(m, " master:%i", master);
-			if (dom && dom != master)
-				seq_printf(m, " propagate_from:%i", dom);
-		}
-	}
+	proc_ns_print_shared_master(m, r);
 	if (IS_MNT_UNBINDABLE(r))
 		seq_puts(m, " unbindable");
 
@@ -199,19 +349,14 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	seq_puts(m, " - ");
 	show_type(m, sb);
 	seq_putc(m, ' ');
-	if (sb->s_op->show_devname) {
-		err = sb->s_op->show_devname(m, mnt->mnt_root);
-		if (err)
-			goto out;
-	} else {
-		mangle(m, r->mnt_devname);
-	}
+	err = proc_ns_show_devname(m, sb, dentry, r);
+	if (err)
+		goto out;
 	seq_puts(m, sb_rdonly(sb) ? " ro" : " rw");
 	err = show_sb_opts(m, sb);
 	if (err)
 		goto out;
-	if (sb->s_op->show_options)
-		err = sb->s_op->show_options(m, mnt->mnt_root);
+	err = proc_ns_show_options(m, sb, dentry);
 	seq_putc(m, '\n');
 out:
 	return err;
@@ -219,33 +364,21 @@ out:
 
 static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 {
-#ifdef __SAFE_C__
-	struct proc_mounts *__single p;
-
-	__unsafe { p = m->private; }
-#else
-	struct proc_mounts *p = m->private;
-#endif
-	struct mount *r = real_mount(mnt);
-	struct dentry *dentry = mnt->mnt_root;
-	struct path mnt_path = { .dentry = dentry, .mnt = mnt };
-	struct super_block *sb = dentry->d_sb;
+	struct mount *r = proc_ns_real_mount(mnt);
+	struct dentry *dentry = proc_ns_mnt_root(mnt);
+	struct super_block *sb = proc_ns_dentry_sb(dentry);
 	int err;
 
 	/* device */
 	seq_puts(m, "device ");
-	if (sb->s_op->show_devname) {
-		err = sb->s_op->show_devname(m, dentry);
-		if (err)
-			goto out;
-	} else {
-		mangle(m, r->mnt_devname);
-	}
+	err = proc_ns_show_devname(m, sb, dentry, r);
+	if (err)
+		goto out;
 
 	/* mount point */
 	seq_puts(m, " mounted on ");
 	/* mountpoints outside of chroot jail will give SEQ_SKIP on this */
-	err = seq_path_root(m, &mnt_path, &p->root, " \t\n\\");
+	err = proc_ns_seq_path_root(m, mnt);
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
@@ -255,10 +388,7 @@ static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 	show_type(m, sb);
 
 	/* optional statistics */
-	if (sb->s_op->show_stats) {
-		seq_putc(m, ' ');
-		err = sb->s_op->show_stats(m, dentry);
-	}
+	err = proc_ns_show_stats(m, sb, dentry);
 
 	seq_putc(m, '\n');
 out:
@@ -268,76 +398,33 @@ out:
 static int mounts_open_common(struct inode *inode, struct file *file,
 			      int (*show)(struct seq_file *, struct vfsmount *))
 {
-	struct task_struct *task = get_proc_task(inode);
-	struct nsproxy *nsp;
-	struct mnt_namespace *ns = NULL;
-	struct path root;
-	struct proc_mounts *__single p;
-	struct seq_file *__single m;
-	int ret = -EINVAL;
+	struct task_struct *__safec_nullable task = proc_ns_get_proc_task(inode);
+	struct proc_ns_grab_result res = {};
+	int ret;
 
 	if (!task)
-		goto err;
+		return -EINVAL;
 
-	task_lock(task);
-	nsp = task->nsproxy;
-	if (!nsp || !nsp->mnt_ns) {
-		task_unlock(task);
-		put_task_struct(task);
-		goto err;
-	}
-	ns = nsp->mnt_ns;
-	get_mnt_ns(ns);
-	if (!task->real_fs) {
-		task_unlock(task);
-		put_task_struct(task);
-		ret = -ENOENT;
-		goto err_put_ns;
-	}
-	get_fs_root(task->real_fs, &root);
-	task_unlock(task);
-	put_task_struct(task);
+	ret = proc_ns_grab_task_ns_root(task, &res);
+	if (ret)
+		return ret;
 
 	ret = seq_open_private(file, &mounts_op, sizeof(struct proc_mounts));
-	if (ret)
-		goto err_put_path;
-
-	__unsafe {
-		m = file->private_data;
-		m->poll_event = ns->event;
-
-		p = m->private;
+	if (ret) {
+		proc_ns_release_grab(&res);
+		return ret;
 	}
-	p->ns = ns;
-	p->root = root;
-	p->show = show;
 
+	proc_ns_attach_mounts(file, &res, show);
 	return 0;
-
- err_put_path:
-	path_put(&root);
- err_put_ns:
-	put_mnt_ns(ns);
- err:
-	return ret;
 }
 
 static int mounts_release(struct inode *inode, struct file *file)
 {
-#ifdef __SAFE_C__
-	struct seq_file *__single m;
-	struct proc_mounts *__single p;
+	struct seq_file *m = proc_ns_file_seq(file);
+	struct proc_mounts *p = proc_ns_seq_priv(m);
 
-	__unsafe {
-		m = file->private_data;
-		p = m->private;
-	}
-#else
-	struct seq_file *m = file->private_data;
-	struct proc_mounts *p = m->private;
-#endif
-	path_put(&p->root);
-	put_mnt_ns(p->ns);
+	proc_ns_release_mounts(p);
 	return seq_release_private(inode, file);
 }
 

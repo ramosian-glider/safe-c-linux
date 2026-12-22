@@ -60,7 +60,15 @@ int iterate_fd(struct files_struct *, unsigned,
 extern int close_fd(unsigned int fd);
 extern struct file *__safec_nullable file_close_fd(unsigned int fd);
 
-extern struct kmem_cache *__safec_nullable files_cachep __unsafe;
+#ifdef __SAFE_C__
+struct safec_files_cachep_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe extern struct safec_files_cachep_box __safec_files_cachep_box;
+#define files_cachep (__safec_files_cachep_box.ptr)
+#else
+extern struct kmem_cache *__safec_nullable files_cachep;
+#endif
 
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy

@@ -52,6 +52,9 @@ __unsafe static struct mutex fwnode_link_lock = {
 __unsafe static DEFINE_MUTEX(fwnode_link_lock);
 #endif
 static bool fw_devlink_is_permissive(void);
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fw_devlink_link_to_consumers(struct device *dev);
 __unsafe static bool fw_devlink_drv_reg_done;
 __unsafe static bool fw_devlink_best_effort;
@@ -83,6 +86,9 @@ static struct workqueue_struct *__safec_nullable device_link_wq;
  * Attempts to create duplicate links between the same pair of fwnode handles
  * are ignored and there is no reference counting.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __fwnode_link_add(struct fwnode_handle *con,
 			     struct fwnode_handle *sup, u8 flags)
 {
@@ -115,9 +121,13 @@ static int __fwnode_link_add(struct fwnode_handle *con,
 int fwnode_link_add(struct fwnode_handle *con, struct fwnode_handle *sup,
 		    u8 flags)
 {
-	guard(mutex)(&fwnode_link_lock);
+	int ret;
 
-	return __fwnode_link_add(con, sup, flags);
+	mutex_lock(&fwnode_link_lock);
+	ret = __fwnode_link_add(con, sup, flags);
+	mutex_unlock(&fwnode_link_lock);
+
+	return ret;
 }
 
 /**
@@ -126,6 +136,9 @@ int fwnode_link_add(struct fwnode_handle *con, struct fwnode_handle *sup,
  *
  * The fwnode_link_lock needs to be held when this function is called.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fwnode_link_del(struct fwnode_link *link)
 {
 	pr_debug("%pfwf Dropping the fwnode link to %pfwf\n",
@@ -141,6 +154,9 @@ static void __fwnode_link_del(struct fwnode_link *link)
  *
  * The fwnode_link_lock needs to be held when this function is called.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fwnode_link_cycle(struct fwnode_link *link)
 {
 	pr_debug("%pfwf: cycle: depends on %pfwf\n",
@@ -160,14 +176,19 @@ static void __fwnode_link_cycle(struct fwnode_link *link)
  *
  * Deletes all supplier links connecting directly to @fwnode.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fwnode_links_purge_suppliers(struct fwnode_handle *fwnode)
 {
 	struct fwnode_link *link, *tmp;
 
-	guard(mutex)(&fwnode_link_lock);
+	mutex_lock(&fwnode_link_lock);
 
 	list_for_each_entry_safe(link, tmp, &fwnode->suppliers, c_hook)
 		__fwnode_link_del(link);
+
+	mutex_unlock(&fwnode_link_lock);
 }
 
 /**
@@ -176,14 +197,19 @@ static void fwnode_links_purge_suppliers(struct fwnode_handle *fwnode)
  *
  * Deletes all consumer links connecting directly to @fwnode.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fwnode_links_purge_consumers(struct fwnode_handle *fwnode)
 {
 	struct fwnode_link *link, *tmp;
 
-	guard(mutex)(&fwnode_link_lock);
+	mutex_lock(&fwnode_link_lock);
 
 	list_for_each_entry_safe(link, tmp, &fwnode->consumers, s_hook)
 		__fwnode_link_del(link);
+
+	mutex_unlock(&fwnode_link_lock);
 }
 
 /**
@@ -198,6 +224,9 @@ void fwnode_links_purge(struct fwnode_handle *fwnode)
 	fwnode_links_purge_consumers(fwnode);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void fw_devlink_purge_absent_suppliers(struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *child;
@@ -221,6 +250,9 @@ EXPORT_SYMBOL_GPL(fw_devlink_purge_absent_suppliers);
  *
  * Move all consumer links from @from fwnode to @to fwnode.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fwnode_links_move_consumers(struct fwnode_handle *from,
 					  struct fwnode_handle *to)
 {
@@ -244,6 +276,9 @@ static void __fwnode_links_move_consumers(struct fwnode_handle *from,
  *
  * Otherwise, move its consumers to the new supplier @new_sup.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fw_devlink_pickup_dangling_consumers(struct fwnode_handle *fwnode,
 						   struct fwnode_handle *new_sup)
 {
@@ -259,6 +294,9 @@ static void __fw_devlink_pickup_dangling_consumers(struct fwnode_handle *fwnode,
 		__fw_devlink_pickup_dangling_consumers(child, new_sup);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_pickup_dangling_consumers(struct device *dev)
 {
 	struct fwnode_handle *child;
@@ -266,11 +304,13 @@ static void fw_devlink_pickup_dangling_consumers(struct device *dev)
 	if (!dev->fwnode)
 		return;
 
-	guard(mutex)(&fwnode_link_lock);
+	mutex_lock(&fwnode_link_lock);
 
 	fwnode_for_each_available_child_node(dev->fwnode, child)
 		__fw_devlink_pickup_dangling_consumers(child, dev->fwnode);
 	__fw_devlink_link_to_consumers(dev);
+
+	mutex_unlock(&fwnode_link_lock);
 }
 
 /**
@@ -280,6 +320,9 @@ static void fw_devlink_pickup_dangling_consumers(struct device *dev)
  * This function is mainly meant to adjust the supplier/consumer dependencies
  * after a fwnode tree overlay has occurred.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void fw_devlink_refresh_fwnode(struct fwnode_handle *fwnode)
 {
 #ifdef __SAFE_C__
@@ -404,6 +447,9 @@ static void device_link_remove_from_lists(struct device_link *link)
 	list_del_rcu(&link->c_node);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool device_is_ancestor(struct device *dev, struct device *target)
 {
 	while (target->parent) {
@@ -432,6 +478,9 @@ bool device_link_flag_is_sync_state_only(u32 flags)
  */
 static int device_is_dependent_cb(struct device *dev, void *target);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_is_dependent(struct device *dev, struct device *target)
 {
 	struct device_link *link;
@@ -445,14 +494,8 @@ static int device_is_dependent(struct device *dev, struct device *target)
 	if (dev == target || device_is_ancestor(dev, target))
 		return 1;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ret = device_for_each_child(dev, (void *)target,
-					    device_is_dependent_cb);
-	}
-#else
-	ret = device_for_each_child(dev, target, device_is_dependent_cb);
-#endif
+	ret = device_for_each_child(dev, (void *)target,
+				    device_is_dependent_cb);
 	if (ret)
 		return ret;
 
@@ -470,18 +513,12 @@ static int device_is_dependent(struct device *dev, struct device *target)
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_is_dependent_cb(struct device *dev, void *target)
 {
-#ifdef __SAFE_C__
-	struct device *t;
-
-	__unsafe {
-		t = (struct device *)target;
-	}
-	return device_is_dependent(dev, t);
-#else
-	return device_is_dependent(dev, target);
-#endif
+	return device_is_dependent(dev, (struct device *__single)target);
 }
 
 static void device_link_init_status(struct device_link *link,
@@ -530,6 +567,9 @@ static void device_link_init_status(struct device_link *link,
 
 static int device_reorder_to_tail_cb(struct device *dev, void *not_used);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_reorder_to_tail(struct device *dev)
 {
 	struct device_link *link;
@@ -544,9 +584,7 @@ static void device_reorder_to_tail(struct device *dev)
 	if (device_pm_initialized(dev))
 		device_pm_move_last(dev);
 
-	__unsafe {
-		device_for_each_child(dev, NULL, device_reorder_to_tail_cb);
-	}
+	device_for_each_child(dev, NULL, device_reorder_to_tail_cb);
 	list_for_each_entry(link, &dev->links.consumers, s_node) {
 		if (device_link_flag_is_sync_state_only(link->flags))
 			continue;
@@ -588,6 +626,9 @@ void device_pm_move_to_tail(struct device *dev)
 #define _DEVLINK_ATTR_CONST const
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t status_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
 {
@@ -621,6 +662,9 @@ static ssize_t status_show(struct device *dev,
 }
 __unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(status);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t auto_remove_on_show(struct device *dev,
 				   struct device_attribute *attr, char *buf)
 {
@@ -638,6 +682,9 @@ static ssize_t auto_remove_on_show(struct device *dev,
 }
 __unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(auto_remove_on);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t runtime_pm_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
 {
@@ -647,6 +694,9 @@ static ssize_t runtime_pm_show(struct device *dev,
 }
 __unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(runtime_pm);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t sync_state_only_show(struct device *dev,
 				    struct device_attribute *attr, char *buf)
 {
@@ -691,6 +741,9 @@ ATTRIBUTE_GROUPS(devlink);
 #endif
 #undef _DEVLINK_ATTR_CONST
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_link_release_fn(struct work_struct *work)
 {
 	struct device_link *link = container_of(work, struct device_link, rm_work);
@@ -716,12 +769,13 @@ static void device_link_release_fn(struct work_struct *work)
 	kfree(link);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void devlink_dev_release(struct device *dev)
 {
 	struct device_link *link = to_devlink(dev);
-	struct workqueue_struct *__safec_nullable wq;
-
-	__unsafe { wq = device_link_wq; }
+	struct workqueue_struct *__safec_nullable wq = device_link_wq;
 
 	INIT_WORK(&link->rm_work, device_link_release_fn);
 	/*
@@ -766,9 +820,12 @@ static const struct class devlink_class = {
 };
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int devlink_add_symlinks(struct device *dev)
 {
-	char *buf_con __free(kfree) = NULL, *buf_sup __free(kfree) = NULL;
+	char *buf_con = NULL, *buf_sup = NULL;
 	const char *__null_terminated name_con;
 	const char *__null_terminated name_sup;
 	int ret;
@@ -789,9 +846,7 @@ static int devlink_add_symlinks(struct device *dev)
 		ret = -ENOMEM;
 		goto err_con_dev;
 	}
-	__unsafe {
-		name_con = __unsafe_forge_null_terminated(const char *, buf_con);
-	}
+	name_con = __unsafe_forge_null_terminated(const char *, buf_con);
 
 	ret = sysfs_create_link(&sup->kobj, &link->link_dev.kobj, name_con);
 	if (ret)
@@ -802,9 +857,7 @@ static int devlink_add_symlinks(struct device *dev)
 		ret = -ENOMEM;
 		goto err_sup_dev;
 	}
-	__unsafe {
-		name_sup = __unsafe_forge_null_terminated(const char *, buf_sup);
-	}
+	name_sup = __unsafe_forge_null_terminated(const char *, buf_sup);
 
 	ret = sysfs_create_link(&con->kobj, &link->link_dev.kobj, name_sup);
 	if (ret)
@@ -819,12 +872,17 @@ err_con_dev:
 err_con:
 	sysfs_remove_link(&link->link_dev.kobj, "supplier");
 out:
+	kfree(buf_sup);
+	kfree(buf_con);
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void devlink_remove_symlinks(struct device *dev)
 {
-	char *buf_con __free(kfree) = NULL, *buf_sup __free(kfree) = NULL;
+	char *buf_con = NULL, *buf_sup = NULL;
 	const char *__null_terminated name_con;
 	const char *__null_terminated name_sup;
 	struct device_link *link = to_devlink(dev);
@@ -838,23 +896,23 @@ static void devlink_remove_symlinks(struct device *dev)
 		buf_sup = kasprintf(GFP_KERNEL, "supplier:%s:%s", dev_bus_name(sup), dev_name(sup));
 		if (!buf_sup)
 			goto out;
-		__unsafe {
-			name_sup = __unsafe_forge_null_terminated(const char *, buf_sup);
-		}
+		name_sup = __unsafe_forge_null_terminated(const char *, buf_sup);
 		sysfs_remove_link(&con->kobj, name_sup);
 	}
 
 	buf_con = kasprintf(GFP_KERNEL, "consumer:%s:%s", dev_bus_name(con), dev_name(con));
 	if (!buf_con)
 		goto out;
-	__unsafe {
-		name_con = __unsafe_forge_null_terminated(const char *, buf_con);
-	}
+	name_con = __unsafe_forge_null_terminated(const char *, buf_con);
 	sysfs_remove_link(&sup->kobj, name_con);
 
+	kfree(buf_sup);
+	kfree(buf_con);
 	return;
 
 out:
+	kfree(buf_sup);
+	kfree(buf_con);
 	WARN(1, "Unable to properly free device link symlinks!\n");
 }
 
@@ -864,17 +922,18 @@ __unsafe static struct class_interface devlink_class_intf = {
 	.remove_dev = devlink_remove_symlinks,
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __init devlink_class_init(void)
 {
 	int ret;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		devlink_group.attrs_const =
-			(const struct attribute *const *)devlink_attrs_box.attrs;
-		devlink_class.dev_groups =
-			(const struct attribute_group **)devlink_groups_box.groups;
-	}
+	devlink_group.attrs_const =
+		(const struct attribute *const *)devlink_attrs_box.attrs;
+	devlink_class.dev_groups =
+		(const struct attribute_group **)devlink_groups_box.groups;
 #endif
 
 	ret = class_register(&devlink_class);
@@ -958,6 +1017,9 @@ postcore_initcall(devlink_class_init);
  * and NULL will be returned if that is not the case.  The consumer device need
  * not be registered, however.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device_link *device_link_add(struct device *consumer,
 				    struct device *supplier, u32 flags)
 {
@@ -969,12 +1031,12 @@ struct device_link *device_link_add(struct device *consumer,
 	    (flags & DL_FLAG_AUTOPROBE_CONSUMER &&
 	     flags & (DL_FLAG_AUTOREMOVE_CONSUMER |
 		      DL_FLAG_AUTOREMOVE_SUPPLIER)))
-		__unsafe { return NULL; }
+		return NULL;
 
 	if (flags & DL_FLAG_PM_RUNTIME && flags & DL_FLAG_RPM_ACTIVE) {
 		if (pm_runtime_get_sync(supplier) < 0) {
 			pm_runtime_put_noidle(supplier);
-			__unsafe { return NULL; }
+			return NULL;
 		}
 	}
 
@@ -983,7 +1045,7 @@ struct device_link *device_link_add(struct device *consumer,
 
 	if (flags & DL_FLAG_SYNC_STATE_ONLY &&
 	    !device_link_flag_is_sync_state_only(flags))
-		__unsafe { return NULL; }
+		return NULL;
 
 	device_links_write_lock();
 	device_pm_lock();
@@ -1154,10 +1216,13 @@ out:
 	if ((flags & DL_FLAG_PM_RUNTIME && flags & DL_FLAG_RPM_ACTIVE) && !link)
 		pm_runtime_put(supplier);
 
-	__unsafe { return link; }
+	return link;
 }
 EXPORT_SYMBOL_GPL(device_link_add);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __device_link_del(struct kref *kref)
 {
 	struct device_link *link = container_of(kref, struct device_link, kref);
@@ -1171,6 +1236,9 @@ static void __device_link_del(struct kref *kref)
 	device_unregister(&link->link_dev);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_link_put_kref(struct device_link *link)
 {
 	if (device_link_test(link, DL_FLAG_STATELESS))
@@ -1206,6 +1274,9 @@ EXPORT_SYMBOL_GPL(device_link_del);
  * The caller must ensure proper synchronization of this function with runtime
  * PM.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_link_remove(void *consumer, struct device *supplier)
 {
 	struct device_link *link;
@@ -1216,10 +1287,7 @@ void device_link_remove(void *consumer, struct device *supplier)
 	device_links_write_lock();
 
 	list_for_each_entry(link, &supplier->links.consumers, s_node) {
-		bool same_consumer;
-
-		__unsafe { same_consumer = (link->consumer == consumer); }
-		if (same_consumer) {
+		if (link->consumer == consumer) {
 			device_link_put_kref(link);
 			break;
 		}
@@ -1229,6 +1297,9 @@ void device_link_remove(void *consumer, struct device *supplier)
 }
 EXPORT_SYMBOL_GPL(device_link_remove);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_links_missing_supplier(struct device *dev)
 {
 	struct device_link *link;
@@ -1246,12 +1317,18 @@ static void device_links_missing_supplier(struct device *dev)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool dev_is_best_effort(struct device *dev)
 {
 	return (fw_devlink_best_effort && dev_can_match(dev)) ||
 		(dev->fwnode && fwnode_test_flag(dev->fwnode, FWNODE_FLAG_BEST_EFFORT));
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct fwnode_handle *__safec_nullable fwnode_links_check_suppliers(
 						struct fwnode_handle *__safec_nullable fwnode)
 {
@@ -1284,6 +1361,9 @@ static struct fwnode_handle *__safec_nullable fwnode_links_check_suppliers(
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_links_check_suppliers(struct device *dev)
 {
 	struct device_link *link;
@@ -1294,16 +1374,18 @@ int device_links_check_suppliers(struct device *dev)
 	 * Device waiting for supplier to become available is not allowed to
 	 * probe.
 	 */
-	scoped_guard(mutex, &fwnode_link_lock) {
-		sup_fw = fwnode_links_check_suppliers(dev->fwnode);
-		if (sup_fw) {
-			if (dev_is_best_effort(dev))
-				fwnode_ret = -EAGAIN;
-			else
-				return dev_err_probe(dev, -EPROBE_DEFER,
-						     "wait for supplier %pfwf\n", sup_fw);
+	mutex_lock(&fwnode_link_lock);
+	sup_fw = fwnode_links_check_suppliers(dev->fwnode);
+	if (sup_fw) {
+		if (dev_is_best_effort(dev)) {
+			fwnode_ret = -EAGAIN;
+		} else {
+			mutex_unlock(&fwnode_link_lock);
+			return dev_err_probe(dev, -EPROBE_DEFER,
+					     "wait for supplier %pfwf\n", sup_fw);
 		}
 	}
+	mutex_unlock(&fwnode_link_lock);
 
 	device_links_write_lock();
 
@@ -1353,6 +1435,9 @@ int device_links_check_suppliers(struct device *dev)
  * to make sure the sync_state() is called in a timely fashion and the
  * put_device() is called on this device.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __device_links_queue_sync_state(struct device *dev,
 					    struct list_head *list)
 {
@@ -1394,6 +1479,9 @@ static void __device_links_queue_sync_state(struct device *dev,
  * @dont_lock_dev parameter is useful when this function is called from a
  * context where a device lock is already held.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_links_flush_sync_list(struct list_head *list,
 					 struct device *__safec_nullable dont_lock_dev)
 {
@@ -1421,6 +1509,9 @@ void device_links_supplier_sync_state_pause(void)
 	device_links_write_unlock();
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_supplier_sync_state_resume(void)
 {
 	struct device *dev, *tmp;
@@ -1469,6 +1560,9 @@ static void device_link_drop_managed(struct device_link *link)
 	kref_put(&link->kref, __device_link_del);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t waiting_for_supplier_show(struct device *dev,
 					 struct device_attribute *attr,
 					 char *buf)
@@ -1476,8 +1570,9 @@ static ssize_t waiting_for_supplier_show(struct device *dev,
 	bool val;
 
 	device_lock(dev);
-	scoped_guard(mutex, &fwnode_link_lock)
-		val = !!fwnode_links_check_suppliers(dev->fwnode);
+	mutex_lock(&fwnode_link_lock);
+	val = !!fwnode_links_check_suppliers(dev->fwnode);
+	mutex_unlock(&fwnode_link_lock);
 	device_unlock(dev);
 	return sysfs_emit(buf, "%u\n", val);
 }
@@ -1497,6 +1592,9 @@ static const DEVICE_ATTR_RO(waiting_for_supplier);
  * the device link status is set to CONSUMER_PROBE. Otherwise, the device link
  * is dropped. Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_force_bind(struct device *dev)
 {
 	struct device_link *link, *ln;
@@ -1529,6 +1627,9 @@ void device_links_force_bind(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_driver_bound(struct device *dev)
 {
 	struct device_link *link, *ln;
@@ -1644,6 +1745,9 @@ void device_links_driver_bound(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __device_links_no_driver(struct device *dev)
 {
 	struct device_link *link, *ln;
@@ -1683,6 +1787,9 @@ static void __device_links_no_driver(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_no_driver(struct device *dev)
 {
 	struct device_link *link;
@@ -1720,6 +1827,9 @@ void device_links_no_driver(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_driver_cleanup(struct device *dev)
 {
 	struct device_link *link, *ln;
@@ -1765,6 +1875,9 @@ void device_links_driver_cleanup(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 bool device_links_busy(struct device *dev)
 {
 	struct device_link *link;
@@ -1805,6 +1918,9 @@ bool device_links_busy(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_links_unbind_consumers(struct device *dev)
 {
 	struct device_link *link;
@@ -1848,6 +1964,9 @@ void device_links_unbind_consumers(struct device *dev)
  * device_links_purge - Delete existing links to other devices.
  * @dev: Target device.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_links_purge(struct device *dev)
 {
 	struct device_link *link, *ln;
@@ -1883,6 +2002,9 @@ static void device_links_purge(struct device *dev)
 					 DL_FLAG_PM_RUNTIME)
 
 __unsafe static u32 fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __init fw_devlink_setup(char *arg)
 {
 #ifdef __SAFE_C__
@@ -1895,9 +2017,7 @@ static int __init fw_devlink_setup(char *arg)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, arg);
-	}
+	s = __unsafe_forge_null_terminated(const char *, arg);
 #endif
 	if (strcmp(s, "off") == 0) {
 		fw_devlink_flags = 0;
@@ -1930,6 +2050,9 @@ __unsafe static int fw_devlink_sync_state;
 __unsafe static int fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __init fw_devlink_sync_state_setup(char *arg)
 {
 #ifdef __SAFE_C__
@@ -1942,9 +2065,7 @@ static int __init fw_devlink_sync_state_setup(char *arg)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, arg);
-	}
+	s = __unsafe_forge_null_terminated(const char *, arg);
 #endif
 	if (strcmp(s, "strict") == 0) {
 		fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_STRICT;
@@ -1975,6 +2096,9 @@ bool fw_devlink_is_strict(void)
 	return fw_devlink_strict && !fw_devlink_is_permissive();
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_parse_fwnode(struct fwnode_handle *fwnode)
 {
 	if (fwnode_test_flag(fwnode, FWNODE_FLAG_LINKS_ADDED))
@@ -1984,6 +2108,9 @@ static void fw_devlink_parse_fwnode(struct fwnode_handle *fwnode)
 	fwnode_set_flag(fwnode, FWNODE_FLAG_LINKS_ADDED);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_parse_fwtree(struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *child = NULL;
@@ -1994,6 +2121,9 @@ static void fw_devlink_parse_fwtree(struct fwnode_handle *fwnode)
 		fw_devlink_parse_fwtree(child);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_relax_link(struct device_link *link)
 {
 	if (!device_link_test(link, DL_FLAG_INFERRED))
@@ -2008,6 +2138,9 @@ static void fw_devlink_relax_link(struct device_link *link)
 		dev_name(link->supplier));
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int fw_devlink_no_driver(struct device *dev, void *data)
 {
 	struct device_link *link = to_devlink(dev);
@@ -2027,6 +2160,9 @@ void fw_devlink_drivers_done(void)
 	device_links_write_unlock();
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int fw_devlink_dev_sync_state(struct device *dev, void *data)
 {
 	struct device_link *link = to_devlink(dev);
@@ -2046,32 +2182,27 @@ static int fw_devlink_dev_sync_state(struct device *dev, void *data)
 	if (!list_empty(&sup->links.defer_sync))
 		return 0;
 
-	struct list_head *sync_list;
+	struct list_head *__single sync_list;
 
 	dev_warn(sup, "Timed out. Forcing sync_state()\n");
 	dev_set_state_synced(sup);
 	get_device(sup);
-#ifdef __SAFE_C__
-	__unsafe {
-		sync_list = (struct list_head *)data;
-	}
-#else
 	sync_list = data;
-#endif
 	list_add_tail(&sup->links.defer_sync, sync_list);
 
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void fw_devlink_probing_done(void)
 {
 	LIST_HEAD(sync_list);
 
 	device_links_write_lock();
-	__unsafe {
-		class_for_each_device(&devlink_class, NULL, &sync_list,
-				      fw_devlink_dev_sync_state);
-	}
+	class_for_each_device(&devlink_class, NULL, &sync_list,
+			      fw_devlink_dev_sync_state);
 	device_links_write_unlock();
 	device_links_flush_sync_list(&sync_list, NULL);
 }
@@ -2132,6 +2263,9 @@ void __init wait_for_init_devices_probe(void)
 	fw_devlink_best_effort = false;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_unblock_consumers(struct device *dev)
 {
 	struct device_link *link;
@@ -2183,6 +2317,9 @@ static bool fwnode_ancestor_init_without_drv(struct fwnode_handle *fwnode)
  *
  * Return: true if @ancestor is an ancestor of @child. Otherwise, returns false.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool fwnode_is_ancestor_of(const struct fwnode_handle *ancestor,
 				  const struct fwnode_handle *child)
 {
@@ -2216,6 +2353,9 @@ static bool fwnode_is_ancestor_of(const struct fwnode_handle *ancestor,
  *
  * Return: a pointer to the device of the @fwnode's closest ancestor.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct device *fwnode_get_next_parent_dev(const struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *parent;
@@ -2228,11 +2368,7 @@ static struct device *fwnode_get_next_parent_dev(const struct fwnode_handle *fwn
 			return dev;
 		}
 	}
-#ifdef __SAFE_C__
-	__unsafe { return 0; }
-#else
 	return NULL;
-#endif
 }
 
 /**
@@ -2255,6 +2391,9 @@ static struct device *fwnode_get_next_parent_dev(const struct fwnode_handle *fwn
  *
  * Return true if one or more cycles were found. Otherwise, return false.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool __fw_devlink_relax_cycles(struct fwnode_handle *con_handle,
 				 struct fwnode_handle *sup_handle)
 {
@@ -2370,6 +2509,9 @@ out:
  * -EAGAIN if the device link cannot be created right now, but it may be
  *  possible to do that in the future
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int fw_devlink_create_devlink(struct device *con,
 				     struct fwnode_handle *sup_handle,
 				     struct fwnode_link *link)
@@ -2479,6 +2621,9 @@ out:
  * Once device links are created from the real consumer to @dev (supplier), the
  * fwnode links are deleted.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fw_devlink_link_to_consumers(struct device *dev)
 {
 	struct fwnode_handle *fwnode = dev->fwnode;
@@ -2555,6 +2700,9 @@ static void __fw_devlink_link_to_consumers(struct device *dev)
  * aren't delete because they are needed later to create the device links
  * between the real consumer and supplier devices.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __fw_devlink_link_to_suppliers(struct device *dev,
 					   struct fwnode_handle *fwnode)
 {
@@ -2583,6 +2731,9 @@ static void __fw_devlink_link_to_suppliers(struct device *dev,
 		__fw_devlink_link_to_suppliers(dev, child);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void fw_devlink_link_device(struct device *dev)
 {
 	struct fwnode_handle *fwnode = dev->fwnode;
@@ -2592,10 +2743,12 @@ static void fw_devlink_link_device(struct device *dev)
 
 	fw_devlink_parse_fwtree(fwnode);
 
-	guard(mutex)(&fwnode_link_lock);
+	mutex_lock(&fwnode_link_lock);
 
 	__fw_devlink_link_to_consumers(dev);
 	__fw_devlink_link_to_suppliers(dev, fwnode);
+
+	mutex_unlock(&fwnode_link_lock);
 }
 
 /* Device links support end. */
@@ -2687,6 +2840,9 @@ static void device_platform_notify_remove(struct device *dev)
  * it is attached to.  If it is not attached to a bus either, an empty
  * string will be returned.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 const char *dev_driver_string(const struct device *dev)
 {
 	struct device_driver *drv;
@@ -2702,6 +2858,9 @@ EXPORT_SYMBOL(dev_driver_string);
 
 #define to_dev_attr(_attr) container_of(_attr, struct device_attribute, attr)
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t dev_attr_show(struct kobject *kobj, struct attribute *attr,
 			     char *buf)
 {
@@ -2709,19 +2868,20 @@ static ssize_t dev_attr_show(struct kobject *kobj, struct attribute *attr,
 	struct device *dev = kobj_to_dev(kobj);
 	ssize_t ret = -EIO;
 
-	__unsafe {
-		if (dev_attr->show)
-			ret = dev_attr->show(dev, dev_attr, buf);
-		else if (dev_attr->show_const)
-			ret = dev_attr->show_const(dev, dev_attr, buf);
-		if (ret >= (ssize_t)PAGE_SIZE) {
-			printk("dev_attr_show: %pS/%pS returned bad count\n",
-					dev_attr->show, dev_attr->show_const);
-		}
+	if (dev_attr->show)
+		ret = dev_attr->show(dev, dev_attr, buf);
+	else if (dev_attr->show_const)
+		ret = dev_attr->show_const(dev, dev_attr, buf);
+	if (ret >= (ssize_t)PAGE_SIZE) {
+		printk("dev_attr_show: %pS/%pS returned bad count\n",
+				dev_attr->show, dev_attr->show_const);
 	}
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t dev_attr_store(struct kobject *kobj, struct attribute *attr,
 			      const char *buf, size_t count)
 {
@@ -2729,12 +2889,10 @@ static ssize_t dev_attr_store(struct kobject *kobj, struct attribute *attr,
 	struct device *dev = kobj_to_dev(kobj);
 	ssize_t ret = -EIO;
 
-	__unsafe {
-		if (dev_attr->store)
-			ret = dev_attr->store(dev, dev_attr, buf, count);
-		else if (dev_attr->store_const)
-			ret = dev_attr->store_const(dev, dev_attr, buf, count);
-	}
+	if (dev_attr->store)
+		ret = dev_attr->store(dev, dev_attr, buf, count);
+	else if (dev_attr->store_const)
+		ret = dev_attr->store_const(dev, dev_attr, buf, count);
 	return ret;
 }
 
@@ -2745,6 +2903,9 @@ static const struct sysfs_ops dev_sysfs_ops = {
 
 #define to_ext_attr(x) container_of_const(x, struct dev_ext_attribute, attr)
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_store_ulong(struct device *dev,
 			   const struct device_attribute *attr,
 			   const char *buf, size_t size)
@@ -2756,25 +2917,27 @@ ssize_t device_store_ulong(struct device *dev,
 	ret = kstrtoul(buf, 0, &new);
 	if (ret)
 		return ret;
-	__unsafe {
-		*(unsigned long *)(ea->var) = new;
-	}
+	*(unsigned long *)(ea->var) = new;
 	/* Always return full write size even if we didn't consume all */
 	return size;
 }
 EXPORT_SYMBOL_GPL(device_store_ulong);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_show_ulong(struct device *dev,
 			  const struct device_attribute *attr,
 			  char *buf)
 {
 	const struct dev_ext_attribute *ea = to_ext_attr(attr);
-	__unsafe {
-		return sysfs_emit(buf, "%lx\n", *(unsigned long *)(ea->var));
-	}
+	return sysfs_emit(buf, "%lx\n", *(unsigned long *)(ea->var));
 }
 EXPORT_SYMBOL_GPL(device_show_ulong);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_store_int(struct device *dev,
 			 const struct device_attribute *attr,
 			 const char *buf, size_t size)
@@ -2789,35 +2952,35 @@ ssize_t device_store_int(struct device *dev,
 
 	if (new > INT_MAX || new < INT_MIN)
 		return -EINVAL;
-	__unsafe {
-		*(int *)(ea->var) = new;
-	}
+	*(int *)(ea->var) = new;
 	/* Always return full write size even if we didn't consume all */
 	return size;
 }
 EXPORT_SYMBOL_GPL(device_store_int);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_show_int(struct device *dev,
 			const struct device_attribute *attr,
 			char *buf)
 {
 	const struct dev_ext_attribute *ea = to_ext_attr(attr);
 
-	__unsafe {
-		return sysfs_emit(buf, "%d\n", *(int *)(ea->var));
-	}
+	return sysfs_emit(buf, "%d\n", *(int *)(ea->var));
 }
 EXPORT_SYMBOL_GPL(device_show_int);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_store_bool(struct device *dev, const struct device_attribute *attr,
 			  const char *buf, size_t size)
 {
 	const struct dev_ext_attribute *ea = to_ext_attr(attr);
 	int ret;
 
-	__unsafe {
-		ret = kstrtobool(buf, ea->var);
-	}
+	ret = kstrtobool(buf, ea->var);
 	if (ret < 0)
 		return -EINVAL;
 
@@ -2825,25 +2988,27 @@ ssize_t device_store_bool(struct device *dev, const struct device_attribute *att
 }
 EXPORT_SYMBOL_GPL(device_store_bool);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_show_bool(struct device *dev, const struct device_attribute *attr,
 			 char *buf)
 {
 	const struct dev_ext_attribute *ea = to_ext_attr(attr);
 
-	__unsafe {
-		return sysfs_emit(buf, "%d\n", *(bool *)(ea->var));
-	}
+	return sysfs_emit(buf, "%d\n", *(bool *)(ea->var));
 }
 EXPORT_SYMBOL_GPL(device_show_bool);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 ssize_t device_show_string(struct device *dev,
 			   const struct device_attribute *attr, char *buf)
 {
 	const struct dev_ext_attribute *ea = to_ext_attr(attr);
 
-	__unsafe {
-		return sysfs_emit(buf, "%s\n", (char *)ea->var);
-	}
+	return sysfs_emit(buf, "%s\n", (char *)ea->var);
 }
 EXPORT_SYMBOL_GPL(device_show_string);
 
@@ -2855,6 +3020,9 @@ EXPORT_SYMBOL_GPL(device_show_string);
  * reaches 0. We forward the call to the device's release
  * method, which should handle actually freeing the structure.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_release(struct kobject *kobj)
 {
 	struct device *dev = kobj_to_dev(kobj);
@@ -2891,6 +3059,9 @@ static void device_release(struct kobject *kobj)
 	kfree(p);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static const struct ns_common *__safec_nullable device_namespace(const struct kobject *kobj)
 {
 	const struct device *dev = kobj_to_dev(kobj);
@@ -2911,6 +3082,9 @@ static const struct ns_common *__safec_nullable device_namespace(const struct ko
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_get_ownership(const struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 {
 	const struct device *dev = kobj_to_dev(kobj);
@@ -2927,6 +3101,9 @@ static const struct kobj_type device_ktype = {
 };
 
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int dev_uevent_filter(const struct kobject *kobj)
 {
 	const struct kobj_type *ktype = get_ktype(kobj);
@@ -2941,6 +3118,9 @@ static int dev_uevent_filter(const struct kobject *kobj)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static const char *__safec_nullable dev_uevent_name(const struct kobject *kobj)
 {
 	const struct device *dev = kobj_to_dev(kobj);
@@ -2966,21 +3146,29 @@ static const char *__safec_nullable dev_uevent_name(const struct kobject *kobj)
  * driver can be bound to a device, and to unregister a driver bus code
  * will take the same lock.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void dev_driver_uevent(const struct device *dev, struct kobj_uevent_env *env)
 {
 	struct subsys_private *sp = bus_to_subsys(dev->bus);
 
 	if (sp) {
-		scoped_guard(spinlock, &sp->klist_drivers.k_lock) {
-			struct device_driver *drv = READ_ONCE(dev->driver);
-			if (drv)
-				add_uevent_var(env, "DRIVER=%s", drv->name);
-		}
+		struct device_driver *drv;
+
+		spin_lock(&sp->klist_drivers.k_lock);
+		drv = READ_ONCE(dev->driver);
+		if (drv)
+			add_uevent_var(env, "DRIVER=%s", drv->name);
+		spin_unlock(&sp->klist_drivers.k_lock);
 
 		subsys_put(sp);
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int dev_uevent(const struct kobject *kobj, struct kobj_uevent_env *env)
 {
 	const struct device *dev = kobj_to_dev(kobj);
@@ -3054,6 +3242,9 @@ static const struct kset_uevent_ops device_uevent_ops = {
 	.uevent =	dev_uevent,
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t uevent_show(struct device *dev, struct device_attribute *attr,
 			   char *buf)
 {
@@ -3119,10 +3310,8 @@ static ssize_t uevent_show(struct device *dev, struct device_attribute *attr,
 #endif
 
 	/* copy keys to file */
-	__unsafe {
-		for (i = 0; i < env->envp_idx; i++)
-			len += sysfs_emit_at(buf, len, "%s\n", env->envp[i]);
-	}
+	for (i = 0; i < env->envp_idx; i++)
+		len += sysfs_emit_at(buf, len, "%s\n", env->envp[i]);
 out:
 	if (env)
 		kfree(env);
@@ -3137,11 +3326,9 @@ static ssize_t uevent_store(struct device *dev, struct device_attribute *attr,
 	rc = kobject_synth_uevent(&dev->kobj, buf, count);
 
 	if (rc) {
-		__unsafe {
-			dev_err_ratelimited(dev,
-					    "uevent: failed to send synthetic uevent: %d\n",
-					    rc);
-		}
+		dev_err_ratelimited(dev,
+				    "uevent: failed to send synthetic uevent: %d\n",
+				    rc);
 		return rc;
 	}
 
@@ -3149,6 +3336,9 @@ static ssize_t uevent_store(struct device *dev, struct device_attribute *attr,
 }
 static const DEVICE_ATTR_RW(uevent);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t online_show(struct device *dev, struct device_attribute *attr,
 			   char *buf)
 {
@@ -3180,6 +3370,9 @@ static ssize_t online_store(struct device *dev, struct device_attribute *attr,
 }
 static const DEVICE_ATTR_RW(online);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t removable_show(struct device *dev, struct device_attribute *attr,
 			      char *buf)
 {
@@ -3199,33 +3392,26 @@ static ssize_t removable_show(struct device *dev, struct device_attribute *attr,
 }
 static const DEVICE_ATTR_RO(removable);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_add_groups(struct device *dev,
 		      const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return groups ? sysfs_create_groups(&dev->kobj,
-			(const struct attribute_group *const *)groups) : 0;
-	}
-#else
-	return groups ? sysfs_create_groups(&dev->kobj, groups) : 0;
-#endif
+	return groups ? sysfs_create_groups(&dev->kobj,
+		(const struct attribute_group *const *)groups) : 0;
 }
 EXPORT_SYMBOL_GPL(device_add_groups);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_remove_groups(struct device *dev,
 			  const struct attribute_group *_Unchecked const *__safec_nullable groups)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		if (groups)
-			sysfs_remove_groups(&dev->kobj,
-				(const struct attribute_group *const *)groups);
-	}
-#else
 	if (groups)
-		sysfs_remove_groups(&dev->kobj, groups);
-#endif
+		sysfs_remove_groups(&dev->kobj,
+			(const struct attribute_group *const *)groups);
 }
 EXPORT_SYMBOL_GPL(device_remove_groups);
 
@@ -3233,16 +3419,17 @@ struct device_attr_group_devres {
 	const struct attribute_group *_Unchecked group;
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void devm_attr_group_remove(struct device *dev, void *res)
 {
 #ifdef __SAFE_C__
 	struct device_attr_group_devres *__single devres;
 	const struct attribute_group *group;
 
-	__unsafe {
-		devres = (struct device_attr_group_devres *__single)res;
-		group = devres->group;
-	}
+	devres = (struct device_attr_group_devres *__single)res;
+	group = devres->group;
 #else
 	struct device_attr_group_devres *devres = res;
 	const struct attribute_group *group = devres->group;
@@ -3262,30 +3449,34 @@ static void devm_attr_group_remove(struct device *dev, void *res)
  *
  * Returns 0 on success or error code on failure.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int devm_device_add_group(struct device *dev, const struct attribute_group *grp)
 {
 	struct device_attr_group_devres *__single devres;
 	int error;
 
-	__unsafe {
-		devres = devres_alloc(devm_attr_group_remove,
-				      sizeof(*devres), GFP_KERNEL);
-	}
+	devres = devres_alloc(devm_attr_group_remove,
+			      sizeof(*devres), GFP_KERNEL);
 	if (!devres)
 		return -ENOMEM;
 
 	error = sysfs_create_group(&dev->kobj, grp);
 	if (error) {
-		__unsafe { devres_free(devres); }
+		devres_free(devres);
 		return error;
 	}
 
 	devres->group = grp;
-	__unsafe { devres_add(dev, devres); }
+	devres_add(dev, devres);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(devm_device_add_group);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_add_attrs(struct device *dev)
 {
 	const struct class *class = dev->class;
@@ -3353,6 +3544,9 @@ static int device_add_attrs(struct device *dev)
 	return error;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_remove_attrs(struct device *dev)
 {
 	const struct class *class = dev->class;
@@ -3383,7 +3577,17 @@ static ssize_t dev_show(struct device *dev, struct device_attribute *attr,
 static const DEVICE_ATTR_RO(dev);
 
 /* /sys/devices/ */
-__unsafe struct kset *__safec_nullable devices_kset;
+#ifdef __SAFE_C__
+struct safec_devices_kset_box {
+	struct kset *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_devices_kset_box __safec_devices_kset_box;
+__asm__(".globl devices_kset\n\t.set devices_kset, __safec_devices_kset_box");
+__ADDRESSABLE(__safec_devices_kset_box)
+#define devices_kset (__safec_devices_kset_box.ptr)
+#else
+struct kset *__safec_nullable devices_kset;
+#endif
 
 /**
  * devices_kset_move_before - Move device in the devices_kset's list.
@@ -3392,8 +3596,9 @@ __unsafe struct kset *__safec_nullable devices_kset;
  */
 static void devices_kset_move_before(struct device *deva, struct device *devb)
 {
-	struct kset *kset = devices_kset;
+	struct kset *kset;
 
+	__unsafe { kset = devices_kset; }
 	if (!kset)
 		return;
 	pr_debug("devices_kset: Moving %s before %s\n",
@@ -3410,8 +3615,9 @@ static void devices_kset_move_before(struct device *deva, struct device *devb)
  */
 static void devices_kset_move_after(struct device *deva, struct device *devb)
 {
-	struct kset *kset = devices_kset;
+	struct kset *kset;
 
+	__unsafe { kset = devices_kset; }
 	if (!kset)
 		return;
 	pr_debug("devices_kset: Moving %s after %s\n",
@@ -3427,8 +3633,9 @@ static void devices_kset_move_after(struct device *deva, struct device *devb)
  */
 void devices_kset_move_last(struct device *dev)
 {
-	struct kset *kset = devices_kset;
+	struct kset *kset;
 
+	__unsafe { kset = devices_kset; }
 	if (!kset)
 		return;
 	pr_debug("devices_kset: Moving %s to end of list\n", dev_name(dev));
@@ -3448,14 +3655,12 @@ int device_create_file(struct device *dev,
 	int error = 0;
 
 	if (dev) {
-		__unsafe {
-			WARN(((attr->attr.mode & S_IWUGO) && !(attr->store || attr->store_const)),
-				"Attribute %s: write permission without 'store'\n",
-				attr->attr.name);
-			WARN(((attr->attr.mode & S_IRUGO) && !(attr->show || attr->show_const)),
-				"Attribute %s: read permission without 'show'\n",
-				attr->attr.name);
-		}
+		WARN(((attr->attr.mode & S_IWUGO) && !(attr->store || attr->store_const)),
+			"Attribute %s: write permission without 'store'\n",
+			attr->attr.name);
+		WARN(((attr->attr.mode & S_IRUGO) && !(attr->show || attr->show_const)),
+			"Attribute %s: read permission without 'show'\n",
+			attr->attr.name);
 		error = sysfs_create_file(&dev->kobj, &attr->attr);
 	}
 
@@ -3524,16 +3729,18 @@ EXPORT_SYMBOL_GPL(device_remove_bin_file);
 static void klist_children_get(struct klist_node *n)
 {
 	struct device_private *p = to_device_private_parent(n);
-	struct device *dev = p->device;
+	struct device *dev;
 
+	__unsafe { dev = p->device; }
 	get_device(dev);
 }
 
 static void klist_children_put(struct klist_node *n)
 {
 	struct device_private *p = to_device_private_parent(n);
-	struct device *dev = p->device;
+	struct device *dev;
 
+	__unsafe { dev = p->device; }
 	put_device(dev);
 }
 
@@ -3557,16 +3764,15 @@ static void klist_children_put(struct klist_node *n)
  * NOTE: Use put_device() to give up your reference instead of freeing
  * @dev directly once you have called this function.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_initialize(struct device *dev)
 {
-	__unsafe {
-		dev->kobj.kset = devices_kset;
-	}
+	dev->kobj.kset = devices_kset;
 	kobject_init(&dev->kobj, &device_ktype);
 	INIT_LIST_HEAD(&dev->dma_pools);
-	__unsafe {
-		mutex_init(&dev->mutex);
-	}
+	mutex_init(&dev->mutex);
 	spin_lock_init(&dev->driver_override.lock);
 	lockdep_set_novalidate_class(&dev->mutex);
 	spin_lock_init(&dev->devres_lock);
@@ -3582,19 +3788,25 @@ void device_initialize(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(device_initialize);
 
+#ifdef __SAFE_C__
+struct core_virtual_dir_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct core_virtual_dir_box core_virtual_dir_box;
+
 struct kobject *virtual_device_parent(void)
 {
-#ifdef __SAFE_C__
 	__unsafe {
-		static struct kobject *__safec_nullable virtual_dir = NULL;
+		if (!core_virtual_dir_box.ptr && devices_kset)
+			core_virtual_dir_box.ptr = kobject_create_and_add("virtual",
+									  &devices_kset->kobj);
 
-		if (!virtual_dir && devices_kset)
-			virtual_dir = kobject_create_and_add("virtual",
-							     &devices_kset->kobj);
-
-		return virtual_dir;
+		return core_virtual_dir_box.ptr;
 	}
+}
 #else
+struct kobject *virtual_device_parent(void)
+{
 	static struct kobject *virtual_dir = NULL;
 
 	if (!virtual_dir)
@@ -3602,8 +3814,8 @@ struct kobject *virtual_device_parent(void)
 						     &devices_kset->kobj);
 
 	return virtual_dir;
-#endif
 }
+#endif
 
 struct class_dir {
 	struct kobject kobj;
@@ -3612,17 +3824,23 @@ struct class_dir {
 
 #define to_class_dir(obj) container_of(obj, struct class_dir, kobj)
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void class_dir_release(struct kobject *kobj)
 {
 	struct class_dir *dir = to_class_dir(kobj);
 	kfree(dir);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static const
 struct kobj_ns_type_operations *__safec_nullable class_dir_child_ns_type(const struct kobject *kobj)
 {
 	const struct class_dir *dir = to_class_dir(kobj);
-	__unsafe { return dir->class->ns_type; }
+	return dir->class->ns_type;
 }
 
 static const struct kobj_type class_dir_ktype = {
@@ -3631,6 +3849,9 @@ static const struct kobj_type class_dir_ktype = {
 	.child_ns_type	= class_dir_child_ns_type
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct kobject *class_dir_create_and_add(struct subsys_private *sp,
 						struct kobject *parent_kobj)
 {
@@ -3639,19 +3860,17 @@ static struct kobject *class_dir_create_and_add(struct subsys_private *sp,
 
 	dir = kzalloc_obj(*dir);
 	if (!dir)
-		__unsafe { return ERR_PTR(-ENOMEM); }
+		return ERR_PTR(-ENOMEM);
 
 	dir->class = sp->class;
 	kobject_init(&dir->kobj, &class_dir_ktype);
 
 	dir->kobj.kset = &sp->glue_dirs;
 
-	__unsafe {
-		retval = kobject_add(&dir->kobj, parent_kobj, "%s", dir->class->name);
-	}
+	retval = kobject_add(&dir->kobj, parent_kobj, "%s", dir->class->name);
 	if (retval < 0) {
 		kobject_put(&dir->kobj);
-		__unsafe { return ERR_PTR(retval); }
+		return ERR_PTR(retval);
 	}
 	return &dir->kobj;
 }
@@ -3668,6 +3887,9 @@ __unsafe static struct mutex gdp_mutex = {
 __unsafe static DEFINE_MUTEX(gdp_mutex);
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct kobject *get_device_parent(struct device *dev,
 					 struct device *parent)
 {
@@ -3733,9 +3955,12 @@ static struct kobject *get_device_parent(struct device *dev,
 
 	if (parent)
 		return &parent->kobj;
-	__unsafe { return NULL; }
+	return NULL;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool live_in_glue_dir(struct kobject *__safec_nullable kobj,
 				    struct device *dev)
 {
@@ -3760,7 +3985,7 @@ static inline bool live_in_glue_dir(struct kobject *__safec_nullable kobj,
 
 static inline struct kobject *__safec_nullable get_glue_dir(struct device *dev)
 {
-	return dev->kobj.parent;
+	__unsafe { return dev->kobj.parent; }
 }
 
 /**
@@ -3851,6 +4076,9 @@ static void cleanup_glue_dir(struct device *dev, struct kobject *__safec_nullabl
 	mutex_unlock(&gdp_mutex);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_add_class_symlinks(struct device *dev)
 {
 	struct device_node *of_node = dev_of_node(dev);
@@ -3858,9 +4086,7 @@ static int device_add_class_symlinks(struct device *dev)
 	int error;
 
 	if (of_node) {
-		__unsafe {
-			error = sysfs_create_link(&dev->kobj, of_node_kobj(of_node), "of_node");
-		}
+		error = sysfs_create_link(&dev->kobj, of_node_kobj(of_node), "of_node");
 		if (error)
 			dev_warn(dev, "Error %d creating of_node link\n",error);
 		/* An error here doesn't warrant bringing down the device */
@@ -3898,6 +4124,9 @@ exit:
 	return error;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_remove_class_symlinks(struct device *dev)
 {
 	struct subsys_private *sp = class_to_subsys(dev->class);
@@ -3920,6 +4149,9 @@ static void device_remove_class_symlinks(struct device *dev)
  * @dev: device
  * @fmt: format string for the device's name
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int dev_set_name(struct device *dev, const char *fmt, ...)
 {
 	va_list vargs;
@@ -3943,6 +4175,9 @@ static struct kobject *__safec_nullable device_to_dev_kobj(struct device *dev)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_create_sys_dev_entry(struct device *dev)
 {
 	struct kobject *kobj = device_to_dev_kobj(dev);
@@ -3951,14 +4186,15 @@ static int device_create_sys_dev_entry(struct device *dev)
 
 	if (kobj) {
 		format_dev_t(devt_str, dev->devt);
-		__unsafe {
-			error = sysfs_create_link(kobj, &dev->kobj, devt_str);
-		}
+		error = sysfs_create_link(kobj, &dev->kobj, devt_str);
 	}
 
 	return error;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_remove_sys_dev_entry(struct device *dev)
 {
 	struct kobject *kobj = device_to_dev_kobj(dev);
@@ -3966,12 +4202,13 @@ static void device_remove_sys_dev_entry(struct device *dev)
 
 	if (kobj) {
 		format_dev_t(devt_str, dev->devt);
-		__unsafe {
-			sysfs_remove_link(kobj, devt_str);
-		}
+		sysfs_remove_link(kobj, devt_str);
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_private_init(struct device *dev)
 {
 #ifdef __SAFE_C__
@@ -4024,6 +4261,9 @@ static int device_private_init(struct device *dev)
  * *not* succeeded, use *only* put_device() to drop the reference
  * count.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_add(struct device *dev)
 {
 	struct subsys_private *sp;
@@ -4080,9 +4320,7 @@ int device_add(struct device *dev)
 
 	/* first, register with generic layer. */
 	/* we require the name to be set before, and pass NULL */
-	__unsafe {
-		error = kobject_add(&dev->kobj, dev->kobj.parent, NULL);
-	}
+	error = kobject_add(&dev->kobj, dev->kobj.parent, NULL);
 	if (error) {
 		glue_dir = kobj;
 		goto Error;
@@ -4215,7 +4453,7 @@ parent_error:
 	put_device(parent);
 name_error:
 	kfree(dev->p);
-	__unsafe { dev->p = NULL; }
+	dev->p = NULL;
 	goto done;
 }
 EXPORT_SYMBOL_GPL(device_add);
@@ -4253,12 +4491,13 @@ EXPORT_SYMBOL_GPL(device_register);
  * we do take care to provide for the case that we get a NULL
  * pointer passed in.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device *get_device(struct device *dev)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return dev ? kobj_to_dev(kobject_get(&dev->kobj)) : 0;
-	}
+	return dev ? kobj_to_dev(kobject_get(&dev->kobj)) : 0;
 #else
 	return dev ? kobj_to_dev(kobject_get(&dev->kobj)) : NULL;
 #endif
@@ -4277,6 +4516,9 @@ void put_device(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(put_device);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 bool kill_device(struct device *dev)
 {
 	/*
@@ -4310,6 +4552,9 @@ EXPORT_SYMBOL_GPL(kill_device);
  * NOTE: this should be called manually _iff_ device_add() was
  * also called manually.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_del(struct device *dev)
 {
 	struct subsys_private *sp;
@@ -4409,8 +4654,10 @@ static struct device *__safec_nullable prev_device(struct klist_iter *i)
 	struct device_private *p;
 
 	if (n) {
-		p = to_device_private_parent(n);
-		dev = p->device;
+		__unsafe {
+			p = to_device_private_parent(n);
+			dev = p->device;
+		}
 	}
 	return dev;
 }
@@ -4422,8 +4669,10 @@ static struct device *__safec_nullable next_device(struct klist_iter *i)
 	struct device_private *p;
 
 	if (n) {
-		p = to_device_private_parent(n);
-		dev = p->device;
+		__unsafe {
+			p = to_device_private_parent(n);
+			dev = p->device;
+		}
 	}
 	return dev;
 }
@@ -4441,6 +4690,9 @@ static struct device *__safec_nullable next_device(struct klist_iter *i)
  * a name. This memory is returned in tmp and needs to be
  * freed by the caller.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 const char *__safec_nullable device_get_devnode(const struct device *dev,
 			       umode_t *__safec_nullable mode,
 			       kuid_t *__safec_nullable uid,
@@ -4451,19 +4703,17 @@ const char *__safec_nullable device_get_devnode(const struct device *dev,
 
 	*tmp = NULL;
 
-	__unsafe {
-		/* the device type may provide a specific name */
-		if (dev->type && dev->type->devnode)
-			*tmp = dev->type->devnode(dev, mode, uid, gid);
-		if (*tmp)
-			return *tmp;
+	/* the device type may provide a specific name */
+	if (dev->type && dev->type->devnode)
+		*tmp = dev->type->devnode(dev, mode, uid, gid);
+	if (*tmp)
+		return *tmp;
 
-		/* the class may provide a specific name */
-		if (dev->class && dev->class->devnode)
-			*tmp = dev->class->devnode(dev, mode);
-		if (*tmp)
-			return *tmp;
-	}
+	/* the class may provide a specific name */
+	if (dev->class && dev->class->devnode)
+		*tmp = dev->class->devnode(dev, mode);
+	if (*tmp)
+		return *tmp;
 
 	/* return name without allocation, tmp == NULL */
 	if (strchr(dev_name(dev), '!') == NULL)
@@ -4474,9 +4724,7 @@ const char *__safec_nullable device_get_devnode(const struct device *dev,
 	if (!s)
 		return NULL;
 #ifdef __SAFE_C__
-	__unsafe {
-		*tmp = s;
-	}
+	*tmp = s;
 	return *tmp;
 #else
 	return *tmp = s;
@@ -4495,6 +4743,9 @@ const char *__safec_nullable device_get_devnode(const struct device *dev,
  * We check the return of @fn each time. If it returns anything
  * other than 0, we break out and return that value.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_for_each_child(struct device *parent, void *data,
 			  device_iter_t fn)
 {
@@ -4537,6 +4788,9 @@ EXPORT_SYMBOL_GPL(device_for_each_child);
  * We check the return of @fn each time. If it returns anything
  * other than 0, we break out and return that value.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_for_each_child_reverse(struct device *parent, void *data,
 				  device_iter_t fn)
 {
@@ -4582,6 +4836,9 @@ EXPORT_SYMBOL_GPL(device_for_each_child_reverse);
  * iteration stop and that value is returned to the caller of
  * device_for_each_child_reverse_from();
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_for_each_child_reverse_from(struct device *parent,
 				       struct device *from, void *data,
 				       device_iter_t fn)
@@ -4598,10 +4855,8 @@ int device_for_each_child_reverse_from(struct device *parent,
 
 		if (!pp)
 			return 0;
-		__unsafe {
-			klist_iter_init_node(&pp->klist_children, &i,
-					     (from ? &device_priv(from)->knode_parent : NULL));
-		}
+		klist_iter_init_node(&pp->klist_children, &i,
+				     (from ? &device_priv(from)->knode_parent : NULL));
 	}
 #else
 	if (!parent->p)
@@ -4634,6 +4889,9 @@ EXPORT_SYMBOL_GPL(device_for_each_child_reverse_from);
  *
  * NOTE: you will need to drop the reference with put_device() after use.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device *__safec_nullable device_find_child(struct device *parent,
 						  const void *__safec_nullable data,
 						  device_match_t match)
@@ -4658,22 +4916,10 @@ struct device *__safec_nullable device_find_child(struct device *parent,
 	klist_iter_init(&parent->p->klist_children, &i);
 #endif
 	while ((child = next_device(&i))) {
-#ifdef __SAFE_C__
-		bool matched;
-
-		__unsafe {
-			matched = match(child, data);
-		}
-		if (matched) {
-			get_device(child);
-			break;
-		}
-#else
 		if (match(child, data)) {
 			get_device(child);
 			break;
 		}
-#endif
 	}
 	klist_iter_exit(&i);
 	return child;
@@ -4692,38 +4938,26 @@ int __init devices_init(void)
 #endif
 	struct workqueue_struct *wq;
 
-	__unsafe {
-		kset = kset_create_and_add("devices", &device_uevent_ops, NULL);
-	}
+	kset = kset_create_and_add("devices", &device_uevent_ops, NULL);
 	if (!kset)
 		return -ENOMEM;
 	devices_kset = kset;
-	__unsafe {
-		kobj = kobject_create_and_add("dev", NULL);
-	}
+	kobj = kobject_create_and_add("dev", NULL);
 	if (!kobj)
 		goto dev_kobj_err;
-	__unsafe {
-		dev_kobj = kobj;
-		blk_kobj = kobject_create_and_add("block", kobj);
-	}
+	dev_kobj = kobj;
+	blk_kobj = kobject_create_and_add("block", kobj);
 	if (!blk_kobj)
 		goto block_kobj_err;
-	__unsafe {
-		sysfs_dev_block_kobj = blk_kobj;
-		chr_kobj = kobject_create_and_add("char", kobj);
-	}
+	sysfs_dev_block_kobj = blk_kobj;
+	chr_kobj = kobject_create_and_add("char", kobj);
 	if (!chr_kobj)
 		goto char_kobj_err;
-	__unsafe {
-		sysfs_dev_char_kobj = chr_kobj;
-	}
+	sysfs_dev_char_kobj = chr_kobj;
 	wq = alloc_workqueue("device_link_wq", WQ_PERCPU, 0);
 	if (!wq)
 		goto wq_err;
-	__unsafe {
-		device_link_wq = wq;
-	}
+	device_link_wq = wq;
 
 	return 0;
 
@@ -4743,13 +4977,14 @@ int __init devices_init(void)
 
 static int device_check_offline_cb(struct device *dev, void *not_used);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_check_offline(struct device *dev)
 {
 	int ret;
 
-	__unsafe {
-		ret = device_for_each_child(dev, NULL, device_check_offline_cb);
-	}
+	ret = device_for_each_child(dev, NULL, device_check_offline_cb);
 	if (ret)
 		return ret;
 
@@ -4772,6 +5007,9 @@ static int device_check_offline_cb(struct device *dev, void *not_used)
  *
  * Call under device_hotplug_lock.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_offline(struct device *dev)
 {
 	int ret;
@@ -4810,6 +5048,9 @@ int device_offline(struct device *dev)
  *
  * Call under device_hotplug_lock.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_online(struct device *dev)
 {
 	int ret = 0;
@@ -4836,11 +5077,17 @@ struct root_device {
 	struct module *_Unchecked __safec_nullable owner;
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct root_device *to_root_device(struct device *d)
 {
 	return container_of(d, struct root_device, dev);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void root_device_release(struct device *dev)
 {
 	kfree(to_root_device(dev));
@@ -4868,6 +5115,9 @@ static void root_device_release(struct device *dev)
  *
  * Note: You probably want to use root_device_register().
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device *__root_device_register(const char *name,
 				      struct module *__safec_nullable owner)
 {
@@ -4876,12 +5126,12 @@ struct device *__root_device_register(const char *name,
 
 	root = kzalloc_obj(struct root_device);
 	if (!root)
-		__unsafe { return ERR_PTR(err); }
+		return ERR_PTR(err);
 
 	err = dev_set_name(&root->dev, "%s", name);
 	if (err) {
 		kfree(root);
-		__unsafe { return ERR_PTR(err); }
+		return ERR_PTR(err);
 	}
 
 	root->dev.release = root_device_release;
@@ -4889,7 +5139,7 @@ struct device *__root_device_register(const char *name,
 	err = device_register(&root->dev);
 	if (err) {
 		put_device(&root->dev);
-		__unsafe { return ERR_PTR(err); }
+		return ERR_PTR(err);
 	}
 
 #ifdef CONFIG_MODULES	/* gotta find a "cleaner" way to do this */
@@ -4920,22 +5170,26 @@ void root_device_unregister(struct device *dev)
 {
 	struct root_device *root = to_root_device(dev);
 
-	__unsafe {
-		if (root->owner)
-			sysfs_remove_link(&root->dev.kobj, "module");
-	}
+	if (root->owner)
+		sysfs_remove_link(&root->dev.kobj, "module");
 
 	device_unregister(dev);
 }
 EXPORT_SYMBOL_GPL(root_device_unregister);
 
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void device_create_release(struct device *dev)
 {
 	pr_debug("device: '%s': %s\n", dev_name(dev), (const char *__null_terminated)__func__);
 	kfree(dev);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static __printf(6, 0) struct device *
 device_create_groups_vargs(const struct class *class, struct device *parent,
 			   dev_t devt, void *drvdata,
@@ -4958,9 +5212,7 @@ device_create_groups_vargs(const struct class *class, struct device *parent,
 	dev->devt = devt;
 	dev->class = class;
 	dev->parent = parent;
-	__unsafe {
-		dev->groups = (const struct attribute_group **)groups;
-	}
+	dev->groups = (const struct attribute_group **)groups;
 	dev->release = device_create_release;
 	dev_set_drvdata(dev, drvdata);
 
@@ -4976,7 +5228,7 @@ device_create_groups_vargs(const struct class *class, struct device *parent,
 
 error:
 	put_device(dev);
-	__unsafe { return ERR_PTR(retval); }
+	return ERR_PTR(retval);
 }
 
 /**
@@ -5000,6 +5252,9 @@ error:
  *
  * Returns &struct device pointer on success, or ERR_PTR() on error.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device *device_create(const struct class *class, struct device *parent,
 			     dev_t devt, void *drvdata, const char *fmt, ...)
 {
@@ -5038,6 +5293,9 @@ EXPORT_SYMBOL_GPL(device_create);
  *
  * Returns &struct device pointer on success, or ERR_PTR() on error.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct device *device_create_with_groups(const struct class *class,
 					 struct device *parent, dev_t devt,
 					 void *drvdata,
@@ -5110,6 +5368,9 @@ EXPORT_SYMBOL_GPL(device_destroy);
  * don't even want to get into that and try to implement the missing pieces in
  * the core. We really have other pieces to fix in the driver core mess. :)
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_rename(struct device *dev, const char *new_name)
 {
 	struct subsys_private *sp = NULL;
@@ -5130,9 +5391,7 @@ int device_rename(struct device *dev, const char *new_name)
 		error = -ENOMEM;
 		goto out;
 	}
-	__unsafe {
-		old_device_name = __unsafe_forge_null_terminated(const char *, raw_old_name);
-	}
+	old_device_name = __unsafe_forge_null_terminated(const char *, raw_old_name);
 
 	if (dev->class) {
 		sp = class_to_subsys(dev->class);
@@ -5186,6 +5445,9 @@ static int device_move_class_links(struct device *dev,
  * @new_parent: the new parent of the device (can be NULL)
  * @dpm_order: how to reorder the dpm_list
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_move(struct device *dev, struct device *new_parent,
 		enum dpm_order dpm_order)
 {
@@ -5270,6 +5532,9 @@ out:
 }
 EXPORT_SYMBOL_GPL(device_move);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int device_attrs_change_owner(struct device *dev, kuid_t kuid,
 				     kgid_t kgid)
 {
@@ -5330,6 +5595,9 @@ static int device_attrs_change_owner(struct device *dev, kuid_t kuid,
  *
  * Returns 0 on success or error code on failure.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_change_owner(struct device *dev, kuid_t kuid, kgid_t kgid)
 {
 	int error;
@@ -5393,6 +5661,9 @@ out:
 /**
  * device_shutdown - call ->shutdown() on each device to shutdown.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_shutdown(void)
 {
 	struct device *dev, *parent;
@@ -5471,6 +5742,9 @@ void device_shutdown(void)
  */
 
 #ifdef CONFIG_PRINTK
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void
 set_dev_info(const struct device *dev, struct dev_printk_info *dev_info)
 {
@@ -5526,6 +5800,9 @@ int dev_vprintk_emit(int level, const struct device *dev,
 }
 EXPORT_SYMBOL(dev_vprintk_emit);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int dev_printk_emit(int level, const struct device *dev, const char *fmt, ...)
 {
 	va_list args;
@@ -5541,6 +5818,9 @@ int dev_printk_emit(int level, const struct device *dev, const char *fmt, ...)
 }
 EXPORT_SYMBOL(dev_printk_emit);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __dev_printk(const char *level, const struct device *dev,
 			struct va_format *vaf)
 {
@@ -5560,6 +5840,9 @@ static void __dev_printk(const char *level, const struct device *dev,
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void _dev_printk(const char *level, const struct device *dev,
 		 const char *fmt, ...)
 {
@@ -5577,7 +5860,14 @@ void _dev_printk(const char *level, const struct device *dev,
 }
 EXPORT_SYMBOL(_dev_printk);
 
+#ifdef __SAFE_C__
+#define _SAFEC_UNSAFE_FN __unsafe
+#else
+#define _SAFEC_UNSAFE_FN
+#endif
+
 #define define_dev_printk_level(func, kern_level)		\
+_SAFEC_UNSAFE_FN						\
 void func(const struct device *dev, const char *fmt, ...)	\
 {								\
 	struct va_format vaf;					\
@@ -5604,6 +5894,9 @@ define_dev_printk_level(_dev_info, KERN_INFO);
 
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void __dev_probe_failed(const struct device *dev, int err, bool fatal,
 			       const char *fmt, va_list vargsp)
 {
@@ -5680,6 +5973,9 @@ static void __dev_probe_failed(const struct device *dev, int err, bool fatal,
  *
  * Returns @err.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int dev_err_probe(const struct device *dev, int err, const char *fmt, ...)
 {
 	va_list vargs;
@@ -5728,6 +6024,9 @@ EXPORT_SYMBOL_GPL(dev_err_probe);
  *
  * Returns @err.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int dev_warn_probe(const struct device *dev, int err, const char *fmt, ...)
 {
 	va_list vargs;
@@ -5743,6 +6042,9 @@ int dev_warn_probe(const struct device *dev, int err, const char *fmt, ...)
 }
 EXPORT_SYMBOL_GPL(dev_warn_probe);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool fwnode_is_primary(struct fwnode_handle *fwnode)
 {
 	return fwnode && !IS_ERR(fwnode->secondary);
@@ -5762,6 +6064,9 @@ static inline bool fwnode_is_primary(struct fwnode_handle *fwnode)
  *  - secondary --> -ENODEV
  *  - NULL
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void set_primary_fwnode(struct device *dev, struct fwnode_handle *fwnode)
 {
 	struct device *parent = dev->parent;
@@ -5778,7 +6083,7 @@ void set_primary_fwnode(struct device *dev, struct fwnode_handle *fwnode)
 		dev->fwnode = fwnode;
 	} else {
 		if (fn && fwnode_is_primary(fn)) {
-			__unsafe { dev->fwnode = fn->secondary; }
+			dev->fwnode = fn->secondary;
 
 			/* Skip nullifying fn->secondary if the primary is shared */
 			if (parent && fn == parent->fwnode)
@@ -5787,7 +6092,7 @@ void set_primary_fwnode(struct device *dev, struct fwnode_handle *fwnode)
 			/* Set fn->secondary = NULL, so fn remains the primary fwnode */
 			fn->secondary = NULL;
 		} else {
-			__unsafe { dev->fwnode = NULL; }
+			dev->fwnode = NULL;
 		}
 	}
 }
@@ -5802,10 +6107,13 @@ EXPORT_SYMBOL_GPL(set_primary_fwnode);
  * pointer to @fwnode.  Otherwise, set the device's firmware node pointer to
  * @fwnode.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void set_secondary_fwnode(struct device *dev, struct fwnode_handle *fwnode)
 {
 	if (fwnode)
-		__unsafe { fwnode->secondary = ERR_PTR(-ENODEV); }
+		fwnode->secondary = ERR_PTR(-ENODEV);
 
 	if (dev->fwnode && fwnode_is_primary(dev->fwnode))
 		dev->fwnode->secondary = fwnode;
@@ -5818,6 +6126,9 @@ EXPORT_SYMBOL_GPL(set_secondary_fwnode);
  * device_remove_of_node - Remove an of_node from a device
  * @dev: device whose device tree node is being removed
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_remove_of_node(struct device *dev)
 {
 	dev = get_device(dev);
@@ -5827,13 +6138,11 @@ void device_remove_of_node(struct device *dev)
 	if (!dev->of_node)
 		goto end;
 
-	__unsafe {
-		if (dev->fwnode == of_fwnode_handle(dev->of_node))
-			dev->fwnode = NULL;
+	if (dev->fwnode == of_fwnode_handle(dev->of_node))
+		dev->fwnode = NULL;
 
-		of_node_put(dev->of_node);
-		dev->of_node = NULL;
-	}
+	of_node_put(dev->of_node);
+	dev->of_node = NULL;
 
 end:
 	put_device(dev);
@@ -5847,6 +6156,9 @@ EXPORT_SYMBOL_GPL(device_remove_of_node);
  *
  * Return: 0 on success or error code on failure.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_add_of_node(struct device *dev, struct device_node *of_node)
 {
 	int ret;
@@ -5865,12 +6177,10 @@ int device_add_of_node(struct device *dev, struct device_node *of_node)
 		goto end;
 	}
 
-	__unsafe {
-		dev->of_node = of_node_get(of_node);
+	dev->of_node = of_node_get(of_node);
 
-		if (!dev->fwnode)
-			dev->fwnode = of_fwnode_handle(of_node);
-	}
+	if (!dev->fwnode)
+		dev->fwnode = of_fwnode_handle(of_node);
 
 	ret = 0;
 end:
@@ -5887,18 +6197,24 @@ EXPORT_SYMBOL_GPL(device_add_of_node);
  * Takes another reference to the new device-tree node after first dropping
  * any reference held to the old node.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_set_of_node_from_dev(struct device *dev, const struct device *dev2)
 {
 	of_node_put(dev->of_node);
-	__unsafe { dev->of_node = of_node_get(dev2->of_node); }
+	dev->of_node = of_node_get(dev2->of_node);
 	dev_set_of_node_reused(dev);
 }
 EXPORT_SYMBOL_GPL(device_set_of_node_from_dev);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void device_set_node(struct device *dev, struct fwnode_handle *fwnode)
 {
 	dev->fwnode = fwnode;
-	__unsafe { dev->of_node = to_of_node(fwnode); }
+	dev->of_node = to_of_node(fwnode);
 }
 EXPORT_SYMBOL_GPL(device_set_node);
 
@@ -5923,39 +6239,52 @@ EXPORT_SYMBOL_GPL(device_set_node);
  */
 struct device *get_dev_from_fwnode(struct fwnode_handle *fwnode)
 {
-	return get_device((fwnode)->dev);
+	__unsafe { return get_device((fwnode)->dev); }
 }
 EXPORT_SYMBOL_GPL(get_dev_from_fwnode);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_match_name(struct device *dev, const void *name)
 {
-	__unsafe {
-		return sysfs_streq(dev_name(dev), name);
-	}
+	return sysfs_streq(dev_name(dev), name);
 }
 EXPORT_SYMBOL_GPL(device_match_name);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_match_type(struct device *dev, const void *type)
 {
-	__unsafe { return dev->type == type; }
+	return dev->type == type;
 }
 EXPORT_SYMBOL_GPL(device_match_type);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_match_of_node(struct device *dev, const void *np)
 {
-	__unsafe { return np && dev->of_node == np; }
+	return np && dev->of_node == np;
 }
 EXPORT_SYMBOL_GPL(device_match_of_node);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_match_fwnode(struct device *dev, const void *fwnode)
 {
-	__unsafe { return fwnode && dev_fwnode(dev) == fwnode; }
+	return fwnode && dev_fwnode(dev) == fwnode;
 }
 EXPORT_SYMBOL_GPL(device_match_fwnode);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int device_match_devt(struct device *dev, const void *pdevt)
 {
-	__unsafe { return dev->devt == *(const dev_t *)pdevt; }
+	return dev->devt == *(const dev_t *)pdevt;
 }
 EXPORT_SYMBOL_GPL(device_match_devt);
 

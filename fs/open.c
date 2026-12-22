@@ -36,55 +36,503 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+open_truncate_finish(const struct mnt_idmap *idmap, struct dentry *dentry,
+		     loff_t length, unsigned int time_attrs, int priv_flags,
+		     struct file *__safec_nullable filp)
+{
+	struct iattr newattrs;
+
+	newattrs.ia_size = length;
+	newattrs.ia_valid = ATTR_SIZE | time_attrs | priv_flags;
+	if (filp) {
+		newattrs.ia_file = filp;
+		newattrs.ia_valid |= ATTR_FILE;
+	}
+	return notify_change(idmap, dentry, &newattrs, NULL);
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+open_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+open_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+open_file_dentry(const struct file *f)
+{
+	return f->f_path.dentry;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+open_file_mnt(const struct file *f)
+{
+	return f->f_path.mnt;
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+open_backing_user_mnt(const struct file *f)
+{
+	return backing_file_user_path((struct file *)f)->mnt;
+}
+
+__unsafe static __always_inline struct inode *
+open_file_inode(const struct file *f)
+{
+	return file_inode((struct file *)f);
+}
+
+__unsafe static __always_inline struct inode *
+open_file_f_inode(const struct file *f)
+{
+	return f->f_inode;
+}
+
+__unsafe static __always_inline struct inode *
+open_d_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+
+__unsafe static __always_inline struct inode *
+open_d_backing_inode(const struct dentry *dentry)
+{
+	return d_backing_inode((struct dentry *)dentry);
+}
+
+__unsafe static __always_inline loff_t
+open_inode_sb_maxbytes(const struct inode *inode)
+{
+	return inode->i_sb->s_maxbytes;
+}
+
+__unsafe static __always_inline bool open_current_ns_capable(int cap)
+{
+	return ns_capable(current_user_ns(), cap);
+}
+
+__unsafe static __always_inline void
+open_set_file_dentry(struct file *file, struct dentry *dentry)
+{
+	file->__f_path.dentry = dentry;
+}
+
+__unsafe static __always_inline struct file *
+open_alloc_empty_file_for_path(const struct path *ctx, int flags,
+			       const struct cred *cred, bool noaccount,
+			       bool nonotify)
+{
+	struct file *f = noaccount ? alloc_empty_file_noaccount(flags, cred)
+				   : alloc_empty_file(flags, cred);
+
+	(void)ctx;
+	if (nonotify && !IS_ERR(f))
+		file_set_fsnotify_mode(f, FMODE_NONOTIFY);
+	return f;
+}
+
+__unsafe static __always_inline int
+open_inode_lock_killable(struct inode *inode)
+{
+	return inode_lock_killable(inode);
+}
+
+__unsafe static __always_inline void open_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+
+__unsafe static __always_inline struct super_block *
+open_inode_sb(const struct inode *inode)
+{
+	return inode->i_sb;
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+open_mnt_idmap(const struct vfsmount *mnt)
+{
+	return mnt_idmap(mnt);
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+open_file_mnt_idmap(const struct file *file)
+{
+	return file_mnt_idmap(file);
+}
+
+__unsafe static __always_inline struct user_namespace *
+open_i_user_ns(const struct inode *inode)
+{
+	return i_user_ns(inode);
+}
+
+__unsafe static __always_inline int
+open_get_write_access(struct inode *inode)
+{
+	return get_write_access(inode);
+}
+
+__unsafe static __always_inline void open_put_write_access(struct inode *inode)
+{
+	put_write_access(inode);
+}
+
+__unsafe static __always_inline void open_file_start_write(struct file *file)
+{
+	file_start_write(file);
+}
+
+__unsafe static __always_inline void open_file_end_write(struct file *file)
+{
+	file_end_write(file);
+}
+
+__unsafe static __always_inline void
+open_init_file_mapping(struct file *f, struct inode *inode)
+{
+	f->f_inode = inode;
+	f->f_mapping = inode->i_mapping;
+	f->f_wb_err = filemap_sample_wb_err(f->f_mapping);
+	f->f_sb_err = file_sample_sb_err(f);
+}
+
+__unsafe static __always_inline void
+open_set_fsnotify_mode(struct file *f, fmode_t mode)
+{
+	file_set_fsnotify_mode(f, mode);
+}
+
+__unsafe static __always_inline void
+open_set_empty_fops(struct file *f, const struct file_operations *empty_fops)
+{
+	f->f_op = empty_fops;
+}
+
+__unsafe static __always_inline int
+open_security_path_chown(const struct path *path, const struct iattr *attrs)
+{
+	struct inode *inode = d_inode(path->dentry);
+
+	return security_path_chown(path,
+				   from_vfsuid(mnt_idmap(path->mnt),
+					       i_user_ns(inode),
+					       attrs->ia_vfsuid),
+				   from_vfsgid(mnt_idmap(path->mnt),
+					       i_user_ns(inode),
+					       attrs->ia_vfsgid));
+}
+
+__unsafe static __always_inline void open_i_readcount_inc(struct inode *inode)
+{
+	i_readcount_inc(inode);
+}
+
+__unsafe static __always_inline int
+open_call_f_op_open(struct file *f, struct inode *inode,
+		    int (*__safec_nullable open)(struct inode *, struct file *))
+{
+	if (!open)
+		open = f->f_op->open;
+	if (open)
+		return open(inode, f);
+	return 0;
+}
+
+__unsafe static __always_inline void open_set_fop_modes(struct file *f)
+{
+	f->f_mode |= FMODE_OPENED;
+	if ((f->f_mode & FMODE_READ) &&
+	    likely(f->f_op->read || f->f_op->read_iter))
+		f->f_mode |= FMODE_CAN_READ;
+	if ((f->f_mode & FMODE_WRITE) &&
+	    likely(f->f_op->write || f->f_op->write_iter))
+		f->f_mode |= FMODE_CAN_WRITE;
+	if ((f->f_mode & FMODE_LSEEK) && !f->f_op->llseek)
+		f->f_mode &= ~FMODE_LSEEK;
+	if (f->f_mapping->a_ops && f->f_mapping->a_ops->direct_IO)
+		f->f_mode |= FMODE_CAN_ODIRECT;
+}
+
+__unsafe static __always_inline void open_file_ra_init(struct file *f)
+{
+	file_ra_state_init(&f->f_ra, f->f_mapping->host->i_mapping);
+}
+
+__unsafe static __always_inline void open_set_iocb_flags(struct file *f)
+{
+	f->f_iocb_flags = iocb_flags(f);
+}
+
+__unsafe static __always_inline void open_fops_put(struct file *f)
+{
+	fops_put(f->f_op);
+}
+
+__unsafe static __always_inline kuid_t open_make_kuid(uid_t user)
+{
+	return make_kuid(current_user_ns(), user);
+}
+
+__unsafe static __always_inline kgid_t open_make_kgid(gid_t group)
+{
+	return make_kgid(current_user_ns(), group);
+}
+
+__unsafe static __always_inline bool open_has_fallocate(const struct file *file)
+{
+	return file->f_op->fallocate != NULL;
+}
+
+__unsafe static __always_inline long
+open_f_op_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
+{
+	return file->f_op->fallocate(file, mode, offset, len);
+}
+
+__unsafe static __always_inline void
+open_set_file_inode_and_mapping(struct file *f, struct inode *inode)
+{
+	f->f_inode = inode;
+	f->f_mapping = inode->i_mapping;
+}
+
+__unsafe static __always_inline int
+open_call_f_op_flush(struct file *filp, fl_owner_t id)
+{
+	if (filp->f_op->flush)
+		return filp->f_op->flush(filp, id);
+	return 0;
+}
+
+static __always_inline void open_putname(struct filename *name)
+{
+	putname(name);
+}
+
+__unsafe static __always_inline int
+open_path_perm_exec_chdir(const struct path *path)
+{
+	return path_permission(path, MAY_EXEC | MAY_CHDIR);
+}
+
+__unsafe static __always_inline bool
+open_fops_get_inode(struct file *f, struct inode *inode)
+{
+	f->f_op = fops_get(inode->i_fop);
+	return f->f_op != NULL;
+}
+
+__unsafe static __always_inline void
+open_assert_not_opened(const struct file *file)
+{
+	BUG_ON(file->f_mode & FMODE_OPENED);
+}
+
+__unsafe static __always_inline bool
+open_is_err_dentry(const struct dentry *dentry)
+{
+	return IS_ERR(dentry);
+}
+
+__unsafe static __always_inline long
+open_ptr_err_dentry(const struct dentry *dentry)
+{
+	return PTR_ERR(dentry);
+}
+
+__unsafe static __always_inline void
+open_assert_path_mnt(const struct path *path)
+{
+	BUG_ON(!path->mnt);
+}
+
+__unsafe static __always_inline bool
+open_is_err_file(const struct file *f)
+{
+	return IS_ERR(f);
+}
+
+__unsafe static __always_inline long open_ptr_err_file(const struct file *f)
+{
+	return PTR_ERR(f);
+}
+
+__unsafe static __always_inline struct file *
+open_err_file_name(const struct filename *ctx, long err)
+{
+	(void)ctx;
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline bool
+open_check_file_zero_count(const struct file *filp)
+{
+	return CHECK_DATA_CORRUPTION(file_count(filp) == 0,
+				     (void *)filp,
+				     "VFS: Close: file count is 0 (f_op=%ps)",
+				     filp->f_op);
+}
+
+__unsafe static __always_inline loff_t
+open_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+#else
+#define open_path_mnt(path) ((path)->mnt)
+#define open_path_dentry(path) ((path)->dentry)
+#define open_file_dentry(f) ((f)->f_path.dentry)
+#define open_file_mnt(f) ((f)->f_path.mnt)
+#define open_backing_user_mnt(f) (backing_file_user_path(f)->mnt)
+#define open_file_inode(f) file_inode(f)
+#define open_file_f_inode(f) ((f)->f_inode)
+#define open_d_inode(d) d_inode(d)
+#define open_d_backing_inode(d) d_backing_inode(d)
+#define open_inode_sb_maxbytes(inode) ((inode)->i_sb->s_maxbytes)
+#define open_current_ns_capable(cap) ns_capable(current_user_ns(), (cap))
+#define open_set_file_dentry(file, dentry) ((file)->__f_path.dentry = (dentry))
+#define open_inode_lock_killable(inode) inode_lock_killable(inode)
+#define open_inode_unlock(inode) inode_unlock(inode)
+#define open_inode_sb(inode) ((inode)->i_sb)
+#define open_mnt_idmap(mnt) mnt_idmap(mnt)
+#define open_file_mnt_idmap(file) file_mnt_idmap(file)
+#define open_i_user_ns(inode) i_user_ns(inode)
+#define open_get_write_access(inode) get_write_access(inode)
+#define open_put_write_access(inode) put_write_access(inode)
+#define open_file_start_write(file) file_start_write(file)
+#define open_file_end_write(file) file_end_write(file)
+#define open_init_file_mapping(f, inode) do { \
+	(f)->f_inode = (inode); \
+	(f)->f_mapping = (inode)->i_mapping; \
+	(f)->f_wb_err = filemap_sample_wb_err((f)->f_mapping); \
+	(f)->f_sb_err = file_sample_sb_err(f); \
+} while (0)
+#define open_set_fsnotify_mode(f, mode) file_set_fsnotify_mode((f), (mode))
+#define open_security_path_chown(path, attrs) \
+	security_path_chown((path), \
+			    from_vfsuid(mnt_idmap((path)->mnt), \
+					i_user_ns(d_inode((path)->dentry)), \
+					(attrs)->ia_vfsuid), \
+			    from_vfsgid(mnt_idmap((path)->mnt), \
+					i_user_ns(d_inode((path)->dentry)), \
+					(attrs)->ia_vfsgid))
+#define open_i_readcount_inc(inode) i_readcount_inc(inode)
+#define open_call_f_op_open(f, inode, open_fn) ({ \
+	int (*__open_fn)(struct inode *, struct file *) = (open_fn); \
+	if (!__open_fn) \
+		__open_fn = (f)->f_op->open; \
+	__open_fn ? __open_fn((inode), (f)) : 0; \
+})
+#define open_set_fop_modes(f) do { \
+	(f)->f_mode |= FMODE_OPENED; \
+	if (((f)->f_mode & FMODE_READ) && \
+	    likely((f)->f_op->read || (f)->f_op->read_iter)) \
+		(f)->f_mode |= FMODE_CAN_READ; \
+	if (((f)->f_mode & FMODE_WRITE) && \
+	    likely((f)->f_op->write || (f)->f_op->write_iter)) \
+		(f)->f_mode |= FMODE_CAN_WRITE; \
+	if (((f)->f_mode & FMODE_LSEEK) && !(f)->f_op->llseek) \
+		(f)->f_mode &= ~FMODE_LSEEK; \
+	if ((f)->f_mapping->a_ops && (f)->f_mapping->a_ops->direct_IO) \
+		(f)->f_mode |= FMODE_CAN_ODIRECT; \
+} while (0)
+#define open_file_ra_init(f) \
+	file_ra_state_init(&(f)->f_ra, (f)->f_mapping->host->i_mapping)
+#define open_set_iocb_flags(f) ((f)->f_iocb_flags = iocb_flags(f))
+#define open_fops_put(f) fops_put((f)->f_op)
+#define open_make_kuid(user) make_kuid(current_user_ns(), (user))
+#define open_make_kgid(group) make_kgid(current_user_ns(), (group))
+#define open_has_fallocate(file) ((file)->f_op->fallocate != NULL)
+#define open_f_op_fallocate(file, mode, offset, len) \
+	((file)->f_op->fallocate((file), (mode), (offset), (len)))
+#define open_set_file_inode_and_mapping(f, inode) do { \
+	(f)->f_inode = (inode); \
+	(f)->f_mapping = (inode)->i_mapping; \
+} while (0)
+#define open_call_f_op_flush(filp, id) \
+	((filp)->f_op->flush ? (filp)->f_op->flush((filp), (id)) : 0)
+#define open_putname(name) putname(name)
+#define open_path_perm_exec_chdir(path) path_permission((path), MAY_EXEC | MAY_CHDIR)
+#define open_fops_get_inode(f, inode) (((f)->f_op = fops_get((inode)->i_fop)) != NULL)
+#define open_set_empty_fops(f, empty_fops) ((f)->f_op = (empty_fops))
+#define open_assert_not_opened(file) BUG_ON((file)->f_mode & FMODE_OPENED)
+#define open_is_err_dentry(d) IS_ERR(d)
+#define open_ptr_err_dentry(d) PTR_ERR(d)
+#define open_assert_path_mnt(p) BUG_ON(!(p)->mnt)
+#define open_is_err_file(f) IS_ERR(f)
+#define open_ptr_err_file(f) PTR_ERR(f)
+#define open_err_file_name(ctx, err) ERR_PTR(err)
+#define open_i_size_read(inode) i_size_read(inode)
+#endif
+
 int do_truncate(const struct mnt_idmap *idmap, struct dentry *dentry,
 		loff_t length, unsigned int time_attrs, struct file *filp)
 {
 	int ret;
+#ifndef __SAFE_C__
 	struct iattr newattrs;
+#else
+	int priv_flags = 0;
+#endif
 
 	/* Not pretty: "inode->i_size" shouldn't really be signed. But it is. */
 	if (length < 0)
 		return -EINVAL;
 
+#ifndef __SAFE_C__
 	newattrs.ia_size = length;
 	newattrs.ia_valid = ATTR_SIZE | time_attrs;
 	if (filp) {
 		newattrs.ia_file = filp;
 		newattrs.ia_valid |= ATTR_FILE;
 	}
+#endif
 
 	/* Remove suid, sgid, and file capabilities on truncate too */
 	ret = dentry_needs_remove_privs(idmap, dentry);
 	if (ret < 0)
 		return ret;
-	if (ret)
+	if (ret) {
+#ifdef __SAFE_C__
+		priv_flags = ret | ATTR_FORCE;
+#else
 		newattrs.ia_valid |= ret | ATTR_FORCE;
+#endif
+	}
 
-	ret = inode_lock_killable(d_inode(dentry));
+	ret = open_inode_lock_killable(open_d_inode(dentry));
 	if (ret)
 		return ret;
 
 	/* Note any delegations or leases have already been broken: */
 #ifdef __SAFE_C__
-	__unsafe { ret = notify_change(idmap, dentry, &newattrs, 0); }
+	ret = open_truncate_finish(idmap, dentry, length, time_attrs,
+				   priv_flags, filp);
 #else
 	ret = notify_change(idmap, dentry, &newattrs, NULL);
 #endif
-	inode_unlock(d_inode(dentry));
+	open_inode_unlock(open_d_inode(dentry));
 	return ret;
 }
 
 int vfs_truncate(const struct path *path, loff_t length)
 {
 	const struct mnt_idmap *idmap;
-	struct vfsmount *__safec_nullable mnt = path->mnt;
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = open_path_mnt(path);
+	struct dentry *__safec_nullable dentry = open_path_dentry(path);
 	struct inode *inode;
 	int error;
 
 	if (!mnt || !dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = open_d_inode(dentry);
 
 	/* For directories it's -EISDIR, for other non-regulars - -EINVAL */
 	if (S_ISDIR(inode->i_mode))
@@ -92,7 +540,7 @@ int vfs_truncate(const struct path *path, loff_t length)
 	if (!S_ISREG(inode->i_mode))
 		return -EINVAL;
 
-	idmap = mnt_idmap(mnt);
+	idmap = open_mnt_idmap(mnt);
 	error = inode_permission(idmap, inode, MAY_WRITE);
 	if (error)
 		return error;
@@ -109,7 +557,7 @@ int vfs_truncate(const struct path *path, loff_t length)
 	if (IS_APPEND(inode))
 		goto mnt_drop_write_and_out;
 
-	error = get_write_access(inode);
+	error = open_get_write_access(inode);
 	if (error)
 		goto mnt_drop_write_and_out;
 
@@ -122,11 +570,16 @@ int vfs_truncate(const struct path *path, loff_t length)
 		goto put_write_and_out;
 
 	error = security_path_truncate(path);
+#ifdef __SAFE_C__
+	if (!error)
+		__unsafe { error = do_truncate(idmap, dentry, length, 0, NULL); }
+#else
 	if (!error)
 		error = do_truncate(idmap, dentry, length, 0, NULL);
+#endif
 
 put_write_and_out:
-	put_write_access(inode);
+	open_put_write_access(inode);
 mnt_drop_write_and_out:
 	mnt_drop_write(mnt);
 
@@ -138,12 +591,13 @@ int ksys_truncate(const char __user *pathname, loff_t length)
 {
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
 	struct path path;
+	struct filename *name;
 	int error;
 
 	if (length < 0)	/* sorry, but loff_t says... */
 		return -EINVAL;
 
-	CLASS(filename, name)(pathname);
+	name = getname(pathname);
 retry:
 	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
 	if (!error) {
@@ -154,6 +608,7 @@ retry:
 			goto retry;
 		}
 	}
+	open_putname(name);
 	return error;
 }
 
@@ -171,13 +626,13 @@ COMPAT_SYSCALL_DEFINE2(truncate, const char __user *, path, compat_off_t, length
 
 int do_ftruncate(struct file *file, loff_t length, unsigned int flags)
 {
-	struct dentry *__safec_nullable dentry = file->f_path.dentry;
+	struct dentry *__safec_nullable dentry = open_file_dentry(file);
 	struct inode *inode;
 	int error;
 
 	if (!dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = open_d_inode(dentry);
 
 	if (!S_ISREG(inode->i_mode) || !(file->f_mode & FMODE_WRITE))
 		return -EINVAL;
@@ -191,7 +646,7 @@ int do_ftruncate(struct file *file, loff_t length, unsigned int flags)
 		return -EINVAL;
 
 	/* Check IS_APPEND on real upper inode */
-	if (IS_APPEND(file_inode(file)))
+	if (IS_APPEND(open_file_inode(file)))
 		return -EPERM;
 
 	error = security_file_truncate(file);
@@ -204,12 +659,13 @@ int do_ftruncate(struct file *file, loff_t length, unsigned int flags)
 
 #ifdef __SAFE_C__
 	{
+		struct super_block *sb = open_inode_sb(inode);
 		int err;
 
-		sb_start_write(inode->i_sb);
-		err = do_truncate(file_mnt_idmap(file), dentry, length,
+		sb_start_write(sb);
+		err = do_truncate(open_file_mnt_idmap(file), dentry, length,
 				  ATTR_MTIME | ATTR_CTIME, file);
-		sb_end_write(inode->i_sb);
+		sb_end_write(sb);
 		return err;
 	}
 #else
@@ -219,15 +675,25 @@ int do_ftruncate(struct file *file, loff_t length, unsigned int flags)
 #endif
 }
 
-int ksys_ftruncate(unsigned int fd, loff_t length, unsigned int flags)
+__unsafe static __always_inline int
+open_do_ftruncate_fd(struct fd f, loff_t length, unsigned int flags)
 {
-	if (length < 0)
-		return -EINVAL;
-	CLASS(fd, f)(fd);
 	if (fd_empty(f))
 		return -EBADF;
-
 	return do_ftruncate(fd_file(f), length, flags);
+}
+
+int ksys_ftruncate(unsigned int fd, loff_t length, unsigned int flags)
+{
+	struct fd f;
+	int err;
+
+	if (length < 0)
+		return -EINVAL;
+	f = fdget(fd);
+	err = open_do_ftruncate_fd(f, length, flags);
+	fdput(f);
+	return err;
 }
 
 SYSCALL_DEFINE2(ftruncate, unsigned int, fd, off_t, length)
@@ -273,7 +739,7 @@ COMPAT_SYSCALL_DEFINE3(ftruncate64, unsigned int, fd,
 
 int vfs_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
 {
-	struct inode *inode = file_inode(file);
+	struct inode *inode = open_file_inode(file);
 	int ret;
 	loff_t sum;
 
@@ -352,14 +818,14 @@ int vfs_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
 	if (check_add_overflow(offset, len, &sum))
 		return -EFBIG;
 
-	if (sum > inode->i_sb->s_maxbytes)
+	if (sum > open_inode_sb_maxbytes(inode))
 		return -EFBIG;
 
-	if (!file->f_op->fallocate)
+	if (!open_has_fallocate(file))
 		return -EOPNOTSUPP;
 
-	file_start_write(file);
-	ret = file->f_op->fallocate(file, mode, offset, len);
+	open_file_start_write(file);
+	ret = open_f_op_fallocate(file, mode, offset, len);
 
 	/*
 	 * Create inotify and fanotify events.
@@ -371,19 +837,27 @@ int vfs_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
 	if (ret == 0)
 		fsnotify_modify(file);
 
-	file_end_write(file);
+	open_file_end_write(file);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(vfs_fallocate);
 
-int ksys_fallocate(int fd, int mode, loff_t offset, loff_t len)
+__unsafe static __always_inline int
+open_do_fallocate_fd(struct fd f, int mode, loff_t offset, loff_t len)
 {
-	CLASS(fd, f)(fd);
-
 	if (fd_empty(f))
 		return -EBADF;
-
 	return vfs_fallocate(fd_file(f), mode, offset, len);
+}
+
+int ksys_fallocate(int fd, int mode, loff_t offset, loff_t len)
+{
+	struct fd f = fdget(fd);
+	int err;
+
+	err = open_do_fallocate_fd(f, mode, offset, len);
+	fdput(f);
+	return err;
 }
 
 SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
@@ -408,6 +882,9 @@ COMPAT_SYSCALL_DEFINE6(fallocate, int, fd, int, mode, compat_arg_u64_dual(offset
  * Creating new credentials is expensive, so we try to skip doing it,
  * which we can if the result would match what we already got.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool access_need_override_creds(int flags)
 {
 	const struct cred *cred;
@@ -435,6 +912,9 @@ static bool access_need_override_creds(int flags)
 	return false;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static const struct cred *__safec_nullable access_override_creds(void)
 {
 	struct cred *override_cred;
@@ -484,15 +964,53 @@ static const struct cred *__safec_nullable access_override_creds(void)
 	return override_creds(override_cred);
 }
 
+#ifdef __SAFE_C__
+struct open_cred_guard {
+	const struct cred *_Unchecked __safec_nullable old;
+};
+
+__unsafe static int
+open_try_override_access_creds(struct open_cred_guard *cg, int flags)
+{
+	const struct cred *__safec_nullable old_cred;
+
+	if (!access_need_override_creds(flags)) {
+		cg->old = NULL;
+		return 0;
+	}
+	old_cred = access_override_creds();
+	if (!old_cred)
+		return -ENOMEM;
+	cg->old = __unsafe_forge_single(const struct cred *_Unchecked __safec_nullable,
+					old_cred);
+	return 0;
+}
+
+__unsafe static void open_revert_access_creds(struct open_cred_guard *cg)
+{
+	const struct cred *__safec_nullable old_cred =
+		__unsafe_forge_single(const struct cred *__safec_nullable, cg->old);
+
+	if (old_cred)
+		put_cred(revert_creds(old_cred));
+	cg->old = NULL;
+}
+#endif
+
 static int do_faccessat(int dfd, const char __user *filename, int mode, int flags)
 {
 	struct path path;
 	struct vfsmount *__safec_nullable mnt;
 	struct dentry *__safec_nullable dentry;
 	struct inode *inode;
+	struct filename *name;
 	int res;
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+#ifdef __SAFE_C__
+	struct open_cred_guard cg = { .old = NULL };
+#else
 	const struct cred *__safec_nullable old_cred = NULL;
+#endif
 
 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
 		return -EINVAL;
@@ -503,26 +1021,32 @@ static int do_faccessat(int dfd, const char __user *filename, int mode, int flag
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		lookup_flags &= ~LOOKUP_FOLLOW;
 
+#ifdef __SAFE_C__
+	res = open_try_override_access_creds(&cg, flags);
+	if (res)
+		return res;
+#else
 	if (access_need_override_creds(flags)) {
 		old_cred = access_override_creds();
 		if (!old_cred)
 			return -ENOMEM;
 	}
+#endif
 
-	CLASS(filename_uflags, name)(filename, flags);
+	name = getname_uflags(filename, flags);
 retry:
 	res = filename_lookup(dfd, name, lookup_flags, &path, NULL);
 	if (res)
 		goto out;
 
-	mnt = path.mnt;
-	dentry = path.dentry;
+	mnt = open_path_mnt(&path);
+	dentry = open_path_dentry(&path);
 	if (!mnt || !dentry) {
 		res = -ENOENT;
 		goto out_path_release;
 	}
 
-	inode = d_backing_inode(dentry);
+	inode = open_d_backing_inode(dentry);
 
 	if ((mode & MAY_EXEC) && S_ISREG(inode->i_mode)) {
 		/*
@@ -534,7 +1058,7 @@ retry:
 			goto out_path_release;
 	}
 
-	res = inode_permission(mnt_idmap(mnt), inode, mode | MAY_ACCESS);
+	res = inode_permission(open_mnt_idmap(mnt), inode, mode | MAY_ACCESS);
 	/* SuS v2 requires we report a read only fs too */
 	if (res || !(mode & S_IWOTH) || special_file(inode->i_mode))
 		goto out_path_release;
@@ -558,8 +1082,13 @@ out_path_release:
 		goto retry;
 	}
 out:
+	open_putname(name);
+#ifdef __SAFE_C__
+	open_revert_access_creds(&cg);
+#else
 	if (old_cred)
 		put_cred(revert_creds(old_cred));
+#endif
 
 	return res;
 }
@@ -580,41 +1109,25 @@ SYSCALL_DEFINE2(access, const char __user *, filename, int, mode)
 	return do_faccessat(AT_FDCWD, filename, mode, 0);
 }
 
-SYSCALL_DEFINE1(chdir, const char __user *, filename)
+__unsafe static __always_inline void open_set_fs_pwd(const struct path *path)
 {
-	struct path path;
-	int error;
-	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
-	CLASS(filename, name)(filename);
-retry:
-	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
-	if (!error) {
-		error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
-		if (!error)
-			set_fs_pwd(current->fs, &path);
-		path_put(&path);
-		if (retry_estale(error, lookup_flags)) {
-			lookup_flags |= LOOKUP_REVAL;
-			goto retry;
-		}
-	}
-	return error;
+	set_fs_pwd(current->fs, path);
 }
 
-SYSCALL_DEFINE1(fchdir, unsigned int, fd)
+__unsafe static __always_inline void open_set_fs_root(const struct path *path)
 {
-	int error;
+	set_fs_root(current->fs, path);
+}
 
-	if ((int)fd == FD_FAILFS_ROOT)
-		return failfs_current_chdir();
-
-	CLASS(fd_raw, f)(fd);
+__unsafe static __always_inline int open_do_fchdir_fd(struct fd f)
+{
 	struct dentry *__safec_nullable dentry;
+	int error;
 
 	if (fd_empty(f))
 		return -EBADF;
 
-	dentry = fd_file(f)->f_path.dentry;
+	dentry = open_file_dentry(fd_file(f));
 	if (!dentry)
 		return -ENOENT;
 	if (!d_can_lookup(dentry))
@@ -626,37 +1139,7 @@ SYSCALL_DEFINE1(fchdir, unsigned int, fd)
 	return error;
 }
 
-SYSCALL_DEFINE1(chroot, const char __user *, filename)
-{
-	struct path path;
-	int error;
-	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
-	CLASS(filename, name)(filename);
-retry:
-	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
-	if (error)
-		return error;
-
-	error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
-	if (error)
-		goto dput_and_out;
-
-	error = -EPERM;
-	if (!ns_capable(current_user_ns(), CAP_SYS_CHROOT))
-		goto dput_and_out;
-	error = security_path_chroot(&path);
-	if (!error)
-		set_fs_root(current->fs, &path);
-dput_and_out:
-	path_put(&path);
-	if (retry_estale(error, lookup_flags)) {
-		lookup_flags |= LOOKUP_REVAL;
-		goto retry;
-	}
-	return error;
-}
-
-SYSCALL_DEFINE2(fchroot, int, fd, unsigned int, flags)
+__unsafe static int open_do_fchroot(int fd, unsigned int flags)
 {
 	struct path path;
 	int error;
@@ -677,27 +1160,38 @@ SYSCALL_DEFINE2(fchroot, int, fd, unsigned int, flags)
 		}
 		failfs_get_root(&path);
 	} else {
-		CLASS(fd_raw, f)(fd);
+		struct fd f = fdget_raw(fd);
 		struct dentry *__safec_nullable dentry;
 
-		if (fd_empty(f))
+		if (fd_empty(f)) {
+			fdput(f);
 			return -EBADF;
+		}
 
-		dentry = fd_file(f)->f_path.dentry;
-		if (!dentry)
+		dentry = open_file_dentry(fd_file(f));
+		if (!dentry) {
+			fdput(f);
 			return -ENOENT;
-		if (!d_can_lookup(dentry))
+		}
+		if (!d_can_lookup(dentry)) {
+			fdput(f);
 			return -ENOTDIR;
+		}
 
 		error = file_permission(fd_file(f), MAY_EXEC | MAY_CHDIR);
-		if (error)
+		if (error) {
+			fdput(f);
 			return error;
+		}
 
-		if (!ns_capable(current_user_ns(), CAP_SYS_CHROOT))
+		if (!ns_capable(current_user_ns(), CAP_SYS_CHROOT)) {
+			fdput(f);
 			return -EPERM;
+		}
 
 		path = fd_file(f)->f_path;
 		path_get(&path);
+		fdput(f);
 	}
 
 	error = security_path_chroot(&path);
@@ -707,10 +1201,87 @@ SYSCALL_DEFINE2(fchroot, int, fd, unsigned int, flags)
 	return error;
 }
 
+SYSCALL_DEFINE1(chdir, const char __user *, filename)
+{
+	struct path path;
+	struct filename *name;
+	int error;
+	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
+
+	name = getname(filename);
+retry:
+	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
+	if (!error) {
+		error = open_path_perm_exec_chdir(&path);
+		if (!error)
+			open_set_fs_pwd(&path);
+		path_put(&path);
+		if (retry_estale(error, lookup_flags)) {
+			lookup_flags |= LOOKUP_REVAL;
+			goto retry;
+		}
+	}
+	open_putname(name);
+	return error;
+}
+
+SYSCALL_DEFINE1(fchdir, unsigned int, fd)
+{
+	struct fd f;
+	int error;
+
+	if ((int)fd == FD_FAILFS_ROOT)
+		return failfs_current_chdir();
+
+	f = fdget_raw(fd);
+	error = open_do_fchdir_fd(f);
+	fdput(f);
+	return error;
+}
+
+SYSCALL_DEFINE1(chroot, const char __user *, filename)
+{
+	struct path path;
+	struct filename *name;
+	int error;
+	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
+
+	name = getname(filename);
+retry:
+	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
+	if (error)
+		goto out_putname;
+
+	error = open_path_perm_exec_chdir(&path);
+	if (error)
+		goto dput_and_out;
+
+	error = -EPERM;
+	if (!open_current_ns_capable(CAP_SYS_CHROOT))
+		goto dput_and_out;
+	error = security_path_chroot(&path);
+	if (!error)
+		open_set_fs_root(&path);
+dput_and_out:
+	path_put(&path);
+	if (retry_estale(error, lookup_flags)) {
+		lookup_flags |= LOOKUP_REVAL;
+		goto retry;
+	}
+out_putname:
+	open_putname(name);
+	return error;
+}
+
+SYSCALL_DEFINE2(fchroot, int, fd, unsigned int, flags)
+{
+	return open_do_fchroot(fd, flags);
+}
+
 int chmod_common(const struct path *path, umode_t mode)
 {
-	struct vfsmount *__safec_nullable mnt = path->mnt;
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = open_path_mnt(path);
+	struct dentry *__safec_nullable dentry = open_path_dentry(path);
 	struct inode *inode;
 	struct delegated_inode delegated_inode = { };
 	struct iattr newattrs;
@@ -718,13 +1289,13 @@ int chmod_common(const struct path *path, umode_t mode)
 
 	if (!mnt || !dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = open_d_inode(dentry);
 
 	error = mnt_want_write(mnt);
 	if (error)
 		return error;
 retry_deleg:
-	error = inode_lock_killable(inode);
+	error = open_inode_lock_killable(inode);
 	if (error)
 		goto out_mnt_unlock;
 	error = security_path_chmod(path, mode);
@@ -732,10 +1303,10 @@ retry_deleg:
 		goto out_unlock;
 	newattrs.ia_mode = (mode & S_IALLUGO) | (inode->i_mode & ~S_IALLUGO);
 	newattrs.ia_valid = ATTR_MODE | ATTR_CTIME;
-	error = notify_change(mnt_idmap(mnt), dentry,
+	error = notify_change(open_mnt_idmap(mnt), dentry,
 			      &newattrs, &delegated_inode);
 out_unlock:
-	inode_unlock(inode);
+	open_inode_unlock(inode);
 	if (is_delegated(&delegated_inode)) {
 		error = break_deleg_wait(&delegated_inode);
 		if (!error)
@@ -752,20 +1323,28 @@ int vfs_fchmod(struct file *file, umode_t mode)
 	return chmod_common(&file->f_path, mode);
 }
 
-SYSCALL_DEFINE2(fchmod, unsigned int, fd, umode_t, mode)
+__unsafe static __always_inline int open_do_fchmod_fd(struct fd f, umode_t mode)
 {
-	CLASS(fd, f)(fd);
-
 	if (fd_empty(f))
 		return -EBADF;
-
 	return vfs_fchmod(fd_file(f), mode);
+}
+
+SYSCALL_DEFINE2(fchmod, unsigned int, fd, umode_t, mode)
+{
+	struct fd f = fdget(fd);
+	int err;
+
+	err = open_do_fchmod_fd(f, mode);
+	fdput(f);
+	return err;
 }
 
 static int do_fchmodat(int dfd, const char __user *filename, umode_t mode,
 		       unsigned int flags)
 {
 	struct path path;
+	struct filename *name;
 	int error;
 	unsigned int lookup_flags;
 
@@ -773,7 +1352,7 @@ static int do_fchmodat(int dfd, const char __user *filename, umode_t mode,
 		return -EINVAL;
 
 	lookup_flags = (flags & AT_SYMLINK_NOFOLLOW) ? 0 : LOOKUP_FOLLOW;
-	CLASS(filename_uflags, name)(filename, flags);
+	name = getname_uflags(filename, flags);
 retry:
 	error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
 	if (!error) {
@@ -784,6 +1363,7 @@ retry:
 			goto retry;
 		}
 	}
+	open_putname(name);
 	return error;
 }
 
@@ -838,8 +1418,8 @@ int chown_common(const struct path *path, uid_t user, gid_t group)
 {
 	const struct mnt_idmap *idmap;
 	struct user_namespace *fs_userns;
-	struct vfsmount *__safec_nullable mnt = path->mnt;
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = open_path_mnt(path);
+	struct dentry *__safec_nullable dentry = open_path_dentry(path);
 	struct inode *inode;
 	struct delegated_inode delegated_inode = { };
 	int error;
@@ -849,13 +1429,13 @@ int chown_common(const struct path *path, uid_t user, gid_t group)
 
 	if (!mnt || !dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
+	inode = open_d_inode(dentry);
 
-	uid = make_kuid(current_user_ns(), user);
-	gid = make_kgid(current_user_ns(), group);
+	uid = open_make_kuid(user);
+	gid = open_make_kgid(group);
 
-	idmap = mnt_idmap(mnt);
-	fs_userns = i_user_ns(inode);
+	idmap = open_mnt_idmap(mnt);
+	fs_userns = open_i_user_ns(inode);
 
 retry_deleg:
 	newattrs.ia_vfsuid = INVALID_VFSUID;
@@ -865,21 +1445,18 @@ retry_deleg:
 		return -EINVAL;
 	if ((group != (gid_t)-1) && !setattr_vfsgid(&newattrs, gid))
 		return -EINVAL;
-	error = inode_lock_killable(inode);
+	error = open_inode_lock_killable(inode);
 	if (error)
 		return error;
 	if (!S_ISDIR(inode->i_mode))
 		newattrs.ia_valid |= ATTR_KILL_SUID | ATTR_KILL_PRIV |
 				     setattr_should_drop_sgid(idmap, inode);
 	/* Continue to send actual fs values, not the mount values. */
-	error = security_path_chown(
-		path,
-		from_vfsuid(idmap, fs_userns, newattrs.ia_vfsuid),
-		from_vfsgid(idmap, fs_userns, newattrs.ia_vfsgid));
+	error = open_security_path_chown(path, &newattrs);
 	if (!error)
 		error = notify_change(idmap, dentry, &newattrs,
 				      &delegated_inode);
-	inode_unlock(inode);
+	open_inode_unlock(inode);
 	if (is_delegated(&delegated_inode)) {
 		error = break_deleg_wait(&delegated_inode);
 		if (!error)
@@ -893,6 +1470,7 @@ int do_fchownat(int dfd, const char __user *filename, uid_t user, gid_t group,
 {
 	struct path path;
 	struct vfsmount *__safec_nullable mnt;
+	struct filename *name;
 	int error;
 	int lookup_flags;
 
@@ -900,13 +1478,14 @@ int do_fchownat(int dfd, const char __user *filename, uid_t user, gid_t group,
 		return -EINVAL;
 
 	lookup_flags = (flag & AT_SYMLINK_NOFOLLOW) ? 0 : LOOKUP_FOLLOW;
-	CLASS(filename_uflags, name)(filename, flag);
+	name = getname_uflags(filename, flag);
 retry:
 	error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
 	if (!error) {
-		mnt = path.mnt;
+		mnt = open_path_mnt(&path);
 		if (!mnt) {
 			path_put(&path);
+			open_putname(name);
 			return -ENOENT;
 		}
 		error = mnt_want_write(mnt);
@@ -920,6 +1499,7 @@ retry:
 			goto retry;
 		}
 	}
+	open_putname(name);
 	return error;
 }
 
@@ -953,14 +1533,22 @@ int vfs_fchown(struct file *file, uid_t user, gid_t group)
 	return error;
 }
 
-int ksys_fchown(unsigned int fd, uid_t user, gid_t group)
+__unsafe static __always_inline int
+open_do_fchown_fd(struct fd f, uid_t user, gid_t group)
 {
-	CLASS(fd, f)(fd);
-
 	if (fd_empty(f))
 		return -EBADF;
-
 	return vfs_fchown(fd_file(f), user, group);
+}
+
+int ksys_fchown(unsigned int fd, uid_t user, gid_t group)
+{
+	struct fd f = fdget(fd);
+	int err;
+
+	err = open_do_fchown_fd(f, user, group);
+	fdput(f);
+	return err;
 }
 
 SYSCALL_DEFINE3(fchown, unsigned int, fd, uid_t, user, gid_t, group)
@@ -970,20 +1558,20 @@ SYSCALL_DEFINE3(fchown, unsigned int, fd, uid_t, user, gid_t, group)
 
 static inline int file_get_write_access(struct file *f)
 {
-	struct vfsmount *__safec_nullable mnt = f->f_path.mnt;
+	struct vfsmount *__safec_nullable mnt = open_file_mnt(f);
 	int error;
 
 	if (!mnt)
 		return -ENOENT;
 
-	error = get_write_access(f->f_inode);
+	error = open_get_write_access(open_file_f_inode(f));
 	if (unlikely(error))
 		return error;
 	error = mnt_get_write_access(mnt);
 	if (unlikely(error))
 		goto cleanup_inode;
 	if (unlikely(f->f_mode & FMODE_BACKING)) {
-		struct vfsmount *__safec_nullable user_mnt = backing_file_user_path(f)->mnt;
+		struct vfsmount *__safec_nullable user_mnt = open_backing_user_mnt(f);
 
 		if (!user_mnt) {
 			error = -ENOENT;
@@ -998,7 +1586,7 @@ static inline int file_get_write_access(struct file *f)
 cleanup_mnt:
 	mnt_put_write_access(mnt);
 cleanup_inode:
-	put_write_access(f->f_inode);
+	open_put_write_access(open_file_f_inode(f));
 	return error;
 }
 
@@ -1008,19 +1596,20 @@ cleanup_inode:
  * NOTE: it assumes f_path is populated and consumes the caller's reference.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct file *__safec_err_file(long err)
+__unsafe static inline struct file *__safec_err_file(const struct path *ctx, long err)
 {
+	(void)ctx;
 	return ERR_PTR(err);
 }
 #else
-#define __safec_err_file(err) ERR_PTR(err)
+#define __safec_err_file(ctx, err) ERR_PTR(err)
 #endif
 
 static int do_dentry_open(struct file *f,
 			  int (*__safec_nullable open)(struct inode *, struct file *))
 {
 	static const struct file_operations empty_fops = {};
-	struct dentry *__safec_nullable dentry = f->f_path.dentry;
+	struct dentry *__safec_nullable dentry = open_file_dentry(f);
 	struct inode *inode;
 	int error;
 
@@ -1028,22 +1617,19 @@ static int do_dentry_open(struct file *f,
 		error = -ENOENT;
 		goto cleanup_file;
 	}
-	inode = d_inode(dentry);
+	inode = open_d_inode(dentry);
 
-	f->f_inode = inode;
-	f->f_mapping = inode->i_mapping;
-	f->f_wb_err = filemap_sample_wb_err(f->f_mapping);
-	f->f_sb_err = file_sample_sb_err(f);
+	open_init_file_mapping(f, inode);
 
 	if (unlikely(f->f_flags & O_PATH)) {
 		f->f_mode = FMODE_PATH | FMODE_OPENED;
-		file_set_fsnotify_mode(f, FMODE_NONOTIFY);
-		f->f_op = &empty_fops;
+		open_set_fsnotify_mode(f, FMODE_NONOTIFY);
+		open_set_empty_fops(f, &empty_fops);
 		return 0;
 	}
 
 	if ((f->f_mode & (FMODE_READ | FMODE_WRITE)) == FMODE_READ) {
-		i_readcount_inc(inode);
+		open_i_readcount_inc(inode);
 	} else if (f->f_mode & FMODE_WRITE && !special_file(inode->i_mode)) {
 		error = file_get_write_access(f);
 		if (unlikely(error))
@@ -1055,8 +1641,7 @@ static int do_dentry_open(struct file *f,
 	if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode))
 		f->f_mode |= FMODE_ATOMIC_POS;
 
-	__unsafe { f->f_op = fops_get(inode->i_fop); }
-	if (WARN_ON(!f->f_op)) {
+	if (WARN_ON(!open_fops_get_inode(f, inode))) {
 		error = -ENODEV;
 		goto cleanup_all;
 	}
@@ -1075,35 +1660,21 @@ static int do_dentry_open(struct file *f,
 	if (unlikely(error))
 		goto cleanup_all;
 
-	error = break_lease(file_inode(f), f->f_flags);
+	error = break_lease(open_file_inode(f), f->f_flags);
 	if (unlikely(error))
 		goto cleanup_all;
 
 	/* normally all 3 are set; ->open() can clear them if needed */
 	f->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
-	if (!open)
-		open = f->f_op->open;
-	if (open) {
-		error = open(inode, f);
-		if (error)
-			goto cleanup_all;
-	}
-	f->f_mode |= FMODE_OPENED;
-	if ((f->f_mode & FMODE_READ) &&
-	     likely(f->f_op->read || f->f_op->read_iter))
-		f->f_mode |= FMODE_CAN_READ;
-	if ((f->f_mode & FMODE_WRITE) &&
-	     likely(f->f_op->write || f->f_op->write_iter))
-		f->f_mode |= FMODE_CAN_WRITE;
-	if ((f->f_mode & FMODE_LSEEK) && !f->f_op->llseek)
-		f->f_mode &= ~FMODE_LSEEK;
-	if (f->f_mapping->a_ops && f->f_mapping->a_ops->direct_IO)
-		f->f_mode |= FMODE_CAN_ODIRECT;
+	error = open_call_f_op_open(f, inode, open);
+	if (error)
+		goto cleanup_all;
+	open_set_fop_modes(f);
 
 	f->f_flags &= ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | __O_REGULAR);
-	f->f_iocb_flags = iocb_flags(f);
+	open_set_iocb_flags(f);
 
-	file_ra_state_init(&f->f_ra, f->f_mapping->host->i_mapping);
+	open_file_ra_init(f);
 
 	if ((f->f_flags & O_DIRECT) && !(f->f_mode & FMODE_CAN_ODIRECT))
 		return -EINVAL;
@@ -1113,21 +1684,13 @@ static int do_dentry_open(struct file *f,
 cleanup_all:
 	if (WARN_ON_ONCE(error > 0))
 		error = -EINVAL;
-	fops_put(f->f_op);
+	open_fops_put(f);
 	put_file_access(f);
 cleanup_file:
 	path_put(&f->f_path);
-#ifdef __SAFE_C__
-	__unsafe {
-		f->__f_path.mnt = 0;
-		f->__f_path.dentry = 0;
-		f->f_inode = 0;
-	}
-#else
 	f->__f_path.mnt = NULL;
 	f->__f_path.dentry = NULL;
 	f->f_inode = NULL;
-#endif
 	return error;
 }
 
@@ -1151,9 +1714,9 @@ cleanup_file:
 int finish_open(struct file *file, struct dentry *dentry,
 		int (*__safec_nullable open)(struct inode *, struct file *))
 {
-	BUG_ON(file->f_mode & FMODE_OPENED); /* once it's opened, it's opened */
+	open_assert_not_opened(file); /* once it's opened, it's opened */
 
-	file->__f_path.dentry = dentry;
+	open_set_file_dentry(file, dentry);
 	path_get(&file->f_path);
 	return do_dentry_open(file, open);
 }
@@ -1175,9 +1738,9 @@ EXPORT_SYMBOL(finish_open);
  */
 int finish_no_open(struct file *file, struct dentry *dentry)
 {
-	if (IS_ERR(dentry))
-		return PTR_ERR(dentry);
-	file->__f_path.dentry = dentry;
+	if (open_is_err_dentry(dentry))
+		return open_ptr_err_dentry(dentry);
+	open_set_file_dentry(file, dentry);
 	return 0;
 }
 EXPORT_SYMBOL(finish_no_open);
@@ -1221,15 +1784,8 @@ int vfs_open_consume(struct path *path, struct file *file)
 	int ret;
 
 	file->__f_path = *path;
-#ifdef __SAFE_C__
-	__unsafe {
-		path->mnt = 0;
-		path->dentry = 0;
-	}
-#else
 	path->mnt = NULL;
 	path->dentry = NULL;
-#endif
 	ret = do_dentry_open(file, NULL);
 	if (!ret) {
 		fsnotify_open(file);
@@ -1244,14 +1800,18 @@ struct file *dentry_open(const struct path *path, int flags,
 	struct file *__single f;
 
 	/* We must always pass in a valid mount pointer. */
-	BUG_ON(!path->mnt);
+	open_assert_path_mnt(path);
 
+#ifdef __SAFE_C__
+	f = open_alloc_empty_file_for_path(path, flags, cred, false, false);
+#else
 	f = alloc_empty_file(flags, cred);
-	if (!IS_ERR(f)) {
+#endif
+	if (!open_is_err_file(f)) {
 		error = vfs_open(path, f);
 		if (error) {
 			fput(f);
-			f = __safec_err_file(error);
+			return __safec_err_file(path, error);
 		}
 	}
 	return f;
@@ -1261,15 +1821,22 @@ EXPORT_SYMBOL(dentry_open);
 struct file *dentry_open_nonotify(const struct path *path, int flags,
 				  const struct cred *cred)
 {
+#ifdef __SAFE_C__
+	struct file *__single f = open_alloc_empty_file_for_path(path, flags, cred,
+								 false, true);
+#else
 	struct file *__single f = alloc_empty_file(flags, cred);
-	if (!IS_ERR(f)) {
+#endif
+	if (!open_is_err_file(f)) {
 		int error;
 
+#ifndef __SAFE_C__
 		file_set_fsnotify_mode(f, FMODE_NONOTIFY);
+#endif
 		error = vfs_open(path, f);
 		if (error) {
 			fput(f);
-			f = __safec_err_file(error);
+			return __safec_err_file(path, error);
 		}
 	}
 	return f;
@@ -1294,14 +1861,18 @@ struct file *kernel_file_open(const struct path *path, int flags,
 	struct file *f;
 	int error;
 
+#ifdef __SAFE_C__
+	f = open_alloc_empty_file_for_path(path, flags, cred, true, false);
+#else
 	f = alloc_empty_file_noaccount(flags, cred);
-	if (IS_ERR(f))
+#endif
+	if (open_is_err_file(f))
 		return f;
 
 	error = vfs_open(path, f);
 	if (error) {
 		fput(f);
-		return __safec_err_file(error);
+		return __safec_err_file(path, error);
 	}
 	return f;
 }
@@ -1499,7 +2070,7 @@ struct file *file_open_name(struct filename *name, int flags, umode_t mode)
 	struct open_how how = build_open_how(flags, mode);
 	int err = build_open_flags(&how, &op);
 	if (err)
-		return __safec_err_file(err);
+		return open_err_file_name(name, err);
 	return do_file_open(AT_FDCWD, name, &op);
 }
 
@@ -1516,8 +2087,11 @@ struct file *file_open_name(struct filename *name, int flags, umode_t mode)
  */
 struct file *filp_open(const char *filename, int flags, umode_t mode)
 {
-	CLASS(filename_kernel, name)(filename);
-	return file_open_name(name, flags, mode);
+	struct filename *name = getname_kernel(filename);
+	struct file *f = file_open_name(name, flags, mode);
+
+	open_putname(name);
+	return f;
 }
 EXPORT_SYMBOL(filp_open);
 
@@ -1528,10 +2102,21 @@ struct file *file_open_root(const struct path *root,
 	struct open_how how = build_open_how(flags, mode);
 	int err = build_open_flags(&how, &op);
 	if (err)
-		return __safec_err_file(err);
+		return __safec_err_file(root, err);
 	return do_file_open_root(root, filename, &op);
 }
 EXPORT_SYMBOL(file_open_root);
+
+__unsafe static __always_inline int
+open_do_sys_openat2_fd(int dfd, const char __user *filename,
+		       struct open_flags *op, u64 how_flags)
+{
+	struct filename *name = getname_flags(filename, op->lookup_flags);
+	int res = FD_ADD(how_flags, do_file_open(dfd, name, op));
+
+	putname(name);
+	return res;
+}
 
 static int do_sys_openat2(int dfd, const char __user *filename,
 			  struct open_how *how)
@@ -1541,8 +2126,7 @@ static int do_sys_openat2(int dfd, const char __user *filename,
 	if (unlikely(err))
 		return err;
 
-	CLASS(filename_flags, name)(filename, op.lookup_flags);
-	return FD_ADD(how->flags, do_file_open(dfd, name, &op));
+	return open_do_sys_openat2_fd(dfd, filename, &op, how->flags);
 }
 
 int do_sys_open(int dfd, const char __user *filename, int flags, umode_t mode)
@@ -1639,18 +2223,8 @@ static int filp_flush(struct file *filp, fl_owner_t id)
 	int retval = 0;
 
 #ifdef __SAFE_C__
-	{
-		bool corrupted;
-
-		__unsafe {
-			corrupted = CHECK_DATA_CORRUPTION(file_count(filp) == 0,
-							  (void *)filp,
-							  "VFS: Close: file count is 0 (f_op=%ps)",
-							  filp->f_op);
-		}
-		if (corrupted)
-			return 0;
-	}
+	if (open_check_file_zero_count(filp))
+		return 0;
 #else
 	if (CHECK_DATA_CORRUPTION(file_count(filp) == 0, filp,
 			"VFS: Close: file count is 0 (f_op=%ps)",
@@ -1659,8 +2233,7 @@ static int filp_flush(struct file *filp, fl_owner_t id)
 	}
 #endif
 
-	if (filp->f_op->flush)
-		retval = filp->f_op->flush(filp, id);
+	retval = open_call_f_op_flush(filp, id);
 
 	if (likely(!(filp->f_mode & FMODE_PATH))) {
 		dnotify_flush(filp, id);
@@ -1698,24 +2271,18 @@ int filp_close_sync(struct file *filp, fl_owner_t id)
  * releasing the fd. This ensures that one clone task can't release
  * an fd while another clone is opening it.
  */
-SYSCALL_DEFINE1(close, unsigned int, fd)
+__unsafe static __always_inline int open_close_fd_sync(unsigned int fd)
 {
-	int retval;
-	struct file *file;
+	struct file *file = file_close_fd(fd);
 
-	file = file_close_fd(fd);
 	if (!file)
 		return -EBADF;
+	return filp_close_sync(file, current->files);
+}
 
-	/*
-	 * We're returning to user space. Don't bother
-	 * with any delayed fput() cases.
-	 */
-#ifdef __SAFE_C__
-	__unsafe { retval = filp_close_sync(file, (fl_owner_t)current->files); }
-#else
-	retval = filp_close_sync(file, current->files);
-#endif
+SYSCALL_DEFINE1(close, unsigned int, fd)
+{
+	int retval = open_close_fd_sync(fd);
 
 	if (likely(retval == 0))
 		return 0;
@@ -1751,7 +2318,7 @@ SYSCALL_DEFINE0(vhangup)
  */
 int generic_file_open(struct inode * inode, struct file * filp)
 {
-	if (!(filp->f_flags & O_LARGEFILE) && i_size_read(inode) > MAX_NON_LFS)
+	if (!(filp->f_flags & O_LARGEFILE) && open_i_size_read(inode) > MAX_NON_LFS)
 		return -EOVERFLOW;
 	return 0;
 }

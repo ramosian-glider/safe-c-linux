@@ -65,12 +65,12 @@ static struct bp_cpuinfo *get_bp_info(int cpu, enum bp_type_idx type)
 }
 
 /* Number of pinned CPU breakpoints globally. */
-static struct bp_slots_histogram cpu_pinned[TYPE_MAX];
+__unsafe static struct bp_slots_histogram cpu_pinned[TYPE_MAX];
 /* Number of pinned CPU-independent task breakpoints. */
-static struct bp_slots_histogram tsk_pinned_all[TYPE_MAX];
+__unsafe static struct bp_slots_histogram tsk_pinned_all[TYPE_MAX];
 
 /* Keep track of the breakpoints attached to tasks */
-static struct rhltable task_bps_ht;
+__unsafe static struct rhltable task_bps_ht;
 static const struct rhashtable_params task_bps_ht_params = {
 	.head_offset = offsetof(struct hw_perf_event, bp_list),
 	.key_offset = offsetof(struct hw_perf_event, target),
@@ -78,7 +78,7 @@ static const struct rhashtable_params task_bps_ht_params = {
 	.automatic_shrinking = true,
 };
 
-static bool constraints_initialized __ro_after_init;
+__unsafe static bool constraints_initialized __ro_after_init;
 
 /*
  * Synchronizes accesses to the per-CPU constraints; the locking rules are:
@@ -92,7 +92,15 @@ static bool constraints_initialized __ro_after_init;
  *  3. In all other cases, non-atomic accesses require the appropriately held
  *     lock (read-lock for read-only accesses; write-lock for reads/writes).
  */
-DEFINE_STATIC_PERCPU_RWSEM(bp_cpuinfo_sem);
+__unsafe static DEFINE_PER_CPU(unsigned int, __percpu_rwsem_rc_bp_cpuinfo_sem);
+__unsafe static struct percpu_rw_semaphore bp_cpuinfo_sem = {
+	.rss = __RCU_SYNC_INITIALIZER(bp_cpuinfo_sem.rss),
+	.read_count = &__percpu_rwsem_rc_bp_cpuinfo_sem,
+	.writer = __RCUWAIT_INITIALIZER(bp_cpuinfo_sem.writer),
+	.waiters = __WAIT_QUEUE_HEAD_INITIALIZER(bp_cpuinfo_sem.waiters),
+	.block = ATOMIC_INIT(0),
+	__PERCPU_RWSEM_DEP_MAP_INIT(bp_cpuinfo_sem)
+};
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct perf_event * __percpu *
@@ -966,7 +974,7 @@ bool hw_breakpoint_is_used(void)
 	return false;
 }
 
-static struct notifier_block hw_breakpoint_exceptions_nb = {
+__unsafe static struct notifier_block hw_breakpoint_exceptions_nb = {
 	.notifier_call = hw_breakpoint_exceptions_notify,
 	/* we need to be notified first */
 	.priority = 0x7fffffff
@@ -1027,7 +1035,7 @@ static void hw_breakpoint_stop(struct perf_event *bp, int flags)
 	bp->hw.state = PERF_HES_STOPPED;
 }
 
-static struct pmu perf_breakpoint = {
+__unsafe static struct pmu perf_breakpoint = {
 	.task_ctx_nr	= perf_sw_context, /* could eventually get its own */
 
 	.event_init	= hw_breakpoint_event_init,

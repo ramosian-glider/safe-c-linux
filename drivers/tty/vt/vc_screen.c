@@ -80,37 +80,167 @@ struct vcs_poll_data {
 	struct fasync_struct *_Unchecked __safec_nullable fasync;
 };
 
-static inline struct vcs_poll_data *__safec_nullable
-vcs_file_poll(struct file *file)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct inode *
+vcs_file_inode(const struct file *file)
 {
-	__unsafe { return __unsafe_forge_single(struct vcs_poll_data *, file->private_data); }
+	return file_inode(file);
 }
 
-static inline u16 *
+__unsafe static __always_inline unsigned int
+vcs_console(const struct inode *inode)
+{
+	return console(inode);
+}
+
+__unsafe static __always_inline struct vc_data *
+vcs_notifier_vc(void *_param)
+{
+	struct vt_notifier_param *__single param = _param;
+
+	return param->vc;
+}
+
+__unsafe static __always_inline struct vcs_poll_data *
+vcs_poll_from_nb(struct notifier_block *nb)
+{
+	return container_of(nb, struct vcs_poll_data, notifier);
+}
+
+__unsafe static __always_inline bool
+vcs_use_unicode(const struct inode *inode)
+{
+	return use_unicode(inode);
+}
+
+__unsafe static __always_inline bool
+vcs_use_attributes(const struct inode *inode)
+{
+	return use_attributes(inode);
+}
+
+__unsafe static __always_inline void
+vcs_kill_fasync(struct vcs_poll_data *poll, int fa_band)
+{
+	kill_fasync(&poll->fasync, SIGIO, fa_band);
+}
+
+__unsafe static __always_inline void
+vcs_poll_kfree_owned(struct vcs_poll_data *_Owned __safec_nullable poll)
+{
+	kfree(poll);
+}
+
+__unsafe static __always_inline struct vcs_poll_data *_Owned __safec_nullable
+vcs_poll_kzalloc(void)
+{
+	return kzalloc_obj(struct vcs_poll_data);
+}
+
+__unsafe static __always_inline void
+vcs_kfree_con_mem(void *__single _Owned __safec_nullable mem)
+{
+	kfree(mem);
+}
+
+static __always_inline void
+vcs_update_region(struct vc_data *vc, u16 *__single org, u16 *_Unchecked org0)
+{
+	__unsafe { update_region(vc, (unsigned long)(org0), org - org0); }
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+vcs_forge_con_buf(void *__single mem)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, mem, PAGE_SIZE);
+}
+
+__unsafe static __always_inline u8 *__bidi_indexable
+vcs_forge_rw_buf(u8 *buf, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, buf, len);
+}
+
+__unsafe static __always_inline const u8 *__bidi_indexable
+vcs_forge_ro_buf(const u8 *buf, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, buf, len);
+}
+
+__unsafe static __always_inline u8 __user *__bidi_indexable
+vcs_user_rw_buf(char __user *buf, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(u8 __user *, buf, count);
+}
+
+__unsafe static __always_inline const u8 __user *__bidi_indexable
+vcs_user_ro_buf(const char __user *buf, size_t count)
+{
+	return __unsafe_forge_bidi_indexable(const u8 __user *, buf, count);
+}
+
+__unsafe static __always_inline void
+vcs_poll_wait_file(struct file *file, poll_table *wait)
+{
+	struct vcs_poll_data *__single poll;
+
+	poll = file->private_data;
+	poll_wait(file, &poll->waitq, wait);
+}
+
+__unsafe static __always_inline int
+vcs_fasync_file(int fd, struct file *file, int on)
+{
+	struct vcs_poll_data *__single poll;
+
+	poll = file->private_data;
+	return fasync_helper(fd, file, on, &poll->fasync);
+}
+#else
+#define vcs_file_inode(file)		file_inode(file)
+#define vcs_console(inode)		console(inode)
+#define vcs_use_unicode(inode)		use_unicode(inode)
+#define vcs_use_attributes(inode)	use_attributes(inode)
+#define vcs_kill_fasync(poll, band)	kill_fasync(&(poll)->fasync, SIGIO, band)
+#define vcs_poll_kfree_owned(poll)	kfree(poll)
+#define vcs_poll_kzalloc()		kzalloc_obj(struct vcs_poll_data)
+#define vcs_fasync_file(fd, f, o)	fasync_helper(fd, f, o, &vcs_file_poll(f)->fasync)
+static __always_inline struct vc_data *vcs_notifier_vc(void *_param)
+{
+	struct vt_notifier_param *param = _param;
+
+	return param->vc;
+}
+
+static __always_inline struct vcs_poll_data *
+vcs_poll_from_nb(struct notifier_block *nb)
+{
+	return container_of(nb, struct vcs_poll_data, notifier);
+}
+#endif
+
+__unsafe static inline struct vcs_poll_data *__safec_nullable
+vcs_file_poll(struct file *file)
+{
+	return __unsafe_forge_single(struct vcs_poll_data *, file->private_data);
+}
+
+__unsafe static inline u16 *
 __bidi_indexable
 vcs_screen_pos(const struct vc_data *vc, unsigned int w_offset, bool viewed,
 	       unsigned int maxcol, unsigned int col)
 {
 	u16 *p = screen_pos(vc, w_offset, viewed);
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(u16 *, p,
-				(size_t)(col < maxcol ? maxcol - col : 1) * sizeof(*p));
-	}
+
+	return __unsafe_forge_bidi_indexable(u16 *, p,
+			(size_t)(col < maxcol ? maxcol - col : 1) * sizeof(*p));
 }
 
 static int
 vcs_notifier(struct notifier_block *nb, unsigned long code, void *_param)
 {
-#ifdef __SAFE_C__
-	struct vt_notifier_param *__single param;
-
-	__unsafe { param = __unsafe_forge_single(struct vt_notifier_param *, _param); }
-#else
-	struct vt_notifier_param *param = _param;
-#endif
-	struct vc_data *vc = param->vc;
-	struct vcs_poll_data *poll =
-		container_of(nb, struct vcs_poll_data, notifier);
+	struct vc_data *vc = vcs_notifier_vc(_param);
+	struct vcs_poll_data *poll = vcs_poll_from_nb(nb);
 	int currcons = poll->cons_num;
 	int fa_band;
 
@@ -134,63 +264,35 @@ vcs_notifier(struct notifier_block *nb, unsigned long code, void *_param)
 
 	poll->event = code;
 	wake_up_interruptible(&poll->waitq);
-	kill_fasync(&poll->fasync, SIGIO, fa_band);
+	vcs_kill_fasync(poll, fa_band);
 	return NOTIFY_OK;
 }
+
+__unsafe static __always_inline void
+vcs_poll_kfree(struct vcs_poll_data *__safec_nullable poll)
+{
+	kfree(poll);
+}
+
+__unsafe static __always_inline struct vcs_poll_data *__safec_nullable
+vcs_install_file_poll(struct file *file, struct vcs_poll_data *_Owned poll);
 
 static void
 vcs_poll_data_free(struct vcs_poll_data *poll)
 {
 	unregister_vt_notifier(&poll->notifier);
-	kfree(poll);
+	vcs_poll_kfree(poll);
 }
 
-static struct vcs_poll_data *__safec_nullable
-vcs_poll_data_get(struct file *file)
+__unsafe static __always_inline struct vcs_poll_data *__safec_nullable
+vcs_install_file_poll(struct file *file, struct vcs_poll_data *_Owned poll)
 {
-#ifdef __SAFE_C__
-	struct vcs_poll_data *__single __safec_nullable poll = vcs_file_poll(file);
-	struct vcs_poll_data *__single __safec_nullable kill = NULL;
-#else
-	struct vcs_poll_data *poll = vcs_file_poll(file), *kill = NULL;
-#endif
+	struct vcs_poll_data *kill = NULL;
 
-	if (poll)
-		return poll;
-
-	poll = kzalloc_obj(*poll);
-	if (!poll)
-		return NULL;
-	poll->cons_num = console(file_inode(file));
-	init_waitqueue_head(&poll->waitq);
-	poll->notifier.notifier_call = vcs_notifier;
-	/*
-	 * In order not to lose any update event, we must pretend one might
-	 * have occurred before we have a chance to register our notifier.
-	 * This is also how user space has come to detect which kernels
-	 * support POLLPRI on /dev/vcs* devices i.e. using poll() with
-	 * POLLPRI and a zero timeout.
-	 */
-	poll->event = VT_UPDATE;
-
-	if (register_vt_notifier(&poll->notifier) != 0) {
-		kfree(poll);
-		return NULL;
-	}
-
-	/*
-	 * This code may be called either through ->poll() or ->fasync().
-	 * If we have two threads using the same file descriptor, they could
-	 * both enter this function, both notice that the structure hasn't
-	 * been allocated yet and go ahead allocating it in parallel, but
-	 * only one of them must survive and be shared otherwise we'd leak
-	 * memory with a dangling notifier callback.
-	 */
 	spin_lock(&file->f_lock);
 	if (!file->private_data) {
-		__unsafe { file->private_data = poll; }
+		file->private_data = poll;
 	} else {
-		/* someone else raced ahead of us */
 		kill = poll;
 		poll = vcs_file_poll(file);
 	}
@@ -199,6 +301,42 @@ vcs_poll_data_get(struct file *file)
 		vcs_poll_data_free(kill);
 
 	return poll;
+}
+
+static struct vcs_poll_data *__safec_nullable
+vcs_poll_data_get(struct file *file)
+{
+#ifdef __SAFE_C__
+	struct vcs_poll_data *__single __safec_nullable poll = vcs_file_poll(file);
+	struct vcs_poll_data *_Owned __safec_nullable new_poll;
+#else
+	struct vcs_poll_data *poll = vcs_file_poll(file), *new_poll;
+#endif
+
+	if (poll)
+		return poll;
+
+	new_poll = vcs_poll_kzalloc();
+	if (!new_poll)
+		return NULL;
+	new_poll->cons_num = vcs_console(vcs_file_inode(file));
+	init_waitqueue_head(&new_poll->waitq);
+	new_poll->notifier.notifier_call = vcs_notifier;
+	/*
+	 * In order not to lose any update event, we must pretend one might
+	 * have occurred before we have a chance to register our notifier.
+	 * This is also how user space has come to detect which kernels
+	 * support POLLPRI on /dev/vcs* devices i.e. using poll() with
+	 * POLLPRI and a zero timeout.
+	 */
+	new_poll->event = VT_UPDATE;
+
+	if (register_vt_notifier(&new_poll->notifier) != 0) {
+		vcs_poll_kfree_owned(new_poll);
+		return NULL;
+	}
+
+	return vcs_install_file_poll(file, new_poll);
 }
 
 /**
@@ -210,7 +348,7 @@ vcs_poll_data_get(struct file *file)
  */
 static struct vc_data *__safec_nullable vcs_vc(struct inode *inode, bool *viewed)
 {
-	unsigned int currcons = console(inode);
+	unsigned int currcons = vcs_console(inode);
 
 	WARN_CONSOLE_UNLOCKED();
 
@@ -223,7 +361,7 @@ static struct vc_data *__safec_nullable vcs_vc(struct inode *inode, bool *viewed
 		if (viewed)
 			*viewed = false;
 	}
-	return vc_cons[currcons].d;
+	__unsafe { return vc_cons[currcons].d; }
 }
 
 /**
@@ -255,17 +393,19 @@ static int vcs_size(const struct vc_data *vc, bool attr, bool unicode)
 
 static loff_t vcs_lseek(struct file *file, loff_t offset, int orig)
 {
-	struct inode *inode = file_inode(file);
+	struct inode *inode = vcs_file_inode(file);
 	struct vc_data *vc;
 	int size;
 
-	scoped_guard(console_lock) {
-		vc = vcs_vc(inode, NULL);
-		if (!vc)
-			return -ENXIO;
-
-		size = vcs_size(vc, use_attributes(inode), use_unicode(inode));
+	console_lock();
+	vc = vcs_vc(inode, NULL);
+	if (!vc) {
+		console_unlock();
+		return -ENXIO;
 	}
+
+	size = vcs_size(vc, vcs_use_attributes(inode), vcs_use_unicode(inode));
+	console_unlock();
 	if (size < 0)
 		return size;
 	return fixed_size_llseek(file, offset, orig, size);
@@ -277,9 +417,7 @@ static int vcs_read_buf_uni(struct vc_data *vc, u8 *con_buf,
 	unsigned int nr, row, col, maxcol = vc->vc_cols;
 	int ret;
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable cbuf;
-
-	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, count); }
+	u8 *__bidi_indexable cbuf = vcs_forge_rw_buf(con_buf, count);
 #else
 	u8 *cbuf = con_buf;
 #endif
@@ -312,9 +450,7 @@ static void vcs_read_buf_noattr(const struct vc_data *vc, u8 *con_buf,
 	unsigned int col, maxcol = vc->vc_cols;
 #ifdef __SAFE_C__
 	u16 *__bidi_indexable org;
-	u8 *__bidi_indexable cbuf;
-
-	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, count); }
+	u8 *__bidi_indexable cbuf = vcs_forge_rw_buf(con_buf, count);
 #else
 	u16 *org;
 	u8 *cbuf = con_buf;
@@ -342,9 +478,7 @@ static unsigned int vcs_read_buf(const struct vc_data *vc, u8 *con_buf,
 	unsigned int filled = count;
 #ifdef __SAFE_C__
 	u16 *__bidi_indexable org;
-	u8 *__bidi_indexable cbuf;
-
-	__unsafe { cbuf = __unsafe_forge_bidi_indexable(u8 *, con_buf, PAGE_SIZE); }
+	u8 *__bidi_indexable cbuf = vcs_forge_rw_buf(con_buf, PAGE_SIZE);
 #else
 	u16 *org;
 	u8 *cbuf = con_buf;
@@ -415,17 +549,17 @@ static unsigned int vcs_read_buf(const struct vc_data *vc, u8 *con_buf,
 static ssize_t
 vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
-	struct inode *inode = file_inode(file);
+	struct inode *inode = vcs_file_inode(file);
 	struct vc_data *vc;
 #ifdef __SAFE_C__
 	struct vcs_poll_data *__single __safec_nullable poll;
 	u8 __user *__bidi_indexable ubuf;
-	void *__single con_mem __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	void *__single _Owned __safec_nullable con_mem = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	u8 *__bidi_indexable con_buf;
 #else
 	struct vcs_poll_data *poll;
 	char __user *ubuf = buf;
-	u8 *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	u8 *con_buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
 #endif
 	unsigned int read;
 	ssize_t ret;
@@ -435,10 +569,8 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 #ifdef __SAFE_C__
 	if (!con_mem)
 		return -ENOMEM;
-	__unsafe {
-		con_buf = __unsafe_forge_bidi_indexable(u8 *, con_mem, PAGE_SIZE);
-		ubuf = __unsafe_forge_bidi_indexable(u8 __user *, buf, count);
-	}
+	con_buf = vcs_forge_con_buf(con_mem);
+	ubuf = vcs_user_rw_buf(buf, count);
 #else
 	if (!con_buf)
 		return -ENOMEM;
@@ -449,16 +581,20 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 	/* Select the proper current console and verify
 	 * sanity of the situation under the console lock.
 	 */
-	guard(console_lock)();
+	console_lock();
 
-	uni_mode = use_unicode(inode);
-	attr = use_attributes(inode);
+	uni_mode = vcs_use_unicode(inode);
+	attr = vcs_use_attributes(inode);
 
-	if (pos < 0)
-		return -EINVAL;
+	if (pos < 0) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 	/* we enforce 32-bit alignment for pos and count in unicode mode */
-	if (uni_mode && (pos | count) & 3)
-		return -EINVAL;
+	if (uni_mode && (pos | count) & 3) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 
 	poll = vcs_file_poll(file);
 	if (count && poll)
@@ -534,8 +670,15 @@ vcs_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 	}
 	*ppos += read;
 	if (read)
-		return read;
+		ret = read;
 
+out_unlock:
+	console_unlock();
+#ifdef __SAFE_C__
+	vcs_kfree_con_mem(con_mem);
+#else
+	kfree(con_buf);
+#endif
 	return ret;
 }
 
@@ -545,9 +688,7 @@ static u16 *vcs_write_buf_noattr(struct vc_data *vc, const u8 *con_buf,
 	unsigned int col, maxcol = vc->vc_cols;
 #ifdef __SAFE_C__
 	u16 *__bidi_indexable org;
-	const u8 *__bidi_indexable cbuf;
-
-	__unsafe { cbuf = __unsafe_forge_bidi_indexable(const u8 *, con_buf, count); }
+	const u8 *__bidi_indexable cbuf = vcs_forge_ro_buf(con_buf, count);
 #else
 	u16 *org;
 	const u8 *cbuf = con_buf;
@@ -594,9 +735,7 @@ static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf
 	unsigned char c;
 #ifdef __SAFE_C__
 	u16 *__bidi_indexable org;
-	const u8 *__bidi_indexable cbuf;
-
-	__unsafe { cbuf = __unsafe_forge_bidi_indexable(const u8 *, con_buf, count); }
+	const u8 *__bidi_indexable cbuf = vcs_forge_ro_buf(con_buf, count);
 #else
 	u16 *org;
 	const u8 *cbuf = con_buf;
@@ -669,15 +808,18 @@ static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf
 static ssize_t
 vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
-	struct inode *inode = file_inode(file);
+	struct inode *inode = vcs_file_inode(file);
 	struct vc_data *vc;
 #ifdef __SAFE_C__
 	u16 *__single _Unchecked __safec_nullable org0 = NULL;
 	u16 *__single __safec_nullable org;
 	const u8 __user *__bidi_indexable ubuf;
+	void *__single _Owned __safec_nullable con_mem;
+	u8 *__bidi_indexable con_buf;
 #else
 	u16 *org0, *org;
 	const char __user *ubuf = buf;
+	u8 *con_buf;
 #endif
 	unsigned int written;
 	int size;
@@ -685,21 +827,17 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 	loff_t pos;
 	bool viewed, attr;
 
-	if (use_unicode(inode))
+	if (vcs_use_unicode(inode))
 		return -EOPNOTSUPP;
 
 #ifdef __SAFE_C__
-	void *__single con_mem __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
-	u8 *__bidi_indexable con_buf;
-
+	con_mem = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!con_mem)
 		return -ENOMEM;
-	__unsafe {
-		con_buf = __unsafe_forge_bidi_indexable(u8 *, con_mem, PAGE_SIZE);
-		ubuf = __unsafe_forge_bidi_indexable(const u8 __user *, buf, count);
-	}
+	con_buf = vcs_forge_con_buf(con_mem);
+	ubuf = vcs_user_ro_buf(buf, count);
 #else
-	u8 *con_buf __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	con_buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!con_buf)
 		return -ENOMEM;
 #endif
@@ -709,18 +847,24 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 	/* Select the proper current console and verify
 	 * sanity of the situation under the console lock.
 	 */
-	guard(console_lock)();
+	console_lock();
 
-	attr = use_attributes(inode);
+	attr = vcs_use_attributes(inode);
 	vc = vcs_vc(inode, &viewed);
-	if (!vc)
-		return -ENXIO;
+	if (!vc) {
+		ret = -ENXIO;
+		goto out_unlock;
+	}
 
 	size = vcs_size(vc, attr, false);
-	if (size < 0)
-		return size;
-	if (pos < 0 || pos > size)
-		return -EINVAL;
+	if (size < 0) {
+		ret = size;
+		goto out_unlock;
+	}
+	if (pos < 0 || pos > size) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 	if (count > size - pos)
 		count = size - pos;
 	written = 0;
@@ -746,7 +890,8 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 		if (!vc) {
 			if (written)
 				break;
-			return -ENXIO;
+			ret = -ENXIO;
+			goto out_unlock;
 		}
 
 		if (ret) {
@@ -757,14 +902,16 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 				 */
 				if (written)
 					break;
-				return -EFAULT;
+				ret = -EFAULT;
+				goto out_unlock;
 			}
 		}
 		size = vcs_size(vc, attr, false);
 		if (size < 0) {
 			if (written)
 				break;
-			return size;
+			ret = size;
+			goto out_unlock;
 		}
 		if (pos >= size)
 			break;
@@ -787,13 +934,24 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 		ubuf += this_round;
 		pos += this_round;
 		if (org && org0)
+#ifdef __SAFE_C__
+			vcs_update_region(vc, org, org0);
+#else
 			update_region(vc, (unsigned long)(org0), org - org0);
+#endif
 	}
 	*ppos += written;
 	ret = written;
 	if (written && vc)
 		vcs_scr_updated(vc);
 
+out_unlock:
+	console_unlock();
+#ifdef __SAFE_C__
+	vcs_kfree_con_mem(con_mem);
+#else
+	kfree(con_buf);
+#endif
 	return ret;
 }
 
@@ -804,7 +962,11 @@ vcs_poll(struct file *file, poll_table *wait)
 	__poll_t ret = DEFAULT_POLLMASK|EPOLLERR;
 
 	if (poll) {
+#ifdef __SAFE_C__
+		vcs_poll_wait_file(file, wait);
+#else
 		poll_wait(file, &poll->waitq, wait);
+#endif
 		switch (poll->event) {
 		case VT_UPDATE:
 			ret = DEFAULT_POLLMASK|EPOLLPRI;
@@ -834,26 +996,28 @@ vcs_fasync(int fd, struct file *file, int on)
 			return -ENOMEM;
 	}
 
-	return fasync_helper(fd, file, on, &poll->fasync);
+	return vcs_fasync_file(fd, file, on);
 }
 
 static int
 vcs_open(struct inode *inode, struct file *filp)
 {
-	unsigned int currcons = console(inode);
-	bool attr = use_attributes(inode);
-	bool uni_mode = use_unicode(inode);
+	unsigned int currcons = vcs_console(inode);
+	bool attr = vcs_use_attributes(inode);
+	bool uni_mode = vcs_use_unicode(inode);
+	int ret = 0;
 
 	/* we currently don't support attributes in unicode mode */
 	if (attr && uni_mode)
 		return -EOPNOTSUPP;
 
-	guard(console_lock)();
+	console_lock();
 
 	if (currcons && !vc_cons_allocated(currcons - 1))
-		return -ENXIO;
+		ret = -ENXIO;
 
-	return 0;
+	console_unlock();
+	return ret;
 }
 
 static int vcs_release(struct inode *inode, struct file *file)
@@ -879,19 +1043,16 @@ static const struct class vc_class = {
 	.name = "vc",
 };
 
-void vcs_make_sysfs(int index)
+__unsafe static void vcs_make_sysfs_devs(int index)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 1), NULL, "vcs%u", index + 1);
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 65), NULL, "vcsu%u", index + 1);
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, index + 129), NULL, "vcsa%u", index + 1);
-	}
-#else
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 1), NULL, "vcs%u", index + 1);
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 65), NULL, "vcsu%u", index + 1);
 	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, index + 129), NULL, "vcsa%u", index + 1);
-#endif
+}
+
+void vcs_make_sysfs(int index)
+{
+	vcs_make_sysfs_devs(index);
 }
 
 void vcs_remove_sysfs(int index)
@@ -899,6 +1060,15 @@ void vcs_remove_sysfs(int index)
 	device_destroy(&vc_class, MKDEV(VCS_MAJOR, index + 1));
 	device_destroy(&vc_class, MKDEV(VCS_MAJOR, index + 65));
 	device_destroy(&vc_class, MKDEV(VCS_MAJOR, index + 129));
+}
+
+static void vcs_init_devs(void)
+{
+	__unsafe {
+		device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 0), NULL, "vcs");
+		device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 64), NULL, "vcsu");
+		device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 128), NULL, "vcsa");
+	}
 }
 
 int __init vcs_init(void)
@@ -910,17 +1080,7 @@ int __init vcs_init(void)
 	if (class_register(&vc_class))
 		panic("unable to create vc_class");
 
-#ifdef __SAFE_C__
-	__unsafe {
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 0), NULL, "vcs");
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 64), NULL, "vcsu");
-		device_create(&vc_class, 0, MKDEV(VCS_MAJOR, 128), NULL, "vcsa");
-	}
-#else
-	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 0), NULL, "vcs");
-	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 64), NULL, "vcsu");
-	device_create(&vc_class, NULL, MKDEV(VCS_MAJOR, 128), NULL, "vcsa");
-#endif
+	vcs_init_devs();
 	for (i = 0; i < MIN_NR_CONSOLES; i++)
 		vcs_make_sysfs(i);
 	return 0;

@@ -24,9 +24,9 @@ struct gpio_desc;
  * @desc:	Array of pointers to GPIO descriptors
  */
 struct gpio_descs {
-	struct gpio_array *info;
+	struct gpio_array *_Unchecked __safec_nullable info;
 	unsigned int ndescs;
-	struct gpio_desc *desc[] __safec_counted_by(ndescs);
+	struct gpio_desc *_Unchecked desc[] __safec_counted_by(ndescs);
 };
 
 #define GPIOD_FLAGS_BIT_DIR_SET		BIT(0)
@@ -119,45 +119,45 @@ int gpiod_direction_output_raw(struct gpio_desc *desc, int value);
 /* Value get/set from non-sleeping context */
 int gpiod_get_value(const struct gpio_desc *desc);
 int gpiod_get_array_value(unsigned int array_size,
-			  struct gpio_desc **desc_array,
-			  struct gpio_array *array_info,
+			  struct gpio_desc *_Unchecked *desc_array,
+			  struct gpio_array *_Unchecked __safec_nullable array_info,
 			  unsigned long *value_bitmap);
 int gpiod_set_value(struct gpio_desc *desc, int value);
 int gpiod_set_array_value(unsigned int array_size,
-			  struct gpio_desc **desc_array,
-			  struct gpio_array *array_info,
+			  struct gpio_desc *_Unchecked *desc_array,
+			  struct gpio_array *_Unchecked __safec_nullable array_info,
 			  unsigned long *value_bitmap);
 int gpiod_get_raw_value(const struct gpio_desc *desc);
 int gpiod_get_raw_array_value(unsigned int array_size,
-			      struct gpio_desc **desc_array,
-			      struct gpio_array *array_info,
+			      struct gpio_desc *_Unchecked *desc_array,
+			      struct gpio_array *_Unchecked __safec_nullable array_info,
 			      unsigned long *value_bitmap);
 int gpiod_set_raw_value(struct gpio_desc *desc, int value);
 int gpiod_set_raw_array_value(unsigned int array_size,
-			      struct gpio_desc **desc_array,
-			      struct gpio_array *array_info,
+			      struct gpio_desc *_Unchecked *desc_array,
+			      struct gpio_array *_Unchecked __safec_nullable array_info,
 			      unsigned long *value_bitmap);
 
 /* Value get/set from sleeping context */
 int gpiod_get_value_cansleep(const struct gpio_desc *desc);
 int gpiod_get_array_value_cansleep(unsigned int array_size,
-				   struct gpio_desc **desc_array,
-				   struct gpio_array *array_info,
+				   struct gpio_desc *_Unchecked *desc_array,
+				   struct gpio_array *_Unchecked __safec_nullable array_info,
 				   unsigned long *value_bitmap);
 int gpiod_set_value_cansleep(struct gpio_desc *desc, int value);
 int gpiod_set_array_value_cansleep(unsigned int array_size,
-				   struct gpio_desc **__safec_counted_by(array_size) desc_array,
-				   struct gpio_array *array_info,
+				   struct gpio_desc *_Unchecked *__safec_counted_by(array_size) desc_array,
+				   struct gpio_array *_Unchecked __safec_nullable array_info,
 				   unsigned long *value_bitmap);
 int gpiod_get_raw_value_cansleep(const struct gpio_desc *desc);
 int gpiod_get_raw_array_value_cansleep(unsigned int array_size,
-				       struct gpio_desc **desc_array,
-				       struct gpio_array *array_info,
+				       struct gpio_desc *_Unchecked *desc_array,
+				       struct gpio_array *_Unchecked __safec_nullable array_info,
 				       unsigned long *value_bitmap);
 int gpiod_set_raw_value_cansleep(struct gpio_desc *desc, int value);
 int gpiod_set_raw_array_value_cansleep(unsigned int array_size,
-				       struct gpio_desc **desc_array,
-				       struct gpio_array *array_info,
+				       struct gpio_desc *_Unchecked *desc_array,
+				       struct gpio_array *_Unchecked __safec_nullable array_info,
 				       unsigned long *value_bitmap);
 
 int gpiod_set_config(struct gpio_desc *desc, unsigned long config);
@@ -201,19 +201,19 @@ static inline int gpiod_count(struct device *dev, const char *con_id)
 	return 0;
 }
 
-static inline struct gpio_desc *__must_check gpiod_get(struct device *dev,
+__unsafe static inline struct gpio_desc *__must_check gpiod_get(struct device *dev,
 						       const char *con_id,
 						       enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
-static inline struct gpio_desc *__must_check
+__unsafe static inline struct gpio_desc *__must_check
 gpiod_get_index(struct device *dev,
 		const char *con_id,
 		unsigned int idx,
 		enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
 static inline struct gpio_desc *__safec_nullable __must_check
@@ -230,11 +230,11 @@ gpiod_get_index_optional(struct device *dev, const char *con_id,
 	return NULL;
 }
 
-static inline struct gpio_descs *__must_check
+__unsafe static inline struct gpio_descs *__must_check
 gpiod_get_array(struct device *dev, const char *con_id,
 		enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
 static inline struct gpio_descs *__safec_nullable __must_check
@@ -269,21 +269,21 @@ static inline void gpiod_put_array(struct gpio_descs *descs)
 	WARN_ON(descs);
 }
 
-static inline struct gpio_desc *__must_check
+__unsafe static inline struct gpio_desc *__must_check
 devm_gpiod_get(struct device *dev,
 		 const char *con_id,
 		 enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
-static inline
+__unsafe static inline
 struct gpio_desc *__must_check
 devm_gpiod_get_index(struct device *dev,
 		       const char *con_id,
 		       unsigned int idx,
 		       enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
 static inline struct gpio_desc *__safec_nullable __must_check
@@ -300,11 +300,11 @@ devm_gpiod_get_index_optional(struct device *dev, const char *con_id,
 	return NULL;
 }
 
-static inline struct gpio_descs *__must_check
+__unsafe static inline struct gpio_descs *__must_check
 devm_gpiod_get_array(struct device *dev, const char *con_id,
 		     enum gpiod_flags flags)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
 static inline struct gpio_descs *__safec_nullable __must_check
@@ -367,8 +367,8 @@ static inline int gpiod_get_value(const struct gpio_desc *desc)
 	return 0;
 }
 static inline int gpiod_get_array_value(unsigned int array_size,
-					struct gpio_desc **desc_array,
-					struct gpio_array *array_info,
+					struct gpio_desc *_Unchecked *desc_array,
+					struct gpio_array *_Unchecked __safec_nullable array_info,
 					unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -382,8 +382,8 @@ static inline int gpiod_set_value(struct gpio_desc *desc, int value)
 	return 0;
 }
 static inline int gpiod_set_array_value(unsigned int array_size,
-					struct gpio_desc **desc_array,
-					struct gpio_array *array_info,
+					struct gpio_desc *_Unchecked *desc_array,
+					struct gpio_array *_Unchecked __safec_nullable array_info,
 					unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -397,8 +397,8 @@ static inline int gpiod_get_raw_value(const struct gpio_desc *desc)
 	return 0;
 }
 static inline int gpiod_get_raw_array_value(unsigned int array_size,
-					    struct gpio_desc **desc_array,
-					    struct gpio_array *array_info,
+					    struct gpio_desc *_Unchecked *desc_array,
+					    struct gpio_array *_Unchecked __safec_nullable array_info,
 					    unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -412,8 +412,8 @@ static inline int gpiod_set_raw_value(struct gpio_desc *desc, int value)
 	return 0;
 }
 static inline int gpiod_set_raw_array_value(unsigned int array_size,
-					    struct gpio_desc **desc_array,
-					    struct gpio_array *array_info,
+					    struct gpio_desc *_Unchecked *desc_array,
+					    struct gpio_array *_Unchecked __safec_nullable array_info,
 					    unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -428,8 +428,8 @@ static inline int gpiod_get_value_cansleep(const struct gpio_desc *desc)
 	return 0;
 }
 static inline int gpiod_get_array_value_cansleep(unsigned int array_size,
-				     struct gpio_desc **desc_array,
-				     struct gpio_array *array_info,
+				     struct gpio_desc *_Unchecked *desc_array,
+				     struct gpio_array *_Unchecked __safec_nullable array_info,
 				     unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -443,8 +443,8 @@ static inline int gpiod_set_value_cansleep(struct gpio_desc *desc, int value)
 	return 0;
 }
 static inline int gpiod_set_array_value_cansleep(unsigned int array_size,
-					    struct gpio_desc **__safec_counted_by(array_size) desc_array,
-					    struct gpio_array *array_info,
+					    struct gpio_desc *_Unchecked *__safec_counted_by(array_size) desc_array,
+					    struct gpio_array *_Unchecked __safec_nullable array_info,
 					    unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -458,8 +458,8 @@ static inline int gpiod_get_raw_value_cansleep(const struct gpio_desc *desc)
 	return 0;
 }
 static inline int gpiod_get_raw_array_value_cansleep(unsigned int array_size,
-					       struct gpio_desc **desc_array,
-					       struct gpio_array *array_info,
+					       struct gpio_desc *_Unchecked *desc_array,
+					       struct gpio_array *_Unchecked __safec_nullable array_info,
 					       unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -474,8 +474,8 @@ static inline int gpiod_set_raw_value_cansleep(struct gpio_desc *desc,
 	return 0;
 }
 static inline int gpiod_set_raw_array_value_cansleep(unsigned int array_size,
-						struct gpio_desc **desc_array,
-						struct gpio_array *array_info,
+						struct gpio_desc *_Unchecked *desc_array,
+						struct gpio_array *_Unchecked __safec_nullable array_info,
 						unsigned long *value_bitmap)
 {
 	/* GPIO can never have been requested */
@@ -550,23 +550,23 @@ static inline int desc_to_gpio(const struct gpio_desc *desc)
 	return -EINVAL;
 }
 
-static inline
+__unsafe static inline
 struct gpio_desc *fwnode_gpiod_get_index(struct fwnode_handle *fwnode,
 					 const char *con_id, int index,
 					 enum gpiod_flags flags,
 					 const char *label)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
-static inline
+__unsafe static inline
 struct gpio_desc *devm_fwnode_gpiod_get_index(struct device *dev,
 					      struct fwnode_handle *fwnode,
 					      const char *con_id, int index,
 					      enum gpiod_flags flags,
 					      const char *label)
 {
-	__unsafe { return ERR_PTR(-ENOSYS); }
+	return ERR_PTR(-ENOSYS);
 }
 
 static inline bool
@@ -642,6 +642,20 @@ struct gpio_desc *devm_fwnode_gpiod_get(struct device *dev,
  * dev, NULL if no GPIO has been assigned to the requested function, or
  * another IS_ERR() code if an error occurred while trying to acquire the GPIO.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+gpiod_is_enoent(const struct gpio_desc *__safec_nullable desc)
+{
+	return IS_ERR(desc) && PTR_ERR(desc) == -ENOENT;
+}
+
+__unsafe static __always_inline int
+gpiod_descs_err(const struct gpio_descs *__safec_nullable descs)
+{
+	return IS_ERR(descs) ? PTR_ERR(descs) : 0;
+}
+#endif
+
 static inline
 struct gpio_desc *__safec_nullable devm_fwnode_gpiod_get_optional(struct device *dev,
 						 struct fwnode_handle *fwnode,
@@ -653,8 +667,13 @@ struct gpio_desc *__safec_nullable devm_fwnode_gpiod_get_optional(struct device 
 
 	desc = devm_fwnode_gpiod_get_index(dev, fwnode, con_id, 0,
 					   flags, label);
+#ifdef __SAFE_C__
+	if (gpiod_is_enoent(desc))
+		return NULL;
+#else
 	if (IS_ERR(desc) && PTR_ERR(desc) == -ENOENT)
 		return NULL;
+#endif
 
 	return desc;
 }
@@ -666,8 +685,8 @@ struct acpi_gpio_params {
 };
 
 struct acpi_gpio_mapping {
-	const char *name;
-	const struct acpi_gpio_params *data;
+	const char *_Static __safec_nullable name;
+	const struct acpi_gpio_params *_Static __safec_nullable data;
 	unsigned int size;
 
 /* Ignore IoRestriction field */
@@ -739,14 +758,31 @@ static inline void gpiod_unexport(struct gpio_desc *desc)
 
 #endif /* CONFIG_GPIOLIB && CONFIG_GPIO_SYSFS */
 
-static inline int gpiod_multi_set_value_cansleep(struct gpio_descs *descs,
-						 unsigned long *value_bitmap)
+__unsafe static inline int
+__gpiod_multi_set_value_cansleep(struct gpio_descs *descs,
+				 unsigned long *value_bitmap)
 {
-	if (IS_ERR_OR_NULL(descs))
-		return PTR_ERR_OR_ZERO(descs);
-
 	return gpiod_set_array_value_cansleep(descs->ndescs, descs->desc,
 					      descs->info, value_bitmap);
+}
+
+static inline int gpiod_multi_set_value_cansleep(struct gpio_descs *__safec_nullable descs,
+						 unsigned long *value_bitmap)
+{
+#ifdef __SAFE_C__
+	int err;
+
+	if (!descs)
+		return 0;
+	err = gpiod_descs_err(descs);
+	if (err)
+		return err;
+#else
+	if (IS_ERR_OR_NULL(descs))
+		return PTR_ERR_OR_ZERO(descs);
+#endif
+
+	return __gpiod_multi_set_value_cansleep(descs, value_bitmap);
 }
 
 #endif

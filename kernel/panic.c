@@ -66,29 +66,29 @@ __unsafe static int __maybe_unused __panic_sysctl_one = 1;
 #define __PANIC_SYSCTL_ZERO	SYSCTL_ZERO
 #define __PANIC_SYSCTL_ONE	SYSCTL_ONE
 #endif
-static unsigned long tainted_mask =
+__unsafe static unsigned long tainted_mask =
 	IS_ENABLED(CONFIG_RANDSTRUCT) ? (1 << TAINT_RANDSTRUCT) : 0;
-static int pause_on_oops;
-static int pause_on_oops_flag;
-static DEFINE_SPINLOCK(pause_on_oops_lock);
+__unsafe static int pause_on_oops;
+__unsafe static int pause_on_oops_flag;
+__unsafe static DEFINE_SPINLOCK(pause_on_oops_lock);
 bool crash_kexec_post_notifiers;
 int panic_on_warn __read_mostly;
 unsigned long panic_on_taint;
 bool panic_on_taint_nousertaint = false;
-static unsigned int warn_limit __read_mostly;
-static bool panic_console_replay;
+__unsafe static unsigned int warn_limit __read_mostly;
+__unsafe static bool panic_console_replay;
 
 bool panic_triggering_all_cpu_backtrace;
-static bool panic_this_cpu_backtrace_printed;
+__unsafe static bool panic_this_cpu_backtrace_printed;
 
 int panic_timeout = CONFIG_PANIC_TIMEOUT;
 EXPORT_SYMBOL_GPL(panic_timeout);
 
 unsigned long panic_print;
 
-static int panic_force_cpu = -1;
+__unsafe static int panic_force_cpu = -1;
 
-ATOMIC_NOTIFIER_HEAD(panic_notifier_list);
+__unsafe ATOMIC_NOTIFIER_HEAD(panic_notifier_list);
 
 EXPORT_SYMBOL(panic_notifier_list);
 
@@ -98,6 +98,14 @@ static void panic_print_deprecated(void)
 }
 
 #ifdef CONFIG_SYSCTL
+
+__unsafe static __always_inline void
+__safec_panic_init_ctl(struct ctl_table *dst, const struct ctl_table *src,
+		       unsigned long *data)
+{
+	*dst = *src;
+	dst->data = data;
+}
 
 /*
  * Taint values can only be increased
@@ -113,8 +121,7 @@ static int proc_taint(const struct ctl_table *table, int write,
 	if (write && !capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	t = *table;
-	t.data = &tmptaint;
+	__safec_panic_init_ctl(&t, table, &tmptaint);
 	err = proc_doulongvec_minmax(&t, write, buffer, lenp, ppos);
 	if (err < 0)
 		return err;
@@ -241,23 +248,22 @@ static int __init setup_panic_sys_info(char *buf)
 }
 __setup("panic_sys_info=", setup_panic_sys_info);
 
-static atomic_t warn_count = ATOMIC_INIT(0);
+__unsafe static atomic_t warn_count = ATOMIC_INIT(0);
 
 #ifdef CONFIG_SYSFS
-static ssize_t warn_count_show(struct kobject *kobj, struct kobj_attribute *attr,
-			       char *page)
+__unsafe static ssize_t warn_count_show(struct kobject *kobj,
+					struct kobj_attribute *attr,
+					char *page)
 {
 	return sysfs_emit(page, "%d\n", atomic_read(&warn_count));
 }
 
-static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
+__unsafe static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
 
-static __init int kernel_panic_sysfs_init(void)
+__unsafe static __init int kernel_panic_sysfs_init(void)
 {
-	__unsafe {
-		if (kernel_kobj)
-			sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
-	}
+	if (kernel_kobj)
+		sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
 	return 0;
 }
 late_initcall(kernel_panic_sysfs_init);
@@ -615,13 +621,10 @@ void arch_do_panic(void) {}
 __unsafe
 static char panic_buf[PANIC_MSG_BUFSZ];
 
-static inline const char *
-__null_terminated
+__unsafe static inline const char *__null_terminated
 panic_msg_ptr(char *b)
 {
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *, b);
-	}
+	return __unsafe_forge_null_terminated(const char *, b);
 }
 
 /**
@@ -881,7 +884,7 @@ const struct taint_flag taint_flags[TAINT_FLAGS_COUNT] = {
 
 #undef TAINT_FLAG
 
-static void print_tainted_seq(struct seq_buf *s, bool verbose)
+__unsafe static void print_tainted_seq(struct seq_buf *s, bool verbose)
 {
 	const char *sep = "";
 	int i;
@@ -917,14 +920,31 @@ static void print_tainted_seq(struct seq_buf *s, bool verbose)
  */
 #define INIT_TAINT_BUF_MAX 350
 
-static char init_taint_buf[INIT_TAINT_BUF_MAX] __initdata;
+__unsafe static char init_taint_buf[INIT_TAINT_BUF_MAX] __initdata;
+#ifdef __SAFE_C__
+struct safec_taint_buf_box {
+	char *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_taint_buf_box __safec_taint_buf_box __refdata = {
+	.ptr = init_taint_buf,
+};
+#else
 static char *taint_buf __refdata = init_taint_buf;
-static size_t taint_buf_size = INIT_TAINT_BUF_MAX;
+#endif
+__unsafe static size_t taint_buf_size = INIT_TAINT_BUF_MAX;
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_set_taint_buf(char *_Owned __safec_nullable buf)
+{
+	__safec_taint_buf_box.ptr = buf;
+}
+#endif
 
 static __init int alloc_taint_buf(void)
 {
 	int i;
-	char *buf;
+	char *_Owned __safec_nullable buf;
 	size_t size = 0;
 
 	size += sizeof("Tainted: ") - 1;
@@ -942,24 +962,36 @@ static __init int alloc_taint_buf(void)
 		panic("Failed to allocate taint string buffer");
 	}
 
+#ifdef __SAFE_C__
+	__safec_set_taint_buf(_Take(buf));
+#else
 	taint_buf = buf;
+#endif
 	taint_buf_size = size;
 
 	return 0;
 }
 postcore_initcall(alloc_taint_buf);
 
-static const char *_print_tainted(bool verbose)
+__unsafe static const char *_Static _print_tainted(bool verbose)
 {
 	struct seq_buf s;
 
 	BUILD_BUG_ON(ARRAY_SIZE(taint_flags) != TAINT_FLAGS_COUNT);
 
+#ifdef __SAFE_C__
+	seq_buf_init(&s,
+		     __unsafe_forge_bidi_indexable(
+			     char *, __safec_taint_buf_box.ptr,
+			     taint_buf_size),
+		     taint_buf_size);
+#else
 	seq_buf_init(&s, taint_buf, taint_buf_size);
+#endif
 
 	print_tainted_seq(&s, verbose);
 
-	return seq_buf_str(&s);
+	return __unsafe_forge_null_terminated(const char *, seq_buf_str(&s));
 }
 
 /**
@@ -1121,9 +1153,26 @@ void oops_exit(void)
 }
 
 struct warn_args {
-	const char *fmt;
+	const char *_Unchecked __safec_nullable fmt;
 	va_list args;
 };
+
+__unsafe static __always_inline int __panic_current_pid(void)
+{
+	return current->pid;
+}
+
+__unsafe static __always_inline void
+__panic_copy_current_comm(char *__bidi_indexable comm, size_t n)
+{
+	memcpy(comm, current->comm, n);
+}
+
+__unsafe static __always_inline void
+__panic_print_irqtrace_current(void)
+{
+	print_irqtrace_events(current);
+}
 
 void __warn(const char *file, int line, void *caller, unsigned taint,
 	    struct pt_regs *regs, struct warn_args *args)
@@ -1134,16 +1183,13 @@ void __warn(const char *file, int line, void *caller, unsigned taint,
 
 	{
 		char comm[TASK_COMM_LEN];
-		int pid = current->pid;
+		int pid = __panic_current_pid();
 #ifdef __SAFE_C__
 		const char *__null_terminated pcomm;
 
-		memcpy(comm, current->comm, sizeof(comm));
+		__panic_copy_current_comm(comm, sizeof(comm));
 		comm[sizeof(comm) - 1] = '\0';
-		__unsafe {
-			pcomm = __unsafe_forge_null_terminated(const char *,
-							       comm);
-		}
+		pcomm = panic_msg_ptr(comm);
 #else
 		const char *pcomm = comm;
 
@@ -1182,7 +1228,7 @@ void __warn(const char *file, int line, void *caller, unsigned taint,
 	if (!regs)
 		dump_stack();
 
-	print_irqtrace_events(current);
+	__panic_print_irqtrace_current();
 
 	print_oops_end_marker();
 	trace_error_report_end(ERROR_DETECTOR_WARN, (unsigned long)caller);
@@ -1312,9 +1358,8 @@ static int __init oops_setup(char *s)
 	if (!s)
 		return -EINVAL;
 #ifdef __SAFE_C__
-	__unsafe {
-		const char *__null_terminated str =
-			__unsafe_forge_null_terminated(const char *, s);
+	{
+		const char *__null_terminated str = panic_msg_ptr(s);
 
 		if (!strcmp(str, "panic"))
 			panic_on_oops = 1;
@@ -1337,26 +1382,18 @@ static int __init panic_on_taint_setup(char *s)
 	if (!s)
 		return -EINVAL;
 
-	__unsafe {
-		str = __unsafe_forge_null_terminated(const char *, s);
-	}
+	str = panic_msg_ptr(s);
 	len = strcspn(str, ",");
 	if (!len || len >= sizeof(taint_buf))
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		memcpy(taint_buf, __unsafe_null_terminated_to_indexable(str),
-		       len);
-	}
+	memcpy(taint_buf, __unsafe_null_terminated_to_indexable(str), len);
 #else
 	memcpy(taint_buf, str, len);
 #endif
 	taint_buf[len] = '\0';
-	__unsafe {
-		taint_str = __unsafe_forge_null_terminated(const char *,
-							   taint_buf);
-	}
+	taint_str = panic_msg_ptr(taint_buf);
 	if (kstrtoul(taint_str, 16, &panic_on_taint))
 		return -EINVAL;
 

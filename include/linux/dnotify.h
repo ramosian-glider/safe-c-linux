@@ -10,11 +10,11 @@
 #include <linux/fs.h>
 
 struct dnotify_struct {
-	struct dnotify_struct *	dn_next;
-	__u32			dn_mask;
-	int			dn_fd;
-	struct file *		dn_filp;
-	fl_owner_t		dn_owner;
+	struct dnotify_struct *_Unchecked	dn_next;
+	__u32					dn_mask;
+	int					dn_fd;
+	struct file *_Unchecked			dn_filp;
+	fl_owner_t _Unchecked			dn_owner;
 };
 
 #ifdef __KERNEL__

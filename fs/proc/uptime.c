@@ -9,6 +9,17 @@
 #include <linux/kernel_stat.h>
 #include "internal.h"
 
+__unsafe static __always_inline void
+uptime_seq_printf(struct seq_file *m, const struct timespec64 *uptime,
+		  const struct timespec64 *idle)
+{
+	seq_printf(m, "%lu.%02lu %lu.%02lu\n",
+		   (unsigned long)uptime->tv_sec,
+		   (uptime->tv_nsec / (NSEC_PER_SEC / 100)),
+		   (unsigned long)idle->tv_sec,
+		   (idle->tv_nsec / (NSEC_PER_SEC / 100)));
+}
+
 static int uptime_proc_show(struct seq_file *m, void *v)
 {
 	struct timespec64 uptime;
@@ -22,22 +33,22 @@ static int uptime_proc_show(struct seq_file *m, void *v)
 
 	idle.tv_sec = div_u64_rem(idle_nsec, NSEC_PER_SEC, &rem);
 	idle.tv_nsec = rem;
-	seq_printf(m, "%lu.%02lu %lu.%02lu\n",
-			(unsigned long) uptime.tv_sec,
-			(uptime.tv_nsec / (NSEC_PER_SEC / 100)),
-			(unsigned long) idle.tv_sec,
-			(idle.tv_nsec / (NSEC_PER_SEC / 100)));
+	uptime_seq_printf(m, &uptime, &idle);
 	return 0;
+}
+
+__unsafe static __always_inline void
+uptime_pde_make_permanent(struct proc_dir_entry *pde)
+{
+	pde_make_permanent(pde);
 }
 
 static int __init proc_uptime_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	__unsafe {
-		pde = proc_create_single("uptime", 0, NULL, uptime_proc_show);
-	}
-	pde_make_permanent(pde);
+	pde = proc_create_single("uptime", 0, NULL, uptime_proc_show);
+	uptime_pde_make_permanent(pde);
 	return 0;
 }
 fs_initcall(proc_uptime_init);

@@ -43,10 +43,173 @@
 
 #include "internal.h"
 
-static struct microcode_ops *__safec_nullable microcode_ops;
-static bool dis_ucode_ldr;
+#ifdef __SAFE_C__
+struct safec_microcode_ops_box {
+	struct microcode_ops *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_microcode_ops_box __safec_microcode_ops_box;
 
-bool force_minrev = IS_ENABLED(CONFIG_MICROCODE_LATE_FORCE_MINREV);
+static __always_inline bool ucode_ops_present(void)
+{
+	bool present;
+
+	__unsafe { present = __safec_microcode_ops_box.ptr != NULL; }
+	return present;
+}
+
+static __always_inline void
+ucode_ops_set(struct microcode_ops *__safec_nullable ops)
+{
+	__unsafe { __safec_microcode_ops_box.ptr = ops; }
+}
+
+static __always_inline bool ucode_ops_use_nmi(void)
+{
+	bool use_nmi;
+
+	__unsafe { use_nmi = __safec_microcode_ops_box.ptr->use_nmi; }
+	return use_nmi;
+}
+
+static __always_inline enum ucode_state ucode_ops_apply(int cpu)
+{
+	enum ucode_state ret;
+
+	__unsafe { ret = __safec_microcode_ops_box.ptr->apply_microcode(cpu); }
+	return ret;
+}
+
+static __always_inline void ucode_ops_maybe_stage(void)
+{
+	__unsafe {
+		if (__safec_microcode_ops_box.ptr->use_staging)
+			__safec_microcode_ops_box.ptr->stage_microcode();
+	}
+}
+
+static __always_inline void ucode_ops_maybe_finalize(int res)
+{
+	__unsafe {
+		if (__safec_microcode_ops_box.ptr->finalize_late_load)
+			__safec_microcode_ops_box.ptr->finalize_late_load(res);
+	}
+}
+
+__unsafe static __always_inline bool ucode_ops_allow_smt_offline(void)
+{
+	const struct microcode_ops *ops = __safec_microcode_ops_box.ptr;
+
+	return ops->nmi_safe || (ops->use_nmi && apic->nmi_to_offline_cpu);
+}
+
+static __always_inline void ucode_ops_fini_cpu(int cpu)
+{
+	__unsafe {
+		const struct microcode_ops *ops = __safec_microcode_ops_box.ptr;
+
+		if (ops && ops->microcode_fini_cpu)
+			ops->microcode_fini_cpu(cpu);
+	}
+}
+
+static __always_inline int
+ucode_ops_collect(int cpu, struct cpu_signature *csig)
+{
+	int ret;
+
+	__unsafe { ret = __safec_microcode_ops_box.ptr->collect_cpu_info(cpu, csig); }
+	return ret;
+}
+
+__unsafe static __always_inline void ucode_set_cpu_rev(unsigned int cpu, u32 rev)
+{
+	cpu_data(cpu).microcode = rev;
+}
+
+__unsafe static __always_inline void ucode_init_vendor_ops(u8 x86_vendor)
+{
+	if (x86_vendor == X86_VENDOR_INTEL)
+		ucode_ops_set(init_intel_microcode());
+	else if (x86_vendor == X86_VENDOR_AMD)
+		ucode_ops_set(init_amd_microcode());
+	else
+		pr_err("no support for this CPU vendor\n");
+}
+#else
+static struct microcode_ops *__safec_nullable microcode_ops;
+
+static __always_inline bool ucode_ops_present(void)
+{
+	return microcode_ops != NULL;
+}
+
+static __always_inline void
+ucode_ops_set(struct microcode_ops *__safec_nullable ops)
+{
+	microcode_ops = ops;
+}
+
+static __always_inline bool ucode_ops_use_nmi(void)
+{
+	return microcode_ops->use_nmi;
+}
+
+static __always_inline enum ucode_state ucode_ops_apply(int cpu)
+{
+	return microcode_ops->apply_microcode(cpu);
+}
+
+static __always_inline void ucode_ops_maybe_stage(void)
+{
+	if (microcode_ops->use_staging)
+		microcode_ops->stage_microcode();
+}
+
+static __always_inline void ucode_ops_maybe_finalize(int res)
+{
+	if (microcode_ops->finalize_late_load)
+		microcode_ops->finalize_late_load(res);
+}
+
+static __always_inline bool ucode_ops_allow_smt_offline(void)
+{
+	return microcode_ops->nmi_safe ||
+	       (microcode_ops->use_nmi && apic->nmi_to_offline_cpu);
+}
+
+static __always_inline void ucode_ops_fini_cpu(int cpu)
+{
+	const struct microcode_ops *ops = microcode_ops;
+
+	if (ops && ops->microcode_fini_cpu)
+		ops->microcode_fini_cpu(cpu);
+}
+
+static __always_inline int
+ucode_ops_collect(int cpu, struct cpu_signature *csig)
+{
+	return microcode_ops->collect_cpu_info(cpu, csig);
+}
+
+static __always_inline void ucode_set_cpu_rev(unsigned int cpu, u32 rev)
+{
+	cpu_data(cpu).microcode = rev;
+}
+
+static __always_inline void ucode_init_vendor_ops(u8 x86_vendor)
+{
+	if (x86_vendor == X86_VENDOR_INTEL)
+		ucode_ops_set(init_intel_microcode());
+	else if (x86_vendor == X86_VENDOR_AMD)
+		ucode_ops_set(init_amd_microcode());
+	else
+		pr_err("no support for this CPU vendor\n");
+}
+#endif
+
+__unsafe static bool dis_ucode_ldr;
+
+__unsafe bool force_minrev = IS_ENABLED(CONFIG_MICROCODE_LATE_FORCE_MINREV);
 
 /*
  * Those below should be behind CONFIG_MICROCODE_DBG ifdeffery but in
@@ -55,8 +218,8 @@ bool force_minrev = IS_ENABLED(CONFIG_MICROCODE_LATE_FORCE_MINREV);
  * those are meaningless anyway.
  */
 /* base microcode revision for debugging */
-u32 base_rev;
-u32 microcode_rev[NR_CPUS] = {};
+__unsafe u32 base_rev;
+__unsafe u32 microcode_rev[NR_CPUS] = {};
 
 bool __ro_after_init x86_hypervisor_present;
 
@@ -71,19 +234,19 @@ bool __ro_after_init x86_hypervisor_present;
  * We guarantee that only a single cpu is being
  * updated at any particular moment of time.
  */
-struct ucode_cpu_info		ucode_cpu_info[NR_CPUS];
+__unsafe struct ucode_cpu_info		ucode_cpu_info[NR_CPUS];
 
 /*
  * Those patch levels cannot be updated to newer ones and thus should be final.
  */
-static u32 final_levels[] = {
+static const u32 final_levels[] = {
 	0x01000098,
 	0x0100009f,
 	0x010000af,
 	0, /* T-101 terminator */
 };
 
-struct early_load_data early_data;
+__unsafe struct early_load_data early_data;
 
 /*
  * Check the current patch level on this CPU.
@@ -95,7 +258,7 @@ struct early_load_data early_data;
 static bool amd_check_current_patch_level(void)
 {
 	u32 lvl, dummy, i;
-	u32 *levels;
+	const u32 *levels;
 
 	if (x86_cpuid_vendor() != X86_VENDOR_AMD)
 		return false;
@@ -113,7 +276,10 @@ static bool amd_check_current_patch_level(void)
 
 bool __init microcode_loader_disabled(void)
 {
-	if (dis_ucode_ldr)
+	bool disabled;
+
+	__unsafe { disabled = dis_ucode_ldr; }
+	if (disabled)
 		return true;
 
 	/*
@@ -132,10 +298,12 @@ bool __init microcode_loader_disabled(void)
 	 *    overwritten.
 	 */
 	if ((x86_hypervisor_present && !IS_ENABLED(CONFIG_MICROCODE_DBG)) ||
-	    amd_check_current_patch_level())
-		dis_ucode_ldr = true;
+	    amd_check_current_patch_level()) {
+		__unsafe { dis_ucode_ldr = true; }
+		return true;
+	}
 
-	return dis_ucode_ldr;
+	return false;
 }
 
 static void __init early_parse_cmdline(void)
@@ -166,7 +334,9 @@ static void __init early_parse_cmdline(void)
 								     sizeof(rev_buf) - 1);
 
 						memcpy(rev_buf, &cmd_buf[val_off], val_len);
-						if (kstrtouint(rev_buf, 16, &base_rev)) { ; }
+						__unsafe {
+							if (kstrtouint(rev_buf, 16, &base_rev)) { ; }
+						}
 						break;
 					}
 				}
@@ -174,11 +344,11 @@ static void __init early_parse_cmdline(void)
 
 			if (tok_len == strlen("force_minrev") &&
 			    !memcmp(&cmd_buf[idx], "force_minrev", tok_len))
-				force_minrev = true;
+				__unsafe { force_minrev = true; }
 
 			if (tok_len == strlen("dis_ucode_ldr") &&
 			    !memcmp(&cmd_buf[idx], "dis_ucode_ldr", tok_len))
-				dis_ucode_ldr = true;
+				__unsafe { dis_ucode_ldr = true; }
 
 			idx += tok_len;
 			if (idx < sizeof(cmd_buf) && cmd_buf[idx] == ',')
@@ -188,7 +358,7 @@ static void __init early_parse_cmdline(void)
 
 	/* old, compat option */
 	if (cmdline_find_option_bool(boot_command_line, "dis_ucode_ldr") > 0)
-		dis_ucode_ldr = true;
+		__unsafe { dis_ucode_ldr = true; }
 }
 
 void __init load_ucode_bsp(void)
@@ -199,7 +369,7 @@ void __init load_ucode_bsp(void)
 	early_parse_cmdline();
 
 	if (!cpuid_feature())
-		dis_ucode_ldr = true;
+		__unsafe { dis_ucode_ldr = true; }
 	else
 		x86_hypervisor_present = native_cpuid_ecx(1) & BIT(31);
 
@@ -224,22 +394,26 @@ void __init load_ucode_bsp(void)
 		return;
 	}
 
-	if (intel)
-		load_ucode_intel_bsp(&early_data);
-	else
-		load_ucode_amd_bsp(&early_data, cpuid_1_eax);
+	__unsafe {
+		if (intel)
+			load_ucode_intel_bsp(&early_data);
+		else
+			load_ucode_amd_bsp(&early_data, cpuid_1_eax);
+	}
 }
 
 void load_ucode_ap(void)
 {
 	unsigned int cpuid_1_eax;
+	bool disabled;
 
 	/*
 	 * Can't use microcode_loader_disabled() here - .init section
 	 * hell. It doesn't have to either - the BSP variant must've
 	 * parsed cmdline already anyway.
 	 */
-	if (dis_ucode_ldr)
+	__unsafe { disabled = dis_ucode_ldr; }
+	if (disabled)
 		return;
 
 	cpuid_1_eax = native_cpuid_eax(1);
@@ -258,12 +432,23 @@ void load_ucode_ap(void)
 	}
 }
 
-struct cpio_data __init find_microcode_in_initrd(const char *path)
+#ifdef CONFIG_BLK_DEV_INITRD
+__unsafe static __always_inline void
+ucode_find_cpio(const char *path, unsigned long start, size_t size,
+		struct cpio_data *out)
+{
+	find_cpio_data(path, __unsafe_forge_single(void *, start), size, NULL,
+		       out);
+}
+#endif
+
+void __init __find_microcode_in_initrd(const char *path, struct cpio_data *out)
 {
 #ifdef CONFIG_BLK_DEV_INITRD
-	struct cpio_data cd = { NULL, 0, "" };
 	unsigned long start = 0;
 	size_t size;
+
+	__unsafe { *out = (struct cpio_data){ NULL, 0, "" }; }
 
 #ifdef CONFIG_X86_32
 	size = boot_params.hdr.ramdisk_size;
@@ -291,12 +476,9 @@ struct cpio_data __init find_microcode_in_initrd(const char *path)
 	if (initrd_start)
 		start = initrd_start;
 
-	__unsafe {
-		find_cpio_data(path, __unsafe_forge_single(void *, start), size, NULL, &cd);
-		return cd;
-	}
+	ucode_find_cpio(path, start, size, out);
 #else /* !CONFIG_BLK_DEV_INITRD */
-	return (struct cpio_data){ NULL, 0, "" };
+	__unsafe { *out = (struct cpio_data){ NULL, 0, "" }; }
 #endif
 }
 
@@ -322,7 +504,57 @@ static void reload_early_microcode(unsigned int cpu)
 }
 
 /* fake device for request_firmware */
+#ifdef __SAFE_C__
+struct safec_microcode_fdev_box {
+	struct faux_device *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_microcode_fdev_box __safec_microcode_fdev_box;
+
+static __always_inline bool ucode_fdev_create(void)
+{
+	bool ok;
+
+	__unsafe {
+		__safec_microcode_fdev_box.ptr = faux_device_create("microcode", NULL, NULL);
+		ok = __safec_microcode_fdev_box.ptr != NULL;
+	}
+	return ok;
+}
+
+static __always_inline void ucode_fdev_destroy(void)
+{
+	__unsafe { faux_device_destroy(__safec_microcode_fdev_box.ptr); }
+}
+
+static __always_inline enum ucode_state ucode_ops_request_fw(void)
+{
+	enum ucode_state ret;
+
+	__unsafe {
+		ret = __safec_microcode_ops_box.ptr->request_microcode_fw(
+			0, &__safec_microcode_fdev_box.ptr->dev);
+	}
+	return ret;
+}
+#else
 static struct faux_device *__safec_nullable microcode_fdev;
+
+static __always_inline bool ucode_fdev_create(void)
+{
+	microcode_fdev = faux_device_create("microcode", NULL, NULL);
+	return microcode_fdev != NULL;
+}
+
+static __always_inline void ucode_fdev_destroy(void)
+{
+	faux_device_destroy(microcode_fdev);
+}
+
+static __always_inline enum ucode_state ucode_ops_request_fw(void)
+{
+	return microcode_ops->request_microcode_fw(0, &microcode_fdev->dev);
+}
+#endif
 
 #ifdef CONFIG_MICROCODE_LATE_LOADING
 /*
@@ -372,7 +604,7 @@ static noinstr bool wait_for_cpus(atomic_t *cnt)
 			cpu_relax();
 
 		/* If invoked directly, tickle the NMI watchdog */
-		if (!microcode_ops->use_nmi && !(timeout % USEC_PER_MSEC)) {
+		if (!ucode_ops_use_nmi() && !(timeout % USEC_PER_MSEC)) {
 			instrumentation_begin();
 			touch_nmi_watchdog();
 			instrumentation_end();
@@ -395,7 +627,7 @@ static noinstr bool wait_for_ctrl(void)
 			cpu_relax();
 
 		/* If invoked directly, tickle the NMI watchdog */
-		if (!microcode_ops->use_nmi && !(timeout % USEC_PER_MSEC)) {
+		if (!ucode_ops_use_nmi() && !(timeout % USEC_PER_MSEC)) {
 			instrumentation_begin();
 			touch_nmi_watchdog();
 			instrumentation_end();
@@ -455,7 +687,7 @@ static noinstr void load_secondary(unsigned int cpu)
 	 * otherwise copy the state from the primary thread.
 	 */
 	if (this_cpu_read(ucode_ctrl.ctrl) == SCTRL_APPLY)
-		ret = microcode_ops->apply_microcode(cpu);
+		ret = ucode_ops_apply(cpu);
 	else
 		ret = per_cpu(ucode_ctrl.result, ctrl_cpu);
 
@@ -478,7 +710,7 @@ static void __load_primary(unsigned int cpu)
 		return;
 	}
 
-	ret = microcode_ops->apply_microcode(cpu);
+	ret = ucode_ops_apply(cpu);
 	this_cpu_write(ucode_ctrl.result, ret);
 	this_cpu_write(ucode_ctrl.ctrl, SCTRL_DONE);
 
@@ -602,7 +834,7 @@ bool noinstr microcode_nmi_handler(void)
 
 static int load_cpus_stopped(void *unused)
 {
-	if (microcode_ops->use_nmi) {
+	if (ucode_ops_use_nmi()) {
 		/* Enable the NMI handler and raise NMI */
 		this_cpu_write(ucode_ctrl.nmi_enabled, true);
 		apic->send_IPI(smp_processor_id(), NMI_VECTOR);
@@ -633,8 +865,7 @@ static int load_late_stop_cpus(bool is_safe)
 	 *
 	 * Even if the transfer fails, the update will proceed as usual.
 	 */
-	if (microcode_ops->use_staging)
-		microcode_ops->stage_microcode();
+	ucode_ops_maybe_stage();
 
 	atomic_set(&late_cpus_in, num_online_cpus());
 	atomic_set(&offline_in_nmi, 0);
@@ -646,12 +877,12 @@ static int load_late_stop_cpus(bool is_safe)
 	 */
 	store_cpu_caps(&prev_info);
 
-	if (microcode_ops->use_nmi)
+	if (ucode_ops_use_nmi())
 		static_branch_enable_cpuslocked(&microcode_nmi_handler_enable);
 
 	stop_machine_cpuslocked(load_cpus_stopped, NULL, cpu_online_mask);
 
-	if (microcode_ops->use_nmi)
+	if (ucode_ops_use_nmi())
 		static_branch_disable_cpuslocked(&microcode_nmi_handler_enable);
 
 	/* Analyze the results */
@@ -665,8 +896,7 @@ static int load_late_stop_cpus(bool is_safe)
 		}
 	}
 
-	if (microcode_ops->finalize_late_load)
-		microcode_ops->finalize_late_load(!updated);
+	ucode_ops_maybe_finalize(!updated);
 
 	if (!updated) {
 		/* Nothing changed. */
@@ -730,8 +960,7 @@ static bool setup_cpus(void)
 	bool allow_smt_offline;
 	unsigned int cpu;
 
-	allow_smt_offline = microcode_ops->nmi_safe ||
-		(microcode_ops->use_nmi && apic->nmi_to_offline_cpu);
+	allow_smt_offline = ucode_ops_allow_smt_offline();
 
 	cpumask_clear(&cpu_offline_mask);
 
@@ -774,7 +1003,7 @@ static int load_late_locked(void)
 	if (!setup_cpus())
 		return -EBUSY;
 
-	switch (microcode_ops->request_microcode_fw(0, &microcode_fdev->dev)) {
+	switch (ucode_ops_request_fw()) {
 	case UCODE_NEW:
 		return load_late_stop_cpus(false);
 	case UCODE_NEW_SAFE:
@@ -806,28 +1035,45 @@ static ssize_t reload_store(struct device *dev,
 	return ret ? : size;
 }
 
-static DEVICE_ATTR_WO(reload);
+__unsafe static DEVICE_ATTR_WO(reload);
 #endif
 
 static ssize_t version_show(struct device *dev,
 			struct device_attribute *attr, char *buf)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + dev->id;
+	u32 rev;
 
-	return sprintf(buf, "0x%x\n", uci->cpu_sig.rev);
+	__unsafe { rev = ucode_cpu_info[dev->id].cpu_sig.rev; }
+	return sprintf(buf, "0x%x\n", rev);
 }
 
 static ssize_t processor_flags_show(struct device *dev,
 			struct device_attribute *attr, char *buf)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + dev->id;
+	u32 pf;
 
-	return sprintf(buf, "0x%x\n", uci->cpu_sig.pf);
+	__unsafe { pf = ucode_cpu_info[dev->id].cpu_sig.pf; }
+	return sprintf(buf, "0x%x\n", pf);
 }
 
-static DEVICE_ATTR_RO(version);
-static DEVICE_ATTR_RO(processor_flags);
+__unsafe static DEVICE_ATTR_RO(version);
+__unsafe static DEVICE_ATTR_RO(processor_flags);
 
+#ifdef __SAFE_C__
+static const struct {
+	struct attribute *_Unchecked __safec_nullable attrs[3];
+} mc_default_attrs_box = {
+	{
+		&dev_attr_version.attr,
+		&dev_attr_processor_flags.attr,
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group mc_attr_group __ro_after_init = {
+	.name = "microcode",
+};
+#else
 static struct attribute *mc_default_attrs[] = {
 	&dev_attr_version.attr,
 	&dev_attr_processor_flags.attr,
@@ -838,13 +1084,33 @@ static const struct attribute_group mc_attr_group = {
 	.attrs			= mc_default_attrs,
 	.name			= "microcode",
 };
+#endif
+
+__unsafe static __always_inline bool ucode_cpu_sysfs_present(unsigned int cpu)
+{
+	return get_cpu_device(cpu) != NULL;
+}
+
+__unsafe static __always_inline int ucode_cpu_sysfs_create(unsigned int cpu)
+{
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
+
+	if (!dev)
+		return -ENODEV;
+	return sysfs_create_group(&dev->kobj, &mc_attr_group);
+}
+
+__unsafe static __always_inline void ucode_cpu_sysfs_remove(unsigned int cpu)
+{
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
+
+	if (dev)
+		sysfs_remove_group(&dev->kobj, &mc_attr_group);
+}
 
 static void microcode_fini_cpu(int cpu)
 {
-	const struct microcode_ops *ops = microcode_ops;
-
-	if (ops && ops->microcode_fini_cpu)
-		ops->microcode_fini_cpu(cpu);
+	ucode_ops_fini_cpu(cpu);
 }
 
 /**
@@ -853,11 +1119,12 @@ static void microcode_fini_cpu(int cpu)
 void microcode_bsp_resume(void)
 {
 	int cpu = smp_processor_id();
-	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
+	bool has_mc;
 
-	if (uci->mc) {
-		if (microcode_ops)
-			microcode_ops->apply_microcode(cpu);
+	__unsafe { has_mc = ucode_cpu_info[cpu].mc != NULL; }
+	if (has_mc) {
+		if (ucode_ops_present())
+			ucode_ops_apply(cpu);
 	} else {
 		reload_early_microcode(cpu);
 	}
@@ -872,40 +1139,66 @@ static const struct syscore_ops mc_syscore_ops = {
 	.resume	= microcode_bsp_syscore_resume,
 };
 
-static struct syscore mc_syscore = {
+__unsafe static struct syscore mc_syscore = {
 	.ops = &mc_syscore_ops,
 };
 
-static int mc_cpu_online(unsigned int cpu)
+__unsafe static __always_inline u32 ucode_init_and_collect_cpu(unsigned int cpu)
 {
 	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
-	struct device *__safec_nullable dev = get_cpu_device(cpu);
-
-	if (!dev || !microcode_ops)
-		return -ENODEV;
 
 	memset(uci, 0, sizeof(*uci));
+	ucode_ops_collect(cpu, &uci->cpu_sig);
+	return uci->cpu_sig.rev;
+}
 
-	microcode_ops->collect_cpu_info(cpu, &uci->cpu_sig);
-	cpu_data(cpu).microcode = uci->cpu_sig.rev;
+static int mc_cpu_online(unsigned int cpu)
+{
+	u32 rev;
+
+	if (!ucode_cpu_sysfs_present(cpu) || !ucode_ops_present())
+		return -ENODEV;
+
+	rev = ucode_init_and_collect_cpu(cpu);
+	ucode_set_cpu_rev(cpu, rev);
 	if (!cpu)
-		boot_cpu_data.microcode = uci->cpu_sig.rev;
+		boot_cpu_data.microcode = rev;
 
-	if (sysfs_create_group(&dev->kobj, &mc_attr_group))
+	if (ucode_cpu_sysfs_create(cpu))
 		pr_err("Failed to create group for CPU%d\n", cpu);
 	return 0;
 }
 
 static int mc_cpu_down_prep(unsigned int cpu)
 {
-	struct device *__safec_nullable dev = get_cpu_device(cpu);
-
 	microcode_fini_cpu(cpu);
-	if (dev)
-		sysfs_remove_group(&dev->kobj, &mc_attr_group);
+	ucode_cpu_sysfs_remove(cpu);
 	return 0;
 }
 
+#ifdef __SAFE_C__
+static const struct {
+	struct attribute *_Unchecked __safec_nullable attrs[2];
+} cpu_root_microcode_attrs_box = {
+	{
+#ifdef CONFIG_MICROCODE_LATE_LOADING
+		&dev_attr_reload.attr,
+#endif
+		NULL
+	}
+};
+
+__unsafe static struct attribute_group cpu_root_microcode_group __ro_after_init = {
+	.name = "microcode",
+};
+
+__unsafe static inline void ucode_bind_attrs(void)
+{
+	mc_attr_group.attrs = (struct attribute **)mc_default_attrs_box.attrs;
+	cpu_root_microcode_group.attrs =
+		(struct attribute **)cpu_root_microcode_attrs_box.attrs;
+}
+#else
 static struct attribute *cpu_root_microcode_attrs[] = {
 #ifdef CONFIG_MICROCODE_LATE_LOADING
 	&dev_attr_reload.attr,
@@ -917,38 +1210,43 @@ static const struct attribute_group cpu_root_microcode_group = {
 	.name  = "microcode",
 	.attrs = cpu_root_microcode_attrs,
 };
+#define ucode_bind_attrs() do {} while (0)
+#endif
 
 static int __init microcode_init(void)
 {
 	struct device *dev_root;
 	struct cpuinfo_x86 *c = &boot_cpu_data;
+	u32 early_new_rev, early_old_rev;
 	int error;
 
 	if (microcode_loader_disabled())
 		return -EINVAL;
 
-	if (c->x86_vendor == X86_VENDOR_INTEL)
-		microcode_ops = init_intel_microcode();
-	else if (c->x86_vendor == X86_VENDOR_AMD)
-		microcode_ops = init_amd_microcode();
-	else
-		pr_err("no support for this CPU vendor\n");
+	ucode_init_vendor_ops(c->x86_vendor);
 
-	if (!microcode_ops)
+	if (!ucode_ops_present())
 		return -ENODEV;
 
-	pr_info_once("Current revision: 0x%08x\n", (early_data.new_rev ?: early_data.old_rev));
+	__unsafe {
+		early_new_rev = early_data.new_rev;
+		early_old_rev = early_data.old_rev;
+	}
+	pr_info_once("Current revision: 0x%08x\n", (early_new_rev ?: early_old_rev));
 
-	if (early_data.new_rev)
-		pr_info_once("Updated early from: 0x%08x\n", early_data.old_rev);
+	if (early_new_rev)
+		pr_info_once("Updated early from: 0x%08x\n", early_old_rev);
 
-	microcode_fdev = faux_device_create("microcode", NULL, NULL);
-	if (!microcode_fdev)
+	if (!ucode_fdev_create())
 		return -ENODEV;
 
+	ucode_bind_attrs();
 	dev_root = bus_get_dev_root(&cpu_subsys);
 	if (dev_root) {
-		error = sysfs_create_group(&dev_root->kobj, &cpu_root_microcode_group);
+		__unsafe {
+			error = sysfs_create_group(&dev_root->kobj,
+						   &cpu_root_microcode_group);
+		}
 		put_device(dev_root);
 		if (error) {
 			pr_err("Error creating microcode group!\n");
@@ -956,14 +1254,14 @@ static int __init microcode_init(void)
 		}
 	}
 
-	register_syscore(&mc_syscore);
+	__unsafe { register_syscore(&mc_syscore); }
 	cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "x86/microcode:online",
 			  mc_cpu_online, mc_cpu_down_prep);
 
 	return 0;
 
  out_pdev:
-	faux_device_destroy(microcode_fdev);
+	ucode_fdev_destroy();
 	return error;
 
 }

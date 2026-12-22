@@ -11,18 +11,6 @@
 
 #include <asm/e820/api.h>
 
-extern int force_iommu, no_iommu;
-extern int iommu_detected;
-extern int iommu_merge;
-extern int panic_on_overflow;
-extern bool amd_iommu_snp_en;
-
-#ifdef CONFIG_SWIOTLB
-extern bool x86_swiotlb_enable;
-#else
-#define x86_swiotlb_enable false
-#endif
-
 /* 10 seconds */
 #define DMAR_OPERATION_TIMEOUT ((cycles_t) tsc_khz*10*1000)
 
@@ -56,5 +44,20 @@ arch_rmrr_sanity_check(struct acpi_dmar_reserved_memory *rmrr)
 	       start, end - 1);
 	return -EINVAL;
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern int force_iommu, no_iommu;
+extern int iommu_detected;
+extern int iommu_merge;
+extern int panic_on_overflow;
+extern bool amd_iommu_snp_en;
+
+#ifdef CONFIG_SWIOTLB
+extern bool x86_swiotlb_enable;
+#else
+#define x86_swiotlb_enable false
+#endif
 
 #endif /* _ASM_X86_IOMMU_H */

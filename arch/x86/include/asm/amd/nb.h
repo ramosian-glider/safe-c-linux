@@ -27,15 +27,15 @@ struct amd_l3_cache {
 };
 
 struct amd_northbridge {
-	struct pci_dev *misc;
-	struct pci_dev *link;
+	struct pci_dev *_Unchecked __safec_nullable misc;
+	struct pci_dev *_Unchecked __safec_nullable link;
 	struct amd_l3_cache l3_cache;
 };
 
 struct amd_northbridge_info {
 	u16 num;
 	u64 flags;
-	struct amd_northbridge *nb;
+	struct amd_northbridge *_Unchecked __safec_nullable nb;
 };
 
 #define AMD_NB_GART			BIT(0)

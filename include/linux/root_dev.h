@@ -13,6 +13,6 @@ enum {
 	Root_RAM0 = MKDEV(RAMDISK_MAJOR, 0),
 };
 
-extern dev_t ROOT_DEV;
+__unsafe extern dev_t ROOT_DEV;
 
 #endif

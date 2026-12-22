@@ -61,13 +61,10 @@ static inline void *__safec_nullable dax_holder(struct dax_device *dax_dev)
 {
 	return NULL;
 }
-static inline struct dax_device *alloc_dax(void *private,
+__unsafe static inline struct dax_device *alloc_dax(void *private,
 		const struct dax_operations *__safec_nullable ops)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct dax_device *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct dax_device *, ERR_PTR(-EOPNOTSUPP));
 }
 static inline void put_dax(struct dax_device *dax_dev)
 {
@@ -158,12 +155,11 @@ static inline int dax_writeback_mapping_range(struct address_space *mapping,
 	return -EOPNOTSUPP;
 }
 
-static inline dax_entry_t dax_lock_folio(struct folio *folio)
+__unsafe static inline dax_entry_t dax_lock_folio(struct folio *folio)
 {
 #ifdef __SAFE_C__
-	struct address_space *__safec_nullable mapping;
+	struct address_space *__safec_nullable mapping = folio->mapping;
 
-	__unsafe { mapping = folio->mapping; }
 	if (mapping && IS_DAX(mapping->host))
 		return ~0UL;
 #else
@@ -262,7 +258,7 @@ int dax_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 			      struct file *file_out, loff_t pos_out,
 			      loff_t *len, unsigned int remap_flags,
 			      iomap_iter_next_fn next);
-static inline bool dax_mapping(struct address_space *mapping)
+__unsafe static inline bool dax_mapping(struct address_space *mapping)
 {
 	return mapping->host && IS_DAX(mapping->host);
 }

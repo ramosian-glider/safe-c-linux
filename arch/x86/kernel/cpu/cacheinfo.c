@@ -29,7 +29,7 @@ DEFINE_PER_CPU_READ_MOSTLY(cpumask_var_t, cpu_llc_shared_map);
 /* Shared L2 cache maps */
 DEFINE_PER_CPU_READ_MOSTLY(cpumask_var_t, cpu_l2c_shared_map);
 
-static cpumask_var_t cpu_cacheinfo_mask;
+__unsafe static cpumask_var_t cpu_cacheinfo_mask;
 
 /* Kernel controls MTRR and/or PAT MSRs. */
 unsigned int memory_caching_control __ro_after_init;
@@ -672,8 +672,8 @@ int populate_cache_leaves(unsigned int cpu)
  * The caller must ensure that local interrupts are disabled and
  * are reenabled after cache_enable() has been called.
  */
-static unsigned long saved_cr4;
-static DEFINE_RAW_SPINLOCK(cache_disable_lock);
+__unsafe static unsigned long saved_cr4;
+__unsafe static DEFINE_RAW_SPINLOCK(cache_disable_lock);
 
 /*
  * Cache flushing is the most time-consuming step when programming the
@@ -695,7 +695,7 @@ void cache_disable(void) __acquires(cache_disable_lock)
 	 * for this CPU while the MTRRs are changed, but changing this
 	 * requires more invasive changes to the way the kernel boots.
 	 */
-	raw_spin_lock(&cache_disable_lock);
+	__unsafe { raw_spin_lock(&cache_disable_lock); }
 
 	/* Enter the no-fill (CD=1, NW=0) cache mode and flush caches. */
 	cr0 = read_cr0() | X86_CR0_CD;
@@ -705,8 +705,10 @@ void cache_disable(void) __acquires(cache_disable_lock)
 
 	/* Save value of CR4 and clear Page Global Enable (bit 7) */
 	if (cpu_feature_enabled(X86_FEATURE_PGE)) {
-		saved_cr4 = __read_cr4();
-		__write_cr4(saved_cr4 & ~X86_CR4_PGE);
+		__unsafe {
+			saved_cr4 = __read_cr4();
+			__write_cr4(saved_cr4 & ~X86_CR4_PGE);
+		}
 	}
 
 	/* Flush all TLBs via a mov %cr3, %reg; mov %reg, %cr3 */
@@ -733,9 +735,9 @@ void cache_enable(void) __releases(cache_disable_lock)
 
 	/* Restore value of CR4 */
 	if (cpu_feature_enabled(X86_FEATURE_PGE))
-		__write_cr4(saved_cr4);
+		__unsafe { __write_cr4(saved_cr4); }
 
-	raw_spin_unlock(&cache_disable_lock);
+	__unsafe { raw_spin_unlock(&cache_disable_lock); }
 }
 
 static void cache_cpu_init(void)
@@ -756,16 +758,19 @@ static void cache_cpu_init(void)
 	local_irq_restore(flags);
 }
 
-static bool cache_aps_delayed_init = true;
+__unsafe static bool cache_aps_delayed_init = true;
 
 void set_cache_aps_delayed_init(bool val)
 {
-	cache_aps_delayed_init = val;
+	__unsafe { cache_aps_delayed_init = val; }
 }
 
 bool get_cache_aps_delayed_init(void)
 {
-	return cache_aps_delayed_init;
+	bool ret;
+
+	__unsafe { ret = cache_aps_delayed_init; }
+	return ret;
 }
 
 static int cache_rendezvous_handler(void *unused)
@@ -793,7 +798,7 @@ void cache_bp_restore(void)
 
 static int cache_ap_online(unsigned int cpu)
 {
-	cpumask_set_cpu(cpu, cpu_cacheinfo_mask);
+	__unsafe { cpumask_set_cpu(cpu, cpu_cacheinfo_mask); }
 
 	if (!memory_caching_control || get_cache_aps_delayed_init())
 		return 0;
@@ -811,15 +816,17 @@ static int cache_ap_online(unsigned int cpu)
 	 *   2. CPU hotadd time. We let mtrr_add/del_page hold cpuhotplug
 	 *      lock to prevent MTRR entry changes
 	 */
-	stop_machine_from_inactive_cpu(cache_rendezvous_handler, NULL,
-				       cpu_cacheinfo_mask);
+	__unsafe {
+		stop_machine_from_inactive_cpu(cache_rendezvous_handler, NULL,
+					       cpu_cacheinfo_mask);
+	}
 
 	return 0;
 }
 
 static int cache_ap_offline(unsigned int cpu)
 {
-	cpumask_clear_cpu(cpu, cpu_cacheinfo_mask);
+	__unsafe { cpumask_clear_cpu(cpu, cpu_cacheinfo_mask); }
 	return 0;
 }
 
@@ -837,8 +844,10 @@ void cache_aps_init(void)
 
 static int __init cache_ap_register(void)
 {
-	zalloc_cpumask_var(&cpu_cacheinfo_mask, GFP_KERNEL);
-	cpumask_set_cpu(smp_processor_id(), cpu_cacheinfo_mask);
+	__unsafe {
+		zalloc_cpumask_var(&cpu_cacheinfo_mask, GFP_KERNEL);
+		cpumask_set_cpu(smp_processor_id(), cpu_cacheinfo_mask);
+	}
 
 	cpuhp_setup_state_nocalls(CPUHP_AP_CACHECTRL_STARTING,
 				  "x86/cachectrl:starting",

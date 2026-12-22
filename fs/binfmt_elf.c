@@ -44,7 +44,6 @@
 #include <linux/sizes.h>
 #include <linux/types.h>
 #include <linux/cred.h>
-#include <linux/dax.h>
 #include <linux/uaccess.h>
 #include <uapi/linux/rseq.h>
 #include <linux/rseq.h>
@@ -93,7 +92,7 @@ static bool elf_core_dump(struct coredump_params *cprm);
 #define ELF_PAGEOFFSET(_v) ((_v) & (ELF_MIN_ALIGN-1))
 #define ELF_PAGEALIGN(_v) (((_v) + ELF_MIN_ALIGN - 1) & ~(ELF_MIN_ALIGN - 1))
 
-static struct linux_binfmt elf_format = {
+__unsafe static struct linux_binfmt elf_format = {
 	.module		= THIS_MODULE,
 	.load_binary	= load_elf_binary,
 #ifdef CONFIG_COREDUMP
@@ -124,6 +123,12 @@ static inline u32 elf_coredump_get_mm_eflags(struct mm_struct *mm, u32 flags)
  * p_filesz when it ends before the page ends (e.g. bss), otherwise this
  * memory will contain the junk from the file that should not be present.
  */
+__unsafe static __always_inline unsigned long
+__elf_clear_user(unsigned long address, unsigned long nbyte)
+{
+	return clear_user(__unsafe_forge_single(void __user *, address), nbyte);
+}
+
 static int padzero(unsigned long address)
 {
 	unsigned long nbyte;
@@ -131,11 +136,8 @@ static int padzero(unsigned long address)
 	nbyte = ELF_PAGEOFFSET(address);
 	if (nbyte) {
 		nbyte = ELF_MIN_ALIGN - nbyte;
-		__unsafe {
-			if (clear_user(__unsafe_forge_single(void __user *, address),
-					   nbyte))
-				return -EFAULT;
-		}
+		if (__elf_clear_user(address, nbyte))
+			return -EFAULT;
 	}
 	return 0;
 }
@@ -164,27 +166,264 @@ static int padzero(unsigned long address)
 #define ELF_BASE_PLATFORM NULL
 #endif
 
+__unsafe static __always_inline bool __elf_bad_addr(unsigned long x)
+{
+	return BAD_ADDR(x);
+}
+
+__unsafe static __always_inline unsigned long __elf_task_size(void)
+{
+	return TASK_SIZE;
+}
+
+__unsafe static __always_inline unsigned long __elf_stack_top(void)
+{
+	return STACK_TOP;
+}
+
+__unsafe static __always_inline bool __elf_can_mmap_bprm(const struct linux_binprm *bprm)
+{
+	return can_mmap_file(bprm->file);
+}
+
+static __always_inline struct file *
+__elf_bprm_file(const struct linux_binprm *bprm)
+{
+	struct file *f;
+
+	__unsafe { f = bprm->file; }
+	return f;
+}
+
+__unsafe static __always_inline void
+__elf_kfree_phdrs(struct elf_phdr *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline void
+__elf_kfree_interp(char *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline void
+__elf_kfree_elfhdr(struct elfhdr *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned long
+__elf_copy_user_str(unsigned long dst, const char *__null_terminated src,
+		    size_t len)
+{
+	return copy_to_user(__unsafe_forge_bidi_indexable(void __user *, dst, len),
+			    __unsafe_null_terminated_to_indexable(src), len);
+}
+
+__unsafe static __always_inline unsigned long
+__elf_copy_user_bytes(unsigned long dst, const unsigned char *src, size_t len)
+{
+	return copy_to_user(__unsafe_forge_bidi_indexable(void __user *, dst, len),
+			    src, len);
+}
+
+__unsafe static __always_inline elf_addr_t __user *__bidi_indexable
+__elf_calc_sp(unsigned long p, int ei_index, int items,
+	      unsigned long *out_p, unsigned long *out_exec)
+{
+	elf_addr_t __user *sp =
+		__unsafe_forge_single(elf_addr_t __user *, STACK_ADD(p, ei_index));
+	unsigned long sp_addr = STACK_ROUND(sp, items);
+
+	*out_p = sp_addr;
+#ifdef CONFIG_STACK_GROWSUP
+	sp = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
+					   (elf_addr_t __user *)sp_addr - items - ei_index,
+					   (size_t)(items + ei_index) * sizeof(elf_addr_t));
+	*out_exec = (unsigned long)sp;
+	return sp;
+#else
+	(void)out_exec;
+	return __unsafe_forge_bidi_indexable(elf_addr_t __user *, sp_addr,
+					     (size_t)(items + ei_index) * sizeof(elf_addr_t));
+#endif
+}
+
+__unsafe static __always_inline int
+__elf_mm_grow_stack(unsigned long stack_p)
+{
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma;
+
+	if (mmap_write_lock_killable(mm))
+		return -EINTR;
+	vma = find_extend_vma_locked(mm, stack_p);
+	mmap_write_unlock(mm);
+	return vma ? 0 : -EFAULT;
+}
+
+__unsafe static __always_inline int
+__elf_mm_populate_args(elf_addr_t __user *__bidi_indexable sp, int argc,
+		       int envc, const elf_addr_t *__bidi_indexable auxv_buf,
+		       int ei_index)
+{
+	struct mm_struct *mm = current->mm;
+	size_t auxv_bytes = ei_index * sizeof(elf_addr_t);
+	unsigned long p;
+
+	memcpy(mm->saved_auxv, auxv_buf, auxv_bytes);
+	if (sizeof(mm->saved_auxv) > auxv_bytes)
+		memset((char *)mm->saved_auxv + auxv_bytes, 0,
+		       sizeof(mm->saved_auxv) - auxv_bytes);
+
+	if (put_user(argc, sp++))
+		return -EFAULT;
+
+	p = mm->arg_end = mm->arg_start;
+	while (argc-- > 0) {
+		size_t len;
+
+		if (put_user((elf_addr_t)p, sp++))
+			return -EFAULT;
+		len = strnlen_user(__unsafe_forge_null_terminated(const char __user *, p),
+				   MAX_ARG_STRLEN);
+		if (!len || len > MAX_ARG_STRLEN)
+			return -EINVAL;
+		p += len;
+	}
+	if (put_user(0, sp++))
+		return -EFAULT;
+	mm->arg_end = p;
+
+	mm->env_end = mm->env_start = p;
+	while (envc-- > 0) {
+		size_t len;
+
+		if (put_user((elf_addr_t)p, sp++))
+			return -EFAULT;
+		len = strnlen_user(__unsafe_forge_null_terminated(const char __user *, p),
+				   MAX_ARG_STRLEN);
+		if (!len || len > MAX_ARG_STRLEN)
+			return -EINVAL;
+		p += len;
+	}
+	if (put_user(0, sp++))
+		return -EFAULT;
+	mm->env_end = p;
+
+	if (copy_to_user(sp, mm->saved_auxv, auxv_bytes))
+		return -EFAULT;
+	return 0;
+}
+#endif
+
+__unsafe static __always_inline uid_t __elf_current_cred_uid(void)
+{
+	const struct cred *cred = current_cred();
+
+	return from_kuid_munged(cred->user_ns, cred->uid);
+}
+
+__unsafe static __always_inline uid_t __elf_current_cred_euid(void)
+{
+	const struct cred *cred = current_cred();
+
+	return from_kuid_munged(cred->user_ns, cred->euid);
+}
+
+__unsafe static __always_inline gid_t __elf_current_cred_gid(void)
+{
+	const struct cred *cred = current_cred();
+
+	return from_kgid_munged(cred->user_ns, cred->gid);
+}
+
+__unsafe static __always_inline gid_t __elf_current_cred_egid(void)
+{
+	const struct cred *cred = current_cred();
+
+	return from_kgid_munged(cred->user_ns, cred->egid);
+}
+
+__unsafe static __always_inline int
+__elf_arch_dlinfo(elf_addr_t *__safec_bidi_indexable elf_info)
+{
+	elf_addr_t *start = elf_info;
+#ifdef ARCH_DLINFO
+#define NEW_AUX_ENT(id, val) \
+	do { \
+		*elf_info++ = id; \
+		*elf_info++ = val; \
+	} while (0)
+	ARCH_DLINFO;
+#undef NEW_AUX_ENT
+#endif
+	return elf_info - start;
+}
+
+__unsafe static __always_inline struct file *_Owned __safec_nullable
+__elf_open_and_check_interp(struct linux_binprm *bprm,
+			     const char *__safec_sized_by(len) elf_interpreter,
+			     size_t len, long *err_out)
+{
+	struct file *f;
+
+#ifdef __SAFE_C__
+	f = bprm_open_interpreter(bprm,
+				  __unsafe_forge_null_terminated(const char *, elf_interpreter));
+#else
+	(void)len;
+	f = bprm_open_interpreter(bprm, elf_interpreter);
+#endif
+	if (IS_ERR(f)) {
+		*err_out = PTR_ERR(f);
+		return NULL;
+	}
+	would_dump(bprm, f);
+	*err_out = 0;
+	return f;
+}
+
+__unsafe static __always_inline void
+__elf_release_interp(struct file *_Owned __safec_nullable f)
+{
+	if (f) {
+		exe_file_allow_write_access(f);
+		fput(f);
+	}
+}
+
 static int
 create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 		unsigned long interp_load_addr,
 		unsigned long e_entry, unsigned long phdr_addr)
 {
+#ifndef __SAFE_C__
 	struct mm_struct *mm = __safec_current_mm();
+	struct vm_area_struct *vma;
+#endif
 	unsigned long p = bprm->p;
 	int argc = bprm->argc;
 	int envc = bprm->envc;
+#ifndef __SAFE_C__
 	elf_addr_t __user *sp;
-	elf_addr_t __user *__safec_nullable u_platform;
-	elf_addr_t __user *__safec_nullable u_base_platform;
-	elf_addr_t __user *u_rand_bytes;
-	const char *k_platform = ELF_PLATFORM;
-	const char *k_base_platform = ELF_BASE_PLATFORM;
+#endif
+	unsigned long u_platform = 0;
+	unsigned long u_base_platform = 0;
+	unsigned long u_rand_bytes;
+	const char *__null_terminated __safec_nullable k_platform = ELF_PLATFORM;
+	const char *__null_terminated __safec_nullable k_base_platform = ELF_BASE_PLATFORM;
 	unsigned char k_rand_bytes[16];
 	int items;
+#ifdef __SAFE_C__
+	elf_addr_t auxv_buf[AT_VECTOR_SIZE];
+	elf_addr_t *elf_info = auxv_buf;
+#else
 	elf_addr_t *elf_info;
+#endif
 	int ei_index;
-	const struct cred *cred = current_cred();
-	struct vm_area_struct *vma;
 
 	/*
 	 * In some cases (e.g. Hyper-Threading), we want to avoid L1
@@ -200,66 +439,58 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	 * for userspace to get any other way, in others (i386) it is
 	 * merely difficult.
 	 */
-	u_platform = NULL;
 	if (k_platform) {
 		size_t len = strlen(k_platform) + 1;
 
-		__unsafe {
-			u_platform = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
-								     STACK_ALLOC(p, len),
-								     len);
-			if (copy_to_user(u_platform, k_platform, len))
-				return -EFAULT;
-		}
+		u_platform = (unsigned long)STACK_ALLOC(p, len);
+#ifdef __SAFE_C__
+		if (__elf_copy_user_str(u_platform, k_platform, len))
+			return -EFAULT;
+#else
+		if (copy_to_user((void __user *)u_platform, k_platform, len))
+			return -EFAULT;
+#endif
 	}
 
 	/*
 	 * If this architecture has a "base" platform capability
 	 * string, copy it to userspace.
 	 */
-	u_base_platform = NULL;
 	if (k_base_platform) {
 		size_t len = strlen(k_base_platform) + 1;
 
-		__unsafe {
-			u_base_platform = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
-									  STACK_ALLOC(p, len),
-									  len);
-			if (copy_to_user(u_base_platform, k_base_platform, len))
-				return -EFAULT;
-		}
+		u_base_platform = (unsigned long)STACK_ALLOC(p, len);
+#ifdef __SAFE_C__
+		if (__elf_copy_user_str(u_base_platform, k_base_platform, len))
+			return -EFAULT;
+#else
+		if (copy_to_user((void __user *)u_base_platform, k_base_platform, len))
+			return -EFAULT;
+#endif
 	}
 
 	/*
 	 * Generate 16 random bytes for userspace PRNG seeding.
 	 */
 	get_random_bytes(k_rand_bytes, sizeof(k_rand_bytes));
-	__unsafe {
-		u_rand_bytes = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
-							       STACK_ALLOC(p, sizeof(k_rand_bytes)),
-							       sizeof(k_rand_bytes));
-	}
-	if (copy_to_user(u_rand_bytes, k_rand_bytes, sizeof(k_rand_bytes)))
+	u_rand_bytes = (unsigned long)STACK_ALLOC(p, sizeof(k_rand_bytes));
+#ifdef __SAFE_C__
+	if (__elf_copy_user_bytes(u_rand_bytes, k_rand_bytes, sizeof(k_rand_bytes)))
 		return -EFAULT;
+#else
+	elf_info = (elf_addr_t *)mm->saved_auxv;
+	if (copy_to_user((void __user *)u_rand_bytes, k_rand_bytes, sizeof(k_rand_bytes)))
+		return -EFAULT;
+#endif
 
 	/* Create the ELF interpreter info */
-	elf_info = (elf_addr_t *)mm->saved_auxv;
 	/* update AT_VECTOR_SIZE_BASE if the number of NEW_AUX_ENT() changes */
+	elf_info += __elf_arch_dlinfo(elf_info);
 #define NEW_AUX_ENT(id, val) \
 	do { \
 		*elf_info++ = id; \
 		*elf_info++ = val; \
 	} while (0)
-
-#ifdef ARCH_DLINFO
-	/*
-	 * ARCH_DLINFO must come first so PPC can do its special alignment of
-	 * AUXV.
-	 * update AT_VECTOR_SIZE_ARCH if the number of NEW_AUX_ENT() in
-	 * ARCH_DLINFO changes
-	 */
-	ARCH_DLINFO;
-#endif
 	NEW_AUX_ENT(AT_HWCAP, ELF_HWCAP);
 	NEW_AUX_ENT(AT_PAGESZ, ELF_EXEC_PAGESIZE);
 	NEW_AUX_ENT(AT_CLKTCK, CLOCKS_PER_SEC);
@@ -269,12 +500,12 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	NEW_AUX_ENT(AT_BASE, interp_load_addr);
 	NEW_AUX_ENT(AT_FLAGS, bprm_at_flags(bprm));
 	NEW_AUX_ENT(AT_ENTRY, e_entry);
-	NEW_AUX_ENT(AT_UID, from_kuid_munged(cred->user_ns, cred->uid));
-	NEW_AUX_ENT(AT_EUID, from_kuid_munged(cred->user_ns, cred->euid));
-	NEW_AUX_ENT(AT_GID, from_kgid_munged(cred->user_ns, cred->gid));
-	NEW_AUX_ENT(AT_EGID, from_kgid_munged(cred->user_ns, cred->egid));
+	NEW_AUX_ENT(AT_UID, __elf_current_cred_uid());
+	NEW_AUX_ENT(AT_EUID, __elf_current_cred_euid());
+	NEW_AUX_ENT(AT_GID, __elf_current_cred_gid());
+	NEW_AUX_ENT(AT_EGID, __elf_current_cred_egid());
 	NEW_AUX_ENT(AT_SECURE, bprm->secureexec);
-	NEW_AUX_ENT(AT_RANDOM, (elf_addr_t)(unsigned long)u_rand_bytes);
+	NEW_AUX_ENT(AT_RANDOM, (elf_addr_t)u_rand_bytes);
 #ifdef ELF_HWCAP2
 	NEW_AUX_ENT(AT_HWCAP2, ELF_HWCAP2);
 #endif
@@ -286,12 +517,10 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 #endif
 	NEW_AUX_ENT(AT_EXECFN, bprm->exec);
 	if (k_platform) {
-		NEW_AUX_ENT(AT_PLATFORM,
-			    (elf_addr_t)(unsigned long)u_platform);
+		NEW_AUX_ENT(AT_PLATFORM, (elf_addr_t)u_platform);
 	}
 	if (k_base_platform) {
-		NEW_AUX_ENT(AT_BASE_PLATFORM,
-			    (elf_addr_t)(unsigned long)u_base_platform);
+		NEW_AUX_ENT(AT_BASE_PLATFORM, (elf_addr_t)u_base_platform);
 	}
 	if (bprm->have_execfd) {
 		NEW_AUX_ENT(AT_EXECFD, bprm->execfd);
@@ -302,6 +531,27 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 #endif
 #undef NEW_AUX_ENT
 	/* AT_NULL is zero; clear the rest too */
+#ifdef __SAFE_C__
+	*elf_info++ = AT_NULL;
+	*elf_info++ = 0;
+	ei_index = elf_info - auxv_buf;
+	items = (argc + 1) + (envc + 1) + 1;
+	{
+		elf_addr_t __user *sp;
+		unsigned long new_p, new_exec = 0;
+		int err;
+
+		sp = __elf_calc_sp(p, ei_index, items, &new_p, &new_exec);
+		bprm->p = new_p;
+#ifdef CONFIG_STACK_GROWSUP
+		bprm->exec = new_exec; /* XXX: PARISC HACK */
+#endif
+		err = __elf_mm_grow_stack(bprm->p);
+		if (err)
+			return err;
+		return __elf_mm_populate_args(sp, argc, envc, auxv_buf, ei_index);
+	}
+#else
 	memset(elf_info, 0, (char *)mm->saved_auxv +
 			sizeof(mm->saved_auxv) - (char *)elf_info);
 
@@ -309,32 +559,6 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	elf_info += 2;
 
 	ei_index = elf_info - (elf_addr_t *)mm->saved_auxv;
-#ifdef __SAFE_C__
-	{
-		unsigned long sp_addr;
-
-		__unsafe { sp = __unsafe_forge_single(elf_addr_t __user *, STACK_ADD(p, ei_index)); }
-		items = (argc + 1) + (envc + 1) + 1;
-		sp_addr = STACK_ROUND(sp, items);
-		bprm->p = sp_addr;
-
-		/* Point sp at the lowest address on the stack */
-#ifdef CONFIG_STACK_GROWSUP
-		__unsafe {
-			sp = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
-							   (elf_addr_t __user *)sp_addr - items - ei_index,
-							   (size_t)(items + ei_index) * sizeof(elf_addr_t));
-		}
-		bprm->exec = (unsigned long)sp; /* XXX: PARISC HACK */
-#else
-		__unsafe {
-			sp = __unsafe_forge_bidi_indexable(elf_addr_t __user *,
-							   sp_addr,
-							   (size_t)(items + ei_index) * sizeof(elf_addr_t));
-		}
-#endif
-	}
-#else
 	sp = STACK_ADD(p, ei_index);
 
 	items = (argc + 1) + (envc + 1) + 1;
@@ -346,7 +570,6 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	bprm->exec = (unsigned long)sp; /* XXX: PARISC HACK */
 #else
 	sp = (elf_addr_t __user *)bprm->p;
-#endif
 #endif
 
 
@@ -371,14 +594,7 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 		size_t len;
 		if (put_user((elf_addr_t)p, sp++))
 			return -EFAULT;
-#ifdef __SAFE_C__
-		__unsafe {
-			len = strnlen_user(__unsafe_forge_null_terminated(const char __user *, p),
-					   MAX_ARG_STRLEN);
-		}
-#else
 		len = strnlen_user((void __user *)p, MAX_ARG_STRLEN);
-#endif
 		if (!len || len > MAX_ARG_STRLEN)
 			return -EINVAL;
 		p += len;
@@ -393,14 +609,7 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 		size_t len;
 		if (put_user((elf_addr_t)p, sp++))
 			return -EFAULT;
-#ifdef __SAFE_C__
-		__unsafe {
-			len = strnlen_user(__unsafe_forge_null_terminated(const char __user *, p),
-					   MAX_ARG_STRLEN);
-		}
-#else
 		len = strnlen_user((void __user *)p, MAX_ARG_STRLEN);
-#endif
 		if (!len || len > MAX_ARG_STRLEN)
 			return -EINVAL;
 		p += len;
@@ -413,6 +622,23 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	if (copy_to_user(sp, mm->saved_auxv, ei_index * sizeof(elf_addr_t)))
 		return -EFAULT;
 	return 0;
+#endif
+}
+
+__unsafe static __always_inline void
+__elf_log_fixed_noreplace(unsigned long map_addr, unsigned long addr)
+{
+#ifdef __SAFE_C__
+	if (PTR_ERR(__unsafe_forge_single(const void *, map_addr)) == -EEXIST)
+		pr_info("%d (%s): Uhuuh, elf segment at %px requested but the memory is mapped already\n",
+			task_pid_nr(current),
+			__unsafe_forge_null_terminated(const char *, current->comm),
+			__unsafe_forge_single(void *, addr));
+#else
+	if (PTR_ERR((const void *)map_addr) == -EEXIST)
+		pr_info("%d (%s): Uhuuh, elf segment at %px requested but the memory is mapped already\n",
+			task_pid_nr(current), current->comm, (void *)addr);
+#endif
 }
 
 /*
@@ -446,27 +672,13 @@ static unsigned long elf_map(struct file *filep, unsigned long addr,
 	if (total_size) {
 		total_size = ELF_PAGEALIGN(total_size);
 		map_addr = vm_mmap(filep, addr, total_size, prot, type, off);
-		if (!BAD_ADDR(map_addr))
+		if (!__elf_bad_addr(map_addr))
 			vm_munmap(map_addr+size, total_size-size);
 	} else
 		map_addr = vm_mmap(filep, addr, size, prot, type, off);
 
-#ifdef __SAFE_C__
-	if (type & MAP_FIXED_NOREPLACE) {
-		__unsafe {
-			if (PTR_ERR(__unsafe_forge_single(const void *, map_addr)) == -EEXIST)
-				pr_info("%d (%s): Uhuuh, elf segment at %px requested but the memory is mapped already\n",
-					task_pid_nr(current),
-					__unsafe_forge_null_terminated(const char *, current->comm),
-					__unsafe_forge_single(void *, addr));
-		}
-	}
-#else
-	if ((type & MAP_FIXED_NOREPLACE) &&
-	    PTR_ERR((void *)map_addr) == -EEXIST)
-		pr_info("%d (%s): Uhuuh, elf segment at %px requested but the memory is mapped already\n",
-			task_pid_nr(current), current->comm, (void *)addr);
-#endif
+	if (type & MAP_FIXED_NOREPLACE)
+		__elf_log_fixed_noreplace(map_addr, addr);
 
 	return(map_addr);
 }
@@ -485,7 +697,7 @@ static unsigned long elf_load(struct file *filep, unsigned long addr,
 
 	if (eppnt->p_filesz) {
 		map_addr = elf_map(filep, addr, eppnt, prot, type, total_size);
-		if (BAD_ADDR(map_addr))
+		if (__elf_bad_addr(map_addr))
 			return map_addr;
 		if (eppnt->p_memsz > eppnt->p_filesz) {
 			zero_start = map_addr + ELF_PAGEOFFSET(eppnt->p_vaddr) +
@@ -589,14 +801,14 @@ elf_phdrs_array(struct elf_phdr *phdrs, u16 phnum)
 					     (size_t)phnum * sizeof(*phdrs));
 }
 
-static struct elf_phdr *__safec_nullable
+static struct elf_phdr *_Owned __safec_nullable
 load_elf_phdrs(const struct elfhdr *elf_ex, struct file *elf_file)
 #else
 static struct elf_phdr *load_elf_phdrs(const struct elfhdr *elf_ex,
 				       struct file *elf_file)
 #endif
 {
-	struct elf_phdr *__safec_nullable elf_phdata = NULL;
+	struct elf_phdr *_Owned __safec_nullable elf_phdata = NULL;
 	int retval = -1;
 	unsigned int size;
 
@@ -605,26 +817,23 @@ static struct elf_phdr *load_elf_phdrs(const struct elfhdr *elf_ex,
 	 * we will be doing the wrong thing.
 	 */
 	if (elf_ex->e_phentsize != sizeof(struct elf_phdr))
-		goto out;
+		return NULL;
 
 	/* Sanity check the number of program headers... */
 	/* ...and their total size. */
 	size = sizeof(struct elf_phdr) * elf_ex->e_phnum;
 	if (size == 0 || size > 65536)
-		goto out;
+		return NULL;
 
 	elf_phdata = kmalloc(size, GFP_KERNEL);
 	if (!elf_phdata)
-		goto out;
+		return NULL;
 
 	/* Read in the program headers */
 	retval = elf_read(elf_file, elf_phdata, size, elf_ex->e_phoff);
-
-out:
 	if (retval) {
-		if (elf_phdata)
-			kfree(elf_phdata);
-		elf_phdata = NULL;
+		__elf_kfree_phdrs(elf_phdata);
+		return NULL;
 	}
 	return elf_phdata;
 }
@@ -723,6 +932,11 @@ static inline int make_prot(u32 p_flags, struct arch_elf_state *arch_state,
    is only provided so that we can read a.out libraries that have
    an ELF header */
 
+__unsafe static __always_inline bool __elf_can_mmap_file(struct file *file)
+{
+	return can_mmap_file(file);
+}
+
 static unsigned long load_elf_interp(struct elfhdr *interp_elf_ex,
 		struct file *interpreter,
 		unsigned long no_base, struct elf_phdr *interp_elf_phdata,
@@ -742,7 +956,7 @@ static unsigned long load_elf_interp(struct elfhdr *interp_elf_ex,
 	if (!elf_check_arch(interp_elf_ex) ||
 	    elf_check_fdpic(interp_elf_ex))
 		goto out;
-	if (!can_mmap_file(interpreter))
+	if (!__elf_can_mmap_file(interpreter))
 		goto out;
 
 	total_size = total_mapping_size(
@@ -780,7 +994,7 @@ static unsigned long load_elf_interp(struct elfhdr *interp_elf_ex,
 					eppnt, elf_prot, elf_type, total_size);
 			total_size = 0;
 			error = map_addr;
-			if (BAD_ADDR(map_addr))
+			if (__elf_bad_addr(map_addr))
 				goto out;
 
 			if (!load_addr_set &&
@@ -795,10 +1009,10 @@ static unsigned long load_elf_interp(struct elfhdr *interp_elf_ex,
 			 * <= p_memsize so it's only necessary to check p_memsz.
 			 */
 			k = load_addr + eppnt->p_vaddr;
-			if (BAD_ADDR(k) ||
+			if (__elf_bad_addr(k) ||
 			    eppnt->p_filesz > eppnt->p_memsz ||
-			    eppnt->p_memsz > TASK_SIZE ||
-			    TASK_SIZE - eppnt->p_memsz < k) {
+			    eppnt->p_memsz > __elf_task_size() ||
+			    __elf_task_size() - eppnt->p_memsz < k) {
 				error = -ENOMEM;
 				goto out;
 			}
@@ -967,17 +1181,114 @@ static int parse_elf_properties(struct file *f,
 	return ret == -ENOENT ? 0 : ret;
 }
 
+__unsafe static __always_inline long
+__elf_bad_addr_err(unsigned long addr)
+{
+#ifdef __SAFE_C__
+	return IS_ERR_VALUE(addr) ?
+		PTR_ERR(__unsafe_forge_single(const void *, addr)) : -EINVAL;
+#else
+	return IS_ERR_VALUE(addr) ? PTR_ERR((const void *)addr) : -EINVAL;
+#endif
+}
+
+__unsafe static __always_inline void
+__elf_apply_exec_flags(const struct elfhdr *elf_ex, int executable_stack,
+		       int snapshot_randomize_va_space)
+{
+	if (elf_read_implies_exec(*elf_ex, executable_stack))
+		current->personality |= READ_IMPLIES_EXEC;
+	if (!(current->personality & ADDR_NO_RANDOMIZE) &&
+	    snapshot_randomize_va_space)
+		current->flags |= PF_RANDOMIZE;
+}
+
+__unsafe static __always_inline bool
+__elf_current_randomize(void)
+{
+	return current->flags & PF_RANDOMIZE;
+}
+
+__unsafe static __always_inline unsigned long
+__elf_brk_flags(struct mm_struct *mm, unsigned long elf_brk, bool *brk_moved,
+		int snapshot_randomize_va_space)
+{
+	if ((current->flags & PF_RANDOMIZE) && snapshot_randomize_va_space > 1) {
+		if (!*brk_moved)
+			mm->brk = mm->start_brk = mm->brk + PAGE_SIZE;
+		mm->brk = mm->start_brk = arch_randomize_brk(mm);
+		*brk_moved = true;
+	}
+#ifdef compat_brk_randomized
+	if (*brk_moved)
+		current->brk_randomized = 1;
+#endif
+	if (current->personality & MMAP_PAGE_ZERO) {
+		unsigned long err = vm_mmap(NULL, 0, PAGE_SIZE,
+					    PROT_READ | PROT_EXEC,
+					    MAP_FIXED | MAP_PRIVATE, 0);
+		if (!err)
+			mseal_mmap_page_zero();
+	}
+	return 0;
+}
+
+__unsafe static __always_inline void
+__elf_setup_mm_layout(const struct elfhdr *elf_ex, unsigned long start_code,
+		      unsigned long end_code, unsigned long start_data,
+		      unsigned long end_data, unsigned long elf_brk,
+		      unsigned long start_stack, bool has_interp,
+		      int snapshot_randomize_va_space)
+{
+	struct mm_struct *mm = current->mm;
+	bool brk_moved = false;
+
+	mm->end_code = end_code;
+	mm->start_code = start_code;
+	mm->start_data = start_data;
+	mm->end_data = end_data;
+	mm->start_stack = start_stack;
+
+	elf_coredump_set_mm_eflags(mm, elf_ex->e_flags);
+
+	if (!IS_ENABLED(CONFIG_COMPAT_BRK) &&
+	    IS_ENABLED(CONFIG_ARCH_HAS_ELF_RANDOMIZE) &&
+	    elf_ex->e_type == ET_DYN && !has_interp) {
+		elf_brk = ELF_ET_DYN_BASE;
+		brk_moved = true;
+	}
+	mm->start_brk = mm->brk = ELF_PAGEALIGN(elf_brk);
+
+	__elf_brk_flags(mm, elf_brk, &brk_moved, snapshot_randomize_va_space);
+}
+
+__unsafe static __always_inline struct pt_regs *_Static
+__elf_current_pt_regs(void)
+{
+	return current_pt_regs();
+}
+
+#ifdef ELF_PLAT_INIT
+__unsafe static __always_inline void
+__elf_plat_init(struct pt_regs *regs, unsigned long reloc_func_desc)
+{
+	ELF_PLAT_INIT(regs, reloc_func_desc);
+}
+#endif
+
 static int load_elf_binary(struct linux_binprm *bprm)
 {
-	struct file *interpreter = NULL; /* to shut gcc up */
+	struct file *_Owned __safec_nullable interpreter = NULL; /* to shut gcc up */
+	bool has_interp = false;
 	unsigned long load_bias = 0, phdr_addr = 0;
 	int first_pt_load = 1;
 	unsigned long error;
 	struct elf_phdr *elf_ppnt, *elf_phdata;
+	struct elf_phdr *_Owned __safec_nullable raw_phdata = NULL;
 	struct elf_phdr *__safec_nullable interp_elf_phdata = NULL;
+	struct elf_phdr *_Owned __safec_nullable raw_interp_phdata = NULL;
 	struct elf_phdr *__safec_nullable elf_property_phdata = NULL;
 	unsigned long elf_brk;
-	bool brk_moved = false;
 	int retval, i;
 	unsigned long elf_entry;
 	unsigned long e_entry;
@@ -991,7 +1302,7 @@ static int load_elf_binary(struct linux_binprm *bprm)
 #else
 	struct elfhdr *elf_ex = (struct elfhdr *)bprm->buf;
 #endif
-	struct elfhdr *__safec_nullable interp_elf_ex = NULL;
+	struct elfhdr *_Owned __safec_nullable interp_elf_ex = NULL;
 	struct arch_elf_state arch_state = INIT_ARCH_ELF_STATE;
 	struct mm_struct *mm;
 	struct pt_regs *regs;
@@ -1012,27 +1323,24 @@ static int load_elf_binary(struct linux_binprm *bprm)
 		goto out;
 	if (elf_check_fdpic(elf_ex))
 		goto out;
-	if (!can_mmap_file(bprm->file))
+	if (!__elf_can_mmap_bprm(bprm))
 		goto out;
 
 #ifdef __SAFE_C__
-	{
-		struct elf_phdr *__safec_nullable raw_phdata =
-			load_elf_phdrs(elf_ex, bprm->file);
-
-		if (!raw_phdata)
-			goto out;
-		elf_phdata = elf_phdrs_array(raw_phdata, elf_ex->e_phnum);
-	}
+	raw_phdata = load_elf_phdrs(elf_ex, __elf_bprm_file(bprm));
+	if (!raw_phdata)
+		goto out;
+	elf_phdata = elf_phdrs_array(raw_phdata, elf_ex->e_phnum);
 #else
-	elf_phdata = load_elf_phdrs(elf_ex, bprm->file);
+	raw_phdata = load_elf_phdrs(elf_ex, __elf_bprm_file(bprm));
+	elf_phdata = raw_phdata;
 	if (!elf_phdata)
 		goto out;
 #endif
 
 	elf_ppnt = elf_phdata;
 	for (i = 0; i < elf_ex->e_phnum; i++, elf_ppnt++) {
-		char *elf_interpreter;
+		char *_Owned __safec_nullable elf_interpreter;
 
 		if (elf_ppnt->p_type == PT_GNU_PROPERTY) {
 			elf_property_phdata = elf_ppnt;
@@ -1055,8 +1363,8 @@ static int load_elf_binary(struct linux_binprm *bprm)
 		if (!elf_interpreter)
 			goto out_free_ph;
 
-		retval = elf_read(bprm->file, elf_interpreter, elf_ppnt->p_filesz,
-				  elf_ppnt->p_offset);
+		retval = elf_read(__elf_bprm_file(bprm), elf_interpreter,
+				  elf_ppnt->p_filesz, elf_ppnt->p_offset);
 		if (retval < 0)
 			goto out_free_interp;
 		/* make sure path is NULL terminated */
@@ -1064,22 +1372,20 @@ static int load_elf_binary(struct linux_binprm *bprm)
 		if (elf_interpreter[elf_ppnt->p_filesz - 1] != '\0')
 			goto out_free_interp;
 
-		__unsafe {
-			interpreter = bprm_open_interpreter(bprm,
-				__unsafe_forge_null_terminated(const char *, elf_interpreter));
+		{
+			long open_err = 0;
+
+			interpreter = __elf_open_and_check_interp(bprm, elf_interpreter,
+								  elf_ppnt->p_filesz,
+								  &open_err);
+			__elf_kfree_interp(elf_interpreter);
+			if (!interpreter) {
+				retval = open_err;
+				goto out_free_ph;
+			}
 		}
-		kfree(elf_interpreter);
-		retval = PTR_ERR(interpreter);
-		if (IS_ERR(interpreter))
-			goto out_free_ph;
 
-		/*
-		 * If the binary is not readable then enforce mm->dumpable = 0
-		 * regardless of the interpreter's permissions.
-		 */
-		would_dump(bprm, interpreter);
-
-		interp_elf_ex = kmalloc_obj(*interp_elf_ex);
+		interp_elf_ex = kmalloc(sizeof(*interp_elf_ex), GFP_KERNEL);
 		if (!interp_elf_ex) {
 			retval = -ENOMEM;
 			goto out_free_file;
@@ -1094,7 +1400,7 @@ static int load_elf_binary(struct linux_binprm *bprm)
 		break;
 
 out_free_interp:
-		kfree(elf_interpreter);
+		__elf_kfree_interp(elf_interpreter);
 		goto out_free_ph;
 	}
 
@@ -1113,7 +1419,7 @@ out_free_interp:
 
 		case PT_LOPROC ... PT_HIPROC:
 			retval = arch_elf_pt_proc(elf_ex, elf_ppnt,
-						  bprm->file, false,
+						  __elf_bprm_file(bprm), false,
 						  &arch_state);
 			if (retval)
 				goto out_free_dentry;
@@ -1133,13 +1439,14 @@ out_free_interp:
 		    elf_check_fdpic(interp_elf_ex))
 			goto out_free_dentry;
 
+		struct elf_phdr *__safec_nullable interp_property_phdata = NULL;
+
 		/* Load the interpreter program headers */
 #ifdef __SAFE_C__
 		{
-			struct elf_phdr *__safec_nullable raw_interp_phdata =
-				load_elf_phdrs(interp_elf_ex, interpreter);
 			struct elf_phdr *__bidi_indexable phdrs;
 
+			raw_interp_phdata = load_elf_phdrs(interp_elf_ex, interpreter);
 			if (!raw_interp_phdata)
 				goto out_free_dentry;
 			phdrs = elf_phdrs_array(raw_interp_phdata,
@@ -1147,21 +1454,20 @@ out_free_interp:
 			interp_elf_phdata = phdrs;
 			elf_ppnt = phdrs;
 		}
-		elf_property_phdata = NULL;
 #else
-		interp_elf_phdata = load_elf_phdrs(interp_elf_ex,
+		raw_interp_phdata = load_elf_phdrs(interp_elf_ex,
 						   interpreter);
+		interp_elf_phdata = raw_interp_phdata;
 		if (!interp_elf_phdata)
 			goto out_free_dentry;
 
 		/* Pass PT_LOPROC..PT_HIPROC headers to arch code */
-		elf_property_phdata = NULL;
 		elf_ppnt = interp_elf_phdata;
 #endif
 		for (i = 0; i < interp_elf_ex->e_phnum; i++, elf_ppnt++)
 			switch (elf_ppnt->p_type) {
 			case PT_GNU_PROPERTY:
-				elf_property_phdata = elf_ppnt;
+				interp_property_phdata = elf_ppnt;
 				break;
 
 			case PT_LOPROC ... PT_HIPROC:
@@ -1172,10 +1478,14 @@ out_free_interp:
 					goto out_free_dentry;
 				break;
 			}
-	}
 
-	retval = parse_elf_properties(interpreter ?: bprm->file,
-				      elf_property_phdata, &arch_state);
+		retval = parse_elf_properties(interpreter,
+					      interp_property_phdata,
+					      &arch_state);
+	} else {
+		retval = parse_elf_properties(__elf_bprm_file(bprm),
+					      elf_property_phdata, &arch_state);
+	}
 	if (retval)
 		goto out_free_dentry;
 
@@ -1198,18 +1508,15 @@ out_free_interp:
 	/* Do this immediately, since STACK_TOP as used in setup_arg_pages
 	   may depend on the personality.  */
 	SET_PERSONALITY2(*elf_ex, &arch_state);
-	if (elf_read_implies_exec(*elf_ex, executable_stack))
-		current->personality |= READ_IMPLIES_EXEC;
-
 	const int snapshot_randomize_va_space = READ_ONCE(randomize_va_space);
-	if (!(current->personality & ADDR_NO_RANDOMIZE) && snapshot_randomize_va_space)
-		current->flags |= PF_RANDOMIZE;
+	__elf_apply_exec_flags(elf_ex, executable_stack,
+			       snapshot_randomize_va_space);
 
 	setup_new_exec(bprm);
 
 	/* Do this so that we can load the interpreter, if need be.  We will
 	   change some of these later */
-	retval = setup_arg_pages(bprm, randomize_stack_top(STACK_TOP),
+	retval = setup_arg_pages(bprm, randomize_stack_top(__elf_stack_top()),
 				 executable_stack);
 	if (retval < 0)
 		goto out_free_dentry;
@@ -1322,7 +1629,7 @@ out_free_interp:
 			if (interpreter) {
 				/* On ET_DYN with PT_INTERP, we do the ASLR. */
 				load_bias = ELF_ET_DYN_BASE;
-				if (current->flags & PF_RANDOMIZE)
+				if (__elf_current_randomize())
 					load_bias += arch_mmap_rnd();
 				/* Adjust alignment as requested. */
 				if (alignment)
@@ -1343,18 +1650,10 @@ out_free_interp:
 				 * doesn't collide with anything.
 				 */
 				if (alignment > ELF_MIN_ALIGN) {
-					load_bias = elf_load(bprm->file, 0, elf_ppnt,
+					load_bias = elf_load(__elf_bprm_file(bprm), 0, elf_ppnt,
 							     elf_prot, elf_flags, total_size);
-					if (BAD_ADDR(load_bias)) {
-#ifdef __SAFE_C__
-						__unsafe {
-							retval = IS_ERR_VALUE(load_bias) ?
-								 PTR_ERR(__unsafe_forge_single(const void *, load_bias)) : -EINVAL;
-						}
-#else
-						retval = IS_ERR_VALUE(load_bias) ?
-							 PTR_ERR((void*)load_bias) : -EINVAL;
-#endif
+					if (__elf_bad_addr(load_bias)) {
+						retval = __elf_bad_addr_err(load_bias);
 						goto out_free_dentry;
 					}
 					vm_munmap(load_bias, total_size);
@@ -1376,18 +1675,10 @@ out_free_interp:
 			load_bias = ELF_PAGESTART(load_bias - vaddr);
 		}
 
-		error = elf_load(bprm->file, load_bias + vaddr, elf_ppnt,
+		error = elf_load(__elf_bprm_file(bprm), load_bias + vaddr, elf_ppnt,
 				elf_prot, elf_flags, total_size);
-		if (BAD_ADDR(error)) {
-#ifdef __SAFE_C__
-			__unsafe {
-				retval = IS_ERR_VALUE(error) ?
-					PTR_ERR(__unsafe_forge_single(const void *, error)) : -EINVAL;
-			}
-#else
-			retval = IS_ERR_VALUE(error) ?
-				PTR_ERR((void*)error) : -EINVAL;
-#endif
+		if (__elf_bad_addr(error)) {
+			retval = __elf_bad_addr_err(error);
 			goto out_free_dentry;
 		}
 
@@ -1421,9 +1712,9 @@ out_free_interp:
 		 * allowed task size. Note that p_filesz must always be
 		 * <= p_memsz so it is only necessary to check p_memsz.
 		 */
-		if (BAD_ADDR(k) || elf_ppnt->p_filesz > elf_ppnt->p_memsz ||
-		    elf_ppnt->p_memsz > TASK_SIZE ||
-		    TASK_SIZE - elf_ppnt->p_memsz < k) {
+		if (__elf_bad_addr(k) || elf_ppnt->p_filesz > elf_ppnt->p_memsz ||
+		    elf_ppnt->p_memsz > __elf_task_size() ||
+		    __elf_task_size() - elf_ppnt->p_memsz < k) {
 			/* set_brk can never work. Avoid overflows. */
 			retval = -EINVAL;
 			goto out_free_dentry;
@@ -1465,32 +1756,33 @@ out_free_interp:
 			interp_load_addr = elf_entry;
 			elf_entry += interp_elf_ex->e_entry;
 		}
-		if (BAD_ADDR(elf_entry)) {
+		if (__elf_bad_addr(elf_entry)) {
 			retval = IS_ERR_VALUE(elf_entry) ?
 					(int)elf_entry : -EINVAL;
 			goto out_free_dentry;
 		}
 		reloc_func_desc = interp_load_addr;
+		has_interp = true;
 
-		exe_file_allow_write_access(interpreter);
-		fput(interpreter);
-
-		kfree(interp_elf_ex);
-		kfree(interp_elf_phdata);
+		__elf_release_interp(interpreter);
 	} else {
 		elf_entry = e_entry;
-		if (BAD_ADDR(elf_entry)) {
+		if (__elf_bad_addr(elf_entry)) {
 			retval = -EINVAL;
 			goto out_free_dentry;
 		}
 	}
 
-	kfree(elf_phdata);
+	if (interp_elf_ex)
+		__elf_kfree_elfhdr(interp_elf_ex);
+	if (raw_interp_phdata)
+		__elf_kfree_phdrs(raw_interp_phdata);
+	__elf_kfree_phdrs(raw_phdata);
 
 	set_binfmt(&elf_format);
 
 #ifdef ARCH_HAS_SETUP_ADDITIONAL_PAGES
-	retval = ARCH_SETUP_ADDITIONAL_PAGES(bprm, elf_ex, !!interpreter);
+	retval = ARCH_SETUP_ADDITIONAL_PAGES(bprm, elf_ex, has_interp);
 	if (retval < 0)
 		goto out;
 #endif /* ARCH_HAS_SETUP_ADDITIONAL_PAGES */
@@ -1500,85 +1792,13 @@ out_free_interp:
 	if (retval < 0)
 		goto out;
 
-	mm = __safec_current_mm();
-	mm->end_code = end_code;
-	mm->start_code = start_code;
-	mm->start_data = start_data;
-	mm->end_data = end_data;
-	mm->start_stack = bprm->p;
+	__elf_setup_mm_layout(elf_ex, start_code, end_code, start_data,
+			      end_data, elf_brk, bprm->p, has_interp,
+			      snapshot_randomize_va_space);
 
-	elf_coredump_set_mm_eflags(mm, elf_ex->e_flags);
-
-	/**
-	 * DOC: "brk" handling
-	 *
-	 * For architectures with ELF randomization, when executing a
-	 * loader directly (i.e. static PIE: ET_DYN without PT_INTERP),
-	 * move the brk area out of the mmap region and into the unused
-	 * ELF_ET_DYN_BASE region. Since "brk" grows up it may collide
-	 * early with the stack growing down or other regions being put
-	 * into the mmap region by the kernel (e.g. vdso).
-	 *
-	 * In the CONFIG_COMPAT_BRK case, though, everything is turned
-	 * off because we're not allowed to move the brk at all.
-	 */
-	if (!IS_ENABLED(CONFIG_COMPAT_BRK) &&
-	    IS_ENABLED(CONFIG_ARCH_HAS_ELF_RANDOMIZE) &&
-	    elf_ex->e_type == ET_DYN && !interpreter) {
-		elf_brk = ELF_ET_DYN_BASE;
-		/* This counts as moving the brk, so let brk(2) know. */
-		brk_moved = true;
-	}
-	mm->start_brk = mm->brk = ELF_PAGEALIGN(elf_brk);
-
-	if ((current->flags & PF_RANDOMIZE) && snapshot_randomize_va_space > 1) {
-		/*
-		 * If we didn't move the brk to ELF_ET_DYN_BASE (above),
-		 * leave a gap between .bss and brk.
-		 */
-		if (!brk_moved)
-			mm->brk = mm->start_brk = mm->brk + PAGE_SIZE;
-
-		mm->brk = mm->start_brk = arch_randomize_brk(mm);
-		brk_moved = true;
-	}
-
-#ifdef compat_brk_randomized
-	if (brk_moved)
-		current->brk_randomized = 1;
-#endif
-
-	if (current->personality & MMAP_PAGE_ZERO) {
-		/* Why this, you ask???  Well SVr4 maps page 0 as read-only,
-		   and some applications "depend" upon this behavior.
-		   Since we do not have the power to recompile these, we
-		   emulate the SVr4 behavior. Sigh. */
-#ifdef __SAFE_C__
-		__unsafe {
-			error = vm_mmap(0, 0, PAGE_SIZE, PROT_READ | PROT_EXEC,
-					MAP_FIXED | MAP_PRIVATE, 0);
-		}
-#else
-		error = vm_mmap(NULL, 0, PAGE_SIZE, PROT_READ | PROT_EXEC,
-				MAP_FIXED | MAP_PRIVATE, 0);
-#endif
-		if (!error)
-			mseal_mmap_page_zero();
-	}
-
-	regs = current_pt_regs();
+	regs = __elf_current_pt_regs();
 #ifdef ELF_PLAT_INIT
-	/*
-	 * The ABI may specify that certain registers be set up in special
-	 * ways (on i386 %edx is the address of a DT_FINI function, for
-	 * example.  In addition, it may also specify (eg, PowerPC64 ELF)
-	 * that the e_entry field is the address of the function descriptor
-	 * for the startup routine, rather than the address of the startup
-	 * routine itself.  This macro performs whatever initialization to
-	 * the regs structure is required as well as any relocations to the
-	 * function descriptor entries when executing dynamically links apps.
-	 */
-	ELF_PLAT_INIT(regs, reloc_func_desc);
+	__elf_plat_init(regs, reloc_func_desc);
 #endif
 
 	finalize_exec(bprm);
@@ -1590,15 +1810,13 @@ out:
 	/* error cleanup */
 out_free_dentry:
 	if (interp_elf_ex)
-		kfree(interp_elf_ex);
-	if (interp_elf_phdata)
-		kfree(interp_elf_phdata);
+		__elf_kfree_elfhdr(interp_elf_ex);
+	if (raw_interp_phdata)
+		__elf_kfree_phdrs(raw_interp_phdata);
 out_free_file:
-	exe_file_allow_write_access(interpreter);
-	if (interpreter)
-		fput(interpreter);
+	__elf_release_interp(interpreter);
 out_free_ph:
-	kfree(elf_phdata);
+	__elf_kfree_phdrs(raw_phdata);
 	goto out;
 }
 
@@ -2356,7 +2574,13 @@ static void __exit exit_elf_binfmt(void)
 }
 
 core_initcall(init_elf_binfmt);
+#if defined(__SAFE_C__) && !defined(MODULE)
+static const struct {
+	exitcall_t fn;
+} __exitcall_exit_elf_binfmt __exit_call = { exit_elf_binfmt };
+#else
 module_exit(exit_elf_binfmt);
+#endif
 
 #ifdef CONFIG_BINFMT_ELF_KUNIT_TEST
 #include "tests/binfmt_elf_kunit.c"

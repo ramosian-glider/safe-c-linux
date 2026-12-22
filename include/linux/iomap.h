@@ -150,17 +150,12 @@ static inline sector_t iomap_sector(const struct iomap *iomap, loff_t pos)
 /*
  * Returns the inline data pointer for logical offset @pos.
  */
-static inline void *iomap_inline_data(const struct iomap *iomap, loff_t pos)
+__unsafe static inline void *iomap_inline_data(const struct iomap *iomap, loff_t pos)
 {
 #ifdef __SAFE_C__
-	void *__single ret;
+	u8 *__unsafe_indexable p = (u8 *__unsafe_indexable)iomap->inline_data;
 
-	__unsafe {
-		u8 *__unsafe_indexable p = (u8 *__unsafe_indexable)iomap->inline_data;
-
-		ret = __unsafe_forge_single(void *, p + (pos - iomap->offset));
-	}
-	return ret;
+	return __unsafe_forge_single(void *, p + (pos - iomap->offset));
 #else
 	return iomap->inline_data + pos - iomap->offset;
 #endif
@@ -376,16 +371,20 @@ static __always_inline int iomap_iter_next(const struct iomap_iter *iter,
 			len = iomap_length_trim(iter, iter->iter_start_pos,
 					iter->len + advanced);
 
-			ret = end(iter->inode, iter->iter_start_pos, len,
-					advanced, iter->flags, iomap);
+			__unsafe {
+				ret = end(iter->inode, iter->iter_start_pos, len,
+					  advanced, iter->flags, iomap);
+			}
 		}
 		ret = iomap_iter_continue(iter, iomap, srcmap, ret);
 		if (ret <= 0)
 			return ret;
 	}
 
-	ret = begin(iter->inode, iter->pos, iter->len, iter->flags, iomap,
-			srcmap);
+	__unsafe {
+		ret = begin(iter->inode, iter->pos, iter->len, iter->flags, iomap,
+			    srcmap);
+	}
 
 	return ret < 0 ? ret : 1;
 }
@@ -414,7 +413,7 @@ int name(const struct iomap_iter *iter, struct iomap *iomap,		\
  * If nothing was written, round @pos down to point at the first block in
  * the range, else round up to include the partially written block.
  */
-static inline loff_t iomap_last_written_block(struct inode *inode, loff_t pos,
+__unsafe static inline loff_t iomap_last_written_block(struct inode *inode, loff_t pos,
 		ssize_t written)
 {
 	if (unlikely(!written))
@@ -548,7 +547,7 @@ struct iomap_ioend {
 	struct bio		io_bio;		/* MUST BE LAST! */
 };
 
-static inline struct iomap_ioend *iomap_ioend_from_bio(struct bio *bio)
+__unsafe static inline struct iomap_ioend *iomap_ioend_from_bio(struct bio *bio)
 {
 	return container_of(bio, struct iomap_ioend, io_bio);
 }
@@ -753,7 +752,7 @@ void iomap_dio_bio_end_io(struct bio *bio);
  */
 ssize_t __iomap_dio_read_simple(struct kiocb *iocb, struct iov_iter *iter,
 		struct iomap_iter *iomi);
-static __always_inline ssize_t iomap_dio_read_simple(struct kiocb *iocb,
+__unsafe static __always_inline ssize_t iomap_dio_read_simple(struct kiocb *iocb,
 		struct iov_iter *iter, iomap_iter_begin_fn begin)
 {
 	struct iomap_iter iomi = {

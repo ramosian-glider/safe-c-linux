@@ -21,9 +21,21 @@
 #define __SYSCALL_NORETURN __SYSCALL
 
 #define __SYSCALL(nr, sym) __x64_##sym,
-__unsafe const sys_call_ptr_t sys_call_table[] = {
+#ifdef __SAFE_C__
+struct safec_sys_call_table_box {
+	const sys_call_ptr_t entries[NR_syscalls];
+};
+__unsafe const struct safec_sys_call_table_box __safec_sys_call_table_box = {
+	.entries = {
+#include <asm/syscalls_64.h>
+	},
+};
+__asm__(".globl sys_call_table\n\t.set sys_call_table, __safec_sys_call_table_box");
+#else
+const sys_call_ptr_t sys_call_table[] = {
 #include <asm/syscalls_64.h>
 };
+#endif
 #undef  __SYSCALL
 
 #define __SYSCALL(nr, sym) case nr: return __x64_##sym(regs);
@@ -49,10 +61,16 @@ static noinline long x32_sys_call(const struct pt_regs *regs, unsigned int nr)
 #endif
 }
 
+__unsafe static __always_inline unsigned long
+syscall_index_nospec(unsigned long nr, unsigned long size)
+{
+	return array_index_nospec(nr, size);
+}
+
 static __always_inline bool do_syscall_x64(struct pt_regs *regs, unsigned long nr)
 {
 	if (likely(nr < NR_syscalls)) {
-		nr = array_index_nospec(nr, NR_syscalls);
+		nr = syscall_index_nospec(nr, NR_syscalls);
 		regs->ax = x64_sys_call(regs, (unsigned int)nr);
 		return true;
 	}
@@ -68,7 +86,7 @@ static __always_inline bool do_syscall_x32(struct pt_regs *regs, unsigned long n
 	nr -= __X32_SYSCALL_BIT;
 
 	if (likely(nr < X32_NR_syscalls)) {
-		nr = array_index_nospec(nr, X32_NR_syscalls);
+		nr = syscall_index_nospec(nr, X32_NR_syscalls);
 		regs->ax = x32_sys_call(regs, (unsigned int)nr);
 		return true;
 	}

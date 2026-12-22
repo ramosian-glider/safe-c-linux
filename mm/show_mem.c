@@ -22,7 +22,7 @@
 atomic_long_t _totalram_pages __read_mostly;
 EXPORT_SYMBOL(_totalram_pages);
 unsigned long totalreserve_pages __read_mostly;
-unsigned long totalcma_pages __read_mostly;
+__unsafe unsigned long totalcma_pages __read_mostly;
 
 static inline void show_node(struct zone *zone)
 {
@@ -30,16 +30,24 @@ static inline void show_node(struct zone *zone)
 		printk("Node %d ", zone_to_nid(zone));
 }
 
-long si_mem_available(void)
+__unsafe static __always_inline unsigned long __show_mem_wmark_low(void)
 {
-	long available;
-	unsigned long pagecache;
 	unsigned long wmark_low = 0;
-	unsigned long reclaimable;
 	struct zone *zone;
 
 	for_each_zone(zone)
 		wmark_low += low_wmark_pages(zone);
+	return wmark_low;
+}
+
+long si_mem_available(void)
+{
+	long available;
+	unsigned long pagecache;
+	unsigned long wmark_low;
+	unsigned long reclaimable;
+
+	wmark_low = __show_mem_wmark_low();
 
 	/*
 	 * Estimate the amount of memory available for userspace allocations,
@@ -170,23 +178,14 @@ static bool node_has_managed_zones(pg_data_t *pgdat, int max_zone_idx)
 	return false;
 }
 
-/*
- * Show free area list (used inside shift_scroll-lock stuff)
- * We also calculate the percentage fragmentation. We do this by counting the
- * memory on each free list with the exception of the first item on the list.
- *
- * Bits in @filter:
- * SHOW_MEM_FILTER_NODES: suppress nodes that are not allowed by current's
- *   cpuset.
- */
-static void show_free_areas(unsigned int filter,
-			    const nodemask_t *__safec_nullable nodemask,
-			    int max_zone_idx)
+__unsafe static unsigned long
+__show_mem_total_free_pcp(unsigned int filter,
+			  const nodemask_t *__safec_nullable nodemask,
+			  int max_zone_idx)
 {
 	unsigned long free_pcp = 0;
-	int cpu, nid;
 	struct zone *zone;
-	pg_data_t *pgdat;
+	int cpu;
 
 	for_each_populated_zone(zone) {
 		if (zone_idx(zone) > max_zone_idx)
@@ -197,35 +196,15 @@ static void show_free_areas(unsigned int filter,
 		for_each_online_cpu(cpu)
 			free_pcp += per_cpu_ptr(zone->per_cpu_pageset, cpu)->count;
 	}
+	return free_pcp;
+}
 
-	printk("active_anon:%lu inactive_anon:%lu isolated_anon:%lu\n"
-		" active_file:%lu inactive_file:%lu isolated_file:%lu\n"
-		" unevictable:%lu dirty:%lu writeback:%lu\n"
-		" slab_reclaimable:%lu slab_unreclaimable:%lu\n"
-		" mapped:%lu shmem:%lu pagetables:%lu\n"
-		" sec_pagetables:%lu bounce:%lu\n"
-		" kernel_misc_reclaimable:%lu\n"
-		" free:%lu free_pcp:%lu free_cma:%lu\n",
-		global_node_page_state(NR_ACTIVE_ANON),
-		global_node_page_state(NR_INACTIVE_ANON),
-		global_node_page_state(NR_ISOLATED_ANON),
-		global_node_page_state(NR_ACTIVE_FILE),
-		global_node_page_state(NR_INACTIVE_FILE),
-		global_node_page_state(NR_ISOLATED_FILE),
-		global_node_page_state(NR_UNEVICTABLE),
-		global_node_page_state(NR_FILE_DIRTY),
-		global_node_page_state(NR_WRITEBACK),
-		global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B),
-		global_node_page_state_pages(NR_SLAB_UNRECLAIMABLE_B),
-		global_node_page_state(NR_FILE_MAPPED),
-		global_node_page_state(NR_SHMEM),
-		global_node_page_state(NR_PAGETABLE),
-		global_node_page_state(NR_SECONDARY_PAGETABLE),
-		0UL,
-		global_node_page_state(NR_KERNEL_MISC_RECLAIMABLE),
-		global_zone_page_state(NR_FREE_PAGES),
-		free_pcp,
-		global_zone_page_state(NR_FREE_CMA_PAGES));
+__unsafe static void
+__show_mem_nodes_info(unsigned int filter,
+		      const nodemask_t *__safec_nullable nodemask,
+		      int max_zone_idx)
+{
+	pg_data_t *pgdat;
 
 	for_each_online_pgdat(pgdat) {
 		if (show_mem_node_skip(filter, pgdat->node_id, nodemask))
@@ -289,9 +268,19 @@ static void show_free_areas(unsigned int filter,
 			K(node_page_state(pgdat, NR_GPU_ACTIVE)),
 			K(node_page_state(pgdat, NR_GPU_RECLAIM)));
 	}
+}
+
+__unsafe static void
+__show_mem_zones_info(unsigned int filter,
+		      const nodemask_t *__safec_nullable nodemask,
+		      int max_zone_idx)
+{
+	struct zone *zone;
+	int cpu;
 
 	for_each_populated_zone(zone) {
 		struct per_cpu_pages __percpu *__safec_nullable pcp = zone->per_cpu_pageset;
+		unsigned long free_pcp = 0;
 		int i;
 
 		if (zone_idx(zone) > max_zone_idx)
@@ -299,7 +288,6 @@ static void show_free_areas(unsigned int filter,
 		if (show_mem_node_skip(filter, zone_to_nid(zone), nodemask))
 			continue;
 
-		free_pcp = 0;
 		for_each_online_cpu(cpu)
 			free_pcp += per_cpu_ptr(zone->per_cpu_pageset, cpu)->count;
 
@@ -395,6 +383,76 @@ static void show_free_areas(unsigned int filter,
 		}
 		printk(KERN_CONT "= %lukB\n", K(total));
 	}
+}
+
+__unsafe static void __show_mem_zone_totals(unsigned long *totalp,
+					    unsigned long *reservedp,
+					    unsigned long *highmemp)
+{
+	unsigned long total = 0, reserved = 0, highmem = 0;
+	struct zone *zone;
+
+	for_each_populated_zone(zone) {
+		total += zone->present_pages;
+		reserved += zone->present_pages - zone_managed_pages(zone);
+
+		if (is_highmem(zone))
+			highmem += zone->present_pages;
+	}
+	*totalp = total;
+	*reservedp = reserved;
+	*highmemp = highmem;
+}
+
+/*
+ * Show free area list (used inside shift_scroll-lock stuff)
+ * We also calculate the percentage fragmentation. We do this by counting the
+ * memory on each free list with the exception of the first item on the list.
+ *
+ * Bits in @filter:
+ * SHOW_MEM_FILTER_NODES: suppress nodes that are not allowed by current's
+ *   cpuset.
+ */
+static void show_free_areas(unsigned int filter,
+			    const nodemask_t *__safec_nullable nodemask,
+			    int max_zone_idx)
+{
+	unsigned long free_pcp;
+	int nid;
+
+	free_pcp = __show_mem_total_free_pcp(filter, nodemask, max_zone_idx);
+
+	printk("active_anon:%lu inactive_anon:%lu isolated_anon:%lu\n"
+		" active_file:%lu inactive_file:%lu isolated_file:%lu\n"
+		" unevictable:%lu dirty:%lu writeback:%lu\n"
+		" slab_reclaimable:%lu slab_unreclaimable:%lu\n"
+		" mapped:%lu shmem:%lu pagetables:%lu\n"
+		" sec_pagetables:%lu bounce:%lu\n"
+		" kernel_misc_reclaimable:%lu\n"
+		" free:%lu free_pcp:%lu free_cma:%lu\n",
+		global_node_page_state(NR_ACTIVE_ANON),
+		global_node_page_state(NR_INACTIVE_ANON),
+		global_node_page_state(NR_ISOLATED_ANON),
+		global_node_page_state(NR_ACTIVE_FILE),
+		global_node_page_state(NR_INACTIVE_FILE),
+		global_node_page_state(NR_ISOLATED_FILE),
+		global_node_page_state(NR_UNEVICTABLE),
+		global_node_page_state(NR_FILE_DIRTY),
+		global_node_page_state(NR_WRITEBACK),
+		global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B),
+		global_node_page_state_pages(NR_SLAB_UNRECLAIMABLE_B),
+		global_node_page_state(NR_FILE_MAPPED),
+		global_node_page_state(NR_SHMEM),
+		global_node_page_state(NR_PAGETABLE),
+		global_node_page_state(NR_SECONDARY_PAGETABLE),
+		0UL,
+		global_node_page_state(NR_KERNEL_MISC_RECLAIMABLE),
+		global_zone_page_state(NR_FREE_PAGES),
+		free_pcp,
+		global_zone_page_state(NR_FREE_CMA_PAGES));
+
+	__show_mem_nodes_info(filter, nodemask, max_zone_idx);
+	__show_mem_zones_info(filter, nodemask, max_zone_idx);
 
 	for_each_online_node(nid) {
 		if (show_mem_node_skip(filter, nid, nodemask))
@@ -410,20 +468,12 @@ static void show_free_areas(unsigned int filter,
 void __show_mem(unsigned int filter, const nodemask_t *nodemask,
 		int max_zone_idx)
 {
-	unsigned long total = 0, reserved = 0, highmem = 0;
-	struct zone *zone;
+	unsigned long total, reserved, highmem;
 
 	printk("Mem-Info:\n");
 	show_free_areas(filter, nodemask, max_zone_idx);
 
-	for_each_populated_zone(zone) {
-
-		total += zone->present_pages;
-		reserved += zone->present_pages - zone_managed_pages(zone);
-
-		if (is_highmem(zone))
-			highmem += zone->present_pages;
-	}
+	__show_mem_zone_totals(&total, &reserved, &highmem);
 
 	printk("%lu pages RAM\n", total);
 	printk("%lu pages HighMem/MovableOnly\n", highmem);

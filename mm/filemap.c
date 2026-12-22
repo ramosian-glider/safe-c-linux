@@ -141,13 +141,10 @@ static inline void __filemap_folio_set_index(struct folio *folio, pgoff_t index)
 	__unsafe { folio->index = index; }
 }
 
-static inline struct address_space *__safec_nullable
+static __always_inline struct address_space *__safec_nullable
 __filemap_folio_mapping(const struct folio *folio)
 {
-	struct address_space *__safec_nullable ret;
-
-	__unsafe { ret = folio->mapping; }
-	return ret;
+	__unsafe { return folio->mapping; }
 }
 
 static inline struct address_space *
@@ -158,13 +155,13 @@ __filemap_require_mapping(struct address_space *__safec_nullable mapping)
 	return mapping;
 }
 
-static inline void __filemap_folio_set_mapping(struct folio *folio,
+static __always_inline void __filemap_folio_set_mapping(struct folio *folio,
 		struct address_space *mapping)
 {
 	__unsafe { folio->mapping = mapping; }
 }
 
-static inline void __filemap_folio_clear_mapping(struct folio *folio)
+static __always_inline void __filemap_folio_clear_mapping(struct folio *folio)
 {
 	__unsafe { folio->mapping = NULL; }
 }
@@ -174,82 +171,57 @@ static inline void __filemap_folio_reset_mapcount(struct folio *folio)
 	__unsafe { atomic_set(&folio->_mapcount, -1); }
 }
 
-static inline void __filemap_xas_store_folio(struct xa_state *xas,
+__unsafe static __always_inline void __filemap_xas_store_folio(struct xa_state *xas,
 		struct folio *folio)
 {
-	__unsafe { xas_store(xas, (void *)folio); }
+	xas_store(xas, (void *)folio);
 }
 
-static inline void __filemap_xas_store_raw(struct xa_state *xas,
+__unsafe static __always_inline void __filemap_xas_store_raw(struct xa_state *xas,
 		void *__safec_nullable entry)
 {
-	__unsafe {
-		xas_store(xas, __unsafe_forge_single(void *, (unsigned long)entry));
-	}
+	xas_store(xas, __unsafe_forge_single(void *, (unsigned long)entry));
 }
 
-static inline struct folio *__fm_single __safec_nullable
+__unsafe static __always_inline struct folio *__fm_single __safec_nullable
 __filemap_entry_to_folio(void *__safec_nullable entry)
 {
-	struct folio *__fm_single __safec_nullable ret;
-
 	if (!entry)
 		return 0;
-	__unsafe { ret = __unsafe_forge_single(struct folio *, (unsigned long)entry); }
-	return ret;
+	return __unsafe_forge_single(struct folio *, (unsigned long)entry);
 }
 
-static inline struct folio *__filemap_err_folio(long err)
+__unsafe static __always_inline struct folio *_Static
+__filemap_err_folio(long err)
 {
-	struct folio *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct folio *,
-					    (unsigned long)ERR_PTR(err));
-	}
-	return ret;
+	return __unsafe_forge_single(struct folio *_Static,
+				     (unsigned long)ERR_PTR(err));
 }
 
-static inline struct wait_page_key *__filemap_wait_page_key(void *arg)
+__unsafe static __always_inline struct wait_page_key *__filemap_wait_page_key(void *arg)
 {
-	struct wait_page_key *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct wait_page_key *,
-					    (unsigned long)arg);
-	}
-	return ret;
+	return __unsafe_forge_single(struct wait_page_key *,
+				     (unsigned long)arg);
 }
 
-static inline void __filemap_wake_up_state(void *__safec_nullable priv,
-		unsigned int mode)
+__unsafe static __always_inline void
+__filemap_wake_up_state(const wait_queue_entry_t *wait, unsigned int mode)
 {
-	struct task_struct *tsk;
-
-	if (!priv)
+	if (!wait->private)
 		return;
-	__unsafe {
-		tsk = __unsafe_forge_single(struct task_struct *,
-					    (unsigned long)priv);
-	}
-	wake_up_state(tsk, mode);
+	wake_up_state((struct task_struct *)wait->private, mode);
 }
 
-static inline void __filemap_wake_up_key(wait_queue_head_t *q,
+__unsafe static __always_inline void __filemap_wake_up_key(wait_queue_head_t *q,
 		unsigned int mode, struct wait_page_key *key)
 {
-	__unsafe { __wake_up_locked_key(q, mode, (void *)key); }
+	__wake_up_locked_key(q, mode, (void *)key);
 }
 
-static inline pte_t *__filemap_pte_add(pte_t *pte, long delta)
+__unsafe static __always_inline pte_t *__filemap_pte_add(pte_t *pte, long delta)
 {
-	pte_t *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(pte_t *,
-				(unsigned long)pte + delta * (long)sizeof(pte_t));
-	}
-	return ret;
+	return __unsafe_forge_single(pte_t *,
+			(unsigned long)pte + delta * (long)sizeof(pte_t));
 }
 
 static inline pte_t *__filemap_pte_sub(pte_t *pte, unsigned long delta)
@@ -257,13 +229,702 @@ static inline pte_t *__filemap_pte_sub(pte_t *pte, unsigned long delta)
 	return __filemap_pte_add(pte, -(long)delta);
 }
 
-static inline const char *__null_terminated
-__filemap_task_comm(struct task_struct *tsk)
+__unsafe static __always_inline const char *_Static __null_terminated
+__filemap_task_comm(void)
 {
-	const char *__null_terminated ret;
+	return __unsafe_forge_null_terminated(const char *_Static, current->comm);
+}
 
-	__unsafe { ret = __unsafe_forge_null_terminated(const char *, tsk->comm); }
-	return ret;
+__unsafe static __always_inline struct page *
+__filemap_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+
+__unsafe static __always_inline struct page *__safec_bidi_indexable
+__filemap_folio_pages(struct folio *folio, unsigned long n)
+{
+	struct page *__safec_bidi_indexable pages =
+		__unsafe_forge_bidi_indexable(struct page *,
+			folio_page(folio, 0),
+			folio_nr_pages(folio) * sizeof(struct page));
+
+	return pages + n;
+}
+
+__unsafe static __always_inline void __filemap_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline unsigned int
+__filemap_folio_batch_count(const struct folio_batch *fbatch)
+{
+	return folio_batch_count((struct folio_batch *)fbatch);
+}
+
+__unsafe static __always_inline void
+__filemap_folio_batch_init(struct folio_batch *fbatch)
+{
+	folio_batch_init(fbatch);
+}
+
+__unsafe static __always_inline unsigned int
+__filemap_folio_batch_add(struct folio_batch *fbatch, struct folio *folio)
+{
+	return folio_batch_add(fbatch, folio);
+}
+
+__unsafe static __always_inline bool
+__filemap_mapping_tagged(const struct address_space *mapping, xa_mark_t tag)
+{
+	return mapping_tagged((struct address_space *)mapping, tag);
+}
+
+__unsafe static __always_inline void
+__filemap_release_fault_lock(struct vm_fault *vmf)
+{
+	release_fault_lock(vmf);
+}
+
+__unsafe static __always_inline bool
+__filemap_invalidate_trylock_shared(struct address_space *mapping)
+{
+	return filemap_invalidate_trylock_shared(mapping);
+}
+
+__unsafe static __always_inline size_t
+__filemap_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static __always_inline void
+__filemap_init_wait(wait_queue_entry_t *wait)
+{
+	init_wait(wait);
+}
+
+__unsafe static __always_inline bool
+__filemap_signal_pending_state(unsigned int state)
+{
+	return signal_pending_state(state, current);
+}
+
+__unsafe static __always_inline bool __filemap_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+
+static __always_inline bool
+__filemap_entry_is_zero(const void *_Unchecked __safec_nullable entry)
+{
+	__unsafe { return xa_is_zero(entry); }
+}
+
+static __always_inline bool
+__filemap_entry_is_retry(const void *_Unchecked __safec_nullable entry)
+{
+	__unsafe { return xa_is_retry(entry); }
+}
+
+__unsafe static __always_inline bool
+__filemap_xas_reload_ne(const struct xa_state *xas,
+			const void *_Unchecked __safec_nullable entry)
+{
+	return xas_reload((struct xa_state *)xas) != entry;
+}
+
+__unsafe static __always_inline bool
+__filemap_xas_reload_folio_ne(const struct xa_state *xas,
+			      const struct folio *_Unchecked __safec_nullable folio)
+{
+	return xas_reload((struct xa_state *)xas) != folio;
+}
+
+__unsafe static __always_inline bool
+__filemap_folio_is_zero(const struct folio *_Unchecked __safec_nullable folio)
+{
+	return xa_is_zero(folio);
+}
+
+__unsafe static __always_inline bool
+__filemap_folio_is_retry(const struct folio *_Unchecked __safec_nullable folio)
+{
+	return xa_is_retry(folio);
+}
+
+__unsafe static __always_inline int
+__filemap_xas_get_order(const struct xa_state *xas)
+{
+	return xas_get_order((struct xa_state *)xas);
+}
+
+__unsafe static __always_inline void
+__filemap_folio_batch_release(struct folio_batch *fbatch)
+{
+	folio_batch_release(fbatch);
+}
+
+__unsafe static __always_inline void
+__filemap_set_current_state(unsigned int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline bool
+__filemap_wake_page_match(struct wait_page_queue *wait_page,
+			  struct wait_page_key *key)
+{
+	return wake_page_match(wait_page, key);
+}
+
+__unsafe static __always_inline void
+__filemap_invalidate_lock_shared(struct address_space *mapping)
+{
+	filemap_invalidate_lock_shared(mapping);
+}
+
+__unsafe static __always_inline void
+__filemap_invalidate_unlock_shared(struct address_space *mapping)
+{
+	filemap_invalidate_unlock_shared(mapping);
+}
+
+__unsafe static __always_inline void
+__filemap_invalidate_lock(struct address_space *mapping)
+{
+	filemap_invalidate_lock(mapping);
+}
+
+__unsafe static __always_inline void
+__filemap_invalidate_unlock(struct address_space *mapping)
+{
+	filemap_invalidate_unlock(mapping);
+}
+
+__unsafe static __always_inline struct folio *
+__filemap_wpk_folio(const struct wait_page_key *key)
+{
+	return key->folio;
+}
+
+__unsafe static __always_inline void
+__filemap_iov_iter_truncate(struct iov_iter *iter, u64 count)
+{
+	iov_iter_truncate(iter, count);
+}
+
+__unsafe static __always_inline void
+__filemap_file_accessed(struct file *file)
+{
+	file_accessed(file);
+}
+
+__unsafe static __always_inline void
+__filemap_pipe_push_page(struct pipe_inode_info *pipe, struct page *page,
+			 unsigned int offset, unsigned int len)
+{
+	struct pipe_buffer *buf = pipe_head_buf(pipe);
+
+	*buf = (struct pipe_buffer) {
+		.ops	= &page_cache_pipe_buf_ops,
+		.page	= page,
+		.offset	= offset,
+		.len	= len,
+	};
+	pipe->head++;
+}
+
+__unsafe static __always_inline void
+__filemap_init_sync_kiocb(struct kiocb *kiocb, struct file *filp)
+{
+	init_sync_kiocb(kiocb, filp);
+}
+
+__unsafe static __always_inline unsigned int
+__filemap_i_blocksize(const struct inode *inode)
+{
+	return i_blocksize(inode);
+}
+
+__unsafe static __always_inline loff_t
+__filemap_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline void
+__filemap_inode_lock(struct inode *inode)
+{
+	inode_lock(inode);
+}
+
+__unsafe static __always_inline void
+__filemap_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+
+__unsafe static __always_inline void
+__filemap_i_size_write(struct inode *inode, loff_t val)
+{
+	i_size_write(inode, val);
+}
+
+__unsafe static __always_inline bool
+__filemap_mapping_writably_mapped(const struct address_space *mapping)
+{
+	return mapping_writably_mapped((struct address_space *)mapping);
+}
+
+static int __folio_lock_async(struct folio *folio, struct wait_page_queue *wait);
+
+__unsafe static __always_inline int
+__filemap_folio_lock_async(struct folio *folio, const struct kiocb *iocb)
+{
+	return __folio_lock_async(folio, iocb->ki_waitq);
+}
+
+__unsafe static __always_inline void
+__filemap_folio_put_owned(struct folio *_Owned __safec_nullable folio)
+{
+	if (folio)
+		folio_put(folio);
+}
+
+__unsafe static __always_inline unsigned int
+__filemap_folio_batch_add_owned(struct folio_batch *fbatch,
+				struct folio *_Owned folio)
+{
+	return folio_batch_add(fbatch, folio);
+}
+
+__unsafe static __always_inline struct folio *__fm_single
+__filemap_to_cache_folio(const struct address_space *mapping,
+			 struct folio *_Owned folio)
+{
+	(void)mapping;
+	return __unsafe_forge_single(struct folio *, folio);
+}
+
+__unsafe static __always_inline ssize_t
+__filemap_generic_write_sync(struct kiocb *iocb, ssize_t count)
+{
+	return generic_write_sync(iocb, count);
+}
+
+__unsafe static __always_inline bool
+__filemap_folio_within_vmf_vma(struct folio *folio, const struct vm_fault *vmf)
+{
+	return folio_within_vma(folio, vmf->vma);
+}
+
+__unsafe static __always_inline void *__fm_single
+__filemap_entry_from_mapping(const struct address_space *mapping,
+			     const void *_Unchecked __safec_nullable entry)
+{
+	(void)mapping;
+	return __unsafe_forge_single(void *, entry);
+}
+
+__unsafe static __always_inline struct file *__safec_nullable
+__filemap_maybe_unlock(struct file *__safec_nullable fpin,
+		       struct vm_fault *vmf)
+{
+	return maybe_unlock_mmap_for_io(vmf, fpin);
+}
+
+static __always_inline void
+__filemap_add_mm_counter(const struct vm_area_struct *vma, int type, long val)
+{
+	__unsafe { add_mm_counter(vma->vm_mm, type, val); }
+}
+
+__unsafe static __always_inline bool
+__filemap_folio_is_value(const struct folio *_Unchecked __safec_nullable folio)
+{
+	return xa_is_value(folio);
+}
+
+__unsafe static __always_inline bool
+__filemap_is_err_folio(const struct folio *_Unchecked __safec_nullable folio)
+{
+	return IS_ERR(folio);
+}
+
+__unsafe static __always_inline size_t
+__filemap_folio_size_u(const struct folio *_Unchecked folio)
+{
+	return folio_size((struct folio *)folio);
+}
+
+__unsafe static __always_inline unsigned long
+__filemap_hash_folio(const struct folio *folio, unsigned int bits)
+{
+	return hash_ptr(folio, bits);
+}
+
+__unsafe static __always_inline struct wait_page_queue *
+__filemap_wait_page_queue(wait_queue_entry_t *wait)
+{
+	return container_of(wait, struct wait_page_queue, wait);
+}
+
+static __always_inline unsigned long
+__filemap_folio_id(const struct folio *folio)
+{
+	__unsafe { return (unsigned long)folio; }
+}
+
+__unsafe static __always_inline bool
+__filemap_wake_up_folio_key(wait_queue_head_t *q, unsigned long folio_id,
+			    int bit_nr)
+{
+	struct wait_page_key key = {
+		.folio = __unsafe_forge_single(struct folio *, folio_id),
+		.bit_nr = bit_nr,
+		.page_match = 0,
+	};
+
+	__wake_up_locked_key(q, TASK_NORMAL, &key);
+	return key.page_match;
+}
+
+__unsafe static __always_inline void
+__filemap_wpq_set_folio(struct wait_page_queue *wait, struct folio *folio)
+{
+	wait->folio = folio;
+}
+
+__unsafe static __always_inline void
+__filemap_sync_ra(struct file *file, struct address_space *mapping,
+		  pgoff_t index, bool dropbehind, unsigned long req_count)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	ractl.dropbehind = dropbehind;
+	page_cache_sync_ra(&ractl, req_count);
+}
+
+__unsafe static __always_inline void
+__filemap_async_ra(struct file *file, struct address_space *mapping,
+		   pgoff_t index, bool dropbehind, struct folio *folio,
+		   unsigned long req_count)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	ractl.dropbehind = dropbehind;
+	page_cache_async_ra(&ractl, folio, req_count);
+}
+
+__unsafe static __always_inline void
+__filemap_ra_order(struct file *file, struct address_space *mapping,
+		   pgoff_t index, struct file_ra_state *ra)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	page_cache_ra_order(&ractl, ra);
+}
+
+__unsafe static __always_inline struct address_space *
+__filemap_file_mapping(const struct file *file)
+{
+	return file->f_mapping;
+}
+
+__unsafe static __always_inline struct file *
+__filemap_ki_filp(const struct kiocb *iocb)
+{
+	return iocb->ki_filp;
+}
+
+__unsafe static __always_inline struct address_space *
+__filemap_ki_mapping(const struct kiocb *iocb)
+{
+	return iocb->ki_filp->f_mapping;
+}
+
+__unsafe static __always_inline struct file *
+__filemap_desc_file(const struct vm_area_desc *desc)
+{
+	return desc->file;
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__filemap_vmf_vma(const struct vm_fault *vmf)
+{
+	return vmf->vma;
+}
+
+__unsafe static __always_inline struct file *__safec_nullable
+__filemap_vmf_vm_file(const struct vm_fault *vmf)
+{
+	return vmf->vma->vm_file;
+}
+
+__unsafe static __always_inline struct mm_struct *
+__filemap_vmf_vm_mm(const struct vm_fault *vmf)
+{
+	return vmf->vma->vm_mm;
+}
+
+__unsafe static __always_inline pmd_t *__safec_nullable
+__filemap_vmf_pmd(const struct vm_fault *vmf)
+{
+	return vmf->pmd;
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__filemap_vmf_pte(const struct vm_fault *vmf)
+{
+	return vmf->pte;
+}
+
+__unsafe static __always_inline void
+__filemap_vmf_set_pte(struct vm_fault *vmf, pte_t *__safec_nullable pte)
+{
+	vmf->pte = pte;
+}
+
+__unsafe static __always_inline void
+__filemap_vmf_set_folio_page(struct vm_fault *vmf, struct folio *folio,
+			     pgoff_t index)
+{
+	vmf->page = folio_file_page(folio, index);
+}
+
+static __always_inline struct file *__safec_nullable
+__filemap_vma_file(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_file; }
+}
+
+__unsafe static __always_inline struct file *
+__filemap_vmf_must_file(const struct vm_fault *vmf)
+{
+	return vmf->vma->vm_file;
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__filemap_pte_offset_map_ro_nolock(struct vm_fault *vmf, pmd_t *pmd)
+{
+	return pte_offset_map_ro_nolock(vmf->vma->vm_mm, pmd, vmf->address,
+					 &vmf->ptl);
+}
+
+__unsafe static __always_inline void
+__filemap_vmf_ptl_lock(struct vm_fault *vmf)
+{
+	spin_lock(vmf->ptl);
+}
+
+__unsafe static __always_inline void
+__filemap_vmf_ptl_unlock(struct vm_fault *vmf)
+{
+	spin_unlock(vmf->ptl);
+}
+
+__unsafe static __always_inline void
+__filemap_count_memcg_pgmajfault(const struct vm_fault *vmf)
+{
+	count_memcg_event_mm(vmf->vma->vm_mm, PGMAJFAULT);
+}
+
+__unsafe static __always_inline void
+__filemap_vmf_pmd_install(struct vm_fault *vmf, pmd_t *pmd)
+{
+	if (vmf->prealloc_pte)
+		pmd_install(vmf->vma->vm_mm, pmd, &vmf->prealloc_pte);
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__filemap_pte_offset_map_lock(struct vm_fault *vmf, pmd_t *pmd,
+			      unsigned long addr)
+{
+	return pte_offset_map_lock(vmf->vma->vm_mm, pmd, addr, &vmf->ptl);
+}
+
+__unsafe static __always_inline void
+__filemap_pte_unmap_unlock(pte_t *ptep, struct vm_fault *vmf)
+{
+	pte_unmap_unlock(ptep, vmf->ptl);
+}
+
+__unsafe static __always_inline void
+__filemap_desc_set_vm_ops(struct vm_area_desc *desc,
+			  const struct vm_operations_struct *ops)
+{
+	desc->vm_ops = ops;
+}
+
+__unsafe static __always_inline struct folio *
+__filemap_vmf_folio(const struct vm_fault *vmf)
+{
+	return page_folio(vmf->page);
+}
+
+__unsafe static __always_inline struct inode *
+__filemap_mapping_host(const struct address_space *mapping)
+{
+	return mapping->host;
+}
+
+__unsafe static __always_inline struct super_block *
+__filemap_inode_sb(const struct inode *inode)
+{
+	return inode->i_sb;
+}
+
+__unsafe static __always_inline loff_t
+__filemap_mapping_s_maxbytes(const struct address_space *mapping)
+{
+	return mapping->host->i_sb->s_maxbytes;
+}
+
+static __always_inline errseq_t *
+__filemap_mapping_wb_err(struct address_space *mapping)
+{
+	__unsafe { return &mapping->wb_err; }
+}
+
+__unsafe static __always_inline struct address_space *__safec_nullable
+__filemap_inode_mapping(const struct inode *inode)
+{
+	return inode->i_mapping;
+}
+
+typedef void (__filemap_free_folio_t)(struct folio *);
+
+__unsafe static __always_inline unsigned long
+__filemap_get_free_folio_cb(const struct address_space *mapping)
+{
+	return (unsigned long)mapping->a_ops->free_folio;
+}
+
+__unsafe static __always_inline void
+__filemap_call_free_folio_cb(unsigned long cb, struct folio *folio)
+{
+	if (cb) {
+		__filemap_free_folio_t *fn =
+			__unsafe_forge_single(__filemap_free_folio_t *, cb);
+
+		fn(folio);
+	}
+}
+
+static int filemap_read_folio(struct file *__safec_nullable file, filler_t filler,
+		struct folio *folio);
+
+__unsafe static __always_inline bool
+__filemap_has_read_folio(const struct address_space *mapping)
+{
+	return mapping->a_ops->read_folio != NULL;
+}
+
+__unsafe static __always_inline int
+__filemap_call_aops_read_folio(struct file *__safec_nullable file,
+			       const struct address_space *mapping,
+			       struct folio *folio)
+{
+	return filemap_read_folio(file, mapping->a_ops->read_folio, folio);
+}
+
+__unsafe static __always_inline bool
+__filemap_has_partially_uptodate(const struct address_space *mapping)
+{
+	return mapping->a_ops->is_partially_uptodate != NULL;
+}
+
+__unsafe static __always_inline bool
+__filemap_partially_uptodate(const struct address_space *mapping,
+			     struct folio *folio, size_t from, size_t count)
+{
+	return mapping->a_ops->is_partially_uptodate(folio, from, count);
+}
+
+__unsafe static __always_inline bool
+__filemap_has_direct_io(const struct address_space *mapping)
+{
+	return mapping->a_ops->direct_IO != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__filemap_direct_io(const struct address_space *mapping, struct kiocb *iocb,
+		    struct iov_iter *iter)
+{
+	return mapping->a_ops->direct_IO(iocb, iter);
+}
+
+__unsafe static __always_inline bool
+__filemap_has_write_begin(const struct address_space *mapping)
+{
+	return mapping->a_ops->write_begin != NULL;
+}
+
+__unsafe static __always_inline bool
+__filemap_has_write_end(const struct address_space *mapping)
+{
+	return mapping->a_ops->write_end != NULL;
+}
+
+struct __filemap_write_fsdata {
+	unsigned long val;
+};
+
+__unsafe static __always_inline struct folio *__fm_single __safec_nullable
+__filemap_write_begin(const struct address_space *mapping,
+		      const struct kiocb *iocb, struct address_space *m,
+		      loff_t pos, unsigned len,
+		      struct __filemap_write_fsdata *fsd, int *errp)
+{
+	struct folio *__fm_single folio = NULL;
+	void *__fm_single fsdata = NULL;
+	int err;
+
+	err = mapping->a_ops->write_begin(iocb, m, pos, len, &folio, &fsdata);
+	fsd->val = (unsigned long)fsdata;
+	*errp = err;
+	if (err < 0)
+		return NULL;
+	return folio;
+}
+
+__unsafe static __always_inline int
+__filemap_write_end(const struct address_space *mapping,
+		    const struct kiocb *iocb, struct address_space *m,
+		    loff_t pos, unsigned len, unsigned copied,
+		    struct folio *folio,
+		    const struct __filemap_write_fsdata *fsd)
+{
+	return mapping->a_ops->write_end(iocb, m, pos, len, copied, folio,
+					 __unsafe_forge_single(void *,
+							       fsd->val));
+}
+
+__unsafe static __always_inline bool
+__filemap_try_release_folio_op(struct address_space *mapping,
+			       struct folio *folio, gfp_t gfp)
+{
+	if (mapping->a_ops->release_folio)
+		return mapping->a_ops->release_folio(folio, gfp);
+	return try_to_free_buffers(folio);
+}
+
+__unsafe static void __filemap_dio_warn_log(struct file *filp)
+{
+	__unsafe static DEFINE_RATELIMIT_STATE(_rs, 86400 * HZ, DEFAULT_RATELIMIT_BURST);
+	char pathname[128];
+	const char *path;
+
+	if (__ratelimit(&_rs)) {
+		path = file_path(filp, pathname, sizeof(pathname));
+		if (IS_ERR(path))
+			path = "(unknown)";
+		pr_crit("Page cache invalidation failure on direct I/O.  Possible data corruption due to collision with buffered I/O!\n");
+		pr_crit("File: %s PID: %d Comm: %.20s\n", path, current->pid,
+			current->comm);
+	}
 }
 #else
 #define __fm_single
@@ -279,11 +940,185 @@ __filemap_task_comm(struct task_struct *tsk)
 #define __filemap_entry_to_folio(e)		((struct folio *)(e))
 #define __filemap_err_folio(err)		((struct folio *)ERR_PTR(err))
 #define __filemap_wait_page_key(arg)		((struct wait_page_key *)(arg))
-#define __filemap_wake_up_state(priv, mode)	wake_up_state((priv), (mode))
+#define __filemap_wake_up_state(w, mode)	wake_up_state((w)->private, (mode))
 #define __filemap_wake_up_key(q, mode, key)	__wake_up_locked_key((q), (mode), (key))
 #define __filemap_pte_add(pte, delta)		((pte) + (delta))
 #define __filemap_pte_sub(pte, delta)		((pte) - (delta))
-#define __filemap_task_comm(tsk)		((tsk)->comm)
+#define __filemap_task_comm()			(current->comm)
+#define __filemap_folio_page(f, n)		folio_page((f), (n))
+#define __filemap_folio_pages(f, n)		folio_page((f), (n))
+#define __filemap_bug_on(cond)			BUG_ON(cond)
+#define __filemap_folio_batch_count(fb)		folio_batch_count(fb)
+#define __filemap_folio_batch_init(fb)		folio_batch_init(fb)
+#define __filemap_folio_batch_add(fb, f)	folio_batch_add((fb), (f))
+#define __filemap_mapping_tagged(m, t)		mapping_tagged((m), (t))
+#define __filemap_release_fault_lock(vmf)	release_fault_lock(vmf)
+#define __filemap_invalidate_trylock_shared(m)	filemap_invalidate_trylock_shared(m)
+#define __filemap_iov_iter_count(i)		iov_iter_count(i)
+#define __filemap_init_wait(w)			init_wait(w)
+#define __filemap_signal_pending_state(s)	signal_pending_state((s), current)
+#define __filemap_fatal_signal_pending()	fatal_signal_pending(current)
+#define __filemap_entry_is_zero(e)		xa_is_zero(e)
+#define __filemap_entry_is_retry(e)		xa_is_retry(e)
+#define __filemap_folio_is_zero(f)		xa_is_zero(f)
+#define __filemap_folio_is_retry(f)		xa_is_retry(f)
+#define __filemap_xas_reload_ne(xas, e)		((e) != xas_reload(xas))
+#define __filemap_xas_reload_folio_ne(xas, f)	(__filemap_entry_to_folio(xas_reload(xas)) != (f))
+#define __filemap_xas_get_order(xas)		xas_get_order((struct xa_state *)(xas))
+#define __filemap_folio_batch_release(fb)	folio_batch_release(fb)
+#define __filemap_set_current_state(s)		set_current_state(s)
+#define __filemap_wake_page_match(wp, k)	wake_page_match((wp), (k))
+#define __filemap_invalidate_lock_shared(m)	filemap_invalidate_lock_shared(m)
+#define __filemap_invalidate_unlock_shared(m)	filemap_invalidate_unlock_shared(m)
+#define __filemap_invalidate_lock(m)		filemap_invalidate_lock(m)
+#define __filemap_invalidate_unlock(m)		filemap_invalidate_unlock(m)
+#define __filemap_wpk_folio(k)			((k)->folio)
+#define __filemap_iov_iter_truncate(it, c)	iov_iter_truncate((it), (c))
+#define __filemap_file_accessed(f)		file_accessed(f)
+static inline void __filemap_pipe_push_page(struct pipe_inode_info *pipe,
+		struct page *page, unsigned int offset, unsigned int len)
+{
+	struct pipe_buffer *buf = pipe_head_buf(pipe);
+
+	*buf = (struct pipe_buffer) {
+		.ops	= &page_cache_pipe_buf_ops,
+		.page	= page,
+		.offset	= offset,
+		.len	= len,
+	};
+	pipe->head++;
+}
+#define __filemap_init_sync_kiocb(kc, f)	init_sync_kiocb((kc), (f))
+#define __filemap_i_blocksize(in)		i_blocksize(in)
+#define __filemap_i_size_read(in)		i_size_read(in)
+#define __filemap_inode_lock(in)		inode_lock(in)
+#define __filemap_inode_unlock(in)		inode_unlock(in)
+#define __filemap_i_size_write(in, v)		i_size_write((in), (v))
+#define __filemap_mapping_writably_mapped(m)	mapping_writably_mapped(m)
+#define __filemap_folio_lock_async(f, kc)	__folio_lock_async((f), (kc)->ki_waitq)
+#define __filemap_folio_put_owned(f)		folio_put(f)
+#define __filemap_folio_batch_add_owned(fb, f)	folio_batch_add((fb), (f))
+#define __filemap_to_cache_folio(m, f)		(f)
+#define __filemap_generic_write_sync(kc, r)	generic_write_sync((kc), (r))
+#define __filemap_folio_within_vmf_vma(f, v)	folio_within_vma((f), (v)->vma)
+#define __filemap_entry_from_mapping(m, e)	(e)
+#define __filemap_maybe_unlock(fp, v)		maybe_unlock_mmap_for_io((v), (fp))
+#define __filemap_add_mm_counter(v, t, val)	add_mm_counter((v)->vm_mm, (t), (val))
+#define __filemap_folio_is_value(f)		xa_is_value(f)
+#define __filemap_is_err_folio(f)		IS_ERR(f)
+#define __filemap_folio_size_u(f)		folio_size(f)
+#define __filemap_hash_folio(f, bits)		hash_ptr((f), (bits))
+#define __filemap_wait_page_queue(w)		container_of((w), struct wait_page_queue, wait)
+#define __filemap_folio_id(f)			((unsigned long)(f))
+static inline bool __filemap_wake_up_folio_key(wait_queue_head_t *q,
+					       unsigned long folio_id, int bit_nr)
+{
+	struct wait_page_key key = {
+		.folio = (struct folio *)folio_id,
+		.bit_nr = bit_nr,
+		.page_match = 0,
+	};
+
+	__wake_up_locked_key(q, TASK_NORMAL, &key);
+	return key.page_match;
+}
+#define __filemap_wpq_set_folio(w, f)		((w)->folio = (f))
+static inline void __filemap_sync_ra(struct file *file,
+		struct address_space *mapping, pgoff_t index,
+		bool dropbehind, unsigned long req_count)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	ractl.dropbehind = dropbehind;
+	page_cache_sync_ra(&ractl, req_count);
+}
+static inline void __filemap_async_ra(struct file *file,
+		struct address_space *mapping, pgoff_t index,
+		bool dropbehind, struct folio *folio, unsigned long req_count)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	ractl.dropbehind = dropbehind;
+	page_cache_async_ra(&ractl, folio, req_count);
+}
+static inline void __filemap_ra_order(struct file *file,
+		struct address_space *mapping, pgoff_t index,
+		struct file_ra_state *ra)
+{
+	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
+
+	page_cache_ra_order(&ractl, ra);
+}
+#define __filemap_file_mapping(f)		((f)->f_mapping)
+#define __filemap_ki_filp(i)			((i)->ki_filp)
+#define __filemap_ki_mapping(i)			((i)->ki_filp->f_mapping)
+#define __filemap_desc_file(d)			((d)->file)
+#define __filemap_vmf_vma(v)			((v)->vma)
+#define __filemap_vmf_vm_file(v)		((v)->vma->vm_file)
+#define __filemap_vmf_vm_mm(v)			((v)->vma->vm_mm)
+#define __filemap_vmf_pmd(v)			((v)->pmd)
+#define __filemap_vmf_pte(v)			((v)->pte)
+#define __filemap_vmf_set_pte(v, p)		((v)->pte = (p))
+#define __filemap_vmf_set_folio_page(v, f, idx)	((v)->page = folio_file_page((f), (idx)))
+#define __filemap_vma_file(v)			((v)->vm_file)
+#define __filemap_vmf_must_file(v)		((v)->vma->vm_file)
+#define __filemap_pte_offset_map_ro_nolock(v, p) pte_offset_map_ro_nolock((v)->vma->vm_mm, (p), (v)->address, &(v)->ptl)
+#define __filemap_vmf_ptl_lock(v)		spin_lock((v)->ptl)
+#define __filemap_vmf_ptl_unlock(v)		spin_unlock((v)->ptl)
+#define __filemap_count_memcg_pgmajfault(v)	count_memcg_event_mm((v)->vma->vm_mm, PGMAJFAULT)
+#define __filemap_vmf_pmd_install(v, p)		do { if ((v)->prealloc_pte) pmd_install((v)->vma->vm_mm, (p), &(v)->prealloc_pte); } while (0)
+#define __filemap_pte_offset_map_lock(v, p, a)	pte_offset_map_lock((v)->vma->vm_mm, (p), (a), &(v)->ptl)
+#define __filemap_pte_unmap_unlock(pt, v)	pte_unmap_unlock((pt), (v)->ptl)
+#define __filemap_desc_set_vm_ops(d, ops)	((d)->vm_ops = (ops))
+#define __filemap_vmf_folio(v)			page_folio((v)->page)
+#define __filemap_mapping_host(m)		((m)->host)
+#define __filemap_inode_sb(i)			((i)->i_sb)
+#define __filemap_mapping_s_maxbytes(m)		((m)->host->i_sb->s_maxbytes)
+#define __filemap_mapping_wb_err(m)		(&(m)->wb_err)
+#define __filemap_inode_mapping(i)		((i)->i_mapping)
+#define __filemap_get_free_folio_cb(m)		((unsigned long)(m)->a_ops->free_folio)
+#define __filemap_call_free_folio_cb(cb, f)	do { if (cb) ((void (*)(struct folio *))(cb))(f); } while (0)
+static int filemap_read_folio(struct file *__safec_nullable file, filler_t filler,
+		struct folio *folio);
+#define __filemap_has_read_folio(m)		((m)->a_ops->read_folio != NULL)
+#define __filemap_call_aops_read_folio(f, m, fo) filemap_read_folio((f), (m)->a_ops->read_folio, (fo))
+#define __filemap_has_partially_uptodate(m)	((m)->a_ops->is_partially_uptodate != NULL)
+#define __filemap_partially_uptodate(m, f, fr, c) ((m)->a_ops->is_partially_uptodate((f), (fr), (c)))
+#define __filemap_has_direct_io(m)		((m)->a_ops->direct_IO != NULL)
+#define __filemap_direct_io(m, i, it)		((m)->a_ops->direct_IO((i), (it)))
+#define __filemap_has_write_begin(m)		((m)->a_ops->write_begin != NULL)
+#define __filemap_has_write_end(m)		((m)->a_ops->write_end != NULL)
+struct __filemap_write_fsdata { void *ptr; };
+static inline struct folio *__filemap_write_begin(const struct address_space *m1,
+		const struct kiocb *iocb, struct address_space *m2,
+		loff_t pos, unsigned len, struct __filemap_write_fsdata *fsd,
+		int *errp)
+{
+	struct folio *folio = NULL;
+	int err = m1->a_ops->write_begin(iocb, m2, pos, len, &folio, &fsd->ptr);
+
+	*errp = err;
+	if (err < 0)
+		return NULL;
+	return folio;
+}
+#define __filemap_write_end(m1, i, m2, p, l, c, fo, fsd) ((m1)->a_ops->write_end((i), (m2), (p), (l), (c), (fo), (fsd)->ptr))
+#define __filemap_try_release_folio_op(m, f, g)	((m)->a_ops->release_folio ? (m)->a_ops->release_folio((f), (g)) : try_to_free_buffers(f))
+static inline void __filemap_dio_warn_log(struct file *filp)
+{
+	static DEFINE_RATELIMIT_STATE(_rs, 86400 * HZ, DEFAULT_RATELIMIT_BURST);
+	char pathname[128];
+	const char *path;
+
+	if (__ratelimit(&_rs)) {
+		path = file_path(filp, pathname, sizeof(pathname));
+		if (IS_ERR(path))
+			path = "(unknown)";
+		pr_crit("Page cache invalidation failure on direct I/O.  Possible data corruption due to collision with buffered I/O!\n");
+		pr_crit("File: %s PID: %d Comm: %.20s\n", path, current->pid,
+			current->comm);
+	}
+}
 #endif
 
 static void page_cache_delete(struct address_space *mapping,
@@ -316,8 +1151,9 @@ static void filemap_unaccount_folio(struct address_space *mapping,
 	VM_BUG_ON_FOLIO(folio_mapped(folio), folio);
 	if (!IS_ENABLED(CONFIG_DEBUG_VM) && unlikely(folio_mapped(folio))) {
 		pr_alert("BUG: Bad page cache in process %s  pfn:%05lx\n",
-			 __filemap_task_comm(current), folio_pfn(folio));
-		dump_page(folio_page(folio, 0), "still mapped when deleted");
+			 __filemap_task_comm(), folio_pfn(folio));
+		dump_page(__filemap_folio_page(folio, 0),
+			  "still mapped when deleted");
 		dump_stack();
 		add_taint(TAINT_BAD_PAGE, LOCKDEP_NOW_UNRELIABLE);
 
@@ -371,7 +1207,8 @@ static void filemap_unaccount_folio(struct address_space *mapping,
 	 */
 	if (WARN_ON_ONCE(folio_test_dirty(folio) &&
 			 mapping_can_writeback(mapping)))
-		folio_account_cleaned(folio, inode_to_wb(mapping->host));
+		folio_account_cleaned(folio,
+				      inode_to_wb(__filemap_mapping_host(mapping)));
 }
 
 /*
@@ -401,20 +1238,20 @@ void filemap_remove_folio(struct folio *folio)
 {
 	struct address_space *mapping =
 		__filemap_require_mapping(__filemap_folio_mapping(folio));
-	void (*free_folio)(struct folio *folio);
+	unsigned long free_cb;
+	struct inode *host = __filemap_mapping_host(mapping);
 
-	BUG_ON(!folio_test_locked(folio));
-	spin_lock(&mapping->host->i_lock);
+	__filemap_bug_on(!folio_test_locked(folio));
+	spin_lock(&host->i_lock);
 	xa_lock_irq(&mapping->i_pages);
 	__filemap_remove_folio(folio, NULL);
 	xa_unlock_irq(&mapping->i_pages);
 	if (mapping_shrinkable(mapping))
-		inode_lru_list_add(mapping->host);
-	free_folio = mapping->a_ops->free_folio;
-	spin_unlock(&mapping->host->i_lock);
+		inode_lru_list_add(host);
+	free_cb = __filemap_get_free_folio_cb(mapping);
+	spin_unlock(&host->i_lock);
 
-	if (free_folio)
-		free_folio(folio);
+	__filemap_call_free_folio_cb(free_cb, folio);
 	folio_put_refs(folio, folio_nr_pages(folio));
 }
 
@@ -444,7 +1281,7 @@ static void page_cache_delete_batch(struct address_space *mapping,
 	xas_for_each(&xas, entry, ULONG_MAX) {
 		struct folio *__fm_single __safec_nullable f;
 
-		if (i >= folio_batch_count(fbatch))
+		if (i >= __filemap_folio_batch_count(fbatch))
 			break;
 
 		/* A swap/dax/shadow entry got inserted? Skip it. */
@@ -474,8 +1311,8 @@ static void page_cache_delete_batch(struct address_space *mapping,
 		/* Leave folio->index set: truncation lookup relies on it */
 
 		i++;
-		__filemap_xas_store_raw(&xas, NULL);
 		total_pages += folio_nr_pages(folio);
+		__filemap_xas_store_raw(&xas, NULL);
 	}
 	mapping->nrpages -= total_pages;
 }
@@ -483,15 +1320,17 @@ static void page_cache_delete_batch(struct address_space *mapping,
 void delete_from_page_cache_batch(struct address_space *mapping,
 				  struct folio_batch *fbatch)
 {
-	void (*free_folio)(struct folio *folio);
+	unsigned long free_cb;
+	struct inode *host;
 	int i;
 
-	if (!folio_batch_count(fbatch))
+	if (!__filemap_folio_batch_count(fbatch))
 		return;
 
-	spin_lock(&mapping->host->i_lock);
+	host = __filemap_mapping_host(mapping);
+	spin_lock(&host->i_lock);
 	xa_lock_irq(&mapping->i_pages);
-	for (i = 0; i < folio_batch_count(fbatch); i++) {
+	for (i = 0; i < __filemap_folio_batch_count(fbatch); i++) {
 		struct folio *folio = fbatch->folios[i];
 
 		trace_mm_filemap_delete_from_page_cache(folio);
@@ -500,15 +1339,14 @@ void delete_from_page_cache_batch(struct address_space *mapping,
 	page_cache_delete_batch(mapping, fbatch);
 	xa_unlock_irq(&mapping->i_pages);
 	if (mapping_shrinkable(mapping))
-		inode_lru_list_add(mapping->host);
-	free_folio = mapping->a_ops->free_folio;
-	spin_unlock(&mapping->host->i_lock);
+		inode_lru_list_add(host);
+	free_cb = __filemap_get_free_folio_cb(mapping);
+	spin_unlock(&host->i_lock);
 
-	for (i = 0; i < folio_batch_count(fbatch); i++) {
+	for (i = 0; i < __filemap_folio_batch_count(fbatch); i++) {
 		struct folio *folio = fbatch->folios[i];
 
-		if (free_folio)
-			free_folio(folio);
+		__filemap_call_free_folio_cb(free_cb, folio);
 		folio_put_refs(folio, folio_nr_pages(folio));
 	}
 }
@@ -550,10 +1388,10 @@ static int filemap_writeback(struct address_space *mapping, loff_t start,
 	int ret;
 
 	if (!mapping_can_writeback(mapping) ||
-	    !mapping_tagged(mapping, PAGECACHE_TAG_DIRTY))
+	    !__filemap_mapping_tagged(mapping, PAGECACHE_TAG_DIRTY))
 		return 0;
 
-	wbc_attach_fdatawrite_inode(&wbc, mapping->host);
+	wbc_attach_fdatawrite_inode(&wbc, __filemap_mapping_host(mapping));
 	ret = do_writepages(mapping, &wbc);
 	wbc_detach_inode(&wbc);
 
@@ -659,8 +1497,12 @@ bool filemap_range_has_page(struct address_space *mapping,
 	rcu_read_lock();
 	for (;;) {
 		entry = xas_find(&xas, max);
-		if (xas_retry(&xas, entry))
+		if (__filemap_entry_is_zero(entry))
 			continue;
+		if (__filemap_entry_is_retry(entry)) {
+			xas_reset(&xas);
+			continue;
+		}
 		/* Shadow entries don't count */
 		if (xa_is_value(entry))
 			continue;
@@ -685,7 +1527,7 @@ static void __filemap_fdatawait_range(struct address_space *mapping,
 	struct folio_batch fbatch;
 	unsigned nr_folios;
 
-	folio_batch_init(&fbatch);
+	__filemap_folio_batch_init(&fbatch);
 
 	while (index <= end) {
 		unsigned i;
@@ -701,7 +1543,7 @@ static void __filemap_fdatawait_range(struct address_space *mapping,
 
 			folio_wait_writeback(folio);
 		}
-		folio_batch_release(&fbatch);
+		__filemap_folio_batch_release(&fbatch);
 		cond_resched();
 	}
 }
@@ -770,7 +1612,7 @@ EXPORT_SYMBOL(filemap_fdatawait_range_keep_errors);
  */
 int file_fdatawait_range(struct file *file, loff_t start_byte, loff_t end_byte)
 {
-	struct address_space *mapping = file->f_mapping;
+	struct address_space *mapping = __filemap_file_mapping(file);
 
 	__filemap_fdatawait_range(mapping, start_byte, end_byte);
 	return file_check_and_advance_wb_err(file);
@@ -818,8 +1660,12 @@ bool filemap_range_has_writeback(struct address_space *mapping,
 	xas_for_each(&xas, entry, max) {
 		struct folio *__fm_single __safec_nullable folio;
 
-		if (xas_retry(&xas, entry))
+		if (__filemap_entry_is_zero(entry))
 			continue;
+		if (__filemap_entry_is_retry(entry)) {
+			xas_reset(&xas);
+			continue;
+		}
 		if (xa_is_value(entry))
 			continue;
 		folio = __filemap_entry_to_folio(entry);
@@ -909,15 +1755,15 @@ int file_check_and_advance_wb_err(struct file *file)
 {
 	int err = 0;
 	errseq_t old = READ_ONCE(file->f_wb_err);
-	struct address_space *mapping = file->f_mapping;
+	struct address_space *mapping = __filemap_file_mapping(file);
 
 	/* Locklessly handle the common case where nothing has changed */
-	if (errseq_check(&mapping->wb_err, old)) {
+	if (errseq_check(__filemap_mapping_wb_err(mapping), old)) {
 		/* Something changed, must use slow path */
 		spin_lock(&file->f_lock);
 		old = file->f_wb_err;
-		err = errseq_check_and_advance(&mapping->wb_err,
-						&file->f_wb_err);
+		err = errseq_check_and_advance(__filemap_mapping_wb_err(mapping),
+					       &file->f_wb_err);
 		trace_file_check_and_advance_wb_err(file, old);
 		spin_unlock(&file->f_lock);
 	}
@@ -952,7 +1798,7 @@ EXPORT_SYMBOL(file_check_and_advance_wb_err);
 int file_write_and_wait_range(struct file *file, loff_t lstart, loff_t lend)
 {
 	int err = 0, err2;
-	struct address_space *mapping = file->f_mapping;
+	struct address_space *mapping = __filemap_file_mapping(file);
 
 	if (lend < lstart)
 		return 0;
@@ -987,7 +1833,7 @@ void replace_page_cache_folio(struct folio *old, struct folio *new)
 {
 	struct address_space *mapping =
 		__filemap_require_mapping(__filemap_folio_mapping(old));
-	void (*free_folio)(struct folio *) = mapping->a_ops->free_folio;
+	unsigned long free_cb = __filemap_get_free_folio_cb(mapping);
 	pgoff_t offset = __filemap_folio_index(old);
 	XA_STATE(xas, &mapping->i_pages, offset);
 
@@ -1015,15 +1861,14 @@ void replace_page_cache_folio(struct folio *old, struct folio *new)
 	if (folio_test_swapbacked(new))
 		lruvec_stat_add_folio(new, NR_SHMEM);
 	xas_unlock_irq(&xas);
-	if (free_folio)
-		free_folio(old);
+	__filemap_call_free_folio_cb(free_cb, old);
 	folio_put(old);
 }
 EXPORT_SYMBOL_GPL(replace_page_cache_folio);
 
 noinline int __filemap_add_folio(struct address_space *mapping,
 		struct folio *folio, pgoff_t index, gfp_t gfp,
-		void *__safec_nullable *__safec_nullable shadowp)
+		void *_Unchecked __safec_nullable *__safec_nullable shadowp)
 {
 	XA_STATE_ORDER(xas, &mapping->i_pages, index, folio_order(folio));
 	bool huge;
@@ -1048,7 +1893,7 @@ noinline int __filemap_add_folio(struct address_space *mapping,
 	for (;;) {
 		int order = -1;
 		void *__fm_single entry;
-		void *__fm_single __safec_nullable old = NULL;
+		void *__fm_single _Unchecked __safec_nullable old = NULL;
 
 		xas_lock_irq(&xas);
 		xas_for_each_conflict(&xas, entry) {
@@ -1071,11 +1916,11 @@ noinline int __filemap_add_folio(struct address_space *mapping,
 						xas_try_split_min_order(order));
 
 				/* How to handle large swap entries? */
-				BUG_ON(shmem_mapping(mapping));
+				__filemap_bug_on(shmem_mapping(mapping));
 
 				while (order > forder) {
 					xas_set_order(&xas, index, split_order);
-					xas_try_split(&xas, old, order);
+					__unsafe { xas_try_split(&xas, old, order); }
 					if (xas_error(&xas))
 						goto unlock;
 					order = split_order;
@@ -1133,7 +1978,7 @@ int filemap_add_folio(struct address_space *mapping, struct folio *folio,
 				pgoff_t index, gfp_t gfp)
 {
 #ifdef __SAFE_C__
-	void *__single __safec_nullable shadow = 0;
+	void *_Unchecked __single __safec_nullable shadow = 0;
 #else
 	void *shadow = NULL;
 #endif
@@ -1164,8 +2009,11 @@ int filemap_add_folio(struct address_space *mapping, struct folio *folio,
 		 * get overwritten with something else, is a waste of memory.
 		 */
 		WARN_ON_ONCE(folio_test_active(folio));
-		if (!(gfp & __GFP_WRITE) && shadow)
-			workingset_refault(folio, shadow);
+		if (!(gfp & __GFP_WRITE) && shadow) {
+			__unsafe {
+				workingset_refault(folio, shadow);
+			}
+		}
 		folio_add_lru(folio);
 		if (kernel_file)
 			mod_node_page_state(folio_pgdat(folio),
@@ -1213,8 +2061,13 @@ EXPORT_SYMBOL(filemap_alloc_folio_noprof);
 void filemap_invalidate_lock_two(struct address_space *mapping1,
 				 struct address_space *mapping2)
 {
-	if (mapping1 > mapping2)
-		swap(mapping1, mapping2);
+	if (mapping1 > mapping2) {
+		if (mapping2)
+			down_write(&mapping2->invalidate_lock);
+		if (mapping1 && mapping1 != mapping2)
+			down_write_nested(&mapping1->invalidate_lock, 1);
+		return;
+	}
 	if (mapping1)
 		down_write(&mapping1->invalidate_lock);
 	if (mapping2 && mapping1 != mapping2)
@@ -1252,15 +2105,16 @@ EXPORT_SYMBOL(filemap_invalidate_unlock_two);
  */
 #define PAGE_WAIT_TABLE_BITS 8
 #define PAGE_WAIT_TABLE_SIZE (1 << PAGE_WAIT_TABLE_BITS)
-static wait_queue_head_t folio_wait_table[PAGE_WAIT_TABLE_SIZE] __cacheline_aligned;
+__unsafe static wait_queue_head_t folio_wait_table[PAGE_WAIT_TABLE_SIZE] __cacheline_aligned;
 
 static wait_queue_head_t *folio_waitqueue(struct folio *folio)
 {
-	return &folio_wait_table[hash_ptr(folio, PAGE_WAIT_TABLE_BITS)];
+	return &folio_wait_table[__filemap_hash_folio(folio,
+			PAGE_WAIT_TABLE_SIZE ? PAGE_WAIT_TABLE_BITS : 0)];
 }
 
 /* How many times do we accept lock stealing from under a waiter? */
-static int sysctl_page_lock_unfairness = 5;
+__unsafe static int sysctl_page_lock_unfairness = 5;
 static const struct ctl_table filemap_sysctl_table[] = {
 	{
 		.procname	= "page_lock_unfairness",
@@ -1325,10 +2179,9 @@ static int wake_page_function(wait_queue_entry_t *wait, unsigned mode, int sync,
 #else
 	struct wait_page_key *key = arg;
 #endif
-	struct wait_page_queue *wait_page
-		= container_of(wait, struct wait_page_queue, wait);
+	struct wait_page_queue *wait_page = __filemap_wait_page_queue(wait);
 
-	if (!wake_page_match(wait_page, key))
+	if (!__filemap_wake_page_match(wait_page, key))
 		return 0;
 
 	/*
@@ -1337,10 +2190,12 @@ static int wake_page_function(wait_queue_entry_t *wait, unsigned mode, int sync,
 	 */
 	flags = wait->flags;
 	if (flags & WQ_FLAG_EXCLUSIVE) {
-		if (test_bit(key->bit_nr, folio_flags(key->folio, 0)))
+		if (test_bit(key->bit_nr,
+			     folio_flags(__filemap_wpk_folio(key), 0)))
 			return -1;
 		if (flags & WQ_FLAG_CUSTOM) {
-			if (test_and_set_bit(key->bit_nr, folio_flags(key->folio, 0)))
+			if (test_and_set_bit(key->bit_nr,
+					     folio_flags(__filemap_wpk_folio(key), 0)))
 				return -1;
 			flags |= WQ_FLAG_DONE;
 		}
@@ -1356,7 +2211,7 @@ static int wake_page_function(wait_queue_entry_t *wait, unsigned mode, int sync,
 	 * with the load-acquire in folio_wait_bit_common().
 	 */
 	smp_store_release(&wait->flags, flags | WQ_FLAG_WOKEN);
-	__filemap_wake_up_state(wait->private, mode);
+	__filemap_wake_up_state(wait, mode);
 
 	/*
 	 * Ok, we have successfully done what we're waiting for,
@@ -1375,15 +2230,12 @@ static int wake_page_function(wait_queue_entry_t *wait, unsigned mode, int sync,
 static void folio_wake_bit(struct folio *folio, int bit_nr)
 {
 	wait_queue_head_t *q = folio_waitqueue(folio);
-	struct wait_page_key key;
 	unsigned long flags;
-
-	key.folio = folio;
-	key.bit_nr = bit_nr;
-	key.page_match = 0;
+	bool page_match;
 
 	spin_lock_irqsave(&q->lock, flags);
-	__filemap_wake_up_key(q, TASK_NORMAL, &key);
+	page_match = __filemap_wake_up_folio_key(q, __filemap_folio_id(folio),
+						 bit_nr);
 
 	/*
 	 * It's possible to miss clearing waiters here, when we woke our page
@@ -1394,7 +2246,7 @@ static void folio_wake_bit(struct folio *folio, int bit_nr)
 	 * other), the flag may be cleared in the course of freeing the page;
 	 * but that is not required for correctness.
 	 */
-	if (!waitqueue_active(q) || !key.page_match)
+	if (!waitqueue_active(q) || !page_match)
 		folio_clear_waiters(folio);
 
 	spin_unlock_irqrestore(&q->lock, flags);
@@ -1450,9 +2302,9 @@ static inline int folio_wait_bit_common(struct folio *folio, int bit_nr,
 		thrashing = true;
 	}
 
-	init_wait(wait);
+	__filemap_init_wait(wait);
 	wait->func = wake_page_function;
-	wait_page.folio = folio;
+	__filemap_wpq_set_folio(&wait_page, folio);
 	wait_page.bit_nr = bit_nr;
 
 repeat:
@@ -1503,12 +2355,12 @@ repeat:
 	for (;;) {
 		unsigned int flags;
 
-		set_current_state(state);
+		__filemap_set_current_state(state);
 
 		/* Loop until we've been woken or interrupted */
 		flags = smp_load_acquire(&wait->flags);
 		if (!(flags & WQ_FLAG_WOKEN)) {
-			if (signal_pending_state(state, current))
+			if (__filemap_signal_pending_state(state))
 				break;
 
 			io_schedule();
@@ -1617,9 +2469,9 @@ void softleaf_entry_wait_on_locked(softleaf_t entry, spinlock_t *ptl)
 		thrashing = true;
 	}
 
-	init_wait(wait);
+	__filemap_init_wait(wait);
 	wait->func = wake_page_function;
-	wait_page.folio = folio;
+	__filemap_wpq_set_folio(&wait_page, folio);
 	wait_page.bit_nr = PG_locked;
 	wait->flags = 0;
 
@@ -1642,12 +2494,12 @@ void softleaf_entry_wait_on_locked(softleaf_t entry, spinlock_t *ptl)
 	for (;;) {
 		unsigned int flags;
 
-		set_current_state(TASK_UNINTERRUPTIBLE);
+		__filemap_set_current_state(TASK_UNINTERRUPTIBLE);
 
 		/* Loop until we've been woken or interrupted */
 		flags = smp_load_acquire(&wait->flags);
 		if (!(flags & WQ_FLAG_WOKEN)) {
-			if (signal_pending_state(TASK_UNINTERRUPTIBLE, current))
+			if (__filemap_signal_pending_state(TASK_UNINTERRUPTIBLE))
 				break;
 
 			io_schedule();
@@ -1940,7 +2792,7 @@ static int __folio_lock_async(struct folio *folio, struct wait_page_queue *wait)
 	struct wait_queue_head *q = folio_waitqueue(folio);
 	int ret;
 
-	wait->folio = folio;
+	__filemap_wpq_set_folio(wait, folio);
 	wait->bit_nr = PG_locked;
 
 	spin_lock_irq(&q->lock);
@@ -1984,7 +2836,7 @@ vm_fault_t __folio_lock_or_retry(struct folio *folio, struct vm_fault *vmf)
 		if (flags & FAULT_FLAG_RETRY_NOWAIT)
 			return VM_FAULT_RETRY;
 
-		release_fault_lock(vmf);
+		__filemap_release_fault_lock(vmf);
 		if (flags & FAULT_FLAG_KILLABLE)
 			folio_wait_locked_killable(folio);
 		else
@@ -1996,7 +2848,7 @@ vm_fault_t __folio_lock_or_retry(struct folio *folio, struct vm_fault *vmf)
 
 		ret = __folio_lock_killable(folio);
 		if (ret) {
-			release_fault_lock(vmf);
+			__filemap_release_fault_lock(vmf);
 			return VM_FAULT_RETRY;
 		}
 	} else {
@@ -2122,8 +2974,12 @@ void *filemap_get_entry(struct address_space *mapping, pgoff_t index)
 repeat:
 	xas_reset(&xas);
 	entry = xas_load(&xas);
-	if (xas_retry(&xas, entry))
+	if (__filemap_entry_is_zero(entry))
 		goto repeat;
+	if (__filemap_entry_is_retry(entry)) {
+		xas_reset(&xas);
+		goto repeat;
+	}
 	/*
 	 * A shadow entry of a recently evicted page, or a swap entry from
 	 * shmem/tmpfs.  Return it without attempting to raise page count.
@@ -2135,14 +2991,14 @@ repeat:
 	if (!folio || !folio_try_get(folio))
 		goto repeat;
 
-	if (unlikely(entry != xas_reload(&xas))) {
+	if (unlikely(__filemap_xas_reload_ne(&xas, entry))) {
 		folio_put(folio);
 		goto repeat;
 	}
 out:
 	rcu_read_unlock();
 
-	return entry;
+	return __filemap_entry_from_mapping(mapping, entry);
 }
 
 /**
@@ -2169,7 +3025,7 @@ struct folio *__filemap_get_folio_mpol(struct address_space *mapping,
 
 repeat:
 	folio = __filemap_entry_to_folio(filemap_get_entry(mapping, index));
-	if (folio && xa_is_value(folio))
+	if (folio && __filemap_folio_is_value(folio))
 		folio = 0;
 	if (!folio)
 		goto no_page;
@@ -2229,25 +3085,29 @@ no_page:
 
 		do {
 			gfp_t alloc_gfp = gfp;
+			struct folio *_Owned __safec_nullable new_folio;
 
 			err = -ENOMEM;
 			if (order > min_order)
 				alloc_gfp |= __GFP_NORETRY | __GFP_NOWARN;
-			folio = filemap_alloc_folio(alloc_gfp, order, policy);
-			if (!folio)
+			new_folio = filemap_alloc_folio(alloc_gfp, order,
+							policy);
+			if (!new_folio)
 				continue;
 
 			/* Init accessed so avoid atomic mark_page_accessed later */
 			if (fgp_flags & FGP_ACCESSED)
-				__folio_set_referenced(folio);
+				__folio_set_referenced(new_folio);
 			if (fgp_flags & FGP_DONTCACHE)
-				__folio_set_dropbehind(folio);
+				__folio_set_dropbehind(new_folio);
 
-			err = filemap_add_folio(mapping, folio, index, gfp);
-			if (!err)
+			err = filemap_add_folio(mapping, new_folio, index, gfp);
+			if (!err) {
+				folio = __filemap_to_cache_folio(mapping,
+								 new_folio);
 				break;
-			folio_put(folio);
-			folio = 0;
+			}
+			__filemap_folio_put_owned(new_folio);
 		} while (order-- > min_order);
 
 		if (err == -EEXIST)
@@ -2279,7 +3139,7 @@ no_page:
 	if (!(fgp_flags & FGP_DONTCACHE) && folio_test_clear_dropbehind(folio)) {
 		if (folio_test_dirty(folio) &&
 		    mapping_can_writeback(mapping)) {
-			struct inode *inode = mapping->host;
+			struct inode *inode = __filemap_mapping_host(mapping);
 			struct bdi_writeback *wb;
 			struct wb_lock_cookie cookie = {};
 			long nr = folio_nr_pages(folio);
@@ -2306,20 +3166,24 @@ retry:
 
 	if (!folio)
 		return 0;
-	if (xas_retry(xas, folio))
+	if (__filemap_folio_is_zero(folio))
 		goto retry;
+	if (__filemap_folio_is_retry(folio)) {
+		xas_reset(xas);
+		goto retry;
+	}
 	/*
 	 * A shadow entry of a recently evicted page, a swap
 	 * entry from shmem/tmpfs or a DAX entry.  Return it
 	 * without attempting to raise page count.
 	 */
-	if (xa_is_value(folio))
+	if (__filemap_folio_is_value(folio))
 		return folio;
 
 	if (!folio_try_get(folio))
 		goto reset;
 
-	if (unlikely(folio != __filemap_entry_to_folio(xas_reload(xas)))) {
+	if (unlikely(__filemap_xas_reload_folio_ne(xas, folio))) {
 		folio_put(folio);
 		goto reset;
 	}
@@ -2360,16 +3224,16 @@ unsigned find_get_entries(struct address_space *mapping, pgoff_t *start,
 	rcu_read_lock();
 	while ((folio = find_get_entry(&xas, end, XA_PRESENT)) != NULL) {
 		indices[fbatch->nr] = xas.xa_index;
-		if (!folio_batch_add(fbatch, folio))
+		if (!__filemap_folio_batch_add(fbatch, folio))
 			break;
 	}
 
-	if (folio_batch_count(fbatch)) {
+	if (__filemap_folio_batch_count(fbatch)) {
 		unsigned long nr;
-		int idx = folio_batch_count(fbatch) - 1;
+		int idx = __filemap_folio_batch_count(fbatch) - 1;
 
 		folio = fbatch->folios[idx];
-		if (!xa_is_value(folio))
+		if (!__filemap_folio_is_value(folio))
 			nr = folio_nr_pages(folio);
 		else
 			nr = 1 << xa_get_order(&mapping->i_pages, indices[idx]);
@@ -2377,7 +3241,7 @@ unsigned find_get_entries(struct address_space *mapping, pgoff_t *start,
 	}
 	rcu_read_unlock();
 
-	return folio_batch_count(fbatch);
+	return __filemap_folio_batch_count(fbatch);
 }
 
 /**
@@ -2412,7 +3276,7 @@ unsigned find_lock_entries(struct address_space *mapping, pgoff_t *start,
 		unsigned long base;
 		unsigned long nr;
 
-		if (!xa_is_value(folio)) {
+		if (!__filemap_folio_is_value(folio)) {
 			nr = folio_nr_pages(folio);
 			base = __filemap_folio_index(folio);
 			/* Omit large folio which begins before the start */
@@ -2429,7 +3293,7 @@ unsigned find_lock_entries(struct address_space *mapping, pgoff_t *start,
 			VM_BUG_ON_FOLIO(!folio_contains(folio, xas.xa_index),
 					folio);
 		} else {
-			nr = 1 << xas_get_order(&xas);
+			nr = 1 << __filemap_xas_get_order(&xas);
 			base = xas.xa_index & ~(nr - 1);
 			/* Omit order>0 value which begins before the start */
 			if (base < *start)
@@ -2442,7 +3306,7 @@ unsigned find_lock_entries(struct address_space *mapping, pgoff_t *start,
 		/* Update start now so that last update is correct on return */
 		*start = base + nr;
 		indices[fbatch->nr] = xas.xa_index;
-		if (!folio_batch_add(fbatch, folio))
+		if (!__filemap_folio_batch_add(fbatch, folio))
 			break;
 		continue;
 unlock:
@@ -2452,7 +3316,7 @@ put:
 	}
 	rcu_read_unlock();
 
-	return folio_batch_count(fbatch);
+	return __filemap_folio_batch_count(fbatch);
 }
 
 /**
@@ -2506,8 +3370,12 @@ unsigned filemap_get_folios_contig(struct address_space *mapping,
 	for (entry = xas_load(&xas); entry; entry = xas_next(&xas)) {
 		struct folio *__fm_single __safec_nullable f;
 
-		if (xas_retry(&xas, entry))
+		if (__filemap_entry_is_zero(entry))
 			continue;
+		if (__filemap_entry_is_retry(entry)) {
+			xas_reset(&xas);
+			continue;
+		}
 		/*
 		 * If the entry has been swapped out, we can stop looking.
 		 * No current caller is looking for DAX entries.
@@ -2527,10 +3395,10 @@ unsigned filemap_get_folios_contig(struct address_space *mapping,
 		if (!folio_try_get(folio))
 			goto retry;
 
-		if (unlikely(folio != __filemap_entry_to_folio(xas_reload(&xas))))
+		if (unlikely(__filemap_xas_reload_folio_ne(&xas, folio)))
 			goto put_folio;
 
-		if (!folio_batch_add(fbatch, folio))
+		if (!__filemap_folio_batch_add(fbatch, folio))
 			break;
 
 		xas_advance(&xas, folio_next_index(folio) - 1);
@@ -2545,7 +3413,7 @@ retry:
 	}
 	rcu_read_unlock();
 
-	nr = folio_batch_count(fbatch);
+	nr = __filemap_folio_batch_count(fbatch);
 	if (nr) {
 		folio = fbatch->folios[nr - 1];
 		*start = folio_next_index(folio);
@@ -2586,9 +3454,9 @@ unsigned filemap_get_folios_tag(struct address_space *mapping, pgoff_t *start,
 		 * is lockless so there is a window for page reclaim to evict
 		 * a page we saw tagged. Skip over it.
 		 */
-		if (xa_is_value(folio))
+		if (__filemap_folio_is_value(folio))
 			continue;
-		if (!folio_batch_add(fbatch, folio)) {
+		if (!__filemap_folio_batch_add(fbatch, folio)) {
 			*start = folio_next_index(folio);
 			goto out;
 		}
@@ -2606,7 +3474,7 @@ unsigned filemap_get_folios_tag(struct address_space *mapping, pgoff_t *start,
 out:
 	rcu_read_unlock();
 
-	return folio_batch_count(fbatch);
+	return __filemap_folio_batch_count(fbatch);
 }
 EXPORT_SYMBOL(filemap_get_folios_tag);
 
@@ -2635,7 +3503,7 @@ unsigned filemap_get_folios_dirty(struct address_space *mapping, pgoff_t *start,
 
 	rcu_read_lock();
 	while ((folio = find_get_entry(&xas, end, XA_PRESENT)) != NULL) {
-		if (xa_is_value(folio))
+		if (__filemap_folio_is_value(folio))
 			continue;
 		if (folio_trylock(folio)) {
 			bool clean = !folio_test_dirty(folio) &&
@@ -2646,7 +3514,7 @@ unsigned filemap_get_folios_dirty(struct address_space *mapping, pgoff_t *start,
 				continue;
 			}
 		}
-		if (!folio_batch_add(fbatch, folio)) {
+		if (!__filemap_folio_batch_add(fbatch, folio)) {
 			*start = folio_next_index(folio);
 			goto out;
 		}
@@ -2664,7 +3532,7 @@ unsigned filemap_get_folios_dirty(struct address_space *mapping, pgoff_t *start,
 out:
 	rcu_read_unlock();
 
-	return folio_batch_count(fbatch);
+	return __filemap_folio_batch_count(fbatch);
 }
 
 /*
@@ -2710,8 +3578,12 @@ static void filemap_get_read_batch(struct address_space *mapping,
 	for (entry = xas_load(&xas); entry; entry = xas_next(&xas)) {
 		struct folio *__fm_single __safec_nullable f;
 
-		if (xas_retry(&xas, entry))
+		if (__filemap_entry_is_zero(entry))
 			continue;
+		if (__filemap_entry_is_retry(entry)) {
+			xas_reset(&xas);
+			continue;
+		}
 		if (xa_is_value(entry))
 			break;
 		if (xa_is_sibling(entry))
@@ -2725,10 +3597,10 @@ static void filemap_get_read_batch(struct address_space *mapping,
 		if (!folio_try_get(folio))
 			goto retry;
 
-		if (unlikely(folio != __filemap_entry_to_folio(xas_reload(&xas))))
+		if (unlikely(__filemap_xas_reload_folio_ne(&xas, folio)))
 			goto put_folio;
 
-		if (!folio_batch_add(fbatch, folio))
+		if (!__filemap_folio_batch_add(fbatch, folio))
 			break;
 		if (!folio_test_uptodate(folio))
 			break;
@@ -2757,11 +3629,7 @@ static int filemap_read_folio(struct file *__safec_nullable file, filler_t fille
 	if (unlikely(workingset))
 		psi_memstall_enter(&pflags);
 #ifdef __SAFE_C__
-	__unsafe {
-		struct file *__f = __unsafe_forge_single(struct file *,
-							 (unsigned long)file);
-		error = filler(__f, folio);
-	}
+	__unsafe { error = filler(file, folio); }
 #else
 	error = filler(file, folio);
 #endif
@@ -2789,9 +3657,9 @@ static bool filemap_range_uptodate(struct address_space *mapping,
 	/* pipes can't handle partially uptodate pages */
 	if (need_uptodate)
 		return false;
-	if (!mapping->a_ops->is_partially_uptodate)
+	if (!__filemap_has_partially_uptodate(mapping))
 		return false;
-	if (mapping->host->i_blkbits >= folio_shift(folio))
+	if (__filemap_mapping_host(mapping)->i_blkbits >= folio_shift(folio))
 		return false;
 
 	if (folio_pos(folio) > pos) {
@@ -2804,7 +3672,7 @@ static bool filemap_range_uptodate(struct address_space *mapping,
 	if (pos == 0 && count >= folio_size(folio))
 		return false;
 
-	return mapping->a_ops->is_partially_uptodate(folio, pos, count);
+	return __filemap_partially_uptodate(mapping, folio, pos, count);
 }
 
 static int filemap_update_page(struct kiocb *iocb,
@@ -2814,10 +3682,10 @@ static int filemap_update_page(struct kiocb *iocb,
 	int error;
 
 	if (iocb->ki_flags & IOCB_NOWAIT) {
-		if (!filemap_invalidate_trylock_shared(mapping))
+		if (!__filemap_invalidate_trylock_shared(mapping))
 			return -EAGAIN;
 	} else {
-		filemap_invalidate_lock_shared(mapping);
+		__filemap_invalidate_lock_shared(mapping);
 	}
 
 	if (!folio_trylock(folio)) {
@@ -2825,7 +3693,7 @@ static int filemap_update_page(struct kiocb *iocb,
 		if (iocb->ki_flags & (IOCB_NOWAIT | IOCB_NOIO))
 			goto unlock_mapping;
 		if (!(iocb->ki_flags & IOCB_WAITQ)) {
-			filemap_invalidate_unlock_shared(mapping);
+			__filemap_invalidate_unlock_shared(mapping);
 			/*
 			 * This is where we usually end up waiting for a
 			 * previously submitted readahead to finish.
@@ -2833,7 +3701,7 @@ static int filemap_update_page(struct kiocb *iocb,
 			folio_put_wait_locked(folio, TASK_KILLABLE);
 			return AOP_TRUNCATED_PAGE;
 		}
-		error = __folio_lock_async(folio, iocb->ki_waitq);
+		error = __filemap_folio_lock_async(folio, iocb);
 		if (error)
 			goto unlock_mapping;
 	}
@@ -2851,20 +3719,17 @@ static int filemap_update_page(struct kiocb *iocb,
 	if (iocb->ki_flags & (IOCB_NOIO | IOCB_NOWAIT | IOCB_WAITQ))
 		goto unlock;
 
-	{
-		int (*read_folio)(struct file *, struct folio *) = mapping->a_ops->read_folio;
-
-		if (!read_folio) {
-			error = -EIO;
-			goto unlock;
-		}
-		error = filemap_read_folio(iocb->ki_filp, read_folio, folio);
+	if (!__filemap_has_read_folio(mapping)) {
+		error = -EIO;
+		goto unlock;
 	}
+	error = __filemap_call_aops_read_folio(__filemap_ki_filp(iocb),
+					       mapping, folio);
 	goto unlock_mapping;
 unlock:
 	folio_unlock(folio);
 unlock_mapping:
-	filemap_invalidate_unlock_shared(mapping);
+	__filemap_invalidate_unlock_shared(mapping);
 	if (error == AOP_TRUNCATED_PAGE)
 		folio_put(folio);
 	return error;
@@ -2872,8 +3737,8 @@ unlock_mapping:
 
 static int filemap_create_folio(struct kiocb *iocb, struct folio_batch *fbatch)
 {
-	struct address_space *mapping = iocb->ki_filp->f_mapping;
-	struct folio *folio;
+	struct address_space *mapping = __filemap_ki_mapping(iocb);
+	struct folio *_Owned __safec_nullable folio;
 	int error;
 	unsigned int min_order = mapping_min_folio_order(mapping);
 	pgoff_t index;
@@ -2900,7 +3765,7 @@ static int filemap_create_folio(struct kiocb *iocb, struct folio_batch *fbatch)
 	 * while mapping blocks for IO so let's hold the lock here as
 	 * well to keep locking rules simple.
 	 */
-	filemap_invalidate_lock_shared(mapping);
+	__filemap_invalidate_lock_shared(mapping);
 	index = (iocb->ki_pos >> (PAGE_SHIFT + min_order)) << min_order;
 	error = filemap_add_folio(mapping, folio, index,
 			mapping_gfp_constraint(mapping, GFP_KERNEL));
@@ -2909,25 +3774,22 @@ static int filemap_create_folio(struct kiocb *iocb, struct folio_batch *fbatch)
 	if (error)
 		goto error;
 
-	{
-		int (*read_folio)(struct file *, struct folio *) = mapping->a_ops->read_folio;
-
-		if (!read_folio) {
-			folio_unlock(folio);
-			error = -EIO;
-			goto error;
-		}
-		error = filemap_read_folio(iocb->ki_filp, read_folio, folio);
+	if (!__filemap_has_read_folio(mapping)) {
+		folio_unlock(folio);
+		error = -EIO;
+		goto error;
 	}
+	error = __filemap_call_aops_read_folio(__filemap_ki_filp(iocb),
+					       mapping, folio);
 	if (error)
 		goto error;
 
-	filemap_invalidate_unlock_shared(mapping);
-	folio_batch_add(fbatch, folio);
+	__filemap_invalidate_unlock_shared(mapping);
+	__filemap_folio_batch_add_owned(fbatch, folio);
 	return 0;
 error:
-	filemap_invalidate_unlock_shared(mapping);
-	folio_put(folio);
+	__filemap_invalidate_unlock_shared(mapping);
+	__filemap_folio_put_owned(folio);
 	return error;
 }
 
@@ -2935,23 +3797,19 @@ static int filemap_readahead(struct kiocb *iocb, struct file *file,
 		struct address_space *mapping, struct folio *folio,
 		pgoff_t last_index)
 {
-	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping,
-			 __filemap_folio_index(folio));
-
 	if (iocb->ki_flags & IOCB_NOIO)
 		return -EAGAIN;
-	if (iocb->ki_flags & IOCB_DONTCACHE)
-		ractl.dropbehind = 1;
-	page_cache_async_ra(&ractl, folio,
-			    last_index - __filemap_folio_index(folio));
+	__filemap_async_ra(file, mapping, __filemap_folio_index(folio),
+			   (iocb->ki_flags & IOCB_DONTCACHE) != 0, folio,
+			   last_index - __filemap_folio_index(folio));
 	return 0;
 }
 
 static int filemap_get_pages(struct kiocb *iocb, size_t count,
 		struct folio_batch *fbatch, bool need_uptodate)
 {
-	struct file *filp = iocb->ki_filp;
-	struct address_space *mapping = filp->f_mapping;
+	struct file *filp = __filemap_ki_filp(iocb);
+	struct address_space *mapping = __filemap_file_mapping(filp);
 	pgoff_t index = iocb->ki_pos >> PAGE_SHIFT;
 	pgoff_t last_index;
 	struct folio *folio;
@@ -2962,39 +3820,37 @@ static int filemap_get_pages(struct kiocb *iocb, size_t count,
 	last_index = round_up(iocb->ki_pos + count,
 			mapping_min_folio_nrbytes(mapping)) >> PAGE_SHIFT;
 retry:
-	if (fatal_signal_pending(current))
+	if (__filemap_fatal_signal_pending())
 		return -EINTR;
 
 	filemap_get_read_batch(mapping, index, last_index - 1, fbatch);
-	if (!folio_batch_count(fbatch)) {
-		DEFINE_READAHEAD(ractl, filp, &filp->f_ra, mapping, index);
-
+	if (!__filemap_folio_batch_count(fbatch)) {
 		if (iocb->ki_flags & IOCB_NOIO)
 			return -EAGAIN;
 		if (iocb->ki_flags & IOCB_NOWAIT)
 			flags = memalloc_noio_save();
-		if (iocb->ki_flags & IOCB_DONTCACHE)
-			ractl.dropbehind = 1;
-		page_cache_sync_ra(&ractl, last_index - index);
+		__filemap_sync_ra(filp, mapping, index,
+				  (iocb->ki_flags & IOCB_DONTCACHE) != 0,
+				  last_index - index);
 		if (iocb->ki_flags & IOCB_NOWAIT)
 			memalloc_noio_restore(flags);
 		filemap_get_read_batch(mapping, index, last_index - 1, fbatch);
 	}
-	if (!folio_batch_count(fbatch)) {
+	if (!__filemap_folio_batch_count(fbatch)) {
 		err = filemap_create_folio(iocb, fbatch);
 		if (err == AOP_TRUNCATED_PAGE)
 			goto retry;
 		return err;
 	}
 
-	folio = fbatch->folios[folio_batch_count(fbatch) - 1];
+	folio = fbatch->folios[__filemap_folio_batch_count(fbatch) - 1];
 	if (folio_test_readahead(folio)) {
 		err = filemap_readahead(iocb, filp, mapping, folio, last_index);
 		if (err)
 			goto err;
 	}
 	if (!folio_test_uptodate(folio)) {
-		if (folio_batch_count(fbatch) > 1) {
+		if (__filemap_folio_batch_count(fbatch) > 1) {
 			err = -EAGAIN;
 			goto err;
 		}
@@ -3051,10 +3907,10 @@ static void filemap_end_dropbehind_read(struct folio *folio)
 ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 		ssize_t already_read)
 {
-	struct file *filp = iocb->ki_filp;
+	struct file *filp = __filemap_ki_filp(iocb);
 	struct file_ra_state *ra = &filp->f_ra;
-	struct address_space *mapping = filp->f_mapping;
-	struct inode *inode = mapping->host;
+	struct address_space *mapping = __filemap_file_mapping(filp);
+	struct inode *inode = __filemap_mapping_host(mapping);
 	struct folio_batch fbatch;
 	int i, error = 0;
 	bool writably_mapped;
@@ -3063,13 +3919,15 @@ ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 
 	if (unlikely(iocb->ki_pos < 0))
 		return -EINVAL;
-	if (unlikely(iocb->ki_pos >= inode->i_sb->s_maxbytes))
+	if (unlikely(iocb->ki_pos >= __filemap_inode_sb(inode)->s_maxbytes))
 		return 0;
-	if (unlikely(!iov_iter_count(iter)))
+	if (unlikely(!__filemap_iov_iter_count(iter)))
 		return 0;
 
-	iov_iter_truncate(iter, inode->i_sb->s_maxbytes - iocb->ki_pos);
-	folio_batch_init(&fbatch);
+	__filemap_iov_iter_truncate(iter,
+				    __filemap_inode_sb(inode)->s_maxbytes -
+				    iocb->ki_pos);
+	__filemap_folio_batch_init(&fbatch);
 
 	do {
 		cond_resched();
@@ -3082,10 +3940,11 @@ ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 		if ((iocb->ki_flags & IOCB_WAITQ) && already_read)
 			iocb->ki_flags |= IOCB_NOWAIT;
 
-		if (unlikely(iocb->ki_pos >= i_size_read(inode)))
+		if (unlikely(iocb->ki_pos >= __filemap_i_size_read(inode)))
 			break;
 
-		error = filemap_get_pages(iocb, iov_iter_count(iter), &fbatch, false);
+		error = filemap_get_pages(iocb, __filemap_iov_iter_count(iter),
+					  &fbatch, false);
 		if (error < 0)
 			break;
 
@@ -3097,16 +3956,17 @@ ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 		 * part of the page is not copied back to userspace (unless
 		 * another truncate extends the file - this is desired though).
 		 */
-		isize = i_size_read(inode);
+		isize = __filemap_i_size_read(inode);
 		if (unlikely(iocb->ki_pos >= isize))
 			goto put_folios;
-		end_offset = min_t(loff_t, isize, iocb->ki_pos + iov_iter_count(iter));
+		end_offset = min_t(loff_t, isize,
+				   iocb->ki_pos + __filemap_iov_iter_count(iter));
 
 		/*
 		 * Once we start copying data, we don't want to be touching any
 		 * cachelines that might be contended:
 		 */
-		writably_mapped = mapping_writably_mapped(mapping);
+		writably_mapped = __filemap_mapping_writably_mapped(mapping);
 
 		/*
 		 * When a read accesses the same folio several times, only
@@ -3116,7 +3976,7 @@ ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 				    fbatch.folios[0]))
 			folio_mark_accessed(fbatch.folios[0]);
 
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __filemap_folio_batch_count(&fbatch); i++) {
 			struct folio *folio = fbatch.folios[i];
 			size_t fsize = folio_size(folio);
 			size_t offset = iocb->ki_pos & (fsize - 1);
@@ -3148,16 +4008,16 @@ ssize_t filemap_read(struct kiocb *iocb, struct iov_iter *iter,
 			}
 		}
 put_folios:
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __filemap_folio_batch_count(&fbatch); i++) {
 			struct folio *folio = fbatch.folios[i];
 
 			filemap_end_dropbehind_read(folio);
 			folio_put(folio);
 		}
-		folio_batch_init(&fbatch);
-	} while (iov_iter_count(iter) && iocb->ki_pos < isize && !error);
+		__filemap_folio_batch_init(&fbatch);
+	} while (__filemap_iov_iter_count(iter) && iocb->ki_pos < isize && !error);
 
-	file_accessed(filp);
+	__filemap_file_accessed(filp);
 	ra->prev_pos = last_pos;
 	return already_read ? already_read : error;
 }
@@ -3165,7 +4025,7 @@ EXPORT_SYMBOL_GPL(filemap_read);
 
 int kiocb_write_and_wait(struct kiocb *iocb, size_t count)
 {
-	struct address_space *mapping = iocb->ki_filp->f_mapping;
+	struct address_space *mapping = __filemap_ki_mapping(iocb);
 	loff_t pos = iocb->ki_pos;
 	loff_t end = pos + count - 1;
 
@@ -3206,7 +4066,7 @@ int filemap_invalidate_pages(struct address_space *mapping,
 
 int kiocb_invalidate_pages(struct kiocb *iocb, size_t count)
 {
-	struct address_space *mapping = iocb->ki_filp->f_mapping;
+	struct address_space *mapping = __filemap_ki_mapping(iocb);
 
 	return filemap_invalidate_pages(mapping, iocb->ki_pos,
 					iocb->ki_pos + count - 1,
@@ -3238,31 +4098,32 @@ EXPORT_SYMBOL_GPL(kiocb_invalidate_pages);
 ssize_t
 generic_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 {
-	size_t count = iov_iter_count(iter);
+	size_t count = __filemap_iov_iter_count(iter);
 	ssize_t retval = 0;
 
 	if (!count)
 		return 0; /* skip atime */
 
 	if (iocb->ki_flags & IOCB_DIRECT) {
-		struct file *file = iocb->ki_filp;
-		struct address_space *mapping = file->f_mapping;
-		struct inode *inode = mapping->host;
+		struct file *file = __filemap_ki_filp(iocb);
+		struct address_space *mapping = __filemap_file_mapping(file);
+		struct inode *inode = __filemap_mapping_host(mapping);
 
 		retval = kiocb_write_and_wait(iocb, count);
 		if (retval < 0)
 			return retval;
-		file_accessed(file);
+		__filemap_file_accessed(file);
 
-		if (!mapping->a_ops->direct_IO)
+		if (!__filemap_has_direct_io(mapping))
 			return -EINVAL;
-		retval = mapping->a_ops->direct_IO(iocb, iter);
+		retval = __filemap_direct_io(mapping, iocb, iter);
 		if (retval >= 0) {
 			iocb->ki_pos += retval;
 			count -= retval;
 		}
 		if (retval != -EIOCBQUEUED)
-			iov_iter_revert(iter, count - iov_iter_count(iter));
+			iov_iter_revert(iter,
+					count - __filemap_iov_iter_count(iter));
 
 		/*
 		 * Btrfs can have a short DIO read if we encounter
@@ -3275,7 +4136,7 @@ generic_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 		 */
 		if (retval < 0 || !count || IS_DAX(inode))
 			return retval;
-		if (iocb->ki_pos >= i_size_read(inode))
+		if (iocb->ki_pos >= __filemap_i_size_read(inode))
 			return retval;
 	}
 
@@ -3293,24 +4154,17 @@ ssize_t splice_folio_into_pipe(struct pipe_inode_info *pipe,
 	struct page *page;
 	size_t spliced = 0, offset = offset_in_folio(folio, fpos);
 
-	page = folio_page(folio, offset / PAGE_SIZE);
+	page = __filemap_folio_pages(folio, offset / PAGE_SIZE);
 	size = min(size, folio_size(folio) - offset);
 	offset %= PAGE_SIZE;
 
 	while (spliced < size && !pipe_is_full(pipe)) {
-		struct pipe_buffer *buf = pipe_head_buf(pipe);
 		size_t part = min_t(size_t, PAGE_SIZE - offset, size - spliced);
 
 		if (!folio_get_checked(folio))
 			return spliced ? spliced : -EFAULT;
 
-		*buf = (struct pipe_buffer) {
-			.ops	= &page_cache_pipe_buf_ops,
-			.page	= page,
-			.offset	= offset,
-			.len	= part,
-		};
-		pipe->head++;
+		__filemap_pipe_push_page(pipe, page, offset, part);
 		page++;
 		spliced += part;
 		offset = 0;
@@ -3345,15 +4199,16 @@ ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
 {
 	struct folio_batch fbatch;
 	struct kiocb iocb;
+	struct address_space *mapping = __filemap_file_mapping(in);
 	size_t total_spliced = 0, used, npages;
 	loff_t isize, end_offset;
 	bool writably_mapped;
 	int i, error = 0;
 
-	if (unlikely(*ppos >= in->f_mapping->host->i_sb->s_maxbytes))
+	if (unlikely(*ppos >= __filemap_mapping_s_maxbytes(mapping)))
 		return 0;
 
-	init_sync_kiocb(&iocb, in);
+	__filemap_init_sync_kiocb(&iocb, in);
 	iocb.ki_pos = *ppos;
 
 	/* Work out how much data we can actually add into the pipe */
@@ -3361,12 +4216,12 @@ ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
 	npages = max_t(ssize_t, pipe->max_usage - used, 0);
 	len = min_t(size_t, len, npages * PAGE_SIZE);
 
-	folio_batch_init(&fbatch);
+	__filemap_folio_batch_init(&fbatch);
 
 	do {
 		cond_resched();
 
-		if (*ppos >= i_size_read(in->f_mapping->host))
+		if (*ppos >= __filemap_i_size_read(__filemap_mapping_host(mapping)))
 			break;
 
 		iocb.ki_pos = *ppos;
@@ -3382,7 +4237,7 @@ ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
 		 * part of the page is not copied back to userspace (unless
 		 * another truncate extends the file - this is desired though).
 		 */
-		isize = i_size_read(in->f_mapping->host);
+		isize = __filemap_i_size_read(__filemap_mapping_host(mapping));
 		if (unlikely(*ppos >= isize))
 			break;
 		end_offset = min_t(loff_t, isize, *ppos + len);
@@ -3391,9 +4246,9 @@ ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
 		 * Once we start copying data, we don't want to be touching any
 		 * cachelines that might be contended:
 		 */
-		writably_mapped = mapping_writably_mapped(in->f_mapping);
+		writably_mapped = __filemap_mapping_writably_mapped(mapping);
 
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __filemap_folio_batch_count(&fbatch); i++) {
 			struct folio *folio = fbatch.folios[i];
 			ssize_t n;
 
@@ -3423,12 +4278,12 @@ ssize_t filemap_splice_read(struct file *in, loff_t *ppos,
 				goto out;
 		}
 
-		folio_batch_release(&fbatch);
+		__filemap_folio_batch_release(&fbatch);
 	} while (len);
 
 out:
-	folio_batch_release(&fbatch);
-	file_accessed(in);
+	__filemap_folio_batch_release(&fbatch);
+	__filemap_file_accessed(in);
 
 	return total_spliced ? total_spliced : error;
 }
@@ -3438,12 +4293,11 @@ static inline loff_t folio_seek_hole_data(struct xa_state *xas,
 		struct address_space *mapping, struct folio *folio,
 		loff_t start, loff_t end, bool seek_data)
 {
-	const struct address_space_operations *ops = mapping->a_ops;
-	size_t offset, bsz = i_blocksize(mapping->host);
+	size_t offset, bsz = __filemap_i_blocksize(__filemap_mapping_host(mapping));
 
-	if (xa_is_value(folio) || folio_test_uptodate(folio))
+	if (__filemap_folio_is_value(folio) || folio_test_uptodate(folio))
 		return seek_data ? start : end;
-	if (!ops->is_partially_uptodate)
+	if (!__filemap_has_partially_uptodate(mapping))
 		return seek_data ? end : start;
 
 	xas_pause(xas);
@@ -3455,8 +4309,8 @@ static inline loff_t folio_seek_hole_data(struct xa_state *xas,
 	offset = offset_in_folio(folio, start) & ~(bsz - 1);
 
 	do {
-		if (ops->is_partially_uptodate(folio, offset, bsz) ==
-							seek_data)
+		if (__filemap_partially_uptodate(mapping, folio, offset,
+						 bsz) == seek_data)
 			break;
 		start = (start + bsz) & ~((u64)bsz - 1);
 		offset += bsz;
@@ -3467,12 +4321,60 @@ unlock:
 	return start;
 }
 
-static inline size_t seek_folio_size(struct xa_state *xas, struct folio *folio)
+static inline size_t seek_folio_size(const struct xa_state *xas,
+				     const struct folio *_Unchecked folio)
 {
-	if (xa_is_value(folio))
-		return PAGE_SIZE << xas_get_order(xas);
-	return folio_size(folio);
+	if (__filemap_folio_is_value(folio))
+		return PAGE_SIZE << __filemap_xas_get_order(xas);
+	return __filemap_folio_size_u(folio);
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline loff_t __filemap_seek_loop(struct xa_state *xas,
+		pgoff_t max, loff_t start, loff_t end, bool seek_data)
+{
+	struct address_space *mapping =
+		container_of(xas->xa, struct address_space, i_pages);
+	struct folio *folio;
+
+	rcu_read_lock();
+	while ((folio = find_get_entry(xas, max, XA_PRESENT))) {
+		loff_t pos = (u64)xas->xa_index << PAGE_SHIFT;
+		size_t seek_size;
+		u64 next;
+
+		if (start < pos) {
+			if (!seek_data)
+				goto unlock;
+			start = pos;
+		}
+
+		seek_size = seek_folio_size(xas, folio);
+		next = round_up((u64)pos + 1, seek_size);
+		if (next > (u64)end)
+			pos = end;
+		else
+			pos = next;
+		start = folio_seek_hole_data(xas, mapping, folio, start, pos,
+				seek_data);
+		if (!__filemap_folio_is_value(folio))
+			folio_put(folio);
+		if (start < pos)
+			goto unlock;
+		if (start >= end)
+			break;
+		if (seek_size > PAGE_SIZE)
+			xas_set(xas, pos >> PAGE_SHIFT);
+	}
+	if (seek_data)
+		start = -ENXIO;
+unlock:
+	rcu_read_unlock();
+	if (folio && !xa_is_value(folio))
+		folio_put(folio);
+	return start;
+}
+#endif
 
 /**
  * mapping_seek_hole_data - Seek for SEEK_DATA / SEEK_HOLE in the page cache.
@@ -3498,46 +4400,53 @@ loff_t mapping_seek_hole_data(struct address_space *mapping, loff_t start,
 	XA_STATE(xas, &mapping->i_pages, start >> PAGE_SHIFT);
 	pgoff_t max = (end - 1) >> PAGE_SHIFT;
 	bool seek_data = (whence == SEEK_DATA);
-	struct folio *folio;
 
 	if (end <= start)
 		return -ENXIO;
 
-	rcu_read_lock();
-	while ((folio = find_get_entry(&xas, max, XA_PRESENT))) {
-		loff_t pos = (u64)xas.xa_index << PAGE_SHIFT;
-		size_t seek_size;
-		u64 next;
+#ifdef __SAFE_C__
+	start = __filemap_seek_loop(&xas, max, start, end, seek_data);
+#else
+	{
+		struct folio *folio;
 
-		if (start < pos) {
-			if (!seek_data)
+		rcu_read_lock();
+		while ((folio = find_get_entry(&xas, max, XA_PRESENT))) {
+			loff_t pos = (u64)xas.xa_index << PAGE_SHIFT;
+			size_t seek_size;
+			u64 next;
+
+			if (start < pos) {
+				if (!seek_data)
+					goto unlock;
+				start = pos;
+			}
+
+			seek_size = seek_folio_size(&xas, folio);
+			next = round_up((u64)pos + 1, seek_size);
+			if (next > (u64)end)
+				pos = end;
+			else
+				pos = next;
+			start = folio_seek_hole_data(&xas, mapping, folio,
+					start, pos, seek_data);
+			if (!__filemap_folio_is_value(folio))
+				folio_put(folio);
+			if (start < pos)
 				goto unlock;
-			start = pos;
+			if (start >= end)
+				break;
+			if (seek_size > PAGE_SIZE)
+				xas_set(&xas, pos >> PAGE_SHIFT);
 		}
-
-		seek_size = seek_folio_size(&xas, folio);
-		next = round_up((u64)pos + 1, seek_size);
-		if (next > (u64)end)
-			pos = end;
-		else
-			pos = next;
-		start = folio_seek_hole_data(&xas, mapping, folio, start, pos,
-				seek_data);
-		if (start < pos)
-			goto unlock;
-		if (start >= end)
-			break;
-		if (seek_size > PAGE_SIZE)
-			xas_set(&xas, pos >> PAGE_SHIFT);
-		if (!xa_is_value(folio))
+		if (seek_data)
+			start = -ENXIO;
+unlock:
+		rcu_read_unlock();
+		if (folio && !xa_is_value(folio))
 			folio_put(folio);
 	}
-	if (seek_data)
-		start = -ENXIO;
-unlock:
-	rcu_read_unlock();
-	if (folio && !xa_is_value(folio))
-		folio_put(folio);
+#endif
 	if (start > end)
 		return end;
 	return start;
@@ -3557,26 +4466,35 @@ unlock:
  * already been dropped and the caller must eventually fput() the file.
  * Otherwise the fault lock is still held, including on failure.
  */
-static int lock_folio_maybe_drop_mmap(struct vm_fault *vmf, struct folio *folio,
-				     struct file *__safec_nullable *fpin)
+static struct file *__safec_nullable
+lock_folio_maybe_drop_mmap(struct file *__safec_nullable fpin,
+			   struct vm_fault *vmf, struct folio *folio,
+			   int *lockedp)
 {
-	if (folio_trylock(folio))
-		return 1;
+	if (folio_trylock(folio)) {
+		*lockedp = 1;
+		return fpin;
+	}
 
 	/*
 	 * NOTE! This will make us return with VM_FAULT_RETRY, but with
 	 * the fault lock still held. That's how FAULT_FLAG_RETRY_NOWAIT
 	 * is supposed to work. We have way too many special cases..
 	 */
-	if (vmf->flags & FAULT_FLAG_RETRY_NOWAIT)
-		return 0;
+	if (vmf->flags & FAULT_FLAG_RETRY_NOWAIT) {
+		*lockedp = 0;
+		return fpin;
+	}
 
-	*fpin = maybe_unlock_mmap_for_io(vmf, *fpin);
-	if (vmf->flags & FAULT_FLAG_KILLABLE)
-		return !__folio_lock_killable(folio);
-	__folio_lock(folio);
+	fpin = __filemap_maybe_unlock(fpin, vmf);
+	if (vmf->flags & FAULT_FLAG_KILLABLE) {
+		*lockedp = !__folio_lock_killable(folio);
+	} else {
+		__folio_lock(folio);
+		*lockedp = 1;
+	}
 
-	return 1;
+	return fpin;
 }
 
 /*
@@ -3588,17 +4506,16 @@ static int lock_folio_maybe_drop_mmap(struct vm_fault *vmf, struct folio *folio,
  */
 static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf)
 {
-	struct file *__safec_nullable vm_file = vmf->vma->vm_file;
+	struct file *__safec_nullable vm_file = __filemap_vmf_vm_file(vmf);
 	struct file *file;
 	struct file_ra_state *ra;
 	struct address_space *mapping;
-	DEFINE_READAHEAD(ractl, NULL, NULL, NULL, vmf->pgoff);
 #ifdef __SAFE_C__
 	struct file *__single __safec_nullable fpin = 0;
 #else
 	struct file *fpin = NULL;
 #endif
-	vm_flags_t vm_flags = vmf->vma->vm_flags;
+	vm_flags_t vm_flags = __filemap_vmf_vma(vmf)->vm_flags;
 	bool force_thp_readahead = false;
 	unsigned int thp_order = 0;
 	unsigned short mmap_miss;
@@ -3607,10 +4524,7 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 		return NULL;
 	file = vm_file;
 	ra = &file->f_ra;
-	mapping = file->f_mapping;
-	ractl.file = file;
-	ractl.ra = ra;
-	ractl.mapping = mapping;
+	mapping = __filemap_file_mapping(file);
 
 	/* Use the readahead code, even if readahead is disabled */
 	if (IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE) && (vm_flags & VM_HUGEPAGE)) {
@@ -3641,7 +4555,8 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 
 		if (vm_flags & VM_SEQ_READ) {
 			fpin = maybe_unlock_mmap_for_io(vmf, fpin);
-			page_cache_sync_ra(&ractl, ra->ra_pages);
+			__filemap_sync_ra(file, mapping, vmf->pgoff, false,
+					  ra->ra_pages);
 			return fpin;
 		}
 	}
@@ -3664,7 +4579,6 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 		unsigned long folio_nr_pages = 1UL << thp_order;
 
 		fpin = maybe_unlock_mmap_for_io(vmf, fpin);
-		ractl._index &= ~(folio_nr_pages - 1);
 		ra->size = folio_nr_pages;
 		/*
 		 * Fetch two folios so we get the chance to actually
@@ -3674,7 +4588,8 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 			ra->size *= 2;
 		ra->async_size = folio_nr_pages;
 		ra->order = thp_order;
-		page_cache_ra_order(&ractl, ra);
+		__filemap_ra_order(file, mapping,
+				   vmf->pgoff & ~(folio_nr_pages - 1), ra);
 		return fpin;
 	}
 
@@ -3690,7 +4605,7 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 		 * pad that might exist between sections, which would be a waste
 		 * of memory.
 		 */
-		struct vm_area_struct *vma = vmf->vma;
+		struct vm_area_struct *vma = __filemap_vmf_vma(vmf);
 		const unsigned long start = vma_start_pgoff(vma);
 		const unsigned long end = vma_end_pgoff(vma);
 		unsigned long ra_end;
@@ -3713,8 +4628,7 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 	}
 
 	fpin = maybe_unlock_mmap_for_io(vmf, fpin);
-	ractl._index = ra->start;
-	page_cache_ra_order(&ractl, ra);
+	__filemap_ra_order(file, mapping, ra->start, ra);
 	return fpin;
 }
 
@@ -3726,10 +4640,10 @@ static struct file *__safec_nullable do_sync_mmap_readahead(struct vm_fault *vmf
 static struct file *__safec_nullable
 do_async_mmap_readahead(struct vm_fault *vmf, struct folio *folio)
 {
-	struct file *__safec_nullable vm_file = vmf->vma->vm_file;
+	struct file *__safec_nullable vm_file = __filemap_vmf_vm_file(vmf);
 	struct file *file;
 	struct file_ra_state *ra;
-	DEFINE_READAHEAD(ractl, NULL, NULL, NULL, vmf->pgoff);
+	struct address_space *mapping;
 #ifdef __SAFE_C__
 	struct file *__single __safec_nullable fpin = 0;
 #else
@@ -3741,12 +4655,10 @@ do_async_mmap_readahead(struct vm_fault *vmf, struct folio *folio)
 		return NULL;
 	file = vm_file;
 	ra = &file->f_ra;
-	ractl.file = file;
-	ractl.ra = ra;
-	ractl.mapping = file->f_mapping;
+	mapping = __filemap_file_mapping(file);
 
 	/* If we don't want any read-ahead, don't bother */
-	if (vmf->vma->vm_flags & VM_RAND_READ || !ra->ra_pages)
+	if (__filemap_vmf_vma(vmf)->vm_flags & VM_RAND_READ || !ra->ra_pages)
 		return fpin;
 
 	/*
@@ -3760,7 +4672,7 @@ do_async_mmap_readahead(struct vm_fault *vmf, struct folio *folio)
 	 * keep the counter symmetric.
 	 */
 	if (likely(!folio_test_locked(folio)) &&
-	    !(vmf->vma->vm_flags & (VM_SEQ_READ | VM_EXEC))) {
+	    !(__filemap_vmf_vma(vmf)->vm_flags & (VM_SEQ_READ | VM_EXEC))) {
 		mmap_miss = READ_ONCE(ra->mmap_miss);
 		if (mmap_miss)
 			WRITE_ONCE(ra->mmap_miss, --mmap_miss);
@@ -3768,14 +4680,15 @@ do_async_mmap_readahead(struct vm_fault *vmf, struct folio *folio)
 
 	if (folio_test_readahead(folio)) {
 		fpin = maybe_unlock_mmap_for_io(vmf, fpin);
-		page_cache_async_ra(&ractl, folio, ra->ra_pages);
+		__filemap_async_ra(file, mapping, vmf->pgoff, false, folio,
+				   ra->ra_pages);
 	}
 	return fpin;
 }
 
 static vm_fault_t filemap_fault_recheck_pte_none(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __filemap_vmf_vma(vmf);
 	vm_fault_t ret = 0;
 	pte_t *ptep;
 	pmd_t *__safec_nullable pmd_maybe;
@@ -3801,23 +4714,22 @@ static vm_fault_t filemap_fault_recheck_pte_none(struct vm_fault *vmf)
 	if (!(vmf->flags & FAULT_FLAG_ORIG_PTE_VALID))
 		return 0;
 
-	pmd_maybe = vmf->pmd;
+	pmd_maybe = __filemap_vmf_pmd(vmf);
 	if (unlikely(!pmd_maybe))
 		return 0;
 	pmd = pmd_maybe;
 
-	ptep = pte_offset_map_ro_nolock(vma->vm_mm, pmd, vmf->address,
-					&vmf->ptl);
+	ptep = __filemap_pte_offset_map_ro_nolock(vmf, pmd);
 	if (unlikely(!ptep))
 		return VM_FAULT_NOPAGE;
 
 	if (unlikely(!pte_none(ptep_get_lockless(ptep)))) {
 		ret = VM_FAULT_NOPAGE;
 	} else {
-		spin_lock(vmf->ptl);
+		__filemap_vmf_ptl_lock(vmf);
 		if (unlikely(!pte_none(ptep_get(ptep))))
 			ret = VM_FAULT_NOPAGE;
-		spin_unlock(vmf->ptl);
+		__filemap_vmf_ptl_unlock(vmf);
 	}
 	pte_unmap(ptep);
 	return ret;
@@ -3849,7 +4761,7 @@ static vm_fault_t filemap_fault_recheck_pte_none(struct vm_fault *vmf)
 vm_fault_t filemap_fault(struct vm_fault *vmf)
 {
 	int error;
-	struct file *__safec_nullable vm_file = vmf->vma->vm_file;
+	struct file *__safec_nullable vm_file = __filemap_vmf_vm_file(vmf);
 	struct file *file;
 #ifdef __SAFE_C__
 	struct file *__single __safec_nullable fpin = 0;
@@ -3866,10 +4778,10 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 	if (unlikely(!vm_file))
 		return VM_FAULT_SIGBUS;
 	file = vm_file;
-	mapping = file->f_mapping;
-	inode = mapping->host;
+	mapping = __filemap_file_mapping(file);
+	inode = __filemap_mapping_host(mapping);
 
-	max_idx = DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE);
+	max_idx = DIV_ROUND_UP(__filemap_i_size_read(inode), PAGE_SIZE);
 	if (unlikely(index >= max_idx))
 		return VM_FAULT_SIGBUS;
 
@@ -3879,15 +4791,19 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 	 * Do we have something in the page cache already?
 	 */
 	folio = filemap_get_folio(mapping, index);
-	if (likely(!IS_ERR(folio))) {
+	if (likely(!__filemap_is_err_folio(folio))) {
 		/*
 		 * We found the page, so try async readahead before waiting for
 		 * the lock.
 		 */
-		if (!(vmf->flags & FAULT_FLAG_TRIED))
+		if (!(vmf->flags & FAULT_FLAG_TRIED)) {
 			fpin = do_async_mmap_readahead(vmf, folio);
+			file = fpin ? fpin : __filemap_vmf_must_file(vmf);
+			mapping = __filemap_file_mapping(file);
+			inode = __filemap_mapping_host(mapping);
+		}
 		if (unlikely(!folio_test_uptodate(folio))) {
-			filemap_invalidate_lock_shared(mapping);
+			__filemap_invalidate_lock_shared(mapping);
 			mapping_locked = true;
 		}
 	} else {
@@ -3897,31 +4813,42 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 
 		/* No page in the page cache at all */
 		count_vm_event(PGMAJFAULT);
-		count_memcg_event_mm(vmf->vma->vm_mm, PGMAJFAULT);
+		__filemap_count_memcg_pgmajfault(vmf);
 		ret = VM_FAULT_MAJOR;
 		fpin = do_sync_mmap_readahead(vmf);
+		file = fpin ? fpin : __filemap_vmf_must_file(vmf);
+		mapping = __filemap_file_mapping(file);
+		inode = __filemap_mapping_host(mapping);
 retry_find:
 		/*
 		 * See comment in filemap_create_folio() why we need
 		 * invalidate_lock
 		 */
 		if (!mapping_locked) {
-			filemap_invalidate_lock_shared(mapping);
+			__filemap_invalidate_lock_shared(mapping);
 			mapping_locked = true;
 		}
 		folio = __filemap_get_folio(mapping, index,
 					  FGP_CREAT|FGP_FOR_MMAP,
 					  vmf->gfp_mask);
-		if (IS_ERR(folio)) {
+		if (__filemap_is_err_folio(folio)) {
 			if (fpin)
 				goto out_retry;
-			filemap_invalidate_unlock_shared(mapping);
+			__filemap_invalidate_unlock_shared(mapping);
 			return VM_FAULT_OOM;
 		}
 	}
 
-	if (!lock_folio_maybe_drop_mmap(vmf, folio, &fpin))
-		goto out_retry;
+	{
+		int locked;
+
+		fpin = lock_folio_maybe_drop_mmap(fpin, vmf, folio, &locked);
+		file = fpin ? fpin : __filemap_vmf_must_file(vmf);
+		mapping = __filemap_file_mapping(file);
+		inode = __filemap_mapping_host(mapping);
+		if (!locked)
+			goto out_retry;
+	}
 
 	/* Did it get truncated? */
 	if (unlikely(__filemap_folio_mapping(folio) != mapping)) {
@@ -3967,20 +4894,20 @@ retry_find:
 		goto out_retry;
 	}
 	if (mapping_locked)
-		filemap_invalidate_unlock_shared(mapping);
+		__filemap_invalidate_unlock_shared(mapping);
 
 	/*
 	 * Found the page and have a reference on it.
 	 * We must recheck i_size under page lock.
 	 */
-	max_idx = DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE);
+	max_idx = DIV_ROUND_UP(__filemap_i_size_read(inode), PAGE_SIZE);
 	if (unlikely(index >= max_idx)) {
 		folio_unlock(folio);
 		folio_put(folio);
 		return VM_FAULT_SIGBUS;
 	}
 
-	vmf->page = folio_file_page(folio, index);
+	__filemap_vmf_set_folio_page(vmf, folio, index);
 	return ret | VM_FAULT_LOCKED;
 
 page_not_uptodate:
@@ -3991,26 +4918,25 @@ page_not_uptodate:
 	 * and we need to check for errors.
 	 */
 	fpin = maybe_unlock_mmap_for_io(vmf, fpin);
-	{
-		int (*read_folio)(struct file *, struct folio *) = mapping->a_ops->read_folio;
-
-		if (!read_folio) {
-			folio_unlock(folio);
-			if (fpin)
-				goto out_retry;
-			folio_put(folio);
-			filemap_invalidate_unlock_shared(mapping);
-			return VM_FAULT_SIGBUS;
-		}
-		error = filemap_read_folio(file, read_folio, folio);
+	file = fpin ? fpin : __filemap_vmf_must_file(vmf);
+	mapping = __filemap_file_mapping(file);
+	inode = __filemap_mapping_host(mapping);
+	if (!__filemap_has_read_folio(mapping)) {
+		folio_unlock(folio);
+		if (fpin)
+			goto out_retry;
+		folio_put(folio);
+		__filemap_invalidate_unlock_shared(mapping);
+		return VM_FAULT_SIGBUS;
 	}
+	error = __filemap_call_aops_read_folio(file, mapping, folio);
 	if (fpin)
 		goto out_retry;
 	folio_put(folio);
 
 	if (!error || error == AOP_TRUNCATED_PAGE)
 		goto retry_find;
-	filemap_invalidate_unlock_shared(mapping);
+	__filemap_invalidate_unlock_shared(mapping);
 
 	return VM_FAULT_SIGBUS;
 
@@ -4019,14 +4945,14 @@ out_retry:
 	 * With fpin set, the fault lock was already dropped. Otherwise it is
 	 * still held. Release invalidate_lock before dropping either protection.
 	 */
-	if (!IS_ERR(folio))
+	if (!__filemap_is_err_folio(folio))
 		folio_put(folio);
 	if (mapping_locked)
-		filemap_invalidate_unlock_shared(mapping);
+		__filemap_invalidate_unlock_shared(mapping);
 	if (fpin)
 		fput(fpin);
 	else if (!(vmf->flags & FAULT_FLAG_RETRY_NOWAIT))
-		release_fault_lock(vmf);
+		__filemap_release_fault_lock(vmf);
 	return ret | VM_FAULT_RETRY;
 }
 EXPORT_SYMBOL(filemap_fault);
@@ -4034,8 +4960,8 @@ EXPORT_SYMBOL(filemap_fault);
 static bool filemap_map_pmd(struct vm_fault *vmf, struct folio *folio,
 		pgoff_t start)
 {
-	struct mm_struct *mm = vmf->vma->vm_mm;
-	pmd_t *__safec_nullable pmd_maybe = vmf->pmd;
+	struct mm_struct *mm = __filemap_vmf_vm_mm(vmf);
+	pmd_t *__safec_nullable pmd_maybe = __filemap_vmf_pmd(vmf);
 	pmd_t *pmd;
 
 	if (unlikely(!pmd_maybe))
@@ -4059,8 +4985,8 @@ static bool filemap_map_pmd(struct vm_fault *vmf, struct folio *folio,
 		}
 	}
 
-	if (pmd_none(*pmd) && vmf->prealloc_pte)
-		pmd_install(mm, pmd, &vmf->prealloc_pte);
+	if (pmd_none(*pmd))
+		__filemap_vmf_pmd_install(vmf, pmd);
 
 	return false;
 }
@@ -4075,9 +5001,13 @@ static struct folio *__safec_nullable next_uptodate_folio(struct xa_state *xas,
 	do {
 		if (!folio)
 			return 0;
-		if (xas_retry(xas, folio))
+		if (__filemap_folio_is_zero(folio))
 			continue;
-		if (xa_is_value(folio))
+		if (__filemap_folio_is_retry(folio)) {
+			xas_reset(xas);
+			continue;
+		}
+		if (__filemap_folio_is_value(folio))
 			continue;
 		if (!folio_try_get(folio))
 			continue;
@@ -4086,7 +5016,7 @@ static struct folio *__safec_nullable next_uptodate_folio(struct xa_state *xas,
 		if (folio_test_locked(folio))
 			goto skip;
 		/* Has the page moved or been split? */
-		if (unlikely(folio != __filemap_entry_to_folio(xas_reload(xas))))
+		if (unlikely(__filemap_xas_reload_folio_ne(xas, folio)))
 			goto skip;
 		if (!folio_test_uptodate(folio) || folio_test_readahead(folio))
 			goto skip;
@@ -4096,7 +5026,8 @@ static struct folio *__safec_nullable next_uptodate_folio(struct xa_state *xas,
 			goto unlock;
 		if (!folio_test_uptodate(folio))
 			goto unlock;
-		max_idx = DIV_ROUND_UP(i_size_read(mapping->host), PAGE_SIZE);
+		max_idx = DIV_ROUND_UP(__filemap_i_size_read(__filemap_mapping_host(mapping)),
+				       PAGE_SIZE);
 		if (xas->xa_index >= max_idx)
 			goto unlock;
 		return folio;
@@ -4122,9 +5053,9 @@ static vm_fault_t filemap_map_folio_range(struct vm_fault *vmf,
 		__filemap_require_mapping(__filemap_folio_mapping(folio));
 	unsigned int ref_from_caller = 1;
 	vm_fault_t ret = 0;
-	struct page *page = folio_page(folio, start);
+	struct page *page = __filemap_folio_pages(folio, start);
 	unsigned int count = 0;
-	pte_t *__safec_nullable old_ptep_maybe = vmf->pte;
+	pte_t *__safec_nullable old_ptep_maybe = __filemap_vmf_pte(vmf);
 	pte_t *old_ptep;
 	pte_t *cur_ptep;
 	unsigned long addr0;
@@ -4144,10 +5075,10 @@ static vm_fault_t filemap_map_folio_range(struct vm_fault *vmf,
 	 */
 	addr0 = addr - start * PAGE_SIZE;
 	if ((file_end >= folio_next_index(folio) || shmem_mapping(mapping)) &&
-	    folio_within_vma(folio, vmf->vma) &&
+	    __filemap_folio_within_vmf_vma(folio, vmf) &&
 	    (addr0 & PMD_MASK) == ((addr0 + folio_size(folio) - 1) & PMD_MASK)) {
 		cur_ptep = __filemap_pte_sub(cur_ptep, start);
-		vmf->pte = cur_ptep;
+		__filemap_vmf_set_pte(vmf, cur_ptep);
 		page -= start;
 		addr = addr0;
 		nr_pages = folio_nr_pages(folio);
@@ -4180,7 +5111,7 @@ skip:
 		count++;
 		page += count;
 		cur_ptep = __filemap_pte_add(cur_ptep, count);
-		vmf->pte = cur_ptep;
+		__filemap_vmf_set_pte(vmf, cur_ptep);
 		addr += count * PAGE_SIZE;
 		count = 0;
 	} while (--nr_pages > 0);
@@ -4194,7 +5125,7 @@ skip:
 			ret = VM_FAULT_NOPAGE;
 	}
 
-	vmf->pte = old_ptep;
+	__filemap_vmf_set_pte(vmf, old_ptep);
 	if (ref_from_caller)
 		/* Locked folios cannot get truncated. */
 		folio_ref_dec(folio);
@@ -4210,8 +5141,8 @@ static vm_fault_t filemap_map_order0_folio(struct vm_fault *vmf,
 		unsigned long *rss)
 {
 	vm_fault_t ret = 0;
-	struct page *page = folio_page(folio, 0);
-	pte_t *__safec_nullable ptep_maybe = vmf->pte;
+	struct page *page = __filemap_folio_page(folio, 0);
+	pte_t *__safec_nullable ptep_maybe = __filemap_vmf_pte(vmf);
 	pte_t *ptep;
 
 	if (unlikely(!ptep_maybe))
@@ -4243,16 +5174,15 @@ out:
 }
 
 static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
-					 struct vm_area_struct *vma,
-					 struct file *file,
 					 pgoff_t start_pgoff,
 					 pgoff_t end_pgoff)
 {
-	struct address_space *mapping = file->f_mapping;
+	struct vm_area_struct *vma = __filemap_vmf_vma(vmf);
+	struct file *__safec_nullable vm_file = __filemap_vma_file(vma);
+	struct file *file;
+	struct address_space *mapping;
 	pgoff_t file_end, last_pgoff = start_pgoff;
 	unsigned long addr;
-	XA_STATE(xas, &mapping->i_pages, start_pgoff);
-	struct folio *folio;
 	pmd_t *__safec_nullable pmd_maybe;
 	pmd_t *pmd;
 	pte_t *__safec_nullable ptep_alloc;
@@ -4261,12 +5191,22 @@ static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
 	unsigned long rss = 0;
 	unsigned int nr_pages = 0, folio_type;
 
+	if (unlikely(!vm_file))
+		return 0;
+	file = vm_file;
+	mapping = __filemap_file_mapping(file);
+
+	{
+		XA_STATE(xas, &mapping->i_pages, start_pgoff);
+		struct folio *folio;
+
 	/*
 	 * Recalculate end_pgoff based on file_end before calling
 	 * next_uptodate_folio() to avoid races with concurrent
 	 * truncation.
 	 */
-	file_end = DIV_ROUND_UP(i_size_read(mapping->host), PAGE_SIZE) - 1;
+	file_end = DIV_ROUND_UP(__filemap_i_size_read(__filemap_mapping_host(mapping)),
+				PAGE_SIZE) - 1;
 	end_pgoff = min(end_pgoff, file_end);
 
 	rcu_read_lock();
@@ -4287,7 +5227,7 @@ static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
 		goto out;
 	}
 
-	pmd_maybe = vmf->pmd;
+	pmd_maybe = __filemap_vmf_pmd(vmf);
 	if (unlikely(!pmd_maybe)) {
 		folio_unlock(folio);
 		folio_put(folio);
@@ -4297,14 +5237,14 @@ static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
 
 	addr = vma->vm_start +
 		((start_pgoff - vma_start_pgoff(vma)) << PAGE_SHIFT);
-	ptep_alloc = pte_offset_map_lock(vma->vm_mm, pmd, addr, &vmf->ptl);
+	ptep_alloc = __filemap_pte_offset_map_lock(vmf, pmd, addr);
 	if (!ptep_alloc) {
 		folio_unlock(folio);
 		folio_put(folio);
 		goto out;
 	}
 	ptep = ptep_alloc;
-	vmf->pte = ptep;
+	__filemap_vmf_set_pte(vmf, ptep);
 
 	folio_type = mm_counter_file(folio);
 	do {
@@ -4320,7 +5260,7 @@ static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
 
 		addr += (xas.xa_index - last_pgoff) << PAGE_SHIFT;
 		ptep = __filemap_pte_add(ptep, xas.xa_index - last_pgoff);
-		vmf->pte = ptep;
+		__filemap_vmf_set_pte(vmf, ptep);
 		last_pgoff = xas.xa_index;
 		end = folio_next_index(folio) - 1;
 		nr_pages = min(end, end_pgoff) - xas.xa_index + 1;
@@ -4362,11 +5302,12 @@ static vm_fault_t filemap_map_pages_file(struct vm_fault *vmf,
 
 		folio_unlock(folio);
 	} while ((folio = next_uptodate_folio(&xas, mapping, end_pgoff)) != NULL);
-	add_mm_counter(vma->vm_mm, folio_type, rss);
-	pte_unmap_unlock(ptep, vmf->ptl);
+	__filemap_add_mm_counter(vma, folio_type, rss);
+	__filemap_pte_unmap_unlock(ptep, vmf);
 	trace_mm_filemap_map_pages(mapping, start_pgoff, end_pgoff);
 out:
 	rcu_read_unlock();
+	}
 
 	return ret;
 }
@@ -4374,30 +5315,24 @@ out:
 vm_fault_t filemap_map_pages(struct vm_fault *vmf,
 			     pgoff_t start_pgoff, pgoff_t end_pgoff)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	struct file *__safec_nullable file = vma->vm_file;
-
-	if (unlikely(!file))
-		return 0;
-
-	return filemap_map_pages_file(vmf, vma, file, start_pgoff, end_pgoff);
+	return filemap_map_pages_file(vmf, start_pgoff, end_pgoff);
 }
 EXPORT_SYMBOL(filemap_map_pages);
 
 vm_fault_t filemap_page_mkwrite(struct vm_fault *vmf)
 {
-	struct file *__safec_nullable vm_file = vmf->vma->vm_file;
+	struct file *__safec_nullable vm_file = __filemap_vmf_vm_file(vmf);
 	struct file *file;
 	struct address_space *mapping;
-	struct folio *folio = page_folio(vmf->page);
+	struct folio *folio = __filemap_vmf_folio(vmf);
 	vm_fault_t ret = VM_FAULT_LOCKED;
 
 	if (unlikely(!vm_file))
 		return VM_FAULT_SIGBUS;
 	file = vm_file;
-	mapping = file->f_mapping;
+	mapping = __filemap_file_mapping(file);
 
-	sb_start_pagefault(mapping->host->i_sb);
+	sb_start_pagefault(__filemap_inode_sb(__filemap_mapping_host(mapping)));
 	file_update_time(file);
 	folio_lock(folio);
 	if (__filemap_folio_mapping(folio) != mapping) {
@@ -4413,7 +5348,7 @@ vm_fault_t filemap_page_mkwrite(struct vm_fault *vmf)
 	folio_mark_dirty(folio);
 	folio_wait_stable(folio);
 out:
-	sb_end_pagefault(mapping->host->i_sb);
+	sb_end_pagefault(__filemap_inode_sb(__filemap_mapping_host(mapping)));
 	return ret;
 }
 
@@ -4427,24 +5362,24 @@ const struct vm_operations_struct generic_file_vm_ops = {
 
 int generic_file_mmap(struct file *file, struct vm_area_struct *vma)
 {
-	struct address_space *mapping = file->f_mapping;
+	struct address_space *mapping = __filemap_file_mapping(file);
 
-	if (!mapping->a_ops->read_folio)
+	if (!__filemap_has_read_folio(mapping))
 		return -ENOEXEC;
-	file_accessed(file);
+	__filemap_file_accessed(file);
 	vma->vm_ops = &generic_file_vm_ops;
 	return 0;
 }
 
 int generic_file_mmap_prepare(struct vm_area_desc *desc)
 {
-	struct file *file = desc->file;
-	struct address_space *mapping = file->f_mapping;
+	struct file *file = __filemap_desc_file(desc);
+	struct address_space *mapping = __filemap_file_mapping(file);
 
-	if (!mapping->a_ops->read_folio)
+	if (!__filemap_has_read_folio(mapping))
 		return -ENOEXEC;
-	file_accessed(file);
-	desc->vm_ops = &generic_file_vm_ops;
+	__filemap_file_accessed(file);
+	__filemap_desc_set_vm_ops(desc, &generic_file_vm_ops);
 	return 0;
 }
 
@@ -4505,24 +5440,26 @@ static struct folio *do_read_cache_folio(struct address_space *mapping,
 	struct folio *folio;
 	int err;
 
-	if (!filler)
-		filler = mapping->a_ops->read_folio;
 repeat:
 	folio = filemap_get_folio(mapping, index);
-	if (IS_ERR(folio)) {
-		folio = filemap_alloc_folio(gfp, mapping_min_folio_order(mapping), NULL);
-		if (!folio)
+	if (__filemap_is_err_folio(folio)) {
+		struct folio *_Owned __safec_nullable new_folio;
+
+		new_folio = filemap_alloc_folio(gfp,
+					mapping_min_folio_order(mapping),
+					NULL);
+		if (!new_folio)
 			return __filemap_err_folio(-ENOMEM);
 		index = mapping_align_index(mapping, index);
-		err = filemap_add_folio(mapping, folio, index, gfp);
+		err = filemap_add_folio(mapping, new_folio, index, gfp);
 		if (unlikely(err)) {
-			folio_put(folio);
+			__filemap_folio_put_owned(new_folio);
 			if (err == -EEXIST)
 				goto repeat;
 			/* Presumably ENOMEM for xarray node */
 			return __filemap_err_folio(err);
 		}
-
+		folio = __filemap_to_cache_folio(mapping, new_folio);
 		goto filler;
 	}
 	if (folio_test_uptodate(folio))
@@ -4547,12 +5484,15 @@ repeat:
 	}
 
 filler:
-	if (unlikely(!filler)) {
+	if (filler) {
+		err = filemap_read_folio(file, filler, folio);
+	} else if (__filemap_has_read_folio(mapping)) {
+		err = __filemap_call_aops_read_folio(file, mapping, folio);
+	} else {
 		folio_unlock(folio);
 		folio_put(folio);
 		return __filemap_err_folio(-ENOEXEC);
 	}
-	err = filemap_read_folio(file, filler, folio);
 	if (err) {
 		folio_put(folio);
 		if (err == AOP_TRUNCATED_PAGE)
@@ -4625,8 +5565,8 @@ static struct page *do_read_cache_page(struct address_space *mapping,
 	struct folio *folio;
 
 	folio = do_read_cache_folio(mapping, index, filler, file, gfp);
-	if (IS_ERR(folio))
-		return folio_page(folio, 0);
+	if (__filemap_is_err_folio(folio))
+		return __filemap_folio_page(folio, 0);
 	return folio_file_page(folio, index);
 }
 
@@ -4667,52 +5607,27 @@ EXPORT_SYMBOL(read_cache_page_gfp);
  */
 static void dio_warn_stale_pagecache(struct file *filp)
 {
-	__unsafe static DEFINE_RATELIMIT_STATE(_rs, 86400 * HZ, DEFAULT_RATELIMIT_BURST);
-	char pathname[128];
-	const char *path;
-
-	errseq_set(&filp->f_mapping->wb_err, -EIO);
-	if (__ratelimit(&_rs)) {
-#ifdef __SAFE_C__
-		const char *__null_terminated nt_path;
-		const char *__null_terminated comm;
-
-		path = file_path(filp, pathname, sizeof(pathname));
-		__unsafe {
-			nt_path = IS_ERR(path) ? "(unknown)" :
-				__unsafe_forge_null_terminated(const char *, path);
-			comm = __unsafe_forge_null_terminated(const char *, current->comm);
-		}
-		pr_crit("Page cache invalidation failure on direct I/O.  Possible data corruption due to collision with buffered I/O!\n");
-		pr_crit("File: %s PID: %d Comm: %.20s\n", nt_path, current->pid,
-			comm);
-#else
-		path = file_path(filp, pathname, sizeof(pathname));
-		if (IS_ERR(path))
-			path = "(unknown)";
-		pr_crit("Page cache invalidation failure on direct I/O.  Possible data corruption due to collision with buffered I/O!\n");
-		pr_crit("File: %s PID: %d Comm: %.20s\n", path, current->pid,
-			current->comm);
-#endif
-	}
+	errseq_set(__filemap_mapping_wb_err(__filemap_file_mapping(filp)),
+		   -EIO);
+	__filemap_dio_warn_log(filp);
 }
 
 void kiocb_invalidate_post_direct_write(struct kiocb *iocb, size_t count)
 {
-	struct address_space *mapping = iocb->ki_filp->f_mapping;
+	struct address_space *mapping = __filemap_ki_mapping(iocb);
 
 	if (mapping->nrpages &&
 	    invalidate_inode_pages2_range(mapping,
 			iocb->ki_pos >> PAGE_SHIFT,
 			(iocb->ki_pos + count - 1) >> PAGE_SHIFT))
-		dio_warn_stale_pagecache(iocb->ki_filp);
+		dio_warn_stale_pagecache(__filemap_ki_filp(iocb));
 }
 
 ssize_t
 generic_file_direct_write(struct kiocb *iocb, struct iov_iter *from)
 {
-	struct address_space *mapping = iocb->ki_filp->f_mapping;
-	size_t write_len = iov_iter_count(from);
+	struct address_space *mapping = __filemap_ki_mapping(iocb);
+	size_t write_len = __filemap_iov_iter_count(from);
 	ssize_t written;
 
 	/*
@@ -4726,9 +5641,9 @@ generic_file_direct_write(struct kiocb *iocb, struct iov_iter *from)
 		return written;
 	}
 
-	if (!mapping->a_ops->direct_IO)
+	if (!__filemap_has_direct_io(mapping))
 		return -EINVAL;
-	written = mapping->a_ops->direct_IO(iocb, from);
+	written = __filemap_direct_io(mapping, iocb, from);
 
 	/*
 	 * Finally, try again to invalidate clean pages which might have been
@@ -4748,30 +5663,30 @@ generic_file_direct_write(struct kiocb *iocb, struct iov_iter *from)
 	 * Skip invalidation for async writes or if mapping has no pages.
 	 */
 	if (written > 0) {
-		struct inode *inode = mapping->host;
+		struct inode *inode = __filemap_mapping_host(mapping);
 		loff_t pos = iocb->ki_pos;
 
 		kiocb_invalidate_post_direct_write(iocb, written);
 		pos += written;
 		write_len -= written;
-		if (pos > i_size_read(inode) && !S_ISBLK(inode->i_mode)) {
-			i_size_write(inode, pos);
+		if (pos > __filemap_i_size_read(inode) && !S_ISBLK(inode->i_mode)) {
+			__filemap_i_size_write(inode, pos);
 			mark_inode_dirty(inode);
 		}
 		iocb->ki_pos = pos;
 	}
 	if (written != -EIOCBQUEUED)
-		iov_iter_revert(from, write_len - iov_iter_count(from));
+		iov_iter_revert(from,
+				write_len - __filemap_iov_iter_count(from));
 	return written;
 }
 EXPORT_SYMBOL(generic_file_direct_write);
 
 ssize_t generic_perform_write(struct kiocb *iocb, struct iov_iter *i)
 {
-	struct file *file = iocb->ki_filp;
+	struct file *file = __filemap_ki_filp(iocb);
 	loff_t pos = iocb->ki_pos;
-	struct address_space *mapping = file->f_mapping;
-	const struct address_space_operations *a_ops = mapping->a_ops;
+	struct address_space *mapping = __filemap_file_mapping(file);
 	size_t chunk = mapping_max_folio_size(mapping);
 	long status = 0;
 	ssize_t written = 0;
@@ -4781,21 +5696,16 @@ ssize_t generic_perform_write(struct kiocb *iocb, struct iov_iter *i)
 		size_t offset;		/* Offset into folio */
 		size_t bytes;		/* Bytes to write to folio */
 		size_t copied;		/* Bytes copied from user */
-#ifdef __SAFE_C__
-		void *__fm_single fsdata;
+		struct __filemap_write_fsdata fsdata = {};
+		int write_begin_err = 0;
 
-		__unsafe { fsdata = __unsafe_forge_single(void *, 0); }
-#else
-		void *fsdata = NULL;
-#endif
-
-		bytes = iov_iter_count(i);
+		bytes = __filemap_iov_iter_count(i);
 retry:
 		offset = pos & (chunk - 1);
 		bytes = min(chunk - offset, bytes);
 		balance_dirty_pages_ratelimited(mapping);
 
-		if (fatal_signal_pending(current)) {
+		if (__filemap_fatal_signal_pending()) {
 			status = -EINTR;
 			break;
 		}
@@ -4804,39 +5714,33 @@ retry:
 		 * Some filesystems can extend i_size even when nothing was copied.
 		 * Prefault writes beyond EOF to catch unreadable source buffers.
 		 */
-		if (unlikely(pos > i_size_read(mapping->host)) &&
+		if (unlikely(pos > __filemap_i_size_read(__filemap_mapping_host(mapping))) &&
 		    fault_in_iov_iter_readable(i, bytes) == bytes) {
 			status = -EFAULT;
 			break;
 		}
 
-		int (*__safec_nullable write_begin)(const struct kiocb *,
-				struct address_space *, loff_t, unsigned,
-				struct folio **, void **) = a_ops->write_begin;
-		int (*__safec_nullable write_end)(const struct kiocb *,
-				struct address_space *, loff_t, unsigned,
-				unsigned, struct folio *, void *) =
-			a_ops->write_end;
-
-		if (unlikely(!write_begin)) {
+		if (unlikely(!__filemap_has_write_begin(mapping))) {
 			status = -EINVAL;
 			break;
 		}
-		if (unlikely(!write_end)) {
+		if (unlikely(!__filemap_has_write_end(mapping))) {
 			status = -EINVAL;
 			break;
 		}
 
-		status = write_begin(iocb, mapping, pos, bytes,
-						&folio, &fsdata);
-		if (unlikely(status < 0))
+		folio = __filemap_write_begin(mapping, iocb, mapping, pos,
+					      bytes, &fsdata, &write_begin_err);
+		if (unlikely(!folio)) {
+			status = write_begin_err < 0 ? write_begin_err : -ENOMEM;
 			break;
+		}
 
 		offset = offset_in_folio(folio, pos);
 		if (bytes > folio_size(folio) - offset)
 			bytes = folio_size(folio) - offset;
 
-		if (mapping_writably_mapped(mapping))
+		if (__filemap_mapping_writably_mapped(mapping))
 			flush_dcache_folio(folio);
 
 		/*
@@ -4848,8 +5752,8 @@ retry:
 		copied = copy_folio_from_iter_atomic(folio, offset, bytes, i);
 		flush_dcache_folio(folio);
 
-		status = write_end(iocb, mapping, pos, bytes, copied,
-						folio, fsdata);
+		status = __filemap_write_end(mapping, iocb, mapping, pos, bytes,
+					     copied, folio, &fsdata);
 		if (unlikely(status != copied)) {
 			iov_iter_revert(i, copied - max(status, 0L));
 			if (unlikely(status < 0))
@@ -4884,7 +5788,7 @@ retry:
 			pos += status;
 			written += status;
 		}
-	} while (iov_iter_count(i));
+	} while (__filemap_iov_iter_count(i));
 
 	if (!written)
 		return status;
@@ -4916,9 +5820,9 @@ EXPORT_SYMBOL(generic_perform_write);
  */
 ssize_t __generic_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 {
-	struct file *file = iocb->ki_filp;
-	struct address_space *mapping = file->f_mapping;
-	struct inode *inode = mapping->host;
+	struct file *file = __filemap_ki_filp(iocb);
+	struct address_space *mapping = __filemap_file_mapping(file);
+	struct inode *inode = __filemap_mapping_host(mapping);
 	ssize_t ret;
 
 	ret = file_remove_privs(file);
@@ -4938,7 +5842,7 @@ ssize_t __generic_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 		 * not succeed (even if it did, DAX does not handle dirty
 		 * page-cache pages correctly).
 		 */
-		if (ret < 0 || !iov_iter_count(from) || IS_DAX(inode))
+		if (ret < 0 || !__filemap_iov_iter_count(from) || IS_DAX(inode))
 			return ret;
 		return direct_write_fallback(iocb, from, ret,
 				generic_perform_write(iocb, from));
@@ -4963,18 +5867,19 @@ EXPORT_SYMBOL(__generic_file_write_iter);
  */
 ssize_t generic_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 {
-	struct file *file = iocb->ki_filp;
-	struct inode *inode = file->f_mapping->host;
+	struct file *file = __filemap_ki_filp(iocb);
+	struct inode *inode =
+		__filemap_mapping_host(__filemap_file_mapping(file));
 	ssize_t ret;
 
-	inode_lock(inode);
+	__filemap_inode_lock(inode);
 	ret = generic_write_checks(iocb, from);
 	if (ret > 0)
 		ret = __generic_file_write_iter(iocb, from);
-	inode_unlock(inode);
+	__filemap_inode_unlock(inode);
 
 	if (ret > 0)
-		ret = generic_write_sync(iocb, ret);
+		ret = __filemap_generic_write_sync(iocb, ret);
 	return ret;
 }
 EXPORT_SYMBOL(generic_file_write_iter);
@@ -5001,14 +5906,14 @@ bool filemap_release_folio(struct folio *folio, gfp_t gfp)
 	struct address_space *__safec_nullable const mapping =
 		__filemap_folio_mapping(folio);
 
-	BUG_ON(!folio_test_locked(folio));
+	__filemap_bug_on(!folio_test_locked(folio));
 	if (!folio_needs_release(folio))
 		return true;
 	if (folio_test_writeback(folio))
 		return false;
 
-	if (mapping && mapping->a_ops->release_folio)
-		return mapping->a_ops->release_folio(folio, gfp);
+	if (mapping)
+		return __filemap_try_release_folio_op(mapping, folio, gfp);
 	return try_to_free_buffers(folio);
 }
 EXPORT_SYMBOL(filemap_release_folio);
@@ -5029,16 +5934,18 @@ EXPORT_SYMBOL(filemap_release_folio);
 int filemap_invalidate_inode(struct inode *inode, bool flush,
 			     loff_t start, loff_t end)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __filemap_inode_mapping(inode);
 	pgoff_t first = start >> PAGE_SHIFT;
 	pgoff_t last = end >> PAGE_SHIFT;
 	pgoff_t nr = end == LLONG_MAX ? ULONG_MAX : last - first + 1;
 
-	if (!mapping || !mapping->nrpages || end < start)
+	if (!mapping)
+		return 0;
+	if (!mapping->nrpages || end < start)
 		goto out;
 
 	/* Prevent new folios from being added to the inode. */
-	filemap_invalidate_lock(mapping);
+	__filemap_invalidate_lock(mapping);
 
 	if (!mapping->nrpages)
 		goto unlock;
@@ -5053,7 +5960,7 @@ int filemap_invalidate_inode(struct inode *inode, bool flush,
 	invalidate_inode_pages2_range(mapping, start / PAGE_SIZE, end / PAGE_SIZE);
 
 unlock:
-	filemap_invalidate_unlock(mapping);
+	__filemap_invalidate_unlock(mapping);
 out:
 	return filemap_check_errors(mapping);
 }
@@ -5098,7 +6005,7 @@ static void filemap_cachestat(struct address_space *mapping,
 		 * the rcu-protected xarray.
 		 */
 
-		if (xas_retry(&xas, folio))
+		if (__filemap_xas_retry(&xas, folio))
 			continue;
 
 		order = xas_get_order(&xas);
@@ -5113,7 +6020,7 @@ static void filemap_cachestat(struct address_space *mapping,
 		if (folio_last_index > last_index)
 			nr_pages -= folio_last_index - last_index;
 
-		if (xa_is_value(folio)) {
+		if (__filemap_folio_is_value(folio)) {
 			/* page is evicted */
 			void *shadow = (void *)folio;
 			bool workingset; /* not used */
@@ -5247,7 +6154,7 @@ SYSCALL_DEFINE4(cachestat, unsigned int, fd,
 	last_index =
 		csr.len == 0 ? ULONG_MAX : (csr.off + csr.len - 1) >> PAGE_SHIFT;
 	memset(&cs, 0, sizeof(struct cachestat));
-	mapping = fd_file(f)->f_mapping;
+	mapping = __filemap_file_mapping(fd_file(f));
 	filemap_cachestat(mapping, first_index, last_index, &cs);
 
 	if (copy_to_user(cstat, &cs, sizeof(struct cachestat)))

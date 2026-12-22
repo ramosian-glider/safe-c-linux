@@ -19,8 +19,6 @@
 #include <asm/setup.h>
 
 #ifdef CONFIG_OF
-extern int of_ioapic;
-extern u64 initial_dtb;
 extern void add_dtb(u64 data);
 void x86_of_pci_init(void);
 void x86_flattree_get_config(void);
@@ -31,6 +29,13 @@ static inline void x86_flattree_get_config(void) { }
 #define of_ioapic 0
 #endif
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#ifdef CONFIG_OF
+extern int of_ioapic;
+extern u64 initial_dtb;
+#endif
 extern char cmd_line[COMMAND_LINE_SIZE];
 
 #endif /* __ASSEMBLER__ */

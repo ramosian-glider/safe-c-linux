@@ -53,6 +53,148 @@ static struct kset *__safec_nullable bus_kset;
 static int __must_check bus_rescan_devices_helper(struct device *dev,
 						void *data);
 
+__unsafe static __always_inline struct bus_attribute *
+bus_attr_from_attr(struct attribute *attr)
+{
+	return to_bus_attr(attr);
+}
+
+__unsafe static __always_inline struct driver_attribute *
+drv_attr_from_attr(struct attribute *attr)
+{
+	return to_drv_attr(attr);
+}
+
+__unsafe static __always_inline struct driver_private *
+drv_priv_from_kobj(struct kobject *kobj)
+{
+	return to_driver(kobj);
+}
+
+__unsafe static __always_inline struct subsys_private *
+subsys_priv_from_kobj(struct kobject *kobj)
+{
+	return to_subsys_private(kobj);
+}
+
+__unsafe static __always_inline void
+bus_subsys_put(const struct subsys_private *__safec_nullable sp)
+{
+	subsys_put((struct subsys_private *)sp);
+}
+
+__unsafe static __always_inline struct subsys_private *__safec_nullable
+bus_find_subsys_locked(struct kset *bk, const struct bus_type *bus)
+{
+	struct kobject *kobj;
+
+	list_for_each_entry(kobj, &bk->list, entry) {
+		struct kset *kset = container_of(kobj, struct kset, kobj);
+		struct subsys_private *entry =
+			container_of_const(kset, struct subsys_private, subsys);
+
+		if (entry->bus == bus)
+			return entry;
+	}
+	return NULL;
+}
+
+__unsafe static __always_inline const struct bus_type *__safec_nullable
+dev_get_bus(struct device *dev)
+{
+	return dev->bus;
+}
+
+__unsafe static __always_inline const struct bus_type *__safec_nullable
+drv_get_bus(struct device_driver *drv)
+{
+	return drv->bus;
+}
+
+__unsafe static __always_inline struct device_driver *__safec_nullable
+dev_get_driver(struct device *dev)
+{
+	return dev->driver;
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated
+bus_drv_name(struct device_driver *drv)
+{
+	return drv->name;
+}
+
+__unsafe static __always_inline struct module *__safec_nullable
+bus_drv_owner(struct device_driver *drv)
+{
+	return drv->owner;
+}
+
+static __always_inline const struct bus_type *
+bus_subsys_bus(const struct subsys_private *sp)
+{
+	__unsafe {
+		return sp->bus;
+	}
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated
+bus_type_name(const struct bus_type *bus)
+{
+	return bus->name;
+}
+
+__unsafe static __always_inline int
+bus_dev_add_groups(struct device *dev, const struct bus_type *bus)
+{
+	return device_add_groups(dev, bus->dev_groups);
+}
+
+__unsafe static __always_inline void
+bus_dev_remove_groups(struct device *dev, const struct bus_type *bus)
+{
+	device_remove_groups(dev, bus->dev_groups);
+}
+
+__unsafe static __always_inline int
+bus_drv_add_groups(struct device_driver *drv, const struct bus_type *bus)
+{
+	if (!bus->drv_groups)
+		return 0;
+	return driver_add_groups(drv, bus->drv_groups);
+}
+
+__unsafe static __always_inline int
+bus_set_subsys_dev_name(struct device *dev, const struct bus_type *subsys)
+{
+	return dev_set_name(dev, "%s", subsys->name);
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated
+bus_dev_name(struct device *dev)
+{
+	return dev_name(dev);
+}
+
+__unsafe static __always_inline void
+bus_lock_dev_parent(struct device *dev)
+{
+	if (dev->type && dev->type->need_parent_lock && dev->parent)
+		device_lock(dev->parent);
+}
+
+__unsafe static __always_inline void
+bus_unlock_dev_parent(struct device *dev)
+{
+	if (dev->type && dev->type->need_parent_lock && dev->parent)
+		device_unlock(dev->parent);
+}
+
+__unsafe static __always_inline const struct device_type *__safec_nullable
+bus_dev_type(struct device *dev)
+{
+	return dev->type;
+}
+
 /**
  * bus_to_subsys - Turn a struct bus_type into a struct subsys_private
  *
@@ -71,7 +213,6 @@ struct subsys_private *__safec_nullable bus_to_subsys(const struct bus_type *__s
 {
 	struct subsys_private *__safec_nullable sp = NULL;
 	struct kset *__safec_nullable bk;
-	struct kobject *kobj;
 
 	__unsafe { bk = bus_kset; }
 
@@ -83,17 +224,7 @@ struct subsys_private *__safec_nullable bus_to_subsys(const struct bus_type *__s
 	if (list_empty(&bk->list))
 		goto done;
 
-	list_for_each_entry(kobj, &bk->list, entry) {
-		struct kset *kset = container_of(kobj, struct kset, kobj);
-		struct subsys_private *entry =
-			container_of_const(kset, struct subsys_private, subsys);
-
-		if (entry->bus == bus) {
-			sp = entry;
-			goto done;
-		}
-	}
-	sp = NULL;
+	sp = bus_find_subsys_locked(bk, bus);
 done:
 	sp = subsys_get(sp);
 	spin_unlock(&bk->list_lock);
@@ -114,31 +245,35 @@ static void bus_put(const struct bus_type *__safec_nullable bus)
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 
 	/* two puts are required as the call to bus_to_subsys incremented it again */
-	subsys_put(sp);
-	subsys_put(sp);
+	bus_subsys_put(sp);
+	bus_subsys_put(sp);
 }
 
 static ssize_t drv_attr_show(struct kobject *kobj, struct attribute *attr,
 			     char *buf)
 {
-	struct driver_attribute *drv_attr = to_drv_attr(attr);
-	struct driver_private *drv_priv = to_driver(kobj);
+	struct driver_attribute *drv_attr = drv_attr_from_attr(attr);
+	struct driver_private *drv_priv = drv_priv_from_kobj(kobj);
 	ssize_t ret = -EIO;
 
-	if (drv_attr->show)
-		ret = drv_attr->show(drv_priv->driver, buf);
+	__unsafe {
+		if (drv_attr->show)
+			ret = drv_attr->show(drv_priv->driver, buf);
+	}
 	return ret;
 }
 
 static ssize_t drv_attr_store(struct kobject *kobj, struct attribute *attr,
 			      const char *buf, size_t count)
 {
-	struct driver_attribute *drv_attr = to_drv_attr(attr);
-	struct driver_private *drv_priv = to_driver(kobj);
+	struct driver_attribute *drv_attr = drv_attr_from_attr(attr);
+	struct driver_private *drv_priv = drv_priv_from_kobj(kobj);
 	ssize_t ret = -EIO;
 
-	if (drv_attr->store)
-		ret = drv_attr->store(drv_priv->driver, buf, count);
+	__unsafe {
+		if (drv_attr->store)
+			ret = drv_attr->store(drv_priv->driver, buf, count);
+	}
 	return ret;
 }
 
@@ -147,9 +282,9 @@ static const struct sysfs_ops driver_sysfs_ops = {
 	.store	= drv_attr_store,
 };
 
-static void driver_release(struct kobject *kobj)
+__unsafe static void driver_release(struct kobject *kobj)
 {
-	struct driver_private *drv_priv = to_driver(kobj);
+	struct driver_private *drv_priv = drv_priv_from_kobj(kobj);
 
 	pr_debug("driver: '%s': %s\n", kobject_name(kobj),
 		 (const char *__null_terminated)__func__);
@@ -167,26 +302,30 @@ static const struct kobj_type driver_ktype = {
 static ssize_t bus_attr_show(struct kobject *kobj, struct attribute *attr,
 			     char *buf)
 {
-	struct bus_attribute *bus_attr = to_bus_attr(attr);
-	struct subsys_private *subsys_priv = to_subsys_private(kobj);
+	struct bus_attribute *bus_attr = bus_attr_from_attr(attr);
+	struct subsys_private *subsys_priv = subsys_priv_from_kobj(kobj);
 	/* return -EIO for reading a bus attribute without show() */
 	ssize_t ret = -EIO;
 
-	if (bus_attr->show)
-		ret = bus_attr->show(subsys_priv->bus, buf);
+	__unsafe {
+		if (bus_attr->show)
+			ret = bus_attr->show(subsys_priv->bus, buf);
+	}
 	return ret;
 }
 
 static ssize_t bus_attr_store(struct kobject *kobj, struct attribute *attr,
 			      const char *buf, size_t count)
 {
-	struct bus_attribute *bus_attr = to_bus_attr(attr);
-	struct subsys_private *subsys_priv = to_subsys_private(kobj);
+	struct bus_attribute *bus_attr = bus_attr_from_attr(attr);
+	struct subsys_private *subsys_priv = subsys_priv_from_kobj(kobj);
 	/* return -EIO for writing a bus attribute without store() */
 	ssize_t ret = -EIO;
 
-	if (bus_attr->store)
-		ret = bus_attr->store(subsys_priv->bus, buf, count);
+	__unsafe {
+		if (bus_attr->store)
+			ret = bus_attr->store(subsys_priv->bus, buf, count);
+	}
 	return ret;
 }
 
@@ -194,6 +333,18 @@ static const struct sysfs_ops bus_sysfs_ops = {
 	.show	= bus_attr_show,
 	.store	= bus_attr_store,
 };
+
+__unsafe static __always_inline int
+bus_subsys_create_file(const struct subsys_private *sp, struct attribute *attr)
+{
+	return sysfs_create_file(&((struct subsys_private *)sp)->subsys.kobj, attr);
+}
+
+__unsafe static __always_inline void
+bus_subsys_remove_file(const struct subsys_private *sp, struct attribute *attr)
+{
+	sysfs_remove_file(&((struct subsys_private *)sp)->subsys.kobj, attr);
+}
 
 int bus_create_file(const struct bus_type *bus, struct bus_attribute *attr)
 {
@@ -203,9 +354,9 @@ int bus_create_file(const struct bus_type *bus, struct bus_attribute *attr)
 	if (!sp)
 		return -EINVAL;
 
-	error = sysfs_create_file(&sp->subsys.kobj, &attr->attr);
+	error = bus_subsys_create_file(sp, &attr->attr);
 
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return error;
 }
 EXPORT_SYMBOL_GPL(bus_create_file);
@@ -217,14 +368,14 @@ void bus_remove_file(const struct bus_type *bus, struct bus_attribute *attr)
 	if (!sp)
 		return;
 
-	sysfs_remove_file(&sp->subsys.kobj, &attr->attr);
-	subsys_put(sp);
+	bus_subsys_remove_file(sp, &attr->attr);
+	bus_subsys_put(sp);
 }
 EXPORT_SYMBOL_GPL(bus_remove_file);
 
-static void bus_release(struct kobject *kobj)
+__unsafe static void bus_release(struct kobject *kobj)
 {
-	struct subsys_private *priv = to_subsys_private(kobj);
+	struct subsys_private *priv = subsys_priv_from_kobj(kobj);
 
 	lockdep_unregister_key(__safec_subsys_lock_key(priv));
 	kfree(priv);
@@ -252,7 +403,7 @@ static const struct kset_uevent_ops bus_uevent_ops = {
 static ssize_t unbind_store(struct device_driver *drv, const char *buf,
 			    size_t count)
 {
-	const struct bus_type *__safec_nullable bus = bus_get(drv->bus);
+	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
 #ifdef __SAFE_C__
 	struct device *__safec_nullable dev = 0;
 #else
@@ -262,7 +413,7 @@ static ssize_t unbind_store(struct device_driver *drv, const char *buf,
 
 	if (bus) {
 		dev = bus_find_device_by_name(bus, NULL, buf);
-		if (dev && dev->driver == drv) {
+		if (dev && dev_get_driver(dev) == drv) {
 			device_driver_detach(dev);
 			err = count;
 		}
@@ -282,7 +433,7 @@ __unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(unbind, 0200, NULL, unbind_store);
 static ssize_t bind_store(struct device_driver *drv, const char *buf,
 			  size_t count)
 {
-	const struct bus_type *__safec_nullable bus = bus_get(drv->bus);
+	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
 #ifdef __SAFE_C__
 	struct device *__safec_nullable dev = 0;
 #else
@@ -307,7 +458,13 @@ static ssize_t bind_store(struct device_driver *drv, const char *buf,
 }
 __unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(bind, 0200, NULL, bind_store);
 
-static ssize_t drivers_autoprobe_show(const struct bus_type *bus, char *buf)
+__unsafe static __always_inline void
+bus_subsys_set_autoprobe(const struct subsys_private *sp, unsigned int val)
+{
+	((struct subsys_private *)sp)->drivers_autoprobe = val;
+}
+
+__unsafe static ssize_t drivers_autoprobe_show(const struct bus_type *bus, char *buf)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	int ret;
@@ -328,12 +485,9 @@ static ssize_t drivers_autoprobe_store(const struct bus_type *bus,
 	if (!sp)
 		return -EINVAL;
 
-	if (buf[0] == '0')
-		sp->drivers_autoprobe = 0;
-	else
-		sp->drivers_autoprobe = 1;
+	bus_subsys_set_autoprobe(sp, buf[0] == '0' ? 0 : 1);
 
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return count;
 }
 
@@ -368,7 +522,9 @@ static struct device *__safec_nullable next_device(struct klist_iter *i)
 
 	if (n) {
 		dev_prv = to_device_private_bus(n);
-		dev = dev_prv->device;
+		__unsafe {
+			dev = dev_prv->device;
+		}
 	}
 	return dev;
 }
@@ -385,9 +541,34 @@ static struct device *__safec_nullable prev_device(struct klist_iter *i)
 
 	if (n) {
 		dev_prv = to_device_private_bus(n);
-		dev = dev_prv->device;
+		__unsafe {
+			dev = dev_prv->device;
+		}
 	}
 	return dev;
+}
+
+__unsafe static __always_inline void
+bus_klist_devices_iter_init(const struct subsys_private *sp,
+			    struct klist_iter *i,
+			    struct device *__safec_nullable start)
+{
+	klist_iter_init_node(&((struct subsys_private *)sp)->klist_devices, i,
+			     (start ? &device_priv(start)->knode_bus : NULL));
+}
+
+__unsafe static __always_inline int
+bus_call_dev_iter(device_iter_t fn, struct device *dev,
+		  void *__safec_nullable data)
+{
+	return fn(dev, (void *)data);
+}
+
+__unsafe static __always_inline int
+bus_call_dev_match(device_match_t match, struct device *dev,
+		   const void *__safec_nullable data)
+{
+	return match(dev, (const void *)data);
 }
 
 /**
@@ -415,30 +596,17 @@ int bus_for_each_dev(const struct bus_type *bus,
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	struct klist_iter i;
-	struct device *__safec_nullable dev;
+	struct device *__safec_nullable dev = NULL;
 	int error = 0;
 
 	if (!sp)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		klist_iter_init_node(&sp->klist_devices, &i,
-				     (start ? &device_priv(start)->knode_bus : NULL));
-	}
-	while (!error && (dev = next_device(&i))) {
-		__unsafe {
-			error = fn(dev, (void *)data);
-		}
-	}
-#else
-	klist_iter_init_node(&sp->klist_devices, &i,
-			     (start ? &start->p->knode_bus : NULL));
+	bus_klist_devices_iter_init(sp, &i, start);
 	while (!error && (dev = next_device(&i)))
-		error = fn(dev, data);
-#endif
+		error = bus_call_dev_iter(fn, dev, data);
 	klist_iter_exit(&i);
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return error;
 }
 EXPORT_SYMBOL_GPL(bus_for_each_dev);
@@ -458,7 +626,7 @@ EXPORT_SYMBOL_GPL(bus_for_each_dev);
  * if it does.  If the callback returns non-zero, this function will
  * return to the caller and not iterate over any more devices.
  */
-struct device *__safec_nullable
+__unsafe struct device *__safec_nullable
 bus_find_device(const struct bus_type *bus,
 		struct device *__safec_nullable start,
 		const void *__safec_nullable data,
@@ -475,39 +643,21 @@ bus_find_device(const struct bus_type *bus,
 	if (!sp)
 		return NULL;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		klist_iter_init_node(&sp->klist_devices, &i,
-				     (start ? &device_priv(start)->knode_bus : NULL));
-	}
-	while ((dev = next_device(&i))) {
-		bool matched;
-
-		__unsafe {
-			matched = match(dev, (const void *)data);
-		}
-		if (matched) {
-			get_device(dev);
-			break;
-		}
-	}
-#else
 	klist_iter_init_node(&sp->klist_devices, &i,
-			     (start ? &start->p->knode_bus : NULL));
+			     (start ? &device_priv(start)->knode_bus : NULL));
 	while ((dev = next_device(&i))) {
 		if (match(dev, data)) {
 			get_device(dev);
 			break;
 		}
 	}
-#endif
 	klist_iter_exit(&i);
 	subsys_put(sp);
 	return dev;
 }
 EXPORT_SYMBOL_GPL(bus_find_device);
 
-struct device *__safec_nullable
+__unsafe struct device *__safec_nullable
 bus_find_device_reverse(const struct bus_type *bus,
 			struct device *__safec_nullable start,
 			const void *__safec_nullable data,
@@ -524,48 +674,44 @@ bus_find_device_reverse(const struct bus_type *bus,
 	if (!sp)
 		return NULL;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		klist_iter_init_node(&sp->klist_devices, &i,
-				     (start ? &device_priv(start)->knode_bus : NULL));
-	}
-	while ((dev = prev_device(&i))) {
-		bool matched;
-
-		__unsafe {
-			matched = match(dev, (const void *)data);
-		}
-		if (matched) {
-			get_device(dev);
-			break;
-		}
-	}
-#else
 	klist_iter_init_node(&sp->klist_devices, &i,
-			     (start ? &start->p->knode_bus : NULL));
+			     (start ? &device_priv(start)->knode_bus : NULL));
 	while ((dev = prev_device(&i))) {
 		if (match(dev, data)) {
 			get_device(dev);
 			break;
 		}
 	}
-#endif
 	klist_iter_exit(&i);
 	subsys_put(sp);
 	return dev;
 }
 EXPORT_SYMBOL_GPL(bus_find_device_reverse);
 
+__unsafe static __always_inline struct device_driver *
+bus_drv_from_klist_node(struct klist_node *n)
+{
+	struct driver_private *drv_priv = container_of(n, struct driver_private, knode_bus);
+
+	return drv_priv->driver;
+}
+
 static struct device_driver *__safec_nullable next_driver(struct klist_iter *i)
 {
 	struct klist_node *__safec_nullable n = klist_next(i);
-	struct driver_private *drv_priv;
 
-	if (n) {
-		drv_priv = container_of(n, struct driver_private, knode_bus);
-		return drv_priv->driver;
-	}
+	if (n)
+		return bus_drv_from_klist_node(n);
 	return NULL;
+}
+
+__unsafe static __always_inline void
+bus_klist_drivers_iter_init(const struct subsys_private *sp,
+			    struct klist_iter *i,
+			    struct device_driver *__safec_nullable start)
+{
+	klist_iter_init_node(&((struct subsys_private *)sp)->klist_drivers, i,
+			     start ? &start->p->knode_bus : NULL);
 }
 
 /**
@@ -598,14 +744,11 @@ int bus_for_each_drv(const struct bus_type *bus, struct device_driver *start,
 	if (!sp)
 		return -EINVAL;
 
-	__unsafe {
-		klist_iter_init_node(&sp->klist_drivers, &i,
-				     start ? &start->p->knode_bus : NULL);
-	}
+	bus_klist_drivers_iter_init(sp, &i, start);
 	while ((drv = next_driver(&i)) && !error)
 		error = fn(drv, data);
 	klist_iter_exit(&i);
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return error;
 }
 EXPORT_SYMBOL_GPL(bus_for_each_drv);
@@ -623,11 +766,15 @@ static ssize_t driver_override_store(struct device *dev,
 	return count;
 }
 
-static ssize_t driver_override_show(struct device *dev,
-				    struct device_attribute *attr, char *buf)
+__unsafe static ssize_t driver_override_show(struct device *dev,
+					   struct device_attribute *attr, char *buf)
 {
-	guard(spinlock)(&dev->driver_override.lock);
-	return sysfs_emit(buf, "%s\n", dev->driver_override.name);
+	ssize_t ret;
+
+	spin_lock(&dev->driver_override.lock);
+	ret = sysfs_emit(buf, "%s\n", dev->driver_override.name);
+	spin_unlock(&dev->driver_override.lock);
+	return ret;
 }
 __unsafe static DEVICE_ATTR_RW(driver_override);
 
@@ -668,7 +815,7 @@ static const struct attribute_group driver_override_dev_group = {
  * - Create links to device's bus.
  * - Add the device to its bus's list of devices.
  */
-int bus_add_device(struct device *dev)
+__unsafe int bus_add_device(struct device *dev)
 {
 	struct subsys_private *sp;
 	int error;
@@ -730,10 +877,29 @@ out_put:
 	return error;
 }
 
+__unsafe static __always_inline void
+bus_probe_interfaces(const struct subsys_private *sp, struct device *dev)
+{
+	struct subsys_interface *sif;
+
+	list_for_each_entry(sif, &((struct subsys_private *)sp)->interfaces, node)
+		if (sif->add_dev)
+			sif->add_dev(dev, sif);
+}
+
+__unsafe static __always_inline void
+bus_remove_interfaces(const struct subsys_private *sp, struct device *dev)
+{
+	struct subsys_interface *sif;
+
+	list_for_each_entry(sif, &((struct subsys_private *)sp)->interfaces, node)
+		if (sif->remove_dev)
+			sif->remove_dev(dev, sif);
+}
+
 static void __bus_probe_device(struct device *dev)
 {
-	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev->bus);
-	struct subsys_interface *sif;
+	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev_get_bus(dev));
 
 	if (!sp)
 		return;
@@ -741,11 +907,9 @@ static void __bus_probe_device(struct device *dev)
 	device_initial_probe(dev);
 
 	mutex_lock(&sp->mutex);
-	list_for_each_entry(sif, &sp->interfaces, node)
-		if (sif->add_dev)
-			sif->add_dev(dev, sif);
+	bus_probe_interfaces(sp, dev);
 	mutex_unlock(&sp->mutex);
-	subsys_put(sp);
+	bus_subsys_put(sp);
 }
 
 /**
@@ -761,35 +925,20 @@ void bus_probe_device(struct device *dev)
 
 void bus_probe_device_deferred(struct device *dev)
 {
-	if (dev->type && dev->type->need_parent_lock && dev->parent)
-		device_lock(dev->parent);
+	bus_lock_dev_parent(dev);
 	__bus_probe_device(dev);
-	if (dev->type && dev->type->need_parent_lock && dev->parent)
-		device_unlock(dev->parent);
+	bus_unlock_dev_parent(dev);
 }
 
-/**
- * bus_remove_device - remove device from bus
- * @dev: device to be removed
- *
- * - Remove device from all interfaces.
- * - Remove symlink from bus' directory.
- * - Delete device from bus's list.
- * - Detach from its driver.
- * - Drop reference taken in bus_add_device().
- */
-void bus_remove_device(struct device *dev)
+__unsafe void bus_remove_device(struct device *dev)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev->bus);
-	struct subsys_interface *sif;
 
 	if (!sp)
 		return;
 
 	mutex_lock(&sp->mutex);
-	list_for_each_entry(sif, &sp->interfaces, node)
-		if (sif->remove_dev)
-			sif->remove_dev(dev, sif);
+	bus_remove_interfaces(sp, dev);
 	mutex_unlock(&sp->mutex);
 
 	sysfs_remove_link(&dev->kobj, "subsystem");
@@ -856,8 +1005,8 @@ static void remove_probe_files(const struct bus_type *bus)
 	bus_remove_file(bus, &bus_attr_drivers_probe);
 }
 
-static ssize_t uevent_store(struct device_driver *drv, const char *buf,
-			    size_t count)
+__unsafe static ssize_t uevent_store(struct device_driver *drv, const char *buf,
+				   size_t count)
 {
 	int rc;
 
@@ -866,11 +1015,18 @@ static ssize_t uevent_store(struct device_driver *drv, const char *buf,
 }
 __unsafe static DRIVER_ATTR_WO(uevent);
 
+__unsafe static __always_inline void
+bus_drv_remove_groups(struct device_driver *drv, const struct bus_type *bus)
+{
+	if (bus->drv_groups)
+		driver_remove_groups(drv, bus->drv_groups);
+}
+
 /**
  * bus_add_driver - Add a driver to the bus.
  * @drv: driver.
  */
-int bus_add_driver(struct device_driver *drv)
+__unsafe int bus_add_driver(struct device_driver *drv)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(drv->bus);
 	struct driver_private *priv;
@@ -895,16 +1051,12 @@ int bus_add_driver(struct device_driver *drv)
 		error = -ENOMEM;
 		goto out_put_bus;
 	}
-	__unsafe {
-		klist_init(&priv->klist_devices, NULL, NULL);
-	}
+	klist_init(&priv->klist_devices, NULL, NULL);
 	priv->driver = drv;
 	drv->p = priv;
 	priv->kobj.kset = sp->drivers_kset;
-	__unsafe {
-		error = kobject_init_and_add(&priv->kobj, &driver_ktype, NULL,
-					     "%s", drv->name);
-	}
+	error = kobject_init_and_add(&priv->kobj, &driver_ktype, NULL,
+				     "%s", drv->name);
 	if (error)
 		goto out_unregister;
 
@@ -953,12 +1105,19 @@ out_del_list:
 out_unregister:
 	kobject_put(&priv->kobj);
 	/* drv->p is freed in driver_release()  */
-	__unsafe {
-		drv->p = NULL;
-	}
+	drv->p = NULL;
 out_put_bus:
 	subsys_put(sp);
 	return error;
+}
+
+__unsafe static __always_inline void
+bus_drv_unregister_priv(struct device_driver *drv)
+{
+	klist_remove(&drv->p->knode_bus);
+	driver_detach(drv);
+	module_remove_driver(drv);
+	kobject_put(&drv->p->kobj);
 }
 
 /**
@@ -971,30 +1130,28 @@ out_put_bus:
  */
 void bus_remove_driver(struct device_driver *drv)
 {
-	struct subsys_private *__safec_nullable sp = bus_to_subsys(drv->bus);
+	struct subsys_private *__safec_nullable sp = bus_to_subsys(drv_get_bus(drv));
+	const struct bus_type *sp_bus;
 
 	if (!sp)
 		return;
 
-	pr_debug("bus: '%s': remove driver %s\n", sp->bus->name, drv->name);
+	sp_bus = bus_subsys_bus(sp);
+	pr_debug("bus: '%s': remove driver %s\n", bus_type_name(sp_bus), bus_drv_name(drv));
 
 	if (!drv->suppress_bind_attrs)
 		remove_bind_files(drv);
-	if (sp->bus->drv_groups)
-		driver_remove_groups(drv, sp->bus->drv_groups);
+	bus_drv_remove_groups(drv, sp_bus);
 	driver_remove_file(drv, &driver_attr_uevent);
-	klist_remove(&drv->p->knode_bus);
-	driver_detach(drv);
-	module_remove_driver(drv);
-	kobject_put(&drv->p->kobj);
+	bus_drv_unregister_priv(drv);
 
 	/*
 	 * Decrement the reference count twice, once for the bus_to_subsys()
 	 * call in the start of this function, and the second one from the
 	 * reference increment in bus_add_driver()
 	 */
-	subsys_put(sp);
-	subsys_put(sp);
+	bus_subsys_put(sp);
+	bus_subsys_put(sp);
 }
 
 /* Helper for bus_rescan_devices's iter */
@@ -1003,12 +1160,10 @@ static int __must_check bus_rescan_devices_helper(struct device *dev,
 {
 	int ret = 0;
 
-	if (!dev->driver) {
-		if (dev->type && dev->type->need_parent_lock && dev->parent)
-			device_lock(dev->parent);
+	if (!dev_get_driver(dev)) {
+		bus_lock_dev_parent(dev);
 		ret = device_attach(dev);
-		if (dev->type && dev->type->need_parent_lock && dev->parent)
-			device_unlock(dev->parent);
+		bus_unlock_dev_parent(dev);
 	}
 	return ret < 0 ? ret : 0;
 }
@@ -1038,7 +1193,7 @@ EXPORT_SYMBOL_GPL(bus_rescan_devices);
  */
 int device_reprobe(struct device *dev)
 {
-	if (dev->driver)
+	if (dev_get_driver(dev))
 		device_driver_detach(dev);
 	__unsafe {
 		return bus_rescan_devices_helper(dev, NULL);
@@ -1049,21 +1204,27 @@ EXPORT_SYMBOL_GPL(device_reprobe);
 static void klist_devices_get(struct klist_node *n)
 {
 	struct device_private *dev_prv = to_device_private_bus(n);
-	struct device *dev = dev_prv->device;
+	struct device *dev;
 
+	__unsafe {
+		dev = dev_prv->device;
+	}
 	get_device(dev);
 }
 
 static void klist_devices_put(struct klist_node *n)
 {
 	struct device_private *dev_prv = to_device_private_bus(n);
-	struct device *dev = dev_prv->device;
+	struct device *dev;
 
+	__unsafe {
+		dev = dev_prv->device;
+	}
 	put_device(dev);
 }
 
-static ssize_t bus_uevent_store(const struct bus_type *bus,
-				const char *buf, size_t count)
+__unsafe static ssize_t bus_uevent_store(const struct bus_type *bus,
+					 const char *buf, size_t count)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	int ret;
@@ -1087,7 +1248,7 @@ static ssize_t bus_uevent_store(const struct bus_type *bus,
 __unsafe static struct bus_attribute bus_attr_uevent = __ATTR(uevent, 0200, NULL,
 							    bus_uevent_store);
 
-static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
+__unsafe static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 {
 	int retval;
 	struct subsys_private *__safec_nullable priv;
@@ -1115,7 +1276,7 @@ static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 	{
 		struct kset *__safec_nullable bk;
 
-		__unsafe { bk = bus_kset; }
+		bk = bus_kset;
 		if (bk)
 			bus_kobj->kset = bk;
 	}
@@ -1131,9 +1292,7 @@ static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 	if (retval)
 		goto bus_uevent_fail;
 
-	__unsafe {
-		priv->devices_kset = kset_create_and_add("devices", NULL, bus_kobj);
-	}
+	priv->devices_kset = kset_create_and_add("devices", NULL, bus_kobj);
 	if (!priv->devices_kset) {
 		retval = -ENOMEM;
 		goto bus_devices_fail;
@@ -1143,9 +1302,7 @@ static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 	 * Create the drivers kset even if use_drivers is unset to prevent some
 	 * older versions of systemd from failing.
 	 */
-	__unsafe {
-		priv->drivers_kset = kset_create_and_add("drivers", NULL, bus_kobj);
-	}
+	priv->drivers_kset = kset_create_and_add("drivers", NULL, bus_kobj);
 	if (!priv->drivers_kset) {
 		retval = -ENOMEM;
 		goto bus_drivers_fail;
@@ -1154,10 +1311,8 @@ static int bus_register_internal(const struct bus_type *bus, bool use_drivers)
 	INIT_LIST_HEAD(&priv->interfaces);
 	lockdep_register_key(key);
 	__mutex_init(&priv->mutex, "subsys mutex", key);
-	__unsafe {
-		klist_init(&priv->klist_devices, klist_devices_get, klist_devices_put);
-		klist_init(&priv->klist_drivers, NULL, NULL);
-	}
+	klist_init(&priv->klist_devices, klist_devices_get, klist_devices_put);
+	klist_init(&priv->klist_drivers, NULL, NULL);
 
 	if (use_drivers) {
 		retval = add_probe_files(bus);
@@ -1232,30 +1387,57 @@ int companion_bus_register(const struct bus_type *bus)
  * Unregister the child subsystems and the bus itself.
  * Finally, we call bus_put() to release the refcount
  */
-void bus_unregister(const struct bus_type *bus)
+__unsafe static __always_inline void
+bus_unregister_subsys(const struct bus_type *bus,
+		      const struct subsys_private *sp)
 {
-	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
-	struct kobject *bus_kobj;
+	struct subsys_private *msp = (struct subsys_private *)sp;
+	struct kobject *bus_kobj = &msp->subsys.kobj;
 
-	if (!sp)
-		return;
-
-	pr_debug("bus: '%s': unregistering\n", bus->name);
-	struct device *__safec_nullable dev_root = sp->dev_root;
-
-	if (dev_root)
-		device_unregister(dev_root);
-
-	bus_kobj = &sp->subsys.kobj;
 	if (bus->bus_groups)
 		sysfs_remove_groups(bus_kobj, bus->bus_groups);
 	remove_probe_files(bus);
 	bus_remove_file(bus, &bus_attr_uevent);
 
-	kset_unregister(sp->drivers_kset);
-	kset_unregister(sp->devices_kset);
-	kset_unregister(&sp->subsys);
-	subsys_put(sp);
+	kset_unregister(msp->drivers_kset);
+	kset_unregister(msp->devices_kset);
+	kset_unregister(&msp->subsys);
+	subsys_put(msp);
+}
+
+__unsafe static __always_inline int
+bus_subsys_register_notifier(const struct subsys_private *sp,
+			     struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(
+		&((struct subsys_private *)sp)->bus_notifier, nb);
+}
+
+__unsafe static __always_inline int
+bus_subsys_unregister_notifier(const struct subsys_private *sp,
+			       struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(
+		&((struct subsys_private *)sp)->bus_notifier, nb);
+}
+
+void bus_unregister(const struct bus_type *bus)
+{
+	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
+	struct device *__safec_nullable dev_root;
+
+	if (!sp)
+		return;
+
+	pr_debug("bus: '%s': unregistering\n", bus->name);
+	__unsafe {
+		dev_root = sp->dev_root;
+	}
+
+	if (dev_root)
+		device_unregister(dev_root);
+
+	bus_unregister_subsys(bus, sp);
 }
 EXPORT_SYMBOL_GPL(bus_unregister);
 
@@ -1267,8 +1449,8 @@ int bus_register_notifier(const struct bus_type *bus, struct notifier_block *nb)
 	if (!sp)
 		return -EINVAL;
 
-	retval = blocking_notifier_chain_register(&sp->bus_notifier, nb);
-	subsys_put(sp);
+	retval = bus_subsys_register_notifier(sp, nb);
+	bus_subsys_put(sp);
 	return retval;
 }
 EXPORT_SYMBOL_GPL(bus_register_notifier);
@@ -1280,35 +1462,39 @@ int bus_unregister_notifier(const struct bus_type *bus, struct notifier_block *n
 
 	if (!sp)
 		return -EINVAL;
-	retval = blocking_notifier_chain_unregister(&sp->bus_notifier, nb);
-	subsys_put(sp);
+	retval = bus_subsys_unregister_notifier(sp, nb);
+	bus_subsys_put(sp);
 	return retval;
 }
 EXPORT_SYMBOL_GPL(bus_unregister_notifier);
 
+__unsafe static __always_inline void
+bus_subsys_notify_chain(const struct subsys_private *sp,
+			enum bus_notifier_event value, struct device *dev)
+{
+	blocking_notifier_call_chain(&((struct subsys_private *)sp)->bus_notifier,
+				     value, dev);
+}
+
 void bus_notify(struct device *dev, enum bus_notifier_event value)
 {
-	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev->bus);
+	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev_get_bus(dev));
 
 	if (!sp)
 		return;
 
-	__unsafe {
-		blocking_notifier_call_chain(&sp->bus_notifier, value, dev);
-	}
-	subsys_put(sp);
+	bus_subsys_notify_chain(sp, value, dev);
+	bus_subsys_put(sp);
 }
 
-struct kset *bus_get_kset(const struct bus_type *bus)
+__unsafe struct kset *bus_get_kset(const struct bus_type *bus)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	struct kset *kset;
 
 	if (!sp) {
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct kset *, 0);
-		}
+		return __unsafe_forge_single(struct kset *, 0);
 #else
 		return NULL;
 #endif
@@ -1328,7 +1514,7 @@ EXPORT_SYMBOL_GPL(bus_get_kset);
  * holding the lock for the list, so objects can't otherwise be
  * added/removed while we're swizzling.
  */
-static void device_insertion_sort_klist(struct device *a, struct list_head *list,
+__unsafe static void device_insertion_sort_klist(struct device *a, struct list_head *list,
 					int (*compare)(const struct device *a,
 							const struct device *b))
 {
@@ -1348,20 +1534,16 @@ static void device_insertion_sort_klist(struct device *a, struct list_head *list
 	list_move_tail(&device_priv(a)->knode_bus.n_node, list);
 }
 
-void bus_sort_breadthfirst(const struct bus_type *bus,
-			   int (*compare)(const struct device *a,
-					  const struct device *b))
+__unsafe static __always_inline void
+bus_sort_subsys_devices(const struct subsys_private *sp,
+			int (*compare)(const struct device *a,
+				       const struct device *b))
 {
-	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	LIST_HEAD(sorted_devices);
 	struct klist_node *n, *tmp;
 	struct device_private *dev_prv;
 	struct device *dev;
-	struct klist *device_klist;
-
-	if (!sp)
-		return;
-	device_klist = &sp->klist_devices;
+	struct klist *device_klist = &((struct subsys_private *)sp)->klist_devices;
 
 	spin_lock(&device_klist->k_lock);
 	list_for_each_entry_safe(n, tmp, &device_klist->k_list, n_node) {
@@ -1371,7 +1553,18 @@ void bus_sort_breadthfirst(const struct bus_type *bus,
 	}
 	list_splice(&sorted_devices, &device_klist->k_list);
 	spin_unlock(&device_klist->k_lock);
-	subsys_put(sp);
+	subsys_put((struct subsys_private *)sp);
+}
+
+void bus_sort_breadthfirst(const struct bus_type *bus,
+			   int (*compare)(const struct device *a,
+					  const struct device *b))
+{
+	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
+
+	if (!sp)
+		return;
+	bus_sort_subsys_devices(sp, compare);
 }
 EXPORT_SYMBOL_GPL(bus_sort_breadthfirst);
 
@@ -1392,21 +1585,18 @@ struct subsys_dev_iter {
  * otherwise if it is NULL, the iteration starts at the beginning of
  * the list.
  */
-static void subsys_dev_iter_init(struct subsys_dev_iter *iter, struct subsys_private *sp,
-				 struct device *__safec_nullable start,
-				 const struct device_type *__safec_nullable type)
+__unsafe static void subsys_dev_iter_init(struct subsys_dev_iter *iter, struct subsys_private *sp,
+					    struct device *__safec_nullable start,
+					    const struct device_type *__safec_nullable type)
 {
 	struct klist_node *__safec_nullable start_knode = NULL;
 
 	if (start)
 		start_knode = &device_priv(start)->knode_bus;
-#ifdef __SAFE_C__
-	__unsafe {
-		klist_iter_init_node(&sp->klist_devices, &iter->ki, start_knode);
-		iter->type = (const struct device_type *)type;
-	}
-#else
 	klist_iter_init_node(&sp->klist_devices, &iter->ki, start_knode);
+#ifdef __SAFE_C__
+	iter->type = (const struct device_type *)type;
+#else
 	iter->type = type;
 #endif
 }
@@ -1429,11 +1619,17 @@ static struct device *__safec_nullable subsys_dev_iter_next(struct subsys_dev_it
 	struct device *dev;
 
 	for (;;) {
+		bool matches = false;
+
 		knode = klist_next(&iter->ki);
 		if (!knode)
 			return NULL;
-		dev = to_device_private_bus(knode)->device;
-		if (!iter->type || iter->type == dev->type)
+		__unsafe {
+			dev = to_device_private_bus(knode)->device;
+			if (!iter->type || iter->type == bus_dev_type(dev))
+				matches = true;
+		}
+		if (matches)
 			return dev;
 	}
 }
@@ -1459,7 +1655,9 @@ int subsys_interface_register(struct subsys_interface *sif)
 	if (!sif || !sif->subsys)
 		return -ENODEV;
 
-	sp = bus_to_subsys(sif->subsys);
+	__unsafe {
+		sp = bus_to_subsys(sif->subsys);
+	}
 	if (!sp)
 		return -EINVAL;
 
@@ -1491,7 +1689,9 @@ void subsys_interface_unregister(struct subsys_interface *sif)
 	if (!sif || !sif->subsys)
 		return;
 
-	sp = bus_to_subsys(sif->subsys);
+	__unsafe {
+		sp = bus_to_subsys(sif->subsys);
+	}
 	if (!sp)
 		return;
 
@@ -1515,7 +1715,32 @@ void subsys_interface_unregister(struct subsys_interface *sif)
 }
 EXPORT_SYMBOL_GPL(subsys_interface_unregister);
 
-static void system_root_device_release(struct device *dev)
+__unsafe static void system_root_device_release(struct device *dev)
+{
+	kfree(dev);
+}
+
+__unsafe static __always_inline struct device *__safec_nullable
+alloc_sys_dev(struct kobject *parent_of_root)
+{
+	return kzalloc_obj(struct device);
+}
+
+__unsafe static __always_inline void
+bus_set_dev_groups(struct device *dev,
+		   const struct attribute_group *_Unchecked *__safec_nullable groups)
+{
+	dev->groups = (const struct attribute_group **)groups;
+}
+
+__unsafe static __always_inline void
+bus_set_root_dev_release(struct device *dev)
+{
+	dev->release = system_root_device_release;
+}
+
+__unsafe static __always_inline void
+bus_free_sys_dev(struct device *dev)
 {
 	kfree(dev);
 }
@@ -1538,28 +1763,26 @@ static int subsys_register(const struct bus_type *subsys,
 		goto err_sp;
 	}
 
-	dev = kzalloc_obj(struct device);
+	dev = alloc_sys_dev(parent_of_root);
 	if (!dev) {
 		err = -ENOMEM;
 		goto err_dev;
 	}
 
-	err = dev_set_name(dev, "%s", subsys->name);
+	err = bus_set_subsys_dev_name(dev, subsys);
 	if (err < 0)
 		goto err_name;
 
 	dev->kobj.parent = parent_of_root;
-	__unsafe {
-		dev->groups = (const struct attribute_group **)groups;
-	}
-	dev->release = system_root_device_release;
+	bus_set_dev_groups(dev, groups);
+	bus_set_root_dev_release(dev);
 
 	err = device_register(dev);
 	if (err < 0)
 		goto err_dev_reg;
 
 	sp->dev_root = dev;
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return 0;
 
 err_dev_reg:
@@ -1567,9 +1790,9 @@ err_dev_reg:
 	dev = NULL;
 err_name:
 	if (dev)
-		kfree(dev);
+		bus_free_sys_dev(dev);
 err_dev:
-	subsys_put(sp);
+	bus_subsys_put(sp);
 err_sp:
 	bus_unregister(subsys);
 	return err;
@@ -1616,8 +1839,8 @@ EXPORT_SYMBOL_GPL(subsys_system_register);
  * There's no restriction on device naming.  This is for kernel software
  * constructs which need sysfs interface.
  */
-int subsys_virtual_register(const struct bus_type *subsys,
-			    const struct attribute_group *_Unchecked *__safec_nullable groups)
+__unsafe int subsys_virtual_register(const struct bus_type *subsys,
+				   const struct attribute_group *_Unchecked *__safec_nullable groups)
 {
 	struct kobject *__safec_nullable virtual_dir;
 
@@ -1641,7 +1864,7 @@ EXPORT_SYMBOL_GPL(subsys_virtual_register);
  * from being unregistered or unloaded while the caller is using it.
  * The caller is responsible for preventing this.
  */
-struct device_driver *driver_find(const char *name, const struct bus_type *bus)
+__unsafe struct device_driver *driver_find(const char *name, const struct bus_type *bus)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(bus);
 	struct kobject *__safec_nullable k;
@@ -1649,9 +1872,7 @@ struct device_driver *driver_find(const char *name, const struct bus_type *bus)
 
 	if (!sp) {
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct device_driver *, 0);
-		}
+		return __unsafe_forge_single(struct device_driver *, 0);
 #else
 		return NULL;
 #endif
@@ -1660,9 +1881,7 @@ struct device_driver *driver_find(const char *name, const struct bus_type *bus)
 	if (sp->no_drivers) {
 		subsys_put(sp);
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct device_driver *, 0);
-		}
+		return __unsafe_forge_single(struct device_driver *, 0);
 #else
 		return NULL;
 #endif
@@ -1672,9 +1891,7 @@ struct device_driver *driver_find(const char *name, const struct bus_type *bus)
 	subsys_put(sp);
 	if (!k) {
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct device_driver *, 0);
-		}
+		return __unsafe_forge_single(struct device_driver *, 0);
 #else
 		return NULL;
 #endif
@@ -1699,7 +1916,7 @@ bool bus_is_registered(const struct bus_type *bus)
 
 	if (sp) {
 		is_initialized = true;
-		subsys_put(sp);
+		bus_subsys_put(sp);
 	}
 	return is_initialized;
 }
@@ -1724,40 +1941,38 @@ struct device *__safec_nullable bus_get_dev_root(const struct bus_type *bus)
 	if (!sp)
 		return NULL;
 
-	dev_root = sp->dev_root;
+	__unsafe {
+		dev_root = sp->dev_root;
+	}
 	if (dev_root)
 		dev_root = get_device(dev_root);
-	subsys_put(sp);
+	bus_subsys_put(sp);
 	return dev_root;
 }
 EXPORT_SYMBOL_GPL(bus_get_dev_root);
 
-int __init buses_init(void)
+__unsafe int __init buses_init(void)
 {
 	struct kset *__safec_nullable bk;
 	struct kset *__safec_nullable sk;
 
 	driver_override_bind_attrs();
 
-	__unsafe {
-		bk = kset_create_and_add("bus", &bus_uevent_ops, NULL);
-	}
+	bk = kset_create_and_add("bus", &bus_uevent_ops, NULL);
 	if (!bk)
 		return -ENOMEM;
-	__unsafe { bus_kset = bk; }
+	bus_kset = bk;
 
-	__unsafe {
-		sk = kset_create_and_add("system", NULL, &devices_kset->kobj);
-	}
+	sk = kset_create_and_add("system", NULL, &devices_kset->kobj);
 	if (!sk) {
 		/* Do error handling here as devices_init() do */
 		kset_unregister(bk);
-		__unsafe { bus_kset = NULL; }
+		bus_kset = NULL;
 		pr_err("%s: failed to create and add kset 'bus'\n",
 		       (const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
-	__unsafe { system_kset = sk; }
+	system_kset = sk;
 
 	return 0;
 }

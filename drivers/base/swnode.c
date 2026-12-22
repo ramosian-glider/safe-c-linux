@@ -27,38 +27,42 @@
 struct swnode {
 	struct kobject kobj;
 	struct fwnode_handle fwnode;
-	const struct software_node *node;
+	const struct software_node *_Unchecked node;
 	int id;
 	/* Device the managed node's lifetime is tied to. */
-	struct device *owner;
+	struct device *_Unchecked __safec_nullable owner;
 
 	/* hierarchy */
 	struct ida child_ids;
 	struct list_head entry;
 	struct list_head children;
-	struct swnode *__safec_nullable parent;
+	struct swnode *_Unchecked __safec_nullable parent;
 
 	unsigned int allocated:1;
 };
 
+#ifdef __SAFE_C__
+__unsafe static struct ida swnode_root_ids = IDA_INIT(swnode_root_ids);
+#else
 static DEFINE_IDA(swnode_root_ids);
-static struct kset *__safec_nullable swnode_kset;
+#endif
+struct swnode_kset_box {
+	struct kset *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct swnode_kset_box swnode_kset_box;
+#define swnode_kset (swnode_kset_box.ptr)
 
 #ifdef __SAFE_C__
-static inline const void *__single __safec_nullable
+__unsafe static __always_inline const void *__single __safec_nullable
 prop_get_raw_ptr(const struct property_entry *prop)
 {
-	__unsafe {
-		return prop->pointer;
-	}
+	return prop->pointer;
 }
 
-static inline const void *__single
+__unsafe static __always_inline const void *__single
 prop_get_value_ptr(const struct property_entry *prop)
 {
-	__unsafe {
-		return &prop->value;
-	}
+	return &prop->value;
 }
 #else
 static inline const void *prop_get_raw_ptr(const struct property_entry *prop)
@@ -72,16 +76,45 @@ static inline const void *prop_get_value_ptr(const struct property_entry *prop)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct swnode *
+kobj_to_swnode(struct kobject *kobj)
+{
+	return container_of(kobj, struct swnode, kobj);
+}
+
+__unsafe static __always_inline bool
+swnode_fwnode_is_err(const struct fwnode_handle *__safec_nullable fwnode)
+{
+	return IS_ERR(fwnode);
+}
+#else
 #define kobj_to_swnode(_kobj_) container_of(_kobj_, struct swnode, kobj)
+#endif
 
 static const struct fwnode_operations software_node_ops;
 
 bool is_software_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
+#ifdef __SAFE_C__
+	return fwnode && !swnode_fwnode_is_err(fwnode) &&
+		fwnode->ops == &software_node_ops;
+#else
 	return fwnode && !IS_ERR(fwnode) && fwnode->ops == &software_node_ops;
+#endif
 }
 EXPORT_SYMBOL_GPL(is_software_node);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct swnode *__safec_nullable
+swnode_from_fwnode(const struct fwnode_handle *__safec_nullable fwnode)
+{
+	return is_software_node(fwnode) ?
+		container_of((struct fwnode_handle *)fwnode,
+			     struct swnode, fwnode) : NULL;
+}
+#define to_swnode(__fwnode) swnode_from_fwnode(__fwnode)
+#else
 #define to_swnode(__fwnode)						\
 	({								\
 		typeof(__fwnode) __to_swnode_fwnode = __fwnode;		\
@@ -90,6 +123,7 @@ EXPORT_SYMBOL_GPL(is_software_node);
 			container_of(__to_swnode_fwnode,		\
 				     struct swnode, fwnode) : NULL;	\
 	})
+#endif
 
 static inline struct swnode *__safec_nullable dev_to_swnode(struct device *dev)
 {
@@ -99,12 +133,12 @@ static inline struct swnode *__safec_nullable dev_to_swnode(struct device *dev)
 		return NULL;
 
 	if (!is_software_node(fwnode))
-		fwnode = fwnode->secondary;
+		__unsafe { fwnode = fwnode->secondary; }
 
 	return to_swnode(fwnode);
 }
 
-static struct swnode *__safec_nullable
+__unsafe static struct swnode *__safec_nullable
 software_node_to_swnode(const struct software_node *__safec_nullable node)
 {
 	struct kset *__safec_nullable kset = swnode_kset;
@@ -130,32 +164,28 @@ software_node_to_swnode(const struct software_node *__safec_nullable node)
 	return swnode;
 }
 
-const struct software_node *to_software_node(const struct fwnode_handle *fwnode)
+__unsafe const struct software_node *to_software_node(const struct fwnode_handle *fwnode)
 {
 	const struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
 	if (swnode)
 		return swnode->node;
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(const struct software_node *, 0);
-	}
+	return __unsafe_forge_single(const struct software_node *, 0);
 #else
 	return NULL;
 #endif
 }
 EXPORT_SYMBOL_GPL(to_software_node);
 
-struct fwnode_handle *software_node_fwnode(const struct software_node *node)
+__unsafe struct fwnode_handle *software_node_fwnode(const struct software_node *node)
 {
 	struct swnode *__safec_nullable swnode = software_node_to_swnode(node);
 
 	if (swnode)
 		return &swnode->fwnode;
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, 0);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 	return NULL;
 #endif
@@ -165,7 +195,7 @@ EXPORT_SYMBOL_GPL(software_node_fwnode);
 /* -------------------------------------------------------------------------- */
 /* property_entry processing */
 
-static const struct property_entry *__safec_nullable
+__unsafe static const struct property_entry *__safec_nullable
 property_entry_get(const struct property_entry *__safec_nullable prop,
 		   const char *name)
 {
@@ -173,13 +203,11 @@ property_entry_get(const struct property_entry *__safec_nullable prop,
 		return NULL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		for (; prop->name;
-		     prop = __unsafe_forge_single(const struct property_entry *,
-						  (unsigned long)prop + sizeof(*prop)))
-			if (!strcmp(name, prop->name))
-				return prop;
-	}
+	for (; prop->name;
+	     prop = __unsafe_forge_single(const struct property_entry *,
+					  (unsigned long)prop + sizeof(*prop)))
+		if (!strcmp(name, prop->name))
+			return prop;
 #else
 	for (; prop->name; prop++)
 		if (!strcmp(name, prop->name))
@@ -199,8 +227,8 @@ property_get_pointer(const struct property_entry *prop)
 				 prop_get_raw_ptr(prop);
 }
 
-static const void *__single
-property_entry_find(const struct property_entry *props,
+__unsafe static const void *__single
+property_entry_find(const struct property_entry *__safec_nullable props,
 		    const char *propname, size_t length)
 {
 	const struct property_entry *__safec_nullable prop;
@@ -208,23 +236,17 @@ property_entry_find(const struct property_entry *props,
 
 	prop = property_entry_get(props, propname);
 	if (!prop)
-		__unsafe {
-			return __unsafe_forge_single(const void *, ERR_PTR(-EINVAL));
-		}
+		return __unsafe_forge_single(const void *, ERR_PTR(-EINVAL));
 	pointer = property_get_pointer(prop);
 	if (!pointer)
-		__unsafe {
-			return __unsafe_forge_single(const void *, ERR_PTR(-ENODATA));
-		}
+		return __unsafe_forge_single(const void *, ERR_PTR(-ENODATA));
 	if (length > prop->length)
-		__unsafe {
-			return __unsafe_forge_single(const void *, ERR_PTR(-EOVERFLOW));
-		}
+		return __unsafe_forge_single(const void *, ERR_PTR(-EOVERFLOW));
 	return pointer;
 }
 
 static int
-property_entry_count_elems_of_size(const struct property_entry *props,
+property_entry_count_elems_of_size(const struct property_entry *__safec_nullable props,
 				   const char *propname, size_t length)
 {
 	const struct property_entry *__safec_nullable prop;
@@ -236,7 +258,7 @@ property_entry_count_elems_of_size(const struct property_entry *props,
 	return prop->length / length;
 }
 
-static int property_entry_read_int_array(const struct property_entry *props,
+__unsafe static int property_entry_read_int_array(const struct property_entry *__safec_nullable props,
 					 const char *name,
 					 unsigned int elem_size, void *val,
 					 size_t nval)
@@ -257,17 +279,16 @@ static int property_entry_read_int_array(const struct property_entry *props,
 	if (IS_ERR(pointer))
 		return PTR_ERR(pointer);
 
-	__unsafe {
-		memcpy(__unsafe_forge_bidi_indexable(void *, val, length),
-		       __unsafe_forge_bidi_indexable(const void *, pointer, length),
-		       length);
-	}
+	memcpy(__unsafe_forge_bidi_indexable(void *, val, length),
+	       __unsafe_forge_bidi_indexable(const void *, pointer, length),
+	       length);
 	return 0;
 }
 
-static int property_entry_read_string_array(const struct property_entry *props,
+__unsafe static int property_entry_read_string_array(const struct property_entry *__safec_nullable props,
 					    const char *propname,
-					    const char **strings, size_t nval)
+					    const char *_Unchecked *strings,
+					    size_t nval)
 {
 	const void *__single pointer;
 	size_t length;
@@ -290,16 +311,14 @@ static int property_entry_read_string_array(const struct property_entry *props,
 	if (IS_ERR(pointer))
 		return PTR_ERR(pointer);
 
-	__unsafe {
-		memcpy(__unsafe_forge_bidi_indexable(void *, strings, length),
-		       __unsafe_forge_bidi_indexable(const void *, pointer, length),
-		       length);
-	}
+	memcpy(__unsafe_forge_bidi_indexable(void *, strings, length),
+	       __unsafe_forge_bidi_indexable(const void *, pointer, length),
+	       length);
 
 	return array_len;
 }
 
-static void property_entry_free_data(const struct property_entry *p)
+__unsafe static void property_entry_free_data(const struct property_entry *p)
 {
 	size_t i, nval;
 
@@ -309,15 +328,13 @@ static void property_entry_free_data(const struct property_entry *p)
 
 		nval = p->length / sizeof(const char *);
 		if (raw) {
-			__unsafe {
-				const char *__null_terminated __safec_nullable const *__bidi_indexable src_str =
-					__unsafe_forge_bidi_indexable(
-						const char *__null_terminated __safec_nullable const *,
-						raw, p->length);
-				for (i = 0; i < nval; i++)
-					if (src_str[i])
-						kfree(__unsafe_null_terminated_to_indexable(src_str[i]));
-			}
+			const char *__null_terminated _Unchecked __safec_nullable const *__bidi_indexable src_str =
+				__unsafe_forge_bidi_indexable(
+					const char *__null_terminated _Unchecked __safec_nullable const *,
+					raw, p->length);
+			for (i = 0; i < nval; i++)
+				if (src_str[i])
+					kfree(__unsafe_null_terminated_to_indexable(src_str[i]));
 		}
 #else
 		const char * const *src_str;
@@ -344,7 +361,7 @@ static void property_entry_free_data(const struct property_entry *p)
 #endif
 }
 
-static bool property_copy_string_array(
+__unsafe static bool property_copy_string_array(
 #ifdef __SAFE_C__
 				       void *__single dst_raw,
 				       const void *__single src_raw,
@@ -357,27 +374,25 @@ static bool property_copy_string_array(
 #ifdef __SAFE_C__
 	int i;
 
-	__unsafe {
-		const char *__null_terminated __safec_nullable *__bidi_indexable dst_ptr =
-			__unsafe_forge_bidi_indexable(
-				const char *__null_terminated __safec_nullable *,
-				dst_raw, nval * sizeof(*dst_ptr));
-		const char *__null_terminated __safec_nullable const *__bidi_indexable src_ptr =
-			__unsafe_forge_bidi_indexable(
-				const char *__null_terminated __safec_nullable const *,
-				src_raw, nval * sizeof(*src_ptr));
+	const char *__null_terminated _Unchecked __safec_nullable *__bidi_indexable dst_ptr =
+		__unsafe_forge_bidi_indexable(
+			const char *__null_terminated _Unchecked __safec_nullable *,
+			dst_raw, nval * sizeof(*dst_ptr));
+	const char *__null_terminated _Unchecked __safec_nullable const *__bidi_indexable src_ptr =
+		__unsafe_forge_bidi_indexable(
+			const char *__null_terminated _Unchecked __safec_nullable const *,
+			src_raw, nval * sizeof(*src_ptr));
 
-		for (i = 0; i < (int)nval; i++) {
-			dst_ptr[i] = src_ptr[i] ?
-				__unsafe_forge_null_terminated(const char *,
-							       kstrdup(src_ptr[i], GFP_KERNEL)) :
-				NULL;
-			if (!dst_ptr[i] && src_ptr[i]) {
-				while (--i >= 0)
-					if (dst_ptr[i])
-						kfree(__unsafe_null_terminated_to_indexable(dst_ptr[i]));
-				return false;
-			}
+	for (i = 0; i < (int)nval; i++) {
+		dst_ptr[i] = src_ptr[i] ?
+			__unsafe_forge_null_terminated(const char *,
+						       kstrdup(src_ptr[i], GFP_KERNEL)) :
+			NULL;
+		if (!dst_ptr[i] && src_ptr[i]) {
+			while (--i >= 0)
+				if (dst_ptr[i])
+					kfree(__unsafe_null_terminated_to_indexable(dst_ptr[i]));
+			return false;
 		}
 	}
 #else
@@ -396,7 +411,7 @@ static bool property_copy_string_array(
 	return true;
 }
 
-static int property_entry_copy_data(struct property_entry *dst,
+__unsafe static int property_entry_copy_data(struct property_entry *dst,
 				    const struct property_entry *src)
 {
 	const void *__single __safec_nullable pointer = property_get_pointer(src);
@@ -417,28 +432,14 @@ static int property_entry_copy_data(struct property_entry *dst,
 	if (src->type == DEV_PROP_REF && src->is_inline)
 		return -EINVAL;
 
-	if (src->length <=
-#ifdef __SAFE_C__
-	    ({
-		size_t __inline_sz;
-		__unsafe { __inline_sz = sizeof(dst->value); }
-		__inline_sz;
-	    })
-#else
-	    sizeof(dst->value)
-#endif
-	    ) {
-		__unsafe {
-			dst_ptr = &dst->value;
-		}
+	if (src->length <= sizeof(dst->value)) {
+		dst_ptr = &dst->value;
 		dst->is_inline = true;
 	} else {
 		dst_ptr = kmalloc(src->length, GFP_KERNEL);
 		if (!dst_ptr)
 			return -ENOMEM;
-		__unsafe {
-			dst->pointer = dst_ptr;
-		}
+		dst->pointer = dst_ptr;
 	}
 
 	if (src->type == DEV_PROP_STRING) {
@@ -460,19 +461,15 @@ static int property_entry_copy_data(struct property_entry *dst,
 			}
 			return -ENODATA;
 		}
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, dst_ptr, src->length),
-			       __unsafe_forge_bidi_indexable(const void *, pointer, src->length),
-			       src->length);
-		}
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst_ptr, src->length),
+		       __unsafe_forge_bidi_indexable(const void *, pointer, src->length),
+		       src->length);
 	}
 
 	dst->length = src->length;
 	dst->type = src->type;
-	__unsafe {
-		dst->name = __unsafe_forge_null_terminated(const char *,
-							   kstrdup(src->name, GFP_KERNEL));
-	}
+	dst->name = __unsafe_forge_null_terminated(const char *,
+						   kstrdup(src->name, GFP_KERNEL));
 	if (!dst->name) {
 		property_entry_free_data(dst);
 		return -ENOMEM;
@@ -488,7 +485,7 @@ static int property_entry_copy_data(struct property_entry *dst,
  * This function creates a deep copy of the given NULL-terminated array
  * of property entries.
  */
-struct property_entry *
+__unsafe struct property_entry *
 property_entries_dup(const struct property_entry *properties)
 {
 	struct property_entry *p;
@@ -497,15 +494,13 @@ property_entries_dup(const struct property_entry *properties)
 
 	if (!properties)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct property_entry *, 0);
-		}
+		return __unsafe_forge_single(struct property_entry *, 0);
 #else
 		return NULL;
 #endif
 
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		const struct property_entry *__single it = properties;
 
 		while (it->name) {
@@ -521,20 +516,15 @@ property_entries_dup(const struct property_entry *properties)
 
 	p = kzalloc_objs(*p, n + 1);
 	if (!p)
-		__unsafe {
-			return __unsafe_forge_single(struct property_entry *,
-						     ERR_PTR(-ENOMEM));
-		}
+		return __unsafe_forge_single(struct property_entry *,
+					     ERR_PTR(-ENOMEM));
 
 	for (i = 0; i < n; i++) {
 #ifdef __SAFE_C__
-		const struct property_entry *__single src_i;
-
-		__unsafe {
-			src_i = __unsafe_forge_single(const struct property_entry *,
-						      (unsigned long)properties +
-						      (size_t)i * sizeof(*properties));
-		}
+		const struct property_entry *__single src_i =
+			__unsafe_forge_single(const struct property_entry *,
+					      (unsigned long)properties +
+					      (size_t)i * sizeof(*properties));
 		ret = property_entry_copy_data(&p[i], src_i);
 #else
 		ret = property_entry_copy_data(&p[i], &properties[i]);
@@ -543,16 +533,12 @@ property_entries_dup(const struct property_entry *properties)
 			while (--i >= 0)
 				property_entry_free_data(&p[i]);
 			kfree(p);
-			__unsafe {
-				return __unsafe_forge_single(struct property_entry *,
-							     ERR_PTR(ret));
-			}
+			return __unsafe_forge_single(struct property_entry *,
+						     ERR_PTR(ret));
 		}
 	}
 
-	__unsafe {
-		return __unsafe_forge_single(struct property_entry *, p);
-	}
+	return __unsafe_forge_single(struct property_entry *, p);
 }
 EXPORT_SYMBOL_GPL(property_entries_dup);
 
@@ -563,13 +549,13 @@ EXPORT_SYMBOL_GPL(property_entries_dup);
  * This function frees given NULL-terminated array of property entries,
  * along with their data.
  */
-void property_entries_free(const struct property_entry *properties)
+__unsafe void property_entries_free(const struct property_entry *properties)
 {
 	if (!properties)
 		return;
 
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		const struct property_entry *__single p = properties;
 
 		for (; p->name;
@@ -603,24 +589,51 @@ static void swnode_put(struct swnode *swnode)
 	kobject_put(&swnode->kobj);
 }
 
+static __always_inline const struct property_entry *__safec_nullable
+swnode_node_props(const struct swnode *swnode)
+{
+	__unsafe { return swnode->node->properties; }
+}
+
+__unsafe static __always_inline struct fwnode_handle *__safec_nullable
+swnode_next_parent(const struct fwnode_handle *parent)
+{
+	return fwnode_get_next_parent((struct fwnode_handle *)parent);
+}
+
+__unsafe static __always_inline void
+swnode_fwnode_put(const struct fwnode_handle *parent)
+{
+	fwnode_handle_put((struct fwnode_handle *)parent);
+}
+
 static struct fwnode_handle *software_node_get(struct fwnode_handle *fwnode)
 {
-	struct swnode *swnode = swnode_get(to_swnode(fwnode));
+	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
-	return &swnode->fwnode;
+	if (!swnode)
+		return fwnode;
+
+	return &swnode_get(swnode)->fwnode;
 }
 
 static void software_node_put(struct fwnode_handle *fwnode)
 {
-	swnode_put(to_swnode(fwnode));
+	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
+
+	if (swnode)
+		swnode_put(swnode);
 }
 
 static bool software_node_property_present(const struct fwnode_handle *fwnode,
 					   const char *propname)
 {
-	struct swnode *swnode = to_swnode(fwnode);
+	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
-	return !!property_entry_get(swnode->node->properties, propname);
+	if (!swnode)
+		return false;
+
+	return !!property_entry_get(swnode_node_props(swnode), propname);
 }
 
 static int software_node_read_int_array(const struct fwnode_handle *fwnode,
@@ -628,29 +641,39 @@ static int software_node_read_int_array(const struct fwnode_handle *fwnode,
 					unsigned int elem_size, void *val,
 					size_t nval)
 {
-	struct swnode *swnode = to_swnode(fwnode);
+	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
-	return property_entry_read_int_array(swnode->node->properties, propname,
-					     elem_size, val, nval);
+	if (!swnode)
+		return -EINVAL;
+
+	return property_entry_read_int_array(swnode_node_props(swnode),
+					     propname, elem_size, val, nval);
 }
 
 static int software_node_read_string_array(const struct fwnode_handle *fwnode,
 					   const char *propname,
-					   const char **val, size_t nval)
+					   const char *_Unchecked *val,
+					   size_t nval)
 {
-	struct swnode *swnode = to_swnode(fwnode);
+	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
-	return property_entry_read_string_array(swnode->node->properties,
+	if (!swnode)
+		return -EINVAL;
+
+	return property_entry_read_string_array(swnode_node_props(swnode),
 						propname, val, nval);
 }
 
 static const char *
 software_node_get_name(const struct fwnode_handle *fwnode)
 {
-	const struct swnode *swnode = to_swnode(fwnode);
-	const char *__safec_null_terminated __safec_nullable name =
-		kobject_name(&swnode->kobj);
+	const struct swnode *__safec_nullable swnode = to_swnode(fwnode);
+	const char *__safec_null_terminated __safec_nullable name;
 
+	if (!swnode)
+		return "(null)";
+
+	name = kobject_name(&swnode->kobj);
 	return name ? name : "(null)";
 }
 
@@ -666,27 +689,25 @@ software_node_get_name_prefix(const struct fwnode_handle *fwnode)
 
 	/* Figure out the prefix from the parents. */
 	while (parent && is_software_node(parent))
-		parent = fwnode_get_next_parent(parent);
+		parent = swnode_next_parent(parent);
 
 	if (parent) {
 		prefix = fwnode_get_name_prefix(parent);
-		fwnode_handle_put(parent);
+		swnode_fwnode_put(parent);
 	}
 
 	/* Guess something if prefix was NULL. */
 	return prefix ?: "/";
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_get_parent(const struct fwnode_handle *fwnode)
 {
 	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
 
 	if (!swnode || !swnode->parent)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -694,7 +715,7 @@ software_node_get_parent(const struct fwnode_handle *fwnode)
 	return fwnode_handle_get(&swnode->parent->fwnode);
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_get_next_child(const struct fwnode_handle *fwnode,
 			     struct fwnode_handle *__safec_nullable child)
 {
@@ -706,9 +727,7 @@ software_node_get_next_child(const struct fwnode_handle *fwnode,
 		if (child)
 			fwnode_handle_put(child);
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -728,7 +747,7 @@ software_node_get_next_child(const struct fwnode_handle *fwnode,
 	}
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_get_named_child_node(const struct fwnode_handle *fwnode,
 				   const char *childname)
 {
@@ -737,9 +756,7 @@ software_node_get_named_child_node(const struct fwnode_handle *fwnode,
 
 	if (!swnode || list_empty(&swnode->children))
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -754,15 +771,13 @@ software_node_get_named_child_node(const struct fwnode_handle *fwnode,
 		}
 	}
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, 0);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 	return NULL;
 #endif
 }
 
-static int
+__unsafe static int
 software_node_get_reference_args(const struct fwnode_handle *fwnode,
 				 const char *propname, const char *nargs_prop,
 				 unsigned int nargs, unsigned int index,
@@ -800,11 +815,9 @@ software_node_get_reference_args(const struct fwnode_handle *fwnode,
 
 		if (!raw)
 			return -EINVAL;
-		__unsafe {
-			ref_array = __unsafe_forge_bidi_indexable(
-				const struct software_node_ref_args *,
-				raw, prop->length);
-		}
+		ref_array = __unsafe_forge_bidi_indexable(
+			const struct software_node_ref_args *,
+			raw, prop->length);
 		ref = &ref_array[index];
 	}
 #else
@@ -859,7 +872,7 @@ software_node_get_reference_args(const struct fwnode_handle *fwnode,
 	return 0;
 }
 
-static struct fwnode_handle *__safec_nullable
+__unsafe static struct fwnode_handle *__safec_nullable
 swnode_graph_find_next_port(const struct fwnode_handle *__safec_nullable parent,
 			    struct fwnode_handle *__safec_nullable port)
 {
@@ -885,7 +898,7 @@ swnode_graph_find_next_port(const struct fwnode_handle *__safec_nullable parent,
 	return NULL;
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 				      struct fwnode_handle *endpoint)
 {
@@ -896,9 +909,7 @@ software_node_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 
 	if (!swnode)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -925,12 +936,10 @@ software_node_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 	if (parent)
 		fwnode_handle_put(parent);
 
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, ep);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, ep);
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 {
 	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
@@ -940,9 +949,7 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 
 	if (!swnode)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -950,9 +957,7 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 	prop = property_entry_get(swnode->node->properties, "remote-endpoint");
 	if (!prop || prop->type != DEV_PROP_REF || prop->is_inline)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -962,12 +967,8 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 		const void *__single __safec_nullable raw = prop_get_raw_ptr(prop);
 
 		if (!raw)
-			__unsafe {
-				return __unsafe_forge_single(struct fwnode_handle *, 0);
-			}
-		__unsafe {
-			ref = raw;
-		}
+			return __unsafe_forge_single(struct fwnode_handle *, 0);
+		ref = raw;
 	}
 #else
 	ref = prop->pointer;
@@ -975,9 +976,7 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 
 	if (!ref->swnode)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -985,9 +984,7 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 	rn = software_node_fwnode(ref->swnode);
 	if (!rn)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *, 0);
-		}
+		return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 		return NULL;
 #endif
@@ -995,7 +992,7 @@ software_node_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 	return software_node_get(rn);
 }
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 software_node_graph_get_port_parent(struct fwnode_handle *fwnode)
 {
 	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
@@ -1007,15 +1004,13 @@ software_node_graph_get_port_parent(struct fwnode_handle *fwnode)
 	if (swnode)
 		return software_node_get(&swnode->fwnode);
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, 0);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 	return NULL;
 #endif
 }
 
-static int
+__unsafe static int
 software_node_graph_parse_endpoint(const struct fwnode_handle *fwnode,
 				   struct fwnode_endpoint *endpoint)
 {
@@ -1033,12 +1028,10 @@ software_node_graph_parse_endpoint(const struct fwnode_handle *fwnode,
 
 	/* Ports have naming style "port@n", we need to select the n */
 #ifdef __SAFE_C__
-	__unsafe {
-		ret = kstrtou32(__unsafe_forge_null_terminated(const char *,
-							       (unsigned long)parent_name +
-							       strlen("port@")),
-				10, &endpoint->port);
-	}
+	ret = kstrtou32(__unsafe_forge_null_terminated(const char *,
+						       (unsigned long)parent_name +
+						       strlen("port@")),
+			10, &endpoint->port);
 #else
 	ret = kstrtou32(parent_name + strlen("port@"), 10, &endpoint->port);
 #endif
@@ -1051,7 +1044,7 @@ software_node_graph_parse_endpoint(const struct fwnode_handle *fwnode,
 	return 0;
 }
 
-static int software_node_add_links(struct fwnode_handle *fwnode)
+__unsafe static int software_node_add_links(struct fwnode_handle *fwnode)
 {
 	const struct software_node_ref_args *ref;
 	struct swnode *__safec_nullable swnode = to_swnode(fwnode);
@@ -1095,11 +1088,9 @@ static int software_node_add_links(struct fwnode_handle *fwnode)
 
 			if (!raw)
 				goto next_prop;
-			__unsafe {
-				ref_array = __unsafe_forge_bidi_indexable(
-					const struct software_node_ref_args *,
-					raw, prop->length);
-			}
+			ref_array = __unsafe_forge_bidi_indexable(
+				const struct software_node_ref_args *,
+				raw, prop->length);
 			for (unsigned int i = 0; i < count; i++) {
 				ref = &ref_array[i];
 
@@ -1141,10 +1132,8 @@ static int software_node_add_links(struct fwnode_handle *fwnode)
 #endif
 next_prop:
 #ifdef __SAFE_C__
-		__unsafe {
-			prop = __unsafe_forge_single(const struct property_entry *,
-						     (unsigned long)prop + sizeof(*prop));
-		}
+		prop = __unsafe_forge_single(const struct property_entry *,
+					     (unsigned long)prop + sizeof(*prop));
 #else
 		;
 #endif
@@ -1159,7 +1148,13 @@ static const struct fwnode_operations software_node_ops = {
 	.property_present = software_node_property_present,
 	.property_read_bool = software_node_property_present,
 	.property_read_int_array = software_node_read_int_array,
+#ifdef __SAFE_C__
+	.property_read_string_array =
+		(typeof(((struct fwnode_operations *)0)->property_read_string_array))
+			software_node_read_string_array,
+#else
 	.property_read_string_array = software_node_read_string_array,
+#endif
 	.get_name = software_node_get_name,
 	.get_name_prefix = software_node_get_name_prefix,
 	.get_parent = software_node_get_parent,
@@ -1185,7 +1180,7 @@ static const struct fwnode_operations software_node_ops = {
  *
  * NOTE: you will need to drop the reference with fwnode_handle_put() after use.
  */
-const struct software_node *
+__unsafe const struct software_node *
 software_node_find_by_name(const struct software_node *parent, const char *name)
 {
 	struct kset *__safec_nullable kset = swnode_kset;
@@ -1194,9 +1189,7 @@ software_node_find_by_name(const struct software_node *parent, const char *name)
 
 	if (!name || !kset)
 #ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(const struct software_node *, 0);
-		}
+		return __unsafe_forge_single(const struct software_node *, 0);
 #else
 		return NULL;
 #endif
@@ -1219,34 +1212,28 @@ software_node_find_by_name(const struct software_node *parent, const char *name)
 	if (swnode)
 		return swnode->node;
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(const struct software_node *, 0);
-	}
+	return __unsafe_forge_single(const struct software_node *, 0);
 #else
 	return NULL;
 #endif
 }
 EXPORT_SYMBOL_GPL(software_node_find_by_name);
 
-static struct software_node *software_node_alloc(const struct property_entry *properties)
+__unsafe static struct software_node *software_node_alloc(const struct property_entry *properties)
 {
 	struct property_entry *props;
 	struct software_node *node;
 
 	props = property_entries_dup(properties);
 	if (IS_ERR(props))
-		__unsafe {
-			return __unsafe_forge_single(struct software_node *,
-						     ERR_CAST(props));
-		}
+		return __unsafe_forge_single(struct software_node *,
+					     ERR_CAST(props));
 
 	node = kzalloc_obj(*node);
 	if (!node) {
 		property_entries_free(props);
-		__unsafe {
-			return __unsafe_forge_single(struct software_node *,
-						     ERR_PTR(-ENOMEM));
-		}
+		return __unsafe_forge_single(struct software_node *,
+					     ERR_PTR(-ENOMEM));
 	}
 
 	node->properties = props;
@@ -1254,13 +1241,13 @@ static struct software_node *software_node_alloc(const struct property_entry *pr
 	return node;
 }
 
-static void software_node_free(const struct software_node *node)
+__unsafe static void software_node_free(const struct software_node *node)
 {
 	property_entries_free(node->properties);
 	kfree(node);
 }
 
-static void software_node_release(struct kobject *kobj)
+__unsafe static void software_node_release(struct kobject *kobj)
 {
 	struct swnode *swnode = kobj_to_swnode(kobj);
 
@@ -1285,7 +1272,7 @@ static const struct kobj_type software_node_type = {
 	.sysfs_ops = &kobj_sysfs_ops,
 };
 
-static struct fwnode_handle *
+__unsafe static struct fwnode_handle *
 swnode_register(const struct software_node *node,
 		struct swnode *__safec_nullable parent,
 		unsigned int allocated)
@@ -1295,49 +1282,39 @@ swnode_register(const struct software_node *node,
 
 	swnode = kzalloc_obj(*swnode);
 	if (!swnode)
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_PTR(-ENOMEM));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_PTR(-ENOMEM));
 
 	ret = ida_alloc(parent ? &parent->child_ids : &swnode_root_ids,
 			GFP_KERNEL);
 	if (ret < 0) {
 		kfree(swnode);
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_PTR(ret));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_PTR(ret));
 	}
 
 	swnode->id = ret;
 	swnode->node = node;
 	swnode->parent = parent;
-	__unsafe {
-		swnode->kobj.kset = __unsafe_forge_single(struct kset *, swnode_kset);
-	}
+	swnode->kobj.kset = __unsafe_forge_single(struct kset *, swnode_kset);
 	fwnode_init(&swnode->fwnode, &software_node_ops);
 
 	ida_init(&swnode->child_ids);
 	INIT_LIST_HEAD(&swnode->entry);
 	INIT_LIST_HEAD(&swnode->children);
 
-	__unsafe {
-		if (node->name)
-			ret = kobject_init_and_add(&swnode->kobj, &software_node_type,
-						   parent ? &parent->kobj : NULL,
-						   "%s", node->name);
-		else
-			ret = kobject_init_and_add(&swnode->kobj, &software_node_type,
-						   parent ? &parent->kobj : NULL,
-						   "node%d", swnode->id);
-	}
+	if (node->name)
+		ret = kobject_init_and_add(&swnode->kobj, &software_node_type,
+					   parent ? &parent->kobj : NULL,
+					   "%s", node->name);
+	else
+		ret = kobject_init_and_add(&swnode->kobj, &software_node_type,
+					   parent ? &parent->kobj : NULL,
+					   "node%d", swnode->id);
 	if (ret) {
 		swnode_put(swnode);
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_PTR(ret));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_PTR(ret));
 	}
 
 	/*
@@ -1363,7 +1340,7 @@ swnode_register(const struct software_node *node,
  * of this function or by ordering the array such that parent comes before
  * child.
  */
-int software_node_register_node_group(const struct software_node * const *node_group)
+__unsafe int software_node_register_node_group(const struct software_node *_Unchecked const *node_group)
 {
 	int ret;
 
@@ -1371,9 +1348,9 @@ int software_node_register_node_group(const struct software_node * const *node_g
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct software_node *__single const *__single p =
-			(const struct software_node *__single const *__single)node_group;
+	{
+		const struct software_node *_Unchecked const *__single p =
+			(const struct software_node *_Unchecked const *__single)node_group;
 
 		while (*p) {
 			ret = software_node_register(*p);
@@ -1382,7 +1359,7 @@ int software_node_register_node_group(const struct software_node * const *node_g
 				return ret;
 			}
 			p = __unsafe_forge_single(
-				const struct software_node *__single const *,
+				const struct software_node *_Unchecked const *,
 				(unsigned long)p + sizeof(*p));
 		}
 	}
@@ -1415,7 +1392,7 @@ EXPORT_SYMBOL_GPL(software_node_register_node_group);
  * remove the nodes individually, in the correct order (child before
  * parent).
  */
-void software_node_unregister_node_group(const struct software_node * const *node_group)
+__unsafe void software_node_unregister_node_group(const struct software_node *_Unchecked const *node_group)
 {
 	unsigned int i = 0;
 
@@ -1423,20 +1400,20 @@ void software_node_unregister_node_group(const struct software_node * const *nod
 		return;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		const struct software_node *__single const *__single p =
-			(const struct software_node *__single const *__single)node_group;
+	{
+		const struct software_node *_Unchecked const *__single p =
+			(const struct software_node *_Unchecked const *__single)node_group;
 
 		while (*p) {
 			i++;
 			p = __unsafe_forge_single(
-				const struct software_node *__single const *,
+				const struct software_node *_Unchecked const *,
 				(unsigned long)p + sizeof(*p));
 		}
 
 		while (i--) {
 			p = __unsafe_forge_single(
-				const struct software_node *__single const *,
+				const struct software_node *_Unchecked const *,
 				(unsigned long)node_group + (size_t)i * sizeof(*p));
 			software_node_unregister(*p);
 		}
@@ -1455,7 +1432,7 @@ EXPORT_SYMBOL_GPL(software_node_unregister_node_group);
  * software_node_register - Register static software node
  * @node: The software node to be registered
  */
-int software_node_register(const struct software_node *node)
+__unsafe int software_node_register(const struct software_node *node)
 {
 	struct swnode *__safec_nullable parent = software_node_to_swnode(node->parent);
 
@@ -1473,7 +1450,7 @@ EXPORT_SYMBOL_GPL(software_node_register);
  * software_node_unregister - Unregister static software node
  * @node: The software node to be unregistered
  */
-void software_node_unregister(const struct software_node *node)
+__unsafe void software_node_unregister(const struct software_node *node)
 {
 	struct swnode *__safec_nullable swnode;
 
@@ -1483,7 +1460,7 @@ void software_node_unregister(const struct software_node *node)
 }
 EXPORT_SYMBOL_GPL(software_node_unregister);
 
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_create_software_node(const struct property_entry *properties,
 			    const struct fwnode_handle *parent)
 {
@@ -1492,29 +1469,21 @@ fwnode_create_software_node(const struct property_entry *properties,
 	struct swnode *__safec_nullable p;
 
 	if (IS_ERR(parent))
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_CAST(parent));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_CAST(parent));
 
 	p = to_swnode(parent);
 	if (parent && !p)
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_PTR(-EINVAL));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_PTR(-EINVAL));
 
 	node = software_node_alloc(properties);
 	if (IS_ERR(node))
-		__unsafe {
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_CAST(node));
-		}
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_CAST(node));
 
-	__unsafe {
-		node->parent = __unsafe_forge_single(const struct software_node *,
-						     p ? p->node : NULL);
-	}
+	node->parent = __unsafe_forge_single(const struct software_node *,
+					     p ? p->node : NULL);
 
 	fwnode = swnode_register(node, p, 1);
 	if (IS_ERR(fwnode))
@@ -1544,7 +1513,7 @@ EXPORT_SYMBOL_GPL(fwnode_remove_software_node);
  * @dev has no primary node, then @node will become the primary node. The
  * function will register @node automatically if it wasn't already registered.
  */
-int device_add_software_node(struct device *dev, const struct software_node *node)
+__unsafe int device_add_software_node(struct device *dev, const struct software_node *node)
 {
 	struct swnode *__safec_nullable swnode;
 	int ret;
@@ -1587,7 +1556,7 @@ EXPORT_SYMBOL_GPL(device_add_software_node);
  *
  * This function will unregister the software node of @dev.
  */
-void device_remove_software_node(struct device *dev)
+__unsafe void device_remove_software_node(struct device *dev)
 {
 	struct swnode *__safec_nullable swnode;
 
@@ -1598,9 +1567,7 @@ void device_remove_software_node(struct device *dev)
 	if (device_is_registered(dev))
 		software_node_notify_remove(dev);
 
-	__unsafe {
-		set_secondary_fwnode(dev, NULL);
-	}
+	set_secondary_fwnode(dev, NULL);
 	swnode_put(swnode);
 }
 EXPORT_SYMBOL_GPL(device_remove_software_node);
@@ -1621,7 +1588,7 @@ EXPORT_SYMBOL_GPL(device_remove_software_node);
  * not be shared, it is not returned to the caller. The function returns 0 on
  * success, and errno in case of an error.
  */
-int device_create_managed_software_node(struct device *dev,
+__unsafe int device_create_managed_software_node(struct device *dev,
 					const struct property_entry *properties,
 					const struct software_node *parent)
 {
@@ -1631,10 +1598,8 @@ int device_create_managed_software_node(struct device *dev,
 	if (parent && !p)
 		return -EINVAL;
 
-	__unsafe {
-		fwnode = fwnode_create_software_node(properties,
-						     __unsafe_forge_single(const struct fwnode_handle *, p));
-	}
+	fwnode = fwnode_create_software_node(properties,
+					     __unsafe_forge_single(const struct fwnode_handle *, p));
 	if (IS_ERR(fwnode))
 		return PTR_ERR(fwnode);
 
@@ -1648,7 +1613,7 @@ int device_create_managed_software_node(struct device *dev,
 }
 EXPORT_SYMBOL_GPL(device_create_managed_software_node);
 
-void software_node_notify(struct device *dev)
+__unsafe void software_node_notify(struct device *dev)
 {
 	struct swnode *__safec_nullable swnode;
 	int ret;
@@ -1680,7 +1645,7 @@ void software_node_notify(struct device *dev)
 	}
 }
 
-void software_node_notify_remove(struct device *dev)
+__unsafe void software_node_notify_remove(struct device *dev)
 {
 	struct swnode *__safec_nullable swnode;
 
@@ -1702,19 +1667,15 @@ void software_node_notify_remove(struct device *dev)
 	swnode_put(swnode);
 
 	if (swnode->owner == dev) {
-		__unsafe {
-			set_secondary_fwnode(dev, NULL);
-		}
+		set_secondary_fwnode(dev, NULL);
 		swnode_put(swnode);
 	}
 }
 
-void __init software_node_init(void)
+__unsafe void __init software_node_init(void)
 {
-	__unsafe {
-		swnode_kset = kset_create_and_add("software_nodes", NULL,
-						  kernel_kobj);
-	}
+	swnode_kset = kset_create_and_add("software_nodes", NULL,
+					  kernel_kobj);
 	if (!swnode_kset)
 		pr_err("failed to register software nodes\n");
 }

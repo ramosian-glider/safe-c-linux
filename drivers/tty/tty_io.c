@@ -166,154 +166,515 @@ static void release_tty(struct tty_struct *tty, int idx);
  *
  * Locking: none. Must be called after tty is definitely unused
  */
-static inline struct tty_file_private *tty_file_priv(struct file *file)
+__unsafe static inline struct tty_file_private *tty_file_priv(struct file *file)
 {
-	__unsafe { return __unsafe_forge_single(struct tty_file_private *, file->private_data); }
+	return __unsafe_forge_single(struct tty_file_private *, file->private_data);
 }
 
-static __always_inline struct tty_struct *__safec_nullable
+__unsafe static __always_inline struct tty_struct *__safec_nullable
 tty_drv_tty_get(struct tty_driver *driver, int idx)
 {
-	__unsafe {
-		struct tty_struct *__safec_nullable *__bidi_indexable ttys =
-			__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
-						      driver->ttys,
-						      (size_t)driver->num *
-						      sizeof(*driver->ttys));
-		return ttys[idx];
-	}
+	struct tty_struct *__safec_nullable *__bidi_indexable ttys =
+		__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
+					      driver->ttys,
+					      (size_t)driver->num *
+					      sizeof(*driver->ttys));
+	return ttys[idx];
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 tty_drv_tty_set(struct tty_driver *driver, int idx, struct tty_struct *__safec_nullable tty)
 {
-	__unsafe {
-		struct tty_struct *__safec_nullable *__bidi_indexable ttys =
-			__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
-						      driver->ttys,
-						      (size_t)driver->num *
-						      sizeof(*driver->ttys));
-		ttys[idx] = tty;
-	}
+	struct tty_struct *__safec_nullable *__bidi_indexable ttys =
+		__unsafe_forge_bidi_indexable(struct tty_struct *__safec_nullable *,
+					      driver->ttys,
+					      (size_t)driver->num *
+					      sizeof(*driver->ttys));
+	ttys[idx] = tty;
 }
 
-static __always_inline struct ktermios *__safec_nullable
+__unsafe static __always_inline struct ktermios *__safec_nullable
 tty_drv_termios_get(struct tty_driver *driver, int idx)
 {
-	__unsafe {
-		struct ktermios *__safec_nullable *__bidi_indexable termios =
-			__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
-						      driver->termios,
-						      (size_t)driver->num *
-						      sizeof(*driver->termios));
-		return termios[idx];
-	}
+	struct ktermios *__safec_nullable *__bidi_indexable termios =
+		__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
+					      driver->termios,
+					      (size_t)driver->num *
+					      sizeof(*driver->termios));
+	return termios[idx];
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 tty_drv_termios_set(struct tty_driver *driver, int idx, struct ktermios *__safec_nullable tp)
 {
-	__unsafe {
-		struct ktermios *__safec_nullable *__bidi_indexable termios =
-			__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
-						      driver->termios,
-						      (size_t)driver->num *
-						      sizeof(*driver->termios));
-		termios[idx] = tp;
-	}
+	struct ktermios *__safec_nullable *__bidi_indexable termios =
+		__unsafe_forge_bidi_indexable(struct ktermios *__safec_nullable *,
+					      driver->termios,
+					      (size_t)driver->num *
+					      sizeof(*driver->termios));
+	termios[idx] = tp;
 }
 
-static __always_inline struct tty_port *__safec_nullable
+__unsafe static __always_inline struct tty_port *__safec_nullable
 tty_drv_port_get(struct tty_driver *driver, int idx)
 {
-	__unsafe {
-		struct tty_port *__safec_nullable *__bidi_indexable ports =
-			__unsafe_forge_bidi_indexable(struct tty_port *__safec_nullable *,
-						      driver->ports,
-						      (size_t)driver->num *
-						      sizeof(*driver->ports));
-		return ports[idx];
-	}
+	struct tty_port *__safec_nullable *__bidi_indexable ports =
+		__unsafe_forge_bidi_indexable(struct tty_port *__safec_nullable *,
+					      driver->ports,
+					      (size_t)driver->num *
+					      sizeof(*driver->ports));
+	return ports[idx];
 }
 
-static __always_inline struct cdev *__safec_nullable
+__unsafe static __always_inline struct cdev *__safec_nullable
 tty_drv_cdev_get(struct tty_driver *driver, unsigned int idx)
 {
-	unsigned int n = (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
-
-	__unsafe {
-		struct cdev *__safec_nullable *__bidi_indexable cdevs =
-			__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
-						      driver->cdevs,
-						      (size_t)n *
-						      sizeof(*driver->cdevs));
-		return cdevs[idx];
-	}
+	unsigned int n __maybe_unused =
+		(driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
+	struct cdev *__safec_nullable *__bidi_indexable cdevs =
+		__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
+					      driver->cdevs,
+					      (size_t)n *
+					      sizeof(*driver->cdevs));
+	return cdevs[idx];
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 tty_drv_cdev_set(struct tty_driver *driver, unsigned int idx, struct cdev *__safec_nullable cdev)
 {
-	unsigned int n = (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
-
-	__unsafe {
-		struct cdev *__safec_nullable *__bidi_indexable cdevs =
-			__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
-						      driver->cdevs,
-						      (size_t)n *
-						      sizeof(*driver->cdevs));
-		cdevs[idx] = cdev;
-	}
+	unsigned int n __maybe_unused =
+		(driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) ? 1 : driver->num;
+	struct cdev *__safec_nullable *__bidi_indexable cdevs =
+		__unsafe_forge_bidi_indexable(struct cdev *__safec_nullable *,
+					      driver->cdevs,
+					      (size_t)n *
+					      sizeof(*driver->cdevs));
+	cdevs[idx] = cdev;
 }
 
-static inline void tty_wake_poll_int(struct wait_queue_head *wq, __poll_t key)
+__unsafe static inline void tty_wake_poll_int(struct wait_queue_head *wq, __poll_t key)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(wq, TASK_INTERRUPTIBLE, 1,
-			  __unsafe_forge_single(void *, poll_to_key(key)));
-	}
+	__wake_up(wq, TASK_INTERRUPTIBLE, 1,
+		  __unsafe_forge_single(void *, poll_to_key(key)));
 #else
 	wake_up_interruptible_poll(wq, key);
 #endif
 }
 
-static inline void tty_wake_poll(struct wait_queue_head *wq, __poll_t key)
+__unsafe static inline void tty_wake_poll(struct wait_queue_head *wq, __poll_t key)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(wq, TASK_NORMAL, 1,
-			  __unsafe_forge_single(void *, poll_to_key(key)));
-	}
+	__wake_up(wq, TASK_NORMAL, 1,
+		  __unsafe_forge_single(void *, poll_to_key(key)));
 #else
 	wake_up_poll(wq, key);
 #endif
 }
 
+__unsafe static __always_inline int tty_alloc_file_priv(struct file *file)
+{
+	struct tty_file_private *priv = kmalloc_obj(*priv);
+
+	if (!priv)
+		return -ENOMEM;
+	file->private_data = priv;
+	return 0;
+}
+
+__unsafe static __always_inline void
+tty_clear_and_free_file_priv(struct file *file)
+{
+	struct tty_file_private *__single priv = tty_file_priv(file);
+
+	file->private_data = NULL;
+	kfree(priv);
+}
+
+__unsafe static __always_inline const char *
+tty_name_buf_str(const struct tty_struct *tty)
+{
+	return __unsafe_forge_null_terminated(const char *, tty->name);
+}
+
+__unsafe static __always_inline const char *
+tty_drv_name_str(const struct tty_driver *driver)
+{
+	return driver->name;
+}
+
+#ifdef TTY_PARANOIA_CHECK
+__unsafe static __always_inline unsigned int tty_inode_major(const struct inode *inode)
+{
+	return imajor(inode);
+}
+
+__unsafe static __always_inline unsigned int tty_inode_minor(const struct inode *inode)
+{
+	return iminor(inode);
+}
+#endif
+
+__unsafe static __always_inline size_t tty_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static __always_inline struct file *tty_iocb_file(struct kiocb *iocb)
+{
+	return iocb->ki_filp;
+}
+
+__unsafe static __always_inline struct inode *tty_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline bool tty_file_is_tty_read(const struct file *file)
+{
+	return file->f_op->read_iter == tty_read;
+}
+
+__unsafe static __always_inline bool tty_file_is_tty_write(const struct file *file)
+{
+	return file->f_op->write_iter == tty_write;
+}
+
+__unsafe static __always_inline bool
+tty_file_is_redirected_write(const struct file *file)
+{
+	return file->f_op->write_iter == redirected_tty_write;
+}
+
+__unsafe static __always_inline bool tty_signal_pending_current(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_from_hangup_work(struct work_struct *work)
+{
+	return container_of(work, struct tty_struct, hangup_work);
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_from_kref(struct kref *kref)
+{
+	return container_of(kref, struct tty_struct, kref);
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_from_sak_work(struct work_struct *work)
+{
+	return container_of(work, struct tty_struct, SAK_work);
+}
+
+__unsafe static __always_inline struct tty_driver *
+tty_drv_from_kref(struct kref *kref)
+{
+	return container_of(kref, struct tty_driver, kref);
+}
+
+struct tty_drv_box {
+	struct tty_driver *_Unchecked __safec_nullable drv;
+};
+
+static __always_inline void
+tty_drv_to_box(struct tty_drv_box *box, struct tty_driver *driver)
+{
+	box->drv = driver;
+}
+
+__unsafe static __always_inline struct tty_driver *
+tty_drv_from_box(const struct tty_drv_box *box)
+{
+	return __unsafe_forge_single(struct tty_driver *, box->drv);
+}
+
+struct tty_struct_box {
+	struct tty_struct *_Unchecked tty;
+};
+
+struct tty_ldisc_box {
+	struct tty_ldisc *_Unchecked __safec_nullable ld;
+};
+
+static __always_inline void
+tty_file_get_box(struct tty_struct_box *box, struct file *file)
+{
+	struct tty_file_private *priv = tty_file_priv(file);
+
+	box->tty = priv->tty;
+}
+
+static __always_inline void
+tty_ldisc_ref_wait_box(struct tty_ldisc_box *box, struct tty_struct *tty)
+{
+	box->ld = tty_ldisc_ref_wait(tty);
+}
+
+struct tty_cookie_box {
+	void *_Unchecked __safec_nullable cookie;
+};
+
+__unsafe static __always_inline bool
+tty_ldisc_has_read(const struct tty_ldisc *ld)
+{
+	return ld->ops->read != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+tty_ldisc_call_read(struct tty_ldisc *ld, struct tty_struct *tty,
+		    struct file *file, u8 *buf, size_t size,
+		    struct tty_cookie_box *cbox,
+		    unsigned long offset)
+{
+	void *__single __safec_nullable c = cbox->cookie;
+	ssize_t ret = ld->ops->read(tty, file, buf, size, &c, offset);
+
+	cbox->cookie = c;
+	return ret;
+}
+
+static __always_inline bool
+tty_cookie_is_set(const struct tty_cookie_box *cbox)
+{
+	return cbox->cookie != NULL;
+}
+
+__unsafe static __always_inline bool
+tty_ldisc_has_write(const struct tty_ldisc *ld)
+{
+	return ld->ops->write != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+tty_ldisc_call_write(struct tty_ldisc *ld, struct tty_struct *tty,
+		     struct file *file, const u8 *buf, size_t size)
+{
+	return ld->ops->write(tty, file, buf, size);
+}
+
+__unsafe static __always_inline __poll_t
+tty_ldisc_call_poll(struct tty_ldisc *ld, struct tty_struct *tty,
+		    struct file *filp, poll_table *wait)
+{
+	return ld->ops->poll ? ld->ops->poll(tty, filp, wait) : 0;
+}
+
+__unsafe static __always_inline int
+tty_ldisc_call_ioctl(struct tty_ldisc *ld, struct tty_struct *tty,
+		     struct file *file, unsigned int cmd, unsigned long arg)
+{
+	int retval = -EINVAL;
+
+	if (ld->ops->ioctl) {
+		retval = ld->ops->ioctl(tty, cmd, arg);
+		if (retval == -ENOIOCTLCMD)
+			retval = -ENOTTY;
+	}
+	return retval;
+}
+
+__unsafe static __always_inline void
+tty_ldisc_receive_char(struct tty_ldisc *ld, u8 ch)
+{
+	if (ld->ops->receive_buf)
+		ld->ops->receive_buf(ld->tty, &ch, NULL, 1);
+}
+
+__unsafe static __always_inline void
+tty_wakeup_ldisc(struct tty_struct *tty)
+{
+	struct tty_ldisc *ld = tty_ldisc_ref(tty);
+
+	if (ld) {
+		if (ld->ops->write_wakeup)
+			ld->ops->write_wakeup(tty);
+		tty_ldisc_deref(ld);
+	}
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_drv_err_tty(const struct tty_driver *driver, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_file_err_tty(const struct file *file, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct tty_struct *
+tty_file_err_cast(const struct file *file, const struct tty_driver *drv)
+{
+	return ERR_CAST(drv);
+}
+
+__unsafe static __always_inline struct tty_driver *
+tty_mod_err_drv(const struct module *__safec_nullable owner, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline struct device *
+tty_drv_err_dev(const struct tty_driver *driver, long err)
+{
+	return ERR_PTR(err);
+}
+
+__unsafe static __always_inline bool
+tty_is_err(const struct tty_struct *__safec_nullable tty)
+{
+	return IS_ERR(tty);
+}
+
+__unsafe static __always_inline bool
+tty_drv_is_err(const struct tty_driver *__safec_nullable drv)
+{
+	return IS_ERR(drv);
+}
+
+__unsafe static __always_inline bool
+tty_dev_is_err(const struct device *__safec_nullable d)
+{
+	return IS_ERR(d);
+}
+
+__unsafe static __always_inline long
+tty_ptr_err(const struct tty_struct *__safec_nullable tty)
+{
+	return PTR_ERR(tty);
+}
+
+__unsafe static __always_inline long
+tty_dev_ptr_err(const struct device *__safec_nullable d)
+{
+	return PTR_ERR(d);
+}
+
+__unsafe static __always_inline struct tty_driver *
+tty_drv_kref_get(struct tty_driver *driver)
+{
+	return tty_driver_kref_get(driver);
+}
+
+__unsafe static __always_inline bool
+tty_drv_try_module_get(struct tty_driver *driver)
+{
+	return try_module_get(driver->owner);
+}
+
+__unsafe static __always_inline void
+tty_drv_module_put(struct tty_driver *driver)
+{
+	module_put(driver->owner);
+}
+
+static __always_inline struct tty_driver *
+tty_drv_get(const struct tty_struct *tty)
+{
+	__unsafe { return tty->driver; }
+}
+
+__unsafe static __always_inline int
+tty_setup_driver_flip_wq(struct tty_driver *driver)
+{
+	struct workqueue_struct *__safec_nullable wq;
+	int i;
+
+	if ((driver->flags & TTY_DRIVER_NO_WORKQUEUE) || !driver->driver_name)
+		return 0;
+	wq = alloc_workqueue("%s-%s", WQ_UNBOUND | WQ_SYSFS,
+			     0, driver->name, driver->driver_name);
+	if (!wq)
+		return -ENOMEM;
+	driver->flip_wq = wq;
+	for (i = 0; i < driver->num; i++) {
+		struct tty_port *__single __safec_nullable port =
+			tty_drv_port_get(driver, i);
+
+		if (port)
+			tty_port_link_driver_wq(port, driver);
+	}
+	return 0;
+}
+
+__unsafe static __always_inline struct workqueue_struct *__safec_nullable
+tty_drv_flip_wq(const struct tty_driver *driver)
+{
+	return driver->flip_wq;
+}
+
+__unsafe static __always_inline void
+tty_port_set_itty(struct tty_port *port, struct tty_struct *__safec_nullable tty)
+{
+	port->itty = tty;
+}
+
+__unsafe static __always_inline bool
+tty_is_port_kopened(struct tty_port *port)
+{
+	return tty_port_kopened(port);
+}
+
+__unsafe static __always_inline void
+tty_set_port_kopened(struct tty_port *port, int val)
+{
+	tty_port_set_kopened(port, val);
+}
+
+__unsafe static __always_inline void
+tty_kfree_dev(struct device *__safec_nullable dev)
+{
+	kfree(dev);
+}
+
+__unsafe static __always_inline int
+tty_get_user_int(int *val, unsigned long arg)
+{
+	return get_user(*val, __unsafe_forge_single(int __user *, arg)) ? -EFAULT : 0;
+}
+
+__unsafe static __always_inline int
+tty_put_user_int(int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(int __user *, arg));
+}
+
+__unsafe static __always_inline int
+tty_put_user_uint(unsigned int val, unsigned long arg)
+{
+	return put_user(val, __unsafe_forge_single(unsigned int __user *, arg));
+}
+
+__unsafe static void tty_kfree_tty_struct(struct tty_struct *tty)
+{
+	kfree(tty);
+}
+
 static void free_tty_struct(struct tty_struct *tty)
 {
 	tty_ldisc_deinit(tty);
-	put_device(tty->dev);
-	kvfree(tty->write_buf);
-	kfree(tty);
+	__unsafe {
+		put_device(tty->dev);
+		kvfree(tty->write_buf);
+	}
+	tty_kfree_tty_struct(tty);
 }
 
 static inline struct tty_struct *file_tty(struct file *file)
 {
-	return tty_file_priv(file)->tty;
+	struct tty_file_private *priv = tty_file_priv(file);
+
+	__unsafe { return priv->tty; }
 }
 
 int tty_alloc_file(struct file *file)
 {
-	struct tty_file_private *priv;
-
-	priv = kmalloc_obj(*priv);
-	if (!priv)
-		return -ENOMEM;
-
-	__unsafe { file->private_data = priv; }
-
-	return 0;
+	return tty_alloc_file_priv(file);
 }
 
 /* Associate a new file with the tty structure */
@@ -338,23 +699,16 @@ void tty_add_file(struct tty_struct *tty, struct file *file)
  */
 void tty_free_file(struct file *file)
 {
-#ifdef __SAFE_C__
-	struct tty_file_private *__single priv = tty_file_priv(file);
-
-	__unsafe { file->private_data = NULL; }
-#else
-	struct tty_file_private *priv = tty_file_priv(file);
-
-	file->private_data = NULL;
-#endif
-	kfree(priv);
+	tty_clear_and_free_file_priv(file);
 }
 
 /* Delete file from its tty */
 static void tty_del_file(struct file *file)
 {
 	struct tty_file_private *__single priv = tty_file_priv(file);
-	struct tty_struct *tty = priv->tty;
+	struct tty_struct *tty;
+
+	__unsafe { tty = priv->tty; }
 
 	spin_lock(&tty->files_lock);
 	list_del(&priv->list);
@@ -375,24 +729,29 @@ const char *tty_name(const struct tty_struct *__safec_nullable tty)
 {
 	if (!tty) /* Hmm.  NULL pointer.  That's fun. */
 		return "NULL tty";
-	__unsafe { return __unsafe_forge_null_terminated(const char *, tty->name); }
+	return tty_name_buf_str(tty);
 }
 EXPORT_SYMBOL(tty_name);
 
 const char *tty_driver_name(const struct tty_struct *tty)
 {
-	if (!tty || !tty->driver)
+	struct tty_driver *driver;
+
+	if (!tty)
 		return "";
-	return tty->driver->name;
+	driver = tty_drv_get(tty);
+	if (!driver)
+		return "";
+	return tty_drv_name_str(driver);
 }
 
-static int tty_paranoia_check(struct tty_struct *tty, struct inode *inode,
+static int tty_paranoia_check(const struct tty_struct *tty, const struct inode *inode,
 			      const char *routine)
 {
 #ifdef TTY_PARANOIA_CHECK
 	if (!tty) {
 		pr_warn("(%d:%d): %s: NULL tty\n",
-			imajor(inode), iminor(inode), routine);
+			tty_inode_major(inode), tty_inode_minor(inode), routine);
 		return 1;
 	}
 #endif
@@ -406,18 +765,29 @@ static void check_tty_count(struct tty_struct *tty, const char *routine)
 	struct list_head *p;
 	int count = 0, kopen_count = 0;
 
-	scoped_guard(spinlock, &tty->files_lock)
+	spin_lock(&tty->files_lock);
+	__unsafe {
 		list_for_each(p, &tty->tty_files)
 			count++;
+	}
+	spin_unlock(&tty->files_lock);
 
-	if (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
-	    tty->driver->subtype == PTY_TYPE_SLAVE &&
-	    tty->link && tty->link->count)
-		count++;
 	{
-		struct tty_port *__safec_nullable port = tty->port;
+		struct tty_driver *driver = tty_drv_get(tty);
 
-		if (port && tty_port_kopened(port))
+		if (driver->type == TTY_DRIVER_TYPE_PTY &&
+		    driver->subtype == PTY_TYPE_SLAVE) {
+			__unsafe {
+				if (tty->link && tty->link->count)
+					count++;
+			}
+		}
+	}
+	{
+		struct tty_port *__safec_nullable port;
+
+		__unsafe { port = tty->port; }
+		if (port && tty_is_port_kopened(port))
 			kopen_count++;
 	}
 	if (tty->count != (count + kopen_count)) {
@@ -437,7 +807,8 @@ static void check_tty_count(struct tty_struct *tty, const char *routine)
  *
  * Locking: caller must hold tty_mutex
  */
-static struct tty_driver *__safec_nullable get_tty_driver(dev_t device, int *index)
+__unsafe static struct tty_driver *__safec_nullable
+get_tty_driver(dev_t device, int *index)
 {
 	struct tty_driver *p;
 
@@ -450,6 +821,23 @@ static struct tty_driver *__safec_nullable get_tty_driver(dev_t device, int *ind
 		return tty_driver_kref_get(p);
 	}
 	return NULL;
+}
+
+__unsafe static int
+tty_find_dev_number_locked(const char *name, int prefix_length, int index,
+			   dev_t *number)
+{
+	struct tty_driver *p;
+
+	list_for_each_entry(p, &tty_drivers, tty_drivers)
+		if (prefix_length == strlen(p->name) && strncmp(name,
+					p->name, prefix_length) == 0) {
+			if (index < p->num) {
+				*number = MKDEV(p->major, p->minor_start + index);
+				return 0;
+			}
+		}
+	return -ENODEV;
 }
 
 /**
@@ -467,7 +855,6 @@ static struct tty_driver *__safec_nullable get_tty_driver(dev_t device, int *ind
  */
 int tty_dev_name_to_number(const char *name, dev_t *number)
 {
-	struct tty_driver *p;
 	int ret;
 	int index, prefix_length = 0;
 	const char *__null_terminated str;
@@ -482,18 +869,10 @@ int tty_dev_name_to_number(const char *name, dev_t *number)
 	if (ret)
 		return ret;
 
-	guard(mutex)(&tty_mutex);
-
-	list_for_each_entry(p, &tty_drivers, tty_drivers)
-		if (prefix_length == strlen(p->name) && strncmp(name,
-					p->name, prefix_length) == 0) {
-			if (index < p->num) {
-				*number = MKDEV(p->major, p->minor_start + index);
-				return 0;
-			}
-		}
-
-	return -ENODEV;
+	mutex_lock(&tty_mutex);
+	ret = tty_find_dev_number_locked(name, prefix_length, index, number);
+	mutex_unlock(&tty_mutex);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(tty_dev_name_to_number);
 
@@ -584,8 +963,10 @@ static void tty_show_fdinfo(struct seq_file *m, struct file *file)
 {
 	struct tty_struct *tty = file_tty(file);
 
-	if (tty && tty->ops && tty->ops->show_fdinfo)
-		tty->ops->show_fdinfo(tty, m);
+	__unsafe {
+		if (tty && tty->ops && tty->ops->show_fdinfo)
+			tty->ops->show_fdinfo(tty, m);
+	}
 }
 
 static const struct file_operations tty_fops = {
@@ -625,6 +1006,16 @@ static const struct file_operations hung_up_tty_fops = {
 	.fasync		= hung_up_tty_fasync,
 };
 
+__unsafe static __always_inline bool tty_file_is_hung_up(const struct file *filp)
+{
+	return filp->f_op == &hung_up_tty_fops;
+}
+
+__unsafe static __always_inline void tty_file_reset_fops(struct file *filp)
+{
+	filp->f_op = &tty_fops;
+}
+
 struct tty_redirect_state {
 	struct file *_Unchecked __safec_nullable file;
 };
@@ -641,16 +1032,8 @@ __unsafe static struct tty_redirect_state tty_redirect;
  */
 void tty_wakeup(struct tty_struct *tty)
 {
-	struct tty_ldisc *ld;
-
-	if (test_bit(TTY_DO_WRITE_WAKEUP, &tty->flags)) {
-		ld = tty_ldisc_ref(tty);
-		if (ld) {
-			if (ld->ops->write_wakeup)
-				ld->ops->write_wakeup(tty);
-			tty_ldisc_deref(ld);
-		}
-	}
+	if (test_bit(TTY_DO_WRITE_WAKEUP, &tty->flags))
+		tty_wakeup_ldisc(tty);
 	tty_wake_poll_int(&tty->write_wait, EPOLLOUT);
 }
 EXPORT_SYMBOL_GPL(tty_wakeup);
@@ -666,15 +1049,72 @@ static struct file *__safec_nullable tty_release_redirect(struct tty_struct *tty
 {
 	struct file *__single __safec_nullable f;
 
-	guard(spinlock)(&redirect_lock);
+	spin_lock(&redirect_lock);
 
-	__unsafe { f = tty_redirect.file; }
-	if (f && file_tty(f) == tty) {
-		__unsafe { tty_redirect.file = NULL; }
-		return f;
+	__unsafe {
+		f = tty_redirect.file;
+		if (f && file_tty(f) == tty) {
+			tty_redirect.file = NULL;
+			spin_unlock(&redirect_lock);
+			return f;
+		}
 	}
+	spin_unlock(&redirect_lock);
 
 	return NULL;
+}
+
+static void tty_release_redirect_box(struct tty_redirect_state *box,
+				     struct tty_struct *tty)
+{
+	box->file = tty_release_redirect(tty);
+}
+
+struct tty_hangup_files {
+	struct file *_Unchecked __safec_nullable cons_filp;
+	int closecount;
+};
+
+__unsafe static void
+tty_hangup_scan_files(struct tty_struct *tty, struct tty_hangup_files *hf)
+{
+	struct tty_file_private *priv;
+	struct file *filp;
+
+	hf->cons_filp = NULL;
+	hf->closecount = 0;
+
+	spin_lock(&tty->files_lock);
+	/* This breaks for file handles being sent over AF_UNIX sockets ? */
+	list_for_each_entry(priv, &tty->tty_files, list) {
+		filp = priv->file;
+		if (filp->f_op->write_iter == redirected_tty_write)
+			hf->cons_filp = filp;
+		if (filp->f_op->write_iter != tty_write)
+			continue;
+		hf->closecount++;
+		__tty_fasync(-1, filp, 0);	/* can't block */
+		filp->f_op = &hung_up_tty_fops;
+	}
+	spin_unlock(&tty->files_lock);
+}
+
+static void
+tty_hangup_finish_ops(struct tty_struct *tty, const struct tty_hangup_files *hf)
+{
+	int n;
+
+	__unsafe {
+		if (hf->cons_filp) {
+			struct file *cons_filp = hf->cons_filp;
+
+			if (tty->ops->close)
+				for (n = 0; n < hf->closecount; n++)
+					tty->ops->close(tty, cons_filp);
+		} else if (tty->ops->hangup) {
+			tty->ops->hangup(tty);
+		}
+	}
 }
 
 /**
@@ -704,16 +1144,16 @@ static struct file *__safec_nullable tty_release_redirect(struct tty_struct *tty
  */
 static void __tty_hangup(struct tty_struct *tty, int exit_session)
 {
-	struct file *cons_filp = NULL;
-	struct file *filp, *f;
-	struct tty_file_private *priv;
-	int    closecount = 0, n;
+	struct tty_hangup_files hf;
+	struct tty_redirect_state fbox;
+	struct file *__safec_nullable f;
+	bool has_cons;
 	int refs;
 
 	if (!tty)
 		return;
 
-	f = tty_release_redirect(tty);
+	tty_release_redirect_box(&fbox, tty);
 
 	tty_lock(tty);
 
@@ -736,35 +1176,24 @@ static void __tty_hangup(struct tty_struct *tty, int exit_session)
 	 */
 	check_tty_count(tty, "tty_hangup");
 
-	spin_lock(&tty->files_lock);
-	/* This breaks for file handles being sent over AF_UNIX sockets ? */
-	list_for_each_entry(priv, &tty->tty_files, list) {
-		filp = priv->file;
-		if (filp->f_op->write_iter == redirected_tty_write)
-			cons_filp = filp;
-		if (filp->f_op->write_iter != tty_write)
-			continue;
-		closecount++;
-		__tty_fasync(-1, filp, 0);	/* can't block */
-		filp->f_op = &hung_up_tty_fops;
-	}
-	spin_unlock(&tty->files_lock);
+	tty_hangup_scan_files(tty, &hf);
 
 	refs = tty_signal_session_leader(tty, exit_session);
 	/* Account for the p->signal references we killed */
 	while (refs--)
 		tty_kref_put(tty);
 
-	tty_ldisc_hangup(tty, cons_filp != NULL);
+	has_cons = hf.cons_filp != NULL;
+	tty_ldisc_hangup(tty, has_cons);
 
 	wake_up_interruptible(&tty->break_wait);
 
 	spin_lock_irq(&tty->ctrl.lock);
 	clear_bit(TTY_THROTTLED, &tty->flags);
 	clear_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
-	put_pid(tty->ctrl.session);
-	put_pid(tty->ctrl.pgrp);
 	__unsafe {
+		put_pid(tty->ctrl.session);
+		put_pid(tty->ctrl.pgrp);
 		tty->ctrl.session = NULL;
 		tty->ctrl.pgrp = NULL;
 	}
@@ -777,12 +1206,7 @@ static void __tty_hangup(struct tty_struct *tty, int exit_session)
 	 * tty->count and state->count to go out of sync.
 	 * So we just call close() the right number of times.
 	 */
-	if (cons_filp) {
-		if (tty->ops->close)
-			for (n = 0; n < closecount; n++)
-				tty->ops->close(tty, cons_filp);
-	} else if (tty->ops->hangup)
-		tty->ops->hangup(tty);
+	tty_hangup_finish_ops(tty, &hf);
 	/*
 	 * We don't want to have driver/ldisc interactions beyond the ones
 	 * we did here. The driver layer expects no calls after ->hangup()
@@ -792,14 +1216,14 @@ static void __tty_hangup(struct tty_struct *tty, int exit_session)
 	clear_bit(TTY_HUPPING, &tty->flags);
 	tty_unlock(tty);
 
+	__unsafe { f = fbox.file; }
 	if (f)
 		fput(f);
 }
 
 static void do_tty_hangup(struct work_struct *work)
 {
-	struct tty_struct *tty =
-		container_of(work, struct tty_struct, hangup_work);
+	struct tty_struct *tty = tty_from_hangup_work(work);
 
 	__tty_hangup(tty, 0);
 }
@@ -839,15 +1263,19 @@ EXPORT_SYMBOL(tty_vhangup);
  *
  * Perform a vhangup on the current controlling tty
  */
-void tty_vhangup_self(void)
+__unsafe static void tty_vhangup_current(void)
 {
-	struct tty_struct *__safec_nullable tty;
+	struct tty_struct *__safec_nullable tty = get_current_tty();
 
-	tty = get_current_tty();
 	if (tty) {
 		tty_vhangup(tty);
 		tty_kref_put(tty);
 	}
+}
+
+void tty_vhangup_self(void)
+{
+	tty_vhangup_current();
 }
 
 /**
@@ -874,7 +1302,7 @@ void tty_vhangup_session(struct tty_struct *tty)
  */
 int tty_hung_up_p(struct file *filp)
 {
-	return (filp && filp->f_op == &hung_up_tty_fops);
+	return filp && tty_file_is_hung_up(filp);
 }
 EXPORT_SYMBOL(tty_hung_up_p);
 
@@ -883,8 +1311,10 @@ void __stop_tty(struct tty_struct *tty)
 	if (tty->flow.stopped)
 		return;
 	tty->flow.stopped = true;
-	if (tty->ops->stop)
-		tty->ops->stop(tty);
+	__unsafe {
+		if (tty->ops->stop)
+			tty->ops->stop(tty);
+	}
 }
 
 /**
@@ -903,8 +1333,11 @@ void __stop_tty(struct tty_struct *tty)
  */
 void stop_tty(struct tty_struct *tty)
 {
-	guard(spinlock_irqsave)(&tty->flow.lock);
+	unsigned long flags;
+
+	spin_lock_irqsave(&tty->flow.lock, flags);
 	__stop_tty(tty);
+	spin_unlock_irqrestore(&tty->flow.lock, flags);
 }
 EXPORT_SYMBOL(stop_tty);
 
@@ -913,8 +1346,10 @@ void __start_tty(struct tty_struct *tty)
 	if (!tty->flow.stopped || tty->flow.tco_stopped)
 		return;
 	tty->flow.stopped = false;
-	if (tty->ops->start)
-		tty->ops->start(tty);
+	__unsafe {
+		if (tty->ops->start)
+			tty->ops->start(tty);
+	}
 	tty_wakeup(tty);
 }
 
@@ -931,17 +1366,18 @@ void __start_tty(struct tty_struct *tty)
  */
 void start_tty(struct tty_struct *tty)
 {
-	guard(spinlock_irqsave)(&tty->flow.lock);
+	unsigned long flags;
+
+	spin_lock_irqsave(&tty->flow.lock, flags);
 	__start_tty(tty);
+	spin_unlock_irqrestore(&tty->flow.lock, flags);
 }
 EXPORT_SYMBOL(start_tty);
 
-static void tty_update_time(struct tty_struct *tty, bool mtime)
+__unsafe static void
+tty_update_time_locked(struct tty_struct *tty, bool mtime, time64_t sec)
 {
-	time64_t sec = ktime_get_real_seconds();
 	struct tty_file_private *priv;
-
-	guard(spinlock)(&tty->files_lock);
 
 	list_for_each_entry(priv, &tty->tty_files, list) {
 		struct inode *inode = file_inode(priv->file);
@@ -962,6 +1398,15 @@ static void tty_update_time(struct tty_struct *tty, bool mtime)
 	}
 }
 
+static void tty_update_time(struct tty_struct *tty, bool mtime)
+{
+	time64_t sec = ktime_get_real_seconds();
+
+	spin_lock(&tty->files_lock);
+	tty_update_time_locked(tty, mtime, sec);
+	spin_unlock(&tty->files_lock);
+}
+
 /*
  * Iterate on the ldisc ->read() function until we've gotten all
  * the data the ldisc has for us.
@@ -976,26 +1421,20 @@ static void tty_update_time(struct tty_struct *tty, bool mtime)
 static ssize_t iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 				struct file *file, struct iov_iter *to)
 {
-#ifdef __SAFE_C__
-	void *__single cookie;
-
-	__unsafe { cookie = __unsafe_forge_single(void *, 0); }
-#else
-	void *cookie = NULL;
-#endif
+	struct tty_cookie_box cbox = { .cookie = NULL };
 	unsigned long offset = 0;
 	ssize_t retval = 0;
-	size_t copied, count = iov_iter_count(to);
+	size_t copied, count = tty_iov_iter_count(to);
 	u8 kernel_buf[64];
 
 	do {
 		ssize_t size = min(count, sizeof(kernel_buf));
 
-		if (!ld->ops->read) {
+		if (!tty_ldisc_has_read(ld)) {
 			retval = -EIO;
 			break;
 		}
-		size = ld->ops->read(tty, file, kernel_buf, size, &cookie, offset);
+		size = tty_ldisc_call_read(ld, tty, file, kernel_buf, size, &cbox, offset);
 		if (!size)
 			break;
 
@@ -1029,7 +1468,7 @@ static ssize_t iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 			count = 0;
 			retval = -EFAULT;
 		}
-	} while (cookie);
+	} while (tty_cookie_is_set(&cbox));
 
 	/* We always clear tty buffer in case they contained passwords */
 	memzero_explicit(kernel_buf, sizeof(kernel_buf));
@@ -1051,12 +1490,16 @@ static ssize_t iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
  */
 static ssize_t tty_read(struct kiocb *iocb, struct iov_iter *to)
 {
-	struct file *file = iocb->ki_filp;
-	struct inode *inode = file_inode(file);
-	struct tty_struct *tty = file_tty(file);
-	struct tty_ldisc *ld;
+	struct file *file = tty_iocb_file(iocb);
+	struct inode *inode = tty_file_inode(file);
+	struct tty_struct_box tty_box;
+	struct tty_ldisc_box ld_box;
+	struct tty_struct *tty;
+	struct tty_ldisc *__safec_nullable ld;
 	ssize_t ret;
 
+	tty_file_get_box(&tty_box, file);
+	__unsafe { tty = tty_box.tty; }
 	if (tty_paranoia_check(tty, inode, "tty_read"))
 		return -EIO;
 	if (!tty || tty_io_error(tty))
@@ -1065,11 +1508,12 @@ static ssize_t tty_read(struct kiocb *iocb, struct iov_iter *to)
 	/* We want to wait for the line discipline to sort out in this
 	 * situation.
 	 */
-	ld = tty_ldisc_ref_wait(tty);
+	tty_ldisc_ref_wait_box(&ld_box, tty);
+	__unsafe { ld = ld_box.ld; }
 	if (!ld)
 		return hung_up_tty_read(iocb, to);
 	ret = -EIO;
-	if (ld->ops->read)
+	if (tty_ldisc_has_read(ld))
 		ret = iterate_tty_read(ld, tty, file, to);
 	tty_ldisc_deref(ld);
 
@@ -1100,10 +1544,29 @@ int tty_write_lock(struct tty_struct *tty, bool ndelay)
  * Split writes up in sane blocksizes to avoid
  * denial-of-service type attacks
  */
+__unsafe static int
+tty_ensure_write_buf(struct tty_struct *tty, size_t chunk)
+{
+	if (tty->write_cnt < chunk) {
+		u8 *buf_chunk;
+
+		if (chunk < 1024)
+			chunk = 1024;
+
+		buf_chunk = kvmalloc(chunk, GFP_KERNEL | __GFP_RETRY_MAYFAIL);
+		if (!buf_chunk)
+			return -ENOMEM;
+		kvfree(tty->write_buf);
+		tty->write_cnt = chunk;
+		tty->write_buf = buf_chunk;
+	}
+	return 0;
+}
+
 static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
 				 struct file *file, struct iov_iter *from)
 {
-	size_t chunk, count = iov_iter_count(from);
+	size_t chunk, count = tty_iov_iter_count(from);
 	ssize_t ret, written = 0;
 	u8 *__safec_nullable write_buf;
 
@@ -1131,23 +1594,11 @@ static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
 		chunk = count;
 
 	/* write_buf/write_cnt is protected by the atomic_write_lock mutex */
-	if (tty->write_cnt < chunk) {
-		u8 *buf_chunk;
+	ret = tty_ensure_write_buf(tty, chunk);
+	if (ret < 0)
+		goto out;
 
-		if (chunk < 1024)
-			chunk = 1024;
-
-		buf_chunk = kvmalloc(chunk, GFP_KERNEL | __GFP_RETRY_MAYFAIL);
-		if (!buf_chunk) {
-			ret = -ENOMEM;
-			goto out;
-		}
-		kvfree(tty->write_buf);
-		tty->write_cnt = chunk;
-		tty->write_buf = buf_chunk;
-	}
-
-	write_buf = tty->write_buf;
+	__unsafe { write_buf = tty->write_buf; }
 	if (unlikely(!write_buf)) {
 		ret = count ? -EIO : 0;
 		goto out;
@@ -1161,11 +1612,11 @@ static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
 		if (copy_from_iter(write_buf, size, from) != size)
 			break;
 
-		if (!ld->ops->write) {
+		if (!tty_ldisc_has_write(ld)) {
 			ret = -EIO;
 			break;
 		}
-		ret = ld->ops->write(tty, file, write_buf, size);
+		ret = tty_ldisc_call_write(ld, tty, file, write_buf, size);
 		if (ret <= 0)
 			break;
 
@@ -1181,7 +1632,7 @@ static ssize_t iterate_tty_write(struct tty_ldisc *ld, struct tty_struct *tty,
 		if (!count)
 			break;
 		ret = -ERESTARTSYS;
-		if (signal_pending(current))
+		if (tty_signal_pending_current())
 			break;
 		cond_resched();
 	}
@@ -1196,21 +1647,29 @@ out:
 
 static ssize_t file_tty_write(struct file *file, struct kiocb *iocb, struct iov_iter *from)
 {
-	struct tty_struct *tty = file_tty(file);
-	struct tty_ldisc *ld;
+	struct tty_struct_box tty_box;
+	struct tty_ldisc_box ld_box;
+	struct tty_struct *tty;
+	struct tty_ldisc *__safec_nullable ld;
 	ssize_t ret;
+	bool can_write, missing_write_room;
 
-	if (tty_paranoia_check(tty, file_inode(file), "tty_write"))
+	tty_file_get_box(&tty_box, file);
+	__unsafe { tty = tty_box.tty; }
+	if (tty_paranoia_check(tty, tty_file_inode(file), "tty_write"))
 		return -EIO;
-	if (!tty || !tty->ops->write ||	tty_io_error(tty))
+	__unsafe { can_write = tty && tty->ops->write; }
+	if (!can_write || tty_io_error(tty))
 		return -EIO;
 	/* Short term debug to catch buggy drivers */
-	if (tty->ops->write_room == NULL)
+	__unsafe { missing_write_room = tty->ops->write_room == NULL; }
+	if (missing_write_room)
 		tty_err(tty, "missing write_room method\n");
-	ld = tty_ldisc_ref_wait(tty);
+	tty_ldisc_ref_wait_box(&ld_box, tty);
+	__unsafe { ld = ld_box.ld; }
 	if (!ld)
 		return hung_up_tty_write(iocb, from);
-	if (!ld->ops->write)
+	if (!tty_ldisc_has_write(ld))
 		ret = -EIO;
 	else
 		ret = iterate_tty_write(ld, tty, file, from);
@@ -1218,39 +1677,28 @@ static ssize_t file_tty_write(struct file *file, struct kiocb *iocb, struct iov_
 	return ret;
 }
 
-/**
- * tty_write - write method for tty device file
- * @iocb: kernel I/O control block
- * @from: iov_iter with data to write
- *
- * Write data to a tty device via the line discipline.
- *
- * Locking:
- *	Locks the line discipline as required
- *	Writes to the tty driver are serialized by the atomic_write_lock
- *	and are then processed in chunks to the device. The line
- *	discipline write method will not be invoked in parallel for
- *	each device.
- */
 static ssize_t tty_write(struct kiocb *iocb, struct iov_iter *from)
 {
-	return file_tty_write(iocb->ki_filp, iocb, from);
+	return file_tty_write(tty_iocb_file(iocb), iocb, from);
+}
+
+__unsafe static __always_inline void
+tty_take_redirect_locked(struct tty_redirect_state *box)
+{
+	struct file *__single __safec_nullable r = tty_redirect.file;
+
+	box->file = r ? get_file(r) : NULL;
 }
 
 ssize_t redirected_tty_write(struct kiocb *iocb, struct iov_iter *iter)
 {
-	struct file *p = NULL;
+	struct tty_redirect_state box;
+	struct file *__safec_nullable p;
 
 	spin_lock(&redirect_lock);
-	__unsafe {
-		if (tty_redirect.file) {
-			struct file *__single __safec_nullable r = tty_redirect.file;
-
-			if (r)
-				p = get_file(r);
-		}
-	}
+	tty_take_redirect_locked(&box);
 	spin_unlock(&redirect_lock);
+	__unsafe { p = box.file; }
 
 	/*
 	 * We know the redirected tty is just another tty, we can
@@ -1278,10 +1726,12 @@ ssize_t redirected_tty_write(struct kiocb *iocb, struct iov_iter *iter)
 int tty_send_xchar(struct tty_struct *tty, u8 ch)
 {
 	bool was_stopped = tty->flow.stopped;
+	bool has_send_xchar;
 
-	if (tty->ops->send_xchar) {
+	__unsafe { has_send_xchar = tty->ops->send_xchar != NULL; }
+	if (has_send_xchar) {
 		down_read(&tty->termios_rwsem);
-		tty->ops->send_xchar(tty, ch);
+		__unsafe { tty->ops->send_xchar(tty, ch); }
 		up_read(&tty->termios_rwsem);
 		return 0;
 	}
@@ -1292,8 +1742,10 @@ int tty_send_xchar(struct tty_struct *tty, u8 ch)
 	down_read(&tty->termios_rwsem);
 	if (was_stopped)
 		start_tty(tty);
-	if (tty->ops->write)
-		tty->ops->write(tty, &ch, 1);
+	__unsafe {
+		if (tty->ops->write)
+			tty->ops->write(tty, &ch, 1);
+	}
 	if (was_stopped)
 		stop_tty(tty);
 	up_read(&tty->termios_rwsem);
@@ -1318,7 +1770,7 @@ static void pty_line_name(struct tty_driver *driver, int index, char *p)
 	int i = index + driver->name_base;
 	/* ->name is initialized to "ttyp", but "tty" is expected */
 	sprintf(p, "%s%c%x",
-		driver->subtype == PTY_TYPE_SLAVE ? "tty" : driver->name,
+		driver->subtype == PTY_TYPE_SLAVE ? "tty" : tty_drv_name_str(driver),
 		ptychar[i >> 4 & 0xf], i & 0xf);
 }
 
@@ -1336,39 +1788,39 @@ static void pty_line_name(struct tty_driver *driver, int index, char *p)
 static ssize_t tty_line_name(struct tty_driver *driver, int index, char *p)
 {
 	if (driver->flags & TTY_DRIVER_UNNUMBERED_NODE)
-		return sprintf(p, "%s", driver->name);
+		return sprintf(p, "%s", tty_drv_name_str(driver));
 	else
-		return sprintf(p, "%s%d", driver->name,
+		return sprintf(p, "%s%d", tty_drv_name_str(driver),
 			       index + driver->name_base);
 }
 
-/**
- * tty_driver_lookup_tty() - find an existing tty, if any
- * @driver: the driver for the tty
- * @file: file object
- * @idx: the minor number
- *
- * Return: the tty, if found. If not found, return %NULL or ERR_PTR() if the
- * driver lookup() method returns an error.
- *
- * Locking: tty_mutex must be held. If the tty is found, bump the tty kref.
- */
+__unsafe static struct tty_struct *__safec_nullable
+tty_drv_lookup_call(struct tty_driver *driver, struct file *file, int idx)
+{
+	return driver->ops->lookup(driver, file, idx);
+}
+
+__unsafe static bool tty_drv_has_lookup(struct tty_driver *driver)
+{
+	return driver->ops->lookup != NULL;
+}
+
 static struct tty_struct *__safec_nullable tty_driver_lookup_tty(struct tty_driver *driver,
 		struct file *__safec_nullable file, int idx)
 {
 	struct tty_struct *__single __safec_nullable tty;
 
-	if (driver->ops->lookup) {
+	if (tty_drv_has_lookup(driver)) {
 		if (!file)
-			__unsafe { tty = ERR_PTR(-EIO); }
+			tty = tty_drv_err_tty(driver, -EIO);
 		else
-			tty = driver->ops->lookup(driver, file, idx);
+			tty = tty_drv_lookup_call(driver, file, idx);
 	} else {
 		if (idx >= driver->num)
-			__unsafe { return ERR_PTR(-EINVAL); }
+			return tty_drv_err_tty(driver, -EINVAL);
 		tty = tty_drv_tty_get(driver, idx);
 	}
-	if (tty && !IS_ERR(tty))
+	if (tty && !tty_is_err(tty))
 		tty_kref_get(tty);
 	return tty;
 }
@@ -1382,19 +1834,20 @@ static struct tty_struct *__safec_nullable tty_driver_lookup_tty(struct tty_driv
  */
 void tty_init_termios(struct tty_struct *tty)
 {
+	struct tty_driver *driver = tty_drv_get(tty);
 	struct ktermios *__single __safec_nullable tp;
 	int idx = tty->index;
 
-	if (tty->driver->flags & TTY_DRIVER_RESET_TERMIOS)
-		tty->termios = tty->driver->init_termios;
+	if (driver->flags & TTY_DRIVER_RESET_TERMIOS)
+		tty->termios = driver->init_termios;
 	else {
 		/* Check for lazy saved data */
-		tp = tty_drv_termios_get(tty->driver, idx);
+		tp = tty_drv_termios_get(driver, idx);
 		if (tp != NULL) {
 			tty->termios = *tp;
-			tty->termios.c_line  = tty->driver->init_termios.c_line;
+			tty->termios.c_line  = driver->init_termios.c_line;
 		} else
-			tty->termios = tty->driver->init_termios;
+			tty->termios = driver->init_termios;
 	}
 	/* Compatibility until drivers always set this */
 	tty->termios.c_ispeed = tty_termios_input_baud_rate(&tty->termios);
@@ -1413,42 +1866,22 @@ EXPORT_SYMBOL_GPL(tty_init_termios);
 int tty_standard_install(struct tty_driver *driver, struct tty_struct *tty)
 {
 	tty_init_termios(tty);
-	tty_driver_kref_get(driver);
+	tty_drv_kref_get(driver);
 	tty->count++;
 	tty_drv_tty_set(driver, tty->index, tty);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(tty_standard_install);
 
-/**
- * tty_driver_install_tty() - install a tty entry in the driver
- * @driver: the driver for the tty
- * @tty: the tty
- *
- * Install a tty object into the driver tables. The @tty->index field will be
- * set by the time this is called. This method is responsible for ensuring any
- * need additional structures are allocated and configured.
- *
- * Locking: tty_mutex for now
- */
-static int tty_driver_install_tty(struct tty_driver *driver,
-						struct tty_struct *tty)
+__unsafe static int
+tty_drv_install_call(struct tty_driver *driver, struct tty_struct *tty)
 {
 	return driver->ops->install ? driver->ops->install(driver, tty) :
 		tty_standard_install(driver, tty);
 }
 
-/**
- * tty_driver_remove_tty() - remove a tty from the driver tables
- * @driver: the driver for the tty
- * @tty: tty to remove
- *
- * Remove a tty object from the driver tables. The tty->index field will be set
- * by the time this is called.
- *
- * Locking: tty_mutex for now
- */
-static void tty_driver_remove_tty(struct tty_driver *driver, struct tty_struct *tty)
+__unsafe static void
+tty_drv_remove_call(struct tty_driver *driver, struct tty_struct *tty)
 {
 	if (driver->ops->remove)
 		driver->ops->remove(driver, tty);
@@ -1456,18 +1889,20 @@ static void tty_driver_remove_tty(struct tty_driver *driver, struct tty_struct *
 		tty_drv_tty_set(driver, tty->index, NULL);
 }
 
-/**
- * tty_reopen() - fast re-open of an open tty
- * @tty: the tty to open
- *
- * Re-opens on master ptys are not allowed and return -%EIO.
- *
- * Locking: Caller must hold tty_lock
- * Return: 0 on success, -errno on error.
- */
+static int tty_driver_install_tty_box(struct tty_drv_box *box,
+				      struct tty_struct *tty)
+{
+	return tty_drv_install_call(tty_drv_from_box(box), tty);
+}
+
+static void tty_driver_remove_tty(struct tty_struct *tty)
+{
+	__unsafe { tty_drv_remove_call(tty->driver, tty); }
+}
+
 static int tty_reopen(struct tty_struct *tty)
 {
-	struct tty_driver *driver = tty->driver;
+	struct tty_driver *driver = tty_drv_get(tty);
 	struct tty_ldisc *ld;
 	int retval = 0;
 
@@ -1485,11 +1920,14 @@ static int tty_reopen(struct tty_struct *tty)
 	if (ld) {
 		tty_ldisc_deref(ld);
 	} else {
+		bool has_ldisc;
+
 		retval = tty_ldisc_lock(tty, 5 * HZ);
 		if (retval)
 			return retval;
 
-		if (!tty->ldisc)
+		has_ldisc = tty->ldisc != NULL;
+		if (!has_ldisc)
 			retval = tty_ldisc_reinit(tty, tty->termios.c_line);
 		tty_ldisc_unlock(tty);
 	}
@@ -1525,6 +1963,7 @@ static int tty_reopen(struct tty_struct *tty)
  */
 struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 {
+	struct tty_drv_box dbox;
 	struct tty_struct *tty;
 	int retval;
 
@@ -1536,8 +1975,8 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	 * may be retained.)
 	 */
 
-	if (!try_module_get(driver->owner))
-		__unsafe { return ERR_PTR(-ENODEV); }
+	if (!tty_drv_try_module_get(driver))
+		return tty_drv_err_tty(driver, -ENODEV);
 
 	tty = alloc_tty_struct(driver, idx);
 	if (!tty) {
@@ -1545,26 +1984,28 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 		goto err_module_put;
 	}
 
+	tty_drv_to_box(&dbox, driver);
 	tty_lock(tty);
-	retval = tty_driver_install_tty(driver, tty);
+	retval = tty_driver_install_tty_box(&dbox, tty);
 	if (retval < 0)
 		goto err_free_tty;
 
 	struct tty_port *__safec_nullable port;
 
-	if (!tty->port) {
-		struct tty_port *__single __safec_nullable p = tty_drv_port_get(driver, idx);
+	__unsafe {
+		if (!tty->port) {
+			struct tty_port *__single __safec_nullable p = tty_drv_port_get(driver, idx);
 
-		if (p)
-			tty->port = p;
+			if (p)
+				tty->port = p;
+		}
+		port = tty->port;
 	}
-
-	port = tty->port;
 	if (!port) {
 		__unsafe {
 			WARN_RATELIMIT(1,
 				"%s: %s driver does not set tty->port. This would crash the kernel. Fix the driver!\n",
-				__func__, tty->driver->name);
+				__func__, tty_drv_name_str(tty->driver));
 		}
 		retval = -EINVAL;
 		goto err_release_lock;
@@ -1573,14 +2014,19 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	retval = tty_ldisc_lock(tty, 5 * HZ);
 	if (retval)
 		goto err_release_lock;
-	port->itty = tty;
+	tty_port_set_itty(port, tty);
 
 	/*
 	 * Structures all installed ... call the ldisc open routines.
 	 * If we fail here just call release_tty to clean up.  No need
 	 * to decrement the use counts, as release_tty doesn't care.
 	 */
-	retval = tty_ldisc_setup(tty, tty->link);
+	{
+		struct tty_struct *__safec_nullable link;
+
+		__unsafe { link = tty->link; }
+		retval = tty_ldisc_setup(tty, link);
+	}
 	if (retval)
 		goto err_release_tty;
 	tty_ldisc_unlock(tty);
@@ -1591,8 +2037,8 @@ err_free_tty:
 	tty_unlock(tty);
 	free_tty_struct(tty);
 err_module_put:
-	module_put(driver->owner);
-	__unsafe { return ERR_PTR(retval); }
+	tty_drv_module_put(driver);
+	return tty_drv_err_tty(driver, retval);
 
 	/* call the tty release_tty routine to clean out this slot */
 err_release_tty:
@@ -1602,7 +2048,21 @@ err_release_tty:
 err_release_lock:
 	tty_unlock(tty);
 	release_tty(tty, idx);
-	__unsafe { return ERR_PTR(retval); }
+	return tty_drv_err_tty(driver, retval);
+}
+
+__unsafe static struct ktermios *__safec_nullable
+tty_get_or_alloc_termios(struct tty_driver *driver, int idx)
+{
+	struct ktermios *__single __safec_nullable tp;
+
+	tp = tty_drv_termios_get(driver, idx);
+	if (tp == NULL) {
+		tp = kmalloc_obj(*tp);
+		if (tp != NULL)
+			tty_drv_termios_set(driver, idx, tp);
+	}
+	return tp;
 }
 
 /**
@@ -1613,21 +2073,18 @@ err_release_lock:
  */
 void tty_save_termios(struct tty_struct *tty)
 {
+	struct tty_driver *driver = tty_drv_get(tty);
 	struct ktermios *__single __safec_nullable tp;
 	int idx = tty->index;
 
 	/* If the port is going to reset then it has no termios to save */
-	if (tty->driver->flags & TTY_DRIVER_RESET_TERMIOS)
+	if (driver->flags & TTY_DRIVER_RESET_TERMIOS)
 		return;
 
 	/* Stash the termios data */
-	tp = tty_drv_termios_get(tty->driver, idx);
-	if (tp == NULL) {
-		tp = kmalloc_obj(*tp);
-		if (tp == NULL)
-			return;
-		tty_drv_termios_set(tty->driver, idx, tp);
-	}
+	tp = tty_get_or_alloc_termios(driver, idx);
+	if (tp == NULL)
+		return;
 	*tp = tty->termios;
 }
 EXPORT_SYMBOL_GPL(tty_save_termios);
@@ -1642,9 +2099,11 @@ static void tty_flush_works(struct tty_struct *tty)
 {
 	flush_work(&tty->SAK_work);
 	flush_work(&tty->hangup_work);
-	if (tty->link) {
-		flush_work(&tty->link->SAK_work);
-		flush_work(&tty->link->hangup_work);
+	__unsafe {
+		if (tty->link) {
+			flush_work(&tty->link->SAK_work);
+			flush_work(&tty->link->hangup_work);
+		}
 	}
 }
 
@@ -1665,29 +2124,32 @@ static void tty_flush_works(struct tty_struct *tty)
  */
 static void release_one_tty(struct work_struct *work)
 {
-	struct tty_struct *tty =
-		container_of(work, struct tty_struct, hangup_work);
-	struct tty_driver *driver = tty->driver;
-	struct module *__safec_nullable owner = driver->owner;
+	struct tty_struct *tty = tty_from_hangup_work(work);
+	struct tty_driver *driver;
 
-	if (tty->ops->cleanup)
-		tty->ops->cleanup(tty);
+	__unsafe {
+		if (tty->ops->cleanup)
+			tty->ops->cleanup(tty);
+	}
 
+	driver = tty_drv_get(tty);
+	tty_drv_module_put(driver);
 	tty_driver_kref_put(driver);
-	module_put(owner);
 
 	spin_lock(&tty->files_lock);
 	list_del_init(&tty->tty_files);
 	spin_unlock(&tty->files_lock);
 
-	put_pid(tty->ctrl.pgrp);
-	put_pid(tty->ctrl.session);
+	__unsafe {
+		put_pid(tty->ctrl.pgrp);
+		put_pid(tty->ctrl.session);
+	}
 	free_tty_struct(tty);
 }
 
 static void queue_release_one_tty(struct kref *kref)
 {
-	struct tty_struct *tty = container_of(kref, struct tty_struct, kref);
+	struct tty_struct *tty = tty_from_kref(kref);
 
 	/* The hangup queue is now free so we can reuse it rather than
 	 *  waste a chunk of memory for each port.
@@ -1710,6 +2172,11 @@ void tty_kref_put(struct tty_struct *__safec_nullable tty)
 }
 EXPORT_SYMBOL(tty_kref_put);
 
+static void tty_release_driver_entry(struct tty_struct *tty)
+{
+	tty_driver_remove_tty(tty);
+}
+
 /**
  * release_tty - release tty structure memory
  * @tty: tty device release
@@ -1728,23 +2195,30 @@ static void release_tty(struct tty_struct *tty, int idx)
 	/* This should always be true but check for the moment */
 	WARN_ON(tty->index != idx);
 	WARN_ON(!mutex_is_locked(&tty_mutex));
-	if (tty->ops->shutdown)
-		tty->ops->shutdown(tty);
+	__unsafe {
+		if (tty->ops->shutdown)
+			tty->ops->shutdown(tty);
+	}
 	tty_save_termios(tty);
-	tty_driver_remove_tty(tty->driver, tty);
+	tty_release_driver_entry(tty);
 	{
-		struct tty_struct *__safec_nullable to = tty->link;
-		struct tty_port *__safec_nullable port = tty->port;
+		struct tty_struct *__safec_nullable to;
+		struct tty_port *__safec_nullable port;
 
+		__unsafe {
+			to = tty->link;
+			port = tty->port;
+		}
 		if (port) {
-			port->itty = NULL;
+			tty_port_set_itty(port, NULL);
 			tty_buffer_cancel_work(port);
 		}
 		if (to) {
-			struct tty_port *__safec_nullable to_port = to->port;
+			struct tty_port *__safec_nullable to_port;
 
+			__unsafe { to_port = to->port; }
 			if (to_port) {
-				to_port->itty = NULL;
+				tty_port_set_itty(to_port, NULL);
 				tty_buffer_cancel_work(to_port);
 			}
 		}
@@ -1753,6 +2227,29 @@ static void release_tty(struct tty_struct *tty, int idx)
 		tty_kref_put(tty);
 	}
 }
+
+#ifdef TTY_PARANOIA_CHECK
+__unsafe static int
+tty_release_check_other(struct tty_struct *tty, int idx)
+{
+	struct tty_driver *driver = tty->driver;
+
+	if (driver->other) {
+		struct tty_struct *__safec_nullable o_tty = tty->link;
+
+		if (o_tty != tty_drv_tty_get(driver->other, idx)) {
+			tty_debug(tty, "bad other table[%d] = %p\n",
+				  idx, tty_drv_tty_get(driver->other, idx));
+			return -1;
+		}
+		if (!o_tty || o_tty->link != tty) {
+			tty_debug(tty, "bad link = %p\n", o_tty ? o_tty->link : NULL);
+			return -1;
+		}
+	}
+	return 0;
+}
+#endif
 
 /**
  * tty_release_checks - check a tty before real release
@@ -1765,33 +2262,24 @@ static void release_tty(struct tty_struct *tty, int idx)
 static int tty_release_checks(struct tty_struct *tty, int idx)
 {
 #ifdef TTY_PARANOIA_CHECK
-	if (idx < 0 || idx >= tty->driver->num) {
+	struct tty_driver *driver = tty_drv_get(tty);
+
+	if (idx < 0 || idx >= driver->num) {
 		tty_debug(tty, "bad idx %d\n", idx);
 		return -1;
 	}
 
 	/* not much to check for devpts */
-	if (tty->driver->flags & TTY_DRIVER_DEVPTS_MEM)
+	if (driver->flags & TTY_DRIVER_DEVPTS_MEM)
 		return 0;
 
-	if (tty != tty_drv_tty_get(tty->driver, idx)) {
+	if (tty != tty_drv_tty_get(driver, idx)) {
 		tty_debug(tty, "bad driver table[%d] = %p\n",
-			  idx, tty_drv_tty_get(tty->driver, idx));
+			  idx, tty_drv_tty_get(driver, idx));
 		return -1;
 	}
-	if (tty->driver->other) {
-		struct tty_struct *__safec_nullable o_tty = tty->link;
-
-		if (o_tty != tty_drv_tty_get(tty->driver->other, idx)) {
-			tty_debug(tty, "bad other table[%d] = %p\n",
-				  idx, tty_drv_tty_get(tty->driver->other, idx));
-			return -1;
-		}
-		if (!o_tty || o_tty->link != tty) {
-			tty_debug(tty, "bad link = %p\n", o_tty ? o_tty->link : NULL);
-			return -1;
-		}
-	}
+	if (tty_release_check_other(tty, idx))
+		return -1;
 #endif
 	return 0;
 }
@@ -1821,10 +2309,11 @@ void tty_kclose(struct tty_struct *tty)
 	 */
 	mutex_lock(&tty_mutex);
 	{
-		struct tty_port *__safec_nullable port = tty->port;
+		struct tty_port *__safec_nullable port;
 
+		__unsafe { port = tty->port; }
 		if (port)
-			tty_port_set_kopened(port, 0);
+			tty_set_port_kopened(port, 0);
 	}
 	release_tty(tty, tty->index);
 	mutex_unlock(&tty_mutex);
@@ -1878,10 +2367,28 @@ EXPORT_SYMBOL_GPL(tty_release_struct);
  * WSH 09/09/97: rewritten to avoid some nasty race conditions that could
  * lead to double frees or releasing memory still in use.
  */
+__unsafe static void tty_close_file(struct file *filp)
+{
+	struct tty_struct *tty = file_tty(filp);
+
+	if (tty->ops->close)
+		tty->ops->close(tty, filp);
+}
+
+static void tty_dec_slave_count(const struct tty_struct *tty,
+				struct tty_struct *o_tty)
+{
+	if (--o_tty->count < 0) {
+		tty_warn(tty, "bad slave count (%d)\n", o_tty->count);
+		o_tty->count = 0;
+	}
+}
+
 int tty_release(struct inode *inode, struct file *filp)
 {
 	struct tty_struct *tty = file_tty(filp);
 	struct tty_struct *__single __safec_nullable o_tty = NULL;
+	struct tty_driver *driver;
 	int	do_sleep, final;
 	int	idx;
 	long	timeout = 0;
@@ -1896,9 +2403,10 @@ int tty_release(struct inode *inode, struct file *filp)
 	__tty_fasync(-1, filp, 0);
 
 	idx = tty->index;
-	if (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
-	    tty->driver->subtype == PTY_TYPE_MASTER)
-		o_tty = tty->link;
+	driver = tty_drv_get(tty);
+	if (driver->type == TTY_DRIVER_TYPE_PTY &&
+	    driver->subtype == PTY_TYPE_MASTER)
+		__unsafe { o_tty = tty->link; }
 
 	if (tty_release_checks(tty, idx)) {
 		tty_unlock(tty);
@@ -1907,8 +2415,7 @@ int tty_release(struct inode *inode, struct file *filp)
 
 	tty_debug_hangup(tty, "releasing (count=%d)\n", tty->count);
 
-	if (tty->ops->close)
-		tty->ops->close(tty, filp);
+	tty_close_file(filp);
 
 	/* If tty is pty master, lock the slave pty (stable lock order) */
 #ifdef __SAFE_C__
@@ -1968,12 +2475,8 @@ int tty_release(struct inode *inode, struct file *filp)
 			timeout = MAX_SCHEDULE_TIMEOUT;
 	}
 
-	if (o_tty) {
-		if (--o_tty->count < 0) {
-			tty_warn(tty, "bad slave count (%d)\n", o_tty->count);
-			o_tty->count = 0;
-		}
-	}
+	if (o_tty)
+		tty_dec_slave_count(tty, o_tty);
 	if (--tty->count < 0) {
 		tty_warn(tty, "bad tty->count (%d)\n", tty->count);
 		tty->count = 0;
@@ -1999,10 +2502,12 @@ int tty_release(struct inode *inode, struct file *filp)
 	 */
 	if (!tty->count) {
 		read_lock(&tasklist_lock);
-		if (tty->ctrl.session)
-			session_clear_tty(tty->ctrl.session);
-		if (o_tty && o_tty->ctrl.session)
-			session_clear_tty(o_tty->ctrl.session);
+		__unsafe {
+			if (tty->ctrl.session)
+				session_clear_tty(tty->ctrl.session);
+			if (o_tty && o_tty->ctrl.session)
+				session_clear_tty(o_tty->ctrl.session);
+		}
 		read_unlock(&tasklist_lock);
 	}
 
@@ -2041,7 +2546,8 @@ int tty_release(struct inode *inode, struct file *filp)
  * We cannot return driver and index like for the other nodes because devpts
  * will not work then. It expects inodes to be from devpts FS.
  */
-static struct tty_struct *__safec_nullable tty_open_current_tty(dev_t device, struct file *filp)
+__unsafe static struct tty_struct *__safec_nullable
+tty_open_current_tty(dev_t device, struct file *filp)
 {
 	struct tty_struct *__safec_nullable tty;
 	int retval;
@@ -2051,7 +2557,7 @@ static struct tty_struct *__safec_nullable tty_open_current_tty(dev_t device, st
 
 	tty = get_current_tty();
 	if (!tty)
-		__unsafe { return ERR_PTR(-ENXIO); }
+		return ERR_PTR(-ENXIO);
 
 	filp->f_flags |= O_NONBLOCK; /* Don't let /dev/tty block */
 	/* noctty = 1; */
@@ -2061,14 +2567,21 @@ static struct tty_struct *__safec_nullable tty_open_current_tty(dev_t device, st
 	retval = tty_reopen(tty);
 	if (retval < 0) {
 		tty_unlock(tty);
-#ifdef __SAFE_C__
-		__unsafe { return ERR_PTR(retval); }
-#else
-		tty = ERR_PTR(retval);
-#endif
+		return ERR_PTR(retval);
 	}
 	return tty;
 }
+
+#ifdef CONFIG_VT
+__unsafe static void
+tty_vt_lookup_driver(struct tty_drv_box *box, int *index)
+{
+	struct tty_driver *__safec_nullable con_drv = vt_get_console_driver();
+
+	box->drv = con_drv ? tty_driver_kref_get(con_drv) : NULL;
+	*index = fg_console;
+}
+#endif
 
 /**
  * tty_lookup_driver - lookup a tty driver for a given device file
@@ -2083,18 +2596,19 @@ static struct tty_struct *__safec_nullable tty_open_current_tty(dev_t device, st
  *
  * Return: driver for this inode (with increased refcount)
  */
-static struct tty_driver *tty_lookup_driver(dev_t device, struct file *__safec_nullable filp,
-		int *index)
+__unsafe static struct tty_driver *
+tty_lookup_driver(dev_t device, struct file *__safec_nullable filp,
+		  int *index)
 {
 	struct tty_driver *__safec_nullable driver = NULL;
 
 	switch (device) {
 #ifdef CONFIG_VT
 	case MKDEV(TTY_MAJOR, 0): {
-		struct tty_driver *__safec_nullable con_drv = vt_get_console_driver();
+		struct tty_drv_box box;
 
-		driver = con_drv ? tty_driver_kref_get(con_drv) : NULL;
-		*index = fg_console;
+		tty_vt_lookup_driver(&box, index);
+		driver = box.drv;
 		break;
 	}
 #endif
@@ -2102,7 +2616,7 @@ static struct tty_driver *tty_lookup_driver(dev_t device, struct file *__safec_n
 		struct tty_driver *__single __safec_nullable con_driver = console_device(index);
 
 		if (con_driver) {
-			driver = tty_driver_kref_get(con_driver);
+			driver = tty_drv_kref_get(con_driver);
 			if (driver && filp) {
 				/* Don't let /dev/console block */
 				filp->f_flags |= O_NONBLOCK;
@@ -2111,22 +2625,22 @@ static struct tty_driver *tty_lookup_driver(dev_t device, struct file *__safec_n
 		}
 		if (driver)
 			tty_driver_kref_put(driver);
-		__unsafe { return ERR_PTR(-ENODEV); }
+		return ERR_PTR(-ENODEV);
 	}
 	default:
 		driver = get_tty_driver(device, index);
 		if (!driver)
-			__unsafe { return ERR_PTR(-ENODEV); }
+			return ERR_PTR(-ENODEV);
 		break;
 	}
 #ifdef __SAFE_C__
 	if (!driver)
-		__unsafe { return ERR_PTR(-ENODEV); }
+		return ERR_PTR(-ENODEV);
 #endif
 	return driver;
 }
 
-static struct tty_struct *tty_kopen(dev_t device, int shared)
+__unsafe static struct tty_struct *tty_kopen(dev_t device, int shared)
 {
 	struct tty_struct *__single __safec_nullable tty;
 	struct tty_driver *driver;
@@ -2136,7 +2650,7 @@ static struct tty_struct *tty_kopen(dev_t device, int shared)
 	driver = tty_lookup_driver(device, NULL, &index);
 	if (IS_ERR(driver)) {
 		mutex_unlock(&tty_mutex);
-		__unsafe { return ERR_CAST(driver); }
+		return ERR_CAST(driver);
 	}
 
 	/* check whether we're reopening an existing tty */
@@ -2150,23 +2664,19 @@ static struct tty_struct *tty_kopen(dev_t device, int shared)
 		tty = NULL;
 		mutex_unlock(&tty_mutex);
 		tty_driver_kref_put(driver);
-		__unsafe { return ERR_PTR(-EBUSY); }
+		return ERR_PTR(-EBUSY);
 	} else { /* tty_init_dev returns tty with the tty_lock held */
 		tty = tty_init_dev(driver, index);
 		if (!tty || IS_ERR(tty))
 			goto out;
-		{
-			struct tty_port *__safec_nullable port = tty->port;
-
-			if (port)
-				tty_port_set_kopened(port, 1);
-		}
+		if (tty->port)
+			tty_port_set_kopened(tty->port, 1);
 	}
 out:
 	mutex_unlock(&tty_mutex);
 	tty_driver_kref_put(driver);
 	if (!tty)
-		__unsafe { return ERR_PTR(-ENODEV); }
+		return ERR_PTR(-ENODEV);
 	return tty;
 }
 
@@ -2184,7 +2694,7 @@ out:
  *
  * Return: the locked initialized &tty_struct
  */
-struct tty_struct *tty_kopen_exclusive(dev_t device)
+__unsafe struct tty_struct *tty_kopen_exclusive(dev_t device)
 {
 	return tty_kopen(device, 0);
 }
@@ -2199,7 +2709,7 @@ EXPORT_SYMBOL_GPL(tty_kopen_exclusive);
  *
  * Locking: identical to tty_kopen() above.
  */
-struct tty_struct *tty_kopen_shared(dev_t device)
+__unsafe struct tty_struct *tty_kopen_shared(dev_t device)
 {
 	return tty_kopen(device, 1);
 }
@@ -2231,26 +2741,27 @@ static struct tty_struct *tty_open_by_driver(dev_t device,
 
 	mutex_lock(&tty_mutex);
 	driver = tty_lookup_driver(device, filp, &index);
-	if (IS_ERR(driver)) {
+	if (tty_drv_is_err(driver)) {
 		mutex_unlock(&tty_mutex);
-		__unsafe { return ERR_CAST(driver); }
+		return tty_file_err_cast(filp, driver);
 	}
 
 	/* check whether we're reopening an existing tty */
 	tty = tty_driver_lookup_tty(driver, filp, index);
-	if (IS_ERR(tty)) {
+	if (tty_is_err(tty)) {
 		mutex_unlock(&tty_mutex);
 		goto out;
 	}
 
 	if (tty) {
-		struct tty_port *__safec_nullable port = tty->port;
+		struct tty_port *__safec_nullable port;
 
-		if (port && tty_port_kopened(port)) {
+		__unsafe { port = tty->port; }
+		if (port && tty_is_port_kopened(port)) {
 			tty_kref_put(tty);
 			mutex_unlock(&tty_mutex);
 			tty_driver_kref_put(driver);
-			__unsafe { return ERR_PTR(-EBUSY); }
+			return tty_file_err_tty(filp, -EBUSY);
 		}
 		mutex_unlock(&tty_mutex);
 		retval = tty_lock_interruptible(tty);
@@ -2259,13 +2770,13 @@ static struct tty_struct *tty_open_by_driver(dev_t device,
 			if (retval == -EINTR)
 				retval = -ERESTARTSYS;
 			tty_driver_kref_put(driver);
-			__unsafe { return ERR_PTR(retval); }
+			return tty_file_err_tty(filp, retval);
 		}
 		retval = tty_reopen(tty);
 		if (retval < 0) {
 			tty_unlock(tty);
 			tty_driver_kref_put(driver);
-			__unsafe { return ERR_PTR(retval); }
+			return tty_file_err_tty(filp, retval);
 		}
 	} else { /* Returns with the tty_lock held for now */
 		tty = tty_init_dev(driver, index);
@@ -2274,7 +2785,7 @@ static struct tty_struct *tty_open_by_driver(dev_t device,
 out:
 	tty_driver_kref_put(driver);
 	if (!tty)
-		__unsafe { return ERR_PTR(-ENODEV); }
+		return tty_file_err_tty(filp, -ENODEV);
 	return tty;
 }
 
@@ -2301,8 +2812,21 @@ out:
  *
  * Note: the tty_unlock/lock cases without a ref are only safe due to %tty_mutex
  */
+static void tty_open_acquire_box(struct tty_struct_box *box,
+				 dev_t device, struct file *filp)
+{
+	struct tty_struct *__single __safec_nullable cur_tty;
+
+	cur_tty = tty_open_current_tty(device, filp);
+	if (cur_tty)
+		box->tty = cur_tty;
+	else
+		box->tty = tty_open_by_driver(device, filp);
+}
+
 static int tty_open(struct inode *inode, struct file *filp)
 {
+	struct tty_struct_box tty_box;
 	struct tty_struct *tty;
 	int noctty, retval;
 	dev_t device = inode->i_rdev;
@@ -2315,26 +2839,13 @@ retry_open:
 	if (retval)
 		return -ENOMEM;
 
-	{
-#ifdef __SAFE_C__
-		struct tty_struct *__single __safec_nullable cur_tty;
+	tty_open_acquire_box(&tty_box, device, filp);
+	__unsafe { tty = tty_box.tty; }
 
-		cur_tty = tty_open_current_tty(device, filp);
-		if (cur_tty)
-			tty = cur_tty;
-		else
-			tty = tty_open_by_driver(device, filp);
-#else
-		tty = tty_open_current_tty(device, filp);
-		if (!tty)
-			tty = tty_open_by_driver(device, filp);
-#endif
-	}
-
-	if (IS_ERR(tty)) {
+	if (tty_is_err(tty)) {
 		tty_free_file(filp);
-		retval = PTR_ERR(tty);
-		if (retval != -EAGAIN || signal_pending(current))
+		retval = tty_ptr_err(tty);
+		if (retval != -EAGAIN || tty_signal_pending_current())
 			return retval;
 		schedule();
 		goto retry_open;
@@ -2345,10 +2856,12 @@ retry_open:
 	check_tty_count(tty, __func__);
 	tty_debug_hangup(tty, "opening (count=%d)\n", tty->count);
 
-	if (tty->ops->open)
-		retval = tty->ops->open(tty, filp);
-	else
-		retval = -ENODEV;
+	__unsafe {
+		if (tty->ops->open)
+			retval = tty->ops->open(tty, filp);
+		else
+			retval = -ENODEV;
+	}
 	filp->f_flags = saved_flags;
 
 	if (retval) {
@@ -2359,7 +2872,7 @@ retry_open:
 		if (retval != -ERESTARTSYS)
 			return retval;
 
-		if (signal_pending(current))
+		if (tty_signal_pending_current())
 			return retval;
 
 		schedule();
@@ -2367,16 +2880,20 @@ retry_open:
 		 * Need to reset f_op in case a hangup happened.
 		 */
 		if (tty_hung_up_p(filp))
-			filp->f_op = &tty_fops;
+			tty_file_reset_fops(filp);
 		goto retry_open;
 	}
 	clear_bit(TTY_HUPPED, &tty->flags);
 
-	noctty = (filp->f_flags & O_NOCTTY) ||
-		 (IS_ENABLED(CONFIG_VT) && device == MKDEV(TTY_MAJOR, 0)) ||
-		 device == MKDEV(TTYAUX_MAJOR, 1) ||
-		 (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
-		  tty->driver->subtype == PTY_TYPE_MASTER);
+	{
+		struct tty_driver *driver = tty_drv_get(tty);
+
+		noctty = (filp->f_flags & O_NOCTTY) ||
+			 (IS_ENABLED(CONFIG_VT) && device == MKDEV(TTY_MAJOR, 0)) ||
+			 device == MKDEV(TTYAUX_MAJOR, 1) ||
+			 (driver->type == TTY_DRIVER_TYPE_PTY &&
+			  driver->subtype == PTY_TYPE_MASTER);
+	}
 	if (!noctty)
 		tty_open_proc_set_tty(filp, tty);
 	tty_unlock(tty);
@@ -2397,29 +2914,62 @@ retry_open:
  */
 static __poll_t tty_poll(struct file *filp, poll_table *wait)
 {
-	struct tty_struct *tty = file_tty(filp);
-	struct tty_ldisc *ld;
-	__poll_t ret = 0;
+	struct tty_struct_box tty_box;
+	struct tty_ldisc_box ld_box;
+	struct tty_struct *tty;
+	struct tty_ldisc *__safec_nullable ld;
+	__poll_t ret;
 
-	if (tty_paranoia_check(tty, file_inode(filp), "tty_poll"))
+	tty_file_get_box(&tty_box, filp);
+	__unsafe { tty = tty_box.tty; }
+	if (tty_paranoia_check(tty, tty_file_inode(filp), "tty_poll"))
 		return 0;
 
-	ld = tty_ldisc_ref_wait(tty);
+	tty_ldisc_ref_wait_box(&ld_box, tty);
+	__unsafe { ld = ld_box.ld; }
 	if (!ld)
 		return hung_up_tty_poll(filp, wait);
-	if (ld->ops->poll)
-		ret = ld->ops->poll(tty, filp, wait);
+	ret = tty_ldisc_call_poll(ld, tty, filp, wait);
 	tty_ldisc_deref(ld);
 	return ret;
 }
 
+__unsafe static __always_inline int
+tty_fasync_helper(int fd, struct file *filp, int on, struct tty_struct *tty)
+{
+	return fasync_helper(fd, filp, on, &tty->fasync);
+}
+
+__unsafe static __always_inline void
+tty_fasync_setown(struct tty_struct *tty, struct file *filp)
+{
+	unsigned long flags;
+	enum pid_type type;
+	struct pid *pid;
+
+	spin_lock_irqsave(&tty->ctrl.lock, flags);
+	if (tty->ctrl.pgrp) {
+		pid = tty->ctrl.pgrp;
+		type = PIDTYPE_PGID;
+	} else {
+		pid = task_pid(current);
+		type = PIDTYPE_TGID;
+	}
+	get_pid(pid);
+	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
+	__f_setown(filp, pid, type, 0);
+	put_pid(pid);
+}
+
 static int __tty_fasync(int fd, struct file *filp, int on)
 {
-	struct tty_struct *tty = file_tty(filp);
-	unsigned long flags;
+	struct tty_struct_box tty_box;
+	struct tty_struct *tty;
 	int retval = 0;
 
-	if (tty_paranoia_check(tty, file_inode(filp), "tty_fasync"))
+	tty_file_get_box(&tty_box, filp);
+	__unsafe { tty = tty_box.tty; }
+	if (tty_paranoia_check(tty, tty_file_inode(filp), "tty_fasync"))
 		goto out;
 
 	if (on) {
@@ -2428,26 +2978,12 @@ static int __tty_fasync(int fd, struct file *filp, int on)
 			goto out;
 	}
 
-	retval = fasync_helper(fd, filp, on, &tty->fasync);
+	retval = tty_fasync_helper(fd, filp, on, tty);
 	if (retval <= 0)
 		goto out;
 
 	if (on) {
-		enum pid_type type;
-		struct pid *pid;
-
-		spin_lock_irqsave(&tty->ctrl.lock, flags);
-		if (tty->ctrl.pgrp) {
-			pid = tty->ctrl.pgrp;
-			type = PIDTYPE_PGID;
-		} else {
-			pid = task_pid(current);
-			type = PIDTYPE_TGID;
-		}
-		get_pid(pid);
-		spin_unlock_irqrestore(&tty->ctrl.lock, flags);
-		__f_setown(filp, pid, type, 0);
-		put_pid(pid);
+		tty_fasync_setown(tty, filp);
 		retval = 0;
 	}
 out:
@@ -2481,7 +3017,67 @@ __unsafe static bool tty_legacy_tiocsti __read_mostly = IS_ENABLED(CONFIG_LEGACY
  *  * Called functions take tty_ldiscs_lock
  *  * current->signal->tty check is safe without locks
  */
-static int tiocsti(struct tty_struct *tty, u8 __user *p)
+__unsafe static bool tty_current_is_controlling_tty(const struct tty_struct *tty)
+{
+	return current->signal->tty == tty;
+}
+
+__unsafe static int tty_get_user_u8(u8 *ch, unsigned long arg)
+{
+	return get_user(*ch, __unsafe_forge_single(u8 __user *, arg)) ? -EFAULT : 0;
+}
+
+__unsafe static int tty_copy_winsize_to_user(unsigned long arg, const struct winsize *ws)
+{
+	return copy_to_user(__unsafe_forge_single(struct winsize __user *, arg), ws, sizeof(*ws)) ? -EFAULT : 0;
+}
+
+__unsafe static int tty_copy_winsize_from_user(struct winsize *ws, unsigned long arg)
+{
+	return copy_from_user(ws, __unsafe_forge_single(struct winsize __user *, arg), sizeof(*ws)) ? -EFAULT : 0;
+}
+
+__unsafe static int tty_set_redirect_file(struct file *file)
+{
+	if (tty_redirect.file)
+		return -EBUSY;
+
+	tty_redirect.file = get_file(file);
+	return 0;
+}
+
+__unsafe static int tty_copy_icount_to_user(unsigned long arg, const struct serial_icounter_struct *icount)
+{
+	return copy_to_user(__unsafe_forge_single(void __user *, arg), icount, sizeof(*icount)) ? -EFAULT : 0;
+}
+
+__unsafe static void tty_warn_deprecated_serial(const char *fn, int flags)
+{
+	pr_warn_ratelimited("%s: '%s' is using deprecated serial flags (with no effect): %.8x\n",
+			    fn, current->comm, flags);
+}
+
+__unsafe static int tty_copy_serial_from_user(struct serial_struct *v, unsigned long arg)
+{
+	return copy_from_user(v, __unsafe_forge_single(struct serial_struct __user *, arg), sizeof(*v)) ? -EFAULT : 0;
+}
+
+__unsafe static int tty_copy_serial_to_user(unsigned long arg, const struct serial_struct *v)
+{
+	return copy_to_user(__unsafe_forge_single(struct serial_struct __user *, arg), v, sizeof(*v)) ? -EFAULT : 0;
+}
+
+__unsafe static void tty_zero_serial(struct serial_struct *v)
+{
+	memset(v, 0, sizeof(*v));
+}
+
+__unsafe static int tty_get_user_uint(unsigned int *val, unsigned long arg)
+{
+	return get_user(*val, __unsafe_forge_single(unsigned int __user *, arg));
+}
+
+static int tiocsti(struct tty_struct *tty, unsigned long arg)
 {
 	struct tty_ldisc *ld;
 	u8 ch;
@@ -2489,25 +3085,24 @@ static int tiocsti(struct tty_struct *tty, u8 __user *p)
 	if (!tty_legacy_tiocsti && !capable(CAP_SYS_ADMIN))
 		return -EIO;
 
-	if ((current->signal->tty != tty) && !capable(CAP_SYS_ADMIN))
+	if (!tty_current_is_controlling_tty(tty) && !capable(CAP_SYS_ADMIN))
 		return -EPERM;
-	if (get_user(ch, p))
+	if (tty_get_user_u8(&ch, arg))
 		return -EFAULT;
 	tty_audit_tiocsti(tty, ch);
 	ld = tty_ldisc_ref_wait(tty);
 	if (!ld)
 		return -EIO;
 	{
-		struct tty_port *__safec_nullable port = tty->port;
+		struct tty_port *__safec_nullable port;
 
+		__unsafe { port = tty->port; }
 		if (!port) {
 			tty_ldisc_deref(ld);
 			return -EIO;
 		}
 		tty_buffer_lock_exclusive(port);
-		if (ld->ops->receive_buf) {
-			__unsafe { ld->ops->receive_buf(tty, &ch, NULL, 1); }
-		}
+		tty_ldisc_receive_char(ld, ch);
 		tty_buffer_unlock_exclusive(port);
 	}
 	tty_ldisc_deref(ld);
@@ -2524,14 +3119,15 @@ static int tiocsti(struct tty_struct *tty, u8 __user *p)
  * Locking: @tty->winsize_mutex is taken to ensure the winsize data is
  * consistent.
  */
-static int tiocgwinsz(struct tty_struct *tty, struct winsize __user *arg)
+static int tiocgwinsz(struct tty_struct *tty, unsigned long arg)
 {
-	guard(mutex)(&tty->winsize_mutex);
+	int ret;
 
-	if (copy_to_user(arg, &tty->winsize, sizeof(*arg)))
-		return -EFAULT;
+	mutex_lock(&tty->winsize_mutex);
+	ret = tty_copy_winsize_to_user(arg, &tty->winsize);
+	mutex_unlock(&tty->winsize_mutex);
 
-	return 0;
+	return ret;
 }
 
 /**
@@ -2546,10 +3142,12 @@ int tty_do_resize(struct tty_struct *tty, struct winsize *ws)
 {
 	struct pid *pgrp;
 
-	guard(mutex)(&tty->winsize_mutex);
+	mutex_lock(&tty->winsize_mutex);
 
-	if (!memcmp(ws, &tty->winsize, sizeof(*ws)))
+	if (!memcmp(ws, &tty->winsize, sizeof(*ws))) {
+		mutex_unlock(&tty->winsize_mutex);
 		return 0;
+	}
 
 	/* Signal the foreground process group */
 	pgrp = tty_get_pgrp(tty);
@@ -2558,6 +3156,7 @@ int tty_do_resize(struct tty_struct *tty, struct winsize *ws)
 	put_pid(pgrp);
 
 	tty->winsize = *ws;
+	mutex_unlock(&tty->winsize_mutex);
 
 	return 0;
 }
@@ -2577,17 +3176,18 @@ EXPORT_SYMBOL(tty_do_resize);
  *	mutex and ctrl.lock. The console takes its own lock then calls into the
  *	default method.
  */
-static int tiocswinsz(struct tty_struct *tty, struct winsize __user *arg)
+static int tiocswinsz(struct tty_struct *tty, unsigned long arg)
 {
 	struct winsize tmp_ws;
 
-	if (copy_from_user(&tmp_ws, arg, sizeof(*arg)))
+	if (tty_copy_winsize_from_user(&tmp_ws, arg))
 		return -EFAULT;
 
-	if (tty->ops->resize)
-		return tty->ops->resize(tty, &tmp_ws);
-	else
-		return tty_do_resize(tty, &tmp_ws);
+	__unsafe {
+		if (tty->ops->resize)
+			return tty->ops->resize(tty, &tmp_ws);
+	}
+	return tty_do_resize(tty, &tmp_ws);
 }
 
 /**
@@ -2600,9 +3200,11 @@ static int tiocswinsz(struct tty_struct *tty, struct winsize __user *arg)
  */
 static int tioccons(struct file *file)
 {
+	int ret;
+
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
-	if (file->f_op->write_iter == redirected_tty_write) {
+	if (tty_file_is_redirected_write(file)) {
 		struct file *f;
 
 		spin_lock(&redirect_lock);
@@ -2615,23 +3217,18 @@ static int tioccons(struct file *file)
 			fput(f);
 		return 0;
 	}
-	if (file->f_op->write_iter != tty_write)
+	if (!tty_file_is_tty_write(file))
 		return -ENOTTY;
 	if (!(file->f_mode & FMODE_WRITE))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
 		return -EINVAL;
 
-	guard(spinlock)(&redirect_lock);
+	spin_lock(&redirect_lock);
+	ret = tty_set_redirect_file(file);
+	spin_unlock(&redirect_lock);
 
-	__unsafe {
-		if (tty_redirect.file)
-			return -EBUSY;
-
-		tty_redirect.file = get_file(file);
-	}
-
-	return 0;
+	return ret;
 }
 
 /**
@@ -2643,40 +3240,37 @@ static int tioccons(struct file *file)
  *
  * Locking: see tty_set_ldisc(), this function is just a helper
  */
-static int tiocsetd(struct tty_struct *tty, int __user *p)
+static int tiocsetd(struct tty_struct *tty, unsigned long arg)
 {
 	int disc;
-	int ret;
 
-	if (get_user(disc, p))
+	if (tty_get_user_int(&disc, arg))
 		return -EFAULT;
 
-	ret = tty_set_ldisc(tty, disc);
-
-	return ret;
+	return tty_set_ldisc(tty, disc);
 }
 
 /**
  * tiocgetd - get line discipline
  * @tty: tty device
- * @p: pointer to user data
+ * @arg: user data pointer
  *
  * Retrieves the line discipline id directly from the ldisc.
  *
  * Locking: waits for ldisc reference (in case the line discipline is changing
  * or the @tty is being hungup)
  */
-static int tiocgetd(struct tty_struct *tty, int __user *p)
+static int tiocgetd(struct tty_struct *tty, unsigned long arg)
 {
 	struct tty_ldisc *ld;
-	int ret;
+	int num;
 
 	ld = tty_ldisc_ref_wait(tty);
 	if (!ld)
 		return -EIO;
-	ret = put_user(ld->ops->num, p);
+	__unsafe { num = ld->ops->num; }
 	tty_ldisc_deref(ld);
-	return ret;
+	return tty_put_user_int(num, arg);
 }
 
 /**
@@ -2693,24 +3287,30 @@ static int tiocgetd(struct tty_struct *tty, int __user *p)
  */
 static int send_break(struct file *file, struct tty_struct *tty, unsigned int duration)
 {
+	struct tty_driver *driver = tty_drv_get(tty);
 	long timeout;
 	int retval;
+	bool has_break;
 
-	if (tty->ops->break_ctl == NULL)
+	__unsafe { has_break = tty->ops->break_ctl != NULL; }
+	if (!has_break)
 		return 0;
 
-	if (tty->driver->flags & TTY_DRIVER_HARDWARE_BREAK)
-		return tty->ops->break_ctl(tty, duration);
+	if (driver->flags & TTY_DRIVER_HARDWARE_BREAK) {
+		__unsafe { return tty->ops->break_ctl(tty, duration); }
+	}
 
 	/* Do the work ourselves */
 	if (tty_write_lock(tty, false) < 0)
 		return -EINTR;
 
-	if (!tty->ops->break_ctl) {
-		retval = 0;
-		goto out_unlock;
+	__unsafe {
+		if (!tty->ops->break_ctl) {
+			retval = 0;
+			goto out_unlock;
+		}
+		retval = tty->ops->break_ctl(tty, -1);
 	}
-	retval = tty->ops->break_ctl(tty, -1);
 	if (retval) {
 		if (retval == -EOPNOTSUPP) {
 			/* some drivers can tell only dynamically */
@@ -2729,12 +3329,14 @@ static int send_break(struct file *file, struct tty_struct *tty, unsigned int du
 		goto out_unlock;
 	}
 
-	if (tty->ops->break_ctl)
-		retval = tty->ops->break_ctl(tty, 0);
+	__unsafe {
+		if (tty->ops->break_ctl)
+			retval = tty->ops->break_ctl(tty, 0);
+	}
 out_unlock:
 	tty_write_unlock(tty);
 
-	if (signal_pending(current))
+	if (tty_signal_pending_current())
 		retval = -EINTR;
 
 	return retval;
@@ -2751,8 +3353,10 @@ int tty_get_tiocm(struct tty_struct *tty)
 {
 	int retval = -ENOTTY;
 
-	if (tty->ops->tiocmget)
-		retval = tty->ops->tiocmget(tty);
+	__unsafe {
+		if (tty->ops->tiocmget)
+			retval = tty->ops->tiocmget(tty);
+	}
 
 	return retval;
 }
@@ -2761,20 +3365,20 @@ EXPORT_SYMBOL_GPL(tty_get_tiocm);
 /**
  * tty_tiocmget - get modem status
  * @tty: tty device
- * @p: pointer to result
+ * @arg: pointer to result
  *
  * Obtain the modem status bits from the tty driver if the feature is
  * supported. Return -%ENOTTY if it is not available.
  *
  * Locking: none (up to the driver)
  */
-static int tty_tiocmget(struct tty_struct *tty, int __user *p)
+static int tty_tiocmget(struct tty_struct *tty, unsigned long arg)
 {
 	int retval;
 
 	retval = tty_get_tiocm(tty);
 	if (retval >= 0)
-		retval = put_user(retval, p);
+		retval = tty_put_user_int(retval, arg);
 
 	return retval;
 }
@@ -2783,7 +3387,7 @@ static int tty_tiocmget(struct tty_struct *tty, int __user *p)
  * tty_tiocmset - set modem status
  * @tty: tty device
  * @cmd: command - clear bits, set bits or set all
- * @p: pointer to desired bits
+ * @arg: pointer to desired bits
  *
  * Set the modem status bits from the tty driver if the feature
  * is supported. Return -%ENOTTY if it is not available.
@@ -2791,15 +3395,17 @@ static int tty_tiocmget(struct tty_struct *tty, int __user *p)
  * Locking: none (up to the driver)
  */
 static int tty_tiocmset(struct tty_struct *tty, unsigned int cmd,
-	     unsigned __user *p)
+	     unsigned long arg)
 {
 	int retval;
 	unsigned int set, clear, val;
+	bool has_tiocmset;
 
-	if (tty->ops->tiocmset == NULL)
+	__unsafe { has_tiocmset = tty->ops->tiocmset != NULL; }
+	if (!has_tiocmset)
 		return -ENOTTY;
 
-	retval = get_user(val, p);
+	retval = tty_get_user_uint(&val, arg);
 	if (retval)
 		return retval;
 	set = clear = 0;
@@ -2817,7 +3423,7 @@ static int tty_tiocmset(struct tty_struct *tty, unsigned int cmd,
 	}
 	set &= TIOCM_DTR|TIOCM_RTS|TIOCM_OUT1|TIOCM_OUT2|TIOCM_LOOP;
 	clear &= TIOCM_DTR|TIOCM_RTS|TIOCM_OUT1|TIOCM_OUT2|TIOCM_LOOP;
-	return tty->ops->tiocmset(tty, set, clear);
+	__unsafe { return tty->ops->tiocmset(tty, set, clear); }
 }
 
 /**
@@ -2834,14 +3440,15 @@ int tty_get_icount(struct tty_struct *tty,
 {
 	memset(icount, 0, sizeof(*icount));
 
-	if (tty->ops->get_icount)
-		return tty->ops->get_icount(tty, icount);
-	else
-		return -ENOTTY;
+	__unsafe {
+		if (tty->ops->get_icount)
+			return tty->ops->get_icount(tty, icount);
+	}
+	return -ENOTTY;
 }
 EXPORT_SYMBOL_GPL(tty_get_icount);
 
-static int tty_tiocgicount(struct tty_struct *tty, void __user *arg)
+static int tty_tiocgicount(struct tty_struct *tty, unsigned long arg)
 {
 	struct serial_icounter_struct icount;
 	int retval;
@@ -2850,9 +3457,7 @@ static int tty_tiocgicount(struct tty_struct *tty, void __user *arg)
 	if (retval != 0)
 		return retval;
 
-	if (copy_to_user(arg, &icount, sizeof(icount)))
-		return -EFAULT;
-	return 0;
+	return tty_copy_icount_to_user(arg, &icount);
 }
 
 static int tty_set_serial(struct tty_struct *tty, struct serial_struct *ss)
@@ -2861,46 +3466,40 @@ static int tty_set_serial(struct tty_struct *tty, struct serial_struct *ss)
 
 	flags = ss->flags & ASYNC_DEPRECATED;
 
-	if (flags) {
-		__unsafe {
-			pr_warn_ratelimited("%s: '%s' is using deprecated serial flags (with no effect): %.8x\n",
-					__func__, current->comm, flags);
-		}
+	if (flags)
+		tty_warn_deprecated_serial(__func__, flags);
+
+	__unsafe {
+		if (!tty->ops->set_serial)
+			return -ENOTTY;
+
+		return tty->ops->set_serial(tty, ss);
 	}
-
-	if (!tty->ops->set_serial)
-		return -ENOTTY;
-
-	return tty->ops->set_serial(tty, ss);
 }
 
-static int tty_tiocsserial(struct tty_struct *tty, struct serial_struct __user *ss)
+static int tty_tiocsserial(struct tty_struct *tty, unsigned long arg)
 {
 	struct serial_struct v;
-	unsigned long ret;
 
-	__unsafe { ret = copy_from_user(&v, ss, sizeof(*ss)); }
-	if (ret)
+	if (tty_copy_serial_from_user(&v, arg))
 		return -EFAULT;
 
 	return tty_set_serial(tty, &v);
 }
 
-static int tty_tiocgserial(struct tty_struct *tty, struct serial_struct __user *ss)
+static int tty_tiocgserial(struct tty_struct *tty, unsigned long arg)
 {
 	struct serial_struct v;
 	int err;
 
-	memset(&v, 0, sizeof(v));
-	if (!tty->ops->get_serial)
-		return -ENOTTY;
-	err = tty->ops->get_serial(tty, &v);
-	if (!err) {
-		unsigned long ret;
-		__unsafe { ret = copy_to_user(ss, &v, sizeof(v)); }
-		if (ret)
-			err = -EFAULT;
+	tty_zero_serial(&v);
+	__unsafe {
+		if (!tty->ops->get_serial)
+			return -ENOTTY;
+		err = tty->ops->get_serial(tty, &v);
 	}
+	if (!err && tty_copy_serial_to_user(arg, &v))
+		err = -EFAULT;
 	return err;
 }
 
@@ -2910,9 +3509,15 @@ static int tty_tiocgserial(struct tty_struct *tty, struct serial_struct __user *
  */
 static struct tty_struct *tty_pair_get_tty(struct tty_struct *tty)
 {
-	if (tty->driver->type == TTY_DRIVER_TYPE_PTY &&
-	    tty->driver->subtype == PTY_TYPE_MASTER && tty->link)
-		return tty->link;
+	struct tty_driver *driver = tty_drv_get(tty);
+
+	if (driver->type == TTY_DRIVER_TYPE_PTY &&
+	    driver->subtype == PTY_TYPE_MASTER) {
+		__unsafe {
+			if (tty->link)
+				return tty->link;
+		}
+	}
 	return tty;
 }
 
@@ -2921,19 +3526,16 @@ static struct tty_struct *tty_pair_get_tty(struct tty_struct *tty)
  */
 long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-	struct tty_struct *tty = file_tty(file);
+	struct tty_struct_box tty_box;
+	struct tty_ldisc_box ld_box;
+	struct tty_struct *tty;
 	struct tty_struct *real_tty;
-#ifdef __SAFE_C__
-	void __user *__single p;
-
-	__unsafe { p = __unsafe_forge_single(void __user *, arg); }
-#else
-	void __user *p = (void __user *)arg;
-#endif
 	int retval;
-	struct tty_ldisc *ld;
+	struct tty_ldisc *__safec_nullable ld;
 
-	if (tty_paranoia_check(tty, file_inode(file), "tty_ioctl"))
+	tty_file_get_box(&tty_box, file);
+	__unsafe { tty = tty_box.tty; }
+	if (tty_paranoia_check(tty, tty_file_inode(file), "tty_ioctl"))
 		return -EINVAL;
 
 	real_tty = tty_pair_get_tty(tty);
@@ -2952,7 +3554,7 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return retval;
 		if (cmd != TIOCCBRK) {
 			tty_wait_until_sent(tty, 0);
-			if (signal_pending(current))
+			if (tty_signal_pending_current())
 				return -EINTR;
 		}
 		break;
@@ -2963,11 +3565,11 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	 */
 	switch (cmd) {
 	case TIOCSTI:
-		__unsafe { return tiocsti(tty, __unsafe_forge_single(u8 __user *, p)); }
+		return tiocsti(tty, arg);
 	case TIOCGWINSZ:
-		__unsafe { return tiocgwinsz(real_tty, __unsafe_forge_single(struct winsize __user *, p)); }
+		return tiocgwinsz(real_tty, arg);
 	case TIOCSWINSZ:
-		__unsafe { return tiocswinsz(real_tty, __unsafe_forge_single(struct winsize __user *, p)); }
+		return tiocswinsz(real_tty, arg);
 	case TIOCCONS:
 		return real_tty != tty ? -EINVAL : tioccons(file);
 	case TIOCEXCL:
@@ -2980,19 +3582,12 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	{
 		int excl = test_bit(TTY_EXCLUSIVE, &tty->flags);
 
-#ifdef __SAFE_C__
-		int __user *__single uarg;
-
-		__unsafe { uarg = __unsafe_forge_single(int __user *, p); }
-		return put_user(excl, uarg);
-#else
-		return put_user(excl, (int __user *)p);
-#endif
+		return tty_put_user_int(excl, arg);
 	}
 	case TIOCGETD:
-		__unsafe { return tiocgetd(tty, __unsafe_forge_single(int __user *, p)); }
+		return tiocgetd(tty, arg);
 	case TIOCSETD:
-		__unsafe { return tiocsetd(tty, __unsafe_forge_single(int __user *, p)); }
+		return tiocsetd(tty, arg);
 	case TIOCVHANGUP:
 		if (!capable(CAP_SYS_ADMIN))
 			return -EPERM;
@@ -3002,25 +3597,22 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	{
 		unsigned int ret = new_encode_dev(tty_devnum(real_tty));
 
-#ifdef __SAFE_C__
-		unsigned int __user *__single uarg;
-
-		__unsafe { uarg = __unsafe_forge_single(unsigned int __user *, p); }
-		return put_user(ret, uarg);
-#else
-		return put_user(ret, (unsigned int __user *)p);
-#endif
+		return tty_put_user_uint(ret, arg);
 	}
 	/*
 	 * Break handling
 	 */
 	case TIOCSBRK:	/* Turn break on, unconditionally */
-		if (tty->ops->break_ctl)
-			return tty->ops->break_ctl(tty, -1);
+		__unsafe {
+			if (tty->ops->break_ctl)
+				return tty->ops->break_ctl(tty, -1);
+		}
 		return 0;
 	case TIOCCBRK:	/* Turn break off, unconditionally */
-		if (tty->ops->break_ctl)
-			return tty->ops->break_ctl(tty, 0);
+		__unsafe {
+			if (tty->ops->break_ctl)
+				return tty->ops->break_ctl(tty, 0);
+		}
 		return 0;
 	case TCSBRK:   /* SVID version: non-zero arg --> no break */
 		/* non-zero arg means wait for all output data
@@ -3034,26 +3626,26 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return send_break(file, tty, arg ? arg * 100 : 250);
 
 	case TIOCMGET:
-		__unsafe { return tty_tiocmget(tty, __unsafe_forge_single(int __user *, p)); }
+		return tty_tiocmget(tty, arg);
 	case TIOCMSET:
 	case TIOCMBIC:
 	case TIOCMBIS:
-		__unsafe { return tty_tiocmset(tty, cmd, __unsafe_forge_single(unsigned int __user *, p)); }
+		return tty_tiocmset(tty, cmd, arg);
 	case TIOCGICOUNT:
-		return tty_tiocgicount(tty, p);
+		return tty_tiocgicount(tty, arg);
 	case TCFLSH:
 		switch (arg) {
 		case TCIFLUSH:
 		case TCIOFLUSH:
 		/* flush tty buffer and allow ldisc to process ioctl */
-			__unsafe { tty_buffer_flush(tty, NULL); }
+			tty_buffer_flush(tty, NULL);
 			break;
 		}
 		break;
 	case TIOCSSERIAL:
-		__unsafe { return tty_tiocsserial(tty, __unsafe_forge_single(struct serial_struct __user *, p)); }
+		return tty_tiocsserial(tty, arg);
 	case TIOCGSERIAL:
-		__unsafe { return tty_tiocgserial(tty, __unsafe_forge_single(struct serial_struct __user *, p)); }
+		return tty_tiocgserial(tty, arg);
 	case TIOCGPTPEER:
 		/* Special because the struct file is needed */
 		return ptm_open_peer(file, tty, (int)arg);
@@ -3062,20 +3654,18 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (retval != -ENOIOCTLCMD)
 			return retval;
 	}
-	if (tty->ops->ioctl) {
-		retval = tty->ops->ioctl(tty, cmd, arg);
-		if (retval != -ENOIOCTLCMD)
-			return retval;
+	__unsafe {
+		if (tty->ops->ioctl) {
+			retval = tty->ops->ioctl(tty, cmd, arg);
+			if (retval != -ENOIOCTLCMD)
+				return retval;
+		}
 	}
-	ld = tty_ldisc_ref_wait(tty);
+	tty_ldisc_ref_wait_box(&ld_box, tty);
+	__unsafe { ld = ld_box.ld; }
 	if (!ld)
 		return hung_up_tty_ioctl(file, cmd, arg);
-	retval = -EINVAL;
-	if (ld->ops->ioctl) {
-		retval = ld->ops->ioctl(tty, cmd, arg);
-		if (retval == -ENOIOCTLCMD)
-			retval = -ENOTTY;
-	}
+	retval = tty_ldisc_call_ioctl(ld, tty, file, cmd, arg);
 	tty_ldisc_deref(ld);
 	return retval;
 }
@@ -3260,89 +3850,86 @@ static long tty_compat_ioctl(struct file *file, unsigned int cmd,
 }
 #endif
 
-static int this_tty(const void *t, struct file *file, unsigned fd)
+__unsafe static int this_tty(const void *t, struct file *file, unsigned fd)
 {
-	if (likely(file->f_op->read_iter != tty_read))
+	if (likely(!tty_file_is_tty_read(file)))
 		return 0;
 	return (const void *)file_tty(file) != t ? 0 : fd + 1;
 }
 
-/*
- * This implements the "Secure Attention Key" ---  the idea is to
- * prevent trojan horses by killing all processes associated with this
- * tty when the user hits the "Secure Attention Key".  Required for
- * super-paranoid applications --- see the Orange Book for more details.
- *
- * This code could be nicer; ideally it should send a HUP, wait a few
- * seconds, then send a INT, and then a KILL signal.  But you then
- * have to coordinate with the init process, since all processes associated
- * with the current tty must be dead before the new getty is allowed
- * to spawn.
- *
- * Now, if it would be correct ;-/ The current code has a nasty hole -
- * it doesn't catch files in flight. We may send the descriptor to ourselves
- * via AF_UNIX socket, close it and later fetch from socket. FIXME.
- *
- * Nasty bug: do_SAK is being called in interrupt context.  This can
- * deadlock.  We punt it up to process context.  AKPM - 16Mar2001
- */
-void __do_SAK(struct tty_struct *tty)
+struct tty_pid_box {
+	struct pid *_Unchecked __safec_nullable pid;
+};
+
+static void
+tty_ctrl_get_session_box(struct tty_pid_box *box, struct tty_struct *tty)
+{
+	__unsafe { box->pid = get_pid(tty->ctrl.session); }
+}
+
+__unsafe static void
+tty_sak_kill_tasks(struct tty_struct *tty, struct pid *__safec_nullable session)
 {
 	struct task_struct *g, *p;
-	struct pid *session;
 	int i;
-
-	scoped_guard(spinlock_irqsave, &tty->ctrl.lock)
-		session = get_pid(tty->ctrl.session);
-
-	tty_ldisc_flush(tty);
-
-	tty_driver_flush_buffer(tty);
 
 	read_lock(&tasklist_lock);
 	/* Kill the entire session */
 	do_each_pid_task(session, PIDTYPE_SID, p) {
-		__unsafe {
-			tty_notice(tty, "SAK: killed process %d (%s): by session\n",
-				   task_pid_nr(p), p->comm);
-			group_send_sig_info(SIGKILL,
-					    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
-					    p, PIDTYPE_SID);
-		}
+		tty_notice(tty, "SAK: killed process %d (%s): by session\n",
+			   task_pid_nr(p), p->comm);
+		group_send_sig_info(SIGKILL,
+				    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
+				    p, PIDTYPE_SID);
 	} while_each_pid_task(session, PIDTYPE_SID, p);
 
 	/* Now kill any processes that happen to have the tty open */
 	for_each_process_thread(g, p) {
 		if (p->signal->tty == tty) {
-			__unsafe {
-				tty_notice(tty, "SAK: killed process %d (%s): by controlling tty\n",
-					   task_pid_nr(p), p->comm);
-				group_send_sig_info(SIGKILL,
-						    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
-						    p, PIDTYPE_SID);
-			}
+			tty_notice(tty, "SAK: killed process %d (%s): by controlling tty\n",
+				   task_pid_nr(p), p->comm);
+			group_send_sig_info(SIGKILL,
+					    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
+					    p, PIDTYPE_SID);
 			continue;
 		}
-		guard(task_lock)(p);
+		task_lock(p);
 		i = iterate_fd(p->files, 0, this_tty, tty);
 		if (i != 0) {
-			__unsafe {
-				tty_notice(tty, "SAK: killed process %d (%s): by fd#%d\n",
-					   task_pid_nr(p), p->comm, i - 1);
-				group_send_sig_info(SIGKILL,
-						    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
-						    p, PIDTYPE_SID);
-			}
+			tty_notice(tty, "SAK: killed process %d (%s): by fd#%d\n",
+				   task_pid_nr(p), p->comm, i - 1);
+			group_send_sig_info(SIGKILL,
+					    __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
+					    p, PIDTYPE_SID);
 		}
+		task_unlock(p);
 	}
 	read_unlock(&tasklist_lock);
+}
+
+void __do_SAK(struct tty_struct *tty)
+{
+	struct tty_pid_box box;
+	struct pid *__safec_nullable session;
+	unsigned long flags;
+
+	spin_lock_irqsave(&tty->ctrl.lock, flags);
+	tty_ctrl_get_session_box(&box, tty);
+	spin_unlock_irqrestore(&tty->ctrl.lock, flags);
+	__unsafe { session = box.pid; }
+
+	tty_ldisc_flush(tty);
+
+	tty_driver_flush_buffer(tty);
+
+	tty_sak_kill_tasks(tty, session);
 	put_pid(session);
 }
 
 static void do_SAK_work(struct work_struct *work)
 {
-	struct tty_struct *tty =
-		container_of(work, struct tty_struct, SAK_work);
+	struct tty_struct *tty = tty_from_sak_work(work);
+
 	__do_SAK(tty);
 }
 
@@ -3378,27 +3965,51 @@ static struct device *__safec_nullable tty_get_device(struct tty_struct *tty)
  *
  * Locking: none - @tty in question is not exposed at this point
  */
+__unsafe static struct tty_struct *__safec_nullable
+tty_kzalloc_tty_struct(struct tty_driver *driver, int idx)
+{
+	struct tty_struct *__safec_nullable tty =
+		kzalloc_obj(struct tty_struct, GFP_KERNEL_ACCOUNT);
+
+	if (tty) {
+		tty->driver = driver;
+		tty->ops = driver->ops;
+		tty->index = idx;
+	}
+	return tty;
+}
+
+__unsafe static struct tty_struct *tty_null_tty_ret(struct tty_driver *driver)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct tty_struct *, 0);
+#else
+	return NULL;
+#endif
+}
+
+static void tty_init_name(struct tty_struct *tty)
+{
+	struct tty_drv_box dbox;
+	struct tty_driver *driver;
+
+	tty_drv_to_box(&dbox, tty_drv_get(tty));
+	driver = tty_drv_from_box(&dbox);
+	tty_line_name(driver, tty->index, tty->name);
+}
+
 struct tty_struct *alloc_tty_struct(struct tty_driver *driver, int idx)
 {
-	struct tty_struct *tty;
+	struct tty_struct *__safec_nullable tty;
 
-	tty = kzalloc_obj(*tty, GFP_KERNEL_ACCOUNT);
-	if (!tty) {
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(struct tty_struct *, 0); }
-#else
-		return NULL;
-#endif
-	}
+	tty = tty_kzalloc_tty_struct(driver, idx);
+	if (!tty)
+		return tty_null_tty_ret(driver);
 
 	kref_init(&tty->kref);
 	if (tty_ldisc_init(tty)) {
-		kfree(tty);
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(struct tty_struct *, 0); }
-#else
-		return NULL;
-#endif
+		tty_kfree_tty_struct(tty);
+		return tty_null_tty_ret(driver);
 	}
 	__unsafe {
 		tty->ctrl.session = NULL;
@@ -3420,39 +4031,25 @@ struct tty_struct *alloc_tty_struct(struct tty_driver *driver, int idx)
 		INIT_WORK(&tty->SAK_work, do_SAK_work);
 	}
 
-	tty->driver = driver;
-	tty->ops = driver->ops;
-	tty->index = idx;
-	tty_line_name(driver, idx, tty->name);
+	tty_init_name(tty);
 	__unsafe { tty->dev = tty_get_device(tty); }
 
 	return tty;
 }
 
-/**
- * tty_put_char - write one character to a tty
- * @tty: tty
- * @ch: character to write
- *
- * Write one byte to the @tty using the provided @tty->ops->put_char() method
- * if present.
- *
- * Note: the specific put_char operation in the driver layer may go
- * away soon. Don't call it directly, use this method
- *
- * Return: the number of characters successfully output.
- */
 int tty_put_char(struct tty_struct *tty, u8 ch)
 {
-	if (tty->ops->put_char)
-		return tty->ops->put_char(tty, ch);
-	if (tty->ops->write)
-		return tty->ops->write(tty, &ch, 1);
+	__unsafe {
+		if (tty->ops->put_char)
+			return tty->ops->put_char(tty, ch);
+		if (tty->ops->write)
+			return tty->ops->write(tty, &ch, 1);
+	}
 	return -EIO;
 }
 EXPORT_SYMBOL_GPL(tty_put_char);
 
-static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
+__unsafe static int tty_cdev_add_obj(struct tty_driver *driver, dev_t dev,
 		unsigned int index, unsigned int count)
 {
 	int err;
@@ -3472,6 +4069,12 @@ static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
 		tty_drv_cdev_set(driver, index, cdev);
 	}
 	return err;
+}
+
+static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
+		unsigned int index, unsigned int count)
+{
+	return tty_cdev_add_obj(driver, dev, index, count);
 }
 
 /**
@@ -3495,39 +4098,47 @@ static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
 struct device *tty_register_device(struct tty_driver *driver, unsigned index,
 				   struct device *device)
 {
-	__unsafe { return tty_register_device_attr(driver, index, device, NULL, NULL); }
+	return tty_register_device_attr(driver, index, device, NULL, NULL);
 }
 EXPORT_SYMBOL(tty_register_device);
 
 static void tty_device_create_release(struct device *dev)
 {
 	dev_dbg(dev, "releasing...\n");
-	kfree(dev);
+	tty_kfree_dev(dev);
 }
 
-/**
- * tty_register_device_attr - register a tty device
- * @driver: the tty driver that describes the tty device
- * @index: the index in the tty driver for this tty device
- * @device: a struct device that is associated with this tty device.
- *	This field is optional, if there is no known struct device
- *	for this tty device it can be set to %NULL safely.
- * @drvdata: Driver data to be set to device.
- * @attr_grp: Attribute group to be set on device.
- *
- * This call is required to be made to register an individual tty device if the
- * tty driver's flags have the %TTY_DRIVER_DYNAMIC_DEV bit set. If that bit is
- * not set, this function should not be called by a tty driver.
- *
- * Locking: ??
- *
- * Return: A pointer to the struct device for this tty device (or
- * ERR_PTR(-EFOO) on error).
- */
+__unsafe static struct device *__safec_nullable
+tty_kzalloc_device(struct tty_driver *driver)
+{
+	return kzalloc_obj(struct device);
+}
+
+__unsafe static void
+tty_init_device_fields(struct device *dev, dev_t devt,
+		       struct device *device,
+		       const char *__safec_noescape name,
+		       const struct attribute_group *_Unchecked *__safec_nullable attr_grp,
+		       void *drvdata)
+{
+	dev->devt = devt;
+	dev->class = &tty_class;
+	dev->parent = device;
+	dev->release = tty_device_create_release;
+	dev_set_name(dev, "%s", name);
+	dev->groups = (const struct attribute_group **)attr_grp;
+	dev_set_drvdata(dev, drvdata);
+}
+
+__unsafe static void tty_dev_set_uevent_suppress(struct device *dev, int val)
+{
+	dev_set_uevent_suppress(dev, val);
+}
+
 struct device *tty_register_device_attr(struct tty_driver *driver,
 				   unsigned index, struct device *device,
 				   void *drvdata,
-				   const struct attribute_group **attr_grp)
+				   const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
 {
 	char name[64];
 	dev_t devt = MKDEV(driver->major, driver->minor_start) + index;
@@ -3537,8 +4148,8 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 
 	if (index >= driver->num) {
 		pr_err("%s: Attempt to register invalid tty line number (%d)\n",
-		       driver->name, index);
-		__unsafe { return ERR_PTR(-EINVAL); }
+		       tty_drv_name_str(driver), index);
+		return tty_drv_err_dev(driver, -EINVAL);
 	}
 
 	if (driver->type == TTY_DRIVER_TYPE_PTY)
@@ -3546,19 +4157,13 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 	else
 		tty_line_name(driver, index, name);
 
-	dev = kzalloc_obj(*dev);
+	dev = tty_kzalloc_device(driver);
 	if (!dev)
-		__unsafe { return ERR_PTR(-ENOMEM); }
+		return tty_drv_err_dev(driver, -ENOMEM);
 
-	dev->devt = devt;
-	dev->class = &tty_class;
-	dev->parent = device;
-	dev->release = tty_device_create_release;
-	dev_set_name(dev, "%s", name);
-	dev->groups = attr_grp;
-	dev_set_drvdata(dev, drvdata);
+	tty_init_device_fields(dev, devt, device, name, attr_grp, drvdata);
 
-	dev_set_uevent_suppress(dev, 1);
+	tty_dev_set_uevent_suppress(dev, 1);
 
 	retval = device_register(dev);
 	if (retval)
@@ -3582,7 +4187,7 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 			goto err_del;
 	}
 
-	dev_set_uevent_suppress(dev, 0);
+	tty_dev_set_uevent_suppress(dev, 0);
 	kobject_uevent(&dev->kobj, KOBJ_ADD);
 
 	return dev;
@@ -3592,7 +4197,7 @@ err_del:
 err_put:
 	put_device(dev);
 
-	__unsafe { return ERR_PTR(retval); }
+	return tty_drv_err_dev(driver, retval);
 }
 EXPORT_SYMBOL_GPL(tty_register_device_attr);
 
@@ -3631,6 +4236,56 @@ EXPORT_SYMBOL(tty_unregister_device);
  *
  * Returns: struct tty_driver or a PTR-encoded error (use IS_ERR() and friends).
  */
+__unsafe static struct tty_driver *__safec_nullable
+tty_kzalloc_driver_obj(unsigned int lines,
+		       struct module *__safec_nullable owner,
+		       unsigned long flags)
+{
+	struct tty_driver *__single __safec_nullable driver =
+		kzalloc_obj(struct tty_driver);
+
+	if (driver) {
+		kref_init(&driver->kref);
+		driver->num = lines;
+		driver->owner = owner;
+		driver->flags = flags;
+	}
+	return driver;
+}
+
+__unsafe static int
+tty_alloc_driver_arrays(struct tty_driver *driver, unsigned int lines,
+			unsigned long flags, unsigned int cdevs)
+{
+	if (!(flags & TTY_DRIVER_DEVPTS_MEM)) {
+		driver->ttys = kzalloc_objs(*driver->ttys, lines);
+		driver->termios = kzalloc_objs(*driver->termios, lines);
+		if (!driver->ttys || !driver->termios)
+			return -ENOMEM;
+	}
+
+	if (!(flags & TTY_DRIVER_DYNAMIC_ALLOC)) {
+		driver->ports = kzalloc_objs(*driver->ports, lines);
+		if (!driver->ports)
+			return -ENOMEM;
+	}
+
+	driver->cdevs = kzalloc_objs(*driver->cdevs, cdevs);
+	if (!driver->cdevs)
+		return -ENOMEM;
+
+	return 0;
+}
+
+__unsafe static void tty_free_driver_mem(struct tty_driver *driver)
+{
+	kfree(driver->cdevs);
+	kfree(driver->ports);
+	kfree(driver->termios);
+	kfree(driver->ttys);
+	kfree(driver);
+}
+
 struct tty_driver *__tty_alloc_driver(unsigned int lines,
 		struct module *__safec_nullable owner,
 		unsigned long flags)
@@ -3640,55 +4295,29 @@ struct tty_driver *__tty_alloc_driver(unsigned int lines,
 	int err;
 
 	if (!lines || (flags & TTY_DRIVER_UNNUMBERED_NODE && lines > 1))
-		__unsafe { return ERR_PTR(-EINVAL); }
+		return tty_mod_err_drv(owner, -EINVAL);
 
-	driver = kzalloc_obj(*driver);
+	driver = tty_kzalloc_driver_obj(lines, owner, flags);
 	if (!driver)
-		__unsafe { return ERR_PTR(-ENOMEM); }
+		return tty_mod_err_drv(owner, -ENOMEM);
 
-	kref_init(&driver->kref);
-	driver->num = lines;
-	driver->owner = owner;
-	driver->flags = flags;
-
-	if (!(flags & TTY_DRIVER_DEVPTS_MEM)) {
-		driver->ttys = kzalloc_objs(*driver->ttys, lines);
-		driver->termios = kzalloc_objs(*driver->termios, lines);
-		if (!driver->ttys || !driver->termios) {
-			err = -ENOMEM;
-			goto err_free_all;
-		}
-	}
-
-	if (!(flags & TTY_DRIVER_DYNAMIC_ALLOC)) {
-		driver->ports = kzalloc_objs(*driver->ports, lines);
-		if (!driver->ports) {
-			err = -ENOMEM;
-			goto err_free_all;
-		}
+	if (!(flags & TTY_DRIVER_DYNAMIC_ALLOC))
 		cdevs = lines;
-	}
 
-	driver->cdevs = kzalloc_objs(*driver->cdevs, cdevs);
-	if (!driver->cdevs) {
-		err = -ENOMEM;
+	err = tty_alloc_driver_arrays(driver, lines, flags, cdevs);
+	if (err)
 		goto err_free_all;
-	}
 
 	return driver;
 err_free_all:
-	kfree(driver->ports);
-	kfree(driver->ttys);
-	kfree(driver->termios);
-	kfree(driver->cdevs);
-	kfree(driver);
-	__unsafe { return ERR_PTR(err); }
+	tty_free_driver_mem(driver);
+	return tty_mod_err_drv(owner, err);
 }
 EXPORT_SYMBOL(__tty_alloc_driver);
 
 static void destruct_tty_driver(struct kref *kref)
 {
-	struct tty_driver *driver = container_of(kref, struct tty_driver, kref);
+	struct tty_driver *driver = tty_drv_from_kref(kref);
 	int i;
 	struct ktermios *__single __safec_nullable tp;
 
@@ -3710,11 +4339,7 @@ static void destruct_tty_driver(struct kref *kref)
 				cdev_del(cdev0);
 		}
 	}
-	kfree(driver->cdevs);
-	kfree(driver->ports);
-	kfree(driver->termios);
-	kfree(driver->ttys);
-	kfree(driver);
+	tty_free_driver_mem(driver);
 }
 
 /**
@@ -3729,6 +4354,16 @@ void tty_driver_kref_put(struct tty_driver *driver)
 }
 EXPORT_SYMBOL(tty_driver_kref_put);
 
+__unsafe static struct device *tty_register_device_root(struct tty_driver *driver,
+		unsigned int i)
+{
+#ifdef __SAFE_C__
+	return tty_register_device(driver, i, __unsafe_forge_single(struct device *, 0));
+#else
+	return tty_register_device(driver, i, NULL);
+#endif
+}
+
 /**
  * tty_register_driver - register a tty driver
  * @driver: driver to register
@@ -3741,17 +4376,18 @@ int tty_register_driver(struct tty_driver *driver)
 	int i;
 	dev_t dev;
 	struct device *d;
+	struct workqueue_struct *__safec_nullable wq;
 
 	if (!driver->major) {
 		error = alloc_chrdev_region(&dev, driver->minor_start,
-						driver->num, driver->name);
+						driver->num, tty_drv_name_str(driver));
 		if (!error) {
 			driver->major = MAJOR(dev);
 			driver->minor_start = MINOR(dev);
 		}
 	} else {
 		dev = MKDEV(driver->major, driver->minor_start);
-		error = register_chrdev_region(dev, driver->num, driver->name);
+		error = register_chrdev_region(dev, driver->num, tty_drv_name_str(driver));
 	}
 	if (error < 0)
 		goto err;
@@ -3760,23 +4396,9 @@ int tty_register_driver(struct tty_driver *driver)
 	 * Drivers that do not define driver_name are potentially in-memory devices
 	 * like vty, which generally do not require special workqueue settings.
 	 */
-	if (!(driver->flags & TTY_DRIVER_NO_WORKQUEUE) && driver->driver_name) {
-		struct workqueue_struct *__safec_nullable wq;
-
-		wq = alloc_workqueue("%s-%s", WQ_UNBOUND | WQ_SYSFS,
-				     0, driver->name, driver->driver_name);
-		if (!wq) {
-			error = -ENOMEM;
-			goto err_unreg_char;
-		}
-		driver->flip_wq = wq;
-		for (i = 0; i < driver->num; i++) {
-			struct tty_port *__single __safec_nullable port = tty_drv_port_get(driver, i);
-
-			if (port)
-				tty_port_link_driver_wq(port, driver);
-		}
-	}
+	error = tty_setup_driver_flip_wq(driver);
+	if (error)
+		goto err_unreg_char;
 
 	if (driver->flags & TTY_DRIVER_DYNAMIC_ALLOC) {
 		error = tty_cdev_add(driver, dev, 0, driver->num);
@@ -3784,18 +4406,15 @@ int tty_register_driver(struct tty_driver *driver)
 			goto err_destroy_wq;
 	}
 
-	scoped_guard(mutex, &tty_mutex)
-		list_add(&driver->tty_drivers, &tty_drivers);
+	mutex_lock(&tty_mutex);
+	list_add(&driver->tty_drivers, &tty_drivers);
+	mutex_unlock(&tty_mutex);
 
 	if (!(driver->flags & TTY_DRIVER_DYNAMIC_DEV)) {
 		for (i = 0; i < driver->num; i++) {
-#ifdef __SAFE_C__
-			__unsafe { d = tty_register_device(driver, i, 0); }
-#else
-			d = tty_register_device(driver, i, NULL);
-#endif
-			if (IS_ERR(d)) {
-				error = PTR_ERR(d);
+			d = tty_register_device_root(driver, i);
+			if (tty_dev_is_err(d)) {
+				error = tty_dev_ptr_err(d);
 				goto err_unreg_devs;
 			}
 		}
@@ -3808,12 +4427,14 @@ err_unreg_devs:
 	for (i--; i >= 0; i--)
 		tty_unregister_device(driver, i);
 
-	scoped_guard(mutex, &tty_mutex)
-		list_del(&driver->tty_drivers);
+	mutex_lock(&tty_mutex);
+	list_del(&driver->tty_drivers);
+	mutex_unlock(&tty_mutex);
 
 err_destroy_wq:
-	if (driver->flip_wq)
-		destroy_workqueue(driver->flip_wq);
+	wq = tty_drv_flip_wq(driver);
+	if (wq)
+		destroy_workqueue(wq);
 
 err_unreg_char:
 	unregister_chrdev_region(dev, driver->num);
@@ -3830,18 +4451,24 @@ EXPORT_SYMBOL(tty_register_driver);
  */
 void tty_unregister_driver(struct tty_driver *driver)
 {
+	struct workqueue_struct *__safec_nullable wq;
+
 	unregister_chrdev_region(MKDEV(driver->major, driver->minor_start),
 				driver->num);
-	scoped_guard(mutex, &tty_mutex)
-		list_del(&driver->tty_drivers);
-	if (driver->flip_wq)
-		destroy_workqueue(driver->flip_wq);
+	mutex_lock(&tty_mutex);
+	list_del(&driver->tty_drivers);
+	mutex_unlock(&tty_mutex);
+	wq = tty_drv_flip_wq(driver);
+	if (wq)
+		destroy_workqueue(wq);
 }
 EXPORT_SYMBOL(tty_unregister_driver);
 
 dev_t tty_devnum(struct tty_struct *tty)
 {
-	return MKDEV(tty->driver->major, tty->driver->minor_start) + tty->index;
+	struct tty_driver *driver = tty_drv_get(tty);
+
+	return MKDEV(driver->major, driver->minor_start) + tty->index;
 }
 EXPORT_SYMBOL(tty_devnum);
 
@@ -3850,23 +4477,23 @@ void tty_default_fops(struct file_operations *fops)
 	*fops = tty_fops;
 }
 
-static char *tty_devnode(const struct device *dev, umode_t *mode)
+__unsafe static char *tty_devnode_null(const struct device *dev)
 {
-	if (!mode) {
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(char *, 0); }
-#else
-		return NULL;
-#endif
-	}
-	if (dev->devt == MKDEV(TTYAUX_MAJOR, 0) ||
-	    dev->devt == MKDEV(TTYAUX_MAJOR, 2))
-		*mode = 0666;
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(char *, 0); }
+	return __unsafe_forge_single(char *, 0);
 #else
 	return NULL;
 #endif
+}
+
+static char *tty_devnode(const struct device *dev, umode_t *mode)
+{
+	if (!mode)
+		return tty_devnode_null(dev);
+	if (dev->devt == MKDEV(TTYAUX_MAJOR, 0) ||
+	    dev->devt == MKDEV(TTYAUX_MAJOR, 2))
+		*mode = 0666;
+	return tty_devnode_null(dev);
 }
 
 const struct class tty_class = {
@@ -3884,17 +4511,14 @@ postcore_initcall(tty_class_init);
 /* 3/2004 jmc: why do these devices exist? */
 __unsafe static struct cdev tty_cdev, console_cdev;
 
-static ssize_t show_cons_active(struct device *dev,
-				struct device_attribute *attr, char *buf)
+__unsafe static ssize_t tty_format_cons_active(char *buf)
 {
 	struct console *cs[16];
 	int i = 0;
 	struct console *c;
 	ssize_t count = 0;
 #ifdef __SAFE_C__
-	char *__bidi_indexable b;
-
-	__unsafe { b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE); }
+	char *__bidi_indexable b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
 #else
 	char *b = buf;
 #endif
@@ -3938,10 +4562,8 @@ static ssize_t show_cons_active(struct device *dev,
 		if (drv && (cs[i]->index > 0 || drv->major != TTY_MAJOR))
 			count += tty_line_name(drv, index, b + count);
 		else {
-			__unsafe {
-				count += sprintf(b + count, "%s%d",
-						 cs[i]->name, cs[i]->index);
-			}
+			count += sprintf(b + count, "%s%d",
+					 cs[i]->name, cs[i]->index);
 		}
 
 		count += sprintf(b + count, "%c", i ? ' ':'\n');
@@ -3951,6 +4573,12 @@ static ssize_t show_cons_active(struct device *dev,
 	console_list_unlock();
 
 	return count;
+}
+
+static ssize_t show_cons_active(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	return tty_format_cons_active(buf);
 }
 __unsafe static DEVICE_ATTR(active, S_IRUGO, show_cons_active, NULL);
 
@@ -4030,24 +4658,20 @@ static const struct ctl_table tty_table[] = {
  * Ok, now we can initialize the rest of the tty devices and can count
  * on memory allocations, interrupts etc..
  */
-int __init tty_init(void)
+__unsafe static void __init tty_init_sysctl(void)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		tty_table[0].data = &tty_legacy_tiocsti;
-		tty_table[1].extra1 = __unsafe_forge_single(void *, SYSCTL_ZERO);
-		tty_table[1].extra2 = __unsafe_forge_single(void *, SYSCTL_ONE);
-	}
+	tty_table[0].data = &tty_legacy_tiocsti;
+	tty_table[1].extra1 = __unsafe_forge_single(void *, SYSCTL_ZERO);
+	tty_table[1].extra2 = __unsafe_forge_single(void *, SYSCTL_ONE);
 #endif
 	register_sysctl_init("dev/tty", tty_table);
-	cdev_init(&tty_cdev, &tty_fops);
-	if (cdev_add(&tty_cdev, MKDEV(TTYAUX_MAJOR, 0), 1) ||
-	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 0), 1, "/dev/tty") < 0)
-		panic("Couldn't register /dev/tty driver\n");
+}
+
+__unsafe static void __init tty_init_devices(void)
+{
 #ifdef __SAFE_C__
-	__unsafe {
-		device_create(&tty_class, 0, MKDEV(TTYAUX_MAJOR, 0), NULL, "tty");
-	}
+	device_create(&tty_class, 0, MKDEV(TTYAUX_MAJOR, 0), NULL, "tty");
 #else
 	device_create(&tty_class, NULL, MKDEV(TTYAUX_MAJOR, 0), NULL, "tty");
 #endif
@@ -4057,22 +4681,28 @@ int __init tty_init(void)
 	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 1), 1, "/dev/console") < 0)
 		panic("Couldn't register /dev/console driver\n");
 #ifdef __SAFE_C__
-	__unsafe {
-		tty_consdev.dev = device_create_with_groups(&tty_class, 0,
-						    MKDEV(TTYAUX_MAJOR, 1), NULL,
-						    cons_dev_groups_box.groups,
-						    "console");
-	}
+	tty_consdev.dev = device_create_with_groups(&tty_class, 0,
+					    MKDEV(TTYAUX_MAJOR, 1), NULL,
+					    cons_dev_groups_box.groups,
+					    "console");
 #else
 	tty_consdev.dev = device_create_with_groups(&tty_class, NULL,
 					    MKDEV(TTYAUX_MAJOR, 1), NULL,
 					    cons_dev_groups_box.groups,
 					    "console");
 #endif
-	__unsafe {
-		if (IS_ERR(tty_consdev.dev))
-			tty_consdev.dev = NULL;
-	}
+	if (IS_ERR(tty_consdev.dev))
+		tty_consdev.dev = NULL;
+}
+
+int __init tty_init(void)
+{
+	tty_init_sysctl();
+	cdev_init(&tty_cdev, &tty_fops);
+	if (cdev_add(&tty_cdev, MKDEV(TTYAUX_MAJOR, 0), 1) ||
+	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 0), 1, "/dev/tty") < 0)
+		panic("Couldn't register /dev/tty driver\n");
+	tty_init_devices();
 
 #ifdef CONFIG_VT
 	vty_init(&console_fops);

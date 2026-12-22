@@ -19,13 +19,20 @@ static inline struct quota_info *sb_dqopt(struct super_block *sb)
 	return &sb->s_dquot;
 }
 
+__unsafe static inline bool
+__safec_quota_uid_gid_needs_update(const struct mnt_idmap *idmap,
+				   struct iattr *ia, struct inode *inode)
+{
+	return i_uid_needs_update(idmap, ia, inode) ||
+	       i_gid_needs_update(idmap, ia, inode);
+}
+
 /* i_rwsem must being held */
 static inline bool is_quota_modification(const struct mnt_idmap *idmap,
 					 struct inode *inode, struct iattr *ia)
 {
 	return ((ia->ia_valid & ATTR_SIZE) ||
-		i_uid_needs_update(idmap, ia, inode) ||
-		i_gid_needs_update(idmap, ia, inode));
+		__safec_quota_uid_gid_needs_update(idmap, ia, inode));
 }
 
 #if defined(CONFIG_QUOTA)

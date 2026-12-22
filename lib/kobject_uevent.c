@@ -37,7 +37,7 @@ char uevent_helper[UEVENT_HELPER_PATH_LEN] = CONFIG_UEVENT_HELPER_PATH;
 
 struct uevent_sock {
 	struct list_head list;
-	struct sock *sk;
+	struct sock *_Unchecked sk;
 };
 
 #ifdef CONFIG_NET
@@ -47,7 +47,7 @@ static DEFINE_MUTEX(uevent_sock_mutex);
 #endif
 
 /* the strings here must match the enum in include/linux/kobject.h */
-static const char *kobject_actions[] = {
+static const char *const kobject_actions[] = {
 	[KOBJ_ADD] =		"add",
 	[KOBJ_REMOVE] =		"remove",
 	[KOBJ_CHANGE] =		"change",
@@ -165,14 +165,19 @@ static ssize_t action_arg_word_end(const char *__counted_by(len) buf,
 	return next;
 }
 
-static int kobject_action_args(const char *__counted_by(count) buf, size_t count,
-			       struct kobj_uevent_env *__single *__single ret_env)
+__unsafe static inline struct kobj_uevent_env *_Owned
+__safec_env_err(int err)
 {
-	struct kobj_uevent_env *__single env = NULL;
+	return ERR_PTR(err);
+}
+
+static struct kobj_uevent_env *_Owned
+kobject_action_args(const char *__counted_by(count) buf, size_t count)
+{
+	struct kobj_uevent_env *__single _Owned __safec_nullable env = NULL;
 	size_t next, buf_len, key_off;
 	ssize_t end_off;
 	int key_len;
-	int r = -EINVAL;
 	char uuid_buf[UUID_STRING_LEN + 1];
 	const char *__null_terminated uuid_nt;
 
@@ -181,11 +186,11 @@ static int kobject_action_args(const char *__counted_by(count) buf, size_t count
 		buf_len--;
 
 	if (!buf_len)
-		return -EINVAL;
+		return __safec_env_err(-EINVAL);
 
 	env = kzalloc_obj(*env);
 	if (!env)
-		return -ENOMEM;
+		return __safec_env_err(-ENOMEM);
 
 	/* first arg is UUID */
 	if (buf_len < UUID_STRING_LEN)
@@ -252,13 +257,10 @@ static int kobject_action_args(const char *__counted_by(count) buf, size_t count
 			goto out;
 	}
 
-	r = 0;
+	return env;
 out:
-	if (r)
-		kfree(env);
-	else
-		*ret_env = env;
-	return r;
+	kfree(env);
+	return __safec_env_err(-EINVAL);
 }
 #else
 static const char *action_arg_word_end(const char *buf, const char *buf_end,
@@ -276,23 +278,22 @@ static const char *action_arg_word_end(const char *buf, const char *buf_end,
 	return next;
 }
 
-static int kobject_action_args(const char *buf, size_t count,
-			       struct kobj_uevent_env **ret_env)
+static struct kobj_uevent_env *
+kobject_action_args(const char *buf, size_t count)
 {
 	struct kobj_uevent_env *env = NULL;
 	const char *next, *buf_end, *key;
 	int key_len;
-	int r = -EINVAL;
 
 	if (count && (buf[count - 1] == '\n' || buf[count - 1] == '\0'))
 		count--;
 
 	if (!count)
-		return -EINVAL;
+		return ERR_PTR(-EINVAL);
 
 	env = kzalloc_obj(*env);
 	if (!env)
-		return -ENOMEM;
+		return ERR_PTR(-ENOMEM);
 
 	/* first arg is UUID */
 	if (count < UUID_STRING_LEN || !uuid_is_valid(buf) ||
@@ -335,13 +336,10 @@ static int kobject_action_args(const char *buf, size_t count,
 			goto out;
 	}
 
-	r = 0;
+	return env;
 out:
-	if (r)
-		kfree(env);
-	else
-		*ret_env = env;
-	return r;
+	kfree(env);
+	return ERR_PTR(-EINVAL);
 }
 #endif
 
@@ -364,7 +362,7 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 	const char *__bidi_indexable b;
 	size_t args_off = 0;
 	bool has_args = false;
-	struct kobj_uevent_env *__single env;
+	struct kobj_uevent_env *__single _Owned __safec_nullable env;
 	const char *__null_terminated __safec_nullable msg = NULL;
 	char *__safec_nullable devpath;
 	int r;
@@ -386,14 +384,13 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 		goto out;
 	}
 
-	r = kobject_action_args(b + args_off, count - args_off, &env);
-	if (r == -EINVAL) {
-		msg = "incorrect uevent action arguments";
+	env = kobject_action_args(b + args_off, count - args_off);
+	if (IS_ERR(env)) {
+		r = PTR_ERR(env);
+		if (r == -EINVAL)
+			msg = "incorrect uevent action arguments";
 		goto out;
 	}
-
-	if (r)
-		goto out;
 
 	__unsafe {
 		r = kobject_uevent_env(kobj, action,
@@ -435,15 +432,14 @@ out:
 		goto out;
 	}
 
-	r = kobject_action_args(action_args,
-				count - (action_args - buf), &env);
-	if (r == -EINVAL) {
-		msg = "incorrect uevent action arguments";
+	env = kobject_action_args(action_args,
+				  count - (action_args - buf));
+	if (IS_ERR(env)) {
+		r = PTR_ERR(env);
+		if (r == -EINVAL)
+			msg = "incorrect uevent action arguments";
 		goto out;
 	}
-
-	if (r)
-		goto out;
 
 	r = kobject_uevent_env(kobj, action, env->envp);
 	kfree(env);
@@ -544,7 +540,9 @@ static int uevent_net_broadcast_untagged(struct kobj_uevent_env *env,
 	/* send netlink message */
 	mutex_lock(&uevent_sock_mutex);
 	list_for_each_entry(ue_sk, &uevent_sock_list, list) {
-		struct sock *uevent_sock = ue_sk->sk;
+		struct sock *uevent_sock;
+
+		__unsafe { uevent_sock = ue_sk->sk; }
 
 		if (!netlink_has_listeners(uevent_sock, 1))
 			continue;
@@ -639,9 +637,11 @@ static int kobject_uevent_net_broadcast(struct kobject *kobj,
 						    devpath);
 	else {
 		const struct net *net = container_of(ns, struct net, ns);
+		struct sock *usk;
 
-		ret = uevent_net_broadcast_tagged(net->uevent_sock->sk, env,
-						  action_string, devpath);
+		__unsafe { usk = net->uevent_sock->sk; }
+		ret = uevent_net_broadcast_tagged(usk, env, action_string,
+						  devpath);
 	}
 #endif
 
@@ -1126,7 +1126,12 @@ static int uevent_net_rcv_skb(struct sk_buff *skb, struct nlmsghdr *nlh,
 		return -EPERM;
 	}
 
-	ret = uevent_net_broadcast(net->uevent_sock->sk, skb, extack);
+	{
+		struct sock *usk;
+
+		__unsafe { usk = net->uevent_sock->sk; }
+		ret = uevent_net_broadcast(usk, skb, extack);
+	}
 
 	return ret;
 }
@@ -1144,22 +1149,24 @@ static int uevent_net_init(struct net *net)
 		.input = uevent_net_rcv,
 		.flags	= NL_CFG_F_NONROOT_RECV
 	};
+	struct sock *sk;
 
 	ue_sk = kzalloc_obj(*ue_sk);
 	if (!ue_sk)
 		return -ENOMEM;
 
-	ue_sk->sk = netlink_kernel_create(net, NETLINK_KOBJECT_UEVENT, &cfg);
-	if (!ue_sk->sk) {
+	sk = netlink_kernel_create(net, NETLINK_KOBJECT_UEVENT, &cfg);
+	if (!sk) {
 		pr_err("kobject_uevent: unable to create netlink socket!\n");
 		kfree(ue_sk);
 		return -ENODEV;
 	}
+	__unsafe { ue_sk->sk = sk; }
 
 	net->uevent_sock = ue_sk;
 
 	/* Restrict uevents to initial user namespace. */
-	if (sock_net(ue_sk->sk)->user_ns == &init_user_ns) {
+	if (sock_net(sk)->user_ns == &init_user_ns) {
 		mutex_lock(&uevent_sock_mutex);
 		list_add_tail(&ue_sk->list, &uevent_sock_list);
 		mutex_unlock(&uevent_sock_mutex);
@@ -1171,14 +1178,16 @@ static int uevent_net_init(struct net *net)
 static void uevent_net_exit(struct net *net)
 {
 	struct uevent_sock *ue_sk = net->uevent_sock;
+	struct sock *sk;
 
-	if (sock_net(ue_sk->sk)->user_ns == &init_user_ns) {
+	__unsafe { sk = ue_sk->sk; }
+	if (sock_net(sk)->user_ns == &init_user_ns) {
 		mutex_lock(&uevent_sock_mutex);
 		list_del(&ue_sk->list);
 		mutex_unlock(&uevent_sock_mutex);
 	}
 
-	netlink_kernel_release(ue_sk->sk);
+	netlink_kernel_release(sk);
 	kfree(ue_sk);
 }
 

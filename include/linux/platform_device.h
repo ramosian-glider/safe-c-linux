@@ -23,19 +23,19 @@ struct device_node;
 struct fwnode_handle;
 
 struct platform_device {
-	const char	*name;
+	const char	*_Unchecked name;
 	int		id;
 	bool		id_auto;
 	struct device	dev;
 	u64		platform_dma_mask;
 	struct device_dma_parameters dma_parms;
 	u32		num_resources;
-	struct resource	*__safec_nullable resource;
+	struct resource	*_Unchecked __safec_nullable resource;
 
-	const struct platform_device_id	*__safec_nullable id_entry;
+	const struct platform_device_id	*_Unchecked __safec_nullable id_entry;
 
 	/* MFD cell pointer */
-	struct mfd_cell *__safec_nullable mfd_cell;
+	struct mfd_cell *_Unchecked __safec_nullable mfd_cell;
 
 	/* arch specific additions */
 	struct pdev_archdata	archdata;
@@ -50,7 +50,7 @@ extern int platform_device_register(struct platform_device *);
 extern void platform_device_unregister(struct platform_device *);
 
 extern const struct bus_type platform_bus_type;
-extern struct device platform_bus;
+__unsafe extern struct device platform_bus;
 
 extern struct resource *__safec_nullable platform_get_resource(struct platform_device *,
 					      unsigned int, unsigned int);
@@ -65,7 +65,7 @@ platform_find_device_by_driver(struct device *__safec_nullable start,
 extern void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
 				unsigned int index,
-				struct resource *__safec_nullable *__safec_nullable res);
+				struct resource *_Unchecked __safec_nullable *__safec_nullable res);
 extern void __iomem *
 devm_platform_ioremap_resource(struct platform_device *pdev,
 			       unsigned int index);
@@ -77,7 +77,7 @@ devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 static inline void __iomem *
 devm_platform_get_and_ioremap_resource(struct platform_device *pdev,
 				unsigned int index,
-				struct resource *__safec_nullable *__safec_nullable res)
+				struct resource *_Unchecked __safec_nullable *__safec_nullable res)
 {
 	return IOMEM_ERR_PTR(-EINVAL);
 }
@@ -102,20 +102,20 @@ devm_platform_ioremap_resource_byname(struct platform_device *pdev,
 extern int platform_get_irq(struct platform_device *, unsigned int);
 extern int platform_get_irq_optional(struct platform_device *, unsigned int);
 extern int platform_get_irq_affinity(struct platform_device *, unsigned int,
-				     const struct cpumask *__safec_nullable *__safec_nullable);
+				     const struct cpumask *_Unchecked __safec_nullable *__safec_nullable);
 extern int platform_irq_count(struct platform_device *);
 extern int devm_platform_get_irqs_affinity(struct platform_device *dev,
 					   struct irq_affinity *affd,
 					   unsigned int minvec,
 					   unsigned int maxvec,
-					   int **irqs);
+					   int *_Unchecked *irqs);
 extern struct resource *__safec_nullable platform_get_resource_byname(struct platform_device *,
 						     unsigned int,
 						     const char *);
 extern int platform_get_irq_byname(struct platform_device *, const char *);
 extern int platform_get_irq_byname_optional(struct platform_device *dev,
 					    const char *name);
-extern int platform_add_devices(struct platform_device **, int);
+extern int platform_add_devices(struct platform_device *_Unchecked *, int);
 
 /**
  * struct platform_device_info - set of parameters for creating a platform device
@@ -153,22 +153,22 @@ extern int platform_add_devices(struct platform_device **, int);
  * as __initconst.
  */
 struct platform_device_info {
-	struct device *__safec_nullable parent;
-	struct fwnode_handle *__safec_nullable fwnode;
+	struct device *_Unchecked __safec_nullable parent;
+	struct fwnode_handle *_Unchecked __safec_nullable fwnode;
 	bool of_node_reused;
 
-	const char *name;
+	const char *_Unchecked name;
 	int id;
 
-	const struct resource *__safec_nullable res;
+	const struct resource *_Unchecked __safec_nullable res;
 	unsigned int num_res;
 
-	const void *__safec_nullable data;
+	const void *_Unchecked __safec_nullable data;
 	size_t size_data;
 	u64 dma_mask;
 
-	const struct software_node *__safec_nullable swnode;
-	const struct property_entry *__safec_nullable properties;
+	const struct software_node *_Unchecked __safec_nullable swnode;
+	const struct property_entry *_Unchecked __safec_nullable properties;
 };
 extern struct platform_device *platform_device_register_full(
 		const struct platform_device_info *pdevinfo);
@@ -187,7 +187,7 @@ extern struct platform_device *platform_device_register_full(
  *
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
-static inline struct platform_device *platform_device_register_resndata(
+__unsafe static inline struct platform_device *platform_device_register_resndata(
 		struct device *__safec_nullable parent, const char *name, int id,
 		const struct resource *__safec_nullable res, unsigned int num,
 		const void *__safec_nullable data, size_t size) {
@@ -284,7 +284,7 @@ struct platform_driver {
 	int (*__safec_nullable suspend)(struct platform_device *, pm_message_t state);
 	int (*__safec_nullable resume)(struct platform_device *);
 	struct device_driver driver;
-	const struct platform_device_id *__safec_nullable id_table;
+	const struct platform_device_id *_Unchecked __safec_nullable id_table;
 	bool prevent_deferred_probe;
 	/*
 	 * For most device drivers, no need to care about this flag as long as
@@ -317,12 +317,12 @@ extern int __platform_driver_probe(struct platform_driver *driver,
 		int (*probe)(struct platform_device *), struct module *module,
 		const char *mod_name);
 
-static inline void *platform_get_drvdata(const struct platform_device *pdev)
+__unsafe static inline void *platform_get_drvdata(const struct platform_device *pdev)
 {
 	return dev_get_drvdata(&pdev->dev);
 }
 
-static inline void platform_set_drvdata(struct platform_device *pdev,
+__unsafe static inline void platform_set_drvdata(struct platform_device *pdev,
 					void *data)
 {
 	dev_set_drvdata(&pdev->dev, data);
@@ -415,9 +415,9 @@ extern struct platform_device *__platform_create_bundle(
 	struct resource *res, unsigned int n_res,
 	const void *data, size_t size, struct module *module, const char *mod_name);
 
-int __platform_register_drivers(struct platform_driver * const *drivers,
+int __platform_register_drivers(struct platform_driver *_Unchecked const *drivers,
 				unsigned int count, struct module *owner, const char *mod_name);
-void platform_unregister_drivers(struct platform_driver * const *drivers,
+void platform_unregister_drivers(struct platform_driver *_Unchecked const *drivers,
 				 unsigned int count);
 
 #define platform_register_drivers(drivers, count) \

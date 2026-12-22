@@ -102,19 +102,16 @@ struct cpuidle_device {
 	u64			poll_limit_ns;
 	u64			forced_idle_latency_limit_ns;
 	struct cpuidle_state_usage	states_usage[CPUIDLE_STATE_MAX];
-	struct cpuidle_state_kobj *kobjs[CPUIDLE_STATE_MAX];
-	struct cpuidle_driver_kobj *kobj_driver;
-	struct cpuidle_device_kobj *kobj_dev;
+	struct cpuidle_state_kobj *_Unchecked kobjs[CPUIDLE_STATE_MAX];
+	struct cpuidle_driver_kobj *_Unchecked kobj_driver;
+	struct cpuidle_device_kobj *_Unchecked kobj_dev;
 	struct list_head 	device_list;
 
 #ifdef CONFIG_ARCH_NEEDS_CPU_IDLE_COUPLED
 	cpumask_t		coupled_cpus;
-	struct cpuidle_coupled	*coupled;
+	struct cpuidle_coupled	*_Unchecked coupled;
 #endif
 };
-
-DECLARE_PER_CPU(struct cpuidle_device *, cpuidle_devices);
-DECLARE_PER_CPU(struct cpuidle_device, cpuidle_dev);
 
 static __always_inline void ct_cpuidle_enter(void)
 {
@@ -150,8 +147,8 @@ static __always_inline void ct_cpuidle_exit(void)
  ****************************/
 
 struct cpuidle_driver {
-	const char		*name;
-	struct module 		*owner;
+	const char		*_Unchecked name;
+	struct module 		*_Unchecked owner;
 
         /* used by the cpuidle framework to setup the broadcast timer */
 	unsigned int            bctimer:1;
@@ -161,10 +158,10 @@ struct cpuidle_driver {
 	int			safe_state_index;
 
 	/* the driver handles the cpus in cpumask */
-	struct cpumask		*cpumask;
+	struct cpumask		*_Unchecked cpumask;
 
 	/* preferred governor to switch at register time */
-	const char		*governor;
+	const char		*_Unchecked governor;
 };
 
 #ifdef CONFIG_CPU_IDLE
@@ -201,8 +198,7 @@ extern void cpuidle_disable_device(struct cpuidle_device *dev);
 extern int cpuidle_play_dead(void);
 
 extern struct cpuidle_driver *__safec_nullable cpuidle_get_cpu_driver(struct cpuidle_device *dev);
-static inline struct cpuidle_device *__safec_nullable cpuidle_get_device(void)
-{return __this_cpu_read(cpuidle_devices); }
+static inline void cpuidle_poll_state_init(struct cpuidle_driver *drv);
 #else
 static inline void disable_cpuidle(void) { }
 static inline bool cpuidle_not_available(struct cpuidle_driver *drv,
@@ -352,5 +348,15 @@ extern s64 cpuidle_governor_latency_req(unsigned int cpu);
 
 #define CPU_PM_CPU_IDLE_ENTER_RETENTION_PARAM_RCU(low_level_idle_enter, idx, state)	\
 	__CPU_PM_CPU_IDLE_ENTER(low_level_idle_enter, idx, state, 1, 1)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+DECLARE_PER_CPU(struct cpuidle_device *, cpuidle_devices);
+DECLARE_PER_CPU(struct cpuidle_device, cpuidle_dev);
+#ifdef CONFIG_CPU_IDLE
+__unsafe static inline struct cpuidle_device *__safec_nullable cpuidle_get_device(void)
+{return __this_cpu_read(cpuidle_devices); }
+#endif
 
 #endif /* _LINUX_CPUIDLE_H */

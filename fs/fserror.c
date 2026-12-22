@@ -10,7 +10,7 @@
 
 #define FSERROR_DEFAULT_EVENT_POOL_SIZE		(32)
 
-static struct mempool fserror_events_pool;
+__unsafe static struct mempool fserror_events_pool;
 
 void fserror_mount(struct super_block *sb)
 {
@@ -39,16 +39,21 @@ static inline void fserror_pending_dec(struct super_block *sb)
 		wake_up_var(&sb->s_pending_errors);
 }
 
-static inline void fserror_free_event(struct fserror_event *event)
+__unsafe static inline void fserror_free_event(struct fserror_event *event)
 {
 	fserror_pending_dec(event->sb);
-	__unsafe { mempool_free(event, &fserror_events_pool); }
+	mempool_free(event, &fserror_events_pool);
 }
 
-static void fserror_worker(struct work_struct *work)
+__unsafe static __always_inline struct fserror_event *
+__fserr_from_work(struct work_struct *work)
 {
-	struct fserror_event *event =
-			container_of(work, struct fserror_event, work);
+	return container_of(work, struct fserror_event, work);
+}
+
+__unsafe static __always_inline void
+__fserr_dispatch(struct fserror_event *event)
+{
 	struct super_block *sb = event->sb;
 
 	if (sb->s_flags & SB_ACTIVE) {
@@ -56,7 +61,7 @@ static void fserror_worker(struct work_struct *work)
 			/* send positive error number to userspace */
 			.error = -event->error,
 			.inode = event->inode,
-			.sb = event->sb,
+			.sb = sb,
 		};
 
 		if (sb->s_op->report_error)
@@ -68,26 +73,70 @@ static void fserror_worker(struct work_struct *work)
 
 	if (event->inode)
 		iput(event->inode);
+}
+
+static void fserror_worker(struct work_struct *work)
+{
+	struct fserror_event *event = __fserr_from_work(work);
+
+	__fserr_dispatch(event);
 	fserror_free_event(event);
 }
 
-#ifdef __SAFE_C__
-static inline struct fserror_event *__safec_nullable fserror_alloc_event(struct super_block *sb,
-							gfp_t gfp_flags)
+__unsafe static __always_inline struct fserror_event *_Owned __safec_nullable
+__fserr_pool_alloc(gfp_t gfp_flags)
 {
-	struct fserror_event *__single __safec_nullable event = 0;
+	struct fserror_event *__single event =
+		mempool_alloc(&fserror_events_pool, gfp_flags);
+
+	if (event)
+		memset(event, 0, sizeof(*event));
+	return event;
+}
+
+__unsafe static __always_inline void
+__fserr_free_owned(struct fserror_event *_Owned event)
+{
+	fserror_free_event(event);
+}
+
+__unsafe static __always_inline void
+__fserr_schedule(struct fserror_event *_Owned event)
+{
+	schedule_work(&event->work);
+}
+
+__unsafe static __always_inline void
+__fserr_log_lost(struct super_block *sb, struct inode *__safec_nullable inode,
+		 enum fserror_type type, loff_t pos, u64 len, int error)
+{
+	if (inode)
+		pr_err_ratelimited(
+ "%s: lost file I/O error report for ino %llu type %u pos 0x%llx len 0x%llx error %d",
+			       __unsafe_forge_null_terminated(const char *, sb->s_id),
+			       inode->i_ino, type, pos, len, error);
+	else
+		pr_err_ratelimited(
+ "%s: lost filesystem error report for type %u error %d",
+			       __unsafe_forge_null_terminated(const char *, sb->s_id),
+			       type, error);
+}
+
+#ifdef __SAFE_C__
+static inline struct fserror_event *_Owned __safec_nullable
+fserror_alloc_event(struct super_block *sb, gfp_t gfp_flags)
+{
+	struct fserror_event *_Owned __single __safec_nullable event = 0;
 
 	if (!refcount_inc_not_zero(&sb->s_pending_errors))
 		return 0;
 	if (!(sb->s_flags & SB_ACTIVE))
 		goto out_pending;
 
-	__unsafe { event = mempool_alloc(&fserror_events_pool, gfp_flags); }
+	event = __fserr_pool_alloc(gfp_flags);
 	if (!event)
 		goto out_pending;
 
-	/* mempool_alloc doesn't support GFP_ZERO */
-	memset(event, 0, sizeof(*event));
 	event->sb = sb;
 	INIT_WORK(&event->work, fserror_worker);
 
@@ -124,7 +173,7 @@ static inline struct fserror_event *fserror_alloc_event(struct super_block *sb,
 
 	/* mempool_alloc doesn't support GFP_ZERO */
 	memset(event, 0, sizeof(*event));
-	event->sb = sb;
+	__unsafe { event->sb = sb; }
 	INIT_WORK(&event->work, fserror_worker);
 
 	return event;
@@ -163,10 +212,10 @@ void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode
 		    enum fserror_type type, loff_t pos, u64 len, int error,
 		    gfp_t gfp)
 {
-	struct fserror_event *event;
+	struct fserror_event *_Owned event;
 
 	/* sb and inode must be from the same filesystem */
-	WARN_ON_ONCE(inode && inode->i_sb != sb);
+	WARN_ON_ONCE(inode && __fserror_inode_sb(inode) != sb);
 
 	/* error number must be negative */
 	WARN_ON_ONCE(error >= 0);
@@ -185,9 +234,11 @@ void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode
 	 * to the inode must be the last thing before submitting the event.
 	 */
 	if (inode) {
-		event->inode = igrab(inode);
-		if (!event->inode)
+		struct inode *__safec_nullable grabbed = igrab(inode);
+
+		if (!grabbed)
 			goto lost_event;
+		event->inode = grabbed;
 	}
 
 	/*
@@ -197,37 +248,24 @@ void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode
 	 * errors are supposed to be rare, the overhead shouldn't kill us any
 	 * more than the failing device will.
 	 */
-	schedule_work(&event->work);
+	__fserr_schedule(event);
 	return;
 
 lost_event:
-	fserror_free_event(event);
+	__fserr_free_owned(event);
 lost:
-	__unsafe {
-		if (inode)
-			pr_err_ratelimited(
- "%s: lost file I/O error report for ino %llu type %u pos 0x%llx len 0x%llx error %d",
-			       __unsafe_forge_null_terminated(const char *, sb->s_id),
-			       inode->i_ino, type, pos, len, error);
-		else
-			pr_err_ratelimited(
- "%s: lost filesystem error report for type %u error %d",
-			       __unsafe_forge_null_terminated(const char *, sb->s_id),
-			       type, error);
-	}
+	__fserr_log_lost(sb, inode, type, pos, len, error);
 }
 EXPORT_SYMBOL_GPL(fserror_report);
 
-static int __init fserror_init(void)
+__unsafe static int __init fserror_init(void)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return mempool_init(&fserror_events_pool,
-				    FSERROR_DEFAULT_EVENT_POOL_SIZE,
-				    mempool_kmalloc, mempool_kfree,
-				    __unsafe_forge_single(void *,
-					sizeof(struct fserror_event)));
-	}
+	return mempool_init(&fserror_events_pool,
+			    FSERROR_DEFAULT_EVENT_POOL_SIZE,
+			    mempool_kmalloc, mempool_kfree,
+			    __unsafe_forge_single(void *,
+				sizeof(struct fserror_event)));
 #else
 	return mempool_init_kmalloc_pool(&fserror_events_pool,
 					 FSERROR_DEFAULT_EVENT_POOL_SIZE,

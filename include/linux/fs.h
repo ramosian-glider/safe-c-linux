@@ -3029,7 +3029,7 @@ struct file_operations {
 	ssize_t (*__safec_nullable splice_write)(struct pipe_inode_info *, struct file *, loff_t *, size_t, unsigned int);
 	ssize_t (*__safec_nullable splice_read)(struct file *, loff_t *, struct pipe_inode_info *, size_t, unsigned int);
 	void (*__safec_nullable splice_eof)(struct file *file);
-	int (*__safec_nullable setlease)(struct file *, int, struct file_lease **, void **);
+	int (*__safec_nullable setlease)(struct file *, int, struct file_lease *_Unchecked *, void *_Unchecked *);
 	long (*__safec_nullable fallocate)(struct file *file, int mode, loff_t offset,
 			  loff_t len);
 	void (*__safec_nullable show_fdinfo)(struct seq_file *m, struct file *f);

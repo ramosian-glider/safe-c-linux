@@ -355,7 +355,8 @@ static inline void lease_get_mtime(struct inode *inode,
 }
 
 static inline int generic_setlease(struct file *filp, int arg,
-				   struct file_lease **flp, void **priv)
+				   struct file_lease *_Unchecked *flp,
+				   void *_Unchecked *priv)
 {
 	return -EINVAL;
 }
@@ -627,7 +628,7 @@ static inline void locks_wake_up(struct file_lock *fl)
 	locks_wake_up_waiter(&fl->c);
 }
 
-int generic_setlease(struct file *, int, struct file_lease **, void **priv);
+int generic_setlease(struct file *, int, struct file_lease *_Unchecked *, void *_Unchecked *priv);
 int kernel_setlease(struct file *, int, struct file_lease **, void **);
 int vfs_setlease(struct file *, int, struct file_lease **, void **);
 #else

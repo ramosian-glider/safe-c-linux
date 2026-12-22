@@ -69,7 +69,6 @@
 #include <linux/memory-tiers.h>
 #include <linux/debugfs.h>
 #include <linux/userfaultfd_k.h>
-#include <linux/dax.h>
 #include <linux/oom.h>
 #include <linux/numa.h>
 #include <linux/perf_event.h>
@@ -96,76 +95,961 @@
 #define __mm_single
 #endif
 
+static __always_inline struct page *_Static
+__mm_mem_pfn_to_page(unsigned long pfn)
+{
 #ifdef __SAFE_C__
-static inline pgd_t *__bidi_indexable
+	return __mm_pfn_to_page(pfn);
+#else
+	return pfn_to_page(pfn);
+#endif
+}
+
+__unsafe static __always_inline pgtable_t __mm_pmd_pgtable(const pmd_t *pmd)
+{
+	return pmd_pgtable(*pmd);
+}
+
+__unsafe static __always_inline struct page *_Static __safec_nullable
+__mm_pfn_to_online_page(unsigned long pfn)
+{
+	return pfn_to_online_page(pfn);
+}
+
+__unsafe static __always_inline struct page *
+__mm_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+
+__unsafe static __always_inline void __mm_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline struct pfnmap_track_ctx *
+__mm_pfnmap_ctx_from_kref(struct kref *ref)
+{
+	return container_of(ref, struct pfnmap_track_ctx, kref);
+}
+
+__unsafe static __always_inline void
+__mm_i_mmap_lock_read(struct address_space *mapping)
+{
+	i_mmap_lock_read(mapping);
+}
+
+__unsafe static __always_inline void
+__mm_i_mmap_unlock_read(struct address_space *mapping)
+{
+	i_mmap_unlock_read(mapping);
+}
+
+__unsafe static __always_inline void __mm_account_current_fault(bool major)
+{
+	if (major)
+		current->maj_flt++;
+	else
+		current->min_flt++;
+}
+
+static __always_inline struct mm_struct *
+__mm_tlb_mm(const struct mmu_gather *tlb)
+{
+	__unsafe { return tlb->mm; }
+}
+
+static __always_inline struct ma_state *
+__mm_unmap_mas(const struct unmap_desc *unmap)
+{
+	__unsafe { return unmap->mas; }
+}
+
+static __always_inline struct vm_area_struct *
+__mm_unmap_first(const struct unmap_desc *unmap)
+{
+	__unsafe { return unmap->first; }
+}
+
+__unsafe static __always_inline struct mm_struct *
+__mm_desc_mm(const struct vm_area_desc *desc)
+{
+	return desc->mm;
+}
+
+__unsafe static __always_inline bool
+__mm_discontig_ops_has_get(const struct discontig_kernel_page_ops *__safec_nullable ops)
+{
+	return ops && ops->get;
+}
+
+__unsafe static __always_inline void
+__mm_discontig_init_state(struct discontig_kernel_page_state *state,
+			  struct vm_area_struct *vma,
+			  const struct mmap_action *action)
+{
+	state->vm_private_data = vma->vm_private_data;
+	state->private = action->map_kernel_discontig.init_private;
+}
+
+__unsafe static __always_inline int
+__mm_discontig_ops_init(const struct discontig_kernel_page_ops *ops,
+			struct vm_area_struct *vma,
+			struct discontig_kernel_page_state *state)
+{
+	if (ops->init)
+		return ops->init(vma->vm_private_data, &state->private);
+	return 0;
+}
+
+__unsafe static __always_inline int
+__mm_discontig_ops_get(const struct discontig_kernel_page_ops *ops,
+		       struct discontig_kernel_page_state *state)
+{
+	return ops->get(state);
+}
+
+__unsafe static __always_inline void
+__mm_zap_details_set_folio(struct zap_details *details, struct folio *folio)
+{
+	details->single_folio = folio;
+}
+
+__unsafe static __always_inline pgtable_t __safec_nullable
+__mm_read_unchecked_pgtable(pgtable_t _Unchecked __safec_nullable *pte)
+{
+	return __unsafe_forge_single(pgtable_t, *pte);
+}
+
+static __always_inline spinlock_t *_Unchecked
+__mm_pmd_lock_unchecked(struct mm_struct *mm, pmd_t *pmd)
+{
+	return pmd_lock(mm, pmd);
+}
+
+static __always_inline void
+__mm_spin_unlock_unchecked(spinlock_t *_Unchecked lock)
+{
+	__unsafe { spin_unlock(lock); }
+}
+
+static __always_inline void
+__mm_pte_unmap_unlock_unchecked(pte_t *_Unchecked pte,
+				spinlock_t *_Unchecked __safec_nullable lock)
+{
+	__unsafe { pte_unmap_unlock(pte, lock); }
+}
+
+static __always_inline pte_t *__safec_nullable
+__mm_pte_offset_map_lock_unchecked(struct mm_struct *_Unchecked mm, pmd_t *pmd,
+				   unsigned long addr,
+				   spinlock_t *_Unchecked __safec_nullable *ptl)
+{
+	__unsafe { return pte_offset_map_lock(mm, pmd, addr, ptl); }
+}
+
+static __always_inline pte_t *__safec_nullable
+__mm_pte_offset_map_rw_nolock_unchecked(struct mm_struct *_Unchecked mm, pmd_t *pmd,
+					unsigned long addr, pmd_t *pmdvalp,
+					spinlock_t *_Unchecked __safec_nullable *ptl)
+{
+	__unsafe { return pte_offset_map_rw_nolock(mm, pmd, addr, pmdvalp, ptl); }
+}
+
+static __always_inline int
+__mm_pte_alloc_unchecked(struct mm_struct *_Unchecked mm, pmd_t *pmd)
+{
+	__unsafe { return pte_alloc(mm, pmd); }
+}
+
+static __always_inline pte_t *__safec_nullable
+__mm_pte_alloc_map_lock(struct mm_struct *_Unchecked mm, pmd_t *pmd,
+			unsigned long addr, spinlock_t *_Unchecked *ptl)
+{
+	__unsafe { return pte_alloc_map_lock(mm, pmd, addr, ptl); }
+}
+
+struct __mm_remote_vma {
+	struct vm_area_struct *_Unchecked __safec_nullable vma;
+};
+
+static __always_inline struct page *
+__mm_get_user_page_vma_remote(struct mm_struct *mm, unsigned long addr,
+			      int gup_flags, struct __mm_remote_vma *out)
+{
+	struct vm_area_struct *_Unchecked __single vma_raw = NULL;
+	struct page *page;
+	__unsafe {
+		page = get_user_page_vma_remote(mm, addr, gup_flags, &vma_raw);
+	}
+
+	out->vma = vma_raw;
+	return page;
+}
+
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mm_remote_vma_get(const struct __mm_remote_vma *out)
+{
+	return __unsafe_forge_single(struct vm_area_struct *, out->vma);
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_vma(struct vm_fault *vmf, struct vm_area_struct *vma)
+{
+	memcpy((void *)&vmf->vma, &vma, sizeof(vma));
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__mm_vmf_vma(const struct vm_fault *vmf)
+{
+	return vmf->vma;
+}
+
+__unsafe static __always_inline pmd_t *__safec_nullable
+__mm_vmf_pmd(const struct vm_fault *vmf)
+{
+	return vmf->pmd;
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__mm_vmf_pte(const struct vm_fault *vmf)
+{
+	return vmf->pte;
+}
+
+__unsafe static __always_inline spinlock_t *
+__mm_vmf_ptl(const struct vm_fault *vmf)
+{
+	return vmf->ptl;
+}
+
+__unsafe static __always_inline struct page *__safec_nullable
+__mm_vmf_page(const struct vm_fault *vmf)
+{
+	return vmf->page;
+}
+
+__unsafe static __always_inline struct page *__safec_nullable
+__mm_vmf_cow_page(const struct vm_fault *vmf)
+{
+	return vmf->cow_page;
+}
+
+__unsafe static __always_inline pgtable_t __safec_nullable
+__mm_vmf_prealloc_pte(const struct vm_fault *vmf)
+{
+	return vmf->prealloc_pte;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_pte(struct vm_fault *vmf, pte_t *__safec_nullable pte)
+{
+	vmf->pte = pte;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_page(struct vm_fault *vmf, struct page *__safec_nullable page)
+{
+	vmf->page = page;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_cow_page(struct vm_fault *vmf, struct page *__safec_nullable page)
+{
+	vmf->cow_page = page;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_prealloc_pte(struct vm_fault *vmf,
+			  pgtable_t __safec_nullable pte)
+{
+	vmf->prealloc_pte = pte;
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__mm_vmf_pte_map_lock(struct vm_fault *vmf, struct mm_struct *_Unchecked mm,
+		      pmd_t *_Unchecked pmd, unsigned long addr)
+{
+	vmf->pte = pte_offset_map_lock(mm, pmd, addr, &vmf->ptl);
+	return vmf->pte;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_pte_unmap_unlock(struct vm_fault *vmf, pte_t *_Unchecked pte)
+{
+	pte_unmap_unlock(pte, vmf->ptl);
+}
+
+__unsafe static __always_inline spinlock_t *
+__mm_vmf_pmd_lock(struct vm_fault *vmf, struct mm_struct *_Unchecked mm,
+		  pmd_t *_Unchecked pmd)
+{
+	vmf->ptl = pmd_lock(mm, pmd);
+	return vmf->ptl;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_prealloc_install(struct vm_fault *vmf)
+{
+	pmd_install(vmf->vma->vm_mm, vmf->pmd, &vmf->prealloc_pte);
+}
+
+__unsafe static __always_inline void
+__mm_vmf_prealloc_deposit(struct vm_fault *vmf)
+{
+	struct mm_struct *mm = vmf->vma->vm_mm;
+
+	pgtable_trans_huge_deposit(mm, vmf->pmd, vmf->prealloc_pte);
+	mm_inc_nr_ptes(mm);
+	vmf->prealloc_pte = NULL;
+}
+
+__unsafe static __always_inline bool
+__mm_vma_vm_file_is_swapfile(const struct vm_area_struct *vma)
+{
+	return vma->vm_file && IS_SWAPFILE(vma->vm_file->f_mapping->host);
+}
+
+static __always_inline struct file *__safec_nullable
+__mm_vma_vm_file(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_file; }
+}
+
+__unsafe static __always_inline struct address_space *_Unchecked __safec_nullable
+__mm_vma_vm_file_mapping(const struct vm_area_struct *vma)
+{
+	return vma->vm_file ? vma->vm_file->f_mapping : NULL;
+}
+
+__unsafe static __always_inline loff_t
+__mm_mapping_i_size_read(const struct address_space *_Unchecked mapping)
+{
+	return i_size_read(mapping->host);
+}
+
+static __always_inline bool
+__mm_shmem_mapping_unchecked(struct address_space *_Unchecked mapping)
+{
+	__unsafe { return shmem_mapping(mapping); }
+}
+
+__unsafe static __always_inline bool
+__mm_mapping_mapped(const struct address_space *mapping)
+{
+	return mapping_mapped(mapping);
+}
+
+__unsafe static __always_inline gfp_t
+__mm_vma_fault_gfp_mask(const struct vm_area_struct *vma)
+{
+	struct file *vm_file = vma->vm_file;
+
+	if (vm_file)
+		return mapping_gfp_mask(vm_file->f_mapping) |
+		       __GFP_FS | __GFP_IO;
+	return GFP_KERNEL;
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_page_mkwrite(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->page_mkwrite;
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_vma_call_page_mkwrite(const struct vm_area_struct *vma, struct vm_fault *vmf)
+{
+	return vma->vm_ops->page_mkwrite(vmf);
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_vma_call_pfn_mkwrite(const struct vm_area_struct *vma, struct vm_fault *vmf)
+{
+	return vma->vm_ops->pfn_mkwrite(vmf);
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_map_pages(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->map_pages;
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_vma_call_map_pages(const struct vm_area_struct *vma, struct vm_fault *vmf,
+			pgoff_t start_pgoff, pgoff_t end_pgoff)
+{
+	return vma->vm_ops->map_pages(vmf, start_pgoff, end_pgoff);
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_fault(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->fault;
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_vma_call_fault(const struct vm_area_struct *vma, struct vm_fault *vmf)
+{
+	return vma->vm_ops->fault(vmf);
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_huge_fault(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->huge_fault;
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_vma_call_huge_fault(const struct vm_area_struct *vma, struct vm_fault *vmf,
+			 unsigned int order)
+{
+	return vma->vm_ops->huge_fault(vmf, order);
+}
+
+__unsafe static __always_inline pud_t *__safec_nullable
+__mm_vmf_pud(const struct vm_fault *vmf)
+{
+	return vmf->pud;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_set_pud(struct vm_fault *vmf, pud_t *__safec_nullable pud)
+{
+	vmf->pud = pud;
+}
+
+__unsafe static __always_inline pte_t *__safec_nullable
+__mm_vmf_pte_map_rw_nolock(struct vm_fault *vmf, struct mm_struct *_Unchecked mm,
+			   pmd_t *_Unchecked pmd, unsigned long addr,
+			   pmd_t *pmdvalp)
+{
+	vmf->pte = pte_offset_map_rw_nolock(mm, pmd, addr, pmdvalp, &vmf->ptl);
+	return vmf->pte;
+}
+
+__unsafe static __always_inline void
+__mm_vmf_pte_unmap_self(struct vm_fault *vmf)
+{
+	pte_unmap(vmf->pte);
+}
+
+__unsafe static __always_inline void
+__mm_vmf_pte_unmap_clear(struct vm_fault *vmf)
+{
+	pte_unmap(vmf->pte);
+	vmf->pte = NULL;
+}
+
+__unsafe static __always_inline void __mm_vmf_spin_lock(struct vm_fault *vmf)
+{
+	spin_lock(vmf->ptl);
+}
+
+__unsafe static __always_inline void __mm_vmf_pte_unmap_unlock_self(struct vm_fault *vmf)
+{
+	pte_unmap_unlock(vmf->pte, vmf->ptl);
+}
+
+__unsafe static __always_inline bool __mm_is_current_mm(const struct mm_struct *mm)
+{
+	return mm == current->mm;
+}
+
+__unsafe static __always_inline bool
+__mm_zap_details_has_single_folio(const struct zap_details *__safec_nullable details)
+{
+	return details && details->single_folio;
+}
+
+__unsafe static __always_inline bool __mm_vma_is_fsdax(struct vm_area_struct *vma)
+{
+	return vma_is_fsdax(vma);
+}
+
+__unsafe static __always_inline bool __mm_page_is_err(const struct page *page)
+{
+	return IS_ERR(page);
+}
+
+__unsafe static __always_inline void
+__mm_pfnmap_args_init(struct follow_pfnmap_args *args,
+		      struct vm_area_struct *vma, unsigned long addr)
+{
+	memset(args, 0, sizeof(*args));
+	args->vma = vma;
+	args->address = addr;
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_access(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->access;
+}
+
+__unsafe static __always_inline int
+__mm_vma_call_access(struct vm_area_struct *vma, unsigned long addr,
+		     void *buf, int len, int write)
+{
+	return vma->vm_ops->access(vma, addr, buf, len, write);
+}
+
+__unsafe static __always_inline void
+__mm_set_current_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+__unsafe static __always_inline bool
+__mm_current_in_memcg_oom(void)
+{
+	return task_in_memcg_oom(current);
+}
+
+__unsafe static __always_inline void
+__mm_update_mmu_tlb(const struct vm_area_struct *vma, unsigned long addr,
+		    pte_t *_Unchecked ptep)
+{
+	update_mmu_tlb((struct vm_area_struct *)vma, addr, ptep);
+}
+
+static __always_inline void
+__mm_update_mmu_cache_range(struct vm_fault *vmf,
+			    struct vm_area_struct *_Unchecked vma,
+			    unsigned long addr, pte_t *_Unchecked ptep,
+			    unsigned int nr)
+{
+	__unsafe { update_mmu_cache_range(vmf, vma, addr, ptep, nr); }
+}
+
+__unsafe static __always_inline void
+__mm_update_mmu_tlb_range(const struct vm_area_struct *vma, unsigned long addr,
+			  pte_t *_Unchecked ptep, unsigned int nr)
+{
+	update_mmu_tlb_range((struct vm_area_struct *)vma, addr, ptep, nr);
+}
+
+__unsafe static __always_inline void
+__mm_add_mm_counter_vma_const(const struct vm_area_struct *vma, int member,
+			      long val)
+{
+	add_mm_counter(((struct vm_area_struct *)vma)->vm_mm, member, val);
+}
+
+static __always_inline int
+__mm_check_stable_address_space(struct mm_struct *_Unchecked mm)
+{
+	__unsafe { return check_stable_address_space(mm); }
+}
+
+static __always_inline int
+__mm_ptep_set_access_flags(struct vm_area_struct *vma, unsigned long addr,
+			   pte_t *_Unchecked pte, pte_t entry, int dirty)
+{
+	__unsafe { return ptep_set_access_flags(vma, addr, pte, entry, dirty); }
+}
+
+static __always_inline void
+__mm_write_seqcount_begin_wp(struct mm_struct *mm)
+{
+	__unsafe { raw_write_seqcount_begin(&mm->write_protect_seq); }
+}
+
+__unsafe static __always_inline void
+__mm_write_seqcount_end_wp(struct mm_struct *mm)
+{
+	raw_write_seqcount_end(&mm->write_protect_seq);
+}
+
+static __always_inline vm_fault_t
+__mm_hugetlb_fault(struct vm_area_struct *vma, unsigned long addr,
+		   unsigned int flags)
+{
+	__unsafe { return hugetlb_fault(vma->vm_mm, vma, addr, flags); }
+}
+
+static __always_inline void
+__mm_split_huge_pmd(struct vm_area_struct *vma, pmd_t *_Unchecked pmd,
+		    unsigned long addr, bool freeze)
+{
+	__unsafe { __split_huge_pmd(vma, pmd, addr, freeze); }
+}
+
+__unsafe static __always_inline bool
+__mm_pgmap_has_migrate_to_ram(const struct dev_pagemap *__safec_nullable pgmap)
+{
+	return pgmap && pgmap->ops && pgmap->ops->migrate_to_ram;
+}
+
+__unsafe static __always_inline vm_fault_t
+__mm_pgmap_migrate_to_ram(struct vm_fault *vmf,
+			  struct dev_pagemap *__safec_nullable pgmap)
+{
+	return pgmap->ops->migrate_to_ram(vmf);
+}
+
+static __always_inline void
+__mm_pte_unmap(pte_t *_Unchecked ptep)
+{
+	__unsafe { pte_unmap(ptep); }
+}
+
+__unsafe static __always_inline void
+__mm_vmf_softleaf_wait(struct vm_fault *vmf, softleaf_t entry)
+{
+	softleaf_entry_wait_on_locked(entry, vmf->ptl);
+}
+
+static __always_inline int
+__mm_folio_try_dup_anon_rmap_pte(struct folio *folio,
+				 struct page *_Unchecked page,
+				 struct vm_area_struct *_Unchecked dst_vma,
+				 struct vm_area_struct *_Unchecked src_vma)
+{
+	__unsafe {
+		return folio_try_dup_anon_rmap_pte(folio, page, dst_vma,
+						   src_vma);
+	}
+}
+
+__unsafe static __always_inline unsigned long
+__mm_folio_pfn_unchecked(const struct folio *_Unchecked folio)
+{
+	return folio_pfn((struct folio *)folio);
+}
+
+static __always_inline bool
+__mm_folio_eq_unchecked(const struct folio *a, const struct folio *_Unchecked b)
+{
+	__unsafe { return a == b; }
+}
+
+__unsafe static __always_inline int
+__mm_vmf_set_access_flags_and_update(struct vm_fault *vmf, unsigned long addr,
+				     pte_t entry, int dirty)
+{
+	int changed = ptep_set_access_flags(vmf->vma, addr, vmf->pte, entry,
+					    dirty);
+
+	if (changed)
+		update_mmu_cache_range(vmf, vmf->vma, addr, vmf->pte, 1);
+	return changed;
+}
+
+static __always_inline void
+__mm_update_mmu_cache(struct vm_area_struct *vma, unsigned long addr,
+		      pte_t *_Unchecked ptep)
+{
+	__unsafe { update_mmu_cache(vma, addr, ptep); }
+}
+
+__unsafe static __always_inline bool
+__mm_userfaultfd_armed(const struct vm_area_struct *vma)
+{
+	return userfaultfd_armed((struct vm_area_struct *)vma);
+}
+
+__unsafe static __always_inline void
+__mm_vmf_remove_old_rmap_pte(struct vm_fault *vmf)
+{
+	if (vmf->page)
+		folio_remove_rmap_pte(page_folio(vmf->page), vmf->page,
+				      vmf->vma);
+}
+
+__unsafe static __always_inline void __iomem *_Static __safec_nullable
+__mm_ioremap_prot(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
+{
+	return __unsafe_forge_single(void __iomem *,
+				     ioremap_prot(phys_addr, size, prot));
+}
+
+static bool wp_can_reuse_anon_folio(struct folio *folio,
+				    struct vm_area_struct *vma);
+
+__unsafe static __always_inline bool
+__mm_wp_can_reuse_anon_folio(struct folio *_Unchecked folio,
+			     const struct vm_area_struct *vma)
+{
+	return wp_can_reuse_anon_folio(folio, (struct vm_area_struct *)vma);
+}
+
+static __always_inline void
+__mm_ksm_might_unmap_zero_page(struct mm_struct *_Unchecked mm, pte_t pte)
+{
+	__unsafe { ksm_might_unmap_zero_page(mm, pte); }
+}
+
+static __always_inline struct swap_info_struct *_Static __safec_nullable
+__mm_get_swap_device(softleaf_t entry)
+{
+#ifdef CONFIG_SWAP
+	__unsafe {
+		return __unsafe_forge_single(struct swap_info_struct *,
+					     get_swap_device(entry));
+	}
+#else
+	(void)entry;
+	return NULL;
+#endif
+}
+
+static __always_inline struct folio *_Static __safec_nullable
+__mm_swap_cache_get_folio(softleaf_t entry)
+{
+#ifdef CONFIG_SWAP
+	__unsafe {
+		return __unsafe_forge_single(struct folio *,
+					     swap_cache_get_folio(entry));
+	}
+#else
+	(void)entry;
+	return NULL;
+#endif
+}
+
+static __always_inline void
+__mm_folio_mark_uptodate_unchecked(struct folio *_Unchecked folio)
+{
+	__unsafe { __folio_mark_uptodate(folio); }
+}
+
+static __always_inline pte_t
+__mm_folio_mk_pte_unchecked(struct folio *_Unchecked folio, pgprot_t prot)
+{
+	__unsafe { return folio_mk_pte(folio, prot); }
+}
+
+static __always_inline void
+__mm_folio_add_new_anon_rmap_unchecked(struct folio *_Unchecked folio,
+				       struct vm_area_struct *vma,
+				       unsigned long addr)
+{
+	__unsafe { folio_add_new_anon_rmap(folio, vma, addr, RMAP_EXCLUSIVE); }
+}
+
+static __always_inline void
+__mm_folio_add_lru_vma_unchecked(struct folio *_Unchecked folio,
+				 struct vm_area_struct *vma)
+{
+	__unsafe { folio_add_lru_vma(folio, vma); }
+}
+
+__unsafe static __always_inline bool
+__mm_swap_is_err(const struct swap_info_struct *__safec_nullable si)
+{
+	return IS_ERR(si);
+}
+
+__unsafe static __always_inline bool
+__mm_folio_is_err(const struct folio *__safec_nullable folio)
+{
+	return IS_ERR(folio);
+}
+
+__unsafe static __always_inline int
+__mm_vmf_alloc_pmd_check_pud(struct vm_fault *vmf, unsigned long address)
+{
+	vmf->pmd = pmd_alloc(vmf->vma->vm_mm, vmf->pud, address);
+	if (!vmf->pmd)
+		return -ENOMEM;
+	if (pud_trans_unstable(vmf->pud))
+		return -EAGAIN;
+	return 0;
+}
+
+static __always_inline void
+__mm_set_pte_at_unchecked(struct mm_struct *_Unchecked mm, unsigned long addr,
+			  pte_t *_Unchecked ptep, pte_t entry)
+{
+	__unsafe { set_pte_at(mm, addr, ptep, entry); }
+}
+
+static __always_inline void
+__mm_set_ptes_unchecked(struct mm_struct *_Unchecked mm, unsigned long addr,
+			pte_t *_Unchecked ptep, pte_t entry, int nr)
+{
+	__unsafe { set_ptes(mm, addr, ptep, entry, nr); }
+}
+
+static __always_inline int
+__mm_folio_try_dup_anon_rmap_ptes(struct folio *folio,
+				  struct page *_Unchecked page, int nr,
+				  struct vm_area_struct *_Unchecked dst_vma,
+				  struct vm_area_struct *_Unchecked src_vma)
+{
+	__unsafe {
+		return folio_try_dup_anon_rmap_ptes(folio, page, nr,
+						    dst_vma, src_vma);
+	}
+}
+
+static __always_inline int
+__mm_copy_huge_pmd(struct mm_struct *_Unchecked dst_mm,
+		   struct mm_struct *_Unchecked src_mm,
+		   pmd_t *dst_pmd, pmd_t *src_pmd, unsigned long addr,
+		   struct vm_area_struct *dst_vma,
+		   struct vm_area_struct *src_vma)
+{
+	__unsafe {
+		return copy_huge_pmd(dst_mm, src_mm, dst_pmd, src_pmd, addr,
+				     dst_vma, src_vma);
+	}
+}
+
+static __always_inline void
+__mm_migration_entry_wait(struct mm_struct *_Unchecked mm, pmd_t *pmd,
+			  unsigned long addr)
+{
+	__unsafe { migration_entry_wait(mm, pmd, addr); }
+}
+
+__unsafe static __always_inline void
+__mm_print_bad_page_map_alert(unsigned long addr,
+			      const struct vm_area_struct *vma,
+			      struct address_space *_Unchecked __safec_nullable mapping)
+{
+	pr_alert("addr:%px vm_flags:%08lx anon_vma:%px mapping:%px",
+		 (void *)addr, vma->vm_flags, vma->anon_vma, mapping);
+}
+
+static __always_inline void
+__mm_spin_lock_nested_if_diff(spinlock_t *_Unchecked ptl, spinlock_t *pml)
+{
+	__unsafe {
+		if (ptl != pml)
+			spin_lock_nested(ptl, SINGLE_DEPTH_NESTING);
+	}
+}
+
+static __always_inline void
+__mm_spin_unlock_if_diff(spinlock_t *_Unchecked ptl, spinlock_t *pml)
+{
+	__unsafe {
+		if (ptl != pml)
+			spin_unlock(ptl);
+	}
+}
+
+static __always_inline void
+__mm_spin_lock_nested_unchecked(spinlock_t *_Unchecked lock)
+{
+	__unsafe { spin_lock_nested(lock, SINGLE_DEPTH_NESTING); }
+}
+
+__unsafe static __always_inline void
+__mm_pfnmap_args_setup(struct follow_pfnmap_args *args,
+		       spinlock_t *lock,
+		       pte_t *__safec_nullable ptep,
+		       pgprot_t pgprot, unsigned long pfn_base,
+		       unsigned long addr_mask, bool writable,
+		       bool special)
+{
+	args->lock = lock;
+	args->ptep = ptep;
+	args->pfn = pfn_base + ((args->address & ~addr_mask) >> PAGE_SHIFT);
+	args->addr_mask = addr_mask;
+	args->pgprot = pgprot;
+	args->writable = writable;
+	args->special = special;
+}
+
+__unsafe static __always_inline struct vm_area_struct *
+__mm_pfnmap_args_vma(const struct follow_pfnmap_args *args)
+{
+	return args->vma;
+}
+
+__unsafe static __always_inline void
+__mm_pfnmap_args_end(struct follow_pfnmap_args *args)
+{
+	if (args->lock)
+		spin_unlock(args->lock);
+	if (args->ptep)
+		pte_unmap(args->ptep);
+}
+
+__unsafe static __always_inline int
+__mm_insert_action_kernel_pages(struct vm_area_struct *vma,
+				const struct mmap_action *a,
+				unsigned long *nr_pages);
+
+__unsafe static __always_inline int
+__mm_insert_discontig_page_arr(struct vm_area_struct *vma,
+			       struct discontig_kernel_page_state *s,
+			       unsigned long *nr_pages);
+
+__unsafe static __always_inline struct page *
+__mm_page_arr_get(struct page *_Unchecked *pages, unsigned long nr,
+		  unsigned long idx)
+{
+	struct page *_Unchecked *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *,
+					      pages,
+					      nr * sizeof(struct page *));
+	return __unsafe_forge_single(struct page *, arr[idx]);
+}
+
+__unsafe static __always_inline struct page *__bidi_indexable
+__mm_discontig_state_pages(struct discontig_kernel_page_state *s,
+			   unsigned long nr)
+{
+	return __unsafe_forge_bidi_indexable(struct page *, s->__page,
+					     nr * sizeof(struct page));
+}
+
+__unsafe static __always_inline const struct discontig_kernel_page_ops *
+__mm_action_discontig_ops(const struct mmap_action *a)
+{
+	return a->map_kernel_discontig.ops;
+}
+
+__unsafe static __always_inline void *__single
+__mm_action_discontig_init_priv(const struct mmap_action *a)
+{
+	return a->map_kernel_discontig.init_private;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline pgd_t *__bidi_indexable
 __mm_forge_pgd_bidi(pgd_t *pgd, unsigned long addr)
 {
-	pgd_t *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(pgd_t *, pgd,
-						    (PTRS_PER_PGD - pgd_index(addr)) * sizeof(pgd_t));
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(pgd_t *, pgd,
+					     (PTRS_PER_PGD - pgd_index(addr)) * sizeof(pgd_t));
 }
 
-static inline p4d_t *__bidi_indexable
+__unsafe static __always_inline p4d_t *__bidi_indexable
 __mm_forge_p4d_bidi(p4d_t *p4d, unsigned long addr)
 {
-	p4d_t *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(p4d_t *, p4d,
-						    (PTRS_PER_P4D - p4d_index(addr)) * sizeof(p4d_t));
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(p4d_t *, p4d,
+					     (PTRS_PER_P4D - p4d_index(addr)) * sizeof(p4d_t));
 }
 
-static inline pud_t *__bidi_indexable
+__unsafe static __always_inline pud_t *__bidi_indexable
 __mm_forge_pud_bidi(pud_t *pud, unsigned long addr)
 {
-	pud_t *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(pud_t *, pud,
-						    (PTRS_PER_PUD - pud_index(addr)) * sizeof(pud_t));
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(pud_t *, pud,
+					     (PTRS_PER_PUD - pud_index(addr)) * sizeof(pud_t));
 }
 
-static inline pmd_t *__bidi_indexable
+__unsafe static __always_inline pmd_t *__bidi_indexable
 __mm_forge_pmd_bidi(pmd_t *pmd, unsigned long addr)
 {
-	pmd_t *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(pmd_t *, pmd,
-						    (PTRS_PER_PMD - pmd_index(addr)) * sizeof(pmd_t));
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(pmd_t *, pmd,
+					     (PTRS_PER_PMD - pmd_index(addr)) * sizeof(pmd_t));
 }
 
-static inline pte_t *__bidi_indexable
+__unsafe static __always_inline pte_t *__bidi_indexable
 __mm_forge_pte_bidi(pte_t *pte, unsigned long addr)
 {
-	pte_t *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(pte_t *, pte,
-						    (PTRS_PER_PTE - pte_index(addr)) * sizeof(pte_t));
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(pte_t *, pte,
+					     (PTRS_PER_PTE - pte_index(addr)) * sizeof(pte_t));
 }
 
-static inline pte_t *__mm_pte_add(pte_t *pte, long delta)
+__unsafe static __always_inline pte_t *__mm_pte_add(pte_t *pte, long delta)
 {
-	pte_t *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(pte_t *,
-				(unsigned long)pte + delta * (long)sizeof(pte_t));
-	}
-	return ret;
+	return __unsafe_forge_single(pte_t *,
+				     (unsigned long)pte + delta * (long)sizeof(pte_t));
 }
 
 static inline pte_t *__mm_pte_sub(pte_t *pte, unsigned long delta)
@@ -173,29 +1057,20 @@ static inline pte_t *__mm_pte_sub(pte_t *pte, unsigned long delta)
 	return __mm_pte_add(pte, -(long)delta);
 }
 
-static inline u32 __mm_read_u32(const void *p)
+__unsafe static __always_inline u32 __mm_read_u32(const void *p)
 {
-	u32 ret;
-
-	__unsafe { ret = *(const u32 *)p; }
-	return ret;
+	return *(const u32 *)p;
 }
 
-static inline u64 __mm_read_u64(const void *p)
+__unsafe static __always_inline u64 __mm_read_u64(const void *p)
 {
-	u64 ret;
-
-	__unsafe { ret = *(const u64 *)p; }
-	return ret;
+	return *(const u64 *)p;
 }
 
 #if defined(__SIZEOF_INT128__)
-static inline u128 __mm_read_u128(const void *p)
+__unsafe static __always_inline u128 __mm_read_u128(const void *p)
 {
-	u128 ret;
-
-	__unsafe { ret = *(const u128 *)p; }
-	return ret;
+	return *(const u128 *)p;
 }
 #endif
 
@@ -207,42 +1082,19 @@ static inline swp_entry_t __mm_folio_swap(const struct folio *folio)
 	return ret;
 }
 
-static inline struct folio *__mm_err_folio(long err)
+__unsafe static __always_inline struct folio *__mm_err_folio(long err)
 {
-	struct folio *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct folio *,
-					    (unsigned long)ERR_PTR(err));
-	}
-	return ret;
+	return __unsafe_forge_single(struct folio *,
+				     (unsigned long)ERR_PTR(err));
 }
 
-#ifdef __HAVE_PFNMAP_TRACKING
-static inline struct pfnmap_track_ctx *__mm_err_pfnmap_ctx(long err)
-{
-	struct pfnmap_track_ctx *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct pfnmap_track_ctx *,
-					    (unsigned long)ERR_PTR(err));
-	}
-	return ret;
-}
-#endif
-
-static inline struct address_space *__safec_nullable
+__unsafe static __always_inline struct address_space *__safec_nullable
 __mm_raw_mapping(void *__safec_nullable p)
 {
-	struct address_space *__safec_nullable ret;
-
 	if (!p)
 		return 0;
-	__unsafe {
-		ret = __unsafe_forge_single(struct address_space *,
-					    (unsigned long)p);
-	}
-	return ret;
+	return __unsafe_forge_single(struct address_space *,
+				     (unsigned long)p);
 }
 
 static inline unsigned long __mm_action_map_kernel_start(const struct mmap_action *a)
@@ -261,117 +1113,40 @@ static inline unsigned long __mm_action_map_kernel_nr_pages(const struct mmap_ac
 	return ret;
 }
 
-static inline struct page **__mm_action_map_kernel_pages(const struct mmap_action *a)
-{
-	struct page **ret;
-
-	__unsafe { ret = a->map_kernel.pages; }
-	return ret;
-}
-
-static inline const struct discontig_kernel_page_ops *
-__mm_action_discontig_ops(const struct mmap_action *a)
-{
-	const struct discontig_kernel_page_ops *ret;
-
-	__unsafe { ret = a->map_kernel_discontig.ops; }
-	return ret;
-}
-
-static inline void *__single __mm_action_discontig_init_priv(const struct mmap_action *a)
-{
-	void *__single ret;
-
-	__unsafe { ret = a->map_kernel_discontig.init_private; }
-	return ret;
-}
-
-static inline struct page **
-__mm_discontig_state_page_arr(struct discontig_kernel_page_state *s)
-{
-	struct page **ret;
-
-	__unsafe { ret = s->__page_arr; }
-	return ret;
-}
-
-static inline struct page *__bidi_indexable
-__mm_discontig_state_pages(struct discontig_kernel_page_state *s,
-			   unsigned long nr)
-{
-	struct page *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(struct page *, s->__page,
-						    nr * sizeof(struct page));
-	}
-	return ret;
-}
-
-static inline struct page *__single *__bidi_indexable
-__mm_forge_page_arr(struct page **pages, unsigned long nr)
-{
-	struct page *__single *__bidi_indexable ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(struct page *__single *,
-						    pages,
-						    nr * sizeof(struct page *));
-	}
-	return ret;
-}
-
-static inline struct vm_area_struct *
+__unsafe static __always_inline struct vm_area_struct *
 __mm_mas_find_vma(struct ma_state *mas, unsigned long max)
 {
-	struct vm_area_struct *ret;
-
-	__unsafe { ret = (struct vm_area_struct *)mas_find(mas, max); }
-	return ret;
+	return (struct vm_area_struct *)mas_find(mas, max);
 }
 
-static inline void __iomem *__bidi_indexable
+__unsafe static __always_inline void __iomem *__bidi_indexable
 __mm_forge_iomem_page(void __iomem *p)
 {
-	void __iomem *__bidi_indexable ret;
-
-	__unsafe { ret = __unsafe_forge_bidi_indexable(void __iomem *, p, PAGE_SIZE); }
-	return ret;
+	return __unsafe_forge_bidi_indexable(void __iomem *, p, PAGE_SIZE);
 }
 
-static inline struct page *__mm_folio_page_0(struct folio *folio)
+__unsafe static __always_inline struct page *__mm_folio_page_0(struct folio *folio)
 {
 	return folio_page(folio, 0);
 }
 
-static inline void __user *__mm_forge_user_page(unsigned long addr)
+__unsafe static __always_inline void __user *_Static __mm_forge_user_page(unsigned long addr)
 {
-	void __user *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(void __user *,
-						    (void __user *)addr,
-						    PAGE_SIZE);
-	}
-	return ret;
+	return __unsafe_forge_bidi_indexable(void __user *,
+					     (void __user *)addr,
+					     PAGE_SIZE);
 }
 
-static inline char *__bidi_indexable
+__unsafe static __always_inline char *__bidi_indexable
 __mm_forge_buf_bidi(void *buf, int len)
 {
-	char *__bidi_indexable ret;
-
-	__unsafe { ret = __unsafe_forge_bidi_indexable(char *, buf, len); }
-	return ret;
+	return __unsafe_forge_bidi_indexable(char *, buf, len);
 }
 
-static inline char *__bidi_indexable
+__unsafe static __always_inline char *__bidi_indexable
 __mm_forge_kmap_page(void *p)
 {
-	char *__bidi_indexable ret;
-
-	__unsafe { ret = __unsafe_forge_bidi_indexable(char *, p, PAGE_SIZE); }
-	return ret;
+	return __unsafe_forge_bidi_indexable(char *, p, PAGE_SIZE);
 }
 
 static inline int __mm_copy_str_chunk(char *__bidi_indexable dst,
@@ -407,12 +1182,6 @@ static inline int __mm_copy_str_chunk(char *__bidi_indexable dst,
 #define __mm_raw_mapping(p)			((struct address_space *)(p))
 #define __mm_action_map_kernel_start(a)		((a)->map_kernel.start)
 #define __mm_action_map_kernel_nr_pages(a)	((a)->map_kernel.nr_pages)
-#define __mm_action_map_kernel_pages(a)		((a)->map_kernel.pages)
-#define __mm_action_discontig_ops(a)		((a)->map_kernel_discontig.ops)
-#define __mm_action_discontig_init_priv(a)	((a)->map_kernel_discontig.init_private)
-#define __mm_discontig_state_page_arr(s)	((s)->__page_arr)
-#define __mm_discontig_state_pages(s, nr)	((s)->__page)
-#define __mm_forge_page_arr(p, nr)		(p)
 #define __mm_mas_find_vma(mas, max)		mas_find((mas), (max))
 #define __mm_folio_page_0(f)			folio_page((f), 0)
 #define __mm_forge_user_page(a)			((void __user *)(a))
@@ -435,7 +1204,7 @@ static bool vmf_pte_changed(struct vm_fault *vmf);
  */
 static __always_inline bool vmf_orig_pte_uffd_wp(struct vm_fault *vmf)
 {
-	if (!userfaultfd_wp(vmf->vma))
+	if (!userfaultfd_wp(__mm_vmf_vma(vmf)))
 		return false;
 	if (!(vmf->flags & FAULT_FLAG_ORIG_PTE_VALID))
 		return false;
@@ -507,10 +1276,10 @@ void mm_trace_rss_stat(struct mm_struct *mm, int member)
 static void free_pte_range(struct mmu_gather *tlb, pmd_t *pmd,
 			   unsigned long addr)
 {
-	pgtable_t token = pmd_pgtable(*pmd);
+	pgtable_t token = __mm_pmd_pgtable(pmd);
 	pmd_clear(pmd);
 	pte_free_tlb(tlb, token, addr);
-	mm_dec_nr_ptes(tlb->mm);
+	mm_dec_nr_ptes(__mm_tlb_mm(tlb));
 }
 
 static inline void free_pmd_range(struct mmu_gather *tlb, pud_t *pud,
@@ -544,7 +1313,7 @@ static inline void free_pmd_range(struct mmu_gather *tlb, pud_t *pud,
 	pmd = pmd_offset(pud, start);
 	pud_clear(pud);
 	pmd_free_tlb(tlb, pmd, start);
-	mm_dec_nr_pmds(tlb->mm);
+	mm_dec_nr_pmds(__mm_tlb_mm(tlb));
 }
 
 static inline void free_pud_range(struct mmu_gather *tlb, p4d_t *p4d,
@@ -578,7 +1347,7 @@ static inline void free_pud_range(struct mmu_gather *tlb, p4d_t *p4d,
 	pud = pud_offset(p4d, start);
 	p4d_clear(p4d);
 	pud_free_tlb(tlb, pud, start);
-	mm_dec_nr_puds(tlb->mm);
+	mm_dec_nr_puds(__mm_tlb_mm(tlb));
 }
 
 static inline void free_p4d_range(struct mmu_gather *tlb, pgd_t *pgd,
@@ -679,7 +1448,7 @@ void free_pgd_range(struct mmu_gather *tlb,
 	 * (see pte_free_tlb()), flush the tlb if we need
 	 */
 	tlb_change_page_size(tlb, PAGE_SIZE);
-	pgd = __mm_forge_pgd_bidi(pgd_offset(tlb->mm, addr), addr);
+	pgd = __mm_forge_pgd_bidi(pgd_offset(__mm_tlb_mm(tlb), addr), addr);
 	do {
 		next = pgd_addr_end(addr, end);
 		if (pgd_none_or_clear_bad(pgd))
@@ -701,11 +1470,39 @@ void free_pgd_range(struct mmu_gather *tlb,
  * The vma_end differs from the pg_end when a dup_mmap() failed and the tree has
  * unrelated data to the mm_struct being torn down.
  */
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+__mm_free_pgtables_unlink_group(struct vm_area_struct *vma,
+				const struct unmap_desc *_Unchecked unmap,
+				unsigned long *vma_end_out)
+{
+	struct ma_state *mas = unmap->mas;
+	struct unlink_vma_file_batch vb;
+	struct vm_area_struct *__single next;
+
+	next = mas_find(mas, unmap->tree_end - 1);
+	if (unmap->mm_wr_locked)
+		vma_start_write(vma);
+	unlink_anon_vmas(vma);
+
+	unlink_file_vma_batch_init(&vb);
+	unlink_file_vma_batch_add(&vb, vma);
+
+	while (next && next->vm_start <= vma->vm_end + PMD_SIZE) {
+		vma = next;
+		next = mas_find(mas, unmap->tree_end - 1);
+		if (unmap->mm_wr_locked)
+			vma_start_write(vma);
+		unlink_anon_vmas(vma);
+		unlink_file_vma_batch_add(&vb, vma);
+	}
+	unlink_file_vma_batch_final(&vb);
+	*vma_end_out = vma->vm_end;
+	return next;
+}
+
 void free_pgtables(struct mmu_gather *tlb, struct unmap_desc *unmap)
 {
-	struct unlink_vma_file_batch vb;
-	struct ma_state *mas = unmap->mas;
-	struct vm_area_struct *vma = unmap->first;
+	struct vm_area_struct *vma = __mm_unmap_first(unmap);
 
 	/*
 	 * Note: USER_PGTABLES_CEILING may be passed as the value of pg_end and
@@ -719,45 +1516,23 @@ void free_pgtables(struct mmu_gather *tlb, struct unmap_desc *unmap)
 
 	do {
 		unsigned long addr = vma->vm_start;
+		unsigned long vma_end;
 		struct vm_area_struct *__single next;
 
-		next = __mm_mas_find_vma(mas, unmap->tree_end - 1);
-
-		/*
-		 * Hide vma from rmap and truncate_pagecache before freeing
-		 * pgtables
-		 */
-		if (unmap->mm_wr_locked)
-			vma_start_write(vma);
-		unlink_anon_vmas(vma);
-
-		unlink_file_vma_batch_init(&vb);
-		unlink_file_vma_batch_add(&vb, vma);
-
-		/*
-		 * Optimization: gather nearby vmas into one call down
-		 */
-		while (next && next->vm_start <= vma->vm_end + PMD_SIZE) {
-			vma = next;
-			next = __mm_mas_find_vma(mas, unmap->tree_end - 1);
-			if (unmap->mm_wr_locked)
-				vma_start_write(vma);
-			unlink_anon_vmas(vma);
-			unlink_file_vma_batch_add(&vb, vma);
-		}
-		unlink_file_vma_batch_final(&vb);
-
-		free_pgd_range(tlb, addr, vma->vm_end, unmap->pg_start,
+		next = __mm_free_pgtables_unlink_group(vma, unmap, &vma_end);
+		free_pgd_range(tlb, addr, vma_end, unmap->pg_start,
 			       next ? next->vm_start : unmap->pg_end);
 		vma = next;
 	} while (vma);
 }
 
 void pmd_install(struct mm_struct *mm, pmd_t *pmd,
-		 pgtable_t __safec_nullable *pte)
+		 pgtable_t _Unchecked __safec_nullable *pte)
 {
-	spinlock_t *ptl = pmd_lock(mm, pmd);
-	pgtable_t __mm_single __safec_nullable pt = *pte;
+	spinlock_t *_Unchecked __single ptl = __mm_pmd_lock_unchecked(mm, pmd);
+	pgtable_t __mm_single __safec_nullable pt;
+
+	pt = __mm_read_unchecked_pgtable(pte);
 
 	if (pt) {
 		if (likely(pmd_none(*pmd))) {	/* Has another populated it ? */
@@ -780,7 +1555,20 @@ void pmd_install(struct mm_struct *mm, pmd_t *pmd,
 			*pte = 0;
 		}
 	}
-	spin_unlock(ptl);
+	__mm_spin_unlock_unchecked(ptl);
+}
+
+__unsafe static __always_inline void
+__mm_pmd_install_and_free(struct mm_struct *mm, pmd_t *pmd,
+			  pgtable_t _Unchecked new)
+{
+	pgtable_t _Unchecked __safec_nullable __single tmp =
+		__unsafe_forge_single(pgtable_t _Unchecked __safec_nullable,
+				      new);
+
+	pmd_install(mm, pmd, &tmp);
+	if (tmp)
+		pte_free(mm, __unsafe_forge_single(pgtable_t, tmp));
 }
 
 int __pte_alloc(struct mm_struct *mm, pmd_t *pmd)
@@ -789,9 +1577,7 @@ int __pte_alloc(struct mm_struct *mm, pmd_t *pmd)
 	if (!new)
 		return -ENOMEM;
 
-	pmd_install(mm, pmd, &new);
-	if (new)
-		pte_free(mm, new);
+	__mm_pmd_install_and_free(mm, pmd, new);
 	return 0;
 }
 
@@ -829,7 +1615,7 @@ static inline void add_mm_rss_vec(struct mm_struct *mm,
 }
 
 /* Allow a burst of 60 bad page map reports per minute. */
-static DEFINE_RATELIMIT_STATE(bad_page_map_ratelimit, 60 * HZ, 60);
+__unsafe static DEFINE_RATELIMIT_STATE(bad_page_map_ratelimit, 60 * HZ, 60);
 
 void ptval_bytes_to_hex_str(char *buf, size_t buf_size, const void *entry, size_t entry_size)
 {
@@ -924,51 +1710,63 @@ static void __print_bad_page_map_pgtable(struct mm_struct *mm, unsigned long add
  * table teardown (by holding mmap, vma or rmap lock) and MUST hold the leaf
  * page table lock.
  */
-static void print_bad_page_map(struct vm_area_struct *vma,
-		unsigned long addr, const void *entry, size_t entry_size,
-		struct page *page, enum pgtable_level level)
+__unsafe static __always_inline struct address_space *_Unchecked __safec_nullable
+__mm_vma_file_mapping(const struct vm_area_struct *vma)
 {
-	struct address_space *mapping;
+	return vma->vm_file ? vma->vm_file->f_mapping : NULL;
+}
+
+__unsafe static __always_inline void
+__mm_print_bad_page_map_header(const void *entry, size_t entry_size,
+			       enum pgtable_level level)
+{
 	char entry_str[PTVAL_STR_MAX];
-	pgoff_t index, anon_index;
-
-	if (!__ratelimit(&bad_page_map_ratelimit))
-		return;
-
-	mapping = vma->vm_file ? vma->vm_file->f_mapping : NULL;
-	index = linear_page_index(vma, addr);
-	anon_index = __linear_anon_page_index(vma, addr);
+	const char *__null_terminated comm =
+		__unsafe_forge_null_terminated(const char *, current->comm);
 
 	ptval_bytes_to_hex_str(entry_str, sizeof(entry_str), entry, entry_size);
-#ifdef __SAFE_C__
-	{
-		const char *__null_terminated comm;
-
-		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
-		pr_alert("BUG: Bad page map in process %s  %s:%s", comm,
-			 pgtable_level_to_str(level), entry_str);
-	}
-#else
-	pr_alert("BUG: Bad page map in process %s  %s:%s", current->comm,
+	pr_alert("BUG: Bad page map in process %s  %s:%s", comm,
 		 pgtable_level_to_str(level), entry_str);
-#endif
-	__print_bad_page_map_pgtable(vma->vm_mm, addr);
-	if (page)
-		dump_page(page, "bad page map");
-	pr_alert("addr:%px vm_flags:%08lx anon_vma:%px mapping:%px",
-		 (void *)addr, vma->vm_flags, vma->anon_vma, mapping);
-	if (!vma_is_cow_mapping(vma) || index == anon_index) {
-		pr_cont(" index:%lx\n", index);
-	} else {
-		pr_cont(" index:%lx (file) %lx (anon)\n", index, anon_index);
-	}
+}
 
+__unsafe static __always_inline void
+__mm_print_bad_page_map_file_ops(const struct vm_area_struct *vma,
+				 struct address_space *_Unchecked __safec_nullable mapping)
+{
 	pr_alert("file:%pD fault:%ps mmap:%ps mmap_prepare: %ps read_folio:%ps\n",
 		 vma->vm_file,
 		 vma->vm_ops ? vma->vm_ops->fault : NULL,
 		 vma->vm_file ? vma->vm_file->f_op->mmap : NULL,
 		 vma->vm_file ? vma->vm_file->f_op->mmap_prepare : NULL,
 		 mapping ? mapping->a_ops->read_folio : NULL);
+}
+
+static void print_bad_page_map(struct vm_area_struct *vma,
+		unsigned long addr, const void *entry, size_t entry_size,
+		struct page *page, enum pgtable_level level)
+{
+	struct address_space *_Unchecked __safec_nullable mapping;
+	pgoff_t index, anon_index;
+
+	if (!__ratelimit(&bad_page_map_ratelimit))
+		return;
+
+	mapping = __mm_vma_file_mapping(vma);
+	index = linear_page_index(vma, addr);
+	anon_index = __linear_anon_page_index(vma, addr);
+
+	__mm_print_bad_page_map_header(entry, entry_size, level);
+	__print_bad_page_map_pgtable(__safec_vma_mm(vma), addr);
+	if (page)
+		dump_page(page, "bad page map");
+	__mm_print_bad_page_map_alert(addr, vma, mapping);
+	if (!vma_is_cow_mapping(vma) || index == anon_index) {
+		pr_cont(" index:%lx\n", index);
+	} else {
+		pr_cont(" index:%lx (file) %lx (anon)\n", index, anon_index);
+	}
+
+	__mm_print_bad_page_map_file_ops(vma, mapping);
 	dump_stack();
 	add_taint(TAINT_BAD_PAGE, LOCKDEP_NOW_UNRELIABLE);
 }
@@ -1116,7 +1914,7 @@ __vm_normal_page(struct vm_area_struct *vma,
 	 * For example, VDSO mappings can cause them to exist.
 	 */
 	VM_WARN_ON_ONCE(is_zero_pfn(pfn) || is_huge_zero_pfn(pfn));
-	return pfn_to_page(pfn);
+	return __mm_mem_pfn_to_page(pfn);
 }
 
 /**
@@ -1262,7 +2060,7 @@ static void restore_exclusive_pte(struct vm_area_struct *vma,
 
 	VM_WARN_ON_FOLIO(!folio_test_locked(folio), folio);
 
-	pte = pte_mkold(mk_pte(page, READ_ONCE(vma->vm_page_prot)));
+	pte = pte_mkold(mk_pte(page, __pgprot(READ_ONCE(pgprot_val(vma->vm_page_prot)))));
 	if (pte_swp_soft_dirty(orig_pte))
 		pte = pte_mksoft_dirty(pte);
 
@@ -1279,7 +2077,7 @@ static void restore_exclusive_pte(struct vm_area_struct *vma,
 			pte = pte_mkdirty(pte);
 		pte = pte_mkwrite(pte, vma);
 	}
-	set_pte_at(vma->vm_mm, address, ptep, pte);
+	set_pte_at(__safec_vma_mm(vma), address, ptep, pte);
 
 	/*
 	 * No need to invalidate - it was non-present before. However
@@ -1306,6 +2104,46 @@ static int try_restore_exclusive_pte(struct vm_area_struct *vma,
 	}
 
 	return -EBUSY;
+}
+
+static __always_inline void
+__mm_restore_exclusive_pte(struct vm_area_struct *_Unchecked vma,
+			   struct folio *folio,
+			   struct page *_Unchecked page, unsigned long addr,
+			   pte_t *_Unchecked ptep, pte_t orig_pte)
+{
+	__unsafe {
+		restore_exclusive_pte(vma, folio, page, addr, ptep, orig_pte);
+	}
+}
+
+static __always_inline void
+__mm_pte_clear_unchecked(struct mm_struct *_Unchecked mm, unsigned long addr,
+			 pte_t *ptep)
+{
+	__unsafe { pte_clear(mm, addr, ptep); }
+}
+
+static __always_inline int
+__mm_copy_mc_user_highpage(struct page *dst, struct page *_Unchecked src,
+			   unsigned long addr,
+			   struct vm_area_struct *_Unchecked vma)
+{
+	__unsafe { return copy_mc_user_highpage(dst, src, addr, vma); }
+}
+
+static __always_inline void
+__mm_pte_free_unchecked(struct mm_struct *_Unchecked mm, pgtable_t pte)
+{
+	__unsafe { pte_free(mm, pte); }
+}
+
+static __always_inline int
+__mm_migrate_misplaced_folio_prepare(struct folio *folio,
+				     struct vm_area_struct *_Unchecked vma,
+				     int node)
+{
+	__unsafe { return migrate_misplaced_folio_prepare(folio, vma, node); }
 }
 
 /*
@@ -1429,52 +2267,70 @@ copy_nonpresent_pte(struct mm_struct *dst_mm, struct mm_struct *src_mm,
  * code know so that it can do so outside the page table
  * lock.
  */
-static inline int
-copy_present_page(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
-		  pte_t *dst_pte, pte_t *src_pte, unsigned long addr,
-		  int *__safec_counted_by(NR_MM_COUNTERS) rss,
-		  struct folio *__safec_nullable *prealloc, struct page *page)
+__unsafe static __always_inline void
+__mm_folio_put_unchecked(struct folio *_Unchecked __safec_nullable f)
 {
-	struct folio *__single __safec_nullable new_folio;
+	if (f)
+		folio_put(__unsafe_forge_single(struct folio *, f));
+}
+
+__unsafe static __always_inline int
+__mm_copy_present_page_prealloc(struct vm_area_struct *dst_vma,
+				struct vm_area_struct *src_vma,
+				pte_t *dst_pte, unsigned long addr,
+				int *__safec_counted_by(NR_MM_COUNTERS) rss,
+				struct folio *_Unchecked __safec_nullable *prealloc,
+				struct page *_Unchecked page)
+{
+	struct folio *__single __safec_nullable new_folio =
+		__unsafe_forge_single(struct folio *, *prealloc);
 	pte_t pte;
 
-	new_folio = *prealloc;
 	if (!new_folio)
 		return -EAGAIN;
-
-	/*
-	 * We have a prealloc page, all good!  Take it
-	 * over and copy the page & arm it.
-	 */
 
 	if (copy_mc_user_highpage(__mm_folio_page_0(new_folio), page, addr, src_vma))
 		return -EHWPOISON;
 
-	*prealloc = 0;
-	__folio_mark_uptodate(new_folio);
+	*prealloc = NULL;
+	__mm_folio_mark_uptodate_unchecked(new_folio);
 	folio_add_new_anon_rmap(new_folio, dst_vma, addr, RMAP_EXCLUSIVE);
 	folio_add_lru_vma(new_folio, dst_vma);
 	rss[MM_ANONPAGES]++;
 
-	/* All done, just insert the new page copy in the child */
 	pte = folio_mk_pte(new_folio, dst_vma->vm_page_prot);
 	pte = maybe_mkwrite(pte_mkdirty(pte), dst_vma);
-	if (userfaultfd_protected(dst_vma) && pte_uffd(ptep_get(src_pte))) {
-		/* The uffd bit needs to be delivered to the dest pte as well */
+	if (userfaultfd_protected(dst_vma) && pte_uffd(ptep_get(dst_pte))) {
 		pte = pte_mkuffd(pte);
-		/* Restore PAGE_NONE so the RWP marker keeps trapping */
 		if (userfaultfd_rwp(dst_vma))
 			pte = pte_modify(pte, PAGE_NONE);
 	}
-	set_pte_at(dst_vma->vm_mm, addr, dst_pte, pte);
+	set_pte_at(__safec_vma_mm(dst_vma), addr, dst_pte, pte);
 	return 0;
+}
+
+static inline int
+copy_present_page(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
+		  pte_t *dst_pte, pte_t *src_pte, unsigned long addr,
+		  int *__safec_counted_by(NR_MM_COUNTERS) rss,
+		  struct folio *_Unchecked __safec_nullable *prealloc,
+		  struct page *_Unchecked page)
+{
+	struct folio *__single __safec_nullable new_folio = NULL;
+	pte_t pte = ptep_get(src_pte);
+
+	if (!*prealloc)
+		return -EAGAIN;
+	return __mm_copy_present_page_prealloc(dst_vma, src_vma, dst_pte, addr,
+					       rss, prealloc, page);
+	(void)new_folio;
+	(void)pte;
 }
 
 static __always_inline void __copy_present_ptes(struct vm_area_struct *dst_vma,
 		struct vm_area_struct *src_vma, pte_t *dst_pte, pte_t *src_pte,
 		pte_t pte, unsigned long addr, int nr)
 {
-	struct mm_struct *src_mm = src_vma->vm_mm;
 	bool writable;
 
 	/*
@@ -1500,7 +2356,7 @@ static __always_inline void __copy_present_ptes(struct vm_area_struct *dst_vma,
 
 	/* If it's a COW mapping, write protect it both processes. */
 	if (vma_is_cow_mapping(src_vma) && writable) {
-		wrprotect_ptes(src_mm, addr, src_pte, nr);
+		wrprotect_ptes(__safec_vma_mm(src_vma), addr, src_pte, nr);
 		pte = pte_wrprotect(pte);
 	}
 
@@ -1509,7 +2365,7 @@ static __always_inline void __copy_present_ptes(struct vm_area_struct *dst_vma,
 		pte = pte_mkclean(pte);
 	pte = pte_mkold(pte);
 
-	set_ptes(dst_vma->vm_mm, addr, dst_pte, pte, nr);
+	set_ptes(__safec_vma_mm(dst_vma), addr, dst_pte, pte, nr);
 }
 
 /*
@@ -1522,13 +2378,25 @@ static __always_inline void __copy_present_ptes(struct vm_area_struct *dst_vma,
  * Returns -EHWPOISON if copying a page fails.
  * Otherwise, returns the number of processed PTEs (at least 1).
  */
+static __always_inline int
+__mm_folio_pte_batch_flags(struct folio *folio,
+			   struct vm_area_struct *_Unchecked vma,
+			   pte_t *ptep, pte_t *ptentp, int max_nr, fpb_t flags)
+{
+	__unsafe {
+		return folio_pte_batch_flags(folio, vma, ptep, ptentp, max_nr,
+					     flags);
+	}
+}
+
 static inline int
 copy_present_ptes(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 		 pte_t *dst_pte, pte_t *src_pte, pte_t pte, unsigned long addr,
 		 int max_nr, int *__safec_counted_by(NR_MM_COUNTERS) rss,
-		 struct folio *__safec_nullable *prealloc)
+		 struct folio *_Unchecked __safec_nullable *prealloc)
 {
 	fpb_t flags = FPB_MERGE_WRITE;
+	bool soft_dirty = vma_soft_dirty_enabled(src_vma);
 	struct page *page;
 	struct folio *folio;
 	int err, nr;
@@ -1561,14 +2429,15 @@ copy_present_ptes(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma
 	if (unlikely(!*prealloc && folio_test_large(folio) && max_nr != 1)) {
 		if (!(src_vma->vm_flags & VM_SHARED))
 			flags |= FPB_RESPECT_DIRTY;
-		if (vma_soft_dirty_enabled(src_vma))
+		if (soft_dirty)
 			flags |= FPB_RESPECT_SOFT_DIRTY;
 
-		nr = folio_pte_batch_flags(folio, src_vma, src_pte, &pte, max_nr, flags);
+		nr = __mm_folio_pte_batch_flags(folio, src_vma, src_pte, &pte,
+						max_nr, flags);
 		folio_ref_add(folio, nr);
 		if (folio_test_anon(folio)) {
-			if (unlikely(folio_try_dup_anon_rmap_ptes(folio, page,
-								  nr, dst_vma, src_vma))) {
+			if (unlikely(__mm_folio_try_dup_anon_rmap_ptes(folio,
+					page, nr, dst_vma, src_vma))) {
 				folio_ref_sub(folio, nr);
 				return -EAGAIN;
 			}
@@ -1591,7 +2460,8 @@ copy_present_ptes(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma
 		 * guarantee the pinned page won't be randomly replaced in the
 		 * future.
 		 */
-		if (unlikely(folio_try_dup_anon_rmap_pte(folio, page, dst_vma, src_vma))) {
+		if (unlikely(__mm_folio_try_dup_anon_rmap_pte(folio, page,
+				dst_vma, src_vma))) {
 			/* Page may be pinned, we have to copy. */
 			folio_put(folio);
 			err = copy_present_page(dst_vma, src_vma, dst_pte, src_pte,
@@ -1610,8 +2480,9 @@ copy_pte:
 	return 1;
 }
 
-static inline struct folio *__safec_nullable folio_prealloc(struct mm_struct *src_mm,
-		struct vm_area_struct *vma, unsigned long addr, bool need_zero)
+__unsafe static __always_inline struct folio *__safec_nullable
+folio_prealloc(struct mm_struct *_Unchecked src_mm,
+	       struct vm_area_struct *vma, unsigned long addr, bool need_zero)
 {
 	struct folio *__single __safec_nullable new_folio;
 
@@ -1632,23 +2503,37 @@ static inline struct folio *__safec_nullable folio_prealloc(struct mm_struct *sr
 	return new_folio;
 }
 
+static __always_inline int
+__mm_copy_nonpresent_pte(struct vm_area_struct *dst_vma,
+			 struct vm_area_struct *src_vma,
+			 pte_t *_Unchecked dst_pte, pte_t *_Unchecked src_pte,
+			 unsigned long addr,
+			 int *__safec_counted_by(NR_MM_COUNTERS) rss)
+{
+	__unsafe {
+		return copy_nonpresent_pte(dst_vma->vm_mm, src_vma->vm_mm,
+					   dst_pte, src_pte, dst_vma, src_vma,
+					   addr, rss);
+	}
+}
+
 static int
 copy_pte_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 	       pmd_t *dst_pmd, pmd_t *src_pmd, unsigned long addr,
 	       unsigned long end)
 {
-	struct mm_struct *dst_mm = dst_vma->vm_mm;
-	struct mm_struct *src_mm = src_vma->vm_mm;
+	struct mm_struct *dst_mm = __safec_vma_mm(dst_vma);
+	struct mm_struct *src_mm = __safec_vma_mm(src_vma);
 	pte_t *orig_src_pte, *orig_dst_pte;
 	pte_t *src_pte, *dst_pte;
 	pmd_t dummy_pmdval;
 	pte_t ptent;
-	spinlock_t *__single src_ptl, *__single dst_ptl;
+	spinlock_t *_Unchecked __single src_ptl = NULL, *_Unchecked __single dst_ptl = NULL;
 	int progress, max_nr, ret = 0;
 	int rss[NR_MM_COUNTERS];
 	softleaf_t entry = softleaf_mk_none();
 #ifdef __SAFE_C__
-	struct folio *__single __safec_nullable prealloc = 0;
+	struct folio *_Unchecked __single __safec_nullable prealloc = 0;
 #else
 	struct folio *prealloc = NULL;
 #endif
@@ -1657,6 +2542,8 @@ copy_pte_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 again:
 	progress = 0;
 	init_rss_vec(rss);
+	dst_mm = __safec_vma_mm(dst_vma);
+	src_mm = __safec_vma_mm(src_vma);
 
 	/*
 	 * copy_pmd_range()'s prior pmd_none_or_clear_bad(src_pmd), and the
@@ -1670,7 +2557,8 @@ again:
 		ret = -ENOMEM;
 		goto out;
 	}
-	orig_dst_pte = pte_offset_map_lock(dst_mm, dst_pmd, addr, &dst_ptl);
+	orig_dst_pte = __mm_pte_offset_map_lock_unchecked(dst_mm, dst_pmd,
+							  addr, &dst_ptl);
 	if (!orig_dst_pte) {
 		ret = -ENOMEM;
 		goto out;
@@ -1683,15 +2571,16 @@ again:
 	 * the PTE page is stable, and there is no need to get pmdval and do
 	 * pmd_same() check.
 	 */
-	orig_src_pte = pte_offset_map_rw_nolock(src_mm, src_pmd, addr,
-						&dummy_pmdval, &src_ptl);
+	orig_src_pte = __mm_pte_offset_map_rw_nolock_unchecked(src_mm, src_pmd,
+							       addr, &dummy_pmdval,
+							       &src_ptl);
 	if (!orig_src_pte) {
-		pte_unmap_unlock(orig_dst_pte, dst_ptl);
+		__mm_pte_unmap_unlock_unchecked(orig_dst_pte, dst_ptl);
 		/* ret == 0 */
 		goto out;
 	}
 	src_pte = __mm_forge_pte_bidi(orig_src_pte, addr);
-	spin_lock_nested(src_ptl, SINGLE_DEPTH_NESTING);
+	__mm_spin_lock_nested_unchecked(src_ptl);
 	lazy_mmu_mode_enable();
 
 	do {
@@ -1703,8 +2592,15 @@ again:
 		 */
 		if (progress >= 32) {
 			progress = 0;
-			if (need_resched() ||
-			    spin_needbreak(src_ptl) || spin_needbreak(dst_ptl))
+			if (need_resched() || ({
+				bool brk;
+
+				__unsafe {
+					brk = spin_needbreak(src_ptl) ||
+					      spin_needbreak(dst_ptl);
+				}
+				brk;
+			}))
 				break;
 		}
 		ptent = ptep_get(src_pte);
@@ -1713,10 +2609,9 @@ again:
 			continue;
 		}
 		if (unlikely(!pte_present(ptent))) {
-			ret = copy_nonpresent_pte(dst_mm, src_mm,
-						  dst_pte, src_pte,
-						  dst_vma, src_vma,
-						  addr, rss);
+			ret = __mm_copy_nonpresent_pte(dst_vma, src_vma,
+						       dst_pte, src_pte,
+						       addr, rss);
 			if (ret == -EIO) {
 				entry = softleaf_from_pte(ptep_get(src_pte));
 				break;
@@ -1753,7 +2648,7 @@ again:
 			 * will allocate page according to address).  This
 			 * could only happen if one pinned pte changed.
 			 */
-			folio_put(prealloc);
+			__mm_folio_put_unchecked(prealloc);
 			prealloc = 0;
 		}
 		nr = ret;
@@ -1762,9 +2657,9 @@ again:
 		 addr != end);
 
 	lazy_mmu_mode_disable();
-	pte_unmap_unlock(orig_src_pte, src_ptl);
-	add_mm_rss_vec(dst_mm, rss);
-	pte_unmap_unlock(orig_dst_pte, dst_ptl);
+	__mm_pte_unmap_unlock_unchecked(orig_src_pte, src_ptl);
+	add_mm_rss_vec(__safec_vma_mm(dst_vma), rss);
+	__mm_pte_unmap_unlock_unchecked(orig_dst_pte, dst_ptl);
 	cond_resched();
 
 	if (ret == -EIO) {
@@ -1777,7 +2672,8 @@ again:
 	} else if (ret == -EBUSY || ret == -ENOMEM || unlikely(ret == -EHWPOISON)) {
 		goto out;
 	} else if (ret ==  -EAGAIN) {
-		prealloc = folio_prealloc(src_mm, src_vma, addr, false);
+		prealloc = folio_prealloc(__safec_vma_mm(src_vma), src_vma,
+					  addr, false);
 		if (!prealloc)
 			return -ENOMEM;
 	} else if (ret < 0) {
@@ -1790,8 +2686,11 @@ again:
 	if (addr != end)
 		goto again;
 out:
-	if (unlikely(prealloc))
-		folio_put(prealloc);
+	if (unlikely(prealloc)) {
+		__unsafe {
+			folio_put(prealloc);
+		}
+	}
 	return ret;
 }
 
@@ -1800,12 +2699,10 @@ copy_pmd_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 	       pud_t *dst_pud, pud_t *src_pud, unsigned long addr,
 	       unsigned long end)
 {
-	struct mm_struct *dst_mm = dst_vma->vm_mm;
-	struct mm_struct *src_mm = src_vma->vm_mm;
 	pmd_t *src_pmd, *dst_pmd;
 	unsigned long next;
 
-	dst_pmd = pmd_alloc(dst_mm, dst_pud, addr);
+	dst_pmd = pmd_alloc(__safec_vma_mm(dst_vma), dst_pud, addr);
 	if (!dst_pmd)
 		return -ENOMEM;
 	dst_pmd = __mm_forge_pmd_bidi(dst_pmd, addr);
@@ -1816,8 +2713,10 @@ copy_pmd_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 			int err;
 
 			VM_BUG_ON_VMA(next-addr != HPAGE_PMD_SIZE, src_vma);
-			err = copy_huge_pmd(dst_mm, src_mm, dst_pmd, src_pmd,
-					    addr, dst_vma, src_vma);
+			err = __mm_copy_huge_pmd(__safec_vma_mm(dst_vma),
+						 __safec_vma_mm(src_vma),
+						 dst_pmd, src_pmd, addr,
+						 dst_vma, src_vma);
 			if (err == -ENOMEM)
 				return -ENOMEM;
 			if (!err)
@@ -1838,7 +2737,7 @@ copy_pud_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 	       p4d_t *dst_p4d, p4d_t *src_p4d, unsigned long addr,
 	       unsigned long end)
 {
-	struct mm_struct *dst_mm = dst_vma->vm_mm;
+	struct mm_struct *dst_mm = __safec_vma_mm(dst_vma);
 	pud_t *src_pud, *dst_pud;
 	unsigned long next;
 
@@ -1874,7 +2773,7 @@ copy_p4d_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 	       pgd_t *dst_pgd, pgd_t *src_pgd, unsigned long addr,
 	       unsigned long end)
 {
-	struct mm_struct *dst_mm = dst_vma->vm_mm;
+	struct mm_struct *dst_mm = __safec_vma_mm(dst_vma);
 	p4d_t *src_p4d, *dst_p4d;
 	unsigned long next;
 
@@ -1924,14 +2823,24 @@ vma_needs_copy(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
 	return false;
 }
 
+static __always_inline int
+__mm_copy_hugetlb_page_range(struct vm_area_struct *dst_vma,
+			     struct vm_area_struct *src_vma)
+{
+	__unsafe {
+		return copy_hugetlb_page_range(dst_vma->vm_mm, src_vma->vm_mm,
+					       dst_vma, src_vma);
+	}
+}
+
 int
 copy_page_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
 {
 	pgd_t *src_pgd, *dst_pgd;
 	unsigned long addr = src_vma->vm_start;
 	unsigned long end = src_vma->vm_end;
-	struct mm_struct *dst_mm = dst_vma->vm_mm;
-	struct mm_struct *src_mm = src_vma->vm_mm;
+	struct mm_struct *dst_mm = __safec_vma_mm(dst_vma);
+	struct mm_struct *src_mm = __safec_vma_mm(src_vma);
 	struct mmu_notifier_range range;
 	unsigned long next;
 	bool is_cow;
@@ -1941,7 +2850,7 @@ copy_page_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
 		return 0;
 
 	if (vma_is_hugetlb(src_vma))
-		return copy_hugetlb_page_range(dst_mm, src_mm, dst_vma, src_vma);
+		return __mm_copy_hugetlb_page_range(dst_vma, src_vma);
 
 	/*
 	 * We need to invalidate the secondary MMU mappings only when
@@ -1963,10 +2872,13 @@ copy_page_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
 		 * lockdep complaining about preemptibility.
 		 */
 		vma_assert_write_locked(src_vma);
-		raw_write_seqcount_begin(&src_mm->write_protect_seq);
+		src_mm = __safec_vma_mm(src_vma);
+		__mm_write_seqcount_begin_wp(src_mm);
 	}
 
 	ret = 0;
+	dst_mm = __safec_vma_mm(dst_vma);
+	src_mm = __safec_vma_mm(src_vma);
 	dst_pgd = __mm_forge_pgd_bidi(pgd_offset(dst_mm, addr), addr);
 	src_pgd = __mm_forge_pgd_bidi(pgd_offset(src_mm, addr), addr);
 	do {
@@ -1981,7 +2893,7 @@ copy_page_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
 	} while (dst_pgd++, src_pgd++, addr = next, addr != end);
 
 	if (is_cow) {
-		raw_write_seqcount_end(&src_mm->write_protect_seq);
+		__mm_write_seqcount_end_wp(__safec_vma_mm(src_vma));
 		mmu_notifier_invalidate_range_end(&range);
 	}
 	return ret;
@@ -2077,7 +2989,7 @@ bool cond_install_uffd_wp_ptes(struct vm_area_struct *vma,
 		return false;
 
 	for (;;) {
-		set_pte_at(vma->vm_mm, addr, ptep,
+		set_pte_at(__safec_vma_mm(vma), addr, ptep,
 			   make_pte_marker(PTE_MARKER_UFFD_WP));
 		if (--nr_ptes == 0)
 			break;
@@ -2114,7 +3026,7 @@ static __always_inline void zap_present_folio_ptes(struct mmu_gather *tlb,
 		int *__safec_counted_by(NR_MM_COUNTERS) rss,
 		bool *force_flush, bool *force_break, bool *any_skipped)
 {
-	struct mm_struct *mm = tlb->mm;
+	struct mm_struct *mm = __mm_tlb_mm(tlb);
 	bool delay_rmap = false;
 
 	if (!folio_test_anon(folio)) {
@@ -2159,6 +3071,24 @@ static __always_inline void zap_present_folio_ptes(struct mmu_gather *tlb,
  *
  * Returns the number of processed (skipped or zapped) PTEs (at least 1).
  */
+static __always_inline void
+__mm_zap_present_folio_ptes(struct mmu_gather *tlb,
+			    struct vm_area_struct *vma,
+			    struct folio *_Unchecked folio,
+			    struct page *_Unchecked page, pte_t *_Unchecked pte,
+			    pte_t ptent, int nr, unsigned long addr,
+			    struct zap_details *__safec_nullable details,
+			    int *__safec_counted_by(NR_MM_COUNTERS) rss,
+			    bool *force_flush, bool *force_break,
+			    bool *any_skipped)
+{
+	__unsafe {
+		zap_present_folio_ptes(tlb, vma, folio, page, pte, ptent, nr,
+				       addr, details, rss, force_flush,
+				       force_break, any_skipped);
+	}
+}
+
 static inline int zap_present_ptes(struct mmu_gather *tlb,
 		struct vm_area_struct *vma, pte_t *pte, pte_t ptent,
 		unsigned int max_nr, unsigned long addr,
@@ -2166,7 +3096,7 @@ static inline int zap_present_ptes(struct mmu_gather *tlb,
 		int *__safec_counted_by(NR_MM_COUNTERS) rss,
 		bool *force_flush, bool *force_break, bool *any_skipped)
 {
-	struct mm_struct *mm = tlb->mm;
+	struct mm_struct *mm = __mm_tlb_mm(tlb);
 	struct folio *folio;
 	struct page *page;
 	int nr;
@@ -2180,7 +3110,7 @@ static inline int zap_present_ptes(struct mmu_gather *tlb,
 		if (userfaultfd_pte_wp(vma, ptent))
 			*any_skipped = zap_install_uffd_wp_if_needed(vma, addr,
 						pte, 1, details, ptent);
-		ksm_might_unmap_zero_page(mm, ptent);
+		ksm_might_unmap_zero_page(__mm_tlb_mm(tlb), ptent);
 		return 1;
 	}
 
@@ -2196,13 +3126,14 @@ static inline int zap_present_ptes(struct mmu_gather *tlb,
 	 */
 	if (unlikely(folio_test_large(folio) && max_nr != 1)) {
 		nr = folio_pte_batch(folio, pte, ptent, max_nr);
-		zap_present_folio_ptes(tlb, vma, folio, page, pte, ptent, nr,
-				       addr, details, rss, force_flush,
-				       force_break, any_skipped);
+		__mm_zap_present_folio_ptes(tlb, vma, folio, page, pte, ptent,
+					    nr, addr, details, rss, force_flush,
+					    force_break, any_skipped);
 		return nr;
 	}
-	zap_present_folio_ptes(tlb, vma, folio, page, pte, ptent, 1, addr,
-			       details, rss, force_flush, force_break, any_skipped);
+	__mm_zap_present_folio_ptes(tlb, vma, folio, page, pte, ptent, 1, addr,
+				    details, rss, force_flush, force_break,
+				    any_skipped);
 	return 1;
 }
 
@@ -2273,7 +3204,7 @@ static inline int zap_nonpresent_ptes(struct mmu_gather *tlb,
 		pr_alert("unrecognized swap entry 0x%lx\n", entry.val);
 		WARN_ON_ONCE(1);
 	}
-	clear_nonpresent_ptes(vma->vm_mm, addr, pte, nr);
+	clear_nonpresent_ptes(__safec_vma_mm(vma), addr, pte, nr);
 	*any_skipped = zap_install_uffd_wp_if_needed(vma, addr, pte, nr, details, ptent);
 
 	return nr;
@@ -2340,25 +3271,31 @@ static bool zap_empty_pte_table(struct mm_struct *mm, pmd_t *pmd,
 	return true;
 }
 
+static __always_inline bool
+__mm_zap_empty_pte_table_unchecked(struct mm_struct *mm, pmd_t *pmd,
+				   spinlock_t *_Unchecked ptl, pmd_t *pmdval)
+{
+	__unsafe {
+		return zap_empty_pte_table(mm, pmd, ptl, pmdval);
+	}
+}
+
 static bool zap_pte_table_if_empty(struct mm_struct *mm, pmd_t *pmd,
 		unsigned long addr, pmd_t *pmdval)
 {
-#ifdef __SAFE_C__
-	spinlock_t *pml, *__single ptl;
-#else
-	spinlock_t *pml, *ptl = NULL;
-#endif
+	spinlock_t *pml;
+	spinlock_t *_Unchecked __single ptl = NULL;
 	pte_t *start_pte, *pte;
 	int i;
 
 	pml = pmd_lock(mm, pmd);
-	start_pte = pte_offset_map_rw_nolock(mm, pmd, addr, pmdval, &ptl);
+	start_pte = __mm_pte_offset_map_rw_nolock_unchecked(mm, pmd, addr,
+							    pmdval, &ptl);
 	if (!start_pte) {
 		spin_unlock(pml);
 		return false;
 	}
-	if (ptl != pml)
-		spin_lock_nested(ptl, SINGLE_DEPTH_NESTING);
+	__mm_spin_lock_nested_if_diff(ptl, pml);
 
 	for (i = 0, pte = __mm_forge_pte_bidi(start_pte, addr);
 	     i < PTRS_PER_PTE; i++, pte++) {
@@ -2369,14 +3306,12 @@ static bool zap_pte_table_if_empty(struct mm_struct *mm, pmd_t *pmd,
 
 	pmd_clear(pmd);
 
-	if (ptl != pml)
-		spin_unlock(ptl);
+	__mm_spin_unlock_if_diff(ptl, pml);
 	spin_unlock(pml);
 	return true;
 out_ptl:
-	pte_unmap_unlock(start_pte, ptl);
-	if (ptl != pml)
-		spin_unlock(pml);
+	__mm_pte_unmap_unlock_unchecked(start_pte, ptl);
+	__mm_spin_unlock_if_diff(ptl, pml);
 	return false;
 }
 
@@ -2387,9 +3322,9 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
 {
 	bool can_reclaim_pt = pte_table_reclaim_possible(addr, end, details);
 	bool force_flush = false, force_break = false;
-	struct mm_struct *mm = tlb->mm;
+	struct mm_struct *mm;
 	int rss[NR_MM_COUNTERS];
-	spinlock_t *__single ptl;
+	spinlock_t *_Unchecked __single ptl = NULL;
 	pte_t *start_pte;
 	pte_t *pte;
 	pmd_t pmdval = {};
@@ -2399,8 +3334,9 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
 
 retry:
 	tlb_change_page_size(tlb, PAGE_SIZE);
+	mm = __mm_tlb_mm(tlb);
 	init_rss_vec(rss);
-	start_pte = pte_offset_map_lock(mm, pmd, addr, &ptl);
+	start_pte = __mm_pte_offset_map_lock_unchecked(mm, pmd, addr, &ptl);
 	if (!start_pte)
 		return addr;
 	pte = __mm_forge_pte_bidi(start_pte, addr);
@@ -2426,7 +3362,7 @@ retry:
 		}
 	} while (pte += nr, addr += PAGE_SIZE * nr, addr != end);
 
-	add_mm_rss_vec(mm, rss);
+	add_mm_rss_vec(__mm_tlb_mm(tlb), rss);
 	lazy_mmu_mode_disable();
 
 	/* Do the actual TLB flush before dropping ptl */
@@ -2447,8 +3383,9 @@ retry:
 	 * an incorrect mapcount is observed after unmapping the folio.
 	 */
 	if (can_reclaim_pt && direct_reclaim && addr == end)
-		direct_reclaim = zap_empty_pte_table(mm, pmd, ptl, &pmdval);
-	pte_unmap_unlock(start_pte, ptl);
+		direct_reclaim = __mm_zap_empty_pte_table_unchecked(
+			__mm_tlb_mm(tlb), pmd, ptl, &pmdval);
+	__mm_pte_unmap_unlock_unchecked(start_pte, ptl);
 
 	/*
 	 * If we forced a TLB flush (either to release batched
@@ -2467,9 +3404,10 @@ retry:
 	}
 
 	if (can_reclaim_pt) {
+		mm = __mm_tlb_mm(tlb);
 		if (direct_reclaim || zap_pte_table_if_empty(mm, pmd, start, &pmdval)) {
-			pte_free_tlb(tlb, pmd_pgtable(pmdval), start);
-			mm_dec_nr_ptes(mm);
+			pte_free_tlb(tlb, __mm_pmd_pgtable(&pmdval), start);
+			mm_dec_nr_ptes(__mm_tlb_mm(tlb));
 		}
 	}
 
@@ -2501,8 +3439,8 @@ static inline unsigned long zap_pmd_range(struct mmu_gather *tlb,
 			}
 			/* fall through */
 		} else if (pmd_none(*pmd)) {
-			if (details && details->single_folio)
-				sync_with_folio_pmd_zap(tlb->mm, pmd);
+			if (__mm_zap_details_has_single_folio(details))
+				sync_with_folio_pmd_zap(__mm_tlb_mm(tlb), pmd);
 			addr = next;
 			continue;
 		}
@@ -2590,7 +3528,7 @@ static void __zap_vma_range(struct mmu_gather *tlb, struct vm_area_struct *vma,
 		pgd_t *pgd;
 
 		tlb_start_vma(tlb, vma);
-		pgd = __mm_forge_pgd_bidi(pgd_offset(vma->vm_mm, addr), addr);
+		pgd = __mm_forge_pgd_bidi(pgd_offset(__safec_vma_mm(vma), addr), addr);
 		do {
 			next = pgd_addr_end(addr, end);
 			if (pgd_none_or_clear_bad(pgd))
@@ -2618,9 +3556,9 @@ int zap_vma_for_reaping(struct vm_area_struct *vma)
 	struct mmu_notifier_range range;
 	struct mmu_gather tlb;
 
-	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, vma->vm_mm,
+	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, __safec_vma_mm(vma),
 				vma->vm_start, vma->vm_end);
-	tlb_gather_mmu(&tlb, vma->vm_mm);
+	tlb_gather_mmu(&tlb, __safec_vma_mm(vma));
 	if (mmu_notifier_invalidate_range_start_nonblock(&range)) {
 		tlb_finish_mmu(&tlb);
 		return -EBUSY;
@@ -2655,8 +3593,8 @@ void unmap_vmas(struct mmu_gather *tlb, struct unmap_desc *unmap)
 		.zap_flags = ZAP_FLAG_DROP_MARKER | ZAP_FLAG_UNMAP,
 	};
 
-	vma = unmap->first;
-	mmu_notifier_range_init(&range, MMU_NOTIFY_UNMAP, 0, vma->vm_mm,
+	vma = __mm_unmap_first(unmap);
+	mmu_notifier_range_init(&range, MMU_NOTIFY_UNMAP, 0, __safec_vma_mm(vma),
 				unmap->vma_start, unmap->vma_end);
 	mmu_notifier_invalidate_range_start(&range);
 	do {
@@ -2666,7 +3604,7 @@ void unmap_vmas(struct mmu_gather *tlb, struct unmap_desc *unmap)
 		hugetlb_zap_begin(vma, &start, &end);
 		__zap_vma_range(tlb, vma, start, end, &details);
 		hugetlb_zap_end(vma, &details);
-		vma = __mm_mas_find_vma(unmap->mas, unmap->tree_end - 1);
+		vma = __mm_mas_find_vma(__mm_unmap_mas(unmap), unmap->tree_end - 1);
 	} while (vma);
 	mmu_notifier_invalidate_range_end(&range);
 }
@@ -2693,15 +3631,15 @@ void zap_vma_range_batched(struct mmu_gather *tlb,
 	const unsigned long end = address + size;
 	struct mmu_notifier_range range;
 
-	VM_WARN_ON_ONCE(!tlb || tlb->mm != vma->vm_mm);
+	VM_WARN_ON_ONCE(!tlb || __mm_tlb_mm(tlb) != __safec_vma_mm(vma));
 
 	if (unlikely(!size))
 		return;
 
-	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, vma->vm_mm,
+	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, __safec_vma_mm(vma),
 				address, end);
 	hugetlb_zap_begin(vma, &range.start, &range.end);
-	update_hiwater_rss(vma->vm_mm);
+	update_hiwater_rss(__safec_vma_mm(vma));
 	mmu_notifier_invalidate_range_start(&range);
 	/*
 	 * unmap 'address-end' not 'range.start-range.end' as range
@@ -2718,7 +3656,7 @@ void zap_vma_range_batched(struct mmu_gather *tlb,
 #ifdef CONFIG_HUGETLB_PAGE
 		hugetlb_zap_end(vma, details);
 #endif
-		tlb_gather_mmu(tlb, vma->vm_mm);
+		tlb_gather_mmu(tlb, __safec_vma_mm(vma));
 	}
 }
 
@@ -2735,7 +3673,7 @@ void zap_vma_range(struct vm_area_struct *vma, unsigned long address,
 {
 	struct mmu_gather tlb;
 
-	tlb_gather_mmu(&tlb, vma->vm_mm);
+	tlb_gather_mmu(&tlb, __safec_vma_mm(vma));
 	zap_vma_range_batched(&tlb, vma, address, size, NULL);
 	tlb_finish_mmu(&tlb);
 }
@@ -2783,14 +3721,20 @@ static pmd_t *__safec_nullable walk_to_pmd(struct mm_struct *mm, unsigned long a
 	return pmd;
 }
 
-pte_t *get_locked_pte(struct mm_struct *mm, unsigned long addr,
-		      spinlock_t **ptl)
+pte_t *__safec_nullable get_locked_pte(struct mm_struct *mm, unsigned long addr,
+		      spinlock_t *_Unchecked *ptl)
 {
 	pmd_t *pmd = walk_to_pmd(mm, addr);
 
 	if (!pmd)
 		return NULL;
-	return pte_alloc_map_lock(mm, pmd, addr, ptl);
+	return __mm_pte_alloc_map_lock(mm, pmd, addr, ptl);
+}
+
+__unsafe static __always_inline bool
+__mm_vma_has_pfn_mkwrite(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->pfn_mkwrite;
 }
 
 static bool vm_mixed_zeropage_allowed(struct vm_area_struct *vma)
@@ -2802,7 +3746,7 @@ static bool vm_mixed_zeropage_allowed(struct vm_area_struct *vma)
 	 * bail out on any zeropages. Zeropages in COW mappings can
 	 * be unshared using FAULT_FLAG_UNSHARE faults.
 	 */
-	if (mm_forbids_zeropage(vma->vm_mm))
+	if (mm_forbids_zeropage(__safec_vma_mm(vma)))
 		return false;
 	/* zeropages in COW mappings are common and unproblematic. */
 	if (vma_is_cow_mapping(vma))
@@ -2819,8 +3763,8 @@ static bool vm_mixed_zeropage_allowed(struct vm_area_struct *vma)
 	 * FOLL_LONGTERM and VM_IO is incompatible to GUP completely (see
 	 * check_vma_flags).
 	 */
-	return vma->vm_ops && vma->vm_ops->pfn_mkwrite &&
-	       (vma_is_fsdax(vma) || vma->vm_flags & VM_IO);
+	return __mm_vma_has_pfn_mkwrite(vma) &&
+	       (__mm_vma_is_fsdax(vma) || vma->vm_flags & VM_IO);
 }
 
 static int validate_page_before_insert(struct vm_area_struct *vma,
@@ -2877,11 +3821,43 @@ static int insert_page_into_pte_locked(struct vm_area_struct *vma, pte_t *pte,
 			pteval = pte_mkyoung(pteval);
 			pteval = maybe_mkwrite(pte_mkdirty(pteval), vma);
 		}
-		inc_mm_counter(vma->vm_mm, mm_counter_file(folio));
+		inc_mm_counter(__safec_vma_mm(vma), mm_counter_file(folio));
 		folio_add_file_rmap_pte(folio, page, vma);
 	}
-	set_pte_at(vma->vm_mm, addr, pte, pteval);
+	set_pte_at(__safec_vma_mm(vma), addr, pte, pteval);
 	return 0;
+}
+
+__unsafe static __always_inline spinlock_t *
+__mm_spinlock_checked(spinlock_t *_Unchecked ptl)
+{
+	return __unsafe_forge_single(spinlock_t *, ptl);
+}
+
+static __always_inline pte_t *__safec_nullable
+__mm_get_locked_pte(struct mm_struct *_Unchecked mm, unsigned long addr,
+		    spinlock_t *_Unchecked __safec_nullable *ptl)
+{
+	__unsafe {
+		return get_locked_pte(mm, addr, ptl);
+	}
+}
+
+__unsafe static __always_inline int
+__mm_validate_page_before_insert(const struct vm_area_struct *_Unchecked vma,
+				 struct page *page)
+{
+	return validate_page_before_insert((struct vm_area_struct *)vma, page);
+}
+
+__unsafe static __always_inline int
+__mm_insert_page_pte_locked(const struct vm_area_struct *_Unchecked vma,
+			    pte_t *_Unchecked pte,
+			    unsigned long addr, struct page *page,
+			    pgprot_t prot, bool mkwrite)
+{
+	return insert_page_into_pte_locked((struct vm_area_struct *)vma, pte,
+					   addr, page, prot, mkwrite);
 }
 
 static int insert_page(struct vm_area_struct *vma, unsigned long addr,
@@ -2889,51 +3865,48 @@ static int insert_page(struct vm_area_struct *vma, unsigned long addr,
 {
 	int retval;
 	pte_t *pte;
-	spinlock_t *__single ptl;
+	spinlock_t *_Unchecked __single ptl = NULL;
 
 	retval = validate_page_before_insert(vma, page);
 	if (retval)
 		goto out;
 	retval = -ENOMEM;
-	pte = get_locked_pte(vma->vm_mm, addr, &ptl);
+	pte = __mm_get_locked_pte(__safec_vma_mm(vma), addr, &ptl);
 	if (!pte)
 		goto out;
-	retval = insert_page_into_pte_locked(vma, pte, addr, page, prot,
-					mkwrite);
-	pte_unmap_unlock(pte, ptl);
+	retval = __mm_insert_page_pte_locked(vma, pte, addr, page, prot,
+					     mkwrite);
+	__mm_pte_unmap_unlock_unchecked(pte, ptl);
 out:
 	return retval;
 }
 
-static int insert_page_in_batch_locked(struct vm_area_struct *vma, pte_t *pte,
-			unsigned long addr, struct page *page, pgprot_t prot)
+static int insert_page_in_batch_locked(const struct vm_area_struct *vma,
+					 pte_t *_Unchecked pte,
+					 unsigned long addr, struct page *page,
+					 pgprot_t prot)
 {
 	int err;
 
-	err = validate_page_before_insert(vma, page);
+	err = __mm_validate_page_before_insert(vma, page);
 	if (err)
 		return err;
-	return insert_page_into_pte_locked(vma, pte, addr, page, prot, false);
+	return __mm_insert_page_pte_locked(vma, pte, addr, page, prot, false);
 }
 
 /* insert_pages() amortizes the cost of spinlock operations
  * when inserting pages in a loop.
  */
 static int insert_pages(struct vm_area_struct *vma, unsigned long addr,
-			struct page **pages, unsigned long *num, pgprot_t prot)
+			struct page *_Unchecked *pages, unsigned long *num, pgprot_t prot)
 {
 	pmd_t *pmd = NULL;
 	pte_t *start_pte, *pte;
-	spinlock_t *__single pte_lock;
-	struct mm_struct *const mm = vma->vm_mm;
+	spinlock_t *_Unchecked __single pte_lock = NULL;
+	struct mm_struct *const mm = __safec_vma_mm(vma);
 	unsigned long curr_page_idx = 0;
 	unsigned long remaining_pages_total = *num;
-#ifdef __SAFE_C__
-	struct page *__single *__bidi_indexable page_arr =
-		__mm_forge_page_arr(pages, remaining_pages_total);
-#else
-	struct page **page_arr = pages;
-#endif
+	unsigned long total_pages = remaining_pages_total;
 	unsigned long pages_to_write_in_pmd;
 	int err = 0;
 more:
@@ -2947,7 +3920,7 @@ more:
 		remaining_pages_total, PTRS_PER_PTE - pte_index(addr));
 
 	/* Allocate the PTE if necessary; takes PMD lock once only. */
-	if (pte_alloc(mm, pmd)) {
+	if (__mm_pte_alloc_unchecked(mm, pmd)) {
 		err = -ENOMEM;
 		goto out;
 	}
@@ -2956,7 +3929,8 @@ more:
 		int pte_idx = 0;
 		const int batch_size = min_t(int, pages_to_write_in_pmd, 8);
 
-		start_pte = pte_offset_map_lock(mm, pmd, addr, &pte_lock);
+		start_pte = __mm_pte_offset_map_lock_unchecked(mm, pmd, addr,
+							       &pte_lock);
 		if (!start_pte) {
 			err = -EFAULT;
 			goto out;
@@ -2964,16 +3938,18 @@ more:
 		for (pte = __mm_forge_pte_bidi(start_pte, addr);
 		     pte_idx < batch_size; ++pte, ++pte_idx) {
 			err = insert_page_in_batch_locked(vma, pte, addr,
-							  page_arr[curr_page_idx], prot);
+					__mm_page_arr_get(pages, total_pages, curr_page_idx),
+					prot);
 			if (unlikely(err)) {
-				pte_unmap_unlock(start_pte, pte_lock);
+				__mm_pte_unmap_unlock_unchecked(start_pte,
+								pte_lock);
 				remaining_pages_total -= pte_idx;
 				goto out;
 			}
 			addr += PAGE_SIZE;
 			++curr_page_idx;
 		}
-		pte_unmap_unlock(start_pte, pte_lock);
+		__mm_pte_unmap_unlock_unchecked(start_pte, pte_lock);
 		pages_to_write_in_pmd -= batch_size;
 		remaining_pages_total -= batch_size;
 	}
@@ -2984,23 +3960,8 @@ out:
 	return err;
 }
 
-/**
- * vm_insert_pages - insert multiple pages into user vma, batching the pmd lock.
- * @vma: user vma to map to
- * @addr: target start user address of these pages
- * @pages: source kernel pages
- * @num: in: number of pages to map. out: number of pages that were *not*
- * mapped. (0 means all pages were successfully mapped).
- *
- * Preferred over vm_insert_page() when inserting multiple pages.
- *
- * In case of error, we may have mapped a subset of the provided
- * pages. It is the caller's responsibility to account for this case.
- *
- * The same restrictions apply as in vm_insert_page().
- */
 int vm_insert_pages(struct vm_area_struct *vma, unsigned long addr,
-			struct page **pages, unsigned long *num)
+			struct page *_Unchecked *pages, unsigned long *num)
 {
 	const unsigned long nr_pages = *num;
 	const unsigned long end = addr + PAGE_SIZE * nr_pages;
@@ -3008,7 +3969,7 @@ int vm_insert_pages(struct vm_area_struct *vma, unsigned long addr,
 	if (!range_in_vma(vma, addr, end))
 		return -EFAULT;
 	if (!vma_test(vma, VMA_MIXEDMAP_BIT)) {
-		mmap_assert_write_locked(vma->vm_mm);
+		mmap_assert_write_locked(__safec_vma_mm(vma));
 		VM_WARN_ON_ONCE(vma_test(vma, VMA_PFNMAP_BIT));
 		vma_start_write(vma);
 		vma_set_flags(vma, VMA_MIXEDMAP_BIT);
@@ -3023,7 +3984,7 @@ static void __map_kernel_pages_prepare(struct vm_area_desc *desc)
 	if (vma_desc_test(desc, VMA_MIXEDMAP_BIT))
 		return;
 
-	mmap_assert_write_locked(desc->mm);
+	mmap_assert_write_locked(__mm_desc_mm(desc));
 	VM_WARN_ON_ONCE(vma_desc_test(desc, VMA_PFNMAP_BIT));
 	vma_desc_set_flags(desc, VMA_MIXEDMAP_BIT);
 }
@@ -3044,15 +4005,33 @@ int map_kernel_pages_prepare(struct vm_area_desc *desc)
 	return 0;
 }
 
+__unsafe static __always_inline int
+__mm_insert_action_kernel_pages(struct vm_area_struct *vma,
+				const struct mmap_action *a,
+				unsigned long *nr_pages)
+{
+	return insert_pages(vma, a->map_kernel.start,
+			    (struct page *_Unchecked *)a->map_kernel.pages,
+			    nr_pages, vma->vm_page_prot);
+}
+
+__unsafe static __always_inline int
+__mm_insert_discontig_page_arr(struct vm_area_struct *vma,
+			       struct discontig_kernel_page_state *s,
+			       unsigned long *nr_pages)
+{
+	return insert_pages(vma, s->addr,
+			    (struct page *_Unchecked *)s->__page_arr,
+			    nr_pages, vma->vm_page_prot);
+}
+
 int map_kernel_pages_complete(struct vm_area_struct *vma,
 			      struct mmap_action *action)
 {
 	unsigned long nr_pages;
 
 	nr_pages = __mm_action_map_kernel_nr_pages(action);
-	return insert_pages(vma, __mm_action_map_kernel_start(action),
-			    __mm_action_map_kernel_pages(action),
-			    &nr_pages, vma->vm_page_prot);
+	return __mm_insert_action_kernel_pages(vma, action, &nr_pages);
 }
 
 int map_discontig_kernel_pages_prepare(struct vm_area_desc *desc)
@@ -3062,7 +4041,7 @@ int map_discontig_kernel_pages_prepare(struct vm_area_desc *desc)
 		__mm_action_discontig_ops(action);
 
 	/* At minimum need to be able to get pages. */
-	if (WARN_ON_ONCE(!ops || !ops->get))
+	if (WARN_ON_ONCE(!__mm_discontig_ops_has_get(ops)))
 		return -EINVAL;
 
 	__map_kernel_pages_prepare(desc);
@@ -3077,9 +4056,7 @@ static int apply_discontig_action(struct vm_area_struct *vma,
 	unsigned long i;
 
 	if (state->action == DISCONTIG_KERNEL_PAGE_MAP_PAGES)
-		return insert_pages(vma, addr,
-				__mm_discontig_state_page_arr(state),
-				&nr_pages, vma->vm_page_prot);
+		return __mm_insert_discontig_page_arr(vma, state, &nr_pages);
 
 	VM_WARN_ON_ONCE(state->action != DISCONTIG_KERNEL_PAGE_MAP_CONTIG_PAGES);
 	/* Contiguous pages - have to iterate through each one. */
@@ -3111,15 +4088,13 @@ int map_discontig_kernel_pages_complete(struct vm_area_struct *vma,
 		.pgoff = vma->vm_pgoff,
 		.nr_pages_mapped = 0,
 		.nr_pages_remain = vma_pages(vma),
-		.vm_private_data = vma->vm_private_data,
-		.private = __mm_action_discontig_init_priv(action),
 	};
 	int err = 0;
 
-	if (!ops->get)
+	if (!__mm_discontig_ops_has_get(ops))
 		return -EINVAL;
-	if (ops->init)
-		err = ops->init(vma->vm_private_data, &state.private);
+	__mm_discontig_init_state(&state, vma, action);
+	err = __mm_discontig_ops_init(ops, vma, &state);
 	if (err)
 		return err;
 
@@ -3129,7 +4104,7 @@ int map_discontig_kernel_pages_complete(struct vm_area_struct *vma,
 
 		/* Default to abort. */
 		state.action = DISCONTIG_KERNEL_PAGE_ABORT;
-		err = ops->get(&state);
+		err = __mm_discontig_ops_get(ops, &state);
 		if (err || state.action == DISCONTIG_KERNEL_PAGE_ABORT)
 			return err;
 		nr_pages = state.__nr_pages;
@@ -3188,7 +4163,7 @@ int vm_insert_page(struct vm_area_struct *vma, unsigned long addr,
 	if (addr < vma->vm_start || addr >= vma->vm_end)
 		return -EFAULT;
 	if (!vma_test(vma, VMA_MIXEDMAP_BIT)) {
-		mmap_assert_write_locked(vma->vm_mm);
+		mmap_assert_write_locked(__safec_vma_mm(vma));
 		VM_WARN_ON_ONCE(vma_test(vma, VMA_PFNMAP_BIT));
 		vma_start_write(vma);
 		vma_set_flags(vma, VMA_MIXEDMAP_BIT);
@@ -3210,17 +4185,23 @@ EXPORT_SYMBOL(vm_insert_page);
  *
  * Return: 0 on success and error code otherwise.
  */
-static int __vm_map_pages(struct vm_area_struct *vma, struct page **pages,
+__unsafe static __always_inline int
+__mm_vm_insert_pages_offset(struct vm_area_struct *vma, unsigned long uaddr,
+			    struct page *_Unchecked *pages, unsigned long num,
+			    unsigned long offset, unsigned long *count)
+{
+	struct page *_Unchecked *__bidi_indexable page_arr =
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *,
+					      pages,
+					      num * sizeof(struct page *));
+	return vm_insert_pages(vma, uaddr, page_arr + offset, count);
+}
+
+static int __vm_map_pages(struct vm_area_struct *vma, struct page *_Unchecked *pages,
 				unsigned long num, unsigned long offset)
 {
 	unsigned long count = vma_pages(vma);
 	unsigned long uaddr = vma->vm_start;
-#ifdef __SAFE_C__
-	struct page *__single *__bidi_indexable page_arr =
-		__mm_forge_page_arr(pages, num);
-#else
-	struct page **page_arr = pages;
-#endif
 
 	/* Fail if the user requested offset is beyond the end of the object */
 	if (offset >= num)
@@ -3230,7 +4211,7 @@ static int __vm_map_pages(struct vm_area_struct *vma, struct page **pages,
 	if (count > num - offset)
 		return -ENXIO;
 
-	return vm_insert_pages(vma, uaddr, page_arr + offset, &count);
+	return __mm_vm_insert_pages_offset(vma, uaddr, pages, num, offset, &count);
 }
 
 /**
@@ -3251,7 +4232,7 @@ static int __vm_map_pages(struct vm_area_struct *vma, struct page **pages,
  * Context: Process context. Called by mmap handlers.
  * Return: 0 on success and error code otherwise.
  */
-int vm_map_pages(struct vm_area_struct *vma, struct page **pages,
+int vm_map_pages(struct vm_area_struct *vma, struct page *_Unchecked *pages,
 				unsigned long num)
 {
 	return __vm_map_pages(vma, pages, num, vma_start_pgoff(vma));
@@ -3271,21 +4252,32 @@ EXPORT_SYMBOL(vm_map_pages);
  * Context: Process context. Called by mmap handlers.
  * Return: 0 on success and error code otherwise.
  */
-int vm_map_pages_zero(struct vm_area_struct *vma, struct page **pages,
+int vm_map_pages_zero(struct vm_area_struct *vma, struct page *_Unchecked *pages,
 				unsigned long num)
 {
 	return __vm_map_pages(vma, pages, num, 0);
 }
 EXPORT_SYMBOL(vm_map_pages_zero);
 
+static __always_inline void
+__mm_ptep_mkwrite_and_update(struct vm_area_struct *vma, unsigned long addr,
+			     pte_t *_Unchecked pte, pte_t entry)
+{
+	__unsafe {
+		entry = maybe_mkwrite(pte_mkdirty(entry), vma);
+		if (ptep_set_access_flags(vma, addr, pte, entry, 1))
+			update_mmu_cache(vma, addr, pte);
+	}
+}
+
 static vm_fault_t insert_pfn(struct vm_area_struct *vma, unsigned long addr,
 			unsigned long pfn, pgprot_t prot, bool mkwrite)
 {
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __safec_vma_mm(vma);
 	pte_t *pte, entry;
-	spinlock_t *__single ptl;
+	spinlock_t *_Unchecked __single ptl = NULL;
 
-	pte = get_locked_pte(mm, addr, &ptl);
+	pte = __mm_get_locked_pte(mm, addr, &ptl);
 	if (!pte)
 		return VM_FAULT_OOM;
 	entry = ptep_get(pte);
@@ -3306,9 +4298,7 @@ static vm_fault_t insert_pfn(struct vm_area_struct *vma, unsigned long addr,
 				goto out_unlock;
 			}
 			entry = pte_mkyoung(entry);
-			entry = maybe_mkwrite(pte_mkdirty(entry), vma);
-			if (ptep_set_access_flags(vma, addr, pte, entry, 1))
-				update_mmu_cache(vma, addr, pte);
+			__mm_ptep_mkwrite_and_update(vma, addr, pte, entry);
 		}
 		goto out_unlock;
 	}
@@ -3321,11 +4311,11 @@ static vm_fault_t insert_pfn(struct vm_area_struct *vma, unsigned long addr,
 		entry = maybe_mkwrite(pte_mkdirty(entry), vma);
 	}
 
-	set_pte_at(mm, addr, pte, entry);
+	set_pte_at(__safec_vma_mm(vma), addr, pte, entry);
 	update_mmu_cache(vma, addr, pte); /* XXX: why not for insert_page? */
 
 out_unlock:
-	pte_unmap_unlock(pte, ptl);
+	__mm_pte_unmap_unlock_unchecked(pte, ptl);
 	return VM_FAULT_NOPAGE;
 }
 
@@ -3371,11 +4361,11 @@ vm_fault_t vmf_insert_pfn_prot(struct vm_area_struct *vma, unsigned long addr,
 	 * consistency in testing and feature parity among all, so we should
 	 * try to keep these invariants in place for everybody.
 	 */
-	BUG_ON(!(vma->vm_flags & (VM_PFNMAP|VM_MIXEDMAP)));
-	BUG_ON((vma->vm_flags & (VM_PFNMAP|VM_MIXEDMAP)) ==
+	__mm_bug_on(!(vma->vm_flags & (VM_PFNMAP|VM_MIXEDMAP)));
+	__mm_bug_on((vma->vm_flags & (VM_PFNMAP|VM_MIXEDMAP)) ==
 						(VM_PFNMAP|VM_MIXEDMAP));
-	BUG_ON((vma->vm_flags & VM_PFNMAP) && vma_is_cow_mapping(vma));
-	BUG_ON((vma->vm_flags & VM_MIXEDMAP) && pfn_valid(pfn));
+	__mm_bug_on((vma->vm_flags & VM_PFNMAP) && vma_is_cow_mapping(vma));
+	__mm_bug_on((vma->vm_flags & VM_MIXEDMAP) && pfn_valid(pfn));
 
 	if (unlikely(is_zero_pfn(pfn)))
 		return VM_FAULT_SIGBUS;
@@ -3465,7 +4455,7 @@ static vm_fault_t __vm_insert_mixed(struct vm_area_struct *vma,
 		 * regardless of whether the caller specified flags that
 		 * result in pfn_t_has_page() == false.
 		 */
-		page = pfn_to_page(pfn);
+		page = __mm_mem_pfn_to_page(pfn);
 		err = insert_page(vma, addr, page, pgprot, mkwrite);
 	} else {
 		return insert_pfn(vma, addr, pfn, pgprot, mkwrite);
@@ -3482,14 +4472,15 @@ static vm_fault_t __vm_insert_mixed(struct vm_area_struct *vma,
 vm_fault_t vmf_insert_page_mkwrite(struct vm_fault *vmf, struct page *page,
 			bool write)
 {
-	pgprot_t pgprot = vmf->vma->vm_page_prot;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pgprot_t pgprot = vma->vm_page_prot;
 	unsigned long addr = vmf->address;
 	int err;
 
-	if (addr < vmf->vma->vm_start || addr >= vmf->vma->vm_end)
+	if (addr < vma->vm_start || addr >= vma->vm_end)
 		return VM_FAULT_SIGBUS;
 
-	err = insert_page(vmf->vma, addr, page, pgprot, write);
+	err = insert_page(vma, addr, page, pgprot, write);
 	if (err == -ENOMEM)
 		return VM_FAULT_OOM;
 	if (err < 0 && err != -EBUSY)
@@ -3527,27 +4518,28 @@ static int remap_pte_range(struct mm_struct *mm, pmd_t *pmd,
 			unsigned long pfn, pgprot_t prot)
 {
 	pte_t *pte, *mapped_pte;
-	spinlock_t *__single ptl;
+	spinlock_t *_Unchecked __single ptl = NULL;
 	int err = 0;
 
-	if (pte_alloc(mm, pmd))
+	if (__mm_pte_alloc_unchecked(mm, pmd))
 		return -ENOMEM;
-	mapped_pte = pte_offset_map_lock(mm, pmd, addr, &ptl);
+	mapped_pte = __mm_pte_offset_map_lock_unchecked(mm, pmd, addr, &ptl);
 	if (!mapped_pte)
 		return -ENOMEM;
 	pte = __mm_forge_pte_bidi(mapped_pte, addr);
 	lazy_mmu_mode_enable();
 	do {
-		BUG_ON(!pte_none(ptep_get(pte)));
+		__mm_bug_on(!pte_none(ptep_get(pte)));
 		if (!pfn_modify_allowed(pfn, prot)) {
 			err = -EACCES;
 			break;
 		}
-		set_pte_at(mm, addr, pte, pte_mkspecial(pfn_pte(pfn, prot)));
+		__mm_set_pte_at_unchecked(mm, addr, pte,
+					  pte_mkspecial(pfn_pte(pfn, prot)));
 		pfn++;
 	} while (pte++, addr += PAGE_SIZE, addr != end);
 	lazy_mmu_mode_disable();
-	pte_unmap_unlock(mapped_pte, ptl);
+	__mm_pte_unmap_unlock_unchecked(mapped_pte, ptl);
 	return err;
 }
 
@@ -3646,7 +4638,7 @@ static int remap_pfn_range_internal(struct vm_area_struct *vma, unsigned long ad
 	pgd_t *pgd;
 	unsigned long next;
 	unsigned long end = addr + PAGE_ALIGN(size);
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __safec_vma_mm(vma);
 	int err;
 
 	if (WARN_ON_ONCE(!PAGE_ALIGNED(addr)))
@@ -3654,10 +4646,11 @@ static int remap_pfn_range_internal(struct vm_area_struct *vma, unsigned long ad
 
 	VM_WARN_ON_ONCE(!vma_test_all_mask(vma, VMA_REMAP_FLAGS));
 
-	BUG_ON(addr >= end);
+	__mm_bug_on(addr >= end);
 	pfn -= addr >> PAGE_SHIFT;
-	pgd = __mm_forge_pgd_bidi(pgd_offset(mm, addr), addr);
 	flush_cache_range(vma, addr, end);
+	mm = __safec_vma_mm(vma);
+	pgd = __mm_forge_pgd_bidi(pgd_offset(mm, addr), addr);
 	do {
 		next = pgd_addr_end(addr, end);
 		err = remap_p4d_range(mm, pgd, addr, next,
@@ -3691,18 +4684,46 @@ static int remap_pfn_range_notrack(struct vm_area_struct *vma, unsigned long add
 }
 
 #ifdef __HAVE_PFNMAP_TRACKING
-static inline struct pfnmap_track_ctx *pfnmap_track_ctx_alloc(unsigned long pfn,
-		unsigned long size, pgprot_t *prot)
+__unsafe static __always_inline struct pfnmap_track_ctx *_Owned __safec_nullable
+__mm_pfnmap_ctx_kmalloc(unsigned long pfn, unsigned long size)
 {
-	struct pfnmap_track_ctx *ctx;
+	struct pfnmap_track_ctx *_Owned __safec_nullable ctx = kmalloc_obj(*ctx);
 
-	if (pfnmap_track(pfn, size, prot))
-		return __mm_err_pfnmap_ctx(-EINVAL);
-
-	ctx = kmalloc_obj(*ctx);
 	if (unlikely(!ctx)) {
 		pfnmap_untrack(pfn, size);
-		return __mm_err_pfnmap_ctx(-ENOMEM);
+		return NULL;
+	}
+	return ctx;
+}
+
+static __always_inline bool
+__mm_vma_has_pfnmap_track_ctx(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->pfnmap_track_ctx != NULL; }
+}
+
+__unsafe static __always_inline void
+__mm_vma_set_pfnmap_track_ctx(struct vm_area_struct *vma,
+			      struct pfnmap_track_ctx *_Owned ctx)
+{
+	vma->pfnmap_track_ctx = ctx;
+}
+
+static inline struct pfnmap_track_ctx *_Owned __safec_nullable
+pfnmap_track_ctx_alloc(unsigned long pfn, unsigned long size,
+		       pgprot_t *prot, int *err)
+{
+	struct pfnmap_track_ctx *_Owned __safec_nullable ctx;
+
+	if (pfnmap_track(pfn, size, prot)) {
+		*err = -EINVAL;
+		return NULL;
+	}
+
+	ctx = __mm_pfnmap_ctx_kmalloc(pfn, size);
+	if (!ctx) {
+		*err = -ENOMEM;
+		return NULL;
 	}
 
 	ctx->pfn = pfn;
@@ -3713,16 +4734,22 @@ static inline struct pfnmap_track_ctx *pfnmap_track_ctx_alloc(unsigned long pfn,
 
 void pfnmap_track_ctx_release(struct kref *ref)
 {
-	struct pfnmap_track_ctx *ctx = container_of(ref, struct pfnmap_track_ctx, kref);
+	struct pfnmap_track_ctx *ctx = __mm_pfnmap_ctx_from_kref(ref);
 
 	pfnmap_untrack(ctx->pfn, ctx->size);
 	kfree(ctx);
 }
 
+__unsafe static __always_inline void
+__mm_pfnmap_ctx_put(struct pfnmap_track_ctx *_Owned ctx)
+{
+	kref_put(&ctx->kref, pfnmap_track_ctx_release);
+}
+
 static int remap_pfn_range_track(struct vm_area_struct *vma, unsigned long addr,
 		unsigned long pfn, unsigned long size, pgprot_t prot)
 {
-	struct pfnmap_track_ctx *ctx = NULL;
+	struct pfnmap_track_ctx *_Owned __safec_nullable ctx = NULL;
 	int err;
 
 	size = PAGE_ALIGN(size);
@@ -3737,11 +4764,11 @@ static int remap_pfn_range_track(struct vm_area_struct *vma, unsigned long addr,
 	 * in the pgprot for the pfn range.
 	 */
 	if (addr == vma->vm_start && addr + size == vma->vm_end) {
-		if (vma->pfnmap_track_ctx)
+		if (__mm_vma_has_pfnmap_track_ctx(vma))
 			return -EINVAL;
-		ctx = pfnmap_track_ctx_alloc(pfn, size, &prot);
-		if (IS_ERR(ctx))
-			return PTR_ERR(ctx);
+		ctx = pfnmap_track_ctx_alloc(pfn, size, &prot, &err);
+		if (!ctx)
+			return err;
 	} else if (pfnmap_setup_cachemode(pfn, size, &prot)) {
 		return -EINVAL;
 	}
@@ -3749,9 +4776,9 @@ static int remap_pfn_range_track(struct vm_area_struct *vma, unsigned long addr,
 	err = remap_pfn_range_notrack(vma, addr, pfn, size, prot);
 	if (ctx) {
 		if (err)
-			kref_put(&ctx->kref, pfnmap_track_ctx_release);
+			__mm_pfnmap_ctx_put(ctx);
 		else
-			vma->pfnmap_track_ctx = ctx;
+			__mm_vma_set_pfnmap_track_ctx(vma, ctx);
 	}
 	return err;
 }
@@ -3958,7 +4985,7 @@ static int apply_to_pte_range(struct mm_struct *mm, pmd_t *pmd,
 				     pgtbl_mod_mask *mask)
 {
 	pte_t *mapped_pte;
-	spinlock_t *__single ptl;
+	spinlock_t *_Unchecked __single ptl = NULL;
 	int err;
 
 	if (mm == &init_mm) {
@@ -3970,16 +4997,46 @@ static int apply_to_pte_range(struct mm_struct *mm, pmd_t *pmd,
 						   data, create, mask);
 	}
 
-	if (create && pte_alloc(mm, pmd))
+	if (create && __mm_pte_alloc_unchecked(mm, pmd))
 		return -ENOMEM;
-	mapped_pte = pte_offset_map_lock(mm, pmd, addr, &ptl);
+	mapped_pte = __mm_pte_offset_map_lock_unchecked(mm, pmd, addr, &ptl);
 	if (!mapped_pte)
 		return create ? -ENOMEM : -EINVAL;
 
 	err = __apply_to_pte_range_locked(mapped_pte, addr, end, fn, data,
 					  create, mask);
-	pte_unmap_unlock(mapped_pte, ptl);
+	__mm_pte_unmap_unlock_unchecked(mapped_pte, ptl);
 	return err;
+}
+
+static __always_inline pmd_t *__safec_nullable
+__mm_apply_get_pmd(pud_t *pud, struct mm_struct *_Unchecked mm,
+		   unsigned long addr, bool create, pgtbl_mod_mask *mask)
+{
+	__unsafe {
+		return create ? pmd_alloc_track(mm, pud, addr, mask)
+			      : pmd_offset(pud, addr);
+	}
+}
+
+static __always_inline pud_t *__safec_nullable
+__mm_apply_get_pud(p4d_t *p4d, struct mm_struct *_Unchecked mm,
+		   unsigned long addr, bool create, pgtbl_mod_mask *mask)
+{
+	__unsafe {
+		return create ? pud_alloc_track(mm, p4d, addr, mask)
+			      : pud_offset(p4d, addr);
+	}
+}
+
+static __always_inline p4d_t *__safec_nullable
+__mm_apply_get_p4d(pgd_t *pgd, struct mm_struct *_Unchecked mm,
+		   unsigned long addr, bool create, pgtbl_mod_mask *mask)
+{
+	__unsafe {
+		return create ? p4d_alloc_track(mm, pgd, addr, mask)
+			      : p4d_offset(pgd, addr);
+	}
 }
 
 static int apply_to_pmd_range(struct mm_struct *mm, pud_t *pud,
@@ -3987,20 +5044,17 @@ static int apply_to_pmd_range(struct mm_struct *mm, pud_t *pud,
 				     pte_fn_t fn, void *data, bool create,
 				     pgtbl_mod_mask *mask)
 {
+	pmd_t *__safec_nullable raw_pmd;
 	pmd_t *pmd;
 	unsigned long next;
 	int err = 0;
 
-	BUG_ON(pud_leaf(*pud));
+	__mm_bug_on(pud_leaf(*pud));
 
-	if (create) {
-		pmd = pmd_alloc_track(mm, pud, addr, mask);
-		if (!pmd)
-			return -ENOMEM;
-	} else {
-		pmd = pmd_offset(pud, addr);
-	}
-	pmd = __mm_forge_pmd_bidi(pmd, addr);
+	raw_pmd = __mm_apply_get_pmd(pud, mm, addr, create, mask);
+	if (!raw_pmd)
+		return -ENOMEM;
+	pmd = __mm_forge_pmd_bidi(raw_pmd, addr);
 	do {
 		next = pmd_addr_end(addr, end);
 		if (pmd_none(*pmd) && !create)
@@ -4026,18 +5080,15 @@ static int apply_to_pud_range(struct mm_struct *mm, p4d_t *p4d,
 				     pte_fn_t fn, void *data, bool create,
 				     pgtbl_mod_mask *mask)
 {
+	pud_t *__safec_nullable raw_pud;
 	pud_t *pud;
 	unsigned long next;
 	int err = 0;
 
-	if (create) {
-		pud = pud_alloc_track(mm, p4d, addr, mask);
-		if (!pud)
-			return -ENOMEM;
-	} else {
-		pud = pud_offset(p4d, addr);
-	}
-	pud = __mm_forge_pud_bidi(pud, addr);
+	raw_pud = __mm_apply_get_pud(p4d, mm, addr, create, mask);
+	if (!raw_pud)
+		return -ENOMEM;
+	pud = __mm_forge_pud_bidi(raw_pud, addr);
 	do {
 		next = pud_addr_end(addr, end);
 		if (pud_none(*pud) && !create)
@@ -4063,18 +5114,15 @@ static int apply_to_p4d_range(struct mm_struct *mm, pgd_t *pgd,
 				     pte_fn_t fn, void *data, bool create,
 				     pgtbl_mod_mask *mask)
 {
+	p4d_t *__safec_nullable raw_p4d;
 	p4d_t *p4d;
 	unsigned long next;
 	int err = 0;
 
-	if (create) {
-		p4d = p4d_alloc_track(mm, pgd, addr, mask);
-		if (!p4d)
-			return -ENOMEM;
-	} else {
-		p4d = p4d_offset(pgd, addr);
-	}
-	p4d = __mm_forge_p4d_bidi(p4d, addr);
+	raw_p4d = __mm_apply_get_p4d(pgd, mm, addr, create, mask);
+	if (!raw_p4d)
+		return -ENOMEM;
+	p4d = __mm_forge_p4d_bidi(raw_p4d, addr);
 	do {
 		next = p4d_addr_end(addr, end);
 		if (p4d_none(*p4d) && !create)
@@ -4169,19 +5217,19 @@ int apply_to_existing_page_range(struct mm_struct *mm, unsigned long addr,
 static inline int pte_unmap_same(struct vm_fault *vmf)
 {
 	int same = 1;
-	pte_t *__mm_single __safec_nullable pte = vmf->pte;
+	pte_t *__mm_single __safec_nullable pte = __mm_vmf_pte(vmf);
 
 	if (unlikely(!pte))
 		return same;
 #if defined(CONFIG_SMP) || defined(CONFIG_PREEMPTION)
 	if (sizeof(pte_t) > sizeof(unsigned long)) {
-		spin_lock(vmf->ptl);
+		spin_lock(__mm_vmf_ptl(vmf));
 		same = pte_same(ptep_get(pte), vmf->orig_pte);
-		spin_unlock(vmf->ptl);
+		spin_unlock(__mm_vmf_ptl(vmf));
 	}
 #endif
 	pte_unmap(pte);
-	vmf->pte = NULL;
+	__mm_vmf_set_pte(vmf, NULL);
 	return same;
 }
 
@@ -4198,10 +5246,10 @@ static inline int __wp_page_copy_user(struct page *dst,
 	int ret;
 	void *kaddr;
 	void __user *__mm_single uaddr;
-	struct vm_area_struct *vma = vmf->vma;
-	struct mm_struct *mm = vma->vm_mm;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	struct mm_struct *mm = __safec_vma_mm(vma);
 	unsigned long addr = vmf->address;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	pte_t *__mm_single __safec_nullable pte = NULL;
 
 	if (likely(src)) {
@@ -4217,7 +5265,7 @@ static inline int __wp_page_copy_user(struct page *dst,
 	 * __copy_from_user_inatomic() only works as expected for local faults.
 	 * Reject remote faults.
 	 */
-	if (unlikely(mm != current->mm))
+	if (unlikely(!__mm_is_current_mm(mm)))
 		return -EFAULT;
 
 	/*
@@ -4234,29 +5282,28 @@ static inline int __wp_page_copy_user(struct page *dst,
 	 * On architectures with software "accessed" bits, we would
 	 * take a double page fault, so mark it accessed here.
 	 */
-	vmf->pte = NULL;
+	__mm_vmf_set_pte(vmf, NULL);
 	if (!arch_has_hw_pte_young() && !pte_young(vmf->orig_pte)) {
 		pte_t entry;
 
-		pte = pte_offset_map_lock(mm, pmd, addr, &vmf->ptl);
-		vmf->pte = pte;
+		pte = __mm_vmf_pte_map_lock(vmf, mm, pmd, addr);
 		if (unlikely(!pte)) {
 			ret = -EAGAIN;
 			goto pte_unlock;
 		}
+		vma = __mm_vmf_vma(vmf);
 		if (unlikely(!pte_same(ptep_get(pte), vmf->orig_pte))) {
 			/*
 			 * Other thread has already handled the fault
 			 * and update local tlb only
 			 */
-			update_mmu_tlb(vma, addr, pte);
+			__mm_update_mmu_tlb(vma, addr, pte);
 			ret = -EAGAIN;
 			goto pte_unlock;
 		}
 
 		entry = pte_mkyoung(vmf->orig_pte);
-		if (ptep_set_access_flags(vma, addr, pte, entry, 0))
-			update_mmu_cache_range(vmf, vma, addr, pte, 1);
+		__mm_vmf_set_access_flags_and_update(vmf, addr, entry, 0);
 	}
 
 	/*
@@ -4266,19 +5313,20 @@ static inline int __wp_page_copy_user(struct page *dst,
 	 * zeroes.
 	 */
 	if (__copy_from_user_inatomic(kaddr, uaddr, PAGE_SIZE)) {
-		if (pte)
+		if (__mm_vmf_pte(vmf))
 			goto warn;
 
 		/* Re-validate under PTL if the page is still mapped */
-		pte = pte_offset_map_lock(mm, pmd, addr, &vmf->ptl);
-		vmf->pte = pte;
+		pte = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(__mm_vmf_vma(vmf)),
+					    pmd, addr);
 		if (unlikely(!pte)) {
 			ret = -EAGAIN;
 			goto pte_unlock;
 		}
+		vma = __mm_vmf_vma(vmf);
 		if (unlikely(!pte_same(ptep_get(pte), vmf->orig_pte))) {
 			/* The PTE changed under us, update local tlb */
-			update_mmu_tlb(vma, addr, pte);
+			__mm_update_mmu_tlb(vma, addr, pte);
 			ret = -EAGAIN;
 			goto pte_unlock;
 		}
@@ -4301,8 +5349,8 @@ warn:
 	ret = 0;
 
 pte_unlock:
-	if (pte)
-		pte_unmap_unlock(pte, vmf->ptl);
+	if (__mm_vmf_pte(vmf))
+		__mm_vmf_pte_unmap_unlock_self(vmf);
 	pagefault_enable();
 	kunmap_local(kaddr);
 	flush_dcache_page(dst);
@@ -4312,16 +5360,7 @@ pte_unlock:
 
 static gfp_t __get_fault_gfp_mask(struct vm_area_struct *vma)
 {
-	struct file *vm_file = vma->vm_file;
-
-	if (vm_file)
-		return mapping_gfp_mask(vm_file->f_mapping) | __GFP_FS | __GFP_IO;
-
-	/*
-	 * Special mappings (e.g. VDSO) do not have any file so fake
-	 * a default GFP_KERNEL for them.
-	 */
-	return GFP_KERNEL;
+	return __mm_vma_fault_gfp_mask(vma);
 }
 
 /*
@@ -4332,18 +5371,18 @@ static gfp_t __get_fault_gfp_mask(struct vm_area_struct *vma)
  */
 static vm_fault_t do_page_mkwrite(struct vm_fault *vmf, struct folio *folio)
 {
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	vm_fault_t ret;
 	unsigned int old_flags = vmf->flags;
 
 	vmf->flags = FAULT_FLAG_WRITE|FAULT_FLAG_MKWRITE;
 
-	if (vmf->vma->vm_file &&
-	    IS_SWAPFILE(vmf->vma->vm_file->f_mapping->host))
+	if (__mm_vma_vm_file_is_swapfile(vma))
 		return VM_FAULT_SIGBUS;
 
-	if (!vmf->vma->vm_ops || !vmf->vma->vm_ops->page_mkwrite)
+	if (!__mm_vma_has_page_mkwrite(vma))
 		return VM_FAULT_SIGBUS;
-	ret = vmf->vma->vm_ops->page_mkwrite(vmf);
+	ret = __mm_vma_call_page_mkwrite(vma, vmf);
 	/* Restore original flags so that caller is not surprised */
 	vmf->flags = old_flags;
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE)))
@@ -4367,11 +5406,11 @@ static vm_fault_t do_page_mkwrite(struct vm_fault *vmf, struct folio *folio)
  */
 static vm_fault_t fault_dirty_shared_page(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct address_space *__single __safec_nullable mapping;
-	struct folio *folio = page_folio(vmf->page);
+	struct folio *folio = page_folio(__mm_vmf_page(vmf));
 	bool dirtied;
-	bool page_mkwrite = vma->vm_ops && vma->vm_ops->page_mkwrite;
+	bool page_mkwrite = __mm_vma_has_page_mkwrite(vma);
 
 	dirtied = folio_mark_dirty(folio);
 	VM_BUG_ON_FOLIO(folio_test_anon(folio), folio);
@@ -4385,7 +5424,7 @@ static vm_fault_t fault_dirty_shared_page(struct vm_fault *vmf)
 	folio_unlock(folio);
 
 	if (!page_mkwrite) {
-		struct file *__safec_nullable file = vma->vm_file;
+		struct file *__safec_nullable file = __mm_vma_vm_file(vma);
 
 		if (file)
 			file_update_time(file);
@@ -4426,8 +5465,8 @@ static inline void wp_page_reuse(struct vm_fault *vmf,
 				 struct folio *__safec_nullable folio)
 	__releases(vmf->ptl)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	pte_t *__mm_single __safec_nullable pte = vmf->pte;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pte_t *__mm_single __safec_nullable pte = __mm_vmf_pte(vmf);
 	pte_t entry;
 
 	if (unlikely(!pte)) {
@@ -4440,7 +5479,7 @@ static inline void wp_page_reuse(struct vm_fault *vmf,
 
 	if (folio) {
 		VM_BUG_ON(folio_test_anon(folio) &&
-			  !PageAnonExclusive(vmf->page));
+			  !PageAnonExclusive(__mm_vmf_page(vmf)));
 		/*
 		 * Clear the folio's cpupid information as the existing
 		 * information potentially belongs to a now completely
@@ -4450,11 +5489,16 @@ static inline void wp_page_reuse(struct vm_fault *vmf,
 	}
 
 	flush_cache_page(vma, vmf->address, pte_pfn(vmf->orig_pte));
+	vma = __mm_vmf_vma(vmf);
+	pte = __mm_vmf_pte(vmf);
+	if (unlikely(!pte)) {
+		WARN_ON_ONCE(1);
+		return;
+	}
 	entry = pte_mkyoung(vmf->orig_pte);
 	entry = maybe_mkwrite(pte_mkdirty(entry), vma);
-	if (ptep_set_access_flags(vma, vmf->address, pte, entry, 1))
-		update_mmu_cache_range(vmf, vma, vmf->address, pte, 1);
-	pte_unmap_unlock(pte, vmf->ptl);
+	__mm_vmf_set_access_flags_and_update(vmf, vmf->address, entry, 1);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 	count_vm_event(PGREUSE);
 }
 
@@ -4463,11 +5507,11 @@ static inline void wp_page_reuse(struct vm_fault *vmf,
  * vm_ops that have a ->map_pages have been audited and don't need
  * the mmap_lock to be held.
  */
-static inline vm_fault_t vmf_can_call_fault(const struct vm_fault *vmf)
+static inline vm_fault_t vmf_can_call_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 
-	if ((vma->vm_ops && vma->vm_ops->map_pages) ||
+	if (__mm_vma_has_map_pages(vma) ||
 	    !(vmf->flags & FAULT_FLAG_VMA_LOCK))
 		return 0;
 	vma_end_read(vma);
@@ -4491,19 +5535,19 @@ static inline vm_fault_t vmf_can_call_fault(const struct vm_fault *vmf)
  */
 vm_fault_t __vmf_anon_prepare(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	vm_fault_t ret = 0;
 
 	if (likely(vma_has_anon_rmap(vma)))
 		return 0;
 	if (vmf->flags & FAULT_FLAG_VMA_LOCK) {
-		if (!mmap_read_trylock(vma->vm_mm))
+		if (!mmap_read_trylock(__safec_vma_mm(vma)))
 			return VM_FAULT_RETRY;
 	}
 	if (__anon_vma_prepare(vma))
 		ret = VM_FAULT_OOM;
 	if (vmf->flags & FAULT_FLAG_VMA_LOCK)
-		mmap_read_unlock(vma->vm_mm);
+		mmap_read_unlock(__safec_vma_mm(vma));
 	return ret;
 }
 
@@ -4524,16 +5568,92 @@ vm_fault_t __vmf_anon_prepare(struct vm_fault *vmf)
  *   held to the old page, as well as updating the rmap.
  * - In any case, unlock the PTL and drop the reference we took to the old page.
  */
+__unsafe static __always_inline int
+__mm_wp_copy_user_folio(struct folio *_Unchecked dst_folio,
+			struct page *_Unchecked __safec_nullable src,
+			struct vm_fault *vmf)
+{
+	return __wp_page_copy_user(folio_page(dst_folio, 0), src, vmf);
+}
+
+__unsafe static __always_inline void
+__mm_kmsan_copy_folio_meta(struct folio *_Unchecked dst_folio,
+			   struct page *_Unchecked __safec_nullable src)
+{
+	kmsan_copy_page_meta(folio_page(dst_folio, 0), src);
+}
+
+__unsafe static __always_inline void
+__mm_vmf_replace_anon_pte(struct vm_fault *vmf,
+			  struct folio *_Unchecked new_folio, pte_t entry)
+{
+	struct vm_area_struct *vma = vmf->vma;
+	pte_t *pte = vmf->pte;
+
+	ptep_clear_flush(vma, vmf->address, pte);
+	folio_add_new_anon_rmap(new_folio, vma, vmf->address, RMAP_EXCLUSIVE);
+	folio_add_lru_vma(new_folio, vma);
+	set_pte_at(vma->vm_mm, vmf->address, pte, entry);
+	update_mmu_cache_range(vmf, vma, vmf->address, pte, 1);
+}
+
+__unsafe static __always_inline int
+__mm_check_stable_address_space_const(const struct vm_area_struct *vma)
+{
+	return check_stable_address_space(
+		((struct vm_area_struct *)vma)->vm_mm);
+}
+
+__unsafe static __always_inline bool
+__mm_userfaultfd_missing_const(const struct vm_area_struct *vma)
+{
+	return userfaultfd_missing((struct vm_area_struct *)vma);
+}
+
+__unsafe static __always_inline void
+__mm_count_memcg_pgmajfault(const struct vm_area_struct *vma)
+{
+	count_memcg_event_mm(((struct vm_area_struct *)vma)->vm_mm, PGMAJFAULT);
+}
+
+static __always_inline vm_fault_t
+__mm_folio_lock_or_retry(struct folio *_Unchecked folio, struct vm_fault *vmf)
+{
+	__unsafe { return folio_lock_or_retry(folio, vmf); }
+}
+
+static __always_inline struct folio *
+__mm_ksm_might_need_to_copy(struct folio *folio, struct page *_Unchecked page,
+			    struct vm_area_struct *_Unchecked vma,
+			    unsigned long addr)
+{
+	__unsafe { return ksm_might_need_to_copy(folio, page, vma, addr); }
+}
+
+static __always_inline void
+__mm_arch_swap_restore(swp_entry_t entry, struct folio *_Unchecked folio)
+{
+	__unsafe { arch_swap_restore(folio_swap(entry, folio), folio); }
+}
+
+static __always_inline void
+__mm_arch_do_swap_page_nr(struct mm_struct *_Unchecked mm,
+			  struct vm_area_struct *_Unchecked vma,
+			  unsigned long addr, pte_t oldpte, pte_t pte, int nr)
+{
+	__unsafe { arch_do_swap_page_nr(mm, vma, addr, oldpte, pte, nr); }
+}
+
 static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 {
 	const bool unshare = vmf->flags & FAULT_FLAG_UNSHARE;
-	struct vm_area_struct *vma = vmf->vma;
-	struct mm_struct *mm = vma->vm_mm;
-	struct page *__mm_single __safec_nullable src_page = vmf->page;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	struct mm_struct *mm;
+	struct page *__mm_single __safec_nullable src_page = __mm_vmf_page(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 #ifdef __SAFE_C__
 	struct folio *__single __safec_nullable old_folio = 0;
-	struct folio *__single __safec_nullable new_folio = 0;
+	struct folio *_Unchecked __single __safec_nullable new_folio = 0;
 #else
 	struct folio *old_folio = NULL;
 	struct folio *new_folio = NULL;
@@ -4549,12 +5669,12 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 
 	delayacct_wpcopy_start();
 
-	if (src_page)
-		old_folio = page_folio(src_page);
 	ret = vmf_anon_prepare(vmf);
 	if (unlikely(ret))
 		goto out;
 
+	vma = __mm_vmf_vma(vmf);
+	mm = __safec_vma_mm(vma);
 	pfn_is_zero = is_zero_pfn(pte_pfn(vmf->orig_pte));
 	new_folio = folio_prealloc(mm, vma, vmf->address, pfn_is_zero);
 	if (!new_folio)
@@ -4563,8 +5683,8 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 	if (!pfn_is_zero) {
 		int err;
 
-		err = __wp_page_copy_user(__mm_folio_page_0(new_folio),
-					  vmf->page, vmf);
+		err = __mm_wp_copy_user_folio(new_folio, __mm_vmf_page(vmf),
+					      vmf);
 		if (err) {
 			/*
 			 * COW failed, if the fault was solved by other,
@@ -4573,20 +5693,27 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 			 * from the second attempt.
 			 * The -EHWPOISON case will not be retried.
 			 */
-			folio_put(new_folio);
-			if (old_folio)
-				folio_put(old_folio);
+			__mm_folio_put_unchecked(new_folio);
+			src_page = __mm_vmf_page(vmf);
+			if (src_page)
+				folio_put(page_folio(src_page));
 
 			delayacct_wpcopy_end();
 			if (err == -EFAULT)
 				return VM_FAULT_SIGBUS;
 			return err == -EHWPOISON ? VM_FAULT_HWPOISON : 0;
 		}
-		kmsan_copy_page_meta(__mm_folio_page_0(new_folio), vmf->page);
+		__mm_kmsan_copy_folio_meta(new_folio, __mm_vmf_page(vmf));
 	}
 
-	__folio_mark_uptodate(new_folio);
+	__mm_folio_mark_uptodate_unchecked(new_folio);
 
+	vma = __mm_vmf_vma(vmf);
+	mm = __safec_vma_mm(vma);
+	pmd = __mm_vmf_pmd(vmf);
+	if (unlikely(!pmd))
+		goto out;
+	src_page = __mm_vmf_page(vmf);
 	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, mm,
 				vmf->address & PAGE_MASK,
 				(vmf->address & PAGE_MASK) + PAGE_SIZE);
@@ -4597,24 +5724,29 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 	 */
 	{
 		pte_t *__mm_single __safec_nullable raw_pte =
-			pte_offset_map_lock(mm, pmd, vmf->address, &vmf->ptl);
+			__mm_vmf_pte_map_lock(vmf, mm, pmd, vmf->address);
 
-		vmf->pte = raw_pte;
 		if (likely(raw_pte)) {
 			pte_t *__mm_single pte = raw_pte;
 
+			vma = __mm_vmf_vma(vmf);
+			mm = __safec_vma_mm(vma);
 			if (likely(pte_same(ptep_get(pte), vmf->orig_pte))) {
+				src_page = __mm_vmf_page(vmf);
+				old_folio = src_page ? page_folio(src_page) : NULL;
 				if (old_folio) {
 					if (!folio_test_anon(old_folio)) {
 						dec_mm_counter(mm, mm_counter_file(old_folio));
 						inc_mm_counter(mm, MM_ANONPAGES);
 					}
 				} else {
-					ksm_might_unmap_zero_page(mm, vmf->orig_pte);
+					__mm_ksm_might_unmap_zero_page(mm,
+									vmf->orig_pte);
 					inc_mm_counter(mm, MM_ANONPAGES);
 				}
 				flush_cache_page(vma, vmf->address, pte_pfn(vmf->orig_pte));
-				entry = folio_mk_pte(new_folio, vma->vm_page_prot);
+				entry = __mm_folio_mk_pte_unchecked(new_folio,
+								    vma->vm_page_prot);
 				entry = pte_sw_mkyoung(entry);
 				if (unlikely(unshare)) {
 					entry = pte_mkdirty(entry);
@@ -4638,56 +5770,31 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 				 * that left a window where the new PTE could be loaded into
 				 * some TLBs while the old PTE remains in others.
 				 */
-				ptep_clear_flush(vma, vmf->address, pte);
-				folio_add_new_anon_rmap(new_folio, vma, vmf->address, RMAP_EXCLUSIVE);
-				folio_add_lru_vma(new_folio, vma);
-				BUG_ON(unshare && pte_write(entry));
-				set_pte_at(mm, vmf->address, pte, entry);
-				update_mmu_cache_range(vmf, vma, vmf->address, pte, 1);
-				if (old_folio && src_page) {
-					/*
-					 * Only after switching the pte to the new page may
-					 * we remove the mapcount here. Otherwise another
-					 * process may come and find the rmap count decremented
-					 * before the pte is switched to the new page, and
-					 * "reuse" the old page writing into it while our pte
-					 * here still points into it and can be read by other
-					 * threads.
-					 *
-					 * The critical issue is to order this
-					 * folio_remove_rmap_pte() with the ptp_clear_flush
-					 * above. Those stores are ordered by (if nothing else,)
-					 * the barrier present in the atomic_add_negative
-					 * in folio_remove_rmap_pte();
-					 *
-					 * Then the TLB flush in ptep_clear_flush ensures that
-					 * no process can access the old page before the
-					 * decremented mapcount is visible. And the old page
-					 * cannot be reused until after the decremented
-					 * mapcount is visible. So transitively, TLBs to
-					 * old page will be flushed before it can be reused.
-					 */
-					folio_remove_rmap_pte(old_folio, src_page, vma);
-				}
+				__mm_bug_on(unshare && pte_write(entry));
+				__mm_vmf_replace_anon_pte(vmf, new_folio, entry);
+				__mm_vmf_remove_old_rmap_pte(vmf);
 
 				/* Free the old page.. */
-				new_folio = old_folio;
 				page_copied = 1;
-				pte_unmap_unlock(pte, vmf->ptl);
+				__mm_vmf_pte_unmap_unlock_self(vmf);
 			} else {
-				update_mmu_tlb(vma, vmf->address, pte);
-				pte_unmap_unlock(pte, vmf->ptl);
+				__mm_update_mmu_tlb(vma, vmf->address, pte);
+				__mm_vmf_pte_unmap_unlock_self(vmf);
 			}
 		}
 	}
 
 	mmu_notifier_invalidate_range_end(&range);
 
-	if (new_folio)
-		folio_put(new_folio);
+	if (!page_copied && new_folio)
+		__mm_folio_put_unchecked(new_folio);
+	src_page = __mm_vmf_page(vmf);
+	old_folio = src_page ? page_folio(src_page) : NULL;
 	if (old_folio) {
-		if (page_copied)
+		if (page_copied) {
+			folio_put(old_folio);
 			free_swap_cache(old_folio);
+		}
 		folio_put(old_folio);
 	}
 
@@ -4696,6 +5803,8 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 oom:
 	ret = VM_FAULT_OOM;
 out:
+	src_page = __mm_vmf_page(vmf);
+	old_folio = src_page ? page_folio(src_page) : NULL;
 	if (old_folio)
 		folio_put(old_folio);
 
@@ -4723,22 +5832,25 @@ out:
 static vm_fault_t finish_mkwrite_fault(struct vm_fault *vmf,
 				       struct folio *__safec_nullable folio)
 {
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
+	pte_t *__mm_single __safec_nullable pte;
 
-	WARN_ON_ONCE(!(vmf->vma->vm_flags & VM_SHARED));
+	WARN_ON_ONCE(!(vma->vm_flags & VM_SHARED));
 	if (unlikely(!pmd))
 		return VM_FAULT_NOPAGE;
-	vmf->pte = pte_offset_map_lock(vmf->vma->vm_mm, pmd, vmf->address,
-				       &vmf->ptl);
-	if (!vmf->pte)
+	pte = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+				    vmf->address);
+	if (!pte)
 		return VM_FAULT_NOPAGE;
+	vma = __mm_vmf_vma(vmf);
 	/*
 	 * We might have raced with another page fault while we released the
 	 * pte_offset_map_lock.
 	 */
-	if (!pte_same(ptep_get(vmf->pte), vmf->orig_pte)) {
-		update_mmu_tlb(vmf->vma, vmf->address, vmf->pte);
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
+	if (!pte_same(ptep_get(pte), vmf->orig_pte)) {
+		__mm_update_mmu_tlb(vma, vmf->address, pte);
+		__mm_vmf_pte_unmap_unlock_self(vmf);
 		return VM_FAULT_NOPAGE;
 	}
 	wp_page_reuse(vmf, folio);
@@ -4751,20 +5863,20 @@ static vm_fault_t finish_mkwrite_fault(struct vm_fault *vmf,
  */
 static vm_fault_t wp_pfn_shared(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 
-	if (vma->vm_ops && vma->vm_ops->pfn_mkwrite) {
-		pte_t *__mm_single __safec_nullable pte = vmf->pte;
+	if (__mm_vma_has_pfn_mkwrite(vma)) {
+		pte_t *__mm_single __safec_nullable pte = __mm_vmf_pte(vmf);
 		vm_fault_t ret;
 
 		if (pte)
-			pte_unmap_unlock(pte, vmf->ptl);
+			__mm_vmf_pte_unmap_unlock(vmf, pte);
 		ret = vmf_can_call_fault(vmf);
 		if (ret)
 			return ret;
 
 		vmf->flags |= FAULT_FLAG_MKWRITE;
-		ret = vma->vm_ops->pfn_mkwrite(vmf);
+		ret = __mm_vma_call_pfn_mkwrite(__mm_vmf_vma(vmf), vmf);
 		if (ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE))
 			return ret;
 		return finish_mkwrite_fault(vmf, NULL);
@@ -4776,17 +5888,17 @@ static vm_fault_t wp_pfn_shared(struct vm_fault *vmf)
 static vm_fault_t wp_page_shared(struct vm_fault *vmf, struct folio *folio)
 	__releases(vmf->ptl)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	vm_fault_t ret = 0;
 
 	folio_get(folio);
 
-	if (vma->vm_ops && vma->vm_ops->page_mkwrite) {
-		pte_t *__mm_single __safec_nullable pte = vmf->pte;
+	if (__mm_vma_has_page_mkwrite(vma)) {
+		pte_t *__mm_single __safec_nullable pte = __mm_vmf_pte(vmf);
 		vm_fault_t tmp;
 
 		if (pte)
-			pte_unmap_unlock(pte, vmf->ptl);
+			__mm_vmf_pte_unmap_unlock(vmf, pte);
 		tmp = vmf_can_call_fault(vmf);
 		if (tmp) {
 			folio_put(folio);
@@ -4868,8 +5980,8 @@ static bool __wp_can_reuse_large_anon_folio(struct folio *folio,
 
 	VM_WARN_ON_ONCE_FOLIO(folio_large_mapcount(folio) > folio_nr_pages(folio), folio);
 	VM_WARN_ON_ONCE_FOLIO(folio_entire_mapcount(folio), folio);
-	VM_WARN_ON_ONCE(folio_mm_id(folio, 0) != vma->vm_mm->mm_id &&
-			folio_mm_id(folio, 1) != vma->vm_mm->mm_id);
+	VM_WARN_ON_ONCE(folio_mm_id(folio, 0) != __safec_vma_mm(vma)->mm_id &&
+			folio_mm_id(folio, 1) != __safec_vma_mm(vma)->mm_id);
 
 	/*
 	 * Do we need the folio lock? Likely not. If there would have been
@@ -4960,9 +6072,9 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 	__releases(vmf->ptl)
 {
 	const bool unshare = vmf->flags & FAULT_FLAG_UNSHARE;
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct folio *folio = NULL;
-	pte_t *__mm_single __safec_nullable ptep = vmf->pte;
+	pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
 	struct page *__mm_single __safec_nullable page;
 	pte_t pte;
 
@@ -4970,9 +6082,11 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		return VM_FAULT_SIGBUS;
 
 	if (likely(!unshare)) {
-		if (userfaultfd_pte_wp(vma, ptep_get(ptep))) {
+		pte_t orig_ptent = ptep_get(ptep);
+
+		if (userfaultfd_pte_wp(vma, orig_ptent)) {
 			if (!userfaultfd_wp_async(vma)) {
-				pte_unmap_unlock(ptep, vmf->ptl);
+				__mm_vmf_pte_unmap_unlock_self(vmf);
 				return handle_userfault(vmf, VM_UFFD_WP);
 			}
 
@@ -4981,9 +6095,13 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 			 * etc.) because we're only removing the uffd-wp bit,
 			 * which is completely invisible to the user.
 			 */
-			pte = pte_clear_uffd(ptep_get(ptep));
+			pte = pte_clear_uffd(orig_ptent);
+			ptep = __mm_vmf_pte(vmf);
+			if (unlikely(!ptep))
+				return VM_FAULT_SIGBUS;
 
-			set_pte_at(vma->vm_mm, vmf->address, ptep, pte);
+			__mm_set_pte_at_unchecked(__safec_vma_mm(__mm_vmf_vma(vmf)),
+						  vmf->address, ptep, pte);
 			/*
 			 * Update this to be prepared for following up CoW
 			 * handling
@@ -4995,13 +6113,13 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		 * Userfaultfd write-protect can defer flushes. Ensure the TLB
 		 * is flushed in this case before copying.
 		 */
-		if (unlikely(userfaultfd_wp(vmf->vma) &&
-			     mm_tlb_flush_pending(vmf->vma->vm_mm)))
-			flush_tlb_page(vmf->vma, vmf->address);
+		if (unlikely(userfaultfd_wp(vma) &&
+			     mm_tlb_flush_pending(__safec_vma_mm(vma))))
+			flush_tlb_page(vma, vmf->address);
 	}
 
 	page = vm_normal_page(vma, vmf->address, vmf->orig_pte);
-	vmf->page = page;
+	__mm_vmf_set_page(vmf, page);
 
 	if (page)
 		folio = page_folio(page);
@@ -5019,11 +6137,11 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		 * Just mark the pages writable and/or call ops->pfn_mkwrite.
 		 */
 		if (!page || is_fsdax_page(page)) {
-			vmf->page = NULL;
+			__mm_vmf_set_page(vmf, NULL);
 			return wp_pfn_shared(vmf);
 		}
 		if (unlikely(!folio)) {
-			vmf->page = NULL;
+			__mm_vmf_set_page(vmf, NULL);
 			return wp_pfn_shared(vmf);
 		}
 		return wp_page_shared(vmf, folio);
@@ -5037,11 +6155,12 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 	 * the page without further checks.
 	 */
 	if (page && folio && folio_test_anon(folio) &&
-	    (PageAnonExclusive(page) || wp_can_reuse_anon_folio(folio, vma))) {
+	    (PageAnonExclusive(page) ||
+	     __mm_wp_can_reuse_anon_folio(folio, vma))) {
 		if (!PageAnonExclusive(page))
 			SetPageAnonExclusive(page);
 		if (unlikely(unshare)) {
-			pte_unmap_unlock(ptep, vmf->ptl);
+			__mm_vmf_pte_unmap_unlock_self(vmf);
 			return 0;
 		}
 		wp_page_reuse(vmf, folio);
@@ -5053,7 +6172,7 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 	if (folio)
 		folio_get(folio);
 
-	pte_unmap_unlock(ptep, vmf->ptl);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 #ifdef CONFIG_KSM
 	if (folio && folio_test_ksm(folio))
 		count_vm_event(COW_KSM);
@@ -5077,7 +6196,7 @@ static inline void unmap_mapping_range_tree(struct address_space *mapping,
 		const unsigned long start = vma->vm_start + offset_bytes;
 		const unsigned long size = (end_idx - start_idx) << PAGE_SHIFT;
 
-		tlb_gather_mmu(&tlb, vma->vm_mm);
+		tlb_gather_mmu(&tlb, __safec_vma_mm(vma));
 		zap_vma_range_batched(&tlb, vma, start, size, details);
 		tlb_finish_mmu(&tlb);
 	}
@@ -5109,14 +6228,14 @@ void unmap_mapping_folio(struct folio *folio)
 	last_index = folio_next_index(folio) - 1;
 
 	details.skip_cows = true;
-	details.single_folio = folio;
+	__mm_zap_details_set_folio(&details, folio);
 	details.zap_flags = ZAP_FLAG_DROP_MARKER;
 
-	i_mmap_lock_read(mapping);
-	if (unlikely(mapping_mapped(mapping)))
+	__mm_i_mmap_lock_read(mapping);
+	if (unlikely(__mm_mapping_mapped(mapping)))
 		unmap_mapping_range_tree(mapping, first_index,
 					 last_index, &details);
-	i_mmap_unlock_read(mapping);
+	__mm_i_mmap_unlock_read(mapping);
 }
 
 /**
@@ -5142,11 +6261,11 @@ void unmap_mapping_pages(struct address_space *mapping, pgoff_t start,
 	if (last_index < first_index)
 		last_index = ULONG_MAX;
 
-	i_mmap_lock_read(mapping);
-	if (unlikely(mapping_mapped(mapping)))
+	__mm_i_mmap_lock_read(mapping);
+	if (unlikely(__mm_mapping_mapped(mapping)))
 		unmap_mapping_range_tree(mapping, first_index,
 					 last_index, &details);
-	i_mmap_unlock_read(mapping);
+	__mm_i_mmap_unlock_read(mapping);
 }
 EXPORT_SYMBOL_GPL(unmap_mapping_pages);
 
@@ -5190,12 +6309,12 @@ EXPORT_SYMBOL(unmap_mapping_range);
  */
 static vm_fault_t remove_device_exclusive_entry(struct vm_fault *vmf)
 {
-	struct page *__mm_single __safec_nullable raw_page = vmf->page;
-	pmd_t *__mm_single __safec_nullable raw_pmd = vmf->pmd;
+	struct page *__mm_single __safec_nullable raw_page = __mm_vmf_page(vmf);
+	pmd_t *__mm_single __safec_nullable raw_pmd = __mm_vmf_pmd(vmf);
 	struct page *__mm_single page;
 	pmd_t *__mm_single pmd;
 	struct folio *folio;
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct mmu_notifier_range range;
 	pte_t *__mm_single __safec_nullable raw_ptep;
 	vm_fault_t ret;
@@ -5226,20 +6345,20 @@ static vm_fault_t remove_device_exclusive_entry(struct vm_fault *vmf)
 		return ret;
 	}
 	mmu_notifier_range_init_owner(&range, MMU_NOTIFY_CLEAR, 0,
-				vma->vm_mm, vmf->address & PAGE_MASK,
+				__safec_vma_mm(vma), vmf->address & PAGE_MASK,
 				(vmf->address & PAGE_MASK) + PAGE_SIZE, NULL);
 	mmu_notifier_invalidate_range_start(&range);
 
-	raw_ptep = pte_offset_map_lock(vma->vm_mm, pmd, vmf->address,
-				&vmf->ptl);
-	vmf->pte = raw_ptep;
+	raw_ptep = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+					 vmf->address);
 	if (raw_ptep) {
 		pte_t *__mm_single ptep = raw_ptep;
 
 		if (likely(pte_same(ptep_get(ptep), vmf->orig_pte)))
-			restore_exclusive_pte(vma, folio, page, vmf->address,
-					      ptep, vmf->orig_pte);
-		pte_unmap_unlock(ptep, vmf->ptl);
+			__mm_restore_exclusive_pte(vma, folio, page,
+						   vmf->address, ptep,
+						   vmf->orig_pte);
+		__mm_vmf_pte_unmap_unlock(vmf, ptep);
 	}
 	folio_unlock(folio);
 	folio_put(folio);
@@ -5282,13 +6401,15 @@ static inline bool should_try_to_free_swap(struct swap_info_struct *si,
 
 static vm_fault_t pte_marker_clear(struct vm_fault *vmf)
 {
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
+	pte_t *__mm_single __safec_nullable pte;
 
 	if (unlikely(!pmd))
 		return 0;
-	vmf->pte = pte_offset_map_lock(vmf->vma->vm_mm, pmd,
-				       vmf->address, &vmf->ptl);
-	if (!vmf->pte)
+	pte = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+				    vmf->address);
+	if (!pte)
 		return 0;
 	/*
 	 * Be careful so that we will only recover a special uffd-wp pte into a
@@ -5298,15 +6419,16 @@ static vm_fault_t pte_marker_clear(struct vm_fault *vmf)
 	 * quickly from a PTE_MARKER_UFFD_WP into PTE_MARKER_POISONED.
 	 * So pte_is_marker() check is not enough to safely drop the pte.
 	 */
-	if (pte_same(vmf->orig_pte, ptep_get(vmf->pte)))
-		pte_clear(vmf->vma->vm_mm, vmf->address, vmf->pte);
-	pte_unmap_unlock(vmf->pte, vmf->ptl);
+	if (pte_same(vmf->orig_pte, ptep_get(pte)))
+		__mm_pte_clear_unchecked(__safec_vma_mm(__mm_vmf_vma(vmf)),
+					 vmf->address, pte);
+	__mm_vmf_pte_unmap_unlock(vmf, pte);
 	return 0;
 }
 
 static vm_fault_t do_pte_missing(struct vm_fault *vmf)
 {
-	if (vma_is_anonymous(vmf->vma))
+	if (vma_is_anonymous(__mm_vmf_vma(vmf)))
 		return do_anonymous_page(vmf);
 	else
 		return do_fault(vmf);
@@ -5322,7 +6444,7 @@ static vm_fault_t pte_marker_handle_uffd_wp(struct vm_fault *vmf)
 	 * Just in case there're leftover special ptes even after the region
 	 * got unregistered - we can simply clear them.
 	 */
-	if (unlikely(!userfaultfd_wp(vmf->vma)))
+	if (unlikely(!userfaultfd_wp(__mm_vmf_vma(vmf))))
 		return pte_marker_clear(vmf);
 
 	return do_pte_missing(vmf);
@@ -5513,9 +6635,104 @@ static void folio_pte_range(const struct folio *folio,
  * When returning, the lock may have been released in the same cases
  * as done by filemap_fault().
  */
+__unsafe static __always_inline void
+__mm_folio_pte_range_unchecked(struct folio *_Unchecked folio,
+			       const struct vm_area_struct *vma,
+			       unsigned long addr, unsigned long idx,
+			       unsigned long *start, unsigned long *end)
+{
+	folio_pte_range(folio, (struct vm_area_struct *)vma, addr, idx, start,
+			end);
+}
+
+__unsafe static __always_inline pte_t
+__mm_pte_mkwrite_const(pte_t pte, const struct vm_area_struct *vma)
+{
+	return pte_mkwrite(pte, (struct vm_area_struct *)vma);
+}
+
+__unsafe static __always_inline bool
+__mm_pte_needs_soft_dirty_wp_const(const struct vm_area_struct *vma, pte_t pte)
+{
+	return pte_needs_soft_dirty_wp((struct vm_area_struct *)vma, pte);
+}
+
+__unsafe static __always_inline bool
+__mm_userfaultfd_pte_wp_const(const struct vm_area_struct *vma, pte_t pte)
+{
+	return userfaultfd_pte_wp((struct vm_area_struct *)vma, pte);
+}
+
+__unsafe static __always_inline bool
+__mm_userfaultfd_rwp_const(const struct vm_area_struct *vma)
+{
+	return userfaultfd_rwp((struct vm_area_struct *)vma);
+}
+
+__unsafe static __always_inline void
+__mm_flush_icache_pages_const(const struct vm_area_struct *vma,
+			      struct page *_Unchecked page,
+			      unsigned int nr)
+{
+	flush_icache_pages((struct vm_area_struct *)vma, page, nr);
+}
+
+static __always_inline void
+__mm_folio_add_new_anon_rmap(struct folio *folio,
+			     struct vm_area_struct *_Unchecked vma,
+			     unsigned long address, rmap_t flags)
+{
+	__unsafe { folio_add_new_anon_rmap(folio, vma, address, flags); }
+}
+
+static __always_inline void
+__mm_folio_add_lru_vma(struct folio *folio,
+		       struct vm_area_struct *_Unchecked vma)
+{
+	__unsafe { folio_add_lru_vma(folio, vma); }
+}
+
+static __always_inline void
+__mm_folio_add_anon_rmap_ptes(struct folio *folio,
+			      struct page *_Unchecked page, int nr_pages,
+			      struct vm_area_struct *_Unchecked vma,
+			      unsigned long address, rmap_t flags)
+{
+	__unsafe {
+		folio_add_anon_rmap_ptes(folio, page, nr_pages, vma, address,
+					 flags);
+	}
+}
+
+static __always_inline void
+__mm_folio_put_swap_file(struct folio *folio, swp_entry_t entry)
+{
+	__unsafe {
+		folio_put_swap(folio, folio_file_page(folio, swp_offset(entry)));
+	}
+}
+
+static __always_inline void
+__mm_folio_put_swap_page(struct folio *folio,
+			 struct page *_Unchecked __safec_nullable page)
+{
+	__unsafe { folio_put_swap(folio, page); }
+}
+
+__unsafe static __always_inline bool
+__mm_should_try_to_free_swap(struct swap_info_struct *_Unchecked si,
+			     struct folio *_Unchecked folio,
+			     const struct vm_area_struct *vma, bool exclusive,
+			     unsigned int flags)
+{
+	return should_try_to_free_swap(si, folio,
+				       (struct vm_area_struct *)vma, exclusive,
+				       flags);
+}
+
 vm_fault_t do_swap_page(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct folio *swapcache = NULL, *folio;
 	struct page *page;
 	struct swap_info_struct *si = NULL;
@@ -5528,7 +6745,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 	int nr_pages;
 	unsigned long page_idx;
 	unsigned long address;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	pte_t *__mm_single ptep;
 
 	if (!pte_unmap_same(vmf))
@@ -5541,10 +6758,10 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 	entry = softleaf_from_pte(vmf->orig_pte);
 	if (unlikely(!softleaf_is_swap(entry))) {
 		if (softleaf_is_migration(entry)) {
-			migration_entry_wait(vma->vm_mm, pmd,
-					     vmf->address);
+			__mm_migration_entry_wait(__safec_vma_mm(vma), pmd,
+						  vmf->address);
 		} else if (softleaf_is_device_exclusive(entry)) {
-			vmf->page = softleaf_to_page(entry);
+			__mm_vmf_set_page(vmf, softleaf_to_page(entry));
 			ret = remove_device_exclusive_entry(vmf);
 		} else if (softleaf_is_device_private(entry)) {
 			struct page *__mm_single devpage;
@@ -5562,10 +6779,10 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 			}
 
 			devpage = softleaf_to_page(entry);
-			vmf->page = devpage;
-			raw_dev_ptep = pte_offset_map_lock(vma->vm_mm, pmd,
-					vmf->address, &vmf->ptl);
-			vmf->pte = raw_dev_ptep;
+			__mm_vmf_set_page(vmf, devpage);
+			raw_dev_ptep = __mm_vmf_pte_map_lock(
+				vmf, __safec_vma_mm(__mm_vmf_vma(vmf)), pmd,
+				vmf->address);
 			if (unlikely(!raw_dev_ptep))
 				goto unlock;
 			dev_ptep = raw_dev_ptep;
@@ -5582,22 +6799,22 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 				struct dev_pagemap *pgmap;
 
 				folio_get(folio);
-				pte_unmap_unlock(dev_ptep, vmf->ptl);
+				__mm_vmf_pte_unmap_unlock(vmf, dev_ptep);
 				pgmap = page_pgmap(devpage);
-				if (!pgmap || !pgmap->ops ||
-				    !pgmap->ops->migrate_to_ram) {
+				if (!__mm_pgmap_has_migrate_to_ram(pgmap)) {
 					WARN_ON_ONCE(1);
 					ret = VM_FAULT_SIGBUS;
 				} else {
-					ret = pgmap->ops->migrate_to_ram(vmf);
+					ret = __mm_pgmap_migrate_to_ram(vmf,
+									pgmap);
 				}
 				/* migrate_to_ram() might have split the folio. */
-				folio = page_folio(vmf->page);
+				folio = page_folio(__mm_vmf_page(vmf));
 				folio_unlock(folio);
 				folio_put(folio);
 			} else {
-				pte_unmap(dev_ptep);
-				softleaf_entry_wait_on_locked(entry, vmf->ptl);
+				__mm_pte_unmap(dev_ptep);
+				__mm_vmf_softleaf_wait(vmf, entry);
 			}
 		} else if (softleaf_is_hwpoison(entry)) {
 			ret = VM_FAULT_HWPOISON;
@@ -5611,14 +6828,14 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 	}
 
 	/* Prevent swapoff from happening to us, and reject a bad entry. */
-	si = get_swap_device(entry);
-	if (!si || IS_ERR(si)) {
-		if (si && IS_ERR(si))
+	si = __mm_get_swap_device(entry);
+	if (!si || __mm_swap_is_err(si)) {
+		if (si && __mm_swap_is_err(si))
 			ret = VM_FAULT_SIGBUS;
 		goto out;
 	}
 
-	folio = swap_cache_get_folio(entry);
+	folio = __mm_swap_cache_get_folio(entry);
 	if (folio)
 		swap_update_readahead(folio, vma, vmf->address);
 	if (!folio) {
@@ -5630,15 +6847,21 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		else
 			folio = swapin_readahead(entry, GFP_HIGHUSER_MOVABLE, vmf);
 
-		if (!folio || IS_ERR(folio)) {
+		if (!folio || __mm_folio_is_err(folio)) {
 			/*
 			 * Back out if somebody else faulted in this pte
 			 * while we released the pte lock.
 			 */
-			vmf->pte = pte_offset_map_lock(vma->vm_mm, pmd,
-					vmf->address, &vmf->ptl);
-			if (likely(vmf->pte &&
-				   pte_same(ptep_get(vmf->pte), vmf->orig_pte)))
+			pmd_t *__mm_single __safec_nullable bpmd =
+				__mm_vmf_pmd(vmf);
+			pte_t *__mm_single __safec_nullable back_ptep = NULL;
+
+			if (bpmd)
+				back_ptep = __mm_vmf_pte_map_lock(vmf,
+					__safec_vma_mm(__mm_vmf_vma(vmf)),
+					bpmd, vmf->address);
+			if (likely(back_ptep &&
+				   pte_same(ptep_get(back_ptep), vmf->orig_pte)))
 				ret = VM_FAULT_OOM;
 			folio = 0;
 			goto unlock;
@@ -5647,11 +6870,11 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		/* Had to read the page from swap area: Major fault */
 		ret = VM_FAULT_MAJOR;
 		count_vm_event(PGMAJFAULT);
-		count_memcg_event_mm(vma->vm_mm, PGMAJFAULT);
+		__mm_count_memcg_pgmajfault(vma);
 	}
 
 	swapcache = folio;
-	ret |= folio_lock_or_retry(folio, vmf);
+	ret |= __mm_folio_lock_or_retry(folio, vmf);
 	if (ret & VM_FAULT_RETRY)
 		goto out_release;
 
@@ -5680,29 +6903,32 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 	 * folio->index of non-ksm folios would be nonlinear inside the
 	 * anon VMA -- the ksm flag is lost on actual swapout.
 	 */
-	folio = ksm_might_need_to_copy(folio, page, vma, vmf->address);
+	folio = __mm_ksm_might_need_to_copy(folio, page, vma, vmf->address);
 	if (unlikely(!folio)) {
 		ret = VM_FAULT_OOM;
 		folio = swapcache;
 		goto out_page;
-	} else if (unlikely(folio == __mm_err_folio(-EHWPOISON))) {
+	} else if (unlikely(__mm_folio_is_err(folio))) {
 		ret = VM_FAULT_HWPOISON;
 		folio = swapcache;
 		goto out_page;
 	} else if (folio != swapcache)
-		page = folio_page(folio, 0);
+		page = __mm_folio_page(folio, 0);
 
 	folio_throttle_swaprate(folio, GFP_KERNEL);
 
 	/*
 	 * Back out if somebody else already faulted in this pte.
 	 */
+	vma = __mm_vmf_vma(vmf);
+	pmd = __mm_vmf_pmd(vmf);
+	if (unlikely(!pmd))
+		goto out_nomap;
 	{
 		pte_t *__mm_single __safec_nullable raw_ptep =
-			pte_offset_map_lock(vma->vm_mm, pmd, vmf->address,
-					    &vmf->ptl);
+			__mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+					      vmf->address);
 
-		vmf->pte = raw_ptep;
 		if (unlikely(!raw_ptep))
 			goto out_nomap;
 		ptep = raw_ptep;
@@ -5725,8 +6951,8 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		pte_t *folio_ptep;
 		pte_t folio_pte;
 
-		folio_pte_range(folio, vma, address, idx, &folio_start,
-				&folio_end);
+		__mm_folio_pte_range_unchecked(folio, vma, address, idx,
+					       &folio_start, &folio_end);
 		if (unlikely((folio_end - folio_start) >> PAGE_SHIFT != nr))
 			goto check_folio;
 
@@ -5741,7 +6967,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		ptep = folio_ptep;
 		nr_pages = nr;
 		entry = __mm_folio_swap(folio);
-		page = folio_page(folio, 0);
+		page = __mm_folio_page(folio, 0);
 	}
 
 check_folio:
@@ -5753,8 +6979,8 @@ check_folio:
 	 * check after taking the PT lock and making sure that nobody
 	 * concurrently faulted in this page and set PG_anon_exclusive.
 	 */
-	BUG_ON(!folio_test_anon(folio) && folio_test_mappedtodisk(folio));
-	BUG_ON(folio_test_anon(folio) && PageAnonExclusive(page));
+	__mm_bug_on(!folio_test_anon(folio) && folio_test_mappedtodisk(folio));
+	__mm_bug_on(folio_test_anon(folio) && PageAnonExclusive(page));
 
 	/*
 	 * If a large folio already belongs to anon mapping, then we
@@ -5822,10 +7048,10 @@ check_folio:
 	 * when reading from swap. This metadata may be indexed by swap entry
 	 * so this must be called before folio_put_swap().
 	 */
-	arch_swap_restore(folio_swap(entry, folio), folio);
+	__mm_arch_swap_restore(entry, folio);
 
-	add_mm_counter(vma->vm_mm, MM_ANONPAGES, nr_pages);
-	add_mm_counter(vma->vm_mm, MM_SWAPENTS, -nr_pages);
+	__mm_add_mm_counter_vma_const(vma, MM_ANONPAGES, nr_pages);
+	__mm_add_mm_counter_vma_const(vma, MM_SWAPENTS, -nr_pages);
 	pte = mk_pte(page, vma->vm_page_prot);
 	if (pte_swp_soft_dirty(vmf->orig_pte))
 		pte = pte_mksoft_dirty(pte);
@@ -5837,7 +7063,7 @@ check_folio:
 	 * its swap entry. Re-apply PAGE_NONE on swap-in so the first access
 	 * still traps as an RWP fault. pte_modify() preserves _PAGE_UFFD.
 	 */
-	if (pte_swp_uffd(vmf->orig_pte) && userfaultfd_rwp(vma)) {
+	if (pte_swp_uffd(vmf->orig_pte) && __mm_userfaultfd_rwp_const(vma)) {
 		pte = pte_modify(pte, PAGE_NONE);
 		rwp_restore = true;
 	}
@@ -5852,24 +7078,25 @@ check_folio:
 	 */
 	if (exclusive) {
 		if (!rwp_restore &&
-		    (vma->vm_flags & VM_WRITE) && !userfaultfd_pte_wp(vma, pte) &&
-		    !pte_needs_soft_dirty_wp(vma, pte)) {
-			pte = pte_mkwrite(pte, vma);
+		    (vma->vm_flags & VM_WRITE) &&
+		    !__mm_userfaultfd_pte_wp_const(vma, pte) &&
+		    !__mm_pte_needs_soft_dirty_wp_const(vma, pte)) {
+			pte = __mm_pte_mkwrite_const(pte, vma);
 			if (vmf->flags & FAULT_FLAG_WRITE)
 				pte = pte_mkdirty(pte);
 		}
 		rmap_flags |= RMAP_EXCLUSIVE;
 	}
 	folio_ref_add(folio, nr_pages - 1);
-	flush_icache_pages(vma, page, nr_pages);
+	__mm_flush_icache_pages_const(vma, page, nr_pages);
 	vmf->orig_pte = pte_advance_pfn(pte, page_idx);
 
 	/* ksm created a completely new copy */
 	if (unlikely(folio != swapcache)) {
-		folio_add_new_anon_rmap(folio, vma, address, RMAP_EXCLUSIVE);
-		folio_add_lru_vma(folio, vma);
-		folio_put_swap(swapcache,
-			       folio_file_page(swapcache, swp_offset(entry)));
+		__mm_folio_add_new_anon_rmap(folio, vma, address,
+					     RMAP_EXCLUSIVE);
+		__mm_folio_add_lru_vma(folio, vma);
+		__mm_folio_put_swap_file(swapcache, entry);
 	} else if (!folio_test_anon(folio)) {
 		/*
 		 * We currently only expect !anon folios that are fully
@@ -5877,27 +7104,28 @@ check_folio:
 		 */
 		VM_WARN_ON_ONCE_FOLIO(folio_nr_pages(folio) != nr_pages, folio);
 		VM_WARN_ON_ONCE_FOLIO(folio_mapped(folio), folio);
-		folio_add_new_anon_rmap(folio, vma, address, rmap_flags);
+		__mm_folio_add_new_anon_rmap(folio, vma, address, rmap_flags);
 		folio_put_swap(folio, NULL);
 	} else {
 		VM_WARN_ON_ONCE(nr_pages != 1 && nr_pages != folio_nr_pages(folio));
-		folio_add_anon_rmap_ptes(folio, page, nr_pages, vma, address,
-					 rmap_flags);
-		folio_put_swap(folio, nr_pages == 1 ? page : NULL);
+		__mm_folio_add_anon_rmap_ptes(folio, page, nr_pages, vma,
+					      address, rmap_flags);
+		__mm_folio_put_swap_page(folio, nr_pages == 1 ? page : NULL);
 	}
 
 	VM_BUG_ON(!folio_test_anon(folio) ||
 			(pte_write(pte) && !PageAnonExclusive(page)));
-	set_ptes(vma->vm_mm, address, ptep, pte, nr_pages);
-	arch_do_swap_page_nr(vma->vm_mm, vma, address,
-			pte, pte, nr_pages);
+	__mm_set_ptes_unchecked(__safec_vma_mm(vma), address, ptep, pte,
+				nr_pages);
+	__mm_arch_do_swap_page_nr(__safec_vma_mm(vma), vma, address,
+				  pte, pte, nr_pages);
 
 	/*
 	 * Remove the swap entry and conditionally try to free up the swapcache.
 	 * Do it after mapping, so raced page faults will likely see the folio
 	 * in swap cache and wait on the folio lock.
 	 */
-	if (should_try_to_free_swap(si, folio, vma, exclusive, vmf->flags))
+	if (__mm_should_try_to_free_swap(si, folio, vma, exclusive, vmf->flags))
 		folio_free_swap(folio);
 
 	folio_unlock(folio);
@@ -5927,17 +7155,17 @@ check_folio:
 	}
 
 	/* No need to invalidate - it was non-present before */
-	update_mmu_cache_range(vmf, vma, address, ptep, nr_pages);
+	__mm_update_mmu_cache_range(vmf, vma, address, ptep, nr_pages);
 unlock:
-	if (vmf->pte)
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
+	if (__mm_vmf_pte(vmf))
+		__mm_vmf_pte_unmap_unlock_self(vmf);
 out:
-	if (si && !IS_ERR(si))
+	if (si && !__mm_swap_is_err(si))
 		put_swap_device(si);
 	return ret;
 out_nomap:
-	if (vmf->pte)
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
+	if (__mm_vmf_pte(vmf))
+		__mm_vmf_pte_unmap_unlock_self(vmf);
 out_page:
 	if (folio_test_swapcache(folio))
 		folio_free_swap(folio);
@@ -5967,7 +7195,7 @@ static bool pte_range_none(pte_t *pte, int nr_pages)
 
 static struct folio *__safec_nullable alloc_anon_folio(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	unsigned long orders;
 	struct folio *__single __safec_nullable folio;
@@ -5975,6 +7203,7 @@ static struct folio *__safec_nullable alloc_anon_folio(struct vm_fault *vmf)
 	pte_t *pte;
 	gfp_t gfp;
 	int order;
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 
 	/*
 	 * If uffd is active for the vma we need per-page fault fidelity to
@@ -5992,10 +7221,10 @@ static struct folio *__safec_nullable alloc_anon_folio(struct vm_fault *vmf)
 					  BIT(PMD_ORDER) - 1);
 	orders = thp_vma_suitable_orders(vma, vmf->address, orders);
 
-	if (!orders)
+	if (!orders || !pmd)
 		goto fallback;
 
-	pte = pte_offset_map(vmf->pmd, vmf->address & PMD_MASK);
+	pte = pte_offset_map(pmd, vmf->address & PMD_MASK);
 	if (!pte)
 		return __mm_err_folio(-EAGAIN);
 
@@ -6024,7 +7253,7 @@ static struct folio *__safec_nullable alloc_anon_folio(struct vm_fault *vmf)
 		folio = vma_alloc_folio(gfp, order, vma, addr);
 		if (!folio)
 			goto next;
-		if (mem_cgroup_charge(folio, vma->vm_mm, gfp)) {
+		if (mem_cgroup_charge(folio, __safec_vma_mm(vma), gfp)) {
 			count_mthp_stat(order, MTHP_STAT_ANON_FAULT_FALLBACK_CHARGE);
 			folio_put(folio);
 			goto next;
@@ -6051,7 +7280,7 @@ next:
 
 fallback:
 #endif
-	return folio_prealloc(vma->vm_mm, vma, vmf->address, true);
+	return folio_prealloc(__safec_vma_mm(vma), vma, vmf->address, true);
 }
 
 void map_anon_folio_pte_nopf(struct folio *folio, pte_t *pte,
@@ -6070,7 +7299,7 @@ void map_anon_folio_pte_nopf(struct folio *folio, pte_t *pte,
 	folio_ref_add(folio, nr_pages - 1);
 	folio_add_new_anon_rmap(folio, vma, addr, RMAP_EXCLUSIVE);
 	folio_add_lru_vma(folio, vma);
-	set_ptes(vma->vm_mm, addr, pte, entry, nr_pages);
+	set_ptes(__safec_vma_mm(vma), addr, pte, entry, nr_pages);
 	update_mmu_cache_range(NULL, vma, addr, pte, nr_pages);
 }
 
@@ -6080,8 +7309,17 @@ static void map_anon_folio_pte_pf(struct folio *folio, pte_t *pte,
 	const unsigned int order = folio_order(folio);
 
 	map_anon_folio_pte_nopf(folio, pte, vma, addr, uffd_wp);
-	add_mm_counter(vma->vm_mm, MM_ANONPAGES, 1L << order);
+	add_mm_counter(__safec_vma_mm(vma), MM_ANONPAGES, 1L << order);
 	count_mthp_stat(order, MTHP_STAT_ANON_FAULT_ALLOC);
+}
+
+static __always_inline void
+__mm_map_anon_folio_pte_pf(struct folio *_Unchecked folio,
+			   pte_t *_Unchecked pte,
+			   struct vm_area_struct *_Unchecked vma,
+			   unsigned long addr, bool uffd_wp)
+{
+	__unsafe { map_anon_folio_pte_pf(folio, pte, vma, addr, uffd_wp); }
 }
 
 /*
@@ -6092,10 +7330,10 @@ static void map_anon_folio_pte_pf(struct folio *folio, pte_t *pte,
  */
 static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	unsigned long addr = vmf->address;
 	struct folio *__single __safec_nullable folio;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	vm_fault_t ret = 0;
 	int nr_pages;
 	pte_t entry;
@@ -6110,36 +7348,46 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	 * Use pte_alloc() instead of pte_alloc_map(), so that OOM can
 	 * be distinguished from a transient failure of pte_offset_map().
 	 */
-	if (pte_alloc(vma->vm_mm, pmd))
+	if (__mm_pte_alloc_unchecked(__safec_vma_mm(vma), pmd))
 		return VM_FAULT_OOM;
 
 	/* Use the zero-page for reads */
 	if (!(vmf->flags & FAULT_FLAG_WRITE) &&
-			!mm_forbids_zeropage(vma->vm_mm)) {
+			!mm_forbids_zeropage(__safec_vma_mm(vma))) {
+		pte_t *__mm_single __safec_nullable ptep;
+
 		entry = pte_mkspecial(pfn_pte(zero_pfn(vmf->address),
 						vma->vm_page_prot));
-		vmf->pte = pte_offset_map_lock(vma->vm_mm, pmd,
-				vmf->address, &vmf->ptl);
-		if (!vmf->pte)
+		ptep = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+					     vmf->address);
+		if (!ptep)
 			goto unlock;
 		if (vmf_pte_changed(vmf)) {
-			update_mmu_tlb(vma, vmf->address, vmf->pte);
+			__mm_update_mmu_tlb(__mm_vmf_vma(vmf), vmf->address,
+					    ptep);
 			goto unlock;
 		}
-		ret = check_stable_address_space(vma->vm_mm);
+		ret = check_stable_address_space(__safec_vma_mm(vma));
 		if (ret)
 			goto unlock;
 		/* Deliver the page fault to userland, check inside PT lock */
 		if (userfaultfd_missing(vma)) {
-			pte_unmap_unlock(vmf->pte, vmf->ptl);
+			__mm_vmf_pte_unmap_unlock_self(vmf);
 			return handle_userfault(vmf, VM_UFFD_MISSING);
+		}
+		vma = __mm_vmf_vma(vmf);
+		ptep = __mm_vmf_pte(vmf);
+		if (unlikely(!ptep)) {
+			__mm_vmf_pte_unmap_unlock_self(vmf);
+			return VM_FAULT_SIGBUS;
 		}
 		if (vmf_orig_pte_uffd_wp(vmf))
 			entry = pte_mkuffd(entry);
-		set_pte_at(vma->vm_mm, addr, vmf->pte, entry);
+		__mm_set_pte_at_unchecked(__safec_vma_mm(vma), addr, ptep,
+					  entry);
 
 		/* No need to invalidate - it was non-present before */
-		update_mmu_cache(vma, addr, vmf->pte);
+		__mm_update_mmu_cache(vma, addr, ptep);
 		goto unlock;
 	}
 
@@ -6149,7 +7397,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 		return ret;
 	/* Returns NULL on OOM or ERR_PTR(-EAGAIN) if we must retry the fault */
 	folio = alloc_anon_folio(vmf);
-	if (IS_ERR(folio))
+	if (__mm_folio_is_err(folio))
 		return 0;
 	if (!folio)
 		goto oom;
@@ -6164,32 +7412,40 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	 */
 	__folio_mark_uptodate(folio);
 
-	vmf->pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &vmf->ptl);
-	if (!vmf->pte)
-		goto release;
-	if (nr_pages == 1 && vmf_pte_changed(vmf)) {
-		update_mmu_tlb(vma, addr, vmf->pte);
-		goto release;
-	} else if (nr_pages > 1 && !pte_range_none(vmf->pte, nr_pages)) {
-		update_mmu_tlb_range(vma, addr, vmf->pte, nr_pages);
-		goto release;
-	}
+	{
+		pte_t *__mm_single __safec_nullable ptep =
+			__mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd, addr);
 
-	ret = check_stable_address_space(vma->vm_mm);
-	if (ret)
-		goto release;
+		if (!ptep)
+			goto release;
+		if (nr_pages == 1 && vmf_pte_changed(vmf)) {
+			__mm_update_mmu_tlb(vma, addr, ptep);
+			goto release;
+		} else if (nr_pages > 1 && !pte_range_none(ptep, nr_pages)) {
+			__mm_update_mmu_tlb_range(vma, addr, ptep, nr_pages);
+			goto release;
+		}
 
-	/* Deliver the page fault to userland, check inside PT lock */
-	if (userfaultfd_missing(vma)) {
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
-		folio_put(folio);
-		return handle_userfault(vmf, VM_UFFD_MISSING);
+		ret = __mm_check_stable_address_space_const(vma);
+		if (ret)
+			goto release;
+
+		/* Deliver the page fault to userland, check inside PT lock */
+		if (__mm_userfaultfd_missing_const(vma)) {
+			__mm_vmf_pte_unmap_unlock_self(vmf);
+			folio_put(folio);
+			return handle_userfault(vmf, VM_UFFD_MISSING);
+		}
+		__mm_map_anon_folio_pte_pf(folio, ptep, vma, addr,
+					   vmf_orig_pte_uffd_wp(vmf));
 	}
-	map_anon_folio_pte_pf(folio, vmf->pte, vma, addr,
-			      vmf_orig_pte_uffd_wp(vmf));
 unlock:
-	if (vmf->pte)
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
+	{
+		pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
+
+		if (ptep)
+			__mm_vmf_pte_unmap_unlock(vmf, ptep);
+	}
 	return ret;
 release:
 	folio_put(folio);
@@ -6206,8 +7462,8 @@ oom:
  */
 static vm_fault_t __do_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	struct page *__mm_single __safec_nullable page;
 	struct folio *folio;
 	vm_fault_t ret;
@@ -6230,20 +7486,22 @@ static vm_fault_t __do_fault(struct vm_fault *vmf)
 	 *				folio_unlock(B)
 	 *				# flush A, B to clear the writeback
 	 */
-	if (pmd_none(*pmd) && !vmf->prealloc_pte) {
-		vmf->prealloc_pte = pte_alloc_one(vma->vm_mm);
-		if (!vmf->prealloc_pte)
+	if (pmd_none(*pmd) && !__mm_vmf_prealloc_pte(vmf)) {
+		pgtable_t pre = pte_alloc_one(__safec_vma_mm(vma));
+		if (!pre)
 			return VM_FAULT_OOM;
+		__mm_vmf_set_prealloc_pte(vmf, pre);
 	}
 
-	if (!vma->vm_ops || !vma->vm_ops->fault)
+	vma = __mm_vmf_vma(vmf);
+	if (!__mm_vma_has_fault(vma))
 		return VM_FAULT_SIGBUS;
-	ret = vma->vm_ops->fault(vmf);
+	ret = __mm_vma_call_fault(vma, vmf);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY |
 			    VM_FAULT_DONE_COW)))
 		return ret;
 
-	page = vmf->page;
+	page = __mm_vmf_page(vmf);
 	if (unlikely(!page))
 		return VM_FAULT_SIGBUS;
 	folio = page_folio(page);
@@ -6261,14 +7519,14 @@ static vm_fault_t __do_fault(struct vm_fault *vmf)
 			folio_unlock(folio);
 		}
 		folio_put(folio);
-		vmf->page = NULL;
+		__mm_vmf_set_page(vmf, NULL);
 		return poisonret;
 	}
 
 	if (unlikely(!(ret & VM_FAULT_LOCKED)))
 		folio_lock(folio);
 	else
-		VM_BUG_ON_PAGE(!folio_test_locked(folio), vmf->page);
+		VM_BUG_ON_PAGE(!folio_test_locked(folio), page);
 
 	return ret;
 }
@@ -6276,20 +7534,13 @@ static vm_fault_t __do_fault(struct vm_fault *vmf)
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 static void deposit_prealloc_pte(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
-
-	pgtable_trans_huge_deposit(vma->vm_mm, vmf->pmd, vmf->prealloc_pte);
-	/*
-	 * We are going to consume the prealloc table,
-	 * count that as nr_ptes.
-	 */
-	mm_inc_nr_ptes(vma->vm_mm);
-	vmf->prealloc_pte = NULL;
+	__mm_vmf_prealloc_deposit(vmf);
 }
 
 vm_fault_t do_set_pmd(struct vm_fault *vmf, struct folio *folio, struct page *page)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	bool write = vmf->flags & FAULT_FLAG_WRITE;
 	unsigned long haddr = vmf->address & HPAGE_PMD_MASK;
 	pmd_t entry;
@@ -6329,14 +7580,15 @@ vm_fault_t do_set_pmd(struct vm_fault *vmf, struct folio *folio, struct page *pa
 	 * Archs like ppc64 need additional space to store information
 	 * related to pte entry. Use the preallocated table for that.
 	 */
-	if (arch_needs_pgtable_deposit() && !vmf->prealloc_pte) {
-		vmf->prealloc_pte = pte_alloc_one(vma->vm_mm);
-		if (!vmf->prealloc_pte)
+	if (arch_needs_pgtable_deposit() && !__mm_vmf_prealloc_pte(vmf)) {
+		pgtable_t pre = pte_alloc_one(__safec_vma_mm(vma));
+		if (!pre)
 			return VM_FAULT_OOM;
+		__mm_vmf_set_prealloc_pte(vmf, pre);
 	}
 
-	vmf->ptl = pmd_lock(vma->vm_mm, vmf->pmd);
-	if (unlikely(!pmd_none(*vmf->pmd)))
+	spinlock_t *ptl = __mm_vmf_pmd_lock(vmf, __safec_vma_mm(vma), pmd);
+	if (unlikely(!pmd_none(*pmd)))
 		goto out;
 
 	flush_icache_pages(vma, page, HPAGE_PMD_NR);
@@ -6345,7 +7597,7 @@ vm_fault_t do_set_pmd(struct vm_fault *vmf, struct folio *folio, struct page *pa
 	if (write)
 		entry = maybe_pmd_mkwrite(pmd_mkdirty(entry), vma);
 
-	add_mm_counter(vma->vm_mm, mm_counter_file(folio), HPAGE_PMD_NR);
+	add_mm_counter(__safec_vma_mm(vma), mm_counter_file(folio), HPAGE_PMD_NR);
 	folio_add_file_rmap_pmd(folio, page, vma);
 
 	/*
@@ -6354,15 +7606,15 @@ vm_fault_t do_set_pmd(struct vm_fault *vmf, struct folio *folio, struct page *pa
 	if (arch_needs_pgtable_deposit())
 		deposit_prealloc_pte(vmf);
 
-	set_pmd_at(vma->vm_mm, haddr, vmf->pmd, entry);
+	set_pmd_at(__safec_vma_mm(vma), haddr, pmd, entry);
 
-	update_mmu_cache_pmd(vma, haddr, vmf->pmd);
+	update_mmu_cache_pmd(vma, haddr, pmd);
 
 	/* fault is handled */
 	ret = 0;
 	count_vm_event(THP_FILE_MAPPED);
 out:
-	spin_unlock(vmf->ptl);
+	spin_unlock(ptl);
 	return ret;
 }
 #else
@@ -6386,8 +7638,8 @@ vm_fault_t do_set_pmd(struct vm_fault *vmf, struct folio *folio, struct page *pa
 void set_pte_range(struct vm_fault *vmf, struct folio *folio,
 		struct page *page, unsigned int nr, unsigned long addr)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	pte_t *__mm_single __safec_nullable ptep = vmf->pte;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
 	bool write = vmf->flags & FAULT_FLAG_WRITE;
 	bool prefault = !in_range(vmf->address, addr, nr * PAGE_SIZE);
 	pte_t entry;
@@ -6416,22 +7668,27 @@ void set_pte_range(struct vm_fault *vmf, struct folio *folio,
 		 * Concurrent zapping might have dropped the PTL but not flushed
 		 * the TLB yet. Flush before installing a new folio.
 		 */
-		if (mm_tlb_flush_pending(vma->vm_mm))
+		if (mm_tlb_flush_pending(__safec_vma_mm(vma)))
 			flush_tlb_page(vma, addr);
 		folio_add_new_anon_rmap(folio, vma, addr, RMAP_EXCLUSIVE);
 		folio_add_lru_vma(folio, vma);
 	} else {
 		folio_add_file_rmap_ptes(folio, page, nr, vma);
 	}
-	set_ptes(vma->vm_mm, addr, ptep, entry, nr);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!ptep))
+		return;
+
+	__mm_set_ptes_unchecked(__safec_vma_mm(__mm_vmf_vma(vmf)), addr, ptep,
+				entry, nr);
 
 	/* no need to invalidate: a not-present page won't be cached */
-	update_mmu_cache_range(vmf, vma, addr, ptep, nr);
+	__mm_update_mmu_cache_range(vmf, __mm_vmf_vma(vmf), addr, ptep, nr);
 }
 
 static bool vmf_pte_changed(struct vm_fault *vmf)
 {
-	pte_t *__mm_single __safec_nullable ptep = vmf->pte;
+	pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
 
 	if (unlikely(!ptep))
 		return true;
@@ -6458,8 +7715,8 @@ static bool vmf_pte_changed(struct vm_fault *vmf)
  */
 vm_fault_t finish_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 	struct page *__mm_single __safec_nullable raw_page;
 	struct page *__mm_single page;
 	struct folio *folio;
@@ -6478,9 +7735,9 @@ fallback:
 
 	/* Did we COW the page? */
 	if (is_cow)
-		raw_page = vmf->cow_page;
+		raw_page = __mm_vmf_cow_page(vmf);
 	else
-		raw_page = vmf->page;
+		raw_page = __mm_vmf_page(vmf);
 	if (unlikely(!raw_page))
 		return VM_FAULT_SIGBUS;
 	page = raw_page;
@@ -6491,26 +7748,31 @@ fallback:
 	 * page
 	 */
 	if (!(vma->vm_flags & VM_SHARED)) {
-		ret = check_stable_address_space(vma->vm_mm);
+		ret = __mm_check_stable_address_space(__safec_vma_mm(vma));
 		if (ret)
 			return ret;
 	}
 
-	if (!needs_fallback && vma->vm_file) {
-		struct address_space *mapping = vma->vm_file->f_mapping;
-		pgoff_t file_end;
+	if (!needs_fallback) {
+		struct address_space *_Unchecked __safec_nullable mapping =
+			__mm_vma_vm_file_mapping(vma);
 
-		file_end = DIV_ROUND_UP(i_size_read(mapping->host), PAGE_SIZE);
+		if (mapping) {
+			pgoff_t file_end;
 
-		/*
-		 * Do not allow to map with PTEs beyond i_size and with PMD
-		 * across i_size to preserve SIGBUS semantics.
-		 *
-		 * Make an exception for shmem/tmpfs that for long time
-		 * intentionally mapped with PMDs across i_size.
-		 */
-		needs_fallback = !shmem_mapping(mapping) &&
-			file_end < folio_next_index(folio);
+			file_end = DIV_ROUND_UP(__mm_mapping_i_size_read(mapping),
+						PAGE_SIZE);
+
+			/*
+			 * Do not allow to map with PTEs beyond i_size and with PMD
+			 * across i_size to preserve SIGBUS semantics.
+			 *
+			 * Make an exception for shmem/tmpfs that for long time
+			 * intentionally mapped with PMDs across i_size.
+			 */
+			needs_fallback = !__mm_shmem_mapping_unchecked(mapping) &&
+				file_end < folio_next_index(folio);
+		}
 	}
 
 	if (pmd_none(*pmd)) {
@@ -6518,23 +7780,27 @@ fallback:
 			ret = do_set_pmd(vmf, folio, page);
 			if (ret != VM_FAULT_FALLBACK)
 				return ret;
+			vma = __mm_vmf_vma(vmf);
+			pmd = __mm_vmf_pmd(vmf);
+			if (unlikely(!pmd))
+				return VM_FAULT_SIGBUS;
 		}
 
-		if (vmf->prealloc_pte)
-			pmd_install(vma->vm_mm, pmd, &vmf->prealloc_pte);
-		else if (unlikely(pte_alloc(vma->vm_mm, pmd)))
+		if (__mm_vmf_prealloc_pte(vmf))
+			__mm_vmf_prealloc_install(vmf);
+		else if (unlikely(__mm_pte_alloc_unchecked(__safec_vma_mm(vma), pmd)))
 			return VM_FAULT_OOM;
 	}
 
 	nr_pages = folio_nr_pages(folio);
 
 	/* Using per-page fault to maintain the uffd semantics */
-	if (unlikely(userfaultfd_armed(vma)) || unlikely(needs_fallback)) {
+	if (unlikely(__mm_userfaultfd_armed(vma)) || unlikely(needs_fallback)) {
 		nr_pages = 1;
 	} else if (nr_pages > 1) {
 		pgoff_t idx = folio_page_idx(folio, page);
 		/* The page offset of vmf->address within the VMA. */
-		pgoff_t vma_off = vmf->pgoff - vma_start_pgoff(vmf->vma);
+		pgoff_t vma_off = vmf->pgoff - vma_start_pgoff(vma);
 		/* The index of the entry in the pagetable for fault page. */
 		pgoff_t pte_off = pte_index(vmf->address);
 
@@ -6550,42 +7816,47 @@ fallback:
 		} else {
 			/* Now we can set mappings for the whole large folio. */
 			addr = vmf->address - idx * PAGE_SIZE;
-			page = folio_page(folio, 0);
+			page = __mm_folio_page(folio, 0);
 		}
 	}
 
-	vmf->pte = pte_offset_map_lock(vma->vm_mm, pmd,
-				       addr, &vmf->ptl);
-	if (!vmf->pte)
-		return VM_FAULT_NOPAGE;
+	{
+		pte_t *__mm_single __safec_nullable raw_ptep =
+			__mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd, addr);
+		pte_t *__mm_single ptep;
 
-	/* Re-check under ptl */
-	if (nr_pages == 1 && unlikely(vmf_pte_changed(vmf))) {
-		update_mmu_tlb(vma, addr, vmf->pte);
-		ret = VM_FAULT_NOPAGE;
-		goto unlock;
-	} else if (nr_pages > 1 && !pte_range_none(vmf->pte, nr_pages)) {
-		needs_fallback = true;
-		pte_unmap_unlock(vmf->pte, vmf->ptl);
-		goto fallback;
-	}
+		if (!raw_ptep)
+			return VM_FAULT_NOPAGE;
+		ptep = raw_ptep;
 
-	if (!is_cow && unlikely(folio_ref_count_over_limit(folio))) {
-		ret = VM_FAULT_SIGBUS;
-		goto unlock;
-	}
-	folio_ref_add(folio, nr_pages - 1);
-	set_pte_range(vmf, folio, page, nr_pages, addr);
-	type = is_cow ? MM_ANONPAGES : mm_counter_file(folio);
-	add_mm_counter(vma->vm_mm, type, nr_pages);
-	ret = 0;
+		/* Re-check under ptl */
+		if (nr_pages == 1 && unlikely(vmf_pte_changed(vmf))) {
+			__mm_update_mmu_tlb(vma, addr, ptep);
+			ret = VM_FAULT_NOPAGE;
+			goto unlock;
+		} else if (nr_pages > 1 && !pte_range_none(ptep, nr_pages)) {
+			needs_fallback = true;
+			__mm_vmf_pte_unmap_unlock(vmf, ptep);
+			goto fallback;
+		}
+
+		if (!is_cow && unlikely(folio_ref_count_over_limit(folio))) {
+			ret = VM_FAULT_SIGBUS;
+			goto unlock;
+		}
+		folio_ref_add(folio, nr_pages - 1);
+		set_pte_range(vmf, folio, page, nr_pages, addr);
+		type = is_cow ? MM_ANONPAGES : mm_counter_file(folio);
+		add_mm_counter(__safec_vma_mm(vma), type, nr_pages);
+		ret = 0;
 
 unlock:
-	pte_unmap_unlock(vmf->pte, vmf->ptl);
-	return ret;
+		__mm_vmf_pte_unmap_unlock_self(vmf);
+		return ret;
+	}
 }
 
-static unsigned long fault_around_pages __read_mostly =
+__unsafe static unsigned long fault_around_pages __read_mostly =
 	65536 >> PAGE_SHIFT;
 
 #ifdef CONFIG_DEBUG_FS
@@ -6650,7 +7921,7 @@ static vm_fault_t do_fault_around(struct vm_fault *vmf)
 	pgoff_t nr_pages = READ_ONCE(fault_around_pages);
 	pgoff_t pte_off = pte_index(vmf->address);
 	/* The page offset of vmf->address within the VMA. */
-	pgoff_t vma_off = vmf->pgoff - vma_start_pgoff(vmf->vma);
+	pgoff_t vma_off = vmf->pgoff - vma_start_pgoff(__mm_vmf_vma(vmf));
 	pgoff_t from_pte, to_pte;
 	vm_fault_t ret;
 
@@ -6658,28 +7929,34 @@ static vm_fault_t do_fault_around(struct vm_fault *vmf)
 	from_pte = max(ALIGN_DOWN(pte_off, nr_pages),
 		       pte_off - min(pte_off, vma_off));
 
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 
 	if (unlikely(!pmd))
 		return VM_FAULT_SIGBUS;
 
 	/* The PTE offset of the end address, clamped to the VMA and PTE. */
-	to_pte = min3(from_pte + nr_pages, (pgoff_t)PTRS_PER_PTE,
-		      pte_off + vma_pages(vmf->vma) - vma_off) - 1;
+	{
+		struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 
-	if (pmd_none(*pmd)) {
-		vmf->prealloc_pte = pte_alloc_one(vmf->vma->vm_mm);
-		if (!vmf->prealloc_pte)
-			return VM_FAULT_OOM;
+		to_pte = min3(from_pte + nr_pages, (pgoff_t)PTRS_PER_PTE,
+			      pte_off + vma_pages(vma) - vma_off) - 1;
+
+		if (pmd_none(*pmd)) {
+			pgtable_t pre = pte_alloc_one(__safec_vma_mm(vma));
+			if (!pre)
+				return VM_FAULT_OOM;
+			__mm_vmf_set_prealloc_pte(vmf, pre);
+			vma = __mm_vmf_vma(vmf);
+		}
+
+		if (!__mm_vma_has_map_pages(vma))
+			return 0;
+		rcu_read_lock();
+		ret = __mm_vma_call_map_pages(vma, vmf,
+				vmf->pgoff + from_pte - pte_off,
+				vmf->pgoff + to_pte - pte_off);
+		rcu_read_unlock();
 	}
-
-	if (!vmf->vma->vm_ops || !vmf->vma->vm_ops->map_pages)
-		return 0;
-	rcu_read_lock();
-	ret = vmf->vma->vm_ops->map_pages(vmf,
-			vmf->pgoff + from_pte - pte_off,
-			vmf->pgoff + to_pte - pte_off);
-	rcu_read_unlock();
 
 	return ret;
 }
@@ -6687,11 +7964,13 @@ static vm_fault_t do_fault_around(struct vm_fault *vmf)
 /* Return true if we should do read fault-around, false otherwise */
 static inline bool should_fault_around(struct vm_fault *vmf)
 {
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+
 	/* No ->map_pages?  No way to fault around... */
-	if (!vmf->vma->vm_ops || !vmf->vma->vm_ops->map_pages)
+	if (!__mm_vma_has_map_pages(vma))
 		return false;
 
-	if (uffd_disable_fault_around(vmf->vma))
+	if (uffd_disable_fault_around(vma))
 		return false;
 
 	/* A single page implies no faulting 'around' at all. */
@@ -6723,7 +8002,7 @@ static vm_fault_t do_read_fault(struct vm_fault *vmf)
 		return ret;
 
 	ret |= finish_fault(vmf);
-	folio = page_folio(vmf->page);
+	folio = page_folio(__mm_vmf_page(vmf));
 	folio_unlock(folio);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY)))
 		folio_put(folio);
@@ -6732,7 +8011,7 @@ static vm_fault_t do_read_fault(struct vm_fault *vmf)
 
 static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct page *__mm_single __safec_nullable page;
 	struct folio *folio;
 	vm_fault_t ret;
@@ -6743,11 +8022,11 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 	if (ret)
 		return ret;
 
-	folio = folio_prealloc(vma->vm_mm, vma, vmf->address, false);
+	folio = folio_prealloc(__safec_vma_mm(vma), vma, vmf->address, false);
 	if (!folio)
 		return VM_FAULT_OOM;
 
-	vmf->cow_page = folio_page(folio, 0);
+	__mm_vmf_set_cow_page(vmf, __mm_folio_page(folio, 0));
 
 	ret = __do_fault(vmf);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY)))
@@ -6755,15 +8034,24 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 	if (ret & VM_FAULT_DONE_COW)
 		return ret;
 
-	page = vmf->page;
+	page = __mm_vmf_page(vmf);
 	if (unlikely(!page)) {
 		ret = VM_FAULT_SIGBUS;
 		goto uncharge_out;
 	}
 
-	if (copy_mc_user_highpage(vmf->cow_page, page, vmf->address, vma)) {
-		ret = VM_FAULT_HWPOISON;
-		goto unlock;
+	{
+		struct page *__mm_single __safec_nullable cow_page =
+			__mm_vmf_cow_page(vmf);
+
+		vma = __mm_vmf_vma(vmf);
+		if (unlikely(!cow_page) ||
+		    __mm_copy_mc_user_highpage(cow_page, page, vmf->address,
+					       vma)) {
+			ret = unlikely(!cow_page) ? VM_FAULT_SIGBUS
+						  : VM_FAULT_HWPOISON;
+			goto unlock;
+		}
 	}
 	__folio_mark_uptodate(folio);
 
@@ -6781,25 +8069,33 @@ uncharge_out:
 
 static vm_fault_t do_shared_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	vm_fault_t ret, tmp;
 	struct folio *folio;
+	bool page_mkwrite;
 
 	ret = vmf_can_call_fault(vmf);
 	if (ret)
 		return ret;
 
+	page_mkwrite = __mm_vma_has_page_mkwrite(vma);
 	ret = __do_fault(vmf);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY)))
 		return ret;
 
-	folio = page_folio(vmf->page);
+	{
+		struct page *__mm_single __safec_nullable page = __mm_vmf_page(vmf);
+
+		if (unlikely(!page))
+			return VM_FAULT_SIGBUS;
+		folio = page_folio(page);
+	}
 
 	/*
 	 * Check if the backing address space wants to know that the page is
 	 * about to become writable
 	 */
-	if (vma->vm_ops && vma->vm_ops->page_mkwrite) {
+	if (page_mkwrite) {
 		folio_unlock(folio);
 		tmp = do_page_mkwrite(vmf, folio);
 		if (unlikely(!tmp ||
@@ -6831,21 +8127,21 @@ static vm_fault_t do_shared_fault(struct vm_fault *vmf)
  */
 static vm_fault_t do_fault(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
-	struct mm_struct *vm_mm = vma->vm_mm;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	struct mm_struct *vm_mm = __safec_vma_mm(vma);
 	vm_fault_t ret;
 
 	/*
 	 * The VMA was not fully populated on mmap() or missing VM_DONTEXPAND
 	 */
-	if (!vma->vm_ops || !vma->vm_ops->fault) {
-		pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	if (!__mm_vma_has_fault(vma)) {
+		pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
+		pte_t *__mm_single __safec_nullable ptep;
 
 		if (unlikely(!pmd))
 			return VM_FAULT_SIGBUS;
-		vmf->pte = pte_offset_map_lock(vmf->vma->vm_mm, pmd,
-					       vmf->address, &vmf->ptl);
-		if (unlikely(!vmf->pte))
+		ptep = __mm_vmf_pte_map_lock(vmf, vm_mm, pmd, vmf->address);
+		if (unlikely(!ptep))
 			ret = VM_FAULT_SIGBUS;
 		else {
 			/*
@@ -6855,12 +8151,12 @@ static vm_fault_t do_fault(struct vm_fault *vmf)
 			 * we don't have concurrent modification by hardware
 			 * followed by an update.
 			 */
-			if (unlikely(pte_none(ptep_get(vmf->pte))))
+			if (unlikely(pte_none(ptep_get(ptep))))
 				ret = VM_FAULT_SIGBUS;
 			else
 				ret = VM_FAULT_NOPAGE;
 
-			pte_unmap_unlock(vmf->pte, vmf->ptl);
+			__mm_vmf_pte_unmap_unlock(vmf, ptep);
 		}
 	} else if (!(vmf->flags & FAULT_FLAG_WRITE))
 		ret = do_read_fault(vmf);
@@ -6870,9 +8166,13 @@ static vm_fault_t do_fault(struct vm_fault *vmf)
 		ret = do_shared_fault(vmf);
 
 	/* preallocated pagetable is unused: free it */
-	if (vmf->prealloc_pte) {
-		pte_free(vm_mm, vmf->prealloc_pte);
-		vmf->prealloc_pte = NULL;
+	{
+		pgtable_t __safec_nullable pre = __mm_vmf_prealloc_pte(vmf);
+
+		if (pre) {
+			__mm_pte_free_unchecked(vm_mm, pre);
+			__mm_vmf_set_prealloc_pte(vmf, NULL);
+		}
 	}
 	return ret;
 }
@@ -6881,7 +8181,7 @@ int numa_migrate_check(struct folio *folio, struct vm_fault *vmf,
 		      unsigned long addr, int *flags,
 		      bool writable, int *last_cpupid)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 
 	/*
 	 * Avoid grouping on RO pages in general. RO pages shouldn't hurt as
@@ -6940,17 +8240,17 @@ static void numa_rebuild_single_mapping(struct vm_fault *vmf, struct vm_area_str
 }
 
 static void numa_rebuild_large_mapping(struct vm_fault *vmf, struct vm_area_struct *vma,
-				       struct folio *folio, pte_t fault_pte,
+				       struct folio *_Unchecked folio, pte_t fault_pte,
 				       bool ignore_writable, bool pte_write_upgrade)
 {
-	const unsigned long idx = pte_pfn(fault_pte) - folio_pfn(folio);
+	const unsigned long idx = pte_pfn(fault_pte) - __mm_folio_pfn_unchecked(folio);
 	unsigned long start, end, addr = vmf->address;
-	pte_t *__mm_single __safec_nullable ptep = vmf->pte;
+	pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
 	pte_t *start_ptep;
 
 	if (unlikely(!ptep))
 		return;
-	folio_pte_range(folio, vma, addr, idx, &start, &end);
+	__mm_folio_pte_range_unchecked(folio, vma, addr, idx, &start, &end);
 	start_ptep = __mm_pte_sub(ptep, (addr - start) >> PAGE_SHIFT);
 
 	/* Restore all PTEs' mapping of the large folio */
@@ -6972,7 +8272,7 @@ static void numa_rebuild_large_mapping(struct vm_fault *vmf, struct vm_area_stru
 		if (userfaultfd_rwp(vma) && pte_uffd(ptent))
 			continue;
 
-		if (pfn_folio(pte_pfn(ptent)) != folio)
+		if (!__mm_folio_eq_unchecked(pfn_folio(pte_pfn(ptent)), folio))
 			continue;
 
 		if (!ignore_writable) {
@@ -6989,40 +8289,74 @@ static void numa_rebuild_large_mapping(struct vm_fault *vmf, struct vm_area_stru
 
 static vm_fault_t do_uffd_rwp(struct vm_fault *vmf)
 {
-	pte_t *__mm_single __safec_nullable ptep = vmf->pte;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pte_t *__mm_single __safec_nullable ptep = __mm_vmf_pte(vmf);
 	pte_t pte;
 
 	if (unlikely(!ptep))
 		return 0;
 
-	if (!userfaultfd_rwp_async(vmf->vma)) {
+	if (!userfaultfd_rwp_async(vma)) {
 		/* Sync mode: unmap PTE and deliver to userfaultfd handler */
-		pte_unmap(ptep);
+		__mm_vmf_pte_unmap_self(vmf);
 		return handle_userfault(vmf, VM_UFFD_RWP);
 	}
 
-	spin_lock(vmf->ptl);
+	__mm_vmf_spin_lock(vmf);
+	vma = __mm_vmf_vma(vmf);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!ptep))
+		return 0;
 	if (unlikely(!pte_same(ptep_get(ptep), vmf->orig_pte))) {
-		pte_unmap_unlock(ptep, vmf->ptl);
+		__mm_vmf_pte_unmap_unlock(vmf, ptep);
 		return 0;
 	}
-	pte = pte_modify(vmf->orig_pte, vmf->vma->vm_page_prot);
+	pte = pte_modify(vmf->orig_pte, vma->vm_page_prot);
 	/* pte_modify() preserves _PAGE_UFFD; drop it on resolution */
 	pte = pte_clear_uffd(pte);
 	pte = pte_mkyoung(pte);
 	if (!pte_write(pte) &&
-	    vma_wants_manual_pte_write_upgrade(vmf->vma) &&
-	    can_change_pte_writable(vmf->vma, vmf->address, pte))
-		pte = pte_mkwrite(pte, vmf->vma);
-	set_pte_at(vmf->vma->vm_mm, vmf->address, ptep, pte);
-	update_mmu_cache(vmf->vma, vmf->address, ptep);
-	pte_unmap_unlock(ptep, vmf->ptl);
+	    vma_wants_manual_pte_write_upgrade(vma) &&
+	    can_change_pte_writable(vma, vmf->address, pte))
+		pte = pte_mkwrite(pte, vma);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!ptep)) {
+		__mm_vmf_pte_unmap_unlock_self(vmf);
+		return 0;
+	}
+	__mm_set_pte_at_unchecked(__safec_vma_mm(vma), vmf->address, ptep, pte);
+	__mm_update_mmu_cache(vma, vmf->address, ptep);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 	return 0;
+}
+
+static __always_inline void
+__mm_numa_rebuild_large_mapping(struct vm_fault *vmf,
+				struct vm_area_struct *_Unchecked vma,
+				struct folio *_Unchecked folio, pte_t fault_pte,
+				bool ignore_writable, bool pte_write_upgrade)
+{
+	__unsafe {
+		numa_rebuild_large_mapping(vmf, vma, folio, fault_pte,
+					   ignore_writable, pte_write_upgrade);
+	}
+}
+
+static __always_inline void
+__mm_numa_rebuild_single_mapping(struct vm_fault *vmf,
+				 struct vm_area_struct *_Unchecked vma,
+				 unsigned long fault_addr,
+				 pte_t *_Unchecked fault_pte, bool writable)
+{
+	__unsafe {
+		numa_rebuild_single_mapping(vmf, vma, fault_addr, fault_pte,
+					    writable);
+	}
 }
 
 static vm_fault_t do_numa_page(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct folio *folio = NULL;
 	int nid = NUMA_NO_NODE;
 	bool writable = false, ignore_writable = false;
@@ -7030,8 +8364,8 @@ static vm_fault_t do_numa_page(struct vm_fault *vmf)
 	int last_cpupid = 0;
 	int target_nid;
 	pte_t pte, old_pte;
-	pmd_t *__mm_single __safec_nullable raw_pmd = vmf->pmd;
-	pte_t *__mm_single __safec_nullable raw_ptep = vmf->pte;
+	pmd_t *__mm_single __safec_nullable raw_pmd = __mm_vmf_pmd(vmf);
+	pte_t *__mm_single __safec_nullable raw_ptep = __mm_vmf_pte(vmf);
 	pmd_t *__mm_single pmd;
 	pte_t *__mm_single ptep;
 	int flags = 0, nr_pages = 0;
@@ -7047,12 +8381,19 @@ static vm_fault_t do_numa_page(struct vm_fault *vmf)
 	 * The pte cannot be used safely until we verify, while holding the page
 	 * table lock, that its contents have not changed during fault handling.
 	 */
-	spin_lock(vmf->ptl);
+	__mm_vmf_spin_lock(vmf);
 	/* Read the live PTE from the page tables: */
+	vma = __mm_vmf_vma(vmf);
+	pmd = __mm_vmf_pmd(vmf);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!pmd))
+		return 0;
+	if (unlikely(!ptep))
+		return 0;
 	old_pte = ptep_get(ptep);
 
 	if (unlikely(!pte_same(old_pte, vmf->orig_pte))) {
-		pte_unmap_unlock(ptep, vmf->ptl);
+		__mm_vmf_pte_unmap_unlock(vmf, ptep);
 		return 0;
 	}
 
@@ -7076,14 +8417,23 @@ static vm_fault_t do_numa_page(struct vm_fault *vmf)
 
 	target_nid = numa_migrate_check(folio, vmf, vmf->address, &flags,
 					writable, &last_cpupid);
-	if (target_nid == NUMA_NO_NODE)
+	if (target_nid == NUMA_NO_NODE) {
+		vma = __mm_vmf_vma(vmf);
+		ptep = __mm_vmf_pte(vmf);
+		if (unlikely(!ptep))
+			return 0;
 		goto out_map;
-	if (migrate_misplaced_folio_prepare(folio, vma, target_nid)) {
+	}
+	vma = __mm_vmf_vma(vmf);
+	if (__mm_migrate_misplaced_folio_prepare(folio, vma, target_nid)) {
 		flags |= TNF_MIGRATE_FAIL;
+		ptep = __mm_vmf_pte(vmf);
+		if (unlikely(!ptep))
+			return 0;
 		goto out_map;
 	}
 	/* The folio is isolated and isolation code holds a folio reference. */
-	pte_unmap_unlock(ptep, vmf->ptl);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 	writable = false;
 	ignore_writable = true;
 
@@ -7096,28 +8446,37 @@ static vm_fault_t do_numa_page(struct vm_fault *vmf)
 	}
 
 	flags |= TNF_MIGRATE_FAIL;
-	raw_ptep = pte_offset_map_lock(vma->vm_mm, pmd,
-				       vmf->address, &vmf->ptl);
-	vmf->pte = raw_ptep;
+	vma = __mm_vmf_vma(vmf);
+	pmd = __mm_vmf_pmd(vmf);
+	if (unlikely(!pmd))
+		return 0;
+	raw_ptep = __mm_vmf_pte_map_lock(vmf, __safec_vma_mm(vma), pmd,
+					 vmf->address);
 	if (unlikely(!raw_ptep))
 		return 0;
+	vma = __mm_vmf_vma(vmf);
 	ptep = raw_ptep;
 	if (unlikely(!pte_same(ptep_get(ptep), vmf->orig_pte))) {
-		pte_unmap_unlock(ptep, vmf->ptl);
+		__mm_vmf_pte_unmap_unlock(vmf, ptep);
 		return 0;
 	}
 out_map:
+	vma = __mm_vmf_vma(vmf);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!ptep))
+		return 0;
 	/*
 	 * Make it present again, depending on how arch implements
 	 * non-accessible ptes, some can allow access by kernel mode.
 	 */
 	if (folio && folio_test_large(folio))
-		numa_rebuild_large_mapping(vmf, vma, folio, pte, ignore_writable,
-					   pte_write_upgrade);
+		__mm_numa_rebuild_large_mapping(vmf, vma, folio, pte,
+						ignore_writable,
+						pte_write_upgrade);
 	else
-		numa_rebuild_single_mapping(vmf, vma, vmf->address, ptep,
-					    writable);
-	pte_unmap_unlock(ptep, vmf->ptl);
+		__mm_numa_rebuild_single_mapping(vmf, vma, vmf->address, ptep,
+						 writable);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 
 	if (nid != NUMA_NO_NODE)
 		task_numa_fault(last_cpupid, nid, nr_pages, flags);
@@ -7126,25 +8485,25 @@ out_map:
 
 static inline vm_fault_t create_huge_pmd(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	if (vma_is_anonymous(vma))
 		return do_huge_pmd_anonymous_page(vmf);
-	if (vma->vm_ops && vma->vm_ops->huge_fault)
-		return vma->vm_ops->huge_fault(vmf, PMD_ORDER);
+	if (__mm_vma_has_huge_fault(vma))
+		return __mm_vma_call_huge_fault(vma, vmf, PMD_ORDER);
 	return VM_FAULT_FALLBACK;
 }
 
 /* `inline' is required to avoid gcc 4.1.2 build error */
 static inline vm_fault_t wp_huge_pmd(struct vm_fault *vmf)
 {
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	const bool unshare = vmf->flags & FAULT_FLAG_UNSHARE;
 	vm_fault_t ret;
 
 	if (vma_is_anonymous(vma)) {
 		if (likely(!unshare) &&
 		    userfaultfd_huge_pmd_wp(vma, vmf->orig_pmd)) {
-			if (userfaultfd_wp_async(vmf->vma))
+			if (userfaultfd_wp_async(__mm_vmf_vma(vmf)))
 				goto split;
 			return handle_userfault(vmf, VM_UFFD_WP);
 		}
@@ -7152,21 +8511,23 @@ static inline vm_fault_t wp_huge_pmd(struct vm_fault *vmf)
 	}
 
 	if (vma->vm_flags & (VM_SHARED | VM_MAYSHARE)) {
-		if (vma->vm_ops && vma->vm_ops->huge_fault) {
-			ret = vma->vm_ops->huge_fault(vmf, PMD_ORDER);
+		if (__mm_vma_has_huge_fault(vma)) {
+			ret = __mm_vma_call_huge_fault(vma, vmf, PMD_ORDER);
 			if (!(ret & VM_FAULT_FALLBACK))
 				return ret;
+			vma = __mm_vmf_vma(vmf);
 		}
 	}
 
 split:
 	/* COW or write-notify handled on pte level: split pmd. */
+	vma = __mm_vmf_vma(vmf);
 	{
-		pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+		pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
 
 		if (unlikely(!pmd))
 			return VM_FAULT_FALLBACK;
-		__split_huge_pmd(vma, pmd, vmf->address, false);
+		__mm_split_huge_pmd(vma, pmd, vmf->address, false);
 	}
 
 	return VM_FAULT_FALLBACK;
@@ -7176,12 +8537,12 @@ static vm_fault_t create_huge_pud(struct vm_fault *vmf)
 {
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) &&			\
 	defined(CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD)
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	/* No support for anonymous transparent PUD pages yet */
 	if (vma_is_anonymous(vma))
 		return VM_FAULT_FALLBACK;
-	if (vma->vm_ops->huge_fault)
-		return vma->vm_ops->huge_fault(vmf, PUD_ORDER);
+	if (__mm_vma_has_huge_fault(vma))
+		return __mm_vma_call_huge_fault(vma, vmf, PUD_ORDER);
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
 	return VM_FAULT_FALLBACK;
 }
@@ -7190,22 +8551,28 @@ static vm_fault_t wp_huge_pud(struct vm_fault *vmf, pud_t orig_pud)
 {
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) &&			\
 	defined(CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD)
-	struct vm_area_struct *vma = vmf->vma;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	vm_fault_t ret;
 
 	/* No support for anonymous transparent PUD pages yet */
 	if (vma_is_anonymous(vma))
 		goto split;
 	if (vma->vm_flags & (VM_SHARED | VM_MAYSHARE)) {
-		if (vma->vm_ops->huge_fault) {
-			ret = vma->vm_ops->huge_fault(vmf, PUD_ORDER);
+		if (__mm_vma_has_huge_fault(vma)) {
+			ret = __mm_vma_call_huge_fault(vma, vmf, PUD_ORDER);
 			if (!(ret & VM_FAULT_FALLBACK))
 				return ret;
+			vma = __mm_vmf_vma(vmf);
 		}
 	}
 split:
 	/* COW or write-notify not handled on PUD level: split pud.*/
-	__split_huge_pud(vma, vmf->pud, vmf->address);
+	{
+		pud_t *__safec_nullable pud = __mm_vmf_pud(vmf);
+
+		if (pud)
+			__split_huge_pud(vma, pud, vmf->address);
+	}
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE && CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD */
 	return VM_FAULT_FALLBACK;
 }
@@ -7242,11 +8609,13 @@ static void fix_spurious_fault(struct vm_fault *vmf,
 	 */
 	if (vmf->flags & FAULT_FLAG_WRITE) {
 		if (ptlevel == PGTABLE_LEVEL_PTE)
-			flush_tlb_fix_spurious_fault(vmf->vma, vmf->address,
-						     vmf->pte);
+			flush_tlb_fix_spurious_fault(__mm_vmf_vma(vmf),
+						     vmf->address,
+						     __mm_vmf_pte(vmf));
 		else
-			flush_tlb_fix_spurious_fault_pmd(vmf->vma, vmf->address,
-							 vmf->pmd);
+			flush_tlb_fix_spurious_fault_pmd(__mm_vmf_vma(vmf),
+							 vmf->address,
+							 __mm_vmf_pmd(vmf));
 	}
 }
 /*
@@ -7265,9 +8634,20 @@ static void fix_spurious_fault(struct vm_fault *vmf,
  * and our return value.
  * See filemap_fault() and __folio_lock_or_retry().
  */
+__unsafe static __always_inline void
+__mm_vmf_huge_pmd_accessed(struct vm_fault *vmf)
+{
+	vmf->ptl = pmd_lock(vmf->vma->vm_mm, vmf->pmd);
+	if (!huge_pmd_set_accessed(vmf))
+		fix_spurious_fault(vmf, PGTABLE_LEVEL_PMD);
+	spin_unlock(vmf->ptl);
+}
+
 static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
 {
-	pmd_t *__mm_single __safec_nullable pmd = vmf->pmd;
+	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
+	pmd_t *__mm_single __safec_nullable pmd = __mm_vmf_pmd(vmf);
+	pte_t *__mm_single __safec_nullable ptep;
 	pte_t entry;
 
 	if (unlikely(!pmd))
@@ -7280,7 +8660,7 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
 		 * for an instant, it will be difficult to retract from
 		 * concurrent faults and from rmap lookups.
 		 */
-		vmf->pte = NULL;
+		__mm_vmf_set_pte(vmf, NULL);
 		vmf->flags &= ~FAULT_FLAG_ORIG_PTE_VALID;
 	} else {
 		pmd_t dummy_pmdval;
@@ -7298,33 +8678,31 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
 		 * of NULL, which helps new user think about why this place is
 		 * special.
 		 */
-		vmf->pte = pte_offset_map_rw_nolock(vmf->vma->vm_mm, pmd,
-						    vmf->address, &dummy_pmdval,
-						    &vmf->ptl);
-		if (unlikely(!vmf->pte))
+		ptep = __mm_vmf_pte_map_rw_nolock(vmf, __safec_vma_mm(vma),
+						  pmd, vmf->address,
+						  &dummy_pmdval);
+		if (unlikely(!ptep))
 			return 0;
-		vmf->orig_pte = ptep_get_lockless(vmf->pte);
+		vmf->orig_pte = ptep_get_lockless(ptep);
 		vmf->flags |= FAULT_FLAG_ORIG_PTE_VALID;
 
-		if (pte_none(vmf->orig_pte)) {
-			pte_unmap(vmf->pte);
-			vmf->pte = NULL;
-		}
+		if (pte_none(vmf->orig_pte))
+			__mm_vmf_pte_unmap_clear(vmf);
 	}
 
-	if (!vmf->pte)
+	if (!__mm_vmf_pte(vmf))
 		return do_pte_missing(vmf);
 
 	if (!pte_present(vmf->orig_pte))
 		return do_swap_page(vmf);
 
-	if (pte_protnone(vmf->orig_pte) && vma_is_accessible(vmf->vma)) {
+	if (pte_protnone(vmf->orig_pte) && vma_is_accessible(__mm_vmf_vma(vmf))) {
 		/*
 		 * RWP-protected PTEs are protnone plus the uffd bit. On a
 		 * VM_UFFD_RWP VMA, a protnone PTE without the uffd bit is
 		 * NUMA hinting and must still fall through to do_numa_page().
 		 */
-		if (userfaultfd_pte_rwp(vmf->vma, vmf->orig_pte)) {
+		if (userfaultfd_pte_rwp(__mm_vmf_vma(vmf), vmf->orig_pte)) {
 			if (!(vmf->flags & FAULT_FLAG_UNSHARE))
 				return do_uffd_rwp(vmf);
 		} else {
@@ -7332,10 +8710,14 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
 		}
 	}
 
-	spin_lock(vmf->ptl);
+	__mm_vmf_spin_lock(vmf);
 	entry = vmf->orig_pte;
-	if (unlikely(!pte_same(ptep_get(vmf->pte), entry))) {
-		update_mmu_tlb(vmf->vma, vmf->address, vmf->pte);
+	vma = __mm_vmf_vma(vmf);
+	ptep = __mm_vmf_pte(vmf);
+	if (unlikely(!ptep))
+		return 0;
+	if (unlikely(!pte_same(ptep_get(ptep), entry))) {
+		__mm_update_mmu_tlb(vma, vmf->address, ptep);
 		goto unlock;
 	}
 	if (vmf->flags & (FAULT_FLAG_WRITE|FAULT_FLAG_UNSHARE)) {
@@ -7345,14 +8727,11 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
 			entry = pte_mkdirty(entry);
 	}
 	entry = pte_mkyoung(entry);
-	if (ptep_set_access_flags(vmf->vma, vmf->address, vmf->pte, entry,
-				vmf->flags & FAULT_FLAG_WRITE))
-		update_mmu_cache_range(vmf, vmf->vma, vmf->address,
-				vmf->pte, 1);
-	else
+	if (!__mm_vmf_set_access_flags_and_update(vmf, vmf->address, entry,
+						  vmf->flags & FAULT_FLAG_WRITE))
 		fix_spurious_fault(vmf, PGTABLE_LEVEL_PTE);
 unlock:
-	pte_unmap_unlock(vmf->pte, vmf->ptl);
+	__mm_vmf_pte_unmap_unlock_self(vmf);
 	return 0;
 }
 
@@ -7366,63 +8745,92 @@ static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
 		unsigned long address, unsigned int flags)
 {
 	struct vm_fault vmf = {
-		.vma = vma,
 		.address = address & PAGE_MASK,
 		.real_address = address,
 		.flags = flags,
 		.pgoff = linear_page_index(vma, address),
 		.gfp_mask = __get_fault_gfp_mask(vma),
 	};
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm;
 	vm_flags_t vm_flags = vma->vm_flags;
 	pgd_t *pgd;
 	p4d_t *p4d;
 	vm_fault_t ret;
+
+	__mm_vmf_set_vma(&vmf, vma);
+	mm = __safec_vma_mm(__mm_vmf_vma(&vmf));
 
 	pgd = pgd_offset(mm, address);
 	p4d = p4d_alloc(mm, pgd, address);
 	if (!p4d)
 		return VM_FAULT_OOM;
 
-	vmf.pud = pud_alloc(mm, p4d, address);
-	if (!vmf.pud)
-		return VM_FAULT_OOM;
+	{
+		pud_t *__safec_nullable pud = pud_alloc(mm, p4d, address);
+
+		if (!pud)
+			return VM_FAULT_OOM;
+		__mm_vmf_set_pud(&vmf, pud);
+	}
 retry_pud:
-	if (pud_none(*vmf.pud) &&
-	    thp_vma_allowable_order(vma, vm_flags, TVA_PAGEFAULT, PUD_ORDER)) {
-		ret = create_huge_pud(&vmf);
-		if (!(ret & VM_FAULT_FALLBACK))
-			return ret;
-	} else {
-		pud_t orig_pud = *vmf.pud;
+	{
+		pud_t *__safec_nullable pud = __mm_vmf_pud(&vmf);
 
-		barrier();
-		if (pud_trans_huge(orig_pud)) {
+		if (unlikely(!pud))
+			return VM_FAULT_SIGBUS;
+		if (pud_none(*pud) &&
+		    thp_vma_allowable_order(__mm_vmf_vma(&vmf), vm_flags,
+					    TVA_PAGEFAULT, PUD_ORDER)) {
+			ret = create_huge_pud(&vmf);
+			if (!(ret & VM_FAULT_FALLBACK))
+				return ret;
+		} else {
+			pud_t *__safec_nullable p2 = __mm_vmf_pud(&vmf);
+			pud_t orig_pud;
 
-			/*
-			 * TODO once we support anonymous PUDs: NUMA case and
-			 * FAULT_FLAG_UNSHARE handling.
-			 */
-			if ((flags & FAULT_FLAG_WRITE) && !pud_write(orig_pud)) {
-				ret = wp_huge_pud(&vmf, orig_pud);
-				if (!(ret & VM_FAULT_FALLBACK))
-					return ret;
-			} else {
-				huge_pud_set_accessed(&vmf, orig_pud);
-				return 0;
+			if (unlikely(!p2))
+				return VM_FAULT_SIGBUS;
+			orig_pud = *p2;
+
+			barrier();
+			if (pud_trans_huge(orig_pud)) {
+
+				/*
+				 * TODO once we support anonymous PUDs: NUMA case and
+				 * FAULT_FLAG_UNSHARE handling.
+				 */
+				if ((flags & FAULT_FLAG_WRITE) && !pud_write(orig_pud)) {
+					ret = wp_huge_pud(&vmf, orig_pud);
+					if (!(ret & VM_FAULT_FALLBACK))
+						return ret;
+				} else {
+					huge_pud_set_accessed(&vmf, orig_pud);
+					return 0;
+				}
 			}
 		}
 	}
 
-	vmf.pmd = pmd_alloc(mm, vmf.pud, address);
-	if (!vmf.pmd)
-		return VM_FAULT_OOM;
+	pmd_t *__safec_nullable pmd_cur;
 
-	/* Huge pud page fault raced with pmd_alloc? */
-	if (pud_trans_unstable(vmf.pud))
-		goto retry_pud;
+	mm = __safec_vma_mm(vma);
+	{
+		pud_t *__safec_nullable pud = __mm_vmf_pud(&vmf);
+		int pmd_err;
 
-	if (pmd_none(*vmf.pmd) &&
+		if (unlikely(!pud))
+			return VM_FAULT_SIGBUS;
+		pmd_err = __mm_vmf_alloc_pmd_check_pud(&vmf, address);
+		if (pmd_err == -ENOMEM)
+			return VM_FAULT_OOM;
+		if (pmd_err == -EAGAIN)
+			goto retry_pud;
+		pmd_cur = __mm_vmf_pmd(&vmf);
+		if (unlikely(!pmd_cur))
+			return VM_FAULT_OOM;
+	}
+
+	if (pmd_none(*pmd_cur) &&
 	    thp_vma_allowable_order(vma, vm_flags, TVA_PAGEFAULT, PMD_ORDER)) {
 		ret = create_huge_pmd(&vmf);
 		if (ret & VM_FAULT_FALLBACK)
@@ -7431,7 +8839,7 @@ retry_pud:
 			return ret;
 	}
 
-	vmf.orig_pmd = pmdp_get_lockless(vmf.pmd);
+	vmf.orig_pmd = pmdp_get_lockless(pmd_cur);
 	if (pmd_none(vmf.orig_pmd))
 		goto fallback;
 
@@ -7440,7 +8848,7 @@ retry_pud:
 			return do_huge_pmd_device_private(&vmf);
 
 		if (pmd_is_migration_entry(vmf.orig_pmd))
-			pmd_migration_entry_wait(mm, vmf.pmd);
+			pmd_migration_entry_wait(__safec_vma_mm(vma), pmd_cur);
 		return 0;
 	}
 	if (pmd_trans_huge(vmf.orig_pmd)) {
@@ -7456,10 +8864,7 @@ retry_pud:
 			if (!(ret & VM_FAULT_FALLBACK))
 				return ret;
 		} else {
-			vmf.ptl = pmd_lock(mm, vmf.pmd);
-			if (!huge_pmd_set_accessed(&vmf))
-				fix_spurious_fault(&vmf, PGTABLE_LEVEL_PMD);
-			spin_unlock(vmf.ptl);
+			__mm_vmf_huge_pmd_accessed(&vmf);
 			return 0;
 		}
 	}
@@ -7517,10 +8922,7 @@ static inline void mm_account_fault(struct mm_struct *mm, struct pt_regs *regs,
 	 */
 	major = (ret & VM_FAULT_MAJOR) || (flags & FAULT_FLAG_TRIED);
 
-	if (major)
-		current->maj_flt++;
-	else
-		current->min_flt++;
+	__mm_account_current_fault(major);
 
 	/*
 	 * If the fault is done for GUP, regs will be NULL.  We only do the
@@ -7597,15 +8999,24 @@ static vm_fault_t sanitize_fault_flags(struct vm_area_struct *vma,
  * The lock may have been released depending on flags and our
  * return value.  See filemap_fault() and __folio_lock_or_retry().
  */
+static __always_inline void
+__mm_account_fault_unchecked(struct mm_struct *_Unchecked mm,
+			     struct pt_regs *__safec_nullable regs,
+			     unsigned long address, unsigned int flags,
+			     vm_fault_t ret)
+{
+	__unsafe { mm_account_fault(mm, regs, address, flags, ret); }
+}
+
 vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
 			   unsigned int flags, struct pt_regs *regs)
 {
 	/* If the fault handler drops the mmap_lock, vma may be freed */
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *_Unchecked mm = __safec_vma_mm(vma);
 	vm_fault_t ret;
 	bool is_droppable;
 
-	__set_current_state(TASK_RUNNING);
+	__mm_set_current_running();
 
 	ret = sanitize_fault_flags(vma, &flags);
 	if (ret)
@@ -7630,7 +9041,7 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
 	lru_gen_enter_fault(vma);
 
 	if (unlikely(vma_is_hugetlb(vma)))
-		ret = hugetlb_fault(vma->vm_mm, vma, address, flags);
+		ret = __mm_hugetlb_fault(vma, address, flags);
 	else
 		ret = __handle_mm_fault(vma, address, flags);
 
@@ -7658,11 +9069,11 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
 		 * VM_FAULT_OOM), there is no need to kill anything.
 		 * Just clean up the OOM state peacefully.
 		 */
-		if (task_in_memcg_oom(current) && !(ret & VM_FAULT_OOM))
+		if (__mm_current_in_memcg_oom() && !(ret & VM_FAULT_OOM))
 			mem_cgroup_oom_synchronize(false);
 	}
 out:
-	mm_account_fault(mm, regs, address, flags, ret);
+	__mm_account_fault_unchecked(mm, regs, address, flags, ret);
 
 	return ret;
 }
@@ -7673,7 +9084,8 @@ EXPORT_SYMBOL_GPL(handle_mm_fault);
  * Allocate p4d page table.
  * We've already handled the fast-path in-line.
  */
-int __p4d_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
+__unsafe static __always_inline int
+__mm_p4d_alloc_locked(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
 {
 	p4d_t *new = p4d_alloc_one(mm, address);
 	if (!new)
@@ -7689,6 +9101,11 @@ int __p4d_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
 	spin_unlock(&mm->page_table_lock);
 	return 0;
 }
+
+int __p4d_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
+{
+	return __mm_p4d_alloc_locked(mm, pgd, address);
+}
 #endif /* __PAGETABLE_P4D_FOLDED */
 
 #ifndef __PAGETABLE_PUD_FOLDED
@@ -7696,7 +9113,8 @@ int __p4d_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
  * Allocate page upper directory.
  * We've already handled the fast-path in-line.
  */
-int __pud_alloc(struct mm_struct *mm, p4d_t *p4d, unsigned long address)
+__unsafe static __always_inline int
+__mm_pud_alloc_locked(struct mm_struct *mm, p4d_t *p4d, unsigned long address)
 {
 	pud_t *new = pud_alloc_one(mm, address);
 	if (!new)
@@ -7712,6 +9130,11 @@ int __pud_alloc(struct mm_struct *mm, p4d_t *p4d, unsigned long address)
 	spin_unlock(&mm->page_table_lock);
 	return 0;
 }
+
+int __pud_alloc(struct mm_struct *mm, p4d_t *p4d, unsigned long address)
+{
+	return __mm_pud_alloc_locked(mm, p4d, address);
+}
 #endif /* __PAGETABLE_PUD_FOLDED */
 
 #ifndef __PAGETABLE_PMD_FOLDED
@@ -7719,7 +9142,8 @@ int __pud_alloc(struct mm_struct *mm, p4d_t *p4d, unsigned long address)
  * Allocate page middle directory.
  * We've already handled the fast-path in-line.
  */
-int __pmd_alloc(struct mm_struct *mm, pud_t *pud, unsigned long address)
+__unsafe static __always_inline int
+__mm_pmd_alloc_locked(struct mm_struct *mm, pud_t *pud, unsigned long address)
 {
 	spinlock_t *ptl;
 	pmd_t *new = pmd_alloc_one(mm, address);
@@ -7737,6 +9161,11 @@ int __pmd_alloc(struct mm_struct *mm, pud_t *pud, unsigned long address)
 	spin_unlock(ptl);
 	return 0;
 }
+
+int __pmd_alloc(struct mm_struct *mm, pud_t *pud, unsigned long address)
+{
+	return __mm_pmd_alloc_locked(mm, pud, address);
+}
 #endif /* __PAGETABLE_PMD_FOLDED */
 
 static inline void pfnmap_args_setup(struct follow_pfnmap_args *args,
@@ -7746,13 +9175,22 @@ static inline void pfnmap_args_setup(struct follow_pfnmap_args *args,
 				     unsigned long addr_mask, bool writable,
 				     bool special)
 {
-	args->lock = lock;
-	args->ptep = ptep;
-	args->pfn = pfn_base + ((args->address & ~addr_mask) >> PAGE_SHIFT);
-	args->addr_mask = addr_mask;
-	args->pgprot = pgprot;
-	args->writable = writable;
-	args->special = special;
+	__mm_pfnmap_args_setup(args, lock, ptep, pgprot, pfn_base, addr_mask,
+			       writable, special);
+}
+
+static __always_inline void
+__mm_pfnmap_args_setup_unchecked(struct follow_pfnmap_args *args,
+				 spinlock_t *_Unchecked ptl,
+				 pte_t *_Unchecked __safec_nullable ptep,
+				 pgprot_t pgprot, unsigned long pfn,
+				 unsigned long addr_mask, bool writable,
+				 bool special)
+{
+	__unsafe {
+		pfnmap_args_setup(args, ptl, ptep, pgprot, pfn, addr_mask,
+				  writable, special);
+	}
 }
 
 static inline void pfnmap_lockdep_assert(struct vm_area_struct *vma)
@@ -7763,9 +9201,9 @@ static inline void pfnmap_lockdep_assert(struct vm_area_struct *vma)
 
 	if (mapping)
 		lockdep_assert(lockdep_is_held(&mapping->i_mmap_rwsem) ||
-			       lockdep_is_held(&vma->vm_mm->mmap_lock));
+			       lockdep_is_held(&__safec_vma_mm(vma)->mmap_lock));
 	else
-		lockdep_assert(lockdep_is_held(&vma->vm_mm->mmap_lock));
+		lockdep_assert(lockdep_is_held(&__safec_vma_mm(vma)->mmap_lock));
 #endif
 }
 
@@ -7802,9 +9240,9 @@ static inline void pfnmap_lockdep_assert(struct vm_area_struct *vma)
  */
 int follow_pfnmap_start(struct follow_pfnmap_args *args)
 {
-	struct vm_area_struct *vma = args->vma;
+	struct vm_area_struct *vma = __mm_pfnmap_args_vma(args);
 	unsigned long address = args->address;
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm;
 	spinlock_t *__single lock;
 	pgd_t *pgdp;
 	p4d_t *p4dp, p4d;
@@ -7813,6 +9251,7 @@ int follow_pfnmap_start(struct follow_pfnmap_args *args)
 	pte_t *ptep, pte;
 
 	pfnmap_lockdep_assert(vma);
+	mm = __safec_vma_mm(vma);
 
 	if (unlikely(address < vma->vm_start || address >= vma->vm_end))
 		goto out;
@@ -7871,18 +9310,24 @@ retry:
 		return 0;
 	}
 
-	ptep = pte_offset_map_lock(mm, pmdp, address, &lock);
-	if (!ptep)
-		goto out;
-	pte = ptep_get(ptep);
-	if (!pte_present(pte))
-		goto unlock;
-	pfnmap_args_setup(args, lock, ptep, pte_pgprot(pte),
-			  pte_pfn(pte), PAGE_MASK, pte_write(pte),
-			  pte_special(pte));
-	return 0;
+	{
+		spinlock_t *_Unchecked __single pte_lock = NULL;
+
+		ptep = __mm_pte_offset_map_lock_unchecked(mm, pmdp, address,
+							  &pte_lock);
+		if (!ptep)
+			goto out;
+		pte = ptep_get(ptep);
+		if (!pte_present(pte))
+			goto unlock;
+		__mm_pfnmap_args_setup_unchecked(args, pte_lock, ptep,
+						 pte_pgprot(pte), pte_pfn(pte),
+						 PAGE_MASK, pte_write(pte),
+						 pte_special(pte));
+		return 0;
 unlock:
-	pte_unmap_unlock(ptep, lock);
+		__mm_pte_unmap_unlock_unchecked(ptep, pte_lock);
+	}
 out:
 	return -EINVAL;
 }
@@ -7897,10 +9342,7 @@ EXPORT_SYMBOL_GPL(follow_pfnmap_start);
  */
 void follow_pfnmap_end(struct follow_pfnmap_args *args)
 {
-	if (args->lock)
-		spin_unlock(args->lock);
-	if (args->ptep)
-		pte_unmap(args->ptep);
+	__mm_pfnmap_args_end(args);
 }
 EXPORT_SYMBOL_GPL(follow_pfnmap_end);
 
@@ -7932,7 +9374,9 @@ int generic_access_phys(struct vm_area_struct *vma, unsigned long addr,
 	int offset = offset_in_page(addr);
 	int ret = -EINVAL;
 	bool writable;
-	struct follow_pfnmap_args args = { .vma = vma, .address = addr };
+	struct follow_pfnmap_args args;
+
+	__mm_pfnmap_args_init(&args, vma, addr);
 
 	/*
 	 * Limit access to one page at a time, as that's what follow_pfnmap_start()
@@ -7950,7 +9394,7 @@ retry:
 	 * cannot distinguish memblock allocations from non-RAM reliably, so
 	 * we cannot easily reject them here.
 	 */
-	page = pfn_to_online_page(args.pfn);
+	page = __mm_pfn_to_online_page(args.pfn);
 	if (page && !PageReserved(page)) {
 		follow_pfnmap_end(&args);
 		return -EINVAL;
@@ -7965,7 +9409,7 @@ retry:
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	maddr_raw = ioremap_prot(phys_addr, PAGE_SIZE, prot);
+	maddr_raw = __mm_ioremap_prot(phys_addr, PAGE_SIZE, prot);
 	if (!maddr_raw)
 		return -ENOMEM;
 	maddr = __mm_forge_iomem_page(maddr_raw);
@@ -8039,18 +9483,22 @@ static int __access_remote_vm(struct mm_struct *mm, unsigned long addr,
 		void *__single maddr_raw;
 		char *__bidi_indexable maddr;
 		struct folio *folio;
-		struct vm_area_struct *__single vma;
-		struct page *__single page = get_user_page_vma_remote(mm, addr,
-							     gup_flags, &vma);
+		struct __mm_remote_vma rvma = { };
+		struct vm_area_struct *__single __safec_nullable vma;
+		struct page *__single page =
+			__mm_get_user_page_vma_remote(mm, addr, gup_flags, &rvma);
 #else
 		void *maddr;
 		struct folio *folio;
-		struct vm_area_struct *vma = NULL;
-		struct page *page = get_user_page_vma_remote(mm, addr,
-							     gup_flags, &vma);
+		struct __mm_remote_vma rvma = { };
+		struct vm_area_struct *vma;
+		struct page *page =
+			__mm_get_user_page_vma_remote(mm, addr, gup_flags, &rvma);
 #endif
 
-		if (IS_ERR(page)) {
+		vma = __mm_remote_vma_get(&rvma);
+
+		if (__mm_page_is_err(page)) {
 			/* We might need to expand the stack to access it */
 			vma = vma_lookup(mm, addr);
 			if (!vma) {
@@ -8074,18 +9522,22 @@ static int __access_remote_vm(struct mm_struct *mm, unsigned long addr,
 			 */
 			bytes = 0;
 #ifdef CONFIG_HAVE_IOREMAP_PROT
-			if (vma->vm_ops && vma->vm_ops->access)
+			if (__mm_vma_has_access(vma))
 #ifdef __SAFE_C__
-				bytes = vma->vm_ops->access(vma, addr, cur,
-							    len, write);
+				bytes = __mm_vma_call_access(vma, addr, cur,
+							     len, write);
 #else
-				bytes = vma->vm_ops->access(vma, addr, buf,
-							    len, write);
+				bytes = __mm_vma_call_access(vma, addr, buf,
+							     len, write);
 #endif
 #endif
 			if (bytes <= 0)
 				break;
 		} else {
+			if (unlikely(!vma)) {
+				put_page(page);
+				break;
+			}
 			folio = page_folio(page);
 			bytes = len;
 			offset = addr & (PAGE_SIZE-1);
@@ -8218,16 +9670,19 @@ int __copy_remote_mm_str(struct mm_struct *mm, unsigned long addr,
 		char *__bidi_indexable maddr;
 		struct folio *folio;
 		struct page *__single page;
-		struct vm_area_struct *__single vma;
+		struct __mm_remote_vma rvma = { };
+		struct vm_area_struct *__single __safec_nullable vma;
 #else
 		void *maddr;
 		struct folio *folio;
 		struct page *page;
-		struct vm_area_struct *vma = NULL;
+		struct __mm_remote_vma rvma = { };
+		struct vm_area_struct *vma;
 #endif
 
-		page = get_user_page_vma_remote(mm, addr, gup_flags, &vma);
-		if (IS_ERR(page)) {
+		page = __mm_get_user_page_vma_remote(mm, addr, gup_flags, &rvma);
+		vma = __mm_remote_vma_get(&rvma);
+		if (__mm_page_is_err(page)) {
 			/*
 			 * Treat as a total failure for now until we decide how
 			 * to handle the CONFIG_HAVE_IOREMAP_PROT case and
@@ -8317,10 +9772,8 @@ out:
  * Print the name of a VMA.
  */
 #ifdef __SAFE_C__
-void print_vma_addr(const char *prefix, unsigned long ip)
-#else
-void print_vma_addr(char *prefix, unsigned long ip)
-#endif
+__unsafe static __always_inline void
+__mm_print_vma_addr(const char *prefix, unsigned long ip)
 {
 	struct mm_struct *mm = current->mm;
 	struct vm_area_struct *vma;
@@ -8337,28 +9790,50 @@ void print_vma_addr(char *prefix, unsigned long ip)
 	vma = vma_lookup(mm, ip);
 	if (vma && vma->vm_file) {
 		struct file *f = vma->vm_file;
-#ifdef __SAFE_C__
-		const char *__null_terminated nt_prefix;
+		const char *__null_terminated nt_prefix =
+			__unsafe_forge_null_terminated(const char *, prefix);
 
-		__unsafe {
-			nt_prefix = __unsafe_forge_null_terminated(const char *,
-								   prefix);
-		}
 		ip -= vma->vm_start;
 		ip += vma_start_pgoff(vma) << PAGE_SHIFT;
 		printk("%s%pD[%lx,%lx+%lx]", nt_prefix, f, ip,
 				vma->vm_start,
 				vma->vm_end - vma->vm_start);
+	}
+	mmap_read_unlock(mm);
+}
+
+void print_vma_addr(const char *prefix, unsigned long ip)
+{
+	__mm_print_vma_addr(prefix, ip);
+}
 #else
+void print_vma_addr(char *prefix, unsigned long ip)
+{
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma;
+
+	if (!mm)
+		return;
+
+	/*
+	 * we might be running from an atomic context so we cannot sleep
+	 */
+	if (!mmap_read_trylock(mm))
+		return;
+
+	vma = vma_lookup(mm, ip);
+	if (vma && vma->vm_file) {
+		struct file *f = vma->vm_file;
+
 		ip -= vma->vm_start;
 		ip += vma_start_pgoff(vma) << PAGE_SHIFT;
 		printk("%s%pD[%lx,%lx+%lx]", prefix, f, ip,
 				vma->vm_start,
 				vma->vm_end - vma->vm_start);
-#endif
 	}
 	mmap_read_unlock(mm);
 }
+#endif
 
 #if defined(CONFIG_PROVE_LOCKING) || defined(CONFIG_DEBUG_ATOMIC_SLEEP)
 void __might_fault(const char *file, int line)

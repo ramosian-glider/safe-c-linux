@@ -8,7 +8,7 @@
 
 unsigned long initrd_start, initrd_end;
 int initrd_below_start_ok;
-static int __initdata mount_initrd = 1;
+__unsafe static int __initdata mount_initrd = 1;
 
 phys_addr_t phys_initrd_start __initdata;
 unsigned long phys_initrd_size __initdata;
@@ -22,41 +22,38 @@ static int __init no_initrd(char *str)
 
 __setup("noinitrd", no_initrd);
 
+__unsafe static __always_inline bool
+parse_initrdmem(const char *__single __safec_noescape raw,
+		phys_addr_t *start_out, unsigned long *size_out)
+{
+	const char *__null_terminated p =
+		__unsafe_forge_null_terminated(const char *, raw);
+	char *_Unchecked __single endp;
+	phys_addr_t start;
+
+	start = memparse(p, &endp);
+	if (*endp == ',') {
+		const char *__bidi_indexable next =
+			__unsafe_forge_bidi_indexable(const char *, endp, 2);
+
+		*start_out = start;
+		*size_out = memparse(__unsafe_forge_null_terminated(const char *,
+								    next + 1),
+				     NULL);
+		return true;
+	}
+	return false;
+}
+
 static int __init early_initrdmem(char *p)
 {
 	phys_addr_t start;
 	unsigned long size;
-#ifdef __SAFE_C__
-	char *__single endp;
-	const char *__null_terminated s;
 
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, p);
-	}
-	start = memparse(s, &endp);
-	if (*endp == ',') {
-		const char *__null_terminated next;
-
-		__unsafe {
-			next = __unsafe_forge_null_terminated(const char *,
-					(unsigned long)endp + 1);
-		}
-		size = memparse(next, NULL);
-
+	if (parse_initrdmem(p, &start, &size)) {
 		phys_initrd_start = start;
 		phys_initrd_size = size;
 	}
-#else
-	char *endp;
-
-	start = memparse(p, &endp);
-	if (*endp == ',') {
-		size = memparse(endp + 1, NULL);
-
-		phys_initrd_start = start;
-		phys_initrd_size = size;
-	}
-#endif
 	return 0;
 }
 early_param("initrdmem", early_initrdmem);

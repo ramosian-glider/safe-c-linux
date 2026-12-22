@@ -56,8 +56,8 @@ int sockptr_to_sockopt(sockopt_t *opt, sockptr_t optval, sockptr_t optlen,
  * while the proto-layer callbacks are converted to take a sockopt_t; the
  * caller writes opt->optlen back to the user optlen after the callback.
  */
-static inline int sockopt_init_user(sockopt_t *opt, char __user *optval,
-				    int __user *optlen)
+__unsafe static inline int sockopt_init_user(sockopt_t *opt, char __user *optval,
+					     int __user *optlen)
 {
 	int len;
 
@@ -82,7 +82,7 @@ static inline int sockopt_init_user(sockopt_t *opt, char __user *optval,
  * the head of optval. Only a user buffer can be longer than the optlen the
  * caller declared, so a kernel-backed optval is refused with -EINVAL.
  */
-static inline int sockopt_expand_out(sockopt_t *opt, size_t size)
+__unsafe static inline int sockopt_expand_out(sockopt_t *opt, size_t size)
 {
 	if (size <= (size_t)opt->optlen)
 		return 0;
@@ -99,9 +99,8 @@ static inline int sockopt_expand_out(sockopt_t *opt, size_t size)
 
 #ifdef __SAFE_C__
 	{
-		void __user *__single __ubuf;
+		void __user *__single __ubuf = opt->iter_out.ubuf;
 
-		__unsafe { __ubuf = opt->iter_out.ubuf; }
 		iov_iter_ubuf(&opt->iter_out, ITER_DEST, __ubuf, size);
 	}
 #else
@@ -183,10 +182,12 @@ enum sock_shutdown_cmd {
 struct socket_wq {
 	/* Note: wait MUST be first field of socket_wq */
 	wait_queue_head_t	wait;
-	struct fasync_struct	*fasync_list;
+	struct fasync_struct	*_Unchecked __safec_nullable fasync_list;
 	unsigned long		flags; /* %SOCKWQ_ASYNC_NOSPACE, etc */
 	struct rcu_head		rcu;
 } ____cacheline_aligned_in_smp;
+
+struct proto_ops;
 
 /**
  *  struct socket - general BSD socket
@@ -205,31 +206,12 @@ struct socket {
 
 	unsigned long		flags;
 
-	struct file		*file;
-	struct sock		*sk;
-	const struct proto_ops	*ops; /* Might change with MPTCP. */
+	struct file		*_Unchecked file;
+	struct sock		*_Unchecked sk;
+	const struct proto_ops	*_Unchecked ops; /* Might change with MPTCP. */
 
 	struct socket_wq	wq;
 };
-
-/*
- * "descriptor" for what we're up to with a read.
- * This allows us to use the same read code yet
- * have multiple different users of the data that
- * we read from a file.
- *
- * The simplest case just copies the data to user
- * mode.
- */
-typedef struct {
-	size_t written;
-	size_t count;
-	union {
-		char __user *buf;
-		void *data;
-	} arg;
-	int error;
-} read_descriptor_t;
 
 struct vm_area_struct;
 struct page;
@@ -237,81 +219,10 @@ struct msghdr;
 struct module;
 struct sk_buff;
 struct proto_accept_arg;
-typedef int (*sk_read_actor_t)(read_descriptor_t *, struct sk_buff *,
-			       unsigned int, size_t);
-typedef int (*skb_read_actor_t)(struct sock *, struct sk_buff *);
 
 
-struct proto_ops {
-	int		family;
-	struct module	*owner;
-	int		(*release)   (struct socket *sock);
-	int		(*bind)	     (struct socket *sock,
-				      struct sockaddr_unsized *myaddr,
-				      int sockaddr_len);
-	int		(*connect)   (struct socket *sock,
-				      struct sockaddr_unsized *vaddr,
-				      int sockaddr_len, int flags);
-	int		(*socketpair)(struct socket *sock1,
-				      struct socket *sock2);
-	int		(*accept)    (struct socket *sock,
-				      struct socket *newsock,
-				      struct proto_accept_arg *arg);
-	int		(*getname)   (struct socket *sock,
-				      struct sockaddr *addr,
-				      int peer);
-	__poll_t	(*poll)	     (struct file *file, struct socket *sock,
-				      struct poll_table_struct *wait);
-	int		(*ioctl)     (struct socket *sock, unsigned int cmd,
-				      unsigned long arg);
-#ifdef CONFIG_COMPAT
-	int	 	(*compat_ioctl) (struct socket *sock, unsigned int cmd,
-				      unsigned long arg);
-#endif
-	int		(*gettstamp) (struct socket *sock, void __user *userstamp,
-				      bool timeval, bool time32);
-	int		(*listen)    (struct socket *sock, int len);
-	int		(*shutdown)  (struct socket *sock, int flags);
-	int		(*setsockopt)(struct socket *sock, int level,
-				      int optname, sockptr_t optval,
-				      unsigned int optlen);
-	int		(*getsockopt)(struct socket *sock, int level,
-				      int optname, char __user *optval, int __user *optlen);
-	int		(*getsockopt_iter)(struct socket *sock, int level,
-					   int optname, sockopt_t *opt);
-	void		(*show_fdinfo)(struct seq_file *m, struct socket *sock);
-	int		(*sendmsg)   (struct socket *sock, struct msghdr *m,
-				      size_t total_len);
-	/* Notes for implementing recvmsg:
-	 * ===============================
-	 * msg->msg_namelen should get updated by the recvmsg handlers
-	 * iff msg_name != NULL. It is by default 0 to prevent
-	 * returning uninitialized memory to user space.  The recvfrom
-	 * handlers can assume that msg.msg_name is either NULL or has
-	 * a minimum size of sizeof(struct sockaddr_storage).
-	 */
-	int		(*recvmsg)   (struct socket *sock, struct msghdr *m,
-				      size_t total_len, int flags);
-	int		(*mmap)	     (struct file *file, struct socket *sock,
-				      struct vm_area_struct * vma);
-	ssize_t 	(*splice_read)(struct socket *sock,  loff_t *ppos,
-				       struct pipe_inode_info *pipe, size_t len, unsigned int flags);
-	void		(*splice_eof)(struct socket *sock);
-	int		(*set_peek_off)(struct sock *sk, int val);
-	int		(*peek_len)(struct socket *sock);
 
-	/* The following functions are called internally by kernel with
-	 * sock lock already held.
-	 */
-	int		(*read_sock)(struct sock *sk, read_descriptor_t *desc,
-				     sk_read_actor_t recv_actor);
-	/* This is different from read_sock(), it reads an entire skb at a time. */
-	int		(*read_skb)(struct sock *sk, skb_read_actor_t recv_actor);
-	int		(*sendmsg_locked)(struct sock *sk, struct msghdr *msg,
-					  size_t size);
-	int		(*set_rcvlowat)(struct sock *sk, int val);
-	void		(*set_rcvbuf)(struct sock *sk, int val);
-};
+
 
 #define DECLARE_SOCKADDR(type, dst, src)	\
 	type dst = ({ __sockaddr_check_size(sizeof(*dst)); (type) src; })
@@ -320,7 +231,7 @@ struct net_proto_family {
 	int		family;
 	int		(*create)(struct net *net, struct socket *sock,
 				  int protocol, int kern);
-	struct module	*owner;
+	struct module	*_Unchecked owner;
 };
 
 struct iovec;
@@ -337,11 +248,6 @@ int sock_wake_async(struct socket_wq *sk_wq, int how, int band);
 int sock_register(const struct net_proto_family *fam);
 void sock_unregister(int family);
 bool sock_is_registered(int family);
-int __sock_create(struct net *net, int family, int type, int proto,
-		  struct socket **res, int kern);
-int sock_create(int family, int type, int proto, struct socket **res);
-int sock_create_kern(struct net *net, int family, int type, int proto, struct socket **res);
-int sock_create_lite(int family, int type, int proto, struct socket **res);
 struct socket *sock_alloc(void);
 void sock_release(struct socket *sock);
 int sock_sendmsg(struct socket *sock, struct msghdr *msg);
@@ -414,25 +320,21 @@ static inline bool sendpage_ok(struct page *page)
 /*
  * Check sendpage_ok on contiguous pages.
  */
-static inline bool sendpages_ok(struct page *page, size_t len, size_t offset)
+__unsafe static inline bool sendpages_ok(struct page *page, size_t len, size_t offset)
 {
 #ifdef __SAFE_C__
 	struct page *p;
 	size_t count = 0;
 
-	__unsafe {
-		p = __unsafe_forge_single(struct page *,
-					  (unsigned long)page +
-					  (offset >> PAGE_SHIFT) * sizeof(*page));
-	}
+	p = __unsafe_forge_single(struct page *,
+				  (unsigned long)page +
+				  (offset >> PAGE_SHIFT) * sizeof(*page));
 	while (count < len) {
 		if (!sendpage_ok(p))
 			return false;
 
-		__unsafe {
-			p = __unsafe_forge_single(struct page *,
-						  (unsigned long)p + sizeof(*p));
-		}
+		p = __unsafe_forge_single(struct page *,
+					  (unsigned long)p + sizeof(*p));
 		count += PAGE_SIZE;
 	}
 #else
@@ -458,7 +360,6 @@ int kernel_recvmsg(struct socket *sock, struct msghdr *msg, struct kvec *vec,
 
 int kernel_bind(struct socket *sock, struct sockaddr_unsized *addr, int addrlen);
 int kernel_listen(struct socket *sock, int backlog);
-int kernel_accept(struct socket *sock, struct socket **newsock, int flags);
 int kernel_connect(struct socket *sock, struct sockaddr_unsized *addr, int addrlen,
 		   int flags);
 int kernel_getsockname(struct socket *sock, struct sockaddr *addr);
@@ -481,4 +382,111 @@ u32 kernel_sock_ip_overhead(struct sock *sk);
 #define MODULE_ALIAS_NET_PF_PROTO_NAME(pf, proto, name) \
 	MODULE_ALIAS("net-pf-" __stringify(pf) "-proto-" __stringify(proto) \
 		     name)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * "descriptor" for what we're up to with a read.
+ * This allows us to use the same read code yet
+ * have multiple different users of the data that
+ * we read from a file.
+ *
+ * The simplest case just copies the data to user
+ * mode.
+ */
+typedef struct {
+	size_t written;
+	size_t count;
+	union {
+		char __user *buf;
+		void *data;
+	} arg;
+	int error;
+} read_descriptor_t;
+
+typedef int (*sk_read_actor_t)(read_descriptor_t *, struct sk_buff *,
+			       unsigned int, size_t);
+typedef int (*skb_read_actor_t)(struct sock *, struct sk_buff *);
+
+struct proto_ops {
+	int		family;
+	struct module	*_Unchecked owner;
+	int		(*release)   (struct socket *sock);
+	int		(*bind)	     (struct socket *sock,
+				      struct sockaddr_unsized *myaddr,
+				      int sockaddr_len);
+	int		(*connect)   (struct socket *sock,
+				      struct sockaddr_unsized *vaddr,
+				      int sockaddr_len, int flags);
+	int		(*socketpair)(struct socket *sock1,
+				      struct socket *sock2);
+	int		(*accept)    (struct socket *sock,
+				      struct socket *newsock,
+				      struct proto_accept_arg *arg);
+	int		(*getname)   (struct socket *sock,
+				      struct sockaddr *addr,
+				      int peer);
+	__poll_t	(*poll)	     (struct file *file, struct socket *sock,
+				      struct poll_table_struct *wait);
+	int		(*ioctl)     (struct socket *sock, unsigned int cmd,
+				      unsigned long arg);
+#ifdef CONFIG_COMPAT
+	int	 	(*compat_ioctl) (struct socket *sock, unsigned int cmd,
+				      unsigned long arg);
+#endif
+	int		(*gettstamp) (struct socket *sock, void __user *userstamp,
+				      bool timeval, bool time32);
+	int		(*listen)    (struct socket *sock, int len);
+	int		(*shutdown)  (struct socket *sock, int flags);
+	int		(*setsockopt)(struct socket *sock, int level,
+				      int optname, sockptr_t optval,
+				      unsigned int optlen);
+	int		(*getsockopt)(struct socket *sock, int level,
+				      int optname, char __user *optval, int __user *optlen);
+	int		(*getsockopt_iter)(struct socket *sock, int level,
+					   int optname, sockopt_t *opt);
+	void		(*show_fdinfo)(struct seq_file *m, struct socket *sock);
+	int		(*sendmsg)   (struct socket *sock, struct msghdr *m,
+				      size_t total_len);
+	/* Notes for implementing recvmsg:
+	 * ===============================
+	 * msg->msg_namelen should get updated by the recvmsg handlers
+	 * iff msg_name != NULL. It is by default 0 to prevent
+	 * returning uninitialized memory to user space.  The recvfrom
+	 * handlers can assume that msg.msg_name is either NULL or has
+	 * a minimum size of sizeof(struct sockaddr_storage).
+	 */
+	int		(*recvmsg)   (struct socket *sock, struct msghdr *m,
+				      size_t total_len, int flags);
+	int		(*mmap)	     (struct file *file, struct socket *sock,
+				      struct vm_area_struct * vma);
+	ssize_t 	(*splice_read)(struct socket *sock,  loff_t *ppos,
+				       struct pipe_inode_info *pipe, size_t len, unsigned int flags);
+	void		(*splice_eof)(struct socket *sock);
+	int		(*set_peek_off)(struct sock *sk, int val);
+	int		(*peek_len)(struct socket *sk);
+
+	/* The following functions are called internally by kernel with
+	 * sock lock already held.
+	 */
+	int		(*read_sock)(struct sock *sk, read_descriptor_t *desc,
+				     sk_read_actor_t recv_actor);
+	/* This is different from read_sock(), it reads an entire skb at a time. */
+	int		(*read_skb)(struct sock *sk, skb_read_actor_t recv_actor);
+	int		(*sendmsg_locked)(struct sock *sk, struct msghdr *msg,
+					  size_t size);
+	int		(*set_rcvlowat)(struct sock *sk, int val);
+	void		(*set_rcvbuf)(struct sock *sk, int val);
+};
+
+int __sock_create(struct net *net, int family, int type, int proto,
+		  struct socket **res, int kern);
+int sock_create(int family, int type, int proto, struct socket **res);
+int sock_create_kern(struct net *net, int family, int type, int proto,
+		     struct socket **res);
+int sock_create_lite(int family, int type, int proto, struct socket **res);
+int kernel_accept(struct socket *sock, struct socket **newsock, int flags);
+
 #endif	/* _LINUX_NET_H */

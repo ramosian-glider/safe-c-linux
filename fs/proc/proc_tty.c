@@ -18,7 +18,101 @@
 /*
  * The /proc/tty directory inodes...
  */
-static struct proc_dir_entry *__safec_nullable proc_tty_driver;
+struct proc_tty_driver_box {
+	struct proc_dir_entry *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct proc_tty_driver_box proc_tty_driver_box;
+#define proc_tty_driver (proc_tty_driver_box.ptr)
+
+__unsafe static __always_inline void
+proc_tty_show_range_vals(struct seq_file *m, const struct tty_driver *p,
+			 dev_t from, int num)
+{
+	seq_printf(m, "%-20s ", p->driver_name ? p->driver_name : "unknown");
+	seq_printf(m, "/dev/%-8s ", p->name);
+	if (p->num > 1) {
+		seq_printf(m, "%3d %d-%d ", MAJOR(from), MINOR(from),
+			   MINOR(from) + num - 1);
+	} else {
+		seq_printf(m, "%3d %7d ", MAJOR(from), MINOR(from));
+	}
+}
+
+__unsafe static __always_inline void
+proc_tty_show_unknown_type(struct seq_file *m, const struct tty_driver *p)
+{
+	seq_printf(m, "type:%d.%d", p->type, p->subtype);
+}
+
+__unsafe static __always_inline struct tty_driver *
+proc_tty_driver_from_void(void *v)
+{
+	return list_entry(v, struct tty_driver, tty_drivers);
+}
+
+__unsafe static __always_inline void
+proc_tty_maybe_show_pseudo(struct seq_file *m, struct tty_driver *p)
+{
+	if (&p->tty_drivers != tty_drivers.next)
+		return;
+
+	/* pseudo-drivers first */
+	seq_printf(m, "%-20s /dev/%-8s ", "/dev/tty", "tty");
+	seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 0);
+	seq_puts(m, "system:/dev/tty\n");
+	seq_printf(m, "%-20s /dev/%-8s ", "/dev/console", "console");
+	seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 1);
+	seq_puts(m, "system:console\n");
+#ifdef CONFIG_UNIX98_PTYS
+	seq_printf(m, "%-20s /dev/%-8s ", "/dev/ptmx", "ptmx");
+	seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 2);
+	seq_puts(m, "system\n");
+#endif
+#ifdef CONFIG_VT
+	seq_printf(m, "%-20s /dev/%-8s ", "/dev/vc/0", "vc/0");
+	seq_printf(m, "%3d %7d ", TTY_MAJOR, 0);
+	seq_puts(m, "system:vtmaster\n");
+#endif
+}
+
+__unsafe static __always_inline void *_Static
+proc_tty_seq_start(loff_t pos)
+{
+	return seq_list_start(&tty_drivers, pos);
+}
+
+__unsafe static __always_inline void *_Static
+proc_tty_seq_next(void *v, loff_t *pos)
+{
+	return seq_list_next(v, &tty_drivers, pos);
+}
+
+__unsafe static __always_inline void
+proc_tty_create_driver_entry(struct tty_driver *driver)
+{
+	struct proc_dir_entry *ent;
+
+	if (!driver->driver_name || driver->proc_entry ||
+	    !driver->ops->proc_show)
+		return;
+
+	ent = proc_create_single_data(driver->driver_name, 0, proc_tty_driver,
+				      driver->ops->proc_show, driver);
+	driver->proc_entry = ent;
+}
+
+__unsafe static __always_inline void
+proc_tty_remove_driver_entry(struct tty_driver *driver)
+{
+	struct proc_dir_entry *__safec_nullable ent = driver->proc_entry;
+
+	if (!ent)
+		return;
+
+	remove_proc_entry(__unsafe_forge_null_terminated(const char *, ent->name),
+			  proc_tty_driver);
+	driver->proc_entry = NULL;
+}
 
 /*
  * This is the handler for /proc/tty/drivers
@@ -26,14 +120,7 @@ static struct proc_dir_entry *__safec_nullable proc_tty_driver;
 static void show_tty_range(struct seq_file *m, struct tty_driver *p,
 	dev_t from, int num)
 {
-	seq_printf(m, "%-20s ", p->driver_name ? p->driver_name : "unknown");
-	seq_printf(m, "/dev/%-8s ", p->name);
-	if (p->num > 1) {
-		seq_printf(m, "%3d %d-%d ", MAJOR(from), MINOR(from),
-			MINOR(from) + num - 1);
-	} else {
-		seq_printf(m, "%3d %7d ", MAJOR(from), MINOR(from));
-	}
+	proc_tty_show_range_vals(m, p, from, num);
 	switch (p->type) {
 	case TTY_DRIVER_TYPE_SYSTEM:
 		seq_puts(m, "system");
@@ -59,38 +146,18 @@ static void show_tty_range(struct seq_file *m, struct tty_driver *p,
 			seq_puts(m, "pty");
 		break;
 	default:
-		seq_printf(m, "type:%d.%d", p->type, p->subtype);
+		proc_tty_show_unknown_type(m, p);
 	}
 	seq_putc(m, '\n');
 }
 
 static int show_tty_driver(struct seq_file *m, void *v)
 {
-	struct tty_driver *p = list_entry(v, struct tty_driver, tty_drivers);
+	struct tty_driver *p = proc_tty_driver_from_void(v);
 	dev_t from = MKDEV(p->major, p->minor_start);
 	dev_t to = from + p->num;
 
-	__unsafe {
-		if (&p->tty_drivers == tty_drivers.next) {
-			/* pseudo-drivers first */
-			seq_printf(m, "%-20s /dev/%-8s ", "/dev/tty", "tty");
-			seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 0);
-			seq_puts(m, "system:/dev/tty\n");
-			seq_printf(m, "%-20s /dev/%-8s ", "/dev/console", "console");
-			seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 1);
-			seq_puts(m, "system:console\n");
-#ifdef CONFIG_UNIX98_PTYS
-			seq_printf(m, "%-20s /dev/%-8s ", "/dev/ptmx", "ptmx");
-			seq_printf(m, "%3d %7d ", TTYAUX_MAJOR, 2);
-			seq_puts(m, "system\n");
-#endif
-#ifdef CONFIG_VT
-			seq_printf(m, "%-20s /dev/%-8s ", "/dev/vc/0", "vc/0");
-			seq_printf(m, "%3d %7d ", TTY_MAJOR, 0);
-			seq_puts(m, "system:vtmaster\n");
-#endif
-		}
-	}
+	proc_tty_maybe_show_pseudo(m, p);
 
 	while (MAJOR(from) < MAJOR(to)) {
 		dev_t next = MKDEV(MAJOR(from)+1, 0);
@@ -106,12 +173,12 @@ static int show_tty_driver(struct seq_file *m, void *v)
 static void *t_start(struct seq_file *m, loff_t *pos)
 {
 	mutex_lock(&tty_mutex);
-	__unsafe { return seq_list_start(&tty_drivers, *pos); }
+	return proc_tty_seq_start(*pos);
 }
 
 static void *t_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	__unsafe { return seq_list_next(v, &tty_drivers, pos); }
+	return proc_tty_seq_next(v, pos);
 }
 
 static void t_stop(struct seq_file *m, void *v)
@@ -132,18 +199,7 @@ static const struct seq_operations tty_drivers_op = {
  */
 void proc_tty_register_driver(struct tty_driver *driver)
 {
-	struct proc_dir_entry *ent;
-		
-	if (!driver->driver_name || driver->proc_entry ||
-	    !driver->ops->proc_show)
-		return;
-
-	__unsafe {
-		ent = proc_create_single_data(driver->driver_name, 0,
-					      proc_tty_driver,
-					      driver->ops->proc_show, driver);
-	}
-	driver->proc_entry = ent;
+	proc_tty_create_driver_entry(driver);
 }
 
 /*
@@ -151,23 +207,7 @@ void proc_tty_register_driver(struct tty_driver *driver)
  */
 void proc_tty_unregister_driver(struct tty_driver *driver)
 {
-	struct proc_dir_entry *ent;
-
-	ent = driver->proc_entry;
-	if (!ent)
-		return;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		remove_proc_entry(__unsafe_forge_null_terminated(const char *, ent->name),
-				  proc_tty_driver);
-		driver->proc_entry = 0;
-	}
-#else
-	remove_proc_entry(ent->name, proc_tty_driver);
-	
-	driver->proc_entry = NULL;
-#endif
+	proc_tty_remove_driver_entry(driver);
 }
 
 /*
@@ -175,16 +215,6 @@ void proc_tty_unregister_driver(struct tty_driver *driver)
  */
 void __init proc_tty_init(void)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		if (!proc_mkdir("tty", 0))
-			return;
-		proc_mkdir("tty/ldisc", 0);	/* Preserved: it's userspace visible */
-		proc_tty_driver = proc_mkdir_mode("tty/driver", S_IRUSR|S_IXUSR, 0);
-		proc_create_seq("tty/ldiscs", 0, 0, &tty_ldiscs_seq_ops);
-		proc_create_seq("tty/drivers", 0, 0, &tty_drivers_op);
-	}
-#else
 	if (!proc_mkdir("tty", NULL))
 		return;
 	proc_mkdir("tty/ldisc", NULL);	/* Preserved: it's userspace visible */
@@ -197,5 +227,4 @@ void __init proc_tty_init(void)
 	proc_tty_driver = proc_mkdir_mode("tty/driver", S_IRUSR|S_IXUSR, NULL);
 	proc_create_seq("tty/ldiscs", 0, NULL, &tty_ldiscs_seq_ops);
 	proc_create_seq("tty/drivers", 0, NULL, &tty_drivers_op);
-#endif
 }

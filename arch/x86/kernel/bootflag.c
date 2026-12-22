@@ -19,7 +19,7 @@
 #define SBF_DIAG     (1<<2)
 #define SBF_PARITY   (1<<7)
 
-int sbf_port __initdata = -1;	/* set via acpi_boot_init() */
+__unsafe int sbf_port __initdata = -1;	/* set via acpi_boot_init() */
 
 static void __init sbf_write(u8 v)
 {

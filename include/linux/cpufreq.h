@@ -60,7 +60,7 @@ struct cpufreq_policy {
 						should set cpufreq */
 	unsigned int		cpu;    /* cpu managing this policy, must be online */
 
-	struct clk		*clk;
+	struct clk		*_Unchecked clk;
 	struct cpufreq_cpuinfo	cpuinfo;/* see above */
 
 	unsigned int		min;    /* in kHz */
@@ -71,8 +71,8 @@ struct cpufreq_policy {
 
 	unsigned int		policy; /* see above */
 	unsigned int		last_policy; /* policy before unplug */
-	struct cpufreq_governor	*governor; /* see below */
-	void			*governor_data;
+	struct cpufreq_governor	*_Unchecked governor; /* see below */
+	void			*_Unchecked governor_data;
 	char			last_governor[CPUFREQ_NAME_LEN]; /* last governor used */
 
 	struct work_struct	update; /* if update_policy() needs to be
@@ -83,7 +83,7 @@ struct cpufreq_policy {
 	struct freq_qos_request	max_freq_req;
 	struct freq_qos_request boost_freq_req;
 
-	struct cpufreq_frequency_table	*freq_table;
+	struct cpufreq_frequency_table	*_Unchecked freq_table;
 	enum cpufreq_table_sorting freq_table_sorted;
 
 	struct list_head        policy_list;
@@ -160,16 +160,16 @@ struct cpufreq_policy {
 	bool			transition_ongoing; /* Tracks transition status */
 	spinlock_t		transition_lock;
 	wait_queue_head_t	transition_wait;
-	struct task_struct	*transition_task; /* Task which is doing the transition */
+	struct task_struct	*_Unchecked transition_task; /* Task which is doing the transition */
 
 	/* cpufreq-stats */
-	struct cpufreq_stats	*stats;
+	struct cpufreq_stats	*_Unchecked stats;
 
 	/* For cpufreq driver's internal use */
-	void			*driver_data;
+	void			*_Unchecked driver_data;
 
 	/* Pointer to the cooling device if used for thermal mitigation */
-	struct thermal_cooling_device *cdev;
+	struct thermal_cooling_device *_Unchecked cdev;
 
 	struct notifier_block nb_min;
 	struct notifier_block nb_max;
@@ -189,14 +189,14 @@ DEFINE_GUARD(cpufreq_policy_read, struct cpufreq_policy *,
  */
 struct cpufreq_policy_data {
 	struct cpufreq_cpuinfo		cpuinfo;
-	struct cpufreq_frequency_table	*freq_table;
+	struct cpufreq_frequency_table	*_Unchecked freq_table;
 	unsigned int			cpu;
 	unsigned int			min;    /* in kHz */
 	unsigned int			max;    /* in kHz */
 };
 
 struct cpufreq_freqs {
-	struct cpufreq_policy *policy;
+	struct cpufreq_policy *_Unchecked policy;
 	unsigned int old;
 	unsigned int new;
 	u8 flags;		/* flags of cpufreq_driver, see below. */
@@ -354,92 +354,7 @@ static struct kobj_attribute _name =		\
 __ATTR(_name, 0644, show_##_name, store_##_name)
 
 
-struct cpufreq_driver {
-	char		name[CPUFREQ_NAME_LEN];
-	u16		flags;
-	void		*driver_data;
-
-	/* needed by all drivers */
-	int		(*init)(struct cpufreq_policy *policy);
-	int		(*verify)(struct cpufreq_policy_data *policy);
-
-	/* define one out of two */
-	int		(*setpolicy)(struct cpufreq_policy *policy);
-
-	int		(*target)(struct cpufreq_policy *policy,
-				  unsigned int target_freq,
-				  unsigned int relation);	/* Deprecated */
-	int		(*target_index)(struct cpufreq_policy *policy,
-					unsigned int index);
-	unsigned int	(*fast_switch)(struct cpufreq_policy *policy,
-				       unsigned int target_freq);
-	/*
-	 * ->fast_switch() replacement for drivers that use an internal
-	 * representation of performance levels and can pass hints other than
-	 * the target performance level to the hardware. This can only be set
-	 * if ->fast_switch is set too, because in those cases (under specific
-	 * conditions) scale invariance can be disabled, which causes the
-	 * schedutil governor to fall back to the latter.
-	 */
-	void		(*adjust_perf)(struct cpufreq_policy *policy,
-				       unsigned long min_perf,
-				       unsigned long target_perf,
-				       unsigned long max_perf,
-				       unsigned long capacity);
-
-	/*
-	 * Only for drivers with target_index() and CPUFREQ_ASYNC_NOTIFICATION
-	 * unset.
-	 *
-	 * get_intermediate should return a stable intermediate frequency
-	 * platform wants to switch to and target_intermediate() should set CPU
-	 * to that frequency, before jumping to the frequency corresponding
-	 * to 'index'. Core will take care of sending notifications and driver
-	 * doesn't have to handle them in target_intermediate() or
-	 * target_index().
-	 *
-	 * Drivers can return '0' from get_intermediate() in case they don't
-	 * wish to switch to intermediate frequency for some target frequency.
-	 * In that case core will directly call ->target_index().
-	 */
-	unsigned int	(*get_intermediate)(struct cpufreq_policy *policy,
-					    unsigned int index);
-	int		(*target_intermediate)(struct cpufreq_policy *policy,
-					       unsigned int index);
-
-	/* should be defined, if possible, return 0 on error */
-	unsigned int	(*get)(unsigned int cpu);
-
-	/* Called to update policy limits on firmware notifications. */
-	void		(*update_limits)(struct cpufreq_policy *policy);
-
-	/* optional */
-	int		(*bios_limit)(int cpu, unsigned int *limit);
-
-	int		(*online)(struct cpufreq_policy *policy);
-	int		(*offline)(struct cpufreq_policy *policy);
-	void		(*exit)(struct cpufreq_policy *policy);
-	int		(*suspend)(struct cpufreq_policy *policy);
-	int		(*resume)(struct cpufreq_policy *policy);
-
-	/* Will be called after the driver is fully initialized */
-	void		(*ready)(struct cpufreq_policy *policy);
-
-	/* Return the capacity reference frequency for policy. */
-	unsigned int	(*scale_freq_ref)(struct cpufreq_policy *policy);
-
-	struct freq_attr **attr;
-
-	/* platform specific boost support code */
-	bool		boost_enabled;
-	int		(*set_boost)(struct cpufreq_policy *policy, int state);
-
-	/*
-	 * Set by drivers that want to register with the energy model after the
-	 * policy is properly initialized, but before the governor is started.
-	 */
-	void		(*register_em)(struct cpufreq_policy *policy);
-};
+struct cpufreq_driver;
 
 /* flags */
 
@@ -496,12 +411,6 @@ void cpufreq_unregister_driver(struct cpufreq_driver *driver_data);
 bool cpufreq_driver_test_flags(u16 flags);
 const char *cpufreq_get_current_driver(void);
 void *cpufreq_get_driver_data(void);
-
-static inline int cpufreq_thermal_control_enabled(struct cpufreq_driver *drv)
-{
-	return IS_ENABLED(CONFIG_CPU_THERMAL) &&
-		(drv->flags & CPUFREQ_IS_COOLING_DEV);
-}
 
 static inline void cpufreq_verify_within_limits(struct cpufreq_policy_data *policy,
 						unsigned int min,
@@ -614,7 +523,7 @@ struct cpufreq_governor {
 	int	(*store_setspeed)	(struct cpufreq_policy *policy,
 					 unsigned int freq);
 	struct list_head	governor_list;
-	struct module		*owner;
+	struct module		*_Unchecked owner;
 	u8			flags;
 };
 
@@ -697,7 +606,7 @@ struct gov_attr_set {
 /* sysfs ops for cpufreq governors */
 extern const struct sysfs_ops governor_sysfs_ops;
 
-static inline struct gov_attr_set *to_gov_attr_set(struct kobject *kobj)
+__unsafe static inline struct gov_attr_set *to_gov_attr_set(struct kobject *kobj)
 {
 	return container_of(kobj, struct gov_attr_set, kobj);
 }
@@ -1244,8 +1153,6 @@ void arch_set_freq_scale(const struct cpumask *cpus,
 #endif
 
 /* the following are really really optional */
-extern struct freq_attr cpufreq_freq_attr_scaling_available_freqs;
-extern struct freq_attr cpufreq_freq_attr_scaling_boost_freqs;
 int cpufreq_table_validate_and_sort(struct cpufreq_policy *policy);
 
 unsigned int cpufreq_generic_get(unsigned int cpu);
@@ -1255,11 +1162,87 @@ void cpufreq_generic_init(struct cpufreq_policy *policy,
 
 bool cpufreq_ready_for_eas(const struct cpumask *cpu_mask);
 
-static inline void cpufreq_register_em_with_opp(struct cpufreq_policy *policy)
+__unsafe static inline void cpufreq_register_em_with_opp(struct cpufreq_policy *policy)
 {
-	struct device *cpu_dev = get_cpu_device(policy->cpu);
+	struct device *__safec_nullable cpu_dev = get_cpu_device(policy->cpu);
 
 	if (cpu_dev)
 		dev_pm_opp_of_register_em(cpu_dev, policy->related_cpus);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct cpufreq_driver {
+	char		name[CPUFREQ_NAME_LEN];
+	u16		flags;
+	void		*driver_data;
+
+	/* needed by all drivers */
+	int		(*init)(struct cpufreq_policy *policy);
+	int		(*verify)(struct cpufreq_policy_data *policy);
+
+	/* define one out of two */
+	int		(*setpolicy)(struct cpufreq_policy *policy);
+
+	int		(*target)(struct cpufreq_policy *policy,
+				  unsigned int target_freq,
+				  unsigned int relation);	/* Deprecated */
+	int		(*target_index)(struct cpufreq_policy *policy,
+					unsigned int index);
+	unsigned int	(*fast_switch)(struct cpufreq_policy *policy,
+				       unsigned int target_freq);
+	void		(*adjust_perf)(struct cpufreq_policy *policy,
+				       unsigned long min_perf,
+				       unsigned long target_perf,
+				       unsigned long max_perf,
+				       unsigned long capacity);
+
+	unsigned int	(*get_intermediate)(struct cpufreq_policy *policy,
+					    unsigned int index);
+	int		(*target_intermediate)(struct cpufreq_policy *policy,
+					       unsigned int index);
+
+	/* should be defined, if possible, return 0 on error */
+	unsigned int	(*get)(unsigned int cpu);
+
+	/* Called to update policy limits on firmware notifications. */
+	void		(*update_limits)(struct cpufreq_policy *policy);
+
+	/* optional */
+	int		(*bios_limit)(int cpu, unsigned int *limit);
+
+	int		(*online)(struct cpufreq_policy *policy);
+	int		(*offline)(struct cpufreq_policy *policy);
+	void		(*exit)(struct cpufreq_policy *policy);
+	int		(*suspend)(struct cpufreq_policy *policy);
+	int		(*resume)(struct cpufreq_policy *policy);
+
+	/* Will be called after the driver is fully initialized */
+	void		(*ready)(struct cpufreq_policy *policy);
+
+	/* Return the capacity reference frequency for policy. */
+	unsigned int	(*scale_freq_ref)(struct cpufreq_policy *policy);
+
+	struct freq_attr **attr;
+
+	/* platform specific boost support code */
+	bool		boost_enabled;
+	int		(*set_boost)(struct cpufreq_policy *policy, int state);
+
+	/*
+	 * Set by drivers that want to register with the energy model after the
+	 * policy is properly initialized, but before the governor is started.
+	 */
+	void		(*register_em)(struct cpufreq_policy *policy);
+};
+
+static inline int cpufreq_thermal_control_enabled(struct cpufreq_driver *drv)
+{
+	return IS_ENABLED(CONFIG_CPU_THERMAL) &&
+		(drv->flags & CPUFREQ_IS_COOLING_DEV);
+}
+
+extern struct freq_attr cpufreq_freq_attr_scaling_available_freqs;
+extern struct freq_attr cpufreq_freq_attr_scaling_boost_freqs;
 #endif /* _LINUX_CPUFREQ_H */

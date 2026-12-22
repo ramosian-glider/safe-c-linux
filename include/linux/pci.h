@@ -86,9 +86,9 @@
 
 /* pci_slot represents a physical slot */
 struct pci_slot {
-	struct pci_bus		*bus;		/* Bus this slot is on */
+	struct pci_bus		*_Unchecked bus;		/* Bus this slot is on */
 	struct list_head	list;		/* Node in list of slots */
-	struct hotplug_slot	*hotplug;	/* Hotplug info (move here) */
+	struct hotplug_slot	*_Unchecked hotplug;	/* Hotplug info (move here) */
 	u16			number;		/* Device nr, or PCI_SLOT_ALL_DEVICES */
 	unsigned int		per_func_slot:1; /* Allow per function slot */
 	struct kobject		kobj;
@@ -192,18 +192,6 @@ typedef int __bitwise pci_power_t;
 #define PCI_D3cold	((pci_power_t __force) 4)
 #define PCI_UNKNOWN	((pci_power_t __force) 5)
 #define PCI_POWER_ERROR	((pci_power_t __force) -1)
-
-/* Remember to update this when the list above changes! */
-#ifdef __SAFE_C__
-extern const char *pci_power_names[7];
-#else
-extern const char *pci_power_names[];
-#endif
-
-static inline const char *pci_power_name(pci_power_t state)
-{
-	return pci_power_names[1 + (__force int) state];
-}
 
 /**
  * typedef pci_channel_state_t
@@ -360,12 +348,12 @@ struct rcec_ea;
  */
 struct pci_dev {
 	struct list_head bus_list;	/* Node in per-bus list */
-	struct pci_bus	*bus;		/* Bus this device is on */
-	struct pci_bus	*subordinate;	/* Bus this device bridges to */
+	struct pci_bus	*_Unchecked bus;		/* Bus this device is on */
+	struct pci_bus	*_Unchecked subordinate;	/* Bus this device bridges to */
 
-	void		*sysdata;	/* Hook for sys-specific extension */
-	struct proc_dir_entry *procent;	/* Device entry in /proc/bus/pci */
-	struct pci_slot	*slot;		/* Physical slot this device is in */
+	void		*_Unchecked sysdata;	/* Hook for sys-specific extension */
+	struct proc_dir_entry *_Unchecked procent;	/* Device entry in /proc/bus/pci */
+	struct pci_slot	*_Unchecked slot;		/* Physical slot this device is in */
 
 	unsigned int	devfn;		/* Encoded device & function index */
 	/* Bridge secondary bus number at FW/OS handoff */
@@ -394,9 +382,9 @@ struct pci_dev {
 	u8		rom_base_reg;	/* Config register controlling ROM */
 	u8		pin;		/* Interrupt pin this device uses */
 	u16		pcie_flags_reg;	/* Cached PCIe Capabilities Register */
-	unsigned long	*dma_alias_mask;/* Mask of enabled devfn aliases */
+	unsigned long	*_Unchecked dma_alias_mask;/* Mask of enabled devfn aliases */
 
-	struct pci_driver *driver;	/* Driver bound to this device */
+	struct pci_driver *_Unchecked driver;	/* Driver bound to this device */
 	u64		dma_mask;	/* Mask of the bits of bus address this
 					   device implements.  Normally this is
 					   0xffffffff.  You only need to change
@@ -550,7 +538,7 @@ struct pci_dev {
 	unsigned int	dpc_rp_extensions:1;
 	u8		dpc_rp_log_size;
 #endif
-	struct pcie_bwctrl_data		*link_bwctrl;
+	struct pcie_bwctrl_data		*_Unchecked link_bwctrl;
 #ifdef CONFIG_PCI_ATS
 	union {
 		struct pci_sriov	*sriov;		/* PF: SR-IOV info */
@@ -599,7 +587,7 @@ struct pci_dev {
 	/* These methods index pci_reset_fn_methods[] */
 	u8 reset_methods[PCI_NUM_RESET_METHODS]; /* In priority order */
 
-	struct gpio_desc *wake;		/* WAKE# GPIO */
+	struct gpio_desc *_Unchecked wake;		/* WAKE# GPIO */
 
 #ifdef CONFIG_PCIE_TPH
 	u16		tph_cap;	/* TPH capability offset */
@@ -619,7 +607,7 @@ static inline struct pci_dev *pci_physfn(struct pci_dev *dev)
 
 struct pci_dev *pci_alloc_dev(struct pci_bus *bus);
 
-static inline struct pci_dev *to_pci_dev(const struct device *dev)
+__unsafe static inline struct pci_dev *to_pci_dev(const struct device *dev)
 {
 	return container_of(dev, struct pci_dev, dev);
 }
@@ -644,10 +632,10 @@ static inline int pci_channel_offline(struct pci_dev *pdev)
 
 struct pci_host_bridge {
 	struct device	dev;
-	struct pci_bus	*bus;		/* Root bus */
-	struct pci_ops	*ops;
-	struct pci_ops	*child_ops;
-	void		*sysdata;
+	struct pci_bus	*_Unchecked bus;		/* Root bus */
+	struct pci_ops	*_Unchecked ops;
+	struct pci_ops	*_Unchecked child_ops;
+	void		*_Unchecked sysdata;
 	int		busnr;
 	int		domain_nr;
 	struct list_head windows;	/* resource_entry */
@@ -664,7 +652,7 @@ struct pci_host_bridge {
 	int (*enable_device)(struct pci_host_bridge *bridge, struct pci_dev *dev);
 	void (*disable_device)(struct pci_host_bridge *bridge, struct pci_dev *dev);
 	int (*reset_root_port)(struct pci_host_bridge *bridge, struct pci_dev *dev);
-	void		*release_data;
+	void		*_Unchecked release_data;
 	unsigned int	ignore_reset_delay:1;	/* For entire hierarchy */
 	unsigned int	no_ext_tags:1;		/* No Extended Tags */
 	unsigned int	no_inc_mrrs:1;		/* No Increase MRRS */
@@ -692,20 +680,18 @@ struct pci_host_bridge {
 
 #define	to_pci_host_bridge(n) container_of(n, struct pci_host_bridge, dev)
 
-static inline void *pci_host_bridge_priv(struct pci_host_bridge *bridge)
+__unsafe static inline void *pci_host_bridge_priv(struct pci_host_bridge *bridge)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (unsigned long)bridge +
-					     offsetof(struct pci_host_bridge, private));
-	}
+	return __unsafe_forge_single(void *,
+				     (unsigned long)bridge +
+				     offsetof(struct pci_host_bridge, private));
 #else
 	return (void *)bridge->private;
 #endif
 }
 
-static inline struct pci_host_bridge *pci_host_bridge_from_priv(void *priv)
+__unsafe static inline struct pci_host_bridge *pci_host_bridge_from_priv(void *priv)
 {
 	return container_of(priv, struct pci_host_bridge, private);
 }
@@ -727,19 +713,19 @@ int pcibios_root_bridge_prepare(struct pci_host_bridge *bridge);
 
 struct pci_bus {
 	struct list_head node;		/* Node in list of buses */
-	struct pci_bus	*parent;	/* Parent bus this bridge is on */
+	struct pci_bus	*_Unchecked parent;	/* Parent bus this bridge is on */
 	struct list_head children;	/* List of child buses */
 	struct list_head devices;	/* List of devices on this bus */
-	struct pci_dev	*self;		/* Bridge device as seen by parent */
+	struct pci_dev	*_Unchecked self;		/* Bridge device as seen by parent */
 	struct list_head slots;		/* List of slots on this bus;
 					   protected by pci_slot_mutex */
-	struct resource *resource[PCI_BRIDGE_RESOURCE_NUM];
+	struct resource *_Unchecked resource[PCI_BRIDGE_RESOURCE_NUM];
 	struct list_head resources;	/* Address space routed to this bus */
 	struct resource busn_res;	/* Bus numbers routed to this bus */
 
-	struct pci_ops	*ops;		/* Configuration access functions */
-	void		*sysdata;	/* Hook for sys-specific extension */
-	struct proc_dir_entry *procdir;	/* Directory entry in /proc/bus/pci */
+	struct pci_ops	*_Unchecked ops;		/* Configuration access functions */
+	void		*_Unchecked sysdata;	/* Hook for sys-specific extension */
+	struct proc_dir_entry *_Unchecked procdir;	/* Directory entry in /proc/bus/pci */
 
 	unsigned char	number;		/* Bus number */
 	unsigned char	primary;	/* Number of primary bridge */
@@ -753,7 +739,7 @@ struct pci_bus {
 
 	unsigned short	bridge_ctl;	/* Manage NO_ISA/FBB/et al behaviors */
 	pci_bus_flags_t bus_flags;	/* Inherited by child buses */
-	struct device		*bridge;
+	struct device		*_Unchecked bridge;
 	struct device		dev;
 	unsigned int		is_added:1;
 	unsigned int		unsafe_warn:1;	/* warned about RW1C config write */
@@ -762,7 +748,7 @@ struct pci_bus {
 
 #define to_pci_bus(n)	container_of(n, struct pci_bus, dev)
 
-static inline u16 pci_dev_id(struct pci_dev *dev)
+__unsafe static inline u16 pci_dev_id(struct pci_dev *dev)
 {
 	return PCI_DEVID(dev->bus->number, dev->devfn);
 }
@@ -775,7 +761,7 @@ static inline u16 pci_dev_id(struct pci_dev *dev)
  * This is incorrect because "virtual" buses added for SR-IOV (via
  * virtfn_add_bus()) have "bus->self == NULL" but are not root buses.
  */
-static inline bool pci_is_root_bus(struct pci_bus *pbus)
+__unsafe static inline bool pci_is_root_bus(struct pci_bus *pbus)
 {
 	return !(pbus->parent);
 }
@@ -842,7 +828,7 @@ static inline bool pcie_is_cxl(struct pci_dev *pci_dev)
 	list_for_each_entry(dev, &bus->devices, bus_list)	\
 		if (!pci_is_bridge(dev)) {} else
 
-static inline struct pci_dev *__safec_nullable pci_upstream_bridge(struct pci_dev *dev)
+__unsafe static inline struct pci_dev *__safec_nullable pci_upstream_bridge(struct pci_dev *dev)
 {
 	dev = pci_physfn(dev);
 	if (pci_is_root_bus(dev->bus))
@@ -1045,24 +1031,7 @@ struct module;
  *		the IOMMU layer will allow them to setup and manage their
  *		own I/O address space.
  */
-struct pci_driver {
-	const char		*name;
-	const struct pci_device_id *id_table;	/* Must be non-NULL for probe to be called */
-	int  (*probe)(struct pci_dev *dev, const struct pci_device_id *id);	/* New device inserted */
-	void (*remove)(struct pci_dev *dev);	/* Device removed (NULL if not a hot-plug capable driver) */
-	int  (*suspend)(struct pci_dev *dev, pm_message_t state);	/* Device suspended */
-	int  (*resume)(struct pci_dev *dev);	/* Device woken up */
-	void (*shutdown)(struct pci_dev *dev);
-	int  (*sriov_configure)(struct pci_dev *dev, int num_vfs); /* On PF */
-	int  (*sriov_set_msix_vec_count)(struct pci_dev *vf, int msix_vec_count); /* On PF */
-	u32  (*sriov_get_vf_total_msix)(struct pci_dev *pf);
-	const struct pci_error_handlers *err_handler;
-	const struct attribute_group **groups;
-	const struct attribute_group **dev_groups;
-	struct device_driver	driver;
-	struct pci_dynids	dynids;
-	bool driver_managed_dma;
-};
+struct pci_driver;
 
 #define to_pci_driver(__drv)	\
 	( __drv ? container_of_const(__drv, struct pci_driver, driver) : NULL )
@@ -2400,17 +2369,17 @@ static inline bool pci_resource_is_mem(const struct pci_dev *dev, int resno)
  * driver-specific data.  They are really just a wrapper around
  * the generic device structure functions of these calls.
  */
-static inline void *pci_get_drvdata(struct pci_dev *pdev)
+__unsafe static inline void *pci_get_drvdata(struct pci_dev *pdev)
 {
 	return dev_get_drvdata(&pdev->dev);
 }
 
-static inline void pci_set_drvdata(struct pci_dev *pdev, void *data)
+__unsafe static inline void pci_set_drvdata(struct pci_dev *pdev, void *data)
 {
 	dev_set_drvdata(&pdev->dev, data);
 }
 
-static inline const char *pci_name(const struct pci_dev *pdev)
+__unsafe static inline const char *pci_name(const struct pci_dev *pdev)
 {
 	return dev_name(&pdev->dev);
 }
@@ -2567,13 +2536,11 @@ void __iomem *pcim_iomap_region(struct pci_dev *pdev, int bar,
 				const char *name);
 void pcim_iounmap_region(struct pci_dev *pdev, int bar);
 void pcim_iounmap(struct pci_dev *pdev, void __iomem *addr);
-void __iomem * const *pcim_iomap_table(struct pci_dev *pdev);
 int pcim_request_region(struct pci_dev *pdev, int bar, const char *name);
 int pcim_iomap_regions(struct pci_dev *pdev, int mask, const char *name);
 void __iomem *pcim_iomap_range(struct pci_dev *pdev, int bar,
 				unsigned long offset, unsigned long len);
 
-extern int pci_pci_problems;
 #define PCIPCI_FAIL		1	/* No PCI PCI DMA */
 #define PCIPCI_TRITON		2
 #define PCIPCI_NATOMA		4
@@ -2581,9 +2548,6 @@ extern int pci_pci_problems;
 #define PCIPCI_VSFX		16
 #define PCIPCI_ALIMAGIK		32	/* Need low latency setting */
 #define PCIAGP_FAIL		64	/* No PCI to AGP DMA */
-
-extern u8 pci_dfl_cache_line_size;
-extern u8 pci_cache_line_size;
 
 /* Architecture-specific versions may override these (weak) */
 void pcibios_disable_device(struct pci_dev *dev);
@@ -2655,7 +2619,7 @@ static inline int pci_iov_vf_id(struct pci_dev *dev)
 	return -ENOSYS;
 }
 
-static inline void *pci_iov_get_pf_drvdata(struct pci_dev *dev,
+__unsafe static inline void *pci_iov_get_pf_drvdata(struct pci_dev *dev,
 					   struct pci_driver *pf_driver)
 {
 	return ERR_PTR(-EINVAL);
@@ -2849,13 +2813,13 @@ pci_host_bridge_of_msi_domain(struct pci_bus *bus) { return NULL; }
 static inline bool pci_host_of_has_msi_map(struct device *dev) { return false; }
 #endif  /* CONFIG_OF */
 
-static inline struct device_node *__safec_nullable
+__unsafe static inline struct device_node *__safec_nullable
 pci_device_to_OF_node(const struct pci_dev *pdev)
 {
 	return pdev ? pdev->dev.of_node : NULL;
 }
 
-static inline struct device_node *__safec_nullable pci_bus_to_OF_node(struct pci_bus *bus)
+__unsafe static inline struct device_node *__safec_nullable pci_bus_to_OF_node(struct pci_bus *bus)
 {
 	return bus ? bus->dev.of_node : NULL;
 }
@@ -2911,7 +2875,7 @@ static inline bool pci_is_dev_assigned(struct pci_dev *pdev)
  *
  * Returns true if ARI forwarding is enabled.
  */
-static inline bool pci_ari_enabled(struct pci_bus *bus)
+__unsafe static inline bool pci_ari_enabled(struct pci_bus *bus)
 {
 	return bus->self && bus->self->ari_enabled;
 }
@@ -2967,5 +2931,43 @@ void pci_uevent_ers(struct pci_dev *pdev, enum  pci_ers_result err_type);
 #define pci_WARN_ONCE(pdev, condition, fmt, arg...) \
 	WARN_ONCE(condition, "%s %s: " fmt, \
 		  dev_driver_string(&(pdev)->dev), pci_name(pdev), ##arg)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+struct pci_driver {
+	const char		*name;
+	const struct pci_device_id *id_table;	/* Must be non-NULL for probe to be called */
+	int  (*probe)(struct pci_dev *dev, const struct pci_device_id *id);	/* New device inserted */
+	void (*remove)(struct pci_dev *dev);	/* Device removed (NULL if not a hot-plug capable driver) */
+	int  (*suspend)(struct pci_dev *dev, pm_message_t state);	/* Device suspended */
+	int  (*resume)(struct pci_dev *dev);	/* Device woken up */
+	void (*shutdown)(struct pci_dev *dev);
+	int  (*sriov_configure)(struct pci_dev *dev, int num_vfs); /* On PF */
+	int  (*sriov_set_msix_vec_count)(struct pci_dev *vf, int msix_vec_count); /* On PF */
+	u32  (*sriov_get_vf_total_msix)(struct pci_dev *pf);
+	const struct pci_error_handlers *err_handler;
+	const struct attribute_group **groups;
+	const struct attribute_group **dev_groups;
+	struct device_driver	driver;
+	struct pci_dynids	dynids;
+	bool driver_managed_dma;
+};
+
+#ifdef __SAFE_C__
+extern const char *pci_power_names[7];
+#else
+extern const char *pci_power_names[];
+#endif
+
+static inline const char *pci_power_name(pci_power_t state)
+{
+	return pci_power_names[1 + (__force int) state];
+}
+
+void __iomem * const *pcim_iomap_table(struct pci_dev *pdev);
+extern int pci_pci_problems;
+extern u8 pci_dfl_cache_line_size;
+extern u8 pci_cache_line_size;
 
 #endif /* LINUX_PCI_H */

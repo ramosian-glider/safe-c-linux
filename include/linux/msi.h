@@ -90,120 +90,7 @@ static inline void get_cached_msi_msg(unsigned int irq, struct msi_msg *msg) { }
 typedef void (*irq_write_msi_msg_t)(struct msi_desc *desc,
 				    struct msi_msg *msg);
 
-/**
- * struct pci_msi_desc - PCI/MSI specific MSI descriptor data
- *
- * @msi_mask:	[PCI MSI]   MSI cached mask bits
- * @msix_ctrl:	[PCI MSI-X] MSI-X cached per vector control bits
- * @is_msix:	[PCI MSI/X] True if MSI-X
- * @multiple:	[PCI MSI/X] log2 num of messages allocated
- * @multi_cap:	[PCI MSI/X] log2 num of messages supported
- * @can_mask:	[PCI MSI/X] Masking supported?
- * @is_64:	[PCI MSI/X] Address size: 0=32bit 1=64bit
- * @default_irq:[PCI MSI/X] The default pre-assigned non-MSI irq
- * @msi_attrib:	[PCI MSI/X] Compound struct of MSI/X attributes
- * @mask_pos:	[PCI MSI]   Mask register position
- * @mask_base:	[PCI MSI-X] Mask register base address
- */
-struct pci_msi_desc {
-	union {
-		u32 msi_mask;
-		u32 msix_ctrl;
-	};
-	struct {
-		u8	is_msix		: 1;
-		u8	multiple	: 3;
-		u8	multi_cap	: 3;
-		u8	can_mask	: 1;
-		u8	is_64		: 1;
-		u8	is_virtual	: 1;
-		unsigned default_irq;
-	} msi_attrib;
-	union {
-		u8	mask_pos;
-		void __iomem *mask_base;
-	};
-};
-
-/**
- * union msi_domain_cookie - Opaque MSI domain specific data
- * @value:	u64 value store
- * @ptr:	Pointer to domain specific data
- * @iobase:	Domain specific IOmem pointer
- *
- * The content of this data is implementation defined and used by the MSI
- * domain to store domain specific information which is requried for
- * interrupt chip callbacks.
- */
-union msi_domain_cookie {
-	u64	value;
-	void	*ptr;
-	void	__iomem *iobase;
-};
-
-/**
- * struct msi_desc_data - Generic MSI descriptor data
- * @dcookie:	Cookie for MSI domain specific data which is required
- *		for irq_chip callbacks
- * @icookie:	Cookie for the MSI interrupt instance provided by
- *		the usage site to the allocation function
- *
- * The content of this data is implementation defined, e.g. PCI/IMS
- * implementations define the meaning of the data. The MSI core ignores
- * this data completely.
- */
-struct msi_desc_data {
-	union msi_domain_cookie		dcookie;
-	union msi_instance_cookie	icookie;
-};
-
 #define MSI_MAX_INDEX		((unsigned int)USHRT_MAX)
-
-/**
- * struct msi_desc - Descriptor structure for MSI based interrupts
- * @irq:	The base interrupt number
- * @nvec_used:	The number of vectors used
- * @dev:	Pointer to the device which uses this descriptor
- * @msg:	The last set MSI message cached for reuse
- * @affinity:	Optional pointer to a cpu affinity mask for this descriptor
- * @iommu_msi_iova: Optional shifted IOVA from the IOMMU to override the msi_addr.
- *                  Only used if iommu_msi_shift != 0
- * @iommu_msi_shift: Indicates how many bits of the original address should be
- *                   preserved when using iommu_msi_iova.
- * @sysfs_attrs:	Pointer to sysfs device attribute
- *
- * @write_msi_msg:	Callback that may be called when the MSI message
- *			address or data changes
- * @write_msi_msg_data:	Data parameter for the callback.
- *
- * @msi_index:	Index of the msi descriptor
- * @pci:	PCI specific msi descriptor data
- * @data:	Generic MSI descriptor data
- */
-struct msi_desc {
-	/* Shared device/bus type independent data */
-	unsigned int			irq;
-	unsigned int			nvec_used;
-	struct device			*dev;
-	struct msi_msg			msg;
-	struct irq_affinity_desc	*affinity;
-#ifdef CONFIG_IRQ_MSI_IOMMU
-	u64				iommu_msi_iova : 58;
-	u64				iommu_msi_shift : 6;
-#endif
-#ifdef CONFIG_SYSFS
-	struct device_attribute		*sysfs_attrs;
-#endif
-
-	void (*write_msi_msg)(struct msi_desc *entry, void *data);
-	void *write_msi_msg_data;
-
-	u16				msi_index;
-	union {
-		struct pci_msi_desc	pci;
-		struct msi_desc_data	data;
-	};
-};
 
 /*
  * Filter values for the MSI descriptor iterators and accessor functions.
@@ -225,7 +112,7 @@ enum msi_desc_filter {
  */
 struct msi_dev_domain {
 	struct xarray		store;
-	struct irq_domain	*domain;
+	struct irq_domain	*_Unchecked __safec_nullable domain;
 };
 
 int msi_setup_device_data(struct device *dev);
@@ -292,43 +179,6 @@ struct msi_desc *__safec_nullable msi_next_desc(struct device *dev, unsigned int
 	msi_domain_for_each_desc((desc), (dev), MSI_DEFAULT_DOMAIN, (filter))
 
 #define msi_desc_to_dev(desc)		((desc)->dev)
-
-static inline void msi_desc_set_iommu_msi_iova(struct msi_desc *desc, u64 msi_iova,
-					       unsigned int msi_shift)
-{
-#ifdef CONFIG_IRQ_MSI_IOMMU
-	desc->iommu_msi_iova = msi_iova >> msi_shift;
-	desc->iommu_msi_shift = msi_shift;
-#endif
-}
-
-/**
- * msi_msg_set_addr() - Set MSI address in an MSI message
- *
- * @desc:	MSI descriptor that may carry an IOVA base address for MSI via @iommu_msi_iova/shift
- * @msg:	Target MSI message to set its address_hi and address_lo
- * @msi_addr:	Physical address to set the MSI message
- *
- * Notes:
- *  - Override @msi_addr using the IOVA base address in the @desc if @iommu_msi_shift is set
- *  - Otherwise, simply set @msi_addr to @msg
- */
-static inline void msi_msg_set_addr(struct msi_desc *desc, struct msi_msg *msg,
-				    phys_addr_t msi_addr)
-{
-#ifdef CONFIG_IRQ_MSI_IOMMU
-	if (desc->iommu_msi_shift) {
-		u64 msi_iova = desc->iommu_msi_iova << desc->iommu_msi_shift;
-
-		msg->address_hi = upper_32_bits(msi_iova);
-		msg->address_lo = lower_32_bits(msi_iova) |
-				  (msi_addr & ((1 << desc->iommu_msi_shift) - 1));
-		return;
-	}
-#endif
-	msg->address_hi = upper_32_bits(msi_addr);
-	msg->address_lo = lower_32_bits(msi_addr);
-}
 
 int msi_domain_insert_msi_desc(struct device *dev, unsigned int domid,
 			       struct msi_desc *init_desc);
@@ -498,15 +348,15 @@ struct msi_domain_info {
 	u32				flags;
 	enum irq_domain_bus_token	bus_token;
 	unsigned int			hwsize;
-	struct msi_domain_ops		*ops;
-	struct device			*dev;
-	struct irq_chip			*chip;
-	void				*chip_data;
-	irq_flow_handler_t		handler;
-	void				*handler_data;
-	const char			*handler_name;
-	msi_alloc_info_t		*alloc_data;
-	void				*data;
+	struct msi_domain_ops		*_Unchecked ops;
+	struct device			*_Unchecked __safec_nullable dev;
+	struct irq_chip			*_Unchecked __safec_nullable chip;
+	void				*_Unchecked __safec_nullable chip_data;
+	irq_flow_handler_t		__safec_nullable handler;
+	void				*_Unchecked __safec_nullable handler_data;
+	const char			*_Unchecked __safec_nullable handler_name;
+	msi_alloc_info_t		*_Unchecked __safec_nullable alloc_data;
+	void				*_Unchecked __safec_nullable data;
 };
 
 /**
@@ -620,7 +470,7 @@ struct msi_parent_ops {
 	u32		chip_flags;
 	u32		bus_select_token;
 	u32		bus_select_mask;
-	const char	*prefix;
+	const char	*_Unchecked __safec_nullable prefix;
 	bool		(*init_dev_msi_info)(struct device *dev, struct irq_domain *domain,
 					     struct irq_domain *msi_parent_domain,
 					     struct msi_domain_info *msi_child_info);
@@ -703,8 +553,6 @@ void __pci_write_msi_msg(struct msi_desc *entry, struct msi_msg *msg);
 void pci_msi_mask_irq(struct irq_data *data);
 void pci_msi_unmask_irq(struct irq_data *data);
 u32 pci_msi_domain_get_msi_rid(struct irq_domain *domain, struct pci_dev *pdev);
-u32 pci_msi_map_rid_ctlr_node(struct irq_domain *domain, struct pci_dev *pdev,
-			      struct fwnode_handle **node);
 struct irq_domain *__safec_nullable pci_msi_get_device_domain(struct pci_dev *pdev);
 void pci_msix_prepare_desc(struct irq_domain *domain, msi_alloc_info_t *arg,
 			   struct msi_desc *desc);
@@ -715,5 +563,164 @@ static inline struct irq_domain *__safec_nullable pci_msi_get_device_domain(stru
 }
 static inline void pci_write_msi_msg(unsigned int irq, struct msi_msg *msg) { }
 #endif /* !CONFIG_PCI_MSI */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct pci_msi_desc - PCI/MSI specific MSI descriptor data
+ *
+ * @msi_mask:	[PCI MSI]   MSI cached mask bits
+ * @msix_ctrl:	[PCI MSI-X] MSI-X cached per vector control bits
+ * @is_msix:	[PCI MSI/X] True if MSI-X
+ * @multiple:	[PCI MSI/X] log2 num of messages allocated
+ * @multi_cap:	[PCI MSI/X] log2 num of messages supported
+ * @can_mask:	[PCI MSI/X] Masking supported?
+ * @is_64:	[PCI MSI/X] Address size: 0=32bit 1=64bit
+ * @default_irq:[PCI MSI/X] The default pre-assigned non-MSI irq
+ * @msi_attrib:	[PCI MSI/X] Compound struct of MSI/X attributes
+ * @mask_pos:	[PCI MSI]   Mask register position
+ * @mask_base:	[PCI MSI-X] Mask register base address
+ */
+struct pci_msi_desc {
+	union {
+		u32 msi_mask;
+		u32 msix_ctrl;
+	};
+	struct {
+		u8	is_msix		: 1;
+		u8	multiple	: 3;
+		u8	multi_cap	: 3;
+		u8	can_mask	: 1;
+		u8	is_64		: 1;
+		u8	is_virtual	: 1;
+		unsigned default_irq;
+	} msi_attrib;
+	union {
+		u8	mask_pos;
+		void __iomem *mask_base;
+	};
+};
+
+/**
+ * union msi_domain_cookie - Opaque MSI domain specific data
+ * @value:	u64 value store
+ * @ptr:	Pointer to domain specific data
+ * @iobase:	Domain specific IOmem pointer
+ *
+ * The content of this data is implementation defined and used by the MSI
+ * domain to store domain specific information which is requried for
+ * interrupt chip callbacks.
+ */
+union msi_domain_cookie {
+	u64	value;
+	void	*ptr;
+	void	__iomem *iobase;
+};
+
+/**
+ * struct msi_desc_data - Generic MSI descriptor data
+ * @dcookie:	Cookie for MSI domain specific data which is required
+ *		for irq_chip callbacks
+ * @icookie:	Cookie for the MSI interrupt instance provided by
+ *		the usage site to the allocation function
+ *
+ * The content of this data is implementation defined, e.g. PCI/IMS
+ * implementations define the meaning of the data. The MSI core ignores
+ * this data completely.
+ */
+struct msi_desc_data {
+	union msi_domain_cookie		dcookie;
+	union msi_instance_cookie	icookie;
+};
+
+/**
+ * struct msi_desc - Descriptor structure for MSI based interrupts
+ * @irq:	The base interrupt number
+ * @nvec_used:	The number of vectors used
+ * @dev:	Pointer to the device which uses this descriptor
+ * @msg:	The last set MSI message cached for reuse
+ * @affinity:	Optional pointer to a cpu affinity mask for this descriptor
+ * @iommu_msi_iova: Optional shifted IOVA from the IOMMU to override the msi_addr.
+ *                  Only used if iommu_msi_shift != 0
+ * @iommu_msi_shift: Indicates how many bits of the original address should be
+ *                   preserved when using iommu_msi_iova.
+ * @sysfs_attrs:	Pointer to sysfs device attribute
+ *
+ * @write_msi_msg:	Callback that may be called when the MSI message
+ *			address or data changes
+ * @write_msi_msg_data:	Data parameter for the callback.
+ *
+ * @msi_index:	Index of the msi descriptor
+ * @pci:	PCI specific msi descriptor data
+ * @data:	Generic MSI descriptor data
+ */
+struct msi_desc {
+	/* Shared device/bus type independent data */
+	unsigned int			irq;
+	unsigned int			nvec_used;
+	struct device			*dev;
+	struct msi_msg			msg;
+	struct irq_affinity_desc	*affinity;
+#ifdef CONFIG_IRQ_MSI_IOMMU
+	u64				iommu_msi_iova : 58;
+	u64				iommu_msi_shift : 6;
+#endif
+#ifdef CONFIG_SYSFS
+	struct device_attribute		*sysfs_attrs;
+#endif
+
+	void (*write_msi_msg)(struct msi_desc *entry, void *data);
+	void *write_msi_msg_data;
+
+	u16				msi_index;
+	union {
+		struct pci_msi_desc	pci;
+		struct msi_desc_data	data;
+	};
+};
+
+static inline void msi_desc_set_iommu_msi_iova(struct msi_desc *desc, u64 msi_iova,
+					       unsigned int msi_shift)
+{
+#ifdef CONFIG_IRQ_MSI_IOMMU
+	desc->iommu_msi_iova = msi_iova >> msi_shift;
+	desc->iommu_msi_shift = msi_shift;
+#endif
+}
+
+/**
+ * msi_msg_set_addr() - Set MSI address in an MSI message
+ *
+ * @desc:	MSI descriptor that may carry an IOVA base address for MSI via @iommu_msi_iova/shift
+ * @msg:	Target MSI message to set its address_hi and address_lo
+ * @msi_addr:	Physical address to set the MSI message
+ *
+ * Notes:
+ *  - Override @msi_addr using the IOVA base address in the @desc if @iommu_msi_shift is set
+ *  - Otherwise, simply set @msi_addr to @msg
+ */
+static inline void msi_msg_set_addr(struct msi_desc *desc, struct msi_msg *msg,
+				    phys_addr_t msi_addr)
+{
+#ifdef CONFIG_IRQ_MSI_IOMMU
+	if (desc->iommu_msi_shift) {
+		u64 msi_iova = desc->iommu_msi_iova << desc->iommu_msi_shift;
+
+		msg->address_hi = upper_32_bits(msi_iova);
+		msg->address_lo = lower_32_bits(msi_iova) |
+				  (msi_addr & ((1 << desc->iommu_msi_shift) - 1));
+		return;
+	}
+#endif
+	msg->address_hi = upper_32_bits(msi_addr);
+	msg->address_lo = lower_32_bits(msi_addr);
+}
+
+#ifdef CONFIG_PCI_MSI
+u32 pci_msi_map_rid_ctlr_node(struct irq_domain *domain, struct pci_dev *pdev,
+			      struct fwnode_handle **node);
+#endif
 
 #endif /* LINUX_MSI_H */

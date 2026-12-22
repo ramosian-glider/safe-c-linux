@@ -14,14 +14,23 @@
 
 #include "base.h"
 
+#ifdef __SAFE_C__
+struct safec_firmware_kobj_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_firmware_kobj_box __safec_firmware_kobj_box;
+__asm__(".globl firmware_kobj\n\t.set firmware_kobj, __safec_firmware_kobj_box");
+__ADDRESSABLE(__safec_firmware_kobj_box)
+asm(__stringify(___EXPORT_SYMBOL(firmware_kobj, "GPL", "")));
+#define firmware_kobj (__safec_firmware_kobj_box.ptr)
+#else
 struct kobject *__safec_nullable firmware_kobj;
 EXPORT_SYMBOL_GPL(firmware_kobj);
+#endif
 
 int __init firmware_init(void)
 {
-	__unsafe {
-		firmware_kobj = kobject_create_and_add("firmware", NULL);
-	}
+	firmware_kobj = kobject_create_and_add("firmware", NULL);
 	if (!firmware_kobj)
 		return -ENOMEM;
 	return 0;

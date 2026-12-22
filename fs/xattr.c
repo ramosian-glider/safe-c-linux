@@ -29,8 +29,8 @@
 #include "internal.h"
 
 struct sx_key {
-	const struct list_head *parent;
-	const char *name;
+	const struct list_head *_Unchecked parent;
+	const char *_Unchecked name;
 };
 
 #ifdef __SAFE_C__
@@ -63,33 +63,30 @@ strcmp_prefix(const char *a, const char *a_prefix)
  */
 #ifdef __SAFE_C__
 __unsafe static inline const struct xattr_handler *__safec_nullable
-__safec_xattr_handler_at(const struct xattr_handler *const *handlers, size_t idx)
+__safec_sb_xattr_handler_at(const struct super_block *sb, size_t idx)
 {
-	const struct xattr_handler *const *__unsafe_indexable p = handlers;
+	const struct xattr_handler *const *__unsafe_indexable p = sb->s_xattr;
 
-	return p[idx];
+	return p ? p[idx] : NULL;
 }
 
-#define for_each_xattr_handler(handlers, handler)			\
-	if (handlers)							\
-		for (size_t __xh_i = 0;					\
-		     ((handler) = __safec_xattr_handler_at((handlers), __xh_i)) != NULL; \
-		     __xh_i++)
+#define for_each_sb_xattr_handler(sb, handler)				\
+	for (size_t __xh_i = 0;						\
+	     ((handler) = __safec_sb_xattr_handler_at((sb), __xh_i)) != NULL; \
+	     __xh_i++)
 #else
-#define for_each_xattr_handler(handlers, handler)		\
-	if (handlers)						\
-		for ((handler) = *(handlers)++;			\
-			(handler) != NULL;			\
-			(handler) = *(handlers)++)
+#define for_each_sb_xattr_handler(sb, handler)				\
+	if ((sb)->s_xattr)						\
+		for (const struct xattr_handler *const *__handlers = (sb)->s_xattr; \
+		     ((handler) = *__handlers++) != NULL;)
 #endif
 
 /*
  * Find the xattr_handler with the matching prefix.
  */
 static const struct xattr_handler *
-xattr_resolve_name(struct inode *inode, const char **name)
+xattr_resolve_name(struct inode *inode, const char *name, size_t *prefix_len)
 {
-	const struct xattr_handler * const *handlers = inode->i_sb->s_xattr;
 	const struct xattr_handler *__safec_nullable handler;
 
 	if (!(inode->i_opflags & IOP_XATTR)) {
@@ -98,17 +95,18 @@ xattr_resolve_name(struct inode *inode, const char **name)
 		}
 		__unsafe { return ERR_PTR(-EOPNOTSUPP); }
 	}
-	for_each_xattr_handler(handlers, handler) {
+	for_each_sb_xattr_handler(inode->i_sb, handler) {
+		const char *pfx = xattr_prefix(handler);
 		const char *__null_terminated __safec_nullable n;
 
-		n = strcmp_prefix(*name, xattr_prefix(handler));
+		n = strcmp_prefix(name, pfx);
 		if (n) {
 			if (!handler->prefix ^ !*n) {
 				if (*n)
 					continue;
 				__unsafe { return ERR_PTR(-EINVAL); }
 			}
-			*name = n;
+			*prefix_len = strlen(pfx);
 			return handler;
 		}
 	}
@@ -213,7 +211,6 @@ xattr_permission(const struct mnt_idmap *idmap, struct inode *inode,
 int
 xattr_supports_user_prefix(struct inode *inode)
 {
-	const struct xattr_handler * const *handlers = inode->i_sb->s_xattr;
 	const struct xattr_handler *__safec_nullable handler;
 
 	if (!(inode->i_opflags & IOP_XATTR)) {
@@ -222,7 +219,7 @@ xattr_supports_user_prefix(struct inode *inode)
 		return -EOPNOTSUPP;
 	}
 
-	for_each_xattr_handler(handlers, handler) {
+	for_each_sb_xattr_handler(inode->i_sb, handler) {
 		if (!strncmp(xattr_prefix(handler), XATTR_USER_PREFIX,
 			     XATTR_USER_PREFIX_LEN))
 			return 0;
@@ -238,13 +235,19 @@ __vfs_setxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	       size_t size, int flags)
 {
 	const struct xattr_handler *handler;
+	size_t prefix_len = 0;
 
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
-	handler = xattr_resolve_name(inode, &name);
+	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
+#ifdef __SAFE_C__
+	name = __safec_advance_str(name, prefix_len);
+#else
+	name += prefix_len;
+#endif
 	if (!handler->set)
 		return -EOPNOTSUPP;
 	if (size == 0)
@@ -475,13 +478,20 @@ vfs_getxattr_alloc(const struct mnt_idmap *idmap, struct dentry *dentry,
 	char *__safec_nullable value = *xattr_value;
 	int error;
 
+	size_t prefix_len = 0;
+
 	error = xattr_permission(idmap, inode, name, MAY_READ);
 	if (error)
 		return error;
 
-	handler = xattr_resolve_name(inode, &name);
+	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
+#ifdef __SAFE_C__
+	name = __safec_advance_str(name, prefix_len);
+#else
+	name += prefix_len;
+#endif
 	if (!handler->get)
 		return -EOPNOTSUPP;
 #ifdef __SAFE_C__
@@ -509,13 +519,19 @@ __vfs_getxattr(struct dentry *dentry, struct inode *inode, const char *name,
 	       void *__safec_nullable value, size_t size)
 {
 	const struct xattr_handler *handler;
+	size_t prefix_len = 0;
 
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
-	handler = xattr_resolve_name(inode, &name);
+	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
+#ifdef __SAFE_C__
+	name = __safec_advance_str(name, prefix_len);
+#else
+	name += prefix_len;
+#endif
 	if (!handler->get)
 		return -EOPNOTSUPP;
 #ifdef __SAFE_C__
@@ -618,13 +634,19 @@ __vfs_removexattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 {
 	struct inode *inode = d_inode(dentry);
 	const struct xattr_handler *handler;
+	size_t prefix_len = 0;
 
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
-	handler = xattr_resolve_name(inode, &name);
+	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
+#ifdef __SAFE_C__
+	name = __safec_advance_str(name, prefix_len);
+#else
+	name += prefix_len;
+#endif
 	if (!handler->set)
 		return -EOPNOTSUPP;
 #ifdef __SAFE_C__
@@ -1429,13 +1451,12 @@ generic_listxattr(struct dentry *dentry, char *buffer, size_t buffer_size)
 {
 #ifdef __SAFE_C__
 	const struct xattr_handler *__safec_nullable handler;
-	const struct xattr_handler * const *handlers = dentry->d_sb->s_xattr;
 #else
-	const struct xattr_handler *handler, * const *handlers = dentry->d_sb->s_xattr;
+	const struct xattr_handler *handler;
 #endif
 	ssize_t remaining_size = buffer_size;
 
-	for_each_xattr_handler(handlers, handler) {
+	for_each_sb_xattr_handler(dentry->d_sb, handler) {
 		int err;
 
 		if (!handler->name || (handler->list && !handler->list(dentry)))
@@ -1588,58 +1609,35 @@ static u32 sx_hashfn(const char *name, const struct list_head *parent, u32 seed)
 	}
 }
 
-static u32 simple_xattr_hashfn(const void *data, u32 len, u32 seed)
+__unsafe static u32 simple_xattr_hashfn(const void *data, u32 len, u32 seed)
 {
-#ifdef __SAFE_C__
-	const struct sx_key *__single key;
+	const struct sx_key *__single key = data;
 
-	__unsafe { key = data; }
-#else
-	const struct sx_key *key = data;
-#endif
-
-	return sx_hashfn(key->name, key->parent, seed);
+	return sx_hashfn(__unsafe_forge_null_terminated(const char *,
+							key->name),
+			 key->parent, seed);
 }
 
-static u32 simple_xattr_obj_hashfn(const void *obj, u32 len, u32 seed)
+__unsafe static u32 simple_xattr_obj_hashfn(const void *obj, u32 len, u32 seed)
 {
-#ifdef __SAFE_C__
-	const struct simple_xattr *__single xattr;
+	const struct simple_xattr *__single xattr = obj;
 
-	__unsafe {
-		xattr = obj;
-		return sx_hashfn(__unsafe_forge_null_terminated(const char *,
-								xattr->name),
-				 xattr->parent, seed);
-	}
-#else
-	const struct simple_xattr *xattr = obj;
-
-	return sx_hashfn(xattr->name, xattr->parent, seed);
-#endif
+	return sx_hashfn(__unsafe_forge_null_terminated(const char *,
+							xattr->name),
+			 xattr->parent, seed);
 }
 
-static int simple_xattr_obj_cmpfn(struct rhashtable_compare_arg *arg,
-				   const void *obj)
+__unsafe static int simple_xattr_obj_cmpfn(struct rhashtable_compare_arg *arg,
+					   const void *obj)
 {
-#ifdef __SAFE_C__
-	const struct simple_xattr *__single xattr;
-	const struct sx_key *__single key;
+	const struct simple_xattr *__single xattr = obj;
+	const struct sx_key *__single key = arg->key;
 
-	__unsafe {
-		xattr = obj;
-		key = arg->key;
-		return xattr->parent != key->parent ||
-			strcmp(__unsafe_forge_null_terminated(const char *,
-							      xattr->name),
-			       key->name);
-	}
-#else
-	const struct simple_xattr *xattr = obj;
-	const struct sx_key *key = arg->key;
-
-	return xattr->parent != key->parent || strcmp(xattr->name, key->name);
-#endif
+	return xattr->parent != key->parent ||
+		strcmp(__unsafe_forge_null_terminated(const char *,
+						      xattr->name),
+		       __unsafe_forge_null_terminated(const char *,
+						      key->name));
 }
 
 static const struct rhashtable_params simple_xattr_params = {

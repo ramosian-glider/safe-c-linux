@@ -53,46 +53,59 @@ __cred_jar_get(void)
 	return __unsafe_forge_single(struct kmem_cache *__safec_nullable,
 				     __cred_jar_box.ptr);
 }
+__unsafe static __always_inline void __cred_jar_init(void)
+{
+	__cred_jar_set(KMEM_CACHE(cred,
+			      SLAB_HWCACHE_ALIGN | SLAB_PANIC | SLAB_ACCOUNT |
+			      SLAB_NO_MERGE));
+}
 #else
 static struct kmem_cache *cred_jar;
 #define __cred_jar_set(s) (cred_jar = (s))
 #define __cred_jar_get() (cred_jar)
+#define __cred_jar_init() \
+	__cred_jar_set(KMEM_CACHE(cred, \
+			      SLAB_HWCACHE_ALIGN | SLAB_PANIC | SLAB_ACCOUNT | \
+			      SLAB_NO_MERGE))
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct cred *cred_from_rcu(struct rcu_head *rcu)
 {
-	__unsafe {
-		return container_of(rcu, struct cred, rcu);
-	}
+	return container_of(rcu, struct cred, rcu);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void cred_free_slab(struct cred *cred)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct kmem_cache *__safec_nullable jar = __cred_jar_get();
+	struct kmem_cache *__safec_nullable jar = __cred_jar_get();
 
-		if (jar)
-			kmem_cache_free(jar, cred);
-	}
+	if (jar)
+		kmem_cache_free(jar, cred);
 #else
 	kmem_cache_free(cred_jar, cred);
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct cred *__safec_nullable cred_alloc_slab(gfp_t gfp, bool zero)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		struct kmem_cache *__safec_nullable jar = __cred_jar_get();
-		void *__single __safec_nullable p;
+	struct kmem_cache *__safec_nullable jar = __cred_jar_get();
+	void *__single __safec_nullable p;
 
-		if (!jar)
-			return NULL;
-		p = zero ? kmem_cache_zalloc(jar, gfp) :
-			   kmem_cache_alloc(jar, gfp);
-		return __unsafe_forge_single(struct cred *__safec_nullable, p);
-	}
+	if (!jar)
+		return NULL;
+	p = zero ? kmem_cache_zalloc(jar, gfp) :
+		   kmem_cache_alloc(jar, gfp);
+	return __unsafe_forge_single(struct cred *__safec_nullable, p);
 #else
 	if (!cred_jar)
 		return NULL;
@@ -101,15 +114,43 @@ static inline struct cred *__safec_nullable cred_alloc_slab(gfp_t gfp, bool zero
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct cred *__safec_nullable
+cred_alloc_slab_for_task(const struct task_struct *ctx, gfp_t gfp, bool zero)
+{
+	(void)ctx;
+	return cred_alloc_slab(gfp, zero);
+}
+#else
+#define cred_alloc_slab_for_task(ctx, gfp, zero) cred_alloc_slab((gfp), (zero))
+#endif
+
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct cred *cred_unconst(const struct cred *c)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct cred *, (void *)c);
-	}
+	return __unsafe_forge_single(struct cred *, (void *)c);
 #else
 	return (struct cred *)c;
 #endif
+}
+
+__unsafe static __always_inline void cred_release_fields(struct cred *cred)
+{
+	security_cred_free(cred);
+	key_put(cred->session_keyring);
+	key_put(cred->process_keyring);
+	key_put(cred->thread_keyring);
+	key_put(cred->request_key_auth);
+	if (cred->group_info)
+		put_group_info(cred->group_info);
+	free_uid(cred->user);
+	if (cred->ucounts)
+		put_ucounts(cred->ucounts);
+	put_user_ns(cred->user_ns);
+	cred_free_slab(cred);
 }
 
 /*
@@ -125,25 +166,25 @@ static void put_cred_rcu(struct rcu_head *rcu)
 		panic("CRED: put_cred_rcu() sees %p with usage %ld\n",
 		      cred, atomic_long_read(&cred->usage));
 
-	security_cred_free(cred);
-	key_put(cred->session_keyring);
-	key_put(cred->process_keyring);
-	key_put(cred->thread_keyring);
-	key_put(cred->request_key_auth);
-	if (cred->group_info)
-		put_group_info(cred->group_info);
-	free_uid(cred->user);
-	if (cred->ucounts)
-		put_ucounts(cred->ucounts);
-	put_user_ns(cred->user_ns);
-	cred_free_slab(cred);
+	cred_release_fields(cred);
 }
 
 static inline void cred_call_rcu_free(struct cred *cred)
 {
-	__unsafe {
-		call_rcu(&cred->rcu, put_cred_rcu);
-	}
+	__unsafe { call_rcu(&cred->rcu, put_cred_rcu); }
+}
+
+__unsafe static __always_inline void
+cred_assert_unused_and_dispose(struct cred *cred)
+{
+	BUG_ON(atomic_long_read(&cred->usage) != 0);
+	BUG_ON(cred == current->cred);
+	BUG_ON(cred == current->real_cred);
+
+	if (cred->non_rcu)
+		put_cred_rcu(&cred->rcu);
+	else
+		cred_call_rcu_free(cred);
 }
 
 /**
@@ -157,35 +198,18 @@ void __put_cred(struct cred *cred)
 	kdebug("__put_cred(%p{%ld})", cred,
 	       atomic_long_read(&cred->usage));
 
-	BUG_ON(atomic_long_read(&cred->usage) != 0);
-	BUG_ON(cred == current->cred);
-	BUG_ON(cred == current->real_cred);
-
-	if (cred->non_rcu) {
-		__unsafe {
-			put_cred_rcu(&cred->rcu);
-		}
-	} else {
-		cred_call_rcu_free(cred);
-	}
+	cred_assert_unused_and_dispose(cred);
 }
 EXPORT_SYMBOL(__put_cred);
 
-/*
- * Clean up a task's credentials when it exits
- */
-void exit_creds(struct task_struct *tsk)
+__unsafe static __always_inline void cred_do_exit_creds(struct task_struct *tsk)
 {
 	struct cred *real_cred, *cred;
 
-	kdebug("exit_creds(%u,%p,%p,{%ld})", tsk->pid, tsk->real_cred, tsk->cred,
-	       atomic_long_read(&tsk->cred->usage));
-
 	real_cred = cred_unconst(tsk->real_cred);
-	__unsafe { tsk->real_cred = NULL; }
-
+	tsk->real_cred = NULL;
 	cred = cred_unconst(tsk->cred);
-	__unsafe { tsk->cred = NULL; }
+	tsk->cred = NULL;
 
 	if (real_cred == cred) {
 		put_cred_many(cred, 2);
@@ -200,6 +224,33 @@ void exit_creds(struct task_struct *tsk)
 #endif
 }
 
+/*
+ * Clean up a task's credentials when it exits
+ */
+void exit_creds(struct task_struct *tsk)
+{
+	kdebug("exit_creds(%u,%p,%p,{%ld})", tsk->pid, tsk->real_cred, tsk->cred,
+	       atomic_long_read(&tsk->cred->usage));
+
+	cred_do_exit_creds(tsk);
+}
+
+__unsafe static __always_inline const struct cred *
+cred_rcu_get_task(const struct task_struct *task)
+{
+	const struct cred *cred;
+
+	rcu_read_lock();
+
+	do {
+		cred = __task_cred((struct task_struct *)task);
+		BUG_ON(!cred);
+	} while (!get_cred_rcu(cred));
+
+	rcu_read_unlock();
+	return cred;
+}
+
 /**
  * get_task_cred - Get another task's objective credentials
  * @task: The task to query
@@ -212,17 +263,7 @@ void exit_creds(struct task_struct *tsk)
  */
 const struct cred *get_task_cred(struct task_struct *task)
 {
-	const struct cred *cred;
-
-	rcu_read_lock();
-
-	do {
-		cred = __task_cred((task));
-		BUG_ON(!cred);
-	} while (!get_cred_rcu(cred));
-
-	rcu_read_unlock();
-	return cred;
+	return cred_rcu_get_task(task);
 }
 EXPORT_SYMBOL(get_task_cred);
 
@@ -230,6 +271,9 @@ EXPORT_SYMBOL(get_task_cred);
  * Allocate blank credentials, such that the credentials can be filled in at a
  * later date without risk of ENOMEM.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct cred *__safec_nullable cred_alloc_blank(void)
 {
 	struct cred *__single __safec_nullable new;
@@ -263,6 +307,9 @@ error:
  *
  * Call commit_creds() or abort_creds() to clean up.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct cred *__safec_nullable prepare_creds(void)
 {
 	struct task_struct *task = current;
@@ -321,6 +368,9 @@ EXPORT_SYMBOL(prepare_creds);
  * Prepare credentials for current to perform an execve()
  * - The caller must hold ->cred_guard_mutex
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct cred *prepare_exec_creds(void)
 {
 	struct cred *new;
@@ -350,37 +400,42 @@ struct cred *prepare_exec_creds(void)
 	return new;
 }
 
-/*
- * Copy credentials for the new process created by fork()
- *
- * We share if we can, but under some circumstances we have to generate a new
- * set.
- *
- * The new process gets the current process's subjective credentials as its
- * objective and subjective credentials
- */
-int copy_creds(struct task_struct *p, u64 clone_flags)
+__unsafe static __always_inline struct cred *__safec_nullable
+cred_prepare_creds_for_task(const struct task_struct *ctx)
+{
+	(void)ctx;
+	return prepare_creds();
+}
+
+__unsafe static __always_inline void
+cred_inc_nproc_rlimit(struct task_struct *p)
+{
+	inc_rlimit_ucounts(task_ucounts(p), UCOUNT_RLIMIT_NPROC, 1);
+}
+
+__unsafe static __always_inline void
+cred_put(const struct cred *__safec_nullable c)
+{
+	if (c)
+		put_cred(c);
+}
+
+__unsafe static __always_inline void cred_share_on_fork(struct task_struct *p)
+{
+	p->real_cred = get_cred_many(p->cred, 2);
+}
+
+__unsafe static __always_inline void
+cred_attach_on_fork(struct task_struct *p, const struct cred *new)
+{
+	p->cred = p->real_cred = get_cred(new);
+}
+
+__unsafe static int
+cred_alloc_and_attach(struct task_struct *p, u64 clone_flags)
 {
 	struct cred *new;
 	int ret;
-
-#ifdef CONFIG_KEYS_REQUEST_CACHE
-	p->cached_requested_key = NULL;
-#endif
-
-	if (
-#ifdef CONFIG_KEYS
-		!p->cred->thread_keyring &&
-#endif
-		clone_flags & CLONE_THREAD
-	    ) {
-		p->real_cred = get_cred_many(p->cred, 2);
-		kdebug("share_creds(%p{%ld})",
-		       p->cred, atomic_long_read(&p->cred->usage));
-		inc_rlimit_ucounts(task_ucounts(p), UCOUNT_RLIMIT_NPROC, 1);
-		get_cred_namespaces(p);
-		return 0;
-	}
 
 	new = prepare_creds();
 	if (!new)
@@ -415,9 +470,6 @@ int copy_creds(struct task_struct *p, u64 clone_flags)
 #endif
 
 	p->cred = p->real_cred = get_cred(new);
-	inc_rlimit_ucounts(task_ucounts(p), UCOUNT_RLIMIT_NPROC, 1);
-	get_cred_namespaces(p);
-
 	return 0;
 
 error_put:
@@ -425,7 +477,49 @@ error_put:
 	return ret;
 }
 
-static bool cred_cap_issubset(const struct cred *set, const struct cred *subset)
+/*
+ * Copy credentials for the new process created by fork()
+ *
+ * We share if we can, but under some circumstances we have to generate a new
+ * set.
+ *
+ * The new process gets the current process's subjective credentials as its
+ * objective and subjective credentials
+ */
+int copy_creds(struct task_struct *p, u64 clone_flags)
+{
+	int ret;
+
+#ifdef CONFIG_KEYS_REQUEST_CACHE
+	p->cached_requested_key = NULL;
+#endif
+
+	if (
+#ifdef CONFIG_KEYS
+		!p->cred->thread_keyring &&
+#endif
+		clone_flags & CLONE_THREAD
+	    ) {
+		cred_share_on_fork(p);
+		kdebug("share_creds(%p{%ld})",
+		       p->cred, atomic_long_read(&p->cred->usage));
+		cred_inc_nproc_rlimit(p);
+		get_cred_namespaces(p);
+		return 0;
+	}
+
+	ret = cred_alloc_and_attach(p, clone_flags);
+	if (ret)
+		return ret;
+
+	cred_inc_nproc_rlimit(p);
+	get_cred_namespaces(p);
+
+	return 0;
+}
+
+__unsafe static __always_inline bool
+cred_do_cap_issubset(const struct cred *set, const struct cred *subset)
 {
 	const struct user_namespace *set_ns = set->user_ns;
 	const struct user_namespace *subset_ns = subset->user_ns;
@@ -450,21 +544,12 @@ static bool cred_cap_issubset(const struct cred *set, const struct cred *subset)
 	return false;
 }
 
-/**
- * commit_creds - Install new credentials upon the current task
- * @new: The credentials to be assigned
- *
- * Install a new set of credentials to the current task, using RCU to replace
- * the old set.  Both the objective and the subjective credentials pointers are
- * updated.  This function may not be called if the subjective credentials are
- * in an overridden state.
- *
- * This function eats the caller's reference to the new credentials.
- *
- * Always returns 0 thus allowing this function to be tail-called at the end
- * of, say, sys_setgid().
- */
-int commit_creds(struct cred *new)
+static bool cred_cap_issubset(const struct cred *set, const struct cred *subset)
+{
+	return cred_do_cap_issubset(set, subset);
+}
+
+__unsafe static __always_inline int cred_do_commit_creds(struct cred *new)
 {
 	struct task_struct *task = current;
 	const struct cred *old = task->real_cred;
@@ -536,7 +621,31 @@ int commit_creds(struct cred *new)
 	put_cred_many(old, 2);
 	return 0;
 }
+
+/**
+ * commit_creds - Install new credentials upon the current task
+ * @new: The credentials to be assigned
+ *
+ * Install a new set of credentials to the current task, using RCU to replace
+ * the old set.  Both the objective and the subjective credentials pointers are
+ * updated.  This function may not be called if the subjective credentials are
+ * in an overridden state.
+ *
+ * This function eats the caller's reference to the new credentials.
+ *
+ * Always returns 0 thus allowing this function to be tail-called at the end
+ * of, say, sys_setgid().
+ */
+int commit_creds(struct cred *new)
+{
+	return cred_do_commit_creds(new);
+}
 EXPORT_SYMBOL(commit_creds);
+
+__unsafe static __always_inline void cred_assert_alive(const struct cred *new)
+{
+	BUG_ON(atomic_long_read(&new->usage) < 1);
+}
 
 /**
  * abort_creds - Discard a set of credentials and unlock the current task
@@ -550,44 +659,18 @@ void abort_creds(struct cred *new)
 	kdebug("abort_creds(%p{%ld})", new,
 	       atomic_long_read(&new->usage));
 
-	BUG_ON(atomic_long_read(&new->usage) < 1);
-	put_cred(new);
+	cred_assert_alive(new);
+	cred_put(new);
 }
 EXPORT_SYMBOL(abort_creds);
 
-/**
- * cred_fscmp - Compare two credentials with respect to filesystem access.
- * @a: The first credential
- * @b: The second credential
- *
- * cred_cmp() will return zero if both credentials have the same
- * fsuid, fsgid, and supplementary groups.  That is, if they will both
- * provide the same access to files based on mode/uid/gid.
- * If the credentials are different, then either -1 or 1 will
- * be returned depending on whether @a comes before or after @b
- * respectively in an arbitrary, but stable, ordering of credentials.
- *
- * Return: -1, 0, or 1 depending on comparison
- */
-int cred_fscmp(const struct cred *a, const struct cred *b)
+__unsafe static __always_inline int
+cred_cmp_groups(const struct cred *a, const struct cred *b)
 {
-	struct group_info *ga, *gb;
+	struct group_info *ga = a->group_info;
+	struct group_info *gb = b->group_info;
 	int g;
 
-	if (a == b)
-		return 0;
-	if (uid_lt(a->fsuid, b->fsuid))
-		return -1;
-	if (uid_gt(a->fsuid, b->fsuid))
-		return 1;
-
-	if (gid_lt(a->fsgid, b->fsgid))
-		return -1;
-	if (gid_gt(a->fsgid, b->fsgid))
-		return 1;
-
-	ga = a->group_info;
-	gb = b->group_info;
 	if (ga == gb)
 		return 0;
 	if (ga == NULL)
@@ -607,9 +690,40 @@ int cred_fscmp(const struct cred *a, const struct cred *b)
 	}
 	return 0;
 }
+
+/**
+ * cred_fscmp - Compare two credentials with respect to filesystem access.
+ * @a: The first credential
+ * @b: The second credential
+ *
+ * cred_cmp() will return zero if both credentials have the same
+ * fsuid, fsgid, and supplementary groups.  That is, if they will both
+ * provide the same access to files based on mode/uid/gid.
+ * If the credentials are different, then either -1 or 1 will
+ * be returned depending on whether @a comes before or after @b
+ * respectively in an arbitrary, but stable, ordering of credentials.
+ *
+ * Return: -1, 0, or 1 depending on comparison
+ */
+int cred_fscmp(const struct cred *a, const struct cred *b)
+{
+	if (a == b)
+		return 0;
+	if (uid_lt(a->fsuid, b->fsuid))
+		return -1;
+	if (uid_gt(a->fsuid, b->fsuid))
+		return 1;
+
+	if (gid_lt(a->fsgid, b->fsgid))
+		return -1;
+	if (gid_gt(a->fsgid, b->fsgid))
+		return 1;
+
+	return cred_cmp_groups(a, b);
+}
 EXPORT_SYMBOL(cred_fscmp);
 
-int set_cred_ucounts(struct cred *new)
+__unsafe static __always_inline int cred_do_set_ucounts(struct cred *new)
 {
 	struct ucounts *new_ucounts, *old_ucounts = new->ucounts;
 
@@ -629,15 +743,40 @@ int set_cred_ucounts(struct cred *new)
 	return 0;
 }
 
+int set_cred_ucounts(struct cred *new)
+{
+	return cred_do_set_ucounts(new);
+}
+
 /*
  * initialise the credentials stuff
  */
 void __init cred_init(void)
 {
 	/* allocate a slab in which we can store credentials */
-	__cred_jar_set(KMEM_CACHE(cred,
-			      SLAB_HWCACHE_ALIGN | SLAB_PANIC | SLAB_ACCOUNT |
-			      SLAB_NO_MERGE));
+	__cred_jar_init();
+}
+
+__unsafe static __always_inline void
+cred_clone_from_old(struct cred *new, const struct cred *old)
+{
+	*new = *old;
+	new->non_rcu = 0;
+	atomic_long_set(&new->usage, 1);
+	get_uid(new->user);
+	get_user_ns(new->user_ns);
+	get_group_info(new->group_info);
+}
+
+__unsafe static __always_inline bool cred_attach_ucounts(struct cred *new)
+{
+#ifdef __SAFE_C__
+	new->ucounts = __unsafe_forge_single(struct ucounts *,
+		(unsigned long)get_ucounts(new->ucounts));
+#else
+	new->ucounts = get_ucounts(new->ucounts);
+#endif
+	return new->ucounts != NULL;
 }
 
 /**
@@ -664,22 +803,17 @@ struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *daemon)
 	if (WARN_ON_ONCE(!daemon))
 		return NULL;
 
-	new = cred_alloc_slab(GFP_KERNEL, false);
-	if (!new)
+	old = get_task_cred(daemon);
+
+	new = cred_alloc_slab_for_task(daemon, GFP_KERNEL, false);
+	if (!new) {
+		cred_put(old);
 		return NULL;
+	}
 
 	kdebug("prepare_kernel_cred() alloc %p", new);
 
-	old = get_task_cred(daemon);
-
-	__unsafe {
-		*new = *old;
-	}
-	new->non_rcu = 0;
-	atomic_long_set(&new->usage, 1);
-	get_uid(new->user);
-	get_user_ns(new->user_ns);
-	get_group_info(new->group_info);
+	cred_clone_from_old(new, old);
 
 #ifdef CONFIG_KEYS
 	new->session_keyring = NULL;
@@ -692,26 +826,18 @@ struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *daemon)
 #ifdef CONFIG_SECURITY
 	new->security = NULL;
 #endif
-#ifdef __SAFE_C__
-	__unsafe {
-		new->ucounts = __unsafe_forge_single(struct ucounts *,
-			(unsigned long)get_ucounts(new->ucounts));
-	}
-#else
-	new->ucounts = get_ucounts(new->ucounts);
-#endif
-	if (!new->ucounts)
+	if (!cred_attach_ucounts(new))
 		goto error;
 
 	if (security_prepare_creds(new, old, GFP_KERNEL_ACCOUNT) < 0)
 		goto error;
 
-	put_cred(old);
+	cred_put(old);
 	return new;
 
 error:
-	put_cred(new);
-	put_cred(old);
+	cred_put(new);
+	cred_put(old);
 	return NULL;
 }
 EXPORT_SYMBOL(prepare_kernel_cred);

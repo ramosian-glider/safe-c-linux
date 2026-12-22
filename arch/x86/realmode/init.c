@@ -12,8 +12,71 @@
 #include <asm/msr.h>
 #include <asm/sev.h>
 
+#ifdef __SAFE_C__
+struct safec_real_mode_header_box {
+	struct real_mode_header *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_real_mode_header_box __safec_real_mode_header_box;
+__asm__(".globl real_mode_header\n\t.set real_mode_header, __safec_real_mode_header_box");
+
+struct safec_trampoline_cr4_features_box {
+	u32 *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_trampoline_cr4_features_box __safec_trampoline_cr4_features_box;
+__asm__(".globl trampoline_cr4_features\n\t.set trampoline_cr4_features, __safec_trampoline_cr4_features_box");
+
+static __always_inline bool real_mode_header_present(void)
+{
+	return __safec_real_mode_header_box.ptr != NULL;
+}
+
+static __always_inline bool
+real_mode_trampoline_pgd(u64 *pgd_out)
+{
+	struct real_mode_header *rmh;
+
+	__unsafe {
+		rmh = __safec_real_mode_header_box.ptr;
+		if (!rmh)
+			return false;
+		*pgd_out = rmh->trampoline_pgd;
+	}
+	return true;
+}
+
+__unsafe static __always_inline void
+trampoline_cr4_features_init(struct trampoline_header *th, u32 val)
+{
+	__safec_trampoline_cr4_features_box.ptr = &th->cr4;
+	*__safec_trampoline_cr4_features_box.ptr = val;
+}
+#else
 struct real_mode_header *__safec_nullable real_mode_header;
 u32 *__safec_nullable trampoline_cr4_features;
+
+static __always_inline bool real_mode_header_present(void)
+{
+	return real_mode_header != NULL;
+}
+
+static __always_inline bool
+real_mode_trampoline_pgd(u64 *pgd_out)
+{
+	struct real_mode_header *rmh = real_mode_header;
+
+	if (!rmh)
+		return false;
+	*pgd_out = rmh->trampoline_pgd;
+	return true;
+}
+
+static __always_inline void
+trampoline_cr4_features_init(struct trampoline_header *th, u32 val)
+{
+	trampoline_cr4_features = &th->cr4;
+	*trampoline_cr4_features = val;
+}
+#endif
 
 /* Hold the pgd entry used on booting additional CPUs */
 __unsafe pgd_t trampoline_pgd_entry;
@@ -30,11 +93,11 @@ void load_trampoline_pgtable(void)
 	if (boot_cpu_has(X86_FEATURE_PCID))
 		cr4_clear_bits(X86_CR4_PCIDE);
 
-	struct real_mode_header *rmh = real_mode_header;
+	u64 trampoline_pgd;
 
-	if (!rmh)
+	if (!real_mode_trampoline_pgd(&trampoline_pgd))
 		return;
-	write_cr3(rmh->trampoline_pgd);
+	write_cr3(trampoline_pgd);
 #endif
 
 	/*
@@ -86,13 +149,21 @@ static void __init sme_sev_setup_real_mode(struct trampoline_header *th)
 		 */
 		th->start = (u64) secondary_startup_64_no_verify;
 
+#ifdef __SAFE_C__
+		__unsafe {
+			if (__safec_real_mode_header_box.ptr &&
+			    sev_es_setup_ap_jump_table(__safec_real_mode_header_box.ptr))
+				panic("Failed to get/update SEV-ES AP Jump Table");
+		}
+#else
 		if (sev_es_setup_ap_jump_table(real_mode_header))
 			panic("Failed to get/update SEV-ES AP Jump Table");
+#endif
 	}
 #endif
 }
 
-static void __init setup_real_mode(void)
+__unsafe static void __init setup_real_mode(void)
 {
 	u16 real_mode_seg;
 #ifdef __SAFE_C__
@@ -102,18 +173,16 @@ static void __init setup_real_mode(void)
 	unsigned long phys_base;
 	struct trampoline_header *trampoline_header;
 	size_t size;
+	struct real_mode_header *rmh = __safec_real_mode_header_box.ptr;
 #ifdef CONFIG_X86_64
 	u64 *__bidi_indexable trampoline_pgd;
 	u64 efer;
 	int i;
 #endif
 
-	__unsafe {
-		size = PAGE_ALIGN((unsigned long)real_mode_blob_end -
-				  (unsigned long)real_mode_blob);
-		base = __unsafe_forge_bidi_indexable(unsigned char *,
-						     real_mode_header, size);
-	}
+	size = PAGE_ALIGN((unsigned long)real_mode_blob_end -
+			  (unsigned long)real_mode_blob);
+	base = __unsafe_forge_bidi_indexable(unsigned char *, rmh, size);
 #else
 	const u32 *rel;
 	u32 count;
@@ -121,13 +190,14 @@ static void __init setup_real_mode(void)
 	unsigned long phys_base;
 	struct trampoline_header *trampoline_header;
 	size_t size = PAGE_ALIGN(real_mode_blob_end - real_mode_blob);
+	struct real_mode_header *rmh = real_mode_header;
 #ifdef CONFIG_X86_64
 	u64 *trampoline_pgd;
 	u64 efer;
 	int i;
 #endif
 
-	base = (unsigned char *)real_mode_header;
+	base = (unsigned char *)rmh;
 #endif
 
 	/*
@@ -139,7 +209,7 @@ static void __init setup_real_mode(void)
 		set_memory_decrypted((unsigned long)base, size >> PAGE_SHIFT);
 
 #ifdef __SAFE_C__
-	__unsafe {
+	{
 		const unsigned char *__bidi_indexable blob;
 		u32 off;
 
@@ -177,7 +247,7 @@ static void __init setup_real_mode(void)
 		/* Must be performed *after* relocation. */
 		trampoline_header = __unsafe_forge_single(
 			struct trampoline_header *,
-			__va(real_mode_header->trampoline_header));
+			__va(rmh->trampoline_header));
 	}
 #else
 	memcpy(base, real_mode_blob, size);
@@ -203,7 +273,7 @@ static void __init setup_real_mode(void)
 
 	/* Must be performed *after* relocation. */
 	trampoline_header = (struct trampoline_header *)
-		__va(real_mode_header->trampoline_header);
+		__va(rmh->trampoline_header);
 #endif
 
 #ifdef CONFIG_X86_32
@@ -218,29 +288,24 @@ static void __init setup_real_mode(void)
 	rdmsrq(MSR_EFER, efer);
 	trampoline_header->efer = efer & ~EFER_LMA;
 
-	__unsafe {
-		trampoline_header->start = (u64) secondary_startup_64;
-	}
-	__unsafe {
-		trampoline_cr4_features = &trampoline_header->cr4;
-		*trampoline_cr4_features = mmu_cr4_features;
-	}
+	trampoline_header->start = (u64) secondary_startup_64;
+	trampoline_cr4_features_init(trampoline_header, mmu_cr4_features);
 
 	trampoline_header->flags = 0;
 
-	__unsafe {
-		trampoline_lock = &trampoline_header->lock;
-		*trampoline_lock = 0;
-	}
+	trampoline_lock = &trampoline_header->lock;
+	*trampoline_lock = 0;
 
-	__unsafe {
-		trampoline_pgd = __unsafe_forge_bidi_indexable(
-			u64 *, __va(real_mode_header->trampoline_pgd),
-			PTRS_PER_PGD * sizeof(u64));
-		trampoline_pgd[0] = trampoline_pgd_entry.pgd;
-		for (i = pgd_index(__PAGE_OFFSET); i < PTRS_PER_PGD; i++)
-			trampoline_pgd[i] = init_top_pgt[i].pgd;
-	}
+#ifdef __SAFE_C__
+	trampoline_pgd = __unsafe_forge_bidi_indexable(
+		u64 *, __va(rmh->trampoline_pgd),
+		PTRS_PER_PGD * sizeof(u64));
+#else
+	trampoline_pgd = (u64 *) __va(rmh->trampoline_pgd);
+#endif
+	trampoline_pgd[0] = trampoline_pgd_entry.pgd;
+	for (i = pgd_index(__PAGE_OFFSET); i < PTRS_PER_PGD; i++)
+		trampoline_pgd[i] = init_top_pgt[i].pgd;
 #endif
 
 	sme_sev_setup_real_mode(trampoline_header);
@@ -254,23 +319,20 @@ static void __init setup_real_mode(void)
  * need to mark it executable at do_pre_smp_initcalls() at least,
  * thus run it as a early_initcall().
  */
-static void __init set_real_mode_permissions(void)
+__unsafe static void __init set_real_mode_permissions(void)
 {
+#ifdef __SAFE_C__
+	struct real_mode_header *rmh = __safec_real_mode_header_box.ptr;
+	size_t size = PAGE_ALIGN((unsigned long)real_mode_blob_end -
+				 (unsigned long)real_mode_blob);
+#else
 	struct real_mode_header *rmh = real_mode_header;
+	size_t size = PAGE_ALIGN(real_mode_blob_end - real_mode_blob);
+#endif
 	unsigned char *base = (unsigned char *)rmh;
-	size_t size;
 
 	if (!rmh)
 		return;
-
-#ifdef __SAFE_C__
-	__unsafe {
-		size = PAGE_ALIGN((unsigned long)real_mode_blob_end -
-				  (unsigned long)real_mode_blob);
-	}
-#else
-	size = PAGE_ALIGN(real_mode_blob_end - real_mode_blob);
-#endif
 
 	size_t ro_size =
 		PAGE_ALIGN(rmh->ro_end) -
@@ -290,7 +352,7 @@ static void __init set_real_mode_permissions(void)
 
 void __init init_real_mode(void)
 {
-	if (!real_mode_header)
+	if (!real_mode_header_present())
 		panic("Real mode trampoline was not allocated");
 
 	setup_real_mode();

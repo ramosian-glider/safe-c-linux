@@ -62,8 +62,15 @@ __unsafe static __always_inline void __safec_kmem_cache_free_nsproxy(
 	kmem_cache_free(s, p);
 }
 
-__unsafe static __always_inline struct nsproxy *__safec_err_nsproxy(long err)
+__unsafe static __always_inline void __nsproxy_cachep_init(void)
 {
+	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT));
+}
+
+__unsafe static __always_inline struct nsproxy *__safec_err_nsproxy(
+	struct task_struct *ctx, long err)
+{
+	(void)ctx;
 	return ERR_PTR(err);
 }
 
@@ -75,11 +82,111 @@ __unsafe static __always_inline struct ns_common *__safec_get_proc_ns(struct ino
 static struct kmem_cache *nsproxy_cachep;
 #define __nsproxy_cachep_set(s) (nsproxy_cachep = (s))
 #define __nsproxy_cachep_get() (nsproxy_cachep)
+#define __nsproxy_cachep_init() \
+	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT))
 #define __safec_kmem_cache_alloc_nsproxy(s, flags) kmem_cache_alloc(s, flags)
 #define __safec_kmem_cache_free_nsproxy(s, p) kmem_cache_free(s, p)
-#define __safec_err_nsproxy(err) ERR_PTR(err)
+#define __safec_err_nsproxy(ctx, err) ERR_PTR(err)
 #define __safec_get_proc_ns(inode) get_proc_ns(inode)
 #endif
+
+__unsafe static __always_inline void nsp_put_all_ns(struct nsproxy *ns)
+{
+	put_mnt_ns(ns->mnt_ns);
+	put_uts_ns(ns->uts_ns);
+	put_ipc_ns(ns->ipc_ns);
+	put_pid_ns(ns->pid_ns_for_children);
+	put_time_ns(ns->time_ns);
+	put_time_ns(ns->time_ns_for_children);
+	put_cgroup_ns(ns->cgroup_ns);
+	put_net(ns->net_ns);
+}
+
+__unsafe static __always_inline struct user_namespace *
+nsp_task_user_ns(const struct task_struct *tsk)
+{
+	return task_cred_xxx((struct task_struct *)tsk, user_ns);
+}
+
+__unsafe static __always_inline struct user_namespace *
+nsp_unshare_user_ns(struct cred *__safec_nullable new_cred)
+{
+	return new_cred ? new_cred->user_ns : current_user_ns();
+}
+
+static __always_inline struct nsproxy *__safec_nullable
+nsp_swap_task_nsproxy(struct task_struct *p, struct nsproxy *__safec_nullable new)
+{
+	struct nsproxy *ns;
+
+	task_lock(p);
+	__unsafe {
+		ns = p->nsproxy;
+		p->nsproxy = new;
+	}
+	task_unlock(p);
+	return ns;
+}
+
+__unsafe static __always_inline void nsp_get_nsproxy(struct nsproxy *ns)
+{
+	get_nsproxy(ns);
+}
+
+__unsafe static __always_inline void nsp_put_nsproxy(struct nsproxy *ns)
+{
+	put_nsproxy(ns);
+}
+
+__unsafe static __always_inline void nsp_release_nsset_fields(struct nsset *nsset)
+{
+	unsigned flags = nsset->flags;
+
+	if (nsset->fs && (flags & CLONE_NEWNS) && (flags & ~CLONE_NEWNS))
+		free_fs_struct(nsset->fs);
+	if (nsset->nsproxy)
+		nsproxy_free(nsset->nsproxy);
+}
+
+__unsafe static __always_inline int
+nsp_ns_install(struct nsset *nsset, struct ns_common *ns)
+{
+	return ns->ops->install(nsset, ns);
+}
+
+__unsafe static __always_inline bool
+nsp_same_time_ns(const struct nsproxy *ns)
+{
+	return likely(ns->time_ns_for_children == ns->time_ns);
+}
+
+__unsafe static __always_inline struct ns_common *
+nsp_from_mnt_ns(struct nsproxy *nsp)
+{
+	return from_mnt_ns(nsp->mnt_ns);
+}
+
+__unsafe static __always_inline void
+nsp_switch_cred_ns(const struct cred *old, const struct cred *new)
+{
+	ns_ref_active_get(new->user_ns);
+	ns_ref_active_put(old->user_ns);
+}
+
+__unsafe static __always_inline void nsp_get_cred_ns(const struct task_struct *tsk)
+{
+	ns_ref_active_get(tsk->real_cred->user_ns);
+}
+
+__unsafe static __always_inline void nsp_exit_cred_ns(const struct task_struct *tsk)
+{
+	ns_ref_active_put(tsk->real_cred->user_ns);
+}
+
+__unsafe static __always_inline void nsp_put_nsset_cred(struct nsset *nsset)
+{
+	put_cred(nsset_cred(nsset));
+}
 
 __unsafe struct nsproxy init_nsproxy = {
 	.count			= REFCOUNT_INIT(1),
@@ -101,33 +208,26 @@ __unsafe struct nsproxy init_nsproxy = {
 #endif
 };
 
-static inline struct nsproxy *create_nsproxy(void)
+static inline struct nsproxy *create_nsproxy(struct task_struct *ctx)
 {
 	struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
 	struct nsproxy *__safec_nullable __single nsproxy;
 
 	if (unlikely(!cachep))
-		return __safec_err_nsproxy(-ENOMEM);
+		return __safec_err_nsproxy(ctx, -ENOMEM);
 	nsproxy = __safec_kmem_cache_alloc_nsproxy(cachep, GFP_KERNEL);
 	if (nsproxy) {
 		refcount_set(&nsproxy->count, 1);
 		return nsproxy;
 	}
-	return __safec_err_nsproxy(-ENOMEM);
+	return __safec_err_nsproxy(ctx, -ENOMEM);
 }
 
 void nsproxy_free(struct nsproxy *ns)
 {
 	struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
 
-	put_mnt_ns(ns->mnt_ns);
-	put_uts_ns(ns->uts_ns);
-	put_ipc_ns(ns->ipc_ns);
-	put_pid_ns(ns->pid_ns_for_children);
-	put_time_ns(ns->time_ns);
-	put_time_ns(ns->time_ns_for_children);
-	put_cgroup_ns(ns->cgroup_ns);
-	put_net(ns->net_ns);
+	nsp_put_all_ns(ns);
 	if (likely(cachep))
 		__safec_kmem_cache_free_nsproxy(cachep, ns);
 }
@@ -138,19 +238,14 @@ void deactivate_nsproxy(struct nsproxy *ns)
 	nsproxy_free(ns);
 }
 
-/*
- * Create new nsproxy and all of its the associated namespaces.
- * Return the newly created nsproxy.  Do not attach this to the task,
- * leave it to the caller to do proper locking and attach it to task.
- */
-static struct nsproxy *create_new_namespaces(u64 flags,
+__unsafe static struct nsproxy *nsp_create_new_namespaces(u64 flags,
 	struct task_struct *tsk, struct user_namespace *user_ns,
 	struct fs_struct *new_fs)
 {
 	struct nsproxy *new_nsp;
 	int err;
 
-	new_nsp = create_nsproxy();
+	new_nsp = create_nsproxy(tsk);
 	if (IS_ERR(new_nsp))
 		return new_nsp;
 
@@ -200,10 +295,13 @@ static struct nsproxy *create_new_namespaces(u64 flags,
 		goto out_time;
 	}
 #if defined(__SAFE_C__) && defined(CONFIG_TIME_NS)
-	__unsafe {
-		new_nsp->time_ns = __unsafe_forge_single(struct time_namespace *,
-			(unsigned long)get_time_ns(tsk->nsproxy->time_ns));
-	}
+	new_nsp->time_ns = __unsafe_forge_single(struct time_namespace *,
+		(unsigned long)get_time_ns(tsk->nsproxy->time_ns));
+__unsafe static __always_inline void
+nsp_timens_on_fork(struct nsproxy *ns, struct task_struct *tsk)
+{
+	timens_on_fork(ns, tsk);
+}
 #else
 	new_nsp->time_ns = get_time_ns(tsk->nsproxy->time_ns);
 #endif
@@ -229,8 +327,40 @@ out_ns:
 		if (likely(cachep))
 			__safec_kmem_cache_free_nsproxy(cachep, new_nsp);
 	}
-	return __safec_err_nsproxy(err);
+	return __safec_err_nsproxy(tsk, err);
 }
+
+/*
+ * Create new nsproxy and all of its the associated namespaces.
+ * Return the newly created nsproxy.  Do not attach this to the task,
+ * leave it to the caller to do proper locking and attach it to task.
+ */
+static struct nsproxy *create_new_namespaces(u64 flags,
+	struct task_struct *tsk, struct user_namespace *user_ns,
+	struct fs_struct *new_fs)
+{
+	return nsp_create_new_namespaces(flags, tsk, user_ns, new_fs);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+nsp_copy_task_namespaces(u64 flags, struct task_struct *tsk)
+{
+	struct user_namespace *user_ns = task_cred_xxx(tsk, user_ns);
+	struct nsproxy *new_ns;
+
+	new_ns = create_new_namespaces(flags, tsk, user_ns, tsk->fs);
+	if (IS_ERR(new_ns))
+		return PTR_ERR(new_ns);
+
+	if ((flags & CLONE_VM) == 0)
+		timens_on_fork(new_ns, tsk);
+
+	nsproxy_ns_active_get(new_ns);
+	tsk->nsproxy = new_ns;
+	return 0;
+}
+#endif
 
 /*
  * called from clone.  This now handles copy for nsproxy and all
@@ -238,14 +368,17 @@ out_ns:
  */
 int copy_namespaces(u64 flags, struct task_struct *tsk)
 {
-	struct nsproxy *old_ns = tsk->nsproxy;
-	struct user_namespace *user_ns = task_cred_xxx(tsk, user_ns);
+	struct nsproxy *old_ns;
+	struct user_namespace *user_ns = nsp_task_user_ns(tsk);
+#ifndef __SAFE_C__
 	struct nsproxy *new_ns;
+#endif
+
+	__unsafe { old_ns = tsk->nsproxy; }
 
 	if (likely(!(flags & (CLONE_NS_ALL & ~CLONE_NEWUSER)))) {
-		if ((flags & CLONE_VM) ||
-		    likely(old_ns->time_ns_for_children == old_ns->time_ns)) {
-			get_nsproxy(old_ns);
+		if ((flags & CLONE_VM) || nsp_same_time_ns(old_ns)) {
+			nsp_get_nsproxy(old_ns);
 			return 0;
 		}
 	} else if (!ns_capable(user_ns, CAP_SYS_ADMIN))
@@ -262,6 +395,9 @@ int copy_namespaces(u64 flags, struct task_struct *tsk)
 		(CLONE_NEWIPC | CLONE_SYSVSEM))
 		return -EINVAL;
 
+#ifdef __SAFE_C__
+	return nsp_copy_task_namespaces(flags, tsk);
+#else
 	new_ns = create_new_namespaces(flags, tsk, user_ns, tsk->fs);
 	if (IS_ERR(new_ns))
 		return  PTR_ERR(new_ns);
@@ -271,6 +407,23 @@ int copy_namespaces(u64 flags, struct task_struct *tsk)
 
 	nsproxy_ns_active_get(new_ns);
 	tsk->nsproxy = new_ns;
+	return 0;
+#endif
+}
+
+__unsafe static __always_inline int nsp_unshare_create(
+	u64 flags,
+	struct nsproxy *_Unchecked __safec_nullable *new_nsp,
+	struct user_namespace *user_ns,
+	struct fs_struct *__safec_nullable new_fs)
+{
+	struct nsproxy *nsp;
+
+	nsp = create_new_namespaces(flags, current, user_ns,
+				    new_fs ? new_fs : current->fs);
+	*new_nsp = __unsafe_forge_single(struct nsproxy *_Unchecked __safec_nullable, nsp);
+	if (IS_ERR(nsp))
+		return PTR_ERR(nsp);
 	return 0;
 }
 
@@ -285,12 +438,11 @@ int unshare_nsproxy_namespaces(unsigned long unshare_flags,
 {
 	struct user_namespace *user_ns;
 	u64 flags = unshare_flags;
-	int err = 0;
 
 	if (!(flags & (CLONE_NS_ALL & ~CLONE_NEWUSER)))
 		return 0;
 
-	user_ns = new_cred ? new_cred->user_ns : current_user_ns();
+	user_ns = nsp_unshare_user_ns(new_cred);
 	if (!ns_capable(user_ns, CAP_SYS_ADMIN))
 		return -EPERM;
 
@@ -303,20 +455,7 @@ int unshare_nsproxy_namespaces(unsigned long unshare_flags,
 		flags |= CLONE_EMPTY_MNTNS;
 	}
 
-	__unsafe {
-		struct nsproxy *nsp;
-
-		nsp = create_new_namespaces(flags, current, user_ns,
-					    new_fs ? new_fs : current->fs);
-		*new_nsp = __unsafe_forge_single(struct nsproxy *_Unchecked __safec_nullable, nsp);
-		if (IS_ERR(nsp)) {
-			err = PTR_ERR(nsp);
-			goto out;
-		}
-	}
-
-out:
-	return err;
+	return nsp_unshare_create(flags, new_nsp, user_ns, new_fs);
 }
 
 void switch_task_namespaces(struct task_struct *p, struct nsproxy *new)
@@ -328,13 +467,10 @@ void switch_task_namespaces(struct task_struct *p, struct nsproxy *new)
 	if (new)
 		nsproxy_ns_active_get(new);
 
-	task_lock(p);
-	ns = p->nsproxy;
-	p->nsproxy = new;
-	task_unlock(p);
+	ns = nsp_swap_task_nsproxy(p, new);
 
 	if (ns)
-		put_nsproxy(ns);
+		nsp_put_nsproxy(ns);
 }
 
 void exit_nsproxy_namespaces(struct task_struct *p)
@@ -344,21 +480,20 @@ void exit_nsproxy_namespaces(struct task_struct *p)
 
 void switch_cred_namespaces(const struct cred *old, const struct cred *new)
 {
-	ns_ref_active_get(new->user_ns);
-	ns_ref_active_put(old->user_ns);
+	nsp_switch_cred_ns(old, new);
 }
 
 void get_cred_namespaces(struct task_struct *tsk)
 {
-	ns_ref_active_get(tsk->real_cred->user_ns);
+	nsp_get_cred_ns(tsk);
 }
 
 void exit_cred_namespaces(struct task_struct *tsk)
 {
-	ns_ref_active_put(tsk->real_cred->user_ns);
+	nsp_exit_cred_ns(tsk);
 }
 
-int exec_task_namespaces(void)
+__unsafe static __always_inline int nsp_do_exec_namespaces(void)
 {
 	struct task_struct *tsk = current;
 	struct nsproxy *new;
@@ -373,6 +508,11 @@ int exec_task_namespaces(void)
 	timens_on_fork(new, tsk);
 	switch_task_namespaces(tsk, new);
 	return 0;
+}
+
+int exec_task_namespaces(void)
+{
+	return nsp_do_exec_namespaces();
 }
 
 static int check_setns_flags(unsigned long flags)
@@ -417,18 +557,15 @@ static void put_nsset(struct nsset *nsset)
 	unsigned flags = nsset->flags;
 
 	if (flags & CLONE_NEWUSER)
-		put_cred(nsset_cred(nsset));
+		nsp_put_nsset_cred(nsset);
 	/*
 	 * We only created a temporary copy if we attached to more than just
 	 * the mount namespace.
 	 */
-	if (nsset->fs && (flags & CLONE_NEWNS) && (flags & ~CLONE_NEWNS))
-		free_fs_struct(nsset->fs);
-	if (nsset->nsproxy)
-		nsproxy_free(nsset->nsproxy);
+	nsp_release_nsset_fields(nsset);
 }
 
-static int prepare_nsset(unsigned flags, struct nsset *nsset)
+__unsafe static int nsp_prepare_nsset(unsigned flags, struct nsset *nsset)
 {
 	struct task_struct *me = current;
 
@@ -469,6 +606,11 @@ out:
 	return -ENOMEM;
 }
 
+static int prepare_nsset(unsigned flags, struct nsset *nsset)
+{
+	return nsp_prepare_nsset(flags, nsset);
+}
+
 static inline int validate_ns(struct nsset *nsset, struct ns_common *ns)
 {
 	int ret;
@@ -477,7 +619,7 @@ static inline int validate_ns(struct nsset *nsset, struct ns_common *ns)
 	if (ret)
 		return ret;
 
-	return ns->ops->install(nsset, ns);
+	return nsp_ns_install(nsset, ns);
 }
 
 /*
@@ -514,9 +656,9 @@ static int validate_nsset(struct nsset *nsset, struct pid *pid)
 	}
 
 	task_lock(tsk);
-	nsp = tsk->nsproxy;
+	__unsafe { nsp = tsk->nsproxy; }
 	if (nsp)
-		get_nsproxy(nsp);
+		nsp_get_nsproxy(nsp);
 	task_unlock(tsk);
 	if (!nsp) {
 		rcu_read_unlock();
@@ -560,7 +702,7 @@ static int validate_nsset(struct nsset *nsset, struct pid *pid)
 #endif
 
 	if (flags & CLONE_NEWNS) {
-		ret = validate_ns(nsset, from_mnt_ns(nsp->mnt_ns));
+		ret = validate_ns(nsset, nsp_from_mnt_ns(nsp));
 		if (ret)
 			goto out;
 	}
@@ -617,7 +759,7 @@ out:
 	if (pid_ns)
 		put_pid_ns(pid_ns);
 	if (nsp)
-		put_nsproxy(nsp);
+		nsp_put_nsproxy(nsp);
 	if (user_ns)
 		put_user_ns(user_ns);
 
@@ -633,7 +775,7 @@ out:
  * exported anymore a simple commit handler for each namespace
  * should be added to ns_common.
  */
-static void commit_nsset(struct nsset *nsset)
+__unsafe static void nsp_commit_nsset(struct nsset *nsset)
 {
 	unsigned flags = nsset->flags;
 	struct task_struct *me = current;
@@ -664,14 +806,16 @@ static void commit_nsset(struct nsset *nsset)
 
 	/* transfer ownership */
 	switch_task_namespaces(me, nsset->nsproxy);
-	__unsafe {
-		nsset->nsproxy = NULL;
-	}
+	nsset->nsproxy = NULL;
 }
 
-SYSCALL_DEFINE2(setns, int, fd, int, flags)
+static void commit_nsset(struct nsset *nsset)
 {
-	CLASS(fd, f)(fd);
+	nsp_commit_nsset(nsset);
+}
+
+__unsafe static int nsp_do_setns(struct fd f, int flags)
+{
 #ifdef __SAFE_C__
 	struct ns_common *__safec_nullable ns = 0;
 #else
@@ -679,9 +823,6 @@ SYSCALL_DEFINE2(setns, int, fd, int, flags)
 #endif
 	struct nsset nsset = {};
 	int err = 0;
-
-	if (fd_empty(f))
-		return -EBADF;
 
 	if (proc_ns_file(fd_file(f))) {
 		ns = __safec_get_proc_ns(file_inode(fd_file(f)));
@@ -721,8 +862,21 @@ out:
 	return err;
 }
 
+SYSCALL_DEFINE2(setns, int, fd, int, flags)
+{
+	struct fd f = fdget(fd);
+	int err;
+
+	if (fd_empty(f))
+		return -EBADF;
+
+	err = nsp_do_setns(f, flags);
+	fdput(f);
+	return err;
+}
+
 int __init nsproxy_cache_init(void)
 {
-	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT));
+	__nsproxy_cachep_init();
 	return 0;
 }

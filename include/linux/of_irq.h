@@ -12,9 +12,9 @@
 typedef int (*of_irq_init_cb_t)(struct device_node *, struct device_node *);
 
 struct of_imap_parser {
-	struct device_node *node;
-	const __be32 *imap;
-	const __be32 *imap_end;
+	struct device_node *_Unchecked node;
+	const __be32 *_Unchecked imap;
+	const __be32 *_Unchecked imap_end;
 	u32 parent_offset;
 };
 
@@ -85,7 +85,6 @@ extern struct irq_domain *__safec_nullable of_msi_map_get_device_domain(struct d
 							u32 id,
 							u32 bus_token);
 extern void of_msi_configure(struct device *dev, const struct device_node *np);
-extern u32 of_msi_xlate(struct device *dev, struct device_node **msi_np, u32 id_in);
 #else
 static inline void of_irq_init(const struct of_device_id *matches)
 {
@@ -146,10 +145,6 @@ static inline struct irq_domain *__safec_nullable of_msi_map_get_device_domain(s
 static inline void of_msi_configure(struct device *dev, struct device_node *np)
 {
 }
-static inline u32 of_msi_xlate(struct device *dev, struct device_node **msi_np, u32 id_in)
-{
-	return id_in;
-}
 #endif
 
 #if defined(CONFIG_OF_IRQ) || defined(CONFIG_SPARC)
@@ -167,5 +162,18 @@ static inline unsigned int irq_of_parse_and_map(struct device_node *dev,
 	return 0;
 }
 #endif /* !CONFIG_OF */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_OF_IRQ
+extern u32 of_msi_xlate(struct device *dev, struct device_node **msi_np, u32 id_in);
+#else
+static inline u32 of_msi_xlate(struct device *dev, struct device_node **msi_np, u32 id_in)
+{
+	return id_in;
+}
+#endif
 
 #endif /* __OF_IRQ_H */

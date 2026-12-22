@@ -94,7 +94,6 @@ struct irq_cfg {
 	unsigned int		vector;
 };
 
-extern struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq);
 extern struct irq_cfg *irqd_cfg(struct irq_data *irq_data);
 #ifdef CONFIG_SMP
 extern void vector_schedule_cleanup(struct irq_cfg *);
@@ -131,6 +130,10 @@ typedef struct irq_desc *__safec_nullable vector_irq_t[NR_VECTORS];
 
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
+extern struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq);
 #endif
 
 DECLARE_PER_CPU(vector_irq_t, vector_irq);

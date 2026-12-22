@@ -39,7 +39,7 @@ struct hpet_base {
 	unsigned int			nr_channels;
 	unsigned int			nr_clockevents;
 	unsigned int			boot_cfg;
-	struct hpet_channel		*__safec_counted_by_or_null(nr_channels) channels;
+	struct hpet_channel		*_Unchecked __safec_counted_by_or_null(nr_channels) channels;
 };
 
 #define HPET_MASK			CLOCKSOURCE_MASK(32)
@@ -59,50 +59,155 @@ static DEFINE_PER_CPU(struct hpet_channel *, cpu_hpet_channel);
 static struct irq_domain		*hpet_domain;
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	void __iomem		*_Unchecked __safec_nullable virt_address;
+	struct hpet_base	base;
+} __safec_hpet_box;
+#define hpet_virt_address (__safec_hpet_box.virt_address)
+#define hpet_base (__safec_hpet_box.base)
+#else
 static void __iomem		*__safec_nullable hpet_virt_address;
 
 static struct hpet_base			hpet_base;
+#endif
 
-static bool				hpet_legacy_int_enabled;
-static unsigned long			hpet_freq;
+__unsafe static bool			hpet_legacy_int_enabled;
+__unsafe static unsigned long		hpet_freq;
 
 bool					boot_hpet_disable;
 bool					hpet_force_user;
-static bool				hpet_verbose;
+__unsafe static bool			hpet_verbose;
 
+#ifdef __SAFE_C__
+__unsafe static inline struct hpet_channel *
+clockevent_to_channel(struct clock_event_device *evt)
+{
+	return container_of(evt, struct hpet_channel, evt);
+}
+
+__unsafe static __always_inline unsigned int __safec_hpet_readl(unsigned int a)
+{
+	return readl(__unsafe_forge_bidi_indexable(void __iomem *, hpet_virt_address,
+						   HPET_MMAP_SIZE) + a);
+}
+
+__unsafe static __always_inline void __safec_hpet_writel(unsigned int d, unsigned int a)
+{
+	writel(d, __unsafe_forge_bidi_indexable(void __iomem *, hpet_virt_address,
+						HPET_MMAP_SIZE) + a);
+}
+
+__unsafe static inline void __safec_hpet_set_mapping(void)
+{
+	hpet_virt_address = ioremap(hpet_address, HPET_MMAP_SIZE);
+}
+
+static inline void __safec_hpet_iounmap(void __iomem *_Unchecked __safec_nullable addr)
+{
+	__unsafe {
+		iounmap(addr);
+	}
+}
+
+__unsafe static inline struct hpet_channel *_Unchecked __safec_counted_by_or_null(n)
+__safec_alloc_hpet_channels(unsigned int n)
+{
+	return kzalloc_objs(struct hpet_channel, n);
+}
+
+__unsafe static inline void
+__safec_set_evt_cpumask(struct clock_event_device *evt, unsigned int cpu)
+{
+	evt->cpumask = cpumask_of(cpu);
+}
+
+__unsafe static inline const char *__null_terminated __safec_nullable
+__safec_hpet_cstr(char *__safec_nullable str)
+{
+	return str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
+}
+
+static inline const char *__null_terminated __safec_nullable
+__safec_hpet_next_opt(const char *__null_terminated s)
+{
+	const char *__null_terminated __safec_nullable next = strchr(s, ',');
+
+	return (next && *next) ? next + 1 : NULL;
+}
+#else
 static inline
 struct hpet_channel *clockevent_to_channel(struct clock_event_device *evt)
 {
 	return container_of(evt, struct hpet_channel, evt);
 }
+#endif
 
 inline unsigned int hpet_readl(unsigned int a)
 {
-	__unsafe {
-		return readl(__unsafe_forge_bidi_indexable(void __iomem *,
-							   hpet_virt_address,
-							   HPET_MMAP_SIZE) + a);
-	}
+#ifdef __SAFE_C__
+	return __safec_hpet_readl(a);
+#else
+	return readl(hpet_virt_address + a);
+#endif
 }
 
 static inline void hpet_writel(unsigned int d, unsigned int a)
 {
-	__unsafe {
-		writel(d, __unsafe_forge_bidi_indexable(void __iomem *,
-							hpet_virt_address,
-							HPET_MMAP_SIZE) + a);
+#ifdef __SAFE_C__
+	__safec_hpet_writel(d, a);
+#else
+	writel(d, hpet_virt_address + a);
+#endif
+}
+
+#ifdef __SAFE_C__
+__unsafe static inline void
+__safec_init_hpet_channels(struct hpet_channel *_Unchecked __safec_counted_by(channels) hc,
+			   unsigned int channels)
+{
+	unsigned int i, irq;
+	u32 cfg;
+
+	for (i = 0; i < channels; i++) {
+		struct hpet_channel *ch = &hc[i];
+
+		ch->num = i;
+
+		cfg = hpet_readl(HPET_Tn_CFG(i));
+		ch->boot_cfg = cfg;
+		irq = (cfg & Tn_INT_ROUTE_CNF_MASK) >> Tn_INT_ROUTE_CNF_SHIFT;
+		ch->irq = irq;
+
+		cfg &= ~(HPET_TN_ENABLE | HPET_TN_LEVEL | HPET_TN_FSB);
+		hpet_writel(cfg, HPET_Tn_CFG(i));
+
+		cfg &= ~(HPET_TN_PERIODIC | HPET_TN_PERIODIC_CAP
+			 | HPET_TN_64BIT_CAP | HPET_TN_32BIT | HPET_TN_ROUTE
+			 | HPET_TN_FSB | HPET_TN_FSB_CAP);
+		if (cfg)
+			pr_warn("Channel #%u config: Unknown bits %#x\n", i, cfg);
 	}
 }
+#endif
 
 static inline void hpet_set_mapping(void)
 {
+#ifdef __SAFE_C__
+	__safec_hpet_set_mapping();
+#else
 	hpet_virt_address = ioremap(hpet_address, HPET_MMAP_SIZE);
+#endif
 }
 
 static inline void hpet_clear_mapping(void)
 {
 	if (hpet_virt_address)
+#ifdef __SAFE_C__
+		__safec_hpet_iounmap(hpet_virt_address);
+#else
 		iounmap(hpet_virt_address);
+#endif
 	hpet_virt_address = NULL;
 }
 
@@ -112,21 +217,16 @@ static inline void hpet_clear_mapping(void)
 static int __init hpet_setup(char *str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated __safec_nullable s;
+	const char *__null_terminated __safec_nullable s = __safec_hpet_cstr(str);
 
-	__unsafe {
-		s = str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
-	}
 	while (s) {
-		const char *__null_terminated __safec_nullable next = strchr(s, ',');
-
 		if (!strncmp("disable", s, 7))
 			boot_hpet_disable = true;
 		if (!strncmp("force", s, 5))
 			hpet_force_user = true;
 		if (!strncmp("verbose", s, 7))
 			hpet_verbose = true;
-		s = (next && *next) ? next + 1 : NULL;
+		s = __safec_hpet_next_opt(s);
 	}
 #else
 	while (str) {
@@ -438,7 +538,11 @@ static void hpet_init_clockevent(struct hpet_channel *hc, unsigned int rating)
 #else
 	evt->name		= hc->name;
 #endif
+#ifdef __SAFE_C__
+	__safec_set_evt_cpumask(evt, hc->cpu);
+#else
 	evt->cpumask		= cpumask_of(hc->cpu);
+#endif
 	evt->set_state_oneshot	= hpet_clkevt_set_state_oneshot;
 	evt->set_next_event	= hpet_clkevt_set_next_event;
 	evt->set_state_shutdown	= hpet_clkevt_set_state_shutdown;
@@ -886,7 +990,7 @@ static u64 read_hpet(struct clocksource *cs)
 }
 #endif
 
-static struct clocksource clocksource_hpet = {
+__unsafe static struct clocksource clocksource_hpet = {
 	.name		= "hpet",
 	.rating		= 250,
 	.read		= read_hpet,
@@ -1022,12 +1126,31 @@ static bool __init hpet_is_pc10_damaged(void)
 	return true;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __init void __safec_hpet_setup_legacy_channels(void)
+{
+	hpet_legacy_clockevent_register(&hpet_base.channels[0]);
+	hpet_base.channels[0].mode = HPET_MODE_LEGACY;
+	if (IS_ENABLED(CONFIG_HPET_EMULATE_RTC))
+		hpet_base.channels[1].mode = HPET_MODE_LEGACY;
+}
+
+__unsafe static inline void __safec_free_hpet_channels(void)
+{
+	kfree(hpet_base.channels);
+	__safec_set(hpet_base.channels, hpet_base.nr_channels, NULL, 0);
+}
+#endif
+
 /**
  * hpet_enable - Try to setup the HPET timer. Returns 1 on success.
  */
 int __init hpet_enable(void)
 {
-	u32 hpet_period, cfg, id, irq;
+	u32 hpet_period, cfg, id;
+#ifndef __SAFE_C__
+	u32 irq;
+#endif
 	unsigned int i, channels;
 	struct hpet_channel *__safec_nullable hc;
 	u64 freq;
@@ -1075,9 +1198,13 @@ int __init hpet_enable(void)
 	if (IS_ENABLED(CONFIG_HPET_EMULATE_RTC) && channels < 2)
 		goto out_nohpet;
 
+#ifdef __SAFE_C__
 	__unsafe {
-		hc = kzalloc_objs(*hc, channels);
+		hc = __safec_alloc_hpet_channels(channels);
 	}
+#else
+	hc = kzalloc_objs(*hc, channels);
+#endif
 	if (!hc) {
 		pr_warn("Disabling HPET.\n");
 		goto out_nohpet;
@@ -1093,6 +1220,9 @@ int __init hpet_enable(void)
 		pr_warn("Global config: Unknown bits %#x\n", cfg);
 
 	/* Read, store and sanitize the per channel configuration */
+#ifdef __SAFE_C__
+	__safec_init_hpet_channels(hc, channels);
+#else
 	for (i = 0; i < channels; i++, hc++) {
 		hc->num = i;
 
@@ -1110,6 +1240,7 @@ int __init hpet_enable(void)
 		if (cfg)
 			pr_warn("Channel #%u config: Unknown bits %#x\n", i, cfg);
 	}
+#endif
 	hpet_print_config();
 
 	/*
@@ -1123,19 +1254,26 @@ int __init hpet_enable(void)
 	clocksource_register_hz(&clocksource_hpet, (u32)hpet_freq);
 
 	if (id & HPET_ID_LEGSUP) {
+#ifdef __SAFE_C__
+		__safec_hpet_setup_legacy_channels();
+#else
 		hpet_legacy_clockevent_register(&hpet_base.channels[0]);
 		hpet_base.channels[0].mode = HPET_MODE_LEGACY;
 		if (IS_ENABLED(CONFIG_HPET_EMULATE_RTC))
 			hpet_base.channels[1].mode = HPET_MODE_LEGACY;
+#endif
 		return 1;
 	}
 	return 0;
 
 out_nohpet:
-	__unsafe {
-		kfree(hpet_base.channels);
-		__safec_set(hpet_base.channels, hpet_base.nr_channels, NULL, 0);
-	}
+#ifdef __SAFE_C__
+	__safec_free_hpet_channels();
+#else
+	kfree(hpet_base.channels);
+	hpet_base.channels = NULL;
+	hpet_base.nr_channels = 0;
+#endif
 	hpet_clear_mapping();
 	hpet_address = 0;
 	return 0;
@@ -1209,7 +1347,9 @@ void hpet_disable(void)
 
 	/* Restore the channel boot configuration */
 	for (i = 0; i < hpet_base.nr_channels; i++)
-		hpet_writel(hpet_base.channels[i].boot_cfg, HPET_Tn_CFG(i));
+		__unsafe {
+			hpet_writel(hpet_base.channels[i].boot_cfg, HPET_Tn_CFG(i));
+		}
 
 	/* If the HPET was enabled at boot time, reenable it */
 	if (hpet_base.boot_cfg & HPET_CFG_ENABLE)

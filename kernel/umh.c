@@ -31,19 +31,19 @@
 
 #include <trace/events/module.h>
 
-static kernel_cap_t usermodehelper_bset = CAP_FULL_SET;
-static kernel_cap_t usermodehelper_inheritable = CAP_FULL_SET;
-static DEFINE_SPINLOCK(umh_sysctl_lock);
-static DECLARE_RWSEM(umhelper_sem);
+__unsafe static kernel_cap_t usermodehelper_bset = { CAP_VALID_MASK };
+__unsafe static kernel_cap_t usermodehelper_inheritable = { CAP_VALID_MASK };
+__unsafe static DEFINE_SPINLOCK(umh_sysctl_lock);
+__unsafe static DECLARE_RWSEM(umhelper_sem);
 
-static void call_usermodehelper_freeinfo(struct subprocess_info *info)
+__unsafe static void call_usermodehelper_freeinfo(struct subprocess_info *info)
 {
 	if (info->cleanup)
 		(*info->cleanup)(info);
 	kfree(info);
 }
 
-static void umh_complete(struct subprocess_info *sub_info)
+__unsafe static void umh_complete(struct subprocess_info *sub_info)
 {
 	struct completion *comp = xchg(&sub_info->complete, NULL);
 	/*
@@ -57,20 +57,18 @@ static void umh_complete(struct subprocess_info *sub_info)
 		call_usermodehelper_freeinfo(sub_info);
 }
 
-static inline struct subprocess_info *umh_to_sub_info(void *data)
+__unsafe static inline struct subprocess_info *umh_to_sub_info(void *data)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct subprocess_info *, data);
-	}
+	return __unsafe_forge_single(struct subprocess_info *, data);
 }
 
 #ifdef __SAFE_C__
 struct umh_strvec {
 	size_t n;
-	const char *__safec_nullable entries[] __safec_counted_by(n);
+	const char *_Unchecked __safec_nullable entries[] __safec_counted_by(n);
 };
 
-static struct umh_strvec *__safec_nullable umh_make_strvec(char **vec)
+__unsafe static struct umh_strvec *__safec_nullable umh_make_strvec(char *_Unchecked *__safec_nullable vec)
 {
 	size_t n = 0, i;
 	struct umh_strvec *__safec_nullable sv;
@@ -78,7 +76,7 @@ static struct umh_strvec *__safec_nullable umh_make_strvec(char **vec)
 	if (!vec)
 		return 0;
 
-	__unsafe {
+	{
 		unsigned long base = (unsigned long)vec;
 
 		while (*__unsafe_forge_single(const unsigned long *,
@@ -90,7 +88,7 @@ static struct umh_strvec *__safec_nullable umh_make_strvec(char **vec)
 	if (!sv)
 		return 0;
 
-	__unsafe {
+	{
 		unsigned long base = (unsigned long)vec;
 
 		for (i = 0; i <= n; i++) {
@@ -105,7 +103,8 @@ static struct umh_strvec *__safec_nullable umh_make_strvec(char **vec)
 }
 #endif
 
-static int umh_kernel_execve(const char *path, char **argv, char **envp)
+__unsafe static int umh_kernel_execve(const char *path, char *_Unchecked *__safec_nullable argv,
+				      char *_Unchecked *__safec_nullable envp)
 {
 #ifdef __SAFE_C__
 	struct umh_strvec *__safec_nullable __single kargv = umh_make_strvec(argv);
@@ -118,8 +117,8 @@ static int umh_kernel_execve(const char *path, char **argv, char **envp)
 		return -ENOMEM;
 	}
 	ret = kernel_execve(path,
-			    kargv ? kargv->entries : 0,
-			    kenvp ? kenvp->entries : 0);
+			    kargv ? (const char *__safec_nullable const *__indexable __safec_nullable)kargv->entries : 0,
+			    kenvp ? (const char *__safec_nullable const *__indexable __safec_nullable)kenvp->entries : 0);
 	kfree(kargv);
 	kfree(kenvp);
 	return ret;
@@ -132,7 +131,7 @@ static int umh_kernel_execve(const char *path, char **argv, char **envp)
 /*
  * This is the task which runs the usermode application
  */
-static int call_usermodehelper_exec_async(void *data)
+__unsafe static int call_usermodehelper_exec_async(void *data)
 {
 	struct subprocess_info *sub_info = umh_to_sub_info(data);
 	struct cred *new;
@@ -191,18 +190,16 @@ out:
 	do_exit(0);
 }
 
-static pid_t umh_start_async_thread(struct subprocess_info *sub_info,
-				    unsigned long flags)
+__unsafe static pid_t umh_start_async_thread(struct subprocess_info *sub_info,
+					   unsigned long flags)
 {
-	__unsafe {
-		return user_mode_thread(call_usermodehelper_exec_async,
-					__unsafe_forge_single(void *, sub_info),
-					flags);
-	}
+	return user_mode_thread(call_usermodehelper_exec_async,
+				__unsafe_forge_single(void *, sub_info),
+				flags);
 }
 
 /* Handles UMH_WAIT_PROC.  */
-static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
+__unsafe static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
 {
 	pid_t pid;
 
@@ -216,11 +213,9 @@ static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
 
 	/* Restore default kernel sig handler */
 #ifdef __SAFE_C__
-	__unsafe {
-		kernel_sigaction(SIGCHLD,
-				 __unsafe_forge_single(__sighandler_t,
-						       (void *)1UL));
-	}
+	kernel_sigaction(SIGCHLD,
+			 __unsafe_forge_single(__sighandler_t,
+					       (void *)1UL));
 #else
 	kernel_sigaction(SIGCHLD, SIG_IGN);
 #endif
@@ -241,7 +236,7 @@ static void call_usermodehelper_exec_sync(struct subprocess_info *sub_info)
  * to perform the usermodehelper request.
  *
  */
-static void call_usermodehelper_exec_work(struct work_struct *work)
+__unsafe static void call_usermodehelper_exec_work(struct work_struct *work)
 {
 	struct subprocess_info *sub_info =
 		container_of(work, struct subprocess_info, work);
@@ -270,22 +265,22 @@ static void call_usermodehelper_exec_work(struct work_struct *work)
  * land has been frozen during a system-wide hibernation or suspend operation).
  * Should always be manipulated under umhelper_sem acquired for write.
  */
-static enum umh_disable_depth usermodehelper_disabled = UMH_DISABLED;
+__unsafe static enum umh_disable_depth usermodehelper_disabled = UMH_DISABLED;
 
 /* Number of helpers running */
-static atomic_t running_helpers = ATOMIC_INIT(0);
+__unsafe static atomic_t running_helpers = ATOMIC_INIT(0);
 
 /*
  * Wait queue head used by usermodehelper_disable() to wait for all running
  * helpers to finish.
  */
-static DECLARE_WAIT_QUEUE_HEAD(running_helpers_waitq);
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(running_helpers_waitq);
 
 /*
  * Used by usermodehelper_read_lock_wait() to wait for usermodehelper_disabled
  * to become 'false'.
  */
-static DECLARE_WAIT_QUEUE_HEAD(usermodehelper_disabled_waitq);
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(usermodehelper_disabled_waitq);
 
 /*
  * Time to wait for running_helpers to become zero before the setting of
@@ -293,11 +288,17 @@ static DECLARE_WAIT_QUEUE_HEAD(usermodehelper_disabled_waitq);
  */
 #define RUNNING_HELPERS_TIMEOUT	(5 * HZ)
 
+__unsafe static __always_inline void __umh_init_wait(wait_queue_entry_t *w)
+{
+	init_wait(w);
+}
+
 int usermodehelper_read_trylock(void)
 {
-	DEFINE_WAIT(wait);
+	wait_queue_entry_t wait;
 	int ret = 0;
 
+	__umh_init_wait(&wait);
 	down_read(&umhelper_sem);
 	for (;;) {
 		prepare_to_wait(&usermodehelper_disabled_waitq, &wait,
@@ -325,11 +326,12 @@ EXPORT_SYMBOL_GPL(usermodehelper_read_trylock);
 
 long usermodehelper_read_lock_wait(long timeout)
 {
-	DEFINE_WAIT(wait);
+	wait_queue_entry_t wait;
 
 	if (timeout < 0)
 		return -EINVAL;
 
+	__umh_init_wait(&wait);
 	down_read(&umhelper_sem);
 	for (;;) {
 		prepare_to_wait(&usermodehelper_disabled_waitq, &wait,
@@ -439,13 +441,14 @@ static void helper_unlock(void)
  * Function must be runnable in either a process context or the
  * context in which call_usermodehelper_exec is called.
  */
-struct subprocess_info *call_usermodehelper_setup(const char *path, char **argv,
-		char **envp, gfp_t gfp_mask,
-		int (*init)(struct subprocess_info *info, struct cred *new),
-		void (*cleanup)(struct subprocess_info *info),
-		void *data)
+__unsafe struct subprocess_info *__safec_nullable call_usermodehelper_setup(
+		const char *path, char *_Unchecked *argv,
+		char *_Unchecked *__safec_nullable envp, gfp_t gfp_mask,
+		int (*__safec_nullable init)(struct subprocess_info *info, struct cred *new),
+		void (*__safec_nullable cleanup)(struct subprocess_info *info),
+		void *__safec_nullable data)
 {
-	struct subprocess_info *sub_info;
+	struct subprocess_info *__safec_nullable sub_info;
 	sub_info = kzalloc_obj(struct subprocess_info, gfp_mask);
 	if (!sub_info)
 		goto out;
@@ -485,7 +488,7 @@ EXPORT_SYMBOL(call_usermodehelper_setup);
  * UMH_WAIT_* wait modes as STATIC_USERMODEHELPER_PATH="" turns all helpers
  * into a successful no-op.
  */
-int call_usermodehelper_exec(struct subprocess_info *sub_info, int wait)
+__unsafe int call_usermodehelper_exec(struct subprocess_info *sub_info, int wait)
 {
 	unsigned int state = TASK_UNINTERRUPTIBLE;
 	DECLARE_COMPLETION_ONSTACK(done);
@@ -566,7 +569,8 @@ EXPORT_SYMBOL(call_usermodehelper_exec);
  * This function is the equivalent to use call_usermodehelper_setup() and
  * call_usermodehelper_exec().
  */
-int call_usermodehelper(const char *path, char **argv, char **envp, int wait)
+int call_usermodehelper(const char *path, char *_Unchecked *argv,
+			char *_Unchecked *__safec_nullable envp, int wait)
 {
 	struct subprocess_info *info;
 	gfp_t gfp_mask = (wait == UMH_NO_WAIT) ? GFP_ATOMIC : GFP_KERNEL;
@@ -581,11 +585,17 @@ int call_usermodehelper(const char *path, char **argv, char **envp, int wait)
 EXPORT_SYMBOL(call_usermodehelper);
 
 #if defined(CONFIG_SYSCTL)
-static inline kernel_cap_t *__safec_nullable umh_table_cap(const struct ctl_table *table)
+__unsafe static inline kernel_cap_t *__safec_nullable umh_table_cap(const struct ctl_table *table)
 {
-	__unsafe {
-		return __unsafe_forge_single(kernel_cap_t *, table->data);
-	}
+	return __unsafe_forge_single(kernel_cap_t *, table->data);
+}
+
+__unsafe static __always_inline void
+__umh_init_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
+		     void *data)
+{
+	*dst = *src;
+	dst->data = data;
 }
 
 static int proc_cap_handler(const struct ctl_table *table, int write,
@@ -614,8 +624,7 @@ static int proc_cap_handler(const struct ctl_table *table, int write,
 	cap_array[1] = cap->val >> 32;
 	spin_unlock(&umh_sysctl_lock);
 
-	t = *table;
-	t.data = &cap_array;
+	__umh_init_ctl_table(&t, table, &cap_array);
 
 	/*
 	 * actually read or write and array of ulongs from userspace.  Remember

@@ -31,6 +31,21 @@ arch_report_meminfo(struct seq_file *m)
 }
 #endif
 
+__unsafe static __always_inline void
+meminfo_show_kb(struct seq_file *m, const char *__null_terminated label,
+		unsigned long kb)
+{
+	seq_printf(m, "%s%8lu kB\n", label, kb);
+}
+
+#ifdef CONFIG_MEMORY_FAILURE
+__unsafe static __always_inline void
+meminfo_show_hwcorrupted(struct seq_file *m, unsigned long kb)
+{
+	seq_printf(m, "HardwareCorrupted: %5lu kB\n", kb);
+}
+#endif
+
 static void show_val_kb(struct seq_file *m, const char *s, unsigned long num)
 {
 	seq_put_decimal_ull_width(m, s, num << (PAGE_SHIFT - 10), 8);
@@ -96,9 +111,9 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	show_val_kb(m, "SwapFree:       ", i.freeswap);
 #ifdef CONFIG_ZSWAP
 	show_val_kb(m, "Zswap:          ", zswap_total_pages());
-	seq_printf(m,  "Zswapped:       %8lu kB\n",
-		   (unsigned long)atomic_long_read(&zswap_stored_pages) <<
-		   (PAGE_SHIFT - 10));
+	meminfo_show_kb(m, "Zswapped:       ",
+			(unsigned long)atomic_long_read(&zswap_stored_pages) <<
+			(PAGE_SHIFT - 10));
 #endif
 	show_val_kb(m, "Dirty:          ",
 		    global_node_page_state(NR_FILE_DIRTY));
@@ -114,11 +129,11 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	show_val_kb(m, "Slab:           ", sreclaimable + sunreclaim);
 	show_val_kb(m, "SReclaimable:   ", sreclaimable);
 	show_val_kb(m, "SUnreclaim:     ", sunreclaim);
-	seq_printf(m, "KernelStack:    %8lu kB\n",
-		   global_node_page_state(NR_KERNEL_STACK_KB));
+	meminfo_show_kb(m, "KernelStack:    ",
+			global_node_page_state(NR_KERNEL_STACK_KB));
 #ifdef CONFIG_SHADOW_CALL_STACK
-	seq_printf(m, "ShadowCallStack:%8lu kB\n",
-		   global_node_page_state(NR_KERNEL_SCS_KB));
+	meminfo_show_kb(m, "ShadowCallStack:",
+			global_node_page_state(NR_KERNEL_SCS_KB));
 #endif
 	show_val_kb(m, "PageTables:     ",
 		    global_node_page_state(NR_PAGETABLE));
@@ -130,8 +145,8 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	show_val_kb(m, "WritebackTmp:   ", 0);
 	show_val_kb(m, "CommitLimit:    ", vm_commit_limit());
 	show_val_kb(m, "Committed_AS:   ", committed);
-	seq_printf(m, "VmallocTotal:   %8lu kB\n",
-		   (unsigned long)VMALLOC_TOTAL >> 10);
+	meminfo_show_kb(m, "VmallocTotal:   ",
+			(unsigned long)VMALLOC_TOTAL >> 10);
 	show_val_kb(m, "VmallocUsed:    ",
 		    global_node_page_state(NR_VMALLOC));
 	show_val_kb(m, "VmallocChunk:   ", 0ul);
@@ -140,8 +155,9 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	memtest_report_meminfo(m);
 
 #ifdef CONFIG_MEMORY_FAILURE
-	seq_printf(m, "HardwareCorrupted: %5lu kB\n",
-		   atomic_long_read(&num_poisoned_pages) << (PAGE_SHIFT - 10));
+	meminfo_show_hwcorrupted(m,
+				 atomic_long_read(&num_poisoned_pages) <<
+				 (PAGE_SHIFT - 10));
 #endif
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
@@ -183,14 +199,18 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	return 0;
 }
 
+__unsafe static __always_inline void
+meminfo_pde_make_permanent(struct proc_dir_entry *pde)
+{
+	pde_make_permanent(pde);
+}
+
 static int __init proc_meminfo_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	__unsafe {
-		pde = proc_create_single("meminfo", 0, NULL, meminfo_proc_show);
-	}
-	pde_make_permanent(pde);
+	pde = proc_create_single("meminfo", 0, NULL, meminfo_proc_show);
+	meminfo_pde_make_permanent(pde);
 	return 0;
 }
 fs_initcall(proc_meminfo_init);

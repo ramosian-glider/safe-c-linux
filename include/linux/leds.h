@@ -53,27 +53,27 @@ enum led_default_state {
  */
 struct led_lookup_data {
 	struct list_head list;
-	const char *provider;
-	const char *dev_id;
-	const char *con_id;
+	const char *_Unchecked provider;
+	const char *_Unchecked dev_id;
+	const char *_Unchecked con_id;
 };
 
 struct led_init_data {
 	/* device fwnode handle */
-	struct fwnode_handle *fwnode;
+	struct fwnode_handle *_Unchecked __safec_nullable fwnode;
 	/*
 	 * default <color:function> tuple, for backward compatibility
 	 * with in-driver hard-coded LED names used as a fallback when
 	 * DT "label" property is absent; it should be set to NULL
 	 * in new LED class drivers.
 	 */
-	const char *default_label;
+	const char *_Unchecked __safec_nullable default_label;
 	/*
 	 * string to be used for devicename section of LED class device
 	 * either for label based LED name composition path or for fwnode
 	 * based when devname_mandatory is true
 	 */
-	const char *devicename;
+	const char *_Unchecked __safec_nullable devicename;
 	/*
 	 * indicates if LED name should always comprise devicename section;
 	 * only LEDs exposed by drivers of hot-pluggable devices should
@@ -88,17 +88,13 @@ struct led_hw_trigger_type {
 	int dummy;
 };
 
-struct led_classdev {
-	const char		*name;
-	unsigned int brightness;
-	unsigned int max_brightness;
-	unsigned int color;
-	int			 flags;
+struct led_classdev;
+struct led_trigger;
 
-	/* Lower 16 bits reflect status */
+/* Lower 16 bits reflect status */
 #define LED_SUSPENDED		BIT(0)
 #define LED_UNREGISTERING	BIT(1)
-	/* Upper 16 bits reflect control information */
+/* Upper 16 bits reflect control information */
 #define LED_CORE_SUSPENDRESUME	BIT(16)
 #define LED_SYSFS_DISABLE	BIT(17)
 #define LED_DEV_CAP_FLASH	BIT(18)
@@ -111,143 +107,19 @@ struct led_classdev {
 #define LED_MULTI_COLOR		BIT(25)
 #define LED_TRIG_HW_CHANGED	BIT(26)
 
-	/* set_brightness_work / blink_timer flags, atomic, private. */
-	unsigned long		work_flags;
-
+/* set_brightness_work / blink_timer flags, atomic, private. */
 #define LED_BLINK_SW			0
 #define LED_BLINK_ONESHOT		1
 #define LED_BLINK_ONESHOT_STOP		2
 #define LED_BLINK_INVERT		3
 #define LED_BLINK_BRIGHTNESS_CHANGE 	4
 #define LED_BLINK_DISABLE		5
-	/* Brightness off also disables hw-blinking so it is a separate action */
+/* Brightness off also disables hw-blinking so it is a separate action */
 #define LED_SET_BRIGHTNESS_OFF		6
 #define LED_SET_BRIGHTNESS		7
 #define LED_SET_BLINK			8
 
-	/* Set LED brightness level
-	 * Must not sleep. Use brightness_set_blocking for drivers
-	 * that can sleep while setting brightness.
-	 */
-	void		(*brightness_set)(struct led_classdev *led_cdev,
-					  enum led_brightness brightness);
-	/*
-	 * Set LED brightness level immediately - it can block the caller for
-	 * the time required for accessing a LED device register.
-	 */
-	int (*brightness_set_blocking)(struct led_classdev *led_cdev,
-				       enum led_brightness brightness);
-	/* Get LED brightness level */
-	enum led_brightness (*brightness_get)(struct led_classdev *led_cdev);
-
-	/*
-	 * Activate hardware accelerated blink, delays are in milliseconds
-	 * and if both are zero then a sensible default should be chosen.
-	 * The call should adjust the timings in that case and if it can't
-	 * match the values specified exactly.
-	 * Deactivate blinking again when the brightness is set to LED_OFF
-	 * via the brightness_set() callback.
-	 * For led_blink_set_nosleep() the LED core assumes that blink_set
-	 * implementations, of drivers which do not use brightness_set_blocking,
-	 * will not sleep. Therefor if brightness_set_blocking is not set
-	 * this function must not sleep!
-	 */
-	int		(*blink_set)(struct led_classdev *led_cdev,
-				     unsigned long *delay_on,
-				     unsigned long *delay_off);
-
-	int (*pattern_set)(struct led_classdev *led_cdev,
-			   struct led_pattern *pattern, u32 len, int repeat);
-	int (*pattern_clear)(struct led_classdev *led_cdev);
-
-	struct device		*dev;
-	const struct attribute_group	**groups;
-
-	struct list_head	 node;			/* LED Device list */
-	const char		*default_trigger;	/* Trigger to use */
-
-	unsigned long		 blink_delay_on, blink_delay_off;
-	struct timer_list	 blink_timer;
-	int			 blink_brightness;
-	int			 new_blink_brightness;
-	void			(*flash_resume)(struct led_classdev *led_cdev);
-
-	struct workqueue_struct *wq;			/* LED workqueue */
-	struct work_struct	set_brightness_work;
-	int			delayed_set_value;
-	unsigned long		delayed_delay_on;
-	unsigned long		delayed_delay_off;
-
-#ifdef CONFIG_LEDS_TRIGGERS
-	/* Protects the trigger data below */
-	struct rw_semaphore	 trigger_lock;
-
-	struct led_trigger	*trigger;
-	struct list_head	 trig_list;
-	void			*trigger_data;
-	/* true if activated - deactivate routine uses it to do cleanup */
-	bool			activated;
-
-	/* LEDs that have private triggers have this set */
-	struct led_hw_trigger_type	*trigger_type;
-
-	/* Unique trigger name supported by LED set in hw control mode */
-	const char		*hw_control_trigger;
-	/*
-	 * Check if the LED driver supports the requested mode provided by the
-	 * defined supported trigger to setup the LED to hw control mode.
-	 *
-	 * Return 0 on success. Return -EOPNOTSUPP when the passed flags are not
-	 * supported and software fallback needs to be used.
-	 * Return a negative error number on any other case  for check fail due
-	 * to various reason like device not ready or timeouts.
-	 */
-	int			(*hw_control_is_supported)(struct led_classdev *led_cdev,
-							   unsigned long flags);
-	/*
-	 * Activate hardware control, LED driver will use the provided flags
-	 * from the supported trigger and setup the LED to be driven by hardware
-	 * following the requested mode from the trigger flags.
-	 * Deactivate hardware blink control by setting brightness to LED_OFF via
-	 * the brightness_set() callback.
-	 *
-	 * Return 0 on success, a negative error number on flags apply fail.
-	 */
-	int			(*hw_control_set)(struct led_classdev *led_cdev,
-						  unsigned long flags);
-	/*
-	 * Get from the LED driver the current mode that the LED is set in hw
-	 * control mode and put them in flags.
-	 * Trigger can use this to get the initial state of a LED already set in
-	 * hardware blink control.
-	 *
-	 * Return 0 on success, a negative error number on failing parsing the
-	 * initial mode. Error from this function is NOT FATAL as the device
-	 * may be in a not supported initial state by the attached LED trigger.
-	 */
-	int			(*hw_control_get)(struct led_classdev *led_cdev,
-						  unsigned long *flags);
-	/*
-	 * Get the device this LED blinks in response to.
-	 * e.g. for a PHY LED, it is the network device. If the LED is
-	 * not yet associated to a device, return NULL.
-	 */
-	struct device		*(*hw_control_get_device)(struct led_classdev *led_cdev);
-#endif
-
-#ifdef CONFIG_LEDS_BRIGHTNESS_HW_CHANGED
-	int			 brightness_hw_changed;
-	struct kernfs_node	*brightness_hw_changed_kn;
-#endif
-
-#ifdef CONFIG_LEDS_TRIGGERS_HW_CHANGED
-	bool			trigger_hw_changed;
-	struct work_struct	trigger_hw_changed_work;
-#endif
-
-	/* Ensures consistent access to the LED class device */
-	struct mutex		led_access;
-};
+/* struct led_classdev moved below under safe_c legacy mode. */
 
 /**
  * led_classdev_register_ext - register a new object of LED class with
@@ -464,16 +336,7 @@ int led_compose_name(struct device *dev, struct led_init_data *init_data,
  */
 const char *led_get_color_name(u8 color_id);
 
-/**
- * led_sysfs_is_disabled - check if LED sysfs interface is disabled
- * @led_cdev: the LED to query
- *
- * Returns: true if the led_cdev's sysfs interface is disabled.
- */
-static inline bool led_sysfs_is_disabled(struct led_classdev *led_cdev)
-{
-	return led_cdev->flags & LED_SYSFS_DISABLE;
-}
+/* led_sysfs_is_disabled moved below under safe_c legacy mode. */
 
 /*
  * LED Triggers
@@ -486,28 +349,7 @@ static inline bool led_sysfs_is_disabled(struct led_classdev *led_cdev)
 
 #define TRIG_NAME_MAX 50
 
-struct led_trigger {
-	/* Trigger Properties */
-	const char	 *name;
-	int		(*activate)(struct led_classdev *led_cdev);
-	void		(*deactivate)(struct led_classdev *led_cdev);
-	bool		(*hw_offloaded)(struct led_classdev *led_cdev);
-
-	/* Brightness set by led_trigger_event */
-	enum led_brightness brightness;
-
-	/* LED-private triggers have this set */
-	struct led_hw_trigger_type *trigger_type;
-
-	/* LEDs under control by this trigger (for simple triggers) */
-	spinlock_t	  leddev_list_lock;
-	struct list_head  led_cdevs;
-
-	/* Link to next registered trigger */
-	struct list_head  next_trig;
-
-	const struct attribute_group **groups;
-};
+/* struct led_trigger moved below under safe_c legacy mode. */
 
 /*
  * Currently the attributes in struct led_trigger::groups are added directly to
@@ -525,7 +367,7 @@ int devm_led_trigger_register(struct device *dev,
 				     struct led_trigger *trigger);
 
 void led_trigger_register_simple(const char *name,
-				struct led_trigger **trigger);
+				struct led_trigger *_Unchecked __safec_nullable *trigger);
 void led_trigger_unregister_simple(struct led_trigger *trigger);
 void led_trigger_event(struct led_trigger *trigger,  enum led_brightness event);
 void led_mc_trigger_event(struct led_trigger *trig,
@@ -544,22 +386,7 @@ void led_trigger_remove_hw_control(struct led_classdev *led_cdev);
 
 bool led_trigger_is_hw_controlled(struct led_classdev *led_cdev);
 
-static inline void led_set_trigger_data(struct led_classdev *led_cdev,
-					void *trigger_data)
-{
-	led_cdev->trigger_data = trigger_data;
-}
-
-static inline void *__safec_nullable led_get_trigger_data(struct led_classdev *led_cdev)
-{
-	return led_cdev->trigger_data;
-}
-
-static inline enum led_brightness
-led_trigger_get_brightness(const struct led_trigger *trigger)
-{
-	return trigger ? trigger->brightness : LED_OFF;
-}
+/* led_set_trigger_data, led_get_trigger_data, and led_trigger_get_brightness moved below under safe_c legacy mode. */
 
 #define module_led_trigger(__led_trigger) \
 	module_driver(__led_trigger, led_trigger_register, \
@@ -576,7 +403,7 @@ struct led_trigger {
 
 /* Trigger inline empty functions */
 static inline void led_trigger_register_simple(const char *name,
-					struct led_trigger **trigger) {}
+					struct led_trigger *_Unchecked __safec_nullable *trigger) {}
 static inline void led_trigger_unregister_simple(struct led_trigger *trigger) {}
 static inline void led_trigger_event(struct led_trigger *trigger,
 				enum led_brightness event) {}
@@ -681,23 +508,23 @@ static inline void ledtrig_backlight_blank(bool blank) {}
  * Generic LED platform data for describing LED names and default triggers.
  */
 struct led_info {
-	const char	*name;
-	const char	*default_trigger;
+	const char	*_Unchecked name;
+	const char	*_Unchecked __safec_nullable default_trigger;
 	int		flags;
 };
 
 struct led_platform_data {
 	int		num_leds;
-	struct led_info	*leds;
+	struct led_info	*_Unchecked leds;
 };
 
 struct led_properties {
 	u32		color;
 	bool		color_present;
-	const char	*function;
+	const char	*_Unchecked __safec_nullable function;
 	u32		func_enum;
 	bool		func_enum_present;
-	const char	*label;
+	const char	*_Unchecked __safec_nullable label;
 };
 
 typedef int (*gpio_blink_set_t)(struct gpio_desc *desc, int state,
@@ -706,8 +533,8 @@ typedef int (*gpio_blink_set_t)(struct gpio_desc *desc, int state,
 
 /* For the leds-gpio driver */
 struct gpio_led {
-	const char *name;
-	const char *default_trigger;
+	const char *_Unchecked name;
+	const char *_Unchecked __safec_nullable default_trigger;
 #ifdef CONFIG_GPIOLIB_LEGACY
 	unsigned 	gpio;
 	unsigned	active_low : 1;
@@ -717,7 +544,7 @@ struct gpio_led {
 	unsigned	default_state : 2;
 	unsigned	retain_state_shutdown : 1;
 	/* default_state should be one of LEDS_GPIO_DEFSTATE_(ON|OFF|KEEP) */
-	struct gpio_desc *gpiod;
+	struct gpio_desc *_Unchecked __safec_nullable gpiod;
 };
 #define LEDS_GPIO_DEFSTATE_OFF		LEDS_DEFSTATE_OFF
 #define LEDS_GPIO_DEFSTATE_ON		LEDS_DEFSTATE_ON
@@ -725,7 +552,7 @@ struct gpio_led {
 
 struct gpio_led_platform_data {
 	int 		num_leds;
-	const struct gpio_led *leds;
+	const struct gpio_led *_Unchecked leds;
 
 #define GPIO_LED_NO_BLINK_LOW	0	/* No blink GPIO state low */
 #define GPIO_LED_NO_BLINK_HIGH	1	/* No blink GPIO state high */
@@ -783,5 +610,196 @@ enum led_audio {
 	LED_AUDIO_MICMUTE,	/* mic mute LED */
 	NUM_AUDIO_LEDS
 };
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct led_classdev {
+	const char		*name;
+	unsigned int brightness;
+	unsigned int max_brightness;
+	unsigned int color;
+	int			 flags;
+
+	/* set_brightness_work / blink_timer flags, atomic, private. */
+	unsigned long		work_flags;
+
+	/* Set LED brightness level
+	 * Must not sleep. Use brightness_set_blocking for drivers
+	 * that can sleep while setting brightness.
+	 */
+	void		(*brightness_set)(struct led_classdev *led_cdev,
+					  enum led_brightness brightness);
+	/*
+	 * Set LED brightness level immediately - it can block the caller for
+	 * the time required for accessing a LED device register.
+	 */
+	int (*brightness_set_blocking)(struct led_classdev *led_cdev,
+				       enum led_brightness brightness);
+	/* Get LED brightness level */
+	enum led_brightness (*brightness_get)(struct led_classdev *led_cdev);
+
+	/*
+	 * Activate hardware accelerated blink, delays are in milliseconds
+	 * and if both are zero then a sensible default should be chosen.
+	 * The call should adjust the timings in that case and if it can't
+	 * match the values specified exactly.
+	 * Deactivate blinking again when the brightness is set to LED_OFF
+	 * via the brightness_set() callback.
+	 * For led_blink_set_nosleep() the LED core assumes that blink_set
+	 * implementations, of drivers which do not use brightness_set_blocking,
+	 * will not sleep. Therefor if brightness_set_blocking is not set
+	 * this function must not sleep!
+	 */
+	int		(*blink_set)(struct led_classdev *led_cdev,
+				     unsigned long *delay_on,
+				     unsigned long *delay_off);
+
+	int (*pattern_set)(struct led_classdev *led_cdev,
+			   struct led_pattern *pattern, u32 len, int repeat);
+	int (*pattern_clear)(struct led_classdev *led_cdev);
+
+	struct device		*dev;
+	const struct attribute_group	**groups;
+
+	struct list_head	 node;			/* LED Device list */
+	const char		*default_trigger;	/* Trigger to use */
+
+	unsigned long		 blink_delay_on, blink_delay_off;
+	struct timer_list	 blink_timer;
+	int			 blink_brightness;
+	int			 new_blink_brightness;
+	void			(*flash_resume)(struct led_classdev *led_cdev);
+
+	struct workqueue_struct *wq;			/* LED workqueue */
+	struct work_struct	set_brightness_work;
+	int			delayed_set_value;
+	unsigned long		delayed_delay_on;
+	unsigned long		delayed_delay_off;
+
+#ifdef CONFIG_LEDS_TRIGGERS
+	/* Protects the trigger data below */
+	struct rw_semaphore	 trigger_lock;
+
+	struct led_trigger	*trigger;
+	struct list_head	 trig_list;
+	void			*trigger_data;
+	/* true if activated - deactivate routine uses it to do cleanup */
+	bool			activated;
+
+	/* LEDs that have private triggers have this set */
+	struct led_hw_trigger_type	*trigger_type;
+
+	/* Unique trigger name supported by LED set in hw control mode */
+	const char		*hw_control_trigger;
+	/*
+	 * Check if the LED driver supports the requested mode provided by the
+	 * defined supported trigger to setup the LED to hw control mode.
+	 *
+	 * Return 0 on success. Return -EOPNOTSUPP when the passed flags are not
+	 * supported and software fallback needs to be used.
+	 * Return a negative error number on any other case  for check fail due
+	 * to various reason like device not ready or timeouts.
+	 */
+	int			(*hw_control_is_supported)(struct led_classdev *led_cdev,
+							   unsigned long flags);
+	/*
+	 * Activate hardware control, LED driver will use the provided flags
+	 * from the supported trigger and setup the LED to be driven by hardware
+	 * following the requested mode from the trigger flags.
+	 * Deactivate hardware blink control by setting brightness to LED_OFF via
+	 * the brightness_set() callback.
+	 *
+	 * Return 0 on success, a negative error number on flags apply fail.
+	 */
+	int			(*hw_control_set)(struct led_classdev *led_cdev,
+						  unsigned long flags);
+	/*
+	 * Get from the LED driver the current mode that the LED is set in hw
+	 * control mode and put them in flags.
+	 * Trigger can use this to get the initial state of a LED already set in
+	 * hardware blink control.
+	 *
+	 * Return 0 on success, a negative error number on failing parsing the
+	 * initial mode. Error from this function is NOT FATAL as the device
+	 * may be in a not supported initial state by the attached LED trigger.
+	 */
+	int			(*hw_control_get)(struct led_classdev *led_cdev,
+						  unsigned long *flags);
+	/*
+	 * Get the device this LED blinks in response to.
+	 * e.g. for a PHY LED, it is the network device. If the LED is
+	 * not yet associated to a device, return NULL.
+	 */
+	struct device		*(*hw_control_get_device)(struct led_classdev *led_cdev);
+#endif
+
+#ifdef CONFIG_LEDS_BRIGHTNESS_HW_CHANGED
+	int			 brightness_hw_changed;
+	struct kernfs_node	*brightness_hw_changed_kn;
+#endif
+
+#ifdef CONFIG_LEDS_TRIGGERS_HW_CHANGED
+	bool			trigger_hw_changed;
+	struct work_struct	trigger_hw_changed_work;
+#endif
+
+	/* Ensures consistent access to the LED class device */
+	struct mutex		led_access;
+};
+
+/**
+ * led_sysfs_is_disabled - check if LED sysfs interface is disabled
+ * @led_cdev: the LED to query
+ *
+ * Returns: true if the led_cdev's sysfs interface is disabled.
+ */
+static inline bool led_sysfs_is_disabled(struct led_classdev *led_cdev)
+{
+	return led_cdev->flags & LED_SYSFS_DISABLE;
+}
+
+#ifdef CONFIG_LEDS_TRIGGERS
+struct led_trigger {
+	/* Trigger Properties */
+	const char	 *name;
+	int		(*activate)(struct led_classdev *led_cdev);
+	void		(*deactivate)(struct led_classdev *led_cdev);
+	bool		(*hw_offloaded)(struct led_classdev *led_cdev);
+
+	/* Brightness set by led_trigger_event */
+	enum led_brightness brightness;
+
+	/* LED-private triggers have this set */
+	struct led_hw_trigger_type *trigger_type;
+
+	/* LEDs under control by this trigger (for simple triggers) */
+	spinlock_t	  leddev_list_lock;
+	struct list_head  led_cdevs;
+
+	/* Link to next registered trigger */
+	struct list_head  next_trig;
+
+	const struct attribute_group **groups;
+};
+
+static inline void led_set_trigger_data(struct led_classdev *led_cdev,
+					void *trigger_data)
+{
+	led_cdev->trigger_data = trigger_data;
+}
+
+static inline void *__safec_nullable led_get_trigger_data(struct led_classdev *led_cdev)
+{
+	return led_cdev->trigger_data;
+}
+
+static inline enum led_brightness
+led_trigger_get_brightness(const struct led_trigger *trigger)
+{
+	return trigger ? trigger->brightness : LED_OFF;
+}
+#endif /* CONFIG_LEDS_TRIGGERS */
 
 #endif		/* __LINUX_LEDS_H_INCLUDED */

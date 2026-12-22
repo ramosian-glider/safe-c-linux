@@ -73,5 +73,17 @@ static const struct {
 apic_driver(apic_physflat);
 #endif
 
+#ifdef __SAFE_C__
+struct safec_apic_box {
+	struct apic *_Unchecked ptr;
+};
+__unsafe struct safec_apic_box __safec_apic_box __ro_after_init = {
+	.ptr = &apic_physflat,
+};
+__asm__(".globl apic\n\t.set apic, __safec_apic_box");
+__ADDRESSABLE(__safec_apic_box)
+asm(__stringify(___EXPORT_SYMBOL(apic, "GPL", "")));
+#else
 struct apic *apic __ro_after_init = &apic_physflat;
 EXPORT_SYMBOL_GPL(apic);
+#endif

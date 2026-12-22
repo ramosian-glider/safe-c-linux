@@ -36,9 +36,301 @@ const struct file_operations generic_ro_fops = {
 
 EXPORT_SYMBOL(generic_ro_fops);
 
-static inline bool unsigned_offsets(struct file *file)
+__unsafe static inline bool unsigned_offsets(struct file *file)
 {
 	return file->f_op->fop_flags & FOP_UNSIGNED_OFFSET;
+}
+
+__unsafe static __always_inline struct inode *
+__rw_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline struct inode *
+__rw_mapping_inode(const struct file *file)
+{
+	return file->f_mapping->host;
+}
+
+__unsafe static __always_inline loff_t
+__rw_inode_maxbytes(const struct inode *inode)
+{
+	return inode->i_sb->s_maxbytes;
+}
+
+__unsafe static __always_inline bool
+__rw_same_sb(const struct file *a, const struct file *b)
+{
+	return file_inode(a)->i_sb == file_inode(b)->i_sb;
+}
+
+__unsafe static __always_inline bool
+__rw_has_llseek(const struct file *file)
+{
+	return file->f_op->llseek != NULL;
+}
+
+__unsafe static __always_inline loff_t
+__rw_call_llseek(struct file *file, loff_t offset, int whence)
+{
+	return file->f_op->llseek(file, offset, whence);
+}
+
+__unsafe static __always_inline bool
+__rw_has_read(const struct file *file)
+{
+	return file->f_op->read != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	return file->f_op->read(file, buf, count, pos);
+}
+
+__unsafe static __always_inline bool
+__rw_has_read_iter(const struct file *file)
+{
+	return file->f_op->read_iter != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_read_iter(struct file *file, struct kiocb *iocb, struct iov_iter *iter)
+{
+	return file->f_op->read_iter(iocb, iter);
+}
+
+__unsafe static __always_inline bool
+__rw_has_write(const struct file *file)
+{
+	return file->f_op->write != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
+{
+	return file->f_op->write(file, buf, count, pos);
+}
+
+__unsafe static __always_inline bool
+__rw_has_write_iter(const struct file *file)
+{
+	return file->f_op->write_iter != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_write_iter(struct file *file, struct kiocb *iocb, struct iov_iter *iter)
+{
+	return file->f_op->write_iter(iocb, iter);
+}
+
+__unsafe static __always_inline bool
+__rw_has_copy_file_range(const struct file *file)
+{
+	return file->f_op->copy_file_range != NULL;
+}
+
+__unsafe static __always_inline bool
+__rw_same_copy_file_range(const struct file *in, const struct file *out)
+{
+	return in->f_op->copy_file_range == out->f_op->copy_file_range;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_copy_file_range(struct file *in, loff_t pos_in, struct file *out,
+			  loff_t pos_out, size_t len, unsigned int flags)
+{
+	return out->f_op->copy_file_range(in, pos_in, out, pos_out, len, flags);
+}
+
+__unsafe static __always_inline bool
+__rw_has_remap_file_range(const struct file *file)
+{
+	return file->f_op->remap_file_range != NULL;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_call_remap_file_range(struct file *in, loff_t pos_in, struct file *out,
+			   loff_t pos_out, loff_t len, unsigned int flags)
+{
+	return in->f_op->remap_file_range(in, pos_in, out, pos_out, len, flags);
+}
+
+__unsafe static __always_inline bool
+__rw_fop_buffer_wasync(const struct file *file)
+{
+	return file->f_op->fop_flags & FOP_BUFFER_WASYNC;
+}
+
+__unsafe static __always_inline struct file *
+__rw_kiocb_filp(const struct kiocb *iocb)
+{
+	return iocb->ki_filp;
+}
+
+__unsafe static __always_inline void
+__rw_init_sync_kiocb(struct kiocb *iocb, struct file *file)
+{
+	init_sync_kiocb(iocb, file);
+}
+
+__unsafe static __always_inline loff_t
+__rw_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline int
+__rw_inode_lock_killable(struct inode *inode)
+{
+	return inode_lock_killable(inode);
+}
+
+__unsafe static __always_inline void
+__rw_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+
+__unsafe static __always_inline int
+__rw_kiocb_set_rw_flags(struct kiocb *iocb, rwf_t flags, int type)
+{
+	return kiocb_set_rw_flags(iocb, flags, type);
+}
+
+__unsafe static __always_inline void
+__rw_kiocb_start_write(struct kiocb *iocb)
+{
+	kiocb_start_write(iocb);
+}
+
+__unsafe static __always_inline void
+__rw_kiocb_end_write(struct kiocb *iocb)
+{
+	kiocb_end_write(iocb);
+}
+
+__unsafe static __always_inline void
+__rw_iov_iter_truncate(struct iov_iter *i, size_t count)
+{
+	iov_iter_truncate(i, count);
+}
+
+__unsafe static __always_inline bool
+__rw_iter_is_ubuf(const struct iov_iter *i)
+{
+	return iter_is_ubuf(i);
+}
+
+__unsafe static __always_inline size_t
+__rw_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static __always_inline void
+__rw_iter_ubuf_read(struct iov_iter *iter, char __user *buf, size_t len)
+{
+#ifdef __SAFE_C__
+	iov_iter_ubuf(iter, ITER_DEST, __unsafe_forge_single(void __user *, buf), len);
+#else
+	iov_iter_ubuf(iter, ITER_DEST, buf, len);
+#endif
+}
+
+__unsafe static __always_inline void
+__rw_iter_ubuf_write(struct iov_iter *iter, const char __user *buf, size_t len)
+{
+#ifdef __SAFE_C__
+	iov_iter_ubuf(iter, ITER_SOURCE, __unsafe_forge_single(void __user *, buf), len);
+#else
+	iov_iter_ubuf(iter, ITER_SOURCE, (void __user *)buf, len);
+#endif
+}
+
+__unsafe static __always_inline void __rw_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void __rw_add_rchar_syscr(ssize_t ret)
+{
+	if (ret > 0)
+		add_rchar(current, ret);
+	inc_syscr(current);
+}
+
+__unsafe static __always_inline void __rw_add_wchar_syscw(ssize_t ret)
+{
+	if (ret > 0)
+		add_wchar(current, ret);
+	inc_syscw(current);
+}
+
+__unsafe static __always_inline void __rw_add_rchar(ssize_t ret)
+{
+	add_rchar(current, ret);
+}
+
+__unsafe static __always_inline void __rw_add_wchar(ssize_t ret)
+{
+	add_wchar(current, ret);
+}
+
+__unsafe static __always_inline void __rw_inc_syscr_syscw(void)
+{
+	inc_syscr(current);
+	inc_syscw(current);
+}
+
+__unsafe static __always_inline void __rw_send_sigxfsz(void)
+{
+	send_sig(SIGXFSZ, current, 0);
+}
+
+__unsafe static __always_inline bool
+__rw_access_ok_rw(char __user *buf, size_t count)
+{
+#ifdef __SAFE_C__
+	return access_ok(__unsafe_forge_single(const void __user *, buf), count);
+#else
+	return access_ok(buf, count);
+#endif
+}
+
+__unsafe static __always_inline bool
+__rw_access_ok_ro(const char __user *buf, size_t count)
+{
+#ifdef __SAFE_C__
+	return access_ok(__unsafe_forge_single(const void __user *, buf), count);
+#else
+	return access_ok(buf, count);
+#endif
+}
+
+__unsafe static __always_inline void __rw_file_start_write(struct file *file)
+{
+	file_start_write(file);
+}
+
+__unsafe static __always_inline void __rw_file_end_write(struct file *file)
+{
+	file_end_write(file);
+}
+
+__unsafe static __always_inline loff_t
+__rw_llseek_cur(struct file *file, loff_t offset, loff_t maxsize)
+{
+	loff_t ret;
+
+	if (file_seek_cur_needs_f_lock(file)) {
+		spin_lock(&file->f_lock);
+		ret = vfs_setpos(file, file->f_pos + offset, maxsize);
+		spin_unlock(&file->f_lock);
+		return ret;
+	}
+	return vfs_setpos(file, file->f_pos + offset, maxsize);
 }
 
 /**
@@ -169,20 +461,8 @@ generic_file_llseek_size(struct file *file, loff_t offset, int whence,
 	if (ret == 0)
 		return offset;
 
-	if (whence == SEEK_CUR) {
-		/*
-		 * If the file requires locking via f_pos_lock we know
-		 * that mutual exclusion for SEEK_CUR on the same file
-		 * is guaranteed. If the file isn't locked, we take
-		 * f_lock to protect against f_pos races with other
-		 * SEEK_CURs.
-		 */
-		if (file_seek_cur_needs_f_lock(file)) {
-			guard(spinlock)(&file->f_lock);
-			return vfs_setpos(file, file->f_pos + offset, maxsize);
-		}
-		return vfs_setpos(file, file->f_pos + offset, maxsize);
-	}
+	if (whence == SEEK_CUR)
+		return __rw_llseek_cur(file, offset, maxsize);
 
 	return vfs_setpos(file, offset, maxsize);
 }
@@ -203,9 +483,9 @@ EXPORT_SYMBOL(generic_file_llseek_size);
 loff_t generic_llseek_cookie(struct file *file, loff_t offset, int whence,
 			     u64 *cookie)
 {
-	struct inode *inode = file->f_mapping->host;
-	loff_t maxsize = inode->i_sb->s_maxbytes;
-	loff_t eof = i_size_read(inode);
+	struct inode *inode = __rw_mapping_inode(file);
+	loff_t maxsize = __rw_inode_maxbytes(inode);
+	loff_t eof = __rw_i_size_read(inode);
 	int ret;
 
 	if (WARN_ON_ONCE(!cookie))
@@ -245,11 +525,11 @@ EXPORT_SYMBOL(generic_llseek_cookie);
  */
 loff_t generic_file_llseek(struct file *file, loff_t offset, int whence)
 {
-	struct inode *inode = file->f_mapping->host;
+	struct inode *inode = __rw_mapping_inode(file);
 
 	return generic_file_llseek_size(file, offset, whence,
-					inode->i_sb->s_maxbytes,
-					i_size_read(inode));
+					__rw_inode_maxbytes(inode),
+					__rw_i_size_read(inode));
 }
 EXPORT_SYMBOL(generic_file_llseek);
 
@@ -331,15 +611,15 @@ EXPORT_SYMBOL(noop_llseek);
 
 loff_t default_llseek(struct file *file, loff_t offset, int whence)
 {
-	struct inode *inode = file_inode(file);
+	struct inode *inode = __rw_file_inode(file);
 	loff_t retval;
 	int ret;
 
-	retval = inode_lock_killable(inode);
+	retval = __rw_inode_lock_killable(inode);
 	if (retval)
 		return retval;
 
-	ret = must_set_pos(file, &offset, whence, i_size_read(inode));
+	ret = must_set_pos(file, &offset, whence, __rw_i_size_read(inode));
 	if (ret < 0) {
 		retval = ret;
 		goto out;
@@ -359,23 +639,25 @@ loff_t default_llseek(struct file *file, loff_t offset, int whence)
 		retval = offset;
 	}
 out:
-	inode_unlock(inode);
+	__rw_inode_unlock(inode);
 	return retval;
 }
 EXPORT_SYMBOL(default_llseek);
 
 loff_t vfs_llseek(struct file *file, loff_t offset, int whence)
 {
-	if (!(file->f_mode & FMODE_LSEEK) || !file->f_op->llseek)
+	if (!(file->f_mode & FMODE_LSEEK) || !__rw_has_llseek(file))
 		return -ESPIPE;
-	return file->f_op->llseek(file, offset, whence);
+	return __rw_call_llseek(file, offset, whence);
 }
 EXPORT_SYMBOL(vfs_llseek);
 
-static off_t ksys_lseek(unsigned int fd, off_t offset, unsigned int whence)
+__unsafe static __always_inline off_t
+__rw_ksys_lseek(unsigned int fd, off_t offset, unsigned int whence)
 {
 	off_t retval;
-	CLASS(fd_pos, f)(fd);
+	struct fd f = fdget_pos(fd);
+
 	if (fd_empty(f))
 		return -EBADF;
 
@@ -386,7 +668,13 @@ static off_t ksys_lseek(unsigned int fd, off_t offset, unsigned int whence)
 		if (res != (loff_t)retval)
 			retval = -EOVERFLOW;	/* LFS: should only happen on 32 bit platforms */
 	}
+	fdput_pos(f);
 	return retval;
+}
+
+static off_t ksys_lseek(unsigned int fd, off_t offset, unsigned int whence)
+{
+	return __rw_ksys_lseek(fd, offset, whence);
 }
 
 SYSCALL_DEFINE3(lseek, unsigned int, fd, off_t, offset, unsigned int, whence)
@@ -403,19 +691,22 @@ COMPAT_SYSCALL_DEFINE3(lseek, unsigned int, fd, compat_off_t, offset, unsigned i
 
 #if !defined(CONFIG_64BIT) || defined(CONFIG_COMPAT) || \
 	defined(__ARCH_WANT_SYS_LLSEEK)
-SYSCALL_DEFINE5(llseek, unsigned int, fd, unsigned long, offset_high,
-		unsigned long, offset_low, loff_t __user *, result,
-		unsigned int, whence)
+__unsafe static __always_inline int
+__rw_llseek(unsigned int fd, unsigned long offset_high,
+	    unsigned long offset_low, loff_t __user *result,
+	    unsigned int whence)
 {
 	int retval;
-	CLASS(fd_pos, f)(fd);
+	struct fd f = fdget_pos(fd);
 	loff_t offset;
 
 	if (fd_empty(f))
 		return -EBADF;
 
-	if (whence > SEEK_MAX)
-		return -EINVAL;
+	if (whence > SEEK_MAX) {
+		retval = -EINVAL;
+		goto out_put;
+	}
 
 	offset = vfs_llseek(fd_file(f), ((loff_t) offset_high << 32) | offset_low,
 			whence);
@@ -426,7 +717,16 @@ SYSCALL_DEFINE5(llseek, unsigned int, fd, unsigned long, offset_high,
 		if (!copy_to_user(result, &offset, sizeof(offset)))
 			retval = 0;
 	}
+out_put:
+	fdput_pos(f);
 	return retval;
+}
+
+SYSCALL_DEFINE5(llseek, unsigned int, fd, unsigned long, offset_high,
+		unsigned long, offset_low, loff_t __user *, result,
+		unsigned int, whence)
+{
+	return __rw_llseek(fd, offset_high, offset_low, result, whence);
 }
 #endif
 
@@ -466,42 +766,57 @@ static ssize_t new_sync_read(struct file *filp, char __user *buf, size_t len, lo
 	struct iov_iter iter;
 	ssize_t ret;
 
-	init_sync_kiocb(&kiocb, filp);
+	__rw_init_sync_kiocb(&kiocb, filp);
 	kiocb.ki_pos = (ppos ? *ppos : 0);
-	iov_iter_ubuf(&iter, ITER_DEST, buf, len);
+	__rw_iter_ubuf_read(&iter, buf, len);
 
-	if (unlikely(!filp->f_op->read_iter))
+	if (unlikely(!__rw_has_read_iter(filp)))
 		return -EINVAL;
-	ret = filp->f_op->read_iter(&kiocb, &iter);
-	BUG_ON(ret == -EIOCBQUEUED);
+	ret = __rw_call_read_iter(filp, &kiocb, &iter);
+	__rw_bug_on(ret == -EIOCBQUEUED);
 	if (ppos)
 		*ppos = kiocb.ki_pos;
 	return ret;
 }
 
-static int warn_unsupported(struct file *file, const char *op)
+__unsafe static int warn_unsupported(struct file *file, const char *op)
 {
-	__unsafe {
-		pr_warn_ratelimited(
-			"kernel %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
-			op, file, current->pid,
-			__unsafe_forge_null_terminated(const char *, current->comm));
-	}
+#ifdef __SAFE_C__
+	pr_warn_ratelimited(
+		"kernel %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
+		op, file, current->pid,
+		__unsafe_forge_null_terminated(const char *, current->comm));
+#else
+	pr_warn_ratelimited(
+		"kernel %s not supported for file %pD4 (pid: %d comm: %.20s)\n",
+		op, file, current->pid, current->comm);
+#endif
 	return -EINVAL;
 }
 
-ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos)
+__unsafe static __always_inline ssize_t
+__rw_do_kvec_read(struct file *file, void *buf, size_t len, loff_t *pos)
 {
 	struct kvec iov = {
 		.iov_base	= buf,
-		.iov_len	= min_t(size_t, count, MAX_RW_COUNT),
+		.iov_len	= len,
 	};
 	struct kiocb kiocb;
 	struct iov_iter iter;
 	ssize_t ret;
 
-	ssize_t (*__safec_nullable read_iter)(struct kiocb *, struct iov_iter *) =
-		file->f_op->read_iter;
+	init_sync_kiocb(&kiocb, file);
+	kiocb.ki_pos = pos ? *pos : 0;
+	iov_iter_kvec(&iter, ITER_DEST, &iov, 1, iov.iov_len);
+	ret = file->f_op->read_iter(&kiocb, &iter);
+	if (ret > 0 && pos)
+		*pos = kiocb.ki_pos;
+	return ret;
+}
+
+ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos)
+{
+	ssize_t ret;
 
 	if (WARN_ON_ONCE(!(file->f_mode & FMODE_READ)))
 		return -EINVAL;
@@ -511,22 +826,15 @@ ssize_t __kernel_read(struct file *file, void *buf, size_t count, loff_t *pos)
 	 * Also fail if ->read_iter and ->read are both wired up as that
 	 * implies very convoluted semantics.
 	 */
-	if (unlikely(!read_iter))
+	if (unlikely(!__rw_has_read_iter(file)))
 		return warn_unsupported(file, "read");
-	if (unlikely(file->f_op->read))
+	if (unlikely(__rw_has_read(file)))
 		return warn_unsupported(file, "read");
 
-	init_sync_kiocb(&kiocb, file);
-	kiocb.ki_pos = pos ? *pos : 0;
-	iov_iter_kvec(&iter, ITER_DEST, &iov, 1, iov.iov_len);
-	ret = read_iter(&kiocb, &iter);
-	if (ret > 0) {
-		if (pos)
-			*pos = kiocb.ki_pos;
+	ret = __rw_do_kvec_read(file, buf, min_t(size_t, count, MAX_RW_COUNT), pos);
+	if (ret > 0)
 		fsnotify_access(file);
-		add_rchar(current, ret);
-	}
-	inc_syscr(current);
+	__rw_add_rchar_syscr(ret);
 	return ret;
 }
 
@@ -549,20 +857,8 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_READ))
 		return -EINVAL;
-#ifdef __SAFE_C__
-	{
-		bool ok;
-		__unsafe {
-			ok = access_ok(__unsafe_forge_single(const void __user *, buf),
-				       count);
-		}
-		if (unlikely(!ok))
-			return -EFAULT;
-	}
-#else
-	if (unlikely(!access_ok(buf, count)))
+	if (unlikely(!__rw_access_ok_rw(buf, count)))
 		return -EFAULT;
-#endif
 
 	ret = rw_verify_area(READ, file, pos, count);
 	if (ret)
@@ -570,17 +866,15 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 	if (count > MAX_RW_COUNT)
 		count =  MAX_RW_COUNT;
 
-	if (file->f_op->read)
-		ret = file->f_op->read(file, buf, count, pos);
-	else if (file->f_op->read_iter)
+	if (__rw_has_read(file))
+		ret = __rw_call_read(file, buf, count, pos);
+	else if (__rw_has_read_iter(file))
 		ret = new_sync_read(file, buf, count, pos);
 	else
 		ret = -EINVAL;
-	if (ret > 0) {
+	if (ret > 0)
 		fsnotify_access(file);
-		add_rchar(current, ret);
-	}
-	inc_syscr(current);
+	__rw_add_rchar_syscr(ret);
 	return ret;
 }
 
@@ -590,17 +884,14 @@ static ssize_t new_sync_write(struct file *filp, const char __user *buf, size_t 
 	struct iov_iter iter;
 	ssize_t ret;
 
-	init_sync_kiocb(&kiocb, filp);
+	__rw_init_sync_kiocb(&kiocb, filp);
 	kiocb.ki_pos = (ppos ? *ppos : 0);
-	__unsafe {
-		iov_iter_ubuf(&iter, ITER_SOURCE,
-			      __unsafe_forge_single(void __user *, buf), len);
-	}
+	__rw_iter_ubuf_write(&iter, buf, len);
 
-	if (unlikely(!filp->f_op->write_iter))
+	if (unlikely(!__rw_has_write_iter(filp)))
 		return -EINVAL;
-	ret = filp->f_op->write_iter(&kiocb, &iter);
-	BUG_ON(ret == -EIOCBQUEUED);
+	ret = __rw_call_write_iter(filp, &kiocb, &iter);
+	__rw_bug_on(ret == -EIOCBQUEUED);
 	if (ret > 0 && ppos)
 		*ppos = kiocb.ki_pos;
 	return ret;
@@ -612,9 +903,6 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 	struct kiocb kiocb;
 	ssize_t ret;
 
-	ssize_t (*__safec_nullable write_iter)(struct kiocb *, struct iov_iter *) =
-		file->f_op->write_iter;
-
 	if (WARN_ON_ONCE(!(file->f_mode & FMODE_WRITE)))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
@@ -623,43 +911,41 @@ ssize_t __kernel_write_iter(struct file *file, struct iov_iter *from, loff_t *po
 	 * Also fail if ->write_iter and ->write are both wired up as that
 	 * implies very convoluted semantics.
 	 */
-	if (unlikely(!write_iter))
+	if (unlikely(!__rw_has_write_iter(file)))
 		return warn_unsupported(file, "write");
-	if (unlikely(file->f_op->write))
+	if (unlikely(__rw_has_write(file)))
 		return warn_unsupported(file, "write");
 
-	init_sync_kiocb(&kiocb, file);
+	__rw_init_sync_kiocb(&kiocb, file);
 	kiocb.ki_pos = pos ? *pos : 0;
-	ret = write_iter(&kiocb, from);
+	ret = __rw_call_write_iter(file, &kiocb, from);
 	if (ret > 0) {
 		if (pos)
 			*pos = kiocb.ki_pos;
 		fsnotify_modify(file);
-		add_wchar(current, ret);
 	}
-	inc_syscw(current);
+	__rw_add_wchar_syscw(ret);
 	return ret;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_do_kvec_write(struct file *file, const void *buf, size_t len, loff_t *pos)
+{
+	struct kvec iov = {
+		.iov_base	= (void *)buf,
+		.iov_len	= len,
+	};
+	struct iov_iter iter;
+
+	iov_iter_kvec(&iter, ITER_SOURCE, &iov, 1, iov.iov_len);
+	return __kernel_write_iter(file, &iter, pos);
 }
 
 /* caller is responsible for file_start_write/file_end_write */
 ssize_t __kernel_write(struct file *file, const void *buf, size_t count, loff_t *pos)
 {
-#ifdef __SAFE_C__
-	struct kvec iov = {
-		.iov_len	= min_t(size_t, count, MAX_RW_COUNT),
-	};
-	struct iov_iter iter;
-
-	__unsafe { iov.iov_base = __unsafe_forge_single(void *, buf); }
-#else
-	struct kvec iov = {
-		.iov_base	= (void *)buf,
-		.iov_len	= min_t(size_t, count, MAX_RW_COUNT),
-	};
-	struct iov_iter iter;
-#endif
-	iov_iter_kvec(&iter, ITER_SOURCE, &iov, 1, iov.iov_len);
-	return __kernel_write_iter(file, &iter, pos);
+	return __rw_do_kvec_write(file, buf,
+				  min_t(size_t, count, MAX_RW_COUNT), pos);
 }
 /*
  * autofs is one of the few internal kernel users that actually
@@ -678,9 +964,9 @@ ssize_t kernel_write(struct file *file, const void *buf, size_t count,
 	if (ret)
 		return ret;
 
-	file_start_write(file);
+	__rw_file_start_write(file);
 	ret =  __kernel_write(file, buf, count, pos);
-	file_end_write(file);
+	__rw_file_end_write(file);
 	return ret;
 }
 EXPORT_SYMBOL(kernel_write);
@@ -693,39 +979,25 @@ ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
 		return -EINVAL;
-#ifdef __SAFE_C__
-	{
-		bool ok;
-		__unsafe {
-			ok = access_ok(__unsafe_forge_single(const void __user *, buf),
-				       count);
-		}
-		if (unlikely(!ok))
-			return -EFAULT;
-	}
-#else
-	if (unlikely(!access_ok(buf, count)))
+	if (unlikely(!__rw_access_ok_ro(buf, count)))
 		return -EFAULT;
-#endif
 
 	ret = rw_verify_area(WRITE, file, pos, count);
 	if (ret)
 		return ret;
 	if (count > MAX_RW_COUNT)
 		count =  MAX_RW_COUNT;
-	file_start_write(file);
-	if (file->f_op->write)
-		ret = file->f_op->write(file, buf, count, pos);
-	else if (file->f_op->write_iter)
+	__rw_file_start_write(file);
+	if (__rw_has_write(file))
+		ret = __rw_call_write(file, buf, count, pos);
+	else if (__rw_has_write_iter(file))
 		ret = new_sync_write(file, buf, count, pos);
 	else
 		ret = -EINVAL;
-	if (ret > 0) {
+	if (ret > 0)
 		fsnotify_modify(file);
-		add_wchar(current, ret);
-	}
-	inc_syscw(current);
-	file_end_write(file);
+	__rw_add_wchar_syscw(ret);
+	__rw_file_end_write(file);
 	return ret;
 }
 
@@ -735,26 +1007,30 @@ static inline loff_t *__safec_nullable file_ppos(struct file *file)
 	return file->f_mode & FMODE_STREAM ? NULL : &file->f_pos;
 }
 
-ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
+__unsafe static __always_inline ssize_t
+__rw_ksys_read(unsigned int fd, char __user *buf, size_t count)
 {
-	CLASS(fd_pos, f)(fd);
+	struct fd f = fdget_pos(fd);
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
-#ifdef __SAFE_C__
 		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
-#else
-		loff_t pos, *ppos = file_ppos(fd_file(f));
-#endif
+
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		__unsafe { ret = vfs_read(fd_file(f), buf, count, ppos); }
+		ret = vfs_read(fd_file(f), buf, count, ppos);
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
+		fdput_pos(f);
 	}
 	return ret;
+}
+
+ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
+{
+	return __rw_ksys_read(fd, buf, count);
 }
 
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
@@ -762,27 +1038,30 @@ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 	return ksys_read(fd, buf, count);
 }
 
-ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
+__unsafe static __always_inline ssize_t
+__rw_ksys_write(unsigned int fd, const char __user *buf, size_t count)
 {
-	CLASS(fd_pos, f)(fd);
+	struct fd f = fdget_pos(fd);
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
-#ifdef __SAFE_C__
 		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
-#else
-		loff_t pos, *ppos = file_ppos(fd_file(f));
-#endif
+
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		__unsafe { ret = vfs_write(fd_file(f), buf, count, ppos); }
+		ret = vfs_write(fd_file(f), buf, count, ppos);
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
+		fdput_pos(f);
 	}
-
 	return ret;
+}
+
+ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
+{
+	return __rw_ksys_write(fd, buf, count);
 }
 
 SYSCALL_DEFINE3(write, unsigned int, fd, const char __user *, buf,
@@ -791,20 +1070,30 @@ SYSCALL_DEFINE3(write, unsigned int, fd, const char __user *, buf,
 	return ksys_write(fd, buf, count);
 }
 
-ssize_t ksys_pread64(unsigned int fd, char __user *buf, size_t count,
-		     loff_t pos)
+__unsafe static __always_inline ssize_t
+__rw_ksys_pread64(unsigned int fd, char __user *buf, size_t count, loff_t pos)
 {
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
+	ssize_t ret = -EBADF;
+
 	if (fd_empty(f))
 		return -EBADF;
 
 	if (pos < 0 && !unsigned_offsets(fd_file(f)))
-		return -EINVAL;
+		ret = -EINVAL;
+	else if (fd_file(f)->f_mode & FMODE_PREAD)
+		ret = vfs_read(fd_file(f), buf, count, &pos);
+	else
+		ret = -ESPIPE;
 
-	if (fd_file(f)->f_mode & FMODE_PREAD)
-		return vfs_read(fd_file(f), buf, count, &pos);
+	fdput(f);
+	return ret;
+}
 
-	return -ESPIPE;
+ssize_t ksys_pread64(unsigned int fd, char __user *buf, size_t count,
+		     loff_t pos)
+{
+	return __rw_ksys_pread64(fd, buf, count, pos);
 }
 
 SYSCALL_DEFINE4(pread64, unsigned int, fd, char __user *, buf,
@@ -821,20 +1110,31 @@ COMPAT_SYSCALL_DEFINE5(pread64, unsigned int, fd, char __user *, buf,
 }
 #endif
 
-ssize_t ksys_pwrite64(unsigned int fd, const char __user *buf,
-		      size_t count, loff_t pos)
+__unsafe static __always_inline ssize_t
+__rw_ksys_pwrite64(unsigned int fd, const char __user *buf, size_t count,
+		   loff_t pos)
 {
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
+	ssize_t ret = -EBADF;
+
 	if (fd_empty(f))
 		return -EBADF;
 
 	if (pos < 0 && !unsigned_offsets(fd_file(f)))
-		return -EINVAL;
+		ret = -EINVAL;
+	else if (fd_file(f)->f_mode & FMODE_PWRITE)
+		ret = vfs_write(fd_file(f), buf, count, &pos);
+	else
+		ret = -ESPIPE;
 
-	if (fd_file(f)->f_mode & FMODE_PWRITE)
-		return vfs_write(fd_file(f), buf, count, &pos);
+	fdput(f);
+	return ret;
+}
 
-	return -ESPIPE;
+ssize_t ksys_pwrite64(unsigned int fd, const char __user *buf,
+		      size_t count, loff_t pos)
+{
+	return __rw_ksys_pwrite64(fd, buf, count, pos);
 }
 
 SYSCALL_DEFINE4(pwrite64, unsigned int, fd, const char __user *, buf,
@@ -857,25 +1157,43 @@ static ssize_t do_iter_readv_writev(struct file *filp, struct iov_iter *iter,
 	struct kiocb kiocb;
 	ssize_t ret;
 
-	init_sync_kiocb(&kiocb, filp);
-	ret = kiocb_set_rw_flags(&kiocb, flags, type);
+	__rw_init_sync_kiocb(&kiocb, filp);
+	ret = __rw_kiocb_set_rw_flags(&kiocb, flags, type);
 	if (ret)
 		return ret;
 	kiocb.ki_pos = (ppos ? *ppos : 0);
 
 	if (type == READ) {
-		if (unlikely(!filp->f_op->read_iter))
+		if (unlikely(!__rw_has_read_iter(filp)))
 			return -EINVAL;
-		ret = filp->f_op->read_iter(&kiocb, iter);
+		ret = __rw_call_read_iter(filp, &kiocb, iter);
 	} else {
-		if (unlikely(!filp->f_op->write_iter))
+		if (unlikely(!__rw_has_write_iter(filp)))
 			return -EINVAL;
-		ret = filp->f_op->write_iter(&kiocb, iter);
+		ret = __rw_call_write_iter(filp, &kiocb, iter);
 	}
-	BUG_ON(ret == -EIOCBQUEUED);
+	__rw_bug_on(ret == -EIOCBQUEUED);
 	if (ppos)
 		*ppos = kiocb.ki_pos;
 	return ret;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_loop_rw_step(struct file *filp, struct iov_iter *iter, loff_t *ppos,
+		  int type, size_t *step_len)
+{
+	size_t len = iter_iov_len(iter);
+	ssize_t nr;
+
+	*step_len = len;
+	if (type == READ)
+		nr = filp->f_op->read(filp, iter_iov_addr(iter), len, ppos);
+	else
+		nr = filp->f_op->write(filp,
+				       __unsafe_forge_null_terminated(const char __user *,
+								      iter_iov_addr(iter)),
+				       len, ppos);
+	return nr;
 }
 
 /* Do it by hand, with file-ops */
@@ -887,22 +1205,9 @@ static ssize_t do_loop_readv_writev(struct file *filp, struct iov_iter *iter,
 	if (flags & ~RWF_HIPRI)
 		return -EOPNOTSUPP;
 
-	while (iov_iter_count(iter)) {
-		ssize_t nr;
-
-		if (type == READ) {
-			__unsafe {
-				nr = filp->f_op->read(filp, iter_iov_addr(iter),
-						      iter_iov_len(iter), ppos);
-			}
-		} else {
-			__unsafe {
-				nr = filp->f_op->write(filp,
-						       __unsafe_forge_null_terminated(const char __user *,
-										      iter_iov_addr(iter)),
-						       iter_iov_len(iter), ppos);
-			}
-		}
+	while (__rw_iov_iter_count(iter)) {
+		size_t len;
+		ssize_t nr = __rw_loop_rw_step(filp, iter, ppos, type, &len);
 
 		if (nr < 0) {
 			if (!ret)
@@ -910,7 +1215,7 @@ static ssize_t do_loop_readv_writev(struct file *filp, struct iov_iter *iter,
 			break;
 		}
 		ret += nr;
-		if (nr != iter_iov_len(iter))
+		if (nr != len)
 			break;
 		iov_iter_advance(iter, nr);
 	}
@@ -924,21 +1229,21 @@ ssize_t vfs_iocb_iter_read(struct file *file, struct kiocb *iocb,
 	size_t tot_len;
 	ssize_t ret = 0;
 
-	if (!file->f_op->read_iter)
+	if (!__rw_has_read_iter(file))
 		return -EINVAL;
 	if (!(file->f_mode & FMODE_READ))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_READ))
 		return -EINVAL;
 
-	tot_len = iov_iter_count(iter);
+	tot_len = __rw_iov_iter_count(iter);
 	if (!tot_len)
 		goto out;
 	ret = rw_verify_area(READ, file, &iocb->ki_pos, tot_len);
 	if (ret < 0)
 		return ret;
 
-	ret = file->f_op->read_iter(iocb, iter);
+	ret = __rw_call_read_iter(file, iocb, iter);
 out:
 	if (ret >= 0)
 		fsnotify_access(file);
@@ -952,14 +1257,14 @@ ssize_t vfs_iter_read(struct file *file, struct iov_iter *iter, loff_t *ppos,
 	size_t tot_len;
 	ssize_t ret = 0;
 
-	if (!file->f_op->read_iter)
+	if (!__rw_has_read_iter(file))
 		return -EINVAL;
 	if (!(file->f_mode & FMODE_READ))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_READ))
 		return -EINVAL;
 
-	tot_len = iov_iter_count(iter);
+	tot_len = __rw_iov_iter_count(iter);
 	if (!tot_len)
 		goto out;
 	ret = rw_verify_area(READ, file, ppos, tot_len);
@@ -984,24 +1289,24 @@ ssize_t vfs_iocb_iter_write(struct file *file, struct kiocb *iocb,
 	size_t tot_len;
 	ssize_t ret = 0;
 
-	if (!file->f_op->write_iter)
+	if (!__rw_has_write_iter(file))
 		return -EINVAL;
 	if (!(file->f_mode & FMODE_WRITE))
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
 		return -EINVAL;
 
-	tot_len = iov_iter_count(iter);
+	tot_len = __rw_iov_iter_count(iter);
 	if (!tot_len)
 		return 0;
 	ret = rw_verify_area(WRITE, file, &iocb->ki_pos, tot_len);
 	if (ret < 0)
 		return ret;
 
-	kiocb_start_write(iocb);
-	ret = file->f_op->write_iter(iocb, iter);
+	__rw_kiocb_start_write(iocb);
+	ret = __rw_call_write_iter(file, iocb, iter);
 	if (ret != -EIOCBQUEUED)
-		kiocb_end_write(iocb);
+		__rw_kiocb_end_write(iocb);
 	if (ret > 0)
 		fsnotify_modify(file);
 
@@ -1019,10 +1324,10 @@ ssize_t vfs_iter_write(struct file *file, struct iov_iter *iter, loff_t *ppos,
 		return -EBADF;
 	if (!(file->f_mode & FMODE_CAN_WRITE))
 		return -EINVAL;
-	if (!file->f_op->write_iter)
+	if (!__rw_has_write_iter(file))
 		return -EINVAL;
 
-	tot_len = iov_iter_count(iter);
+	tot_len = __rw_iov_iter_count(iter);
 	if (!tot_len)
 		return 0;
 
@@ -1030,29 +1335,25 @@ ssize_t vfs_iter_write(struct file *file, struct iov_iter *iter, loff_t *ppos,
 	if (ret < 0)
 		return ret;
 
-	file_start_write(file);
+	__rw_file_start_write(file);
 	ret = do_iter_readv_writev(file, iter, ppos, WRITE, flags);
 	if (ret > 0)
 		fsnotify_modify(file);
-	file_end_write(file);
+	__rw_file_end_write(file);
 
 	return ret;
 }
 EXPORT_SYMBOL(vfs_iter_write);
 
-static ssize_t vfs_readv(struct file *file, const struct iovec __user *vec,
-			 unsigned long vlen, loff_t *pos, rwf_t flags)
+__unsafe static __always_inline ssize_t
+__rw_vfs_readv(struct file *file, const struct iovec __user *vec,
+	       unsigned long vlen, loff_t *pos, rwf_t flags)
 {
 	struct iovec iovstack[UIO_FASTIOV];
 	struct iovec *__single iov = iovstack;
 	struct iov_iter iter;
 	size_t tot_len;
 	ssize_t ret = 0;
-
-	if (!(file->f_mode & FMODE_READ))
-		return -EBADF;
-	if (!(file->f_mode & FMODE_CAN_READ))
-		return -EINVAL;
 
 	ret = import_iovec(ITER_DEST, vec, vlen, ARRAY_SIZE(iovstack), &iov,
 			   &iter);
@@ -1078,19 +1379,26 @@ out:
 	return ret;
 }
 
-static ssize_t vfs_writev(struct file *file, const struct iovec __user *vec,
-			  unsigned long vlen, loff_t *pos, rwf_t flags)
+static ssize_t vfs_readv(struct file *file, const struct iovec __user *vec,
+			 unsigned long vlen, loff_t *pos, rwf_t flags)
+{
+	if (!(file->f_mode & FMODE_READ))
+		return -EBADF;
+	if (!(file->f_mode & FMODE_CAN_READ))
+		return -EINVAL;
+
+	return __rw_vfs_readv(file, vec, vlen, pos, flags);
+}
+
+__unsafe static __always_inline ssize_t
+__rw_vfs_writev(struct file *file, const struct iovec __user *vec,
+		unsigned long vlen, loff_t *pos, rwf_t flags)
 {
 	struct iovec iovstack[UIO_FASTIOV];
 	struct iovec *__single iov = iovstack;
 	struct iov_iter iter;
 	size_t tot_len;
 	ssize_t ret = 0;
-
-	if (!(file->f_mode & FMODE_WRITE))
-		return -EBADF;
-	if (!(file->f_mode & FMODE_CAN_WRITE))
-		return -EINVAL;
 
 	ret = import_iovec(ITER_SOURCE, vec, vlen, ARRAY_SIZE(iovstack), &iov,
 			   &iter);
@@ -1118,57 +1426,76 @@ out:
 	return ret;
 }
 
-static ssize_t do_readv(unsigned long fd, const struct iovec __user *vec,
-			unsigned long vlen, rwf_t flags)
+static ssize_t vfs_writev(struct file *file, const struct iovec __user *vec,
+			  unsigned long vlen, loff_t *pos, rwf_t flags)
 {
-	CLASS(fd_pos, f)(fd);
+	if (!(file->f_mode & FMODE_WRITE))
+		return -EBADF;
+	if (!(file->f_mode & FMODE_CAN_WRITE))
+		return -EINVAL;
+
+	return __rw_vfs_writev(file, vec, vlen, pos, flags);
+}
+
+__unsafe static __always_inline ssize_t
+__rw_do_readv(unsigned long fd, const struct iovec __user *vec,
+	      unsigned long vlen, rwf_t flags)
+{
+	struct fd f = fdget_pos(fd);
 	ssize_t ret = -EBADF;
 
 	if (!fd_empty(f)) {
-#ifdef __SAFE_C__
 		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
-#else
-		loff_t pos, *ppos = file_ppos(fd_file(f));
-#endif
+
 		if (ppos) {
 			pos = *ppos;
 			ppos = &pos;
 		}
-		__unsafe { ret = vfs_readv(fd_file(f), vec, vlen, ppos, flags); }
+		ret = vfs_readv(fd_file(f), vec, vlen, ppos, flags);
 		if (ret >= 0 && ppos)
 			fd_file(f)->f_pos = pos;
+		fdput_pos(f);
 	}
+	return ret;
+}
 
-	if (ret > 0)
-		add_rchar(current, ret);
-	inc_syscr(current);
+static ssize_t do_readv(unsigned long fd, const struct iovec __user *vec,
+			unsigned long vlen, rwf_t flags)
+{
+	ssize_t ret = __rw_do_readv(fd, vec, vlen, flags);
+
+	__rw_add_rchar_syscr(ret);
+	return ret;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_do_writev(unsigned long fd, const struct iovec __user *vec,
+	       unsigned long vlen, rwf_t flags)
+{
+	struct fd f = fdget_pos(fd);
+	ssize_t ret = -EBADF;
+
+	if (!fd_empty(f)) {
+		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
+
+		if (ppos) {
+			pos = *ppos;
+			ppos = &pos;
+		}
+		ret = vfs_writev(fd_file(f), vec, vlen, ppos, flags);
+		if (ret >= 0 && ppos)
+			fd_file(f)->f_pos = pos;
+		fdput_pos(f);
+	}
 	return ret;
 }
 
 static ssize_t do_writev(unsigned long fd, const struct iovec __user *vec,
 			 unsigned long vlen, rwf_t flags)
 {
-	CLASS(fd_pos, f)(fd);
-	ssize_t ret = -EBADF;
+	ssize_t ret = __rw_do_writev(fd, vec, vlen, flags);
 
-	if (!fd_empty(f)) {
-#ifdef __SAFE_C__
-		loff_t pos = 0, *__safec_nullable ppos = file_ppos(fd_file(f));
-#else
-		loff_t pos, *ppos = file_ppos(fd_file(f));
-#endif
-		if (ppos) {
-			pos = *ppos;
-			ppos = &pos;
-		}
-		__unsafe { ret = vfs_writev(fd_file(f), vec, vlen, ppos, flags); }
-		if (ret >= 0 && ppos)
-			fd_file(f)->f_pos = pos;
-	}
-
-	if (ret > 0)
-		add_wchar(current, ret);
-	inc_syscw(current);
+	__rw_add_wchar_syscw(ret);
 	return ret;
 }
 
@@ -1178,12 +1505,13 @@ static inline loff_t pos_from_hilo(unsigned long high, unsigned long low)
 	return (((loff_t)high << HALF_LONG_BITS) << HALF_LONG_BITS) | low;
 }
 
-static ssize_t do_preadv(unsigned long fd, const struct iovec __user *vec,
-			 unsigned long vlen, loff_t pos, rwf_t flags)
+__unsafe static __always_inline ssize_t
+__rw_do_preadv(unsigned long fd, const struct iovec __user *vec,
+	       unsigned long vlen, loff_t pos, rwf_t flags)
 {
 	ssize_t ret = -EBADF;
+	struct fd f = fdget(fd);
 
-	CLASS(fd, f)(fd);
 	if (!fd_empty(f)) {
 		ret = -EINVAL;
 		if (pos >= 0 || unsigned_offsets(fd_file(f))) {
@@ -1191,20 +1519,27 @@ static ssize_t do_preadv(unsigned long fd, const struct iovec __user *vec,
 			if (fd_file(f)->f_mode & FMODE_PREAD)
 				ret = vfs_readv(fd_file(f), vec, vlen, &pos, flags);
 		}
+		fdput(f);
 	}
-
-	if (ret > 0)
-		add_rchar(current, ret);
-	inc_syscr(current);
 	return ret;
 }
 
-static ssize_t do_pwritev(unsigned long fd, const struct iovec __user *vec,
-			  unsigned long vlen, loff_t pos, rwf_t flags)
+static ssize_t do_preadv(unsigned long fd, const struct iovec __user *vec,
+			 unsigned long vlen, loff_t pos, rwf_t flags)
+{
+	ssize_t ret = __rw_do_preadv(fd, vec, vlen, pos, flags);
+
+	__rw_add_rchar_syscr(ret);
+	return ret;
+}
+
+__unsafe static __always_inline ssize_t
+__rw_do_pwritev(unsigned long fd, const struct iovec __user *vec,
+		unsigned long vlen, loff_t pos, rwf_t flags)
 {
 	ssize_t ret = -EBADF;
+	struct fd f = fdget(fd);
 
-	CLASS(fd, f)(fd);
 	if (!fd_empty(f)) {
 		ret = -EINVAL;
 		if (pos >= 0 || unsigned_offsets(fd_file(f))) {
@@ -1212,11 +1547,17 @@ static ssize_t do_pwritev(unsigned long fd, const struct iovec __user *vec,
 			if (fd_file(f)->f_mode & FMODE_PWRITE)
 				ret = vfs_writev(fd_file(f), vec, vlen, &pos, flags);
 		}
+		fdput(f);
 	}
+	return ret;
+}
 
-	if (ret > 0)
-		add_wchar(current, ret);
-	inc_syscw(current);
+static ssize_t do_pwritev(unsigned long fd, const struct iovec __user *vec,
+			  unsigned long vlen, loff_t pos, rwf_t flags)
+{
+	ssize_t ret = __rw_do_pwritev(fd, vec, vlen, pos, flags);
+
+	__rw_add_wchar_syscw(ret);
 	return ret;
 }
 
@@ -1360,8 +1701,9 @@ COMPAT_SYSCALL_DEFINE6(pwritev2, compat_ulong_t, fd,
 }
 #endif /* CONFIG_COMPAT */
 
-static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos,
-			   size_t count, loff_t max)
+__unsafe static __always_inline ssize_t
+__rw_do_sendfile(int out_fd, int in_fd, loff_t *__safec_nullable ppos,
+		 size_t count, loff_t max)
 {
 	struct inode *in_inode, *out_inode;
 	struct pipe_inode_info *opipe;
@@ -1370,35 +1712,37 @@ static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos,
 	ssize_t retval;
 	int fl;
 
-	/*
-	 * Get input file, and verify that it is ok..
-	 */
-	CLASS(fd, in)(in_fd);
+	struct fd in = fdget(in_fd);
 	if (fd_empty(in))
 		return -EBADF;
-	if (!(fd_file(in)->f_mode & FMODE_READ))
-		return -EBADF;
+	if (!(fd_file(in)->f_mode & FMODE_READ)) {
+		retval = -EBADF;
+		goto out_put_in;
+	}
 	if (!ppos) {
 		pos = fd_file(in)->f_pos;
 	} else {
 		pos = *ppos;
-		if (!(fd_file(in)->f_mode & FMODE_PREAD))
-			return -ESPIPE;
+		if (!(fd_file(in)->f_mode & FMODE_PREAD)) {
+			retval = -ESPIPE;
+			goto out_put_in;
+		}
 	}
 	retval = rw_verify_area(READ, fd_file(in), &pos, count);
 	if (retval < 0)
-		return retval;
+		goto out_put_in;
 	if (count > MAX_RW_COUNT)
 		count =  MAX_RW_COUNT;
 
-	/*
-	 * Get output file, and verify that it is ok..
-	 */
-	CLASS(fd, out)(out_fd);
-	if (fd_empty(out))
-		return -EBADF;
-	if (!(fd_file(out)->f_mode & FMODE_WRITE))
-		return -EBADF;
+	struct fd out = fdget(out_fd);
+	if (fd_empty(out)) {
+		retval = -EBADF;
+		goto out_put_in;
+	}
+	if (!(fd_file(out)->f_mode & FMODE_WRITE)) {
+		retval = -EBADF;
+		goto out_put_out;
+	}
 	in_inode = file_inode(fd_file(in));
 	out_inode = file_inode(fd_file(out));
 	out_pos = fd_file(out)->f_pos;
@@ -1407,27 +1751,19 @@ static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos,
 		max = min(in_inode->i_sb->s_maxbytes, out_inode->i_sb->s_maxbytes);
 
 	if (unlikely(pos + count > max)) {
-		if (pos >= max)
-			return -EOVERFLOW;
+		if (pos >= max) {
+			retval = -EOVERFLOW;
+			goto out_put_out;
+		}
 		count = max - pos;
 	}
 
 	fl = 0;
-#if 0
-	/*
-	 * We need to debate whether we can enable this or not. The
-	 * man page documents EAGAIN return for the output at least,
-	 * and the application is arguably buggy if it doesn't expect
-	 * EAGAIN on a non-blocking file descriptor.
-	 */
-	if (fd_file(in)->f_flags & O_NONBLOCK)
-		fl = SPLICE_F_NONBLOCK;
-#endif
 	opipe = get_pipe_info(fd_file(out), true);
 	if (!opipe) {
 		retval = rw_verify_area(WRITE, fd_file(out), &out_pos, count);
 		if (retval < 0)
-			return retval;
+			goto out_put_out;
 		retval = do_splice_direct(fd_file(in), &pos, fd_file(out), &out_pos,
 					  count, fl);
 	} else {
@@ -1453,7 +1789,35 @@ static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos,
 	inc_syscw(current);
 	if (pos > max)
 		retval = -EOVERFLOW;
+out_put_out:
+	fdput(out);
+out_put_in:
+	fdput(in);
 	return retval;
+}
+
+static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *__safec_nullable ppos,
+			   size_t count, loff_t max)
+{
+	return __rw_do_sendfile(out_fd, in_fd, ppos, count, max);
+}
+
+__unsafe static __always_inline int
+__rw_get_user_off(off_t *val, off_t __user *ptr)
+{
+	return get_user(*val, ptr);
+}
+
+__unsafe static __always_inline int
+__rw_put_user_off(off_t val, off_t __user *ptr)
+{
+	return put_user(val, ptr);
+}
+
+__unsafe static __always_inline int
+__rw_put_user_loff(loff_t val, loff_t __user *ptr)
+{
+	return put_user(val, ptr);
 }
 
 SYSCALL_DEFINE4(sendfile, int, out_fd, int, in_fd, off_t __user *, offset, size_t, count)
@@ -1463,11 +1827,11 @@ SYSCALL_DEFINE4(sendfile, int, out_fd, int, in_fd, off_t __user *, offset, size_
 	ssize_t ret;
 
 	if (offset) {
-		if (unlikely(get_user(off, offset)))
+		if (unlikely(__rw_get_user_off(&off, offset)))
 			return -EFAULT;
 		pos = off;
 		ret = do_sendfile(out_fd, in_fd, &pos, count, MAX_NON_LFS);
-		if (unlikely(put_user(pos, offset)))
+		if (unlikely(__rw_put_user_off(pos, offset)))
 			return -EFAULT;
 		return ret;
 	}
@@ -1484,7 +1848,7 @@ SYSCALL_DEFINE4(sendfile64, int, out_fd, int, in_fd, loff_t __user *, offset, si
 		if (unlikely(copy_from_user(&pos, offset, sizeof(loff_t))))
 			return -EFAULT;
 		ret = do_sendfile(out_fd, in_fd, &pos, count, 0);
-		if (unlikely(put_user(pos, offset)))
+		if (unlikely(__rw_put_user_loff(pos, offset)))
 			return -EFAULT;
 		return ret;
 	}
@@ -1493,6 +1857,24 @@ SYSCALL_DEFINE4(sendfile64, int, out_fd, int, in_fd, loff_t __user *, offset, si
 }
 
 #ifdef CONFIG_COMPAT
+__unsafe static __always_inline int
+__rw_get_user_compat_off(compat_off_t *val, compat_off_t __user *ptr)
+{
+	return get_user(*val, ptr);
+}
+
+__unsafe static __always_inline int
+__rw_put_user_compat_off(compat_off_t val, compat_off_t __user *ptr)
+{
+	return put_user(val, ptr);
+}
+
+__unsafe static __always_inline int
+__rw_put_user_compat_loff(compat_loff_t val, compat_loff_t __user *ptr)
+{
+	return put_user(val, ptr);
+}
+
 COMPAT_SYSCALL_DEFINE4(sendfile, int, out_fd, int, in_fd,
 		compat_off_t __user *, offset, compat_size_t, count)
 {
@@ -1501,11 +1883,11 @@ COMPAT_SYSCALL_DEFINE4(sendfile, int, out_fd, int, in_fd,
 	ssize_t ret;
 
 	if (offset) {
-		if (unlikely(get_user(off, offset)))
+		if (unlikely(__rw_get_user_compat_off(&off, offset)))
 			return -EFAULT;
 		pos = off;
 		ret = do_sendfile(out_fd, in_fd, &pos, count, MAX_NON_LFS);
-		if (unlikely(put_user(pos, offset)))
+		if (unlikely(__rw_put_user_compat_off(pos, offset)))
 			return -EFAULT;
 		return ret;
 	}
@@ -1523,7 +1905,7 @@ COMPAT_SYSCALL_DEFINE4(sendfile64, int, out_fd, int, in_fd,
 		if (unlikely(copy_from_user(&pos, offset, sizeof(loff_t))))
 			return -EFAULT;
 		ret = do_sendfile(out_fd, in_fd, &pos, count, 0);
-		if (unlikely(put_user(pos, offset)))
+		if (unlikely(__rw_put_user_compat_loff(pos, offset)))
 			return -EFAULT;
 		return ret;
 	}
@@ -1543,8 +1925,8 @@ static int generic_copy_file_checks(struct file *file_in, loff_t pos_in,
 				    struct file *file_out, loff_t pos_out,
 				    size_t *req_count, unsigned int flags)
 {
-	struct inode *inode_in = file_inode(file_in);
-	struct inode *inode_out = file_inode(file_out);
+	struct inode *inode_in = __rw_file_inode(file_in);
+	struct inode *inode_out = __rw_file_inode(file_out);
 	uint64_t count = *req_count;
 	loff_t size_in;
 	int ret;
@@ -1565,11 +1947,10 @@ static int generic_copy_file_checks(struct file *file_in, loff_t pos_in,
 	 */
 	if (flags & COPY_FILE_SPLICE) {
 		/* cross sb splice is allowed */
-	} else if (file_out->f_op->copy_file_range) {
-		if (file_in->f_op->copy_file_range !=
-		    file_out->f_op->copy_file_range)
+	} else if (__rw_has_copy_file_range(file_out)) {
+		if (!__rw_same_copy_file_range(file_in, file_out))
 			return -EXDEV;
-	} else if (file_inode(file_in)->i_sb != file_inode(file_out)->i_sb) {
+	} else if (!__rw_same_sb(file_in, file_out)) {
 		return -EXDEV;
 	}
 
@@ -1585,7 +1966,7 @@ static int generic_copy_file_checks(struct file *file_in, loff_t pos_in,
 		return -EOVERFLOW;
 
 	/* Shorten the copy to EOF */
-	size_in = i_size_read(inode_in);
+	size_in = __rw_i_size_read(inode_in);
 	if (pos_in >= size_in)
 		count = 0;
 	else
@@ -1618,7 +1999,7 @@ ssize_t vfs_copy_file_range(struct file *file_in, loff_t pos_in,
 {
 	ssize_t ret;
 	bool splice = flags & COPY_FILE_SPLICE;
-	bool samesb = file_inode(file_in)->i_sb == file_inode(file_out)->i_sb;
+	bool samesb = __rw_same_sb(file_in, file_out);
 
 	if (flags & ~COPY_FILE_SPLICE)
 		return -EINVAL;
@@ -1643,23 +2024,24 @@ ssize_t vfs_copy_file_range(struct file *file_in, loff_t pos_in,
 	 * Make sure return value doesn't overflow in 32bit compat mode.  Also
 	 * limit the size for all cases except when calling ->copy_file_range().
 	 */
-	if (splice || !file_out->f_op->copy_file_range || in_compat_syscall())
+	if (splice || !__rw_has_copy_file_range(file_out) || in_compat_syscall())
 		len = min_t(size_t, MAX_RW_COUNT, len);
 
-	file_start_write(file_out);
+	__rw_file_start_write(file_out);
 
 	/*
 	 * Cloning is supported by more file systems, so we implement copy on
 	 * same sb using clone, but for filesystems where both clone and copy
 	 * are supported (e.g. nfs,cifs), we only call the copy method.
 	 */
-	if (!splice && file_out->f_op->copy_file_range) {
-		ret = file_out->f_op->copy_file_range(file_in, pos_in,
-						      file_out, pos_out,
-						      len, flags);
-	} else if (!splice && file_in->f_op->remap_file_range && samesb) {
-		ret = file_in->f_op->remap_file_range(file_in, pos_in,
-				file_out, pos_out, len, REMAP_FILE_CAN_SHORTEN);
+	if (!splice && __rw_has_copy_file_range(file_out)) {
+		ret = __rw_call_copy_file_range(file_in, pos_in,
+						file_out, pos_out,
+						len, flags);
+	} else if (!splice && __rw_has_remap_file_range(file_in) && samesb) {
+		ret = __rw_call_remap_file_range(file_in, pos_in,
+						 file_out, pos_out,
+						 len, REMAP_FILE_CAN_SHORTEN);
 		/* fallback to splice */
 		if (ret <= 0)
 			splice = true;
@@ -1668,7 +2050,7 @@ ssize_t vfs_copy_file_range(struct file *file_in, loff_t pos_in,
 		splice = true;
 	}
 
-	file_end_write(file_out);
+	__rw_file_end_write(file_out);
 
 	if (!splice)
 		goto done;
@@ -1696,50 +2078,56 @@ ssize_t vfs_copy_file_range(struct file *file_in, loff_t pos_in,
 done:
 	if (ret > 0) {
 		fsnotify_access(file_in);
-		add_rchar(current, ret);
+		__rw_add_rchar(ret);
 		fsnotify_modify(file_out);
-		add_wchar(current, ret);
+		__rw_add_wchar(ret);
 	}
 
-	inc_syscr(current);
-	inc_syscw(current);
+	__rw_inc_syscr_syscw();
 
 	return ret;
 }
 EXPORT_SYMBOL(vfs_copy_file_range);
 
-SYSCALL_DEFINE6(copy_file_range, int, fd_in, loff_t __user *, off_in,
-		int, fd_out, loff_t __user *, off_out,
-		size_t, len, unsigned int, flags)
+__unsafe static __always_inline ssize_t
+__rw_copy_file_range(int fd_in, loff_t __user *off_in, int fd_out,
+		     loff_t __user *off_out, size_t len, unsigned int flags)
 {
 	loff_t pos_in;
 	loff_t pos_out;
 	ssize_t ret = -EBADF;
+	struct fd f_in = fdget(fd_in);
+	struct fd f_out;
 
-	CLASS(fd, f_in)(fd_in);
 	if (fd_empty(f_in))
 		return -EBADF;
 
-	CLASS(fd, f_out)(fd_out);
+	f_out = fdget(fd_out);
 	if (fd_empty(f_out))
-		return -EBADF;
+		goto out_put_in;
 
 	if (off_in) {
-		if (copy_from_user(&pos_in, off_in, sizeof(loff_t)))
-			return -EFAULT;
+		if (copy_from_user(&pos_in, off_in, sizeof(loff_t))) {
+			ret = -EFAULT;
+			goto out_put_out;
+		}
 	} else {
 		pos_in = fd_file(f_in)->f_pos;
 	}
 
 	if (off_out) {
-		if (copy_from_user(&pos_out, off_out, sizeof(loff_t)))
-			return -EFAULT;
+		if (copy_from_user(&pos_out, off_out, sizeof(loff_t))) {
+			ret = -EFAULT;
+			goto out_put_out;
+		}
 	} else {
 		pos_out = fd_file(f_out)->f_pos;
 	}
 
-	if (flags != 0)
-		return -EINVAL;
+	if (flags != 0) {
+		ret = -EINVAL;
+		goto out_put_out;
+	}
 
 	ret = vfs_copy_file_range(fd_file(f_in), pos_in, fd_file(f_out), pos_out, len,
 				  flags);
@@ -1761,7 +2149,18 @@ SYSCALL_DEFINE6(copy_file_range, int, fd_in, loff_t __user *, off_in,
 			fd_file(f_out)->f_pos = pos_out;
 		}
 	}
+out_put_out:
+	fdput(f_out);
+out_put_in:
+	fdput(f_in);
 	return ret;
+}
+
+SYSCALL_DEFINE6(copy_file_range, int, fd_in, loff_t __user *, off_in,
+		int, fd_out, loff_t __user *, off_out,
+		size_t, len, unsigned int, flags)
+{
+	return __rw_copy_file_range(fd_in, off_in, fd_out, off_out, len, flags);
 }
 
 /*
@@ -1771,13 +2170,13 @@ SYSCALL_DEFINE6(copy_file_range, int, fd_in, loff_t __user *, off_in,
  */
 int generic_write_check_limits(struct file *file, loff_t pos, loff_t *count)
 {
-	struct inode *inode = file->f_mapping->host;
-	loff_t max_size = inode->i_sb->s_maxbytes;
+	struct inode *inode = __rw_mapping_inode(file);
+	loff_t max_size = __rw_inode_maxbytes(inode);
 	loff_t limit = rlimit(RLIMIT_FSIZE);
 
 	if (limit != RLIM_INFINITY) {
 		if (pos >= limit) {
-			send_sig(SIGXFSZ, current, 0);
+			__rw_send_sigxfsz();
 			return -EFBIG;
 		}
 		*count = min(*count, limit - pos);
@@ -1798,8 +2197,8 @@ EXPORT_SYMBOL_GPL(generic_write_check_limits);
 /* Like generic_write_checks(), but takes size of write instead of iter. */
 int generic_write_checks_count(struct kiocb *iocb, loff_t *count)
 {
-	struct file *file = iocb->ki_filp;
-	struct inode *inode = file->f_mapping->host;
+	struct file *file = __rw_kiocb_filp(iocb);
+	struct inode *inode = __rw_mapping_inode(file);
 
 	if (IS_SWAPFILE(inode))
 		return -ETXTBSY;
@@ -1808,14 +2207,14 @@ int generic_write_checks_count(struct kiocb *iocb, loff_t *count)
 		return 0;
 
 	if (iocb->ki_flags & IOCB_APPEND)
-		iocb->ki_pos = i_size_read(inode);
+		iocb->ki_pos = __rw_i_size_read(inode);
 
 	if ((iocb->ki_flags & IOCB_NOWAIT) &&
 	    !((iocb->ki_flags & IOCB_DIRECT) ||
-	      (file->f_op->fop_flags & FOP_BUFFER_WASYNC)))
+	      __rw_fop_buffer_wasync(file)))
 		return -EINVAL;
 
-	return generic_write_check_limits(iocb->ki_filp, iocb->ki_pos, count);
+	return generic_write_check_limits(file, iocb->ki_pos, count);
 }
 EXPORT_SYMBOL(generic_write_checks_count);
 
@@ -1828,15 +2227,15 @@ EXPORT_SYMBOL(generic_write_checks_count);
  */
 ssize_t generic_write_checks(struct kiocb *iocb, struct iov_iter *from)
 {
-	loff_t count = iov_iter_count(from);
+	loff_t count = __rw_iov_iter_count(from);
 	int ret;
 
 	ret = generic_write_checks_count(iocb, &count);
 	if (ret)
 		return ret;
 
-	iov_iter_truncate(from, count);
-	return iov_iter_count(from);
+	__rw_iov_iter_truncate(from, count);
+	return __rw_iov_iter_count(from);
 }
 EXPORT_SYMBOL(generic_write_checks);
 
@@ -1846,8 +2245,8 @@ EXPORT_SYMBOL(generic_write_checks);
  */
 int generic_file_rw_checks(struct file *file_in, struct file *file_out)
 {
-	struct inode *inode_in = file_inode(file_in);
-	struct inode *inode_out = file_inode(file_out);
+	struct inode *inode_in = __rw_file_inode(file_in);
+	struct inode *inode_out = __rw_file_inode(file_out);
 
 	/* Don't copy dirs, pipes, sockets... */
 	if (S_ISDIR(inode_in->i_mode) || S_ISDIR(inode_out->i_mode))
@@ -1865,9 +2264,9 @@ int generic_file_rw_checks(struct file *file_in, struct file *file_out)
 
 int generic_atomic_write_valid(struct kiocb *iocb, struct iov_iter *iter)
 {
-	size_t len = iov_iter_count(iter);
+	size_t len = __rw_iov_iter_count(iter);
 
-	if (!iter_is_ubuf(iter))
+	if (!__rw_iter_is_ubuf(iter))
 		return -EINVAL;
 
 	if (!is_power_of_2(len))

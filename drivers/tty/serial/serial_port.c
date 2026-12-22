@@ -20,33 +20,89 @@
 
 #define SERIAL_PORT_AUTOSUSPEND_DELAY_MS	500
 
+__unsafe static __always_inline struct device_node *__safec_nullable
+sp_dev_of_node(struct device *dev)
+{
+	return dev_of_node(dev);
+}
+
+__unsafe static __always_inline void
+sp_port_lock_irqsave(struct uart_port *port, unsigned long *flags)
+{
+	uart_port_lock_irqsave(port, flags);
+}
+
+__unsafe static __always_inline void
+sp_port_unlock_irqrestore(struct uart_port *port, unsigned long flags)
+{
+	uart_port_unlock_irqrestore(port, flags);
+}
+
+__unsafe static __always_inline void
+sp_err_io_width(struct device *dev, u32 value)
+{
+	dev_err(dev, "Unsupported reg-io-width (%u)\n", value);
+}
+
+__unsafe static __always_inline void
+sp_err_reg_offset(struct device *dev, u32 value, resource_size_t *mapsize)
+{
+	dev_err(dev, "reg-offset %u exceeds region size %pa\n", value, mapsize);
+}
+
+__unsafe static __always_inline struct serial_port_device *
+sp_to_port_dev(struct device *dev)
+{
+	return to_serial_base_port_device(dev);
+}
+
+__unsafe static __always_inline bool
+sp_uart_tx_stopped(struct uart_port *port)
+{
+	return uart_tx_stopped(port);
+}
+
+__unsafe static __always_inline int
+sp_get_irq(struct device *dev)
+{
+	int ret;
+
+	if (dev_is_platform(dev))
+		return platform_get_irq(to_platform_device(dev), 0);
+	if (dev_is_pnp(dev)) {
+		ret = pnp_irq(to_pnp_dev(dev), 0);
+		return ret < 0 ? -ENXIO : ret;
+	}
+	return fwnode_irq_get(__dev_fwnode(dev), 0);
+}
+
 /* Only considers pending TX for now. Caller must take care of locking */
 static int __serial_port_busy(struct uart_port *port)
 {
-	return port->x_char || (!uart_tx_stopped(port) &&
+	return port->x_char || (!sp_uart_tx_stopped(port) &&
 		!kfifo_is_empty(&port->state->port.xmit_fifo));
 }
 
 static int serial_port_runtime_resume(struct device *dev)
 {
-	struct serial_port_device *port_dev = to_serial_base_port_device(dev);
+	struct serial_port_device *port_dev = sp_to_port_dev(dev);
 	struct uart_port *port;
 	unsigned long flags;
 
-	port = port_dev->port;
+	__unsafe { port = port_dev->port; }
 
 	if (port->flags & UPF_DEAD)
 		goto out;
 
 	/* Flush any pending TX for the port */
-	uart_port_lock_irqsave(port, &flags);
+	sp_port_lock_irqsave(port, &flags);
 	if (!port_dev->tx_enabled)
 		goto unlock;
 	if (__serial_port_busy(port))
-		port->ops->start_tx(port);
+		__unsafe { port->ops->start_tx(port); }
 
 unlock:
-	uart_port_unlock_irqrestore(port, flags);
+	sp_port_unlock_irqrestore(port, flags);
 
 out:
 	pm_runtime_mark_last_busy(dev);
@@ -56,10 +112,12 @@ out:
 
 static int serial_port_runtime_suspend(struct device *dev)
 {
-	struct serial_port_device *port_dev = to_serial_base_port_device(dev);
-	struct uart_port *port = port_dev->port;
+	struct serial_port_device *port_dev = sp_to_port_dev(dev);
+	struct uart_port *port;
 	unsigned long flags;
 	bool busy;
+
+	__unsafe { port = port_dev->port; }
 
 	if (port->flags & UPF_DEAD)
 		return 0;
@@ -71,16 +129,16 @@ static int serial_port_runtime_suspend(struct device *dev)
 	if (!pm_runtime_enabled(dev))
 		return 0;
 
-	uart_port_lock_irqsave(port, &flags);
+	sp_port_lock_irqsave(port, &flags);
 	if (!port_dev->tx_enabled) {
-		uart_port_unlock_irqrestore(port, flags);
+		sp_port_unlock_irqrestore(port, flags);
 		return 0;
 	}
 
 	busy = __serial_port_busy(port);
 	if (busy)
-		port->ops->start_tx(port);
-	uart_port_unlock_irqrestore(port, flags);
+		__unsafe { port->ops->start_tx(port); }
+	sp_port_unlock_irqrestore(port, flags);
 
 	if (busy)
 		pm_runtime_mark_last_busy(dev);
@@ -94,23 +152,25 @@ static void serial_base_port_set_tx(struct uart_port *port,
 {
 	unsigned long flags;
 
-	uart_port_lock_irqsave(port, &flags);
+	sp_port_lock_irqsave(port, &flags);
 	port_dev->tx_enabled = enabled;
-	uart_port_unlock_irqrestore(port, flags);
+	sp_port_unlock_irqrestore(port, flags);
 }
 
 void serial_base_port_startup(struct uart_port *port)
 {
-	struct serial_port_device *__safec_nullable port_dev = port->port_dev;
+	struct serial_port_device *__safec_nullable port_dev;
 
+	__unsafe { port_dev = port->port_dev; }
 	if (port_dev)
 		serial_base_port_set_tx(port, port_dev, true);
 }
 
 void serial_base_port_shutdown(struct uart_port *port)
 {
-	struct serial_port_device *__safec_nullable port_dev = port->port_dev;
+	struct serial_port_device *__safec_nullable port_dev;
 
+	__unsafe { port_dev = port->port_dev; }
 	if (port_dev)
 		serial_base_port_set_tx(port, port_dev, false);
 }
@@ -200,12 +260,13 @@ EXPORT_SYMBOL(uart_remove_one_port);
  */
 static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 {
-	struct device *__safec_nullable pdev = port->dev;
+	struct device *__safec_nullable pdev;
 	struct device *dev;
 	struct device_node *np;
 	u32 value;
 	int ret;
 
+	__unsafe { pdev = port->dev; }
 	if (!pdev)
 		return -ENODEV;
 	dev = pdev;
@@ -242,7 +303,7 @@ static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 	}
 
 	if (!use_defaults && port->iotype == UPIO_UNKNOWN) {
-		dev_err(dev, "Unsupported reg-io-width (%u)\n", value);
+		sp_err_io_width(dev, value);
 		return -EINVAL;
 	}
 
@@ -253,7 +314,7 @@ static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 
 	/* Check for shifted address mapping overflow */
 	if (!use_defaults && port->mapsize < value) {
-		dev_err(dev, "reg-offset %u exceeds region size %pa\n", value, &port->mapsize);
+		sp_err_reg_offset(dev, value, &port->mapsize);
 		return -EINVAL;
 	}
 
@@ -267,21 +328,14 @@ static int __uart_read_properties(struct uart_port *port, bool use_defaults)
 		port->flags |= UPF_SKIP_TEST;
 
 	/* Get index of serial line, if found in DT aliases */
-	np = dev_of_node(dev);
+	np = sp_dev_of_node(dev);
 	if (np) {
 		ret = of_alias_get_id(np, "serial");
 		if (ret >= 0)
 			port->line = ret;
 	}
 
-	if (dev_is_platform(dev))
-		ret = platform_get_irq(to_platform_device(dev), 0);
-	else if (dev_is_pnp(dev)) {
-		ret = pnp_irq(to_pnp_dev(dev), 0);
-		if (ret < 0)
-			ret = -ENXIO;
-	} else
-		ret = fwnode_irq_get(__dev_fwnode(dev), 0);
+	ret = sp_get_irq(dev);
 	if (ret == -EPROBE_DEFER)
 		return ret;
 	if (ret > 0)

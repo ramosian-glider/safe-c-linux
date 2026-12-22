@@ -16,8 +16,19 @@
 
 #include <asm/setup.h>
 
+#ifdef __SAFE_C__
+struct safec_arch_debugfs_dir_box {
+	struct dentry *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_arch_debugfs_dir_box __safec_arch_debugfs_dir_box;
+__asm__(".globl arch_debugfs_dir\n\t.set arch_debugfs_dir, __safec_arch_debugfs_dir_box");
+__ADDRESSABLE(__safec_arch_debugfs_dir_box)
+asm(__stringify(___EXPORT_SYMBOL(arch_debugfs_dir, "", "")));
+#define arch_debugfs_dir (__safec_arch_debugfs_dir_box.ptr)
+#else
 struct dentry *__safec_nullable arch_debugfs_dir;
 EXPORT_SYMBOL(arch_debugfs_dir);
+#endif
 
 #ifdef CONFIG_DEBUG_BOOT_PARAMS
 struct setup_data_node {
@@ -186,9 +197,7 @@ static int __init arch_kdebugfs_init(void)
 {
 	int error = 0;
 
-	__unsafe {
-		arch_debugfs_dir = debugfs_create_dir("x86", NULL);
-	}
+	arch_debugfs_dir = debugfs_create_dir("x86", NULL);
 
 #ifdef CONFIG_DEBUG_BOOT_PARAMS
 	error = boot_params_kdebugfs_init();

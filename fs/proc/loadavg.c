@@ -11,29 +11,40 @@
 #include <linux/time.h>
 #include "internal.h"
 
+__unsafe static __always_inline void
+loadavg_seq_printf(struct seq_file *m, unsigned long a0, unsigned long a1,
+		   unsigned long a2)
+{
+	seq_printf(m, "%lu.%02lu %lu.%02lu %lu.%02lu %u/%d %d\n",
+		LOAD_INT(a0), LOAD_FRAC(a0),
+		LOAD_INT(a1), LOAD_FRAC(a1),
+		LOAD_INT(a2), LOAD_FRAC(a2),
+		nr_running(), nr_threads,
+		idr_get_cursor(&task_active_pid_ns(current)->idr) - 1);
+}
+
 static int loadavg_proc_show(struct seq_file *m, void *v)
 {
 	unsigned long avnrun[3];
 
 	get_avenrun(avnrun, FIXED_1/200, 0);
 
-	seq_printf(m, "%lu.%02lu %lu.%02lu %lu.%02lu %u/%d %d\n",
-		LOAD_INT(avnrun[0]), LOAD_FRAC(avnrun[0]),
-		LOAD_INT(avnrun[1]), LOAD_FRAC(avnrun[1]),
-		LOAD_INT(avnrun[2]), LOAD_FRAC(avnrun[2]),
-		nr_running(), nr_threads,
-		idr_get_cursor(&task_active_pid_ns(current)->idr) - 1);
+	loadavg_seq_printf(m, avnrun[0], avnrun[1], avnrun[2]);
 	return 0;
+}
+
+__unsafe static __always_inline void
+loadavg_pde_make_permanent(struct proc_dir_entry *pde)
+{
+	pde_make_permanent(pde);
 }
 
 static int __init proc_loadavg_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	__unsafe {
-		pde = proc_create_single("loadavg", 0, NULL, loadavg_proc_show);
-	}
-	pde_make_permanent(pde);
+	pde = proc_create_single("loadavg", 0, NULL, loadavg_proc_show);
+	loadavg_pde_make_permanent(pde);
 	return 0;
 }
 fs_initcall(proc_loadavg_init);

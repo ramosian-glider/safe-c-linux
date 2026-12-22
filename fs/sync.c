@@ -22,6 +22,73 @@
 #define VALID_FLAGS (SYNC_FILE_RANGE_WAIT_BEFORE|SYNC_FILE_RANGE_WRITE| \
 			SYNC_FILE_RANGE_WAIT_AFTER)
 
+__unsafe static __always_inline int
+sync_sb_sync_fs(struct super_block *sb, int wait)
+{
+	if (sb->s_op->sync_fs)
+		return sb->s_op->sync_fs(sb, wait);
+	return 0;
+}
+
+__unsafe static __always_inline struct inode *
+sync_file_mapping_inode(const struct file *file)
+{
+	return file->f_mapping->host;
+}
+
+__unsafe static __always_inline struct address_space *
+sync_file_mapping(const struct file *file)
+{
+	return file->f_mapping;
+}
+
+__unsafe static __always_inline umode_t
+sync_file_mode(const struct file *file)
+{
+	return file_inode(file)->i_mode;
+}
+
+__unsafe static __always_inline int
+sync_sb_blockdev_nowait(struct super_block *sb)
+{
+	return sync_blockdev_nowait(sb->s_bdev);
+}
+
+__unsafe static __always_inline int
+sync_sb_blockdev(struct super_block *sb)
+{
+	return sync_blockdev(sb->s_bdev);
+}
+
+__unsafe static __always_inline int
+sync_file_op_fsync(struct file *file, loff_t start, loff_t end, int datasync)
+{
+	if (!file->f_op->fsync)
+		return -EINVAL;
+	return file->f_op->fsync(file, start, end, datasync);
+}
+
+__unsafe static __always_inline void
+sync_free_work(struct work_struct *work)
+{
+	kfree(work);
+}
+
+__unsafe static __always_inline struct work_struct *_Owned __safec_nullable
+sync_alloc_work(void)
+{
+	return kmalloc_obj(struct work_struct, GFP_ATOMIC);
+}
+
+static void do_sync_work(struct work_struct *work);
+
+__unsafe static __always_inline void
+sync_schedule_work(struct work_struct *_Owned work)
+{
+	INIT_WORK(work, do_sync_work);
+	schedule_work(work);
+}
+
 /*
  * Write out and wait upon all dirty data associated with this
  * superblock.  Filesystem data as well as the underlying block
@@ -52,22 +119,18 @@ int sync_filesystem(struct super_block *sb)
 	 * at a time.
 	 */
 	writeback_inodes_sb(sb, WB_REASON_SYNC);
-	if (sb->s_op->sync_fs) {
-		ret = sb->s_op->sync_fs(sb, 0);
-		if (ret)
-			return ret;
-	}
-	ret = sync_blockdev_nowait(sb->s_bdev);
+	ret = sync_sb_sync_fs(sb, 0);
+	if (ret)
+		return ret;
+	ret = sync_sb_blockdev_nowait(sb);
 	if (ret)
 		return ret;
 
 	sync_inodes_sb(sb);
-	if (sb->s_op->sync_fs) {
-		ret = sb->s_op->sync_fs(sb, 1);
-		if (ret)
-			return ret;
-	}
-	return sync_blockdev(sb->s_bdev);
+	ret = sync_sb_sync_fs(sb, 1);
+	if (ret)
+		return ret;
+	return sync_sb_blockdev(sb);
 }
 EXPORT_SYMBOL(sync_filesystem);
 
@@ -77,11 +140,11 @@ static void sync_inodes_one_sb(struct super_block *sb, void *arg)
 		sync_inodes_sb(sb);
 }
 
-static void sync_fs_one_sb(struct super_block *sb, void *arg)
+__unsafe static void sync_fs_one_sb(struct super_block *sb, void *arg)
 {
 	if (!sb_rdonly(sb) && !(sb->s_iflags & SB_I_SKIP_SYNC) &&
 	    sb->s_op->sync_fs)
-		__unsafe { sb->s_op->sync_fs(sb, *(int *)arg); }
+		sb->s_op->sync_fs(sb, *(int *)arg);
 }
 
 /*
@@ -140,26 +203,21 @@ static void do_sync_work(struct work_struct *work)
 	iterate_supers(sync_fs_one_sb, &wait);
 	sync_bdevs(false);
 	printk("Emergency Sync complete\n");
-	kfree(work);
+	sync_free_work(work);
 }
 
 void emergency_sync(void)
 {
-	struct work_struct *work;
+	struct work_struct *_Owned __safec_nullable work;
 
-	work = kmalloc_obj(*work, GFP_ATOMIC);
-	if (work) {
-		INIT_WORK(work, do_sync_work);
-		schedule_work(work);
-	}
+	work = sync_alloc_work();
+	if (work)
+		sync_schedule_work(work);
 }
 
-/*
- * sync a single super
- */
-SYSCALL_DEFINE1(syncfs, int, fd)
+__unsafe static __always_inline int sync_fd_syncfs(int fd)
 {
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
 	struct super_block *sb;
 	int ret, ret2;
 
@@ -172,8 +230,17 @@ SYSCALL_DEFINE1(syncfs, int, fd)
 	up_read(&sb->s_umount);
 
 	ret2 = errseq_check_and_advance(&sb->s_wb_err, &fd_file(f)->f_sb_err);
+	fdput(f);
 
 	return ret ? ret : ret2;
+}
+
+/*
+ * sync a single super
+ */
+SYSCALL_DEFINE1(syncfs, int, fd)
+{
+	return sync_fd_syncfs(fd);
 }
 
 /**
@@ -189,13 +256,11 @@ SYSCALL_DEFINE1(syncfs, int, fd)
  */
 int vfs_fsync_range(struct file *file, loff_t start, loff_t end, int datasync)
 {
-	struct inode *inode = file->f_mapping->host;
+	struct inode *inode = sync_file_mapping_inode(file);
 
-	if (!file->f_op->fsync)
-		return -EINVAL;
 	if (!datasync)
 		sync_lazytime(inode);
-	return file->f_op->fsync(file, start, end, datasync);
+	return sync_file_op_fsync(file, start, end, datasync);
 }
 EXPORT_SYMBOL(vfs_fsync_range);
 
@@ -213,14 +278,22 @@ int vfs_fsync(struct file *file, int datasync)
 }
 EXPORT_SYMBOL(vfs_fsync);
 
-static int do_fsync(unsigned int fd, int datasync)
+__unsafe static __always_inline int sync_do_fsync(unsigned int fd, int datasync)
 {
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
+	int ret;
 
 	if (fd_empty(f))
 		return -EBADF;
 
-	return vfs_fsync(fd_file(f), datasync);
+	ret = vfs_fsync(fd_file(f), datasync);
+	fdput(f);
+	return ret;
+}
+
+static int do_fsync(unsigned int fd, int datasync)
+{
+	return sync_do_fsync(fd, datasync);
 }
 
 SYSCALL_DEFINE1(fsync, unsigned int, fd)
@@ -276,12 +349,12 @@ int sync_file_range(struct file *file, loff_t offset, loff_t nbytes,
 	else
 		endbyte--;		/* inclusive */
 
-	i_mode = file_inode(file)->i_mode;
+	i_mode = sync_file_mode(file);
 	ret = -ESPIPE;
 	if (!S_ISREG(i_mode) && !S_ISBLK(i_mode) && !S_ISDIR(i_mode))
 		goto out;
 
-	mapping = file->f_mapping;
+	mapping = sync_file_mapping(file);
 	ret = 0;
 	if (flags & SYNC_FILE_RANGE_WAIT_BEFORE) {
 		ret = file_fdatawait_range(file, offset, endbyte);
@@ -357,15 +430,24 @@ out:
  * already-instantiated disk blocks, there are no guarantees here that the data
  * will be available after a crash.
  */
-int ksys_sync_file_range(int fd, loff_t offset, loff_t nbytes,
-			 unsigned int flags)
+__unsafe static __always_inline int
+sync_fd_range(int fd, loff_t offset, loff_t nbytes, unsigned int flags)
 {
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
+	int ret;
 
 	if (fd_empty(f))
 		return -EBADF;
 
-	return sync_file_range(fd_file(f), offset, nbytes, flags);
+	ret = sync_file_range(fd_file(f), offset, nbytes, flags);
+	fdput(f);
+	return ret;
+}
+
+int ksys_sync_file_range(int fd, loff_t offset, loff_t nbytes,
+			 unsigned int flags)
+{
+	return sync_fd_range(fd, offset, nbytes, flags);
 }
 
 SYSCALL_DEFINE4(sync_file_range, int, fd, loff_t, offset, loff_t, nbytes,

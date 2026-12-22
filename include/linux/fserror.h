@@ -27,8 +27,8 @@ enum fserror_type {
 
 struct fserror_event {
 	struct work_struct work;
-	struct super_block *sb;
-	struct inode *__safec_nullable inode;
+	struct super_block *_Unchecked sb;
+	struct inode *_Unchecked __safec_nullable inode;
 	loff_t pos;
 	u64 len;
 	enum fserror_type type;
@@ -41,24 +41,30 @@ void fserror_report(struct super_block *sb, struct inode *__safec_nullable inode
 		    enum fserror_type type, loff_t pos, u64 len, int error,
 		    gfp_t gfp);
 
+__unsafe static inline struct super_block *
+__fserror_inode_sb(const struct inode *inode)
+{
+	return inode->i_sb;
+}
+
 static inline void fserror_report_io(struct inode *inode,
 				     enum fserror_type type, loff_t pos,
 				     u64 len, int error, gfp_t gfp)
 {
-	fserror_report(inode->i_sb, inode, type, pos, len, error, gfp);
+	fserror_report(__fserror_inode_sb(inode), inode, type, pos, len, error, gfp);
 }
 
 static inline void fserror_report_data_lost(struct inode *inode, loff_t pos,
 					    u64 len, gfp_t gfp)
 {
-	fserror_report(inode->i_sb, inode, FSERR_DATA_LOST, pos, len, -EIO,
+	fserror_report(__fserror_inode_sb(inode), inode, FSERR_DATA_LOST, pos, len, -EIO,
 		       gfp);
 }
 
 static inline void fserror_report_file_metadata(struct inode *inode, int error,
 						gfp_t gfp)
 {
-	fserror_report(inode->i_sb, inode, FSERR_METADATA, 0, 0, error, gfp);
+	fserror_report(__fserror_inode_sb(inode), inode, FSERR_METADATA, 0, 0, error, gfp);
 }
 
 static inline void fserror_report_metadata(struct super_block *sb, int error,

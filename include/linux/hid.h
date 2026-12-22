@@ -1104,7 +1104,9 @@ int hid_hw_output_report(struct hid_device *hdev, __u8 *buf, size_t len);
 
 static inline int hid_hw_power(struct hid_device *hdev, int level)
 {
-	return hdev->ll_driver->power ? hdev->ll_driver->power(hdev, level) : 0;
+	__unsafe {
+		return hdev->ll_driver->power ? hdev->ll_driver->power(hdev, level) : 0;
+	}
 }
 
 
@@ -1119,8 +1121,10 @@ static inline int hid_hw_power(struct hid_device *hdev, int level)
 static inline int hid_hw_idle(struct hid_device *hdev, int report, int idle,
 		enum hid_class_request reqtype)
 {
-	if (hdev->ll_driver->idle)
-		return hdev->ll_driver->idle(hdev, report, idle, reqtype);
+	__unsafe {
+		if (hdev->ll_driver->idle)
+			return hdev->ll_driver->idle(hdev, report, idle, reqtype);
+	}
 
 	return 0;
 }
@@ -1130,7 +1134,7 @@ static inline int hid_hw_idle(struct hid_device *hdev, int report, int idle,
  *
  * @hdev: hid device
  */
-static inline bool hid_hw_may_wakeup(struct hid_device *hdev)
+__unsafe static inline bool hid_hw_may_wakeup(struct hid_device *hdev)
 {
 	if (hdev->ll_driver->may_wakeup)
 		return hdev->ll_driver->may_wakeup(hdev);
@@ -1148,8 +1152,10 @@ static inline bool hid_hw_may_wakeup(struct hid_device *hdev)
  */
 static inline void hid_hw_wait(struct hid_device *hdev)
 {
-	if (hdev->ll_driver->wait)
-		hdev->ll_driver->wait(hdev);
+	__unsafe {
+		if (hdev->ll_driver->wait)
+			hdev->ll_driver->wait(hdev);
+	}
 }
 
 /**

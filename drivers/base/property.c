@@ -18,37 +18,23 @@
 #include <linux/string.h>
 #include <linux/types.h>
 
-struct fwnode_handle *__dev_fwnode(struct device *dev)
+__unsafe struct fwnode_handle *__dev_fwnode(struct device *dev)
 {
-#ifdef __SAFE_C__
 	struct fwnode_handle *__safec_nullable fn;
 
 	fn = IS_ENABLED(CONFIG_OF) && dev->of_node ?
 		of_fwnode_handle(dev->of_node) : dev->fwnode;
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, fn);
-	}
-#else
-	return IS_ENABLED(CONFIG_OF) && dev->of_node ?
-		of_fwnode_handle(dev->of_node) : dev->fwnode;
-#endif
+	return __unsafe_forge_single(struct fwnode_handle *, fn);
 }
 EXPORT_SYMBOL_GPL(__dev_fwnode);
 
-const struct fwnode_handle *__dev_fwnode_const(const struct device *dev)
+__unsafe const struct fwnode_handle *__dev_fwnode_const(const struct device *dev)
 {
-#ifdef __SAFE_C__
 	const struct fwnode_handle *__safec_nullable fn;
 
 	fn = IS_ENABLED(CONFIG_OF) && dev->of_node ?
 		of_fwnode_handle(dev->of_node) : dev->fwnode;
-	__unsafe {
-		return __unsafe_forge_single(const struct fwnode_handle *, fn);
-	}
-#else
-	return IS_ENABLED(CONFIG_OF) && dev->of_node ?
-		of_fwnode_handle(dev->of_node) : dev->fwnode;
-#endif
+	return __unsafe_forge_single(const struct fwnode_handle *, fn);
 }
 EXPORT_SYMBOL_GPL(__dev_fwnode_const);
 
@@ -80,8 +66,8 @@ EXPORT_SYMBOL_GPL(device_property_present);
  *
  * Return: true if property @propname is present. Otherwise, returns false.
  */
-bool fwnode_property_present(const struct fwnode_handle *fwnode,
-			     const char *propname)
+__unsafe bool fwnode_property_present(const struct fwnode_handle *fwnode,
+				      const char *propname)
 {
 	const struct fwnode_handle *__safec_nullable sec;
 	bool ret;
@@ -124,8 +110,8 @@ EXPORT_SYMBOL_GPL(device_property_read_bool);
  *
  * Return: if property @propname is true or false in the firmware node description.
  */
-bool fwnode_property_read_bool(const struct fwnode_handle *fwnode,
-			     const char *propname)
+__unsafe bool fwnode_property_read_bool(const struct fwnode_handle *fwnode,
+					const char *propname)
 {
 	const struct fwnode_handle *__safec_nullable sec;
 	bool ret;
@@ -282,7 +268,7 @@ EXPORT_SYMBOL_GPL(device_property_read_u64_array);
  *	   %-ENXIO if no suitable firmware interface is present.
  */
 int device_property_read_string_array(const struct device *dev, const char *propname,
-				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
+				      const char *_Unchecked *__safec_nullable val,
 				      size_t nval)
 {
 	return fwnode_property_read_string_array(dev_fwnode(dev), propname, val, nval);
@@ -305,7 +291,7 @@ EXPORT_SYMBOL_GPL(device_property_read_string_array);
  *	   %-ENXIO if no suitable firmware interface is present.
  */
 int device_property_read_string(const struct device *dev, const char *propname,
-				const char **val)
+				const char *_Unchecked *val)
 {
 	return fwnode_property_read_string(dev_fwnode(dev), propname, val);
 }
@@ -333,11 +319,11 @@ int device_property_match_string(const struct device *dev, const char *propname,
 }
 EXPORT_SYMBOL_GPL(device_property_match_string);
 
-static int fwnode_property_read_int_array(const struct fwnode_handle *fwnode,
-					  const char *propname,
-					  unsigned int elem_size,
-					  void *__safec_nullable val,
-					  size_t nval)
+__unsafe static int fwnode_property_read_int_array(const struct fwnode_handle *fwnode,
+						   const char *propname,
+						   unsigned int elem_size,
+						   void *__safec_nullable val,
+						   size_t nval)
 {
 	const struct fwnode_handle *__safec_nullable sec;
 	int ret;
@@ -345,23 +331,19 @@ static int fwnode_property_read_int_array(const struct fwnode_handle *fwnode,
 	if (!fwnode || IS_ERR(fwnode))
 		return -EINVAL;
 
-	__unsafe {
-		ret = fwnode_call_int_op(fwnode, property_read_int_array, propname,
-					 elem_size, __unsafe_forge_single(void *, val),
-					 nval);
-	}
+	ret = fwnode_call_int_op(fwnode, property_read_int_array, propname,
+				 elem_size, __unsafe_forge_single(void *, val),
+				 nval);
 	if (ret != -EINVAL)
 		return ret;
 
 	sec = fwnode->secondary;
 	if (!sec)
 		return -EINVAL;
-	__unsafe {
-		return fwnode_call_int_op(sec, property_read_int_array, propname,
-					  elem_size,
-					  __unsafe_forge_single(void *, val),
-					  nval);
-	}
+	return fwnode_call_int_op(sec, property_read_int_array, propname,
+				  elem_size,
+				  __unsafe_forge_single(void *, val),
+				  nval);
 }
 
 /**
@@ -509,10 +491,10 @@ EXPORT_SYMBOL_GPL(fwnode_property_read_u64_array);
  *	   %-EOVERFLOW if the size of the property is not as expected,
  *	   %-ENXIO if no suitable firmware interface is present.
  */
-int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
-				      const char *propname,
-				      const char **__safec_nullable __safec_counted_by_or_null(nval) val,
-				      size_t nval)
+__unsafe int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
+					       const char *propname,
+					       const char *_Unchecked *__safec_nullable val,
+					       size_t nval)
 {
 	const struct fwnode_handle *__safec_nullable sec;
 	int ret;
@@ -520,21 +502,17 @@ int fwnode_property_read_string_array(const struct fwnode_handle *fwnode,
 	if (!fwnode || IS_ERR(fwnode))
 		return -EINVAL;
 
-	__unsafe {
-		ret = fwnode_call_int_op(fwnode, property_read_string_array, propname,
-					 __unsafe_forge_single(const char **, val), nval);
-	}
+	ret = fwnode_call_int_op(fwnode, property_read_string_array, propname,
+				 __unsafe_forge_single(const char **, val), nval);
 	if (ret != -EINVAL)
 		return ret;
 
 	sec = fwnode->secondary;
 	if (!sec)
 		return -EINVAL;
-	__unsafe {
-		return fwnode_call_int_op(sec, property_read_string_array, propname,
-					  __unsafe_forge_single(const char **, val),
-					  nval);
-	}
+	return fwnode_call_int_op(sec, property_read_string_array, propname,
+				  __unsafe_forge_single(const char **, val),
+				  nval);
 }
 EXPORT_SYMBOL_GPL(fwnode_property_read_string_array);
 
@@ -554,7 +532,7 @@ EXPORT_SYMBOL_GPL(fwnode_property_read_string_array);
  *	   %-ENXIO if no suitable firmware interface is present.
  */
 int fwnode_property_read_string(const struct fwnode_handle *fwnode,
-				const char *propname, const char **val)
+				const char *propname, const char *_Unchecked *val)
 {
 	int ret = fwnode_property_read_string_array(fwnode, propname, val, 1);
 
@@ -577,10 +555,11 @@ EXPORT_SYMBOL_GPL(fwnode_property_read_string);
  *	   %-EPROTO if the property is not an array of strings,
  *	   %-ENXIO if no suitable firmware interface is present.
  */
-int fwnode_property_match_string(const struct fwnode_handle *fwnode,
+__unsafe int fwnode_property_match_string(const struct fwnode_handle *fwnode,
 	const char *propname, const char *string)
 {
 	int nval, ret;
+	const char *_Unchecked *values;
 
 	nval = fwnode_property_string_array_count(fwnode, propname);
 	if (nval < 0)
@@ -589,15 +568,18 @@ int fwnode_property_match_string(const struct fwnode_handle *fwnode,
 	if (nval == 0)
 		return -ENODATA;
 
-	const char **values __free(kfree) = kzalloc_objs(*values, nval);
+	values = kzalloc_objs(*values, nval);
 	if (!values)
 		return -ENOMEM;
 
 	ret = fwnode_property_read_string_array(fwnode, propname, values, nval);
-	if (ret < 0)
+	if (ret < 0) {
+		kfree(values);
 		return ret;
+	}
 
 	ret = match_string(values, nval, string);
+	kfree(values);
 	if (ret < 0)
 		return -ENODATA;
 
@@ -622,22 +604,20 @@ EXPORT_SYMBOL_GPL(fwnode_property_match_string);
  *	   %-EPROTO or %-EILSEQ if the property is not a string,
  *	   %-ENXIO if no suitable firmware interface is present.
  */
-int fwnode_property_match_property_string(const struct fwnode_handle *fwnode,
-	const char *propname, const char * const *array, size_t n)
+__unsafe int fwnode_property_match_property_string(const struct fwnode_handle *fwnode,
+	const char *propname, const char *_Unchecked const *array, size_t n)
 {
-	const char *__null_terminated string;
+	const char *_Unchecked __null_terminated string;
 	int ret;
 
 	ret = fwnode_property_read_string(fwnode, propname, &string);
 	if (ret)
 		return ret;
 
-	__unsafe {
-		ret = match_string(
-			__unsafe_forge_bidi_indexable(const char *_Unchecked const *,
-						      array, n * sizeof(*array)),
-			n, string);
-	}
+	ret = match_string(
+		__unsafe_forge_bidi_indexable(const char *_Unchecked const *,
+					      array, n * sizeof(*array)),
+		n, string);
 	if (ret < 0)
 		ret = -ENOENT;
 
@@ -670,10 +650,10 @@ EXPORT_SYMBOL_GPL(fwnode_property_match_property_string);
  *	    %-ENOTCONN when the remote firmware node exists but has not been
  *		       registered yet
  */
-int fwnode_property_get_reference_args(const struct fwnode_handle *fwnode,
-				       const char *prop, const char *nargs_prop,
-				       unsigned int nargs, unsigned int index,
-				       struct fwnode_reference_args *args)
+__unsafe int fwnode_property_get_reference_args(const struct fwnode_handle *fwnode,
+						 const char *prop, const char *nargs_prop,
+						 unsigned int nargs, unsigned int index,
+						 struct fwnode_reference_args *args)
 {
 	const struct fwnode_handle *__safec_nullable sec;
 	int ret;
@@ -709,22 +689,20 @@ EXPORT_SYMBOL_GPL(fwnode_property_get_reference_args);
  * Return: a pointer to the reference fwnode, when found. Otherwise,
  * returns an error pointer.
  */
-struct fwnode_handle *fwnode_find_reference(const struct fwnode_handle *fwnode,
-					    const char *name,
-					    unsigned int index)
+__unsafe struct fwnode_handle *fwnode_find_reference(const struct fwnode_handle *fwnode,
+						     const char *name,
+						     unsigned int index)
 {
 	struct fwnode_reference_args args;
 	int ret;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		ret = fwnode_property_get_reference_args(fwnode, name, NULL, 0,
-							 index, &args);
-		if (ret)
-			return __unsafe_forge_single(struct fwnode_handle *,
-						     ERR_PTR(ret));
-		return args.fwnode;
-	}
+	ret = fwnode_property_get_reference_args(fwnode, name, NULL, 0,
+						 index, &args);
+	if (ret)
+		return __unsafe_forge_single(struct fwnode_handle *,
+					     ERR_PTR(ret));
+	return args.fwnode;
 #else
 	ret = fwnode_property_get_reference_args(fwnode, name, NULL, 0, index,
 						 &args);
@@ -739,12 +717,10 @@ EXPORT_SYMBOL_GPL(fwnode_find_reference);
  *
  * Return: a pointer to the node name, or %NULL.
  */
-const char *fwnode_get_name(const struct fwnode_handle *fwnode)
+__unsafe const char *fwnode_get_name(const struct fwnode_handle *fwnode)
 {
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *,
-						      fwnode_call_ptr_op(fwnode, get_name));
-	}
+	return __unsafe_forge_null_terminated(const char *,
+					      fwnode_call_ptr_op(fwnode, get_name));
 }
 EXPORT_SYMBOL_GPL(fwnode_get_name);
 
@@ -755,12 +731,10 @@ EXPORT_SYMBOL_GPL(fwnode_get_name);
  * Return: the prefix of a node, intended to be printed right before the node.
  * The prefix works also as a separator between the nodes.
  */
-const char *fwnode_get_name_prefix(const struct fwnode_handle *fwnode)
+__unsafe const char *fwnode_get_name_prefix(const struct fwnode_handle *fwnode)
 {
-	__unsafe {
-		return __unsafe_forge_null_terminated(const char *,
-						      fwnode_call_ptr_op(fwnode, get_name_prefix));
-	}
+	return __unsafe_forge_null_terminated(const char *,
+					      fwnode_call_ptr_op(fwnode, get_name_prefix));
 }
 
 /**
@@ -776,7 +750,7 @@ const char *fwnode_get_name_prefix(const struct fwnode_handle *fwnode)
  * Return: true if the node name matches with the name provided in the @name
  * argument, false otherwise.
  */
-bool fwnode_name_eq(const struct fwnode_handle *fwnode, const char *name)
+__unsafe bool fwnode_name_eq(const struct fwnode_handle *fwnode, const char *name)
 {
 	const char *__null_terminated __safec_nullable node_name;
 	ptrdiff_t len;
@@ -786,10 +760,8 @@ bool fwnode_name_eq(const struct fwnode_handle *fwnode, const char *name)
 		return false;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		len = (ptrdiff_t)((unsigned long)strchrnul(node_name, '@') -
-				  (unsigned long)node_name);
-	}
+	len = (ptrdiff_t)((unsigned long)strchrnul(node_name, '@') -
+			  (unsigned long)node_name);
 #else
 	len = strchrnul(node_name, '@') - node_name;
 #endif
@@ -808,12 +780,10 @@ EXPORT_SYMBOL_GPL(fwnode_name_eq);
  * Return: parent firmware node of the given node if possible or %NULL if no
  * parent was available.
  */
-struct fwnode_handle *fwnode_get_parent(const struct fwnode_handle *fwnode)
+__unsafe struct fwnode_handle *fwnode_get_parent(const struct fwnode_handle *fwnode)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *,
-					     fwnode_call_ptr_op(fwnode, get_parent));
-	}
+	return __unsafe_forge_single(struct fwnode_handle *,
+				     fwnode_call_ptr_op(fwnode, get_parent));
 }
 EXPORT_SYMBOL_GPL(fwnode_get_parent);
 
@@ -832,7 +802,7 @@ EXPORT_SYMBOL_GPL(fwnode_get_parent);
  * Return: parent firmware node of the given node if possible or %NULL if no
  * parent was available.
  */
-struct fwnode_handle *fwnode_get_next_parent(struct fwnode_handle *fwnode)
+__unsafe struct fwnode_handle *fwnode_get_next_parent(struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *parent = fwnode_get_parent(fwnode);
 
@@ -848,7 +818,7 @@ EXPORT_SYMBOL_GPL(fwnode_get_next_parent);
  *
  * Return: the number of parents a node has.
  */
-unsigned int fwnode_count_parents(const struct fwnode_handle *fwnode)
+__unsafe unsigned int fwnode_count_parents(const struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *parent;
 	unsigned int count = 0;
@@ -872,8 +842,8 @@ EXPORT_SYMBOL_GPL(fwnode_count_parents);
  * @depth, %NULL is returned. If @depth is 0, the functionality is equivalent to
  * fwnode_handle_get(). For @depth == 1, it is fwnode_get_parent() and so on.
  */
-struct fwnode_handle *fwnode_get_nth_parent(struct fwnode_handle *fwnode,
-					    unsigned int depth)
+__unsafe struct fwnode_handle *fwnode_get_nth_parent(struct fwnode_handle *fwnode,
+						       unsigned int depth)
 {
 	struct fwnode_handle *parent;
 
@@ -885,9 +855,7 @@ struct fwnode_handle *fwnode_get_nth_parent(struct fwnode_handle *fwnode,
 			return parent;
 	}
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, 0);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, 0);
 #else
 	return NULL;
 #endif
@@ -903,13 +871,13 @@ EXPORT_SYMBOL_GPL(fwnode_get_nth_parent);
  * fwnode pointer. Note that this function also puts a reference to @child
  * unconditionally.
  */
-struct fwnode_handle *__safec_nullable
+__unsafe struct fwnode_handle *__safec_nullable
 fwnode_get_next_child_node(const struct fwnode_handle *fwnode,
 			   struct fwnode_handle *__safec_nullable child)
 {
 	const struct fwnode_handle *__safec_nullable parent;
 	const struct fwnode_handle *__safec_nullable sec;
-	struct fwnode_handle *__safec_nullable child_parent __free(fwnode_handle) = NULL;
+	struct fwnode_handle *__safec_nullable child_parent = NULL;
 	struct fwnode_handle *__safec_nullable next;
 
 	/*
@@ -923,19 +891,25 @@ fwnode_get_next_child_node(const struct fwnode_handle *fwnode,
 	} else {
 		parent = fwnode;
 	}
-	if (!parent || IS_ERR(parent))
+	if (!parent || IS_ERR(parent)) {
+		if (!IS_ERR_OR_NULL(child_parent))
+			fwnode_handle_put(child_parent);
 		return NULL;
+	}
 
 	/* Try to find a child in primary fwnode */
-	__unsafe {
-		next = fwnode_call_ptr_op(parent, get_next_child_node,
-					  __unsafe_forge_single(struct fwnode_handle *, child));
-	}
-	if (next)
+	next = fwnode_call_ptr_op(parent, get_next_child_node,
+				  __unsafe_forge_single(struct fwnode_handle *, child));
+	if (next) {
+		if (!IS_ERR_OR_NULL(child_parent))
+			fwnode_handle_put(child_parent);
 		return next;
+	}
 
 	/* When no more children in primary, continue with secondary */
 	sec = parent->secondary;
+	if (!IS_ERR_OR_NULL(child_parent))
+		fwnode_handle_put(child_parent);
 	if (!sec)
 		return NULL;
 	return fwnode_get_next_child_node(sec, NULL);
@@ -951,7 +925,7 @@ EXPORT_SYMBOL_GPL(fwnode_get_next_child_node);
  * fwnode pointer. Note that this function also puts a reference to @child
  * unconditionally.
  */
-struct fwnode_handle *__safec_nullable
+__unsafe struct fwnode_handle *__safec_nullable
 fwnode_get_next_available_child_node(const struct fwnode_handle *fwnode,
 				     struct fwnode_handle *__safec_nullable child)
 {
@@ -995,16 +969,14 @@ EXPORT_SYMBOL_GPL(device_get_next_child_node);
  * The caller is responsible for calling fwnode_handle_put() on the returned
  * fwnode pointer.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_get_named_child_node(const struct fwnode_handle *fwnode,
 			    const char *childname)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *,
-					     fwnode_call_ptr_op(fwnode,
-								get_named_child_node,
-								childname));
-	}
+	return __unsafe_forge_single(struct fwnode_handle *,
+				     fwnode_call_ptr_op(fwnode,
+							get_named_child_node,
+							childname));
 }
 EXPORT_SYMBOL_GPL(fwnode_get_named_child_node);
 
@@ -1032,15 +1004,13 @@ EXPORT_SYMBOL_GPL(device_get_named_child_node);
  *
  * Return: the fwnode handle.
  */
-struct fwnode_handle *fwnode_handle_get(struct fwnode_handle *fwnode)
+__unsafe struct fwnode_handle *fwnode_handle_get(struct fwnode_handle *fwnode)
 {
 	if (!fwnode_has_op(fwnode, get))
 		return fwnode;
 
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *,
-					     fwnode_call_ptr_op(fwnode, get));
-	}
+	return __unsafe_forge_single(struct fwnode_handle *,
+				     fwnode_call_ptr_op(fwnode, get));
 }
 EXPORT_SYMBOL_GPL(fwnode_handle_get);
 
@@ -1053,7 +1023,7 @@ EXPORT_SYMBOL_GPL(fwnode_handle_get);
  * For fwnode node types that don't implement the .device_is_available()
  * operation, this function returns true.
  */
-bool fwnode_device_is_available(const struct fwnode_handle *fwnode)
+__unsafe bool fwnode_device_is_available(const struct fwnode_handle *fwnode)
 {
 	if (IS_ERR_OR_NULL(fwnode))
 		return false;
@@ -1071,7 +1041,7 @@ EXPORT_SYMBOL_GPL(fwnode_device_is_available);
  *
  * Return: the number of child nodes for a given firmware node.
  */
-unsigned int fwnode_get_child_node_count(const struct fwnode_handle *fwnode)
+__unsafe unsigned int fwnode_get_child_node_count(const struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *child;
 	unsigned int count = 0;
@@ -1097,8 +1067,8 @@ EXPORT_SYMBOL_GPL(fwnode_get_child_node_count);
  *
  * Return: the number of child nodes with a matching name for a given device.
  */
-unsigned int fwnode_get_named_child_node_count(const struct fwnode_handle *fwnode,
-					       const char *name)
+__unsafe unsigned int fwnode_get_named_child_node_count(const struct fwnode_handle *fwnode,
+							const char *name)
 {
 	struct fwnode_handle *child;
 	unsigned int count = 0;
@@ -1110,13 +1080,13 @@ unsigned int fwnode_get_named_child_node_count(const struct fwnode_handle *fwnod
 }
 EXPORT_SYMBOL_GPL(fwnode_get_named_child_node_count);
 
-bool device_dma_supported(const struct device *dev)
+__unsafe bool device_dma_supported(const struct device *dev)
 {
 	return fwnode_call_bool_op(dev_fwnode(dev), device_dma_supported);
 }
 EXPORT_SYMBOL_GPL(device_dma_supported);
 
-enum dev_dma_attr device_get_dma_attr(const struct device *dev)
+__unsafe enum dev_dma_attr device_get_dma_attr(const struct device *dev)
 {
 	if (!fwnode_has_op(dev_fwnode(dev), device_get_dma_attr))
 		return DEV_DMA_NOT_SUPPORTED;
@@ -1133,9 +1103,9 @@ EXPORT_SYMBOL_GPL(device_get_dma_attr);
  * 'phy-connection-type', and return its index in phy_modes table, or errno in
  * error case.
  */
-int fwnode_get_phy_mode(const struct fwnode_handle *fwnode)
+__unsafe int fwnode_get_phy_mode(const struct fwnode_handle *fwnode)
 {
-	const char *__null_terminated pm;
+	const char *_Unchecked __null_terminated pm = "";
 	int err, i;
 
 	err = fwnode_property_read_string(fwnode, "phy-mode", &pm);
@@ -1174,12 +1144,10 @@ EXPORT_SYMBOL_GPL(device_get_phy_mode);
  *
  * Return: a pointer to the mapped memory.
  */
-void __iomem *fwnode_iomap(struct fwnode_handle *fwnode, int index)
+__unsafe void __iomem *fwnode_iomap(struct fwnode_handle *fwnode, int index)
 {
-	__unsafe {
-		return __unsafe_forge_single(void __iomem *,
-					     fwnode_call_ptr_op(fwnode, iomap, index));
-	}
+	return __unsafe_forge_single(void __iomem *,
+				     fwnode_call_ptr_op(fwnode, iomap, index));
 }
 EXPORT_SYMBOL(fwnode_iomap);
 
@@ -1190,7 +1158,7 @@ EXPORT_SYMBOL(fwnode_iomap);
  *
  * Return: Linux IRQ number on success. Negative errno on failure.
  */
-int fwnode_irq_get(const struct fwnode_handle *fwnode, unsigned int index)
+__unsafe int fwnode_irq_get(const struct fwnode_handle *fwnode, unsigned int index)
 {
 	int ret;
 
@@ -1243,13 +1211,13 @@ EXPORT_SYMBOL(fwnode_irq_get_byname);
  * Return: an endpoint firmware node pointer or %NULL if no more endpoints
  * are available.
  */
-struct fwnode_handle *__safec_nullable
+__unsafe struct fwnode_handle *__safec_nullable
 fwnode_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 			       struct fwnode_handle *__safec_nullable prev)
 {
 	const struct fwnode_handle *__safec_nullable parent;
 	const struct fwnode_handle *__safec_nullable sec;
-	struct fwnode_handle *__safec_nullable port_parent __free(fwnode_handle) = NULL;
+	struct fwnode_handle *__safec_nullable port_parent = NULL;
 	struct fwnode_handle *__safec_nullable ep;
 
 	/*
@@ -1263,17 +1231,23 @@ fwnode_graph_get_next_endpoint(const struct fwnode_handle *fwnode,
 	} else {
 		parent = fwnode;
 	}
-	if (!parent || IS_ERR(parent))
+	if (!parent || IS_ERR(parent)) {
+		if (!IS_ERR_OR_NULL(port_parent))
+			fwnode_handle_put(port_parent);
 		return NULL;
-
-	__unsafe {
-		ep = fwnode_call_ptr_op(parent, graph_get_next_endpoint,
-					__unsafe_forge_single(struct fwnode_handle *, prev));
 	}
-	if (ep)
+
+	ep = fwnode_call_ptr_op(parent, graph_get_next_endpoint,
+				__unsafe_forge_single(struct fwnode_handle *, prev));
+	if (ep) {
+		if (!IS_ERR_OR_NULL(port_parent))
+			fwnode_handle_put(port_parent);
 		return ep;
+	}
 
 	sec = parent->secondary;
+	if (!IS_ERR_OR_NULL(port_parent))
+		fwnode_handle_put(port_parent);
 	if (!sec)
 		return NULL;
 	return fwnode_graph_get_next_endpoint(sec, NULL);
@@ -1289,7 +1263,7 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_next_endpoint);
  *
  * Return: the firmware node of the device the @endpoint belongs to.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_graph_get_port_parent(const struct fwnode_handle *endpoint)
 {
 	struct fwnode_handle *port;
@@ -1300,9 +1274,7 @@ fwnode_graph_get_port_parent(const struct fwnode_handle *endpoint)
 
 	fwnode_handle_put(port);
 
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, parent);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, parent);
 }
 EXPORT_SYMBOL_GPL(fwnode_graph_get_port_parent);
 
@@ -1315,7 +1287,7 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_port_parent);
  * The caller is responsible for calling fwnode_handle_put() on the returned
  * fwnode pointer.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_graph_get_remote_port_parent(const struct fwnode_handle *fwnode)
 {
 	struct fwnode_handle *endpoint, *parent;
@@ -1338,7 +1310,7 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_remote_port_parent);
  * The caller is responsible for calling fwnode_handle_put() on the returned
  * fwnode pointer.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_graph_get_remote_port(const struct fwnode_handle *fwnode)
 {
 	return fwnode_get_next_parent(fwnode_graph_get_remote_endpoint(fwnode));
@@ -1354,14 +1326,12 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_remote_port);
  * The caller is responsible for calling fwnode_handle_put() on the returned
  * fwnode pointer.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_graph_get_remote_endpoint(const struct fwnode_handle *fwnode)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *,
-					     fwnode_call_ptr_op(fwnode,
-								graph_get_remote_endpoint));
-	}
+	return __unsafe_forge_single(struct fwnode_handle *,
+				     fwnode_call_ptr_op(fwnode,
+							graph_get_remote_endpoint));
 }
 EXPORT_SYMBOL_GPL(fwnode_graph_get_remote_endpoint);
 
@@ -1397,7 +1367,7 @@ static bool fwnode_graph_remote_available(struct fwnode_handle *ep)
  * Does not return endpoints that belong to disabled devices or endpoints that
  * are unconnected, unless FWNODE_GRAPH_DEVICE_DISABLED is passed in @flags.
  */
-struct fwnode_handle *
+__unsafe struct fwnode_handle *
 fwnode_graph_get_endpoint_by_id(const struct fwnode_handle *fwnode,
 				u32 port, u32 endpoint, unsigned long flags)
 {
@@ -1445,9 +1415,7 @@ fwnode_graph_get_endpoint_by_id(const struct fwnode_handle *fwnode,
 		best_ep_id = fwnode_ep.id;
 	}
 
-	__unsafe {
-		return __unsafe_forge_single(struct fwnode_handle *, best_ep);
-	}
+	return __unsafe_forge_single(struct fwnode_handle *, best_ep);
 }
 EXPORT_SYMBOL_GPL(fwnode_graph_get_endpoint_by_id);
 
@@ -1460,8 +1428,8 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_endpoint_by_id);
  * If FWNODE_GRAPH_DEVICE_DISABLED flag is specified, also unconnected endpoints
  * and endpoints connected to disabled devices are counted.
  */
-unsigned int fwnode_graph_get_endpoint_count(const struct fwnode_handle *fwnode,
-					     unsigned long flags)
+__unsafe unsigned int fwnode_graph_get_endpoint_count(const struct fwnode_handle *fwnode,
+						      unsigned long flags)
 {
 	struct fwnode_handle *ep;
 	unsigned int count = 0;
@@ -1485,8 +1453,8 @@ EXPORT_SYMBOL_GPL(fwnode_graph_get_endpoint_count);
  * information in @endpoint. The caller must hold a reference to
  * @fwnode.
  */
-int fwnode_graph_parse_endpoint(const struct fwnode_handle *fwnode,
-				struct fwnode_endpoint *endpoint)
+__unsafe int fwnode_graph_parse_endpoint(const struct fwnode_handle *fwnode,
+					 struct fwnode_endpoint *endpoint)
 {
 	memset(endpoint, 0, sizeof(*endpoint));
 
@@ -1494,20 +1462,18 @@ int fwnode_graph_parse_endpoint(const struct fwnode_handle *fwnode,
 }
 EXPORT_SYMBOL(fwnode_graph_parse_endpoint);
 
-const void *device_get_match_data(const struct device *dev)
+__unsafe const void *device_get_match_data(const struct device *dev)
 {
-	__unsafe {
-		return __unsafe_forge_single(const void *,
-					     fwnode_call_ptr_op(dev_fwnode(dev),
-								device_get_match_data, dev));
-	}
+	return __unsafe_forge_single(const void *,
+				     fwnode_call_ptr_op(dev_fwnode(dev),
+							device_get_match_data, dev));
 }
 EXPORT_SYMBOL_GPL(device_get_match_data);
 
-static unsigned int fwnode_graph_devcon_matches(const struct fwnode_handle *fwnode,
+__unsafe static unsigned int fwnode_graph_devcon_matches(const struct fwnode_handle *fwnode,
 						const char *con_id, void *data,
 						devcon_match_fn_t match,
-						void *__single *__bidi_indexable __safec_nullable matches,
+						void *__single _Unchecked *__bidi_indexable __safec_nullable matches,
 						unsigned int matches_len)
 {
 	struct fwnode_handle *node;
@@ -1538,10 +1504,10 @@ static unsigned int fwnode_graph_devcon_matches(const struct fwnode_handle *fwno
 	return count;
 }
 
-static unsigned int fwnode_devcon_matches(const struct fwnode_handle *fwnode,
+__unsafe static unsigned int fwnode_devcon_matches(const struct fwnode_handle *fwnode,
 					  const char *con_id, void *data,
 					  devcon_match_fn_t match,
-					  void *__single *__bidi_indexable __safec_nullable matches,
+					  void *__single _Unchecked *__bidi_indexable __safec_nullable matches,
 					  unsigned int matches_len)
 {
 	struct fwnode_handle *node;
@@ -1557,9 +1523,7 @@ static unsigned int fwnode_devcon_matches(const struct fwnode_handle *fwnode,
 		if (IS_ERR(node))
 			break;
 
-		__unsafe {
-			ret = match(node, NULL, data);
-		}
+		ret = match(node, NULL, data);
 		fwnode_handle_put(node);
 		if (ret) {
 			if (matches)
@@ -1582,36 +1546,32 @@ static unsigned int fwnode_devcon_matches(const struct fwnode_handle *fwnode,
  * device node. @match will be used to convert the connection description to
  * data the caller is expecting to be returned.
  */
-void *fwnode_connection_find_match(const struct fwnode_handle *fwnode,
-				   const char *con_id, void *data,
-				   devcon_match_fn_t match)
+__unsafe void *fwnode_connection_find_match(const struct fwnode_handle *fwnode,
+					    const char *con_id, void *data,
+					    devcon_match_fn_t match)
 {
 	unsigned int count;
 #ifdef __SAFE_C__
 	void *__single __safec_nullable ret = NULL;
 
 	if (!fwnode || !match)
-		__unsafe {
-			return __unsafe_forge_single(void *, 0);
-		}
+		return __unsafe_forge_single(void *, 0);
 
-	__unsafe {
-		count = fwnode_graph_devcon_matches(fwnode, con_id, data, match,
-						    __unsafe_forge_bidi_indexable(void *__single *,
-										  &ret,
-										  sizeof(ret)),
-						    1);
-		if (count)
-			return __unsafe_forge_single(void *, ret);
+	count = fwnode_graph_devcon_matches(fwnode, con_id, data, match,
+					    __unsafe_forge_bidi_indexable(void *__single *,
+									  &ret,
+									  sizeof(ret)),
+					    1);
+	if (count)
+		return __unsafe_forge_single(void *, ret);
 
-		count = fwnode_devcon_matches(fwnode, con_id, data, match,
-					      __unsafe_forge_bidi_indexable(void *__single *,
-									    &ret,
-									    sizeof(ret)),
-					      1);
-		return count ? __unsafe_forge_single(void *, ret) :
-			       __unsafe_forge_single(void *, 0);
-	}
+	count = fwnode_devcon_matches(fwnode, con_id, data, match,
+				      __unsafe_forge_bidi_indexable(void *__single *,
+								    &ret,
+								    sizeof(ret)),
+				      1);
+	return count ? __unsafe_forge_single(void *, ret) :
+		       __unsafe_forge_single(void *, 0);
 #else
 	void *ret;
 
@@ -1647,10 +1607,11 @@ EXPORT_SYMBOL_GPL(fwnode_connection_find_match);
  *
  * Return: Number of matches resolved, or negative errno.
  */
-int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
+__unsafe int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
 				   const char *con_id, void *data,
 				   devcon_match_fn_t match,
-				   void **matches, unsigned int matches_len)
+				   void *_Unchecked *matches,
+				   unsigned int matches_len)
 {
 	unsigned int count_graph;
 	unsigned int count_ref;
@@ -1660,15 +1621,12 @@ int fwnode_connection_find_matches(const struct fwnode_handle *fwnode,
 
 #ifdef __SAFE_C__
 	{
-		void *__single *__bidi_indexable __safec_nullable m_arr = NULL;
+		void *__single _Unchecked *__bidi_indexable __safec_nullable m_arr = NULL;
 
-		if (matches) {
-			__unsafe {
-				m_arr = __unsafe_forge_bidi_indexable(
-					void *__single *, matches,
-					(size_t)matches_len * sizeof(*matches));
-			}
-		}
+		if (matches)
+			m_arr = __unsafe_forge_bidi_indexable(
+				void *__single _Unchecked *, matches,
+				(size_t)matches_len * sizeof(*matches));
 
 		count_graph = fwnode_graph_devcon_matches(fwnode, con_id, data, match,
 							  m_arr, matches_len);

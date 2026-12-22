@@ -29,3 +29,5 @@ SAFEC_OWNERSHIP_matrix.o := y
 SAFEC_OWNERSHIP_proc.o := y
 SAFEC_OWNERSHIP_resend.o := y
 SAFEC_OWNERSHIP_spurious.o := y
+SAFEC_OWNERSHIP_chip.o := y
+SAFEC_OWNERSHIP_irqdomain.o := y

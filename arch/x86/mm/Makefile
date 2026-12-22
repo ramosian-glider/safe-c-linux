@@ -69,3 +69,4 @@ SAFEC_OWNERSHIP_pgtable.o := y
 SAFEC_OWNERSHIP_physaddr.o := y
 SAFEC_OWNERSHIP_pkeys.o := y
 SAFEC_OWNERSHIP_tlb.o := y
+SAFEC_OWNERSHIP_init.o := y

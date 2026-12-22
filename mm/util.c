@@ -814,23 +814,22 @@ unsigned long vm_mmap_shadow_stack(unsigned long addr, unsigned long len,
  * @size: element size.
  * @flags: the type of memory to allocate (see kmalloc).
  */
-void *__vmalloc_array_noprof(size_t n, size_t size, gfp_t flags)
+__unsafe static __always_inline void *__safec_nullable __alloc_size(1, 2)
+__util_vmalloc_array(size_t n, size_t size, gfp_t flags)
 {
 	size_t bytes;
+	void *__single __safec_nullable p;
 
 	if (unlikely(check_mul_overflow(n, size, &bytes)))
 		return NULL;
-#ifdef __SAFE_C__
-	{
-		void *__single __safec_nullable p = __vmalloc_noprof(bytes, flags);
 
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *, p, p ? bytes : 0);
-		}
-	}
-#else
-	return __vmalloc_noprof(bytes, flags);
-#endif
+	p = __vmalloc_noprof(bytes, flags);
+	return __util_bidi(void *, p, p ? bytes : 0);
+}
+
+__unsafe void *__vmalloc_array_noprof(size_t n, size_t size, gfp_t flags)
+{
+	return __util_vmalloc_array(n, size, flags);
 }
 EXPORT_SYMBOL(__vmalloc_array_noprof);
 
@@ -839,9 +838,9 @@ EXPORT_SYMBOL(__vmalloc_array_noprof);
  * @n: number of elements.
  * @size: element size.
  */
-void *vmalloc_array_noprof(size_t n, size_t size)
+__unsafe void *vmalloc_array_noprof(size_t n, size_t size)
 {
-	return __vmalloc_array_noprof(n, size, GFP_KERNEL);
+	return __util_vmalloc_array(n, size, GFP_KERNEL);
 }
 EXPORT_SYMBOL(vmalloc_array_noprof);
 
@@ -851,9 +850,9 @@ EXPORT_SYMBOL(vmalloc_array_noprof);
  * @size: element size.
  * @flags: the type of memory to allocate (see kmalloc).
  */
-void *__vcalloc_noprof(size_t n, size_t size, gfp_t flags)
+__unsafe void *__vcalloc_noprof(size_t n, size_t size, gfp_t flags)
 {
-	return __vmalloc_array_noprof(n, size, flags | __GFP_ZERO);
+	return __util_vmalloc_array(n, size, flags | __GFP_ZERO);
 }
 EXPORT_SYMBOL(__vcalloc_noprof);
 
@@ -862,9 +861,9 @@ EXPORT_SYMBOL(__vcalloc_noprof);
  * @n: number of elements.
  * @size: element size.
  */
-void *vcalloc_noprof(size_t n, size_t size)
+__unsafe void *vcalloc_noprof(size_t n, size_t size)
 {
-	return __vmalloc_array_noprof(n, size, GFP_KERNEL | __GFP_ZERO);
+	return __util_vmalloc_array(n, size, GFP_KERNEL | __GFP_ZERO);
 }
 EXPORT_SYMBOL(vcalloc_noprof);
 

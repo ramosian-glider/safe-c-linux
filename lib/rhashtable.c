@@ -31,23 +31,24 @@
 #define HASH_DEFAULT_SIZE	64UL
 #define HASH_MIN_SIZE		4U
 
-union nested_table {
-	union nested_table __rcu *table;
-	struct rhash_lock_head __rcu *bucket;
+#ifdef __SAFE_C__
+struct safec_nested_entry {
+	unsigned long val;
 };
 
-#ifdef __SAFE_C__
-typedef union nested_table *__bidi_indexable __safec_nullable rht_ntbl_null_t;
-typedef union nested_table *__bidi_indexable rht_ntbl_t;
+typedef struct safec_nested_entry *__bidi_indexable __safec_nullable rht_ntbl_null_t;
+typedef struct safec_nested_entry *__bidi_indexable rht_ntbl_t;
 typedef struct bucket_table *__single __safec_nullable rht_btbl_null_t;
 typedef struct bucket_table *__single rht_btbl_t;
-typedef struct rhash_lock_head __rcu *__single *__bidi_indexable rht_buckets_t;
-typedef struct rhash_lock_head __rcu *__single *__single rht_bkt_ptr_t;
-typedef struct rhash_lock_head __rcu *__single *__single __safec_nullable rht_bkt_null_t;
 typedef struct rhash_head *__single rht_head_ptr_t;
 typedef struct rhash_head *__single __safec_nullable rht_head_null_t;
 typedef void *__single __safec_nullable rht_void_null_t;
 typedef const void *__single __safec_nullable rht_cvoid_null_t;
+
+struct rht_bkt_ref {
+	unsigned long addr;
+};
+typedef struct rht_bkt_ref rht_bkt_ref_t;
 
 static __always_inline rht_btbl_null_t rht_err_btbl(long err)
 {
@@ -78,102 +79,153 @@ rht_forge_ntbl_page(void *__single __safec_nullable p)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(
-			union nested_table *, p, PAGE_SIZE);
+			struct safec_nested_entry *, p, PAGE_SIZE);
 	}
 }
 
 static __always_inline rht_ntbl_null_t
-rht_nested_get_table(const union nested_table *nt)
+rht_nested_get_table(const struct safec_nested_entry *nt)
 {
 	__unsafe {
-		return rht_forge_ntbl_page(
-			rcu_dereference_protected(nt->table, 1));
+		struct safec_nested_entry *__rcu const *slot =
+			(struct safec_nested_entry *__rcu const *)&nt->val;
+		return rht_forge_ntbl_page(rcu_dereference_protected(*slot, 1));
 	}
 }
 
 static __always_inline rht_ntbl_null_t rht_nested_deref_table(
-	const union nested_table *nt, const struct bucket_table *tbl,
+	const struct safec_nested_entry *nt, const struct bucket_table *tbl,
 	unsigned int hash)
 {
 	__unsafe {
+		struct safec_nested_entry *__rcu const *slot =
+			(struct safec_nested_entry *__rcu const *)&nt->val;
 		return rht_forge_ntbl_page(
-			rht_dereference_bucket_rcu(nt->table, tbl, hash));
+			rht_dereference_bucket_rcu(*slot, tbl, hash));
 	}
 }
 
-static __always_inline union nested_table __rcu **
-rht_nested_table_slot(union nested_table *nt)
+static __always_inline void rht_nested_init_bucket(struct safec_nested_entry *nt)
 {
-	__unsafe {
-		return &nt->table;
-	}
+	nt->val = 0UL;
 }
 
-static __always_inline rht_bkt_ptr_t rht_nested_bucket(union nested_table *nt)
+static __always_inline unsigned long
+rht_tbl_slot_addr(const struct bucket_table *tbl, size_t idx)
 {
-	__unsafe {
-		return &nt->bucket;
-	}
+	return (unsigned long)tbl + offsetof(struct bucket_table, buckets) +
+	       idx * sizeof(struct rhash_lock_head *);
 }
 
-static __always_inline void rht_nested_init_bucket(union nested_table *nt)
+static __always_inline void rht_init_tbl_bucket(struct bucket_table *tbl,
+						size_t idx)
 {
 	__unsafe {
-		nt->bucket = __unsafe_forge_single(
-			struct rhash_lock_head __rcu *, 0UL);
-	}
-}
-
-static __always_inline union nested_table __rcu **
-rht_tbl_nested_prev(struct bucket_table *tbl)
-{
-	__unsafe {
-		return __unsafe_forge_single(union nested_table __rcu **,
-					     tbl->buckets);
-	}
-}
-
-static __always_inline rht_buckets_t
-rht_tbl_buckets(const struct bucket_table *tbl, size_t n)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			struct rhash_lock_head __rcu **,
-			((struct bucket_table *)tbl)->buckets,
-			n * sizeof(struct rhash_lock_head __rcu *));
-	}
-}
-
-static __always_inline rht_bkt_ptr_t
-rht_tbl_bucket_at(const struct bucket_table *tbl, unsigned int h)
-{
-	__unsafe {
-		return __unsafe_forge_single(
-			struct rhash_lock_head __rcu **,
-			(unsigned long)tbl +
-			offsetof(struct bucket_table, buckets) +
-			(unsigned long)h * sizeof(struct rhash_lock_head *));
-	}
-}
-
-static __always_inline void rht_init_tbl_bucket(rht_buckets_t bkts, size_t idx)
-{
-	__unsafe {
-		bkts[idx] = __unsafe_forge_single(
+		struct rhash_lock_head __rcu *__single *slot =
+			__unsafe_forge_single(
+				struct rhash_lock_head __rcu *__single *,
+				rht_tbl_slot_addr(tbl, idx));
+		*slot = __unsafe_forge_single(
 			struct rhash_lock_head __rcu *, 0UL);
 	}
 }
 
 static __always_inline rht_ntbl_null_t
-rht_cmpxchg_nested(union nested_table __rcu **prev, rht_ntbl_null_t ntbl)
+rht_cmpxchg_nested_slot(struct safec_nested_entry *__safec_nullable slot,
+			struct bucket_table *__safec_nullable tbl,
+			rht_ntbl_null_t ntbl)
 {
 	__unsafe {
-		if (cmpxchg((union nested_table **)prev, NULL, ntbl) == NULL)
-			return ntbl;
-		kfree(ntbl);
+		void *__rcu *prev = slot ? (void *__rcu *)&slot->val
+					 : __unsafe_forge_single(void *__rcu *,
+						rht_tbl_slot_addr(tbl, 0));
+
+		if (ntbl) {
+			if (cmpxchg((void **)prev, NULL, ntbl) == NULL)
+				return ntbl;
+			kfree(ntbl);
+		}
 		return rht_forge_ntbl_page(rcu_dereference(*prev));
 	}
 }
+
+static __always_inline rht_ntbl_null_t
+rht_deref_nested_slot(struct safec_nested_entry *__safec_nullable slot,
+		      struct bucket_table *__safec_nullable tbl)
+{
+	__unsafe {
+		void *__rcu *prev = slot ? (void *__rcu *)&slot->val
+					 : __unsafe_forge_single(void *__rcu *,
+						rht_tbl_slot_addr(tbl, 0));
+		return rht_forge_ntbl_page(rcu_dereference(*prev));
+	}
+}
+
+static __always_inline int
+rht_bucket_is_locked(const struct bucket_table *tbl, unsigned int hash)
+{
+	__unsafe {
+		return bit_spin_is_locked(0,
+			__unsafe_forge_single(unsigned long *,
+					      rht_tbl_slot_addr(tbl, hash)));
+	}
+}
+
+static __always_inline unsigned long
+rht_lock_nested_hash(const struct bucket_table *tbl, unsigned int hash,
+		     unsigned int subclass)
+{
+	__unsafe {
+		return rht_lock_nested(tbl,
+			__unsafe_forge_single(struct rhash_lock_head __rcu **,
+					      rht_tbl_slot_addr(tbl, hash)),
+			subclass);
+	}
+}
+
+static __always_inline struct rhash_head *
+rht_ptr_hash(const struct bucket_table *tbl, unsigned int hash)
+{
+	__unsafe {
+		return rht_ptr(
+			__unsafe_forge_single(struct rhash_lock_head __rcu **,
+					      rht_tbl_slot_addr(tbl, hash)),
+			tbl, hash);
+	}
+}
+
+static __always_inline void
+rht_assign_unlock_hash(struct bucket_table *tbl, unsigned int hash,
+		       struct rhash_head *obj, unsigned long flags)
+{
+	__unsafe {
+		rht_assign_unlock(tbl,
+			__unsafe_forge_single(struct rhash_lock_head __rcu **,
+					      rht_tbl_slot_addr(tbl, hash)),
+			obj, flags);
+	}
+}
+
+static __always_inline struct rhash_head *
+rht_ptr_ref(rht_bkt_ref_t bref, const struct bucket_table *tbl,
+	    unsigned int hash)
+{
+	__unsafe {
+		return rht_ptr((struct rhash_lock_head __rcu **)bref.addr,
+			       tbl, hash);
+	}
+}
+
+static __always_inline void
+rht_assign_locked_ref(rht_bkt_ref_t bref, struct rhash_head *obj)
+{
+	__unsafe {
+		rht_assign_locked((struct rhash_lock_head __rcu **)bref.addr,
+				  obj);
+	}
+}
+
+#define rht_make_bkt_ref(b) ((rht_bkt_ref_t){ (unsigned long)(b) })
 
 static __always_inline int
 rht_cmpxchg_future(struct bucket_table *old_tbl, struct bucket_table *new_tbl)
@@ -197,14 +249,6 @@ static __always_inline void *rht_head_to_void(rht_head_null_t h)
 {
 	__unsafe {
 		return __unsafe_forge_single(void *, h);
-	}
-}
-
-static __always_inline rht_bkt_ptr_t rht_ret_bkt(rht_bkt_null_t b)
-{
-	__unsafe {
-		return __unsafe_forge_single(
-			struct rhash_lock_head __rcu **, b);
 	}
 }
 
@@ -235,13 +279,18 @@ static __always_inline rht_head_ptr_t rht_null_head(void)
 	}
 }
 #else
+union nested_table {
+	union nested_table __rcu *table;
+	struct rhash_lock_head __rcu *bucket;
+};
+
 typedef union nested_table *rht_ntbl_null_t;
 typedef union nested_table *rht_ntbl_t;
 typedef struct bucket_table *rht_btbl_null_t;
 typedef struct bucket_table *rht_btbl_t;
-typedef struct rhash_lock_head __rcu **rht_buckets_t;
 typedef struct rhash_lock_head __rcu **rht_bkt_ptr_t;
 typedef struct rhash_lock_head __rcu **rht_bkt_null_t;
+typedef struct rhash_lock_head __rcu **rht_bkt_ref_t;
 typedef struct rhash_head *rht_head_ptr_t;
 typedef struct rhash_head *rht_head_null_t;
 typedef void *rht_void_null_t;
@@ -257,15 +306,23 @@ typedef const void *rht_cvoid_null_t;
 #define rht_nested_bucket(nt) (&(nt)->bucket)
 #define rht_nested_init_bucket(nt) INIT_RHT_NULLS_HEAD((nt)->bucket)
 #define rht_tbl_nested_prev(tbl) ((union nested_table __rcu **)(tbl)->buckets)
-#define rht_tbl_buckets(tbl, n) ((tbl)->buckets)
-#define rht_tbl_bucket_at(tbl, h) (&(tbl)->buckets[h])
-#define rht_init_tbl_bucket(bkts, idx) INIT_RHT_NULLS_HEAD((bkts)[idx])
+#define rht_init_tbl_bucket(tbl, idx) INIT_RHT_NULLS_HEAD((tbl)->buckets[idx])
+#define rht_bucket_is_locked(tbl, hash) \
+	bit_spin_is_locked(0, (unsigned long *)&(tbl)->buckets[hash])
+#define rht_lock_nested_hash(tbl, hash, sub) \
+	rht_lock_nested((tbl), &(tbl)->buckets[hash], (sub))
+#define rht_ptr_hash(tbl, hash) \
+	rht_ptr(&(tbl)->buckets[hash], (tbl), (hash))
+#define rht_assign_unlock_hash(tbl, hash, obj, flags) \
+	rht_assign_unlock((tbl), &(tbl)->buckets[hash], (obj), (flags))
+#define rht_ptr_ref(bref, tbl, hash) rht_ptr((bref), (tbl), (hash))
+#define rht_assign_locked_ref(bref, obj) rht_assign_locked((bref), (obj))
+#define rht_make_bkt_ref(b) (b)
 #define rht_cmpxchg_future(old_tbl, new_tbl) \
 	(cmpxchg((struct bucket_table **)&(old_tbl)->future_tbl, NULL, \
 		 (new_tbl)) != NULL ? -EEXIST : 0)
 #define rht_ret_void(p) (p)
 #define rht_head_to_void(h) ((void *)(h))
-#define rht_ret_bkt(b) (b)
 #define rht_clear_walker_tbl(w) ((w)->tbl = NULL)
 #define rht_iter_clear_p(iter) ((iter)->p = NULL)
 #define rht_clear_rhlist_next(list) RCU_INIT_POINTER((list)->next, NULL)
@@ -294,7 +351,7 @@ int lockdep_rht_bucket_is_held(const struct bucket_table *tbl, u32 hash)
 		return 1;
 	if (unlikely(tbl->nest))
 		return 1;
-	return bit_spin_is_locked(0, (unsigned long *)rht_tbl_bucket_at(tbl, hash));
+	return rht_bucket_is_locked(tbl, hash);
 }
 EXPORT_SYMBOL_GPL(lockdep_rht_bucket_is_held);
 #else
@@ -309,8 +366,12 @@ static inline rht_ntbl_null_t nested_table_top(
 	 */
 #ifdef __SAFE_C__
 	__unsafe {
+		struct rhash_lock_head __rcu *__single *slot =
+			__unsafe_forge_single(
+				struct rhash_lock_head __rcu *__single *,
+				rht_tbl_slot_addr(tbl, 0));
 		return rht_forge_ntbl_page(
-			(void *)rcu_dereference_protected(*rht_tbl_buckets(tbl, 1), 1));
+			(void *)rcu_dereference_protected(*slot, 1));
 	}
 #else
 	return (void *)rcu_dereference_protected(tbl->buckets[0], 1);
@@ -375,6 +436,32 @@ static void bucket_table_free_rcu(struct rcu_head *head)
 	bucket_table_free(container_of(head, struct bucket_table, rcu));
 }
 
+#ifdef __SAFE_C__
+static rht_ntbl_null_t nested_table_alloc(struct rhashtable *ht,
+					  rht_ntbl_null_t slot,
+					  struct bucket_table *__safec_nullable tbl,
+					  bool leaf)
+{
+	rht_ntbl_null_t ntbl;
+	int i;
+
+	ntbl = rht_deref_nested_slot(slot, tbl);
+	if (ntbl)
+		return ntbl;
+
+	__unsafe {
+		ntbl = rht_forge_ntbl_page(alloc_hooks_tag(ht->alloc_tag,
+			kmalloc_noprof(PAGE_SIZE, GFP_ATOMIC|__GFP_ZERO)));
+	}
+
+	if (ntbl && leaf) {
+		for (i = 0; i < PAGE_SIZE / sizeof(ntbl[0]); i++)
+			rht_nested_init_bucket(&ntbl[i]);
+	}
+
+	return rht_cmpxchg_nested_slot(slot, tbl, ntbl);
+}
+#else
 static rht_ntbl_null_t nested_table_alloc(struct rhashtable *ht,
 					  union nested_table __rcu **prev,
 					  bool leaf)
@@ -382,39 +469,25 @@ static rht_ntbl_null_t nested_table_alloc(struct rhashtable *ht,
 	rht_ntbl_null_t ntbl;
 	int i;
 
-#ifdef __SAFE_C__
-	__unsafe { ntbl = rht_forge_ntbl_page(rcu_dereference(*prev)); }
-#else
 	ntbl = rcu_dereference(*prev);
-#endif
 	if (ntbl)
 		return ntbl;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ntbl = rht_forge_ntbl_page(alloc_hooks_tag(ht->alloc_tag,
-			kmalloc_noprof(PAGE_SIZE, GFP_ATOMIC|__GFP_ZERO)));
-	}
-#else
 	ntbl = alloc_hooks_tag(ht->alloc_tag,
 			kmalloc_noprof(PAGE_SIZE, GFP_ATOMIC|__GFP_ZERO));
-#endif
 
 	if (ntbl && leaf) {
 		for (i = 0; i < PAGE_SIZE / sizeof(ntbl[0]); i++)
 			rht_nested_init_bucket(&ntbl[i]);
 	}
 
-#ifdef __SAFE_C__
-	return rht_cmpxchg_nested(prev, ntbl);
-#else
 	if (cmpxchg((union nested_table **)prev, NULL, ntbl) == NULL)
 		return ntbl;
 	/* Raced with another thread. */
 	kfree(ntbl);
 	return rcu_dereference(*prev);
-#endif
 }
+#endif
 
 static rht_btbl_null_t nested_bucket_table_alloc(struct rhashtable *ht,
 						 size_t nbuckets,
@@ -437,7 +510,11 @@ static rht_btbl_null_t nested_bucket_table_alloc(struct rhashtable *ht,
 	if (!tbl)
 		return NULL;
 
+#ifdef __SAFE_C__
+	if (!nested_table_alloc(ht, NULL, tbl, false)) {
+#else
 	if (!nested_table_alloc(ht, rht_tbl_nested_prev(tbl), false)) {
+#endif
 		kfree(tbl);
 		return NULL;
 	}
@@ -452,7 +529,6 @@ static rht_btbl_null_t bucket_table_alloc(struct rhashtable *ht,
 					  gfp_t gfp)
 {
 	rht_btbl_null_t tbl = NULL;
-	rht_buckets_t buckets;
 	size_t size;
 	int i;
 
@@ -493,9 +569,8 @@ static rht_btbl_null_t bucket_table_alloc(struct rhashtable *ht,
 
 	tbl->hash_rnd = get_random_u32();
 
-	buckets = rht_tbl_buckets(tbl, nbuckets);
 	for (i = 0; i < nbuckets; i++)
-		rht_init_tbl_bucket(buckets, i);
+		rht_init_tbl_bucket(tbl, i);
 
 	return tbl;
 }
@@ -524,7 +599,7 @@ static struct bucket_table *rhashtable_last_table(struct rhashtable *ht,
 }
 
 static int rhashtable_rehash_one(struct rhashtable *ht,
-				 struct rhash_lock_head __rcu **bkt,
+				 rht_bkt_ref_t bref,
 				 unsigned int old_hash)
 {
 	struct bucket_table *old_tbl = rht_dereference(ht->tbl, ht);
@@ -540,7 +615,7 @@ static int rhashtable_rehash_one(struct rhashtable *ht,
 
 	err = -ENOENT;
 
-	rht_for_each_from(entry, rht_ptr(bkt, old_tbl, old_hash),
+	rht_for_each_from(entry, rht_ptr_ref(bref, old_tbl, old_hash),
 			  old_tbl, old_hash) {
 		err = 0;
 		next = rht_dereference_bucket(entry->next, old_tbl, old_hash);
@@ -556,20 +631,19 @@ static int rhashtable_rehash_one(struct rhashtable *ht,
 
 	new_hash = head_hashfn(ht, new_tbl, entry);
 
-	flags = rht_lock_nested(new_tbl, rht_tbl_bucket_at(new_tbl, new_hash),
-				SINGLE_DEPTH_NESTING);
+	flags = rht_lock_nested_hash(new_tbl, new_hash, SINGLE_DEPTH_NESTING);
 
-	head = rht_ptr(rht_tbl_bucket_at(new_tbl, new_hash), new_tbl, new_hash);
+	head = rht_ptr_hash(new_tbl, new_hash);
 
 	RCU_INIT_POINTER(entry->next, head);
 
-	rht_assign_unlock(new_tbl, rht_tbl_bucket_at(new_tbl, new_hash), entry, flags);
+	rht_assign_unlock_hash(new_tbl, new_hash, entry, flags);
 
 	if (pprev)
 		rcu_assign_pointer(*pprev, next);
 	else
 		/* Need to preserved the bit lock. */
-		rht_assign_locked(bkt, next);
+		rht_assign_locked_ref(bref, next);
 
 out:
 	return err;
@@ -580,14 +654,16 @@ static int rhashtable_rehash_chain(struct rhashtable *ht,
 {
 	struct bucket_table *old_tbl = rht_dereference(ht->tbl, ht);
 	struct rhash_lock_head __rcu **bkt = rht_bucket_var(old_tbl, old_hash);
+	rht_bkt_ref_t bref;
 	unsigned long flags;
 	int err;
 
 	if (!bkt)
 		return 0;
 	flags = rht_lock(old_tbl, bkt);
+	__unsafe { bref = rht_make_bkt_ref(bkt); }
 
-	while (!(err = rhashtable_rehash_one(ht, bkt, old_hash)))
+	while (!(err = rhashtable_rehash_one(ht, bref, old_hash)))
 		;
 
 	if (err == -ENOENT)
@@ -827,7 +903,7 @@ fail:
 }
 
 static void *__safec_nullable rhashtable_lookup_one(struct rhashtable *ht,
-				   struct rhash_lock_head __rcu **bkt,
+				   rht_bkt_ref_t bref,
 				   struct bucket_table *tbl, unsigned int hash,
 				   const void *__safec_nullable key,
 				   struct rhash_head *obj)
@@ -841,7 +917,7 @@ static void *__safec_nullable rhashtable_lookup_one(struct rhashtable *ht,
 	int elasticity;
 
 	elasticity = RHT_ELASTICITY;
-	rht_for_each_from(head, rht_ptr(bkt, tbl, hash), tbl, hash) {
+	rht_for_each_from(head, rht_ptr_ref(bref, tbl, hash), tbl, hash) {
 		struct rhlist_head *list;
 		struct rhlist_head *plist;
 
@@ -867,7 +943,7 @@ static void *__safec_nullable rhashtable_lookup_one(struct rhashtable *ht,
 			rcu_assign_pointer(*pprev, obj);
 		else
 			/* Need to preserve the bit lock */
-			rht_assign_locked(bkt, obj);
+			rht_assign_locked_ref(bref, obj);
 
 		return NULL;
 	}
@@ -879,7 +955,7 @@ static void *__safec_nullable rhashtable_lookup_one(struct rhashtable *ht,
 }
 
 static rht_btbl_null_t rhashtable_insert_one(
-	struct rhashtable *ht, struct rhash_lock_head __rcu **bkt,
+	struct rhashtable *ht, rht_bkt_ref_t bref,
 	struct bucket_table *tbl, unsigned int hash, struct rhash_head *obj,
 	rht_void_null_t data)
 {
@@ -906,7 +982,7 @@ static rht_btbl_null_t rhashtable_insert_one(
 	    !ht->p.insecure_elasticity)
 		return rht_err_btbl(-EAGAIN);
 
-	head = rht_ptr(bkt, tbl, hash);
+	head = rht_ptr_ref(bref, tbl, hash);
 
 	RCU_INIT_POINTER(obj->next, head);
 	if (ht->rhlist) {
@@ -919,7 +995,7 @@ static rht_btbl_null_t rhashtable_insert_one(
 	/* bkt is always the head of the list, so it holds
 	 * the lock, which we need to preserve
 	 */
-	rht_assign_locked(bkt, obj);
+	rht_assign_locked_ref(bref, obj);
 
 	return NULL;
 }
@@ -930,7 +1006,12 @@ static rht_void_null_t rhashtable_try_insert(struct rhashtable *ht,
 {
 	rht_btbl_null_t new_tbl;
 	struct bucket_table *tbl;
+#ifdef __SAFE_C__
+	struct rhash_lock_head __rcu **bkt;
+#else
 	rht_bkt_null_t bkt;
+#endif
+	rht_bkt_ref_t bref;
 	unsigned long flags;
 	unsigned int hash;
 	rht_void_null_t data;
@@ -958,9 +1039,10 @@ static rht_void_null_t rhashtable_try_insert(struct rhashtable *ht,
 			bool inserted;
 
 			flags = rht_lock(tbl, bkt);
-			data = rhashtable_lookup_one(ht, bkt, tbl,
+			__unsafe { bref = rht_make_bkt_ref(bkt); }
+			data = rhashtable_lookup_one(ht, bref, tbl,
 						     hash, key, obj);
-			new_tbl = rhashtable_insert_one(ht, bkt, tbl,
+			new_tbl = rhashtable_insert_one(ht, bref, tbl,
 							hash, obj, data);
 			inserted = data && !new_tbl;
 			if (inserted)
@@ -1702,6 +1784,91 @@ void rhashtable_destroy(struct rhashtable *ht)
 }
 EXPORT_SYMBOL_GPL(rhashtable_destroy);
 
+#ifdef __SAFE_C__
+static rht_ntbl_null_t rht_bucket_nested_opt_slot(
+	const struct bucket_table *tbl, unsigned int hash)
+{
+	const unsigned int shift = PAGE_SHIFT - ilog2(sizeof(void *));
+	unsigned int index = hash & ((1 << tbl->nest) - 1);
+	unsigned int size = tbl->size >> tbl->nest;
+	unsigned int subhash = hash;
+	rht_ntbl_null_t ntbl;
+
+	ntbl = nested_table_top(tbl);
+	if (!ntbl)
+		return NULL;
+	ntbl = rht_nested_deref_table(&ntbl[index], tbl, hash);
+	subhash >>= tbl->nest;
+
+	while (ntbl && size > (1 << shift)) {
+		index = subhash & ((1 << shift) - 1);
+		ntbl = rht_nested_deref_table(&ntbl[index], tbl, hash);
+		size >>= shift;
+		subhash >>= shift;
+	}
+
+	if (!ntbl)
+		return NULL;
+
+	return &ntbl[subhash];
+}
+
+struct rhash_lock_head __rcu **__rht_bucket_nested(
+	const struct bucket_table *tbl, unsigned int hash)
+{
+	rht_ntbl_null_t s = rht_bucket_nested_opt_slot(tbl, hash);
+
+	__unsafe {
+		return __unsafe_forge_single(struct rhash_lock_head __rcu **,
+					     s ? &s->val : NULL);
+	}
+}
+EXPORT_SYMBOL_GPL(__rht_bucket_nested);
+
+struct rhash_lock_head __rcu **rht_bucket_nested(
+	const struct bucket_table *tbl, unsigned int hash)
+{
+	static struct rhash_lock_head __rcu *const __safec_nullable rhnull = NULL;
+	rht_ntbl_null_t s = rht_bucket_nested_opt_slot(tbl, hash);
+
+	__unsafe {
+		return __unsafe_forge_single(struct rhash_lock_head __rcu **,
+					     s ? (void *)&s->val : (void *)&rhnull);
+	}
+}
+EXPORT_SYMBOL_GPL(rht_bucket_nested);
+
+struct rhash_lock_head __rcu **rht_bucket_nested_insert(
+	struct rhashtable *ht, struct bucket_table *tbl, unsigned int hash)
+{
+	const unsigned int shift = PAGE_SHIFT - ilog2(sizeof(void *));
+	unsigned int index = hash & ((1 << tbl->nest) - 1);
+	unsigned int size = tbl->size >> tbl->nest;
+	rht_ntbl_null_t ntbl;
+
+	ntbl = nested_table_top(tbl);
+	if (!ntbl)
+		__unsafe { return __unsafe_forge_single(struct rhash_lock_head __rcu **, NULL); }
+	hash >>= tbl->nest;
+	ntbl = nested_table_alloc(ht, &ntbl[index], NULL, size <= (1 << shift));
+
+	while (ntbl && size > (1 << shift)) {
+		index = hash & ((1 << shift) - 1);
+		size >>= shift;
+		hash >>= shift;
+		ntbl = nested_table_alloc(ht, &ntbl[index], NULL,
+					  size <= (1 << shift));
+	}
+
+	if (!ntbl)
+		__unsafe { return __unsafe_forge_single(struct rhash_lock_head __rcu **, NULL); }
+
+	__unsafe {
+		return __unsafe_forge_single(struct rhash_lock_head __rcu **,
+					     &ntbl[hash].val);
+	}
+}
+#else
 static rht_bkt_null_t rht_bucket_nested_opt(
 	const struct bucket_table *tbl, unsigned int hash)
 {
@@ -1733,7 +1900,7 @@ static rht_bkt_null_t rht_bucket_nested_opt(
 struct rhash_lock_head __rcu **__rht_bucket_nested(
 	const struct bucket_table *tbl, unsigned int hash)
 {
-	return rht_ret_bkt(rht_bucket_nested_opt(tbl, hash));
+	return rht_bucket_nested_opt(tbl, hash);
 }
 EXPORT_SYMBOL_GPL(__rht_bucket_nested);
 
@@ -1745,10 +1912,7 @@ struct rhash_lock_head __rcu **rht_bucket_nested(
 
 	if (b)
 		return b;
-	__unsafe {
-		return __unsafe_forge_single(struct rhash_lock_head __rcu **,
-					     &rhnull);
-	}
+	return (struct rhash_lock_head __rcu **)&rhnull;
 }
 EXPORT_SYMBOL_GPL(rht_bucket_nested);
 
@@ -1762,7 +1926,7 @@ struct rhash_lock_head __rcu **rht_bucket_nested_insert(
 
 	ntbl = nested_table_top(tbl);
 	if (!ntbl)
-		return rht_ret_bkt(NULL);
+		return NULL;
 	hash >>= tbl->nest;
 	ntbl = nested_table_alloc(ht, rht_nested_table_slot(&ntbl[index]),
 				  size <= (1 << shift));
@@ -1776,8 +1940,9 @@ struct rhash_lock_head __rcu **rht_bucket_nested_insert(
 	}
 
 	if (!ntbl)
-		return rht_ret_bkt(NULL);
+		return NULL;
 
 	return rht_nested_bucket(&ntbl[hash]);
 }
+#endif
 EXPORT_SYMBOL_GPL(rht_bucket_nested_insert);

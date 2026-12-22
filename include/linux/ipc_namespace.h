@@ -53,7 +53,7 @@ struct ipc_namespace {
 	struct notifier_block ipcns_nb;
 
 	/* The kern_mount of the mqueuefs sb.  We take a ref on it */
-	struct vfsmount	*mq_mnt;
+	struct vfsmount	*_Unchecked mq_mnt;
 
 	/* # queues in this ns, protected by mq_lock */
 	unsigned int    mq_queues_count;
@@ -66,22 +66,22 @@ struct ipc_namespace {
 	unsigned int    mq_msgsize_default;
 
 	struct ctl_table_set	mq_set;
-	struct ctl_table_header	*mq_sysctls;
+	struct ctl_table_header	*_Unchecked mq_sysctls;
 
 	struct ctl_table_set	ipc_set;
-	struct ctl_table_header	*ipc_sysctls;
+	struct ctl_table_header	*_Unchecked ipc_sysctls;
 
 	/* user_ns which owns the ipc ns */
-	struct user_namespace *user_ns;
-	struct ucounts *ucounts;
+	struct user_namespace *_Unchecked user_ns;
+	struct ucounts *_Unchecked ucounts;
 
 	struct llist_node mnt_llist;
 
 	struct ns_common ns;
 } __randomize_layout;
 
-extern struct ipc_namespace init_ipc_ns;
-extern spinlock_t mq_lock;
+__unsafe extern struct ipc_namespace init_ipc_ns;
+__unsafe extern spinlock_t mq_lock;
 
 #ifdef CONFIG_SYSVIPC
 extern void shm_destroy_orphaned(struct ipc_namespace *ns);
@@ -157,14 +157,11 @@ static inline struct ipc_namespace *get_ipc_ns_not_zero(struct ipc_namespace *ns
 extern void put_ipc_ns(struct ipc_namespace *ns);
 #else
 #if defined(CONFIG_POSIX_MQUEUE) || defined(CONFIG_SYSVIPC)
-static inline struct ipc_namespace *copy_ipcs(u64 flags,
+__unsafe static inline struct ipc_namespace *copy_ipcs(u64 flags,
 	struct user_namespace *user_ns, struct ipc_namespace *ns)
 {
-	if (flags & CLONE_NEWIPC) {
-		__unsafe {
-			return __unsafe_forge_single(struct ipc_namespace *, ERR_PTR(-EINVAL));
-		}
-	}
+	if (flags & CLONE_NEWIPC)
+		return ERR_PTR(-EINVAL);
 
 	return ns;
 }
@@ -183,15 +180,11 @@ static inline void put_ipc_ns(struct ipc_namespace *ns)
 {
 }
 #else
-static inline struct ipc_namespace *__safec_nullable copy_ipcs(u64 flags,
+__unsafe static inline struct ipc_namespace *__safec_nullable copy_ipcs(u64 flags,
 	struct user_namespace *user_ns, struct ipc_namespace *__safec_nullable ns)
 {
-	if (flags & CLONE_NEWIPC) {
-		__unsafe {
-			return __unsafe_forge_single(struct ipc_namespace *__safec_nullable,
-						     ERR_PTR(-EINVAL));
-		}
-	}
+	if (flags & CLONE_NEWIPC)
+		return ERR_PTR(-EINVAL);
 
 	return ns;
 }

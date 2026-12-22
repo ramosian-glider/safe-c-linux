@@ -18,9 +18,10 @@
  *
  * Warning: callback may be executed more then once.
  */
-bool mc146818_avoid_UIP(void (*callback)(unsigned char seconds, void *param),
+bool mc146818_avoid_UIP(void (*__safec_nullable callback)(unsigned char seconds,
+							    void *__safec_nullable param),
 			int timeout,
-			void *param)
+			void *__safec_nullable param)
 {
 	int i;
 	unsigned long flags;
@@ -93,12 +94,12 @@ EXPORT_SYMBOL_GPL(mc146818_avoid_UIP);
  */
 bool mc146818_does_rtc_work(void)
 {
-	__unsafe { return mc146818_avoid_UIP(NULL, 1000, NULL); }
+	return mc146818_avoid_UIP(NULL, 1000, NULL);
 }
 EXPORT_SYMBOL_GPL(mc146818_does_rtc_work);
 
 struct mc146818_get_time_callback_param {
-	struct rtc_time *time;
+	struct rtc_time *_Unchecked time;
 	unsigned char ctrl;
 #ifdef CONFIG_ACPI
 	unsigned char century;
@@ -108,14 +109,39 @@ struct mc146818_get_time_callback_param {
 #endif
 };
 
-static void mc146818_get_time_callback(unsigned char seconds, void *param_in)
+#ifdef __SAFE_C__
+__unsafe static inline struct mc146818_get_time_callback_param *__safec_nullable
+mc146818_param_from_void(void *__safec_nullable param)
+{
+	return param;
+}
+
+__unsafe static inline void *__safec_nullable
+mc146818_param_to_void(struct mc146818_get_time_callback_param *p)
+{
+	return p;
+}
+
+__unsafe static inline void mc146818_read_rtc_time(struct rtc_time *_Unchecked t,
+						   unsigned char seconds)
+{
+	t->tm_sec = seconds;
+	t->tm_min = CMOS_READ(RTC_MINUTES);
+	t->tm_hour = CMOS_READ(RTC_HOURS);
+	t->tm_mday = CMOS_READ(RTC_DAY_OF_MONTH);
+	t->tm_mon = CMOS_READ(RTC_MONTH);
+	t->tm_year = CMOS_READ(RTC_YEAR);
+}
+#endif
+
+static void mc146818_get_time_callback(unsigned char seconds, void *__safec_nullable param_in)
 {
 #ifdef __SAFE_C__
-	struct mc146818_get_time_callback_param *__single p;
+	struct mc146818_get_time_callback_param *__safec_nullable p;
 
-	__unsafe {
-		p = param_in;
-	}
+	p = mc146818_param_from_void(param_in);
+	if (!p)
+		return;
 #else
 	struct mc146818_get_time_callback_param *p = param_in;
 #endif
@@ -126,12 +152,16 @@ static void mc146818_get_time_callback(unsigned char seconds, void *param_in)
 	 * RTC has RTC_DAY_OF_WEEK, we ignore it, as it is only updated
 	 * by the RTC when initially set to a non-zero value.
 	 */
+#ifdef __SAFE_C__
+	mc146818_read_rtc_time(p->time, seconds);
+#else
 	p->time->tm_sec = seconds;
 	p->time->tm_min = CMOS_READ(RTC_MINUTES);
 	p->time->tm_hour = CMOS_READ(RTC_HOURS);
 	p->time->tm_mday = CMOS_READ(RTC_DAY_OF_MONTH);
 	p->time->tm_mon = CMOS_READ(RTC_MONTH);
 	p->time->tm_year = CMOS_READ(RTC_YEAR);
+#endif
 #ifdef CONFIG_MACH_DECSTATION
 	p->real_year = CMOS_READ(RTC_DEC_YEAR);
 #endif
@@ -161,15 +191,16 @@ static void mc146818_get_time_callback(unsigned char seconds, void *param_in)
  */
 int mc146818_get_time(struct rtc_time *time, int timeout)
 {
-	struct mc146818_get_time_callback_param p = {
-		.time = time
-	};
-
+	struct mc146818_get_time_callback_param p = {};
 	bool ready;
 
-	__unsafe {
-		ready = mc146818_avoid_UIP(mc146818_get_time_callback, timeout, &p);
-	}
+	p.time = time;
+#ifdef __SAFE_C__
+	ready = mc146818_avoid_UIP(mc146818_get_time_callback, timeout,
+				   mc146818_param_to_void(&p));
+#else
+	ready = mc146818_avoid_UIP(mc146818_get_time_callback, timeout, &p);
+#endif
 	if (!ready) {
 		memset(time, 0, sizeof(*time));
 		return -ETIMEDOUT;

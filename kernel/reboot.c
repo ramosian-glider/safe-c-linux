@@ -27,7 +27,16 @@
  */
 
 __unsafe static int C_A_D = 1;
+#ifdef __SAFE_C__
+struct safec_cad_pid_box {
+	struct pid __rcu *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_cad_pid_box __safec_cad_pid_box;
+__asm__(".globl cad_pid\n\t.set cad_pid, __safec_cad_pid_box");
+#define cad_pid (__safec_cad_pid_box.ptr)
+#else
 struct pid __rcu *__safec_nullable cad_pid;
+#endif
 
 #if defined(CONFIG_ARM)
 #define DEFAULT_REBOOT_MODE		= REBOOT_HARD
@@ -55,12 +64,12 @@ int reboot_force;
 struct sys_off_handler {
 	struct notifier_block nb;
 	int (*sys_off_cb)(struct sys_off_data *data);
-	void *__safec_nullable cb_data;
+	void *_Unchecked __safec_nullable cb_data;
 	enum sys_off_mode mode;
 	bool blocking;
-	struct blocking_notifier_head *__safec_nullable blocking_list;
-	struct atomic_notifier_head *__safec_nullable atomic_list;
-	struct device *__safec_nullable dev;
+	struct blocking_notifier_head *_Unchecked __safec_nullable blocking_list;
+	struct atomic_notifier_head *_Unchecked __safec_nullable atomic_list;
+	struct device *_Unchecked __safec_nullable dev;
 };
 
 /*
@@ -149,42 +158,37 @@ int unregister_reboot_notifier(struct notifier_block *nb)
 }
 EXPORT_SYMBOL(unregister_reboot_notifier);
 
-static void devm_unregister_reboot_notifier(struct device *dev, void *res)
+__unsafe static void devm_unregister_reboot_notifier(struct device *dev, void *res)
 {
 #ifdef __SAFE_C__
-	struct notifier_block *__single *__single r;
+	struct notifier_block *__single *__single r = res;
 
-	__unsafe {
-		r = res;
-	}
 	WARN_ON(unregister_reboot_notifier(*r));
 #else
 	WARN_ON(unregister_reboot_notifier(*(struct notifier_block **)res));
 #endif
 }
 
-int devm_register_reboot_notifier(struct device *dev, struct notifier_block *nb)
+__unsafe int devm_register_reboot_notifier(struct device *dev, struct notifier_block *nb)
 {
-	struct notifier_block *__single *__single __safec_nullable rcnb;
+#ifdef __SAFE_C__
+	struct notifier_block *__single *__single rcnb;
+#else
+	struct notifier_block **rcnb;
+#endif
 	int ret;
 
-	__unsafe {
-		rcnb = devres_alloc(devm_unregister_reboot_notifier,
-				    sizeof(*rcnb), GFP_KERNEL);
-	}
+	rcnb = devres_alloc(devm_unregister_reboot_notifier,
+			    sizeof(*rcnb), GFP_KERNEL);
 	if (!rcnb)
 		return -ENOMEM;
 
 	ret = register_reboot_notifier(nb);
 	if (!ret) {
 		*rcnb = nb;
-		__unsafe {
-			devres_add(dev, rcnb);
-		}
+		devres_add(dev, rcnb);
 	} else {
-		__unsafe {
-			devres_free(rcnb);
-		}
+		devres_free(rcnb);
 	}
 
 	return ret;
@@ -275,6 +279,15 @@ void do_kernel_restart(char *cmd)
 	atomic_notifier_call_chain(&restart_handler_list, reboot_mode, cmd);
 }
 
+__unsafe static __always_inline void __reboot_pin_current_cpu(int cpu)
+{
+	/* Prevent races with other tasks migrating this task */
+	current->flags |= PF_NO_SETAFFINITY;
+
+	/* Make certain I only run on the appropriate processor */
+	set_cpus_allowed_ptr(current, cpumask_of(cpu));
+}
+
 void migrate_to_reboot_cpu(void)
 {
 	/* The boot cpu is always logical cpu 0 */
@@ -286,11 +299,7 @@ void migrate_to_reboot_cpu(void)
 	if (!cpu_online(cpu))
 		cpu = cpumask_first(cpu_online_mask);
 
-	/* Prevent races with other tasks migrating this task */
-	current->flags |= PF_NO_SETAFFINITY;
-
-	/* Make certain I only run on the appropriate processor */
-	set_cpus_allowed_ptr(current, cpumask_of(cpu));
+	__reboot_pin_current_cpu(cpu);
 }
 
 /*
@@ -312,6 +321,12 @@ static void do_kernel_restart_prepare(void)
  *	Shutdown everything and perform a clean reboot.
  *	This is not safe to call in interrupt context.
  */
+__unsafe static inline const char *__null_terminated
+__reboot_nt(const void *_Noescape s)
+{
+	return __unsafe_forge_null_terminated(const char *, s);
+}
+
 void kernel_restart(char *cmd)
 {
 	kernel_restart_prepare(cmd);
@@ -320,18 +335,9 @@ void kernel_restart(char *cmd)
 	syscore_shutdown();
 	if (!cmd)
 		pr_emerg("Restarting system\n");
-	else {
-#ifdef __SAFE_C__
-		const char *__null_terminated s;
-
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, cmd);
-		}
-		pr_emerg("Restarting system with command '%s'\n", s);
-#else
-		pr_emerg("Restarting system with command '%s'\n", cmd);
-#endif
-	}
+	else
+		pr_emerg("Restarting system with command '%s'\n",
+			 __reboot_nt(cmd));
 	kmsg_dump(KMSG_DUMP_SHUTDOWN);
 	machine_restart(cmd);
 }
@@ -376,11 +382,25 @@ __unsafe static BLOCKING_NOTIFIER_HEAD(power_off_prep_handler_list);
  */
 __unsafe static ATOMIC_NOTIFIER_HEAD(power_off_handler_list);
 
-static inline struct sys_off_handler *sys_off_err(long err)
+__unsafe static inline struct sys_off_handler *sys_off_err(long err)
 {
-	__unsafe {
-		return ERR_PTR(err);
-	}
+	return ERR_PTR(err);
+}
+
+__unsafe static inline bool sys_off_is_err(const struct sys_off_handler *h)
+{
+	return IS_ERR(h);
+}
+
+__unsafe static inline int sys_off_ptr_err(const struct sys_off_handler *h)
+{
+	return PTR_ERR(h);
+}
+
+__unsafe static inline struct sys_off_handler *
+to_sys_off_handler(struct notifier_block *nb)
+{
+	return container_of(nb, struct sys_off_handler, nb);
 }
 
 static int sys_off_notify(struct notifier_block *nb,
@@ -389,24 +409,18 @@ static int sys_off_notify(struct notifier_block *nb,
 	struct sys_off_handler *handler;
 	struct sys_off_data data = {};
 
-	handler = container_of(nb, struct sys_off_handler, nb);
+	handler = to_sys_off_handler(nb);
 	data.cb_data = handler->cb_data;
 	data.mode = mode;
-#ifdef __SAFE_C__
-	__unsafe {
-		data.cmd = cmd ? __unsafe_forge_null_terminated(const char *, cmd) : NULL;
-	}
-#else
-	data.cmd = cmd;
-#endif
+	data.cmd = cmd ? __reboot_nt(cmd) : NULL;
 	data.dev = handler->dev;
 
 	return handler->sys_off_cb(&data);
 }
 
-static struct sys_off_handler platform_sys_off_handler;
+__unsafe static struct sys_off_handler platform_sys_off_handler;
 
-static struct sys_off_handler *alloc_sys_off_handler(int priority)
+__unsafe static struct sys_off_handler *alloc_sys_off_handler(int priority)
 {
 	struct sys_off_handler *handler;
 	gfp_t flags;
@@ -433,7 +447,7 @@ static struct sys_off_handler *alloc_sys_off_handler(int priority)
 	return handler;
 }
 
-static void free_sys_off_handler(struct sys_off_handler *handler)
+__unsafe static void free_sys_off_handler(struct sys_off_handler *handler)
 {
 	if (handler == &platform_sys_off_handler)
 		memset(handler, 0, sizeof(*handler));
@@ -462,7 +476,7 @@ static void free_sys_off_handler(struct sys_off_handler *handler)
  *	Returns a new instance of struct sys_off_handler on success, or
  *	an ERR_PTR()-encoded error code otherwise.
  */
-struct sys_off_handler *
+__unsafe struct sys_off_handler *
 register_sys_off_handler(enum sys_off_mode mode,
 			 int priority,
 			 int (*callback)(struct sys_off_data *data),
@@ -472,7 +486,7 @@ register_sys_off_handler(enum sys_off_mode mode,
 	int err;
 
 	handler = alloc_sys_off_handler(priority);
-	if (IS_ERR(handler))
+	if (sys_off_is_err(handler))
 		return handler;
 
 	switch (mode) {
@@ -544,19 +558,23 @@ void unregister_sys_off_handler(struct sys_off_handler *handler)
 {
 	int err;
 
-	if (!handler || IS_ERR(handler))
+	if (!handler || sys_off_is_err(handler))
 		return;
 
 	if (handler->blocking) {
 		if (!handler->blocking_list)
 			return;
-		err = blocking_notifier_chain_unregister(handler->blocking_list,
-							 &handler->nb);
+		__unsafe {
+			err = blocking_notifier_chain_unregister(
+				handler->blocking_list, &handler->nb);
+		}
 	} else {
 		if (!handler->atomic_list)
 			return;
-		err = atomic_notifier_chain_unregister(handler->atomic_list,
-						       &handler->nb);
+		__unsafe {
+			err = atomic_notifier_chain_unregister(
+				handler->atomic_list, &handler->nb);
+		}
 	}
 
 	/* sanity check, shall never happen */
@@ -566,17 +584,9 @@ void unregister_sys_off_handler(struct sys_off_handler *handler)
 }
 EXPORT_SYMBOL_GPL(unregister_sys_off_handler);
 
-static void devm_unregister_sys_off_handler(void *data)
+__unsafe static void devm_unregister_sys_off_handler(void *data)
 {
-#ifdef __SAFE_C__
-	struct sys_off_handler *__single handler;
-
-	__unsafe {
-		handler = data;
-	}
-#else
-	struct sys_off_handler *handler = data;
-#endif
+	struct sys_off_handler *__single handler = data;
 
 	unregister_sys_off_handler(handler);
 }
@@ -593,24 +603,22 @@ static void devm_unregister_sys_off_handler(void *data)
  *
  *	Returns zero on success, or error code on failure.
  */
-int devm_register_sys_off_handler(struct device *dev,
-				  enum sys_off_mode mode,
-				  int priority,
-				  int (*callback)(struct sys_off_data *data),
-				  void *cb_data)
+__unsafe int devm_register_sys_off_handler(struct device *dev,
+					   enum sys_off_mode mode,
+					   int priority,
+					   int (*callback)(struct sys_off_data *data),
+					   void *cb_data)
 {
 	struct sys_off_handler *handler;
 
 	handler = register_sys_off_handler(mode, priority, callback, cb_data);
-	if (IS_ERR(handler))
-		return PTR_ERR(handler);
+	if (sys_off_is_err(handler))
+		return sys_off_ptr_err(handler);
 	handler->dev = dev;
 
-	__unsafe {
-		return devm_add_action_or_reset(dev,
-						devm_unregister_sys_off_handler,
-						handler);
-	}
+	return devm_add_action_or_reset(dev,
+					devm_unregister_sys_off_handler,
+					handler);
 }
 EXPORT_SYMBOL_GPL(devm_register_sys_off_handler);
 
@@ -662,13 +670,11 @@ __unsafe static struct {
 	struct sys_off_handler *_Unchecked __safec_nullable handler;
 } platform_power_off_handler_box;
 
-static int platform_power_off_notify(struct sys_off_data *data)
+__unsafe static int platform_power_off_notify(struct sys_off_data *data)
 {
 	void (*__safec_nullable platform_power_power_off_cb)(void);
 
-	__unsafe {
-		platform_power_power_off_cb = data->cb_data;
-	}
+	platform_power_power_off_cb = data->cb_data;
 
 	if (platform_power_power_off_cb)
 		platform_power_power_off_cb();
@@ -687,25 +693,16 @@ static int platform_power_off_notify(struct sys_off_data *data)
  *
  *	Returns zero on success, or error code on failure.
  */
-int register_platform_power_off(void (*power_off)(void))
+__unsafe int register_platform_power_off(void (*power_off)(void))
 {
 	struct sys_off_handler *handler;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		handler = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
-						   SYS_OFF_PRIO_PLATFORM,
-						   platform_power_off_notify,
-						   (void *)power_off);
-	}
-#else
 	handler = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
 					   SYS_OFF_PRIO_PLATFORM,
 					   platform_power_off_notify,
-					   power_off);
-#endif
-	if (IS_ERR(handler))
-		return PTR_ERR(handler);
+					   (void *)power_off);
+	if (sys_off_is_err(handler))
+		return sys_off_ptr_err(handler);
 
 	platform_power_off_handler_box.handler = handler;
 
@@ -719,21 +716,12 @@ EXPORT_SYMBOL_GPL(register_platform_power_off);
  *
  *	Unregisters previously registered platform power-off callback.
  */
-void unregister_platform_power_off(void (*power_off)(void))
+__unsafe void unregister_platform_power_off(void (*power_off)(void))
 {
 	struct sys_off_handler *handler = platform_power_off_handler_box.handler;
 
 	if (handler) {
-		bool match;
-
-#ifdef __SAFE_C__
-		__unsafe {
-			match = handler->cb_data == (void *)power_off;
-		}
-#else
-		match = handler->cb_data == power_off;
-#endif
-		if (match) {
+		if (handler->cb_data == (void *)power_off) {
 			unregister_sys_off_handler(handler);
 			platform_power_off_handler_box.handler = NULL;
 		}
@@ -741,12 +729,10 @@ void unregister_platform_power_off(void (*power_off)(void))
 }
 EXPORT_SYMBOL_GPL(unregister_platform_power_off);
 
-static int legacy_pm_power_off(struct sys_off_data *data)
+__unsafe static int legacy_pm_power_off(struct sys_off_data *data)
 {
-	__unsafe {
-		if (pm_power_off)
-			pm_power_off();
-	}
+	if (pm_power_off)
+		pm_power_off();
 
 	return NOTIFY_DONE;
 }
@@ -754,6 +740,11 @@ static int legacy_pm_power_off(struct sys_off_data *data)
 static void do_kernel_power_off_prepare(void)
 {
 	blocking_notifier_call_chain(&power_off_prep_handler_list, 0, NULL);
+}
+
+__unsafe static inline bool __reboot_has_pm_power_off(void)
+{
+	return !!pm_power_off;
 }
 
 /**
@@ -775,12 +766,10 @@ void do_kernel_power_off(void)
 	 * TODO: Remove legacy handlers once all legacy PM users will be
 	 *       switched to the sys-off based APIs.
 	 */
-	__unsafe {
-		if (pm_power_off)
-			sys_off = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
-							   SYS_OFF_PRIO_DEFAULT,
-							   legacy_pm_power_off, NULL);
-	}
+	if (__reboot_has_pm_power_off())
+		sys_off = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
+						   SYS_OFF_PRIO_DEFAULT,
+						   legacy_pm_power_off, NULL);
 
 	atomic_notifier_call_chain(&power_off_handler_list, 0, NULL);
 
@@ -795,11 +784,8 @@ void do_kernel_power_off(void)
  */
 bool kernel_can_power_off(void)
 {
-	bool legacy_registered;
-
-	__unsafe { legacy_registered = !!pm_power_off; }
 	return !atomic_notifier_call_chain_is_empty(&power_off_handler_list) ||
-		legacy_registered;
+		__reboot_has_pm_power_off();
 }
 EXPORT_SYMBOL_GPL(kernel_can_power_off);
 
@@ -831,12 +817,10 @@ DEFINE_MUTEX(system_transition_mutex);
  *
  * reboot doesn't sync: do that yourself before calling this.
  */
-SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
-		void __user *, arg)
+__unsafe static __always_inline int
+__reboot_check_pid_ns(int magic1, int magic2, unsigned int cmd)
 {
 	struct pid_namespace *pid_ns = task_active_pid_ns(current);
-	char buffer[256];
-	int ret = 0;
 
 	/* We only trust the superuser with rebooting the system. */
 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))
@@ -855,7 +839,24 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 	 * pid_namespace, the command is handled by reboot_pid_ns() which will
 	 * call do_exit().
 	 */
-	ret = reboot_pid_ns(pid_ns, cmd);
+	return reboot_pid_ns(pid_ns, cmd);
+}
+
+__unsafe static __always_inline long
+__reboot_strncpy_user(char *dst, const void __user *arg, long count)
+{
+	return strncpy_from_user(dst,
+				 __unsafe_forge_null_terminated(const char __user *, arg),
+				 count);
+}
+
+SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+		void __user *, arg)
+{
+	char buffer[256];
+	int ret = 0;
+
+	ret = __reboot_check_pid_ns(magic1, magic2, cmd);
 	if (ret)
 		return ret;
 
@@ -891,11 +892,7 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 		break;
 
 	case LINUX_REBOOT_CMD_RESTART2:
-		__unsafe {
-			ret = strncpy_from_user(&buffer[0],
-				__unsafe_forge_null_terminated(const char __user *, arg),
-				sizeof(buffer) - 1);
-		}
+		ret = __reboot_strncpy_user(&buffer[0], arg, sizeof(buffer) - 1);
 		if (ret < 0) {
 			ret = -EFAULT;
 			break;
@@ -949,33 +946,22 @@ void ctrl_alt_del(void)
 __unsafe static char poweroff_cmd[POWEROFF_CMD_PATH_LEN] = "/sbin/poweroff";
 static const char reboot_cmd[] = "/sbin/reboot";
 
-static int run_cmd(const char *cmd)
+__unsafe static int run_cmd(const char *cmd)
 {
 	char **argv;
-#ifdef __SAFE_C__
-	char *__safec_nullable envp[3];
-	int ret;
-
-	__unsafe {
-		envp[0] = __unsafe_forge_single(char *, "HOME=/");
-		envp[1] = __unsafe_forge_single(char *,
-				"PATH=/sbin:/bin:/usr/sbin:/usr/bin");
-		envp[2] = NULL;
-	}
-#else
-	static char *envp[] = {
+	static char *_Unchecked const envp[] = {
 		"HOME=/",
 		"PATH=/sbin:/bin:/usr/sbin:/usr/bin",
 		NULL
 	};
 	int ret;
-#endif
+
 	argv = argv_split(GFP_KERNEL, cmd, NULL);
 	if (argv) {
-		__unsafe {
-			ret = call_usermodehelper(argv[0], argv, envp,
-						  UMH_WAIT_EXEC);
-		}
+		ret = call_usermodehelper(argv[0],
+					  (char *_Unchecked *)argv,
+					  (char *_Unchecked *)envp,
+					  UMH_WAIT_EXEC);
 		argv_free(argv);
 	} else {
 		ret = -ENOMEM;
@@ -999,23 +985,17 @@ static int __orderly_reboot(void)
 	return ret;
 }
 
+__unsafe static inline const char *_Static __null_terminated
+__reboot_poweroff_cmd(void)
+{
+	return __unsafe_forge_null_terminated(const char *, poweroff_cmd);
+}
+
 static int __orderly_poweroff(bool force)
 {
 	int ret;
 
-#ifdef __SAFE_C__
-	{
-		const char *__null_terminated cmd;
-
-		__unsafe {
-			cmd = __unsafe_forge_null_terminated(const char *,
-							     poweroff_cmd);
-		}
-		ret = run_cmd(cmd);
-	}
-#else
-	ret = run_cmd(poweroff_cmd);
-#endif
+	ret = run_cmd(__reboot_poweroff_cmd());
 
 	if (ret && force) {
 		pr_warn("Failed to start orderly shutdown: forcing the issue\n");
@@ -1075,7 +1055,7 @@ void orderly_reboot(void)
 }
 EXPORT_SYMBOL_GPL(orderly_reboot);
 
-static const char *hw_protection_action_str(enum hw_protection_action action)
+static const char *_Static hw_protection_action_str(enum hw_protection_action action)
 {
 	switch (action) {
 	case HWPROT_ACT_SHUTDOWN:
@@ -1205,23 +1185,14 @@ static bool hw_protection_action_parse(const char *str,
 
 static int __init hw_protection_setup(char *str)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-	hw_protection_action_parse(s, &hw_protection_action);
-#else
-	hw_protection_action_parse(str, &hw_protection_action);
-#endif
+	hw_protection_action_parse(__reboot_nt(str), &hw_protection_action);
 	return 1;
 }
 __setup("hw_protection=", hw_protection_setup);
 
 #ifdef CONFIG_SYSFS
-static ssize_t hw_protection_show(struct kobject *kobj,
-				  struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t hw_protection_show(struct kobject *kobj,
+					   struct kobj_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%s\n",
 			  hw_protection_action_str(hw_protection_action));
@@ -1252,22 +1223,30 @@ s, size_t n)
 	return s;
 }
 
+__unsafe static __always_inline unsigned long
+__reboot_strtoul(const char *s)
+{
+	return simple_strtoul(s, NULL, 0);
+}
+
+static void __init __reboot_set_mode(bool is_panic, enum reboot_mode val)
+{
+	if (is_panic)
+		panic_reboot_mode = val;
+	else
+		reboot_mode = val;
+}
+
 static int __init reboot_setup(char *str)
 {
-#ifdef __SAFE_C__
 	const char *__null_terminated s;
 
 	if (!str)
 		return 1;
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-#else
-	const char *s = str;
-#endif
+	s = __reboot_nt(str);
 
 	for (;;) {
-		enum reboot_mode *mode;
+		bool is_panic = false;
 
 		/*
 		 * Having anything passed on the command line via
@@ -1277,23 +1256,21 @@ static int __init reboot_setup(char *str)
 		reboot_default = 0;
 
 		if (!strncmp(s, "panic_", 6)) {
-			mode = &panic_reboot_mode;
+			is_panic = true;
 			s = reboot_str_advance(s, 6);
-		} else {
-			mode = &reboot_mode;
 		}
 
 		switch (*s) {
 		case 'w':
-			*mode = REBOOT_WARM;
+			__reboot_set_mode(is_panic, REBOOT_WARM);
 			break;
 
 		case 'c':
-			*mode = REBOOT_COLD;
+			__reboot_set_mode(is_panic, REBOOT_COLD);
 			break;
 
 		case 'h':
-			*mode = REBOOT_HARD;
+			__reboot_set_mode(is_panic, REBOOT_HARD);
 			break;
 
 		case 's':
@@ -1307,15 +1284,7 @@ static int __init reboot_setup(char *str)
 				s++;
 
 			if (isdigit(*s)) {
-#ifdef __SAFE_C__
-				int cpu;
-
-				__unsafe {
-					cpu = simple_strtoul(s, NULL, 0);
-				}
-#else
-				int cpu = simple_strtoul(s, NULL, 0);
-#endif
+				int cpu = __reboot_strtoul(s);
 
 				if (cpu >= num_possible_cpus()) {
 					pr_err("Ignoring the CPU number in reboot= option. "
@@ -1325,11 +1294,11 @@ static int __init reboot_setup(char *str)
 				}
 				reboot_cpu = cpu;
 			} else
-				*mode = REBOOT_SOFT;
+				__reboot_set_mode(is_panic, REBOOT_SOFT);
 			break;
 
 		case 'g':
-			*mode = REBOOT_GPIO;
+			__reboot_set_mode(is_panic, REBOOT_GPIO);
 			break;
 
 		case 'b':
@@ -1383,7 +1352,7 @@ __setup("reboot=", reboot_setup);
 #define BOOT_EFI_STR		"efi"
 #define BOOT_PCI_STR		"pci"
 
-static ssize_t mode_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t mode_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	const char *__null_terminated val;
 
@@ -1435,7 +1404,7 @@ static ssize_t mode_store(struct kobject *kobj, struct kobj_attribute *attr,
 __unsafe static struct kobj_attribute reboot_mode_attr = __ATTR_RW(mode);
 
 #ifdef CONFIG_X86
-static ssize_t force_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t force_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", reboot_force);
 }
@@ -1457,7 +1426,7 @@ static ssize_t force_store(struct kobject *kobj, struct kobj_attribute *attr,
 }
 __unsafe static struct kobj_attribute reboot_force_attr = __ATTR_RW(force);
 
-static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t type_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	const char *__null_terminated val;
 
@@ -1562,24 +1531,20 @@ static const struct {
 };
 
 #ifdef CONFIG_SYSCTL
-static int proc_do_cad_pid(const struct ctl_table *table, int write, void *buffer,
-			   size_t *lenp, loff_t *ppos)
+__unsafe static __always_inline pid_t __reboot_get_cad_pid_vnr(void)
 {
-	struct ctl_table tmp_table = *table;
-	struct pid *new_pid;
-	struct pid *old_pid;
 	pid_t tmp_pid;
-	int r;
 
 	rcu_read_lock();
 	tmp_pid = pid_vnr(rcu_dereference(cad_pid));
 	rcu_read_unlock();
+	return tmp_pid;
+}
 
-	tmp_table.data = &tmp_pid;
-
-	r = proc_dointvec(&tmp_table, write, buffer, lenp, ppos);
-	if (r || !write)
-		return r;
+__unsafe static int __reboot_set_cad_pid(pid_t tmp_pid)
+{
+	struct pid *__safec_nullable new_pid;
+	struct pid *__safec_nullable old_pid;
 
 	new_pid = find_get_pid(tmp_pid);
 	if (!new_pid)
@@ -1593,6 +1558,31 @@ static int proc_do_cad_pid(const struct ctl_table *table, int write, void *buffe
 	synchronize_rcu();
 	put_pid(old_pid);
 	return 0;
+}
+
+__unsafe static __always_inline void
+__reboot_init_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
+			void *data)
+{
+	*dst = *src;
+	dst->data = data;
+}
+
+static int proc_do_cad_pid(const struct ctl_table *table, int write, void *buffer,
+			   size_t *lenp, loff_t *ppos)
+{
+	struct ctl_table tmp_table;
+	pid_t tmp_pid;
+	int r;
+
+	tmp_pid = __reboot_get_cad_pid_vnr();
+	__reboot_init_ctl_table(&tmp_table, table, &tmp_pid);
+
+	r = proc_dointvec(&tmp_table, write, buffer, lenp, ppos);
+	if (r || !write)
+		return r;
+
+	return __reboot_set_cad_pid(tmp_pid);
 }
 
 static const struct ctl_table kern_reboot_table[] = {
@@ -1633,13 +1623,13 @@ __unsafe static inline void reboot_bind_attrs(void)
 	reboot_attr_group.attrs = (struct attribute **)reboot_attrs_box.attrs;
 }
 
-static int __init reboot_ksysfs_init(void)
+__unsafe static int __init reboot_ksysfs_init(void)
 {
 	struct kobject *reboot_kobj;
 	int ret;
 
 	reboot_bind_attrs();
-	__unsafe { reboot_kobj = kobject_create_and_add("reboot", kernel_kobj); }
+	reboot_kobj = kobject_create_and_add("reboot", kernel_kobj);
 	if (!reboot_kobj)
 		return -ENOMEM;
 
