@@ -105,6 +105,14 @@ static inline int l3mdev_master_ifindex_by_index(struct net *net, int ifindex)
 	return rc;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct net_device *
+__safec_l3mdev_unconst_dev(const struct net_device *dev)
+{
+	return __unsafe_forge_single(struct net_device *, (unsigned long)dev);
+}
+#endif
+
 static inline
 struct net_device *__safec_nullable l3mdev_master_dev_rcu(const struct net_device *__safec_nullable _dev)
 {
@@ -112,13 +120,9 @@ struct net_device *__safec_nullable l3mdev_master_dev_rcu(const struct net_devic
 		return 0;
 #ifdef __SAFE_C__
 	{
-		struct net_device *dev;
+		struct net_device *dev = __safec_l3mdev_unconst_dev(_dev);
 		struct net_device *__safec_nullable master;
 
-		__unsafe {
-			dev = __unsafe_forge_single(struct net_device *,
-						    (unsigned long)_dev);
-		}
 		if (netif_is_l3_master(dev))
 			master = dev;
 		else if (netif_is_l3_slave(dev))
@@ -239,7 +243,7 @@ struct sk_buff *l3mdev_ip6_rcv(struct sk_buff *skb)
 	return l3mdev_l3_rcv(skb, AF_INET6);
 }
 
-static inline
+__unsafe static inline
 struct sk_buff *l3mdev_l3_out(struct sock *sk, struct sk_buff *skb, u16 proto)
 {
 	struct net_device *dev;
@@ -259,13 +263,13 @@ struct sk_buff *l3mdev_l3_out(struct sock *sk, struct sk_buff *skb, u16 proto)
 	return skb;
 }
 
-static inline
+__unsafe static inline
 struct sk_buff *l3mdev_ip_out(struct sock *sk, struct sk_buff *skb)
 {
 	return l3mdev_l3_out(sk, skb, AF_INET);
 }
 
-static inline
+__unsafe static inline
 struct sk_buff *l3mdev_ip6_out(struct sock *sk, struct sk_buff *skb)
 {
 	return l3mdev_l3_out(sk, skb, AF_INET6);
@@ -339,13 +343,13 @@ struct sk_buff *l3mdev_ip6_rcv(struct sk_buff *skb)
 	return skb;
 }
 
-static inline
+__unsafe static inline
 struct sk_buff *l3mdev_ip_out(struct sock *sk, struct sk_buff *skb)
 {
 	return skb;
 }
 
-static inline
+__unsafe static inline
 struct sk_buff *l3mdev_ip6_out(struct sock *sk, struct sk_buff *skb)
 {
 	return skb;

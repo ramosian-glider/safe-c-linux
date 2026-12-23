@@ -10,4 +10,5 @@ obj-$(CONFIG_CPU_SUP_AMD)		+= iommu.o
 endif
 
 SAFEC_OWNERSHIP_core.o := y
+SAFEC_OWNERSHIP_ibs.o := y
 SAFEC_OWNERSHIP_lbr.o := y

@@ -8,7 +8,42 @@
 #include <linux/bsearch.h>
 #include "sched.h"
 
+#ifndef __SAFE_C__
+#ifndef _Capability
+#define _Capability(x)
+#define _Guarded_by(x)
+#define _Requires(x)
+#define _Acquires(x)
+#define _Releases(x)
+#endif
+#endif
+
+struct _Capability("mutex") safec_sched_domains_cap {
+	struct mutex lock;
+};
+static struct safec_sched_domains_cap safec_sched_domains_lock = {
+	.lock = __MUTEX_INITIALIZER(safec_sched_domains_lock.lock),
+};
+
 DEFINE_MUTEX(sched_domains_mutex);
+__unsafe static __always_inline void safec_sched_domains_lock_acquire(void)
+	_Acquires(&safec_sched_domains_lock)
+{
+	mutex_lock(&sched_domains_mutex);
+}
+__unsafe static __always_inline void safec_sched_domains_lock_release(void)
+	_Releases(&safec_sched_domains_lock)
+{
+	mutex_unlock(&sched_domains_mutex);
+}
+__unsafe static __always_inline void safec_sched_domains_init_assume_lock(void)
+	_Acquires(&safec_sched_domains_lock)
+{
+}
+__unsafe static __always_inline void safec_sched_domains_init_drop_lock(void)
+	_Releases(&safec_sched_domains_lock)
+{
+}
 void sched_domains_mutex_lock(void)
 {
 	mutex_lock(&sched_domains_mutex);
@@ -19,10 +54,10 @@ void sched_domains_mutex_unlock(void)
 }
 
 /* Protected by sched_domains_mutex: */
-static cpumask_var_t sched_domains_llc_id_allocmask;
-static cpumask_var_t sched_domains_tmpmask;
-static cpumask_var_t sched_domains_tmpmask2;
-int max_lid;
+static cpumask_var_t sched_domains_llc_id_allocmask _Guarded_by(safec_sched_domains_lock);
+static cpumask_var_t sched_domains_tmpmask _Guarded_by(safec_sched_domains_lock);
+static cpumask_var_t sched_domains_tmpmask2 _Guarded_by(safec_sched_domains_lock);
+static _Atomic int max_lid;
 
 static int __init sched_debug_setup(char *str)
 {
@@ -53,28 +88,295 @@ static inline bool sched_debug(void)
 
 #ifdef __SAFE_C__
 typedef struct sd_data *__single sched_sdd_ptr_t;
-#define sched_free_percpu(p) __unsafe { free_percpu(p); }
 #else
 typedef struct sd_data *sched_sdd_ptr_t;
+#endif
 #define sched_free_percpu(p) free_percpu(p)
-#endif
 
-static inline sched_sdd_ptr_t sched_sd_get_sdd(struct sched_domain *sd)
+__unsafe static inline sched_sdd_ptr_t sched_sd_get_sdd(struct sched_domain *sd)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return (sched_sdd_ptr_t)sd->private;
-	}
-#else
-	return sd->private;
-#endif
+	return (sched_sdd_ptr_t)sd->private;
 }
 
-static inline void sched_sd_set_sdd(struct sched_domain *sd, struct sd_data *sdd)
+__unsafe static inline void sched_sd_set_sdd(struct sched_domain *sd, struct sd_data *sdd)
+{
+	sd->private = sdd;
+}
+
+__unsafe static inline struct cpumask *safec_sd_span(struct sched_domain *sd)
+{
+	return sched_domain_span(sd);
+}
+
+__unsafe static inline const struct cpumask *
+safec_sd_span_const(const struct sched_domain *sd)
+{
+	return sched_domain_span((struct sched_domain *)sd);
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_sd_parent(struct sched_domain *sd)
+{
+	return sd->parent;
+}
+
+__unsafe static inline void
+safec_sd_set_parent(struct sched_domain *sd, struct sched_domain *__safec_nullable p)
+{
+	sd->parent = p;
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_sd_child(const struct sched_domain *sd)
+{
+	return sd->child;
+}
+
+__unsafe static inline void
+safec_sd_set_child(struct sched_domain *sd, struct sched_domain *__safec_nullable c)
+{
+	sd->child = c;
+}
+
+__unsafe static inline struct sched_group *__safec_nullable
+safec_sd_groups(struct sched_domain *sd)
+{
+	return sd->groups;
+}
+
+__unsafe static inline void
+safec_sd_set_groups(struct sched_domain *sd, struct sched_group *sg)
+{
+	sd->groups = sg;
+}
+
+__unsafe static inline struct sched_domain_shared *__safec_nullable
+safec_sd_shared(struct sched_domain *sd)
+{
+	return sd->shared;
+}
+
+__unsafe static inline void
+safec_sd_set_shared(struct sched_domain *sd,
+		    struct sched_domain_shared *__safec_nullable sds)
+{
+	sd->shared = sds;
+}
+
+static inline struct sched_group *__safec_nullable
+safec_sg_next(const struct sched_group *sg)
 {
 	__unsafe {
-		sd->private = sdd;
+		return sg->next;
 	}
+}
+
+static inline struct sched_group_capacity *__safec_nullable
+safec_sg_sgc(const struct sched_group *sg)
+{
+	__unsafe {
+		return sg->sgc;
+	}
+}
+
+static inline void
+safec_sg_set_sgc(struct sched_group *sg, struct sched_group_capacity *sgc)
+{
+	__unsafe {
+		sg->sgc = sgc;
+	}
+}
+
+__unsafe static inline const char *__null_terminated __safec_nullable
+safec_sd_name(const struct sched_domain *sd)
+{
+	return sd->name;
+}
+
+__unsafe static inline const struct cpumask *
+safec_sg_span_const(const struct sched_group *sg)
+{
+	return sched_group_span((struct sched_group *)sg);
+}
+
+__unsafe static inline const struct cpumask *
+safec_group_balance_mask_const(const struct sched_group *sg)
+{
+	return group_balance_mask((struct sched_group *)sg);
+}
+
+static inline uintptr_t
+safec_sg_addr(const struct sched_group *sg)
+{
+	return (uintptr_t)sg;
+}
+
+static inline struct sd_data *
+safec_tl_sdd(struct sched_domain_topology_level *tl)
+{
+	return &tl->data;
+}
+
+__unsafe static inline bool
+safec_tl_has_mask(const struct sched_domain_topology_level *tl)
+{
+	return !!tl->mask;
+}
+
+__unsafe static inline const struct cpumask *
+safec_tl_call_mask(struct sched_domain_topology_level *tl, int cpu)
+{
+	return tl->mask(tl, cpu);
+}
+
+__unsafe static inline int
+safec_tl_call_flags(const struct sched_domain_topology_level *tl)
+{
+	return tl->sd_flags ? (*tl->sd_flags)() : 0;
+}
+
+__unsafe static inline const char *_Static __null_terminated
+safec_sd_flag_name(unsigned int idx)
+{
+	return sd_flag_debug[idx].name;
+}
+
+static inline void
+safec_sg_set_asym_prefer_cpu(struct sched_group *sg, int cpu)
+{
+	WRITE_ONCE(sg->asym_prefer_cpu, cpu);
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_highest_flag_domain_rq(struct rq *rq, int flag)
+{
+	return highest_flag_domain(rq->cpu, flag);
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_lowest_flag_domain_rq(struct rq *rq, int flag)
+{
+	return lowest_flag_domain(rq->cpu, flag);
+}
+
+__unsafe static inline bool
+safec_has_lowest_flag_domain(int cpu, int flag)
+{
+	return !!lowest_flag_domain(cpu, flag);
+}
+
+__unsafe static inline const struct cpumask *_Static
+safec_housekeeping_domain_cpumask(void)
+{
+	return housekeeping_cpumask(HK_TYPE_DOMAIN);
+}
+
+__unsafe static inline const char *__null_terminated
+safec_boot_str(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+struct safec_sg_ring {
+	struct sched_group *_Unchecked __safec_nullable first;
+	struct sched_group *_Unchecked __safec_nullable last;
+};
+
+__unsafe static inline void
+safec_sg_ring_push(struct safec_sg_ring *r, const struct sched_group *sg)
+{
+	struct sched_group *s = (struct sched_group *)sg;
+
+	if (!r->first)
+		r->first = s;
+	if (r->last)
+		r->last->next = s;
+	r->last = s;
+	s->next = r->first;
+}
+
+__unsafe static inline void
+safec_sg_ring_push_owned(struct safec_sg_ring *r, struct sched_group *_Owned sg)
+{
+	struct sched_group *raw = __unsafe_forge_single(struct sched_group *, sg);
+
+	if (!r->first)
+		r->first = raw;
+	if (r->last)
+		r->last->next = raw;
+	r->last = raw;
+	raw->next = r->first;
+}
+
+__unsafe static inline struct sched_group *__safec_nullable
+safec_sg_ring_first(const struct safec_sg_ring *r)
+{
+	return __unsafe_forge_single(struct sched_group *__safec_nullable,
+				     r->first);
+}
+
+__unsafe static inline bool
+safec_sg_ring_finish(struct sched_domain *sd, const struct safec_sg_ring *r)
+{
+	if (!r->first || !r->last)
+		return false;
+	sd->groups = r->first;
+	return true;
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_sdd_sd(const struct sd_data *sdd, int cpu)
+{
+	return *per_cpu_ptr(sdd->sd, cpu);
+}
+
+__unsafe static inline void
+safec_sdd_set_sd(sched_sdd_ptr_t sdd, int cpu, struct sched_domain *__safec_nullable sd)
+{
+	*per_cpu_ptr(sdd->sd, cpu) = sd;
+}
+
+__unsafe static inline struct sched_group *__safec_nullable
+safec_sdd_sg(sched_sdd_ptr_t sdd, int cpu)
+{
+	return *per_cpu_ptr(sdd->sg, cpu);
+}
+
+__unsafe static inline void
+safec_sdd_set_sg(sched_sdd_ptr_t sdd, int cpu, struct sched_group *__safec_nullable sg)
+{
+	*per_cpu_ptr(sdd->sg, cpu) = sg;
+}
+
+__unsafe static inline struct sched_group_capacity *__safec_nullable
+safec_sdd_sgc(sched_sdd_ptr_t sdd, int cpu)
+{
+	return *per_cpu_ptr(sdd->sgc, cpu);
+}
+
+__unsafe static inline void
+safec_sdd_set_sgc(sched_sdd_ptr_t sdd, int cpu,
+		  struct sched_group_capacity *__safec_nullable sgc)
+{
+	*per_cpu_ptr(sdd->sgc, cpu) = sgc;
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable
+safec_rq_deref_sd(struct rq *rq)
+{
+	return rcu_dereference_sched_domain(rq->sd);
+}
+
+__unsafe static inline void
+safec_rq_set_rd(struct rq *rq, struct root_domain *rd)
+{
+	rq->rd = rd;
+}
+
+__unsafe static inline void
+safec_rq_set_sd(struct rq *rq, struct sched_domain *__safec_nullable sd)
+{
+	rcu_assign_pointer(rq->sd, sd);
 }
 
 #define SD_FLAG(_name, mflags) [__##_name] = { .meta_flags = mflags, .name = #_name },
@@ -86,7 +388,9 @@ const struct sd_flag_debug sd_flag_debug[__SD_FLAG_CNT] = {
 static int sched_domain_debug_one(struct sched_domain *sd, int cpu, int level,
 				  struct cpumask *groupmask)
 {
-	struct sched_group *group = sd->groups;
+	struct sched_group *__safec_nullable first_group = safec_sd_groups(sd);
+	struct sched_group *__safec_nullable group = first_group;
+	struct cpumask *sd_span = safec_sd_span(sd);
 	unsigned long flags = sd->flags;
 	unsigned int idx;
 
@@ -94,9 +398,9 @@ static int sched_domain_debug_one(struct sched_domain *sd, int cpu, int level,
 
 	printk(KERN_DEBUG "%*s domain-%d: ", level, "", level);
 	printk(KERN_CONT "span=%*pbl level=%s\n",
-	       cpumask_pr_args(sched_domain_span(sd)), sd->name);
+	       cpumask_pr_args(sd_span), safec_sd_name(sd));
 
-	if (!cpumask_test_cpu(cpu, sched_domain_span(sd))) {
+	if (!cpumask_test_cpu(cpu, sd_span)) {
 		printk(KERN_ERR "ERROR: domain->span does not contain CPU%d\n", cpu);
 	}
 	if (group && !cpumask_test_cpu(cpu, sched_group_span(group))) {
@@ -106,88 +410,96 @@ static int sched_domain_debug_one(struct sched_domain *sd, int cpu, int level,
 	for_each_set_bit(idx, &flags, __SD_FLAG_CNT) {
 		unsigned int flag = BIT(idx);
 		unsigned int meta_flags = sd_flag_debug[idx].meta_flags;
+		struct sched_domain *__safec_nullable child = safec_sd_child(sd);
+		struct sched_domain *__safec_nullable parent = safec_sd_parent(sd);
 
-		if ((meta_flags & SDF_SHARED_CHILD) && sd->child &&
-		    !(sd->child->flags & flag))
+		if ((meta_flags & SDF_SHARED_CHILD) && child &&
+		    !(child->flags & flag))
 			printk(KERN_ERR "ERROR: flag %s set here but not in child\n",
-			       sd_flag_debug[idx].name);
+			       safec_sd_flag_name(idx));
 
-		{
-			struct sched_domain *__safec_nullable parent = sd->parent;
-
-			if ((meta_flags & SDF_SHARED_PARENT) && parent &&
-			    !(parent->flags & flag))
-				printk(KERN_ERR "ERROR: flag %s set here but not in parent\n",
-				       sd_flag_debug[idx].name);
-		}
+		if ((meta_flags & SDF_SHARED_PARENT) && parent &&
+		    !(parent->flags & flag))
+			printk(KERN_ERR "ERROR: flag %s set here but not in parent\n",
+			       safec_sd_flag_name(idx));
 	}
 
 	printk(KERN_DEBUG "%*s groups:", level + 1, "");
 	do {
+		struct sched_group_capacity *__safec_nullable sgc;
+		struct sched_domain *__safec_nullable child;
+
 		if (!group) {
 			printk("\n");
 			printk(KERN_ERR "ERROR: group is NULL\n");
 			break;
 		}
 
-		if (cpumask_empty(sched_group_span(group))) {
+		if (cpumask_empty(safec_sg_span_const(group))) {
 			printk(KERN_CONT "\n");
 			printk(KERN_ERR "ERROR: empty group\n");
 			break;
 		}
 
 		if (!(sd->flags & SD_NUMA) &&
-		    cpumask_intersects(groupmask, sched_group_span(group))) {
+		    cpumask_intersects(groupmask, safec_sg_span_const(group))) {
 			printk(KERN_CONT "\n");
 			printk(KERN_ERR "ERROR: repeated CPUs\n");
 			break;
 		}
 
-		cpumask_or(groupmask, groupmask, sched_group_span(group));
+		cpumask_or(groupmask, groupmask, safec_sg_span_const(group));
+
+		sgc = safec_sg_sgc(group);
+		if (!sgc)
+			break;
 
 		printk(KERN_CONT " %d:{ span=%*pbl",
-				group->sgc->id,
-				cpumask_pr_args(sched_group_span(group)));
+				sgc->id,
+				cpumask_pr_args(safec_sg_span_const(group)));
 
 		if ((sd->flags & SD_NUMA) &&
-		    !cpumask_equal(group_balance_mask(group), sched_group_span(group))) {
+		    !cpumask_equal(safec_group_balance_mask_const(group),
+				   safec_sg_span_const(group))) {
 			printk(KERN_CONT " mask=%*pbl",
-				cpumask_pr_args(group_balance_mask(group)));
+				cpumask_pr_args(safec_group_balance_mask_const(group)));
 		}
 
-		if (group->sgc->capacity != SCHED_CAPACITY_SCALE)
-			printk(KERN_CONT " cap=%lu", group->sgc->capacity);
+		if (sgc->capacity != SCHED_CAPACITY_SCALE)
+			printk(KERN_CONT " cap=%lu", sgc->capacity);
 
-		if (group == sd->groups && sd->child &&
-		    !cpumask_equal(sched_domain_span(sd->child),
-				   sched_group_span(group))) {
+		child = safec_sd_child(sd);
+		if (group == first_group && child &&
+		    !cpumask_equal(safec_sd_span_const(child),
+				   safec_sg_span_const(group))) {
 			printk(KERN_ERR "ERROR: domain->groups does not match domain->child\n");
 		}
 
 		printk(KERN_CONT " }");
 
-		group = group->next;
+		group = safec_sg_next(group);
 
-		if (group != sd->groups)
+		if (group != first_group)
 			printk(KERN_CONT ",");
 
-	} while (group != sd->groups);
+	} while (group != first_group);
 	printk(KERN_CONT "\n");
 
-	if (!cpumask_equal(sched_domain_span(sd), groupmask))
+	if (!cpumask_equal(safec_sd_span_const(sd), groupmask))
 		printk(KERN_ERR "ERROR: groups don't span domain->span\n");
 
 	{
-		struct sched_domain *__safec_nullable parent = sd->parent;
+		struct sched_domain *__safec_nullable parent = safec_sd_parent(sd);
 
 		if (parent &&
-		    !cpumask_subset(groupmask, sched_domain_span(parent)))
+		    !cpumask_subset(groupmask, safec_sd_span(parent)))
 			printk(KERN_ERR "ERROR: parent span is not a superset of domain->span\n");
 	}
 	return 0;
 }
 
 static void sched_domain_debug(struct sched_domain *__safec_nullable sd, int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
 	int level = 0;
 
@@ -205,7 +517,7 @@ static void sched_domain_debug(struct sched_domain *__safec_nullable sd, int cpu
 		if (sched_domain_debug_one(sd, cpu, level, sched_domains_tmpmask))
 			break;
 		level++;
-		sd = sd->parent;
+		sd = safec_sd_parent(sd);
 		if (!sd)
 			break;
 	}
@@ -220,12 +532,14 @@ static const unsigned int SD_DEGENERATE_GROUPS_MASK =
 
 static int sd_degenerate(struct sched_domain *sd)
 {
-	if (cpumask_weight(sched_domain_span(sd)) == 1)
+	struct sched_group *__safec_nullable groups = safec_sd_groups(sd);
+
+	if (cpumask_weight(safec_sd_span(sd)) == 1)
 		return 1;
 
 	/* Following flags need at least 2 groups */
 	if ((sd->flags & SD_DEGENERATE_GROUPS_MASK) &&
-	    (sd->groups != sd->groups->next))
+	    groups && (groups != safec_sg_next(groups)))
 		return 0;
 
 	/* Following flags don't use groups */
@@ -239,15 +553,17 @@ static int
 sd_parent_degenerate(struct sched_domain *sd, struct sched_domain *parent)
 {
 	unsigned long cflags = sd->flags, pflags = parent->flags;
+	struct sched_group *__safec_nullable groups;
 
 	if (sd_degenerate(parent))
 		return 1;
 
-	if (!cpumask_equal(sched_domain_span(sd), sched_domain_span(parent)))
+	if (!cpumask_equal(safec_sd_span(sd), safec_sd_span(parent)))
 		return 0;
 
 	/* Flags needing groups don't count if only 1 group in parent */
-	if (parent->groups == parent->groups->next)
+	groups = safec_sd_groups(parent);
+	if (groups && groups == safec_sg_next(groups))
 		pflags &= ~SD_DEGENERATE_GROUPS_MASK;
 
 	if (~cflags & pflags)
@@ -269,7 +585,7 @@ static bool sched_is_eas_possible(const struct cpumask *cpu_mask)
 
 	/* EAS is enabled for asymmetric CPU capacity topologies. */
 	for_each_cpu(i, cpu_mask) {
-		if (rcu_access_pointer(per_cpu(sd_asym_cpucapacity, i))) {
+		if (safec_has_sd_asym_cpucapacity(i)) {
 			any_asym_capacity = true;
 			break;
 		}
@@ -367,7 +683,7 @@ static int __init sched_energy_aware_sysctl_init(void)
 late_initcall(sched_energy_aware_sysctl_init);
 #endif /* CONFIG_SYSCTL */
 
-static void free_pd(struct perf_domain *pd)
+static void free_pd(struct perf_domain *__safec_nullable pd)
 {
 	struct perf_domain *tmp;
 
@@ -502,10 +818,10 @@ free:
 	return false;
 }
 #else /* !(CONFIG_ENERGY_MODEL && CONFIG_CPU_FREQ_GOV_SCHEDUTIL): */
-static void free_pd(struct perf_domain *pd) { }
+static void free_pd(struct perf_domain *__safec_nullable pd) { }
 #endif /* !(CONFIG_ENERGY_MODEL && CONFIG_CPU_FREQ_GOV_SCHEDUTIL) */
 
-static void free_rootdomain(struct rcu_head *rcu)
+__unsafe static void free_rootdomain(struct rcu_head *rcu)
 {
 	struct root_domain *rd = container_of(rcu, struct root_domain, rcu);
 
@@ -519,16 +835,25 @@ static void free_rootdomain(struct rcu_head *rcu)
 	kfree(rd);
 }
 
+__unsafe static inline void safec_rq_attach_dl_servers(struct rq *rq)
+{
+	if (rq->fair_server.dl_server)
+		__dl_server_attach_root(&rq->fair_server, rq);
+
+#ifdef CONFIG_SCHED_CLASS_EXT
+	if (rq->ext_server.dl_server)
+		__dl_server_attach_root(&rq->ext_server, rq);
+#endif
+}
+
 void rq_attach_root(struct rq *rq, struct root_domain *rd)
 {
-	struct root_domain *old_rd = NULL;
+	struct root_domain *__safec_nullable old_rd = safec_rq_rd(rq);
 	struct rq_flags rf;
 
 	rq_lock_irqsave(rq, &rf);
 
-	if (rq->rd) {
-		old_rd = rq->rd;
-
+	if (old_rd) {
 		if (cpumask_test_cpu(rq->cpu, old_rd->online))
 			set_rq_offline(rq);
 
@@ -544,7 +869,7 @@ void rq_attach_root(struct rq *rq, struct root_domain *rd)
 	}
 
 	atomic_inc(&rd->refcount);
-	rq->rd = rd;
+	safec_rq_set_rd(rq, rd);
 
 	cpumask_set_cpu(rq->cpu, rd->span);
 	if (cpumask_test_cpu(rq->cpu, cpu_active_mask))
@@ -555,13 +880,7 @@ void rq_attach_root(struct rq *rq, struct root_domain *rd)
 	 * move the fair server bw to the rd if it already started.
 	 * Add it now.
 	 */
-	if (rq->fair_server.dl_server)
-		__dl_server_attach_root(&rq->fair_server, rq);
-
-#ifdef CONFIG_SCHED_CLASS_EXT
-	if (rq->ext_server.dl_server)
-		__dl_server_attach_root(&rq->ext_server, rq);
-#endif
+	safec_rq_attach_dl_servers(rq);
 
 	rq_unlock_irqrestore(rq, &rf);
 
@@ -635,7 +954,7 @@ void __init init_defrootdomain(void)
 	atomic_set(&def_root_domain.refcount, 1);
 }
 
-static struct root_domain *__safec_nullable alloc_rootdomain(void)
+__unsafe static struct root_domain *__safec_nullable alloc_rootdomain(void)
 {
 	struct root_domain *rd;
 
@@ -651,33 +970,45 @@ static struct root_domain *__safec_nullable alloc_rootdomain(void)
 	return rd;
 }
 
+__unsafe static inline struct sched_group *__safec_nullable
+safec_free_sg_step(struct sched_group *cur, int free_sgc, uintptr_t first_addr)
+{
+	struct sched_group *__safec_nullable tmp = cur->next;
+	struct sched_group_capacity *__safec_nullable sgc = cur->sgc;
+
+	if (free_sgc && sgc && atomic_dec_and_test(&sgc->ref))
+		kfree(sgc);
+
+	if (atomic_dec_and_test(&cur->ref))
+		kfree(cur);
+	if (!tmp || (uintptr_t)tmp == first_addr)
+		return NULL;
+	return tmp;
+}
+
 static void free_sched_groups(struct sched_group *__safec_nullable sg, int free_sgc)
 {
-	struct sched_group *cur, *tmp, *first;
+	struct sched_group *__safec_nullable cur;
+	uintptr_t first_addr;
 
 	if (!sg)
 		return;
 
-	first = sg;
+	first_addr = safec_sg_addr(sg);
 	cur = sg;
-	for (;;) {
-		tmp = cur->next;
-
-		if (free_sgc && atomic_dec_and_test(&cur->sgc->ref))
-			kfree(cur->sgc);
-
-		if (atomic_dec_and_test(&cur->ref))
-			kfree(cur);
-		if (tmp == first)
-			break;
-		cur = tmp;
-	}
+	while (cur)
+		cur = safec_free_sg_step(cur, free_sgc, first_addr);
 }
 
 static void free_sched_domain_shared(struct sched_domain_shared *__safec_nullable sds)
 {
 	if (sds && atomic_dec_and_test(&sds->ref))
 		kfree(sds);
+}
+
+__unsafe static inline void safec_kfree_sd(struct sched_domain *sd)
+{
+	kfree(sd);
 }
 
 static void destroy_sched_domain(struct sched_domain *sd)
@@ -687,23 +1018,20 @@ static void destroy_sched_domain(struct sched_domain *sd)
 	 * overlapping domain, having private groups, only one.  Iterate,
 	 * dropping group/capacity references, freeing where none remain.
 	 */
-	free_sched_groups(sd->groups, 1);
-	free_sched_domain_shared(sd->shared);
+	free_sched_groups(safec_sd_groups(sd), 1);
+	free_sched_domain_shared(safec_sd_shared(sd));
 
 #ifdef CONFIG_SCHED_CACHE
 	/* only the bottom sd has llc_counts array */
 	kfree(sd->llc_counts);
 #endif
-	kfree(sd);
+	safec_kfree_sd(sd);
 }
 
-static void destroy_sched_domains_rcu(struct rcu_head *rcu)
+__unsafe static void destroy_sched_domains_rcu(struct rcu_head *rcu)
 {
-	struct sched_domain *__safec_nullable sd;
-
-	__unsafe {
-		sd = container_of(rcu, struct sched_domain, rcu);
-	}
+	struct sched_domain *__safec_nullable sd =
+		container_of(rcu, struct sched_domain, rcu);
 
 	while (sd) {
 		struct sched_domain *__safec_nullable parent = sd->parent;
@@ -731,15 +1059,21 @@ static void destroy_sched_domains(struct sched_domain *__safec_nullable sd)
  * cache domain, see cpus_share_cache().
  */
 #ifdef __SAFE_C__
-DEFINE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_llc);
+__unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_llc_box);
 DEFINE_PER_CPU(int, sd_llc_size);
 DEFINE_PER_CPU(int, sd_llc_id) = -1;
 DEFINE_PER_CPU(int, sd_share_id);
-DEFINE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_llc_shared);
-DEFINE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_balance_shared);
-DEFINE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_numa);
-DEFINE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_packing);
-DEFINE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_cpucapacity);
+__unsafe DEFINE_PER_CPU(struct safec_sds_box, __safec_sd_llc_shared_box);
+__unsafe DEFINE_PER_CPU(struct safec_sds_box, __safec_sd_balance_shared_box);
+__unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_numa_box);
+__unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_asym_packing_box);
+__unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_asym_cpucapacity_box);
+__asm__(".globl sd_llc\n\t.set sd_llc, __safec_sd_llc_box");
+__asm__(".globl sd_llc_shared\n\t.set sd_llc_shared, __safec_sd_llc_shared_box");
+__asm__(".globl sd_balance_shared\n\t.set sd_balance_shared, __safec_sd_balance_shared_box");
+__asm__(".globl sd_numa\n\t.set sd_numa, __safec_sd_numa_box");
+__asm__(".globl sd_asym_packing\n\t.set sd_asym_packing, __safec_sd_asym_packing_box");
+__asm__(".globl sd_asym_cpucapacity\n\t.set sd_asym_cpucapacity, __safec_sd_asym_cpucapacity_box");
 #else
 DEFINE_PER_CPU(struct sched_domain __rcu *, sd_llc);
 DEFINE_PER_CPU(int, sd_llc_size);
@@ -755,45 +1089,75 @@ DEFINE_PER_CPU(struct sched_domain __rcu *, sd_asym_cpucapacity);
 DEFINE_STATIC_KEY_FALSE(sched_asym_cpucapacity);
 DEFINE_STATIC_KEY_FALSE(sched_cluster_active);
 
+__unsafe static __always_inline int safec_sd_llc_id_get(int cpu)
+{
+	return per_cpu(sd_llc_id, cpu);
+}
+
+__unsafe static __always_inline void safec_sd_llc_id_set(int cpu, int lid)
+{
+	per_cpu(sd_llc_id, cpu) = lid;
+}
+
+__unsafe static __always_inline bool safec_has_sd_asym_cpucapacity(int cpu)
+{
+	return !!rcu_access_pointer(safec_per_cpu_sd(sd_asym_cpucapacity, cpu));
+}
+
+__unsafe static inline void
+safec_publish_top_cache_domain(int cpu, int size, int id,
+			       struct sched_domain *__safec_nullable llc,
+			       struct sched_domain_shared *__safec_nullable llc_shared,
+			       struct sched_domain *__safec_nullable numa,
+			       struct sched_domain *__safec_nullable asym_packing,
+			       struct sched_domain *__safec_nullable asym_cpucapacity,
+			       struct sched_domain_shared *__safec_nullable balance_shared)
+{
+	rcu_assign_pointer(safec_per_cpu_sd(sd_llc, cpu), llc);
+	per_cpu(sd_llc_size, cpu) = size;
+	rcu_assign_pointer(safec_per_cpu_sd(sd_llc_shared, cpu), llc_shared);
+	per_cpu(sd_share_id, cpu) = id;
+	rcu_assign_pointer(safec_per_cpu_sd(sd_numa, cpu), numa);
+	rcu_assign_pointer(safec_per_cpu_sd(sd_asym_packing, cpu), asym_packing);
+	rcu_assign_pointer(safec_per_cpu_sd(sd_asym_cpucapacity, cpu), asym_cpucapacity);
+	rcu_assign_pointer(safec_per_cpu_sd(sd_balance_shared, cpu), balance_shared);
+}
+
 static void update_top_cache_domain(int cpu)
 {
-	struct sched_domain_shared *__safec_nullable sds = NULL;
-	struct sched_domain *__safec_nullable sd;
+	struct rq *rq = cpu_rq(cpu);
+	struct sched_domain_shared *__safec_nullable llc_sds = NULL;
+	struct sched_domain_shared *__safec_nullable bal_sds;
+	struct sched_domain *__safec_nullable sd_llc_dom;
+	struct sched_domain *__safec_nullable sd_cls;
+	struct sched_domain *__safec_nullable sd_n;
+	struct sched_domain *__safec_nullable sd_ap;
+	struct sched_domain *__safec_nullable sd_ac;
 	int id = cpu;
 	int size = 1;
 
-	sd = highest_flag_domain(cpu, SD_SHARE_LLC);
-	if (sd) {
-		id = cpumask_first(sched_domain_span(sd));
-		size = cpumask_weight(sched_domain_span(sd));
+	sd_llc_dom = safec_highest_flag_domain_rq(rq, SD_SHARE_LLC);
+	if (sd_llc_dom) {
+		struct cpumask *span = safec_sd_span(sd_llc_dom);
+		struct sched_domain_shared *__safec_nullable sh =
+			safec_sd_shared(sd_llc_dom);
+
+		id = cpumask_first(span);
+		size = cpumask_weight(span);
 
 		/* If sd_llc exists, sd_llc_shared should exist too. */
-		WARN_ON_ONCE(!sd->shared);
-		sds = sd->shared;
+		WARN_ON_ONCE(!sh);
+		llc_sds = sh;
 	}
+	bal_sds = llc_sds;
 
-	rcu_assign_pointer(per_cpu(sd_llc, cpu), sd);
-	per_cpu(sd_llc_size, cpu) = size;
-	rcu_assign_pointer(per_cpu(sd_llc_shared, cpu), sds);
+	sd_cls = safec_lowest_flag_domain_rq(rq, SD_CLUSTER);
+	if (sd_cls)
+		id = cpumask_first(safec_sd_span(sd_cls));
 
-	sd = lowest_flag_domain(cpu, SD_CLUSTER);
-	if (sd)
-		id = cpumask_first(sched_domain_span(sd));
-
-	/*
-	 * This assignment should be placed after the sd_llc_id as
-	 * we want this id equals to cluster id on cluster machines
-	 * but equals to LLC id on non-Cluster machines.
-	 */
-	per_cpu(sd_share_id, cpu) = id;
-
-	sd = lowest_flag_domain(cpu, SD_NUMA);
-	rcu_assign_pointer(per_cpu(sd_numa, cpu), sd);
-
-	sd = highest_flag_domain(cpu, SD_ASYM_PACKING);
-	rcu_assign_pointer(per_cpu(sd_asym_packing, cpu), sd);
-
-	sd = lowest_flag_domain(cpu, SD_ASYM_CPUCAPACITY_FULL);
+	sd_n = safec_lowest_flag_domain_rq(rq, SD_NUMA);
+	sd_ap = safec_highest_flag_domain_rq(rq, SD_ASYM_PACKING);
+	sd_ac = safec_lowest_flag_domain_rq(rq, SD_ASYM_CPUCAPACITY_FULL);
 	/*
 	 * The shared object is attached to sd_asym_cpucapacity only when the
 	 * asym domain is non-overlapping (i.e., not built from SD_NUMA).
@@ -801,11 +1165,21 @@ static void update_top_cache_domain(int cpu)
 	 * SD_SHARE_LLC path own the shared object, so sd->shared may be NULL
 	 * here.
 	 */
-	if (sd && sd->shared)
-		sds = sd->shared;
+	if (sd_ac) {
+		struct sched_domain_shared *__safec_nullable sh =
+			safec_sd_shared(sd_ac);
 
-	rcu_assign_pointer(per_cpu(sd_asym_cpucapacity, cpu), sd);
-	rcu_assign_pointer(per_cpu(sd_balance_shared, cpu), sds);
+		if (sh)
+			bal_sds = sh;
+	}
+
+	/*
+	 * This assignment should be placed after the sd_llc_id as
+	 * we want this id equals to cluster id on cluster machines
+	 * but equals to LLC id on non-Cluster machines.
+	 */
+	safec_publish_top_cache_domain(cpu, size, id, sd_llc_dom, llc_sds,
+				       sd_n, sd_ap, sd_ac, bal_sds);
 }
 
 /*
@@ -815,23 +1189,26 @@ static void update_top_cache_domain(int cpu)
 static void
 cpu_attach_domain(struct sched_domain *__safec_nullable sd,
 		  struct root_domain *rd, int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
 	struct rq *rq = cpu_rq(cpu);
 	struct sched_domain *__safec_nullable tmp;
 
 	/* Remove the sched domains which do not contribute to scheduling. */
 	for (tmp = sd; tmp; ) {
-		struct sched_domain *__safec_nullable parent = tmp->parent;
+		struct sched_domain *__safec_nullable parent = safec_sd_parent(tmp);
 		if (!parent)
 			break;
 
 		if (sd_parent_degenerate(tmp, parent)) {
-			struct sched_domain *__safec_nullable gp = parent->parent;
+			struct sched_domain *__safec_nullable gp = safec_sd_parent(parent);
+			struct sched_domain_shared *__safec_nullable p_shared =
+				safec_sd_shared(parent);
 
-			tmp->parent = gp;
+			safec_sd_set_parent(tmp, gp);
 
 			/* Pick reference to parent->shared. */
-			if (parent->shared) {
+			if (p_shared) {
 				/*
 				 * It is safe to free a sd->shared that
 				 * has not been published yet. If a
@@ -839,14 +1216,18 @@ cpu_attach_domain(struct sched_domain *__safec_nullable sd,
 				 * will end up being non-zero and it will
 				 * not be freed here.
 				 */
-				free_sched_domain_shared(tmp->shared);
-				tmp->shared = parent->shared;
-				parent->shared = NULL;
+				free_sched_domain_shared(safec_sd_shared(tmp));
+				safec_sd_set_shared(tmp, p_shared);
+				safec_sd_set_shared(parent, NULL);
 			}
 
 			if (gp) {
-				gp->child = tmp;
-				gp->groups->flags = tmp->flags;
+				struct sched_group *__safec_nullable gpg =
+					safec_sd_groups(gp);
+
+				safec_sd_set_child(gp, tmp);
+				if (gpg)
+					gpg->flags = tmp->flags;
 			}
 
 			/*
@@ -858,21 +1239,24 @@ cpu_attach_domain(struct sched_domain *__safec_nullable sd,
 				tmp->flags |= SD_PREFER_SIBLING;
 			destroy_sched_domain(parent);
 		} else
-			tmp = tmp->parent;
+			tmp = safec_sd_parent(tmp);
 	}
 
 	if (sd && sd_degenerate(sd)) {
-		tmp = sd;
-		sd = sd->parent;
+		struct sched_domain *__safec_nullable p;
 
-		if (sd) {
-			struct sched_group *sg = sd->groups;
+		tmp = sd;
+		sd = safec_sd_parent(sd);
+		p = sd;
+
+		if (p) {
+			struct sched_group *__safec_nullable sg = safec_sd_groups(p);
 
 #ifdef CONFIG_SCHED_CACHE
 			/* move buffer to parent as child is being destroyed */
-			sd->llc_counts = tmp->llc_counts;
-			sd->llc_max = tmp->llc_max;
-			sd->llc_bytes = tmp->llc_bytes;
+			p->llc_counts = tmp->llc_counts;
+			p->llc_max = tmp->llc_max;
+			p->llc_bytes = tmp->llc_bytes;
 			/* make sure destroy_sched_domain() does not free it */
 			tmp->llc_counts = NULL;
 			tmp->llc_max = 0;
@@ -883,11 +1267,15 @@ cpu_attach_domain(struct sched_domain *__safec_nullable sd,
 			 * domain for convenience. Clear such flags since
 			 * the child is being destroyed.
 			 */
-			do {
-				sg->flags = 0;
-			} while (sg != sd->groups);
+			if (sg) {
+				struct sched_group *first = sg;
 
-			sd->child = NULL;
+				do {
+					sg->flags = 0;
+				} while (sg != first);
+			}
+
+			safec_sd_set_child(p, NULL);
 		}
 
 		destroy_sched_domain(tmp);
@@ -896,19 +1284,146 @@ cpu_attach_domain(struct sched_domain *__safec_nullable sd,
 	sched_domain_debug(sd, cpu);
 
 	rq_attach_root(rq, rd);
-	tmp = rq->sd;
-	rcu_assign_pointer(rq->sd, sd);
+	tmp = safec_rq_sd(rq);
+	safec_rq_set_sd(rq, sd);
 	dirty_sched_domain_sysctl(cpu);
 	destroy_sched_domains(tmp);
 
 	update_top_cache_domain(cpu);
 }
 
+#ifdef __SAFE_C__
+struct s_data {
+	void *_Unchecked __safec_nullable sds;
+	void *_Unchecked __safec_nullable sd;
+	struct root_domain *_Unchecked __safec_nullable rd;
+};
+
+static __always_inline bool __s_data_has_sds(const struct s_data *d)
+{
+	return !!d->sds;
+}
+
+static __always_inline bool __s_data_has_sd(const struct s_data *d)
+{
+	return !!d->sd;
+}
+
+static __always_inline bool __s_data_has_rd(const struct s_data *d)
+{
+	return !!d->rd;
+}
+
+__unsafe static __always_inline struct root_domain *__s_data_rd(struct s_data *d)
+{
+	return __unsafe_forge_single(struct root_domain *, d->rd);
+}
+
+__unsafe static __always_inline void __s_data_zero(struct s_data *d)
+{
+	memset(d, 0, sizeof(*d));
+}
+
+__unsafe static __always_inline bool __s_data_alloc_sds(struct s_data *d)
+{
+	d->sds = __unsafe_forge_single(void *_Unchecked __safec_nullable,
+				       alloc_percpu(struct sched_domain_shared *));
+	return !!d->sds;
+}
+
+__unsafe static __always_inline bool __s_data_alloc_sd(struct s_data *d)
+{
+	d->sd = __unsafe_forge_single(void *_Unchecked __safec_nullable,
+				      alloc_percpu(struct sched_domain *));
+	return !!d->sd;
+}
+
+__unsafe static __always_inline bool __s_data_alloc_rd(struct s_data *d)
+{
+	d->rd = __unsafe_forge_single(struct root_domain *_Unchecked __safec_nullable,
+				      alloc_rootdomain());
+	return !!d->rd;
+}
+
+static __always_inline void __s_data_free_rd(struct s_data *d)
+{
+	__unsafe {
+		if (d->rd && !atomic_read(&d->rd->refcount))
+			free_rootdomain(&d->rd->rcu);
+	}
+}
+
+__unsafe static __always_inline void __s_data_free_sds(struct s_data *d)
+{
+	free_percpu((struct sched_domain_shared *__percpu *)d->sds);
+	d->sds = NULL;
+}
+
+__unsafe static __always_inline void __s_data_free_sd(struct s_data *d)
+{
+	free_percpu((struct sched_domain *__percpu *)d->sd);
+	d->sd = NULL;
+}
+
+__unsafe static __always_inline struct sched_domain_shared *__safec_nullable
+__s_data_sds_get(const struct s_data *d, int cpu)
+{
+	struct sched_domain_shared *__percpu *p = __unsafe_forge_single(
+		struct sched_domain_shared *__percpu *, d->sds);
+	return __unsafe_forge_single(struct sched_domain_shared *__safec_nullable,
+				     *per_cpu_ptr(p, cpu));
+}
+
+__unsafe static __always_inline void
+__s_data_sds_set(struct s_data *d, int cpu,
+		 struct sched_domain_shared *__safec_nullable val)
+{
+	struct sched_domain_shared *__percpu *p = __unsafe_forge_single(
+		struct sched_domain_shared *__percpu *, d->sds);
+	*per_cpu_ptr(p, cpu) = __unsafe_forge_single(
+		struct sched_domain_shared *__safec_nullable, val);
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+__s_data_sd_get(const struct s_data *d, int cpu)
+{
+	struct sched_domain *__percpu *p = __unsafe_forge_single(
+		struct sched_domain *__percpu *, d->sd);
+	return __unsafe_forge_single(struct sched_domain *__safec_nullable,
+				     *per_cpu_ptr(p, cpu));
+}
+
+__unsafe static __always_inline void
+__s_data_sd_set(struct s_data *d, int cpu,
+		struct sched_domain *__safec_nullable val)
+{
+	struct sched_domain *__percpu *p = __unsafe_forge_single(
+		struct sched_domain *__percpu *, d->sd);
+	*per_cpu_ptr(p, cpu) = __unsafe_forge_single(
+		struct sched_domain *__safec_nullable, val);
+}
+#else
 struct s_data {
 	struct sched_domain_shared *__safec_nullable __percpu *__safec_nullable sds;
 	struct sched_domain *__safec_nullable __percpu *__safec_nullable sd;
 	struct root_domain *__safec_nullable rd;
 };
+#define __s_data_has_sds(d)		(!!(d)->sds)
+#define __s_data_has_sd(d)		(!!(d)->sd)
+#define __s_data_has_rd(d)		(!!(d)->rd)
+#define __s_data_rd(d)			((d)->rd)
+#define __s_data_zero(d)		memset((d), 0, sizeof(*(d)))
+#define __s_data_alloc_sds(d)		(!!((d)->sds = alloc_percpu(struct sched_domain_shared *)))
+#define __s_data_alloc_sd(d)		(!!((d)->sd = alloc_percpu(struct sched_domain *)))
+#define __s_data_alloc_rd(d)		(!!((d)->rd = alloc_rootdomain()))
+#define __s_data_free_rd(d)		do { if ((d)->rd && !atomic_read(&(d)->rd->refcount)) free_rootdomain(&(d)->rd->rcu); } while (0)
+#define __s_data_free_sds(d)		do { sched_free_percpu((d)->sds); (d)->sds = NULL; } while (0)
+#define __s_data_free_sd(d)		do { sched_free_percpu((d)->sd); (d)->sd = NULL; } while (0)
+#define __s_data_sds_get(d, cpu)	(*per_cpu_ptr((d)->sds, (cpu)))
+#define __s_data_sds_set(d, cpu, v)	(*per_cpu_ptr((d)->sds, (cpu)) = (v))
+#define __s_data_sd_get(d, cpu)		(*per_cpu_ptr((d)->sd, (cpu)))
+#define __s_data_sd_set(d, cpu, v)	(*per_cpu_ptr((d)->sd, (cpu)) = (v))
+#endif
 
 enum s_alloc {
 	sa_rootdomain,
@@ -969,7 +1484,7 @@ static bool alloc_sd_llc(const struct cpumask *cpu_map,
 	int i;
 
 	for_each_cpu(i, cpu_map) {
-		sd = *per_cpu_ptr(d->sd, i);
+		sd = __s_data_sd_get(d, i);
 		if (!sd)
 			goto err;
 
@@ -1001,7 +1516,7 @@ static bool alloc_sd_llc(const struct cpumask *cpu_map,
 	return true;
 err:
 	for_each_cpu(i, cpu_map) {
-		sd = *per_cpu_ptr(d->sd, i);
+		sd = __s_data_sd_get(d, i);
 		if (sd) {
 			kfree(sd->llc_counts);
 			sd->llc_counts = NULL;
@@ -1090,7 +1605,7 @@ void sched_update_llc_bytes(const struct cpumask *cpus)
 	 * own LLC domain to scale its share of the physical cache.
 	 */
 	for_each_cpu(i, cpus) {
-		sdp = rcu_dereference_sched_domain(per_cpu(sd_llc, i));
+		sdp = rcu_dereference_sched_domain(safec_per_cpu_sd(sd_llc, i));
 		if (!sdp)
 			continue;
 
@@ -1143,14 +1658,14 @@ static inline void sched_cache_set(bool has_multi_llcs) { }
  */
 static bool sd_in_multi_llcs(struct sched_domain *sd)
 {
-	struct sched_domain *__safec_nullable sdp = sd->parent;
+	struct sched_domain *__safec_nullable sdp = safec_sd_parent(sd);
 
 	/* it does not make sense to aggregate to 1 CPU */
 	if (sd->span_weight == 1)
 		return false;
 
 	while (sdp && sdp->span_weight == sd->span_weight)
-		sdp = sdp->parent;
+		sdp = safec_sd_parent(sdp);
 
 	return !!sdp;
 }
@@ -1280,15 +1795,15 @@ build_balance_mask(struct sched_domain *sd, struct sched_group *sg, struct cpuma
 {
 	const struct cpumask *sg_span = sched_group_span(sg);
 	sched_sdd_ptr_t sdd = sched_sd_get_sdd(sd);
-	struct sched_domain *sibling;
+	struct sched_domain *__safec_nullable sibling;
 	int i;
 
 	cpumask_clear(mask);
 
 	for_each_cpu(i, sg_span) {
-		struct sched_domain *child;
+		struct sched_domain *__safec_nullable child;
 
-		sibling = *per_cpu_ptr(sdd->sd, i);
+		sibling = safec_sdd_sd(sdd, i);
 
 		/*
 		 * Can happen in the asymmetric case, where these siblings are
@@ -1297,12 +1812,12 @@ build_balance_mask(struct sched_domain *sd, struct sched_group *sg, struct cpuma
 		 */
 		if (!sibling)
 			continue;
-		child = sibling->child;
+		child = safec_sd_child(sibling);
 		if (!child)
 			continue;
 
 		/* If we would not end up here, we can't continue from here */
-		if (!cpumask_equal(sg_span, sched_domain_span(child)))
+		if (!cpumask_equal(sg_span, safec_sd_span(child)))
 			continue;
 
 		cpumask_set_cpu(i, mask);
@@ -1312,29 +1827,37 @@ build_balance_mask(struct sched_domain *sd, struct sched_group *sg, struct cpuma
 	WARN_ON_ONCE(cpumask_empty(mask));
 }
 
+__unsafe static inline struct sched_group *_Owned __safec_nullable
+safec_alloc_sched_group_owned(int node)
+{
+	return kzalloc_node(sizeof(struct sched_group) + cpumask_size(),
+			    GFP_KERNEL, node);
+}
+
 /*
  * XXX: This creates per-node group entries; since the load-balancer will
  * immediately access remote memory to construct this group's load-balance
  * statistics having the groups node local is of dubious benefit.
  */
-static struct sched_group *__safec_nullable
+static struct sched_group *_Owned __safec_nullable
 build_group_from_child_sched_domain(struct sched_domain *sd, int cpu)
 {
-	struct sched_group *sg;
+	struct sched_group *_Owned __safec_nullable sg;
+	struct sched_domain *__safec_nullable child;
 	struct cpumask *sg_span;
 
-	sg = kzalloc_node(sizeof(struct sched_group) + cpumask_size(),
-			GFP_KERNEL, cpu_to_node(cpu));
+	sg = safec_alloc_sched_group_owned(cpu_to_node(cpu));
 
 	if (!sg)
 		return 0;
 
 	sg_span = sched_group_span(sg);
-	if (sd->child) {
-		cpumask_copy(sg_span, sched_domain_span(sd->child));
-		sg->flags = sd->child->flags;
+	child = safec_sd_child(sd);
+	if (child) {
+		cpumask_copy(sg_span, safec_sd_span(child));
+		sg->flags = child->flags;
 	} else {
-		cpumask_copy(sg_span, sched_domain_span(sd));
+		cpumask_copy(sg_span, safec_sd_span(sd));
 	}
 
 	atomic_inc(&sg->ref);
@@ -1343,26 +1866,27 @@ build_group_from_child_sched_domain(struct sched_domain *sd, int cpu)
 
 static void init_overlap_sched_group(struct sched_domain *sd,
 				     struct sched_group *sg)
+	_Requires(&safec_sched_domains_lock)
 {
-	struct cpumask *mask = sched_domains_tmpmask2;
 	sched_sdd_ptr_t sdd = sched_sd_get_sdd(sd);
-	struct sched_group_capacity *sgc;
+	struct sched_group_capacity *__safec_nullable sgc;
 	struct cpumask *sg_span;
 	int cpu;
 
-	build_balance_mask(sd, sg, mask);
-	cpu = cpumask_first(mask);
+	build_balance_mask(sd, sg, sched_domains_tmpmask2);
+	cpu = cpumask_first(sched_domains_tmpmask2);
 
-	sgc = *per_cpu_ptr(sdd->sgc, cpu);
+	sgc = safec_sdd_sgc(sdd, cpu);
 	if (!sgc) {
 		WARN_ON_ONCE(1);
 		return;
 	}
-	sg->sgc = sgc;
+	safec_sg_set_sgc(sg, sgc);
 	if (atomic_inc_return(&sgc->ref) == 1)
-		cpumask_copy(group_balance_mask(sg), mask);
+		cpumask_copy(group_balance_mask(sg), sched_domains_tmpmask2);
 	else
-		WARN_ON_ONCE(!cpumask_equal(group_balance_mask(sg), mask));
+		WARN_ON_ONCE(!cpumask_equal(group_balance_mask(sg),
+					     sched_domains_tmpmask2));
 
 	/*
 	 * Initialize sgc->capacity such that even if we mess up the
@@ -1376,17 +1900,17 @@ static void init_overlap_sched_group(struct sched_domain *sd,
 }
 
 static struct sched_domain *
-find_descended_sibling(struct sched_domain *sd, struct sched_domain *sibling)
+find_descended_sibling(struct sched_domain *sibling, struct sched_domain *sd)
 {
-	struct sched_domain *child;
+	struct sched_domain *__safec_nullable child;
 
 	/*
 	 * The proper descendant would be the one whose child won't span out
 	 * of sd
 	 */
-	while ((child = sibling->child) &&
-	       !cpumask_subset(sched_domain_span(child),
-			       sched_domain_span(sd)))
+	while ((child = safec_sd_child(sibling)) &&
+	       !cpumask_subset(safec_sd_span(child),
+			       safec_sd_span(sd)))
 		sibling = child;
 
 	/*
@@ -1394,9 +1918,9 @@ find_descended_sibling(struct sched_domain *sd, struct sched_domain *sibling)
 	 * to go down to skip those sched_domains which don't contribute to
 	 * scheduling because they will be degenerated in cpu_attach_domain
 	 */
-	while ((child = sibling->child) &&
-	       cpumask_equal(sched_domain_span(child),
-			     sched_domain_span(sibling)))
+	while ((child = safec_sd_child(sibling)) &&
+	       cpumask_equal(safec_sd_span(child),
+			     safec_sd_span(sibling)))
 		sibling = child;
 
 	return sibling;
@@ -1404,24 +1928,26 @@ find_descended_sibling(struct sched_domain *sd, struct sched_domain *sibling)
 
 static int
 build_overlap_sched_groups(struct sched_domain *sd, int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
-	struct sched_group *first = NULL, *last = NULL, *sg;
-	const struct cpumask *span = sched_domain_span(sd);
-	struct cpumask *covered = sched_domains_tmpmask;
+	struct safec_sg_ring ring = {};
+	const struct cpumask *span = safec_sd_span(sd);
 	sched_sdd_ptr_t sdd = sched_sd_get_sdd(sd);
-	struct sched_domain *sibling;
+	struct sched_domain *__safec_nullable sibling;
 	int i;
 
-	cpumask_clear(covered);
+	cpumask_clear(sched_domains_tmpmask);
 
 	for_each_cpu_wrap(i, span, cpu) {
-		struct sched_domain *s_child;
+		struct sched_domain *__safec_nullable s_child;
+		struct sched_domain *cur_sib;
+		struct sched_group *_Owned __safec_nullable sg;
 		struct cpumask *sg_span;
 
-		if (cpumask_test_cpu(i, covered))
+		if (cpumask_test_cpu(i, sched_domains_tmpmask))
 			continue;
 
-		sibling = *per_cpu_ptr(sdd->sd, i);
+		sibling = safec_sdd_sd(sdd, i);
 		if (!sibling)
 			continue;
 
@@ -1435,69 +1961,33 @@ build_overlap_sched_groups(struct sched_domain *sd, int cpu)
 		 * Domains should always include the CPU they're built on, so
 		 * check that.
 		 */
-		if (!cpumask_test_cpu(i, sched_domain_span(sibling)))
+		if (!cpumask_test_cpu(i, safec_sd_span(sibling)))
 			continue;
 
-		/*
-		 * Usually we build sched_group by sibling's child sched_domain
-		 * But for machines whose NUMA diameter are 3 or above, we move
-		 * to build sched_group by sibling's proper descendant's child
-		 * domain because sibling's child sched_domain will span out of
-		 * the sched_domain being built as below.
-		 *
-		 * Smallest diameter=3 topology is:
-		 *
-		 *   node   0   1   2   3
-		 *     0:  10  20  30  40
-		 *     1:  20  10  20  30
-		 *     2:  30  20  10  20
-		 *     3:  40  30  20  10
-		 *
-		 *   0 --- 1 --- 2 --- 3
-		 *
-		 * NUMA-3       0-3             N/A             N/A             0-3
-		 *  groups:     {0-2},{1-3}                                     {1-3},{0-2}
-		 *
-		 * NUMA-2       0-2             0-3             0-3             1-3
-		 *  groups:     {0-1},{1-3}     {0-2},{2-3}     {1-3},{0-1}     {2-3},{0-2}
-		 *
-		 * NUMA-1       0-1             0-2             1-3             2-3
-		 *  groups:     {0},{1}         {1},{2},{0}     {2},{3},{1}     {3},{2}
-		 *
-		 * NUMA-0       0               1               2               3
-		 *
-		 * The NUMA-2 groups for nodes 0 and 3 are obviously buggered, as the
-		 * group span isn't a subset of the domain span.
-		 */
-		s_child = sibling->child;
+		cur_sib = sibling;
+		s_child = safec_sd_child(cur_sib);
 		if (s_child &&
-		    !cpumask_subset(sched_domain_span(s_child), span))
-			sibling = find_descended_sibling(sd, sibling);
+		    !cpumask_subset(safec_sd_span(s_child), span))
+			cur_sib = find_descended_sibling(cur_sib, sd);
 
-		sg = build_group_from_child_sched_domain(sibling, cpu);
+		sg = build_group_from_child_sched_domain(cur_sib, cpu);
 		if (!sg)
 			goto fail;
 
 		sg_span = sched_group_span(sg);
-		cpumask_or(covered, covered, sg_span);
+		cpumask_or(sched_domains_tmpmask, sched_domains_tmpmask, sg_span);
 
-		init_overlap_sched_group(sibling, sg);
+		init_overlap_sched_group(cur_sib, sg);
 
-		if (!first)
-			first = sg;
-		if (last)
-			last->next = sg;
-		last = sg;
-		last->next = first;
+		safec_sg_ring_push_owned(&ring, sg);
 	}
-	if (!first)
+	if (!safec_sg_ring_finish(sd, &ring))
 		goto fail;
-	sd->groups = first;
 
 	return 0;
 
 fail:
-	free_sched_groups(first, 0);
+	free_sched_groups(safec_sg_ring_first(&ring), 0);
 
 	return -ENOMEM;
 }
@@ -1574,27 +2064,43 @@ fail:
  * [*] in other words, the first group of each domain is its child domain.
  */
 
+__unsafe static inline struct sched_group *__safec_nullable
+safec_sdd_bind_group(struct sd_data *sdd, int cpu)
+{
+	struct sched_group *__safec_nullable sg = *per_cpu_ptr(sdd->sg, cpu);
+	struct sched_group_capacity *__safec_nullable sgc = *per_cpu_ptr(sdd->sgc, cpu);
+
+	if (!sg || !sgc)
+		return NULL;
+	sg->sgc = sgc;
+	return sg;
+}
+
 static struct sched_group *__safec_nullable get_group(int cpu, struct sd_data *sdd)
 {
-	struct sched_domain *sd = *per_cpu_ptr(sdd->sd, cpu);
-	struct sched_domain *child;
-	struct sched_group_capacity *sgc;
-	struct sched_group *sg;
+	int orig_cpu = cpu;
+	struct sched_domain *__safec_nullable sd = safec_sdd_sd(sdd, cpu);
+	struct sched_domain *__safec_nullable child;
+	struct sched_group_capacity *__safec_nullable sgc;
+	struct sched_group *__safec_nullable sg;
 	bool already_visited;
+	bool has_child = false;
 
 	if (!sd)
 		return 0;
 
-	child = sd->child;
-	if (child)
-		cpu = cpumask_first(sched_domain_span(child));
+	child = safec_sd_child(sd);
+	if (child) {
+		has_child = true;
+		cpu = cpumask_first(safec_sd_span_const(child));
+	}
 
-	sg = *per_cpu_ptr(sdd->sg, cpu);
-	sgc = *per_cpu_ptr(sdd->sgc, cpu);
-	if (!sg || !sgc)
+	sg = safec_sdd_bind_group(sdd, cpu);
+	if (!sg)
 		return 0;
-
-	sg->sgc = sgc;
+	sgc = safec_sg_sgc(sg);
+	if (!sgc)
+		return 0;
 
 	/* Increase refcounts for claim_allocations: */
 	already_visited = atomic_inc_return(&sg->ref) > 1;
@@ -1605,16 +2111,25 @@ static struct sched_group *__safec_nullable get_group(int cpu, struct sd_data *s
 	if (already_visited)
 		return sg;
 
-	if (child) {
-		cpumask_copy(sched_group_span(sg), sched_domain_span(child));
-		cpumask_copy(group_balance_mask(sg), sched_group_span(sg));
-		sg->flags = child->flags;
+	if (has_child) {
+		struct cpumask *sg_span = sched_group_span(sg);
+		struct sched_domain *__safec_nullable sd2 = safec_sdd_sd(sdd, orig_cpu);
+		struct sched_domain *__safec_nullable child2 = sd2 ? safec_sd_child(sd2) : NULL;
+
+		if (child2) {
+			cpumask_copy(sg_span, safec_sd_span_const(child2));
+			sg->flags = child2->flags;
+			cpumask_copy(group_balance_mask(sg), safec_sg_span_const(sg));
+		}
 	} else {
 		cpumask_set_cpu(cpu, sched_group_span(sg));
 		cpumask_set_cpu(cpu, group_balance_mask(sg));
 	}
 
-	sgc->capacity = SCHED_CAPACITY_SCALE * cpumask_weight(sched_group_span(sg));
+	sgc = safec_sg_sgc(sg);
+	if (!sgc)
+		return 0;
+	sgc->capacity = SCHED_CAPACITY_SCALE * cpumask_weight(safec_sg_span_const(sg));
 	sgc->min_capacity = SCHED_CAPACITY_SCALE;
 	sgc->max_capacity = SCHED_CAPACITY_SCALE;
 
@@ -1630,42 +2145,36 @@ static struct sched_group *__safec_nullable get_group(int cpu, struct sd_data *s
  */
 static int
 build_sched_groups(struct sched_domain *sd, int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
-	struct sched_group *first = NULL, *last = NULL;
+	struct safec_sg_ring ring = {};
 	sched_sdd_ptr_t sdd = sched_sd_get_sdd(sd);
-	const struct cpumask *span = sched_domain_span(sd);
-	struct cpumask *covered;
+	const struct cpumask *span = safec_sd_span(sd);
 	int i;
 
 	lockdep_assert_held(&sched_domains_mutex);
-	covered = sched_domains_tmpmask;
 
-	cpumask_clear(covered);
+	cpumask_clear(sched_domains_tmpmask);
 
 	for_each_cpu_wrap(i, span, cpu) {
-		struct sched_group *sg;
+		struct sched_group *__safec_nullable sg;
 
-		if (cpumask_test_cpu(i, covered))
+		if (cpumask_test_cpu(i, sched_domains_tmpmask))
 			continue;
 
 		sg = get_group(i, sdd);
 		if (!sg)
 			continue;
 
-		cpumask_or(covered, covered, sched_group_span(sg));
+		cpumask_or(sched_domains_tmpmask, sched_domains_tmpmask,
+			   safec_sg_span_const(sg));
 
-		if (!first)
-			first = sg;
-		if (last)
-			last->next = sg;
-		last = sg;
+		safec_sg_ring_push(&ring, sg);
 	}
-	if (!first || !last) {
+	if (!safec_sg_ring_finish(sd, &ring)) {
 		WARN_ON_ONCE(1);
 		return -EINVAL;
 	}
-	last->next = first;
-	sd->groups = first;
 
 	return 0;
 }
@@ -1680,41 +2189,55 @@ build_sched_groups(struct sched_domain *sd, int cpu)
  * group having more cpu_capacity will pickup more load compared to the
  * group having less cpu_capacity.
  */
-static void init_sched_groups_capacity(int cpu, struct sched_domain *sd)
+static int safec_count_mask_cores(struct cpumask *mask)
 {
-	struct sched_group *sg = sd->groups;
-	struct cpumask *mask = sched_domains_tmpmask2;
+	int cpu, cores = 0;
 
-	WARN_ON(!sg);
+	for_each_cpu(cpu, mask) {
+		cores++;
+		cpumask_andnot(mask, mask, cpu_smt_mask(cpu));
+	}
+	return cores;
+}
+
+static void init_sched_groups_capacity(int cpu, struct sched_domain *sd)
+	_Requires(&safec_sched_domains_lock)
+{
+	struct sched_group *__safec_nullable sg = safec_sd_groups(sd);
+	struct sched_group *__safec_nullable bal_sg;
+	uintptr_t first_addr;
+
+	if (!sg) {
+		WARN_ON(1);
+		return;
+	}
+	first_addr = safec_sg_addr(sg);
 
 	do {
-		int cpu, cores = 0, max_cpu = -1;
+		int group_cpu, max_cpu = -1;
 
-		sg->group_weight = cpumask_weight(sched_group_span(sg));
+		sg->group_weight = cpumask_weight(safec_sg_span_const(sg));
 
-		cpumask_copy(mask, sched_group_span(sg));
-		for_each_cpu(cpu, mask) {
-			cores++;
-			cpumask_andnot(mask, mask, cpu_smt_mask(cpu));
-		}
-		sg->cores = cores;
+		cpumask_copy(sched_domains_tmpmask2, safec_sg_span_const(sg));
+		sg->cores = safec_count_mask_cores(sched_domains_tmpmask2);
 
 		if (!(sd->flags & SD_ASYM_PACKING))
 			goto next;
 
-		for_each_cpu(cpu, sched_group_span(sg)) {
+		for_each_cpu(group_cpu, safec_sg_span_const(sg)) {
 			if (max_cpu < 0)
-				max_cpu = cpu;
-			else if (sched_asym_prefer(cpu, max_cpu))
-				max_cpu = cpu;
+				max_cpu = group_cpu;
+			else if (sched_asym_prefer(group_cpu, max_cpu))
+				max_cpu = group_cpu;
 		}
 		sg->asym_prefer_cpu = max_cpu;
 
 next:
-		sg = sg->next;
-	} while (sg != sd->groups);
+		sg = safec_sg_next(sg);
+	} while (sg && safec_sg_addr(sg) != first_addr);
 
-	if (cpu != group_balance_cpu(sg))
+	bal_sg = safec_sd_groups(sd);
+	if (!bal_sg || cpu != group_balance_cpu(bal_sg))
 		return;
 
 	update_group_capacity(sd, cpu);
@@ -1724,12 +2247,12 @@ next:
 void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio)
 {
 	int asym_prefer_cpu = cpu;
-	struct sched_domain *sd;
+	struct sched_domain *__safec_nullable sd;
 
-	guard(rcu)();
+	rcu_read_lock();
 
-	for_each_domain(cpu, sd) {
-		struct sched_group *sg;
+	for (sd = safec_rq_deref_sd(cpu_rq(cpu)); sd; sd = safec_sd_parent(sd)) {
+		struct sched_group *__safec_nullable sg;
 		int group_cpu;
 
 		if (!(sd->flags & SD_ASYM_PACKING))
@@ -1746,7 +2269,9 @@ void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio)
 		 */
 		WARN_ON_ONCE(sd->flags & SD_NUMA);
 
-		sg = sd->groups;
+		sg = safec_sd_groups(sd);
+		if (!sg)
+			continue;
 		if (cpu != sg->asym_prefer_cpu) {
 			/*
 			 * Since the parent is a superset of the current group,
@@ -1754,10 +2279,12 @@ void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio)
 			 * current level, it cannot be the preferred CPU at a
 			 * higher levels either.
 			 */
-			if (!sched_asym_prefer(cpu, sg->asym_prefer_cpu))
+			if (!sched_asym_prefer(cpu, sg->asym_prefer_cpu)) {
+				rcu_read_unlock();
 				return;
+			}
 
-			WRITE_ONCE(sg->asym_prefer_cpu, cpu);
+			safec_sg_set_asym_prefer_cpu(sg, cpu);
 			continue;
 		}
 
@@ -1765,13 +2292,15 @@ void sched_update_asym_prefer_cpu(int cpu, int old_prio, int new_prio)
 		if (new_prio >= old_prio)
 			continue;
 
-		for_each_cpu(group_cpu, sched_group_span(sg)) {
+		for_each_cpu(group_cpu, safec_sg_span_const(sg)) {
 			if (sched_asym_prefer(group_cpu, asym_prefer_cpu))
 				asym_prefer_cpu = group_cpu;
 		}
 
-		WRITE_ONCE(sg->asym_prefer_cpu, asym_prefer_cpu);
+		safec_sg_set_asym_prefer_cpu(sg, asym_prefer_cpu);
 	}
+
+	rcu_read_unlock();
 }
 
 /*
@@ -1786,7 +2315,7 @@ LIST_HEAD(asym_cap_list);
  * Verify whether there is any CPU capacity asymmetry in a given sched domain.
  * Provides sd_flags reflecting the asymmetry scope.
  */
-static inline int
+__unsafe static inline int
 asym_cpu_capacity_classify(const struct cpumask *sd_span,
 			   const struct cpumask *cpu_map)
 {
@@ -1820,13 +2349,13 @@ asym_cpu_capacity_classify(const struct cpumask *sd_span,
 
 }
 
-static void free_asym_cap_entry(struct rcu_head *head)
+__unsafe static void free_asym_cap_entry(struct rcu_head *head)
 {
 	struct asym_cap_data *entry = container_of(head, struct asym_cap_data, rcu);
 	kfree(entry);
 }
 
-static inline void asym_cpu_capacity_update_data(int cpu)
+__unsafe static inline void asym_cpu_capacity_update_data(int cpu)
 {
 	unsigned long capacity = arch_scale_cpu_capacity(cpu);
 	struct asym_cap_data *insert_entry = NULL;
@@ -1862,7 +2391,7 @@ done:
  * An update requires explicit request to rebuild sched domains
  * with state indicating CPU topology changes.
  */
-static void asym_cpu_capacity_scan(void)
+__unsafe static void asym_cpu_capacity_scan(void)
 {
 	struct asym_cap_data *entry, *next;
 	int cpu;
@@ -1896,22 +2425,27 @@ static void asym_cpu_capacity_scan(void)
  * Non-inlined to reduce accumulated stack pressure in build_sched_domains()
  */
 
-static int default_relax_domain_level = -1;
-int sched_domain_level_max;
+static _Atomic int default_relax_domain_level __ro_after_init = -1;
+int sched_domain_level_max _Guarded_by(safec_sched_domains_lock);
 
 static int __init setup_relax_domain_level(char *str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s;
+	const char *__null_terminated s = safec_boot_str(str);
+	int val;
 
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-	if (kstrtoint(s, 0, &default_relax_domain_level))
-#else
-	if (kstrtoint(str, 0, &default_relax_domain_level))
-#endif
+	if (kstrtoint(s, 0, &val))
 		pr_warn("Unable to set relax_domain_level\n");
+	else
+		default_relax_domain_level = val;
+#else
+	int val;
+
+	if (kstrtoint(str, 0, &val))
+		pr_warn("Unable to set relax_domain_level\n");
+	else
+		default_relax_domain_level = val;
+#endif
 
 	return 1;
 }
@@ -1946,12 +2480,11 @@ static void __free_domain_allocs(struct s_data *d, enum s_alloc what,
 {
 	switch (what) {
 	case sa_rootdomain:
-		if (d->rd && !atomic_read(&d->rd->refcount))
-			free_rootdomain(&d->rd->rcu);
+		__s_data_free_rd(d);
 		fallthrough;
 	case sa_sd:
-		if (d->sd)
-			sched_free_percpu(d->sd);
+		if (__s_data_has_sd(d))
+			__s_data_free_sd(d);
 		fallthrough;
 	case sa_sd_shared:
 		__sds_free(d, cpu_map);
@@ -1967,17 +2500,15 @@ static void __free_domain_allocs(struct s_data *d, enum s_alloc what,
 static enum s_alloc
 __visit_domain_allocation_hell(struct s_data *d, const struct cpumask *cpu_map)
 {
-	memset(d, 0, sizeof(*d));
+	__s_data_zero(d);
 
 	if (__sdt_alloc(cpu_map))
 		return sa_sd_storage;
 	if (__sds_alloc(d, cpu_map))
 		return sa_sd_shared;
-	d->sd = alloc_percpu(struct sched_domain *);
-	if (!d->sd)
+	if (!__s_data_alloc_sd(d))
 		return sa_sd_shared;
-	d->rd = alloc_rootdomain();
-	if (!d->rd)
+	if (!__s_data_alloc_rd(d))
 		return sa_sd;
 
 	return sa_rootdomain;
@@ -1993,23 +2524,23 @@ static void claim_allocations(int cpu, struct s_data *d)
 	struct sched_domain *__safec_nullable sd;
 	struct sched_domain_shared *__safec_nullable sds;
 
-	sds = *per_cpu_ptr(d->sds, cpu);
+	sds = __s_data_sds_get(d, cpu);
 	if (sds && atomic_read(&sds->ref))
-		*per_cpu_ptr(d->sds, cpu) = NULL;
+		__s_data_sds_set(d, cpu, NULL);
 
-	for (sd = *per_cpu_ptr(d->sd, cpu); sd; sd = sd->parent) {
+	for (sd = __s_data_sd_get(d, cpu); sd; sd = safec_sd_parent(sd)) {
 		sched_sdd_ptr_t sdd = sched_sd_get_sdd(sd);
-		struct sched_group *sg = *per_cpu_ptr(sdd->sg, cpu);
-		struct sched_group_capacity *sgc = *per_cpu_ptr(sdd->sgc, cpu);
+		struct sched_group *__safec_nullable sg = safec_sdd_sg(sdd, cpu);
+		struct sched_group_capacity *__safec_nullable sgc = safec_sdd_sgc(sdd, cpu);
 
-		WARN_ON_ONCE(*per_cpu_ptr(sdd->sd, cpu) != sd);
-		*per_cpu_ptr(sdd->sd, cpu) = NULL;
+		WARN_ON_ONCE(safec_sdd_sd(sdd, cpu) != sd);
+		safec_sdd_set_sd(sdd, cpu, NULL);
 
 		if (sg && atomic_read(&sg->ref))
-			*per_cpu_ptr(sdd->sg, cpu) = NULL;
+			safec_sdd_set_sg(sdd, cpu, NULL);
 
 		if (sgc && atomic_read(&sgc->ref))
-			*per_cpu_ptr(sdd->sgc, cpu) = NULL;
+			safec_sdd_set_sgc(sdd, cpu, NULL);
 	}
 }
 
@@ -2054,29 +2585,69 @@ static struct cpumask		***sched_domains_numa_masks;
 	 SD_NUMA		|	\
 	 SD_ASYM_PACKING)
 
+__unsafe static inline void
+safec_sd_init_fields(struct sched_domain *sd,
+		     struct sched_domain *__safec_nullable child,
+		     const struct sched_domain_topology_level *tl,
+		     int sd_weight, int sd_flags, u64 now)
+{
+	*sd = (struct sched_domain){
+		.min_interval		= sd_weight,
+		.max_interval		= 2*sd_weight,
+		.busy_factor		= 16,
+		.imbalance_pct		= 117,
+
+		.cache_nice_tries	= 0,
+
+		.flags			= 1*SD_BALANCE_NEWIDLE
+					| 1*SD_BALANCE_EXEC
+					| 1*SD_BALANCE_FORK
+					| 0*SD_BALANCE_WAKE
+					| 1*SD_WAKE_AFFINE
+					| 0*SD_SHARE_CPUCAPACITY
+					| 0*SD_SHARE_LLC
+					| 0*SD_SERIALIZE
+					| 1*SD_PREFER_SIBLING
+					| 0*SD_NUMA
+					| sd_flags
+					,
+
+		.last_balance		= jiffies,
+		.balance_interval	= sd_weight,
+
+		/* 50% success rate */
+		.newidle_call		= 512,
+		.newidle_success	= 256,
+		.newidle_ratio		= 512,
+		.newidle_stamp		= now,
+
+		.max_newidle_lb_cost	= 0,
+		.last_decay_max_lb_cost	= jiffies,
+		.child			= child,
+		.name			= tl->name,
+	};
+}
+
 static struct sched_domain *__safec_nullable
 sd_init(struct sched_domain_topology_level *tl,
 	const struct cpumask *cpu_map,
 	struct sched_domain *__safec_nullable child, int cpu)
 {
-	struct sd_data *sdd = &tl->data;
-	struct sched_domain *sd = *per_cpu_ptr(sdd->sd, cpu);
-	sched_domain_mask_f __safec_nullable mask_fn = tl->mask;
-	sched_domain_flags_f __safec_nullable flags_fn = tl->sd_flags;
-	int sd_id, sd_weight, sd_flags = 0;
+	struct sd_data *sdd = safec_tl_sdd(tl);
+	struct sched_domain *__safec_nullable sd = safec_sdd_sd(sdd, cpu);
+	int sd_id, sd_weight, sd_flags;
 	struct cpumask *sd_span;
 	u64 now = sched_clock();
 
-	if (!sd || !mask_fn)
+	if (!sd || !safec_tl_has_mask(tl))
 		return 0;
 
-	sd_span = sched_domain_span(sd);
-	cpumask_and(sd_span, cpu_map, mask_fn(tl, cpu));
+	sd_span = safec_sd_span(sd);
+	cpumask_and(sd_span, cpu_map, safec_tl_call_mask(tl, cpu));
 	sd_weight = cpumask_weight(sd_span);
 	sd_id = cpumask_first(sd_span);
 
-	if (flags_fn)
-		sd_flags = (*flags_fn)();
+	sd_flags = safec_tl_call_flags(tl);
 	if (WARN_ONCE(sd_flags & ~TOPOLOGY_SD_FLAGS,
 		      "wrong sd_flags in topology description\n"))
 		sd_flags &= TOPOLOGY_SD_FLAGS;
@@ -2086,43 +2657,7 @@ sd_init(struct sched_domain_topology_level *tl,
 #endif
 	sd_flags |= asym_cpu_capacity_classify(sd_span, cpu_map);
 
-	__unsafe {
-		*sd = (struct sched_domain){
-			.min_interval		= sd_weight,
-			.max_interval		= 2*sd_weight,
-			.busy_factor		= 16,
-			.imbalance_pct		= 117,
-
-			.cache_nice_tries	= 0,
-
-			.flags			= 1*SD_BALANCE_NEWIDLE
-						| 1*SD_BALANCE_EXEC
-						| 1*SD_BALANCE_FORK
-						| 0*SD_BALANCE_WAKE
-						| 1*SD_WAKE_AFFINE
-						| 0*SD_SHARE_CPUCAPACITY
-						| 0*SD_SHARE_LLC
-						| 0*SD_SERIALIZE
-						| 1*SD_PREFER_SIBLING
-						| 0*SD_NUMA
-						| sd_flags
-						,
-
-			.last_balance		= jiffies,
-			.balance_interval	= sd_weight,
-
-			/* 50% success rate */
-			.newidle_call		= 512,
-			.newidle_success	= 256,
-			.newidle_ratio		= 512,
-			.newidle_stamp		= now,
-
-			.max_newidle_lb_cost	= 0,
-			.last_decay_max_lb_cost	= jiffies,
-			.child			= child,
-			.name			= tl->name,
-		};
-	}
+	safec_sd_init_fields(sd, child, tl, sd_weight, sd_flags, now);
 
 	WARN_ONCE((sd->flags & (SD_SHARE_CPUCAPACITY | SD_ASYM_CPUCAPACITY)) ==
 		  (SD_SHARE_CPUCAPACITY | SD_ASYM_CPUCAPACITY),
@@ -2210,14 +2745,74 @@ const struct cpumask *tl_mc_mask(struct sched_domain_topology_level *tl, int cpu
 
 #define llc_mask(cpu) arch_llc_mask(cpu)
 
-const struct cpumask *tl_pkg_mask(struct sched_domain_topology_level *tl, int cpu)
+__unsafe static inline const struct cpumask *_Static
+safec_llc_mask(int cpu)
+{
+	return llc_mask(cpu);
+}
+
+__unsafe static inline const struct cpumask *
+safec_tl_cpu_node_mask(struct sched_domain_topology_level *tl, int cpu)
 {
 	return cpu_node_mask(cpu);
+}
+
+const struct cpumask *tl_pkg_mask(struct sched_domain_topology_level *tl, int cpu)
+{
+	return safec_tl_cpu_node_mask(tl, cpu);
 }
 
 /*
  * Topology list, bottom-up.
  */
+#ifdef __SAFE_C__
+#define __SDTL_ELEM(maskfn, flagsfn, dname) \
+	{ .mask = maskfn, .sd_flags = flagsfn, .name = #dname }
+__unsafe static struct sched_domain_topology_level default_topology[] = {
+#ifdef CONFIG_SCHED_SMT
+	__SDTL_ELEM(tl_smt_mask, cpu_smt_flags, SMT),
+#endif
+
+#ifdef CONFIG_SCHED_CLUSTER
+	__SDTL_ELEM(tl_cls_mask, cpu_cluster_flags, CLS),
+#endif
+
+#ifdef CONFIG_SCHED_MC
+	__SDTL_ELEM(tl_mc_mask, cpu_core_flags, MC),
+#endif
+	__SDTL_ELEM(tl_pkg_mask, NULL, PKG),
+	{ NULL, },
+};
+
+struct safec_sdtl_box {
+	struct sched_domain_topology_level *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_sdtl_box __safec_sdtl_box = {
+	.ptr = default_topology,
+};
+__unsafe static struct safec_sdtl_box __safec_sdtl_saved_box;
+
+__unsafe static __always_inline struct sched_domain_topology_level *__safec_nullable
+__safec_sdtl_get(const struct safec_sdtl_box *box)
+{
+	return __unsafe_forge_single(struct sched_domain_topology_level *__safec_nullable,
+				     box->ptr);
+}
+
+__unsafe static __always_inline void
+__safec_sdtl_set(struct safec_sdtl_box *box,
+		 struct sched_domain_topology_level *__safec_nullable p)
+{
+	box->ptr = __unsafe_forge_single(
+		struct sched_domain_topology_level *_Unchecked __safec_nullable, p);
+}
+#define __safec_topology_get()		__safec_sdtl_get(&__safec_sdtl_box)
+#define __safec_topology_set(v)		__safec_sdtl_set(&__safec_sdtl_box, (v))
+#define __safec_topology_saved_get()	__safec_sdtl_get(&__safec_sdtl_saved_box)
+#define __safec_topology_saved_set(v)	__safec_sdtl_set(&__safec_sdtl_saved_box, (v))
+
+#define __safec_topology_head()		__safec_sdtl_get(&__safec_sdtl_box)
+#else
 static struct sched_domain_topology_level default_topology[] = {
 #ifdef CONFIG_SCHED_SMT
 	SDTL_INIT(tl_smt_mask, cpu_smt_flags, SMT),
@@ -2237,30 +2832,41 @@ static struct sched_domain_topology_level default_topology[] = {
 static struct sched_domain_topology_level *sched_domain_topology =
 	default_topology;
 static struct sched_domain_topology_level *__safec_nullable sched_domain_topology_saved;
+#define __safec_topology_get()		sched_domain_topology
+#define __safec_topology_head()		sched_domain_topology
+#define __safec_topology_set(v)		(sched_domain_topology = (v))
+#define __safec_topology_saved_get()	sched_domain_topology_saved
+#define __safec_topology_saved_set(v)	(sched_domain_topology_saved = (v))
+#endif
 
-static inline struct sched_domain_topology_level *
+__unsafe static inline struct sched_domain_topology_level *
 sd_topology_next(struct sched_domain_topology_level *tl)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct sched_domain_topology_level *,
-					     (void *)((unsigned long)tl + sizeof(*tl)));
-	}
+	return __unsafe_forge_single(struct sched_domain_topology_level *,
+				     (void *)((unsigned long)tl + sizeof(*tl)));
 #else
 	return tl + 1;
 #endif
 }
 
+#ifdef __SAFE_C__
+#define for_each_sd_topology(tl)			\
+	for (tl = __safec_topology_head(); tl && safec_tl_has_mask(tl); tl = sd_topology_next(tl))
+#else
 #define for_each_sd_topology(tl)			\
 	for (tl = sched_domain_topology; tl->mask; tl = sd_topology_next(tl))
+#endif
 
 void __init set_sched_topology(struct sched_domain_topology_level *tl)
 {
 	if (WARN_ON_ONCE(sched_smp_initialized))
 		return;
 
-	sched_domain_topology = tl;
-	sched_domain_topology_saved = 0;
+	__unsafe {
+		__safec_topology_set(tl);
+		__safec_topology_saved_set(0);
+	}
 }
 
 #ifdef CONFIG_NUMA
@@ -2544,18 +3150,25 @@ void sched_init_numa(int offline_node)
 	rcu_assign_pointer(sched_domains_numa_masks, masks);
 
 	/* Compute default topology size */
-	for (i = 0; sched_domain_topology[i].mask; i++);
+	{
+		struct sched_domain_topology_level *cur;
 
-	tl = kzalloc((i + nr_levels + 1) *
-			sizeof(struct sched_domain_topology_level), GFP_KERNEL);
-	if (!tl)
-		return;
+		__unsafe {
+			cur = __safec_topology_get();
+		}
+		for (i = 0; cur[i].mask; i++);
 
-	/*
-	 * Copy the default topology bits..
-	 */
-	for (i = 0; sched_domain_topology[i].mask; i++)
-		tl[i] = sched_domain_topology[i];
+		tl = kzalloc((i + nr_levels + 1) *
+				sizeof(struct sched_domain_topology_level), GFP_KERNEL);
+		if (!tl)
+			return;
+
+		/*
+		 * Copy the default topology bits..
+		 */
+		for (i = 0; cur[i].mask; i++)
+			tl[i] = cur[i];
+	}
 
 	/*
 	 * Add the NUMA identity distance, aka single NODE.
@@ -2570,8 +3183,10 @@ void sched_init_numa(int offline_node)
 		tl[i].numa_level = j;
 	}
 
-	sched_domain_topology_saved = sched_domain_topology;
-	sched_domain_topology = tl;
+	__unsafe {
+		__safec_topology_saved_set(__safec_topology_get());
+		__safec_topology_set(tl);
+	}
 
 	sched_domains_numa_levels = nr_levels;
 
@@ -2611,10 +3226,21 @@ static void sched_reset_numa(void)
 		}
 		kfree(masks);
 	}
-	if (sched_domain_topology_saved) {
-		kfree(sched_domain_topology);
-		sched_domain_topology = sched_domain_topology_saved;
-		sched_domain_topology_saved = NULL;
+	{
+		struct sched_domain_topology_level *__safec_nullable saved;
+		struct sched_domain_topology_level *__safec_nullable cur;
+
+		__unsafe {
+			saved = __safec_topology_saved_get();
+			cur = __safec_topology_get();
+		}
+		if (saved) {
+			kfree(cur);
+			__unsafe {
+				__safec_topology_set(saved);
+				__safec_topology_saved_set(NULL);
+			}
+		}
 	}
 }
 
@@ -2805,55 +3431,93 @@ EXPORT_SYMBOL_GPL(sched_numa_hop_mask);
 
 #endif /* CONFIG_NUMA */
 
+__unsafe static inline int safec_sdd_alloc_percpu(struct sd_data *sdd)
+{
+	sdd->sd = alloc_percpu(struct sched_domain *);
+	if (!sdd->sd)
+		return -ENOMEM;
+
+	sdd->sg = alloc_percpu(struct sched_group *);
+	if (!sdd->sg)
+		return -ENOMEM;
+
+	sdd->sgc = alloc_percpu(struct sched_group_capacity *);
+	if (!sdd->sgc)
+		return -ENOMEM;
+
+	return 0;
+}
+
+__unsafe static inline int safec_sdd_alloc_cpu(struct sd_data *sdd, int cpu)
+{
+	struct sched_domain *sd;
+	struct sched_group *sg;
+	struct sched_group_capacity *sgc;
+
+	sd = kzalloc_node(sizeof(struct sched_domain) + cpumask_size(),
+			  GFP_KERNEL, cpu_to_node(cpu));
+	if (!sd)
+		return -ENOMEM;
+	*per_cpu_ptr(sdd->sd, cpu) = sd;
+
+	sg = kzalloc_node(sizeof(struct sched_group) + cpumask_size(),
+			  GFP_KERNEL, cpu_to_node(cpu));
+	if (!sg)
+		return -ENOMEM;
+	sg->next = sg;
+	*per_cpu_ptr(sdd->sg, cpu) = sg;
+
+	sgc = kzalloc_node(sizeof(struct sched_group_capacity) + cpumask_size(),
+			   GFP_KERNEL, cpu_to_node(cpu));
+	if (!sgc)
+		return -ENOMEM;
+	sgc->id = cpu;
+	*per_cpu_ptr(sdd->sgc, cpu) = sgc;
+	return 0;
+}
+
+__unsafe static inline void safec_sdd_free_cpu(struct sd_data *sdd, int cpu)
+{
+	if (sdd->sd) {
+		struct sched_domain *sd = *per_cpu_ptr(sdd->sd, cpu);
+
+		if (sd && (sd->flags & SD_NUMA))
+			free_sched_groups(sd->groups, 0);
+		kfree(*per_cpu_ptr(sdd->sd, cpu));
+	}
+	if (sdd->sg)
+		kfree(*per_cpu_ptr(sdd->sg, cpu));
+	if (sdd->sgc)
+		kfree(*per_cpu_ptr(sdd->sgc, cpu));
+}
+
+__unsafe static inline void safec_sdd_free_percpu(struct sd_data *sdd)
+{
+	sched_free_percpu(sdd->sd);
+	sdd->sd = NULL;
+	sched_free_percpu(sdd->sg);
+	sdd->sg = NULL;
+	sched_free_percpu(sdd->sgc);
+	sdd->sgc = NULL;
+}
+
 static int __sdt_alloc(const struct cpumask *cpu_map)
 {
 	struct sched_domain_topology_level *tl;
 	int j;
 
 	for_each_sd_topology(tl) {
-		struct sd_data *sdd = &tl->data;
+		struct sd_data *sdd = safec_tl_sdd(tl);
+		int err;
 
-		sdd->sd = alloc_percpu(struct sched_domain *);
-		if (!sdd->sd)
-			return -ENOMEM;
-
-		sdd->sg = alloc_percpu(struct sched_group *);
-		if (!sdd->sg)
-			return -ENOMEM;
-
-		sdd->sgc = alloc_percpu(struct sched_group_capacity *);
-		if (!sdd->sgc)
-			return -ENOMEM;
+		err = safec_sdd_alloc_percpu(sdd);
+		if (err)
+			return err;
 
 		for_each_cpu(j, cpu_map) {
-			struct sched_domain *sd;
-			struct sched_group *sg;
-			struct sched_group_capacity *sgc;
-
-			sd = kzalloc_node(sizeof(struct sched_domain) + cpumask_size(),
-					GFP_KERNEL, cpu_to_node(j));
-			if (!sd)
-				return -ENOMEM;
-
-			*per_cpu_ptr(sdd->sd, j) = sd;
-
-			sg = kzalloc_node(sizeof(struct sched_group) + cpumask_size(),
-					GFP_KERNEL, cpu_to_node(j));
-			if (!sg)
-				return -ENOMEM;
-
-			sg->next = sg;
-
-			*per_cpu_ptr(sdd->sg, j) = sg;
-
-			sgc = kzalloc_node(sizeof(struct sched_group_capacity) + cpumask_size(),
-					GFP_KERNEL, cpu_to_node(j));
-			if (!sgc)
-				return -ENOMEM;
-
-			sgc->id = j;
-
-			*per_cpu_ptr(sdd->sgc, j) = sgc;
+			err = safec_sdd_alloc_cpu(sdd, j);
+			if (err)
+				return err;
 		}
 	}
 
@@ -2866,49 +3530,39 @@ static void __sdt_free(const struct cpumask *cpu_map)
 	int j;
 
 	for_each_sd_topology(tl) {
-		struct sd_data *sdd = &tl->data;
+		struct sd_data *sdd = safec_tl_sdd(tl);
 
-		for_each_cpu(j, cpu_map) {
-			struct sched_domain *sd;
-
-			if (sdd->sd) {
-				sd = *per_cpu_ptr(sdd->sd, j);
-				if (sd && (sd->flags & SD_NUMA))
-					free_sched_groups(sd->groups, 0);
-				kfree(*per_cpu_ptr(sdd->sd, j));
-			}
-
-			if (sdd->sg)
-				kfree(*per_cpu_ptr(sdd->sg, j));
-			if (sdd->sgc)
-				kfree(*per_cpu_ptr(sdd->sgc, j));
-		}
-		sched_free_percpu(sdd->sd);
-		sdd->sd = NULL;
-		sched_free_percpu(sdd->sg);
-		sdd->sg = NULL;
-		sched_free_percpu(sdd->sgc);
-		sdd->sgc = NULL;
+		for_each_cpu(j, cpu_map)
+			safec_sdd_free_cpu(sdd, j);
+		safec_sdd_free_percpu(sdd);
 	}
+}
+
+__unsafe static inline int safec_s_data_alloc_sds_cpu(struct s_data *d, int cpu)
+{
+	struct sched_domain_shared *sds;
+
+	sds = kzalloc_node(sizeof(struct sched_domain_shared),
+			   GFP_KERNEL, cpu_to_node(cpu));
+	if (!sds)
+		return -ENOMEM;
+
+	__s_data_sds_set(d, cpu, sds);
+	return 0;
 }
 
 static int __sds_alloc(struct s_data *d, const struct cpumask *cpu_map)
 {
 	int j;
 
-	d->sds = alloc_percpu(struct sched_domain_shared *);
-	if (!d->sds)
+	if (!__s_data_alloc_sds(d))
 		return -ENOMEM;
 
 	for_each_cpu(j, cpu_map) {
-		struct sched_domain_shared *sds;
+		int err = safec_s_data_alloc_sds_cpu(d, j);
 
-		sds = kzalloc_node(sizeof(struct sched_domain_shared),
-				GFP_KERNEL, cpu_to_node(j));
-		if (!sds)
-			return -ENOMEM;
-
-		*per_cpu_ptr(d->sds, j) = sds;
+		if (err)
+			return err;
 	}
 
 	return 0;
@@ -2918,14 +3572,13 @@ static void __sds_free(struct s_data *d, const struct cpumask *cpu_map)
 {
 	int j;
 
-	if (!d->sds)
+	if (!__s_data_has_sds(d))
 		return;
 
 	for_each_cpu(j, cpu_map)
-		kfree(*per_cpu_ptr(d->sds, j));
+		kfree(__s_data_sds_get(d, j));
 
-	sched_free_percpu(d->sds);
-	d->sds = NULL;
+	__s_data_free_sds(d);
 }
 
 static struct sched_domain *__safec_nullable
@@ -2933,8 +3586,9 @@ build_sched_domain(struct sched_domain_topology_level *tl,
 		const struct cpumask *cpu_map,
 		struct sched_domain_attr *__safec_nullable attr,
 		struct sched_domain *__safec_nullable child, int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
-	struct sched_domain *sd = sd_init(tl, cpu_map, child, cpu);
+	struct sched_domain *__safec_nullable sd = sd_init(tl, cpu_map, child, cpu);
 
 	if (!sd)
 		return 0;
@@ -2942,17 +3596,17 @@ build_sched_domain(struct sched_domain_topology_level *tl,
 	if (child) {
 		sd->level = child->level + 1;
 		sched_domain_level_max = max(sched_domain_level_max, sd->level);
-		child->parent = sd;
+		safec_sd_set_parent(child, sd);
 
-		if (!cpumask_subset(sched_domain_span(child),
-				    sched_domain_span(sd))) {
+		if (!cpumask_subset(safec_sd_span(child),
+				    safec_sd_span(sd))) {
 			pr_err("BUG: arch topology borken\n");
 			pr_err("     the %s domain not a subset of the %s domain\n",
-					child->name, sd->name);
+					safec_sd_name(child), safec_sd_name(sd));
 			/* Fixup, ensure @sd has at least @child CPUs. */
-			cpumask_or(sched_domain_span(sd),
-				   sched_domain_span(sd),
-				   sched_domain_span(child));
+			cpumask_or(safec_sd_span(sd),
+				   safec_sd_span(sd),
+				   safec_sd_span(child));
 		}
 
 	}
@@ -2966,29 +3620,22 @@ build_sched_domain(struct sched_domain_topology_level *tl,
  * any two given CPUs on non-NUMA topology levels.
  */
 static bool topology_span_sane(const struct cpumask *cpu_map)
+	_Requires(&safec_sched_domains_lock)
 {
 	struct sched_domain_topology_level *tl;
-	struct cpumask *covered, *id_seen;
 	int cpu;
 
 	lockdep_assert_held(&sched_domains_mutex);
-	covered = sched_domains_tmpmask;
-	id_seen = sched_domains_tmpmask2;
 
 	for_each_sd_topology(tl) {
-		sched_domain_mask_f __safec_nullable mask_fn = tl->mask;
-		sched_domain_flags_f __safec_nullable flags_fn = tl->sd_flags;
-		int tl_common_flags = 0;
-
-		if (flags_fn)
-			tl_common_flags = (*flags_fn)();
+		int tl_common_flags = safec_tl_call_flags(tl);
 
 		/* NUMA levels are allowed to overlap */
-		if ((tl_common_flags & SD_NUMA) || !mask_fn)
+		if ((tl_common_flags & SD_NUMA) || !safec_tl_has_mask(tl))
 			continue;
 
-		cpumask_clear(covered);
-		cpumask_clear(id_seen);
+		cpumask_clear(sched_domains_tmpmask);
+		cpumask_clear(sched_domains_tmpmask2);
 
 		/*
 		 * Non-NUMA levels cannot partially overlap - they must be either
@@ -2997,23 +3644,23 @@ static bool topology_span_sane(const struct cpumask *cpu_map)
 		 * breaks the linking done for an earlier span.
 		 */
 		for_each_cpu(cpu, cpu_map) {
-			const struct cpumask *tl_cpu_mask = mask_fn(tl, cpu);
+			const struct cpumask *tl_cpu_mask = safec_tl_call_mask(tl, cpu);
 			int id;
 
 			/* lowest bit set in this mask is used as a unique id */
 			id = cpumask_first(tl_cpu_mask);
 
-			if (cpumask_test_cpu(id, id_seen)) {
+			if (cpumask_test_cpu(id, sched_domains_tmpmask2)) {
 				/* First CPU has already been seen, ensure identical spans */
-				if (!cpumask_equal(mask_fn(tl, id), tl_cpu_mask))
+				if (!cpumask_equal(safec_tl_call_mask(tl, id), tl_cpu_mask))
 					return false;
 			} else {
 				/* First CPU hasn't been seen before, ensure it's a completely new span */
-				if (cpumask_intersects(tl_cpu_mask, covered))
+				if (cpumask_intersects(tl_cpu_mask, sched_domains_tmpmask))
 					return false;
 
-				cpumask_or(covered, covered, tl_cpu_mask);
-				cpumask_set_cpu(id, id_seen);
+				cpumask_or(sched_domains_tmpmask, sched_domains_tmpmask, tl_cpu_mask);
+				cpumask_set_cpu(id, sched_domains_tmpmask2);
 			}
 		}
 	}
@@ -3026,7 +3673,7 @@ static bool topology_span_sane(const struct cpumask *cpu_map)
  */
 static void adjust_numa_imbalance(struct sched_domain *sd_llc)
 {
-	struct sched_domain *__safec_nullable llc_parent = sd_llc->parent;
+	struct sched_domain *__safec_nullable llc_parent = safec_sd_parent(sd_llc);
 	struct sched_domain *__safec_nullable parent;
 	unsigned int imb_span = 1;
 	unsigned int imb = 0;
@@ -3076,9 +3723,9 @@ static void adjust_numa_imbalance(struct sched_domain *sd_llc)
 	 * parent which is the lowest an SD_NUMA domain can
 	 * be relative to sd_llc.
 	 */
-	parent = llc_parent->parent;
+	parent = safec_sd_parent(llc_parent);
 	while (parent && !(parent->flags & SD_NUMA))
-		parent = parent->parent;
+		parent = safec_sd_parent(parent);
 
 	imb_span = parent ? parent->span_weight : llc_parent->span_weight;
 
@@ -3088,14 +3735,15 @@ static void adjust_numa_imbalance(struct sched_domain *sd_llc)
 		int factor = max(1U, (parent->span_weight / imb_span));
 
 		parent->imb_numa_nr = imb * factor;
-		parent = parent->parent;
+		parent = safec_sd_parent(parent);
 	}
 }
 
 static void
-init_sched_domain_shared(struct s_data *d, struct sched_domain *sd, int flags)
+init_sched_domain_shared(const struct s_data *d, struct sched_domain *sd, int flags)
 {
-	struct sched_domain_shared *sds = NULL;
+	struct sched_domain_shared *__safec_nullable sds = NULL;
+	struct sched_domain_shared *__safec_nullable sh;
 	int cpu;
 
 	/*
@@ -3112,8 +3760,8 @@ init_sched_domain_shared(struct s_data *d, struct sched_domain *sd, int flags)
 	 * If the domain only has single CPU, allow temporary overlap
 	 * in allocation since the domains will be degenerated later.
 	 */
-	for_each_cpu(cpu, sched_domain_span(sd)) {
-		sds = *per_cpu_ptr(d->sds, cpu);
+	for_each_cpu(cpu, safec_sd_span(sd)) {
+		sds = __s_data_sds_get(d, cpu);
 		if (!sds)
 			continue;
 
@@ -3121,7 +3769,7 @@ init_sched_domain_shared(struct s_data *d, struct sched_domain *sd, int flags)
 		    sd->span_weight == 1 ||
 		    sds->alloc_flags == flags) {
 			sds->alloc_flags = flags;
-			sd->shared = sds;
+			safec_sd_set_shared(sd, sds);
 			break;
 		}
 	}
@@ -3130,21 +3778,23 @@ init_sched_domain_shared(struct s_data *d, struct sched_domain *sd, int flags)
 	 * Use the sd_shared corresponding to the last
 	 * CPU in the span if none are avaialable.
 	 */
-	if (WARN_ON_ONCE(!sd->shared)) {
+	if (!safec_sd_shared(sd)) {
+		WARN_ON_ONCE(1);
 		if (!sds)
 			return;
-		sd->shared = sds;
+		safec_sd_set_shared(sd, sds);
 	}
+	sh = safec_sd_shared(sd);
+	if (!sh)
+		return;
 
 	/*
 	 * nr_busy_cpus is consumed only by the NOHZ kick path via
 	 * sd_balance_shared; on the asym-capacity path it is initialized but
 	 * never read.
 	 */
-	if (!sd->shared)
-		return;
-	atomic_set(&sd->shared->nr_busy_cpus, sd->span_weight);
-	atomic_inc(&sd->shared->ref);
+	atomic_set(&sh->nr_busy_cpus, sd->span_weight);
+	atomic_inc(&sh->ref);
 }
 
 /*
@@ -3164,7 +3814,7 @@ init_sched_domain_shared(struct s_data *d, struct sched_domain *sd, int flags)
  */
 static bool claim_asym_sched_domain_shared(struct s_data *d, int cpu)
 {
-	struct sched_domain *__safec_nullable sd = *per_cpu_ptr(d->sd, cpu);
+	struct sched_domain *__safec_nullable sd = __s_data_sd_get(d, cpu);
 	struct sched_domain *__safec_nullable sd_asym;
 
 	if (!sd)
@@ -3172,7 +3822,7 @@ static bool claim_asym_sched_domain_shared(struct s_data *d, int cpu)
 
 	sd_asym = sd;
 	while (sd_asym && !(sd_asym->flags & SD_ASYM_CPUCAPACITY_FULL))
-		sd_asym = sd_asym->parent;
+		sd_asym = safec_sd_parent(sd_asym);
 
 	if (!sd_asym || (sd_asym->flags & SD_NUMA))
 		return false;
@@ -3182,6 +3832,7 @@ static bool claim_asym_sched_domain_shared(struct s_data *d, int cpu)
 }
 
 static int __sched_domains_alloc_llc_id(void)
+	_Requires(&safec_sched_domains_lock)
 {
 	int lid, max;
 
@@ -3204,20 +3855,21 @@ static int __sched_domains_alloc_llc_id(void)
 }
 
 static void __sched_domains_free_llc_id(int cpu)
+	_Requires(&safec_sched_domains_lock)
 {
 	int i, lid, max;
 
 	lockdep_assert_held(&sched_domains_mutex);
 
-	lid = per_cpu(sd_llc_id, cpu);
+	lid = safec_sd_llc_id_get(cpu);
 	if (lid == -1 || lid >= nr_cpu_ids)
 		return;
 
-	per_cpu(sd_llc_id, cpu) = -1;
+	safec_sd_llc_id_set(cpu, -1);
 
-	for_each_cpu(i, llc_mask(cpu)) {
+	for_each_cpu(i, safec_llc_mask(cpu)) {
 		/* An online CPU owns the llc_id. */
-		if (per_cpu(sd_llc_id, i) == lid)
+		if (safec_sd_llc_id_get(i) == lid)
 			return;
 	}
 
@@ -3231,9 +3883,18 @@ static void __sched_domains_free_llc_id(int cpu)
 
 void sched_domains_free_llc_id(int cpu)
 {
-	sched_domains_mutex_lock();
+	safec_sched_domains_lock_acquire();
 	__sched_domains_free_llc_id(cpu);
-	sched_domains_mutex_unlock();
+	safec_sched_domains_lock_release();
+}
+
+static inline void
+safec_attach_s_data_domain(struct s_data *d, int cpu)
+	_Requires(&safec_sched_domains_lock)
+{
+	__unsafe {
+		cpu_attach_domain(__s_data_sd_get(d, cpu), d->rd, cpu);
+	}
 }
 
 /*
@@ -3244,6 +3905,7 @@ static int
 build_sched_domains(const struct cpumask *cpu_map,
 		    struct sched_domain_attr *__safec_nullable attr,
 		    bool *multi_llcs)
+	_Requires(&safec_sched_domains_lock)
 {
 	enum s_alloc alloc_state = sa_none;
 	bool has_multi_llcs = false;
@@ -3260,7 +3922,7 @@ build_sched_domains(const struct cpumask *cpu_map,
 	alloc_state = __visit_domain_allocation_hell(&d, cpu_map);
 	if (alloc_state != sa_rootdomain)
 		goto error;
-	if (!d.sd || !d.rd) {
+	if (!__s_data_has_sd(&d) || !__s_data_has_rd(&d)) {
 		WARN_ON_ONCE(1);
 		goto error;
 	}
@@ -3281,25 +3943,25 @@ build_sched_domains(const struct cpumask *cpu_map,
 
 			has_asym |= sd->flags & SD_ASYM_CPUCAPACITY;
 
-			if (tl == sched_domain_topology)
-				*per_cpu_ptr(d.sd, i) = sd;
-			if (cpumask_equal(cpu_map, sched_domain_span(sd)))
+			if (tl == __safec_topology_head())
+				__s_data_sd_set(&d, i, sd);
+			if (cpumask_equal(cpu_map, safec_sd_span(sd)))
 				break;
 		}
 
-		lid = per_cpu(sd_llc_id, i);
+		lid = safec_sd_llc_id_get(i);
 		if (lid == -1) {
 			/* try to reuse the llc_id of its siblings */
-			for (int j = cpumask_first(llc_mask(i));
+			for (int j = cpumask_first(safec_llc_mask(i));
 			     j < nr_cpu_ids;
-			     j = cpumask_next(j, llc_mask(i))) {
+			     j = cpumask_next(j, safec_llc_mask(i))) {
 				if (i == j)
 					continue;
 
-				lid = per_cpu(sd_llc_id, j);
+				lid = safec_sd_llc_id_get(j);
 
 				if (lid != -1) {
-					per_cpu(sd_llc_id, i) = lid;
+					safec_sd_llc_id_set(i, lid);
 
 					break;
 				}
@@ -3307,7 +3969,7 @@ build_sched_domains(const struct cpumask *cpu_map,
 
 			/* a new LLC is detected */
 			if (lid == -1)
-				per_cpu(sd_llc_id, i) = __sched_domains_alloc_llc_id();
+				safec_sd_llc_id_set(i, __sched_domains_alloc_llc_id());
 		}
 	}
 
@@ -3316,8 +3978,8 @@ build_sched_domains(const struct cpumask *cpu_map,
 
 	/* Build the groups for the domains */
 	for_each_cpu(i, cpu_map) {
-		for (sd = *per_cpu_ptr(d.sd, i); sd; sd = sd->parent) {
-			sd->span_weight = cpumask_weight(sched_domain_span(sd));
+		for (sd = __s_data_sd_get(&d, i); sd; sd = safec_sd_parent(sd)) {
+			sd->span_weight = cpumask_weight(safec_sd_span(sd));
 			if (sd->flags & SD_NUMA) {
 				if (build_overlap_sched_groups(sd, i))
 					goto error;
@@ -3329,16 +3991,16 @@ build_sched_domains(const struct cpumask *cpu_map,
 	}
 
 	for_each_cpu(i, cpu_map) {
-		sd = *per_cpu_ptr(d.sd, i);
-		if (!sd)
-			continue;
-
 		if (has_asym)
 			claim_asym_sched_domain_shared(&d, i);
 
+		sd = __s_data_sd_get(&d, i);
+		if (!sd)
+			continue;
+
 		/* First, find the topmost SD_SHARE_LLC domain */
 		while (sd) {
-			struct sched_domain *__safec_nullable p = sd->parent;
+			struct sched_domain *__safec_nullable p = safec_sd_parent(sd);
 
 			if (!p || !(p->flags & SD_SHARE_LLC))
 				break;
@@ -3351,14 +4013,14 @@ build_sched_domains(const struct cpumask *cpu_map,
 			 * on this very domain; claiming it again overwrites
 			 * sd->shared and leaks the first reference.
 			 */
-			if (!sd->shared)
+			if (!safec_sd_shared(sd))
 				init_sched_domain_shared(&d, sd, SD_SHARE_LLC);
 
 			/*
 			 * In presence of higher domains, adjust the
 			 * NUMA imbalance stats for the hierarchy.
 			 */
-			if (sd->parent) {
+			if (safec_sd_parent(sd)) {
 				if (IS_ENABLED(CONFIG_NUMA))
 					adjust_numa_imbalance(sd);
 
@@ -3375,7 +4037,7 @@ build_sched_domains(const struct cpumask *cpu_map,
 
 		claim_allocations(i, &d);
 
-		for (sd = *per_cpu_ptr(d.sd, i); sd; sd = sd->parent)
+		for (sd = __s_data_sd_get(&d, i); sd; sd = safec_sd_parent(sd))
 			init_sched_groups_capacity(i, sd);
 	}
 
@@ -3385,11 +4047,9 @@ build_sched_domains(const struct cpumask *cpu_map,
 	rcu_read_lock();
 	for_each_cpu(i, cpu_map) {
 		rq = cpu_rq(i);
-		sd = *per_cpu_ptr(d.sd, i);
+		safec_attach_s_data_domain(&d, i);
 
-		cpu_attach_domain(sd, d.rd, i);
-
-		if (lowest_flag_domain(i, SD_CLUSTER))
+		if (safec_has_lowest_flag_domain(i, SD_CLUSTER))
 			has_cluster = true;
 	}
 	rcu_read_unlock();
@@ -3413,14 +4073,65 @@ error:
 
 /* Current sched domains: */
 #ifdef __SAFE_C__
-static int				ndoms_cur;
-static cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms_cur) doms_cur;
-static struct sched_domain_attr *__safec_nullable dattr_cur;
+static _Atomic int			ndoms_cur;
+struct safec_doms_cur_box {
+	cpumask_var_t *_Unchecked __safec_nullable ptr;
+};
+struct safec_dattr_cur_box {
+	struct sched_domain_attr *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_doms_cur_box __safec_doms_cur_box;
+__unsafe static struct safec_dattr_cur_box __safec_dattr_cur_box;
+
+__unsafe static __always_inline cpumask_var_t *__safec_nullable __bidi_indexable
+__safec_doms_cur_get(int count)
+{
+	if (!__safec_doms_cur_box.ptr)
+		return 0;
+	return __unsafe_forge_bidi_indexable(cpumask_var_t *__safec_nullable,
+					     __safec_doms_cur_box.ptr,
+					     (unsigned long)count * sizeof(cpumask_var_t));
+}
+
+__unsafe static __always_inline void
+__safec_doms_cur_set(cpumask_var_t *__safec_nullable p)
+{
+	__safec_doms_cur_box.ptr = __unsafe_forge_single(
+		cpumask_var_t *_Unchecked __safec_nullable, p);
+}
+
+__unsafe static __always_inline struct sched_domain_attr *__safec_nullable
+__safec_dattr_cur_get(void)
+{
+	return __unsafe_forge_single(struct sched_domain_attr *__safec_nullable,
+				     __safec_dattr_cur_box.ptr);
+}
+
+__unsafe static __always_inline void
+__safec_dattr_cur_set(struct sched_domain_attr *__safec_nullable p)
+{
+	__safec_dattr_cur_box.ptr = __unsafe_forge_single(
+		struct sched_domain_attr *_Unchecked __safec_nullable, p);
+}
+
+static __always_inline bool
+safec_doms_cur_active(const struct safec_doms_cur_box *box)
+{
+	return !!box->ptr;
+}
+
+__unsafe static __always_inline const struct cpumask *
+safec_doms_cur_mask(const struct safec_doms_cur_box *box, int idx)
+{
+	cpumask_var_t *arr = (cpumask_var_t *)box->ptr;
+
+	return arr[idx];
+}
 #else
 static cpumask_var_t			*doms_cur;
 
 /* Number of sched domains in 'doms_cur': */
-static int				ndoms_cur;
+static _Atomic int			ndoms_cur;
 
 /* Attributes of custom domains in 'doms_cur' */
 static struct sched_domain_attr		*dattr_cur;
@@ -3431,7 +4142,7 @@ static struct sched_domain_attr		*dattr_cur;
  * cpumask) fails, then fallback to a single sched domain,
  * as determined by the single cpumask fallback_doms.
  */
-static cpumask_var_t			fallback_doms;
+static cpumask_var_t			fallback_doms _Guarded_by(safec_sched_domains_lock);
 
 /*
  * arch_update_cpu_topology lets virtualized architectures update the
@@ -3449,7 +4160,7 @@ arch_update_cpu_topology(void)
 }
 #endif
 
-cpumask_var_t *__safec_nullable __safec_counted_by_or_null(ndoms)
+__unsafe cpumask_var_t *__safec_nullable __safec_counted_by_or_null(ndoms)
 alloc_sched_domains(unsigned int ndoms)
 {
 	unsigned int i;
@@ -3466,6 +4177,40 @@ alloc_sched_domains(unsigned int ndoms)
 	}
 	return doms;
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline cpumask_var_t *__safec_nullable __bidi_indexable
+safec_alloc_doms_1_for_box(struct safec_doms_cur_box *box)
+{
+	return alloc_sched_domains(1);
+}
+
+__unsafe static inline cpumask_var_t *__bidi_indexable
+safec_fallback_doms_for_box(struct safec_doms_cur_box *box)
+{
+	return __unsafe_forge_bidi_indexable(cpumask_var_t *__bidi_indexable,
+					     &fallback_doms,
+					     sizeof(fallback_doms));
+}
+
+__unsafe static inline void
+safec_doms_cur_commit(int old_n,
+		      cpumask_var_t *__safec_nullable __bidi_indexable new_doms,
+		      struct sched_domain_attr *__safec_nullable new_dattr)
+{
+	cpumask_var_t *__safec_nullable __bidi_indexable cur_doms =
+		__safec_doms_cur_get(old_n);
+	struct sched_domain_attr *__safec_nullable cur_dattr =
+		__safec_dattr_cur_get();
+
+	if (cur_doms && cur_doms != &fallback_doms)
+		free_sched_domains(cur_doms, old_n);
+
+	kfree(cur_dattr);
+	__safec_dattr_cur_set(new_dattr);
+	__safec_doms_cur_set(new_doms);
+}
+#endif
 
 #ifdef __SAFE_C__
 void free_sched_domains(cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms) doms,
@@ -3491,6 +4236,7 @@ int __init sched_init_domains(const struct cpumask *cpu_map)
 	bool multi_llcs;
 	int err;
 
+	safec_sched_domains_init_assume_lock();
 	zalloc_cpumask_var(&sched_domains_llc_id_allocmask, GFP_KERNEL);
 	zalloc_cpumask_var(&sched_domains_tmpmask, GFP_KERNEL);
 	zalloc_cpumask_var(&sched_domains_tmpmask2, GFP_KERNEL);
@@ -3500,18 +4246,20 @@ int __init sched_init_domains(const struct cpumask *cpu_map)
 	asym_cpu_capacity_scan();
 #ifdef __SAFE_C__
 	{
-		cpumask_var_t *__safec_nullable __bidi_indexable init_doms =
-			alloc_sched_domains(1);
+		cpumask_var_t *__safec_nullable __bidi_indexable maybe_doms =
+			safec_alloc_doms_1_for_box(&__safec_doms_cur_box);
+		cpumask_var_t *__bidi_indexable init_doms =
+			safec_fallback_doms_for_box(&__safec_doms_cur_box);
 
-		if (!init_doms)
-			init_doms = &fallback_doms;
-		doms_cur = init_doms;
+		if (maybe_doms)
+			init_doms = maybe_doms;
+		__unsafe {
+			__safec_doms_cur_set(init_doms);
+		}
 		ndoms_cur = 1;
+		cpumask_and(init_doms[0], cpu_map, safec_housekeeping_domain_cpumask());
+		err = build_sched_domains(init_doms[0], 0, &multi_llcs);
 	}
-	if (WARN_ON_ONCE(!doms_cur))
-		return -ENOMEM;
-	cpumask_and(doms_cur[0], cpu_map, housekeeping_cpumask(HK_TYPE_DOMAIN));
-	err = build_sched_domains(doms_cur[0], 0, &multi_llcs);
 #else
 	ndoms_cur = 1;
 	doms_cur = alloc_sched_domains(ndoms_cur);
@@ -3520,6 +4268,7 @@ int __init sched_init_domains(const struct cpumask *cpu_map)
 	cpumask_and(doms_cur[0], cpu_map, housekeeping_cpumask(HK_TYPE_DOMAIN));
 	err = build_sched_domains(doms_cur[0], NULL, &multi_llcs);
 #endif
+	safec_sched_domains_init_drop_lock();
 	if (!err)
 		sched_cache_set(multi_llcs);
 
@@ -3531,18 +4280,19 @@ int __init sched_init_domains(const struct cpumask *cpu_map)
  * These CPUs will now be attached to the NULL domain
  */
 static void detach_destroy_domains(const struct cpumask *cpu_map)
+	_Requires(&safec_sched_domains_lock)
 {
 	unsigned int cpu = cpumask_any(cpu_map);
 	bool has_cluster = false;
 	int i;
 
-	if (rcu_access_pointer(per_cpu(sd_asym_cpucapacity, cpu)))
+	if (safec_has_sd_asym_cpucapacity(cpu))
 		static_branch_dec_cpuslocked(&sched_asym_cpucapacity);
 
 	if (static_branch_unlikely(&sched_cluster_active)) {
 		rcu_read_lock();
 		for_each_cpu(i, cpu_map) {
-			if (lowest_flag_domain(i, SD_CLUSTER)) {
+			if (safec_has_lowest_flag_domain(i, SD_CLUSTER)) {
 				has_cluster = true;
 				break;
 			}
@@ -3581,8 +4331,8 @@ sched_dattr_at(struct sched_domain_attr *arr, int idx)
 static int dattrs_equal(struct sched_domain_attr *__safec_nullable cur, int idx_cur,
 			struct sched_domain_attr *__safec_nullable new, int idx_new)
 {
-	struct sched_domain_attr *cur_i = sched_dattr_at(cur, idx_cur);
-	struct sched_domain_attr *new_i = sched_dattr_at(new, idx_new);
+	struct sched_domain_attr *__safec_nullable cur_i = sched_dattr_at(cur, idx_cur);
+	struct sched_domain_attr *__safec_nullable new_i = sched_dattr_at(new, idx_new);
 	struct sched_domain_attr tmp;
 
 	/* Fast path: */
@@ -3590,19 +4340,33 @@ static int dattrs_equal(struct sched_domain_attr *__safec_nullable cur, int idx_
 		return 1;
 
 	tmp = SD_ATTR_INIT;
-
-	return !memcmp(cur_i ? cur_i : &tmp,
-			new_i ? new_i : &tmp,
-			sizeof(struct sched_domain_attr));
+	if (cur_i && new_i)
+		return !memcmp(cur_i, new_i, sizeof(struct sched_domain_attr));
+	if (cur_i)
+		return !memcmp(cur_i, &tmp, sizeof(struct sched_domain_attr));
+	if (new_i)
+		return !memcmp(&tmp, new_i, sizeof(struct sched_domain_attr));
+	return 1;
 }
 
 #ifdef __SAFE_C__
+__unsafe static __always_inline int
+safec_cur_dattrs_equal(const struct safec_dattr_cur_box *box, int idx_cur,
+		       struct sched_domain_attr *__safec_nullable new, int idx_new)
+{
+	return dattrs_equal(__unsafe_forge_single(struct sched_domain_attr *__safec_nullable,
+						  box->ptr),
+			    idx_cur, new, idx_new);
+}
+
 static void partition_sched_domains_locked(int ndoms_new,
 					   cpumask_var_t *__safec_nullable __counted_by_or_null(ndoms_new) doms_new,
 					   struct sched_domain_attr *__safec_nullable dattr_new)
+	_Requires(&safec_sched_domains_lock)
 #else
 static void partition_sched_domains_locked(int ndoms_new, cpumask_var_t doms_new[],
 				    struct sched_domain_attr *dattr_new)
+	_Requires(&safec_sched_domains_lock)
 #endif
 {
 	bool __maybe_unused has_eas = false;
@@ -3622,16 +4386,124 @@ static void partition_sched_domains_locked(int ndoms_new, cpumask_var_t doms_new
 	if (!doms) {
 		WARN_ON_ONCE(dattr_new);
 		n = 0;
+#ifdef __SAFE_C__
+		doms = safec_alloc_doms_1_for_box(&__safec_doms_cur_box);
+#else
 		doms = alloc_sched_domains(1);
+#endif
 		if (doms) {
 			n = 1;
 			cpumask_and(doms[0], cpu_active_mask,
-				    housekeeping_cpumask(HK_TYPE_DOMAIN));
+				    safec_housekeeping_domain_cpumask());
 		}
 	} else {
 		n = ndoms_new;
 	}
 
+#ifdef __SAFE_C__
+	{
+		cpumask_var_t *__bidi_indexable final_doms =
+			safec_fallback_doms_for_box(&__safec_doms_cur_box);
+		bool has_cur = safec_doms_cur_active(&__safec_doms_cur_box);
+		int cur_n = ndoms_cur;
+
+		/* Destroy deleted domains: */
+		if (has_cur) {
+			for (i = 0; i < cur_n; i++) {
+				const struct cpumask *cur_mask =
+					safec_doms_cur_mask(&__safec_doms_cur_box, i);
+
+				if (doms) {
+					for (j = 0; j < n && !new_topology; j++) {
+						if (cpumask_equal(cur_mask, doms[j]) &&
+						    safec_cur_dattrs_equal(&__safec_dattr_cur_box, i, dattr_new, j))
+							goto match1;
+					}
+				}
+				/* No match - a current sched domain not in new doms[] */
+				detach_destroy_domains(cur_mask);
+match1:
+				;
+			}
+		}
+
+		n = cur_n;
+		if (doms) {
+			final_doms = doms;
+		} else {
+			n = 0;
+			cpumask_and(final_doms[0], cpu_active_mask,
+				    safec_housekeeping_domain_cpumask());
+		}
+
+		/* Build new domains: */
+		for (i = 0; i < ndoms_new; i++) {
+			if (has_cur) {
+				for (j = 0; j < n && !new_topology; j++) {
+					const struct cpumask *cur_mask =
+						safec_doms_cur_mask(&__safec_doms_cur_box, j);
+
+					if (cpumask_equal(final_doms[i], cur_mask) &&
+					    safec_cur_dattrs_equal(&__safec_dattr_cur_box, j, dattr_new, i)) {
+						struct sched_domain *__safec_nullable sd;
+						int cpu = cpumask_first(cur_mask);
+
+						rcu_read_lock();
+						sd = safec_rq_deref_sd(cpu_rq(cpu));
+						while (sd) {
+							struct sched_domain *__safec_nullable p =
+								safec_sd_parent(sd);
+
+							if (!p || !(p->flags & SD_SHARE_LLC))
+								break;
+							sd = p;
+						}
+						if (sd && (sd->flags & SD_SHARE_LLC) &&
+						    safec_sd_parent(sd) &&
+						    sd_in_multi_llcs(sd))
+							has_multi_llcs = true;
+						rcu_read_unlock();
+						goto match2;
+					}
+				}
+			}
+			/* No match - add a new doms */
+			build_sched_domains(final_doms[i], sched_dattr_at(dattr_new, i),
+					    &multi_llcs);
+			has_multi_llcs |= multi_llcs;
+match2:
+			;
+		}
+		sched_cache_set(has_multi_llcs);
+
+#if defined(CONFIG_ENERGY_MODEL) && defined(CONFIG_CPU_FREQ_GOV_SCHEDUTIL)
+		/* Build perf domains: */
+		for (i = 0; i < ndoms_new; i++) {
+			if (has_cur) {
+				for (j = 0; j < n && !sched_energy_update; j++) {
+					const struct cpumask *cur_mask =
+						safec_doms_cur_mask(&__safec_doms_cur_box, j);
+
+					if (cpumask_equal(final_doms[i], cur_mask) &&
+					    cpu_rq(cpumask_first(cur_mask))->rd->pd) {
+						has_eas = true;
+						goto match3;
+					}
+				}
+			}
+			/* No match - add perf domains for a new rd */
+			has_eas |= build_perf_domains(final_doms[i]);
+match3:
+			;
+		}
+		sched_energy_set(has_eas);
+#endif
+
+		/* Remember the new sched domains: */
+		safec_doms_cur_commit(cur_n, final_doms, dattr_new);
+		ndoms_cur = ndoms_new;
+	}
+#else
 	/* Destroy deleted domains: */
 	if (doms_cur) {
 		for (i = 0; i < ndoms_cur; i++) {
@@ -3719,6 +4591,7 @@ match3:
 	dattr_cur = dattr_new;
 	doms_cur = doms;
 	ndoms_cur = ndoms_new;
+#endif
 
 	update_sched_domain_debugfs();
 	dl_rebuild_rd_accounting();
@@ -3736,7 +4609,7 @@ void partition_sched_domains(int ndoms_new, cpumask_var_t doms_new[],
 			     struct sched_domain_attr *dattr_new)
 #endif
 {
-	sched_domains_mutex_lock();
+	safec_sched_domains_lock_acquire();
 	partition_sched_domains_locked(ndoms_new, doms_new, dattr_new);
-	sched_domains_mutex_unlock();
+	safec_sched_domains_lock_release();
 }

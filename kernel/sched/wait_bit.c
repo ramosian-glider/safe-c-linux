@@ -10,7 +10,7 @@
 #define WAIT_TABLE_BITS 8
 #define WAIT_TABLE_SIZE (1 << WAIT_TABLE_BITS)
 
-static wait_queue_head_t bit_wait_table[WAIT_TABLE_SIZE]
+__unsafe static wait_queue_head_t bit_wait_table[WAIT_TABLE_SIZE]
 #ifndef __SAFE_C__
 __cacheline_aligned
 #else
@@ -27,27 +27,110 @@ wait_queue_head_t *bit_waitqueue(unsigned long *word, int bit)
 }
 EXPORT_SYMBOL(bit_waitqueue);
 
+__unsafe static __always_inline struct wait_bit_queue_entry *
+safec_wb_entry(struct wait_queue_entry *wq_entry)
+{
+	return container_of(wq_entry, struct wait_bit_queue_entry, wq_entry);
+}
+
+static __always_inline bool
+safec_wb_key_match(struct wait_bit_queue_entry *wbq, struct wait_bit_key *key)
+{
+	__unsafe {
+		return wbq->key.flags == key->flags && wbq->key.bit_nr == key->bit_nr;
+	}
+}
+
+__unsafe static __always_inline struct wait_bit_key *
+safec_void_to_wb_key(void *arg)
+{
+	return arg;
+}
+
+static __always_inline bool
+safec_wbq_test_bit(const struct wait_bit_queue_entry *wbq)
+{
+	__unsafe {
+		return test_bit(wbq->key.bit_nr, wbq->key.flags);
+	}
+}
+
+static __always_inline bool
+safec_wbq_test_bit_acquire(const struct wait_bit_queue_entry *wbq)
+{
+	__unsafe {
+		return test_bit_acquire(wbq->key.bit_nr, wbq->key.flags);
+	}
+}
+
+static __always_inline bool
+safec_wbq_test_and_set_bit(struct wait_bit_queue_entry *wbq)
+{
+	__unsafe {
+		return test_and_set_bit(wbq->key.bit_nr, wbq->key.flags);
+	}
+}
+
+__unsafe static __always_inline void
+safec_init_wait_bit_entry(struct wait_bit_queue_entry *wbq,
+			  unsigned long *word, int bit, unsigned long timeout)
+{
+	wbq->key.flags = word;
+	wbq->key.bit_nr = bit;
+	wbq->key.timeout = timeout;
+	wbq->wq_entry.private = current;
+	wbq->wq_entry.func = wake_bit_function;
+	INIT_LIST_HEAD(&wbq->wq_entry.entry);
+}
+
+__unsafe static __always_inline void
+safec_wake_up_bit_key(struct wait_queue_head *wq_head, struct wait_bit_key *key)
+{
+	__wake_up(wq_head, TASK_NORMAL, 1, key);
+}
+
+__unsafe static __always_inline int
+safec_autoremove_wake_fn(struct wait_queue_entry *wq_entry, unsigned mode,
+			 int sync, struct wait_bit_key *key)
+{
+	return autoremove_wake_function(wq_entry, mode, sync, key);
+}
+
+__unsafe static __always_inline int
+safec_signal_pending_current(int mode)
+{
+	return signal_pending_state(mode, current);
+}
+
+__unsafe static __always_inline void
+safec_wake_up_bit_word(unsigned long *word, int bit)
+{
+	__wake_up_bit(bit_waitqueue(word, bit), word, bit);
+}
+
+__unsafe static __always_inline void
+safec_wake_up_var_wq(void *var)
+{
+	__wake_up_bit(__var_waitqueue(var), var, -1);
+}
+
+__unsafe static __always_inline void
+safec_init_wait_var_entry_fields(struct wait_bit_queue_entry *wbq_entry, void *var)
+{
+	wbq_entry->key.flags = var;
+	wbq_entry->wq_entry.private = current;
+}
+
 int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync, void *arg)
 {
-#ifdef __SAFE_C__
-	struct wait_bit_key *__single key;
+	struct wait_bit_key *key = safec_void_to_wb_key(arg);
+	struct wait_bit_queue_entry *wait_bit = safec_wb_entry(wq_entry);
 
-	__unsafe {
-		key = arg;
-	}
-#else
-	struct wait_bit_key *key = arg;
-#endif
-	struct wait_bit_queue_entry *wait_bit = container_of(wq_entry, struct wait_bit_queue_entry, wq_entry);
-
-	if (wait_bit->key.flags != key->flags ||
-			wait_bit->key.bit_nr != key->bit_nr ||
-			test_bit(key->bit_nr, key->flags))
+	if (!safec_wb_key_match(wait_bit, key) ||
+	    safec_wbq_test_bit(wait_bit))
 		return 0;
 
-	__unsafe {
-		return autoremove_wake_function(wq_entry, mode, sync, key);
-	}
+	return safec_autoremove_wake_fn(wq_entry, mode, sync, key);
 }
 EXPORT_SYMBOL(wake_bit_function);
 
@@ -64,9 +147,9 @@ __wait_on_bit(struct wait_queue_head *wq_head, struct wait_bit_queue_entry *wbq_
 
 	do {
 		prepare_to_wait(wq_head, &wbq_entry->wq_entry, mode);
-		if (test_bit(wbq_entry->key.bit_nr, wbq_entry->key.flags))
+		if (safec_wbq_test_bit(wbq_entry))
 			ret = (*action)(&wbq_entry->key, mode);
-	} while (test_bit_acquire(wbq_entry->key.bit_nr, wbq_entry->key.flags) && !ret);
+	} while (safec_wbq_test_bit_acquire(wbq_entry) && !ret);
 
 	finish_wait(wq_head, &wbq_entry->wq_entry);
 
@@ -78,8 +161,9 @@ int __sched out_of_line_wait_on_bit(unsigned long *word, int bit,
 				    wait_bit_action_f *action, unsigned mode)
 {
 	struct wait_queue_head *wq_head = bit_waitqueue(word, bit);
-	DEFINE_WAIT_BIT(wq_entry, word, bit);
+	struct wait_bit_queue_entry wq_entry;
 
+	safec_init_wait_bit_entry(&wq_entry, word, bit, 0);
 	return __wait_on_bit(wq_head, &wq_entry, action, mode);
 }
 EXPORT_SYMBOL(out_of_line_wait_on_bit);
@@ -89,10 +173,9 @@ int __sched out_of_line_wait_on_bit_timeout(
 	unsigned mode, unsigned long timeout)
 {
 	struct wait_queue_head *wq_head = bit_waitqueue(word, bit);
-	DEFINE_WAIT_BIT(wq_entry, word, bit);
+	struct wait_bit_queue_entry wq_entry;
 
-	wq_entry.key.timeout = jiffies + timeout;
-
+	safec_init_wait_bit_entry(&wq_entry, word, bit, jiffies + timeout);
 	return __wait_on_bit(wq_head, &wq_entry, action, mode);
 }
 EXPORT_SYMBOL_GPL(out_of_line_wait_on_bit_timeout);
@@ -105,7 +188,7 @@ __wait_on_bit_lock(struct wait_queue_head *wq_head, struct wait_bit_queue_entry 
 
 	for (;;) {
 		prepare_to_wait_exclusive(wq_head, &wbq_entry->wq_entry, mode);
-		if (test_bit(wbq_entry->key.bit_nr, wbq_entry->key.flags)) {
+		if (safec_wbq_test_bit(wbq_entry)) {
 			ret = action(&wbq_entry->key, mode);
 			/*
 			 * See the comment in prepare_to_wait_event().
@@ -116,7 +199,7 @@ __wait_on_bit_lock(struct wait_queue_head *wq_head, struct wait_bit_queue_entry 
 			if (ret)
 				finish_wait(wq_head, &wbq_entry->wq_entry);
 		}
-		if (!test_and_set_bit(wbq_entry->key.bit_nr, wbq_entry->key.flags)) {
+		if (!safec_wbq_test_and_set_bit(wbq_entry)) {
 			if (!ret)
 				finish_wait(wq_head, &wbq_entry->wq_entry);
 			return 0;
@@ -131,8 +214,9 @@ int __sched out_of_line_wait_on_bit_lock(unsigned long *word, int bit,
 					 wait_bit_action_f *action, unsigned mode)
 {
 	struct wait_queue_head *wq_head = bit_waitqueue(word, bit);
-	DEFINE_WAIT_BIT(wq_entry, word, bit);
+	struct wait_bit_queue_entry wq_entry;
 
+	safec_init_wait_bit_entry(&wq_entry, word, bit, 0);
 	return __wait_on_bit_lock(wq_head, &wq_entry, action, mode);
 }
 EXPORT_SYMBOL(out_of_line_wait_on_bit_lock);
@@ -141,11 +225,8 @@ void __wake_up_bit(struct wait_queue_head *wq_head, unsigned long *word, int bit
 {
 	struct wait_bit_key key = __WAIT_BIT_KEY_INITIALIZER(word, bit);
 
-	if (waitqueue_active(wq_head)) {
-		__unsafe {
-			__wake_up(wq_head, TASK_NORMAL, 1, &key);
-		}
-	}
+	if (waitqueue_active(wq_head))
+		safec_wake_up_bit_key(wq_head, &key);
 }
 EXPORT_SYMBOL(__wake_up_bit);
 
@@ -176,7 +257,7 @@ EXPORT_SYMBOL(__wake_up_bit);
  */
 void wake_up_bit(unsigned long *word, int bit)
 {
-	__wake_up_bit(bit_waitqueue(word, bit), word, bit);
+	safec_wake_up_bit_word(word, bit);
 }
 EXPORT_SYMBOL(wake_up_bit);
 
@@ -186,22 +267,13 @@ wait_queue_head_t *__var_waitqueue(void *p)
 }
 EXPORT_SYMBOL(__var_waitqueue);
 
-struct wait_bit_key *__var_wake_key(struct wait_queue_entry *wq_entry, void *arg)
+__unsafe struct wait_bit_key *__safec_nullable
+__var_wake_key(struct wait_queue_entry *wq_entry, void *arg)
 {
-#ifdef __SAFE_C__
-	struct wait_bit_key *__single key;
+	struct wait_bit_key *key = safec_void_to_wb_key(arg);
+	struct wait_bit_queue_entry *wbq_entry = safec_wb_entry(wq_entry);
 
-	__unsafe {
-		key = arg;
-	}
-#else
-	struct wait_bit_key *key = arg;
-#endif
-	struct wait_bit_queue_entry *wbq_entry =
-		container_of(wq_entry, struct wait_bit_queue_entry, wq_entry);
-
-	if (wbq_entry->key.flags != key->flags ||
-	    wbq_entry->key.bit_nr != key->bit_nr)
+	if (!safec_wb_key_match(wbq_entry, key))
 		return NULL;
 
 	return key;
@@ -210,21 +282,18 @@ struct wait_bit_key *__var_wake_key(struct wait_queue_entry *wq_entry, void *arg
 static int var_wake_function(struct wait_queue_entry *wq_entry, unsigned int mode,
 			     int sync, void *arg)
 {
-	struct wait_bit_key *key = __var_wake_key(wq_entry, arg);
-	if (!key)
+	struct wait_bit_key *key = safec_void_to_wb_key(arg);
+	struct wait_bit_queue_entry *wbq_entry = safec_wb_entry(wq_entry);
+
+	if (!safec_wb_key_match(wbq_entry, key))
 		return 0;
 
-	__unsafe {
-		return autoremove_wake_function(wq_entry, mode, sync, key);
-	}
+	return safec_autoremove_wake_fn(wq_entry, mode, sync, key);
 }
 
 void init_wait_var_entry(struct wait_bit_queue_entry *wbq_entry, void *var, int flags)
 {
-	__unsafe {
-		wbq_entry->key.flags = var;
-		wbq_entry->wq_entry.private = current;
-	}
+	safec_init_wait_var_entry_fields(wbq_entry, var);
 	wbq_entry->key.bit_nr = -1;
 	wbq_entry->key.timeout = 0;
 	wbq_entry->wq_entry.flags = flags;
@@ -265,16 +334,14 @@ EXPORT_SYMBOL(init_wait_var_entry);
  */
 void wake_up_var(void *var)
 {
-	__unsafe {
-		__wake_up_bit(__var_waitqueue(var), var, -1);
-	}
+	safec_wake_up_var_wq(var);
 }
 EXPORT_SYMBOL(wake_up_var);
 
 __sched int bit_wait(struct wait_bit_key *word, int mode)
 {
 	schedule();
-	if (signal_pending_state(mode, current))
+	if (safec_signal_pending_current(mode))
 		return -EINTR;
 
 	return 0;
@@ -284,7 +351,7 @@ EXPORT_SYMBOL(bit_wait);
 __sched int bit_wait_io(struct wait_bit_key *word, int mode)
 {
 	io_schedule();
-	if (signal_pending_state(mode, current))
+	if (safec_signal_pending_current(mode))
 		return -EINTR;
 
 	return 0;
@@ -298,7 +365,7 @@ __sched int bit_wait_timeout(struct wait_bit_key *word, int mode)
 	if (time_after_eq(now, word->timeout))
 		return -EAGAIN;
 	schedule_timeout(word->timeout - now);
-	if (signal_pending_state(mode, current))
+	if (safec_signal_pending_current(mode))
 		return -EINTR;
 
 	return 0;

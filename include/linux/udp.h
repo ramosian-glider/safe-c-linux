@@ -18,12 +18,12 @@
 #include <net/netns/hash.h>
 #include <uapi/linux/udp.h>
 
-static inline struct udphdr *udp_hdr(const struct sk_buff *skb)
+__unsafe static inline struct udphdr *udp_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct udphdr *, skb_transport_header(skb)); }
+	return __unsafe_forge_single(struct udphdr *, skb_transport_header(skb));
 }
 
-static inline unsigned int udp_get_len(const struct sk_buff *skb,
+__unsafe static inline unsigned int udp_get_len(const struct sk_buff *skb,
 				       const struct udphdr *uh,
 				       unsigned int dataoff)
 {
@@ -117,7 +117,7 @@ struct udp_sock {
 						struct sk_buff *skb,
 						int nhoff);
 
-	struct udp_prod_queue *udp_prod_queue;
+	struct udp_prod_queue *_Unchecked udp_prod_queue;
 
 	/* udp_recvmsg try to use this before splicing sk_receive_queue */
 	struct sk_buff_head	reader_queue ____cacheline_aligned_in_smp;
@@ -155,34 +155,34 @@ struct udp_sock {
 
 #define udp_sk(ptr) container_of_const(ptr, struct udp_sock, inet.sk)
 
-static inline int udp_set_peek_off(struct sock *sk, int val)
+__unsafe static inline int udp_set_peek_off(struct sock *sk, int val)
 {
 	sk_set_peek_off(sk, val);
 	WRITE_ONCE(udp_sk(sk)->peeking_with_offset, val >= 0);
 	return 0;
 }
 
-static inline void udp_set_no_check6_tx(struct sock *sk, bool val)
+__unsafe static inline void udp_set_no_check6_tx(struct sock *sk, bool val)
 {
 	udp_assign_bit(NO_CHECK6_TX, sk, val);
 }
 
-static inline void udp_set_no_check6_rx(struct sock *sk, bool val)
+__unsafe static inline void udp_set_no_check6_rx(struct sock *sk, bool val)
 {
 	udp_assign_bit(NO_CHECK6_RX, sk, val);
 }
 
-static inline bool udp_get_no_check6_tx(const struct sock *sk)
+__unsafe static inline bool udp_get_no_check6_tx(const struct sock *sk)
 {
 	return udp_test_bit(NO_CHECK6_TX, sk);
 }
 
-static inline bool udp_get_no_check6_rx(const struct sock *sk)
+__unsafe static inline bool udp_get_no_check6_rx(const struct sock *sk)
 {
 	return udp_test_bit(NO_CHECK6_RX, sk);
 }
 
-static inline void udp_cmsg_recv(struct msghdr *msg, struct sock *sk,
+__unsafe static inline void udp_cmsg_recv(struct msghdr *msg, struct sock *sk,
 				 struct sk_buff *skb)
 {
 	int gso_size;
@@ -211,7 +211,7 @@ static inline bool udp_encap_needed(void)
 	return false;
 }
 
-static inline bool udp_unexpected_gso(struct sock *sk, struct sk_buff *skb)
+__unsafe static inline bool udp_unexpected_gso(struct sock *sk, struct sk_buff *skb)
 {
 	if (!skb_is_gso(skb))
 		return false;
@@ -237,7 +237,7 @@ static inline bool udp_unexpected_gso(struct sock *sk, struct sk_buff *skb)
 	return false;
 }
 
-static inline void udp_allow_gso(struct sock *sk)
+__unsafe static inline void udp_allow_gso(struct sock *sk)
 {
 	udp_set_bit(ACCEPT_L4, sk);
 	udp_set_bit(ACCEPT_FRAGLIST, sk);

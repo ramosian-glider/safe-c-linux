@@ -16,27 +16,27 @@
 #include <linux/skbuff.h>
 #include <uapi/linux/ip.h>
 
-static inline struct iphdr *ip_hdr(const struct sk_buff *skb)
+__unsafe static inline struct iphdr *ip_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct iphdr *, skb_network_header(skb)); }
+	return __unsafe_forge_single(struct iphdr *, skb_network_header(skb));
 }
 
-static inline struct iphdr *inner_ip_hdr(const struct sk_buff *skb)
+__unsafe static inline struct iphdr *inner_ip_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct iphdr *, skb_inner_network_header(skb)); }
+	return __unsafe_forge_single(struct iphdr *, skb_inner_network_header(skb));
 }
 
-static inline struct iphdr *ipip_hdr(const struct sk_buff *skb)
+__unsafe static inline struct iphdr *ipip_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct iphdr *, skb_transport_header(skb)); }
+	return __unsafe_forge_single(struct iphdr *, skb_transport_header(skb));
 }
 
-static inline unsigned int ip_transport_len(const struct sk_buff *skb)
+__unsafe static inline unsigned int ip_transport_len(const struct sk_buff *skb)
 {
 	return ntohs(ip_hdr(skb)->tot_len) - skb_network_header_len(skb);
 }
 
-static inline unsigned int iph_totlen(const struct sk_buff *skb, const struct iphdr *iph)
+__unsafe static inline unsigned int iph_totlen(const struct sk_buff *skb, const struct iphdr *iph)
 {
 	u32 len = ntohs(iph->tot_len);
 

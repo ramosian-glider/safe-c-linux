@@ -31,7 +31,7 @@
 #include <net/rtnetlink.h>
 #include <net/neighbour_tables.h>
 
-extern int sysctl_neigh_inherit_init_net;
+__unsafe extern int sysctl_neigh_inherit_init_net;
 
 /*
  * NUD stands for "neighbor unreachability detection"
@@ -71,15 +71,17 @@ enum {
 	NEIGH_VAR_MAX
 };
 
+struct neigh_table;
+
 struct neigh_parms {
 	possible_net_t net;
-	struct net_device *dev;
+	struct net_device *_Unchecked dev;
 	netdevice_tracker dev_tracker;
 	struct list_head list;
 	int	(*neigh_setup)(struct neighbour *);
-	struct neigh_table *tbl;
+	struct neigh_table *_Unchecked tbl;
 
-	void	*sysctl_table;
+	void	*_Unchecked __safec_nullable sysctl_table;
 
 	int dead;
 	refcount_t refcnt;
@@ -142,8 +144,8 @@ struct neigh_statistics {
 struct neighbour {
 	struct hlist_node	hash;
 	struct hlist_node	dev_list;
-	struct neigh_table	*tbl;
-	struct neigh_parms	*parms;
+	struct neigh_table	*_Unchecked tbl;
+	struct neigh_parms	*_Unchecked parms;
 	unsigned long		confirmed;
 	unsigned long		updated;
 	rwlock_t		lock;
@@ -162,11 +164,11 @@ struct neighbour {
 	unsigned char		ha[ALIGN(MAX_ADDR_LEN, sizeof(unsigned long))] __aligned(8);
 	struct hh_cache		hh;
 	int			(*output)(struct neighbour *, struct sk_buff *);
-	const struct neigh_ops	*ops;
+	const struct neigh_ops	*_Unchecked ops;
 	struct list_head	gc_list;
 	struct list_head	managed_list;
 	struct rcu_head		rcu;
-	struct net_device	*dev;
+	struct net_device	*_Unchecked dev;
 	netdevice_tracker	dev_tracker;
 	u8			primary_key[];
 } __randomize_layout;
@@ -179,19 +181,8 @@ struct neigh_ops {
 	int			(*connected_output)(struct neighbour *, struct sk_buff *);
 };
 
-struct pneigh_entry {
-	struct pneigh_entry	__rcu *next;
-	struct net_device	*dev;
-	netdevice_tracker	dev_tracker;
-	union {
-		struct list_head	free_node;
-		struct rcu_head		rcu;
-	};
-	u32			flags;
-	u8			protocol;
-	bool			permanent;
-	u32			key[];
-};
+/* struct pneigh_entry moved below under safe_c legacy mode. */
+struct pneigh_entry;
 
 /*
  *	neighbour table manipulation
@@ -200,7 +191,7 @@ struct pneigh_entry {
 #define NEIGH_NUM_HASH_RND	4
 
 struct neigh_hash_table {
-	struct hlist_head	*hash_heads
+	struct hlist_head	*_Unchecked hash_heads
 				__safec_counted_by(1U << hash_shift)
 				;
 	unsigned int		hash_shift;
@@ -209,66 +200,11 @@ struct neigh_hash_table {
 };
 
 
-struct neigh_table {
-	int			family;
-	unsigned int		entry_size;
-	unsigned int		key_len;
-	__be16			protocol;
-	__u32			(*hash)(const void *pkey,
-					const struct net_device *dev,
-					__u32 *hash_rnd);
-	bool			(*key_eq)(const struct neighbour *, const void *pkey);
-	int			(*constructor)(struct neighbour *);
-	int			(*pconstructor)(struct pneigh_entry *);
-	void			(*pdestructor)(struct pneigh_entry *);
-	void			(*proxy_redo)(struct sk_buff *skb);
-	int			(*is_multicast)(const void *pkey);
-	bool			(*allow_add)(const struct net_device *dev,
-					     struct netlink_ext_ack *extack);
-	char			*id;
-	struct neigh_parms	parms;
-	struct list_head	parms_list;
-	int			gc_interval;
-	int			gc_thresh1;
-	int			gc_thresh2;
-	int			gc_thresh3;
-	unsigned long		last_flush;
-	struct delayed_work	gc_work;
-	struct delayed_work	managed_work;
-	struct timer_list 	proxy_timer;
-	struct sk_buff_head	proxy_queue;
-	refcount_t		entries;
-	atomic_t		gc_entries;
-	struct list_head	gc_list;
-	struct list_head	managed_list;
-	spinlock_t		lock;
-	unsigned long		last_rand;
-	struct neigh_statistics	__percpu *stats;
-	struct neigh_hash_table __rcu *nht;
-	struct mutex		phash_lock;
-	struct pneigh_entry	__rcu **phash_buckets;
-};
-
-static inline int neigh_parms_family(struct neigh_parms *p)
-{
-	return p->tbl->family;
-}
+/* struct neigh_table and helpers moved below under safe_c legacy mode. */
+struct neigh_table;
 
 #define NEIGH_PRIV_ALIGN	sizeof(long long)
 #define NEIGH_ENTRY_SIZE(size)	ALIGN((size), NEIGH_PRIV_ALIGN)
-
-static inline void *neighbour_priv(const struct neighbour *n)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (void *)((unsigned long)n +
-						      n->tbl->entry_size));
-	}
-#else
-	return (char *)n + n->tbl->entry_size;
-#endif
-}
 
 /* flags for neigh_update() */
 #define NEIGH_UPDATE_F_OVERRIDE			BIT(0)
@@ -297,35 +233,30 @@ extern const struct nla_policy nda_policy[];
 #define neigh_for_each_in_bucket_safe(pos, tmp, head) \
 	hlist_for_each_entry_safe(pos, tmp, head, hash)
 
-static inline bool neigh_key_eq32(const struct neighbour *n, const void *pkey)
+__unsafe static inline bool neigh_key_eq32(const struct neighbour *n, const void *pkey)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		const u32 *n32 = __unsafe_forge_single(const u32 *,
-						       n->primary_key);
-		const u32 *p32 = __unsafe_forge_single(const u32 *, pkey);
+	const u32 *n32 = __unsafe_forge_single(const u32 *, n->primary_key);
+	const u32 *p32 = __unsafe_forge_single(const u32 *, pkey);
 
-		return *n32 == *p32;
-	}
+	return *n32 == *p32;
 #else
 	return *(const u32 *)n->primary_key == *(const u32 *)pkey;
 #endif
 }
 
-static inline bool neigh_key_eq128(const struct neighbour *n, const void *pkey)
+__unsafe static inline bool neigh_key_eq128(const struct neighbour *n, const void *pkey)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		const u32 *n32 = __unsafe_forge_bidi_indexable(const u32 *,
-							       n->primary_key,
-							       4 * sizeof(u32));
-		const u32 *p32 = __unsafe_forge_bidi_indexable(const u32 *,
-							       pkey,
-							       4 * sizeof(u32));
+	const u32 *n32 = __unsafe_forge_bidi_indexable(const u32 *,
+						       n->primary_key,
+						       4 * sizeof(u32));
+	const u32 *p32 = __unsafe_forge_bidi_indexable(const u32 *,
+						       pkey,
+						       4 * sizeof(u32));
 
-		return ((n32[0] ^ p32[0]) | (n32[1] ^ p32[1]) |
-			(n32[2] ^ p32[2]) | (n32[3] ^ p32[3])) == 0;
-	}
+	return ((n32[0] ^ p32[0]) | (n32[1] ^ p32[1]) |
+		(n32[2] ^ p32[2]) | (n32[3] ^ p32[3])) == 0;
 #else
 	const u32 *n32 = (const u32 *)n->primary_key;
 	const u32 *p32 = pkey;
@@ -333,38 +264,6 @@ static inline bool neigh_key_eq128(const struct neighbour *n, const void *pkey)
 	return ((n32[0] ^ p32[0]) | (n32[1] ^ p32[1]) |
 		(n32[2] ^ p32[2]) | (n32[3] ^ p32[3])) == 0;
 #endif
-}
-
-static inline struct neighbour *
-__safec_nullable
-___neigh_lookup_noref(
-	struct neigh_table *tbl,
-	bool (*key_eq)(const struct neighbour *n, const void *pkey),
-	__u32 (*hash)(const void *pkey,
-		      const struct net_device *dev,
-		      __u32 *hash_rnd),
-	const void *pkey,
-	struct net_device *dev)
-{
-	struct neigh_hash_table *nht = rcu_dereference(tbl->nht);
-	struct neighbour *n;
-	u32 hash_val;
-
-	hash_val = hash(pkey, dev, nht->hash_rnd) >> (32 - nht->hash_shift);
-	neigh_for_each_in_bucket_rcu(n, &nht->hash_heads[hash_val])
-		if (n->dev == dev && key_eq(n, pkey))
-			return n;
-
-	return NULL;
-}
-
-static inline struct neighbour *
-__safec_nullable
-__neigh_lookup_noref(struct neigh_table *tbl,
-						     const void *pkey,
-						     struct net_device *dev)
-{
-	return ___neigh_lookup_noref(tbl, tbl->key_eq, tbl->hash, pkey, dev);
 }
 
 static inline void neigh_confirm(struct neighbour *n)
@@ -411,7 +310,7 @@ struct neigh_parms *neigh_parms_alloc(struct net_device *dev,
 				      struct neigh_table *tbl);
 void neigh_parms_release(struct neigh_table *tbl, struct neigh_parms *parms);
 
-static inline
+__unsafe static inline
 struct net *neigh_parms_net(const struct neigh_parms *parms)
 {
 	return read_pnet(&parms->net);
@@ -443,8 +342,8 @@ int neigh_xmit(int fam, struct net_device *, const void *, struct sk_buff *);
 
 struct neigh_seq_state {
 	struct seq_net_private p;
-	struct neigh_table *tbl;
-	struct neigh_hash_table *nht;
+	struct neigh_table *_Unchecked tbl;
+	struct neigh_hash_table *_Unchecked nht;
 	void *(*neigh_sub_iter)(struct neigh_seq_state *state,
 				struct neighbour *n, loff_t *pos);
 	unsigned int bucket;
@@ -519,7 +418,7 @@ static inline int neigh_event_send(struct neighbour *neigh, struct sk_buff *skb)
 }
 
 #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
-static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
+__unsafe static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
 {
 	unsigned int seq, hh_alen = HH_DATA_ALIGN(ETH_HLEN);
 	int err;
@@ -531,12 +430,10 @@ static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
 	do {
 		seq = read_seqbegin(&hh->hh_lock);
 #ifdef __SAFE_C__
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *,
-							     (void *)((unsigned long)skb->data - hh_alen),
-							     hh_alen),
-			       hh->hh_data, ETH_ALEN + hh_alen - ETH_HLEN);
-		}
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+						     (void *)((unsigned long)skb->data - hh_alen),
+						     hh_alen),
+		       hh->hh_data, ETH_ALEN + hh_alen - ETH_HLEN);
 #else
 		memcpy(skb->data - hh_alen, hh->hh_data, ETH_ALEN + hh_alen - ETH_HLEN);
 #endif
@@ -545,7 +442,7 @@ static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
 }
 #endif
 
-static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb)
+__unsafe static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb)
 {
 	unsigned int hh_alen = 0;
 	unsigned int seq;
@@ -564,12 +461,10 @@ static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb
 			if (likely(skb_headroom(skb) >= HH_DATA_MOD)) {
 				/* this is inlined by gcc */
 #ifdef __SAFE_C__
-				__unsafe {
-					memcpy(__unsafe_forge_bidi_indexable(void *,
-									     (void *)((unsigned long)skb->data - HH_DATA_MOD),
-									     HH_DATA_MOD),
-					       hh->hh_data, HH_DATA_MOD);
-				}
+				memcpy(__unsafe_forge_bidi_indexable(void *,
+								     (void *)((unsigned long)skb->data - HH_DATA_MOD),
+								     HH_DATA_MOD),
+				       hh->hh_data, HH_DATA_MOD);
 #else
 				memcpy(skb->data - HH_DATA_MOD, hh->hh_data,
 				       HH_DATA_MOD);
@@ -580,12 +475,10 @@ static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb
 
 			if (likely(skb_headroom(skb) >= hh_alen)) {
 #ifdef __SAFE_C__
-				__unsafe {
-					memcpy(__unsafe_forge_bidi_indexable(void *,
-									     (void *)((unsigned long)skb->data - hh_alen),
-									     hh_alen),
-					       hh->hh_data, hh_alen);
-				}
+				memcpy(__unsafe_forge_bidi_indexable(void *,
+								     (void *)((unsigned long)skb->data - hh_alen),
+								     hh_alen),
+				       hh->hh_data, hh_alen);
 #else
 				memcpy(skb->data - hh_alen, hh->hh_data,
 				       hh_alen);
@@ -603,7 +496,7 @@ static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb
 	return dev_queue_xmit(skb);
 }
 
-static inline int neigh_output(struct neighbour *n, struct sk_buff *skb,
+__unsafe static inline int neigh_output(struct neighbour *n, struct sk_buff *skb,
 			       bool skip_cache)
 {
 	const struct hh_cache *hh = &n->hh;
@@ -628,18 +521,16 @@ struct neighbour_cb {
 
 #define NEIGH_CB(skb)	((struct neighbour_cb *)(skb)->cb)
 
-static inline void neigh_ha_snapshot(char *dst, const struct neighbour *n,
+__unsafe static inline void neigh_ha_snapshot(char *dst, const struct neighbour *n,
 				     const struct net_device *dev)
 {
 	unsigned int seq;
 
 	do {
 		seq = read_seqbegin(&n->ha_lock);
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *, dst,
-							     dev->addr_len),
-			       n->ha, dev->addr_len);
-		}
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst,
+						     dev->addr_len),
+		       n->ha, dev->addr_len);
 	} while (read_seqretry(&n->ha_lock, seq));
 }
 
@@ -656,5 +547,116 @@ static inline void neigh_update_is_router(struct neighbour *neigh, u32 flags,
 			neigh->flags &= ~NTF_ROUTER;
 		*notify = 1;
 	}
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct pneigh_entry {
+	struct pneigh_entry	__rcu *_Unchecked __safec_nullable next;
+	struct net_device	*_Unchecked dev;
+	netdevice_tracker	dev_tracker;
+	union {
+		struct list_head	free_node;
+		struct rcu_head		rcu;
+	};
+	u32			flags;
+	u8			protocol;
+	bool			permanent;
+	u32			key[];
+};
+
+struct neigh_table {
+	int			family;
+	unsigned int		entry_size;
+	unsigned int		key_len;
+	__be16			protocol;
+	__u32			(*hash)(const void *__single pkey,
+					const struct net_device *__single dev,
+					__u32 *__single hash_rnd);
+	bool			(*key_eq)(const struct neighbour *__single,
+					  const void *__single pkey);
+	int			(*constructor)(struct neighbour *);
+	int			(*pconstructor)(struct pneigh_entry *);
+	void			(*pdestructor)(struct pneigh_entry *);
+	void			(*proxy_redo)(struct sk_buff *skb);
+	int			(*is_multicast)(const void *pkey);
+	bool			(*allow_add)(const struct net_device *dev,
+					     struct netlink_ext_ack *extack);
+	char			*id;
+	struct neigh_parms	parms;
+	struct list_head	parms_list;
+	int			gc_interval;
+	int			gc_thresh1;
+	int			gc_thresh2;
+	int			gc_thresh3;
+	unsigned long		last_flush;
+	struct delayed_work	gc_work;
+	struct delayed_work	managed_work;
+	struct timer_list 	proxy_timer;
+	struct sk_buff_head	proxy_queue;
+	refcount_t		entries;
+	atomic_t		gc_entries;
+	struct list_head	gc_list;
+	struct list_head	managed_list;
+	spinlock_t		lock;
+	unsigned long		last_rand;
+	struct neigh_statistics	__percpu *stats;
+	struct neigh_hash_table __rcu *nht;
+	struct mutex		phash_lock;
+	struct pneigh_entry	__rcu **phash_buckets;
+};
+
+static inline int neigh_parms_family(struct neigh_parms *p)
+{
+	return p->tbl->family;
+}
+
+static inline void *neighbour_priv(const struct neighbour *n)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(void *,
+				     (void *)((unsigned long)n +
+					      n->tbl->entry_size));
+#else
+	return (char *)n + n->tbl->entry_size;
+#endif
+}
+
+static inline struct neighbour *
+__safec_nullable
+___neigh_lookup_noref(
+	struct neigh_table *tbl,
+	bool (*key_eq)(const struct neighbour *__single n,
+		       const void *__single pkey),
+	__u32 (*hash)(const void *__single pkey,
+		      const struct net_device *__single dev,
+		      __u32 *__single hash_rnd),
+	const void *pkey,
+	struct net_device *dev)
+{
+	struct neigh_hash_table *nht;
+	struct neighbour *n;
+	u32 hash_val;
+
+	__unsafe {
+		nht = rcu_dereference(tbl->nht);
+		hash_val = hash(pkey, dev, nht->hash_rnd) >> (32 - nht->hash_shift);
+		neigh_for_each_in_bucket_rcu(n, &nht->hash_heads[hash_val])
+			if (n->dev == dev && key_eq(n, pkey))
+				return n;
+	}
+
+	return NULL;
+}
+
+static inline struct neighbour *
+__safec_nullable
+__neigh_lookup_noref(struct neigh_table *tbl,
+						     const void *pkey,
+						     struct net_device *dev)
+{
+	return ___neigh_lookup_noref(tbl, tbl->key_eq, tbl->hash, pkey, dev);
 }
 #endif

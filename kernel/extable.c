@@ -60,7 +60,7 @@ struct exception_table_entry *search_kernel_exception_table(unsigned long addr)
 }
 
 /* Given an address, look for it in the exception tables. */
-const struct exception_table_entry *search_exception_tables(unsigned long addr)
+__unsafe const struct exception_table_entry *search_exception_tables(unsigned long addr)
 {
 	const struct exception_table_entry *e;
 
@@ -169,10 +169,15 @@ void *dereference_kernel_function_descriptor(void *ptr)
 }
 #endif
 
+__unsafe static __always_inline unsigned long __safec_deref_func_desc(void *ptr)
+{
+	return (unsigned long)dereference_function_descriptor(ptr);
+}
+
 int func_ptr_is_kernel_text(void *ptr)
 {
 	unsigned long addr;
-	addr = (unsigned long) dereference_function_descriptor(ptr);
+	addr = __safec_deref_func_desc(ptr);
 	if (core_kernel_text(addr))
 		return 1;
 	return is_module_text_address(addr);

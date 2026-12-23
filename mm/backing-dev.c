@@ -21,19 +21,47 @@
 struct backing_dev_info noop_backing_dev_info;
 EXPORT_SYMBOL_GPL(noop_backing_dev_info);
 
-static const char *bdi_unknown_name = "(unknown)";
+static const char *const bdi_unknown_name = "(unknown)";
 
 /*
  * bdi_lock protects bdi_tree and updates to bdi_list. bdi_list has RCU
  * reader side locking.
  */
 DEFINE_SPINLOCK(bdi_lock);
-static u64 bdi_id_cursor;
-static struct rb_root bdi_tree = { NULL };
+__unsafe static u64 bdi_id_cursor;
+__unsafe static struct rb_root bdi_tree = { NULL };
 LIST_HEAD(bdi_list);
 
 /* bdi_wq serves all asynchronous writeback tasks */
+#ifdef __SAFE_C__
+struct __safec_bdi_wq_box {
+	struct workqueue_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct __safec_bdi_wq_box __safec_bdi_wq_box;
+__asm__(".globl bdi_wq\n\t.set bdi_wq, __safec_bdi_wq_box");
+_Static_assert(sizeof(__safec_bdi_wq_box) == sizeof(struct workqueue_struct *),
+	       "bdi_wq box size mismatch");
+
+static __always_inline struct workqueue_struct *_Unchecked __safec_nullable
+__bdi_wq_get(void)
+{
+	__unsafe {
+		return __safec_bdi_wq_box.ptr;
+	}
+}
+
+__unsafe static __always_inline void
+__bdi_wq_set(struct workqueue_struct *__safec_nullable wq)
+{
+	__safec_bdi_wq_box.ptr =
+		__unsafe_forge_single(struct workqueue_struct *_Unchecked __safec_nullable,
+				      wq);
+}
+#else
 struct workqueue_struct *__safec_nullable bdi_wq;
+#define __bdi_wq_get() (bdi_wq)
+#define __bdi_wq_set(wq) (bdi_wq = (wq))
+#endif
 
 #ifdef CONFIG_DEBUG_FS
 #include <linux/debugfs.h>
@@ -258,15 +286,38 @@ static inline void bdi_debug_unregister(struct backing_dev_info *bdi)
 #endif /* CONFIG_DEBUG_FS */
 
 #ifdef __SAFE_C__
-static inline struct backing_dev_info *__single __dev_to_bdi(struct device *dev)
+__unsafe static __always_inline struct backing_dev_info *__single
+__dev_to_bdi(struct device *dev)
 {
-	__unsafe { return __unsafe_forge_single(struct backing_dev_info *, dev_get_drvdata(dev)); }
+	return __unsafe_forge_single(struct backing_dev_info *,
+				     dev_get_drvdata(dev));
+}
+
+__unsafe static __always_inline ssize_t
+__bdi_emit_ll(char *buf, long long val)
+{
+	return sysfs_emit(buf, "%lld\n", val);
+}
+
+__unsafe static __always_inline ssize_t
+__bdi_emit_ull(char *buf, unsigned long long val)
+{
+	return sysfs_emit(buf, "%llu\n", val);
+}
+
+__unsafe static __always_inline ssize_t
+__bdi_emit_int(char *buf, int val)
+{
+	return sysfs_emit(buf, "%d\n", val);
 }
 #else
 static inline struct backing_dev_info *__dev_to_bdi(struct device *dev)
 {
 	return dev_get_drvdata(dev);
 }
+#define __bdi_emit_ll(buf, val) sysfs_emit((buf), "%lld\n", (val))
+#define __bdi_emit_ull(buf, val) sysfs_emit((buf), "%llu\n", (val))
+#define __bdi_emit_int(buf, val) sysfs_emit((buf), "%d\n", (val))
 #endif
 
 static ssize_t read_ahead_kb_store(struct device *dev,
@@ -292,9 +343,9 @@ static ssize_t name##_show(struct device *dev,				\
 {									\
 	struct backing_dev_info *bdi = __dev_to_bdi(dev);		\
 									\
-	return sysfs_emit(buf, "%lld\n", (long long)expr);		\
+	return __bdi_emit_ll(buf, (long long)expr);			\
 }									\
-static DEVICE_ATTR_RW(name);
+__unsafe static DEVICE_ATTR_RW(name);
 
 BDI_SHOW(read_ahead_kb, K(bdi->ra_pages))
 
@@ -380,7 +431,7 @@ static ssize_t min_bytes_show(struct device *dev,
 {
 	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
-	return sysfs_emit(buf, "%llu\n", bdi_get_min_bytes(bdi));
+	return __bdi_emit_ull(buf, bdi_get_min_bytes(bdi));
 }
 
 static ssize_t min_bytes_store(struct device *dev,
@@ -400,7 +451,7 @@ static ssize_t min_bytes_store(struct device *dev,
 
 	return ret;
 }
-static DEVICE_ATTR_RW(min_bytes);
+__unsafe static DEVICE_ATTR_RW(min_bytes);
 
 static ssize_t max_bytes_show(struct device *dev,
 			      struct device_attribute *attr,
@@ -408,7 +459,7 @@ static ssize_t max_bytes_show(struct device *dev,
 {
 	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
-	return sysfs_emit(buf, "%llu\n", bdi_get_max_bytes(bdi));
+	return __bdi_emit_ull(buf, bdi_get_max_bytes(bdi));
 }
 
 static ssize_t max_bytes_store(struct device *dev,
@@ -428,7 +479,7 @@ static ssize_t max_bytes_store(struct device *dev,
 
 	return ret;
 }
-static DEVICE_ATTR_RW(max_bytes);
+__unsafe static DEVICE_ATTR_RW(max_bytes);
 
 static ssize_t stable_pages_required_show(struct device *dev,
 					  struct device_attribute *attr,
@@ -436,9 +487,9 @@ static ssize_t stable_pages_required_show(struct device *dev,
 {
 	dev_warn_once(dev,
 		"the stable_pages_required attribute has been removed. Use the stable_writes queue attribute instead.\n");
-	return sysfs_emit(buf, "%d\n", 0);
+	return __bdi_emit_int(buf, 0);
 }
-static DEVICE_ATTR_RO(stable_pages_required);
+__unsafe static DEVICE_ATTR_RO(stable_pages_required);
 
 static ssize_t strict_limit_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
@@ -463,11 +514,42 @@ static ssize_t strict_limit_show(struct device *dev,
 {
 	struct backing_dev_info *bdi = __dev_to_bdi(dev);
 
-	return sysfs_emit(buf, "%d\n",
+	return __bdi_emit_int(buf,
 			!!(bdi->capabilities & BDI_CAP_STRICTLIMIT));
 }
-static DEVICE_ATTR_RW(strict_limit);
+__unsafe static DEVICE_ATTR_RW(strict_limit);
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[10];
+} bdi_dev_attrs_box = {
+	{
+		&dev_attr_read_ahead_kb.attr,
+		&dev_attr_min_ratio.attr,
+		&dev_attr_min_ratio_fine.attr,
+		&dev_attr_max_ratio.attr,
+		&dev_attr_max_ratio_fine.attr,
+		&dev_attr_min_bytes.attr,
+		&dev_attr_max_bytes.attr,
+		&dev_attr_stable_pages_required.attr,
+		&dev_attr_strict_limit.attr,
+		NULL,
+	}
+};
+
+__unsafe static struct attribute_group bdi_dev_group;
+
+__unsafe static inline void bdi_bind_dev_attrs(void)
+{
+	bdi_dev_group.attrs_const =
+		(const struct attribute *const *)bdi_dev_attrs_box.attrs;
+}
+
+static const struct attribute_group *const bdi_dev_groups[] = {
+	&bdi_dev_group,
+	NULL,
+};
+#else
 static struct attribute *bdi_dev_attrs[] = {
 	&dev_attr_read_ahead_kb.attr,
 	&dev_attr_min_ratio.attr,
@@ -480,13 +562,8 @@ static struct attribute *bdi_dev_attrs[] = {
 	&dev_attr_strict_limit.attr,
 	NULL,
 };
-#ifdef __SAFE_C__
-static const struct attribute_group bdi_dev_group = {
-	.attrs = bdi_dev_attrs,
-};
-__ATTRIBUTE_GROUPS(bdi_dev);
-#else
 ATTRIBUTE_GROUPS(bdi_dev);
+#define bdi_bind_dev_attrs() do {} while (0)
 #endif
 
 static const struct class bdi_class = {
@@ -498,6 +575,7 @@ static __init int bdi_class_init(void)
 {
 	int ret;
 
+	bdi_bind_dev_attrs();
 	ret = class_register(&bdi_class);
 	if (ret)
 		return ret;
@@ -510,18 +588,42 @@ postcore_initcall(bdi_class_init);
 
 static int __init default_bdi_init(void)
 {
-	bdi_wq = alloc_workqueue("writeback", WQ_MEM_RECLAIM | WQ_UNBOUND |
-				 WQ_SYSFS, 0);
-	if (!bdi_wq)
-		return -ENOMEM;
+	{
+		struct workqueue_struct *__safec_nullable wq =
+			alloc_workqueue("writeback", WQ_MEM_RECLAIM | WQ_UNBOUND |
+					WQ_SYSFS, 0);
+		if (!wq)
+			return -ENOMEM;
+		__bdi_wq_set(wq);
+	}
 	return 0;
 }
 subsys_initcall(default_bdi_init);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct bdi_writeback *
+__bdi_dwork_to_wb(struct work_struct *work)
+{
+	return container_of(to_delayed_work(work), struct bdi_writeback,
+			    bw_dwork);
+}
+
+__unsafe static __always_inline void
+__bdi_init_wb(struct bdi_writeback *wb, struct backing_dev_info *bdi)
+{
+	memset(wb, 0, sizeof(*wb));
+	wb->bdi = bdi;
+}
+#endif
+
 static void wb_update_bandwidth_workfn(struct work_struct *work)
 {
+#ifdef __SAFE_C__
+	struct bdi_writeback *wb = __bdi_dwork_to_wb(work);
+#else
 	struct bdi_writeback *wb = container_of(to_delayed_work(work),
 						struct bdi_writeback, bw_dwork);
+#endif
 
 	wb_update_bandwidth(wb);
 }
@@ -536,9 +638,13 @@ static int wb_init(struct bdi_writeback *wb, struct backing_dev_info *bdi,
 {
 	int err;
 
+#ifdef __SAFE_C__
+	__bdi_init_wb(wb, bdi);
+#else
 	memset(wb, 0, sizeof(*wb));
 
 	wb->bdi = bdi;
+#endif
 	wb->last_old_flush = jiffies;
 	INIT_LIST_HEAD(&wb->b_dirty);
 	INIT_LIST_HEAD(&wb->b_io);
@@ -590,8 +696,10 @@ static void wb_shutdown(struct bdi_writeback *wb)
 	 * tells wb_workfn() that @wb is dying and its work_list needs to
 	 * be drained no matter what.
 	 */
-	if (bdi_wq)
-		mod_delayed_work(bdi_wq, &wb->dwork, 0);
+	__unsafe {
+		if (__bdi_wq_get())
+			mod_delayed_work(__bdi_wq_get(), &wb->dwork, 0);
+	}
 	flush_delayed_work(&wb->dwork);
 	WARN_ON(!list_empty(&wb->work_list));
 	flush_delayed_work(&wb->bw_dwork);
@@ -1041,6 +1149,9 @@ int bdi_init(struct backing_dev_info *bdi)
 	return cgwb_bdi_init(bdi);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 struct backing_dev_info *bdi_alloc(int node_id)
 {
 	struct backing_dev_info *bdi;
@@ -1061,19 +1172,69 @@ struct backing_dev_info *bdi_alloc(int node_id)
 EXPORT_SYMBOL(bdi_alloc);
 
 #ifdef __SAFE_C__
-static struct rb_node **bdi_lookup_rb_node(u64 id,
-		struct rb_node *__safec_nullable *__safec_nullable parentp)
+__unsafe static struct backing_dev_info *__safec_nullable
+__bdi_lookup_and_get_by_id(u64 id)
+{
+	struct rb_node *node = bdi_tree.rb_node;
+
+	lockdep_assert_held(&bdi_lock);
+
+	while (node) {
+		struct backing_dev_info *bdi =
+			rb_entry(node, struct backing_dev_info, rb_node);
+
+		if (bdi->id > id)
+			node = node->rb_left;
+		else if (bdi->id < id)
+			node = node->rb_right;
+		else {
+			bdi_get(bdi);
+			return bdi;
+		}
+	}
+	return NULL;
+}
+
+__unsafe static void __bdi_insert_rb_node(struct backing_dev_info *bdi)
 {
 	struct rb_node **p = &bdi_tree.rb_node;
-	struct rb_node *__single __safec_nullable parent = 0;
-	struct backing_dev_info *bdi;
+	struct rb_node *parent = NULL;
+
+	lockdep_assert_held(&bdi_lock);
+
+	while (*p) {
+		struct backing_dev_info *cur =
+			rb_entry(*p, struct backing_dev_info, rb_node);
+
+		parent = *p;
+		if (cur->id > bdi->id)
+			p = &(*p)->rb_left;
+		else if (cur->id < bdi->id)
+			p = &(*p)->rb_right;
+		else
+			break;
+	}
+
+	rb_link_node(&bdi->rb_node, parent, p);
+	rb_insert_color(&bdi->rb_node, &bdi_tree);
+}
+
+__unsafe struct backing_dev_info *__safec_nullable bdi_get_by_id(u64 id)
+{
+	struct backing_dev_info *__safec_nullable bdi;
+
+	spin_lock_bh(&bdi_lock);
+	bdi = __bdi_lookup_and_get_by_id(id);
+	spin_unlock_bh(&bdi_lock);
+
+	return bdi;
+}
 #else
 static struct rb_node **bdi_lookup_rb_node(u64 id, struct rb_node **parentp)
 {
 	struct rb_node **p = &bdi_tree.rb_node;
 	struct rb_node *parent = NULL;
 	struct backing_dev_info *bdi;
-#endif
 
 	lockdep_assert_held(&bdi_lock);
 
@@ -1116,30 +1277,113 @@ struct backing_dev_info *bdi_get_by_id(u64 id)
 
 	return bdi;
 }
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__bdi_has_dev(const struct backing_dev_info *bdi)
+{
+	return bdi->dev != NULL;
+}
+
+__unsafe static __always_inline struct device *__safec_nullable
+__bdi_create_dev(struct backing_dev_info *bdi, const char *fmt, va_list args)
+{
+	const char *__null_terminated bdi_name;
+
+	vsnprintf(bdi->dev_name, sizeof(bdi->dev_name), fmt, args);
+	bdi_name = __unsafe_forge_null_terminated(const char *, bdi->dev_name);
+	return device_create(&bdi_class, 0, MKDEV(0, 0), bdi, "%s", bdi_name);
+}
+
+__unsafe static __always_inline void
+__bdi_register_dev(struct backing_dev_info *bdi, struct device *__safec_nullable dev)
+{
+	bdi->dev = dev;
+	if (dev)
+		bdi_debug_register(bdi, dev_name(dev));
+}
+
+__unsafe static __always_inline void
+__bdi_unregister_dev(struct backing_dev_info *bdi)
+{
+	if (bdi->dev) {
+		bdi_debug_unregister(bdi);
+		device_unregister(bdi->dev);
+		bdi->dev = NULL;
+	}
+}
+
+__unsafe static __always_inline void
+__bdi_set_owner_field(struct backing_dev_info *bdi, struct device *owner)
+{
+	WARN_ON_ONCE(bdi->owner);
+	bdi->owner = owner;
+	get_device(owner);
+}
+
+__unsafe static __always_inline void
+__bdi_put_owner_field(struct backing_dev_info *bdi)
+{
+	if (bdi->owner) {
+		put_device(bdi->owner);
+		bdi->owner = NULL;
+	}
+}
+
+__unsafe static __always_inline void
+__bdi_release_from_kref(struct kref *ref)
+{
+	struct backing_dev_info *bdi =
+		container_of(ref, struct backing_dev_info, refcnt);
+
+	WARN_ON_ONCE(test_bit(WB_registered, &bdi->wb.state));
+	WARN_ON_ONCE(bdi->dev);
+	wb_exit(&bdi->wb);
+	kfree(bdi);
+}
+
+__unsafe static __always_inline struct backing_dev_info *
+__bdi_from_inode(struct inode *inode)
+{
+	struct super_block *sb = inode->i_sb;
+
+#ifdef CONFIG_BLOCK
+	if (sb_is_blkdev_sb(sb))
+		return I_BDEV(inode)->bd_disk->bdi;
+#endif
+	return sb->s_bdi;
+}
+
+__unsafe static __always_inline const char *__null_terminated
+__bdi_get_dev_name(struct backing_dev_info *bdi)
+{
+	return __unsafe_forge_null_terminated(const char *, bdi->dev_name);
+}
+#endif
 
 int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
 {
 	struct device *dev;
+
 #ifdef __SAFE_C__
-	struct rb_node *__single __safec_nullable parent;
-	struct rb_node **p;
-	const char *__null_terminated bdi_name;
+	if (__bdi_has_dev(bdi))	/* The driver needs to use separate queues per device */
+		return 0;
+
+	dev = __bdi_create_dev(bdi, fmt, args);
+	if (IS_ERR(dev))
+		return PTR_ERR(dev);
+
+	cgwb_bdi_register(bdi);
+	__bdi_register_dev(bdi, dev);
 #else
 	struct rb_node *parent, **p;
-#endif
 
 	if (bdi->dev)	/* The driver needs to use separate queues per device */
 		return 0;
 
 	vsnprintf(bdi->dev_name, sizeof(bdi->dev_name), fmt, args);
-#ifdef __SAFE_C__
-	__unsafe {
-		bdi_name = __unsafe_forge_null_terminated(const char *, bdi->dev_name);
-		dev = device_create(&bdi_class, 0, MKDEV(0, 0), bdi, "%s", bdi_name);
-	}
-#else
 	dev = device_create(&bdi_class, NULL, MKDEV(0, 0), bdi, bdi->dev_name);
-#endif
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
 
@@ -1147,15 +1391,20 @@ int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
 	bdi->dev = dev;
 
 	bdi_debug_register(bdi, dev_name(dev));
+#endif
 	set_bit(WB_registered, &bdi->wb.state);
 
 	spin_lock_bh(&bdi_lock);
 
 	bdi->id = ++bdi_id_cursor;
 
+#ifdef __SAFE_C__
+	__bdi_insert_rb_node(bdi);
+#else
 	p = bdi_lookup_rb_node(bdi->id, &parent);
 	rb_link_node(&bdi->rb_node, parent, p);
 	rb_insert_color(&bdi->rb_node, &bdi_tree);
+#endif
 
 	list_add_tail_rcu(&bdi->bdi_list, &bdi_list);
 
@@ -1165,6 +1414,9 @@ int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int bdi_register(struct backing_dev_info *bdi, const char *fmt, ...)
 {
 	va_list args;
@@ -1179,9 +1431,13 @@ EXPORT_SYMBOL(bdi_register);
 
 void bdi_set_owner(struct backing_dev_info *bdi, struct device *owner)
 {
+#ifdef __SAFE_C__
+	__bdi_set_owner_field(bdi, owner);
+#else
 	WARN_ON_ONCE(bdi->owner);
 	bdi->owner = owner;
 	get_device(owner);
+#endif
 }
 
 /*
@@ -1204,11 +1460,15 @@ void bdi_unregister(struct backing_dev_info *bdi)
 	wb_shutdown(&bdi->wb);
 	cgwb_bdi_unregister(bdi);
 
+#ifdef __SAFE_C__
+	__bdi_unregister_dev(bdi);
+#else
 	if (bdi->dev) {
 		bdi_debug_unregister(bdi);
 		device_unregister(bdi->dev);
 		bdi->dev = NULL;
 	}
+#endif
 
 	/*
 	 * If this BDI's min ratio has been set, use bdi_set_min_ratio() to
@@ -1218,15 +1478,22 @@ void bdi_unregister(struct backing_dev_info *bdi)
 	if (bdi->min_ratio)
 		bdi_set_min_ratio(bdi, 0);
 
+#ifdef __SAFE_C__
+	__bdi_put_owner_field(bdi);
+#else
 	if (bdi->owner) {
 		put_device(bdi->owner);
 		bdi->owner = NULL;
 	}
+#endif
 }
 EXPORT_SYMBOL(bdi_unregister);
 
 static void release_bdi(struct kref *ref)
 {
+#ifdef __SAFE_C__
+	__bdi_release_from_kref(ref);
+#else
 	struct backing_dev_info *bdi =
 			container_of(ref, struct backing_dev_info, refcnt);
 
@@ -1234,6 +1501,7 @@ static void release_bdi(struct kref *ref)
 	WARN_ON_ONCE(bdi->dev);
 	wb_exit(&bdi->wb);
 	kfree(bdi);
+#endif
 }
 
 void bdi_put(struct backing_dev_info *bdi)
@@ -1244,24 +1512,34 @@ EXPORT_SYMBOL(bdi_put);
 
 struct backing_dev_info *inode_to_bdi(struct inode *inode)
 {
-	struct super_block *sb;
-
 	if (!inode)
 		return &noop_backing_dev_info;
 
-	sb = inode->i_sb;
+#ifdef __SAFE_C__
+	return __bdi_from_inode(inode);
+#else
+	{
+		struct super_block *sb = inode->i_sb;
 #ifdef CONFIG_BLOCK
-	if (sb_is_blkdev_sb(sb))
-		return I_BDEV(inode)->bd_disk->bdi;
+		if (sb_is_blkdev_sb(sb))
+			return I_BDEV(inode)->bd_disk->bdi;
 #endif
-	return sb->s_bdi;
+		return sb->s_bdi;
+	}
+#endif
 }
 EXPORT_SYMBOL(inode_to_bdi);
 
 const char *bdi_dev_name(struct backing_dev_info *bdi)
 {
+#ifdef __SAFE_C__
+	if (!bdi || !__bdi_has_dev(bdi))
+		return bdi_unknown_name;
+	return __bdi_get_dev_name(bdi);
+#else
 	if (!bdi || !bdi->dev)
 		return bdi_unknown_name;
-	__unsafe { return __unsafe_forge_null_terminated(const char *, bdi->dev_name); }
+	return bdi->dev_name;
+#endif
 }
 EXPORT_SYMBOL_GPL(bdi_dev_name);

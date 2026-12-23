@@ -98,18 +98,18 @@ enum resctrl_conf_type {
  * @pm_reqs:		Power management QoS requests related to this region
  */
 struct pseudo_lock_region {
-	struct resctrl_schema	*s;
+	struct resctrl_schema	*_Unchecked __safec_nullable s;
 	u32			closid;
-	struct rdt_ctrl_domain	*d;
+	struct rdt_ctrl_domain	*_Unchecked __safec_nullable d;
 	u32			cbm;
 	wait_queue_head_t	lock_thread_wq;
 	int			thread_done;
 	int			cpu;
 	unsigned int		line_size;
 	unsigned int		size;
-	void			*kmem;
+	void			*_Unchecked __safec_nullable kmem;
 	unsigned int		minor;
-	struct dentry		*debugfs_dir;
+	struct dentry		*_Unchecked __safec_nullable debugfs_dir;
 	struct list_head	pm_reqs;
 };
 
@@ -162,9 +162,9 @@ static inline bool domain_header_is_valid(struct rdt_domain_hdr *hdr,
  */
 struct rdt_ctrl_domain {
 	struct rdt_domain_hdr		hdr;
-	struct pseudo_lock_region	*plr;
+	struct pseudo_lock_region	*_Unchecked __safec_nullable plr;
 	struct resctrl_staged_config	staged_config[CDP_NUM_TYPES];
-	u32				*mbps_val;
+	u32				*_Unchecked __safec_nullable mbps_val;
 };
 
 /**
@@ -176,7 +176,7 @@ struct rdt_ctrl_domain {
  */
 struct mbm_cntr_cfg {
 	enum resctrl_event_id	evtid;
-	struct rdtgroup		*rdtgrp;
+	struct rdtgroup		*_Unchecked __safec_nullable rdtgrp;
 };
 
 /**
@@ -197,13 +197,13 @@ struct mbm_cntr_cfg {
 struct rdt_l3_mon_domain {
 	struct rdt_domain_hdr		hdr;
 	unsigned int			ci_id;
-	unsigned long			*rmid_busy_llc;
-	struct mbm_state		*mbm_states[QOS_NUM_L3_MBM_EVENTS];
+	unsigned long			*_Unchecked __safec_nullable rmid_busy_llc;
+	struct mbm_state		*_Unchecked __safec_nullable mbm_states[QOS_NUM_L3_MBM_EVENTS];
 	struct delayed_work		mbm_over;
 	struct delayed_work		cqm_limbo;
 	int				mbm_work_cpu;
 	int				cqm_work_cpu;
-	struct mbm_cntr_cfg		*cntr_cfg;
+	struct mbm_cntr_cfg		*_Unchecked __safec_nullable cntr_cfg;
 };
 
 /**
@@ -263,7 +263,7 @@ struct resctrl_membw {
 	bool				arch_needs_linear;
 	enum membw_throttle_mode	throttle_mode;
 	bool				mba_sc;
-	u32				*mb_map;
+	u32				*_Unchecked __safec_nullable mb_map;
 };
 
 struct resctrl_schema;
@@ -334,7 +334,7 @@ struct rdt_resource {
 	struct resctrl_mon	mon;
 	struct list_head	ctrl_domains;
 	struct list_head	mon_domains;
-	char			*name;
+	char			*_Unchecked name;
 	enum resctrl_schema_fmt	schema_fmt;
 	bool			cdp_capable;
 };
@@ -362,9 +362,9 @@ struct rdt_resource *resctrl_arch_get_resource(enum resctrl_res_level l);
 struct resctrl_schema {
 	struct list_head		list;
 	char				name[8];
-	const char			*fmt_str;
+	const char			*_Unchecked fmt_str;
 	enum resctrl_conf_type		conf_type;
-	struct rdt_resource		*res;
+	struct rdt_resource		*_Unchecked res;
 	u32				num_closid;
 };
 
@@ -374,8 +374,8 @@ struct resctrl_cpu_defaults {
 };
 
 struct resctrl_mon_config_info {
-	struct rdt_resource		*r;
-	struct rdt_l3_mon_domain	*d;
+	struct rdt_resource		*_Unchecked r;
+	struct rdt_l3_mon_domain	*_Unchecked d;
 	u32				evtid;
 	u32				mon_config;
 };
@@ -595,19 +595,7 @@ static inline void resctrl_arch_rmid_read_context_check(void)
 		might_sleep();
 }
 
-/**
- * resctrl_find_domain() - Search for a domain id in a resource domain list.
- * @h:		The domain list to search.
- * @id:		The domain id to search for.
- * @pos:	A pointer to position in the list id should be inserted.
- *
- * Search the domain list to find the domain id. If the domain id is
- * found, return the domain. NULL otherwise.  If the domain id is not
- * found (and NULL returned) then the first domain with id bigger than
- * the input id can be returned to the caller via @pos.
- */
-struct rdt_domain_hdr *resctrl_find_domain(struct list_head *h, int id,
-					   struct list_head **pos);
+/* resctrl_find_domain moved below under safe_c legacy mode. */
 
 /**
  * resctrl_arch_reset_rmid() - Reset any private state associated with rmid
@@ -723,8 +711,8 @@ int resctrl_arch_io_alloc_enable(struct rdt_resource *r, bool enable);
  */
 bool resctrl_arch_get_io_alloc_enabled(struct rdt_resource *r);
 
-extern unsigned int resctrl_rmid_realloc_threshold;
-extern unsigned int resctrl_rmid_realloc_limit;
+__unsafe extern unsigned int resctrl_rmid_realloc_threshold;
+__unsafe extern unsigned int resctrl_rmid_realloc_limit;
 
 int resctrl_init(void);
 void resctrl_exit(void);
@@ -742,4 +730,23 @@ static inline int resctrl_arch_measure_cycles_lat_fn(void *_plr) { return 0; }
 static inline int resctrl_arch_measure_l2_residency(void *_plr) { return 0; }
 static inline int resctrl_arch_measure_l3_residency(void *_plr) { return 0; }
 #endif /* CONFIG_RESCTRL_FS_PSEUDO_LOCK */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * resctrl_find_domain() - Search for a domain id in a resource domain list.
+ * @h:		The domain list to search.
+ * @id:		The domain id to search for.
+ * @pos:	A pointer to position in the list id should be inserted.
+ *
+ * Search the domain list to find the domain id. If the domain id is
+ * found, return the domain. NULL otherwise.  If the domain id is not
+ * found (and NULL returned) then the first domain with id bigger than
+ * the input id can be returned to the caller via @pos.
+ */
+struct rdt_domain_hdr *resctrl_find_domain(struct list_head *h, int id,
+					   struct list_head **pos);
+
 #endif /* _RESCTRL_H */

@@ -1103,7 +1103,7 @@ EXPORT_SYMBOL_GPL(device_get_dma_attr);
  * 'phy-connection-type', and return its index in phy_modes table, or errno in
  * error case.
  */
-__unsafe int fwnode_get_phy_mode(const struct fwnode_handle *fwnode)
+int fwnode_get_phy_mode(const struct fwnode_handle *fwnode)
 {
 	const char *_Unchecked __null_terminated pm = "";
 	int err, i;
@@ -1116,8 +1116,10 @@ __unsafe int fwnode_get_phy_mode(const struct fwnode_handle *fwnode)
 		return err;
 
 	for (i = 0; i < PHY_INTERFACE_MODE_MAX; i++)
-		if (!strcasecmp(pm, phy_modes(i)))
-			return i;
+		__unsafe {
+			if (!strcasecmp(pm, phy_modes(i)))
+				return i;
+		}
 
 	return -ENODEV;
 }

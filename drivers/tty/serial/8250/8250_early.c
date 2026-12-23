@@ -34,13 +34,11 @@
 #include <asm/io.h>
 #include <asm/serial.h>
 
-static inline u8 __iomem *early_serial8250_membase(struct uart_port *port, int offset)
+__unsafe static inline u8 __iomem *early_serial8250_membase(struct uart_port *port, int offset)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(u8 __iomem *,
-					     (unsigned long)port->membase + offset);
-	}
+	return __unsafe_forge_single(u8 __iomem *,
+				     (unsigned long)port->membase + offset);
 #else
 	return port->membase + offset;
 #endif
@@ -109,13 +107,19 @@ static void serial_putc(struct uart_port *port, unsigned char c)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct earlycon_device *__safec_nullable
+early_serial8250_con_device(const struct console *console)
+{
+	return console->data;
+}
+#endif
+
 static void early_serial8250_write(struct console *console,
 					const char *s, unsigned int count)
 {
 #ifdef __SAFE_C__
-	struct earlycon_device *__single device;
-
-	__unsafe { device = console->data; }
+	struct earlycon_device *device = early_serial8250_con_device(console);
 #else
 	struct earlycon_device *device = console->data;
 #endif
@@ -187,14 +191,16 @@ int __init early_serial8250_setup(struct earlycon_device *device,
 	} else
 		init_port(device);
 
-	device->con->write = early_serial8250_write;
+	__unsafe {
+		device->con->write = early_serial8250_write;
 #ifdef CONFIG_CONSOLE_POLL
-	device->con->read = early_serial8250_read;
+		device->con->read = early_serial8250_read;
 #elif defined(__SAFE_C__)
-	__unsafe { device->con->read = NULL; }
+		device->con->read = NULL;
 #else
-	device->con->read = early_serial8250_read;
+		device->con->read = early_serial8250_read;
 #endif
+	}
 	return 0;
 }
 EARLYCON_DECLARE(uart8250, early_serial8250_setup);
@@ -205,6 +211,18 @@ OF_EARLYCON_DECLARE(uart, "marvell,armada-38x-uart", early_serial8250_setup);
 OF_EARLYCON_DECLARE(uart, "nvidia,tegra20-uart", early_serial8250_setup);
 OF_EARLYCON_DECLARE(uart, "snps,dw-apb-uart", early_serial8250_setup);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+early_serial8250_align_membase(struct uart_port *port)
+{
+	unsigned long addr = ALIGN_DOWN((unsigned long)port->membase, 4);
+
+	if (IS_ENABLED(CONFIG_CPU_ENDIAN_BE32))
+		addr += 3;
+	port->membase = __unsafe_forge_single(unsigned char __iomem *, addr);
+}
+#endif
+
 static int __init early_serial8250_xscale_setup(struct earlycon_device *device,
 					     const char *options)
 {
@@ -214,13 +232,7 @@ static int __init early_serial8250_xscale_setup(struct earlycon_device *device,
 	 * if running on BE32.
 	 */
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned long addr = ALIGN_DOWN((unsigned long)device->port.membase, 4);
-
-		if (IS_ENABLED(CONFIG_CPU_ENDIAN_BE32))
-			addr += 3;
-		device->port.membase = __unsafe_forge_single(unsigned char __iomem *, addr);
-	}
+	early_serial8250_align_membase(&device->port);
 #else
 	device->port.membase = PTR_ALIGN_DOWN(device->port.membase, 4);
 	if (IS_ENABLED(CONFIG_CPU_ENDIAN_BE32))

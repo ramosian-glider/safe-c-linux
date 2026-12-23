@@ -128,18 +128,6 @@ plat_err_probe_irq_name(struct device *dev, int ret, const char *name)
 	return dev_err_probe(dev, ret, "IRQ %s not found\n", name);
 }
 
-__unsafe static __always_inline bool
-plat_is_err_pdev(const struct platform_device *__safec_nullable pdev)
-{
-	return IS_ERR(pdev);
-}
-
-__unsafe static __always_inline bool
-plat_is_err_or_null_pdev(const struct platform_device *__safec_nullable pdev)
-{
-	return IS_ERR_OR_NULL(pdev);
-}
-
 __unsafe static __always_inline struct platform_device *
 plat_dev_at(struct platform_device *_Unchecked *devs, int i, int num)
 {
@@ -809,7 +797,7 @@ __unsafe static void setup_pdev_dma_masks(struct platform_device *pdev)
  */
 void platform_device_put(struct platform_device *__safec_nullable pdev)
 {
-	if (pdev && !plat_is_err_pdev(pdev))
+	if (pdev && !IS_ERR(pdev))
 		put_device(&pdev->dev);
 }
 EXPORT_SYMBOL_GPL(platform_device_put);
@@ -1158,7 +1146,7 @@ void platform_device_del(struct platform_device *pdev)
 {
 	u32 i;
 
-	if (!plat_is_err_or_null_pdev(pdev)) {
+	if (!IS_ERR_OR_NULL(pdev)) {
 		device_del(&pdev->dev);
 
 		if (pdev->id_auto) {

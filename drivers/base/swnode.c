@@ -82,12 +82,6 @@ kobj_to_swnode(struct kobject *kobj)
 {
 	return container_of(kobj, struct swnode, kobj);
 }
-
-__unsafe static __always_inline bool
-swnode_fwnode_is_err(const struct fwnode_handle *__safec_nullable fwnode)
-{
-	return IS_ERR(fwnode);
-}
 #else
 #define kobj_to_swnode(_kobj_) container_of(_kobj_, struct swnode, kobj)
 #endif
@@ -96,12 +90,7 @@ static const struct fwnode_operations software_node_ops;
 
 bool is_software_node(const struct fwnode_handle *__safec_nullable fwnode)
 {
-#ifdef __SAFE_C__
-	return fwnode && !swnode_fwnode_is_err(fwnode) &&
-		fwnode->ops == &software_node_ops;
-#else
 	return fwnode && !IS_ERR(fwnode) && fwnode->ops == &software_node_ops;
-#endif
 }
 EXPORT_SYMBOL_GPL(is_software_node);
 
@@ -1432,14 +1421,18 @@ EXPORT_SYMBOL_GPL(software_node_unregister_node_group);
  * software_node_register - Register static software node
  * @node: The software node to be registered
  */
-__unsafe int software_node_register(const struct software_node *node)
+int software_node_register(const struct software_node *node)
 {
-	struct swnode *__safec_nullable parent = software_node_to_swnode(node->parent);
+	const struct software_node *__safec_nullable pnode;
+	struct swnode *__safec_nullable parent;
+
+	__unsafe { pnode = node->parent; }
+	parent = software_node_to_swnode(pnode);
 
 	if (software_node_to_swnode(node))
 		return -EEXIST;
 
-	if (node->parent && !parent)
+	if (pnode && !parent)
 		return -EINVAL;
 
 	return PTR_ERR_OR_ZERO(swnode_register(node, parent, 0));

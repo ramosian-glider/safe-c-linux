@@ -252,11 +252,6 @@ int unregister_filesystem(struct file_system_type *fs)
 EXPORT_SYMBOL(unregister_filesystem);
 
 #ifdef CONFIG_SYSFS_SYSCALL
-__unsafe static __always_inline long __safec_fs_str_err(const char *s)
-{
-	return IS_ERR(s) ? PTR_ERR(s) : 0;
-}
-
 __unsafe static __always_inline void __safec_fs_kfree_str(char *s)
 {
 	kfree(s);
@@ -266,12 +261,10 @@ static int fs_index(const char __user *__name)
 {
 	struct file_system_type *p;
 	char *name = strndup_user(__name, PATH_MAX);
-	long err;
 	int index = 0;
 
-	err = __safec_fs_str_err(name);
-	if (err)
-		return err;
+	if (IS_ERR(name))
+		return PTR_ERR(name);
 
 	rcu_read_lock();
 	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {

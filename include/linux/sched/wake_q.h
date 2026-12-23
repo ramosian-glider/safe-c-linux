@@ -37,6 +37,14 @@
 
 struct wake_q_head;
 
+struct __safec_wake_q_cursor {
+#ifdef __SAFE_C__
+	struct wake_q_node *_Unchecked __safec_nullable node;
+#else
+	struct wake_q_node *node;
+#endif
+};
+
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct wake_q_node *_Unchecked
 __safec_wake_q_tail(void)
@@ -47,6 +55,13 @@ __safec_wake_q_tail(void)
 
 __unsafe static inline void __safec_wake_q_init_legacy(struct wake_q_head *head);
 __unsafe static inline bool __safec_wake_q_empty_legacy(struct wake_q_head *head);
+__unsafe static inline bool
+__safec_wake_q_try_add_legacy(struct wake_q_head *head, struct wake_q_node *node);
+__unsafe static inline void
+__safec_wake_q_begin_legacy(struct __safec_wake_q_cursor *cursor,
+			    const struct wake_q_head *head);
+__unsafe static inline struct task_struct *__safec_nullable
+__safec_wake_q_pop_task_legacy(struct __safec_wake_q_cursor *cursor);
 
 __unsafe static inline void wake_q_init(struct wake_q_head *head)
 {
@@ -56,6 +71,25 @@ __unsafe static inline void wake_q_init(struct wake_q_head *head)
 __unsafe static inline bool wake_q_empty(struct wake_q_head *head)
 {
 	return __safec_wake_q_empty_legacy(head);
+}
+
+__unsafe static inline bool
+__safec_wake_q_try_add(struct wake_q_head *head, struct wake_q_node *node)
+{
+	return __safec_wake_q_try_add_legacy(head, node);
+}
+
+__unsafe static inline void
+__safec_wake_q_begin(struct __safec_wake_q_cursor *cursor,
+		     const struct wake_q_head *head)
+{
+	__safec_wake_q_begin_legacy(cursor, head);
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+__safec_wake_q_pop_task(struct __safec_wake_q_cursor *cursor)
+{
+	return __safec_wake_q_pop_task_legacy(cursor);
 }
 #else
 #define WAKE_Q_TAIL ((struct wake_q_node *) 0x01)
@@ -138,6 +172,41 @@ __unsafe static inline bool __safec_wake_q_empty_legacy(struct wake_q_head *head
 {
 	return head->first == WAKE_Q_TAIL;
 }
+
+__unsafe static inline bool
+__safec_wake_q_try_add_legacy(struct wake_q_head *head, struct wake_q_node *node)
+{
+	smp_mb__before_atomic();
+	if (unlikely(cmpxchg_relaxed(&node->next, NULL, WAKE_Q_TAIL)))
+		return false;
+
+	*head->lastp = node;
+	head->lastp = &node->next;
+	return true;
+}
+
+__unsafe static inline void
+__safec_wake_q_begin_legacy(struct __safec_wake_q_cursor *cursor,
+			    const struct wake_q_head *head)
+{
+	cursor->node = head->first;
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+__safec_wake_q_pop_task_legacy(struct __safec_wake_q_cursor *cursor)
+{
+	struct wake_q_node *__safec_nullable node = cursor->node;
+	struct task_struct *task;
+
+	if (!node || node == WAKE_Q_TAIL)
+		return NULL;
+
+	task = container_of(node, struct task_struct, wake_q);
+	cursor->node = node->next;
+	/* pairs with cmpxchg_relaxed() in __wake_q_add() */
+	WRITE_ONCE(task->wake_q.next, NULL);
+	return task;
+}
 #else
 static inline void wake_q_init(struct wake_q_head *head)
 {
@@ -148,6 +217,41 @@ static inline void wake_q_init(struct wake_q_head *head)
 static inline bool wake_q_empty(struct wake_q_head *head)
 {
 	return head->first == WAKE_Q_TAIL;
+}
+
+static inline bool
+__safec_wake_q_try_add(struct wake_q_head *head, struct wake_q_node *node)
+{
+	smp_mb__before_atomic();
+	if (unlikely(cmpxchg_relaxed(&node->next, NULL, WAKE_Q_TAIL)))
+		return false;
+
+	*head->lastp = node;
+	head->lastp = &node->next;
+	return true;
+}
+
+static inline void
+__safec_wake_q_begin(struct __safec_wake_q_cursor *cursor,
+		     const struct wake_q_head *head)
+{
+	cursor->node = head->first;
+}
+
+static inline struct task_struct *
+__safec_wake_q_pop_task(struct __safec_wake_q_cursor *cursor)
+{
+	struct wake_q_node *node = cursor->node;
+	struct task_struct *task;
+
+	if (!node || node == WAKE_Q_TAIL)
+		return NULL;
+
+	task = container_of(node, struct task_struct, wake_q);
+	cursor->node = node->next;
+	/* pairs with cmpxchg_relaxed() in __wake_q_add() */
+	WRITE_ONCE(task->wake_q.next, NULL);
+	return task;
 }
 #endif
 #endif /* _LINUX_SCHED_WAKE_Q_H */

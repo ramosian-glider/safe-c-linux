@@ -43,3 +43,4 @@ obj-$(CONFIG_POWERNV_OP_PANEL)	+= powernv-op-panel.o
 obj-$(CONFIG_ADI)		+= adi.o
 
 SAFEC_OWNERSHIP_misc.o := y
+SAFEC_OWNERSHIP_random.o := y

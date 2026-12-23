@@ -134,6 +134,173 @@
 
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__ra_try_readahead(const struct address_space_operations *aops,
+		   struct readahead_control *rac)
+{
+	if (!aops->readahead)
+		return false;
+	aops->readahead(rac);
+	return true;
+}
+
+__unsafe static __always_inline bool
+__ra_try_read_folio(const struct address_space_operations *aops,
+		    struct file *file, struct folio *folio)
+{
+	if (!aops->read_folio)
+		return false;
+	aops->read_folio(file, folio);
+	return true;
+}
+
+__unsafe static __always_inline bool
+__ra_has_ops(const struct address_space *mapping)
+{
+	return mapping->a_ops->read_folio || mapping->a_ops->readahead;
+}
+
+__unsafe static __always_inline loff_t
+__ra_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline struct address_space *
+__ra_mapping(struct readahead_control *ractl)
+{
+	return ractl->mapping;
+}
+
+__unsafe static __always_inline struct file *
+__ra_file(struct readahead_control *ractl)
+{
+	return ractl->file;
+}
+
+__unsafe static __always_inline struct file_ra_state *
+__ra_state(struct readahead_control *ractl)
+{
+	return ractl->ra;
+}
+
+__unsafe static __always_inline struct inode *
+__ra_host(const struct address_space *mapping)
+{
+	return mapping->host;
+}
+
+__unsafe static __always_inline const struct address_space_operations *
+__ra_aops(const struct address_space *mapping)
+{
+	return mapping->a_ops;
+}
+
+__unsafe static __always_inline pgoff_t
+__ra_index(const struct readahead_control *ractl)
+{
+	return readahead_index(ractl);
+}
+
+__unsafe static __always_inline unsigned int
+__ra_count(const struct readahead_control *ractl)
+{
+	return readahead_count(ractl);
+}
+
+__unsafe static __always_inline loff_t
+__ra_pos(const struct readahead_control *ractl)
+{
+	return readahead_pos(ractl);
+}
+
+__unsafe static __always_inline struct folio *__safec_nullable
+__ra_next_folio(struct readahead_control *ractl)
+{
+	return readahead_folio(ractl);
+}
+
+__unsafe static __always_inline void
+__ra_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void
+__ra_folio_put_owned(struct folio *_Owned __safec_nullable folio)
+{
+	if (folio)
+		folio_put(folio);
+}
+
+__unsafe static __always_inline struct folio *
+__ra_to_cache_folio(const struct address_space *mapping,
+		    struct folio *_Owned folio)
+{
+	(void)mapping;
+	return __unsafe_forge_single(struct folio *, folio);
+}
+
+__unsafe static __always_inline void
+__ra_inv_lock_shared(struct address_space *mapping)
+{
+	filemap_invalidate_lock_shared(mapping);
+}
+
+__unsafe static __always_inline void
+__ra_inv_unlock_shared(struct address_space *mapping)
+{
+	filemap_invalidate_unlock_shared(mapping);
+}
+
+static inline bool
+__readahead_has_folio(struct address_space *mapping, pgoff_t index)
+{
+	void *__single __safec_nullable entry = xa_load(&mapping->i_pages, index);
+
+	return entry && !xa_is_value(entry);
+}
+#else
+#define __ra_try_readahead(aops, rac)	({		\
+	bool __done = !!(aops)->readahead;		\
+	if (__done)					\
+		(aops)->readahead(rac);			\
+	__done;						\
+})
+#define __ra_try_read_folio(aops, file, folio) ({	\
+	bool __done = !!(aops)->read_folio;		\
+	if (__done)					\
+		(aops)->read_folio((file), (folio));	\
+	__done;						\
+})
+#define __ra_has_ops(mapping)		((mapping)->a_ops->read_folio || \
+					 (mapping)->a_ops->readahead)
+#define __ra_i_size_read(inode)		i_size_read(inode)
+#define __ra_mapping(ractl)		((ractl)->mapping)
+#define __ra_file(ractl)		((ractl)->file)
+#define __ra_state(ractl)		((ractl)->ra)
+#define __ra_host(mapping)		((mapping)->host)
+#define __ra_aops(mapping)		((mapping)->a_ops)
+#define __ra_index(ractl)		readahead_index(ractl)
+#define __ra_count(ractl)		readahead_count(ractl)
+#define __ra_pos(ractl)			readahead_pos(ractl)
+#define __ra_next_folio(ractl)		readahead_folio(ractl)
+#define __ra_bug_on(cond)		BUG_ON(cond)
+#define __ra_folio_put_owned(folio)	folio_put(folio)
+#define __ra_to_cache_folio(m, f)	(f)
+#define __ra_inv_lock_shared(mapping)	filemap_invalidate_lock_shared(mapping)
+#define __ra_inv_unlock_shared(mapping)	filemap_invalidate_unlock_shared(mapping)
+
+static inline bool
+__readahead_has_folio(struct address_space *mapping, pgoff_t index)
+{
+	struct folio *folio = xa_load(&mapping->i_pages, index);
+
+	return folio && !xa_is_value(folio);
+}
+#endif
+
 /*
  * Initialise a struct file's readahead state.  Assumes that the caller has
  * memset *ra to zero.
@@ -141,7 +308,7 @@
 void
 file_ra_state_init(struct file_ra_state *ra, struct address_space *mapping)
 {
-	ra->ra_pages = inode_to_bdi(mapping->host)->ra_pages;
+	ra->ra_pages = inode_to_bdi(__ra_host(mapping))->ra_pages;
 	ra->prev_pos = -1;
 }
 EXPORT_SYMBOL_GPL(file_ra_state_init);
@@ -159,32 +326,31 @@ EXPORT_SYMBOL_GPL(file_ra_state_init);
  */
 static void read_pages(struct readahead_control *rac)
 {
-	const struct address_space_operations *aops = rac->mapping->a_ops;
+	const struct address_space_operations *aops = __ra_aops(__ra_mapping(rac));
 	struct folio *folio;
 	struct blk_plug plug;
 
-	if (!readahead_count(rac))
+	if (!__ra_count(rac))
 		return;
 
 	if (unlikely(rac->_workingset))
 		psi_memstall_enter(&rac->_pflags);
 	blk_start_plug(&plug);
 
-	if (aops->readahead) {
-		aops->readahead(rac);
+	if (__ra_try_readahead(aops, rac)) {
 		/* Clean up the remaining folios. */
-		while ((folio = readahead_folio(rac)) != NULL) {
+		while ((folio = __ra_next_folio(rac)) != NULL) {
 			folio_get(folio);
 			filemap_remove_folio(folio);
 			folio_unlock(folio);
 			folio_put(folio);
 		}
 	} else {
-		int (*read_folio)(struct file *, struct folio *) = aops->read_folio;
+		struct file *file = __ra_file(rac);
 
-		while ((folio = readahead_folio(rac)) != NULL) {
-			if (read_folio) {
-				read_folio(rac->file, folio);
+		while ((folio = __ra_next_folio(rac)) != NULL) {
+			if (__ra_try_read_folio(aops, file, folio)) {
+				;
 			} else {
 				filemap_remove_folio(folio);
 				folio_unlock(folio);
@@ -198,14 +364,14 @@ static void read_pages(struct readahead_control *rac)
 		psi_memstall_leave(&rac->_pflags);
 	rac->_workingset = false;
 
-	BUG_ON(readahead_count(rac));
+	__ra_bug_on(__ra_count(rac));
 }
 
-static struct folio *__safec_nullable
+static struct folio *_Owned __safec_nullable
 ractl_alloc_folio(struct readahead_control *ractl,
 		  gfp_t gfp_mask, unsigned int order)
 {
-	struct folio *folio;
+	struct folio *_Owned __safec_nullable folio;
 
 	folio = filemap_alloc_folio(gfp_mask, order, NULL);
 	if (folio && ractl->dropbehind)
@@ -213,20 +379,6 @@ ractl_alloc_folio(struct readahead_control *ractl,
 
 	return folio;
 }
-
-#ifdef __SAFE_C__
-static inline struct folio *__single __safec_nullable
-__readahead_xa_entry(struct address_space *mapping, pgoff_t index)
-{
-	void *__single __safec_nullable entry = xa_load(&mapping->i_pages, index);
-
-	if (!entry)
-		return 0;
-	__unsafe {
-		return __unsafe_forge_single(struct folio *__safec_nullable, entry);
-	}
-}
-#endif
 
 /**
  * page_cache_ra_unbounded - Start unchecked readahead.
@@ -246,8 +398,8 @@ __readahead_xa_entry(struct address_space *mapping, pgoff_t index)
 void page_cache_ra_unbounded(struct readahead_control *ractl,
 		unsigned long nr_to_read, unsigned long lookahead_size)
 {
-	struct address_space *mapping = ractl->mapping;
-	unsigned long index = readahead_index(ractl);
+	struct address_space *mapping = __ra_mapping(ractl);
+	unsigned long index = __ra_index(ractl);
 	gfp_t gfp_mask = readahead_gfp_mask(mapping);
 	unsigned long mark = ULONG_MAX, i = 0;
 	unsigned int min_nrpages = mapping_min_folio_nrpages(mapping);
@@ -266,7 +418,7 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 
 	lockdep_assert_held(&mapping->invalidate_lock);
 
-	trace_page_cache_ra_unbounded(mapping->host, index, nr_to_read,
+	trace_page_cache_ra_unbounded(__ra_host(mapping), index, nr_to_read,
 				      lookahead_size);
 	index = mapping_align_index(mapping, index);
 
@@ -279,26 +431,22 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 	if (lookahead_size <= nr_to_read) {
 		unsigned long ra_folio_index;
 
-		ra_folio_index = round_up(readahead_index(ractl) +
+		ra_folio_index = round_up(__ra_index(ractl) +
 					  nr_to_read - lookahead_size,
 					  min_nrpages);
 		mark = ra_folio_index - index;
 	}
-	nr_to_read += readahead_index(ractl) - index;
+	nr_to_read += __ra_index(ractl) - index;
 	ractl->_index = index;
 
 	/*
 	 * Preallocate as many pages as we will need.
 	 */
 	while (i < nr_to_read) {
-#ifdef __SAFE_C__
-		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index + i);
-#else
-		struct folio *folio = xa_load(&mapping->i_pages, index + i);
-#endif
+		struct folio *_Owned __safec_nullable alloc_folio;
 		int ret;
 
-		if (folio && !xa_is_value(folio)) {
+		if (__readahead_has_folio(mapping, index + i)) {
 			/*
 			 * Page already present?  Kick off the current batch
 			 * of contiguous pages before continuing with the
@@ -313,14 +461,14 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 			continue;
 		}
 
-		folio = ractl_alloc_folio(ractl, gfp_mask,
+		alloc_folio = ractl_alloc_folio(ractl, gfp_mask,
 					mapping_min_folio_order(mapping));
-		if (!folio)
+		if (!alloc_folio)
 			break;
 
-		ret = filemap_add_folio(mapping, folio, index + i, gfp_mask);
+		ret = filemap_add_folio(mapping, alloc_folio, index + i, gfp_mask);
 		if (ret < 0) {
-			folio_put(folio);
+			__ra_folio_put_owned(alloc_folio);
 			if (ret == -ENOMEM)
 				break;
 			read_pages(ractl);
@@ -328,9 +476,14 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 			i = ractl->_index - index;
 			continue;
 		}
-		if (i == mark)
-			folio_set_readahead(folio);
-		ractl->_workingset |= folio_test_workingset(folio);
+		{
+			struct folio *cache_folio =
+				__ra_to_cache_folio(mapping, alloc_folio);
+
+			if (i == mark)
+				folio_set_readahead(cache_folio);
+			ractl->_workingset |= folio_test_workingset(cache_folio);
+		}
 		ractl->_nr_pages += min_nrpages;
 		i += min_nrpages;
 	}
@@ -354,9 +507,9 @@ EXPORT_SYMBOL_GPL(page_cache_ra_unbounded);
 static void do_page_cache_ra(struct readahead_control *ractl,
 		unsigned long nr_to_read, unsigned long lookahead_size)
 {
-	struct address_space *mapping = ractl->mapping;
-	unsigned long index = readahead_index(ractl);
-	loff_t isize = i_size_read(mapping->host);
+	struct address_space *mapping = __ra_mapping(ractl);
+	unsigned long index = __ra_index(ractl);
+	loff_t isize = __ra_i_size_read(__ra_host(mapping));
 	pgoff_t end_index;	/* The last page we want to read */
 
 	if (isize == 0)
@@ -372,9 +525,9 @@ static void do_page_cache_ra(struct readahead_control *ractl,
 		lookahead_size = 0;
 	}
 
-	filemap_invalidate_lock_shared(mapping);
+	__ra_inv_lock_shared(mapping);
 	page_cache_ra_unbounded(ractl, nr_to_read, lookahead_size);
-	filemap_invalidate_unlock_shared(mapping);
+	__ra_inv_unlock_shared(mapping);
 }
 
 /*
@@ -384,12 +537,12 @@ static void do_page_cache_ra(struct readahead_control *ractl,
 void force_page_cache_ra(struct readahead_control *ractl,
 		unsigned long nr_to_read)
 {
-	struct address_space *mapping = ractl->mapping;
-	struct file_ra_state *ra = ractl->ra;
-	struct backing_dev_info *bdi = inode_to_bdi(mapping->host);
+	struct address_space *mapping = __ra_mapping(ractl);
+	struct file_ra_state *ra = __ra_state(ractl);
+	struct backing_dev_info *bdi = inode_to_bdi(__ra_host(mapping));
 	unsigned long max_pages;
 
-	if (unlikely(!mapping->a_ops->read_folio && !mapping->a_ops->readahead))
+	if (unlikely(!__ra_has_ops(mapping)))
 		return;
 
 	/*
@@ -488,19 +641,23 @@ static inline int ra_alloc_folio(struct readahead_control *ractl, pgoff_t index,
 		pgoff_t mark, unsigned int order, gfp_t gfp)
 {
 	int err;
-	struct folio *folio = ractl_alloc_folio(ractl, gfp, order);
+	struct address_space *mapping = __ra_mapping(ractl);
+	struct folio *_Owned __safec_nullable alloc_folio =
+		ractl_alloc_folio(ractl, gfp, order);
+	struct folio *folio;
 
-	if (!folio)
+	if (!alloc_folio)
 		return -ENOMEM;
 	mark = round_down(mark, 1UL << order);
 	if (index == mark)
-		folio_set_readahead(folio);
-	err = filemap_add_folio(ractl->mapping, folio, index, gfp);
+		folio_set_readahead(alloc_folio);
+	err = filemap_add_folio(mapping, alloc_folio, index, gfp);
 	if (err) {
-		folio_put(folio);
+		__ra_folio_put_owned(alloc_folio);
 		return err;
 	}
 
+	folio = __ra_to_cache_folio(mapping, alloc_folio);
 	ractl->_nr_pages += 1UL << order;
 	ractl->_workingset |= folio_test_workingset(folio);
 	return 0;
@@ -509,18 +666,18 @@ static inline int ra_alloc_folio(struct readahead_control *ractl, pgoff_t index,
 void page_cache_ra_order(struct readahead_control *ractl,
 		struct file_ra_state *ra)
 {
-	struct address_space *mapping = ractl->mapping;
-	pgoff_t start = readahead_index(ractl);
+	struct address_space *mapping = __ra_mapping(ractl);
+	pgoff_t start = __ra_index(ractl);
 	pgoff_t index = start;
 	unsigned int min_order = mapping_min_folio_order(mapping);
-	pgoff_t limit = (i_size_read(mapping->host) - 1) >> PAGE_SHIFT;
+	pgoff_t limit = (__ra_i_size_read(__ra_host(mapping)) - 1) >> PAGE_SHIFT;
 	pgoff_t mark;
 	unsigned int nofs;
 	int err = 0;
 	gfp_t gfp = readahead_gfp_mask(mapping);
 	unsigned int new_order = ra->order;
 
-	trace_page_cache_ra_order(mapping->host, start, ra);
+	trace_page_cache_ra_order(__ra_host(mapping), start, ra);
 	if (!mapping_large_folio_support(mapping)) {
 		ra->order = 0;
 		goto fallback;
@@ -542,14 +699,14 @@ void page_cache_ra_order(struct readahead_control *ractl,
 
 	/* See comment in page_cache_ra_unbounded() */
 	nofs = memalloc_nofs_save();
-	filemap_invalidate_lock_shared(mapping);
+	__ra_inv_lock_shared(mapping);
 	/*
 	 * If the new_order is greater than min_order and index is
 	 * already aligned to new_order, then this will be noop as index
 	 * aligned to new_order should also be aligned to min_order.
 	 */
 	ractl->_index = mapping_align_index(mapping, index);
-	index = readahead_index(ractl);
+	index = __ra_index(ractl);
 
 	while (index <= limit) {
 		unsigned int order = new_order;
@@ -567,7 +724,7 @@ void page_cache_ra_order(struct readahead_control *ractl,
 	}
 
 	read_pages(ractl);
-	filemap_invalidate_unlock_shared(mapping);
+	__ra_inv_unlock_shared(mapping);
 	memalloc_nofs_restore(nofs);
 
 	/*
@@ -590,8 +747,8 @@ fallback:
 static unsigned long ractl_max_pages(struct readahead_control *ractl,
 		unsigned long req_size)
 {
-	struct backing_dev_info *bdi = inode_to_bdi(ractl->mapping->host);
-	unsigned long max_pages = ractl->ra->ra_pages;
+	struct backing_dev_info *bdi = inode_to_bdi(__ra_host(__ra_mapping(ractl)));
+	unsigned long max_pages = __ra_state(ractl)->ra_pages;
 
 	/*
 	 * If the request exceeds the readahead window, allow the read to
@@ -605,13 +762,15 @@ static unsigned long ractl_max_pages(struct readahead_control *ractl,
 void page_cache_sync_ra(struct readahead_control *ractl,
 		unsigned long req_count)
 {
-	pgoff_t index = readahead_index(ractl);
-	bool do_forced_ra = ractl->file && (ractl->file->f_mode & FMODE_RANDOM);
-	struct file_ra_state *ra = ractl->ra;
+	struct address_space *mapping = __ra_mapping(ractl);
+	struct file *file = __ra_file(ractl);
+	pgoff_t index = __ra_index(ractl);
+	bool do_forced_ra = file && (file->f_mode & FMODE_RANDOM);
+	struct file_ra_state *ra = __ra_state(ractl);
 	unsigned long max_pages, contig_count;
 	pgoff_t prev_index, miss;
 
-	trace_page_cache_sync_ra(ractl->mapping->host, index, ra, req_count);
+	trace_page_cache_sync_ra(__ra_host(mapping), index, ra, req_count);
 	/*
 	 * Even if readahead is disabled, issue this request as readahead
 	 * as we'll need it to satisfy the requested range. The forced
@@ -619,7 +778,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 	 * requested range, which we'll set to 1 page for this case.
 	 */
 	if (!ra->ra_pages || blk_cgroup_congested()) {
-		if (!ractl->file)
+		if (!file)
 			return;
 		req_count = 1;
 		do_forced_ra = true;
@@ -651,7 +810,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 	 * that a sequential stream would leave behind.
 	 */
 	rcu_read_lock();
-	miss = page_cache_prev_miss(ractl->mapping, index - 1, max_pages);
+	miss = page_cache_prev_miss(mapping, index - 1, max_pages);
 	rcu_read_unlock();
 	contig_count = index - miss - 1;
 	/*
@@ -681,9 +840,10 @@ EXPORT_SYMBOL_GPL(page_cache_sync_ra);
 void page_cache_async_ra(struct readahead_control *ractl,
 		struct folio *folio, unsigned long req_count)
 {
+	struct address_space *mapping = __ra_mapping(ractl);
 	unsigned long max_pages;
-	struct file_ra_state *ra = ractl->ra;
-	pgoff_t index = readahead_index(ractl);
+	struct file_ra_state *ra = __ra_state(ractl);
+	pgoff_t index = __ra_index(ractl);
 	pgoff_t expected, start, end, aligned_end, align;
 
 	/* no readahead */
@@ -696,7 +856,7 @@ void page_cache_async_ra(struct readahead_control *ractl,
 	if (folio_test_writeback(folio))
 		return;
 
-	trace_page_cache_async_ra(ractl->mapping->host, index, ra, req_count);
+	trace_page_cache_async_ra(__ra_host(mapping), index, ra, req_count);
 	folio_clear_readahead(folio);
 
 	if (blk_cgroup_congested())
@@ -726,7 +886,7 @@ void page_cache_async_ra(struct readahead_control *ractl,
 	 * readahead size. Ramp it up and use it as the new readahead size.
 	 */
 	rcu_read_lock();
-	start = page_cache_next_miss(ractl->mapping, index + 1, max_pages);
+	start = page_cache_next_miss(mapping, index + 1, max_pages);
 	rcu_read_unlock();
 
 	if (!start || start - index > max_pages)
@@ -749,12 +909,12 @@ readit:
 }
 EXPORT_SYMBOL_GPL(page_cache_async_ra);
 
-ssize_t ksys_readahead(int fd, loff_t offset, size_t count)
+__unsafe static ssize_t do_readahead_fd(struct fd f, loff_t offset,
+				      size_t count)
 {
 	struct file *file;
 	const struct inode *inode;
 
-	CLASS(fd, f)(fd);
 	if (fd_empty(f))
 		return -EBADF;
 
@@ -778,7 +938,17 @@ ssize_t ksys_readahead(int fd, loff_t offset, size_t count)
 	if (IS_ANON_FILE(inode))
 		return -EINVAL;
 
-	return vfs_fadvise(fd_file(f), offset, count, POSIX_FADV_WILLNEED);
+	return vfs_fadvise(file, offset, count, POSIX_FADV_WILLNEED);
+}
+
+ssize_t ksys_readahead(int fd, loff_t offset, size_t count)
+{
+	struct fd f = fdget(fd);
+	ssize_t ret;
+
+	ret = do_readahead_fd(f, offset, count);
+	fdput(f);
+	return ret;
 }
 
 SYSCALL_DEFINE3(readahead, int, fd, loff_t, offset, size_t, count)
@@ -814,8 +984,8 @@ COMPAT_SYSCALL_DEFINE4(readahead, int, fd, compat_arg_u64_dual(offset), size_t, 
 void readahead_expand(struct readahead_control *ractl,
 		      loff_t new_start, size_t new_len)
 {
-	struct address_space *mapping = ractl->mapping;
-	struct file_ra_state *ra = ractl->ra;
+	struct address_space *mapping = __ra_mapping(ractl);
+	struct file_ra_state *ra = __ra_state(ractl);
 	pgoff_t new_index, new_nr_pages;
 	gfp_t gfp_mask = readahead_gfp_mask(mapping);
 	unsigned long min_nrpages = mapping_min_folio_nrpages(mapping);
@@ -826,66 +996,68 @@ void readahead_expand(struct readahead_control *ractl,
 	 * Readahead code should have aligned the ractl->_index to
 	 * min_nrpages before calling readahead aops.
 	 */
-	VM_BUG_ON(!IS_ALIGNED(ractl->_index, min_nrpages));
+	__ra_bug_on(!IS_ALIGNED(ractl->_index, min_nrpages));
 
 	/* Expand the leading edge downwards */
 	while (ractl->_index > new_index) {
 		unsigned long index = ractl->_index - 1;
-#ifdef __SAFE_C__
-		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index);
-#else
-		struct folio *folio = xa_load(&mapping->i_pages, index);
-#endif
+		struct folio *_Owned __safec_nullable alloc_folio;
 
-		if (folio && !xa_is_value(folio))
+		if (__readahead_has_folio(mapping, index))
 			return; /* Folio apparently present */
 
-		folio = ractl_alloc_folio(ractl, gfp_mask, min_order);
-		if (!folio)
+		alloc_folio = ractl_alloc_folio(ractl, gfp_mask, min_order);
+		if (!alloc_folio)
 			return;
 
 		index = mapping_align_index(mapping, index);
-		if (filemap_add_folio(mapping, folio, index, gfp_mask) < 0) {
-			folio_put(folio);
+		if (filemap_add_folio(mapping, alloc_folio, index, gfp_mask) < 0) {
+			__ra_folio_put_owned(alloc_folio);
 			return;
 		}
-		if (unlikely(folio_test_workingset(folio)) &&
-				!ractl->_workingset) {
-			ractl->_workingset = true;
-			psi_memstall_enter(&ractl->_pflags);
+		{
+			struct folio *cache_folio =
+				__ra_to_cache_folio(mapping, alloc_folio);
+
+			if (unlikely(folio_test_workingset(cache_folio)) &&
+					!ractl->_workingset) {
+				ractl->_workingset = true;
+				psi_memstall_enter(&ractl->_pflags);
+			}
+			ractl->_nr_pages += min_nrpages;
+			__unsafe { ractl->_index = cache_folio->index; }
 		}
-		ractl->_nr_pages += min_nrpages;
-		__unsafe { ractl->_index = folio->index; }
 	}
 
-	new_len += new_start - readahead_pos(ractl);
+	new_len += new_start - __ra_pos(ractl);
 	new_nr_pages = DIV_ROUND_UP(new_len, PAGE_SIZE);
 
 	/* Expand the trailing edge upwards */
 	while (ractl->_nr_pages < new_nr_pages) {
 		unsigned long index = ractl->_index + ractl->_nr_pages;
-#ifdef __SAFE_C__
-		struct folio *__single __safec_nullable folio = __readahead_xa_entry(mapping, index);
-#else
-		struct folio *folio = xa_load(&mapping->i_pages, index);
-#endif
+		struct folio *_Owned __safec_nullable alloc_folio;
 
-		if (folio && !xa_is_value(folio))
+		if (__readahead_has_folio(mapping, index))
 			return; /* Folio apparently present */
 
-		folio = ractl_alloc_folio(ractl, gfp_mask, min_order);
-		if (!folio)
+		alloc_folio = ractl_alloc_folio(ractl, gfp_mask, min_order);
+		if (!alloc_folio)
 			return;
 
 		index = mapping_align_index(mapping, index);
-		if (filemap_add_folio(mapping, folio, index, gfp_mask) < 0) {
-			folio_put(folio);
+		if (filemap_add_folio(mapping, alloc_folio, index, gfp_mask) < 0) {
+			__ra_folio_put_owned(alloc_folio);
 			return;
 		}
-		if (unlikely(folio_test_workingset(folio)) &&
-				!ractl->_workingset) {
-			ractl->_workingset = true;
-			psi_memstall_enter(&ractl->_pflags);
+		{
+			struct folio *cache_folio =
+				__ra_to_cache_folio(mapping, alloc_folio);
+
+			if (unlikely(folio_test_workingset(cache_folio)) &&
+					!ractl->_workingset) {
+				ractl->_workingset = true;
+				psi_memstall_enter(&ractl->_pflags);
+			}
 		}
 		ractl->_nr_pages += min_nrpages;
 		if (ra) {

@@ -31,101 +31,89 @@ static inline bool kvm_check_and_clear_guest_paused(void)
  * noted by the particular hypercall.
  */
 
-static inline long kvm_hypercall0(unsigned int nr)
+__unsafe static inline long kvm_hypercall0(unsigned int nr)
 {
 	long ret;
 
 	if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST))
 		return tdx_kvm_hypercall(nr, 0, 0, 0, 0);
 
-	__unsafe {
-		asm volatile(KVM_HYPERCALL
-			     : "=a"(ret)
-			     : "a"(nr)
-			     : "memory");
-	}
+	asm volatile(KVM_HYPERCALL
+		     : "=a"(ret)
+		     : "a"(nr)
+		     : "memory");
 	return ret;
 }
 
-static inline long kvm_hypercall1(unsigned int nr, unsigned long p1)
+__unsafe static inline long kvm_hypercall1(unsigned int nr, unsigned long p1)
 {
 	long ret;
 
 	if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST))
 		return tdx_kvm_hypercall(nr, p1, 0, 0, 0);
 
-	__unsafe {
-		asm volatile(KVM_HYPERCALL
-			     : "=a"(ret)
-			     : "a"(nr), "b"(p1)
-			     : "memory");
-	}
+	asm volatile(KVM_HYPERCALL
+		     : "=a"(ret)
+		     : "a"(nr), "b"(p1)
+		     : "memory");
 	return ret;
 }
 
-static inline long kvm_hypercall2(unsigned int nr, unsigned long p1,
-				  unsigned long p2)
+__unsafe static inline long kvm_hypercall2(unsigned int nr, unsigned long p1,
+					   unsigned long p2)
 {
 	long ret;
 
 	if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST))
 		return tdx_kvm_hypercall(nr, p1, p2, 0, 0);
 
-	__unsafe {
-		asm volatile(KVM_HYPERCALL
-			     : "=a"(ret)
-			     : "a"(nr), "b"(p1), "c"(p2)
-			     : "memory");
-	}
+	asm volatile(KVM_HYPERCALL
+		     : "=a"(ret)
+		     : "a"(nr), "b"(p1), "c"(p2)
+		     : "memory");
 	return ret;
 }
 
-static inline long kvm_hypercall3(unsigned int nr, unsigned long p1,
-				  unsigned long p2, unsigned long p3)
+__unsafe static inline long kvm_hypercall3(unsigned int nr, unsigned long p1,
+					   unsigned long p2, unsigned long p3)
 {
 	long ret;
 
 	if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST))
 		return tdx_kvm_hypercall(nr, p1, p2, p3, 0);
 
-	__unsafe {
-		asm volatile(KVM_HYPERCALL
-			     : "=a"(ret)
-			     : "a"(nr), "b"(p1), "c"(p2), "d"(p3)
-			     : "memory");
-	}
+	asm volatile(KVM_HYPERCALL
+		     : "=a"(ret)
+		     : "a"(nr), "b"(p1), "c"(p2), "d"(p3)
+		     : "memory");
 	return ret;
 }
 
-static inline long kvm_hypercall4(unsigned int nr, unsigned long p1,
-				  unsigned long p2, unsigned long p3,
-				  unsigned long p4)
+__unsafe static inline long kvm_hypercall4(unsigned int nr, unsigned long p1,
+					   unsigned long p2, unsigned long p3,
+					   unsigned long p4)
 {
 	long ret;
 
 	if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST))
 		return tdx_kvm_hypercall(nr, p1, p2, p3, p4);
 
-	__unsafe {
-		asm volatile(KVM_HYPERCALL
-			     : "=a"(ret)
-			     : "a"(nr), "b"(p1), "c"(p2), "d"(p3), "S"(p4)
-			     : "memory");
-	}
+	asm volatile(KVM_HYPERCALL
+		     : "=a"(ret)
+		     : "a"(nr), "b"(p1), "c"(p2), "d"(p3), "S"(p4)
+		     : "memory");
 	return ret;
 }
 
-static inline long kvm_sev_hypercall3(unsigned int nr, unsigned long p1,
-				      unsigned long p2, unsigned long p3)
+__unsafe static inline long kvm_sev_hypercall3(unsigned int nr, unsigned long p1,
+					       unsigned long p2, unsigned long p3)
 {
 	long ret;
 
-	__unsafe {
-		asm volatile("vmmcall"
-			     : "=a"(ret)
-			     : "a"(nr), "b"(p1), "c"(p2), "d"(p3)
-			     : "memory");
-	}
+	asm volatile("vmmcall"
+		     : "=a"(ret)
+		     : "a"(nr), "b"(p1), "c"(p2), "d"(p3)
+		     : "memory");
 	return ret;
 }
 

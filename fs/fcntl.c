@@ -36,9 +36,187 @@
 
 #define SETFL_MASK (O_APPEND | O_NONBLOCK | O_NDELAY | O_DIRECT | O_NOATIME)
 
+__unsafe static __always_inline struct inode *
+fcntl_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline struct fown_struct *__safec_nullable
+fcntl_file_f_owner(struct file *file)
+{
+	return file_f_owner(file);
+}
+
+__unsafe static __always_inline int
+fcntl_alloc_install_f_owner(struct file *file)
+{
+	struct fown_struct *f_owner = kzalloc_obj(struct fown_struct);
+
+	if (!f_owner)
+		return -ENOMEM;
+
+	rwlock_init(&f_owner->lock);
+	f_owner->file = file;
+	/* If someone else raced us, drop our allocation. */
+	if (unlikely(cmpxchg(&file->f_owner, NULL, f_owner)))
+		kfree(f_owner);
+	return 0;
+}
+
+__unsafe static __always_inline void
+fcntl_set_fowner_pid(struct fown_struct *f_owner, struct pid *__safec_nullable pid,
+		     enum pid_type type)
+{
+	put_pid(f_owner->pid);
+	f_owner->pid = __unsafe_forge_single(struct pid *, get_pid(pid));
+	f_owner->pid_type = type;
+
+	if (pid) {
+		const struct cred *cred = current_cred();
+
+		security_file_set_fowner(f_owner->file);
+		f_owner->uid = cred->uid;
+		f_owner->euid = cred->euid;
+	}
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+fcntl_file_mnt_idmap(const struct file *file)
+{
+	return file_mnt_idmap(file);
+}
+
+__unsafe static __always_inline int
+fcntl_setown_vpid(struct file *filp, int who, enum pid_type type, int force)
+{
+	struct pid *__safec_nullable pid = NULL;
+
+	if (who) {
+		pid = find_vpid(who);
+		if (!pid)
+			return -ESRCH;
+	}
+	__f_setown(filp, pid, type, force);
+	return 0;
+}
+
+__unsafe static __always_inline unsigned long
+fcntl_copy_from_user(void *to, unsigned long arg, unsigned long n)
+{
+	return copy_from_user(to, __unsafe_forge_single(const void __user *, arg), n);
+}
+
+__unsafe static __always_inline unsigned long
+fcntl_copy_to_user(unsigned long arg, const void *from, unsigned long n)
+{
+	return copy_to_user(__unsafe_forge_single(void __user *, arg), from, n);
+}
+
+__unsafe static __always_inline void
+fcntl_release_f_owner(struct file *file)
+{
+	struct fown_struct *__safec_nullable f_owner = file_f_owner(file);
+
+	if (f_owner) {
+		put_pid(f_owner->pid);
+		kfree(f_owner);
+	}
+}
+
+__unsafe static __always_inline int
+fcntl_file_check_flags(struct file *filp, unsigned int arg)
+{
+	if (filp->f_op->check_flags)
+		return filp->f_op->check_flags(arg);
+	return 0;
+}
+
+__unsafe static __always_inline void
+fcntl_set_mapping_write_hint(struct file *file, const struct inode *inode,
+			     u64 hint)
+{
+	if (file->f_mapping->host != inode)
+		WRITE_ONCE(file->f_mapping->host->i_write_hint, hint);
+}
+
+__unsafe static __always_inline int
+fcntl_file_fasync(int fd, struct file *filp, unsigned int arg)
+{
+	if (filp->f_op->fasync)
+		return filp->f_op->fasync(fd, filp, (arg & FASYNC) != 0);
+	return 0;
+}
+
+__unsafe static __always_inline int
+fcntl_iocb_flags(struct file *file)
+{
+	return iocb_flags(file);
+}
+
+__unsafe static __always_inline long
+fcntl_fd_eq(int fd, struct file *filp)
+{
+	CLASS(fd_raw, f)(fd);
+
+	if (fd_empty(f))
+		return -EBADF;
+	return fd_file(f) == filp;
+}
+
+__unsafe static __always_inline struct pid *__safec_nullable
+fcntl_fown_pid(const struct fown_struct *fown)
+{
+	return fown->pid;
+}
+
+__unsafe static __always_inline pid_t
+fcntl_fown_pid_vnr(struct fown_struct *fown)
+{
+	struct pid *__safec_nullable p = fown->pid;
+
+	if (p && pid_task(p, fown->pid_type))
+		return pid_vnr(p);
+	return 0;
+}
+
+__unsafe static __always_inline int
+fcntl_sigio_perm(struct task_struct *p, struct fown_struct *fown, int sig)
+{
+	const struct cred *cred;
+	int ret;
+
+	rcu_read_lock();
+	cred = __task_cred(p);
+	ret = ((uid_eq(fown->euid, GLOBAL_ROOT_UID) ||
+		uid_eq(fown->euid, cred->suid) || uid_eq(fown->euid, cred->uid) ||
+		uid_eq(fown->uid,  cred->suid) || uid_eq(fown->uid,  cred->uid)) &&
+	       !security_file_send_sigiotask(p, fown, sig));
+	rcu_read_unlock();
+	return ret;
+}
+
+__unsafe static __always_inline __poll_t
+fcntl_poll_band(int reason, const __poll_t *__safec_counted_by(NSIGPOLL) band_table)
+{
+	BUG_ON((reason < POLL_IN) || ((reason - POLL_IN) >= NSIGPOLL));
+	if (reason - POLL_IN >= NSIGPOLL)
+		return ~0L;
+	return mangle_poll(band_table[reason - POLL_IN]);
+}
+
+__unsafe static __always_inline void
+fcntl_send_sig_priv(int sig, struct task_struct *p, enum pid_type type)
+{
+	do_send_sig_info(sig,
+			 __unsafe_forge_single(struct kernel_siginfo *,
+					       SEND_SIG_PRIV),
+			 p, type);
+}
+
 static int setfl(int fd, struct file * filp, unsigned int arg)
 {
-	struct inode * inode = file_inode(filp);
+	struct inode * inode = fcntl_file_inode(filp);
 	int error = 0;
 
 	/*
@@ -50,7 +228,7 @@ static int setfl(int fd, struct file * filp, unsigned int arg)
 
 	/* O_NOATIME can only be set by the owner or superuser */
 	if ((arg & O_NOATIME) && !(filp->f_flags & O_NOATIME))
-		if (!inode_owner_or_capable(file_mnt_idmap(filp), inode))
+		if (!inode_owner_or_capable(fcntl_file_mnt_idmap(filp), inode))
 			return -EPERM;
 
 	/* required for strict SunOS emulation */
@@ -64,16 +242,15 @@ static int setfl(int fd, struct file * filp, unsigned int arg)
 	    !(filp->f_mode & FMODE_CAN_ODIRECT))
 		return -EINVAL;
 
-	if (filp->f_op->check_flags)
-		error = filp->f_op->check_flags(arg);
+	error = fcntl_file_check_flags(filp, arg);
 	if (error)
 		return error;
 
 	/*
 	 * ->fasync() is responsible for setting the FASYNC bit.
 	 */
-	if (((arg ^ filp->f_flags) & FASYNC) && filp->f_op->fasync) {
-		error = filp->f_op->fasync(fd, filp, (arg & FASYNC) != 0);
+	if ((arg ^ filp->f_flags) & FASYNC) {
+		error = fcntl_file_fasync(fd, filp, arg);
 		if (error < 0)
 			goto out;
 		if (error > 0)
@@ -81,7 +258,7 @@ static int setfl(int fd, struct file * filp, unsigned int arg)
 	}
 	spin_lock(&filp->f_lock);
 	filp->f_flags = (arg & SETFL_MASK) | (filp->f_flags & ~SETFL_MASK);
-	filp->f_iocb_flags = iocb_flags(filp);
+	filp->f_iocb_flags = fcntl_iocb_flags(filp);
 	spin_unlock(&filp->f_lock);
 
  out:
@@ -94,61 +271,35 @@ static int setfl(int fd, struct file * filp, unsigned int arg)
  */
 int file_f_owner_allocate(struct file *file)
 {
-	struct fown_struct *f_owner;
+	struct fown_struct *__safec_nullable f_owner;
 
-	f_owner = file_f_owner(file);
+	f_owner = fcntl_file_f_owner(file);
 	if (f_owner)
 		return 0;
 
-	f_owner = kzalloc_obj(struct fown_struct);
-	if (!f_owner)
-		return -ENOMEM;
-
-	rwlock_init(&f_owner->lock);
-	f_owner->file = file;
-	/* If someone else raced us, drop our allocation. */
-	if (unlikely(cmpxchg(&file->f_owner, NULL, f_owner)))
-		kfree(f_owner);
-	return 0;
+	return fcntl_alloc_install_f_owner(file);
 }
 EXPORT_SYMBOL(file_f_owner_allocate);
 
 void file_f_owner_release(struct file *file)
 {
-	struct fown_struct *f_owner;
-
-	f_owner = file_f_owner(file);
-	if (f_owner) {
-		put_pid(f_owner->pid);
-		kfree(f_owner);
-	}
+	fcntl_release_f_owner(file);
 }
 
-void __f_setown(struct file *filp, struct pid *pid, enum pid_type type,
-		int force)
+void __f_setown(struct file *filp, struct pid *__safec_nullable pid,
+		enum pid_type type, int force)
 {
-	struct fown_struct *f_owner;
+	struct fown_struct *__safec_nullable f_owner;
 
-	f_owner = file_f_owner(filp);
-	if (WARN_ON_ONCE(!f_owner))
+	f_owner = fcntl_file_f_owner(filp);
+	if (unlikely(!f_owner)) {
+		WARN_ON_ONCE(1);
 		return;
+	}
 
 	write_lock_irq(&f_owner->lock);
-	if (force || !f_owner->pid) {
-		put_pid(f_owner->pid);
-		__unsafe {
-			f_owner->pid = __unsafe_forge_single(struct pid *,
-							     get_pid(pid));
-		}
-		f_owner->pid_type = type;
-
-		if (pid) {
-			const struct cred *cred = current_cred();
-			security_file_set_fowner(filp);
-			f_owner->uid = cred->uid;
-			f_owner->euid = cred->euid;
-		}
-	}
+	if (force || !fcntl_fown_pid(f_owner))
+		fcntl_set_fowner_pid(f_owner, pid, type);
 	write_unlock_irq(&f_owner->lock);
 }
 EXPORT_SYMBOL(__f_setown);
@@ -156,7 +307,6 @@ EXPORT_SYMBOL(__f_setown);
 int f_setown(struct file *filp, int who, int force)
 {
 	enum pid_type type;
-	struct pid *pid = NULL;
 	int ret = 0;
 
 	might_sleep();
@@ -176,14 +326,7 @@ int f_setown(struct file *filp, int who, int force)
 		return ret;
 
 	rcu_read_lock();
-	if (who) {
-		pid = find_vpid(who);
-		if (!pid)
-			ret = -ESRCH;
-	}
-
-	if (!ret)
-		__f_setown(filp, pid, type, force);
+	ret = fcntl_setown_vpid(filp, who, type, force);
 	rcu_read_unlock();
 
 	return ret;
@@ -198,19 +341,17 @@ void f_delown(struct file *filp)
 pid_t f_getown(struct file *filp)
 {
 	pid_t pid = 0;
-	struct fown_struct *f_owner;
+	struct fown_struct *__safec_nullable f_owner;
 
-	f_owner = file_f_owner(filp);
+	f_owner = fcntl_file_f_owner(filp);
 	if (!f_owner)
 		return pid;
 
 	read_lock_irq(&f_owner->lock);
 	rcu_read_lock();
-	if (pid_task(f_owner->pid, f_owner->pid_type)) {
-		pid = pid_vnr(f_owner->pid);
-		if (f_owner->pid_type == PIDTYPE_PGID)
-			pid = -pid;
-	}
+	pid = fcntl_fown_pid_vnr(f_owner);
+	if (f_owner->pid_type == PIDTYPE_PGID)
+		pid = -pid;
 	rcu_read_unlock();
 	read_unlock_irq(&f_owner->lock);
 	return pid;
@@ -218,21 +359,11 @@ pid_t f_getown(struct file *filp)
 
 static int f_setown_ex(struct file *filp, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct f_owner_ex __user *__single owner_p;
-
-	__unsafe {
-		owner_p = __unsafe_forge_single(struct f_owner_ex __user *, arg);
-	}
-#else
-	struct f_owner_ex __user *owner_p = (void __user *)arg;
-#endif
 	struct f_owner_ex owner;
-	struct pid *pid;
 	int type;
 	int ret;
 
-	ret = copy_from_user(&owner, owner_p, sizeof(owner));
+	ret = fcntl_copy_from_user(&owner, arg, sizeof(owner));
 	if (ret)
 		return -EFAULT;
 
@@ -258,11 +389,7 @@ static int f_setown_ex(struct file *filp, unsigned long arg)
 		return ret;
 
 	rcu_read_lock();
-	pid = find_vpid(owner.pid);
-	if (owner.pid && !pid)
-		ret = -ESRCH;
-	else
-		 __f_setown(filp, pid, type, 1);
+	ret = fcntl_setown_vpid(filp, owner.pid, type, 1);
 	rcu_read_unlock();
 
 	return ret;
@@ -270,26 +397,16 @@ static int f_setown_ex(struct file *filp, unsigned long arg)
 
 static int f_getown_ex(struct file *filp, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct f_owner_ex __user *__single owner_p;
-
-	__unsafe {
-		owner_p = __unsafe_forge_single(struct f_owner_ex __user *, arg);
-	}
-#else
-	struct f_owner_ex __user *owner_p = (void __user *)arg;
-#endif
 	struct f_owner_ex owner = {};
 	int ret = 0;
-	struct fown_struct *f_owner;
+	struct fown_struct *__safec_nullable f_owner;
 	enum pid_type pid_type = PIDTYPE_PID;
 
-	f_owner = file_f_owner(filp);
+	f_owner = fcntl_file_f_owner(filp);
 	if (f_owner) {
 		read_lock_irq(&f_owner->lock);
 		rcu_read_lock();
-		if (pid_task(f_owner->pid, f_owner->pid_type))
-			owner.pid = pid_vnr(f_owner->pid);
+		owner.pid = fcntl_fown_pid_vnr(f_owner);
 		rcu_read_unlock();
 		pid_type = f_owner->pid_type;
 	}
@@ -316,7 +433,7 @@ static int f_getown_ex(struct file *filp, unsigned long arg)
 		read_unlock_irq(&f_owner->lock);
 
 	if (!ret) {
-		ret = copy_to_user(owner_p, &owner, sizeof(owner));
+		ret = fcntl_copy_to_user(arg, &owner, sizeof(owner));
 		if (ret)
 			ret = -EFAULT;
 	}
@@ -385,40 +502,26 @@ static bool rw_hint_valid(u64 hint)
 
 static long fcntl_get_rw_hint(struct file *file, unsigned long arg)
 {
-	struct inode *inode = file_inode(file);
-#ifdef __SAFE_C__
-	u64 __user *__single argp;
-
-	__unsafe { argp = __unsafe_forge_single(u64 __user *, arg); }
-#else
-	u64 __user *argp = (u64 __user *)arg;
-#endif
+	struct inode *inode = fcntl_file_inode(file);
 	u64 hint = READ_ONCE(inode->i_write_hint);
 
-	if (copy_to_user(argp, &hint, sizeof(*argp)))
+	if (fcntl_copy_to_user(arg, &hint, sizeof(hint)))
 		return -EFAULT;
 	return 0;
 }
 
 static long fcntl_set_rw_hint(struct file *file, unsigned long arg)
 {
-	struct inode *inode = file_inode(file);
-#ifdef __SAFE_C__
-	u64 __user *__single argp;
-
-	__unsafe { argp = __unsafe_forge_single(u64 __user *, arg); }
-#else
-	u64 __user *argp = (u64 __user *)arg;
-#endif
+	struct inode *inode = fcntl_file_inode(file);
 	u64 hint;
 
 	/* nothing is ever written to it */
 	if (IS_IMMUTABLE(inode))
 		return -EPERM;
-	if (!inode_owner_or_capable(file_mnt_idmap(file), inode))
+	if (!inode_owner_or_capable(fcntl_file_mnt_idmap(file), inode))
 		return -EPERM;
 
-	if (copy_from_user(&hint, argp, sizeof(hint)))
+	if (fcntl_copy_from_user(&hint, arg, sizeof(hint)))
 		return -EFAULT;
 	if (!rw_hint_valid(hint))
 		return -EINVAL;
@@ -429,8 +532,7 @@ static long fcntl_set_rw_hint(struct file *file, unsigned long arg)
 	 * file->f_mapping->host may differ from inode. As an example,
 	 * blkdev_open() modifies file->f_mapping.
 	 */
-	if (file->f_mapping->host != inode)
-		WRITE_ONCE(file->f_mapping->host->i_write_hint, hint);
+	fcntl_set_mapping_write_hint(file, inode, hint);
 
 	return 0;
 }
@@ -438,20 +540,7 @@ static long fcntl_set_rw_hint(struct file *file, unsigned long arg)
 /* Is the file descriptor a dup of the file? */
 static long f_dupfd_query(int fd, struct file *filp)
 {
-	CLASS(fd_raw, f)(fd);
-
-	if (fd_empty(f))
-		return -EBADF;
-
-	/*
-	 * We can do the 'fdput()' immediately, as the only thing that
-	 * matters is the pointer value which isn't changed by the fdput.
-	 *
-	 * Technically we didn't need a ref at all, and 'fdget()' was
-	 * overkill, but given our lockless file pointer lookup, the
-	 * alternatives are complicated.
-	 */
-	return fd_file(f) == filp;
+	return fcntl_fd_eq(fd, filp);
 }
 
 /* Let the caller figure out whether a given file was just created. */
@@ -463,7 +552,7 @@ static long f_created_query(const struct file *filp)
 static int f_owner_sig(struct file *filp, int signum, bool setsig)
 {
 	int ret = 0;
-	struct fown_struct *f_owner;
+	struct fown_struct *__safec_nullable f_owner;
 
 	might_sleep();
 
@@ -476,8 +565,8 @@ static int f_owner_sig(struct file *filp, int signum, bool setsig)
 			return ret;
 	}
 
-	f_owner = file_f_owner(filp);
-	if (setsig)
+	f_owner = fcntl_file_f_owner(filp);
+	if (setsig && f_owner)
 		f_owner->signum = signum;
 	else if (f_owner)
 		ret = f_owner->signum;
@@ -487,13 +576,6 @@ static int f_owner_sig(struct file *filp, int signum, bool setsig)
 static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
 		struct file *filp)
 {
-#ifdef __SAFE_C__
-	void __user *__single argp;
-
-	__unsafe { argp = __unsafe_forge_single(void __user *, arg); }
-#else
-	void __user *argp = (void __user *)arg;
-#endif
 	struct delegation deleg;
 	int argi = (int)arg;
 	struct flock flock;
@@ -530,10 +612,10 @@ static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
 	case F_OFD_GETLK:
 #endif
 	case F_GETLK:
-		if (copy_from_user(&flock, argp, sizeof(flock)))
+		if (fcntl_copy_from_user(&flock, arg, sizeof(flock)))
 			return -EFAULT;
 		err = fcntl_getlk(filp, cmd, &flock);
-		if (!err && copy_to_user(argp, &flock, sizeof(flock)))
+		if (!err && fcntl_copy_to_user(arg, &flock, sizeof(flock)))
 			return -EFAULT;
 		break;
 #if BITS_PER_LONG != 32
@@ -544,7 +626,7 @@ static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
 #endif
 	case F_SETLK:
 	case F_SETLKW:
-		if (copy_from_user(&flock, argp, sizeof(flock)))
+		if (fcntl_copy_from_user(&flock, arg, sizeof(flock)))
 			return -EFAULT;
 		err = fcntl_setlk(fd, filp, cmd, &flock);
 		break;
@@ -601,14 +683,14 @@ static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
 		err = fcntl_set_rw_hint(filp, arg);
 		break;
 	case F_GETDELEG:
-		if (copy_from_user(&deleg, argp, sizeof(deleg)))
+		if (fcntl_copy_from_user(&deleg, arg, sizeof(deleg)))
 			return -EFAULT;
 		err = fcntl_getdeleg(filp, &deleg);
-		if (!err && copy_to_user(argp, &deleg, sizeof(deleg)))
+		if (!err && fcntl_copy_to_user(arg, &deleg, sizeof(deleg)))
 			return -EFAULT;
 		break;
 	case F_SETDELEG:
-		if (copy_from_user(&deleg, argp, sizeof(deleg)))
+		if (fcntl_copy_from_user(&deleg, arg, sizeof(deleg)))
 			return -EFAULT;
 		err = fcntl_setdeleg(fd, filp, &deleg);
 		break;
@@ -633,8 +715,9 @@ static int check_fcntl_cmd(unsigned cmd)
 	return 0;
 }
 
-SYSCALL_DEFINE3(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
-{	
+__unsafe static __always_inline long
+fcntl_do_sys(unsigned int fd, unsigned int cmd, unsigned long arg)
+{
 	CLASS(fd_raw, f)(fd);
 	long err;
 
@@ -651,6 +734,11 @@ SYSCALL_DEFINE3(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 		err = do_fcntl(fd, cmd, arg, fd_file(f));
 
 	return err;
+}
+
+SYSCALL_DEFINE3(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
+{
+	return fcntl_do_sys(fd, cmd, arg);
 }
 
 #if BITS_PER_LONG == 32
@@ -888,17 +976,7 @@ static const __poll_t band_table[NSIGPOLL] = {
 static inline int sigio_perm(struct task_struct *p,
                              struct fown_struct *fown, int sig)
 {
-	const struct cred *cred;
-	int ret;
-
-	rcu_read_lock();
-	cred = __task_cred(p);
-	ret = ((uid_eq(fown->euid, GLOBAL_ROOT_UID) ||
-		uid_eq(fown->euid, cred->suid) || uid_eq(fown->euid, cred->uid) ||
-		uid_eq(fown->uid,  cred->suid) || uid_eq(fown->uid,  cred->uid)) &&
-	       !security_file_send_sigiotask(p, fown, sig));
-	rcu_read_unlock();
-	return ret;
+	return fcntl_sigio_perm(p, fown, sig);
 }
 
 static void send_sigio_to_task(struct task_struct *p,
@@ -942,53 +1020,65 @@ static void send_sigio_to_task(struct task_struct *p,
 			/* Make sure we are called with one of the POLL_*
 			   reasons, otherwise we could leak kernel stack into
 			   userspace.  */
-			BUG_ON((reason < POLL_IN) || ((reason - POLL_IN) >= NSIGPOLL));
-			if (reason - POLL_IN >= NSIGPOLL)
-				si.si_band  = ~0L;
-			else
-				si.si_band = mangle_poll(band_table[reason - POLL_IN]);
+			si.si_band = fcntl_poll_band(reason, band_table);
 			si.si_fd    = fd;
 			if (!do_send_sig_info(signum, &si, p, type))
 				break;
 		}
 			fallthrough;	/* fall back on the old plain SIGIO signal */
 		case 0:
-			__unsafe {
-				do_send_sig_info(SIGIO,
-					__unsafe_forge_single(struct kernel_siginfo *,
-							      SEND_SIG_PRIV),
-					p, type);
-			}
+			fcntl_send_sig_priv(SIGIO, p, type);
+	}
+}
+
+__unsafe static __always_inline void
+__fcntl_send_sigio_pid_tasks(struct fown_struct *fown, enum pid_type type,
+			     int fd, int band)
+{
+	struct pid *__safec_nullable pid = fown->pid;
+	struct task_struct *__safec_nullable p;
+
+	if (!pid)
+		return;
+
+	if (type <= PIDTYPE_TGID) {
+		p = pid_task(pid, PIDTYPE_PID);
+		if (p)
+			send_sigio_to_task(p, fown, fd, band, type);
+		return;
+	}
+
+	switch (type) {
+	case PIDTYPE_PGID:
+		do_each_pid_task(pid, PIDTYPE_PGID, p) {
+			send_sigio_to_task(p, fown, fd, band, type);
+		} while_each_pid_task(pid, PIDTYPE_PGID, p);
+		break;
+	case PIDTYPE_SID:
+		do_each_pid_task(pid, PIDTYPE_SID, p) {
+			send_sigio_to_task(p, fown, fd, band, type);
+		} while_each_pid_task(pid, PIDTYPE_SID, p);
+		break;
+	default:
+		WARN_ON_ONCE(1);
+		break;
 	}
 }
 
 void send_sigio(struct fown_struct *fown, int fd, int band)
 {
-	struct task_struct *p;
 	enum pid_type type;
 	unsigned long flags;
-	struct pid *pid;
 	
 	read_lock_irqsave(&fown->lock, flags);
 
 	type = fown->pid_type;
-	pid = fown->pid;
-	if (!pid)
+	if (!fcntl_fown_pid(fown))
 		goto out_unlock_fown;
 
-	if (type <= PIDTYPE_TGID) {
-		rcu_read_lock();
-		p = pid_task(pid, PIDTYPE_PID);
-		if (p)
-			send_sigio_to_task(p, fown, fd, band, type);
-		rcu_read_unlock();
-	} else {
-		rcu_read_lock();
-		do_each_pid_task(pid, type, p) {
-			send_sigio_to_task(p, fown, fd, band, type);
-		} while_each_pid_task(pid, type, p);
-		rcu_read_unlock();
-	}
+	rcu_read_lock();
+	__fcntl_send_sigio_pid_tasks(fown, type, fd, band);
+	rcu_read_unlock();
  out_unlock_fown:
 	read_unlock_irqrestore(&fown->lock, flags);
 }
@@ -996,51 +1086,65 @@ void send_sigio(struct fown_struct *fown, int fd, int band)
 static void send_sigurg_to_task(struct task_struct *p,
 				struct fown_struct *fown, enum pid_type type)
 {
-	if (sigio_perm(p, fown, SIGURG)) {
-		__unsafe {
-			do_send_sig_info(SIGURG,
-				__unsafe_forge_single(struct kernel_siginfo *,
-						      SEND_SIG_PRIV),
-				p, type);
-		}
+	if (sigio_perm(p, fown, SIGURG))
+		fcntl_send_sig_priv(SIGURG, p, type);
+}
+
+__unsafe static __always_inline void
+__fcntl_send_sigurg_pid_tasks(struct fown_struct *fown, enum pid_type type)
+{
+	struct pid *__safec_nullable pid = fown->pid;
+	struct task_struct *__safec_nullable p;
+
+	if (!pid)
+		return;
+
+	if (type <= PIDTYPE_TGID) {
+		p = pid_task(pid, PIDTYPE_PID);
+		if (p)
+			send_sigurg_to_task(p, fown, type);
+		return;
+	}
+
+	switch (type) {
+	case PIDTYPE_PGID:
+		do_each_pid_task(pid, PIDTYPE_PGID, p) {
+			send_sigurg_to_task(p, fown, type);
+		} while_each_pid_task(pid, PIDTYPE_PGID, p);
+		break;
+	case PIDTYPE_SID:
+		do_each_pid_task(pid, PIDTYPE_SID, p) {
+			send_sigurg_to_task(p, fown, type);
+		} while_each_pid_task(pid, PIDTYPE_SID, p);
+		break;
+	default:
+		WARN_ON_ONCE(1);
+		break;
 	}
 }
 
 int send_sigurg(struct file *file)
 {
-	struct fown_struct *fown;
-	struct task_struct *p;
+	struct fown_struct *__safec_nullable fown;
 	enum pid_type type;
-	struct pid *pid;
 	unsigned long flags;
 	int ret = 0;
 	
-	fown = file_f_owner(file);
+	fown = fcntl_file_f_owner(file);
 	if (!fown)
 		return 0;
 
 	read_lock_irqsave(&fown->lock, flags);
 
 	type = fown->pid_type;
-	pid = fown->pid;
-	if (!pid)
+	if (!fcntl_fown_pid(fown))
 		goto out_unlock_fown;
 
 	ret = 1;
 
-	if (type <= PIDTYPE_TGID) {
-		rcu_read_lock();
-		p = pid_task(pid, PIDTYPE_PID);
-		if (p)
-			send_sigurg_to_task(p, fown, type);
-		rcu_read_unlock();
-	} else {
-		rcu_read_lock();
-		do_each_pid_task(pid, type, p) {
-			send_sigurg_to_task(p, fown, type);
-		} while_each_pid_task(pid, type, p);
-		rcu_read_unlock();
-	}
+	rcu_read_lock();
+	__fcntl_send_sigurg_pid_tasks(fown, type);
+	rcu_read_unlock();
  out_unlock_fown:
 	read_unlock_irqrestore(&fown->lock, flags);
 	return ret;
@@ -1060,8 +1164,16 @@ fcntl_free_fa(struct fasync_struct *fa)
 	kfree_rcu(fa, fa_rcu);
 }
 
-__unsafe static __always_inline struct fasync_struct *
+__unsafe static __always_inline struct fasync_struct *__safec_nullable
 fcntl_alloc_fa(void)
+{
+	if (!fasync_cache)
+		return NULL;
+	return kmem_cache_alloc(fasync_cache, GFP_KERNEL);
+}
+
+__unsafe static __always_inline struct fasync_struct *_Owned __safec_nullable
+fcntl_alloc_fa_owned(void)
 {
 	if (!fasync_cache)
 		return NULL;
@@ -1075,18 +1187,19 @@ fcntl_kmem_free_fa(struct fasync_struct *fa)
 		kmem_cache_free(fasync_cache, fa);
 }
 
-/*
- * Remove a fasync entry. If successfully removed, return
- * positive and clear the FASYNC flag. If no entry exists,
- * do nothing and return 0.
- *
- * NOTE! It is very important that the FASYNC flag always
- * match the state "is the filp on a fasync list".
- *
- */
-int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
+__unsafe static __always_inline void
+fcntl_kmem_free_fa_owned(struct fasync_struct *_Owned fa)
 {
-	struct fasync_struct *fa, **fp;
+	if (fasync_cache)
+		kmem_cache_free(fasync_cache, fa);
+}
+
+__unsafe static __always_inline int
+__fcntl_fasync_remove_entry(struct file *filp,
+			    struct fasync_struct *_Unchecked __safec_nullable *fapp)
+{
+	struct fasync_struct *_Unchecked __safec_nullable fa;
+	struct fasync_struct *_Unchecked __safec_nullable *fp;
 	int result = 0;
 
 	spin_lock(&filp->f_lock);
@@ -1109,31 +1222,13 @@ int fasync_remove_entry(struct file *filp, struct fasync_struct **fapp)
 	return result;
 }
 
-struct fasync_struct *fasync_alloc(void)
+__unsafe static __always_inline struct fasync_struct *__safec_nullable
+__fcntl_fasync_insert_entry(int fd, struct file *filp,
+			    struct fasync_struct *_Unchecked __safec_nullable *fapp,
+			    struct fasync_struct *new)
 {
-	return fcntl_alloc_fa();
-}
-
-/*
- * NOTE! This can be used only for unused fasync entries:
- * entries that actually got inserted on the fasync list
- * need to be released by rcu - see fasync_remove_entry.
- */
-void fasync_free(struct fasync_struct *new)
-{
-	fcntl_kmem_free_fa(new);
-}
-
-/*
- * Insert a new entry into the fasync list.  Return the pointer to the
- * old one if we didn't use the new one.
- *
- * NOTE! It is very important that the FASYNC flag always
- * match the state "is the filp on a fasync list".
- */
-struct fasync_struct *fasync_insert_entry(int fd, struct file *filp, struct fasync_struct **fapp, struct fasync_struct *new)
-{
-        struct fasync_struct *fa, **fp;
+	struct fasync_struct *_Unchecked __safec_nullable fa;
+	struct fasync_struct *_Unchecked __safec_nullable *fp;
 
 	spin_lock(&filp->f_lock);
 	spin_lock(&fasync_lock);
@@ -1161,55 +1256,23 @@ out:
 	return fa;
 }
 
-/*
- * Add a fasync entry. Return negative on error, positive if
- * added, and zero if did nothing but change an existing one.
- */
-static int fasync_add_entry(int fd, struct file *filp, struct fasync_struct **fapp)
+__unsafe static __always_inline int
+__fcntl_fasync_insert_owned(int fd, struct file *filp,
+			    struct fasync_struct *_Unchecked __safec_nullable *fapp,
+			    struct fasync_struct *_Owned new)
 {
-	struct fasync_struct *new;
-
-	new = fasync_alloc();
-	if (!new)
-		return -ENOMEM;
-
-	/*
-	 * fasync_insert_entry() returns the old (update) entry if
-	 * it existed.
-	 *
-	 * So free the (unused) new entry and return 0 to let the
-	 * caller know that we didn't add any new fasync entries.
-	 */
-	if (fasync_insert_entry(fd, filp, fapp, new)) {
-		fasync_free(new);
+	if (__fcntl_fasync_insert_entry(fd, filp, fapp, new)) {
+		fcntl_kmem_free_fa(new);
 		return 0;
 	}
-
 	return 1;
 }
 
-/*
- * fasync_helper() is used by almost all character device drivers
- * to set up the fasync queue, and for regular files by the file
- * lease code. It returns negative on error, 0 if it did no changes
- * and positive if it added/deleted the entry.
- */
-int fasync_helper(int fd, struct file * filp, int on, struct fasync_struct **fapp)
-{
-	if (!on)
-		return fasync_remove_entry(filp, fapp);
-	return fasync_add_entry(fd, filp, fapp);
-}
-
-EXPORT_SYMBOL(fasync_helper);
-
-/*
- * rcu_read_lock() is held
- */
-static void kill_fasync_rcu(struct fasync_struct *fa, int sig, int band)
+__unsafe static __always_inline void
+__fcntl_kill_fasync_rcu(struct fasync_struct *fa, int sig, int band)
 {
 	while (fa) {
-		struct fown_struct *fown;
+		struct fown_struct *__safec_nullable fown;
 		unsigned long flags;
 
 		if (fa->magic != FASYNC_MAGIC) {
@@ -1234,16 +1297,106 @@ next:
 	}
 }
 
-void kill_fasync(struct fasync_struct **fp, int sig, int band)
+__unsafe static __always_inline void
+__fcntl_kill_fasync(struct fasync_struct *_Unchecked __safec_nullable *fp,
+		    int sig, int band)
+{
+	if (*fp) {
+		rcu_read_lock();
+		__fcntl_kill_fasync_rcu(rcu_dereference(*fp), sig, band);
+		rcu_read_unlock();
+	}
+}
+
+/*
+ * Remove a fasync entry. If successfully removed, return
+ * positive and clear the FASYNC flag. If no entry exists,
+ * do nothing and return 0.
+ *
+ * NOTE! It is very important that the FASYNC flag always
+ * match the state "is the filp on a fasync list".
+ *
+ */
+int fasync_remove_entry(struct file *filp,
+			struct fasync_struct *_Unchecked __safec_nullable *fapp)
+{
+	return __fcntl_fasync_remove_entry(filp, fapp);
+}
+
+__unsafe struct fasync_struct *__safec_nullable fasync_alloc(void)
+{
+	return fcntl_alloc_fa();
+}
+
+/*
+ * NOTE! This can be used only for unused fasync entries:
+ * entries that actually got inserted on the fasync list
+ * need to be released by rcu - see fasync_remove_entry.
+ */
+void fasync_free(struct fasync_struct *new)
+{
+	fcntl_kmem_free_fa(new);
+}
+
+/*
+ * Insert a new entry into the fasync list.  Return the pointer to the
+ * old one if we didn't use the new one.
+ *
+ * NOTE! It is very important that the FASYNC flag always
+ * match the state "is the filp on a fasync list".
+ */
+struct fasync_struct *__safec_nullable fasync_insert_entry(int fd, struct file *filp,
+				   struct fasync_struct *_Unchecked __safec_nullable *fapp,
+				   struct fasync_struct *new)
+{
+	return __fcntl_fasync_insert_entry(fd, filp, fapp, new);
+}
+
+/*
+ * Add a fasync entry. Return negative on error, positive if
+ * added, and zero if did nothing but change an existing one.
+ */
+static int fasync_add_entry(int fd, struct file *filp,
+			    struct fasync_struct *_Unchecked __safec_nullable *fapp)
+{
+	struct fasync_struct *_Owned __safec_nullable new;
+
+	new = fcntl_alloc_fa_owned();
+	if (!new)
+		return -ENOMEM;
+
+	/*
+	 * fasync_insert_entry() returns the old (update) entry if
+	 * it existed.
+	 *
+	 * So free the (unused) new entry and return 0 to let the
+	 * caller know that we didn't add any new fasync entries.
+	 */
+	return __fcntl_fasync_insert_owned(fd, filp, fapp, new);
+}
+
+/*
+ * fasync_helper() is used by almost all character device drivers
+ * to set up the fasync queue, and for regular files by the file
+ * lease code. It returns negative on error, 0 if it did no changes
+ * and positive if it added/deleted the entry.
+ */
+int fasync_helper(int fd, struct file * filp, int on,
+		  struct fasync_struct *_Unchecked __safec_nullable *fapp)
+{
+	if (!on)
+		return fasync_remove_entry(filp, fapp);
+	return fasync_add_entry(fd, filp, fapp);
+}
+
+EXPORT_SYMBOL(fasync_helper);
+
+void kill_fasync(struct fasync_struct *_Unchecked __safec_nullable *fp, int sig, int band)
 {
 	/* First a quick test without locking: usually
 	 * the list is empty.
 	 */
-	if (*fp) {
-		rcu_read_lock();
-		kill_fasync_rcu(rcu_dereference(*fp), sig, band);
-		rcu_read_unlock();
-	}
+	__fcntl_kill_fasync(fp, sig, band);
 }
 EXPORT_SYMBOL(kill_fasync);
 
@@ -1259,11 +1412,9 @@ static int __init fcntl_init(void)
 			(VALID_OPEN_FLAGS & ~(O_NONBLOCK | O_NDELAY)) |
 			__FMODE_EXEC | __O_REGULAR));
 
-	__unsafe {
-		fasync_cache = kmem_cache_create("fasync_cache",
-						 sizeof(struct fasync_struct), 0,
-						 SLAB_PANIC | SLAB_ACCOUNT, NULL);
-	}
+	fasync_cache = kmem_cache_create("fasync_cache",
+					 sizeof(struct fasync_struct), 0,
+					 SLAB_PANIC | SLAB_ACCOUNT, NULL);
 	return 0;
 }
 

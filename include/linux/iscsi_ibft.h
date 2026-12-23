@@ -19,7 +19,7 @@
  * Physical location of iSCSI Boot Format Table.
  * If the value is 0 there is no iBFT on the machine.
  */
-extern phys_addr_t ibft_phys_addr;
+__unsafe extern phys_addr_t ibft_phys_addr;
 
 #ifdef CONFIG_ISCSI_IBFT_FIND
 

@@ -287,12 +287,6 @@ rwsem_owner_flags(struct rw_semaphore *sem, unsigned long *pflags)
 				     owner & ~RWSEM_OWNER_FLAGS_MASK);
 }
 
-__unsafe static __always_inline bool
-__safec_rwsem_is_err(const struct rw_semaphore *p)
-{
-	return IS_ERR(p);
-}
-
 __unsafe static __always_inline void
 __safec_rwsem_set_state(long state)
 {
@@ -1384,7 +1378,7 @@ static __always_inline int __down_read_common(struct rw_semaphore *sem, int stat
 
 	preempt_disable();
 	if (!rwsem_read_trylock(sem, &count)) {
-		if (__safec_rwsem_is_err(rwsem_down_read_slowpath(sem, count, state))) {
+		if (IS_ERR(rwsem_down_read_slowpath(sem, count, state))) {
 			ret = -EINTR;
 			goto out;
 		}
@@ -1448,7 +1442,7 @@ static __always_inline int __down_write_common(struct rw_semaphore *sem, int sta
 
 	preempt_disable();
 	if (unlikely(!rwsem_write_trylock(sem))) {
-		if (__safec_rwsem_is_err(rwsem_down_write_slowpath(sem, state)))
+		if (IS_ERR(rwsem_down_write_slowpath(sem, state)))
 			ret = -EINTR;
 	}
 #ifdef __SAFE_C__

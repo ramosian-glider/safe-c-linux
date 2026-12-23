@@ -246,18 +246,6 @@ __safec_err_vma_for(const struct mm_struct *mm, long err)
 	return __unsafe_forge_single(struct vm_area_struct *, ERR_PTR(err));
 }
 
-__unsafe static __always_inline bool
-__mmap_is_err_vma(const struct vm_area_struct *__safec_nullable vma)
-{
-	return IS_ERR(vma);
-}
-
-__unsafe static __always_inline long
-__mmap_ptr_err_vma(const struct vm_area_struct *vma)
-{
-	return PTR_ERR(vma);
-}
-
 __unsafe static __always_inline struct vm_area_struct *__safec_nullable
 __mmap_vma_as_mm_borrow(struct mm_struct *mm,
 			struct vm_area_struct *__safec_nullable vma)
@@ -539,15 +527,9 @@ retry:
 	vma = vma_start_read(mm, vma);
 	if (!vma)
 		goto inval;
-#ifdef __SAFE_C__
-	if (unlikely(__mmap_is_err_vma(vma))) {
-		/* Check if the VMA got isolated after we found it */
-		if (__mmap_ptr_err_vma(vma) == -EAGAIN) {
-#else
 	if (unlikely(IS_ERR(vma))) {
 		/* Check if the VMA got isolated after we found it */
 		if (PTR_ERR(vma) == -EAGAIN) {
-#endif
 			count_vm_vma_lock_event(VMA_LOCK_MISS);
 			/* The area was replaced with another one */
 			mas_set(&mas, address);
@@ -701,16 +683,23 @@ static bool vma_rcu_iter_may_have_skipped(const struct vma_rcu_iter *rvmi,
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct vm_area_struct *
+static __always_inline struct vm_area_struct *
 __rvmi_lock_next_fallback(struct vma_rcu_iter *rvmi, unsigned long from_addr)
 {
 	struct vm_area_struct *vma;
+	unsigned long next_addr;
 
-	vma = lock_next_vma_under_mmap_lock(rvmi->mm, rvmi->vmi, from_addr);
+	__unsafe {
+		vma = lock_next_vma_under_mmap_lock(rvmi->mm, rvmi->vmi,
+						    from_addr);
+	}
 	rcu_read_lock();
-	vma_iter_set(rvmi->vmi, (!vma || IS_ERR(vma)) ? from_addr : vma->vm_end);
+	next_addr = (!vma || IS_ERR(vma)) ? from_addr : vma->vm_end;
+	__unsafe { vma_iter_set(rvmi->vmi, next_addr); }
 
-	return vma ? vma : __safec_null_vma_for(rvmi->mm);
+	if (vma)
+		return vma;
+	__unsafe { return __safec_null_vma_for(rvmi->mm); }
 }
 #endif
 
@@ -754,8 +743,8 @@ retry:
 		if (!vma)
 			goto fallback;
 	}
-	if (unlikely(__mmap_is_err_vma(vma))) {
-		if (__mmap_ptr_err_vma(vma) == -EAGAIN) {
+	if (unlikely(IS_ERR(vma))) {
+		if (PTR_ERR(vma) == -EAGAIN) {
 			rcu_read_lock();
 			vma_iter_set(__rvmi_vmi(rvmi), from_addr);
 			mm = __rvmi_mm(rvmi);

@@ -21,9 +21,9 @@
 #include <net/inet_timewait_sock.h>
 #include <uapi/linux/tcp.h>
 
-static inline struct tcphdr *tcp_hdr(const struct sk_buff *skb)
+__unsafe static inline struct tcphdr *tcp_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct tcphdr *, skb_transport_header(skb)); }
+	return __unsafe_forge_single(struct tcphdr *, skb_transport_header(skb));
 }
 
 static inline unsigned int __tcp_hdrlen(const struct tcphdr *th)
@@ -33,17 +33,17 @@ static inline unsigned int __tcp_hdrlen(const struct tcphdr *th)
 
 static inline unsigned int tcp_hdrlen(const struct sk_buff *skb)
 {
-	return __tcp_hdrlen(tcp_hdr(skb));
+	__unsafe { return __tcp_hdrlen(tcp_hdr(skb)); }
 }
 
-static inline struct tcphdr *inner_tcp_hdr(const struct sk_buff *skb)
+__unsafe static inline struct tcphdr *inner_tcp_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct tcphdr *, skb_inner_transport_header(skb)); }
+	return __unsafe_forge_single(struct tcphdr *, skb_inner_transport_header(skb));
 }
 
 static inline unsigned int inner_tcp_hdrlen(const struct sk_buff *skb)
 {
-	return inner_tcp_hdr(skb)->doff * 4;
+	__unsafe { return inner_tcp_hdr(skb)->doff * 4; }
 }
 
 /**
@@ -56,7 +56,7 @@ static inline unsigned int inner_tcp_hdrlen(const struct sk_buff *skb)
  *         int hlen = skb_tcp_all_headers(skb);
  *         ...
  */
-static inline int skb_tcp_all_headers(const struct sk_buff *skb)
+__unsafe static inline int skb_tcp_all_headers(const struct sk_buff *skb)
 {
 	return skb_transport_offset(skb) + tcp_hdrlen(skb);
 }
@@ -71,14 +71,14 @@ static inline int skb_tcp_all_headers(const struct sk_buff *skb)
  *         int hlen = skb_inner_tcp_all_headers(skb);
  *         ...
  */
-static inline int skb_inner_tcp_all_headers(const struct sk_buff *skb)
+__unsafe static inline int skb_inner_tcp_all_headers(const struct sk_buff *skb)
 {
 	return skb_inner_transport_offset(skb) + inner_tcp_hdrlen(skb);
 }
 
 static inline unsigned int tcp_optlen(const struct sk_buff *skb)
 {
-	return (tcp_hdr(skb)->doff - 5) * 4;
+	__unsafe { return (tcp_hdr(skb)->doff - 5) * 4; }
 }
 
 /* TCP Fast Open */
@@ -149,7 +149,7 @@ struct tcp_request_sock_ops;
 
 struct tcp_request_sock {
 	struct inet_request_sock 	req;
-	const struct tcp_request_sock_ops *af_specific;
+	const struct tcp_request_sock_ops *_Unchecked af_specific;
 	u64				snt_synack; /* first SYNACK sent time */
 	bool				tfo_listener;
 	bool				is_mptcp;
@@ -214,7 +214,7 @@ struct tcp_sock {
 	u32	notsent_lowat;	/* TCP_NOTSENT_LOWAT */
 	u16	gso_segs;	/* Max number of segs per GSO packet	*/
 	/* from STCP, retrans queue hinting */
-	struct sk_buff *retransmit_skb_hint;
+	struct sk_buff *_Unchecked retransmit_skb_hint;
 #if defined(CONFIG_TLS_DEVICE)
 	void (*tcp_clean_acked)(struct sock *sk, u32 acked_seq);
 #endif
@@ -296,7 +296,7 @@ struct tcp_sock {
 	u64	tcp_wstamp_ns;	/* departure time for next sent data packet */
 	u64	accecn_opt_tstamp;	/* Last AccECN option sent timestamp */
 	struct list_head tsorted_sent_queue; /* time-sorted sent but un-SACKed skbs */
-	struct sk_buff *highest_sack;   /* skb just after the highest
+	struct sk_buff *_Unchecked highest_sack;   /* skb just after the highest
 					 * skb with SACKed bit set
 					 * (validity guaranteed only if
 					 * sacked_out > 0)
@@ -448,7 +448,7 @@ struct tcp_sock {
 	struct hrtimer	pacing_timer;
 	struct hrtimer	compressed_ack_timer;
 
-	struct sk_buff	*ooo_last_skb; /* cache rb_last(out_of_order_queue) */
+	struct sk_buff	*_Unchecked ooo_last_skb; /* cache rb_last(out_of_order_queue) */
 
 	/* SACKs data, these 2 need to be together (see tcp_options_write) */
 	struct tcp_sack_block duplicate_sack[1]; /* D-SACK block */
@@ -538,12 +538,12 @@ struct tcp_sock {
 #endif
 
 /* TCP fastopen related information */
-	struct tcp_fastopen_request *fastopen_req;
+	struct tcp_fastopen_request *_Unchecked fastopen_req;
 	/* fastopen_rsk points to request_sock that resulted in this big
 	 * socket. Used to retransmit SYNACKs etc.
 	 */
-	struct request_sock __rcu *__safec_nullable fastopen_rsk;
-	struct saved_syn *__safec_nullable saved_syn;
+	struct request_sock __rcu *_Unchecked __safec_nullable fastopen_rsk;
+	struct saved_syn *_Unchecked __safec_nullable saved_syn;
 };
 
 enum tsq_enum {
@@ -603,22 +603,22 @@ struct tcp_timewait_sock {
 #endif
 };
 
-static inline struct tcp_timewait_sock *tcp_twsk(const struct sock *sk)
+__unsafe static inline struct tcp_timewait_sock *tcp_twsk(const struct sock *sk)
 {
 #ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct tcp_timewait_sock *, (void *)sk); }
+	return __unsafe_forge_single(struct tcp_timewait_sock *, (void *)sk);
 #else
 	return (struct tcp_timewait_sock *)sk;
 #endif
 }
 
-static inline bool tcp_passive_fastopen(const struct sock *sk)
+__unsafe static inline bool tcp_passive_fastopen(const struct sock *sk)
 {
 	return sk->sk_state == TCP_SYN_RECV &&
 	       rcu_access_pointer(tcp_sk(sk)->fastopen_rsk) != NULL;
 }
 
-static inline void fastopen_queue_tune(struct sock *sk, int backlog)
+__unsafe static inline void fastopen_queue_tune(struct sock *sk, int backlog)
 {
 	struct request_sock_queue *queue = &inet_csk(sk)->icsk_accept_queue;
 	int somaxconn = READ_ONCE(sock_net(sk)->core.sysctl_somaxconn);
@@ -626,16 +626,16 @@ static inline void fastopen_queue_tune(struct sock *sk, int backlog)
 	WRITE_ONCE(queue->fastopenq.max_qlen, min_t(unsigned int, backlog, somaxconn));
 }
 
-static inline void tcp_move_syn(struct tcp_sock *tp,
+__unsafe static inline void tcp_move_syn(struct tcp_sock *tp,
 				struct request_sock *req)
 {
 	tp->saved_syn = unrcu_pointer(req->saved_syn);
 	RCU_INIT_POINTER(req->saved_syn, NULL);
 }
 
-static inline void tcp_saved_syn_free(struct tcp_sock *tp)
+__unsafe static inline void tcp_saved_syn_free(struct tcp_sock *tp)
 {
-	__unsafe { kfree_rcu(tp->saved_syn, rcu); }
+	kfree_rcu(tp->saved_syn, rcu);
 	tp->saved_syn = NULL;
 }
 
@@ -675,7 +675,7 @@ int tcp_sock_set_syncnt(struct sock *sk, int val);
 int tcp_sock_set_user_timeout(struct sock *sk, int val);
 int tcp_sock_set_maxseg(struct sock *sk, int val);
 
-static inline bool dst_tcp_usec_ts(const struct dst_entry *dst)
+__unsafe static inline bool dst_tcp_usec_ts(const struct dst_entry *dst)
 {
 	return dst_feature(dst, RTAX_FEATURE_TCP_USEC_TS);
 }

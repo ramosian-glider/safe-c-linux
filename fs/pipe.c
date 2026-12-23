@@ -1427,16 +1427,6 @@ __unsafe static __always_inline void pipe_handoff_inode(struct inode *_Owned ino
 {
 }
 
-__unsafe static __always_inline bool pipe_file_is_err(const struct file *f)
-{
-	return IS_ERR(f);
-}
-
-__unsafe static __always_inline long pipe_file_err(const struct file *f)
-{
-	return PTR_ERR(f);
-}
-
 static int __create_pipe_files(struct pipe_files_pair *files, int flags)
 {
 	struct inode *_Owned __safec_nullable inode = get_pipe_inode();
@@ -1465,8 +1455,8 @@ static int __create_pipe_files(struct pipe_files_pair *files, int flags)
 	f = pipe_alloc_pseudo_file(inode,
 				   O_WRONLY | (flags & (O_NONBLOCK | O_DIRECT)),
 				   &pipeanon_fops);
-	if (pipe_file_is_err(f)) {
-		long err = pipe_file_err(f);
+	if (IS_ERR(f)) {
+		long err = PTR_ERR(f);
 
 		free_pipe_info(pipe);
 		pipe_iput_owned(inode);
@@ -1476,8 +1466,8 @@ static int __create_pipe_files(struct pipe_files_pair *files, int flags)
 
 	f0 = alloc_file_clone(f, O_RDONLY | (flags & O_NONBLOCK),
 			      &pipeanon_fops);
-	if (pipe_file_is_err(f0)) {
-		long err = pipe_file_err(f0);
+	if (IS_ERR(f0)) {
+		long err = PTR_ERR(f0);
 
 		pipe_abort_pseudo_file(f);
 		pipe_handoff_inode(inode);
@@ -2118,7 +2108,7 @@ static const struct ctl_table fs_pipe_sysctls[] = {
 };
 #endif
 
-__unsafe static __always_inline int
+static __always_inline int
 pipe_mount_root(struct file_system_type *fs_type)
 {
 	struct vfsmount *mnt = kern_mount(fs_type);

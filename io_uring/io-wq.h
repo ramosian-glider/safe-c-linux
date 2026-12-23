@@ -28,15 +28,26 @@ struct io_wq_hash {
 	struct wait_queue_head wait;
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __safec_io_wq_kfree_hash(struct io_wq_hash *hash)
+{
+	kfree(hash);
+}
+#endif
+
 static inline void io_wq_put_hash(struct io_wq_hash *hash)
 {
 	if (refcount_dec_and_test(&hash->refs))
+#ifdef __SAFE_C__
+		__safec_io_wq_kfree_hash(hash);
+#else
 		kfree(hash);
+#endif
 }
 
 struct io_wq_data {
-	struct io_wq_hash *hash;
-	struct task_struct *task;
+	struct io_wq_hash *_Unchecked hash;
+	struct task_struct *_Unchecked task;
 };
 
 struct io_wq *io_wq_create(unsigned bounded, struct io_wq_data *data);
@@ -78,7 +89,7 @@ static inline void io_wq_worker_running(struct task_struct *tsk)
 }
 #endif
 
-static inline bool io_wq_current_is_worker(void)
+__unsafe static inline bool io_wq_current_is_worker(void)
 {
 	return in_task() && (current->flags & PF_IO_WORKER) &&
 		current->worker_private;

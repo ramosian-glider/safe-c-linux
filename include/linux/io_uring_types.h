@@ -12,6 +12,9 @@
 struct iou_loop_params;
 struct io_uring_bpf_ops;
 struct dma_buf_io_map;
+struct io_ring_ctx;
+struct io_kiocb;
+struct io_bpf_filters;
 
 enum {
 	/*
@@ -62,12 +65,12 @@ enum {
 struct iou_loop_params;
 
 struct io_wq_work_node {
-	struct io_wq_work_node *next;
+	struct io_wq_work_node *_Unchecked __safec_nullable next;
 };
 
 struct io_wq_work_list {
-	struct io_wq_work_node *first;
-	struct io_wq_work_node *last;
+	struct io_wq_work_node *_Unchecked __safec_nullable first;
+	struct io_wq_work_node *_Unchecked __safec_nullable last;
 };
 
 /*
@@ -78,7 +81,7 @@ struct io_wq_work_list {
  * isn't dirtied by the producers.
  */
 struct mpscq {
-	struct llist_node	*tail;		/* producers */
+	struct llist_node	*_Unchecked __safec_nullable tail; /* producers */
 	struct llist_node	stub;
 };
 
@@ -89,50 +92,18 @@ struct io_wq_work {
 	int cancel_seq;
 };
 
-struct io_rsrc_data {
-	unsigned int			nr;
-	struct io_rsrc_node		**nodes;
-};
-
-struct io_file_table {
-	struct io_rsrc_data data;
-	unsigned long *bitmap;
-	unsigned int alloc_hint;
-};
+/* struct io_rsrc_data and struct io_file_table moved below under safe_c legacy mode. */
 
 struct io_hash_bucket {
 	struct hlist_head	list;
 } ____cacheline_aligned_in_smp;
 
 struct io_hash_table {
-	struct io_hash_bucket	*hbs;
+	struct io_hash_bucket	*_Unchecked __safec_nullable hbs;
 	unsigned		hash_bits;
 };
 
-struct io_mapped_region {
-	struct page		**pages;
-	void			*ptr;
-	unsigned		nr_pages;
-	unsigned		flags;
-};
-
-/*
- * Return value from io_buffer_list selection, to avoid stashing it in
- * struct io_kiocb. For legacy/classic provided buffers, keeping a reference
- * across execution contexts are fine. But for ring provided buffers, the
- * list may go away as soon as ->uring_lock is dropped. As the io_kiocb
- * persists, it's better to just keep the buffer local for those cases.
- */
-struct io_br_sel {
-	struct io_buffer_list *buf_list;
-	/*
-	 * Some selection parts return the user address, others return an error.
-	 */
-	union {
-		void __user *addr;
-		ssize_t val;
-	};
-};
+/* struct io_mapped_region and struct io_br_sel moved below under safe_c legacy mode. */
 
 
 /*
@@ -143,15 +114,15 @@ struct io_br_sel {
 struct io_uring_task {
 	/* submission side */
 	int				cached_refs;
-	const struct io_ring_ctx 	*last;
-	struct task_struct		*task;
-	struct io_wq			*io_wq;
+	const struct io_ring_ctx 	*_Unchecked __safec_nullable last;
+	struct task_struct		*_Unchecked task;
+	struct io_wq			*_Unchecked __safec_nullable io_wq;
 	/*
 	 * Consumer cursor for ->task_list. Only popped by the task itself,
 	 * or by ->fallback_work once the task can no longer run task_work.
 	 */
-	struct llist_node		*task_head;
-	struct file			*registered_rings[IO_RINGFD_REG_MAX];
+	struct llist_node		*_Unchecked __safec_nullable task_head;
+	struct file			*_Unchecked __safec_nullable registered_rings[IO_RINGFD_REG_MAX];
 
 	struct xarray			xa;
 	struct wait_queue_head		wait;
@@ -171,13 +142,7 @@ struct io_uring_task {
 	} ____cacheline_aligned_in_smp;
 };
 
-struct iou_vec {
-	union {
-		struct iovec	*iovec;
-		struct bio_vec	*bvec;
-	};
-	unsigned		nr; /* number of struct iovec it can hold */
-};
+/* struct iou_vec moved below under safe_c legacy mode. */
 
 struct io_uring {
 	u32 head;
@@ -262,18 +227,12 @@ struct io_rings {
 	struct io_uring_cqe	cqes[] ____cacheline_aligned_in_smp;
 };
 
-struct io_bpf_filter;
-struct io_bpf_filters {
-	refcount_t refs;	/* ref for ->bpf_filters */
-	spinlock_t lock;	/* protects ->bpf_filters modifications */
-	struct io_bpf_filter __rcu **filters;
-	struct rcu_head rcu_head;
-};
+/* struct io_bpf_filters moved below under safe_c legacy mode. */
 
 struct io_restriction {
 	DECLARE_BITMAP(register_op, IORING_REGISTER_LAST);
 	DECLARE_BITMAP(sqe_op, IORING_OP_LAST);
-	struct io_bpf_filters *bpf_filters;
+	struct io_bpf_filters *_Unchecked __safec_nullable bpf_filters;
 	/* ->bpf_filters needs COW on modification */
 	bool bpf_filters_cow;
 	u8 sqe_flags_allowed;
@@ -285,8 +244,8 @@ struct io_restriction {
 };
 
 struct io_submit_link {
-	struct io_kiocb		*head;
-	struct io_kiocb		*last;
+	struct io_kiocb		*_Unchecked __safec_nullable head;
+	struct io_kiocb		*_Unchecked __safec_nullable last;
 };
 
 struct io_submit_state {
@@ -303,13 +262,7 @@ struct io_submit_state {
 	struct blk_plug		plug;
 };
 
-struct io_alloc_cache {
-	void			**entries;
-	unsigned int		nr_cached;
-	unsigned int		max_cached;
-	unsigned int		elem_size;
-	unsigned int		init_clear;
-};
+/* struct io_alloc_cache and struct io_ring_ctx moved below under safe_c legacy mode. */
 
 enum {
 	IO_RING_F_DRAIN_NEXT		= BIT(0),
@@ -330,242 +283,7 @@ enum {
 	IO_RING_F_RESTRICT_INHERITED	= BIT(13),
 };
 
-struct iou_ctx {};
-
-struct io_ring_ctx {
-	/* const or read-mostly hot data */
-	struct {
-		/* ring setup flags */
-		unsigned int		flags;
-		/* internal state flags IO_RING_F_* flags , mostly read-only */
-		unsigned int		int_flags;
-
-		struct task_struct	*submitter_task;
-		struct io_rings		*rings;
-		/* cache of ->restrictions.bpf_filters->filters */
-		struct io_bpf_filter __rcu	**bpf_filters;
-		struct percpu_ref	refs;
-
-		clockid_t		clockid;
-		enum tk_offsets		clock_offset;
-
-		enum task_work_notify_mode	notify_method;
-		unsigned			sq_thread_idle;
-	} ____cacheline_aligned_in_smp;
-
-	/* submission data */
-	struct {
-		struct mutex		uring_lock;
-
-		/*
-		 * Ring buffer of indices into array of io_uring_sqe, which is
-		 * mmapped by the application using the IORING_OFF_SQES offset.
-		 *
-		 * This indirection could e.g. be used to assign fixed
-		 * io_uring_sqe entries to operations and only submit them to
-		 * the queue when needed.
-		 *
-		 * The kernel modifies neither the indices array nor the entries
-		 * array.
-		 */
-		u32			*sq_array;
-		struct io_uring_sqe	*sq_sqes;
-		unsigned		cached_sq_head;
-		unsigned		sq_entries;
-
-		/*
-		 * Fixed resources fast path, should be accessed only under
-		 * uring_lock, and updated through io_uring_register(2)
-		 */
-		atomic_t		cancel_seq;
-
-		/*
-		 * ->iopoll_list is protected by the ctx->uring_lock for
-		 * io_uring instances that don't use IORING_SETUP_SQPOLL.
-		 * For SQPOLL, only the single threaded io_sq_thread() will
-		 * manipulate the list, hence no extra locking is needed there.
-		 */
-		bool			poll_multi_queue;
-		struct list_head	iopoll_list;
-
-		/*
-		 * Consumer cursor for ->work_list, protected by ->uring_lock.
-		 * Deliberately kept away from the producer side of the queue,
-		 * as it's written for every popped entry, and the producer
-		 * cacheline is contended enough as it is.
-		 */
-		struct llist_node	*work_head;
-
-		struct io_file_table	file_table;
-		struct io_rsrc_data	buf_table;
-		struct io_alloc_cache	node_cache;
-		struct io_alloc_cache	imu_cache;
-
-		struct io_submit_state	submit_state;
-
-		/*
-		 * Modifications are protected by ->uring_lock and ->mmap_lock.
-		 * The buffer list's io mapped region should be stable once
-		 * published.
-		 */
-		struct xarray		io_bl_xa;
-
-		struct io_hash_table	cancel_table;
-		struct io_alloc_cache	apoll_cache;
-		struct io_alloc_cache	netmsg_cache;
-		struct io_alloc_cache	rw_cache;
-		struct io_alloc_cache	cmd_cache;
-
-		int (*loop_step)(struct iou_ctx *,
-				 struct iou_loop_params *);
-
-		/*
-		 * Any cancelable uring_cmd is added to this list in
-		 * ->uring_cmd() by io_uring_cmd_insert_cancelable()
-		 */
-		struct hlist_head	cancelable_uring_cmd;
-		/*
-		 * For Hybrid IOPOLL, runtime in hybrid polling, without
-		 * scheduling time
-		 */
-		u64					hybrid_poll_time;
-	} ____cacheline_aligned_in_smp;
-
-	struct {
-		/*
-		 * We cache a range of free CQEs we can use, once exhausted it
-		 * should go through a slower range setup, see __io_get_cqe()
-		 */
-		struct io_uring_cqe	*cqe_cached;
-		struct io_uring_cqe	*cqe_sentinel;
-
-		unsigned		cached_cq_tail;
-		unsigned		cq_entries;
-		struct io_ev_fd	__rcu	*io_ev_fd;
-
-		void			*cq_wait_arg;
-		size_t			cq_wait_size;
-	} ____cacheline_aligned_in_smp;
-
-	/*
-	 * task_work and async notification delivery cacheline. Expected to
-	 * regularly bounce b/w CPUs.
-	 */
-	struct {
-		struct io_rings	__rcu	*rings_rcu;
-		struct mpscq		work_list;
-		unsigned long		check_cq;
-		atomic_t		cq_wait_nr;
-		atomic_t		cq_timeouts;
-		struct wait_queue_head	cq_wait;
-	} ____cacheline_aligned_in_smp;
-
-	/* timeouts */
-	struct {
-		raw_spinlock_t		timeout_lock;
-		struct list_head	timeout_list;
-		struct list_head	ltimeout_list;
-		unsigned		cq_last_tm_flush;
-	} ____cacheline_aligned_in_smp;
-
-	spinlock_t		completion_lock;
-
-	struct list_head	cq_overflow_list;
-
-	struct hlist_head	waitid_list;
-
-#ifdef CONFIG_FUTEX
-	struct hlist_head	futex_list;
-	struct io_alloc_cache	futex_cache;
-#endif
-
-	const struct cred	*sq_creds;	/* cred used for __io_sq_thread() */
-	struct io_sq_data	*sq_data;	/* if using sq thread polling */
-
-	struct wait_queue_head	sqo_sq_wait;
-	struct list_head	sqd_list;
-
-	unsigned int		file_alloc_start;
-	unsigned int		file_alloc_end;
-
-	/* Keep this last, we don't need it for the fast path */
-	struct wait_queue_head		poll_wq;
-	struct io_restriction		restrictions;
-
-	/* Stores zcrx object pointers of type struct io_zcrx_ifq */
-	struct xarray			zcrx_ctxs;
-
-	/* Used for accounting references on pages in registered buffers */
-	struct xarray		hpage_acct;
-
-	u32			pers_next;
-	struct xarray		personalities;
-
-	/* hashed buffered write serialization */
-	struct io_wq_hash		*hash_map;
-
-	/* Only used for accounting purposes */
-	struct user_struct		*user;
-	struct mm_struct		*mm_account;
-
-	/*
-	 * List of tctx nodes for this ctx, protected by tctx_lock. For
-	 * cancelation purposes, nests under uring_lock.
-	 */
-	struct list_head		tctx_list;
-	struct mutex			tctx_lock;
-
-	/* ctx exit and cancelation */
-	struct work_struct		exit_work;
-	/* the ctx is freed after a grace period, see io_ring_exit_work() */
-	struct rcu_work			free_rwork;
-	struct completion		ref_comp;
-
-	/* io-wq management, e.g. thread count */
-	u32				iowq_limits[2];
-
-	struct callback_head		poll_wq_task_work;
-	/* deferred ->poll_wq wake up for local task_work */
-	struct rcu_head			poll_wq_rcu;
-	atomic_t			poll_wq_rcu_pending;
-	struct list_head		defer_list;
-	unsigned			nr_drained;
-	/* drain request dispatched from ->defer_list, until it completes */
-	struct io_kiocb			*drain_req;
-
-	/* protected by ->completion_lock */
-	unsigned			nr_req_allocated;
-	/* pending SEND_ZC notifications, protected by ->uring_lock */
-	unsigned			nr_notifs;
-
-#ifdef CONFIG_NET_RX_BUSY_POLL
-	struct list_head	napi_list;	/* track busy poll napi_id */
-	spinlock_t		napi_lock;	/* napi_list lock */
-
-	/* napi busy poll default timeout */
-	ktime_t			napi_busy_poll_dt;
-	bool			napi_prefer_busy_poll;
-	u8			napi_track_mode;
-
-	DECLARE_HASHTABLE(napi_ht, 4);
-#endif
-
-	struct io_uring_bpf_ops		*bpf_ops;
-
-	/*
-	 * Protection for resize vs mmap races - both the mmap and resize
-	 * side will need to grab this lock, to prevent either side from
-	 * being run concurrently with the other.
-	 */
-	struct mutex			mmap_lock;
-
-	struct io_mapped_region		sq_region;
-	struct io_mapped_region		ring_region;
-	/* used for optimised request parameter and wait argument passing  */
-	struct io_mapped_region		param_region;
-
-	struct kcov_common_handle_id	kcov_handle;
-};
+/* struct io_ring_ctx moved below under safe_c legacy mode. */
 
 /*
  * Token indicating function is called in task work context:
@@ -724,14 +442,7 @@ enum {
 };
 
 struct io_tw_req {
-	struct io_kiocb *req;
-};
-
-typedef void (*io_req_tw_func_t)(struct io_tw_req tw_req, io_tw_token_t tw);
-
-struct io_task_work {
-	struct llist_node		node;
-	io_req_tw_func_t		func;
+	struct io_kiocb *_Unchecked req;
 };
 
 struct io_cqe {
@@ -749,7 +460,7 @@ struct io_cqe {
  * They must not exceed this one in size.
  */
 struct io_cmd_data {
-	struct file		*file;
+	struct file		*_Unchecked __safec_nullable file;
 	/* each command gets 56 bytes of data */
 	__u8			data[56];
 };
@@ -762,6 +473,319 @@ static inline void io_kiocb_cmd_sz_check(size_t cmd_sz)
 	io_kiocb_cmd_sz_check(sizeof(cmd_type)) , \
 	((cmd_type *)&(req)->cmd) \
 )
+
+struct io_overflow_cqe {
+	struct list_head list;
+	struct io_uring_cqe cqe;
+};
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct io_rsrc_data {
+	unsigned int			nr;
+	struct io_rsrc_node		*_Unchecked *_Unchecked __safec_nullable nodes;
+};
+
+struct io_file_table {
+	struct io_rsrc_data data;
+	unsigned long *_Unchecked __safec_nullable bitmap;
+	unsigned int alloc_hint;
+};
+
+struct io_mapped_region {
+	struct page		*_Unchecked *_Unchecked __safec_nullable pages;
+	void			*_Unchecked __safec_nullable ptr;
+	unsigned		nr_pages;
+	unsigned		flags;
+};
+
+struct io_bpf_filter;
+struct io_bpf_filters {
+	refcount_t refs;	/* ref for ->bpf_filters */
+	spinlock_t lock;	/* protects ->bpf_filters modifications */
+	struct io_bpf_filter __rcu *_Unchecked *_Unchecked __safec_nullable filters;
+	struct rcu_head rcu_head;
+};
+
+struct io_alloc_cache {
+	void			*_Unchecked *_Unchecked __safec_nullable entries;
+	unsigned int		nr_cached;
+	unsigned int		max_cached;
+	unsigned int		elem_size;
+	unsigned int		init_clear;
+};
+
+struct iou_ctx {};
+
+struct io_ring_ctx {
+	/* const or read-mostly hot data */
+	struct {
+		/* ring setup flags */
+		unsigned int		flags;
+		/* internal state flags IO_RING_F_* flags , mostly read-only */
+		unsigned int		int_flags;
+
+		struct task_struct	*_Unchecked submitter_task;
+		struct io_rings		*_Unchecked __safec_nullable rings;
+		/* cache of ->restrictions.bpf_filters->filters */
+		struct io_bpf_filter __rcu	*_Unchecked *_Unchecked __safec_nullable bpf_filters;
+		struct percpu_ref	refs;
+
+		clockid_t		clockid;
+		enum tk_offsets		clock_offset;
+
+		enum task_work_notify_mode	notify_method;
+		unsigned			sq_thread_idle;
+	} ____cacheline_aligned_in_smp;
+
+	/* submission data */
+	struct {
+		struct mutex		uring_lock;
+
+		/*
+		 * Ring buffer of indices into array of io_uring_sqe, which is
+		 * mmapped by the application using the IORING_OFF_SQES offset.
+		 *
+		 * This indirection could e.g. be used to assign fixed
+		 * io_uring_sqe entries to operations and only submit them to
+		 * the queue when needed.
+		 *
+		 * The kernel modifies neither the indices array nor the entries
+		 * array.
+		 */
+		u32			*_Unchecked __safec_nullable sq_array;
+		struct io_uring_sqe	*_Unchecked __safec_nullable sq_sqes;
+		unsigned		cached_sq_head;
+		unsigned		sq_entries;
+
+		/*
+		 * Fixed resources fast path, should be accessed only under
+		 * uring_lock, and updated through io_uring_register(2)
+		 */
+		atomic_t		cancel_seq;
+
+		/*
+		 * ->iopoll_list is protected by the ctx->uring_lock for
+		 * io_uring instances that don't use IORING_SETUP_SQPOLL.
+		 * For SQPOLL, only the single threaded io_sq_thread() will
+		 * manipulate the list, hence no extra locking is needed there.
+		 */
+		bool			poll_multi_queue;
+		struct list_head	iopoll_list;
+
+		/*
+		 * Consumer cursor for ->work_list, protected by ->uring_lock.
+		 * Deliberately kept away from the producer side of the queue,
+		 * as it's written for every popped entry, and the producer
+		 * cacheline is contended enough as it is.
+		 */
+		struct llist_node	*_Unchecked __safec_nullable work_head;
+
+		struct io_file_table	file_table;
+		struct io_rsrc_data	buf_table;
+		struct io_alloc_cache	node_cache;
+		struct io_alloc_cache	imu_cache;
+
+		struct io_submit_state	submit_state;
+
+		/*
+		 * Modifications are protected by ->uring_lock and ->mmap_lock.
+		 * The buffer list's io mapped region should be stable once
+		 * published.
+		 */
+		struct xarray		io_bl_xa;
+
+		struct io_hash_table	cancel_table;
+		struct io_alloc_cache	apoll_cache;
+		struct io_alloc_cache	netmsg_cache;
+		struct io_alloc_cache	rw_cache;
+		struct io_alloc_cache	cmd_cache;
+
+		int (*loop_step)(struct iou_ctx *,
+				 struct iou_loop_params *);
+
+		/*
+		 * Any cancelable uring_cmd is added to this list in
+		 * ->uring_cmd() by io_uring_cmd_insert_cancelable()
+		 */
+		struct hlist_head	cancelable_uring_cmd;
+		/*
+		 * For Hybrid IOPOLL, runtime in hybrid polling, without
+		 * scheduling time
+		 */
+		u64					hybrid_poll_time;
+	} ____cacheline_aligned_in_smp;
+
+	struct {
+		/*
+		 * We cache a range of free CQEs we can use, once exhausted it
+		 * should go through a slower range setup, see __io_get_cqe()
+		 */
+		struct io_uring_cqe	*_Unchecked __safec_nullable cqe_cached;
+		struct io_uring_cqe	*_Unchecked __safec_nullable cqe_sentinel;
+
+		unsigned		cached_cq_tail;
+		unsigned		cq_entries;
+		struct io_ev_fd	__rcu	*_Unchecked __safec_nullable io_ev_fd;
+
+		void			*_Unchecked __safec_nullable cq_wait_arg;
+		size_t			cq_wait_size;
+	} ____cacheline_aligned_in_smp;
+
+	/*
+	 * task_work and async notification delivery cacheline. Expected to
+	 * regularly bounce b/w CPUs.
+	 */
+	struct {
+		struct io_rings	__rcu	*_Unchecked __safec_nullable rings_rcu;
+		struct mpscq		work_list;
+		unsigned long		check_cq;
+		atomic_t		cq_wait_nr;
+		atomic_t		cq_timeouts;
+		struct wait_queue_head	cq_wait;
+	} ____cacheline_aligned_in_smp;
+
+	/* timeouts */
+	struct {
+		raw_spinlock_t		timeout_lock;
+		struct list_head	timeout_list;
+		struct list_head	ltimeout_list;
+		unsigned		cq_last_tm_flush;
+	} ____cacheline_aligned_in_smp;
+
+	spinlock_t		completion_lock;
+
+	struct list_head	cq_overflow_list;
+
+	struct hlist_head	waitid_list;
+
+#ifdef CONFIG_FUTEX
+	struct hlist_head	futex_list;
+	struct io_alloc_cache	futex_cache;
+#endif
+
+	const struct cred	*_Unchecked __safec_nullable sq_creds;	/* cred used for __io_sq_thread() */
+	struct io_sq_data	*_Unchecked __safec_nullable sq_data;	/* if using sq thread polling */
+
+	struct wait_queue_head	sqo_sq_wait;
+	struct list_head	sqd_list;
+
+	unsigned int		file_alloc_start;
+	unsigned int		file_alloc_end;
+
+	/* Keep this last, we don't need it for the fast path */
+	struct wait_queue_head		poll_wq;
+	struct io_restriction		restrictions;
+
+	/* Stores zcrx object pointers of type struct io_zcrx_ifq */
+	struct xarray			zcrx_ctxs;
+
+	/* Used for accounting references on pages in registered buffers */
+	struct xarray		hpage_acct;
+
+	u32			pers_next;
+	struct xarray		personalities;
+
+	/* hashed buffered write serialization */
+	struct io_wq_hash		*_Unchecked __safec_nullable hash_map;
+
+	/* Only used for accounting purposes */
+	struct user_struct		*_Unchecked __safec_nullable user;
+	struct mm_struct		*_Unchecked __safec_nullable mm_account;
+
+	/*
+	 * List of tctx nodes for this ctx, protected by tctx_lock. For
+	 * cancelation purposes, nests under uring_lock.
+	 */
+	struct list_head		tctx_list;
+	struct mutex			tctx_lock;
+
+	/* ctx exit and cancelation */
+	struct work_struct		exit_work;
+	/* the ctx is freed after a grace period, see io_ring_exit_work() */
+	struct rcu_work			free_rwork;
+	struct completion		ref_comp;
+
+	/* io-wq management, e.g. thread count */
+	u32				iowq_limits[2];
+
+	struct callback_head		poll_wq_task_work;
+	/* deferred ->poll_wq wake up for local task_work */
+	struct rcu_head			poll_wq_rcu;
+	atomic_t			poll_wq_rcu_pending;
+	struct list_head		defer_list;
+	unsigned			nr_drained;
+	/* drain request dispatched from ->defer_list, until it completes */
+	struct io_kiocb			*_Unchecked __safec_nullable drain_req;
+
+	/* protected by ->completion_lock */
+	unsigned			nr_req_allocated;
+	/* pending SEND_ZC notifications, protected by ->uring_lock */
+	unsigned			nr_notifs;
+
+#ifdef CONFIG_NET_RX_BUSY_POLL
+	struct list_head	napi_list;	/* track busy poll napi_id */
+	spinlock_t		napi_lock;	/* napi_list lock */
+
+	/* napi busy poll default timeout */
+	ktime_t			napi_busy_poll_dt;
+	bool			napi_prefer_busy_poll;
+	u8			napi_track_mode;
+
+	DECLARE_HASHTABLE(napi_ht, 4);
+#endif
+
+	struct io_uring_bpf_ops		*_Unchecked __safec_nullable bpf_ops;
+
+	/*
+	 * Protection for resize vs mmap races - both the mmap and resize
+	 * side will need to grab this lock, to prevent either side from
+	 * being run concurrently with the other.
+	 */
+	struct mutex			mmap_lock;
+
+	struct io_mapped_region		sq_region;
+	struct io_mapped_region		ring_region;
+	/* used for optimised request parameter and wait argument passing  */
+	struct io_mapped_region		param_region;
+
+	struct kcov_common_handle_id	kcov_handle;
+};
+
+/*
+ * Return value from io_buffer_list selection, to avoid stashing it in
+ * struct io_kiocb. For legacy/classic provided buffers, keeping a reference
+ * across execution contexts are fine. But for ring provided buffers, the
+ * list may go away as soon as ->uring_lock is dropped. As the io_kiocb
+ * persists, it's better to just keep the buffer local for those cases.
+ */
+struct io_br_sel {
+	struct io_buffer_list *buf_list;
+	/*
+	 * Some selection parts return the user address, others return an error.
+	 */
+	union {
+		void __user *addr;
+		ssize_t val;
+	};
+};
+
+struct iou_vec {
+	union {
+		struct iovec	*iovec;
+		struct bio_vec	*bvec;
+	};
+	unsigned		nr; /* number of struct iovec it can hold */
+};
+
+typedef void (*io_req_tw_func_t)(struct io_tw_req tw_req, io_tw_token_t tw);
+
+struct io_task_work {
+	struct llist_node		node;
+	io_req_tw_func_t		func;
+};
 
 static inline struct io_kiocb *cmd_to_io_kiocb(void *ptr)
 {
@@ -849,10 +873,5 @@ struct io_kiocb {
 		u64			extra1;
 		u64			extra2;
 	} big_cqe;
-};
-
-struct io_overflow_cqe {
-	struct list_head list;
-	struct io_uring_cqe cqe;
 };
 #endif

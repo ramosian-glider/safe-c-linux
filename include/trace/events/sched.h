@@ -189,13 +189,25 @@ DEFINE_EVENT(sched_wakeup_template, sched_wakeup_new,
 	     TP_ARGS(p));
 
 #ifdef CREATE_TRACE_POINTS
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_trace_sched_bug_not_current(struct task_struct *p)
+{
+	BUG_ON(p != current);
+}
+#endif
+
 static inline long __trace_sched_switch_state(bool preempt,
 					      unsigned int prev_state,
 					      struct task_struct *p)
 {
 	unsigned int state;
 
+#ifdef __SAFE_C__
+	__safec_trace_sched_bug_not_current(p);
+#else
 	BUG_ON(p != current);
+#endif
 
 	/*
 	 * Preemption ignores task state, therefore preempted tasks are always

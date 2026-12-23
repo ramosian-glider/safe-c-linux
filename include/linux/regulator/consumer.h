@@ -139,8 +139,8 @@ struct regulator;
  * structure is used to manage data for these calls.
  */
 struct regulator_bulk_data {
-	const char *supply;
-	struct regulator *consumer;
+	const char *_Unchecked supply;
+	struct regulator *_Unchecked __safec_nullable consumer;
 	int init_load_uA;
 
 	/* private: Internal use */
@@ -173,23 +173,11 @@ int regulator_register_supply_alias(struct device *dev, const char *id,
 				    const char *alias_id);
 void regulator_unregister_supply_alias(struct device *dev, const char *id);
 
-int regulator_bulk_register_supply_alias(struct device *dev,
-					 const char *const *id,
-					 struct device *alias_dev,
-					 const char *const *alias_id,
-					 int num_id);
-void regulator_bulk_unregister_supply_alias(struct device *dev,
-					    const char * const *id, int num_id);
-
 int devm_regulator_register_supply_alias(struct device *dev, const char *id,
 					 struct device *alias_dev,
 					 const char *alias_id);
 
-int devm_regulator_bulk_register_supply_alias(struct device *dev,
-					      const char *const *id,
-					      struct device *alias_dev,
-					      const char *const *alias_id,
-					      int num_id);
+/* regulator_bulk_register_supply_alias, regulator_bulk_unregister_supply_alias, devm_regulator_bulk_register_supply_alias moved below under safe_c legacy mode. */
 
 /* regulator output control and status */
 int __must_check regulator_enable(struct regulator *regulator);
@@ -205,14 +193,9 @@ int __must_check devm_regulator_bulk_get(struct device *dev, int num_consumers,
 void devm_regulator_bulk_put(struct regulator_bulk_data *consumers);
 int __must_check devm_regulator_bulk_get_exclusive(struct device *dev, int num_consumers,
 						   struct regulator_bulk_data *consumers);
-int __must_check devm_regulator_bulk_get_const(
-	struct device *dev, int num_consumers,
-	const struct regulator_bulk_data *in_consumers,
-	struct regulator_bulk_data **out_consumers);
+/* devm_regulator_bulk_get_const and devm_regulator_bulk_get_enable moved below under safe_c legacy mode. */
 int __must_check regulator_bulk_enable(int num_consumers,
 				       struct regulator_bulk_data *consumers);
-int devm_regulator_bulk_get_enable(struct device *dev, int num_consumers,
-				   const char * const *id);
 int regulator_bulk_disable(int num_consumers,
 			   struct regulator_bulk_data *consumers);
 int regulator_bulk_force_disable(int num_consumers,
@@ -279,9 +262,7 @@ void regulator_set_drvdata(struct regulator *regulator, void *data);
 
 /* misc helpers */
 
-void regulator_bulk_set_supply_names(struct regulator_bulk_data *consumers,
-				     const char *const *supply_names,
-				     unsigned int num_supplies);
+/* regulator_bulk_set_supply_names moved below under safe_c legacy mode. */
 
 bool regulator_is_equal(struct regulator *reg1, struct regulator *reg2);
 
@@ -311,16 +292,16 @@ devm_regulator_get(struct device *dev, const char *id)
 	return NULL;
 }
 
-static inline struct regulator *__must_check
+__unsafe static inline struct regulator *__must_check
 regulator_get_exclusive(struct device *dev, const char *id)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
-static inline struct regulator *__must_check
+__unsafe static inline struct regulator *__must_check
 devm_regulator_get_exclusive(struct device *dev, const char *id)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 static inline int devm_regulator_get_enable(struct device *dev, const char *id)
@@ -340,17 +321,17 @@ static inline int devm_regulator_get_enable_read_voltage(struct device *dev,
 	return -ENODEV;
 }
 
-static inline struct regulator *__must_check
+__unsafe static inline struct regulator *__must_check
 regulator_get_optional(struct device *dev, const char *id)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 
-static inline struct regulator *__must_check
+__unsafe static inline struct regulator *__must_check
 devm_regulator_get_optional(struct device *dev, const char *id)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
 static inline void regulator_put(struct regulator *regulator)
@@ -378,34 +359,10 @@ static inline void regulator_unregister_supply_alias(struct device *dev,
 {
 }
 
-static inline int regulator_bulk_register_supply_alias(struct device *dev,
-						const char *const *id,
-						struct device *alias_dev,
-						const char * const *alias_id,
-						int num_id)
-{
-	return 0;
-}
-
-static inline void regulator_bulk_unregister_supply_alias(struct device *dev,
-						const char * const *id,
-						int num_id)
-{
-}
-
 static inline int devm_regulator_register_supply_alias(struct device *dev,
 						       const char *id,
 						       struct device *alias_dev,
 						       const char *alias_id)
-{
-	return 0;
-}
-
-static inline int devm_regulator_bulk_register_supply_alias(struct device *dev,
-						const char *const *id,
-						struct device *alias_dev,
-						const char *const *alias_id,
-						int num_id)
 {
 	return 0;
 }
@@ -449,23 +406,8 @@ static inline int devm_regulator_bulk_get(struct device *dev, int num_consumers,
 	return 0;
 }
 
-static inline int devm_regulator_bulk_get_const(
-	struct device *dev, int num_consumers,
-	const struct regulator_bulk_data *in_consumers,
-	struct regulator_bulk_data **out_consumers)
-{
-	return 0;
-}
-
 static inline int regulator_bulk_enable(int num_consumers,
 					struct regulator_bulk_data *consumers)
-{
-	return 0;
-}
-
-static inline int devm_regulator_bulk_get_enable(struct device *dev,
-						 int num_consumers,
-						 const char * const *id)
 {
 	return 0;
 }
@@ -575,9 +517,9 @@ static inline int regulator_allow_bypass(struct regulator *regulator,
 	return 0;
 }
 
-static inline struct regmap *regulator_get_regmap(struct regulator *regulator)
+__unsafe static inline struct regmap *regulator_get_regmap(struct regulator *regulator)
 {
-	__unsafe { return ERR_PTR(-EOPNOTSUPP); }
+	return ERR_PTR(-EOPNOTSUPP);
 }
 
 static inline int regulator_get_hardware_vsel_register(struct regulator *regulator,
@@ -662,13 +604,6 @@ static inline int regulator_list_voltage(struct regulator *regulator, unsigned s
 	return -EINVAL;
 }
 
-static inline void
-regulator_bulk_set_supply_names(struct regulator_bulk_data *consumers,
-				const char *const *supply_names,
-				unsigned int num_supplies)
-{
-}
-
 static inline bool
 regulator_is_equal(struct regulator *reg1, struct regulator *reg2)
 {
@@ -689,27 +624,20 @@ struct regulator *__must_check of_regulator_get_optional(struct device *dev,
 struct regulator *__must_check devm_of_regulator_get_optional(struct device *dev,
 							      struct device_node *node,
 							      const char *id);
-int __must_check of_regulator_bulk_get_all(struct device *dev, struct device_node *np,
-					   struct regulator_bulk_data **consumers);
+/* of_regulator_bulk_get_all moved below under safe_c legacy mode. */
 #else
-static inline struct regulator *__must_check of_regulator_get_optional(struct device *dev,
-								       struct device_node *node,
-								       const char *id)
-{
-	__unsafe { return ERR_PTR(-ENODEV); }
-}
-
-static inline struct regulator *__must_check devm_of_regulator_get_optional(struct device *dev,
+__unsafe static inline struct regulator *__must_check of_regulator_get_optional(struct device *dev,
 									    struct device_node *node,
 									    const char *id)
 {
-	__unsafe { return ERR_PTR(-ENODEV); }
+	return ERR_PTR(-ENODEV);
 }
 
-static inline int of_regulator_bulk_get_all(struct device *dev, struct device_node *np,
-					    struct regulator_bulk_data **consumers)
+__unsafe static inline struct regulator *__must_check devm_of_regulator_get_optional(struct device *dev,
+										 struct device_node *node,
+										 const char *id)
 {
-	return 0;
+	return ERR_PTR(-ENODEV);
 }
 
 #endif
@@ -741,5 +669,90 @@ static inline int regulator_is_supported_voltage_tol(struct regulator *regulator
 					      target_uV - tol_uV,
 					      target_uV + tol_uV);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#if defined(CONFIG_REGULATOR)
+int regulator_bulk_register_supply_alias(struct device *dev,
+					 const char *const *id,
+					 struct device *alias_dev,
+					 const char *const *alias_id,
+					 int num_id);
+void regulator_bulk_unregister_supply_alias(struct device *dev,
+					    const char * const *id, int num_id);
+int devm_regulator_bulk_register_supply_alias(struct device *dev,
+					      const char *const *id,
+					      struct device *alias_dev,
+					      const char *const *alias_id,
+					      int num_id);
+int __must_check devm_regulator_bulk_get_const(
+	struct device *dev, int num_consumers,
+	const struct regulator_bulk_data *in_consumers,
+	struct regulator_bulk_data **out_consumers);
+int devm_regulator_bulk_get_enable(struct device *dev, int num_consumers,
+				   const char * const *id);
+void regulator_bulk_set_supply_names(struct regulator_bulk_data *consumers,
+				     const char *const *supply_names,
+				     unsigned int num_supplies);
+#else
+static inline int regulator_bulk_register_supply_alias(struct device *dev,
+						const char *const *id,
+						struct device *alias_dev,
+						const char * const *alias_id,
+						int num_id)
+{
+	return 0;
+}
+
+static inline void regulator_bulk_unregister_supply_alias(struct device *dev,
+						const char * const *id,
+						int num_id)
+{
+}
+
+static inline int devm_regulator_bulk_register_supply_alias(struct device *dev,
+						const char *const *id,
+						struct device *alias_dev,
+						const char *const *alias_id,
+						int num_id)
+{
+	return 0;
+}
+
+static inline int devm_regulator_bulk_get_const(
+	struct device *dev, int num_consumers,
+	const struct regulator_bulk_data *in_consumers,
+	struct regulator_bulk_data **out_consumers)
+{
+	return 0;
+}
+
+static inline int devm_regulator_bulk_get_enable(struct device *dev,
+						 int num_consumers,
+						 const char * const *id)
+{
+	return 0;
+}
+
+static inline void
+regulator_bulk_set_supply_names(struct regulator_bulk_data *consumers,
+				const char *const *supply_names,
+				unsigned int num_supplies)
+{
+}
+#endif
+
+#if IS_ENABLED(CONFIG_OF) && IS_ENABLED(CONFIG_REGULATOR)
+int __must_check of_regulator_bulk_get_all(struct device *dev, struct device_node *np,
+					   struct regulator_bulk_data **consumers);
+#else
+static inline int of_regulator_bulk_get_all(struct device *dev, struct device_node *np,
+					    struct regulator_bulk_data **consumers)
+{
+	return 0;
+}
+#endif
 
 #endif

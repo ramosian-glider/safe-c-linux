@@ -75,15 +75,12 @@ int add_to_page_cache_lru(struct page *page, struct address_space *mapping,
 EXPORT_SYMBOL(add_to_page_cache_lru);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __fc_is_err_folio(const struct folio *folio)
-{
-	return IS_ERR(folio);
-}
-
 __unsafe static __always_inline struct page *_Static __fc_null_page(void)
 {
 	return __unsafe_forge_single(struct page *, 0);
 }
+#else
+#define __fc_null_page() NULL
 #endif
 
 noinline
@@ -93,13 +90,8 @@ struct page *pagecache_get_page(struct address_space *mapping, pgoff_t index,
 	struct folio *folio;
 
 	folio = __filemap_get_folio(mapping, index, fgp_flags, gfp);
-#ifdef __SAFE_C__
-	if (__fc_is_err_folio(folio))
-		return __fc_null_page();
-#else
 	if (IS_ERR(folio))
-		return NULL;
-#endif
+		return __fc_null_page();
 	return folio_file_page(folio, index);
 }
 EXPORT_SYMBOL(pagecache_get_page);

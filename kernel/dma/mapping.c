@@ -55,7 +55,7 @@ dmam_devres_vaddr(const struct dma_devres *dr)
 	return __unsafe_forge_single(void *, dr->vaddr);
 }
 
-__unsafe static __always_inline bool
+static __always_inline bool
 dmam_devres_vaddr_eq(const struct dma_devres *a, const struct dma_devres *b)
 {
 	return a->vaddr == b->vaddr;
@@ -143,7 +143,7 @@ EXPORT_SYMBOL(dmam_free_coherent);
  * RETURNS:
  * Pointer to allocated memory on success, NULL on failure.
  */
-void *dmam_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
+void *__safec_nullable dmam_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
 		gfp_t gfp, unsigned long attrs)
 {
 	struct dma_devres *__single __safec_nullable dr;
@@ -781,7 +781,7 @@ u64 dma_get_required_mask(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(dma_get_required_mask);
 
-void *dma_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
+void *__safec_nullable dma_alloc_attrs(struct device *dev, size_t size, dma_addr_t *dma_handle,
 		gfp_t flag, unsigned long attrs)
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
@@ -966,10 +966,10 @@ out_free_sgt:
 	return NULL;
 }
 
-struct sg_table *dma_alloc_noncontiguous(struct device *dev, size_t size,
+struct sg_table *__safec_nullable dma_alloc_noncontiguous(struct device *dev, size_t size,
 		enum dma_data_direction dir, gfp_t gfp, unsigned long attrs)
 {
-	struct sg_table *sgt;
+	struct sg_table *__safec_nullable sgt;
 
 	if (WARN_ON_ONCE(attrs & ~DMA_ATTR_ALLOC_SINGLE_PAGES))
 		return NULL;
@@ -1016,7 +1016,7 @@ void dma_free_noncontiguous(struct device *dev, size_t size,
 }
 EXPORT_SYMBOL_GPL(dma_free_noncontiguous);
 
-void *dma_vmap_noncontiguous(struct device *dev, size_t size,
+void *__safec_nullable dma_vmap_noncontiguous(struct device *dev, size_t size,
 		struct sg_table *sgt)
 {
 

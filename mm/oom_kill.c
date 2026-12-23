@@ -1401,18 +1401,6 @@ void pagefault_out_of_memory(void)
 		pr_warn("Huh VM_FAULT_OOM leaked out to the #PF handler. Retrying PF\n");
 }
 
-__unsafe static __always_inline bool
-__safec_pidfd_task_is_err(const struct task_struct *task)
-{
-	return IS_ERR(task);
-}
-
-__unsafe static __always_inline long
-__safec_pidfd_task_err(const struct task_struct *task)
-{
-	return PTR_ERR(task);
-}
-
 SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
 {
 #ifdef CONFIG_MMU
@@ -1427,8 +1415,8 @@ SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
 		return -EINVAL;
 
 	task = pidfd_get_task(pidfd, &f_flags);
-	if (__safec_pidfd_task_is_err(task))
-		return __safec_pidfd_task_err(task);
+	if (IS_ERR(task))
+		return PTR_ERR(task);
 
 	/*
 	 * Make sure to choose a thread which still has a reference to mm

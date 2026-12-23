@@ -38,15 +38,25 @@
 /*
  * Power off function, if any
  */
+#ifdef __SAFE_C__
+struct safec_pm_power_off_box {
+	void (*_Unchecked __safec_nullable ptr)(void);
+};
+__unsafe struct safec_pm_power_off_box __safec_pm_power_off_box;
+__asm__(".globl pm_power_off\n\t.set pm_power_off, __safec_pm_power_off_box");
+__ADDRESSABLE(__safec_pm_power_off_box)
+asm(__stringify(___EXPORT_SYMBOL(pm_power_off, "", "")));
+#else
 void (*__safec_nullable pm_power_off)(void);
 EXPORT_SYMBOL(pm_power_off);
+#endif
 
 /*
  * This is set if we need to go through the 'emergency' path.
  * When machine_emergency_restart() is called, we may be on
  * an inconsistent state and won't be able to do a clean cleanup
  */
-static int reboot_emergency;
+__unsafe static int reboot_emergency;
 
 /* This is set by the PCI code if either type 1 or type 2 PCI is detected */
 bool port_cf9_safe = false;
@@ -96,6 +106,23 @@ static int __init set_efi_reboot(const struct dmi_system_id *d)
 	return 0;
 }
 
+__unsafe static __always_inline void __noreturn reboot_real_restart_jump(unsigned int type)
+{
+#ifdef CONFIG_X86_32
+	asm volatile("jmpl *%0" : :
+		     "rm" (real_mode_header->machine_real_restart_asm),
+		     "a" (type));
+#else
+	struct real_mode_header *__safec_nullable rmh = real_mode_header;
+
+	if (rmh)
+		asm volatile("ljmpl *%0" : :
+			     "m" (rmh->machine_real_restart_asm),
+			     "D" (type));
+#endif
+	unreachable();
+}
+
 void __noreturn machine_real_restart(unsigned int type)
 {
 	local_irq_disable();
@@ -120,35 +147,17 @@ void __noreturn machine_real_restart(unsigned int type)
 	load_trampoline_pgtable();
 
 	/* Jump to the identity-mapped low memory code */
-#ifdef CONFIG_X86_32
-	asm volatile("jmpl *%0" : :
-		     "rm" (real_mode_header->machine_real_restart_asm),
-		     "a" (type));
-#else
-#ifdef __SAFE_C__
-	{
-		struct real_mode_header *__safec_nullable rmh;
-
-		__unsafe { rmh = real_mode_header; }
-		if (rmh)
-			__unsafe {
-				asm volatile("ljmpl *%0" : :
-					     "m" (rmh->machine_real_restart_asm),
-					     "D" (type));
-			}
-	}
-#else
-	asm volatile("ljmpl *%0" : :
-		     "m" (real_mode_header->machine_real_restart_asm),
-		     "D" (type));
-#endif
-#endif
-	unreachable();
+	reboot_real_restart_jump(type);
 }
 #ifdef CONFIG_APM_MODULE
 EXPORT_SYMBOL(machine_real_restart);
 #endif
+#if defined(__SAFE_C__) && defined(CONFIG_OBJTOOL)
+__unsafe static void __used __section(".discard.func_stack_frame_non_standard")
+	*const __func_stack_frame_non_standard_machine_real_restart = machine_real_restart;
+#else
 STACK_FRAME_NON_STANDARD(machine_real_restart);
+#endif
 
 /*
  * Some Apple MacBook and MacBookPro's needs reboot=p to be able to reboot
@@ -597,6 +606,16 @@ void __attribute__((weak)) mach_reboot_fixups(void)
  * This means that this function can never return, it can misbehave
  * by not rebooting properly and hanging.
  */
+__unsafe static __always_inline void reboot_set_bios_mode(unsigned short mode)
+{
+	*__unsafe_forge_single(unsigned short *, __va(0x472)) = mode;
+}
+
+__unsafe static __always_inline void reboot_int3(void)
+{
+	__asm__ __volatile__("int3");
+}
+
 static void native_machine_emergency_restart(void)
 {
 	int i;
@@ -611,9 +630,7 @@ static void native_machine_emergency_restart(void)
 
 	/* Tell the BIOS if we want cold or warm reboot */
 	mode = reboot_mode == REBOOT_WARM ? 0x1234 : 0;
-	__unsafe {
-		*__unsafe_forge_single(unsigned short *, __va(0x472)) = mode;
-	}
+	reboot_set_bios_mode(mode);
 
 	/*
 	 * If an EFI capsule has been registered with the firmware then
@@ -680,7 +697,7 @@ static void native_machine_emergency_restart(void)
 
 		case BOOT_TRIPLE:
 			idt_invalidate();
-			__unsafe { __asm__ __volatile__("int3"); }
+			reboot_int3();
 
 			/* We're probably dead after this, but... */
 			reboot_type = BOOT_KBD;

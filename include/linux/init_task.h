@@ -29,7 +29,9 @@
 
 __unsafe extern struct files_struct init_files;
 __unsafe extern struct fs_struct init_fs;
-__unsafe extern struct fs_struct *__safec_nullable userspace_init_fs;
+#ifndef __SAFE_C__
+extern struct fs_struct *__safec_nullable userspace_init_fs;
+#endif
 __unsafe extern struct nsproxy init_nsproxy;
 #ifdef __SAFE_C__
 extern void __init safec_init_cred_groups(void);

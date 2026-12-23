@@ -33,7 +33,7 @@ struct netdev_queue;
 struct qdisc_rate_table {
 	struct tc_ratespec rate;
 	u32		data[256];
-	struct qdisc_rate_table *next;
+	struct qdisc_rate_table *_Unchecked next;
 	int		refcnt;
 };
 
@@ -60,11 +60,687 @@ struct qdisc_size_table {
 
 /* similar to sk_buff_head, but skb->prev pointer is undefined. */
 struct qdisc_skb_head {
-	struct sk_buff	*__safec_nullable head;
-	struct sk_buff	*__safec_nullable tail;
+	struct sk_buff	*_Unchecked __safec_nullable head;
+	struct sk_buff	*_Unchecked __safec_nullable tail;
 	__u32		qlen;
 	spinlock_t	lock;
 };
+
+
+
+
+/* Intended to be used by unlocked users, when concurrent qdisc release is
+ * possible.
+ */
+
+
+/* For !TCQ_F_NOLOCK qdisc: callers must either call this within a qdisc
+ * root_lock section, or provide their own memory barriers -- ordering
+ * against qdisc_run_begin/end() atomic bit operations.
+ */
+
+
+
+
+/* For !TCQ_F_NOLOCK qdisc, qdisc_run_begin/end() must be invoked with
+ * the qdisc root lock acquired.
+ */
+
+
+
+
+
+/* Qdisc_class_ops flag values */
+
+/* Implements API that doesn't require rtnl lock */
+enum qdisc_class_ops_flags {
+	QDISC_CLASS_OPS_DOIT_UNLOCKED = 1,
+};
+
+
+
+struct tcf_chain;
+
+
+/* Classifiers setting TCF_PROTO_OPS_DOIT_UNLOCKED in tcf_proto_ops->flags
+ * are expected to implement tcf_proto_ops->delete_empty(), otherwise race
+ * conditions can occur when filters are inserted/deleted simultaneously.
+ */
+enum tcf_proto_ops_flags {
+	TCF_PROTO_OPS_DOIT_UNLOCKED = 1,
+};
+
+struct tcf_proto {
+	/* Fast access part */
+	struct tcf_proto __rcu	*_Unchecked next;
+	void __rcu		*_Unchecked root;
+
+	/* called under RCU BH lock*/
+	int			(*classify)(struct sk_buff *,
+					    const struct tcf_proto *,
+					    struct tcf_result *);
+	__be16			protocol;
+
+	/* All the rest */
+	u32			prio;
+	void			*_Unchecked data;
+	const struct tcf_proto_ops	*_Unchecked ops;
+	struct tcf_chain	*_Unchecked chain;
+	/* Lock protects tcf_proto shared state and can be used by unlocked
+	 * classifiers to protect their private data.
+	 */
+	spinlock_t		lock;
+	bool			deleting;
+	bool			counted;
+	bool			usesw;
+	refcount_t		refcnt;
+	struct rcu_head		rcu;
+	struct hlist_node	destroy_ht_node;
+};
+
+struct qdisc_skb_cb {
+	unsigned int		pkt_len;
+	u16			pkt_segs;
+	u16			tc_classid;
+#define QDISC_CB_PRIV_LEN 20
+	unsigned char		data[QDISC_CB_PRIV_LEN];
+
+	u16			slave_dev_queue_mapping;
+	u8			post_ct:1;
+	u8			post_ct_snat:1;
+	u8			post_ct_dnat:1;
+};
+
+typedef void tcf_chain_head_change_t(struct tcf_proto *tp_head, void *priv);
+
+struct tcf_chain {
+	/* Protects filter_chain. */
+	struct mutex filter_chain_lock;
+	struct tcf_proto __rcu *_Unchecked filter_chain;
+	struct list_head list;
+	struct tcf_block *_Unchecked block;
+	u32 index; /* chain index */
+	unsigned int refcnt;
+	unsigned int action_refcnt;
+	bool explicitly_created;
+	bool flushing;
+	const struct tcf_proto_ops *_Unchecked tmplt_ops;
+	void *_Unchecked tmplt_priv;
+	struct rcu_head rcu;
+};
+
+struct tcf_block {
+	struct xarray ports; /* datapath accessible */
+	/* Lock protects tcf_block and lifetime-management data of chains
+	 * attached to the block (refcnt, action_refcnt, explicitly_created).
+	 */
+	struct mutex lock;
+	struct list_head chain_list;
+	u32 index; /* block index for shared blocks */
+	u32 classid; /* which class this block belongs to */
+	refcount_t refcnt;
+	struct net *_Unchecked net;
+	struct Qdisc *_Unchecked q;
+	struct rw_semaphore cb_lock; /* protects cb_list and offload counters */
+	struct flow_block flow_block;
+	struct list_head owner_list;
+	bool keep_dst;
+	atomic_t useswcnt;
+	atomic_t offloadcnt; /* Number of oddloaded filters */
+	unsigned int nooffloaddevcnt; /* Number of devs unable to do offload */
+	unsigned int lockeddevcnt; /* Number of devs that require rtnl lock. */
+	struct {
+		struct tcf_chain *_Unchecked chain;
+		struct list_head filter_chain_list;
+	} chain0;
+	struct rcu_head rcu;
+	DECLARE_HASHTABLE(proto_destroy_ht, 7);
+	struct mutex proto_destroy_lock; /* Lock for proto_destroy hashtable. */
+};
+
+struct tcf_block *tcf_block_lookup(struct net *net, u32 block_index);
+
+__unsafe static inline bool lockdep_tcf_chain_is_locked(struct tcf_chain *chain)
+{
+	return lockdep_is_held(&chain->filter_chain_lock);
+}
+
+static inline bool lockdep_tcf_proto_is_locked(struct tcf_proto *tp)
+{
+	return lockdep_is_held(&tp->lock);
+}
+
+#define tcf_chain_dereference(p, chain)					\
+	rcu_dereference_protected(p, lockdep_tcf_chain_is_locked(chain))
+
+#define tcf_proto_dereference(p, tp)					\
+	rcu_dereference_protected(p, lockdep_tcf_proto_is_locked(tp))
+
+static inline void qdisc_cb_private_validate(const struct sk_buff *skb, int sz)
+{
+	struct qdisc_skb_cb *qcb;
+
+	BUILD_BUG_ON(sizeof(skb->cb) < sizeof(*qcb));
+	BUILD_BUG_ON(sizeof(qcb->data) < sz);
+}
+
+
+
+
+
+
+__unsafe static inline struct qdisc_skb_cb *qdisc_skb_cb(const struct sk_buff *skb)
+{
+	return (struct qdisc_skb_cb *)skb->cb;
+}
+
+
+
+
+
+
+
+
+
+extern const u8 sch_default_prio2band[TC_PRIO_MAX + 1];
+
+struct Qdisc_class_common {
+	u32			classid;
+	unsigned int		filter_cnt;
+	struct hlist_node	hnode;
+};
+
+struct Qdisc_class_hash {
+	struct hlist_head	*_Unchecked hash;
+	unsigned int		hashsize;
+	unsigned int		hashmask;
+	unsigned int		hashelems;
+};
+
+static inline unsigned int qdisc_class_hash(u32 id, u32 mask)
+{
+	id ^= id >> 8;
+	id ^= id >> 4;
+	return id & mask;
+}
+
+__unsafe static inline struct Qdisc_class_common *__safec_nullable
+qdisc_class_find(const struct Qdisc_class_hash *hash, u32 id)
+{
+	struct Qdisc_class_common *cl;
+	unsigned int h;
+
+	if (!id)
+		return NULL;
+
+	h = qdisc_class_hash(id, hash->hashmask);
+#ifdef __SAFE_C__
+	{
+		struct hlist_head *__bidi_indexable buckets;
+
+		__unsafe {
+			buckets = __unsafe_forge_bidi_indexable(
+				struct hlist_head *, hash->hash,
+				(size_t)hash->hashsize * sizeof(*buckets));
+		}
+		hlist_for_each_entry(cl, &buckets[h], hnode) {
+			if (cl->classid == id)
+				return cl;
+		}
+	}
+#else
+	hlist_for_each_entry(cl, &hash->hash[h], hnode) {
+		if (cl->classid == id)
+			return cl;
+	}
+#endif
+	return NULL;
+}
+
+static inline bool qdisc_class_in_use(const struct Qdisc_class_common *cl)
+{
+	return cl->filter_cnt > 0;
+}
+
+static inline void qdisc_class_get(struct Qdisc_class_common *cl)
+{
+	unsigned int res;
+
+	if (check_add_overflow(cl->filter_cnt, 1, &res))
+		WARN(1, "Qdisc class overflow");
+
+	cl->filter_cnt = res;
+}
+
+static inline void qdisc_class_put(struct Qdisc_class_common *cl)
+{
+	unsigned int res;
+
+	if (check_sub_overflow(cl->filter_cnt, 1, &res))
+		WARN(1, "Qdisc class underflow");
+
+	cl->filter_cnt = res;
+}
+
+__unsafe static inline int tc_classid_to_hwtc(struct net_device *dev, u32 classid)
+{
+	u32 hwtc = TC_H_MIN(classid) - TC_H_MIN_PRIORITY;
+
+	return (hwtc < netdev_get_num_tc(dev)) ? hwtc : -EINVAL;
+}
+
+int qdisc_class_hash_init(struct Qdisc_class_hash *);
+void qdisc_class_hash_insert(struct Qdisc_class_hash *,
+			     struct Qdisc_class_common *);
+void qdisc_class_hash_remove(struct Qdisc_class_hash *,
+			     struct Qdisc_class_common *);
+void qdisc_class_hash_grow(struct Qdisc *, struct Qdisc_class_hash *);
+void qdisc_class_hash_destroy(struct Qdisc_class_hash *);
+
+int dev_qdisc_change_tx_queue_len(struct net_device *dev);
+void dev_qdisc_change_real_num_tx(struct net_device *dev,
+				  unsigned int new_real_tx);
+void dev_init_scheduler(struct net_device *dev);
+void dev_shutdown(struct net_device *dev);
+void dev_activate(struct net_device *dev);
+void dev_deactivate(struct net_device *dev, bool reset_needed);
+void dev_deactivate_many(struct list_head *head, bool reset_needed);
+struct Qdisc *dev_graft_qdisc(struct netdev_queue *dev_queue,
+			      struct Qdisc *qdisc);
+void qdisc_reset(struct Qdisc *qdisc);
+void qdisc_destroy(struct Qdisc *qdisc);
+void qdisc_put(struct Qdisc *qdisc);
+void qdisc_put_unlocked(struct Qdisc *qdisc);
+void qdisc_tree_reduce_backlog(struct Qdisc *qdisc, int n, int len);
+
+
+#ifdef CONFIG_NET_SCHED
+int qdisc_offload_dump_helper(struct Qdisc *q, enum tc_setup_type type,
+			      void *type_data);
+void qdisc_offload_graft_helper(struct net_device *dev, struct Qdisc *sch,
+				struct Qdisc *new, struct Qdisc *old,
+				enum tc_setup_type type, void *type_data,
+				struct netlink_ext_ack *extack);
+#else
+
+static inline void
+qdisc_offload_graft_helper(struct net_device *dev, struct Qdisc *sch,
+			   struct Qdisc *new, struct Qdisc *old,
+			   enum tc_setup_type type, void *type_data,
+			   struct netlink_ext_ack *extack)
+{
+}
+#endif
+void qdisc_offload_query_caps(struct net_device *dev,
+			      enum tc_setup_type type,
+			      void *caps, size_t caps_len);
+struct Qdisc *qdisc_alloc(struct netdev_queue *dev_queue,
+			  const struct Qdisc_ops *ops,
+			  struct netlink_ext_ack *extack);
+void qdisc_free_rcu(struct Qdisc *qdisc);
+struct Qdisc *qdisc_create_dflt(struct netdev_queue *dev_queue,
+				const struct Qdisc_ops *ops, u32 parentid,
+				struct netlink_ext_ack *extack);
+void __qdisc_calculate_pkt_len(struct sk_buff *skb,
+			       const struct qdisc_size_table *stab);
+int skb_do_redirect(struct sk_buff *);
+
+static inline bool skb_at_tc_ingress(const struct sk_buff *skb)
+{
+#ifdef CONFIG_NET_XGRESS
+	return skb->tc_at_ingress;
+#else
+	return false;
+#endif
+}
+
+static inline bool skb_at_tc_egress(const struct sk_buff *skb)
+{
+#ifdef CONFIG_NET_EGRESS
+	return skb->nf_skip_egress && !skb_at_tc_ingress(skb);
+#else
+	return false;
+#endif
+}
+
+static inline bool skb_skip_tc_classify(struct sk_buff *skb)
+{
+#ifdef CONFIG_NET_CLS_ACT
+	if (skb->tc_skip_classify) {
+		skb->tc_skip_classify = 0;
+		return true;
+	}
+#endif
+	return false;
+}
+
+/* Reset all TX qdiscs greater than index of a device.  */
+
+/* Are all TX queues of the device empty?  */
+
+/* Are any of the TX qdiscs changing?  */
+
+/* "noqueue" qdisc identified by not having any enqueue, see noqueue_init() */
+
+/* Is the device using the noop qdisc on all queues?  */
+
+static inline unsigned int qdisc_pkt_len(const struct sk_buff *skb)
+{
+	return qdisc_skb_cb(skb)->pkt_len;
+}
+
+static inline unsigned int qdisc_pkt_segs(const struct sk_buff *skb)
+{
+	u32 pkt_segs = qdisc_skb_cb(skb)->pkt_segs;
+
+	DEBUG_NET_WARN_ON_ONCE(pkt_segs !=
+			(skb_is_gso(skb) ? skb_shinfo(skb)->gso_segs : 1));
+	return pkt_segs;
+}
+
+/* additional qdisc xmit flags (NET_XMIT_MASK in linux/netdevice.h) */
+enum net_xmit_qdisc_t {
+	__NET_XMIT_STOLEN = 0x00010000,
+	__NET_XMIT_BYPASS = 0x00020000,
+};
+
+#ifdef CONFIG_NET_CLS_ACT
+#define net_xmit_drop_count(e)	((e) & __NET_XMIT_STOLEN ? 0 : 1)
+#else
+#define net_xmit_drop_count(e)	(1)
+#endif
+
+
+
+__unsafe static inline void _bstats_update(struct gnet_stats_basic_sync *bstats,
+				  __u64 bytes, __u64 packets)
+{
+	u64_stats_update_begin(&bstats->syncp);
+	u64_stats_add(&bstats->bytes, bytes);
+	u64_stats_add(&bstats->packets, packets);
+	u64_stats_update_end(&bstats->syncp);
+}
+
+__unsafe static inline void _bstats_set(struct gnet_stats_basic_sync *bstats,
+			       u64 bytes, u64 packets)
+{
+	u64_stats_update_begin(&bstats->syncp);
+	u64_stats_set(&bstats->bytes, bytes);
+	u64_stats_set(&bstats->packets, packets);
+	u64_stats_update_end(&bstats->syncp);
+}
+
+static inline void bstats_update(struct gnet_stats_basic_sync *bstats,
+				 const struct sk_buff *skb)
+{
+	_bstats_update(bstats, qdisc_pkt_len(skb), qdisc_pkt_segs(skb));
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+static inline void qstats_drop_inc(struct gnet_stats_queue *qstats)
+{
+	WRITE_ONCE(qstats->drops, qstats->drops + 1);
+}
+
+__unsafe static inline void qstats_cpu_drop_inc(struct gnet_stats_queue __percpu *qstats)
+{
+	this_cpu_inc(qstats->drops);
+}
+
+__unsafe static inline void qstats_cpu_overlimit_inc(struct gnet_stats_queue __percpu *qstats)
+{
+	this_cpu_inc(qstats->overlimits);
+}
+
+
+
+
+
+
+
+__unsafe static inline void __qdisc_enqueue_tail(struct sk_buff *skb,
+					struct qdisc_skb_head *qh)
+{
+	struct sk_buff *__safec_nullable last = qh->tail;
+
+	if (last) {
+		skb->next = NULL;
+		last->next = skb;
+		qh->tail = skb;
+	} else {
+		qh->tail = skb;
+		qh->head = skb;
+	}
+	WRITE_ONCE(qh->qlen, qh->qlen + 1);
+}
+
+
+__unsafe static inline void __qdisc_enqueue_head(struct sk_buff *skb,
+					struct qdisc_skb_head *qh)
+{
+	skb->next = qh->head;
+
+	if (!qh->head)
+		qh->tail = skb;
+	qh->head = skb;
+	WRITE_ONCE(qh->qlen, qh->qlen + 1);
+}
+
+__unsafe static inline struct sk_buff *__safec_nullable __qdisc_dequeue_head(struct qdisc_skb_head *qh)
+{
+	struct sk_buff *__safec_nullable skb = qh->head;
+
+	if (likely(skb != NULL)) {
+		qh->head = skb->next;
+		WRITE_ONCE(qh->qlen, qh->qlen - 1);
+		if (qh->head == NULL)
+			qh->tail = NULL;
+		skb->next = NULL;
+	}
+
+	return skb;
+}
+
+
+
+struct tc_skb_cb {
+	struct qdisc_skb_cb qdisc_cb;
+	u32 drop_reason;
+
+	u16 zone; /* Only valid if qdisc_skb_cb(skb)->post_ct = true */
+	u16 mru;
+};
+
+__unsafe static inline struct tc_skb_cb *tc_skb_cb(const struct sk_buff *skb)
+{
+	struct tc_skb_cb *cb = (struct tc_skb_cb *)skb->cb;
+
+	BUILD_BUG_ON(sizeof(*cb) > sizeof_field(struct sk_buff, cb));
+	return cb;
+}
+
+/* TC classifier accessors - use enum skb_drop_reason */
+static inline enum skb_drop_reason
+tcf_get_drop_reason(const struct sk_buff *skb)
+{
+	return (enum skb_drop_reason)tc_skb_cb(skb)->drop_reason;
+}
+
+static inline void tcf_set_drop_reason(const struct sk_buff *skb,
+				       enum skb_drop_reason reason)
+{
+	tc_skb_cb(skb)->drop_reason = (enum qdisc_drop_reason)reason;
+}
+
+/* Qdisc accessors - use enum qdisc_drop_reason */
+static inline enum qdisc_drop_reason
+tcf_get_qdisc_drop_reason(const struct sk_buff *skb)
+{
+	return tc_skb_cb(skb)->drop_reason;
+}
+
+static inline void tcf_set_qdisc_drop_reason(const struct sk_buff *skb,
+					     enum qdisc_drop_reason reason)
+{
+	tc_skb_cb(skb)->drop_reason = reason;
+}
+
+void __tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
+			  struct netdev_queue *txq, struct net_device *dev);
+
+static inline void tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
+				      struct netdev_queue *txq,
+				      struct net_device *dev)
+{
+	if (unlikely(skb))
+		__tcf_kfree_skb_list(skb, q, txq, dev);
+}
+
+
+/* Instead of calling kfree_skb() while root qdisc lock is held,
+ * queue the skb for future freeing at end of __dev_xmit_skb()
+ */
+
+
+
+
+/* generic pseudo peek method for non-work-conserving qdisc */
+
+
+
+/* use instead of qdisc->dequeue() for all qdiscs queried with ->peek() */
+
+static inline void __qdisc_reset_queue(struct qdisc_skb_head *qh)
+{
+	/*
+	 * We do not know the backlog in bytes of this list, it
+	 * is up to the caller to correct it
+	 */
+	ASSERT_RTNL();
+	if (qh->qlen) {
+		__unsafe { rtnl_kfree_skbs(qh->head, qh->tail); }
+
+		qh->head = NULL;
+		qh->tail = NULL;
+		WRITE_ONCE(qh->qlen, 0);
+	}
+}
+
+
+
+
+
+
+
+
+struct psched_ratecfg {
+	u64	rate_bytes_ps; /* bytes per second */
+	u32	mult;
+	u16	overhead;
+	u16	mpu;
+	u8	linklayer;
+	u8	shift;
+};
+
+static inline u64 psched_l2t_ns(const struct psched_ratecfg *r,
+				unsigned int len)
+{
+	len += r->overhead;
+
+	if (len < r->mpu)
+		len = r->mpu;
+
+	if (unlikely(r->linklayer == TC_LINKLAYER_ATM))
+		return ((u64)(DIV_ROUND_UP(len,48)*53) * r->mult) >> r->shift;
+
+	return ((u64)len * r->mult) >> r->shift;
+}
+
+void psched_ratecfg_precompute(struct psched_ratecfg *r,
+			       const struct tc_ratespec *conf,
+			       u64 rate64);
+
+static inline void psched_ratecfg_getrate(struct tc_ratespec *res,
+					  const struct psched_ratecfg *r)
+{
+	memset(res, 0, sizeof(*res));
+
+	/* legacy struct tc_ratespec has a 32bit @rate field
+	 * Qdisc using 64bit rate should add new attributes
+	 * in order to maintain compatibility.
+	 */
+	res->rate = min_t(u64, r->rate_bytes_ps, ~0U);
+
+	res->overhead = r->overhead;
+	res->mpu = r->mpu;
+	res->linklayer = (r->linklayer & TC_LINKLAYER_MASK);
+}
+
+struct psched_pktrate {
+	u64	rate_pkts_ps; /* packets per second */
+	u32	mult;
+	u8	shift;
+};
+
+static inline u64 psched_pkt2t_ns(const struct psched_pktrate *r,
+				  unsigned int pkt_num)
+{
+	return ((u64)pkt_num * r->mult) >> r->shift;
+}
+
+void psched_ppscfg_precompute(struct psched_pktrate *r, u64 pktrate64);
+
+/* Mini Qdisc serves for specific needs of ingress/clsact Qdisc.
+ * The fast path only needs to access filter list and to update stats
+ */
+struct mini_Qdisc {
+	struct tcf_proto *_Unchecked filter_list;
+	struct tcf_block *_Unchecked block;
+	struct gnet_stats_basic_sync __percpu *_Unchecked cpu_bstats;
+	struct gnet_stats_queue	__percpu *_Unchecked cpu_qstats;
+	unsigned long rcu_state;
+};
+
+__unsafe static inline void mini_qdisc_bstats_cpu_update(struct mini_Qdisc *miniq,
+						const struct sk_buff *skb)
+{
+	bstats_update(this_cpu_ptr(miniq->cpu_bstats), skb);
+}
+
+__unsafe static inline void mini_qdisc_qstats_cpu_drop(struct mini_Qdisc *miniq)
+{
+	this_cpu_inc(miniq->cpu_qstats->drops);
+}
+
+struct mini_Qdisc_pair;
+
+void mini_qdisc_pair_swap(struct mini_Qdisc_pair *miniqp,
+			  struct tcf_proto *tp_head);
+void mini_qdisc_pair_block_init(struct mini_Qdisc_pair *miniqp,
+				struct tcf_block *block);
+
+
+void mq_change_real_num_tx(struct Qdisc *sch, unsigned int new_real_tx);
+
+int sch_frag_xmit_hook(struct sk_buff *skb, int (*xmit)(struct sk_buff *skb));
+
+/* Make sure qdisc is no longer in SCHED state. */
+
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 
 struct Qdisc {
 	int 			(*enqueue)(struct sk_buff *skb,
@@ -156,10 +832,6 @@ static inline bool qdisc_refcount_dec_if_one(struct Qdisc *qdisc)
 	return refcount_dec_if_one(&qdisc->refcnt);
 }
 
-/* Intended to be used by unlocked users, when concurrent qdisc release is
- * possible.
- */
-
 static inline struct Qdisc *__safec_nullable qdisc_refcount_inc_nz(struct Qdisc *qdisc)
 {
 	if (qdisc->flags & TCQ_F_BUILTIN)
@@ -169,10 +841,6 @@ static inline struct Qdisc *__safec_nullable qdisc_refcount_inc_nz(struct Qdisc 
 	return 0;
 }
 
-/* For !TCQ_F_NOLOCK qdisc: callers must either call this within a qdisc
- * root_lock section, or provide their own memory barriers -- ordering
- * against qdisc_run_begin/end() atomic bit operations.
- */
 static inline bool qdisc_is_running(struct Qdisc *qdisc)
 {
 	if (qdisc->flags & TCQ_F_NOLOCK)
@@ -197,9 +865,6 @@ static inline bool qdisc_is_empty(const struct Qdisc *qdisc)
 	return !READ_ONCE(qdisc->q.qlen);
 }
 
-/* For !TCQ_F_NOLOCK qdisc, qdisc_run_begin/end() must be invoked with
- * the qdisc root lock acquired.
- */
 static inline bool qdisc_run_begin(struct Qdisc *qdisc)
 {
 	if (qdisc->flags & TCQ_F_NOLOCK) {
@@ -298,13 +963,6 @@ struct Qdisc_class_ops {
 					struct gnet_dump *);
 };
 
-/* Qdisc_class_ops flag values */
-
-/* Implements API that doesn't require rtnl lock */
-enum qdisc_class_ops_flags {
-	QDISC_CLASS_OPS_DOIT_UNLOCKED = 1,
-};
-
 struct Qdisc_ops {
 	struct Qdisc_ops	*next;
 	const struct Qdisc_class_ops	*cl_ops;
@@ -352,8 +1010,6 @@ struct tcf_result {
 		const struct tcf_proto *goto_tp;
 	};
 };
-
-struct tcf_chain;
 
 struct tcf_proto_ops {
 	struct list_head	head;
@@ -416,128 +1072,6 @@ struct tcf_proto_ops {
 	int			flags;
 };
 
-/* Classifiers setting TCF_PROTO_OPS_DOIT_UNLOCKED in tcf_proto_ops->flags
- * are expected to implement tcf_proto_ops->delete_empty(), otherwise race
- * conditions can occur when filters are inserted/deleted simultaneously.
- */
-enum tcf_proto_ops_flags {
-	TCF_PROTO_OPS_DOIT_UNLOCKED = 1,
-};
-
-struct tcf_proto {
-	/* Fast access part */
-	struct tcf_proto __rcu	*next;
-	void __rcu		*root;
-
-	/* called under RCU BH lock*/
-	int			(*classify)(struct sk_buff *,
-					    const struct tcf_proto *,
-					    struct tcf_result *);
-	__be16			protocol;
-
-	/* All the rest */
-	u32			prio;
-	void			*data;
-	const struct tcf_proto_ops	*ops;
-	struct tcf_chain	*chain;
-	/* Lock protects tcf_proto shared state and can be used by unlocked
-	 * classifiers to protect their private data.
-	 */
-	spinlock_t		lock;
-	bool			deleting;
-	bool			counted;
-	bool			usesw;
-	refcount_t		refcnt;
-	struct rcu_head		rcu;
-	struct hlist_node	destroy_ht_node;
-};
-
-struct qdisc_skb_cb {
-	unsigned int		pkt_len;
-	u16			pkt_segs;
-	u16			tc_classid;
-#define QDISC_CB_PRIV_LEN 20
-	unsigned char		data[QDISC_CB_PRIV_LEN];
-
-	u16			slave_dev_queue_mapping;
-	u8			post_ct:1;
-	u8			post_ct_snat:1;
-	u8			post_ct_dnat:1;
-};
-
-typedef void tcf_chain_head_change_t(struct tcf_proto *tp_head, void *priv);
-
-struct tcf_chain {
-	/* Protects filter_chain. */
-	struct mutex filter_chain_lock;
-	struct tcf_proto __rcu *filter_chain;
-	struct list_head list;
-	struct tcf_block *block;
-	u32 index; /* chain index */
-	unsigned int refcnt;
-	unsigned int action_refcnt;
-	bool explicitly_created;
-	bool flushing;
-	const struct tcf_proto_ops *tmplt_ops;
-	void *tmplt_priv;
-	struct rcu_head rcu;
-};
-
-struct tcf_block {
-	struct xarray ports; /* datapath accessible */
-	/* Lock protects tcf_block and lifetime-management data of chains
-	 * attached to the block (refcnt, action_refcnt, explicitly_created).
-	 */
-	struct mutex lock;
-	struct list_head chain_list;
-	u32 index; /* block index for shared blocks */
-	u32 classid; /* which class this block belongs to */
-	refcount_t refcnt;
-	struct net *net;
-	struct Qdisc *q;
-	struct rw_semaphore cb_lock; /* protects cb_list and offload counters */
-	struct flow_block flow_block;
-	struct list_head owner_list;
-	bool keep_dst;
-	atomic_t useswcnt;
-	atomic_t offloadcnt; /* Number of oddloaded filters */
-	unsigned int nooffloaddevcnt; /* Number of devs unable to do offload */
-	unsigned int lockeddevcnt; /* Number of devs that require rtnl lock. */
-	struct {
-		struct tcf_chain *chain;
-		struct list_head filter_chain_list;
-	} chain0;
-	struct rcu_head rcu;
-	DECLARE_HASHTABLE(proto_destroy_ht, 7);
-	struct mutex proto_destroy_lock; /* Lock for proto_destroy hashtable. */
-};
-
-struct tcf_block *tcf_block_lookup(struct net *net, u32 block_index);
-
-static inline bool lockdep_tcf_chain_is_locked(struct tcf_chain *chain)
-{
-	return lockdep_is_held(&chain->filter_chain_lock);
-}
-
-static inline bool lockdep_tcf_proto_is_locked(struct tcf_proto *tp)
-{
-	return lockdep_is_held(&tp->lock);
-}
-
-#define tcf_chain_dereference(p, chain)					\
-	rcu_dereference_protected(p, lockdep_tcf_chain_is_locked(chain))
-
-#define tcf_proto_dereference(p, tp)					\
-	rcu_dereference_protected(p, lockdep_tcf_proto_is_locked(tp))
-
-static inline void qdisc_cb_private_validate(const struct sk_buff *skb, int sz)
-{
-	struct qdisc_skb_cb *qcb;
-
-	BUILD_BUG_ON(sizeof(skb->cb) < sizeof(*qcb));
-	BUILD_BUG_ON(sizeof(qcb->data) < sz);
-}
-
 static inline int qdisc_qlen(const struct Qdisc *q)
 {
 	return q->q.qlen;
@@ -571,15 +1105,6 @@ static inline int qdisc_qlen_sum(const struct Qdisc *q)
 	}
 
 	return qlen;
-}
-
-static inline struct qdisc_skb_cb *qdisc_skb_cb(const struct sk_buff *skb)
-{
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct qdisc_skb_cb *, (void *)skb->cb); }
-#else
-	return (struct qdisc_skb_cb *)skb->cb;
-#endif
 }
 
 static inline spinlock_t *qdisc_lock(struct Qdisc *qdisc)
@@ -636,125 +1161,16 @@ static inline void sch_tree_unlock(struct Qdisc *q)
 extern struct Qdisc noop_qdisc;
 extern struct Qdisc_ops noop_qdisc_ops;
 extern struct Qdisc_ops pfifo_fast_ops;
-extern const u8 sch_default_prio2band[TC_PRIO_MAX + 1];
 extern struct Qdisc_ops mq_qdisc_ops;
 extern struct Qdisc_ops noqueue_qdisc_ops;
 extern const struct Qdisc_ops *default_qdisc_ops;
+
 static inline const struct Qdisc_ops *
 get_default_qdisc_ops(const struct net_device *dev, int ntx)
 {
 	return ntx < dev->real_num_tx_queues ?
 			default_qdisc_ops : &pfifo_fast_ops;
 }
-
-struct Qdisc_class_common {
-	u32			classid;
-	unsigned int		filter_cnt;
-	struct hlist_node	hnode;
-};
-
-struct Qdisc_class_hash {
-	struct hlist_head	*hash;
-	unsigned int		hashsize;
-	unsigned int		hashmask;
-	unsigned int		hashelems;
-};
-
-static inline unsigned int qdisc_class_hash(u32 id, u32 mask)
-{
-	id ^= id >> 8;
-	id ^= id >> 4;
-	return id & mask;
-}
-
-static inline struct Qdisc_class_common *__safec_nullable
-qdisc_class_find(const struct Qdisc_class_hash *hash, u32 id)
-{
-	struct Qdisc_class_common *cl;
-	unsigned int h;
-
-	if (!id)
-		return NULL;
-
-	h = qdisc_class_hash(id, hash->hashmask);
-#ifdef __SAFE_C__
-	{
-		struct hlist_head *__bidi_indexable buckets;
-
-		__unsafe {
-			buckets = __unsafe_forge_bidi_indexable(
-				struct hlist_head *, hash->hash,
-				(size_t)hash->hashsize * sizeof(*buckets));
-		}
-		hlist_for_each_entry(cl, &buckets[h], hnode) {
-			if (cl->classid == id)
-				return cl;
-		}
-	}
-#else
-	hlist_for_each_entry(cl, &hash->hash[h], hnode) {
-		if (cl->classid == id)
-			return cl;
-	}
-#endif
-	return NULL;
-}
-
-static inline bool qdisc_class_in_use(const struct Qdisc_class_common *cl)
-{
-	return cl->filter_cnt > 0;
-}
-
-static inline void qdisc_class_get(struct Qdisc_class_common *cl)
-{
-	unsigned int res;
-
-	if (check_add_overflow(cl->filter_cnt, 1, &res))
-		WARN(1, "Qdisc class overflow");
-
-	cl->filter_cnt = res;
-}
-
-static inline void qdisc_class_put(struct Qdisc_class_common *cl)
-{
-	unsigned int res;
-
-	if (check_sub_overflow(cl->filter_cnt, 1, &res))
-		WARN(1, "Qdisc class underflow");
-
-	cl->filter_cnt = res;
-}
-
-static inline int tc_classid_to_hwtc(struct net_device *dev, u32 classid)
-{
-	u32 hwtc = TC_H_MIN(classid) - TC_H_MIN_PRIORITY;
-
-	return (hwtc < netdev_get_num_tc(dev)) ? hwtc : -EINVAL;
-}
-
-int qdisc_class_hash_init(struct Qdisc_class_hash *);
-void qdisc_class_hash_insert(struct Qdisc_class_hash *,
-			     struct Qdisc_class_common *);
-void qdisc_class_hash_remove(struct Qdisc_class_hash *,
-			     struct Qdisc_class_common *);
-void qdisc_class_hash_grow(struct Qdisc *, struct Qdisc_class_hash *);
-void qdisc_class_hash_destroy(struct Qdisc_class_hash *);
-
-int dev_qdisc_change_tx_queue_len(struct net_device *dev);
-void dev_qdisc_change_real_num_tx(struct net_device *dev,
-				  unsigned int new_real_tx);
-void dev_init_scheduler(struct net_device *dev);
-void dev_shutdown(struct net_device *dev);
-void dev_activate(struct net_device *dev);
-void dev_deactivate(struct net_device *dev, bool reset_needed);
-void dev_deactivate_many(struct list_head *head, bool reset_needed);
-struct Qdisc *dev_graft_qdisc(struct netdev_queue *dev_queue,
-			      struct Qdisc *qdisc);
-void qdisc_reset(struct Qdisc *qdisc);
-void qdisc_destroy(struct Qdisc *qdisc);
-void qdisc_put(struct Qdisc *qdisc);
-void qdisc_put_unlocked(struct Qdisc *qdisc);
-void qdisc_tree_reduce_backlog(struct Qdisc *qdisc, int n, int len);
 
 static inline void dev_reset_queue(struct net_device *dev,
 				   struct netdev_queue *dev_queue,
@@ -783,14 +1199,7 @@ static inline void dev_reset_queue(struct net_device *dev,
 	}
 }
 
-#ifdef CONFIG_NET_SCHED
-int qdisc_offload_dump_helper(struct Qdisc *q, enum tc_setup_type type,
-			      void *type_data);
-void qdisc_offload_graft_helper(struct net_device *dev, struct Qdisc *sch,
-				struct Qdisc *new, struct Qdisc *old,
-				enum tc_setup_type type, void *type_data,
-				struct netlink_ext_ack *extack);
-#else
+#ifndef CONFIG_NET_SCHED
 static inline int
 qdisc_offload_dump_helper(struct Qdisc *q, enum tc_setup_type type,
 			  void *type_data)
@@ -798,59 +1207,8 @@ qdisc_offload_dump_helper(struct Qdisc *q, enum tc_setup_type type,
 	q->flags &= ~TCQ_F_OFFLOADED;
 	return 0;
 }
-
-static inline void
-qdisc_offload_graft_helper(struct net_device *dev, struct Qdisc *sch,
-			   struct Qdisc *new, struct Qdisc *old,
-			   enum tc_setup_type type, void *type_data,
-			   struct netlink_ext_ack *extack)
-{
-}
 #endif
-void qdisc_offload_query_caps(struct net_device *dev,
-			      enum tc_setup_type type,
-			      void *caps, size_t caps_len);
-struct Qdisc *qdisc_alloc(struct netdev_queue *dev_queue,
-			  const struct Qdisc_ops *ops,
-			  struct netlink_ext_ack *extack);
-void qdisc_free_rcu(struct Qdisc *qdisc);
-struct Qdisc *qdisc_create_dflt(struct netdev_queue *dev_queue,
-				const struct Qdisc_ops *ops, u32 parentid,
-				struct netlink_ext_ack *extack);
-void __qdisc_calculate_pkt_len(struct sk_buff *skb,
-			       const struct qdisc_size_table *stab);
-int skb_do_redirect(struct sk_buff *);
 
-static inline bool skb_at_tc_ingress(const struct sk_buff *skb)
-{
-#ifdef CONFIG_NET_XGRESS
-	return skb->tc_at_ingress;
-#else
-	return false;
-#endif
-}
-
-static inline bool skb_at_tc_egress(const struct sk_buff *skb)
-{
-#ifdef CONFIG_NET_EGRESS
-	return skb->nf_skip_egress && !skb_at_tc_ingress(skb);
-#else
-	return false;
-#endif
-}
-
-static inline bool skb_skip_tc_classify(struct sk_buff *skb)
-{
-#ifdef CONFIG_NET_CLS_ACT
-	if (skb->tc_skip_classify) {
-		skb->tc_skip_classify = 0;
-		return true;
-	}
-#endif
-	return false;
-}
-
-/* Reset all TX qdiscs greater than index of a device.  */
 static inline void qdisc_reset_all_tx_gt(struct net_device *dev, unsigned int i)
 {
 	struct Qdisc *qdisc;
@@ -875,7 +1233,6 @@ static inline void qdisc_reset_all_tx_gt(struct net_device *dev, unsigned int i)
 	}
 }
 
-/* Are all TX queues of the device empty?  */
 static inline bool qdisc_all_tx_empty(const struct net_device *dev)
 {
 	unsigned int i;
@@ -894,7 +1251,6 @@ static inline bool qdisc_all_tx_empty(const struct net_device *dev)
 	return true;
 }
 
-/* Are any of the TX qdiscs changing?  */
 static inline bool qdisc_tx_changing(const struct net_device *dev)
 {
 	unsigned int i;
@@ -909,7 +1265,6 @@ static inline bool qdisc_tx_changing(const struct net_device *dev)
 	return false;
 }
 
-/* "noqueue" qdisc identified by not having any enqueue, see noqueue_init() */
 static inline bool qdisc_txq_has_no_queue(const struct netdev_queue *txq)
 {
 	struct Qdisc *qdisc = rcu_access_pointer(txq->qdisc);
@@ -917,7 +1272,6 @@ static inline bool qdisc_txq_has_no_queue(const struct netdev_queue *txq)
 	return qdisc->enqueue == NULL;
 }
 
-/* Is the device using the noop qdisc on all queues?  */
 static inline bool qdisc_tx_is_noop(const struct net_device *dev)
 {
 	unsigned int i;
@@ -929,32 +1283,6 @@ static inline bool qdisc_tx_is_noop(const struct net_device *dev)
 	}
 	return true;
 }
-
-static inline unsigned int qdisc_pkt_len(const struct sk_buff *skb)
-{
-	return qdisc_skb_cb(skb)->pkt_len;
-}
-
-static inline unsigned int qdisc_pkt_segs(const struct sk_buff *skb)
-{
-	u32 pkt_segs = qdisc_skb_cb(skb)->pkt_segs;
-
-	DEBUG_NET_WARN_ON_ONCE(pkt_segs !=
-			(skb_is_gso(skb) ? skb_shinfo(skb)->gso_segs : 1));
-	return pkt_segs;
-}
-
-/* additional qdisc xmit flags (NET_XMIT_MASK in linux/netdevice.h) */
-enum net_xmit_qdisc_t {
-	__NET_XMIT_STOLEN = 0x00010000,
-	__NET_XMIT_BYPASS = 0x00020000,
-};
-
-#ifdef CONFIG_NET_CLS_ACT
-#define net_xmit_drop_count(e)	((e) & __NET_XMIT_STOLEN ? 0 : 1)
-#else
-#define net_xmit_drop_count(e)	(1)
-#endif
 
 static inline void qdisc_calculate_pkt_len(struct sk_buff *skb,
 					   const struct Qdisc *sch)
@@ -971,30 +1299,6 @@ static inline int qdisc_enqueue(struct sk_buff *skb, struct Qdisc *sch,
 				struct sk_buff **to_free)
 {
 	return sch->enqueue(skb, sch, to_free);
-}
-
-static inline void _bstats_update(struct gnet_stats_basic_sync *bstats,
-				  __u64 bytes, __u64 packets)
-{
-	u64_stats_update_begin(&bstats->syncp);
-	u64_stats_add(&bstats->bytes, bytes);
-	u64_stats_add(&bstats->packets, packets);
-	u64_stats_update_end(&bstats->syncp);
-}
-
-static inline void _bstats_set(struct gnet_stats_basic_sync *bstats,
-			       u64 bytes, u64 packets)
-{
-	u64_stats_update_begin(&bstats->syncp);
-	u64_stats_set(&bstats->bytes, bytes);
-	u64_stats_set(&bstats->packets, packets);
-	u64_stats_update_end(&bstats->syncp);
-}
-
-static inline void bstats_update(struct gnet_stats_basic_sync *bstats,
-				 const struct sk_buff *skb)
-{
-	_bstats_update(bstats, qdisc_pkt_len(skb), qdisc_pkt_segs(skb));
 }
 
 static inline void qdisc_bstats_cpu_update(struct Qdisc *sch,
@@ -1063,21 +1367,6 @@ static inline void __qdisc_qstats_drop(struct Qdisc *sch, int count)
 	WRITE_ONCE(sch->qstats.drops, sch->qstats.drops + count);
 }
 
-static inline void qstats_drop_inc(struct gnet_stats_queue *qstats)
-{
-	WRITE_ONCE(qstats->drops, qstats->drops + 1);
-}
-
-static inline void qstats_cpu_drop_inc(struct gnet_stats_queue __percpu *qstats)
-{
-	this_cpu_inc(qstats->drops);
-}
-
-static inline void qstats_cpu_overlimit_inc(struct gnet_stats_queue __percpu *qstats)
-{
-	this_cpu_inc(qstats->overlimits);
-}
-
 static inline void qdisc_qstats_drop(struct Qdisc *sch)
 {
 	qstats_drop_inc(&sch->qstats);
@@ -1119,55 +1408,11 @@ static inline void qdisc_purge_queue(struct Qdisc *sch)
 	qdisc_tree_reduce_backlog(sch, qlen, backlog);
 }
 
-static inline void __qdisc_enqueue_tail(struct sk_buff *skb,
-					struct qdisc_skb_head *qh)
-{
-	struct sk_buff *__safec_nullable last = qh->tail;
-
-	if (last) {
-		__unsafe {
-			skb->next = NULL;
-			last->next = skb;
-		}
-		qh->tail = skb;
-	} else {
-		qh->tail = skb;
-		qh->head = skb;
-	}
-	WRITE_ONCE(qh->qlen, qh->qlen + 1);
-}
-
 static inline int qdisc_enqueue_tail(struct sk_buff *skb, struct Qdisc *sch)
 {
 	__qdisc_enqueue_tail(skb, &sch->q);
 	qdisc_qstats_backlog_inc(sch, skb);
 	return NET_XMIT_SUCCESS;
-}
-
-static inline void __qdisc_enqueue_head(struct sk_buff *skb,
-					struct qdisc_skb_head *qh)
-{
-	__unsafe { skb->next = qh->head; }
-
-	if (!qh->head)
-		qh->tail = skb;
-	qh->head = skb;
-	WRITE_ONCE(qh->qlen, qh->qlen + 1);
-}
-
-static inline struct sk_buff *__safec_nullable __qdisc_dequeue_head(struct qdisc_skb_head *qh)
-{
-	struct sk_buff *__safec_nullable skb = qh->head;
-
-	if (likely(skb != NULL)) {
-		__unsafe { qh->head = skb->next; }
-		WRITE_ONCE(qh->qlen, qh->qlen - 1);
-		if (qh->head == NULL)
-			qh->tail = NULL;
-		__unsafe { skb->next = NULL; }
-	}
-
-	return skb;
 }
 
 static inline struct sk_buff *__safec_nullable qdisc_dequeue_internal(struct Qdisc *sch, bool direct)
@@ -1202,65 +1447,6 @@ static inline struct sk_buff *__safec_nullable qdisc_dequeue_head(struct Qdisc *
 	return skb;
 }
 
-struct tc_skb_cb {
-	struct qdisc_skb_cb qdisc_cb;
-	u32 drop_reason;
-
-	u16 zone; /* Only valid if qdisc_skb_cb(skb)->post_ct = true */
-	u16 mru;
-};
-
-static inline struct tc_skb_cb *tc_skb_cb(const struct sk_buff *skb)
-{
-#ifdef __SAFE_C__
-	struct tc_skb_cb *cb;
-
-	__unsafe { cb = __unsafe_forge_single(struct tc_skb_cb *, (void *)skb->cb); }
-#else
-	struct tc_skb_cb *cb = (struct tc_skb_cb *)skb->cb;
-#endif
-
-	BUILD_BUG_ON(sizeof(*cb) > sizeof_field(struct sk_buff, cb));
-	return cb;
-}
-
-/* TC classifier accessors - use enum skb_drop_reason */
-static inline enum skb_drop_reason
-tcf_get_drop_reason(const struct sk_buff *skb)
-{
-	return (enum skb_drop_reason)tc_skb_cb(skb)->drop_reason;
-}
-
-static inline void tcf_set_drop_reason(const struct sk_buff *skb,
-				       enum skb_drop_reason reason)
-{
-	tc_skb_cb(skb)->drop_reason = (enum qdisc_drop_reason)reason;
-}
-
-/* Qdisc accessors - use enum qdisc_drop_reason */
-static inline enum qdisc_drop_reason
-tcf_get_qdisc_drop_reason(const struct sk_buff *skb)
-{
-	return tc_skb_cb(skb)->drop_reason;
-}
-
-static inline void tcf_set_qdisc_drop_reason(const struct sk_buff *skb,
-					     enum qdisc_drop_reason reason)
-{
-	tc_skb_cb(skb)->drop_reason = reason;
-}
-
-void __tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
-			  struct netdev_queue *txq, struct net_device *dev);
-
-static inline void tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
-				      struct netdev_queue *txq,
-				      struct net_device *dev)
-{
-	if (unlikely(skb))
-		__tcf_kfree_skb_list(skb, q, txq, dev);
-}
-
 static inline void qdisc_dequeue_drop(struct Qdisc *q, struct sk_buff *skb,
 				      enum qdisc_drop_reason reason)
 {
@@ -1282,9 +1468,6 @@ static inline void qdisc_dequeue_drop(struct Qdisc *q, struct sk_buff *skb,
 	rcu_read_unlock();
 }
 
-/* Instead of calling kfree_skb() while root qdisc lock is held,
- * queue the skb for future freeing at end of __dev_xmit_skb()
- */
 static inline void __qdisc_drop(struct sk_buff *skb, struct sk_buff **to_free)
 {
 	__unsafe { skb->next = *to_free; }
@@ -1327,7 +1510,6 @@ static inline struct sk_buff *__safec_nullable qdisc_peek_head(struct Qdisc *sch
 	return qh->head;
 }
 
-/* generic pseudo peek method for non-work-conserving qdisc */
 static inline struct sk_buff *__safec_nullable qdisc_peek_dequeued(struct Qdisc *sch)
 {
 	struct sk_buff *__safec_nullable skb = skb_peek(&sch->gso_skb);
@@ -1373,7 +1555,6 @@ static inline void qdisc_update_stats_at_enqueue(struct Qdisc *sch,
 	}
 }
 
-/* use instead of qdisc->dequeue() for all qdiscs queried with ->peek() */
 static inline struct sk_buff *__safec_nullable qdisc_dequeue_peeked(struct Qdisc *sch)
 {
 	struct sk_buff *__safec_nullable skb = skb_peek(&sch->gso_skb);
@@ -1394,22 +1575,6 @@ static inline struct sk_buff *__safec_nullable qdisc_dequeue_peeked(struct Qdisc
 	}
 
 	return skb;
-}
-
-static inline void __qdisc_reset_queue(struct qdisc_skb_head *qh)
-{
-	/*
-	 * We do not know the backlog in bytes of this list, it
-	 * is up to the caller to correct it
-	 */
-	ASSERT_RTNL();
-	if (qh->qlen) {
-		rtnl_kfree_skbs(qh->head, qh->tail);
-
-		qh->head = NULL;
-		qh->tail = NULL;
-		WRITE_ONCE(qh->qlen, 0);
-	}
 }
 
 static inline void qdisc_reset_queue(struct Qdisc *sch)
@@ -1473,108 +1638,20 @@ static inline int qdisc_drop_all(struct sk_buff *skb, struct Qdisc *sch,
 	return NET_XMIT_DROP;
 }
 
-struct psched_ratecfg {
-	u64	rate_bytes_ps; /* bytes per second */
-	u32	mult;
-	u16	overhead;
-	u16	mpu;
-	u8	linklayer;
-	u8	shift;
-};
-
-static inline u64 psched_l2t_ns(const struct psched_ratecfg *r,
-				unsigned int len)
-{
-	len += r->overhead;
-
-	if (len < r->mpu)
-		len = r->mpu;
-
-	if (unlikely(r->linklayer == TC_LINKLAYER_ATM))
-		return ((u64)(DIV_ROUND_UP(len,48)*53) * r->mult) >> r->shift;
-
-	return ((u64)len * r->mult) >> r->shift;
-}
-
-void psched_ratecfg_precompute(struct psched_ratecfg *r,
-			       const struct tc_ratespec *conf,
-			       u64 rate64);
-
-static inline void psched_ratecfg_getrate(struct tc_ratespec *res,
-					  const struct psched_ratecfg *r)
-{
-	memset(res, 0, sizeof(*res));
-
-	/* legacy struct tc_ratespec has a 32bit @rate field
-	 * Qdisc using 64bit rate should add new attributes
-	 * in order to maintain compatibility.
-	 */
-	res->rate = min_t(u64, r->rate_bytes_ps, ~0U);
-
-	res->overhead = r->overhead;
-	res->mpu = r->mpu;
-	res->linklayer = (r->linklayer & TC_LINKLAYER_MASK);
-}
-
-struct psched_pktrate {
-	u64	rate_pkts_ps; /* packets per second */
-	u32	mult;
-	u8	shift;
-};
-
-static inline u64 psched_pkt2t_ns(const struct psched_pktrate *r,
-				  unsigned int pkt_num)
-{
-	return ((u64)pkt_num * r->mult) >> r->shift;
-}
-
-void psched_ppscfg_precompute(struct psched_pktrate *r, u64 pktrate64);
-
-/* Mini Qdisc serves for specific needs of ingress/clsact Qdisc.
- * The fast path only needs to access filter list and to update stats
- */
-struct mini_Qdisc {
-	struct tcf_proto *filter_list;
-	struct tcf_block *block;
-	struct gnet_stats_basic_sync __percpu *cpu_bstats;
-	struct gnet_stats_queue	__percpu *cpu_qstats;
-	unsigned long rcu_state;
-};
-
-static inline void mini_qdisc_bstats_cpu_update(struct mini_Qdisc *miniq,
-						const struct sk_buff *skb)
-{
-	bstats_update(this_cpu_ptr(miniq->cpu_bstats), skb);
-}
-
-static inline void mini_qdisc_qstats_cpu_drop(struct mini_Qdisc *miniq)
-{
-	this_cpu_inc(miniq->cpu_qstats->drops);
-}
-
 struct mini_Qdisc_pair {
 	struct mini_Qdisc miniq1;
 	struct mini_Qdisc miniq2;
 	struct mini_Qdisc __rcu **p_miniq;
 };
 
-void mini_qdisc_pair_swap(struct mini_Qdisc_pair *miniqp,
-			  struct tcf_proto *tp_head);
 void mini_qdisc_pair_init(struct mini_Qdisc_pair *miniqp, struct Qdisc *qdisc,
 			  struct mini_Qdisc __rcu **p_miniq);
-void mini_qdisc_pair_block_init(struct mini_Qdisc_pair *miniqp,
-				struct tcf_block *block);
 
 static inline bool mini_qdisc_pair_inited(struct mini_Qdisc_pair *miniqp)
 {
 	return !!miniqp->p_miniq;
 }
 
-void mq_change_real_num_tx(struct Qdisc *sch, unsigned int new_real_tx);
-
-int sch_frag_xmit_hook(struct sk_buff *skb, int (*xmit)(struct sk_buff *skb));
-
-/* Make sure qdisc is no longer in SCHED state. */
 static inline void qdisc_synchronize(const struct Qdisc *q)
 {
 	while (test_bit(__QDISC_STATE_SCHED, &q->state))

@@ -25,7 +25,7 @@ struct mii_if_info {
 	unsigned int force_media : 1;	/* is autoneg. disabled? */
 	unsigned int supports_gmii : 1; /* are GMII registers supported? */
 
-	struct net_device *dev;
+	struct net_device *_Unchecked __safec_nullable dev;
 	int (*mdio_read) (struct net_device *dev, int phy_id, int location);
 	void (*mdio_write) (struct net_device *dev, int phy_id, int location, int val);
 };
@@ -48,12 +48,9 @@ extern int generic_mii_ioctl(struct mii_if_info *mii_if,
 			     unsigned int *duplex_changed);
 
 
-static inline struct mii_ioctl_data *if_mii(struct ifreq *rq)
+__unsafe static inline struct mii_ioctl_data *if_mii(struct ifreq *rq)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct mii_ioctl_data *,
-					     &rq->ifr_ifru);
-	}
+	return __unsafe_forge_single(struct mii_ioctl_data *, &rq->ifr_ifru);
 }
 
 /**

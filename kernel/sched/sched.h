@@ -10,6 +10,7 @@
 #include <linux/sched/autogroup.h>
 #include <linux/sched/cpufreq.h>
 #include <linux/sched/deadline.h>
+#include <linux/sched/isolation.h>
 #include <linux/sched.h>
 #include <linux/sched/loadavg.h>
 #include <linux/sched/mm.h>
@@ -99,19 +100,19 @@ struct cpuidle_state;
 #define TASK_ON_RQ_QUEUED	1
 #define TASK_ON_RQ_MIGRATING	2
 
-extern __read_mostly int scheduler_running;
+__unsafe extern __read_mostly int scheduler_running;
 
-extern unsigned long calc_load_update;
-extern atomic_long_t calc_load_tasks;
+__unsafe extern unsigned long calc_load_update;
+__unsafe extern atomic_long_t calc_load_tasks;
 
 extern void calc_global_load_tick(struct rq *this_rq);
 extern long calc_load_fold_active(struct rq *this_rq, long adjust);
 
 extern void call_trace_sched_update_nr_running(struct rq *rq, int count);
 
-extern int sysctl_sched_rt_period;
-extern int sysctl_sched_rt_runtime;
-extern int sched_rr_timeslice;
+__unsafe extern int sysctl_sched_rt_period;
+__unsafe extern int sysctl_sched_rt_runtime;
+__unsafe extern int sched_rr_timeslice;
 
 /*
  * Asymmetric CPU capacity bits
@@ -123,17 +124,12 @@ struct asym_cap_data {
 	unsigned long cpus[];
 };
 
-extern struct list_head asym_cap_list;
+__unsafe extern struct list_head asym_cap_list;
 
 #ifdef __SAFE_C__
-static inline struct cpumask *cpu_capacity_span(struct asym_cap_data *asym_data)
+__unsafe static inline struct cpumask *cpu_capacity_span(struct asym_cap_data *asym_data)
 {
-	struct cpumask *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct cpumask *, asym_data->cpus);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct cpumask *, asym_data->cpus);
 }
 #else
 #define cpu_capacity_span(asym_data) to_cpumask((asym_data)->cpus)
@@ -692,7 +688,7 @@ do {									\
 # define u64_u32_store(var, val)	u64_u32_store_copy(var, var##_copy, val)
 
 struct balance_callback {
-	struct balance_callback *__safec_nullable next;
+	struct balance_callback *_Unchecked __safec_nullable next;
 	void (*func)(struct rq *rq);
 };
 
@@ -720,13 +716,13 @@ struct cfs_rq {
 	 * 'curr' points to the currently running entity on this cfs_rq.
 	 * It is set to NULL otherwise (i.e when none are currently running).
 	 */
-	struct sched_entity	*__safec_nullable curr;
-	struct sched_entity	*__safec_nullable next;
+	struct sched_entity	*_Unchecked __safec_nullable curr;
+	struct sched_entity	*_Unchecked __safec_nullable next;
 
 	/*
 	 * CFS load tracking
 	 */
-	struct sched_entity	*__safec_nullable h_curr;
+	struct sched_entity	*_Unchecked __safec_nullable h_curr;
 	struct sched_avg	avg;
 #ifndef CONFIG_64BIT
 	u64			last_update_time_copy;
@@ -954,7 +950,7 @@ struct dl_rq {
 
 	bool			overloaded;
 
-	struct sched_dl_entity	*__safec_nullable curr;
+	struct sched_dl_entity	*_Unchecked __safec_nullable curr;
 	/*
 	 * Tasks on this rq that can be pushed away. They are kept in
 	 * an rb-tree, ordered by tasks' deadlines, with caching
@@ -1041,15 +1037,14 @@ static inline long se_weight(struct sched_entity *se)
 	return scale_load_down(se->load.weight);
 }
 
-
 static inline bool sched_asym_prefer(int a, int b)
 {
 	return arch_asym_cpu_priority(a) > arch_asym_cpu_priority(b);
 }
 
 struct perf_domain {
-	struct em_perf_domain *em_pd;
-	struct perf_domain *next;
+	struct em_perf_domain *_Unchecked em_pd;
+	struct perf_domain *_Unchecked __safec_nullable next;
 	struct rcu_head rcu;
 };
 
@@ -1120,7 +1115,7 @@ struct root_domain {
 	 * NULL-terminated list of performance domains intersecting with the
 	 * CPUs of the rd. Protected by RCU.
 	 */
-	struct perf_domain __rcu *pd;
+	struct perf_domain __rcu *_Unchecked __safec_nullable pd;
 };
 
 extern void init_defrootdomain(void);
@@ -1199,268 +1194,9 @@ DECLARE_STATIC_KEY_FALSE(sched_uclamp_used);
  * (such as the load balancing or the thread migration code), lock
  * acquire operations must be ordered by ascending &runqueue.
  */
-struct rq {
-	/*
-	 * The following members are loaded together, without holding the
-	 * rq->lock, in an extremely hot loop in update_sg_lb_stats()
-	 * (called from pick_next_task()). To reduce cache pollution from
-	 * this operation, they are placed together on this dedicated cache
-	 * line. Even though some of them are frequently modified, they are
-	 * loaded much more frequently than they are stored.
-	 */
-	unsigned int		nr_running;
-#ifdef CONFIG_NUMA_BALANCING
-	unsigned int		nr_numa_running;
-	unsigned int		nr_preferred_running;
-#endif
-	unsigned int		ttwu_pending;
-	unsigned long		cpu_capacity;
-#ifdef CONFIG_SCHED_PROXY_EXEC
-	struct task_struct __rcu	*donor;  /* Scheduling context */
-	struct task_struct __rcu	*curr;   /* Execution context */
-#else
-	union {
-		struct task_struct __rcu *donor; /* Scheduler context */
-		struct task_struct __rcu *curr;  /* Execution context */
-	};
-#endif
-	struct task_struct	*idle;
-	/* padding left here deliberately */
-
-	/*
-	 * The next cacheline holds the (hot) runqueue lock, as well as
-	 * some other less performance-critical fields.
-	 */
-	u64			nr_switches	____cacheline_aligned;
-
-	/* runqueue lock: */
-	raw_spinlock_t		__lock;
-
-#ifdef CONFIG_NO_HZ_COMMON
-	unsigned int		nohz_tick_stopped;
-	atomic_t		nohz_flags;
-	unsigned int		has_blocked_load;
-	unsigned long		last_blocked_load_update_tick;
-	call_single_data_t	nohz_csd;
-#endif /* CONFIG_NO_HZ_COMMON */
-
-#ifdef CONFIG_UCLAMP_TASK
-	/* Utilization clamp values based on CPU's RUNNABLE tasks */
-	struct uclamp_rq	uclamp[UCLAMP_CNT] ____cacheline_aligned;
-	unsigned int		uclamp_flags;
-#define UCLAMP_FLAG_IDLE 0x01
-#endif
-
-	struct cfs_rq		cfs;
-	struct rt_rq		rt;
-	struct dl_rq		dl;
-#ifdef CONFIG_SCHED_CLASS_EXT
-	struct scx_rq		scx;
-	struct sched_dl_entity	ext_server;
-#endif
-#ifdef CONFIG_SCHED_CACHE
-	raw_spinlock_t		cpu_epoch_lock ____cacheline_aligned;
-	u64			cpu_runtime;
-	unsigned long		cpu_epoch;
-	unsigned long		cpu_epoch_next;
-#endif
-
-	struct sched_dl_entity	fair_server;
-
-#ifdef CONFIG_FAIR_GROUP_SCHED
-	/* list of leaf cfs_rq on this CPU: */
-	struct list_head	leaf_cfs_rq_list;
-	struct list_head	*tmp_alone_branch;
-#endif /* CONFIG_FAIR_GROUP_SCHED */
-
-#ifdef CONFIG_NUMA_BALANCING
-	unsigned int		numa_migrate_on;
-#endif
-
-#ifdef CONFIG_SCHED_CACHE
-	unsigned int		nr_pref_llc_running;
-	unsigned int		nr_llc_running;
-#endif
-
-	/*
-	 * This is part of a global counter where only the total sum
-	 * over all CPUs matters. A task can increase this counter on
-	 * one CPU and if it got migrated afterwards it may decrease
-	 * it on another CPU. Always updated under the runqueue lock:
-	 */
-	unsigned long		nr_uninterruptible;
-
-	struct sched_dl_entity	*__safec_nullable dl_server;
-	struct task_struct	*__safec_nullable stop;
-	const struct sched_class *next_class;
-	unsigned long		next_balance;
-	struct mm_struct	*__safec_nullable prev_mm;
-
-	/*
-	 * The following fields of clock data are frequently referenced
-	 * and updated together, and should go on their own cache line.
-	 */
-	u64			clock_task ____cacheline_aligned;
-	u64			clock_pelt;
-	u64			clock;
-	unsigned long		lost_idle_time;
-	unsigned int		clock_update_flags;
-	u64			clock_pelt_idle;
-	u64			clock_idle;
-
-#ifndef CONFIG_64BIT
-	u64			clock_pelt_idle_copy;
-	u64			clock_idle_copy;
-#endif
-
-	u64 last_seen_need_resched_ns;
-	int ticks_without_resched;
-
-#ifdef CONFIG_MEMBARRIER
-	int membarrier_state;
-#endif
-
-	struct root_domain		*__safec_nullable rd;
-	struct sched_domain __rcu	*__safec_nullable sd;
-
-	struct balance_callback *__safec_nullable balance_callback;
-
-	unsigned char		nohz_idle_balance;
-	unsigned char		idle_balance;
-
-	unsigned long		misfit_task_load;
-
-	/* For active balancing */
-	int			active_balance;
-	int			push_cpu;
-	struct cpu_stop_work	active_balance_work;
-
-	/* CPU of this runqueue: */
-	int			cpu;
-	int			online;
-
-	struct list_head cfs_tasks;
-
-	struct sched_avg	avg_rt;
-	struct sched_avg	avg_dl;
-#ifdef CONFIG_HAVE_SCHED_AVG_IRQ
-	struct sched_avg	avg_irq;
-#endif
-#ifdef CONFIG_SCHED_HW_PRESSURE
-	struct sched_avg	avg_hw;
-#endif
-	u64			idle_stamp;
-	u64			avg_idle;
-
-	/* This is used to determine avg_idle's max value */
-	u64			max_idle_balance_cost;
-
-#ifdef CONFIG_HOTPLUG_CPU
-	struct rcuwait		hotplug_wait;
-#endif
-
-#ifdef CONFIG_IRQ_TIME_ACCOUNTING
-	u64			prev_irq_time;
-	u64			psi_irq_time;
-#endif
-#ifdef CONFIG_PARAVIRT
-	u64			prev_steal_time;
-#endif
-#ifdef CONFIG_PARAVIRT_TIME_ACCOUNTING
-	u64			prev_steal_time_rq;
-#endif
-#ifdef CONFIG_PREFERRED_CPU
-	bool			npc_push_work_pending;
-#endif
-
-	/* calc_load related fields */
-	unsigned long		calc_load_update;
-	long			calc_load_active;
-
-#ifdef CONFIG_SCHED_HRTICK
-	call_single_data_t	hrtick_csd;
-	struct hrtimer		hrtick_timer;
-	ktime_t			hrtick_time;
-	ktime_t			hrtick_delay;
-	unsigned int		hrtick_sched;
-#endif
-
-#ifdef CONFIG_SCHEDSTATS
-	/* latency stats */
-	struct sched_info	rq_sched_info;
-	unsigned long long	rq_cpu_time;
-
-	/* sys_sched_yield() stats */
-	unsigned int		yld_count;
-
-	/* schedule() stats */
-	unsigned int		sched_count;
-	unsigned int		sched_goidle;
-
-	/* try_to_wake_up() stats */
-	unsigned int		ttwu_count;
-	unsigned int		ttwu_local;
-#endif
-
-#ifdef CONFIG_CPU_IDLE
-	/* Must be inspected within a RCU lock section */
-	struct cpuidle_state	*__safec_nullable idle_state;
-#endif
-
-	unsigned int		nr_pinned;
-	unsigned int		push_busy;
-	struct cpu_stop_work	push_work;
-
-#ifdef CONFIG_SCHED_CORE
-	/* per rq */
-	struct rq		*core;
-	struct task_struct	*core_pick;
-	struct sched_dl_entity	*core_dl_server;
-	unsigned int		core_enabled;
-	struct rb_root		core_tree;
-
-	/* shared state -- careful with sched_core_cpu_deactivate() */
-	unsigned int		core_task_seq;
-	unsigned int		core_pick_seq;
-	unsigned long		core_cookie;
-	unsigned int		core_forceidle_count;
-	unsigned int		core_forceidle_seq;
-	unsigned int		core_forceidle_occupation;
-	u64			core_forceidle_start;
-	unsigned int		core_pick_in_flight;
-#endif /* CONFIG_SCHED_CORE */
-
-	/* Scratch cpumask to be temporarily used under rq_lock */
-	cpumask_var_t		scratch_mask;
-
-#ifdef CONFIG_CFS_BANDWIDTH
-	call_single_data_t	cfsb_csd;
-	struct list_head	cfsb_csd_list;
-#endif
-
-	atomic_t		nr_iowait;
-} __no_randomize_layout;
-
-#ifdef CONFIG_FAIR_GROUP_SCHED
-
-/* CPU runqueue to which this cfs_rq is attached */
-static inline struct rq *rq_of(struct cfs_rq *cfs_rq)
-{
-	return cfs_rq->rq;
-}
-
-#else /* !CONFIG_FAIR_GROUP_SCHED: */
-
-static inline struct rq *rq_of(struct cfs_rq *cfs_rq)
-{
-	return container_of(cfs_rq, struct rq, cfs);
-}
-#endif /* !CONFIG_FAIR_GROUP_SCHED */
-
-static inline int cpu_of(struct rq *rq)
-{
-	return rq->cpu;
-}
+struct rq;
+struct rq_flags;
+struct sched_change_ctx;
 
 #define MDF_PUSH		0x01
 
@@ -1469,257 +1205,12 @@ static inline bool is_migration_disabled(struct task_struct *p)
 	return p->migration_disabled;
 }
 
-DECLARE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 DECLARE_PER_CPU(struct rnd_state, sched_rnd_state);
 
-static inline u32 sched_rng(void)
+__unsafe static inline u32 sched_rng(void)
 {
 	return prandom_u32_state(this_cpu_ptr(&sched_rnd_state));
 }
-
-static __always_inline struct rq *__this_rq(void)
-{
-	return this_cpu_ptr(&runqueues);
-}
-
-#define cpu_rq(cpu)		(&per_cpu(runqueues, (cpu)))
-#define this_rq()		__this_rq()
-#define task_rq(p)		cpu_rq(task_cpu(p))
-#define cpu_curr(cpu)		(cpu_rq(cpu)->curr)
-#define raw_rq()		raw_cpu_ptr(&runqueues)
-
-static inline bool idle_rq(struct rq *rq)
-{
-	return rq->curr == rq->idle && !rq->nr_running && !rq->ttwu_pending;
-}
-
-/**
- * available_idle_cpu - is a given CPU idle for enqueuing work.
- * @cpu: the CPU in question.
- *
- * Return: 1 if the CPU is currently idle. 0 otherwise.
- */
-static inline bool available_idle_cpu(int cpu)
-{
-	if (!idle_rq(cpu_rq(cpu)))
-		return 0;
-
-	if (vcpu_is_preempted(cpu))
-		return 0;
-
-	return 1;
-}
-
-#ifdef CONFIG_SCHED_PROXY_EXEC
-static inline void rq_set_donor(struct rq *rq, struct task_struct *t)
-{
-	rcu_assign_pointer(rq->donor, t);
-}
-#else
-static inline void rq_set_donor(struct rq *rq, struct task_struct *t)
-{
-	/* Do nothing */
-}
-#endif
-
-#ifdef CONFIG_SCHED_CORE
-static inline struct cpumask *sched_group_span(struct sched_group *sg);
-
-DECLARE_STATIC_KEY_FALSE(__sched_core_enabled);
-
-static inline bool sched_core_enabled(struct rq *rq)
-{
-	return static_branch_unlikely(&__sched_core_enabled) && rq->core_enabled;
-}
-
-static inline bool sched_core_disabled(void)
-{
-	return !static_branch_unlikely(&__sched_core_enabled);
-}
-
-/*
- * True while core scheduling keeps @rq idle because a SMT sibling runs a task
- * with an incompatible cookie, even though @rq has runnable tasks of its own.
- */
-static inline bool forced_idle_rq(struct rq *rq)
-{
-	return sched_core_enabled(rq) && rq->core->core_forceidle_count &&
-	       rq->nr_running;
-}
-
-/*
- * Be careful with this function; not for general use. The return value isn't
- * stable unless you actually hold a relevant rq->__lock.
- */
-static inline raw_spinlock_t *rq_lockp(struct rq *rq)
-{
-	if (sched_core_enabled(rq))
-		return &rq->core->__lock;
-
-	return &rq->__lock;
-}
-
-static inline raw_spinlock_t *__rq_lockp(struct rq *rq)
-	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
-{
-	if (rq->core_enabled)
-		return &rq->core->__lock;
-
-	return &rq->__lock;
-}
-
-/*
- * A CPU coming online is set in cpu_smt_mask() before
- * sched_core_cpu_starting() links its rq->core to the core leader.
- * Until then it does not share the core-wide lock, so it must not be
- * touched as part of the core.
- */
-static inline bool sched_core_sibling(struct rq *rq, struct rq *rq_i)
-{
-	return rq_i->core == rq->core;
-}
-
-#define for_each_core_cpu(i, rq) \
-	for_each_cpu(i, cpu_smt_mask(rq->cpu)) \
-		if (sched_core_sibling(rq, cpu_rq(i)))
-
-#define for_each_core_cpu_wrap(i, rq) \
-	for_each_cpu_wrap(i, cpu_smt_mask(rq->cpu), rq->cpu) \
-		if (sched_core_sibling(rq, cpu_rq(i)))
-
-extern bool
-cfs_prio_less(const struct task_struct *a, const struct task_struct *b, bool fi);
-
-extern void task_vruntime_update(struct rq *rq, struct task_struct *p, bool in_fi);
-
-/*
- * Helpers to check if the CPU's core cookie matches with the task's cookie
- * when core scheduling is enabled.
- * A special case is that the task's cookie always matches with CPU's core
- * cookie if the CPU is in an idle core.
- */
-static inline bool sched_cpu_cookie_match(struct rq *rq, struct task_struct *p)
-{
-	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
-	if (!sched_core_enabled(rq))
-		return true;
-
-	return rq->core->core_cookie == p->core_cookie;
-}
-
-static inline bool sched_core_cookie_match(struct rq *rq, struct task_struct *p)
-{
-	bool idle_core = true;
-	int cpu;
-
-	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
-	if (!sched_core_enabled(rq))
-		return true;
-
-	if (rq->core->core_cookie == p->core_cookie)
-		return true;
-
-	for_each_cpu(cpu, cpu_smt_mask(cpu_of(rq))) {
-		if (!available_idle_cpu(cpu)) {
-			idle_core = false;
-			break;
-		}
-	}
-
-	/*
-	 * A CPU in an idle core is always the best choice for tasks with
-	 * cookies.
-	 */
-	return idle_core;
-}
-
-static inline bool sched_group_cookie_match(struct rq *rq,
-					    struct task_struct *p,
-					    struct sched_group *group)
-{
-	int cpu;
-
-	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
-	if (!sched_core_enabled(rq))
-		return true;
-
-	for_each_cpu_and(cpu, sched_group_span(group), p->cpus_ptr) {
-		if (sched_core_cookie_match(cpu_rq(cpu), p))
-			return true;
-	}
-	return false;
-}
-
-static inline bool sched_core_enqueued(struct task_struct *p)
-{
-	return !RB_EMPTY_NODE(&p->core_node);
-}
-
-extern void sched_core_enqueue(struct rq *rq, struct task_struct *p);
-extern void sched_core_dequeue(struct rq *rq, struct task_struct *p, int flags);
-
-extern void sched_core_get(void);
-extern void sched_core_put(void);
-
-static inline bool task_has_sched_core(struct task_struct *p)
-{
-	if (sched_core_disabled())
-		return false;
-
-	return !!p->core_cookie;
-}
-
-#else /* !CONFIG_SCHED_CORE: */
-
-static inline bool sched_core_enabled(struct rq *rq)
-{
-	return false;
-}
-
-static inline bool sched_core_disabled(void)
-{
-	return true;
-}
-
-static inline bool forced_idle_rq(struct rq *rq)
-{
-	return false;
-}
-
-static inline raw_spinlock_t *rq_lockp(struct rq *rq)
-{
-	return &rq->__lock;
-}
-
-static inline raw_spinlock_t *__rq_lockp(struct rq *rq)
-	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
-{
-	return &rq->__lock;
-}
-
-static inline bool sched_cpu_cookie_match(struct rq *rq, struct task_struct *p)
-{
-	return true;
-}
-
-static inline bool sched_core_cookie_match(struct rq *rq, struct task_struct *p)
-{
-	return true;
-}
-
-static inline bool sched_group_cookie_match(struct rq *rq,
-					    struct task_struct *p,
-					    struct sched_group *group)
-{
-	return true;
-}
-
-static inline bool task_has_sched_core(struct task_struct *p)
-{
-	return false;
-}
-
-#endif /* !CONFIG_SCHED_CORE */
 
 #ifdef CONFIG_RT_GROUP_SCHED
 # ifdef CONFIG_RT_GROUP_SCHED_DEFAULT_DISABLED
@@ -1739,236 +1230,7 @@ static inline bool rt_group_sched_enabled(void)
 # define rt_group_sched_enabled()	false
 #endif /* !CONFIG_RT_GROUP_SCHED */
 
-static inline void lockdep_assert_rq_held(struct rq *rq)
-	__assumes_ctx_lock(__rq_lockp(rq))
-{
-	lockdep_assert_held(__rq_lockp(rq));
-}
-
-extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
-	__acquires(__rq_lockp(rq));
-
-extern bool raw_spin_rq_trylock(struct rq *rq)
-	__cond_acquires(true, __rq_lockp(rq));
-
-static inline void raw_spin_rq_lock(struct rq *rq)
-	__acquires(__rq_lockp(rq))
-{
-	raw_spin_rq_lock_nested(rq, 0);
-}
-
-static inline void raw_spin_rq_unlock(struct rq *rq)
-	__releases(__rq_lockp(rq))
-{
-	raw_spin_unlock(rq_lockp(rq));
-}
-
-static inline void raw_spin_rq_lock_irq(struct rq *rq)
-	__acquires(__rq_lockp(rq))
-{
-	local_irq_disable();
-	raw_spin_rq_lock(rq);
-}
-
-static inline void raw_spin_rq_unlock_irq(struct rq *rq)
-	__releases(__rq_lockp(rq))
-{
-	raw_spin_rq_unlock(rq);
-	local_irq_enable();
-}
-
-static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
-	__acquires(__rq_lockp(rq))
-{
-	unsigned long flags;
-
-	local_irq_save(flags);
-	raw_spin_rq_lock(rq);
-
-	return flags;
-}
-
-static inline void raw_spin_rq_unlock_irqrestore(struct rq *rq, unsigned long flags)
-	__releases(__rq_lockp(rq))
-{
-	raw_spin_rq_unlock(rq);
-	local_irq_restore(flags);
-}
-
-#define raw_spin_rq_lock_irqsave(rq, flags)	\
-do {						\
-	flags = _raw_spin_rq_lock_irqsave(rq);	\
-} while (0)
-
-extern void __update_idle_core(struct rq *rq);
-
-static inline void update_idle_core(struct rq *rq)
-{
-	if (sched_smt_active())
-		__update_idle_core(rq);
-}
-
-#ifdef CONFIG_FAIR_GROUP_SCHED
-static inline struct task_struct *task_of(struct sched_entity *se)
-{
-	WARN_ON_ONCE(!entity_is_task(se));
-	return container_of(se, struct task_struct, se);
-}
-
-static inline struct cfs_rq *task_cfs_rq(struct task_struct *p)
-{
-	return p->se.cfs_rq;
-}
-
-/* runqueue on which this entity is (to be) queued */
-static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
-{
-	return se->cfs_rq;
-}
-
-/* runqueue "owned" by this group */
-static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
-{
-	return grp->my_q;
-}
-
-#else /* !CONFIG_FAIR_GROUP_SCHED: */
-
-#define task_of(_se)		container_of(_se, struct task_struct, se)
-
-static inline struct cfs_rq *task_cfs_rq(const struct task_struct *p)
-{
-	return &task_rq(p)->cfs;
-}
-
-static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
-{
-	const struct task_struct *p = task_of(se);
-	struct rq *rq = task_rq(p);
-
-	return &rq->cfs;
-}
-
-/* runqueue "owned" by this group */
-#ifdef __SAFE_C__
-static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
-{
-	return (struct cfs_rq *__safec_nullable)0;
-}
-#else
-static inline struct cfs_rq *group_cfs_rq(struct sched_entity *grp)
-{
-	return NULL;
-}
-#endif
-
-#endif /* !CONFIG_FAIR_GROUP_SCHED */
-
-extern void update_rq_avg_idle(struct rq *rq);
-extern void update_rq_clock(struct rq *rq);
-
-/*
- * rq::clock_update_flags bits
- *
- * %RQCF_REQ_SKIP - will request skipping of clock update on the next
- *  call to __schedule(). This is an optimisation to avoid
- *  neighbouring rq clock updates.
- *
- * %RQCF_ACT_SKIP - is set from inside of __schedule() when skipping is
- *  in effect and calls to update_rq_clock() are being ignored.
- *
- * %RQCF_UPDATED - is a debug flag that indicates whether a call has been
- *  made to update_rq_clock() since the last time rq::lock was pinned.
- *
- * If inside of __schedule(), clock_update_flags will have been
- * shifted left (a left shift is a cheap operation for the fast path
- * to promote %RQCF_REQ_SKIP to %RQCF_ACT_SKIP), so you must use,
- *
- *	if (rq-clock_update_flags >= RQCF_UPDATED)
- *
- * to check if %RQCF_UPDATED is set. It'll never be shifted more than
- * one position though, because the next rq_unpin_lock() will shift it
- * back.
- */
-#define RQCF_REQ_SKIP		0x01
-#define RQCF_ACT_SKIP		0x02
-#define RQCF_UPDATED		0x04
-
-static inline void assert_clock_updated(struct rq *rq)
-{
-	/*
-	 * The only reason for not seeing a clock update since the
-	 * last rq_pin_lock() is if we're currently skipping updates.
-	 */
-	WARN_ON_ONCE(rq->clock_update_flags < RQCF_ACT_SKIP);
-}
-
-static inline u64 rq_clock(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	assert_clock_updated(rq);
-
-	return rq->clock;
-}
-
-static inline u64 rq_clock_task(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	assert_clock_updated(rq);
-
-	return rq->clock_task;
-}
-
-static inline void rq_clock_skip_update(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	rq->clock_update_flags |= RQCF_REQ_SKIP;
-}
-
-/*
- * See rt task throttling, which is the only time a skip
- * request is canceled.
- */
-static inline void rq_clock_cancel_skipupdate(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	rq->clock_update_flags &= ~RQCF_REQ_SKIP;
-}
-
-/*
- * During cpu offlining and rq wide unthrottling, we can trigger
- * an update_rq_clock() for several cfs and rt runqueues (Typically
- * when using list_for_each_entry_*)
- * rq_clock_start_loop_update() can be called after updating the clock
- * once and before iterating over the list to prevent multiple update.
- * After the iterative traversal, we need to call rq_clock_stop_loop_update()
- * to clear RQCF_ACT_SKIP of rq->clock_update_flags.
- */
-static inline void rq_clock_start_loop_update(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	WARN_ON_ONCE(rq->clock_update_flags & RQCF_ACT_SKIP);
-	rq->clock_update_flags |= RQCF_ACT_SKIP;
-}
-
-static inline void rq_clock_stop_loop_update(struct rq *rq)
-{
-	lockdep_assert_rq_held(rq);
-	rq->clock_update_flags &= ~RQCF_ACT_SKIP;
-}
-
-struct rq_flags {
-	unsigned long flags;
-	struct pin_cookie cookie;
-	/*
-	 * A copy of (rq::clock_update_flags & RQCF_UPDATED) for the
-	 * current pin context is stashed here in case it needs to be
-	 * restored in rq_repin_lock().
-	 */
-	unsigned int clock_update_flags;
-};
-
-extern struct balance_callback balance_push_callback;
+__unsafe extern struct balance_callback balance_push_callback;
 
 #ifdef CONFIG_SCHED_CLASS_EXT
 extern const struct sched_class ext_sched_class;
@@ -1979,199 +1241,11 @@ DECLARE_STATIC_KEY_FALSE(__scx_switched_all);	/* all fair class tasks on SCX */
 #define scx_enabled()		static_branch_unlikely(&__scx_enabled)
 #define scx_switched_all()	static_branch_unlikely(&__scx_switched_all)
 
-static inline void scx_rq_clock_update(struct rq *rq, u64 clock)
-{
-	if (!scx_enabled())
-		return;
-	WRITE_ONCE(rq->scx.clock, clock);
-	smp_store_release(&rq->scx.flags, rq->scx.flags | SCX_RQ_CLK_VALID);
-}
-
-static inline void scx_rq_clock_invalidate(struct rq *rq)
-{
-	if (!scx_enabled())
-		return;
-	WRITE_ONCE(rq->scx.flags, rq->scx.flags & ~SCX_RQ_CLK_VALID);
-}
-
 #else /* !CONFIG_SCHED_CLASS_EXT: */
 #define scx_enabled()		false
 #define scx_switched_all()	false
 
-static inline void scx_rq_clock_update(struct rq *rq, u64 clock) {}
-static inline void scx_rq_clock_invalidate(struct rq *rq) {}
 #endif /* !CONFIG_SCHED_CLASS_EXT */
-
-static inline void assert_balance_callbacks_empty(struct rq *rq)
-{
-	WARN_ON_ONCE(IS_ENABLED(CONFIG_PROVE_LOCKING) &&
-		     rq->balance_callback &&
-		     rq->balance_callback != &balance_push_callback);
-}
-
-/*
- * Lockdep annotation that avoids accidental unlocks; it's like a
- * sticky/continuous lockdep_assert_held().
- *
- * This avoids code that has access to 'struct rq *rq' (basically everything in
- * the scheduler) from accidentally unlocking the rq if they do not also have a
- * copy of the (on-stack) 'struct rq_flags rf'.
- *
- * Also see Documentation/locking/lockdep-design.rst.
- */
-static inline void rq_pin_lock(struct rq *rq, struct rq_flags *rf)
-{
-	rf->cookie = lockdep_pin_lock(__rq_lockp(rq));
-
-	rq->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
-	rf->clock_update_flags = 0;
-	assert_balance_callbacks_empty(rq);
-}
-
-static inline void rq_unpin_lock(struct rq *rq, struct rq_flags *rf)
-{
-	if (rq->clock_update_flags > RQCF_ACT_SKIP)
-		rf->clock_update_flags = RQCF_UPDATED;
-
-	scx_rq_clock_invalidate(rq);
-	lockdep_unpin_lock(__rq_lockp(rq), rf->cookie);
-}
-
-static inline void rq_repin_lock(struct rq *rq, struct rq_flags *rf)
-{
-	lockdep_repin_lock(__rq_lockp(rq), rf->cookie);
-
-	/*
-	 * Restore the value we stashed in @rf for this pin context.
-	 */
-	rq->clock_update_flags |= rf->clock_update_flags;
-}
-
-#define __task_rq_lock(...) __acquire_ret(___task_rq_lock(__VA_ARGS__), __rq_lockp(__ret))
-extern struct rq *___task_rq_lock(struct task_struct *p, struct rq_flags *rf) __acquires_ret;
-
-#define task_rq_lock(...) __acquire_ret(_task_rq_lock(__VA_ARGS__), __rq_lockp(__ret))
-extern struct rq *_task_rq_lock(struct task_struct *p, struct rq_flags *rf)
-	__acquires(&p->pi_lock) __acquires_ret;
-
-static inline void
-__task_rq_unlock(struct rq *rq, struct task_struct *p, struct rq_flags *rf)
-	__releases(__rq_lockp(rq))
-{
-	rq_unpin_lock(rq, rf);
-	raw_spin_rq_unlock(rq);
-}
-
-static inline void
-task_rq_unlock(struct rq *rq, struct task_struct *p, struct rq_flags *rf)
-	__releases(__rq_lockp(rq), &p->pi_lock)
-{
-	__task_rq_unlock(rq, p, rf);
-	raw_spin_unlock_irqrestore(&p->pi_lock, rf->flags);
-}
-
-DEFINE_LOCK_GUARD_1(task_rq_lock, struct task_struct,
-		    _T->rq = task_rq_lock(_T->lock, &_T->rf),
-		    task_rq_unlock(_T->rq, _T->lock, &_T->rf),
-		    struct rq *rq; struct rq_flags rf)
-DECLARE_LOCK_GUARD_1_ATTRS(task_rq_lock, __acquires(_T->pi_lock), __releases((*(struct task_struct **)_T)->pi_lock))
-#define class_task_rq_lock_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(task_rq_lock, _T)
-
-DEFINE_LOCK_GUARD_1(__task_rq_lock, struct task_struct,
-		    _T->rq = __task_rq_lock(_T->lock, &_T->rf),
-		    __task_rq_unlock(_T->rq, _T->lock, &_T->rf),
-		    struct rq *rq; struct rq_flags rf)
-
-static inline void rq_lock_irqsave(struct rq *rq, struct rq_flags *rf)
-	__acquires(__rq_lockp(rq))
-{
-	raw_spin_rq_lock_irqsave(rq, rf->flags);
-	rq_pin_lock(rq, rf);
-}
-
-static inline void rq_lock_irq(struct rq *rq, struct rq_flags *rf)
-	__acquires(__rq_lockp(rq))
-{
-	raw_spin_rq_lock_irq(rq);
-	rq_pin_lock(rq, rf);
-}
-
-static inline void rq_lock(struct rq *rq, struct rq_flags *rf)
-	__acquires(__rq_lockp(rq))
-{
-	raw_spin_rq_lock(rq);
-	rq_pin_lock(rq, rf);
-}
-
-static inline void rq_unlock_irqrestore(struct rq *rq, struct rq_flags *rf)
-	__releases(__rq_lockp(rq))
-{
-	rq_unpin_lock(rq, rf);
-	raw_spin_rq_unlock_irqrestore(rq, rf->flags);
-}
-
-static inline void rq_unlock_irq(struct rq *rq, struct rq_flags *rf)
-	__releases(__rq_lockp(rq))
-{
-	rq_unpin_lock(rq, rf);
-	raw_spin_rq_unlock_irq(rq);
-}
-
-static inline void rq_unlock(struct rq *rq, struct rq_flags *rf)
-	__releases(__rq_lockp(rq))
-{
-	rq_unpin_lock(rq, rf);
-	raw_spin_rq_unlock(rq);
-}
-
-DEFINE_LOCK_GUARD_1(rq_lock, struct rq,
-		    rq_lock(_T->lock, &_T->rf),
-		    rq_unlock(_T->lock, &_T->rf),
-		    struct rq_flags rf)
-
-DECLARE_LOCK_GUARD_1_ATTRS(rq_lock, __acquires(__rq_lockp(_T)),
-			   __releases(__rq_lockp(*(struct rq **)_T)));
-#define class_rq_lock_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock, _T)
-
-DEFINE_LOCK_GUARD_1(rq_lock_irq, struct rq,
-		    rq_lock_irq(_T->lock, &_T->rf),
-		    rq_unlock_irq(_T->lock, &_T->rf),
-		    struct rq_flags rf)
-
-DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irq, __acquires(__rq_lockp(_T)),
-			   __releases(__rq_lockp(*(struct rq **)_T)));
-#define class_rq_lock_irq_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock_irq, _T)
-
-DEFINE_LOCK_GUARD_1(rq_lock_irqsave, struct rq,
-		    rq_lock_irqsave(_T->lock, &_T->rf),
-		    rq_unlock_irqrestore(_T->lock, &_T->rf),
-		    struct rq_flags rf)
-
-DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irqsave, __acquires(__rq_lockp(_T)),
-			   __releases(__rq_lockp(*(struct rq **)_T)));
-#define class_rq_lock_irqsave_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock_irqsave, _T)
-
-DEFINE_LOCK_GUARD_1(raw_spin_rq_lock_irqsave, struct rq,
-		    raw_spin_rq_lock_irqsave(_T->lock, _T->flags),
-		    raw_spin_rq_unlock_irqrestore(_T->lock, _T->flags),
-		    unsigned long flags)
-
-DECLARE_LOCK_GUARD_1_ATTRS(raw_spin_rq_lock_irqsave, __acquires(__rq_lockp(_T)),
-			   __releases(__rq_lockp(*(struct rq **)_T)));
-#define class_raw_spin_rq_lock_irqsave_constructor(_T) \
-	WITH_LOCK_GUARD_1_ATTRS(raw_spin_rq_lock_irqsave, _T)
-
-#define this_rq_lock_irq(...) __acquire_ret(_this_rq_lock_irq(__VA_ARGS__), __rq_lockp(__ret))
-static inline struct rq *_this_rq_lock_irq(struct rq_flags *rf) __acquires_ret
-{
-	struct rq *rq;
-
-	local_irq_disable();
-	rq = this_rq();
-	rq_lock(rq, rf);
-
-	return rq;
-}
 
 #ifdef CONFIG_NUMA
 
@@ -2231,115 +1305,8 @@ init_numa_balancing(u64 clone_flags, struct task_struct *p)
 
 int task_llc(const struct task_struct *p);
 
-static inline void
-queue_balance_callback(struct rq *rq,
-		       struct balance_callback *head,
-		       void (*func)(struct rq *rq))
-{
-	lockdep_assert_rq_held(rq);
-
-	/*
-	 * Don't (re)queue an already queued item; nor queue anything when
-	 * balance_push() is active, see the comment with
-	 * balance_push_callback.
-	 */
-	if (unlikely(head->next || rq->balance_callback == head ||
-		     rq->balance_callback == &balance_push_callback))
-		return;
-
-	head->func = func;
-	head->next = rq->balance_callback;
-	rq->balance_callback = head;
-}
-
-#define rcu_dereference_sched_domain(p) \
-	rcu_dereference_all_check((p), lockdep_is_held(&sched_domains_mutex))
-
-/*
- * The domain tree (rq->sd) is protected by RCU's quiescent state transition.
- * See destroy_sched_domains: call_rcu for details.
- *
- * The domain tree of any CPU may only be accessed from within
- * preempt-disabled sections.
- */
-#define for_each_domain(cpu, __sd) \
-	for (__sd = rcu_dereference_sched_domain(cpu_rq(cpu)->sd); \
-			__sd; __sd = __sd->parent)
-
-/* A mask of all the SD flags that have the SDF_SHARED_CHILD metaflag */
-#define SD_FLAG(name, mflags) (name * !!((mflags) & SDF_SHARED_CHILD)) |
-static const unsigned int SD_SHARED_CHILD_MASK =
-#include <linux/sched/sd_flags.h>
-0;
-#undef SD_FLAG
-
-/**
- * highest_flag_domain - Return highest sched_domain containing flag.
- * @cpu:	The CPU whose highest level of sched domain is to
- *		be returned.
- * @flag:	The flag to check for the highest sched_domain
- *		for the given CPU.
- *
- * Returns the highest sched_domain of a CPU which contains @flag. If @flag has
- * the SDF_SHARED_CHILD metaflag, all the children domains also have @flag.
- */
-static inline struct sched_domain *__safec_nullable highest_flag_domain(int cpu, int flag)
-{
-	struct sched_domain *__safec_nullable sd, *__safec_nullable hsd = NULL;
-
-	for_each_domain(cpu, sd) {
-		if (sd->flags & flag) {
-			hsd = sd;
-			continue;
-		}
-
-		/*
-		 * Stop the search if @flag is known to be shared at lower
-		 * levels. It will not be found further up.
-		 */
-		if (flag & SD_SHARED_CHILD_MASK)
-			break;
-	}
-
-	return hsd;
-}
-
-static inline struct sched_domain *__safec_nullable lowest_flag_domain(int cpu, int flag)
-{
-	struct sched_domain *__safec_nullable sd;
-
-	for_each_domain(cpu, sd) {
-		if (sd->flags & flag)
-			break;
-	}
-
-	return sd;
-}
-
-#ifdef __SAFE_C__
-DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_llc);
-DECLARE_PER_CPU(int, sd_llc_size);
-DECLARE_PER_CPU(int, sd_llc_id);
-DECLARE_PER_CPU(int, sd_share_id);
-DECLARE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_llc_shared);
-DECLARE_PER_CPU(struct sched_domain_shared *__safec_nullable __rcu, sd_balance_shared);
-DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_numa);
-DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_packing);
-DECLARE_PER_CPU(struct sched_domain *__safec_nullable __rcu, sd_asym_cpucapacity);
-#else
-DECLARE_PER_CPU(struct sched_domain __rcu *, sd_llc);
-DECLARE_PER_CPU(int, sd_llc_size);
-DECLARE_PER_CPU(int, sd_llc_id);
-DECLARE_PER_CPU(int, sd_share_id);
-DECLARE_PER_CPU(struct sched_domain_shared __rcu *, sd_llc_shared);
-DECLARE_PER_CPU(struct sched_domain_shared __rcu *, sd_balance_shared);
-DECLARE_PER_CPU(struct sched_domain __rcu *, sd_numa);
-DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_packing);
-DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_cpucapacity);
-#endif
-
-extern struct static_key_false sched_asym_cpucapacity;
-extern struct static_key_false sched_cluster_active;
+__unsafe extern struct static_key_false sched_asym_cpucapacity;
+__unsafe extern struct static_key_false sched_cluster_active;
 
 static __always_inline bool sched_asym_cpucap_active(void)
 {
@@ -2364,12 +1331,12 @@ struct sched_group_capacity {
 };
 
 struct sched_group {
-	struct sched_group	*next;			/* Must be a circular list */
+	struct sched_group	*_Unchecked next;			/* Must be a circular list */
 	atomic_t		ref;
 
 	unsigned int		group_weight;
 	unsigned int		cores;
-	struct sched_group_capacity *sgc;
+	struct sched_group_capacity *_Unchecked sgc;
 	int			asym_prefer_cpu;	/* CPU of highest priority in group */
 	int			flags;
 
@@ -2383,15 +1350,10 @@ struct sched_group {
 	unsigned long		cpumask[];
 };
 
-static inline struct cpumask *sched_group_span(struct sched_group *sg)
+__unsafe static inline struct cpumask *sched_group_span(struct sched_group *sg)
 {
 #ifdef __SAFE_C__
-	struct cpumask *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct cpumask *, sg->cpumask);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct cpumask *, sg->cpumask);
 #else
 	return to_cpumask(sg->cpumask);
 #endif
@@ -2400,15 +1362,10 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg)
 /*
  * See build_balance_mask().
  */
-static inline struct cpumask *group_balance_mask(struct sched_group *sg)
+__unsafe static inline struct cpumask *group_balance_mask(struct sched_group *sg)
 {
 #ifdef __SAFE_C__
-	struct cpumask *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct cpumask *, sg->sgc->cpumask);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct cpumask *, sg->sgc->cpumask);
 #else
 	return to_cpumask(sg->sgc->cpumask);
 #endif
@@ -2423,9 +1380,14 @@ extern int sched_update_scaling(void);
 
 static inline const struct cpumask *task_user_cpus(struct task_struct *p)
 {
-	if (!p->user_cpus_ptr)
+	const struct cpumask *__safec_nullable cpus;
+
+	__unsafe {
+		cpus = p->user_cpus_ptr;
+	}
+	if (!cpus)
 		return cpu_possible_mask; /* &init_task.cpus_mask */
-	return p->user_cpus_ptr;
+	return cpus;
 }
 
 #ifdef CONFIG_CGROUP_SCHED
@@ -2567,7 +1529,7 @@ enum {
  * To support run-time toggling of sched features, all the translation units
  * (but core.c) reference the sysctl_sched_features defined in core.c.
  */
-extern __read_mostly unsigned int sysctl_sched_features;
+__unsafe extern __read_mostly unsigned int sysctl_sched_features;
 
 #ifdef CONFIG_JUMP_LABEL
 
@@ -2598,8 +1560,8 @@ extern union sched_feat_key sched_feat_keys[__SCHED_FEAT_NR];
 
 #endif /* !CONFIG_JUMP_LABEL */
 
-extern struct static_key_false sched_numa_balancing;
-extern struct static_key_false sched_schedstats;
+__unsafe extern struct static_key_false sched_numa_balancing;
+__unsafe extern struct static_key_false sched_schedstats;
 
 static inline u64 global_rt_period(void)
 {
@@ -2612,25 +1574,6 @@ static inline u64 global_rt_runtime(void)
 		return RUNTIME_INF;
 
 	return (u64)sysctl_sched_rt_runtime * NSEC_PER_USEC;
-}
-
-/*
- * Is p the current execution context?
- */
-static inline int task_current(struct rq *rq, struct task_struct *p)
-{
-	return rq->curr == p;
-}
-
-/*
- * Is p the current scheduling context?
- *
- * Note that it might be the current execution context at the same time if
- * rq->curr == rq->donor == p.
- */
-static inline int task_current_donor(struct rq *rq, struct task_struct *p)
-{
-	return rq->donor == p;
 }
 
 static inline bool task_is_blocked(struct task_struct *p)
@@ -2647,17 +1590,17 @@ void sched_proxy_block_task(struct rq *rq, struct task_struct *p);
 static inline void sched_proxy_block_task(struct rq *rq, struct task_struct *p) {}
 #endif
 
-static inline int task_on_cpu(struct rq *rq, struct task_struct *p)
+static inline int task_on_cpu(const struct rq *rq, const struct task_struct *p)
 {
 	return p->on_cpu;
 }
 
-static inline int task_on_rq_queued(struct task_struct *p)
+static inline int task_on_rq_queued(const struct task_struct *p)
 {
 	return READ_ONCE(p->on_rq) == TASK_ON_RQ_QUEUED;
 }
 
-static inline int task_on_rq_migrating(struct task_struct *p)
+static inline int task_on_rq_migrating(const struct task_struct *p)
 {
 	return READ_ONCE(p->on_rq) == TASK_ON_RQ_MIGRATING;
 }
@@ -2757,22 +1700,16 @@ extern const u32		sched_prio_to_wmult[40];
 #define ENQUEUE_QUEUED		0x00200000
 
 #ifdef __SAFE_C__
-static inline struct task_struct *sched_retry_task(void)
+__unsafe static inline struct task_struct *sched_retry_task(void)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct task_struct *, (void *)-1UL);
-	}
+	return __unsafe_forge_single(struct task_struct *, (void *)-1UL);
 }
 #define RETRY_TASK		sched_retry_task()
 #else
 #define RETRY_TASK		((void *)-1UL)
 #endif
 
-struct affinity_context {
-	const struct cpumask	*new_mask;
-	struct cpumask		*__safec_nullable user_mask;
-	unsigned int		flags;
-};
+struct affinity_context;
 
 extern s64 update_curr_common(struct rq *rq);
 
@@ -2934,50 +1871,6 @@ struct sched_class {
 #endif
 };
 
-static inline void put_prev_task(struct rq *rq, struct task_struct *prev)
-{
-	WARN_ON_ONCE(rq->donor != prev);
-#ifdef __SAFE_C__
-	prev->sched_class->put_prev_task(rq, prev, (struct task_struct *__safec_nullable)0);
-#else
-	prev->sched_class->put_prev_task(rq, prev, NULL);
-#endif
-}
-
-static inline void set_next_task(struct rq *rq, struct task_struct *next)
-{
-	next->sched_class->set_next_task(rq, next, SNT_NORMAL);
-}
-
-static inline void
-__put_prev_set_next_dl_server(struct rq *rq,
-			      struct task_struct *prev,
-			      struct task_struct *next)
-{
-	__unsafe {
-		prev->dl_server = NULL;
-		next->dl_server = rq->dl_server;
-	}
-	rq->dl_server = NULL;
-}
-
-static inline void put_prev_set_next_task(struct rq *rq,
-					  struct task_struct *prev,
-					  struct task_struct *next)
-{
-	WARN_ON_ONCE(rq->donor != prev);
-
-	__put_prev_set_next_dl_server(rq, prev, next);
-
-	if (next == prev) {
-		next->sched_class->set_next_task(rq, next, SNT_REPICK);
-		return;
-	}
-
-	prev->sched_class->put_prev_task(rq, prev, next);
-	next->sched_class->set_next_task(rq, next, SNT_PICK);
-}
-
 /*
  * Helper to define a sched_class instance; each one is placed in a separate
  * section which is ordered by the linker script:
@@ -3012,23 +1905,21 @@ extern const struct sched_class idle_sched_class;
  * Iterate only active classes. SCX can take over all fair tasks or be
  * completely disabled. If the former, skip fair. If the latter, skip SCX.
  */
-static inline const struct sched_class *next_active_class(const struct sched_class *class)
+__unsafe static inline const struct sched_class *next_active_class(const struct sched_class *class)
 {
 #ifdef __SAFE_C__
 	const struct sched_class *__c;
 
-	__unsafe {
-		__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
-						    class, sizeof(*class) * 4);
-		__c++;
+	__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
+					    class, sizeof(*class) * 4);
+	__c++;
 #ifdef CONFIG_SCHED_CLASS_EXT
-		if (scx_switched_all() && __c == &fair_sched_class)
-			__c++;
-		if (!scx_enabled() && __c == &ext_sched_class)
-			__c++;
+	if (scx_switched_all() && __c == &fair_sched_class)
+		__c++;
+	if (!scx_enabled() && __c == &ext_sched_class)
+		__c++;
 #endif
-		return __unsafe_forge_single(const struct sched_class *, __c);
-	}
+	return __unsafe_forge_single(const struct sched_class *, __c);
 #else
 	class++;
 #ifdef CONFIG_SCHED_CLASS_EXT
@@ -3041,17 +1932,15 @@ static inline const struct sched_class *next_active_class(const struct sched_cla
 #endif
 }
 
-static inline const struct sched_class *sched_class_next(const struct sched_class *class)
+__unsafe static inline const struct sched_class *sched_class_next(const struct sched_class *class)
 {
 #ifdef __SAFE_C__
 	const struct sched_class *__c;
 
-	__unsafe {
-		__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
-						    class, sizeof(*class) * 2);
-		__c++;
-		return __unsafe_forge_single(const struct sched_class *, __c);
-	}
+	__c = __unsafe_forge_bidi_indexable(const struct sched_class *,
+					    class, sizeof(*class) * 2);
+	__c++;
+	return __unsafe_forge_single(const struct sched_class *, __c);
 #else
 	return class + 1;
 #endif
@@ -3071,39 +1960,6 @@ static inline const struct sched_class *sched_class_next(const struct sched_clas
 
 #define sched_class_above(_a, _b)	((_a) < (_b))
 
-static inline void rq_modified_begin(struct rq *rq, const struct sched_class *class)
-{
-	if (sched_class_above(rq->next_class, class))
-		rq->next_class = class;
-}
-
-static inline bool rq_modified_above(struct rq *rq, const struct sched_class *class)
-{
-	return sched_class_above(rq->next_class, class);
-}
-
-static inline bool sched_stop_runnable(struct rq *rq)
-{
-	struct task_struct *__safec_nullable stop = rq->stop;
-
-	return stop && task_on_rq_queued(stop);
-}
-
-static inline bool sched_dl_runnable(struct rq *rq)
-{
-	return rq->dl.dl_nr_running > 0;
-}
-
-static inline bool sched_rt_runnable(struct rq *rq)
-{
-	return rq->rt.rt_queued > 0;
-}
-
-static inline bool sched_fair_runnable(struct rq *rq)
-{
-	return rq->cfs.nr_queued > 0;
-}
-
 extern struct task_struct *__safec_nullable pick_task_fair(struct rq *rq, struct rq_flags *rf);
 extern struct task_struct *__safec_nullable pick_task_idle(struct rq *rq, struct rq_flags *rf);
 
@@ -3121,8 +1977,13 @@ extern void set_cpus_allowed_common(struct task_struct *p, struct affinity_conte
 
 static inline bool task_allowed_on_cpu(struct task_struct *p, int cpu)
 {
+	const struct cpumask *cpus_ptr;
+
+	__unsafe {
+		cpus_ptr = p->cpus_ptr;
+	}
 	/* When not in the task's cpumask, no point in looking further. */
-	if (!cpumask_test_cpu(cpu, p->cpus_ptr))
+	if (!cpumask_test_cpu(cpu, cpus_ptr))
 		return false;
 
 	/* Can @cpu run a user thread? */
@@ -3133,40 +1994,22 @@ static inline bool task_allowed_on_cpu(struct task_struct *p, int cpu)
 }
 
 #ifdef __SAFE_C__
-static inline cpumask_t *__safec_nullable alloc_user_cpus_ptr(int node)
+#define __safec_take(x) _Take(x)
+__unsafe static inline cpumask_t *__safec_nullable _Owned alloc_user_cpus_ptr(int node)
 {
 	/*
 	 * See set_cpus_allowed_force() above for the rcu_head usage.
 	 */
 	int size = max_t(int, cpumask_size(), sizeof(struct rcu_head));
-	void *__safec_nullable __bidi_indexable p = kmalloc_node(size, GFP_KERNEL, node);
+	void *__safec_nullable __bidi_indexable _Owned p = kmalloc_node(size, GFP_KERNEL, node);
 
 	if (!p)
-		return (cpumask_t *__safec_nullable)0;
-	__unsafe {
-		return __unsafe_forge_single(cpumask_t *, p);
-	}
+		return (cpumask_t *__safec_nullable _Owned)0;
+	return __unsafe_forge_single(cpumask_t * _Owned, _Take(p));
 }
 
-static inline struct task_struct *__safec_nullable get_push_task(struct rq *rq)
-{
-	struct task_struct *p = rq->donor;
-
-	lockdep_assert_rq_held(rq);
-
-	if (rq->push_busy)
-		return (struct task_struct *__safec_nullable)0;
-
-	if (p->nr_cpus_allowed == 1)
-		return (struct task_struct *__safec_nullable)0;
-
-	if (p->migration_disabled)
-		return (struct task_struct *__safec_nullable)0;
-
-	rq->push_busy = true;
-	return get_task_struct(p);
-}
 #else
+#define __safec_take(x) (x)
 static inline cpumask_t *alloc_user_cpus_ptr(int node)
 {
 	/*
@@ -3177,65 +2020,16 @@ static inline cpumask_t *alloc_user_cpus_ptr(int node)
 	return kmalloc_node(size, GFP_KERNEL, node);
 }
 
-static inline struct task_struct *get_push_task(struct rq *rq)
-{
-	struct task_struct *p = rq->donor;
-
-	lockdep_assert_rq_held(rq);
-
-	if (rq->push_busy)
-		return NULL;
-
-	if (p->nr_cpus_allowed == 1)
-		return NULL;
-
-	if (p->migration_disabled)
-		return NULL;
-
-	rq->push_busy = true;
-	return get_task_struct(p);
-}
 #endif
 
 extern int push_cpu_stop(void *arg);
 
-static inline void sched_push_cpu_stop_nowait(unsigned int cpu,
-					      struct task_struct *p,
-					      struct cpu_stop_work *work_buf)
+__unsafe static inline void sched_push_cpu_stop_nowait(unsigned int cpu,
+						     struct task_struct *p,
+						     struct cpu_stop_work *work_buf)
 {
-	__unsafe {
-		stop_one_cpu_nowait(cpu, push_cpu_stop, p, work_buf);
-	}
+	stop_one_cpu_nowait(cpu, push_cpu_stop, p, work_buf);
 }
-
-#ifdef CONFIG_CPU_IDLE
-
-static inline void idle_set_state(struct rq *rq,
-				  struct cpuidle_state *__safec_nullable idle_state)
-{
-	rq->idle_state = idle_state;
-}
-
-static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
-{
-	lockdep_assert(rcu_read_lock_any_held());
-
-	return rq->idle_state;
-}
-
-#else /* !CONFIG_CPU_IDLE: */
-
-static inline void idle_set_state(struct rq *rq,
-				  struct cpuidle_state *__safec_nullable idle_state)
-{
-}
-
-static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
-{
-	return NULL;
-}
-
-#endif /* !CONFIG_CPU_IDLE */
 
 extern void schedule_idle(void);
 asmlinkage void schedule_user(void);
@@ -3274,138 +2068,14 @@ extern void post_init_entity_util_avg(struct task_struct *p);
 extern bool sched_can_stop_tick(struct rq *rq);
 extern int __init sched_tick_offload_init(void);
 
-/*
- * Tick may be needed by tasks in the runqueue depending on their policy and
- * requirements. If tick is needed, lets send the target an IPI to kick it out of
- * nohz mode if necessary.
- */
-static inline void sched_update_tick_dependency(struct rq *rq)
-{
-	int cpu = cpu_of(rq);
-
-	if (!tick_nohz_full_cpu(cpu))
-		return;
-
-	if (sched_can_stop_tick(rq))
-		tick_nohz_dep_clear_cpu(cpu, TICK_DEP_BIT_SCHED);
-	else
-		tick_nohz_dep_set_cpu(cpu, TICK_DEP_BIT_SCHED);
-}
 #else /* !CONFIG_NO_HZ_FULL: */
 static inline int sched_tick_offload_init(void) { return 0; }
-static inline void sched_update_tick_dependency(struct rq *rq) { }
 #endif /* !CONFIG_NO_HZ_FULL */
-
-static inline void add_nr_running(struct rq *rq, unsigned count)
-{
-	unsigned prev_nr = rq->nr_running;
-
-	rq->nr_running = prev_nr + count;
-	if (trace_sched_update_nr_running_tp_enabled()) {
-		call_trace_sched_update_nr_running(rq, count);
-	}
-
-	if (prev_nr < 2 && rq->nr_running >= 2)
-		set_rd_overloaded(rq->rd, 1);
-
-	sched_update_tick_dependency(rq);
-}
-
-static inline void sub_nr_running(struct rq *rq, unsigned count)
-{
-	rq->nr_running -= count;
-	if (trace_sched_update_nr_running_tp_enabled()) {
-		call_trace_sched_update_nr_running(rq, -count);
-	}
-
-	/* Check if we still need preemption */
-	sched_update_tick_dependency(rq);
-}
-
-static inline void __block_task(struct rq *rq, struct task_struct *p)
-{
-	if (p->sched_contributes_to_load)
-		rq->nr_uninterruptible++;
-
-	ASSERT_EXCLUSIVE_WRITER(p->on_rq);
-
-	/*
-	 * The moment this write goes through, ttwu() can swoop in and migrate
-	 * this task, rendering our rq->__lock ineffective.
-	 *
-	 * __schedule()				try_to_wake_up()
-	 *   LOCK rq->__lock			  LOCK p->pi_lock
-	 *   pick_next_task()
-	 *     pick_next_task_fair()
-	 *       pick_next_entity()
-	 *         dequeue_entities()
-	 *           __block_task()
-	 *             RELEASE p->on_rq = 0	  if (p->on_rq && ...)
-	 *					    break;
-	 *
-	 *					  ACQUIRE (after ctrl-dep)
-	 *
-	 *					  cpu = select_task_rq();
-	 *					  set_task_cpu(p, cpu);
-	 *					  ttwu_queue()
-	 *					    ttwu_do_activate()
-	 *					      LOCK rq->__lock
-	 *					      activate_task()
-	 *					        STORE p->on_rq = 1
-	 *   UNLOCK rq->__lock
-	 *
-	 * Callers must ensure to not reference @p after this -- we no longer
-	 * own it.
-	 */
-	smp_store_release(&p->on_rq, 0);
-}
 
 extern void activate_task(struct rq *rq, struct task_struct *p, int flags);
 extern void deactivate_task(struct rq *rq, struct task_struct *p, int flags);
 
 extern void wakeup_preempt(struct rq *rq, struct task_struct *p, int flags);
-
-/*
- * attach_task() -- attach the task detached by detach_task() to its new rq.
- */
-static inline void attach_task(struct rq *rq, struct task_struct *p)
-{
-	lockdep_assert_rq_held(rq);
-
-	WARN_ON_ONCE(task_rq(p) != rq);
-	activate_task(rq, p, ENQUEUE_NOCLOCK);
-	wakeup_preempt(rq, p, 0);
-}
-
-/*
- * attach_one_task() -- attaches the task returned from detach_one_task() to
- * its new rq.
- */
-static inline void attach_one_task(struct rq *rq, struct task_struct *p)
-{
-	guard(rq_lock)(rq);
-	update_rq_clock(rq);
-	attach_task(rq, p);
-}
-
-/*
- * __attach_tasks() - attaches a list of tasks (using se.group_node) to
- * the new rq
- */
-static inline void __attach_tasks(struct rq *rq, struct list_head *tasks)
-{
-	guard(rq_lock)(rq);
-	update_rq_clock(rq);
-
-	while (!list_empty(tasks)) {
-		struct task_struct *p;
-
-		p = list_first_entry(tasks, struct task_struct, se.group_node);
-		list_del_init(&p->se.group_node);
-
-		attach_task(rq, p);
-	}
-}
 
 #ifdef CONFIG_PREEMPT_RT
 # define SCHED_NR_MIGRATE_BREAK 8
@@ -3413,55 +2083,21 @@ static inline void __attach_tasks(struct rq *rq, struct list_head *tasks)
 # define SCHED_NR_MIGRATE_BREAK 32
 #endif
 
-extern __read_mostly unsigned int sysctl_sched_nr_migrate;
-extern __read_mostly unsigned int sysctl_sched_migration_cost;
+__unsafe extern __read_mostly unsigned int sysctl_sched_nr_migrate;
+__unsafe extern __read_mostly unsigned int sysctl_sched_migration_cost;
 
-extern unsigned int sysctl_sched_base_slice;
+__unsafe extern unsigned int sysctl_sched_base_slice;
 
-extern int sysctl_resched_latency_warn_ms;
-extern int sysctl_resched_latency_warn_once;
+__unsafe extern int sysctl_resched_latency_warn_ms;
+__unsafe extern int sysctl_resched_latency_warn_once;
 
-extern unsigned int sysctl_sched_tunable_scaling;
+__unsafe extern unsigned int sysctl_sched_tunable_scaling;
 
-extern unsigned int sysctl_numa_balancing_scan_delay;
-extern unsigned int sysctl_numa_balancing_scan_period_min;
-extern unsigned int sysctl_numa_balancing_scan_period_max;
-extern unsigned int sysctl_numa_balancing_scan_size;
-extern unsigned int sysctl_numa_balancing_hot_threshold;
-
-#ifdef CONFIG_SCHED_HRTICK
-
-/*
- * Use hrtick when:
- *  - enabled by features
- *  - hrtimer is actually high res
- */
-static inline bool hrtick_enabled(struct rq *rq)
-{
-	return cpu_active(cpu_of(rq)) && hrtimer_highres_enabled();
-}
-
-static inline bool hrtick_enabled_fair(struct rq *rq)
-{
-	return sched_feat(HRTICK) && hrtick_enabled(rq);
-}
-
-static inline bool hrtick_enabled_dl(struct rq *rq)
-{
-	return sched_feat(HRTICK_DL) && hrtick_enabled(rq);
-}
-
-extern void hrtick_start(struct rq *rq, u64 delay);
-static inline bool hrtick_active(struct rq *rq)
-{
-	return hrtimer_active(&rq->hrtick_timer);
-}
-
-#else /* !CONFIG_SCHED_HRTICK: */
-static inline bool hrtick_enabled_fair(struct rq *rq) { return false; }
-static inline bool hrtick_enabled_dl(struct rq *rq) { return false; }
-static inline bool hrtick_enabled(struct rq *rq) { return false; }
-#endif /* !CONFIG_SCHED_HRTICK */
+__unsafe extern unsigned int sysctl_numa_balancing_scan_delay;
+__unsafe extern unsigned int sysctl_numa_balancing_scan_period_min;
+__unsafe extern unsigned int sysctl_numa_balancing_scan_period_max;
+__unsafe extern unsigned int sysctl_numa_balancing_scan_size;
+__unsafe extern unsigned int sysctl_numa_balancing_hot_threshold;
 
 #ifndef arch_scale_freq_tick
 static __always_inline void arch_scale_freq_tick(void) { }
@@ -3485,162 +2121,28 @@ unsigned long arch_scale_freq_capacity(int cpu)
 }
 #endif
 
-/*
- * In double_lock_balance()/double_rq_lock(), we use raw_spin_rq_lock() to
- * acquire rq lock instead of rq_lock(). So at the end of these two functions
- * we need to call double_rq_clock_clear_update() to clear RQCF_UPDATED of
- * rq->clock_update_flags to avoid the WARN_DOUBLE_CLOCK warning.
- */
-static inline void double_rq_clock_clear_update(struct rq *rq1, struct rq *rq2)
-{
-	rq1->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
-	rq2->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
-}
-
-#define DEFINE_LOCK_GUARD_2(name, type, _lock, _unlock, ...)				\
-__DEFINE_UNLOCK_GUARD(name, type, _unlock, type *lock2; __VA_ARGS__)			\
-static inline class_##name##_t class_##name##_constructor(type *lock, type *lock2)	\
-	__no_context_analysis								\
-{ class_##name##_t _t = { .lock = lock, .lock2 = lock2 }, *_T = &_t;			\
-  _lock; return _t; }
-#define DECLARE_LOCK_GUARD_2_ATTRS(_name, _lock, _unlock1, _unlock2)			\
-static inline class_##_name##_t class_##_name##_constructor(lock_##_name##_t *_T1,	\
-							    lock_##_name##_t *_T2) _lock; \
-static __always_inline void __class_##_name##_cleanup_ctx1(class_##_name##_t **_T1)	\
-	__no_context_analysis _unlock1 { }						\
-static __always_inline void __class_##_name##_cleanup_ctx2(class_##_name##_t **_T2)	\
-	__no_context_analysis _unlock2 { }
-#define WITH_LOCK_GUARD_2_ATTRS(_name, _T1, _T2)					\
-	class_##_name##_constructor(_T1, _T2),						\
-	*__UNIQUE_ID(unlock1) __cleanup(__class_##_name##_cleanup_ctx1) = (void *)(_T1),\
-	*__UNIQUE_ID(unlock2) __cleanup(__class_##_name##_cleanup_ctx2) = (void *)(_T2)
-
-static inline bool rq_order_less(struct rq *rq1, struct rq *rq2)
-{
-#ifdef CONFIG_SCHED_CORE
-	/*
-	 * In order to not have {0,2},{1,3} turn into into an AB-BA,
-	 * order by core-id first and cpu-id second.
-	 *
-	 * Notably:
-	 *
-	 *	double_rq_lock(0,3); will take core-0, core-1 lock
-	 *	double_rq_lock(1,2); will take core-1, core-0 lock
-	 *
-	 * when only cpu-id is considered.
-	 */
-	if (rq1->core->cpu < rq2->core->cpu)
-		return true;
-	if (rq1->core->cpu > rq2->core->cpu)
-		return false;
-
-	/*
-	 * __sched_core_flip() relies on SMT having cpu-id lock order.
-	 */
-#endif /* CONFIG_SCHED_CORE */
-	return rq1->cpu < rq2->cpu;
-}
-
-extern void double_rq_lock(struct rq *rq1, struct rq *rq2)
-	__acquires(__rq_lockp(rq1), __rq_lockp(rq2));
-
-#ifdef CONFIG_PREEMPTION
-
-/*
- * fair double_lock_balance: Safely acquires both rq->locks in a fair
- * way at the expense of forcing extra atomic operations in all
- * invocations.  This assures that the double_lock is acquired using the
- * same underlying policy as the spinlock_t on this architecture, which
- * reduces latency compared to the unfair variant below.  However, it
- * also adds more overhead and therefore may reduce throughput.
- */
-static inline int _double_lock_balance(struct rq *this_rq, struct rq *busiest)
-	__must_hold(__rq_lockp(this_rq))
-	__acquires(__rq_lockp(busiest))
-{
-	raw_spin_rq_unlock(this_rq);
-	double_rq_lock(this_rq, busiest);
-
-	return 1;
-}
-
-#else /* !CONFIG_PREEMPTION: */
-/*
- * Unfair double_lock_balance: Optimizes throughput at the expense of
- * latency by eliminating extra atomic operations when the locks are
- * already in proper order on entry.  This favors lower CPU-ids and will
- * grant the double lock to lower CPUs over higher ids under contention,
- * regardless of entry order into the function.
- */
-static inline int _double_lock_balance(struct rq *this_rq, struct rq *busiest)
-	__must_hold(__rq_lockp(this_rq))
-	__acquires(__rq_lockp(busiest))
-{
-	if (__rq_lockp(this_rq) == __rq_lockp(busiest)) {
-		__acquire(__rq_lockp(busiest)); /* already held */
-		double_rq_clock_clear_update(this_rq, busiest);
-		return 0;
-	}
-
-	if (likely(raw_spin_rq_trylock(busiest))) {
-		double_rq_clock_clear_update(this_rq, busiest);
-		return 0;
-	}
-
-	if (rq_order_less(this_rq, busiest)) {
-		raw_spin_rq_lock_nested(busiest, SINGLE_DEPTH_NESTING);
-		double_rq_clock_clear_update(this_rq, busiest);
-		return 0;
-	}
-
-	raw_spin_rq_unlock(this_rq);
-	double_rq_lock(this_rq, busiest);
-
-	return 1;
-}
-
-#endif /* !CONFIG_PREEMPTION */
-
-/*
- * double_lock_balance - lock the busiest runqueue, this_rq is locked already.
- */
-static inline int double_lock_balance(struct rq *this_rq, struct rq *busiest)
-	__must_hold(__rq_lockp(this_rq))
-	__acquires(__rq_lockp(busiest))
-{
-	lockdep_assert_irqs_disabled();
-
-	return _double_lock_balance(this_rq, busiest);
-}
-
-static inline void double_unlock_balance(struct rq *this_rq, struct rq *busiest)
-	__releases(__rq_lockp(busiest))
-{
-	if (__rq_lockp(this_rq) != __rq_lockp(busiest))
-		raw_spin_rq_unlock(busiest);
-	else
-		__release(__rq_lockp(busiest)); /* fake release */
-	lock_set_subclass(&__rq_lockp(this_rq)->dep_map, 0, _RET_IP_);
-}
-
 static inline void double_lock(spinlock_t *l1, spinlock_t *l2)
 	__acquires(l1, l2)
 {
-	if (l1 > l2)
-		swap(l1, l2);
-
-	spin_lock(l1);
-	spin_lock_nested(l2, SINGLE_DEPTH_NESTING);
+	if (l1 > l2) {
+		spin_lock(l2);
+		spin_lock_nested(l1, SINGLE_DEPTH_NESTING);
+	} else {
+		spin_lock(l1);
+		spin_lock_nested(l2, SINGLE_DEPTH_NESTING);
+	}
 }
 
 static inline void double_lock_irq(spinlock_t *l1, spinlock_t *l2)
 	__acquires(l1, l2)
 {
-	if (l1 > l2)
-		swap(l1, l2);
-
-	spin_lock_irq(l1);
-	spin_lock_nested(l2, SINGLE_DEPTH_NESTING);
+	if (l1 > l2) {
+		spin_lock_irq(l2);
+		spin_lock_nested(l1, SINGLE_DEPTH_NESTING);
+	} else {
+		spin_lock_irq(l1);
+		spin_lock_nested(l2, SINGLE_DEPTH_NESTING);
+	}
 }
 
 static inline void double_raw_lock(raw_spinlock_t *l1, raw_spinlock_t *l2)
@@ -3660,47 +2162,16 @@ static inline void double_raw_unlock(raw_spinlock_t *l1, raw_spinlock_t *l2)
 	raw_spin_unlock(l2);
 }
 
-DEFINE_LOCK_GUARD_2(double_raw_spinlock, raw_spinlock_t,
-		    double_raw_lock(_T->lock, _T->lock2),
-		    double_raw_unlock(_T->lock, _T->lock2))
-
-DECLARE_LOCK_GUARD_2_ATTRS(double_raw_spinlock,
-			   __acquires(_T1, _T2),
-			   __releases(*(raw_spinlock_t **)_T1),
-			   __releases(*(raw_spinlock_t **)_T2));
-#define class_double_raw_spinlock_constructor(_T1, _T2) \
-	WITH_LOCK_GUARD_2_ATTRS(double_raw_spinlock, _T1, _T2)
-
-/*
- * double_rq_unlock - safely unlock two runqueues
- *
- * Note this does not restore interrupts like task_rq_unlock,
- * you need to do so manually after calling.
- */
-static inline void double_rq_unlock(struct rq *rq1, struct rq *rq2)
-	__releases(__rq_lockp(rq1), __rq_lockp(rq2))
-{
-	if (__rq_lockp(rq1) != __rq_lockp(rq2))
-		raw_spin_rq_unlock(rq2);
-	else
-		__release(__rq_lockp(rq2)); /* fake release */
-	raw_spin_rq_unlock(rq1);
-}
-
 extern void set_rq_online (struct rq *rq);
 extern void set_rq_offline(struct rq *rq);
 
-extern bool sched_smp_initialized;
-
-DEFINE_LOCK_GUARD_2(double_rq_lock, struct rq,
-		    double_rq_lock(_T->lock, _T->lock2),
-		    double_rq_unlock(_T->lock, _T->lock2))
+__unsafe extern bool sched_smp_initialized;
 
 extern struct sched_entity *__safec_nullable __pick_root_entity(struct cfs_rq *cfs_rq);
 extern struct sched_entity *__safec_nullable __pick_first_entity(struct cfs_rq *cfs_rq);
 extern struct sched_entity *__safec_nullable __pick_last_entity(struct cfs_rq *cfs_rq);
 
-extern bool sched_debug_verbose;
+__unsafe extern bool sched_debug_verbose;
 
 extern void print_cfs_stats(struct seq_file *m, int cpu);
 extern void print_rt_stats(struct seq_file *m, int cpu);
@@ -3743,8 +2214,6 @@ extern void cfs_bandwidth_usage_dec(void);
 
 #define NOHZ_KICK_MASK		(NOHZ_BALANCE_KICK | NOHZ_STATS_KICK | NOHZ_NEXT_KICK)
 
-#define nohz_flags(cpu)		(&cpu_rq(cpu)->nohz_flags)
-
 extern void nohz_balance_exit_idle(struct rq *rq);
 #else /* !CONFIG_NO_HZ_COMMON: */
 static inline void nohz_balance_exit_idle(struct rq *rq) { }
@@ -3755,34 +2224,6 @@ extern void nohz_run_idle_balance(int cpu);
 #else
 static inline void nohz_run_idle_balance(int cpu) { }
 #endif
-
-#include "stats.h"
-
-#if defined(CONFIG_SCHED_CORE) && defined(CONFIG_SCHEDSTATS)
-
-extern void __sched_core_account_forceidle(struct rq *rq);
-
-static inline void sched_core_account_forceidle(struct rq *rq)
-{
-	if (schedstat_enabled())
-		__sched_core_account_forceidle(rq);
-}
-
-extern void __sched_core_tick(struct rq *rq);
-
-static inline void sched_core_tick(struct rq *rq)
-{
-	if (sched_core_enabled(rq) && schedstat_enabled())
-		__sched_core_tick(rq);
-}
-
-#else /* !(CONFIG_SCHED_CORE && CONFIG_SCHEDSTATS): */
-
-static inline void sched_core_account_forceidle(struct rq *rq) { }
-
-static inline void sched_core_tick(struct rq *rq) { }
-
-#endif /* !(CONFIG_SCHED_CORE && CONFIG_SCHEDSTATS) */
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
 
@@ -3829,45 +2270,6 @@ static inline int irqtime_enabled(void)
 
 #endif /* !CONFIG_IRQ_TIME_ACCOUNTING */
 
-#ifdef CONFIG_CPU_FREQ
-
-DECLARE_PER_CPU(struct update_util_data __rcu *, cpufreq_update_util_data);
-
-/**
- * cpufreq_update_util - Take a note about CPU utilization changes.
- * @rq: Runqueue to carry out the update for.
- * @flags: Update reason flags.
- *
- * This function is called by the scheduler on the CPU whose utilization is
- * being updated.
- *
- * It can only be called from RCU-sched read-side critical sections.
- *
- * The way cpufreq is currently arranged requires it to evaluate the CPU
- * performance state (frequency/voltage) on a regular basis to prevent it from
- * being stuck in a completely inadequate performance level for too long.
- * That is not guaranteed to happen if the updates are only triggered from CFS
- * and DL, though, because they may not be coming in if only RT tasks are
- * active all the time (or there are RT tasks only).
- *
- * As a workaround for that issue, this function is called periodically by the
- * RT sched class to trigger extra cpufreq updates to prevent it from stalling,
- * but that really is a band-aid.  Going forward it should be replaced with
- * solutions targeted more specifically at RT tasks.
- */
-static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
-{
-	struct update_util_data *data;
-
-	data = rcu_dereference_sched(*per_cpu_ptr(&cpufreq_update_util_data,
-						  cpu_of(rq)));
-	if (data)
-		data->func(data, rq_clock(rq), flags);
-}
-#else /* !CONFIG_CPU_FREQ: */
-static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) { }
-#endif /* !CONFIG_CPU_FREQ */
-
 #ifdef arch_scale_freq_capacity
 # ifndef arch_scale_freq_invariant
 #  define arch_scale_freq_invariant()	true
@@ -3884,7 +2286,6 @@ unsigned long sugov_effective_cpu_perf(int cpu, unsigned long actual,
 				 unsigned long min,
 				 unsigned long max);
 
-
 /*
  * Verify the fitness of task @p to run on @cpu taking into account the
  * CPU original capacity and the runtime/deadline ratio of the task.
@@ -3900,24 +2301,8 @@ static inline bool dl_task_fits_capacity(struct task_struct *p, int cpu)
 	return cap >= p->dl.dl_density >> (BW_SHIFT - SCHED_CAPACITY_SHIFT);
 }
 
-static inline unsigned long cpu_bw_dl(struct rq *rq)
-{
-	return (rq->dl.running_bw * SCHED_CAPACITY_SCALE) >> BW_SHIFT;
-}
-
-static inline unsigned long cpu_util_dl(struct rq *rq)
-{
-	return READ_ONCE(rq->avg_dl.util_avg);
-}
-
-
 extern unsigned long cpu_util_cfs(int cpu);
 extern unsigned long cpu_util_cfs_boost(int cpu);
-
-static inline unsigned long cpu_util_rt(struct rq *rq)
-{
-	return READ_ONCE(rq->avg_rt.util_avg);
-}
 
 #ifdef CONFIG_UCLAMP_TASK
 
@@ -3948,43 +2333,10 @@ static inline void sched_uclamp_enable(void)
 		static_branch_enable(&sched_uclamp_used);
 }
 
-static inline unsigned long uclamp_rq_get(struct rq *rq,
-					  enum uclamp_id clamp_id)
-{
-	return READ_ONCE(rq->uclamp[clamp_id].value);
-}
-
-static inline void uclamp_rq_set(struct rq *rq, enum uclamp_id clamp_id,
-				 unsigned int value)
-{
-	WRITE_ONCE(rq->uclamp[clamp_id].value, value);
-}
-
-static inline bool uclamp_rq_is_idle(struct rq *rq)
-{
-	return rq->uclamp_flags & UCLAMP_FLAG_IDLE;
-}
-
-/* Is the rq being capped/throttled by uclamp_max? */
-static inline bool uclamp_rq_is_capped(struct rq *rq)
-{
-	unsigned long rq_util;
-	unsigned long max_util;
-
-	if (!uclamp_is_used())
-		return false;
-
-	rq_util = cpu_util_cfs(cpu_of(rq)) + cpu_util_rt(rq);
-	max_util = READ_ONCE(rq->uclamp[UCLAMP_MAX].value);
-
-	return max_util != SCHED_CAPACITY_SCALE && rq_util >= max_util;
-}
-
 #define for_each_clamp_id(clamp_id) \
 	for ((clamp_id) = 0; (clamp_id) < UCLAMP_CNT; (clamp_id)++)
 
 extern unsigned int sysctl_sched_uclamp_util_min_rt_default;
-
 
 static inline unsigned int uclamp_none(enum uclamp_id clamp_id)
 {
@@ -4020,8 +2372,6 @@ uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id)
 	return SCHED_CAPACITY_SCALE;
 }
 
-static inline bool uclamp_rq_is_capped(struct rq *rq) { return false; }
-
 static inline bool uclamp_is_used(void)
 {
 	return false;
@@ -4029,33 +2379,9 @@ static inline bool uclamp_is_used(void)
 
 static inline void sched_uclamp_enable(void) {}
 
-static inline unsigned long
-uclamp_rq_get(struct rq *rq, enum uclamp_id clamp_id)
-{
-	if (clamp_id == UCLAMP_MIN)
-		return 0;
-
-	return SCHED_CAPACITY_SCALE;
-}
-
-static inline void
-uclamp_rq_set(struct rq *rq, enum uclamp_id clamp_id, unsigned int value)
-{
-}
-
-static inline bool uclamp_rq_is_idle(struct rq *rq)
-{
-	return false;
-}
-
 #endif /* !CONFIG_UCLAMP_TASK */
 
 #ifdef CONFIG_HAVE_SCHED_AVG_IRQ
-
-static inline unsigned long cpu_util_irq(struct rq *rq)
-{
-	return READ_ONCE(rq->avg_irq.util_avg);
-}
 
 static inline
 unsigned long scale_irq_capacity(unsigned long util, unsigned long irq, unsigned long max)
@@ -4068,11 +2394,6 @@ unsigned long scale_irq_capacity(unsigned long util, unsigned long irq, unsigned
 }
 
 #else /* !CONFIG_HAVE_SCHED_AVG_IRQ: */
-
-static inline unsigned long cpu_util_irq(struct rq *rq)
-{
-	return 0;
-}
 
 static inline
 unsigned long scale_irq_capacity(unsigned long util, unsigned long irq, unsigned long max)
@@ -4103,40 +2424,6 @@ static inline bool sched_energy_enabled(void) { return false; }
 
 #endif /* !(CONFIG_ENERGY_MODEL && CONFIG_CPU_FREQ_GOV_SCHEDUTIL) */
 
-#ifdef CONFIG_MEMBARRIER
-
-/*
- * The scheduler provides memory barriers required by membarrier between:
- * - prior user-space memory accesses and store to rq->membarrier_state,
- * - store to rq->membarrier_state and following user-space memory accesses.
- * In the same way it provides those guarantees around store to rq->curr.
- */
-static inline void membarrier_switch_mm(struct rq *rq,
-					struct mm_struct *prev_mm,
-					struct mm_struct *next_mm)
-{
-	int membarrier_state;
-
-	if (prev_mm == next_mm)
-		return;
-
-	membarrier_state = atomic_read(&next_mm->membarrier_state);
-	if (READ_ONCE(rq->membarrier_state) == membarrier_state)
-		return;
-
-	WRITE_ONCE(rq->membarrier_state, membarrier_state);
-}
-
-#else /* !CONFIG_MEMBARRIER: */
-
-static inline void membarrier_switch_mm(struct rq *rq,
-					struct mm_struct *prev_mm,
-					struct mm_struct *next_mm)
-{
-}
-
-#endif /* !CONFIG_MEMBARRIER */
-
 static inline bool is_per_cpu_kthread(struct task_struct *p)
 {
 	if (!(p->flags & PF_KTHREAD))
@@ -4158,7 +2445,7 @@ extern int preempt_dynamic_mode;
 extern int sched_dynamic_mode(const char *str);
 extern void sched_dynamic_update(int mode);
 #endif
-extern const char *preempt_modes[];
+extern const char *_Static __safec_nullable const preempt_modes[3];
 
 #ifdef CONFIG_SCHED_MM_CID
 
@@ -4423,28 +2710,6 @@ extern void init_sched_mm(struct task_struct *p);
 
 extern u64 avg_vruntime(struct cfs_rq *cfs_rq);
 extern int entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se);
-static inline
-void move_queued_task_locked(struct rq *src_rq, struct rq *dst_rq, struct task_struct *task)
-{
-	lockdep_assert_rq_held(src_rq);
-	lockdep_assert_rq_held(dst_rq);
-
-	deactivate_task(src_rq, task, 0);
-	set_task_cpu(task, dst_rq->cpu);
-	activate_task(dst_rq, task, 0);
-	wakeup_preempt(dst_rq, task, 0);
-}
-
-static inline
-bool task_is_pushable(struct rq *rq, struct task_struct *p, int cpu)
-{
-	if (!task_on_cpu(rq, p) &&
-	    cpumask_test_cpu(cpu, &p->cpus_mask))
-		return true;
-
-	return false;
-}
-
 #ifdef CONFIG_RT_MUTEXES
 
 static inline int __rt_effective_prio(struct task_struct *pi_task, int prio)
@@ -4483,6 +2748,1817 @@ extern struct balance_callback *__safec_nullable splice_balance_callbacks(struct
 extern void __balance_callbacks(struct rq *rq, struct rq_flags *rf);
 extern void balance_callbacks(struct rq *rq, struct balance_callback *__safec_nullable head);
 
+#ifdef CONFIG_PREFERRED_CPU
+void sched_push_current_non_preferred_cpu(struct rq *rq);
+#else	/* !CONFIG_PREFERRED_CPU */
+static inline void sched_push_current_non_preferred_cpu(struct rq *rq) { }
+#endif
+
+/* A mask of all the SD flags that have the SDF_SHARED_CHILD metaflag */
+#define SD_FLAG(name, mflags) (name * !!((mflags) & SDF_SHARED_CHILD)) |
+static const unsigned int SD_SHARED_CHILD_MASK =
+#include <linux/sched/sd_flags.h>
+0;
+#undef SD_FLAG
+
+DECLARE_PER_CPU(int, sd_llc_size);
+DECLARE_PER_CPU(int, sd_llc_id);
+DECLARE_PER_CPU(int, sd_share_id);
+
+#ifdef __SAFE_C__
+struct safec_sd_box {
+	struct sched_domain *_Unchecked __safec_nullable __rcu ptr;
+};
+struct safec_sds_box {
+	struct sched_domain_shared *_Unchecked __safec_nullable __rcu ptr;
+};
+__unsafe DECLARE_PER_CPU(struct safec_sd_box, __safec_sd_llc_box);
+__unsafe DECLARE_PER_CPU(struct safec_sds_box, __safec_sd_llc_shared_box);
+__unsafe DECLARE_PER_CPU(struct safec_sds_box, __safec_sd_balance_shared_box);
+__unsafe DECLARE_PER_CPU(struct safec_sd_box, __safec_sd_numa_box);
+__unsafe DECLARE_PER_CPU(struct safec_sd_box, __safec_sd_asym_packing_box);
+__unsafe DECLARE_PER_CPU(struct safec_sd_box, __safec_sd_asym_cpucapacity_box);
+#define safec_per_cpu_sd(name, cpu)	(per_cpu(__safec_##name##_box, (cpu)).ptr)
+#define safec_this_cpu_sd(name)		(this_cpu_ptr(&__safec_##name##_box)->ptr)
+#else
+#define safec_per_cpu_sd(name, cpu)	per_cpu(name, (cpu))
+#define safec_this_cpu_sd(name)		(*this_cpu_ptr(&name))
+#endif
+
+#ifdef CONFIG_SCHED_CORE
+DECLARE_STATIC_KEY_FALSE(__sched_core_enabled);
+extern bool
+cfs_prio_less(const struct task_struct *a, const struct task_struct *b, bool fi);
+extern void task_vruntime_update(struct rq *rq, struct task_struct *p, bool in_fi);
+extern void sched_core_enqueue(struct rq *rq, struct task_struct *p);
+extern void sched_core_dequeue(struct rq *rq, struct task_struct *p, int flags);
+extern void sched_core_get(void);
+extern void sched_core_put(void);
+#endif /* CONFIG_SCHED_CORE */
+
+extern void __update_idle_core(struct rq *rq);
+extern void update_rq_avg_idle(struct rq *rq);
+extern void update_rq_clock(struct rq *rq);
+
+#ifdef __SAFE_C__
+extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass);
+extern bool raw_spin_rq_trylock(struct rq *rq);
+extern void double_rq_lock(struct rq *rq1, struct rq *rq2);
+#endif
+
+#define __task_rq_lock(...) __acquire_ret(___task_rq_lock(__VA_ARGS__), __rq_lockp(__ret))
+extern struct rq *___task_rq_lock(struct task_struct *p, struct rq_flags *rf) __acquires_ret;
+
+#define task_rq_lock(...) __acquire_ret(_task_rq_lock(__VA_ARGS__), __rq_lockp(__ret))
+extern struct rq *_task_rq_lock(struct task_struct *p, struct rq_flags *rf)
+	__acquires(&p->pi_lock) __acquires_ret;
+
+#ifdef CONFIG_SCHED_HRTICK
+extern void hrtick_start(struct rq *rq, u64 delay);
+#endif
+
+#if defined(CONFIG_SCHED_CORE) && defined(CONFIG_SCHEDSTATS)
+extern void __sched_core_account_forceidle(struct rq *rq);
+extern void __sched_core_tick(struct rq *rq);
+#endif
+
+struct sched_change_ctx *_Static sched_change_begin(struct task_struct *p, unsigned int flags);
+void sched_change_end(struct sched_change_ctx *ctx);
+
+#include "sched_legacy.h"
+
+#ifdef CONFIG_FAIR_GROUP_SCHED
+
+/* CPU runqueue to which this cfs_rq is attached */
+static inline struct rq *rq_of(struct cfs_rq *cfs_rq)
+{
+	return cfs_rq->rq;
+}
+
+#else /* !CONFIG_FAIR_GROUP_SCHED: */
+
+__unsafe static inline struct rq *rq_of(struct cfs_rq *cfs_rq)
+{
+	return container_of(cfs_rq, struct rq, cfs);
+}
+#endif /* !CONFIG_FAIR_GROUP_SCHED */
+
+static inline int cpu_of(struct rq *rq)
+{
+	return rq->cpu;
+}
+
+__unsafe static __always_inline struct rq *_Static __this_rq(void)
+{
+	return this_cpu_ptr(&runqueues);
+}
+
+__unsafe static __always_inline struct rq *_Static safec_cpu_rq(int cpu)
+{
+	return &per_cpu(runqueues, cpu);
+}
+
+__unsafe static __always_inline struct rq *_Static safec_raw_rq(void)
+{
+	return raw_cpu_ptr(&runqueues);
+}
+
+#define cpu_rq(cpu)		safec_cpu_rq(cpu)
+#define this_rq()		__this_rq()
+#define task_rq(p)		cpu_rq(task_cpu(p))
+#define cpu_curr(cpu)		(cpu_rq(cpu)->curr)
+#define raw_rq()		safec_raw_rq()
+
+__unsafe static inline bool idle_rq(struct rq *rq)
+{
+	return rq->curr == rq->idle && !rq->nr_running && !rq->ttwu_pending;
+}
+
+/**
+ * available_idle_cpu - is a given CPU idle for enqueuing work.
+ * @cpu: the CPU in question.
+ *
+ * Return: 1 if the CPU is currently idle. 0 otherwise.
+ */
+static inline bool available_idle_cpu(int cpu)
+{
+	if (!idle_rq(cpu_rq(cpu)))
+		return 0;
+
+	if (vcpu_is_preempted(cpu))
+		return 0;
+
+	return 1;
+}
+
+#ifdef CONFIG_SCHED_PROXY_EXEC
+static inline void rq_set_donor(struct rq *rq, struct task_struct *t)
+{
+	rcu_assign_pointer(rq->donor, t);
+}
+#else
+static inline void rq_set_donor(struct rq *rq, struct task_struct *t)
+{
+	/* Do nothing */
+}
+#endif
+
+#ifdef CONFIG_SCHED_CORE
+static inline struct cpumask *sched_group_span(struct sched_group *sg);
+
+
+static inline bool sched_core_enabled(struct rq *rq)
+{
+	return static_branch_unlikely(&__sched_core_enabled) && rq->core_enabled;
+}
+
+static inline bool sched_core_disabled(void)
+{
+	return !static_branch_unlikely(&__sched_core_enabled);
+}
+
+/*
+ * True while core scheduling keeps @rq idle because a SMT sibling runs a task
+ * with an incompatible cookie, even though @rq has runnable tasks of its own.
+ */
+static inline bool forced_idle_rq(struct rq *rq)
+{
+	return sched_core_enabled(rq) && rq->core->core_forceidle_count &&
+	       rq->nr_running;
+}
+
+/*
+ * Be careful with this function; not for general use. The return value isn't
+ * stable unless you actually hold a relevant rq->__lock.
+ */
+static inline raw_spinlock_t *rq_lockp(struct rq *rq)
+{
+	if (sched_core_enabled(rq))
+		return &rq->core->__lock;
+
+	return &rq->__lock;
+}
+
+static inline raw_spinlock_t *__rq_lockp(struct rq *rq)
+	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
+{
+	if (rq->core_enabled)
+		return &rq->core->__lock;
+
+	return &rq->__lock;
+}
+
+/*
+ * A CPU coming online is set in cpu_smt_mask() before
+ * sched_core_cpu_starting() links its rq->core to the core leader.
+ * Until then it does not share the core-wide lock, so it must not be
+ * touched as part of the core.
+ */
+static inline bool sched_core_sibling(struct rq *rq, struct rq *rq_i)
+{
+	return rq_i->core == rq->core;
+}
+
+#define for_each_core_cpu(i, rq) \
+	for_each_cpu(i, cpu_smt_mask(rq->cpu)) \
+		if (sched_core_sibling(rq, cpu_rq(i)))
+
+#define for_each_core_cpu_wrap(i, rq) \
+	for_each_cpu_wrap(i, cpu_smt_mask(rq->cpu), rq->cpu) \
+		if (sched_core_sibling(rq, cpu_rq(i)))
+
+
+/*
+ * Helpers to check if the CPU's core cookie matches with the task's cookie
+ * when core scheduling is enabled.
+ * A special case is that the task's cookie always matches with CPU's core
+ * cookie if the CPU is in an idle core.
+ */
+static inline bool sched_cpu_cookie_match(struct rq *rq, struct task_struct *p)
+{
+	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
+	if (!sched_core_enabled(rq))
+		return true;
+
+	return rq->core->core_cookie == p->core_cookie;
+}
+
+static inline bool sched_core_cookie_match(struct rq *rq, struct task_struct *p)
+{
+	bool idle_core = true;
+	int cpu;
+
+	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
+	if (!sched_core_enabled(rq))
+		return true;
+
+	if (rq->core->core_cookie == p->core_cookie)
+		return true;
+
+	for_each_cpu(cpu, cpu_smt_mask(cpu_of(rq))) {
+		if (!available_idle_cpu(cpu)) {
+			idle_core = false;
+			break;
+		}
+	}
+
+	/*
+	 * A CPU in an idle core is always the best choice for tasks with
+	 * cookies.
+	 */
+	return idle_core;
+}
+
+static inline bool sched_group_cookie_match(struct rq *rq,
+					    struct task_struct *p,
+					    struct sched_group *group)
+{
+	int cpu;
+
+	/* Ignore cookie match if core scheduler is not enabled on the CPU. */
+	if (!sched_core_enabled(rq))
+		return true;
+
+	for_each_cpu_and(cpu, sched_group_span(group), p->cpus_ptr) {
+		if (sched_core_cookie_match(cpu_rq(cpu), p))
+			return true;
+	}
+	return false;
+}
+
+static inline bool sched_core_enqueued(struct task_struct *p)
+{
+	return !RB_EMPTY_NODE(&p->core_node);
+}
+
+
+static inline bool task_has_sched_core(struct task_struct *p)
+{
+	if (sched_core_disabled())
+		return false;
+
+	return !!p->core_cookie;
+}
+
+#else /* !CONFIG_SCHED_CORE: */
+
+static inline bool sched_core_enabled(struct rq *rq)
+{
+	return false;
+}
+
+static inline bool sched_core_disabled(void)
+{
+	return true;
+}
+
+static inline bool forced_idle_rq(struct rq *rq)
+{
+	return false;
+}
+
+static inline raw_spinlock_t *rq_lockp(struct rq *rq)
+{
+	return &rq->__lock;
+}
+
+static inline raw_spinlock_t *__rq_lockp(struct rq *rq)
+	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
+{
+	return &rq->__lock;
+}
+
+static inline bool sched_cpu_cookie_match(struct rq *rq, struct task_struct *p)
+{
+	return true;
+}
+
+static inline bool sched_core_cookie_match(struct rq *rq, struct task_struct *p)
+{
+	return true;
+}
+
+static inline bool sched_group_cookie_match(struct rq *rq,
+					    struct task_struct *p,
+					    struct sched_group *group)
+{
+	return true;
+}
+
+static inline bool task_has_sched_core(struct task_struct *p)
+{
+	return false;
+}
+
+#endif /* !CONFIG_SCHED_CORE */
+
+static inline void lockdep_assert_rq_held(struct rq *rq)
+	__assumes_ctx_lock(__rq_lockp(rq))
+{
+	lockdep_assert_held(__rq_lockp(rq));
+}
+
+#ifndef __SAFE_C__
+extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
+	__acquires(__rq_lockp(rq));
+
+extern bool raw_spin_rq_trylock(struct rq *rq)
+	__cond_acquires(true, __rq_lockp(rq));
+#endif
+
+static inline void raw_spin_rq_lock(struct rq *rq)
+	__acquires(__rq_lockp(rq))
+{
+	raw_spin_rq_lock_nested(rq, 0);
+}
+
+static inline void raw_spin_rq_unlock(struct rq *rq)
+	__releases(__rq_lockp(rq))
+{
+	raw_spin_unlock(rq_lockp(rq));
+}
+
+static inline void raw_spin_rq_lock_irq(struct rq *rq)
+	__acquires(__rq_lockp(rq))
+{
+	local_irq_disable();
+	raw_spin_rq_lock(rq);
+}
+
+static inline void raw_spin_rq_unlock_irq(struct rq *rq)
+	__releases(__rq_lockp(rq))
+{
+	raw_spin_rq_unlock(rq);
+	local_irq_enable();
+}
+
+static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
+	__acquires(__rq_lockp(rq))
+{
+	unsigned long flags;
+
+	local_irq_save(flags);
+	raw_spin_rq_lock(rq);
+
+	return flags;
+}
+
+static inline void raw_spin_rq_unlock_irqrestore(struct rq *rq, unsigned long flags)
+	__releases(__rq_lockp(rq))
+{
+	raw_spin_rq_unlock(rq);
+	local_irq_restore(flags);
+}
+
+#define raw_spin_rq_lock_irqsave(rq, flags)	\
+do {						\
+	flags = _raw_spin_rq_lock_irqsave(rq);	\
+} while (0)
+
+
+static inline void update_idle_core(struct rq *rq)
+{
+	if (sched_smt_active())
+		__update_idle_core(rq);
+}
+
+#ifdef CONFIG_FAIR_GROUP_SCHED
+static inline struct task_struct *task_of(struct sched_entity *se)
+{
+	WARN_ON_ONCE(!entity_is_task(se));
+	return container_of(se, struct task_struct, se);
+}
+
+static inline struct cfs_rq *task_cfs_rq(struct task_struct *p)
+{
+	return p->se.cfs_rq;
+}
+
+/* runqueue on which this entity is (to be) queued */
+static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
+{
+	return se->cfs_rq;
+}
+
+/* runqueue "owned" by this group */
+static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
+{
+	return grp->my_q;
+}
+
+#else /* !CONFIG_FAIR_GROUP_SCHED: */
+
+#define task_of(_se)		container_of(_se, struct task_struct, se)
+
+static inline struct cfs_rq *task_cfs_rq(const struct task_struct *p)
+{
+	return &task_rq(p)->cfs;
+}
+
+__unsafe static inline struct cfs_rq *cfs_rq_of(const struct sched_entity *se)
+{
+	const struct task_struct *p = task_of(se);
+	struct rq *rq = task_rq(p);
+
+	return &rq->cfs;
+}
+
+/* runqueue "owned" by this group */
+#ifdef __SAFE_C__
+static inline struct cfs_rq *__safec_nullable group_cfs_rq(struct sched_entity *grp)
+{
+	return (struct cfs_rq *__safec_nullable)0;
+}
+#else
+static inline struct cfs_rq *group_cfs_rq(struct sched_entity *grp)
+{
+	return NULL;
+}
+#endif
+
+#endif /* !CONFIG_FAIR_GROUP_SCHED */
+
+
+/*
+ * rq::clock_update_flags bits
+ *
+ * %RQCF_REQ_SKIP - will request skipping of clock update on the next
+ *  call to __schedule(). This is an optimisation to avoid
+ *  neighbouring rq clock updates.
+ *
+ * %RQCF_ACT_SKIP - is set from inside of __schedule() when skipping is
+ *  in effect and calls to update_rq_clock() are being ignored.
+ *
+ * %RQCF_UPDATED - is a debug flag that indicates whether a call has been
+ *  made to update_rq_clock() since the last time rq::lock was pinned.
+ *
+ * If inside of __schedule(), clock_update_flags will have been
+ * shifted left (a left shift is a cheap operation for the fast path
+ * to promote %RQCF_REQ_SKIP to %RQCF_ACT_SKIP), so you must use,
+ *
+ *	if (rq-clock_update_flags >= RQCF_UPDATED)
+ *
+ * to check if %RQCF_UPDATED is set. It'll never be shifted more than
+ * one position though, because the next rq_unpin_lock() will shift it
+ * back.
+ */
+#define RQCF_REQ_SKIP		0x01
+#define RQCF_ACT_SKIP		0x02
+#define RQCF_UPDATED		0x04
+
+static inline void assert_clock_updated(struct rq *rq)
+{
+	/*
+	 * The only reason for not seeing a clock update since the
+	 * last rq_pin_lock() is if we're currently skipping updates.
+	 */
+	WARN_ON_ONCE(rq->clock_update_flags < RQCF_ACT_SKIP);
+}
+
+static inline u64 rq_clock(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	assert_clock_updated(rq);
+
+	return rq->clock;
+}
+
+static inline u64 rq_clock_task(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	assert_clock_updated(rq);
+
+	return rq->clock_task;
+}
+
+static inline void rq_clock_skip_update(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	rq->clock_update_flags |= RQCF_REQ_SKIP;
+}
+
+/*
+ * See rt task throttling, which is the only time a skip
+ * request is canceled.
+ */
+static inline void rq_clock_cancel_skipupdate(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	rq->clock_update_flags &= ~RQCF_REQ_SKIP;
+}
+
+/*
+ * During cpu offlining and rq wide unthrottling, we can trigger
+ * an update_rq_clock() for several cfs and rt runqueues (Typically
+ * when using list_for_each_entry_*)
+ * rq_clock_start_loop_update() can be called after updating the clock
+ * once and before iterating over the list to prevent multiple update.
+ * After the iterative traversal, we need to call rq_clock_stop_loop_update()
+ * to clear RQCF_ACT_SKIP of rq->clock_update_flags.
+ */
+static inline void rq_clock_start_loop_update(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	WARN_ON_ONCE(rq->clock_update_flags & RQCF_ACT_SKIP);
+	rq->clock_update_flags |= RQCF_ACT_SKIP;
+}
+
+static inline void rq_clock_stop_loop_update(struct rq *rq)
+{
+	lockdep_assert_rq_held(rq);
+	rq->clock_update_flags &= ~RQCF_ACT_SKIP;
+}
+
+struct rq_flags {
+	unsigned long flags;
+	struct pin_cookie cookie;
+	/*
+	 * A copy of (rq::clock_update_flags & RQCF_UPDATED) for the
+	 * current pin context is stashed here in case it needs to be
+	 * restored in rq_repin_lock().
+	 */
+	unsigned int clock_update_flags;
+};
+
+#ifdef CONFIG_SCHED_CLASS_EXT
+static inline void scx_rq_clock_update(struct rq *rq, u64 clock)
+{
+	if (!scx_enabled())
+		return;
+	WRITE_ONCE(rq->scx.clock, clock);
+	smp_store_release(&rq->scx.flags, rq->scx.flags | SCX_RQ_CLK_VALID);
+}
+
+static inline void scx_rq_clock_invalidate(struct rq *rq)
+{
+	if (!scx_enabled())
+		return;
+	WRITE_ONCE(rq->scx.flags, rq->scx.flags & ~SCX_RQ_CLK_VALID);
+}
+
+#else /* !CONFIG_SCHED_CLASS_EXT: */
+static inline void scx_rq_clock_update(struct rq *rq, u64 clock) {}
+static inline void scx_rq_clock_invalidate(struct rq *rq) {}
+#endif /* !CONFIG_SCHED_CLASS_EXT */
+
+__unsafe static __always_inline struct task_struct *safec_rq_curr(struct rq *rq)
+{
+	return rq->curr;
+}
+
+__unsafe static __always_inline struct task_struct *safec_read_once_rq_curr(struct rq *rq)
+{
+	return READ_ONCE(rq->curr);
+}
+
+__unsafe static __always_inline struct task_struct *safec_rq_donor(struct rq *rq)
+{
+	return rq->donor;
+}
+
+__unsafe static __always_inline struct task_struct *safec_read_once_rq_donor(struct rq *rq)
+{
+	return READ_ONCE(rq->donor);
+}
+
+__unsafe static __always_inline struct task_struct *safec_rq_idle(struct rq *rq)
+{
+	return rq->idle;
+}
+
+__unsafe static __always_inline struct root_domain *__safec_nullable safec_rq_rd(struct rq *rq)
+{
+	return rq->rd;
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable safec_rq_sd(struct rq *rq)
+{
+	return rq->sd;
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable safec_rq_stop(struct rq *rq)
+{
+	return rq->stop;
+}
+
+__unsafe static __always_inline struct sched_dl_entity *__safec_nullable safec_rq_dl_server(struct rq *rq)
+{
+	return rq->dl_server;
+}
+
+__unsafe static __always_inline void safec_rq_set_dl_server(struct rq *rq, struct sched_dl_entity *__safec_nullable dl_se)
+{
+	rq->dl_server = dl_se;
+}
+
+__unsafe static __always_inline void safec_sched_push_cpu_stop_nowait_cpu(unsigned int cpu,
+									 struct task_struct *p)
+{
+	stop_one_cpu_nowait(cpu, push_cpu_stop, p, &safec_cpu_rq(cpu)->push_work);
+}
+
+__unsafe static __always_inline struct rq *_Static
+safec_task_rq_lock(struct task_struct *p, struct rq_flags *rf)
+{
+	return task_rq_lock(p, rf);
+}
+
+__unsafe static __always_inline struct rq *_Static
+safec___task_rq_lock(struct task_struct *p, struct rq_flags *rf)
+{
+	return __task_rq_lock(p, rf);
+}
+
+__unsafe static __always_inline void safec_rq_donor_update_curr(struct rq *rq)
+{
+	rq->donor->sched_class->update_curr(rq);
+}
+
+__unsafe static __always_inline __noreturn void safec_sched_bug(void)
+{
+	BUG();
+	unreachable();
+}
+
+__unsafe static __always_inline void safec_sched_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void safec_sched_bug_on_preempt_or_irqs(void)
+{
+	BUG_ON(preempt_count() || !irqs_disabled());
+}
+
+__unsafe static __always_inline void safec_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline bool
+safec_is_current(const struct task_struct *p)
+{
+	return p == current;
+}
+
+__unsafe static __always_inline int safec_current_normal_prio(void)
+{
+	return current->normal_prio;
+}
+
+__unsafe static __always_inline void
+safec_trace_set_current_state(int state_value)
+{
+	trace_call__sched_set_state_tp(current, state_value);
+}
+
+__unsafe static __always_inline struct mm_struct *
+safec_task_active_mm(const struct task_struct *p)
+{
+	return __safec_require_mm(p->active_mm);
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+safec_cpumask_of(unsigned int cpu)
+{
+	return cpumask_of(cpu);
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+safec_housekeeping_domain_mask(void)
+{
+	return housekeeping_cpumask(HK_TYPE_DOMAIN);
+}
+
+__unsafe static __always_inline int safec_per_cpu_sd_llc_id(int cpu)
+{
+	return per_cpu(sd_llc_id, cpu);
+}
+
+__unsafe static __always_inline int safec_per_cpu_sd_share_id(int cpu)
+{
+	return per_cpu(sd_share_id, cpu);
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_rq_xchg_stop(struct rq *rq, struct task_struct *__safec_nullable stop)
+{
+	struct task_struct *__safec_nullable old = rq->stop;
+
+	rq->stop = stop;
+	return old;
+}
+
+__unsafe static __always_inline void
+safec_rq_set_idle(struct rq *rq, struct task_struct *idle)
+{
+	rq->idle = idle;
+}
+
+static __always_inline void safec_rq_set_idle_balance(struct rq *rq, int val)
+{
+	rq->idle_balance = val;
+}
+
+__unsafe static __always_inline struct rq *_Static __safec_nullable
+safec_find_lock_rq(struct task_struct *p, struct rq *rq)
+{
+	if (p->sched_class->find_lock_rq)
+		return p->sched_class->find_lock_rq(p, rq);
+	return NULL;
+}
+
+static __always_inline void safec_rq_set_push_busy(struct rq *rq, bool val)
+{
+	rq->push_busy = val;
+}
+
+static __always_inline void
+safec_rq_set_ttwu_pending(struct rq *rq, unsigned int val)
+{
+	WRITE_ONCE(rq->ttwu_pending, val);
+}
+
+static __always_inline void
+safec_rq_set_calc_load_update(struct rq *rq, unsigned long val)
+{
+	rq->calc_load_update = val;
+}
+
+static __always_inline void safec_rq_promote_clock_update(struct rq *rq)
+{
+	rq->clock_update_flags <<= 1;
+}
+
+static __always_inline void
+safec_rq_set_clock_update_flags(struct rq *rq, unsigned int val)
+{
+	rq->clock_update_flags = val;
+}
+
+__unsafe static __always_inline const struct sched_class *
+safec_rq_next_class(const struct rq *rq)
+{
+	return rq->next_class;
+}
+
+__unsafe static __always_inline void
+safec_rq_set_next_class(struct rq *rq, const struct sched_class *class)
+{
+	rq->next_class = class;
+}
+
+__unsafe static __always_inline void
+safec_rq_next_class_wakeup_preempt(struct rq *rq, struct task_struct *p, int flags)
+{
+	rq->next_class->wakeup_preempt(rq, p, flags);
+}
+
+__unsafe static __always_inline bool
+safec_is_retry_task(const struct task_struct *__safec_nullable p)
+{
+	return p == RETRY_TASK;
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+safec_task_cpu_fallback_mask(const struct task_struct *p)
+{
+	return task_cpu_fallback_mask((struct task_struct *)p);
+}
+
+__unsafe static __always_inline void safec_set_current_uninterruptible(void)
+{
+	set_current_state(TASK_UNINTERRUPTIBLE);
+}
+
+__unsafe static __always_inline void
+safec_rq_rcu_init_curr(struct rq *rq, struct task_struct *next)
+{
+	RCU_INIT_POINTER(rq->curr, next);
+}
+
+__unsafe static __always_inline void
+safec_rq_rcu_assign_curr(struct rq *rq, struct task_struct *idle)
+{
+	rcu_assign_pointer(rq->curr, idle);
+}
+
+__unsafe static __always_inline struct task_struct *
+safec_rq_deref_curr(struct rq *rq)
+{
+	return rcu_dereference(rq->curr);
+}
+
+struct safec_prev_mm_box {
+	struct mm_struct *_Unchecked __safec_nullable mm;
+};
+
+__unsafe static __always_inline void
+safec_rq_take_prev_mm_box(struct rq *rq, struct safec_prev_mm_box *box)
+{
+	box->mm = rq->prev_mm;
+	rq->prev_mm = NULL;
+}
+
+static __always_inline void
+safec_finish_prev_mm_box(struct safec_prev_mm_box *box)
+{
+	struct mm_struct *__safec_nullable mm;
+
+	__unsafe {
+		mm = box->mm;
+	}
+	if (mm) {
+		membarrier_mm_sync_core_before_usermode(mm);
+		mmdrop_lazy_tlb_sched(mm);
+	}
+}
+
+static __always_inline const struct cpumask *
+safec_rd_span(const struct root_domain *rd)
+{
+	return rd->span;
+}
+
+static __always_inline struct cpumask *
+safec_rd_online(struct root_domain *rd)
+{
+	return rd->online;
+}
+
+__unsafe static __always_inline int
+safec_put_user_int(int val, int __user *__safec_nullable _Unchecked uptr)
+{
+	return put_user(val, uptr);
+}
+
+__unsafe static inline void assert_balance_callbacks_empty(struct rq *rq)
+{
+	WARN_ON_ONCE(IS_ENABLED(CONFIG_PROVE_LOCKING) &&
+		     rq->balance_callback &&
+		     rq->balance_callback != &balance_push_callback);
+}
+
+/*
+ * Lockdep annotation that avoids accidental unlocks; it's like a
+ * sticky/continuous lockdep_assert_held().
+ *
+ * This avoids code that has access to 'struct rq *rq' (basically everything in
+ * the scheduler) from accidentally unlocking the rq if they do not also have a
+ * copy of the (on-stack) 'struct rq_flags rf'.
+ *
+ * Also see Documentation/locking/lockdep-design.rst.
+ */
+__unsafe static inline void rq_pin_lock(struct rq *rq, struct rq_flags *rf)
+{
+	rf->cookie = lockdep_pin_lock(__rq_lockp(rq));
+
+	rq->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
+	rf->clock_update_flags = 0;
+	assert_balance_callbacks_empty(rq);
+}
+
+__unsafe static inline void rq_unpin_lock(struct rq *rq, struct rq_flags *rf)
+{
+	if (rq->clock_update_flags > RQCF_ACT_SKIP)
+		rf->clock_update_flags = RQCF_UPDATED;
+
+	scx_rq_clock_invalidate(rq);
+	lockdep_unpin_lock(__rq_lockp(rq), rf->cookie);
+}
+
+__unsafe static inline void rq_repin_lock(struct rq *rq, struct rq_flags *rf)
+{
+	lockdep_repin_lock(__rq_lockp(rq), rf->cookie);
+
+	/*
+	 * Restore the value we stashed in @rf for this pin context.
+	 */
+	rq->clock_update_flags |= rf->clock_update_flags;
+}
+
+
+static inline void
+__task_rq_unlock(struct rq *rq, struct task_struct *p, struct rq_flags *rf)
+	__releases(__rq_lockp(rq))
+{
+	rq_unpin_lock(rq, rf);
+	raw_spin_rq_unlock(rq);
+}
+
+static inline void
+task_rq_unlock(struct rq *rq, struct task_struct *p, struct rq_flags *rf)
+	__releases(__rq_lockp(rq), &p->pi_lock)
+{
+	__task_rq_unlock(rq, p, rf);
+	raw_spin_unlock_irqrestore(&p->pi_lock, rf->flags);
+}
+
+
+static inline void rq_lock_irqsave(struct rq *rq, struct rq_flags *rf)
+	__acquires(__rq_lockp(rq))
+{
+	raw_spin_rq_lock_irqsave(rq, rf->flags);
+	rq_pin_lock(rq, rf);
+}
+
+static inline void rq_lock_irq(struct rq *rq, struct rq_flags *rf)
+	__acquires(__rq_lockp(rq))
+{
+	raw_spin_rq_lock_irq(rq);
+	rq_pin_lock(rq, rf);
+}
+
+static inline void rq_lock(struct rq *rq, struct rq_flags *rf)
+	__acquires(__rq_lockp(rq))
+{
+	raw_spin_rq_lock(rq);
+	rq_pin_lock(rq, rf);
+}
+
+static inline void rq_unlock_irqrestore(struct rq *rq, struct rq_flags *rf)
+	__releases(__rq_lockp(rq))
+{
+	rq_unpin_lock(rq, rf);
+	raw_spin_rq_unlock_irqrestore(rq, rf->flags);
+}
+
+static inline void rq_unlock_irq(struct rq *rq, struct rq_flags *rf)
+	__releases(__rq_lockp(rq))
+{
+	rq_unpin_lock(rq, rf);
+	raw_spin_rq_unlock_irq(rq);
+}
+
+static inline void rq_unlock(struct rq *rq, struct rq_flags *rf)
+	__releases(__rq_lockp(rq))
+{
+	rq_unpin_lock(rq, rf);
+	raw_spin_rq_unlock(rq);
+}
+
+DEFINE_LOCK_GUARD_1(rq_lock, struct rq,
+		    rq_lock(_T->lock, &_T->rf),
+		    rq_unlock(_T->lock, &_T->rf),
+		    struct rq_flags rf)
+
+DECLARE_LOCK_GUARD_1_ATTRS(rq_lock, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_rq_lock_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock, _T)
+
+DEFINE_LOCK_GUARD_1(rq_lock_irq, struct rq,
+		    rq_lock_irq(_T->lock, &_T->rf),
+		    rq_unlock_irq(_T->lock, &_T->rf),
+		    struct rq_flags rf)
+
+DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irq, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_rq_lock_irq_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock_irq, _T)
+
+DEFINE_LOCK_GUARD_1(rq_lock_irqsave, struct rq,
+		    rq_lock_irqsave(_T->lock, &_T->rf),
+		    rq_unlock_irqrestore(_T->lock, &_T->rf),
+		    struct rq_flags rf)
+
+DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irqsave, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_rq_lock_irqsave_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock_irqsave, _T)
+
+DEFINE_LOCK_GUARD_1(raw_spin_rq_lock_irqsave, struct rq,
+		    raw_spin_rq_lock_irqsave(_T->lock, _T->flags),
+		    raw_spin_rq_unlock_irqrestore(_T->lock, _T->flags),
+		    unsigned long flags)
+
+DECLARE_LOCK_GUARD_1_ATTRS(raw_spin_rq_lock_irqsave, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_raw_spin_rq_lock_irqsave_constructor(_T) \
+	WITH_LOCK_GUARD_1_ATTRS(raw_spin_rq_lock_irqsave, _T)
+
+#define this_rq_lock_irq(...) __acquire_ret(_this_rq_lock_irq(__VA_ARGS__), __rq_lockp(__ret))
+static inline struct rq *_this_rq_lock_irq(struct rq_flags *rf) __acquires_ret
+{
+	struct rq *rq;
+
+	local_irq_disable();
+	rq = this_rq();
+	rq_lock(rq, rf);
+
+	return rq;
+}
+
+__unsafe static inline void
+queue_balance_callback(struct rq *rq,
+		       struct balance_callback *head,
+		       void (*func)(struct rq *__single rq))
+{
+	lockdep_assert_rq_held(rq);
+
+	/*
+	 * Don't (re)queue an already queued item; nor queue anything when
+	 * balance_push() is active, see the comment with
+	 * balance_push_callback.
+	 */
+	if (unlikely(head->next || rq->balance_callback == head ||
+		     rq->balance_callback == &balance_push_callback))
+		return;
+
+	head->func = func;
+	head->next = rq->balance_callback;
+	rq->balance_callback = head;
+}
+
+#define rcu_dereference_sched_domain(p) \
+	rcu_dereference_all_check((p), lockdep_is_held(&sched_domains_mutex))
+
+/*
+ * The domain tree (rq->sd) is protected by RCU's quiescent state transition.
+ * See destroy_sched_domains: call_rcu for details.
+ *
+ * The domain tree of any CPU may only be accessed from within
+ * preempt-disabled sections.
+ */
+#define for_each_domain(cpu, __sd) \
+	for (__sd = rcu_dereference_sched_domain(cpu_rq(cpu)->sd); \
+			__sd; __sd = __sd->parent)
+
+#ifdef __SAFE_C__
+#define safec_for_each_domain(cpu, __sd) \
+	for (__sd = safec_rq_sd_rcu(cpu_rq(cpu)); \
+	     __sd; __sd = safec_sd_next_parent(__sd))
+#else
+#define safec_for_each_domain(cpu, __sd) for_each_domain(cpu, __sd)
+#endif
+
+/**
+ * highest_flag_domain - Return highest sched_domain containing flag.
+ * @cpu:	The CPU whose highest level of sched domain is to
+ *		be returned.
+ * @flag:	The flag to check for the highest sched_domain
+ *		for the given CPU.
+ *
+ * Returns the highest sched_domain of a CPU which contains @flag. If @flag has
+ * the SDF_SHARED_CHILD metaflag, all the children domains also have @flag.
+ */
+__unsafe static inline struct sched_domain *__safec_nullable highest_flag_domain(int cpu, int flag)
+{
+	struct sched_domain *__safec_nullable sd, *__safec_nullable hsd = NULL;
+
+	for_each_domain(cpu, sd) {
+		if (sd->flags & flag) {
+			hsd = sd;
+			continue;
+		}
+
+		/*
+		 * Stop the search if @flag is known to be shared at lower
+		 * levels. It will not be found further up.
+		 */
+		if (flag & SD_SHARED_CHILD_MASK)
+			break;
+	}
+
+	return hsd;
+}
+
+__unsafe static inline struct sched_domain *__safec_nullable lowest_flag_domain(int cpu, int flag)
+{
+	struct sched_domain *__safec_nullable sd;
+
+	for_each_domain(cpu, sd) {
+		if (sd->flags & flag)
+			break;
+	}
+
+	return sd;
+}
+
+#ifndef __SAFE_C__
+DECLARE_PER_CPU(struct sched_domain __rcu *, sd_llc);
+DECLARE_PER_CPU(struct sched_domain_shared __rcu *, sd_llc_shared);
+DECLARE_PER_CPU(struct sched_domain_shared __rcu *, sd_balance_shared);
+DECLARE_PER_CPU(struct sched_domain __rcu *, sd_numa);
+DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_packing);
+DECLARE_PER_CPU(struct sched_domain __rcu *, sd_asym_cpucapacity);
+#endif
+
+/*
+ * Is p the current execution context?
+ */
+__unsafe static inline int task_current(const struct rq *rq, const struct task_struct *p)
+{
+	return rq->curr == p;
+}
+
+/*
+ * Is p the current scheduling context?
+ *
+ * Note that it might be the current execution context at the same time if
+ * rq->curr == rq->donor == p.
+ */
+__unsafe static inline int task_current_donor(const struct rq *rq, const struct task_struct *p)
+{
+	return rq->donor == p;
+}
+
+__unsafe static inline void put_prev_task(struct rq *rq, struct task_struct *prev)
+{
+	WARN_ON_ONCE(rq->donor != prev);
+	prev->sched_class->put_prev_task(rq, prev, 0);
+}
+
+static inline void set_next_task(struct rq *rq, struct task_struct *next)
+{
+	__unsafe {
+		next->sched_class->set_next_task(rq, next, SNT_NORMAL);
+	}
+}
+
+__unsafe static inline void
+__put_prev_set_next_dl_server(struct rq *rq,
+			      struct task_struct *prev,
+			      struct task_struct *next)
+{
+	prev->dl_server = NULL;
+	next->dl_server = rq->dl_server;
+	rq->dl_server = NULL;
+}
+
+__unsafe static inline void put_prev_set_next_task(struct rq *rq,
+						   struct task_struct *prev,
+						   struct task_struct *next)
+{
+	WARN_ON_ONCE(rq->donor != prev);
+
+	__put_prev_set_next_dl_server(rq, prev, next);
+
+	if (next == prev) {
+		next->sched_class->set_next_task(rq, next, SNT_REPICK);
+		return;
+	}
+
+	prev->sched_class->put_prev_task(rq, prev, next);
+	next->sched_class->set_next_task(rq, next, SNT_PICK);
+}
+
+__unsafe static inline void rq_modified_begin(struct rq *rq, const struct sched_class *class)
+{
+	if (sched_class_above(rq->next_class, class))
+		rq->next_class = class;
+}
+
+__unsafe static inline bool rq_modified_above(struct rq *rq, const struct sched_class *class)
+{
+	return sched_class_above(rq->next_class, class);
+}
+
+__unsafe static inline bool sched_stop_runnable(struct rq *rq)
+{
+	struct task_struct *__safec_nullable stop = rq->stop;
+
+	return stop && task_on_rq_queued(stop);
+}
+
+static inline bool sched_dl_runnable(struct rq *rq)
+{
+	return rq->dl.dl_nr_running > 0;
+}
+
+static inline bool sched_rt_runnable(struct rq *rq)
+{
+	return rq->rt.rt_queued > 0;
+}
+
+static inline bool sched_fair_runnable(struct rq *rq)
+{
+	return rq->cfs.nr_queued > 0;
+}
+
+__unsafe static inline struct task_struct *__safec_nullable get_push_task(struct rq *rq)
+{
+	struct task_struct *p = rq->donor;
+
+	lockdep_assert_rq_held(rq);
+
+	if (rq->push_busy)
+		return 0;
+
+	if (p->nr_cpus_allowed == 1)
+		return 0;
+
+	if (p->migration_disabled)
+		return 0;
+
+	rq->push_busy = true;
+	return get_task_struct(p);
+}
+#ifdef CONFIG_CPU_IDLE
+
+static inline void idle_set_state(struct rq *rq,
+				  struct cpuidle_state *__safec_nullable idle_state)
+{
+	rq->idle_state = idle_state;
+}
+
+static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
+{
+	lockdep_assert(rcu_read_lock_any_held());
+
+	return rq->idle_state;
+}
+
+#else /* !CONFIG_CPU_IDLE: */
+
+static inline void idle_set_state(struct rq *rq,
+				  struct cpuidle_state *__safec_nullable idle_state)
+{
+}
+
+static inline struct cpuidle_state *__safec_nullable idle_get_state(struct rq *rq)
+{
+	return NULL;
+}
+
+#endif /* !CONFIG_CPU_IDLE */
+
+#ifdef CONFIG_NO_HZ_FULL
+/*
+ * Tick may be needed by tasks in the runqueue depending on their policy and
+ * requirements. If tick is needed, lets send the target an IPI to kick it out of
+ * nohz mode if necessary.
+ */
+static inline void sched_update_tick_dependency(struct rq *rq)
+{
+	int cpu = cpu_of(rq);
+
+	if (!tick_nohz_full_cpu(cpu))
+		return;
+
+	if (sched_can_stop_tick(rq))
+		tick_nohz_dep_clear_cpu(cpu, TICK_DEP_BIT_SCHED);
+	else
+		tick_nohz_dep_set_cpu(cpu, TICK_DEP_BIT_SCHED);
+}
+#else /* !CONFIG_NO_HZ_FULL: */
+static inline void sched_update_tick_dependency(struct rq *rq) { }
+#endif /* !CONFIG_NO_HZ_FULL */
+
+static inline void add_nr_running(struct rq *rq, unsigned count)
+{
+	unsigned prev_nr = rq->nr_running;
+
+	rq->nr_running = prev_nr + count;
+	if (trace_sched_update_nr_running_tp_enabled()) {
+		call_trace_sched_update_nr_running(rq, count);
+	}
+
+	if (prev_nr < 2 && rq->nr_running >= 2) {
+		struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
+		if (rd)
+			set_rd_overloaded(rd, 1);
+	}
+
+	sched_update_tick_dependency(rq);
+}
+
+static inline void sub_nr_running(struct rq *rq, unsigned count)
+{
+	rq->nr_running -= count;
+	if (trace_sched_update_nr_running_tp_enabled()) {
+		call_trace_sched_update_nr_running(rq, -count);
+	}
+
+	/* Check if we still need preemption */
+	sched_update_tick_dependency(rq);
+}
+
+static inline void __block_task(struct rq *rq, struct task_struct *p)
+{
+	if (p->sched_contributes_to_load)
+		rq->nr_uninterruptible++;
+
+	ASSERT_EXCLUSIVE_WRITER(p->on_rq);
+
+	/*
+	 * The moment this write goes through, ttwu() can swoop in and migrate
+	 * this task, rendering our rq->__lock ineffective.
+	 *
+	 * __schedule()				try_to_wake_up()
+	 *   LOCK rq->__lock			  LOCK p->pi_lock
+	 *   pick_next_task()
+	 *     pick_next_task_fair()
+	 *       pick_next_entity()
+	 *         dequeue_entities()
+	 *           __block_task()
+	 *             RELEASE p->on_rq = 0	  if (p->on_rq && ...)
+	 *					    break;
+	 *
+	 *					  ACQUIRE (after ctrl-dep)
+	 *
+	 *					  cpu = select_task_rq();
+	 *					  set_task_cpu(p, cpu);
+	 *					  ttwu_queue()
+	 *					    ttwu_do_activate()
+	 *					      LOCK rq->__lock
+	 *					      activate_task()
+	 *					        STORE p->on_rq = 1
+	 *   UNLOCK rq->__lock
+	 *
+	 * Callers must ensure to not reference @p after this -- we no longer
+	 * own it.
+	 */
+	smp_store_release(&p->on_rq, 0);
+}
+
+/*
+ * attach_task() -- attach the task detached by detach_task() to its new rq.
+ */
+static inline void attach_task(struct rq *rq, struct task_struct *p)
+{
+	lockdep_assert_rq_held(rq);
+
+	WARN_ON_ONCE(task_rq(p) != rq);
+	activate_task(rq, p, ENQUEUE_NOCLOCK);
+	wakeup_preempt(rq, p, 0);
+}
+
+/*
+ * attach_one_task() -- attaches the task returned from detach_one_task() to
+ * its new rq.
+ */
+__unsafe static inline void attach_one_task(struct rq *rq, struct task_struct *p)
+{
+	guard(rq_lock)(rq);
+	update_rq_clock(rq);
+	attach_task(rq, p);
+}
+
+/*
+ * __attach_tasks() - attaches a list of tasks (using se.group_node) to
+ * the new rq
+ */
+__unsafe static inline void __attach_tasks(struct rq *rq, struct list_head *tasks)
+{
+	guard(rq_lock)(rq);
+	update_rq_clock(rq);
+
+	while (!list_empty(tasks)) {
+		struct task_struct *p;
+
+		p = list_first_entry(tasks, struct task_struct, se.group_node);
+		list_del_init(&p->se.group_node);
+
+		attach_task(rq, p);
+	}
+}
+
+#ifdef CONFIG_SCHED_HRTICK
+
+/*
+ * Use hrtick when:
+ *  - enabled by features
+ *  - hrtimer is actually high res
+ */
+static inline bool hrtick_enabled(struct rq *rq)
+{
+	return cpu_active(cpu_of(rq)) && hrtimer_highres_enabled();
+}
+
+static inline bool hrtick_enabled_fair(struct rq *rq)
+{
+	return sched_feat(HRTICK) && hrtick_enabled(rq);
+}
+
+static inline bool hrtick_enabled_dl(struct rq *rq)
+{
+	return sched_feat(HRTICK_DL) && hrtick_enabled(rq);
+}
+
+static inline bool hrtick_active(struct rq *rq)
+{
+	return hrtimer_active(&rq->hrtick_timer);
+}
+
+#else /* !CONFIG_SCHED_HRTICK: */
+static inline bool hrtick_enabled_fair(struct rq *rq) { return false; }
+static inline bool hrtick_enabled_dl(struct rq *rq) { return false; }
+static inline bool hrtick_enabled(struct rq *rq) { return false; }
+#endif /* !CONFIG_SCHED_HRTICK */
+
+/*
+ * In double_lock_balance()/double_rq_lock(), we use raw_spin_rq_lock() to
+ * acquire rq lock instead of rq_lock(). So at the end of these two functions
+ * we need to call double_rq_clock_clear_update() to clear RQCF_UPDATED of
+ * rq->clock_update_flags to avoid the WARN_DOUBLE_CLOCK warning.
+ */
+static inline void double_rq_clock_clear_update(struct rq *rq1, struct rq *rq2)
+{
+	rq1->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
+	rq2->clock_update_flags &= (RQCF_REQ_SKIP|RQCF_ACT_SKIP);
+}
+
+#define DEFINE_LOCK_GUARD_2(name, type, _lock, _unlock, ...)				\
+__DEFINE_UNLOCK_GUARD(name, type, _unlock, type *lock2; __VA_ARGS__)			\
+static inline class_##name##_t class_##name##_constructor(type *lock, type *lock2)	\
+	__no_context_analysis								\
+{ class_##name##_t _t = { .lock = lock, .lock2 = lock2 }, *_T = &_t;			\
+  _lock; return _t; }
+#define DECLARE_LOCK_GUARD_2_ATTRS(_name, _lock, _unlock1, _unlock2)			\
+static inline class_##_name##_t class_##_name##_constructor(lock_##_name##_t *_T1,	\
+							    lock_##_name##_t *_T2) _lock; \
+static __always_inline void __class_##_name##_cleanup_ctx1(class_##_name##_t **_T1)	\
+	__no_context_analysis _unlock1 { }						\
+static __always_inline void __class_##_name##_cleanup_ctx2(class_##_name##_t **_T2)	\
+	__no_context_analysis _unlock2 { }
+#define WITH_LOCK_GUARD_2_ATTRS(_name, _T1, _T2)					\
+	class_##_name##_constructor(_T1, _T2),						\
+	*__UNIQUE_ID(unlock1) __cleanup(__class_##_name##_cleanup_ctx1) = (void *)(_T1),\
+	*__UNIQUE_ID(unlock2) __cleanup(__class_##_name##_cleanup_ctx2) = (void *)(_T2)
+
+static inline bool rq_order_less(struct rq *rq1, struct rq *rq2)
+{
+#ifdef CONFIG_SCHED_CORE
+	/*
+	 * In order to not have {0,2},{1,3} turn into into an AB-BA,
+	 * order by core-id first and cpu-id second.
+	 *
+	 * Notably:
+	 *
+	 *	double_rq_lock(0,3); will take core-0, core-1 lock
+	 *	double_rq_lock(1,2); will take core-1, core-0 lock
+	 *
+	 * when only cpu-id is considered.
+	 */
+	if (rq1->core->cpu < rq2->core->cpu)
+		return true;
+	if (rq1->core->cpu > rq2->core->cpu)
+		return false;
+
+	/*
+	 * __sched_core_flip() relies on SMT having cpu-id lock order.
+	 */
+#endif /* CONFIG_SCHED_CORE */
+	return rq1->cpu < rq2->cpu;
+}
+
+#ifndef __SAFE_C__
+extern void double_rq_lock(struct rq *rq1, struct rq *rq2)
+	__acquires(__rq_lockp(rq1), __rq_lockp(rq2));
+#endif
+
+#ifdef CONFIG_PREEMPTION
+
+/*
+ * fair double_lock_balance: Safely acquires both rq->locks in a fair
+ * way at the expense of forcing extra atomic operations in all
+ * invocations.  This assures that the double_lock is acquired using the
+ * same underlying policy as the spinlock_t on this architecture, which
+ * reduces latency compared to the unfair variant below.  However, it
+ * also adds more overhead and therefore may reduce throughput.
+ */
+static inline int _double_lock_balance(struct rq *this_rq, struct rq *busiest)
+	__must_hold(__rq_lockp(this_rq))
+	__acquires(__rq_lockp(busiest))
+{
+	raw_spin_rq_unlock(this_rq);
+	double_rq_lock(this_rq, busiest);
+
+	return 1;
+}
+
+#else /* !CONFIG_PREEMPTION: */
+/*
+ * Unfair double_lock_balance: Optimizes throughput at the expense of
+ * latency by eliminating extra atomic operations when the locks are
+ * already in proper order on entry.  This favors lower CPU-ids and will
+ * grant the double lock to lower CPUs over higher ids under contention,
+ * regardless of entry order into the function.
+ */
+static inline int _double_lock_balance(struct rq *this_rq, struct rq *busiest)
+	__must_hold(__rq_lockp(this_rq))
+	__acquires(__rq_lockp(busiest))
+{
+	if (__rq_lockp(this_rq) == __rq_lockp(busiest)) {
+		__acquire(__rq_lockp(busiest)); /* already held */
+		double_rq_clock_clear_update(this_rq, busiest);
+		return 0;
+	}
+
+	if (likely(raw_spin_rq_trylock(busiest))) {
+		double_rq_clock_clear_update(this_rq, busiest);
+		return 0;
+	}
+
+	if (rq_order_less(this_rq, busiest)) {
+		raw_spin_rq_lock_nested(busiest, SINGLE_DEPTH_NESTING);
+		double_rq_clock_clear_update(this_rq, busiest);
+		return 0;
+	}
+
+	raw_spin_rq_unlock(this_rq);
+	double_rq_lock(this_rq, busiest);
+
+	return 1;
+}
+
+#endif /* !CONFIG_PREEMPTION */
+
+/*
+ * double_lock_balance - lock the busiest runqueue, this_rq is locked already.
+ */
+static inline int double_lock_balance(struct rq *this_rq, struct rq *busiest)
+	__must_hold(__rq_lockp(this_rq))
+	__acquires(__rq_lockp(busiest))
+{
+	lockdep_assert_irqs_disabled();
+
+	return _double_lock_balance(this_rq, busiest);
+}
+
+static inline void double_unlock_balance(struct rq *this_rq, struct rq *busiest)
+	__releases(__rq_lockp(busiest))
+{
+	if (__rq_lockp(this_rq) != __rq_lockp(busiest))
+		raw_spin_rq_unlock(busiest);
+	else
+		__release(__rq_lockp(busiest)); /* fake release */
+	lock_set_subclass(&__rq_lockp(this_rq)->dep_map, 0, _RET_IP_);
+}
+
+/*
+ * double_rq_unlock - safely unlock two runqueues
+ *
+ * Note this does not restore interrupts like task_rq_unlock,
+ * you need to do so manually after calling.
+ */
+static inline void double_rq_unlock(struct rq *rq1, struct rq *rq2)
+	__releases(__rq_lockp(rq1), __rq_lockp(rq2))
+{
+	if (__rq_lockp(rq1) != __rq_lockp(rq2))
+		raw_spin_rq_unlock(rq2);
+	else
+		__release(__rq_lockp(rq2)); /* fake release */
+	raw_spin_rq_unlock(rq1);
+}
+
+#ifdef CONFIG_NO_HZ_COMMON
+#define nohz_flags(cpu)		(&cpu_rq(cpu)->nohz_flags)
+
+#endif /* CONFIG_NO_HZ_COMMON */
+
+#include "stats.h"
+
+#if defined(CONFIG_SCHED_CORE) && defined(CONFIG_SCHEDSTATS)
+
+
+static inline void sched_core_account_forceidle(struct rq *rq)
+{
+	if (schedstat_enabled())
+		__sched_core_account_forceidle(rq);
+}
+
+
+static inline void sched_core_tick(struct rq *rq)
+{
+	if (sched_core_enabled(rq) && schedstat_enabled())
+		__sched_core_tick(rq);
+}
+
+#else /* !(CONFIG_SCHED_CORE && CONFIG_SCHEDSTATS): */
+
+static inline void sched_core_account_forceidle(struct rq *rq) { }
+
+static inline void sched_core_tick(struct rq *rq) { }
+
+#endif /* !(CONFIG_SCHED_CORE && CONFIG_SCHEDSTATS) */
+
+#ifdef CONFIG_CPU_FREQ
+
+DECLARE_PER_CPU(struct update_util_data __rcu *, cpufreq_update_util_data);
+
+/**
+ * cpufreq_update_util - Take a note about CPU utilization changes.
+ * @rq: Runqueue to carry out the update for.
+ * @flags: Update reason flags.
+ *
+ * This function is called by the scheduler on the CPU whose utilization is
+ * being updated.
+ *
+ * It can only be called from RCU-sched read-side critical sections.
+ *
+ * The way cpufreq is currently arranged requires it to evaluate the CPU
+ * performance state (frequency/voltage) on a regular basis to prevent it from
+ * being stuck in a completely inadequate performance level for too long.
+ * That is not guaranteed to happen if the updates are only triggered from CFS
+ * and DL, though, because they may not be coming in if only RT tasks are
+ * active all the time (or there are RT tasks only).
+ *
+ * As a workaround for that issue, this function is called periodically by the
+ * RT sched class to trigger extra cpufreq updates to prevent it from stalling,
+ * but that really is a band-aid.  Going forward it should be replaced with
+ * solutions targeted more specifically at RT tasks.
+ */
+static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
+{
+	struct update_util_data *data;
+
+	data = rcu_dereference_sched(*per_cpu_ptr(&cpufreq_update_util_data,
+						  cpu_of(rq)));
+	if (data)
+		data->func(data, rq_clock(rq), flags);
+}
+#else /* !CONFIG_CPU_FREQ: */
+static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) { }
+#endif /* !CONFIG_CPU_FREQ */
+
+static inline unsigned long cpu_bw_dl(struct rq *rq)
+{
+	return (rq->dl.running_bw * SCHED_CAPACITY_SCALE) >> BW_SHIFT;
+}
+
+static inline unsigned long cpu_util_dl(struct rq *rq)
+{
+	return READ_ONCE(rq->avg_dl.util_avg);
+}
+
+static inline unsigned long cpu_util_rt(struct rq *rq)
+{
+	return READ_ONCE(rq->avg_rt.util_avg);
+}
+
+#ifdef CONFIG_UCLAMP_TASK
+static inline unsigned long uclamp_rq_get(struct rq *rq,
+					  enum uclamp_id clamp_id)
+{
+	return READ_ONCE(rq->uclamp[clamp_id].value);
+}
+
+static inline void uclamp_rq_set(struct rq *rq, enum uclamp_id clamp_id,
+				 unsigned int value)
+{
+	WRITE_ONCE(rq->uclamp[clamp_id].value, value);
+}
+
+static inline bool uclamp_rq_is_idle(struct rq *rq)
+{
+	return rq->uclamp_flags & UCLAMP_FLAG_IDLE;
+}
+
+/* Is the rq being capped/throttled by uclamp_max? */
+static inline bool uclamp_rq_is_capped(struct rq *rq)
+{
+	unsigned long rq_util;
+	unsigned long max_util;
+
+	if (!uclamp_is_used())
+		return false;
+
+	rq_util = cpu_util_cfs(cpu_of(rq)) + cpu_util_rt(rq);
+	max_util = READ_ONCE(rq->uclamp[UCLAMP_MAX].value);
+
+	return max_util != SCHED_CAPACITY_SCALE && rq_util >= max_util;
+}
+
+#else /* !CONFIG_UCLAMP_TASK: */
+static inline bool uclamp_rq_is_capped(struct rq *rq) { return false; }
+
+static inline unsigned long
+uclamp_rq_get(struct rq *rq, enum uclamp_id clamp_id)
+{
+	if (clamp_id == UCLAMP_MIN)
+		return 0;
+
+	return SCHED_CAPACITY_SCALE;
+}
+
+static inline void
+uclamp_rq_set(struct rq *rq, enum uclamp_id clamp_id, unsigned int value)
+{
+}
+
+static inline bool uclamp_rq_is_idle(struct rq *rq)
+{
+	return false;
+}
+
+#endif /* !CONFIG_UCLAMP_TASK */
+
+#ifdef CONFIG_HAVE_SCHED_AVG_IRQ
+static inline unsigned long cpu_util_irq(struct rq *rq)
+{
+	return READ_ONCE(rq->avg_irq.util_avg);
+}
+
+#else /* !CONFIG_HAVE_SCHED_AVG_IRQ: */
+static inline unsigned long cpu_util_irq(struct rq *rq)
+{
+	return 0;
+}
+
+#endif /* !CONFIG_HAVE_SCHED_AVG_IRQ */
+
+#ifdef CONFIG_MEMBARRIER
+
+/*
+ * The scheduler provides memory barriers required by membarrier between:
+ * - prior user-space memory accesses and store to rq->membarrier_state,
+ * - store to rq->membarrier_state and following user-space memory accesses.
+ * In the same way it provides those guarantees around store to rq->curr.
+ */
+static inline void membarrier_switch_mm(struct rq *rq,
+					struct mm_struct *prev_mm,
+					struct mm_struct *next_mm)
+{
+	int membarrier_state;
+
+	if (prev_mm == next_mm)
+		return;
+
+	membarrier_state = atomic_read(&next_mm->membarrier_state);
+	if (READ_ONCE(rq->membarrier_state) == membarrier_state)
+		return;
+
+	WRITE_ONCE(rq->membarrier_state, membarrier_state);
+}
+
+#else /* !CONFIG_MEMBARRIER: */
+
+static inline void membarrier_switch_mm(struct rq *rq,
+					struct mm_struct *prev_mm,
+					struct mm_struct *next_mm)
+{
+}
+
+#endif /* !CONFIG_MEMBARRIER */
+
+static inline
+void move_queued_task_locked(struct rq *src_rq, struct rq *dst_rq, struct task_struct *task)
+{
+	lockdep_assert_rq_held(src_rq);
+	lockdep_assert_rq_held(dst_rq);
+
+	deactivate_task(src_rq, task, 0);
+	set_task_cpu(task, dst_rq->cpu);
+	activate_task(dst_rq, task, 0);
+	wakeup_preempt(dst_rq, task, 0);
+}
+
+static __always_inline void
+safec_move_queued_task_locked_to_cpu(int src_cpu, int dst_cpu, struct task_struct *p)
+{
+	move_queued_task_locked(safec_cpu_rq(src_cpu), safec_cpu_rq(dst_cpu), p);
+}
+
+static inline
+bool task_is_pushable(const struct rq *rq, const struct task_struct *p, int cpu)
+{
+	if (!task_on_cpu(rq, p) &&
+	    cpumask_test_cpu(cpu, &p->cpus_mask))
+		return true;
+
+	return false;
+}
+
 /*
  * The 'sched_change' pattern is the safe, easy and slow way of changing a
  * task's scheduling properties. It dequeues a task, such that the scheduler
@@ -4495,11 +4571,172 @@ extern void balance_callbacks(struct rq *rq, struct balance_callback *__safec_nu
  * and drain_offline_rq().
  */
 
+struct affinity_context;
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_rq_sd_rcu_legacy(struct rq *rq);
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_sd_next_parent_legacy(struct sched_domain *sd);
+__unsafe static __always_inline const struct cpumask *
+safec_sched_domain_span_legacy(struct sched_domain *sd);
+
+__unsafe static __always_inline void
+safec_affinity_ctx_init_legacy(struct affinity_context *ac,
+			       const struct cpumask *new_mask,
+			       unsigned int flags);
+__unsafe static __always_inline const struct cpumask *
+safec_affinity_ctx_new_mask_legacy(const struct affinity_context *ctx);
+__unsafe static __always_inline void
+safec_set_cpus_allowed_ptr_and_swap_legacy(struct task_struct *p,
+					   struct affinity_context *ctx,
+					   bool update_ptr);
+
+__unsafe static __always_inline bool
+safec_scx_allow_ttwu_queue_legacy(const struct task_struct *p);
+__unsafe static __always_inline void
+safec_scx_pre_fork_legacy(struct task_struct *p);
+__unsafe static __always_inline int
+safec_scx_fork_legacy(struct task_struct *p, struct kernel_clone_args *kargs);
+__unsafe static __always_inline void
+safec_scx_cancel_fork_legacy(struct task_struct *p);
+__unsafe static __always_inline void
+safec_scx_post_fork_legacy(struct task_struct *p);
+__unsafe static __always_inline void
+safec_scx_rq_activate_legacy(struct rq *rq);
+__unsafe static __always_inline void
+safec_scx_rq_deactivate_legacy(struct rq *rq);
+__unsafe static __always_inline bool
+safec_scx_allow_proxy_exec_legacy(const struct task_struct *p);
+__unsafe static __always_inline void
+safec_scx_proxy_donor_start_legacy(struct rq *rq);
+__unsafe static __always_inline void
+safec_scx_proxy_reenqueue_retry_legacy(struct rq *rq, struct task_struct *next);
+__unsafe static __always_inline void
+safec_scx_dead_legacy(struct task_struct *p);
+__unsafe static __always_inline void
+safec_scx_tick_legacy(struct rq *rq);
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_rq_sd_rcu(struct rq *rq)
+{
+	return safec_rq_sd_rcu_legacy(rq);
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_sd_next_parent(struct sched_domain *sd)
+{
+	return safec_sd_next_parent_legacy(sd);
+}
+
+__unsafe static __always_inline const struct cpumask *
+safec_sched_domain_span(struct sched_domain *sd)
+{
+	return safec_sched_domain_span_legacy(sd);
+}
+
+__unsafe static __always_inline void
+safec_affinity_ctx_init(struct affinity_context *ac,
+			const struct cpumask *new_mask,
+			unsigned int flags)
+{
+	safec_affinity_ctx_init_legacy(ac, new_mask, flags);
+}
+
+__unsafe static __always_inline const struct cpumask *
+safec_affinity_ctx_new_mask(const struct affinity_context *ctx)
+{
+	return safec_affinity_ctx_new_mask_legacy(ctx);
+}
+
+__unsafe static __always_inline void
+safec_set_cpus_allowed_ptr_and_swap(struct task_struct *p,
+				    struct affinity_context *ctx,
+				    bool update_ptr)
+{
+	safec_set_cpus_allowed_ptr_and_swap_legacy(p, ctx, update_ptr);
+}
+
+__unsafe static __always_inline bool
+safec_scx_allow_ttwu_queue(const struct task_struct *p)
+{
+	return safec_scx_allow_ttwu_queue_legacy(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_pre_fork(struct task_struct *p)
+{
+	safec_scx_pre_fork_legacy(p);
+}
+
+__unsafe static __always_inline int
+safec_scx_fork(struct task_struct *p, struct kernel_clone_args *kargs)
+{
+	return safec_scx_fork_legacy(p, kargs);
+}
+
+__unsafe static __always_inline void
+safec_scx_cancel_fork(struct task_struct *p)
+{
+	safec_scx_cancel_fork_legacy(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_post_fork(struct task_struct *p)
+{
+	safec_scx_post_fork_legacy(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_rq_activate(struct rq *rq)
+{
+	safec_scx_rq_activate_legacy(rq);
+}
+
+__unsafe static __always_inline void
+safec_scx_rq_deactivate(struct rq *rq)
+{
+	safec_scx_rq_deactivate_legacy(rq);
+}
+
+__unsafe static __always_inline bool
+safec_scx_allow_proxy_exec(const struct task_struct *p)
+{
+	return safec_scx_allow_proxy_exec_legacy(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_proxy_donor_start(struct rq *rq)
+{
+	safec_scx_proxy_donor_start_legacy(rq);
+}
+
+__unsafe static __always_inline void
+safec_scx_proxy_reenqueue_retry(struct rq *rq, struct task_struct *next)
+{
+	safec_scx_proxy_reenqueue_retry_legacy(rq, next);
+}
+
+__unsafe static __always_inline void
+safec_scx_dead(struct task_struct *p)
+{
+	safec_scx_dead_legacy(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_tick(struct rq *rq)
+{
+	safec_scx_tick_legacy(rq);
+}
+
 /*
  * This structure is a temporary, used to preserve/convey the queueing state
  * of the task between sched_change_begin() and sched_change_end(). Ensuring
  * the task's queueing state is idempotent across the operation.
  */
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct sched_change_ctx {
 	u64			prio;
 	struct task_struct	*p;
@@ -4509,10 +4746,34 @@ struct sched_change_ctx {
 	bool			running;
 };
 
-struct sched_change_ctx *sched_change_begin(struct task_struct *p, unsigned int flags);
-void sched_change_end(struct sched_change_ctx *ctx);
+DEFINE_LOCK_GUARD_1(task_rq_lock, struct task_struct,
+		    _T->rq = task_rq_lock(_T->lock, &_T->rf),
+		    task_rq_unlock(_T->rq, _T->lock, &_T->rf),
+		    struct rq *rq; struct rq_flags rf)
+DECLARE_LOCK_GUARD_1_ATTRS(task_rq_lock, __acquires(_T->pi_lock), __releases((*(struct task_struct **)_T)->pi_lock))
+#define class_task_rq_lock_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(task_rq_lock, _T)
 
-typedef struct sched_change_ctx *__single sched_change_ctx_t;
+DEFINE_LOCK_GUARD_1(__task_rq_lock, struct task_struct,
+		    _T->rq = __task_rq_lock(_T->lock, &_T->rf),
+		    __task_rq_unlock(_T->rq, _T->lock, &_T->rf),
+		    struct rq *rq; struct rq_flags rf)
+
+DEFINE_LOCK_GUARD_2(double_raw_spinlock, raw_spinlock_t,
+		    double_raw_lock(_T->lock, _T->lock2),
+		    double_raw_unlock(_T->lock, _T->lock2))
+
+DECLARE_LOCK_GUARD_2_ATTRS(double_raw_spinlock,
+			   __acquires(_T1, _T2),
+			   __releases(*(raw_spinlock_t **)_T1),
+			   __releases(*(raw_spinlock_t **)_T2));
+#define class_double_raw_spinlock_constructor(_T1, _T2) \
+	WITH_LOCK_GUARD_2_ATTRS(double_raw_spinlock, _T1, _T2)
+
+DEFINE_LOCK_GUARD_2(double_rq_lock, struct rq,
+		    double_rq_lock(_T->lock, _T->lock2),
+		    double_rq_unlock(_T->lock, _T->lock2))
+
+typedef struct sched_change_ctx *sched_change_ctx_t;
 
 DEFINE_CLASS(sched_change, sched_change_ctx_t,
 	     sched_change_end(_T),
@@ -4523,10 +4784,129 @@ DEFINE_CLASS_IS_UNCONDITIONAL(sched_change)
 
 #include "ext/ext.h"
 
-#ifdef CONFIG_PREFERRED_CPU
-void sched_push_current_non_preferred_cpu(struct rq *rq);
-#else	/* !CONFIG_PREFERRED_CPU */
-static inline void sched_push_current_non_preferred_cpu(struct rq *rq) { }
-#endif
+struct affinity_context {
+	const struct cpumask	*new_mask;
+	struct cpumask		*__safec_nullable user_mask;
+	unsigned int		flags;
+};
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_rq_sd_rcu_legacy(struct rq *rq)
+{
+	return rcu_dereference_sched_domain(rq->sd);
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_sd_next_parent_legacy(struct sched_domain *sd)
+{
+	return sd->parent;
+}
+
+__unsafe static __always_inline const struct cpumask *
+safec_sched_domain_span_legacy(struct sched_domain *sd)
+{
+	return sched_domain_span(sd);
+}
+
+__unsafe static __always_inline void
+safec_affinity_ctx_init_legacy(struct affinity_context *ac,
+			       const struct cpumask *new_mask,
+			       unsigned int flags)
+{
+	ac->new_mask = new_mask;
+	ac->user_mask = NULL;
+	ac->flags = flags;
+}
+
+__unsafe static __always_inline const struct cpumask *
+safec_affinity_ctx_new_mask_legacy(const struct affinity_context *ctx)
+{
+	return ctx->new_mask;
+}
+
+__unsafe static __always_inline void
+safec_set_cpus_allowed_ptr_and_swap_legacy(struct task_struct *p,
+					   struct affinity_context *ctx,
+					   bool update_ptr)
+{
+	if (update_ptr) {
+		p->cpus_ptr = ctx->new_mask;
+		return;
+	}
+	if (ctx->flags & SCA_USER)
+		swap(p->user_cpus_ptr, ctx->user_mask);
+}
+
+__unsafe static __always_inline bool
+safec_scx_allow_ttwu_queue_legacy(const struct task_struct *p)
+{
+	return scx_allow_ttwu_queue(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_pre_fork_legacy(struct task_struct *p)
+{
+	scx_pre_fork(p);
+}
+
+__unsafe static __always_inline int
+safec_scx_fork_legacy(struct task_struct *p, struct kernel_clone_args *kargs)
+{
+	return scx_fork(p, kargs);
+}
+
+__unsafe static __always_inline void
+safec_scx_cancel_fork_legacy(struct task_struct *p)
+{
+	scx_cancel_fork(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_post_fork_legacy(struct task_struct *p)
+{
+	scx_post_fork(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_rq_activate_legacy(struct rq *rq)
+{
+	scx_rq_activate(rq);
+}
+
+__unsafe static __always_inline void
+safec_scx_rq_deactivate_legacy(struct rq *rq)
+{
+	scx_rq_deactivate(rq);
+}
+
+__unsafe static __always_inline bool
+safec_scx_allow_proxy_exec_legacy(const struct task_struct *p)
+{
+	return scx_allow_proxy_exec(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_proxy_donor_start_legacy(struct rq *rq)
+{
+	scx_proxy_donor_start(rq);
+}
+
+__unsafe static __always_inline void
+safec_scx_proxy_reenqueue_retry_legacy(struct rq *rq, struct task_struct *next)
+{
+	scx_proxy_reenqueue_retry(rq, next);
+}
+
+__unsafe static __always_inline void
+safec_scx_dead_legacy(struct task_struct *p)
+{
+	sched_ext_dead(p);
+}
+
+__unsafe static __always_inline void
+safec_scx_tick_legacy(struct rq *rq)
+{
+	scx_tick(rq);
+}
 
 #endif /* _KERNEL_SCHED_SCHED_H */

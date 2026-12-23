@@ -13,14 +13,14 @@ struct hidraw {
 	int exist;
 	int open;
 	wait_queue_head_t wait;
-	struct hid_device *hid;
-	struct device *dev;
+	struct hid_device *_Unchecked hid;
+	struct device *_Unchecked dev;
 	spinlock_t list_lock;
 	struct list_head list;
 };
 
 struct hidraw_report {
-	__u8 *value;
+	__u8 *_Unchecked value;
 	int len;
 };
 
@@ -28,8 +28,8 @@ struct hidraw_list {
 	struct hidraw_report buffer[HIDRAW_BUFFER_SIZE];
 	int head;
 	int tail;
-	struct fasync_struct *fasync;
-	struct hidraw *hidraw;
+	struct fasync_struct *_Unchecked fasync;
+	struct hidraw *_Unchecked hidraw;
 	struct list_head node;
 	struct mutex read_mutex;
 	bool revoked;

@@ -37,9 +37,9 @@ __unsafe static DEFINE_MUTEX(param_lock);
 #define KPARAM_MUTEX(mod)	(&param_lock)
 #endif
 
-static inline void check_kparam_locked(struct module *__safec_nullable mod)
+__unsafe static inline void check_kparam_locked(struct module *__safec_nullable mod)
 {
-	__unsafe { BUG_ON(!mutex_is_locked(KPARAM_MUTEX(mod))); }
+	BUG_ON(!mutex_is_locked(KPARAM_MUTEX(mod)));
 }
 #else
 static inline void check_kparam_locked(struct module *__safec_nullable mod)
@@ -66,7 +66,7 @@ __unsafe static inline char *_Unchecked params_kmalloc_val(struct kmalloced_para
 				     (unsigned long)p + offsetof(struct kmalloced_param, val));
 }
 
-__unsafe static inline bool params_matches_val(struct kmalloced_param *p, void *param)
+static inline bool params_matches_val(struct kmalloced_param *p, void *param)
 {
 	return (unsigned long)p + offsetof(struct kmalloced_param, val) ==
 	       (unsigned long)param;
@@ -1092,8 +1092,22 @@ const struct kernel_param_ops param_ops_string = {
 EXPORT_SYMBOL(param_ops_string);
 
 /* sysfs output in /sys/module/XYZ/parameters/ */
+#ifdef __SAFE_C__
+__unsafe static inline const struct module_attribute *
+to_module_attr(const struct attribute *n)
+{
+	return container_of_const(n, struct module_attribute, attr);
+}
+
+__unsafe static inline struct module_kobject *
+to_module_kobject(struct kobject *n)
+{
+	return container_of(n, struct module_kobject, kobj);
+}
+#else
 #define to_module_attr(n) container_of_const(n, struct module_attribute, attr)
 #define to_module_kobject(n) container_of(n, struct module_kobject, kobj)
+#endif
 
 struct param_attribute
 {
@@ -1109,7 +1123,36 @@ struct module_param_attrs
 };
 
 #ifdef CONFIG_SYSFS
+#ifdef __SAFE_C__
+__unsafe static inline const struct param_attribute *
+to_param_attr(const struct module_attribute *n)
+{
+	return container_of_const(n, struct param_attribute, mattr);
+}
+#else
 #define to_param_attr(n) container_of_const(n, struct param_attribute, mattr)
+#endif
+
+__unsafe static inline bool kp_has_get(const struct kernel_param *kp)
+{
+	return kp->ops->get != NULL;
+}
+
+__unsafe static inline int kp_call_get(char *buf, const struct kernel_param *kp)
+{
+	return kp->ops->get(buf, kp);
+}
+
+__unsafe static inline bool kp_has_set(const struct kernel_param *kp)
+{
+	return kp->ops->set != NULL;
+}
+
+__unsafe static inline int kp_call_set(const char *buf,
+				       const struct kernel_param *kp)
+{
+	return kp->ops->set(buf, kp);
+}
 
 static ssize_t param_attr_show(const struct module_attribute *mattr,
 			       struct module_kobject *mk, char *buf)
@@ -1117,14 +1160,18 @@ static ssize_t param_attr_show(const struct module_attribute *mattr,
 	int count;
 	const struct param_attribute *attribute = to_param_attr(mattr);
 	const struct kernel_param *kp;
+	struct module *__safec_nullable mod;
 
-	__unsafe { kp = attribute->param; }
-	if (!kp->ops->get)
+	__unsafe {
+		kp = attribute->param;
+		mod = mk->mod;
+	}
+	if (!kp_has_get(kp))
 		return -EPERM;
 
-	kernel_param_lock(mk->mod);
-	count = kp->ops->get(buf, kp);
-	kernel_param_unlock(mk->mod);
+	kernel_param_lock(mod);
+	count = kp_call_get(buf, kp);
+	kernel_param_unlock(mod);
 	return count;
 }
 
@@ -1136,17 +1183,21 @@ static ssize_t param_attr_store(const struct module_attribute *mattr,
  	int err;
 	const struct param_attribute *attribute = to_param_attr(mattr);
 	const struct kernel_param *kp;
+	struct module *__safec_nullable mod;
 
-	__unsafe { kp = attribute->param; }
-	if (!kp->ops->set)
+	__unsafe {
+		kp = attribute->param;
+		mod = mk->mod;
+	}
+	if (!kp_has_set(kp))
 		return -EPERM;
 
-	kernel_param_lock(mk->mod);
+	kernel_param_lock(mod);
 	if (param_check_unsafe(kp))
-		err = kp->ops->set(buf, kp);
+		err = kp_call_set(buf, kp);
 	else
 		err = -EPERM;
-	kernel_param_unlock(mk->mod);
+	kernel_param_unlock(mod);
 	if (!err)
 		return len;
 	return err;
@@ -1379,7 +1430,7 @@ struct kset *__safec_nullable module_kset;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static inline struct module_kobject *
+static inline struct module_kobject *
 params_to_module_kobject(struct kobject *kobj)
 {
 	return to_module_kobject(kobj);

@@ -60,7 +60,7 @@ struct xdp_mem_info {
 struct page_pool;
 
 struct xdp_rxq_info {
-	struct net_device *dev;
+	struct net_device *_Unchecked dev;
 	u32 queue_index;
 	u32 reg_state;
 	struct xdp_mem_info mem;
@@ -68,7 +68,7 @@ struct xdp_rxq_info {
 } ____cacheline_aligned; /* perf critical, avoid false-sharing */
 
 struct xdp_txq_info {
-	struct net_device *dev;
+	struct net_device *_Unchecked dev;
 };
 
 enum xdp_buff_flags {
@@ -84,12 +84,12 @@ enum xdp_buff_flags {
 };
 
 struct xdp_buff {
-	void *data;
-	void *data_end;
-	void *data_meta;
-	void *data_hard_start;
-	struct xdp_rxq_info *rxq;
-	struct xdp_txq_info *txq;
+	void *_Unchecked data;
+	void *_Unchecked data_end;
+	void *_Unchecked data_meta;
+	void *_Unchecked data_hard_start;
+	struct xdp_rxq_info *_Unchecked rxq;
+	struct xdp_txq_info *_Unchecked txq;
 
 	union {
 		struct {
@@ -164,23 +164,21 @@ xdp_init_buff(struct xdp_buff *xdp, u32 frame_sz, struct xdp_rxq_info *rxq)
 #endif
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 xdp_prepare_buff(struct xdp_buff *xdp, unsigned char *hard_start,
 		 int headroom, int data_len, const bool meta_valid)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned char *__single data =
-			__unsafe_forge_single(unsigned char *,
-					      (unsigned long)hard_start + headroom);
+	unsigned char *__single data =
+		__unsafe_forge_single(unsigned char *,
+				      (unsigned long)hard_start + headroom);
 
-		xdp->data_hard_start = hard_start;
-		xdp->data = data;
-		xdp->data_end = __unsafe_forge_single(void *,
-						      (unsigned long)data + data_len);
-		xdp->data_meta = meta_valid ? data :
-			__unsafe_forge_single(void *, (unsigned long)data + 1);
-	}
+	xdp->data_hard_start = hard_start;
+	xdp->data = data;
+	xdp->data_end = __unsafe_forge_single(void *,
+					      (unsigned long)data + data_len);
+	xdp->data_meta = meta_valid ? data :
+		__unsafe_forge_single(void *, (unsigned long)data + 1);
 #else
 	unsigned char *data = hard_start + headroom;
 
@@ -198,13 +196,11 @@ xdp_prepare_buff(struct xdp_buff *xdp, unsigned char *hard_start,
  * is used for XDP_PASS, when constructing the SKB via build_skb().
  */
 #ifdef __SAFE_C__
-static __always_inline void *xdp_data_hard_end(const struct xdp_buff *xdp)
+__unsafe static __always_inline void *xdp_data_hard_end(const struct xdp_buff *xdp)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *,
-			(unsigned long)xdp->data_hard_start + xdp->frame_sz -
-			SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
-	}
+	return __unsafe_forge_single(void *,
+		(unsigned long)xdp->data_hard_start + xdp->frame_sz -
+		SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
 }
 #else
 #define xdp_data_hard_end(xdp)				\
@@ -212,26 +208,28 @@ static __always_inline void *xdp_data_hard_end(const struct xdp_buff *xdp)
 	 SKB_DATA_ALIGN(sizeof(struct skb_shared_info)))
 #endif
 
-static inline struct skb_shared_info *
+__unsafe static inline struct skb_shared_info *
 xdp_get_shared_info_from_buff(const struct xdp_buff *xdp)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct skb_shared_info *,
-					     xdp_data_hard_end(xdp));
-	}
+	return __unsafe_forge_single(struct skb_shared_info *,
+				     xdp_data_hard_end(xdp));
 }
 
 static __always_inline unsigned int
 xdp_get_buff_len(const struct xdp_buff *xdp)
 {
-	unsigned int len = xdp->data_end - xdp->data;
+	unsigned int len;
 	const struct skb_shared_info *sinfo;
+
+	__unsafe { len = xdp->data_end - xdp->data; }
 
 	if (likely(!xdp_buff_has_frags(xdp)))
 		goto out;
 
-	sinfo = xdp_get_shared_info_from_buff(xdp);
-	len += sinfo->xdp_frags_size;
+	__unsafe {
+		sinfo = xdp_get_shared_info_from_buff(xdp);
+		len += sinfo->xdp_frags_size;
+	}
 out:
 	return len;
 }
@@ -257,7 +255,7 @@ void xdp_return_frag(netmem_ref netmem, const struct xdp_buff *xdp);
  * Return: true on success, false if there's no space for the frag in
  * the shared info struct.
  */
-static inline bool __xdp_buff_add_frag(struct xdp_buff *xdp, netmem_ref netmem,
+__unsafe static inline bool __xdp_buff_add_frag(struct xdp_buff *xdp, netmem_ref netmem,
 				       u32 offset, u32 size, u32 truesize,
 				       bool try_coalesce)
 {
@@ -314,7 +312,10 @@ fill:
 static inline bool xdp_buff_add_frag(struct xdp_buff *xdp, netmem_ref netmem,
 				     u32 offset, u32 size, u32 truesize)
 {
-	if (!__xdp_buff_add_frag(xdp, netmem, offset, size, truesize, true))
+	bool added;
+
+	__unsafe { added = __xdp_buff_add_frag(xdp, netmem, offset, size, truesize, true); }
+	if (!added)
 		return false;
 
 	if (unlikely(netmem_is_pfmemalloc(netmem)))
@@ -326,7 +327,7 @@ static inline bool xdp_buff_add_frag(struct xdp_buff *xdp, netmem_ref netmem,
 }
 
 struct xdp_frame {
-	void *__safec_nullable data;
+	void *_Unchecked __safec_nullable data;
 	u32 len;
 	u32 headroom;
 	u32 metasize; /* uses lower 8-bits */
@@ -334,7 +335,7 @@ struct xdp_frame {
 	 * while mem_type is valid on remote CPU.
 	 */
 	enum xdp_mem_type mem_type:32;
-	struct net_device *__safec_nullable dev_rx; /* used by cpumap */
+	struct net_device *_Unchecked __safec_nullable dev_rx; /* used by cpumap */
 	u32 frame_sz;
 	u32 flags; /* supported values defined in xdp_buff_flags */
 };
@@ -361,18 +362,16 @@ static __always_inline void xdp_frame_bulk_init(struct xdp_frame_bulk *bq)
 	bq->count = 0;
 }
 
-static inline struct skb_shared_info *
+__unsafe static inline struct skb_shared_info *
 xdp_get_shared_info_from_frame(const struct xdp_frame *frame)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned long data_hard_start =
-			(unsigned long)frame->data - frame->headroom - sizeof(*frame);
+	unsigned long data_hard_start =
+		(unsigned long)frame->data - frame->headroom - sizeof(*frame);
 
-		return __unsafe_forge_single(struct skb_shared_info *,
-			data_hard_start + frame->frame_sz -
-			SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
-	}
+	return __unsafe_forge_single(struct skb_shared_info *,
+		data_hard_start + frame->frame_sz -
+		SKB_DATA_ALIGN(sizeof(struct skb_shared_info)));
 #else
 	void *data_hard_start = frame->data - frame->headroom - sizeof(*frame);
 
@@ -394,7 +393,7 @@ static inline void xdp_scrub_frame(struct xdp_frame *frame)
 	frame->dev_rx = 0;
 }
 
-static inline void
+__unsafe static inline void
 xdp_update_skb_frags_info(struct sk_buff *skb, u8 nr_frags,
 			  unsigned int size, unsigned int truesize,
 			  u32 xdp_flags)
@@ -407,9 +406,7 @@ xdp_update_skb_frags_info(struct sk_buff *skb, u8 nr_frags,
 	 * reset it after that these fields aren't used anymore.
 	 */
 #ifdef __SAFE_C__
-	__unsafe {
-		sinfo->destructor_arg = 0;
-	}
+	sinfo->destructor_arg = 0;
 #else
 	sinfo->destructor_arg = NULL;
 #endif
@@ -435,20 +432,18 @@ struct sk_buff *xdp_build_skb_from_frame(struct xdp_frame *xdpf,
 					 struct net_device *dev);
 struct xdp_frame *xdpf_clone(struct xdp_frame *xdpf);
 
-static inline
+__unsafe static inline
 void xdp_convert_frame_to_buff(const struct xdp_frame *frame,
 			       struct xdp_buff *xdp)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned long d = (unsigned long)frame->data;
+	unsigned long d = (unsigned long)frame->data;
 
-		xdp->data_hard_start = __unsafe_forge_single(void *,
-			d - frame->headroom - sizeof(*frame));
-		xdp->data = frame->data;
-		xdp->data_end = __unsafe_forge_single(void *, d + frame->len);
-		xdp->data_meta = __unsafe_forge_single(void *, d - frame->metasize);
-	}
+	xdp->data_hard_start = __unsafe_forge_single(void *,
+		d - frame->headroom - sizeof(*frame));
+	xdp->data = frame->data;
+	xdp->data_end = __unsafe_forge_single(void *, d + frame->len);
+	xdp->data_meta = __unsafe_forge_single(void *, d - frame->metasize);
 #else
 	xdp->data_hard_start = frame->data - frame->headroom - sizeof(*frame);
 	xdp->data = frame->data;
@@ -464,22 +459,28 @@ int xdp_update_frame_from_buff(const struct xdp_buff *xdp,
 			       struct xdp_frame *xdp_frame)
 {
 	int metasize, headroom;
+	bool bad_tailroom;
 
 	/* Assure headroom is available for storing info */
-	headroom = xdp->data - xdp->data_hard_start;
-	metasize = xdp->data - xdp->data_meta;
+	__unsafe {
+		headroom = xdp->data - xdp->data_hard_start;
+		metasize = xdp->data - xdp->data_meta;
+	}
 	metasize = metasize > 0 ? metasize : 0;
 	if (unlikely((headroom - metasize) < sizeof(*xdp_frame)))
 		return -ENOSPC;
 
 	/* Catch if driver didn't reserve tailroom for skb_shared_info */
-	if (unlikely(xdp->data_end > xdp_data_hard_end(xdp))) {
+	__unsafe { bad_tailroom = xdp->data_end > xdp_data_hard_end(xdp); }
+	if (unlikely(bad_tailroom)) {
 		XDP_WARN("Driver BUG: missing reserved tailroom");
 		return -ENOSPC;
 	}
 
-	xdp_frame->data = xdp->data;
-	xdp_frame->len  = xdp->data_end - xdp->data;
+	__unsafe {
+		xdp_frame->data = xdp->data;
+		xdp_frame->len  = xdp->data_end - xdp->data;
+	}
 	xdp_frame->headroom = headroom - sizeof(*xdp_frame);
 	xdp_frame->metasize = metasize;
 	xdp_frame->frame_sz = xdp->frame_sz;
@@ -489,7 +490,7 @@ int xdp_update_frame_from_buff(const struct xdp_buff *xdp,
 }
 
 /* Convert xdp_buff to xdp_frame */
-static inline
+__unsafe static inline
 struct xdp_frame *__safec_nullable xdp_convert_buff_to_frame(struct xdp_buff *xdp)
 {
 	struct xdp_frame *__single xdp_frame;
@@ -498,10 +499,8 @@ struct xdp_frame *__safec_nullable xdp_convert_buff_to_frame(struct xdp_buff *xd
 		return xdp_convert_zc_to_xdp_frame(xdp);
 
 	/* Store info in top of packet */
-	__unsafe {
-		xdp_frame = __unsafe_forge_single(struct xdp_frame *,
-						  xdp->data_hard_start);
-	}
+	xdp_frame = __unsafe_forge_single(struct xdp_frame *,
+					  xdp->data_hard_start);
 	if (unlikely(xdp_update_frame_from_buff(xdp, xdp_frame) < 0))
 		return NULL;
 
@@ -599,14 +598,12 @@ static inline void xdp_rxq_info_detach_mem_model(struct xdp_rxq_info *xdp_rxq)
 /* Drivers not supporting XDP metadata can use this helper, which
  * rejects any room expansion for metadata as a result.
  */
-static __always_inline void
+__unsafe static __always_inline void
 xdp_set_data_meta_invalid(struct xdp_buff *xdp)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		xdp->data_meta = __unsafe_forge_single(void *,
-					(unsigned long)xdp->data + 1);
-	}
+	xdp->data_meta = __unsafe_forge_single(void *,
+				(unsigned long)xdp->data + 1);
 #else
 	xdp->data_meta = xdp->data + 1;
 #endif
@@ -629,7 +626,7 @@ static inline bool xdp_metalen_invalid(unsigned long metalen)
 }
 
 struct xdp_attachment_info {
-	struct bpf_prog *prog;
+	struct bpf_prog *_Unchecked prog;
 	u32 flags;
 };
 
@@ -759,7 +756,7 @@ static inline void xdp_clear_features_flag(struct net_device *dev)
 	xdp_set_features_flag(dev, 0);
 }
 
-static __always_inline u32 bpf_prog_run_xdp(const struct bpf_prog *prog,
+__unsafe static __always_inline u32 bpf_prog_run_xdp(const struct bpf_prog *prog,
 					    struct xdp_buff *xdp)
 {
 	/* Driver XDP hooks are invoked within a single NAPI poll cycle and thus

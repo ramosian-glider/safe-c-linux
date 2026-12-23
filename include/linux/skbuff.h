@@ -994,7 +994,7 @@ void kfree_skb_partial(struct sk_buff *skb, bool head_stolen);
 bool skb_try_coalesce(struct sk_buff *to, struct sk_buff *from,
 		      bool *fragstolen, int *delta_truesize);
 
-struct sk_buff *__safec_nullable __alloc_skb(unsigned int size, gfp_t priority, int flags,
+struct sk_buff *_Owned __safec_nullable __alloc_skb(unsigned int size, gfp_t priority, int flags,
 				      int node);
 struct sk_buff *__safec_nullable __build_skb(void *data, unsigned int frag_size);
 struct sk_buff *__safec_nullable build_skb(void *data, unsigned int frag_size);
@@ -1005,7 +1005,7 @@ void skb_attempt_defer_free(struct sk_buff *skb);
 struct sk_buff *__safec_nullable napi_build_skb(void *data, unsigned int frag_size);
 struct sk_buff *__safec_nullable slab_build_skb(void *data);
 
-static inline struct sk_buff *__safec_nullable alloc_skb(unsigned int size,
+static inline struct sk_buff *_Owned __safec_nullable alloc_skb(unsigned int size,
 						    gfp_t priority)
 {
 	return __alloc_skb(size, priority, 0, NUMA_NO_NODE);
@@ -1027,7 +1027,7 @@ struct sk_buff *__safec_nullable alloc_skb_for_msg(struct sk_buff *first);
  *
  * This function is a convenient wrapper around __alloc_skb().
  */
-static inline struct sk_buff *__safec_nullable alloc_skb_fclone(unsigned int size,
+static inline struct sk_buff *_Owned __safec_nullable alloc_skb_fclone(unsigned int size,
 							   gfp_t priority)
 {
 	return __alloc_skb(size, priority, SKB_ALLOC_FCLONE, NUMA_NO_NODE);
@@ -1298,48 +1298,28 @@ static inline void skb_might_realloc(struct sk_buff *skb) {}
 void *pskb_put(struct sk_buff *skb, struct sk_buff *tail, int len);
 void *skb_put(struct sk_buff *skb, unsigned int len);
 
-static inline void *skb_put_zero(struct sk_buff *skb, unsigned int len)
+__unsafe static inline void *skb_put_zero(struct sk_buff *skb, unsigned int len)
 {
-#ifdef __SAFE_C__
 	void *__single tmp = skb_put(skb, len);
 
-	__unsafe {
-		memset(__unsafe_forge_bidi_indexable(void *, tmp, len), 0, len);
-	}
+	memset(__unsafe_forge_bidi_indexable(void *, tmp, len), 0, len);
 	return tmp;
-#else
-	void *tmp = skb_put(skb, len);
-
-	memset(tmp, 0, len);
-
-	return tmp;
-#endif
 }
 
-static inline void *skb_put_data(struct sk_buff *skb, const void *data,
+__unsafe static inline void *skb_put_data(struct sk_buff *skb, const void *data,
 				 unsigned int len)
 {
-#ifdef __SAFE_C__
 	void *__single tmp = skb_put(skb, len);
 
-	__unsafe {
-		memcpy(__unsafe_forge_bidi_indexable(void *, tmp, len),
-		       __unsafe_forge_bidi_indexable(const void *, data, len),
-		       len);
-	}
+	memcpy(__unsafe_forge_bidi_indexable(void *, tmp, len),
+	       __unsafe_forge_bidi_indexable(const void *, data, len),
+	       len);
 	return tmp;
-#else
-	void *tmp = skb_put(skb, len);
-
-	memcpy(tmp, data, len);
-
-	return tmp;
-#endif
 }
 
-static inline void skb_put_u8(struct sk_buff *skb, u8 val)
+__unsafe static inline void skb_put_u8(struct sk_buff *skb, u8 val)
 {
-	__unsafe { *__unsafe_forge_single(u8 *, skb_put(skb, 1)) = val; }
+	*__unsafe_forge_single(u8 *, skb_put(skb, 1)) = val;
 }
 
 void *skb_push(struct sk_buff *skb, unsigned int len);
@@ -1423,7 +1403,7 @@ static inline void skb_queue_purge(struct sk_buff_head *list)
 unsigned int skb_rbtree_purge(struct rb_root *root);
 void skb_errqueue_purge(struct sk_buff_head *list);
 
-void *__netdev_alloc_frag_align(unsigned int fragsz, unsigned int align_mask);
+void *_Owned __netdev_alloc_frag_align(unsigned int fragsz, unsigned int align_mask);
 
 /**
  * netdev_alloc_frag - allocate a page fragment
@@ -1432,12 +1412,12 @@ void *__netdev_alloc_frag_align(unsigned int fragsz, unsigned int align_mask);
  * Allocates a frag from a page for receive buffer.
  * Uses GFP_ATOMIC allocations.
  */
-static inline void *netdev_alloc_frag(unsigned int fragsz)
+static inline void *_Owned netdev_alloc_frag(unsigned int fragsz)
 {
 	return __netdev_alloc_frag_align(fragsz, ~0u);
 }
 
-static inline void *netdev_alloc_frag_align(unsigned int fragsz,
+static inline void *_Owned netdev_alloc_frag_align(unsigned int fragsz,
 					    unsigned int align)
 {
 	WARN_ON_ONCE(!is_power_of_2(align));
@@ -1471,14 +1451,14 @@ static inline void skb_free_frag(void *addr)
 	page_frag_free(addr);
 }
 
-void *__napi_alloc_frag_align(unsigned int fragsz, unsigned int align_mask);
+void *_Owned __napi_alloc_frag_align(unsigned int fragsz, unsigned int align_mask);
 
-static inline void *napi_alloc_frag(unsigned int fragsz)
+static inline void *_Owned napi_alloc_frag(unsigned int fragsz)
 {
 	return __napi_alloc_frag_align(fragsz, ~0u);
 }
 
-static inline void *napi_alloc_frag_align(unsigned int fragsz,
+static inline void *_Owned napi_alloc_frag_align(unsigned int fragsz,
 					  unsigned int align)
 {
 	WARN_ON_ONCE(!is_power_of_2(align));
@@ -1500,7 +1480,7 @@ void __napi_kfree_skb(struct sk_buff *skb, enum skb_drop_reason reason);
  *
  * %NULL is returned if there is no free memory.
 */
-static inline struct page *__safec_nullable __dev_alloc_pages_noprof(gfp_t gfp_mask,
+static inline struct page *_Owned __safec_nullable __dev_alloc_pages_noprof(gfp_t gfp_mask,
 					     unsigned int order)
 {
 	/* This piece of code contains several assumptions.
@@ -1531,7 +1511,7 @@ static inline struct page *__safec_nullable __dev_alloc_pages_noprof(gfp_t gfp_m
  *
  * %NULL is returned if there is no free memory.
  */
-static inline struct page *__safec_nullable __dev_alloc_page_noprof(gfp_t gfp_mask)
+static inline struct page *_Owned __safec_nullable __dev_alloc_page_noprof(gfp_t gfp_mask)
 {
 	return __dev_alloc_pages_noprof(gfp_mask, 0);
 }
@@ -1605,10 +1585,13 @@ static inline bool skb_frag_is_net_iov(const skb_frag_t *frag)
  */
 static inline struct net_iov *__safec_nullable skb_frag_net_iov(const skb_frag_t *frag)
 {
+	struct net_iov *__safec_nullable niov;
+
 	if (!skb_frag_is_net_iov(frag))
 		return NULL;
 
-	return netmem_to_net_iov(frag->netmem);
+	__unsafe { niov = netmem_to_net_iov(frag->netmem); }
+	return niov;
 }
 
 /**
@@ -1646,20 +1629,18 @@ static inline netmem_ref skb_frag_netmem(const skb_frag_t *frag)
  * be mapped.
  */
 #ifdef __SAFE_C__
-static inline void *__safec_nullable skb_frag_address(const skb_frag_t *frag)
+__unsafe static inline void *__safec_nullable skb_frag_address(const skb_frag_t *frag)
 {
 	struct page *page = skb_frag_page(frag);
 
 	if (!page)
 		return NULL;
 
-	__unsafe {
-		return __unsafe_forge_single(void *,
-			(unsigned long)page_address(page) + skb_frag_off(frag));
-	}
+	return __unsafe_forge_single(void *,
+		(unsigned long)page_address(page) + skb_frag_off(frag));
 }
 
-static inline void *__safec_nullable skb_frag_address_safe(const skb_frag_t *frag)
+__unsafe static inline void *__safec_nullable skb_frag_address_safe(const skb_frag_t *frag)
 {
 	struct page *page = skb_frag_page(frag);
 	void *__single ptr;
@@ -1671,10 +1652,8 @@ static inline void *__safec_nullable skb_frag_address_safe(const skb_frag_t *fra
 	if (unlikely(!ptr))
 		return NULL;
 
-	__unsafe {
-		return __unsafe_forge_single(void *,
-			(unsigned long)ptr + skb_frag_off(frag));
-	}
+	return __unsafe_forge_single(void *,
+		(unsigned long)ptr + skb_frag_off(frag));
 }
 
 static inline phys_addr_t skb_frag_phys(const skb_frag_t *frag)

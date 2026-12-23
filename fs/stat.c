@@ -28,6 +28,188 @@
 #include "internal.h"
 #include "mount.h"
 
+__unsafe static __always_inline u32
+stat_fetch_ctime_nsec_queried(struct inode *inode)
+{
+	atomic_t *pcn = (atomic_t *)&inode->i_ctime_nsec;
+	u32 nsec = (u32)atomic_read(pcn);
+
+	if (!(nsec & I_CTIME_QUERIED))
+		nsec = (u32)atomic_fetch_or(I_CTIME_QUERIED, pcn);
+	return nsec & ~I_CTIME_QUERIED;
+}
+
+__unsafe static __always_inline void
+stat_fill_inode_fields(const struct mnt_idmap *idmap, struct inode *inode,
+		       struct kstat *stat)
+{
+	vfsuid_t vfsuid = i_uid_into_vfsuid(idmap, inode);
+	vfsgid_t vfsgid = i_gid_into_vfsgid(idmap, inode);
+
+	stat->dev = inode->i_sb->s_dev;
+	stat->ino = inode->i_ino;
+	stat->mode = inode->i_mode;
+	stat->nlink = inode->i_nlink;
+	stat->uid = vfsuid_into_kuid(vfsuid);
+	stat->gid = vfsgid_into_kgid(vfsgid);
+	stat->rdev = inode->i_rdev;
+	stat->size = i_size_read(inode);
+	stat->atime = inode_get_atime(inode);
+}
+
+__unsafe static __always_inline void
+stat_fill_inode_cmtime(struct inode *inode, struct kstat *stat)
+{
+	stat->ctime = inode_get_ctime(inode);
+	stat->mtime = inode_get_mtime(inode);
+}
+
+__unsafe static __always_inline struct timespec64
+stat_inode_get_mtime(struct inode *inode)
+{
+	return inode_get_mtime(inode);
+}
+
+__unsafe static __always_inline time64_t
+stat_inode_get_ctime_sec(struct inode *inode)
+{
+	return inode_get_ctime_sec(inode);
+}
+
+__unsafe static __always_inline bool
+stat_is_mgtime(struct inode *inode)
+{
+	return is_mgtime(inode);
+}
+
+__unsafe static __always_inline bool
+stat_is_i_version(const struct inode *inode)
+{
+	return IS_I_VERSION(inode);
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+stat_mnt_idmap(const struct vfsmount *mnt)
+{
+	return mnt_idmap(mnt);
+}
+
+__unsafe static __always_inline unsigned int
+stat_i_blocksize(const struct inode *inode)
+{
+	return i_blocksize(inode);
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+stat_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+stat_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline struct inode *
+stat_d_backing_inode(const struct dentry *dentry)
+{
+	return d_backing_inode(dentry);
+}
+
+__unsafe static __always_inline unsigned long
+stat_inode_sb_flags(const struct inode *inode)
+{
+	return inode->i_sb->s_flags;
+}
+
+__unsafe static __always_inline int
+stat_inode_getattr(const struct mnt_idmap *idmap, const struct path *path,
+		   struct inode *inode, struct kstat *stat,
+		   u32 request_mask, unsigned int query_flags)
+{
+	if (inode->i_op->getattr)
+		return inode->i_op->getattr(idmap, path, stat, request_mask,
+					    query_flags);
+	generic_fillattr(idmap, request_mask, inode, stat);
+	return 0;
+}
+
+__unsafe static __always_inline int
+stat_fd_getattr(int fd, struct kstat *stat)
+{
+	CLASS(fd_raw, f)(fd);
+
+	if (fd_empty(f))
+		return -EBADF;
+	return vfs_getattr(&fd_file(f)->f_path, stat, STATX_BASIC_STATS, 0);
+}
+
+__unsafe static __always_inline u64
+stat_mnt_id(struct vfsmount *mnt, bool unique)
+{
+	return unique ? real_mount(mnt)->mnt_id_unique : real_mount(mnt)->mnt_id;
+}
+
+__unsafe static __always_inline struct filename *_Owned __safec_nullable
+stat_getname_maybe_null(const char __user *filename, int flags)
+{
+	struct filename *name = getname_maybe_null(filename, flags);
+
+	return name;
+}
+
+__unsafe static __always_inline struct filename *_Owned
+stat_getname_flags(const char __user *pathname, int flags)
+{
+	return getname_flags(pathname, flags);
+}
+
+__unsafe static __always_inline void
+stat_putname(struct filename *_Owned __safec_nullable name)
+{
+	if (name)
+		putname(name);
+}
+
+__unsafe static __always_inline bool
+stat_filename_is_empty(const struct filename *name)
+{
+	return name->name[0] == '\0';
+}
+
+__unsafe static __always_inline uid_t
+stat_from_kuid(kuid_t uid)
+{
+	return from_kuid_munged(current_user_ns(), uid);
+}
+
+__unsafe static __always_inline gid_t
+stat_from_kgid(kgid_t gid)
+{
+	return from_kgid_munged(current_user_ns(), gid);
+}
+
+__unsafe static __always_inline void
+stat_warn_old_stat(void)
+{
+	printk(KERN_WARNING "VFS: Warning: %s using old stat() call. Recompile your binary.\n",
+	       __unsafe_forge_null_terminated(const char *, current->comm));
+}
+
+__unsafe static __always_inline bool
+stat_d_can_readlink(const struct dentry *dentry)
+{
+	return d_is_symlink(dentry) || d_backing_inode(dentry)->i_op->readlink;
+}
+
+__unsafe static __always_inline loff_t
+stat_inode_get_bytes_locked(struct inode *inode)
+{
+	return __inode_get_bytes(inode);
+}
+
 /**
  * fill_mg_cmtime - Fill in the mtime and ctime and flag ctime as QUERIED
  * @stat: where to store the resulting values
@@ -44,20 +226,15 @@
  */
 void fill_mg_cmtime(struct kstat *stat, u32 request_mask, struct inode *inode)
 {
-	atomic_t *pcn = (atomic_t *)&inode->i_ctime_nsec;
-
 	/* If neither time was requested, then don't report them */
 	if (!(request_mask & (STATX_CTIME|STATX_MTIME))) {
 		stat->result_mask &= ~(STATX_CTIME|STATX_MTIME);
 		return;
 	}
 
-	stat->mtime = inode_get_mtime(inode);
-	stat->ctime.tv_sec = inode_get_ctime_sec(inode);
-	stat->ctime.tv_nsec = (u32)atomic_read(pcn);
-	if (!(stat->ctime.tv_nsec & I_CTIME_QUERIED))
-		stat->ctime.tv_nsec = ((u32)atomic_fetch_or(I_CTIME_QUERIED, pcn));
-	stat->ctime.tv_nsec &= ~I_CTIME_QUERIED;
+	stat->mtime = stat_inode_get_mtime(inode);
+	stat->ctime.tv_sec = stat_inode_get_ctime_sec(inode);
+	stat->ctime.tv_nsec = stat_fetch_ctime_nsec_queried(inode);
 	trace_fill_mg_cmtime(inode, &stat->ctime, &stat->mtime);
 }
 EXPORT_SYMBOL(fill_mg_cmtime);
@@ -82,30 +259,18 @@ EXPORT_SYMBOL(fill_mg_cmtime);
 void generic_fillattr(const struct mnt_idmap *idmap, u32 request_mask,
 		      struct inode *inode, struct kstat *stat)
 {
-	vfsuid_t vfsuid = i_uid_into_vfsuid(idmap, inode);
-	vfsgid_t vfsgid = i_gid_into_vfsgid(idmap, inode);
+	stat_fill_inode_fields(idmap, inode, stat);
 
-	stat->dev = inode->i_sb->s_dev;
-	stat->ino = inode->i_ino;
-	stat->mode = inode->i_mode;
-	stat->nlink = inode->i_nlink;
-	stat->uid = vfsuid_into_kuid(vfsuid);
-	stat->gid = vfsgid_into_kgid(vfsgid);
-	stat->rdev = inode->i_rdev;
-	stat->size = i_size_read(inode);
-	stat->atime = inode_get_atime(inode);
-
-	if (is_mgtime(inode)) {
+	if (stat_is_mgtime(inode)) {
 		fill_mg_cmtime(stat, request_mask, inode);
 	} else {
-		stat->ctime = inode_get_ctime(inode);
-		stat->mtime = inode_get_mtime(inode);
+		stat_fill_inode_cmtime(inode, stat);
 	}
 
-	stat->blksize = i_blocksize(inode);
+	stat->blksize = stat_i_blocksize(inode);
 	stat->blocks = inode->i_blocks;
 
-	if ((request_mask & STATX_CHANGE_COOKIE) && IS_I_VERSION(inode)) {
+	if ((request_mask & STATX_CHANGE_COOKIE) && stat_is_i_version(inode)) {
 		stat->result_mask |= STATX_CHANGE_COOKIE;
 		stat->change_cookie = inode_query_iversion(inode);
 	}
@@ -182,13 +347,14 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 		      u32 request_mask, unsigned int query_flags)
 {
 	const struct mnt_idmap *idmap;
-	struct vfsmount *__safec_nullable mnt = path->mnt;
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct vfsmount *__safec_nullable mnt = stat_path_mnt(path);
+	struct dentry *__safec_nullable dentry = stat_path_dentry(path);
 	struct inode *inode;
+	int ret;
 
 	if (!mnt || !dentry)
 		return -ENOENT;
-	inode = d_backing_inode(dentry);
+	inode = stat_d_backing_inode(dentry);
 
 	memset(stat, 0, sizeof(*stat));
 	stat->result_mask |= STATX_BASIC_STATS;
@@ -196,7 +362,7 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 
 	/* allow the fs to override these if it really wants to */
 	/* SB_NOATIME means filesystem supplies dummy atime value */
-	if (inode->i_sb->s_flags & SB_NOATIME)
+	if (stat_inode_sb_flags(inode) & SB_NOATIME)
 		stat->result_mask &= ~STATX_ATIME;
 
 	/*
@@ -216,17 +382,11 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 				  STATX_ATTR_DAX |
 				  STATX_ATTR_VERITY);
 
-	idmap = mnt_idmap(mnt);
-	if (inode->i_op->getattr) {
-		int ret;
-
-		ret = inode->i_op->getattr(idmap, path, stat, request_mask,
-				query_flags);
-		if (ret)
-			return ret;
-	} else {
-		generic_fillattr(idmap, request_mask, inode, stat);
-	}
+	idmap = stat_mnt_idmap(mnt);
+	ret = stat_inode_getattr(idmap, path, inode, stat, request_mask,
+				 query_flags);
+	if (ret)
+		return ret;
 
 	/*
 	 * If this is a block device inode, override the filesystem attributes
@@ -285,10 +445,7 @@ EXPORT_SYMBOL(vfs_getattr);
  */
 int vfs_fstat(int fd, struct kstat *stat)
 {
-	CLASS(fd_raw, f)(fd);
-	if (fd_empty(f))
-		return -EBADF;
-	return vfs_getattr(&fd_file(f)->f_path, stat, STATX_BASIC_STATS, 0);
+	return stat_fd_getattr(fd, stat);
 }
 
 static int statx_lookup_flags(int flags)
@@ -306,7 +463,7 @@ static int statx_lookup_flags(int flags)
 static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat,
 			  u32 request_mask)
 {
-	struct vfsmount *__safec_nullable mnt = path->mnt;
+	struct vfsmount *__safec_nullable mnt = stat_path_mnt(path);
 	int error;
 
 	if (!mnt)
@@ -317,10 +474,10 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 		return error;
 
 	if (request_mask & STATX_MNT_ID_UNIQUE) {
-		stat->mnt_id = real_mount(mnt)->mnt_id_unique;
+		stat->mnt_id = stat_mnt_id(mnt, true);
 		stat->result_mask |= STATX_MNT_ID_UNIQUE;
 	} else {
-		stat->mnt_id = real_mount(mnt)->mnt_id;
+		stat->mnt_id = stat_mnt_id(mnt, false);
 		stat->result_mask |= STATX_MNT_ID;
 	}
 
@@ -330,13 +487,20 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 	return 0;
 }
 
-static int vfs_statx_fd(int fd, int flags, struct kstat *stat,
-			  u32 request_mask)
+__unsafe static __always_inline int
+stat_fd_statx_path(int fd, int flags, struct kstat *stat, u32 request_mask)
 {
 	CLASS(fd_raw, f)(fd);
+
 	if (fd_empty(f))
 		return -EBADF;
 	return vfs_statx_path(&fd_file(f)->f_path, flags, stat, request_mask);
+}
+
+static int vfs_statx_fd(int fd, int flags, struct kstat *stat,
+			  u32 request_mask)
+{
+	return stat_fd_statx_path(fd, flags, stat, request_mask);
 }
 
 /**
@@ -381,13 +545,19 @@ retry:
 int vfs_fstatat(int dfd, const char __user *filename,
 			      struct kstat *stat, int flags)
 {
-	CLASS(filename_maybe_null, name)(filename, flags);
+	struct filename *_Owned __safec_nullable name =
+		stat_getname_maybe_null(filename, flags);
+	int ret;
 
-	if (!name && dfd >= 0)
+	if (!name && dfd >= 0) {
+		stat_putname(name);
 		return vfs_fstat(dfd, stat);
+	}
 
-	return vfs_statx(dfd, name, flags | AT_NO_AUTOMOUNT,
-			 stat, STATX_BASIC_STATS);
+	ret = vfs_statx(dfd, name, flags | AT_NO_AUTOMOUNT,
+			stat, STATX_BASIC_STATS);
+	stat_putname(name);
+	return ret;
 }
 
 #ifdef __ARCH_WANT_OLD_STAT
@@ -407,11 +577,7 @@ static int cp_old_stat(struct kstat *stat, struct __old_kernel_stat __user * sta
 
 	if (warncount > 0) {
 		warncount--;
-		__unsafe {
-			printk(KERN_WARNING "VFS: Warning: %s using old stat() call. Recompile your binary.\n",
-			       __unsafe_forge_null_terminated(const char *,
-							      current->comm));
-		}
+		stat_warn_old_stat();
 	} else if (warncount < 0) {
 		/* it's laughable, but... */
 		warncount = 0;
@@ -426,8 +592,8 @@ static int cp_old_stat(struct kstat *stat, struct __old_kernel_stat __user * sta
 	tmp.st_nlink = stat->nlink;
 	if (tmp.st_nlink != stat->nlink)
 		return -EOVERFLOW;
-	SET_UID(tmp.st_uid, from_kuid_munged(current_user_ns(), stat->uid));
-	SET_GID(tmp.st_gid, from_kgid_munged(current_user_ns(), stat->gid));
+	SET_UID(tmp.st_uid, stat_from_kuid(stat->uid));
+	SET_GID(tmp.st_gid, stat_from_kgid(stat->gid));
 	tmp.st_rdev = old_encode_dev(stat->rdev);
 #if BITS_PER_LONG == 32
 	if (stat->size > MAX_NON_LFS)
@@ -508,8 +674,8 @@ static int cp_new_stat(struct kstat *stat, struct stat __user *statbuf)
 	tmp.st_nlink = stat->nlink;
 	if (tmp.st_nlink != stat->nlink)
 		return -EOVERFLOW;
-	SET_UID(tmp.st_uid, from_kuid_munged(current_user_ns(), stat->uid));
-	SET_GID(tmp.st_gid, from_kgid_munged(current_user_ns(), stat->gid));
+	SET_UID(tmp.st_uid, stat_from_kuid(stat->uid));
+	SET_GID(tmp.st_gid, stat_from_kgid(stat->gid));
 	tmp.st_rdev = new_encode_dev(stat->rdev);
 	tmp.st_size = stat->size;
 	tmp.st_atime = stat->atime.tv_sec;
@@ -584,39 +750,41 @@ static int do_readlinkat(int dfd, const char __user *pathname,
 {
 	struct path path;
 	struct dentry *__safec_nullable dentry;
+	struct filename *_Owned name;
 	int error;
 	unsigned int lookup_flags = 0;
 
 	if (bufsiz <= 0)
 		return -EINVAL;
 
-	CLASS(filename_flags, name)(pathname, LOOKUP_EMPTY);
+	name = stat_getname_flags(pathname, LOOKUP_EMPTY);
 retry:
 	error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
 	if (unlikely(error))
-		return error;
+		goto out_putname;
 
-	dentry = path.dentry;
+	dentry = stat_path_dentry(&path);
 	/*
 	 * AFS mountpoints allow readlink(2) but are not symlinks
 	 */
 	if (!dentry) {
 		error = -ENOENT;
-	} else if (d_is_symlink(dentry) ||
-		   d_backing_inode(dentry)->i_op->readlink) {
+	} else if (stat_d_can_readlink(dentry)) {
 		error = security_inode_readlink(dentry);
 		if (!error) {
 			touch_atime(&path);
 			error = vfs_readlink(dentry, buf, bufsiz);
 		}
 	} else {
-		error = (name->name[0] == '\0') ? -ENOENT : -EINVAL;
+		error = stat_filename_is_empty(name) ? -ENOENT : -EINVAL;
 	}
 	path_put(&path);
 	if (retry_estale(error, lookup_flags)) {
 		lookup_flags |= LOOKUP_REVAL;
 		goto retry;
 	}
+out_putname:
+	stat_putname(name);
 	return error;
 }
 
@@ -661,8 +829,8 @@ static long cp_new_stat64(struct kstat *stat, struct stat64 __user *statbuf)
 #endif
 	tmp.st_mode = stat->mode;
 	tmp.st_nlink = stat->nlink;
-	tmp.st_uid = from_kuid_munged(current_user_ns(), stat->uid);
-	tmp.st_gid = from_kgid_munged(current_user_ns(), stat->gid);
+	tmp.st_uid = from_kuid_munged(stat_current_user_ns(), stat->uid);
+	tmp.st_gid = from_kgid_munged(stat_current_user_ns(), stat->gid);
 	tmp.st_atime = stat->atime.tv_sec;
 	tmp.st_atime_nsec = stat->atime.tv_nsec;
 	tmp.st_mtime = stat->mtime.tv_sec;
@@ -735,8 +903,8 @@ cp_statx(const struct kstat *stat, struct statx __user *buffer)
 	tmp.stx_blksize = stat->blksize;
 	tmp.stx_attributes = stat->attributes & ~STATX_ATTR_INTERNAL_MASK;
 	tmp.stx_nlink = stat->nlink;
-	tmp.stx_uid = from_kuid_munged(current_user_ns(), stat->uid);
-	tmp.stx_gid = from_kgid_munged(current_user_ns(), stat->gid);
+	tmp.stx_uid = stat_from_kuid(stat->uid);
+	tmp.stx_gid = stat_from_kgid(stat->gid);
 	tmp.stx_mode = stat->mode;
 	tmp.stx_ino = stat->ino;
 	tmp.stx_size = stat->size;
@@ -834,12 +1002,18 @@ SYSCALL_DEFINE5(statx,
 		unsigned int, mask,
 		struct statx __user *, buffer)
 {
-	CLASS(filename_maybe_null, name)(filename, flags);
+	struct filename *_Owned __safec_nullable name =
+		stat_getname_maybe_null(filename, flags);
+	int ret;
 
-	if (!name && dfd >= 0)
+	if (!name && dfd >= 0) {
+		stat_putname(name);
 		return do_statx_fd(dfd, flags & ~AT_NO_AUTOMOUNT, mask, buffer);
+	}
 
-	return do_statx(dfd, name, flags, mask, buffer);
+	ret = do_statx(dfd, name, flags, mask, buffer);
+	stat_putname(name);
+	return ret;
 }
 
 #if defined(CONFIG_COMPAT) && defined(__ARCH_WANT_COMPAT_STAT)
@@ -978,7 +1152,7 @@ loff_t inode_get_bytes(struct inode *inode)
 	loff_t ret;
 
 	spin_lock(&inode->i_lock);
-	ret = __inode_get_bytes(inode);
+	ret = stat_inode_get_bytes_locked(inode);
 	spin_unlock(&inode->i_lock);
 	return ret;
 }

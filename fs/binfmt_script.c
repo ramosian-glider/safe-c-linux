@@ -51,12 +51,6 @@ static inline const char *next_terminator(const char *first, const char *last)
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline long
-__safec_file_err(const struct file *file)
-{
-	return IS_ERR(file) ? PTR_ERR(file) : 0;
-}
-
 __unsafe static __always_inline int
 __safec_copy_bprm_buf_str(struct linux_binprm *bprm, size_t off)
 {
@@ -256,17 +250,8 @@ static int load_script(struct linux_binprm *bprm)
 	 */
 	file = open_exec(i_name);
 #endif
-#ifdef __SAFE_C__
-	{
-		long err = __safec_file_err(file);
-
-		if (err)
-			return err;
-	}
-#else
 	if (IS_ERR(file))
 		return PTR_ERR(file);
-#endif
 
 	bprm->interpreter = file;
 	return 0;

@@ -343,48 +343,7 @@ enum nla_policy_validation {
  *	[ATTR_GOO] = NLA_POLICY_BITFIELD32(myvalidflags),
  * };
  */
-struct nla_policy {
-	u8		type;
-	u8		validation_type;
-	u16		len;
-	union {
-		/**
-		 * @strict_start_type: first attribute to validate strictly
-		 *
-		 * This entry is special, and used for the attribute at index 0
-		 * only, and specifies special data about the policy, namely it
-		 * specifies the "boundary type" where strict length validation
-		 * starts for any attribute types >= this value, also, strict
-		 * nesting validation starts here.
-		 *
-		 * Additionally, it means that NLA_UNSPEC is actually NLA_REJECT
-		 * for any types >= this, so need to use NLA_POLICY_MIN_LEN() to
-		 * get the previous pure { .len = xyz } behaviour. The advantage
-		 * of this is that types not specified in the policy will be
-		 * rejected.
-		 *
-		 * For completely new families it should be set to 1 so that the
-		 * validation is enforced for all attributes. For existing ones
-		 * it should be set at least when new attributes are added to
-		 * the enum used by the policy, and be set to the new value that
-		 * was added to enforce strict validation from thereon.
-		 */
-		u16 strict_start_type;
-
-		/* private: use NLA_POLICY_*() to set */
-		const u32 bitfield32_valid;
-		const u32 mask;
-		const char *reject_message;
-		const struct nla_policy *nested_policy;
-		const struct netlink_range_validation *range;
-		const struct netlink_range_validation_signed *range_signed;
-		struct {
-			s16 min, max;
-		};
-		int (*validate)(const struct nlattr *attr,
-				struct netlink_ext_ack *extack);
-	};
-};
+struct nla_policy;
 
 #define NLA_POLICY_ETH_ADDR		NLA_POLICY_EXACT_LEN(ETH_ALEN)
 #define NLA_POLICY_ETH_ADDR_COMPAT	NLA_POLICY_EXACT_LEN_WARN(ETH_ALEN)
@@ -491,8 +450,8 @@ struct nla_policy {
  * @skip_notify_kernel: Skip selected in-kernel notifications
  */
 struct nl_info {
-	struct nlmsghdr		*nlh;
-	struct net		*nl_net;
+	struct nlmsghdr		*_Unchecked nlh;
+	struct net		*_Unchecked nl_net;
 	u32			portid;
 	u8			skip_notify:1,
 				skip_notify_kernel:1;
@@ -542,10 +501,6 @@ int __nla_validate(const struct nlattr *head, int len, int maxtype,
 		   const struct nla_policy *__safec_nullable policy,
 		   unsigned int validate,
 		   struct netlink_ext_ack *__safec_nullable extack);
-int __nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
-		int len, const struct nla_policy *__safec_nullable policy,
-		unsigned int validate,
-		struct netlink_ext_ack *__safec_nullable extack);
 int nla_policy_len(const struct nla_policy *, int);
 struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype);
 ssize_t nla_strscpy(char *dst, const struct nlattr *nla, size_t dstsize);
@@ -576,6 +531,66 @@ int nla_append(struct sk_buff *skb, int attrlen, const void *data);
 /**************************************************************************
  * Netlink Messages
  **************************************************************************/
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_skb_tailroom(const struct sk_buff *skb)
+{
+	return skb_tailroom(skb);
+}
+
+__unsafe static __always_inline unsigned char *
+__safec_skb_tail_pointer(const struct sk_buff *skb)
+{
+	return skb_tail_pointer(skb);
+}
+
+__unsafe static __always_inline void *
+__safec_skb_put(struct sk_buff *skb, unsigned int len)
+{
+	return __skb_put(skb, len);
+}
+
+__unsafe static __always_inline uintptr_t
+__safec_skb_data_addr(const struct sk_buff *skb)
+{
+	return (uintptr_t)skb->data;
+}
+
+__unsafe static __always_inline struct nlmsghdr *
+__safec_nlmsg_next(const struct nlmsghdr *nlh, int totlen)
+{
+	return __unsafe_forge_single(struct nlmsghdr *,
+				     (void *)((unsigned long)nlh + totlen));
+}
+
+__unsafe static __always_inline struct nlattr *
+__safec_nla_next(const struct nlattr *nla, unsigned int totlen)
+{
+	return __unsafe_forge_single(struct nlattr *,
+				     (void *)((unsigned long)nla + totlen));
+}
+
+__unsafe static __always_inline const void *
+__safec_str_to_void(const char *str)
+{
+	return __unsafe_forge_single(const void *, str);
+}
+
+__unsafe static __always_inline void *__bidi_indexable
+__safec_nlmsg_append_pad_ptr(struct sk_buff *skb, u32 size, size_t pad)
+{
+	return __unsafe_forge_bidi_indexable(void *,
+					     (void *)((unsigned long)skb_tail_pointer(skb) + size),
+					     pad);
+}
+
+__unsafe static __always_inline struct nlattr *
+__safec_nla_nest_start_ptr(struct sk_buff *skb)
+{
+	return __unsafe_forge_single(struct nlattr *, skb_tail_pointer(skb));
+}
+#endif
 
 /**
  * nlmsg_msg_size - length of netlink message not including padding
@@ -608,13 +623,11 @@ static inline int nlmsg_padlen(int payload)
  * nlmsg_data - head of message payload
  * @nlh: netlink message header
  */
-static inline void *nlmsg_data(const struct nlmsghdr *nlh)
+__unsafe static inline void *nlmsg_data(const struct nlmsghdr *nlh)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (void *)((unsigned long)nlh + NLMSG_HDRLEN));
-	}
+	return __unsafe_forge_single(void *,
+				     (void *)((unsigned long)nlh + NLMSG_HDRLEN));
 #else
 	return (unsigned char *) nlh + NLMSG_HDRLEN;
 #endif
@@ -652,15 +665,13 @@ nlmsg_payload(const struct nlmsghdr *nlh, size_t len)
  * @nlh: netlink message header
  * @hdrlen: length of family specific header
  */
-static inline struct nlattr *nlmsg_attrdata(const struct nlmsghdr *nlh,
+__unsafe static inline struct nlattr *nlmsg_attrdata(const struct nlmsghdr *nlh,
 					    int hdrlen)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct nlattr *,
-					     (void *)((unsigned long)nlmsg_data(nlh) +
-						      NLMSG_ALIGN(hdrlen)));
-	}
+	return __unsafe_forge_single(struct nlattr *,
+				     (void *)((unsigned long)nlmsg_data(nlh) +
+					      NLMSG_ALIGN(hdrlen)));
 #else
 	unsigned char *data = nlmsg_data(nlh);
 	return (struct nlattr *) (data + NLMSG_ALIGN(hdrlen));
@@ -705,204 +716,13 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
 	*remaining -= totlen;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct nlmsghdr *,
-					     (void *)((unsigned long)nlh + totlen));
-	}
+	return __safec_nlmsg_next(nlh, totlen);
 #else
 	return (struct nlmsghdr *) ((unsigned char *) nlh + totlen);
 #endif
 }
 
-/**
- * nla_parse - Parse a stream of attributes into a tb buffer
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @head: head of attribute stream
- * @len: length of attribute stream
- * @policy: validation policy
- * @extack: extended ACK pointer
- *
- * Parses a stream of attributes and stores a pointer to each attribute in
- * the tb array accessible via the attribute type. Attributes with a type
- * exceeding maxtype will be rejected, policy must be specified, attributes
- * will be validated in the strictest way possible.
- *
- * Returns: 0 on success or a negative error code.
- */
-static inline int nla_parse(struct nlattr **tb, int maxtype,
-			    const struct nlattr *head, int len,
-			    const struct nla_policy *__safec_nullable policy,
-			    struct netlink_ext_ack *__safec_nullable extack)
-{
-	return __nla_parse(tb, maxtype, head, len, policy,
-			   NL_VALIDATE_STRICT, extack);
-}
-
-/**
- * nla_parse_deprecated - Parse a stream of attributes into a tb buffer
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @head: head of attribute stream
- * @len: length of attribute stream
- * @policy: validation policy
- * @extack: extended ACK pointer
- *
- * Parses a stream of attributes and stores a pointer to each attribute in
- * the tb array accessible via the attribute type. Attributes with a type
- * exceeding maxtype will be ignored and attributes from the policy are not
- * always strictly validated (only for new attributes).
- *
- * Returns: 0 on success or a negative error code.
- */
-static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
-				       const struct nlattr *head, int len,
-				       const struct nla_policy *__safec_nullable policy,
-				       struct netlink_ext_ack *__safec_nullable extack)
-{
-	return __nla_parse(tb, maxtype, head, len, policy,
-			   NL_VALIDATE_LIBERAL, extack);
-}
-
-/**
- * nla_parse_deprecated_strict - Parse a stream of attributes into a tb buffer
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @head: head of attribute stream
- * @len: length of attribute stream
- * @policy: validation policy
- * @extack: extended ACK pointer
- *
- * Parses a stream of attributes and stores a pointer to each attribute in
- * the tb array accessible via the attribute type. Attributes with a type
- * exceeding maxtype will be rejected as well as trailing data, but the
- * policy is not completely strictly validated (only for new attributes).
- *
- * Returns: 0 on success or a negative error code.
- */
-static inline int nla_parse_deprecated_strict(struct nlattr **tb, int maxtype,
-					      const struct nlattr *head,
-					      int len,
-					      const struct nla_policy *__safec_nullable policy,
-					      struct netlink_ext_ack *__safec_nullable extack)
-{
-	return __nla_parse(tb, maxtype, head, len, policy,
-			   NL_VALIDATE_DEPRECATED_STRICT, extack);
-}
-
-/**
- * __nlmsg_parse - parse attributes of a netlink message
- * @nlh: netlink message header
- * @hdrlen: length of family specific header
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @policy: validation policy
- * @validate: validation strictness
- * @extack: extended ACK report struct
- *
- * See nla_parse()
- */
-static inline int __nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
-#ifdef __SAFE_C__
-				struct nlattr **tb, int maxtype,
-				const struct nla_policy *__safec_nullable policy,
-				unsigned int validate,
-				struct netlink_ext_ack *__safec_nullable extack)
-#else
-				struct nlattr *tb[], int maxtype,
-				const struct nla_policy *policy,
-				unsigned int validate,
-				struct netlink_ext_ack *extack)
-#endif
-{
-	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen)) {
-		__unsafe { NL_SET_ERR_MSG(extack, "Invalid header length"); }
-		return -EINVAL;
-	}
-
-	return __nla_parse(tb, maxtype, nlmsg_attrdata(nlh, hdrlen),
-			   nlmsg_attrlen(nlh, hdrlen), policy, validate,
-			   extack);
-}
-
-/**
- * nlmsg_parse - parse attributes of a netlink message
- * @nlh: netlink message header
- * @hdrlen: length of family specific header
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @policy: validation policy
- * @extack: extended ACK report struct
- *
- * See nla_parse()
- */
-static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
-#ifdef __SAFE_C__
-			      struct nlattr **tb, int maxtype,
-			      const struct nla_policy *__safec_nullable policy,
-			      struct netlink_ext_ack *__safec_nullable extack)
-#else
-			      struct nlattr *tb[], int maxtype,
-			      const struct nla_policy *policy,
-			      struct netlink_ext_ack *extack)
-#endif
-{
-	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
-			     NL_VALIDATE_STRICT, extack);
-}
-
-/**
- * nlmsg_parse_deprecated - parse attributes of a netlink message
- * @nlh: netlink message header
- * @hdrlen: length of family specific header
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @policy: validation policy
- * @extack: extended ACK report struct
- *
- * See nla_parse_deprecated()
- */
-static inline int nlmsg_parse_deprecated(const struct nlmsghdr *nlh, int hdrlen,
-#ifdef __SAFE_C__
-					 struct nlattr **tb, int maxtype,
-					 const struct nla_policy *__safec_nullable policy,
-					 struct netlink_ext_ack *__safec_nullable extack)
-#else
-					 struct nlattr *tb[], int maxtype,
-					 const struct nla_policy *policy,
-					 struct netlink_ext_ack *extack)
-#endif
-{
-	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
-			     NL_VALIDATE_LIBERAL, extack);
-}
-
-/**
- * nlmsg_parse_deprecated_strict - parse attributes of a netlink message
- * @nlh: netlink message header
- * @hdrlen: length of family specific header
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @policy: validation policy
- * @extack: extended ACK report struct
- *
- * See nla_parse_deprecated_strict()
- */
-static inline int
-nlmsg_parse_deprecated_strict(const struct nlmsghdr *nlh, int hdrlen,
-#ifdef __SAFE_C__
-			      struct nlattr **tb, int maxtype,
-			      const struct nla_policy *__safec_nullable policy,
-			      struct netlink_ext_ack *__safec_nullable extack)
-#else
-			      struct nlattr *tb[], int maxtype,
-			      const struct nla_policy *policy,
-			      struct netlink_ext_ack *extack)
-#endif
-{
-	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
-			     NL_VALIDATE_DEPRECATED_STRICT, extack);
-}
+/* nla_parse* and nlmsg_parse* moved below under safe_c legacy mode. */
 
 /**
  * nlmsg_find_attr - find a specific attribute in a netlink message
@@ -1049,8 +869,13 @@ __safec_nullable
 nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
 					 int type, int payload, int flags)
 {
+#ifdef __SAFE_C__
+	if (unlikely(__safec_skb_tailroom(skb) < nlmsg_total_size(payload)))
+		return NULL;
+#else
 	if (unlikely(skb_tailroom(skb) < nlmsg_total_size(payload)))
 		return NULL;
+#endif
 
 	return __nlmsg_put(skb, portid, seq, type, payload, flags);
 }
@@ -1069,26 +894,27 @@ static inline void *
 __safec_nullable
 nlmsg_append(struct sk_buff *skb, u32 size)
 {
-	if (unlikely(skb_tailroom(skb) < NLMSG_ALIGN(size)))
+#ifdef __SAFE_C__
+	if (unlikely(__safec_skb_tailroom(skb) < NLMSG_ALIGN(size)))
 		return NULL;
 
 	if (NLMSG_ALIGN(size) - size) {
-#ifdef __SAFE_C__
 		size_t pad = NLMSG_ALIGN(size) - size;
-		void *tail;
+		void *__bidi_indexable tail =
+			__safec_nlmsg_append_pad_ptr(skb, size, pad);
 
-		__unsafe {
-			tail = __unsafe_forge_bidi_indexable(void *,
-							     (void *)((unsigned long)skb_tail_pointer(skb) + size),
-							     pad);
-		}
 		memset(tail, 0, pad);
+	}
+	return __safec_skb_put(skb, NLMSG_ALIGN(size));
 #else
+	if (unlikely(skb_tailroom(skb) < NLMSG_ALIGN(size)))
+		return NULL;
+
+	if (NLMSG_ALIGN(size) - size)
 		memset(skb_tail_pointer(skb) + size, 0,
 		       NLMSG_ALIGN(size) - size);
-#endif
-	}
 	return __skb_put(skb, NLMSG_ALIGN(size));
+#endif
 }
 
 /**
@@ -1111,10 +937,13 @@ nlmsg_put_answer(struct sk_buff *skb,
 {
 #ifdef __SAFE_C__
 	u32 portid;
+	u32 seq;
 
-	__unsafe { portid = NETLINK_CB(cb->skb).portid; }
-	return nlmsg_put(skb, portid, cb->nlh->nlmsg_seq,
-			 type, payload, flags);
+	__unsafe {
+		portid = NETLINK_CB(cb->skb).portid;
+		seq = cb->nlh->nlmsg_seq;
+	}
+	return nlmsg_put(skb, portid, seq, type, payload, flags);
 #else
 	return nlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq,
 			 type, payload, flags);
@@ -1130,7 +959,7 @@ nlmsg_put_answer(struct sk_buff *skb,
  * and a good default is needed.
  */
 static inline struct sk_buff *
-__safec_nullable
+_Owned __safec_nullable
 nlmsg_new(size_t payload, gfp_t flags)
 {
 	return alloc_skb(nlmsg_total_size(payload), flags);
@@ -1145,7 +974,9 @@ nlmsg_new(size_t payload, gfp_t flags)
  * as the NULL setting for skb->head in netlink_skb_destructor() will
  * bypass most of the handling in skb_release_data()
  */
-static inline struct sk_buff *nlmsg_new_large(size_t payload)
+__unsafe static inline struct sk_buff *
+_Owned __safec_nullable
+nlmsg_new_large(size_t payload)
 {
 	return netlink_alloc_large_skb(nlmsg_total_size(payload), 0);
 }
@@ -1161,7 +992,12 @@ static inline struct sk_buff *nlmsg_new_large(size_t payload)
  */
 static inline void nlmsg_end(struct sk_buff *skb, struct nlmsghdr *nlh)
 {
+#ifdef __SAFE_C__
+	nlh->nlmsg_len = (unsigned long)__safec_skb_tail_pointer(skb) -
+			 (unsigned long)nlh;
+#else
 	nlh->nlmsg_len = skb_tail_pointer(skb) - (unsigned char *)nlh;
+#endif
 }
 
 /**
@@ -1172,7 +1008,11 @@ static inline void nlmsg_end(struct sk_buff *skb, struct nlmsghdr *nlh)
  */
 static inline void *nlmsg_get_pos(struct sk_buff *skb)
 {
+#ifdef __SAFE_C__
+	return __safec_skb_tail_pointer(skb);
+#else
 	return skb_tail_pointer(skb);
+#endif
 }
 
 /**
@@ -1182,12 +1022,15 @@ static inline void *nlmsg_get_pos(struct sk_buff *skb)
  *
  * Trims the message to the provided mark.
  */
-static inline void nlmsg_trim(struct sk_buff *skb, const void *mark)
+static inline void nlmsg_trim(struct sk_buff *skb,
+			      const void *__safec_nullable mark)
 {
 	if (mark) {
 #ifdef __SAFE_C__
-		WARN_ON((uintptr_t)mark < (uintptr_t)skb->data);
-		skb_trim(skb, (uintptr_t)mark - (uintptr_t)skb->data);
+		uintptr_t d = __safec_skb_data_addr(skb);
+
+		WARN_ON((uintptr_t)mark < d);
+		skb_trim(skb, (uintptr_t)mark - d);
 #else
 		WARN_ON((unsigned char *) mark < skb->data);
 		skb_trim(skb, (unsigned char *) mark - skb->data);
@@ -1370,17 +1213,23 @@ static inline int nla_type(const struct nlattr *nla)
  * nla_data - head of payload
  * @nla: netlink attribute
  */
-static inline void *nla_data(const struct nlattr *nla)
+__unsafe static inline void *nla_data(const struct nlattr *nla)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (void *)((unsigned long)nla + NLA_HDRLEN));
-	}
+	return __unsafe_forge_single(void *,
+				     (void *)((unsigned long)nla + NLA_HDRLEN));
 #else
 	return (char *) nla + NLA_HDRLEN;
 #endif
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline const struct nlattr *
+__safec_nla_nested_attr(const struct nlattr *nla)
+{
+	return __unsafe_forge_single(const struct nlattr *, nla_data(nla));
+}
+#endif
 
 /**
  * nla_len - length of payload
@@ -1417,10 +1266,7 @@ static inline struct nlattr *nla_next(const struct nlattr *nla, int *remaining)
 
 	*remaining -= totlen;
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct nlattr *,
-					     (void *)((unsigned long)nla + totlen));
-	}
+	return __safec_nla_next(nla, totlen);
 #else
 	return (struct nlattr *) ((char *) nla + totlen);
 #endif
@@ -1437,102 +1283,13 @@ static inline struct nlattr *
 nla_find_nested(const struct nlattr *nla, int attrtype)
 {
 #ifdef __SAFE_C__
-	const struct nlattr *__single attr;
-
-	__unsafe {
-		attr = __unsafe_forge_single(const struct nlattr *,
-					     nla_data(nla));
-	}
-	return nla_find(attr, nla_len(nla), attrtype);
+	return nla_find(__safec_nla_nested_attr(nla), nla_len(nla), attrtype);
 #else
 	return nla_find(nla_data(nla), nla_len(nla), attrtype);
 #endif
 }
 
-/**
- * nla_parse_nested - parse nested attributes
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @nla: attribute containing the nested attributes
- * @policy: validation policy
- * @extack: extended ACK report struct
- *
- * See nla_parse()
- */
-static inline int nla_parse_nested(
-#ifdef __SAFE_C__
-				   struct nlattr **tb, int maxtype,
-				   const struct nlattr *nla,
-				   const struct nla_policy *__safec_nullable policy,
-				   struct netlink_ext_ack *__safec_nullable extack)
-#else
-				   struct nlattr *tb[], int maxtype,
-				   const struct nlattr *nla,
-				   const struct nla_policy *policy,
-				   struct netlink_ext_ack *extack)
-#endif
-{
-	if (!(nla->nla_type & NLA_F_NESTED)) {
-		__unsafe {
-			NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
-		}
-		return -EINVAL;
-	}
-
-#ifdef __SAFE_C__
-	{
-		const struct nlattr *__single attr;
-
-		__unsafe {
-			attr = __unsafe_forge_single(const struct nlattr *,
-						     nla_data(nla));
-		}
-		return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
-				   NL_VALIDATE_STRICT, extack);
-	}
-#else
-	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
-			   NL_VALIDATE_STRICT, extack);
-#endif
-}
-
-/**
- * nla_parse_nested_deprecated - parse nested attributes
- * @tb: destination array with maxtype+1 elements
- * @maxtype: maximum attribute type to be expected
- * @nla: attribute containing the nested attributes
- * @policy: validation policy
- * @extack: extended ACK report struct
- *
- * See nla_parse_deprecated()
- */
-static inline int nla_parse_nested_deprecated(
-#ifdef __SAFE_C__
-					      struct nlattr **tb, int maxtype,
-					      const struct nlattr *nla,
-					      const struct nla_policy *__safec_nullable policy,
-					      struct netlink_ext_ack *__safec_nullable extack)
-#else
-					      struct nlattr *tb[], int maxtype,
-					      const struct nlattr *nla,
-					      const struct nla_policy *policy,
-					      struct netlink_ext_ack *extack)
-#endif
-{
-#ifdef __SAFE_C__
-	const struct nlattr *__single attr;
-
-	__unsafe {
-		attr = __unsafe_forge_single(const struct nlattr *,
-					     nla_data(nla));
-	}
-	return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
-			   NL_VALIDATE_LIBERAL, extack);
-#else
-	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
-			   NL_VALIDATE_LIBERAL, extack);
-#endif
-}
+/* nla_parse_nested* moved below under safe_c legacy mode. */
 
 /**
  * nla_put_u8 - Add a u8 netlink attribute to a socket buffer
@@ -1810,10 +1567,8 @@ static inline int nla_put_string(struct sk_buff *skb, int attrtype,
 {
 #ifdef __SAFE_C__
 	size_t len = strlen(str) + 1;
-	const void *__single data;
 
-	__unsafe { data = __unsafe_forge_single(const void *, str); }
-	return nla_put(skb, attrtype, len, data);
+	return nla_put(skb, attrtype, len, __safec_str_to_void(str));
 #else
 	return nla_put(skb, attrtype, strlen(str) + 1, str);
 #endif
@@ -2390,12 +2145,7 @@ nla_nest_start_noflag(struct sk_buff *skb,
 						   int attrtype)
 {
 #ifdef __SAFE_C__
-	struct nlattr *start;
-
-	__unsafe {
-		start = __unsafe_forge_single(struct nlattr *,
-					      skb_tail_pointer(skb));
-	}
+	struct nlattr *start = __safec_nla_nest_start_ptr(skb);
 #else
 	struct nlattr *start = (struct nlattr *)skb_tail_pointer(skb);
 #endif
@@ -2435,7 +2185,12 @@ nla_nest_start(struct sk_buff *skb, int attrtype)
  */
 static inline int nla_nest_end(struct sk_buff *skb, struct nlattr *start)
 {
+#ifdef __SAFE_C__
+	unsigned long diff = (unsigned long)__safec_skb_tail_pointer(skb) -
+			     (unsigned long)start;
+#else
 	unsigned long diff = skb_tail_pointer(skb) - (unsigned char *)start;
+#endif
 
 	DEBUG_NET_WARN_ON_ONCE(diff > U16_MAX);
 	start->nla_len = diff;
@@ -2455,8 +2210,14 @@ static inline int nla_nest_end(struct sk_buff *skb, struct nlattr *start)
  */
 static inline int nla_nest_end_safe(struct sk_buff *skb, struct nlattr *start)
 {
+#ifdef __SAFE_C__
+	if ((unsigned long)__safec_skb_tail_pointer(skb) -
+	    (unsigned long)start > U16_MAX)
+		return -EMSGSIZE;
+#else
 	if (skb_tail_pointer(skb) - (unsigned char *)start > U16_MAX)
 		return -EMSGSIZE;
+#endif
 
 	return nla_nest_end(skb, start);
 }
@@ -2469,7 +2230,8 @@ static inline int nla_nest_end_safe(struct sk_buff *skb, struct nlattr *start)
  * Removes the container attribute and including all nested
  * attributes. Returns -EMSGSIZE
  */
-static inline void nla_nest_cancel(struct sk_buff *skb, struct nlattr *start)
+static inline void nla_nest_cancel(struct sk_buff *skb,
+				   struct nlattr *__safec_nullable start)
 {
 	nlmsg_trim(skb, start);
 }
@@ -2508,14 +2270,8 @@ static inline int __nla_validate_nested(const struct nlattr *start, int maxtype,
 					struct netlink_ext_ack *__safec_nullable extack)
 {
 #ifdef __SAFE_C__
-	const struct nlattr *__single attr;
-
-	__unsafe {
-		attr = __unsafe_forge_single(const struct nlattr *,
-					     nla_data(start));
-	}
-	return __nla_validate(attr, nla_len(start), maxtype, policy,
-			      validate, extack);
+	return __nla_validate(__safec_nla_nested_attr(start), nla_len(start),
+			      maxtype, policy, validate, extack);
 #else
 	return __nla_validate(nla_data(start), nla_len(start), maxtype, policy,
 			      validate, extack);
@@ -2555,8 +2311,13 @@ static inline bool nla_need_padding_for_64bit(struct sk_buff *skb)
 	 * nlattr header for next attribute, will make nla_data()
 	 * 8-byte aligned.
 	 */
+#ifdef __SAFE_C__
+	if (IS_ALIGNED((unsigned long)__safec_skb_tail_pointer(skb), 8))
+		return true;
+#else
 	if (IS_ALIGNED((unsigned long)skb_tail_pointer(skb), 8))
 		return true;
+#endif
 #endif
 	return false;
 }
@@ -2656,9 +2417,6 @@ void nla_get_range_signed(const struct nla_policy *pt,
 
 struct netlink_policy_dump_state;
 
-int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
-				   const struct nla_policy *policy,
-				   unsigned int maxtype);
 int netlink_policy_dump_get_policy_idx(struct netlink_policy_dump_state *state,
 				       const struct nla_policy *policy,
 				       unsigned int maxtype);
@@ -2670,5 +2428,202 @@ int netlink_policy_dump_write_attr(struct sk_buff *skb,
 				   const struct nla_policy *pt,
 				   int nestattr);
 void netlink_policy_dump_free(struct netlink_policy_dump_state *state);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct nla_policy {
+	u8		type;
+	u8		validation_type;
+	u16		len;
+	union {
+		u16 strict_start_type;
+
+		/* private: use NLA_POLICY_*() to set */
+		const u32 bitfield32_valid;
+		const u32 mask;
+		const char *reject_message;
+		const struct nla_policy *nested_policy;
+		const struct netlink_range_validation *range;
+		const struct netlink_range_validation_signed *range_signed;
+		struct {
+			s16 min, max;
+		};
+		int (*validate)(const struct nlattr *attr,
+				struct netlink_ext_ack *extack);
+	};
+};
+
+int __nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
+		int len, const struct nla_policy *__safec_nullable policy,
+		unsigned int validate,
+		struct netlink_ext_ack *__safec_nullable extack);
+
+static inline int nla_parse(struct nlattr **tb, int maxtype,
+			    const struct nlattr *head, int len,
+			    const struct nla_policy *__safec_nullable policy,
+			    struct netlink_ext_ack *__safec_nullable extack)
+{
+	return __nla_parse(tb, maxtype, head, len, policy,
+			   NL_VALIDATE_STRICT, extack);
+}
+
+static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
+				       const struct nlattr *head, int len,
+				       const struct nla_policy *__safec_nullable policy,
+				       struct netlink_ext_ack *__safec_nullable extack)
+{
+	return __nla_parse(tb, maxtype, head, len, policy,
+			   NL_VALIDATE_LIBERAL, extack);
+}
+
+static inline int nla_parse_deprecated_strict(struct nlattr **tb, int maxtype,
+					      const struct nlattr *head,
+					      int len,
+					      const struct nla_policy *__safec_nullable policy,
+					      struct netlink_ext_ack *__safec_nullable extack)
+{
+	return __nla_parse(tb, maxtype, head, len, policy,
+			   NL_VALIDATE_DEPRECATED_STRICT, extack);
+}
+
+static inline int __nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+				struct nlattr **tb, int maxtype,
+				const struct nla_policy *__safec_nullable policy,
+				unsigned int validate,
+				struct netlink_ext_ack *__safec_nullable extack)
+#else
+				struct nlattr *tb[], int maxtype,
+				const struct nla_policy *policy,
+				unsigned int validate,
+				struct netlink_ext_ack *extack)
+#endif
+{
+	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen)) {
+		__unsafe { NL_SET_ERR_MSG(extack, "Invalid header length"); }
+		return -EINVAL;
+	}
+
+	return __nla_parse(tb, maxtype, nlmsg_attrdata(nlh, hdrlen),
+			   nlmsg_attrlen(nlh, hdrlen), policy, validate,
+			   extack);
+}
+
+static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+			      struct nlattr **tb, int maxtype,
+			      const struct nla_policy *__safec_nullable policy,
+			      struct netlink_ext_ack *__safec_nullable extack)
+#else
+			      struct nlattr *tb[], int maxtype,
+			      const struct nla_policy *policy,
+			      struct netlink_ext_ack *extack)
+#endif
+{
+	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
+			     NL_VALIDATE_STRICT, extack);
+}
+
+static inline int nlmsg_parse_deprecated(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+					 struct nlattr **tb, int maxtype,
+					 const struct nla_policy *__safec_nullable policy,
+					 struct netlink_ext_ack *__safec_nullable extack)
+#else
+					 struct nlattr *tb[], int maxtype,
+					 const struct nla_policy *policy,
+					 struct netlink_ext_ack *extack)
+#endif
+{
+	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
+			     NL_VALIDATE_LIBERAL, extack);
+}
+
+static inline int
+nlmsg_parse_deprecated_strict(const struct nlmsghdr *nlh, int hdrlen,
+#ifdef __SAFE_C__
+			      struct nlattr **tb, int maxtype,
+			      const struct nla_policy *__safec_nullable policy,
+			      struct netlink_ext_ack *__safec_nullable extack)
+#else
+			      struct nlattr *tb[], int maxtype,
+			      const struct nla_policy *policy,
+			      struct netlink_ext_ack *extack)
+#endif
+{
+	return __nlmsg_parse(nlh, hdrlen, tb, maxtype, policy,
+			     NL_VALIDATE_DEPRECATED_STRICT, extack);
+}
+
+static inline int nla_parse_nested(
+#ifdef __SAFE_C__
+				   struct nlattr **tb, int maxtype,
+				   const struct nlattr *nla,
+				   const struct nla_policy *__safec_nullable policy,
+				   struct netlink_ext_ack *__safec_nullable extack)
+#else
+				   struct nlattr *tb[], int maxtype,
+				   const struct nlattr *nla,
+				   const struct nla_policy *policy,
+				   struct netlink_ext_ack *extack)
+#endif
+{
+	if (!(nla->nla_type & NLA_F_NESTED)) {
+		__unsafe {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
+		}
+		return -EINVAL;
+	}
+
+#ifdef __SAFE_C__
+	{
+		const struct nlattr *__single attr;
+
+		__unsafe {
+			attr = __unsafe_forge_single(const struct nlattr *,
+						     nla_data(nla));
+		}
+		return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
+				   NL_VALIDATE_STRICT, extack);
+	}
+#else
+	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
+			   NL_VALIDATE_STRICT, extack);
+#endif
+}
+
+static inline int nla_parse_nested_deprecated(
+#ifdef __SAFE_C__
+					      struct nlattr **tb, int maxtype,
+					      const struct nlattr *nla,
+					      const struct nla_policy *__safec_nullable policy,
+					      struct netlink_ext_ack *__safec_nullable extack)
+#else
+					      struct nlattr *tb[], int maxtype,
+					      const struct nlattr *nla,
+					      const struct nla_policy *policy,
+					      struct netlink_ext_ack *extack)
+#endif
+{
+#ifdef __SAFE_C__
+	const struct nlattr *__single attr;
+
+	__unsafe {
+		attr = __unsafe_forge_single(const struct nlattr *,
+					     nla_data(nla));
+	}
+	return __nla_parse(tb, maxtype, attr, nla_len(nla), policy,
+			   NL_VALIDATE_LIBERAL, extack);
+#else
+	return __nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
+			   NL_VALIDATE_LIBERAL, extack);
+#endif
+}
+
+int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
+				   const struct nla_policy *policy,
+				   unsigned int maxtype);
 
 #endif

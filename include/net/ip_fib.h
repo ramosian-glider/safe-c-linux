@@ -44,14 +44,14 @@ struct fib_config {
 	u32			fc_priority;
 	__be32			fc_prefsrc;
 	u32			fc_nh_id;
-	struct nlattr		*fc_mx;
-	struct rtnexthop	*fc_mp;
+	struct nlattr		*_Unchecked fc_mx;
+	struct rtnexthop	*_Unchecked fc_mp;
 	int			fc_mx_len;
 	int			fc_mp_len;
 	u32			fc_flow;
 	u32			fc_nlflags;
 	struct nl_info		fc_nlinfo;
-	struct nlattr		*fc_encap;
+	struct nlattr		*_Unchecked fc_encap;
 	u16			fc_encap_type;
 };
 
@@ -59,60 +59,29 @@ struct fib_info;
 struct rtable;
 
 struct fib_nh_exception {
-	struct fib_nh_exception __rcu	*fnhe_next;
+	struct fib_nh_exception __rcu	*_Unchecked fnhe_next;
 	int				fnhe_genid;
 	__be32				fnhe_daddr;
 	u32				fnhe_pmtu;
 	bool				fnhe_mtu_locked;
 	__be32				fnhe_gw;
 	unsigned long			fnhe_expires;
-	struct rtable __rcu		*fnhe_rth_input;
-	struct rtable __rcu		*fnhe_rth_output;
+	struct rtable __rcu		*_Unchecked fnhe_rth_input;
+	struct rtable __rcu		*_Unchecked fnhe_rth_output;
 	unsigned long			fnhe_stamp;
 	struct rcu_head			rcu;
 };
 
 struct fnhe_hash_bucket {
-	struct fib_nh_exception __rcu	*chain;
+	struct fib_nh_exception __rcu	*_Unchecked chain;
 };
 
 #define FNHE_HASH_SHIFT		11
 #define FNHE_HASH_SIZE		(1 << FNHE_HASH_SHIFT)
 #define FNHE_RECLAIM_DEPTH	5
 
-struct fib_nh_common {
-	struct net_device	*nhc_dev;
-	netdevice_tracker	nhc_dev_tracker;
-	int			nhc_oif;
-	unsigned char		nhc_scope;
-	u8			nhc_family;
-	u8			nhc_gw_family;
-	unsigned char		nhc_flags;
-	struct lwtunnel_state	*nhc_lwtstate;
-
-	union {
-		__be32          ipv4;
-		struct in6_addr ipv6;
-	} nhc_gw;
-
-	int			nhc_weight;
-	atomic_t		nhc_upper_bound;
-
-	/* v4 specific, but allows fib6_nh with v4 routes */
-	struct rtable __rcu * __percpu *nhc_pcpu_rth_output;
-	struct rtable __rcu     *nhc_rth_input;
-	struct fnhe_hash_bucket	__rcu *nhc_exceptions;
-};
-
-struct fib_nh {
-	struct fib_nh_common	nh_common;
-	struct hlist_node	nh_hash;
-	struct fib_info		*nh_parent;
-#ifdef CONFIG_IP_ROUTE_CLASSID
-	__u32			nh_tclassid;
-#endif
-	__be32			nh_saddr;
-	int			nh_saddr_genid;
+struct fib_nh_common;
+struct fib_nh;
 #define fib_nh_family		nh_common.nhc_family
 #define fib_nh_dev		nh_common.nhc_dev
 #define fib_nh_dev_tracker	nh_common.nhc_dev_tracker
@@ -125,42 +94,17 @@ struct fib_nh {
 #define fib_nh_gw6		nh_common.nhc_gw.ipv6
 #define fib_nh_weight		nh_common.nhc_weight
 #define fib_nh_upper_bound	nh_common.nhc_upper_bound
-};
 
 /*
  * This structure contains data shared by many of routes.
  */
 
 struct nexthop;
-
-struct fib_info {
-	struct hlist_node	fib_hash;
-	struct hlist_node	fib_lhash;
-	struct list_head	nh_list;
-	struct net		*fib_net;
-	refcount_t		fib_treeref;
-	refcount_t		fib_clntref;
-	unsigned int		fib_flags;
-	unsigned char		fib_dead;
-	unsigned char		fib_protocol;
-	unsigned char		fib_scope;
-	unsigned char		fib_type;
-	__be32			fib_prefsrc;
-	u32			fib_tb_id;
-	u32			fib_priority;
-	struct dst_metrics	*fib_metrics;
+struct fib_info;
 #define fib_mtu fib_metrics->metrics[RTAX_MTU-1]
 #define fib_window fib_metrics->metrics[RTAX_WINDOW-1]
 #define fib_rtt fib_metrics->metrics[RTAX_RTT-1]
 #define fib_advmss fib_metrics->metrics[RTAX_ADVMSS-1]
-	int			fib_nhs;
-	bool			fib_nh_is_v6;
-	bool			nh_updated;
-	bool			pfsrc_removed;
-	struct nexthop		*nh;
-	struct rcu_head		rcu;
-	struct fib_nh		fib_nh[] __counted_by(fib_nhs);
-};
 
 int __net_init fib4_semantics_init(struct net *net);
 void __net_exit fib4_semantics_exit(struct net *net);
@@ -178,10 +122,10 @@ struct fib_result {
 	unsigned char		scope;
 	u32			tclassid;
 	dscp_t			dscp;
-	struct fib_nh_common	*nhc;
-	struct fib_info		*fi;
-	struct fib_table	*table;
-	struct hlist_head	*fa_head;
+	struct fib_nh_common	*_Unchecked nhc;
+	struct fib_info		*_Unchecked fi;
+	struct fib_table	*_Unchecked table;
+	struct hlist_head	*_Unchecked fa_head;
 };
 
 struct fib_result_nl {
@@ -214,7 +158,7 @@ __be32 fib_result_prefsrc(struct net *net, struct fib_result *res);
 #define FIB_RES_OIF(res)	(FIB_RES_NHC(res)->nhc_oif)
 
 struct fib_rt_info {
-	struct fib_info		*fi;
+	struct fib_info		*_Unchecked fi;
 	u32			tb_id;
 	__be32			dst;
 	int			dst_len;
@@ -230,7 +174,7 @@ struct fib_entry_notifier_info {
 	struct fib_notifier_info info; /* must be first */
 	u32 dst;
 	int dst_len;
-	struct fib_info *fi;
+	struct fib_info *_Unchecked fi;
 	dscp_t dscp;
 	u8 type;
 	u32 tb_id;
@@ -238,7 +182,7 @@ struct fib_entry_notifier_info {
 
 struct fib_nh_notifier_info {
 	struct fib_notifier_info info; /* must be first */
-	struct fib_nh *fib_nh;
+	struct fib_nh *_Unchecked fib_nh;
 };
 
 int call_fib4_notifier(struct notifier_block *nb,
@@ -258,9 +202,9 @@ struct fib_table {
 	struct hlist_node	tb_hlist;
 	u32			tb_id;
 	int			tb_num_default;
-	struct net		*tb_net;
+	struct net		*_Unchecked tb_net;
 	struct rcu_head		rcu;
-	unsigned long 		*tb_data;
+	unsigned long 		*_Unchecked tb_data;
 	unsigned long		__data[];
 };
 
@@ -273,7 +217,7 @@ struct fib_dump_filter {
 	unsigned char		protocol;
 	unsigned char		rt_type;
 	unsigned int		flags;
-	struct net_device	*dev;
+	struct net_device	*_Unchecked dev;
 };
 
 int fib_table_lookup(struct fib_table *tb, const struct flowi4 *flp,
@@ -294,19 +238,16 @@ void fib_free_table(struct fib_table *tb);
 #define TABLE_LOCAL_INDEX	(RT_TABLE_LOCAL & (FIB_TABLE_HASHSZ - 1))
 #define TABLE_MAIN_INDEX	(RT_TABLE_MAIN  & (FIB_TABLE_HASHSZ - 1))
 
-static inline struct fib_table *fib_get_table(struct net *net, u32 id)
+__unsafe static inline struct fib_table *fib_get_table(struct net *net, u32 id)
 {
 	struct hlist_node *tb_hlist;
 	struct hlist_head *ptr;
 
 #ifdef __SAFE_C__
-	struct hlist_head *__bidi_indexable hash;
-
-	__unsafe {
-		hash = __unsafe_forge_bidi_indexable(
+	struct hlist_head *__bidi_indexable hash =
+		__unsafe_forge_bidi_indexable(
 			struct hlist_head *, net->ipv4.fib_table_hash,
 			FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
-	}
 	ptr = id == RT_TABLE_LOCAL ?
 		&hash[TABLE_LOCAL_INDEX] :
 		&hash[TABLE_MAIN_INDEX];
@@ -492,16 +433,6 @@ static inline int fib_num_tclassid_users(struct net *net)
 #endif
 int fib_unmerge(struct net *net);
 
-static inline bool nhc_l3mdev_matches_dev(const struct fib_nh_common *nhc,
-const struct net_device *dev)
-{
-	if (nhc->nhc_dev == dev ||
-	    l3mdev_master_ifindex_rcu(nhc->nhc_dev) == dev->ifindex)
-		return true;
-
-	return false;
-}
-
 /* Exported by fib_semantics.c */
 int ip_fib_check_default(__be32 gw, struct net_device *dev);
 int fib_sync_down_dev(struct net_device *dev, unsigned long event, bool force);
@@ -610,6 +541,107 @@ struct fib_table *fib_trie_table(struct net *net, u32 id,
 bool fib_lookup_good_nhc(const struct fib_nh_common *nhc, int fib_flags,
 			 const struct flowi4 *flp);
 
+void fib_flush(struct net *net);
+void free_fib_info(struct fib_info *fi);
+
+#ifdef CONFIG_PROC_FS
+int __net_init fib_proc_init(struct net *net);
+void __net_exit fib_proc_exit(struct net *net);
+#else
+static inline int fib_proc_init(struct net *net)
+{
+	return 0;
+}
+static inline void fib_proc_exit(struct net *net)
+{
+}
+#endif
+
+u32 ip_mtu_from_fib_result(struct fib_result *res, __be32 daddr);
+
+int ip_valid_fib_dump_req(struct net *net, const struct nlmsghdr *nlh,
+			  struct fib_dump_filter *filter,
+			  struct netlink_callback *cb);
+
+int fib_nexthop_info(struct sk_buff *skb, const struct fib_nh_common *nh,
+		     u8 rt_family, unsigned char *flags, bool skip_oif);
+int fib_add_nexthop(struct sk_buff *skb, const struct fib_nh_common *nh,
+		    int nh_weight, u8 rt_family, u32 nh_tclassid);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct fib_nh_common {
+	struct net_device	*nhc_dev;
+	netdevice_tracker	nhc_dev_tracker;
+	int			nhc_oif;
+	unsigned char		nhc_scope;
+	u8			nhc_family;
+	u8			nhc_gw_family;
+	unsigned char		nhc_flags;
+	struct lwtunnel_state	*nhc_lwtstate;
+
+	union {
+		__be32          ipv4;
+		struct in6_addr ipv6;
+	} nhc_gw;
+
+	int			nhc_weight;
+	atomic_t		nhc_upper_bound;
+
+	/* v4 specific, but allows fib6_nh with v4 routes */
+	struct rtable __rcu * __percpu *nhc_pcpu_rth_output;
+	struct rtable __rcu     *nhc_rth_input;
+	struct fnhe_hash_bucket	__rcu *nhc_exceptions;
+};
+
+struct fib_nh {
+	struct fib_nh_common	nh_common;
+	struct hlist_node	nh_hash;
+	struct fib_info		*nh_parent;
+#ifdef CONFIG_IP_ROUTE_CLASSID
+	__u32			nh_tclassid;
+#endif
+	__be32			nh_saddr;
+	int			nh_saddr_genid;
+};
+
+struct fib_info {
+	struct hlist_node	fib_hash;
+	struct hlist_node	fib_lhash;
+	struct list_head	nh_list;
+	struct net		*fib_net;
+	refcount_t		fib_treeref;
+	refcount_t		fib_clntref;
+	unsigned int		fib_flags;
+	unsigned char		fib_dead;
+	unsigned char		fib_protocol;
+	unsigned char		fib_scope;
+	unsigned char		fib_type;
+	__be32			fib_prefsrc;
+	u32			fib_tb_id;
+	u32			fib_priority;
+	struct dst_metrics	*fib_metrics;
+	int			fib_nhs;
+	bool			fib_nh_is_v6;
+	bool			nh_updated;
+	bool			pfsrc_removed;
+	struct nexthop		*nh;
+	struct rcu_head		rcu;
+	struct fib_nh		fib_nh[] __counted_by(fib_nhs);
+};
+
+static inline bool nhc_l3mdev_matches_dev(const struct fib_nh_common *nhc,
+const struct net_device *dev)
+{
+	if (nhc->nhc_dev == dev ||
+	    l3mdev_master_ifindex_rcu(nhc->nhc_dev) == dev->ifindex)
+		return true;
+
+	return false;
+}
+
 static inline void fib_combine_itag(u32 *itag, const struct fib_result *res)
 {
 #ifdef CONFIG_IP_ROUTE_CLASSID
@@ -635,9 +667,6 @@ static inline void fib_combine_itag(u32 *itag, const struct fib_result *res)
 #endif
 }
 
-void fib_flush(struct net *net);
-void free_fib_info(struct fib_info *fi);
-
 static inline void fib_info_hold(struct fib_info *fi)
 {
 	refcount_inc(&fi->fib_clntref);
@@ -654,27 +683,4 @@ static inline void fib_info_put(struct fib_info *fi)
 		free_fib_info(fi);
 }
 
-#ifdef CONFIG_PROC_FS
-int __net_init fib_proc_init(struct net *net);
-void __net_exit fib_proc_exit(struct net *net);
-#else
-static inline int fib_proc_init(struct net *net)
-{
-	return 0;
-}
-static inline void fib_proc_exit(struct net *net)
-{
-}
-#endif
-
-u32 ip_mtu_from_fib_result(struct fib_result *res, __be32 daddr);
-
-int ip_valid_fib_dump_req(struct net *net, const struct nlmsghdr *nlh,
-			  struct fib_dump_filter *filter,
-			  struct netlink_callback *cb);
-
-int fib_nexthop_info(struct sk_buff *skb, const struct fib_nh_common *nh,
-		     u8 rt_family, unsigned char *flags, bool skip_oif);
-int fib_add_nexthop(struct sk_buff *skb, const struct fib_nh_common *nh,
-		    int nh_weight, u8 rt_family, u32 nh_tclassid);
 #endif  /* _NET_FIB_H */

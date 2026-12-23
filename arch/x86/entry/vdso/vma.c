@@ -257,12 +257,6 @@ __safec_vdso_install_vvar(struct mm_struct *mm, unsigned long addr,
 	return 0;
 }
 
-__unsafe static __always_inline long
-__safec_vma_err(const struct vm_area_struct *vma)
-{
-	return IS_ERR(vma) ? PTR_ERR(vma) : 0;
-}
-
 __unsafe static __always_inline void
 __safec_set_mm_vdso(struct mm_struct *mm, unsigned long text_start,
 		    const struct vdso_image *image)
@@ -310,16 +304,10 @@ static int map_vdso_mm(struct mm_struct *mm, const struct vdso_image *image,
 				       VM_SEALED_SYSMAP,
 				       &vdso_mapping);
 
-#ifdef __SAFE_C__
-	ret = __safec_vma_err(vma);
-	if (ret)
-		goto up_fail;
-#else
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		goto up_fail;
 	}
-#endif
 
 #ifdef __SAFE_C__
 	ret = __safec_vdso_install_vvar(mm, addr, text_start, image->size);
@@ -341,21 +329,12 @@ static int map_vdso_mm(struct mm_struct *mm, const struct vdso_image *image,
 				       VM_PFNMAP|VM_SEALED_SYSMAP,
 				       &vvar_vclock_mapping);
 
-#ifdef __SAFE_C__
-	ret = __safec_vma_err(vma);
-	if (ret) {
-		vdso_do_munmap(mm, text_start, image->size);
-		vdso_do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE);
-		goto up_fail;
-	}
-#else
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		vdso_do_munmap(mm, text_start, image->size);
 		vdso_do_munmap(mm, addr, VDSO_NR_PAGES * PAGE_SIZE);
 		goto up_fail;
 	}
-#endif
 
 #ifdef __SAFE_C__
 	__safec_set_mm_vdso(mm, text_start, image);

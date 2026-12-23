@@ -57,17 +57,17 @@ struct vlan_ethhdr {
 
 #include <linux/skbuff.h>
 
-static inline struct vlan_ethhdr *vlan_eth_hdr(const struct sk_buff *skb)
+__unsafe static inline struct vlan_ethhdr *vlan_eth_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct vlan_ethhdr *, skb_mac_header(skb)); }
+	return __unsafe_forge_single(struct vlan_ethhdr *, skb_mac_header(skb));
 }
 
 /* Prefer this version in TX path, instead of
  * skb_reset_mac_header() + vlan_eth_hdr()
  */
-static inline struct vlan_ethhdr *skb_vlan_eth_hdr(const struct sk_buff *skb)
+__unsafe static inline struct vlan_ethhdr *skb_vlan_eth_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct vlan_ethhdr *, skb->data); }
+	return __unsafe_forge_single(struct vlan_ethhdr *, skb->data);
 }
 
 #define VLAN_PRIO_MASK		0xe000 /* Priority Code Point */
@@ -152,7 +152,7 @@ extern __be16 vlan_dev_vlan_proto(const struct net_device *dev);
 struct vlan_priority_tci_mapping {
 	u32					priority;
 	u16					vlan_qos;
-	struct vlan_priority_tci_mapping __rcu	*next;
+	struct vlan_priority_tci_mapping __rcu	*_Unchecked __safec_nullable next;
 	struct rcu_head			rcu;
 };
 
@@ -179,21 +179,21 @@ struct vlan_dev_priv {
 	unsigned int				nr_ingress_mappings;
 	u32					ingress_priority_map[8];
 	unsigned int				nr_egress_mappings;
-	struct vlan_priority_tci_mapping __rcu	*egress_priority_map[16];
+	struct vlan_priority_tci_mapping __rcu	*_Unchecked __safec_nullable egress_priority_map[16];
 
 	__be16					vlan_proto;
 	u16					vlan_id;
 	u16					flags;
 
-	struct net_device			*real_dev;
+	struct net_device			*_Unchecked real_dev;
 	netdevice_tracker			dev_tracker;
 
 	unsigned char				real_dev_addr[ETH_ALEN];
 
-	struct proc_dir_entry			*dent;
-	struct vlan_pcpu_stats __percpu		*vlan_pcpu_stats;
+	struct proc_dir_entry			*_Unchecked __safec_nullable dent;
+	struct vlan_pcpu_stats __percpu		*_Unchecked vlan_pcpu_stats;
 #ifdef CONFIG_NET_POLL_CONTROLLER
-	struct netpoll				*netpoll;
+	struct netpoll				*_Unchecked netpoll;
 #endif
 };
 
@@ -202,9 +202,9 @@ static inline bool is_vlan_dev(const struct net_device *dev)
 	return dev->priv_flags & IFF_802_1Q_VLAN;
 }
 
-static inline struct vlan_dev_priv *vlan_dev_priv(const struct net_device *dev)
+__unsafe static inline struct vlan_dev_priv *vlan_dev_priv(const struct net_device *dev)
 {
-	__unsafe { return __unsafe_forge_single(struct vlan_dev_priv *, netdev_priv(dev)); }
+	return __unsafe_forge_single(struct vlan_dev_priv *, netdev_priv(dev));
 }
 
 static inline u16
@@ -215,13 +215,15 @@ vlan_dev_get_egress_qos_mask(struct net_device *dev, u32 skprio)
 
 	rcu_read_lock();
 
-	mp = rcu_dereference(vlan_dev_priv(dev)->egress_priority_map[skprio & 0xF]);
-	while (mp) {
-		if (mp->priority == skprio) {
-			vlan_qos = READ_ONCE(mp->vlan_qos);
-			break;
+	__unsafe {
+		mp = rcu_dereference(vlan_dev_priv(dev)->egress_priority_map[skprio & 0xF]);
+		while (mp) {
+			if (mp->priority == skprio) {
+				vlan_qos = READ_ONCE(mp->vlan_qos);
+				break;
+			}
+			mp = rcu_dereference(mp->next);
 		}
-		mp = rcu_dereference(mp->next);
 	}
 	rcu_read_unlock();
 
@@ -231,7 +233,7 @@ vlan_dev_get_egress_qos_mask(struct net_device *dev, u32 skprio)
 	return vlan_qos;
 }
 
-extern bool vlan_do_receive(struct sk_buff **skb);
+/* vlan_do_receive moved below under safe_c legacy mode. */
 
 extern int vlan_vid_add(struct net_device *dev, __be16 proto, u16 vid);
 extern void vlan_vid_del(struct net_device *dev, __be16 proto, u16 vid);
@@ -264,11 +266,11 @@ vlan_for_each(struct net_device *dev,
 	return 0;
 }
 
-static inline struct net_device *vlan_dev_real_dev(const struct net_device *dev)
+__unsafe static inline struct net_device *vlan_dev_real_dev(const struct net_device *dev)
 {
 	WARN_ON_ONCE(1);
 #ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(struct net_device *, 0); }
+	return __unsafe_forge_single(struct net_device *, 0);
 #else
 	return NULL;
 #endif
@@ -292,10 +294,7 @@ static inline u16 vlan_dev_get_egress_qos_mask(struct net_device *dev,
 	return 0;
 }
 
-static inline bool vlan_do_receive(struct sk_buff **skb)
-{
-	return false;
-}
+/* vlan_do_receive moved below under safe_c legacy mode. */
 
 static inline int vlan_vid_add(struct net_device *dev, __be16 proto, u16 vid)
 {
@@ -362,7 +361,7 @@ static inline bool vlan_hw_offload_capable(netdev_features_t features,
  *
  * Returns: error if skb_cow_head fails.
  */
-static inline int __vlan_insert_inner_tag(struct sk_buff *skb,
+__unsafe static inline int __vlan_insert_inner_tag(struct sk_buff *skb,
 					  __be16 vlan_proto, u16 vlan_tci,
 					  unsigned int mac_len)
 {
@@ -384,10 +383,8 @@ static inline int __vlan_insert_inner_tag(struct sk_buff *skb,
 		skb->mac_header -= VLAN_HLEN;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		veth = __unsafe_forge_single(struct vlan_ethhdr *,
-					     (unsigned long)skb->data + mac_len - ETH_HLEN);
-	}
+	veth = __unsafe_forge_single(struct vlan_ethhdr *,
+				     (unsigned long)skb->data + mac_len - ETH_HLEN);
 #else
 	veth = (struct vlan_ethhdr *)(skb->data + mac_len - ETH_HLEN);
 #endif
@@ -606,16 +603,9 @@ static inline int __vlan_hwaccel_get_tag(const struct sk_buff *skb,
  *
  * Returns: error if the skb is not VLAN tagged
  */
-static inline int vlan_get_tag(const struct sk_buff *skb, u16 *vlan_tci)
+__unsafe static inline int vlan_get_tag(const struct sk_buff *skb, u16 *vlan_tci)
 {
-#ifdef __SAFE_C__
-	struct net_device *dev;
-
-	__unsafe { dev = skb->dev; }
-	if (dev->features & NETIF_F_HW_VLAN_CTAG_TX) {
-#else
 	if (skb->dev->features & NETIF_F_HW_VLAN_CTAG_TX) {
-#endif
 		return __vlan_hwaccel_get_tag(skb, vlan_tci);
 	} else {
 		return __vlan_get_tag(skb, vlan_tci);
@@ -682,7 +672,7 @@ static inline __be16 vlan_get_protocol(const struct sk_buff *skb)
 }
 
 /* This version of __vlan_get_protocol() also pulls mac header in skb->head */
-static inline __be16 vlan_get_protocol_and_depth(struct sk_buff *skb,
+__unsafe static inline __be16 vlan_get_protocol_and_depth(struct sk_buff *skb,
 						 __be16 type, int *__safec_nullable depth)
 {
 	int maclen;
@@ -740,15 +730,13 @@ static inline void vlan_set_encap_proto(struct sk_buff *skb,
  * Expects the skb to contain a VLAN tag in the payload, and to have skb->data
  * pointing at the MAC header.
  */
-static inline void vlan_remove_tag(struct sk_buff *skb, u16 *vlan_tci)
+__unsafe static inline void vlan_remove_tag(struct sk_buff *skb, u16 *vlan_tci)
 {
 #ifdef __SAFE_C__
 	struct vlan_hdr *vhdr;
 
-	__unsafe {
-		vhdr = __unsafe_forge_single(struct vlan_hdr *,
-					     (unsigned long)skb->data + ETH_HLEN);
-	}
+	vhdr = __unsafe_forge_single(struct vlan_hdr *,
+				     (unsigned long)skb->data + ETH_HLEN);
 #else
 	struct vlan_hdr *vhdr = (struct vlan_hdr *)(skb->data + ETH_HLEN);
 #endif
@@ -783,7 +771,7 @@ static inline bool skb_vlan_tagged(const struct sk_buff *skb)
  * Returns: true if the skb is tagged with multiple vlan headers, regardless
  * of whether it is hardware accelerated or not.
  */
-static inline bool skb_vlan_tagged_multi(struct sk_buff *skb)
+__unsafe static inline bool skb_vlan_tagged_multi(struct sk_buff *skb)
 {
 	__be16 protocol = skb->protocol;
 
@@ -856,4 +844,16 @@ static inline unsigned long compare_vlan_header(const struct vlan_hdr *h1,
 		(__force u32)h2->h_vlan_encapsulated_proto);
 #endif
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+#if IS_ENABLED(CONFIG_VLAN_8021Q)
+extern bool vlan_do_receive(struct sk_buff **skb);
+#else
+static inline bool vlan_do_receive(struct sk_buff **skb)
+{
+	return false;
+}
+#endif
 #endif /* !(_LINUX_IF_VLAN_H_) */

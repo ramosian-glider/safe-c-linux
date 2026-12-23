@@ -23,21 +23,21 @@
 #include <asm/setup_arch.h>
 #include <asm/sev.h>
 
-static struct resource system_rom_resource = {
+__unsafe static struct resource system_rom_resource = {
 	.name	= "System ROM",
 	.start	= 0xf0000,
 	.end	= 0xfffff,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_READONLY | IORESOURCE_MEM
 };
 
-static struct resource extension_rom_resource = {
+__unsafe static struct resource extension_rom_resource = {
 	.name	= "Extension ROM",
 	.start	= 0xe0000,
 	.end	= 0xeffff,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_READONLY | IORESOURCE_MEM
 };
 
-static struct resource adapter_rom_resources[] = { {
+__unsafe static struct resource adapter_rom_resources[] = { {
 	.name 	= "Adapter ROM",
 	.start	= 0xc8000,
 	.end	= 0,
@@ -69,51 +69,62 @@ static struct resource adapter_rom_resources[] = { {
 	.flags	= IORESOURCE_BUSY | IORESOURCE_READONLY | IORESOURCE_MEM
 } };
 
-static struct resource video_rom_resource = {
+__unsafe static struct resource video_rom_resource = {
 	.name 	= "Video ROM",
 	.start	= 0xc0000,
 	.end	= 0xc7fff,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_READONLY | IORESOURCE_MEM
 };
 
+__unsafe static __always_inline bool
+probe_match_drv_id(struct pci_dev *pdev, unsigned short vendor, unsigned short device)
+{
+	struct pci_driver *drv = to_pci_driver(pdev->dev.driver);
+	const struct pci_device_id *id;
+
+	for (id = drv ? drv->id_table : NULL; id && id->vendor; id++)
+		if (id->vendor == vendor && id->device == device)
+			return true;
+
+	return false;
+}
+
+__unsafe static __always_inline unsigned long
+probe_isa_bus_to_virt(unsigned long addr)
+{
+	return (unsigned long)isa_bus_to_virt(addr);
+}
+
+__unsafe static __always_inline void __iomem *__safec_nullable
+probe_ioremap(struct pci_dev *pdev, resource_size_t offset, unsigned long size)
+{
+	(void)pdev;
+	return ioremap(offset, size);
+}
+
 /* does this oprom support the given pci device, or any of the devices
  * that the driver supports?
  */
 static bool match_id(struct pci_dev *pdev, unsigned short vendor, unsigned short device)
 {
-	struct pci_driver *drv = to_pci_driver(pdev->dev.driver);
-	const struct pci_device_id *id;
-
 	if (pdev->vendor == vendor && pdev->device == device)
 		return true;
 
-	for (id = drv ? drv->id_table : NULL; id && id->vendor; id++)
-		if (id->vendor == vendor && id->device == device)
-			break;
-
-	return id && id->vendor;
+	return probe_match_drv_id(pdev, vendor, device);
 }
 
-static inline int probe_rom_u8(unsigned long addr, u8 *val)
+__unsafe static inline int probe_rom_u8(unsigned long addr, u8 *val)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		const u8 *__bidi_indexable p =
-			__unsafe_forge_bidi_indexable(const u8 *, addr, sizeof(*p));
+	const u8 *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(const u8 *, addr, sizeof(*p));
 
-		return get_kernel_nofault(*val, p);
-	}
-#else
-	return get_kernel_nofault(*val, (const u8 *)addr);
-#endif
+	return get_kernel_nofault(*val, p);
 }
 
-static inline int probe_rom_u16(unsigned long addr, u16 *val)
+__unsafe static inline int probe_rom_u16(unsigned long addr, u16 *val)
 {
-	__unsafe {
-		return copy_from_kernel_nofault(val, __unsafe_forge_single(const void *, addr),
-						sizeof(*val));
-	}
+	return copy_from_kernel_nofault(val, __unsafe_forge_single(const void *, addr),
+					sizeof(*val));
 }
 
 static bool probe_list(struct pci_dev *pdev, unsigned short vendor,
@@ -147,7 +158,7 @@ static struct resource *__safec_nullable find_oprom(struct pci_dev *pdev)
 		if (res->end == 0)
 			break;
 
-		rom = (unsigned long)isa_bus_to_virt(res->start);
+		rom = probe_isa_bus_to_virt(res->start);
 		if (probe_rom_u16(rom + 0x18, &offset) != 0)
 			continue;
 
@@ -181,7 +192,7 @@ void __iomem *__safec_nullable pci_map_biosrom(struct pci_dev *pdev)
 	if (!oprom)
 		return NULL;
 
-	return ioremap(oprom->start, resource_size(oprom));
+	return probe_ioremap(pdev, oprom->start, resource_size(oprom));
 }
 EXPORT_SYMBOL(pci_map_biosrom);
 
@@ -227,7 +238,7 @@ void __init probe_roms(void)
 	/* video rom */
 	upper = adapter_rom_resources[0].start;
 	for (start = video_rom_resource.start; start < upper; start += 2048) {
-		rom = (unsigned long)isa_bus_to_virt(start);
+		rom = probe_isa_bus_to_virt(start);
 		if (!romsignature(rom))
 			continue;
 
@@ -256,7 +267,7 @@ void __init probe_roms(void)
 	upper = system_rom_resource.start;
 
 	/* check for extension rom (ignore length byte!) */
-	rom = (unsigned long)isa_bus_to_virt(extension_rom_resource.start);
+	rom = probe_isa_bus_to_virt(extension_rom_resource.start);
 	if (romsignature(rom)) {
 		length = resource_size(&extension_rom_resource);
 		if (romchecksum(rom, length)) {
@@ -267,7 +278,7 @@ void __init probe_roms(void)
 
 	/* check for adapter roms on 2k boundaries */
 	for (i = 0; i < ARRAY_SIZE(adapter_rom_resources) && start < upper; start += 2048) {
-		rom = (unsigned long)isa_bus_to_virt(start);
+		rom = probe_isa_bus_to_virt(start);
 		if (!romsignature(rom))
 			continue;
 

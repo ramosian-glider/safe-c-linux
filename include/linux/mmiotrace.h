@@ -21,13 +21,13 @@ struct kmmio_probe {
 	/* length of the probe region: */
 	unsigned long		len;
 	/* Called before addr is executed: */
-	kmmio_pre_handler_t	pre_handler;
+	kmmio_pre_handler_t __safec_nullable	pre_handler;
 	/* Called after addr is executed: */
-	kmmio_post_handler_t	post_handler;
-	void			*private;
+	kmmio_post_handler_t __safec_nullable	post_handler;
+	void			*_Unchecked __safec_nullable private;
 };
 
-extern unsigned int kmmio_count;
+__unsafe extern unsigned int kmmio_count;
 
 extern int register_kmmio_probe(struct kmmio_probe *p);
 extern void unregister_kmmio_probe(struct kmmio_probe *p);
@@ -38,7 +38,7 @@ extern void kmmio_cleanup(void);
 /* kmmio is active by some kmmio_probes? */
 static inline int is_kmmio_active(void)
 {
-	return kmmio_count;
+	__unsafe { return kmmio_count; }
 }
 
 /* Called from page fault handler. */

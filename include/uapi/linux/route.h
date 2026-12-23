@@ -36,9 +36,15 @@ struct rtentry {
 	unsigned short	rt_flags;
 	short		rt_pad2;
 	unsigned long	rt_pad3;
+#ifdef __SAFE_C__
+	void		*_Unchecked rt_pad4;
+	short		rt_metric;	/* +1 for binary compatibility!	*/
+	char __user	*_Unchecked rt_dev;	/* forcing the device at add	*/
+#else
 	void		*rt_pad4;
 	short		rt_metric;	/* +1 for binary compatibility!	*/
 	char __user	*rt_dev;	/* forcing the device at add	*/
+#endif
 	unsigned long	rt_mtu;		/* per route MTU/Window 	*/
 #ifndef __KERNEL__
 #define rt_mss	rt_mtu			/* Compatibility :-(            */

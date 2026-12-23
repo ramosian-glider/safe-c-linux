@@ -81,12 +81,12 @@ u8 boot_cpu_apic_version __ro_after_init;
  * This variable controls which CPUs receive external NMIs.  By default,
  * external NMIs are delivered only to the BSP.
  */
-static int apic_extnmi __ro_after_init = APIC_EXTNMI_BSP;
+__unsafe static int apic_extnmi __ro_after_init = APIC_EXTNMI_BSP;
 
 /*
  * Hypervisor supports 15 bits of APIC ID in MSI Extended Destination ID
  */
-static bool virt_ext_dest_id __ro_after_init;
+__unsafe static bool virt_ext_dest_id __ro_after_init;
 
 /* For parallel bootup. */
 unsigned long apic_mmio_base __ro_after_init;
@@ -126,25 +126,19 @@ static inline void imcr_apic_to_pic(void)
  *
  * +1=force-enable
  */
-static int force_enable_local_apic __initdata;
+__unsafe static int force_enable_local_apic __initdata;
 
 /*
  * APIC command line parameters
  */
-static int __init parse_lapic(char *arg)
+__unsafe static int __init parse_lapic(char *arg)
 {
 	if (IS_ENABLED(CONFIG_X86_32) && !arg)
 		force_enable_local_apic = 1;
 	else if (arg) {
-#ifdef __SAFE_C__
-		const char *__null_terminated s;
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *, arg);
 
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, arg);
-		}
-#else
-		const char *s = arg;
-#endif
 		if (!strncmp(s, "notscdeadline", 13))
 			setup_clear_cpu_cap(X86_FEATURE_TSC_DEADLINE_TIMER);
 	}
@@ -153,7 +147,7 @@ static int __init parse_lapic(char *arg)
 early_param("lapic", parse_lapic);
 
 #ifdef CONFIG_X86_64
-static int apic_calibrate_pmtmr __initdata;
+__unsafe static int apic_calibrate_pmtmr __initdata;
 static __init int setup_apicpmtimer(char *s)
 {
 	apic_calibrate_pmtmr = 1;
@@ -163,10 +157,10 @@ static __init int setup_apicpmtimer(char *s)
 __setup("apicpmtimer", setup_apicpmtimer);
 #endif
 
-static unsigned long mp_lapic_addr __ro_after_init;
+__unsafe static unsigned long mp_lapic_addr __ro_after_init;
 bool apic_is_disabled __ro_after_init;
 /* Disable local APIC timer from the kernel commandline or via dmi quirk */
-static int disable_apic_timer __initdata;
+__unsafe static int disable_apic_timer __initdata;
 /* Local APIC timer works in C2 */
 int local_apic_timer_c2_ok __ro_after_init;
 EXPORT_SYMBOL_GPL(local_apic_timer_c2_ok);
@@ -181,7 +175,7 @@ int pic_mode __ro_after_init;
 /* Have we found an MP table */
 int smp_found_config __ro_after_init;
 
-static struct resource lapic_resource = {
+__unsafe static struct resource lapic_resource = {
 	.name = "Local APIC",
 	.flags = IORESOURCE_MEM | IORESOURCE_BUSY,
 };
@@ -286,6 +280,39 @@ int lapic_get_maxlvt(void)
  * We do reads before writes even if unnecessary, to get around the
  * P5 APIC double write bug.
  */
+__unsafe static __always_inline void apic_mfence(void)
+{
+	asm volatile("mfence" : : : "memory");
+}
+
+__unsafe static __always_inline void apic_ops_teardown(void)
+{
+	if (apic->teardown)
+		apic->teardown();
+}
+
+__unsafe static __always_inline bool apic_ops_disable_esr(void)
+{
+	return apic->disable_esr;
+}
+
+__unsafe static __always_inline void apic_ops_setup(void)
+{
+	if (apic->setup)
+		apic->setup();
+}
+
+__unsafe static __always_inline bool apic_ops_dest_mode_logical(void)
+{
+	return apic->dest_mode_logical;
+}
+
+__unsafe static __always_inline void apic_ops_init_apic_ldr(void)
+{
+	if (apic->init_apic_ldr)
+		apic->init_apic_ldr();
+}
+
 static void __setup_APIC_LVTT(unsigned int clocks, int oneshot, int irqen)
 {
 	unsigned int lvtt_value, tmp_value;
@@ -316,7 +343,7 @@ static void __setup_APIC_LVTT(unsigned int clocks, int oneshot, int irqen)
 		 * writing to the APIC LVTT and TSC_DEADLINE MSR isn't serialized.
 		 * According to Intel, MFENCE can do the serialization here.
 		 */
-		__unsafe { asm volatile("mfence" : : : "memory"); }
+		apic_mfence();
 		return;
 	}
 
@@ -352,7 +379,7 @@ static void __setup_APIC_LVTT(unsigned int clocks, int oneshot, int irqen)
  * necessarily a BIOS bug.
  */
 
-static atomic_t eilvt_offsets[APIC_EILVT_NR_MAX];
+__unsafe static atomic_t eilvt_offsets[APIC_EILVT_NR_MAX];
 
 static inline int eilvt_entry_is_changeable(unsigned int old, unsigned int new)
 {
@@ -504,7 +531,7 @@ static void lapic_timer_broadcast(const struct cpumask *mask)
 /*
  * The local apic timer can be used for any function which is CPU local.
  */
-static struct clock_event_device lapic_clockevent = {
+__unsafe static struct clock_event_device lapic_clockevent = {
 	.name				= "lapic",
 	.features			= CLOCK_EVT_FEAT_PERIODIC |
 					  CLOCK_EVT_FEAT_ONESHOT | CLOCK_EVT_FEAT_C3STOP
@@ -588,7 +615,7 @@ clear:
  * Setup the local APIC timer for this CPU. Copy the initialized values
  * of the boot CPU and register the clock event in the framework.
  */
-static void setup_APIC_timer(void)
+__unsafe static void setup_APIC_timer(void)
 {
 	struct clock_event_device *levt = this_cpu_ptr(&lapic_events);
 
@@ -619,7 +646,7 @@ static void setup_APIC_timer(void)
  * Install the updated TSC frequency from recalibration at the TSC
  * deadline clockevent devices.
  */
-static void __lapic_update_tsc_freq(void *info)
+__unsafe static void __lapic_update_tsc_freq(void *info)
 {
 	struct clock_event_device *levt = this_cpu_ptr(&lapic_events);
 
@@ -662,11 +689,11 @@ void lapic_update_tsc_freq(void)
 
 #define LAPIC_CAL_LOOPS		(HZ/10)
 
-static __initdata int lapic_cal_loops = -1;
-static __initdata long lapic_cal_t1, lapic_cal_t2;
-static __initdata unsigned long long lapic_cal_tsc1, lapic_cal_tsc2;
-static __initdata u32 lapic_cal_pm1, lapic_cal_pm2;
-static __initdata unsigned long lapic_cal_j1, lapic_cal_j2;
+__unsafe static __initdata int lapic_cal_loops = -1;
+__unsafe static __initdata long lapic_cal_t1, lapic_cal_t2;
+__unsafe static __initdata unsigned long long lapic_cal_tsc1, lapic_cal_tsc2;
+__unsafe static __initdata u32 lapic_cal_pm1, lapic_cal_pm2;
+__unsafe static __initdata unsigned long lapic_cal_j1, lapic_cal_j2;
 
 static void __init lapic_cal_sample(void)
 {
@@ -812,7 +839,7 @@ bool __init apic_needs_pit(void)
 	return lapic_timer_period == 0;
 }
 
-static int __init calibrate_APIC_clock(void)
+__unsafe static int __init calibrate_APIC_clock(void)
 {
 	struct clock_event_device *levt = this_cpu_ptr(&lapic_events);
 	u64 tsc_perj = 0, tsc_start = 0;
@@ -1036,7 +1063,7 @@ void setup_secondary_APIC_clock(void)
 /*
  * The guts of the apic timer interrupt
  */
-static void local_apic_timer_interrupt(void)
+__unsafe static void local_apic_timer_interrupt(void)
 {
 	struct clock_event_device *evt = this_cpu_ptr(&lapic_events);
 
@@ -1075,7 +1102,35 @@ static void local_apic_timer_interrupt(void)
  * [ if a single-CPU system runs an SMP kernel then we call the local
  *   interrupt as well. Thus we cannot inline the local irq ... ]
  */
+#ifdef __SAFE_C__
+static void __sysvec_apic_timer_interrupt(struct pt_regs *regs);
+
+__unsafe static __always_inline void
+instr_sysvec_apic_timer_interrupt(struct pt_regs *regs)
+{
+	run_sysvec_on_irqstack_cond(__sysvec_apic_timer_interrupt, regs);
+}
+
+__visible noinstr void sysvec_apic_timer_interrupt(struct pt_regs *regs)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	instr_sysvec_apic_timer_interrupt(regs);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+void fred_sysvec_apic_timer_interrupt(struct pt_regs *regs)
+{
+	instr_sysvec_apic_timer_interrupt(regs);
+}
+
+static noinline void __sysvec_apic_timer_interrupt(struct pt_regs *regs)
+#else
 DEFINE_IDTENTRY_SYSVEC(sysvec_apic_timer_interrupt)
+#endif
 {
 	struct pt_regs *old_regs = set_irq_regs(regs);
 
@@ -1196,10 +1251,7 @@ void disable_local_APIC(void)
 	if (!apic_accessible())
 		return;
 
-	__unsafe {
-		if (apic->teardown)
-			apic->teardown();
-	}
+	apic_ops_teardown();
 
 	apic_soft_disable();
 
@@ -1420,17 +1472,15 @@ static void lapic_setup_esr(void)
 		return;
 	}
 
-	__unsafe {
-		if (apic->disable_esr) {
-			/*
-			 * Something untraceable is creating bad interrupts on
-			 * secondary quads ... for the moment, just leave the
-			 * ESR disabled - we can't do anything useful with the
-			 * errors anyway - mbligh
-			 */
-			pr_info("Leaving ESR disabled.\n");
-			return;
-		}
+	if (apic_ops_disable_esr()) {
+		/*
+		 * Something untraceable is creating bad interrupts on
+		 * secondary quads ... for the moment, just leave the
+		 * ESR disabled - we can't do anything useful with the
+		 * errors anyway - mbligh
+		 */
+		pr_info("Leaving ESR disabled.\n");
+		return;
 	}
 
 	maxlvt = lapic_get_maxlvt();
@@ -1536,10 +1586,7 @@ static void setup_local_APIC(void)
 		return;
 	}
 
-	__unsafe {
-		if (apic->setup)
-			apic->setup();
-	}
+	apic_ops_setup();
 
 	/*
 	 * If this comes from kexec/kcrash the APIC might be enabled in
@@ -1551,7 +1598,7 @@ static void setup_local_APIC(void)
 
 #ifdef CONFIG_X86_32
 	/* Pound the ESR really hard over the head with a big hammer - mbligh */
-	if (lapic_is_integrated() && apic->disable_esr) {
+	if (lapic_is_integrated() && apic_ops_disable_esr()) {
 		apic_write(APIC_ESR, 0);
 		apic_write(APIC_ESR, 0);
 		apic_write(APIC_ESR, 0);
@@ -1565,10 +1612,7 @@ static void setup_local_APIC(void)
 	 *
 	 * Except for APICs which operate in physical destination mode.
 	 */
-	__unsafe {
-		if (apic->init_apic_ldr)
-			apic->init_apic_ldr();
-	}
+	apic_ops_init_apic_ldr();
 
 	/*
 	 * Set Task Priority to 'accept all except vectors 0-31'.  An APIC
@@ -1948,7 +1992,7 @@ void __init enable_IR_x2apic(void)
 	}
 
 	local_irq_save(flags);
-	legacy_pic->mask_all();
+	__unsafe { legacy_pic->mask_all(); }
 	mask_ioapic_entries();
 
 	/* If irq_remapping_prepare() succeeded, try to enable it */
@@ -1959,7 +2003,7 @@ void __init enable_IR_x2apic(void)
 
 	if (ir_stat < 0)
 		restore_ioapic_entries();
-	legacy_pic->restore_mask();
+	__unsafe { legacy_pic->restore_mask(); }
 	local_irq_restore(flags);
 }
 
@@ -2178,12 +2222,65 @@ out:
  * trigger on an entry which is routed to the common_spurious idtentry
  * point.
  */
+#ifdef __SAFE_C__
+static void __spurious_interrupt(struct pt_regs *regs, u32 vector);
+
+__unsafe static __always_inline void
+run_spurious_interrupt(struct pt_regs *regs, u32 vector)
+{
+	run_irq_on_irqstack_cond(__spurious_interrupt, regs, vector);
+}
+
+__visible noinstr void spurious_interrupt(struct pt_regs *regs,
+					  unsigned long error_code)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+	u32 vector = (u32)(u8)error_code;
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	run_spurious_interrupt(regs, vector);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+static noinline void __spurious_interrupt(struct pt_regs *regs, u32 vector)
+#else
 DEFINE_IDTENTRY_IRQ(spurious_interrupt)
+#endif
 {
 	handle_spurious_interrupt(vector);
 }
 
+#ifdef __SAFE_C__
+static void __sysvec_spurious_apic_interrupt(struct pt_regs *regs);
+
+__unsafe static __always_inline void
+instr_sysvec_spurious_apic_interrupt(struct pt_regs *regs)
+{
+	run_sysvec_on_irqstack_cond(__sysvec_spurious_apic_interrupt, regs);
+}
+
+__visible noinstr void sysvec_spurious_apic_interrupt(struct pt_regs *regs)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	instr_sysvec_spurious_apic_interrupt(regs);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+void fred_sysvec_spurious_apic_interrupt(struct pt_regs *regs)
+{
+	instr_sysvec_spurious_apic_interrupt(regs);
+}
+
+static noinline void __sysvec_spurious_apic_interrupt(struct pt_regs *regs)
+#else
 DEFINE_IDTENTRY_SYSVEC(sysvec_spurious_apic_interrupt)
+#endif
 {
 	handle_spurious_interrupt(SPURIOUS_APIC_VECTOR);
 }
@@ -2191,7 +2288,35 @@ DEFINE_IDTENTRY_SYSVEC(sysvec_spurious_apic_interrupt)
 /*
  * This interrupt should never happen with our APIC/SMP architecture
  */
+#ifdef __SAFE_C__
+static void __sysvec_error_interrupt(struct pt_regs *regs);
+
+__unsafe static __always_inline void
+instr_sysvec_error_interrupt(struct pt_regs *regs)
+{
+	run_sysvec_on_irqstack_cond(__sysvec_error_interrupt, regs);
+}
+
+__visible noinstr void sysvec_error_interrupt(struct pt_regs *regs)
+{
+	irqentry_state_t state = irqentry_enter(regs);
+
+	kvm_set_cpu_l1tf_flush_l1d();
+	instrumentation_begin();
+	instr_sysvec_error_interrupt(regs);
+	instrumentation_end();
+	irqentry_exit(regs, state);
+}
+
+void fred_sysvec_error_interrupt(struct pt_regs *regs)
+{
+	instr_sysvec_error_interrupt(regs);
+}
+
+static noinline void __sysvec_error_interrupt(struct pt_regs *regs)
+#else
 DEFINE_IDTENTRY_SYSVEC(sysvec_error_interrupt)
+#endif
 {
 	static const char * const error_interrupt_reason[] = {
 		"Send CS error",		/* APIC Error Bit 0 */
@@ -2320,7 +2445,7 @@ void __irq_msi_compose_msg(struct irq_cfg *cfg, struct msi_msg *msg,
 	memset(msg, 0, sizeof(*msg));
 
 	msg->arch_addr_lo.base_address = X86_MSI_BASE_ADDRESS_LOW;
-	__unsafe { msg->arch_addr_lo.dest_mode_logical = apic->dest_mode_logical; }
+	msg->arch_addr_lo.dest_mode_logical = apic_ops_dest_mode_logical();
 	msg->arch_addr_lo.destid_0_7 = cfg->dest_apicid & 0xFF;
 
 	msg->arch_data.delivery_mode = APIC_DELIVERY_MODE_FIXED;
@@ -2579,8 +2704,8 @@ static void apic_pm_activate(void) { }
 
 #ifdef CONFIG_X86_64
 
-static int multi_checked;
-static int multi;
+__unsafe static int multi_checked;
+__unsafe static int multi;
 
 static int set_multi(const struct dmi_system_id *d)
 {
@@ -2659,7 +2784,7 @@ static int __init parse_nolapic_timer(char *arg)
 }
 early_param("nolapic_timer", parse_nolapic_timer);
 
-static int __init apic_set_verbosity(char *arg)
+__unsafe static int __init apic_set_verbosity(char *arg)
 {
 	if (!arg)  {
 		if (IS_ENABLED(CONFIG_X86_32))
@@ -2669,13 +2794,10 @@ static int __init apic_set_verbosity(char *arg)
 		return 0;
 	}
 
-#ifdef __SAFE_C__
 	{
-		const char *__null_terminated s;
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *, arg);
 
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, arg);
-		}
 		if (strcmp("debug", s) == 0)
 			apic_verbosity = APIC_DEBUG;
 		else if (strcmp("verbose", s) == 0)
@@ -2688,19 +2810,6 @@ static int __init apic_set_verbosity(char *arg)
 		}
 #endif
 	}
-#else
-	if (strcmp("debug", arg) == 0)
-		apic_verbosity = APIC_DEBUG;
-	else if (strcmp("verbose", arg) == 0)
-		apic_verbosity = APIC_VERBOSE;
-#ifdef CONFIG_X86_64
-	else {
-		pr_warn("APIC Verbosity level %s not recognised"
-			" use apic=verbose or apic=debug\n", arg);
-		return -EINVAL;
-	}
-#endif
-#endif
 
 	return 0;
 }
@@ -2725,18 +2834,15 @@ static int __init lapic_insert_resource(void)
  */
 late_initcall(lapic_insert_resource);
 
-static int __init apic_set_extnmi(char *arg)
+__unsafe static int __init apic_set_extnmi(char *arg)
 {
 	if (!arg)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
 	{
-		const char *__null_terminated s;
+		const char *__null_terminated s =
+			__unsafe_forge_null_terminated(const char *, arg);
 
-		__unsafe {
-			s = __unsafe_forge_null_terminated(const char *, arg);
-		}
 		if (!strncmp("all", s, 3))
 			apic_extnmi = APIC_EXTNMI_ALL;
 		else if (!strncmp("none", s, 4))
@@ -2748,18 +2854,6 @@ static int __init apic_set_extnmi(char *arg)
 			return -EINVAL;
 		}
 	}
-#else
-	if (!strncmp("all", arg, 3))
-		apic_extnmi = APIC_EXTNMI_ALL;
-	else if (!strncmp("none", arg, 4))
-		apic_extnmi = APIC_EXTNMI_NONE;
-	else if (!strncmp("bsp", arg, 3))
-		apic_extnmi = APIC_EXTNMI_BSP;
-	else {
-		pr_warn("Unknown external NMI delivery mode `%s' ignored\n", arg);
-		return -EINVAL;
-	}
-#endif
 
 	return 0;
 }

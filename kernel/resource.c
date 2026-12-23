@@ -71,18 +71,114 @@ __unsafe static DEFINE_RWLOCK(resource_lock);
  * traversal.  If @p is a descendant of @subtree_root, only traverse
  * the subtree under @subtree_root.
  */
+static inline struct resource *__safec_nullable
+res_child(const struct resource *r)
+{
+	struct resource *__safec_nullable c;
+
+	__unsafe { c = r->child; }
+	return c;
+}
+
+static inline struct resource *__safec_nullable
+res_sibling(const struct resource *r)
+{
+	struct resource *__safec_nullable s;
+
+	__unsafe { s = r->sibling; }
+	return s;
+}
+
+static inline struct resource *__safec_nullable
+res_parent(const struct resource *r)
+{
+	struct resource *__safec_nullable p;
+
+	__unsafe { p = r->parent; }
+	return p;
+}
+
+__unsafe static inline __noreturn void res_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline void res_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static inline void res_init_wait_current(wait_queue_entry_t *wait)
+{
+	init_waitqueue_entry(wait, current);
+}
+
+__unsafe static inline void
+res_pr_err_not_in_root(unsigned long long start, unsigned long long end,
+		       struct resource *root)
+{
+	pr_err("requested range [0x%llx-0x%llx] not in root %pr\n",
+	       start, end, root);
+}
+
+__unsafe static inline void res_pr_warn_unaddressable(struct resource *conflict,
+						    struct resource *res)
+{
+	pr_warn("Unaddressable device %s %pR conflicts with %pR\n",
+		conflict->name, conflict, res);
+}
+
+__unsafe static inline struct address_space *res_inode_mapping(struct inode *inode)
+{
+	return inode->i_mapping;
+}
+
+__unsafe static inline void res_set_current_uninterruptible(void)
+{
+	set_current_state(TASK_UNINTERRUPTIBLE);
+}
+
+static inline unsigned long res_subtree_id(const struct resource *r)
+{
+	__unsafe { return (unsigned long)r; }
+}
+
+__unsafe static inline void
+res_seq_print_entry(struct seq_file *m, int depth, int width,
+		    unsigned long long start, unsigned long long end,
+		    struct resource *r)
+{
+	seq_printf(m, "%*s%0*llx-%0*llx : %s\n",
+		   depth * 2, "",
+		   width, start,
+		   width, end,
+		   r->name ? r->name : "<BAD>");
+}
+
+struct res_opt_cursor {
+	char *_Unchecked s;
+};
+
+__unsafe static inline int
+res_get_opt(struct res_opt_cursor *cur, unsigned int *val)
+{
+	return get_option(&cur->s, val);
+}
+
 static struct resource *__safec_nullable
 next_resource(struct resource *p, bool skip_children,
-	      struct resource *__safec_nullable subtree_root)
+	      unsigned long subtree_root_id)
 {
-	if (!skip_children && p->child)
-		return p->child;
-	while (!p->sibling && p->parent) {
-		p = p->parent;
-		if (p == subtree_root)
-			return NULL;
+	__unsafe {
+		if (!skip_children && p->child)
+			return p->child;
+		while (!p->sibling && p->parent) {
+			p = p->parent;
+			if ((unsigned long)p == subtree_root_id)
+				return NULL;
+		}
+		return p->sibling;
 	}
-	return p->sibling;
 }
 
 /*
@@ -93,38 +189,42 @@ next_resource(struct resource *p, bool skip_children,
  * And it is referenced to avoid unused variable warning.
  */
 #define for_each_resource(_root, _p, _skip_children) \
-	for (struct resource *__root = (_root), *__safec_nullable __p = (_p = __root->child); \
-	     __p && _p; _p = next_resource(_p, _skip_children, __root))
+	for (unsigned long __root_id = ((_p) = res_child(_root), res_subtree_id(_root)); \
+	     (_p); (_p) = next_resource((_p), _skip_children, __root_id))
 
 #ifdef CONFIG_PROC_FS
 
 enum { MAX_IORES_LEVEL = 8 };
 
-static inline struct resource *res_from_pde(const struct file *f)
+__unsafe static inline struct resource *res_from_pde(const struct file *f)
 {
-	__unsafe {
-		return pde_data(file_inode(f));
-	}
+	return pde_data(file_inode(f));
 }
 
-static inline void *__safec_nullable res_to_seq(struct resource *__safec_nullable r)
+__unsafe static inline bool res_seq_capable_admin(const struct seq_file *m)
 {
-	__unsafe {
-		return r;
-	}
+	return file_ns_capable(m->file, &init_user_ns, CAP_SYS_ADMIN);
 }
 
-static inline struct resource *res_from_seq(void *v)
+__unsafe static inline struct resource *res_from_seq_file(const struct seq_file *m)
 {
-	__unsafe {
-		return v;
-	}
+	return pde_data(file_inode(m->file));
+}
+
+__unsafe static inline void *__safec_nullable res_to_seq(struct resource *__safec_nullable r)
+{
+	return r;
+}
+
+__unsafe static inline struct resource *res_from_seq(void *v)
+{
+	return v;
 }
 
 static void *__safec_nullable r_start(struct seq_file *m, loff_t *pos)
 	__acquires(resource_lock)
 {
-	struct resource *root = res_from_pde(m->file);
+	struct resource *root = res_from_seq_file(m);
 	struct resource *__safec_nullable p;
 	loff_t l = *pos;
 
@@ -137,13 +237,13 @@ static void *__safec_nullable r_start(struct seq_file *m, loff_t *pos)
 	return res_to_seq(p);
 }
 
-static void *__safec_nullable r_next(struct seq_file *m, void *v, loff_t *pos)
+__unsafe static void *__safec_nullable r_next(struct seq_file *m, void *v, loff_t *pos)
 {
 	struct resource *p = res_from_seq(v);
 
 	(*pos)++;
 
-	return res_to_seq(next_resource(p, false, NULL));
+	return res_to_seq(next_resource(p, false, 0));
 }
 
 static void r_stop(struct seq_file *m, void *v)
@@ -154,28 +254,24 @@ static void r_stop(struct seq_file *m, void *v)
 
 static int r_show(struct seq_file *m, void *v)
 {
-	struct resource *root = res_from_pde(m->file);
+	struct resource *root = res_from_seq_file(m);
 	struct resource *r = res_from_seq(v), *p;
 	unsigned long long start, end;
 	int width = root->end < 0x10000 ? 4 : 8;
 	int depth;
 
-	for (depth = 0, p = r; p && depth < MAX_IORES_LEVEL; depth++, p = p->parent)
-		if (p->parent == root)
+	for (depth = 0, p = r; p && depth < MAX_IORES_LEVEL; depth++, p = res_parent(p))
+		if (res_parent(p) == root)
 			break;
 
-	if (file_ns_capable(m->file, &init_user_ns, CAP_SYS_ADMIN)) {
+	if (res_seq_capable_admin(m)) {
 		start = r->start;
 		end = r->end;
 	} else {
 		start = end = 0;
 	}
 
-	seq_printf(m, "%*s%0*llx-%0*llx : %s\n",
-			depth * 2, "",
-			width, start,
-			width, end,
-			r->name ? r->name : "<BAD>");
+	res_seq_print_entry(m, depth, width, start, end, r);
 	return 0;
 }
 
@@ -198,7 +294,7 @@ __initcall(ioresources_init);
 
 #endif /* CONFIG_PROC_FS */
 
-static void free_resource(struct resource *res)
+__unsafe static void free_resource(struct resource *__safec_nullable res)
 {
 	/**
 	 * If the resource was allocated using memblock early during boot
@@ -210,13 +306,36 @@ static void free_resource(struct resource *res)
 		kfree(res);
 }
 
-static struct resource *alloc_resource(gfp_t flags)
+__unsafe static inline void
+free_owned_resource(struct resource *_Owned __safec_nullable res)
 {
-	return kzalloc_obj(struct resource, flags);
+	if (res && PageSlab(virt_to_head_page(res)))
+		kfree(res);
+}
+
+__unsafe static inline struct resource *
+res_commit_owned(struct resource *parent, struct resource *_Owned res)
+{
+	return __unsafe_forge_single(struct resource *, res);
+}
+
+__unsafe static inline void
+res_forget_owned(struct resource *_Owned __safec_nullable res)
+{
+	(void)res;
+}
+
+__unsafe static struct resource *_Owned __safec_nullable
+alloc_resource(gfp_t flags)
+{
+	struct resource *_Owned __safec_nullable res;
+
+	res = kzalloc_obj(struct resource, flags);
+	return res;
 }
 
 /* Return the conflict entry if you can't request it */
-static struct resource *__safec_nullable
+__unsafe static struct resource *__safec_nullable
 __request_resource(struct resource *root, struct resource *new)
 {
 	resource_size_t start = new->start;
@@ -245,7 +364,7 @@ __request_resource(struct resource *root, struct resource *new)
 	}
 }
 
-static int __release_resource(struct resource *old, bool release_child)
+__unsafe static int __release_resource(struct resource *old, bool release_child)
 {
 	struct resource *parent = old->parent;
 	struct resource *tmp, *__safec_nullable *p, *chd;
@@ -279,7 +398,7 @@ static int __release_resource(struct resource *old, bool release_child)
 	return -EINVAL;
 }
 
-static void __release_child_resources(struct resource *r)
+__unsafe static void __release_child_resources(struct resource *r)
 {
 	struct resource *tmp, *p;
 	resource_size_t size;
@@ -532,16 +651,40 @@ int walk_system_ram_res(u64 start, u64 end, void *__safec_nullable arg,
  * IORESOURCE_SYSTEM_RAM and IORESOUCE_BUSY in reversed order, i.e., from
  * higher to lower.
  */
+__unsafe static inline struct resource *_Owned __bidi_indexable __safec_nullable
+res_kvzalloc_rams(int n)
+{
+	return kvzalloc_objs(struct resource, n);
+}
+
+__unsafe static inline struct resource *_Owned __bidi_indexable __safec_nullable
+res_kvrealloc_or_free(struct resource *_Owned __bidi_indexable p, int new_n)
+{
+	struct resource *_Owned __bidi_indexable __safec_nullable new_p =
+		kvrealloc(p, new_n * sizeof(struct resource), GFP_KERNEL);
+
+	if (!new_p)
+		kvfree(p);
+	return new_p;
+}
+
+__unsafe static inline void
+res_kvfree_rams(struct resource *_Owned __bidi_indexable __safec_nullable p)
+{
+	kvfree(p);
+}
+
 int walk_system_ram_res_rev(u64 start, u64 end, void *__safec_nullable arg,
 				int (*func)(struct resource *, void *))
 {
-	struct resource res, *rams;
+	struct resource res;
+	struct resource *_Owned __bidi_indexable __safec_nullable rams;
 	int rams_size = 16, i;
 	unsigned long flags;
 	int ret = -1;
 
 	/* create a list */
-	rams = kvzalloc_objs(struct resource, rams_size);
+	rams = res_kvzalloc_rams(rams_size);
 	if (!rams)
 		return ret;
 
@@ -551,12 +694,11 @@ int walk_system_ram_res_rev(u64 start, u64 end, void *__safec_nullable arg,
 		(!find_next_iomem_res(start, end, flags, IORES_DESC_NONE, &res))) {
 		if (i >= rams_size) {
 			/* re-alloc */
-			struct resource *rams_new;
+			struct resource *_Owned __bidi_indexable __safec_nullable rams_new;
 
-			rams_new = kvrealloc(rams, (rams_size + 16) * sizeof(struct resource),
-					     GFP_KERNEL);
+			rams_new = res_kvrealloc_or_free(rams, rams_size + 16);
 			if (!rams_new)
-				goto out;
+				return ret;
 
 			rams = rams_new;
 			rams_size += 16;
@@ -573,8 +715,7 @@ int walk_system_ram_res_rev(u64 start, u64 end, void *__safec_nullable arg,
 			break;
 	}
 
-out:
-	kvfree(rams);
+	res_kvfree_rams(rams);
 	return ret;
 }
 
@@ -651,7 +792,7 @@ static int __region_intersects(struct resource *parent, resource_size_t start,
 
 	__unsafe { res = DEFINE_RES(start, size, 0); }
 
-	for (p = parent->child; p ; p = p->sibling) {
+	for (p = res_child(parent); p ; p = res_sibling(p)) {
 		if (!resource_intersection(p, &res, &o))
 			continue;
 		if (is_type_match(p, flags, desc)) {
@@ -742,9 +883,13 @@ EXPORT_SYMBOL_GPL(region_intersects);
  */
 int region_intersects_soft_reserve(resource_size_t start, size_t size)
 {
-	guard(read_lock)(&resource_lock);
-	return __region_intersects(&soft_reserve_resource, start, size,
-				   IORESOURCE_MEM, IORES_DESC_SOFT_RESERVED);
+	int ret;
+
+	read_lock(&resource_lock);
+	ret = __region_intersects(&soft_reserve_resource, start, size,
+				  IORESOURCE_MEM, IORES_DESC_SOFT_RESERVED);
+	read_unlock(&resource_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(region_intersects_soft_reserve);
 
@@ -775,7 +920,7 @@ static int __find_resource_space(struct resource *root,
 				 struct resource *new, resource_size_t size,
 				 struct resource_constraint *constraint)
 {
-	struct resource *this = root->child;
+	struct resource *this = res_child(root);
 	struct resource full_avail, avail, alloc;
 	resource_alignf alignf = constraint->alignf;
 
@@ -788,7 +933,7 @@ static int __find_resource_space(struct resource *root,
 	 */
 	if (this && this->start == root->start) {
 		full_avail.start = (old && this == old) ? old->start : this->end + 1;
-		this = this->sibling;
+		this = res_sibling(this);
 	}
 	for(;;) {
 		if (this)
@@ -831,7 +976,7 @@ next:		if (!this || this->end == root->end)
 
 		if (this != old)
 			full_avail.start = this->end + 1;
-		this = this->sibling;
+		this = res_sibling(this);
 	}
 	return -EBUSY;
 }
@@ -901,7 +1046,7 @@ static int reallocate_resource(struct resource *root, struct resource *old,
 		__release_resource(old, true);
 		__unsafe { *old = new; }
 		conflict = __request_resource(root, old);
-		BUG_ON(conflict);
+		res_bug_on(conflict);
 	}
 out:
 	write_unlock(&resource_lock);
@@ -964,7 +1109,7 @@ struct resource *lookup_resource(struct resource *root, resource_size_t start)
 	struct resource *res;
 
 	read_lock(&resource_lock);
-	for (res = root->child; res; res = res->sibling) {
+	for (res = res_child(root); res; res = res_sibling(res)) {
 		if (res->start == start)
 			break;
 	}
@@ -998,32 +1143,34 @@ __insert_resource(struct resource *parent, struct resource *new)
 			break;
 	}
 
-	for (next = first; ; next = next->sibling) {
-		/* Partial overlap? Bad, and unfixable */
-		if (next->start < new->start || next->end > new->end)
-			return next;
-		if (!next->sibling)
-			break;
-		if (next->sibling->start > new->end)
-			break;
-	}
+	__unsafe {
+		for (next = first; ; next = next->sibling) {
+			/* Partial overlap? Bad, and unfixable */
+			if (next->start < new->start || next->end > new->end)
+				return next;
+			if (!next->sibling)
+				break;
+			if (next->sibling->start > new->end)
+				break;
+		}
 
-	new->parent = parent;
-	new->sibling = next->sibling;
-	new->child = first;
+		new->parent = parent;
+		new->sibling = next->sibling;
+		new->child = first;
 
-	next->sibling = NULL;
-	for (next = first; next; next = next->sibling)
-		next->parent = new;
+		next->sibling = NULL;
+		for (next = first; next; next = next->sibling)
+			next->parent = new;
 
-	if (parent->child == first) {
-		parent->child = new;
-	} else {
-		next = parent->child;
-		while (next && next->sibling != first)
-			next = next->sibling;
-		if (next)
-			next->sibling = new;
+		if (parent->child == first) {
+			parent->child = new;
+		} else {
+			next = parent->child;
+			while (next && next->sibling != first)
+				next = next->sibling;
+			if (next)
+				next->sibling = new;
+		}
 	}
 	return NULL;
 }
@@ -1102,7 +1249,10 @@ void insert_resource_expand_to_fit(struct resource *root, struct resource *new)
 		if (conflict->end > new->end)
 			new->end = conflict->end;
 
-		pr_info("Expanded resource %s due to conflict with %s\n", new->name, conflict->name);
+		__unsafe {
+			pr_info("Expanded resource %s due to conflict with %s\n",
+				new->name, conflict->name);
+		}
 	}
 	write_unlock(&resource_lock);
 }
@@ -1141,33 +1291,36 @@ int remove_resource(struct resource *old)
 EXPORT_SYMBOL_GPL(remove_resource);
 
 static int __adjust_resource(struct resource *res, resource_size_t start,
-				resource_size_t size)
+			     resource_size_t size)
 {
-	struct resource *tmp, *parent = res->parent;
+	struct resource *tmp, *parent;
 	resource_size_t end = start + size - 1;
 	int result = -EBUSY;
 
-	if (!parent)
-		goto skip;
+	__unsafe {
+		parent = res->parent;
+		if (!parent)
+			goto skip;
 
-	if ((start < parent->start) || (end > parent->end))
-		goto out;
-
-	if (res->sibling && (res->sibling->start <= end))
-		goto out;
-
-	tmp = parent->child;
-	if (tmp != res) {
-		while (tmp && tmp->sibling != res)
-			tmp = tmp->sibling;
-		if (tmp && start <= tmp->end)
+		if ((start < parent->start) || (end > parent->end))
 			goto out;
-	}
+
+		if (res->sibling && (res->sibling->start <= end))
+			goto out;
+
+		tmp = parent->child;
+		if (tmp != res) {
+			while (tmp && tmp->sibling != res)
+				tmp = tmp->sibling;
+			if (tmp && start <= tmp->end)
+				goto out;
+		}
 
 skip:
-	for (tmp = res->child; tmp; tmp = tmp->sibling)
-		if ((tmp->start < start) || (tmp->end > end))
-			goto out;
+		for (tmp = res->child; tmp; tmp = tmp->sibling)
+			if ((tmp->start < start) || (tmp->end > end))
+				goto out;
+	}
 
 	res->start = start;
 	res->end = end;
@@ -1205,8 +1358,8 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 {
 	struct resource *parent = root;
 	struct resource *conflict;
-	struct resource *res = alloc_resource(GFP_ATOMIC);
-	struct resource *next_res = NULL;
+	struct resource *_Owned __safec_nullable res = alloc_resource(GFP_ATOMIC);
+	struct resource *_Owned __safec_nullable next_res = NULL;
 	int type = resource_type(root);
 
 	if (!res)
@@ -1222,6 +1375,7 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 
 		conflict = __request_resource(parent, res);
 		if (!conflict) {
+			res_forget_owned(res);
 			if (!next_res)
 				break;
 			res = next_res;
@@ -1232,8 +1386,9 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 		/* conflict covered whole area */
 		if (conflict->start <= res->start &&
 				conflict->end >= res->end) {
-			free_resource(res);
+			free_owned_resource(res);
 			WARN_ON(next_res);
+			res_forget_owned(next_res);
 			break;
 		}
 
@@ -1242,9 +1397,10 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 			end = res->end;
 			res->end = conflict->start - 1;
 			if (conflict->end < end) {
+				free_owned_resource(next_res);
 				next_res = alloc_resource(GFP_ATOMIC);
 				if (!next_res) {
-					free_resource(res);
+					free_owned_resource(res);
 					break;
 				}
 				next_res->name = name;
@@ -1268,9 +1424,8 @@ reserve_region_with_split(struct resource *root, resource_size_t start,
 
 	write_lock(&resource_lock);
 	if (root->start > start || root->end < end) {
-		pr_err("requested range [0x%llx-0x%llx] not in root %pr\n",
-		       (unsigned long long)start, (unsigned long long)end,
-		       root);
+		res_pr_err_not_in_root((unsigned long long)start,
+				       (unsigned long long)end, root);
 		if (start > root->end || end < root->start)
 			abort = 1;
 		else {
@@ -1328,7 +1483,7 @@ __unsafe static struct {
 	struct inode *_Unchecked __safec_nullable inode;
 } iomem_inode_box;
 
-__unsafe static __always_inline struct inode *__safec_nullable
+__unsafe static __always_inline struct inode *_Static __safec_nullable
 __safec_load_iomem_inode(void)
 {
 	return __unsafe_forge_single(struct inode *,
@@ -1395,8 +1550,8 @@ struct address_space *iomem_get_mapping(void)
 	 * the barrier to appease checkers.
 	 */
 	if (unlikely(!inode))
-		BUG();
-	return inode->i_mapping;
+		res_bug();
+	return res_inode_mapping(inode);
 }
 
 static int __request_region_locked(struct resource *res, struct resource *parent,
@@ -1406,7 +1561,7 @@ static int __request_region_locked(struct resource *res, struct resource *parent
 	wait_queue_entry_t wait;
 
 	INIT_LIST_HEAD(&wait.entry);
-	init_waitqueue_entry(&wait, current);
+	res_init_wait_current(&wait);
 
 	res->name = name;
 	res->start = start;
@@ -1429,8 +1584,7 @@ static int __request_region_locked(struct resource *res, struct resource *parent
 		 */
 		if (parent == &iomem_resource &&
 		    conflict->desc == IORES_DESC_DEVICE_PRIVATE_MEMORY) {
-			pr_warn("Unaddressable device %s %pR conflicts with %pR\n",
-				conflict->name, conflict, res);
+			res_pr_warn_unaddressable(conflict, res);
 		}
 		if (conflict != parent) {
 			if (!(conflict->flags & IORESOURCE_BUSY)) {
@@ -1440,7 +1594,7 @@ static int __request_region_locked(struct resource *res, struct resource *parent
 		}
 		if (conflict->flags & flags & IORESOURCE_MUXED) {
 			add_wait_queue(&muxed_resource_wait, &wait);
-			set_current_state(TASK_UNINTERRUPTIBLE);
+			res_set_current_uninterruptible();
 			write_unlock(&resource_lock);
 			schedule();
 			remove_wait_queue(&muxed_resource_wait, &wait);
@@ -1466,7 +1620,7 @@ struct resource *__request_region(struct resource *parent,
 				  resource_size_t start, resource_size_t n,
 				  const char *name, int flags)
 {
-	struct resource *res = alloc_resource(GFP_KERNEL);
+	struct resource *_Owned __safec_nullable res = alloc_resource(GFP_KERNEL);
 	int ret;
 
 	if (!res)
@@ -1477,14 +1631,14 @@ struct resource *__request_region(struct resource *parent,
 	write_unlock(&resource_lock);
 
 	if (ret) {
-		free_resource(res);
+		free_owned_resource(res);
 		return NULL;
 	}
 
 	if (parent == &iomem_resource)
 		revoke_iomem(res);
 
-	return res;
+	return res_commit_owned(parent, res);
 }
 EXPORT_SYMBOL(__request_region);
 
@@ -1496,16 +1650,11 @@ EXPORT_SYMBOL(__request_region);
  *
  * The described resource region must match a currently busy region.
  */
-void __release_region(struct resource *parent, resource_size_t start,
-		      resource_size_t n)
+__unsafe static struct resource *__safec_nullable
+res_unlink_busy_region(struct resource *parent, resource_size_t start,
+		       resource_size_t end)
 {
-	struct resource *__safec_nullable *p;
-	resource_size_t end;
-
-	p = &parent->child;
-	end = start + n - 1;
-
-	write_lock(&resource_lock);
+	struct resource *__safec_nullable *p = &parent->child;
 
 	for (;;) {
 		struct resource *res = *p;
@@ -1520,16 +1669,29 @@ void __release_region(struct resource *parent, resource_size_t start,
 			if (res->start != start || res->end != end)
 				break;
 			*p = res->sibling;
-			write_unlock(&resource_lock);
-			if (res->flags & IORESOURCE_MUXED)
-				wake_up(&muxed_resource_wait);
-			free_resource(res);
-			return;
+			return res;
 		}
 		p = &res->sibling;
 	}
+	return NULL;
+}
 
+void __release_region(struct resource *parent, resource_size_t start,
+		      resource_size_t n)
+{
+	struct resource *__safec_nullable res;
+	resource_size_t end = start + n - 1;
+
+	write_lock(&resource_lock);
+	res = res_unlink_busy_region(parent, start, end);
 	write_unlock(&resource_lock);
+
+	if (res) {
+		if (res->flags & IORESOURCE_MUXED)
+			wake_up(&muxed_resource_wait);
+		free_resource(res);
+		return;
+	}
 
 	pr_warn("Trying to free nonexistent resource <%pa-%pa>\n", &start, &end);
 }
@@ -1749,17 +1911,9 @@ void merge_system_ram_resource(struct resource *res)
 /*
  * Managed region resource
  */
-static void devm_resource_release(struct device *dev, void *ptr)
+__unsafe static void devm_resource_release(struct device *dev, void *ptr)
 {
-#ifdef __SAFE_C__
-	struct resource *__single *__single r;
-
-	__unsafe {
-		r = ptr;
-	}
-#else
-	struct resource **r = ptr;
-#endif
+	struct resource *__single *__single r = ptr;
 
 	release_resource(*r);
 }
@@ -1782,22 +1936,13 @@ static void devm_resource_release(struct device *dev, void *ptr)
  *
  * Returns 0 on success or a negative error code on failure.
  */
-int devm_request_resource(struct device *dev, struct resource *root,
-			  struct resource *new)
+__unsafe int devm_request_resource(struct device *dev, struct resource *root,
+				   struct resource *new)
 {
 	struct resource *conflict;
-#ifdef __SAFE_C__
 	struct resource *__single *__single __safec_nullable ptr;
 
-	__unsafe {
-		ptr = devres_alloc(devm_resource_release, sizeof(*ptr),
-				   GFP_KERNEL);
-	}
-#else
-	struct resource **ptr;
-
 	ptr = devres_alloc(devm_resource_release, sizeof(*ptr), GFP_KERNEL);
-#endif
 	if (!ptr)
 		return -ENOMEM;
 
@@ -1812,33 +1957,20 @@ int devm_request_resource(struct device *dev, struct resource *root,
 	write_unlock(&resource_lock);
 
 	if (conflict) {
-		__unsafe {
-			devres_free(ptr);
-		}
+		devres_free(ptr);
 		return -EBUSY;
 	}
 
-	__unsafe {
-		devres_add(dev, ptr);
-	}
+	devres_add(dev, ptr);
 	return 0;
 }
 EXPORT_SYMBOL(devm_request_resource);
 
-static int devm_resource_match(struct device *dev, void *res, void *data)
+__unsafe static int devm_resource_match(struct device *dev, void *res, void *data)
 {
-#ifdef __SAFE_C__
-	struct resource *__single *__single ptr;
-
-	__unsafe {
-		ptr = res;
-		return *ptr == data;
-	}
-#else
-	struct resource **ptr = res;
+	struct resource *__single *__single ptr = res;
 
 	return *ptr == data;
-#endif
 }
 
 /**
@@ -1848,12 +1980,10 @@ static int devm_resource_match(struct device *dev, void *res, void *data)
  *
  * Releases a resource previously requested using devm_request_resource().
  */
-void devm_release_resource(struct device *dev, struct resource *new)
+__unsafe void devm_release_resource(struct device *dev, struct resource *new)
 {
-	__unsafe {
-		WARN_ON(devres_release(dev, devm_resource_release,
-				       devm_resource_match, new));
-	}
+	WARN_ON(devres_release(dev, devm_resource_release,
+			       devm_resource_match, new));
 }
 EXPORT_SYMBOL(devm_release_resource);
 
@@ -1863,55 +1993,46 @@ struct region_devres {
 	resource_size_t n;
 };
 
-static void devm_region_release(struct device *dev, void *res)
+__unsafe static void devm_region_release(struct device *dev, void *res)
 {
-#ifdef __SAFE_C__
-	struct region_devres *__single this;
-
-	__unsafe {
-		this = res;
-		__release_region(this->parent, this->start, this->n);
-	}
-#else
-	struct region_devres *this = res;
+	struct region_devres *__single this = res;
 
 	__release_region(this->parent, this->start, this->n);
-#endif
 }
 
-static int devm_region_match(struct device *dev, void *res, void *match_data)
+__unsafe static int devm_region_match(struct device *dev, void *res, void *match_data)
 {
-#ifdef __SAFE_C__
-	struct region_devres *__single this;
-	struct region_devres *__single match;
-	bool eq;
-
-	__unsafe {
-		this = res;
-		match = match_data;
-		eq = this->parent == match->parent &&
-		     this->start == match->start && this->n == match->n;
-	}
-	return eq;
-#else
-	struct region_devres *this = res, *match = match_data;
+	struct region_devres *__single this = res;
+	struct region_devres *__single match = match_data;
 
 	return this->parent == match->parent &&
 		this->start == match->start && this->n == match->n;
-#endif
 }
 
-struct resource *
+__unsafe static inline struct region_devres *_Owned __safec_nullable
+res_devm_region_alloc(void)
+{
+	return devres_alloc(devm_region_release, sizeof(struct region_devres),
+			    GFP_KERNEL);
+}
+
+__unsafe static inline void
+res_devm_region_commit(struct device *dev, struct region_devres *_Owned dr,
+		       bool add)
+{
+	if (add)
+		devres_add(dev, dr);
+	else
+		devres_free(dr);
+}
+
+__unsafe struct resource *
 __devm_request_region(struct device *dev, struct resource *parent,
 		      resource_size_t start, resource_size_t n, const char *name)
 {
-	struct region_devres *__single __safec_nullable dr = NULL;
+	struct region_devres *_Owned __safec_nullable dr = res_devm_region_alloc();
 	struct resource *res;
 
-	__unsafe {
-		dr = devres_alloc(devm_region_release,
-				  sizeof(struct region_devres), GFP_KERNEL);
-	}
 	if (!dr)
 		return NULL;
 
@@ -1920,29 +2041,25 @@ __devm_request_region(struct device *dev, struct resource *parent,
 	dr->n = n;
 
 	res = __request_region(parent, start, n, name, 0);
-	if (res) {
-		__unsafe {
-			devres_add(dev, dr);
-		}
-	} else {
-		__unsafe {
-			devres_free(dr);
-		}
-	}
+	res_devm_region_commit(dev, dr, res != NULL);
 
 	return res;
 }
 EXPORT_SYMBOL(__devm_request_region);
+
+__unsafe static inline int
+res_devm_region_release(struct device *dev, struct region_devres *match_data)
+{
+	return devres_release(dev, devm_region_release,
+			      devm_region_match, match_data);
+}
 
 void __devm_release_region(struct device *dev, struct resource *parent,
 			   resource_size_t start, resource_size_t n)
 {
 	struct region_devres match_data = { parent, start, n };
 
-	__unsafe {
-		WARN_ON(devres_release(dev, devm_region_release,
-				       devm_region_match, &match_data));
-	}
+	WARN_ON(res_devm_region_release(dev, &match_data));
 }
 EXPORT_SYMBOL(__devm_release_region);
 
@@ -1950,38 +2067,47 @@ EXPORT_SYMBOL(__devm_release_region);
  * Reserve I/O ports or memory based on "reserve=" kernel parameter.
  */
 #define MAXRESERVE 4
+__unsafe static int res_reserved_cnt;
+__unsafe static struct resource res_reserved_slots[MAXRESERVE];
+
+__unsafe static inline void
+res_reserve_boot_slot(unsigned int io_start, unsigned int io_num)
+{
+	int x = res_reserved_cnt;
+
+	if (x < MAXRESERVE) {
+		struct resource *res = res_reserved_slots + x;
+		struct resource *parent;
+
+		/*
+		 * If the region starts below 0x10000, we assume it's
+		 * I/O port space; otherwise assume it's memory.
+		 */
+		if (io_start < 0x10000) {
+			*res = DEFINE_RES_IO_NAMED(io_start, io_num, "reserved");
+			parent = &ioport_resource;
+		} else {
+			*res = DEFINE_RES_MEM_NAMED(io_start, io_num, "reserved");
+			parent = &iomem_resource;
+		}
+		res->flags |= IORESOURCE_BUSY;
+		if (request_resource(parent, res) == 0)
+			res_reserved_cnt = x + 1;
+	}
+}
+
 static int __init reserve_setup(char *str)
 {
-	__unsafe static int reserved;
-	__unsafe static struct resource reserve[MAXRESERVE];
+	struct res_opt_cursor cur = { str };
 
 	for (;;) {
 		unsigned int io_start, io_num;
-		int x = reserved;
-		struct resource *parent;
 
-		if (get_option(&str, &io_start) != 2)
+		if (res_get_opt(&cur, &io_start) != 2)
 			break;
-		if (get_option(&str, &io_num) == 0)
+		if (res_get_opt(&cur, &io_num) == 0)
 			break;
-		if (x < MAXRESERVE) {
-			struct resource *res = reserve + x;
-
-			/*
-			 * If the region starts below 0x10000, we assume it's
-			 * I/O port space; otherwise assume it's memory.
-			 */
-			if (io_start < 0x10000) {
-				__unsafe { *res = DEFINE_RES_IO_NAMED(io_start, io_num, "reserved"); }
-				parent = &ioport_resource;
-			} else {
-				__unsafe { *res = DEFINE_RES_MEM_NAMED(io_start, io_num, "reserved"); }
-				parent = &iomem_resource;
-			}
-			res->flags |= IORESOURCE_BUSY;
-			if (request_resource(parent, res) == 0)
-				reserved = x+1;
-		}
+		res_reserve_boot_slot(io_start, io_num);
 	}
 	return 1;
 }
@@ -2094,12 +2220,18 @@ bool iomem_is_exclusive(u64 addr)
 				     PAGE_SIZE);
 }
 
-struct resource_entry *resource_list_create_entry(struct resource *res,
-						  size_t extra_size)
+__unsafe static inline struct resource_entry *__safec_nullable
+res_alloc_entry(size_t extra_size)
+{
+	return kzalloc(sizeof(struct resource_entry) + extra_size, GFP_KERNEL);
+}
+
+__unsafe struct resource_entry *resource_list_create_entry(struct resource *res,
+							   size_t extra_size)
 {
 	struct resource_entry *entry;
 
-	entry = kzalloc(sizeof(*entry) + extra_size, GFP_KERNEL);
+	entry = res_alloc_entry(extra_size);
 	if (entry) {
 		INIT_LIST_HEAD(&entry->node);
 		entry->res = res ? res : &entry->__res;
@@ -2109,7 +2241,7 @@ struct resource_entry *resource_list_create_entry(struct resource *res,
 }
 EXPORT_SYMBOL(resource_list_create_entry);
 
-void resource_list_free(struct list_head *head)
+__unsafe void resource_list_free(struct list_head *head)
 {
 	struct resource_entry *entry, *tmp;
 
@@ -2310,24 +2442,20 @@ struct resource *alloc_free_mem_region(struct resource *base,
 EXPORT_SYMBOL_GPL(alloc_free_mem_region);
 #endif /* CONFIG_GET_FREE_REGION */
 
-static int __init strict_iomem(char *str)
+__unsafe static inline void res_parse_strict_iomem(char *__single str)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
+	const char *__null_terminated s =
+		__unsafe_forge_null_terminated(const char *, str);
 
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
 	if (strstr(s, "relaxed"))
 		strict_iomem_checks = 0;
 	if (strstr(s, "strict"))
 		strict_iomem_checks = 1;
-#else
-	if (strstr(str, "relaxed"))
-		strict_iomem_checks = 0;
-	if (strstr(str, "strict"))
-		strict_iomem_checks = 1;
-#endif
+}
+
+static int __init strict_iomem(char *str)
+{
+	res_parse_strict_iomem(str);
 	return 1;
 }
 

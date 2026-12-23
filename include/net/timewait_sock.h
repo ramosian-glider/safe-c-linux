@@ -12,8 +12,8 @@
 #include <net/sock.h>
 
 struct timewait_sock_ops {
-	struct kmem_cache	*twsk_slab;
-	char		*twsk_slab_name;
+	struct kmem_cache	*_Unchecked twsk_slab;
+	char		*_Unchecked twsk_slab_name;
 	unsigned int	twsk_obj_size;
 };
 

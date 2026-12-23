@@ -90,7 +90,7 @@ struct inet_request_sock {
 				smc_ok	   : 1;
 	u32                     ir_mark;
 	union {
-		struct ip_options_rcu __rcu	*ireq_opt;
+		struct ip_options_rcu __rcu	*_Unchecked ireq_opt;
 #if IS_ENABLED(CONFIG_IPV6)
 		struct {
 			struct ipv6_txoptions	*ipv6_opt;
@@ -102,7 +102,7 @@ struct inet_request_sock {
 
 #define inet_rsk(ptr) container_of_const(ptr, struct inet_request_sock, req)
 
-static inline u32 inet_request_mark(const struct sock *sk, struct sk_buff *skb)
+__unsafe static inline u32 inet_request_mark(const struct sock *sk, struct sk_buff *skb)
 {
 	u32 mark = READ_ONCE(sk->sk_mark);
 
@@ -160,7 +160,7 @@ static inline bool inet_sk_bound_dev_eq(const struct net *net,
 }
 
 struct inet6_cork {
-	struct ipv6_txoptions *opt;
+	struct ipv6_txoptions *_Unchecked opt;
 	u8 hop_limit;
 	u8 tclass;
 	u8 dontfrag:1;
@@ -169,10 +169,10 @@ struct inet6_cork {
 struct inet_cork {
 	unsigned int		flags;
 	__be32			addr;
-	struct ip_options	*opt;
+	struct ip_options	*_Unchecked opt;
 	unsigned int		fragsize;
 	int			length; /* Total length of all frames */
-	struct dst_entry	*dst;
+	struct dst_entry	*_Unchecked dst;
 	u8			tx_flags;
 	__u8			ttl;
 	__s16			tos;
@@ -232,7 +232,7 @@ struct inet_sock {
 	__be32			inet_saddr;
 	__s16			uc_ttl;
 	__be16			inet_sport;
-	struct ip_options_rcu __rcu	*inet_opt;
+	struct ip_options_rcu __rcu	*_Unchecked inet_opt;
 	atomic_t		inet_id;
 
 	__u8			tos;
@@ -246,7 +246,7 @@ struct inet_sock {
 	__be32			mc_addr;
 	u32			local_port_range;	/* high << 16 | low */
 
-	struct ip_mc_socklist __rcu	*mc_list;
+	struct ip_mc_socklist __rcu	*_Unchecked mc_list;
 	struct inet_cork_full	cork;
 };
 
@@ -331,6 +331,9 @@ static inline dscp_t inet_sk_dscp(const struct inet_sock *inet)
  * SYNACK messages might be attached to request sockets.
  * Some places want to reach the listener in this case.
  */
+#ifdef CONFIG_INET
+__unsafe
+#endif
 static inline struct sock *sk_to_full_sk(struct sock *sk)
 {
 #ifdef CONFIG_INET
@@ -343,6 +346,9 @@ static inline struct sock *sk_to_full_sk(struct sock *sk)
 }
 
 /* sk_to_full_sk() variant with a const argument */
+#ifdef CONFIG_INET
+__unsafe
+#endif
 static inline const struct sock *sk_const_to_full_sk(const struct sock *sk)
 {
 #ifdef CONFIG_INET
@@ -354,7 +360,7 @@ static inline const struct sock *sk_const_to_full_sk(const struct sock *sk)
 	return sk;
 }
 
-static inline struct sock *skb_to_full_sk(const struct sk_buff *skb)
+__unsafe static inline struct sock *skb_to_full_sk(const struct sk_buff *skb)
 {
 	return sk_to_full_sk(skb->sk);
 }
@@ -404,7 +410,7 @@ struct request_sock *inet_reqsk_alloc(const struct request_sock_ops *ops,
 				      struct sock *sk_listener,
 				      bool attach_listener);
 
-static inline __u8 inet_sk_flowi_flags(const struct sock *sk)
+__unsafe static inline __u8 inet_sk_flowi_flags(const struct sock *sk)
 {
 	__u8 flags = 0;
 
@@ -413,18 +419,18 @@ static inline __u8 inet_sk_flowi_flags(const struct sock *sk)
 	return flags;
 }
 
-static inline void inet_inc_convert_csum(struct sock *sk)
+__unsafe static inline void inet_inc_convert_csum(struct sock *sk)
 {
 	inet_sk(sk)->convert_csum++;
 }
 
-static inline void inet_dec_convert_csum(struct sock *sk)
+__unsafe static inline void inet_dec_convert_csum(struct sock *sk)
 {
 	if (inet_sk(sk)->convert_csum > 0)
 		inet_sk(sk)->convert_csum--;
 }
 
-static inline bool inet_get_convert_csum(struct sock *sk)
+__unsafe static inline bool inet_get_convert_csum(struct sock *sk)
 {
 	return !!inet_sk(sk)->convert_csum;
 }

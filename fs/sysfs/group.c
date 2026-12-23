@@ -87,12 +87,6 @@ __safec_group_create_dir(struct kobject *kobj, const char *name,
 	return kn;
 }
 
-__unsafe static __always_inline long
-__safec_group_kn_err(const struct kernfs_node *__safec_nullable kn)
-{
-	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
-}
-
 __unsafe static void remove_files(struct kernfs_node *parent,
 				  const struct attribute_group *grp)
 {
@@ -264,13 +258,13 @@ static int internal_create_group(struct kobject *kobj, int update,
 #ifdef __SAFE_C__
 				kn = __safec_group_create_dir(kobj, gname, mode,
 							      uid, gid);
-				err = __safec_group_kn_err(kn);
+				err = PTR_ERR_OR_ZERO(kn);
 				if (err)
 					return err;
 #else
 				kn = kernfs_create_dir_ns(cur_sd, gname, mode,
 							  uid, gid, kobj, NULL);
-				err = __safec_group_kn_err(kn);
+				err = PTR_ERR_OR_ZERO(kn);
 				if (err) {
 					if (err == -EEXIST)
 						sysfs_warn_dup(cur_sd, gname);
@@ -682,12 +676,12 @@ int compat_only_sysfs_link_entry_to_kobj(struct kobject *kobj,
 
 	if (symlink_name) {
 		link = kernfs_create_link(sd, symlink_name, entry);
-		err = __safec_group_kn_err(link);
+		err = PTR_ERR_OR_ZERO(link);
 		if (err == -EEXIST)
 			sysfs_warn_dup(sd, symlink_name);
 	} else {
 		link = kernfs_create_link(sd, target_name, entry);
-		err = __safec_group_kn_err(link);
+		err = PTR_ERR_OR_ZERO(link);
 		if (err == -EEXIST)
 			sysfs_warn_dup(sd, target_name);
 	}

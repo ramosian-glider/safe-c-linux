@@ -422,11 +422,6 @@ static __always_inline void devm_irq_domain_dr_free(void *dr)
 	devres_free(dr);
 }
 
-__unsafe static __always_inline bool devm_domain_is_err(const struct irq_domain *domain)
-{
-	return IS_ERR(domain);
-}
-
 __unsafe static __always_inline struct irq_domain *
 devm_domain_enomem(struct device *dev)
 {
@@ -459,7 +454,7 @@ struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
 		return devm_domain_enomem(dev);
 
 	domain = devm_instantiate_domain_for_dev(dev, info);
-	if (!devm_domain_is_err(domain))
+	if (!IS_ERR(domain))
 		devm_irq_domain_dr_commit(dev, dr, domain);
 	else
 		devm_irq_domain_dr_free(dr);

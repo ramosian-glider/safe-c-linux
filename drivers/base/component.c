@@ -39,91 +39,79 @@
 struct component;
 
 struct component_match_array {
-	void *data;
+	void *_Unchecked data;
 	int (*__safec_nullable compare)(struct device *, void *);
 	int (*__safec_nullable compare_typed)(struct device *, int, void *);
 	void (*__safec_nullable release)(struct device *, void *);
-	struct component *__safec_nullable component;
+	struct component *_Unchecked __safec_nullable component;
 	bool duplicate;
 };
 
 struct component_match {
 	size_t alloc;
 	size_t num;
-	struct component_match_array *__safec_counted_by_or_null(alloc) compare;
+	struct component_match_array *_Unchecked __safec_counted_by_or_null(alloc) compare;
 };
 
 struct aggregate_device {
 	struct list_head node;
 	bool bound;
 
-	const struct component_master_ops *ops;
-	struct device *parent;
-	struct component_match *match;
+	const struct component_master_ops *_Unchecked ops;
+	struct device *_Unchecked parent;
+	struct component_match *_Unchecked match;
 };
 
 struct component {
 	struct list_head node;
-	struct aggregate_device *__safec_nullable adev;
+	struct aggregate_device *_Unchecked __safec_nullable adev;
 	bool bound;
 
-	const struct component_ops *ops;
+	const struct component_ops *_Unchecked ops;
 	int subcomponent;
-	struct device *dev;
+	struct device *_Unchecked dev;
 };
 
-static inline void *__safec_nullable drv_devres_open_group(struct device *dev,
+__unsafe static inline void *__safec_nullable drv_devres_open_group(struct device *dev,
 							   const void *__safec_nullable id,
 							   gfp_t gfp)
 {
-	__unsafe {
-		return devres_open_group(dev, (void *)id, gfp);
-	}
+	return devres_open_group(dev, (void *)id, gfp);
 }
 
-static inline void drv_devres_close_group(struct device *dev,
+__unsafe static inline void drv_devres_close_group(struct device *dev,
 					  const void *__safec_nullable id)
 {
-	__unsafe {
-		devres_close_group(dev, (void *)id);
-	}
+	devres_close_group(dev, (void *)id);
 }
 
-static inline void drv_devres_remove_group(struct device *dev,
+__unsafe static inline void drv_devres_remove_group(struct device *dev,
 					   const void *__safec_nullable id)
 {
-	__unsafe {
-		devres_remove_group(dev, (void *)id);
-	}
+	devres_remove_group(dev, (void *)id);
 }
 
-static inline int drv_devres_release_group(struct device *dev,
+__unsafe static inline int drv_devres_release_group(struct device *dev,
 					   const void *__safec_nullable id)
 {
-	__unsafe {
-		return devres_release_group(dev, (void *)id);
-	}
+	return devres_release_group(dev, (void *)id);
 }
 
-static DEFINE_MUTEX(component_mutex);
-static LIST_HEAD(component_list);
-static LIST_HEAD(aggregate_devices);
+__unsafe static DEFINE_MUTEX(component_mutex);
+__unsafe static LIST_HEAD(component_list);
+__unsafe static LIST_HEAD(aggregate_devices);
 
 #ifdef CONFIG_DEBUG_FS
 
-static struct dentry *component_debugfs_dir;
+struct safec_component_debugfs_box {
+	struct dentry *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_component_debugfs_box component_debugfs_dir_box;
+#define component_debugfs_dir (component_debugfs_dir_box.ptr)
 
-static int component_devices_show(struct seq_file *s, void *data)
+__unsafe static int component_devices_show(struct seq_file *s, void *data)
 {
-#ifdef __SAFE_C__
-	struct aggregate_device *__single m;
-
-	__unsafe {
-		m = s->private;
-	}
-#else
-	struct aggregate_device *m = s->private;
-#endif
+	struct aggregate_device *__single m = s->private;
 	struct component_match *match = m->match;
 	size_t count;
 	size_t i;
@@ -181,7 +169,7 @@ static void component_debugfs_del(struct aggregate_device *m)
 
 #endif
 
-static struct aggregate_device *__safec_nullable __aggregate_find(
+__unsafe static struct aggregate_device *__safec_nullable __aggregate_find(
 	struct device *parent, const struct component_master_ops *__safec_nullable ops)
 {
 	struct aggregate_device *m;
@@ -193,7 +181,7 @@ static struct aggregate_device *__safec_nullable __aggregate_find(
 	return NULL;
 }
 
-static struct component *__safec_nullable find_component(struct aggregate_device *adev,
+__unsafe static struct component *__safec_nullable find_component(struct aggregate_device *adev,
 	struct component_match_array *mc)
 {
 	struct component *c;
@@ -213,7 +201,7 @@ static struct component *__safec_nullable find_component(struct aggregate_device
 	return NULL;
 }
 
-static int find_components(struct aggregate_device *adev)
+__unsafe static int find_components(struct aggregate_device *adev)
 {
 	struct component_match *match = adev->match;
 	size_t count = min(match->num, match->alloc);
@@ -253,14 +241,16 @@ static int find_components(struct aggregate_device *adev)
 /* Detach component from associated aggregate_device */
 static void remove_component(struct aggregate_device *adev, struct component *c)
 {
-	struct component_match *match = adev->match;
-	size_t count = min(match->num, match->alloc);
-	size_t i;
+	__unsafe {
+		struct component_match *match = adev->match;
+		size_t count = min(match->num, match->alloc);
+		size_t i;
 
-	/* Detach the component from this adev. */
-	for (i = 0; i < count; i++)
-		if (match->compare[i].component == c)
-			match->compare[i].component = NULL;
+		/* Detach the component from this adev. */
+		for (i = 0; i < count; i++)
+			if (match->compare[i].component == c)
+				match->compare[i].component = NULL;
+	}
 }
 
 /*
@@ -270,8 +260,8 @@ static void remove_component(struct aggregate_device *adev, struct component *c)
  *
  * Returns 1 for successful bringup, 0 if not ready, or -ve errno.
  */
-static int try_to_bring_up_aggregate_device(struct aggregate_device *adev,
-	struct component *component)
+__unsafe static int try_to_bring_up_aggregate_device(struct aggregate_device *adev,
+	struct component *__safec_nullable component)
 {
 	int ret;
 
@@ -305,7 +295,7 @@ static int try_to_bring_up_aggregate_device(struct aggregate_device *adev,
 	return 1;
 }
 
-static int try_to_bring_up_masters(struct component *component)
+__unsafe static int try_to_bring_up_masters(struct component *component)
 {
 	struct aggregate_device *adev;
 	int ret = 0;
@@ -321,7 +311,7 @@ static int try_to_bring_up_masters(struct component *component)
 	return ret;
 }
 
-static void take_down_aggregate_device(struct aggregate_device *adev)
+__unsafe static void take_down_aggregate_device(struct aggregate_device *adev)
 {
 	if (adev->bound) {
 		adev->ops->unbind(adev->parent);
@@ -352,11 +342,9 @@ EXPORT_SYMBOL_GPL(component_compare_of);
  *
  * About the example, Please see component_compare_of().
  */
-void component_release_of(struct device *dev, void *data)
+__unsafe void component_release_of(struct device *dev, void *data)
 {
-	__unsafe {
-		of_node_put(data);
-	}
+	of_node_put(data);
 }
 EXPORT_SYMBOL_GPL(component_release_of);
 
@@ -368,11 +356,9 @@ EXPORT_SYMBOL_GPL(component_release_of);
  * A common compare function when compare_data is struce device. e.g.
  * component_match_add(masterdev, &match, component_compare_dev, component_dev)
  */
-int component_compare_dev(struct device *dev, void *data)
+__unsafe int component_compare_dev(struct device *dev, void *data)
 {
-	__unsafe {
-		return dev == data;
-	}
+	return dev == data;
 }
 EXPORT_SYMBOL_GPL(component_compare_dev);
 
@@ -391,17 +377,9 @@ int component_compare_dev_name(struct device *dev, void *data)
 }
 EXPORT_SYMBOL_GPL(component_compare_dev_name);
 
-static void devm_component_match_release(struct device *parent, void *res)
+__unsafe static void devm_component_match_release(struct device *parent, void *res)
 {
-#ifdef __SAFE_C__
-	struct component_match *__single match;
-
-	__unsafe {
-		match = res;
-	}
-#else
-	struct component_match *match = res;
-#endif
+	struct component_match *__single match = res;
 	size_t count = min(match->num, match->alloc);
 	unsigned int i;
 
@@ -416,7 +394,7 @@ static void devm_component_match_release(struct device *parent, void *res)
 		kfree(match->compare);
 }
 
-static int component_match_realloc(struct component_match *match, size_t num)
+__unsafe static int component_match_realloc(struct component_match *match, size_t num)
 {
 	struct component_match_array *__safec_nullable new;
 
@@ -440,8 +418,8 @@ static int component_match_realloc(struct component_match *match, size_t num)
 	return 0;
 }
 
-static void __component_match_add(struct device *parent,
-	struct component_match **matchptr,
+__unsafe static void __component_match_add(struct device *parent,
+	struct component_match *_Unchecked *matchptr,
 	void (*__safec_nullable release)(struct device *, void *),
 	int (*__safec_nullable compare)(struct device *, void *),
 	int (*__safec_nullable compare_typed)(struct device *, int, void *),
@@ -453,33 +431,15 @@ static void __component_match_add(struct device *parent,
 		return;
 
 	if (!match) {
-#ifdef __SAFE_C__
-		__unsafe {
-			match = devres_alloc(devm_component_match_release,
-					     sizeof(*match), GFP_KERNEL);
-		}
-		if (!match) {
-			__unsafe {
-				*matchptr = __unsafe_forge_single(struct component_match *,
-								  ERR_PTR(-ENOMEM));
-			}
-			return;
-		}
-
-		__unsafe {
-			devres_add(parent, match);
-		}
-#else
 		match = devres_alloc(devm_component_match_release,
 				     sizeof(*match), GFP_KERNEL);
 		if (!match) {
-			*matchptr = ERR_PTR(-ENOMEM);
+			*matchptr = __unsafe_forge_single(struct component_match *,
+							  ERR_PTR(-ENOMEM));
 			return;
 		}
 
 		devres_add(parent, match);
-#endif
-
 		*matchptr = match;
 	}
 
@@ -489,10 +449,8 @@ static void __component_match_add(struct device *parent,
 
 		ret = component_match_realloc(match, new_size);
 		if (ret) {
-			__unsafe {
-				*matchptr = __unsafe_forge_single(struct component_match *,
-								  ERR_PTR(ret));
-			}
+			*matchptr = __unsafe_forge_single(struct component_match *,
+							  ERR_PTR(ret));
 			return;
 		}
 	}
@@ -528,7 +486,7 @@ static void __component_match_add(struct device *parent,
  * See also component_match_add() and component_match_add_typed().
  */
 void component_match_add_release(struct device *parent,
-	struct component_match **matchptr,
+	struct component_match *_Unchecked *matchptr,
 	void (*__safec_nullable release)(struct device *, void *),
 	int (*compare)(struct device *, void *), void *compare_data)
 {
@@ -555,7 +513,7 @@ EXPORT_SYMBOL(component_match_add_release);
  * See also component_match_add_release() and component_match_add_typed().
  */
 void component_match_add_typed(struct device *parent,
-	struct component_match **matchptr,
+	struct component_match *_Unchecked *matchptr,
 	int (*compare_typed)(struct device *, int, void *), void *compare_data)
 {
 	__component_match_add(parent, matchptr, NULL, NULL, compare_typed,
@@ -563,7 +521,7 @@ void component_match_add_typed(struct device *parent,
 }
 EXPORT_SYMBOL(component_match_add_typed);
 
-static void free_aggregate_device(struct aggregate_device *adev)
+__unsafe static void free_aggregate_device(struct aggregate_device *adev)
 {
 	struct component_match *__safec_nullable match = adev->match;
 	size_t i;
@@ -596,7 +554,7 @@ static void free_aggregate_device(struct aggregate_device *adev)
  * &component_master_ops.bind from @ops. Must be unregistered by calling
  * component_master_del().
  */
-int component_master_add_with_match(struct device *parent,
+__unsafe int component_master_add_with_match(struct device *parent,
 	const struct component_master_ops *ops,
 	struct component_match *match)
 {
@@ -660,17 +618,19 @@ bool component_master_is_bound(struct device *parent,
 	const struct component_master_ops *ops)
 {
 	struct aggregate_device *__safec_nullable adev;
+	bool bound = false;
 
-	guard(mutex)(&component_mutex);
+	mutex_lock(&component_mutex);
 	adev = __aggregate_find(parent, ops);
-	if (!adev)
-		return 0;
+	if (adev)
+		bound = adev->bound;
+	mutex_unlock(&component_mutex);
 
-	return adev->bound;
+	return bound;
 }
 EXPORT_SYMBOL_GPL(component_master_is_bound);
 
-static void component_unbind(struct component *component,
+__unsafe static void component_unbind(struct component *component,
 	struct aggregate_device *adev, void *data)
 {
 	if (WARN_ON(!component->bound))
@@ -699,9 +659,6 @@ static void component_unbind(struct component *component,
 void component_unbind_all(struct device *parent, void *data)
 {
 	struct aggregate_device *__safec_nullable adev;
-	struct component_match *match;
-	struct component *__safec_nullable c;
-	size_t i;
 
 	WARN_ON(!mutex_is_locked(&component_mutex));
 
@@ -709,21 +666,25 @@ void component_unbind_all(struct device *parent, void *data)
 	if (!adev)
 		return;
 
-	match = adev->match;
-	/* Unbind components in reverse order */
-	i = min(match->num, match->alloc);
-	while (i > 0) {
-		i--;
-		if (!match->compare[i].duplicate) {
-			c = match->compare[i].component;
-			if (c)
-				component_unbind(c, adev, data);
+	__unsafe {
+		struct component_match *match = adev->match;
+		/* Unbind components in reverse order */
+		size_t i = min(match->num, match->alloc);
+
+		while (i > 0) {
+			i--;
+			if (!match->compare[i].duplicate) {
+				struct component *__safec_nullable c =
+					match->compare[i].component;
+				if (c)
+					component_unbind(c, adev, data);
+			}
 		}
 	}
 }
 EXPORT_SYMBOL_GPL(component_unbind_all);
 
-static int component_bind(struct component *component, struct aggregate_device *adev,
+__unsafe static int component_bind(struct component *component, struct aggregate_device *adev,
 	void *data)
 {
 	int ret;
@@ -788,10 +749,6 @@ static int component_bind(struct component *component, struct aggregate_device *
 int component_bind_all(struct device *parent, void *data)
 {
 	struct aggregate_device *__safec_nullable adev;
-	struct component_match *match;
-	struct component *__safec_nullable c;
-	size_t count;
-	size_t i;
 	int ret = 0;
 
 	WARN_ON(!mutex_is_locked(&component_mutex));
@@ -800,33 +757,38 @@ int component_bind_all(struct device *parent, void *data)
 	if (!adev)
 		return -EINVAL;
 
-	match = adev->match;
-	count = min(match->num, match->alloc);
-	/* Bind components in match order */
-	for (i = 0; i < count; i++)
-		if (!match->compare[i].duplicate) {
-			c = match->compare[i].component;
-			if (!c)
-				continue;
-			ret = component_bind(c, adev, data);
-			if (ret)
-				break;
-		}
+	__unsafe {
+		struct component_match *match = adev->match;
+		size_t count = min(match->num, match->alloc);
+		struct component *__safec_nullable c;
+		size_t i;
 
-	if (ret != 0) {
-		for (; i > 0; i--)
-			if (!match->compare[i - 1].duplicate) {
-				c = match->compare[i - 1].component;
-				if (c)
-					component_unbind(c, adev, data);
+		/* Bind components in match order */
+		for (i = 0; i < count; i++)
+			if (!match->compare[i].duplicate) {
+				c = match->compare[i].component;
+				if (!c)
+					continue;
+				ret = component_bind(c, adev, data);
+				if (ret)
+					break;
 			}
+
+		if (ret != 0) {
+			for (; i > 0; i--)
+				if (!match->compare[i - 1].duplicate) {
+					c = match->compare[i - 1].component;
+					if (c)
+						component_unbind(c, adev, data);
+				}
+		}
 	}
 
 	return ret;
 }
 EXPORT_SYMBOL_GPL(component_bind_all);
 
-static int __component_add(struct device *dev, const struct component_ops *ops,
+__unsafe static int __component_add(struct device *dev, const struct component_ops *ops,
 	int subcomponent)
 {
 	struct component *component;
@@ -919,7 +881,7 @@ EXPORT_SYMBOL_GPL(component_add);
  * into an aggregate driver, this will force the entire aggregate driver, including
  * all its components, to be unbound.
  */
-void component_del(struct device *dev, const struct component_ops *ops)
+__unsafe void component_del(struct device *dev, const struct component_ops *ops)
 {
 	struct component *c;
 	struct component *__safec_nullable component = NULL;

@@ -43,8 +43,6 @@ static bool memfd_folio_has_extra_refs(struct folio *folio)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct folio *
 __memfd_entry_folio(void *entry)
 {
@@ -142,18 +140,6 @@ __memfd_strncpy_name(char *__bidi_indexable buf, size_t offset,
 		__unsafe_forge_single(const char __user *, uname_addr), count);
 }
 
-__unsafe static __always_inline bool
-__memfd_is_err_file(const struct file *file)
-{
-	return IS_ERR(file);
-}
-
-__unsafe static __always_inline long
-__memfd_ptr_err_file(const struct file *file)
-{
-	return PTR_ERR(file);
-}
-
 __unsafe static __always_inline struct file *
 __memfd_err_file(const char *anchor, int err)
 {
@@ -176,7 +162,6 @@ __memfd_fd_add_file(unsigned int fd_flags, char *name, unsigned int flags)
 
 	return FD_ADD(fd_flags, memfd_alloc_file(nt_name, flags));
 }
-#pragma clang diagnostic pop
 #endif
 
 static void memfd_tag_pins(struct xa_state *xas)
@@ -742,24 +727,16 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 	} else {
 		file = shmem_file_setup(name, 0, mk_vma_flags(VMA_NORESERVE_BIT));
 	}
+	if (IS_ERR(file))
+		return file;
 #ifdef __SAFE_C__
-	{
-		bool is_err;
-
-		__unsafe { is_err = __memfd_is_err_file(file); }
-		if (is_err)
-			return file;
-		__unsafe { inode = __memfd_file_inode(file); }
-		__unsafe { err = __memfd_init_security(inode); }
-	}
+	__unsafe { inode = __memfd_file_inode(file); }
+	__unsafe { err = __memfd_init_security(inode); }
 	if (err) {
 		fput(file);
 		__unsafe { return __memfd_err_file(name, err); }
 	}
 #else
-	if (IS_ERR(file))
-		return file;
-
 	inode = file_inode(file);
 	err = security_inode_init_security_anon(inode,
 			&QSTR(MEMFD_ANON_NAME), NULL);

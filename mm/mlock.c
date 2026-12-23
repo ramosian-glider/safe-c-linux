@@ -528,18 +528,6 @@ __mlock_pmd_trans_huge_lock(pmd_t *pmd, struct vm_area_struct *vma)
 	return pmd_trans_huge_lock(pmd, vma);
 }
 
-__unsafe static __always_inline bool
-__mlock_is_err_vma(const struct vm_area_struct *vma)
-{
-	return IS_ERR(vma);
-}
-
-__unsafe static __always_inline long
-__mlock_ptr_err_vma(const struct vm_area_struct *vma)
-{
-	return PTR_ERR(vma);
-}
-
 static __always_inline struct vm_area_struct *__safec_nullable
 __mlock_get_prev(struct vm_area_struct *_Unchecked __safec_nullable *pprev)
 {
@@ -795,17 +783,15 @@ mlock_fixup(struct vma_iterator *vmi, struct vm_area_struct *vma,
 
 #ifdef __SAFE_C__
 	vma = __mlock_vma_modify_flags(vma, vmi, prev, start, end, new_vma_flags);
-	if (__mlock_is_err_vma(vma)) {
-		ret = __mlock_ptr_err_vma(vma);
-		goto out;
-	}
-	mm = __safec_vma_mm(vma);
 #else
 	vma = vma_modify_flags(vmi, prev, vma, start, end, new_vma_flags);
+#endif
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		goto out;
 	}
+#ifdef __SAFE_C__
+	mm = __safec_vma_mm(vma);
 #endif
 
 	/*

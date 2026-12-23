@@ -166,24 +166,11 @@ static inline bool fwnode_test_flag(struct fwnode_handle *fwnode,
 	return test_bit(bit, &fwnode->flags);
 }
 
-#ifdef __SAFE_C__
-__unsafe static __always_inline bool
-__fwnode_is_err_or_null(const struct fwnode_handle *__safec_nullable fwnode)
-{
-	return IS_ERR_OR_NULL(fwnode);
-}
-#endif
-
 static inline void fwnode_dev_initialized(struct fwnode_handle *fwnode,
 					  bool initialized)
 {
-#ifdef __SAFE_C__
-	if (__fwnode_is_err_or_null(fwnode))
-		return;
-#else
 	if (IS_ERR_OR_NULL(fwnode))
 		return;
-#endif
 
 	fwnode_assign_flag(fwnode, FWNODE_FLAG_INITIALIZED, initialized);
 }

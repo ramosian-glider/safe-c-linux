@@ -156,8 +156,8 @@ struct frag_hdr {
 #define	IP6_OFFSET	0xFFF8
 
 struct ip6_fraglist_iter {
-	struct ipv6hdr	*tmp_hdr;
-	struct sk_buff	*__safec_nullable frag;
+	struct ipv6hdr	*_Unchecked tmp_hdr;
+	struct sk_buff	*_Unchecked __safec_nullable frag;
 	int		offset;
 	unsigned int	hlen;
 	__be32		frag_id;
@@ -169,15 +169,13 @@ int ip6_fraglist_init(struct sk_buff *skb, unsigned int hlen, u8 *prevhdr,
 		      struct ip6_fraglist_iter *iter);
 void ip6_fraglist_prepare(struct sk_buff *skb, struct ip6_fraglist_iter *iter);
 
-static inline struct sk_buff *ip6_fraglist_next(struct ip6_fraglist_iter *iter)
+__unsafe static inline struct sk_buff *ip6_fraglist_next(struct ip6_fraglist_iter *iter)
 {
 #ifdef __SAFE_C__
 	struct sk_buff *skb;
 
-	__unsafe {
-		skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
-		iter->frag = skb->next;
-	}
+	skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
+	iter->frag = skb->next;
 	skb_mark_not_on_list(skb);
 
 	return skb;
@@ -192,7 +190,7 @@ static inline struct sk_buff *ip6_fraglist_next(struct ip6_fraglist_iter *iter)
 }
 
 struct ip6_frag_state {
-	u8		*prevhdr;
+	u8		*_Unchecked prevhdr;
 	unsigned int	hlen;
 	unsigned int	mtu;
 	unsigned int	left;
@@ -216,8 +214,8 @@ struct sk_buff *ip6_frag_next(struct sk_buff *skb,
 #include <net/sock.h>
 
 /* sysctls */
-extern int sysctl_mld_max_msf;
-extern int sysctl_mld_qrv;
+__unsafe extern int sysctl_mld_max_msf;
+__unsafe extern int sysctl_mld_qrv;
 
 #define _DEVINC(net, statname, mod, idev, field)			\
 ({									\
@@ -289,14 +287,13 @@ extern int sysctl_mld_qrv;
 	_DEVINC_ATOMIC_ATOMIC(net, icmpv6msg, idev, field)
 
 struct ip6_ra_chain {
-	struct ip6_ra_chain	*next;
-	struct sock		*sk;
+	struct ip6_ra_chain	*_Unchecked next;
+	struct sock		*_Unchecked sk;
 	int			sel;
 	void			(*destructor)(struct sock *);
 };
 
-extern struct ip6_ra_chain	*ip6_ra_chain;
-extern rwlock_t ip6_ra_lock;
+__unsafe extern rwlock_t ip6_ra_lock;
 
 /*
    This structure is prepared by protocol, when parsing
@@ -313,10 +310,10 @@ struct ipv6_txoptions {
 	__u16			opt_flen;	/* after fragment hdr */
 	__u16			opt_nflen;	/* before fragment hdr */
 
-	struct ipv6_opt_hdr	*hopopt;
-	struct ipv6_opt_hdr	*dst0opt;
-	struct ipv6_rt_hdr	*srcrt;	/* Routing Header */
-	struct ipv6_opt_hdr	*dst1opt;
+	struct ipv6_opt_hdr	*_Unchecked hopopt;
+	struct ipv6_opt_hdr	*_Unchecked dst0opt;
+	struct ipv6_rt_hdr	*_Unchecked srcrt;	/* Routing Header */
+	struct ipv6_opt_hdr	*_Unchecked dst1opt;
 	struct rcu_head		rcu;
 	/* Option buffer, as read by IPV6_PKTOPTIONS, starts here. */
 };
@@ -328,23 +325,7 @@ enum flowlabel_reflect {
 	FLOWLABEL_REFLECT_ICMPV6_ECHO_REPLIES	= 4,
 };
 
-struct ip6_flowlabel {
-	struct ip6_flowlabel __rcu *next;
-	__be32			label;
-	atomic_t		users;
-	struct in6_addr		dst;
-	struct ipv6_txoptions	*opt;
-	unsigned long		linger;
-	struct rcu_head		rcu;
-	u8			share;
-	union {
-		struct pid *pid;
-		kuid_t uid;
-	} owner;
-	unsigned long		lastuse;
-	unsigned long		expires;
-	struct net		*fl_net;
-};
+struct ip6_flowlabel;
 
 #define IPV6_FLOWINFO_MASK		cpu_to_be32(0x0FFFFFFF)
 #define IPV6_FLOWLABEL_MASK		cpu_to_be32(0x000FFFFF)
@@ -354,8 +335,8 @@ struct ip6_flowlabel {
 #define IPV6_TCLASS_SHIFT	20
 
 struct ipv6_fl_socklist {
-	struct ipv6_fl_socklist	__rcu	*next;
-	struct ip6_flowlabel		*fl;
+	struct ipv6_fl_socklist	__rcu	*_Unchecked next;
+	struct ip6_flowlabel		*_Unchecked fl;
 	struct rcu_head			rcu;
 };
 
@@ -365,10 +346,10 @@ struct ipcm6_cookie {
 	__s16 tclass;
 	__u16 gso_size;
 	__s8  dontfrag;
-	struct ipv6_txoptions *opt;
+	struct ipv6_txoptions *_Unchecked opt;
 };
 
-static inline void ipcm6_init_sk(struct ipcm6_cookie *ipc6,
+__unsafe static inline void ipcm6_init_sk(struct ipcm6_cookie *ipc6,
 				 const struct sock *sk)
 {
 	const struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
@@ -382,7 +363,7 @@ static inline void ipcm6_init_sk(struct ipcm6_cookie *ipc6,
 	sockcm_init(&ipc6->sockc, sk);
 }
 
-static inline struct ipv6_txoptions *__safec_nullable txopt_get(const struct ipv6_pinfo *np)
+__unsafe static inline struct ipv6_txoptions *__safec_nullable txopt_get(const struct ipv6_pinfo *np)
 {
 	struct ipv6_txoptions *__safec_nullable opt;
 
@@ -398,17 +379,16 @@ static inline struct ipv6_txoptions *__safec_nullable txopt_get(const struct ipv
 	return opt;
 }
 
-static inline void txopt_put(struct ipv6_txoptions *__safec_nullable opt)
+__unsafe static inline void txopt_put(struct ipv6_txoptions *__safec_nullable opt)
 {
-	if (opt && refcount_dec_and_test(&opt->refcnt)) {
-		__unsafe { kfree_rcu(opt, rcu); }
-	}
+	if (opt && refcount_dec_and_test(&opt->refcnt))
+		kfree_rcu(opt, rcu);
 }
 
 #if IS_ENABLED(CONFIG_IPV6)
 struct ip6_flowlabel *__safec_nullable __fl6_sock_lookup(struct sock *sk, __be32 label);
 
-extern struct static_key_false_deferred ipv6_flowlabel_exclusive;
+__unsafe extern struct static_key_false_deferred ipv6_flowlabel_exclusive;
 static inline struct ip6_flowlabel *__safec_nullable fl6_sock_lookup(struct sock *sk,
 								      __be32 label)
 {
@@ -439,12 +419,6 @@ int ipv6_flowlabel_opt_get(struct sock *sk, struct in6_flowlabel_req *freq,
 int ip6_flowlabel_init(void);
 void ip6_flowlabel_cleanup(void);
 bool ip6_autoflowlabel(struct net *net, const struct sock *sk);
-
-static inline void fl6_sock_release(struct ip6_flowlabel *__safec_nullable fl)
-{
-	if (fl)
-		atomic_dec(&fl->users);
-}
 
 enum skb_drop_reason icmpv6_notify(struct sk_buff *skb, u8 type,
 				   u8 code, __be32 info);
@@ -843,16 +817,14 @@ static inline void ipv6_addr_set_v4mapped(const __be32 addr,
  * find the first different bit between two addresses
  * length of address must be a multiple of 32bits
  */
-static inline int __ipv6_addr_diff32(const void *token1, const void *token2, int addrlen)
+__unsafe static inline int __ipv6_addr_diff32(const void *token1, const void *token2, int addrlen)
 {
 #ifdef __SAFE_C__
-	const __be32 *__bidi_indexable a1, *__bidi_indexable a2;
+	const __be32 *__bidi_indexable a1 =
+		__unsafe_forge_bidi_indexable(const __be32 *, token1, addrlen);
+	const __be32 *__bidi_indexable a2 =
+		__unsafe_forge_bidi_indexable(const __be32 *, token2, addrlen);
 	int i;
-
-	__unsafe {
-		a1 = __unsafe_forge_bidi_indexable(const __be32 *, token1, addrlen);
-		a2 = __unsafe_forge_bidi_indexable(const __be32 *, token2, addrlen);
-	}
 #else
 	const __be32 *a1 = token1, *a2 = token2;
 	int i;
@@ -886,16 +858,14 @@ static inline int __ipv6_addr_diff32(const void *token1, const void *token2, int
 }
 
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
-static inline int __ipv6_addr_diff64(const void *token1, const void *token2, int addrlen)
+__unsafe static inline int __ipv6_addr_diff64(const void *token1, const void *token2, int addrlen)
 {
 #ifdef __SAFE_C__
-	const __u8 *__bidi_indexable a1, *__bidi_indexable a2;
+	const __u8 *__bidi_indexable a1 =
+		__unsafe_forge_bidi_indexable(const __u8 *, token1, addrlen);
+	const __u8 *__bidi_indexable a2 =
+		__unsafe_forge_bidi_indexable(const __u8 *, token2, addrlen);
 	int i;
-
-	__unsafe {
-		a1 = __unsafe_forge_bidi_indexable(const __u8 *, token1, addrlen);
-		a2 = __unsafe_forge_bidi_indexable(const __u8 *, token2, addrlen);
-	}
 	addrlen >>= 3;
 
 	for (i = 0; i < addrlen; i++) {
@@ -1090,18 +1060,18 @@ static inline void ip6_ecmp_set_mp_hash(const struct net *net,
 /*
  *	Header manipulation
  */
-static inline void ip6_flow_hdr(struct ipv6hdr *hdr, unsigned int tclass,
+__unsafe static inline void ip6_flow_hdr(struct ipv6hdr *hdr, unsigned int tclass,
 				__be32 flowlabel)
 {
 	*(__be32 *)hdr = htonl(0x60000000 | (tclass << 20)) | flowlabel;
 }
 
-static inline __be32 ip6_flowinfo(const struct ipv6hdr *hdr)
+__unsafe static inline __be32 ip6_flowinfo(const struct ipv6hdr *hdr)
 {
 	return *(const __be32 *)hdr & IPV6_FLOWINFO_MASK;
 }
 
-static inline __be32 ip6_flowlabel(const struct ipv6hdr *hdr)
+__unsafe static inline __be32 ip6_flowlabel(const struct ipv6hdr *hdr)
 {
 	return *(const __be32 *)hdr & IPV6_FLOWLABEL_MASK;
 }
@@ -1147,8 +1117,6 @@ int ip6_rcv_finish(struct net *net, struct sock *sk, struct sk_buff *skb);
 int ip6_xmit(const struct sock *sk, struct sk_buff *skb, struct flowi6 *fl6,
 	     __u32 mark, struct ipv6_txoptions *opt, int tclass, u32 priority);
 
-int ip6_find_1stfragopt(struct sk_buff *skb, u8 **nexthdr);
-
 int ip6_append_data(struct sock *sk,
 		    int getfrag(void *from, char *to, int offset, int len,
 				int odd, struct sk_buff *skb),
@@ -1172,22 +1140,20 @@ struct sk_buff *ip6_make_skb(struct sock *sk,
 			     struct rt6_info *rt, unsigned int flags,
 			     struct inet_cork_full *cork);
 
-static inline struct sk_buff *ip6_finish_skb(struct sock *sk)
+__unsafe static inline struct sk_buff *ip6_finish_skb(struct sock *sk)
 {
 	return __ip6_make_skb(sk, &sk->sk_write_queue, &inet_sk(sk)->cork);
 }
 
-int ip6_dst_lookup(struct net *net, struct sock *sk, struct dst_entry **dst,
-		   struct flowi6 *fl6);
 #if IS_ENABLED(CONFIG_IPV6)
 struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struct sock *sk, struct flowi6 *fl6,
 				      const struct in6_addr *final_dst);
 #else
-static inline struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struct sock *sk,
+__unsafe static inline struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struct sock *sk,
 						    struct flowi6 *fl6,
 						    const struct in6_addr *final_dst)
 {
-	__unsafe { return __unsafe_forge_single(struct dst_entry *, ERR_PTR(-EAFNOSUPPORT)); }
+	return __unsafe_forge_single(struct dst_entry *, ERR_PTR(-EAFNOSUPPORT));
 }
 #endif
 
@@ -1215,9 +1181,6 @@ int ip6_local_out(struct net *net, struct sock *sk, struct sk_buff *skb);
  *	Extension header (options) processing
  */
 
-u8 ipv6_push_nfrag_opts(struct sk_buff *skb, struct ipv6_txoptions *opt,
-			u8 proto, struct in6_addr **daddr_p,
-			struct in6_addr *saddr);
 u8 ipv6_push_frag_opts(struct sk_buff *skb, struct ipv6_txoptions *opt,
 		       u8 proto);
 
@@ -1354,7 +1317,7 @@ int ipv6_sock_mc_join_ssm(struct sock *sk, int ifindex,
 int ipv6_sock_mc_drop(struct sock *sk, int ifindex,
 		      const struct in6_addr *addr);
 
-static inline int ip6_sock_set_v6only(struct sock *sk)
+__unsafe static inline int ip6_sock_set_v6only(struct sock *sk)
 {
 	int ret = 0;
 
@@ -1367,7 +1330,7 @@ static inline int ip6_sock_set_v6only(struct sock *sk)
 	return ret;
 }
 
-static inline void ip6_sock_set_recverr(struct sock *sk)
+__unsafe static inline void ip6_sock_set_recverr(struct sock *sk)
 {
 	inet6_set_bit(RECVERR6, sk);
 }
@@ -1438,7 +1401,7 @@ static inline int ip6_sock_set_addr_preferences(struct sock *sk, int val)
 	return 0;
 }
 
-static inline void ip6_sock_set_recvpktinfo(struct sock *sk)
+__unsafe static inline void ip6_sock_set_recvpktinfo(struct sock *sk)
 {
 	struct ipv6_pinfo *__safec_nullable np;
 
@@ -1462,5 +1425,42 @@ static inline void ipv6_addr_be32_to_cpu(u32 *__safec_counted_by(IPV6_ADDR_WORDS
 {
 	be32_to_cpu_array(dst, src, IPV6_ADDR_WORDS);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct ip6_ra_chain	*ip6_ra_chain;
+
+struct ip6_flowlabel {
+	struct ip6_flowlabel __rcu *next;
+	__be32			label;
+	atomic_t		users;
+	struct in6_addr		dst;
+	struct ipv6_txoptions	*opt;
+	unsigned long		linger;
+	struct rcu_head		rcu;
+	u8			share;
+	union {
+		struct pid *pid;
+		kuid_t uid;
+	} owner;
+	unsigned long		lastuse;
+	unsigned long		expires;
+	struct net		*fl_net;
+};
+
+static inline void fl6_sock_release(struct ip6_flowlabel *__safec_nullable fl)
+{
+	if (fl)
+		atomic_dec(&fl->users);
+}
+
+int ip6_find_1stfragopt(struct sk_buff *skb, u8 **nexthdr);
+int ip6_dst_lookup(struct net *net, struct sock *sk, struct dst_entry **dst,
+		   struct flowi6 *fl6);
+u8 ipv6_push_nfrag_opts(struct sk_buff *skb, struct ipv6_txoptions *opt,
+			u8 proto, struct in6_addr **daddr_p,
+			struct in6_addr *saddr);
 
 #endif /* _NET_IPV6_H */

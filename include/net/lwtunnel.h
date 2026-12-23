@@ -36,22 +36,7 @@ struct lwtunnel_state {
 	__u8            data[];
 };
 
-struct lwtunnel_encap_ops {
-	int (*build_state)(struct net *net, struct nlattr *encap,
-			   unsigned int family, const void *cfg,
-			   struct lwtunnel_state **ts,
-			   struct netlink_ext_ack *extack);
-	void (*destroy_state)(struct lwtunnel_state *lws);
-	int (*output)(struct net *net, struct sock *sk, struct sk_buff *skb);
-	int (*input)(struct sk_buff *skb);
-	int (*fill_encap)(struct sk_buff *skb,
-			  struct lwtunnel_state *lwtstate);
-	int (*get_encap_size)(struct lwtunnel_state *lwtstate);
-	int (*cmp_encap)(struct lwtunnel_state *a, struct lwtunnel_state *b);
-	int (*xmit)(struct sk_buff *skb);
-
-	struct module *owner;
-};
+struct lwtunnel_encap_ops;
 
 #ifdef CONFIG_LWTUNNEL
 
@@ -119,11 +104,6 @@ int lwtunnel_valid_encap_type(u16 encap_type,
 			      struct netlink_ext_ack *extack);
 int lwtunnel_valid_encap_type_attr(struct nlattr *attr, int len,
 				   struct netlink_ext_ack *extack);
-int lwtunnel_build_state(struct net *net, u16 encap_type,
-			 struct nlattr *encap,
-			 unsigned int family, const void *cfg,
-			 struct lwtunnel_state **lws,
-			 struct netlink_ext_ack *extack);
 int lwtunnel_fill_encap(struct sk_buff *skb, struct lwtunnel_state *lwtstate,
 			int encap_attr, int encap_type_attr);
 int lwtunnel_get_encap_size(struct lwtunnel_state *lwtstate);
@@ -216,15 +196,6 @@ static inline int lwtunnel_valid_encap_type_attr(struct nlattr *attr, int len,
 	return 0;
 }
 
-static inline int lwtunnel_build_state(struct net *net, u16 encap_type,
-				       struct nlattr *encap,
-				       unsigned int family, const void *cfg,
-				       struct lwtunnel_state **lws,
-				       struct netlink_ext_ack *extack)
-{
-	return -EOPNOTSUPP;
-}
-
 static inline int lwtunnel_fill_encap(struct sk_buff *skb,
 				      struct lwtunnel_state *lwtstate,
 				      int encap_attr, int encap_type_attr)
@@ -266,5 +237,43 @@ static inline int lwtunnel_xmit(struct sk_buff *skb)
 #endif /* CONFIG_LWTUNNEL */
 
 #define MODULE_ALIAS_RTNL_LWT(encap_type) MODULE_ALIAS("rtnl-lwt-" __stringify(encap_type))
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct lwtunnel_encap_ops {
+	int (*build_state)(struct net *net, struct nlattr *encap,
+			   unsigned int family, const void *cfg,
+			   struct lwtunnel_state **ts,
+			   struct netlink_ext_ack *extack);
+	void (*destroy_state)(struct lwtunnel_state *lws);
+	int (*output)(struct net *net, struct sock *sk, struct sk_buff *skb);
+	int (*input)(struct sk_buff *skb);
+	int (*fill_encap)(struct sk_buff *skb,
+			  struct lwtunnel_state *lwtstate);
+	int (*get_encap_size)(struct lwtunnel_state *lwtstate);
+	int (*cmp_encap)(struct lwtunnel_state *a, struct lwtunnel_state *b);
+	int (*xmit)(struct sk_buff *skb);
+
+	struct module *owner;
+};
+
+#ifdef CONFIG_LWTUNNEL
+int lwtunnel_build_state(struct net *net, u16 encap_type,
+			 struct nlattr *encap,
+			 unsigned int family, const void *cfg,
+			 struct lwtunnel_state **lws,
+			 struct netlink_ext_ack *extack);
+#else
+static inline int lwtunnel_build_state(struct net *net, u16 encap_type,
+				       struct nlattr *encap,
+				       unsigned int family, const void *cfg,
+				       struct lwtunnel_state **lws,
+				       struct netlink_ext_ack *extack)
+{
+	return -EOPNOTSUPP;
+}
+#endif
 
 #endif /* __NET_LWTUNNEL_H */

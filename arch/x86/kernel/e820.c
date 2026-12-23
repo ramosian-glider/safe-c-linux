@@ -55,13 +55,36 @@
  * re-propagated. So its main role is a temporary bootstrap storage of firmware
  * specific memory layout data during early bootup.
  */
-__initdata static struct e820_table e820_table_init;
-__initdata static struct e820_table e820_table_kexec_init;
-__initdata static struct e820_table e820_table_firmware_init;
+__unsafe __initdata static struct e820_table e820_table_init;
+__unsafe __initdata static struct e820_table e820_table_kexec_init;
+__unsafe __initdata static struct e820_table e820_table_firmware_init;
 
+#ifdef __SAFE_C__
+__unsafe __refdata struct {
+	struct e820_table *_Unchecked ptr;
+} __safec_e820_table_box = { &e820_table_init };
+__asm__(".globl e820_table\n\t.set e820_table, __safec_e820_table_box");
+#define e820_table_ptr (__safec_e820_table_box.ptr)
+
+__unsafe __refdata struct {
+	struct e820_table *_Unchecked ptr;
+} __safec_e820_table_kexec_box = { &e820_table_kexec_init };
+__asm__(".globl e820_table_kexec\n\t.set e820_table_kexec, __safec_e820_table_kexec_box");
+#define e820_table_kexec_ptr (__safec_e820_table_kexec_box.ptr)
+
+__unsafe __refdata struct {
+	struct e820_table *_Unchecked ptr;
+} __safec_e820_table_firmware_box = { &e820_table_firmware_init };
+__asm__(".globl e820_table_firmware\n\t.set e820_table_firmware, __safec_e820_table_firmware_box");
+#define e820_table_fw_ptr (__safec_e820_table_firmware_box.ptr)
+#else
 __refdata struct e820_table *e820_table			= &e820_table_init;
 __refdata struct e820_table *e820_table_kexec		= &e820_table_kexec_init;
 __refdata struct e820_table *e820_table_firmware	= &e820_table_firmware_init;
+#define e820_table_ptr		e820_table
+#define e820_table_kexec_ptr	e820_table_kexec
+#define e820_table_fw_ptr	e820_table_firmware
+#endif
 
 /* For PCI or other memory-mapped resources */
 unsigned long pci_mem_start = 0xaeedbabe;
@@ -90,15 +113,24 @@ static bool _e820__mapped_any(struct e820_table *table,
 	return false;
 }
 
+__unsafe static __always_inline void e820_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
 bool e820__mapped_raw_any(u64 start, u64 end, enum e820_type type)
 {
-	return _e820__mapped_any(e820_table_firmware, start, end, type);
+	__unsafe {
+		return _e820__mapped_any(e820_table_fw_ptr, start, end, type);
+	}
 }
 EXPORT_SYMBOL_FOR_KVM(e820__mapped_raw_any);
 
 bool e820__mapped_any(u64 start, u64 end, enum e820_type type)
 {
-	return _e820__mapped_any(e820_table, start, end, type);
+	__unsafe {
+		return _e820__mapped_any(e820_table_ptr, start, end, type);
+	}
 }
 EXPORT_SYMBOL_GPL(e820__mapped_any);
 
@@ -108,37 +140,43 @@ EXPORT_SYMBOL_GPL(e820__mapped_any);
  * Note: this function only works correctly once the E820 table is sorted and
  * not-overlapping (at least for the range specified), which is the case normally.
  */
-static struct e820_entry *__safec_nullable
-__e820__mapped_all(u64 start, u64 end, enum e820_type type)
+static bool
+__e820__mapped_all_type(u64 start, u64 end, enum e820_type type,
+		       enum e820_type *__safec_nullable out_type)
 {
 	u32 idx;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = &e820_table_ptr->entries[idx];
 
-		if (type && entry->type != type)
-			continue;
+			if (type && entry->type != type)
+				continue;
 
-		/* Is the region (part) in overlap with the current region? */
-		if (entry->addr >= end || entry->addr + entry->size <= start)
-			continue;
+			/* Is the region (part) in overlap with the current region? */
+			if (entry->addr >= end || entry->addr + entry->size <= start)
+				continue;
 
-		/*
-		 * If the region is at the beginning of <start,end> we move
-		 * 'start' to the end of the region since it's ok until there
-		 */
-		if (entry->addr <= start)
-			start = entry->addr + entry->size;
+			/*
+			 * If the region is at the beginning of <start,end> we move
+			 * 'start' to the end of the region since it's ok until there
+			 */
+			if (entry->addr <= start)
+				start = entry->addr + entry->size;
 
-		/*
-		 * If 'start' is now at or beyond 'end', we're done, full
-		 * coverage of the desired range exists:
-		 */
-		if (start >= end)
-			return entry;
+			/*
+			 * If 'start' is now at or beyond 'end', we're done, full
+			 * coverage of the desired range exists:
+			 */
+			if (start >= end) {
+				if (out_type)
+					*out_type = entry->type;
+				return true;
+			}
+		}
 	}
 
-	return NULL;
+	return false;
 }
 
 /*
@@ -146,7 +184,7 @@ __e820__mapped_all(u64 start, u64 end, enum e820_type type)
  */
 __init bool e820__mapped_all(u64 start, u64 end, enum e820_type type)
 {
-	return __e820__mapped_all(start, end, type) != NULL;
+	return __e820__mapped_all_type(start, end, type, NULL);
 }
 
 /*
@@ -154,10 +192,9 @@ __init bool e820__mapped_all(u64 start, u64 end, enum e820_type type)
  */
 int e820__get_entry_type(u64 start, u64 end)
 {
-	struct e820_entry *__single __safec_nullable entry =
-		__e820__mapped_all(start, end, 0);
+	enum e820_type type;
 
-	return entry ? entry->type : -EINVAL;
+	return __e820__mapped_all_type(start, end, 0, &type) ? (int)type : -EINVAL;
 }
 
 /*
@@ -185,7 +222,9 @@ __init static void __e820__range_add(struct e820_table *table, u64 start, u64 si
 
 __init void e820__range_add(u64 start, u64 size, enum e820_type type)
 {
-	__e820__range_add(e820_table, start, size, type);
+	__unsafe {
+		__e820__range_add(e820_table_ptr, start, size, type);
+	}
 }
 
 __init static void e820_print_type(enum e820_type type)
@@ -208,29 +247,31 @@ __init static void e820__print_table(const char *who)
 	u64 range_end_prev = 0;
 	u32 idx;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = e820_table->entries + idx;
-		u64 range_start, range_end;
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = e820_table_ptr->entries + idx;
+			u64 range_start, range_end;
 
-		range_start = entry->addr;
-		range_end   = entry->addr + entry->size;
+			range_start = entry->addr;
+			range_end   = entry->addr + entry->size;
 
-		/* Out of order E820 maps should not happen: */
-		if (range_start < range_end_prev)
-			pr_info(FW_BUG "out of order E820 entry!\n");
+			/* Out of order E820 maps should not happen: */
+			if (range_start < range_end_prev)
+				pr_info(FW_BUG "out of order E820 entry!\n");
 
-		if (range_start > range_end_prev) {
-			pr_info("%s: [gap %#018Lx-%#018Lx]\n",
-				who,
-				range_end_prev,
-				range_start-1);
+			if (range_start > range_end_prev) {
+				pr_info("%s: [gap %#018Lx-%#018Lx]\n",
+					who,
+					range_end_prev,
+					range_start-1);
+			}
+
+			pr_info("%s: [mem %#018Lx-%#018Lx] ", who, range_start, range_end-1);
+			e820_print_type(entry->type);
+			pr_cont("\n");
+
+			range_end_prev = range_end;
 		}
-
-		pr_info("%s: [mem %#018Lx-%#018Lx] ", who, range_start, range_end-1);
-		e820_print_type(entry->type);
-		pr_cont("\n");
-
-		range_end_prev = range_end;
 	}
 }
 
@@ -297,34 +338,33 @@ __init static void e820__print_table(const char *who)
  */
 struct change_member {
 	/* Pointer to the original entry: */
-	struct e820_entry	*entry;
+	struct e820_entry	*_Unchecked entry;
 	/* Address for this change point: */
 	u64			addr;
 };
 
-__initdata static struct change_member	change_point_list[2*E820_MAX_ENTRIES];
+__unsafe __initdata static struct change_member	change_point_list[2*E820_MAX_ENTRIES];
+#ifdef __SAFE_C__
+__unsafe __initdata static struct {
+	struct change_member *_Unchecked __safec_nullable ptr[2*E820_MAX_ENTRIES];
+} __safec_change_point_box;
+#define change_point (__safec_change_point_box.ptr)
+
+__unsafe __initdata static struct {
+	struct e820_entry *_Unchecked __safec_nullable ptr[E820_MAX_ENTRIES];
+} __safec_overlap_list_box;
+#define overlap_list (__safec_overlap_list_box.ptr)
+#else
 __initdata static struct change_member	*change_point[2*E820_MAX_ENTRIES];
 __initdata static struct e820_entry	*overlap_list[E820_MAX_ENTRIES];
-__initdata static struct e820_entry	new_entries[E820_MAX_ENTRIES];
-
-__init static int cpcompare(const void *a, const void *b)
-{
-#ifdef __SAFE_C__
-	struct change_member * const *__single app;
-	struct change_member * const *__single bpp;
-	const struct change_member *ap;
-	const struct change_member *bp;
-
-	__unsafe {
-		app = __unsafe_forge_single(struct change_member * const *, a);
-		bpp = __unsafe_forge_single(struct change_member * const *, b);
-		ap = *app;
-		bp = *bpp;
-	}
-#else
-	struct change_member * const *app = a, * const *bpp = b;
-	const struct change_member *ap = *app, *bp = *bpp;
 #endif
+__unsafe __initdata static struct e820_entry	new_entries[E820_MAX_ENTRIES];
+
+__unsafe __init static int cpcompare(const void *a, const void *b)
+{
+	struct change_member * const *__single app = a;
+	struct change_member * const *__single bpp = b;
+	const struct change_member *ap = *app, *bp = *bpp;
 
 	/*
 	 * Inputs are pointers to two elements of change_point[].  If their
@@ -356,7 +396,7 @@ static bool e820_type_mergeable(enum e820_type type)
 	return true;
 }
 
-__init int e820__update_table(struct e820_table *table)
+__unsafe __init static int e820_update_table_impl(struct e820_table *table)
 {
 	struct e820_entry *entries = table->entries;
 	u32 max_nr_entries = ARRAY_SIZE(table->entries);
@@ -369,7 +409,7 @@ __init int e820__update_table(struct e820_table *table)
 	if (table->nr_entries < 2)
 		return -1;
 
-	BUG_ON(table->nr_entries > max_nr_entries);
+	e820_bug_on(table->nr_entries > max_nr_entries);
 
 	/* Bail out if we find any unreasonable addresses in the map: */
 	for (idx = 0; idx < table->nr_entries; idx++) {
@@ -388,18 +428,25 @@ __init int e820__update_table(struct e820_table *table)
 	chg_idx = 0;
 	for (idx = 0; idx < table->nr_entries; idx++)	{
 		if (entries[idx].size != 0) {
-			change_point[chg_idx]->addr	= entries[idx].addr;
-			change_point[chg_idx++]->entry	= &entries[idx];
-			change_point[chg_idx]->addr	= entries[idx].addr + entries[idx].size;
-			change_point[chg_idx++]->entry	= &entries[idx];
+			struct change_member *cp;
+
+			cp = change_point[chg_idx++];
+			if (!cp)
+				return -1;
+			cp->addr	= entries[idx].addr;
+			cp->entry	= &entries[idx];
+
+			cp = change_point[chg_idx++];
+			if (!cp)
+				return -1;
+			cp->addr	= entries[idx].addr + entries[idx].size;
+			cp->entry	= &entries[idx];
 		}
 	}
 	chg_nr = chg_idx;
 
 	/* Sort change-point list by memory addresses (low -> high): */
-	__unsafe {
-		sort(change_point, chg_nr, sizeof(*change_point), cpcompare, NULL);
-	}
+	sort(change_point, chg_nr, sizeof(*change_point), cpcompare, NULL);
 
 	/* Create a new memory map, removing overlaps: */
 	overlap_entries = 0;	 /* Number of entries in the overlap table */
@@ -409,14 +456,19 @@ __init int e820__update_table(struct e820_table *table)
 
 	/* Loop through change-points, determining effect on the new map: */
 	for (chg_idx = 0; chg_idx < chg_nr; chg_idx++) {
+		struct change_member *cp = change_point[chg_idx];
+
+		if (!cp)
+			return -1;
+
 		/* Keep track of all overlapping entries */
-		if (change_point[chg_idx]->addr == change_point[chg_idx]->entry->addr) {
+		if (cp->addr == cp->entry->addr) {
 			/* Add map entry to overlap list (> 1 entry implies an overlap) */
-			overlap_list[overlap_entries++] = change_point[chg_idx]->entry;
+			overlap_list[overlap_entries++] = cp->entry;
 		} else {
 			/* Remove entry from list (order independent, so swap with last): */
 			for (idx = 0; idx < overlap_entries; idx++) {
-				if (overlap_list[idx] == change_point[chg_idx]->entry)
+				if (overlap_list[idx] == cp->entry)
 					overlap_list[idx] = overlap_list[overlap_entries-1];
 			}
 			overlap_entries--;
@@ -428,14 +480,16 @@ __init int e820__update_table(struct e820_table *table)
 		 */
 		current_type = 0;
 		for (idx = 0; idx < overlap_entries; idx++) {
-			if (overlap_list[idx]->type > current_type)
-				current_type = overlap_list[idx]->type;
+			struct e820_entry *oe = overlap_list[idx];
+
+			if (oe && oe->type > current_type)
+				current_type = oe->type;
 		}
 
 		/* Continue building up new map based on this information: */
 		if (current_type != last_type || !e820_type_mergeable(current_type)) {
 			if (last_type) {
-				new_entries[new_nr_entries].size = change_point[chg_idx]->addr - last_addr;
+				new_entries[new_nr_entries].size = cp->addr - last_addr;
 				/* Move forward only if the new size was non-zero: */
 				if (new_entries[new_nr_entries].size != 0)
 					/* No more space left for new entries? */
@@ -443,9 +497,9 @@ __init int e820__update_table(struct e820_table *table)
 						break;
 			}
 			if (current_type) {
-				new_entries[new_nr_entries].addr = change_point[chg_idx]->addr;
+				new_entries[new_nr_entries].addr = cp->addr;
 				new_entries[new_nr_entries].type = current_type;
-				last_addr = change_point[chg_idx]->addr;
+				last_addr = cp->addr;
 			}
 			last_type = current_type;
 		}
@@ -458,11 +512,23 @@ __init int e820__update_table(struct e820_table *table)
 	return 0;
 }
 
+__init int e820__update_table(struct e820_table *table)
+{
+	return e820_update_table_impl(table);
+}
+
 /*
  * Copy the BIOS E820 map into the kernel's e820_table.
  *
  * Sanity-check it while we're at it..
  */
+__unsafe static inline struct boot_e820_entry *__safec_bidi_indexable
+e820_forge_boot_entries(struct boot_e820_entry *entries, u32 nr_entries)
+{
+	return __unsafe_forge_bidi_indexable(struct boot_e820_entry *, entries,
+					     (size_t)nr_entries * sizeof(*entries));
+}
+
 __init static int append_e820_table(struct boot_e820_entry *entries, u32 nr_entries)
 {
 #ifdef __SAFE_C__
@@ -476,11 +542,7 @@ __init static int append_e820_table(struct boot_e820_entry *entries, u32 nr_entr
 		return -ENOENT;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		entry = __unsafe_forge_bidi_indexable(
-			struct boot_e820_entry *, entries,
-			(size_t)nr_entries * sizeof(*entry));
-	}
+	entry = e820_forge_boot_entries(entries, nr_entries);
 #endif
 
 	while (nr_entries) {
@@ -508,7 +570,7 @@ __e820__range_update(struct e820_table *table, u64 start, u64 size, enum e820_ty
 	u32 idx;
 	u64 real_updated_size = 0;
 
-	BUG_ON(old_type == new_type);
+	e820_bug_on(old_type == new_type);
 
 	if (size > (ULLONG_MAX - start))
 		size = ULLONG_MAX - start;
@@ -571,7 +633,9 @@ __e820__range_update(struct e820_table *table, u64 start, u64 size, enum e820_ty
 
 __init u64 e820__range_update(u64 start, u64 size, enum e820_type old_type, enum e820_type new_type)
 {
-	return __e820__range_update(e820_table, start, size, old_type, new_type);
+	__unsafe {
+		return __e820__range_update(e820_table_ptr, start, size, old_type, new_type);
+	}
 }
 
 __init u64 e820__range_update_table(struct e820_table *t, u64 start, u64 size,
@@ -580,23 +644,13 @@ __init u64 e820__range_update_table(struct e820_table *t, u64 start, u64 size,
 	return __e820__range_update(t, start, size, old_type, new_type);
 }
 
-/* Remove a range of memory from the E820 table: */
-__init void e820__range_remove(u64 start, u64 size, enum e820_type filter_type)
+__unsafe __init static void
+e820_range_remove_entries(u64 start, u64 end, enum e820_type filter_type)
 {
 	u32 idx;
-	u64 end;
 
-	if (size > (ULLONG_MAX - start))
-		size = ULLONG_MAX - start;
-
-	end = start + size;
-	printk(KERN_DEBUG "e820: remove [mem %#010Lx-%#010Lx]", start, end - 1);
-	if (filter_type)
-		e820_print_type(filter_type);
-	pr_cont("\n");
-
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+		struct e820_entry *entry = &e820_table_ptr->entries[idx];
 		u64 final_start, final_end;
 		u64 entry_end;
 
@@ -636,10 +690,29 @@ __init void e820__range_remove(u64 start, u64 size, enum e820_type filter_type)
 	}
 }
 
+/* Remove a range of memory from the E820 table: */
+__init void e820__range_remove(u64 start, u64 size, enum e820_type filter_type)
+{
+	u64 end;
+
+	if (size > (ULLONG_MAX - start))
+		size = ULLONG_MAX - start;
+
+	end = start + size;
+	printk(KERN_DEBUG "e820: remove [mem %#010Lx-%#010Lx]", start, end - 1);
+	if (filter_type)
+		e820_print_type(filter_type);
+	pr_cont("\n");
+
+	e820_range_remove_entries(start, end, filter_type);
+}
+
 __init void e820__update_table_print(void)
 {
-	if (e820__update_table(e820_table))
-		return;
+	__unsafe {
+		if (e820__update_table(e820_table_ptr))
+			return;
+	}
 
 	pr_info("modified physical RAM map:\n");
 	e820__print_table("modified");
@@ -647,7 +720,9 @@ __init void e820__update_table_print(void)
 
 __init static void e820__update_table_kexec(void)
 {
-	e820__update_table(e820_table_kexec);
+	__unsafe {
+		e820__update_table(e820_table_kexec_ptr);
+	}
 }
 
 #define MAX_GAP_END SZ_4G
@@ -662,44 +737,46 @@ __init static int e820_search_gap(unsigned long *max_gap_start, unsigned long *m
 	int found = 0;
 	u32 idx;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		u64 range_start, range_end;
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			u64 range_start, range_end;
 
-		entry = e820_table->entries + idx;
-		range_start = entry->addr;
-		range_end   = entry->addr + entry->size;
+			entry = e820_table_ptr->entries + idx;
+			range_start = entry->addr;
+			range_end   = entry->addr + entry->size;
 
-		/* Process any gap before this entry: */
-		if (range_start > range_end_prev) {
-			u64 gap_start = range_end_prev;
-			u64 gap_end = range_start;
-			u64 gap_size;
+			/* Process any gap before this entry: */
+			if (range_start > range_end_prev) {
+				u64 gap_start = range_end_prev;
+				u64 gap_end = range_start;
+				u64 gap_size;
 
-			if (gap_start < MAX_GAP_END) {
-				/* Make sure the entirety of the gap is below MAX_GAP_END: */
-				gap_end = min(gap_end, MAX_GAP_END);
-				gap_size = gap_end-gap_start;
+				if (gap_start < MAX_GAP_END) {
+					/* Make sure the entirety of the gap is below MAX_GAP_END: */
+					gap_end = min(gap_end, MAX_GAP_END);
+					gap_size = gap_end-gap_start;
 
-				if (gap_size >= *max_gap_size) {
-					*max_gap_start = gap_start;
-					*max_gap_size = gap_size;
-					found = 1;
+					if (gap_size >= *max_gap_size) {
+						*max_gap_start = gap_start;
+						*max_gap_size = gap_size;
+						found = 1;
+					}
 				}
 			}
+
+			range_end_prev = range_end;
 		}
 
-		range_end_prev = range_end;
-	}
+		/* Is there a usable gap beyond the last entry: */
+		if (entry && entry->addr + entry->size < MAX_GAP_END) {
+			u64 gap_start = entry->addr + entry->size;
+			u64 gap_size = MAX_GAP_END-gap_start;
 
-	/* Is there a usable gap beyond the last entry: */
-	if (entry && entry->addr + entry->size < MAX_GAP_END) {
-		u64 gap_start = entry->addr + entry->size;
-		u64 gap_size = MAX_GAP_END-gap_start;
-
-		if (gap_size >= *max_gap_size) {
-			*max_gap_start = gap_start;
-			*max_gap_size = gap_size;
-			found = 1;
+			if (gap_size >= *max_gap_size) {
+				*max_gap_start = gap_start;
+				*max_gap_size = gap_size;
+				found = 1;
+			}
 		}
 	}
 
@@ -754,7 +831,7 @@ __init void e820__setup_pci_gap(void)
  * All functions which modify them are __init functions, which won't exist
  * after free_initmem().
  */
-__init static struct e820_table *e820_dup_table(const struct e820_table *table)
+__unsafe __init static struct e820_table *e820_dup_table(const struct e820_table *table)
 {
 	struct e820_table *n;
 
@@ -766,9 +843,11 @@ __init static struct e820_table *e820_dup_table(const struct e820_table *table)
 
 __init void e820__reallocate_tables(void)
 {
-	e820_table = e820_dup_table(e820_table);
-	e820_table_kexec = e820_dup_table(e820_table_kexec);
-	e820_table_firmware = e820_dup_table(e820_table_firmware);
+	__unsafe {
+		e820_table_ptr = e820_dup_table(e820_table_ptr);
+		e820_table_kexec_ptr = e820_dup_table(e820_table_kexec_ptr);
+		e820_table_fw_ptr = e820_dup_table(e820_table_fw_ptr);
+	}
 }
 
 /*
@@ -777,22 +856,18 @@ __init void e820__reallocate_tables(void)
  * the remaining (if any) entries are passed via the SETUP_E820_EXT node of
  * struct setup_data, which is parsed here.
  */
-__init void e820__memory_setup_extended(u64 phys_addr, u32 data_len)
+__unsafe __init static void e820_setup_extended_map(u64 phys_addr, u32 data_len)
 {
 	int entries;
 	struct boot_e820_entry *extmap;
 #ifdef __SAFE_C__
 	struct setup_data *__single sdata;
 
-	__unsafe {
-		sdata = __unsafe_forge_single(struct setup_data *,
-					      early_memremap(phys_addr, data_len));
-	}
+	sdata = __unsafe_forge_single(struct setup_data *,
+				      early_memremap(phys_addr, data_len));
 	entries = sdata->len / sizeof(*extmap);
-	__unsafe {
-		extmap = __unsafe_forge_single(struct boot_e820_entry *,
-					       sdata->data);
-	}
+	extmap = __unsafe_forge_single(struct boot_e820_entry *,
+				       sdata->data);
 #else
 	struct setup_data *sdata;
 
@@ -802,12 +877,17 @@ __init void e820__memory_setup_extended(u64 phys_addr, u32 data_len)
 #endif
 
 	append_e820_table(extmap, entries);
-	e820__update_table(e820_table);
+	e820__update_table(e820_table_ptr);
 
-	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
-	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
+	memcpy(e820_table_kexec_ptr, e820_table_ptr, sizeof(*e820_table_kexec_ptr));
+	memcpy(e820_table_fw_ptr, e820_table_ptr, sizeof(*e820_table_fw_ptr));
 
 	early_memunmap(sdata, data_len);
+}
+
+__init void e820__memory_setup_extended(u64 phys_addr, u32 data_len)
+{
+	e820_setup_extended_map(phys_addr, data_len);
 	pr_info("extended physical RAM map:\n");
 	e820__print_table("extended");
 }
@@ -825,16 +905,18 @@ __init void e820__register_nosave_regions(unsigned long limit_pfn)
 	u32 idx;
 	u64 last_addr = 0;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = &e820_table_ptr->entries[idx];
 
-		if (entry->type != E820_TYPE_RAM)
-			continue;
+			if (entry->type != E820_TYPE_RAM)
+				continue;
 
-		if (last_addr < entry->addr)
-			register_nosave_region(PFN_DOWN(last_addr), PFN_UP(entry->addr));
+			if (last_addr < entry->addr)
+				register_nosave_region(PFN_DOWN(last_addr), PFN_UP(entry->addr));
 
-		last_addr = entry->addr + entry->size;
+			last_addr = entry->addr + entry->size;
+		}
 	}
 
 	register_nosave_region(PFN_DOWN(last_addr), limit_pfn);
@@ -849,11 +931,13 @@ __init static int e820__register_nvs_regions(void)
 {
 	u32 idx;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = &e820_table_ptr->entries[idx];
 
-		if (entry->type == E820_TYPE_NVS)
-			acpi_nvs_register(entry->addr, entry->size);
+			if (entry->type == E820_TYPE_NVS)
+				acpi_nvs_register(entry->addr, entry->size);
+		}
 	}
 
 	return 0;
@@ -875,7 +959,9 @@ __init u64 e820__memblock_alloc_reserved(u64 size, u64 align)
 
 	addr = memblock_phys_alloc(size, align);
 	if (addr) {
-		e820__range_update_table(e820_table_kexec, addr, size, E820_TYPE_RAM, E820_TYPE_RESERVED);
+		__unsafe {
+			e820__range_update_table(e820_table_kexec_ptr, addr, size, E820_TYPE_RAM, E820_TYPE_RESERVED);
+		}
 		pr_info("update e820_table_kexec for e820__memblock_alloc_reserved()\n");
 		e820__update_table_kexec();
 	}
@@ -902,26 +988,28 @@ __init static unsigned long e820__end_ram_pfn(unsigned long limit_pfn)
 	unsigned long last_pfn = 0;
 	unsigned long max_arch_pfn = MAX_ARCH_PFN;
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
-		unsigned long start_pfn;
-		unsigned long end_pfn;
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = &e820_table_ptr->entries[idx];
+			unsigned long start_pfn;
+			unsigned long end_pfn;
 
-		if (entry->type != E820_TYPE_RAM &&
-		    entry->type != E820_TYPE_ACPI)
-			continue;
+			if (entry->type != E820_TYPE_RAM &&
+			    entry->type != E820_TYPE_ACPI)
+				continue;
 
-		start_pfn = entry->addr >> PAGE_SHIFT;
-		end_pfn = (entry->addr + entry->size) >> PAGE_SHIFT;
+			start_pfn = entry->addr >> PAGE_SHIFT;
+			end_pfn = (entry->addr + entry->size) >> PAGE_SHIFT;
 
-		if (start_pfn >= limit_pfn)
-			continue;
-		if (end_pfn > limit_pfn) {
-			last_pfn = limit_pfn;
-			break;
+			if (start_pfn >= limit_pfn)
+				continue;
+			if (end_pfn > limit_pfn) {
+				last_pfn = limit_pfn;
+				break;
+			}
+			if (end_pfn > last_pfn)
+				last_pfn = end_pfn;
 		}
-		if (end_pfn > last_pfn)
-			last_pfn = end_pfn;
 	}
 
 	if (last_pfn > max_arch_pfn)
@@ -942,10 +1030,10 @@ __init unsigned long e820__end_of_low_ram_pfn(void)
 	return e820__end_ram_pfn(1UL << (32 - PAGE_SHIFT));
 }
 
-__initdata static int userdef;
+__unsafe __initdata static int userdef;
 
 /* The "mem=nopentium" boot option disables 4MB page tables on 32-bit kernels: */
-__init static int parse_memopt(char *p)
+__unsafe __init static int parse_memopt(char *p)
 {
 	u64 mem_size;
 #ifdef __SAFE_C__
@@ -993,7 +1081,7 @@ __init static int parse_memopt(char *p)
 }
 early_param("mem", parse_memopt);
 
-__init static int parse_memmap_one(char *p)
+__unsafe __init static int parse_memmap_one(char *p)
 {
 	u64 start_at, mem_size;
 #ifdef __SAFE_C__
@@ -1007,7 +1095,7 @@ __init static int parse_memmap_one(char *p)
 
 	__unsafe { np = __unsafe_forge_null_terminated(const char *, p); }
 	if (!strncmp(np, "exactmap", 8)) {
-		e820_table->nr_entries = 0;
+		e820_table_ptr->nr_entries = 0;
 		userdef = 1;
 		return 0;
 	}
@@ -1078,7 +1166,7 @@ __init static int parse_memmap_one(char *p)
 		return -EINVAL;
 
 	if (!strncmp(p, "exactmap", 8)) {
-		e820_table->nr_entries = 0;
+		e820_table_ptr->nr_entries = 0;
 		userdef = 1;
 		return 0;
 	}
@@ -1125,7 +1213,7 @@ __init static int parse_memmap_one(char *p)
 #endif
 }
 
-__init static int parse_memmap_opt(char *str)
+__unsafe __init static int parse_memmap_opt(char *str)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable cur = str;
@@ -1175,8 +1263,10 @@ early_param("memmap", parse_memmap_opt);
 __init void e820__finish_early_params(void)
 {
 	if (userdef) {
-		if (e820__update_table(e820_table) < 0)
-			panic("Invalid user supplied memory map");
+		__unsafe {
+			if (e820__update_table(e820_table_ptr) < 0)
+				panic("Invalid user supplied memory map");
+		}
 
 		pr_info("user-defined physical RAM map:\n");
 		e820__print_table("user");
@@ -1231,8 +1321,15 @@ __init static unsigned long e820_type_to_iores_desc(struct e820_entry *entry)
 /*
  * We assign one resource entry for each E820 map entry:
  */
+#ifdef __SAFE_C__
+__unsafe __initdata static struct {
+	struct resource *_Unchecked __safec_nullable ptr;
+} __safec_e820_res_box;
+#define e820_res (__safec_e820_res_box.ptr)
+#else
 __initdata static struct resource *__safec_nullable e820_res;
-__initdata static u32 e820_res_nr;
+#endif
+__unsafe __initdata static u32 e820_res_nr;
 
 /*
  * Is this a device address region that should not be marked busy?
@@ -1267,33 +1364,31 @@ __init static bool e820_device_region(enum e820_type type, struct resource *res)
 /*
  * Mark E820 system regions as busy for the resource manager:
  */
-__init void e820__reserve_resources(void)
+__unsafe __init static void e820_reserve_resources_impl(void)
 {
 	u32 idx;
 #ifdef __SAFE_C__
 	struct resource *__bidi_indexable res;
 	u64 end;
 
-	__unsafe {
-		res = __unsafe_forge_bidi_indexable(
-			struct resource *,
-			memblock_alloc_or_panic(sizeof(*res) * e820_table->nr_entries,
-						SMP_CACHE_BYTES),
-			sizeof(*res) * e820_table->nr_entries);
-	}
+	res = __unsafe_forge_bidi_indexable(
+		struct resource *,
+		memblock_alloc_or_panic(sizeof(*res) * e820_table_ptr->nr_entries,
+					SMP_CACHE_BYTES),
+		sizeof(*res) * e820_table_ptr->nr_entries);
 	e820_res = res;
-	e820_res_nr = e820_table->nr_entries;
+	e820_res_nr = e820_table_ptr->nr_entries;
 #else
 	struct resource *res;
 	u64 end;
 
-	res = memblock_alloc_or_panic(sizeof(*res) * e820_table->nr_entries,
+	res = memblock_alloc_or_panic(sizeof(*res) * e820_table_ptr->nr_entries,
 			     SMP_CACHE_BYTES);
 	e820_res = res;
 #endif
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = e820_table->entries + idx;
+	for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+		struct e820_entry *entry = e820_table_ptr->entries + idx;
 
 		end = entry->addr + entry->size - 1;
 		if (end != (resource_size_t)end) {
@@ -1319,11 +1414,16 @@ __init void e820__reserve_resources(void)
 	}
 
 	/* Expose the kexec e820 table to sysfs: */
-	for (idx = 0; idx < e820_table_kexec->nr_entries; idx++) {
-		struct e820_entry *entry = e820_table_kexec->entries + idx;
+	for (idx = 0; idx < e820_table_kexec_ptr->nr_entries; idx++) {
+		struct e820_entry *entry = e820_table_kexec_ptr->entries + idx;
 
 		firmware_map_add_early(entry->addr, entry->addr + entry->size, e820_type_to_string(entry));
 	}
+}
+
+__init void e820__reserve_resources(void)
+{
+	e820_reserve_resources_impl();
 }
 
 /*
@@ -1347,24 +1447,24 @@ __init static unsigned long ram_alignment(resource_size_t pos)
 
 #define MAX_RESOURCE_SIZE ((resource_size_t)-1)
 
-__init void e820__reserve_resources_late(void)
+__unsafe __init static void e820_reserve_resources_late_impl(void)
 {
 #ifdef __SAFE_C__
 	struct resource *__bidi_indexable base;
 
 	if (!e820_res)
 		return;
-	__unsafe {
-		base = __unsafe_forge_bidi_indexable(
-			struct resource *, e820_res,
-			sizeof(*base) * e820_res_nr);
-	}
+	base = __unsafe_forge_bidi_indexable(
+		struct resource *, e820_res,
+		sizeof(*base) * e820_res_nr);
 #endif
 	/*
 	 * Register device address regions listed in the E820 map,
 	 * these can be claimed by device drivers later on:
 	 */
-	for (u32 idx = 0; idx < e820_table->nr_entries; idx++) {
+	u32 nr_entries = e820_table_ptr->nr_entries;
+
+	for (u32 idx = 0; idx < nr_entries; idx++) {
 #ifdef __SAFE_C__
 		struct resource *res = base + idx;
 #else
@@ -1396,8 +1496,8 @@ __init void e820__reserve_resources_late(void)
 	 * doesn't properly list 'stolen RAM' as a system region
 	 * in the E820 map.
 	 */
-	for (u32 idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	for (u32 idx = 0; idx < nr_entries; idx++) {
+		struct e820_entry *entry = &e820_table_ptr->entries[idx];
 		u64 start, end;
 
 		if (entry->type != E820_TYPE_RAM)
@@ -1415,16 +1515,17 @@ __init void e820__reserve_resources_late(void)
 	}
 }
 
+__init void e820__reserve_resources_late(void)
+{
+	e820_reserve_resources_late_impl();
+}
+
 /*
  * Pass the firmware (bootloader) E820 map to the kernel and process it:
  */
-__init char * e820__memory_setup_default(void)
+__unsafe __init char * e820__memory_setup_default(void)
 {
-#ifdef __SAFE_C__
 	const char *__null_terminated who = "BIOS-e820";
-#else
-	char *who = "BIOS-e820";
-#endif
 
 	/*
 	 * Try to copy the BIOS-supplied E820-map.
@@ -1444,23 +1545,18 @@ __init char * e820__memory_setup_default(void)
 			who = "BIOS-e801";
 		}
 
-		e820_table->nr_entries = 0;
+		e820_table_ptr->nr_entries = 0;
 		e820__range_add(0, LOWMEMSIZE(), E820_TYPE_RAM);
 		e820__range_add(HIGH_MEMORY, mem_size << 10, E820_TYPE_RAM);
 	}
 
 	/* We just appended a lot of ranges, sanitize the table: */
-	e820__update_table(e820_table);
+	e820__update_table(e820_table_ptr);
 
-	__unsafe { return __unsafe_forge_single(char *, who); }
+	return __unsafe_forge_single(char *, who);
 }
 
-/*
- * Calls e820__memory_setup_default() in essence to pick up the firmware/bootloader
- * E820 map - with an optional platform quirk available for virtual platforms
- * to override this method of boot environment processing:
- */
-__init void e820__memory_setup(void)
+__unsafe __init static void e820_do_memory_setup(void)
 {
 	char *who;
 #ifdef __SAFE_C__
@@ -1472,18 +1568,26 @@ __init void e820__memory_setup(void)
 
 	who = x86_init.resources.memory_setup();
 
-	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
-	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
+	memcpy(e820_table_kexec_ptr, e820_table_ptr, sizeof(*e820_table_kexec_ptr));
+	memcpy(e820_table_fw_ptr, e820_table_ptr, sizeof(*e820_table_fw_ptr));
 
 	pr_info("BIOS-provided physical RAM map:\n");
 #ifdef __SAFE_C__
-	__unsafe {
-		nt_who = __unsafe_forge_null_terminated(const char *, who);
-	}
+	nt_who = __unsafe_forge_null_terminated(const char *, who);
 	e820__print_table(nt_who);
 #else
 	e820__print_table(who);
 #endif
+}
+
+/*
+ * Calls e820__memory_setup_default() in essence to pick up the firmware/bootloader
+ * E820 map - with an optional platform quirk available for virtual platforms
+ * to override this method of boot environment processing:
+ */
+__init void e820__memory_setup(void)
+{
+	e820_do_memory_setup();
 }
 
 __init void e820__memblock_setup(void)
@@ -1532,20 +1636,22 @@ __init void e820__memblock_setup(void)
 	 */
 	memblock_allow_resize();
 
-	for (idx = 0; idx < e820_table->nr_entries; idx++) {
-		struct e820_entry *entry = &e820_table->entries[idx];
+	__unsafe {
+		for (idx = 0; idx < e820_table_ptr->nr_entries; idx++) {
+			struct e820_entry *entry = &e820_table_ptr->entries[idx];
 
-		end = entry->addr + entry->size;
-		if (end != (resource_size_t)end)
-			continue;
+			end = entry->addr + entry->size;
+			if (end != (resource_size_t)end)
+				continue;
 
-		if (entry->type == E820_TYPE_SOFT_RESERVED)
-			memblock_reserve(entry->addr, entry->size);
+			if (entry->type == E820_TYPE_SOFT_RESERVED)
+				memblock_reserve(entry->addr, entry->size);
 
-		if (entry->type != E820_TYPE_RAM)
-			continue;
+			if (entry->type != E820_TYPE_RAM)
+				continue;
 
-		memblock_add(entry->addr, entry->size);
+			memblock_add(entry->addr, entry->size);
+		}
 	}
 
 	/*

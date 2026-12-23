@@ -825,28 +825,6 @@ __unsafe static __always_inline bool sc_device_may_wakeup(struct device *dev)
 	return device_may_wakeup(dev);
 }
 
-__unsafe static __always_inline int sc_tty_drv_err(struct tty_driver *drv)
-{
-	return IS_ERR(drv) ? PTR_ERR(drv) : 0;
-}
-
-__unsafe static __always_inline int
-sc_ctrl_dev_err(struct serial_ctrl_device *ctrl)
-{
-	return IS_ERR(ctrl) ? PTR_ERR(ctrl) : 0;
-}
-
-__unsafe static __always_inline int
-sc_port_dev_err(struct serial_port_device *pdev)
-{
-	return IS_ERR(pdev) ? PTR_ERR(pdev) : 0;
-}
-
-__unsafe static __always_inline int sc_gpiod_err(struct gpio_desc *__safec_nullable desc)
-{
-	return IS_ERR(desc) ? PTR_ERR(desc) : 0;
-}
-
 static int uart_dcd_enabled(struct uart_port *uport)
 {
 	return !!(uport->status & UPSTAT_DCD_ENABLE);
@@ -3951,7 +3929,7 @@ int uart_register_driver(struct uart_driver *drv)
 
 	normal = tty_alloc_driver(drv->nr, TTY_DRIVER_REAL_RAW |
 			TTY_DRIVER_DYNAMIC_DEV);
-	retval = sc_tty_drv_err(normal);
+	retval = PTR_ERR_OR_ZERO(normal);
 	if (retval)
 		goto out_kfree;
 
@@ -4488,7 +4466,7 @@ serial_core_ctrl_device_add(struct uart_port *port, int *err)
 		return NULL;
 	}
 	added = serial_base_ctrl_add(port, dev);
-	*err = sc_ctrl_dev_err(added);
+	*err = PTR_ERR_OR_ZERO(added);
 	if (*err)
 		return NULL;
 	return added;
@@ -4501,7 +4479,7 @@ static int serial_core_port_device_add(struct serial_ctrl_device *ctrl_dev,
 	int err;
 
 	port_dev = serial_base_port_add(port, ctrl_dev);
-	err = sc_port_dev_err(port_dev);
+	err = PTR_ERR_OR_ZERO(port_dev);
 	if (err)
 		return err;
 
@@ -4853,7 +4831,7 @@ int uart_get_rs485_mode(struct uart_port *port)
 	 * Works fine for short cables and users may enable for longer cables.
 	 */
 	desc = devm_gpiod_get_optional(dev, "rs485-term", GPIOD_OUT_LOW);
-	ret = sc_gpiod_err(desc);
+	ret = PTR_ERR_OR_ZERO(desc);
 	if (ret)
 		return dev_err_probe(dev, ret, "Cannot get rs485-term-gpios\n");
 	port->rs485_term_gpio = desc;
@@ -4863,7 +4841,7 @@ int uart_get_rs485_mode(struct uart_port *port)
 	dflags = (rs485conf->flags & SER_RS485_RX_DURING_TX) ?
 		 GPIOD_OUT_HIGH : GPIOD_OUT_LOW;
 	desc = devm_gpiod_get_optional(dev, "rs485-rx-during-tx", dflags);
-	ret = sc_gpiod_err(desc);
+	ret = PTR_ERR_OR_ZERO(desc);
 	if (ret)
 		return dev_err_probe(dev, ret, "Cannot get rs485-rx-during-tx-gpios\n");
 	port->rs485_rx_during_tx_gpio = desc;

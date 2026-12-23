@@ -14,10 +14,10 @@
 /*
  * Debugging macros etc
  */
-extern unsigned int		rpc_debug;
-extern unsigned int		nfs_debug;
-extern unsigned int		nfsd_debug;
-extern unsigned int		nlm_debug;
+__unsafe extern unsigned int	rpc_debug;
+__unsafe extern unsigned int	nfs_debug;
+__unsafe extern unsigned int	nfsd_debug;
+__unsafe extern unsigned int	nlm_debug;
 
 #define dprintk(fmt, ...)						\
 	dfprintk(FACILITY, fmt, ##__VA_ARGS__)

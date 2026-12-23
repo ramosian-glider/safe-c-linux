@@ -21,17 +21,69 @@
 #include "base.h"
 
 /* /sys/class */
-#ifdef __SAFE_C__
 struct class_kset_box {
 	struct kset *_Unchecked __safec_nullable ptr;
 };
 __unsafe static struct class_kset_box class_kset_box;
 #define class_kset (class_kset_box.ptr)
-#else
-static struct kset *__safec_nullable class_kset;
-#endif
 
-#define to_class_attr(_attr) container_of(_attr, struct class_attribute, attr)
+__unsafe static __always_inline struct class_attribute *
+to_class_attr(const struct attribute *attr)
+{
+	return container_of(attr, struct class_attribute, attr);
+}
+
+__unsafe static __always_inline struct subsys_private *
+class_subsys_priv_from_kobj(struct kobject *kobj)
+{
+	return to_subsys_private(kobj);
+}
+
+__unsafe static __always_inline const struct subsys_private *
+class_subsys_priv_from_kobj_const(const struct kobject *kobj)
+{
+	return to_subsys_private(kobj);
+}
+
+__unsafe static __always_inline void
+class_subsys_put(const struct subsys_private *__safec_nullable sp)
+{
+	subsys_put((struct subsys_private *)sp);
+}
+
+__unsafe static __always_inline int
+class_subsys_create_file_ns(const struct subsys_private *sp,
+			    const struct attribute *attr,
+			    const struct ns_common *__safec_nullable ns)
+{
+	return sysfs_create_file_ns(&((struct subsys_private *)sp)->subsys.kobj,
+				    attr, ns);
+}
+
+__unsafe static __always_inline void
+class_subsys_remove_file_ns(const struct subsys_private *sp,
+			    const struct attribute *attr,
+			    const struct ns_common *__safec_nullable ns)
+{
+	sysfs_remove_file_ns(&((struct subsys_private *)sp)->subsys.kobj,
+			     attr, ns);
+}
+
+__unsafe static __always_inline struct subsys_private *__safec_nullable
+class_find_subsys_locked(struct kset *ks, const struct class *class)
+{
+	struct kobject *kobj;
+
+	list_for_each_entry(kobj, &ks->list, entry) {
+		struct kset *kset = container_of(kobj, struct kset, kobj);
+		struct subsys_private *entry =
+			container_of_const(kset, struct subsys_private, subsys);
+
+		if (entry->class == class)
+			return entry;
+	}
+	return NULL;
+}
 
 /**
  * class_to_subsys - Turn a struct class into a struct subsys_private
@@ -50,8 +102,9 @@ static struct kset *__safec_nullable class_kset;
 struct subsys_private *__safec_nullable class_to_subsys(const struct class *__safec_nullable class)
 {
 	struct subsys_private *__safec_nullable sp = NULL;
-	struct kset *__safec_nullable ks = class_kset;
-	struct kobject *kobj;
+	struct kset *__safec_nullable ks;
+
+	__unsafe { ks = class_kset; }
 
 	if (!class || !ks)
 		return NULL;
@@ -61,17 +114,7 @@ struct subsys_private *__safec_nullable class_to_subsys(const struct class *__sa
 	if (list_empty(&ks->list))
 		goto done;
 
-	list_for_each_entry(kobj, &ks->list, entry) {
-		struct kset *kset = container_of(kobj, struct kset, kobj);
-		struct subsys_private *entry =
-			container_of_const(kset, struct subsys_private, subsys);
-
-		if (entry->class == class) {
-			sp = entry;
-			goto done;
-		}
-	}
-	sp = NULL;
+	sp = class_find_subsys_locked(ks, class);
 done:
 	sp = subsys_get(sp);
 	spin_unlock(&ks->list_lock);
@@ -82,11 +125,13 @@ static ssize_t class_attr_show(struct kobject *kobj, struct attribute *attr,
 			       char *buf)
 {
 	struct class_attribute *class_attr = to_class_attr(attr);
-	struct subsys_private *cp = to_subsys_private(kobj);
+	struct subsys_private *cp = class_subsys_priv_from_kobj(kobj);
 	ssize_t ret = -EIO;
 
-	if (class_attr->show)
-		ret = class_attr->show(cp->class, class_attr, buf);
+	__unsafe {
+		if (class_attr->show)
+			ret = class_attr->show(cp->class, class_attr, buf);
+	}
 	return ret;
 }
 
@@ -94,17 +139,19 @@ static ssize_t class_attr_store(struct kobject *kobj, struct attribute *attr,
 				const char *buf, size_t count)
 {
 	struct class_attribute *class_attr = to_class_attr(attr);
-	struct subsys_private *cp = to_subsys_private(kobj);
+	struct subsys_private *cp = class_subsys_priv_from_kobj(kobj);
 	ssize_t ret = -EIO;
 
-	if (class_attr->store)
-		ret = class_attr->store(cp->class, class_attr, buf, count);
+	__unsafe {
+		if (class_attr->store)
+			ret = class_attr->store(cp->class, class_attr, buf, count);
+	}
 	return ret;
 }
 
-static void class_release(struct kobject *kobj)
+__unsafe static void class_release(struct kobject *kobj)
 {
-	struct subsys_private *cp = to_subsys_private(kobj);
+	struct subsys_private *cp = class_subsys_priv_from_kobj(kobj);
 	const struct class *class = cp->class;
 
 	pr_debug("class '%s': release.\n", class->name);
@@ -119,9 +166,10 @@ static void class_release(struct kobject *kobj)
 	kfree(cp);
 }
 
-static const struct kobj_ns_type_operations *__safec_nullable class_child_ns_type(const struct kobject *kobj)
+__unsafe static const struct kobj_ns_type_operations *__safec_nullable
+class_child_ns_type(const struct kobject *kobj)
 {
-	const struct subsys_private *cp = to_subsys_private(kobj);
+	const struct subsys_private *cp = class_subsys_priv_from_kobj_const(kobj);
 	const struct class *class = cp->class;
 
 	return class->ns_type;
@@ -147,8 +195,8 @@ int class_create_file_ns(const struct class *cls, const struct class_attribute *
 	if (!sp)
 		return -EINVAL;
 
-	error = sysfs_create_file_ns(&sp->subsys.kobj, &attr->attr, ns);
-	subsys_put(sp);
+	error = class_subsys_create_file_ns(sp, &attr->attr, ns);
+	class_subsys_put(sp);
 
 	return error;
 }
@@ -162,15 +210,18 @@ void class_remove_file_ns(const struct class *cls, const struct class_attribute 
 	if (!sp)
 		return;
 
-	sysfs_remove_file_ns(&sp->subsys.kobj, &attr->attr, ns);
-	subsys_put(sp);
+	class_subsys_remove_file_ns(sp, &attr->attr, ns);
+	class_subsys_put(sp);
 }
 EXPORT_SYMBOL_GPL(class_remove_file_ns);
 
 static struct device *klist_class_to_dev(struct klist_node *n)
 {
 	struct device_private *p = to_device_private_class(n);
-	return p->device;
+	struct device *dev;
+
+	__unsafe { dev = p->device; }
+	return dev;
 }
 
 static void klist_class_dev_get(struct klist_node *n)
@@ -187,31 +238,18 @@ static void klist_class_dev_put(struct klist_node *n)
 	put_device(dev);
 }
 
-int class_register(const struct class *cls)
+__unsafe static __always_inline void
+class_subsys_unregister(const struct subsys_private *sp, const struct class *cls)
 {
-	struct subsys_private *cp;
-	struct lock_class_key *__single key;
-	int error;
+	if (cls->class_groups)
+		sysfs_remove_groups(&((struct subsys_private *)sp)->subsys.kobj,
+				    cls->class_groups);
+	kset_unregister(&((struct subsys_private *)sp)->subsys);
+	subsys_put((struct subsys_private *)sp);
+}
 
-	pr_debug("device class '%s': registering\n", cls->name);
-
-#ifdef __SAFE_C__
-	{
-		const struct kobj_ns_type_operations *__safec_nullable ns_type = cls->ns_type;
-		const struct ns_common *(*__safec_nullable ns_fn)(const struct device *dev) = cls->namespace;
-
-		if (ns_type && !ns_fn) {
-			pr_err("%s: class '%s' does not have namespace\n",
-			       (const char *__null_terminated)__func__, cls->name);
-			return -EINVAL;
-		}
-		if (!ns_type && ns_fn) {
-			pr_err("%s: class '%s' does not have ns_type\n",
-			       (const char *__null_terminated)__func__, cls->name);
-			return -EINVAL;
-		}
-	}
-#else
+__unsafe static __always_inline int class_validate_ns(const struct class *cls)
+{
 	if (cls->ns_type && !cls->namespace) {
 		pr_err("%s: class '%s' does not have namespace\n",
 		       (const char *__null_terminated)__func__, cls->name);
@@ -222,7 +260,28 @@ int class_register(const struct class *cls)
 		       (const char *__null_terminated)__func__, cls->name);
 		return -EINVAL;
 	}
-#endif
+	return 0;
+}
+
+__unsafe static __always_inline void
+class_klist_iter_init_node(const struct subsys_private *sp, struct klist_iter *ki,
+			   const struct klist_node *__safec_nullable pos)
+{
+	klist_iter_init_node(&((struct subsys_private *)sp)->klist_devices, ki,
+			     (struct klist_node *)pos);
+}
+
+__unsafe int class_register(const struct class *cls)
+{
+	struct subsys_private *cp;
+	struct lock_class_key *__single key;
+	int error;
+
+	pr_debug("device class '%s': registering\n", cls->name);
+
+	error = class_validate_ns(cls);
+	if (error)
+		return error;
 
 	cp = kzalloc_obj(*cp);
 	if (!cp)
@@ -237,12 +296,8 @@ int class_register(const struct class *cls)
 	if (error)
 		goto err_out;
 
-	{
-		struct kset *__safec_nullable ks = class_kset;
-
-		if (ks)
-			cp->subsys.kobj.kset = ks;
-	}
+	if (class_kset)
+		cp->subsys.kobj.kset = class_kset;
 	cp->subsys.kobj.ktype = &class_ktype;
 	cp->class = cls;
 
@@ -250,35 +305,18 @@ int class_register(const struct class *cls)
 	if (error)
 		goto err_out;
 
-#ifdef __SAFE_C__
-	{
-		const struct attribute_group *const *__safec_nullable groups = cls->class_groups;
-
-		if (groups) {
-			error = sysfs_create_groups(&cp->subsys.kobj, groups);
-			if (error) {
-				const char *__safec_null_terminated __safec_nullable kname =
-					cp->subsys.kobj.name;
-
-				kobject_del(&cp->subsys.kobj);
-				if (kname)
-					kfree_const(__null_terminated_to_indexable(kname));
-				goto err_out;
-			}
-		}
-	}
-#else
 	if (cls->class_groups) {
 		error = sysfs_create_groups(&cp->subsys.kobj, cls->class_groups);
 		if (error) {
-			const char *kname = cp->subsys.kobj.name;
+			const char *__safec_null_terminated __safec_nullable kname =
+				cp->subsys.kobj.name;
 
 			kobject_del(&cp->subsys.kobj);
-			kfree_const(kname);
+			if (kname)
+				kfree_const(__null_terminated_to_indexable(kname));
 			goto err_out;
 		}
 	}
-#endif
 	return 0;
 
 err_out:
@@ -297,14 +335,11 @@ void class_unregister(const struct class *cls)
 
 	pr_debug("device class '%s': unregistering\n", cls->name);
 
-	if (cls->class_groups)
-		sysfs_remove_groups(&sp->subsys.kobj, cls->class_groups);
-	kset_unregister(&sp->subsys);
-	subsys_put(sp);
+	class_subsys_unregister(sp, cls);
 }
 EXPORT_SYMBOL_GPL(class_unregister);
 
-static void class_create_release(const struct class *cls)
+__unsafe static void class_create_release(const struct class *cls)
 {
 	pr_debug("%s called for %s\n", (const char *__null_terminated)__func__, cls->name);
 	kfree(cls);
@@ -322,7 +357,7 @@ static void class_create_release(const struct class *cls)
  * Note, the pointer created here is to be destroyed when finished by
  * making a call to class_destroy().
  */
-struct class *class_create(const char *name)
+__unsafe struct class *class_create(const char *name)
 {
 	struct class *cls;
 	int retval;
@@ -344,9 +379,7 @@ struct class *class_create(const char *name)
 
 error:
 	kfree(cls);
-	__unsafe {
-		return __unsafe_forge_single(struct class *, ERR_PTR(retval));
-	}
+	return ERR_PTR(retval);
 }
 EXPORT_SYMBOL_GPL(class_create);
 
@@ -365,6 +398,12 @@ void class_destroy(const struct class *cls)
 	class_unregister(cls);
 }
 EXPORT_SYMBOL_GPL(class_destroy);
+
+__unsafe static __always_inline void
+class_dev_iter_zero(struct class_dev_iter *iter)
+{
+	memset(iter, 0, sizeof(*iter));
+}
 
 /**
  * class_dev_iter_init - initialize class device iterator
@@ -385,7 +424,7 @@ void class_dev_iter_init(struct class_dev_iter *iter, const struct class *class,
 	struct subsys_private *__safec_nullable sp = class_to_subsys(class);
 	struct klist_node *__safec_nullable start_knode = NULL;
 
-	memset(iter, 0, sizeof(*iter));
+	class_dev_iter_zero(iter);
 	if (!sp) {
 		pr_crit("%s: class %p was not registered yet\n",
 			(const char *__null_terminated)__func__, class);
@@ -394,11 +433,17 @@ void class_dev_iter_init(struct class_dev_iter *iter, const struct class *class,
 
 	if (start)
 		start_knode = &device_priv(start)->knode_class;
-	klist_iter_init_node(&sp->klist_devices, &iter->ki, start_knode);
+	class_klist_iter_init_node(sp, &iter->ki, start_knode);
 	iter->type = type;
 	iter->sp = sp;
 }
 EXPORT_SYMBOL_GPL(class_dev_iter_init);
+
+__unsafe static __always_inline bool
+class_dev_matches_type(const struct class_dev_iter *iter, const struct device *dev)
+{
+	return !iter->type || iter->type == dev->type;
+}
 
 /**
  * class_dev_iter_next - iterate to the next device
@@ -425,7 +470,7 @@ struct device *__safec_nullable class_dev_iter_next(struct class_dev_iter *iter)
 		if (!knode)
 			return NULL;
 		dev = klist_class_to_dev(knode);
-		if (!iter->type || iter->type == dev->type)
+		if (class_dev_matches_type(iter, dev))
 			return dev;
 	}
 }
@@ -440,29 +485,14 @@ EXPORT_SYMBOL_GPL(class_dev_iter_next);
  */
 void class_dev_iter_exit(struct class_dev_iter *iter)
 {
+	struct subsys_private *__safec_nullable sp;
+
 	klist_iter_exit(&iter->ki);
-	subsys_put(iter->sp);
+	__unsafe { sp = iter->sp; }
+	class_subsys_put(sp);
 }
 EXPORT_SYMBOL_GPL(class_dev_iter_exit);
 
-/**
- * class_for_each_device - device iterator
- * @class: the class we're iterating
- * @start: the device to start with in the list, if any.
- * @data: data for the callback
- * @fn: function to be called for each device
- *
- * Iterate over @class's list of devices, and call @fn for each,
- * passing it @data.  If @start is set, the list iteration will start
- * there, otherwise if it is NULL, the iteration starts at the
- * beginning of the list.
- *
- * We check the return of @fn each time. If it returns anything
- * other than 0, we break out and return that value.
- *
- * @fn is allowed to do anything including calling back into class
- * code.  There's no locking restriction.
- */
 int class_for_each_device(const struct class *class,
 			  const struct device *__safec_nullable start,
 			  void *__safec_nullable data, device_iter_t fn)
@@ -482,18 +512,14 @@ int class_for_each_device(const struct class *class,
 
 	class_dev_iter_init(&iter, class, start, NULL);
 	while ((dev = class_dev_iter_next(&iter))) {
-#ifdef __SAFE_C__
 		__unsafe {
-			error = fn(dev, (void *)data);
+			error = fn(dev, data);
 		}
-#else
-		error = fn(dev, data);
-#endif
 		if (error)
 			break;
 	}
 	class_dev_iter_exit(&iter);
-	subsys_put(sp);
+	class_subsys_put(sp);
 
 	return error;
 }
@@ -519,18 +545,14 @@ EXPORT_SYMBOL_GPL(class_for_each_device);
  * @match is allowed to do anything including calling back into class
  * code.  There's no locking restriction.
  */
-struct device *__safec_nullable
+__unsafe struct device *__safec_nullable
 class_find_device(const struct class *class,
 		  const struct device *__safec_nullable start,
 		  const void *__safec_nullable data, device_match_t match)
 {
 	struct subsys_private *__safec_nullable sp = class_to_subsys(class);
 	struct class_dev_iter iter;
-#ifdef __SAFE_C__
-	struct device *__safec_nullable dev = 0;
-#else
-	struct device *dev;
-#endif
+	struct device *__safec_nullable dev = NULL;
 
 	if (!class)
 		return NULL;
@@ -542,21 +564,13 @@ class_find_device(const struct class *class,
 
 	class_dev_iter_init(&iter, class, start, NULL);
 	while ((dev = class_dev_iter_next(&iter))) {
-		bool matched;
-#ifdef __SAFE_C__
-		__unsafe {
-			matched = match(dev, (const void *)data);
-		}
-#else
-		matched = match(dev, data);
-#endif
-		if (matched) {
+		if (match(dev, data)) {
 			get_device(dev);
 			break;
 		}
 	}
 	class_dev_iter_exit(&iter);
-	subsys_put(sp);
+	class_subsys_put(sp);
 
 	return dev;
 }
@@ -569,10 +583,12 @@ int class_interface_register(struct class_interface *class_intf)
 	struct class_dev_iter iter;
 	struct device *__safec_nullable dev;
 
-	if (!class_intf || !class_intf->class)
+	if (!class_intf)
+		return -ENODEV;
+	__unsafe { parent = class_intf->class; }
+	if (!parent)
 		return -ENODEV;
 
-	parent = class_intf->class;
 	sp = class_to_subsys(parent);
 	if (!sp)
 		return -EINVAL;
@@ -599,10 +615,11 @@ EXPORT_SYMBOL_GPL(class_interface_register);
 void class_interface_unregister(struct class_interface *class_intf)
 {
 	struct subsys_private *__safec_nullable sp;
-	const struct class *parent = class_intf->class;
+	const struct class *parent;
 	struct class_dev_iter iter;
 	struct device *__safec_nullable dev;
 
+	__unsafe { parent = class_intf->class; }
 	if (!parent)
 		return;
 
@@ -625,21 +642,20 @@ void class_interface_unregister(struct class_interface *class_intf)
 	 * call in the start of this function, and the second one from the
 	 * reference increment in class_interface_register()
 	 */
-	subsys_put(sp);
-	subsys_put(sp);
+	class_subsys_put(sp);
+	class_subsys_put(sp);
 }
 EXPORT_SYMBOL_GPL(class_interface_unregister);
 
-ssize_t show_class_attr_string(const struct class *class,
-			       const struct class_attribute *attr, char *buf)
+__unsafe ssize_t show_class_attr_string(const struct class *class,
+					const struct class_attribute *attr,
+					char *buf)
 {
 	struct class_attribute_string *cs;
 
 	cs = container_of(attr, struct class_attribute_string, attr);
-	__unsafe {
-		return sysfs_emit(buf, "%s\n",
-				  __unsafe_forge_null_terminated(const char *, cs->str));
-	}
+	return sysfs_emit(buf, "%s\n",
+			  __unsafe_forge_null_terminated(const char *, cs->str));
 }
 
 EXPORT_SYMBOL_GPL(show_class_attr_string);
@@ -648,15 +664,10 @@ struct class_compat {
 	struct kobject *_Unchecked kobj;
 };
 
-#ifdef __SAFE_C__
-__unsafe static inline struct kobject *
-class_compat_kobj(struct class_compat *cls)
+static inline struct kobject *class_compat_kobj(struct class_compat *cls)
 {
-	return cls->kobj;
+	__unsafe { return cls->kobj; }
 }
-#else
-#define class_compat_kobj(cls) ((cls)->kobj)
-#endif
 
 /**
  * class_compat_register - register a compatibility class
@@ -665,53 +676,23 @@ class_compat_kobj(struct class_compat *cls)
  * Compatibility class are meant as a temporary user-space compatibility
  * workaround when converting a family of class devices to a bus devices.
  */
-struct class_compat *class_compat_register(const char *name)
+__unsafe struct class_compat *class_compat_register(const char *name)
 {
 	struct class_compat *cls;
 	struct kset *__safec_nullable ks;
 
-	__unsafe { ks = class_kset; }
-
-	if (!ks) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct class_compat *, 0);
-		}
-#else
+	ks = class_kset;
+	if (!ks)
 		return NULL;
-#endif
-	}
 
 	cls = kmalloc_obj(struct class_compat);
-	if (!cls) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return __unsafe_forge_single(struct class_compat *, 0);
-		}
-#else
+	if (!cls)
 		return NULL;
-#endif
-	}
-#ifdef __SAFE_C__
-	{
-		struct kobject *__safec_nullable kobj =
-			kobject_create_and_add(name, &ks->kobj);
-
-		if (!kobj) {
-			kfree(cls);
-			__unsafe {
-				return __unsafe_forge_single(struct class_compat *, 0);
-			}
-		}
-		cls->kobj = kobj;
-	}
-#else
 	cls->kobj = kobject_create_and_add(name, &ks->kobj);
 	if (!cls->kobj) {
 		kfree(cls);
 		return NULL;
 	}
-#endif
 	return cls;
 }
 EXPORT_SYMBOL_GPL(class_compat_register);
@@ -720,7 +701,7 @@ EXPORT_SYMBOL_GPL(class_compat_register);
  * class_compat_unregister - unregister a compatibility class
  * @cls: the class to unregister
  */
-void class_compat_unregister(struct class_compat *cls)
+__unsafe void class_compat_unregister(struct class_compat *cls)
 {
 	kobject_put(class_compat_kobj(cls));
 	kfree(cls);
@@ -733,7 +714,7 @@ EXPORT_SYMBOL_GPL(class_compat_unregister);
  * @cls: the compatibility class
  * @dev: the target bus device
  */
-int class_compat_create_link(struct class_compat *cls, struct device *dev)
+__unsafe int class_compat_create_link(struct class_compat *cls, struct device *dev)
 {
 	return sysfs_create_link(class_compat_kobj(cls), &dev->kobj,
 				 dev_name(dev));
@@ -746,7 +727,7 @@ EXPORT_SYMBOL_GPL(class_compat_create_link);
  * @cls: the compatibility class
  * @dev: the target bus device
  */
-void class_compat_remove_link(struct class_compat *cls, struct device *dev)
+__unsafe void class_compat_remove_link(struct class_compat *cls, struct device *dev)
 {
 	sysfs_remove_link(class_compat_kobj(cls), dev_name(dev));
 }
@@ -771,7 +752,7 @@ bool class_is_registered(const struct class *class)
 
 	if (sp) {
 		is_initialized = true;
-		subsys_put(sp);
+		class_subsys_put(sp);
 	}
 	return is_initialized;
 }
@@ -779,9 +760,7 @@ EXPORT_SYMBOL_GPL(class_is_registered);
 
 int __init classes_init(void)
 {
-	__unsafe {
-		class_kset = kset_create_and_add("class", NULL, NULL);
-	}
+	class_kset = kset_create_and_add("class", NULL, NULL);
 	if (!class_kset)
 		return -ENOMEM;
 	return 0;

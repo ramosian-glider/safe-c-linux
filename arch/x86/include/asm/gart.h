@@ -6,9 +6,9 @@
 
 extern void set_up_gart_resume(u32, u32);
 
-extern int fallback_aper_order;
-extern int fallback_aper_force;
-extern int fix_aperture;
+__unsafe extern int fallback_aper_order;
+__unsafe extern int fallback_aper_force;
+__unsafe extern int fix_aperture;
 
 /* PTE bits. */
 #define GPTE_VALID	1
@@ -31,9 +31,9 @@ extern int fix_aperture;
 #define AMD64_GARTCACHECTL	0x9c
 
 #ifdef CONFIG_GART_IOMMU
-extern int gart_iommu_aperture;
-extern int gart_iommu_aperture_allowed;
-extern int gart_iommu_aperture_disabled;
+__unsafe extern int gart_iommu_aperture;
+__unsafe extern int gart_iommu_aperture_allowed;
+__unsafe extern int gart_iommu_aperture_disabled;
 
 extern void early_gart_iommu_check(void);
 extern int gart_iommu_init(void);

@@ -33,31 +33,7 @@ struct inetpeer_addr {
 	__u16				family;
 };
 
-struct inet_peer {
-	struct rb_node		rb_node;
-	u64			hash;
-	struct inetpeer_addr	daddr;
-
-	u32			metrics[RTAX_MAX];
-	u32			rate_tokens;	/* rate limiting for ICMP */
-	u32			n_redirects;
-	unsigned long		rate_last;
-	/*
-	 * Once inet_peer is queued for deletion (refcnt == 0), following field
-	 * is not available: rid
-	 * We can share memory with rcu_head to help keep inet_peer small.
-	 */
-	union {
-		struct {
-			atomic_t			rid;		/* Frag reception counter */
-		};
-		struct rcu_head         rcu;
-	};
-
-	/* following fields might be frequently dirtied */
-	__u32			dtime;	/* the time of last use of not referenced entries */
-	refcount_t		refcnt;
-};
+struct inet_peer;
 
 struct inet_peer_base {
 	struct rb_root		rb_root;
@@ -150,5 +126,35 @@ void inet_putpeer(struct inet_peer *p);
 bool inet_peer_xrlim_allow(struct inet_peer *peer, int timeout);
 
 void inetpeer_invalidate_tree(struct inet_peer_base *);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct inet_peer {
+	struct rb_node		rb_node;
+	u64			hash;
+	struct inetpeer_addr	daddr;
+
+	u32			metrics[RTAX_MAX];
+	u32			rate_tokens;	/* rate limiting for ICMP */
+	u32			n_redirects;
+	unsigned long		rate_last;
+	/*
+	 * Once inet_peer is queued for deletion (refcnt == 0), following field
+	 * is not available: rid
+	 * We can share memory with rcu_head to help keep inet_peer small.
+	 */
+	union {
+		struct {
+			atomic_t			rid;		/* Frag reception counter */
+		};
+		struct rcu_head         rcu;
+	};
+
+	/* following fields might be frequently dirtied */
+	__u32			dtime;	/* the time of last use of not referenced entries */
+	refcount_t		refcnt;
+};
 
 #endif /* _NET_INETPEER_H */

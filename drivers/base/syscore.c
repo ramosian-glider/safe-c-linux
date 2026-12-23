@@ -11,8 +11,8 @@
 #include <linux/suspend.h>
 #include <trace/events/power.h>
 
-static LIST_HEAD(syscore_list);
-static DEFINE_MUTEX(syscore_lock);
+__unsafe static LIST_HEAD(syscore_list);
+__unsafe static DEFINE_MUTEX(syscore_lock);
 
 /**
  * register_syscore - Register a set of system core operations.
@@ -39,25 +39,10 @@ void unregister_syscore(struct syscore *syscore)
 EXPORT_SYMBOL_GPL(unregister_syscore);
 
 #ifdef CONFIG_PM_SLEEP
-/**
- * syscore_suspend - Execute all the registered system core suspend callbacks.
- *
- * This function is executed with one CPU on-line and disabled interrupts.
- */
-int syscore_suspend(void)
+__unsafe static __always_inline int __syscore_suspend_walk(void)
 {
 	struct syscore *syscore;
 	int ret = 0;
-
-	trace_suspend_resume(TPS("syscore_suspend"), 0, true);
-	pm_pr_dbg("Checking wakeup interrupts\n");
-
-	/* Return error code if there are any wakeup interrupts pending. */
-	if (pm_wakeup_pending())
-		return -EBUSY;
-
-	WARN_ONCE(!irqs_disabled(),
-		"Interrupts enabled before system core suspend.\n");
 
 	list_for_each_entry_reverse(syscore, &syscore_list, node)
 		if (syscore->ops->suspend) {
@@ -70,7 +55,6 @@ int syscore_suspend(void)
 				syscore->ops->suspend);
 		}
 
-	trace_suspend_resume(TPS("syscore_suspend"), 0, false);
 	return 0;
 
  err_out:
@@ -83,20 +67,10 @@ int syscore_suspend(void)
 
 	return ret;
 }
-EXPORT_SYMBOL_GPL(syscore_suspend);
 
-/**
- * syscore_resume - Execute all the registered system core resume callbacks.
- *
- * This function is executed with one CPU on-line and disabled interrupts.
- */
-void syscore_resume(void)
+__unsafe static __always_inline void __syscore_resume_walk(void)
 {
 	struct syscore *syscore;
-
-	trace_suspend_resume(TPS("syscore_resume"), 0, true);
-	WARN_ONCE(!irqs_disabled(),
-		"Interrupts enabled before system core resume.\n");
 
 	list_for_each_entry(syscore, &syscore_list, node)
 		if (syscore->ops->resume) {
@@ -106,19 +80,56 @@ void syscore_resume(void)
 				"Interrupts enabled after %pS\n",
 				syscore->ops->resume);
 		}
+}
+
+/**
+ * syscore_suspend - Execute all the registered system core suspend callbacks.
+ *
+ * This function is executed with one CPU on-line and disabled interrupts.
+ */
+int syscore_suspend(void)
+{
+	int ret;
+
+	trace_suspend_resume(TPS("syscore_suspend"), 0, true);
+	pm_pr_dbg("Checking wakeup interrupts\n");
+
+	/* Return error code if there are any wakeup interrupts pending. */
+	if (pm_wakeup_pending())
+		return -EBUSY;
+
+	WARN_ONCE(!irqs_disabled(),
+		"Interrupts enabled before system core suspend.\n");
+
+	ret = __syscore_suspend_walk();
+	if (ret)
+		return ret;
+
+	trace_suspend_resume(TPS("syscore_suspend"), 0, false);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(syscore_suspend);
+
+/**
+ * syscore_resume - Execute all the registered system core resume callbacks.
+ *
+ * This function is executed with one CPU on-line and disabled interrupts.
+ */
+void syscore_resume(void)
+{
+	trace_suspend_resume(TPS("syscore_resume"), 0, true);
+	WARN_ONCE(!irqs_disabled(),
+		"Interrupts enabled before system core resume.\n");
+
+	__syscore_resume_walk();
 	trace_suspend_resume(TPS("syscore_resume"), 0, false);
 }
 EXPORT_SYMBOL_GPL(syscore_resume);
 #endif /* CONFIG_PM_SLEEP */
 
-/**
- * syscore_shutdown - Execute all the registered system core shutdown callbacks.
- */
-void syscore_shutdown(void)
+__unsafe static __always_inline void __syscore_shutdown_walk(void)
 {
 	struct syscore *syscore;
-
-	mutex_lock(&syscore_lock);
 
 	list_for_each_entry_reverse(syscore, &syscore_list, node)
 		if (syscore->ops->shutdown) {
@@ -127,6 +138,14 @@ void syscore_shutdown(void)
 					syscore->ops->shutdown);
 			syscore->ops->shutdown(syscore->data);
 		}
+}
 
+/**
+ * syscore_shutdown - Execute all the registered system core shutdown callbacks.
+ */
+void syscore_shutdown(void)
+{
+	mutex_lock(&syscore_lock);
+	__syscore_shutdown_walk();
 	mutex_unlock(&syscore_lock);
 }

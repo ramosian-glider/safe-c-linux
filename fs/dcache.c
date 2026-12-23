@@ -391,23 +391,12 @@ __dc_dentry_err(long err)
 	return ERR_PTR(err);
 }
 
-__unsafe static __always_inline bool
-__dc_inode_is_err(const struct inode *__safec_nullable inode)
-{
-	return IS_ERR(inode);
-}
-
 __unsafe static __always_inline struct dentry *_Static
-__dc_inode_err_cast(const struct inode *__safec_nullable inode)
+__dc_dentry_err_cast_ulong(unsigned long err)
 {
-	return ERR_CAST(inode);
+	return __unsafe_forge_single(struct dentry *, err);
 }
-
-__unsafe static __always_inline bool
-__dc_dentry_is_err(const struct dentry *__safec_nullable dentry)
-{
-	return IS_ERR(dentry);
-}
+#define __dc_inode_err_cast(inode) __dc_dentry_err_cast_ulong((unsigned long)(inode))
 
 __unsafe static __always_inline struct dentry *
 __dc_dget_dlock(struct dentry *dentry)
@@ -3495,7 +3484,7 @@ static struct dentry *__d_obtain_alias(struct inode *inode, bool disconnected)
 
 	if (!inode)
 		return __dc_dentry_err(-ESTALE);
-	if (__dc_inode_is_err(inode))
+	if (IS_ERR(inode))
 		return __dc_inode_err_cast(inode);
 #else
 	struct dentry *new, *res;
@@ -3642,7 +3631,7 @@ struct dentry *d_add_ci(struct dentry *dentry, struct inode *inode,
 	}
 	if (__dc_d_in_lookup(dentry)) {
 		found = d_alloc_parallel(parent, name);
-		if (__dc_dentry_is_err(found) || !__dc_d_in_lookup(found)) {
+		if (IS_ERR(found) || !__dc_d_in_lookup(found)) {
 			iput(inode);
 			return found;
 		}
@@ -4554,7 +4543,7 @@ out_err:
 struct dentry *d_splice_alias_ops(struct inode *__safec_nullable inode, struct dentry *dentry,
 				  const struct dentry_operations *__safec_nullable ops)
 {
-	if (__dc_inode_is_err(inode))
+	if (IS_ERR(inode))
 		return __dc_inode_err_cast(inode);
 
 	__dc_bug_on(__dc_d_really_is_positive(dentry));

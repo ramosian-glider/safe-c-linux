@@ -381,11 +381,12 @@ ns_err_vfsmount_type(const struct file_system_type *ctx, long err)
 }
 
 __unsafe static __always_inline struct vfsmount *
-ns_err_cast_fc_type(const struct file_system_type *ctx, const struct fs_context *fc)
+__ns_err_cast_fc_type(const struct file_system_type *ctx, unsigned long err)
 {
 	(void)ctx;
-	return ERR_CAST(fc);
+	return __unsafe_forge_single(struct vfsmount *, err);
 }
+#define ns_err_cast_fc_type(ctx, fc) __ns_err_cast_fc_type((ctx), (unsigned long)(fc))
 
 __unsafe static __always_inline struct vfsmount *
 ns_err_vfsmount_path(const struct path *ctx, long err)
@@ -395,11 +396,12 @@ ns_err_vfsmount_path(const struct path *ctx, long err)
 }
 
 __unsafe static __always_inline struct vfsmount *
-ns_err_cast_mount_path(const struct path *ctx, const struct mount *m)
+__ns_err_cast_mount_path(const struct path *ctx, unsigned long err)
 {
 	(void)ctx;
-	return ERR_CAST(m);
+	return __unsafe_forge_single(struct vfsmount *, err);
 }
+#define ns_err_cast_mount_path(ctx, m) __ns_err_cast_mount_path((ctx), (unsigned long)(m))
 
 __unsafe static __always_inline struct mount *
 ns_err_mount(const struct mount *ctx, long err)
@@ -451,30 +453,6 @@ ns_set_mount_internal(struct mount *m)
 }
 
 __unsafe static __always_inline bool
-ns_is_err_vfsmount(const struct vfsmount *__safec_nullable m)
-{
-	return IS_ERR(m);
-}
-
-__unsafe static __always_inline bool
-ns_is_err_fc(const struct fs_context *__safec_nullable fc)
-{
-	return IS_ERR(fc);
-}
-
-__unsafe static __always_inline bool
-ns_is_err_mount(const struct mount *__safec_nullable m)
-{
-	return IS_ERR(m);
-}
-
-__unsafe static __always_inline bool
-ns_is_err_mnt_ns(const struct mnt_namespace *__safec_nullable ns)
-{
-	return IS_ERR(ns);
-}
-
-__unsafe static __always_inline bool
 ns_d_mountpoint(const struct dentry *dentry)
 {
 	return d_mountpoint(dentry);
@@ -517,12 +495,6 @@ __unsafe static __always_inline const struct mnt_idmap *
 ns_mnt_idmap_get_from_mnt(const struct mount *old)
 {
 	return mnt_idmap_get(mnt_idmap(&old->mnt));
-}
-
-__unsafe static __always_inline long
-ns_ptr_err_fc(const struct fs_context *__safec_nullable fc)
-{
-	return PTR_ERR(fc);
 }
 
 __unsafe static __always_inline bool
@@ -630,24 +602,6 @@ ns_mnt_has_overmount(const struct mount *m)
 	return m->overmount != NULL;
 }
 
-__unsafe static __always_inline long
-ns_ptr_err_mnt_ns(const struct mnt_namespace *__safec_nullable ns)
-{
-	return PTR_ERR(ns);
-}
-
-__unsafe static __always_inline long
-ns_ptr_err_mount(const struct mount *__safec_nullable m)
-{
-	return PTR_ERR(m);
-}
-
-__unsafe static __always_inline long
-ns_ptr_err_vfsmount(const struct vfsmount *__safec_nullable m)
-{
-	return PTR_ERR(m);
-}
-
 __unsafe static __always_inline struct mount *__safec_nullable
 ns_mnt_overmount(struct mount *m)
 {
@@ -669,34 +623,24 @@ ns_err_mount_path(const struct path *ctx, long err)
 }
 
 __unsafe static __always_inline struct mnt_namespace *
-ns_err_cast_mnt_ns_mount(const struct mount *m)
+__ns_err_cast_mnt_ns_mount(unsigned long err)
 {
-	return ERR_CAST(m);
+	return __unsafe_forge_single(struct mnt_namespace *, err);
 }
+#define ns_err_cast_mnt_ns_mount(m) __ns_err_cast_mnt_ns_mount((unsigned long)(m))
 
 __unsafe static __always_inline struct file *
-ns_err_cast_file_mnt_ns(const struct path *ctx, const struct mnt_namespace *ns)
+__ns_err_cast_file_mnt_ns(const struct path *ctx, unsigned long err)
 {
 	(void)ctx;
-	return ERR_CAST(ns);
+	return __unsafe_forge_single(struct file *, err);
 }
+#define ns_err_cast_file_mnt_ns(ctx, ns) __ns_err_cast_file_mnt_ns((ctx), (unsigned long)(ns))
 
 __unsafe static __always_inline void
 ns_mnt_set_expire(struct vfsmount *mnt, struct list_head *expiry_list)
 {
 	list_add_tail(&real_mount(mnt)->mnt_expire, expiry_list);
-}
-
-__unsafe static __always_inline bool
-ns_is_err_or_null_file(const struct file *__safec_nullable f)
-{
-	return IS_ERR_OR_NULL(f);
-}
-
-__unsafe static __always_inline long
-ns_ptr_err_file(const struct file *__safec_nullable f)
-{
-	return PTR_ERR(f);
 }
 
 __unsafe static __always_inline void
@@ -875,11 +819,12 @@ ns_kattr_eq_userns(const struct mount_kattr *kattr, const struct user_namespace 
 	return kattr->mnt_userns == fs_userns;
 }
 
-__unsafe static __always_inline int
+static __always_inline int
 ns_alloc_kattr_idmap(struct mount_kattr *kattr)
 {
-	struct user_namespace *__safec_nullable mnt_userns = kattr->mnt_userns;
+	struct user_namespace *__safec_nullable mnt_userns;
 
+	__unsafe { mnt_userns = kattr->mnt_userns; }
 	if (mnt_userns) {
 		const struct mnt_idmap *mnt_idmap = alloc_mnt_idmap(mnt_userns);
 
@@ -1053,9 +998,6 @@ ns_link_cloned_mnt(struct mount *mnt, struct mount *old, int flag)
 #define ns_d_op(d) ((d)->d_op)
 #define ns_d_flags_norcu(d) (((d)->d_flags & DCACHE_NORCU) != 0)
 #define ns_mnt_idmap_get_from_mnt(old) mnt_idmap_get(mnt_idmap(&(old)->mnt))
-#define ns_ptr_err_mnt_ns(ns) PTR_ERR(ns)
-#define ns_ptr_err_mount(m) PTR_ERR(m)
-#define ns_ptr_err_vfsmount(m) PTR_ERR(m)
 #define ns_err_mnt_ns_path(ctx, err) ERR_PTR(err)
 #define ns_err_mount_path(ctx, err) ERR_PTR(err)
 #define ns_err_cast_mnt_ns_mount(m) ERR_CAST(m)
@@ -1079,8 +1021,6 @@ ns_link_cloned_mnt(struct mount *mnt, struct mount *old, int flag)
 #define ns_dentry_open_fc(_path, _fc) dentry_open((_path), O_PATH, (_fc)->cred)
 #define ns_get_proc_ns_from_file(file) get_proc_ns(file_inode(file))
 #define ns_is_init_user_ns(user_ns) ((user_ns) == &init_user_ns)
-#define ns_is_err_or_null_file(f) IS_ERR_OR_NULL(f)
-#define ns_ptr_err_file(f) PTR_ERR(f)
 #define ns_dissolve_path_mnt(path) dissolve_on_fput(no_free_ptr((path)->mnt))
 #define ns_copy_file_path_get(f, dst) do { \
 	*(dst) = (f)->f_path; \
@@ -1092,7 +1032,6 @@ ns_link_cloned_mnt(struct mount *mnt, struct mount *old, int flag)
 #define ns_inode_lock(d) inode_lock(d_inode(d))
 #define ns_inode_unlock(d) inode_unlock(d_inode(d))
 #define ns_mnt_ns_root(ns) ((ns)->root)
-#define ns_ptr_err_fc(fc) PTR_ERR(fc)
 #define ns_cant_mount(d) cant_mount(d)
 #define ns_sb_down_read_umount(sb) down_read(&(sb)->s_umount)
 #define ns_sb_up_read_umount(sb) up_read(&(sb)->s_umount)
@@ -1127,10 +1066,6 @@ ns_link_cloned_mnt(struct mount *mnt, struct mount *old, int flag)
 })
 #define ns_mnt_set_expire(mnt, expiry_list) list_add_tail(&real_mount(mnt)->mnt_expire, (expiry_list))
 #define ns_mnt_has_ns(m) ((m)->mnt_ns != NULL)
-#define ns_is_err_vfsmount(m) IS_ERR(m)
-#define ns_is_err_fc(fc) IS_ERR(fc)
-#define ns_is_err_mount(m) IS_ERR(m)
-#define ns_is_err_mnt_ns(ns) IS_ERR(ns)
 #define ns_d_mountpoint(d) d_mountpoint(d)
 #define ns_anon_ns_root(m) anon_ns_root(m)
 #define ns_sb_ns_capable(sb, cap) ns_capable((sb)->s_user_ns, (cap))
@@ -2110,18 +2045,6 @@ ns_mp_parent(const struct pinned_mountpoint *mp)
 	__unsafe { return mp->parent; }
 }
 
-__unsafe static __always_inline bool
-ns_mp_is_err(const struct pinned_mountpoint *mp)
-{
-	return IS_ERR(mp->parent);
-}
-
-__unsafe static __always_inline long
-ns_mp_ptr_err(const struct pinned_mountpoint *mp)
-{
-	return PTR_ERR(mp->parent);
-}
-
 __unsafe static __always_inline void
 ns_mp_set_err(struct pinned_mountpoint *mp, long err)
 {
@@ -2155,8 +2078,6 @@ ns_propagation_would_overmount(const struct mount *from,
 }
 #else
 #define ns_mp_parent(mp) ((mp)->parent)
-#define ns_mp_is_err(mp) IS_ERR((mp)->parent)
-#define ns_mp_ptr_err(mp) PTR_ERR((mp)->parent)
 #define ns_mp_set_err(mp, err) ((mp)->parent = ERR_PTR(err))
 #define ns_mp_set_parent(mp, p) ((mp)->parent = (p))
 #define ns_mp_dentry(pmp) ((pmp)->mp->m_dentry)
@@ -2645,7 +2566,7 @@ EXPORT_SYMBOL(fc_mount);
 struct vfsmount *fc_mount_longterm(struct fs_context *fc)
 {
 	struct vfsmount *mnt = fc_mount(fc);
-	if (!ns_is_err_vfsmount(mnt))
+	if (!IS_ERR(mnt))
 		ns_mark_mnt_ns_internal(mnt);
 	return mnt;
 }
@@ -2666,7 +2587,7 @@ struct vfsmount *vfs_kern_mount(struct file_system_type *type,
 		return ns_err_vfsmount_type(type, -EINVAL);
 
 	fc = fs_context_for_mount(type, flags);
-	if (ns_is_err_fc(fc))
+	if (IS_ERR(fc))
 		return ns_err_cast_fc_type(type, fc);
 
 	if (name)
@@ -2969,7 +2890,7 @@ struct vfsmount *mnt_clone_internal(const struct path *path)
 	if (!mnt || !dentry)
 		return ns_err_vfsmount_path(path, -EINVAL);
 	p = clone_mnt(ns_real_mount(mnt), dentry, CL_PRIVATE);
-	if (ns_is_err_mount(p))
+	if (IS_ERR(p))
 		return ns_err_cast_mount_path(path, p);
 	p->mnt.mnt_flags |= MNT_INTERNAL;
 	return &p->mnt;
@@ -3390,9 +3311,6 @@ static void umount_tree(struct mount *mnt, enum umount_tree_flags how)
 
 static void shrink_submounts(struct mount *mnt);
 
-#ifdef __SAFE_C__
-__unsafe
-#endif
 static int do_umount_root(struct super_block *sb)
 {
 	int ret = 0;
@@ -3411,7 +3329,7 @@ static int do_umount_root(struct super_block *sb)
 		if (IS_ERR(fc)) {
 			ret = PTR_ERR(fc);
 		} else {
-			ret = parse_monolithic_mount_data(fc, NULL);
+			__unsafe { ret = parse_monolithic_mount_data(fc, NULL); }
 			if (!ret)
 				ret = reconfigure_super(fc);
 			put_fs_context(fc);
@@ -4233,7 +4151,7 @@ struct vfsmount *clone_private_mount(const struct path *path)
 	}
 
 	new_mnt = clone_mnt(old_mnt, path_dentry, CL_PRIVATE);
-	if (ns_is_err_mount(new_mnt)) {
+	if (IS_ERR(new_mnt)) {
 		ret = ns_err_vfsmount_path(path, -EINVAL);
 		goto out_unlock;
 	}
@@ -4748,7 +4666,7 @@ static void __unlock_mount(struct pinned_mountpoint *m)
 
 static inline void unlock_mount(struct pinned_mountpoint *m)
 {
-	if (!ns_mp_is_err(m))
+	if (!IS_ERR(m->parent))
 		__unlock_mount(m);
 }
 
@@ -4781,19 +4699,11 @@ static int graft_tree(struct mount *mnt, const struct pinned_mountpoint *mp)
 
 static int may_change_propagation(const struct mount *m)
 {
-#ifdef __SAFE_C__
 	struct mnt_namespace *__safec_nullable ns = ns_mnt_ns_of(m);
 
 	// it must be mounted in some namespace
-	if (!ns || ns_is_err_mnt_ns(ns))         // is_mounted()
+	if (!ns || IS_ERR(ns))         // is_mounted()
 		return -EINVAL;
-#else
-        struct mnt_namespace *ns = m->mnt_ns;
-
-	 // it must be mounted in some namespace
-	 if (IS_ERR_OR_NULL(ns))         // is_mounted()
-		 return -EINVAL;
-#endif
 	 // and the caller must be admin in userns of that namespace
 	 if (!ns_mnt_ns_capable(ns, CAP_SYS_ADMIN, true))
 		 return -EPERM;
@@ -4994,8 +4904,8 @@ static int do_loopback(const struct path *path, const char *old_name,
 	}
 
 	do_lock_mount(path, &mp, false);
-	if (ns_mp_is_err(&mp)) {
-		err = ns_mp_ptr_err(&mp);
+	if (IS_ERR(mp.parent)) {
+		err = PTR_ERR(mp.parent);
 		goto out_put_path;
 	}
 
@@ -5005,8 +4915,8 @@ static int do_loopback(const struct path *path, const char *old_name,
 	}
 
 	mnt = __do_loopback(&old_path, recurse, CL_COPY_MNT_NS_FILE);
-	if (ns_is_err_mount(mnt)) {
-		err = ns_ptr_err_mount(mnt);
+	if (IS_ERR(mnt)) {
+		err = PTR_ERR(mnt);
 		goto out_unlock;
 	}
 
@@ -5101,7 +5011,7 @@ static struct mnt_namespace *get_detached_copy(const struct path *path, unsigned
 		return ns_err_mnt_ns_path(path, -EINVAL);
 
 	ns = alloc_mnt_ns(user_ns, true);
-	if (ns_is_err_mnt_ns(ns))
+	if (IS_ERR(ns))
 		return ns;
 
 	namespace_lock();
@@ -5116,7 +5026,7 @@ static struct mnt_namespace *get_detached_copy(const struct path *path, unsigned
 
 	mnt = __do_loopback(path, (flags & AT_RECURSIVE),
 			    (flags & OPEN_TREE_DROP_MNTNS_MOUNTS) ? 0 : CL_COPY_MNT_NS_FILE);
-	if (ns_is_err_mount(mnt)) {
+	if (IS_ERR(mnt)) {
 		emptied_ns = ns;
 		namespace_unlock();
 		return ns_err_cast_mnt_ns_mount(mnt);
@@ -5138,7 +5048,7 @@ static struct file *open_detached_copy(struct path *path, unsigned int flags)
 {
 	struct mnt_namespace *ns = get_detached_copy(path, flags);
 
-	if (ns_is_err_mnt_ns(ns))
+	if (IS_ERR(ns))
 		return ns_err_cast_file_mnt_ns(path, ns);
 
 	return ns_open_detached_dentry(path, ns);
@@ -5183,7 +5093,7 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 		copy_flags |= CL_SLAVE | CL_COPY_UNBINDABLE;
 
 	new_ns = alloc_mnt_ns(user_ns, false);
-	if (ns_is_err_mnt_ns(new_ns))
+	if (IS_ERR(new_ns))
 		return new_ns;
 
 	old_ns_root = ns->root;
@@ -5193,9 +5103,9 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 	VFS_WARN_ON_ONCE(old_ns_root->mnt.mnt_sb->s_type != &nullfs_fs_type);
 
 	lock_mount_exact(&to_path, &mp, true, copy_flags);
-	if (ns_mp_is_err(&mp)) {
+	if (IS_ERR(mp.parent)) {
 		free_mnt_ns(new_ns);
-		return ns_err_mnt_ns_path(path, ns_mp_ptr_err(&mp));
+		return ns_err_mnt_ns_path(path, PTR_ERR(mp.parent));
 	}
 	new_ns_root = ns_mp_parent(&mp);
 
@@ -5229,7 +5139,7 @@ static struct mnt_namespace *create_new_namespace(struct path *path,
 	else
 		mnt = __do_loopback(path, recurse, copy_flags);
 	lock_mount_hash();
-	if (ns_is_err_mount(mnt)) {
+	if (IS_ERR(mnt)) {
 		emptied_ns = new_ns;
 		umount_tree(new_ns_root, 0);
 		unlock_mount_hash();
@@ -5265,7 +5175,7 @@ static struct file *open_new_namespace(struct path *path,
 	struct mnt_namespace *new_ns;
 
 	new_ns = create_new_namespace(path, flags);
-	if (ns_is_err_mnt_ns(new_ns))
+	if (IS_ERR(new_ns))
 		return ns_err_cast_file_mnt_ns(path, new_ns);
 	return open_namespace_file(to_ns_common(new_ns));
 }
@@ -5348,9 +5258,9 @@ SYSCALL_DEFINE3(open_tree, int, dfd, const char __user *, filename, unsigned, fl
 	if (fd < 0)
 		return fd;
 	file = vfs_open_tree(dfd, filename, flags);
-	if (ns_is_err_or_null_file(file)) {
+	if (IS_ERR_OR_NULL(file)) {
 		put_unused_fd(fd);
-		return file ? ns_ptr_err_file(file) : -ENOMEM;
+		return file ? PTR_ERR(file) : -ENOMEM;
 	}
 	fd_install(fd, file);
 	return fd;
@@ -5813,8 +5723,8 @@ static int do_move_mount(const struct path *old_path,
 		return -EINVAL;
 
 	do_lock_mount(new_path, &mp, beneath);
-	if (ns_mp_is_err(&mp))
-		return ns_mp_ptr_err(&mp);
+	if (IS_ERR(mp.parent))
+		return PTR_ERR(mp.parent);
 	parent = ns_mp_parent(&mp);
 
 	err = -EINVAL;
@@ -5910,8 +5820,8 @@ static int do_add_mount(struct mount *newmnt, const struct pinned_mountpoint *mp
 {
 	struct mount *parent;
 
-	if (ns_mp_is_err(mp))
-		return ns_mp_ptr_err(mp);
+	if (IS_ERR(mp->parent))
+		return PTR_ERR(mp->parent);
 	parent = ns_mp_parent(mp);
 
 	mnt_flags &= ~MNT_INTERNAL_FLAGS;
@@ -5955,8 +5865,8 @@ static int do_new_mount_fc(struct fs_context *fc, const struct path *mountpoint,
 	struct pinned_mountpoint mp = {};
 	int error;
 
-	if (ns_is_err_vfsmount(mnt))
-		return ns_ptr_err_vfsmount(mnt);
+	if (IS_ERR(mnt))
+		return PTR_ERR(mnt);
 
 	root = ns_fc_root(fc);
 	if (!root) {
@@ -6087,7 +5997,7 @@ static void lock_mount_exact(const struct path *path,
 	else
 		parent = ns_real_mount(mnt);
 	ns_mp_set_parent(mp, parent);
-	if (unlikely(ns_is_err_mount(parent)))
+	if (unlikely(IS_ERR(parent)))
 		__unlock_mount(mp);
 }
 
@@ -6100,8 +6010,8 @@ int finish_automount(struct vfsmount *m, const struct path *path)
 
 	if (!m)
 		return 0;
-	if (ns_is_err_vfsmount(m))
-		return ns_ptr_err_vfsmount(m);
+	if (IS_ERR(m))
+		return PTR_ERR(m);
 	if (!path_mnt) {
 		mntput(m);
 		return -EINVAL;
@@ -6120,7 +6030,7 @@ int finish_automount(struct vfsmount *m, const struct path *path)
 	 * got", not "try to mount it on top".
 	 */
 	lock_mount_exact(path, &mp, false, 0);
-	if (ns_mp_is_err(&mp) && ns_mp_ptr_err(&mp) == -EBUSY) {
+	if (IS_ERR(mp.parent) && PTR_ERR(mp.parent) == -EBUSY) {
 		mntput(m);
 		return 0;
 	}
@@ -6555,7 +6465,7 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 	old = ns_mnt_ns_root(ns);
 
 	new_ns = alloc_mnt_ns(user_ns, false);
-	if (ns_is_err_mnt_ns(new_ns))
+	if (IS_ERR(new_ns))
 		return new_ns;
 
 	namespace_lock();
@@ -6571,7 +6481,7 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 		new = clone_mnt(old, old->mnt.mnt_root, copy_flags);
 	else
 		new = copy_tree(old, old->mnt.mnt_root, copy_flags);
-	if (ns_is_err_mount(new)) {
+	if (IS_ERR(new)) {
 		emptied_ns = new_ns;
 		namespace_unlock();
 		return ns_err_cast_mnt_ns_mount(new);
@@ -6870,8 +6780,8 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 
 #ifdef __SAFE_C__
 	fc = ns_fd_fscontext(&f);
-	if (ns_is_err_fc(fc)) {
-		ret = ns_ptr_err_fc(fc);
+	if (IS_ERR(fc)) {
+		ret = PTR_ERR(fc);
 		goto out_fdput;
 	}
 #else
@@ -6909,8 +6819,8 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 			warn_mandlock();
 
 		new_mnt = vfs_create_mount(fc);
-		if (ns_is_err_vfsmount(new_mnt)) {
-			ret = ns_ptr_err_vfsmount(new_mnt);
+		if (IS_ERR(new_mnt)) {
+			ret = PTR_ERR(new_mnt);
 			goto out_unlock;
 		}
 		if (ns_mnt_sb(new_mnt)->s_flags & SB_NOUSER) {
@@ -6937,9 +6847,9 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 			goto out_unlock;
 		}
 		file = open_new_namespace(&new_path, MOUNT_COPY_NEW);
-		if (ns_is_err_or_null_file(file)) {
+		if (IS_ERR_OR_NULL(file)) {
 			put_unused_fd(fd);
-			ret = file ? ns_ptr_err_file(file) : -ENOMEM;
+			ret = file ? PTR_ERR(file) : -ENOMEM;
 			goto out_unlock;
 		}
 		fd_install(fd, file);
@@ -6953,8 +6863,8 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 		goto out_unlock;
 #else
 	ns = alloc_mnt_ns(current->nsproxy->mnt_ns->user_ns, true);
-	if (ns_is_err_mnt_ns(ns)) {
-		ret = ns_ptr_err_mnt_ns(ns);
+	if (IS_ERR(ns)) {
+		ret = PTR_ERR(ns);
 		goto out_unlock;
 	}
 	mnt = ns_real_mount(new_mnt);
@@ -6971,10 +6881,10 @@ SYSCALL_DEFINE3(fsmount, int, fs_fd, unsigned int, flags,
 		goto out_unlock;
 	}
 	file = ns_dentry_open_fc(&new_path, fc);
-	if (ns_is_err_or_null_file(file)) {
+	if (IS_ERR_OR_NULL(file)) {
 		put_unused_fd(fd);
 		ns_dissolve_path_mnt(&new_path);
-		ret = file ? ns_ptr_err_file(file) : -ENOMEM;
+		ret = file ? PTR_ERR(file) : -ENOMEM;
 		goto out_unlock;
 	}
 
@@ -7181,8 +7091,8 @@ int path_pivot_root(struct path *new, struct path *old)
 	ns_get_current_fs_root(&root);
 
 	do_lock_mount(old, &old_mp, false);
-	if (ns_mp_is_err(&old_mp)) {
-		error = ns_mp_ptr_err(&old_mp);
+	if (IS_ERR(old_mp.parent)) {
+		error = PTR_ERR(old_mp.parent);
 		goto out_put_root;
 	}
 	old_mnt = ns_mp_parent(&old_mp);
@@ -7812,9 +7722,9 @@ SYSCALL_DEFINE5(open_tree_attr, int, dfd, const char __user *, filename,
 	if (fd < 0)
 		return fd;
 	file = vfs_open_tree(dfd, filename, flags);
-	if (ns_is_err_or_null_file(file)) {
+	if (IS_ERR_OR_NULL(file)) {
 		put_unused_fd(fd);
-		return file ? ns_ptr_err_file(file) : -ENOMEM;
+		return file ? PTR_ERR(file) : -ENOMEM;
 	}
 
 	if (uattr) {
@@ -8688,8 +8598,8 @@ static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
 			return -EINVAL;
 		ns_ksm_set_mnt(s, mnt);
 		mnt_ns = ns_mnt_ns_of(ns_real_mount(mnt));
-		if (ns_is_err_mnt_ns(mnt_ns))
-			return ns_ptr_err_mnt_ns(mnt_ns);
+		if (IS_ERR(mnt_ns))
+			return PTR_ERR(mnt_ns);
 		if (!mnt_ns) {
 			/*
 			 * We can't set mount point and mnt_ns_id since we don't have a
@@ -8959,8 +8869,8 @@ SYSCALL_DEFINE4(statmount, const struct mnt_id_req __user *, req,
 		/* do_statmount sets ns in case of STATMOUNT_BY_FD */
 	} else {
 		ns = grab_requested_mnt_ns(&kreq);
-		if (ns_is_err_mnt_ns(ns))
-			return ns_ptr_err_mnt_ns(ns);
+		if (IS_ERR(ns))
+			return PTR_ERR(ns);
 
 		if (kreq.mnt_ns_id && ns && !ns_is_current_mnt_ns(ns) &&
 		    !ns_mnt_ns_capable(ns, CAP_SYS_ADMIN, false)) {
@@ -9305,7 +9215,7 @@ static void __init mount_rootfs_on_nullfs(struct vfsmount *mnt,
 	};
 
 	lock_mount_exact(&root, &mp, false, 0);
-	if (unlikely(ns_mp_is_err(&mp)))
+	if (unlikely(IS_ERR(mp.parent)))
 		panic("VFS: Failed to mount rootfs on nullfs");
 	lock_mount_hash();
 	ns_attach_mp(ns_real_mount(mnt), &mp);
@@ -9502,7 +9412,7 @@ struct vfsmount *kern_mount(struct file_system_type *type)
 #else
 	mnt = vfs_kern_mount(type, SB_KERNMOUNT, type->name, NULL);
 #endif
-	if (!ns_is_err_vfsmount(mnt)) {
+	if (!IS_ERR(mnt)) {
 		/*
 		 * it is a longterm mount, don't release mnt until
 		 * we unmount before file sys is unregistered
@@ -9516,7 +9426,7 @@ EXPORT_SYMBOL_GPL(kern_mount);
 void kern_unmount(struct vfsmount *mnt)
 {
 	/* release long term mount so mount point can be released */
-	if (!ns_is_err_vfsmount(mnt)) {
+	if (!IS_ERR(mnt)) {
 		mnt_make_shortterm(mnt);
 		synchronize_rcu();	/* yecchhh... */
 		ns_mntput(mnt);

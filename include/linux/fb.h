@@ -68,7 +68,7 @@ struct fb_chroma {
 
 struct fb_monspecs {
 	struct fb_chroma chroma;
-	struct fb_videomode *modedb;	/* mode database */
+	struct fb_videomode *_Unchecked modedb;	/* mode database */
 	__u8  manufacturer[4];		/* Manufacturer */
 	__u8  monitor[14];		/* Monitor String */
 	__u8  serial_no[14];		/* Serial Number */
@@ -99,10 +99,10 @@ struct fb_monspecs {
 struct fb_cmap_user {
 	__u32 start;			/* First entry	*/
 	__u32 len;			/* Number of entries */
-	__u16 __user *red;		/* Red values	*/
-	__u16 __user *green;
-	__u16 __user *blue;
-	__u16 __user *transp;		/* transparency, can be NULL */
+	__u16 __user *_Unchecked red;		/* Red values	*/
+	__u16 __user *_Unchecked green;
+	__u16 __user *_Unchecked blue;
+	__u16 __user *_Unchecked __safec_nullable transp;		/* transparency, can be NULL */
 };
 
 struct fb_image_user {
@@ -113,7 +113,7 @@ struct fb_image_user {
 	__u32 fg_color;			/* Only used when a mono bitmap */
 	__u32 bg_color;
 	__u8  depth;			/* Depth of the image */
-	const char __user *data;	/* Pointer to image data */
+	const char __user *_Unchecked data;	/* Pointer to image data */
 	struct fb_cmap_user cmap;	/* color map info */
 };
 
@@ -121,7 +121,7 @@ struct fb_cursor_user {
 	__u16 set;			/* what to set */
 	__u16 enable;			/* cursor on/off */
 	__u16 rop;			/* bitop operation */
-	const char __user *mask;	/* cursor mask bits */
+	const char __user *_Unchecked mask;	/* cursor mask bits */
 	struct fbcurpos hot;		/* cursor hot spot */
 	struct fb_image_user image;	/* Cursor image */
 };
@@ -137,8 +137,8 @@ struct fb_cursor_user {
 #endif
 
 struct fb_event {
-	struct fb_info *info;
-	void *data;
+	struct fb_info *_Unchecked info;
+	void *_Unchecked data;
 };
 
 /*	Enough for the VT console needs, see its max_font_width/height */
@@ -187,7 +187,7 @@ static inline int fb_notifier_call_chain(unsigned long val, void *v)
 #define FB_PIXMAP_SYNC    256   /* set if GPU can DMA       */
 
 struct fb_pixmap {
-	u8  *addr;		/* pointer to memory			*/
+	u8  *_Unchecked addr;		/* pointer to memory			*/
 	u32 size;		/* size of buffer in bytes		*/
 	u32 offset;		/* current offset to buffer		*/
 	u32 buf_align;		/* byte alignment of each bitmap	*/
@@ -207,7 +207,7 @@ struct fb_pixmap {
 
 #ifdef CONFIG_FB_DEFERRED_IO
 struct fb_deferred_io_pageref {
-	struct page *page;
+	struct page *_Unchecked page;
 	unsigned long offset;
 	/* private */
 	struct list_head list;
@@ -241,7 +241,7 @@ struct fb_deferred_io_state;
 
 struct fb_ops {
 	/* open/release and usage marking */
-	struct module *owner;
+	struct module *_Unchecked owner;
 	int (*fb_open)(struct fb_info *info, int user);
 	int (*fb_release)(struct fb_info *info, int user);
 
@@ -318,7 +318,7 @@ struct fb_tilemap {
 	__u32 height;               /* height of each tile in scanlines */
 	__u32 depth;                /* color depth of each tile */
 	__u32 length;               /* number of tiles in the map */
-	const __u8 *data;           /* actual tile map: a bitmap array, packed
+	const __u8 *_Unchecked data;           /* actual tile map: a bitmap array, packed
 				       to the nearest byte */
 };
 
@@ -350,7 +350,7 @@ struct fb_tileblit {
 	__u32 fg;                   /* foreground color */
 	__u32 bg;                   /* background color */
 	__u32 length;               /* number of tiles to draw */
-	__u32 *indices;             /* array of indices to tile map */
+	__u32 *_Unchecked indices;             /* array of indices to tile map */
 };
 
 struct fb_tilecursor {
@@ -441,75 +441,7 @@ struct fb_tile_ops {
 #define FBINFO_HIDE_SMEM_START  0x200000
 
 
-struct fb_info {
-	refcount_t count;
-	int node;
-	int flags;
-	/*
-	 * -1 by default, set to a FB_ROTATE_* value by the driver, if it knows
-	 * a lcd is not mounted upright and fbcon should rotate to compensate.
-	 */
-	int fbcon_rotate_hint;
-	struct mutex lock;		/* Lock for open/release/ioctl funcs */
-	struct mutex mm_lock;		/* Lock for fb_mmap and smem_* fields */
-	struct fb_var_screeninfo var;	/* Current var */
-	struct fb_fix_screeninfo fix;	/* Current fix */
-	struct fb_monspecs monspecs;	/* Current Monitor specs */
-	struct fb_pixmap pixmap;	/* Image hardware mapper */
-	struct fb_pixmap sprite;	/* Cursor hardware mapper */
-	struct fb_cmap cmap;		/* Current cmap */
-	struct list_head modelist;      /* mode list */
-	struct fb_videomode *mode;	/* current mode */
-
-	int blank; /* current blanking; see FB_BLANK_ constants */
-
-#if IS_ENABLED(CONFIG_FB_BACKLIGHT)
-	/* assigned backlight device */
-	/* set before framebuffer registration,
-	   remove after unregister */
-	struct backlight_device *bl_dev;
-
-	/* Backlight level curve */
-	struct mutex bl_curve_mutex;
-	u8 bl_curve[FB_BACKLIGHT_LEVELS];
-#endif
-
-	/*
-	 * Assigned LCD device; set before framebuffer
-	 * registration, remove after unregister
-	 */
-	struct lcd_device *lcd_dev;
-
-#ifdef CONFIG_FB_DEFERRED_IO
-	struct delayed_work deferred_work;
-	struct fb_deferred_io *fbdefio;
-	struct fb_deferred_io_state *fbdefio_state;
-#endif
-
-	const struct fb_ops *fbops;
-	struct device *device;		/* This is the parent */
-#if defined(CONFIG_FB_DEVICE)
-	struct device *dev;		/* This is this fb device */
-#endif
-#ifdef CONFIG_FB_TILEBLITTING
-	struct fb_tile_ops *tileops;    /* Tile Blitting */
-#endif
-	union {
-		char __iomem *screen_base;	/* Virtual address */
-		char *screen_buffer;
-	};
-	unsigned long screen_size;	/* Amount of ioremapped VRAM or 0 */
-	void *pseudo_palette;		/* Fake palette of 16 colors */
-#define FBINFO_STATE_RUNNING	0
-#define FBINFO_STATE_SUSPENDED	1
-	u32 state;			/* Hardware state i.e suspend */
-	struct fbcon_par *fbcon_par;    /* fbcon use-only private area */
-	/* From here on everything is device dependent */
-	void *par;
-
-	bool skip_vt_switch; /* no VT switch on suspend/resume required */
-	bool skip_panic; /* Do not write to the fb after a panic */
-};
+/* struct fb_info moved below under safe_c legacy mode. */
 
 /* This will go away
  * fbset currently hacks in FB_ACCELF_TEXT into var.accel_flags
@@ -611,42 +543,32 @@ extern void fb_set_suspend(struct fb_info *info, int state);
 extern void fb_switch_outputs(struct fb_info *info);
 extern int fb_get_color_depth(struct fb_var_screeninfo *var,
 			      struct fb_fix_screeninfo *fix);
-extern int fb_get_options(const char *name, char **option);
 extern int fb_new_modelist(struct fb_info *info);
 
-static inline void lock_fb_info(struct fb_info *info)
+#ifdef __SAFE_C__
+__unsafe static __always_inline u8 *__bidi_indexable
+__safec_fb_forge_u8(u8 *p, size_t bytes)
 {
-	mutex_lock(&info->lock);
+	return __unsafe_forge_bidi_indexable(u8 *, p, bytes);
 }
 
-static inline void unlock_fb_info(struct fb_info *info)
+__unsafe static __always_inline const u8 *__bidi_indexable
+__safec_fb_forge_cu8(const u8 *p, size_t bytes)
 {
-	mutex_unlock(&info->lock);
+	return __unsafe_forge_bidi_indexable(const u8 *, p, bytes);
 }
-
-static inline struct device *__safec_nullable dev_of_fbinfo(const struct fb_info *info)
-{
-#ifdef CONFIG_FB_DEVICE
-	return info->dev;
-#else
-	return NULL;
 #endif
-}
 
 static inline void __fb_pad_aligned_buffer(u8 *dst, u32 d_pitch, const u8 *src, u32 s_pitch,
 					   u32 height)
 {
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable d;
-	const u8 *__bidi_indexable s;
+	u8 *__bidi_indexable d =
+		__safec_fb_forge_u8(dst, (size_t)height * d_pitch);
+	const u8 *__bidi_indexable s =
+		__safec_fb_forge_cu8(src, (size_t)height * s_pitch);
 	u32 i, j;
 
-	__unsafe {
-		d = __unsafe_forge_bidi_indexable(u8 *, dst,
-						  (size_t)height * d_pitch);
-		s = __unsafe_forge_bidi_indexable(const u8 *, src,
-						  (size_t)height * s_pitch);
-	}
 	d_pitch -= s_pitch;
 
 	for (i = height; i--; ) {
@@ -753,25 +675,6 @@ extern int fb_deferred_io_fsync(struct file *file, loff_t start,
 	__FB_DEFAULT_DEFERRED_OPS_DRAW(__prefix), \
 	__FB_DEFAULT_DEFERRED_OPS_MMAP(__prefix)
 
-static inline bool fb_be_math(struct fb_info *info)
-{
-#ifdef CONFIG_FB_FOREIGN_ENDIAN
-#if defined(CONFIG_FB_BOTH_ENDIAN)
-	return info->flags & FBINFO_BE_MATH;
-#elif defined(CONFIG_FB_BIG_ENDIAN)
-	return true;
-#elif defined(CONFIG_FB_LITTLE_ENDIAN)
-	return false;
-#endif /* CONFIG_FB_BOTH_ENDIAN */
-#else
-#ifdef __BIG_ENDIAN
-	return true;
-#else
-	return false;
-#endif /* __BIG_ENDIAN */
-#endif /* CONFIG_FB_FOREIGN_ENDIAN */
-}
-
 extern struct fb_info *framebuffer_alloc(size_t size, struct device *dev);
 extern void framebuffer_release(struct fb_info *info);
 extern void fb_bl_default_curve(struct fb_info *fb_info, u8 off, u8 min, u8 max);
@@ -788,11 +691,6 @@ static inline struct backlight_device *__safec_nullable fb_bl_device(struct fb_i
 static inline void fb_bl_notify_blank(struct fb_info *info, int old_blank)
 { }
 #endif
-
-static inline struct lcd_device *fb_lcd_device(struct fb_info *info)
-{
-	return info->lcd_dev;
-}
 
 /* fbmon.c */
 #define FB_MAXTIMINGS		0
@@ -866,7 +764,7 @@ extern const struct fb_cmap *fb_default_cmap(int len);
 extern void fb_invert_cmaps(void);
 
 struct fb_videomode {
-	const char *name;	/* optional */
+	const char *_Unchecked __safec_nullable name;	/* optional */
 	u32 refresh;		/* optional */
 	u32 xres;
 	u32 yres;
@@ -886,7 +784,7 @@ struct dmt_videomode {
 	u32 dmt_id;
 	u32 std_2byte_code;
 	u32 cvt_3byte_code;
-	const struct fb_videomode *mode;
+	const struct fb_videomode *_Unchecked __safec_nullable mode;
 };
 
 extern const struct fb_videomode vesa_modes[];
@@ -928,5 +826,124 @@ bool fb_modesetting_disabled(const char *drvname);
 	WARN_ONCE(condition, "fb%d: " fmt, (fb_info)->node, ##__VA_ARGS__)
 #define fb_WARN_ON_ONCE(fb_info, x) \
 	fb_WARN_ONCE(fb_info, (x), "%s", "fb_WARN_ON_ONCE(" __stringify(x) ")")
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct fb_info {
+	refcount_t count;
+	int node;
+	int flags;
+	/*
+	 * -1 by default, set to a FB_ROTATE_* value by the driver, if it knows
+	 * a lcd is not mounted upright and fbcon should rotate to compensate.
+	 */
+	int fbcon_rotate_hint;
+	struct mutex lock;		/* Lock for open/release/ioctl funcs */
+	struct mutex mm_lock;		/* Lock for fb_mmap and smem_* fields */
+	struct fb_var_screeninfo var;	/* Current var */
+	struct fb_fix_screeninfo fix;	/* Current fix */
+	struct fb_monspecs monspecs;	/* Current Monitor specs */
+	struct fb_pixmap pixmap;	/* Image hardware mapper */
+	struct fb_pixmap sprite;	/* Cursor hardware mapper */
+	struct fb_cmap cmap;		/* Current cmap */
+	struct list_head modelist;      /* mode list */
+	struct fb_videomode *mode;	/* current mode */
+
+	int blank; /* current blanking; see FB_BLANK_ constants */
+
+#if IS_ENABLED(CONFIG_FB_BACKLIGHT)
+	/* assigned backlight device */
+	/* set before framebuffer registration,
+	   remove after unregister */
+	struct backlight_device *bl_dev;
+
+	/* Backlight level curve */
+	struct mutex bl_curve_mutex;
+	u8 bl_curve[FB_BACKLIGHT_LEVELS];
+#endif
+
+	/*
+	 * Assigned LCD device; set before framebuffer
+	 * registration, remove after unregister
+	 */
+	struct lcd_device *lcd_dev;
+
+#ifdef CONFIG_FB_DEFERRED_IO
+	struct delayed_work deferred_work;
+	struct fb_deferred_io *fbdefio;
+	struct fb_deferred_io_state *fbdefio_state;
+#endif
+
+	const struct fb_ops *fbops;
+	struct device *device;		/* This is the parent */
+#if defined(CONFIG_FB_DEVICE)
+	struct device *dev;		/* This is this fb device */
+#endif
+#ifdef CONFIG_FB_TILEBLITTING
+	struct fb_tile_ops *tileops;    /* Tile Blitting */
+#endif
+	union {
+		char __iomem *screen_base;	/* Virtual address */
+		char *screen_buffer;
+	};
+	unsigned long screen_size;	/* Amount of ioremapped VRAM or 0 */
+	void *pseudo_palette;		/* Fake palette of 16 colors */
+#define FBINFO_STATE_RUNNING	0
+#define FBINFO_STATE_SUSPENDED	1
+	u32 state;			/* Hardware state i.e suspend */
+	struct fbcon_par *fbcon_par;    /* fbcon use-only private area */
+	/* From here on everything is device dependent */
+	void *par;
+
+	bool skip_vt_switch; /* no VT switch on suspend/resume required */
+	bool skip_panic; /* Do not write to the fb after a panic */
+};
+
+extern int fb_get_options(const char *name, char **option);
+
+static inline void lock_fb_info(struct fb_info *info)
+{
+	mutex_lock(&info->lock);
+}
+
+static inline void unlock_fb_info(struct fb_info *info)
+{
+	mutex_unlock(&info->lock);
+}
+
+static inline struct device *__safec_nullable dev_of_fbinfo(const struct fb_info *info)
+{
+#ifdef CONFIG_FB_DEVICE
+	return info->dev;
+#else
+	return NULL;
+#endif
+}
+
+static inline bool fb_be_math(struct fb_info *info)
+{
+#ifdef CONFIG_FB_FOREIGN_ENDIAN
+#if defined(CONFIG_FB_BOTH_ENDIAN)
+	return info->flags & FBINFO_BE_MATH;
+#elif defined(CONFIG_FB_BIG_ENDIAN)
+	return true;
+#elif defined(CONFIG_FB_LITTLE_ENDIAN)
+	return false;
+#endif /* CONFIG_FB_BOTH_ENDIAN */
+#else
+#ifdef __BIG_ENDIAN
+	return true;
+#else
+	return false;
+#endif /* __BIG_ENDIAN */
+#endif /* CONFIG_FB_FOREIGN_ENDIAN */
+}
+
+static inline struct lcd_device *fb_lcd_device(struct fb_info *info)
+{
+	return info->lcd_dev;
+}
 
 #endif /* _LINUX_FB_H */

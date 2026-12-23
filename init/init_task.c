@@ -19,7 +19,7 @@
 
 #include <linux/uaccess.h>
 
-static struct signal_struct init_signals = {
+__unsafe static struct signal_struct init_signals = {
 	.nr_threads	= 1,
 	.thread_head	= LIST_HEAD_INIT(init_task.thread_node),
 	.wait_chldexit	= __WAIT_QUEUE_HEAD_INITIALIZER(init_signals.wait_chldexit),
@@ -53,10 +53,14 @@ static struct signal_struct init_signals = {
 	INIT_PREV_CPUTIME(init_signals)
 };
 
-static struct sighand_struct init_sighand = {
+__unsafe static struct sighand_struct init_sighand = {
 	.count		= REFCOUNT_INIT(1),
 	.action		= { { { .sa_handler = SIG_DFL, } }, },
+#ifdef __SPIN_LOCK_INITIALIZER
+	.siglock	= __SPIN_LOCK_INITIALIZER(init_sighand.siglock),
+#else
 	.siglock	= __SPIN_LOCK_UNLOCKED(init_sighand.siglock),
+#endif
 	.signalfd_wqh	= __WAIT_QUEUE_HEAD_INITIALIZER(init_sighand.signalfd_wqh),
 };
 
@@ -74,13 +78,28 @@ unsigned long init_shadow_call_stack[SCS_SIZE / sizeof(long)] = {
 #endif
 
 /* init to 2 - one for init_task, one to ensure it is never freed */
-static struct group_info init_groups = { .usage = REFCOUNT_INIT(2) };
+__unsafe static struct group_info init_groups = { .usage = REFCOUNT_INIT(2) };
 
 /*
  * The initial credentials for the initial task
  */
-static struct cred init_cred = {
+__unsafe static struct cred init_cred = {
 	.usage			= ATOMIC_INIT(4),
+#ifdef __SAFE_C__
+	.uid			= { 0 },
+	.gid			= { 0 },
+	.suid			= { 0 },
+	.sgid			= { 0 },
+	.euid			= { 0 },
+	.egid			= { 0 },
+	.fsuid			= { 0 },
+	.fsgid			= { 0 },
+	.securebits		= SECUREBITS_DEFAULT,
+	.cap_inheritable	= { 0 },
+	.cap_permitted		= { CAP_VALID_MASK },
+	.cap_effective		= { CAP_VALID_MASK },
+	.cap_bset		= { CAP_VALID_MASK },
+#else
 	.uid			= GLOBAL_ROOT_UID,
 	.gid			= GLOBAL_ROOT_GID,
 	.suid			= GLOBAL_ROOT_UID,
@@ -94,6 +113,7 @@ static struct cred init_cred = {
 	.cap_permitted		= CAP_FULL_SET,
 	.cap_effective		= CAP_FULL_SET,
 	.cap_bset		= CAP_FULL_SET,
+#endif
 	.user			= INIT_USER,
 	.user_ns		= &init_user_ns,
 #ifndef __SAFE_C__
@@ -103,11 +123,9 @@ static struct cred init_cred = {
 };
 
 #ifdef __SAFE_C__
-void __init safec_init_cred_groups(void)
+__unsafe void __init safec_init_cred_groups(void)
 {
-	__unsafe {
-		init_cred.ucounts = &init_ucounts;
-	}
+	init_cred.ucounts = &init_ucounts;
 	init_cred.group_info = &init_groups;
 	for (int i = 0; i < PIDTYPE_MAX; i++)
 		init_signals.pids[i] = &init_struct_pid;
@@ -134,7 +152,15 @@ struct task_struct init_task __aligned(L1_CACHE_BYTES) = {
 	.policy		= SCHED_NORMAL,
 	.cpus_ptr	= &init_task.cpus_mask,
 	.user_cpus_ptr	= NULL,
+#ifdef __SAFE_C__
+#if NR_CPUS <= BITS_PER_LONG
+	.cpus_mask	= { { [BITS_TO_LONGS(NR_CPUS)-1] = BITMAP_LAST_WORD_MASK(NR_CPUS) } },
+#else
+	.cpus_mask	= { { [0 ... BITS_TO_LONGS(NR_CPUS)-2] = ~0UL, [BITS_TO_LONGS(NR_CPUS)-1] = BITMAP_LAST_WORD_MASK(NR_CPUS) } },
+#endif
+#else
 	.cpus_mask	= CPU_MASK_ALL,
+#endif
 	.max_allowed_capacity	= SCHED_CAPACITY_SCALE,
 	.nr_cpus_allowed= NR_CPUS,
 	.mm		= NULL,
@@ -194,11 +220,25 @@ struct task_struct init_task __aligned(L1_CACHE_BYTES) = {
 		.signal = {{0}}
 	},
 	.blocked	= {{0}},
+#ifdef __SPIN_LOCK_INITIALIZER
+	.alloc_lock	= __SPIN_LOCK_INITIALIZER(init_task.alloc_lock),
+#else
 	.alloc_lock	= __SPIN_LOCK_UNLOCKED(init_task.alloc_lock),
+#endif
 	.journal_info	= NULL,
 	INIT_CPU_TIMERS(init_task)
+#ifdef __RAW_SPIN_LOCK_INITIALIZER
+#ifdef __SAFE_C__
+	/* Workaround Safe C 0.5.22 segfault in DiagnoseDynamicCountVarZeroInit on .pi_lock = { .raw_lock = { 0 } } */
+	.pi_lock	= { SPIN_DEBUG_INIT(init_task.pi_lock) RAW_SPIN_DEP_MAP_INIT(init_task.pi_lock) },
+#else
+	.pi_lock	= __RAW_SPIN_LOCK_INITIALIZER(init_task.pi_lock),
+#endif
+	.blocked_lock	= __RAW_SPIN_LOCK_INITIALIZER(init_task.blocked_lock),
+#else
 	.pi_lock	= __RAW_SPIN_LOCK_UNLOCKED(init_task.pi_lock),
 	.blocked_lock	= __RAW_SPIN_LOCK_UNLOCKED(init_task.blocked_lock),
+#endif
 	.timer_slack_ns = 50000, /* 50 usec default slack */
 #ifndef __SAFE_C__
 	.thread_pid	= &init_struct_pid,

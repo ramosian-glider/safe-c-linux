@@ -23,10 +23,10 @@
  */
 struct rpc_procinfo;
 struct rpc_message {
-	const struct rpc_procinfo *rpc_proc;	/* Procedure information */
-	void *			rpc_argp;	/* Arguments */
-	void *			rpc_resp;	/* Result */
-	const struct cred *	rpc_cred;	/* Credentials */
+	const struct rpc_procinfo *_Unchecked rpc_proc;	/* Procedure information */
+	void *			_Unchecked __safec_nullable rpc_argp;	/* Arguments */
+	void *			_Unchecked __safec_nullable rpc_resp;	/* Result */
+	const struct cred *	_Unchecked __safec_nullable rpc_cred;	/* Credentials */
 };
 
 struct rpc_call_ops;
@@ -51,55 +51,8 @@ struct rpc_timeout {
 /*
  * This is the RPC task struct
  */
-struct rpc_task {
-	atomic_t		tk_count;	/* Reference count */
-	int			tk_status;	/* result of last operation */
-	struct list_head	tk_task;	/* global list of tasks */
-
-	/*
-	 * callback	to be executed after waking up
-	 * action	next procedure for async tasks
-	 */
-	void			(*tk_callback)(struct rpc_task *);
-	void			(*tk_action)(struct rpc_task *);
-
-	unsigned long		tk_timeout;	/* timeout for rpc_sleep() */
-	unsigned long		tk_runstate;	/* Task run status */
-
-	struct rpc_wait_queue 	*tk_waitqueue;	/* RPC wait queue we're on */
-	union {
-		struct work_struct	tk_work;	/* Async task work queue */
-		struct rpc_wait		tk_wait;	/* RPC wait */
-	} u;
-
-	/*
-	 * RPC call state
-	 */
-	struct rpc_message	tk_msg;		/* RPC call info */
-	void *			tk_calldata;	/* Caller private data */
-	const struct rpc_call_ops *tk_ops;	/* Caller callbacks */
-
-	struct rpc_clnt *	tk_client;	/* RPC client */
-	struct rpc_xprt *	tk_xprt;	/* Transport */
-	struct rpc_cred *	tk_op_cred;	/* cred being operated on */
-
-	struct rpc_rqst *	tk_rqstp;	/* RPC request */
-
-	struct workqueue_struct	*tk_workqueue;	/* Normally rpciod, but could
-						 * be any workqueue
-						 */
-	ktime_t			tk_start;	/* RPC task init timestamp */
-
-	pid_t			tk_owner;	/* Process id for batching tasks */
-
-	int			tk_rpc_status;	/* Result of last RPC operation */
-	unsigned short		tk_flags;	/* misc flags */
-	unsigned short		tk_timeouts;	/* maj timeouts */
-	unsigned short		tk_pid;		/* debugging aid */
-	unsigned char		tk_priority : 2,/* Task priority */
-				tk_garb_retry : 2,
-				tk_cred_retry : 2;
-};
+/* struct rpc_task moved below under safe_c legacy mode. */
+struct rpc_task;
 
 typedef void			(*rpc_action)(struct rpc_task *);
 
@@ -111,14 +64,14 @@ struct rpc_call_ops {
 };
 
 struct rpc_task_setup {
-	struct rpc_task *task;
-	struct rpc_clnt *rpc_client;
-	struct rpc_xprt *rpc_xprt;
-	struct rpc_cred *rpc_op_cred;	/* credential being operated on */
-	const struct rpc_message *rpc_message;
-	const struct rpc_call_ops *callback_ops;
-	void *callback_data;
-	struct workqueue_struct *workqueue;
+	struct rpc_task *_Unchecked __safec_nullable task;
+	struct rpc_clnt *_Unchecked rpc_client;
+	struct rpc_xprt *_Unchecked __safec_nullable rpc_xprt;
+	struct rpc_cred *_Unchecked __safec_nullable rpc_op_cred;	/* credential being operated on */
+	const struct rpc_message *_Unchecked rpc_message;
+	const struct rpc_call_ops *_Unchecked callback_ops;
+	void *_Unchecked __safec_nullable callback_data;
+	struct workqueue_struct *_Unchecked __safec_nullable workqueue;
 	unsigned short flags;
 	signed char priority;
 };
@@ -199,7 +152,7 @@ struct rpc_wait_queue {
 	unsigned int		qlen;			/* total # tasks waiting in queue */
 	struct rpc_timer	timer_list;
 #if IS_ENABLED(CONFIG_SUNRPC_DEBUG) || IS_ENABLED(CONFIG_TRACEPOINTS)
-	const char *		name;
+	const char *_Unchecked __safec_nullable name;
 #endif
 };
 
@@ -279,21 +232,25 @@ void		rpc_show_tasks(struct net *);
 #endif
 int		rpc_init_mempool(void);
 void		rpc_destroy_mempool(void);
-extern struct workqueue_struct *rpciod_workqueue;
-extern struct workqueue_struct *xprtiod_workqueue;
+/* rpciod_workqueue and xprtiod_workqueue moved below under safe_c legacy mode. */
 void		rpc_prepare_task(struct rpc_task *task);
 gfp_t		rpc_task_gfp_mask(void);
 
 #if IS_ENABLED(CONFIG_SUNRPC_DEBUG) || IS_ENABLED(CONFIG_TRACEPOINTS)
-static inline const char * rpc_qname(const struct rpc_wait_queue *q)
+static inline const char * rpc_qname(const struct rpc_wait_queue *__safec_nullable q)
 {
-	return ((q && q->name) ? q->name : "unknown");
+	const char *name;
+
+	if (!q)
+		return "unknown";
+	__unsafe { name = q->name; }
+	return name ? name : "unknown";
 }
 
 static inline void rpc_assign_waitqueue_name(struct rpc_wait_queue *q,
 		const char *name)
 {
-	q->name = name;
+	__unsafe { q->name = name; }
 }
 #else
 static inline void rpc_assign_waitqueue_name(struct rpc_wait_queue *q,
@@ -317,5 +274,62 @@ rpc_clnt_swap_deactivate(struct rpc_clnt *clnt)
 {
 }
 #endif /* CONFIG_SUNRPC_SWAP */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct rpc_task {
+	atomic_t		tk_count;	/* Reference count */
+	int			tk_status;	/* result of last operation */
+	struct list_head	tk_task;	/* global list of tasks */
+
+	/*
+	 * callback	to be executed after waking up
+	 * action	next procedure for async tasks
+	 */
+	void			(*tk_callback)(struct rpc_task *);
+	void			(*tk_action)(struct rpc_task *);
+
+	unsigned long		tk_timeout;	/* timeout for rpc_sleep() */
+	unsigned long		tk_runstate;	/* Task run status */
+
+	struct rpc_wait_queue 	*tk_waitqueue;	/* RPC wait queue we're on */
+	union {
+		struct work_struct	tk_work;	/* Async task work queue */
+		struct rpc_wait		tk_wait;	/* RPC wait */
+	} u;
+
+	/*
+	 * RPC call state
+	 */
+	struct rpc_message	tk_msg;		/* RPC call info */
+	void *			tk_calldata;	/* Caller private data */
+	const struct rpc_call_ops *tk_ops;	/* Caller callbacks */
+
+	struct rpc_clnt *	tk_client;	/* RPC client */
+	struct rpc_xprt *	tk_xprt;	/* Transport */
+	struct rpc_cred *	tk_op_cred;	/* cred being operated on */
+
+	struct rpc_rqst *	tk_rqstp;	/* RPC request */
+
+	struct workqueue_struct	*tk_workqueue;	/* Normally rpciod, but could
+						 * be any workqueue
+						 */
+	ktime_t			tk_start;	/* RPC task init timestamp */
+
+	pid_t			tk_owner;	/* Process id for batching tasks */
+
+	int			tk_rpc_status;	/* Result of last RPC operation */
+	unsigned short		tk_flags;	/* misc flags */
+	unsigned short		tk_timeouts;	/* maj timeouts */
+	unsigned short		tk_pid;		/* debugging aid */
+	unsigned char		tk_priority : 2,/* Task priority */
+				tk_garb_retry : 2,
+				tk_cred_retry : 2;
+};
+
+extern struct workqueue_struct *rpciod_workqueue;
+extern struct workqueue_struct *xprtiod_workqueue;
 
 #endif /* _LINUX_SUNRPC_SCHED_H_ */

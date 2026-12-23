@@ -33,6 +33,16 @@ enum skb_drop_reason_subsys {
 	SKB_DROP_REASON_SUBSYS_NUM
 };
 
+struct drop_reason_list;
+
+void drop_reasons_register_subsys(enum skb_drop_reason_subsys subsys,
+				  const struct drop_reason_list *list);
+void drop_reasons_unregister_subsys(enum skb_drop_reason_subsys subsys);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct drop_reason_list {
 	const char * const *reasons;
 	size_t n_reasons;
@@ -41,9 +51,5 @@ struct drop_reason_list {
 /* Note: due to dynamic registrations, access must be under RCU */
 extern const struct drop_reason_list __rcu *
 drop_reasons_by_subsys[SKB_DROP_REASON_SUBSYS_NUM];
-
-void drop_reasons_register_subsys(enum skb_drop_reason_subsys subsys,
-				  const struct drop_reason_list *list);
-void drop_reasons_unregister_subsys(enum skb_drop_reason_subsys subsys);
 
 #endif

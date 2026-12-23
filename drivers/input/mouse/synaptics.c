@@ -32,6 +32,79 @@
 #include "psmouse.h"
 #include "synaptics.h"
 
+static __always_inline struct serio *syn_serio(const struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->ps2dev.serio; }
+}
+
+static __always_inline struct device *syn_dev(const struct psmouse *psmouse)
+{
+	__unsafe { return &psmouse->ps2dev.serio->dev; }
+}
+
+__unsafe __printf(3, 4) static void
+syn_dev_printk(int level, const struct psmouse *psmouse,
+	       const char *_Static fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	dev_vprintk_emit(level, syn_dev(psmouse), fmt, args);
+	va_end(args);
+}
+
+static __always_inline struct serio *__safec_nullable
+syn_parent_serio(const struct serio *serio)
+{
+	__unsafe { return serio->parent; }
+}
+
+static __always_inline struct serio *__safec_nullable
+syn_pt_port(const struct synaptics_data *priv)
+{
+	__unsafe { return priv->pt_port; }
+}
+
+static __always_inline struct input_dev *syn_input_dev(const struct psmouse *psmouse)
+{
+	__unsafe { return psmouse->dev; }
+}
+
+__unsafe static struct synaptics_data *__safec_nullable
+syn_alloc_priv(struct psmouse *psmouse)
+{
+	struct synaptics_data *priv = kzalloc_obj(*priv);
+
+	psmouse->private = priv;
+	return priv;
+}
+
+static void syn_free_priv(struct psmouse *psmouse)
+{
+	__unsafe {
+		kfree(psmouse->private);
+		psmouse->private = NULL;
+	}
+}
+
+#ifdef __SAFE_C__
+#undef psmouse_dbg
+#define psmouse_dbg(psmouse, format, ...) \
+	do { if (0) no_printk(psmouse_fmt(format), ##__VA_ARGS__); } while (0)
+#undef psmouse_info
+#define psmouse_info(psmouse, format, ...) \
+	syn_dev_printk(LOGLEVEL_INFO, (psmouse), psmouse_fmt(format), ##__VA_ARGS__)
+#undef psmouse_warn
+#define psmouse_warn(psmouse, format, ...) \
+	syn_dev_printk(LOGLEVEL_WARNING, (psmouse), psmouse_fmt(format), ##__VA_ARGS__)
+#undef psmouse_err
+#define psmouse_err(psmouse, format, ...) \
+	syn_dev_printk(LOGLEVEL_ERR, (psmouse), psmouse_fmt(format), ##__VA_ARGS__)
+#undef psmouse_notice
+#define psmouse_notice(psmouse, format, ...) \
+	syn_dev_printk(LOGLEVEL_NOTICE, (psmouse), psmouse_fmt(format), ##__VA_ARGS__)
+#endif
+
 /*
  * The x/y limits are taken from the Synaptics TouchPad interfacing Guide,
  * section 2.3.2, which says that they should be valid regardless of the
@@ -521,6 +594,24 @@ static const struct min_max_quirk min_max_pnpid_table[] = {
 	{ }
 };
 
+__unsafe static __always_inline bool
+syn_match_min_max_pnp(struct psmouse *psmouse, int i)
+{
+	return psmouse_matches_pnp_id(psmouse, min_max_pnpid_table[i].pnp_ids);
+}
+
+__unsafe static __always_inline bool
+syn_match_topbuttonpad(struct psmouse *psmouse)
+{
+	return psmouse_matches_pnp_id(psmouse, topbuttonpad_pnp_ids);
+}
+
+__unsafe static __always_inline bool
+syn_match_forcepad(struct psmouse *psmouse)
+{
+	return psmouse_matches_pnp_id(psmouse, forcepad_pnp_ids);
+}
+
 /*****************************************************************************
  *	Synaptics communications functions
  ****************************************************************************/
@@ -544,8 +635,7 @@ static void synaptics_apply_quirks(struct psmouse *psmouse,
 	int i;
 
 	for (i = 0; min_max_pnpid_table[i].pnp_ids[0]; i++) {
-		if (!psmouse_matches_pnp_id(psmouse,
-					    min_max_pnpid_table[i].pnp_ids))
+		if (!syn_match_min_max_pnp(psmouse, i))
 			continue;
 
 		if (min_max_pnpid_table[i].board_id.min != ANY_BOARD_ID &&
@@ -575,10 +665,10 @@ static bool synaptics_has_agm(struct synaptics_data *priv)
 }
 
 #ifdef __SAFE_C__
-static inline struct synaptics_data *__single
+__unsafe static inline struct synaptics_data *__single
 synaptics_priv(struct psmouse *psmouse)
 {
-	__unsafe { return psmouse->private; }
+	return psmouse->private;
 }
 #else
 static inline struct synaptics_data *synaptics_priv(struct psmouse *psmouse)
@@ -626,6 +716,7 @@ static int synaptics_set_mode(struct psmouse *psmouse)
 	if (error)
 		return error;
 
+	priv = synaptics_priv(psmouse);
 	if (priv->absolute_mode && synaptics_has_agm(priv)) {
 		error = synaptics_set_advanced_gesture_mode(psmouse);
 		if (error) {
@@ -659,7 +750,7 @@ static void synaptics_set_rate(struct psmouse *psmouse, unsigned int rate)
  ****************************************************************************/
 static int synaptics_pt_write(struct serio *serio, u8 c)
 {
-	struct serio *parent_serio = serio->parent;
+	struct serio *parent_serio = syn_parent_serio(serio);
 	struct psmouse *parent;
 	u8 rate_param = SYN_PS_CLIENT_CMD; /* indicates that we want pass-through port */
 	int error;
@@ -682,7 +773,7 @@ static int synaptics_pt_write(struct serio *serio, u8 c)
 
 static int synaptics_pt_start(struct serio *serio)
 {
-	struct serio *parent_serio = serio->parent;
+	struct serio *parent_serio = syn_parent_serio(serio);
 	struct psmouse *parent;
 	struct synaptics_data *priv;
 
@@ -690,18 +781,18 @@ static int synaptics_pt_start(struct serio *serio)
 		return -ENODEV;
 
 	parent = psmouse_from_serio(parent_serio);
-	priv = synaptics_priv(parent);
 
-	serio_pause_rx(parent->ps2dev.serio);
+	serio_pause_rx(syn_serio(parent));
+	priv = synaptics_priv(parent);
 	priv->pt_port = serio;
-	serio_continue_rx(parent->ps2dev.serio);
+	serio_continue_rx(syn_serio(parent));
 
 	return 0;
 }
 
 static void synaptics_pt_stop(struct serio *serio)
 {
-	struct serio *parent_serio = serio->parent;
+	struct serio *parent_serio = syn_parent_serio(serio);
 	struct psmouse *parent;
 	struct synaptics_data *priv;
 
@@ -709,16 +800,16 @@ static void synaptics_pt_stop(struct serio *serio)
 		return;
 
 	parent = psmouse_from_serio(parent_serio);
-	priv = synaptics_priv(parent);
 
-	serio_pause_rx(parent->ps2dev.serio);
+	serio_pause_rx(syn_serio(parent));
+	priv = synaptics_priv(parent);
 	__unsafe { priv->pt_port = NULL; }
-	serio_continue_rx(parent->ps2dev.serio);
+	serio_continue_rx(syn_serio(parent));
 }
 
 static int synaptics_pt_open(struct serio *serio)
 {
-	struct serio *parent_serio = serio->parent;
+	struct serio *parent_serio = syn_parent_serio(serio);
 	struct psmouse *parent;
 	struct synaptics_data *priv;
 
@@ -726,18 +817,18 @@ static int synaptics_pt_open(struct serio *serio)
 		return -ENODEV;
 
 	parent = psmouse_from_serio(parent_serio);
-	priv = synaptics_priv(parent);
 
-	serio_pause_rx(parent->ps2dev.serio);
+	serio_pause_rx(syn_serio(parent));
+	priv = synaptics_priv(parent);
 	priv->pt_port_open = true;
-	serio_continue_rx(parent->ps2dev.serio);
+	serio_continue_rx(syn_serio(parent));
 
 	return 0;
 }
 
 static void synaptics_pt_close(struct serio *serio)
 {
-	struct serio *parent_serio = serio->parent;
+	struct serio *parent_serio = syn_parent_serio(serio);
 	struct psmouse *parent;
 	struct synaptics_data *priv;
 
@@ -745,11 +836,11 @@ static void synaptics_pt_close(struct serio *serio)
 		return;
 
 	parent = psmouse_from_serio(parent_serio);
-	priv = synaptics_priv(parent);
 
-	serio_pause_rx(parent->ps2dev.serio);
+	serio_pause_rx(syn_serio(parent));
+	priv = synaptics_priv(parent);
 	priv->pt_port_open = false;
-	serio_continue_rx(parent->ps2dev.serio);
+	serio_continue_rx(syn_serio(parent));
 }
 
 static int synaptics_is_pt_packet(u8 *__bidi_indexable buf)
@@ -762,7 +853,7 @@ static void synaptics_pass_pt_packet(struct synaptics_data *priv,
 {
 	struct serio *ptport;
 
-	ptport = priv->pt_port;
+	ptport = syn_pt_port(priv);
 	if (!ptport)
 		return;
 
@@ -772,9 +863,11 @@ static void synaptics_pass_pt_packet(struct synaptics_data *priv,
 		struct psmouse *child = psmouse_from_serio(ptport);
 
 		if (child->state == PSMOUSE_ACTIVATED) {
+			unsigned int pktsize = child->pktsize;
+
 			serio_interrupt(ptport, packet[4], 0);
 			serio_interrupt(ptport, packet[5], 0);
-			if (child->pktsize == 4)
+			if (pktsize == 4)
 				serio_interrupt(ptport, packet[2], 0);
 		}
 	}
@@ -783,7 +876,8 @@ static void synaptics_pass_pt_packet(struct synaptics_data *priv,
 static void synaptics_pt_activate(struct psmouse *psmouse)
 {
 	struct synaptics_data *priv = synaptics_priv(psmouse);
-	struct psmouse *child = psmouse_from_serio(priv->pt_port);
+	struct serio *ptport = syn_pt_port(priv);
+	struct psmouse *child = ptport ? psmouse_from_serio(ptport) : NULL;
 
 	/* adjust the touchpad to child's choice of protocol */
 	if (child) {
@@ -798,7 +892,7 @@ static void synaptics_pt_activate(struct psmouse *psmouse)
 	}
 }
 
-static void synaptics_pt_create(struct psmouse *psmouse)
+__unsafe static void synaptics_pt_create(struct psmouse *psmouse)
 {
 	struct serio *serio;
 
@@ -1045,21 +1139,26 @@ static void synaptics_report_semi_mt_data(struct input_dev *dev,
 static void synaptics_report_ext_buttons(struct psmouse *psmouse,
 					 const struct synaptics_hw_state *hw)
 {
-	struct input_dev *dev = psmouse->dev;
 	struct synaptics_data *priv = synaptics_priv(psmouse);
-	int ext_bits = (SYN_CAP_MULTI_BUTTON_NO(priv->info.ext_cap) + 1) >> 1;
+	u32 ext_cap = priv->info.ext_cap;
+	u32 ext_cap_10 = priv->info.ext_cap_10;
+	u32 identity = priv->info.identity;
+	struct serio *ptport = syn_pt_port(priv);
+	int ext_bits = (SYN_CAP_MULTI_BUTTON_NO(ext_cap) + 1) >> 1;
 	int i;
 
-	if (!SYN_CAP_MULTI_BUTTON_NO(priv->info.ext_cap))
+	if (!SYN_CAP_MULTI_BUTTON_NO(ext_cap))
 		return;
 
 	/* Bug in FW 8.1 & 8.2, buttons are reported only when ExtBit is 1 */
-	if ((SYN_ID_FULL(priv->info.identity) == 0x801 ||
-	     SYN_ID_FULL(priv->info.identity) == 0x802) &&
+	if ((SYN_ID_FULL(identity) == 0x801 ||
+	     SYN_ID_FULL(identity) == 0x802) &&
 	    !((psmouse->packet[0] ^ psmouse->packet[3]) & 0x02))
 		return;
 
-	if (!SYN_CAP_EXT_BUTTONS_STICK(priv->info.ext_cap_10)) {
+	if (!SYN_CAP_EXT_BUTTONS_STICK(ext_cap_10)) {
+		struct input_dev *dev = syn_input_dev(psmouse);
+
 		for (i = 0; i < ext_bits; i++) {
 			input_report_key(dev, BTN_0 + 2 * i,
 				hw->ext_buttons & BIT(i));
@@ -1074,7 +1173,7 @@ static void synaptics_report_ext_buttons(struct psmouse *psmouse,
 	 * physically wired to the touchpad. Re-route them through
 	 * the pass-through interface.
 	 */
-	if (priv->pt_port) {
+	if (ptport) {
 		u8 pt_buttons;
 
 		/* The trackstick expects at most 3 buttons */
@@ -1082,25 +1181,27 @@ static void synaptics_report_ext_buttons(struct psmouse *psmouse,
 			     SYN_EXT_BUTTON_STICK_R(hw->ext_buttons) << 1 |
 			     SYN_EXT_BUTTON_STICK_M(hw->ext_buttons) << 2;
 
-		serio_interrupt(priv->pt_port,
+		serio_interrupt(ptport,
 				PSMOUSE_OOB_EXTRA_BTNS, SERIO_OOB_DATA);
-		serio_interrupt(priv->pt_port, pt_buttons, SERIO_OOB_DATA);
+		serio_interrupt(ptport, pt_buttons, SERIO_OOB_DATA);
 	}
 }
 
 static void synaptics_report_buttons(struct psmouse *psmouse,
 				     const struct synaptics_hw_state *hw)
 {
-	struct input_dev *dev = psmouse->dev;
 	struct synaptics_data *priv = synaptics_priv(psmouse);
+	bool has_middle = SYN_CAP_MIDDLE_BUTTON(priv->info.capabilities);
+	bool has_four = SYN_CAP_FOUR_BUTTON(priv->info.capabilities);
+	struct input_dev *dev = syn_input_dev(psmouse);
 
 	input_report_key(dev, BTN_LEFT, hw->left);
 	input_report_key(dev, BTN_RIGHT, hw->right);
 
-	if (SYN_CAP_MIDDLE_BUTTON(priv->info.capabilities))
+	if (has_middle)
 		input_report_key(dev, BTN_MIDDLE, hw->middle);
 
-	if (SYN_CAP_FOUR_BUTTON(priv->info.capabilities)) {
+	if (has_four) {
 		input_report_key(dev, BTN_FORWARD, hw->up);
 		input_report_key(dev, BTN_BACK, hw->down);
 	}
@@ -1108,32 +1209,48 @@ static void synaptics_report_buttons(struct psmouse *psmouse,
 	synaptics_report_ext_buttons(psmouse, hw);
 }
 
+static void synaptics_report_mt_slot(struct input_dev *dev, int slot,
+				     int x, int y, int z)
+{
+	input_mt_slot(dev, slot);
+	input_mt_report_slot_state(dev, MT_TOOL_FINGER, true);
+	input_report_abs(dev, ABS_MT_POSITION_X, x);
+	input_report_abs(dev, ABS_MT_POSITION_Y, y);
+	input_report_abs(dev, ABS_MT_PRESSURE, z);
+}
+
 static void synaptics_report_mt_data(struct psmouse *psmouse,
 				     const struct synaptics_hw_state *sgm,
 				     int num_fingers)
 {
-	struct input_dev *dev = psmouse->dev;
 	struct synaptics_data *priv = synaptics_priv(psmouse);
-	const struct synaptics_hw_state *hw[2] = { sgm, &priv->agm };
+	int agm_x = priv->agm.x;
+	int agm_y = priv->agm.y;
+	int agm_z = priv->agm.z;
+	int x_res = priv->info.x_res;
+	struct input_dev *dev = syn_input_dev(psmouse);
 	struct input_mt_pos pos[2];
-	int slot[2], nsemi, i;
+	int slot[2], nsemi;
 
 	nsemi = clamp_val(num_fingers, 0, 2);
 
-	for (i = 0; i < nsemi; i++) {
-		pos[i].x = hw[i]->x;
-		pos[i].y = synaptics_invert_y(hw[i]->y);
+	if (nsemi >= 1) {
+		pos[0].x = sgm->x;
+		pos[0].y = synaptics_invert_y(sgm->y);
+	}
+	if (nsemi >= 2) {
+		pos[1].x = agm_x;
+		pos[1].y = synaptics_invert_y(agm_y);
 	}
 
-	input_mt_assign_slots(dev, slot, pos, nsemi, DMAX * priv->info.x_res);
+	input_mt_assign_slots(dev, slot, pos, nsemi, DMAX * x_res);
 
-	for (i = 0; i < nsemi; i++) {
-		input_mt_slot(dev, slot[i]);
-		input_mt_report_slot_state(dev, MT_TOOL_FINGER, true);
-		input_report_abs(dev, ABS_MT_POSITION_X, pos[i].x);
-		input_report_abs(dev, ABS_MT_POSITION_Y, pos[i].y);
-		input_report_abs(dev, ABS_MT_PRESSURE, hw[i]->z);
-	}
+	if (nsemi >= 1)
+		synaptics_report_mt_slot(dev, slot[0], pos[0].x, pos[0].y,
+					 sgm->z);
+	if (nsemi >= 2)
+		synaptics_report_mt_slot(dev, slot[1], pos[1].x, pos[1].y,
+					 agm_z);
 
 	input_mt_drop_unused(dev);
 
@@ -1145,7 +1262,7 @@ static void synaptics_report_mt_data(struct psmouse *psmouse,
 
 	synaptics_report_buttons(psmouse, sgm);
 
-	input_sync(dev);
+	input_sync(syn_input_dev(psmouse));
 }
 
 static void synaptics_image_sensor_process(struct psmouse *psmouse,
@@ -1186,37 +1303,52 @@ static bool synaptics_has_multifinger(struct synaptics_data *priv)
  */
 static void synaptics_process_packet(struct psmouse *psmouse)
 {
-	struct input_dev *dev = psmouse->dev;
 	struct synaptics_data *priv = synaptics_priv(psmouse);
-	struct synaptics_device_info *info = &priv->info;
+	u32 caps = priv->info.capabilities;
+	u32 ext_cap_0c = priv->info.ext_cap_0c;
+	bool has_mf = synaptics_has_multifinger(priv);
+	struct synaptics_hw_state agm = priv->agm;
 	struct synaptics_hw_state hw;
+	struct input_dev *dev;
+	u8 pkt[sizeof(psmouse->packet)];
 	int num_fingers;
 	int finger_width;
 
-	if (synaptics_parse_hw_state(psmouse->packet, priv, &hw))
+	memcpy(pkt, psmouse->packet, sizeof(pkt));
+
+	if (synaptics_parse_hw_state(pkt, priv, &hw))
 		return;
 
-	if (SYN_CAP_IMAGE_SENSOR(info->ext_cap_0c)) {
+	if (SYN_CAP_IMAGE_SENSOR(ext_cap_0c)) {
 		synaptics_image_sensor_process(psmouse, &hw);
 		return;
 	}
 
 	if (hw.scroll) {
-		priv->scroll += hw.scroll;
+		int fwd_cnt = 0, back_cnt = 0;
 
+		priv->scroll += hw.scroll;
 		while (priv->scroll >= 4) {
+			back_cnt++;
+			priv->scroll -= 4;
+		}
+		while (priv->scroll <= -4) {
+			fwd_cnt++;
+			priv->scroll += 4;
+		}
+
+		dev = syn_input_dev(psmouse);
+		while (back_cnt--) {
 			input_report_key(dev, BTN_BACK, !hw.down);
 			input_sync(dev);
 			input_report_key(dev, BTN_BACK, hw.down);
 			input_sync(dev);
-			priv->scroll -= 4;
 		}
-		while (priv->scroll <= -4) {
+		while (fwd_cnt--) {
 			input_report_key(dev, BTN_FORWARD, !hw.up);
 			input_sync(dev);
 			input_report_key(dev, BTN_FORWARD, hw.up);
 			input_sync(dev);
-			priv->scroll += 4;
 		}
 		return;
 	}
@@ -1224,10 +1356,10 @@ static void synaptics_process_packet(struct psmouse *psmouse)
 	if (hw.z > 0 && hw.x > 1) {
 		num_fingers = 1;
 		finger_width = 5;
-		if (SYN_CAP_EXTENDED(info->capabilities)) {
+		if (SYN_CAP_EXTENDED(caps)) {
 			switch (hw.w) {
 			case 0 ... 1:
-				if (synaptics_has_multifinger(priv))
+				if (has_mf)
 					num_fingers = hw.w + 2;
 				break;
 			case 2:
@@ -1238,7 +1370,7 @@ static void synaptics_process_packet(struct psmouse *psmouse)
 				 */
 				break;
 			case 4 ... 15:
-				if (SYN_CAP_PALMDETECT(info->capabilities))
+				if (SYN_CAP_PALMDETECT(caps))
 					finger_width = hw.w;
 				break;
 			}
@@ -1253,9 +1385,9 @@ static void synaptics_process_packet(struct psmouse *psmouse)
 		return;
 	}
 
-	if (SYN_CAP_ADV_GESTURE(info->ext_cap_0c))
-		synaptics_report_semi_mt_data(dev, &hw, &priv->agm,
-					      num_fingers);
+	dev = syn_input_dev(psmouse);
+	if (SYN_CAP_ADV_GESTURE(ext_cap_0c))
+		synaptics_report_semi_mt_data(dev, &hw, &agm, num_fingers);
 
 	/* Post events
 	 * BTN_TOUCH has to be first as mousedev relies on it when doing
@@ -1270,18 +1402,18 @@ static void synaptics_process_packet(struct psmouse *psmouse)
 	}
 	input_report_abs(dev, ABS_PRESSURE, hw.z);
 
-	if (SYN_CAP_PALMDETECT(info->capabilities))
+	if (SYN_CAP_PALMDETECT(caps))
 		input_report_abs(dev, ABS_TOOL_WIDTH, finger_width);
 
 	input_report_key(dev, BTN_TOOL_FINGER, num_fingers == 1);
-	if (synaptics_has_multifinger(priv)) {
+	if (has_mf) {
 		input_report_key(dev, BTN_TOOL_DOUBLETAP, num_fingers == 2);
 		input_report_key(dev, BTN_TOOL_TRIPLETAP, num_fingers == 3);
 	}
 
 	synaptics_report_buttons(psmouse, &hw);
 
-	input_sync(dev);
+	input_sync(syn_input_dev(psmouse));
 }
 
 static bool synaptics_validate_byte(struct psmouse *psmouse,
@@ -1335,12 +1467,21 @@ static psmouse_ret_t synaptics_process_byte(struct psmouse *psmouse)
 	struct synaptics_data *priv = synaptics_priv(psmouse);
 
 	if (psmouse->pktcnt >= 6) { /* Full packet received */
-		if (unlikely(priv->pkt_type == SYN_NEWABS))
-			priv->pkt_type = synaptics_detect_pkt_type(psmouse);
+		if (unlikely(priv->pkt_type == SYN_NEWABS)) {
+			enum synaptics_pkt_type pkt_type =
+				synaptics_detect_pkt_type(psmouse);
+
+			priv = synaptics_priv(psmouse);
+			priv->pkt_type = pkt_type;
+		}
 
 		if (SYN_CAP_PASS_THROUGH(priv->info.capabilities) &&
 		    synaptics_is_pt_packet(psmouse->packet)) {
-			synaptics_pass_pt_packet(priv, psmouse->packet);
+			u8 pkt[sizeof(psmouse->packet)];
+
+			memcpy(pkt, psmouse->packet, sizeof(pkt));
+			priv = synaptics_priv(psmouse);
+			synaptics_pass_pt_packet(priv, pkt);
 		} else {
 			synaptics_process_packet(psmouse);
 		}
@@ -1372,11 +1513,13 @@ static void set_abs_position_params(struct input_dev *dev,
 	input_abs_set_res(dev, y_code, info->y_res);
 }
 
-static int set_input_params(struct psmouse *psmouse,
-			    struct synaptics_data *priv)
+static int set_input_params(struct psmouse *psmouse)
 {
-	struct input_dev *dev = psmouse->dev;
-	struct synaptics_device_info *info = &priv->info;
+	struct synaptics_data *priv = synaptics_priv(psmouse);
+	struct synaptics_device_info info = priv->info;
+	bool absolute_mode = priv->absolute_mode;
+	bool multifinger = synaptics_has_multifinger(priv);
+	struct input_dev *dev = syn_input_dev(psmouse);
 	int i;
 	int error;
 
@@ -1391,13 +1534,13 @@ static int set_input_params(struct psmouse *psmouse,
 	input_set_capability(dev, EV_KEY, BTN_LEFT);
 
 	/* Clickpads report only left button */
-	if (!SYN_CAP_CLICKPAD(info->ext_cap_0c)) {
+	if (!SYN_CAP_CLICKPAD(info.ext_cap_0c)) {
 		input_set_capability(dev, EV_KEY, BTN_RIGHT);
-		if (SYN_CAP_MIDDLE_BUTTON(info->capabilities))
+		if (SYN_CAP_MIDDLE_BUTTON(info.capabilities))
 			input_set_capability(dev, EV_KEY, BTN_MIDDLE);
 	}
 
-	if (!priv->absolute_mode) {
+	if (!absolute_mode) {
 		/* Relative mode */
 		input_set_capability(dev, EV_REL, REL_X);
 		input_set_capability(dev, EV_REL, REL_Y);
@@ -1405,14 +1548,14 @@ static int set_input_params(struct psmouse *psmouse,
 	}
 
 	/* Absolute mode */
-	set_abs_position_params(dev, &priv->info, ABS_X, ABS_Y);
+	set_abs_position_params(dev, &info, ABS_X, ABS_Y);
 	input_set_abs_params(dev, ABS_PRESSURE, 0, 255, 0, 0);
 
 	if (cr48_profile_sensor)
 		input_set_abs_params(dev, ABS_MT_PRESSURE, 0, 255, 0, 0);
 
-	if (SYN_CAP_IMAGE_SENSOR(info->ext_cap_0c)) {
-		set_abs_position_params(dev, info,
+	if (SYN_CAP_IMAGE_SENSOR(info.ext_cap_0c)) {
+		set_abs_position_params(dev, &info,
 					ABS_MT_POSITION_X, ABS_MT_POSITION_Y);
 		/* Image sensors can report per-contact pressure */
 		input_set_abs_params(dev, ABS_MT_PRESSURE, 0, 255, 0, 0);
@@ -1425,8 +1568,8 @@ static int set_input_params(struct psmouse *psmouse,
 		/* Image sensors can signal 4 and 5 finger clicks */
 		input_set_capability(dev, EV_KEY, BTN_TOOL_QUADTAP);
 		input_set_capability(dev, EV_KEY, BTN_TOOL_QUINTTAP);
-	} else if (SYN_CAP_ADV_GESTURE(info->ext_cap_0c)) {
-		set_abs_position_params(dev, info,
+	} else if (SYN_CAP_ADV_GESTURE(info.ext_cap_0c)) {
+		set_abs_position_params(dev, &info,
 					ABS_MT_POSITION_X, ABS_MT_POSITION_Y);
 		/*
 		 * Profile sensor in CR-48 tracks contacts reasonably well,
@@ -1448,35 +1591,36 @@ static int set_input_params(struct psmouse *psmouse,
 		 * position. Let's re-initialize ABS_X/Y here.
 		 */
 		if (!cr48_profile_sensor)
-			set_abs_position_params(dev, &priv->info, ABS_X, ABS_Y);
+			set_abs_position_params(dev, &info, ABS_X, ABS_Y);
 	}
 
-	if (SYN_CAP_PALMDETECT(info->capabilities))
+	if (SYN_CAP_PALMDETECT(info.capabilities))
 		input_set_abs_params(dev, ABS_TOOL_WIDTH, 0, 15, 0, 0);
 
 	input_set_capability(dev, EV_KEY, BTN_TOUCH);
 	input_set_capability(dev, EV_KEY, BTN_TOOL_FINGER);
 
-	if (synaptics_has_multifinger(priv)) {
+	if (multifinger) {
 		input_set_capability(dev, EV_KEY, BTN_TOOL_DOUBLETAP);
 		input_set_capability(dev, EV_KEY, BTN_TOOL_TRIPLETAP);
 	}
 
-	if (SYN_CAP_FOUR_BUTTON(info->capabilities) ||
-	    SYN_CAP_MIDDLE_BUTTON(info->capabilities)) {
+	if (SYN_CAP_FOUR_BUTTON(info.capabilities) ||
+	    SYN_CAP_MIDDLE_BUTTON(info.capabilities)) {
 		input_set_capability(dev, EV_KEY, BTN_FORWARD);
 		input_set_capability(dev, EV_KEY, BTN_BACK);
 	}
 
-	if (!SYN_CAP_EXT_BUTTONS_STICK(info->ext_cap_10))
-		for (i = 0; i < SYN_CAP_MULTI_BUTTON_NO(info->ext_cap); i++)
+	if (!SYN_CAP_EXT_BUTTONS_STICK(info.ext_cap_10))
+		for (i = 0; i < SYN_CAP_MULTI_BUTTON_NO(info.ext_cap); i++)
 			input_set_capability(dev, EV_KEY, BTN_0 + i);
 
-	if (SYN_CAP_CLICKPAD(info->ext_cap_0c)) {
+	if (SYN_CAP_CLICKPAD(info.ext_cap_0c)) {
 		__set_bit(INPUT_PROP_BUTTONPAD, dev->propbit);
-		if (psmouse_matches_pnp_id(psmouse, topbuttonpad_pnp_ids) &&
-		    !SYN_CAP_EXT_BUTTONS_STICK(info->ext_cap_10))
-			__set_bit(INPUT_PROP_TOPBUTTONPAD, dev->propbit);
+		if (syn_match_topbuttonpad(psmouse) &&
+		    !SYN_CAP_EXT_BUTTONS_STICK(info.ext_cap_10))
+			__set_bit(INPUT_PROP_TOPBUTTONPAD,
+				  syn_input_dev(psmouse)->propbit);
 	}
 
 	return 0;
@@ -1520,13 +1664,13 @@ static ssize_t synaptics_set_disable_gesture(struct psmouse *psmouse,
 	return len;
 }
 
-__unsafe PSMOUSE_DEFINE_ATTR(disable_gesture, S_IWUSR | S_IRUGO, NULL,
-			     synaptics_show_disable_gesture,
-			     synaptics_set_disable_gesture);
+PSMOUSE_DEFINE_ATTR(disable_gesture, S_IWUSR | S_IRUGO, NULL,
+		    synaptics_show_disable_gesture,
+		    synaptics_set_disable_gesture);
 
 static void synaptics_disconnect(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = synaptics_priv(psmouse);
+	struct synaptics_data *priv;
 
 	/*
 	 * We might have left a breadcrumb when trying to
@@ -1534,19 +1678,19 @@ static void synaptics_disconnect(struct psmouse *psmouse)
 	 */
 	psmouse_smbus_cleanup(psmouse);
 
+	priv = synaptics_priv(psmouse);
 	if (!priv->absolute_mode &&
 			SYN_ID_DISGEST_SUPPORTED(priv->info.identity))
-		device_remove_file(&psmouse->ps2dev.serio->dev,
+		device_remove_file(syn_dev(psmouse),
 				   &psmouse_attr_disable_gesture.dattr);
 
 	synaptics_reset(psmouse);
-	kfree(priv);
-	__unsafe { psmouse->private = NULL; }
+	syn_free_priv(psmouse);
 }
 
 static int synaptics_reconnect(struct psmouse *psmouse)
 {
-	struct synaptics_data *priv = synaptics_priv(psmouse);
+	struct synaptics_data *priv;
 	struct synaptics_device_info info;
 	u8 param[2];
 	int retry = 0;
@@ -1586,6 +1730,7 @@ static int synaptics_reconnect(struct psmouse *psmouse)
 		return error;
 	}
 
+	priv = synaptics_priv(psmouse);
 	if (info.identity != priv->info.identity ||
 	    info.model_id != priv->info.model_id ||
 	    info.capabilities != priv->info.capabilities ||
@@ -1676,6 +1821,13 @@ void __init synaptics_module_init(void)
 	cr48_profile_sensor = dmi_check_system(cr48_dmi_table);
 }
 
+__unsafe static void syn_log_toshiba_rate_limit(struct psmouse *psmouse)
+{
+	psmouse_info(psmouse,
+		     "Toshiba %s detected, limiting rate to 40pps.\n",
+		     dmi_get_system_info(DMI_PRODUCT_NAME));
+}
+
 static int synaptics_init_ps2(struct psmouse *psmouse,
 			      struct synaptics_device_info *info,
 			      bool absolute_mode)
@@ -1685,10 +1837,9 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 
 	synaptics_apply_quirks(psmouse, info);
 
-	priv = kzalloc_obj(*priv);
+	priv = syn_alloc_priv(psmouse);
 	if (!priv)
 		return -ENOMEM;
-	__unsafe { psmouse->private = priv; }
 
 	priv->info = *info;
 	priv->absolute_mode = absolute_mode;
@@ -1699,7 +1850,10 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 	 * Unfortunately ForcePad capability is not exported over PS/2,
 	 * so we have to resort to checking PNP IDs.
 	 */
-	priv->is_forcepad = psmouse_matches_pnp_id(psmouse, forcepad_pnp_ids);
+	bool is_forcepad = syn_match_forcepad(psmouse);
+
+	priv = synaptics_priv(psmouse);
+	priv->is_forcepad = is_forcepad;
 
 	err = synaptics_set_mode(psmouse);
 	if (err) {
@@ -1707,6 +1861,7 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 		goto init_fail;
 	}
 
+	priv = synaptics_priv(psmouse);
 	priv->pkt_type = SYN_MODEL_NEWABS(info->model_id) ?
 					SYN_NEWABS : SYN_OLDABS;
 
@@ -1718,7 +1873,7 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 		     info->capabilities, info->ext_cap, info->ext_cap_0c,
 		     info->ext_cap_10, info->board_id, info->firmware_id);
 
-	err = set_input_params(psmouse, priv);
+	err = set_input_params(psmouse);
 	if (err) {
 		psmouse_err(psmouse,
 			    "failed to set up capabilities: %d\n", err);
@@ -1761,14 +1916,12 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 	 * the same rate as a standard PS/2 mouse).
 	 */
 	if (psmouse->rate >= 80 && impaired_toshiba_kbc) {
-		psmouse_info(psmouse,
-			     "Toshiba %s detected, limiting rate to 40pps.\n",
-			     dmi_get_system_info(DMI_PRODUCT_NAME));
+		syn_log_toshiba_rate_limit(psmouse);
 		psmouse->rate = 40;
 	}
 
-	if (!priv->absolute_mode && SYN_ID_DISGEST_SUPPORTED(info->identity)) {
-		err = device_create_file(&psmouse->ps2dev.serio->dev,
+	if (!absolute_mode && SYN_ID_DISGEST_SUPPORTED(info->identity)) {
+		err = device_create_file(syn_dev(psmouse),
 					 &psmouse_attr_disable_gesture.dattr);
 		if (err) {
 			psmouse_err(psmouse,
@@ -1781,7 +1934,7 @@ static int synaptics_init_ps2(struct psmouse *psmouse,
 	return 0;
 
  init_fail:
-	kfree(priv);
+	syn_free_priv(psmouse);
 	return err;
 }
 
@@ -1874,7 +2027,7 @@ static int synaptics_create_intertouch(struct psmouse *psmouse,
 				       bool leave_breadcrumbs)
 {
 	bool topbuttonpad =
-		psmouse_matches_pnp_id(psmouse, topbuttonpad_pnp_ids) &&
+		syn_match_topbuttonpad(psmouse) &&
 		!SYN_CAP_EXT_BUTTONS_STICK(info->ext_cap_10);
 	const struct rmi_device_platform_data pdata = {
 		.reset_delay_ms = 30,
@@ -1904,6 +2057,20 @@ static int synaptics_create_intertouch(struct psmouse *psmouse,
  * synaptics_setup_intertouch - called once the PS/2 devices are enumerated
  * and decides to instantiate a SMBus InterTouch device.
  */
+__unsafe static __always_inline bool
+syn_match_smbus(struct psmouse *psmouse)
+{
+	return psmouse_matches_pnp_id(psmouse, smbus_pnp_ids);
+}
+
+__unsafe static __always_inline bool
+syn_match_len0036(struct psmouse *psmouse)
+{
+	static const char *const len0036[] = { "LEN0036", NULL };
+
+	return psmouse_matches_pnp_id(psmouse, len0036);
+}
+
 static int synaptics_setup_intertouch(struct psmouse *psmouse,
 				      struct synaptics_device_info *info,
 				      bool leave_breadcrumbs)
@@ -1914,22 +2081,21 @@ static int synaptics_setup_intertouch(struct psmouse *psmouse,
 		return -ENXIO;
 
 	if (synaptics_intertouch == SYNAPTICS_INTERTOUCH_NOT_SET) {
-		if (!psmouse_matches_pnp_id(psmouse, topbuttonpad_pnp_ids) &&
-		    !psmouse_matches_pnp_id(psmouse, smbus_pnp_ids)) {
+		if (!syn_match_topbuttonpad(psmouse) &&
+		    !syn_match_smbus(psmouse)) {
 
-			if (!psmouse_matches_pnp_id(psmouse, forcepad_pnp_ids))
+			if (!syn_match_forcepad(psmouse))
 				psmouse_info(psmouse,
 					     "Your touchpad (%s) says it can support a different bus. "
 					     "If i2c-hid and hid-rmi are not used, you might want to try setting psmouse.synaptics_intertouch to 1 and report this to linux-input@vger.kernel.org.\n",
-					     psmouse->ps2dev.serio->firmware_id);
+					     syn_serio(psmouse)->firmware_id);
 
 			return -ENXIO;
 		}
 
 		/* Disable intertouch on known-broken T440p board revisions */
 		if (info->board_id == 2722 &&
-		    psmouse_matches_pnp_id(psmouse,
-					   (const char * const []){"LEN0036", NULL})) {
+		    syn_match_len0036(psmouse)) {
 			psmouse_info(psmouse,
 				     "Disabling intertouch for board id %u\n",
 				     info->board_id);
@@ -2009,7 +2175,7 @@ int synaptics_init(struct psmouse *psmouse)
 		if ((!IS_ENABLED(CONFIG_RMI4_SMB) ||
 		     !IS_ENABLED(CONFIG_MOUSE_PS2_SYNAPTICS_SMBUS)) &&
 		    /* Forcepads need F21, which is not ready */
-		    !psmouse_matches_pnp_id(psmouse, forcepad_pnp_ids)) {
+		    !syn_match_forcepad(psmouse)) {
 			psmouse_warn(psmouse,
 				     "The touchpad can support a better bus than the too old PS/2 protocol. "
 				     "Make sure MOUSE_PS2_SYNAPTICS_SMBUS and RMI4_SMB are enabled to get a better touchpad experience.\n");

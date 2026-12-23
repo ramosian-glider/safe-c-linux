@@ -28,7 +28,7 @@
 struct _name {	\
 	size_t nr;	\
 	size_t size;	\
-	_type *data;	\
+	_type *_Unchecked data;	\
 	_type preallocated[_nr];	\
 }
 

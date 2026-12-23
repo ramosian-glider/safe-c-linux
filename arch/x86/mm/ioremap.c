@@ -67,6 +67,11 @@ int ioremap_change_attr(unsigned long vaddr, unsigned long size,
 	return err;
 }
 
+__unsafe static __always_inline bool ioremap_pfn_is_ram(unsigned long pfn)
+{
+	return !PageReserved(pfn_to_page(pfn));
+}
+
 /* Does the range (or a subset of) contain normal RAM? */
 static unsigned int __ioremap_check_ram(struct resource *res)
 {
@@ -80,7 +85,7 @@ static unsigned int __ioremap_check_ram(struct resource *res)
 	stop_pfn = (res->end + 1) >> PAGE_SHIFT;
 	if (stop_pfn > start_pfn) {
 		for_each_valid_pfn(pfn, start_pfn, stop_pfn)
-			if (!PageReserved(pfn_to_page(pfn)))
+			if (ioremap_pfn_is_ram(pfn))
 				return IORES_MAP_SYSTEM_RAM;
 	}
 
@@ -130,22 +135,15 @@ static void __ioremap_check_other(resource_size_t addr, struct ioremap_desc *des
 		desc->flags |= IORES_MAP_ENCRYPTED;
 }
 
-#ifdef __SAFE_C__
 __unsafe static inline struct ioremap_desc *ioremap_desc_from_arg(void *arg)
 {
 	return arg;
 }
 
-#define ioremap_caller_addr() \
-	({ void *__single __safec_ra; __unsafe { __safec_ra = __unsafe_forge_single(void *, __builtin_return_address(0)); } __safec_ra; })
-#else
-static inline struct ioremap_desc *ioremap_desc_from_arg(void *arg)
+__unsafe static __always_inline void *ioremap_caller_addr(void)
 {
-	return arg;
+	return __unsafe_forge_single(void *, __builtin_return_address(0));
 }
-
-#define ioremap_caller_addr() __builtin_return_address(0)
-#endif
 
 static int __ioremap_collect_map_flags(struct resource *res, void *arg)
 {
@@ -197,7 +195,7 @@ static void __ioremap_check_mem(resource_size_t addr, unsigned long size,
  * have to convert them into an offset in a page-aligned mapping, but the
  * caller shouldn't need to know that small detail.
  */
-static void __iomem *__safec_nullable
+__unsafe static void __iomem *__safec_nullable
 __ioremap_caller(resource_size_t phys_addr, unsigned long size,
 		 enum page_cache_mode pcm, void *caller, bool encrypted)
 {
@@ -318,7 +316,7 @@ __ioremap_caller(resource_size_t phys_addr, unsigned long size,
 	if (ioremap_page_range(vaddr, vaddr + size, phys_addr, prot))
 		goto err_free_area;
 
-	__unsafe { ret_addr = __unsafe_forge_single(void __iomem *, vaddr + offset); }
+	ret_addr = __unsafe_forge_single(void __iomem *, vaddr + offset);
 	mmiotrace_ioremap(unaligned_phys_addr, unaligned_size, ret_addr);
 
 	/*
@@ -357,7 +355,7 @@ err_free_memtype:
  *
  * Must be freed with iounmap.
  */
-void __iomem *__safec_nullable ioremap(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap(resource_size_t phys_addr, unsigned long size)
 {
 	/*
 	 * Ideally, this should be:
@@ -398,7 +396,7 @@ EXPORT_SYMBOL(ioremap);
  *
  * Must be freed with iounmap.
  */
-void __iomem *__safec_nullable ioremap_uc(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap_uc(resource_size_t phys_addr, unsigned long size)
 {
 	enum page_cache_mode pcm = _PAGE_CACHE_MODE_UC;
 
@@ -417,7 +415,7 @@ EXPORT_SYMBOL_GPL(ioremap_uc);
  *
  * Must be freed with iounmap.
  */
-void __iomem *__safec_nullable ioremap_wc(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap_wc(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WC,
 					ioremap_caller_addr(), false);
@@ -434,28 +432,28 @@ EXPORT_SYMBOL(ioremap_wc);
  *
  * Must be freed with iounmap.
  */
-void __iomem *__safec_nullable ioremap_wt(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap_wt(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WT,
 					ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_wt);
 
-void __iomem *__safec_nullable ioremap_encrypted(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap_encrypted(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WB,
 				ioremap_caller_addr(), true);
 }
 EXPORT_SYMBOL(ioremap_encrypted);
 
-void __iomem *__safec_nullable ioremap_cache(resource_size_t phys_addr, unsigned long size)
+__unsafe void __iomem *__safec_nullable ioremap_cache(resource_size_t phys_addr, unsigned long size)
 {
 	return __ioremap_caller(phys_addr, size, _PAGE_CACHE_MODE_WB,
 				ioremap_caller_addr(), false);
 }
 EXPORT_SYMBOL(ioremap_cache);
 
-void __iomem *__safec_nullable ioremap_prot(resource_size_t phys_addr, unsigned long size,
+__unsafe void __iomem *__safec_nullable ioremap_prot(resource_size_t phys_addr, unsigned long size,
 			   pgprot_t prot)
 {
 	return __ioremap_caller(phys_addr, size,
@@ -470,32 +468,28 @@ EXPORT_SYMBOL(ioremap_prot);
  *
  * Caller must ensure there is only one unmapping for the same pointer.
  */
-void iounmap(volatile void __iomem *addr)
+__unsafe static __always_inline bool iounmap_invalid_addr(volatile void __iomem *addr)
+{
+	return !is_ioremap_addr((void __force *)addr);
+}
+
+__unsafe static __always_inline bool iounmap_is_isa_addr(volatile void __iomem *addr)
+{
+	return (void __force *)addr >= phys_to_virt(ISA_START_ADDRESS) &&
+	       (void __force *)addr < phys_to_virt(ISA_END_ADDRESS);
+}
+
+__unsafe static __always_inline volatile void __iomem *
+iounmap_page_align(volatile void __iomem *addr)
+{
+	return __unsafe_forge_single(volatile void __iomem *,
+				     PAGE_MASK & (unsigned long __force)addr);
+}
+
+__unsafe static __always_inline void
+iounmap_remove_vm(volatile void __iomem *addr)
 {
 	struct vm_struct *p, *o;
-
-	if (WARN_ON_ONCE(!is_ioremap_addr((void __force *)addr)))
-		return;
-
-	/*
-	 * The PCI/ISA range special-casing was removed from __ioremap()
-	 * so this check, in theory, can be removed. However, there are
-	 * cases where iounmap() is called for addresses not obtained via
-	 * ioremap() (vga16fb for example). Add a warning so that these
-	 * cases can be caught and fixed.
-	 */
-	if ((void __force *)addr >= phys_to_virt(ISA_START_ADDRESS) &&
-	    (void __force *)addr < phys_to_virt(ISA_END_ADDRESS)) {
-		WARN(1, "iounmap() called for ISA range not obtained using ioremap()\n");
-		return;
-	}
-
-	mmiotrace_iounmap(addr);
-
-	__unsafe {
-		addr = __unsafe_forge_single(volatile void __iomem *,
-					     PAGE_MASK & (unsigned long __force)addr);
-	}
 
 	/* Use the vm area unlocked, assuming the caller
 	   ensures there isn't another iounmap for the same address
@@ -519,9 +513,32 @@ void iounmap(volatile void __iomem *addr)
 	BUG_ON(p != o || o == NULL);
 	kfree(p);
 }
+
+void iounmap(volatile void __iomem *addr)
+{
+	if (WARN_ON_ONCE(iounmap_invalid_addr(addr)))
+		return;
+
+	/*
+	 * The PCI/ISA range special-casing was removed from __ioremap()
+	 * so this check, in theory, can be removed. However, there are
+	 * cases where iounmap() is called for addresses not obtained via
+	 * ioremap() (vga16fb for example). Add a warning so that these
+	 * cases can be caught and fixed.
+	 */
+	if (iounmap_is_isa_addr(addr)) {
+		WARN(1, "iounmap() called for ISA range not obtained using ioremap()\n");
+		return;
+	}
+
+	mmiotrace_iounmap(addr);
+
+	addr = iounmap_page_align(addr);
+	iounmap_remove_vm(addr);
+}
 EXPORT_SYMBOL(iounmap);
 
-void *__safec_nullable arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags)
+__unsafe void *__safec_nullable arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsigned long flags)
 {
 	if ((flags & MEMREMAP_DEC) || cc_platform_has(CC_ATTR_HOST_MEM_ENCRYPT))
 		return (void __force *__safec_nullable)ioremap_cache(phys_addr, size);
@@ -533,7 +550,7 @@ void *__safec_nullable arch_memremap_wb(phys_addr_t phys_addr, size_t size, unsi
  * Convert a physical pointer to a virtual kernel pointer for /dev/mem
  * access
  */
-void *__safec_nullable xlate_dev_mem_ptr(phys_addr_t phys)
+__unsafe void *__safec_nullable xlate_dev_mem_ptr(phys_addr_t phys)
 {
 	unsigned long start  = phys &  PAGE_MASK;
 	unsigned long offset = phys & ~PAGE_MASK;
@@ -543,27 +560,20 @@ void *__safec_nullable xlate_dev_mem_ptr(phys_addr_t phys)
 	vaddr = memremap(start, PAGE_SIZE, MEMREMAP_WB);
 
 	/* Only add the offset on success and return NULL if memremap() failed */
-	if (vaddr) {
-#ifdef __SAFE_C__
-		__unsafe { vaddr = __unsafe_forge_single(void *, (unsigned long)vaddr + offset); }
-#else
-		vaddr += offset;
-#endif
-	}
+	if (vaddr)
+		vaddr = __unsafe_forge_single(void *, (unsigned long)vaddr + offset);
 
 	return vaddr;
 }
 
+__unsafe static __always_inline void ioremap_unmap_page(void *addr)
+{
+	memunmap(__unsafe_forge_single(void *, (unsigned long)addr & PAGE_MASK));
+}
+
 void unxlate_dev_mem_ptr(phys_addr_t phys, void *addr)
 {
-#ifdef __SAFE_C__
-	void *__single __safec_unmap;
-
-	__unsafe { __safec_unmap = __unsafe_forge_single(void *, (unsigned long)addr & PAGE_MASK); }
-	memunmap(__safec_unmap);
-#else
-	memunmap((void *)((unsigned long)addr & PAGE_MASK));
-#endif
+	ioremap_unmap_page(addr);
 }
 
 #ifdef CONFIG_AMD_MEM_ENCRYPT
@@ -852,21 +862,14 @@ void __init *early_memremap_decrypted_wp(resource_size_t phys_addr,
 }
 #endif	/* CONFIG_AMD_MEM_ENCRYPT */
 
-static pte_t bm_pte[PAGE_SIZE/sizeof(pte_t)] __page_aligned_bss;
+__unsafe static pte_t bm_pte[PAGE_SIZE/sizeof(pte_t)] __page_aligned_bss;
 
-static inline pmd_t * __init early_ioremap_pmd(unsigned long addr)
+__unsafe static inline pmd_t * __init early_ioremap_pmd(unsigned long addr)
 {
 	/* Don't assume we're using swapper_pg_dir at this point */
-#ifdef __SAFE_C__
-	pgd_t *__bidi_indexable base;
-
-	__unsafe {
-		base = __unsafe_forge_bidi_indexable(pgd_t *, __va(read_cr3_pa()),
-						     PTRS_PER_PGD * sizeof(pgd_t));
-	}
-#else
-	pgd_t *base = __va(read_cr3_pa());
-#endif
+	pgd_t *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(pgd_t *, __va(read_cr3_pa()),
+					     PTRS_PER_PGD * sizeof(pgd_t));
 	pgd_t *pgd = &base[pgd_index(addr)];
 	p4d_t *p4d = p4d_offset(pgd, addr);
 	pud_t *pud = pud_offset(p4d, addr);
@@ -885,17 +888,9 @@ bool __init is_early_ioremap_ptep(pte_t *ptep)
 	return ptep >= &bm_pte[0] && ptep < &bm_pte[PAGE_SIZE/sizeof(pte_t)];
 }
 
-void __init early_ioremap_init(void)
+__unsafe static void __init ioremap_setup_bm_pte(void)
 {
 	pmd_t *pmd;
-
-#ifdef CONFIG_X86_64
-	BUILD_BUG_ON((fix_to_virt(0) + PAGE_SIZE) & ((1 << PMD_SHIFT) - 1));
-#else
-	WARN_ON((fix_to_virt(0) + PAGE_SIZE) & ((1 << PMD_SHIFT) - 1));
-#endif
-
-	early_ioremap_setup();
 
 	pmd = early_ioremap_pmd(fix_to_virt(FIX_BTMAP_BEGIN));
 	memset(bm_pte, 0, sizeof(bm_pte));
@@ -924,24 +919,48 @@ void __init early_ioremap_init(void)
 	}
 }
 
-void __init __early_set_fixmap(enum fixed_addresses idx,
-			       phys_addr_t phys, pgprot_t flags)
+void __init early_ioremap_init(void)
 {
-	unsigned long addr = __fix_to_virt(idx);
-	pte_t *pte;
+#ifdef CONFIG_X86_64
+	BUILD_BUG_ON((fix_to_virt(0) + PAGE_SIZE) & ((1 << PMD_SHIFT) - 1));
+#else
+	WARN_ON((fix_to_virt(0) + PAGE_SIZE) & ((1 << PMD_SHIFT) - 1));
+#endif
 
-	if (idx >= __end_of_fixed_addresses) {
-		BUG();
-		return;
-	}
-	pte = early_ioremap_pte(addr);
+	early_ioremap_setup();
+	ioremap_setup_bm_pte();
+}
 
-	/* Sanitize 'prot' against any unsupported bits: */
-	pgprot_val(flags) &= __supported_pte_mask;
+__unsafe static __always_inline void ioremap_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline void __early_set_fixmap_pte(unsigned long addr,
+						   phys_addr_t phys,
+						   pgprot_t flags)
+{
+	pte_t *pte = early_ioremap_pte(addr);
 
 	if (pgprot_val(flags))
 		set_pte(pte, pfn_pte(phys >> PAGE_SHIFT, flags));
 	else
 		pte_clear(&init_mm, addr, pte);
+}
+
+void __init __early_set_fixmap(enum fixed_addresses idx,
+			       phys_addr_t phys, pgprot_t flags)
+{
+	unsigned long addr = __fix_to_virt(idx);
+
+	if (idx >= __end_of_fixed_addresses) {
+		ioremap_bug();
+		return;
+	}
+
+	/* Sanitize 'prot' against any unsupported bits: */
+	pgprot_val(flags) &= __supported_pte_mask;
+
+	__early_set_fixmap_pte(addr, phys, flags);
 	flush_tlb_one_kernel(addr);
 }

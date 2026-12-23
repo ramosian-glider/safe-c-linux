@@ -29,6 +29,13 @@ __safec_linkmode_cptr(const unsigned long *p)
 			sizeof(unsigned long));
 	}
 }
+
+__unsafe static __always_inline const int *__bidi_indexable
+__safec_linkmode_int_arr(const int *p, int array_size)
+{
+	return __unsafe_forge_bidi_indexable(
+		const int *, p, (size_t)array_size * sizeof(*p));
+}
 #endif
 
 static inline void linkmode_zero(unsigned long *dst)
@@ -118,15 +125,11 @@ static inline void linkmode_set_bit_array(const int *array, int array_size,
 	if (array_size <= 0)
 		return;
 	{
-		const int *__bidi_indexable arr;
+		const int *__bidi_indexable arr =
+			__safec_linkmode_int_arr(array, array_size);
 		unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) bm =
 			__safec_linkmode_ptr(addr);
 
-		__unsafe {
-			arr = __unsafe_forge_bidi_indexable(
-				const int *, array,
-				(size_t)array_size * sizeof(*arr));
-		}
 		for (i = 0; i < array_size; i++)
 			linkmode_set_bit(arr[i], bm);
 	}

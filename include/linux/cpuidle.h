@@ -113,6 +113,11 @@ struct cpuidle_device {
 #endif
 };
 
+__unsafe static __always_inline unsigned long __cpuidle_ret_ip(void)
+{
+	return _RET_IP_;
+}
+
 static __always_inline void ct_cpuidle_enter(void)
 {
 	lockdep_assert_irqs_disabled();
@@ -129,7 +134,7 @@ static __always_inline void ct_cpuidle_enter(void)
 	lockdep_hardirqs_on_prepare();
 	instrumentation_end();
 	ct_idle_enter();
-	lockdep_hardirqs_on(_RET_IP_);
+	lockdep_hardirqs_on(__cpuidle_ret_ip());
 }
 
 static __always_inline void ct_cpuidle_exit(void)
@@ -137,7 +142,7 @@ static __always_inline void ct_cpuidle_exit(void)
 	/*
 	 * Carefully undo the above.
 	 */
-	lockdep_hardirqs_off(_RET_IP_);
+	lockdep_hardirqs_off(__cpuidle_ret_ip());
 	ct_idle_exit();
 	instrumentation_begin();
 }

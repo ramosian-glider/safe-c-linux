@@ -86,13 +86,13 @@ static DEFINE_STATIC_KEY_FALSE(sched_clock_running);
  * will become stable, such that there's only a single 1 -> 0 transition.
  */
 static DEFINE_STATIC_KEY_FALSE(__sched_clock_stable);
-static int __sched_clock_stable_early = 1;
+static _Atomic int __sched_clock_stable_early = 1;
 
 /*
  * We want: ktime_get_ns() + __gtod_offset == sched_clock() + __sched_clock_offset
  */
 __read_mostly u64 __sched_clock_offset;
-static __read_mostly u64 __gtod_offset;
+static _Atomic u64 __read_mostly __gtod_offset;
 
 struct sched_clock_data {
 	u64			tick_raw;
@@ -102,14 +102,33 @@ struct sched_clock_data {
 
 static DEFINE_PER_CPU_SHARED_ALIGNED(struct sched_clock_data, sched_clock_data);
 
-static __always_inline struct sched_clock_data *this_scd(void)
+__unsafe static __always_inline struct sched_clock_data *_Static this_scd(void)
 {
-	return this_cpu_ptr(&sched_clock_data);
+	return __unsafe_forge_single(struct sched_clock_data *_Static,
+				     this_cpu_ptr(&sched_clock_data));
 }
 
-notrace static inline struct sched_clock_data *cpu_sdc(int cpu)
+__unsafe static inline struct sched_clock_data *_Static cpu_sdc(int cpu)
 {
-	return &per_cpu(sched_clock_data, cpu);
+	return __unsafe_forge_single(struct sched_clock_data *_Static,
+				     &per_cpu(sched_clock_data, cpu));
+}
+
+__unsafe static __always_inline void
+safec_clone_scd_cpu(int cpu, const struct sched_clock_data *scd)
+{
+	per_cpu(sched_clock_data, cpu) = *scd;
+}
+
+static __always_inline void
+safec_scd_set_clock(struct sched_clock_data *scd, u64 clock)
+{
+	scd->clock = clock;
+}
+
+__unsafe static __always_inline void safec_preempt_enable_notrace(void)
+{
+	preempt_enable_notrace();
 }
 
 notrace int sched_clock_stable(void)
@@ -167,12 +186,12 @@ notrace static void __sched_clock_work(struct work_struct *work)
 	preempt_disable();
 	scd = this_scd();
 	__scd_stamp(scd);
-	scd->clock = scd->tick_gtod + __gtod_offset;
-	preempt_enable();
+	safec_scd_set_clock(scd, scd->tick_gtod + __gtod_offset);
+	safec_preempt_enable();
 
 	/* clone to all CPUs */
 	for_each_possible_cpu(cpu)
-		per_cpu(sched_clock_data, cpu) = *scd;
+		safec_clone_scd_cpu(cpu, scd);
 
 	printk(KERN_WARNING "TSC found unstable after boot, most likely due to broken BIOS. Use 'tsc=unstable'.\n");
 	printk(KERN_INFO "sched_clock: Marking unstable (%lld, %lld)<-(%lld, %lld)\n",
@@ -183,7 +202,7 @@ notrace static void __sched_clock_work(struct work_struct *work)
 	static_branch_disable(&__sched_clock_stable);
 }
 
-static DECLARE_WORK(sched_clock_work, __sched_clock_work);
+__unsafe static DECLARE_WORK(sched_clock_work, __sched_clock_work);
 
 notrace static void __clear_sched_clock_stable(void)
 {
@@ -325,7 +344,7 @@ u64 local_clock(void)
 	u64 now;
 	preempt_disable_notrace();
 	now = local_clock_noinstr();
-	preempt_enable_notrace();
+	safec_preempt_enable_notrace();
 	return now;
 }
 EXPORT_SYMBOL_GPL(local_clock);
@@ -415,7 +434,7 @@ notrace u64 sched_clock_cpu(int cpu)
 		clock = sched_clock_remote(scd);
 	else
 		clock = sched_clock_local(scd);
-	preempt_enable_notrace();
+	safec_preempt_enable_notrace();
 
 	return clock;
 }

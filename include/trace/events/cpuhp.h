@@ -14,7 +14,7 @@ TRACE_EVENT(cpuhp_enter,
 	TP_PROTO(unsigned int cpu,
 		 int target,
 		 int idx,
-		 int (*fun)(unsigned int)),
+		 const void *fun),
 
 	TP_ARGS(cpu, target, idx, fun),
 
@@ -22,7 +22,7 @@ TRACE_EVENT(cpuhp_enter,
 		__field( unsigned int,	cpu		)
 		__field( int,		target		)
 		__field( int,		idx		)
-		__field( void *,	fun		)
+		__field( const void *,	fun		)
 	),
 
 	TP_fast_assign(
@@ -41,7 +41,7 @@ TRACE_EVENT(cpuhp_multi_enter,
 	TP_PROTO(unsigned int cpu,
 		 int target,
 		 int idx,
-		 int (*fun)(unsigned int, struct hlist_node *),
+		 const void *fun,
 		 struct hlist_node *node),
 
 	TP_ARGS(cpu, target, idx, fun, node),
@@ -50,7 +50,7 @@ TRACE_EVENT(cpuhp_multi_enter,
 		__field( unsigned int,	cpu		)
 		__field( int,		target		)
 		__field( int,		idx		)
-		__field( void *,	fun		)
+		__field( const void *,	fun		)
 	),
 
 	TP_fast_assign(
@@ -63,6 +63,30 @@ TRACE_EVENT(cpuhp_multi_enter,
 	TP_printk("cpu: %04u target: %3d step: %3d (%ps)",
 		  __entry->cpu, __entry->target, __entry->idx, __entry->fun)
 );
+
+#ifndef _TRACE_CPUHP_H_SAFEC_WRAPPERS
+#define _TRACE_CPUHP_H_SAFEC_WRAPPERS
+__unsafe static inline void
+__safec_trace_cpuhp_enter(unsigned int cpu, int target, int idx,
+			  int (*fun)(unsigned int))
+{
+	trace_cpuhp_enter(cpu, target, idx,
+			  __unsafe_forge_single(const void *, fun));
+}
+#define trace_cpuhp_enter(cpu, target, idx, fun) \
+	__safec_trace_cpuhp_enter(cpu, target, idx, fun)
+
+__unsafe static inline void
+__safec_trace_cpuhp_multi_enter(unsigned int cpu, int target, int idx,
+				int (*fun)(unsigned int, struct hlist_node *),
+				struct hlist_node *node)
+{
+	trace_cpuhp_multi_enter(cpu, target, idx,
+				__unsafe_forge_single(const void *, fun), node);
+}
+#define trace_cpuhp_multi_enter(cpu, target, idx, fun, node) \
+	__safec_trace_cpuhp_multi_enter(cpu, target, idx, fun, node)
+#endif
 
 TRACE_EVENT(cpuhp_exit,
 

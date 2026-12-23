@@ -71,12 +71,12 @@ struct module;
  *
  */
 struct clk_rate_request {
-	struct clk_core *core;
+	struct clk_core *_Unchecked core;
 	unsigned long rate;
 	unsigned long min_rate;
 	unsigned long max_rate;
 	unsigned long best_parent_rate;
-	struct clk_hw *best_parent_hw;
+	struct clk_hw *_Unchecked best_parent_hw;
 };
 
 void clk_hw_init_rate_request(const struct clk_hw *hw,
@@ -313,36 +313,13 @@ struct clk_ops {
  * @index: parent index local to provider registering clk (if @fw_name absent)
  */
 struct clk_parent_data {
-	const struct clk_hw	*hw;
-	const char		*fw_name;
-	const char		*name;
+	const struct clk_hw	*_Unchecked hw;
+	const char		*_Unchecked fw_name;
+	const char		*_Unchecked name;
 	int			index;
 };
 
-/**
- * struct clk_init_data - holds init data that's common to all clocks and is
- * shared between the clock provider and the common clock framework.
- *
- * @name: clock name
- * @ops: operations this clock supports
- * @parent_names: array of string names for all possible parents
- * @parent_data: array of parent data for all possible parents (when some
- *               parents are external to the clk controller)
- * @parent_hws: array of pointers to all possible parents (when all parents
- *              are internal to the clk controller)
- * @num_parents: number of possible parents
- * @flags: framework-level hints and quirks
- */
-struct clk_init_data {
-	const char		*name;
-	const struct clk_ops	*ops;
-	/* Only one of the following three should be assigned */
-	const char		* const *parent_names;
-	const struct clk_parent_data	*parent_data;
-	const struct clk_hw		**parent_hws;
-	u8			num_parents;
-	unsigned long		flags;
-};
+struct clk_init_data;
 
 /**
  * struct clk_hw - handle for traversing from a struct clk to its corresponding
@@ -362,9 +339,9 @@ struct clk_init_data {
  * a clk_register() variant is called on this clk_hw pointer.
  */
 struct clk_hw {
-	struct clk_core *core;
-	struct clk *clk;
-	const struct clk_init_data *init;
+	struct clk_core *_Unchecked core;
+	struct clk *_Unchecked clk;
+	const struct clk_init_data *_Unchecked init;
 };
 
 /*
@@ -563,10 +540,10 @@ void of_fixed_clk_setup(struct device_node *np);
  */
 struct clk_gate {
 	struct clk_hw hw;
-	void __iomem	*reg;
+	void __iomem	*_Unchecked reg;
 	u8		bit_idx;
 	u8		flags;
-	spinlock_t	*lock;
+	spinlock_t	*_Unchecked lock;
 };
 
 #define to_clk_gate(_hw) container_of(_hw, struct clk_gate, hw)
@@ -750,12 +727,12 @@ struct clk_div_table {
  */
 struct clk_divider {
 	struct clk_hw	hw;
-	void __iomem	*reg;
+	void __iomem	*_Unchecked reg;
 	u8		shift;
 	u8		width;
 	u16		flags;
-	const struct clk_div_table	*table;
-	spinlock_t	*lock;
+	const struct clk_div_table	*_Unchecked table;
+	spinlock_t	*_Unchecked lock;
 };
 
 #define clk_div_mask(width)	GENMASK((width) - 1, 0)
@@ -1053,12 +1030,12 @@ void clk_hw_unregister_divider(struct clk_hw *hw);
  */
 struct clk_mux {
 	struct clk_hw	hw;
-	void __iomem	*reg;
-	const u32	*table;
+	void __iomem	*_Unchecked reg;
+	const u32	*_Unchecked table;
 	u32		mask;
 	u8		shift;
 	u8		flags;
-	spinlock_t	*lock;
+	spinlock_t	*_Unchecked lock;
 };
 
 #define to_clk_mux(_hw) container_of(_hw, struct clk_mux, hw)
@@ -1072,25 +1049,6 @@ struct clk_mux {
 
 extern const struct clk_ops clk_mux_ops;
 extern const struct clk_ops clk_mux_ro_ops;
-
-struct clk_hw *__clk_hw_register_mux(struct device *dev, struct device_node *np,
-		const char *name, u8 num_parents,
-		const char * const *parent_names,
-		const struct clk_hw **parent_hws,
-		const struct clk_parent_data *parent_data,
-		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
-		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
-struct clk_hw *__devm_clk_hw_register_mux(struct device *dev, struct device_node *np,
-		const char *name, u8 num_parents,
-		const char * const *parent_names,
-		const struct clk_hw **parent_hws,
-		const struct clk_parent_data *parent_data,
-		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
-		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
-struct clk *clk_register_mux_table(struct device *dev, const char *name,
-		const char * const *parent_names, u8 num_parents,
-		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
-		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
 
 #define clk_register_mux(dev, name, parent_names, num_parents, flags, reg,    \
 			 shift, width, clk_mux_flags, lock)		      \
@@ -1298,7 +1256,7 @@ struct clk_hw *devm_clk_hw_register_fixed_factor_index(struct device *dev,
  */
 struct clk_fractional_divider {
 	struct clk_hw	hw;
-	void __iomem	*reg;
+	void __iomem	*_Unchecked reg;
 	u8		mshift;
 	u8		mwidth;
 	u8		nshift;
@@ -1307,7 +1265,7 @@ struct clk_fractional_divider {
 	void		(*approximation)(struct clk_hw *hw,
 				unsigned long rate, unsigned long *parent_rate,
 				unsigned long *m, unsigned long *n);
-	spinlock_t	*lock;
+	spinlock_t	*_Unchecked lock;
 };
 
 #define to_clk_fd(_hw) container_of(_hw, struct clk_fractional_divider, hw)
@@ -1352,11 +1310,11 @@ void clk_hw_unregister_fractional_divider(struct clk_hw *hw);
  */
 struct clk_multiplier {
 	struct clk_hw	hw;
-	void __iomem	*reg;
+	void __iomem	*_Unchecked reg;
 	u8		shift;
 	u8		width;
 	u8		flags;
-	spinlock_t	*lock;
+	spinlock_t	*_Unchecked lock;
 };
 
 #define to_clk_multiplier(_hw) container_of(_hw, struct clk_multiplier, hw)
@@ -1382,23 +1340,17 @@ struct clk_composite {
 	struct clk_hw	hw;
 	struct clk_ops	ops;
 
-	struct clk_hw	*mux_hw;
-	struct clk_hw	*rate_hw;
-	struct clk_hw	*gate_hw;
+	struct clk_hw	*_Unchecked mux_hw;
+	struct clk_hw	*_Unchecked rate_hw;
+	struct clk_hw	*_Unchecked gate_hw;
 
-	const struct clk_ops	*mux_ops;
-	const struct clk_ops	*rate_ops;
-	const struct clk_ops	*gate_ops;
+	const struct clk_ops	*_Unchecked mux_ops;
+	const struct clk_ops	*_Unchecked rate_ops;
+	const struct clk_ops	*_Unchecked gate_ops;
 };
 
 #define to_clk_composite(_hw) container_of(_hw, struct clk_composite, hw)
 
-struct clk *clk_register_composite(struct device *dev, const char *name,
-		const char * const *parent_names, int num_parents,
-		struct clk_hw *mux_hw, const struct clk_ops *mux_ops,
-		struct clk_hw *rate_hw, const struct clk_ops *rate_ops,
-		struct clk_hw *gate_hw, const struct clk_ops *gate_ops,
-		unsigned long flags);
 struct clk *clk_register_composite_pdata(struct device *dev, const char *name,
 		const struct clk_parent_data *parent_data, int num_parents,
 		struct clk_hw *mux_hw, const struct clk_ops *mux_ops,
@@ -1406,12 +1358,6 @@ struct clk *clk_register_composite_pdata(struct device *dev, const char *name,
 		struct clk_hw *gate_hw, const struct clk_ops *gate_ops,
 		unsigned long flags);
 void clk_unregister_composite(struct clk *clk);
-struct clk_hw *clk_hw_register_composite(struct device *dev, const char *name,
-		const char * const *parent_names, int num_parents,
-		struct clk_hw *mux_hw, const struct clk_ops *mux_ops,
-		struct clk_hw *rate_hw, const struct clk_ops *rate_ops,
-		struct clk_hw *gate_hw, const struct clk_ops *gate_ops,
-		unsigned long flags);
 struct clk_hw *clk_hw_register_composite_pdata(struct device *dev,
 		const char *name,
 		const struct clk_parent_data *parent_data, int num_parents,
@@ -1532,8 +1478,10 @@ int clk_hw_set_spread_spectrum(struct clk_hw *hw,
 
 static inline void __clk_hw_set_clk(struct clk_hw *dst, struct clk_hw *src)
 {
-	dst->clk = src->clk;
-	dst->core = src->core;
+	__unsafe {
+		dst->clk = src->clk;
+		dst->core = src->core;
+	}
 }
 
 /*
@@ -1541,14 +1489,9 @@ static inline void __clk_hw_set_clk(struct clk_hw *dst, struct clk_hw *src)
  */
 unsigned long clk_hw_round_rate(struct clk_hw *hw, unsigned long rate);
 
-struct clk_onecell_data {
-	struct clk **clks;
-	unsigned int clk_num;
-};
-
 struct clk_hw_onecell_data {
 	unsigned int num;
-	struct clk_hw *hws[] __counted_by(num);
+	struct clk_hw *_Unchecked hws[] __counted_by(num);
 };
 
 #define CLK_OF_DECLARE(name, compat, fn) \
@@ -1720,8 +1663,6 @@ struct clk_hw *of_clk_hw_simple_get(struct of_phandle_args *clkspec,
 struct clk *of_clk_src_onecell_get(struct of_phandle_args *clkspec, void *data);
 struct clk_hw *of_clk_hw_onecell_get(struct of_phandle_args *clkspec,
 				     void *data);
-int of_clk_parent_fill(struct device_node *np, const char **parents,
-		       unsigned int size);
 int of_clk_detect_critical(struct device_node *np, int index,
 			    unsigned long *flags);
 
@@ -1770,11 +1711,6 @@ of_clk_hw_onecell_get(struct of_phandle_args *clkspec, void *data)
 {
 	__unsafe { return ERR_PTR(-ENOENT); }
 }
-static inline int of_clk_parent_fill(struct device_node *np,
-				     const char **parents, unsigned int size)
-{
-	return 0;
-}
 static inline int of_clk_detect_critical(struct device_node *np, int index,
 					  unsigned long *flags)
 {
@@ -1783,5 +1719,82 @@ static inline int of_clk_detect_critical(struct device_node *np, int index,
 #endif /* CONFIG_OF */
 
 void clk_gate_restore_context(struct clk_hw *hw);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/**
+ * struct clk_init_data - holds init data that's common to all clocks and is
+ * shared between the clock provider and the common clock framework.
+ *
+ * @name: clock name
+ * @ops: operations this clock supports
+ * @parent_names: array of string names for all possible parents
+ * @parent_data: array of parent data for all possible parents (when some
+ *               parents are external to the clk controller)
+ * @parent_hws: array of pointers to all possible parents (when all parents
+ *              are internal to the clk controller)
+ * @num_parents: number of possible parents
+ * @flags: framework-level hints and quirks
+ */
+struct clk_init_data {
+	const char		*name;
+	const struct clk_ops	*ops;
+	/* Only one of the following three should be assigned */
+	const char		* const *parent_names;
+	const struct clk_parent_data	*parent_data;
+	const struct clk_hw		**parent_hws;
+	u8			num_parents;
+	unsigned long		flags;
+};
+
+struct clk_onecell_data {
+	struct clk **clks;
+	unsigned int clk_num;
+};
+
+struct clk_hw *__clk_hw_register_mux(struct device *dev, struct device_node *np,
+		const char *name, u8 num_parents,
+		const char * const *parent_names,
+		const struct clk_hw **parent_hws,
+		const struct clk_parent_data *parent_data,
+		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
+		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
+struct clk_hw *__devm_clk_hw_register_mux(struct device *dev, struct device_node *np,
+		const char *name, u8 num_parents,
+		const char * const *parent_names,
+		const struct clk_hw **parent_hws,
+		const struct clk_parent_data *parent_data,
+		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
+		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
+struct clk *clk_register_mux_table(struct device *dev, const char *name,
+		const char * const *parent_names, u8 num_parents,
+		unsigned long flags, void __iomem *reg, u8 shift, u32 mask,
+		u8 clk_mux_flags, const u32 *table, spinlock_t *lock);
+
+struct clk *clk_register_composite(struct device *dev, const char *name,
+		const char * const *parent_names, int num_parents,
+		struct clk_hw *mux_hw, const struct clk_ops *mux_ops,
+		struct clk_hw *rate_hw, const struct clk_ops *rate_ops,
+		struct clk_hw *gate_hw, const struct clk_ops *gate_ops,
+		unsigned long flags);
+struct clk_hw *clk_hw_register_composite(struct device *dev, const char *name,
+		const char * const *parent_names, int num_parents,
+		struct clk_hw *mux_hw, const struct clk_ops *mux_ops,
+		struct clk_hw *rate_hw, const struct clk_ops *rate_ops,
+		struct clk_hw *gate_hw, const struct clk_ops *gate_ops,
+		unsigned long flags);
+
+#ifdef CONFIG_OF
+int of_clk_parent_fill(struct device_node *np, const char **parents,
+		       unsigned int size);
+#else
+static inline int of_clk_parent_fill(struct device_node *np,
+				     const char **parents, unsigned int size)
+{
+	return 0;
+}
+#endif
 
 #endif /* CLK_PROVIDER_H */

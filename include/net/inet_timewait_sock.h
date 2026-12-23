@@ -80,8 +80,8 @@ struct inet_timewait_sock {
 	 */
 	u32			tw_entry_stamp;
 	struct timer_list	tw_timer;
-	struct inet_bind_bucket	*tw_tb;
-	struct inet_bind2_bucket	*tw_tb2;
+	struct inet_bind_bucket	*_Unchecked tw_tb;
+	struct inet_bind2_bucket	*_Unchecked tw_tb2;
 #if IS_ENABLED(CONFIG_INET_PSP)
 	struct psp_assoc __rcu	  *psp_assoc;
 #endif
@@ -93,11 +93,9 @@ struct inet_timewait_sock {
 };
 #define tw_tclass tw_tos
 
-static inline struct inet_timewait_sock *inet_twsk(const struct sock *sk)
+__unsafe static inline struct inet_timewait_sock *inet_twsk(const struct sock *sk)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct inet_timewait_sock *, sk);
-	}
+	return __unsafe_forge_single(struct inet_timewait_sock *, sk);
 }
 
 void inet_twsk_free(struct inet_timewait_sock *tw);
@@ -127,13 +125,13 @@ void inet_twsk_deschedule_put(struct inet_timewait_sock *tw);
 
 void inet_twsk_purge(struct inet_hashinfo *hashinfo);
 
-static inline
+__unsafe static inline
 struct net *twsk_net(const struct inet_timewait_sock *twsk)
 {
 	return read_pnet(&twsk->tw_net);
 }
 
-static inline
+__unsafe static inline
 void twsk_net_set(struct inet_timewait_sock *twsk, struct net *net)
 {
 	write_pnet(&twsk->tw_net, net);

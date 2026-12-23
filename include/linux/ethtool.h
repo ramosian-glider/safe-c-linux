@@ -202,33 +202,27 @@ struct ethtool_rxfh_context {
 };
 
 #ifdef __SAFE_C__
-static inline void *__bidi_indexable ethtool_rxfh_context_priv(struct ethtool_rxfh_context *ctx)
+__unsafe static inline void *__bidi_indexable ethtool_rxfh_context_priv(struct ethtool_rxfh_context *ctx)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *,
-			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data),
-			ctx->priv_size);
-	}
+	return __unsafe_forge_bidi_indexable(void *,
+		(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data),
+		ctx->priv_size);
 }
 
-static inline u32 *__bidi_indexable ethtool_rxfh_context_indir(struct ethtool_rxfh_context *ctx)
+__unsafe static inline u32 *__bidi_indexable ethtool_rxfh_context_indir(struct ethtool_rxfh_context *ctx)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(u32 *,
-			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
-			ALIGN(ctx->priv_size, sizeof(u32)),
-			(size_t)ctx->indir_size * sizeof(u32));
-	}
+	return __unsafe_forge_bidi_indexable(u32 *,
+		(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
+		ALIGN(ctx->priv_size, sizeof(u32)),
+		(size_t)ctx->indir_size * sizeof(u32));
 }
 
-static inline u8 *__bidi_indexable ethtool_rxfh_context_key(struct ethtool_rxfh_context *ctx)
+__unsafe static inline u8 *__bidi_indexable ethtool_rxfh_context_key(struct ethtool_rxfh_context *ctx)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(u8 *,
-			(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
-			ctx->key_off,
-			ctx->key_size);
-	}
+	return __unsafe_forge_bidi_indexable(u8 *,
+		(unsigned long)ctx + offsetof(struct ethtool_rxfh_context, data) +
+		ctx->key_off,
+		ctx->key_size);
 }
 #else
 static inline void *ethtool_rxfh_context_priv(struct ethtool_rxfh_context *ctx)
@@ -466,12 +460,12 @@ bool ethtool_convert_link_mode_to_legacy_u32(u32 *legacy_u32,
 
 #define ETHTOOL_STAT_NOT_SET	(~0ULL)
 
-static inline void ethtool_stats_init(u64 *stats, unsigned int n)
+__unsafe static inline void ethtool_stats_init(u64 *stats, unsigned int n)
 {
 #ifdef __SAFE_C__
 	u64 *__bidi_indexable p;
 
-	__unsafe { p = __unsafe_forge_bidi_indexable(u64 *, stats, (size_t)n * sizeof(*stats)); }
+	p = __unsafe_forge_bidi_indexable(u64 *, stats, (size_t)n * sizeof(*stats));
 	while (n--)
 		p[n] = ETHTOOL_STAT_NOT_SET;
 #else
@@ -604,7 +598,7 @@ struct ethtool_fec_hist {
 		u64 sum;
 		u64 per_lane[ETHTOOL_MAX_LANES];
 	} values[ETHTOOL_FEC_HIST_MAX];
-	const struct ethtool_fec_hist_range *ranges;
+	const struct ethtool_fec_hist_range *_Unchecked ranges;
 	struct ethtool_fec_hist_range ranges_buf[ETHTOOL_FEC_HIST_MAX];
 };
 /**
@@ -731,7 +725,7 @@ struct ethtool_module_eeprom {
 	u8	page;
 	u8	bank;
 	u8	i2c_address;
-	u8	*data;
+	u8	*_Unchecked data;
 };
 
 /**
@@ -884,8 +878,8 @@ struct ethtool_mmsv_ops {
  * @tx_enabled: indicates if transmission is enabled
  */
 struct ethtool_mmsv {
-	const struct ethtool_mmsv_ops *ops;
-	struct net_device *dev;
+	const struct ethtool_mmsv_ops *_Unchecked ops;
+	struct net_device *_Unchecked dev;
 	spinlock_t lock;
 	enum ethtool_mm_verify_status status;
 	struct timer_list verify_timer;
@@ -931,9 +925,9 @@ void ethtool_mmsv_init(struct ethtool_mmsv *mmsv, struct net_device *dev,
 struct ethtool_rxfh_param {
 	u8	hfunc;
 	u32	indir_size;
-	u32	*indir;
+	u32	*_Unchecked indir;
 	u32	key_size;
-	u8	*key;
+	u8	*_Unchecked key;
 	u32	rss_context;
 	u8	rss_delete;
 	u8	input_xfrm;
@@ -1250,6 +1244,196 @@ struct kernel_ethtool_ts_info {
  * See &struct net_device and &struct net_device_ops for documentation
  * of the generic netdev features interface.
  */
+/* struct ethtool_ops moved below under safe_c legacy mode. */
+struct ethtool_ops;
+
+int ethtool_check_ops(const struct ethtool_ops *ops);
+
+struct ethtool_rx_flow_rule {
+	struct flow_rule	*_Unchecked rule;
+	unsigned long		priv[];
+};
+
+struct ethtool_rx_flow_spec_input {
+	const struct ethtool_rx_flow_spec	*_Unchecked fs;
+	u32					rss_ctx;
+};
+
+struct ethtool_rx_flow_rule *
+ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input);
+void ethtool_rx_flow_rule_destroy(struct ethtool_rx_flow_rule *rule);
+
+bool ethtool_virtdev_validate_cmd(const struct ethtool_link_ksettings *cmd);
+int ethtool_virtdev_set_link_ksettings(struct net_device *dev,
+				       const struct ethtool_link_ksettings *cmd,
+				       u32 *dev_speed, u8 *dev_duplex);
+
+/**
+ * struct ethtool_netdev_state - per-netdevice state for ethtool features
+ * @rss_ctx:		XArray of custom RSS contexts
+ * @rss_lock:		Protects entries in @rss_ctx.  May be taken from
+ *			within RTNL.
+ * @rss_indir_user_size: Number of user provided entries for the default
+ *			 (context 0) indirection table.
+ * @phys_id_busy:	Loop blinking the device LED is running.
+ * @wol_enabled:	Wake-on-LAN is enabled
+ * @module_fw_flash_in_progress: Module firmware flashing is in progress.
+ */
+struct ethtool_netdev_state {
+	struct xarray		rss_ctx;
+	struct mutex		rss_lock;
+	u32			rss_indir_user_size;
+	unsigned		phys_id_busy:1;
+	unsigned		wol_enabled:1;
+	unsigned		module_fw_flash_in_progress:1;
+};
+
+struct phy_device;
+struct phy_tdr_config;
+struct phy_plca_cfg;
+struct phy_plca_status;
+
+/**
+ * struct ethtool_phy_ops - Optional PHY device options
+ * @get_sset_count: Get number of strings that @get_strings will write.
+ * @get_strings: Return a set of strings that describe the requested objects
+ * @get_stats: Return extended statistics about the PHY device.
+ * @get_plca_cfg: Return PLCA configuration.
+ * @set_plca_cfg: Set PLCA configuration.
+ * @get_plca_status: Get PLCA configuration.
+ * @start_cable_test: Start a cable test
+ * @start_cable_test_tdr: Start a Time Domain Reflectometry cable test
+ *
+ * All operations are optional (i.e. the function pointer may be set to %NULL)
+ * and callers must take this into account. Callers must hold the RTNL lock.
+ */
+struct ethtool_phy_ops {
+	int (*get_sset_count)(struct phy_device *dev);
+	int (*get_strings)(struct phy_device *dev, u8 *data);
+	int (*get_stats)(struct phy_device *dev,
+			 struct ethtool_stats *stats, u64 *data);
+	int (*get_plca_cfg)(struct phy_device *dev,
+			    struct phy_plca_cfg *plca_cfg);
+	int (*set_plca_cfg)(struct phy_device *dev,
+			    const struct phy_plca_cfg *plca_cfg,
+			    struct netlink_ext_ack *extack);
+	int (*get_plca_status)(struct phy_device *dev,
+			       struct phy_plca_status *plca_st);
+	int (*start_cable_test)(struct phy_device *phydev,
+				struct netlink_ext_ack *extack);
+	int (*start_cable_test_tdr)(struct phy_device *phydev,
+				    struct netlink_ext_ack *extack,
+				    const struct phy_tdr_config *config);
+};
+
+/**
+ * ethtool_set_ethtool_phy_ops - Set the ethtool_phy_ops singleton
+ * @ops: Ethtool PHY operations to set
+ */
+void ethtool_set_ethtool_phy_ops(const struct ethtool_phy_ops *ops);
+
+/**
+ * ethtool_params_from_link_mode - Derive link parameters from a given link mode
+ * @link_ksettings: Link parameters to be derived from the link mode
+ * @link_mode: Link mode
+ */
+void
+ethtool_params_from_link_mode(struct ethtool_link_ksettings *link_ksettings,
+			      enum ethtool_link_mode_bit_indices link_mode);
+
+/* ethtool_get_phc_vclocks moved below under safe_c legacy mode. */
+
+/* Some generic methods drivers may use in their ethtool_ops */
+u32 ethtool_op_get_link(struct net_device *dev);
+int ethtool_op_get_ts_info(struct net_device *dev,
+			   struct kernel_ethtool_ts_info *eti);
+
+/**
+ * ethtool_mm_frag_size_add_to_min - Translate (standard) additional fragment
+ *	size expressed as multiplier into (absolute) minimum fragment size
+ *	value expressed in octets
+ * @val_add: Value of addFragSize multiplier
+ */
+static inline u32 ethtool_mm_frag_size_add_to_min(u32 val_add)
+{
+	return (ETH_ZLEN + ETH_FCS_LEN) * (1 + val_add) - ETH_FCS_LEN;
+}
+
+/**
+ * ethtool_mm_frag_size_min_to_add - Translate (absolute) minimum fragment size
+ *	expressed in octets into (standard) additional fragment size expressed
+ *	as multiplier
+ * @val_min: Value of addFragSize variable in octets
+ * @val_add: Pointer where the standard addFragSize value is to be returned
+ * @extack: Netlink extended ack
+ *
+ * Translate a value in octets to one of 0, 1, 2, 3 according to the reverse
+ * application of the 802.3 formula 64 * (1 + addFragSize) - 4. To be called
+ * by drivers which do not support programming the minimum fragment size to a
+ * continuous range. Returns error on other fragment length values.
+ */
+static inline int ethtool_mm_frag_size_min_to_add(u32 val_min, u32 *val_add,
+						  struct netlink_ext_ack *extack)
+{
+	u32 add_frag_size;
+
+	for (add_frag_size = 0; add_frag_size < 4; add_frag_size++) {
+		if (ethtool_mm_frag_size_add_to_min(add_frag_size) == val_min) {
+			*val_add = add_frag_size;
+			return 0;
+		}
+	}
+
+	NL_SET_ERR_MSG_MOD(extack,
+			   "minFragSize required to be one of 60, 124, 188 or 252");
+	return -EINVAL;
+}
+
+/**
+ * ethtool_get_ts_info_by_layer - Obtains time stamping capabilities from the MAC or PHY layer.
+ * @dev: pointer to net_device structure
+ * @info: buffer to hold the result
+ * Returns: zero on success, non-zero otherwise.
+ */
+int ethtool_get_ts_info_by_layer(struct net_device *dev,
+				 struct kernel_ethtool_ts_info *info);
+
+/* ethtool_sprintf and ethtool_puts moved below under safe_c legacy mode. */
+
+/**
+ * ethtool_cpy - Write possibly-not-NUL-terminated string to ethtool string data
+ * @data: Pointer to a pointer to the start of string to write into
+ * @str: NUL-byte padded char array of size ETH_GSTRING_LEN to copy from
+ */
+#define ethtool_cpy(data, str)	do {				\
+	BUILD_BUG_ON(sizeof(str) != ETH_GSTRING_LEN);		\
+	memcpy(*(data), str, ETH_GSTRING_LEN);			\
+	*(data) += ETH_GSTRING_LEN;				\
+} while (0)
+
+/* Link mode to forced speed capabilities maps */
+struct ethtool_forced_speed_map {
+	u32		speed;
+	__ETHTOOL_DECLARE_LINK_MODE_MASK(caps);
+
+	const u32	*_Unchecked cap_arr;
+	u32		arr_size;
+};
+
+#define ETHTOOL_FORCED_SPEED_MAP(prefix, value)				\
+{									\
+	.speed		= SPEED_##value,				\
+	.cap_arr	= prefix##_##value,				\
+	.arr_size	= ARRAY_SIZE(prefix##_##value),			\
+}
+
+void
+ethtool_forced_speed_maps_init(struct ethtool_forced_speed_map *maps, u32 size);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct ethtool_ops {
 	u32     supported_input_xfrm:8;
 	u32     cap_link_lanes_supported:1;
@@ -1409,215 +1593,7 @@ struct ethtool_ops {
 	void	(*get_mm_stats)(struct net_device *dev, struct ethtool_mm_stats *stats);
 };
 
-int ethtool_check_ops(const struct ethtool_ops *ops);
-
-struct ethtool_rx_flow_rule {
-	struct flow_rule	*rule;
-	unsigned long		priv[];
-};
-
-struct ethtool_rx_flow_spec_input {
-	const struct ethtool_rx_flow_spec	*fs;
-	u32					rss_ctx;
-};
-
-struct ethtool_rx_flow_rule *
-ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input);
-void ethtool_rx_flow_rule_destroy(struct ethtool_rx_flow_rule *rule);
-
-bool ethtool_virtdev_validate_cmd(const struct ethtool_link_ksettings *cmd);
-int ethtool_virtdev_set_link_ksettings(struct net_device *dev,
-				       const struct ethtool_link_ksettings *cmd,
-				       u32 *dev_speed, u8 *dev_duplex);
-
-/**
- * struct ethtool_netdev_state - per-netdevice state for ethtool features
- * @rss_ctx:		XArray of custom RSS contexts
- * @rss_lock:		Protects entries in @rss_ctx.  May be taken from
- *			within RTNL.
- * @rss_indir_user_size: Number of user provided entries for the default
- *			 (context 0) indirection table.
- * @phys_id_busy:	Loop blinking the device LED is running.
- * @wol_enabled:	Wake-on-LAN is enabled
- * @module_fw_flash_in_progress: Module firmware flashing is in progress.
- */
-struct ethtool_netdev_state {
-	struct xarray		rss_ctx;
-	struct mutex		rss_lock;
-	u32			rss_indir_user_size;
-	unsigned		phys_id_busy:1;
-	unsigned		wol_enabled:1;
-	unsigned		module_fw_flash_in_progress:1;
-};
-
-struct phy_device;
-struct phy_tdr_config;
-struct phy_plca_cfg;
-struct phy_plca_status;
-
-/**
- * struct ethtool_phy_ops - Optional PHY device options
- * @get_sset_count: Get number of strings that @get_strings will write.
- * @get_strings: Return a set of strings that describe the requested objects
- * @get_stats: Return extended statistics about the PHY device.
- * @get_plca_cfg: Return PLCA configuration.
- * @set_plca_cfg: Set PLCA configuration.
- * @get_plca_status: Get PLCA configuration.
- * @start_cable_test: Start a cable test
- * @start_cable_test_tdr: Start a Time Domain Reflectometry cable test
- *
- * All operations are optional (i.e. the function pointer may be set to %NULL)
- * and callers must take this into account. Callers must hold the RTNL lock.
- */
-struct ethtool_phy_ops {
-	int (*get_sset_count)(struct phy_device *dev);
-	int (*get_strings)(struct phy_device *dev, u8 *data);
-	int (*get_stats)(struct phy_device *dev,
-			 struct ethtool_stats *stats, u64 *data);
-	int (*get_plca_cfg)(struct phy_device *dev,
-			    struct phy_plca_cfg *plca_cfg);
-	int (*set_plca_cfg)(struct phy_device *dev,
-			    const struct phy_plca_cfg *plca_cfg,
-			    struct netlink_ext_ack *extack);
-	int (*get_plca_status)(struct phy_device *dev,
-			       struct phy_plca_status *plca_st);
-	int (*start_cable_test)(struct phy_device *phydev,
-				struct netlink_ext_ack *extack);
-	int (*start_cable_test_tdr)(struct phy_device *phydev,
-				    struct netlink_ext_ack *extack,
-				    const struct phy_tdr_config *config);
-};
-
-/**
- * ethtool_set_ethtool_phy_ops - Set the ethtool_phy_ops singleton
- * @ops: Ethtool PHY operations to set
- */
-void ethtool_set_ethtool_phy_ops(const struct ethtool_phy_ops *ops);
-
-/**
- * ethtool_params_from_link_mode - Derive link parameters from a given link mode
- * @link_ksettings: Link parameters to be derived from the link mode
- * @link_mode: Link mode
- */
-void
-ethtool_params_from_link_mode(struct ethtool_link_ksettings *link_ksettings,
-			      enum ethtool_link_mode_bit_indices link_mode);
-
-/**
- * ethtool_get_phc_vclocks - Derive phc vclocks information, and caller
- *                           is responsible to free memory of vclock_index
- * @dev: pointer to net_device structure
- * @vclock_index: pointer to pointer of vclock index
- *
- * Return: number of phc vclocks
- */
 int ethtool_get_phc_vclocks(struct net_device *dev, int **vclock_index);
-
-/* Some generic methods drivers may use in their ethtool_ops */
-u32 ethtool_op_get_link(struct net_device *dev);
-int ethtool_op_get_ts_info(struct net_device *dev,
-			   struct kernel_ethtool_ts_info *eti);
-
-/**
- * ethtool_mm_frag_size_add_to_min - Translate (standard) additional fragment
- *	size expressed as multiplier into (absolute) minimum fragment size
- *	value expressed in octets
- * @val_add: Value of addFragSize multiplier
- */
-static inline u32 ethtool_mm_frag_size_add_to_min(u32 val_add)
-{
-	return (ETH_ZLEN + ETH_FCS_LEN) * (1 + val_add) - ETH_FCS_LEN;
-}
-
-/**
- * ethtool_mm_frag_size_min_to_add - Translate (absolute) minimum fragment size
- *	expressed in octets into (standard) additional fragment size expressed
- *	as multiplier
- * @val_min: Value of addFragSize variable in octets
- * @val_add: Pointer where the standard addFragSize value is to be returned
- * @extack: Netlink extended ack
- *
- * Translate a value in octets to one of 0, 1, 2, 3 according to the reverse
- * application of the 802.3 formula 64 * (1 + addFragSize) - 4. To be called
- * by drivers which do not support programming the minimum fragment size to a
- * continuous range. Returns error on other fragment length values.
- */
-static inline int ethtool_mm_frag_size_min_to_add(u32 val_min, u32 *val_add,
-						  struct netlink_ext_ack *extack)
-{
-	u32 add_frag_size;
-
-	for (add_frag_size = 0; add_frag_size < 4; add_frag_size++) {
-		if (ethtool_mm_frag_size_add_to_min(add_frag_size) == val_min) {
-			*val_add = add_frag_size;
-			return 0;
-		}
-	}
-
-	NL_SET_ERR_MSG_MOD(extack,
-			   "minFragSize required to be one of 60, 124, 188 or 252");
-	return -EINVAL;
-}
-
-/**
- * ethtool_get_ts_info_by_layer - Obtains time stamping capabilities from the MAC or PHY layer.
- * @dev: pointer to net_device structure
- * @info: buffer to hold the result
- * Returns: zero on success, non-zero otherwise.
- */
-int ethtool_get_ts_info_by_layer(struct net_device *dev,
-				 struct kernel_ethtool_ts_info *info);
-
-/**
- * ethtool_sprintf - Write formatted string to ethtool string data
- * @data: Pointer to a pointer to the start of string to update
- * @fmt: Format of string to write
- *
- * Write formatted string to *data. Update *data to point at start of
- * next string.
- */
 extern __printf(2, 3) void ethtool_sprintf(u8 **data, const char *fmt, ...);
-
-/**
- * ethtool_puts - Write string to ethtool string data
- * @data: Pointer to a pointer to the start of string to update
- * @str: String to write
- *
- * Write string to *data without a trailing newline. Update *data
- * to point at start of next string.
- *
- * Prefer this function to ethtool_sprintf() when given only
- * two arguments or if @fmt is just "%s".
- */
 extern void ethtool_puts(u8 **data, const char *str);
-
-/**
- * ethtool_cpy - Write possibly-not-NUL-terminated string to ethtool string data
- * @data: Pointer to a pointer to the start of string to write into
- * @str: NUL-byte padded char array of size ETH_GSTRING_LEN to copy from
- */
-#define ethtool_cpy(data, str)	do {				\
-	BUILD_BUG_ON(sizeof(str) != ETH_GSTRING_LEN);		\
-	memcpy(*(data), str, ETH_GSTRING_LEN);			\
-	*(data) += ETH_GSTRING_LEN;				\
-} while (0)
-
-/* Link mode to forced speed capabilities maps */
-struct ethtool_forced_speed_map {
-	u32		speed;
-	__ETHTOOL_DECLARE_LINK_MODE_MASK(caps);
-
-	const u32	*cap_arr;
-	u32		arr_size;
-};
-
-#define ETHTOOL_FORCED_SPEED_MAP(prefix, value)				\
-{									\
-	.speed		= SPEED_##value,				\
-	.cap_arr	= prefix##_##value,				\
-	.arr_size	= ARRAY_SIZE(prefix##_##value),			\
-}
-
-void
-ethtool_forced_speed_maps_init(struct ethtool_forced_speed_map *maps, u32 size);
 #endif /* _LINUX_ETHTOOL_H */

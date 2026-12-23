@@ -64,6 +64,66 @@ __unsafe static __always_inline void * __must_check ERR_PTR(long error)
  * @ptr: An error pointer.
  * Return: The error code within @ptr.
  */
+#ifdef __SAFE_C__
+static __always_inline long __must_check __safec_ptr_err_ulong(unsigned long ptr)
+{
+	return (long)ptr;
+}
+
+static __always_inline bool __must_check __safec_is_err_ulong(unsigned long ptr)
+{
+	return IS_ERR_VALUE(ptr);
+}
+
+static __always_inline bool __must_check __safec_is_err_or_null_ulong(unsigned long ptr)
+{
+	return unlikely(!ptr) || IS_ERR_VALUE(ptr);
+}
+
+static __always_inline int __must_check __safec_ptr_err_or_zero_ulong(unsigned long ptr)
+{
+	if (IS_ERR_VALUE(ptr))
+		return (long)ptr;
+	else
+		return 0;
+}
+
+/*
+ * Check pointer values via unsigned long rather than converting typed struct
+ * pointers to `const void *`: in ownership mode `struct T * -> void *` has no
+ * ownership rule, and wrapping IS_ERR/PTR_ERR in a typed helper triggers a
+ * -fbounds-safety wraparound panic on ERR_PTR(-errno) with |errno| < sizeof(T).
+ */
+#define PTR_ERR(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "PTR_ERR() expects a pointer"); \
+	__safec_ptr_err_ulong((unsigned long)(ptr)); \
+})
+
+#define PTR_ERR_PCPU(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "PTR_ERR_PCPU() expects a pointer"); \
+	__safec_ptr_err_ulong((__force unsigned long)(ptr)); \
+})
+
+#define IS_ERR(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "IS_ERR() expects a pointer"); \
+	__safec_is_err_ulong((unsigned long)(ptr)); \
+})
+
+#define IS_ERR_PCPU(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "IS_ERR_PCPU() expects a pointer"); \
+	__safec_is_err_ulong((__force unsigned long)(ptr)); \
+})
+
+#define IS_ERR_OR_NULL(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "IS_ERR_OR_NULL() expects a pointer"); \
+	__safec_is_err_or_null_ulong((unsigned long)(ptr)); \
+})
+#else
 static __always_inline long __must_check PTR_ERR(__force const void *__safec_nullable ptr)
 {
 	return (long) ptr;
@@ -95,6 +155,7 @@ static __always_inline bool __must_check IS_ERR_OR_NULL(__force const void *__sa
 {
 	return unlikely(!ptr) || IS_ERR_VALUE((unsigned long)ptr);
 }
+#endif
 
 /**
  * ERR_CAST - Explicitly cast an error-valued pointer to another pointer type
@@ -133,6 +194,13 @@ static __always_inline void * __must_check ERR_CAST(__force const void *ptr)
  *
  * Return: The error code within @ptr if it is an error pointer; 0 otherwise.
  */
+#ifdef __SAFE_C__
+#define PTR_ERR_OR_ZERO(ptr) ({ \
+	_Static_assert(__builtin_classify_type(ptr) == 5, \
+		       "PTR_ERR_OR_ZERO() expects a pointer"); \
+	__safec_ptr_err_or_zero_ulong((unsigned long)(ptr)); \
+})
+#else
 static __always_inline int __must_check PTR_ERR_OR_ZERO(__force const void *ptr)
 {
 	if (IS_ERR(ptr))
@@ -140,6 +208,7 @@ static __always_inline int __must_check PTR_ERR_OR_ZERO(__force const void *ptr)
 	else
 		return 0;
 }
+#endif
 
 #endif
 

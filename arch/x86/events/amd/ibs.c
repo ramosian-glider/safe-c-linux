@@ -197,31 +197,53 @@ perf_event_try_update(struct perf_event *event, u64 new_raw_count, int width)
 __unsafe static struct perf_ibs perf_ibs_fetch;
 __unsafe static struct perf_ibs perf_ibs_op;
 
-__unsafe static __always_inline struct cpu_perf_ibs *
-ibs_this_cpu_pcpu(struct perf_ibs *perf_ibs)
+__unsafe static __always_inline struct cpu_perf_ibs *_Unchecked
+ibs_this_cpu_pcpu(const struct perf_ibs *perf_ibs)
 {
 	return this_cpu_ptr(perf_ibs->pcpu);
 }
 
-__unsafe static __always_inline struct perf_ibs *
-event_to_perf_ibs(struct perf_event *event)
+__unsafe static __always_inline bool
+ibs_is_fetch_event(const struct perf_event *event)
 {
-	return container_of(event->pmu, struct perf_ibs, pmu);
+	return event->pmu == &perf_ibs_fetch.pmu;
 }
 
-static __always_inline struct perf_event *__safec_nullable
-ibs_pcpu_event(struct cpu_perf_ibs *pcpu)
+static __always_inline void
+ibs_pcpu_set_event(struct cpu_perf_ibs *_Unchecked pcpu,
+		   struct perf_event *__safec_nullable event)
 {
-	struct perf_event *__safec_nullable ret;
-
-	__unsafe { ret = pcpu->event; }
-	return ret;
+	__unsafe { pcpu->event = event; }
 }
 
-__unsafe static __always_inline void
-ibs_pcpu_set_event(struct cpu_perf_ibs *pcpu, struct perf_event *__safec_nullable event)
+static __always_inline bool
+ibs_pcpu_test_bit(int nr, const struct cpu_perf_ibs *_Unchecked pcpu)
 {
-	pcpu->event = event;
+	__unsafe { return test_bit(nr, pcpu->state); }
+}
+
+static __always_inline void
+ibs_pcpu_set_bit(int nr, struct cpu_perf_ibs *_Unchecked pcpu)
+{
+	__unsafe { set_bit(nr, pcpu->state); }
+}
+
+static __always_inline void
+ibs_pcpu_clear_bit(int nr, struct cpu_perf_ibs *_Unchecked pcpu)
+{
+	__unsafe { clear_bit(nr, pcpu->state); }
+}
+
+static __always_inline bool
+ibs_pcpu_test_and_set_bit(int nr, struct cpu_perf_ibs *_Unchecked pcpu)
+{
+	__unsafe { return test_and_set_bit(nr, pcpu->state); }
+}
+
+static __always_inline bool
+ibs_pcpu_test_and_clear_bit(int nr, struct cpu_perf_ibs *_Unchecked pcpu)
+{
+	__unsafe { return test_and_clear_bit(nr, pcpu->state); }
 }
 
 __unsafe static __always_inline bool ibs_data_has_user_regs(struct perf_sample_data *data)
@@ -249,15 +271,6 @@ __unsafe static __always_inline int ibs_group_conflict(struct perf_event *event)
 			return -EINVAL;
 	}
 	return 0;
-}
-
-static struct perf_ibs *__safec_nullable get_ibs_pmu(int type)
-{
-	if (perf_ibs_fetch.pmu.type == type)
-		return &perf_ibs_fetch;
-	if (perf_ibs_op.pmu.type == type)
-		return &perf_ibs_op;
-	return NULL;
 }
 
 /*
@@ -327,40 +340,36 @@ static int validate_group(struct perf_event *event)
 	return ibs_group_conflict(event);
 }
 
-static bool perf_ibs_ldlat_event(struct perf_ibs *perf_ibs,
-				 struct perf_event *event)
+static bool perf_ibs_ldlat_event(const struct perf_ibs *perf_ibs,
+				 const struct perf_event *event)
 {
 	return perf_ibs == &perf_ibs_op &&
 	       (ibs_caps & IBS_CAPS_OPLDLAT) &&
 	       (event->attr.config1 & IBS_OP_CONFIG1_LDLAT_MASK);
 }
 
-static bool perf_ibs_fetch_lat_event(struct perf_ibs *perf_ibs,
-				     struct perf_event *event)
+static bool perf_ibs_fetch_lat_event(const struct perf_ibs *perf_ibs,
+				     const struct perf_event *event)
 {
 	return perf_ibs == &perf_ibs_fetch &&
 	       (ibs_caps & IBS_CAPS_FETCHLAT) &&
 	       (event->attr.config1 & IBS_FETCH_CONFIG1_FETCHLAT_MASK);
 }
 
-static bool perf_ibs_strmst_event(struct perf_ibs *perf_ibs,
-				  struct perf_event *event)
+static bool perf_ibs_strmst_event(const struct perf_ibs *perf_ibs,
+				  const struct perf_event *event)
 {
 	return perf_ibs == &perf_ibs_op &&
 	       (ibs_caps & IBS_CAPS_STRMST_RMTSOCKET) &&
 	       (event->attr.config1 & IBS_OP_CONFIG1_STRMST_MASK);
 }
 
-static int perf_ibs_init(struct perf_event *event)
+static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
+			 struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs;
 	u64 config;
 	int ret;
-
-	perf_ibs = get_ibs_pmu(event->attr.type);
-	if (!perf_ibs)
-		return -ENOENT;
 
 	config = event->attr.config;
 	hwc->extra_reg.config = 0;
@@ -500,7 +509,16 @@ static int perf_ibs_init(struct perf_event *event)
 	return 0;
 }
 
-static int perf_ibs_set_period(struct perf_ibs *perf_ibs,
+static int perf_ibs_init(struct perf_event *event)
+{
+	if (perf_ibs_fetch.pmu.type == event->attr.type)
+		return __perf_ibs_init(&perf_ibs_fetch, event);
+	if (perf_ibs_op.pmu.type == event->attr.type)
+		return __perf_ibs_init(&perf_ibs_op, event);
+	return -ENOENT;
+}
+
+static int perf_ibs_set_period(const struct perf_ibs *perf_ibs,
 			       struct hw_perf_event *hwc, u64 *period)
 {
 	int overflow;
@@ -542,7 +560,7 @@ static u64 get_ibs_op_count(u64 config)
 }
 
 static void
-perf_ibs_event_update(struct perf_ibs *perf_ibs, struct perf_event *event,
+perf_ibs_event_update(const struct perf_ibs *perf_ibs, struct perf_event *event,
 		      u64 *config)
 {
 	u64 count = perf_ibs->get_count(*config);
@@ -558,7 +576,7 @@ perf_ibs_event_update(struct perf_ibs *perf_ibs, struct perf_event *event,
 	}
 }
 
-static inline void perf_ibs_enable_event(struct perf_ibs *perf_ibs,
+static inline void perf_ibs_enable_event(const struct perf_ibs *perf_ibs,
 					 struct hw_perf_event *hwc, u64 config)
 {
 	u64 tmp = hwc->config | config;
@@ -579,7 +597,7 @@ static inline void perf_ibs_enable_event(struct perf_ibs *perf_ibs,
  * Must clear counter mask first, then clear the enable bit. See
  * Revision Guide for AMD Family 10h Processors, Publication #41322.
  */
-static inline void perf_ibs_disable_event(struct perf_ibs *perf_ibs,
+static inline void perf_ibs_disable_event(const struct perf_ibs *perf_ibs,
 					  struct hw_perf_event *hwc, u64 config)
 {
 	if (ibs_caps & IBS_CAPS_DIS) {
@@ -600,11 +618,11 @@ static inline void perf_ibs_disable_event(struct perf_ibs *perf_ibs,
  * again. Thus, ignoring PERF_EF_RELOAD and PERF_EF_UPDATE flags in
  * perf_ibs_start()/perf_ibs_stop() and instead always do it.
  */
-static void perf_ibs_start(struct perf_event *event, int flags)
+static void __perf_ibs_start(const struct perf_ibs *perf_ibs,
+			     struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	unsigned int delay = 50;
 	u64 period, config = 0;
 	u64 ctl;
@@ -657,26 +675,34 @@ static void perf_ibs_start(struct perf_event *event, int flags)
 		 * Set STARTED before enabling the hardware, such that a
 		 * subsequent NMI must observe it.
 		 */
-		set_bit(IBS_STARTED,    pcpu->state);
-		clear_bit(IBS_STOPPING, pcpu->state);
+		ibs_pcpu_set_bit(IBS_STARTED, pcpu);
+		ibs_pcpu_clear_bit(IBS_STOPPING, pcpu);
 	}
 	perf_ibs_enable_event(perf_ibs, hwc, config);
 
 	perf_event_update_userpage(event);
 }
 
+static void perf_ibs_start(struct perf_event *event, int flags)
+{
+	if (ibs_is_fetch_event(event))
+		__perf_ibs_start(&perf_ibs_fetch, event, flags);
+	else
+		__perf_ibs_start(&perf_ibs_op, event, flags);
+}
+
 /* ->stop() for platforms with additional CTL2[Dis] bit. */
-static void perf_ibs_stop_dis(struct perf_event *event, int flags)
+static void perf_ibs_stop_dis(const struct perf_ibs *perf_ibs,
+			      struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	u64 config;
 	u64 ctl2;
 
-	WARN_ON_ONCE(test_bit(IBS_STOPPING, pcpu->state));
+	WARN_ON_ONCE(ibs_pcpu_test_bit(IBS_STOPPING, pcpu));
 
-	set_bit(IBS_STOPPING, pcpu->state);
+	ibs_pcpu_set_bit(IBS_STOPPING, pcpu);
 
 	rdmsrq(hwc->extra_reg.reg, ctl2);
 	if (ctl2 & perf_ibs->disable_mask)
@@ -705,24 +731,24 @@ static void perf_ibs_stop_dis(struct perf_event *event, int flags)
 	hwc->state |= PERF_HES_UPTODATE;
 
 reset_state:
-	clear_bit(IBS_STOPPING, pcpu->state);
+	ibs_pcpu_clear_bit(IBS_STOPPING, pcpu);
 }
 
-static void perf_ibs_stop(struct perf_event *event, int flags)
+static void __perf_ibs_stop(const struct perf_ibs *perf_ibs,
+			    struct perf_event *event, int flags)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
 	u64 config;
 	int stopping;
 
 	if (ibs_caps & IBS_CAPS_DIS)
-		return perf_ibs_stop_dis(event, flags);
+		return perf_ibs_stop_dis(perf_ibs, event, flags);
 
-	if (test_and_set_bit(IBS_STOPPING, pcpu->state))
+	if (ibs_pcpu_test_and_set_bit(IBS_STOPPING, pcpu))
 		return;
 
-	stopping = test_bit(IBS_STARTED, pcpu->state);
+	stopping = ibs_pcpu_test_bit(IBS_STARTED, pcpu);
 
 	if (!stopping && (hwc->state & PERF_HES_UPTODATE))
 		return;
@@ -736,7 +762,7 @@ static void perf_ibs_stop(struct perf_event *event, int flags)
 		 * at which point we can generate an !VALID sample which
 		 * we need to consume.
 		 */
-		set_bit(IBS_STOPPED, pcpu->state);
+		ibs_pcpu_set_bit(IBS_STOPPED, pcpu);
 		perf_ibs_disable_event(perf_ibs, hwc, config);
 		/*
 		 * Clear STARTED after disabling the hardware; if it were
@@ -747,7 +773,7 @@ static void perf_ibs_stop(struct perf_event *event, int flags)
 		 * Clearing it after, however, creates the problem of the NMI
 		 * handler seeing STARTED but not having a valid sample.
 		 */
-		clear_bit(IBS_STARTED, pcpu->state);
+		ibs_pcpu_clear_bit(IBS_STARTED, pcpu);
 		WARN_ON_ONCE(hwc->state & PERF_HES_STOPPED);
 		hwc->state |= PERF_HES_STOPPED;
 	}
@@ -765,12 +791,20 @@ static void perf_ibs_stop(struct perf_event *event, int flags)
 	hwc->state |= PERF_HES_UPTODATE;
 }
 
-static int perf_ibs_add(struct perf_event *event, int flags)
+static void perf_ibs_stop(struct perf_event *event, int flags)
 {
-	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	if (ibs_is_fetch_event(event))
+		__perf_ibs_stop(&perf_ibs_fetch, event, flags);
+	else
+		__perf_ibs_stop(&perf_ibs_op, event, flags);
+}
 
-	if (test_and_set_bit(IBS_ENABLED, pcpu->state))
+static int __perf_ibs_add(const struct perf_ibs *perf_ibs,
+			  struct perf_event *event, int flags)
+{
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
+
+	if (ibs_pcpu_test_and_set_bit(IBS_ENABLED, pcpu))
 		return -ENOSPC;
 
 	event->hw.state = PERF_HES_UPTODATE | PERF_HES_STOPPED;
@@ -778,37 +812,51 @@ static int perf_ibs_add(struct perf_event *event, int flags)
 	ibs_pcpu_set_event(pcpu, event);
 
 	if (flags & PERF_EF_START)
-		perf_ibs_start(event, PERF_EF_RELOAD);
+		__perf_ibs_start(perf_ibs, event, PERF_EF_RELOAD);
 
 	return 0;
 }
 
-static void perf_ibs_del(struct perf_event *event, int flags)
+static int perf_ibs_add(struct perf_event *event, int flags)
 {
-	struct perf_ibs *perf_ibs = event_to_perf_ibs(event);
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	if (ibs_is_fetch_event(event))
+		return __perf_ibs_add(&perf_ibs_fetch, event, flags);
+	return __perf_ibs_add(&perf_ibs_op, event, flags);
+}
 
-	if (!test_and_clear_bit(IBS_ENABLED, pcpu->state))
+static void __perf_ibs_del(const struct perf_ibs *perf_ibs,
+			   struct perf_event *event, int flags)
+{
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
+
+	if (!ibs_pcpu_test_and_clear_bit(IBS_ENABLED, pcpu))
 		return;
 
-	perf_ibs_stop(event, PERF_EF_UPDATE);
+	__perf_ibs_stop(perf_ibs, event, PERF_EF_UPDATE);
 
 	ibs_pcpu_set_event(pcpu, NULL);
 
 	perf_event_update_userpage(event);
 }
 
+static void perf_ibs_del(struct perf_event *event, int flags)
+{
+	if (ibs_is_fetch_event(event))
+		__perf_ibs_del(&perf_ibs_fetch, event, flags);
+	else
+		__perf_ibs_del(&perf_ibs_op, event, flags);
+}
+
 static void perf_ibs_read(struct perf_event *event) { }
 
-static int perf_ibs_check_period(struct perf_event *event, u64 value)
+static int __perf_ibs_check_period(const struct perf_ibs *perf_ibs,
+				   struct perf_event *event, u64 value)
 {
-	struct perf_ibs *perf_ibs;
 	u64 low_nibble;
 
 	if (event->attr.freq)
 		return 0;
 
-	perf_ibs = container_of(event->pmu, struct perf_ibs, pmu);
 	low_nibble = value & 0xFULL;
 
 	/*
@@ -820,6 +868,13 @@ static int perf_ibs_check_period(struct perf_event *event, u64 value)
 		return -EINVAL;
 
 	return 0;
+}
+
+static int perf_ibs_check_period(struct perf_event *event, u64 value)
+{
+	if (ibs_is_fetch_event(event))
+		return __perf_ibs_check_period(&perf_ibs_fetch, event, value);
+	return __perf_ibs_check_period(&perf_ibs_op, event, value);
 }
 
 /*
@@ -1516,8 +1571,8 @@ static void perf_ibs_parse_ld_st_data(__u64 sample_type,
 	}
 }
 
-static bool perf_ibs_is_mem_sample_type(struct perf_ibs *perf_ibs,
-					struct perf_event *event)
+static bool perf_ibs_is_mem_sample_type(const struct perf_ibs *perf_ibs,
+					const struct perf_event *event)
 {
 	u64 sample_type = event->attr.sample_type;
 
@@ -1528,8 +1583,8 @@ static bool perf_ibs_is_mem_sample_type(struct perf_ibs *perf_ibs,
 			      PERF_SAMPLE_PHYS_ADDR);
 }
 
-static int perf_ibs_get_offset_max(struct perf_ibs *perf_ibs,
-				   struct perf_event *event,
+static int perf_ibs_get_offset_max(const struct perf_ibs *perf_ibs,
+				   const struct perf_event *event,
 				   int check_rip)
 {
 	if (event->attr.sample_type & PERF_SAMPLE_RAW ||
@@ -1570,7 +1625,7 @@ static bool perf_ibs_is_kernel_br_target(struct perf_event *event,
 			op_data.op_brn_ret && kernel_ip(br_target));
 }
 
-static bool perf_ibs_discard_sample(struct perf_ibs *perf_ibs, struct perf_event *event,
+static bool perf_ibs_discard_sample(const struct perf_ibs *perf_ibs, struct perf_event *event,
 				    struct pt_regs *regs, struct perf_ibs_data *ibs_data,
 				    int br_target_idx)
 {
@@ -1590,7 +1645,7 @@ static bool perf_ibs_discard_sample(struct perf_ibs *perf_ibs, struct perf_event
 	return false;
 }
 
-static void perf_ibs_phyaddr_clear(struct perf_ibs *perf_ibs,
+static void perf_ibs_phyaddr_clear(const struct perf_ibs *perf_ibs,
 				   struct perf_ibs_data *ibs_data)
 {
 	if (perf_ibs == &perf_ibs_op) {
@@ -1601,13 +1656,40 @@ static void perf_ibs_phyaddr_clear(struct perf_ibs *perf_ibs,
 	ibs_data->regs[ibs_fetch_msr_idx(MSR_AMD64_IBSFETCHPHYSAD)] = 0;
 }
 
-static int perf_ibs_handle_irq(struct perf_ibs *perf_ibs, struct pt_regs *iregs)
+__unsafe static __always_inline void
+ibs_save_raw_data(struct perf_sample_data *data, struct perf_event *event,
+		  struct perf_ibs_data *ibs_data)
 {
-	struct cpu_perf_ibs *pcpu = ibs_this_cpu_pcpu(perf_ibs);
-	struct perf_event *__safec_nullable event = ibs_pcpu_event(pcpu);
+	struct perf_raw_record raw = {
+		.frag = {
+			.size = sizeof(u32) + ibs_data->size,
+			.data = ibs_data->data,
+		},
+	};
+
+	perf_sample_save_raw_data(data, event, &raw);
+}
+
+__unsafe static __always_inline void
+ibs_save_callchain(struct perf_sample_data *data, struct perf_event *event,
+		   struct pt_regs *iregs)
+{
+	perf_sample_save_callchain(data, event, iregs);
+}
+
+static __always_inline void
+perf_ibs_clamp_min_period(struct hw_perf_event *hwc, u64 min_period)
+{
+	if (hwc->sample_period < min_period)
+		hwc->sample_period = min_period;
+}
+
+static int perf_ibs_handle_irq(const struct perf_ibs *perf_ibs, struct pt_regs *iregs)
+{
+	struct cpu_perf_ibs *_Unchecked pcpu = ibs_this_cpu_pcpu(perf_ibs);
+	struct perf_event *__safec_nullable event;
 	struct hw_perf_event *hwc;
 	struct perf_sample_data data;
-	struct perf_raw_record raw;
 	struct pt_regs regs;
 	struct perf_ibs_data ibs_data;
 	int offset, size, check_rip, offset_max, throttle = 0;
@@ -1615,6 +1697,8 @@ static int perf_ibs_handle_irq(struct perf_ibs *perf_ibs, struct pt_regs *iregs)
 	u64 *buf, *config, period, new_config = 0;
 	int br_target_idx = -1;
 	u64 ctl2, ctl;
+
+	__unsafe { event = pcpu->event; }
 
 	if (ibs_caps & IBS_CAPS_DIS) {
 		/*
@@ -1626,7 +1710,7 @@ static int perf_ibs_handle_irq(struct perf_ibs *perf_ibs, struct pt_regs *iregs)
 		 * }
 		 */
 		rdmsrq(perf_ibs->msr2, ctl2);
-		if (test_bit(IBS_STOPPING, pcpu->state) /* race 1 */ ||
+		if (ibs_pcpu_test_bit(IBS_STOPPING, pcpu) /* race 1 */ ||
 		    (ctl2 & perf_ibs->disable_mask) /* race 2 */) {
 			rdmsrq(perf_ibs->msr, ctl);
 			if (ctl & perf_ibs->valid_mask) {
@@ -1638,7 +1722,7 @@ static int perf_ibs_handle_irq(struct perf_ibs *perf_ibs, struct pt_regs *iregs)
 			return 0;
 		}
 	} else {
-		if (!test_bit(IBS_STARTED, pcpu->state)) {
+		if (!ibs_pcpu_test_bit(IBS_STARTED, pcpu)) {
 fail:
 			/*
 			 * Catch spurious interrupts after stopping IBS: After
@@ -1646,7 +1730,7 @@ fail:
 			 * with samples that even have the valid bit cleared.
 			 * Mark all this NMIs as handled.
 			 */
-			if (test_and_clear_bit(IBS_STOPPED, pcpu->state))
+			if (ibs_pcpu_test_and_clear_bit(IBS_STOPPED, pcpu))
 				return 1;
 
 			return 0;
@@ -1817,15 +1901,8 @@ fail:
 		perf_ibs_phyaddr_clear(perf_ibs, &ibs_data);
 	}
 
-	if (event->attr.sample_type & PERF_SAMPLE_RAW) {
-		raw = (struct perf_raw_record){
-			.frag = {
-				.size = sizeof(u32) + ibs_data.size,
-				.data = ibs_data.data,
-			},
-		};
-		perf_sample_save_raw_data(&data, event, &raw);
-	}
+	if (event->attr.sample_type & PERF_SAMPLE_RAW)
+		ibs_save_raw_data(&data, event, &ibs_data);
 
 	if (perf_ibs == &perf_ibs_op)
 		perf_ibs_parse_ld_st_data(event->attr.sample_type, &ibs_data, &data);
@@ -1835,12 +1912,12 @@ fail:
 	 * recorded as part of interrupt regs. Thus we need to use rip from
 	 * interrupt regs while unwinding call stack.
 	 */
-	perf_sample_save_callchain(&data, event, iregs);
+	ibs_save_callchain(&data, event, iregs);
 
 	throttle = perf_event_overflow(event, &data, &regs);
 
-	if (event->attr.freq && hwc->sample_period < perf_ibs->min_period)
-		hwc->sample_period = perf_ibs->min_period;
+	if (event->attr.freq)
+		perf_ibs_clamp_min_period(hwc, perf_ibs->min_period);
 
 out:
 	if (!throttle) {
@@ -1883,13 +1960,13 @@ perf_ibs_nmi_handler(unsigned int cmd, struct pt_regs *regs)
 }
 NOKPROBE_SYMBOL(perf_ibs_nmi_handler);
 
-__unsafe static __always_inline void ibs_free_pcpu(struct perf_ibs *perf_ibs)
+__unsafe static __always_inline void ibs_free_pcpu(struct perf_ibs *_Unchecked perf_ibs)
 {
 	free_percpu(perf_ibs->pcpu);
 	perf_ibs->pcpu = NULL;
 }
 
-__unsafe static __init int perf_ibs_pmu_init(struct perf_ibs *perf_ibs, const char *_Static name)
+__unsafe static __init int perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
 {
 	struct cpu_perf_ibs __percpu *pcpu;
 	int ret;
@@ -2045,6 +2122,11 @@ static inline int put_eilvt(int offset)
 	return !setup_APIC_eilvt(offset, 0, 0, 1);
 }
 
+__unsafe static __always_inline void ibs_preempt_enable(void)
+{
+	preempt_enable();
+}
+
 /*
  * Check and reserve APIC extended interrupt LVT offset for IBS if available.
  */
@@ -2073,7 +2155,7 @@ static inline int ibs_eilvt_valid(void)
 
 	valid = 1;
 out:
-	preempt_enable();
+	ibs_preempt_enable();
 
 	return valid;
 }
@@ -2131,7 +2213,7 @@ static void force_ibs_eilvt_setup(void)
 		if (get_eilvt(offset))
 			break;
 	}
-	preempt_enable();
+	ibs_preempt_enable();
 
 	if (offset == APIC_EILVT_NR_MAX) {
 		pr_debug("No EILVT entry available\n");
@@ -2151,7 +2233,7 @@ static void force_ibs_eilvt_setup(void)
 out:
 	preempt_disable();
 	put_eilvt(offset);
-	preempt_enable();
+	ibs_preempt_enable();
 	return;
 }
 

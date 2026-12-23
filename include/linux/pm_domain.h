@@ -47,18 +47,9 @@
 #define PD_FLAG_ATTACH_POWER_ON		BIT(3)
 #define PD_FLAG_DETACH_POWER_OFF	BIT(4)
 
-struct dev_pm_domain_attach_data {
-	const char * const *pd_names;
-	u32 num_pd_names;
-	u32 pd_flags;
-};
-
-struct dev_pm_domain_list {
-	struct device **pd_devs;
-	struct device_link **pd_links;
-	u32 *opp_tokens;
-	u32 num_pds;
-};
+/* struct dev_pm_domain_attach_data and struct dev_pm_domain_list moved below under safe_c legacy mode. */
+struct dev_pm_domain_attach_data;
+struct dev_pm_domain_list;
 
 /*
  * Flags to control the behaviour of a genpd.
@@ -184,7 +175,7 @@ struct genpd_governor_data {
 };
 
 struct genpd_power_state {
-	const char *name;
+	const char *_Unchecked name;
 	s64 power_off_latency_ns;
 	s64 power_on_latency_ns;
 	s64 residency_ns;
@@ -193,13 +184,358 @@ struct genpd_power_state {
 	u64 above;
 	u64 below;
 	u64 usage_s2idle;
-	struct fwnode_handle *fwnode;
+	struct fwnode_handle *_Unchecked __safec_nullable fwnode;
 	u64 idle_time;
-	void *data;
+	void *_Unchecked __safec_nullable data;
 };
 
 struct genpd_lock_ops;
 struct opp_table;
+
+/* struct generic_pm_domain and pd_to_genpd moved below under safe_c legacy mode. */
+struct generic_pm_domain;
+
+struct gpd_link {
+	struct generic_pm_domain *_Unchecked parent;
+	struct list_head parent_node;
+	struct generic_pm_domain *_Unchecked child;
+	struct list_head child_node;
+
+	/* Sub-domain's per-master domain performance state */
+	unsigned int performance_state;
+	unsigned int prev_performance_state;
+};
+
+struct gpd_timing_data {
+	s64 suspend_latency_ns;
+	s64 resume_latency_ns;
+	s64 effective_constraint_ns;
+	ktime_t	next_wakeup;
+	bool constraint_changed;
+	bool cached_suspend_ok;
+};
+
+struct pm_domain_data {
+	struct list_head list_node;
+	struct device *_Unchecked dev;
+};
+
+struct generic_pm_domain_data {
+	struct pm_domain_data base;
+	struct gpd_timing_data *_Unchecked __safec_nullable td;
+	struct notifier_block nb;
+	struct notifier_block *_Unchecked __safec_nullable power_nb;
+	int cpu;
+	unsigned int performance_state;
+	unsigned int default_pstate;
+	unsigned int rpm_pstate;
+	unsigned int opp_token;
+	bool hw_mode;
+	bool rpm_always_on;
+	void *_Unchecked __safec_nullable data;
+};
+
+#ifdef CONFIG_PM_GENERIC_DOMAINS
+static inline struct generic_pm_domain_data *to_gpd_data(struct pm_domain_data *pdd)
+{
+	return container_of(pdd, struct generic_pm_domain_data, base);
+}
+
+__unsafe static inline struct generic_pm_domain_data *dev_gpd_data(struct device *dev)
+{
+	return to_gpd_data(dev->power.subsys_data->domain_data);
+}
+
+int pm_genpd_add_device(struct generic_pm_domain *genpd, struct device *dev);
+int pm_genpd_remove_device(struct device *dev);
+int pm_genpd_add_subdomain(struct generic_pm_domain *genpd,
+			   struct generic_pm_domain *subdomain);
+int pm_genpd_remove_subdomain(struct generic_pm_domain *genpd,
+			      struct generic_pm_domain *subdomain);
+int pm_genpd_init(struct generic_pm_domain *genpd,
+		  struct dev_power_governor *gov, bool is_off);
+int pm_genpd_remove(struct generic_pm_domain *genpd);
+void pm_genpd_inc_rejected(struct generic_pm_domain *genpd,
+			   unsigned int state_idx);
+struct device *dev_to_genpd_dev(struct device *dev);
+int dev_pm_genpd_set_performance_state(struct device *dev, unsigned int state);
+int dev_pm_genpd_add_notifier(struct device *dev, struct notifier_block *nb);
+int dev_pm_genpd_remove_notifier(struct device *dev);
+void dev_pm_genpd_set_next_wakeup(struct device *dev, ktime_t next);
+ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev);
+void dev_pm_genpd_synced_poweroff(struct device *dev);
+int dev_pm_genpd_set_hwmode(struct device *dev, bool enable);
+bool dev_pm_genpd_get_hwmode(struct device *dev);
+int dev_pm_genpd_rpm_always_on(struct device *dev, bool on);
+bool dev_pm_genpd_is_on(struct device *dev);
+
+__unsafe extern struct dev_power_governor simple_qos_governor;
+__unsafe extern struct dev_power_governor pm_domain_always_on_gov;
+#ifdef CONFIG_CPU_IDLE
+__unsafe extern struct dev_power_governor pm_domain_cpu_gov;
+#endif
+#else
+
+__unsafe static inline struct generic_pm_domain_data *dev_gpd_data(struct device *dev)
+{
+	return __unsafe_forge_single(struct generic_pm_domain_data *, ERR_PTR(-ENOSYS));
+}
+static inline int pm_genpd_add_device(struct generic_pm_domain *genpd,
+				      struct device *dev)
+{
+	return -ENOSYS;
+}
+static inline int pm_genpd_remove_device(struct device *dev)
+{
+	return -ENOSYS;
+}
+static inline int pm_genpd_add_subdomain(struct generic_pm_domain *genpd,
+					 struct generic_pm_domain *subdomain)
+{
+	return -ENOSYS;
+}
+static inline int pm_genpd_remove_subdomain(struct generic_pm_domain *genpd,
+					    struct generic_pm_domain *subdomain)
+{
+	return -ENOSYS;
+}
+static inline int pm_genpd_init(struct generic_pm_domain *genpd,
+				struct dev_power_governor *gov, bool is_off)
+{
+	return -ENOSYS;
+}
+static inline int pm_genpd_remove(struct generic_pm_domain *genpd)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline void pm_genpd_inc_rejected(struct generic_pm_domain *genpd,
+					 unsigned int state_idx)
+{ }
+
+__unsafe static inline struct device *dev_to_genpd_dev(struct device *dev)
+{
+	return __unsafe_forge_single(struct device *, ERR_PTR(-EOPNOTSUPP));
+}
+
+static inline int dev_pm_genpd_set_performance_state(struct device *dev,
+						     unsigned int state)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int dev_pm_genpd_add_notifier(struct device *dev,
+					    struct notifier_block *nb)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int dev_pm_genpd_remove_notifier(struct device *dev)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline void dev_pm_genpd_set_next_wakeup(struct device *dev, ktime_t next)
+{ }
+
+static inline ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev)
+{
+	return KTIME_MAX;
+}
+static inline void dev_pm_genpd_synced_poweroff(struct device *dev)
+{ }
+
+static inline int dev_pm_genpd_set_hwmode(struct device *dev, bool enable)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline bool dev_pm_genpd_get_hwmode(struct device *dev)
+{
+	return false;
+}
+
+static inline int dev_pm_genpd_rpm_always_on(struct device *dev, bool on)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline bool dev_pm_genpd_is_on(struct device *dev)
+{
+	return false;
+}
+
+#define simple_qos_governor		(*(struct dev_power_governor *)(NULL))
+#define pm_domain_always_on_gov		(*(struct dev_power_governor *)(NULL))
+#endif
+
+#ifdef CONFIG_PM_GENERIC_DOMAINS_SLEEP
+void dev_pm_genpd_suspend(struct device *dev);
+void dev_pm_genpd_resume(struct device *dev);
+#else
+static inline void dev_pm_genpd_suspend(struct device *dev) {}
+static inline void dev_pm_genpd_resume(struct device *dev) {}
+#endif
+
+/* OF PM domain providers */
+struct of_device_id;
+
+/* struct genpd_onecell_data and of_genpd_parse_idle_states moved below under safe_c legacy mode. */
+struct genpd_onecell_data;
+
+#ifdef CONFIG_PM_GENERIC_DOMAINS_OF
+int of_genpd_add_provider_simple(struct device_node *np,
+				 struct generic_pm_domain *genpd);
+int of_genpd_add_provider_onecell(struct device_node *np,
+				  struct genpd_onecell_data *data);
+void of_genpd_del_provider(struct device_node *np);
+int of_genpd_add_device(const struct of_phandle_args *args, struct device *dev);
+int of_genpd_add_subdomain(const struct of_phandle_args *parent_spec,
+			   const struct of_phandle_args *subdomain_spec);
+int of_genpd_remove_subdomain(const struct of_phandle_args *parent_spec,
+			      const struct of_phandle_args *subdomain_spec);
+struct generic_pm_domain *of_genpd_remove_last(struct device_node *np);
+void of_genpd_sync_state(struct device_node *np);
+int of_genpd_add_child_ids(struct device_node *np,
+			   struct genpd_onecell_data *data);
+int of_genpd_remove_child_ids(struct device_node *np,
+			      struct genpd_onecell_data *data);
+
+int genpd_dev_pm_attach(struct device *dev);
+struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
+					 unsigned int index);
+struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
+					   const char *name);
+#else /* !CONFIG_PM_GENERIC_DOMAINS_OF */
+static inline int of_genpd_add_provider_simple(struct device_node *np,
+					struct generic_pm_domain *genpd)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int of_genpd_add_provider_onecell(struct device_node *np,
+					struct genpd_onecell_data *data)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline void of_genpd_del_provider(struct device_node *np) {}
+
+static inline int of_genpd_add_device(const struct of_phandle_args *args,
+				      struct device *dev)
+{
+	return -ENODEV;
+}
+
+static inline int of_genpd_add_subdomain(const struct of_phandle_args *parent_spec,
+					 const struct of_phandle_args *subdomain_spec)
+{
+	return -ENODEV;
+}
+
+static inline int of_genpd_remove_subdomain(const struct of_phandle_args *parent_spec,
+					    const struct of_phandle_args *subdomain_spec)
+{
+	return -ENODEV;
+}
+
+static inline void of_genpd_sync_state(struct device_node *np) {}
+
+static inline int genpd_dev_pm_attach(struct device *dev)
+{
+	return 0;
+}
+
+static inline struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
+						       unsigned int index)
+{
+	return NULL;
+}
+
+static inline struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
+							 const char *name)
+{
+	return NULL;
+}
+
+__unsafe static inline
+struct generic_pm_domain *of_genpd_remove_last(struct device_node *np)
+{
+	return __unsafe_forge_single(struct generic_pm_domain *, ERR_PTR(-EOPNOTSUPP));
+}
+
+static inline int of_genpd_add_child_ids(struct device_node *np,
+					 struct genpd_onecell_data *data)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int of_genpd_remove_child_ids(struct device_node *np,
+					    struct genpd_onecell_data *data)
+{
+	return -EOPNOTSUPP;
+}
+#endif /* CONFIG_PM_GENERIC_DOMAINS_OF */
+
+/* dev_pm_domain_attach_list and devm_pm_domain_attach_list moved below under safe_c legacy mode. */
+#ifdef CONFIG_PM
+int dev_pm_domain_attach(struct device *dev, u32 flags);
+struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
+					  unsigned int index);
+struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
+					    const char *name);
+void dev_pm_domain_detach(struct device *dev, bool power_off);
+void dev_pm_domain_detach_list(struct dev_pm_domain_list *list);
+int dev_pm_domain_start(struct device *dev);
+void dev_pm_domain_set(struct device *dev, struct dev_pm_domain *pd);
+int dev_pm_domain_set_performance_state(struct device *dev, unsigned int state);
+#else
+static inline int dev_pm_domain_attach(struct device *dev, u32 flags)
+{
+	return 0;
+}
+static inline struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
+							unsigned int index)
+{
+	return NULL;
+}
+static inline struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
+							  const char *name)
+{
+	return NULL;
+}
+
+static inline void dev_pm_domain_detach(struct device *dev, bool power_off) {}
+static inline void dev_pm_domain_detach_list(struct dev_pm_domain_list *list) {}
+static inline int dev_pm_domain_start(struct device *dev)
+{
+	return 0;
+}
+static inline void dev_pm_domain_set(struct device *dev,
+				     struct dev_pm_domain *pd) {}
+static inline int dev_pm_domain_set_performance_state(struct device *dev,
+						      unsigned int state)
+{
+	return 0;
+}
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct dev_pm_domain_attach_data {
+	const char * const *pd_names;
+	u32 num_pd_names;
+	u32 pd_flags;
+};
+
+struct dev_pm_domain_list {
+	struct device **pd_devs;
+	struct device_link **pd_links;
+	u32 *opp_tokens;
+	u32 num_pds;
+};
 
 struct generic_pm_domain {
 	struct device dev;
@@ -267,209 +603,6 @@ static inline struct generic_pm_domain *pd_to_genpd(struct dev_pm_domain *pd)
 	return container_of(pd, struct generic_pm_domain, domain);
 }
 
-struct gpd_link {
-	struct generic_pm_domain *parent;
-	struct list_head parent_node;
-	struct generic_pm_domain *child;
-	struct list_head child_node;
-
-	/* Sub-domain's per-master domain performance state */
-	unsigned int performance_state;
-	unsigned int prev_performance_state;
-};
-
-struct gpd_timing_data {
-	s64 suspend_latency_ns;
-	s64 resume_latency_ns;
-	s64 effective_constraint_ns;
-	ktime_t	next_wakeup;
-	bool constraint_changed;
-	bool cached_suspend_ok;
-};
-
-struct pm_domain_data {
-	struct list_head list_node;
-	struct device *dev;
-};
-
-struct generic_pm_domain_data {
-	struct pm_domain_data base;
-	struct gpd_timing_data *td;
-	struct notifier_block nb;
-	struct notifier_block *power_nb;
-	int cpu;
-	unsigned int performance_state;
-	unsigned int default_pstate;
-	unsigned int rpm_pstate;
-	unsigned int opp_token;
-	bool hw_mode;
-	bool rpm_always_on;
-	void *data;
-};
-
-#ifdef CONFIG_PM_GENERIC_DOMAINS
-static inline struct generic_pm_domain_data *to_gpd_data(struct pm_domain_data *pdd)
-{
-	return container_of(pdd, struct generic_pm_domain_data, base);
-}
-
-static inline struct generic_pm_domain_data *dev_gpd_data(struct device *dev)
-{
-	return to_gpd_data(dev->power.subsys_data->domain_data);
-}
-
-int pm_genpd_add_device(struct generic_pm_domain *genpd, struct device *dev);
-int pm_genpd_remove_device(struct device *dev);
-int pm_genpd_add_subdomain(struct generic_pm_domain *genpd,
-			   struct generic_pm_domain *subdomain);
-int pm_genpd_remove_subdomain(struct generic_pm_domain *genpd,
-			      struct generic_pm_domain *subdomain);
-int pm_genpd_init(struct generic_pm_domain *genpd,
-		  struct dev_power_governor *gov, bool is_off);
-int pm_genpd_remove(struct generic_pm_domain *genpd);
-void pm_genpd_inc_rejected(struct generic_pm_domain *genpd,
-			   unsigned int state_idx);
-struct device *dev_to_genpd_dev(struct device *dev);
-int dev_pm_genpd_set_performance_state(struct device *dev, unsigned int state);
-int dev_pm_genpd_add_notifier(struct device *dev, struct notifier_block *nb);
-int dev_pm_genpd_remove_notifier(struct device *dev);
-void dev_pm_genpd_set_next_wakeup(struct device *dev, ktime_t next);
-ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev);
-void dev_pm_genpd_synced_poweroff(struct device *dev);
-int dev_pm_genpd_set_hwmode(struct device *dev, bool enable);
-bool dev_pm_genpd_get_hwmode(struct device *dev);
-int dev_pm_genpd_rpm_always_on(struct device *dev, bool on);
-bool dev_pm_genpd_is_on(struct device *dev);
-
-extern struct dev_power_governor simple_qos_governor;
-extern struct dev_power_governor pm_domain_always_on_gov;
-#ifdef CONFIG_CPU_IDLE
-extern struct dev_power_governor pm_domain_cpu_gov;
-#endif
-#else
-
-static inline struct generic_pm_domain_data *dev_gpd_data(struct device *dev)
-{
-#ifdef __SAFE_C__
-	struct generic_pm_domain_data *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct generic_pm_domain_data *, ERR_PTR(-ENOSYS));
-	}
-	return ret;
-#else
-	return ERR_PTR(-ENOSYS);
-#endif
-}
-static inline int pm_genpd_add_device(struct generic_pm_domain *genpd,
-				      struct device *dev)
-{
-	return -ENOSYS;
-}
-static inline int pm_genpd_remove_device(struct device *dev)
-{
-	return -ENOSYS;
-}
-static inline int pm_genpd_add_subdomain(struct generic_pm_domain *genpd,
-					 struct generic_pm_domain *subdomain)
-{
-	return -ENOSYS;
-}
-static inline int pm_genpd_remove_subdomain(struct generic_pm_domain *genpd,
-					    struct generic_pm_domain *subdomain)
-{
-	return -ENOSYS;
-}
-static inline int pm_genpd_init(struct generic_pm_domain *genpd,
-				struct dev_power_governor *gov, bool is_off)
-{
-	return -ENOSYS;
-}
-static inline int pm_genpd_remove(struct generic_pm_domain *genpd)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline void pm_genpd_inc_rejected(struct generic_pm_domain *genpd,
-					 unsigned int state_idx)
-{ }
-
-static inline struct device *dev_to_genpd_dev(struct device *dev)
-{
-#ifdef __SAFE_C__
-	struct device *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct device *, ERR_PTR(-EOPNOTSUPP));
-	}
-	return ret;
-#else
-	return ERR_PTR(-EOPNOTSUPP);
-#endif
-}
-
-static inline int dev_pm_genpd_set_performance_state(struct device *dev,
-						     unsigned int state)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline int dev_pm_genpd_add_notifier(struct device *dev,
-					    struct notifier_block *nb)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline int dev_pm_genpd_remove_notifier(struct device *dev)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline void dev_pm_genpd_set_next_wakeup(struct device *dev, ktime_t next)
-{ }
-
-static inline ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev)
-{
-	return KTIME_MAX;
-}
-static inline void dev_pm_genpd_synced_poweroff(struct device *dev)
-{ }
-
-static inline int dev_pm_genpd_set_hwmode(struct device *dev, bool enable)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline bool dev_pm_genpd_get_hwmode(struct device *dev)
-{
-	return false;
-}
-
-static inline int dev_pm_genpd_rpm_always_on(struct device *dev, bool on)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline bool dev_pm_genpd_is_on(struct device *dev)
-{
-	return false;
-}
-
-#define simple_qos_governor		(*(struct dev_power_governor *)(NULL))
-#define pm_domain_always_on_gov		(*(struct dev_power_governor *)(NULL))
-#endif
-
-#ifdef CONFIG_PM_GENERIC_DOMAINS_SLEEP
-void dev_pm_genpd_suspend(struct device *dev);
-void dev_pm_genpd_resume(struct device *dev);
-#else
-static inline void dev_pm_genpd_suspend(struct device *dev) {}
-static inline void dev_pm_genpd_resume(struct device *dev) {}
-#endif
-
-/* OF PM domain providers */
-struct of_device_id;
-
 typedef struct generic_pm_domain *(*genpd_xlate_t)(const struct of_phandle_args *args,
 						   void *data);
 
@@ -480,148 +613,24 @@ struct genpd_onecell_data {
 };
 
 #ifdef CONFIG_PM_GENERIC_DOMAINS_OF
-int of_genpd_add_provider_simple(struct device_node *np,
-				 struct generic_pm_domain *genpd);
-int of_genpd_add_provider_onecell(struct device_node *np,
-				  struct genpd_onecell_data *data);
-void of_genpd_del_provider(struct device_node *np);
-int of_genpd_add_device(const struct of_phandle_args *args, struct device *dev);
-int of_genpd_add_subdomain(const struct of_phandle_args *parent_spec,
-			   const struct of_phandle_args *subdomain_spec);
-int of_genpd_remove_subdomain(const struct of_phandle_args *parent_spec,
-			      const struct of_phandle_args *subdomain_spec);
-struct generic_pm_domain *of_genpd_remove_last(struct device_node *np);
 int of_genpd_parse_idle_states(struct device_node *dn,
 			       struct genpd_power_state **states, int *n);
-void of_genpd_sync_state(struct device_node *np);
-int of_genpd_add_child_ids(struct device_node *np,
-			   struct genpd_onecell_data *data);
-int of_genpd_remove_child_ids(struct device_node *np,
-			      struct genpd_onecell_data *data);
-
-int genpd_dev_pm_attach(struct device *dev);
-struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
-					 unsigned int index);
-struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
-					   const char *name);
-#else /* !CONFIG_PM_GENERIC_DOMAINS_OF */
-static inline int of_genpd_add_provider_simple(struct device_node *np,
-					struct generic_pm_domain *genpd)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline int of_genpd_add_provider_onecell(struct device_node *np,
-					struct genpd_onecell_data *data)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline void of_genpd_del_provider(struct device_node *np) {}
-
-static inline int of_genpd_add_device(const struct of_phandle_args *args,
-				      struct device *dev)
-{
-	return -ENODEV;
-}
-
-static inline int of_genpd_add_subdomain(const struct of_phandle_args *parent_spec,
-					 const struct of_phandle_args *subdomain_spec)
-{
-	return -ENODEV;
-}
-
-static inline int of_genpd_remove_subdomain(const struct of_phandle_args *parent_spec,
-					    const struct of_phandle_args *subdomain_spec)
-{
-	return -ENODEV;
-}
-
+#else
 static inline int of_genpd_parse_idle_states(struct device_node *dn,
 			struct genpd_power_state **states, int *n)
 {
 	return -ENODEV;
 }
-
-static inline void of_genpd_sync_state(struct device_node *np) {}
-
-static inline int genpd_dev_pm_attach(struct device *dev)
-{
-	return 0;
-}
-
-static inline struct device *__safec_nullable genpd_dev_pm_attach_by_id(struct device *dev,
-						       unsigned int index)
-{
-	return NULL;
-}
-
-static inline struct device *__safec_nullable genpd_dev_pm_attach_by_name(struct device *dev,
-							 const char *name)
-{
-	return NULL;
-}
-
-static inline
-struct generic_pm_domain *of_genpd_remove_last(struct device_node *np)
-{
-#ifdef __SAFE_C__
-	struct generic_pm_domain *ret;
-
-	__unsafe {
-		ret = __unsafe_forge_single(struct generic_pm_domain *, ERR_PTR(-EOPNOTSUPP));
-	}
-	return ret;
-#else
-	return ERR_PTR(-EOPNOTSUPP);
 #endif
-}
-
-static inline int of_genpd_add_child_ids(struct device_node *np,
-					 struct genpd_onecell_data *data)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline int of_genpd_remove_child_ids(struct device_node *np,
-					    struct genpd_onecell_data *data)
-{
-	return -EOPNOTSUPP;
-}
-#endif /* CONFIG_PM_GENERIC_DOMAINS_OF */
 
 #ifdef CONFIG_PM
-int dev_pm_domain_attach(struct device *dev, u32 flags);
-struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
-					  unsigned int index);
-struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
-					    const char *name);
 int dev_pm_domain_attach_list(struct device *dev,
 			      const struct dev_pm_domain_attach_data *data,
 			      struct dev_pm_domain_list **list);
 int devm_pm_domain_attach_list(struct device *dev,
 			       const struct dev_pm_domain_attach_data *data,
 			       struct dev_pm_domain_list **list);
-void dev_pm_domain_detach(struct device *dev, bool power_off);
-void dev_pm_domain_detach_list(struct dev_pm_domain_list *list);
-int dev_pm_domain_start(struct device *dev);
-void dev_pm_domain_set(struct device *dev, struct dev_pm_domain *pd);
-int dev_pm_domain_set_performance_state(struct device *dev, unsigned int state);
 #else
-static inline int dev_pm_domain_attach(struct device *dev, u32 flags)
-{
-	return 0;
-}
-static inline struct device *__safec_nullable dev_pm_domain_attach_by_id(struct device *dev,
-							unsigned int index)
-{
-	return NULL;
-}
-static inline struct device *__safec_nullable dev_pm_domain_attach_by_name(struct device *dev,
-							  const char *name)
-{
-	return NULL;
-}
 static inline int dev_pm_domain_attach_list(struct device *dev,
 				const struct dev_pm_domain_attach_data *data,
 				struct dev_pm_domain_list **list)
@@ -632,20 +641,6 @@ static inline int dev_pm_domain_attach_list(struct device *dev,
 static inline int devm_pm_domain_attach_list(struct device *dev,
 					     const struct dev_pm_domain_attach_data *data,
 					     struct dev_pm_domain_list **list)
-{
-	return 0;
-}
-
-static inline void dev_pm_domain_detach(struct device *dev, bool power_off) {}
-static inline void dev_pm_domain_detach_list(struct dev_pm_domain_list *list) {}
-static inline int dev_pm_domain_start(struct device *dev)
-{
-	return 0;
-}
-static inline void dev_pm_domain_set(struct device *dev,
-				     struct dev_pm_domain *pd) {}
-static inline int dev_pm_domain_set_performance_state(struct device *dev,
-						      unsigned int state)
 {
 	return 0;
 }

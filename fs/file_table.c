@@ -105,11 +105,6 @@ __unsafe static __always_inline struct file *_Static __safec_file_err(long err)
 	return ERR_PTR(err);
 }
 
-__unsafe static __always_inline bool __ft_file_is_err(const struct file *f)
-{
-	return IS_ERR(f);
-}
-
 __unsafe static __always_inline struct inode *
 __ft_d_inode(const struct dentry *dentry)
 {
@@ -592,7 +587,7 @@ static struct file *_Static alloc_file(const struct path *path, int flags,
 	int ret;
 
 	file = __ft_alloc_empty_file_cur(flags);
-	if (!__ft_file_is_err(file)) {
+	if (!IS_ERR(file)) {
 		ret = file_init_path(file, path, fop);
 		if (ret) {
 			fput(file);
@@ -642,7 +637,7 @@ struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt,
 		return __safec_file_err(ret);
 
 	file = alloc_file(&path, flags, fops);
-	if (__ft_file_is_err(file)) {
+	if (IS_ERR(file)) {
 		ihold(inode);
 		path_put(&path);
 		return file;
@@ -670,7 +665,7 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 		return __safec_file_err(ret);
 
 	file = __ft_alloc_empty_file_noaccount_cur(flags);
-	if (__ft_file_is_err(file)) {
+	if (IS_ERR(file)) {
 		ihold(inode);
 		path_put(&path);
 		return file;
@@ -696,7 +691,7 @@ struct file *alloc_file_clone(struct file *base, int flags,
 	struct file *f;
 
 	f = alloc_file(&base->f_path, flags, fops);
-	if (!__ft_file_is_err(f))
+	if (!IS_ERR(f))
 		__ft_clone_finish(f, base);
 	return f;
 }

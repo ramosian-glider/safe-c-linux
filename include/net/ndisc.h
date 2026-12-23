@@ -64,17 +64,7 @@ struct net_device;
 struct net_proto_family;
 struct sk_buff;
 struct prefix_info;
-
-extern struct neigh_table nd_tbl;
-
-static inline struct neigh_table *nd_table(struct net *net)
-{
-#if IS_ENABLED(CONFIG_IPV6)
-	if (disable_ipv6_mod)
-		return &nd_tbl;
-#endif
-	return net->neigh_tables[NEIGH_ND_TABLE];
-}
+struct ndisc_ops;
 
 struct nd_msg {
         struct icmp6hdr	icmph;
@@ -107,15 +97,15 @@ struct nd_opt_hdr {
 
 /* ND options */
 struct ndisc_options {
-	struct nd_opt_hdr *nd_opt_array[__ND_OPT_ARRAY_MAX];
+	struct nd_opt_hdr *_Unchecked nd_opt_array[__ND_OPT_ARRAY_MAX];
 #ifdef CONFIG_IPV6_ROUTE_INFO
-	struct nd_opt_hdr *nd_opts_ri;
-	struct nd_opt_hdr *nd_opts_ri_end;
+	struct nd_opt_hdr *_Unchecked nd_opts_ri;
+	struct nd_opt_hdr *_Unchecked nd_opts_ri_end;
 #endif
-	struct nd_opt_hdr *nd_useropts;
-	struct nd_opt_hdr *nd_useropts_end;
+	struct nd_opt_hdr *_Unchecked nd_useropts;
+	struct nd_opt_hdr *_Unchecked nd_useropts_end;
 #if IS_ENABLED(CONFIG_IEEE802154_6LOWPAN)
-	struct nd_opt_hdr *nd_802154_opt_array[ND_OPT_TARGET_LL_ADDR + 1];
+	struct nd_opt_hdr *_Unchecked nd_802154_opt_array[ND_OPT_TARGET_LL_ADDR + 1];
 #endif
 };
 
@@ -192,6 +182,145 @@ void __ndisc_fill_addr_option(struct sk_buff *skb, int type, const void *data,
  *     to add a second address if link-layer operates with two link layer
  *     addresses. E.g. 802.15.4 6LoWPAN.
  */
+/*
+ * Return the padding between the option length and the start of the
+ * link addr.  Currently only IP-over-InfiniBand needs this, although
+ * if RFC 3831 IPv6-over-Fibre Channel is ever implemented it may
+ * also need a pad of 2.
+ */
+static inline int ndisc_addr_option_pad(unsigned short type)
+{
+	switch (type) {
+	case ARPHRD_INFINIBAND: return 2;
+	default:                return 0;
+	}
+}
+
+static inline int __ndisc_opt_addr_space(unsigned char addr_len, int pad)
+{
+	return NDISC_OPT_SPACE(addr_len + pad);
+}
+
+__unsafe static inline u8 *__safec_nullable __ndisc_opt_addr_data(struct nd_opt_hdr *p,
+					unsigned char addr_len, int prepad)
+{
+#ifdef __SAFE_C__
+	int lladdrlen = p->nd_opt_len << 3;
+	if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
+		return NULL;
+	return __unsafe_forge_single(u8 *__safec_nullable,
+				     (unsigned long)p + sizeof(*p) + prepad);
+#else
+	u8 *lladdr = (u8 *)(p + 1);
+	int lladdrlen = p->nd_opt_len << 3;
+	if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
+		return NULL;
+	return lladdr + prepad;
+#endif
+}
+
+static inline u8 *__safec_nullable ndisc_opt_addr_data(struct nd_opt_hdr *p,
+				      struct net_device *dev)
+{
+	return __ndisc_opt_addr_data(p, dev->addr_len,
+				     ndisc_addr_option_pad(dev->type));
+}
+
+__unsafe static inline u32 ndisc_hashfn(const void *pkey, const struct net_device *dev, __u32 *hash_rnd)
+{
+#ifdef __SAFE_C__
+	const u32 *__bidi_indexable p32 =
+		__unsafe_forge_bidi_indexable(const u32 *, pkey,
+					      4 * sizeof(u32));
+	const __u32 *__bidi_indexable rnd =
+		__unsafe_forge_bidi_indexable(const __u32 *, hash_rnd,
+					      4 * sizeof(__u32));
+
+	return (((p32[0] ^ hash32_ptr(dev)) * rnd[0]) +
+		(p32[1] * rnd[1]) +
+		(p32[2] * rnd[2]) +
+		(p32[3] * rnd[3]));
+#else
+	const u32 *p32 = pkey;
+
+	return (((p32[0] ^ hash32_ptr(dev)) * hash_rnd[0]) +
+		(p32[1] * hash_rnd[1]) +
+		(p32[2] * hash_rnd[2]) +
+		(p32[3] * hash_rnd[3]));
+#endif
+}
+
+int ndisc_init(void);
+int ndisc_late_init(void);
+
+void ndisc_late_cleanup(void);
+void ndisc_cleanup(void);
+
+enum skb_drop_reason ndisc_rcv(struct sk_buff *skb);
+
+struct sk_buff *ndisc_ns_create(struct net_device *dev, const struct in6_addr *solicit,
+				const struct in6_addr *saddr, u64 nonce);
+void ndisc_send_ns(struct net_device *dev, const struct in6_addr *solicit,
+		   const struct in6_addr *daddr, const struct in6_addr *saddr,
+		   u64 nonce);
+
+void ndisc_send_skb(struct sk_buff *skb, const struct in6_addr *daddr,
+		    const struct in6_addr *saddr);
+
+void ndisc_send_rs(struct net_device *dev,
+		   const struct in6_addr *saddr, const struct in6_addr *daddr);
+
+void ndisc_send_na(struct net_device *dev, const struct in6_addr *daddr,
+		   const struct in6_addr *solicited_addr,
+		   bool router, bool solicited, bool override, bool inc_opt);
+
+void ndisc_send_redirect(struct sk_buff *skb, const struct in6_addr *target);
+
+int ndisc_mc_map(const struct in6_addr *addr, char *buf, struct net_device *dev,
+		 int dir);
+
+void ndisc_update(const struct net_device *dev, struct neighbour *neigh,
+		  const u8 *lladdr, u8 new, u32 flags, u8 icmp6_type,
+		  struct ndisc_options *ndopts);
+
+int ndisc_check_ns_na(struct sk_buff *skb);
+
+/*
+ *	IGMP
+ */
+int igmp6_init(void);
+int igmp6_late_init(void);
+
+void igmp6_cleanup(void);
+void igmp6_late_cleanup(void);
+
+void igmp6_event_query(struct sk_buff *skb);
+
+void igmp6_event_report(struct sk_buff *skb);
+
+
+#ifdef CONFIG_SYSCTL
+int ndisc_ifinfo_sysctl_change(const struct ctl_table *ctl, int write,
+			       void *buffer, size_t *lenp, loff_t *ppos);
+#endif
+
+void inet6_ifinfo_notify(int event, struct inet6_dev *idev);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct neigh_table nd_tbl;
+
+static inline struct neigh_table *nd_table(struct net *net)
+{
+#if IS_ENABLED(CONFIG_IPV6)
+	if (disable_ipv6_mod)
+		return &nd_tbl;
+#endif
+	return net->neigh_tables[NEIGH_ND_TABLE];
+}
+
 struct ndisc_ops {
 	int	(*parse_options)(const struct net_device *dev,
 				 struct nd_opt_hdr *nd_opt,
@@ -293,28 +422,7 @@ static inline void ndisc_ops_prefix_rcv_add_addr(struct net *net,
 						    prefered_lft,
 						    dev_addr_generated);
 }
-#endif
 
-/*
- * Return the padding between the option length and the start of the
- * link addr.  Currently only IP-over-InfiniBand needs this, although
- * if RFC 3831 IPv6-over-Fibre Channel is ever implemented it may
- * also need a pad of 2.
- */
-static inline int ndisc_addr_option_pad(unsigned short type)
-{
-	switch (type) {
-	case ARPHRD_INFINIBAND: return 2;
-	default:                return 0;
-	}
-}
-
-static inline int __ndisc_opt_addr_space(unsigned char addr_len, int pad)
-{
-	return NDISC_OPT_SPACE(addr_len + pad);
-}
-
-#if IS_ENABLED(CONFIG_IPV6)
 static inline int ndisc_opt_addr_space(struct net_device *dev, u8 icmp6_type)
 {
 	return __ndisc_opt_addr_space(dev->addr_len,
@@ -333,59 +441,6 @@ static inline int ndisc_redirect_opt_addr_space(struct net_device *dev,
 						  ops_data);
 }
 #endif
-
-static inline u8 *__safec_nullable __ndisc_opt_addr_data(struct nd_opt_hdr *p,
-					unsigned char addr_len, int prepad)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		int lladdrlen = p->nd_opt_len << 3;
-		if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
-			return NULL;
-		return __unsafe_forge_single(u8 *__safec_nullable,
-					     (unsigned long)p + sizeof(*p) + prepad);
-	}
-#else
-	u8 *lladdr = (u8 *)(p + 1);
-	int lladdrlen = p->nd_opt_len << 3;
-	if (lladdrlen != __ndisc_opt_addr_space(addr_len, prepad))
-		return NULL;
-	return lladdr + prepad;
-#endif
-}
-
-static inline u8 *__safec_nullable ndisc_opt_addr_data(struct nd_opt_hdr *p,
-				      struct net_device *dev)
-{
-	return __ndisc_opt_addr_data(p, dev->addr_len,
-				     ndisc_addr_option_pad(dev->type));
-}
-
-static inline u32 ndisc_hashfn(const void *pkey, const struct net_device *dev, __u32 *hash_rnd)
-{
-#ifdef __SAFE_C__
-	__unsafe {
-		const u32 *__bidi_indexable p32 =
-			__unsafe_forge_bidi_indexable(const u32 *, pkey,
-						      4 * sizeof(u32));
-		const __u32 *__bidi_indexable rnd =
-			__unsafe_forge_bidi_indexable(const __u32 *, hash_rnd,
-						      4 * sizeof(__u32));
-
-		return (((p32[0] ^ hash32_ptr(dev)) * rnd[0]) +
-			(p32[1] * rnd[1]) +
-			(p32[2] * rnd[2]) +
-			(p32[3] * rnd[3]));
-	}
-#else
-	const u32 *p32 = pkey;
-
-	return (((p32[0] ^ hash32_ptr(dev)) * hash_rnd[0]) +
-		(p32[1] * hash_rnd[1]) +
-		(p32[2] * hash_rnd[2]) +
-		(p32[3] * hash_rnd[3]));
-#endif
-}
 
 static inline struct neighbour *__safec_nullable __ipv6_neigh_lookup_noref(struct net_device *dev, const void *pkey)
 {
@@ -460,61 +515,5 @@ static inline struct neighbour *__safec_nullable ip_neigh_gw6(struct net_device 
 	}
 #endif
 }
-
-int ndisc_init(void);
-int ndisc_late_init(void);
-
-void ndisc_late_cleanup(void);
-void ndisc_cleanup(void);
-
-enum skb_drop_reason ndisc_rcv(struct sk_buff *skb);
-
-struct sk_buff *ndisc_ns_create(struct net_device *dev, const struct in6_addr *solicit,
-				const struct in6_addr *saddr, u64 nonce);
-void ndisc_send_ns(struct net_device *dev, const struct in6_addr *solicit,
-		   const struct in6_addr *daddr, const struct in6_addr *saddr,
-		   u64 nonce);
-
-void ndisc_send_skb(struct sk_buff *skb, const struct in6_addr *daddr,
-		    const struct in6_addr *saddr);
-
-void ndisc_send_rs(struct net_device *dev,
-		   const struct in6_addr *saddr, const struct in6_addr *daddr);
-
-void ndisc_send_na(struct net_device *dev, const struct in6_addr *daddr,
-		   const struct in6_addr *solicited_addr,
-		   bool router, bool solicited, bool override, bool inc_opt);
-
-void ndisc_send_redirect(struct sk_buff *skb, const struct in6_addr *target);
-
-int ndisc_mc_map(const struct in6_addr *addr, char *buf, struct net_device *dev,
-		 int dir);
-
-void ndisc_update(const struct net_device *dev, struct neighbour *neigh,
-		  const u8 *lladdr, u8 new, u32 flags, u8 icmp6_type,
-		  struct ndisc_options *ndopts);
-
-int ndisc_check_ns_na(struct sk_buff *skb);
-
-/*
- *	IGMP
- */
-int igmp6_init(void);
-int igmp6_late_init(void);
-
-void igmp6_cleanup(void);
-void igmp6_late_cleanup(void);
-
-void igmp6_event_query(struct sk_buff *skb);
-
-void igmp6_event_report(struct sk_buff *skb);
-
-
-#ifdef CONFIG_SYSCTL
-int ndisc_ifinfo_sysctl_change(const struct ctl_table *ctl, int write,
-			       void *buffer, size_t *lenp, loff_t *ppos);
-#endif
-
-void inet6_ifinfo_notify(int event, struct inet6_dev *idev);
 
 #endif

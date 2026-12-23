@@ -87,7 +87,11 @@ struct drm_clip_rect {
  */
 struct drm_drawable_info {
 	unsigned int num_rects;
+#ifdef __SAFE_C__
+	struct drm_clip_rect *_Unchecked rects;
+#else
 	struct drm_clip_rect *rects;
+#endif
 };
 
 /*
@@ -123,11 +127,19 @@ struct drm_version {
 	int version_minor;	  /**< Minor version */
 	int version_patchlevel;	  /**< Patch level */
 	__kernel_size_t name_len;	  /**< Length of name buffer */
+#ifdef __SAFE_C__
+	char __user *_Unchecked name;	  /**< Name of driver */
+	__kernel_size_t date_len;	  /**< Length of date buffer */
+	char __user *_Unchecked date;	  /**< User-space buffer to hold date */
+	__kernel_size_t desc_len;	  /**< Length of desc buffer */
+	char __user *_Unchecked desc;	  /**< User-space buffer to hold desc */
+#else
 	char __user *name;	  /**< Name of driver */
 	__kernel_size_t date_len;	  /**< Length of date buffer */
 	char __user *date;	  /**< User-space buffer to hold date */
 	__kernel_size_t desc_len;	  /**< Length of desc buffer */
 	char __user *desc;	  /**< User-space buffer to hold desc */
+#endif
 };
 
 /*
@@ -137,12 +149,20 @@ struct drm_version {
  */
 struct drm_unique {
 	__kernel_size_t unique_len;	  /**< Length of unique */
+#ifdef __SAFE_C__
+	char __user *_Unchecked unique;	  /**< Unique name for driver instantiation */
+#else
 	char __user *unique;	  /**< Unique name for driver instantiation */
+#endif
 };
 
 struct drm_list {
 	int count;		  /**< Length of user-space structures */
+#ifdef __SAFE_C__
+	struct drm_version __user *_Unchecked version;
+#else
 	struct drm_version __user *version;
+#endif
 };
 
 struct drm_block {
@@ -192,7 +212,11 @@ enum drm_map_flags {
 
 struct drm_ctx_priv_map {
 	unsigned int ctx_id;	 /**< Context requesting private mapping */
+#ifdef __SAFE_C__
+	void *_Unchecked handle;		 /**< Handle of map */
+#else
 	void *handle;		 /**< Handle of map */
+#endif
 };
 
 /*
@@ -206,7 +230,11 @@ struct drm_map {
 	unsigned long size;	 /**< Requested physical size (bytes) */
 	enum drm_map_type type;	 /**< Type of memory to map */
 	enum drm_map_flags flags;	 /**< Flags */
+#ifdef __SAFE_C__
+	void *_Unchecked handle;		 /**< User-space: "Handle" to pass to mmap() */
+#else
 	void *handle;		 /**< User-space: "Handle" to pass to mmap() */
+#endif
 				 /**< Kernel-space: kernel-virtual address */
 	int mtrr;		 /**< MTRR slot used */
 	/*   Private data */
@@ -337,7 +365,11 @@ struct drm_buf_desc {
  */
 struct drm_buf_info {
 	int count;		/**< Entries in list */
+#ifdef __SAFE_C__
+	struct drm_buf_desc __user *_Unchecked list;
+#else
 	struct drm_buf_desc __user *list;
+#endif
 };
 
 /*
@@ -345,7 +377,11 @@ struct drm_buf_info {
  */
 struct drm_buf_free {
 	int count;
+#ifdef __SAFE_C__
+	int __user *_Unchecked list;
+#else
 	int __user *list;
+#endif
 };
 
 /*
@@ -357,7 +393,11 @@ struct drm_buf_pub {
 	int idx;		       /**< Index into the master buffer list */
 	int total;		       /**< Buffer size */
 	int used;		       /**< Amount of buffer in use (for DMA) */
+#ifdef __SAFE_C__
+	void __user *_Unchecked address;	       /**< Address of buffer */
+#else
 	void __user *address;	       /**< Address of buffer */
+#endif
 };
 
 /*
@@ -365,12 +405,21 @@ struct drm_buf_pub {
  */
 struct drm_buf_map {
 	int count;		/**< Length of the buffer list */
+#ifdef __SAFE_C__
+#ifdef __cplusplus
+	void __user *_Unchecked virt;
+#else
+	void __user *_Unchecked virtual;		/**< Mmap'd area in user-virtual */
+#endif
+	struct drm_buf_pub __user *_Unchecked list;	/**< Buffer information */
+#else
 #ifdef __cplusplus
 	void __user *virt;
 #else
 	void __user *virtual;		/**< Mmap'd area in user-virtual */
 #endif
 	struct drm_buf_pub __user *list;	/**< Buffer information */
+#endif
 };
 
 /*
@@ -383,6 +432,15 @@ struct drm_buf_map {
 struct drm_dma {
 	int context;			  /**< Context handle */
 	int send_count;			  /**< Number of buffers to send */
+#ifdef __SAFE_C__
+	int __user *_Unchecked send_indices;	  /**< List of handles to buffers */
+	int __user *_Unchecked send_sizes;		  /**< Lengths of data to send */
+	enum drm_dma_flags flags;	  /**< Flags */
+	int request_count;		  /**< Number of buffers requested */
+	int request_size;		  /**< Desired size for buffers */
+	int __user *_Unchecked request_indices;	  /**< Buffer information */
+	int __user *_Unchecked request_sizes;
+#else
 	int __user *send_indices;	  /**< List of handles to buffers */
 	int __user *send_sizes;		  /**< Lengths of data to send */
 	enum drm_dma_flags flags;	  /**< Flags */
@@ -390,6 +448,7 @@ struct drm_dma {
 	int request_size;		  /**< Desired size for buffers */
 	int __user *request_indices;	  /**< Buffer information */
 	int __user *request_sizes;
+#endif
 	int granted_count;		  /**< Number of buffers granted */
 };
 
@@ -413,7 +472,11 @@ struct drm_ctx {
  */
 struct drm_ctx_res {
 	int count;
+#ifdef __SAFE_C__
+	struct drm_ctx __user *_Unchecked contexts;
+#else
 	struct drm_ctx __user *contexts;
+#endif
 };
 
 /*

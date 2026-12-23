@@ -2526,7 +2526,7 @@ EXPORT_SYMBOL_GPL(hid_report_raw_event);
 
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline u8 *
+static __always_inline u8 *
 safec_dispatch_hid_bpf_device_event(struct hid_device *hid,
 				    enum hid_report_type type, u8 *data,
 				    size_t *buf_size, u32 *size,
@@ -2739,12 +2739,12 @@ static const BIN_ATTR_RO(report_descriptor, HID_MAX_DESCRIPTOR_SIZE);
 static const DEVICE_ATTR_RO(country);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int safec_hid_bpf_connect_device(struct hid_device *hdev)
+static __always_inline int safec_hid_bpf_connect_device(struct hid_device *hdev)
 {
 	return hid_bpf_connect_device(hdev);
 }
 
-__unsafe static __always_inline int safec_hidraw_connect(struct hid_device *hdev)
+static __always_inline int safec_hidraw_connect(struct hid_device *hdev)
 {
 	return hidraw_connect(hdev);
 }
@@ -2759,22 +2759,22 @@ __unsafe static __always_inline int safec_hidraw_minor(const struct hid_device *
 	return ((const struct hidraw *__single)hdev->hidraw)->minor;
 }
 
-__unsafe static __always_inline void safec_hidraw_disconnect(struct hid_device *hdev)
+static __always_inline void safec_hidraw_disconnect(struct hid_device *hdev)
 {
 	hidraw_disconnect(hdev);
 }
 
-__unsafe static __always_inline void safec_hid_bpf_disconnect_device(struct hid_device *hdev)
+static __always_inline void safec_hid_bpf_disconnect_device(struct hid_device *hdev)
 {
 	hid_bpf_disconnect_device(hdev);
 }
 
-__unsafe static __always_inline void safec_hid_bpf_destroy_device(struct hid_device *hdev)
+static __always_inline void safec_hid_bpf_destroy_device(struct hid_device *hdev)
 {
 	hid_bpf_destroy_device(hdev);
 }
 
-__unsafe static __always_inline int
+static __always_inline int
 safec_dispatch_hid_bpf_raw_requests(struct hid_device *hdev,
 				    unsigned char reportnum, __u8 *buf,
 				    u32 size, enum hid_report_type rtype,
@@ -2785,7 +2785,7 @@ safec_dispatch_hid_bpf_raw_requests(struct hid_device *hdev,
 					     reqtype, source, from_bpf);
 }
 
-__unsafe static __always_inline int
+static __always_inline int
 safec_dispatch_hid_bpf_output_report(struct hid_device *hdev, __u8 *buf,
 				     u32 size, u64 source, bool from_bpf)
 {

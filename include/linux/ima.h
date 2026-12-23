@@ -69,18 +69,11 @@ static inline int ima_measure_critical_data(const char *event_label,
 
 #ifdef CONFIG_HAVE_IMA_KEXEC
 int __init ima_free_kexec_buffer(void);
-int __init ima_get_kexec_buffer(void **addr, size_t *size);
+/* ima_get_kexec_buffer moved below under safe_c legacy mode. */
 int ima_validate_range(phys_addr_t phys, size_t size);
 #endif
 
-#ifdef CONFIG_IMA_SECURE_AND_OR_TRUSTED_BOOT
-extern const char * const *__safec_nullable arch_get_ima_policy(void);
-#else
-static inline const char * const *__safec_nullable arch_get_ima_policy(void)
-{
-	return NULL;
-}
-#endif
+/* arch_get_ima_policy moved below under safe_c legacy mode. */
 
 #ifndef CONFIG_IMA_KEXEC
 struct kimage;
@@ -106,4 +99,22 @@ static inline bool ima_appraise_signature(enum kernel_read_file_id func)
 	return false;
 }
 #endif /* CONFIG_IMA_APPRAISE && CONFIG_INTEGRITY_TRUSTED_KEYRING */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_HAVE_IMA_KEXEC
+int __init ima_get_kexec_buffer(void **addr, size_t *size);
+#endif
+
+#ifdef CONFIG_IMA_SECURE_AND_OR_TRUSTED_BOOT
+extern const char * const *__safec_nullable arch_get_ima_policy(void);
+#else
+static inline const char * const *__safec_nullable arch_get_ima_policy(void)
+{
+	return NULL;
+}
+#endif
+
 #endif /* _LINUX_IMA_H */

@@ -49,11 +49,16 @@ static __initconst const struct of_device_id of_cmos_match[] = {
  * corresponding DT node's status property to disabled. Code is optimized
  * out for CONFIG_OF=n builds.
  */
-static __init void x86_wallclock_init(void)
+__unsafe static __init bool x86_wallclock_disabled(void)
 {
 	struct device_node *node = of_find_matching_node(NULL, of_cmos_match);
 
-	if (node && !of_device_is_available(node)) {
+	return node && !of_device_is_available(node);
+}
+
+static __init void x86_wallclock_init(void)
+{
+	if (x86_wallclock_disabled()) {
 		x86_platform.get_wallclock = get_rtc_noop;
 		x86_platform.set_wallclock = set_rtc_noop;
 	}

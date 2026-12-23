@@ -33,62 +33,97 @@
 
 #include <asm/apic.h>
 
-#ifdef __SAFE_C__
-__unsafe static inline struct mpc_table *__bidi_indexable
-mpc_early_memremap(resource_size_t phys_addr, unsigned long size)
+__unsafe static inline struct mpc_table *__bidi_indexable __safec_nullable
+mpc_from_void(void *__single __safec_nullable p, unsigned long size)
 {
-	void *__single p = early_memremap(phys_addr, size);
-
 	if (!p)
-		return __unsafe_forge_bidi_indexable(struct mpc_table *, p, 0);
+		return NULL;
 	return __unsafe_forge_bidi_indexable(struct mpc_table *, p, size);
 }
 
-__unsafe static inline struct mpf_intel *__bidi_indexable
-mpf_early_memremap(resource_size_t phys_addr, unsigned long size)
+__unsafe static inline struct mpf_intel *__bidi_indexable __safec_nullable
+mpf_from_void(void *__single __safec_nullable p, unsigned long size)
 {
-	void *__single p = early_memremap(phys_addr, size);
-
 	if (!p)
-		return __unsafe_forge_bidi_indexable(struct mpf_intel *, p, 0);
+		return NULL;
 	return __unsafe_forge_bidi_indexable(struct mpf_intel *, p, size);
 }
 
-__unsafe static inline unsigned int *__bidi_indexable
-mp_u32_early_memremap(resource_size_t phys_addr, unsigned long size)
+__unsafe static inline unsigned int *__bidi_indexable __safec_nullable
+mp_u32_from_void(void *__single __safec_nullable p, unsigned long size)
 {
-	void *__single p = early_memremap(phys_addr, size);
-
 	if (!p)
-		return __unsafe_forge_bidi_indexable(unsigned int *, p, 0);
+		return NULL;
 	return __unsafe_forge_bidi_indexable(unsigned int *, p, size);
 }
-#else
-#define mpc_early_memremap(phys_addr, size)	early_memremap(phys_addr, size)
-#define mpf_early_memremap(phys_addr, size)	early_memremap(phys_addr, size)
-#define mp_u32_early_memremap(phys_addr, size)	early_memremap(phys_addr, size)
-#endif
+
+__unsafe static __always_inline struct mpf_intel *
+mp_intel_from_u32(unsigned int *bp)
+{
+	return __unsafe_forge_single(struct mpf_intel *, bp);
+}
 /*
  * Checksum an MP configuration block.
  */
 
-static unsigned int num_procs __initdata;
-
-static int __init mpf_checksum(unsigned char *mp, int len)
+__unsafe static __always_inline const unsigned char *__bidi_indexable
+mpf_bytes(const void *mp, int len)
 {
-	int sum = 0;
-#ifdef __SAFE_C__
-	const unsigned char *__bidi_indexable p;
+	return __unsafe_forge_bidi_indexable(const unsigned char *, mp, len);
+}
 
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const unsigned char *, mp, len);
-	}
+__unsafe static __always_inline void
+mp_pr_bus_info(int busid, const char *__safec_sized_by(7) _Noescape str)
+{
+	apic_pr_verbose("Bus #%d is %s\n", busid,
+			__unsafe_forge_null_terminated(const char *, str));
+}
+
+__unsafe static __always_inline void
+mp_pr_table_id(const char *__null_terminated label,
+	       const char *__bidi_indexable _Noescape str)
+{
+	pr_info("MPTABLE: %s: %s\n", label,
+		__unsafe_forge_null_terminated(const char *, str));
+}
+
+__unsafe static __always_inline unsigned long mp_memparse(char *p)
+{
+	return memparse(__unsafe_forge_null_terminated(const char *, p), &p);
+}
+
+__unsafe static __always_inline unsigned char *__bidi_indexable
+mpc_entry_ptr(void *mpc, unsigned long len, int count)
+{
+	return __unsafe_forge_bidi_indexable(unsigned char *, mpc, len) + count;
+}
+
+__unsafe static __always_inline struct mpc_bus *
+mpc_bus_from_ptr(unsigned char *mpt)
+{
+	return __unsafe_forge_single(struct mpc_bus *, mpt);
+}
+
+__unsafe static __always_inline struct mpc_intsrc *
+mpc_intsrc_from_ptr(unsigned char *mpt)
+{
+	return __unsafe_forge_single(struct mpc_intsrc *, mpt);
+}
+
+__unsafe static __always_inline void mp_bug(void)
+{
+	BUG();
+}
+
+__unsafe static unsigned int num_procs __initdata;
+
+static int __init mpf_checksum(const void *mp, int len)
+{
+	const unsigned char *__bidi_indexable p = mpf_bytes(mp, len);
+	int sum = 0;
+
 	while (len--)
 		sum += *p++;
-#else
-	while (len--)
-		sum += *mp++;
-#endif
 
 	return sum & 0xFF;
 }
@@ -117,10 +152,7 @@ static void __init mpc_oem_bus_info(struct mpc_bus *m, char *__safec_sized_by(7)
 {
 	memcpy(str, m->bustype, 6);
 	str[6] = 0;
-	__unsafe {
-		apic_pr_verbose("Bus #%d is %s\n", m->busid,
-				__unsafe_forge_null_terminated(const char *, str));
-	}
+	mp_pr_bus_info(m->busid, str);
 }
 
 static void __init MP_bus_info(struct mpc_bus *m)
@@ -199,7 +231,7 @@ static int __init smp_check_mpc(struct mpc_table *mpc, char *__safec_sized_by(10
 		       mpc->signature[2], mpc->signature[3]);
 		return 0;
 	}
-	if (mpf_checksum((unsigned char *)mpc, mpc->length)) {
+	if (mpf_checksum(mpc, mpc->length)) {
 		pr_err("MPTABLE: checksum error!\n");
 		return 0;
 	}
@@ -213,28 +245,23 @@ static int __init smp_check_mpc(struct mpc_table *mpc, char *__safec_sized_by(10
 	}
 	memcpy(oem, mpc->oem, 8);
 	oem[8] = 0;
-	__unsafe {
-		pr_info("MPTABLE: OEM ID: %s\n",
-			__unsafe_forge_null_terminated(const char *, oem));
-	}
+	mp_pr_table_id("OEM ID", oem);
 
 	memcpy(str, mpc->productid, 12);
 	str[12] = 0;
 
-	__unsafe {
-		pr_info("MPTABLE: Product ID: %s\n",
-			__unsafe_forge_null_terminated(const char *, str));
-	}
+	mp_pr_table_id("Product ID", str);
 
 	pr_info("MPTABLE: APIC at: 0x%X\n", mpc->lapic);
 
 	return 1;
 }
 
-static void skip_entry(unsigned char *__bidi_indexable *ptr, int *count, int size)
+static inline unsigned char *__bidi_indexable
+skip_entry(unsigned char *__bidi_indexable ptr, int *count, int size)
 {
-	*ptr += size;
 	*count += size;
+	return ptr + size;
 }
 
 static void __init smp_dump_mptable(struct mpc_table *mpc, unsigned char *mpt)
@@ -252,11 +279,7 @@ static int __init smp_read_mpc(struct mpc_table *mpc, unsigned early)
 
 	int count = sizeof(*mpc);
 #ifdef __SAFE_C__
-	unsigned char *__bidi_indexable mpt;
-
-	__unsafe {
-		mpt = __unsafe_forge_bidi_indexable(unsigned char *, mpc, mpc->length) + count;
-	}
+	unsigned char *__bidi_indexable mpt = mpc_entry_ptr(mpc, mpc->length, count);
 #else
 	unsigned char *mpt = ((unsigned char *)mpc) + count;
 #endif
@@ -286,11 +309,11 @@ static int __init smp_read_mpc(struct mpc_table *mpc, unsigned early)
 				MP_processor_info((struct mpc_cpu *)mpt);
 #endif
 			}
-			skip_entry(&mpt, &count, sizeof(struct mpc_cpu));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_cpu));
 			break;
 		case MP_BUS:
-			MP_bus_info((struct mpc_bus *)mpt);
-			skip_entry(&mpt, &count, sizeof(struct mpc_bus));
+			MP_bus_info(mpc_bus_from_ptr(mpt));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_bus));
 			break;
 		case MP_IOAPIC:
 #ifdef __SAFE_C__
@@ -303,7 +326,7 @@ static int __init smp_read_mpc(struct mpc_table *mpc, unsigned early)
 #else
 			MP_ioapic_info((struct mpc_ioapic *)mpt);
 #endif
-			skip_entry(&mpt, &count, sizeof(struct mpc_ioapic));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_ioapic));
 			break;
 		case MP_INTSRC:
 #ifdef __SAFE_C__
@@ -316,7 +339,7 @@ static int __init smp_read_mpc(struct mpc_table *mpc, unsigned early)
 #else
 			mp_save_irq((struct mpc_intsrc *)mpt);
 #endif
-			skip_entry(&mpt, &count, sizeof(struct mpc_intsrc));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_intsrc));
 			break;
 		case MP_LINTSRC:
 #ifdef __SAFE_C__
@@ -329,7 +352,7 @@ static int __init smp_read_mpc(struct mpc_table *mpc, unsigned early)
 #else
 			MP_lintsrc_info((struct mpc_lintsrc *)mpt);
 #endif
-			skip_entry(&mpt, &count, sizeof(struct mpc_lintsrc));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_lintsrc));
 			break;
 		default:
 			/* wrong mptable */
@@ -508,15 +531,17 @@ static inline void __init construct_default_ISA_mptable(int mpc_default_type)
 	}
 }
 
-static unsigned long mpf_base;
-static bool mpf_found;
+__unsafe static unsigned long mpf_base;
+__unsafe static bool mpf_found;
 
-static unsigned long __init get_mpc_size(unsigned long physptr)
+__unsafe static unsigned long __init get_mpc_size(unsigned long physptr)
 {
 	struct mpc_table *mpc;
 	unsigned long size;
 
-	mpc = mpc_early_memremap(physptr, PAGE_SIZE);
+	mpc = mpc_from_void(early_memremap(physptr, PAGE_SIZE), PAGE_SIZE);
+	if (!mpc)
+		return 0;
 	size = mpc->length;
 	early_memunmap(mpc, PAGE_SIZE);
 	apic_pr_verbose("  mpc: %lx-%lx\n", physptr, physptr + size);
@@ -524,28 +549,35 @@ static unsigned long __init get_mpc_size(unsigned long physptr)
 	return size;
 }
 
+__unsafe static int __init mp_read_phys_mpc(unsigned long physptr,
+					    unsigned long size,
+					    unsigned int early)
+{
+	struct mpc_table *mpc = mpc_from_void(early_memremap(physptr, size), size);
+
+	if (!mpc)
+		return -1;
+	if (!smp_read_mpc(mpc, early)) {
+		early_memunmap(mpc, size);
+		return -1;
+	}
+	early_memunmap(mpc, size);
+	return 0;
+}
+
 static int __init check_physptr(struct mpf_intel *mpf, unsigned int early)
 {
-	struct mpc_table *mpc;
 	unsigned long size;
 
 	size = get_mpc_size(mpf->physptr);
-	mpc = mpc_early_memremap(mpf->physptr, size);
-
-	/*
-	 * Read the physical hardware table.  Anything here will
-	 * override the defaults.
-	 */
-	if (!smp_read_mpc(mpc, early)) {
+	if (mp_read_phys_mpc(mpf->physptr, size, early)) {
 #ifdef CONFIG_X86_LOCAL_APIC
 		smp_found_config = 0;
 #endif
 		pr_err("BIOS bug, MP table errors detected!...\n");
 		pr_cont("... disabling SMP support. (tell your hw vendor)\n");
-		early_memunmap(mpc, size);
 		return -1;
 	}
-	early_memunmap(mpc, size);
 
 	if (early)
 		return -1;
@@ -576,10 +608,20 @@ static int __init check_physptr(struct mpf_intel *mpf, unsigned int early)
 /*
  * Scan the memory blocks for an SMP configuration block.
  */
+__unsafe static bool __init mp_read_mpf(struct mpf_intel *mpf_out)
+{
+	struct mpf_intel *mpf = mpf_from_void(early_memremap(mpf_base, sizeof(*mpf)),
+					      sizeof(*mpf));
+
+	if (!mpf)
+		return false;
+	*mpf_out = *mpf;
+	early_memunmap(mpf, sizeof(*mpf));
+	return true;
+}
+
 static __init void mpparse_get_smp_config(unsigned int early)
 {
-	struct mpf_intel *mpf;
-
 	if (!smp_found_config)
 		return;
 
@@ -596,49 +638,47 @@ static __init void mpparse_get_smp_config(unsigned int early)
 	if (acpi_lapic && acpi_ioapic)
 		return;
 
-	mpf = mpf_early_memremap(mpf_base, sizeof(*mpf));
-	if (!mpf) {
-		pr_err("MPTABLE: error mapping MP table\n");
-		return;
-	}
+	{
+		struct mpf_intel mpf;
 
-	pr_info("Intel MultiProcessor Specification v1.%d\n",
-		mpf->specification);
-#if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_X86_32)
-	if (mpf->feature2 & (1 << 7)) {
-		pr_info("    IMCR and PIC compatibility mode.\n");
-		pic_mode = 1;
-	} else {
-		pr_info("    Virtual Wire compatibility mode.\n");
-		pic_mode = 0;
-	}
-#endif
-	/*
-	 * Now see if we need to read further.
-	 */
-	if (mpf->feature1) {
-		if (early) {
-			/* Local APIC has default address */
-			register_lapic_address(APIC_DEFAULT_PHYS_BASE);
-			goto out;
+		if (!mp_read_mpf(&mpf)) {
+			pr_err("MPTABLE: error mapping MP table\n");
+			return;
 		}
 
-		pr_info("Default MP configuration #%d\n", mpf->feature1);
-		construct_default_ISA_mptable(mpf->feature1);
+		pr_info("Intel MultiProcessor Specification v1.%d\n",
+			mpf.specification);
+#if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_X86_32)
+		if (mpf.feature2 & (1 << 7)) {
+			pr_info("    IMCR and PIC compatibility mode.\n");
+			pic_mode = 1;
+		} else {
+			pr_info("    Virtual Wire compatibility mode.\n");
+			pic_mode = 0;
+		}
+#endif
+		/*
+		 * Now see if we need to read further.
+		 */
+		if (mpf.feature1) {
+			if (early) {
+				/* Local APIC has default address */
+				register_lapic_address(APIC_DEFAULT_PHYS_BASE);
+				return;
+			}
 
-	} else if (mpf->physptr) {
-		if (check_physptr(mpf, early))
-			goto out;
-	} else
-		BUG();
+			pr_info("Default MP configuration #%d\n", mpf.feature1);
+			construct_default_ISA_mptable(mpf.feature1);
+
+		} else if (mpf.physptr) {
+			if (check_physptr(&mpf, early))
+				return;
+		} else
+			mp_bug();
+	}
 
 	if (!early && !acpi_lapic)
 		pr_info("Processors: %d\n", num_procs);
-	/*
-	 * Only use the first configuration found.
-	 */
-out:
-	early_memunmap(mpf, sizeof(*mpf));
 }
 
 void __init mpparse_parse_early_smp_config(void)
@@ -656,9 +696,41 @@ static void __init smp_reserve_memory(struct mpf_intel *mpf)
 	memblock_reserve(mpf->physptr, get_mpc_size(mpf->physptr));
 }
 
+__unsafe static int __init mp_scan_one(unsigned long base, unsigned long length)
+{
+	unsigned int *bp = mp_u32_from_void(early_memremap(base, length), length);
+	struct mpf_intel *mpf;
+	int ret = 0;
+
+	if (!bp)
+		return 0;
+
+	mpf = mp_intel_from_u32(bp);
+	if ((*bp == SMP_MAGIC_IDENT) &&
+	    (mpf->length == 1) &&
+	    !mpf_checksum(bp, 16) &&
+	    ((mpf->specification == 1) || (mpf->specification == 4))) {
+#ifdef CONFIG_X86_LOCAL_APIC
+		smp_found_config = 1;
+#endif
+		mpf_base = base;
+		mpf_found = true;
+
+		pr_info("found SMP MP-table at [mem %#010lx-%#010lx]\n",
+			base, base + sizeof(*mpf) - 1);
+
+		memblock_reserve(base, sizeof(*mpf));
+		if (mpf->physptr)
+			smp_reserve_memory(mpf);
+
+		ret = 1;
+	}
+	early_memunmap(bp, length);
+	return ret;
+}
+
 static int __init smp_scan_config(unsigned long base, unsigned long length)
 {
-	unsigned int *bp;
 	struct mpf_intel *mpf;
 	int ret = 0;
 
@@ -666,30 +738,7 @@ static int __init smp_scan_config(unsigned long base, unsigned long length)
 	BUILD_BUG_ON(sizeof(*mpf) != 16);
 
 	while (length > 0) {
-		bp = mp_u32_early_memremap(base, length);
-		mpf = (struct mpf_intel *)bp;
-		if ((*bp == SMP_MAGIC_IDENT) &&
-		    (mpf->length == 1) &&
-		    !mpf_checksum((unsigned char *)bp, 16) &&
-		    ((mpf->specification == 1)
-		     || (mpf->specification == 4))) {
-#ifdef CONFIG_X86_LOCAL_APIC
-			smp_found_config = 1;
-#endif
-			mpf_base = base;
-			mpf_found = true;
-
-			pr_info("found SMP MP-table at [mem %#010lx-%#010lx]\n",
-				base, base + sizeof(*mpf) - 1);
-
-			memblock_reserve(base, sizeof(*mpf));
-			if (mpf->physptr)
-				smp_reserve_memory(mpf);
-
-			ret = 1;
-		}
-		early_memunmap(bp, length);
-
+		ret = mp_scan_one(base, length);
 		if (ret)
 			break;
 
@@ -738,7 +787,7 @@ void __init mpparse_find_mptable(void)
 }
 
 #ifdef CONFIG_X86_IO_APIC
-static u8 __initdata irq_used[MAX_IRQ_SOURCES];
+__unsafe static u8 __initdata irq_used[MAX_IRQ_SOURCES];
 
 static int  __init get_MP_intsrc_index(struct mpc_intsrc *m)
 {
@@ -778,7 +827,14 @@ static int  __init get_MP_intsrc_index(struct mpc_intsrc *m)
 
 #define SPARE_SLOT_NUM 20
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	struct mpc_intsrc *_Unchecked __safec_nullable ptr[SPARE_SLOT_NUM];
+} __safec_m_spare_box __initdata;
+#define m_spare (__safec_m_spare_box.ptr)
+#else
 static struct mpc_intsrc __initdata *__safec_nullable m_spare[SPARE_SLOT_NUM];
+#endif
 
 static void __init check_irq_src(struct mpc_intsrc *m, int *nr_m_spare)
 {
@@ -832,39 +888,28 @@ static int  __init replace_intsrc_all(struct mpc_table *mpc,
 #endif
 	int count = sizeof(*mpc);
 	int nr_m_spare = 0;
-#ifdef __SAFE_C__
-	unsigned char *__bidi_indexable mpt;
 	unsigned long max_len = (mpc_new_phys && mpc_new_length > mpc->length) ?
 				mpc_new_length : mpc->length;
-
-	__unsafe {
-		mpt = __unsafe_forge_bidi_indexable(unsigned char *, mpc, max_len) + count;
-	}
-#else
-	unsigned char *mpt = ((unsigned char *)mpc) + count;
-#endif
+	unsigned char *__bidi_indexable mpt = mpc_entry_ptr(mpc, max_len, count);
 
 	pr_info("mpc_length %x\n", mpc->length);
 	while (count < mpc->length) {
 		switch (*mpt) {
 		case MP_PROCESSOR:
-			skip_entry(&mpt, &count, sizeof(struct mpc_cpu));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_cpu));
 			break;
 		case MP_BUS:
-			skip_entry(&mpt, &count, sizeof(struct mpc_bus));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_bus));
 			break;
 		case MP_IOAPIC:
-			skip_entry(&mpt, &count, sizeof(struct mpc_ioapic));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_ioapic));
 			break;
 		case MP_INTSRC:
-			__unsafe {
-				check_irq_src(__unsafe_forge_single(struct mpc_intsrc *, mpt),
-					      &nr_m_spare);
-			}
-			skip_entry(&mpt, &count, sizeof(struct mpc_intsrc));
+			check_irq_src(mpc_intsrc_from_ptr(mpt), &nr_m_spare);
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_intsrc));
 			break;
 		case MP_LINTSRC:
-			skip_entry(&mpt, &count, sizeof(struct mpc_lintsrc));
+			mpt = skip_entry(mpt, &count, sizeof(struct mpc_lintsrc));
 			break;
 		default:
 			/* wrong mptable */
@@ -886,14 +931,15 @@ static int  __init replace_intsrc_all(struct mpc_table *mpc,
 			continue;
 
 		if (nr_m_spare > 0) {
-			struct mpc_intsrc *spare;
-
 			apic_pr_verbose("*NEW* found\n");
 			nr_m_spare--;
-			spare = m_spare[nr_m_spare];
-			if (spare)
-				memcpy(spare, &mp_irqs[i], sizeof(mp_irqs[i]));
-			m_spare[nr_m_spare] = NULL;
+			__unsafe {
+				struct mpc_intsrc *spare = m_spare[nr_m_spare];
+
+				if (spare)
+					memcpy(spare, &mp_irqs[i], sizeof(mp_irqs[i]));
+				m_spare[nr_m_spare] = NULL;
+			}
 		} else {
 #ifdef __SAFE_C__
 			count += sizeof(struct mpc_intsrc);
@@ -918,7 +964,7 @@ static int  __init replace_intsrc_all(struct mpc_table *mpc,
 out:
 	/* update checksum */
 	mpc->checksum = 0;
-	mpc->checksum -= mpf_checksum((unsigned char *)mpc, mpc->length);
+	mpc->checksum -= mpf_checksum(mpc, mpc->length);
 
 	return 0;
 }
@@ -935,11 +981,11 @@ static int __init update_mptable_setup(char *str)
 }
 early_param("update_mptable", update_mptable_setup);
 
-static unsigned long __initdata mpc_new_phys;
-static unsigned long mpc_new_length __initdata = 4096;
+__unsafe static unsigned long __initdata mpc_new_phys;
+__unsafe static unsigned long mpc_new_length __initdata = 4096;
 
 /* alloc_mptable or alloc_mptable=4k */
-static int __initdata alloc_mptable;
+__unsafe static int __initdata alloc_mptable;
 static int __init parse_alloc_mptable_opt(char *p)
 {
 	enable_update_mptable = 1;
@@ -949,19 +995,7 @@ static int __init parse_alloc_mptable_opt(char *p)
 	alloc_mptable = 1;
 	if (!p)
 		return 0;
-#ifdef __SAFE_C__
-	{
-		const char *__null_terminated np;
-		char *_Unchecked __single endp;
-
-		__unsafe {
-			np = __unsafe_forge_null_terminated(const char *, p);
-		}
-		mpc_new_length = memparse(np, &endp);
-	}
-#else
-	mpc_new_length = memparse(p, &p);
-#endif
+	mpc_new_length = mp_memparse(p);
 	return 0;
 }
 early_param("alloc_mptable", parse_alloc_mptable_opt);
@@ -972,7 +1006,7 @@ void __init e820__memblock_alloc_reserved_mpc_new(void)
 		mpc_new_phys = e820__memblock_alloc_reserved(mpc_new_length, 4);
 }
 
-static int __init update_mp_table(void)
+__unsafe static int __init mp_update_mp_table(void)
 {
 	char str[16];
 	char oem[10];
@@ -986,7 +1020,7 @@ static int __init update_mp_table(void)
 	if (!mpf_found)
 		return 0;
 
-	mpf = mpf_early_memremap(mpf_base, sizeof(*mpf));
+	mpf = mpf_from_void(early_memremap(mpf_base, sizeof(*mpf)), sizeof(*mpf));
 	if (!mpf) {
 		pr_err("MPTABLE: mpf early_memremap() failed\n");
 		return 0;
@@ -1002,7 +1036,7 @@ static int __init update_mp_table(void)
 		goto do_unmap_mpf;
 
 	size = get_mpc_size(mpf->physptr);
-	mpc = mpc_early_memremap(mpf->physptr, size);
+	mpc = mpc_from_void(early_memremap(mpf->physptr, size), size);
 	if (!mpc) {
 		pr_err("MPTABLE: mpc early_memremap() failed\n");
 		goto do_unmap_mpf;
@@ -1024,16 +1058,16 @@ static int __init update_mp_table(void)
 		unsigned char old, new;
 		/* check if we can change the position */
 		mpc->checksum = 0;
-		old = mpf_checksum((unsigned char *)mpc, mpc->length);
+		old = mpf_checksum(mpc, mpc->length);
 		mpc->checksum = 0xff;
-		new = mpf_checksum((unsigned char *)mpc, mpc->length);
+		new = mpf_checksum(mpc, mpc->length);
 		if (old == new) {
 			pr_info("mpc is readonly, please try alloc_mptable instead\n");
 			goto do_unmap_mpc;
 		}
 		pr_info("use in-position replacing\n");
 	} else {
-		mpc_new = mpc_early_memremap(mpc_new_phys, mpc_new_length);
+		mpc_new = mpc_from_void(early_memremap(mpc_new_phys, mpc_new_length), mpc_new_length);
 		if (!mpc_new) {
 			pr_err("MPTABLE: new mpc early_memremap() failed\n");
 			goto do_unmap_mpc;
@@ -1047,7 +1081,7 @@ static int __init update_mp_table(void)
 		if (mpc_new_phys - mpf->physptr) {
 			struct mpf_intel *mpf_new;
 			/* steal 16 bytes from [0, 1k) */
-			mpf_new = mpf_early_memremap(0x400 - 16, sizeof(*mpf_new));
+			mpf_new = mpf_from_void(early_memremap(0x400 - 16, sizeof(*mpf_new)), sizeof(*mpf_new));
 			if (!mpf_new) {
 				pr_err("MPTABLE: new mpf early_memremap() failed\n");
 				goto do_unmap_mpc;
@@ -1059,7 +1093,7 @@ static int __init update_mp_table(void)
 			mpf->physptr = mpc_new_phys;
 		}
 		mpf->checksum = 0;
-		mpf->checksum -= mpf_checksum((unsigned char *)mpf, 16);
+		mpf->checksum -= mpf_checksum(mpf, 16);
 		pr_info("physptr new: %x\n", mpf->physptr);
 	}
 
@@ -1078,6 +1112,11 @@ do_unmap_mpf:
 	early_memunmap(mpf, sizeof(*mpf));
 
 	return 0;
+}
+
+static int __init update_mp_table(void)
+{
+	return mp_update_mp_table();
 }
 
 late_initcall(update_mp_table);

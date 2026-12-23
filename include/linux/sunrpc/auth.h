@@ -36,8 +36,8 @@
 struct rpcsec_gss_info;
 
 struct auth_cred {
-	const struct cred *cred;
-	const char *principal;	/* If present, this is a machine credential */
+	const struct cred *_Unchecked __safec_nullable cred;
+	const char *_Unchecked __safec_nullable principal;	/* If present, this is a machine credential */
 };
 
 /*
@@ -49,12 +49,12 @@ struct rpc_cred {
 	struct hlist_node	cr_hash;	/* hash chain */
 	struct list_head	cr_lru;		/* lru garbage collection */
 	struct rcu_head		cr_rcu;
-	struct rpc_auth *	cr_auth;
-	const struct rpc_credops *cr_ops;
+	struct rpc_auth *	_Unchecked cr_auth;
+	const struct rpc_credops *_Unchecked cr_ops;
 	unsigned long		cr_expire;	/* when to gc */
 	unsigned long		cr_flags;	/* various flags */
 	refcount_t		cr_count;	/* ref count */
-	const struct cred	*cr_cred;
+	const struct cred	*_Unchecked __safec_nullable cr_cred;
 
 	/* per-flavor data */
 };
@@ -77,14 +77,14 @@ struct rpc_auth {
 	unsigned int		au_ralign;	/* words before UL header */
 
 	unsigned long		au_flags;
-	const struct rpc_authops *au_ops;
+	const struct rpc_authops *_Unchecked au_ops;
 	rpc_authflavor_t	au_flavor;	/* pseudoflavor (note may
 						 * differ from the flavor in
 						 * au_ops->au_flavor in gss
 						 * case) */
 	refcount_t		au_count;	/* Reference counter */
 
-	struct rpc_cred_cache *	au_credcache;
+	struct rpc_cred_cache *	_Unchecked __safec_nullable au_credcache;
 	/* per-flavor data */
 };
 
@@ -94,7 +94,7 @@ struct rpc_auth {
 
 struct rpc_auth_create_args {
 	rpc_authflavor_t pseudoflavor;
-	const char *target_name;
+	const char *_Unchecked __safec_nullable target_name;
 };
 
 /* Flags for rpcauth_lookupcred() */
@@ -105,9 +105,9 @@ struct rpc_auth_create_args {
  * Client authentication ops
  */
 struct rpc_authops {
-	struct module		*owner;
+	struct module		*_Unchecked __safec_nullable owner;
 	rpc_authflavor_t	au_flavor;	/* flavor (RPC_AUTH_*) */
-	char *			au_name;
+	char *			_Unchecked au_name;
 	struct rpc_auth *	(*create)(const struct rpc_auth_create_args *,
 					  struct rpc_clnt *);
 	void			(*destroy)(struct rpc_auth *);
@@ -124,7 +124,7 @@ struct rpc_authops {
 };
 
 struct rpc_credops {
-	const char *		cr_name;	/* Name of the auth flavour */
+	const char *		_Unchecked cr_name;	/* Name of the auth flavour */
 	int			(*cr_init)(struct rpc_auth *, struct rpc_cred *);
 	void			(*crdestroy)(struct rpc_cred *);
 

@@ -12,11 +12,11 @@ struct waitid_info {
 struct wait_opts {
 	enum pid_type		wo_type;
 	int			wo_flags;
-	struct pid		*__safec_nullable wo_pid;
+	struct pid		*_Unchecked __safec_nullable wo_pid;
 
-	struct waitid_info	*__safec_nullable wo_info;
+	struct waitid_info	*_Unchecked __safec_nullable wo_info;
 	int			wo_stat;
-	struct rusage		*__safec_nullable wo_rusage;
+	struct rusage		*_Unchecked __safec_nullable wo_rusage;
 
 	wait_queue_entry_t		child_wait;
 	int			notask_error;

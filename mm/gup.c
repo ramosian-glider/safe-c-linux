@@ -33,66 +33,383 @@ static inline struct page *__gup_folio_head_page(struct folio *folio)
 {
 	__unsafe { return &folio->page; }
 }
-static inline struct page *__gup_err_page(long err)
+__unsafe static inline bool __gup_folio_is_pci_p2pdma(const struct folio *folio)
 {
-	__unsafe { return __unsafe_forge_single(struct page *, ERR_PTR(err)); }
+	return folio_is_pci_p2pdma(folio);
+}
+__unsafe static inline bool __gup_vma_is_fsdax(const struct vm_area_struct *vma)
+{
+	return vma_is_fsdax(vma);
+}
+__unsafe static inline bool __gup_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+static inline struct mm_struct *__gup_vma_mm(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_mm; }
+}
+__unsafe static inline struct page *
+__gup_pte_page(const struct vm_area_struct *vma, pte_t pte)
+{
+	return pte_page(pte);
+}
+__unsafe static inline bool
+__gup_vma_hugetlbfs_present(struct vm_area_struct *vma, unsigned long addr)
+{
+	struct hstate *__safec_nullable h = hstate_vma(vma);
+
+	return hugetlbfs_pagecache_present(h, vma, addr);
+}
+__unsafe static inline bool __gup_signal_pending(void)
+{
+	return signal_pending(current);
+}
+__unsafe static inline bool __gup_vma_has_fault(const struct vm_area_struct *vma)
+{
+	return vma->vm_ops && vma->vm_ops->fault;
+}
+__unsafe static inline bool
+__gup_vma_needs_pte_wp(const struct vm_area_struct *vma, pte_t pte)
+{
+	return pte_needs_soft_dirty_wp((struct vm_area_struct *)vma, pte) ||
+	       userfaultfd_pte_wp((struct vm_area_struct *)vma, pte);
+}
+__unsafe static inline void
+__gup_vma_pgtable_walk_end(const struct vm_area_struct *vma)
+{
+	vma_pgtable_walk_end((struct vm_area_struct *)vma);
+}
+__unsafe static inline void
+__gup_flush_anon_page(const struct vm_area_struct *vma,
+		      unsigned long page_addr, unsigned long vmaddr)
+{
+	flush_anon_page((struct vm_area_struct *)vma,
+			__unsafe_forge_single(struct page *, page_addr),
+			vmaddr);
+}
+__unsafe static inline bool
+__gup_must_unshare(const struct vm_area_struct *vma, unsigned int flags,
+		   unsigned long page_addr)
+{
+	return gup_must_unshare((struct vm_area_struct *)vma, flags,
+				__unsafe_forge_single(struct page *, page_addr));
+}
+__unsafe static inline struct address_space *
+__gup_file_mapping(const struct file *f)
+{
+	return f->f_mapping;
+}
+__unsafe static inline void __gup_fbatch_init(struct folio_batch *fb)
+{
+	folio_batch_init(fb);
+}
+__unsafe static inline void __gup_fbatch_release(struct folio_batch *fb)
+{
+	folio_batch_release(fb);
+}
+static inline struct folio *
+__gup_fbatch_folio(struct folio_batch *fb, unsigned int idx)
+{
+	return fb->folios[idx];
+}
+struct __gup_ptl_box {
+	spinlock_t *_Unchecked ptl;
+};
+__unsafe static inline pte_t *__safec_nullable
+__gup_pte_offset_map_lock(unsigned long mm_addr, pmd_t *pmd,
+			  unsigned long addr, struct __gup_ptl_box *box)
+{
+	spinlock_t *_Unchecked __single ptl = NULL;
+	pte_t *__safec_nullable ptep;
+
+	ptep = pte_offset_map_lock(__unsafe_forge_single(struct mm_struct *,
+							 mm_addr),
+				   pmd, addr, &ptl);
+	box->ptl = ptl;
+	return ptep;
+}
+static inline void
+__gup_pte_unmap_unlock(pte_t *ptep, struct __gup_ptl_box *box)
+{
+	__unsafe { pte_unmap_unlock(ptep, box->ptl); }
+}
+static inline void __gup_pmd_lock(struct mm_struct *mm, pmd_t *pmd,
+				  struct __gup_ptl_box *box)
+{
+	box->ptl = pmd_lock(mm, pmd);
+}
+static inline void __gup_pud_lock(struct mm_struct *mm, pud_t *pudp,
+				  struct __gup_ptl_box *box)
+{
+	box->ptl = pud_lock(mm, pudp);
+}
+static inline void __gup_ptl_unlock(struct __gup_ptl_box *box)
+{
+	__unsafe { spin_unlock(box->ptl); }
+}
+__unsafe static inline void __noreturn __gup_bug(void)
+{
+	BUG();
+}
+__unsafe static inline struct address_space *__safec_nullable
+__gup_read_mapping(const struct folio *folio)
+{
+	return READ_ONCE(folio->mapping);
+}
+__unsafe static inline loff_t __gup_file_size(const struct file *f)
+{
+	return i_size_read(file_inode(f));
+}
+__unsafe static inline void __gup_warn_stack(struct vm_area_struct *vma,
+					     unsigned long addr)
+{
+	pr_warn("GUP no longer grows the stack in %s (%d): %lx-%lx (%lx)\n",
+		current->comm, task_pid_nr(current),
+		vma->vm_start, vma->vm_end, addr);
+}
+__unsafe static inline struct page *
+__gup_err_page(const struct vm_area_struct *vma, long err)
+{
+	return __unsafe_forge_single(struct page *, ERR_PTR(err));
+}
+__unsafe static inline struct page *__safec_nullable
+__gup_get_page_nullable(struct page *_Unchecked *pages, unsigned long npages,
+			unsigned long idx)
+{
+	unsigned long p = (unsigned long)__unsafe_forge_bidi_indexable(
+		struct page *_Unchecked *, pages, (size_t)npages * sizeof(*pages))[idx];
+
+	return p ? __unsafe_forge_single(struct page *, p) : NULL;
+}
+__unsafe static inline struct page *
+__gup_get_page(struct page *_Unchecked *pages, unsigned long npages,
+	       unsigned long idx)
+{
+	return __unsafe_forge_single(struct page *,
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *, pages,
+					      (size_t)npages * sizeof(*pages))[idx]);
+}
+__unsafe static inline void
+__gup_set_page(struct page *_Unchecked *__safec_nullable pages,
+	       unsigned long npages, unsigned long idx,
+	       struct page *__safec_nullable page)
+{
+	if (pages)
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *, pages,
+					      (size_t)npages * sizeof(*pages))[idx] = page;
+}
+__unsafe static inline struct folio *__safec_nullable
+__gup_get_folio_nullable(struct folio *_Unchecked *folios, unsigned long nfolios,
+			 unsigned long idx)
+{
+	unsigned long f = (unsigned long)__unsafe_forge_bidi_indexable(
+		struct folio *_Unchecked *, folios, (size_t)nfolios * sizeof(*folios))[idx];
+
+	return f ? __unsafe_forge_single(struct folio *, f) : NULL;
+}
+__unsafe static inline void
+__gup_set_folio(struct folio *_Unchecked *folios, unsigned long nfolios,
+		unsigned long idx, struct folio *__safec_nullable folio)
+{
+	__unsafe_forge_bidi_indexable(struct folio *_Unchecked *, folios,
+				      (size_t)nfolios * sizeof(*folios))[idx] = folio;
+}
+__unsafe static inline unsigned int
+__gup_folio_run(struct page *_Unchecked *list, unsigned long npages,
+		unsigned long i)
+{
+	struct page *_Unchecked *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct page *_Unchecked *, list,
+					      (size_t)npages * sizeof(*list));
+	const struct folio *folio =
+		page_folio(__unsafe_forge_single(struct page *, arr[i]));
+	unsigned int nr;
+
+	for (nr = i + 1; nr < npages; nr++) {
+		if (page_folio(__unsafe_forge_single(struct page *, arr[nr])) !=
+		    folio)
+			break;
+	}
+	return nr;
+}
+__unsafe static inline unsigned long
+__gup_same_folio_run(struct folio *_Unchecked *folios, unsigned long nfolios,
+		     unsigned long i)
+{
+	struct folio *_Unchecked *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct folio *_Unchecked *,
+					      folios,
+					      (size_t)nfolios * sizeof(*folios));
+	struct folio *_Unchecked fi = arr[i];
+	unsigned long j;
+
+	for (j = i + 1; j < nfolios; j++) {
+		if (arr[j] != fi)
+			break;
+	}
+	return j;
+}
+__unsafe static inline struct page *__gup_page_add(struct page *page,
+						   unsigned long nr_pages)
+{
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)page + nr_pages * sizeof(*page));
+}
+__unsafe static inline pte_t *__gup_pte_next(pte_t *ptep)
+{
+	return __unsafe_forge_single(pte_t *, (unsigned long)ptep + sizeof(*ptep));
+}
+__unsafe static inline pmd_t *__gup_pmd_next(pmd_t *pmdp)
+{
+	return __unsafe_forge_single(pmd_t *, (unsigned long)pmdp + sizeof(*pmdp));
+}
+__unsafe static inline pud_t *__gup_pud_next(pud_t *pudp)
+{
+	return __unsafe_forge_single(pud_t *, (unsigned long)pudp + sizeof(*pudp));
+}
+__unsafe static inline p4d_t *__gup_p4d_next(p4d_t *p4dp)
+{
+	return __unsafe_forge_single(p4d_t *, (unsigned long)p4dp + sizeof(*p4dp));
+}
+__unsafe static inline pgd_t *__gup_pgd_next(pgd_t *pgdp)
+{
+	return __unsafe_forge_single(pgd_t *, (unsigned long)pgdp + sizeof(*pgdp));
+}
+__unsafe static inline struct page *__gup_pmd_leaf_page(pmd_t orig,
+							 unsigned long addr)
+{
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)pmd_page(orig) +
+		(((addr & ~PMD_MASK) >> PAGE_SHIFT) * sizeof(struct page)));
+}
+__unsafe static inline struct page *__gup_pud_leaf_page(pud_t orig,
+							 unsigned long addr)
+{
+	return __unsafe_forge_single(struct page *,
+		(unsigned long)pud_page(orig) +
+		(((addr & ~PUD_MASK) >> PAGE_SHIFT) * sizeof(struct page)));
 }
 #else
 #define __gup_folio_head_page(folio) (&(folio)->page)
-#define __gup_err_page(err) ERR_PTR(err)
+#define __gup_folio_is_pci_p2pdma(folio) folio_is_pci_p2pdma(folio)
+#define __gup_vma_is_fsdax(vma) vma_is_fsdax(vma)
+#define __gup_fatal_signal_pending() fatal_signal_pending(current)
+#define __gup_vma_mm(vma) ((vma)->vm_mm)
+#define __gup_pte_page(vma, pte) pte_page(pte)
+#define __gup_vma_hugetlbfs_present(vma, addr) \
+	hugetlbfs_pagecache_present(hstate_vma(vma), (vma), (addr))
+#define __gup_signal_pending() signal_pending(current)
+#define __gup_vma_has_fault(vma) ((vma)->vm_ops && (vma)->vm_ops->fault)
+#define __gup_vma_needs_pte_wp(vma, pte) \
+	(pte_needs_soft_dirty_wp((struct vm_area_struct *)(vma), (pte)) || \
+	 userfaultfd_pte_wp((struct vm_area_struct *)(vma), (pte)))
+#define __gup_vma_pgtable_walk_end(vma) vma_pgtable_walk_end(vma)
+#define __gup_flush_anon_page(vma, page_addr, vmaddr) \
+	flush_anon_page((struct vm_area_struct *)(vma), \
+			(struct page *)(page_addr), (vmaddr))
+#define __gup_must_unshare(vma, flags, page_addr) \
+	gup_must_unshare((vma), (flags), (struct page *)(page_addr))
+#define __gup_file_mapping(f) ((f)->f_mapping)
+#define __gup_fbatch_init(fb) folio_batch_init(fb)
+#define __gup_fbatch_release(fb) folio_batch_release(fb)
+#define __gup_fbatch_folio(fb, idx) ((fb)->folios[(idx)])
+struct __gup_ptl_box {
+	spinlock_t *ptl;
+};
+#define __gup_pte_offset_map_lock(mm_addr, pmd, addr, box) \
+	pte_offset_map_lock((struct mm_struct *)(mm_addr), (pmd), (addr), &(box)->ptl)
+#define __gup_pte_unmap_unlock(ptep, box) pte_unmap_unlock((ptep), (box)->ptl)
+#define __gup_pmd_lock(mm, pmd, box) \
+	do { (box)->ptl = pmd_lock((mm), (pmd)); } while (0)
+#define __gup_pud_lock(mm, pudp, box) \
+	do { (box)->ptl = pud_lock((mm), (pudp)); } while (0)
+#define __gup_ptl_unlock(box) spin_unlock((box)->ptl)
+#define __gup_bug() BUG()
+#define __gup_read_mapping(folio) READ_ONCE((folio)->mapping)
+#define __gup_file_size(f) i_size_read(file_inode(f))
+#define __gup_warn_stack(vma, addr) \
+	pr_warn("GUP no longer grows the stack in %s (%d): %lx-%lx (%lx)\n", \
+		current->comm, task_pid_nr(current), \
+		(vma)->vm_start, (vma)->vm_end, (addr))
+static inline unsigned int
+__gup_folio_run(struct page **list, unsigned long npages, unsigned long i)
+{
+	struct folio *folio = page_folio(list[i]);
+	unsigned int nr;
+
+	for (nr = i + 1; nr < npages; nr++) {
+		if (page_folio(list[nr]) != folio)
+			break;
+	}
+	return nr;
+}
+static inline unsigned long
+__gup_same_folio_run(struct folio **folios, unsigned long nfolios,
+		     unsigned long i)
+{
+	struct folio *fi = folios[i];
+	unsigned long j;
+
+	for (j = i + 1; j < nfolios; j++) {
+		if (folios[j] != fi)
+			break;
+	}
+	return j;
+}
+#define __gup_err_page(vma, err) ERR_PTR(err)
+#define __gup_get_page_nullable(pages, npages, idx) ((pages)[(idx)])
+#define __gup_get_page(pages, npages, idx) ((pages)[(idx)])
+#define __gup_set_page(pages, npages, idx, page) \
+	do { if (pages) (pages)[(idx)] = (page); } while (0)
+#define __gup_get_folio_nullable(folios, nfolios, idx) ((folios)[(idx)])
+#define __gup_set_folio(folios, nfolios, idx, folio) \
+	do { (folios)[(idx)] = (folio); } while (0)
+#define __gup_page_add(page, nr_pages) ((page) + (nr_pages))
+#define __gup_pte_next(ptep) ((ptep) + 1)
+#define __gup_pmd_next(pmdp) ((pmdp) + 1)
+#define __gup_pud_next(pudp) ((pudp) + 1)
+#define __gup_p4d_next(p4dp) ((p4dp) + 1)
+#define __gup_pgd_next(pgdp) ((pgdp) + 1)
+#define __gup_pmd_leaf_page(orig, addr) \
+	(pmd_page(orig) + ((addr & ~PMD_MASK) >> PAGE_SHIFT))
+#define __gup_pud_leaf_page(orig, addr) \
+	(pud_page(orig) + ((addr & ~PUD_MASK) >> PAGE_SHIFT))
 #endif
 
-static inline void sanity_check_pinned_pages(struct page **pages,
+static inline void sanity_check_pinned_page(struct page *page)
+{
+	struct folio *folio;
+
+	if (!IS_ENABLED(CONFIG_DEBUG_VM))
+		return;
+
+	folio = page_folio(page);
+
+	if (is_zero_page(page) || !folio_test_anon(folio))
+		return;
+	if (!folio_test_large(folio) || folio_test_hugetlb(folio))
+		VM_WARN_ON_ONCE_FOLIO(!PageAnonExclusive(__gup_folio_head_page(folio)), folio);
+	else
+		/* Either a PTE-mapped or a PMD-mapped THP. */
+		VM_WARN_ON_ONCE_PAGE(!PageAnonExclusive(__gup_folio_head_page(folio)) &&
+				     !PageAnonExclusive(page), page);
+}
+
+static inline void sanity_check_pinned_pages(struct page *_Unchecked *pages,
 					     unsigned long npages)
 {
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
 	unsigned long i;
 
 	if (!IS_ENABLED(CONFIG_DEBUG_VM))
 		return;
 
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)npages * sizeof(*pages));
-	}
 	for (i = 0; i < npages; i++) {
-		struct page *page = pvec[i];
-#else
-	if (!IS_ENABLED(CONFIG_DEBUG_VM))
-		return;
+		struct page *__safec_nullable page =
+			__gup_get_page_nullable(pages, npages, i);
 
-	/*
-	 * We only pin anonymous pages if they are exclusive. Once pinned, we
-	 * can no longer turn them possibly shared and PageAnonExclusive() will
-	 * stick around until the page is freed.
-	 *
-	 * We'd like to verify that our pinned anonymous pages are still mapped
-	 * exclusively. The issue with anon THP is that we don't know how
-	 * they are/were mapped when pinning them. However, for anon
-	 * THP we can assume that either the given page (PTE-mapped THP) or
-	 * the head page (PMD-mapped THP) should be PageAnonExclusive(). If
-	 * neither is the case, there is certainly something wrong.
-	 */
-	for (; npages; npages--, pages++) {
-		struct page *page = *pages;
-#endif
-		struct folio *folio;
-
-		if (!page)
-			continue;
-
-		folio = page_folio(page);
-
-		if (is_zero_page(page) ||
-		    !folio_test_anon(folio))
-			continue;
-		if (!folio_test_large(folio) || folio_test_hugetlb(folio))
-			VM_WARN_ON_ONCE_FOLIO(!PageAnonExclusive(__gup_folio_head_page(folio)), folio);
-		else
-			/* Either a PTE-mapped or a PMD-mapped THP. */
-			VM_WARN_ON_ONCE_PAGE(!PageAnonExclusive(__gup_folio_head_page(folio)) &&
-					     !PageAnonExclusive(page), page);
+		if (page)
+			sanity_check_pinned_page(page);
 	}
 }
 
@@ -182,7 +499,7 @@ int __must_check try_grab_folio(struct folio *folio, int refs,
 	    unlikely(__folio_ref_count_over_limit(folio, ref_count)))
 		return -ENOMEM;
 
-	if (unlikely(!(flags & FOLL_PCI_P2PDMA) && folio_is_pci_p2pdma(folio)))
+	if (unlikely(!(flags & FOLL_PCI_P2PDMA) && __gup_folio_is_pci_p2pdma(folio)))
 		return -EREMOTEIO;
 
 	if (flags & FOLL_GET)
@@ -223,7 +540,7 @@ int __must_check try_grab_folio(struct folio *folio, int refs,
  */
 void unpin_user_page(struct page *page)
 {
-	sanity_check_pinned_pages(&page, 1);
+	sanity_check_pinned_page(page);
 	gup_put_folio(page_folio(page), 1, FOLL_PIN);
 }
 EXPORT_SYMBOL(unpin_user_page);
@@ -271,16 +588,7 @@ void folio_add_pin(struct folio *folio)
 static inline struct folio *gup_folio_range_next(struct page *start,
 		unsigned long npages, unsigned long i, unsigned int *ntails)
 {
-#ifdef __SAFE_C__
-	struct page *__single next;
-
-	__unsafe {
-		next = __unsafe_forge_single(struct page *,
-					     (unsigned long)start + i * sizeof(struct page));
-	}
-#else
-	struct page *next = start + i;
-#endif
+	struct page *__single next = __gup_page_add(start, i);
 	struct folio *folio = page_folio(next);
 	unsigned int nr = 1;
 
@@ -292,29 +600,13 @@ static inline struct folio *gup_folio_range_next(struct page *start,
 	return folio;
 }
 
-static inline struct folio *gup_folio_next(struct page **list,
+static inline struct folio *gup_folio_next(struct page *_Unchecked *list,
 		unsigned long npages, unsigned long i, unsigned int *ntails)
 {
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable lvec;
-
-	__unsafe {
-		lvec = __unsafe_forge_bidi_indexable(struct page **, list,
-						     (size_t)npages * sizeof(*list));
-	}
-#else
-	struct page **lvec = list;
-#endif
-	struct folio *folio = page_folio(lvec[i]);
-	unsigned int nr;
-
-	for (nr = i + 1; nr < npages; nr++) {
-		if (page_folio(lvec[nr]) != folio)
-			break;
-	}
+	unsigned int nr = __gup_folio_run(list, npages, i);
 
 	*ntails = nr - i;
-	return folio;
+	return page_folio(__gup_get_page(list, npages, i));
 }
 
 /**
@@ -339,8 +631,8 @@ static inline struct folio *gup_folio_next(struct page **list,
  * set_page_dirty_lock(), unpin_user_page().
  *
  */
-void unpin_user_pages_dirty_lock(struct page **pages, unsigned long npages,
-				 bool make_dirty)
+void unpin_user_pages_dirty_lock(struct page *_Unchecked *pages,
+				 unsigned long npages, bool make_dirty)
 {
 	unsigned long i;
 	struct folio *folio;
@@ -430,7 +722,8 @@ void unpin_user_page_range_dirty_lock(struct page *page, unsigned long npages,
 }
 EXPORT_SYMBOL(unpin_user_page_range_dirty_lock);
 
-static void gup_fast_unpin_user_pages(struct page **pages, unsigned long npages)
+static void gup_fast_unpin_user_pages(struct page *_Unchecked *pages,
+				      unsigned long npages)
 {
 	unsigned long i;
 	struct folio *folio;
@@ -456,11 +749,8 @@ static void gup_fast_unpin_user_pages(struct page **pages, unsigned long npages)
  *
  * Please see the unpin_user_page() documentation for details.
  */
-void unpin_user_pages(struct page **pages, unsigned long npages)
+void unpin_user_pages(struct page *_Unchecked *pages, unsigned long npages)
 {
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
-#endif
 	unsigned long i;
 	struct folio *folio;
 	unsigned int nr;
@@ -473,26 +763,15 @@ void unpin_user_pages(struct page **pages, unsigned long npages)
 	if (WARN_ON(IS_ERR_VALUE(npages)))
 		return;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)npages * sizeof(*pages));
-	}
-#else
-#define pvec pages
-#endif
 	sanity_check_pinned_pages(pages, npages);
 	for (i = 0; i < npages; i += nr) {
-		if (!pvec[i]) {
+		if (!__gup_get_page_nullable(pages, npages, i)) {
 			nr = 1;
 			continue;
 		}
 		folio = gup_folio_next(pages, npages, i, &nr);
 		gup_put_folio(folio, nr, FOLL_PIN);
 	}
-#ifndef __SAFE_C__
-#undef pvec
-#endif
 }
 EXPORT_SYMBOL(unpin_user_pages);
 
@@ -518,13 +797,8 @@ EXPORT_SYMBOL(unpin_user_folio);
  *
  * Please see the unpin_folio() documentation for details.
  */
-void unpin_folios(struct folio **folios, unsigned long nfolios)
+void unpin_folios(struct folio *_Unchecked *folios, unsigned long nfolios)
 {
-#ifdef __SAFE_C__
-	struct folio **__bidi_indexable fvec;
-#else
-	struct folio **fvec = folios;
-#endif
 	unsigned long i = 0, j;
 
 	/*
@@ -536,19 +810,13 @@ void unpin_folios(struct folio **folios, unsigned long nfolios)
 	if (WARN_ON(IS_ERR_VALUE(nfolios)))
 		return;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		fvec = __unsafe_forge_bidi_indexable(struct folio **, folios,
-						     (size_t)nfolios * sizeof(*folios));
-	}
-#endif
 	while (i < nfolios) {
-		for (j = i + 1; j < nfolios; j++)
-			if (fvec[i] != fvec[j])
-				break;
+		struct folio *__safec_nullable fi;
 
-		if (fvec[i])
-			gup_put_folio(fvec[i], j - i, FOLL_PIN);
+		j = __gup_same_folio_run(folios, nfolios, i);
+		fi = __gup_get_folio_nullable(folios, nfolios, i);
+		if (fi)
+			gup_put_folio(fi, j - i, FOLL_PIN);
 		i = j;
 	}
 }
@@ -665,8 +933,8 @@ static struct folio *__safec_nullable try_grab_folio_fast(struct page *page, int
 #endif	/* CONFIG_HAVE_GUP_FAST */
 
 /* Common code for can_follow_write_* */
-static inline bool can_follow_write_common(struct page *__safec_nullable page,
-		struct vm_area_struct *vma, unsigned int flags)
+static inline bool can_follow_write_common(const struct page *__safec_nullable page,
+		const struct vm_area_struct *vma, unsigned int flags)
 {
 	/* Maybe FOLL_FORCE is set to override it? */
 	if (!(flags & FOLL_FORCE))
@@ -705,12 +973,10 @@ static struct page *__safec_nullable no_page_table(struct vm_area_struct *vma,
 	 * be zero-filled if handle_mm_fault() actually did handle it.
 	 */
 	if (vma_is_hugetlb(vma)) {
-		struct hstate *h = hstate_vma(vma);
-
-		if (!hugetlbfs_pagecache_present(h, vma, address))
-			return __gup_err_page(-EFAULT);
-	} else if ((vma_is_anonymous(vma) || !vma->vm_ops || !vma->vm_ops->fault)) {
-		return __gup_err_page(-EFAULT);
+		if (!__gup_vma_hugetlbfs_present(vma, address))
+			return __gup_err_page(vma, -EFAULT);
+	} else if (vma_is_anonymous(vma) || !__gup_vma_has_fault(vma)) {
+		return __gup_err_page(vma, -EFAULT);
 	}
 
 	return NULL;
@@ -733,7 +999,7 @@ static struct page *__safec_nullable follow_huge_pud(struct vm_area_struct *vma,
 				    unsigned long addr, pud_t *pudp,
 				    int flags, unsigned long *page_mask)
 {
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __gup_vma_mm(vma);
 	struct page *page;
 	pud_t pud = *pudp;
 	unsigned long pfn = pud_pfn(pud);
@@ -749,11 +1015,11 @@ static struct page *__safec_nullable follow_huge_pud(struct vm_area_struct *vma,
 	page = pfn_to_page(pfn);
 
 	if (!pud_write(pud) && gup_must_unshare(vma, flags, page))
-		return __gup_err_page(-EMLINK);
+		return __gup_err_page(vma, -EMLINK);
 
 	ret = try_grab_folio(page_folio(page), 1, flags);
 	if (ret)
-		page = __gup_err_page(ret);
+		page = __gup_err_page(vma, ret);
 	else
 		*page_mask = HPAGE_PUD_NR - 1;
 
@@ -797,20 +1063,20 @@ static struct page *__safec_nullable follow_huge_pmd(struct vm_area_struct *vma,
 
 	/* Avoid dumping huge zero page */
 	if ((flags & FOLL_DUMP) && is_huge_zero_pmd(pmdval))
-		return __gup_err_page(-EFAULT);
+		return __gup_err_page(vma, -EFAULT);
 
 	if (pmd_protnone(*pmd) && !gup_can_follow_protnone(vma, flags))
 		return NULL;
 
 	if (!pmd_write(pmdval) && gup_must_unshare(vma, flags, page))
-		return __gup_err_page(-EMLINK);
+		return __gup_err_page(vma, -EMLINK);
 
 	VM_WARN_ON_ONCE_PAGE((flags & FOLL_PIN) && PageAnon(page) &&
 			     !PageAnonExclusive(page), page);
 
 	ret = try_grab_folio(page_folio(page), 1, flags);
 	if (ret)
-		return __gup_err_page(ret);
+		return __gup_err_page(vma, ret);
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	if (pmd_trans_huge(pmdval) && (flags & FOLL_TOUCH))
@@ -860,7 +1126,7 @@ static int follow_pfn_pte(struct vm_area_struct *vma, unsigned long address,
 		entry = pte_mkyoung(entry);
 
 		if (!pte_same(orig_entry, entry)) {
-			set_pte_at(vma->vm_mm, address, pte, entry);
+			set_pte_at(__gup_vma_mm(vma), address, pte, entry);
 			update_mmu_cache(vma, address, pte);
 		}
 	}
@@ -870,8 +1136,9 @@ static int follow_pfn_pte(struct vm_area_struct *vma, unsigned long address,
 }
 
 /* FOLL_FORCE can write to even unwritable PTEs in COW mappings. */
-static inline bool can_follow_write_pte(pte_t pte, struct page *__safec_nullable page,
-					struct vm_area_struct *vma,
+static inline bool can_follow_write_pte(pte_t pte,
+					const struct page *__safec_nullable page,
+					const struct vm_area_struct *vma,
 					unsigned int flags)
 {
 	/* If the pte is writable, we can write to the page. */
@@ -882,22 +1149,20 @@ static inline bool can_follow_write_pte(pte_t pte, struct page *__safec_nullable
 		return false;
 
 	/* ... and a write-fault isn't required for other reasons. */
-	if (pte_needs_soft_dirty_wp(vma, pte))
-		return false;
-	return !userfaultfd_pte_wp(vma, pte);
+	return !__gup_vma_needs_pte_wp(vma, pte);
 }
 
 static struct page *__safec_nullable follow_page_pte(struct vm_area_struct *vma,
 		unsigned long address, pmd_t *pmd, unsigned int flags)
 {
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __gup_vma_mm(vma);
 	struct folio *folio;
 	struct page *__safec_nullable page;
-	spinlock_t *__single ptl;
+	struct __gup_ptl_box ptl_box = { };
 	pte_t *ptep, pte;
 	int ret;
 
-	ptep = pte_offset_map_lock(mm, pmd, address, &ptl);
+	ptep = __gup_pte_offset_map_lock((unsigned long)mm, pmd, address, &ptl_box);
 	if (!ptep)
 		return no_page_table(vma, flags, address);
 	pte = ptep_get(ptep);
@@ -920,26 +1185,27 @@ static struct page *__safec_nullable follow_page_pte(struct vm_area_struct *vma,
 	if (unlikely(!page)) {
 		if (flags & FOLL_DUMP) {
 			/* Avoid special (like zero) pages in core dumps */
-			page = __gup_err_page(-EFAULT);
+			page = __gup_err_page(vma, -EFAULT);
 			goto out;
 		}
 
 		if (is_zero_pfn(pte_pfn(pte))) {
-			page = pte_page(pte);
+			page = __gup_pte_page(vma, pte);
 		} else {
 			ret = follow_pfn_pte(vma, address, ptep, flags);
-			page = __gup_err_page(ret);
+			page = __gup_err_page(vma, ret);
 			goto out;
 		}
 	}
 	if (unlikely(!page)) {
-		page = __gup_err_page(-EFAULT);
+		page = __gup_err_page(vma, -EFAULT);
 		goto out;
 	}
 	folio = page_folio(page);
 
-	if (!pte_write(pte) && gup_must_unshare(vma, flags, page)) {
-		page = __gup_err_page(-EMLINK);
+	if (!pte_write(pte) &&
+	    __gup_must_unshare(vma, flags, (unsigned long)page)) {
+		page = __gup_err_page(vma, -EMLINK);
 		goto out;
 	}
 
@@ -949,7 +1215,7 @@ static struct page *__safec_nullable follow_page_pte(struct vm_area_struct *vma,
 	/* try_grab_folio() does nothing unless FOLL_GET or FOLL_PIN is set. */
 	ret = try_grab_folio(folio, 1, flags);
 	if (unlikely(ret)) {
-		page = __gup_err_page(ret);
+		page = __gup_err_page(vma, ret);
 		goto out;
 	}
 
@@ -962,7 +1228,7 @@ static struct page *__safec_nullable follow_page_pte(struct vm_area_struct *vma,
 		ret = arch_make_folio_accessible(folio);
 		if (ret) {
 			unpin_user_page(page);
-			page = __gup_err_page(ret);
+			page = __gup_err_page(vma, ret);
 			goto out;
 		}
 	}
@@ -978,10 +1244,10 @@ static struct page *__safec_nullable follow_page_pte(struct vm_area_struct *vma,
 		folio_mark_accessed(folio);
 	}
 out:
-	pte_unmap_unlock(ptep, ptl);
+	__gup_pte_unmap_unlock(ptep, &ptl_box);
 	return page;
 no_page:
-	pte_unmap_unlock(ptep, ptl);
+	__gup_pte_unmap_unlock(ptep, &ptl_box);
 	if (!pte_none(pte))
 		return NULL;
 	return no_page_table(vma, flags, address);
@@ -992,9 +1258,9 @@ static struct page *__safec_nullable follow_pmd_mask(struct vm_area_struct *vma,
 		unsigned int flags, unsigned long *page_mask)
 {
 	pmd_t *pmd, pmdval;
-	spinlock_t *ptl;
+	struct __gup_ptl_box ptl_box = { };
 	struct page *__safec_nullable page;
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __gup_vma_mm(vma);
 
 	if (unlikely(pud_bad(pud)))
 		return no_page_table(vma, flags, address);
@@ -1011,25 +1277,26 @@ static struct page *__safec_nullable follow_pmd_mask(struct vm_area_struct *vma,
 	if (pmd_protnone(pmdval) && !gup_can_follow_protnone(vma, flags))
 		return no_page_table(vma, flags, address);
 
-	ptl = pmd_lock(mm, pmd);
+	__gup_pmd_lock(mm, pmd, &ptl_box);
 	pmdval = *pmd;
 	if (unlikely(!pmd_present(pmdval))) {
-		spin_unlock(ptl);
+		__gup_ptl_unlock(&ptl_box);
 		return no_page_table(vma, flags, address);
 	}
 	if (unlikely(!pmd_leaf(pmdval))) {
-		spin_unlock(ptl);
+		__gup_ptl_unlock(&ptl_box);
 		return follow_page_pte(vma, address, pmd, flags);
 	}
 	if (pmd_trans_huge(pmdval) && (flags & FOLL_SPLIT_PMD)) {
-		spin_unlock(ptl);
+		__gup_ptl_unlock(&ptl_box);
 		split_huge_pmd(vma, pmd, address);
 		/* If pmd was left empty, stuff a page table in there quickly */
-		return pte_alloc(mm, pmd) ? __gup_err_page(-ENOMEM) :
-			follow_page_pte(vma, address, pmd, flags);
+		if (pte_alloc(mm, pmd))
+			return __gup_err_page(vma, -ENOMEM);
+		return follow_page_pte(vma, address, pmd, flags);
 	}
 	page = follow_huge_pmd(vma, address, pmd, flags, page_mask);
-	spin_unlock(ptl);
+	__gup_ptl_unlock(&ptl_box);
 	return page;
 }
 
@@ -1039,9 +1306,9 @@ static struct page *__safec_nullable follow_pud_mask(struct vm_area_struct *vma,
 				    unsigned long *page_mask)
 {
 	pud_t *pudp, pud;
-	spinlock_t *ptl;
+	struct __gup_ptl_box ptl_box = { };
 	struct page *__safec_nullable page;
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __gup_vma_mm(vma);
 
 	pudp = pud_offset(p4dp, address);
 	pud = pudp_get(pudp);
@@ -1050,19 +1317,19 @@ static struct page *__safec_nullable follow_pud_mask(struct vm_area_struct *vma,
 	if (!pud_leaf(pud))
 		return follow_pmd_mask(vma, address, pudp, pud, flags, page_mask);
 
-	ptl = pud_lock(mm, pudp);
+	__gup_pud_lock(mm, pudp, &ptl_box);
 	pud = *pudp;
 	if (unlikely(!pud_present(pud))) {
-		spin_unlock(ptl);
+		__gup_ptl_unlock(&ptl_box);
 		return no_page_table(vma, flags, address);
 	}
 	if (unlikely(!pud_leaf(pud))) {
-		spin_unlock(ptl);
+		__gup_ptl_unlock(&ptl_box);
 		return follow_pmd_mask(vma, address, pudp, pud, flags, page_mask);
 	}
 
 	page = follow_huge_pud(vma, address, pudp, flags, page_mask);
-	spin_unlock(ptl);
+	__gup_ptl_unlock(&ptl_box);
 	return page;
 }
 
@@ -1108,10 +1375,11 @@ static struct page *__safec_nullable follow_page_mask(struct vm_area_struct *vma
 			      unsigned long *page_mask)
 {
 	pgd_t *pgd;
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm;
 	struct page *__safec_nullable page;
 
 	vma_pgtable_walk_begin(vma);
+	mm = __gup_vma_mm(vma);
 
 	*page_mask = 0;
 	pgd = pgd_offset(mm, address);
@@ -1121,14 +1389,19 @@ static struct page *__safec_nullable follow_page_mask(struct vm_area_struct *vma
 	else
 		page = follow_p4d_mask(vma, address, pgd, flags, page_mask);
 
-	vma_pgtable_walk_end(vma);
+	__gup_vma_pgtable_walk_end(vma);
 
 	return page;
 }
 
+struct __gup_gate_res {
+	struct vm_area_struct *_Unchecked __safec_nullable vma;
+	struct page *_Unchecked __safec_nullable page;
+};
+
 static int get_gate_page(struct mm_struct *mm, unsigned long address,
-		unsigned int gup_flags, struct vm_area_struct *__safec_nullable *vma,
-		struct page *__safec_nullable *__safec_nullable page)
+		unsigned int gup_flags, struct __gup_gate_res *res,
+		bool want_page)
 {
 	pgd_t *pgd;
 	p4d_t *p4d;
@@ -1164,19 +1437,19 @@ static int get_gate_page(struct mm_struct *mm, unsigned long address,
 	gvma = get_gate_vma(mm);
 	if (!gvma)
 		goto unmap;
-	*vma = gvma;
-	if (!page)
+	res->vma = gvma;
+	if (!want_page)
 		goto out;
 	p = vm_normal_page(gvma, address, entry);
 	if (!p) {
 		if ((gup_flags & FOLL_DUMP) || !is_zero_pfn(pte_pfn(entry)))
 			goto unmap;
-		p = pte_page(entry);
+		p = __gup_pte_page(gvma, entry);
 	}
 	ret = try_grab_folio(page_folio(p), 1, gup_flags);
 	if (unlikely(ret))
 		goto unmap;
-	*page = p;
+	res->page = p;
 out:
 	ret = 0;
 unmap:
@@ -1253,7 +1526,7 @@ static int faultin_page(struct vm_area_struct *vma,
 
 		if (err)
 			return err;
-		BUG();
+		__gup_bug();
 	}
 
 	if (ret & VM_FAULT_RETRY) {
@@ -1315,7 +1588,7 @@ static int check_vma_flags(struct vm_area_struct *vma, unsigned long gup_flags)
 	if ((gup_flags & FOLL_ANON) && !vma_anon)
 		return -EFAULT;
 
-	if ((gup_flags & FOLL_LONGTERM) && vma_is_fsdax(vma))
+	if ((gup_flags & FOLL_LONGTERM) && __gup_vma_is_fsdax(vma))
 		return -EOPNOTSUPP;
 
 	if ((gup_flags & FOLL_SPLIT_PMD) && vma_is_hugetlb(vma))
@@ -1395,11 +1668,7 @@ static struct vm_area_struct *__safec_nullable gup_vma_lookup(struct mm_struct *
 	next_warn = now + 60*60*HZ;
 
 	/* Let people know things may have changed. */
-	__unsafe {
-		pr_warn("GUP no longer grows the stack in %s (%d): %lx-%lx (%lx)\n",
-			current->comm, task_pid_nr(current),
-			vma->vm_start, vma->vm_end, addr);
-	}
+	__gup_warn_stack(vma, addr);
 	dump_stack();
 	return NULL;
 #endif
@@ -1461,29 +1730,20 @@ static struct vm_area_struct *__safec_nullable gup_vma_lookup(struct mm_struct *
  */
 static long __get_user_pages(struct mm_struct *mm,
 		unsigned long start, unsigned long nr_pages,
-		unsigned int gup_flags, struct page **__safec_nullable pages,
-		int *locked)
+		unsigned int gup_flags,
+		struct page *_Unchecked *__safec_nullable pages,
+		unsigned long page_off, int *locked)
 {
 	long ret = 0, i = 0;
 #ifdef __SAFE_C__
 	struct vm_area_struct *__single __safec_nullable vma = NULL;
-	struct page **__bidi_indexable __safec_nullable pvec = NULL;
 #else
 	struct vm_area_struct *vma = NULL;
-	struct page **pvec = pages;
 #endif
 	unsigned long page_mask = 0;
 
 	if (!nr_pages)
 		return 0;
-
-#ifdef __SAFE_C__
-	if (pages)
-		__unsafe {
-			pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-							     (size_t)nr_pages * sizeof(*pages));
-		}
-#endif
 	start = untagged_addr_remote(mm, start);
 
 	VM_WARN_ON_ONCE(!!pages != !!(gup_flags & (FOLL_GET | FOLL_PIN)));
@@ -1519,17 +1779,22 @@ static long __get_user_pages(struct mm_struct *mm,
 				goto retry;
 			}
 			vma = gup_vma_lookup(mm, start);
-			if (!vma && in_gate_area(mm, start)) {
-				ret = get_gate_page(mm, start & PAGE_MASK,
-						gup_flags, &vma,
-						pages ? &page : NULL);
-				if (ret)
-					goto out;
-				page_mask = 0;
-				goto next_page;
-			}
-
 			if (!vma) {
+				if (in_gate_area(mm, start)) {
+					struct __gup_gate_res gate = { };
+
+					ret = get_gate_page(mm, start & PAGE_MASK,
+							    gup_flags, &gate,
+							    pages != NULL);
+					if (ret)
+						goto out;
+					__unsafe {
+						vma = gate.vma;
+						page = gate.page;
+					}
+					page_mask = 0;
+					goto next_page;
+				}
 				ret = -EFAULT;
 				goto out;
 			}
@@ -1542,7 +1807,7 @@ retry:
 		 * If we have a pending SIGKILL, don't keep faulting pages and
 		 * potentially allocating memory.
 		 */
-		if (fatal_signal_pending(current)) {
+		if (__gup_fatal_signal_pending()) {
 			ret = -EINTR;
 			goto out;
 		}
@@ -1564,7 +1829,7 @@ retry:
 			case -EHWPOISON:
 				goto out;
 			}
-			BUG();
+			__gup_bug();
 		} else if (PTR_ERR(page) == -EEXIST) {
 			/*
 			 * Proper page table entry exists, but no corresponding
@@ -1585,7 +1850,7 @@ next_page:
 		if (page_increm > nr_pages)
 			page_increm = nr_pages;
 
-		if (pvec) {
+		if (pages) {
 			struct page *subpage;
 			unsigned int j;
 
@@ -1624,19 +1889,13 @@ next_page:
 			}
 
 			for (j = 0; j < page_increm; j++) {
-#ifdef __SAFE_C__
-				__unsafe {
-					subpage = __unsafe_forge_single(struct page *,
-									(unsigned long)page +
-									j * sizeof(struct page));
-				}
-#else
-				subpage = page + j;
-#endif
-				pvec[i + j] = subpage;
+				subpage = __gup_page_add(page, j);
+				__gup_set_page(pages, page_off + i + nr_pages,
+					       page_off + i + j, subpage);
 				if (vma)
-					flush_anon_page(vma, subpage,
-							start + j * PAGE_SIZE);
+					__gup_flush_anon_page(vma,
+							      (unsigned long)subpage,
+							      start + j * PAGE_SIZE);
 				flush_dcache_page(subpage);
 			}
 		}
@@ -1722,7 +1981,7 @@ retry:
 		return -EFAULT;
 
 	if ((fault_flags & FAULT_FLAG_KILLABLE) &&
-	    fatal_signal_pending(current))
+	    __gup_fatal_signal_pending())
 		return -EINTR;
 
 	ret = handle_mm_fault(vma, address, fault_flags, NULL);
@@ -1743,7 +2002,7 @@ retry:
 
 		if (err)
 			return err;
-		BUG();
+		__gup_bug();
 	}
 
 	if (ret & VM_FAULT_RETRY) {
@@ -1764,13 +2023,13 @@ EXPORT_SYMBOL_GPL(fixup_user_fault);
  */
 static bool gup_signal_pending(unsigned int flags)
 {
-	if (fatal_signal_pending(current))
+	if (__gup_fatal_signal_pending())
 		return true;
 
 	if (!(flags & FOLL_INTERRUPTIBLE))
 		return false;
 
-	return signal_pending(current);
+	return __gup_signal_pending();
 }
 
 /*
@@ -1789,7 +2048,8 @@ static bool gup_signal_pending(unsigned int flags)
 static __always_inline long __get_user_pages_locked(struct mm_struct *mm,
 						unsigned long start,
 						unsigned long nr_pages,
-						struct page **pages,
+						struct page *_Unchecked *__safec_nullable pages,
+						unsigned long page_off,
 						int *locked,
 						unsigned int flags)
 {
@@ -1827,23 +2087,10 @@ static __always_inline long __get_user_pages_locked(struct mm_struct *mm,
 	if (pages && !(flags & FOLL_PIN))
 		flags |= FOLL_GET;
 
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec = NULL;
-
-	if (pages)
-		__unsafe {
-			pvec = __unsafe_forge_bidi_indexable(struct page **,
-							     pages,
-							     (size_t)nr_pages * sizeof(*pages));
-		}
-#else
-	struct page **pvec = pages;
-#endif
-
 	pages_done = 0;
 	for (;;) {
-		ret = __get_user_pages(mm, start, nr_pages, flags, pvec,
-				       locked);
+		ret = __get_user_pages(mm, start, nr_pages, flags, pages,
+				       page_off, locked);
 		if (!(flags & FOLL_UNLOCKABLE)) {
 			/* VM_FAULT_RETRY couldn't trigger, bypass */
 			pages_done = ret;
@@ -1872,8 +2119,8 @@ static __always_inline long __get_user_pages_locked(struct mm_struct *mm,
 		 * VM_FAULT_RETRY triggered, so seek to the faulting offset.
 		 * For the prefault case (!pages) we only update counts.
 		 */
-		if (likely(pvec))
-			pvec += ret;
+		if (likely(pages))
+			page_off += ret;
 		start += ret << PAGE_SHIFT;
 
 		/* The lock was temporarily dropped, so we must unlock later */
@@ -1903,7 +2150,7 @@ retry:
 
 		*locked = 1;
 		ret = __get_user_pages(mm, start, 1, flags | FOLL_TRIED,
-				       pvec, locked);
+				       pages, page_off, locked);
 		if (!*locked) {
 			/* Continue to retry until we succeeded */
 			VM_WARN_ON_ONCE(ret != 0);
@@ -1919,8 +2166,8 @@ retry:
 		pages_done++;
 		if (!nr_pages)
 			break;
-		if (likely(pvec))
-			pvec++;
+		if (likely(pages))
+			page_off++;
 		start += PAGE_SIZE;
 	}
 	if (must_unlock && *locked) {
@@ -1967,7 +2214,7 @@ long populate_vma_page_range(struct vm_area_struct *vma,
 		unsigned long start, unsigned long end,
 		int *__safec_nullable locked)
 {
-	struct mm_struct *mm = vma->vm_mm;
+	struct mm_struct *mm = __gup_vma_mm(vma);
 	unsigned long nr_pages = (end - start) / PAGE_SIZE;
 	int local_locked = 1;
 	int gup_flags;
@@ -2015,8 +2262,12 @@ long populate_vma_page_range(struct vm_area_struct *vma,
 	 * We made sure addr is within a VMA, so the following will
 	 * not result in a stack expansion that recurses back here.
 	 */
-	ret = __get_user_pages(mm, start, nr_pages, gup_flags,
-			       NULL, locked ? locked : &local_locked);
+	if (locked)
+		ret = __get_user_pages(mm, start, nr_pages, gup_flags,
+				       NULL, 0, locked);
+	else
+		ret = __get_user_pages(mm, start, nr_pages, gup_flags,
+				       NULL, 0, &local_locked);
 	lru_add_drain();
 	return ret;
 }
@@ -2067,7 +2318,7 @@ long faultin_page_range(struct mm_struct *mm, unsigned long start,
 	if (write)
 		gup_flags |= FOLL_WRITE;
 
-	ret = __get_user_pages_locked(mm, start, nr_pages, NULL, locked,
+	ret = __get_user_pages_locked(mm, start, nr_pages, NULL, 0, locked,
 				      gup_flags);
 	lru_add_drain();
 	return ret;
@@ -2080,9 +2331,9 @@ long faultin_page_range(struct mm_struct *mm, unsigned long start,
  * flags. VMAs must be already marked with the desired vm_flags, and
  * mmap_lock must not be held.
  */
-int __mm_populate(unsigned long start, unsigned long len, int ignore_errors)
+static int __mm_populate_mm(struct mm_struct *mm, unsigned long start,
+			    unsigned long len, int ignore_errors)
 {
-	struct mm_struct *mm = __safec_current_mm();
 	unsigned long end, nstart, nend;
 	struct vm_area_struct *vma = NULL;
 	int locked = 0;
@@ -2135,10 +2386,17 @@ int __mm_populate(unsigned long start, unsigned long len, int ignore_errors)
 		mmap_read_unlock(mm);
 	return ret;	/* 0 or negative error code */
 }
+
+__unsafe int __mm_populate(unsigned long start, unsigned long len,
+			   int ignore_errors)
+{
+	return __mm_populate_mm(__safec_current_mm(), start, len,
+				ignore_errors);
+}
 #else /* CONFIG_MMU */
 static long __get_user_pages_locked(struct mm_struct *mm, unsigned long start,
-		unsigned long nr_pages, struct page **pages,
-		int *locked, unsigned int foll_flags)
+		unsigned long nr_pages, struct page *_Unchecked *__safec_nullable pages,
+		unsigned long page_off, int *locked, unsigned int foll_flags)
 {
 	struct vm_area_struct *vma;
 	bool must_unlock = false;
@@ -2183,15 +2441,18 @@ static long __get_user_pages_locked(struct mm_struct *mm, unsigned long start,
 			break;
 
 		if (pages) {
-			pages[i] = virt_to_page((void *)start);
-			if (!pages[i])
+			struct page *__safec_nullable page =
+				virt_to_page((void *)start);
+
+			if (!page)
 				break;
-			ret = try_grab_folio(page_folio(pages[i]), 1, foll_flags);
+			ret = try_grab_folio(page_folio(page), 1, foll_flags);
 			if (unlikely(ret)) {
-				pages[i] = NULL;
 				err = ret;
 				break;
 			}
+			__gup_set_page(pages, page_off + nr_pages,
+				       page_off + i, page);
 		}
 
 		start = (start + PAGE_SIZE) & PAGE_MASK;
@@ -2214,7 +2475,7 @@ static long __get_user_pages_locked(struct mm_struct *mm, unsigned long start,
  * Returns the number of bytes not faulted in (like copy_to_user() and
  * copy_from_user()).
  */
-size_t fault_in_writeable(char __user *uaddr, size_t size)
+__unsafe size_t fault_in_writeable(char __user *uaddr, size_t size)
 {
 	const unsigned long start = (unsigned long)uaddr;
 	const unsigned long end = start + size;
@@ -2227,9 +2488,7 @@ size_t fault_in_writeable(char __user *uaddr, size_t size)
 
 	/* Stop once we overflow to 0. */
 	for (cur = start; cur && cur < end; cur = PAGE_ALIGN_DOWN(cur + PAGE_SIZE))
-		__unsafe {
-			unsafe_put_user(0, __unsafe_forge_single(char __user *, cur), out);
-		}
+		unsafe_put_user(0, __unsafe_forge_single(char __user *, cur), out);
 out:
 	user_write_access_end();
 	if (size > cur - start)
@@ -2285,18 +2544,14 @@ EXPORT_SYMBOL(fault_in_subpage_writeable);
  * Returns the number of bytes not faulted in, like copy_to_user() and
  * copy_from_user().
  */
-size_t fault_in_safe_writeable(const char __user *uaddr, size_t size)
+static size_t fault_in_safe_writeable_mm(struct mm_struct *mm,
+					 const char __user *uaddr, size_t size)
 {
 	const unsigned long start = (unsigned long)uaddr;
 	const unsigned long end = start + size;
 	unsigned long cur;
-	struct mm_struct *mm;
 	bool unlocked = false;
 
-	if (unlikely(size == 0))
-		return 0;
-
-	mm = __safec_current_mm();
 	mmap_read_lock(mm);
 	/* Stop once we overflow to 0. */
 	for (cur = start; cur && cur < end; cur = PAGE_ALIGN_DOWN(cur + PAGE_SIZE))
@@ -2308,6 +2563,14 @@ size_t fault_in_safe_writeable(const char __user *uaddr, size_t size)
 		return size - (cur - start);
 	return 0;
 }
+
+__unsafe size_t fault_in_safe_writeable(const char __user *uaddr, size_t size)
+{
+	if (unlikely(size == 0))
+		return 0;
+
+	return fault_in_safe_writeable_mm(__safec_current_mm(), uaddr, size);
+}
 EXPORT_SYMBOL(fault_in_safe_writeable);
 
 /**
@@ -2318,7 +2581,7 @@ EXPORT_SYMBOL(fault_in_safe_writeable);
  * Returns the number of bytes not faulted in (like copy_to_user() and
  * copy_from_user()).
  */
-size_t fault_in_readable(const char __user *uaddr, size_t size)
+__unsafe size_t fault_in_readable(const char __user *uaddr, size_t size)
 {
 	const unsigned long start = (unsigned long)uaddr;
 	const unsigned long end = start + size;
@@ -2327,14 +2590,12 @@ size_t fault_in_readable(const char __user *uaddr, size_t size)
 
 	if (unlikely(size == 0))
 		return 0;
-	__unsafe {
-		if (!user_read_access_begin(__unsafe_forge_single(const void __user *, uaddr), size))
-			return size;
-	}
+	if (!user_read_access_begin(__unsafe_forge_single(const void __user *, uaddr), size))
+		return size;
 
 	/* Stop once we overflow to 0. */
 	for (cur = start; cur && cur < end; cur = PAGE_ALIGN_DOWN(cur + PAGE_SIZE))
-		__unsafe { unsafe_get_user(c, (const char __user *)cur, out); }
+		unsafe_get_user(c, (const char __user *)cur, out);
 out:
 	user_read_access_end();
 	(void)c;
@@ -2360,14 +2621,23 @@ EXPORT_SYMBOL(fault_in_readable);
  * Called without mmap_lock (takes and releases the mmap_lock by itself).
  */
 #ifdef CONFIG_ELF_CORE
+__unsafe static inline long __gup_dump_cur(unsigned long addr,
+					   struct page *_Unchecked *page,
+					   int *locked)
+{
+	return __get_user_pages_locked(__safec_current_mm(), addr, 1, page, 0,
+				       locked, FOLL_FORCE | FOLL_DUMP | FOLL_GET);
+}
+
 struct page *get_dump_page(unsigned long addr, int *locked)
 {
-	struct page *page;
+	struct page *_Unchecked __safec_nullable page = NULL;
 	int ret;
 
-	ret = __get_user_pages_locked(__safec_current_mm(), addr, 1, &page,
-				      locked, FOLL_FORCE | FOLL_DUMP | FOLL_GET);
-	return (ret == 1) ? page : NULL;
+	ret = __gup_dump_cur(addr, &page, locked);
+	if (ret != 1)
+		return NULL;
+	__unsafe { return __unsafe_forge_single(struct page *, page); }
 }
 #endif /* CONFIG_ELF_CORE */
 
@@ -2382,35 +2652,37 @@ struct page *get_dump_page(unsigned long addr, int *locked)
  */
 struct pages_or_folios {
 	union {
-		struct page **pages;
-		struct folio **folios;
-		void **entries;
+		struct page *_Unchecked *pages;
+		struct folio *_Unchecked *folios;
+		void *_Unchecked *entries;
 	};
+	unsigned long page_off;
 	bool has_folios;
 	long nr_entries;
 };
 
-static struct folio *pofs_get_folio(struct pages_or_folios *pofs, long i)
+__unsafe static struct folio *pofs_get_folio(struct pages_or_folios *pofs, long i)
 {
 	if (pofs->has_folios)
-		return pofs->folios[i];
-	return page_folio(pofs->pages[i]);
+		return pofs->folios[pofs->page_off + i];
+	return page_folio(pofs->pages[pofs->page_off + i]);
 }
 
-static void pofs_clear_entry(struct pages_or_folios *pofs, long i)
+__unsafe static void pofs_clear_entry(struct pages_or_folios *pofs, long i)
 {
-	pofs->entries[i] = NULL;
+	pofs->entries[pofs->page_off + i] = NULL;
 }
 
-static void pofs_unpin(struct pages_or_folios *pofs)
+__unsafe static void pofs_unpin(struct pages_or_folios *pofs)
 {
 	if (pofs->has_folios)
-		unpin_folios(pofs->folios, pofs->nr_entries);
+		unpin_folios(pofs->folios + pofs->page_off, pofs->nr_entries);
 	else
-		unpin_user_pages(pofs->pages, pofs->nr_entries);
+		unpin_user_pages(pofs->pages + pofs->page_off, pofs->nr_entries);
 }
 
-static struct folio *pofs_next_folio(struct folio *folio,
+__unsafe static struct folio *__safec_nullable
+pofs_next_folio(struct folio *folio,
 		struct pages_or_folios *pofs, long *index_ptr)
 {
 	long i = *index_ptr + 1;
@@ -2420,7 +2692,7 @@ static struct folio *pofs_next_folio(struct folio *folio,
 		const unsigned long end_pfn = start_pfn + folio_nr_pages(folio);
 
 		for (; i < pofs->nr_entries; i++) {
-			unsigned long pfn = page_to_pfn(pofs->pages[i]);
+			unsigned long pfn = page_to_pfn(pofs->pages[pofs->page_off + i]);
 
 			/* Is this page part of this folio? */
 			if (pfn < start_pfn || pfn >= end_pfn)
@@ -2589,7 +2861,7 @@ check_and_migrate_movable_pages_or_folios(struct pages_or_folios *pofs)
  * that case, because this routine will do the unpinning.
  */
 static long check_and_migrate_movable_folios(unsigned long nr_folios,
-					     struct folio **folios)
+					     struct folio *_Unchecked *folios)
 {
 	struct pages_or_folios pofs = {
 		.folios = folios,
@@ -2605,10 +2877,12 @@ static long check_and_migrate_movable_folios(unsigned long nr_folios,
  * check_and_migrate_movable_folios().
  */
 static long check_and_migrate_movable_pages(unsigned long nr_pages,
-					    struct page **pages)
+					    struct page *_Unchecked *pages,
+					    unsigned long page_off)
 {
 	struct pages_or_folios pofs = {
 		.pages = pages,
+		.page_off = page_off,
 		.has_folios = false,
 		.nr_entries = nr_pages,
 	};
@@ -2617,13 +2891,14 @@ static long check_and_migrate_movable_pages(unsigned long nr_pages,
 }
 #else
 static long check_and_migrate_movable_pages(unsigned long nr_pages,
-					    struct page **pages)
+					    struct page *_Unchecked *pages,
+					    unsigned long page_off)
 {
 	return 0;
 }
 
 static long check_and_migrate_movable_folios(unsigned long nr_folios,
-					     struct folio **folios)
+					     struct folio *_Unchecked *folios)
 {
 	return 0;
 }
@@ -2636,7 +2911,8 @@ static long check_and_migrate_movable_folios(unsigned long nr_folios,
 static long __gup_longterm_locked(struct mm_struct *mm,
 				  unsigned long start,
 				  unsigned long nr_pages,
-				  struct page **pages,
+				  struct page *_Unchecked *pages,
+				  unsigned long page_off,
 				  int *locked,
 				  unsigned int gup_flags)
 {
@@ -2645,20 +2921,21 @@ static long __gup_longterm_locked(struct mm_struct *mm,
 
 	if (!(gup_flags & FOLL_LONGTERM))
 		return __get_user_pages_locked(mm, start, nr_pages, pages,
-					       locked, gup_flags);
+					       page_off, locked, gup_flags);
 
 	flags = memalloc_pin_save();
 	do {
 		nr_pinned_pages = __get_user_pages_locked(mm, start, nr_pages,
-							  pages, locked,
-							  gup_flags);
+							  pages, page_off,
+							  locked, gup_flags);
 		if (nr_pinned_pages <= 0) {
 			rc = nr_pinned_pages;
 			break;
 		}
 
 		/* FOLL_LONGTERM implies FOLL_PIN */
-		rc = check_and_migrate_movable_pages(nr_pinned_pages, pages);
+		rc = check_and_migrate_movable_pages(nr_pinned_pages, pages,
+						     page_off);
 	} while (rc == -EAGAIN);
 	memalloc_pin_restore(flags);
 	return rc ? rc : nr_pinned_pages;
@@ -2668,7 +2945,8 @@ static long __gup_longterm_locked(struct mm_struct *mm,
  * Check that the given flags are valid for the exported gup/pup interface, and
  * update them with the required flags that the caller must have set.
  */
-static bool is_valid_gup_args(struct page **pages, int *locked,
+static bool is_valid_gup_args(struct page *_Unchecked *pages,
+			      int *__safec_nullable locked,
 			      unsigned int *gup_flags_p, unsigned int to_set)
 {
 	unsigned int gup_flags = *gup_flags_p;
@@ -2773,8 +3051,8 @@ static bool is_valid_gup_args(struct page **pages, int *locked,
  */
 long get_user_pages_remote(struct mm_struct *mm,
 		unsigned long start, unsigned long nr_pages,
-		unsigned int gup_flags, struct page **pages,
-		int *locked)
+		unsigned int gup_flags, struct page *_Unchecked *pages,
+		int *__safec_nullable locked)
 {
 	int local_locked = 1;
 
@@ -2782,17 +3060,20 @@ long get_user_pages_remote(struct mm_struct *mm,
 			       FOLL_TOUCH | FOLL_REMOTE))
 		return -EINVAL;
 
-	return __get_user_pages_locked(mm, start, nr_pages, pages,
-				       locked ? locked : &local_locked,
-				       gup_flags);
+	if (locked)
+		return __get_user_pages_locked(mm, start, nr_pages, pages, 0,
+					       locked, gup_flags);
+	return __get_user_pages_locked(mm, start, nr_pages, pages, 0,
+				       &local_locked, gup_flags);
 }
 EXPORT_SYMBOL(get_user_pages_remote);
 
 #else /* CONFIG_MMU */
 long get_user_pages_remote(struct mm_struct *mm,
 			   unsigned long start, unsigned long nr_pages,
-			   unsigned int gup_flags, struct page **pages,
-			   int *locked)
+			   unsigned int gup_flags,
+			   struct page *_Unchecked *pages,
+			   int *__safec_nullable locked)
 {
 	return 0;
 }
@@ -2812,16 +3093,25 @@ long get_user_pages_remote(struct mm_struct *mm,
  * the current task, and doesn't allow passing of a locked parameter.  We also
  * obviously don't pass FOLL_REMOTE in here.
  */
+__unsafe static inline long __gup_locked_cur(unsigned long start,
+					     unsigned long nr_pages,
+					     struct page *_Unchecked *pages,
+					     int *locked,
+					     unsigned int gup_flags)
+{
+	return __get_user_pages_locked(__safec_current_mm(), start, nr_pages,
+				       pages, 0, locked, gup_flags);
+}
+
 long get_user_pages(unsigned long start, unsigned long nr_pages,
-		    unsigned int gup_flags, struct page **pages)
+		    unsigned int gup_flags, struct page *_Unchecked *pages)
 {
 	int locked = 1;
 
 	if (!is_valid_gup_args(pages, NULL, &gup_flags, FOLL_TOUCH))
 		return -EINVAL;
 
-	return __get_user_pages_locked(__safec_current_mm(), start, nr_pages,
-				       pages, &locked, gup_flags);
+	return __gup_locked_cur(start, nr_pages, pages, &locked, gup_flags);
 }
 EXPORT_SYMBOL(get_user_pages);
 
@@ -2841,7 +3131,8 @@ EXPORT_SYMBOL(get_user_pages);
  * (e.g. FOLL_FORCE) are not required.
  */
 long get_user_pages_unlocked(unsigned long start, unsigned long nr_pages,
-			     struct page **pages, unsigned int gup_flags)
+			     struct page *_Unchecked *pages,
+			     unsigned int gup_flags)
 {
 	int locked = 0;
 
@@ -2849,8 +3140,7 @@ long get_user_pages_unlocked(unsigned long start, unsigned long nr_pages,
 			       FOLL_TOUCH | FOLL_UNLOCKABLE))
 		return -EINVAL;
 
-	return __get_user_pages_locked(__safec_current_mm(), start, nr_pages,
-				       pages, &locked, gup_flags);
+	return __gup_locked_cur(start, nr_pages, pages, &locked, gup_flags);
 }
 EXPORT_SYMBOL(get_user_pages_unlocked);
 
@@ -2953,7 +3243,7 @@ static bool gup_fast_folio_allowed(struct folio *folio, unsigned int flags)
 	 * However, there may be operations which _alter_ the mapping, so ensure
 	 * we read it once and only once.
 	 */
-	__unsafe { mapping = READ_ONCE(folio->mapping); }
+	mapping = __gup_read_mapping(folio);
 
 	/*
 	 * If the mapping is NULL (truncated, or never set), we cannot
@@ -3003,23 +3293,14 @@ static bool gup_fast_folio_allowed(struct folio *folio, unsigned int flags)
  * also check pmd here to make sure pmd doesn't change (corresponds to
  * pmdp_collapse_flush() in the THP collapse code path).
  */
-static unsigned long gup_fast_pte_range(pmd_t pmd, pmd_t *pmdp,
+__unsafe static unsigned long gup_fast_pte_range(pmd_t pmd, pmd_t *pmdp,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
 	unsigned long nr_pages = 0;
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
+	unsigned long total_pages = page_off + ((end - addr) >> PAGE_SHIFT);
 	pte_t *__single ptep, *__single ptem;
-
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)((end - addr) >> PAGE_SHIFT) * sizeof(*pages));
-	}
-#else
-	struct page **pvec = pages;
-	pte_t *ptep, *ptem;
-#endif
 
 	ptem = ptep = pte_offset_map(&pmd, addr);
 	if (!ptep)
@@ -3080,16 +3361,12 @@ static unsigned long gup_fast_pte_range(pmd_t pmd, pmd_t *pmdp,
 			goto pte_unmap;
 		}
 		folio_set_referenced(folio);
-		pvec[nr_pages] = page;
+		__gup_set_page(pages, total_pages, page_off + nr_pages, page);
 		nr_pages++;
 		addr += PAGE_SIZE;
 		if (addr == end)
 			break;
-#ifdef __SAFE_C__
-		__unsafe { ptep = __unsafe_forge_single(pte_t *, (unsigned long)ptep + sizeof(*ptep)); }
-#else
-		ptep++;
-#endif
+		ptep = __gup_pte_next(ptep);
 	} while (1);
 
 pte_unmap:
@@ -3107,25 +3384,21 @@ pte_unmap:
  * get_user_pages_fast_only implementation that can pin pages. Thus it's still
  * useful to have gup_fast_pmd_leaf even if we can't operate on ptes.
  */
-static unsigned long gup_fast_pte_range(pmd_t pmd, pmd_t *pmdp,
+__unsafe static unsigned long gup_fast_pte_range(pmd_t pmd, pmd_t *pmdp,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
 	return 0;
 }
 #endif /* CONFIG_ARCH_HAS_PTE_SPECIAL */
 
-static unsigned long gup_fast_pmd_leaf(pmd_t orig, pmd_t *pmdp,
+__unsafe static unsigned long gup_fast_pmd_leaf(pmd_t orig, pmd_t *pmdp,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
-#ifdef __SAFE_C__
 	struct page *__single page;
-	struct page **__bidi_indexable pvec;
-#else
-	struct page *page;
-	struct page **pvec = pages;
-#endif
 	struct folio *folio;
 	unsigned long nr_pages, i;
 
@@ -3140,17 +3413,7 @@ static unsigned long gup_fast_pmd_leaf(pmd_t orig, pmd_t *pmdp,
 		return 0;
 
 	nr_pages = (end - addr) >> PAGE_SHIFT;
-#ifdef __SAFE_C__
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)nr_pages * sizeof(*pages));
-		page = __unsafe_forge_single(struct page *,
-					     (unsigned long)pmd_page(orig) +
-					     (((addr & ~PMD_MASK) >> PAGE_SHIFT) * sizeof(struct page)));
-	}
-#else
-	page = pmd_page(orig) + ((addr & ~PMD_MASK) >> PAGE_SHIFT);
-#endif
+	page = __gup_pmd_leaf_page(orig, addr);
 
 	folio = try_grab_folio_fast(page, nr_pages, flags);
 	if (!folio)
@@ -3171,28 +3434,19 @@ static unsigned long gup_fast_pmd_leaf(pmd_t orig, pmd_t *pmdp,
 	}
 
 	for (i = 0; i < nr_pages; i++) {
-		pvec[i] = page;
-#ifdef __SAFE_C__
-		__unsafe { page = __unsafe_forge_single(struct page *, (unsigned long)page + sizeof(*page)); }
-#else
-		page++;
-#endif
+		__gup_set_page(pages, page_off + nr_pages, page_off + i, page);
+		page = __gup_page_add(page, 1);
 	}
 	folio_set_referenced(folio);
 	return nr_pages;
 }
 
-static unsigned long gup_fast_pud_leaf(pud_t orig, pud_t *pudp,
+__unsafe static unsigned long gup_fast_pud_leaf(pud_t orig, pud_t *pudp,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
-#ifdef __SAFE_C__
 	struct page *__single page;
-	struct page **__bidi_indexable pvec;
-#else
-	struct page *page;
-	struct page **pvec = pages;
-#endif
 	struct folio *folio;
 	unsigned long nr_pages, i;
 
@@ -3203,17 +3457,7 @@ static unsigned long gup_fast_pud_leaf(pud_t orig, pud_t *pudp,
 		return 0;
 
 	nr_pages = (end - addr) >> PAGE_SHIFT;
-#ifdef __SAFE_C__
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)nr_pages * sizeof(*pages));
-		page = __unsafe_forge_single(struct page *,
-					     (unsigned long)pud_page(orig) +
-					     (((addr & ~PUD_MASK) >> PAGE_SHIFT) * sizeof(struct page)));
-	}
-#else
-	page = pud_page(orig) + ((addr & ~PUD_MASK) >> PAGE_SHIFT);
-#endif
+	page = __gup_pud_leaf_page(orig, addr);
 
 	folio = try_grab_folio_fast(page, nr_pages, flags);
 	if (!folio)
@@ -3235,34 +3479,20 @@ static unsigned long gup_fast_pud_leaf(pud_t orig, pud_t *pudp,
 	}
 
 	for (i = 0; i < nr_pages; i++) {
-		pvec[i] = page;
-#ifdef __SAFE_C__
-		__unsafe { page = __unsafe_forge_single(struct page *, (unsigned long)page + sizeof(*page)); }
-#else
-		page++;
-#endif
+		__gup_set_page(pages, page_off + nr_pages, page_off + i, page);
+		page = __gup_page_add(page, 1);
 	}
 	folio_set_referenced(folio);
 	return nr_pages;
 }
 
-static unsigned long gup_fast_pmd_range(pud_t *pudp, pud_t pud,
+__unsafe static unsigned long gup_fast_pmd_range(pud_t *pudp, pud_t pud,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
 	unsigned long next, nr_pages = 0, chunk_nr_pages;
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
 	pmd_t *__single pmdp;
-
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)((end - addr) >> PAGE_SHIFT) * sizeof(*pages));
-	}
-#else
-	struct page **pvec = pages;
-	pmd_t *pmdp;
-#endif
 
 	pmdp = pmd_offset_lockless(pudp, pud, addr);
 	do {
@@ -3274,46 +3504,32 @@ static unsigned long gup_fast_pmd_range(pud_t *pudp, pud_t pud,
 
 		if (unlikely(pmd_leaf(pmd))) {
 			chunk_nr_pages = gup_fast_pmd_leaf(pmd, pmdp, addr,
-							   next, flags,
-							   &pvec[nr_pages]);
+							   next, flags, pages,
+							   page_off + nr_pages);
 
 		} else
 			chunk_nr_pages = gup_fast_pte_range(pmd, pmdp, addr,
-							    next, flags,
-							    &pvec[nr_pages]);
+							    next, flags, pages,
+							    page_off + nr_pages);
 		nr_pages += chunk_nr_pages;
 		if (chunk_nr_pages != (next - addr) >> PAGE_SHIFT)
 			break;
 		addr = next;
 		if (addr == end)
 			break;
-#ifdef __SAFE_C__
-		__unsafe { pmdp = __unsafe_forge_single(pmd_t *, (unsigned long)pmdp + sizeof(*pmdp)); }
-#else
-		pmdp++;
-#endif
+		pmdp = __gup_pmd_next(pmdp);
 	} while (1);
 
 	return nr_pages;
 }
 
-static unsigned long gup_fast_pud_range(p4d_t *p4dp, p4d_t p4d,
+__unsafe static unsigned long gup_fast_pud_range(p4d_t *p4dp, p4d_t p4d,
 		unsigned long addr, unsigned long end,
-		unsigned int flags, struct page **pages)
+		unsigned int flags, struct page *_Unchecked *pages,
+		unsigned long page_off)
 {
 	unsigned long next, nr_pages = 0, chunk_nr_pages;
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
 	pud_t *__single pudp;
-
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)((end - addr) >> PAGE_SHIFT) * sizeof(*pages));
-	}
-#else
-	struct page **pvec = pages;
-	pud_t *pudp;
-#endif
 
 	pudp = pud_offset_lockless(p4dp, p4d, addr);
 	do {
@@ -3324,44 +3540,30 @@ static unsigned long gup_fast_pud_range(p4d_t *p4dp, p4d_t p4d,
 			break;
 		if (unlikely(pud_leaf(pud)))
 			chunk_nr_pages = gup_fast_pud_leaf(pud, pudp, addr,
-							   next, flags,
-							   &pvec[nr_pages]);
+							   next, flags, pages,
+							   page_off + nr_pages);
 		else
 			chunk_nr_pages = gup_fast_pmd_range(pudp, pud, addr,
-							    next, flags,
-							    &pvec[nr_pages]);
+							    next, flags, pages,
+							    page_off + nr_pages);
 		nr_pages += chunk_nr_pages;
 		if (chunk_nr_pages != (next - addr) >> PAGE_SHIFT)
 			break;
 		addr = next;
 		if (addr == end)
 			break;
-#ifdef __SAFE_C__
-		__unsafe { pudp = __unsafe_forge_single(pud_t *, (unsigned long)pudp + sizeof(*pudp)); }
-#else
-		pudp++;
-#endif
+		pudp = __gup_pud_next(pudp);
 	} while (1);
 
 	return nr_pages;
 }
 
-static unsigned long gup_fast_p4d_range(pgd_t *pgdp, pgd_t pgd, unsigned long addr,
-		unsigned long end, unsigned int flags, struct page **pages)
+__unsafe static unsigned long gup_fast_p4d_range(pgd_t *pgdp, pgd_t pgd, unsigned long addr,
+		unsigned long end, unsigned int flags,
+		struct page *_Unchecked *pages, unsigned long page_off)
 {
 	unsigned long next, nr_pages = 0, chunk_nr_pages;
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
 	p4d_t *__single p4dp;
-
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)((end - addr) >> PAGE_SHIFT) * sizeof(*pages));
-	}
-#else
-	struct page **pvec = pages;
-	p4d_t *p4dp;
-#endif
 
 	p4dp = p4d_offset_lockless(pgdp, pgd, addr);
 	do {
@@ -3372,42 +3574,28 @@ static unsigned long gup_fast_p4d_range(pgd_t *pgdp, pgd_t pgd, unsigned long ad
 			break;
 		BUILD_BUG_ON(p4d_leaf(p4d));
 		chunk_nr_pages = gup_fast_pud_range(p4dp, p4d, addr, next,
-						    flags, &pvec[nr_pages]);
+						    flags, pages,
+						    page_off + nr_pages);
 		nr_pages += chunk_nr_pages;
 		if (chunk_nr_pages != (next - addr) >> PAGE_SHIFT)
 			break;
 		addr = next;
 		if (addr == end)
 			break;
-#ifdef __SAFE_C__
-		__unsafe { p4dp = __unsafe_forge_single(p4d_t *, (unsigned long)p4dp + sizeof(*p4dp)); }
-#else
-		p4dp++;
-#endif
+		p4dp = __gup_p4d_next(p4dp);
 	} while (1);
 
 	return nr_pages;
 }
 
-static unsigned long gup_fast_pgd_range(unsigned long addr,
-		unsigned long end, unsigned int flags,
-		struct page **pages)
+static unsigned long gup_fast_pgd_range(struct mm_struct *mm,
+		unsigned long addr, unsigned long end, unsigned int flags,
+		struct page *_Unchecked *pages)
 {
 	unsigned long next, nr_pages = 0, chunk_nr_pages;
-#ifdef __SAFE_C__
-	struct page **__bidi_indexable pvec;
 	pgd_t *__single pgdp;
 
-	__unsafe {
-		pvec = __unsafe_forge_bidi_indexable(struct page **, pages,
-						     (size_t)((end - addr) >> PAGE_SHIFT) * sizeof(*pages));
-	}
-#else
-	struct page **pvec = pages;
-	pgd_t *pgdp;
-#endif
-
-	pgdp = pgd_offset(__safec_current_mm(), addr);
+	pgdp = pgd_offset(mm, addr);
 	do {
 		pgd_t pgd = pgdp_get(pgdp);
 
@@ -3416,26 +3604,22 @@ static unsigned long gup_fast_pgd_range(unsigned long addr,
 			break;
 		BUILD_BUG_ON(pgd_leaf(pgd));
 		chunk_nr_pages = gup_fast_p4d_range(pgdp, pgd, addr, next,
-						    flags, &pvec[nr_pages]);
+						    flags, pages, nr_pages);
 		nr_pages += chunk_nr_pages;
 		if (chunk_nr_pages != (next - addr) >> PAGE_SHIFT)
 			break;
 		addr = next;
 		if (addr == end)
 			break;
-#ifdef __SAFE_C__
-		__unsafe { pgdp = __unsafe_forge_single(pgd_t *, (unsigned long)pgdp + sizeof(*pgdp)); }
-#else
-		pgdp++;
-#endif
+		pgdp = __gup_pgd_next(pgdp);
 	} while (1);
 
 	return nr_pages;
 }
 #else
-static inline unsigned long gup_fast_pgd_range(unsigned long addr,
-		unsigned long end, unsigned int flags,
-		struct page **pages)
+static inline unsigned long gup_fast_pgd_range(struct mm_struct *mm,
+		unsigned long addr, unsigned long end, unsigned int flags,
+		struct page *_Unchecked *pages)
 {
 	return 0;
 }
@@ -3452,10 +3636,10 @@ static bool gup_fast_permitted(unsigned long start, unsigned long end)
 }
 #endif
 
-static unsigned long gup_fast(unsigned long start, unsigned long end,
-		unsigned int gup_flags, struct page **pages)
+static unsigned long gup_fast_mm(struct mm_struct *mm, unsigned long start,
+		unsigned long end, unsigned int gup_flags,
+		struct page *_Unchecked *pages)
 {
-	struct mm_struct *mm;
 	unsigned long flags, nr_pinned;
 	unsigned seq = 0;
 
@@ -3463,7 +3647,6 @@ static unsigned long gup_fast(unsigned long start, unsigned long end,
 	    !gup_fast_permitted(start, end))
 		return 0;
 
-	mm = __safec_current_mm();
 	if (gup_flags & FOLL_PIN) {
 		if (!raw_seqcount_try_begin(&mm->write_protect_seq, seq))
 			return 0;
@@ -3481,7 +3664,7 @@ static unsigned long gup_fast(unsigned long start, unsigned long end,
 	 * that come from callers of tlb_remove_table_sync_one().
 	 */
 	local_irq_save(flags);
-	nr_pinned = gup_fast_pgd_range(start, end, gup_flags, pages);
+	nr_pinned = gup_fast_pgd_range(mm, start, end, gup_flags, pages);
 	local_irq_restore(flags);
 
 	/*
@@ -3499,25 +3682,15 @@ static unsigned long gup_fast(unsigned long start, unsigned long end,
 	return nr_pinned;
 }
 
-static int gup_fast_fallback(unsigned long start, unsigned long nr_pages,
-		unsigned int gup_flags, struct page **pages)
+static int gup_fast_fallback_mm(struct mm_struct *mm, unsigned long start,
+		unsigned long nr_pages, unsigned int gup_flags,
+		struct page *_Unchecked *pages)
 {
-	struct mm_struct *mm;
 	unsigned long len, end;
 	unsigned long nr_pinned;
 	int locked = 0;
 	int ret;
 
-	if (WARN_ON_ONCE(gup_flags & ~(FOLL_WRITE | FOLL_LONGTERM |
-				       FOLL_FORCE | FOLL_PIN | FOLL_GET |
-				       FOLL_FAST_ONLY | FOLL_NOFAULT |
-				       FOLL_PCI_P2PDMA | FOLL_HONOR_NUMA_FAULT)))
-		return -EINVAL;
-
-	if (unlikely(!nr_pages))
-		return 0;
-
-	mm = __safec_current_mm();
 	if (gup_flags & FOLL_PIN)
 		mm_set_has_pinned_flag(mm);
 
@@ -3531,31 +3704,15 @@ static int gup_fast_fallback(unsigned long start, unsigned long nr_pages,
 	if (end > TASK_SIZE_MAX)
 		return -EFAULT;
 
-	nr_pinned = gup_fast(start, end, gup_flags, pages);
+	nr_pinned = gup_fast_mm(mm, start, end, gup_flags, pages);
 	if (nr_pinned == nr_pages || gup_flags & FOLL_FAST_ONLY)
 		return nr_pinned;
 
 	/* Slow path: try to get the remaining pages with get_user_pages */
 	start += nr_pinned << PAGE_SHIFT;
-	{
-#ifdef __SAFE_C__
-		struct page **__bidi_indexable rem_pages;
-
-		__unsafe {
-			rem_pages = __unsafe_forge_bidi_indexable(struct page **, pages,
-								  (size_t)nr_pages * sizeof(*pages)) +
-				    nr_pinned;
-		}
-		ret = __gup_longterm_locked(mm, start, nr_pages - nr_pinned,
-					    rem_pages, &locked,
-					    gup_flags | FOLL_TOUCH | FOLL_UNLOCKABLE);
-#else
-		pages += nr_pinned;
-		ret = __gup_longterm_locked(mm, start, nr_pages - nr_pinned,
-					    pages, &locked,
-					    gup_flags | FOLL_TOUCH | FOLL_UNLOCKABLE);
-#endif
-	}
+	ret = __gup_longterm_locked(mm, start, nr_pages - nr_pinned, pages,
+				    nr_pinned, &locked,
+				    gup_flags | FOLL_TOUCH | FOLL_UNLOCKABLE);
 	if (ret < 0) {
 		/*
 		 * The caller has to unpin the pages we already pinned so
@@ -3566,6 +3723,23 @@ static int gup_fast_fallback(unsigned long start, unsigned long nr_pages,
 		return ret;
 	}
 	return ret + nr_pinned;
+}
+
+__unsafe static int gup_fast_fallback(unsigned long start,
+		unsigned long nr_pages, unsigned int gup_flags,
+		struct page *_Unchecked *pages)
+{
+	if (WARN_ON_ONCE(gup_flags & ~(FOLL_WRITE | FOLL_LONGTERM |
+				       FOLL_FORCE | FOLL_PIN | FOLL_GET |
+				       FOLL_FAST_ONLY | FOLL_NOFAULT |
+				       FOLL_PCI_P2PDMA | FOLL_HONOR_NUMA_FAULT)))
+		return -EINVAL;
+
+	if (unlikely(!nr_pages))
+		return 0;
+
+	return gup_fast_fallback_mm(__safec_current_mm(), start, nr_pages,
+				    gup_flags, pages);
 }
 
 /**
@@ -3587,7 +3761,8 @@ static int gup_fast_fallback(unsigned long start, unsigned long nr_pages,
  * 'write' set, you'd better be sure that you're ok with that ambiguity.
  */
 int get_user_pages_fast_only(unsigned long start, int nr_pages,
-			     unsigned int gup_flags, struct page **pages)
+			     unsigned int gup_flags,
+			     struct page *_Unchecked *pages)
 {
 	/*
 	 * Internally (within mm/gup.c), gup fast variants must set FOLL_GET,
@@ -3621,7 +3796,7 @@ EXPORT_SYMBOL_GPL(get_user_pages_fast_only);
  * -errno.
  */
 int get_user_pages_fast(unsigned long start, int nr_pages,
-			unsigned int gup_flags, struct page **pages)
+			unsigned int gup_flags, struct page *_Unchecked *pages)
 {
 	/*
 	 * The caller may or may not have explicitly set FOLL_GET; either way is
@@ -3655,7 +3830,7 @@ EXPORT_SYMBOL_GPL(get_user_pages_fast);
  * pins in it and unpin_user_page() will not remove pins from it.
  */
 int pin_user_pages_fast(unsigned long start, int nr_pages,
-			unsigned int gup_flags, struct page **pages)
+			unsigned int gup_flags, struct page *_Unchecked *pages)
 {
 	if (!is_valid_gup_args(pages, NULL, &gup_flags, FOLL_PIN))
 		return -EINVAL;
@@ -3686,9 +3861,20 @@ EXPORT_SYMBOL_GPL(pin_user_pages_fast);
  * Note that if a zero_page is amongst the returned pages, it will not have
  * pins in it and unpin_user_page*() will not remove pins from it.
  */
+__unsafe static inline long __gup_longterm_cur(unsigned long start,
+					       unsigned long nr_pages,
+					       struct page *_Unchecked *pages,
+					       int *locked,
+					       unsigned int gup_flags)
+{
+	return __gup_longterm_locked(__safec_current_mm(), start, nr_pages,
+				     pages, 0, locked, gup_flags);
+}
+
 long pin_user_pages_remote(struct mm_struct *mm,
 			   unsigned long start, unsigned long nr_pages,
-			   unsigned int gup_flags, struct page **pages,
+			   unsigned int gup_flags,
+			   struct page *_Unchecked *pages,
 			   int *locked)
 {
 	int local_locked = 1;
@@ -3696,9 +3882,11 @@ long pin_user_pages_remote(struct mm_struct *mm,
 	if (!is_valid_gup_args(pages, locked, &gup_flags,
 			       FOLL_PIN | FOLL_TOUCH | FOLL_REMOTE))
 		return 0;
-	return __gup_longterm_locked(mm, start, nr_pages, pages,
-				     locked ? locked : &local_locked,
-				     gup_flags);
+	if (locked)
+		return __gup_longterm_locked(mm, start, nr_pages, pages, 0,
+					     locked, gup_flags);
+	return __gup_longterm_locked(mm, start, nr_pages, pages, 0,
+				     &local_locked, gup_flags);
 }
 EXPORT_SYMBOL(pin_user_pages_remote);
 
@@ -3721,14 +3909,13 @@ EXPORT_SYMBOL(pin_user_pages_remote);
  * pins in it and unpin_user_page*() will not remove pins from it.
  */
 long pin_user_pages(unsigned long start, unsigned long nr_pages,
-		    unsigned int gup_flags, struct page **pages)
+		    unsigned int gup_flags, struct page *_Unchecked *pages)
 {
 	int locked = 1;
 
 	if (!is_valid_gup_args(pages, NULL, &gup_flags, FOLL_PIN))
 		return 0;
-	return __gup_longterm_locked(__safec_current_mm(), start, nr_pages,
-				     pages, &locked, gup_flags);
+	return __gup_longterm_cur(start, nr_pages, pages, &locked, gup_flags);
 }
 EXPORT_SYMBOL(pin_user_pages);
 
@@ -3741,7 +3928,8 @@ EXPORT_SYMBOL(pin_user_pages);
  * pins in it and unpin_user_page*() will not remove pins from it.
  */
 long pin_user_pages_unlocked(unsigned long start, unsigned long nr_pages,
-			     struct page **pages, unsigned int gup_flags)
+			     struct page *_Unchecked *pages,
+			     unsigned int gup_flags)
 {
 	int locked = 0;
 
@@ -3749,8 +3937,7 @@ long pin_user_pages_unlocked(unsigned long start, unsigned long nr_pages,
 			       FOLL_PIN | FOLL_TOUCH | FOLL_UNLOCKABLE))
 		return 0;
 
-	return __gup_longterm_locked(__safec_current_mm(), start, nr_pages,
-				     pages, &locked, gup_flags);
+	return __gup_longterm_cur(start, nr_pages, pages, &locked, gup_flags);
 }
 EXPORT_SYMBOL(pin_user_pages_unlocked);
 
@@ -3781,7 +3968,7 @@ EXPORT_SYMBOL(pin_user_pages_unlocked);
  * If no folios were pinned, it returns -errno.
  */
 long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
-		      struct folio **folios, unsigned int max_folios,
+		      struct folio *_Unchecked *folios, unsigned int max_folios,
 		      pgoff_t *offset)
 {
 	unsigned int flags, nr_folios, nr_found;
@@ -3789,16 +3976,6 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 	pgoff_t start_idx, end_idx, retry_idx;
 	struct folio *folio = NULL;
 	struct folio_batch fbatch;
-#ifdef __SAFE_C__
-	struct folio **__bidi_indexable fvec;
-
-	__unsafe {
-		fvec = __unsafe_forge_bidi_indexable(struct folio **, folios,
-						     (size_t)max_folios * sizeof(*folios));
-	}
-#else
-	struct folio **fvec = folios;
-#endif
 	struct hstate *h;
 	long ret = -EINVAL;
 
@@ -3811,7 +3988,7 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 	if (!shmem_file(memfd) && !is_file_hugepages(memfd))
 		return -EINVAL;
 
-	if (end >= i_size_read(file_inode(memfd)))
+	if (end >= __gup_file_size(memfd))
 		return -EINVAL;
 
 	if (is_file_hugepages(memfd)) {
@@ -3829,7 +4006,7 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 			end_idx <<= huge_page_order(h);
 		}
 
-		folio_batch_init(&fbatch);
+		__gup_fbatch_init(&fbatch);
 		while (start_idx <= end_idx && nr_folios < max_folios) {
 			/*
 			 * In most cases, we should be able to find the folios
@@ -3838,7 +4015,7 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 			 * page cache.
 			 */
 			retry_idx = start_idx;
-			nr_found = filemap_get_folios_contig(memfd->f_mapping,
+			nr_found = filemap_get_folios_contig(__gup_file_mapping(memfd),
 							     &start_idx,
 							     end_idx,
 							     &fbatch);
@@ -3848,7 +4025,7 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 			}
 
 			for (i = 0; i < nr_found; i++) {
-				folio = fbatch.folios[i];
+				folio = __gup_fbatch_folio(&fbatch, i);
 
 				/*
 				 * The folio might have been removed from the
@@ -3858,9 +4035,11 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 				 */
 				folio_lock(folio);
 #ifdef __SAFE_C__
-				if (unlikely(__mm_folio_mapping(folio) != memfd->f_mapping)) {
+				if (unlikely(__mm_folio_mapping(folio) !=
+					     __gup_file_mapping(memfd))) {
 #else
-				if (unlikely(folio->mapping != memfd->f_mapping)) {
+				if (unlikely(folio->mapping !=
+					     __gup_file_mapping(memfd))) {
 #endif
 					folio_unlock(folio);
 					start_idx = retry_idx;
@@ -3870,7 +4049,7 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 				ret = try_grab_folio(folio, 1, FOLL_PIN);
 				if (ret) {
 					folio_unlock(folio);
-					folio_batch_release(&fbatch);
+					__gup_fbatch_release(&fbatch);
 					goto err;
 				}
 
@@ -3889,13 +4068,13 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 				if (nr_folios == 0)
 					*offset = offset_in_folio(folio, start);
 
-				fvec[nr_folios] = folio;
+				__gup_set_folio(folios, max_folios, nr_folios, folio);
 				if (++nr_folios == max_folios)
 					break;
 			}
 
 			folio = NULL;
-			folio_batch_release(&fbatch);
+			__gup_fbatch_release(&fbatch);
 			if (!nr_found) {
 				folio = memfd_alloc_folio(memfd, start_idx);
 				if (IS_ERR(folio)) {

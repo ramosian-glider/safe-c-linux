@@ -105,7 +105,7 @@ EXPORT_SYMBOL(__num_cores_per_package);
 unsigned int __num_threads_per_package __ro_after_init = 1;
 EXPORT_SYMBOL(__num_threads_per_package);
 
-static struct ppin_info {
+__unsafe static struct ppin_info {
 	int	feature;
 	int	msr_ppin_ctl;
 	int	msr_ppin;
@@ -142,6 +142,35 @@ static const struct x86_cpu_id ppin_cpuids[] = {
 	{}
 };
 
+__unsafe static __always_inline void
+common_set_cpu_cap(struct cpuinfo_x86 *c, unsigned int bit)
+{
+	set_cpu_cap(c, bit);
+}
+
+__unsafe static __always_inline void
+common_force_cpu_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+
+__unsafe static __always_inline void common_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline const char *__null_terminated
+common_cstr(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+__unsafe static __always_inline struct ppin_info *
+common_ppin_info(const struct x86_cpu_id *id)
+{
+	return __unsafe_forge_single(struct ppin_info *, id->driver_data);
+}
+
 static void ppin_init(struct cpuinfo_x86 *c)
 {
 	const struct x86_cpu_id *id;
@@ -156,9 +185,7 @@ static void ppin_init(struct cpuinfo_x86 *c)
 	 * Testing the presence of the MSR is not enough. Need to check
 	 * that the PPIN_CTL allows reading of the PPIN.
 	 */
-	__unsafe {
-		info = __unsafe_forge_single(struct ppin_info *, id->driver_data);
-	}
+	info = common_ppin_info(id);
 
 	if (rdmsrq_safe(info->msr_ppin_ctl, &val))
 		goto clear_ppin;
@@ -177,7 +204,7 @@ static void ppin_init(struct cpuinfo_x86 *c)
 	/* Is the enable bit set? */
 	if (val & 2UL) {
 		c->ppin = native_rdmsrq(info->msr_ppin);
-		set_cpu_cap(c, info->feature);
+		common_set_cpu_cap(c, info->feature);
 		return;
 	}
 
@@ -208,7 +235,14 @@ static const struct cpu_dev default_cpu = {
 	.c_x86_vendor	= X86_VENDOR_UNKNOWN,
 };
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	const struct cpu_dev *_Unchecked ptr;
+} __safec_this_cpu_box = { &default_cpu };
+#define this_cpu (__safec_this_cpu_box.ptr)
+#else
 static const struct cpu_dev *this_cpu = &default_cpu;
+#endif
 
 DEFINE_PER_CPU_PAGE_ALIGNED(struct gdt_page, gdt_page) = { .gdt = {
 #ifdef CONFIG_X86_64
@@ -384,7 +418,7 @@ static __always_inline void setup_smap(struct cpuinfo_x86 *c)
 	unsigned long eflags = native_save_fl();
 
 	/* This should have been cleared long ago */
-	BUG_ON(eflags & X86_EFLAGS_AC);
+	common_bug_on(eflags & X86_EFLAGS_AC);
 
 	if (cpu_has(c, X86_FEATURE_SMAP))
 		cr4_set_bits(X86_CR4_SMAP);
@@ -455,16 +489,36 @@ static const unsigned long cr4_pinned_mask = X86_CR4_SMEP | X86_CR4_SMAP | X86_C
  * restrictions. Which is a much bigger ask than 'simple' ROP.
  */
 static DEFINE_STATIC_KEY_FALSE_RO(cr_pinning);
-static unsigned long cr4_pinned_bits __ro_after_init;
+__unsafe static unsigned long cr4_pinned_bits __ro_after_init;
+
+__unsafe static __always_inline unsigned long common_write_cr0(unsigned long val)
+{
+	asm volatile("mov %0,%%cr0": "+r" (val) : : "memory");
+	return val;
+}
+
+__unsafe static __always_inline unsigned long common_write_cr4(unsigned long val)
+{
+	asm volatile("mov %0,%%cr4": "+r" (val) : : "memory");
+	return val;
+}
+
+__unsafe static __always_inline unsigned long common_read_tlb_cr4(void)
+{
+	return this_cpu_read(cpu_tlbstate.cr4);
+}
+
+__unsafe static __always_inline void common_write_tlb_cr4(unsigned long cr4)
+{
+	this_cpu_write(cpu_tlbstate.cr4, cr4);
+}
 
 void native_write_cr0(unsigned long val)
 {
 	unsigned long bits_missing = 0;
 
 set_register:
-	__unsafe {
-		asm volatile("mov %0,%%cr0": "+r" (val) : : "memory");
-	}
+	val = common_write_cr0(val);
 
 	if (static_branch_likely(&cr_pinning)) {
 		if (unlikely((val & X86_CR0_WP) != X86_CR0_WP)) {
@@ -483,9 +537,7 @@ void __no_profile native_write_cr4(unsigned long val)
 	unsigned long bits_changed = 0;
 
 set_register:
-	__unsafe {
-		asm volatile("mov %0,%%cr4": "+r" (val) : : "memory");
-	}
+	val = common_write_cr4(val);
 
 	if (static_branch_likely(&cr_pinning)) {
 		if (unlikely((val & cr4_pinned_mask) != cr4_pinned_bits)) {
@@ -501,13 +553,13 @@ set_register:
 
 void cr4_update_irqsoff(unsigned long set, unsigned long clear)
 {
-	unsigned long newval, cr4 = this_cpu_read(cpu_tlbstate.cr4);
+	unsigned long newval, cr4 = common_read_tlb_cr4();
 
 	lockdep_assert_irqs_disabled();
 
 	newval = (cr4 & ~clear) | set;
 	if (newval != cr4) {
-		this_cpu_write(cpu_tlbstate.cr4, newval);
+		common_write_tlb_cr4(newval);
 		__write_cr4(newval);
 	}
 }
@@ -516,7 +568,7 @@ EXPORT_SYMBOL_FOR_KVM(cr4_update_irqsoff);
 /* Read the CR4 shadow. */
 unsigned long cr4_read_shadow(void)
 {
-	return this_cpu_read(cpu_tlbstate.cr4);
+	return common_read_tlb_cr4();
 }
 EXPORT_SYMBOL_FOR_KVM(cr4_read_shadow);
 
@@ -532,7 +584,7 @@ void cr4_init(void)
 	__write_cr4(cr4);
 
 	/* Initialize cr4 shadow for this CPU. */
-	this_cpu_write(cpu_tlbstate.cr4, cr4);
+	common_write_tlb_cr4(cr4);
 }
 
 /*
@@ -542,7 +594,7 @@ void cr4_init(void)
  */
 static void __init setup_cr_pinning(void)
 {
-	cr4_pinned_bits = this_cpu_read(cpu_tlbstate.cr4) & cr4_pinned_mask;
+	cr4_pinned_bits = common_read_tlb_cr4() & cr4_pinned_mask;
 	static_key_enable(&cr_pinning.key);
 }
 
@@ -565,7 +617,7 @@ __setup("nofsgsbase", x86_nofsgsbase_setup);
 /*
  * Protection Keys are not available in 32-bit mode.
  */
-static bool pku_disabled;
+__unsafe static bool pku_disabled;
 
 static __always_inline void setup_pku(struct cpuinfo_x86 *c)
 {
@@ -576,7 +628,7 @@ static __always_inline void setup_pku(struct cpuinfo_x86 *c)
 		 * Setting CR4.PKE will cause the X86_FEATURE_OSPKE cpuid
 		 * bit to be set.  Enforce it.
 		 */
-		setup_force_cpu_cap(X86_FEATURE_OSPKE);
+		common_force_cpu_cap(X86_FEATURE_OSPKE);
 
 	} else if (!cpu_feature_enabled(X86_FEATURE_OSPKE)) {
 		return;
@@ -652,7 +704,7 @@ static __always_inline void setup_cet(struct cpuinfo_x86 *c)
 		return;
 
 	if (user_shstk)
-		set_cpu_cap(c, X86_FEATURE_USER_SHSTK);
+		common_set_cpu_cap(c, X86_FEATURE_USER_SHSTK);
 
 	if (kernel_ibt)
 		wrmsrq(MSR_IA32_S_CET, CET_ENDBR_EN);
@@ -827,7 +879,14 @@ void __init switch_gdt_and_percpu_base(int cpu)
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	const struct cpu_dev *_Unchecked __safec_nullable ptr[X86_VENDOR_NUM];
+} __safec_cpu_devs_box;
+#define cpu_devs (__safec_cpu_devs_box.ptr)
+#else
 static const struct cpu_dev *cpu_devs[X86_VENDOR_NUM] = {};
+#endif
 
 static void get_model_name(struct cpuinfo_x86 *c)
 {
@@ -911,8 +970,10 @@ u16 __read_mostly tlb_lld_1g;
 
 static void cpu_detect_tlb(struct cpuinfo_x86 *c)
 {
-	if (this_cpu->c_detect_tlb)
-		this_cpu->c_detect_tlb(c);
+	__unsafe {
+		if (this_cpu->c_detect_tlb)
+			this_cpu->c_detect_tlb(c);
+	}
 
 	pr_info("Last level iTLB entries: 4KB %d, 2MB %d, 4MB %d\n",
 		tlb_lli_4k, tlb_lli_2m, tlb_lli_4m);
@@ -929,17 +990,23 @@ void get_cpu_vendor(struct cpuinfo_x86 *c)
 	for (i = 0; i < X86_VENDOR_NUM; i++) {
 		const char *__null_terminated __safec_nullable ident0,
 			   *__null_terminated __safec_nullable ident1;
+		const struct cpu_dev *__safec_nullable cdev;
 
-		if (!cpu_devs[i])
+		__unsafe {
+			cdev = cpu_devs[i];
+		}
+		if (!cdev)
 			break;
 
-		ident0 = cpu_devs[i]->c_ident[0];
-		ident1 = cpu_devs[i]->c_ident[1];
+		ident0 = cdev->c_ident[0];
+		ident1 = cdev->c_ident[1];
 		if ((ident0 && !strcmp(v, ident0)) ||
 		    (ident1 && !strcmp(v, ident1))) {
 
-			this_cpu = cpu_devs[i];
-			c->x86_vendor = this_cpu->c_x86_vendor;
+			__unsafe {
+				this_cpu = cdev;
+			}
+			c->x86_vendor = cdev->c_x86_vendor;
 			return;
 		}
 	}
@@ -954,12 +1021,26 @@ void get_cpu_vendor(struct cpuinfo_x86 *c)
 	}
 
 	c->x86_vendor = X86_VENDOR_UNKNOWN;
-	this_cpu = &default_cpu;
+	__unsafe {
+		this_cpu = &default_cpu;
+	}
+}
+
+__unsafe static __always_inline const struct leaf_0x0_0 *
+common_cpuid_leaf_0x0(const struct cpuinfo_x86 *c)
+{
+	return __unsafe_forge_single(const struct leaf_0x0_0 *, cpuid_leaf(c, 0x0));
+}
+
+__unsafe static __always_inline const struct leaf_0x1_0 *__safec_nullable
+common_cpuid_leaf_0x1(const struct cpuinfo_x86 *c)
+{
+	return cpuid_leaf(c, 0x1);
 }
 
 void cpu_detect(struct cpuinfo_x86 *c)
 {
-	const struct leaf_0x0_0 *l0 = cpuid_leaf(c, 0x0);
+	const struct leaf_0x0_0 *l0 = common_cpuid_leaf_0x0(c);
 	const struct leaf_0x1_0 *l1;
 	u32 vid[3];
 
@@ -971,7 +1052,7 @@ void cpu_detect(struct cpuinfo_x86 *c)
 
 	c->x86 = 4;
 
-	l1 = cpuid_leaf(c, 0x1);
+	l1 = common_cpuid_leaf_0x1(c);
 	if (!l1)
 		return;
 
@@ -1004,34 +1085,34 @@ static void init_speculation_control(struct cpuinfo_x86 *c)
 	 * Intel CPUs, for finer-grained selection of what's available.
 	 */
 	if (cpu_has(c, X86_FEATURE_SPEC_CTRL)) {
-		set_cpu_cap(c, X86_FEATURE_IBRS);
-		set_cpu_cap(c, X86_FEATURE_IBPB);
-		set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
+		common_set_cpu_cap(c, X86_FEATURE_IBRS);
+		common_set_cpu_cap(c, X86_FEATURE_IBPB);
+		common_set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
 	}
 
 	if (cpu_has(c, X86_FEATURE_INTEL_STIBP))
-		set_cpu_cap(c, X86_FEATURE_STIBP);
+		common_set_cpu_cap(c, X86_FEATURE_STIBP);
 
 	if (cpu_has(c, X86_FEATURE_SPEC_CTRL_SSBD) ||
 	    cpu_has(c, X86_FEATURE_VIRT_SSBD))
-		set_cpu_cap(c, X86_FEATURE_SSBD);
+		common_set_cpu_cap(c, X86_FEATURE_SSBD);
 
 	if (cpu_has(c, X86_FEATURE_AMD_IBRS)) {
-		set_cpu_cap(c, X86_FEATURE_IBRS);
-		set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
+		common_set_cpu_cap(c, X86_FEATURE_IBRS);
+		common_set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
 	}
 
 	if (cpu_has(c, X86_FEATURE_AMD_IBPB))
-		set_cpu_cap(c, X86_FEATURE_IBPB);
+		common_set_cpu_cap(c, X86_FEATURE_IBPB);
 
 	if (cpu_has(c, X86_FEATURE_AMD_STIBP)) {
-		set_cpu_cap(c, X86_FEATURE_STIBP);
-		set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
+		common_set_cpu_cap(c, X86_FEATURE_STIBP);
+		common_set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
 	}
 
 	if (cpu_has(c, X86_FEATURE_AMD_SSBD)) {
-		set_cpu_cap(c, X86_FEATURE_SSBD);
-		set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
+		common_set_cpu_cap(c, X86_FEATURE_SSBD);
+		common_set_cpu_cap(c, X86_FEATURE_MSR_SPEC_CTRL);
 		clear_cpu_cap(c, X86_FEATURE_VIRT_SSBD);
 	}
 }
@@ -1108,7 +1189,7 @@ void get_cpu_cap(struct cpuinfo_x86 *c)
 	init_speculation_control(c);
 
 	if (IS_ENABLED(CONFIG_X86_64) || cpu_has(c, X86_FEATURE_SEP))
-		set_cpu_cap(c, X86_FEATURE_SYSFAST32);
+		common_set_cpu_cap(c, X86_FEATURE_SYSFAST32);
 
 	/*
 	 * Clear/Set all flags overridden by options, after probe.
@@ -1165,15 +1246,22 @@ static void identify_cpu_without_cpuid(struct cpuinfo_x86 *c)
 	else
 		c->x86 = 3;
 
-	for (i = 0; i < X86_VENDOR_NUM; i++)
-		if (cpu_devs[i] && cpu_devs[i]->c_identify) {
+	for (i = 0; i < X86_VENDOR_NUM; i++) {
+		const struct cpu_dev *__safec_nullable cdev;
+
+		__unsafe {
+			cdev = cpu_devs[i];
+		}
+
+		if (cdev && cdev->c_identify) {
 			c->x86_vendor_id[0] = 0;
-			cpu_devs[i]->c_identify(c);
+			cdev->c_identify(c);
 			if (c->x86_vendor_id[0]) {
 				get_cpu_vendor(c);
 				break;
 			}
 		}
+	}
 }
 
 #define NO_SPECULATION		BIT(0)
@@ -1488,29 +1576,29 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 
 	if (cpu_has_old_microcode()) {
 		pr_warn("x86/CPU: Running old microcode\n");
-		setup_force_cpu_bug(X86_BUG_OLD_MICROCODE);
+		common_force_cpu_cap(X86_BUG_OLD_MICROCODE);
 		add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_STILL_OK);
 	}
 
 	/* Set ITLB_MULTIHIT bug if cpu is not in the whitelist and not mitigated */
 	if (!cpu_matches(cpu_vuln_whitelist, NO_ITLB_MULTIHIT) &&
 	    !(x86_arch_cap_msr & ARCH_CAP_PSCHANGE_MC_NO))
-		setup_force_cpu_bug(X86_BUG_ITLB_MULTIHIT);
+		common_force_cpu_cap(X86_BUG_ITLB_MULTIHIT);
 
 	if (cpu_matches(cpu_vuln_whitelist, NO_SPECULATION))
 		return;
 
-	setup_force_cpu_bug(X86_BUG_SPECTRE_V1);
+	common_force_cpu_cap(X86_BUG_SPECTRE_V1);
 
 	if (!cpu_matches(cpu_vuln_whitelist, NO_SPECTRE_V2)) {
-		setup_force_cpu_bug(X86_BUG_SPECTRE_V2);
-		setup_force_cpu_bug(X86_BUG_SPECTRE_V2_USER);
+		common_force_cpu_cap(X86_BUG_SPECTRE_V2);
+		common_force_cpu_cap(X86_BUG_SPECTRE_V2_USER);
 	}
 
 	if (!cpu_matches(cpu_vuln_whitelist, NO_SSB) &&
 	    !(x86_arch_cap_msr & ARCH_CAP_SSB_NO) &&
 	   !cpu_has(c, X86_FEATURE_AMD_SSB_NO))
-		setup_force_cpu_bug(X86_BUG_SPEC_STORE_BYPASS);
+		common_force_cpu_cap(X86_BUG_SPEC_STORE_BYPASS);
 
 	/*
 	 * AMD's AutoIBRS is equivalent to Intel's eIBRS - use the Intel feature
@@ -1522,21 +1610,21 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	if ((x86_arch_cap_msr & ARCH_CAP_IBRS_ALL) ||
 	    (cpu_has(c, X86_FEATURE_AUTOIBRS) &&
 	     !cpu_feature_enabled(X86_FEATURE_SEV_SNP))) {
-		setup_force_cpu_cap(X86_FEATURE_IBRS_ENHANCED);
+		common_force_cpu_cap(X86_FEATURE_IBRS_ENHANCED);
 		if (!cpu_matches(cpu_vuln_whitelist, NO_EIBRS_PBRSB) &&
 		    !(x86_arch_cap_msr & ARCH_CAP_PBRSB_NO))
-			setup_force_cpu_bug(X86_BUG_EIBRS_PBRSB);
+			common_force_cpu_cap(X86_BUG_EIBRS_PBRSB);
 	}
 
 	if (!cpu_matches(cpu_vuln_whitelist, NO_MDS) &&
 	    !(x86_arch_cap_msr & ARCH_CAP_MDS_NO)) {
-		setup_force_cpu_bug(X86_BUG_MDS);
+		common_force_cpu_cap(X86_BUG_MDS);
 		if (cpu_matches(cpu_vuln_whitelist, MSBDS_ONLY))
-			setup_force_cpu_bug(X86_BUG_MSBDS_ONLY);
+			common_force_cpu_cap(X86_BUG_MSBDS_ONLY);
 	}
 
 	if (!cpu_matches(cpu_vuln_whitelist, NO_SWAPGS))
-		setup_force_cpu_bug(X86_BUG_SWAPGS);
+		common_force_cpu_cap(X86_BUG_SWAPGS);
 
 	/*
 	 * When the CPU is not mitigated for TAA (TAA_NO=0) set TAA bug when:
@@ -1551,7 +1639,7 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	if (!(x86_arch_cap_msr & ARCH_CAP_TAA_NO) &&
 	    (cpu_has(c, X86_FEATURE_RTM) ||
 	     (x86_arch_cap_msr & ARCH_CAP_TSX_CTRL_MSR)))
-		setup_force_cpu_bug(X86_BUG_TAA);
+		common_force_cpu_cap(X86_BUG_TAA);
 
 	/*
 	 * SRBDS affects CPUs which support RDRAND or RDSEED and are listed
@@ -1564,7 +1652,7 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	if ((cpu_has(c, X86_FEATURE_RDRAND) ||
 	     cpu_has(c, X86_FEATURE_RDSEED)) &&
 	    cpu_matches(cpu_vuln_blacklist, SRBDS | MMIO_SBDS))
-		    setup_force_cpu_bug(X86_BUG_SRBDS);
+		    common_force_cpu_cap(X86_BUG_SRBDS);
 
 	/*
 	 * Processor MMIO Stale Data bug enumeration
@@ -1575,20 +1663,20 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	 */
 	if (!arch_cap_mmio_immune(x86_arch_cap_msr)) {
 		if (cpu_matches(cpu_vuln_blacklist, MMIO))
-			setup_force_cpu_bug(X86_BUG_MMIO_STALE_DATA);
+			common_force_cpu_cap(X86_BUG_MMIO_STALE_DATA);
 	}
 
 	if (!cpu_has(c, X86_FEATURE_BTC_NO)) {
 		if (cpu_matches(cpu_vuln_blacklist, RETBLEED) || (x86_arch_cap_msr & ARCH_CAP_RSBA))
-			setup_force_cpu_bug(X86_BUG_RETBLEED);
+			common_force_cpu_cap(X86_BUG_RETBLEED);
 	}
 
 	if (cpu_matches(cpu_vuln_blacklist, SMT_RSB))
-		setup_force_cpu_bug(X86_BUG_SMT_RSB);
+		common_force_cpu_cap(X86_BUG_SMT_RSB);
 
 	if (!cpu_has(c, X86_FEATURE_SRSO_NO)) {
 		if (cpu_matches(cpu_vuln_blacklist, SRSO))
-			setup_force_cpu_bug(X86_BUG_SRSO);
+			common_force_cpu_cap(X86_BUG_SRSO);
 	}
 
 	/*
@@ -1599,10 +1687,10 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	 */
 	if (cpu_matches(cpu_vuln_blacklist, GDS) && !(x86_arch_cap_msr & ARCH_CAP_GDS_NO) &&
 	    boot_cpu_has(X86_FEATURE_AVX))
-		setup_force_cpu_bug(X86_BUG_GDS);
+		common_force_cpu_cap(X86_BUG_GDS);
 
 	if (vulnerable_to_rfds(x86_arch_cap_msr))
-		setup_force_cpu_bug(X86_BUG_RFDS);
+		common_force_cpu_cap(X86_BUG_RFDS);
 
 	/*
 	 * Intel parts with eIBRS are vulnerable to BHI attacks. Parts with
@@ -1612,15 +1700,15 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	if (!cpu_matches(cpu_vuln_whitelist, NO_BHI) &&
 	    (boot_cpu_has(X86_FEATURE_IBRS_ENHANCED) ||
 	     boot_cpu_has(X86_FEATURE_HYPERVISOR)))
-		setup_force_cpu_bug(X86_BUG_BHI);
+		common_force_cpu_cap(X86_BUG_BHI);
 
 	if (cpu_has(c, X86_FEATURE_AMD_IBPB) && !cpu_has(c, X86_FEATURE_AMD_IBPB_RET))
-		setup_force_cpu_bug(X86_BUG_IBPB_NO_RET);
+		common_force_cpu_cap(X86_BUG_IBPB_NO_RET);
 
 	if (vulnerable_to_its(x86_arch_cap_msr)) {
-		setup_force_cpu_bug(X86_BUG_ITS);
+		common_force_cpu_cap(X86_BUG_ITS);
 		if (cpu_matches(cpu_vuln_blacklist, ITS_NATIVE_ONLY))
-			setup_force_cpu_bug(X86_BUG_ITS_NATIVE_ONLY);
+			common_force_cpu_cap(X86_BUG_ITS_NATIVE_ONLY);
 	}
 
 	if (c->x86_vendor == X86_VENDOR_AMD) {
@@ -1630,7 +1718,7 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 			if (cpu_matches(cpu_vuln_blacklist, TSA) ||
 			    /* Enable bug on Zen guests to allow for live migration. */
 			    (cpu_has(c, X86_FEATURE_HYPERVISOR) && cpu_has(c, X86_FEATURE_ZEN)))
-				setup_force_cpu_bug(X86_BUG_TSA);
+				common_force_cpu_cap(X86_BUG_TSA);
 		}
 	}
 
@@ -1640,7 +1728,7 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	 */
 	if (cpu_matches(cpu_vuln_blacklist, VMSCAPE) &&
 	    !boot_cpu_has(X86_FEATURE_HYPERVISOR))
-		setup_force_cpu_bug(X86_BUG_VMSCAPE);
+		common_force_cpu_cap(X86_BUG_VMSCAPE);
 
 	if (cpu_matches(cpu_vuln_whitelist, NO_MELTDOWN))
 		return;
@@ -1649,12 +1737,12 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
 	if (x86_arch_cap_msr & ARCH_CAP_RDCL_NO)
 		return;
 
-	setup_force_cpu_bug(X86_BUG_CPU_MELTDOWN);
+	common_force_cpu_cap(X86_BUG_CPU_MELTDOWN);
 
 	if (cpu_matches(cpu_vuln_whitelist, NO_L1TF))
 		return;
 
-	setup_force_cpu_bug(X86_BUG_L1TF);
+	common_force_cpu_cap(X86_BUG_L1TF);
 }
 
 /*
@@ -1671,32 +1759,23 @@ static void detect_nopl(void)
 #ifdef CONFIG_X86_32
 	setup_clear_cpu_cap(X86_FEATURE_NOPL);
 #else
-	setup_force_cpu_cap(X86_FEATURE_NOPL);
+	common_force_cpu_cap(X86_FEATURE_NOPL);
 #endif
 }
 
-static inline bool parse_set_clear_cpuid(char *arg, bool set)
+__unsafe static inline bool parse_set_clear_cpuid(char *arg, bool set)
 {
 	int taint = 0;
 
 	while (arg) {
 		bool found = false;
 		unsigned int bit;
-#ifdef __SAFE_C__
 		const char *__null_terminated __safec_nullable opt;
 		const char *__null_terminated action = set ? "setcpuid" : "clearcpuid";
 
-		__unsafe {
-			opt = __unsafe_forge_null_terminated(const char *, strsep(&arg, ","));
-		}
+		opt = __unsafe_forge_null_terminated(const char *, strsep(&arg, ","));
 		if (!opt)
 			continue;
-#else
-		char *opt;
-		const char *action = set ? "setcpuid" : "clearcpuid";
-
-		opt = strsep(&arg, ",");
-#endif
 
 		/*
 		 * Handle naked numbers first for feature flags which don't
@@ -1708,7 +1787,7 @@ static inline bool parse_set_clear_cpuid(char *arg, bool set)
 
 				if (set) {
 					pr_warn("setcpuid: force-enabling CPU feature flag:");
-					setup_force_cpu_cap(bit);
+					common_force_cpu_cap(bit);
 				} else {
 					pr_warn("clearcpuid: force-disabling CPU feature flag:");
 					setup_clear_cpu_cap(bit);
@@ -1749,7 +1828,7 @@ static inline bool parse_set_clear_cpuid(char *arg, bool set)
 			if (set) {
 				pr_warn("setcpuid: force-enabling CPU %s flag: %s\n",
 					kind, flag);
-				setup_force_cpu_cap(bit);
+				common_force_cpu_cap(bit);
 			} else {
 				pr_warn("clearcpuid: force-disabling CPU %s flag: %s\n",
 					kind, flag);
@@ -1864,28 +1943,32 @@ static void __init early_identify_cpu(struct cpuinfo_x86 *c)
 		get_cpu_vendor(c);
 		intel_unlock_cpuid_leafs(c);
 		get_cpu_cap(c);
-		setup_force_cpu_cap(X86_FEATURE_CPUID);
+		common_force_cpu_cap(X86_FEATURE_CPUID);
 		get_cpu_address_sizes(c);
 		cpu_parse_early_param();
 
 		cpu_init_topology(c);
 
-		if (this_cpu->c_early_init)
-			this_cpu->c_early_init(c);
+		__unsafe {
+			if (this_cpu->c_early_init)
+				this_cpu->c_early_init(c);
+		}
 
 		c->cpu_index = 0;
 		filter_cpuid_features(c, false);
 		check_cpufeature_deps(c);
 
-		if (this_cpu->c_bsp_init)
-			this_cpu->c_bsp_init(c);
+		__unsafe {
+			if (this_cpu->c_bsp_init)
+				this_cpu->c_bsp_init(c);
+		}
 	} else {
 		setup_clear_cpu_cap(X86_FEATURE_CPUID);
 		get_cpu_address_sizes(c);
 		cpu_init_topology(c);
 	}
 
-	setup_force_cpu_cap(X86_FEATURE_ALWAYS);
+	common_force_cpu_cap(X86_FEATURE_ALWAYS);
 
 	cpu_set_bug_bits(c);
 
@@ -1923,24 +2006,16 @@ static void __init early_identify_cpu(struct cpuinfo_x86 *c)
 	mca_bsp_init(c);
 }
 
-void __init init_cpu_devs(void)
+__unsafe static void __init common_init_cpu_devs(void)
 {
 	const struct cpu_dev *const *__safec_bidi_indexable cdev;
 	const struct cpu_dev *const *__safec_bidi_indexable cdev_end;
 	int count = 0;
+	size_t bytes = (uintptr_t)__x86_cpu_dev_end - (uintptr_t)__x86_cpu_dev_start;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t bytes = (uintptr_t)__x86_cpu_dev_end - (uintptr_t)__x86_cpu_dev_start;
-
-		cdev = __unsafe_forge_bidi_indexable(const struct cpu_dev *const *,
-						     __x86_cpu_dev_start, bytes);
-		cdev_end = cdev + bytes / sizeof(*cdev);
-	}
-#else
-	cdev = __x86_cpu_dev_start;
-	cdev_end = __x86_cpu_dev_end;
-#endif
+	cdev = __unsafe_forge_bidi_indexable(const struct cpu_dev *const *,
+					     __x86_cpu_dev_start, bytes);
+	cdev_end = cdev + bytes / sizeof(*cdev);
 
 	for (; cdev < cdev_end; cdev++) {
 		const struct cpu_dev *cpudev = *cdev;
@@ -1950,6 +2025,11 @@ void __init init_cpu_devs(void)
 		cpu_devs[count] = cpudev;
 		count++;
 	}
+}
+
+void __init init_cpu_devs(void)
+{
+	common_init_cpu_devs();
 }
 
 void __init early_cpu_init(void)
@@ -2019,7 +2099,7 @@ void check_null_seg_clears_base(struct cpuinfo_x86 *c)
 	 * means, the bug is present: set the BUG flag and return.
 	 */
 	if (cpu_has(c, X86_FEATURE_HYPERVISOR)) {
-		set_cpu_bug(c, X86_BUG_NULL_SEG);
+		common_set_cpu_cap(c, X86_BUG_NULL_SEG);
 		return;
 	}
 
@@ -2032,7 +2112,7 @@ void check_null_seg_clears_base(struct cpuinfo_x86 *c)
 		return;
 
 	/* All the remaining ones are affected */
-	set_cpu_bug(c, X86_BUG_NULL_SEG);
+	common_set_cpu_cap(c, X86_BUG_NULL_SEG);
 }
 
 /*
@@ -2081,8 +2161,10 @@ static void identify_cpu(struct cpuinfo_x86 *c)
 no_cpuid:
 	cpu_parse_topology(c);
 
-	if (this_cpu->c_identify)
-		this_cpu->c_identify(c);
+	__unsafe {
+		if (this_cpu->c_identify)
+			this_cpu->c_identify(c);
+	}
 
 	/* Clear/Set all flags overridden by options, after probe */
 	apply_forced_caps(c);
@@ -2091,7 +2173,7 @@ no_cpuid:
 	 * Set default APIC and TSC_DEADLINE MSR fencing flag. AMD and
 	 * Hygon will clear it in ->c_init() below.
 	 */
-	set_cpu_cap(c, X86_FEATURE_APIC_MSRS_FENCE);
+	common_set_cpu_cap(c, X86_FEATURE_APIC_MSRS_FENCE);
 
 	/*
 	 * Vendor-specific initialization.  In this section we
@@ -2103,8 +2185,10 @@ no_cpuid:
 	 * At the end of this section, c->x86_capability better
 	 * indicate the features this CPU genuinely supports!
 	 */
-	if (this_cpu->c_init)
-		this_cpu->c_init(c);
+	__unsafe {
+		if (this_cpu->c_init)
+			this_cpu->c_init(c);
+	}
 
 	bus_lock_init();
 
@@ -2219,7 +2303,7 @@ static __init void identify_boot_cpu(void)
 	lkgs_init();
 }
 
-void identify_secondary_cpu(unsigned int cpu)
+__unsafe static void common_identify_secondary_cpu(unsigned int cpu)
 {
 	struct cpuinfo_x86 *c = &cpu_data(cpu);
 
@@ -2239,41 +2323,29 @@ void identify_secondary_cpu(unsigned int cpu)
 	c->initialized = true;
 }
 
-void print_cpu_info(struct cpuinfo_x86 *c)
+void identify_secondary_cpu(unsigned int cpu)
 {
-#ifdef __SAFE_C__
+	common_identify_secondary_cpu(cpu);
+}
+
+__unsafe static void common_print_cpu_info(struct cpuinfo_x86 *c)
+{
 	const char *__null_terminated __safec_nullable vendor = NULL;
 	const char *__null_terminated model_str;
 	char model_buf[sizeof(c->x86_model_id)];
 	char vendor_buf[sizeof(c->x86_vendor_id)];
-#else
-	const char *vendor = NULL;
-	const char *model_str = c->x86_model_id;
-#endif
 
 	if (c->x86_vendor < X86_VENDOR_NUM) {
 		vendor = this_cpu->c_vendor;
-	} else {
-		if (c->cpuid_level >= 0) {
-#ifdef __SAFE_C__
-			memcpy(vendor_buf, c->x86_vendor_id, sizeof(vendor_buf));
-			vendor_buf[sizeof(vendor_buf) - 1] = '\0';
-			__unsafe {
-				vendor = __unsafe_forge_null_terminated(const char *, vendor_buf);
-			}
-#else
-			vendor = c->x86_vendor_id;
-#endif
-		}
+	} else if (c->cpuid_level >= 0) {
+		memcpy(vendor_buf, c->x86_vendor_id, sizeof(vendor_buf));
+		vendor_buf[sizeof(vendor_buf) - 1] = '\0';
+		vendor = __unsafe_forge_null_terminated(const char *, vendor_buf);
 	}
 
-#ifdef __SAFE_C__
 	memcpy(model_buf, c->x86_model_id, sizeof(model_buf));
 	model_buf[sizeof(model_buf) - 1] = '\0';
-	__unsafe {
-		model_str = __unsafe_forge_null_terminated(const char *, model_buf);
-	}
-#endif
+	model_str = __unsafe_forge_null_terminated(const char *, model_buf);
 
 	if (vendor && !strstr(model_str, vendor))
 		pr_cont("%s ", vendor);
@@ -2289,6 +2361,11 @@ void print_cpu_info(struct cpuinfo_x86 *c)
 		pr_cont(", stepping: 0x%x)\n", c->x86_stepping);
 	else
 		pr_cont(")\n");
+}
+
+void print_cpu_info(struct cpuinfo_x86 *c)
+{
+	common_print_cpu_info(c);
 }
 
 /*
@@ -2309,9 +2386,21 @@ static __init int setup_setcpuid(char *arg)
 }
 __setup("setcpuid=", setup_setcpuid);
 
+#ifdef __SAFE_C__
+struct safec_current_task_box {
+	struct task_struct *_Unchecked ptr;
+};
+__unsafe DEFINE_PER_CPU_CACHE_HOT(struct safec_current_task_box,
+				  __safec_current_task_box) = { &init_task };
+__asm__(".globl current_task\n\t.set current_task, __safec_current_task_box");
+__ADDRESSABLE(__safec_current_task_box)
+asm(__stringify(___EXPORT_SYMBOL(current_task, "", "")));
+asm(__stringify(___EXPORT_SYMBOL(const_current_task, "", "")));
+#else
 DEFINE_PER_CPU_CACHE_HOT(struct task_struct *, current_task) = &init_task;
 EXPORT_PER_CPU_SYMBOL(current_task);
 EXPORT_PER_CPU_SYMBOL(const_current_task);
+#endif
 
 DEFINE_PER_CPU_CACHE_HOT(unsigned long, __preempt_count) = INIT_PREEMPT_COUNT;
 EXPORT_PER_CPU_SYMBOL(__preempt_count);
@@ -2448,16 +2537,14 @@ static inline void setup_getcpu(int cpu)
 }
 
 #ifdef CONFIG_X86_64
-static inline void tss_setup_ist(struct tss_struct *tss)
+__unsafe static inline void tss_setup_ist(struct tss_struct *tss)
 {
-	__unsafe {
-		tss->x86_tss.ist[IST_INDEX_DF] = __this_cpu_ist_top_va(DF);
-		tss->x86_tss.ist[IST_INDEX_NMI] = __this_cpu_ist_top_va(NMI);
-		tss->x86_tss.ist[IST_INDEX_DB] = __this_cpu_ist_top_va(DB);
-		tss->x86_tss.ist[IST_INDEX_MCE] = __this_cpu_ist_top_va(MCE);
-		/* Only mapped when SEV-ES is active */
-		tss->x86_tss.ist[IST_INDEX_VC] = __this_cpu_ist_top_va(VC);
-	}
+	tss->x86_tss.ist[IST_INDEX_DF] = __this_cpu_ist_top_va(DF);
+	tss->x86_tss.ist[IST_INDEX_NMI] = __this_cpu_ist_top_va(NMI);
+	tss->x86_tss.ist[IST_INDEX_DB] = __this_cpu_ist_top_va(DB);
+	tss->x86_tss.ist[IST_INDEX_MCE] = __this_cpu_ist_top_va(MCE);
+	/* Only mapped when SEV-ES is active */
+	tss->x86_tss.ist[IST_INDEX_VC] = __this_cpu_ist_top_va(VC);
 }
 #else /* CONFIG_X86_64 */
 static inline void tss_setup_ist(struct tss_struct *tss) { }
@@ -2479,23 +2566,29 @@ static inline void tss_setup_io_bitmap(struct tss_struct *tss)
 #endif
 }
 
-/*
- * Setup everything needed to handle exceptions from the IDT, including the IST
- * exceptions which use paranoid_entry().
- */
-void cpu_init_exception_handling(bool boot_cpu)
+__unsafe static __always_inline void common_setup_tss_ist_and_desc(int cpu)
 {
 	struct tss_struct *tss = this_cpu_ptr(&cpu_tss_rw);
-	int cpu = raw_smp_processor_id();
-
-	/* paranoid_entry() gets the CPU number from the GDT */
-	setup_getcpu(cpu);
 
 	/* For IDT mode, IST vectors need to be set in TSS. */
 	if (!cpu_feature_enabled(X86_FEATURE_FRED))
 		tss_setup_ist(tss);
 	tss_setup_io_bitmap(tss);
 	set_tss_desc(cpu, &get_cpu_entry_area(cpu)->tss.x86_tss);
+}
+
+/*
+ * Setup everything needed to handle exceptions from the IDT, including the IST
+ * exceptions which use paranoid_entry().
+ */
+void cpu_init_exception_handling(bool boot_cpu)
+{
+	int cpu = raw_smp_processor_id();
+
+	/* paranoid_entry() gets the CPU number from the GDT */
+	setup_getcpu(cpu);
+
+	common_setup_tss_ist_and_desc(cpu);
 
 	load_TR_desc();
 
@@ -2539,9 +2632,26 @@ void __init cpu_init_replace_early_idt(void)
  * reload it nevertheless, this function acts as a 'CPU state barrier',
  * nothing should get across.
  */
-void cpu_init(void)
+__unsafe static __always_inline void common_clear_current_tls(void)
+{
+	memset(current->thread.tls_array, 0, GDT_ENTRY_TLS_ENTRIES * 8);
+}
+
+__unsafe static __always_inline void common_set_current_init_mm(void)
 {
 	struct task_struct *cur = current;
+
+	cur->active_mm = &init_mm;
+	BUG_ON(cur->mm);
+}
+
+__unsafe static __always_inline void common_enter_lazy_tlb_current(void)
+{
+	enter_lazy_tlb(&init_mm, current);
+}
+
+void cpu_init(void)
+{
 	int cpu = raw_smp_processor_id();
 
 #ifdef CONFIG_NUMA
@@ -2557,7 +2667,7 @@ void cpu_init(void)
 
 	if (IS_ENABLED(CONFIG_X86_64)) {
 		loadsegment(fs, 0);
-		memset(cur->thread.tls_array, 0, GDT_ENTRY_TLS_ENTRIES * 8);
+		common_clear_current_tls();
 		syscall_init();
 
 		wrmsrq(MSR_FS_BASE, 0);
@@ -2570,10 +2680,9 @@ void cpu_init(void)
 	}
 
 	mmgrab(&init_mm);
-	cur->active_mm = &init_mm;
-	BUG_ON(cur->mm);
+	common_set_current_init_mm();
 	initialize_tlbstate_and_flush();
-	enter_lazy_tlb(&init_mm, cur);
+	common_enter_lazy_tlb_current();
 
 	/*
 	 * sp0 points to the entry trampoline stack regardless of what task
@@ -2653,10 +2762,21 @@ void arch_smt_update(void)
 	apic_smt_update();
 }
 
-void __init arch_cpu_finalize_init(void)
+__unsafe static __always_inline void common_store_this_cpu_info(void)
 {
 	struct cpuinfo_x86 *c = this_cpu_ptr(&cpu_info);
 
+	*c = boot_cpu_data;
+	c->initialized = true;
+}
+
+__unsafe static __always_inline void common_set_memory_4k_zero(void)
+{
+	set_memory_4k((unsigned long)__va(0), 1);
+}
+
+void __init arch_cpu_finalize_init(void)
+{
 	identify_boot_cpu();
 
 	select_idle_routine();
@@ -2705,8 +2825,7 @@ void __init arch_cpu_finalize_init(void)
 	 * Ensure that access to the per CPU representation has the initial
 	 * boot CPU configuration.
 	 */
-	*c = boot_cpu_data;
-	c->initialized = true;
+	common_store_this_cpu_info();
 
 	alternative_instructions();
 
@@ -2729,7 +2848,7 @@ void __init arch_cpu_finalize_init(void)
 		 * very little benefit for that case.
 		 */
 		if (!direct_gbpages)
-			set_memory_4k((unsigned long)__va(0), 1);
+			common_set_memory_4k_zero();
 	} else {
 		fpu__init_check_bugs();
 	}
@@ -2748,14 +2867,7 @@ void __init arch_cpu_finalize_init(void)
 /* Control TLB flushing methods */
 static int __init tlbi_setup(char *str)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
-#else
-	const char *s = str;
-#endif
-	if (!strcmp(s, "ipi"))
+	if (!strcmp(common_cstr(str), "ipi"))
 		setup_clear_cpu_cap(X86_FEATURE_INVLPGB);
 
 	return 1;

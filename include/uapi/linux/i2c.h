@@ -84,7 +84,11 @@ struct i2c_msg {
 #define I2C_M_NOSTART		0x4000	/* use only if I2C_FUNC_NOSTART */
 #define I2C_M_STOP		0x8000	/* use only if I2C_FUNC_PROTOCOL_MANGLING */
 	__u16 len;
+#ifdef __SAFE_C__
+	__u8 *_Unchecked buf;
+#else
 	__u8 *buf;
+#endif
 };
 
 /* To determine what functionality is present */

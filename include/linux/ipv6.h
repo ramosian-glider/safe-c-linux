@@ -92,41 +92,41 @@ struct ipv6_devconf {
 	__u8		ra_honor_pio_life;
 	__u8		ra_honor_pio_pflag;
 
-	struct ctl_table_header *sysctl_header;
+	struct ctl_table_header *_Unchecked sysctl_header;
 };
 
 struct ipv6_params {
 	__s32 disable_ipv6;
 	__s32 autoconf;
 };
-extern struct ipv6_params ipv6_defaults;
+__unsafe extern struct ipv6_params ipv6_defaults;
 #include <linux/tcp.h>
 #include <linux/udp.h>
 
 #include <net/inet_sock.h>
 
-static inline struct ipv6hdr *ipv6_hdr(const struct sk_buff *skb)
+__unsafe static inline struct ipv6hdr *ipv6_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_network_header(skb)); }
+	return __unsafe_forge_single(struct ipv6hdr *, skb_network_header(skb));
 }
 
-static inline struct ipv6hdr *inner_ipv6_hdr(const struct sk_buff *skb)
+__unsafe static inline struct ipv6hdr *inner_ipv6_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_inner_network_header(skb)); }
+	return __unsafe_forge_single(struct ipv6hdr *, skb_inner_network_header(skb));
 }
 
-static inline struct ipv6hdr *ipipv6_hdr(const struct sk_buff *skb)
+__unsafe static inline struct ipv6hdr *ipipv6_hdr(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct ipv6hdr *, skb_transport_header(skb)); }
+	return __unsafe_forge_single(struct ipv6hdr *, skb_transport_header(skb));
 }
 
-static inline unsigned int ipv6_transport_len(const struct sk_buff *skb)
+__unsafe static inline unsigned int ipv6_transport_len(const struct sk_buff *skb)
 {
 	return ntohs(ipv6_hdr(skb)->payload_len) + sizeof(struct ipv6hdr) -
 	       skb_network_header_len(skb);
 }
 
-static inline unsigned int
+__unsafe static inline unsigned int
 ipv6_payload_len(const struct sk_buff *skb, const struct ipv6hdr *ip6)
 {
 	u32 len = ntohs(ip6->payload_len);
@@ -194,13 +194,13 @@ static inline bool ipv6_l3mdev_skb(__u16 flags)
 #endif
 
 #ifdef __SAFE_C__
-static inline struct inet6_skb_parm *__safec_ip6cb(const struct sk_buff *skb)
+__unsafe static inline struct inet6_skb_parm *__safec_ip6cb(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct inet6_skb_parm *, (void *)skb->cb); }
+	return __unsafe_forge_single(struct inet6_skb_parm *, (void *)skb->cb);
 }
-static inline struct ip6_mtuinfo *__safec_ip6cbmtu(const struct sk_buff *skb)
+__unsafe static inline struct ip6_mtuinfo *__safec_ip6cbmtu(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct ip6_mtuinfo *, (void *)skb->cb); }
+	return __unsafe_forge_single(struct ip6_mtuinfo *, (void *)skb->cb);
 }
 #define IP6CB(skb)	__safec_ip6cb((skb))
 #define IP6CBMTU(skb)	__safec_ip6cbmtu((skb))
@@ -249,7 +249,7 @@ struct ipv6_pinfo {
 	};
 	__be32			flow_label;
 	u32			dst_cookie;
-	struct ipv6_txoptions __rcu	*opt;
+	struct ipv6_txoptions __rcu	*_Unchecked opt;
 	s16			hop_limit;
 	u8			pmtudisc;
 	u8			tclass;
@@ -296,11 +296,11 @@ struct ipv6_pinfo {
 	__be32			rcv_flowinfo;
 	struct in6_pktinfo	sticky_pktinfo;
 
-	struct sk_buff		*pktoptions;
-	struct sk_buff		*rxpmtu;
+	struct sk_buff		*_Unchecked __safec_nullable pktoptions;
+	struct sk_buff		*_Unchecked __safec_nullable rxpmtu;
 
-	struct ipv6_mc_socklist	__rcu *ipv6_mc_list;
-	struct ipv6_ac_socklist	*ipv6_ac_list;
+	struct ipv6_mc_socklist	__rcu *_Unchecked __safec_nullable ipv6_mc_list;
+	struct ipv6_ac_socklist	*_Unchecked __safec_nullable ipv6_ac_list;
 };
 
 /* We currently use available bits from inet_sk(sk)->inet_flags,
@@ -346,7 +346,7 @@ struct tcp6_timewait_sock {
 };
 
 #if IS_ENABLED(CONFIG_IPV6)
-extern int disable_ipv6_mod;
+__unsafe extern int disable_ipv6_mod;
 
 static inline bool ipv6_mod_enabled(void)
 {

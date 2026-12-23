@@ -458,16 +458,14 @@ static inline bool dissector_uses_key(const struct flow_dissector *flow_dissecto
 	return flow_dissector->used_keys & (1ULL << key_id);
 }
 
-static inline void *skb_flow_dissector_target(struct flow_dissector *flow_dissector,
+__unsafe static inline void *skb_flow_dissector_target(struct flow_dissector *flow_dissector,
 					      enum flow_dissector_key_id key_id,
 					      void *target_container)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *,
-					     (unsigned long)target_container +
-					     flow_dissector->offset[key_id]);
-	}
+	return __unsafe_forge_single(void *,
+				     (unsigned long)target_container +
+				     flow_dissector->offset[key_id]);
 #else
 	return ((char *)target_container) + flow_dissector->offset[key_id];
 #endif

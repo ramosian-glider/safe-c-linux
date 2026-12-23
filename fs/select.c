@@ -35,6 +35,46 @@
 
 #include <linux/uaccess.h>
 
+__unsafe static __always_inline void select_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline int select_current_task_nice(void)
+{
+	return task_nice(current);
+}
+
+__unsafe static __always_inline u64 select_current_timer_slack_ns(void)
+{
+	return current->timer_slack_ns;
+}
+
+__unsafe static __always_inline unsigned int select_current_personality(void)
+{
+	return current->personality;
+}
+
+__unsafe static __always_inline int select_current_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
+__unsafe static __always_inline void select_set_current_state(int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static __always_inline void select_set_current_running(void)
+{
+	__set_current_state(TASK_RUNNING);
+}
+
+__unsafe static __always_inline int select_current_max_fds(void)
+{
+	return files_fdtable(current->files)->max_fds;
+}
+
 
 /*
  * Estimate expected accuracy in ns from a timeval.
@@ -58,7 +98,7 @@ static long __estimate_accuracy(struct timespec64 *tv)
 	if (tv->tv_sec < 0)
 		return 0;
 
-	if (task_nice(current) > 0)
+	if (select_current_task_nice() > 0)
 		divfactor = divfactor / 5;
 
 	if (tv->tv_sec > MAX_SLACK / (NSEC_PER_SEC/divfactor))
@@ -77,7 +117,7 @@ u64 select_estimate_accuracy(struct timespec64 *tv)
 {
 	u64 ret;
 	struct timespec64 now;
-	u64 slack = current->timer_slack_ns;
+	u64 slack = select_current_timer_slack_ns();
 
 	if (slack == 0)
 		return 0;
@@ -127,97 +167,116 @@ struct poll_table_page {
 static void __pollwait(struct file *filp, wait_queue_head_t *wait_address,
 		       poll_table *p);
 
+__unsafe static __always_inline void
+select_init_pwq_task(struct poll_wqueues *pwq)
+{
+	pwq->polling_task = current;
+	pwq->table = NULL;
+}
+
 void poll_initwait(struct poll_wqueues *pwq)
 {
 	init_poll_funcptr(&pwq->pt, __pollwait);
-	pwq->polling_task = current;
 	pwq->triggered = 0;
 	pwq->error = 0;
-	__unsafe { pwq->table = NULL; }
 	pwq->inline_index = 0;
+	select_init_pwq_task(pwq);
 }
 EXPORT_SYMBOL(poll_initwait);
 
-static void free_poll_entry(struct poll_table_entry *entry)
+__unsafe static void free_poll_entry(struct poll_table_entry *entry)
 {
 	remove_wait_queue(entry->wait_address, &entry->wait);
 	fput(entry->filp);
 }
 
+__unsafe static __always_inline struct poll_table_page *__safec_nullable
+select_pwq_table(const struct poll_wqueues *pwq)
+{
+	return pwq->table;
+}
+
+__unsafe static __always_inline struct poll_table_page *__safec_nullable
+select_free_poll_page(struct poll_table_page *p)
+{
+	struct poll_table_entry *__unsafe_indexable entry = p->entry;
+	struct poll_table_page *__safec_nullable next = p->next;
+
+	do {
+		entry--;
+		free_poll_entry(__unsafe_forge_single(
+			struct poll_table_entry *, entry));
+	} while (entry > p->entries);
+	kfree(p);
+	return next;
+}
+
 void poll_freewait(struct poll_wqueues *pwq)
 {
-	struct poll_table_page *__safec_nullable p = pwq->table;
+	struct poll_table_page *__safec_nullable p = select_pwq_table(pwq);
 	int i;
+
 	for (i = 0; i < pwq->inline_index; i++)
 		free_poll_entry(pwq->inline_entries + i);
-	while (p) {
-#ifdef __SAFE_C__
-		struct poll_table_entry *__unsafe_indexable entry;
-		struct poll_table_page *__safec_nullable old;
-
-		__unsafe {
-			entry = p->entry;
-			do {
-				entry--;
-				free_poll_entry(__unsafe_forge_single(
-					struct poll_table_entry *, entry));
-			} while (entry > p->entries);
-		}
-#else
-		struct poll_table_entry * entry;
-		struct poll_table_page *__safec_nullable old;
-
-		entry = p->entry;
-		do {
-			entry--;
-			free_poll_entry(entry);
-		} while (entry > p->entries);
-#endif
-		old = p;
-		__unsafe { p = p->next; }
-		kfree(old);
-	}
+	while (p)
+		p = select_free_poll_page(p);
 }
 EXPORT_SYMBOL(poll_freewait);
 
-static struct poll_table_entry *__safec_nullable poll_get_entry(struct poll_wqueues *p)
+__unsafe static struct poll_table_entry *__safec_nullable
+select_poll_get_table_entry(struct poll_wqueues *p)
 {
 	struct poll_table_page *__safec_nullable table = p->table;
 
+	if (!table || POLL_TABLE_FULL(table)) {
+		struct poll_table_page *__safec_nullable new_table;
+
+		new_table = kmalloc(PAGE_SIZE, GFP_KERNEL);
+		if (!new_table) {
+			p->error = -ENOMEM;
+			return NULL;
+		}
+		new_table->entry = new_table->entries;
+		new_table->next = table;
+		p->table = new_table;
+		table = new_table;
+	}
+
+	return __unsafe_forge_single(struct poll_table_entry *,
+				     table->entry++);
+}
+
+static struct poll_table_entry *__safec_nullable poll_get_entry(struct poll_wqueues *p)
+{
 	if (p->inline_index < N_INLINE_POLL_ENTRIES)
 		return p->inline_entries + p->inline_index++;
 
-	__unsafe {
-		if (!table || POLL_TABLE_FULL(table)) {
-			struct poll_table_page *__safec_nullable new_table;
+	return select_poll_get_table_entry(p);
+}
 
-			new_table = kmalloc(PAGE_SIZE, GFP_KERNEL);
-			if (!new_table) {
-				p->error = -ENOMEM;
-				return NULL;
-			}
-			new_table->entry = new_table->entries;
-			new_table->next = table;
-			p->table = new_table;
-			table = new_table;
-		}
+__unsafe static __always_inline struct poll_wqueues *__safec_nullable
+select_wait_pwq(wait_queue_entry_t *wait)
+{
+	return wait->private;
+}
 
-		return __unsafe_forge_single(struct poll_table_entry *,
-					     table->entry++);
-	}
+__unsafe static __always_inline struct task_struct *
+select_pwq_task(const struct poll_wqueues *pwq)
+{
+	return pwq->polling_task;
 }
 
 static int __pollwake(wait_queue_entry_t *wait, unsigned mode, int sync, void *key)
 {
 #ifdef __SAFE_C__
-	struct poll_wqueues *__safec_nullable __single pwq;
+	struct poll_wqueues *__safec_nullable __single pwq =
+		select_wait_pwq(wait);
 	wait_queue_entry_t dummy_wait;
 
-	__unsafe { pwq = wait->private; }
 	if (!pwq)
 		return 0;
 	INIT_LIST_HEAD(&dummy_wait.entry);
-	init_waitqueue_entry(&dummy_wait, pwq->polling_task);
+	init_waitqueue_entry(&dummy_wait, select_pwq_task(pwq));
 #else
 	struct poll_wqueues *pwq = wait->private;
 	DECLARE_WAITQUEUE(dummy_wait, pwq->polling_task);
@@ -244,29 +303,59 @@ static int __pollwake(wait_queue_entry_t *wait, unsigned mode, int sync, void *k
 	return default_wake_function(&dummy_wait, mode, sync, key);
 }
 
+__unsafe static __always_inline struct poll_table_entry *
+select_wait_entry(wait_queue_entry_t *wait)
+{
+	return container_of(wait, struct poll_table_entry, wait);
+}
+
+__unsafe static __always_inline __poll_t select_key_to_poll(void *key)
+{
+	return key_to_poll(key);
+}
+
+__unsafe static __always_inline struct poll_wqueues *
+select_pt_to_pwq(poll_table *p)
+{
+	return container_of(p, struct poll_wqueues, pt);
+}
+
 static int pollwake(wait_queue_entry_t *wait, unsigned mode, int sync, void *key)
 {
-	struct poll_table_entry *entry;
+	struct poll_table_entry *entry = select_wait_entry(wait);
 
-	entry = container_of(wait, struct poll_table_entry, wait);
-	if (key && !(key_to_poll(key) & entry->key))
+	if (key && !(select_key_to_poll(key) & entry->key))
 		return 0;
 	return __pollwake(wait, mode, sync, key);
+}
+
+__unsafe static __always_inline void
+select_entry_set_file(struct poll_table_entry *entry, struct file *filp,
+		      wait_queue_head_t *wait_address)
+{
+	entry->filp = get_file(filp);
+	entry->wait_address = wait_address;
+}
+
+__unsafe static __always_inline void
+select_entry_set_private(struct poll_table_entry *entry,
+			 struct poll_wqueues *pwq)
+{
+	entry->wait.private = pwq;
 }
 
 /* Add a new entry */
 static void __pollwait(struct file *filp, wait_queue_head_t *wait_address,
 				poll_table *p)
 {
-	struct poll_wqueues *pwq = container_of(p, struct poll_wqueues, pt);
+	struct poll_wqueues *pwq = select_pt_to_pwq(p);
 	struct poll_table_entry *entry = poll_get_entry(pwq);
 	if (!entry)
 		return;
-	entry->filp = get_file(filp);
-	entry->wait_address = wait_address;
+	select_entry_set_file(entry, filp, wait_address);
 	entry->key = p->_key;
 	init_waitqueue_func_entry(&entry->wait, pollwake);
-	__unsafe { entry->wait.private = pwq; }
+	select_entry_set_private(entry, pwq);
 	add_wait_queue(wait_address, &entry->wait);
 }
 
@@ -275,13 +364,13 @@ static int poll_schedule_timeout(struct poll_wqueues *pwq, int state,
 {
 	int rc = -EINTR;
 
-	set_current_state(state);
+	select_set_current_state(state);
 	if (!READ_ONCE(pwq->triggered)) {
 		__unsafe {
 			rc = schedule_hrtimeout_range(expires, slack, HRTIMER_MODE_ABS);
 		}
 	}
-	__set_current_state(TASK_RUNNING);
+	select_set_current_running();
 
 	/*
 	 * Prepare for the next iteration.
@@ -334,6 +423,12 @@ enum poll_time_type {
 	PT_OLD_TIMESPEC = 3,
 };
 
+__unsafe static __always_inline int
+select_put_timespec64(const struct timespec64 *rts, void __user *p)
+{
+	return put_timespec64(rts, p);
+}
+
 static int poll_select_finish(struct timespec64 *end_time,
 			      void __user *__safec_nullable p,
 			      enum poll_time_type pt_type, int ret)
@@ -345,7 +440,7 @@ static int poll_select_finish(struct timespec64 *end_time,
 	if (!p)
 		return ret;
 
-	if (current->personality & STICKY_TIMEOUTS)
+	if (select_current_personality() & STICKY_TIMEOUTS)
 		goto sticky;
 
 	/* No update for zero timeout */
@@ -382,17 +477,15 @@ static int poll_select_finish(struct timespec64 *end_time,
 		}
 		break;
 	case PT_TIMESPEC:
-		__unsafe {
-			if (!put_timespec64(&rts, p))
-				return ret;
-		}
+		if (!select_put_timespec64(&rts, p))
+			return ret;
 		break;
 	case PT_OLD_TIMESPEC:
 		if (!put_old_timespec32(&rts, p))
 			return ret;
 		break;
 	default:
-		BUG();
+		select_bug();
 	}
 	/*
 	 * If an application puts its timeval in read-only memory, we
@@ -522,7 +615,7 @@ void zero_fd_set(unsigned long nr,
 
 #define BITS(fds, n)	(*FDS_IN(fds, n)|*FDS_OUT(fds, n)|*FDS_EX(fds, n))
 
-static int max_select_fd(unsigned long n, fd_set_bits *fds)
+__unsafe static int max_select_fd(unsigned long n, fd_set_bits *fds)
 {
 	unsigned long *open_fds;
 	unsigned long set;
@@ -534,12 +627,9 @@ static int max_select_fd(unsigned long n, fd_set_bits *fds)
 	n /= BITS_PER_LONG;
 	fdt = files_fdtable(current->files);
 #ifdef __SAFE_C__
-	__unsafe {
-		open_fds = __unsafe_forge_bidi_indexable(unsigned long *,
-			fdt->open_fds,
-			(size_t)BITS_TO_LONGS(fdt->max_fds) * sizeof(unsigned long));
-	}
-	open_fds += n;
+	open_fds = __unsafe_forge_bidi_indexable(unsigned long *,
+		fdt->open_fds,
+		(size_t)BITS_TO_LONGS(fdt->max_fds) * sizeof(unsigned long)) + n;
 #else
 	open_fds = fdt->open_fds + n;
 #endif
@@ -579,7 +669,7 @@ get_max:
 			 EPOLLNVAL)
 #define POLLEX_SET (EPOLLPRI | EPOLLNVAL)
 
-static inline __poll_t select_poll_one(int fd, poll_table *wait, unsigned long in,
+__unsafe static inline __poll_t select_poll_one(int fd, poll_table *wait, unsigned long in,
 				unsigned long out, unsigned long bit,
 				__poll_t ll_flag)
 {
@@ -694,7 +784,7 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
 			cond_resched();
 		}
 		poll_table_clear_qproc(wait);
-		if (retval || timed_out || signal_pending(current))
+		if (retval || timed_out || select_current_signal_pending())
 			break;
 		if (table.error) {
 			retval = table.error;
@@ -740,14 +830,45 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
  * Update: ERESTARTSYS breaks at least the xview clock binary, so
  * I'm trying ERESTARTNOHAND which restart only when you want to.
  */
+__unsafe static __always_inline void
+select_init_fd_set_bits(fd_set_bits *fds, void *bits, unsigned long n, size_t size)
+{
+#ifdef __SAFE_C__
+	size_t longs = FDS_LONGS(n);
+	unsigned long base = (unsigned long)bits;
+
+	*fds = (fd_set_bits){
+		.nr_longs = longs,
+		.in      = __unsafe_forge_bidi_indexable(unsigned long *, (void *)base, size),
+		.out     = __unsafe_forge_bidi_indexable(unsigned long *, (void *)(base +   size), size),
+		.ex      = __unsafe_forge_bidi_indexable(unsigned long *, (void *)(base + 2*size), size),
+		.res_in  = __unsafe_forge_bidi_indexable(unsigned long *, (void *)(base + 3*size), size),
+		.res_out = __unsafe_forge_bidi_indexable(unsigned long *, (void *)(base + 4*size), size),
+		.res_ex  = __unsafe_forge_bidi_indexable(unsigned long *, (void *)(base + 5*size), size),
+	};
+#else
+	fds->in      = bits;
+	fds->out     = bits +   size;
+	fds->ex      = bits + 2*size;
+	fds->res_in  = bits + 3*size;
+	fds->res_out = bits + 4*size;
+	fds->res_ex  = bits + 5*size;
+#endif
+}
+
+__unsafe static __always_inline void
+select_kvfree_owned(void *__safec_nullable _Owned ptr)
+{
+	kvfree(ptr);
+}
+
 int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 			   fd_set __user *exp, struct timespec64 *end_time)
 {
 	fd_set_bits fds;
-	void *bits;
+	void *__safec_nullable _Owned kbits = NULL;
 	int ret, max_fds;
 	size_t size, alloc_size;
-	struct fdtable *fdt;
 	/* Allocate small arguments on the stack to save memory and be faster */
 	long stack_fds[SELECT_STACK_ALLOC/sizeof(long)];
 
@@ -757,8 +878,7 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 
 	/* max_fds can increase, so grab it once to avoid race */
 	rcu_read_lock();
-	fdt = files_fdtable(current->files);
-	max_fds = fdt->max_fds;
+	max_fds = select_current_max_fds();
 	rcu_read_unlock();
 	if (n > max_fds)
 		n = max_fds;
@@ -769,7 +889,6 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 	 * long-words. 
 	 */
 	size = FDS_BYTES(n);
-	bits = stack_fds;
 	if (size > sizeof(stack_fds) / 6) {
 		/* Not enough space in on-stack array; must use kmalloc */
 		ret = -ENOMEM;
@@ -777,32 +896,13 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 			goto out_nofds;
 
 		alloc_size = 6 * size;
-		bits = kvmalloc(alloc_size, GFP_KERNEL);
-		if (!bits)
+		kbits = kvmalloc(alloc_size, GFP_KERNEL);
+		if (!kbits)
 			goto out_nofds;
+		select_init_fd_set_bits(&fds, kbits, n, size);
+	} else {
+		select_init_fd_set_bits(&fds, stack_fds, n, size);
 	}
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t longs = FDS_LONGS(n);
-
-		fds = (fd_set_bits){
-			.nr_longs = longs,
-			.in      = __unsafe_forge_bidi_indexable(unsigned long *, bits, size),
-			.out     = __unsafe_forge_bidi_indexable(unsigned long *, (char *)bits +   size, size),
-			.ex      = __unsafe_forge_bidi_indexable(unsigned long *, (char *)bits + 2*size, size),
-			.res_in  = __unsafe_forge_bidi_indexable(unsigned long *, (char *)bits + 3*size, size),
-			.res_out = __unsafe_forge_bidi_indexable(unsigned long *, (char *)bits + 4*size, size),
-			.res_ex  = __unsafe_forge_bidi_indexable(unsigned long *, (char *)bits + 5*size, size),
-		};
-	}
-#else
-	fds.in      = bits;
-	fds.out     = bits +   size;
-	fds.ex      = bits + 2*size;
-	fds.res_in  = bits + 3*size;
-	fds.res_out = bits + 4*size;
-	fds.res_ex  = bits + 5*size;
-#endif
 
 	if ((ret = get_fd_set(n, inp, __safec_fds_in(&fds))) ||
 	    (ret = get_fd_set(n, outp, __safec_fds_out(&fds))) ||
@@ -818,7 +918,7 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 		goto out;
 	if (!ret) {
 		ret = -ERESTARTNOHAND;
-		if (signal_pending(current))
+		if (select_current_signal_pending())
 			goto out;
 		ret = 0;
 	}
@@ -829,8 +929,7 @@ int core_sys_select(int n, fd_set __user *inp, fd_set __user *outp,
 		ret = -EFAULT;
 
 out:
-	if (bits != stack_fds)
-		kvfree(bits);
+	select_kvfree_owned(kbits);
 out_nofds:
 	return ret;
 }
@@ -874,6 +973,12 @@ SYSCALL_DEFINE5(select, int, n, fd_set __user *, inp, fd_set __user *, outp,
 	return kern_select(n, inp, outp, exp, tvp);
 }
 
+__unsafe static __always_inline int
+select_get_timespec64(struct timespec64 *ts, const void __user *tsp)
+{
+	return get_timespec64(ts, tsp);
+}
+
 static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
 		       fd_set __user *exp, void __user *tsp,
 		       const sigset_t __user *sigmask, size_t sigsetsize,
@@ -885,17 +990,15 @@ static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
 	if (tsp) {
 		switch (type) {
 		case PT_TIMESPEC:
-			__unsafe {
-				if (get_timespec64(&ts, tsp))
-					return -EFAULT;
-			}
+			if (select_get_timespec64(&ts, tsp))
+				return -EFAULT;
 			break;
 		case PT_OLD_TIMESPEC:
 			if (get_old_timespec32(&ts, tsp))
 				return -EFAULT;
 			break;
 		default:
-			BUG();
+			select_bug();
 		}
 
 		to = &end_time;
@@ -999,10 +1102,12 @@ struct poll_list {
 	struct pollfd entries[] __counted_by(len);
 };
 
-__unsafe static inline struct poll_list *__safec_nullable
+static inline struct poll_list *__safec_nullable
 __safec_poll_list_next(const struct poll_list *p)
 {
-	return p->next;
+	__unsafe {
+		return p->next;
+	}
 }
 
 #define POLLFD_PER_PAGE  ((PAGE_SIZE-sizeof(struct poll_list)) / sizeof(struct pollfd))
@@ -1014,7 +1119,7 @@ __safec_poll_list_next(const struct poll_list *p)
  * pwait poll_table will be used by the fd-provided poll handler for waiting,
  * if pwait->_qproc is non-NULL.
  */
-static inline __poll_t do_pollfd(struct pollfd *pollfd, poll_table *pwait,
+__unsafe static inline __poll_t do_pollfd(struct pollfd *pollfd, poll_table *pwait,
 				     bool *can_busy_poll,
 				     __poll_t busy_flag)
 {
@@ -1092,7 +1197,7 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 		poll_table_clear_qproc(pt);
 		if (!count) {
 			count = wait->error;
-			if (signal_pending(current))
+			if (select_current_signal_pending())
 				count = -ERESTARTNOHAND;
 		}
 		if (count || timed_out)
@@ -1128,6 +1233,83 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 #define N_STACK_PPS ((sizeof(stack_pps) - sizeof(struct poll_list))  / \
 			sizeof(struct pollfd))
 
+__unsafe static __always_inline struct poll_list *
+select_stack_poll_head(long *stack_pps)
+{
+	return __unsafe_forge_single(struct poll_list *, stack_pps);
+}
+
+__unsafe static __always_inline unsigned long
+select_copy_from_user_pollfds(struct pollfd *dst,
+			      const struct pollfd __user *ufds,
+			      unsigned int offset, unsigned int count)
+{
+#ifdef __SAFE_C__
+	return copy_from_user(dst,
+			      __unsafe_forge_bidi_indexable(
+				      const struct pollfd __user *,
+				      (const void __user *)((unsigned long)ufds +
+							    (size_t)offset * sizeof(*ufds)),
+				      (size_t)count * sizeof(*ufds)),
+			      (size_t)count * sizeof(*dst));
+#else
+	return copy_from_user(dst, ufds + offset,
+			      sizeof(struct pollfd) * count);
+#endif
+}
+
+__unsafe static inline int
+select_poll_copy_out(struct pollfd __user *ufds, unsigned int nfds,
+		     const struct poll_list *head)
+{
+	const struct poll_list *__safec_nullable cur;
+
+	scoped_user_write_access_size(ufds, nfds * sizeof(*ufds), out_fds) {
+#ifdef __SAFE_C__
+		struct pollfd __user *_ufds = __unsafe_forge_bidi_indexable(
+			struct pollfd __user *, ufds,
+			(size_t)nfds * sizeof(*ufds));
+#else
+		struct pollfd __user *_ufds = ufds;
+#endif
+
+		for (cur = head; cur; cur = cur->next) {
+			const struct pollfd *fds = cur->entries;
+			unsigned int j;
+
+			for (j = cur->len; j; fds++, _ufds++, j--)
+				unsafe_put_user(fds->revents, &_ufds->revents,
+						out_fds);
+		}
+	}
+	return 0;
+out_fds:
+	return -EFAULT;
+}
+
+__unsafe static __always_inline struct poll_list *__safec_nullable
+select_append_poll_list(struct poll_list *walk, unsigned int len)
+{
+	struct poll_list *__safec_nullable next =
+		kmalloc_flex(*walk, entries, len);
+
+	walk->next = next;
+	return walk->next;
+}
+
+__unsafe static __always_inline void
+select_free_poll_chain(struct poll_list *head)
+{
+	struct poll_list *__safec_nullable cur = head->next;
+
+	while (cur) {
+		struct poll_list *pos = cur;
+
+		cur = cur->next;
+		kfree(pos);
+	}
+}
+
 static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 		struct timespec64 *__safec_nullable end_time)
 {
@@ -1138,23 +1320,11 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 	   on 64 bit archs to avoid unaligned access */
 	long stack_pps[POLL_STACK_ALLOC/sizeof(long)];
 #ifdef __SAFE_C__
-	struct poll_list *head;
-	struct poll_list *walk;
-	struct poll_list *__safec_nullable cur;
-	struct pollfd __user *buf;
-
-	__unsafe {
-		head = __unsafe_forge_single(struct poll_list *, stack_pps);
-		buf = __unsafe_forge_bidi_indexable(struct pollfd __user *,
-						    ufds,
-						    (size_t)nfds * sizeof(*ufds));
-	}
-	walk = head;
+	struct poll_list *head = select_stack_poll_head(stack_pps);
+	struct poll_list *walk = head;
 #else
 	struct poll_list *const head = (struct poll_list *)stack_pps;
  	struct poll_list *walk = head;
-	struct poll_list *cur;
-	struct pollfd __user *buf = ufds;
 #endif
 	unsigned int todo = nfds;
 	unsigned int len;
@@ -1171,8 +1341,8 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 		if (!len)
 			break;
 
-		if (copy_from_user(walk->entries, buf + nfds - todo,
-					sizeof(struct pollfd) * walk->len))
+		if (select_copy_from_user_pollfds(walk->entries, ufds,
+						  nfds - todo, walk->len))
 			goto out_fds;
 
 		if (walk->len >= todo)
@@ -1180,8 +1350,7 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 		todo -= walk->len;
 
 		len = min(todo, POLLFD_PER_PAGE);
-		next = kmalloc_flex(*walk, entries, len);
-		__unsafe { walk->next = next; }
+		next = select_append_poll_list(walk, len);
 		if (!next) {
 			err = -ENOMEM;
 			goto out_fds;
@@ -1193,38 +1362,33 @@ static int do_sys_poll(struct pollfd __user *ufds, unsigned int nfds,
 	fdcount = do_poll(head, &table, end_time);
 	poll_freewait(&table);
 
-	scoped_user_write_access_size(ufds, nfds * sizeof(*ufds), out_fds) {
-#ifdef __SAFE_C__
-		struct pollfd __user *_ufds;
-
-		__unsafe {
-			_ufds = __unsafe_forge_bidi_indexable(
-				struct pollfd __user *, ufds,
-				(size_t)nfds * sizeof(*ufds));
-		}
-#else
-		struct pollfd __user *_ufds = ufds;
-#endif
-
-		for (cur = head; cur; cur = __safec_poll_list_next(cur)) {
-			struct pollfd *fds = cur->entries;
-			unsigned int j;
-
-			for (j = cur->len; j; fds++, _ufds++, j--)
-				unsafe_put_user(fds->revents, &_ufds->revents, out_fds);
-		}
-	}
-
-	err = fdcount;
+	if (select_poll_copy_out(ufds, nfds, head) == 0)
+		err = fdcount;
 out_fds:
-	__unsafe { cur = head->next; }
-	while (cur) {
-		struct poll_list *pos = cur;
-		__unsafe { cur = cur->next; }
-		kfree(pos);
-	}
+	select_free_poll_chain(head);
 
 	return err;
+}
+
+static long do_restart_poll(struct restart_block *restart_block);
+
+__unsafe static __always_inline long
+select_restart_poll(struct pollfd __user *ufds, unsigned int nfds,
+		    int timeout_msecs, struct timespec64 end_time)
+{
+	struct restart_block *restart_block = &current->restart_block;
+
+	restart_block->poll.ufds = ufds;
+	restart_block->poll.nfds = nfds;
+
+	if (timeout_msecs >= 0) {
+		restart_block->poll.end_time = end_time;
+		restart_block->poll.has_timeout = 1;
+	} else {
+		restart_block->poll.has_timeout = 0;
+	}
+
+	return set_restart_fn(restart_block, do_restart_poll);
 }
 
 static long do_restart_poll(struct restart_block *restart_block)
@@ -1263,23 +1427,8 @@ SYSCALL_DEFINE3(poll, struct pollfd __user *, ufds, unsigned int, nfds,
 
 	ret = do_sys_poll(ufds, nfds, to);
 
-	if (ret == -ERESTARTNOHAND) {
-		struct restart_block *restart_block;
-
-		restart_block = &current->restart_block;
-		__unsafe {
-			restart_block->poll.ufds = ufds;
-			restart_block->poll.nfds = nfds;
-
-			if (timeout_msecs >= 0) {
-				restart_block->poll.end_time = end_time;
-				restart_block->poll.has_timeout = 1;
-			} else
-				restart_block->poll.has_timeout = 0;
-		}
-
-		ret = set_restart_fn(restart_block, do_restart_poll);
-	}
+	if (ret == -ERESTARTNOHAND)
+		ret = select_restart_poll(ufds, nfds, timeout_msecs, end_time);
 	return ret;
 }
 

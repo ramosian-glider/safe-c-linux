@@ -143,7 +143,7 @@
 unsigned long total_forks;	/* Handle normal Linux uptimes. */
 int nr_threads;			/* The idle threads do not count.. */
 
-static int max_threads __read_mostly;		/* tunable limit on nr_threads */
+static _Atomic int max_threads __read_mostly;		/* tunable limit on nr_threads */
 
 #define NAMED_ARRAY_INDEX(x)	[x] = __stringify(x)
 
@@ -177,7 +177,19 @@ int nr_processes(void)
 	return total;
 }
 
-static struct kmem_cache *__safec_nullable task_struct_cachep;
+#ifdef __SAFE_C__
+struct safec_fork_caches_box {
+	struct kmem_cache *_Unchecked __safec_nullable task_struct_cachep;
+	struct kmem_cache *_Unchecked __safec_nullable signal_cachep;
+	struct kmem_cache *_Unchecked __safec_nullable mm_cachep;
+};
+__unsafe static struct safec_fork_caches_box __safec_fork_caches __ro_after_init;
+#define task_struct_cachep (__safec_fork_caches.task_struct_cachep)
+#define signal_cachep (__safec_fork_caches.signal_cachep)
+#define mm_cachep (__safec_fork_caches.mm_cachep)
+#else
+static struct kmem_cache *__safec_nullable task_struct_cachep __ro_after_init;
+#endif
 
 #ifdef __SAFE_C__
 __unsafe static inline const char *__null_terminated
@@ -194,6 +206,11 @@ __unsafe static inline struct task_struct *fork_err_task(long error)
 __unsafe static inline struct mm_struct *fork_err_mm(long error)
 {
 	return __unsafe_forge_single(struct mm_struct *, error);
+}
+
+__unsafe static inline struct fs_struct *fork_err_fs(long error)
+{
+	return __unsafe_forge_single(struct fs_struct *, error);
 }
 
 __unsafe static inline struct task_struct *__safec_nullable
@@ -316,6 +333,7 @@ static inline void fork_zero_clone_args(struct kernel_clone_args *kargs)
 #define fork_task_comm(t) ((t)->comm)
 #define fork_err_task(err) ERR_PTR(err)
 #define fork_err_mm(err) ERR_PTR(err)
+#define fork_err_fs(err) ERR_PTR(err)
 #define fork_alloc_task(c, gfp, node) kmem_cache_alloc_node((c), (gfp), (node))
 #define fork_free_task(c, t) kmem_cache_free((c), (t))
 #define fork_alloc_mm(c) kmem_cache_alloc((c), GFP_KERNEL)
@@ -362,7 +380,14 @@ static inline void free_task_struct(struct task_struct *tsk)
  * flush.  Try to minimize the number of calls by caching stacks.
  */
 #define NR_CACHED_STACKS 2
+#ifdef __SAFE_C__
+struct safec_cached_stacks_box {
+	struct vm_struct *_Unchecked __safec_nullable areas[NR_CACHED_STACKS];
+};
+static DEFINE_PER_CPU(struct safec_cached_stacks_box, cached_stacks);
+#else
 static DEFINE_PER_CPU(struct vm_struct *__safec_nullable, cached_stacks[NR_CACHED_STACKS]);
+#endif
 /*
  * Allocated stacks are cached and later reused by new threads, so memcg
  * accounting is performed by the code assigning/releasing stacks to tasks.
@@ -372,7 +397,7 @@ static DEFINE_PER_CPU(struct vm_struct *__safec_nullable, cached_stacks[NR_CACHE
 
 struct vm_stack {
 	struct rcu_head rcu;
-	struct vm_struct *stack_vm_area;
+	struct vm_struct *_Unchecked stack_vm_area;
 };
 
 static struct vm_struct *__safec_nullable alloc_thread_stack_node_from_cache(struct task_struct *tsk, int node)
@@ -393,7 +418,11 @@ static struct vm_struct *__safec_nullable alloc_thread_stack_node_from_cache(str
 			return NULL;
 
 		for (i = 0; i < NR_CACHED_STACKS; i++) {
+#ifdef __SAFE_C__
+			vm_area = this_cpu_xchg(cached_stacks.areas[i], NULL);
+#else
 			vm_area = this_cpu_xchg(cached_stacks[i], NULL);
+#endif
 			if (vm_area)
 				return vm_area;
 		}
@@ -428,7 +457,11 @@ static bool try_release_thread_stack_to_cache(struct vm_struct *vm_area)
 		for (i = 0; i < NR_CACHED_STACKS; i++) {
 			struct vm_struct *tmp = NULL;
 
+#ifdef __SAFE_C__
+			if (this_cpu_try_cmpxchg(cached_stacks.areas[i], &tmp, vm_area))
+#else
 			if (this_cpu_try_cmpxchg(cached_stacks[i], &tmp, vm_area))
+#endif
 				return true;
 		}
 	}
@@ -462,6 +495,20 @@ static void thread_stack_delayed_free(struct task_struct *tsk)
 
 static int free_vm_stack_cache(unsigned int cpu)
 {
+#ifdef __SAFE_C__
+	struct safec_cached_stacks_box *box = per_cpu_ptr(&cached_stacks, cpu);
+	int i;
+
+	for (i = 0; i < NR_CACHED_STACKS; i++) {
+		struct vm_struct *vm_area = box->areas[i];
+
+		if (!vm_area)
+			continue;
+
+		vfree(vm_area->addr);
+		box->areas[i] = NULL;
+	}
+#else
 	struct vm_struct *__safec_nullable *cached_vm_stack_areas = per_cpu_ptr(cached_stacks, cpu);
 	int i;
 
@@ -474,6 +521,7 @@ static int free_vm_stack_cache(unsigned int cpu)
 		vfree(vm_area->addr);
 		cached_vm_stack_areas[i] = NULL;
 	}
+#endif
 
 	return 0;
 }
@@ -642,10 +690,21 @@ void thread_stack_cache_init(void)
 #endif /* CONFIG_VMAP_STACK */
 
 /* SLAB cache for signal_struct structures (tsk->signal) */
-static struct kmem_cache *__safec_nullable signal_cachep;
+#ifndef __SAFE_C__
+static struct kmem_cache *__safec_nullable signal_cachep __ro_after_init;
+#endif
 
 /* SLAB cache for sighand_struct structures (tsk->sighand) */
-struct kmem_cache *__safec_nullable sighand_cachep;
+#ifdef __SAFE_C__
+struct safec_fork_kmem_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_fork_kmem_cache_box __safec_sighand_cachep_box __ro_after_init;
+__asm__(".globl sighand_cachep\n\t.set sighand_cachep, __safec_sighand_cachep_box");
+#define sighand_cachep (__safec_sighand_cachep_box.ptr)
+#else
+struct kmem_cache *__safec_nullable sighand_cachep __ro_after_init;
+#endif
 
 /* SLAB cache for files_struct structures (tsk->files) */
 #ifdef __SAFE_C__
@@ -655,10 +714,18 @@ struct kmem_cache *__safec_nullable files_cachep;
 #endif
 
 /* SLAB cache for fs_struct structures (tsk->fs) */
-struct kmem_cache *__safec_nullable fs_cachep;
+#ifdef __SAFE_C__
+__unsafe struct safec_fork_kmem_cache_box __safec_fs_cachep_box __ro_after_init;
+__asm__(".globl fs_cachep\n\t.set fs_cachep, __safec_fs_cachep_box");
+#define fs_cachep (__safec_fs_cachep_box.ptr)
+#else
+struct kmem_cache *__safec_nullable fs_cachep __ro_after_init;
+#endif
 
 /* SLAB cache for mm_struct structures (tsk->mm) */
-static struct kmem_cache *__safec_nullable mm_cachep;
+#ifndef __SAFE_C__
+static struct kmem_cache *__safec_nullable mm_cachep __ro_after_init;
+#endif
 
 static void account_kernel_stack(struct task_struct *tsk, int account)
 {
@@ -1244,24 +1311,26 @@ free_tsk:
 
 __cacheline_aligned_in_smp DEFINE_SPINLOCK(mmlist_lock);
 
-static unsigned long coredump_filter = MMF_DUMP_FILTER_DEFAULT;
+static _Atomic unsigned long coredump_filter __ro_after_init = MMF_DUMP_FILTER_DEFAULT;
 
 static int __init coredump_filter_setup(char *s)
 {
-#ifdef __SAFE_C__
+	unsigned long val;
 	int ret;
 
+#ifdef __SAFE_C__
 	__unsafe {
-		ret = kstrtoul(s, 0, &coredump_filter);
+		ret = kstrtoul(s, 0, &val);
 	}
+#else
+	ret = kstrtoul(s, 0, &val);
+#endif
 	if (ret)
 		return 0;
-#else
-	if (kstrtoul(s, 0, &coredump_filter))
-		return 0;
-#endif
-	coredump_filter <<= MMF_DUMP_FILTER_SHIFT;
-	coredump_filter &= MMF_DUMP_FILTER_MASK;
+
+	val <<= MMF_DUMP_FILTER_SHIFT;
+	val &= MMF_DUMP_FILTER_MASK;
+	coredump_filter = val;
 	return 1;
 }
 
@@ -3523,22 +3592,23 @@ static int check_unshare_flags(unsigned long unshare_flags)
 /*
  * Unshare the filesystem structure if it is being shared
  */
-static int unshare_fs(unsigned long unshare_flags, struct fs_struct *__single __safec_nullable *new_fsp)
+static struct fs_struct *__single __safec_nullable unshare_fs(unsigned long unshare_flags)
 {
 	struct fs_struct *fs = current->fs;
+	struct fs_struct *__single __safec_nullable new_fs;
 
 	if (!(unshare_flags & CLONE_FS) || !fs)
-		return 0;
+		return NULL;
 
 	/* don't need lock here; in the worst case we'll do useless copy */
 	if (!(unshare_flags & CLONE_NEWNS) && fs->users == 1)
-		return 0;
+		return NULL;
 
-	*new_fsp = copy_fs_struct(fs);
-	if (!*new_fsp)
-		return -ENOMEM;
+	new_fs = copy_fs_struct(fs);
+	if (!new_fs)
+		return fork_err_fs(-ENOMEM);
 
-	return 0;
+	return new_fs;
 }
 
 /*
@@ -3596,9 +3666,12 @@ int ksys_unshare(unsigned long unshare_flags)
 	 */
 	if (unshare_flags & (CLONE_NEWIPC|CLONE_SYSVSEM))
 		do_sysvsem = 1;
-	err = unshare_fs(unshare_flags, &new_fs);
-	if (err)
+	new_fs = unshare_fs(unshare_flags);
+	if (IS_ERR(new_fs)) {
+		err = PTR_ERR(new_fs);
+		new_fs = NULL;
 		goto bad_unshare_out;
+	}
 	err = unshare_fd(unshare_flags, &new_fd);
 	if (err)
 		goto bad_unshare_cleanup_fs;

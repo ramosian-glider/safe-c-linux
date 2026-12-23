@@ -222,30 +222,6 @@ tm_get_proc_task(struct inode *inode)
 	return get_proc_task(inode);
 }
 
-__unsafe static __always_inline bool
-tm_vma_is_err(const struct vm_area_struct *__safec_nullable vma)
-{
-	return IS_ERR(vma);
-}
-
-__unsafe static __always_inline long
-tm_vma_err(const struct vm_area_struct *__safec_nullable vma)
-{
-	return PTR_ERR(vma);
-}
-
-__unsafe static __always_inline bool
-tm_mm_is_err(const struct mm_struct *__safec_nullable mm)
-{
-	return IS_ERR(mm);
-}
-
-__unsafe static __always_inline long
-tm_mm_err(const struct mm_struct *__safec_nullable mm)
-{
-	return PTR_ERR(mm);
-}
-
 struct tm_ptl_box {
 	spinlock_t *_Unchecked __safec_nullable ptl;
 };
@@ -638,7 +614,7 @@ static struct vm_area_struct *__safec_nullable get_next_vma(struct proc_maps_pri
 
 	unlock_ctx_vma(lock_ctx);
 	vma = lock_next_vma(&priv->rvmi, last_pos);
-	if (vma && !tm_vma_is_err(vma))
+	if (vma && !IS_ERR(vma))
 		tm_set_ctx_vma(lock_ctx, vma);
 
 	return vma;
@@ -690,8 +666,8 @@ static struct vm_area_struct *__safec_nullable proc_get_vma(struct seq_file *m, 
 retry:
 	vma = get_next_vma(priv, *ppos);
 	/* EINTR of EAGAIN is possible */
-	if (tm_vma_is_err(vma)) {
-		long err = tm_vma_err(vma);
+	if (IS_ERR(vma)) {
+		long err = PTR_ERR(vma);
 
 		if (err == -EAGAIN && fallback_to_mmap_lock(priv, *ppos))
 			goto retry;
@@ -812,7 +788,7 @@ static void m_stop(struct seq_file *m, void *v)
 	tm_priv_put_task(priv);
 }
 
-__unsafe static __always_inline int
+static __always_inline int
 tm_open_ctx_mm(struct proc_maps_private *priv, struct inode *inode)
 {
 	struct mm_struct *mm = proc_mem_open(inode, PTRACE_MODE_READ);
@@ -1159,7 +1135,7 @@ next_vma:
 	if (!vma)
 		goto no_vma;
 
-	if (tm_vma_is_err(vma))
+	if (IS_ERR(vma))
 		return vma;
 
 	/* user requested only file-backed VMA, keep iterating */
@@ -1238,8 +1214,8 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 
 	reset_lock_ctx(&lock_ctx);
 	vma = query_matching_vma(&lock_ctx, karg.query_addr, karg.query_flags);
-	if (tm_vma_is_err(vma)) {
-		err = tm_vma_err(vma);
+	if (IS_ERR(vma)) {
+		err = PTR_ERR(vma);
 		goto out;
 	}
 
@@ -2100,14 +2076,14 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 	if (unlikely(!vma))
 		goto empty_set;
 
-	if (!tm_vma_is_err(vma))
+	if (!IS_ERR(vma))
 		vma_start = vma->vm_start;
 
 	while (vma) {
 		struct mm_struct *__safec_nullable cont_mm;
 
-		if (tm_vma_is_err(vma)) {
-			ret = tm_vma_err(vma);
+		if (IS_ERR(vma)) {
+			ret = PTR_ERR(vma);
 			goto out_unlock;
 		}
 
@@ -3093,8 +3069,8 @@ static int pagemap_open(struct inode *inode, struct file *file)
 	mm = tm_proc_mem_open(inode, PTRACE_MODE_READ);
 	if (!mm)
 		return -ESRCH;
-	if (tm_mm_is_err(mm))
-		return tm_mm_err(mm);
+	if (IS_ERR(mm))
+		return PTR_ERR(mm);
 	tm_set_file_mm(file, mm);
 	return 0;
 }

@@ -58,6 +58,33 @@ void serial8250_set_isa_configurator(serial8250_isa_config_fn v)
 }
 EXPORT_SYMBOL(serial8250_set_isa_configurator);
 
+__unsafe static __init void serial8250_init_old_port(int i)
+{
+	struct uart_8250_port *up = serial8250_get_port(i);
+	struct uart_port *port = &up->port;
+
+	port->iobase   = old_serial_port[i].port;
+	port->irq      = irq_canonicalize(old_serial_port[i].irq);
+	port->irqflags = 0;
+	port->uartclk  = old_serial_port[i].baud_base * 16;
+	port->flags    = old_serial_port[i].flags;
+	port->hub6     = 0;
+	port->membase  = old_serial_port[i].iomem_base;
+	port->iotype   = old_serial_port[i].io_type;
+	port->regshift = old_serial_port[i].iomem_reg_shift;
+
+	if (share_irqs)
+		port->irqflags |= IRQF_SHARED;
+
+	{
+		void (*__safec_nullable isa_config)(int, struct uart_port *, u32 *) =
+			serial8250_isa.config;
+
+		if (isa_config != NULL)
+			isa_config(i, &up->port, &up->capabilities);
+	}
+}
+
 static void __init __serial8250_isa_init_ports(void)
 {
 	int i;
@@ -83,31 +110,8 @@ static void __init __serial8250_isa_init_ports(void)
 		}
 	}
 
-	for (i = 0; i < ARRAY_SIZE(old_serial_port) && i < nr_uarts; i++) {
-		struct uart_8250_port *up = serial8250_get_port(i);
-		struct uart_port *port = &up->port;
-
-		port->iobase   = old_serial_port[i].port;
-		port->irq      = irq_canonicalize(old_serial_port[i].irq);
-		port->irqflags = 0;
-		port->uartclk  = old_serial_port[i].baud_base * 16;
-		port->flags    = old_serial_port[i].flags;
-		port->hub6     = 0;
-		port->membase  = old_serial_port[i].iomem_base;
-		port->iotype   = old_serial_port[i].io_type;
-		port->regshift = old_serial_port[i].iomem_reg_shift;
-
-		if (share_irqs)
-			port->irqflags |= IRQF_SHARED;
-
-		__unsafe {
-			void (*__safec_nullable isa_config)(int, struct uart_port *, u32 *) =
-				serial8250_isa.config;
-
-			if (isa_config != NULL)
-				isa_config(i, &up->port, &up->capabilities);
-		}
-	}
+	for (i = 0; i < ARRAY_SIZE(old_serial_port) && i < nr_uarts; i++)
+		serial8250_init_old_port(i);
 }
 
 void __init serial8250_isa_init_ports(void)
@@ -118,19 +122,39 @@ void __init serial8250_isa_init_ports(void)
 /*
  * Generic 16550A platform devices
  */
+__unsafe static __always_inline struct uart_8250_port *_Owned __safec_nullable
+serial8250_alloc_port(void)
+{
+	return kzalloc_obj(struct uart_8250_port);
+}
+
+__unsafe static __always_inline void
+serial8250_free_port(struct uart_8250_port *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+static __always_inline int
+serial8250_register_8250_port_rc(struct uart_8250_port *uart)
+{
+	return PTR_ERR_OR_ZERO(serial8250_register_8250_port(uart));
+}
+
 static int serial8250_probe_acpi(struct platform_device *pdev)
 {
-	struct device *dev = &pdev->dev;
 	struct resource *regs;
 	int ret;
 
-	struct uart_8250_port *uart __free(kfree) = kzalloc_obj(*uart);
+	struct uart_8250_port *_Owned uart = serial8250_alloc_port();
 	if (!uart)
 		return -ENOMEM;
 
 	regs = platform_get_mem_or_io(pdev, 0);
-	if (!regs)
-		return dev_err_probe(dev, -EINVAL, "no registers defined\n");
+	if (!regs) {
+		ret = dev_err_probe(&pdev->dev, -EINVAL, "no registers defined\n");
+		serial8250_free_port(uart);
+		return ret;
+	}
 
 	switch (resource_type(regs)) {
 	case IORESOURCE_IO:
@@ -142,6 +166,7 @@ static int serial8250_probe_acpi(struct platform_device *pdev)
 		uart->port.flags = UPF_IOREMAP;
 		break;
 	default:
+		serial8250_free_port(uart);
 		return -EINVAL;
 	}
 
@@ -155,18 +180,77 @@ static int serial8250_probe_acpi(struct platform_device *pdev)
 	/* no interrupt -> fall back to polling */
 	if (ret == -ENXIO)
 		ret = 0;
-	if (ret)
+	if (ret) {
+		serial8250_free_port(uart);
 		return ret;
+	}
 
-	return PTR_ERR_OR_ZERO(serial8250_register_8250_port(uart));
+	ret = serial8250_register_8250_port_rc(uart);
+	serial8250_free_port(uart);
+	return ret;
 }
 
-static int serial8250_probe_platform(struct platform_device *dev, struct plat_serial8250_port *p_in)
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct plat_serial8250_port *
+serial8250_next_platdata(struct plat_serial8250_port *p)
+{
+	return __unsafe_forge_single(struct plat_serial8250_port *,
+				     (unsigned long)p + sizeof(*p));
+}
+
+__unsafe static __always_inline struct plat_serial8250_port *__safec_nullable
+serial8250_get_platdata(const struct device *dev)
+{
+	return dev_get_platdata(dev);
+}
+#endif
+
+__unsafe static __always_inline void
+serial8250_copy_plat_ops(struct uart_8250_port *uart,
+			 const struct plat_serial8250_port *p)
+{
+	if (p->serial_in)
+		uart->port.serial_in = p->serial_in;
+	if (p->serial_out)
+		uart->port.serial_out = p->serial_out;
+	if (p->dl_read)
+		uart->dl_read = p->dl_read;
+	if (p->dl_write)
+		uart->dl_write = p->dl_write;
+	uart->port.handle_irq	= p->handle_irq;
+	uart->port.handle_break	= p->handle_break;
+	uart->port.set_termios	= p->set_termios;
+	uart->port.set_ldisc	= p->set_ldisc;
+	uart->port.get_mctrl	= p->get_mctrl;
+	uart->port.pm		= p->pm;
+}
+
+__unsafe static __always_inline void
+serial8250_check_reg_err(int i,
+			 const struct plat_serial8250_port *p,
+			 struct uart_8250_port *uart)
+{
+	struct uart_8250_port *uport = serial8250_register_8250_port(uart);
+
+	if (IS_ERR(uport))
+		dev_err(uart->port.dev, "unable to register port at index %d "
+			"(IO%lx MEM%llx IRQ%d): %pe\n", i,
+			p->iobase, (unsigned long long)p->mapbase,
+			p->irq, uport);
+}
+
+static int serial8250_probe_platform(struct platform_device *dev)
 {
 	int i;
-	struct plat_serial8250_port *__single p = p_in;
+	struct plat_serial8250_port *__single __safec_nullable p;
 
-	struct uart_8250_port *uart __free(kfree) = kzalloc_obj(*uart);
+#ifdef __SAFE_C__
+	p = serial8250_get_platdata(&dev->dev);
+#else
+	p = dev_get_platdata(&dev->dev);
+#endif
+
+	struct uart_8250_port *_Owned uart = serial8250_alloc_port();
 	if (!uart)
 		return -ENOMEM;
 
@@ -190,39 +274,18 @@ static int serial8250_probe_platform(struct platform_device *dev, struct plat_se
 		uart->port.private_data	= p->private_data;
 		uart->port.type		= p->type;
 		uart->bugs		= p->bugs;
-		if (p->serial_in)
-			uart->port.serial_in = p->serial_in;
-		if (p->serial_out)
-			uart->port.serial_out = p->serial_out;
-		if (p->dl_read)
-			uart->dl_read = p->dl_read;
-		if (p->dl_write)
-			uart->dl_write = p->dl_write;
-		uart->port.handle_irq	= p->handle_irq;
-		uart->port.handle_break	= p->handle_break;
-		uart->port.set_termios	= p->set_termios;
-		uart->port.set_ldisc	= p->set_ldisc;
-		uart->port.get_mctrl	= p->get_mctrl;
-		uart->port.pm		= p->pm;
+		serial8250_copy_plat_ops(uart, p);
 		uart->port.dev		= &dev->dev;
 
 		if (share_irqs)
 			uart->port.irqflags |= IRQF_SHARED;
 
-		struct uart_8250_port *uport = serial8250_register_8250_port(uart);
-		if (IS_ERR(uport)) {
-			dev_err(&dev->dev, "unable to register port at index %d "
-				"(IO%lx MEM%llx IRQ%d): %pe\n", i,
-				p->iobase, (unsigned long long)p->mapbase,
-				p->irq, uport);
-		}
+		serial8250_check_reg_err(i, p, uart);
 #ifdef __SAFE_C__
-		__unsafe {
-			p = __unsafe_forge_single(struct plat_serial8250_port *,
-						  (unsigned long)p + sizeof(*p));
-		}
+		p = serial8250_next_platdata(p);
 #endif
 	}
+	serial8250_free_port(uart);
 	return 0;
 }
 
@@ -234,11 +297,15 @@ static int serial8250_probe_platform(struct platform_device *dev, struct plat_se
 static int serial8250_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	struct plat_serial8250_port *__single __safec_nullable p;
+	bool has_pdata;
 
-	__unsafe { p = dev_get_platdata(dev); }
-	if (p)
-		return serial8250_probe_platform(pdev, p);
+#ifdef __SAFE_C__
+	has_pdata = serial8250_get_platdata(dev) != NULL;
+#else
+	has_pdata = dev_get_platdata(dev) != NULL;
+#endif
+	if (has_pdata)
+		return serial8250_probe_platform(pdev);
 
 	/*
 	 * Probe platform UART devices defined using standard hardware
@@ -251,14 +318,9 @@ static int serial8250_probe(struct platform_device *pdev)
 	return 0;
 }
 
-/*
- * Remove serial ports registered against a platform device.
- */
-static void serial8250_remove(struct platform_device *dev)
+static void serial8250_remove_port(struct platform_device *dev, int i)
 {
-	int i;
-
-	for (i = 0; i < nr_uarts; i++) {
+	__unsafe {
 		struct uart_8250_port *up = serial8250_get_port(i);
 
 		if (up->port.dev == &dev->dev)
@@ -266,16 +328,43 @@ static void serial8250_remove(struct platform_device *dev)
 	}
 }
 
-static int serial8250_suspend(struct platform_device *dev, pm_message_t state)
+static void serial8250_suspend_one(struct platform_device *dev, int i)
 {
-	int i;
-
-	for (i = 0; i < UART_NR; i++) {
+	__unsafe {
 		struct uart_8250_port *up = serial8250_get_port(i);
 
 		if (up->port.type != PORT_UNKNOWN && up->port.dev == &dev->dev)
 			uart_suspend_port(&serial8250_reg, &up->port);
 	}
+}
+
+static void serial8250_resume_one(struct platform_device *dev, int i)
+{
+	__unsafe {
+		struct uart_8250_port *up = serial8250_get_port(i);
+
+		if (up->port.type != PORT_UNKNOWN && up->port.dev == &dev->dev)
+			serial8250_resume_port(up);
+	}
+}
+
+/*
+ * Remove serial ports registered against a platform device.
+ */
+static void serial8250_remove(struct platform_device *dev)
+{
+	int i;
+
+	for (i = 0; i < nr_uarts; i++)
+		serial8250_remove_port(dev, i);
+}
+
+static int serial8250_suspend(struct platform_device *dev, pm_message_t state)
+{
+	int i;
+
+	for (i = 0; i < UART_NR; i++)
+		serial8250_suspend_one(dev, i);
 
 	return 0;
 }
@@ -284,12 +373,8 @@ static int serial8250_resume(struct platform_device *dev)
 {
 	int i;
 
-	for (i = 0; i < UART_NR; i++) {
-		struct uart_8250_port *up = serial8250_get_port(i);
-
-		if (up->port.type != PORT_UNKNOWN && up->port.dev == &dev->dev)
-			serial8250_resume_port(up);
-	}
+	for (i = 0; i < UART_NR; i++)
+		serial8250_resume_one(dev, i);
 
 	return 0;
 }
@@ -318,6 +403,16 @@ __unsafe static struct platform_driver serial8250_isa_driver = {
  * This "device" covers _all_ ISA 8250-compatible serial devices listed
  * in the table in include/asm/serial.h.
  */
+__unsafe static int serial8250_register_isa_driver(void)
+{
+	return platform_driver_register(&serial8250_isa_driver);
+}
+
+__unsafe static void serial8250_unregister_isa_driver(void)
+{
+	platform_driver_unregister(&serial8250_isa_driver);
+}
+
 static int __init serial8250_init(void)
 {
 	struct platform_device *isa_dev;
@@ -361,7 +456,7 @@ static int __init serial8250_init(void)
 
 	serial8250_register_ports(&serial8250_reg, &isa_dev->dev);
 
-	__unsafe { ret = platform_driver_register(&serial8250_isa_driver); }
+	ret = serial8250_register_isa_driver();
 	if (ret == 0)
 		goto out;
 
@@ -397,7 +492,7 @@ static void __exit serial8250_exit(void)
 		serial8250_isa.devs = NULL;
 	}
 
-	platform_driver_unregister(&serial8250_isa_driver);
+	serial8250_unregister_isa_driver();
 	if (isa_dev)
 		platform_device_unregister(isa_dev);
 

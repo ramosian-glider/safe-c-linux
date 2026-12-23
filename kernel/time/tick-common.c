@@ -58,10 +58,69 @@ int tick_do_timer_cpu __read_mostly = TICK_DO_TIMER_BOOT;
 static int tick_do_timer_boot_cpu __read_mostly = -1;
 #endif
 
+__unsafe static __always_inline struct tick_device *_Unchecked
+tick_cpu_device_ptr(int cpu)
+{
+	return &per_cpu(tick_cpu_device, cpu);
+}
+
+__unsafe static __always_inline struct tick_device *_Unchecked
+tick_this_cpu_device(void)
+{
+	return this_cpu_ptr(&tick_cpu_device);
+}
+
+__unsafe static __always_inline struct clock_event_device *_Unchecked __safec_nullable
+tick_this_cpu_evtdev(void)
+{
+	return __this_cpu_read(tick_cpu_device.evtdev);
+}
+
+__unsafe static __always_inline const struct cpumask *_Static
+tick_cpumask_of(int cpu)
+{
+	return cpumask_of(cpu);
+}
+
+static __always_inline struct clock_event_device *_Unchecked __safec_nullable
+tick_dev_evtdev(struct tick_device *_Unchecked td)
+{
+	__unsafe {
+		return td->evtdev;
+	}
+}
+
+__unsafe static __always_inline void
+tick_dev_set_mode(struct tick_device *_Unchecked td, enum tick_device_mode mode)
+{
+	td->mode = mode;
+}
+
+static __always_inline const struct cpumask *__safec_nullable
+tick_ce_cpumask(struct clock_event_device *dev)
+{
+	__unsafe {
+		return dev->cpumask;
+	}
+}
+
+static __always_inline struct module *__safec_nullable
+tick_ce_owner(struct clock_event_device *dev)
+{
+	__unsafe {
+		return dev->owner;
+	}
+}
+
+__unsafe static __always_inline void tick_jiffies_seq_end(void)
+{
+	write_seqcount_end(&jiffies_seq);
+}
+
 /*
  * Debugging: see timer_list.c
  */
-struct tick_device *tick_get_device(int cpu)
+__unsafe struct tick_device *tick_get_device(int cpu)
 {
 	return &per_cpu(tick_cpu_device, cpu);
 }
@@ -71,11 +130,17 @@ struct tick_device *tick_get_device(int cpu)
  */
 int tick_is_oneshot_available(void)
 {
-	struct clock_event_device *__safec_nullable dev = __this_cpu_read(tick_cpu_device.evtdev);
+	struct clock_event_device *_Unchecked __safec_nullable dev = tick_this_cpu_evtdev();
+	unsigned int features;
 
-	if (!dev || !(dev->features & CLOCK_EVT_FEAT_ONESHOT))
+	if (!dev)
 		return 0;
-	if (!(dev->features & CLOCK_EVT_FEAT_C3STOP))
+	__unsafe {
+		features = dev->features;
+	}
+	if (!(features & CLOCK_EVT_FEAT_ONESHOT))
+		return 0;
+	if (!(features & CLOCK_EVT_FEAT_C3STOP))
 		return 1;
 	return tick_broadcast_oneshot_available();
 }
@@ -93,7 +158,7 @@ static void tick_periodic(int cpu)
 		tick_next_period = ktime_add_ns(tick_next_period, TICK_NSEC);
 
 		do_timer(1);
-		write_seqcount_end(&jiffies_seq);
+		tick_jiffies_seq_end();
 		raw_spin_unlock(&jiffies_lock);
 		update_wall_time();
 	}
@@ -186,12 +251,14 @@ void tick_setup_periodic(struct clock_event_device *dev, int broadcast)
 /*
  * Setup the tick device
  */
-static void tick_setup_device(struct tick_device *td,
+static void tick_setup_device(struct tick_device *_Unchecked td,
 			      struct clock_event_device *newdev, int cpu,
 			      const struct cpumask *cpumask)
 {
-	struct clock_event_device *__safec_nullable curdev = td->evtdev;
+	struct clock_event_device *_Unchecked __safec_nullable curdev = tick_dev_evtdev(td);
+	const struct cpumask *__safec_nullable new_cpumask;
 	void (*handler)(struct clock_event_device *) = clockevents_handle_noop;
+	enum tick_device_mode mode;
 	ktime_t next_event = 0;
 
 	/*
@@ -232,21 +299,26 @@ static void tick_setup_device(struct tick_device *td,
 		/*
 		 * Startup in periodic mode first.
 		 */
-		td->mode = TICKDEV_MODE_PERIODIC;
+		tick_dev_set_mode(td, TICKDEV_MODE_PERIODIC);
 	} else {
-		if (curdev->event_handler)
-			handler = curdev->event_handler;
-		next_event = curdev->next_event;
-		curdev->event_handler = clockevents_handle_noop;
+		__unsafe {
+			if (curdev->event_handler)
+				handler = curdev->event_handler;
+			next_event = curdev->next_event;
+			curdev->event_handler = clockevents_handle_noop;
+		}
 	}
 
-	td->evtdev = newdev;
+	__unsafe {
+		td->evtdev = newdev;
+	}
 
 	/*
 	 * When the device is not per cpu, pin the interrupt to the
 	 * current cpu:
 	 */
-	if (newdev->cpumask && !cpumask_equal(newdev->cpumask, cpumask))
+	new_cpumask = tick_ce_cpumask(newdev);
+	if (new_cpumask && !cpumask_equal(new_cpumask, cpumask))
 		irq_set_affinity(newdev->irq, cpumask);
 
 	/*
@@ -259,7 +331,10 @@ static void tick_setup_device(struct tick_device *td,
 	if (tick_device_uses_broadcast(newdev, cpu))
 		return;
 
-	if (td->mode == TICKDEV_MODE_PERIODIC)
+	__unsafe {
+		mode = td->mode;
+	}
+	if (mode == TICKDEV_MODE_PERIODIC)
 		tick_setup_periodic(newdev, 0);
 	else
 		tick_setup_oneshot(newdev, handler, next_event);
@@ -267,11 +342,13 @@ static void tick_setup_device(struct tick_device *td,
 
 void tick_install_replacement(struct clock_event_device *newdev)
 {
-	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
+	struct tick_device *_Unchecked td = tick_this_cpu_device();
 	int cpu = smp_processor_id();
 
-	clockevents_exchange_device(td->evtdev, newdev);
-	tick_setup_device(td, newdev, cpu, cpumask_of(cpu));
+	__unsafe {
+		clockevents_exchange_device(tick_dev_evtdev(td), newdev);
+	}
+	tick_setup_device(td, newdev, cpu, tick_cpumask_of(cpu));
 	if (newdev->features & CLOCK_EVT_FEAT_ONESHOT)
 		tick_oneshot_notify();
 }
@@ -279,22 +356,31 @@ void tick_install_replacement(struct clock_event_device *newdev)
 static bool tick_check_percpu(struct clock_event_device *__safec_nullable curdev,
 			      struct clock_event_device *newdev, int cpu)
 {
-	if (!newdev->cpumask || !cpumask_test_cpu(cpu, newdev->cpumask))
+	const struct cpumask *__safec_nullable new_cpumask = tick_ce_cpumask(newdev);
+	const struct cpumask *__safec_nullable cur_cpumask;
+
+	if (!new_cpumask || !cpumask_test_cpu(cpu, new_cpumask))
 		return false;
-	if (cpumask_equal(newdev->cpumask, cpumask_of(cpu)))
+	if (cpumask_equal(new_cpumask, tick_cpumask_of(cpu)))
 		return true;
 	/* Check if irq affinity can be set */
 	if (newdev->irq >= 0 && !irq_can_set_affinity(newdev->irq))
 		return false;
 	/* Prefer an existing cpu local device */
-	if (curdev && curdev->cpumask && cpumask_equal(curdev->cpumask, cpumask_of(cpu)))
-		return false;
+	if (curdev) {
+		cur_cpumask = tick_ce_cpumask(curdev);
+		if (cur_cpumask && cpumask_equal(cur_cpumask, tick_cpumask_of(cpu)))
+			return false;
+	}
 	return true;
 }
 
 static bool tick_check_preferred(struct clock_event_device *__safec_nullable curdev,
 				 struct clock_event_device *newdev)
 {
+	const struct cpumask *__safec_nullable cur_cpumask;
+	const struct cpumask *__safec_nullable new_cpumask;
+
 	/* Prefer oneshot capable device */
 	if (!(newdev->features & CLOCK_EVT_FEAT_ONESHOT)) {
 		if (curdev && (curdev->features & CLOCK_EVT_FEAT_ONESHOT))
@@ -307,10 +393,12 @@ static bool tick_check_preferred(struct clock_event_device *__safec_nullable cur
 	 * Use the higher rated one, but prefer a CPU local device with a lower
 	 * rating than a non-CPU local device
 	 */
-	return !curdev ||
-		newdev->rating > curdev->rating ||
-	       (curdev->cpumask && newdev->cpumask &&
-		!cpumask_equal(curdev->cpumask, newdev->cpumask));
+	if (!curdev || newdev->rating > curdev->rating)
+		return true;
+	cur_cpumask = tick_ce_cpumask(curdev);
+	new_cpumask = tick_ce_cpumask(newdev);
+	return cur_cpumask && new_cpumask &&
+		!cpumask_equal(cur_cpumask, new_cpumask);
 }
 
 /*
@@ -332,18 +420,22 @@ bool tick_check_replacement(struct clock_event_device *__safec_nullable curdev,
  */
 void tick_check_new_device(struct clock_event_device *newdev)
 {
-	struct clock_event_device *__safec_nullable curdev;
-	struct tick_device *td;
+	struct clock_event_device *_Unchecked __safec_nullable curdev;
+	struct module *__safec_nullable owner;
+	struct tick_device *_Unchecked td;
 	int cpu;
 
 	cpu = smp_processor_id();
-	td = &per_cpu(tick_cpu_device, cpu);
-	curdev = td->evtdev;
+	td = tick_cpu_device_ptr(cpu);
+	curdev = tick_dev_evtdev(td);
 
-	if (!tick_check_replacement(curdev, newdev))
-		goto out_bc;
+	__unsafe {
+		if (!tick_check_replacement(curdev, newdev))
+			goto out_bc;
+	}
 
-	if (newdev->owner && !try_module_get(newdev->owner))
+	owner = tick_ce_owner(newdev);
+	if (owner && !try_module_get(owner))
 		return;
 
 	/*
@@ -351,12 +443,14 @@ void tick_check_new_device(struct clock_event_device *newdev)
 	 * device. If the current device is the broadcast device, do
 	 * not give it back to the clockevents layer !
 	 */
-	if (curdev && tick_is_broadcast_device(curdev)) {
-		clockevents_shutdown(curdev);
-		curdev = 0;
+	__unsafe {
+		if (curdev && tick_is_broadcast_device(curdev)) {
+			clockevents_shutdown(curdev);
+			curdev = 0;
+		}
+		clockevents_exchange_device(curdev, newdev);
 	}
-	clockevents_exchange_device(curdev, newdev);
-	tick_setup_device(td, newdev, cpu, cpumask_of(cpu));
+	tick_setup_device(td, newdev, cpu, tick_cpumask_of(cpu));
 	if (newdev->features & CLOCK_EVT_FEAT_ONESHOT)
 		tick_oneshot_notify();
 	return;
@@ -381,10 +475,16 @@ out_bc:
  */
 int tick_broadcast_oneshot_control(enum tick_broadcast_state state)
 {
-	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
-	struct clock_event_device *__safec_nullable dev = td->evtdev;
+	struct tick_device *_Unchecked td = tick_this_cpu_device();
+	struct clock_event_device *_Unchecked __safec_nullable dev = tick_dev_evtdev(td);
+	unsigned int features;
 
-	if (!dev || !(dev->features & CLOCK_EVT_FEAT_C3STOP))
+	if (!dev)
+		return 0;
+	__unsafe {
+		features = dev->features;
+	}
+	if (!(features & CLOCK_EVT_FEAT_C3STOP))
 		return 0;
 
 	return __tick_broadcast_oneshot_control(state);
@@ -427,14 +527,16 @@ int tick_cpu_dying(unsigned int dying_cpu)
  */
 void tick_shutdown(void)
 {
-	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
-	struct clock_event_device *__safec_nullable dev = td->evtdev;
+	struct tick_device *_Unchecked td = tick_this_cpu_device();
+	struct clock_event_device *_Unchecked __safec_nullable dev = tick_dev_evtdev(td);
 
-	td->mode = TICKDEV_MODE_PERIODIC;
+	tick_dev_set_mode(td, TICKDEV_MODE_PERIODIC);
 	if (dev) {
-		clockevents_exchange_device(dev, NULL);
-		dev->event_handler = clockevents_handle_noop;
-		td->evtdev = NULL;
+		__unsafe {
+			clockevents_exchange_device(dev, NULL);
+			dev->event_handler = clockevents_handle_noop;
+			td->evtdev = NULL;
+		}
 	}
 }
 #endif
@@ -448,11 +550,14 @@ void tick_shutdown(void)
  */
 void tick_suspend_local(void)
 {
-	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
-	struct clock_event_device *__safec_nullable dev = td->evtdev;
+	struct tick_device *_Unchecked td = tick_this_cpu_device();
+	struct clock_event_device *_Unchecked __safec_nullable dev = tick_dev_evtdev(td);
 
-	if (dev)
-		clockevents_shutdown(dev);
+	if (dev) {
+		__unsafe {
+			clockevents_shutdown(dev);
+		}
+	}
 }
 
 /**
@@ -464,19 +569,25 @@ void tick_suspend_local(void)
  */
 void tick_resume_local(void)
 {
-	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
-	struct clock_event_device *__safec_nullable dev = td->evtdev;
+	struct tick_device *_Unchecked td = tick_this_cpu_device();
+	struct clock_event_device *_Unchecked __safec_nullable dev = tick_dev_evtdev(td);
 	bool broadcast = tick_resume_check_broadcast();
+	enum tick_device_mode mode;
 
 	if (!dev)
 		return;
 
-	clockevents_tick_resume(dev);
+	__unsafe {
+		clockevents_tick_resume(dev);
+	}
 	if (!broadcast) {
-		if (td->mode == TICKDEV_MODE_PERIODIC)
-			tick_setup_periodic(dev, 0);
-		else
-			tick_resume_oneshot();
+		__unsafe {
+			mode = td->mode;
+			if (mode == TICKDEV_MODE_PERIODIC)
+				tick_setup_periodic(dev, 0);
+			else
+				tick_resume_oneshot();
+		}
 	}
 
 	/*

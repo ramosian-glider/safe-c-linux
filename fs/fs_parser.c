@@ -92,12 +92,6 @@ __safec_param_filename(const struct fs_parameter *param)
 	return __unsafe_forge_single(struct filename *, param->name);
 }
 
-__unsafe static __always_inline long
-__safec_filename_err(const struct filename *f)
-{
-	return IS_ERR(f) ? PTR_ERR(f) : 0;
-}
-
 __unsafe static __always_inline const struct constant_table *__safec_nullable
 __safec_spec_table(const struct fs_parameter_spec *p)
 {
@@ -235,12 +229,6 @@ __unsafe static __always_inline struct filename *
 __safec_param_filename(const struct fs_parameter *param)
 {
 	return param->name;
-}
-
-__unsafe static __always_inline long
-__safec_filename_err(const struct filename *f)
-{
-	return IS_ERR(f) ? PTR_ERR(f) : 0;
 }
 
 __unsafe static __always_inline const struct constant_table *
@@ -444,17 +432,13 @@ int fs_lookup_param(struct fs_context *fc,
 	int ret;
 
 	switch (param->type) {
-	case fs_value_is_string: {
-		long err;
-
+	case fs_value_is_string:
 		f = getname_kernel(fs_param_string(param));
-		err = __safec_filename_err(f);
-		if (err)
-			return err;
+		if (IS_ERR(f))
+			return PTR_ERR(f);
 		param->dirfd = AT_FDCWD;
 		put_f = true;
 		break;
-	}
 	case fs_value_is_filename:
 		f = __safec_param_filename(param);
 		put_f = false;

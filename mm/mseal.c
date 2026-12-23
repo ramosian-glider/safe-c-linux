@@ -56,18 +56,6 @@ __mseal_set_prev(struct vm_area_struct *_Unchecked __safec_nullable *pprev,
 	__unsafe { *pprev = vma; }
 }
 
-__unsafe static __always_inline bool
-__mseal_is_err_vma(const struct vm_area_struct *vma)
-{
-	return IS_ERR(vma);
-}
-
-__unsafe static __always_inline long
-__mseal_ptr_err_vma(const struct vm_area_struct *vma)
-{
-	return PTR_ERR(vma);
-}
-
 static __always_inline struct vm_area_struct *
 __mseal_vma_modify_flags(struct vm_area_struct *vma,
 			 struct vma_iterator *_Unchecked vmi,
@@ -153,14 +141,12 @@ static int __mseal_range(struct mm_struct *mm,
 					       __mseal_get_prev(&prev),
 					       curr_start, curr_end,
 					       &vma_flags);
-			if (__mseal_is_err_vma(vma))
-				return __mseal_ptr_err_vma(vma);
 #else
 			vma = vma_modify_flags(&vmi, prev, vma, curr_start,
 					       curr_end, &vma_flags);
+#endif
 			if (IS_ERR(vma))
 				return PTR_ERR(vma);
-#endif
 			vma_start_write(vma);
 			vma_set_flags(vma, VMA_SEALED_BIT);
 		}

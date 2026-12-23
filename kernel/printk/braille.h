@@ -4,21 +4,11 @@
 
 #ifdef CONFIG_A11Y_BRAILLE_CONSOLE
 
-static inline void
+__unsafe static inline void
 braille_set_options(struct console_cmdline *c, char *__safec_nullable brl_options)
 {
 	c->brl_options = brl_options;
 }
-
-/*
- * Setup console according to braille options.
- * Return -EINVAL on syntax error, 0 on success (or no braille option was
- * actually given).
- * Modifies str to point to the serial options
- * Sets brl_options to the parsed braille options.
- */
-int
-_braille_console_setup(char **str, char *__safec_nullable *brl_options);
 
 int
 _braille_register_console(struct console *console, struct console_cmdline *c);
@@ -34,12 +24,6 @@ braille_set_options(struct console_cmdline *c, char *__safec_nullable brl_option
 }
 
 static inline int
-_braille_console_setup(char **str, char *__safec_nullable *brl_options)
-{
-	return 0;
-}
-
-static inline int
 _braille_register_console(struct console *console, struct console_cmdline *c)
 {
 	return 0;
@@ -51,6 +35,28 @@ _braille_unregister_console(struct console *console)
 	return 0;
 }
 
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * Setup console according to braille options.
+ * Return -EINVAL on syntax error, 0 on success (or no braille option was
+ * actually given).
+ * Modifies str to point to the serial options
+ * Sets brl_options to the parsed braille options.
+ */
+#ifdef CONFIG_A11Y_BRAILLE_CONSOLE
+int
+_braille_console_setup(char **str, char *__safec_nullable *brl_options);
+#else
+static inline int
+_braille_console_setup(char **str, char *__safec_nullable *brl_options)
+{
+	return 0;
+}
 #endif
 
 #endif

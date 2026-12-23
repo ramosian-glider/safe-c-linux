@@ -232,22 +232,17 @@ struct net *get_net_ns_by_fd(int fd);
 #include <linux/sched.h>
 #include <linux/nsproxy.h>
 #ifdef CONFIG_NET
-static inline struct net *copy_net_ns(u64 flags,
+__unsafe static inline struct net *copy_net_ns(u64 flags,
 	struct user_namespace *user_ns, struct net *old_net)
 #else
-static inline struct net *__safec_nullable copy_net_ns(u64 flags,
+__unsafe static inline struct net *__safec_nullable copy_net_ns(u64 flags,
 	struct user_namespace *user_ns, struct net *__safec_nullable old_net)
 #endif
 {
 	if (flags & CLONE_NEWNET) {
 #ifdef __SAFE_C__
-		struct net *__safec_nullable __ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(struct net *__safec_nullable,
-						      ERR_PTR(-EINVAL));
-		}
-		return __ret;
+		return __unsafe_forge_single(struct net *__safec_nullable,
+					     ERR_PTR(-EINVAL));
 #else
 		return ERR_PTR(-EINVAL);
 #endif
@@ -264,30 +259,20 @@ static inline void net_ns_get_ownership(const struct net *net,
 
 static inline void net_ns_barrier(void) {}
 
-static inline struct ns_common *get_net_ns(struct ns_common *ns)
+__unsafe static inline struct ns_common *get_net_ns(struct ns_common *ns)
 {
 #ifdef __SAFE_C__
-	struct ns_common *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct ns_common *,
-					      ERR_PTR(-EINVAL));
-	}
-	return __ret;
+	return __unsafe_forge_single(struct ns_common *,
+				     ERR_PTR(-EINVAL));
 #else
 	return ERR_PTR(-EINVAL);
 #endif
 }
 
-static inline struct net *get_net_ns_by_fd(int fd)
+__unsafe static inline struct net *get_net_ns_by_fd(int fd)
 {
 #ifdef __SAFE_C__
-	struct net *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct net *, ERR_PTR(-EINVAL));
-	}
-	return __ret;
+	return __unsafe_forge_single(struct net *, ERR_PTR(-EINVAL));
 #else
 	return ERR_PTR(-EINVAL);
 #endif
@@ -307,7 +292,7 @@ void ipx_unregister_sysctl(void);
 #define ipx_unregister_sysctl()
 #endif
 
-static inline struct net *to_net_ns(struct ns_common *ns)
+__unsafe static inline struct net *to_net_ns(struct ns_common *ns)
 {
 	return container_of(ns, struct net, ns);
 }
@@ -413,7 +398,7 @@ static inline void net_passive_inc(struct net *net)
 }
 
 /* Returns true if the netns initialization is completed successfully */
-static inline bool net_initialized(const struct net *net)
+__unsafe static inline bool net_initialized(const struct net *net)
 {
 	return READ_ONCE(net->list.next);
 }
@@ -579,7 +564,7 @@ net_ieee802154_lowpan(struct net *net)
 #endif
 
 /* For callers who don't really care about whether it's IPv4 or IPv6 */
-static inline void rt_genid_bump_all(struct net *net)
+__unsafe static inline void rt_genid_bump_all(struct net *net)
 {
 	rt_genid_bump_ipv4(net);
 	rt_genid_bump_ipv6(net);
@@ -601,38 +586,36 @@ void net_ns_init(void);
 static inline void net_ns_init(void) {}
 #endif
 
-#ifdef __SAFE_C__
-#pragma clang safe_c legacy
-#endif
-
 #ifdef CONFIG_NET_NS
-extern struct task_struct *cleanup_net_task;
-#endif
+__unsafe static inline void write_pnet(possible_net_t *pnet, struct net *net)
+{
+	rcu_assign_pointer(pnet->net, net);
+}
 
+__unsafe static inline struct net *read_pnet(const possible_net_t *pnet)
+{
+	return rcu_dereference_protected(pnet->net, true);
+}
+
+__unsafe static inline struct net *read_pnet_rcu(const possible_net_t *pnet)
+{
+	return rcu_dereference(pnet->net);
+}
+#else
 static inline void write_pnet(possible_net_t *pnet, struct net *net)
 {
-#ifdef CONFIG_NET_NS
-	rcu_assign_pointer(pnet->net, net);
-#endif
 }
 
 static inline struct net *read_pnet(const possible_net_t *pnet)
 {
-#ifdef CONFIG_NET_NS
-	return rcu_dereference_protected(pnet->net, true);
-#else
 	return &init_net;
-#endif
 }
 
 static inline struct net *read_pnet_rcu(const possible_net_t *pnet)
 {
-#ifdef CONFIG_NET_NS
-	return rcu_dereference(pnet->net);
-#else
 	return &init_net;
-#endif
 }
+#endif
 
 static inline void __netns_tracker_alloc(struct net *net,
 					 netns_tracker *tracker,
@@ -675,6 +658,14 @@ static inline void put_net_track(struct net *net, netns_tracker *tracker)
 	__netns_tracker_free(net, tracker, true);
 	put_net(net);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+#ifdef CONFIG_NET_NS
+extern struct task_struct *cleanup_net_task;
+#endif
 
 extern void (*__fib6_flush_trees)(struct net *net);
 static inline void rt_genid_bump_ipv6(struct net *net)

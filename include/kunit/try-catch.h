@@ -43,12 +43,12 @@ struct kunit;
  */
 struct kunit_try_catch {
 	/* private: internal use only. */
-	struct kunit *test;
+	struct kunit *_Unchecked test;
 	int try_result;
 	kunit_try_catch_func_t try;
 	kunit_try_catch_func_t catch;
 	unsigned long timeout;
-	void *context;
+	void *_Unchecked __safec_nullable context;
 };
 
 void kunit_try_catch_run(struct kunit_try_catch *try_catch, void *context);

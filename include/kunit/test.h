@@ -127,7 +127,7 @@ struct kunit_attributes {
  */
 struct kunit_case {
 	void (*run_case)(struct kunit *test);
-	const char *name;
+	const char *_Unchecked name;
 	const void* (*generate_params)(struct kunit *test,
 				       const void *prev, char *desc);
 	struct kunit_attributes attr;
@@ -136,8 +136,8 @@ struct kunit_case {
 
 	/* private: internal use only. */
 	enum kunit_status status;
-	char *module_name;
-	struct string_stream *log;
+	char *_Unchecked module_name;
+	struct string_stream *_Unchecked log;
 };
 
 static inline const char *kunit_status_to_ok_not_ok(enum kunit_status status)
@@ -276,23 +276,19 @@ struct kunit_suite {
 	void (*suite_exit)(struct kunit_suite *suite);
 	int (*init)(struct kunit *test);
 	void (*exit)(struct kunit *test);
-	struct kunit_case *test_cases;
+	struct kunit_case *_Unchecked test_cases;
 	struct kunit_attributes attr;
 
 	/* private: internal use only */
 	char status_comment[KUNIT_STATUS_COMMENT_SIZE];
-	struct dentry *debugfs;
-	struct string_stream *log;
+	struct dentry *_Unchecked debugfs;
+	struct string_stream *_Unchecked log;
 	int suite_init_err;
 	bool is_init;
 	enum kunit_status status;
 };
 
-/* Stores an array of suites, end points one past the end */
-struct kunit_suite_set {
-	struct kunit_suite * const *start;
-	struct kunit_suite * const *end;
-};
+struct kunit_suite_set;
 
 /* Stores the pointer to the parameter array and its metadata. */
 struct kunit_params {
@@ -301,7 +297,7 @@ struct kunit_params {
 	 * is NULL if a parameter array wasn't directly passed to the
 	 * parameterized test context struct kunit via kunit_register_params_array().
 	 */
-	const void *params;
+	const void *_Unchecked params;
 	/* Reference to a function that gets the description of a parameter. */
 	void (*get_description)(struct kunit *test, const void *param, char *desc);
 	size_t num_params;
@@ -324,16 +320,16 @@ struct kunit_params {
  * access the parent context, and to store the parameter array, respectively.
  */
 struct kunit {
-	void *priv;
-	struct kunit *parent;
+	void *_Unchecked priv;
+	struct kunit *_Unchecked parent;
 	struct kunit_params params_array;
 
 	/* private: internal use only. */
-	const char *name; /* Read only after initialization! */
-	struct string_stream *log; /* Points at case log after initialization */
+	const char *_Unchecked name; /* Read only after initialization! */
+	struct string_stream *_Unchecked log; /* Points at case log after initialization */
 	struct kunit_try_catch try_catch;
 	/* param_value is the current parameter value for a test case. */
-	const void *param_value;
+	const void *_Unchecked param_value;
 	/* param_index stores the index of the parameter in parameterized tests. */
 	int param_index;
 	/*
@@ -377,25 +373,6 @@ size_t kunit_suite_num_test_cases(struct kunit_suite *suite);
 
 unsigned int kunit_test_case_num(struct kunit_suite *suite,
 				 struct kunit_case *test_case);
-
-struct kunit_suite_set
-kunit_filter_suites(const struct kunit_suite_set *suite_set,
-		    const char *filter_glob,
-		    char *filters,
-		    char *filter_action,
-		    int *err);
-void kunit_free_suite_set(struct kunit_suite_set suite_set);
-
-int __kunit_test_suites_init(struct kunit_suite * const * const suites, int num_suites,
-			     bool run_tests);
-
-void __kunit_test_suites_exit(struct kunit_suite **suites, int num_suites);
-
-void kunit_exec_run_tests(struct kunit_suite_set *suite_set, bool builtin);
-void kunit_exec_list_tests(struct kunit_suite_set *suite_set, bool include_attr);
-
-struct kunit_suite_set kunit_merge_suite_sets(struct kunit_suite_set init_suite_set,
-		struct kunit_suite_set suite_set);
 
 const void *kunit_array_gen_params(struct kunit *test, const void *prev, char *desc);
 
@@ -555,27 +532,33 @@ void kunit_kfree_const(struct kunit *test, const void *x);
  *
  * See kstrdup() and kunit_kmalloc_array() for more information.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline char *__null_terminated __safec_nullable
+__kunit_kstrdup_copy(struct kunit *test, const char *str, size_t len, gfp_t gfp)
+{
+	char *__bidi_indexable __safec_nullable buf;
+
+	buf = __unsafe_forge_bidi_indexable(char *,
+		kunit_kmalloc(test, len, gfp), len);
+	if (!buf)
+		return NULL;
+	memcpy(buf, __unsafe_forge_bidi_indexable(const void *,
+						  (unsigned long)str, len),
+	       len);
+	return __unsafe_forge_null_terminated(char *, buf);
+}
+#endif
+
 static inline char *__null_terminated __safec_nullable
 kunit_kstrdup(struct kunit *test, const char *__safec_nullable str, gfp_t gfp)
 {
 	size_t len;
 #ifdef __SAFE_C__
-	char *__bidi_indexable __safec_nullable buf;
-
 	if (!str)
 		return NULL;
 
 	len = strlen(str) + 1;
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(char *,
-			kunit_kmalloc(test, len, gfp), len);
-		if (!buf)
-			return NULL;
-		memcpy(buf, __unsafe_forge_bidi_indexable(const void *,
-							  (unsigned long)str, len),
-		       len);
-		return __unsafe_forge_null_terminated(char *, buf);
-	}
+	return __kunit_kstrdup_copy(test, str, len, gfp);
 #else
 	char *buf;
 
@@ -1842,7 +1825,6 @@ kunit_start_suppress_warning(struct kunit *test);
 void kunit_end_suppress_warning(struct kunit *test,
 				struct kunit_suppressed_warning *w);
 int kunit_suppressed_warning_count(struct kunit_suppressed_warning *w);
-void __kunit_suppress_auto_cleanup(struct kunit_suppressed_warning **wp);
 bool kunit_has_active_suppress_warning(void);
 
 /**
@@ -1913,5 +1895,36 @@ bool kunit_has_active_suppress_warning(void);
  */
 #define KUNIT_ASSERT_SUPPRESSED_WARNING_COUNT(test, expected) \
 	KUNIT_ASSERT_EQ(test, KUNIT_SUPPRESSED_WARNING_COUNT(), expected)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/* Stores an array of suites, end points one past the end */
+struct kunit_suite_set {
+	struct kunit_suite * const *start;
+	struct kunit_suite * const *end;
+};
+
+struct kunit_suite_set
+kunit_filter_suites(const struct kunit_suite_set *suite_set,
+		    const char *filter_glob,
+		    char *filters,
+		    char *filter_action,
+		    int *err);
+void kunit_free_suite_set(struct kunit_suite_set suite_set);
+
+int __kunit_test_suites_init(struct kunit_suite * const * const suites, int num_suites,
+			     bool run_tests);
+
+void __kunit_test_suites_exit(struct kunit_suite **suites, int num_suites);
+
+void kunit_exec_run_tests(struct kunit_suite_set *suite_set, bool builtin);
+void kunit_exec_list_tests(struct kunit_suite_set *suite_set, bool include_attr);
+
+struct kunit_suite_set kunit_merge_suite_sets(struct kunit_suite_set init_suite_set,
+		struct kunit_suite_set suite_set);
+
+void __kunit_suppress_auto_cleanup(struct kunit_suppressed_warning **wp);
 
 #endif /* _KUNIT_TEST_H */

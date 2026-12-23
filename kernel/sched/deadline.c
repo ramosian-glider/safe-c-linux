@@ -28,25 +28,55 @@
  * tasks still getting ridiculously long effective runtimes, on the bottom end we
  * guard against timer DoS.
  */
-static unsigned int sysctl_sched_dl_period_max = 1 << 22; /* ~4 seconds */
-static unsigned int sysctl_sched_dl_period_min = 100;     /* 100 us */
+static _Atomic unsigned int sysctl_sched_dl_period_max = 1 << 22; /* ~4 seconds */
+static _Atomic unsigned int sysctl_sched_dl_period_min = 100;     /* 100 us */
 #ifdef CONFIG_SYSCTL
+__unsafe static int sched_dl_period_max_handler(const struct ctl_table *table,
+						int write, void *buffer,
+						size_t *lenp, loff_t *ppos)
+{
+	unsigned int val = sysctl_sched_dl_period_max;
+	unsigned int min_val = sysctl_sched_dl_period_min;
+	struct ctl_table t = *table;
+	int ret;
+
+	t.data = &val;
+	t.extra1 = &min_val;
+	ret = proc_douintvec_minmax(&t, write, buffer, lenp, ppos);
+	if (!ret && write)
+		sysctl_sched_dl_period_max = val;
+	return ret;
+}
+
+__unsafe static int sched_dl_period_min_handler(const struct ctl_table *table,
+						int write, void *buffer,
+						size_t *lenp, loff_t *ppos)
+{
+	unsigned int val = sysctl_sched_dl_period_min;
+	unsigned int max_val = sysctl_sched_dl_period_max;
+	struct ctl_table t = *table;
+	int ret;
+
+	t.data = &val;
+	t.extra2 = &max_val;
+	ret = proc_douintvec_minmax(&t, write, buffer, lenp, ppos);
+	if (!ret && write)
+		sysctl_sched_dl_period_min = val;
+	return ret;
+}
+
 static const struct ctl_table sched_dl_sysctls[] = {
 	{
 		.procname       = "sched_deadline_period_max_us",
-		.data           = &sysctl_sched_dl_period_max,
 		.maxlen         = sizeof(unsigned int),
 		.mode           = 0644,
-		.proc_handler   = proc_douintvec_minmax,
-		.extra1         = (void *)&sysctl_sched_dl_period_min,
+		.proc_handler   = sched_dl_period_max_handler,
 	},
 	{
 		.procname       = "sched_deadline_period_min_us",
-		.data           = &sysctl_sched_dl_period_min,
 		.maxlen         = sizeof(unsigned int),
 		.mode           = 0644,
-		.proc_handler   = proc_douintvec_minmax,
-		.extra2         = (void *)&sysctl_sched_dl_period_max,
+		.proc_handler   = sched_dl_period_min_handler,
 	},
 };
 
@@ -58,14 +88,26 @@ static int __init sched_dl_sysctl_init(void)
 late_initcall(sched_dl_sysctl_init);
 #endif /* CONFIG_SYSCTL */
 
-static inline struct rq *rq_of_dl_rq(struct dl_rq *dl_rq)
+__unsafe static inline struct rq *_Static
+rq_of_dl_rq(struct dl_rq *dl_rq)
 {
 	return container_of(dl_rq, struct rq, dl);
 }
 
+static inline struct rq *safec_dl_se_rq(const struct sched_dl_entity *dl_se)
+{
+	__unsafe {
+		return dl_se->rq;
+	}
+}
+
 static inline struct rq *rq_of_dl_se(struct sched_dl_entity *dl_se)
 {
-	struct rq *rq = dl_se->rq;
+	struct rq *rq;
+
+	__unsafe {
+		rq = dl_se->rq;
+	}
 
 	if (!dl_server(dl_se))
 		rq = task_rq(dl_task_of(dl_se));
@@ -78,7 +120,7 @@ static inline struct dl_rq *dl_rq_of_se(struct sched_dl_entity *dl_se)
 	return &rq_of_dl_se(dl_se)->dl;
 }
 
-static inline int on_dl_rq(struct sched_dl_entity *dl_se)
+static inline int on_dl_rq(const struct sched_dl_entity *dl_se)
 {
 	return !RB_EMPTY_NODE(&dl_se->rb_node);
 }
@@ -89,9 +131,9 @@ static inline struct sched_dl_entity *pi_of(struct sched_dl_entity *dl_se)
 	return dl_se->pi_se;
 }
 
-static inline bool is_dl_boosted(struct sched_dl_entity *dl_se)
+static inline bool is_dl_boosted(const struct sched_dl_entity *dl_se)
 {
-	return pi_of(dl_se) != dl_se;
+	return dl_se->pi_se != dl_se;
 }
 #else /* !CONFIG_RT_MUTEXES: */
 static inline struct sched_dl_entity *pi_of(struct sched_dl_entity *dl_se)
@@ -99,7 +141,7 @@ static inline struct sched_dl_entity *pi_of(struct sched_dl_entity *dl_se)
 	return dl_se;
 }
 
-static inline bool is_dl_boosted(struct sched_dl_entity *dl_se)
+static inline bool is_dl_boosted(const struct sched_dl_entity *dl_se)
 {
 	return false;
 }
@@ -118,16 +160,16 @@ static inline u8 dl_get_type(struct sched_dl_entity *dl_se, struct rq *rq)
 	return DL_OTHER;
 }
 
-static inline struct dl_bw *dl_bw_of(int i)
+__unsafe static inline struct dl_bw *_Static dl_bw_of(int i)
 {
 	RCU_LOCKDEP_WARN(!rcu_read_lock_sched_held(),
 			 "sched RCU must be held");
-	return &cpu_rq(i)->rd->dl_bw;
+	return &safec_cpu_rq(i)->rd->dl_bw;
 }
 
 static inline int dl_bw_cpus(int i)
 {
-	struct root_domain *rd = cpu_rq(i)->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(safec_cpu_rq(i));
 
 	RCU_LOCKDEP_WARN(!rcu_read_lock_sched_held(),
 			 "sched RCU must be held");
@@ -159,16 +201,27 @@ static inline unsigned long dl_bw_capacity(int i)
 	    arch_scale_cpu_capacity(i) == SCHED_CAPACITY_SCALE) {
 		return dl_bw_cpus(i) << SCHED_CAPACITY_SHIFT;
 	} else {
+		struct root_domain *__safec_nullable rd;
+
 		RCU_LOCKDEP_WARN(!rcu_read_lock_sched_held(),
 				 "sched RCU must be held");
 
-		return __dl_bw_capacity(cpu_rq(i)->rd->span);
+		rd = safec_rq_rd(safec_cpu_rq(i));
+		if (!rd)
+			return 0;
+		return __dl_bw_capacity(rd->span);
 	}
+}
+
+static inline void
+safec_rd_set_visit_cookie(struct root_domain *rd, u64 cookie)
+{
+	rd->visit_cookie = cookie;
 }
 
 bool dl_bw_visited(int cpu, u64 cookie)
 {
-	struct root_domain *rd = cpu_rq(cpu)->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(safec_cpu_rq(cpu));
 
 	if (!rd)
 		return false;
@@ -176,23 +229,31 @@ bool dl_bw_visited(int cpu, u64 cookie)
 	if (rd->visit_cookie == cookie)
 		return true;
 
-	rd->visit_cookie = cookie;
+	safec_rd_set_visit_cookie(rd, cookie);
 	return false;
+}
+
+__unsafe static inline struct root_domain *
+safec_dl_bw_to_rd(struct dl_bw *dl_b)
+{
+	return container_of(dl_b, struct root_domain, dl_bw);
+}
+
+static inline void safec_rq_add_dl_extra_bw(struct rq *rq, s64 bw)
+{
+	rq->dl.extra_bw += bw;
 }
 
 static inline
 void __dl_update(struct dl_bw *dl_b, s64 bw)
 {
-	struct root_domain *rd = container_of(dl_b, struct root_domain, dl_bw);
+	struct root_domain *rd = safec_dl_bw_to_rd(dl_b);
 	int i;
 
 	RCU_LOCKDEP_WARN(!rcu_read_lock_sched_held(),
 			 "sched RCU must be held");
-	for_each_cpu_and(i, rd->span, cpu_active_mask) {
-		struct rq *rq = cpu_rq(i);
-
-		rq->dl.extra_bw += bw;
-	}
+	for_each_cpu_and(i, rd->span, cpu_active_mask)
+		safec_rq_add_dl_extra_bw(cpu_rq(i), bw);
 }
 
 static inline
@@ -267,28 +328,28 @@ void __sub_rq_bw(u64 dl_bw, struct dl_rq *dl_rq)
 }
 
 static inline
-void add_rq_bw(struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
+void add_rq_bw(const struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
 {
 	if (!dl_entity_is_special(dl_se))
 		__add_rq_bw(dl_se->dl_bw, dl_rq);
 }
 
 static inline
-void sub_rq_bw(struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
+void sub_rq_bw(const struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
 {
 	if (!dl_entity_is_special(dl_se))
 		__sub_rq_bw(dl_se->dl_bw, dl_rq);
 }
 
 static inline
-void add_running_bw(struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
+void add_running_bw(const struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
 {
 	if (!dl_entity_is_special(dl_se))
 		__add_running_bw(dl_se->dl_bw, dl_rq);
 }
 
 static inline
-void sub_running_bw(struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
+void sub_running_bw(const struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
 {
 	if (!dl_entity_is_special(dl_se))
 		__sub_running_bw(dl_se->dl_bw, dl_rq);
@@ -317,8 +378,11 @@ static void dl_rq_change_utilization(struct rq *rq, struct sched_dl_entity *dl_s
 }
 
 static __always_inline
-void cancel_dl_timer(struct sched_dl_entity *dl_se, struct hrtimer *timer)
+void cancel_dl_timer(struct sched_dl_entity *dl_se, bool inactive)
 {
+	struct hrtimer *timer = inactive ? &dl_se->inactive_timer :
+					   &dl_se->dl_timer;
+
 	/*
 	 * If the timer callback was running (hrtimer_try_to_cancel == -1),
 	 * it will eventually call put_task_struct().
@@ -330,13 +394,13 @@ void cancel_dl_timer(struct sched_dl_entity *dl_se, struct hrtimer *timer)
 static __always_inline
 void cancel_replenish_timer(struct sched_dl_entity *dl_se)
 {
-	cancel_dl_timer(dl_se, &dl_se->dl_timer);
+	cancel_dl_timer(dl_se, false);
 }
 
 static __always_inline
 void cancel_inactive_timer(struct sched_dl_entity *dl_se)
 {
-	cancel_dl_timer(dl_se, &dl_se->inactive_timer);
+	cancel_dl_timer(dl_se, true);
 }
 
 static void dl_change_utilization(struct task_struct *p, u64 new_bw)
@@ -405,11 +469,18 @@ static void __dl_clear_params(struct sched_dl_entity *dl_se);
  * up, and checks if the task is still in the "ACTIVE non contending"
  * state or not (in the second case, it updates running_bw).
  */
+__unsafe static inline void
+safec_task_non_contending_sub_bw(struct sched_dl_entity *dl_se, bool is_rq)
+{
+	if (is_rq)
+		sub_rq_bw(dl_se, dl_rq_of_se(dl_se));
+	else
+		sub_running_bw(dl_se, dl_rq_of_se(dl_se));
+}
+
 static void task_non_contending(struct sched_dl_entity *dl_se, bool dl_task)
 {
-	struct hrtimer *timer = &dl_se->inactive_timer;
-	struct rq *rq = rq_of_dl_se(dl_se);
-	struct dl_rq *dl_rq = &rq->dl;
+	struct hrtimer *timer;
 	s64 zerolag_time;
 
 	/*
@@ -432,7 +503,7 @@ static void task_non_contending(struct sched_dl_entity *dl_se, bool dl_task)
 	 * Using relative times instead of the absolute "0-lag time"
 	 * allows to simplify the code
 	 */
-	zerolag_time -= rq_clock(rq);
+	zerolag_time -= rq_clock(rq_of_dl_se(dl_se));
 
 	/*
 	 * If the "0-lag time" already passed, decrease the active
@@ -440,20 +511,23 @@ static void task_non_contending(struct sched_dl_entity *dl_se, bool dl_task)
 	 */
 	if ((zerolag_time < 0) || hrtimer_active(&dl_se->inactive_timer)) {
 		if (dl_server(dl_se)) {
-			sub_running_bw(dl_se, dl_rq);
+			safec_task_non_contending_sub_bw(dl_se, false);
 		} else {
-			struct task_struct *p = dl_task_of(dl_se);
+			struct task_struct *p;
 
 			if (dl_task)
-				sub_running_bw(dl_se, dl_rq);
+				safec_task_non_contending_sub_bw(dl_se, false);
+
+			p = dl_task_of(dl_se);
 
 			if (!dl_task || READ_ONCE(p->__state) == TASK_DEAD) {
-				struct dl_bw *dl_b = dl_bw_of(task_cpu(p));
+				int cpu = task_cpu(p);
+				struct dl_bw *dl_b = dl_bw_of(cpu);
 
 				if (dl_task && READ_ONCE(p->__state) == TASK_DEAD)
-					sub_rq_bw(dl_se, &rq->dl);
+					safec_task_non_contending_sub_bw(dl_se, true);
 				raw_spin_lock(&dl_b->lock);
-				__dl_sub(dl_b, dl_se->dl_bw, dl_bw_cpus(task_cpu(p)));
+				__dl_sub(dl_b, dl_se->dl_bw, dl_bw_cpus(cpu));
 				raw_spin_unlock(&dl_b->lock);
 				__dl_clear_params(dl_se);
 			}
@@ -466,12 +540,20 @@ static void task_non_contending(struct sched_dl_entity *dl_se, bool dl_task)
 	if (!dl_server(dl_se))
 		get_task_struct(dl_task_of(dl_se));
 
+	timer = &dl_se->inactive_timer;
 	hrtimer_start(timer, ns_to_ktime(zerolag_time), HRTIMER_MODE_REL_HARD);
+}
+
+__unsafe static inline void safec_task_contending_add_bw(struct sched_dl_entity *dl_se, bool running)
+{
+	if (running)
+		add_running_bw(dl_se, dl_rq_of_se(dl_se));
+	else
+		add_rq_bw(dl_se, dl_rq_of_se(dl_se));
 }
 
 static void task_contending(struct sched_dl_entity *dl_se, int flags)
 {
-	struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
 
 	/*
 	 * If this is a non-deadline task that has been boosted,
@@ -481,7 +563,7 @@ static void task_contending(struct sched_dl_entity *dl_se, int flags)
 		return;
 
 	if (flags & ENQUEUE_MIGRATED)
-		add_rq_bw(dl_se, dl_rq);
+		safec_task_contending_add_bw(dl_se, false);
 
 	if (dl_se->dl_non_contending) {
 		dl_se->dl_non_contending = 0;
@@ -501,7 +583,7 @@ static void task_contending(struct sched_dl_entity *dl_se, int flags)
 		 * when the "inactive timer" fired).
 		 * So, add it back.
 		 */
-		add_running_bw(dl_se, dl_rq);
+		safec_task_contending_add_bw(dl_se, true);
 	}
 }
 
@@ -541,14 +623,14 @@ void init_dl_rq(struct dl_rq *dl_rq)
 
 static inline int dl_overloaded(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	return rd ? atomic_read(&rd->dlo_count) : 0;
 }
 
 static inline void dl_set_overload(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (!rq->online || !rd)
 		return;
@@ -566,7 +648,7 @@ static inline void dl_set_overload(struct rq *rq)
 
 static inline void dl_clear_overload(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (!rq->online || !rd)
 		return;
@@ -575,15 +657,24 @@ static inline void dl_clear_overload(struct rq *rq)
 	cpumask_clear_cpu(rq->cpu, rd->dlo_mask);
 }
 
-#define __node_2_pdl(node) \
-	rb_entry((node), struct task_struct, pushable_dl_tasks)
+__unsafe static inline struct task_struct *__node_2_pdl(struct rb_node *node)
+{
+	return rb_entry(node, struct task_struct, pushable_dl_tasks);
+}
+
+__unsafe static inline const struct task_struct *
+__node_2_pdl_const(const struct rb_node *node)
+{
+	return container_of_const(node, struct task_struct, pushable_dl_tasks);
+}
 
 static inline bool __pushable_less(struct rb_node *a, const struct rb_node *b)
 {
-	return dl_entity_preempt(&__node_2_pdl(a)->dl, &__node_2_pdl(b)->dl);
+	return dl_entity_preempt(&__node_2_pdl(a)->dl,
+				 &__node_2_pdl_const(b)->dl);
 }
 
-static inline int has_pushable_dl_tasks(struct rq *rq)
+__unsafe static inline int has_pushable_dl_tasks(struct rq *rq)
 {
 	return !RB_EMPTY_ROOT(&rq->dl.pushable_dl_tasks_root.rb_root);
 }
@@ -633,9 +724,19 @@ static void dequeue_pushable_dl_task(struct rq *rq, struct task_struct *p)
 
 static int push_dl_task(struct rq *rq);
 
-static inline bool need_pull_dl_task(struct rq *rq, struct task_struct *prev)
+__unsafe static inline bool
+safec_dl_task_const(const struct task_struct *p)
 {
-	return rq->online && dl_task(prev);
+#ifdef __SAFE_C__
+	return dl_task(__unsafe_forge_single(struct task_struct *, (uintptr_t)p));
+#else
+	return dl_task((struct task_struct *)(uintptr_t)p);
+#endif
+}
+
+static inline bool need_pull_dl_task(const struct rq *rq, const struct task_struct *prev)
+{
+	return rq->online && safec_dl_task_const(prev);
 }
 
 static DEFINE_PER_CPU(struct balance_callback, dl_push_head);
@@ -644,17 +745,46 @@ static DEFINE_PER_CPU(struct balance_callback, dl_pull_head);
 static void push_dl_tasks(struct rq *);
 static void pull_dl_task(struct rq *);
 
+__unsafe static inline void safec_queue_dl_push(struct rq *rq)
+{
+	queue_balance_callback(rq, &per_cpu(dl_push_head, rq->cpu), push_dl_tasks);
+}
+
+__unsafe static inline void safec_queue_dl_pull(struct rq *rq)
+{
+	queue_balance_callback(rq, &per_cpu(dl_pull_head, rq->cpu), pull_dl_task);
+}
+
 static inline void deadline_queue_push_tasks(struct rq *rq)
 {
 	if (!has_pushable_dl_tasks(rq))
 		return;
 
-	queue_balance_callback(rq, &per_cpu(dl_push_head, rq->cpu), push_dl_tasks);
+	safec_queue_dl_push(rq);
 }
 
 static inline void deadline_queue_pull_task(struct rq *rq)
 {
-	queue_balance_callback(rq, &per_cpu(dl_pull_head, rq->cpu), pull_dl_task);
+	safec_queue_dl_pull(rq);
+}
+
+static inline unsigned int
+safec_cpumask_any_and_task(const struct cpumask *srcp,
+			   const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_any_and(srcp, p->cpus_ptr);
+	}
+}
+
+static inline void
+safec_dl_add_dest_bw(struct sched_dl_entity *dl_se, int cpu, bool active)
+{
+	struct dl_rq *dl_rq = &safec_cpu_rq(cpu)->dl;
+
+	add_rq_bw(dl_se, dl_rq);
+	if (active)
+		add_running_bw(dl_se, dl_rq);
 }
 
 static struct rq *__safec_nullable find_lock_later_rq(struct task_struct *task, struct rq *rq);
@@ -662,7 +792,10 @@ static struct rq *__safec_nullable find_lock_later_rq(struct task_struct *task, 
 static struct rq *dl_task_offline_migration(struct rq *rq, struct task_struct *p)
 {
 	struct rq *later_rq = 0;
+	struct root_domain *__safec_nullable rd;
+	struct root_domain *__safec_nullable later_rd;
 	struct dl_bw *dl_b;
+	int later_cpu;
 
 	later_rq = find_lock_later_rq(p, rq);
 	if (!later_rq) {
@@ -672,7 +805,7 @@ static struct rq *dl_task_offline_migration(struct rq *rq, struct task_struct *p
 		 * If we cannot preempt any rq, fall back to pick any
 		 * online CPU:
 		 */
-		cpu = cpumask_any_and(cpu_active_mask, p->cpus_ptr);
+		cpu = safec_cpumask_any_and_task(cpu_active_mask, p);
 		if (cpu >= nr_cpu_ids) {
 			/*
 			 * Failed to find any suitable CPU.
@@ -691,6 +824,7 @@ static struct rq *dl_task_offline_migration(struct rq *rq, struct task_struct *p
 		double_lock_balance(rq, later_rq);
 	}
 
+	later_cpu = later_rq->cpu;
 	if (p->dl.dl_non_contending || p->dl.dl_throttled) {
 		/*
 		 * Inactive timer is armed (or callback is running, but
@@ -701,11 +835,10 @@ static struct rq *dl_task_offline_migration(struct rq *rq, struct task_struct *p
 		sub_running_bw(&p->dl, &rq->dl);
 		sub_rq_bw(&p->dl, &rq->dl);
 
-		add_rq_bw(&p->dl, &later_rq->dl);
-		add_running_bw(&p->dl, &later_rq->dl);
+		safec_dl_add_dest_bw(&p->dl, later_cpu, true);
 	} else {
 		sub_rq_bw(&p->dl, &rq->dl);
-		add_rq_bw(&p->dl, &later_rq->dl);
+		safec_dl_add_dest_bw(&p->dl, later_cpu, false);
 	}
 
 	/*
@@ -713,24 +846,26 @@ static struct rq *dl_task_offline_migration(struct rq *rq, struct task_struct *p
 	 * since p is still hanging out in the old (now moved to default) root
 	 * domain.
 	 */
-	if (rq->rd) {
-		dl_b = &rq->rd->dl_bw;
+	rd = safec_rq_rd(rq);
+	if (rd) {
+		dl_b = &rd->dl_bw;
 		raw_spin_lock(&dl_b->lock);
-		__dl_sub(dl_b, p->dl.dl_bw, cpumask_weight(rq->rd->span));
+		__dl_sub(dl_b, p->dl.dl_bw, cpumask_weight(rd->span));
 		raw_spin_unlock(&dl_b->lock);
 	}
 
-	if (later_rq->rd) {
-		dl_b = &later_rq->rd->dl_bw;
+	later_rd = safec_rq_rd(safec_cpu_rq(later_cpu));
+	if (later_rd) {
+		dl_b = &later_rd->dl_bw;
 		raw_spin_lock(&dl_b->lock);
-		__dl_add(dl_b, p->dl.dl_bw, cpumask_weight(later_rq->rd->span));
+		__dl_add(dl_b, p->dl.dl_bw, cpumask_weight(later_rd->span));
 		raw_spin_unlock(&dl_b->lock);
 	}
 
-	set_task_cpu(p, later_rq->cpu);
-	double_unlock_balance(later_rq, rq);
+	set_task_cpu(p, later_cpu);
+	double_unlock_balance(safec_cpu_rq(later_cpu), rq);
 
-	return later_rq;
+	return safec_cpu_rq(later_cpu);
 }
 
 static void
@@ -794,7 +929,7 @@ static inline void setup_new_dl_entity(struct sched_dl_entity *dl_se)
 }
 
 static int start_dl_timer(struct sched_dl_entity *dl_se);
-static bool dl_entity_overflow(struct sched_dl_entity *dl_se, u64 t);
+static bool dl_entity_overflow(const struct sched_dl_entity *dl_se, u64 t);
 
 /*
  * Pure Earliest Deadline First (EDF) scheduling does not deal with the
@@ -887,7 +1022,7 @@ static void replenish_dl_entity(struct sched_dl_entity *dl_se)
 	 * and arm the defer timer.
 	 */
 	if (dl_se->dl_defer && !dl_se->dl_defer_running &&
-	    dl_time_before(rq_clock(dl_se->rq), dl_se->deadline - dl_se->runtime)) {
+	    dl_time_before(rq_clock(safec_dl_se_rq(dl_se)), dl_se->deadline - dl_se->runtime)) {
 		if (!is_dl_boosted(dl_se)) {
 
 			/*
@@ -935,8 +1070,13 @@ static void replenish_dl_entity(struct sched_dl_entity *dl_se)
  * task with deadline equal to period this is the same of using
  * dl_period instead of dl_deadline in the equation above.
  */
-static bool dl_entity_overflow(struct sched_dl_entity *dl_se, u64 t)
+static bool dl_entity_overflow(const struct sched_dl_entity *dl_se, u64 t)
 {
+#ifdef CONFIG_RT_MUTEXES
+	const struct sched_dl_entity *pi = dl_se->pi_se;
+#else
+	const struct sched_dl_entity *pi = dl_se;
+#endif
 	u64 left, right;
 
 	/*
@@ -957,9 +1097,9 @@ static bool dl_entity_overflow(struct sched_dl_entity *dl_se, u64 t)
 	 * of anything below microseconds resolution is actually fiction
 	 * (but still we want to give the user that illusion >;).
 	 */
-	left = (pi_of(dl_se)->dl_deadline >> DL_SCALE) * (dl_se->runtime >> DL_SCALE);
+	left = (pi->dl_deadline >> DL_SCALE) * (dl_se->runtime >> DL_SCALE);
 	right = ((dl_se->deadline - t) >> DL_SCALE) *
-		(pi_of(dl_se)->dl_runtime >> DL_SCALE);
+		(pi->dl_runtime >> DL_SCALE);
 
 	return dl_time_before(right, left);
 }
@@ -1028,18 +1168,31 @@ update_dl_revised_wakeup(struct sched_dl_entity *dl_se, struct rq *rq)
  * Please refer to the comments update_dl_revised_wakeup() function to find
  * more about the Revised CBS rule.
  */
+__unsafe static inline void
+safec_update_dl_revised_wakeup(struct sched_dl_entity *dl_se)
+{
+	update_dl_revised_wakeup(dl_se, rq_of_dl_se(dl_se));
+}
+
+__unsafe static inline void
+safec_replenish_dl_new_period(struct sched_dl_entity *dl_se)
+{
+	replenish_dl_new_period(dl_se, rq_of_dl_se(dl_se));
+}
+
 static void update_dl_entity(struct sched_dl_entity *dl_se)
 {
+	bool implicit = dl_is_implicit(dl_se);
 	struct rq *rq = rq_of_dl_se(dl_se);
 
 	if (dl_time_before(dl_se->deadline, rq_clock(rq)) ||
 	    dl_entity_overflow(dl_se, rq_clock(rq))) {
 
-		if (unlikely((!dl_is_implicit(dl_se) ||
+		if (unlikely((!implicit ||
 			      (dl_se->dl_defer && dl_se->dl_defer_running)) &&
 			     !dl_time_before(dl_se->deadline, rq_clock(rq)) &&
 			     !is_dl_boosted(dl_se))) {
-			update_dl_revised_wakeup(dl_se, rq);
+			safec_update_dl_revised_wakeup(dl_se);
 			return;
 		}
 
@@ -1049,7 +1202,7 @@ static void update_dl_entity(struct sched_dl_entity *dl_se)
 		 * start the zero-laxity timer.
 		 */
 		dl_se->dl_defer_running = 0;
-		replenish_dl_new_period(dl_se, rq);
+		safec_replenish_dl_new_period(dl_se);
 	} else if (dl_server(dl_se) && dl_se->dl_defer) {
 		/*
 		 * The server can still use its previous deadline, so check if
@@ -1062,7 +1215,7 @@ static void update_dl_entity(struct sched_dl_entity *dl_se)
 	}
 }
 
-static inline u64 dl_next_period(struct sched_dl_entity *dl_se)
+static inline u64 dl_next_period(const struct sched_dl_entity *dl_se)
 {
 	return dl_se->deadline - dl_se->dl_deadline + dl_se->dl_period;
 }
@@ -1079,9 +1232,9 @@ static inline u64 dl_next_period(struct sched_dl_entity *dl_se)
  */
 static int start_dl_timer(struct sched_dl_entity *dl_se)
 {
-	struct hrtimer *timer = &dl_se->dl_timer;
 	struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
 	struct rq *rq = rq_of_dl_rq(dl_rq);
+	struct hrtimer *timer;
 	ktime_t now, act;
 	s64 delta;
 
@@ -1127,10 +1280,10 @@ static int start_dl_timer(struct sched_dl_entity *dl_se)
 	 * expiring after we've done the check will wait on its task_rq_lock()
 	 * and observe our state.
 	 */
-	if (!hrtimer_is_queued(timer)) {
+	if (!hrtimer_is_queued(&dl_se->dl_timer)) {
 		if (!dl_server(dl_se))
 			get_task_struct(dl_task_of(dl_se));
-		hrtimer_start(timer, act, HRTIMER_MODE_ABS_HARD);
+		hrtimer_start(&dl_se->dl_timer, act, HRTIMER_MODE_ABS_HARD);
 	}
 
 	return 1;
@@ -1156,61 +1309,73 @@ static void __push_dl_task(struct rq *rq, struct rq_flags *rf)
 /* a defer timer will not be reset if the runtime consumed was < dl_server_min_res */
 static const u64 dl_server_min_res = 1 * NSEC_PER_MSEC;
 
-static enum hrtimer_restart dl_server_timer(struct hrtimer *timer, struct sched_dl_entity *dl_se)
+static enum hrtimer_restart dl_server_timer(struct sched_dl_entity *dl_se)
 {
 	struct rq *rq = rq_of_dl_se(dl_se);
+	enum hrtimer_restart ret = HRTIMER_NORESTART;
+	struct hrtimer *timer = &dl_se->dl_timer;
+	struct rq_flags rf;
 	u64 fw;
 
-	scoped_guard (rq_lock, rq) {
-		struct rq_flags *rf = &scope.rf;
+	rq_lock(rq, &rf);
 
-		if (!dl_se->dl_throttled || !dl_se->dl_runtime)
-			return HRTIMER_NORESTART;
+	if (!dl_se->dl_throttled || !dl_se->dl_runtime)
+		goto out;
 
-		sched_clock_tick();
-		update_rq_clock(rq);
+	sched_clock_tick();
+	update_rq_clock(rq);
 
-		/*
-		 * Make sure current has propagated its pending runtime into
-		 * any relevant server through calling dl_server_update() and
-		 * friends.
-		 */
-		rq->donor->sched_class->update_curr(rq);
+	/*
+	 * Make sure current has propagated its pending runtime into
+	 * any relevant server through calling dl_server_update() and
+	 * friends.
+	 */
+	safec_rq_donor_update_curr(rq);
 
-		if (dl_se->dl_defer_idle) {
-			dl_server_stop(dl_se);
-			return HRTIMER_NORESTART;
-		}
-
-		if (dl_se->dl_defer_armed) {
-			/*
-			 * First check if the server could consume runtime in background.
-			 * If so, it is possible to push the defer timer for this amount
-			 * of time. The dl_server_min_res serves as a limit to avoid
-			 * forwarding the timer for a too small amount of time.
-			 */
-			if (dl_time_before(rq_clock(dl_se->rq),
-					   (dl_se->deadline - dl_se->runtime - dl_server_min_res))) {
-
-				/* reset the defer timer */
-				fw = dl_se->deadline - rq_clock(dl_se->rq) - dl_se->runtime;
-
-				hrtimer_forward_now(timer, ns_to_ktime(fw));
-				return HRTIMER_RESTART;
-			}
-
-			dl_se->dl_defer_running = 1;
-		}
-
-		enqueue_dl_entity(dl_se, ENQUEUE_REPLENISH);
-
-		if (!dl_task(dl_se->rq->curr) || dl_entity_preempt(dl_se, &dl_se->rq->curr->dl))
-			resched_curr(rq);
-
-		__push_dl_task(rq, rf);
+	if (dl_se->dl_defer_idle) {
+		dl_server_stop(dl_se);
+		goto out;
 	}
 
-	return HRTIMER_NORESTART;
+	if (dl_se->dl_defer_armed) {
+		/*
+		 * First check if the server could consume runtime in background.
+		 * If so, it is possible to push the defer timer for this amount
+		 * of time. The dl_server_min_res serves as a limit to avoid
+		 * forwarding the timer for a too small amount of time.
+		 */
+		if (dl_time_before(rq_clock(safec_dl_se_rq(dl_se)),
+				   (dl_se->deadline - dl_se->runtime - dl_server_min_res))) {
+
+			/* reset the defer timer */
+			fw = dl_se->deadline - rq_clock(safec_dl_se_rq(dl_se)) - dl_se->runtime;
+
+			hrtimer_forward_now(timer, ns_to_ktime(fw));
+			ret = HRTIMER_RESTART;
+			goto out;
+		}
+
+		dl_se->dl_defer_running = 1;
+	}
+
+	enqueue_dl_entity(dl_se, ENQUEUE_REPLENISH);
+
+	rq = rq_of_dl_se(dl_se);
+	if (!dl_task(safec_rq_curr(rq)) ||
+	    dl_entity_preempt(dl_se, &safec_rq_curr(rq)->dl))
+		resched_curr(rq);
+
+	__push_dl_task(rq, &rf);
+out:
+	rq = rq_of_dl_se(dl_se);
+	rq_unlock(rq, &rf);
+	return ret;
+}
+
+__unsafe static inline struct sched_dl_entity *
+safec_timer_to_dl_se(struct hrtimer *timer)
+{
+	return container_of(timer, struct sched_dl_entity, dl_timer);
 }
 
 /*
@@ -1226,26 +1391,27 @@ static enum hrtimer_restart dl_server_timer(struct hrtimer *timer, struct sched_
  * updating (and the queueing back to dl_rq) will be done by the
  * next call to enqueue_task_dl().
  */
-static enum hrtimer_restart dl_task_timer(struct hrtimer *timer)
+__unsafe static inline struct rq *_Static
+safec_dl_task_offline_migrate(struct rq *rq, struct task_struct *p,
+			      struct rq_flags *rf)
 {
-	struct sched_dl_entity *dl_se = container_of(timer,
-						     struct sched_dl_entity,
-						     dl_timer);
-	struct task_struct *p;
+	lockdep_unpin_lock(__rq_lockp(rq), rf->cookie);
+	rq = dl_task_offline_migration(rq, p);
+	rf->cookie = lockdep_pin_lock(__rq_lockp(rq));
+	return rq;
+}
+
+static enum hrtimer_restart dl_task_timer_task(struct sched_dl_entity *dl_se)
+{
+	struct task_struct *p = dl_task_of(dl_se);
 	struct rq_flags rf;
-	struct rq *rq;
-
-	if (dl_server(dl_se))
-		return dl_server_timer(timer, dl_se);
-
-	p = dl_task_of(dl_se);
-	rq = task_rq_lock(p, &rf);
+	struct rq *rq = safec_task_rq_lock(p, &rf);
 
 	/*
 	 * The task might have changed its scheduling policy to something
 	 * different than SCHED_DEADLINE (through switched_from_dl()).
 	 */
-	if (!dl_task(p))
+	if (!safec_dl_task_const(p))
 		goto unlock;
 
 	/*
@@ -1289,9 +1455,7 @@ static enum hrtimer_restart dl_task_timer(struct hrtimer *timer)
 		 * If the runqueue is no longer available, migrate the
 		 * task elsewhere. This necessarily changes rq.
 		 */
-		lockdep_unpin_lock(__rq_lockp(rq), rf.cookie);
-		rq = dl_task_offline_migration(rq, p);
-		rf.cookie = lockdep_pin_lock(__rq_lockp(rq));
+		rq = safec_dl_task_offline_migrate(rq, p, &rf);
 		update_rq_clock(rq);
 
 		/*
@@ -1302,7 +1466,7 @@ static enum hrtimer_restart dl_task_timer(struct hrtimer *timer)
 	}
 
 	enqueue_task_dl(rq, p, ENQUEUE_REPLENISH);
-	if (dl_task(rq->donor))
+	if (dl_task(safec_rq_donor(rq)))
 		wakeup_preempt_dl(rq, p, 0);
 	else
 		resched_curr(rq);
@@ -1310,6 +1474,7 @@ static enum hrtimer_restart dl_task_timer(struct hrtimer *timer)
 	__push_dl_task(rq, &rf);
 
 unlock:
+	p = dl_task_of(dl_se);
 	task_rq_unlock(rq, p, &rf);
 
 	/*
@@ -1319,6 +1484,16 @@ unlock:
 	put_task_struct(p);
 
 	return HRTIMER_NORESTART;
+}
+
+static enum hrtimer_restart dl_task_timer(struct hrtimer *timer)
+{
+	struct sched_dl_entity *dl_se = safec_timer_to_dl_se(timer);
+
+	if (dl_server(dl_se))
+		return dl_server_timer(dl_se);
+
+	return dl_task_timer_task(dl_se);
 }
 
 static void init_dl_task_timer(struct sched_dl_entity *dl_se)
@@ -1346,6 +1521,12 @@ static void init_dl_task_timer(struct sched_dl_entity *dl_se)
  * task and set the replenishing timer to the begin of the next period,
  * unless it is boosted.
  */
+__unsafe static inline u8
+safec_dl_entity_type(struct sched_dl_entity *dl_se)
+{
+	return dl_get_type(dl_se, rq_of_dl_se(dl_se));
+}
+
 static inline void dl_check_constrained_dl(struct sched_dl_entity *dl_se)
 {
 	struct rq *rq = rq_of_dl_se(dl_se);
@@ -1354,7 +1535,9 @@ static inline void dl_check_constrained_dl(struct sched_dl_entity *dl_se)
 	    dl_time_before(rq_clock(rq), dl_next_period(dl_se))) {
 		if (unlikely(is_dl_boosted(dl_se) || !start_dl_timer(dl_se)))
 			return;
-		trace_sched_dl_throttle_tp(dl_se, cpu_of(rq), dl_get_type(dl_se, rq));
+		rq = rq_of_dl_se(dl_se);
+		trace_sched_dl_throttle_tp(dl_se, cpu_of(rq),
+					   safec_dl_entity_type(dl_se));
 		dl_se->dl_throttled = 1;
 		if (dl_se->runtime > 0)
 			dl_se->runtime = 0;
@@ -1432,6 +1615,12 @@ s64 dl_scaled_delta_exec(struct rq *rq, struct sched_dl_entity *dl_se, s64 delta
 static inline void
 update_stats_dequeue_dl(struct dl_rq *dl_rq, struct sched_dl_entity *dl_se, int flags);
 
+__unsafe static inline void
+safec_replenish_dl_server_period(struct sched_dl_entity *dl_se)
+{
+	replenish_dl_new_period(dl_se, safec_dl_se_rq(dl_se));
+}
+
 static void update_curr_dl_se(struct rq *rq, struct sched_dl_entity *dl_se, s64 delta_exec)
 {
 	bool idle = idle_rq(rq);
@@ -1500,7 +1689,7 @@ static void update_curr_dl_se(struct rq *rq, struct sched_dl_entity *dl_se, s64 
 
 		hrtimer_try_to_cancel(&dl_se->dl_timer);
 
-		replenish_dl_new_period(dl_se, dl_se->rq);
+		safec_replenish_dl_server_period(dl_se);
 
 		if (idle)
 			dl_se->dl_defer_idle = 1;
@@ -1594,17 +1783,23 @@ throttle:
  * time available for the dl_server, avoiding a penalty for the rt
  * scheduler that did not consumed that time.
  */
+__unsafe static inline void
+safec_dl_server_update_curr(struct sched_dl_entity *dl_se, s64 delta_exec)
+{
+	update_curr_dl_se(safec_dl_se_rq(dl_se), dl_se, delta_exec);
+}
+
 void dl_server_update_idle(struct sched_dl_entity *dl_se, s64 delta_exec)
 {
 	if (dl_se->dl_server_active && dl_se->dl_runtime && dl_se->dl_defer)
-		update_curr_dl_se(dl_se->rq, dl_se, delta_exec);
+		safec_dl_server_update_curr(dl_se, delta_exec);
 }
 
 void dl_server_update(struct sched_dl_entity *dl_se, s64 delta_exec)
 {
 	/* 0 runtime = fair server disabled */
 	if (dl_se->dl_server_active && dl_se->dl_runtime)
-		update_curr_dl_se(dl_se->rq, dl_se, delta_exec);
+		safec_dl_server_update_curr(dl_se, delta_exec);
 }
 
 /*
@@ -1811,37 +2006,49 @@ void dl_server_update(struct sched_dl_entity *dl_se, s64 delta_exec)
  *  - When idle it will push the actication forward once, and then wait
  *    for the timer to hit or a non-idle update to restart things.
  */
+__unsafe static inline u8
+safec_dl_server_type(struct sched_dl_entity *dl_se)
+{
+	return dl_get_type(dl_se, safec_dl_se_rq(dl_se));
+}
+
 void dl_server_start(struct sched_dl_entity *dl_se)
 {
-	struct rq *rq = dl_se->rq;
+	struct rq *rq;
 
 	dl_se->dl_defer_idle = 0;
 	if (!dl_server(dl_se) || dl_se->dl_server_active || !dl_se->dl_runtime ||
 	    !dl_se->dl_bw_attached)
 		return;
 
+	rq = safec_dl_se_rq(dl_se);
 	/*
 	 * Update the current task to 'now'.
 	 */
-	rq->donor->sched_class->update_curr(rq);
+	safec_rq_donor_update_curr(rq);
 
 	if (WARN_ON_ONCE(!cpu_online(cpu_of(rq))))
 		return;
 
-	trace_sched_dl_server_start_tp(dl_se, cpu_of(rq), dl_get_type(dl_se, rq));
+	trace_sched_dl_server_start_tp(dl_se, cpu_of(rq), safec_dl_server_type(dl_se));
 	dl_se->dl_server_active = 1;
 	enqueue_dl_entity(dl_se, ENQUEUE_WAKEUP);
-	if (!dl_task(dl_se->rq->curr) || dl_entity_preempt(dl_se, &rq->curr->dl))
-		resched_curr(dl_se->rq);
+	rq = safec_dl_se_rq(dl_se);
+	if (!dl_task(safec_rq_curr(rq)) ||
+	    dl_entity_preempt(dl_se, &safec_rq_curr(rq)->dl))
+		resched_curr(rq);
 }
 
 void dl_server_stop(struct sched_dl_entity *dl_se)
 {
+	struct rq *rq;
+
 	if (!dl_server(dl_se) || !dl_server_active(dl_se))
 		return;
 
-	trace_sched_dl_server_stop_tp(dl_se, cpu_of(dl_se->rq),
-				      dl_get_type(dl_se, dl_se->rq));
+	rq = safec_dl_se_rq(dl_se);
+	trace_sched_dl_server_stop_tp(dl_se, cpu_of(rq),
+				      safec_dl_server_type(dl_se));
 	dequeue_dl_entity(dl_se, DEQUEUE_SLEEP);
 	hrtimer_try_to_cancel(&dl_se->dl_timer);
 	dl_se->dl_defer_armed = 0;
@@ -1866,10 +2073,11 @@ void sched_init_dl_servers(void)
 	for_each_online_cpu(cpu) {
 		u64 runtime =  50 * NSEC_PER_MSEC;
 		u64 period = 1000 * NSEC_PER_MSEC;
+		struct rq_flags rf;
 
 		rq = cpu_rq(cpu);
 
-		guard(rq_lock_irq)(rq);
+		rq_lock_irq(rq, &rf);
 		update_rq_clock(rq);
 
 		dl_se = &rq->fair_server;
@@ -1900,6 +2108,7 @@ void sched_init_dl_servers(void)
 		 */
 		dl_server_detach_bw(dl_se);
 #endif
+		rq_unlock_irq(rq, &rf);
 	}
 }
 
@@ -1913,12 +2122,18 @@ void __dl_server_attach_root(struct sched_dl_entity *dl_se, struct rq *rq)
 		return;
 
 	dl_b = dl_bw_of(cpu_of(rq));
-	guard(raw_spinlock)(&dl_b->lock);
+	raw_spin_lock(&dl_b->lock);
 
-	if (!dl_bw_cpus(cpu))
-		return;
+	if (dl_bw_cpus(cpu))
+		__dl_add(dl_b, new_bw, dl_bw_cpus(cpu));
 
-	__dl_add(dl_b, new_bw, dl_bw_cpus(cpu));
+	raw_spin_unlock(&dl_b->lock);
+}
+
+__unsafe static inline void
+safec_dl_se_change_utilization(struct sched_dl_entity *dl_se, u64 new_bw)
+{
+	dl_rq_change_utilization(safec_dl_se_rq(dl_se), dl_se, new_bw);
 }
 
 int dl_server_apply_params(struct sched_dl_entity *dl_se, u64 runtime, u64 period, bool init)
@@ -1926,20 +2141,22 @@ int dl_server_apply_params(struct sched_dl_entity *dl_se, u64 runtime, u64 perio
 	u64 old_bw = (init || !dl_se->dl_bw_attached) ? 0 :
 		     to_ratio(dl_se->dl_period, dl_se->dl_runtime);
 	u64 new_bw = to_ratio(period, runtime);
-	struct rq *rq = dl_se->rq;
+	struct rq *rq = safec_dl_se_rq(dl_se);
 	int cpu = cpu_of(rq);
 	struct dl_bw *dl_b;
 	unsigned long cap;
 	int cpus;
 
 	dl_b = dl_bw_of(cpu);
-	guard(raw_spinlock)(&dl_b->lock);
+	raw_spin_lock(&dl_b->lock);
 
 	cpus = dl_bw_cpus(cpu);
 	cap = dl_bw_capacity(cpu);
 
-	if (__dl_overflow(dl_b, cap, old_bw, new_bw))
+	if (__dl_overflow(dl_b, cap, old_bw, new_bw)) {
+		raw_spin_unlock(&dl_b->lock);
 		return -EBUSY;
+	}
 
 	if (init) {
 		__add_rq_bw(new_bw, &rq->dl);
@@ -1949,8 +2166,9 @@ int dl_server_apply_params(struct sched_dl_entity *dl_se, u64 runtime, u64 perio
 		__dl_sub(dl_b, dl_se->dl_bw, cpus);
 		__dl_add(dl_b, new_bw, cpus);
 
-		dl_rq_change_utilization(rq, dl_se, new_bw);
+		safec_dl_se_change_utilization(dl_se, new_bw);
 	}
+	raw_spin_unlock(&dl_b->lock);
 
 	dl_se->dl_runtime = runtime;
 	dl_se->dl_deadline = period;
@@ -1973,7 +2191,7 @@ int dl_server_apply_params(struct sched_dl_entity *dl_se, u64 runtime, u64 perio
 static int __dl_server_attach_bw_locked(struct sched_dl_entity *dl_se,
 					struct dl_bw *dl_b, int cpus)
 {
-	struct rq *rq = dl_se->rq;
+	struct rq *rq = safec_dl_se_rq(dl_se);
 	unsigned long cap;
 
 	/*
@@ -2001,7 +2219,7 @@ static int __dl_server_attach_bw_locked(struct sched_dl_entity *dl_se,
 static void __dl_server_detach_bw_locked(struct sched_dl_entity *dl_se,
 					 struct dl_bw *dl_b, int cpus)
 {
-	struct rq *rq = dl_se->rq;
+	struct rq *rq = safec_dl_se_rq(dl_se);
 
 	/*
 	 * If the server is still active (on_rq), dequeue it via
@@ -2016,7 +2234,8 @@ static void __dl_server_detach_bw_locked(struct sched_dl_entity *dl_se,
 	 * Drop @dl_se's contribution from this rq's bandwidth accounting,
 	 * mirroring the __add_rq_bw() done at attach time.
 	 */
-	dl_rq_change_utilization(rq, dl_se, 0);
+	safec_dl_se_change_utilization(dl_se, 0);
+	rq = safec_dl_se_rq(dl_se);
 
 	/*
 	 * Update @dl_b only while this CPU is active, matching
@@ -2046,7 +2265,7 @@ static void __dl_server_detach_bw_locked(struct sched_dl_entity *dl_se,
  */
 int dl_server_attach_bw(struct sched_dl_entity *dl_se)
 {
-	struct rq *rq = dl_se->rq;
+	struct rq *rq = safec_dl_se_rq(dl_se);
 	int cpu = cpu_of(rq);
 	struct dl_bw *dl_b;
 	int cpus, ret;
@@ -2054,11 +2273,11 @@ int dl_server_attach_bw(struct sched_dl_entity *dl_se)
 	if (dl_se->dl_bw_attached)
 		return 0;
 
-	scoped_guard (raw_spinlock, &dl_bw_of(cpu)->lock) {
-		dl_b = dl_bw_of(cpu);
-		cpus = dl_bw_cpus(cpu);
-		ret = __dl_server_attach_bw_locked(dl_se, dl_b, cpus);
-	}
+	dl_b = dl_bw_of(cpu);
+	raw_spin_lock(&dl_b->lock);
+	cpus = dl_bw_cpus(cpu);
+	ret = __dl_server_attach_bw_locked(dl_se, dl_b, cpus);
+	raw_spin_unlock(&dl_b->lock);
 	if (ret)
 		return ret;
 
@@ -2087,7 +2306,7 @@ int dl_server_attach_bw(struct sched_dl_entity *dl_se)
  */
 void dl_server_detach_bw(struct sched_dl_entity *dl_se)
 {
-	int cpu = cpu_of(dl_se->rq);
+	int cpu = cpu_of(safec_dl_se_rq(dl_se));
 	struct dl_bw *dl_b;
 	int cpus;
 
@@ -2095,9 +2314,10 @@ void dl_server_detach_bw(struct sched_dl_entity *dl_se)
 		return;
 
 	dl_b = dl_bw_of(cpu);
-	guard(raw_spinlock)(&dl_b->lock);
+	raw_spin_lock(&dl_b->lock);
 	cpus = dl_bw_cpus(cpu);
 	__dl_server_detach_bw_locked(dl_se, dl_b, cpus);
+	raw_spin_unlock(&dl_b->lock);
 }
 
 /*
@@ -2112,25 +2332,25 @@ void dl_server_detach_bw(struct sched_dl_entity *dl_se)
 int dl_server_swap_bw(struct sched_dl_entity *detach_se,
 		      struct sched_dl_entity *attach_se)
 {
-	struct rq *rq = detach_se->rq;
+	struct rq *rq = safec_dl_se_rq(detach_se);
 	int cpu = cpu_of(rq);
 	struct dl_bw *dl_b;
 	int cpus, ret;
 
-	WARN_ON_ONCE(attach_se->rq != rq);
+	WARN_ON_ONCE(safec_dl_se_rq(attach_se) != rq);
 
-	scoped_guard (raw_spinlock, &dl_bw_of(cpu)->lock) {
-		dl_b = dl_bw_of(cpu);
-		cpus = dl_bw_cpus(cpu);
+	dl_b = dl_bw_of(cpu);
+	raw_spin_lock(&dl_b->lock);
+	cpus = dl_bw_cpus(cpu);
 
-		if (detach_se->dl_bw_attached)
-			__dl_server_detach_bw_locked(detach_se, dl_b, cpus);
+	if (detach_se->dl_bw_attached)
+		__dl_server_detach_bw_locked(detach_se, dl_b, cpus);
 
-		if (attach_se->dl_bw_attached)
-			ret = 0;
-		else
-			ret = __dl_server_attach_bw_locked(attach_se, dl_b, cpus);
-	}
+	if (attach_se->dl_bw_attached)
+		ret = 0;
+	else
+		ret = __dl_server_attach_bw_locked(attach_se, dl_b, cpus);
+	raw_spin_unlock(&dl_b->lock);
 	if (ret)
 		return ret;
 
@@ -2144,13 +2364,23 @@ int dl_server_swap_bw(struct sched_dl_entity *detach_se,
  * Update the current task's runtime statistics (provided it is still
  * a -deadline task and has not been removed from the dl_rq).
  */
+__unsafe static inline void
+safec_update_curr_dl_se_donor(struct rq *rq, s64 delta_exec)
+{
+	update_curr_dl_se(rq, &safec_rq_donor(rq)->dl, delta_exec);
+}
+
 static void update_curr_dl(struct rq *rq)
 {
-	struct task_struct *donor = rq->donor;
-	struct sched_dl_entity *dl_se = &donor->dl;
+	struct task_struct *donor = safec_rq_donor(rq);
+	struct sched_dl_entity *dl_se;
 	s64 delta_exec;
 
-	if (!dl_task(donor) || !on_dl_rq(dl_se))
+	if (!dl_task(donor))
+		return;
+
+	dl_se = &donor->dl;
+	if (!on_dl_rq(dl_se))
 		return;
 
 	/*
@@ -2162,38 +2392,43 @@ static void update_curr_dl(struct rq *rq)
 	 * approach need further study.
 	 */
 	delta_exec = update_curr_common(rq);
-	update_curr_dl_se(rq, dl_se, delta_exec);
+	safec_update_curr_dl_se_donor(rq, delta_exec);
+}
+
+__unsafe static inline struct sched_dl_entity *
+safec_inactive_timer_to_dl_se(struct hrtimer *timer)
+{
+	return container_of(timer, struct sched_dl_entity, inactive_timer);
 }
 
 static enum hrtimer_restart inactive_task_timer(struct hrtimer *timer)
 {
-	struct sched_dl_entity *dl_se = container_of(timer,
-						     struct sched_dl_entity,
-						     inactive_timer);
+	struct sched_dl_entity *dl_se = safec_inactive_timer_to_dl_se(timer);
+	bool is_server = dl_server(dl_se);
 	struct task_struct *p = 0;
 	struct rq_flags rf;
 	struct rq *rq;
 
-	if (!dl_server(dl_se)) {
+	if (!is_server) {
 		p = dl_task_of(dl_se);
-		rq = task_rq_lock(p, &rf);
+		rq = safec_task_rq_lock(p, &rf);
 	} else {
-		rq = dl_se->rq;
+		rq = safec_dl_se_rq(dl_se);
 		rq_lock(rq, &rf);
 	}
 
 	sched_clock_tick();
 	update_rq_clock(rq);
 
-	if (dl_server(dl_se) || !p)
+	if (is_server || !p)
 		goto no_task;
 
-	if (!dl_task(p) || READ_ONCE(p->__state) == TASK_DEAD) {
+	if (!safec_dl_task_const(p) || READ_ONCE(p->__state) == TASK_DEAD) {
 		struct dl_bw *dl_b = dl_bw_of(task_cpu(p));
 
 		if (READ_ONCE(p->__state) == TASK_DEAD && dl_se->dl_non_contending) {
-			sub_running_bw(&p->dl, dl_rq_of_se(&p->dl));
-			sub_rq_bw(&p->dl, dl_rq_of_se(&p->dl));
+			safec_task_non_contending_sub_bw(&p->dl, false);
+			safec_task_non_contending_sub_bw(&p->dl, true);
 			dl_se->dl_non_contending = 0;
 		}
 
@@ -2209,14 +2444,17 @@ no_task:
 	if (dl_se->dl_non_contending == 0)
 		goto unlock;
 
-	sub_running_bw(dl_se, &rq->dl);
+	safec_task_non_contending_sub_bw(dl_se, false);
 	dl_se->dl_non_contending = 0;
 unlock:
 
-	if (!dl_server(dl_se) && p) {
+	if (!is_server) {
+		p = dl_task_of(dl_se);
+		rq = task_rq(p);
 		task_rq_unlock(rq, p, &rf);
 		put_task_struct(p);
 	} else {
+		rq = safec_dl_se_rq(dl_se);
 		rq_unlock(rq, &rf);
 	}
 
@@ -2230,13 +2468,22 @@ static void init_dl_inactive_task_timer(struct sched_dl_entity *dl_se)
 	hrtimer_setup(timer, inactive_task_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_HARD);
 }
 
-#define __node_2_dle(node) \
-	rb_entry((node), struct sched_dl_entity, rb_node)
+__unsafe static inline struct sched_dl_entity *
+__node_2_dle(struct rb_node *node)
+{
+	return rb_entry(node, struct sched_dl_entity, rb_node);
+}
+
+__unsafe static inline const struct sched_dl_entity *
+__node_2_dle_const(const struct rb_node *node)
+{
+	return container_of_const(node, struct sched_dl_entity, rb_node);
+}
 
 static void inc_dl_deadline(struct dl_rq *dl_rq, u64 deadline)
 {
 	struct rq *rq = rq_of_dl_rq(dl_rq);
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (dl_rq->earliest_dl.curr == 0 ||
 	    dl_time_before(deadline, dl_rq->earliest_dl.curr)) {
@@ -2248,10 +2495,18 @@ static void inc_dl_deadline(struct dl_rq *dl_rq, u64 deadline)
 	}
 }
 
+static inline struct rb_node *__safec_nullable
+safec_dl_first_node(struct dl_rq *dl_rq)
+{
+	__unsafe {
+		return rb_first_cached(&dl_rq->root);
+	}
+}
+
 static void dec_dl_deadline(struct dl_rq *dl_rq, u64 deadline)
 {
 	struct rq *rq = rq_of_dl_rq(dl_rq);
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	/*
 	 * Since we may have removed our earliest (and/or next earliest)
@@ -2265,12 +2520,15 @@ static void dec_dl_deadline(struct dl_rq *dl_rq, u64 deadline)
 			cpupri_set(&rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
 		}
 	} else {
-		struct rb_node *leftmost = rb_first_cached(&dl_rq->root);
-		struct sched_dl_entity *entry = __node_2_dle(leftmost);
+		struct rb_node *leftmost = safec_dl_first_node(dl_rq);
 
-		dl_rq->earliest_dl.curr = entry->deadline;
-		if (rd)
-			cpudl_set(&rd->cpudl, rq->cpu, entry->deadline);
+		if (leftmost) {
+			struct sched_dl_entity *entry = __node_2_dle(leftmost);
+
+			dl_rq->earliest_dl.curr = entry->deadline;
+			if (rd)
+				cpudl_set(&rd->cpudl, rq->cpu, entry->deadline);
+		}
 	}
 }
 
@@ -2301,7 +2559,8 @@ void dec_dl_tasks(struct sched_dl_entity *dl_se, struct dl_rq *dl_rq)
 
 static inline bool __dl_less(struct rb_node *a, const struct rb_node *b)
 {
-	return dl_time_before(__node_2_dle(a)->deadline, __node_2_dle(b)->deadline);
+	return dl_time_before(__node_2_dle(a)->deadline,
+			      __node_2_dle_const(b)->deadline);
 }
 
 static __always_inline struct sched_statistics *__safec_nullable
@@ -2361,7 +2620,7 @@ update_stats_dequeue_dl(struct dl_rq *dl_rq, struct sched_dl_entity *dl_se,
 	if (!schedstat_enabled())
 		return;
 
-	if (p != rq->curr)
+	if (p != safec_rq_curr(rq))
 		update_stats_wait_end_dl(dl_rq, dl_se);
 
 	if ((flags & DEQUEUE_SLEEP)) {
@@ -2378,7 +2637,7 @@ update_stats_dequeue_dl(struct dl_rq *dl_rq, struct sched_dl_entity *dl_se,
 	}
 }
 
-static void __enqueue_dl_entity(struct sched_dl_entity *dl_se)
+__unsafe static inline void safec_dl_rb_add(struct sched_dl_entity *dl_se)
 {
 	struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
 
@@ -2389,7 +2648,7 @@ static void __enqueue_dl_entity(struct sched_dl_entity *dl_se)
 	inc_dl_tasks(dl_se, dl_rq);
 }
 
-static void __dequeue_dl_entity(struct sched_dl_entity *dl_se)
+__unsafe static inline void safec_dl_rb_erase(struct sched_dl_entity *dl_se)
 {
 	struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
 
@@ -2403,12 +2662,28 @@ static void __dequeue_dl_entity(struct sched_dl_entity *dl_se)
 	dec_dl_tasks(dl_se, dl_rq);
 }
 
+__unsafe static inline void
+safec_update_stats_enqueue_dl(struct sched_dl_entity *dl_se, int flags)
+{
+	update_stats_enqueue_dl(dl_rq_of_se(dl_se), dl_se, flags);
+}
+
+static void __enqueue_dl_entity(struct sched_dl_entity *dl_se)
+{
+	safec_dl_rb_add(dl_se);
+}
+
+static void __dequeue_dl_entity(struct sched_dl_entity *dl_se)
+{
+	safec_dl_rb_erase(dl_se);
+}
+
 static void
 enqueue_dl_entity(struct sched_dl_entity *dl_se, int flags)
 {
 	WARN_ON_ONCE(on_dl_rq(dl_se));
 
-	update_stats_enqueue_dl(dl_rq_of_se(dl_se), dl_se, flags);
+	safec_update_stats_enqueue_dl(dl_se, flags);
 
 	/*
 	 * Check if a constrained deadline task was activated
@@ -2420,10 +2695,8 @@ enqueue_dl_entity(struct sched_dl_entity *dl_se, int flags)
 		dl_check_constrained_dl(dl_se);
 
 	if (flags & (ENQUEUE_RESTORE|ENQUEUE_MIGRATING)) {
-		struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
-
-		add_rq_bw(dl_se, dl_rq);
-		add_running_bw(dl_se, dl_rq);
+		safec_task_contending_add_bw(dl_se, false);
+		safec_task_contending_add_bw(dl_se, true);
 	}
 
 	/*
@@ -2483,16 +2756,20 @@ enqueue_dl_entity(struct sched_dl_entity *dl_se, int flags)
 	__enqueue_dl_entity(dl_se);
 }
 
+__unsafe static inline void safec_dequeue_sub_bw(struct sched_dl_entity *dl_se)
+{
+	struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
+
+	sub_running_bw(dl_se, dl_rq);
+	sub_rq_bw(dl_se, dl_rq);
+}
+
 static void dequeue_dl_entity(struct sched_dl_entity *dl_se, int flags)
 {
 	__dequeue_dl_entity(dl_se);
 
-	if (flags & (DEQUEUE_SAVE|DEQUEUE_MIGRATING)) {
-		struct dl_rq *dl_rq = dl_rq_of_se(dl_se);
-
-		sub_running_bw(dl_se, dl_rq);
-		sub_rq_bw(dl_se, dl_rq);
-	}
+	if (flags & (DEQUEUE_SAVE|DEQUEUE_MIGRATING))
+		safec_dequeue_sub_bw(dl_se);
 
 	/*
 	 * This check allows to start the inactive timer (or to immediately
@@ -2566,10 +2843,10 @@ static void enqueue_task_dl(struct rq *rq, struct task_struct *p, int flags)
 	if (task_is_blocked(p))
 		return;
 
-	if (dl_rq->curr == dl_se)
+	if (dl_rq->curr == &p->dl)
 		return;
 
-	if (!task_current(rq, p) && !dl_se->dl_throttled && p->nr_cpus_allowed > 1)
+	if (!task_current(rq, p) && !p->dl.dl_throttled && p->nr_cpus_allowed > 1)
 		enqueue_pushable_dl_task(rq, p);
 }
 
@@ -2605,7 +2882,7 @@ static void yield_task_dl(struct rq *rq)
 	 * it and the bandwidth timer will wake it up and will give it
 	 * new scheduling parameters (thanks to dl_yielded=1).
 	 */
-	rq->donor->dl.dl_yielded = 1;
+	safec_rq_donor(rq)->dl.dl_yielded = 1;
 
 	update_rq_clock(rq);
 	update_curr_dl(rq);
@@ -2640,8 +2917,8 @@ select_task_rq_dl(struct task_struct *p, int cpu, int flags)
 	rq = cpu_rq(cpu);
 
 	rcu_read_lock();
-	curr = READ_ONCE(rq->curr); /* unlocked access */
-	donor = READ_ONCE(rq->donor);
+	curr = safec_read_once_rq_curr(rq); /* unlocked access */
+	donor = safec_read_once_rq_donor(rq);
 
 	/*
 	 * If we are dealing with a -deadline task, we must
@@ -2708,16 +2985,25 @@ static void migrate_task_rq_dl(struct task_struct *p, int new_cpu __maybe_unused
 	rq_unlock(rq, &rf);
 }
 
+__unsafe static inline bool safec_dl_donor_has_cpu(struct rq *rq)
+{
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
+	if (!rd)
+		return false;
+	return cpudl_find(&rd->cpudl, safec_rq_donor(rq), NULL);
+}
+
 static void check_preempt_equal_dl(struct rq *rq, struct task_struct *p)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	/*
 	 * Current can't be migrated, useless to reschedule,
 	 * let's hope p can move out.
 	 */
-	if (!rd || rq->curr->nr_cpus_allowed == 1 ||
-	    !cpudl_find(&rd->cpudl, rq->donor, NULL))
+	if (!rd || safec_rq_curr(rq)->nr_cpus_allowed == 1 ||
+	    !safec_dl_donor_has_cpu(rq))
 		return;
 
 	/*
@@ -2737,7 +3023,7 @@ static int balance_dl(struct rq *rq, struct rq_flags *rf)
 	 * Note, rq->donor may change during rq lock drops,
 	 * so don't re-use prev across lock drops
 	 */
-	struct task_struct *p = rq->donor;
+	struct task_struct *p = safec_rq_donor(rq);
 
 	if (!on_dl_rq(&p->dl) && need_pull_dl_task(rq, p)) {
 		/*
@@ -2760,7 +3046,7 @@ static int balance_dl(struct rq *rq, struct rq_flags *rf)
  */
 static void wakeup_preempt_dl(struct rq *rq, struct task_struct *p, int flags)
 {
-	struct task_struct *donor = rq->donor;
+	struct task_struct *donor = safec_rq_donor(rq);
 	/*
 	 * Can only get preempted by stop-class, and those should be
 	 * few and short lived, doesn't really make sense to push
@@ -2779,8 +3065,8 @@ static void wakeup_preempt_dl(struct rq *rq, struct task_struct *p, int flags)
 	 * In the unlikely case current and p have the same deadline
 	 * let us try to decide what's the best thing to do...
 	 */
-	if ((p->dl.deadline == rq->donor->dl.deadline) &&
-	    !test_tsk_need_resched(rq->curr))
+	if ((p->dl.deadline == donor->dl.deadline) &&
+	    !test_tsk_need_resched(safec_rq_curr(rq)))
 		check_preempt_equal_dl(rq, p);
 }
 
@@ -2815,12 +3101,12 @@ static void set_next_task_dl(struct rq *rq, struct task_struct *p, enum snt_e ty
 	dequeue_pushable_dl_task(rq, p);
 
 	WARN_ON_ONCE(dl_rq->curr);
-	dl_rq->curr = dl_se;
+	dl_rq->curr = &p->dl;
 
 	if (type != SNT_PICK)
 		return;
 
-	if (rq->donor->sched_class != &dl_sched_class)
+	if (safec_rq_donor(rq)->sched_class != &dl_sched_class)
 		update_dl_rq_load_avg(rq_clock_pelt(rq), rq, 0);
 
 	deadline_queue_push_tasks(rq);
@@ -2831,12 +3117,24 @@ static void set_next_task_dl(struct rq *rq, struct task_struct *p, enum snt_e ty
 
 static struct sched_dl_entity *__safec_nullable pick_next_dl_entity(struct dl_rq *dl_rq)
 {
-	struct rb_node *left = rb_first_cached(&dl_rq->root);
+	struct rb_node *left = safec_dl_first_node(dl_rq);
 
 	if (!left)
 		return 0;
 
 	return __node_2_dle(left);
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+safec_pick_dl_server_task(struct sched_dl_entity *dl_se, struct rq_flags *rf)
+{
+	struct rq *rq = safec_dl_se_rq(dl_se);
+	struct task_struct *p;
+
+	p = dl_se->server_pick_task(dl_se, rf);
+	if (p)
+		rq->dl_server = dl_se;
+	return p;
 }
 
 /*
@@ -2860,12 +3158,11 @@ again:
 	}
 
 	if (dl_server(dl_se)) {
-		p = dl_se->server_pick_task(dl_se, rf);
+		p = safec_pick_dl_server_task(dl_se, rf);
 		if (!p) {
 			dl_server_stop(dl_se);
 			goto again;
 		}
-		rq->dl_server = dl_se;
 	} else {
 		p = dl_task_of(dl_se);
 	}
@@ -2896,7 +3193,7 @@ static void put_prev_task_dl(struct rq *rq, struct task_struct *p, struct task_s
 	if (task_is_blocked(p))
 		return;
 
-	if (on_dl_rq(dl_se) && p->nr_cpus_allowed > 1)
+	if (on_dl_rq(&p->dl) && p->nr_cpus_allowed > 1)
 		enqueue_pushable_dl_task(rq, p);
 }
 
@@ -2938,6 +3235,14 @@ static void task_fork_dl(struct task_struct *p)
  * Return the earliest pushable rq's task, which is suitable to be executed
  * on the CPU, NULL otherwise:
  */
+static inline struct rb_node *__safec_nullable
+safec_pushable_dl_first(struct rq *rq)
+{
+	__unsafe {
+		return rb_first_cached(&rq->dl.pushable_dl_tasks_root);
+	}
+}
+
 static struct task_struct *__safec_nullable pick_earliest_pushable_dl_task(struct rq *rq, int cpu)
 {
 	struct task_struct *p = 0;
@@ -2946,7 +3251,7 @@ static struct task_struct *__safec_nullable pick_earliest_pushable_dl_task(struc
 	if (!has_pushable_dl_tasks(rq))
 		return 0;
 
-	next_node = rb_first_cached(&rq->dl.pushable_dl_tasks_root);
+	next_node = safec_pushable_dl_first(rq);
 	while (next_node) {
 		p = __node_2_pdl(next_node);
 
@@ -2962,47 +3267,23 @@ static struct task_struct *__safec_nullable pick_earliest_pushable_dl_task(struc
 /* Access rule: must be called on local CPU with preemption disabled */
 static DEFINE_PER_CPU(cpumask_var_t, local_cpu_mask_dl);
 
-static int find_later_rq(struct task_struct *task)
+__unsafe static __always_inline struct cpumask *_Static __safec_nullable
+safec_this_local_cpu_mask_dl(void)
+{
+	return this_cpu_cpumask_var_ptr(local_cpu_mask_dl);
+}
+
+__unsafe static __always_inline void
+safec_alloc_local_cpu_mask_dl(unsigned int i)
+{
+	zalloc_cpumask_var_node(&per_cpu(local_cpu_mask_dl, i),
+				GFP_KERNEL, cpu_to_node(i));
+}
+
+__unsafe static int safec_dl_find_domain_cpu(int cpu, int this_cpu,
+					     struct cpumask *later_mask)
 {
 	struct sched_domain *sd;
-	struct cpumask *later_mask = this_cpu_cpumask_var_ptr(local_cpu_mask_dl);
-	int this_cpu = smp_processor_id();
-	int cpu = task_cpu(task);
-
-	/* Make sure the mask is initialized first */
-	if (unlikely(!later_mask))
-		return -1;
-
-	if (task->nr_cpus_allowed == 1)
-		return -1;
-
-	/*
-	 * We have to consider system topology and task affinity
-	 * first, then we can look for a suitable CPU.
-	 */
-	if (!cpudl_find(&task_rq(task)->rd->cpudl, task, later_mask))
-		return -1;
-
-	/*
-	 * If we are here, some targets have been found, including
-	 * the most suitable which is, among the runqueues where the
-	 * current tasks have later deadlines than the task's one, the
-	 * rq with the latest possible one.
-	 *
-	 * Now we check how well this matches with task's
-	 * affinity and system topology.
-	 *
-	 * The last CPU where the task run is our first
-	 * guess, since it is most likely cache-hot there.
-	 */
-	if (cpumask_test_cpu(cpu, later_mask))
-		return cpu;
-	/*
-	 * Check if this_cpu is to be skipped (i.e., it is
-	 * not in the mask) or not.
-	 */
-	if (!cpumask_test_cpu(this_cpu, later_mask))
-		this_cpu = -1;
 
 	rcu_read_lock();
 	for_each_domain(cpu, sd) {
@@ -3034,6 +3315,56 @@ static int find_later_rq(struct task_struct *task)
 		}
 	}
 	rcu_read_unlock();
+	return -1;
+}
+
+static int find_later_rq(struct task_struct *task)
+{
+	struct cpumask *later_mask = safec_this_local_cpu_mask_dl();
+	struct root_domain *__safec_nullable rd;
+	int this_cpu = smp_processor_id();
+	int cpu = task_cpu(task);
+	int best_cpu;
+
+	/* Make sure the mask is initialized first */
+	if (unlikely(!later_mask))
+		return -1;
+
+	if (task->nr_cpus_allowed == 1)
+		return -1;
+
+	/*
+	 * We have to consider system topology and task affinity
+	 * first, then we can look for a suitable CPU.
+	 */
+	rd = safec_rq_rd(task_rq(task));
+	if (!rd || !cpudl_find(&rd->cpudl, task, later_mask))
+		return -1;
+
+	/*
+	 * If we are here, some targets have been found, including
+	 * the most suitable which is, among the runqueues where the
+	 * current tasks have later deadlines than the task's one, the
+	 * rq with the latest possible one.
+	 *
+	 * Now we check how well this matches with task's
+	 * affinity and system topology.
+	 *
+	 * The last CPU where the task run is our first
+	 * guess, since it is most likely cache-hot there.
+	 */
+	if (cpumask_test_cpu(cpu, later_mask))
+		return cpu;
+	/*
+	 * Check if this_cpu is to be skipped (i.e., it is
+	 * not in the mask) or not.
+	 */
+	if (!cpumask_test_cpu(this_cpu, later_mask))
+		this_cpu = -1;
+
+	best_cpu = safec_dl_find_domain_cpu(cpu, this_cpu, later_mask);
+	if (best_cpu != -1)
+		return best_cpu;
 
 	/*
 	 * At this point, all our guesses failed, we just return
@@ -3057,7 +3388,7 @@ static struct task_struct *__safec_nullable pick_next_pushable_dl_task(struct rq
 	if (!has_pushable_dl_tasks(rq))
 		return 0;
 
-	next_node = rb_first_cached(&rq->dl.pushable_dl_tasks_root);
+	next_node = safec_pushable_dl_first(rq);
 	while (next_node) {
 		i = __node_2_pdl(next_node);
 		/* skip tasks that cannot be migrated */
@@ -3167,6 +3498,21 @@ static struct rq *__safec_nullable find_lock_later_rq(struct task_struct *task, 
  * can be sent to some other CPU where they can preempt
  * and start executing.
  */
+static inline bool safec_dl_donor_can_preempt(struct rq *rq, u64 next_deadline)
+{
+	struct task_struct *donor = safec_rq_donor(rq);
+
+	return dl_task(donor) &&
+	       dl_time_before(next_deadline, donor->dl.deadline) &&
+	       safec_rq_curr(rq)->nr_cpus_allowed > 1;
+}
+
+static inline struct rq *__safec_nullable
+safec_find_lock_later_rq_cpu(struct task_struct *task, int cpu)
+{
+	return find_lock_later_rq(task, safec_cpu_rq(cpu));
+}
+
 static int push_dl_task(struct rq *rq)
 {
 	struct task_struct *next_task;
@@ -3183,9 +3529,7 @@ retry:
 	 * can move away, it makes sense to just reschedule
 	 * without going further in pushing next_task.
 	 */
-	if (dl_task(rq->donor) &&
-	    dl_time_before(next_task->dl.deadline, rq->donor->dl.deadline) &&
-	    rq->curr->nr_cpus_allowed > 1) {
+	if (safec_dl_donor_can_preempt(rq, next_task->dl.deadline)) {
 		resched_curr(rq);
 		return 0;
 	}
@@ -3193,14 +3537,14 @@ retry:
 	if (is_migration_disabled(next_task))
 		return 0;
 
-	if (WARN_ON(next_task == rq->curr))
+	if (WARN_ON(next_task == safec_rq_curr(rq)))
 		return 0;
 
 	/* We might release rq lock */
 	get_task_struct(next_task);
 
 	/* Will lock the rq it'll find */
-	later_rq = find_lock_later_rq(next_task, rq);
+	later_rq = safec_find_lock_later_rq_cpu(next_task, rq->cpu);
 	if (!later_rq) {
 		struct task_struct *task;
 
@@ -3223,16 +3567,22 @@ retry:
 			goto out;
 
 		put_task_struct(next_task);
-		next_task = task;
+		next_task = pick_next_pushable_dl_task(rq);
+		if (!next_task)
+			return ret;
 		goto retry;
 	}
 
-	move_queued_task_locked(rq, later_rq, next_task);
-	ret = 1;
+	{
+		int later_cpu = later_rq->cpu;
 
-	resched_curr(later_rq);
+		safec_move_queued_task_locked_to_cpu(rq->cpu, later_cpu, next_task);
+		ret = 1;
 
-	double_unlock_balance(rq, later_rq);
+		resched_curr(safec_cpu_rq(later_cpu));
+
+		double_unlock_balance(rq, safec_cpu_rq(later_cpu));
+	}
 
 out:
 	put_task_struct(next_task);
@@ -3264,7 +3614,7 @@ static void pull_dl_task(struct rq *this_rq)
 	 */
 	smp_rmb();
 
-	struct root_domain *rd = this_rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(this_rq);
 
 	if (!rd)
 		return;
@@ -3304,7 +3654,7 @@ static void pull_dl_task(struct rq *this_rq)
 		 */
 		if (p && dl_time_before(p->dl.deadline, dmin) &&
 		    dl_task_is_earliest_deadline(p, this_rq)) {
-			WARN_ON(p == src_rq->curr);
+			WARN_ON(p == safec_rq_curr(src_rq));
 			WARN_ON(!task_on_rq_queued(p));
 
 			/*
@@ -3312,7 +3662,7 @@ static void pull_dl_task(struct rq *this_rq)
 			 * deadline than the current task of its runqueue.
 			 */
 			if (dl_time_before(p->dl.deadline,
-					   src_rq->donor->dl.deadline))
+					   safec_rq_donor(src_rq)->dl.deadline))
 				goto skip;
 
 			if (is_migration_disabled(p)) {
@@ -3331,8 +3681,10 @@ skip:
 		if (push_task) {
 			preempt_disable();
 			raw_spin_rq_unlock(this_rq);
-			sched_push_cpu_stop_nowait(src_rq->cpu, push_task, &src_rq->push_work);
-			preempt_enable();
+			__unsafe {
+				sched_push_cpu_stop_nowait(src_rq->cpu, push_task, &src_rq->push_work);
+			}
+			safec_preempt_enable();
 			raw_spin_rq_lock(this_rq);
 		}
 	}
@@ -3348,13 +3700,19 @@ skip:
 static void task_woken_dl(struct rq *rq, struct task_struct *p)
 {
 	if (!task_on_cpu(rq, p) &&
-	    !test_tsk_need_resched(rq->curr) &&
+	    !test_tsk_need_resched(safec_rq_curr(rq)) &&
 	    p->nr_cpus_allowed > 1 &&
-	    dl_task(rq->donor) &&
-	    (rq->curr->nr_cpus_allowed < 2 ||
-	     !dl_entity_preempt(&p->dl, &rq->donor->dl))) {
+	    dl_task(safec_rq_donor(rq)) &&
+	    (safec_rq_curr(rq)->nr_cpus_allowed < 2 ||
+	     !dl_entity_preempt(&p->dl, &safec_rq_donor(rq)->dl))) {
 		push_dl_tasks(rq);
 	}
+}
+
+__unsafe static inline bool
+safec_dl_task_needs_bw_move(struct task_struct *p, struct affinity_context *ctx)
+{
+	return dl_task_needs_bw_move(p, ctx->new_mask);
 }
 
 static void set_cpus_allowed_dl(struct task_struct *p,
@@ -3371,7 +3729,7 @@ static void set_cpus_allowed_dl(struct task_struct *p,
 	 * update. We already made space for us in the destination
 	 * domain (see cpuset_can_attach()).
 	 */
-	if (dl_task_needs_bw_move(p, ctx->new_mask)) {
+	if (safec_dl_task_needs_bw_move(p, ctx)) {
 		struct dl_bw *src_dl_b;
 
 		src_dl_b = dl_bw_of(cpu_of(rq));
@@ -3391,16 +3749,22 @@ static void set_cpus_allowed_dl(struct task_struct *p,
 bool dl_task_needs_bw_move(struct task_struct *p,
 			   const struct cpumask *new_mask)
 {
+	struct root_domain *__safec_nullable rd;
+
 	if (!dl_task(p))
 		return false;
 
-	return !cpumask_intersects(task_rq(p)->rd->span, new_mask);
+	rd = safec_rq_rd(task_rq(p));
+	if (!rd)
+		return false;
+
+	return !cpumask_intersects(rd->span, new_mask);
 }
 
 /* Assumes rq->lock is held */
 static void rq_online_dl(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (rq->dl.overloaded)
 		dl_set_overload(rq);
@@ -3416,11 +3780,13 @@ static void rq_online_dl(struct rq *rq)
 /* Assumes rq->lock is held */
 static void rq_offline_dl(struct rq *rq)
 {
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
 	if (rq->dl.overloaded)
 		dl_clear_overload(rq);
 
-	if (rq->rd)
-		cpudl_clear(&rq->rd->cpudl, rq->cpu, false);
+	if (rd)
+		cpudl_clear(&rd->cpudl, rq->cpu, false);
 }
 
 void __init init_sched_dl_class(void)
@@ -3428,8 +3794,22 @@ void __init init_sched_dl_class(void)
 	unsigned int i;
 
 	for_each_possible_cpu(i)
-		zalloc_cpumask_var_node(&per_cpu(local_cpu_mask_dl, i),
-					GFP_KERNEL, cpu_to_node(i));
+		safec_alloc_local_cpu_mask_dl(i);
+}
+
+__unsafe static inline const struct cpumask *_Static
+safec_housekeeping_cpumask(enum hk_type type)
+{
+	return housekeeping_cpumask(type);
+}
+
+static inline bool
+safec_cpumask_intersects_task(const struct task_struct *p,
+			      const struct cpumask *srcp)
+{
+	__unsafe {
+		return cpumask_intersects(p->cpus_ptr, srcp);
+	}
 }
 
 /*
@@ -3441,9 +3821,9 @@ static void dl_get_task_effective_cpus(struct task_struct *p, struct cpumask *cp
 {
 	const struct cpumask *hk_msk;
 
-	hk_msk = housekeeping_cpumask(HK_TYPE_DOMAIN);
+	hk_msk = safec_housekeeping_cpumask(HK_TYPE_DOMAIN);
 	if (housekeeping_enabled(HK_TYPE_DOMAIN)) {
-		if (!cpumask_intersects(p->cpus_ptr, hk_msk)) {
+		if (!safec_cpumask_intersects_task(p, hk_msk)) {
 			/*
 			 * CPUs isolated by isolcpu="domain" always belong to
 			 * def_root_domain.
@@ -3466,6 +3846,7 @@ void dl_add_task_root_domain(struct task_struct *p)
 {
 	struct rq_flags rf;
 	struct rq *rq;
+	struct root_domain *__safec_nullable rd;
 	struct dl_bw *dl_b;
 	unsigned int cpu;
 	struct cpumask *msk;
@@ -3476,16 +3857,21 @@ void dl_add_task_root_domain(struct task_struct *p)
 		return;
 	}
 
-	msk = this_cpu_cpumask_var_ptr(local_cpu_mask_dl);
+	msk = safec_this_local_cpu_mask_dl();
+	if (unlikely(!msk)) {
+		raw_spin_unlock_irqrestore(&p->pi_lock, rf.flags);
+		return;
+	}
 	dl_get_task_effective_cpus(p, msk);
 	cpu = cpumask_first_and(cpu_active_mask, msk);
-	BUG_ON(cpu >= nr_cpu_ids);
-	rq = cpu_rq(cpu);
-	if (rq->rd) {
-		dl_b = &rq->rd->dl_bw;
+	safec_sched_bug_on(cpu >= nr_cpu_ids);
+	rq = safec_cpu_rq(cpu);
+	rd = safec_rq_rd(rq);
+	if (rd) {
+		dl_b = &rd->dl_bw;
 
 		raw_spin_lock(&dl_b->lock);
-		__dl_add(dl_b, p->dl.dl_bw, cpumask_weight(rq->rd->span));
+		__dl_add(dl_b, p->dl.dl_bw, cpumask_weight(rd->span));
 		raw_spin_unlock(&dl_b->lock);
 	}
 	raw_spin_unlock_irqrestore(&p->pi_lock, rf.flags);
@@ -3523,11 +3909,22 @@ static u64 dl_server_read_bw(int cpu)
 	return dl_bw;
 }
 
+static inline void safec_rq_reset_dl_extra_bw(struct rq *rq)
+{
+	rq->dl.extra_bw = rq->dl.max_bw;
+}
+
+static inline void safec_dl_bw_set(struct dl_bw *dl_b, u64 new_bw)
+{
+	dl_b->bw = new_bw;
+}
+
 void dl_clear_root_domain(struct root_domain *rd)
 {
+	unsigned long flags;
 	int i;
 
-	guard(raw_spinlock_irqsave)(&rd->dl_bw.lock);
+	raw_spin_lock_irqsave(&rd->dl_bw.lock, flags);
 
 	/*
 	 * Reset total_bw to zero and extra_bw to max_bw so that next
@@ -3535,7 +3932,7 @@ void dl_clear_root_domain(struct root_domain *rd)
 	 */
 	rd->dl_bw.total_bw = 0;
 	for_each_cpu(i, rd->span)
-		cpu_rq(i)->dl.extra_bw = cpu_rq(i)->dl.max_bw;
+		safec_rq_reset_dl_extra_bw(cpu_rq(i));
 
 	/*
 	 * dl_servers are not tasks. Since dl_add_task_root_domain ignores
@@ -3543,11 +3940,15 @@ void dl_clear_root_domain(struct root_domain *rd)
 	 */
 	for_each_cpu(i, rd->span)
 		dl_server_add_bw(rd, i);
+	raw_spin_unlock_irqrestore(&rd->dl_bw.lock, flags);
 }
 
 void dl_clear_root_domain_cpu(int cpu)
 {
-	dl_clear_root_domain(cpu_rq(cpu)->rd);
+	struct root_domain *__safec_nullable rd = safec_rq_rd(safec_cpu_rq(cpu));
+
+	if (rd)
+		dl_clear_root_domain(rd);
 }
 
 static void switched_from_dl(struct rq *rq, struct task_struct *p)
@@ -3621,10 +4022,10 @@ static void switched_to_dl(struct rq *rq, struct task_struct *p)
 		return;
 	}
 
-	if (rq->donor != p) {
+	if (safec_rq_donor(rq) != p) {
 		if (p->nr_cpus_allowed > 1 && rq->dl.overloaded)
 			deadline_queue_push_tasks(rq);
-		if (dl_task(rq->donor))
+		if (dl_task(safec_rq_donor(rq)))
 			wakeup_preempt_dl(rq, p, 0);
 		else
 			resched_curr(rq);
@@ -3674,8 +4075,8 @@ static void prio_changed_dl(struct rq *rq, struct task_struct *p, u64 old_deadli
 		 *
 		 * Otherwise, if p was given an earlier deadline, reschedule.
 		 */
-		if (!dl_task(rq->curr) ||
-		    dl_time_before(p->dl.deadline, rq->curr->dl.deadline))
+		if (!dl_task(safec_rq_curr(rq)) ||
+		    dl_time_before(p->dl.deadline, safec_rq_curr(rq)->dl.deadline))
 			resched_curr(rq);
 	}
 }
@@ -3804,7 +4205,7 @@ void sched_dl_do_global(void)
 		dl_b = dl_bw_of(cpu);
 
 		raw_spin_lock_irqsave(&dl_b->lock, flags);
-		dl_b->bw = new_bw;
+		safec_dl_bw_set(dl_b, new_bw);
 		raw_spin_unlock_irqrestore(&dl_b->lock, flags);
 
 		rcu_read_unlock_sched();
@@ -3905,7 +4306,7 @@ void __getparam_dl(struct task_struct *p, struct sched_attr *attr, unsigned int 
 
 	attr->sched_priority = p->rt_priority;
 	if (flags & SCHED_GETATTR_FLAG_DL_DYNAMIC) {
-		guard(raw_spinlock_irq)(&rq->__lock);
+		raw_spin_lock_irq(&rq->__lock);
 		update_rq_clock(rq);
 		if (task_current(rq, p))
 			update_curr_dl(rq);
@@ -3913,6 +4314,7 @@ void __getparam_dl(struct task_struct *p, struct sched_attr *attr, unsigned int 
 		attr->sched_runtime = dl_se->runtime;
 		adj_deadline = dl_se->deadline - rq_clock(rq) + ktime_get_ns();
 		attr->sched_deadline = adj_deadline;
+		raw_spin_unlock_irq(&rq->__lock);
 	} else {
 		attr->sched_runtime = dl_se->dl_runtime;
 		attr->sched_deadline = dl_se->dl_deadline;
@@ -3968,8 +4370,8 @@ bool __checkparam_dl(const struct sched_attr *attr)
 	    attr->sched_deadline < attr->sched_runtime)
 		return false;
 
-	max = (u64)READ_ONCE(sysctl_sched_dl_period_max) * NSEC_PER_USEC;
-	min = (u64)READ_ONCE(sysctl_sched_dl_period_min) * NSEC_PER_USEC;
+	max = (u64)sysctl_sched_dl_period_max * NSEC_PER_USEC;
+	min = (u64)sysctl_sched_dl_period_min * NSEC_PER_USEC;
 
 	if (period < min || period > max)
 		return false;

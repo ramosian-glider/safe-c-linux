@@ -36,7 +36,7 @@ static inline bool ppp_proto_is_valid(u16 proto)
  *
  * Return: Whether the PPP protocol field is compressed.
  */
-static inline bool ppp_skb_is_compressed_proto(const struct sk_buff *skb)
+__unsafe static inline bool ppp_skb_is_compressed_proto(const struct sk_buff *skb)
 {
 	return unlikely(skb->data[0] & 0x01);
 }

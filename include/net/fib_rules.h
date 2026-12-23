@@ -31,8 +31,8 @@ struct fib_rule {
 	u8			ip_proto;
 	u32			target;
 	__be64			tun_id;
-	struct fib_rule __rcu	*ctarget;
-	struct net		*fr_net;
+	struct fib_rule __rcu	*_Unchecked __safec_nullable ctarget;
+	struct net		*_Unchecked fr_net;
 
 	refcount_t		refcnt;
 	u32			pref;
@@ -51,61 +51,21 @@ struct fib_rule {
 };
 
 struct fib_lookup_arg {
-	void			*lookup_ptr;
-	const void		*lookup_data;
-	void			*result;
-	struct fib_rule		*rule;
+	void			*_Unchecked lookup_ptr;
+	const void		*_Unchecked lookup_data;
+	void			*_Unchecked result;
+	struct fib_rule		*_Unchecked rule;
 	u32			table;
 	int			flags;
 #define FIB_LOOKUP_NOREF		1
 #define FIB_LOOKUP_IGNORE_LINKSTATE	2
 };
 
-struct fib_rules_ops {
-	int			family;
-	struct list_head	list;
-	int			rule_size;
-	int			addr_size;
-	int			unresolved_rules;
-	int			nr_goto_rules;
-	unsigned int		fib_rules_seq;
-
-	int			(*action)(struct fib_rule *,
-					  struct flowi *, int,
-					  struct fib_lookup_arg *);
-	bool			(*suppress)(struct fib_rule *, int,
-					    struct fib_lookup_arg *);
-	int			(*match)(struct fib_rule *,
-					 struct flowi *, int);
-	int			(*configure)(struct fib_rule *,
-					     struct sk_buff *,
-					     struct fib_rule_hdr *,
-					     struct nlattr **,
-					     struct netlink_ext_ack *);
-	void			(*delete)(struct fib_rule *);
-	int			(*compare)(struct fib_rule *,
-					   struct fib_rule_hdr *,
-					   struct nlattr **);
-	int			(*fill)(struct fib_rule *, struct sk_buff *,
-					struct fib_rule_hdr *);
-	size_t			(*nlmsg_payload)(struct fib_rule *);
-
-	/* Called after modifications to the rules set, must flush
-	 * the route cache if one exists. */
-	void			(*flush_cache)(struct fib_rules_ops *ops);
-	bool			(*need_rtnl)(struct net *net);
-
-	int			nlgroup;
-	struct list_head	rules_list;
-	struct module		*owner;
-	struct net		*fro_net;
-	struct mutex		lock;
-	struct rcu_head		rcu;
-};
+struct fib_rules_ops;
 
 struct fib_rule_notifier_info {
 	struct fib_notifier_info info; /* must be first */
-	struct fib_rule *rule;
+	struct fib_rule *_Unchecked rule;
 };
 
 static inline void fib_rule_get(struct fib_rule *rule)
@@ -118,11 +78,10 @@ static inline bool fib_rule_get_safe(struct fib_rule *rule)
 	return refcount_inc_not_zero(&rule->refcnt);
 }
 
-static inline void fib_rule_put(struct fib_rule *rule)
+__unsafe static inline void fib_rule_put(struct fib_rule *rule)
 {
-	if (refcount_dec_and_test(&rule->refcnt)) {
-		__unsafe { kfree_rcu(rule, rcu); }
-	}
+	if (refcount_dec_and_test(&rule->refcnt))
+		kfree_rcu(rule, rcu);
 }
 
 #ifdef CONFIG_NET_L3_MASTER_DEV
@@ -139,30 +98,7 @@ static inline u32 fib_rule_get_table(struct fib_rule *rule,
 }
 #endif
 
-#ifdef __SAFE_C__
-static inline struct nlattr **__counted_by(FRA_TABLE + 1)
-__safec_frh_tb(struct nlattr **nla)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(
-			struct nlattr **, nla,
-			(size_t)(FRA_TABLE + 1) * sizeof(*nla));
-	}
-}
-#endif
-
-static inline u32 frh_get_table(struct fib_rule_hdr *frh, struct nlattr **nla)
-{
-#ifdef __SAFE_C__
-	struct nlattr **__counted_by(FRA_TABLE + 1) tb = __safec_frh_tb(nla);
-	if (tb[FRA_TABLE])
-		return nla_get_u32(tb[FRA_TABLE]);
-#else
-	if (nla[FRA_TABLE])
-		return nla_get_u32(nla[FRA_TABLE]);
-#endif
-	return frh->table;
-}
+/* frh_get_table moved below under safe_c legacy mode. */
 
 static inline bool fib_rule_port_range_set(const struct fib_rule_port_range *range)
 {
@@ -248,4 +184,76 @@ INDIRECT_CALLABLE_DECLARE(bool fib6_rule_suppress(struct fib_rule *rule,
 INDIRECT_CALLABLE_DECLARE(bool fib4_rule_suppress(struct fib_rule *rule,
 						int flags,
 						struct fib_lookup_arg *arg));
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct fib_rules_ops {
+	int			family;
+	struct list_head	list;
+	int			rule_size;
+	int			addr_size;
+	int			unresolved_rules;
+	int			nr_goto_rules;
+	unsigned int		fib_rules_seq;
+
+	int			(*action)(struct fib_rule *,
+					  struct flowi *, int,
+					  struct fib_lookup_arg *);
+	bool			(*suppress)(struct fib_rule *, int,
+					    struct fib_lookup_arg *);
+	int			(*match)(struct fib_rule *,
+					 struct flowi *, int);
+	int			(*configure)(struct fib_rule *,
+					     struct sk_buff *,
+					     struct fib_rule_hdr *,
+					     struct nlattr **,
+					     struct netlink_ext_ack *);
+	void			(*delete)(struct fib_rule *);
+	int			(*compare)(struct fib_rule *,
+					   struct fib_rule_hdr *,
+					   struct nlattr **);
+	int			(*fill)(struct fib_rule *, struct sk_buff *,
+					struct fib_rule_hdr *);
+	size_t			(*nlmsg_payload)(struct fib_rule *);
+
+	/* Called after modifications to the rules set, must flush
+	 * the route cache if one exists. */
+	void			(*flush_cache)(struct fib_rules_ops *ops);
+	bool			(*need_rtnl)(struct net *net);
+
+	int			nlgroup;
+	struct list_head	rules_list;
+	struct module		*_Unchecked owner;
+	struct net		*_Unchecked fro_net;
+	struct mutex		lock;
+	struct rcu_head		rcu;
+};
+
+#ifdef __SAFE_C__
+static inline struct nlattr **__counted_by(FRA_TABLE + 1)
+__safec_frh_tb(struct nlattr **nla)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			struct nlattr **, nla,
+			(size_t)(FRA_TABLE + 1) * sizeof(*nla));
+	}
+}
+#endif
+
+static inline u32 frh_get_table(struct fib_rule_hdr *frh, struct nlattr **nla)
+{
+#ifdef __SAFE_C__
+	struct nlattr **__counted_by(FRA_TABLE + 1) tb = __safec_frh_tb(nla);
+	if (tb[FRA_TABLE])
+		return nla_get_u32(tb[FRA_TABLE]);
+#else
+	if (nla[FRA_TABLE])
+		return nla_get_u32(nla[FRA_TABLE]);
+#endif
+	return frh->table;
+}
+
 #endif

@@ -335,33 +335,10 @@ open_assert_not_opened(const struct file *file)
 	BUG_ON(file->f_mode & FMODE_OPENED);
 }
 
-__unsafe static __always_inline bool
-open_is_err_dentry(const struct dentry *dentry)
-{
-	return IS_ERR(dentry);
-}
-
-__unsafe static __always_inline long
-open_ptr_err_dentry(const struct dentry *dentry)
-{
-	return PTR_ERR(dentry);
-}
-
 __unsafe static __always_inline void
 open_assert_path_mnt(const struct path *path)
 {
 	BUG_ON(!path->mnt);
-}
-
-__unsafe static __always_inline bool
-open_is_err_file(const struct file *f)
-{
-	return IS_ERR(f);
-}
-
-__unsafe static __always_inline long open_ptr_err_file(const struct file *f)
-{
-	return PTR_ERR(f);
 }
 
 __unsafe static __always_inline struct file *
@@ -463,11 +440,7 @@ open_i_size_read(const struct inode *inode)
 #define open_fops_get_inode(f, inode) (((f)->f_op = fops_get((inode)->i_fop)) != NULL)
 #define open_set_empty_fops(f, empty_fops) ((f)->f_op = (empty_fops))
 #define open_assert_not_opened(file) BUG_ON((file)->f_mode & FMODE_OPENED)
-#define open_is_err_dentry(d) IS_ERR(d)
-#define open_ptr_err_dentry(d) PTR_ERR(d)
 #define open_assert_path_mnt(p) BUG_ON(!(p)->mnt)
-#define open_is_err_file(f) IS_ERR(f)
-#define open_ptr_err_file(f) PTR_ERR(f)
 #define open_err_file_name(ctx, err) ERR_PTR(err)
 #define open_i_size_read(inode) i_size_read(inode)
 #endif
@@ -1738,8 +1711,8 @@ EXPORT_SYMBOL(finish_open);
  */
 int finish_no_open(struct file *file, struct dentry *dentry)
 {
-	if (open_is_err_dentry(dentry))
-		return open_ptr_err_dentry(dentry);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
 	open_set_file_dentry(file, dentry);
 	return 0;
 }
@@ -1807,7 +1780,7 @@ struct file *dentry_open(const struct path *path, int flags,
 #else
 	f = alloc_empty_file(flags, cred);
 #endif
-	if (!open_is_err_file(f)) {
+	if (!IS_ERR(f)) {
 		error = vfs_open(path, f);
 		if (error) {
 			fput(f);
@@ -1827,7 +1800,7 @@ struct file *dentry_open_nonotify(const struct path *path, int flags,
 #else
 	struct file *__single f = alloc_empty_file(flags, cred);
 #endif
-	if (!open_is_err_file(f)) {
+	if (!IS_ERR(f)) {
 		int error;
 
 #ifndef __SAFE_C__
@@ -1866,7 +1839,7 @@ struct file *kernel_file_open(const struct path *path, int flags,
 #else
 	f = alloc_empty_file_noaccount(flags, cred);
 #endif
-	if (open_is_err_file(f))
+	if (IS_ERR(f))
 		return f;
 
 	error = vfs_open(path, f);

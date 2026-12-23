@@ -61,7 +61,7 @@ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_E7520_MCH,
 #if defined(CONFIG_HPET_TIMER)
 unsigned long force_hpet_address;
 
-static enum {
+__unsafe static enum {
 	NONE_FORCE_HPET_RESUME,
 	OLD_ICH_FORCE_HPET_RESUME,
 	ICH_FORCE_HPET_RESUME,
@@ -70,45 +70,76 @@ static enum {
 	ATI_FORCE_HPET_RESUME,
 } force_hpet_resume_type;
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	void __iomem *_Unchecked __safec_nullable ptr;
+} __safec_rcba_base_box;
+#define rcba_base (__safec_rcba_base_box.ptr)
+#else
 static void __iomem *__safec_nullable rcba_base;
+#endif
+
+__unsafe static __always_inline void __noreturn quirks_bug(void)
+{
+	BUG();
+}
+
+__unsafe static __always_inline void quirks_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline u32 quirks_rcba_readl(u32 offset)
+{
+	void __iomem *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
+
+	return readl(base + offset);
+}
+
+__unsafe static __always_inline void quirks_rcba_writel(u32 val, u32 offset)
+{
+	void __iomem *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
+
+	writel(val, base + offset);
+}
+
+__unsafe static __always_inline bool quirks_ioremap_rcba(u32 rcba)
+{
+	rcba_base = ioremap(rcba, 0x4000);
+	return rcba_base != NULL;
+}
+
+static __always_inline void quirks_iounmap_rcba(void)
+{
+	__unsafe { iounmap(rcba_base); }
+}
 
 static void ich_force_hpet_resume(void)
 {
 	u32 val;
+	bool rcba_null;
 
 	if (!force_hpet_address)
 		return;
 
-	BUG_ON(rcba_base == NULL);
+	rcba_null = (rcba_base == NULL);
+	quirks_bug_on(rcba_null);
 
 	/* read the Function Disable register, dword mode only */
-#ifdef __SAFE_C__
-	__unsafe {
-		void __iomem *__bidi_indexable base =
-			__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
-
-		val = readl(base + 0x3404);
-		if (!(val & 0x80))
-			writel(val | 0x80, base + 0x3404);
-
-		val = readl(base + 0x3404);
-	}
-#else
-	val = readl(rcba_base + 0x3404);
-	if (!(val & 0x80)) {
-		/* HPET disabled in HPTC. Trying to enable */
-		writel(val | 0x80, rcba_base + 0x3404);
-	}
-
-	val = readl(rcba_base + 0x3404);
-#endif
+	val = quirks_rcba_readl(0x3404);
 	if (!(val & 0x80))
-		BUG();
+		quirks_rcba_writel(val | 0x80, 0x3404);
+
+	val = quirks_rcba_readl(0x3404);
+	if (!(val & 0x80))
+		quirks_bug();
 	else
 		printk(KERN_DEBUG "Force enabled HPET at resume\n");
 }
 
-static void ich_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void ich_force_enable_hpet(struct pci_dev *dev)
 {
 	u32 val;
 	u32 rcba;
@@ -126,37 +157,14 @@ static void ich_force_enable_hpet(struct pci_dev *dev)
 	}
 
 	/* use bits 31:14, 16 kB aligned */
-	rcba_base = ioremap(rcba, 0x4000);
-	if (rcba_base == NULL) {
+	if (!quirks_ioremap_rcba(rcba)) {
 		dev_printk(KERN_DEBUG, &dev->dev, "ioremap failed; "
 			"cannot force enable HPET\n");
 		return;
 	}
 
 	/* read the Function Disable register, dword mode only */
-#ifdef __SAFE_C__
-	__unsafe {
-		void __iomem *__bidi_indexable base =
-			__unsafe_forge_bidi_indexable(void __iomem *, rcba_base, 0x4000);
-
-		val = readl(base + 0x3404);
-		if (val & 0x80) {
-			/* HPET is enabled in HPTC. Just not reported by BIOS */
-			val = val & 0x3;
-			force_hpet_address = 0xFED00000 | (val << 12);
-			dev_printk(KERN_DEBUG, &dev->dev, "Force enabled HPET at "
-				"0x%lx\n", force_hpet_address);
-			iounmap(rcba_base);
-			return;
-		}
-
-		/* HPET disabled in HPTC. Trying to enable */
-		writel(val | 0x80, base + 0x3404);
-
-		val = readl(base + 0x3404);
-	}
-#else
-	val = readl(rcba_base + 0x3404);
+	val = quirks_rcba_readl(0x3404);
 
 	if (val & 0x80) {
 		/* HPET is enabled in HPTC. Just not reported by BIOS */
@@ -164,15 +172,14 @@ static void ich_force_enable_hpet(struct pci_dev *dev)
 		force_hpet_address = 0xFED00000 | (val << 12);
 		dev_printk(KERN_DEBUG, &dev->dev, "Force enabled HPET at "
 			"0x%lx\n", force_hpet_address);
-		iounmap(rcba_base);
+		quirks_iounmap_rcba();
 		return;
 	}
 
 	/* HPET disabled in HPTC. Trying to enable */
-	writel(val | 0x80, rcba_base + 0x3404);
+	quirks_rcba_writel(val | 0x80, 0x3404);
 
-	val = readl(rcba_base + 0x3404);
-#endif
+	val = quirks_rcba_readl(0x3404);
 	if (!(val & 0x80)) {
 		err = 1;
 	} else {
@@ -182,7 +189,7 @@ static void ich_force_enable_hpet(struct pci_dev *dev)
 
 	if (err) {
 		force_hpet_address = 0;
-		iounmap(rcba_base);
+		quirks_iounmap_rcba();
 		dev_printk(KERN_DEBUG, &dev->dev,
 			"Failed to force enable HPET\n");
 	} else {
@@ -213,7 +220,14 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_ICH9_7,
 DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, 0x3a16,	/* ICH10 */
 			 ich_force_enable_hpet);
 
+#ifdef __SAFE_C__
+__unsafe static struct {
+	struct pci_dev *_Unchecked __safec_nullable ptr;
+} __safec_cached_dev_box;
+#define cached_dev (__safec_cached_dev_box.ptr)
+#else
 static struct pci_dev *__safec_nullable cached_dev;
+#endif
 
 static void hpet_print_force_info(void)
 {
@@ -225,25 +239,30 @@ static void old_ich_force_hpet_resume(void)
 {
 	u32 val;
 	u32 gen_cntl;
+	struct pci_dev *__safec_nullable dev;
 
-	if (!force_hpet_address || !cached_dev)
+	if (!force_hpet_address)
 		return;
 
-	pci_read_config_dword(cached_dev, 0xD0, &gen_cntl);
+	__unsafe { dev = cached_dev; }
+	if (!dev)
+		return;
+
+	pci_read_config_dword(dev, 0xD0, &gen_cntl);
 	gen_cntl &= (~(0x7 << 15));
 	gen_cntl |= (0x4 << 15);
 
-	pci_write_config_dword(cached_dev, 0xD0, gen_cntl);
-	pci_read_config_dword(cached_dev, 0xD0, &gen_cntl);
+	pci_write_config_dword(dev, 0xD0, gen_cntl);
+	pci_read_config_dword(dev, 0xD0, &gen_cntl);
 	val = gen_cntl >> 15;
 	val &= 0x7;
 	if (val == 0x4)
 		printk(KERN_DEBUG "Force enabled HPET at resume\n");
 	else
-		BUG();
+		quirks_bug();
 }
 
-static void old_ich_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void old_ich_force_enable_hpet(struct pci_dev *dev)
 {
 	u32 val;
 	u32 gen_cntl;
@@ -321,21 +340,26 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_82801EB_12,
 static void vt8237_force_hpet_resume(void)
 {
 	u32 val;
+	struct pci_dev *__safec_nullable dev;
 
-	if (!force_hpet_address || !cached_dev)
+	if (!force_hpet_address)
+		return;
+
+	__unsafe { dev = cached_dev; }
+	if (!dev)
 		return;
 
 	val = 0xfed00000 | 0x80;
-	pci_write_config_dword(cached_dev, 0x68, val);
+	pci_write_config_dword(dev, 0x68, val);
 
-	pci_read_config_dword(cached_dev, 0x68, &val);
+	pci_read_config_dword(dev, 0x68, &val);
 	if (val & 0x80)
 		printk(KERN_DEBUG "Force enabled HPET at resume\n");
 	else
-		BUG();
+		quirks_bug();
 }
 
-static void vt8237_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void vt8237_force_enable_hpet(struct pci_dev *dev)
 {
 	u32 val;
 
@@ -388,14 +412,17 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_VIA, PCI_DEVICE_ID_VIA_CX700,
 
 static void ati_force_hpet_resume(void)
 {
-	if (!cached_dev)
+	struct pci_dev *__safec_nullable dev;
+
+	__unsafe { dev = cached_dev; }
+	if (!dev)
 		return;
 
-	pci_write_config_dword(cached_dev, 0x14, 0xfed00000);
+	pci_write_config_dword(dev, 0x14, 0xfed00000);
 	printk(KERN_DEBUG "Force enabled HPET at resume\n");
 }
 
-static u32 ati_ixp4x0_rev(struct pci_dev *dev)
+__unsafe static u32 ati_ixp4x0_rev(struct pci_dev *dev)
 {
 	int err = 0;
 	u32 d = 0;
@@ -416,7 +443,7 @@ static u32 ati_ixp4x0_rev(struct pci_dev *dev)
 	return d;
 }
 
-static void ati_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void ati_force_enable_hpet(struct pci_dev *dev)
 {
 	u32 d, val;
 	u8  b;
@@ -465,14 +492,17 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_ATI, PCI_DEVICE_ID_ATI_IXP400_SMBUS,
  */
 static void nvidia_force_hpet_resume(void)
 {
-	if (!cached_dev)
+	struct pci_dev *__safec_nullable dev;
+
+	__unsafe { dev = cached_dev; }
+	if (!dev)
 		return;
 
-	pci_write_config_dword(cached_dev, 0x44, 0xfed00001);
+	pci_write_config_dword(dev, 0x44, 0xfed00001);
 	printk(KERN_DEBUG "Force enabled HPET at resume\n");
 }
 
-static void nvidia_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void nvidia_force_enable_hpet(struct pci_dev *dev)
 {
 	u32 val;
 
@@ -546,7 +576,7 @@ void force_hpet_resume(void)
  * According to the datasheet e6xx systems have the HPET hardwired to
  * 0xfed00000
  */
-static void e6xx_force_enable_hpet(struct pci_dev *dev)
+__unsafe static void e6xx_force_enable_hpet(struct pci_dev *dev)
 {
 	if (hpet_address || force_hpet_address)
 		return;

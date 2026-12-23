@@ -24,7 +24,10 @@
 
 #include "base.h"
 
-static DEFINE_PER_CPU(struct device *__safec_nullable, cpu_sys_devices);
+struct safec_cpu_dev_box {
+	struct device *_Unchecked __safec_nullable ptr;
+};
+__unsafe static DEFINE_PER_CPU(struct safec_cpu_dev_box, cpu_sys_devices);
 
 static int cpu_subsys_match(struct device *dev, const struct device_driver *drv)
 {
@@ -99,7 +102,9 @@ void unregister_cpu(struct cpu *cpu)
 	unregister_cpu_under_node(logical_cpu, cpu_to_node(logical_cpu));
 
 	device_unregister(&cpu->dev);
-	per_cpu(cpu_sys_devices, logical_cpu) = NULL;
+	__unsafe {
+		per_cpu(cpu_sys_devices, logical_cpu).ptr = NULL;
+	}
 	return;
 }
 
@@ -140,8 +145,8 @@ static ssize_t cpu_release_store(struct device *dev,
 	return cnt;
 }
 
-static DEVICE_ATTR(probe, S_IWUSR, NULL, cpu_probe_store);
-static DEVICE_ATTR(release, S_IWUSR, NULL, cpu_release_store);
+__unsafe static DEVICE_ATTR(probe, S_IWUSR, NULL, cpu_probe_store);
+__unsafe static DEVICE_ATTR(release, S_IWUSR, NULL, cpu_release_store);
 #endif /* CONFIG_ARCH_CPU_PROBE_RELEASE */
 #endif /* CONFIG_HOTPLUG_CPU */
 
@@ -168,7 +173,7 @@ static ssize_t crash_notes_show(struct device *dev,
 
 	return sysfs_emit(buf, "%llx\n", addr);
 }
-static DEVICE_ATTR_ADMIN_RO(crash_notes);
+__unsafe static DEVICE_ATTR_ADMIN_RO(crash_notes);
 
 static ssize_t crash_notes_size_show(struct device *dev,
 				     struct device_attribute *attr,
@@ -176,27 +181,31 @@ static ssize_t crash_notes_size_show(struct device *dev,
 {
 	return sysfs_emit(buf, "%zu\n", sizeof(note_buf_t));
 }
-static DEVICE_ATTR_ADMIN_RO(crash_notes_size);
+__unsafe static DEVICE_ATTR_ADMIN_RO(crash_notes_size);
 
-static struct attribute *crash_note_cpu_attrs[] = {
-	&dev_attr_crash_notes.attr,
-	&dev_attr_crash_notes_size.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[3];
+} crash_note_cpu_attrs_box = {
+	.attrs = {
+		&dev_attr_crash_notes.attr,
+		&dev_attr_crash_notes_size.attr,
+		NULL
+	},
 };
 
 static const struct attribute_group crash_note_cpu_attr_group = {
-	.attrs = crash_note_cpu_attrs,
+	.attrs_const = crash_note_cpu_attrs_box.attrs,
 };
 #endif
 
-static const struct attribute_group *common_cpu_attr_groups[] = {
+static const struct attribute_group *const common_cpu_attr_groups[] = {
 #ifdef CONFIG_CRASH_DUMP
 	&crash_note_cpu_attr_group,
 #endif
 	NULL
 };
 
-static const struct attribute_group *hotplugable_cpu_attr_groups[] = {
+static const struct attribute_group *const hotplugable_cpu_attr_groups[] = {
 #ifdef CONFIG_CRASH_DUMP
 	&crash_note_cpu_attr_group,
 #endif
@@ -209,12 +218,12 @@ static const struct attribute_group *hotplugable_cpu_attr_groups[] = {
 
 struct cpu_attr {
 	struct device_attribute attr;
-	const struct cpumask *const map;
+	const struct cpumask *_Unchecked const map;
 };
 
-static ssize_t show_cpus_attr(struct device *dev,
-			      struct device_attribute *attr,
-			      char *buf)
+__unsafe static ssize_t show_cpus_attr(struct device *dev,
+				       struct device_attribute *attr,
+				       char *buf)
 {
 	struct cpu_attr *ca = container_of(attr, struct cpu_attr, attr);
 
@@ -225,27 +234,33 @@ static ssize_t show_cpus_attr(struct device *dev,
 	{ __ATTR(name, 0444, show_cpus_attr, NULL), map }
 
 /* Keep in sync with cpu_subsys_attrs */
-static struct cpu_attr cpu_attrs[] = {
-	_CPU_ATTR(online, &__cpu_online_mask),
-	_CPU_ATTR(possible, &__cpu_possible_mask),
-	_CPU_ATTR(present, &__cpu_present_mask),
+__unsafe static struct {
+	struct cpu_attr attrs[3];
+} cpu_attrs_box = {
+	.attrs = {
+		_CPU_ATTR(online, &__cpu_online_mask),
+		_CPU_ATTR(possible, &__cpu_possible_mask),
+		_CPU_ATTR(present, &__cpu_present_mask),
+	},
 };
 
 /*
  * Print values for NR_CPUS and offlined cpus
  */
-static ssize_t print_cpus_kernel_max(struct device *dev,
-				     struct device_attribute *attr, char *buf)
+__unsafe static ssize_t print_cpus_kernel_max(struct device *dev,
+					      struct device_attribute *attr,
+					      char *buf)
 {
 	return sysfs_emit(buf, "%d\n", NR_CPUS - 1);
 }
-static DEVICE_ATTR(kernel_max, 0444, print_cpus_kernel_max, NULL);
+__unsafe static DEVICE_ATTR(kernel_max, 0444, print_cpus_kernel_max, NULL);
 
 /* arch-optional setting to enable display of offline cpus >= nr_cpu_ids */
-unsigned int total_cpus;
+__unsafe unsigned int total_cpus;
 
-static ssize_t print_cpus_offline(struct device *dev,
-				  struct device_attribute *attr, char *buf)
+__unsafe static ssize_t print_cpus_offline(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
 {
 	int len = 0;
 	cpumask_var_t offline;
@@ -272,17 +287,19 @@ static ssize_t print_cpus_offline(struct device *dev,
 
 	return len;
 }
-static DEVICE_ATTR(offline, 0444, print_cpus_offline, NULL);
+__unsafe static DEVICE_ATTR(offline, 0444, print_cpus_offline, NULL);
 
-static ssize_t print_cpus_enabled(struct device *dev,
-				  struct device_attribute *attr, char *buf)
+__unsafe static ssize_t print_cpus_enabled(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
 {
 	return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(cpu_enabled_mask));
 }
-static DEVICE_ATTR(enabled, 0444, print_cpus_enabled, NULL);
+__unsafe static DEVICE_ATTR(enabled, 0444, print_cpus_enabled, NULL);
 
-static ssize_t print_cpus_isolated(struct device *dev,
-				  struct device_attribute *attr, char *buf)
+__unsafe static ssize_t print_cpus_isolated(struct device *dev,
+					    struct device_attribute *attr,
+					    char *buf)
 {
 	int len;
 	cpumask_var_t isolated;
@@ -298,10 +315,11 @@ static ssize_t print_cpus_isolated(struct device *dev,
 
 	return len;
 }
-static DEVICE_ATTR(isolated, 0444, print_cpus_isolated, NULL);
+__unsafe static DEVICE_ATTR(isolated, 0444, print_cpus_isolated, NULL);
 
-static ssize_t housekeeping_show(struct device *dev,
-			     struct device_attribute *attr, char *buf)
+__unsafe static ssize_t housekeeping_show(struct device *dev,
+					  struct device_attribute *attr,
+					  char *buf)
 {
 	const struct cpumask *hk_mask;
 
@@ -311,29 +329,29 @@ static ssize_t housekeeping_show(struct device *dev,
 		return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(hk_mask));
 	return sysfs_emit(buf, "\n");
 }
-static DEVICE_ATTR_RO(housekeeping);
+__unsafe static DEVICE_ATTR_RO(housekeeping);
 
 #ifdef CONFIG_NO_HZ_FULL
-static ssize_t nohz_full_show(struct device *dev,
-				    struct device_attribute *attr,
-				    char *buf)
+__unsafe static ssize_t nohz_full_show(struct device *dev,
+				       struct device_attribute *attr,
+				       char *buf)
 {
 	if (cpumask_available(tick_nohz_full_mask))
 		return sysfs_emit(buf, "%*pbl\n",
 				  cpumask_pr_args(tick_nohz_full_mask));
 	return sysfs_emit(buf, "\n");
 }
-static DEVICE_ATTR_RO(nohz_full);
+__unsafe static DEVICE_ATTR_RO(nohz_full);
 #endif
 
 #ifdef CONFIG_CRASH_HOTPLUG
-static ssize_t crash_hotplug_show(struct device *dev,
-				     struct device_attribute *attr,
-				     char *buf)
+__unsafe static ssize_t crash_hotplug_show(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
 {
 	return sysfs_emit(buf, "%d\n", crash_check_hotplug_support());
 }
-static DEVICE_ATTR_RO(crash_hotplug);
+__unsafe static DEVICE_ATTR_RO(crash_hotplug);
 #endif
 
 static void cpu_device_release(struct device *dev)
@@ -356,7 +374,7 @@ static void cpu_device_release(struct device *dev)
 }
 
 #ifdef CONFIG_GENERIC_CPU_AUTOPROBE
-static ssize_t __print_cpu_modalias(char *buf)
+__unsafe static ssize_t __print_cpu_modalias(char *buf)
 {
 	int len = 0;
 	u32 i;
@@ -384,7 +402,7 @@ static ssize_t print_cpu_modalias(struct device *dev,
 	return __print_cpu_modalias(buf);
 }
 
-static int cpu_uevent(const struct device *dev, struct kobj_uevent_env *env)
+__unsafe static int cpu_uevent(const struct device *dev, struct kobj_uevent_env *env)
 {
 	char *buf = kzalloc(PAGE_SIZE, GFP_KERNEL);
 	if (buf) {
@@ -397,12 +415,13 @@ static int cpu_uevent(const struct device *dev, struct kobj_uevent_env *env)
 #endif
 
 #ifdef CONFIG_PREFERRED_CPU
-static ssize_t preferred_show(struct device *dev,
-			      struct device_attribute *attr, char *buf)
+__unsafe static ssize_t preferred_show(struct device *dev,
+				       struct device_attribute *attr,
+				       char *buf)
 {
 	return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(cpu_preferred_mask));
 }
-static DEVICE_ATTR_RO(preferred);
+__unsafe static DEVICE_ATTR_RO(preferred);
 #endif
 
 const struct bus_type cpu_subsys = {
@@ -427,7 +446,7 @@ EXPORT_SYMBOL_GPL(cpu_subsys);
  *
  * Initialize and register the CPU device.
  */
-int register_cpu(struct cpu *cpu, int num)
+__unsafe int register_cpu(struct cpu *cpu, int num)
 {
 	int error;
 
@@ -443,16 +462,16 @@ int register_cpu(struct cpu *cpu, int num)
 		if (np)
 			cpu->dev.of_node = np;
 	}
-	cpu->dev.groups = common_cpu_attr_groups;
+	cpu->dev.groups = (const struct attribute_group **)common_cpu_attr_groups;
 	if (cpu->hotpluggable)
-		cpu->dev.groups = hotplugable_cpu_attr_groups;
+		cpu->dev.groups = (const struct attribute_group **)hotplugable_cpu_attr_groups;
 	error = device_register(&cpu->dev);
 	if (error) {
 		put_device(&cpu->dev);
 		return error;
 	}
 
-	per_cpu(cpu_sys_devices, num) = &cpu->dev;
+	per_cpu(cpu_sys_devices, num).ptr = &cpu->dev;
 	register_cpu_under_node(num, cpu_to_node(num));
 	dev_pm_qos_expose_latency_limit(&cpu->dev,
 					PM_QOS_RESUME_LATENCY_NO_CONSTRAINT);
@@ -461,29 +480,24 @@ int register_cpu(struct cpu *cpu, int num)
 	return 0;
 }
 
-struct device *__safec_nullable get_cpu_device(unsigned int cpu)
+__unsafe struct device *__safec_nullable get_cpu_device(unsigned int cpu)
 {
-	if (cpu < nr_cpu_ids && cpu_possible(cpu)) {
-		__unsafe {
-			return __unsafe_forge_single(struct device *__safec_nullable,
-						     per_cpu(cpu_sys_devices, cpu));
-		}
-	} else {
-		return NULL;
-	}
+	if (cpu < nr_cpu_ids && cpu_possible(cpu))
+		return per_cpu(cpu_sys_devices, cpu).ptr;
+	return NULL;
 }
 EXPORT_SYMBOL_GPL(get_cpu_device);
 
-static void device_create_release(struct device *dev)
+__unsafe static void device_create_release(struct device *dev)
 {
 	kfree(dev);
 }
 
-__printf(4, 0)
+__unsafe __printf(4, 0)
 static struct device *
 __cpu_device_create(struct device *__safec_nullable parent,
 		    void *__safec_nullable drvdata,
-		    const struct attribute_group *__safec_nullable *__safec_nullable groups,
+		    const struct attribute_group *_Unchecked __safec_nullable *__safec_nullable groups,
 		    const char *fmt, va_list args)
 {
 	struct device *dev = NULL;
@@ -494,17 +508,9 @@ __cpu_device_create(struct device *__safec_nullable parent,
 		goto error;
 
 	device_initialize(dev);
-#ifdef __SAFE_C__
-	__unsafe {
-		dev->parent = (struct device *)parent;
-		dev->groups = (const struct attribute_group **)groups;
-		dev_set_drvdata(dev, (void *)drvdata);
-	}
-#else
 	dev->parent = parent;
-	dev->groups = groups;
+	dev->groups = (const struct attribute_group **)groups;
 	dev_set_drvdata(dev, drvdata);
-#endif
 	dev->release = device_create_release;
 	device_set_pm_not_required(dev);
 
@@ -520,14 +526,12 @@ __cpu_device_create(struct device *__safec_nullable parent,
 
 error:
 	put_device(dev);
-	__unsafe {
-		return __unsafe_forge_single(struct device *, ERR_PTR(retval));
-	}
+	return __unsafe_forge_single(struct device *, ERR_PTR(retval));
 }
 
-struct device *cpu_device_create(struct device *__safec_nullable parent,
+__unsafe struct device *cpu_device_create(struct device *__safec_nullable parent,
 				 void *__safec_nullable drvdata,
-				 const struct attribute_group *__safec_nullable *__safec_nullable groups,
+				 const struct attribute_group *_Unchecked __safec_nullable *__safec_nullable groups,
 				 const char *fmt, ...)
 {
 	va_list vargs;
@@ -541,51 +545,70 @@ struct device *cpu_device_create(struct device *__safec_nullable parent,
 EXPORT_SYMBOL_GPL(cpu_device_create);
 
 #ifdef CONFIG_GENERIC_CPU_AUTOPROBE
-static DEVICE_ATTR(modalias, 0444, print_cpu_modalias, NULL);
+__unsafe static DEVICE_ATTR(modalias, 0444, print_cpu_modalias, NULL);
 #endif
 
-static struct attribute *cpu_root_attrs[] = {
+static const struct {
+	const struct attribute *_Unchecked attrs[16];
+} cpu_root_attrs_box = {
+	.attrs = {
 #ifdef CONFIG_ARCH_CPU_PROBE_RELEASE
-	&dev_attr_probe.attr,
-	&dev_attr_release.attr,
+		&dev_attr_probe.attr,
+		&dev_attr_release.attr,
 #endif
-	&cpu_attrs[0].attr.attr,
-	&cpu_attrs[1].attr.attr,
-	&cpu_attrs[2].attr.attr,
-	&dev_attr_kernel_max.attr,
-	&dev_attr_offline.attr,
-	&dev_attr_enabled.attr,
-	&dev_attr_isolated.attr,
-	&dev_attr_housekeeping.attr,
+		&cpu_attrs_box.attrs[0].attr.attr,
+		&cpu_attrs_box.attrs[1].attr.attr,
+		&cpu_attrs_box.attrs[2].attr.attr,
+		&dev_attr_kernel_max.attr,
+		&dev_attr_offline.attr,
+		&dev_attr_enabled.attr,
+		&dev_attr_isolated.attr,
+		&dev_attr_housekeeping.attr,
 #ifdef CONFIG_NO_HZ_FULL
-	&dev_attr_nohz_full.attr,
+		&dev_attr_nohz_full.attr,
 #endif
 #ifdef CONFIG_CRASH_HOTPLUG
-	&dev_attr_crash_hotplug.attr,
+		&dev_attr_crash_hotplug.attr,
 #endif
 #ifdef CONFIG_GENERIC_CPU_AUTOPROBE
-	&dev_attr_modalias.attr,
+		&dev_attr_modalias.attr,
 #endif
 #ifdef CONFIG_PREFERRED_CPU
-	&dev_attr_preferred.attr,
+		&dev_attr_preferred.attr,
 #endif
-	NULL
+		NULL
+	},
 };
 
 static const struct attribute_group cpu_root_attr_group = {
-	.attrs = cpu_root_attrs,
+	.attrs_const = cpu_root_attrs_box.attrs,
 };
 
-static const struct attribute_group *cpu_root_attr_groups[] = {
-	&cpu_root_attr_group,
-	NULL,
+static const struct {
+	const struct attribute_group *_Unchecked groups[2];
+} cpu_root_attr_groups_box = {
+	.groups = {
+		&cpu_root_attr_group,
+		NULL,
+	},
 };
+
+__unsafe static __always_inline int cpu_subsys_system_register(void)
+{
+	return subsys_system_register(&cpu_subsys,
+				      (const struct attribute_group **)cpu_root_attr_groups_box.groups);
+}
+
+__unsafe static __always_inline bool cpu_dev_is_hotpluggable(unsigned int cpu)
+{
+	struct device *__safec_nullable dev = get_cpu_device(cpu);
+
+	return dev && container_of(dev, struct cpu, dev)->hotpluggable;
+}
 
 bool cpu_is_hotpluggable(unsigned int cpu)
 {
-	struct device *dev = get_cpu_device(cpu);
-	return dev && container_of(dev, struct cpu, dev)->hotpluggable
-		&& tick_nohz_cpu_hotpluggable(cpu);
+	return cpu_dev_is_hotpluggable(cpu) && tick_nohz_cpu_hotpluggable(cpu);
 }
 EXPORT_SYMBOL_GPL(cpu_is_hotpluggable);
 
@@ -606,7 +629,7 @@ arch_cpu_is_hotpluggable(int cpu)
 #endif
 
 #if !defined(__SAFE_C__) || (!defined(CONFIG_ARM64) && !defined(CONFIG_S390))
-int
+__unsafe int
 #ifndef __SAFE_C__
 __weak
 #endif
@@ -620,7 +643,7 @@ arch_register_cpu(int cpu)
 }
 
 #ifdef CONFIG_HOTPLUG_CPU
-void
+__unsafe void
 #ifndef __SAFE_C__
 __weak
 #endif
@@ -648,7 +671,7 @@ static void __init cpu_dev_register_generic(void)
 
 #ifdef CONFIG_GENERIC_CPU_VULNERABILITIES
 static ssize_t cpu_show_not_affected(struct device *dev,
-			      struct device_attribute *attr, char *buf)
+				     struct device_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "Not affected\n");
 }
@@ -687,52 +710,56 @@ CPU_SHOW_VULN_FALLBACK(tsa);
 CPU_SHOW_VULN_FALLBACK(vmscape);
 #endif
 
-static DEVICE_ATTR(meltdown, 0444, cpu_show_meltdown, NULL);
-static DEVICE_ATTR(spectre_v1, 0444, cpu_show_spectre_v1, NULL);
-static DEVICE_ATTR(spectre_v2, 0444, cpu_show_spectre_v2, NULL);
-static DEVICE_ATTR(spec_store_bypass, 0444, cpu_show_spec_store_bypass, NULL);
-static DEVICE_ATTR(l1tf, 0444, cpu_show_l1tf, NULL);
-static DEVICE_ATTR(mds, 0444, cpu_show_mds, NULL);
-static DEVICE_ATTR(tsx_async_abort, 0444, cpu_show_tsx_async_abort, NULL);
-static DEVICE_ATTR(itlb_multihit, 0444, cpu_show_itlb_multihit, NULL);
-static DEVICE_ATTR(srbds, 0444, cpu_show_srbds, NULL);
-static DEVICE_ATTR(mmio_stale_data, 0444, cpu_show_mmio_stale_data, NULL);
-static DEVICE_ATTR(retbleed, 0444, cpu_show_retbleed, NULL);
-static DEVICE_ATTR(spec_rstack_overflow, 0444, cpu_show_spec_rstack_overflow, NULL);
-static DEVICE_ATTR(gather_data_sampling, 0444, cpu_show_gds, NULL);
-static DEVICE_ATTR(reg_file_data_sampling, 0444, cpu_show_reg_file_data_sampling, NULL);
-static DEVICE_ATTR(ghostwrite, 0444, cpu_show_ghostwrite, NULL);
-static DEVICE_ATTR(old_microcode, 0444, cpu_show_old_microcode, NULL);
-static DEVICE_ATTR(indirect_target_selection, 0444, cpu_show_indirect_target_selection, NULL);
-static DEVICE_ATTR(tsa, 0444, cpu_show_tsa, NULL);
-static DEVICE_ATTR(vmscape, 0444, cpu_show_vmscape, NULL);
+__unsafe static DEVICE_ATTR(meltdown, 0444, cpu_show_meltdown, NULL);
+__unsafe static DEVICE_ATTR(spectre_v1, 0444, cpu_show_spectre_v1, NULL);
+__unsafe static DEVICE_ATTR(spectre_v2, 0444, cpu_show_spectre_v2, NULL);
+__unsafe static DEVICE_ATTR(spec_store_bypass, 0444, cpu_show_spec_store_bypass, NULL);
+__unsafe static DEVICE_ATTR(l1tf, 0444, cpu_show_l1tf, NULL);
+__unsafe static DEVICE_ATTR(mds, 0444, cpu_show_mds, NULL);
+__unsafe static DEVICE_ATTR(tsx_async_abort, 0444, cpu_show_tsx_async_abort, NULL);
+__unsafe static DEVICE_ATTR(itlb_multihit, 0444, cpu_show_itlb_multihit, NULL);
+__unsafe static DEVICE_ATTR(srbds, 0444, cpu_show_srbds, NULL);
+__unsafe static DEVICE_ATTR(mmio_stale_data, 0444, cpu_show_mmio_stale_data, NULL);
+__unsafe static DEVICE_ATTR(retbleed, 0444, cpu_show_retbleed, NULL);
+__unsafe static DEVICE_ATTR(spec_rstack_overflow, 0444, cpu_show_spec_rstack_overflow, NULL);
+__unsafe static DEVICE_ATTR(gather_data_sampling, 0444, cpu_show_gds, NULL);
+__unsafe static DEVICE_ATTR(reg_file_data_sampling, 0444, cpu_show_reg_file_data_sampling, NULL);
+__unsafe static DEVICE_ATTR(ghostwrite, 0444, cpu_show_ghostwrite, NULL);
+__unsafe static DEVICE_ATTR(old_microcode, 0444, cpu_show_old_microcode, NULL);
+__unsafe static DEVICE_ATTR(indirect_target_selection, 0444, cpu_show_indirect_target_selection, NULL);
+__unsafe static DEVICE_ATTR(tsa, 0444, cpu_show_tsa, NULL);
+__unsafe static DEVICE_ATTR(vmscape, 0444, cpu_show_vmscape, NULL);
 
-static struct attribute *cpu_root_vulnerabilities_attrs[] = {
-	&dev_attr_meltdown.attr,
-	&dev_attr_spectre_v1.attr,
-	&dev_attr_spectre_v2.attr,
-	&dev_attr_spec_store_bypass.attr,
-	&dev_attr_l1tf.attr,
-	&dev_attr_mds.attr,
-	&dev_attr_tsx_async_abort.attr,
-	&dev_attr_itlb_multihit.attr,
-	&dev_attr_srbds.attr,
-	&dev_attr_mmio_stale_data.attr,
-	&dev_attr_retbleed.attr,
-	&dev_attr_spec_rstack_overflow.attr,
-	&dev_attr_gather_data_sampling.attr,
-	&dev_attr_reg_file_data_sampling.attr,
-	&dev_attr_ghostwrite.attr,
-	&dev_attr_old_microcode.attr,
-	&dev_attr_indirect_target_selection.attr,
-	&dev_attr_tsa.attr,
-	&dev_attr_vmscape.attr,
-	NULL
+static const struct {
+	const struct attribute *_Unchecked attrs[20];
+} cpu_root_vulnerabilities_attrs_box = {
+	.attrs = {
+		&dev_attr_meltdown.attr,
+		&dev_attr_spectre_v1.attr,
+		&dev_attr_spectre_v2.attr,
+		&dev_attr_spec_store_bypass.attr,
+		&dev_attr_l1tf.attr,
+		&dev_attr_mds.attr,
+		&dev_attr_tsx_async_abort.attr,
+		&dev_attr_itlb_multihit.attr,
+		&dev_attr_srbds.attr,
+		&dev_attr_mmio_stale_data.attr,
+		&dev_attr_retbleed.attr,
+		&dev_attr_spec_rstack_overflow.attr,
+		&dev_attr_gather_data_sampling.attr,
+		&dev_attr_reg_file_data_sampling.attr,
+		&dev_attr_ghostwrite.attr,
+		&dev_attr_old_microcode.attr,
+		&dev_attr_indirect_target_selection.attr,
+		&dev_attr_tsa.attr,
+		&dev_attr_vmscape.attr,
+		NULL
+	},
 };
 
 static const struct attribute_group cpu_root_vulnerabilities_group = {
 	.name  = "vulnerabilities",
-	.attrs = cpu_root_vulnerabilities_attrs,
+	.attrs_const = cpu_root_vulnerabilities_attrs_box.attrs,
 };
 
 static void __init cpu_register_vulnerabilities(void)
@@ -752,7 +779,7 @@ static inline void cpu_register_vulnerabilities(void) { }
 
 void __init cpu_dev_init(void)
 {
-	if (subsys_system_register(&cpu_subsys, cpu_root_attr_groups))
+	if (cpu_subsys_system_register())
 		panic("Failed to register CPU subsystem");
 
 	cpu_dev_register_generic();

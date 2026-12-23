@@ -48,10 +48,10 @@ extern int rtnl_lock_interruptible(void);
 extern int rtnl_lock_killable(void);
 extern bool refcount_dec_and_rtnl_lock(refcount_t *r);
 
-extern wait_queue_head_t netdev_unregistering_wq;
-extern atomic_t dev_unreg_count;
-extern struct rw_semaphore pernet_ops_rwsem;
-extern struct rw_semaphore net_rwsem;
+__unsafe extern wait_queue_head_t netdev_unregistering_wq;
+__unsafe extern atomic_t dev_unreg_count;
+__unsafe extern struct rw_semaphore pernet_ops_rwsem;
+__unsafe extern struct rw_semaphore net_rwsem;
 
 #define ASSERT_RTNL() \
 	WARN_ONCE(!rtnl_is_locked(), \
@@ -167,12 +167,12 @@ static inline void rtnl_net_flush_workqueue(void)
 	rcu_replace_pointer_rtnl(rp, p)
 #endif
 
-static inline struct netdev_queue *dev_ingress_queue(struct net_device *dev)
+__unsafe static inline struct netdev_queue *dev_ingress_queue(struct net_device *dev)
 {
 	return rtnl_dereference(dev->ingress_queue);
 }
 
-static inline struct netdev_queue *dev_ingress_queue_rcu(struct net_device *dev)
+__unsafe static inline struct netdev_queue *dev_ingress_queue_rcu(struct net_device *dev)
 {
 	return rcu_dereference(dev->ingress_queue);
 }
@@ -211,17 +211,7 @@ extern int ndo_dflt_fdb_dump(struct sk_buff *skb,
 			     struct net_device *dev,
 			     struct net_device *filter_dev,
 			     int *idx);
-extern int ndo_dflt_fdb_add(struct ndmsg *ndm,
-			    struct nlattr **tb,
-			    struct net_device *dev,
-			    const unsigned char *addr,
-			    u16 vid,
-			    u16 flags);
-extern int ndo_dflt_fdb_del(struct ndmsg *ndm,
-			    struct nlattr **tb,
-			    struct net_device *dev,
-			    const unsigned char *addr,
-			    u16 vid);
+/* ndo_dflt_fdb_add and ndo_dflt_fdb_del moved below under safe_c legacy mode. */
 
 extern int ndo_dflt_bridge_getlink(struct sk_buff *skb, u32 pid, u32 seq,
 				   struct net_device *dev, u16 mode,
@@ -235,7 +225,9 @@ extern void rtnl_offload_xstats_notify(struct net_device *dev);
 
 static inline int rtnl_has_listeners(const struct net *net, u32 group)
 {
-	struct sock *rtnl = net->rtnl;
+	struct sock *rtnl;
+
+	__unsafe { rtnl = net->rtnl; }
 
 	return netlink_has_listeners(rtnl, group);
 }
@@ -256,5 +248,21 @@ rtnl_notify_needed(const struct net *net, u16 nlflags, u32 group)
 }
 
 void netif_set_operstate(struct net_device *dev, int newstate);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern int ndo_dflt_fdb_add(struct ndmsg *ndm,
+			    struct nlattr **tb,
+			    struct net_device *dev,
+			    const unsigned char *addr,
+			    u16 vid,
+			    u16 flags);
+extern int ndo_dflt_fdb_del(struct ndmsg *ndm,
+			    struct nlattr **tb,
+			    struct net_device *dev,
+			    const unsigned char *addr,
+			    u16 vid);
 
 #endif	/* __LINUX_RTNETLINK_H */

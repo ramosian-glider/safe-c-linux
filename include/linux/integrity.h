@@ -36,6 +36,12 @@ struct integrity_inode_attributes {
 	dev_t dev;
 };
 
+__unsafe static __always_inline dev_t
+__integrity_inode_sb_dev(const struct inode *inode)
+{
+	return inode->i_sb->s_dev;
+}
+
 /*
  * On stacked filesystems the i_version alone is not enough to detect file data
  * or metadata change. Additional metadata is required.
@@ -45,7 +51,7 @@ integrity_inode_attrs_store(struct integrity_inode_attributes *attrs,
 			    u64 i_version, const struct inode *inode)
 {
 	attrs->version = i_version;
-	attrs->dev = inode->i_sb->s_dev;
+	attrs->dev = __integrity_inode_sb_dev(inode);
 	attrs->ino = inode->i_ino;
 }
 
@@ -56,7 +62,7 @@ static inline bool
 integrity_inode_attrs_changed(const struct integrity_inode_attributes *attrs,
 			      const struct inode *inode)
 {
-	return (inode->i_sb->s_dev != attrs->dev ||
+	return (__integrity_inode_sb_dev(inode) != attrs->dev ||
 		inode->i_ino != attrs->ino ||
 		!inode_eq_iversion(inode, attrs->version));
 }

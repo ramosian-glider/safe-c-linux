@@ -108,12 +108,18 @@ struct net_iov_area {
 
 static inline struct net_iov_area *net_iov_owner(const struct net_iov *niov)
 {
-	return niov->owner;
+	struct net_iov_area *owner;
+
+	__unsafe { owner = niov->owner; }
+	return owner;
 }
 
 static inline unsigned int net_iov_idx(const struct net_iov *niov)
 {
-	return niov - net_iov_owner(niov)->niovs;
+	unsigned int idx;
+
+	__unsafe { idx = niov - net_iov_owner(niov)->niovs; }
+	return idx;
 }
 
 /* Initialize a niov: stamp the owning area, the memory provider type.
@@ -163,22 +169,17 @@ static inline bool netmem_is_net_iov(const netmem_ref netmem)
  *
  * Return: pointer to the &page (garbage if @netmem is not page-backed).
  */
-static inline struct page *__netmem_to_page(netmem_ref netmem)
+__unsafe static inline struct page *_Static __netmem_to_page(netmem_ref netmem)
 {
 #ifdef __SAFE_C__
-	struct page *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct page *,
-					      (__force unsigned long)netmem);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct page *,
+				     (__force unsigned long)netmem);
 #else
 	return (__force struct page *)netmem;
 #endif
 }
 
-static inline struct page *__safec_nullable netmem_to_page(netmem_ref netmem)
+static inline struct page *_Static __safec_nullable netmem_to_page(netmem_ref netmem)
 {
 	if (WARN_ON_ONCE(netmem_is_net_iov(netmem)))
 		return NULL;
@@ -186,17 +187,12 @@ static inline struct page *__safec_nullable netmem_to_page(netmem_ref netmem)
 	return __netmem_to_page(netmem);
 }
 
-static inline struct net_iov *__safec_nullable netmem_to_net_iov(netmem_ref netmem)
+__unsafe static inline struct net_iov *_Unchecked __safec_nullable netmem_to_net_iov(netmem_ref netmem)
 {
 	if (netmem_is_net_iov(netmem)) {
 #ifdef __SAFE_C__
-		struct net_iov *__ret;
-
-		__unsafe {
-			__ret = __unsafe_forge_single(struct net_iov *,
-				(__force unsigned long)netmem & ~NET_IOV);
-		}
-		return __ret;
+		return __unsafe_forge_single(struct net_iov *,
+			(__force unsigned long)netmem & ~NET_IOV);
 #else
 		return (struct net_iov *)((__force unsigned long)netmem &
 					  ~NET_IOV);
@@ -214,10 +210,10 @@ static inline netmem_ref net_iov_to_netmem(struct net_iov *niov)
 
 #ifdef __SAFE_C__
 #define page_to_netmem(p) ({						\
-	const typeof(p) __safec_p = (p);				\
-	_Generic((typeof(*(__safec_p)) *)0,				\
-		const struct page * : (__force const netmem_ref)__safec_p, \
-		struct page * :	      (__force netmem_ref)__safec_p);	\
+	const typeof(p) __safec_ptn_p = (p);				\
+	_Generic((typeof(*(__safec_ptn_p)) *)0,				\
+		const struct page * : (__force const netmem_ref)__safec_ptn_p, \
+		struct page * :	      (__force netmem_ref)__safec_ptn_p); \
 })
 #else
 #define page_to_netmem(p)	(_Generic((p),			\
@@ -231,7 +227,7 @@ static inline netmem_ref net_iov_to_netmem(struct net_iov *niov)
  *
  * Return: netmem reference to the &page backing this virtual address.
  */
-static inline netmem_ref virt_to_netmem(const void *data)
+__unsafe static inline netmem_ref virt_to_netmem(const void *data)
 {
 	return page_to_netmem(virt_to_page(data));
 }
@@ -261,14 +257,14 @@ static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
  */
 #ifdef __SAFE_C__
 #define __pp_page_to_nmdesc(p) ({					\
-	const typeof(p) __safec_p = (p);				\
-	_Generic((typeof(*(__safec_p)) *)0,				\
+	const typeof(p) __safec_nmd_p = (p);				\
+	_Generic((typeof(*(__safec_nmd_p)) *)0,				\
 		const struct page * : ({				\
 			const struct netmem_desc *__safec_d;		\
 			__unsafe {					\
 				__safec_d = __unsafe_forge_single(	\
 					const struct netmem_desc *,	\
-					(unsigned long)__safec_p);	\
+					(unsigned long)__safec_nmd_p);	\
 			}						\
 			__safec_d;					\
 		}),							\
@@ -277,7 +273,7 @@ static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
 			__unsafe {					\
 				__safec_d = __unsafe_forge_single(	\
 					struct netmem_desc *,		\
-					(unsigned long)__safec_p);	\
+					(unsigned long)__safec_nmd_p);	\
 			}						\
 			__safec_d;					\
 		}));							\
@@ -310,16 +306,11 @@ static inline unsigned long netmem_pfn_trace(netmem_ref netmem)
  * Return: pointer to the &netmem_desc (garbage if @netmem is not backed
  * by system memory).
  */
-static inline struct netmem_desc *__netmem_to_nmdesc(netmem_ref netmem)
+__unsafe static inline struct netmem_desc *_Unchecked __netmem_to_nmdesc(netmem_ref netmem)
 {
 #ifdef __SAFE_C__
-	struct netmem_desc *__ret;
-
-	__unsafe {
-		__ret = __unsafe_forge_single(struct netmem_desc *,
-					      (__force unsigned long)netmem);
-	}
-	return __ret;
+	return __unsafe_forge_single(struct netmem_desc *,
+				     (__force unsigned long)netmem);
 #else
 	return (__force struct netmem_desc *)netmem;
 #endif
@@ -335,26 +326,21 @@ static inline struct netmem_desc *__netmem_to_nmdesc(netmem_ref netmem)
  * Return: the pointer to struct netmem_desc * regardless of its
  * underlying type.
  */
-static inline struct netmem_desc *netmem_to_nmdesc(netmem_ref netmem)
+__unsafe static inline struct netmem_desc *_Unchecked netmem_to_nmdesc(netmem_ref netmem)
 {
 #ifdef __SAFE_C__
 	unsigned long __p = (__force unsigned long)netmem & ~NET_IOV;
 
 	if (netmem_is_net_iov(netmem)) {
-		struct net_iov *__niov;
+		struct net_iov *__niov =
+			__unsafe_forge_single(struct net_iov *, __p);
 
-		__unsafe {
-			__niov = __unsafe_forge_single(struct net_iov *, __p);
-		}
 		return &__niov->desc;
 	}
 
 	{
-		struct page *__page;
+		struct page *__page = __unsafe_forge_single(struct page *, __p);
 
-		__unsafe {
-			__page = __unsafe_forge_single(struct page *, __p);
-		}
 		return __pp_page_to_nmdesc(__page);
 	}
 #else
@@ -378,19 +364,28 @@ static inline struct netmem_desc *netmem_to_nmdesc(netmem_ref netmem)
  *
  * Return: pointer to the &page_pool (garbage if @netmem is not page-backed).
  */
-static inline struct page_pool *__netmem_get_pp(netmem_ref netmem)
+static inline struct page_pool *_Static __netmem_get_pp(netmem_ref netmem)
 {
-	return __netmem_to_nmdesc(netmem)->pp;
+	struct page_pool *_Static pp;
+
+	__unsafe { pp = __netmem_to_nmdesc(netmem)->pp; }
+	return pp;
 }
 
-static inline struct page_pool *netmem_get_pp(netmem_ref netmem)
+static inline struct page_pool *_Static netmem_get_pp(netmem_ref netmem)
 {
-	return netmem_to_nmdesc(netmem)->pp;
+	struct page_pool *_Static pp;
+
+	__unsafe { pp = netmem_to_nmdesc(netmem)->pp; }
+	return pp;
 }
 
-static inline atomic_long_t *netmem_get_pp_ref_count_ref(netmem_ref netmem)
+static inline atomic_long_t *_Static netmem_get_pp_ref_count_ref(netmem_ref netmem)
 {
-	return &netmem_to_nmdesc(netmem)->pp_ref_count;
+	atomic_long_t *_Static ref;
+
+	__unsafe { ref = &netmem_to_nmdesc(netmem)->pp_ref_count; }
+	return ref;
 }
 
 static inline bool netmem_is_pref_nid(netmem_ref netmem, int pref_nid)
@@ -424,12 +419,12 @@ static inline netmem_ref netmem_compound_head(netmem_ref netmem)
  *
  * Return: pointer to the memory (garbage if @netmem is not page-backed).
  */
-static inline void *__netmem_address(netmem_ref netmem)
+static inline void *_Static __netmem_address(netmem_ref netmem)
 {
 	return page_address(__netmem_to_page(netmem));
 }
 
-static inline void *__safec_nullable netmem_address(netmem_ref netmem)
+static inline void *_Static __safec_nullable netmem_address(netmem_ref netmem)
 {
 	if (netmem_is_net_iov(netmem))
 		return NULL;
@@ -481,7 +476,10 @@ static inline bool netmem_dma_addr_fits(dma_addr_t addr)
 
 static inline unsigned long netmem_get_dma_addr(netmem_ref netmem)
 {
-	return netmem_to_nmdesc(netmem)->dma_addr;
+	unsigned long addr;
+
+	__unsafe { addr = netmem_to_nmdesc(netmem)->dma_addr; }
+	return addr;
 }
 
 #if defined(CONFIG_NET_DEVMEM)
@@ -510,8 +508,9 @@ void net_iov_dec_ref(struct net_iov *niov);
 static __always_inline void netmem_inc_ref(netmem_ref netmem)
 {
 	if (netmem_is_net_iov(netmem)) {
-		struct net_iov *niov = netmem_to_net_iov(netmem);
+		struct net_iov *__safec_nullable niov;
 
+		__unsafe { niov = netmem_to_net_iov(netmem); }
 		if (niov)
 			net_iov_inc_ref(niov);
 	} else {
@@ -530,8 +529,9 @@ static __always_inline void netmem_inc_ref(netmem_ref netmem)
 static __always_inline void netmem_dec_ref(netmem_ref netmem)
 {
 	if (netmem_is_net_iov(netmem)) {
-		struct net_iov *niov = netmem_to_net_iov(netmem);
+		struct net_iov *__safec_nullable niov;
 
+		__unsafe { niov = netmem_to_net_iov(netmem); }
 		if (niov)
 			net_iov_dec_ref(niov);
 	} else {

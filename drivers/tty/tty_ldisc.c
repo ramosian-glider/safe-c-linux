@@ -91,18 +91,6 @@ tty_ldisc_request_module(int disc)
 	request_module("tty-ldisc-%d", disc);
 }
 
-__unsafe static __always_inline bool
-ldops_is_err(const struct tty_ldisc_ops *ldops)
-{
-	return IS_ERR(ldops);
-}
-
-__unsafe static __always_inline long
-ldops_ptr_err(const struct tty_ldisc_ops *ldops)
-{
-	return PTR_ERR(ldops);
-}
-
 __unsafe static __always_inline struct tty_ldisc *
 tty_ldisc_err_ptr(struct tty_struct *tty, long err)
 {
@@ -429,7 +417,7 @@ tty_ldisc_get_ldops(int disc)
 		return ldops_err_ptr(-EINVAL);
 
 	ldops = get_ldops(disc);
-	if (ldops_is_err(ldops)) {
+	if (IS_ERR(ldops)) {
 		if (!capable(CAP_SYS_MODULE) && !tty_ldisc_autoload)
 			return ldops_err_ptr(-EPERM);
 		tty_ldisc_request_module(disc);
@@ -463,8 +451,8 @@ static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
 
 #ifdef __SAFE_C__
 	ldops = tty_ldisc_get_ldops(disc);
-	if (ldops_is_err(ldops))
-		return tty_ldisc_err_ptr(tty, ldops_ptr_err(ldops));
+	if (IS_ERR(ldops))
+		return tty_ldisc_err_ptr(tty, PTR_ERR(ldops));
 
 	return tty_ldisc_alloc(tty, ldops);
 #else
@@ -553,7 +541,7 @@ static int tty_ldiscs_seq_show(struct seq_file *m, void *v)
 	int i = tty_ldisc_seq_idx(v);
 	const struct tty_ldisc_ops *ldops = get_ldops(i);
 
-	if (ldops_is_err(ldops))
+	if (IS_ERR(ldops))
 		return 0;
 	tty_ldisc_seq_print(m, ldops, v);
 #else
@@ -902,8 +890,8 @@ static int tty_ldisc_failto(struct tty_struct *tty, int ld)
 	int r;
 
 	lockdep_assert_held_write(&tty->ldisc_sem);
-	if (ldops_is_err(ldops))
-		return ldops_ptr_err(ldops);
+	if (IS_ERR(ldops))
+		return PTR_ERR(ldops);
 	tty_ldisc_attach(tty, ldops);
 	tty_set_termios_ldisc(tty, ld);
 	r = tty_ldisc_open_cur(tty);
@@ -994,8 +982,8 @@ int tty_set_ldisc(struct tty_struct *tty, int disc)
 	int old_num, cur_num;
 
 	new_ldops = tty_ldisc_get_ldops(disc);
-	if (ldops_is_err(new_ldops))
-		return ldops_ptr_err(new_ldops);
+	if (IS_ERR(new_ldops))
+		return PTR_ERR(new_ldops);
 
 	drop_ops = new_ldops;
 	tty_lock(tty);
@@ -1212,9 +1200,9 @@ int tty_ldisc_reinit(struct tty_struct *tty, int disc)
 
 	lockdep_assert_held_write(&tty->ldisc_sem);
 	ldops = tty_ldisc_get_ldops(disc);
-	if (ldops_is_err(ldops)) {
+	if (IS_ERR(ldops)) {
 		tty_ldisc_bug_on(disc == N_TTY);
-		return ldops_ptr_err(ldops);
+		return PTR_ERR(ldops);
 	}
 
 	if (tty_has_ldisc(tty)) {
@@ -1451,8 +1439,8 @@ int tty_ldisc_init(struct tty_struct *tty)
 #ifdef __SAFE_C__
 	const struct tty_ldisc_ops *_Static ldops = tty_ldisc_get_ldops(N_TTY);
 
-	if (ldops_is_err(ldops))
-		return ldops_ptr_err(ldops);
+	if (IS_ERR(ldops))
+		return PTR_ERR(ldops);
 	tty_ldisc_attach(tty, ldops);
 #else
 	struct tty_ldisc *ld = tty_ldisc_get(tty, N_TTY);

@@ -11,6 +11,7 @@ printk_support-$(CONFIG_SYSCTL)	     += sysctl.o
 obj-$(CONFIG_PRINTK_RINGBUFFER_KUNIT_TEST) += printk_ringbuffer_kunit_test.o
 
 SAFEC_OWNERSHIP_nbcon.o := y
+SAFEC_OWNERSHIP_printk.o := y
 SAFEC_OWNERSHIP_printk_ringbuffer.o := y
 SAFEC_OWNERSHIP_printk_safe.o := y
 SAFEC_OWNERSHIP_sysctl.o := y

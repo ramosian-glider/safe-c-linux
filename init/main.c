@@ -158,11 +158,108 @@ char *__safec_nullable __null_terminated saved_command_line __ro_after_init;
 #endif
 unsigned int saved_command_line_len __ro_after_init;
 /* Command line for parameter parsing */
-static char *__safec_nullable static_command_line;
+#ifdef __SAFE_C__
+struct safec_main_state {
+	char *_Unchecked __safec_nullable static_command_line;
+	char *_Unchecked __safec_nullable extra_command_line;
+	char *_Unchecked __safec_nullable extra_init_args;
+	const char *_Unchecked __safec_null_terminated __safec_nullable execute_command;
+	const char *_Unchecked __safec_null_terminated __safec_nullable ramdisk_execute_command;
+	const char *_Unchecked __safec_null_terminated __safec_nullable argv_init[MAX_INIT_ARGS + 2];
+	const char *_Unchecked __safec_null_terminated __safec_nullable envp_init[MAX_INIT_ENVS + 2];
+	const char *_Unchecked __safec_null_terminated __safec_nullable panic_later;
+	const char *_Unchecked __safec_null_terminated __safec_nullable panic_param;
+};
+__unsafe static struct safec_main_state safec_main = {
+	.ramdisk_execute_command = "/init",
+	.argv_init = { "init", NULL, },
+	.envp_init = { "HOME=/", "TERM=linux", NULL, },
+};
+#define static_command_line	(safec_main.static_command_line)
+#define extra_command_line	(safec_main.extra_command_line)
+#define extra_init_args		(safec_main.extra_init_args)
+#define execute_command		(safec_main.execute_command)
+#define ramdisk_execute_command	(safec_main.ramdisk_execute_command)
+#define argv_init		(safec_main.argv_init)
+#define envp_init		(safec_main.envp_init)
+#define panic_later		(safec_main.panic_later)
+#define panic_param		(safec_main.panic_param)
+
+__unsafe static __always_inline const char *__safec_null_terminated _Static
+__safec_main_nt(const char *_Unchecked __safec_null_terminated __safec_noescape p)
+{
+	return __unsafe_forge_null_terminated(const char *, p);
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated __safec_nullable _Static
+__safec_main_nt_or_null(const char *_Unchecked __safec_null_terminated __safec_nullable __safec_noescape p)
+{
+	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated _Static
+__safec_main_nt_mut(char *__single __safec_noescape p)
+{
+	return __unsafe_forge_null_terminated(const char *, p);
+}
+
+__unsafe static __always_inline const char *__safec_null_terminated __safec_nullable _Static
+__safec_main_nt_mut_or_null(char *__single __safec_nullable __safec_noescape p)
+{
+	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
+}
+
+static __always_inline int
+__safec_get_option(char *str, int *pint)
+{
+	char *_Unchecked __single s = str;
+
+	return get_option(&s, pint);
+}
+
+__unsafe static __always_inline char *__safec_bidi_indexable _Static
+__safec_initrd_char_bidi(unsigned long addr, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(char *, (void *)addr, size);
+}
+
+__unsafe static __always_inline u8 *__safec_bidi_indexable _Static
+__safec_initrd_hdr_bidi(void *p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, p, size);
+}
+
+__unsafe static __always_inline char *__safec_bidi_indexable _Static
+__safec_initrd_data_bidi(const u8 *__safec_bidi_indexable hdr, u32 raw_size)
+{
+	return __unsafe_forge_bidi_indexable(char *, hdr - raw_size, raw_size);
+}
+
+__unsafe static __always_inline void __init
+__safec_copy_boot_cmdline(char *__safec_sized_by(sz) dst, size_t sz)
+{
+	strscpy(dst, __unsafe_forge_null_terminated(const char *, boot_command_line), sz);
+}
+
+__unsafe static __always_inline void __init
+__safec_print_linux_banner(void)
+{
+	pr_notice("%s", __unsafe_forge_null_terminated(const char *, linux_banner));
+}
+
+__unsafe static __always_inline __noreturn void
+__safec_main_bug(void)
+{
+	BUG();
+}
+#else
+#define __safec_main_bug() BUG()
+static char *static_command_line;
 /* Untouched extra command line */
-static char *__safec_nullable extra_command_line;
+static char *extra_command_line;
 /* Extra init arguments */
-static char *__safec_nullable extra_init_args;
+static char *extra_init_args;
+#endif
 
 #ifdef CONFIG_BOOT_CONFIG
 /* Is bootconfig on command line? */
@@ -173,9 +270,11 @@ static size_t initargs_offs;
 # define initargs_offs 0
 #endif
 
-static const char *__safec_nullable execute_command;
-static const char *__safec_nullable ramdisk_execute_command = "/init";
-static bool __initdata ramdisk_execute_command_set;
+#ifndef __SAFE_C__
+static const char *execute_command;
+static const char *ramdisk_execute_command = "/init";
+#endif
+__unsafe static bool __initdata ramdisk_execute_command_set;
 
 /*
  * Used to generate warnings if static_key manipulation functions are used
@@ -204,40 +303,46 @@ static int __init set_reset_devices(char *str)
 
 __setup("reset_devices", set_reset_devices);
 
-static const char *__safec_nullable argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
-const char *__safec_nullable envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
-static const char *__safec_nullable panic_later, *__safec_nullable panic_param;
+#ifndef __SAFE_C__
+static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
+const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
+static const char *panic_later, *panic_param;
+#endif
 
+#ifdef __SAFE_C__
+__unsafe static bool __init obsolete_checksetup(char *line)
+{
+	bool had_early_param = false;
+	const struct obs_kernel_param *__bidi_indexable p;
+	const struct obs_kernel_param *__bidi_indexable end;
+	const char *__null_terminated line_nt;
+	char *__bidi_indexable line_buf;
+	size_t total = (size_t)__setup_end - (size_t)__setup_start;
+
+	p = __unsafe_forge_bidi_indexable(
+		const struct obs_kernel_param *, __setup_start, total);
+	end = p + total / sizeof(*p);
+	line_nt = __unsafe_forge_null_terminated(const char *, line);
+	line_buf = __unsafe_forge_bidi_indexable(char *, line,
+						 strlen(line_nt) + 1);
+	do {
+		int n = strlen(p->str);
+		if (parameqn(line_nt, p->str, n)) {
+			if (p->early) {
+				if (line_buf[n] == '\0' || line_buf[n] == '=')
+					had_early_param = true;
+			} else if (p->setup_func(line_buf + n))
+				return true;
+		}
+		p++;
+	} while (p < end);
+
+	return had_early_param;
+}
+#else
 static bool __init obsolete_checksetup(char *line)
 {
 	bool had_early_param = false;
-#ifdef __SAFE_C__
-	__unsafe {
-		const struct obs_kernel_param *__bidi_indexable p;
-		const struct obs_kernel_param *__bidi_indexable end;
-		const char *__null_terminated line_nt;
-		char *__bidi_indexable line_buf;
-		size_t total = (size_t)__setup_end - (size_t)__setup_start;
-
-		p = __unsafe_forge_bidi_indexable(
-			const struct obs_kernel_param *, __setup_start, total);
-		end = p + total / sizeof(*p);
-		line_nt = __unsafe_forge_null_terminated(const char *, line);
-		line_buf = __unsafe_forge_bidi_indexable(char *, line,
-							 strlen(line_nt) + 1);
-		do {
-			int n = strlen(p->str);
-			if (parameqn(line_nt, p->str, n)) {
-				if (p->early) {
-					if (line_buf[n] == '\0' || line_buf[n] == '=')
-						had_early_param = true;
-				} else if (p->setup_func(line_buf + n))
-					return true;
-			}
-			p++;
-		} while (p < end);
-	}
-#else
 	const struct obs_kernel_param *p;
 
 	p = __setup_start;
@@ -256,10 +361,10 @@ static bool __init obsolete_checksetup(char *line)
 		}
 		p++;
 	} while (p < __setup_end);
-#endif
 
 	return had_early_param;
 }
+#endif
 
 /*
  * This should be approx 2 Bo*oMips to start (note initial shift), and will
@@ -292,7 +397,11 @@ static int __init loglevel(char *str)
 	 * to prevent blind crashes (when loglevel being set to 0) that
 	 * are quite hard to debug
 	 */
+#ifdef __SAFE_C__
+	if (__safec_get_option(str, &newlevel)) {
+#else
 	if (get_option(&str, &newlevel)) {
+#endif
 		console_loglevel = newlevel;
 		return 0;
 	}
@@ -315,11 +424,8 @@ static void *__safec_nullable __init get_boot_config_from_initrd(size_t *_size)
 		return NULL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		char *__bidi_indexable base = __unsafe_forge_bidi_indexable(
-			char *, (void *)initrd_start, initrd_end - initrd_start);
-		data = base + (initrd_end - initrd_start) - BOOTCONFIG_MAGIC_LEN;
-	}
+	data = __safec_initrd_char_bidi(initrd_start, initrd_end - initrd_start) +
+	       (initrd_end - initrd_start) - BOOTCONFIG_MAGIC_LEN;
 #else
 	data = (char *)initrd_end - BOOTCONFIG_MAGIC_LEN;
 #endif
@@ -335,9 +441,11 @@ static void *__safec_nullable __init get_boot_config_from_initrd(size_t *_size)
 	return NULL;
 
 found:
-	__unsafe {
-		hdr = __unsafe_forge_bidi_indexable(u8 *, data - 8, 8);
-	}
+#ifdef __SAFE_C__
+	hdr = __safec_initrd_hdr_bidi(data - 8, 8);
+#else
+	hdr = (u8 *)data - 8;
+#endif
 	if ((unsigned long)hdr < initrd_start)
 		return NULL;
 
@@ -357,10 +465,7 @@ found:
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
-		data = __unsafe_forge_bidi_indexable(
-			char *, (u8 *)hdr - raw_size, raw_size);
-	}
+	data = __safec_initrd_data_bidi(hdr, raw_size);
 #else
 	data = ((void *)hdr) - raw_size;
 #endif
@@ -644,9 +749,11 @@ static int __init set_init_arg(char *param, char *_Unchecked __safec_nullable va
 		return 0;
 
 	repair_env_string(param, val);
-	__unsafe {
-		param_nt = __unsafe_forge_null_terminated(const char *__single, param);
-	}
+#ifdef __SAFE_C__
+	param_nt = __safec_main_nt_mut(param);
+#else
+	param_nt = param;
+#endif
 
 	for (i = 0; argv_init[i]; i++) {
 		if (i == MAX_INIT_ARGS) {
@@ -673,11 +780,13 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 	 * 1. LILO/Grub pass "BOOT_IMAGE=...";
 	 * 2. kexec/kdump (kexec-tools) pass "kexec".
 	 */
-	const char *__safec_nullable bootloader[] = { "BOOT_IMAGE=", "kexec", NULL };
+	static const char *const bootloader[] = { "BOOT_IMAGE=", "kexec" };
 
-	__unsafe {
-		param_nt = __unsafe_forge_null_terminated(const char *__single, param);
-	}
+#ifdef __SAFE_C__
+	param_nt = __safec_main_nt_mut(param);
+#else
+	param_nt = param;
+#endif
 	len = strlen(param_nt);
 
 	/* Handle params aliased to sysctls */
@@ -686,16 +795,12 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 
 	repair_env_string(param, val);
 #ifdef __SAFE_C__
-	__unsafe {
-		param_nt = __unsafe_forge_null_terminated(const char *__single, param);
-	}
+	param_nt = __safec_main_nt_mut(param);
 #endif
 
 	/* Handle bootloader identifier */
-	for (int i = 0; bootloader[i]; i++) {
-		const char *b = bootloader[i];
-
-		if (b && strstarts(param_nt, b))
+	for (int i = 0; i < ARRAY_SIZE(bootloader); i++) {
+		if (strstarts(param_nt, bootloader[i]))
 			return 0;
 	}
 
@@ -714,7 +819,12 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 		/* Environment option */
 		unsigned int i;
 		for (i = 0; envp_init[i]; i++) {
+#ifdef __SAFE_C__
+			const char *__null_terminated __safec_nullable e =
+				__safec_main_nt_or_null(envp_init[i]);
+#else
 			const char *e = envp_init[i];
+#endif
 			if (e && !strncmp(param_nt, e, len+1))
 				break;
 			if (i == MAX_INIT_ENVS) {
@@ -741,10 +851,11 @@ static int __init init_setup(char *__safec_nullable str)
 {
 	unsigned int i;
 
-	__unsafe {
-		execute_command = __unsafe_forge_null_terminated(
-			const char *__safec_nullable, str);
-	}
+#ifdef __SAFE_C__
+	execute_command = __safec_main_nt_mut_or_null(str);
+#else
+	execute_command = str;
+#endif
 	/*
 	 * In case LILO is going to boot us with default command line,
 	 * it prepends "auto" before the whole cmdline which makes
@@ -761,10 +872,11 @@ static int __init rdinit_setup(char *__safec_nullable str)
 {
 	unsigned int i;
 
-	__unsafe {
-		ramdisk_execute_command = __unsafe_forge_null_terminated(
-			const char *__safec_nullable, str);
-	}
+#ifdef __SAFE_C__
+	ramdisk_execute_command = __safec_main_nt_mut_or_null(str);
+#else
+	ramdisk_execute_command = str;
+#endif
 	ramdisk_execute_command_set = true;
 	/* See "auto" comment in init_setup */
 	for (i = 1; i <= MAX_INIT_ARGS; i++)
@@ -784,69 +896,70 @@ static inline void smp_prepare_cpus(unsigned int maxcpus) { }
  * parsing is performed in place, and we should allow a component to
  * store reference of name/value for future reference.
  */
+#ifdef __SAFE_C__
+__unsafe static void __init setup_command_line(char *command_line)
+{
+	size_t slen, clen, xlen = 0, ilen = 0;
+	const char *extra_nt = extra_command_line ?
+		__unsafe_forge_null_terminated(const char *, extra_command_line) : NULL;
+	const char *__single __null_terminated extra_init_nt = NULL;
+	const char *boot_nt = __unsafe_forge_null_terminated(const char *, boot_command_line);
+	const char *cmd_nt = __unsafe_forge_null_terminated(const char *, command_line);
+	char *__bidi_indexable saved_buf;
+	char *__bidi_indexable static_buf;
+	size_t off;
+
+	if (extra_nt)
+		xlen = strlen(extra_nt);
+	if (extra_init_args) {
+		extra_init_args = strim(extra_init_args);
+		extra_init_nt = __unsafe_forge_null_terminated(
+			const char *, extra_init_args);
+		ilen = strlen(extra_init_nt) + 4;
+	}
+
+	slen = xlen + strlen(boot_nt) + ilen + 1;
+	saved_buf = __unsafe_forge_bidi_indexable(
+		char *, memblock_alloc_or_panic(slen, SMP_CACHE_BYTES), slen);
+
+	clen = xlen + strlen(cmd_nt) + 1;
+	static_buf = __unsafe_forge_bidi_indexable(
+		char *, memblock_alloc_or_panic(clen, SMP_CACHE_BYTES), clen);
+
+	if (xlen && extra_nt) {
+		strscpy(saved_buf, extra_nt, slen);
+		strscpy(static_buf, extra_nt, clen);
+	}
+	strscpy(saved_buf + xlen, boot_nt, slen - xlen);
+	strscpy(static_buf + xlen, cmd_nt, clen - xlen);
+
+	if (ilen && extra_init_nt) {
+		if (initargs_offs) {
+			const char *__bidi_indexable boot_idx =
+				__unsafe_forge_bidi_indexable(
+					const char *, boot_command_line, COMMAND_LINE_SIZE);
+			off = xlen + initargs_offs;
+			strscpy(saved_buf + off, extra_init_nt, slen - off);
+			off += ilen - 4;
+			strscpy(saved_buf + off,
+				__unsafe_forge_null_terminated(
+					const char *, boot_idx + initargs_offs - 1),
+				slen - off);
+		} else {
+			off = strlen(__unsafe_forge_null_terminated(const char *, saved_buf));
+			strscpy(saved_buf + off, " -- ", slen - off);
+			off += 4;
+			strscpy(saved_buf + off, extra_init_nt, slen - off);
+		}
+	}
+
+	__safec_saved_command_line.ptr = __unsafe_forge_null_terminated(char *__safec_nullable, saved_buf);
+	static_command_line = __unsafe_forge_single(char *__safec_nullable, static_buf);
+	saved_command_line_len = saved_command_line ? strlen(saved_command_line) : 0;
+}
+#else
 static void __init setup_command_line(char *command_line)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t slen, clen, xlen = 0, ilen = 0;
-		const char *extra_nt = extra_command_line ?
-			__unsafe_forge_null_terminated(const char *, extra_command_line) : NULL;
-		const char *__single __null_terminated extra_init_nt = NULL;
-		const char *boot_nt = __unsafe_forge_null_terminated(const char *, boot_command_line);
-		const char *cmd_nt = __unsafe_forge_null_terminated(const char *, command_line);
-		char *__bidi_indexable saved_buf;
-		char *__bidi_indexable static_buf;
-		size_t off;
-
-		if (extra_nt)
-			xlen = strlen(extra_nt);
-		if (extra_init_args) {
-			extra_init_args = strim(extra_init_args);
-			extra_init_nt = __unsafe_forge_null_terminated(
-				const char *, extra_init_args);
-			ilen = strlen(extra_init_nt) + 4;
-		}
-
-		slen = xlen + strlen(boot_nt) + ilen + 1;
-		saved_buf = __unsafe_forge_bidi_indexable(
-			char *, memblock_alloc_or_panic(slen, SMP_CACHE_BYTES), slen);
-
-		clen = xlen + strlen(cmd_nt) + 1;
-		static_buf = __unsafe_forge_bidi_indexable(
-			char *, memblock_alloc_or_panic(clen, SMP_CACHE_BYTES), clen);
-
-		if (xlen && extra_nt) {
-			strscpy(saved_buf, extra_nt, slen);
-			strscpy(static_buf, extra_nt, clen);
-		}
-		strscpy(saved_buf + xlen, boot_nt, slen - xlen);
-		strscpy(static_buf + xlen, cmd_nt, clen - xlen);
-
-		if (ilen && extra_init_nt) {
-			if (initargs_offs) {
-				const char *__bidi_indexable boot_idx =
-					__unsafe_forge_bidi_indexable(
-						const char *, boot_command_line, COMMAND_LINE_SIZE);
-				off = xlen + initargs_offs;
-				strscpy(saved_buf + off, extra_init_nt, slen - off);
-				off += ilen - 4;
-				strscpy(saved_buf + off,
-					__unsafe_forge_null_terminated(
-						const char *, boot_idx + initargs_offs - 1),
-					slen - off);
-			} else {
-				off = strlen(__unsafe_forge_null_terminated(const char *, saved_buf));
-				strscpy(saved_buf + off, " -- ", slen - off);
-				off += 4;
-				strscpy(saved_buf + off, extra_init_nt, slen - off);
-			}
-		}
-
-		__safec_saved_command_line.ptr = __unsafe_forge_null_terminated(char *__safec_nullable, saved_buf);
-		static_command_line = __unsafe_forge_single(char *__safec_nullable, static_buf);
-		saved_command_line_len = saved_command_line ? strlen(saved_command_line) : 0;
-	}
-#else
 	size_t len, xlen = 0, ilen = 0;
 
 	if (extra_command_line)
@@ -899,8 +1012,8 @@ static void __init setup_command_line(char *command_line)
 	}
 
 	saved_command_line_len = strlen(saved_command_line);
-#endif
 }
+#endif
 
 /*
  * We need to finalize in a non-__init function or else race conditions
@@ -911,16 +1024,39 @@ static void __init setup_command_line(char *command_line)
  * gcc-3.4 accidentally inlines this function, so use noinline.
  */
 
-static __initdata DECLARE_COMPLETION(kthreadd_done);
+__unsafe static __initdata DECLARE_COMPLETION(kthreadd_done);
 
-static noinline void __ref __noreturn rest_init(void)
+#ifdef __SAFE_C__
+__unsafe static void __init safec_pin_boot_task(int pid)
 {
-	struct kernel_clone_args init_args = {
+	struct task_struct *__safec_nullable tsk;
+
+	rcu_read_lock();
+	tsk = find_task_by_pid_ns(pid, &init_pid_ns);
+	if (unlikely(!tsk))
+		__safec_main_bug();
+	tsk->flags |= PF_NO_SETAFFINITY;
+	set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
+	rcu_read_unlock();
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static void __init safec_set_kthreadd_task(int pid)
+{
+	rcu_read_lock();
+	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
+	rcu_read_unlock();
+}
+#endif
+
+noinline void __ref __noreturn rest_init(void)
+{
+	struct kernel_clone_args user_thread_args = {
 		.flags		= (CLONE_VM | CLONE_UNTRACED),
 		.fn		= kernel_init,
 		.fn_arg		= NULL,
 	};
-	struct task_struct *__safec_nullable tsk;
 	int pid;
 
 	rcu_scheduler_starting();
@@ -929,27 +1065,37 @@ static noinline void __ref __noreturn rest_init(void)
 	 * the init task will end up wanting to create kthreads, which, if
 	 * we schedule it before we create kthreadd, will OOPS.
 	 */
-	pid = kernel_clone(&init_args);
+	pid = kernel_clone(&user_thread_args);
 	/*
 	 * Pin init on the boot CPU. Task migration is not properly working
 	 * until sched_init_smp() has been run. It will set the allowed
 	 * CPUs for init to the non isolated CPUs.
 	 */
-	rcu_read_lock();
-	tsk = find_task_by_pid_ns(pid, &init_pid_ns);
-	if (unlikely(!tsk))
-		BUG();
-	tsk->flags |= PF_NO_SETAFFINITY;
-	set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
-	rcu_read_unlock();
+#ifdef __SAFE_C__
+	safec_pin_boot_task(pid);
+#else
+	{
+		struct task_struct *tsk;
+
+		rcu_read_lock();
+		tsk = find_task_by_pid_ns(pid, &init_pid_ns);
+		if (unlikely(!tsk))
+			__safec_main_bug();
+		tsk->flags |= PF_NO_SETAFFINITY;
+		set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
+		rcu_read_unlock();
+	}
+#endif
 
 	numa_default_policy();
 	pid = kernel_thread(kthreadd, NULL, NULL, CLONE_FS | CLONE_FILES);
+#ifdef __SAFE_C__
+	safec_set_kthreadd_task(pid);
+#else
 	rcu_read_lock();
-	__unsafe {
-		kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
-	}
+	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
 	rcu_read_unlock();
+#endif
 
 	/*
 	 * Enable might_sleep() and smp_processor_id() checks.
@@ -972,27 +1118,31 @@ static noinline void __ref __noreturn rest_init(void)
 }
 
 /* Check for early params. */
+#ifdef __SAFE_C__
+__unsafe static int __init do_early_param(char *param, char *_Unchecked __safec_nullable val,
+					  const char *unused, void *_Unchecked __safec_nullable arg)
+{
+	size_t total = (size_t)__setup_end - (size_t)__setup_start;
+	const struct obs_kernel_param *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(
+			const struct obs_kernel_param *, __setup_start, total);
+	const struct obs_kernel_param *__bidi_indexable end =
+		p + total / sizeof(*p);
+	const char *param_nt = __unsafe_forge_null_terminated(const char *, param);
+
+	for (; p < end; p++) {
+		if (p->early && parameq(param_nt, p->str)) {
+			if (p->setup_func(val) != 0)
+				pr_warn("Malformed early option '%s'\n", param_nt);
+		}
+	}
+	/* We accept everything at this stage. */
+	return 0;
+}
+#else
 static int __init do_early_param(char *param, char *_Unchecked __safec_nullable val,
 				 const char *unused, void *_Unchecked __safec_nullable arg)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t total = (size_t)__setup_end - (size_t)__setup_start;
-		const struct obs_kernel_param *__bidi_indexable p =
-			__unsafe_forge_bidi_indexable(
-				const struct obs_kernel_param *, __setup_start, total);
-		const struct obs_kernel_param *__bidi_indexable end =
-			p + total / sizeof(*p);
-		const char *param_nt = __unsafe_forge_null_terminated(const char *, param);
-
-		for (; p < end; p++) {
-			if (p->early && parameq(param_nt, p->str)) {
-				if (p->setup_func(val) != 0)
-					pr_warn("Malformed early option '%s'\n", param_nt);
-			}
-		}
-	}
-#else
 	const struct obs_kernel_param *p;
 
 	for (p = __setup_start; p < __setup_end; p++) {
@@ -1001,10 +1151,10 @@ static int __init do_early_param(char *param, char *_Unchecked __safec_nullable 
 				pr_warn("Malformed early option '%s'\n", param);
 		}
 	}
-#endif
 	/* We accept everything at this stage. */
 	return 0;
 }
+#endif
 
 void __init parse_early_options(char *cmdline)
 {
@@ -1027,12 +1177,13 @@ void __init parse_early_param(void)
 		return;
 
 	/* All fall through to do_early_param. */
-	__unsafe {
-		strscpy(tmp_cmdline,
-			__unsafe_forge_null_terminated(const char *, boot_command_line),
-			COMMAND_LINE_SIZE);
-		parse_early_options(tmp_cmdline);
-	}
+#ifdef __SAFE_C__
+	__safec_copy_boot_cmdline(tmp_cmdline, COMMAND_LINE_SIZE);
+	parse_early_options(tmp_cmdline);
+#else
+	strscpy(tmp_cmdline, boot_command_line, COMMAND_LINE_SIZE);
+	parse_early_options(tmp_cmdline);
+#endif
 	done = 1;
 }
 
@@ -1116,12 +1267,69 @@ static int __init early_randomize_kstack_offset(char *buf)
 early_param("randomize_kstack_offset", early_randomize_kstack_offset);
 #endif
 
-static void __init print_unknown_bootoptions(void)
+#ifdef __SAFE_C__
+__unsafe static void __init safec_log_unknown_bootoptions(size_t len)
 {
 	void *__single __safec_nullable unknown_options;
-	const char *__safec_nullable const *p;
-	size_t len;
+	char *__bidi_indexable buf;
 	size_t pos = 0;
+	unsigned int i;
+
+	unknown_options = memblock_alloc(len, SMP_CACHE_BYTES);
+	if (!unknown_options) {
+		pr_err("%s: Failed to allocate %zu bytes\n",
+		       (const char *__null_terminated)__func__, len);
+		return;
+	}
+	buf = __unsafe_forge_bidi_indexable(char *, unknown_options, len);
+	buf[0] = '\0';
+	for (i = 1; i < ARRAY_SIZE(argv_init) && argv_init[i]; i++) {
+		const char *arg = __unsafe_forge_null_terminated(const char *, argv_init[i]);
+		pos += scnprintf(buf + pos, len - pos, " %s", arg);
+	}
+	for (i = 2; i < ARRAY_SIZE(envp_init) && envp_init[i]; i++) {
+		const char *arg = __unsafe_forge_null_terminated(const char *, envp_init[i]);
+		pos += scnprintf(buf + pos, len - pos, " %s", arg);
+	}
+	pr_notice("Unknown kernel command line parameters \"%s\", will be passed to user space.\n",
+		  __unsafe_forge_null_terminated(const char *, &buf[1]));
+	memblock_free(unknown_options, len);
+}
+#endif
+
+static void __init print_unknown_bootoptions(void)
+{
+#ifdef __SAFE_C__
+	size_t len;
+	unsigned int i;
+
+	if (panic_later || (!argv_init[1] && !envp_init[2]))
+		return;
+
+	len = 1;
+	for (i = 1; i < ARRAY_SIZE(argv_init) && argv_init[i]; i++) {
+		const char *__null_terminated __safec_nullable arg =
+			__safec_main_nt_or_null(argv_init[i]);
+		if (!arg)
+			break;
+		len++;
+		len += strlen(arg);
+	}
+	for (i = 2; i < ARRAY_SIZE(envp_init) && envp_init[i]; i++) {
+		const char *__null_terminated __safec_nullable arg =
+			__safec_main_nt_or_null(envp_init[i]);
+		if (!arg)
+			break;
+		len++;
+		len += strlen(arg);
+	}
+	safec_log_unknown_bootoptions(len);
+#else
+	void *unknown_options;
+	const char *const *p;
+	size_t len;
+	char *end;
+	char *buf;
 
 	if (panic_later || (!argv_init[1] && !envp_init[2]))
 		return;
@@ -1132,63 +1340,32 @@ static void __init print_unknown_bootoptions(void)
 	 */
 	len = 1; /* null terminator */
 	for (p = &argv_init[1]; *p; p++) {
-		const char *arg = *p;
-		if (!arg)
-			break;
 		len++;
-		len += strlen(arg);
+		len += strlen(*p);
 	}
 	for (p = &envp_init[2]; *p; p++) {
-		const char *arg = *p;
-		if (!arg)
-			break;
 		len++;
-		len += strlen(arg);
+		len += strlen(*p);
 	}
 
 	unknown_options = memblock_alloc(len, SMP_CACHE_BYTES);
 	if (!unknown_options) {
-		pr_err("%s: Failed to allocate %zu bytes\n",
-			(const char *__null_terminated)__func__, len);
+		pr_err("%s: Failed to allocate %zu bytes\n", __func__, len);
 		return;
 	}
 
-#ifdef __SAFE_C__
-	__unsafe {
-		char *__bidi_indexable buf = __unsafe_forge_bidi_indexable(
-			char *, unknown_options, len);
-		buf[0] = '\0';
-		for (p = &argv_init[1]; *p; p++) {
-			const char *arg = *p;
-			if (!arg)
-				break;
-			pos += scnprintf(buf + pos, len - pos, " %s", arg);
-		}
-		for (p = &envp_init[2]; *p; p++) {
-			const char *arg = *p;
-			if (!arg)
-				break;
-			pos += scnprintf(buf + pos, len - pos, " %s", arg);
-		}
-		pr_notice("Unknown kernel command line parameters \"%s\", will be passed to user space.\n",
-			__unsafe_forge_null_terminated(const char *, &buf[1]));
-	}
-#else
-	{
-		char *end = unknown_options;
-		char *buf = unknown_options;
-		(void)pos;
-		for (p = &argv_init[1]; *p; p++)
-			end += sprintf(end, " %s", *p);
-		for (p = &envp_init[2]; *p; p++)
-			end += sprintf(end, " %s", *p);
+	end = unknown_options;
+	buf = unknown_options;
+	for (p = &argv_init[1]; *p; p++)
+		end += sprintf(end, " %s", *p);
+	for (p = &envp_init[2]; *p; p++)
+		end += sprintf(end, " %s", *p);
 
-		/* Start at unknown_options[1] to skip the initial space */
-		pr_notice("Unknown kernel command line parameters \"%s\", will be passed to user space.\n",
-			&buf[1]);
-	}
-#endif
+	/* Start at unknown_options[1] to skip the initial space */
+	pr_notice("Unknown kernel command line parameters \"%s\", will be passed to user space.\n",
+		  &buf[1]);
 	memblock_free(unknown_options, len);
+#endif
 }
 
 static void __init early_numa_node_init(void)
@@ -1242,6 +1419,62 @@ static void __init early_numa_node_init(void)
  *   Kernel command line: jumps over the \
  *   Kernel command line: lazy dog."
  */
+#ifdef __SAFE_C__
+__unsafe static void __init safec_wrap_kernel_cmdline(const char *__null_terminated cmdline,
+						      size_t len)
+{
+	const char *__bidi_indexable base = __unsafe_null_terminated_to_indexable(cmdline);
+	while (len > IDEAL_CMDLINE_LEN) {
+		const char *__bidi_indexable first_space;
+		const char *__bidi_indexable prev_cutoff;
+		const char *__bidi_indexable cutoff;
+		int to_print;
+		size_t used;
+
+		prev_cutoff = NULL;
+		cutoff = base;
+		while (true) {
+			const char *__single __null_terminated hit = strchr(
+				__unsafe_forge_null_terminated(const char *, cutoff + 1),
+				' ');
+			if (!hit) {
+				cutoff = NULL;
+				break;
+			}
+			cutoff = __unsafe_null_terminated_to_indexable(hit);
+			if (cutoff - base > IDEAL_CMDLINE_SPLIT_LEN)
+				break;
+			prev_cutoff = cutoff;
+		}
+		if (prev_cutoff)
+			cutoff = prev_cutoff;
+		else if (!cutoff)
+			break;
+
+		first_space = cutoff;
+		while (first_space > base && first_space[-1] == ' ')
+			first_space--;
+		to_print = first_space - base;
+		while (*cutoff == ' ')
+			cutoff++;
+		used = cutoff - base;
+
+		if (len == used)
+			break;
+
+		if (to_print)
+			pr_notice("%s%.*s%s\n", KERNEL_CMDLINE_PREFIX,
+				  to_print, base, KERNEL_CMDLINE_CONTINUATION);
+
+		len -= used;
+		base += used;
+	}
+	if (len)
+		pr_notice("%s%s\n", KERNEL_CMDLINE_PREFIX,
+			  __unsafe_forge_null_terminated(const char *, base));
+}
+#endif
+
 static void __init print_kernel_cmdline(const char *__safec_nullable cmdline)
 {
 	size_t len;
@@ -1258,57 +1491,7 @@ static void __init print_kernel_cmdline(const char *__safec_nullable cmdline)
 
 	len = strlen(cmdline);
 #ifdef __SAFE_C__
-	__unsafe {
-		const char *__bidi_indexable base = __unsafe_null_terminated_to_indexable(cmdline);
-		while (len > IDEAL_CMDLINE_LEN) {
-			const char *__bidi_indexable first_space;
-			const char *__bidi_indexable prev_cutoff;
-			const char *__bidi_indexable cutoff;
-			int to_print;
-			size_t used;
-
-			prev_cutoff = NULL;
-			cutoff = base;
-			while (true) {
-				const char *__single __null_terminated hit = strchr(
-					__unsafe_forge_null_terminated(const char *, cutoff + 1),
-					' ');
-				if (!hit) {
-					cutoff = NULL;
-					break;
-				}
-				cutoff = __unsafe_null_terminated_to_indexable(hit);
-				if (cutoff - base > IDEAL_CMDLINE_SPLIT_LEN)
-					break;
-				prev_cutoff = cutoff;
-			}
-			if (prev_cutoff)
-				cutoff = prev_cutoff;
-			else if (!cutoff)
-				break;
-
-			first_space = cutoff;
-			while (first_space > base && first_space[-1] == ' ')
-				first_space--;
-			to_print = first_space - base;
-			while (*cutoff == ' ')
-				cutoff++;
-			used = cutoff - base;
-
-			if (len == used)
-				break;
-
-			if (to_print)
-				pr_notice("%s%.*s%s\n", KERNEL_CMDLINE_PREFIX,
-					  to_print, base, KERNEL_CMDLINE_CONTINUATION);
-
-			len -= used;
-			base += used;
-		}
-		if (len)
-			pr_notice("%s%s\n", KERNEL_CMDLINE_PREFIX,
-				  __unsafe_forge_null_terminated(const char *, base));
-	}
+	safec_wrap_kernel_cmdline(cmdline, len);
 #else
 	while (len > IDEAL_CMDLINE_LEN) {
 		const char *first_space;
@@ -1356,6 +1539,41 @@ static void __init print_kernel_cmdline(const char *__safec_nullable cmdline)
 #endif
 }
 
+#ifdef __SAFE_C__
+static char *_Static __init safec_setup_arch_cmdline(char *cmdline)
+{
+	char *_Unchecked __single cl = cmdline;
+
+	setup_arch(&cl);
+	__unsafe { return cl; }
+}
+
+__unsafe static char *_Static __safec_nullable __init safec_parse_boot_args(void)
+{
+	size_t nparams = (size_t)(__stop___param - __start___param);
+	const struct kernel_param *__bidi_indexable kparams =
+		__unsafe_forge_bidi_indexable(const struct kernel_param *,
+					      __start___param,
+					      nparams * sizeof(*kparams));
+	return parse_args("Booting kernel",
+			  static_command_line, kparams,
+			  nparams, -1, -1, NULL, &unknown_bootoption);
+}
+
+#ifdef CONFIG_BLK_DEV_INITRD
+__unsafe static void __init safec_check_initrd_pfn(void)
+{
+	if (initrd_start && !initrd_below_start_ok &&
+	    page_to_pfn(virt_to_page((void *)initrd_start)) < min_low_pfn) {
+		pr_crit("initrd overwritten (0x%08lx < 0x%08lx) - disabling it.\n",
+			page_to_pfn(virt_to_page((void *)initrd_start)),
+			min_low_pfn);
+		initrd_start = 0;
+	}
+}
+#endif
+#endif
+
 asmlinkage __visible __init __no_sanitize_address __noreturn __no_stack_protector
 void start_kernel(void)
 {
@@ -1386,10 +1604,13 @@ void start_kernel(void)
 	 */
 	boot_cpu_init();
 	page_address_init();
-	__unsafe {
-		pr_notice("%s", __unsafe_forge_null_terminated(const char *, linux_banner));
-	}
+#ifdef __SAFE_C__
+	__safec_print_linux_banner();
+	command_line = safec_setup_arch_cmdline(command_line);
+#else
+	pr_notice("%s", linux_banner);
 	setup_arch(&command_line);
+#endif
 	mm_core_init_early();
 	/* Static keys and static calls are needed by LSMs */
 	jump_label_init();
@@ -1407,34 +1628,41 @@ void start_kernel(void)
 	/* parameters may set static keys */
 	parse_early_param();
 #ifdef __SAFE_C__
-	__unsafe {
-		size_t nparams = (size_t)(__stop___param - __start___param);
-		const struct kernel_param *__bidi_indexable kparams =
-			__unsafe_forge_bidi_indexable(const struct kernel_param *,
-						      __start___param,
-						      nparams * sizeof(*kparams));
-		after_dashes = parse_args("Booting kernel",
-					  static_command_line, kparams,
-					  nparams, -1, -1, NULL, &unknown_bootoption);
+	after_dashes = safec_parse_boot_args();
+	print_unknown_bootoptions();
+	if (extra_init_args) {
+		char *args;
+
+		__unsafe { args = extra_init_args; }
+		if (args)
+			parse_args("Setting extra init args", args,
+				   NULL, 0, -1, -1, NULL, set_init_arg);
 	}
 #else
 	after_dashes = parse_args("Booting kernel",
 				  static_command_line, __start___param,
 				  __stop___param - __start___param,
 				  -1, -1, NULL, &unknown_bootoption);
-#endif
 	print_unknown_bootoptions();
-	if (extra_init_args)
-		parse_args("Setting extra init args", extra_init_args,
-			   NULL, 0, -1, -1, NULL, set_init_arg);
+	if (extra_init_args) {
+		char *args;
+
+		__unsafe { args = extra_init_args; }
+		if (args)
+			parse_args("Setting extra init args", args,
+				   NULL, 0, -1, -1, NULL, set_init_arg);
+	}
+#endif
 	if (!IS_ERR_OR_NULL(after_dashes))
 		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
 			   NULL, set_init_arg);
 
 	/* Architectural and non-timekeeping rng init, before allocator init */
-	__unsafe {
-		random_init_early(__unsafe_forge_null_terminated(const char *, command_line));
-	}
+#ifdef __SAFE_C__
+	random_init_early(__safec_main_nt_mut(command_line));
+#else
+	random_init_early(command_line);
+#endif
 
 	/*
 	 * These use large bootmem allocations and must precede
@@ -1524,8 +1752,19 @@ void start_kernel(void)
 	 */
 	console_init();
 	if (panic_later)
+#ifdef __SAFE_C__
+	{
+		const char *__null_terminated __safec_nullable pp =
+			__safec_main_nt_or_null(panic_param);
+
+		panic("Too many boot %s vars at `%s'",
+		      __safec_main_nt(panic_later),
+		      pp ? pp : "");
+	}
+#else
 		panic("Too many boot %s vars at `%s'", panic_later,
 		      panic_param);
+#endif
 
 	lockdep_init();
 
@@ -1537,6 +1776,9 @@ void start_kernel(void)
 	locking_selftest();
 
 #ifdef CONFIG_BLK_DEV_INITRD
+#ifdef __SAFE_C__
+	safec_check_initrd_pfn();
+#else
 	if (initrd_start && !initrd_below_start_ok &&
 	    page_to_pfn(virt_to_page((void *)initrd_start)) < min_low_pfn) {
 		pr_crit("initrd overwritten (0x%08lx < 0x%08lx) - disabling it.\n",
@@ -1544,6 +1786,7 @@ void start_kernel(void)
 		    min_low_pfn);
 		initrd_start = 0;
 	}
+#endif
 #endif
 	setup_per_cpu_pageset();
 	numa_policy_init();
@@ -1684,7 +1927,7 @@ static bool __init_or_module initcall_blacklisted(initcall_t fn)
 #endif
 __setup("initcall_blacklist=", initcall_blacklist);
 
-static __init_or_module void
+__unsafe static __init_or_module void
 trace_initcall_start_cb(void *data, initcall_t fn)
 {
 	ktime_t *__single calltime = data;
@@ -1693,7 +1936,7 @@ trace_initcall_start_cb(void *data, initcall_t fn)
 	*calltime = ktime_get();
 }
 
-static __init_or_module void
+__unsafe static __init_or_module void
 trace_initcall_finish_cb(void *data, initcall_t fn, int ret)
 {
 	ktime_t rettime;
@@ -1710,7 +1953,7 @@ trace_initcall_level_cb(void *__safec_nullable data, const char *level)
 	printk(KERN_DEBUG "entering initcall level: %s\n", level);
 }
 
-static ktime_t initcall_calltime;
+__unsafe static ktime_t initcall_calltime;
 
 #ifdef TRACEPOINTS_ENABLED
 static void __init initcall_debug_enable(void)
@@ -1793,7 +2036,7 @@ static initcall_entry_t *initcall_levels[] __initdata = {
 #endif
 
 /* Keep these in sync with initcalls in include/linux/init.h */
-static const char *initcall_level_names[] __initdata = {
+static const char *const initcall_level_names[] __initconst = {
 	"pure",
 	"core",
 	"postcore",
@@ -1829,33 +2072,34 @@ static int __init ignore_unknown_bootoption(char *param, char *_Unchecked __safe
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static void __init do_initcall_level(int level, char *command_line)
+{
+	size_t nparams = (size_t)(__stop___param - __start___param);
+	const struct kernel_param *__bidi_indexable kparams =
+		__unsafe_forge_bidi_indexable(const struct kernel_param *,
+					      __start___param,
+					      nparams * sizeof(*kparams));
+	initcall_entry_t *_Unchecked fn = initcall_level_entry(level);
+	initcall_entry_t *_Unchecked end = initcall_level_entry(level + 1);
+	size_t bytes = (uintptr_t)end > (uintptr_t)fn ?
+		(size_t)((uintptr_t)end - (uintptr_t)fn) : 0;
+	initcall_entry_t *__bidi_indexable entries =
+		__unsafe_forge_bidi_indexable(initcall_entry_t *, fn, bytes);
+	size_t count = bytes / sizeof(*entries);
+
+	parse_args(initcall_level_names[level],
+		   command_line, kparams, nparams,
+		   level, level,
+		   NULL, ignore_unknown_bootoption);
+
+	do_trace_initcall_level(initcall_level_names[level]);
+	for (size_t i = 0; i < count; i++)
+		do_one_initcall(initcall_from_entry(&entries[i]));
+}
+#else
 static void __init do_initcall_level(int level, char *command_line)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t nparams = (size_t)(__stop___param - __start___param);
-		const struct kernel_param *__bidi_indexable kparams =
-			__unsafe_forge_bidi_indexable(const struct kernel_param *,
-						      __start___param,
-						      nparams * sizeof(*kparams));
-		initcall_entry_t *_Unchecked fn = initcall_level_entry(level);
-		initcall_entry_t *_Unchecked end = initcall_level_entry(level + 1);
-		size_t bytes = (uintptr_t)end > (uintptr_t)fn ?
-			(size_t)((uintptr_t)end - (uintptr_t)fn) : 0;
-		initcall_entry_t *__bidi_indexable entries =
-			__unsafe_forge_bidi_indexable(initcall_entry_t *, fn, bytes);
-		size_t count = bytes / sizeof(*entries);
-
-		parse_args(initcall_level_names[level],
-			   command_line, kparams, nparams,
-			   level, level,
-			   NULL, ignore_unknown_bootoption);
-
-		do_trace_initcall_level(initcall_level_names[level]);
-		for (size_t i = 0; i < count; i++)
-			do_one_initcall(initcall_from_entry(&entries[i]));
-	}
-#else
 	initcall_entry_t *fn;
 
 	parse_args(initcall_level_names[level],
@@ -1867,31 +2111,61 @@ static void __init do_initcall_level(int level, char *command_line)
 	do_trace_initcall_level(initcall_level_names[level]);
 	for (fn = initcall_levels[level]; fn < initcall_levels[level+1]; fn++)
 		do_one_initcall(initcall_from_entry(fn));
-#endif
 }
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static char *__safec_bidi_indexable __safec_nullable _Owned __init
+safec_alloc_initcall_cmdline(size_t len)
+{
+	return __unsafe_forge_bidi_indexable(char *__safec_nullable,
+					     kzalloc(len, GFP_KERNEL), len);
+}
+
+__unsafe static void __init safec_free_initcall_cmdline(char *_Owned p)
+{
+	kfree(p);
+}
+#endif
 
 static void __init do_initcalls(void)
 {
 	int level;
 	size_t len = saved_command_line_len + 1;
-	void *__safec_nullable raw = kzalloc(len, GFP_KERNEL);
+#ifdef __SAFE_C__
+	char *__safec_bidi_indexable __safec_nullable _Owned command_line =
+		safec_alloc_initcall_cmdline(len);
 
-	if (!raw)
+	if (!command_line)
 		panic("%s: Failed to allocate %zu bytes\n",
 		      (const char *__null_terminated)__func__, len);
 
 	for (level = 0; level < ARRAY_SIZE(initcall_level_names); level++) {
-		__unsafe {
-			char *__single command_line = __unsafe_forge_single(char *, raw);
-			if (saved_command_line)
-				strscpy(command_line, saved_command_line, len);
-			else
-				command_line[0] = '\0';
-			do_initcall_level(level, command_line);
-		}
+		if (saved_command_line)
+			strscpy(command_line, saved_command_line, len);
+		else
+			command_line[0] = '\0';
+		do_initcall_level(level, command_line);
+	}
+
+	safec_free_initcall_cmdline(command_line);
+#else
+	void *raw = kzalloc(len, GFP_KERNEL);
+
+	if (!raw)
+		panic("%s: Failed to allocate %zu bytes\n", __func__, len);
+
+	for (level = 0; level < ARRAY_SIZE(initcall_level_names); level++) {
+		char *command_line = raw;
+		if (saved_command_line)
+			strscpy(command_line, saved_command_line, len);
+		else
+			command_line[0] = '\0';
+		do_initcall_level(level, command_line);
 	}
 
 	kfree(raw);
+#endif
 }
 
 /*
@@ -1911,42 +2185,43 @@ static void __init do_basic_setup(void)
 	do_initcalls();
 }
 
+#ifdef __SAFE_C__
+__unsafe static void __init do_pre_smp_initcalls(void)
+{
+	size_t bytes = (uintptr_t)__initcall0_start > (uintptr_t)__initcall_start ?
+		(size_t)((uintptr_t)__initcall0_start - (uintptr_t)__initcall_start) : 0;
+	initcall_entry_t *__bidi_indexable entries =
+		__unsafe_forge_bidi_indexable(initcall_entry_t *,
+					      __initcall_start, bytes);
+	size_t count = bytes / sizeof(*entries);
+
+	do_trace_initcall_level("early");
+	for (size_t i = 0; i < count; i++)
+		do_one_initcall(initcall_from_entry(&entries[i]));
+}
+#else
 static void __init do_pre_smp_initcalls(void)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		size_t bytes = (uintptr_t)__initcall0_start > (uintptr_t)__initcall_start ?
-			(size_t)((uintptr_t)__initcall0_start - (uintptr_t)__initcall_start) : 0;
-		initcall_entry_t *__bidi_indexable entries =
-			__unsafe_forge_bidi_indexable(initcall_entry_t *,
-						      __initcall_start, bytes);
-		size_t count = bytes / sizeof(*entries);
-
-		do_trace_initcall_level("early");
-		for (size_t i = 0; i < count; i++)
-			do_one_initcall(initcall_from_entry(&entries[i]));
-	}
-#else
 	initcall_entry_t *fn;
 
 	do_trace_initcall_level("early");
 	for (fn = __initcall_start; fn < __initcall0_start; fn++)
 		do_one_initcall(initcall_from_entry(fn));
-#endif
 }
+#endif
 
-static int run_init_process(const char *init_filename)
+__unsafe static int run_init_process(const char *init_filename)
 {
-	const char *__safec_nullable const *p;
+	unsigned int i;
 
 	argv_init[0] = init_filename;
 	pr_info("Run %s as init process\n", init_filename);
 	pr_debug("  with arguments:\n");
-	for (p = argv_init; *p; p++)
-		pr_debug("    %s\n", *p);
+	for (i = 0; i < ARRAY_SIZE(argv_init) && argv_init[i]; i++)
+		pr_debug("    %s\n", argv_init[i]);
 	pr_debug("  with environment:\n");
-	for (p = envp_init; *p; p++)
-		pr_debug("    %s\n", *p);
+	for (i = 0; i < ARRAY_SIZE(envp_init) && envp_init[i]; i++)
+		pr_debug("    %s\n", envp_init[i]);
 	return kernel_execve(init_filename, argv_init, envp_init);
 }
 
@@ -1981,9 +2256,7 @@ static int __init set_debug_rodata(char *__safec_nullable str)
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		str_nt = str ? __unsafe_forge_null_terminated(const char *__single, str) : NULL;
-	}
+	str_nt = __safec_main_nt_mut_or_null(str);
 #else
 	str_nt = str;
 #endif
@@ -2066,7 +2339,11 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 	if (ramdisk_execute_command) {
+#ifdef __SAFE_C__
+		const char *__null_terminated cmd = __safec_main_nt(ramdisk_execute_command);
+#else
 		const char *cmd = ramdisk_execute_command;
+#endif
 		ret = run_init_process(cmd);
 		if (!ret)
 			return 0;
@@ -2080,7 +2357,11 @@ static int __ref kernel_init(void *unused)
 	 * trying to recover a really broken machine.
 	 */
 	if (execute_command) {
+#ifdef __SAFE_C__
+		const char *__null_terminated cmd = __safec_main_nt(execute_command);
+#else
 		const char *cmd = execute_command;
+#endif
 		ret = run_init_process(cmd);
 		if (!ret)
 			return 0;
@@ -2121,6 +2402,13 @@ void __init console_on_rootfs(void)
 	fput(file);
 }
 
+#ifdef __SAFE_C__
+__unsafe static void __init safec_set_cad_pid(void)
+{
+	rcu_assign_pointer(cad_pid, get_pid(task_pid(current)));
+}
+#endif
+
 static noinline void __init kernel_init_freeable(void)
 {
 	/* Now the scheduler is fully set up and can do blocking allocations */
@@ -2131,7 +2419,11 @@ static noinline void __init kernel_init_freeable(void)
 	 */
 	set_mems_allowed(node_states[N_MEMORY]);
 
-	__unsafe { rcu_assign_pointer(cad_pid, get_pid(task_pid(current))); }
+#ifdef __SAFE_C__
+	safec_set_cad_pid();
+#else
+	rcu_assign_pointer(cad_pid, get_pid(task_pid(current)));
+#endif
 
 	smp_prepare_cpus(setup_max_cpus);
 
@@ -2162,6 +2454,20 @@ static noinline void __init kernel_init_freeable(void)
 	 * the work
 	 */
 	int ramdisk_command_access;
+#ifdef __SAFE_C__
+	const char *__null_terminated __safec_nullable rdinit_cmd =
+		__safec_main_nt_or_null(ramdisk_execute_command);
+
+	ramdisk_command_access = rdinit_cmd ? init_eaccess(rdinit_cmd) : -ENOENT;
+	if (ramdisk_command_access != 0) {
+		if (ramdisk_execute_command_set)
+			pr_warn("check access for rdinit=%s failed: %i, ignoring\n",
+				rdinit_cmd ? rdinit_cmd : "",
+				ramdisk_command_access);
+		ramdisk_execute_command = NULL;
+		prepare_namespace();
+	}
+#else
 	ramdisk_command_access = ramdisk_execute_command ?
 		init_eaccess(ramdisk_execute_command) : -ENOENT;
 	if (ramdisk_command_access != 0) {
@@ -2172,6 +2478,7 @@ static noinline void __init kernel_init_freeable(void)
 		ramdisk_execute_command = NULL;
 		prepare_namespace();
 	}
+#endif
 
 	/*
 	 * Ok, we have completed the initial bootup, and

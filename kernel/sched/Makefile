@@ -40,3 +40,6 @@ obj-y += core.o
 obj-y += fair.o
 obj-y += build_policy.o
 obj-y += build_utility.o
+
+SAFEC_OWNERSHIP_core.o := y
+SAFEC_OWNERSHIP_fair.o := y

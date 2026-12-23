@@ -37,6 +37,48 @@ static DEFINE_PER_CPU_SHARED_ALIGNED(struct aperfmperf, cpu_samples) = {
 	.seq = SEQCNT_ZERO(cpu_samples.seq)
 };
 
+__unsafe static __always_inline void
+aperfmperf_write_sample_refs(u64 aperf, u64 mperf)
+{
+	this_cpu_write(cpu_samples.aperf, aperf);
+	this_cpu_write(cpu_samples.mperf, mperf);
+}
+
+__unsafe static __always_inline void
+aperfmperf_update_this_cpu_samples(u64 *acnt, u64 *mcnt)
+{
+	struct aperfmperf *s = this_cpu_ptr(&cpu_samples);
+	u64 aperf, mperf;
+
+	rdmsrq(MSR_IA32_APERF, aperf);
+	rdmsrq(MSR_IA32_MPERF, mperf);
+	*acnt = aperf - s->aperf;
+	*mcnt = mperf - s->mperf;
+
+	s->aperf = aperf;
+	s->mperf = mperf;
+
+	raw_write_seqcount_begin(&s->seq);
+	s->last_update = jiffies;
+	s->acnt = *acnt;
+	s->mcnt = *mcnt;
+	raw_write_seqcount_end(&s->seq);
+}
+
+__unsafe static __always_inline void
+aperfmperf_read_cpu_samples(int cpu, unsigned long *last, u64 *acnt, u64 *mcnt)
+{
+	struct aperfmperf *s = per_cpu_ptr(&cpu_samples, cpu);
+	unsigned int seq;
+
+	do {
+		seq = raw_read_seqcount_begin(&s->seq);
+		*last = s->last_update;
+		*acnt = s->acnt;
+		*mcnt = s->mcnt;
+	} while (read_seqcount_retry(&s->seq, seq));
+}
+
 static void init_counter_refs(void *__safec_nullable data)
 {
 	u64 aperf, mperf;
@@ -44,8 +86,7 @@ static void init_counter_refs(void *__safec_nullable data)
 	rdmsrq(MSR_IA32_APERF, aperf);
 	rdmsrq(MSR_IA32_MPERF, mperf);
 
-	this_cpu_write(cpu_samples.aperf, aperf);
-	this_cpu_write(cpu_samples.mperf, mperf);
+	aperfmperf_write_sample_refs(aperf, mperf);
 }
 
 #if defined(CONFIG_X86_64) && defined(CONFIG_SMP)
@@ -473,25 +514,12 @@ static inline void scale_freq_tick(u64 acnt, u64 mcnt) { }
 
 void arch_scale_freq_tick(void)
 {
-	struct aperfmperf *s = this_cpu_ptr(&cpu_samples);
-	u64 acnt, mcnt, aperf, mperf;
+	u64 acnt, mcnt;
 
 	if (!cpu_feature_enabled(X86_FEATURE_APERFMPERF))
 		return;
 
-	rdmsrq(MSR_IA32_APERF, aperf);
-	rdmsrq(MSR_IA32_MPERF, mperf);
-	acnt = aperf - s->aperf;
-	mcnt = mperf - s->mperf;
-
-	s->aperf = aperf;
-	s->mperf = mperf;
-
-	raw_write_seqcount_begin(&s->seq);
-	s->last_update = jiffies;
-	s->acnt = acnt;
-	s->mcnt = mcnt;
-	raw_write_seqcount_end(&s->seq);
+	aperfmperf_update_this_cpu_samples(&acnt, &mcnt);
 
 	scale_freq_tick(acnt, mcnt);
 }
@@ -505,20 +533,14 @@ void arch_scale_freq_tick(void)
 
 int arch_freq_get_on_cpu(int cpu)
 {
-	struct aperfmperf *s = per_cpu_ptr(&cpu_samples, cpu);
-	unsigned int seq, freq;
+	unsigned int freq;
 	unsigned long last;
 	u64 acnt, mcnt;
 
 	if (!cpu_feature_enabled(X86_FEATURE_APERFMPERF))
 		goto fallback;
 
-	do {
-		seq = raw_read_seqcount_begin(&s->seq);
-		last = s->last_update;
-		acnt = s->acnt;
-		mcnt = s->mcnt;
-	} while (read_seqcount_retry(&s->seq, seq));
+	aperfmperf_read_cpu_samples(cpu, &last, &acnt, &mcnt);
 
 	/*
 	 * Bail on invalid count and when the last update was too long ago,

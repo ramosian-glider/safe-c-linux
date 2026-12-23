@@ -329,12 +329,6 @@ alps_set_dev3_err(struct alps_data *priv, int error)
 	priv->dev3 = ERR_PTR(error);
 }
 
-__unsafe static __always_inline bool
-alps_is_err_dev(const struct input_dev *dev)
-{
-	return IS_ERR(dev);
-}
-
 __unsafe static __always_inline struct alps_data *
 alps_from_timer(struct timer_list *t)
 {
@@ -1795,7 +1789,7 @@ static void alps_report_bare_ps2_packet(struct psmouse *psmouse,
 			schedule_work(&priv->dev3_register_work);
 			return;
 		}
-		if (unlikely(alps_is_err_dev(dev3)))
+		if (unlikely(IS_ERR(dev3)))
 			return;
 		if (report_buttons)
 			alps_report_buttons(dev3, NULL,
@@ -3517,7 +3511,7 @@ static void alps_disconnect(struct psmouse *psmouse)
 	if (alps_dev2(priv))
 		input_unregister_device(alps_dev2(priv));
 	dev3 = alps_dev3(alps_priv(psmouse));
-	if (dev3 && !alps_is_err_dev(dev3))
+	if (dev3 && !IS_ERR(dev3))
 		input_unregister_device(dev3);
 	alps_free_priv(psmouse);
 }

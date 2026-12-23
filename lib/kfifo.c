@@ -14,6 +14,93 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+kfifo_set_owned_data(struct __kfifo *fifo, void *_Owned __safec_nullable data)
+{
+	fifo->data = data;
+}
+
+__unsafe static __always_inline void
+kfifo_memcpy_in(struct __kfifo *fifo, unsigned int off, const void *src,
+		unsigned int src_off, unsigned int n)
+{
+	unsigned char *__unsafe_indexable d = fifo->data;
+	const unsigned char *__unsafe_indexable s = src;
+
+	memcpy(__unsafe_forge_bidi_indexable(void *, d + off, n),
+	       __unsafe_forge_bidi_indexable(const void *, s + src_off, n), n);
+}
+
+__unsafe static __always_inline void
+kfifo_memcpy_out(void *dst, unsigned int dst_off, const struct __kfifo *fifo,
+		 unsigned int off, unsigned int n)
+{
+	unsigned char *__unsafe_indexable d = dst;
+	const unsigned char *__unsafe_indexable s = fifo->data;
+
+	memcpy(__unsafe_forge_bidi_indexable(void *, d + dst_off, n),
+	       __unsafe_forge_bidi_indexable(const void *, s + off, n), n);
+}
+
+__unsafe static __always_inline unsigned long
+kfifo_cfu_slice(struct __kfifo *fifo, unsigned int off,
+		const void __user *from, unsigned int src_off, unsigned int n)
+{
+	unsigned char *__unsafe_indexable d = fifo->data;
+	const char __user *__unsafe_indexable s = from;
+
+	return copy_from_user(
+		__unsafe_forge_bidi_indexable(void *, d + off, n),
+		__unsafe_forge_bidi_indexable(const void __user *, s + src_off, n),
+		n);
+}
+
+__unsafe static __always_inline unsigned long
+kfifo_ctu_slice(void __user *to, unsigned int dst_off,
+		const struct __kfifo *fifo, unsigned int off, unsigned int n)
+{
+	char __user *__unsafe_indexable d = to;
+	const unsigned char *__unsafe_indexable s = fifo->data;
+
+	return copy_to_user(
+		__unsafe_forge_bidi_indexable(void __user *, d + dst_off, n),
+		__unsafe_forge_bidi_indexable(const void *, s + off, n), n);
+}
+
+__unsafe static __always_inline void
+kfifo_sg_set_buf_off(struct scatterlist *sgl, const struct __kfifo *fifo,
+		     unsigned int data_offset, unsigned int len)
+{
+	const void *__single buf = __unsafe_forge_single(const void *,
+		((const unsigned char *__unsafe_indexable)fifo->data) + data_offset);
+
+	sg_set_buf(sgl, buf, len);
+}
+
+__unsafe static __always_inline struct scatterlist *
+kfifo_sg_at(struct scatterlist *sgl, unsigned int n)
+{
+	return __unsafe_forge_single(struct scatterlist *,
+		((struct scatterlist *__unsafe_indexable)sgl) + n);
+}
+
+__unsafe static __always_inline void
+kfifo_poke_byte(struct __kfifo *fifo, unsigned int idx, unsigned char val)
+{
+	unsigned char *__unsafe_indexable data = fifo->data;
+
+	data[idx] = val;
+}
+
+__unsafe static __always_inline void kfifo_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+#else
+#define kfifo_bug_on(cond) BUG_ON(cond)
+#endif
+
 /*
  * internal helper to calculate the unused elements in a fifo
  */
@@ -41,12 +128,26 @@ int __kfifo_alloc_node(struct __kfifo *fifo, unsigned int size,
 		return -EINVAL;
 	}
 
+#ifdef __SAFE_C__
+	{
+		void *_Owned __single __safec_nullable data =
+			kmalloc_array_node(size, esize, gfp_mask, node);
+
+		if (!data) {
+			fifo->data = NULL;
+			fifo->mask = 0;
+			return -ENOMEM;
+		}
+		kfifo_set_owned_data(fifo, data);
+	}
+#else
 	fifo->data = kmalloc_array_node(size, esize, gfp_mask, node);
 
 	if (!fifo->data) {
 		fifo->mask = 0;
 		return -ENOMEM;
 	}
+#endif
 	fifo->mask = size - 1;
 
 	return 0;
@@ -55,8 +156,13 @@ EXPORT_SYMBOL(__kfifo_alloc_node);
 
 void __kfifo_free(struct __kfifo *fifo)
 {
-	if (fifo->data)
+	if (fifo->data) {
+#ifdef __SAFE_C__
+		__unsafe { kfree(fifo->data); }
+#else
 		kfree(fifo->data);
+#endif
+	}
 	fifo->in = 0;
 	fifo->out = 0;
 	fifo->esize = 0;
@@ -106,17 +212,9 @@ static void kfifo_copy_in(struct __kfifo *fifo, const void *src,
 		return;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned char *__unsafe_indexable d = fifo->data;
-		const unsigned char *__unsafe_indexable s = src;
-
-		memcpy(__unsafe_forge_bidi_indexable(void *, d + off, l),
-		       __unsafe_forge_bidi_indexable(const void *, s, l), l);
-		if (len > l)
-			memcpy(__unsafe_forge_bidi_indexable(void *, d, len - l),
-			       __unsafe_forge_bidi_indexable(const void *, s + l, len - l),
-			       len - l);
-	}
+	kfifo_memcpy_in(fifo, off, src, 0, l);
+	if (len > l)
+		kfifo_memcpy_in(fifo, 0, src, l, len - l);
 #else
 	memcpy(fifo->data + off, src, l);
 	memcpy(fifo->data, src + l, len - l);
@@ -161,17 +259,9 @@ static void kfifo_copy_out(struct __kfifo *fifo, void *dst,
 		return;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned char *__unsafe_indexable d = dst;
-		const unsigned char *__unsafe_indexable s = fifo->data;
-
-		memcpy(__unsafe_forge_bidi_indexable(void *, d, l),
-		       __unsafe_forge_bidi_indexable(const void *, s + off, l), l);
-		if (len > l)
-			memcpy(__unsafe_forge_bidi_indexable(void *, d + l, len - l),
-			       __unsafe_forge_bidi_indexable(const void *, s, len - l),
-			       len - l);
-	}
+	kfifo_memcpy_out(dst, 0, fifo, off, l);
+	if (len > l)
+		kfifo_memcpy_out(dst, l, fifo, 0, len - l);
 #else
 	memcpy(dst, fifo->data + off, l);
 	memcpy(dst + l, fifo->data, len - l);
@@ -241,24 +331,13 @@ static unsigned long kfifo_copy_from_user(struct __kfifo *fifo,
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
-		unsigned char *__unsafe_indexable d = fifo->data;
-		const char __user *__unsafe_indexable s = from;
-
-		ret = copy_from_user(
-			__unsafe_forge_bidi_indexable(void *, d + off, l),
-			__unsafe_forge_bidi_indexable(const void __user *, s, l),
-			l);
+	ret = kfifo_cfu_slice(fifo, off, from, 0, l);
+	if (unlikely(ret))
+		ret = DIV_ROUND_UP(ret + len - l, esize);
+	else if (len > l) {
+		ret = kfifo_cfu_slice(fifo, 0, from, l, len - l);
 		if (unlikely(ret))
-			ret = DIV_ROUND_UP(ret + len - l, esize);
-		else if (len > l) {
-			ret = copy_from_user(
-				__unsafe_forge_bidi_indexable(void *, d, len - l),
-				__unsafe_forge_bidi_indexable(const void __user *, s + l, len - l),
-				len - l);
-			if (unlikely(ret))
-				ret = DIV_ROUND_UP(ret, esize);
-		}
+			ret = DIV_ROUND_UP(ret, esize);
 	}
 #else
 	ret = copy_from_user(fifo->data + off, from, l);
@@ -327,24 +406,13 @@ static unsigned long kfifo_copy_to_user(struct __kfifo *fifo, void __user *to,
 	}
 
 #ifdef __SAFE_C__
-	__unsafe {
-		char __user *__unsafe_indexable d = to;
-		const unsigned char *__unsafe_indexable s = fifo->data;
-
-		ret = copy_to_user(
-			__unsafe_forge_bidi_indexable(void __user *, d, l),
-			__unsafe_forge_bidi_indexable(const void *, s + off, l),
-			l);
+	ret = kfifo_ctu_slice(to, 0, fifo, off, l);
+	if (unlikely(ret))
+		ret = DIV_ROUND_UP(ret + len - l, esize);
+	else if (len > l) {
+		ret = kfifo_ctu_slice(to, l, fifo, 0, len - l);
 		if (unlikely(ret))
-			ret = DIV_ROUND_UP(ret + len - l, esize);
-		else if (len > l) {
-			ret = copy_to_user(
-				__unsafe_forge_bidi_indexable(void __user *, d + l, len - l),
-				__unsafe_forge_bidi_indexable(const void *, s, len - l),
-				len - l);
-			if (unlikely(ret))
-				ret = DIV_ROUND_UP(ret, esize);
-		}
+			ret = DIV_ROUND_UP(ret, esize);
 	}
 #else
 	ret = copy_to_user(to, fifo->data + off, l);
@@ -399,11 +467,7 @@ static unsigned int setup_sgl_buf(struct __kfifo *fifo, struct scatterlist *sgl,
 		return 0;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		const void *__single buf = __unsafe_forge_single(const void *,
-			((const unsigned char *__unsafe_indexable)fifo->data) + data_offset);
-		sg_set_buf(sgl, buf, len);
-	}
+	kfifo_sg_set_buf_off(sgl, fifo, data_offset, len);
 #else
 	{
 		const void *buf = fifo->data + data_offset;
@@ -437,12 +501,8 @@ static unsigned int setup_sgl(struct __kfifo *fifo, struct scatterlist *sgl,
 
 	n = setup_sgl_buf(fifo, sgl, off, nents, len_to_end, dma);
 #ifdef __SAFE_C__
-	__unsafe {
-		n += setup_sgl_buf(fifo,
-			__unsafe_forge_single(struct scatterlist *,
-				((struct scatterlist *__unsafe_indexable)sgl) + n),
-			0, nents - n, len - len_to_end, dma);
-	}
+	n += setup_sgl_buf(fifo, kfifo_sg_at(sgl, n), 0, nents - n,
+			   len - len_to_end, dma);
 #else
 	n += setup_sgl_buf(fifo, sgl + n, 0, nents - n, len - len_to_end, dma);
 #endif
@@ -535,17 +595,12 @@ static void __kfifo_poke_n(struct __kfifo *fifo, unsigned int n, size_t recsize)
 {
 	unsigned int mask = fifo->mask;
 #ifdef __SAFE_C__
-	unsigned char *__unsafe_indexable data;
-
 	if (!fifo->data)
 		return;
-	__unsafe {
-		data = fifo->data;
-		__KFIFO_POKE(data, fifo->in, mask, n);
-
-		if (recsize > 1)
-			__KFIFO_POKE(data, fifo->in + 1, mask, n >> 8);
-	}
+	kfifo_poke_byte(fifo, fifo->in & mask, (unsigned char)n);
+	if (recsize > 1)
+		kfifo_poke_byte(fifo, (fifo->in + 1) & mask,
+				(unsigned char)(n >> 8));
 #else
 	unsigned char *data = fifo->data;
 
@@ -689,7 +744,7 @@ unsigned int __kfifo_dma_in_prepare_r(struct __kfifo *fifo,
 	struct scatterlist *sgl, int nents, unsigned int len, size_t recsize,
 	dma_addr_t dma)
 {
-	BUG_ON(!nents);
+	kfifo_bug_on(!nents);
 
 	len = __kfifo_max_r(len, recsize);
 
@@ -713,7 +768,7 @@ unsigned int __kfifo_dma_out_prepare_r(struct __kfifo *fifo,
 	struct scatterlist *sgl, int nents, unsigned int len, size_t recsize,
 	dma_addr_t dma)
 {
-	BUG_ON(!nents);
+	kfifo_bug_on(!nents);
 
 	len = __kfifo_max_r(len, recsize);
 

@@ -22,7 +22,7 @@ struct ptdump_state {
 	void (*effective_prot_pud)(struct ptdump_state *st, pud_t pud);
 	void (*effective_prot_p4d)(struct ptdump_state *st, p4d_t p4d);
 	void (*effective_prot_pgd)(struct ptdump_state *st, pgd_t pgd);
-	const struct ptdump_range *range;
+	const struct ptdump_range *_Unchecked range;
 };
 
 bool ptdump_walk_pgd_level_core(struct seq_file *m,

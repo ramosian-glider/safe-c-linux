@@ -70,18 +70,18 @@ static_assert(sizeof(struct prefix_info) == 32);
 
 struct in6_validator_info {
 	struct in6_addr		i6vi_addr;
-	struct inet6_dev	*i6vi_dev;
-	struct netlink_ext_ack	*extack;
+	struct inet6_dev	*_Unchecked i6vi_dev;
+	struct netlink_ext_ack	*_Unchecked extack;
 };
 
 struct ifa6_config {
-	const struct in6_addr	*pfx;
+	const struct in6_addr	*_Unchecked pfx;
 	unsigned int		plen;
 
 	u8			ifa_proto;
 
-	const struct in6_addr	*peer_pfx;
-	struct inet6_ifaddr	*ifpub;
+	const struct in6_addr	*_Unchecked peer_pfx;
+	struct inet6_ifaddr	*_Unchecked ifpub;
 	unsigned long		cstamp;
 	unsigned long		tstamp;
 
@@ -475,16 +475,6 @@ static inline void in6_dev_put(struct inet6_dev *idev)
 		in6_dev_finish_destroy(idev);
 }
 
-static inline void in6_dev_put_clear(struct inet6_dev *__safec_nullable *pidev)
-{
-	struct inet6_dev *__safec_nullable idev = *pidev;
-
-	if (idev) {
-		in6_dev_put(idev);
-		*pidev = NULL;
-	}
-}
-
 static inline void __in6_dev_put(struct inet6_dev *idev)
 {
 	refcount_dec(&idev->refcnt);
@@ -641,4 +631,18 @@ int inet6_fill_ifmcaddr(struct sk_buff *skb,
 int inet6_fill_ifacaddr(struct sk_buff *skb,
 			const struct ifacaddr6 *ifaca,
 			struct inet6_fill_args *args);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+static inline void in6_dev_put_clear(struct inet6_dev *__safec_nullable *pidev)
+{
+	struct inet6_dev *__safec_nullable idev = *pidev;
+
+	if (idev) {
+		in6_dev_put(idev);
+		*pidev = NULL;
+	}
+}
 #endif

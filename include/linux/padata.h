@@ -35,7 +35,7 @@
  */
 struct padata_priv {
 	struct list_head	list;
-	struct parallel_data	*pd;
+	struct parallel_data	*_Unchecked pd;
 	int			cb_cpu;
 	unsigned int		seq_nr;
 	int			info;
@@ -64,7 +64,7 @@ struct padata_list {
 struct padata_serial_queue {
        struct padata_list    serial;
        struct work_struct    work;
-       struct parallel_data *pd;
+       struct parallel_data *_Unchecked pd;
 };
 
 /**
@@ -92,9 +92,9 @@ struct padata_cpumask {
  * @cpumask: The cpumasks in use for parallel and serial workers.
  */
 struct parallel_data {
-	struct padata_shell		*ps;
-	struct padata_list		__percpu *reorder_list;
-	struct padata_serial_queue	__percpu *squeue;
+	struct padata_shell		*_Unchecked ps;
+	struct padata_list		__percpu *_Unchecked reorder_list;
+	struct padata_serial_queue	__percpu *_Unchecked squeue;
 	refcount_t			refcnt;
 	unsigned int			seq_nr;
 	unsigned int			processed;
@@ -113,9 +113,9 @@ struct parallel_data {
  * @list: List entry in padata_instance list.
  */
 struct padata_shell {
-	struct padata_instance		*pinst;
-	struct parallel_data __rcu	*pd;
-	struct parallel_data		*opd;
+	struct padata_instance		*_Unchecked pinst;
+	struct parallel_data __rcu	*_Unchecked pd;
+	struct parallel_data		*_Unchecked opd;
 	struct list_head		list;
 };
 
@@ -137,7 +137,7 @@ struct padata_shell {
  */
 struct padata_mt_job {
 	void (*thread_fn)(unsigned long start, unsigned long end, void *arg);
-	void			*fn_arg;
+	void			*_Unchecked __safec_nullable fn_arg;
 	unsigned long		start;
 	unsigned long		size;
 	unsigned long		align;
@@ -161,8 +161,8 @@ struct padata_mt_job {
  */
 struct padata_instance {
 	struct hlist_node		cpuhp_node;
-	struct workqueue_struct		*parallel_wq;
-	struct workqueue_struct		*serial_wq;
+	struct workqueue_struct		*_Unchecked parallel_wq;
+	struct workqueue_struct		*_Unchecked serial_wq;
 	struct list_head		pslist;
 	struct padata_cpumask		cpumask;
 	cpumask_var_t			validate_cpumask;
@@ -190,7 +190,9 @@ extern int padata_set_cpumask(struct padata_instance *pinst, int cpumask_type,
 static inline void __init padata_init(void) {}
 static inline void __init padata_do_multithreaded(struct padata_mt_job *job)
 {
-	job->thread_fn(job->start, job->start + job->size, job->fn_arg);
+	__unsafe {
+		job->thread_fn(job->start, job->start + job->size, job->fn_arg);
+	}
 }
 #endif
 

@@ -456,12 +456,6 @@ safec_inode_err(long err)
 	return ERR_PTR(err);
 }
 
-__unsafe static inline bool
-safec_inode_is_err(const struct inode *__safec_nullable inode)
-{
-	return IS_ERR(inode);
-}
-
 __unsafe static inline struct inode *__safec_nullable
 safec_inode_hash_first_rcu(const struct super_block *sb, unsigned long h)
 {
@@ -2117,13 +2111,8 @@ again:
 		 * Use the old inode instead of the preallocated one.
 		 */
 		spin_unlock(&inode_hash_lock);
-		{
-			bool is_err;
-
-			__unsafe { is_err = safec_inode_is_err(old); }
-			if (is_err) {
-				__unsafe { return NULL; }
-			}
+		if (IS_ERR(old)) {
+			__unsafe { return NULL; }
 		}
 		if (unlikely(isnew))
 			wait_on_new_inode(old);
@@ -2227,10 +2216,9 @@ struct inode *iget5_locked_rcu(struct super_block *sb, u64 hashval,
 again:
 	inode = find_inode(sb, h, test, data, false, &isnew);
 	if (inode) {
-		bool unhashed, is_err;
+		bool unhashed;
 
-		__unsafe { is_err = safec_inode_is_err(inode); }
-		if (is_err) {
+		if (IS_ERR(inode)) {
 			__unsafe { return NULL; }
 		}
 		if (unlikely(isnew))
@@ -2277,10 +2265,9 @@ struct inode *iget_locked(struct super_block *sb, u64 ino)
 again:
 	inode = find_inode_fast(sb, h, ino, false, &isnew);
 	if (inode) {
-		bool unhashed, is_err;
+		bool unhashed;
 
-		__unsafe { is_err = safec_inode_is_err(inode); }
-		if (is_err) {
+		if (IS_ERR(inode)) {
 			__unsafe { return NULL; }
 		}
 		if (unlikely(isnew))
@@ -2324,13 +2311,8 @@ again:
 		 */
 		spin_unlock(&inode_hash_lock);
 		destroy_inode(inode);
-		{
-			bool is_err;
-
-			__unsafe { is_err = safec_inode_is_err(old); }
-			if (is_err) {
-				__unsafe { return NULL; }
-			}
+		if (IS_ERR(old)) {
+			__unsafe { return NULL; }
 		}
 		inode = old;
 		if (unlikely(isnew))
@@ -2525,7 +2507,7 @@ struct inode *ilookup5_nowait(struct super_block *sb, u64 hashval,
 	inode = find_inode(sb, h, test, data, true, isnew);
 	spin_unlock(&inode_hash_lock);
 
-	__unsafe { return safec_inode_is_err(inode) ? NULL : inode; }
+	__unsafe { return IS_ERR(inode) ? NULL : inode; }
 }
 EXPORT_SYMBOL(ilookup5_nowait);
 
@@ -2591,10 +2573,9 @@ again:
 	inode = find_inode_fast(sb, h, ino, false, &isnew);
 
 	if (inode) {
-		bool unhashed, is_err;
+		bool unhashed;
 
-		__unsafe { is_err = safec_inode_is_err(inode); }
-		if (is_err) {
+		if (IS_ERR(inode)) {
 			__unsafe { return NULL; }
 		}
 		if (unlikely(isnew))

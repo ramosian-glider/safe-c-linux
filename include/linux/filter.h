@@ -270,7 +270,7 @@ static inline bool bpf_is_unwind_exit(const struct bpf_insn *insn)
  * An exception callback returns from the frame of the main prog. After freplace
  * or a tail call it returns to a prog that wasn't verified with the callback.
  */
-static inline bool bpf_prog_can_unwind(const struct bpf_prog *prog)
+__unsafe static inline bool bpf_prog_can_unwind(const struct bpf_prog *prog)
 {
 	if (prog->aux->exception_cb)
 		return false;
@@ -740,7 +740,7 @@ struct compat_sock_fprog {
 
 struct sock_fprog_kern {
 	u16			len;
-	struct sock_filter	*filter;
+	struct sock_filter	*_Unchecked filter;
 };
 
 /* Some arches need doubleword alignment for their instructions and/or data */
@@ -766,98 +766,19 @@ struct bpf_timed_may_goto {
 	u64 count;
 	u64 timestamp;
 	/* the async callback that has set count and timestamp, see bpf_timed_may_goto_save() */
-	void *owner;
+	void *_Unchecked owner;
 };
 
 struct sk_filter {
 	refcount_t	refcnt;
 	struct rcu_head	rcu;
-	struct bpf_prog	*prog;
+	struct bpf_prog	*_Unchecked prog;
 };
 
 DECLARE_STATIC_KEY_FALSE(bpf_stats_enabled_key);
 
-extern struct mutex nf_conn_btf_access_lock;
-extern int (*nfct_btf_struct_access)(struct bpf_verifier_log *log,
-				     const struct bpf_reg_state *reg,
-				     int off, int size);
+__unsafe extern struct mutex nf_conn_btf_access_lock;
 
-typedef unsigned int (*bpf_dispatcher_fn)(const void *ctx,
-					  const struct bpf_insn *insnsi,
-					  unsigned int (*bpf_func)(const void *,
-								   const struct bpf_insn *));
-
-static __always_inline u32 __bpf_prog_run(const struct bpf_prog *prog,
-					  const void *ctx,
-					  bpf_dispatcher_fn dfunc)
-{
-	u32 ret;
-
-	cant_migrate();
-	if (static_branch_unlikely(&bpf_stats_enabled_key)) {
-		struct bpf_prog_stats *stats;
-		u64 duration, start = sched_clock();
-		unsigned long flags;
-
-#ifdef __SAFE_C__
-		__unsafe {
-			ret = dfunc(ctx,
-				    __unsafe_forge_single(const struct bpf_insn *,
-							  (const void *)((unsigned long)prog +
-									 offsetof(struct bpf_prog, insnsi))),
-				    prog->bpf_func);
-		}
-#else
-		ret = dfunc(ctx, prog->insnsi, prog->bpf_func);
-#endif
-
-		duration = sched_clock() - start;
-		if (likely(prog->stats)) {
-			stats = this_cpu_ptr(prog->stats);
-			flags = u64_stats_update_begin_irqsave(&stats->syncp);
-			u64_stats_inc(&stats->cnt);
-			u64_stats_add(&stats->nsecs, duration);
-			u64_stats_update_end_irqrestore(&stats->syncp, flags);
-		}
-	} else {
-#ifdef __SAFE_C__
-		__unsafe {
-			ret = dfunc(ctx,
-				    __unsafe_forge_single(const struct bpf_insn *,
-							  (const void *)((unsigned long)prog +
-									 offsetof(struct bpf_prog, insnsi))),
-				    prog->bpf_func);
-		}
-#else
-		ret = dfunc(ctx, prog->insnsi, prog->bpf_func);
-#endif
-	}
-	return ret;
-}
-
-static __always_inline u32 bpf_prog_run(const struct bpf_prog *prog, const void *ctx)
-{
-	return __bpf_prog_run(prog, ctx, bpf_dispatcher_nop_func);
-}
-
-/*
- * Use in preemptible and therefore migratable context to make sure that
- * the execution of the BPF program runs on one CPU.
- *
- * This uses migrate_disable/enable() explicitly to document that the
- * invocation of a BPF program does not require reentrancy protection
- * against a BPF program which is invoked from a preempting task.
- */
-static inline u32 bpf_prog_run_pin_on_cpu(const struct bpf_prog *prog,
-					  const void *ctx)
-{
-	u32 ret;
-
-	migrate_disable();
-	ret = bpf_prog_run(prog, ctx);
-	migrate_enable();
-	return ret;
-}
 
 static inline bool is_stack_arg_ldx(const struct bpf_insn *insn)
 {
@@ -884,8 +805,8 @@ static inline bool is_stack_arg_stx(const struct bpf_insn *insn)
 
 struct bpf_skb_data_end {
 	struct qdisc_skb_cb qdisc_cb;
-	void *data_meta;
-	void *data_end;
+	void *_Unchecked data_meta;
+	void *_Unchecked data_end;
 };
 
 struct bpf_nh_params {
@@ -905,8 +826,8 @@ struct bpf_nh_params {
 
 struct bpf_redirect_info {
 	u64 tgt_index;
-	void *tgt_value;
-	struct bpf_map *__safec_nullable map;
+	void *_Unchecked tgt_value;
+	struct bpf_map *_Unchecked __safec_nullable map;
 	u32 flags;
 	u32 map_id;
 	enum bpf_map_type map_type;
@@ -921,7 +842,7 @@ struct bpf_net_context {
 	struct list_head xskmap_map_flush_list;
 };
 
-static inline struct bpf_net_context *
+__unsafe static inline struct bpf_net_context *
 __safec_nullable
 bpf_net_ctx_set(struct bpf_net_context *bpf_net_ctx)
 {
@@ -935,35 +856,30 @@ bpf_net_ctx_set(struct bpf_net_context *bpf_net_ctx)
 	return bpf_net_ctx;
 }
 
-static inline void bpf_net_ctx_clear(struct bpf_net_context *bpf_net_ctx)
+__unsafe static inline void bpf_net_ctx_clear(struct bpf_net_context *bpf_net_ctx)
 {
 	if (bpf_net_ctx)
 		current->bpf_net_context = NULL;
 }
 
-static inline struct bpf_net_context *bpf_net_ctx_get(void)
+__unsafe static inline struct bpf_net_context *_Unchecked bpf_net_ctx_get(void)
 {
 	return current->bpf_net_context;
 }
 
-static inline struct bpf_redirect_info *bpf_net_ctx_get_ri(void)
+__unsafe static inline struct bpf_redirect_info *_Unchecked bpf_net_ctx_get_ri(void)
 {
 	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
 
 	if (!(bpf_net_ctx->ri.kern_flags & BPF_RI_F_RI_INIT)) {
-		__unsafe {
-			memset(__unsafe_forge_bidi_indexable(void *,
-							     &bpf_net_ctx->ri,
-							     offsetof(struct bpf_net_context, ri.nh)),
-			       0, offsetof(struct bpf_net_context, ri.nh));
-		}
+		memset(&bpf_net_ctx->ri, 0, offsetof(struct bpf_net_context, ri.nh));
 		bpf_net_ctx->ri.kern_flags |= BPF_RI_F_RI_INIT;
 	}
 
 	return &bpf_net_ctx->ri;
 }
 
-static inline struct list_head *bpf_net_ctx_get_cpu_map_flush_list(void)
+__unsafe static inline struct list_head *_Unchecked bpf_net_ctx_get_cpu_map_flush_list(void)
 {
 	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
 
@@ -975,7 +891,7 @@ static inline struct list_head *bpf_net_ctx_get_cpu_map_flush_list(void)
 	return &bpf_net_ctx->cpu_map_flush_list;
 }
 
-static inline struct list_head *bpf_net_ctx_get_dev_flush_list(void)
+__unsafe static inline struct list_head *_Unchecked bpf_net_ctx_get_dev_flush_list(void)
 {
 	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
 
@@ -987,7 +903,7 @@ static inline struct list_head *bpf_net_ctx_get_dev_flush_list(void)
 	return &bpf_net_ctx->dev_map_flush_list;
 }
 
-static inline struct list_head *bpf_net_ctx_get_xskmap_flush_list(void)
+__unsafe static inline struct list_head *_Unchecked bpf_net_ctx_get_xskmap_flush_list(void)
 {
 	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
 
@@ -999,32 +915,6 @@ static inline struct list_head *bpf_net_ctx_get_xskmap_flush_list(void)
 	return &bpf_net_ctx->xskmap_map_flush_list;
 }
 
-static inline void bpf_net_ctx_get_all_used_flush_lists(struct list_head *__safec_nullable *lh_map,
-							struct list_head *__safec_nullable *lh_dev,
-							struct list_head *__safec_nullable *lh_xsk)
-{
-	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
-	u32 kern_flags = bpf_net_ctx->ri.kern_flags;
-	struct list_head *lh;
-
-	*lh_map = *lh_dev = *lh_xsk = NULL;
-
-	if (!IS_ENABLED(CONFIG_BPF_SYSCALL))
-		return;
-
-	lh = &bpf_net_ctx->dev_map_flush_list;
-	if (kern_flags & BPF_RI_F_DEV_MAP_INIT && !list_empty(lh))
-		*lh_dev = lh;
-
-	lh = &bpf_net_ctx->cpu_map_flush_list;
-	if (kern_flags & BPF_RI_F_CPU_MAP_INIT && !list_empty(lh))
-		*lh_map = lh;
-
-	lh = &bpf_net_ctx->xskmap_map_flush_list;
-	if (IS_ENABLED(CONFIG_XDP_SOCKETS) &&
-	    kern_flags & BPF_RI_F_XSK_MAP_INIT && !list_empty(lh))
-		*lh_xsk = lh;
-}
 
 /* Compute the linear packet data range [data, data_end) which
  * will be accessed by various program types (cls_bpf, act_bpf,
@@ -1032,22 +922,19 @@ static inline void bpf_net_ctx_get_all_used_flush_lists(struct list_head *__safe
  * ensure that cb[] area can be written to when BPF program is
  * invoked (otherwise cb[] save/restore is necessary).
  */
-static inline void bpf_compute_data_pointers(struct sk_buff *skb)
+__unsafe static inline void bpf_compute_data_pointers(struct sk_buff *skb)
 {
 #ifdef __SAFE_C__
 	struct bpf_skb_data_end *cb;
 
 	BUILD_BUG_ON(sizeof(*cb) > sizeof_field(struct sk_buff, cb));
-	__unsafe {
-		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
-					   (void *)skb->cb);
-		cb->data_meta = __unsafe_forge_single(void *,
-						      (void *)((unsigned long)skb->data -
-							       skb_metadata_len(skb)));
-		cb->data_end  = __unsafe_forge_single(void *,
-						      (void *)((unsigned long)skb->data +
-							       skb_headlen(skb)));
-	}
+	cb = __unsafe_forge_single(struct bpf_skb_data_end *, (void *)skb->cb);
+	cb->data_meta = __unsafe_forge_single(void *,
+					      (void *)((unsigned long)skb->data -
+						       skb_metadata_len(skb)));
+	cb->data_end  = __unsafe_forge_single(void *,
+					      (void *)((unsigned long)skb->data +
+						       skb_headlen(skb)));
 #else
 	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
 
@@ -1057,78 +944,12 @@ static inline void bpf_compute_data_pointers(struct sk_buff *skb)
 #endif
 }
 
-static inline int bpf_prog_run_data_pointers(
-	const struct bpf_prog *prog,
-	struct sk_buff *skb)
-{
-#ifdef __SAFE_C__
-	struct bpf_skb_data_end *cb;
-	void *__single save_data_meta, *__single save_data_end;
-	int res;
-
-	__unsafe {
-		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
-					   (void *)skb->cb);
-	}
-#else
-	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
-	void *save_data_meta, *save_data_end;
-	int res;
-#endif
-
-	save_data_meta = cb->data_meta;
-	save_data_end = cb->data_end;
-
-	bpf_compute_data_pointers(skb);
-	res = bpf_prog_run(prog, skb);
-
-	cb->data_meta = save_data_meta;
-	cb->data_end = save_data_end;
-
-	return res;
-}
-
-/* Similar to bpf_compute_data_pointers(), except that save orginal
- * data in cb->data and cb->meta_data for restore.
- */
-static inline void bpf_compute_and_save_data_end(
-	struct sk_buff *skb, void **saved_data_end)
-{
-#ifdef __SAFE_C__
-	struct bpf_skb_data_end *cb;
-
-	__unsafe {
-		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
-					   (void *)skb->cb);
-	}
-	*saved_data_end = cb->data_end;
-	__unsafe {
-		cb->data_end  = __unsafe_forge_single(void *,
-						      (void *)((unsigned long)skb->data +
-							       skb_headlen(skb)));
-	}
-#else
-	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
-
-	*saved_data_end = cb->data_end;
-	cb->data_end  = skb->data + skb_headlen(skb);
-#endif
-}
 
 /* Restore data saved by bpf_compute_and_save_data_end(). */
-static inline void bpf_restore_data_end(
+__unsafe static inline void bpf_restore_data_end(
 	struct sk_buff *skb, void *saved_data_end)
 {
-#ifdef __SAFE_C__
-	struct bpf_skb_data_end *cb;
-
-	__unsafe {
-		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
-					   (void *)skb->cb);
-	}
-#else
 	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
-#endif
 
 	cb->data_end = saved_data_end;
 }
@@ -1137,7 +958,7 @@ static inline void bpf_restore_data_end(
  * If nothing has set the header, it points to headroom that was not written.
  * The packet starts at skb->head when skb->data or the MAC header is there.
  */
-static inline bool bpf_skb_has_network_header(const struct sk_buff *skb)
+__unsafe static inline bool bpf_skb_has_network_header(const struct sk_buff *skb)
 {
 	return skb->network_header || !skb->mac_header || !skb_headroom(skb);
 }
@@ -1163,61 +984,6 @@ bpf_skb_cb(const struct sk_buff *skb)
 	return qdisc_skb_cb(skb)->data;
 }
 
-/* Must be invoked with migration disabled */
-static inline u32 __bpf_prog_run_save_cb(const struct bpf_prog *prog,
-					 const void *ctx)
-{
-#ifdef __SAFE_C__
-	const struct sk_buff *__single skb;
-	u8 *cb_data;
-	u8 cb_saved[BPF_SKB_CB_LEN];
-	u32 res;
-
-	__unsafe { skb = __unsafe_forge_single(const struct sk_buff *, ctx); }
-	cb_data = bpf_skb_cb(skb);
-#else
-	const struct sk_buff *skb = ctx;
-	u8 *cb_data = bpf_skb_cb(skb);
-	u8 cb_saved[BPF_SKB_CB_LEN];
-	u32 res;
-#endif
-
-	if (unlikely(prog->cb_access)) {
-		memcpy(cb_saved, cb_data, sizeof(cb_saved));
-		memset(cb_data, 0, sizeof(cb_saved));
-	}
-
-	res = bpf_prog_run(prog, skb);
-
-	if (unlikely(prog->cb_access))
-		memcpy(cb_data, cb_saved, sizeof(cb_saved));
-
-	return res;
-}
-
-static inline u32 bpf_prog_run_save_cb(const struct bpf_prog *prog,
-				       struct sk_buff *skb)
-{
-	u32 res;
-
-	migrate_disable();
-	res = __bpf_prog_run_save_cb(prog, skb);
-	migrate_enable();
-	return res;
-}
-
-static inline u32 bpf_prog_run_clear_cb(const struct bpf_prog *prog,
-					struct sk_buff *skb)
-{
-	u8 *cb_data = bpf_skb_cb(skb);
-	u32 res;
-
-	if (unlikely(prog->cb_access))
-		memset(cb_data, 0, BPF_SKB_CB_LEN);
-
-	res = bpf_prog_run_pin_on_cpu(prog, skb);
-	return res;
-}
 
 DECLARE_BPF_DISPATCHER(xdp)
 
@@ -1252,7 +1018,7 @@ bool bpf_prog_has_arena_insns(const struct bpf_prog *prog);
  * program in it. The flag caches bpf_prog_has_arena_insns() for the function
  * about to be JITed, see bpf_prog_jit_compile() and jit_subprogs().
  */
-static inline bool bpf_prog_uses_arena_insns(const struct bpf_prog *prog)
+__unsafe static inline bool bpf_prog_uses_arena_insns(const struct bpf_prog *prog)
 {
 	return prog->aux->uses_arena_insns;
 }
@@ -1303,18 +1069,18 @@ bpf_ctx_narrow_access_offset(u32 off, u32 size, u32 size_default)
 
 #define bpf_classic_proglen(fprog) (fprog->len * sizeof(fprog->filter[0]))
 
-static inline int __must_check bpf_prog_lock_ro(struct bpf_prog *fp)
+__unsafe static inline int __must_check bpf_prog_lock_ro(struct bpf_prog *fp)
 {
 #ifndef CONFIG_BPF_JIT_ALWAYS_ON
 	if (!fp->jited) {
-		__unsafe { set_vm_flush_reset_perms(fp); }
+		set_vm_flush_reset_perms(fp);
 		return set_memory_ro((unsigned long)fp, fp->pages);
 	}
 #endif
 	return 0;
 }
 
-static inline int __must_check
+__unsafe static inline int __must_check
 bpf_jit_binary_lock_ro(struct bpf_binary_header *hdr)
 {
 	set_vm_flush_reset_perms(hdr);
@@ -1364,9 +1130,6 @@ static inline void bpf_prog_unlock_free(struct bpf_prog *fp)
 typedef int (*bpf_aux_classic_check_t)(struct sock_filter *filter,
 				       unsigned int flen);
 
-int bpf_prog_create(struct bpf_prog **pfp, struct sock_fprog_kern *fprog);
-int bpf_prog_create_from_user(struct bpf_prog **pfp, struct sock_fprog *fprog,
-			      bpf_aux_classic_check_t trans, bool save_orig);
 void bpf_prog_destroy(struct bpf_prog *fp);
 
 int sk_attach_filter(struct sock_fprog *fprog, struct sock *sk);
@@ -1459,13 +1222,10 @@ struct bpf_prog *bpf_patch_insn_single(struct bpf_prog *prog, u32 off,
 struct bpf_prog *bpf_patch_insn_data(struct bpf_verifier_env *env, u32 off,
 				     const struct bpf_insn *patch, u32 len);
 #else
-static inline struct bpf_prog *bpf_patch_insn_data(struct bpf_verifier_env *env, u32 off,
+__unsafe static inline struct bpf_prog *bpf_patch_insn_data(struct bpf_verifier_env *env, u32 off,
 						   const struct bpf_insn *patch, u32 len)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct bpf_prog *,
-					     ERR_PTR(-ENOTSUPP));
-	}
+	return ERR_PTR(-ENOTSUPP);
 }
 #endif /* CONFIG_BPF_SYSCALL */
 
@@ -1473,19 +1233,24 @@ int bpf_remove_insns(struct bpf_prog *prog, u32 off, u32 cnt);
 
 static inline bool xdp_return_frame_no_direct(void)
 {
-	struct bpf_redirect_info *ri = bpf_net_ctx_get_ri();
+	u32 kern_flags;
 
-	return ri->kern_flags & BPF_RI_F_RF_NO_DIRECT;
+	__unsafe {
+		struct bpf_redirect_info *ri = bpf_net_ctx_get_ri();
+
+		kern_flags = ri->kern_flags;
+	}
+	return kern_flags & BPF_RI_F_RF_NO_DIRECT;
 }
 
-static inline void xdp_set_return_frame_no_direct(void)
+__unsafe static inline void xdp_set_return_frame_no_direct(void)
 {
 	struct bpf_redirect_info *ri = bpf_net_ctx_get_ri();
 
 	ri->kern_flags |= BPF_RI_F_RF_NO_DIRECT;
 }
 
-static inline void xdp_clear_return_frame_no_direct(void)
+__unsafe static inline void xdp_clear_return_frame_no_direct(void)
 {
 	struct bpf_redirect_info *ri = bpf_net_ctx_get_ri();
 
@@ -1566,10 +1331,6 @@ DECLARE_STATIC_KEY_FALSE(bpf_pred_flush_enabled);
 
 void bpf_jit_fill_hole_with_zero(void *area, unsigned int size);
 
-struct bpf_binary_header *
-bpf_jit_binary_alloc(unsigned int proglen, u8 **image_ptr,
-		     unsigned int alignment,
-		     bpf_jit_fill_hole_t bpf_fill_ill_insns);
 void bpf_jit_binary_free(struct bpf_binary_header *hdr);
 u64 bpf_jit_alloc_exec_limit(void);
 void *bpf_jit_alloc_exec(unsigned long size);
@@ -1587,13 +1348,6 @@ static inline bool bpf_prog_kallsyms_verify_off(const struct bpf_prog *fp)
 	       fp->aux->ksym.lnode.prev == LIST_POISON2;
 }
 
-struct bpf_binary_header *
-bpf_jit_binary_pack_alloc(unsigned int proglen, u8 **ro_image,
-			  unsigned int alignment,
-			  struct bpf_binary_header **rw_hdr,
-			  u8 **rw_image,
-			  bpf_jit_fill_hole_t bpf_fill_ill_insns,
-			  bool was_classic);
 int bpf_jit_binary_pack_finalize(struct bpf_binary_header *ro_header,
 				 struct bpf_binary_header *rw_header);
 void bpf_jit_binary_pack_free(struct bpf_binary_header *ro_header,
@@ -1763,7 +1517,7 @@ static inline bool bpf_prog_need_blind(const struct bpf_prog *prog)
 	return false;
 }
 
-static inline
+__unsafe static inline
 struct bpf_prog *bpf_jit_blind_constants(struct bpf_verifier_env *env, struct bpf_prog *prog)
 {
 	return prog;
@@ -1797,7 +1551,7 @@ static inline bool bpf_needs_clear_a(const struct sock_filter *first)
 	}
 }
 
-static inline u16 bpf_anc_helper(const struct sock_filter *ftest)
+__unsafe static inline u16 bpf_anc_helper(const struct sock_filter *ftest)
 {
 	BUG_ON(ftest->code & BPF_ANC);
 
@@ -1840,27 +1594,27 @@ static inline int bpf_tell_extensions(void)
 }
 
 struct bpf_sock_addr_kern {
-	struct sock *sk;
-	struct sockaddr_unsized *uaddr;
+	struct sock *_Unchecked sk;
+	struct sockaddr_unsized *_Unchecked uaddr;
 	/* Temporary "register" to make indirect stores to nested structures
 	 * defined above. We need three registers to make such a store, but
 	 * only two (src and dst) are available at convert_ctx_access time
 	 */
 	u64 tmp_reg;
-	void *t_ctx;	/* Attach type specific context. */
+	void *_Unchecked t_ctx;	/* Attach type specific context. */
 	u32 uaddrlen;
 };
 
 struct bpf_sock_ops_kern {
-	struct	sock *sk;
+	struct	sock *_Unchecked sk;
 	union {
 		u32 args[4];
 		u32 reply;
 		u32 replylong[4];
 	};
-	struct sk_buff	*syn_skb;
-	struct sk_buff	*skb;
-	void	*skb_data_end;
+	struct sk_buff	*_Unchecked syn_skb;
+	struct sk_buff	*_Unchecked skb;
+	void	*_Unchecked skb_data_end;
 	u8	op;
 	u8	is_fullsock;
 	u8	is_locked_tcp_sock;
@@ -1877,15 +1631,15 @@ struct bpf_sock_ops_kern {
 };
 
 struct bpf_sysctl_kern {
-	struct ctl_table_header *head;
-	const struct ctl_table *table;
-	void *cur_val;
+	struct ctl_table_header *_Unchecked head;
+	const struct ctl_table *_Unchecked table;
+	void *_Unchecked cur_val;
 	size_t cur_len;
-	void *new_val;
+	void *_Unchecked new_val;
 	size_t new_len;
 	int new_updated;
 	int write;
-	loff_t *ppos;
+	loff_t *_Unchecked ppos;
 	/* Temporary "register" for indirect stores to ppos. */
 	u64 tmp_reg;
 };
@@ -1896,14 +1650,14 @@ struct bpf_sockopt_buf {
 };
 
 struct bpf_sockopt_kern {
-	struct sock	*sk;
-	u8		*optval;
-	u8		*optval_end;
+	struct sock	*_Unchecked sk;
+	u8		*_Unchecked optval;
+	u8		*_Unchecked optval_end;
 	s32		level;
 	s32		optname;
 	s32		optlen;
 	/* for retval in struct bpf_cg_run_ctx */
-	struct task_struct *current_task;
+	struct task_struct *_Unchecked current_task;
 	/* Temporary "register" for indirect stores to ppos. */
 	u64		tmp_reg;
 };
@@ -1920,15 +1674,15 @@ struct bpf_sk_lookup_kern {
 		__be32 daddr;
 	} v4;
 	struct {
-		const struct in6_addr *saddr;
-		const struct in6_addr *daddr;
+		const struct in6_addr *_Unchecked saddr;
+		const struct in6_addr *_Unchecked daddr;
 	} v6;
-	struct sock	*__safec_nullable selected_sk;
+	struct sock	*_Unchecked __safec_nullable selected_sk;
 	u32		ingress_ifindex;
 	bool		no_reuseport;
 };
 
-extern struct static_key_false bpf_sk_lookup_enabled;
+__unsafe extern struct static_key_false bpf_sk_lookup_enabled;
 
 /* Runners for BPF_SK_LOOKUP programs to invoke on socket lookup.
  *
@@ -2032,89 +1786,8 @@ extern struct static_key_false bpf_sk_lookup_enabled;
 	 })
 #endif
 
-static inline bool bpf_sk_lookup_run_v4(const struct net *net, int protocol,
-					const __be32 saddr, const __be16 sport,
-					const __be32 daddr, const u16 dport,
-					const int ifindex, struct sock *__safec_nullable *psk)
-{
-	struct bpf_prog_array *run_array;
-	struct sock *__safec_nullable __single selected_sk = NULL;
-	bool no_reuseport = false;
 
-	rcu_read_lock();
-	run_array = rcu_dereference(net->bpf.run_array[NETNS_BPF_SK_LOOKUP]);
-	if (run_array) {
-		struct bpf_sk_lookup_kern ctx = {
-			.family		= AF_INET,
-			.protocol	= protocol,
-			.v4.saddr	= saddr,
-			.v4.daddr	= daddr,
-			.sport		= sport,
-			.dport		= dport,
-			.ingress_ifindex	= ifindex,
-		};
-		u32 act;
-
-		act = BPF_PROG_SK_LOOKUP_RUN_ARRAY(run_array, ctx, bpf_prog_run);
-		if (act == SK_PASS) {
-			selected_sk = ctx.selected_sk;
-			no_reuseport = ctx.no_reuseport;
-		} else {
-			__unsafe {
-				selected_sk = __unsafe_forge_single(struct sock *,
-								    ERR_PTR(-ECONNREFUSED));
-			}
-		}
-	}
-	rcu_read_unlock();
-	*psk = selected_sk;
-	return no_reuseport;
-}
-
-#if IS_ENABLED(CONFIG_IPV6)
-static inline bool bpf_sk_lookup_run_v6(const struct net *net, int protocol,
-					const struct in6_addr *saddr,
-					const __be16 sport,
-					const struct in6_addr *daddr,
-					const u16 dport,
-					const int ifindex, struct sock *__safec_nullable *psk)
-{
-	struct bpf_prog_array *run_array;
-	struct sock *__safec_nullable __single selected_sk = NULL;
-	bool no_reuseport = false;
-
-	rcu_read_lock();
-	run_array = rcu_dereference(net->bpf.run_array[NETNS_BPF_SK_LOOKUP]);
-	if (run_array) {
-		struct bpf_sk_lookup_kern ctx = {
-			.family		= AF_INET6,
-			.protocol	= protocol,
-			.v6.saddr	= saddr,
-			.v6.daddr	= daddr,
-			.sport		= sport,
-			.dport		= dport,
-			.ingress_ifindex	= ifindex,
-		};
-		u32 act;
-
-		act = BPF_PROG_SK_LOOKUP_RUN_ARRAY(run_array, ctx, bpf_prog_run);
-		if (act == SK_PASS) {
-			selected_sk = ctx.selected_sk;
-			no_reuseport = ctx.no_reuseport;
-		} else {
-			__unsafe {
-				selected_sk = __unsafe_forge_single(struct sock *,
-								    ERR_PTR(-ECONNREFUSED));
-			}
-		}
-	}
-	rcu_read_unlock();
-	*psk = selected_sk;
-	return no_reuseport;
-}
-#endif /* IS_ENABLED(CONFIG_IPV6) */
-
-static __always_inline long __bpf_xdp_redirect_map(struct bpf_map *map, u64 index,
+__unsafe static __always_inline long __bpf_xdp_redirect_map(struct bpf_map *map, u64 index,
 						   u64 flags, const u64 flag_mask,
 						   void *lookup_elem(struct bpf_map *map, u32 key))
 {
@@ -2216,10 +1889,342 @@ static inline int __bpf_skb_meta_store_bytes(struct sk_buff *skb, u32 offset,
 	return -EOPNOTSUPP;
 }
 
-static inline void *bpf_skb_meta_pointer(struct sk_buff *skb, u32 offset)
+__unsafe static inline void *bpf_skb_meta_pointer(struct sk_buff *skb, u32 offset)
 {
 	return ERR_PTR(-EOPNOTSUPP);
 }
+#endif /* CONFIG_NET */
+
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern int (*nfct_btf_struct_access)(struct bpf_verifier_log *log,
+				     const struct bpf_reg_state *reg,
+				     int off, int size);
+
+typedef unsigned int (*bpf_dispatcher_fn)(const void *__single ctx,
+					  const struct bpf_insn *__single insnsi,
+					  unsigned int (*__single bpf_func)(const void *__single,
+									    const struct bpf_insn *__single));
+
+static __always_inline u32 __bpf_prog_run(const struct bpf_prog *prog,
+					  const void *ctx,
+					  bpf_dispatcher_fn dfunc)
+{
+	u32 ret;
+
+	cant_migrate();
+	if (static_branch_unlikely(&bpf_stats_enabled_key)) {
+		struct bpf_prog_stats *stats;
+		u64 duration, start = sched_clock();
+		unsigned long flags;
+
+#ifdef __SAFE_C__
+		__unsafe {
+			ret = dfunc(ctx,
+				    __unsafe_forge_single(const struct bpf_insn *,
+							  (const void *)((unsigned long)prog +
+									 offsetof(struct bpf_prog, insnsi))),
+				    prog->bpf_func);
+		}
+#else
+		ret = dfunc(ctx, prog->insnsi, prog->bpf_func);
+#endif
+
+		duration = sched_clock() - start;
+		if (likely(prog->stats)) {
+			stats = this_cpu_ptr(prog->stats);
+			flags = u64_stats_update_begin_irqsave(&stats->syncp);
+			u64_stats_inc(&stats->cnt);
+			u64_stats_add(&stats->nsecs, duration);
+			u64_stats_update_end_irqrestore(&stats->syncp, flags);
+		}
+	} else {
+#ifdef __SAFE_C__
+		__unsafe {
+			ret = dfunc(ctx,
+				    __unsafe_forge_single(const struct bpf_insn *,
+							  (const void *)((unsigned long)prog +
+									 offsetof(struct bpf_prog, insnsi))),
+				    prog->bpf_func);
+		}
+#else
+		ret = dfunc(ctx, prog->insnsi, prog->bpf_func);
+#endif
+	}
+	return ret;
+}
+
+static __always_inline u32 bpf_prog_run(const struct bpf_prog *prog, const void *ctx)
+{
+	return __bpf_prog_run(prog, ctx, bpf_dispatcher_nop_func);
+}
+
+/*
+ * Use in preemptible and therefore migratable context to make sure that
+ * the execution of the BPF program runs on one CPU.
+ *
+ * This uses migrate_disable/enable() explicitly to document that the
+ * invocation of a BPF program does not require reentrancy protection
+ * against a BPF program which is invoked from a preempting task.
+ */
+static inline u32 bpf_prog_run_pin_on_cpu(const struct bpf_prog *prog,
+					  const void *ctx)
+{
+	u32 ret;
+
+	migrate_disable();
+	ret = bpf_prog_run(prog, ctx);
+	migrate_enable();
+	return ret;
+}
+
+static inline void bpf_net_ctx_get_all_used_flush_lists(struct list_head *__safec_nullable *lh_map,
+							struct list_head *__safec_nullable *lh_dev,
+							struct list_head *__safec_nullable *lh_xsk)
+{
+	struct bpf_net_context *bpf_net_ctx = bpf_net_ctx_get();
+	u32 kern_flags = bpf_net_ctx->ri.kern_flags;
+	struct list_head *lh;
+
+	*lh_map = *lh_dev = *lh_xsk = NULL;
+
+	if (!IS_ENABLED(CONFIG_BPF_SYSCALL))
+		return;
+
+	lh = &bpf_net_ctx->dev_map_flush_list;
+	if (kern_flags & BPF_RI_F_DEV_MAP_INIT && !list_empty(lh))
+		*lh_dev = lh;
+
+	lh = &bpf_net_ctx->cpu_map_flush_list;
+	if (kern_flags & BPF_RI_F_CPU_MAP_INIT && !list_empty(lh))
+		*lh_map = lh;
+
+	lh = &bpf_net_ctx->xskmap_map_flush_list;
+	if (IS_ENABLED(CONFIG_XDP_SOCKETS) &&
+	    kern_flags & BPF_RI_F_XSK_MAP_INIT && !list_empty(lh))
+		*lh_xsk = lh;
+}
+
+static inline int bpf_prog_run_data_pointers(
+	const struct bpf_prog *prog,
+	struct sk_buff *skb)
+{
+#ifdef __SAFE_C__
+	struct bpf_skb_data_end *cb;
+	void *__single save_data_meta, *__single save_data_end;
+	int res;
+
+	__unsafe {
+		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
+					   (void *)skb->cb);
+	}
+#else
+	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
+	void *save_data_meta, *save_data_end;
+	int res;
+#endif
+
+	save_data_meta = cb->data_meta;
+	save_data_end = cb->data_end;
+
+	bpf_compute_data_pointers(skb);
+	res = bpf_prog_run(prog, skb);
+
+	cb->data_meta = save_data_meta;
+	cb->data_end = save_data_end;
+
+	return res;
+}
+
+/* Similar to bpf_compute_data_pointers(), except that save orginal
+ * data in cb->data and cb->meta_data for restore.
+ */
+static inline void bpf_compute_and_save_data_end(
+	struct sk_buff *skb, void **saved_data_end)
+{
+#ifdef __SAFE_C__
+	struct bpf_skb_data_end *cb;
+
+	__unsafe {
+		cb = __unsafe_forge_single(struct bpf_skb_data_end *,
+					   (void *)skb->cb);
+	}
+	*saved_data_end = cb->data_end;
+	__unsafe {
+		cb->data_end  = __unsafe_forge_single(void *,
+						      (void *)((unsigned long)skb->data +
+							       skb_headlen(skb)));
+	}
+#else
+	struct bpf_skb_data_end *cb = (struct bpf_skb_data_end *)skb->cb;
+
+	*saved_data_end = cb->data_end;
+	cb->data_end  = skb->data + skb_headlen(skb);
+#endif
+}
+
+/* Must be invoked with migration disabled */
+static inline u32 __bpf_prog_run_save_cb(const struct bpf_prog *prog,
+					 const void *ctx)
+{
+#ifdef __SAFE_C__
+	const struct sk_buff *__single skb;
+	u8 *cb_data;
+	u8 cb_saved[BPF_SKB_CB_LEN];
+	u32 res;
+
+	__unsafe { skb = __unsafe_forge_single(const struct sk_buff *, ctx); }
+	cb_data = bpf_skb_cb(skb);
+#else
+	const struct sk_buff *skb = ctx;
+	u8 *cb_data = bpf_skb_cb(skb);
+	u8 cb_saved[BPF_SKB_CB_LEN];
+	u32 res;
+#endif
+
+	if (unlikely(prog->cb_access)) {
+		memcpy(cb_saved, cb_data, sizeof(cb_saved));
+		memset(cb_data, 0, sizeof(cb_saved));
+	}
+
+	res = bpf_prog_run(prog, skb);
+
+	if (unlikely(prog->cb_access))
+		memcpy(cb_data, cb_saved, sizeof(cb_saved));
+
+	return res;
+}
+
+static inline u32 bpf_prog_run_save_cb(const struct bpf_prog *prog,
+				       struct sk_buff *skb)
+{
+	u32 res;
+
+	migrate_disable();
+	res = __bpf_prog_run_save_cb(prog, skb);
+	migrate_enable();
+	return res;
+}
+
+static inline u32 bpf_prog_run_clear_cb(const struct bpf_prog *prog,
+					struct sk_buff *skb)
+{
+	u8 *cb_data = bpf_skb_cb(skb);
+	u32 res;
+
+	if (unlikely(prog->cb_access))
+		memset(cb_data, 0, BPF_SKB_CB_LEN);
+
+	res = bpf_prog_run_pin_on_cpu(prog, skb);
+	return res;
+}
+
+int bpf_prog_create(struct bpf_prog **pfp, struct sock_fprog_kern *fprog);
+int bpf_prog_create_from_user(struct bpf_prog **pfp, struct sock_fprog *fprog,
+			      bpf_aux_classic_check_t trans, bool save_orig);
+
+#ifdef CONFIG_BPF_JIT
+struct bpf_binary_header *
+bpf_jit_binary_alloc(unsigned int proglen, u8 **image_ptr,
+		     unsigned int alignment,
+		     bpf_jit_fill_hole_t bpf_fill_ill_insns);
+#endif
+
+#ifdef CONFIG_BPF_JIT
+struct bpf_binary_header *
+bpf_jit_binary_pack_alloc(unsigned int proglen, u8 **ro_image,
+			  unsigned int alignment,
+			  struct bpf_binary_header **rw_hdr,
+			  u8 **rw_image,
+			  bpf_jit_fill_hole_t bpf_fill_ill_insns,
+			  bool was_classic);
+#endif
+
+#ifdef CONFIG_NET
+static inline bool bpf_sk_lookup_run_v4(const struct net *net, int protocol,
+					const __be32 saddr, const __be16 sport,
+					const __be32 daddr, const u16 dport,
+					const int ifindex, struct sock *__safec_nullable *psk)
+{
+	struct bpf_prog_array *run_array;
+	struct sock *__safec_nullable __single selected_sk = NULL;
+	bool no_reuseport = false;
+
+	rcu_read_lock();
+	run_array = rcu_dereference(net->bpf.run_array[NETNS_BPF_SK_LOOKUP]);
+	if (run_array) {
+		struct bpf_sk_lookup_kern ctx = {
+			.family		= AF_INET,
+			.protocol	= protocol,
+			.v4.saddr	= saddr,
+			.v4.daddr	= daddr,
+			.sport		= sport,
+			.dport		= dport,
+			.ingress_ifindex	= ifindex,
+		};
+		u32 act;
+
+		act = BPF_PROG_SK_LOOKUP_RUN_ARRAY(run_array, ctx, bpf_prog_run);
+		if (act == SK_PASS) {
+			selected_sk = ctx.selected_sk;
+			no_reuseport = ctx.no_reuseport;
+		} else {
+			__unsafe {
+				selected_sk = __unsafe_forge_single(struct sock *,
+								    ERR_PTR(-ECONNREFUSED));
+			}
+		}
+	}
+	rcu_read_unlock();
+	*psk = selected_sk;
+	return no_reuseport;
+}
+
+#if IS_ENABLED(CONFIG_IPV6)
+static inline bool bpf_sk_lookup_run_v6(const struct net *net, int protocol,
+					const struct in6_addr *saddr,
+					const __be16 sport,
+					const struct in6_addr *daddr,
+					const u16 dport,
+					const int ifindex, struct sock *__safec_nullable *psk)
+{
+	struct bpf_prog_array *run_array;
+	struct sock *__safec_nullable __single selected_sk = NULL;
+	bool no_reuseport = false;
+
+	rcu_read_lock();
+	run_array = rcu_dereference(net->bpf.run_array[NETNS_BPF_SK_LOOKUP]);
+	if (run_array) {
+		struct bpf_sk_lookup_kern ctx = {
+			.family		= AF_INET6,
+			.protocol	= protocol,
+			.v6.saddr	= saddr,
+			.v6.daddr	= daddr,
+			.sport		= sport,
+			.dport		= dport,
+			.ingress_ifindex	= ifindex,
+		};
+		u32 act;
+
+		act = BPF_PROG_SK_LOOKUP_RUN_ARRAY(run_array, ctx, bpf_prog_run);
+		if (act == SK_PASS) {
+			selected_sk = ctx.selected_sk;
+			no_reuseport = ctx.no_reuseport;
+		} else {
+			__unsafe {
+				selected_sk = __unsafe_forge_single(struct sock *,
+								    ERR_PTR(-ECONNREFUSED));
+			}
+		}
+	}
+	rcu_read_unlock();
+	*psk = selected_sk;
+	return no_reuseport;
+}
+#endif /* IS_ENABLED(CONFIG_IPV6) */
 #endif /* CONFIG_NET */
 
 #endif /* __LINUX_FILTER_H__ */

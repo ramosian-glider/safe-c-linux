@@ -34,12 +34,6 @@ __safec_sysfs_root_kn(void)
 	return sysfs_root_kn;
 }
 
-__unsafe static __always_inline long
-__safec_kn_err(const struct kernfs_node *kn)
-{
-	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
-}
-
 __unsafe static __always_inline struct kernfs_node *
 __safec_sysfs_create_dir_ns(struct kernfs_node *parent, struct kobject *kobj,
 			    kuid_t uid, kgid_t gid,
@@ -90,8 +84,8 @@ int sysfs_create_dir_ns(struct kobject *kobj,
 	kobject_get_ownership(kobj, &uid, &gid);
 
 	kn = __safec_sysfs_create_dir_ns(parent, kobj, uid, gid, ns);
-	if (__safec_kn_err(kn)) {
-		long err = __safec_kn_err(kn);
+	if (IS_ERR(kn)) {
+		long err = PTR_ERR(kn);
 
 		if (err == -EEXIST) {
 			const char *__safec_null_terminated __safec_nullable kname = kobject_name(kobj);
@@ -191,8 +185,8 @@ int sysfs_create_mount_point(struct kobject *parent_kobj, const char *name)
 	if (!parent)
 		return -ENOENT;
 	kn = kernfs_create_empty_dir(parent, name);
-	if (__safec_kn_err(kn)) {
-		long err = __safec_kn_err(kn);
+	if (IS_ERR(kn)) {
+		long err = PTR_ERR(kn);
 
 		if (err == -EEXIST)
 			sysfs_warn_dup(parent, name);

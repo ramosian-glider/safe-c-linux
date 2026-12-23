@@ -83,7 +83,7 @@ unsigned int sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
  * (default: 0.70 msec * (1 + ilog(ncpus)), units: nanoseconds)
  */
 unsigned int sysctl_sched_base_slice			= 700000ULL;
-static unsigned int normalized_sysctl_sched_base_slice	= 700000ULL;
+static _Atomic unsigned int normalized_sysctl_sched_base_slice = 700000ULL;
 
 __read_mostly unsigned int sysctl_sched_migration_cost	= 500000UL;
 
@@ -105,6 +105,348 @@ __setup("sched_thermal_decay_shift=", setup_sched_thermal_decay_shift);
 #else
 #define sched_rcu_deref_single(T, expr) (expr)
 #endif
+
+__unsafe static __always_inline struct sched_entity *
+safec_node_2_se(struct rb_node *node)
+{
+	return rb_entry(node, struct sched_entity, run_node);
+}
+
+__unsafe static __always_inline const struct sched_entity *
+safec_node_2_se_const(const struct rb_node *node)
+{
+	return rb_entry(node, const struct sched_entity, run_node);
+}
+
+__unsafe static __always_inline struct task_struct *
+safec_task_of_se(struct sched_entity *se)
+{
+	return task_of(se);
+}
+
+__unsafe static __always_inline const struct task_struct *
+safec_task_of_se_const(const struct sched_entity *se)
+{
+	return task_of((struct sched_entity *)se);
+}
+
+static __always_inline struct sched_entity *__safec_nullable
+safec_cfs_rq_curr(const struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->curr;
+	}
+}
+
+static __always_inline struct sched_entity *__safec_nullable
+safec_cfs_rq_next(const struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->next;
+	}
+}
+
+static __always_inline struct sched_entity *__safec_nullable
+safec_cfs_rq_h_curr(const struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->h_curr;
+	}
+}
+
+static __always_inline struct rb_node *__safec_nullable
+safec_cfs_rq_rb_root(const struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->tasks_timeline.rb_root.rb_node;
+	}
+}
+
+__unsafe static __always_inline int safec_this_cpu_sd_llc_size(void)
+{
+	return __this_cpu_read(sd_llc_size);
+}
+
+__unsafe static __always_inline struct sched_domain_shared *__safec_nullable _Static
+safec_sd_balance_shared_rcu(int cpu)
+{
+	return sched_rcu_deref_single(struct sched_domain_shared *__safec_nullable,
+				      safec_per_cpu_sd(sd_balance_shared, cpu));
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable _Static
+safec_sd_asym_cpucapacity_rcu(int cpu)
+{
+	return sched_rcu_deref_single(struct sched_domain *__safec_nullable,
+				      safec_per_cpu_sd(sd_asym_cpucapacity, cpu));
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable _Static
+safec_sd_llc_rcu(int cpu)
+{
+	return sched_rcu_deref_single(struct sched_domain *__safec_nullable,
+				      safec_per_cpu_sd(sd_llc, cpu));
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable _Static
+safec_this_sd_asym_cpucapacity_rcu(void)
+{
+	return sched_rcu_deref_single(struct sched_domain *__safec_nullable,
+				      safec_this_cpu_sd(sd_asym_cpucapacity));
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_rq_sd_all(struct rq *rq)
+{
+	return rcu_dereference_all(rq->sd);
+}
+
+__unsafe static __always_inline bool safec_rq_has_sd_sched(struct rq *rq)
+{
+	return !!rcu_dereference_sched(rq->sd);
+}
+
+__unsafe static __always_inline struct perf_domain *__safec_nullable
+safec_rd_pd_rcu(struct root_domain *rd)
+{
+	return rcu_dereference_all(rd->pd);
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+fair_sd_child(struct sched_domain *sd)
+{
+	return sd->child;
+}
+
+__unsafe static __always_inline struct sched_group *__safec_nullable
+fair_sd_groups(struct sched_domain *sd)
+{
+	return sd->groups;
+}
+
+static __always_inline struct cpumask *
+fair_sg_span(struct sched_group *sg)
+{
+	return sched_group_span(sg);
+}
+
+static __always_inline struct sched_group_capacity *
+fair_sg_sgc(struct sched_group *sg)
+{
+	__unsafe {
+		return sg->sgc;
+	}
+}
+
+__unsafe static __always_inline void
+safec_current_record_wakee(struct task_struct *p)
+{
+	if (time_after(jiffies, current->wakee_flip_decay_ts + HZ)) {
+		current->wakee_flips >>= 1;
+		current->wakee_flip_decay_ts = jiffies;
+	}
+
+	if (current->last_wakee != p) {
+		current->last_wakee = p;
+		current->wakee_flips++;
+	}
+}
+
+__unsafe static __always_inline unsigned int safec_current_wakee_flips(void)
+{
+	return current->wakee_flips;
+}
+
+static unsigned long task_h_load(struct task_struct *p);
+
+__unsafe static __always_inline unsigned long safec_current_h_load(void)
+{
+	return task_h_load(current);
+}
+
+__unsafe static __always_inline bool safec_is_current_exiting(void)
+{
+	return !!(current->flags & PF_EXITING);
+}
+
+static __always_inline bool
+safec_cpumask_intersects_task(const struct cpumask *mask,
+			      const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_intersects(mask, p->cpus_ptr);
+	}
+}
+
+static __always_inline void
+safec_cpumask_and_task(struct cpumask *dst, const struct cpumask *src,
+		       const struct task_struct *p)
+{
+	__unsafe {
+		cpumask_and(dst, src, p->cpus_ptr);
+	}
+}
+
+static __always_inline bool
+safec_cpumask_and_ret_task(struct cpumask *dst, const struct cpumask *src,
+			   const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_and(dst, src, p->cpus_ptr);
+	}
+}
+
+static __always_inline unsigned long
+safec_em_cpu_energy_pd(struct perf_domain *pd, unsigned long max_util,
+		       unsigned long busy_time, unsigned long cpu_cap)
+{
+	__unsafe {
+		return em_cpu_energy(pd->em_pd, max_util, busy_time, cpu_cap);
+	}
+}
+
+static __always_inline int
+safec_cpumask_first_and_task(const struct cpumask *mask,
+			     const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_first_and(mask, p->cpus_ptr);
+	}
+}
+
+static __always_inline int
+safec_cpumask_next_and_task(int n, const struct cpumask *mask,
+			    const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_next_and(n, mask, p->cpus_ptr);
+	}
+}
+
+static __always_inline bool
+safec_cpumask_test_cpu_task(int cpu, const struct task_struct *p)
+{
+	__unsafe {
+		return cpumask_test_cpu(cpu, p->cpus_ptr);
+	}
+}
+
+#define safec_for_each_cpu_and_task(cpu, mask, p) \
+	for ((cpu) = safec_cpumask_first_and_task((mask), (p)); \
+	     (cpu) < nr_cpu_ids; \
+	     (cpu) = safec_cpumask_next_and_task((cpu), (mask), (p)))
+
+__unsafe static __always_inline struct rq *__single
+safec_rq_from_data(void *data)
+{
+	return (struct rq *__single)data;
+}
+__unsafe static __always_inline bool
+safec_task_cpu_allowed_at_cpu(struct rq *rq, int cpu)
+{
+	return cpumask_test_cpu(cpu, rq->curr->cpus_ptr);
+}
+
+__unsafe static __always_inline struct sched_domain_shared *__safec_nullable
+safec_sd_shared(struct sched_domain *sd)
+{
+	return sd->shared;
+}
+
+__unsafe static __always_inline struct sched_domain *__safec_nullable
+safec_sd_parent(struct sched_domain *sd)
+{
+	return sd->parent;
+}
+
+__unsafe static __always_inline struct sched_group *__safec_nullable
+safec_sd_groups(struct sched_domain *sd)
+{
+	return sd->groups;
+}
+
+static __always_inline void
+safec_sd_set_last_balance(struct sched_domain *sd, unsigned long val)
+{
+	sd->last_balance = val;
+}
+
+__unsafe static __always_inline void
+safec_rq_set_cpu_capacity(int cpu, unsigned long capacity)
+{
+	cpu_rq(cpu)->cpu_capacity = capacity;
+}
+
+__unsafe static __always_inline bool
+safec_is_current_per_cpu_kthread(void)
+{
+	return is_per_cpu_kthread(current);
+}
+
+__unsafe static __always_inline bool
+safec_test_rq_curr_need_resched(struct rq *rq)
+{
+	return test_tsk_need_resched(rq->curr);
+}
+
+static __always_inline struct rb_node *__safec_nullable
+safec_cfs_rq_leftmost_node(struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->tasks_timeline.rb_leftmost;
+	}
+}
+
+static __always_inline struct rb_node *__safec_nullable
+safec_cfs_rq_root_node(struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return cfs_rq->tasks_timeline.rb_root.rb_node;
+	}
+}
+
+static __always_inline struct rb_node *__safec_nullable
+safec_cfs_rq_first_node(struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		return rb_first_cached(&cfs_rq->tasks_timeline);
+	}
+}
+
+__unsafe static __always_inline struct cpumask *
+safec_group_balance_mask_sd(struct sched_domain *sd)
+{
+	return group_balance_mask(sd->groups);
+}
+
+static __always_inline void
+safec_sd_reset_nr_balance_failed(struct sched_domain *sd)
+{
+	__unsafe {
+		sd->nr_balance_failed = 0;
+	}
+}
+
+static __always_inline void
+safec_set_sd_share_nr_idle_scan(struct sched_domain_shared *sd_share, int val)
+{
+	__unsafe {
+		if (val != sd_share->nr_idle_scan)
+			WRITE_ONCE(sd_share->nr_idle_scan, val);
+	}
+}
+
+static __always_inline struct perf_domain *__safec_nullable
+safec_pd_next(struct perf_domain *pd)
+{
+	__unsafe {
+		return pd->next;
+	}
+}
+
+__unsafe static __always_inline void
+safec_sum_w_vruntime_add_node(struct rb_node *node);
+
 
 /*
  * For asym packing, by default the lower numbered CPU has higher priority.
@@ -508,7 +850,7 @@ static int cfs_rq_is_idle(struct cfs_rq *cfs_rq)
 
 static int se_is_idle(struct sched_entity *se)
 {
-	return task_has_idle_policy(task_of(se));
+	return task_has_idle_policy(safec_task_of_se(se));
 }
 
 #endif /* !CONFIG_FAIR_GROUP_SCHED */
@@ -747,7 +1089,7 @@ overflow:
 	 * There's gotta be a limit -- if we're still failing at this point
 	 * there's really nothing much to be done about things.
 	 */
-	BUG_ON(cfs_rq->sum_shift >= 10);
+	safec_sched_bug_on(cfs_rq->sum_shift >= 10);
 	cfs_rq->sum_shift++;
 
 	/*
@@ -756,11 +1098,25 @@ overflow:
 	cfs_rq->sum_w_vruntime = 0;
 	cfs_rq->sum_weight = 0;
 
-	for (struct rb_node *node = cfs_rq->tasks_timeline.rb_leftmost;
+	for (struct rb_node *__safec_nullable node = safec_cfs_rq_leftmost_node(cfs_rq);
 	     node; node = rb_next(node))
-		__sum_w_vruntime_add(cfs_rq, __node_2_se(node));
+		safec_sum_w_vruntime_add_node(node);
 
 	goto again;
+}
+
+__unsafe static __always_inline void
+safec_sum_w_vruntime_add_node(struct rb_node *node)
+{
+	struct sched_entity *se = safec_node_2_se(node);
+
+	__sum_w_vruntime_add(cfs_rq_of(se), se);
+}
+
+__unsafe static __always_inline s64
+safec_entity_key_only(struct sched_entity *curr)
+{
+	return entity_key(cfs_rq_of(curr), curr);
 }
 
 static void
@@ -806,7 +1162,7 @@ void update_zero_vruntime(struct cfs_rq *cfs_rq, s64 delta)
  */
 u64 avg_vruntime(struct cfs_rq *cfs_rq)
 {
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	long weight = cfs_rq->sum_weight;
 	s64 delta = 0;
 
@@ -817,9 +1173,10 @@ u64 avg_vruntime(struct cfs_rq *cfs_rq)
 		s64 runtime = cfs_rq->sum_w_vruntime;
 
 		if (curr) {
+			s64 curr_key = safec_entity_key_only(curr);
 			unsigned long w = avg_vruntime_weight(cfs_rq, curr->h_load.weight);
 
-			runtime += entity_key(cfs_rq, curr) * w;
+			runtime += curr_key * w;
 			weight += w;
 		}
 
@@ -871,7 +1228,7 @@ u64 avg_vruntime(struct cfs_rq *cfs_rq)
  */
 static u64 ineligible_vruntime(struct cfs_rq *cfs_rq)
 {
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	long weight = cfs_rq->sum_weight;
 	s64 delta = 0;
 
@@ -973,14 +1330,15 @@ bool update_entity_lag(struct cfs_rq *cfs_rq, struct sched_entity *se)
  */
 static int vruntime_eligible(struct cfs_rq *cfs_rq, u64 vruntime)
 {
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	s64 key, avg = cfs_rq->sum_w_vruntime;
 	long load = cfs_rq->sum_weight;
 
 	if (curr && curr->on_rq) {
+		s64 curr_key = safec_entity_key_only(curr);
 		unsigned long weight = avg_vruntime_weight(cfs_rq, curr->h_load.weight);
 
-		avg += entity_key(cfs_rq, curr) * weight;
+		avg += curr_key * weight;
 		load += weight;
 	}
 
@@ -1024,7 +1382,7 @@ int entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
 static inline u64 cfs_rq_min_slice(struct cfs_rq *cfs_rq)
 {
 	struct sched_entity *root = __pick_root_entity(cfs_rq);
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	u64 min_slice = ~0ULL;
 
 	if (curr && curr->on_rq)
@@ -1039,7 +1397,7 @@ static inline u64 cfs_rq_min_slice(struct cfs_rq *cfs_rq)
 static inline u64 cfs_rq_max_slice(struct cfs_rq *cfs_rq)
 {
 	struct sched_entity *root = __pick_root_entity(cfs_rq);
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	u64 max_slice = 0ULL;
 
 	if (curr && curr->on_rq)
@@ -1053,7 +1411,8 @@ static inline u64 cfs_rq_max_slice(struct cfs_rq *cfs_rq)
 
 static inline bool __entity_less(struct rb_node *a, const struct rb_node *b)
 {
-	return entity_before(__node_2_se(a), __node_2_se(b));
+	return entity_before(safec_node_2_se(a),
+			     safec_node_2_se_const(b));
 }
 
 /* min() for wrapping vruntimes */
@@ -1062,11 +1421,103 @@ static inline u64 __min_vruntime(u64 a, u64 b)
 	return vruntime_cmp(a, "<", b) ? a : b;
 }
 
+#ifdef __SAFE_C__
+static inline void
+min_vruntime_cb__copy(struct sched_entity *old, struct sched_entity *new)
+{
+	new->min_vruntime = old->min_vruntime;
+	new->min_slice = old->min_slice;
+	new->max_slice = old->max_slice;
+}
+
+static inline bool
+min_vruntime_cb__compute(struct sched_entity *s, bool exit)
+{
+	u64 old_mv = s->min_vruntime;
+	u64 old_mins = s->min_slice;
+	u64 old_maxs = s->max_slice;
+	u64 mv = s->vruntime;
+	u64 mins = s->slice;
+	u64 maxs = s->slice;
+	struct rb_node *node = &s->run_node;
+
+	__unsafe {
+		if (node->rb_right) {
+			struct sched_entity *c = safec_node_2_se(node->rb_right);
+
+			mv = __min_vruntime(mv, c->min_vruntime);
+			mins = min(mins, c->min_slice);
+			maxs = max(maxs, c->max_slice);
+		}
+		if (node->rb_left) {
+			struct sched_entity *c = safec_node_2_se(node->rb_left);
+
+			mv = __min_vruntime(mv, c->min_vruntime);
+			mins = min(mins, c->min_slice);
+			maxs = max(maxs, c->max_slice);
+		}
+	}
+	if (exit && old_mv == mv && old_mins == mins && old_maxs == maxs)
+		return true;
+	s->min_vruntime = mv;
+	s->min_slice = mins;
+	s->max_slice = maxs;
+	return false;
+}
+
+__unsafe static inline void
+min_vruntime_cb_propagate(struct rb_node *__safec_nullable rb,
+			  struct rb_node *__safec_nullable stop)
+{
+	while (rb && rb != stop) {
+		struct sched_entity *node = safec_node_2_se(rb);
+
+		if (min_vruntime_cb__compute(node, true))
+			break;
+		rb = __rb_parent((&node->run_node)->__rb_parent_color);
+	}
+}
+
+static inline void
+min_vruntime_cb_copy(struct rb_node *rb_old, struct rb_node *rb_new)
+{
+	min_vruntime_cb__copy(safec_node_2_se(rb_old), safec_node_2_se(rb_new));
+}
+
+static void
+min_vruntime_cb_rotate(struct rb_node *rb_old, struct rb_node *rb_new)
+{
+	struct sched_entity *old = safec_node_2_se(rb_old);
+	struct sched_entity *new = safec_node_2_se(rb_new);
+
+	min_vruntime_cb__copy(old, new);
+	min_vruntime_cb__compute(old, false);
+}
+
+static inline void
+min_vruntime_cb_merge(struct rb_node *rb, struct rb_node *rb_new)
+{
+	struct sched_entity *node = safec_node_2_se(rb);
+	struct sched_entity *new = safec_node_2_se(rb_new);
+
+	node->min_vruntime = __min_vruntime(node->min_vruntime, new->min_vruntime);
+	node->min_slice = min(node->min_slice, new->min_slice);
+	node->max_slice = max(node->max_slice, new->max_slice);
+}
+
+static const struct rb_augment_callbacks min_vruntime_cb = {
+	.propagate = min_vruntime_cb_propagate,
+	.copy = min_vruntime_cb_copy,
+	.rotate = min_vruntime_cb_rotate,
+	.merge = min_vruntime_cb_merge,
+};
+#else
 RB_DECLARE_CALLBACKS(static, min_vruntime_cb,
 		     struct sched_entity, run_node,
 		     RB_AUG(vruntime, min_vruntime, __min_vruntime),
 		     RB_AUG(slice, min_slice, min),
 		     RB_AUG(slice, max_slice, max));
+#endif
 
 /*
  * Enqueue an entity into the rb-tree:
@@ -1097,22 +1548,22 @@ static void __dequeue_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
 
 struct sched_entity *__safec_nullable __pick_root_entity(struct cfs_rq *cfs_rq)
 {
-	struct rb_node *root = cfs_rq->tasks_timeline.rb_root.rb_node;
+	struct rb_node *__safec_nullable root = safec_cfs_rq_root_node(cfs_rq);
 
 	if (!root)
 		return 0;
 
-	return __node_2_se(root);
+	return safec_node_2_se(root);
 }
 
 struct sched_entity *__safec_nullable __pick_first_entity(struct cfs_rq *cfs_rq)
 {
-	struct rb_node *left = rb_first_cached(&cfs_rq->tasks_timeline);
+	struct rb_node *__safec_nullable left = safec_cfs_rq_first_node(cfs_rq);
 
 	if (!left)
 		return 0;
 
-	return __node_2_se(left);
+	return safec_node_2_se(left);
 }
 
 /*
@@ -1155,6 +1606,12 @@ static inline void update_protect_slice(struct cfs_rq *cfs_rq, struct sched_enti
 	se->vprot = vprot;
 }
 
+__unsafe static __always_inline bool
+safec_entity_eligible_only(struct sched_entity *next)
+{
+	return entity_eligible(cfs_rq_of(next), next);
+}
+
 static inline bool protect_slice(struct sched_entity *se)
 {
 	return vruntime_cmp(se->vruntime, "<", se->vprot);
@@ -1185,12 +1642,55 @@ static inline void cancel_protect_slice(struct sched_entity *se)
  *
  * Which allows tree pruning through eligibility.
  */
+__unsafe static __always_inline struct sched_entity *__safec_nullable
+safec_pick_eevdf_search(struct cfs_rq *cfs_rq)
+{
+	struct rb_node *__safec_nullable node = safec_cfs_rq_rb_root(cfs_rq);
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
+	struct sched_entity *__safec_nullable best = 0;
+
+	while (node) {
+		struct rb_node *__safec_nullable left = node->rb_left;
+
+		if (left && vruntime_eligible(cfs_rq,
+					safec_node_2_se(left)->min_vruntime)) {
+			node = left;
+			continue;
+		}
+
+		struct sched_entity *se = safec_node_2_se(node);
+
+		curr = safec_cfs_rq_curr(cfs_rq);
+		if (safec_entity_eligible_only(se)) {
+			best = se;
+			break;
+		}
+
+		node = node->rb_right;
+	}
+	return best;
+}
+
+static __always_inline struct sched_entity *__safec_nullable
+safec_pick_eevdf_finish(struct sched_entity *best, bool curr_eligible)
+{
+	struct sched_entity *__safec_nullable curr;
+
+	if (curr_eligible) {
+		curr = safec_cfs_rq_curr(cfs_rq_of(best));
+		if (curr && entity_before(curr, best))
+			return curr;
+	}
+	return best;
+}
+
 static struct sched_entity *__safec_nullable pick_eevdf(struct cfs_rq *cfs_rq, bool protect)
 {
-	struct rb_node *node = cfs_rq->tasks_timeline.rb_root.rb_node;
+	struct rb_node *node = safec_cfs_rq_rb_root(cfs_rq);
 	struct sched_entity *se = __pick_first_entity(cfs_rq);
-	struct sched_entity *curr = cfs_rq->curr;
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 	struct sched_entity *best = 0;
+	bool curr_eligible;
 
 	/*
 	 * We can safely skip eligibility check if there is only one entity
@@ -1202,58 +1702,36 @@ static struct sched_entity *__safec_nullable pick_eevdf(struct cfs_rq *cfs_rq, b
 	/*
 	 * Picking the ->next buddy will affect latency but not fairness.
 	 */
-	if (sched_feat(PICK_BUDDY) && protect &&
-	    cfs_rq->next && entity_eligible(cfs_rq, cfs_rq->next)) {
-		/* ->next will never be delayed */
-		WARN_ON_ONCE(cfs_rq->next->sched_delayed);
-		return cfs_rq->next;
+	if (sched_feat(PICK_BUDDY) && protect) {
+		struct sched_entity *__safec_nullable next = safec_cfs_rq_next(cfs_rq);
+		if (next && safec_entity_eligible_only(next)) {
+			/* ->next will never be delayed */
+			WARN_ON_ONCE(next->sched_delayed);
+			return next;
+		}
 	}
 
-	if (curr && (!curr->on_rq || !entity_eligible(cfs_rq, curr)))
+	curr = safec_cfs_rq_curr(cfs_rq);
+	if (curr && (!curr->on_rq || !safec_entity_eligible_only(curr)))
 		curr = 0;
+	curr_eligible = curr != 0;
 
 	if (curr && protect && protect_slice(curr))
 		return curr;
 
 	/* Pick the leftmost entity if it's eligible */
-	if (se && entity_eligible(cfs_rq, se)) {
+	se = __pick_first_entity(cfs_rq);
+	if (se && safec_entity_eligible_only(se)) {
 		best = se;
 		goto found;
 	}
 
 	/* Heap search for the EEVD entity */
-	while (node) {
-		struct rb_node *left = node->rb_left;
-
-		/*
-		 * Eligible entities in left subtree are always better
-		 * choices, since they have earlier deadlines.
-		 */
-		if (left && vruntime_eligible(cfs_rq,
-					__node_2_se(left)->min_vruntime)) {
-			node = left;
-			continue;
-		}
-
-		se = __node_2_se(node);
-
-		/*
-		 * The left subtree either is empty or has no eligible
-		 * entity, so check the current node since it is the one
-		 * with earliest deadline that might be eligible.
-		 */
-		if (entity_eligible(cfs_rq, se)) {
-			best = se;
-			break;
-		}
-
-		node = node->rb_right;
-	}
+	best = safec_pick_eevdf_search(cfs_rq);
 found:
-	if (!best || (curr && entity_before(curr, best)))
-		best = curr;
-
-	return best;
+	if (!best)
+		return curr_eligible ? safec_cfs_rq_curr(cfs_rq) : 0;
+	return safec_pick_eevdf_finish(best, curr_eligible);
 }
 
 struct sched_entity *__safec_nullable __pick_last_entity(struct cfs_rq *cfs_rq)
@@ -1263,7 +1741,7 @@ struct sched_entity *__safec_nullable __pick_last_entity(struct cfs_rq *cfs_rq)
 	if (!last)
 		return 0;
 
-	return __node_2_se(last);
+	return safec_node_2_se(last);
 }
 
 /**************************************************************
@@ -1368,7 +1846,6 @@ void post_init_entity_util_avg(struct task_struct *p)
 {
 	struct sched_entity *se = &p->se;
 	struct cfs_rq *cfs_rq = cfs_rq_of(se);
-	struct sched_avg *sa = &se->avg;
 	long cpu_scale = arch_scale_cpu_capacity(cpu_of(rq_of(cfs_rq)));
 	long cap = (long)(cpu_scale - cfs_rq->avg.util_avg) / 2;
 
@@ -1377,7 +1854,7 @@ void post_init_entity_util_avg(struct task_struct *p)
 		 * For !fair tasks do:
 		 *
 		update_cfs_rq_load_avg(now, cfs_rq);
-		attach_entity_load_avg(cfs_rq, se);
+		safec_attach_entity_load_avg_se(se);
 		switched_from_fair(rq, p);
 		 *
 		 * such that the next switched_to_fair() has the
@@ -1389,20 +1866,30 @@ void post_init_entity_util_avg(struct task_struct *p)
 
 	if (cap > 0) {
 		if (cfs_rq->avg.util_avg != 0) {
-			sa->util_avg  = cfs_rq->avg.util_avg * se_weight(se);
-			sa->util_avg /= (cfs_rq->avg.load_avg + 1);
+			unsigned long cfs_util = cfs_rq->avg.util_avg;
+			unsigned long cfs_load = cfs_rq->avg.load_avg;
+			unsigned long w = se_weight(se);
 
-			if (sa->util_avg > cap)
-				sa->util_avg = cap;
+			se->avg.util_avg  = cfs_util * w;
+			se->avg.util_avg /= (cfs_load + 1);
+
+			if (se->avg.util_avg > cap)
+				se->avg.util_avg = cap;
 		} else {
-			sa->util_avg = cap;
+			se->avg.util_avg = cap;
 		}
 	}
 
-	sa->runnable_avg = sa->util_avg;
+	se->avg.runnable_avg = se->avg.util_avg;
 }
 
 static inline void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec);
+
+__unsafe static __always_inline void
+safec_account_mm_sched_curr(struct rq *rq, s64 delta_exec)
+{
+	account_mm_sched(rq, rq->curr, delta_exec);
+}
 
 static s64 update_se(struct rq *rq, struct sched_entity *se)
 {
@@ -1415,7 +1902,7 @@ static s64 update_se(struct rq *rq, struct sched_entity *se)
 
 	se->exec_start = now;
 	if (entity_is_task(se)) {
-		struct task_struct *running = rq->curr;
+		struct task_struct *running = safec_rq_curr(rq);
 		/*
 		 * If se is a task, we account the time against the running
 		 * task, as w/ proxy-exec they may not be the same.
@@ -1425,7 +1912,7 @@ static s64 update_se(struct rq *rq, struct sched_entity *se)
 
 		trace_sched_stat_runtime(running, delta_exec);
 		account_group_exec_runtime(running, delta_exec);
-		account_mm_sched(rq, running, delta_exec);
+		safec_account_mm_sched_curr(rq, delta_exec);
 
 		cgroup_account_cputime(running, delta_exec);
 	} else {
@@ -2100,7 +2587,7 @@ static void task_cache_work(struct callback_head *work)
 
 		for_each_cpu(cpu, cpus) {
 			/* XXX sched_cluster_active */
-			struct sched_domain *sd = rcu_dereference_all(per_cpu(sd_llc, cpu));
+			struct sched_domain *sd = rcu_dereference_all(safec_per_cpu_sd(sd_llc, cpu));
 			unsigned long occ, m_occ = 0, a_occ = 0;
 			int m_cpu = -1, i;
 
@@ -2219,14 +2706,38 @@ static void pref_llc_running_dec(struct rq *rq, struct task_struct *p) {}
 /*
  * Used by other classes to account runtime.
  */
-s64 update_curr_common(struct rq *rq)
+__unsafe static __always_inline s64 safec_update_se_donor(struct rq *rq)
 {
 	return update_se(rq, &rq->donor->se);
+}
+
+s64 update_curr_common(struct rq *rq)
+{
+	return safec_update_se_donor(rq);
 }
 
 /*
  * Update the current task's runtime statistics.
  */
+static __always_inline s64
+safec_update_se_curr(struct cfs_rq *cfs_rq)
+{
+	__unsafe {
+		struct sched_entity *curr = cfs_rq->h_curr;
+
+		return curr ? update_se(rq_of(cfs_rq), curr) : 0;
+	}
+}
+
+__unsafe static __always_inline void
+safec_clear_buddies_se(struct sched_entity *se);
+
+__unsafe static __always_inline bool
+safec_update_deadline_se(struct sched_entity *se)
+{
+	return update_deadline(cfs_rq_of(se), se);
+}
+
 static void update_curr(struct cfs_rq *cfs_rq)
 {
 	/*
@@ -2235,15 +2746,16 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	 * not necessarily be the actual task running
 	 * (rq->curr.se). This is easy to confuse!
 	 */
-	struct sched_entity *curr = cfs_rq->h_curr;
-	struct rq *rq = rq_of(cfs_rq);
+	struct sched_entity *curr = safec_cfs_rq_h_curr(cfs_rq);
+	struct rq *rq;
 	s64 delta_exec;
 	bool resched;
 
 	if (unlikely(!curr))
 		return;
 
-	delta_exec = update_se(rq, curr);
+	rq = rq_of(cfs_rq);
+	delta_exec = safec_update_se_curr(cfs_rq);
 	if (unlikely(delta_exec <= 0))
 		return;
 
@@ -2252,10 +2764,13 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	if (!entity_is_task(curr))
 		return;
 
-	cfs_rq = &rq->cfs;
+	cfs_rq = &rq_of(cfs_rq)->cfs;
+	curr = safec_cfs_rq_h_curr(cfs_rq);
+	if (unlikely(!curr))
+		return;
 
 	curr->vruntime += calc_delta_fair(delta_exec, curr);
-	resched = update_deadline(cfs_rq, curr);
+	resched = safec_update_deadline_se(curr);
 
 	/*
 	 * If the fair_server is active, we need to account for the
@@ -2267,20 +2782,23 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	 *    against fair_server such that it can account for this time
 	 *    and possibly avoid running this period.
 	 */
-	dl_server_update(&rq->fair_server, delta_exec);
+	dl_server_update(&rq_of(cfs_rq)->fair_server, delta_exec);
 
 	if (cfs_rq->h_nr_queued == 1)
 		return;
 
-	if (resched || !protect_slice(curr)) {
-		resched_curr_lazy(rq);
-		clear_buddies(cfs_rq, curr);
+	curr = safec_cfs_rq_h_curr(cfs_rq);
+	if (resched || (curr && !protect_slice(curr))) {
+		resched_curr_lazy(rq_of(cfs_rq));
+		curr = safec_cfs_rq_h_curr(cfs_rq);
+		if (curr)
+			safec_clear_buddies_se(curr);
 	}
 }
 
 static void update_curr_fair(struct rq *rq)
 {
-	struct sched_entity *se = &rq->donor->se;
+	struct sched_entity *se = &safec_rq_donor(rq)->se;
 
 	for_each_sched_entity(se)
 		update_curr(cfs_rq_of(se));
@@ -2298,7 +2816,7 @@ update_stats_wait_start_fair(struct cfs_rq *cfs_rq, struct sched_entity *se)
 	stats = __schedstats_from_se(se);
 
 	if (entity_is_task(se))
-		p = task_of(se);
+		p = safec_task_of_se(se);
 
 	__update_stats_wait_start(rq_of(cfs_rq), p, stats);
 }
@@ -2324,7 +2842,7 @@ update_stats_wait_end_fair(struct cfs_rq *cfs_rq, struct sched_entity *se)
 		return;
 
 	if (entity_is_task(se))
-		p = task_of(se);
+		p = safec_task_of_se(se);
 
 	__update_stats_wait_end(rq_of(cfs_rq), p, stats);
 }
@@ -2341,7 +2859,7 @@ update_stats_enqueue_sleeper_fair(struct cfs_rq *cfs_rq, struct sched_entity *se
 	stats = __schedstats_from_se(se);
 
 	if (entity_is_task(se))
-		tsk = task_of(se);
+		tsk = safec_task_of_se(se);
 
 	__update_stats_enqueue_sleeper(rq_of(cfs_rq), tsk, stats);
 }
@@ -2381,7 +2899,7 @@ update_stats_dequeue_fair(struct cfs_rq *cfs_rq, struct sched_entity *se, int fl
 		update_stats_wait_end_fair(cfs_rq, se);
 
 	if ((flags & DEQUEUE_SLEEP) && entity_is_task(se)) {
-		struct task_struct *tsk = task_of(se);
+		struct task_struct *tsk = safec_task_of_se(se);
 		unsigned int state;
 
 		/* XXX racy against TTWU */
@@ -3527,7 +4045,7 @@ static int task_numa_migrate(struct task_struct *p)
 	 * to satisfy here.
 	 */
 	rcu_read_lock();
-	sd = rcu_dereference_all(per_cpu(sd_numa, env.src_cpu));
+	sd = rcu_dereference_all(safec_per_cpu_sd(sd_numa, env.src_cpu));
 	if (sd) {
 		env.imbalance_pct = 100 + (sd->imbalance_pct - 100) / 2;
 		env.imb_numa_nr = sd->imb_numa_nr;
@@ -4730,7 +5248,7 @@ account_entity_enqueue(struct cfs_rq *cfs_rq, struct sched_entity *se)
 	WARN_ON_ONCE(cfs_rq != cfs_rq_of(se));
 	update_load_add(&cfs_rq->load, se->load.weight);
 	if (entity_is_task(se)) {
-		struct task_struct *p = task_of(se);
+		struct task_struct *p = safec_task_of_se(se);
 		struct rq *rq = rq_of(cfs_rq);
 
 		account_numa_enqueue(rq, p);
@@ -4746,7 +5264,7 @@ account_entity_dequeue(struct cfs_rq *cfs_rq, struct sched_entity *se)
 	WARN_ON_ONCE(cfs_rq != cfs_rq_of(se));
 	update_load_sub(&cfs_rq->load, se->load.weight);
 	if (entity_is_task(se)) {
-		struct task_struct *p = task_of(se);
+		struct task_struct *p = safec_task_of_se(se);
 		struct rq *rq = rq_of(cfs_rq);
 
 		account_numa_dequeue(rq, p);
@@ -4801,8 +5319,22 @@ account_entity_dequeue(struct cfs_rq *cfs_rq, struct sched_entity *se)
  *    util_avg * minimum possible divider
  */
 #define __update_sa(sa, name, delta_avg, delta_sum) do {	\
-	add_positive(&(sa)->name##_avg, delta_avg);		\
-	add_positive(&(sa)->name##_sum, delta_sum);		\
+	typeof(&(sa)->name##_avg) _ap_avg = &(sa)->name##_avg;	\
+	typeof((sa)->name##_avg) _av_var = READ_ONCE(*_ap_avg);	\
+	long _av_val = (delta_avg);				\
+	typeof((sa)->name##_avg) _av_res = _av_var + _av_val;	\
+	if (_av_val < 0 && _av_res > _av_var)			\
+		_av_res = 0;					\
+	WRITE_ONCE(*_ap_avg, _av_res);				\
+	{							\
+		typeof(&(sa)->name##_sum) _ap_sum = &(sa)->name##_sum; \
+		typeof((sa)->name##_sum) _sm_var = READ_ONCE(*_ap_sum); \
+		__signed_scalar_typeof(*_ap_sum) _sm_val = (delta_sum); \
+		typeof((sa)->name##_sum) _sm_res = _sm_var + _sm_val; \
+		if (_sm_val < 0 && _sm_res > _sm_var)		\
+			_sm_res = 0;				\
+		WRITE_ONCE(*_ap_sum, _sm_res);			\
+	}							\
 	(sa)->name##_sum = max_t(typeof((sa)->name##_sum),	\
 			       (sa)->name##_sum,		\
 			       (sa)->name##_avg * PELT_MIN_DIVIDER); \
@@ -5010,6 +5542,18 @@ unsigned long __calc_prop_weight(struct cfs_rq *cfs_rq, struct sched_entity *se,
 	return max(weight, MIN_SHARES);
 }
 
+__unsafe static __always_inline void
+safec_reweight_se(struct sched_entity *se, unsigned long weight)
+{
+	reweight_entity(cfs_rq_of(se), se, weight);
+}
+
+__unsafe static __always_inline unsigned long
+safec_calc_prop_weight_se(struct sched_entity *se, unsigned long weight)
+{
+	return __calc_prop_weight(cfs_rq_of(se), se, weight);
+}
+
 static void reweight_task_fair(struct rq *rq, struct task_struct *p,
 			       const struct load_weight *lw)
 {
@@ -5019,14 +5563,14 @@ static void reweight_task_fair(struct rq *rq, struct task_struct *p,
 	if (se->on_rq)
 		update_curr_fair(rq);
 
-	reweight_entity(cfs_rq_of(se), se, lw->weight);
+	safec_reweight_se(se, lw->weight);
 	se->load.inv_weight = lw->inv_weight;
 
 	if (!se->on_rq)
 		return;
 
 	for_each_sched_entity(se)
-		weight = __calc_prop_weight(cfs_rq_of(se), se, weight);
+		weight = safec_calc_prop_weight_se(se, weight);
 
 	reweight_eevdf(&rq->cfs, &p->se, weight, p->se.on_rq);
 }
@@ -5900,9 +6444,9 @@ update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq)
 	}
 
 	decayed |= __update_load_avg_cfs_rq(now, cfs_rq);
-	u64_u32_store_copy(sa->last_update_time,
+	u64_u32_store_copy(cfs_rq->avg.last_update_time,
 			   cfs_rq->last_update_time_copy,
-			   sa->last_update_time);
+			   cfs_rq->avg.last_update_time);
 	return decayed;
 }
 
@@ -6064,6 +6608,18 @@ done:
 #define UPDATE_UTIL_EST	0x10
 
 /* Update task and its cfs_rq load average */
+__unsafe static __always_inline void
+safec_attach_entity_load_avg_se(struct sched_entity *se)
+{
+	attach_entity_load_avg(cfs_rq_of(se), se);
+}
+
+__unsafe static __always_inline void
+safec_detach_entity_load_avg_se(struct sched_entity *se)
+{
+	detach_entity_load_avg(cfs_rq_of(se), se);
+}
+
 static inline void update_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
 {
 	u64 now = cfs_rq_clock_pelt(cfs_rq);
@@ -6088,7 +6644,7 @@ static inline void update_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *s
 		 *
 		 * IOW we're enqueueing a task on a new CPU.
 		 */
-		attach_entity_load_avg(cfs_rq, se);
+		safec_attach_entity_load_avg_se(se);
 		update_tg_load_avg(cfs_rq);
 
 	} else if (flags & DO_DETACH) {
@@ -6096,7 +6652,7 @@ static inline void update_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *s
 		 * DO_DETACH means we're here from dequeue_entity()
 		 * and we are migrating task out of the CPU.
 		 */
-		detach_entity_load_avg(cfs_rq, se);
+		safec_detach_entity_load_avg_se(se);
 		update_tg_load_avg(cfs_rq);
 	} else if (decayed) {
 		cfs_rq_util_change(cfs_rq, 0);
@@ -6138,6 +6694,7 @@ static void remove_entity_load_avg(struct sched_entity *se)
 	 */
 
 	sync_entity_load_avg(se);
+	cfs_rq = cfs_rq_of(se);
 
 	raw_spin_lock_irqsave(&cfs_rq->removed.lock, flags);
 	++cfs_rq->removed.nr;
@@ -6413,7 +6970,7 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
 	 * EEVDF: placement strategy #1 / #2
 	 */
 	if (sched_feat(PLACE_LAG) && nr_queued && se->vlag) {
-		struct sched_entity *curr = cfs_rq->curr;
+		struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
 		long load, weight;
 
 		lag = se->vlag;
@@ -6603,6 +7160,18 @@ static void clear_buddies(struct cfs_rq *cfs_rq, struct sched_entity *se)
 
 static __always_inline void return_cfs_rq_runtime(struct cfs_rq *cfs_rq);
 
+__unsafe static __always_inline void
+safec_pref_llc_dec_se(struct sched_entity *se)
+{
+	pref_llc_running_dec(rq_of(cfs_rq_of(se)), safec_task_of_se(se));
+}
+
+__unsafe static __always_inline void
+safec_pref_llc_inc_se(struct sched_entity *se)
+{
+	pref_llc_running_inc(rq_of(cfs_rq_of(se)), safec_task_of_se(se));
+}
+
 static void set_delayed(struct sched_entity *se)
 {
 	/* Only tasks can be delayed. */
@@ -6613,7 +7182,7 @@ static void set_delayed(struct sched_entity *se)
 	 * Needs to be called before sched_delayed is set.
 	 * clear_delayed() mirrors this after clearing the flag.
 	 */
-	pref_llc_running_dec(rq_of(cfs_rq_of(se)), task_of(se));
+	safec_pref_llc_dec_se(se);
 	se->sched_delayed = 1;
 
 	for_each_sched_entity(se) {
@@ -6639,7 +7208,7 @@ static void clear_delayed(struct sched_entity *se)
 	 * dequeue account_llc_dequeue() already cleared pref_llc_queued, so
 	 * this does nothing.
 	 */
-	pref_llc_running_inc(rq_of(cfs_rq_of(se)), task_of(se));
+	safec_pref_llc_inc_se(se);
 
 	for_each_sched_entity(se) {
 		struct cfs_rq *cfs_rq = cfs_rq_of(se);
@@ -6654,7 +7223,7 @@ dequeue_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
 	int action = UPDATE_TG;
 
 	if (entity_is_task(se)) {
-		if (task_on_rq_migrating(task_of(se)))
+		if (task_on_rq_migrating(safec_task_of_se(se)))
 			action |= DO_DETACH;
 
 		if ((flags & DEQUEUE_SLEEP) && !(flags & DEQUEUE_DELAYED))
@@ -6735,6 +7304,12 @@ set_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
 
 static bool __dequeue_task(struct rq *rq, struct task_struct *p, int flags);
 
+__unsafe static __always_inline void
+safec_dequeue_delayed_se(struct sched_entity *se)
+{
+	__dequeue_task(rq_of(cfs_rq_of(se)), safec_task_of_se(se), DEQUEUE_SLEEP | DEQUEUE_DELAYED);
+}
+
 static struct sched_entity *__safec_nullable
 pick_next_entity(struct rq *rq, bool protect)
 {
@@ -6745,7 +7320,7 @@ pick_next_entity(struct rq *rq, bool protect)
 	if (!se)
 		return 0;
 	if (se->sched_delayed) {
-		__dequeue_task(rq, task_of(se), DEQUEUE_SLEEP | DEQUEUE_DELAYED);
+		safec_dequeue_delayed_se(se);
 		/*
 		 * Must not reference @se again, see __block_task().
 		 */
@@ -7209,7 +7784,7 @@ static int tg_throttle_down(struct task_group *tg, void *data)
 static bool throttle_cfs_rq(struct cfs_rq *cfs_rq)
 {
 	struct cfs_bandwidth *cfs_b = tg_cfs_bandwidth(cfs_rq->tg);
-	struct sched_entity *curr = cfs_rq->h_curr;
+	struct sched_entity *curr = safec_cfs_rq_h_curr(cfs_rq);
 	struct rq *rq = rq_of(cfs_rq);
 
 	scoped_guard(raw_spinlock, &cfs_b->lock) {
@@ -8051,7 +8626,7 @@ static void hrtick_start_fair(struct rq *rq, struct task_struct *p)
  */
 static void hrtick_update(struct rq *rq)
 {
-	struct task_struct *donor = rq->donor;
+	struct task_struct *donor = safec_rq_donor(rq);
 
 	if (!hrtick_enabled_fair(rq) || donor->sched_class != &fair_sched_class)
 		return;
@@ -8109,8 +8684,10 @@ static inline void check_update_overutilized_status(struct rq *rq)
 	 * if energy aware scheduler is being used
 	 */
 
-	if (!is_rd_overutilized(rq->rd) && cpu_overutilized(rq->cpu))
-		set_rd_overutilized(rq->rd, 1);
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
+	if (!is_rd_overutilized(rd) && cpu_overutilized(rq->cpu))
+		set_rd_overutilized(rd, 1);
 }
 
 /* Runqueue only has SCHED_IDLE tasks enqueued */
@@ -8129,6 +8706,12 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
 {
 	return available_idle_cpu(cpu) ||
 	       choose_sched_idle_rq(cpu_rq(cpu), p);
+}
+
+__unsafe static __always_inline void
+safec_update_load_avg_se(struct sched_entity *se, int flags)
+{
+	update_load_avg(cfs_rq_of(se), se, flags);
 }
 
 static void
@@ -8152,37 +8735,47 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
 		cfs_rq->h_nr_queued++;
 	}
 
-	update_load_avg(cfs_rq, se, 0);
+	safec_update_load_avg_se(se, 0);
 	clear_delayed(se);
+}
+
+__unsafe static __always_inline void
+safec_enqueue_entity_se(struct sched_entity *se, int flags)
+{
+	enqueue_entity(cfs_rq_of(se), se, flags);
+}
+
+__unsafe static __always_inline void
+safec_place_entity_se(struct sched_entity *se, int flags)
+{
+	place_entity(cfs_rq_of(se), se, flags);
 }
 
 static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
 {
+	int h_nr_idle = task_has_idle_policy(p);
 	unsigned long weight = NICE_0_LOAD;
 	struct sched_entity *se = &p->se;
-	int h_nr_idle = task_has_idle_policy(p);
-	int h_nr_runnable = 1;
+	int h_nr_runnable = se->sched_delayed ? 0 : 1;
 
 	/*
 	 * Accounted via requeue_delayed_entity() calling
 	 * clear_delayed() when delayed task wakes up.
 	 */
-	if (se->sched_delayed)
-		h_nr_runnable = 0;
-
 	for_each_sched_entity(se) {
 		struct cfs_rq *cfs_rq = cfs_rq_of(se);
 
 		update_curr(cfs_rq);
 
 		if (!se->on_rq) {
-			enqueue_entity(cfs_rq, se, flags);
+			safec_enqueue_entity_se(se, flags);
 		} else {
-			update_load_avg(cfs_rq, se, UPDATE_TG);
+			safec_update_load_avg_se(se, UPDATE_TG);
 			se_update_runnable(se);
 			update_cfs_group(se);
 		}
 
+		cfs_rq = cfs_rq_of(se);
 		cfs_rq->h_nr_runnable += h_nr_runnable;
 		cfs_rq->h_nr_queued++;
 		cfs_rq->h_nr_idle += h_nr_idle;
@@ -8190,7 +8783,7 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
 		if (cfs_rq_is_idle(cfs_rq))
 			h_nr_idle = 1;
 
-		weight = __calc_prop_weight(cfs_rq, se, weight);
+		weight = safec_calc_prop_weight_se(se, weight);
 
 		flags = ENQUEUE_WAKEUP;
 	}
@@ -8199,12 +8792,20 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
 }
 
 /* Update curr's vruntime before placing entity or updating lag */
+__unsafe static __always_inline void
+safec_clear_buddies_se(struct sched_entity *se)
+{
+	clear_buddies(cfs_rq_of(se), se);
+}
+
 static inline void update_curr_eevdf(struct cfs_rq *cfs_rq)
 {
-	if (!cfs_rq->curr)
+	struct sched_entity *__safec_nullable curr = safec_cfs_rq_curr(cfs_rq);
+
+	if (!curr)
 		return;
 
-	update_curr(cfs_rq_of(cfs_rq->curr));
+	update_curr(cfs_rq_of(curr));
 }
 
 /*
@@ -8222,6 +8823,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	unsigned long weight;
 	bool curr;
 
+	bool delayed = p->se.sched_delayed;
+
 	if (task_is_throttled(p) && enqueue_throttled_task(p))
 		return;
 
@@ -8231,18 +8834,18 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * Let's add the task's estimated utilization to the cfs_rq's
 	 * estimated utilization, before we update schedutil.
 	 */
-	if (!p->se.sched_delayed || (flags & ENQUEUE_DELAYED))
+	if (!delayed || (flags & ENQUEUE_DELAYED))
 		util_est_enqueue(cfs_rq, p);
 
 	update_curr_eevdf(cfs_rq);
 
 	if (flags & ENQUEUE_DELAYED) {
-		requeue_delayed_entity(cfs_rq, se);
+		requeue_delayed_entity(cfs_rq, &p->se);
 		return;
 	}
 
 	/* Wakeup of delayed tasks must be handled above. */
-	WARN_ON_ONCE(!task_new && se->sched_delayed);
+	WARN_ON_ONCE(!task_new && delayed);
 
 	/*
 	 * If in_iowait is set, the code below may not trigger any cpufreq
@@ -8252,18 +8855,20 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	if (p->in_iowait)
 		cpufreq_update_util(rq, SCHED_CPUFREQ_IOWAIT);
 
-	curr = (cfs_rq->curr == se);
+	curr = (safec_cfs_rq_curr(cfs_rq) == &p->se);
 	/*
 	 * This can actually happen with CFS_BANDWIDTH, a task can be throttled
 	 * and dequeued, unthrottled from another CPU and then enqueued again
 	 * before schedule().
 	 */
 	if (curr)
-		place_entity(cfs_rq, se, flags);
+		safec_place_entity_se(&p->se, flags);
 
 	weight = enqueue_hierarchy(p, flags);
 
 	if (!curr) {
+		se = &p->se;
+		cfs_rq = &rq->cfs;
 		reweight_eevdf(cfs_rq, se, weight, false);
 		place_entity(cfs_rq, se, flags | ENQUEUE_QUEUED);
 		__enqueue_entity(cfs_rq, se);
@@ -8297,12 +8902,18 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	hrtick_update(rq);
 }
 
+__unsafe static __always_inline void
+safec_dequeue_entity_se(struct sched_entity *se, int flags)
+{
+	dequeue_entity(cfs_rq_of(se), se, flags);
+}
+
 static void dequeue_hierarchy(struct task_struct *p, int flags)
 {
+	int h_nr_idle = task_has_idle_policy(p);
 	struct sched_entity *se = &p->se;
 	bool task_throttled = flags & DEQUEUE_THROTTLE;
 	int h_nr_runnable = 1;
-	int h_nr_idle = task_has_idle_policy(p);
 	bool dequeue = true;
 
 	/* Already accounted via set_delayed(). */
@@ -8315,16 +8926,18 @@ static void dequeue_hierarchy(struct task_struct *p, int flags)
 		update_curr(cfs_rq);
 
 		if (dequeue) {
-			dequeue_entity(cfs_rq, se, flags);
+			safec_dequeue_entity_se(se, flags);
+			cfs_rq = cfs_rq_of(se);
 			/* Don't dequeue parent if it has other entities besides us */
 			if (cfs_rq->load.weight)
 				dequeue = false;
 		} else {
-			update_load_avg(cfs_rq, se, UPDATE_TG);
+			safec_update_load_avg_se(se, UPDATE_TG);
 			se_update_runnable(se);
 			update_cfs_group(se);
 		}
 
+		cfs_rq = cfs_rq_of(se);
 		cfs_rq->h_nr_runnable -= h_nr_runnable;
 		cfs_rq->h_nr_queued--;
 		cfs_rq->h_nr_idle -= h_nr_idle;
@@ -8355,7 +8968,7 @@ static bool __dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 	bool task_sleep = flags & DEQUEUE_SLEEP;
 	bool task_delayed = flags & DEQUEUE_DELAYED;
 
-	clear_buddies(cfs_rq, se);
+	safec_clear_buddies_se(se);
 
 	update_curr_eevdf(cfs_rq);
 	update_entity_lag(cfs_rq, se);
@@ -8375,13 +8988,14 @@ static bool __dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 
 		if (sched_feat(DELAY_DEQUEUE) && delay &&
 		    !entity_eligible(cfs_rq, se)) {
-			update_load_avg(cfs_rq_of(se), se, UPDATE_UTIL_EST);
+			safec_update_load_avg_se(se, UPDATE_UTIL_EST);
 			set_delayed(se);
 			return false;
 		}
 	}
 
 	dequeue_hierarchy(p, flags);
+	se = &p->se;
 
 	if (sched_feat(PLACE_REL_DEADLINE) && !task_sleep) {
 		se->deadline -= se->vruntime;
@@ -8450,6 +9064,32 @@ static inline unsigned int cfs_h_nr_delayed(struct rq *rq)
 static DEFINE_PER_CPU(cpumask_var_t, load_balance_mask);
 static DEFINE_PER_CPU(cpumask_var_t, select_rq_mask);
 static DEFINE_PER_CPU(cpumask_var_t, should_we_balance_tmpmask);
+
+__unsafe static __always_inline struct cpumask *_Static
+safec_load_balance_mask(void)
+{
+	return this_cpu_cpumask_var_ptr(load_balance_mask);
+}
+
+__unsafe static __always_inline struct cpumask *_Static
+safec_select_rq_mask(void)
+{
+	return this_cpu_cpumask_var_ptr(select_rq_mask);
+}
+
+__unsafe static __always_inline struct cpumask *_Static
+safec_swb_tmpmask(void)
+{
+	return this_cpu_cpumask_var_ptr(should_we_balance_tmpmask);
+}
+
+__unsafe static __init void safec_zalloc_fair_cpumasks(int i)
+{
+	zalloc_cpumask_var_node(&per_cpu(load_balance_mask, i), GFP_KERNEL, cpu_to_node(i));
+	zalloc_cpumask_var_node(&per_cpu(select_rq_mask,    i), GFP_KERNEL, cpu_to_node(i));
+	zalloc_cpumask_var_node(&per_cpu(should_we_balance_tmpmask, i),
+				GFP_KERNEL, cpu_to_node(i));
+}
 
 #ifdef CONFIG_NO_HZ_COMMON
 
@@ -8533,15 +9173,7 @@ static void record_wakee(struct task_struct *p)
 	 * Only decay a single time; tasks that have less then 1 wakeup per
 	 * jiffy will not have built up many flips.
 	 */
-	if (time_after(jiffies, current->wakee_flip_decay_ts + HZ)) {
-		current->wakee_flips >>= 1;
-		current->wakee_flip_decay_ts = jiffies;
-	}
-
-	if (current->last_wakee != p) {
-		current->last_wakee = p;
-		current->wakee_flips++;
-	}
+	safec_current_record_wakee(p);
 }
 
 /*
@@ -8563,9 +9195,9 @@ static void record_wakee(struct task_struct *p)
  */
 static int wake_wide(struct task_struct *p)
 {
-	unsigned int master = current->wakee_flips;
+	unsigned int master = safec_current_wakee_flips();
 	unsigned int slave = p->wakee_flips;
-	int factor = __this_cpu_read(sd_llc_size);
+	int factor = safec_this_cpu_sd_llc_size();
 
 	if (master < slave)
 		swap(master, slave);
@@ -8627,7 +9259,7 @@ wake_affine_weight(struct sched_domain *sd, struct task_struct *p,
 	this_eff_load = cpu_load(cpu_rq(this_cpu));
 
 	if (sync) {
-		unsigned long current_load = task_h_load(current);
+		unsigned long current_load = safec_current_h_load();
 
 		if (current_load > this_eff_load)
 			return this_cpu;
@@ -8701,7 +9333,7 @@ sched_balance_find_dst_group_cpu(struct sched_group *group, struct task_struct *
 		return cpumask_first(sched_group_span(group));
 
 	/* Traverse only the allowed CPUs */
-	for_each_cpu_and(i, sched_group_span(group), p->cpus_ptr) {
+	safec_for_each_cpu_and_task(i, fair_sg_span(group), p) {
 		struct rq *rq = cpu_rq(i);
 
 		if (!sched_core_cookie_match(rq, p))
@@ -8740,7 +9372,7 @@ static inline int sched_balance_find_dst_cpu(struct sched_domain *sd, struct tas
 {
 	int new_cpu = cpu;
 
-	if (!cpumask_intersects(sched_domain_span(sd), p->cpus_ptr))
+	if (!safec_cpumask_intersects_task(safec_sched_domain_span(sd), p))
 		return prev_cpu;
 
 	/*
@@ -8756,20 +9388,20 @@ static inline int sched_balance_find_dst_cpu(struct sched_domain *sd, struct tas
 		int weight;
 
 		if (!(sd->flags & sd_flag)) {
-			sd = sd->child;
+			sd = fair_sd_child(sd);
 			continue;
 		}
 
 		group = sched_balance_find_dst_group(sd, p, cpu);
 		if (!group) {
-			sd = sd->child;
+			sd = fair_sd_child(sd);
 			continue;
 		}
 
 		new_cpu = sched_balance_find_dst_group_cpu(group, p, cpu);
 		if (new_cpu == cpu) {
 			/* Now try balancing at a lower domain level of 'cpu': */
-			sd = sd->child;
+			sd = fair_sd_child(sd);
 			continue;
 		}
 
@@ -8777,7 +9409,7 @@ static inline int sched_balance_find_dst_cpu(struct sched_domain *sd, struct tas
 		cpu = new_cpu;
 		weight = sd->span_weight;
 		sd = NULL;
-		for_each_domain(cpu, tmp) {
+		safec_for_each_domain(cpu, tmp) {
 			if (weight <= tmp->span_weight)
 				break;
 			if (tmp->flags & sd_flag)
@@ -8799,12 +9431,11 @@ static inline int __select_idle_cpu(int cpu, struct task_struct *p)
 DEFINE_STATIC_KEY_FALSE(sched_smt_present);
 EXPORT_SYMBOL_GPL(sched_smt_present);
 
-static inline void set_idle_cores(int cpu, int val)
+__unsafe static inline void set_idle_cores(int cpu, int val)
 {
 	struct sched_domain_shared *__safec_nullable sds;
 
-	sds = sched_rcu_deref_single(struct sched_domain_shared *__safec_nullable,
-				     per_cpu(sd_balance_shared, cpu));
+	sds = safec_sd_balance_shared_rcu(cpu);
 	if (sds)
 		WRITE_ONCE(sds->has_idle_cores, val);
 }
@@ -8813,8 +9444,7 @@ static inline bool test_idle_cores(int cpu)
 {
 	struct sched_domain_shared *__safec_nullable sds;
 
-	sds = sched_rcu_deref_single(struct sched_domain_shared *__safec_nullable,
-				     per_cpu(sd_balance_shared, cpu));
+	sds = safec_sd_balance_shared_rcu(cpu);
 	if (sds)
 		return READ_ONCE(sds->has_idle_cores);
 
@@ -8827,19 +9457,19 @@ static inline bool test_idle_cores(int cpu)
  */
 static inline int select_idle_smt_cpu(struct task_struct *p, int cpu)
 {
-	struct sched_domain *sd;
+	struct sched_domain *__safec_nullable sd;
 	int best = cpu;
 	int sibling;
 
 	if (!sched_smt_active())
 		return cpu;
 
-	sd = rcu_dereference_all(cpu_rq(cpu)->sd);
+	sd = safec_rq_sd_all(cpu_rq(cpu));
 	if (!sd || !(sd->flags & SD_SHARE_CPUCAPACITY) ||
 	    !(sd->flags & SD_ASYM_PACKING))
 		return cpu;
 
-	for_each_cpu_and(sibling, sched_domain_span(sd), p->cpus_ptr) {
+	safec_for_each_cpu_and_task(sibling, safec_sched_domain_span(sd), p) {
 		if (sibling == best || !choose_idle_cpu(sibling, p))
 			continue;
 
@@ -8921,14 +9551,14 @@ static int select_idle_smt(struct task_struct *p, struct sched_domain *sd, int t
 {
 	int cpu;
 
-	for_each_cpu_and(cpu, cpu_smt_mask(target), p->cpus_ptr) {
+	safec_for_each_cpu_and_task(cpu, cpu_smt_mask(target), p) {
 		if (cpu == target)
 			continue;
 		/*
 		 * Check if the CPU is in the LLC scheduling domain of @target.
 		 * Due to isolcpus, there is no guarantee that all the siblings are in the domain.
 		 */
-		if (!cpumask_test_cpu(cpu, sched_domain_span(sd)))
+		if (!cpumask_test_cpu(cpu, safec_sched_domain_span(sd)))
 			continue;
 		if (choose_idle_cpu(cpu, p))
 			return cpu;
@@ -8944,10 +9574,11 @@ static int select_idle_smt(struct task_struct *p, struct sched_domain *sd, int t
  */
 static int select_idle_cpu(struct task_struct *p, struct sched_domain *sd, bool has_idle_core, int target)
 {
-	struct cpumask *cpus = this_cpu_cpumask_var_ptr(select_rq_mask);
+	struct cpumask *cpus = safec_select_rq_mask();
+	struct sched_domain_shared *__safec_nullable sds = safec_sd_shared(sd);
 	int i, cpu, idle_cpu = -1, nr = INT_MAX;
 
-	if (sched_feat(SIS_UTIL) && sd->shared) {
+	if (sched_feat(SIS_UTIL) && sds) {
 		/*
 		 * Increment because !--nr is the condition to stop scan.
 		 *
@@ -8957,19 +9588,19 @@ static int select_idle_cpu(struct task_struct *p, struct sched_domain *sd, bool 
 		 * cannot disappear as long as we have a RCU protected
 		 * reference to one the associated "sd" here.
 		 */
-		nr = READ_ONCE(sd->shared->nr_idle_scan) + 1;
+		nr = READ_ONCE(sds->nr_idle_scan) + 1;
 		/* overloaded LLC is unlikely to have idle cpu/core */
 		if (nr == 1)
 			return -1;
 	}
 
-	if (!cpumask_and(cpus, sched_domain_span(sd), p->cpus_ptr))
+	if (!safec_cpumask_and_ret_task(cpus, safec_sched_domain_span(sd), p))
 		return -1;
 
 	if (static_branch_unlikely(&sched_cluster_active)) {
-		struct sched_group *sg = sd->groups;
+		struct sched_group *__safec_nullable sg = safec_sd_groups(sd);
 
-		if (sg->flags & SD_CLUSTER) {
+		if (sg && (sg->flags & SD_CLUSTER)) {
 			for_each_cpu_wrap(cpu, sched_group_span(sg), target + 1) {
 				if (!cpumask_test_cpu(cpu, cpus))
 					continue;
@@ -9079,22 +9710,26 @@ select_idle_capacity(struct task_struct *p, struct sched_domain *sd, int target)
 	struct cpumask *cpus;
 	int nr = INT_MAX;
 
-	cpus = this_cpu_cpumask_var_ptr(select_rq_mask);
-	cpumask_and(cpus, sched_domain_span(sd), p->cpus_ptr);
+	cpus = safec_select_rq_mask();
+	safec_cpumask_and_task(cpus, safec_sched_domain_span(sd), p);
 
 	task_util = task_util_est(p);
 	util_min = uclamp_eff_value(p, UCLAMP_MIN);
 	util_max = uclamp_eff_value(p, UCLAMP_MAX);
 
-	if (sched_feat(SIS_UTIL) && sd->shared) {
-		/*
-		 * Same nr_idle_scan hint as select_idle_cpu(), nr only limits
-		 * the scan when not preferring an idle core.
-		 */
-		nr = READ_ONCE(sd->shared->nr_idle_scan) + 1;
-		/* overloaded domain is unlikely to have idle cpu/core */
-		if (nr == 1)
-			return -1;
+	if (sched_feat(SIS_UTIL)) {
+		struct sched_domain_shared *__safec_nullable sds = safec_sd_shared(sd);
+
+		if (sds) {
+			/*
+			 * Same nr_idle_scan hint as select_idle_cpu(), nr only limits
+			 * the scan when not preferring an idle core.
+			 */
+			nr = READ_ONCE(sds->nr_idle_scan) + 1;
+			/* overloaded domain is unlikely to have idle cpu/core */
+			if (nr == 1)
+				return -1;
+		}
 	}
 
 	for_each_cpu_wrap(cpu, cpus, target) {
@@ -9260,7 +9895,7 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
 	 * essentially a sync wakeup. An obvious example of this
 	 * pattern is IO completions.
 	 */
-	if (is_per_cpu_kthread(current) &&
+	if (safec_is_current_per_cpu_kthread() &&
 	    in_task() &&
 	    prev == smp_processor_id() &&
 	    this_rq()->nr_running <= 1 &&
@@ -9276,7 +9911,7 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
 	    recent_used_cpu != target &&
 	    cpus_share_cache(recent_used_cpu, target) &&
 	    choose_idle_cpu(recent_used_cpu, p) &&
-	    cpumask_test_cpu(recent_used_cpu, p->cpus_ptr) &&
+	    safec_cpumask_test_cpu_task(recent_used_cpu, p) &&
 	    asym_fits_cpu(task_util, util_min, util_max, recent_used_cpu)) {
 
 		if (!static_branch_unlikely(&sched_cluster_active) ||
@@ -9294,8 +9929,7 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
 	 * sd_asym_cpucapacity rather than sd_llc.
 	 */
 	if (sched_asym_cpucap_active()) {
-		sd = sched_rcu_deref_single(struct sched_domain *__safec_nullable,
-					    per_cpu(sd_asym_cpucapacity, target));
+		sd = safec_sd_asym_cpucapacity_rcu(target);
 		/*
 		 * On an asymmetric CPU capacity system where an exclusive
 		 * cpuset defines a symmetric island (i.e. one unique
@@ -9314,8 +9948,7 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
 		}
 	}
 
-	sd = sched_rcu_deref_single(struct sched_domain *__safec_nullable,
-				    per_cpu(sd_llc, target));
+	sd = safec_sd_llc_rcu(target);
 	if (!sd)
 		return target;
 
@@ -9462,7 +10095,7 @@ cpu_util(int cpu, struct task_struct *__safec_nullable p, int dst_cpu, int boost
 		 */
 		if (dst_cpu == cpu && p)
 			util_est += _task_util_est(p);
-		else if (p && unlikely(task_on_rq_queued(p) || current == p))
+		else if (p && unlikely(task_on_rq_queued(p) || safec_is_current(p)))
 			lsub_positive(&util_est, _task_util_est(p));
 
 		util = max(util, util_est);
@@ -9690,7 +10323,6 @@ eenv_pd_max_util(struct energy_env *eenv, struct cpumask *pd_cpus,
 	int cpu;
 
 	for_each_cpu(cpu, pd_cpus) {
-		struct task_struct *tsk = (cpu == dst_cpu) ? p : 0;
 		unsigned long util = cpu_util(cpu, p, dst_cpu, 1);
 		unsigned long eff_util, min, max;
 
@@ -9704,7 +10336,7 @@ eenv_pd_max_util(struct energy_env *eenv, struct cpumask *pd_cpus,
 		eff_util = effective_cpu_util(cpu, util, &min, &max);
 
 		/* Task's uclamp can modify min and max value */
-		if (tsk && uclamp_is_used()) {
+		if (cpu == dst_cpu && uclamp_is_used()) {
 			min = max(min, uclamp_eff_value(p, UCLAMP_MIN));
 
 			/*
@@ -9740,7 +10372,7 @@ compute_energy(struct energy_env *eenv, struct perf_domain *pd,
 	if (dst_cpu >= 0)
 		busy_time = min(eenv->pd_cap, busy_time + eenv->task_busy_time);
 
-	energy = em_cpu_energy(pd->em_pd, max_util, busy_time, eenv->cpu_cap);
+	energy = safec_em_cpu_energy_pd(pd, max_util, busy_time, eenv->cpu_cap);
 
 	trace_sched_compute_energy_tp(p, dst_cpu, energy, max_util, busy_time);
 
@@ -9788,23 +10420,23 @@ compute_energy(struct energy_env *eenv, struct perf_domain *pd,
  */
 static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
 {
-	struct cpumask *cpus = this_cpu_cpumask_var_ptr(select_rq_mask);
+	struct cpumask *cpus = safec_select_rq_mask();
 	unsigned long prev_delta = ULONG_MAX, best_delta = ULONG_MAX;
 	unsigned long p_util_min = uclamp_is_used() ? uclamp_eff_value(p, UCLAMP_MIN) : 0;
 	unsigned long p_util_max = uclamp_is_used() ? uclamp_eff_value(p, UCLAMP_MAX) : 1024;
-	struct root_domain *rd = this_rq()->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(this_rq());
 	int cpu, best_energy_cpu = -1, target = -1;
 	int prev_fits = -1, best_fits = -1;
 	unsigned long best_actual_cap = 0;
 	unsigned long prev_actual_cap = 0;
 	struct sched_domain *__safec_nullable sd;
-	struct perf_domain *pd;
+	struct perf_domain *__safec_nullable pd;
 	struct energy_env eenv;
 
 	if (!rd)
 		return target;
 
-	pd = rcu_dereference_all(rd->pd);
+	pd = safec_rd_pd_rcu(rd);
 	if (!pd)
 		return target;
 
@@ -9812,10 +10444,9 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
 	 * Energy-aware wake-up happens on the lowest sched_domain starting
 	 * from sd_asym_cpucapacity spanning over this_cpu and prev_cpu.
 	 */
-	sd = sched_rcu_deref_single(struct sched_domain *__safec_nullable,
-				    *this_cpu_ptr(&sd_asym_cpucapacity));
-	while (sd && !cpumask_test_cpu(prev_cpu, sched_domain_span(sd)))
-		sd = sd->parent;
+	sd = safec_this_sd_asym_cpucapacity_rcu();
+	while (sd && !cpumask_test_cpu(prev_cpu, safec_sched_domain_span(sd)))
+		sd = safec_sd_next_parent(sd);
 	if (!sd)
 		return target;
 
@@ -9827,7 +10458,7 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
 
 	eenv_task_busy_time(&eenv, p, prev_cpu);
 
-	for (; pd; pd = pd->next) {
+	for (; pd; pd = safec_pd_next(pd)) {
 		const struct cpumask *__safec_nullable pd_span = perf_domain_span(pd);
 		unsigned long util_min = p_util_min, util_max = p_util_max;
 		unsigned long cpu_cap, cpu_actual_cap, util;
@@ -9852,10 +10483,10 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
 
 			eenv.pd_cap += cpu_actual_cap;
 
-			if (!cpumask_test_cpu(cpu, sched_domain_span(sd)))
+			if (!cpumask_test_cpu(cpu, safec_sched_domain_span(sd)))
 				continue;
 
-			if (!cpumask_test_cpu(cpu, p->cpus_ptr))
+			if (!safec_cpumask_test_cpu_task(cpu, p))
 				continue;
 
 			util = cpu_util(cpu, p, cpu, 0);
@@ -9982,7 +10613,7 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
 static int
 select_task_rq_fair(struct task_struct *p, int prev_cpu, int wake_flags)
 {
-	int sync = (wake_flags & WF_SYNC) && !(current->flags & PF_EXITING);
+	int sync = (wake_flags & WF_SYNC) && !safec_is_current_exiting();
 	struct sched_domain *tmp, *sd = NULL;
 	int cpu = smp_processor_id();
 	int new_cpu = prev_cpu;
@@ -9998,26 +10629,26 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int wake_flags)
 		record_wakee(p);
 
 		if ((wake_flags & WF_CURRENT_CPU) &&
-		    cpumask_test_cpu(cpu, p->cpus_ptr))
+		    safec_cpumask_test_cpu_task(cpu, p))
 			return cpu;
 
-		if (!is_rd_overutilized(this_rq()->rd)) {
+		if (!is_rd_overutilized(safec_rq_rd(this_rq()))) {
 			new_cpu = find_energy_efficient_cpu(p, prev_cpu);
 			if (new_cpu >= 0)
 				return new_cpu;
 			new_cpu = prev_cpu;
 		}
 
-		want_affine = !wake_wide(p) && cpumask_test_cpu(cpu, p->cpus_ptr);
+		want_affine = !wake_wide(p) && safec_cpumask_test_cpu_task(cpu, p);
 	}
 
-	for_each_domain(cpu, tmp) {
+	safec_for_each_domain(cpu, tmp) {
 		/*
 		 * If both 'cpu' and 'prev_cpu' are part of this domain,
 		 * cpu is a valid SD_WAKE_AFFINE target.
 		 */
 		if (want_affine && (tmp->flags & SD_WAKE_AFFINE) &&
-		    cpumask_test_cpu(prev_cpu, sched_domain_span(tmp))) {
+		    cpumask_test_cpu(prev_cpu, safec_sched_domain_span(tmp))) {
 			if (cpu != prev_cpu)
 				new_cpu = wake_affine(tmp, p, cpu, prev_cpu, sync);
 
@@ -10089,12 +10720,10 @@ static void task_dead_fair(struct task_struct *p)
 /*
  * Set the max capacity the task is allowed to run at for misfit detection.
  */
-static void set_task_max_allowed_capacity(struct task_struct *p)
+__unsafe static inline void
+safec_set_task_max_allowed_capacity(struct task_struct *p)
 {
 	struct asym_cap_data *entry;
-
-	if (!sched_asym_cpucap_active())
-		return;
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(entry, &asym_cap_list, link) {
@@ -10108,6 +10737,14 @@ static void set_task_max_allowed_capacity(struct task_struct *p)
 		break;
 	}
 	rcu_read_unlock();
+}
+
+static void set_task_max_allowed_capacity(struct task_struct *p)
+{
+	if (!sched_asym_cpucap_active())
+		return;
+
+	safec_set_task_max_allowed_capacity(p);
 }
 
 static void set_cpus_allowed_fair(struct task_struct *p, struct affinity_context *ctx)
@@ -10131,7 +10768,9 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity 
 	 * to the current wakeup but that is unpredictable where as
 	 * obeying the deadline is more in line with EEVDF objectives.
 	 */
-	if (cfs_rq->next && entity_before(cfs_rq->next, pse))
+	struct sched_entity *__safec_nullable next = safec_cfs_rq_next(cfs_rq);
+
+	if (next && entity_before(next, pse))
 		return false;
 
 	set_next_buddy(cfs_rq, pse);
@@ -10140,12 +10779,14 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity 
 
 static inline bool set_short_buddy(struct cfs_rq *cfs_rq, struct sched_entity *pse)
 {
-	if (cfs_rq->next) {
-		if (cfs_rq->next->slice < pse->slice)
+	struct sched_entity *__safec_nullable next = safec_cfs_rq_next(cfs_rq);
+
+	if (next) {
+		if (next->slice < pse->slice)
 			return false;
 
-		if (cfs_rq->next->slice == pse->slice &&
-		    entity_before(cfs_rq->next, pse))
+		if (next->slice == pse->slice &&
+		    entity_before(next, pse))
 			return false;
 	}
 
@@ -10197,11 +10838,24 @@ preempt_sync(struct rq *rq, int wake_flags,
 /*
  * Preempt the current task with a newly woken task if needed:
  */
+__unsafe static __always_inline int
+safec_preempt_sync_donor(struct rq *rq, int wake_flags, struct sched_entity *pse)
+{
+	return preempt_sync(rq, wake_flags, pse, &rq->donor->se);
+}
+
+__unsafe static __always_inline void
+safec_update_protect_slice_donor(struct rq *rq)
+{
+	update_protect_slice(&rq->cfs, &rq->donor->se);
+}
+
 static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_flags)
 {
 	enum preempt_wakeup_action preempt_action = PREEMPT_WAKEUP_PICK;
-	struct task_struct *donor = rq->donor;
+	struct task_struct *donor = safec_rq_donor(rq);
 	struct sched_entity *nse, *se = &donor->se, *pse = &p->se;
+	bool has_pse = !!pse;
 	struct cfs_rq *cfs_rq = &rq->cfs;
 	int cse_is_idle, pse_is_idle;
 
@@ -10234,16 +10888,16 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 	 * prevents us from potentially nominating it as a false LAST_BUDDY
 	 * below.
 	 */
-	if (!sched_feat(PREEMPT_SHORT) && test_tsk_need_resched(rq->curr))
+	if (!sched_feat(PREEMPT_SHORT) && safec_test_rq_curr_need_resched(rq))
 		return;
 
 	if (!sched_feat(WAKEUP_PREEMPTION))
 		return;
 
-	WARN_ON_ONCE(!pse);
+	WARN_ON_ONCE(!has_pse);
 
 	cse_is_idle = se_is_idle(se);
-	pse_is_idle = se_is_idle(pse);
+	pse_is_idle = se_is_idle(&p->se);
 
 	nse = se;
 	/*
@@ -10268,6 +10922,7 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 	 * Do not preempt for tasks that are sched_delayed as it would violate
 	 * EEVDF to forcibly queue an ineligible task.
 	 */
+	pse = &p->se;
 	if (pse->sched_delayed)
 		goto update;
 
@@ -10288,6 +10943,7 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 		goto update;
 
 	/* Prefer picking wakee soon if appropriate. */
+	cfs_rq = &rq->cfs;
 	if (sched_feat(NEXT_BUDDY) && set_preempt_buddy(cfs_rq, pse)) {
 		/*
 		 * Decide whether to obey WF_SYNC hint for a new buddy. Old
@@ -10295,7 +10951,7 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 		 * waker and less likely to be cache hot.
 		 */
 		if (wake_flags & WF_SYNC)
-			preempt_action = preempt_sync(rq, wake_flags, pse, se);
+			preempt_action = safec_preempt_sync_donor(rq, wake_flags, pse);
 	}
 
 	switch (preempt_action) {
@@ -10310,6 +10966,7 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 	}
 
 pick:
+	cfs_rq = &rq->cfs;
 	if (cfs_rq->h_nr_queued) {
 		nse = pick_next_entity(rq, preempt_action != PREEMPT_WAKEUP_SHORT);
 		if (unlikely(!nse))
@@ -10328,20 +10985,21 @@ pick:
 		goto preempt;
 update:
 	if (sched_feat(RUN_TO_PARITY))
-		update_protect_slice(cfs_rq, se);
+		safec_update_protect_slice_donor(rq);
 
 	return;
 
 preempt:
-	cancel_protect_slice(se);
+	cancel_protect_slice(&safec_rq_donor(rq)->se);
 
 	if (preempt_action == PREEMPT_WAKEUP_SHORT)
-		set_short_buddy(cfs_rq, pse);
+		set_short_buddy(&rq->cfs, &p->se);
 
 	resched_curr_lazy(rq);
 }
 
-struct task_struct *__safec_nullable pick_task_fair(struct rq *rq, struct rq_flags *rf)
+static struct task_struct *__safec_nullable
+pick_task_fair_checked(struct rq *rq, struct rq_flags *rf, bool *retry)
 	__must_hold(__rq_lockp(rq))
 {
 	struct cfs_rq *cfs_rq = &rq->cfs;
@@ -10354,14 +11012,16 @@ again:
 		goto idle;
 
 	/* Might not have done put_prev_entity() */
-	if (cfs_rq->curr && cfs_rq->curr->on_rq)
-		update_curr_eevdf(cfs_rq);
+	__unsafe {
+		if (cfs_rq->curr && cfs_rq->curr->on_rq)
+			update_curr_eevdf(cfs_rq);
+	}
 
 	se = pick_next_entity(rq, true);
 	if (!se)
 		goto again;
 
-	p = task_of(se);
+	p = safec_task_of_se(se);
 	return p;
 
 idle:
@@ -10369,32 +11029,59 @@ idle:
 		return 0;
 
 	new_tasks = sched_balance_newidle(rq, rf);
-	if (new_tasks < 0)
-		return RETRY_TASK;
+	if (new_tasks < 0) {
+		*retry = true;
+		return 0;
+	}
 	if (new_tasks > 0)
 		goto again;
 	return 0;
+}
+
+__unsafe struct task_struct *__safec_nullable
+pick_task_fair(struct rq *rq, struct rq_flags *rf)
+	__must_hold(__rq_lockp(rq))
+{
+	bool retry = false;
+	struct task_struct *__safec_nullable p;
+
+	p = pick_task_fair_checked(rq, rf, &retry);
+	if (retry)
+		return RETRY_TASK;
+	return p;
 }
 
 static struct task_struct *__safec_nullable
 fair_server_pick_task(struct sched_dl_entity *dl_se, struct rq_flags *rf)
 	__must_hold(__rq_lockp(dl_se->rq))
 {
-	return pick_task_fair(dl_se->rq, rf);
+	__unsafe {
+		return pick_task_fair(dl_se->rq, rf);
+	}
 }
 
-void fair_server_init(struct rq *rq)
+__unsafe static inline void safec_fair_server_init(struct rq *rq)
 {
 	struct sched_dl_entity *dl_se = &rq->fair_server;
 
 	init_dl_entity(dl_se);
-
 	dl_server_init(dl_se, rq, fair_server_pick_task);
+}
+
+void fair_server_init(struct rq *rq)
+{
+	safec_fair_server_init(rq);
 }
 
 /*
  * Account for a descheduled task:
  */
+__unsafe static __always_inline void
+safec_put_prev_entity_se(struct sched_entity *se)
+{
+	put_prev_entity(cfs_rq_of(se), se);
+}
+
 static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct task_struct *next)
 {
 	struct sched_entity *se = &prev->se;
@@ -10409,7 +11096,7 @@ static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct t
 	while (se) {
 		cfs_rq = cfs_rq_of(se);
 		if (!nse || cfs_rq->h_curr)
-			put_prev_entity(cfs_rq, se);
+			safec_put_prev_entity_se(se);
 #ifdef CONFIG_FAIR_GROUP_SCHED
 		if (nse) {
 			if (is_same_group(se, nse))
@@ -10442,7 +11129,7 @@ static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct t
  */
 static void yield_task_fair(struct rq *rq)
 {
-	struct task_struct *curr = rq->donor;
+	struct task_struct *curr = safec_rq_donor(rq);
 	struct sched_entity *se = &curr->se;
 	struct cfs_rq *cfs_rq = &rq->cfs;
 
@@ -10452,13 +11139,14 @@ static void yield_task_fair(struct rq *rq)
 	if (unlikely(rq->nr_running == 1))
 		return;
 
-	clear_buddies(cfs_rq, se);
+	safec_clear_buddies_se(se);
 
 	update_rq_clock(rq);
 	/*
 	 * Update run-time statistics of the 'current'.
 	 */
-	update_curr_eevdf(cfs_rq);
+	update_curr_eevdf(&rq->cfs);
+	cfs_rq = &rq->cfs;
 	/*
 	 * Tell update_rq_clock() that we've just updated,
 	 * so we don't do microscopic update in schedule()
@@ -10474,9 +11162,12 @@ static void yield_task_fair(struct rq *rq)
 	 * which yields immediately again; without the condition the vruntime
 	 * ends up quickly running away.
 	 */
-	if (entity_eligible(cfs_rq, se)) {
+	curr = safec_rq_donor(rq);
+	se = &curr->se;
+	cfs_rq = &rq->cfs;
+	if (safec_entity_eligible_only(se)) {
 		se->vruntime = se->deadline;
-		update_deadline(cfs_rq, se);
+		safec_update_deadline_se(se);
 	}
 }
 
@@ -10614,7 +11305,7 @@ static bool yield_to_task_fair(struct rq *rq, struct task_struct *p)
  *      rewrite all of this once again.]
  */
 
-static unsigned long __read_mostly max_load_balance_interval = HZ/10;
+static _Atomic unsigned long __read_mostly max_load_balance_interval = HZ/10;
 
 enum fbq_type { regular, remote, all };
 
@@ -10688,21 +11379,21 @@ enum migration_type {
 #define LBF_ACTIVE_LB_LLC	0x40
 
 struct lb_env {
-	struct sched_domain	*sd;
+	struct sched_domain	*_Unchecked sd;
 
-	struct rq		*src_rq;
+	struct rq		*_Unchecked src_rq;
 	int			src_cpu;
 
 	int			dst_cpu;
-	struct rq		*dst_rq;
+	struct rq		*_Unchecked dst_rq;
 	bool			dst_core_idle;
 
-	struct cpumask		*dst_grpmask;
+	struct cpumask		*_Unchecked dst_grpmask;
 	int			new_dst_cpu;
 	enum cpu_idle_type	idle;
 	long			imbalance;
 	/* The set of CPUs under consideration for load-balancing */
-	struct cpumask		*cpus;
+	struct cpumask		*_Unchecked cpus;
 
 	unsigned int		flags;
 
@@ -10722,7 +11413,9 @@ static int task_hot(struct task_struct *p, struct lb_env *env)
 {
 	s64 delta;
 
-	lockdep_assert_rq_held(env->src_rq);
+	__unsafe {
+		lockdep_assert_rq_held(env->src_rq);
+	}
 
 	if (p->sched_class != &fair_sched_class)
 		return 0;
@@ -10731,15 +11424,19 @@ static int task_hot(struct task_struct *p, struct lb_env *env)
 		return 0;
 
 	/* SMT siblings share cache */
-	if (env->sd->flags & SD_SHARE_CPUCAPACITY)
-		return 0;
+	__unsafe {
+		if (env->sd->flags & SD_SHARE_CPUCAPACITY)
+			return 0;
+	}
 
 	/*
 	 * Buddy candidates are cache hot:
 	 */
-	if (sched_feat(CACHE_HOT_BUDDY) && env->dst_rq->nr_running &&
-	    (&p->se == cfs_rq_of(&p->se)->next))
-		return 1;
+	__unsafe {
+		if (sched_feat(CACHE_HOT_BUDDY) && env->dst_rq->nr_running &&
+		    (&p->se == cfs_rq_of(&p->se)->next))
+			return 1;
+	}
 
 	if (sysctl_sched_migration_cost == -1)
 		return 1;
@@ -10754,7 +11451,9 @@ static int task_hot(struct task_struct *p, struct lb_env *env)
 	if (sysctl_sched_migration_cost == 0)
 		return 0;
 
-	delta = rq_clock_task(env->src_rq) - p->se.exec_start;
+	__unsafe {
+		delta = rq_clock_task(env->src_rq) - p->se.exec_start;
+	}
 
 	return delta < (s64)sysctl_sched_migration_cost;
 }
@@ -10876,7 +11575,7 @@ static __maybe_unused bool get_llc_stats(int cpu, unsigned long *util,
 {
 	struct sched_domain_shared *sd_share;
 
-	sd_share = rcu_dereference_all(per_cpu(sd_llc_shared, cpu));
+	sd_share = rcu_dereference_all(safec_per_cpu_sd(sd_llc_shared, cpu));
 	if (!sd_share)
 		return false;
 
@@ -11202,7 +11901,9 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 {
 	long degrades, hot;
 
-	lockdep_assert_rq_held(env->src_rq);
+	__unsafe {
+		lockdep_assert_rq_held(env->src_rq);
+	}
 	if (p->sched_task_hot)
 		p->sched_task_hot = 0;
 
@@ -11227,9 +11928,11 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	 * them to migrate when nr_balance_failed is non-zero to
 	 * avoid load-balancing trying very hard to balance the load.
 	 */
-	if (!env->sd->nr_balance_failed &&
-	    task_is_ineligible_on_dst_cpu(p, env->dst_cpu))
-		return 0;
+	__unsafe {
+		if (!env->sd->nr_balance_failed &&
+		    task_is_ineligible_on_dst_cpu(p, env->dst_cpu))
+			return 0;
+	}
 
 	/* Disregard percpu kthreads; they are where they need to be. */
 	if (kthread_is_per_cpu(p))
@@ -11238,7 +11941,7 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	if (task_is_blocked(p))
 		return 0;
 
-	if (!cpumask_test_cpu(env->dst_cpu, p->cpus_ptr)) {
+	if (!safec_cpumask_test_cpu_task(env->dst_cpu, p)) {
 		int cpu;
 
 		schedstat_inc(p->stats.nr_failed_migrations_affine);
@@ -11260,7 +11963,9 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 			return 0;
 
 		/* Prevent to re-select dst_cpu via env's CPUs: */
-		cpu = cpumask_first_and_and(env->dst_grpmask, env->cpus, p->cpus_ptr);
+		__unsafe {
+			cpu = cpumask_first_and_and(env->dst_grpmask, env->cpus, p->cpus_ptr);
+		}
 
 		if (cpu < nr_cpu_ids) {
 			env->flags |= LBF_DST_PINNED;
@@ -11273,10 +11978,17 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	/* Record that we found at least one task that could run on dst_cpu */
 	env->flags &= ~LBF_ALL_PINNED;
 
-	if (task_on_cpu(env->src_rq, p) ||
-	    task_current_donor(env->src_rq, p)) {
-		schedstat_inc(p->stats.nr_failed_migrations_running);
-		return 0;
+	{
+		bool busy_or_donor;
+
+		__unsafe {
+			busy_or_donor = task_on_cpu(env->src_rq, p) ||
+					task_current_donor(env->src_rq, p);
+		}
+		if (busy_or_donor) {
+			schedstat_inc(p->stats.nr_failed_migrations_running);
+			return 0;
+		}
 	}
 
 	/*
@@ -11314,10 +12026,17 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 		hot = degrades > 0;
 	}
 
-	if (!hot || env->sd->nr_balance_failed > env->sd->cache_nice_tries) {
-		if (hot)
-			p->sched_task_hot = 1;
-		return 1;
+	{
+		bool failed_hot;
+
+		__unsafe {
+			failed_hot = !hot || env->sd->nr_balance_failed > env->sd->cache_nice_tries;
+		}
+		if (failed_hot) {
+			if (hot)
+				p->sched_task_hot = 1;
+			return 1;
+		}
 	}
 
 	schedstat_inc(p->stats.nr_failed_migrations_hot);
@@ -11329,7 +12048,9 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
  */
 static void detach_task(struct task_struct *p, struct lb_env *env)
 {
-	lockdep_assert_rq_held(env->src_rq);
+	__unsafe {
+		lockdep_assert_rq_held(env->src_rq);
+	}
 
 	if (p->sched_task_hot) {
 		p->sched_task_hot = 0;
@@ -11337,10 +12058,14 @@ static void detach_task(struct task_struct *p, struct lb_env *env)
 		schedstat_inc(p->stats.nr_forced_migrations);
 	}
 
-	WARN_ON(task_current(env->src_rq, p));
-	WARN_ON(task_current_donor(env->src_rq, p));
+	__unsafe {
+		WARN_ON(task_current(env->src_rq, p));
+		WARN_ON(task_current_donor(env->src_rq, p));
+	}
 
-	deactivate_task(env->src_rq, p, DEQUEUE_NOCLOCK);
+	__unsafe {
+		deactivate_task(env->src_rq, p, DEQUEUE_NOCLOCK);
+	}
 	set_task_cpu(p, env->dst_cpu);
 }
 
@@ -11350,7 +12075,8 @@ static void detach_task(struct task_struct *p, struct lb_env *env)
  *
  * Returns a task if successful and NULL otherwise.
  */
-static struct task_struct *__safec_nullable detach_one_task(struct lb_env *env)
+__unsafe static inline struct task_struct *__safec_nullable
+safec_detach_one_task(struct lb_env *env)
 {
 	struct task_struct *p;
 
@@ -11363,16 +12089,15 @@ static struct task_struct *__safec_nullable detach_one_task(struct lb_env *env)
 
 		detach_task(p, env);
 
-		/*
-		 * Right now, this is only the second place where
-		 * lb_gained[env->idle] is updated (other is detach_tasks)
-		 * so we can safely collect stats here rather than
-		 * inside detach_tasks().
-		 */
 		schedstat_inc(env->sd->lb_gained[env->idle]);
 		return p;
 	}
 	return 0;
+}
+
+static struct task_struct *__safec_nullable detach_one_task(struct lb_env *env)
+{
+	return safec_detach_one_task(env);
 }
 
 /*
@@ -11381,22 +12106,33 @@ static struct task_struct *__safec_nullable detach_one_task(struct lb_env *env)
  *
  * Returns number of detached tasks if successful and 0 otherwise.
  */
+__unsafe static __always_inline struct task_struct *
+safec_list_last_task(struct list_head *tasks)
+{
+	return list_last_entry(tasks, struct task_struct, se.group_node);
+}
+
 static int detach_tasks(struct lb_env *env)
 {
-	struct list_head *tasks = &env->src_rq->cfs_tasks;
+	struct list_head *tasks;
 	unsigned long util, load;
 	struct task_struct *p;
 	int detached = 0;
 
-	lockdep_assert_rq_held(env->src_rq);
+	__unsafe {
+		tasks = &env->src_rq->cfs_tasks;
+		lockdep_assert_rq_held(env->src_rq);
+	}
 
 	/*
 	 * Source run queue has been emptied by another CPU, clear
 	 * LBF_ALL_PINNED flag as we will not test any task.
 	 */
-	if (env->src_rq->nr_running <= 1) {
-		env->flags &= ~LBF_ALL_PINNED;
-		return 0;
+	__unsafe {
+		if (env->src_rq->nr_running <= 1) {
+			env->flags &= ~LBF_ALL_PINNED;
+			return 0;
+		}
 	}
 
 	if (env->imbalance <= 0)
@@ -11407,7 +12143,12 @@ static int detach_tasks(struct lb_env *env)
 		 * We don't want to steal all, otherwise we may be treated likewise,
 		 * which could at worst lead to a livelock crash.
 		 */
-		if (env->idle && env->src_rq->nr_running <= 1)
+		bool src_single;
+
+		__unsafe {
+			src_single = env->src_rq->nr_running <= 1;
+		}
+		if (env->idle && src_single)
 			break;
 
 		env->loop++;
@@ -11422,7 +12163,7 @@ static int detach_tasks(struct lb_env *env)
 			break;
 		}
 
-		p = list_last_entry(tasks, struct task_struct, se.group_node);
+		p = safec_list_last_task(tasks);
 
 		if (!can_migrate_task(p, env))
 			goto next;
@@ -11438,9 +12179,16 @@ static int detach_tasks(struct lb_env *env)
 			 */
 			load = max_t(unsigned long, task_h_load(p), 1);
 
-			if (sched_feat(LB_MIN) &&
-			    load < 16 && !env->sd->nr_balance_failed)
-				goto next;
+			{
+				bool lb_min_skip;
+
+				__unsafe {
+					lb_min_skip = sched_feat(LB_MIN) &&
+						      load < 16 && !env->sd->nr_balance_failed;
+				}
+				if (lb_min_skip)
+					goto next;
+			}
 
 			/*
 			 * Make sure that we don't migrate too much load.
@@ -11448,8 +12196,15 @@ static int detach_tasks(struct lb_env *env)
 			 * scheduler fails to find a good waiting task to
 			 * migrate.
 			 */
-			if (shr_bound(load, env->sd->nr_balance_failed) > env->imbalance)
-				goto next;
+			{
+				bool shr_skip;
+
+				__unsafe {
+					shr_skip = shr_bound(load, env->sd->nr_balance_failed) > env->imbalance;
+				}
+				if (shr_skip)
+					goto next;
+			}
 
 			env->imbalance -= load;
 			break;
@@ -11457,8 +12212,15 @@ static int detach_tasks(struct lb_env *env)
 		case migrate_util:
 			util = task_util_est(p);
 
-			if (shr_bound(util, env->sd->nr_balance_failed) > env->imbalance)
-				goto next;
+			{
+				bool shr_skip;
+
+				__unsafe {
+					shr_skip = shr_bound(util, env->sd->nr_balance_failed) > env->imbalance;
+				}
+				if (shr_skip)
+					goto next;
+			}
 
 			env->imbalance -= util;
 			break;
@@ -11526,7 +12288,9 @@ next:
  */
 static void attach_tasks(struct lb_env *env)
 {
-	__attach_tasks(env->dst_rq, &env->tasks);
+	__unsafe {
+		__attach_tasks(env->dst_rq, &env->tasks);
+	}
 }
 
 #ifdef CONFIG_NO_HZ_COMMON
@@ -11716,10 +12480,12 @@ static void __sched_balance_update_blocked_averages(struct rq *rq)
 static void sched_balance_update_blocked_averages(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
+	struct rq_flags rf;
 
-	guard(rq_lock_irqsave)(rq);
+	rq_lock_irqsave(rq, &rf);
 	update_rq_clock(rq);
 	__sched_balance_update_blocked_averages(rq);
+	rq_unlock_irqrestore(rq, &rf);
 }
 
 /********** Helpers for sched_balance_find_src_group ************************/
@@ -11756,8 +12522,8 @@ struct sg_lb_stats {
  * sd_lb_stats - stats of a sched_domain required for load-balancing:
  */
 struct sd_lb_stats {
-	struct sched_group *busiest;		/* Busiest group in this sd */
-	struct sched_group *local;		/* Local group in this sd */
+	struct sched_group *_Unchecked busiest;	/* Busiest group in this sd */
+	struct sched_group *_Unchecked local;	/* Local group in this sd */
 	unsigned long total_load;		/* Total load of all groups in sd */
 	unsigned long total_capacity;		/* Total capacity of all groups in sd */
 	unsigned long avg_load;			/* Average load across all groups in sd */
@@ -11766,6 +12532,12 @@ struct sd_lb_stats {
 	struct sg_lb_stats busiest_stat;	/* Statistics of the busiest group */
 	struct sg_lb_stats local_stat;		/* Statistics of the local group */
 };
+
+__unsafe static __always_inline void
+safec_zero_sd_lb_stats(struct sd_lb_stats *sds)
+{
+	memset(sds, 0, sizeof(*sds));
+}
 
 static inline void init_sd_lb_stats(struct sd_lb_stats *sds)
 {
@@ -11776,16 +12548,9 @@ static inline void init_sd_lb_stats(struct sd_lb_stats *sds)
 	 * busiest_stat::idle_cpus to the worst busiest group because
 	 * update_sd_pick_busiest() reads these before assignment.
 	 */
-	*sds = (struct sd_lb_stats){
-		.busiest = NULL,
-		.local = NULL,
-		.total_load = 0UL,
-		.total_capacity = 0UL,
-		.busiest_stat = {
-			.idle_cpus = UINT_MAX,
-			.group_type = group_has_spare,
-		},
-	};
+	safec_zero_sd_lb_stats(sds);
+	sds->busiest_stat.idle_cpus = UINT_MAX;
+	sds->busiest_stat.group_type = group_has_spare;
 }
 
 static unsigned long scale_rt_capacity(int cpu)
@@ -11818,29 +12583,35 @@ static unsigned long scale_rt_capacity(int cpu)
 static void update_cpu_capacity(struct sched_domain *sd, int cpu)
 {
 	unsigned long capacity = scale_rt_capacity(cpu);
-	struct sched_group *sdg = sd->groups;
+	struct sched_group *__safec_nullable sdg = fair_sd_groups(sd);
 
 	if (!capacity)
 		capacity = 1;
 
-	cpu_rq(cpu)->cpu_capacity = capacity;
+	safec_rq_set_cpu_capacity(cpu, capacity);
 	trace_sched_cpu_capacity_tp(cpu_rq(cpu));
 
-	sdg->sgc->capacity = capacity;
-	sdg->sgc->min_capacity = capacity;
-	sdg->sgc->max_capacity = capacity;
+	if (!sdg)
+		return;
+
+	fair_sg_sgc(sdg)->capacity = capacity;
+	fair_sg_sgc(sdg)->min_capacity = capacity;
+	fair_sg_sgc(sdg)->max_capacity = capacity;
 }
 
 void update_group_capacity(struct sched_domain *sd, int cpu)
 {
-	struct sched_domain *child = sd->child;
-	struct sched_group *group, *sdg = sd->groups;
+	struct sched_domain *__safec_nullable child = fair_sd_child(sd);
+	struct sched_group *group, *__safec_nullable sdg = fair_sd_groups(sd);
 	unsigned long capacity, min_capacity, max_capacity;
-	unsigned long interval;
+	unsigned long interval, max_interval = max_load_balance_interval;
 
 	interval = msecs_to_jiffies(sd->balance_interval);
-	interval = clamp(interval, 1UL, max_load_balance_interval);
-	sdg->sgc->next_update = jiffies + interval;
+	interval = clamp(interval, 1UL, max_interval);
+	if (!sdg)
+		return;
+	fair_sg_sgc(sdg)->next_update = jiffies + interval;
+	child = fair_sd_child(sd);
 
 	if (!child) {
 		update_cpu_capacity(sd, cpu);
@@ -11870,20 +12641,36 @@ void update_group_capacity(struct sched_domain *sd, int cpu)
 		 * span the current group.
 		 */
 
-		group = child->groups;
-		do {
-			struct sched_group_capacity *sgc = group->sgc;
+		{
+			struct sched_group *__safec_nullable group_iter = fair_sd_groups(child);
+			unsigned long first_group_addr = (unsigned long)group_iter;
 
-			capacity += sgc->capacity;
-			min_capacity = min(sgc->min_capacity, min_capacity);
-			max_capacity = max(sgc->max_capacity, max_capacity);
-			group = group->next;
-		} while (group != child->groups);
+			while (group_iter) {
+				struct sched_group *sg = group_iter;
+				struct sched_group_capacity *sgc = fair_sg_sgc(sg);
+
+				capacity += sgc->capacity;
+				min_capacity = min(sgc->min_capacity, min_capacity);
+				max_capacity = max(sgc->max_capacity, max_capacity);
+				__unsafe {
+					group_iter = sg->next;
+				}
+				if ((unsigned long)group_iter == first_group_addr)
+					group_iter = NULL;
+			}
+		}
 	}
 
-	sdg->sgc->capacity = capacity;
-	sdg->sgc->min_capacity = min_capacity;
-	sdg->sgc->max_capacity = max_capacity;
+	sdg = fair_sd_groups(sd);
+	if (!sdg)
+		return;
+	{
+		struct sched_group_capacity *sgc = fair_sg_sgc(sdg);
+
+		sgc->capacity = capacity;
+		sgc->min_capacity = min_capacity;
+		sgc->max_capacity = max_capacity;
+	}
 }
 
 /*
@@ -11935,7 +12722,7 @@ static inline bool check_misfit_status(struct rq *rq)
 
 static inline int sg_imbalanced(struct sched_group *group)
 {
-	return group->sgc->imbalance;
+	return fair_sg_sgc(group)->imbalance;
 }
 
 /*
@@ -12083,7 +12870,9 @@ sched_group_asym(struct lb_env *env, struct sg_lb_stats *sgs, struct sched_group
 	    (sgs->group_weight - sgs->idle_cpus != 1))
 		return false;
 
-	return sched_asym(env->sd, env->dst_cpu, READ_ONCE(group->asym_prefer_cpu));
+	__unsafe {
+		return sched_asym(env->sd, env->dst_cpu, READ_ONCE(group->asym_prefer_cpu));
+	}
 }
 
 /* One group has more than one SMT CPU while the other group does not */
@@ -12127,8 +12916,10 @@ static inline long sibling_imbalance(struct lb_env *env,
 	if (!env->idle || !busiest->sum_nr_running)
 		return 0;
 
-	ncores_busiest = sds->busiest->cores;
-	ncores_local = sds->local->cores;
+	__unsafe {
+		ncores_busiest = sds->busiest->cores;
+		ncores_local = sds->local->cores;
+	}
 
 	if (ncores_busiest == ncores_local) {
 		imbalance = busiest->sum_nr_running;
@@ -12181,7 +12972,7 @@ static void record_sg_llc_stats(struct lb_env *env,
 		return;
 
 	/* Only care about sched domain spanning multiple LLCs */
-	if (env->sd->child != rcu_dereference_all(per_cpu(sd_llc, env->dst_cpu)))
+	if (env->sd->child != rcu_dereference_all(safec_per_cpu_sd(sd_llc, env->dst_cpu)))
 		return;
 
 	/*
@@ -12202,7 +12993,7 @@ static void record_sg_llc_stats(struct lb_env *env,
 	 * the first CPU of the LLC group.
 	 */
 	cpu = cpumask_first(sched_group_span(group));
-	sd_share = rcu_dereference_all(per_cpu(sd_llc_shared, cpu));
+	sd_share = rcu_dereference_all(safec_per_cpu_sd(sd_llc_shared, cpu));
 	if (!sd_share)
 		return;
 
@@ -12296,20 +13087,46 @@ static bool update_llc_busiest(struct lb_env *env,
  * @sgs: variable to hold the statistics for this group.
  * @sg_overloaded: sched_group is overloaded
  */
+static __always_inline int
+safec_cpumask_first_and_env(const struct cpumask *mask, struct lb_env *env)
+{
+	__unsafe {
+		return cpumask_first_and(mask, env->cpus);
+	}
+}
+
+static __always_inline int
+safec_cpumask_next_and_env(int n, const struct cpumask *mask, struct lb_env *env)
+{
+	__unsafe {
+		return cpumask_next_and(n, mask, env->cpus);
+	}
+}
+
+#define safec_for_each_cpu_and_env(cpu, mask, env) \
+	for ((cpu) = safec_cpumask_first_and_env((mask), (env)); \
+	     (cpu) < nr_cpu_ids; \
+	     (cpu) = safec_cpumask_next_and_env((cpu), (mask), (env)))
+
 static inline void update_sg_lb_stats(struct lb_env *env,
 				      struct sd_lb_stats *sds,
 				      struct sched_group *group,
 				      struct sg_lb_stats *sgs,
 				      bool *sg_overloaded)
 {
-	int i, nr_running, local_group, sd_flags = env->sd->flags;
-	bool balancing_at_rd = !env->sd->parent;
+	int i, nr_running, local_group, sd_flags;
+	bool balancing_at_rd;
+
+	__unsafe {
+		sd_flags = env->sd->flags;
+		balancing_at_rd = !safec_sd_parent(env->sd);
+	}
 
 	memset(sgs, 0, sizeof(*sgs));
 
 	local_group = group == sds->local;
 
-	for_each_cpu_and(i, sched_group_span(group), env->cpus) {
+	safec_for_each_cpu_and_env(i, fair_sg_span(group), env) {
 		struct rq *rq = cpu_rq(i);
 		unsigned long load = cpu_load(rq);
 
@@ -12377,19 +13194,29 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 				 * as misfit_task and update_sd_pick_busiest()
 				 * will skip it.
 				 */
-				if (capacity_greater(capacity_of(env->dst_cpu),
-						     group->sgc->max_capacity) &&
+				bool misfit_cap;
+
+				__unsafe {
+					misfit_cap = capacity_greater(capacity_of(env->dst_cpu),
+								      group->sgc->max_capacity);
+				}
+				if (misfit_cap &&
 				    (sgs->group_misfit_task_load < rq->misfit_task_load))
 					sgs->group_misfit_task_load = rq->misfit_task_load;
 			}
-		} else if (env->idle && sched_reduced_capacity(rq, env->sd)) {
+		} else if (env->idle) {
+			bool red_cap;
+
+			__unsafe {
+				red_cap = sched_reduced_capacity(rq, env->sd);
+			}
 			/* Check for a task running on a CPU with reduced capacity */
-			if (sgs->group_misfit_task_load < load)
+			if (red_cap && sgs->group_misfit_task_load < load)
 				sgs->group_misfit_task_load = load;
 		}
 	}
 
-	sgs->group_capacity = group->sgc->capacity;
+	sgs->group_capacity = fair_sg_sgc(group)->capacity;
 
 	sgs->group_weight = group->group_weight;
 
@@ -12408,7 +13235,14 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 			sgs->group_llc_balance = 1;
 	}
 
-	sgs->group_type = group_classify(env->sd->imbalance_pct, group, sgs);
+	{
+		unsigned int imb_pct;
+
+		__unsafe {
+			imb_pct = env->sd->imbalance_pct;
+		}
+		sgs->group_type = group_classify(imb_pct, group, sgs);
+	}
 
 	record_sg_llc_stats(env, sgs, group);
 	/* Computing avg_load makes sense only when group is overloaded */
@@ -12452,10 +13286,15 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 	 * reduced and we may not actually provide more capacity than the
 	 * source.
 	 */
-	if ((env->sd->flags & SD_ASYM_CPUCAPACITY) &&
+	bool is_asym_cap;
+
+	__unsafe {
+		is_asym_cap = !!(env->sd->flags & SD_ASYM_CPUCAPACITY);
+	}
+	if (is_asym_cap &&
 	    (sgs->group_type == group_misfit_task) &&
 	    (!env->dst_core_idle ||
-	     !capacity_greater(capacity_of(env->dst_cpu), sg->sgc->max_capacity) ||
+	     !capacity_greater(capacity_of(env->dst_cpu), fair_sg_sgc(sg)->max_capacity) ||
 	     sds->local_stat.group_type != group_has_spare))
 		return false;
 
@@ -12465,10 +13304,12 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 	 * throughput. Maximize throughput, power/energy consequences are not
 	 * considered.
 	 */
-	if ((env->sd->flags & SD_ASYM_CPUCAPACITY) &&
-	    (sgs->group_type <= group_fully_busy) &&
-	    (capacity_greater(sg->sgc->min_capacity, capacity_of(env->dst_cpu))))
-		return false;
+	__unsafe {
+		if ((env->sd->flags & SD_ASYM_CPUCAPACITY) &&
+		    (sgs->group_type <= group_fully_busy) &&
+		    (capacity_greater(sg->sgc->min_capacity, capacity_of(env->dst_cpu))))
+			return false;
+	}
 
 	if (sgs->group_type > busiest->group_type)
 		return true;
@@ -12499,8 +13340,10 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 
 	case group_asym_packing:
 		/* Prefer to move from lowest priority CPU's work */
-		return sched_asym_prefer(READ_ONCE(sds->busiest->asym_prefer_cpu),
-					 READ_ONCE(sg->asym_prefer_cpu));
+		__unsafe {
+			return sched_asym_prefer(READ_ONCE(sds->busiest->asym_prefer_cpu),
+						 READ_ONCE(sg->asym_prefer_cpu));
+		}
 
 	case group_misfit_task:
 		/*
@@ -12540,7 +13383,12 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 			 * SMT sched groups need more help than non-SMT groups.
 			 * If @sg happens to also be SMT, either choice is good.
 			 */
-			if (sds->busiest->flags & SD_SHARE_CPUCAPACITY)
+			bool busiest_smt;
+
+			__unsafe {
+				busiest_smt = !!(sds->busiest->flags & SD_SHARE_CPUCAPACITY);
+			}
+			if (busiest_smt)
 				return false;
 		}
 
@@ -12552,7 +13400,12 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 		 * as we do not want to pull task off SMT core with one task
 		 * and make the core idle.
 		 */
-		if (smt_vs_nonsmt_groups(sds->busiest, sg)) {
+		bool smt_vs;
+
+		__unsafe {
+			smt_vs = smt_vs_nonsmt_groups(sds->busiest, sg);
+		}
+		if (smt_vs) {
 			if (sg->flags & SD_SHARE_CPUCAPACITY && sgs->sum_h_nr_running <= 1)
 				return false;
 			else
@@ -12639,7 +13492,7 @@ static int idle_cpu_without(int cpu, struct task_struct *p)
 {
 	struct rq *rq = cpu_rq(cpu);
 
-	if (rq->curr != rq->idle && rq->curr != p)
+	if (safec_rq_curr(rq) != safec_rq_idle(rq) && safec_rq_curr(rq) != p)
 		return 0;
 
 	/*
@@ -12674,7 +13527,7 @@ static inline void update_sg_wakeup_stats(struct sched_domain *sd,
 	if (sd->flags & SD_ASYM_CPUCAPACITY)
 		sgs->group_misfit_task_load = 1;
 
-	for_each_cpu_and(i, sched_group_span(group), p->cpus_ptr) {
+	safec_for_each_cpu_and_task(i, fair_sg_span(group), p) {
 		struct rq *rq = cpu_rq(i);
 		unsigned int local;
 
@@ -12701,7 +13554,7 @@ static inline void update_sg_wakeup_stats(struct sched_domain *sd,
 
 	}
 
-	sgs->group_capacity = group->sgc->capacity;
+	sgs->group_capacity = fair_sg_sgc(group)->capacity;
 
 	sgs->group_weight = group->group_weight;
 
@@ -12750,7 +13603,7 @@ static bool update_pick_idlest(struct sched_group *__safec_nullable idlest,
 
 	case group_misfit_task:
 		/* Select group with the highest max capacity */
-		if (idlest && idlest->sgc->max_capacity >= group->sgc->max_capacity)
+		if (idlest && fair_sg_sgc(idlest)->max_capacity >= fair_sg_sgc(group)->max_capacity)
 			return false;
 		break;
 
@@ -12776,57 +13629,120 @@ static bool update_pick_idlest(struct sched_group *__safec_nullable idlest,
  *
  * Assumes p is allowed on at least one CPU in sd.
  */
+__unsafe static __always_inline void
+safec_update_sg_wakeup_stats(struct sched_domain *sd,
+			     int group_idx,
+			     struct sg_lb_stats *sgs,
+			     struct task_struct *p)
+{
+	struct sched_group *group = sd->groups;
+
+	while (group_idx-- > 0)
+		group = group->next;
+	update_sg_wakeup_stats(sd, group, sgs, p);
+}
+
+__unsafe static __always_inline bool
+safec_update_pick_idlest_idx(struct sched_domain *sd,
+			     int idlest_idx,
+			     struct sg_lb_stats *idlest_sgs,
+			     int group_idx,
+			     struct sg_lb_stats *sgs)
+{
+	struct sched_group *__safec_nullable idlest = NULL;
+	struct sched_group *group = sd->groups;
+
+	if (idlest_idx >= 0) {
+		idlest = sd->groups;
+		while (idlest_idx-- > 0)
+			idlest = idlest->next;
+	}
+	while (group_idx-- > 0)
+		group = group->next;
+	return update_pick_idlest(idlest, idlest_sgs, group, sgs);
+}
+
+__unsafe static __always_inline struct sched_group *
+safec_sd_group_at(struct sched_domain *sd, int group_idx)
+{
+	struct sched_group *group = sd->groups;
+
+	while (group_idx-- > 0)
+		group = group->next;
+	return group;
+}
+
 static struct sched_group *__safec_nullable
 sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int this_cpu)
 {
-	struct sched_group *idlest = NULL, *local = NULL, *group = sd->groups;
+	struct sched_group *__safec_nullable idlest = NULL, *__safec_nullable local = NULL, *__safec_nullable group_iter = fair_sd_groups(sd);
+	struct sched_group *__safec_nullable first_group = group_iter;
+	unsigned long first_group_addr = (unsigned long)first_group;
 	struct sg_lb_stats local_sgs, tmp_sgs;
 	struct sg_lb_stats *sgs;
 	unsigned long imbalance;
+	int group_idx = 0;
+	int idlest_idx = -1;
+	int local_idx = -1;
 	struct sg_lb_stats idlest_sgs = {
 			.avg_load = UINT_MAX,
 			.group_type = group_overloaded,
 	};
 
-	do {
+	while (group_iter) {
+		struct sched_group *group = group_iter;
 		int local_group;
 
+		__unsafe {
+			group_iter = group->next;
+		}
+		if ((unsigned long)group_iter == first_group_addr)
+			group_iter = NULL;
+
 		/* Skip over this group if it has no CPUs allowed */
-		if (!cpumask_intersects(sched_group_span(group),
-					p->cpus_ptr))
+		if (!safec_cpumask_intersects_task(fair_sg_span(group), p)) {
+			group_idx++;
 			continue;
+		}
 
 		/* Skip over this group if no cookie matched */
-		if (!sched_group_cookie_match(cpu_rq(this_cpu), p, group))
+		if (!sched_group_cookie_match(cpu_rq(this_cpu), p, group)) {
+			group_idx++;
 			continue;
+		}
 
 		local_group = cpumask_test_cpu(this_cpu,
 					       sched_group_span(group));
 
 		if (local_group) {
-			sgs = &local_sgs;
-			local = group;
+			local_idx = group_idx;
+			safec_update_sg_wakeup_stats(sd, group_idx, &local_sgs, p);
 		} else {
-			sgs = &tmp_sgs;
+			safec_update_sg_wakeup_stats(sd, group_idx, &tmp_sgs, p);
+			if (safec_update_pick_idlest_idx(sd, idlest_idx, &idlest_sgs, group_idx, &tmp_sgs)) {
+				idlest_idx = group_idx;
+				idlest_sgs = tmp_sgs;
+			}
 		}
+		group_idx++;
 
-		update_sg_wakeup_stats(sd, group, sgs, p);
-
-		if (!local_group && update_pick_idlest(idlest, &idlest_sgs, group, sgs)) {
-			idlest = group;
-			idlest_sgs = *sgs;
-		}
-
-	} while (group = group->next, group != sd->groups);
+	}
 
 
 	/* There is no idlest group to push tasks to */
-	if (!idlest)
+	if (idlest_idx < 0)
 		return NULL;
 
 	/* The local group has been skipped because of CPU affinity */
+	if (local_idx < 0)
+		return safec_sd_group_at(sd, idlest_idx);
+
+	local = safec_sd_group_at(sd, local_idx);
 	if (!local)
-		return idlest;
+		return safec_sd_group_at(sd, idlest_idx);
+	idlest = safec_sd_group_at(sd, idlest_idx);
+	if (!idlest)
+		return NULL;
 
 	/*
 	 * If the local group is idler than the selected idlest group
@@ -12883,8 +13799,13 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
 
 	case group_misfit_task:
 		/* Select group with the highest max capacity */
-		if (local->sgc->max_capacity >= idlest->sgc->max_capacity)
-			return NULL;
+		{
+			unsigned long local_max_cap = fair_sg_sgc(local)->max_capacity;
+
+			idlest = safec_sd_group_at(sd, idlest_idx);
+			if (idlest && local_max_cap >= fair_sg_sgc(idlest)->max_capacity)
+				return NULL;
+		}
 		break;
 
 	case group_has_spare:
@@ -12946,7 +13867,11 @@ static void update_idle_cpu_scan(struct lb_env *env,
 				 unsigned long sum_util)
 {
 	struct sched_domain_shared *sd_share;
-	struct sched_domain *sd = env->sd;
+	struct sched_domain *sd;
+
+	__unsafe {
+		sd = env->sd;
+	}
 	int llc_weight, pct;
 	u64 x, y, tmp;
 	/*
@@ -12960,7 +13885,7 @@ static void update_idle_cpu_scan(struct lb_env *env,
 	if (!sched_feat(SIS_UTIL) || env->idle == CPU_NEWLY_IDLE)
 		return;
 
-	sd_share = sd->shared;
+	sd_share = safec_sd_shared(sd);
 	if (!sd_share)
 		return;
 
@@ -13007,8 +13932,7 @@ static void update_idle_cpu_scan(struct lb_env *env,
 	/* equation [2] */
 	y *= llc_weight;
 	do_div(y, SCHED_CAPACITY_SCALE);
-	if ((int)y != sd_share->nr_idle_scan)
-		WRITE_ONCE(sd_share->nr_idle_scan, (int)y);
+	safec_set_sd_share_nr_idle_scan(sd_share, (int)y);
 }
 
 /**
@@ -13019,7 +13943,13 @@ static void update_idle_cpu_scan(struct lb_env *env,
 
 static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sds)
 {
-	struct sched_group *sg = env->sd->groups;
+	struct sched_group *__safec_nullable sg_iter;
+	struct sched_group *__safec_nullable first_sg;
+
+	__unsafe {
+		sg_iter = safec_sd_groups(env->sd);
+	}
+	first_sg = sg_iter;
 	struct sg_lb_stats *local = &sds->local_stat;
 	struct sg_lb_stats tmp_sgs;
 	unsigned long sum_util = 0;
@@ -13027,36 +13957,47 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 
 	env->dst_core_idle = !sched_smt_active() || is_core_idle(env->dst_cpu);
 
-	do {
-		struct sg_lb_stats *sgs = &tmp_sgs;
+	while (sg_iter) {
+		struct sched_group *sg = sg_iter;
 		int local_group;
+
+		__unsafe {
+			sg_iter = sg->next;
+		}
+		if (sg_iter == first_sg)
+			sg_iter = NULL;
 
 		local_group = cpumask_test_cpu(env->dst_cpu, sched_group_span(sg));
 		if (local_group) {
 			sds->local = sg;
-			sgs = local;
 
 			if (env->idle != CPU_NEWLY_IDLE ||
-			    time_after_eq(jiffies, sg->sgc->next_update))
-				update_group_capacity(env->sd, env->dst_cpu);
+			    time_after_eq(jiffies, fair_sg_sgc(sg)->next_update)) {
+				__unsafe {
+					update_group_capacity(env->sd, env->dst_cpu);
+				}
+			}
+
+			update_sg_lb_stats(env, sds, sg, &tmp_sgs, &sg_overloaded);
+			sds->local_stat = tmp_sgs;
+			sg_overutilized |= tmp_sgs.group_overutilized;
+			sds->total_load += tmp_sgs.group_load;
+			sds->total_capacity += tmp_sgs.group_capacity;
+			sum_util += tmp_sgs.group_util;
+		} else {
+			update_sg_lb_stats(env, sds, sg, &tmp_sgs, &sg_overloaded);
+
+			if (update_sd_pick_busiest(env, sds, sg, &tmp_sgs)) {
+				sds->busiest = sg;
+				sds->busiest_stat = tmp_sgs;
+			}
+
+			sg_overutilized |= tmp_sgs.group_overutilized;
+			sds->total_load += tmp_sgs.group_load;
+			sds->total_capacity += tmp_sgs.group_capacity;
+			sum_util += tmp_sgs.group_util;
 		}
-
-		update_sg_lb_stats(env, sds, sg, sgs, &sg_overloaded);
-
-		if (!local_group && update_sd_pick_busiest(env, sds, sg, sgs)) {
-			sds->busiest = sg;
-			sds->busiest_stat = *sgs;
-		}
-
-		sg_overutilized |= sgs->group_overutilized;
-
-		/* Now, start updating sd_lb_stats */
-		sds->total_load += sgs->group_load;
-		sds->total_capacity += sgs->group_capacity;
-
-		sum_util += sgs->group_util;
-		sg = sg->next;
-	} while (sg != env->sd->groups);
+	}
 
 	/*
 	 * Indicate that the child domain of the busiest group prefers tasks
@@ -13064,20 +14005,39 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 	 * are those of the child domain.
 	 */
 	if (sds->busiest)
-		sds->prefer_sibling = !!(sds->busiest->flags & SD_PREFER_SIBLING);
+		__unsafe {
+			sds->prefer_sibling = !!(sds->busiest->flags & SD_PREFER_SIBLING);
+		}
 
 
-	if (env->sd->flags & SD_NUMA)
-		env->fbq_type = fbq_classify_group(&sds->busiest_stat);
+	{
+		bool is_numa;
 
-	if (!env->sd->parent) {
-		/* update overload indicator if we are at root domain */
-		set_rd_overloaded(env->dst_rq->rd, sg_overloaded);
+		__unsafe {
+			is_numa = !!(env->sd->flags & SD_NUMA);
+		}
+		if (is_numa)
+			env->fbq_type = fbq_classify_group(&sds->busiest_stat);
+	}
 
-		/* Update over-utilization (tipping point, U >= 0) indicator */
-		set_rd_overutilized(env->dst_rq->rd, sg_overutilized);
-	} else if (sg_overutilized) {
-		set_rd_overutilized(env->dst_rq->rd, sg_overutilized);
+	{
+		bool at_rd;
+
+		__unsafe {
+			at_rd = !safec_sd_parent(env->sd);
+		}
+		if (at_rd) {
+			/* update overload indicator if we are at root domain */
+			__unsafe {
+				set_rd_overloaded(safec_rq_rd(env->dst_rq), sg_overloaded);
+				/* Update over-utilization (tipping point, U >= 0) indicator */
+				set_rd_overutilized(safec_rq_rd(env->dst_rq), sg_overutilized);
+			}
+		} else if (sg_overutilized) {
+			__unsafe {
+				set_rd_overutilized(safec_rq_rd(env->dst_rq), sg_overutilized);
+			}
+		}
 	}
 
 	update_idle_cpu_scan(env, sum_util);
@@ -13089,6 +14049,12 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
  * @env: load balance environment
  * @sds: statistics of the sched_domain whose imbalance is to be calculated.
  */
+__unsafe static __always_inline long
+safec_sibling_imbalance(struct lb_env *env, struct sd_lb_stats *sds)
+{
+	return sibling_imbalance(env, sds, &sds->busiest_stat, &sds->local_stat);
+}
+
 static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *sds)
 {
 	struct sg_lb_stats *local, *busiest;
@@ -13097,7 +14063,12 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
 	busiest = &sds->busiest_stat;
 
 	if (busiest->group_type == group_misfit_task) {
-		if (env->sd->flags & SD_ASYM_CPUCAPACITY) {
+		bool is_asym_cap;
+
+		__unsafe {
+			is_asym_cap = !!(env->sd->flags & SD_ASYM_CPUCAPACITY);
+		}
+		if (is_asym_cap) {
 			/* Set imbalance to allow misfit tasks to be balanced. */
 			env->migration_type = migrate_misfit;
 			env->imbalance = 1;
@@ -13155,8 +14126,12 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
 	 * emptying busiest.
 	 */
 	if (local->group_type == group_has_spare) {
-		if ((busiest->group_type > group_fully_busy) &&
-		    !(env->sd->flags & SD_SHARE_LLC)) {
+		bool not_share_llc;
+
+		__unsafe {
+			not_share_llc = !(env->sd->flags & SD_SHARE_LLC);
+		}
+		if ((busiest->group_type > group_fully_busy) && not_share_llc) {
 			/*
 			 * If busiest is overloaded, try to fill spare
 			 * capacity. This might end up creating spare capacity
@@ -13190,7 +14165,7 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
 			 * groups.
 			 */
 			env->migration_type = migrate_task;
-			env->imbalance = sibling_imbalance(env, sds, busiest, local);
+			env->imbalance = safec_sibling_imbalance(env, sds);
 		} else {
 
 			/*
@@ -13323,10 +14298,13 @@ static struct sched_group *__safec_nullable sched_balance_find_src_group(struct 
 	if (busiest->group_type == group_misfit_task)
 		goto force_balance;
 
-	if (!is_rd_overutilized(env->dst_rq->rd)) {
-		struct root_domain *rd = env->dst_rq->rd;
+	struct root_domain *__safec_nullable rd;
 
-		if (rd && rcu_dereference_all(rd->pd))
+	__unsafe {
+		rd = safec_rq_rd(env->dst_rq);
+	}
+	if (!is_rd_overutilized(rd)) {
+		if (rd && safec_rd_pd_rcu(rd))
 			goto out_balanced;
 	}
 
@@ -13377,9 +14355,15 @@ static struct sched_group *__safec_nullable sched_balance_find_src_group(struct 
 		 * If the busiest group is more loaded, use imbalance_pct to be
 		 * conservative.
 		 */
-		if (100 * busiest->avg_load <=
-				env->sd->imbalance_pct * local->avg_load)
-			goto out_balanced;
+		{
+			unsigned int imb_pct;
+
+			__unsafe {
+				imb_pct = env->sd->imbalance_pct;
+			}
+			if (100 * busiest->avg_load <= imb_pct * local->avg_load)
+				goto out_balanced;
+		}
 	}
 
 	/*
@@ -13388,9 +14372,11 @@ static struct sched_group *__safec_nullable sched_balance_find_src_group(struct 
 	 */
 	if (sds.prefer_sibling && local->group_type == group_has_spare &&
 	    (busiest->group_type == group_llc_balance ||
-	    sibling_imbalance(env, &sds, busiest, local) > 1))
+	    safec_sibling_imbalance(env, &sds) > 1))
 		goto force_balance;
 
+	busiest = &sds.busiest_stat;
+	local = &sds.local_stat;
 	if (busiest->group_type != group_overloaded) {
 		if (!env->idle) {
 			/*
@@ -13401,10 +14387,16 @@ static struct sched_group *__safec_nullable sched_balance_find_src_group(struct 
 			goto out_balanced;
 		}
 
-		if (busiest->group_type == group_smt_balance &&
-		    smt_vs_nonsmt_groups(sds.local, sds.busiest)) {
-			/* Let non SMT CPU pull from SMT CPU sharing with sibling */
-			goto force_balance;
+		if (busiest->group_type == group_smt_balance) {
+			bool smt_vs;
+
+			__unsafe {
+				smt_vs = smt_vs_nonsmt_groups(sds.local, sds.busiest);
+			}
+			if (smt_vs) {
+				/* Let non SMT CPU pull from SMT CPU sharing with sibling */
+				goto force_balance;
+			}
 		}
 
 		if (busiest->group_weight > 1 &&
@@ -13432,7 +14424,9 @@ static struct sched_group *__safec_nullable sched_balance_find_src_group(struct 
 force_balance:
 	/* Looks like there is an imbalance. Compute it */
 	calculate_imbalance(env, &sds);
-	return env->imbalance ? sds.busiest : NULL;
+	__unsafe {
+		return env->imbalance ? sds.busiest : NULL;
+	}
 
 out_balanced:
 	env->imbalance = 0;
@@ -13453,13 +14447,14 @@ static struct rq *__safec_nullable sched_balance_find_src_rq(struct lb_env *env,
 	int __maybe_unused dst_llc;
 	int i;
 
-	for_each_cpu_and(i, sched_group_span(group), env->cpus) {
-		unsigned long capacity, load, util;
-		unsigned int nr_running;
-		enum fbq_type rt;
+	__unsafe {
+		safec_for_each_cpu_and_env(i, fair_sg_span(group), env) {
+			unsigned long capacity, load, util;
+			unsigned int nr_running;
+			enum fbq_type rt;
 
-		rq = cpu_rq(i);
-		rt = fbq_classify_rq(rq);
+			rq = cpu_rq(i);
+			rt = fbq_classify_rq(rq);
 
 		/*
 		 * We classify groups/runqueues into three groups:
@@ -13612,6 +14607,7 @@ static struct rq *__safec_nullable sched_balance_find_src_rq(struct lb_env *env,
 
 		}
 	}
+	}
 
 	return busiest;
 }
@@ -13635,15 +14631,21 @@ asym_active_balance(struct lb_env *env)
 	 * the lower priority @env::dst_cpu help it. Do not follow
 	 * CPU priority.
 	 */
-	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
-	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
-		!sched_use_asym_prio(env->sd, env->src_cpu));
+	__unsafe {
+		return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
+		       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
+			!sched_use_asym_prio(env->sd, env->src_cpu));
+	}
 }
 
 static inline bool
 imbalanced_active_balance(struct lb_env *env)
 {
-	struct sched_domain *sd = env->sd;
+	struct sched_domain *sd;
+
+	__unsafe {
+		sd = env->sd;
+	}
 
 	/*
 	 * The imbalanced case includes the case of pinned tasks preventing a fair
@@ -13659,7 +14661,11 @@ imbalanced_active_balance(struct lb_env *env)
 
 static int need_active_balance(struct lb_env *env)
 {
-	struct sched_domain *sd = env->sd;
+	struct sched_domain *sd;
+
+	__unsafe {
+		sd = env->sd;
+	}
 
 	if (asym_active_balance(env))
 		return 1;
@@ -13676,11 +14682,19 @@ static int need_active_balance(struct lb_env *env)
 	 * because of other sched_class or IRQs if more capacity stays
 	 * available on dst_cpu.
 	 */
-	if (env->idle &&
-	    (env->src_rq->cfs.h_nr_runnable == 1)) {
-		if ((check_cpu_capacity(env->src_rq, sd)) &&
-		    (capacity_of(env->src_cpu)*sd->imbalance_pct < capacity_of(env->dst_cpu)*100))
-			return 1;
+	if (env->idle) {
+		bool single_runnable;
+		bool check_cap;
+
+		__unsafe {
+			single_runnable = env->src_rq->cfs.h_nr_runnable == 1;
+			check_cap = check_cpu_capacity(env->src_rq, sd);
+		}
+		if (single_runnable) {
+			if (check_cap &&
+			    (capacity_of(env->src_cpu)*sd->imbalance_pct < capacity_of(env->dst_cpu)*100))
+				return 1;
+		}
 	}
 
 	if (env->migration_type == migrate_misfit ||
@@ -13698,7 +14712,7 @@ static int active_load_balance_llc_cpu_stop(void *data);
  * it shouldn't be repurposed just to flag an LLC-directed active
  * balance across the stopper. Pick the callback here instead.
  */
-static inline cpu_stop_fn_t alb_stop_fn(struct lb_env *env)
+__unsafe static inline cpu_stop_fn_t alb_stop_fn(struct lb_env *env)
 {
 	if (env->migration_type == migrate_llc_task)
 		return active_load_balance_llc_cpu_stop;
@@ -13708,15 +14722,24 @@ static inline cpu_stop_fn_t alb_stop_fn(struct lb_env *env)
 
 static int should_we_balance(struct lb_env *env)
 {
-	struct cpumask *swb_cpus = this_cpu_cpumask_var_ptr(should_we_balance_tmpmask);
-	struct sched_group *sg = env->sd->groups;
+	struct cpumask *swb_cpus = safec_swb_tmpmask();
+	struct sched_group *__safec_nullable sg;
 	int cpu, idle_smt = -1;
+
+	__unsafe {
+		sg = safec_sd_groups(env->sd);
+	}
 
 	/*
 	 * Ensure the balancing environment is consistent; can happen
 	 * when the softirq triggers 'during' hotplug.
 	 */
-	if (!cpumask_test_cpu(env->dst_cpu, env->cpus))
+	bool dst_in_cpus;
+
+	__unsafe {
+		dst_in_cpus = cpumask_test_cpu(env->dst_cpu, env->cpus);
+	}
+	if (!dst_in_cpus)
 		return 0;
 
 	/*
@@ -13727,14 +14750,22 @@ static int should_we_balance(struct lb_env *env)
 	 * to optimize wakeup latency.
 	 */
 	if (env->idle == CPU_NEWLY_IDLE) {
-		if (env->dst_rq->nr_running > 0 || env->dst_rq->ttwu_pending)
+		bool busy;
+
+		__unsafe {
+			busy = env->dst_rq->nr_running > 0 || env->dst_rq->ttwu_pending;
+		}
+		if (busy)
 			return 0;
 		return 1;
 	}
 
+	if (!sg)
+		return 0;
+
 	cpumask_copy(swb_cpus, group_balance_mask(sg));
 	/* Try to find first idle CPU */
-	for_each_cpu_and(cpu, swb_cpus, env->cpus) {
+	safec_for_each_cpu_and_env(cpu, swb_cpus, env) {
 		if (!idle_cpu(cpu))
 			continue;
 
@@ -13743,9 +14774,15 @@ static int should_we_balance(struct lb_env *env)
 		 * balancing cores, but remember the first idle SMT CPU for
 		 * later consideration.  Find CPU on an idle core first.
 		 */
-		if (sched_smt_active() &&
-		    !(env->sd->flags & SD_SHARE_CPUCAPACITY) &&
-		    !is_core_idle(cpu)) {
+		{
+			bool busy_smt_core;
+
+			__unsafe {
+				busy_smt_core = sched_smt_active() &&
+						!(env->sd->flags & SD_SHARE_CPUCAPACITY) &&
+						!is_core_idle(cpu);
+			}
+			if (busy_smt_core) {
 			if (idle_smt == -1)
 				idle_smt = cpu;
 			/*
@@ -13755,6 +14792,7 @@ static int should_we_balance(struct lb_env *env)
 			 */
 			cpumask_andnot(swb_cpus, swb_cpus, cpu_smt_mask(cpu));
 			continue;
+		}
 		}
 
 		/*
@@ -13809,27 +14847,53 @@ static void update_lb_imbalance_stat(struct lb_env *env, struct sched_domain *sd
  *   execution, as non-SD_SERIALIZE domains will still be
  *   load-balanced in parallel.
  */
-static atomic_t sched_balance_running = ATOMIC_INIT(0);
+static _Atomic int sched_balance_running;
 
 /*
  * Check this_cpu to ensure it is balanced within domain. Attempt to move
  * tasks if there is an imbalance.
  */
+__unsafe static __always_inline struct rq *__safec_nullable
+safec_find_src_group_and_rq(struct lb_env *env, bool *no_group)
+{
+	struct sched_group *group = sched_balance_find_src_group(env);
+
+	if (!group) {
+		*no_group = true;
+		return NULL;
+	}
+	*no_group = false;
+	return sched_balance_find_src_rq(env, group);
+}
+
+static __always_inline void
+safec_rq_arm_active_balance(struct rq *busiest, int push_cpu)
+{
+	busiest->active_balance = 1;
+	busiest->push_cpu = push_cpu;
+}
+
+__unsafe static __always_inline void
+safec_kick_alb(struct rq *busiest, struct lb_env *env)
+{
+	stop_one_cpu_nowait(cpu_of(busiest), alb_stop_fn(env), busiest,
+			    &busiest->active_balance_work);
+}
+
 static int sched_balance_rq(int this_cpu, struct rq *this_rq,
 			struct sched_domain *sd, enum cpu_idle_type idle,
 			int *continue_balancing)
 {
 	int ld_moved, cur_ld_moved, active_balance = 0;
-	struct sched_domain *__safec_nullable sd_parent = sd->parent;
-	struct sched_group *group;
+	struct sched_domain *__safec_nullable sd_parent = safec_sd_parent(sd);
 	struct rq *busiest;
 	struct rq_flags rf;
-	struct cpumask *cpus = this_cpu_cpumask_var_ptr(load_balance_mask);
+	struct cpumask *cpus = safec_load_balance_mask();
 	struct lb_env env = {
 		.sd		= sd,
 		.dst_cpu	= this_cpu,
 		.dst_rq		= this_rq,
-		.dst_grpmask    = group_balance_mask(sd->groups),
+		.dst_grpmask    = safec_group_balance_mask_sd(sd),
 		.idle		= idle,
 		.loop_break	= SCHED_NR_MIGRATE_BREAK,
 		.cpus		= cpus,
@@ -13838,7 +14902,7 @@ static int sched_balance_rq(int this_cpu, struct rq *this_rq,
 	};
 	bool need_unlock = false;
 
-	cpumask_and(cpus, sched_domain_span(sd), cpu_preferred_mask);
+	cpumask_and(cpus, safec_sched_domain_span(sd), cpu_preferred_mask);
 
 	schedstat_inc(sd->lb_count[idle]);
 
@@ -13850,30 +14914,41 @@ redo:
 
 	if (!need_unlock && (sd->flags & SD_SERIALIZE)) {
 		int zero = 0;
-		if (!atomic_try_cmpxchg_acquire(&sched_balance_running, &zero, 1))
+
+		if (!__c11_atomic_compare_exchange_strong(&sched_balance_running,
+							  &zero, 1,
+							  __ATOMIC_ACQUIRE,
+							  __ATOMIC_RELAXED))
 			goto out_balanced;
 
 		need_unlock = true;
 	}
 
-	group = sched_balance_find_src_group(&env);
-	if (!group) {
-		schedstat_inc(sd->lb_nobusyg[idle]);
-		goto out_balanced;
-	}
+	{
+		bool no_group = false;
 
-	busiest = sched_balance_find_src_rq(&env, group);
-	if (!busiest) {
-		schedstat_inc(sd->lb_nobusyq[idle]);
-		goto out_balanced;
+		busiest = safec_find_src_group_and_rq(&env, &no_group);
+		if (no_group) {
+			schedstat_inc(sd->lb_nobusyg[idle]);
+			goto out_balanced;
+		}
+		if (!busiest) {
+			schedstat_inc(sd->lb_nobusyq[idle]);
+			goto out_balanced;
+		}
 	}
 
 	WARN_ON_ONCE(busiest == env.dst_rq);
 
-	update_lb_imbalance_stat(&env, sd, idle);
+	{
+		int busiest_cpu = busiest->cpu;
 
-	env.src_cpu = busiest->cpu;
-	env.src_rq = busiest;
+		update_lb_imbalance_stat(&env, sd, idle);
+
+		busiest = cpu_rq(busiest_cpu);
+		env.src_cpu = busiest_cpu;
+		env.src_rq = busiest;
+	}
 
 	ld_moved = 0;
 	/* Clear this flag as soon as we find a pullable task */
@@ -13941,7 +15016,9 @@ more_balance:
 		if ((env.flags & LBF_DST_PINNED) && env.imbalance > 0) {
 
 			/* Prevent to re-select dst_cpu via env's CPUs */
-			__cpumask_clear_cpu(env.dst_cpu, env.cpus);
+			__unsafe {
+				__cpumask_clear_cpu(env.dst_cpu, env.cpus);
+			}
 
 			env.dst_rq	 = cpu_rq(env.new_dst_cpu);
 			env.dst_cpu	 = env.new_dst_cpu;
@@ -13960,10 +15037,10 @@ more_balance:
 		 * We failed to reach balance because of affinity.
 		 */
 		if (sd_parent) {
-			int *group_imbalance = &sd_parent->groups->sgc->imbalance;
+			struct sched_group *__safec_nullable pg = fair_sd_groups(sd_parent);
 
-			if ((env.flags & LBF_SOME_PINNED) && env.imbalance > 0)
-				*group_imbalance = 1;
+			if (pg && (env.flags & LBF_SOME_PINNED) && env.imbalance > 0)
+				fair_sg_sgc(pg)->imbalance = 1;
 		}
 
 		/* All tasks on this runqueue were pinned by CPU affinity */
@@ -13977,7 +15054,12 @@ more_balance:
 			 * destination group that is receiving any migrated
 			 * load.
 			 */
-			if (!cpumask_subset(cpus, env.dst_grpmask)) {
+		bool is_subset;
+
+		__unsafe {
+			is_subset = cpumask_subset(cpus, env.dst_grpmask);
+		}
+		if (!is_subset) {
 				env.loop = 0;
 				env.loop_break = SCHED_NR_MIGRATE_BREAK;
 				goto redo;
@@ -14015,14 +15097,19 @@ more_balance:
 	if (!need_active_balance(&env))
 		goto out_unbalanced;
 
-	scoped_guard (raw_spin_rq_lock_irqsave, busiest) {
+	{
+		unsigned long flags;
+
+		raw_spin_rq_lock_irqsave(busiest, flags);
 		/*
 		 * Don't kick the active_load_balance_cpu_stop,
 		 * if the curr task on busiest CPU can't be
 		 * moved to this_cpu:
 		 */
-		if (!cpumask_test_cpu(this_cpu, busiest->curr->cpus_ptr))
+		if (!safec_task_cpu_allowed_at_cpu(busiest, this_cpu)) {
+			raw_spin_rq_unlock_irqrestore(busiest, flags);
 			goto out_one_pinned;
+		}
 
 		/* Record that we found at least one task that could run on this_cpu */
 		env.flags &= ~LBF_ALL_PINNED;
@@ -14032,30 +15119,29 @@ more_balance:
 		 * ->active_balance_work.  Once set, it's cleared
 		 * only after active load balance is finished.
 		 */
-		if (busiest->active_balance)
+		if (busiest->active_balance) {
+			raw_spin_rq_unlock_irqrestore(busiest, flags);
 			goto out_unbalanced;
+		}
 
 		/*
 		 * @busiest dropped its rq_lock in the middle of
 		 * scheduling out its ->curr task (->on_rq := 0), no
 		 * need to forcefully punt it away with active balance.
 		 */
-		if (!busiest->curr->on_rq)
+		if (!safec_rq_curr(busiest)->on_rq) {
+			raw_spin_rq_unlock_irqrestore(busiest, flags);
 			goto out_unbalanced;
+		}
 
-		busiest->active_balance = 1;
-		busiest->push_cpu = this_cpu;
+		safec_rq_arm_active_balance(busiest, this_cpu);
 		active_balance = 1;
 		preempt_disable();
+		raw_spin_rq_unlock_irqrestore(busiest, flags);
 	}
-	if (active_balance) {
-		__unsafe {
-			stop_one_cpu_nowait(cpu_of(busiest),
-					    alb_stop_fn(&env), busiest,
-					    &busiest->active_balance_work);
-		}
-	}
-	preempt_enable();
+	if (active_balance)
+		safec_kick_alb(busiest, &env);
+	safec_preempt_enable();
 
 out_unbalanced:
 	/* We were unbalanced, so reset the balancing interval */
@@ -14069,10 +15155,14 @@ out_balanced:
 	 * a chance to move and fix the imbalance.
 	 */
 	if (sd_parent && !(env.flags & LBF_ALL_PINNED)) {
-		int *group_imbalance = &sd_parent->groups->sgc->imbalance;
+		struct sched_group *__safec_nullable pg = fair_sd_groups(sd_parent);
 
-		if (*group_imbalance)
-			*group_imbalance = 0;
+		if (pg) {
+			struct sched_group_capacity *sgc = fair_sg_sgc(pg);
+
+			if (sgc->imbalance)
+				sgc->imbalance = 0;
+		}
 	}
 
 out_all_pinned:
@@ -14109,7 +15199,7 @@ out_one_pinned:
 		sd->balance_interval *= 2;
 out:
 	if (need_unlock)
-		atomic_set_release(&sched_balance_running, 0);
+		__c11_atomic_store(&sched_balance_running, 0, __ATOMIC_RELEASE);
 
 	return ld_moved;
 }
@@ -14130,10 +15220,12 @@ get_sd_balance_interval(struct sched_domain *sd, int cpu_busy)
 	 * balancing at lower domains by preventing their balancing periods
 	 * from being multiples of each other.
 	 */
+	unsigned long max_interval = max_load_balance_interval;
+
 	if (cpu_busy)
 		interval -= 1;
 
-	interval = clamp(interval, 1UL, max_load_balance_interval);
+	interval = clamp(interval, 1UL, max_interval);
 
 	return interval;
 }
@@ -14157,17 +15249,27 @@ update_next_balance(struct sched_domain *sd, unsigned long *next_balance)
  * least 1 task to be running on each physical CPU where possible, and
  * avoids physical / logical imbalances.
  */
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_alb_detach_one(struct sched_domain *sd, int target_cpu,
+		     struct rq *target_rq, struct rq *busiest_rq,
+		     unsigned int lb_flags)
+{
+	struct lb_env env = {
+		.sd		= sd,
+		.dst_cpu	= target_cpu,
+		.dst_rq		= target_rq,
+		.src_cpu	= busiest_rq->cpu,
+		.src_rq		= busiest_rq,
+		.idle		= CPU_IDLE,
+		.flags		= LBF_ACTIVE_LB | lb_flags,
+	};
+
+	return detach_one_task(&env);
+}
+
 static int __active_load_balance_cpu_stop(void *data, unsigned int lb_flags)
 {
-#ifdef __SAFE_C__
-	struct rq *__single busiest_rq;
-
-	__unsafe {
-		busiest_rq = (struct rq *__single)data;
-	}
-#else
-	struct rq *busiest_rq = data;
-#endif
+	struct rq *__single busiest_rq = safec_rq_from_data(data);
 	int busiest_cpu = cpu_of(busiest_rq);
 	int target_cpu = busiest_rq->push_cpu;
 	struct rq *target_rq = cpu_rq(target_cpu);
@@ -14202,30 +15304,20 @@ static int __active_load_balance_cpu_stop(void *data, unsigned int lb_flags)
 
 	/* Search for an sd spanning us and the target CPU. */
 	rcu_read_lock();
-	for_each_domain(target_cpu, sd) {
-		if (cpumask_test_cpu(busiest_cpu, sched_domain_span(sd)))
+	safec_for_each_domain(target_cpu, sd) {
+		if (cpumask_test_cpu(busiest_cpu, safec_sched_domain_span(sd)))
 			break;
 	}
 
 	if (likely(sd)) {
-		struct lb_env env = {
-			.sd		= sd,
-			.dst_cpu	= target_cpu,
-			.dst_rq		= target_rq,
-			.src_cpu	= busiest_rq->cpu,
-			.src_rq		= busiest_rq,
-			.idle		= CPU_IDLE,
-			.flags		= LBF_ACTIVE_LB | lb_flags,
-		};
-
 		schedstat_inc(sd->alb_count);
 		update_rq_clock(busiest_rq);
 
-		p = detach_one_task(&env);
+		p = safec_alb_detach_one(sd, target_cpu, target_rq, busiest_rq, lb_flags);
 		if (p) {
 			schedstat_inc(sd->alb_pushed);
 			/* Active balancing done, reset the failure counter. */
-			sd->nr_balance_failed = 0;
+			safec_sd_reset_nr_balance_failed(sd);
 		} else {
 			schedstat_inc(sd->alb_failed);
 		}
@@ -14348,7 +15440,7 @@ static void sched_balance_domains(struct rq *rq, enum cpu_idle_type idle)
 	u64 max_cost = 0;
 
 	rcu_read_lock();
-	for_each_domain(cpu, sd) {
+	safec_for_each_domain(cpu, sd) {
 		/*
 		 * Decay the newidle max times here because this is a regular
 		 * visit to all the domains.
@@ -14378,7 +15470,7 @@ static void sched_balance_domains(struct rq *rq, enum cpu_idle_type idle)
 				idle = idle_cpu(cpu);
 				busy = !idle && !sched_idle_rq(rq);
 			}
-			sd->last_balance = jiffies;
+			safec_sd_set_last_balance(sd, jiffies);
 			interval = get_sd_balance_interval(sd, busy);
 		}
 		if (time_after(next_balance, sd->last_balance + interval)) {
@@ -14408,7 +15500,7 @@ static void sched_balance_domains(struct rq *rq, enum cpu_idle_type idle)
 
 static inline int on_null_domain(struct rq *rq)
 {
-	return unlikely(!rcu_dereference_sched(rq->sd));
+	return unlikely(!safec_rq_has_sd_sched(rq));
 }
 
 #ifdef CONFIG_NO_HZ_COMMON
@@ -14577,7 +15669,7 @@ static void nohz_balancer_kick(struct rq *rq)
 		}
 	}
 
-	sd = rcu_dereference_all(per_cpu(sd_asym_packing, cpu));
+	sd = rcu_dereference_all(safec_per_cpu_sd(sd_asym_packing, cpu));
 	if (sd) {
 		/*
 		 * When ASYM_PACKING; see if there's a more preferred CPU
@@ -14595,7 +15687,7 @@ static void nohz_balancer_kick(struct rq *rq)
 		}
 	}
 
-	sd = rcu_dereference_all(per_cpu(sd_asym_cpucapacity, cpu));
+	sd = rcu_dereference_all(safec_per_cpu_sd(sd_asym_cpucapacity, cpu));
 	if (sd) {
 		/*
 		 * When ASYM_CPUCAPACITY; see if there's a higher capacity CPU
@@ -14614,7 +15706,7 @@ static void nohz_balancer_kick(struct rq *rq)
 		goto out;
 	}
 
-	sds = rcu_dereference_all(per_cpu(sd_balance_shared, cpu));
+	sds = rcu_dereference_all(safec_per_cpu_sd(sd_balance_shared, cpu));
 	if (sds) {
 		/*
 		 * If there is an imbalance between LLC domains (IOW we could
@@ -14640,7 +15732,7 @@ out:
 static void set_cpu_sd_state_busy(int cpu)
 {
 	struct sched_domain *sd;
-	sd = rcu_dereference_all(per_cpu(sd_llc, cpu));
+	sd = rcu_dereference_all(safec_per_cpu_sd(sd_llc, cpu));
 
 	/*
 	 * sd->nohz_idle only pairs with nr_busy_cpus on sd->shared; if this
@@ -14669,7 +15761,7 @@ void nohz_balance_exit_idle(struct rq *rq)
 static void set_cpu_sd_state_idle(int cpu)
 {
 	struct sched_domain *sd;
-	sd = rcu_dereference_all(per_cpu(sd_llc, cpu));
+	sd = rcu_dereference_all(safec_per_cpu_sd(sd_llc, cpu));
 
 	/* See set_cpu_sd_state_busy(): nohz_idle is only used with sd->shared. */
 	if (!sd || !sd->shared || sd->nohz_idle)
@@ -14985,15 +16077,20 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
 	 */
 	rq_unpin_lock(this_rq, rf);
 
-	sd = rcu_dereference_sched_domain(this_rq->sd);
+	sd = safec_rq_sd_rcu(this_rq);
 	if (!sd)
 		goto out;
 
-	if (!get_rd_overloaded(this_rq->rd) ||
-	    this_rq->avg_idle < sd->max_newidle_lb_cost) {
+	{
+		u64 max_newidle_cost = sd->max_newidle_lb_cost;
+		bool overloaded = get_rd_overloaded(safec_rq_rd(this_rq));
 
-		update_next_balance(sd, &next_balance);
-		goto out;
+		if (!overloaded || this_rq->avg_idle < max_newidle_cost) {
+			sd = safec_rq_sd_rcu(this_rq);
+			if (sd)
+				update_next_balance(sd, &next_balance);
+			goto out;
+		}
 	}
 
 	/*
@@ -15007,7 +16104,7 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
 	rq_modified_begin(this_rq, &fair_sched_class);
 	raw_spin_rq_unlock(this_rq);
 
-	for_each_domain(this_cpu, sd) {
+	safec_for_each_domain(this_cpu, sd) {
 		u64 domain_cost;
 
 		update_next_balance(sd, &next_balance);
@@ -15429,6 +16526,18 @@ static inline void task_tick_core(struct rq *rq, struct task_struct *curr) {}
  * and everything must be accessed through the @rq and @curr passed in
  * parameters.
  */
+__unsafe static __always_inline void
+safec_entity_tick_se(struct sched_entity *se, int queued)
+{
+	entity_tick(cfs_rq_of(se), se, queued);
+}
+
+__unsafe static __always_inline void
+safec_reweight_eevdf_se(struct sched_entity *se, unsigned long weight, bool on_rq)
+{
+	reweight_eevdf(cfs_rq_of(se), se, weight, on_rq);
+}
+
 static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 {
 	struct sched_entity *se = &curr->se;
@@ -15439,13 +16548,16 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 
 		for_each_sched_entity(se) {
 			cfs_rq = cfs_rq_of(se);
-			entity_tick(cfs_rq, se, queued);
+			safec_entity_tick_se(se, queued);
+			cfs_rq = cfs_rq_of(se);
 
-			weight = __calc_prop_weight(cfs_rq, se, weight);
+			__unsafe {
+				weight = safec_calc_prop_weight_se(se, weight);
+			}
 		}
 
 		se = &curr->se;
-		reweight_eevdf(cfs_rq, se, weight, se->on_rq);
+		safec_reweight_eevdf_se(se, weight, se->on_rq);
 	}
 
 	if (queued)
@@ -15551,9 +16663,10 @@ static void detach_entity_cfs_rq(struct sched_entity *se)
 		return;
 
 	/* Catch up with the cfs_rq and remove our load when we leave */
-	update_load_avg(cfs_rq, se, 0);
-	detach_entity_load_avg(cfs_rq, se);
-	update_tg_load_avg(cfs_rq);
+	safec_update_load_avg_se(se, 0);
+	cfs_rq = cfs_rq_of(se);
+	safec_detach_entity_load_avg_se(se);
+	update_tg_load_avg(cfs_rq_of(se));
 	propagate_entity_cfs_rq(se);
 }
 
@@ -15562,9 +16675,10 @@ static void attach_entity_cfs_rq(struct sched_entity *se)
 	struct cfs_rq *cfs_rq = cfs_rq_of(se);
 
 	/* Synchronize entity with its cfs_rq */
-	update_load_avg(cfs_rq, se, sched_feat(ATTACH_AGE_LOAD) ? 0 : SKIP_AGE_LOAD);
-	attach_entity_load_avg(cfs_rq, se);
-	update_tg_load_avg(cfs_rq);
+	safec_update_load_avg_se(se, sched_feat(ATTACH_AGE_LOAD) ? 0 : SKIP_AGE_LOAD);
+	cfs_rq = cfs_rq_of(se);
+	safec_attach_entity_load_avg_se(se);
+	update_tg_load_avg(cfs_rq_of(se));
 	propagate_entity_cfs_rq(se);
 }
 
@@ -15573,6 +16687,18 @@ static void detach_task_cfs_rq(struct task_struct *p)
 	struct sched_entity *se = &p->se;
 
 	detach_entity_cfs_rq(se);
+}
+
+__unsafe static __always_inline void
+safec_set_next_entity_se(struct sched_entity *se)
+{
+	set_next_entity(cfs_rq_of(se), se);
+}
+
+__unsafe static __always_inline void
+safec_set_protect_slice_se(struct sched_entity *se)
+{
+	set_protect_slice(cfs_rq_of(se), se);
 }
 
 static void attach_task_cfs_rq(struct task_struct *p)
@@ -15626,7 +16752,7 @@ static void set_next_task_fair(struct rq *rq, struct task_struct *p, enum snt_e 
 	if (type == SNT_REPICK)
 		goto repick;
 
-	clear_buddies(cfs_rq, se);
+	safec_clear_buddies_se(se);
 
 	if (on_rq)
 		__dequeue_entity(cfs_rq, se);
@@ -15636,25 +16762,27 @@ static void set_next_task_fair(struct rq *rq, struct task_struct *p, enum snt_e 
 
 		if (!IS_ENABLED(CONFIG_FAIR_GROUP_SCHED) ||
 		    !first || !cfs_rq->h_curr)
-			set_next_entity(cfs_rq, se);
+			safec_set_next_entity_se(se);
+		cfs_rq = cfs_rq_of(se);
 
 		/* ensure bandwidth has been allocated on our new cfs_rq */
 		throttled |= account_cfs_rq_runtime(cfs_rq, 0);
 
 		if (on_rq)
-			weight = __calc_prop_weight(cfs_rq, se, weight);
+			weight = safec_calc_prop_weight_se(se, weight);
 	}
 
 	if (throttled)
 		task_throttle_setup_work(p);
 
 	se = &p->se;
+	cfs_rq = cfs_rq_of(se);
 	cfs_rq->curr = se;
 
 	if (on_rq) {
-		reweight_eevdf(cfs_rq, se, weight, se->on_rq);
+		safec_reweight_eevdf_se(se, weight, se->on_rq);
 		if (first)
-			set_protect_slice(cfs_rq, se);
+			safec_set_protect_slice_se(se);
 	}
 
 	if (task_on_rq_queued(p)) {
@@ -16057,10 +17185,7 @@ __init void init_sched_fair_class(void)
 	int i;
 
 	for_each_possible_cpu(i) {
-		zalloc_cpumask_var_node(&per_cpu(load_balance_mask, i), GFP_KERNEL, cpu_to_node(i));
-		zalloc_cpumask_var_node(&per_cpu(select_rq_mask,    i), GFP_KERNEL, cpu_to_node(i));
-		zalloc_cpumask_var_node(&per_cpu(should_we_balance_tmpmask, i),
-					GFP_KERNEL, cpu_to_node(i));
+		safec_zalloc_fair_cpumasks(i);
 
 #ifdef CONFIG_CFS_BANDWIDTH
 		INIT_CSD(&cpu_rq(i)->cfsb_csd, __cfsb_csd_unthrottle, cpu_rq(i));

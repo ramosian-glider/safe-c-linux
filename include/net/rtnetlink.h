@@ -43,7 +43,7 @@ static inline enum rtnl_kinds rtnl_msgtype_kind(int msgtype)
  *	@flags: rtnl_link_flags to modify behaviour of doit/dumpit functions
  */
 struct rtnl_msg_handler {
-	struct module *__safec_nullable owner;
+	struct module *_Unchecked __safec_nullable owner;
 	int protocol;
 	int msgtype;
 	rtnl_doit_func doit;
@@ -61,11 +61,19 @@ void __rtnl_unregister_many(const struct rtnl_msg_handler *handlers, int n);
 #define rtnl_unregister_many(handlers)				\
 	__rtnl_unregister_many(handlers, ARRAY_SIZE(handlers))
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const struct rtgenmsg *
+__safec_nlmsg_rtgenmsg(const struct nlmsghdr *nlh)
+{
+	return __unsafe_forge_single(const struct rtgenmsg *, nlmsg_data(nlh));
+}
+#endif
+
 static inline int rtnl_msg_family(const struct nlmsghdr *nlh)
 {
 	if (nlmsg_len(nlh) >= sizeof(struct rtgenmsg)) {
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(const struct rtgenmsg *, nlmsg_data(nlh))->rtgen_family; }
+		return __safec_nlmsg_rtgenmsg(nlh)->rtgen_family;
 #else
 		return ((struct rtgenmsg *) nlmsg_data(nlh))->rtgen_family;
 #endif
@@ -83,30 +91,10 @@ static inline int rtnl_msg_family(const struct nlmsghdr *nlh)
  * @tb: IFLA_* attributes
  * @data: IFLA_INFO_DATA attributes
  */
-struct rtnl_newlink_params {
-	struct net *src_net;
-	struct net *link_net;
-	struct net *peer_net;
-	struct nlattr **tb;
-	struct nlattr **data;
-};
+/* struct rtnl_newlink_params and helpers moved below under safe_c legacy mode. */
+struct rtnl_newlink_params;
 
-/* Get effective link netns from newlink params. Generally, this is link_net
- * and falls back to src_net. But for compatibility, a driver may * choose to
- * use dev_net(dev) instead.
- */
-static inline struct net *rtnl_newlink_link_net(struct rtnl_newlink_params *p)
-{
-	return p->link_net ? : p->src_net;
-}
-
-/* Get peer netns from newlink params. Fallback to link netns if peer netns is
- * not specified explicitly.
- */
-static inline struct net *rtnl_newlink_peer_net(struct rtnl_newlink_params *p)
-{
-	return p->peer_net ? : rtnl_newlink_link_net(p);
-}
+struct rtnl_link_ops;
 
 /**
  *	struct rtnl_link_ops - rtnetlink link operations
@@ -142,6 +130,85 @@ static inline struct net *rtnl_newlink_peer_net(struct rtnl_newlink_params *p)
  *			      dumping device-specific extended link stats
  *	@fill_linkxstats: Function to dump device-specific extended link stats
  */
+/* struct rtnl_link_ops moved below under safe_c legacy mode. */
+
+int rtnl_link_register(struct rtnl_link_ops *ops);
+void rtnl_link_unregister(struct rtnl_link_ops *ops);
+
+/**
+ * 	struct rtnl_af_ops - rtnetlink address family operations
+ *
+ *	@list: Used internally, protected by RTNL and SRCU
+ *	@srcu: Used internally
+ * 	@family: Address family
+ * 	@fill_link_af: Function to fill IFLA_AF_SPEC with address family
+ * 		       specific netlink attributes.
+ * 	@get_link_af_size: Function to calculate size of address family specific
+ * 			   netlink attributes.
+ *	@validate_link_af: Validate a IFLA_AF_SPEC attribute, must check attr
+ *			   for invalid configuration settings.
+ * 	@set_link_af: Function to parse a IFLA_AF_SPEC attribute and modify
+ *		      net_device accordingly.
+ */
+struct rtnl_af_ops {
+	struct list_head	list;
+	struct srcu_struct	srcu;
+
+	int			family;
+
+	int			(*fill_link_af)(struct sk_buff *skb,
+						const struct net_device *dev,
+						u32 ext_filter_mask);
+	size_t			(*get_link_af_size)(const struct net_device *dev,
+						    u32 ext_filter_mask);
+
+	int			(*validate_link_af)(const struct net_device *dev,
+						    const struct nlattr *attr,
+						    struct netlink_ext_ack *extack);
+	int			(*set_link_af)(struct net_device *dev,
+					       const struct nlattr *attr,
+					       struct netlink_ext_ack *extack);
+	int			(*fill_stats_af)(struct sk_buff *skb,
+						 const struct net_device *dev);
+	size_t			(*get_stats_af_size)(const struct net_device *dev);
+};
+
+int rtnl_af_register(struct rtnl_af_ops *ops);
+void rtnl_af_unregister(struct rtnl_af_ops *ops);
+
+int rtnl_delete_link(struct net_device *dev, u32 portid, const struct nlmsghdr *nlh);
+int rtnl_configure_link(struct net_device *dev,
+			const struct ifinfomsg *__safec_nullable ifm,
+			u32 portid, const struct nlmsghdr *__safec_nullable nlh);
+
+struct net *rtnl_get_net_ns_capable(struct sock *sk, int netnsid);
+bool rtnl_dev_link_net_capable(const struct net_device *dev,
+			       const struct net *link_net);
+
+#define MODULE_ALIAS_RTNL_LINK(kind) MODULE_ALIAS("rtnl-link-" kind)
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct rtnl_newlink_params {
+	struct net *src_net;
+	struct net *link_net;
+	struct net *peer_net;
+	struct nlattr **tb;
+	struct nlattr **data;
+};
+
+static inline struct net *rtnl_newlink_link_net(struct rtnl_newlink_params *p)
+{
+	return p->link_net ? : p->src_net;
+}
+
+static inline struct net *rtnl_newlink_peer_net(struct rtnl_newlink_params *p)
+{
+	return p->peer_net ? : rtnl_newlink_link_net(p);
+}
+
 struct rtnl_link_ops {
 	struct list_head	list;
 	struct srcu_struct	srcu;
@@ -204,67 +271,13 @@ struct rtnl_link_ops {
 						   int *prividx, int attr);
 };
 
-int rtnl_link_register(struct rtnl_link_ops *ops);
-void rtnl_link_unregister(struct rtnl_link_ops *ops);
-
-/**
- * 	struct rtnl_af_ops - rtnetlink address family operations
- *
- *	@list: Used internally, protected by RTNL and SRCU
- *	@srcu: Used internally
- * 	@family: Address family
- * 	@fill_link_af: Function to fill IFLA_AF_SPEC with address family
- * 		       specific netlink attributes.
- * 	@get_link_af_size: Function to calculate size of address family specific
- * 			   netlink attributes.
- *	@validate_link_af: Validate a IFLA_AF_SPEC attribute, must check attr
- *			   for invalid configuration settings.
- * 	@set_link_af: Function to parse a IFLA_AF_SPEC attribute and modify
- *		      net_device accordingly.
- */
-struct rtnl_af_ops {
-	struct list_head	list;
-	struct srcu_struct	srcu;
-
-	int			family;
-
-	int			(*fill_link_af)(struct sk_buff *skb,
-						const struct net_device *dev,
-						u32 ext_filter_mask);
-	size_t			(*get_link_af_size)(const struct net_device *dev,
-						    u32 ext_filter_mask);
-
-	int			(*validate_link_af)(const struct net_device *dev,
-						    const struct nlattr *attr,
-						    struct netlink_ext_ack *extack);
-	int			(*set_link_af)(struct net_device *dev,
-					       const struct nlattr *attr,
-					       struct netlink_ext_ack *extack);
-	int			(*fill_stats_af)(struct sk_buff *skb,
-						 const struct net_device *dev);
-	size_t			(*get_stats_af_size)(const struct net_device *dev);
-};
-
-int rtnl_af_register(struct rtnl_af_ops *ops);
-void rtnl_af_unregister(struct rtnl_af_ops *ops);
-
 struct net *rtnl_link_get_net(struct net *src_net, struct nlattr **tb);
 struct net_device *rtnl_create_link(struct net *net, const char *ifname,
 				    unsigned char name_assign_type,
 				    const struct rtnl_link_ops *ops,
 				    struct nlattr **tb,
 				    struct netlink_ext_ack *__safec_nullable extack);
-int rtnl_delete_link(struct net_device *dev, u32 portid, const struct nlmsghdr *nlh);
-int rtnl_configure_link(struct net_device *dev,
-			const struct ifinfomsg *__safec_nullable ifm,
-			u32 portid, const struct nlmsghdr *__safec_nullable nlh);
-
 int rtnl_nla_parse_ifinfomsg(struct nlattr **tb, const struct nlattr *nla_peer,
 			     struct netlink_ext_ack *exterr);
-struct net *rtnl_get_net_ns_capable(struct sock *sk, int netnsid);
-bool rtnl_dev_link_net_capable(const struct net_device *dev,
-			       const struct net *link_net);
-
-#define MODULE_ALIAS_RTNL_LINK(kind) MODULE_ALIAS("rtnl-link-" kind)
 
 #endif

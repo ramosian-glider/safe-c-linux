@@ -55,8 +55,8 @@ struct inet6_ifaddr {
 
 	struct delayed_work	dad_work;
 
-	struct inet6_dev	*idev;
-	struct fib6_info	*rt;
+	struct inet6_dev	*_Unchecked idev;
+	struct fib6_info	*_Unchecked rt;
 
 	struct hlist_node	addr_lst;
 	struct list_head	if_list;
@@ -70,7 +70,7 @@ struct inet6_ifaddr {
 	struct list_head	if_list_aux;
 
 	struct list_head	tmp_list;
-	struct inet6_ifaddr	*ifpub;
+	struct inet6_ifaddr	*_Unchecked ifpub;
 	int			regen_count;
 
 	bool			tokenized;
@@ -92,13 +92,13 @@ struct ipv6_mc_socklist {
 	struct in6_addr		addr;
 	int			ifindex;
 	unsigned int		sfmode;		/* MCAST_{INCLUDE,EXCLUDE} */
-	struct ipv6_mc_socklist __rcu *next;
-	struct ip6_sf_socklist	__rcu *sflist;
+	struct ipv6_mc_socklist __rcu *_Unchecked next;
+	struct ip6_sf_socklist	__rcu *_Unchecked sflist;
 	struct rcu_head		rcu;
 };
 
 struct ip6_sf_list {
-	struct ip6_sf_list __rcu *sf_next;
+	struct ip6_sf_list __rcu *_Unchecked sf_next;
 	struct in6_addr		sf_addr;
 	unsigned long		sf_count[2];	/* include/exclude counts */
 	unsigned char		sf_gsresp;	/* include in g & s response? */
@@ -115,10 +115,10 @@ struct ip6_sf_list {
 
 struct ifmcaddr6 {
 	struct in6_addr		mca_addr;
-	struct inet6_dev	*idev;
-	struct ifmcaddr6	__rcu *next;
-	struct ip6_sf_list	__rcu *mca_sources;
-	struct ip6_sf_list	__rcu *mca_tomb;
+	struct inet6_dev	*_Unchecked idev;
+	struct ifmcaddr6	__rcu *_Unchecked next;
+	struct ip6_sf_list	__rcu *_Unchecked mca_sources;
+	struct ip6_sf_list	__rcu *_Unchecked mca_tomb;
 	unsigned int		mca_sfmode;
 	unsigned char		mca_crcount;
 	unsigned long		mca_sfcount[2];
@@ -136,13 +136,13 @@ struct ifmcaddr6 {
 struct ipv6_ac_socklist {
 	struct in6_addr		acl_addr;
 	int			acl_ifindex;
-	struct ipv6_ac_socklist *acl_next;
+	struct ipv6_ac_socklist *_Unchecked acl_next;
 };
 
 struct ifacaddr6 {
 	struct in6_addr		aca_addr;
-	struct fib6_info	*aca_rt;
-	struct ifacaddr6 __rcu	*aca_next;
+	struct fib6_info	*_Unchecked aca_rt;
+	struct ifacaddr6 __rcu	*_Unchecked aca_next;
 	struct hlist_node	aca_addr_lst;
 	int			aca_users;
 	refcount_t		aca_refcnt;
@@ -156,20 +156,20 @@ struct ifacaddr6 {
 #define	IFA_SITE	IPV6_ADDR_SITELOCAL
 
 struct ipv6_devstat {
-	struct proc_dir_entry	*proc_dir_entry;
+	struct proc_dir_entry	*_Unchecked proc_dir_entry;
 	DEFINE_SNMP_STAT(struct ipstats_mib, ipv6);
 	DEFINE_SNMP_STAT_ATOMIC(struct icmpv6_mib_device, icmpv6dev);
 	DEFINE_SNMP_STAT_ATOMIC(struct icmpv6msg_mib_device, icmpv6msgdev);
 };
 
 struct inet6_dev {
-	struct net_device	*dev;
+	struct net_device	*_Unchecked dev;
 	netdevice_tracker	dev_tracker;
 
 	struct list_head	addr_list;
 
-	struct ifmcaddr6	__rcu *mc_list;
-	struct ifmcaddr6	__rcu *mc_tomb;
+	struct ifmcaddr6	__rcu *_Unchecked mc_list;
+	struct ifmcaddr6	__rcu *_Unchecked mc_tomb;
 
 	unsigned char		mc_qrv;		/* Query Robustness Variable */
 	unsigned char		mc_gq_running;
@@ -194,7 +194,7 @@ struct inet6_dev {
 	spinlock_t		mc_report_lock;	/* mld query report lock */
 	struct mutex		mc_lock;	/* mld global lock */
 
-	struct ifacaddr6 __rcu	*ac_list;
+	struct ifacaddr6 __rcu	*_Unchecked ac_list;
 	rwlock_t		lock;
 	refcount_t		refcnt;
 	__u32			if_flags;
@@ -205,7 +205,7 @@ struct inet6_dev {
 
 	struct in6_addr		token;
 
-	struct neigh_parms	*nd_parms;
+	struct neigh_parms	*_Unchecked nd_parms;
 	struct ipv6_devconf	cnf;
 	struct ipv6_devstat	stats;
 
@@ -219,7 +219,7 @@ struct inet6_dev {
 	unsigned int		ra_mtu;
 };
 
-static inline void ipv6_eth_mc_map(const struct in6_addr *addr, char *buf)
+__unsafe static inline void ipv6_eth_mc_map(const struct in6_addr *addr, char *buf)
 {
 	/*
 	 *	+-------+-------+-------+-------+-------+-------+
@@ -227,9 +227,8 @@ static inline void ipv6_eth_mc_map(const struct in6_addr *addr, char *buf)
 	 *      +-------+-------+-------+-------+-------+-------+
 	 */
 #ifdef __SAFE_C__
-	char *__bidi_indexable p;
+	char *__bidi_indexable p = __unsafe_forge_bidi_indexable(char *, buf, 6);
 
-	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, 6); }
 	p[0] = 0x33;
 	p[1] = 0x33;
 
@@ -247,19 +246,15 @@ static inline void ipv6_arcnet_mc_map(const struct in6_addr *addr, char *buf)
 	buf[0] = 0x00;
 }
 
-static inline void ipv6_ib_mc_map(const struct in6_addr *addr,
+__unsafe static inline void ipv6_ib_mc_map(const struct in6_addr *addr,
 				  const unsigned char *broadcast, char *buf)
 {
 #ifdef __SAFE_C__
-	const unsigned char *__bidi_indexable b;
-	char *__bidi_indexable p;
-	unsigned char scope;
-
-	__unsafe {
-		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 20);
-		p = __unsafe_forge_bidi_indexable(char *, buf, 20);
-	}
-	scope = b[5] & 0xF;
+	const unsigned char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 20);
+	char *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(char *, buf, 20);
+	unsigned char scope = b[5] & 0xF;
 
 	p[0]  = 0;		/* Reserved */
 	p[1]  = 0xff;		/* Multicast QPN */
@@ -289,17 +284,15 @@ static inline void ipv6_ib_mc_map(const struct in6_addr *addr,
 #endif
 }
 
-static inline int ipv6_ipgre_mc_map(const struct in6_addr *addr,
+__unsafe static inline int ipv6_ipgre_mc_map(const struct in6_addr *addr,
 				    const unsigned char *broadcast, char *buf)
 {
 #ifdef __SAFE_C__
-	const unsigned char *__bidi_indexable b;
-	char *__bidi_indexable p;
+	const unsigned char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 4);
+	char *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(char *, buf, 4);
 
-	__unsafe {
-		b = __unsafe_forge_bidi_indexable(const unsigned char *, broadcast, 4);
-		p = __unsafe_forge_bidi_indexable(char *, buf, 4);
-	}
 	if ((b[0] | b[1] | b[2] | b[3]) != 0) {
 		memcpy(p, b, 4);
 	} else {

@@ -44,50 +44,8 @@ struct rchan_buf_stats
 	unsigned int big_count;		/* counter for too big to write */
 };
 
-/*
- * Per-cpu relay channel buffer
- */
-struct rchan_buf
-{
-	void *start;			/* start of channel buffer */
-	void *data;			/* start of current sub-buffer */
-	size_t offset;			/* current offset into sub-buffer */
-	size_t subbufs_produced;	/* count of sub-buffers produced */
-	size_t subbufs_consumed;	/* count of sub-buffers consumed */
-	struct rchan *chan;		/* associated channel */
-	wait_queue_head_t read_wait;	/* reader wait queue */
-	struct irq_work wakeup_work;	/* reader wakeup */
-	struct dentry *dentry;		/* channel file dentry */
-	struct kref kref;		/* channel buffer refcount */
-	struct rchan_buf_stats stats;	/* buffer stats */
-	struct page **page_array;	/* array of current buffer pages */
-	unsigned int page_count;	/* number of current buffer pages */
-	unsigned int finalized;		/* buffer has been finalized */
-	size_t *padding;		/* padding counts per sub-buffer */
-	size_t bytes_consumed;		/* bytes consumed in cur read subbuf */
-	size_t early_bytes;		/* bytes consumed before VFS inited */
-	unsigned int cpu;		/* this buf's cpu */
-} ____cacheline_aligned;
-
-/*
- * Relay channel data structure
- */
-struct rchan
-{
-	u32 version;			/* the version of this struct */
-	size_t subbuf_size;		/* sub-buffer size */
-	size_t n_subbufs;		/* number of sub-buffers per buffer */
-	size_t alloc_size;		/* total buffer size allocated */
-	const struct rchan_callbacks *cb; /* client callbacks */
-	struct kref kref;		/* channel refcount */
-	void *private_data;		/* for user-defined data */
-	struct rchan_buf * __percpu *buf; /* per-cpu channel buffers */
-	int is_global;			/* One global buffer ? */
-	struct list_head list;		/* for channel list */
-	struct dentry *parent;		/* parent dentry passed to open */
-	int has_base_filename;		/* has a filename associated? */
-	char base_filename[NAME_MAX];	/* saved base filename */
-};
+struct rchan_buf;
+struct rchan;
 
 /*
  * Relay channel client callbacks
@@ -184,6 +142,66 @@ extern int relay_buf_full(struct rchan_buf *buf);
 extern size_t relay_switch_subbuf(struct rchan_buf *buf,
 				  size_t length);
 
+/*
+ * exported relay file operations, kernel/relay.c
+ */
+extern const struct file_operations relay_file_operations;
+
+#ifdef CONFIG_RELAY
+int relay_prepare_cpu(unsigned int cpu);
+#else
+#define relay_prepare_cpu     NULL
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+/*
+ * Per-cpu relay channel buffer
+ */
+struct rchan_buf
+{
+	void *_Unchecked __safec_nullable start;	/* start of channel buffer */
+	void *_Unchecked __safec_nullable data;		/* start of current sub-buffer */
+	size_t offset;			/* current offset into sub-buffer */
+	size_t subbufs_produced;	/* count of sub-buffers produced */
+	size_t subbufs_consumed;	/* count of sub-buffers consumed */
+	struct rchan *_Unchecked chan;	/* associated channel */
+	wait_queue_head_t read_wait;	/* reader wait queue */
+	struct irq_work wakeup_work;	/* reader wakeup */
+	struct dentry *_Unchecked __safec_nullable dentry; /* channel file dentry */
+	struct kref kref;		/* channel buffer refcount */
+	struct rchan_buf_stats stats;	/* buffer stats */
+	struct page *_Unchecked *_Unchecked __safec_nullable page_array; /* array of current buffer pages */
+	unsigned int page_count;	/* number of current buffer pages */
+	unsigned int finalized;		/* buffer has been finalized */
+	size_t *_Unchecked __safec_nullable padding; /* padding counts per sub-buffer */
+	size_t bytes_consumed;		/* bytes consumed in cur read subbuf */
+	size_t early_bytes;		/* bytes consumed before VFS inited */
+	unsigned int cpu;		/* this buf's cpu */
+} ____cacheline_aligned;
+
+/*
+ * Relay channel data structure
+ */
+struct rchan
+{
+	u32 version;			/* the version of this struct */
+	size_t subbuf_size;		/* sub-buffer size */
+	size_t n_subbufs;		/* number of sub-buffers per buffer */
+	size_t alloc_size;		/* total buffer size allocated */
+	const struct rchan_callbacks *_Unchecked cb; /* client callbacks */
+	struct kref kref;		/* channel refcount */
+	void *_Unchecked __safec_nullable private_data; /* for user-defined data */
+	struct rchan_buf *_Unchecked __safec_nullable __percpu *_Unchecked buf; /* per-cpu channel buffers */
+	int is_global;			/* One global buffer ? */
+	struct list_head list;		/* for channel list */
+	struct dentry *_Unchecked __safec_nullable parent; /* parent dentry passed to open */
+	int has_base_filename;		/* has a filename associated? */
+	char base_filename[NAME_MAX];	/* saved base filename */
+};
+
 /**
  *	relay_write - write data into the channel
  *	@chan: relay channel
@@ -202,10 +220,14 @@ static inline void relay_write(struct rchan *chan,
 			       size_t length)
 {
 	unsigned long flags;
-	struct rchan_buf *buf;
+	struct rchan_buf *__safec_nullable buf;
 
 	local_irq_save(flags);
 	buf = *this_cpu_ptr(chan->buf);
+	if (unlikely(!buf)) {
+		local_irq_restore(flags);
+		return;
+	}
 	if (unlikely(buf->offset + length > chan->subbuf_size))
 		length = relay_switch_subbuf(buf, length);
 #ifdef __SAFE_C__
@@ -238,9 +260,13 @@ static inline void __relay_write(struct rchan *chan,
 				 const void *data,
 				 size_t length)
 {
-	struct rchan_buf *buf;
+	struct rchan_buf *__safec_nullable buf;
 
 	buf = *get_cpu_ptr(chan->buf);
+	if (unlikely(!buf)) {
+		put_cpu_ptr(chan->buf);
+		return;
+	}
 	if (unlikely(buf->offset + length > buf->chan->subbuf_size))
 		length = relay_switch_subbuf(buf, length);
 #ifdef __SAFE_C__
@@ -271,7 +297,10 @@ static inline void __relay_write(struct rchan *chan,
 static inline void *__safec_nullable relay_reserve(struct rchan *chan, size_t length)
 {
 	void *__safec_nullable reserved = NULL;
-	struct rchan_buf *buf = *get_cpu_ptr(chan->buf);
+	struct rchan_buf *__safec_nullable buf = *get_cpu_ptr(chan->buf);
+
+	if (unlikely(!buf))
+		goto end;
 
 	if (unlikely(buf->offset + length > buf->chan->subbuf_size)) {
 		length = relay_switch_subbuf(buf, length);
@@ -307,17 +336,6 @@ static inline void subbuf_start_reserve(struct rchan_buf *buf,
 	BUG_ON(length >= buf->chan->subbuf_size - 1);
 	buf->offset = length;
 }
-
-/*
- * exported relay file operations, kernel/relay.c
- */
-extern const struct file_operations relay_file_operations;
-
-#ifdef CONFIG_RELAY
-int relay_prepare_cpu(unsigned int cpu);
-#else
-#define relay_prepare_cpu     NULL
-#endif
 
 #endif /* _LINUX_RELAY_H */
 

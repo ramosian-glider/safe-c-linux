@@ -16,7 +16,7 @@ struct cpudl {
 	cpumask_var_t		free_cpus;
 #ifdef __SAFE_C__
 	int			nr_cpus;
-	struct cpudl_item	*__counted_by_or_null(nr_cpus) __safec_nullable elements;
+	struct cpudl_item	*_Unchecked __counted_by_or_null(nr_cpus) __safec_nullable elements;
 #else
 	struct cpudl_item	*elements;
 #endif

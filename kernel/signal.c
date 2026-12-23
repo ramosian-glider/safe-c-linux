@@ -107,11 +107,6 @@ static inline bool sig_is_kthread_kernel(const void __user *__safec_nullable h)
 	return (unsigned long)h == 3;
 }
 
-__unsafe static inline __sighandler_t sig_ign_handler(void)
-{
-	return __unsafe_forge_single(__sighandler_t, 1);
-}
-
 __unsafe static inline const char *__null_terminated sig_task_comm(const struct task_struct *t)
 {
 	return __unsafe_forge_null_terminated(const char *, t->comm);
@@ -122,7 +117,7 @@ __unsafe static inline struct kernel_siginfo *__safec_nullable sig_special_info(
 	return priv ? __unsafe_forge_single(struct kernel_siginfo *, 1) : 0;
 }
 
-__unsafe static inline struct sigqueue *__safec_nullable
+__unsafe static inline struct sigqueue *_Owned __safec_nullable
 sig_kmem_cache_alloc_sigqueue(struct kmem_cache *c, gfp_t gfp)
 {
 	return kmem_cache_alloc(c, gfp);
@@ -133,8 +128,8 @@ __unsafe static inline void sig_kmem_cache_free_sigqueue(struct kmem_cache *c, s
 	kmem_cache_free(c, q);
 }
 
-__unsafe static __always_inline struct sigqueue *__safec_nullable
-__safec_alloc_sigqueue(struct ucounts *anchor, gfp_t gfp)
+__unsafe static __always_inline struct sigqueue *_Owned __safec_nullable
+__safec_alloc_sigqueue(gfp_t gfp)
 {
 	if (!sigqueue_cache.cache)
 		return NULL;
@@ -198,7 +193,6 @@ sig_copy_sigaction_from_user(struct sigaction *to, const struct sigaction __user
 #define sig_is_dfl(h) ((h) == SIG_DFL)
 #define sig_is_ign(h) ((h) == SIG_IGN)
 #define sig_is_kthread_kernel(h) ((h) == SIG_KTHREAD_KERNEL)
-#define sig_ign_handler() SIG_IGN
 #define sig_task_comm(t) ((t)->comm)
 #define sig_special_info(priv) ((priv) ? SEND_SIG_PRIV : SEND_SIG_NOINFO)
 #define sig_kmem_cache_alloc_sigqueue(c, gfp) kmem_cache_alloc((c), (gfp))
@@ -210,7 +204,7 @@ sig_copy_sigaction_from_user(struct sigaction *to, const struct sigaction __user
 #define sig_copy_stack_from_user(to, from) copy_from_user((to), (from), sizeof(stack_t))
 #define sig_copy_sigaction_to_user(to, from) copy_to_user((to), (from), sizeof(struct sigaction))
 #define sig_copy_sigaction_from_user(to, from) copy_from_user((to), (from), sizeof(struct sigaction))
-#define __safec_alloc_sigqueue(anchor, gfp) \
+#define __safec_alloc_sigqueue(gfp) \
 	(sigqueue_cachep ? sig_kmem_cache_alloc_sigqueue(sigqueue_cachep, (gfp)) : NULL)
 #define __safec_free_sigqueue(q) \
 	do { if (sigqueue_cachep) sig_kmem_cache_free_sigqueue(sigqueue_cachep, (q)); } while (0)
@@ -218,11 +212,73 @@ sig_copy_sigaction_from_user(struct sigaction *to, const struct sigaction __user
 	(sigqueue_cachep = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT))
 #endif
 
+__unsafe static __always_inline void sig_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline sigset_t sig_current_blocked(void)
+{
+	return current->blocked;
+}
+
+__unsafe static __always_inline void sig_save_current_blocked(void)
+{
+	current->saved_sigmask = current->blocked;
+}
+
+__unsafe static __always_inline pid_t sig_current_pid_vnr(void)
+{
+	return task_pid_vnr(current);
+}
+
+__unsafe static __always_inline pid_t sig_current_tgid_vnr(void)
+{
+	return task_tgid_vnr(current);
+}
+
+__unsafe static __always_inline uid_t sig_current_uid(void)
+{
+	return from_kuid_munged(current_user_ns(), current_uid());
+}
+
+__unsafe static __always_inline unsigned long sig_current_user_sp(void)
+{
+	return current_user_stack_pointer();
+}
+
+__unsafe static __always_inline bool sig_is_current_task_pid(struct pid *pid)
+{
+	return task_pid(current) == pid;
+}
+
+__unsafe static __always_inline int sig_wait_interruptible(void)
+{
+	while (!signal_pending(current)) {
+		__set_current_state(TASK_INTERRUPTIBLE);
+		schedule();
+	}
+	return -ERESTARTNOHAND;
+}
+
+__unsafe static __always_inline void sig_fill_parent_cred_ids(struct kernel_siginfo *info,
+							       struct task_struct *tsk)
+{
+	struct task_struct *p;
+
+	rcu_read_lock();
+	p = tsk->parent;
+	info->si_pid = task_pid_nr_ns(tsk, task_active_pid_ns(p));
+	info->si_uid = from_kuid_munged(task_cred_xxx(p, user_ns), task_uid(tsk));
+	rcu_read_unlock();
+}
+
 int print_fatal_signals __read_mostly;
 
-static void __user *__safec_nullable sig_handler(struct task_struct *t, int sig)
+__unsafe static void __user *__safec_nullable sig_handler(struct task_struct *t, int sig)
 {
-	return t->sighand->action[sig - 1].sa.sa_handler;
+	return __unsafe_forge_single(void __user *__safec_nullable,
+				     (unsigned long)t->sighand->action[sig - 1].sa.sa_handler);
 }
 
 static inline bool sig_handler_ignored(void __user *__safec_nullable handler, int sig)
@@ -235,14 +291,16 @@ static inline bool sig_handler_ignored(void __user *__safec_nullable handler, in
 static bool sig_task_ignored(struct task_struct *t, int sig, bool force)
 {
 	void __user *__single __safec_nullable handler;
-
-	handler = sig_handler(t, sig);
+	unsigned long flags;
 
 	/* SIGKILL and SIGSTOP may not be sent to the global init */
 	if (unlikely(is_global_init(t) && sig_kernel_only(sig)))
 		return true;
 
-	if (unlikely(t->signal->flags & SIGNAL_UNKILLABLE) &&
+	handler = sig_handler(t, sig);
+
+	__unsafe { flags = t->signal->flags; }
+	if (unlikely(flags & SIGNAL_UNKILLABLE) &&
 	    sig_is_dfl(handler) && !(force && sig_kernel_only(sig)))
 		return true;
 
@@ -291,9 +349,14 @@ static inline bool has_pending_signals(sigset_t *signal, sigset_t *blocked)
 
 static bool recalc_sigpending_tsk(struct task_struct *t)
 {
+	bool shared_pending;
+
+	__unsafe {
+		shared_pending = PENDING(&t->signal->shared_pending, &t->blocked);
+	}
 	if ((t->jobctl & (JOBCTL_PENDING_MASK | JOBCTL_TRAP_FREEZE)) ||
 	    PENDING(&t->pending, &t->blocked) ||
-	    PENDING(&t->signal->shared_pending, &t->blocked) ||
+	    shared_pending ||
 	    cgroup_task_frozen(t)) {
 		set_tsk_thread_flag(t, TIF_SIGPENDING);
 		return true;
@@ -307,16 +370,21 @@ static bool recalc_sigpending_tsk(struct task_struct *t)
 	return false;
 }
 
-void recalc_sigpending(void)
+__unsafe static inline void sig_recalc_sigpending(void)
 {
 	if (!recalc_sigpending_tsk(current) && !freezing(current)) {
 		if (unlikely(test_thread_flag(TIF_SIGPENDING)))
 			clear_thread_flag(TIF_SIGPENDING);
 	}
 }
+
+void recalc_sigpending(void)
+{
+	sig_recalc_sigpending();
+}
 EXPORT_SYMBOL(recalc_sigpending);
 
-void calculate_sigpending(void)
+__unsafe static inline void sig_calculate_sigpending(void)
 {
 	/* Have any signals or users of TIF_SIGPENDING been delayed
 	 * until after fork?
@@ -325,6 +393,11 @@ void calculate_sigpending(void)
 	set_tsk_thread_flag(current, TIF_SIGPENDING);
 	recalc_sigpending();
 	spin_unlock_irq(&current->sighand->siglock);
+}
+
+void calculate_sigpending(void)
+{
+	sig_calculate_sigpending();
 }
 
 /* Given the mask, find the first available signal that should be serviced. */
@@ -379,7 +452,7 @@ int next_signal(struct sigpending *pending, sigset_t *mask)
 	return sig;
 }
 
-static inline void print_dropped_signal(int sig)
+__unsafe static inline void print_dropped_signal(int sig)
 {
 	__unsafe
 	static DEFINE_RATELIMIT_STATE(ratelimit_state, 5 * HZ, 10);
@@ -413,9 +486,9 @@ static inline void print_dropped_signal(int sig)
  */
 bool task_set_jobctl_pending(struct task_struct *task, unsigned long mask)
 {
-	BUG_ON(mask & ~(JOBCTL_PENDING_MASK | JOBCTL_STOP_CONSUME |
-			JOBCTL_STOP_SIGMASK | JOBCTL_TRAPPING));
-	BUG_ON((mask & JOBCTL_TRAPPING) && !(mask & JOBCTL_PENDING_MASK));
+	sig_bug_on(mask & ~(JOBCTL_PENDING_MASK | JOBCTL_STOP_CONSUME |
+			    JOBCTL_STOP_SIGMASK | JOBCTL_TRAPPING));
+	sig_bug_on((mask & JOBCTL_TRAPPING) && !(mask & JOBCTL_PENDING_MASK));
 
 	if (unlikely(fatal_signal_pending(task) || (task->flags & PF_EXITING)))
 		return false;
@@ -465,7 +538,7 @@ void task_clear_jobctl_trapping(struct task_struct *task)
  */
 void task_clear_jobctl_pending(struct task_struct *task, unsigned long mask)
 {
-	BUG_ON(mask & ~JOBCTL_PENDING_MASK);
+	sig_bug_on(mask & ~JOBCTL_PENDING_MASK);
 
 	if (mask & JOBCTL_STOP_PENDING)
 		mask |= JOBCTL_STOP_CONSUME | JOBCTL_STOP_DEQUEUED;
@@ -492,17 +565,9 @@ void task_clear_jobctl_pending(struct task_struct *task, unsigned long mask)
  * %true if group stop completion should be notified to the parent, %false
  * otherwise.
  */
-static bool task_participate_group_stop(struct task_struct *task)
+__unsafe static inline bool sig_consume_group_stop(struct task_struct *task)
 {
 	struct signal_struct *sig = task->signal;
-	bool consume = task->jobctl & JOBCTL_STOP_CONSUME;
-
-	WARN_ON_ONCE(!(task->jobctl & JOBCTL_STOP_PENDING));
-
-	task_clear_jobctl_pending(task, JOBCTL_STOP_PENDING);
-
-	if (!consume)
-		return false;
 
 	if (!WARN_ON_ONCE(sig->group_stop_count == 0))
 		sig->group_stop_count--;
@@ -518,7 +583,21 @@ static bool task_participate_group_stop(struct task_struct *task)
 	return false;
 }
 
-void task_join_group_stop(struct task_struct *task)
+static bool task_participate_group_stop(struct task_struct *task)
+{
+	bool consume = task->jobctl & JOBCTL_STOP_CONSUME;
+
+	WARN_ON_ONCE(!(task->jobctl & JOBCTL_STOP_PENDING));
+
+	task_clear_jobctl_pending(task, JOBCTL_STOP_PENDING);
+
+	if (!consume)
+		return false;
+
+	return sig_consume_group_stop(task);
+}
+
+__unsafe static inline void sig_task_join_group_stop(struct task_struct *task)
 {
 	unsigned long mask = current->jobctl & JOBCTL_STOP_SIGMASK;
 	struct signal_struct *sig = current->signal;
@@ -533,7 +612,12 @@ void task_join_group_stop(struct task_struct *task)
 	task_set_jobctl_pending(task, mask | JOBCTL_STOP_PENDING);
 }
 
-static struct ucounts *__safec_nullable sig_get_ucounts(struct task_struct *t, int sig,
+void task_join_group_stop(struct task_struct *task)
+{
+	sig_task_join_group_stop(task);
+}
+
+__unsafe static struct ucounts *__safec_nullable sig_get_ucounts(struct task_struct *t, int sig,
 				       int override_rlimit)
 {
 	struct ucounts *ucounts;
@@ -569,7 +653,7 @@ static void __sigqueue_init(struct sigqueue *q, struct ucounts *ucounts,
 {
 	INIT_LIST_HEAD(&q->list);
 	q->flags = sigqueue_flags;
-	q->ucounts = ucounts;
+	__unsafe { q->ucounts = ucounts; }
 }
 
 /*
@@ -577,16 +661,16 @@ static void __sigqueue_init(struct sigqueue *q, struct ucounts *ucounts,
  * - this may be called without locks if and only if t == current, otherwise an
  *   appropriate lock must be held to stop the target task from exiting
  */
-static struct sigqueue *__safec_nullable sigqueue_alloc(int sig, struct task_struct *t, gfp_t gfp_flags,
+static struct sigqueue *_Owned __safec_nullable sigqueue_alloc(int sig, struct task_struct *t, gfp_t gfp_flags,
 				       int override_rlimit)
 {
 	struct ucounts *ucounts = sig_get_ucounts(t, sig, override_rlimit);
-	struct sigqueue *__safec_nullable q;
+	struct sigqueue *_Owned __safec_nullable q;
 
 	if (!ucounts)
 		return NULL;
 
-	q = __safec_alloc_sigqueue(ucounts, gfp_flags);
+	q = __safec_alloc_sigqueue(gfp_flags);
 	if (!q) {
 		dec_rlimit_put_ucounts(ucounts, UCOUNT_RLIMIT_SIGPENDING);
 		return NULL;
@@ -602,9 +686,11 @@ static void __sigqueue_free(struct sigqueue *q)
 		posixtimer_sigqueue_putref(q);
 		return;
 	}
-	if (q->ucounts) {
-		dec_rlimit_put_ucounts(q->ucounts, UCOUNT_RLIMIT_SIGPENDING);
-		q->ucounts = NULL;
+	__unsafe {
+		if (q->ucounts) {
+			dec_rlimit_put_ucounts(q->ucounts, UCOUNT_RLIMIT_SIGPENDING);
+			q->ucounts = NULL;
+		}
 	}
 	__safec_free_sigqueue(q);
 }
@@ -623,7 +709,7 @@ static void __sigqueue_free(struct sigqueue *q)
  *
  *     Nothing can queue a signal anymore because sighand is NULL.
  */
-static void flush_sigqueue_list(struct list_head *head)
+__unsafe static void flush_sigqueue_list(struct list_head *head)
 {
 	struct sigqueue *q, *tmp;
 
@@ -652,30 +738,29 @@ void flush_signals(struct task_struct *t)
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(&t->sighand->siglock, flags);
+	__unsafe { spin_lock_irqsave(&t->sighand->siglock, flags); }
 	clear_tsk_thread_flag(t, TIF_SIGPENDING);
 	flush_sigqueue(&t->pending);
-	flush_sigqueue(&t->signal->shared_pending);
-	spin_unlock_irqrestore(&t->sighand->siglock, flags);
+	__unsafe { flush_sigqueue(&t->signal->shared_pending); }
+	__unsafe { spin_unlock_irqrestore(&t->sighand->siglock, flags); }
 }
 EXPORT_SYMBOL(flush_signals);
 
-void ignore_signals(struct task_struct *t)
+__unsafe static inline void sig_ignore_all_signals(struct task_struct *t)
 {
 	int i;
 
 	for (i = 0; i < _NSIG; ++i)
-		t->sighand->action[i].sa.sa_handler = sig_ign_handler();
+		t->sighand->action[i].sa.sa_handler = __unsafe_forge_single(__sighandler_t, 1);
+}
 
+void ignore_signals(struct task_struct *t)
+{
+	sig_ignore_all_signals(t);
 	flush_signals(t);
 }
 
-/*
- * Flush all handlers for a task.
- */
-
-void
-flush_signal_handlers(struct task_struct *t, int force_default)
+__unsafe static inline void sig_flush_signal_handlers(struct task_struct *t, int force_default)
 {
 	int i;
 	struct k_sigaction *ka = &t->sighand->action[0];
@@ -691,11 +776,24 @@ flush_signal_handlers(struct task_struct *t, int force_default)
 	}
 }
 
+/*
+ * Flush all handlers for a task.
+ */
+
+void
+flush_signal_handlers(struct task_struct *t, int force_default)
+{
+	sig_flush_signal_handlers(t, force_default);
+}
+
 bool unhandled_signal(struct task_struct *tsk, int sig)
 {
-	void __user *__single __safec_nullable handler = tsk->sighand->action[sig-1].sa.sa_handler;
+	void __user *__single __safec_nullable handler;
+
 	if (is_global_init(tsk))
 		return true;
+
+	handler = sig_handler(tsk, sig);
 
 	if (!sig_is_ign(handler) && !sig_is_dfl(handler))
 		return false;
@@ -709,10 +807,10 @@ bool unhandled_signal(struct task_struct *tsk, int sig)
 }
 
 #ifdef __SAFE_C__
-static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
+__unsafe static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
 			   struct safec_timer_sigq *timer_sigq)
 #else
-static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
+__unsafe static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *info,
 			   struct sigqueue *__single __safec_nullable *__single timer_sigq)
 #endif
 {
@@ -789,7 +887,7 @@ static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
  * caller provided siginfo and return the signal number. Otherwise return
  * 0.
  */
-int dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type)
+__unsafe static inline int sig_dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type)
 {
 	struct task_struct *tsk = current;
 #ifdef __SAFE_C__
@@ -854,9 +952,14 @@ again:
 
 	return signr;
 }
+
+int dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type)
+{
+	return sig_dequeue_signal(mask, info, type);
+}
 EXPORT_SYMBOL_GPL(dequeue_signal);
 
-static int dequeue_synchronous_signal(kernel_siginfo_t *info)
+__unsafe static int dequeue_synchronous_signal(kernel_siginfo_t *info)
 {
 	struct task_struct *tsk = current;
 	struct sigpending *pending = &tsk->pending;
@@ -938,7 +1041,7 @@ static void sigqueue_free_ignored(struct task_struct *tsk, struct sigqueue *q)
 }
 
 /* Remove signals in mask from the pending set and queue. */
-static void flush_sigqueue_mask(struct task_struct *p, sigset_t *mask, struct sigpending *s)
+__unsafe static void flush_sigqueue_mask(struct task_struct *p, sigset_t *mask, struct sigpending *s)
 {
 	struct sigqueue *q, *n;
 	sigset_t m;
@@ -978,7 +1081,7 @@ static inline bool si_fromuser(const struct kernel_siginfo *__safec_nullable inf
 /*
  * called with RCU read lock from check_kill_permission()
  */
-static bool kill_ok_by_cred(struct task_struct *t)
+__unsafe static bool kill_ok_by_cred(struct task_struct *t)
 {
 	const struct cred *cred = current_cred();
 	const struct cred *tcred = __task_cred(t);
@@ -990,28 +1093,12 @@ static bool kill_ok_by_cred(struct task_struct *t)
 	       ns_capable(tcred->user_ns, CAP_KILL);
 }
 
-/*
- * Bad permissions for sending the signal
- * - the caller must hold the RCU read lock
- */
-static int check_kill_permission(int sig, struct kernel_siginfo *__safec_nullable info,
-				 struct task_struct *t)
+__unsafe static inline int sig_check_kill_group_or_session(int sig, struct task_struct *t)
 {
-	struct pid *sid;
-	int error;
-
-	if (!valid_signal(sig))
-		return -EINVAL;
-
-	if (!si_fromuser(info))
-		return 0;
-
-	error = audit_signal_info(sig, t); /* Let audit system see the signal */
-	if (error)
-		return error;
-
 	if (!same_thread_group(current, t) &&
 	    !kill_ok_by_cred(t)) {
+		struct pid *sid;
+
 		switch (sig) {
 		case SIGCONT:
 			sid = task_session(t);
@@ -1026,6 +1113,31 @@ static int check_kill_permission(int sig, struct kernel_siginfo *__safec_nullabl
 			return -EPERM;
 		}
 	}
+	return 0;
+}
+
+/*
+ * Bad permissions for sending the signal
+ * - the caller must hold the RCU read lock
+ */
+static int check_kill_permission(int sig, struct kernel_siginfo *__safec_nullable info,
+				 struct task_struct *t)
+{
+	int error;
+
+	if (!valid_signal(sig))
+		return -EINVAL;
+
+	if (!si_fromuser(info))
+		return 0;
+
+	error = audit_signal_info(sig, t); /* Let audit system see the signal */
+	if (error)
+		return error;
+
+	error = sig_check_kill_group_or_session(sig, t);
+	if (error)
+		return error;
 
 	return security_task_kill(t, info, sig, NULL);
 }
@@ -1066,68 +1178,82 @@ static void ptrace_trap_notify(struct task_struct *t)
  * Returns true if the signal should be actually delivered, otherwise
  * it should be dropped.
  */
-static bool prepare_signal(int sig, struct task_struct *p, bool force)
+static inline bool sig_prepare_group_exit(struct task_struct *p, int sig, bool *ret)
+{
+	unsigned int flags;
+	bool has_core_state;
+
+	__unsafe {
+		struct signal_struct *signal = p->signal;
+		flags = signal->flags;
+		has_core_state = !!signal->core_state;
+	}
+	if (flags & SIGNAL_GROUP_EXIT) {
+		*ret = has_core_state ? (sig == SIGKILL) : false;
+		return true;
+	}
+	return false;
+}
+
+__unsafe static inline void sig_prepare_stop(struct task_struct *p, sigset_t *flush)
 {
 	struct signal_struct *signal = p->signal;
 	struct task_struct *t;
-	sigset_t flush;
 
-	if (signal->flags & SIGNAL_GROUP_EXIT) {
-		if (signal->core_state)
-			return sig == SIGKILL;
-		/*
-		 * The process is in the middle of dying, drop the signal.
-		 */
-		return false;
+	flush_sigqueue_mask(p, flush, &signal->shared_pending);
+	for_each_thread(p, t)
+		flush_sigqueue_mask(p, flush, &t->pending);
+}
+
+__unsafe static inline void sig_prepare_cont(struct task_struct *p, sigset_t *flush)
+{
+	struct signal_struct *signal = p->signal;
+	struct task_struct *t;
+	unsigned int why;
+
+	flush_sigqueue_mask(p, flush, &signal->shared_pending);
+	for_each_thread(p, t) {
+		flush_sigqueue_mask(p, flush, &t->pending);
+		task_clear_jobctl_pending(t, JOBCTL_STOP_PENDING);
+		if (likely(!(t->ptrace & PT_SEIZED))) {
+			t->jobctl &= ~JOBCTL_STOPPED;
+			wake_up_state(t, __TASK_STOPPED);
+		} else
+			ptrace_trap_notify(t);
+	}
+
+	why = 0;
+	if (signal->flags & SIGNAL_STOP_STOPPED)
+		why |= SIGNAL_CLD_CONTINUED;
+	else if (signal->group_stop_count)
+		why |= SIGNAL_CLD_STOPPED;
+
+	if (why) {
+		signal_set_stop_flags(signal, why | SIGNAL_STOP_CONTINUED);
+		signal->group_stop_count = 0;
+		signal->group_exit_code = 0;
+	}
+}
+
+static bool prepare_signal(int sig, struct task_struct *p, bool force)
+{
+	sigset_t flush;
+	bool group_exit_ret;
+
+	if (sig_prepare_group_exit(p, sig, &group_exit_ret)) {
+		return group_exit_ret;
 	} else if (sig_kernel_stop(sig)) {
 		/*
 		 * This is a stop signal.  Remove SIGCONT from all queues.
 		 */
 		siginitset(&flush, sigmask(SIGCONT));
-		flush_sigqueue_mask(p, &flush, &signal->shared_pending);
-		for_each_thread(p, t)
-			flush_sigqueue_mask(p, &flush, &t->pending);
+		sig_prepare_stop(p, &flush);
 	} else if (sig == SIGCONT) {
-		unsigned int why;
 		/*
 		 * Remove all stop signals from all queues, wake all threads.
 		 */
 		siginitset(&flush, SIG_KERNEL_STOP_MASK);
-		flush_sigqueue_mask(p, &flush, &signal->shared_pending);
-		for_each_thread(p, t) {
-			flush_sigqueue_mask(p, &flush, &t->pending);
-			task_clear_jobctl_pending(t, JOBCTL_STOP_PENDING);
-			if (likely(!(t->ptrace & PT_SEIZED))) {
-				t->jobctl &= ~JOBCTL_STOPPED;
-				wake_up_state(t, __TASK_STOPPED);
-			} else
-				ptrace_trap_notify(t);
-		}
-
-		/*
-		 * Notify the parent with CLD_CONTINUED if we were stopped.
-		 *
-		 * If we were in the middle of a group stop, we pretend it
-		 * was already finished, and then continued. Since SIGCHLD
-		 * doesn't queue we report only CLD_STOPPED, as if the next
-		 * CLD_CONTINUED was dropped.
-		 */
-		why = 0;
-		if (signal->flags & SIGNAL_STOP_STOPPED)
-			why |= SIGNAL_CLD_CONTINUED;
-		else if (signal->group_stop_count)
-			why |= SIGNAL_CLD_STOPPED;
-
-		if (why) {
-			/*
-			 * The first thread which returns from do_signal_stop()
-			 * will take ->siglock, notice SIGNAL_CLD_MASK, and
-			 * notify its parent. See get_signal().
-			 */
-			signal_set_stop_flags(signal, why | SIGNAL_STOP_CONTINUED);
-			signal->group_stop_count = 0;
-			signal->group_exit_code = 0;
-		}
+		sig_prepare_cont(p, &flush);
 	}
 
 	return !sig_ignored(p, sig, force);
@@ -1158,47 +1284,69 @@ static inline bool wants_signal(int sig, struct task_struct *p)
 	return task_curr(p) || !task_sigpending(p);
 }
 
-static void complete_signal(int sig, struct task_struct *p, enum pid_type type)
+static inline struct task_struct *__safec_nullable
+sig_complete_find_target(struct task_struct *p, int sig, enum pid_type type)
+{
+	struct task_struct *t;
+	struct task_struct *target;
+
+	if (wants_signal(sig, p))
+		return p;
+	if ((type == PIDTYPE_PID) || thread_group_empty(p))
+		return 0;
+
+	__unsafe {
+		t = p->signal->curr_target;
+	}
+	target = t;
+	while (!wants_signal(sig, t)) {
+		t = next_thread(t);
+		if (t == target)
+			return 0;
+	}
+	__unsafe {
+		p->signal->curr_target = t;
+	}
+	return t;
+}
+
+__unsafe static inline void sig_complete_group_exit(struct task_struct *p, int sig)
 {
 	struct signal_struct *signal = p->signal;
 	struct task_struct *t;
+
+	signal->flags = SIGNAL_GROUP_EXIT;
+	signal->group_exit_code = sig;
+	signal->group_stop_count = 0;
+	__for_each_thread(signal, t) {
+		task_clear_jobctl_pending(t, JOBCTL_PENDING_MASK);
+		sigaddset(&t->pending.signal, SIGKILL);
+		signal_wake_up(t, 1);
+	}
+}
+
+static void complete_signal(int sig, struct task_struct *p, enum pid_type type)
+{
+	struct task_struct *t;
+	bool fatal;
 
 	/*
 	 * Now find a thread we can wake up to take the signal off the queue.
 	 *
 	 * Try the suggested task first (may or may not be the main thread).
 	 */
-	if (wants_signal(sig, p))
-		t = p;
-	else if ((type == PIDTYPE_PID) || thread_group_empty(p))
-		/*
-		 * There is just one thread and it does not need to be woken.
-		 * It will dequeue unblocked signals before it runs again.
-		 */
+	t = sig_complete_find_target(p, sig, type);
+	if (!t)
 		return;
-	else {
-		/*
-		 * Otherwise try to find a suitable thread.
-		 */
-		t = signal->curr_target;
-		while (!wants_signal(sig, t)) {
-			t = next_thread(t);
-			if (t == signal->curr_target)
-				/*
-				 * No thread needs to be woken.
-				 * Any eligible threads will see
-				 * the signal in the queue soon.
-				 */
-				return;
-		}
-		signal->curr_target = t;
-	}
 
 	/*
 	 * Found a killable thread.  If the signal will be fatal,
 	 * then start taking the whole group down immediately.
 	 */
-	if (sig_fatal(p, sig) && !sigismember(&t->real_blocked, sig) &&
+	__unsafe {
+		fatal = sig_fatal(p, sig);
+	}
+	if (fatal && !sigismember(&t->real_blocked, sig) &&
 	    (sig == SIGKILL || !p->ptrace)) {
 		/*
 		 * This signal will be fatal to the whole group.
@@ -1210,14 +1358,7 @@ static void complete_signal(int sig, struct task_struct *p, enum pid_type type)
 			 * running and doing things after a slower
 			 * thread has the fatal signal pending.
 			 */
-			signal->flags = SIGNAL_GROUP_EXIT;
-			signal->group_exit_code = sig;
-			signal->group_stop_count = 0;
-			__for_each_thread(signal, t) {
-				task_clear_jobctl_pending(t, JOBCTL_PENDING_MASK);
-				sigaddset(&t->pending.signal, SIGKILL);
-				signal_wake_up(t, 1);
-			}
+			sig_complete_group_exit(p, sig);
 			return;
 		}
 	}
@@ -1242,7 +1383,7 @@ static inline bool legacy_queue(struct sigpending *signals, int sig)
  */
 static inline bool task_can_queue_signal(struct task_struct *t, enum pid_type type)
 {
-	lockdep_assert_held(&t->sighand->siglock);
+	__unsafe { lockdep_assert_held(&t->sighand->siglock); }
 
 	if (!(t->flags & PF_EXITING))
 		return true;
@@ -1250,15 +1391,62 @@ static inline bool task_can_queue_signal(struct task_struct *t, enum pid_type ty
 	return type != PIDTYPE_PID;
 }
 
+static inline struct sigpending *sig_pending_queue(struct task_struct *t, enum pid_type type)
+{
+	struct sigpending *pending;
+
+	if (type != PIDTYPE_PID) {
+		__unsafe {
+			pending = &t->signal->shared_pending;
+		}
+		return pending;
+	}
+	return &t->pending;
+}
+
+__unsafe static inline void sig_fill_user_siginfo(struct kernel_siginfo *info, int sig,
+						  struct task_struct *t)
+{
+	clear_siginfo(info);
+	info->si_signo = sig;
+	info->si_errno = 0;
+	info->si_code = SI_USER;
+	info->si_pid = task_tgid_nr_ns(current, task_active_pid_ns(t));
+	rcu_read_lock();
+	info->si_uid = from_kuid_munged(task_cred_xxx(t, user_ns), current_uid());
+	rcu_read_unlock();
+}
+
+__unsafe static inline void sig_enqueue_sigqueue(struct sigqueue *_Owned q,
+						 struct list_head *head)
+{
+	list_add_tail(&q->list, head);
+}
+
+__unsafe static inline void sig_notify_multiprocess(int sig, struct task_struct *t)
+{
+	struct multiprocess_signals *delayed;
+
+	hlist_for_each_entry(delayed, &t->signal->multiprocess, node) {
+		sigset_t *signal = &delayed->signal;
+		/* Can't queue both a stop and a continue signal */
+		if (sig == SIGCONT)
+			sigdelsetmask(signal, SIG_KERNEL_STOP_MASK);
+		else if (sig_kernel_stop(sig))
+			sigdelset(signal, SIGCONT);
+		sigaddset(signal, sig);
+	}
+}
+
 static int __send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable info,
 				struct task_struct *t, enum pid_type type, bool force)
 {
 	struct sigpending *pending;
-	struct sigqueue *q;
+	struct sigqueue *_Owned __safec_nullable q;
 	int override_rlimit;
 	int ret = 0, result;
 
-	lockdep_assert_held(&t->sighand->siglock);
+	__unsafe { lockdep_assert_held(&t->sighand->siglock); }
 
 	result = TRACE_SIGNAL_IGNORED;
 
@@ -1268,7 +1456,7 @@ static int __send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable
 	if (!prepare_signal(sig, t, force))
 		goto ret;
 
-	pending = (type != PIDTYPE_PID) ? &t->signal->shared_pending : &t->pending;
+	pending = sig_pending_queue(t, type);
 	/*
 	 * Short-circuit ignored signals and support queuing
 	 * exactly one non-rt signal, so that we can get more
@@ -1302,19 +1490,8 @@ static int __send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable
 	q = sigqueue_alloc(sig, t, GFP_ATOMIC, override_rlimit);
 
 	if (q) {
-		list_add_tail(&q->list, &pending->list);
 		if (!info) {
-			clear_siginfo(&q->info);
-			q->info.si_signo = sig;
-			q->info.si_errno = 0;
-			q->info.si_code = SI_USER;
-			q->info.si_pid = task_tgid_nr_ns(current,
-							task_active_pid_ns(t));
-			rcu_read_lock();
-			q->info.si_uid =
-				from_kuid_munged(task_cred_xxx(t, user_ns),
-						 current_uid());
-			rcu_read_unlock();
+			sig_fill_user_siginfo(&q->info, sig, t);
 		} else if (is_si_special(info)) {
 			clear_siginfo(&q->info);
 			q->info.si_signo = sig;
@@ -1325,6 +1502,8 @@ static int __send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable
 		} else {
 			copy_siginfo(&q->info, info);
 		}
+		pending = sig_pending_queue(t, type);
+		sig_enqueue_sigqueue(q, &pending->list);
 	} else if (info && !is_si_special(info) &&
 		   sig >= SIGRTMIN && info->si_code != SI_USER) {
 		/*
@@ -1345,21 +1524,12 @@ static int __send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable
 
 out_set:
 	signalfd_notify(t, sig);
+	pending = sig_pending_queue(t, type);
 	sigaddset(&pending->signal, sig);
 
 	/* Let multiprocess signals appear after on-going forks */
-	if (type > PIDTYPE_TGID) {
-		struct multiprocess_signals *delayed;
-		hlist_for_each_entry(delayed, &t->signal->multiprocess, node) {
-			sigset_t *signal = &delayed->signal;
-			/* Can't queue both a stop and a continue signal */
-			if (sig == SIGCONT)
-				sigdelsetmask(signal, SIG_KERNEL_STOP_MASK);
-			else if (sig_kernel_stop(sig))
-				sigdelset(signal, SIGCONT);
-			sigaddset(signal, sig);
-		}
-	}
+	if (type > PIDTYPE_TGID)
+		sig_notify_multiprocess(sig, t);
 
 	complete_signal(sig, t, type);
 ret:
@@ -1391,6 +1561,51 @@ static inline bool has_si_pid_and_uid(struct kernel_siginfo *info)
 	return ret;
 }
 
+__unsafe static inline bool sig_is_ancestor_pid_ns(struct task_struct *t)
+{
+	return !task_pid_nr_ns(current, task_active_pid_ns(t));
+}
+
+#if defined(CONFIG_USER_NS) || defined(CONFIG_PID_NS)
+__unsafe static inline bool sig_rewrite_signal_info(const struct kernel_siginfo *info,
+						    struct kernel_siginfo *rewritten,
+						    struct task_struct *t,
+						    bool *force)
+{
+	bool use_rewritten = false;
+
+	*force = (info->si_code == SI_KERNEL);
+#ifdef CONFIG_USER_NS
+	{
+		struct user_namespace *t_user_ns;
+
+		rcu_read_lock();
+		t_user_ns = task_cred_xxx(t, user_ns);
+		if (current_user_ns() != t_user_ns) {
+			kuid_t uid = make_kuid(current_user_ns(), info->si_uid);
+
+			*rewritten = *info;
+			rewritten->si_uid = from_kuid_munged(t_user_ns, uid);
+			use_rewritten = true;
+		}
+		rcu_read_unlock();
+	}
+#endif
+#ifdef CONFIG_PID_NS
+	/* From an ancestor pid namespace? */
+	if (!task_pid_nr_ns(current, task_active_pid_ns(t))) {
+		if (!use_rewritten) {
+			*rewritten = *info;
+			use_rewritten = true;
+		}
+		rewritten->si_pid = 0;
+		*force = true;
+	}
+#endif
+	return use_rewritten;
+}
+#endif
+
 int send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable info,
 		       struct task_struct *t, enum pid_type type)
 {
@@ -1398,6 +1613,7 @@ int send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable info,
 	/* Should SIGKILL or SIGSTOP be received by a pid namespace init? */
 	bool force = false;
 	bool info_priv;
+	bool use_rewritten = false;
 
 #ifdef __SAFE_C__
 	__unsafe {
@@ -1409,45 +1625,23 @@ int send_signal_locked(int sig, struct kernel_siginfo *__safec_nullable info,
 
 	if (!info) {
 		/* Force if sent from an ancestor pid namespace */
-		force = !task_pid_nr_ns(current, task_active_pid_ns(t));
+		force = sig_is_ancestor_pid_ns(t);
 	} else if (info_priv) {
 		/* Don't ignore kernel generated signals */
 		force = true;
 	} else if (has_si_pid_and_uid(info)) {
-		/* SIGKILL and SIGSTOP is special or has ids */
-#ifdef CONFIG_USER_NS
-		struct user_namespace *t_user_ns;
-		kuid_t uid;
-
-		rcu_read_lock();
-		t_user_ns = task_cred_xxx(t, user_ns);
-		if (current_user_ns() != t_user_ns) {
-			rewritten = *info;
-			info = &rewritten;
-			uid = make_kuid(current_user_ns(), info->si_uid);
-			rewritten.si_uid = from_kuid_munged(t_user_ns, uid);
-		}
-		rcu_read_unlock();
-#endif
-		/* A kernel generated signal? */
+#if defined(CONFIG_USER_NS) || defined(CONFIG_PID_NS)
+		use_rewritten = sig_rewrite_signal_info(info, &rewritten, t, &force);
+#else
 		force = (info->si_code == SI_KERNEL);
-
-#ifdef CONFIG_PID_NS
-		/* From an ancestor pid namespace? */
-		if (!task_pid_nr_ns(current, task_active_pid_ns(t))) {
-			if (info != &rewritten) {
-				rewritten = *info;
-				info = &rewritten;
-			}
-			rewritten.si_pid = 0;
-			force = true;
-		}
 #endif
 	}
+	if (use_rewritten)
+		return __send_signal_locked(sig, &rewritten, t, type, force);
 	return __send_signal_locked(sig, info, t, type, force);
 }
 
-static void print_fatal_signal(int signr)
+__unsafe static void print_fatal_signal(int signr)
 {
 	struct pt_regs *regs = task_pt_regs(current);
 	struct file *exe_file;
@@ -1481,7 +1675,7 @@ static void print_fatal_signal(int signr)
 	preempt_enable();
 }
 
-static int __init setup_print_fatal_signals(char *str)
+__unsafe static int __init setup_print_fatal_signals(char *str)
 {
 	get_option (&str, &print_fatal_signals);
 
@@ -1521,19 +1715,13 @@ enum sig_handler {
  * We don't want to have recursive SIGSEGV's etc, for example,
  * that is why we also clear SIGNAL_UNKILLABLE.
  */
-static int
-force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t,
-	enum sig_handler handler)
+__unsafe static inline void sig_force_prep_task(int sig, struct task_struct *t,
+						enum sig_handler handler)
 {
-	unsigned long int flags;
-	int ret, blocked, ignored;
-	struct k_sigaction *action;
-	int sig = info->si_signo;
+	struct k_sigaction *action = &t->sighand->action[sig - 1];
+	bool ignored = sig_is_ign(action->sa.sa_handler);
+	bool blocked = sigismember(&t->blocked, sig);
 
-	spin_lock_irqsave(&t->sighand->siglock, flags);
-	action = &t->sighand->action[sig-1];
-	ignored = sig_is_ign(action->sa.sa_handler);
-	blocked = sigismember(&t->blocked, sig);
 	if (blocked || ignored || (handler != HANDLER_CURRENT)) {
 		action->sa.sa_handler = SIG_DFL;
 		if (handler == HANDLER_EXIT)
@@ -1541,36 +1729,55 @@ force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t,
 		if (blocked)
 			sigdelset(&t->blocked, sig);
 	}
-	/*
-	 * Don't clear SIGNAL_UNKILLABLE for traced tasks, users won't expect
-	 * debugging to leave init killable. But HANDLER_EXIT is always fatal.
-	 */
 	if (sig_is_dfl(action->sa.sa_handler) &&
 	    (!t->ptrace || (handler == HANDLER_EXIT)))
 		t->signal->flags &= ~SIGNAL_UNKILLABLE;
+}
+
+static int
+force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t,
+	enum sig_handler handler)
+{
+	unsigned long int flags;
+	int ret;
+	int sig = info->si_signo;
+
+	__unsafe { spin_lock_irqsave(&t->sighand->siglock, flags); }
+	sig_force_prep_task(sig, t, handler);
 	ret = send_signal_locked(sig, info, t, PIDTYPE_PID);
 	/* This can happen if the signal was already pending and blocked */
 	if (!task_sigpending(t))
 		signal_wake_up(t, 0);
-	spin_unlock_irqrestore(&t->sighand->siglock, flags);
+	__unsafe { spin_unlock_irqrestore(&t->sighand->siglock, flags); }
 
 	return ret;
 }
 
+__unsafe static inline int sig_force_info_current(struct kernel_siginfo *info,
+						  enum sig_handler handler)
+{
+	return force_sig_info_to_task(info, current, handler);
+}
+
 int force_sig_info(struct kernel_siginfo *info)
 {
-	return force_sig_info_to_task(info, current, HANDLER_CURRENT);
+	return sig_force_info_current(info, HANDLER_CURRENT);
 }
 
 /*
  * Nuke all other threads in the group.
  */
+__unsafe static inline void sig_clear_group_stop_count(struct task_struct *p)
+{
+	p->signal->group_stop_count = 0;
+}
+
 int zap_other_threads(struct task_struct *p)
 {
 	struct task_struct *t;
 	int count = 0;
 
-	p->signal->group_stop_count = 0;
+	sig_clear_group_stop_count(p);
 	task_clear_jobctl_pending(p, JOBCTL_PENDING_MASK);
 
 	for_other_threads(p, t) {
@@ -1587,8 +1794,8 @@ int zap_other_threads(struct task_struct *p)
 	return count;
 }
 
-struct sighand_struct *lock_task_sighand(struct task_struct *tsk,
-					 unsigned long *flags)
+__unsafe static inline struct sighand_struct *
+sig_lock_task_sighand(struct task_struct *tsk, unsigned long *flags)
 {
 	struct sighand_struct *sighand;
 
@@ -1596,27 +1803,10 @@ struct sighand_struct *lock_task_sighand(struct task_struct *tsk,
 	for (;;) {
 		sighand = rcu_dereference(tsk->sighand);
 		if (unlikely(sighand == NULL)) {
-			/*
-			 * Pairs with the smp_store_release() in
-			 * __exit_signal().  It ensures that all state
-			 * modifications to the task preceeding the store are
-			 * visible to the callers of lock_task_sighand().
-			 */
 			smp_acquire__after_ctrl_dep();
 			break;
 		}
 
-		/*
-		 * This sighand can be already freed and even reused, but
-		 * we rely on SLAB_TYPESAFE_BY_RCU and sighand_ctor() which
-		 * initializes ->siglock: this slab can't go away, it has
-		 * the same object type, ->siglock can't be reinitialized.
-		 *
-		 * We need to ensure that tsk->sighand is still the same
-		 * after we take the lock, we can race with de_thread() or
-		 * __exit_signal(). In the latter case the next iteration
-		 * must see ->sighand == NULL.
-		 */
 		spin_lock_irqsave(&sighand->siglock, *flags);
 		if (likely(sighand == rcu_access_pointer(tsk->sighand)))
 			break;
@@ -1627,8 +1817,14 @@ struct sighand_struct *lock_task_sighand(struct task_struct *tsk,
 	return sighand;
 }
 
+struct sighand_struct *lock_task_sighand(struct task_struct *tsk,
+					 unsigned long *flags)
+{
+	return sig_lock_task_sighand(tsk, flags);
+}
+
 #ifdef CONFIG_LOCKDEP
-void lockdep_assert_task_sighand_held(struct task_struct *task)
+__unsafe static inline void sig_lockdep_assert_task_sighand_held(struct task_struct *task)
 {
 	struct sighand_struct *sighand;
 
@@ -1639,6 +1835,11 @@ void lockdep_assert_task_sighand_held(struct task_struct *task)
 	else
 		WARN_ON_ONCE(1);
 	rcu_read_unlock();
+}
+
+void lockdep_assert_task_sighand_held(struct task_struct *task)
+{
+	sig_lockdep_assert_task_sighand_held(task);
 }
 #endif
 
@@ -1666,24 +1867,25 @@ int group_send_sig_info(int sig, struct kernel_siginfo *__safec_nullable info,
  * control characters do (^C, ^Z etc)
  * - the caller must hold at least a readlock on tasklist_lock
  */
-int __kill_pgrp_info(int sig, struct kernel_siginfo *__safec_nullable info, struct pid *pgrp)
+__unsafe static inline int sig_kill_pgrp_loop(int sig,
+						struct kernel_siginfo *__safec_nullable info,
+						struct pid *pgrp)
 {
 	struct task_struct *p = 0;
 	int ret = -ESRCH;
 
 	do_each_pid_task(pgrp, PIDTYPE_PGID, p) {
 		int err = group_send_sig_info(sig, info, p, PIDTYPE_PGID);
-		/*
-		 * If group_send_sig_info() succeeds at least once ret
-		 * becomes 0 and after that the code below has no effect.
-		 * Otherwise we return the last err or -ESRCH if this
-		 * process group is empty.
-		 */
 		if (ret)
 			ret = err;
 	} while_each_pid_task(pgrp, PIDTYPE_PGID, p);
 
 	return ret;
+}
+
+int __kill_pgrp_info(int sig, struct kernel_siginfo *__safec_nullable info, struct pid *pgrp)
+{
+	return sig_kill_pgrp_loop(sig, info, pgrp);
 }
 
 static int kill_pid_info_type(int sig, struct kernel_siginfo *__safec_nullable info,
@@ -1713,7 +1915,7 @@ int kill_pid_info(int sig, struct kernel_siginfo *__safec_nullable info, struct 
 	return kill_pid_info_type(sig, info, pid, PIDTYPE_TGID);
 }
 
-static int kill_proc_info(int sig, struct kernel_siginfo *__safec_nullable info, pid_t pid)
+__unsafe static inline int sig_kill_proc_info(int sig, struct kernel_siginfo *__safec_nullable info, pid_t pid)
 {
 	int error;
 	struct pid *vpid;
@@ -1725,8 +1927,13 @@ static int kill_proc_info(int sig, struct kernel_siginfo *__safec_nullable info,
 	return error;
 }
 
-static inline bool kill_as_cred_perm(const struct cred *cred,
-				     struct task_struct *target)
+static int kill_proc_info(int sig, struct kernel_siginfo *__safec_nullable info, pid_t pid)
+{
+	return sig_kill_proc_info(sig, info, pid);
+}
+
+__unsafe static inline bool kill_as_cred_perm(const struct cred *cred,
+					      struct task_struct *target)
 {
 	const struct cred *pcred = __task_cred(target);
 
@@ -1818,6 +2025,29 @@ EXPORT_SYMBOL_GPL(kill_pid_usb_asyncio);
  * is probably wrong.  Should make it like BSD or SYSV.
  */
 
+__unsafe static inline int sig_kill_vpgrp_info(int sig, struct kernel_siginfo *__safec_nullable info, pid_t pid)
+{
+	struct pid *pgrp = pid ? find_vpid(-pid) : task_pgrp(current);
+
+	return pgrp ? __kill_pgrp_info(sig, info, pgrp) : -ESRCH;
+}
+
+__unsafe static inline int sig_kill_other_processes(int sig, struct kernel_siginfo *__safec_nullable info)
+{
+	int retval = 0, count = 0;
+	struct task_struct *p;
+
+	for_each_process(p) {
+		if (task_pid_vnr(p) > 1 && !same_thread_group(p, current)) {
+			int err = group_send_sig_info(sig, info, p, PIDTYPE_MAX);
+			++count;
+			if (err != -EPERM)
+				retval = err;
+		}
+	}
+	return count ? retval : -ESRCH;
+}
+
 static int kill_something_info(int sig, struct kernel_siginfo *__safec_nullable info, pid_t pid)
 {
 	int ret;
@@ -1831,24 +2061,9 @@ static int kill_something_info(int sig, struct kernel_siginfo *__safec_nullable 
 
 	read_lock(&tasklist_lock);
 	if (pid != -1) {
-		struct pid *pgrp = pid ? find_vpid(-pid) : task_pgrp(current);
-
-		ret = pgrp ? __kill_pgrp_info(sig, info, pgrp) : -ESRCH;
+		ret = sig_kill_vpgrp_info(sig, info, pid);
 	} else {
-		int retval = 0, count = 0;
-		struct task_struct * p;
-
-		for_each_process(p) {
-			if (task_pid_vnr(p) > 1 &&
-					!same_thread_group(p, current)) {
-				int err = group_send_sig_info(sig, info, p,
-							      PIDTYPE_MAX);
-				++count;
-				if (err != -EPERM)
-					retval = err;
-			}
-		}
-		ret = count ? retval : -ESRCH;
+		ret = sig_kill_other_processes(sig, info);
 	}
 	read_unlock(&tasklist_lock);
 
@@ -1872,10 +2087,15 @@ int send_sig_info(int sig, struct kernel_siginfo *__safec_nullable info, struct 
 }
 EXPORT_SYMBOL(send_sig_info);
 
+__unsafe static inline int sig_send_special(int sig, struct task_struct *p, int priv)
+{
+	return send_sig_info(sig, sig_special_info(priv), p);
+}
+
 int
 send_sig(int sig, struct task_struct *p, int priv)
 {
-	return send_sig_info(sig, sig_special_info(priv), p);
+	return sig_send_special(sig, p, priv);
 }
 EXPORT_SYMBOL(send_sig);
 
@@ -1903,7 +2123,7 @@ void force_fatal_sig(int sig)
 	info.si_code = SI_KERNEL;
 	info.si_pid = 0;
 	info.si_uid = 0;
-	force_sig_info_to_task(&info, current, HANDLER_SIG_DFL);
+	sig_force_info_current(&info, HANDLER_SIG_DFL);
 }
 
 void force_exit_sig(int sig)
@@ -1916,7 +2136,7 @@ void force_exit_sig(int sig)
 	info.si_code = SI_KERNEL;
 	info.si_pid = 0;
 	info.si_uid = 0;
-	force_sig_info_to_task(&info, current, HANDLER_EXIT);
+	sig_force_info_current(&info, HANDLER_EXIT);
 }
 
 /*
@@ -1948,9 +2168,15 @@ int force_sig_fault_to_task(int sig, int code, void __user *__safec_nullable add
 	return force_sig_info_to_task(&info, t, HANDLER_CURRENT);
 }
 
-int force_sig_fault(int sig, int code, void __user *__safec_nullable addr)
+__unsafe static inline int sig_force_fault_current(int sig, int code,
+						   void __user *__safec_nullable addr)
 {
 	return force_sig_fault_to_task(sig, code, addr, current);
+}
+
+int force_sig_fault(int sig, int code, void __user *__safec_nullable addr)
+{
+	return sig_force_fault_current(sig, code, addr);
 }
 
 int send_sig_fault(int sig, int code, void __user *addr, struct task_struct *t)
@@ -2033,6 +2259,14 @@ int force_sig_pkuerr(void __user *addr, u32 pkey)
 }
 #endif
 
+__unsafe static inline int sig_send_perf_current(struct kernel_siginfo *info)
+{
+	info->si_perf_flags = sigismember(&current->blocked, info->si_signo) ?
+				      TRAP_PERF_FLAG_ASYNC :
+				      0;
+	return send_sig_info(info->si_signo, info, current);
+}
+
 int send_sig_perf(void __user *addr, u32 type, u64 sig_data)
 {
 	struct kernel_siginfo info;
@@ -2045,12 +2279,17 @@ int send_sig_perf(void __user *addr, u32 type, u64 sig_data)
 		info.si_addr      = addr;
 		info.si_perf_data = sig_data;
 		info.si_perf_type = type;
-		info.si_perf_flags = sigismember(&current->blocked, info.si_signo) ?
-					     TRAP_PERF_FLAG_ASYNC :
-					     0;
 	}
 
-	return send_sig_info(info.si_signo, &info, current);
+	return sig_send_perf_current(&info);
+}
+
+__unsafe static inline int sig_force_seccomp_current(struct kernel_siginfo *info,
+						     enum sig_handler handler)
+{
+	info->si_call_addr = __unsafe_forge_single(void __user *, KSTK_EIP(current));
+	info->si_arch = syscall_get_arch(current);
+	return force_sig_info_to_task(info, current, handler);
 }
 
 /**
@@ -2069,12 +2308,10 @@ int force_sig_seccomp(int syscall, int reason, bool force_coredump)
 	info.si_signo = SIGSYS;
 	info.si_code = SYS_SECCOMP;
 	__unsafe {
-		info.si_call_addr = __unsafe_forge_single(void __user *, KSTK_EIP(current));
 		info.si_errno = reason;
-		info.si_arch = syscall_get_arch(current);
 		info.si_syscall = syscall;
 	}
-	return force_sig_info_to_task(&info, current,
+	return sig_force_seccomp_current(&info,
 		force_coredump ? HANDLER_EXIT : HANDLER_CURRENT);
 }
 
@@ -2141,27 +2378,41 @@ static int kill_pgrp_info(int sig, struct kernel_siginfo *__safec_nullable info,
 	return ret;
 }
 
-int kill_pgrp(struct pid *pid, int sig, int priv)
+__unsafe static inline int sig_kill_pgrp_special(int sig, int priv, struct pid *pid)
 {
 	return kill_pgrp_info(sig, sig_special_info(priv), pid);
+}
+
+__unsafe static inline int sig_kill_pid_special(struct pid *pid, int sig, int priv)
+{
+	return kill_pid_info(sig, sig_special_info(priv), pid);
+}
+
+__unsafe static inline int sig_kill_cad_pid(int sig, int priv)
+{
+	int ret;
+
+	rcu_read_lock();
+	ret = kill_pid(rcu_dereference(cad_pid), sig, priv);
+	rcu_read_unlock();
+	return ret;
+}
+
+int kill_pgrp(struct pid *pid, int sig, int priv)
+{
+	return sig_kill_pgrp_special(sig, priv, pid);
 }
 EXPORT_SYMBOL(kill_pgrp);
 
 int kill_pid(struct pid *pid, int sig, int priv)
 {
-	return kill_pid_info(sig, sig_special_info(priv), pid);
+	return sig_kill_pid_special(pid, sig, priv);
 }
 EXPORT_SYMBOL(kill_pid);
 
 int kill_cad_pid(int sig, int priv)
 {
-	int ret;
-
-	rcu_read_lock();
-	__unsafe { ret = kill_pid(rcu_dereference(cad_pid), sig, priv); }
-	rcu_read_unlock();
-
-	return ret;
+	return sig_kill_cad_pid(sig, priv);
 }
 EXPORT_SYMBOL(kill_cad_pid);
 
@@ -2439,21 +2690,47 @@ static inline void posixtimer_sig_ignore(struct task_struct *tsk, struct sigqueu
 static inline void posixtimer_sig_unignore(struct task_struct *tsk, int sig) { }
 #endif /* !CONFIG_POSIX_TIMERS */
 
+__unsafe static inline void sig_wake_up_pidfd(struct pid *pid)
+{
+	__wake_up(&pid->wait_pidfd, TASK_NORMAL, 0,
+		  __unsafe_forge_single(void *, (unsigned long)poll_to_key(EPOLLIN | EPOLLRDNORM)));
+}
+
 void do_notify_pidfd(struct task_struct *task)
 {
 	struct pid *pid = task_pid(task);
 
 	WARN_ON(task->exit_state == 0);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		__wake_up(&pid->wait_pidfd, TASK_NORMAL, 0,
-			  __unsafe_forge_single(void *, (unsigned long)poll_to_key(EPOLLIN | EPOLLRDNORM)));
+	sig_wake_up_pidfd(pid);
+}
+
+__unsafe static inline bool sig_notify_parent_send(struct task_struct *tsk,
+						  struct kernel_siginfo *info,
+						  int sig)
+{
+	unsigned long flags;
+	struct sighand_struct *psig = tsk->parent->sighand;
+	bool autoreap = false;
+
+	spin_lock_irqsave(&psig->siglock, flags);
+	if (!tsk->ptrace && sig == SIGCHLD &&
+	    (sig_is_ign(psig->action[SIGCHLD-1].sa.sa_handler) ||
+	     (psig->action[SIGCHLD-1].sa.sa_flags & SA_NOCLDWAIT))) {
+		autoreap = true;
+		if (sig_is_ign(psig->action[SIGCHLD-1].sa.sa_handler))
+			sig = 0;
 	}
-#else
-	__wake_up(&pid->wait_pidfd, TASK_NORMAL, 0,
-			poll_to_key(EPOLLIN | EPOLLRDNORM));
-#endif
+	if (!tsk->ptrace && tsk->signal->autoreap) {
+		autoreap = true;
+		sig = 0;
+	}
+	if (sig)
+		__send_signal_locked(sig, info, tsk->parent, PIDTYPE_TGID, false);
+	__wake_up_parent(tsk, tsk->parent);
+	spin_unlock_irqrestore(&psig->siglock, flags);
+
+	return autoreap;
 }
 
 /*
@@ -2466,9 +2743,6 @@ void do_notify_pidfd(struct task_struct *task)
 bool do_notify_parent(struct task_struct *tsk, int sig)
 {
 	struct kernel_siginfo info;
-	unsigned long flags;
-	struct sighand_struct *psig;
-	bool autoreap = false;
 	u64 utime, stime;
 
 	if (WARN_ON_ONCE(!valid_signal(sig)))
@@ -2487,8 +2761,10 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 		 * This is only possible if parent == real_parent.
 		 * Check if it has changed security domain.
 		 */
-		if (tsk->parent_exec_id != READ_ONCE(tsk->parent->self_exec_id))
-			sig = SIGCHLD;
+		__unsafe {
+			if (tsk->parent_exec_id != READ_ONCE(tsk->parent->self_exec_id))
+				sig = SIGCHLD;
+		}
 	}
 
 	clear_siginfo(&info);
@@ -2505,15 +2781,13 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 	 * same as rcu_read_lock(), but according to Oleg, this is not
 	 * correct to rely on this
 	 */
-	rcu_read_lock();
-	info.si_pid = task_pid_nr_ns(tsk, task_active_pid_ns(tsk->parent));
-	info.si_uid = from_kuid_munged(task_cred_xxx(tsk->parent, user_ns),
-				       task_uid(tsk));
-	rcu_read_unlock();
+	sig_fill_parent_cred_ids(&info, tsk);
 
 	task_cputime(tsk, &utime, &stime);
-	info.si_utime = nsec_to_clock_t(utime + tsk->signal->utime);
-	info.si_stime = nsec_to_clock_t(stime + tsk->signal->stime);
+	__unsafe {
+		info.si_utime = nsec_to_clock_t(utime + tsk->signal->utime);
+		info.si_stime = nsec_to_clock_t(stime + tsk->signal->stime);
+	}
 
 	info.si_status = tsk->exit_code & 0x7f;
 	if (tsk->exit_code & 0x80)
@@ -2525,44 +2799,7 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 		info.si_status = tsk->exit_code >> 8;
 	}
 
-	psig = tsk->parent->sighand;
-	spin_lock_irqsave(&psig->siglock, flags);
-	if (!tsk->ptrace && sig == SIGCHLD &&
-	    (sig_is_ign(psig->action[SIGCHLD-1].sa.sa_handler) ||
-	     (psig->action[SIGCHLD-1].sa.sa_flags & SA_NOCLDWAIT))) {
-		/*
-		 * We are exiting and our parent doesn't care.  POSIX.1
-		 * defines special semantics for setting SIGCHLD to SIG_IGN
-		 * or setting the SA_NOCLDWAIT flag: we should be reaped
-		 * automatically and not left for our parent's wait4 call.
-		 * Rather than having the parent do it as a magic kind of
-		 * signal handler, we just set this to tell do_exit that we
-		 * can be cleaned up without becoming a zombie.  Note that
-		 * we still call __wake_up_parent in this case, because a
-		 * blocked sys_wait4 might now return -ECHILD.
-		 *
-		 * Whether we send SIGCHLD or not for SA_NOCLDWAIT
-		 * is implementation-defined: we do (if you don't want
-		 * it, just use SIG_IGN instead).
-		 */
-		autoreap = true;
-		if (sig_is_ign(psig->action[SIGCHLD-1].sa.sa_handler))
-			sig = 0;
-	}
-	if (!tsk->ptrace && tsk->signal->autoreap) {
-		autoreap = true;
-		sig = 0;
-	}
-	/*
-	 * Send with __send_signal as si_pid and si_uid are in the
-	 * parent's namespaces.
-	 */
-	if (sig)
-		__send_signal_locked(sig, &info, tsk->parent, PIDTYPE_TGID, false);
-	__wake_up_parent(tsk, tsk->parent);
-	spin_unlock_irqrestore(&psig->siglock, flags);
-
-	return autoreap;
+	return sig_notify_parent_send(tsk, &info, sig);
 }
 
 /**
@@ -2578,8 +2815,8 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
  * CONTEXT:
  * Must be called with tasklist_lock at least read locked.
  */
-static void do_notify_parent_cldstop(struct task_struct *tsk,
-				     bool for_ptracer, int why)
+__unsafe static void do_notify_parent_cldstop(struct task_struct *tsk,
+					      bool for_ptracer, int why)
 {
 	struct kernel_siginfo info;
 	unsigned long flags;
@@ -2648,8 +2885,8 @@ static void do_notify_parent_cldstop(struct task_struct *tsk,
  * with.  If the code did not stop because the tracer is gone,
  * the stop signal remains unchanged unless clear_code.
  */
-static int ptrace_stop(int exit_code, int why, unsigned long message,
-		       kernel_siginfo_t *info)
+__unsafe static int ptrace_stop(int exit_code, int why, unsigned long message,
+				  kernel_siginfo_t *info)
 	__releases(&current->sighand->siglock)
 	__acquires(&current->sighand->siglock)
 {
@@ -2799,7 +3036,7 @@ static int ptrace_stop(int exit_code, int why, unsigned long message,
 	return exit_code;
 }
 
-static int ptrace_do_notify(int signr, int exit_code, int why, unsigned long message)
+__unsafe static int ptrace_do_notify(int signr, int exit_code, int why, unsigned long message)
 {
 	kernel_siginfo_t info;
 
@@ -2813,7 +3050,7 @@ static int ptrace_do_notify(int signr, int exit_code, int why, unsigned long mes
 	return ptrace_stop(exit_code, why, message, &info);
 }
 
-int ptrace_notify(int exit_code, unsigned long message)
+__unsafe static inline int sig_ptrace_notify(int exit_code, unsigned long message)
 {
 	int signr;
 
@@ -2825,6 +3062,11 @@ int ptrace_notify(int exit_code, unsigned long message)
 	signr = ptrace_do_notify(SIGTRAP, exit_code, CLD_TRAPPED, message);
 	spin_unlock_irq(&current->sighand->siglock);
 	return signr;
+}
+
+int ptrace_notify(int exit_code, unsigned long message)
+{
+	return sig_ptrace_notify(exit_code, message);
 }
 
 /**
@@ -2849,7 +3091,7 @@ int ptrace_notify(int exit_code, unsigned long message)
  * %false if group stop is already cancelled or ptrace trap is scheduled.
  * %true if participated in group stop.
  */
-static bool do_signal_stop(int signr)
+__unsafe static bool do_signal_stop(int signr)
 	__releases(&current->sighand->siglock)
 {
 	struct signal_struct *sig = current->signal;
@@ -2967,7 +3209,7 @@ static bool do_signal_stop(int signr)
  * Must be called with @current->sighand->siglock held, which may be
  * released and re-acquired before returning with intervening sleep.
  */
-static void do_jobctl_trap(void)
+__unsafe static void do_jobctl_trap(void)
 {
 	struct signal_struct *signal = current->signal;
 	int signr = current->jobctl & JOBCTL_STOP_SIGMASK;
@@ -2995,7 +3237,7 @@ static void do_jobctl_trap(void)
  * Must be called with @current->sighand->siglock held,
  * which is always released before returning.
  */
-static void do_freezer_trap(void)
+__unsafe static void do_freezer_trap(void)
 	__releases(&current->sighand->siglock)
 {
 	/*
@@ -3030,7 +3272,7 @@ static void do_freezer_trap(void)
 		task_work_run();
 }
 
-static int ptrace_signal(int signr, kernel_siginfo_t *info, enum pid_type type)
+__unsafe static int ptrace_signal(int signr, kernel_siginfo_t *info, enum pid_type type)
 {
 	/*
 	 * We do not check sig_kernel_stop(signr) but set this marker
@@ -3100,7 +3342,7 @@ static void hide_si_addr_tag_bits(struct ksignal *ksig)
 	}
 }
 
-bool get_signal(struct ksignal *ksig)
+__unsafe static inline bool sig_get_signal(struct ksignal *ksig)
 {
 	struct sighand_struct *sighand = current->sighand;
 	struct signal_struct *signal = current->signal;
@@ -3349,6 +3591,11 @@ out:
 	return signr > 0;
 }
 
+bool get_signal(struct ksignal *ksig)
+{
+	return sig_get_signal(ksig);
+}
+
 /**
  * signal_delivered - called after signal delivery to update blocked signals
  * @ksig:		kernel signal struct
@@ -3359,22 +3606,27 @@ out:
  * is always blocked), and the signal itself is blocked unless %SA_NODEFER
  * is set in @ksig->ka.sa.sa_flags.  Tracing is notified.
  */
-static void signal_delivered(struct ksignal *ksig, int stepping)
+__unsafe static inline void sig_delivered_update_blocked(const struct k_sigaction *ka, int sig)
 {
 	sigset_t blocked;
 
+	sigorsets(&blocked, &current->blocked, &ka->sa.sa_mask);
+	if (!(ka->sa.sa_flags & SA_NODEFER))
+		sigaddset(&blocked, sig);
+	set_current_blocked(&blocked);
+	if (current->sas_ss_flags & SS_AUTODISARM)
+		sas_ss_reset(current);
+}
+
+static void signal_delivered(struct ksignal *ksig, int stepping)
+{
 	/* A signal was successfully delivered, and the
 	   saved sigmask was stored on the signal frame,
 	   and will be restored by sigreturn.  So we can
 	   simply clear the restore sigmask flag.  */
 	clear_restore_sigmask();
 
-	sigorsets(&blocked, &current->blocked, &ksig->ka.sa.sa_mask);
-	if (!(ksig->ka.sa.sa_flags & SA_NODEFER))
-		sigaddset(&blocked, ksig->sig);
-	set_current_blocked(&blocked);
-	if (current->sas_ss_flags & SS_AUTODISARM)
-		sas_ss_reset(current);
+	sig_delivered_update_blocked(&ksig->ka, ksig->sig);
 	if (stepping)
 		ptrace_notify(SIGTRAP, 0);
 }
@@ -3396,12 +3648,17 @@ static void retarget_shared_pending(struct task_struct *tsk, sigset_t *which)
 {
 	sigset_t retarget;
 	struct task_struct *t;
+	unsigned int flags;
 
 	/* Nobody dequeues them in a dying group, see get_signal(). */
-	if (tsk->signal->flags & SIGNAL_GROUP_EXIT)
+	__unsafe {
+		flags = tsk->signal->flags;
+		if (!(flags & SIGNAL_GROUP_EXIT))
+			sigandsets(&retarget, &tsk->signal->shared_pending.signal, which);
+	}
+	if (flags & SIGNAL_GROUP_EXIT)
 		return;
 
-	sigandsets(&retarget, &tsk->signal->shared_pending.signal, which);
 	if (sigisemptyset(&retarget))
 		return;
 
@@ -3422,6 +3679,38 @@ static void retarget_shared_pending(struct task_struct *tsk, sigset_t *which)
 	}
 }
 
+static inline int sig_exit_signals_locked(struct task_struct *tsk,
+					  struct list_head *sigq_list)
+{
+	int group_stop = 0;
+
+	__unsafe { spin_lock_irq(&tsk->sighand->siglock); }
+	tsk->flags |= PF_EXITING;
+
+	sigqueue_dequeue_pending(&tsk->pending, sigq_list);
+
+	if (task_sigpending(tsk) && !thread_group_empty(tsk)) {
+		bool group_exit;
+
+		__unsafe {
+			group_exit = !!(tsk->signal->flags & SIGNAL_GROUP_EXIT);
+		}
+		if (!group_exit) {
+			sigset_t unblocked = tsk->blocked;
+
+			signotset(&unblocked);
+			retarget_shared_pending(tsk, &unblocked);
+
+			if (unlikely(tsk->jobctl & JOBCTL_STOP_PENDING) &&
+			    task_participate_group_stop(tsk))
+				group_stop = CLD_STOPPED;
+		}
+	}
+	__unsafe { spin_unlock_irq(&tsk->sighand->siglock); }
+
+	return group_stop;
+}
+
 void exit_signals(struct task_struct *tsk)
 {
 	LIST_HEAD(sigq_list);
@@ -3433,23 +3722,7 @@ void exit_signals(struct task_struct *tsk)
 	 */
 	cgroup_threadgroup_change_begin(tsk);
 
-	scoped_guard(spinlock_irq, &tsk->sighand->siglock) {
-		tsk->flags |= PF_EXITING;
-
-		sigqueue_dequeue_pending(&tsk->pending, &sigq_list);
-
-		if (task_sigpending(tsk) && !thread_group_empty(tsk) &&
-		    !(tsk->signal->flags & SIGNAL_GROUP_EXIT)) {
-			sigset_t unblocked = tsk->blocked;
-
-			signotset(&unblocked);
-			retarget_shared_pending(tsk, &unblocked);
-
-			if (unlikely(tsk->jobctl & JOBCTL_STOP_PENDING) &&
-			    task_participate_group_stop(tsk))
-				group_stop = CLD_STOPPED;
-		}
-	}
+	group_stop = sig_exit_signals_locked(tsk, &sigq_list);
 
 	cgroup_threadgroup_change_end(tsk);
 
@@ -3473,10 +3746,15 @@ void exit_signals(struct task_struct *tsk)
 /**
  *  sys_restart_syscall - restart a system call
  */
-SYSCALL_DEFINE0(restart_syscall)
+__unsafe static inline long sig_restart_syscall(void)
 {
 	struct restart_block *restart = &current->restart_block;
 	return restart->fn(restart);
+}
+
+SYSCALL_DEFINE0(restart_syscall)
+{
+	return sig_restart_syscall();
 }
 
 long do_no_restart_syscall(struct restart_block *param)
@@ -3486,23 +3764,23 @@ long do_no_restart_syscall(struct restart_block *param)
 
 static void __set_task_blocked(struct task_struct *tsk, const sigset_t *newset)
 {
-	sigset_t floor, floored;
+	sigset_t floor, effective = *newset;
 
 	/* A user worker never unblocks anything but SIGKILL and SIGSTOP. */
 	if (unlikely(tsk->flags & PF_USER_WORKER)) {
 		siginitsetinv(&floor, SIG_KERNEL_ONLY_MASK);
-		sigorsets(&floored, newset, &floor);
-		WARN_ON_ONCE(!sigequalsets(&floored, newset));
-		newset = &floored;
+		sigorsets(&effective, &effective, &floor);
+		WARN_ON_ONCE(!sigequalsets(&effective, newset));
 	}
 
 	if (task_sigpending(tsk) && !thread_group_empty(tsk)) {
 		sigset_t newblocked;
+		sigset_t cur_blocked = sig_current_blocked();
 		/* A set of now blocked but previously unblocked signals. */
-		sigandnsets(&newblocked, newset, &current->blocked);
+		sigandnsets(&newblocked, &effective, &cur_blocked);
 		retarget_shared_pending(tsk, &newblocked);
 	}
-	tsk->blocked = *newset;
+	tsk->blocked = effective;
 	recalc_sigpending();
 }
 
@@ -3519,7 +3797,7 @@ void set_current_blocked(sigset_t *newset)
 	__set_current_blocked(newset);
 }
 
-void __set_current_blocked(const sigset_t *newset)
+__unsafe static inline void sig_set_current_blocked(const sigset_t *newset)
 {
 	struct task_struct *tsk = current;
 
@@ -3535,6 +3813,11 @@ void __set_current_blocked(const sigset_t *newset)
 	spin_unlock_irq(&tsk->sighand->siglock);
 }
 
+void __set_current_blocked(const sigset_t *newset)
+{
+	sig_set_current_blocked(newset);
+}
+
 /*
  * This is also useful for kernel threads that want to temporarily
  * (or permanently) block certain signals.
@@ -3545,19 +3828,19 @@ void __set_current_blocked(const sigset_t *newset)
  */
 int sigprocmask(int how, sigset_t *set, sigset_t *oldset)
 {
-	struct task_struct *tsk = current;
+	sigset_t old = sig_current_blocked();
 	sigset_t newset;
 
 	/* Lockless, only current can change ->blocked, never from irq */
 	if (oldset)
-		*oldset = tsk->blocked;
+		*oldset = old;
 
 	switch (how) {
 	case SIG_BLOCK:
-		sigorsets(&newset, &tsk->blocked, set);
+		sigorsets(&newset, &old, set);
 		break;
 	case SIG_UNBLOCK:
-		sigandnsets(&newset, &tsk->blocked, set);
+		sigandnsets(&newset, &old, set);
 		break;
 	case SIG_SETMASK:
 		newset = *set;
@@ -3592,7 +3875,7 @@ int set_user_sigmask(const sigset_t __user *umask, size_t sigsetsize)
 		return -EFAULT;
 
 	set_restore_sigmask();
-	current->saved_sigmask = current->blocked;
+	sig_save_current_blocked();
 	set_current_blocked(&kmask);
 
 	return 0;
@@ -3612,7 +3895,7 @@ int set_compat_user_sigmask(const compat_sigset_t __user *umask,
 		return -EFAULT;
 
 	set_restore_sigmask();
-	current->saved_sigmask = current->blocked;
+	sig_save_current_blocked();
 	set_current_blocked(&kmask);
 
 	return 0;
@@ -3636,7 +3919,7 @@ SYSCALL_DEFINE4(rt_sigprocmask, int, how, sigset_t __user *, nset,
 	if (sigsetsize != sizeof(sigset_t))
 		return -EINVAL;
 
-	old_set = current->blocked;
+	old_set = sig_current_blocked();
 
 	if (nset) {
 		if (copy_from_user(&new_set, nset, sizeof(sigset_t)))
@@ -3660,7 +3943,7 @@ SYSCALL_DEFINE4(rt_sigprocmask, int, how, sigset_t __user *, nset,
 COMPAT_SYSCALL_DEFINE4(rt_sigprocmask, int, how, compat_sigset_t __user *, nset,
 		compat_sigset_t __user *, oset, compat_size_t, sigsetsize)
 {
-	sigset_t old_set = current->blocked;
+	sigset_t old_set = sig_current_blocked();
 
 	/* XXX: Don't preclude handling different sized sigset_t's.  */
 	if (sigsetsize != sizeof(sigset_t))
@@ -3681,7 +3964,7 @@ COMPAT_SYSCALL_DEFINE4(rt_sigprocmask, int, how, compat_sigset_t __user *, nset,
 }
 #endif
 
-static void do_sigpending(sigset_t *set)
+__unsafe static void do_sigpending(sigset_t *set)
 {
 	spin_lock_irq(&current->sighand->siglock);
 	sigorsets(set, &current->pending.signal,
@@ -3803,16 +4086,10 @@ enum siginfo_layout siginfo_layout(unsigned sig, int si_code)
 	return layout;
 }
 
-static inline char __user *si_expansion(const siginfo_t __user *info)
+__unsafe static inline char __user *si_expansion(const siginfo_t __user *info)
 {
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(char __user *,
-					     (unsigned long)info + sizeof(struct kernel_siginfo));
-	}
-#else
-	return ((char __user *)info) + sizeof(struct kernel_siginfo);
-#endif
+	return __unsafe_forge_single(char __user *,
+				     (unsigned long)info + sizeof(struct kernel_siginfo));
 }
 
 int copy_siginfo_to_user(siginfo_t __user *to, const kernel_siginfo_t *from)
@@ -4060,11 +4337,16 @@ int copy_siginfo_from_user32(struct kernel_siginfo *to,
  *  @info: if non-null, the signal's siginfo is returned here
  *  @ts: upper bound on process time suspension
  */
-static int do_sigtimedwait(const sigset_t *which, kernel_siginfo_t *info,
-		    const struct timespec64 *ts)
+__unsafe static inline void sig_set_current_interruptible_freezable(void)
 {
-	ktime_t *to = NULL, timeout = KTIME_MAX;
-	struct task_struct *tsk = current;
+	__set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+}
+
+static int __do_sigtimedwait(struct task_struct *tsk, const sigset_t *which,
+			     kernel_siginfo_t *info,
+			     const struct timespec64 *__safec_nullable ts)
+{
+	ktime_t *__safec_nullable to = NULL, timeout = KTIME_MAX;
 	sigset_t mask = *which;
 	enum pid_type type;
 	int sig, ret = 0;
@@ -4082,7 +4364,7 @@ static int do_sigtimedwait(const sigset_t *which, kernel_siginfo_t *info,
 	sigdelsetmask(&mask, sigmask(SIGKILL) | sigmask(SIGSTOP));
 	signotset(&mask);
 
-	spin_lock_irq(&tsk->sighand->siglock);
+	__unsafe { spin_lock_irq(&tsk->sighand->siglock); }
 	sig = dequeue_signal(&mask, info, &type);
 	if (!sig && timeout) {
 		/*
@@ -4094,21 +4376,29 @@ static int do_sigtimedwait(const sigset_t *which, kernel_siginfo_t *info,
 		tsk->real_blocked = tsk->blocked;
 		sigandsets(&tsk->blocked, &tsk->blocked, &mask);
 		recalc_sigpending();
-		spin_unlock_irq(&tsk->sighand->siglock);
+		__unsafe { spin_unlock_irq(&tsk->sighand->siglock); }
 
-		__set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+		sig_set_current_interruptible_freezable();
 		ret = schedule_hrtimeout_range(to, tsk->timer_slack_ns,
 					       HRTIMER_MODE_REL);
-		spin_lock_irq(&tsk->sighand->siglock);
-		__set_task_blocked(tsk, &tsk->real_blocked);
+		__unsafe { spin_lock_irq(&tsk->sighand->siglock); }
+		sigset_t real_blocked = tsk->real_blocked;
+		__set_task_blocked(tsk, &real_blocked);
 		sigemptyset(&tsk->real_blocked);
 		sig = dequeue_signal(&mask, info, &type);
 	}
-	spin_unlock_irq(&tsk->sighand->siglock);
+	__unsafe { spin_unlock_irq(&tsk->sighand->siglock); }
 
 	if (sig)
 		return sig;
 	return ret ? -EINTR : -EAGAIN;
+}
+
+__unsafe static inline int do_sigtimedwait(const sigset_t *which,
+					   kernel_siginfo_t *info,
+					   const struct timespec64 *__safec_nullable ts)
+{
+	return __do_sigtimedwait(current, which, info, ts);
 }
 
 /**
@@ -4139,9 +4429,10 @@ SYSCALL_DEFINE4(rt_sigtimedwait, const sigset_t __user *, uthese,
 	if (uts) {
 		if (get_timespec64(&ts, uts))
 			return -EFAULT;
+		ret = do_sigtimedwait(&these, &info, &ts);
+	} else {
+		ret = do_sigtimedwait(&these, &info, NULL);
 	}
-
-	ret = do_sigtimedwait(&these, &info, uts ? &ts : NULL);
 
 	if (ret > 0 && uinfo) {
 		if (copy_siginfo_to_user(uinfo, &info))
@@ -4255,8 +4546,8 @@ static void prepare_kill_siginfo(int sig, struct kernel_siginfo *info,
 	info->si_signo = sig;
 	info->si_errno = 0;
 	info->si_code = (type == PIDTYPE_PID) ? SI_TKILL : SI_USER;
-	info->si_pid = task_tgid_vnr(current);
-	info->si_uid = from_kuid_munged(current_user_ns(), current_uid());
+	info->si_pid = sig_current_tgid_vnr();
+	info->si_uid = sig_current_uid();
 }
 
 /*
@@ -4283,7 +4574,7 @@ SYSCALL_DEFINE2(kill, pid_t, pid, int, sig)
  * or that the signaler's pid namespace is an ancestor of the signalee's pid
  * namespace.
  */
-static bool access_pidfd_pidns(struct pid *pid)
+__unsafe static bool access_pidfd_pidns(struct pid *pid)
 {
 	struct pid_namespace *active = task_active_pid_ns(current);
 	struct pid_namespace *__safec_nullable p = ns_of_pid(pid);
@@ -4299,6 +4590,15 @@ static bool access_pidfd_pidns(struct pid *pid)
 	return true;
 }
 
+#ifdef CONFIG_COMPAT
+__unsafe static inline int sig_copy_siginfo_from_user32(kernel_siginfo_t *kinfo,
+							siginfo_t __user *info)
+{
+	return copy_siginfo_from_user32(
+		kinfo, (struct compat_siginfo __user *)info);
+}
+#endif
+
 static int copy_siginfo_from_user_any(kernel_siginfo_t *kinfo,
 		siginfo_t __user *info)
 {
@@ -4309,8 +4609,7 @@ static int copy_siginfo_from_user_any(kernel_siginfo_t *kinfo,
 	 * considered a generic solution.
 	 */
 	if (in_compat_syscall())
-		return copy_siginfo_from_user32(
-			kinfo, (struct compat_siginfo __user *)info);
+		return sig_copy_siginfo_from_user32(kinfo, info);
 #endif
 	return copy_siginfo_from_user(kinfo, info);
 }
@@ -4358,7 +4657,7 @@ static int do_pidfd_send_signal(struct pid *pid, int sig, enum pid_type type,
 			return -EINVAL;
 
 		/* Only allow sending arbitrary signals to yourself. */
-		if ((task_pid(current) != pid || type > PIDTYPE_TGID) &&
+		if ((!sig_is_current_task_pid(pid) || type > PIDTYPE_TGID) &&
 		    si_code_reserved_to_kernel(kinfo.si_code))
 			return -EPERM;
 	} else {
@@ -4369,6 +4668,49 @@ static int do_pidfd_send_signal(struct pid *pid, int sig, enum pid_type type,
 		return kill_pgrp_info(sig, &kinfo, pid);
 
 	return kill_pid_info_type(sig, &kinfo, pid, type);
+}
+
+__unsafe static inline int sig_pidfd_send_self(enum pid_type type, int sig,
+					       siginfo_t __user *__safec_nullable info,
+					       unsigned int flags)
+{
+	struct pid *pid = get_task_pid(current, type);
+	int ret;
+
+	if (!pid)
+		return -ESRCH;
+
+	ret = do_pidfd_send_signal(pid, sig, type, info, flags);
+	put_pid(pid);
+	return ret;
+}
+
+__unsafe static inline int sig_pidfd_send_fd(int pidfd, int sig,
+					     siginfo_t __user *__safec_nullable info,
+					     unsigned int flags)
+{
+	struct pid *pid;
+	enum pid_type type;
+
+	CLASS(fd, f)(pidfd);
+	if (fd_empty(f))
+		return -EBADF;
+
+	/* Is this a pidfd? */
+	pid = pidfd_to_pid(fd_file(f));
+	if (IS_ERR(pid))
+		return PTR_ERR(pid);
+
+	if (!access_pidfd_pidns(pid))
+		return -EINVAL;
+
+	/* Infer scope from the type of pidfd. */
+	if (fd_file(f)->f_flags & PIDFD_THREAD)
+		type = PIDTYPE_PID;
+	else
+		type = PIDTYPE_TGID;
+
+	return do_pidfd_send_signal(pid, sig, type, info, flags);
 }
 
 /**
@@ -4388,10 +4730,6 @@ static int do_pidfd_send_signal(struct pid *pid, int sig, enum pid_type type,
 SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
 		siginfo_t __user *, info, unsigned int, flags)
 {
-	struct pid *pid;
-	enum pid_type type;
-	int ret;
-
 	/* Enforce flags be set to 0 until we add an extension. */
 	if (flags & ~PIDFD_SEND_SIGNAL_FLAGS)
 		return -EINVAL;
@@ -4402,46 +4740,15 @@ SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
 
 	switch (pidfd) {
 	case PIDFD_SELF_THREAD:
-		pid = get_task_pid(current, PIDTYPE_PID);
-		type = PIDTYPE_PID;
-		break;
+		return sig_pidfd_send_self(PIDTYPE_PID, sig, info, flags);
 	case PIDFD_SELF_THREAD_GROUP:
-		pid = get_task_pid(current, PIDTYPE_TGID);
-		type = PIDTYPE_TGID;
-		break;
-	default: {
-		CLASS(fd, f)(pidfd);
-		if (fd_empty(f))
-			return -EBADF;
-
-		/* Is this a pidfd? */
-		pid = pidfd_to_pid(fd_file(f));
-		if (IS_ERR(pid))
-			return PTR_ERR(pid);
-
-		if (!access_pidfd_pidns(pid))
-			return -EINVAL;
-
-		/* Infer scope from the type of pidfd. */
-		if (fd_file(f)->f_flags & PIDFD_THREAD)
-			type = PIDTYPE_PID;
-		else
-			type = PIDTYPE_TGID;
-
-		return do_pidfd_send_signal(pid, sig, type, info, flags);
+		return sig_pidfd_send_self(PIDTYPE_TGID, sig, info, flags);
+	default:
+		return sig_pidfd_send_fd(pidfd, sig, info, flags);
 	}
-	}
-
-	if (!pid)
-		return -ESRCH;
-
-	ret = do_pidfd_send_signal(pid, sig, type, info, flags);
-	put_pid(pid);
-
-	return ret;
 }
 
-static int
+__unsafe static int
 do_send_specific(pid_t tgid, pid_t pid, int sig, struct kernel_siginfo *info)
 {
 	struct task_struct *p;
@@ -4518,7 +4825,7 @@ SYSCALL_DEFINE2(tkill, pid_t, pid, int, sig)
 static int do_rt_sigqueueinfo(pid_t pid, int sig, kernel_siginfo_t *info)
 {
 	if (si_code_reserved_to_kernel(info->si_code) &&
-	    task_pid_vnr(current) != pid)
+	    sig_current_pid_vnr() != pid)
 		return -EPERM;
 
 	/* POSIX.1b doesn't mention process groups.  */
@@ -4562,7 +4869,7 @@ static int do_rt_tgsigqueueinfo(pid_t tgid, pid_t pid, int sig, kernel_siginfo_t
 		return -EINVAL;
 
 	if (si_code_reserved_to_kernel(info->si_code) &&
-	    task_pid_vnr(current) != pid)
+	    sig_current_pid_vnr() != pid)
 		return -EPERM;
 
 	return do_send_specific(tgid, pid, sig, info);
@@ -4593,10 +4900,7 @@ COMPAT_SYSCALL_DEFINE4(rt_tgsigqueueinfo,
 }
 #endif
 
-/*
- * For kthreads only, must not be used if cloned with CLONE_SIGHAND
- */
-void kernel_sigaction(int sig, __sighandler_t __safec_nullable action)
+__unsafe static inline void sig_set_kernel_sigaction(int sig, __sighandler_t __safec_nullable action)
 {
 	spin_lock_irq(&current->sighand->siglock);
 	current->sighand->action[sig - 1].sa.sa_handler = action;
@@ -4612,6 +4916,14 @@ void kernel_sigaction(int sig, __sighandler_t __safec_nullable action)
 	}
 	spin_unlock_irq(&current->sighand->siglock);
 }
+
+/*
+ * For kthreads only, must not be used if cloned with CLONE_SIGHAND
+ */
+void kernel_sigaction(int sig, __sighandler_t __safec_nullable action)
+{
+	sig_set_kernel_sigaction(sig, action);
+}
 EXPORT_SYMBOL(kernel_sigaction);
 
 void
@@ -4623,7 +4935,9 @@ sigaction_compat_abi(struct k_sigaction *act,
 {
 }
 
-int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
+__unsafe static inline int sig_do_sigaction(int sig,
+					    struct k_sigaction *__safec_nullable act,
+					    struct k_sigaction *__safec_nullable oact)
 {
 	struct task_struct *p = current, *t;
 	struct k_sigaction *k;
@@ -4692,14 +5006,19 @@ int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
 	return 0;
 }
 
+int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
+{
+	return sig_do_sigaction(sig, act, oact);
+}
+
 #ifdef CONFIG_DYNAMIC_SIGFRAME
-static inline void sigaltstack_lock(void)
+__unsafe static inline void sigaltstack_lock(void)
 	__acquires(&current->sighand->siglock)
 {
 	spin_lock_irq(&current->sighand->siglock);
 }
 
-static inline void sigaltstack_unlock(void)
+__unsafe static inline void sigaltstack_unlock(void)
 	__releases(&current->sighand->siglock)
 {
 	spin_unlock_irq(&current->sighand->siglock);
@@ -4709,18 +5028,16 @@ static inline void sigaltstack_lock(void) { }
 static inline void sigaltstack_unlock(void) { }
 #endif
 
-static int
-do_sigaltstack (const stack_t *ss, stack_t *oss, unsigned long sp,
-		size_t min_ss_size)
+__unsafe static int
+do_sigaltstack (const stack_t *__safec_nullable ss, stack_t *__safec_nullable oss,
+		unsigned long sp, size_t min_ss_size)
 {
 	struct task_struct *t = current;
 	int ret = 0;
 
 	if (oss) {
 		memset(oss, 0, sizeof(stack_t));
-		__unsafe {
-			oss->ss_sp = __unsafe_forge_single(void __user *, t->sas_ss_sp);
-		}
+		oss->ss_sp = __unsafe_forge_single(void __user *, t->sas_ss_sp);
 		oss->ss_size = t->sas_ss_size;
 		oss->ss_flags = sas_ss_flags(sp) |
 			(current->sas_ss_flags & SS_FLAG_BITS);
@@ -4772,12 +5089,20 @@ do_sigaltstack (const stack_t *ss, stack_t *oss, unsigned long sp,
 SYSCALL_DEFINE2(sigaltstack,const stack_t __user *,uss, stack_t __user *,uoss)
 {
 	stack_t new, old;
+	unsigned long sp;
 	int err;
+
 	if (uss && sig_copy_stack_from_user(&new, uss))
 		return -EFAULT;
-	err = do_sigaltstack(uss ? &new : NULL, uoss ? &old : NULL,
-			      current_user_stack_pointer(),
-			      MINSIGSTKSZ);
+	sp = sig_current_user_sp();
+	if (uss && uoss)
+		err = do_sigaltstack(&new, &old, sp, MINSIGSTKSZ);
+	else if (uss)
+		err = do_sigaltstack(&new, NULL, sp, MINSIGSTKSZ);
+	else if (uoss)
+		err = do_sigaltstack(NULL, &old, sp, MINSIGSTKSZ);
+	else
+		err = do_sigaltstack(NULL, NULL, sp, MINSIGSTKSZ);
 	if (!err && uoss && sig_copy_stack_to_user(uoss, &old))
 		err = -EFAULT;
 	return err;
@@ -4788,22 +5113,25 @@ int restore_altstack(const stack_t __user *uss)
 	stack_t new;
 	if (sig_copy_stack_from_user(&new, uss))
 		return -EFAULT;
-	(void)do_sigaltstack(&new, NULL, current_user_stack_pointer(),
+	(void)do_sigaltstack(&new, NULL, sig_current_user_sp(),
 			     MINSIGSTKSZ);
 	/* squash all but EFAULT for now */
 	return 0;
 }
 
-int __save_altstack(stack_t __user *uss, unsigned long sp)
+__unsafe static inline int sig_save_altstack(stack_t __user *uss, unsigned long sp)
 {
-	__unsafe {
 	scoped_user_write_access(uss, Efault)
 		unsafe_save_altstack(uss, sp, Efault);
 	return 0;
-	}
 
 Efault:
 	return -EFAULT;
+}
+
+int __save_altstack(stack_t __user *uss, unsigned long sp)
+{
+	return sig_save_altstack(uss, sp);
 }
 
 #ifdef CONFIG_COMPAT
@@ -4912,13 +5240,14 @@ SYSCALL_DEFINE3(sigprocmask, int, how, old_sigset_t __user *, nset,
 	old_sigset_t old_set, new_set;
 	sigset_t new_blocked;
 
-	old_set = current->blocked.sig[0];
+	sigset_t old_blocked = sig_current_blocked();
+	old_set = old_blocked.sig[0];
 
 	if (nset) {
 		if (copy_from_user(&new_set, nset, sizeof(*nset)))
 			return -EFAULT;
 
-		new_blocked = current->blocked;
+		new_blocked = old_blocked;
 
 		switch (how) {
 		case SIG_BLOCK:
@@ -4969,7 +5298,14 @@ SYSCALL_DEFINE4(rt_sigaction, int, sig,
 	if (act && sig_copy_sigaction_from_user(&new_sa.sa, act))
 		return -EFAULT;
 
-	ret = do_sigaction(sig, act ? &new_sa : NULL, oact ? &old_sa : NULL);
+	if (act && oact)
+		ret = sig_do_sigaction(sig, &new_sa, &old_sa);
+	else if (act)
+		ret = sig_do_sigaction(sig, &new_sa, NULL);
+	else if (oact)
+		ret = sig_do_sigaction(sig, NULL, &old_sa);
+	else
+		ret = sig_do_sigaction(sig, NULL, NULL);
 	if (ret)
 		return ret;
 
@@ -5155,26 +5491,21 @@ SYSCALL_DEFINE2(signal, int, sig, __sighandler_t, handler)
 
 SYSCALL_DEFINE0(pause)
 {
-	while (!signal_pending(current)) {
-		__set_current_state(TASK_INTERRUPTIBLE);
-		schedule();
-	}
-	return -ERESTARTNOHAND;
+	return sig_wait_interruptible();
 }
 
 #endif
 
 static int sigsuspend(sigset_t *set)
 {
-	current->saved_sigmask = current->blocked;
+	int ret;
+
+	sig_save_current_blocked();
 	set_current_blocked(set);
 
-	while (!signal_pending(current)) {
-		__set_current_state(TASK_INTERRUPTIBLE);
-		schedule();
-	}
+	ret = sig_wait_interruptible();
 	set_restore_sigmask();
-	return -ERESTARTNOHAND;
+	return ret;
 }
 
 /**

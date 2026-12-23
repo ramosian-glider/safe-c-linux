@@ -66,7 +66,7 @@ struct mii_timestamper {
 	int  (*ts_info)(struct mii_timestamper *mii_ts,
 			struct kernel_ethtool_ts_info *ts_info);
 
-	struct device *device;
+	struct device *_Unchecked __safec_nullable device;
 };
 
 /**

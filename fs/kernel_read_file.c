@@ -60,11 +60,6 @@ out_free:
 	return copied;
 }
 
-__unsafe static __always_inline long __safec_file_err(const struct file *f)
-{
-	return IS_ERR(f) ? PTR_ERR(f) : 0;
-}
-
 __unsafe static __always_inline bool
 __safec_vmalloc_buf(void *_Unchecked __safec_nullable *buf, loff_t i_size)
 {
@@ -250,13 +245,8 @@ ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
 		return -EINVAL;
 
 	file = filp_open(path, O_RDONLY, 0);
-#ifdef __SAFE_C__
-	if (__safec_file_err(file))
-		return __safec_file_err(file);
-#else
 	if (IS_ERR(file))
 		return PTR_ERR(file);
-#endif
 
 	ret = kernel_read_file(file, offset, buf, buf_size, file_size, id);
 	fput(file);

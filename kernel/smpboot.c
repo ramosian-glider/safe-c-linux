@@ -381,18 +381,6 @@ static int smpboot_thread_fn(void *data)
 	}
 }
 
-__unsafe static __always_inline bool
-__safec_is_err(const struct task_struct *ptr)
-{
-	return IS_ERR(ptr);
-}
-
-__unsafe static __always_inline long
-__safec_ptr_err(const struct task_struct *ptr)
-{
-	return PTR_ERR(ptr);
-}
-
 __unsafe static __always_inline struct task_struct *
 __safec_kthread_create(struct smpboot_thread_data *td, unsigned int cpu)
 {
@@ -413,8 +401,8 @@ __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 		return -ENOMEM;
 
 	tsk = __safec_kthread_create(td, cpu);
-	if (__safec_is_err(tsk)) {
-		long err = __safec_ptr_err(tsk);
+	if (IS_ERR(tsk)) {
+		long err = PTR_ERR(tsk);
 
 		__safec_free_td(td);
 		return err;

@@ -36,14 +36,12 @@ posix_acl_xattr_count(size_t size)
 struct posix_acl *posix_acl_from_xattr(struct user_namespace *user_ns,
 				       const void *value, size_t size);
 #else
-static inline struct posix_acl *
+__unsafe static inline struct posix_acl *
 posix_acl_from_xattr(struct user_namespace *user_ns, const void *value,
 		     size_t size)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct posix_acl *,
-					     ERR_PTR(-EOPNOTSUPP));
-	}
+	return __unsafe_forge_single(struct posix_acl *,
+				     ERR_PTR(-EOPNOTSUPP));
 }
 #endif
 

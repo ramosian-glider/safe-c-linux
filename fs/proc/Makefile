@@ -59,3 +59,6 @@ SAFEC_OWNERSHIP_uptime.o := y
 SAFEC_OWNERSHIP_util.o := y
 SAFEC_OWNERSHIP_version.o := y
 SAFEC_OWNERSHIP_array.o := y
+SAFEC_OWNERSHIP_base.o := y
+SAFEC_OWNERSHIP_fd.o := y
+SAFEC_OWNERSHIP_proc_sysctl.o := y

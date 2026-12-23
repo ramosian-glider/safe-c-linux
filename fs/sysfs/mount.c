@@ -25,17 +25,25 @@ struct sysfs_root_box {
 };
 __unsafe static struct sysfs_root_box sysfs_root_box;
 #define sysfs_root (sysfs_root_box.ptr)
-__unsafe struct kernfs_node *__safec_nullable sysfs_root_kn;
-
-__unsafe static __always_inline struct kernfs_fs_context *__safec_nullable
-sysfs_fc_kfc(const struct fs_context *fc)
-{
-	return fc->fs_private;
-}
+#ifdef __SAFE_C__
+struct safec_sysfs_root_kn_box {
+	struct kernfs_node *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_sysfs_root_kn_box __safec_sysfs_root_kn_box;
+__asm__(".globl sysfs_root_kn\n\t.set sysfs_root_kn, __safec_sysfs_root_kn_box");
+__ADDRESSABLE(__safec_sysfs_root_kn_box)
+#define sysfs_root_kn (__safec_sysfs_root_kn_box.ptr)
+#else
+struct kernfs_node *__safec_nullable sysfs_root_kn;
+#endif
 
 __unsafe static __always_inline void
-sysfs_fc_free_kfc(struct fs_context *fc, struct kernfs_fs_context *kfc)
+sysfs_fc_free_kfc(struct fs_context *fc)
 {
+	struct kernfs_fs_context *__single __safec_nullable kfc = fc->fs_private;
+
+	if (!kfc)
+		return;
 	if (kfc->ns_tag)
 		kobj_ns_drop(KOBJ_NS_TYPE_NET, kfc->ns_tag);
 	kernfs_free_fs_context(fc);
@@ -43,9 +51,14 @@ sysfs_fc_free_kfc(struct fs_context *fc, struct kernfs_fs_context *kfc)
 }
 
 __unsafe static __always_inline int
-sysfs_fc_attach_kfc(struct fs_context *fc, struct kernfs_fs_context *_Owned kfc)
+sysfs_fc_alloc_attach_kfc(struct fs_context *fc)
 {
+	struct kernfs_fs_context *__safec_nullable kfc;
 	struct ns_common *__safec_nullable ns;
+
+	kfc = kzalloc_obj(struct kernfs_fs_context);
+	if (!kfc)
+		return -ENOMEM;
 
 	kfc->ns_tag = ns = kobj_ns_grab_current(KOBJ_NS_TYPE_NET);
 	if (!sysfs_root) {
@@ -75,13 +88,15 @@ sysfs_sb_drop_ns(struct super_block *sb)
 		kobj_ns_drop(KOBJ_NS_TYPE_NET, ns);
 }
 
-__unsafe static __always_inline struct kernfs_root *
+static __always_inline struct kernfs_root *
 sysfs_create_root(void)
 {
-	return kernfs_create_root(NULL, KERNFS_ROOT_EXTRA_OPEN_PERM_CHECK, NULL);
+	__unsafe {
+		return kernfs_create_root(NULL, KERNFS_ROOT_EXTRA_OPEN_PERM_CHECK, NULL);
+	}
 }
 
-__unsafe static __always_inline void
+static __always_inline void
 sysfs_set_roots(struct kernfs_root *__safec_nullable root)
 {
 	sysfs_root = root;
@@ -90,10 +105,7 @@ sysfs_set_roots(struct kernfs_root *__safec_nullable root)
 
 static void sysfs_fs_context_free(struct fs_context *fc)
 {
-	struct kernfs_fs_context *__safec_nullable kfc = sysfs_fc_kfc(fc);
-
-	if (kfc)
-		sysfs_fc_free_kfc(fc, kfc);
+	sysfs_fc_free_kfc(fc);
 }
 
 static const struct fs_context_operations sysfs_fs_context_ops = {
@@ -103,7 +115,6 @@ static const struct fs_context_operations sysfs_fs_context_ops = {
 
 static int sysfs_init_fs_context(struct fs_context *fc)
 {
-	struct kernfs_fs_context *_Owned __safec_nullable kfc;
 	int err;
 
 	if (!(fc->sb_flags & SB_KERNMOUNT)) {
@@ -111,11 +122,7 @@ static int sysfs_init_fs_context(struct fs_context *fc)
 			return -EPERM;
 	}
 
-	kfc = kzalloc_obj(struct kernfs_fs_context);
-	if (!kfc)
-		return -ENOMEM;
-
-	err = sysfs_fc_attach_kfc(fc, kfc);
+	err = sysfs_fc_alloc_attach_kfc(fc);
 	if (err)
 		return err;
 
@@ -136,7 +143,7 @@ __unsafe static struct file_system_type sysfs_fs_type = {
 	.fs_flags		= FS_USERNS_MOUNT | FS_USERNS_MOUNT_RESTRICTED,
 };
 
-int __init sysfs_init(void)
+__unsafe static __init int sysfs_init_mount(void)
 {
 	struct kernfs_root *root;
 	int err;
@@ -155,4 +162,9 @@ int __init sysfs_init(void)
 	}
 
 	return 0;
+}
+
+int __init sysfs_init(void)
+{
+	return sysfs_init_mount();
 }

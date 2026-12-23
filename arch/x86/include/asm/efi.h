@@ -12,8 +12,8 @@
 #include <linux/kernel.h>
 #include <linux/pgtable.h>
 
-extern unsigned long efi_fw_vendor, efi_config_table;
-extern unsigned long efi_mixed_mode_stack_pa;
+__unsafe extern unsigned long efi_fw_vendor, efi_config_table;
+__unsafe extern unsigned long efi_mixed_mode_stack_pa;
 
 /*
  * We map the EFI regions needed for runtime services non-contiguously,
@@ -96,7 +96,7 @@ static inline void efi_fpu_end(void)
 
 extern asmlinkage u64 __efi_call(void *fp, ...);
 
-extern bool efi_disable_ibt_for_runtime;
+__unsafe extern bool efi_disable_ibt_for_runtime;
 
 #define efi_call(...) ({						\
 	__efi_nargs_check(efi_call, 7, __VA_ARGS__);			\
@@ -144,7 +144,7 @@ extern void efi_unmap_boot_services(void);
 void arch_efi_call_virt_setup(void);
 void arch_efi_call_virt_teardown(void);
 
-extern u64 efi_setup;
+__unsafe extern u64 efi_setup;
 
 #ifdef CONFIG_EFI
 extern u64 __efi64_thunk(u32, ...);

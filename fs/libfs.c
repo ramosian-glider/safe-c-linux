@@ -288,11 +288,6 @@ __unsafe static __always_inline void libfs_inode_unlock_shared(struct inode *ino
 	inode_unlock_shared(inode);
 }
 
-__unsafe static __always_inline bool libfs_dentry_is_err(const struct dentry *dentry)
-{
-	return IS_ERR(dentry);
-}
-
 __unsafe static __always_inline blkcnt_t libfs_inode_blocks(const struct inode *inode)
 {
 	return inode->i_mapping->nrpages << (PAGE_SHIFT - 9);
@@ -1284,11 +1279,10 @@ void simple_remove_by_name(struct dentry *parent, const char *name,
 
 #ifdef __SAFE_C__
 	dentry = libfs_lookup_noperm_pos(parent, name);
-	if (!libfs_dentry_is_err(dentry)) {
 #else
 	dentry = lookup_noperm_positive_unlocked(&QSTR(name), parent);
-	if (!IS_ERR(dentry)) {
 #endif
+	if (!IS_ERR(dentry)) {
 		simple_recursive_removal(dentry, callback);
 		dput(dentry);	// paired with lookup_noperm_positive_unlocked()
 	}
@@ -1660,11 +1654,11 @@ static int simple_read_folio(struct file *file, struct folio *folio)
 }
 
 #ifdef __SAFE_C__
-__unsafe int simple_write_begin(const struct kiocb *iocb,
-				struct address_space *mapping,
-				loff_t pos, unsigned len,
-				struct folio *_Unchecked *foliop,
-				void *_Unchecked *fsdata)
+int simple_write_begin(const struct kiocb *iocb,
+		       struct address_space *mapping,
+		       loff_t pos, unsigned len,
+		       struct folio *_Unchecked *foliop,
+		       void *_Unchecked *fsdata)
 #else
 int simple_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 			loff_t pos, unsigned len,

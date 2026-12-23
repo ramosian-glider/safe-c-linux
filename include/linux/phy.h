@@ -32,14 +32,14 @@
 #include <linux/atomic.h>
 #include <net/eee.h>
 
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_t1_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_t1s_p2mp_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_gbit_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_gbit_fibre_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_10gbit_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_eee_cap1_features) __ro_after_init;
-extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_eee_cap2_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_t1_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_basic_t1s_p2mp_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_gbit_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_gbit_fibre_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_10gbit_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_eee_cap1_features) __ro_after_init;
+__unsafe extern __ETHTOOL_DECLARE_LINK_MODE_MASK(phy_eee_cap2_features) __ro_after_init;
 
 #define PHY_BASIC_FEATURES ((unsigned long *)&phy_basic_features)
 #define PHY_BASIC_T1_FEATURES ((unsigned long *)&phy_basic_t1_features)
@@ -207,7 +207,7 @@ static inline void phy_interface_set_rgmii(unsigned long *intf)
  * into the device tree binding of 'phy-mode', so that Ethernet
  * device driver can get PHY interface from device tree.
  */
-static inline const char *phy_modes(phy_interface_t interface)
+static inline const char *_Static phy_modes(phy_interface_t interface)
 {
 	switch (interface) {
 	case PHY_INTERFACE_MODE_NA:
@@ -361,10 +361,10 @@ struct mdio_bus_stats {
  * PHYs should register using this structure
  */
 struct mii_bus {
-	struct module *owner;
-	const char *name;
+	struct module *_Unchecked owner;
+	const char *_Unchecked name;
 	char id[MII_BUS_ID_SIZE];
-	void *priv;
+	void *_Unchecked priv;
 	/** @read: Perform a read transfer on the bus */
 	int (*read)(struct mii_bus *bus, int addr, int regnum);
 	/** @write: Perform a write transfer on the bus */
@@ -405,7 +405,7 @@ struct mii_bus {
 	struct mutex mdio_lock;
 
 	/** @parent: Parent device of this bus */
-	struct device *parent;
+	struct device *_Unchecked parent;
 	/** @state: State of bus structure */
 	enum {
 		MDIOBUS_ALLOCATED = 1,
@@ -418,7 +418,7 @@ struct mii_bus {
 	struct device dev;
 
 	/** @mdio_map: list of all MDIO devices on bus */
-	struct mdio_device *mdio_map[PHY_MAX_ADDR];
+	struct mdio_device *_Unchecked mdio_map[PHY_MAX_ADDR];
 
 	/** @phy_mask: PHY addresses to be ignored when probing */
 	u32 phy_mask;
@@ -437,19 +437,19 @@ struct mii_bus {
 	/** @reset_post_delay_us: GPIO reset deassert delay in microseconds */
 	int reset_post_delay_us;
 	/** @reset_gpiod: Reset GPIO descriptor pointer */
-	struct gpio_desc *reset_gpiod;
+	struct gpio_desc *_Unchecked reset_gpiod;
 
 	/** @shared_lock: protect access to the shared element */
 	struct mutex shared_lock;
 
 #if IS_ENABLED(CONFIG_PHY_PACKAGE)
 	/** @shared: shared state across different PHYs */
-	struct phy_package_shared *shared[PHY_MAX_ADDR];
+	struct phy_package_shared *_Unchecked shared[PHY_MAX_ADDR];
 #endif
 };
 #define to_mii_bus(d) container_of(d, struct mii_bus, dev)
 
-struct mii_bus *mdiobus_alloc_size(size_t size);
+struct mii_bus *_Owned __safec_nullable mdiobus_alloc_size(size_t size);
 
 /**
  * mdiobus_alloc - Allocate an MDIO bus structure
@@ -457,7 +457,7 @@ struct mii_bus *mdiobus_alloc_size(size_t size);
  * The internal state of the MDIO bus will be set of MDIOBUS_ALLOCATED ready
  * for the driver to register the bus.
  */
-static inline struct mii_bus *mdiobus_alloc(void)
+static inline struct mii_bus *_Owned __safec_nullable mdiobus_alloc(void)
 {
 	return mdiobus_alloc_size(0);
 }
@@ -470,7 +470,7 @@ int __devm_mdiobus_register(struct device *dev, struct mii_bus *bus,
 		__devm_mdiobus_register(dev, bus, THIS_MODULE)
 
 void mdiobus_unregister(struct mii_bus *bus);
-void mdiobus_free(struct mii_bus *bus);
+void mdiobus_free(struct mii_bus *_Owned __safec_nullable bus);
 struct mii_bus *devm_mdiobus_alloc_size(struct device *dev, int sizeof_priv);
 static inline struct mii_bus *devm_mdiobus_alloc(struct device *dev)
 {
@@ -693,10 +693,10 @@ struct phy_device {
 
 	/* Information about the PHY type */
 	/* And management functions */
-	const struct phy_driver *drv;
-	struct module *drv_owner;
+	const struct phy_driver *_Unchecked drv;
+	struct module *_Unchecked drv_owner;
 
-	struct device_link *devlink;
+	struct device_link *_Unchecked devlink;
 
 	u32 phyindex;
 	u32 phy_id;
@@ -772,11 +772,11 @@ struct phy_device {
 	DECLARE_PHY_INTERFACE_MASK(host_interfaces);
 
 #ifdef CONFIG_LED_TRIGGER_PHY
-	struct phy_led_trigger *phy_led_triggers;
+	struct phy_led_trigger *_Unchecked phy_led_triggers;
 	unsigned int phy_num_led_triggers;
-	struct phy_led_trigger *last_triggered;
+	struct phy_led_trigger *_Unchecked last_triggered;
 
-	struct phy_led_trigger *led_link_trigger;
+	struct phy_led_trigger *_Unchecked led_link_trigger;
 #endif
 	struct list_head leds;
 
@@ -788,18 +788,18 @@ struct phy_device {
 
 	/* private data pointer */
 	/* For use by PHYs to maintain extra state */
-	void *priv;
+	void *_Unchecked priv;
 
 #if IS_ENABLED(CONFIG_PHY_PACKAGE)
 	/* shared data pointer */
 	/* For use by PHYs inside the same package that need a shared state. */
-	struct phy_package_shared *shared;
+	struct phy_package_shared *_Unchecked shared;
 #endif
 
 	/* Reporting cable test results */
-	struct sk_buff *skb;
-	void *ehdr;
-	struct nlattr *nest;
+	struct sk_buff *_Unchecked skb;
+	void *_Unchecked ehdr;
+	struct nlattr *_Unchecked nest;
 
 	/* Interrupt and Polling infrastructure */
 	struct delayed_work state_queue;
@@ -809,14 +809,14 @@ struct phy_device {
 	/* This may be modified under the rtnl lock */
 	bool sfp_bus_attached;
 	bool has_sfp_mod_phy;
-	struct sfp_bus *sfp_bus;
-	struct phy_port *sfp_cage_port;
-	struct phy_port *mod_port;
-	struct phy_port *upstream_port;
-	struct phylink *phylink;
-	struct net_device *attached_dev;
-	struct mii_timestamper *mii_ts;
-	struct pse_control *psec;
+	struct sfp_bus *_Unchecked sfp_bus;
+	struct phy_port *_Unchecked sfp_cage_port;
+	struct phy_port *_Unchecked mod_port;
+	struct phy_port *_Unchecked upstream_port;
+	struct phylink *_Unchecked phylink;
+	struct net_device *_Unchecked attached_dev;
+	struct mii_timestamper *_Unchecked __safec_nullable mii_ts;
+	struct pse_control *_Unchecked psec;
 
 	struct list_head ports;
 	int n_ports;
@@ -834,7 +834,7 @@ struct phy_device {
 
 #if IS_ENABLED(CONFIG_MACSEC)
 	/* MACsec management functions */
-	const struct macsec_ops *macsec_ops;
+	const struct macsec_ops *_Unchecked macsec_ops;
 #endif
 
 	struct phy_oatc14_sqi_capability oatc14_sqi_capability;
@@ -966,7 +966,7 @@ enum phy_led_modes {
  */
 struct phy_led {
 	struct list_head list;
-	struct phy_device *phydev;
+	struct phy_device *_Unchecked phydev;
 	struct led_classdev led_cdev;
 	u8 index;
 };
@@ -1158,11 +1158,11 @@ struct phy_mse_snapshot {
 struct phy_driver {
 	struct mdio_driver_common mdiodrv;
 	u32 phy_id;
-	char *name;
+	char *_Unchecked name;
 	u32 phy_id_mask;
-	const unsigned long * const features;
+	const unsigned long *_Unchecked const features;
 	u32 flags;
-	const void *driver_data;
+	const void *_Unchecked driver_data;
 
 	/**
 	 * @soft_reset: Called to issue a PHY software reset
@@ -1667,7 +1667,10 @@ static inline bool phy_id_compare_model(u32 id, u32 model_mask)
  */
 static inline bool phydev_id_compare(struct phy_device *phydev, u32 id)
 {
-	return phy_id_compare(id, phydev->phy_id, phydev->drv->phy_id_mask);
+	__unsafe {
+		return phy_id_compare(id, phydev->phy_id,
+				      phydev->drv->phy_id_mask);
+	}
 }
 
 const char *phy_speed_to_str(int speed);
@@ -1716,7 +1719,7 @@ static inline void phy_disable_eee_mode(struct phy_device *phydev, u32 link_mode
  * Returns: true/false depending on the PHY driver's device_set_wakeup_capable()
  * setting.
  */
-static inline bool phy_can_wakeup(struct phy_device *phydev)
+__unsafe static inline bool phy_can_wakeup(struct phy_device *phydev)
 {
 	return device_can_wakeup(&phydev->mdio.dev);
 }
@@ -1744,7 +1747,7 @@ void phy_resolve_aneg_linkmode(struct phy_device *phydev);
  */
 static inline int phy_read(struct phy_device *phydev, u32 regnum)
 {
-	return mdiobus_read(phydev->mdio.bus, phydev->mdio.addr, regnum);
+	__unsafe { return mdiobus_read(phydev->mdio.bus, phydev->mdio.addr, regnum); }
 }
 
 #define phy_read_poll_timeout(phydev, regnum, val, cond, sleep_us, \
@@ -1770,7 +1773,7 @@ static inline int phy_read(struct phy_device *phydev, u32 regnum)
  */
 static inline int __phy_read(struct phy_device *phydev, u32 regnum)
 {
-	return __mdiobus_read(phydev->mdio.bus, phydev->mdio.addr, regnum);
+	__unsafe { return __mdiobus_read(phydev->mdio.bus, phydev->mdio.addr, regnum); }
 }
 
 /**
@@ -1785,7 +1788,7 @@ static inline int __phy_read(struct phy_device *phydev, u32 regnum)
  */
 static inline int phy_write(struct phy_device *phydev, u32 regnum, u16 val)
 {
-	return mdiobus_write(phydev->mdio.bus, phydev->mdio.addr, regnum, val);
+	__unsafe { return mdiobus_write(phydev->mdio.bus, phydev->mdio.addr, regnum, val); }
 }
 
 /**
@@ -1798,8 +1801,10 @@ static inline int phy_write(struct phy_device *phydev, u32 regnum, u16 val)
  */
 static inline int __phy_write(struct phy_device *phydev, u32 regnum, u16 val)
 {
-	return __mdiobus_write(phydev->mdio.bus, phydev->mdio.addr, regnum,
-			       val);
+	__unsafe {
+		return __mdiobus_write(phydev->mdio.bus, phydev->mdio.addr,
+				       regnum, val);
+	}
 }
 
 /**
@@ -1817,8 +1822,11 @@ static inline int __phy_write(struct phy_device *phydev, u32 regnum, u16 val)
 static inline int __phy_modify_changed(struct phy_device *phydev, u32 regnum,
 				       u16 mask, u16 set)
 {
-	return __mdiobus_modify_changed(phydev->mdio.bus, phydev->mdio.addr,
-					regnum, mask, set);
+	__unsafe {
+		return __mdiobus_modify_changed(phydev->mdio.bus,
+						phydev->mdio.addr, regnum,
+						mask, set);
+	}
 }
 
 /*
@@ -2023,12 +2031,14 @@ static inline bool phy_interrupt_is_valid(struct phy_device *phydev)
  */
 static inline bool phy_polling_mode(struct phy_device *phydev)
 {
-	if (phydev->state == PHY_CABLETEST)
-		if (phydev->drv->flags & PHY_POLL_CABLE_TEST)
-			return true;
+	__unsafe {
+		if (phydev->state == PHY_CABLETEST)
+			if (phydev->drv->flags & PHY_POLL_CABLE_TEST)
+				return true;
 
-	if (phydev->drv->update_stats)
-		return true;
+		if (phydev->drv->update_stats)
+			return true;
+	}
 
 	return phydev->irq == PHY_POLL;
 }
@@ -2039,7 +2049,7 @@ static inline bool phy_polling_mode(struct phy_device *phydev)
  */
 static inline bool phy_has_hwtstamp(struct phy_device *phydev)
 {
-	return phydev && phydev->mii_ts && phydev->mii_ts->hwtstamp_set;
+	__unsafe { return phydev && phydev->mii_ts && phydev->mii_ts->hwtstamp_set; }
 }
 
 /**
@@ -2048,7 +2058,7 @@ static inline bool phy_has_hwtstamp(struct phy_device *phydev)
  */
 static inline bool phy_has_rxtstamp(struct phy_device *phydev)
 {
-	return phydev && phydev->mii_ts && phydev->mii_ts->rxtstamp;
+	__unsafe { return phydev && phydev->mii_ts && phydev->mii_ts->rxtstamp; }
 }
 
 /**
@@ -2058,7 +2068,7 @@ static inline bool phy_has_rxtstamp(struct phy_device *phydev)
  */
 static inline bool phy_has_tsinfo(struct phy_device *phydev)
 {
-	return phydev && phydev->mii_ts && phydev->mii_ts->ts_info;
+	__unsafe { return phydev && phydev->mii_ts && phydev->mii_ts->ts_info; }
 }
 
 /**
@@ -2067,32 +2077,32 @@ static inline bool phy_has_tsinfo(struct phy_device *phydev)
  */
 static inline bool phy_has_txtstamp(struct phy_device *phydev)
 {
-	return phydev && phydev->mii_ts && phydev->mii_ts->txtstamp;
+	__unsafe { return phydev && phydev->mii_ts && phydev->mii_ts->txtstamp; }
 }
 
 static inline int phy_hwtstamp(struct phy_device *phydev,
 			       struct kernel_hwtstamp_config *cfg,
 			       struct netlink_ext_ack *extack)
 {
-	return phydev->mii_ts->hwtstamp_set(phydev->mii_ts, cfg, extack);
+	__unsafe { return phydev->mii_ts->hwtstamp_set(phydev->mii_ts, cfg, extack); }
 }
 
 static inline bool phy_rxtstamp(struct phy_device *phydev, struct sk_buff *skb,
 				int type)
 {
-	return phydev->mii_ts->rxtstamp(phydev->mii_ts, skb, type);
+	__unsafe { return phydev->mii_ts->rxtstamp(phydev->mii_ts, skb, type); }
 }
 
 static inline int phy_ts_info(struct phy_device *phydev,
 			      struct kernel_ethtool_ts_info *tsinfo)
 {
-	return phydev->mii_ts->ts_info(phydev->mii_ts, tsinfo);
+	__unsafe { return phydev->mii_ts->ts_info(phydev->mii_ts, tsinfo); }
 }
 
 static inline void phy_txtstamp(struct phy_device *phydev, struct sk_buff *skb,
 				int type)
 {
-	phydev->mii_ts->txtstamp(phydev->mii_ts, skb, type);
+	__unsafe { phydev->mii_ts->txtstamp(phydev->mii_ts, skb, type); }
 }
 
 /**
@@ -2280,19 +2290,19 @@ static inline bool phy_device_has_reset(struct phy_device *phydev)
 #define phydev_dbg(_phydev, format, args...)	\
 	dev_dbg(&_phydev->mdio.dev, format, ##args)
 
-static inline const char *phydev_name(const struct phy_device *phydev)
+__unsafe static inline const char *phydev_name(const struct phy_device *phydev)
 {
 	return dev_name(&phydev->mdio.dev);
 }
 
 static inline void phy_lock_mdio_bus(struct phy_device *phydev)
 {
-	mutex_lock(&phydev->mdio.bus->mdio_lock);
+	__unsafe { mutex_lock(&phydev->mdio.bus->mdio_lock); }
 }
 
 static inline void phy_unlock_mdio_bus(struct phy_device *phydev)
 {
-	mutex_unlock(&phydev->mdio.bus->mdio_lock);
+	__unsafe { mutex_unlock(&phydev->mdio.bus->mdio_lock); }
 }
 
 void phy_attached_print(struct phy_device *phydev, const char *fmt, ...)
@@ -2391,13 +2401,15 @@ int gen10g_config_aneg(struct phy_device *phydev);
 
 static inline int phy_read_status(struct phy_device *phydev)
 {
-	if (!phydev->drv)
-		return -EIO;
+	__unsafe {
+		if (!phydev->drv)
+			return -EIO;
 
-	if (phydev->drv->read_status)
-		return phydev->drv->read_status(phydev);
-	else
-		return genphy_read_status(phydev);
+		if (phydev->drv->read_status)
+			return phydev->drv->read_status(phydev);
+		else
+			return genphy_read_status(phydev);
+	}
 }
 
 void phy_drivers_unregister(struct phy_driver *drv, int n);

@@ -286,12 +286,6 @@ __safec_write_vector_irq(int vector, struct irq_desc *_Unchecked __safec_nullabl
 {
 	__this_cpu_write(vector_irq[vector], desc);
 }
-
-__unsafe static __always_inline bool
-__safec_desc_valid(struct irq_desc *_Unchecked __safec_nullable desc)
-{
-	return !IS_ERR_OR_NULL(desc);
-}
 #endif
 
 static struct irq_desc *_Unchecked __safec_nullable reevaluate_vector(int vector)
@@ -299,7 +293,7 @@ static struct irq_desc *_Unchecked __safec_nullable reevaluate_vector(int vector
 #ifdef __SAFE_C__
 	struct irq_desc *_Unchecked __safec_nullable desc = __safec_read_vector_irq(vector);
 
-	if (desc && __safec_desc_valid(desc))
+	if (!IS_ERR_OR_NULL(desc))
 		return desc;
 
 	if (desc == VECTOR_UNUSED)
@@ -331,11 +325,7 @@ static __always_inline bool call_irq_handler(int vector, struct pt_regs *regs)
 	__unsafe { desc = __this_cpu_read(vector_irq[vector]); }
 #endif
 
-#ifdef __SAFE_C__
-	if (desc && __safec_desc_valid(desc)) {
-#else
 	if (desc && likely(!IS_ERR(desc))) {
-#endif
 		handle_irq(desc, regs);
 		return true;
 	}

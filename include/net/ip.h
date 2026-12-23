@@ -38,9 +38,9 @@
 #define IPV4_MAX_PMTU		65535U		/* RFC 2675, Section 5.1 */
 #define IPV4_MIN_MTU		68			/* RFC 791 */
 
-extern unsigned int sysctl_fib_sync_mem;
-extern unsigned int sysctl_fib_sync_mem_min;
-extern unsigned int sysctl_fib_sync_mem_max;
+__unsafe extern unsigned int sysctl_fib_sync_mem;
+__unsafe extern unsigned int sysctl_fib_sync_mem_min;
+__unsafe extern unsigned int sysctl_fib_sync_mem_max;
 
 struct sock;
 
@@ -85,19 +85,19 @@ struct ipcm_cookie {
 	struct sockcm_cookie	sockc;
 	__be32			addr;
 	int			oif;
-	struct ip_options_rcu	*opt;
+	struct ip_options_rcu	*_Unchecked opt;
 	__u8			protocol;
 	__u8			ttl;
 	__s16			tos;
 	__u16			gso_size;
 };
 
-static inline void ipcm_init(struct ipcm_cookie *ipcm)
+__unsafe static inline void ipcm_init(struct ipcm_cookie *ipcm)
 {
 	*ipcm = (struct ipcm_cookie) { .tos = -1 };
 }
 
-static inline void ipcm_init_sk(struct ipcm_cookie *ipcm,
+__unsafe static inline void ipcm_init_sk(struct ipcm_cookie *ipcm,
 				const struct inet_sock *inet)
 {
 	*ipcm = (struct ipcm_cookie) {
@@ -112,13 +112,13 @@ static inline void ipcm_init_sk(struct ipcm_cookie *ipcm,
 }
 
 #ifdef __SAFE_C__
-static inline struct inet_skb_parm *__safec_ipcb(const struct sk_buff *skb)
+__unsafe static inline struct inet_skb_parm *__safec_ipcb(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct inet_skb_parm *, (void *)skb->cb); }
+	return __unsafe_forge_single(struct inet_skb_parm *, (void *)skb->cb);
 }
-static inline struct in_pktinfo *__safec_pktinfo_skb_cb(const struct sk_buff *skb)
+__unsafe static inline struct in_pktinfo *__safec_pktinfo_skb_cb(const struct sk_buff *skb)
 {
-	__unsafe { return __unsafe_forge_single(struct in_pktinfo *, (void *)skb->cb); }
+	return __unsafe_forge_single(struct in_pktinfo *, (void *)skb->cb);
 }
 #define IPCB(skb) __safec_ipcb((skb))
 #define PKTINFO_SKB_CB(skb) __safec_pktinfo_skb_cb((skb))
@@ -148,15 +148,7 @@ static inline int inet_sdif(const struct sk_buff *__safec_nullable skb)
    sent to multicast group to reach destination designated router.
  */
 
-struct ip_ra_chain {
-	struct ip_ra_chain __rcu *next;
-	struct sock		*sk;
-	union {
-		void			(*destructor)(struct sock *);
-		struct sock		*saved_sk;
-	};
-	struct rcu_head		rcu;
-};
+struct ip_ra_chain;
 
 /* IP flags. */
 #define IP_CE		0x8000		/* Flag: "Congestion"		*/
@@ -195,8 +187,8 @@ int ip_do_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
 		   int (*output)(struct net *, struct sock *, struct sk_buff *));
 
 struct ip_fraglist_iter {
-	struct sk_buff	*__safec_nullable frag;
-	struct iphdr	*iph;
+	struct sk_buff	*_Unchecked __safec_nullable frag;
+	struct iphdr	*_Unchecked iph;
 	int		offset;
 	unsigned int	hlen;
 };
@@ -205,15 +197,13 @@ void ip_fraglist_init(struct sk_buff *skb, struct iphdr *iph,
 		      unsigned int hlen, struct ip_fraglist_iter *iter);
 void ip_fraglist_prepare(struct sk_buff *skb, struct ip_fraglist_iter *iter);
 
-static inline struct sk_buff *ip_fraglist_next(struct ip_fraglist_iter *iter)
+__unsafe static inline struct sk_buff *ip_fraglist_next(struct ip_fraglist_iter *iter)
 {
 #ifdef __SAFE_C__
 	struct sk_buff *skb;
 
-	__unsafe {
-		skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
-		iter->frag = skb->next;
-	}
+	skb = __unsafe_forge_single(struct sk_buff *, iter->frag);
+	iter->frag = skb->next;
 	skb_mark_not_on_list(skb);
 
 	return skb;
@@ -250,13 +240,6 @@ int ip_local_out(struct net *net, struct sock *sk, struct sk_buff *skb);
 int __ip_queue_xmit(struct sock *sk, struct sk_buff *skb, struct flowi *fl,
 		    __u8 tos);
 void ip_init(void);
-int ip_append_data(struct sock *sk, struct flowi4 *fl4,
-		   int getfrag(void *from, char *to, int offset, int len,
-			       int odd, struct sk_buff *skb),
-		   void *from, int len, int protolen,
-		   struct ipcm_cookie *ipc,
-		   struct rtable **rt,
-		   unsigned int flags);
 int ip_generic_getfrag(void *from, char *to, int offset, int len, int odd,
 		       struct sk_buff *skb);
 struct sk_buff *__ip_make_skb(struct sock *sk, struct flowi4 *fl4,
@@ -265,22 +248,16 @@ struct sk_buff *__ip_make_skb(struct sock *sk, struct flowi4 *fl4,
 int ip_send_skb(struct net *net, struct sk_buff *skb);
 int ip_push_pending_frames(struct sock *sk, struct flowi4 *fl4);
 void ip_flush_pending_frames(struct sock *sk);
-struct sk_buff *ip_make_skb(struct sock *sk, struct flowi4 *fl4,
-			    int getfrag(void *from, char *to, int offset,
-					int len, int odd, struct sk_buff *skb),
-			    void *from, int length, int transhdrlen,
-			    struct ipcm_cookie *ipc, struct rtable **rtp,
-			    struct inet_cork *cork, unsigned int flags);
 
 int ip_queue_xmit(struct sock *sk, struct sk_buff *skb, struct flowi *fl);
 
-static inline struct sk_buff *ip_finish_skb(struct sock *sk, struct flowi4 *fl4)
+__unsafe static inline struct sk_buff *ip_finish_skb(struct sock *sk, struct flowi4 *fl4)
 {
 	return __ip_make_skb(sk, fl4, &sk->sk_write_queue, &inet_sk(sk)->cork.base);
 }
 
 /* Get the route scope that should be used when sending a packet. */
-static inline u8 ip_sendmsg_scope(const struct inet_sock *inet,
+__unsafe static inline u8 ip_sendmsg_scope(const struct inet_sock *inet,
 				  const struct ipcm_cookie *ipc,
 				  const struct msghdr *msg)
 {
@@ -334,14 +311,12 @@ void ip_send_unicast_reply(struct sock *sk, const struct sock *orig_sk,
 #define NET_ADD_STATS(net, field, adnd)	SNMP_ADD_STATS((net)->mib.net_statistics, field, adnd)
 #define __NET_ADD_STATS(net, field, adnd) __SNMP_ADD_STATS((net)->mib.net_statistics, field, adnd)
 
-static inline u64 snmp_get_cpu_field(void __percpu *mib, int cpu, int offt)
+__unsafe static inline u64 snmp_get_cpu_field(void __percpu *mib, int cpu, int offt)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return *__unsafe_forge_single(unsigned long *,
-					      (unsigned long)per_cpu_ptr(mib, cpu) +
-					      (unsigned long)offt * sizeof(unsigned long));
-	}
+	return *__unsafe_forge_single(unsigned long *,
+				      (unsigned long)per_cpu_ptr(mib, cpu) +
+				      (unsigned long)offt * sizeof(unsigned long));
 #else
 	return  *(((unsigned long *)per_cpu_ptr(mib, cpu)) + offt);
 #endif
@@ -400,20 +375,17 @@ static inline void inet_get_local_port_range(const struct net *net, int *low, in
 bool inet_sk_get_local_port_range(const struct sock *sk, int *low, int *high);
 
 #ifdef CONFIG_SYSCTL
-static inline bool inet_is_local_reserved_port(const struct net *net, unsigned short port)
+__unsafe static inline bool inet_is_local_reserved_port(const struct net *net, unsigned short port)
 {
 	if (!net->ipv4.sysctl_local_reserved_ports)
 		return false;
 #ifdef __SAFE_C__
 	{
-		const unsigned long *__bidi_indexable p;
-
-		__unsafe {
-			p = __unsafe_forge_bidi_indexable(
+		const unsigned long *__bidi_indexable p =
+			__unsafe_forge_bidi_indexable(
 				const unsigned long *,
 				net->ipv4.sysctl_local_reserved_ports,
 				BITS_TO_LONGS(65536) * sizeof(unsigned long));
-		}
 		return test_bit(port, p);
 	}
 #else
@@ -446,9 +418,9 @@ static inline bool inet_port_requires_bind_service(struct net *net, unsigned sho
 __be32 inet_current_timestamp(void);
 
 /* From inetpeer.c */
-extern int inet_peer_threshold;
-extern int inet_peer_minttl;
-extern int inet_peer_maxttl;
+__unsafe extern int inet_peer_threshold;
+__unsafe extern int inet_peer_minttl;
+__unsafe extern int inet_peer_maxttl;
 
 void ipfrag_init(void);
 
@@ -869,7 +841,7 @@ int ip_defrag(struct net *net, struct sk_buff *skb, u32 user);
 #ifdef CONFIG_INET
 struct sk_buff *ip_check_defrag(struct net *net, struct sk_buff *skb, u32 user);
 #else
-static inline struct sk_buff *ip_check_defrag(struct net *net, struct sk_buff *skb, u32 user)
+__unsafe static inline struct sk_buff *ip_check_defrag(struct net *net, struct sk_buff *skb, u32 user)
 {
 	return skb;
 }
@@ -901,8 +873,6 @@ int __ip_options_compile(struct net *net, struct ip_options *opt,
 			 struct sk_buff *skb, __be32 *info);
 int ip_options_compile(struct net *net, struct ip_options *opt,
 		       struct sk_buff *skb);
-int ip_options_get(struct net *net, struct ip_options_rcu **optp,
-		   sockptr_t data, int optlen);
 void ip_options_undo(struct ip_options *opt);
 void ip_forward_options(struct sk_buff *skb);
 int ip_options_rcv_srr(struct sk_buff *skb, struct net_device *dev);
@@ -934,7 +904,7 @@ void ip_icmp_error(struct sock *sk, struct sk_buff *skb, int err, __be16 port,
 void ip_local_error(struct sock *sk, int err, __be32 daddr, __be16 dport,
 		    u32 info);
 
-static inline void ip_cmsg_recv(struct msghdr *msg, struct sk_buff *skb)
+__unsafe static inline void ip_cmsg_recv(struct msghdr *msg, struct sk_buff *skb)
 {
 	ip_cmsg_recv_offset(msg, skb->sk, skb, 0, 0);
 }
@@ -960,5 +930,35 @@ void ip_sock_set_pktinfo(struct sock *sk);
 void ip_sock_set_recverr(struct sock *sk);
 void ip_sock_set_tos(struct sock *sk, int val);
 void  __ip_sock_set_tos(struct sock *sk, int val);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct ip_ra_chain {
+	struct ip_ra_chain __rcu *next;
+	struct sock		*sk;
+	union {
+		void			(*destructor)(struct sock *);
+		struct sock		*saved_sk;
+	};
+	struct rcu_head		rcu;
+};
+
+int ip_append_data(struct sock *sk, struct flowi4 *fl4,
+		   int getfrag(void *from, char *to, int offset, int len,
+			       int odd, struct sk_buff *skb),
+		   void *from, int len, int protolen,
+		   struct ipcm_cookie *ipc,
+		   struct rtable **rt,
+		   unsigned int flags);
+struct sk_buff *ip_make_skb(struct sock *sk, struct flowi4 *fl4,
+			    int getfrag(void *from, char *to, int offset,
+					int len, int odd, struct sk_buff *skb),
+			    void *from, int length, int transhdrlen,
+			    struct ipcm_cookie *ipc, struct rtable **rtp,
+			    struct inet_cork *cork, unsigned int flags);
+int ip_options_get(struct net *net, struct ip_options_rcu **optp,
+		   sockptr_t data, int optlen);
 
 #endif	/* _IP_H */

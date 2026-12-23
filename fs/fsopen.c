@@ -19,41 +19,236 @@
 #include "internal.h"
 #include "mount.h"
 
-static inline const char *fetch_message_locked(struct fc_log *log, size_t len,
-					       bool *need_free)
+__unsafe static __always_inline const char *__null_terminated
+fsopen_log_pop_if_fits(struct fc_log *log, size_t len, bool *need_free,
+		       long *err)
 {
 	const char *__null_terminated p;
 	int index;
 
 	if (unlikely(log->head == log->tail)) {
-		__unsafe {
-			return __unsafe_forge_null_terminated(const char *,
-							      ERR_PTR(-ENODATA));
-		}
+		*err = -ENODATA;
+		return NULL;
 	}
 
 	index = log->tail & (ARRAY_SIZE(log->buffer) - 1);
-	__unsafe {
-		p = __unsafe_forge_null_terminated(const char *,
-						   log->buffer[index]);
-	}
+	p = __unsafe_forge_null_terminated(const char *, log->buffer[index]);
 	if (unlikely(strlen(p) > len)) {
-		__unsafe {
-			return __unsafe_forge_null_terminated(const char *,
-							      ERR_PTR(-EMSGSIZE));
-		}
+		*err = -EMSGSIZE;
+		return NULL;
 	}
 
-#ifdef __SAFE_C__
-	__unsafe { log->buffer[index] = 0; }
-#else
 	log->buffer[index] = NULL;
-#endif
 	*need_free = log->need_free & (1 << index);
 	log->need_free &= ~(1 << index);
 	log->tail++;
-
+	*err = 0;
 	return p;
+}
+
+static __always_inline const char *__bidi_indexable
+fsopen_nt_to_idx(const char *__null_terminated msg)
+{
+	return __null_terminated_to_indexable(msg);
+}
+
+static __always_inline void
+fsopen_kfree_buf(const char *__bidi_indexable p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline struct fs_context *
+fsopen_file_fc(struct file *file)
+{
+	return file->private_data;
+}
+
+static __always_inline struct fc_log *__safec_nullable
+fsopen_fc_log(const struct fs_context *fc)
+{
+	__unsafe { return fc->log.log; }
+}
+
+__unsafe static __always_inline struct fs_context *__safec_nullable
+fsopen_take_file_fc(struct file *file)
+{
+	struct fs_context *__single __safec_nullable fc = file->private_data;
+
+	if (fc)
+		file->private_data = NULL;
+	return fc;
+}
+
+__unsafe static __always_inline int
+fsopen_anon_getfd(struct fs_context *_Owned fc,
+		  const struct file_operations *fops, unsigned int o_flags)
+{
+	int fd = anon_inode_getfd("[fscontext]", fops, fc, O_RDWR | o_flags);
+
+	if (fd < 0)
+		put_fs_context(fc);
+	return fd;
+}
+
+__unsafe static __always_inline void
+fsopen_put_fc(struct fs_context *_Owned fc)
+{
+	put_fs_context(fc);
+}
+
+__unsafe static __always_inline int
+fsopen_alloc_log_buf(struct fs_context *fc)
+{
+	struct fc_log *__safec_nullable log = kzalloc_obj(*log);
+
+	if (!log)
+		return -ENOMEM;
+	refcount_set(&log->usage, 1);
+	log->owner = fc->fs_type->owner;
+	fc->log.log = log;
+	return 0;
+}
+
+__unsafe static __always_inline struct fs_context *_Owned __safec_nullable
+fsopen_mount_fc(const char __user *_fs_name, long *err)
+{
+	char *raw_name = strndup_user(_fs_name, PAGE_SIZE);
+	const char *__null_terminated fs_name;
+	struct file_system_type *__safec_nullable fs_type;
+	struct fs_context *fc;
+
+	if (IS_ERR(raw_name)) {
+		*err = PTR_ERR(raw_name);
+		return NULL;
+	}
+
+	fs_name = __unsafe_forge_null_terminated(const char *, raw_name);
+	audit_log_fsopen(fs_name);
+	fs_type = get_fs_type(fs_name);
+	kfree(raw_name);
+	if (!fs_type) {
+		*err = -ENODEV;
+		return NULL;
+	}
+
+	fc = fs_context_for_mount(fs_type, 0);
+	put_filesystem(fs_type);
+	if (IS_ERR(fc)) {
+		*err = PTR_ERR(fc);
+		return NULL;
+	}
+	*err = 0;
+	return fc;
+}
+
+__unsafe static __always_inline struct fs_context *_Owned __safec_nullable
+fsopen_reconfigure_fc(struct dentry *dentry, long *err)
+{
+	struct fs_context *fc = fs_context_for_reconfigure(dentry, 0, 0);
+
+	if (IS_ERR(fc)) {
+		*err = PTR_ERR(fc);
+		return NULL;
+	}
+	*err = 0;
+	return fc;
+}
+
+__unsafe static __always_inline struct filename *_Owned
+fsopen_getname_flags(const char __user *path, int flags)
+{
+	return getname_flags(path, flags);
+}
+
+__unsafe static __always_inline void
+fsopen_putname(struct filename *_Owned name)
+{
+	putname(name);
+}
+
+__unsafe static __always_inline struct vfsmount *__safec_nullable
+fsopen_path_mnt(const struct path *path)
+{
+	return path->mnt;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+fsopen_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+
+__unsafe static __always_inline struct dentry *
+fsopen_mnt_root(const struct vfsmount *mnt)
+{
+	return mnt->mnt_root;
+}
+
+static __always_inline struct dentry *__safec_nullable
+fsopen_fc_root(const struct fs_context *fc)
+{
+	__unsafe { return fc->root; }
+}
+
+static __always_inline struct super_block *
+fsopen_dentry_sb(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_sb; }
+}
+
+__unsafe static __always_inline struct user_namespace *
+fsopen_sb_user_ns(const struct super_block *sb)
+{
+	return sb->s_user_ns;
+}
+
+static __always_inline int
+fsopen_reconfigure_sb(struct fs_context *fc)
+{
+	struct super_block *sb;
+	int ret;
+
+	__unsafe { sb = fc->root->d_sb; }
+	down_write(&sb->s_umount);
+	ret = reconfigure_super(fc);
+	up_write(&sb->s_umount);
+	return ret;
+}
+
+__unsafe static __always_inline ssize_t
+fsopen_read_fc_msg(struct fs_context *fc, char __user *_buf, size_t len)
+{
+	const char *__bidi_indexable msg_buf;
+	const char *__null_terminated __safec_nullable message;
+	ssize_t err;
+	long msg_err;
+	bool need_free = false;
+	int n;
+
+	err = mutex_lock_interruptible(&fc->uapi_mutex);
+	if (err < 0)
+		return err;
+	{
+		struct fc_log *__safec_nullable log = fsopen_fc_log(fc);
+
+		if (!log) {
+			mutex_unlock(&fc->uapi_mutex);
+			return -ENODATA;
+		}
+		message = fsopen_log_pop_if_fits(log, len, &need_free,
+						 &msg_err);
+	}
+	mutex_unlock(&fc->uapi_mutex);
+	if (!message)
+		return msg_err;
+
+	msg_buf = fsopen_nt_to_idx(message);
+	n = strlen(message);
+	err = copy_to_user(_buf, msg_buf, n) ? -EFAULT : n;
+	if (need_free)
+		fsopen_kfree_buf(msg_buf);
+	return err;
 }
 
 /*
@@ -63,83 +258,17 @@ static inline const char *fetch_message_locked(struct fc_log *log, size_t len,
 static ssize_t fscontext_read(struct file *file,
 			      char __user *_buf, size_t len, loff_t *pos)
 {
-#ifdef __SAFE_C__
-	struct fs_context *__single fc;
-	const char *__bidi_indexable __safec_nullable p __free(kfree) = NULL;
-	const char *__null_terminated message;
-#else
-	struct fs_context *fc = file->private_data;
-	const char *p __free(kfree) = NULL, *message;
-#endif
-	ssize_t err;
-	bool need_free;
-	int n;
+	struct fs_context *fc = fsopen_file_fc(file);
 
-#ifdef __SAFE_C__
-	__unsafe { fc = file->private_data; }
-#endif
-	err = mutex_lock_interruptible(&fc->uapi_mutex);
-	if (err < 0)
-		return err;
-	{
-		struct fc_log *__safec_nullable log = fc->log.log;
-
-		if (!log) {
-			mutex_unlock(&fc->uapi_mutex);
-			return -ENODATA;
-		}
-		message = fetch_message_locked(log, len, &need_free);
-	}
-	mutex_unlock(&fc->uapi_mutex);
-#ifdef __SAFE_C__
-	{
-		const void *__single msg_ptr;
-		const char *__bidi_indexable msg_buf;
-
-		__unsafe { msg_ptr = __unsafe_forge_single(const void *, message); }
-		if (IS_ERR(msg_ptr))
-			return PTR_ERR(msg_ptr);
-
-		msg_buf = __null_terminated_to_indexable(message);
-		if (need_free)
-			p = msg_buf;
-
-		n = strlen(message);
-		if (copy_to_user(_buf, msg_buf, n))
-			return -EFAULT;
-	}
-#else
-	if (IS_ERR(message))
-		return PTR_ERR(message);
-
-	if (need_free)
-		p = message;
-
-	n = strlen(message);
-	if (copy_to_user(_buf, message, n))
-		return -EFAULT;
-#endif
-	return n;
+	return fsopen_read_fc_msg(fc, _buf, len);
 }
 
 static int fscontext_release(struct inode *inode, struct file *file)
 {
-#ifdef __SAFE_C__
-	struct fs_context *__single __safec_nullable fc;
+	struct fs_context *__safec_nullable fc = fsopen_take_file_fc(file);
 
-	__unsafe { fc = file->private_data; }
-	if (fc) {
-		__unsafe { file->private_data = 0; }
+	if (fc)
 		put_fs_context(fc);
-	}
-#else
-	struct fs_context *fc = file->private_data;
-
-	if (fc) {
-		file->private_data = NULL;
-		put_fs_context(fc);
-	}
-#endif
 	return 0;
 }
 
@@ -151,31 +280,14 @@ const struct file_operations fscontext_fops = {
 /*
  * Attach a filesystem context to a file and an fd.
  */
-static int fscontext_create_fd(struct fs_context *fc, unsigned int o_flags)
+static int fscontext_create_fd(struct fs_context *_Owned fc, unsigned int o_flags)
 {
-	int fd;
-
-	__unsafe {
-		fd = anon_inode_getfd("[fscontext]", &fscontext_fops, fc,
-				      O_RDWR | o_flags);
-	}
-	if (fd < 0)
-		put_fs_context(fc);
-	return fd;
+	return fsopen_anon_getfd(fc, &fscontext_fops, o_flags);
 }
 
 static int fscontext_alloc_log(struct fs_context *fc)
 {
-	{
-		struct fc_log *__safec_nullable log = kzalloc_obj(*log);
-
-		if (!log)
-			return -ENOMEM;
-		refcount_set(&log->usage, 1);
-		log->owner = fc->fs_type->owner;
-		fc->log.log = log;
-		return 0;
-	}
+	return fsopen_alloc_log_buf(fc);
 }
 
 /*
@@ -187,14 +299,8 @@ static int fscontext_alloc_log(struct fs_context *fc)
  */
 SYSCALL_DEFINE2(fsopen, const char __user *, _fs_name, unsigned int, flags)
 {
-	struct file_system_type *fs_type;
-	struct fs_context *fc;
-#ifdef __SAFE_C__
-	char *__single raw_name;
-	const char *__null_terminated fs_name;
-#else
-	const char *fs_name;
-#endif
+	struct fs_context *_Owned __safec_nullable fc;
+	long err;
 	int ret;
 
 	if (!may_mount())
@@ -203,34 +309,9 @@ SYSCALL_DEFINE2(fsopen, const char __user *, _fs_name, unsigned int, flags)
 	if (flags & ~FSOPEN_CLOEXEC)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
-	raw_name = strndup_user(_fs_name, PAGE_SIZE);
-	if (IS_ERR(raw_name))
-		return PTR_ERR(raw_name);
-
-	__unsafe { fs_name = __unsafe_forge_null_terminated(const char *, raw_name); }
-
-	audit_log_fsopen(fs_name);
-
-	fs_type = get_fs_type(fs_name);
-	kfree(raw_name);
-#else
-	fs_name = strndup_user(_fs_name, PAGE_SIZE);
-	if (IS_ERR(fs_name))
-		return PTR_ERR(fs_name);
-
-	audit_log_fsopen(fs_name);
-
-	fs_type = get_fs_type(fs_name);
-	kfree(fs_name);
-#endif
-	if (!fs_type)
-		return -ENODEV;
-
-	fc = fs_context_for_mount(fs_type, 0);
-	put_filesystem(fs_type);
-	if (IS_ERR(fc))
-		return PTR_ERR(fc);
+	fc = fsopen_mount_fc(_fs_name, &err);
+	if (!fc)
+		return err;
 
 	fc->phase = FS_CONTEXT_CREATE_PARAMS;
 
@@ -241,7 +322,7 @@ SYSCALL_DEFINE2(fsopen, const char __user *, _fs_name, unsigned int, flags)
 	return fscontext_create_fd(fc, flags & FSOPEN_CLOEXEC ? O_CLOEXEC : 0);
 
 err_fc:
-	put_fs_context(fc);
+	fsopen_put_fc(fc);
 	return ret;
 }
 
@@ -250,11 +331,13 @@ err_fc:
  */
 SYSCALL_DEFINE3(fspick, int, dfd, const char __user *, path, unsigned int, flags)
 {
-	struct fs_context *fc;
+	struct fs_context *_Owned __safec_nullable fc;
 	struct path target;
 	struct vfsmount *__safec_nullable mnt;
 	struct dentry *__safec_nullable dentry;
+	struct filename *_Owned filename;
 	unsigned int lookup_flags;
+	long err;
 	int ret;
 
 	if (!may_mount())
@@ -271,21 +354,22 @@ SYSCALL_DEFINE3(fspick, int, dfd, const char __user *, path, unsigned int, flags
 		lookup_flags &= ~LOOKUP_FOLLOW;
 	if (flags & FSPICK_NO_AUTOMOUNT)
 		lookup_flags &= ~LOOKUP_AUTOMOUNT;
-	CLASS(filename_flags, filename)(path,
+	filename = fsopen_getname_flags(path,
 			 (flags & FSPICK_EMPTY_PATH) ? LOOKUP_EMPTY : 0);
 	ret = filename_lookup(dfd, filename, lookup_flags, &target, NULL);
+	fsopen_putname(filename);
 	if (ret < 0)
 		goto err;
 
-	mnt = target.mnt;
-	dentry = target.dentry;
+	mnt = fsopen_path_mnt(&target);
+	dentry = fsopen_path_dentry(&target);
 	ret = -EINVAL;
-	if (!mnt || !dentry || mnt->mnt_root != dentry)
+	if (!mnt || !dentry || fsopen_mnt_root(mnt) != dentry)
 		goto err_path;
 
-	fc = fs_context_for_reconfigure(dentry, 0, 0);
-	if (IS_ERR(fc)) {
-		ret = PTR_ERR(fc);
+	fc = fsopen_reconfigure_fc(dentry, &err);
+	if (!fc) {
+		ret = err;
 		goto err_path;
 	}
 
@@ -299,7 +383,7 @@ SYSCALL_DEFINE3(fspick, int, dfd, const char __user *, path, unsigned int, flags
 	return fscontext_create_fd(fc, flags & FSPICK_CLOEXEC ? O_CLOEXEC : 0);
 
 err_fc:
-	put_fs_context(fc);
+	fsopen_put_fc(fc);
 err_path:
 	path_put(&target);
 err:
@@ -327,11 +411,11 @@ static int vfs_cmd_create(struct fs_context *fc, bool exclusive)
 	}
 
 	{
-		struct dentry *__safec_nullable root = fc->root;
+		struct dentry *__safec_nullable root = fsopen_fc_root(fc);
 
 		if (!root)
 			return -EINVAL;
-		sb = root->d_sb;
+		sb = fsopen_dentry_sb(root);
 	}
 	ret = security_sb_kern_mount(sb);
 	if (unlikely(ret)) {
@@ -357,22 +441,20 @@ static int vfs_cmd_reconfigure(struct fs_context *fc)
 	fc->phase = FS_CONTEXT_RECONFIGURING;
 
 	{
-		struct dentry *__safec_nullable root = fc->root;
+		struct dentry *__safec_nullable root = fsopen_fc_root(fc);
 
 		if (!root) {
 			fc->phase = FS_CONTEXT_FAILED;
 			return -EINVAL;
 		}
-		sb = root->d_sb;
+		sb = fsopen_dentry_sb(root);
 	}
-	if (!ns_capable(sb->s_user_ns, CAP_SYS_ADMIN)) {
+	if (!ns_capable(fsopen_sb_user_ns(sb), CAP_SYS_ADMIN)) {
 		fc->phase = FS_CONTEXT_FAILED;
 		return -EPERM;
 	}
 
-	down_write(&sb->s_umount);
-	ret = reconfigure_super(fc);
-	up_write(&sb->s_umount);
+	ret = fsopen_reconfigure_sb(fc);
 	if (ret) {
 		fc->phase = FS_CONTEXT_FAILED;
 		return ret;
@@ -453,6 +535,132 @@ static int vfs_fsconfig_locked(struct fs_context *fc, int cmd,
  * (*) fsconfig_set_fd: An open file descriptor is specified.  @_value must be
  *     NULL and @aux indicates the file descriptor.
  */
+__unsafe static __always_inline int
+fsopen_do_fsconfig(int fd, unsigned int cmd, const char __user *_key,
+		   const void __user *_value, int aux)
+{
+	struct fs_context *__single fc;
+	int ret;
+	int lookup_flags = 0;
+	struct fs_parameter param = {
+		.type	= fs_value_is_undefined,
+	};
+
+	CLASS(fd, f)(fd);
+	if (fd_empty(f))
+		return -EBADF;
+	if (fd_file(f)->f_op != &fscontext_fops)
+		return -EINVAL;
+
+	fc = fd_file(f)->private_data;
+
+	if (_key) {
+		char *__single key = strndup_user(_key, 256);
+
+		if (IS_ERR(key))
+			return PTR_ERR(key);
+		param.key = __unsafe_forge_null_terminated(const char *, key);
+	}
+
+	switch (cmd) {
+	case FSCONFIG_SET_FLAG:
+		param.type = fs_value_is_flag;
+		break;
+	case FSCONFIG_SET_STRING: {
+		char *__single str;
+
+		param.type = fs_value_is_string;
+		str = strndup_user(__unsafe_forge_null_terminated(const char __user *, _value),
+				   256);
+		if (IS_ERR(str)) {
+			ret = PTR_ERR(str);
+			goto out_key;
+		}
+		param.string = str;
+		param.size = strlen(__unsafe_forge_null_terminated(const char *, str));
+		break;
+	}
+	case FSCONFIG_SET_BINARY: {
+		void *__single blob;
+
+		param.type = fs_value_is_blob;
+		param.size = aux;
+		blob = memdup_user_nul(_value, aux);
+		if (IS_ERR(blob)) {
+			ret = PTR_ERR(blob);
+			goto out_key;
+		}
+		param.blob = blob;
+		break;
+	}
+	case FSCONFIG_SET_PATH_EMPTY:
+		lookup_flags = LOOKUP_EMPTY;
+		fallthrough;
+	case FSCONFIG_SET_PATH: {
+		struct filename *__single name;
+
+		param.type = fs_value_is_filename;
+		name = getname_flags(__unsafe_forge_null_terminated(const char __user *, _value),
+				     lookup_flags);
+		if (IS_ERR(name)) {
+			ret = PTR_ERR(name);
+			goto out_key;
+		}
+		param.dirfd = aux;
+		param.name = name;
+		param.size = strlen(name->name);
+		break;
+	}
+	case FSCONFIG_SET_FD: {
+		struct file *__single __safec_nullable file;
+
+		param.type = fs_value_is_file;
+		ret = -EBADF;
+		file = fget_raw(aux);
+		if (!file)
+			goto out_key;
+		param.file = file;
+		param.dirfd = aux;
+		break;
+	}
+	default:
+		break;
+	}
+
+	ret = mutex_lock_interruptible(&fc->uapi_mutex);
+	if (ret == 0) {
+		ret = vfs_fsconfig_locked(fc, cmd, &param);
+		mutex_unlock(&fc->uapi_mutex);
+	}
+
+	/* Clean up the our record of any value that we obtained from
+	 * userspace.  Note that the value may have been stolen by the LSM or
+	 * filesystem, in which case the value pointer will have been cleared.
+	 */
+	switch (cmd) {
+	case FSCONFIG_SET_STRING:
+	case FSCONFIG_SET_BINARY:
+		if (param.string)
+			kfree(param.string);
+		break;
+	case FSCONFIG_SET_PATH:
+	case FSCONFIG_SET_PATH_EMPTY:
+		if (param.name)
+			putname(param.name);
+		break;
+	case FSCONFIG_SET_FD:
+		if (param.file)
+			fput(param.file);
+		break;
+	default:
+		break;
+	}
+out_key:
+	if (param.key)
+		kfree(__unsafe_forge_single(const void *, param.key));
+	return ret;
+}
+
 SYSCALL_DEFINE5(fsconfig,
 		int, fd,
 		unsigned int, cmd,
@@ -460,13 +668,7 @@ SYSCALL_DEFINE5(fsconfig,
 		const void __user *, _value,
 		int, aux)
 {
-	struct fs_context *__single fc;
-	int ret;
 	int lookup_flags = 0;
-
-	struct fs_parameter param = {
-		.type	= fs_value_is_undefined,
-	};
 
 	if (fd < 0)
 		return -EINVAL;
@@ -503,221 +705,6 @@ SYSCALL_DEFINE5(fsconfig,
 		return -EOPNOTSUPP;
 	}
 
-	CLASS(fd, f)(fd);
-	if (fd_empty(f))
-		return -EBADF;
-	if (fd_file(f)->f_op != &fscontext_fops)
-		return -EINVAL;
-
-#ifdef __SAFE_C__
-	__unsafe { fc = fd_file(f)->private_data; }
-
-	if (_key) {
-		char *__single key = strndup_user(_key, 256);
-
-		if (IS_ERR(key))
-			return PTR_ERR(key);
-		__unsafe {
-			param.key = __unsafe_forge_null_terminated(const char *,
-								   key);
-		}
-	}
-
-	switch (cmd) {
-	case FSCONFIG_SET_FLAG:
-		param.type = fs_value_is_flag;
-		break;
-	case FSCONFIG_SET_STRING: {
-		char *__single str;
-
-		param.type = fs_value_is_string;
-		__unsafe {
-			str = strndup_user(__unsafe_forge_null_terminated(const char __user *, _value),
-					   256);
-		}
-		if (IS_ERR(str)) {
-			ret = PTR_ERR(str);
-			goto out_key;
-		}
-		__unsafe {
-			param.string = str;
-			param.size = strlen(__unsafe_forge_null_terminated(const char *, str));
-		}
-		break;
-	}
-	case FSCONFIG_SET_BINARY: {
-		void *__single blob;
-
-		param.type = fs_value_is_blob;
-		param.size = aux;
-		blob = memdup_user_nul(_value, aux);
-		if (IS_ERR(blob)) {
-			ret = PTR_ERR(blob);
-			goto out_key;
-		}
-		__unsafe { param.blob = blob; }
-		break;
-	}
-	case FSCONFIG_SET_PATH_EMPTY:
-		lookup_flags = LOOKUP_EMPTY;
-		fallthrough;
-	case FSCONFIG_SET_PATH: {
-		struct filename *__single name;
-
-		param.type = fs_value_is_filename;
-		__unsafe {
-			name = getname_flags(__unsafe_forge_null_terminated(const char __user *, _value),
-					     lookup_flags);
-		}
-		if (IS_ERR(name)) {
-			ret = PTR_ERR(name);
-			goto out_key;
-		}
-		param.dirfd = aux;
-		__unsafe {
-			param.name = name;
-			param.size = strlen(name->name);
-		}
-		break;
-	}
-	case FSCONFIG_SET_FD: {
-		struct file *__single __safec_nullable file;
-
-		param.type = fs_value_is_file;
-		ret = -EBADF;
-		file = fget_raw(aux);
-		if (!file)
-			goto out_key;
-		__unsafe { param.file = file; }
-		param.dirfd = aux;
-		break;
-	}
-	default:
-		break;
-	}
-
-	ret = mutex_lock_interruptible(&fc->uapi_mutex);
-	if (ret == 0) {
-		ret = vfs_fsconfig_locked(fc, cmd, &param);
-		mutex_unlock(&fc->uapi_mutex);
-	}
-
-	/* Clean up the our record of any value that we obtained from
-	 * userspace.  Note that the value may have been stolen by the LSM or
-	 * filesystem, in which case the value pointer will have been cleared.
-	 */
-	switch (cmd) {
-	case FSCONFIG_SET_STRING:
-	case FSCONFIG_SET_BINARY:
-		__unsafe {
-			if (param.string)
-				kfree(param.string);
-		}
-		break;
-	case FSCONFIG_SET_PATH:
-	case FSCONFIG_SET_PATH_EMPTY:
-		__unsafe {
-			if (param.name)
-				putname(param.name);
-		}
-		break;
-	case FSCONFIG_SET_FD:
-		__unsafe {
-			if (param.file)
-				fput(param.file);
-		}
-		break;
-	default:
-		break;
-	}
-out_key:
-	if (param.key)
-		__unsafe { kfree(__unsafe_forge_single(const void *, param.key)); }
-#else
-	fc = fd_file(f)->private_data;
-
-	if (_key) {
-		param.key = strndup_user(_key, 256);
-		if (IS_ERR(param.key))
-			return PTR_ERR(param.key);
-	}
-
-	switch (cmd) {
-	case FSCONFIG_SET_FLAG:
-		param.type = fs_value_is_flag;
-		break;
-	case FSCONFIG_SET_STRING:
-		param.type = fs_value_is_string;
-		param.string = strndup_user(_value, 256);
-		if (IS_ERR(param.string)) {
-			ret = PTR_ERR(param.string);
-			goto out_key;
-		}
-		param.size = strlen(param.string);
-		break;
-	case FSCONFIG_SET_BINARY:
-		param.type = fs_value_is_blob;
-		param.size = aux;
-		param.blob = memdup_user_nul(_value, aux);
-		if (IS_ERR(param.blob)) {
-			ret = PTR_ERR(param.blob);
-			goto out_key;
-		}
-		break;
-	case FSCONFIG_SET_PATH_EMPTY:
-		lookup_flags = LOOKUP_EMPTY;
-		fallthrough;
-	case FSCONFIG_SET_PATH:
-		param.type = fs_value_is_filename;
-		param.name = getname_flags(_value, lookup_flags);
-		if (IS_ERR(param.name)) {
-			ret = PTR_ERR(param.name);
-			goto out_key;
-		}
-		param.dirfd = aux;
-		param.size = strlen(param.name->name);
-		break;
-	case FSCONFIG_SET_FD:
-		param.type = fs_value_is_file;
-		ret = -EBADF;
-		param.file = fget_raw(aux);
-		if (!param.file)
-			goto out_key;
-		param.dirfd = aux;
-		break;
-	default:
-		break;
-	}
-
-	ret = mutex_lock_interruptible(&fc->uapi_mutex);
-	if (ret == 0) {
-		ret = vfs_fsconfig_locked(fc, cmd, &param);
-		mutex_unlock(&fc->uapi_mutex);
-	}
-
-	/* Clean up the our record of any value that we obtained from
-	 * userspace.  Note that the value may have been stolen by the LSM or
-	 * filesystem, in which case the value pointer will have been cleared.
-	 */
-	switch (cmd) {
-	case FSCONFIG_SET_STRING:
-	case FSCONFIG_SET_BINARY:
-		kfree(param.string);
-		break;
-	case FSCONFIG_SET_PATH:
-	case FSCONFIG_SET_PATH_EMPTY:
-		if (param.name)
-			putname(param.name);
-		break;
-	case FSCONFIG_SET_FD:
-		if (param.file)
-			fput(param.file);
-		break;
-	default:
-		break;
-	}
-out_key:
-	kfree(param.key);
-#endif
-	return ret;
+	(void)lookup_flags;
+	return fsopen_do_fsconfig(fd, cmd, _key, _value, aux);
 }

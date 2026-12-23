@@ -1204,19 +1204,13 @@ static inline int clk_drop_range(struct clk *__safec_nullable clk)
  * Behaves the same as clk_get() except where there is no clock producer. In
  * this case, instead of returning -ENOENT, the function returns NULL.
  */
-__unsafe static inline bool
-__safec_clk_is_enoent(const struct clk *__safec_nullable clk)
-{
-	return IS_ERR(clk) && PTR_ERR(clk) == -ENOENT;
-}
-
 static inline struct clk *__safec_nullable
 clk_get_optional(struct device *__safec_nullable dev,
 		 const char *__safec_nullable id)
 {
 	struct clk *__safec_nullable clk = clk_get(dev, id);
 
-	if (__safec_clk_is_enoent(clk))
+	if (IS_ERR(clk) && PTR_ERR(clk) == -ENOENT)
 		return NULL;
 
 	return clk;

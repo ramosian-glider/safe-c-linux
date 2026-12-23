@@ -9,7 +9,7 @@ struct module;
 
 struct fib_notifier_info {
 	int family;
-	struct netlink_ext_ack  *extack;
+	struct netlink_ext_ack  *_Unchecked __safec_nullable extack;
 };
 
 enum fib_event_type {
@@ -31,7 +31,7 @@ struct fib_notifier_ops {
 	unsigned int (*fib_seq_read)(const struct net *net);
 	int (*fib_dump)(struct net *net, struct notifier_block *nb,
 			struct netlink_ext_ack *extack);
-	struct module *owner;
+	struct module *_Unchecked __safec_nullable owner;
 	struct rcu_head rcu;
 };
 

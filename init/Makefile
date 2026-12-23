@@ -59,9 +59,12 @@ include/generated/utsversion.h: FORCE
 	$(call filechk,uts_version)
 
 SAFEC_OWNERSHIP_calibrate.o := y
+SAFEC_OWNERSHIP_do_mounts_initrd.o := y
+SAFEC_OWNERSHIP_init_task.o := y
+SAFEC_OWNERSHIP_initramfs.o := y
+SAFEC_OWNERSHIP_main.o := y
 SAFEC_OWNERSHIP_version.o := y
 SAFEC_OWNERSHIP_version-timestamp.o := y
-SAFEC_OWNERSHIP_do_mounts_initrd.o := y
 
 $(obj)/version-timestamp.o: include/generated/utsversion.h
 CFLAGS_version-timestamp.o := -include include/generated/utsversion.h

@@ -53,21 +53,18 @@
 #include "vmalloc.h"
 
 #ifdef __SAFE_C__
-static inline pgd_t *__bidi_indexable __vm_pgd_bidi(pgd_t *p, unsigned long addr)
+__unsafe static inline pgd_t *__bidi_indexable
+__vm_pgd_bidi(pgd_t *p, unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(pgd_t *, p,
-			(PTRS_PER_PGD - pgd_index(addr)) * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(pgd_t *, p,
+		(PTRS_PER_PGD - pgd_index(addr)) * sizeof(*p));
 }
 
-static inline p4d_t *__bidi_indexable
+__unsafe static inline p4d_t *__bidi_indexable
 __vm_p4d_bidi_nonnull(p4d_t *p, unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(p4d_t *, p,
-			(PTRS_PER_P4D - p4d_index(addr)) * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(p4d_t *, p,
+		(PTRS_PER_P4D - p4d_index(addr)) * sizeof(*p));
 }
 
 static inline p4d_t *__bidi_indexable __safec_nullable
@@ -78,13 +75,11 @@ __vm_p4d_bidi(p4d_t *__safec_nullable p, unsigned long addr)
 	return __vm_p4d_bidi_nonnull(p, addr);
 }
 
-static inline pud_t *__bidi_indexable
+__unsafe static inline pud_t *__bidi_indexable
 __vm_pud_bidi_nonnull(pud_t *p, unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(pud_t *, p,
-			(PTRS_PER_PUD - pud_index(addr)) * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(pud_t *, p,
+		(PTRS_PER_PUD - pud_index(addr)) * sizeof(*p));
 }
 
 static inline pud_t *__bidi_indexable __safec_nullable
@@ -95,13 +90,11 @@ __vm_pud_bidi(pud_t *__safec_nullable p, unsigned long addr)
 	return __vm_pud_bidi_nonnull(p, addr);
 }
 
-static inline pmd_t *__bidi_indexable
+__unsafe static inline pmd_t *__bidi_indexable
 __vm_pmd_bidi_nonnull(pmd_t *p, unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(pmd_t *, p,
-			(PTRS_PER_PMD - pmd_index(addr)) * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(pmd_t *, p,
+		(PTRS_PER_PMD - pmd_index(addr)) * sizeof(*p));
 }
 
 static inline pmd_t *__bidi_indexable __safec_nullable
@@ -112,100 +105,442 @@ __vm_pmd_bidi(pmd_t *__safec_nullable p, unsigned long addr)
 	return __vm_pmd_bidi_nonnull(p, addr);
 }
 
-static inline pte_t *__bidi_indexable
+__unsafe static inline pte_t *__bidi_indexable
 __vm_pte_bidi_nonnull(pte_t *p, unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(pte_t *, p,
-			(PTRS_PER_PTE - pte_index(addr)) * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(pte_t *, p,
+		(PTRS_PER_PTE - pte_index(addr)) * sizeof(*p));
 }
 
-static inline void *__vm_ulong_to_void(unsigned long addr)
+__unsafe static inline void *_Static __vm_ulong_to_void(unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, addr);
-	}
+	return __unsafe_forge_single(void *_Static, addr);
 }
 
-static inline const void *__vm_ulong_to_const_void(unsigned long addr)
+__unsafe static inline const void *_Static
+__vm_ulong_to_const_void(unsigned long addr)
 {
-	__unsafe {
-		return __unsafe_forge_single(const void *, addr);
-	}
+	return __unsafe_forge_single(const void *_Static, addr);
 }
 
-#define __vm_caller() ({ \
-	const void *__single __safec_c; \
-	__unsafe { \
-		__safec_c = __unsafe_forge_single(const void *, \
-						  __builtin_return_address(0)); \
-	} \
-	__safec_c; \
-})
-
-static inline void *__vm_void_add(void *p, unsigned long off)
+__unsafe static __always_inline const void *_Static __single
+__vm_caller(void)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, (unsigned long)p + off);
-	}
+	return __unsafe_forge_single(const void *_Static,
+				     (unsigned long)__builtin_return_address(0));
 }
 
-static inline void *__vm_unconst_void_add(const void *p, unsigned long off)
+__unsafe static inline void *_Static __vm_void_add(void *_Unchecked p, unsigned long off)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, (unsigned long)p + off);
-	}
+	return __unsafe_forge_single(void *_Static, (unsigned long)p + off);
 }
 
-static inline void *__bidi_indexable
-__vm_forge_alloc_size(const void *p, size_t size)
+__unsafe static inline void *_Static
+__vm_unconst_void_add(const void *_Unchecked p, unsigned long off)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, p, size);
-	}
+	return __unsafe_forge_single(void *_Static, (unsigned long)p + off);
 }
 
-static inline struct page *__vm_page_add(struct page *p, unsigned long off)
+__unsafe static inline void *_Static __bidi_indexable
+__vm_forge_alloc_size(const void *_Unchecked p, size_t size)
+{
+	return __unsafe_forge_bidi_indexable(void *_Static, p, size);
+}
+
+__unsafe static inline struct page *__vm_page_add(struct page *p, unsigned long off)
+{
+	return __unsafe_forge_single(struct page *,
+				     (unsigned long)p + off * sizeof(*p));
+}
+
+__unsafe static inline struct rb_node *__safec_nullable
+__vm_rb_parent(const struct rb_node *n)
+{
+	return __unsafe_forge_single(struct rb_node *__safec_nullable,
+				     n->__rb_parent_color & ~3);
+}
+
+static inline struct rb_node *__safec_nullable
+__vm_rb_root_node(const struct rb_root *root)
 {
 	__unsafe {
-		return __unsafe_forge_single(struct page *,
-					     (unsigned long)p + off * sizeof(*p));
+		return root->rb_node;
 	}
 }
 
 static inline struct rb_node *__safec_nullable
-__vm_rb_parent(const struct rb_node *n)
+__vm_rb_left(const struct rb_node *n)
 {
 	__unsafe {
-		return __unsafe_forge_single(struct rb_node *,
-					     n->__rb_parent_color & ~3);
+		return n->rb_left;
 	}
 }
 
-typedef struct page *__vm_page_ptr_t;
-
-static inline __vm_page_ptr_t *__bidi_indexable
-__vm_pages_bidi(__vm_page_ptr_t *pages, unsigned long nr)
+static inline struct rb_node *__safec_nullable
+__vm_rb_right(const struct rb_node *n)
 {
 	__unsafe {
-		return __unsafe_forge_bidi_indexable(__vm_page_ptr_t *, pages,
-						     nr * sizeof(*pages));
+		return n->rb_right;
 	}
 }
 
-static inline void __vm_clear_page_slot(struct page **pages, unsigned long nr,
-					unsigned long idx)
+__unsafe static inline struct vmap_area *
+__vm_rb_entry(struct rb_node *n)
 {
-	__unsafe {
-		void *__safec_nullable *__unsafe_indexable slot =
-			(void *__safec_nullable *__unsafe_indexable)((unsigned long)pages + idx * sizeof(*pages));
-		(void)nr;
-		*slot = NULL;
-	}
+	return rb_entry(n, struct vmap_area, rb_node);
 }
 
-static inline struct vm_struct *__safec_nullable
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_rb_entry_safe(struct rb_node *__safec_nullable n)
+{
+	return rb_entry_safe(n, struct vmap_area, rb_node);
+}
+
+__unsafe static inline const struct vmap_area *__safec_nullable
+__vm_rb_entry_safe_const(const struct rb_node *__safec_nullable n)
+{
+	return rb_entry_safe(n, const struct vmap_area, rb_node);
+}
+
+__unsafe static inline void __vm_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static inline void __noreturn __vm_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline struct page *_Static __vm_p4d_page(p4d_t p)
+{
+	return p4d_page(p);
+}
+
+__unsafe static inline struct page *_Static __vm_pud_page(pud_t p)
+{
+	return pud_page(p);
+}
+
+__unsafe static inline struct page *_Static __vm_pmd_page(pmd_t p)
+{
+	return pmd_page(p);
+}
+
+__unsafe static inline struct page *_Static __vm_pte_page(pte_t p)
+{
+	return pte_page(p);
+}
+
+__unsafe static inline struct page *_Static __vm_pfn_to_page(unsigned long pfn)
+{
+	return pfn_to_page(pfn);
+}
+
+__unsafe static inline struct page *_Static __vm_zero_page(void)
+{
+	return ZERO_PAGE(0);
+}
+
+__unsafe static inline unsigned long __vm_kasan_reset_tag_ulong(unsigned long addr)
+{
+	return (unsigned long)kasan_reset_tag(
+		__unsafe_forge_single(const void *, addr));
+}
+
+__unsafe static inline size_t __vm_area_size(const struct vm_struct *area)
+{
+	return get_vm_area_size(area);
+}
+
+__unsafe static inline void *_Static
+__vm_area_addr(const struct vm_struct *area)
+{
+	return __unsafe_forge_single(void *_Static, (unsigned long)area->addr);
+}
+
+__unsafe static inline int
+__vm_check_ioremap_area(unsigned long addr, unsigned long end)
+{
+	struct vm_struct *area =
+		find_vm_area(__unsafe_forge_single(const void *, addr));
+
+	if (!area || !(area->flags & VM_IOREMAP)) {
+		WARN_ONCE(1, "vm_area at addr %lx is not marked as VM_IOREMAP\n", addr);
+		return -EINVAL;
+	}
+	if (addr != (unsigned long)area->addr ||
+	    end != (unsigned long)area->addr + get_vm_area_size(area)) {
+		WARN_ONCE(1, "ioremap request [%lx,%lx) doesn't match vm_area [%lx, %lx)\n",
+			  addr, end, (long)area->addr,
+			  (long)area->addr + get_vm_area_size(area));
+		return -ERANGE;
+	}
+	return 0;
+}
+
+__unsafe static inline void
+__vm_free_vm_area_check(struct vm_struct *area)
+{
+	struct vm_struct *ret = remove_vm_area(area->addr);
+
+	BUG_ON(ret != area);
+	kfree(area);
+}
+
+typedef struct page *_Unchecked __vm_page_ptr_t;
+
+struct vmap_node;
+struct vmap_block;
+
+struct __vm_va_box {
+	struct vmap_area *_Unchecked __safec_nullable va;
+};
+
+struct __vm_vn_box {
+	struct vmap_node *_Unchecked __safec_nullable vn;
+};
+
+struct __vm_vb_box {
+	struct vmap_block *_Unchecked __safec_nullable vb;
+};
+
+struct __vm_rb_box {
+	struct rb_node *_Unchecked __safec_nullable n;
+};
+
+struct __vm_vm_box {
+	struct vm_struct *_Unchecked __safec_nullable vm;
+};
+
+struct __vm_va_link {
+	unsigned long link_addr;
+	unsigned long parent_addr;
+};
+
+__unsafe static inline int
+__vm_kmsan_vmap_pages_range_noflush(unsigned long addr, unsigned long end,
+				    pgprot_t prot, __vm_page_ptr_t *pages,
+				    unsigned int page_shift, gfp_t gfp_mask)
+{
+	return kmsan_vmap_pages_range_noflush(addr, end, prot, pages,
+					      page_shift, gfp_mask);
+}
+
+__unsafe static inline struct page *__safec_nullable
+__vm_get_page_nullable(__vm_page_ptr_t *pages, unsigned long nr,
+		       unsigned long idx)
+{
+	unsigned long p = (unsigned long)__unsafe_forge_bidi_indexable(
+		__vm_page_ptr_t *, pages, nr * sizeof(*pages))[idx];
+
+	return p ? __unsafe_forge_single(struct page *, p) : NULL;
+}
+
+__unsafe static inline struct page *
+__vm_get_page(__vm_page_ptr_t *pages, unsigned long nr, unsigned long idx)
+{
+	return __unsafe_forge_single(struct page *,
+		__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, pages,
+					      nr * sizeof(*pages))[idx]);
+}
+
+__unsafe static inline struct page *
+__vm_area_get_page(const struct vm_struct *vm, unsigned long idx)
+{
+	return __unsafe_forge_single(struct page *,
+		__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, vm->pages,
+					      vm->nr_pages * sizeof(*vm->pages))[idx]);
+}
+
+__unsafe static inline void
+__vm_area_set_page(struct vm_struct *vm, unsigned long idx,
+		   struct page *__safec_nullable page)
+{
+	__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, vm->pages,
+				      vm->nr_pages * sizeof(*vm->pages))[idx] = page;
+}
+
+__unsafe static inline void
+__vm_area_free_pages_bulk(struct vm_struct *vm, unsigned long start_idx,
+			  unsigned long count)
+{
+	free_pages_bulk(
+		__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, vm->pages,
+					      vm->nr_pages * sizeof(*vm->pages)) + start_idx,
+		count);
+}
+
+__unsafe static inline bool
+__vm_alloc_page_array(unsigned long array_size, gfp_t nested_gfp, int node,
+		      struct vm_struct *area)
+{
+	struct page *_Unchecked *__safec_nullable alloc_pages;
+
+	if (array_size > PAGE_SIZE) {
+		alloc_pages = __vmalloc_node_noprof(array_size, 1,
+						    nested_gfp, node,
+						    area->caller);
+	} else {
+		alloc_pages = kmalloc_node_noprof(array_size, nested_gfp,
+						  node);
+	}
+
+	if (!alloc_pages)
+		return false;
+
+	area->pages = alloc_pages;
+	return true;
+}
+
+__unsafe static inline void
+__vm_warn_alloc_page_array(gfp_t gfp_mask, unsigned long bytes, unsigned long array_size)
+{
+	warn_alloc(gfp_mask, NULL,
+		   "vmalloc error: size %lu, failed to allocated page array size %lu",
+		   bytes, array_size);
+}
+
+__unsafe static inline void
+__vm_warn_alloc_pages(gfp_t gfp_mask, unsigned long bytes)
+{
+	warn_alloc(gfp_mask, NULL,
+		   "vmalloc error: size %lu, failed to allocate pages",
+		   bytes);
+}
+
+__unsafe static inline void
+__vm_warn_alloc_map(gfp_t gfp_mask, unsigned long bytes)
+{
+	warn_alloc(gfp_mask, NULL,
+		   "vmalloc error: size %lu, failed to map pages",
+		   bytes);
+}
+
+__unsafe static inline void
+__vm_warn_alloc_total(gfp_t gfp_mask, unsigned long size)
+{
+	warn_alloc(gfp_mask, NULL,
+		   "vmalloc error: size %lu, exceeds total pages",
+		   size);
+}
+
+__unsafe static inline void
+__vm_warn_alloc_vm_struct(gfp_t gfp_mask, unsigned long size,
+			  unsigned long align, bool nofail)
+{
+	warn_alloc(gfp_mask, NULL,
+		   "vmalloc error: size %lu, align 0x%lx, vm_struct allocation failed%s",
+		   size, align, nofail ? ". Retrying." : "");
+}
+
+__unsafe static inline void
+__vm_set_page(__vm_page_ptr_t *pages, unsigned long nr, unsigned long idx,
+	      struct page *__safec_nullable page)
+{
+	__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, pages,
+				      nr * sizeof(*pages))[idx] = page;
+}
+
+__unsafe static inline unsigned long
+__vm_alloc_pages_bulk_mempolicy(gfp_t gfp, unsigned long nr_req,
+				__vm_page_ptr_t *pages,
+				unsigned long nr_pages, unsigned long offset)
+{
+	return alloc_pages_bulk_mempolicy_noprof(gfp, nr_req,
+		__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, pages,
+					      nr_pages * sizeof(*pages)) + offset);
+}
+
+__unsafe static inline unsigned long
+__vm_alloc_pages_bulk_node(gfp_t gfp, int nid, unsigned long nr_req,
+			   __vm_page_ptr_t *pages,
+			   unsigned long nr_pages, unsigned long offset)
+{
+	return alloc_pages_bulk_node_noprof(gfp, nid, nr_req,
+		__unsafe_forge_bidi_indexable(__vm_page_ptr_t *, pages,
+					      nr_pages * sizeof(*pages)) + offset);
+}
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_box_va(const struct __vm_va_box *box)
+{
+	unsigned long p = (unsigned long)box->va;
+
+	return p ? __unsafe_forge_single(struct vmap_area *, p) : NULL;
+}
+
+__unsafe static inline struct vmap_node *__safec_nullable
+__vm_box_vn(const struct __vm_vn_box *box)
+{
+	unsigned long p = (unsigned long)box->vn;
+
+	return p ? __unsafe_forge_single(struct vmap_node *, p) : NULL;
+}
+
+__unsafe static inline struct vmap_block *__safec_nullable
+__vm_box_vb(const struct __vm_vb_box *box)
+{
+	unsigned long p = (unsigned long)box->vb;
+
+	return p ? __unsafe_forge_single(struct vmap_block *, p) : NULL;
+}
+
+__unsafe static inline struct rb_node *__safec_nullable
+__vm_box_rb(const struct __vm_rb_box *box)
+{
+	unsigned long p = (unsigned long)box->n;
+
+	return p ? __unsafe_forge_single(struct rb_node *, p) : NULL;
+}
+
+__unsafe static inline struct vm_struct *__safec_nullable
+__vm_box_vm(const struct __vm_vm_box *box)
+{
+	unsigned long p = (unsigned long)box->vm;
+
+	return p ? __unsafe_forge_single(struct vm_struct *, p) : NULL;
+}
+
+static inline void
+__vm_va_link_set_root(struct __vm_va_link *pos, struct rb_root *root)
+{
+	pos->link_addr = (unsigned long)&root->rb_node;
+	pos->parent_addr = 0;
+}
+
+static inline void
+__vm_va_link_set_child(struct __vm_va_link *pos, struct rb_node *parent,
+		       bool is_right)
+{
+	pos->link_addr = is_right ? (unsigned long)&parent->rb_right :
+				    (unsigned long)&parent->rb_left;
+	pos->parent_addr = (unsigned long)parent;
+}
+
+static inline bool
+__vm_va_link_is_right(const struct rb_node *parent,
+		      struct __vm_va_link *pos)
+{
+	return (unsigned long)&parent->rb_right == pos->link_addr;
+}
+
+__unsafe static inline struct rb_node *__safec_nullable
+__vm_va_link_parent(struct __vm_va_link *pos)
+{
+	return pos->parent_addr ?
+		__unsafe_forge_single(struct rb_node *, pos->parent_addr) :
+		NULL;
+}
+
+__unsafe static inline void
+__vm_va_link_rb_node(struct rb_node *node, struct __vm_va_link *pos)
+{
+	rb_link_node(node, __vm_va_link_parent(pos),
+		     (struct rb_node *__safec_nullable *)pos->link_addr);
+}
+
+static inline struct vm_struct *_Static __safec_nullable
 __vm_va_vm(const struct vmap_area *va)
 {
 	__unsafe {
@@ -216,12 +551,10 @@ __vm_va_vm(const struct vmap_area *va)
 static inline void __vm_va_set_vm(struct vmap_area *va,
 				  struct vm_struct *__safec_nullable vm)
 {
-	__unsafe {
-		va->vm = vm;
-	}
+	va->vm = vm;
 }
 
-static inline struct vm_struct *__safec_nullable
+static inline struct vm_struct *_Static __safec_nullable
 __vm_next(const struct vm_struct *vm)
 {
 	__unsafe {
@@ -232,97 +565,133 @@ __vm_next(const struct vm_struct *vm)
 static inline void __vm_set_next(struct vm_struct *vm,
 				 struct vm_struct *__safec_nullable next)
 {
-	__unsafe {
-		vm->next = next;
-	}
+	vm->next = next;
 }
 
 static inline bool __vm_llist_add(struct vm_struct *vm, struct llist_head *head)
 {
+	return llist_add(&vm->llnode, head);
+}
+
+__unsafe static inline struct vm_struct *__vm_llnode_to_vm(struct llist_node *n)
+{
+	return container_of(n, struct vm_struct, llnode);
+}
+
+static inline struct llist_node *__safec_nullable
+__vm_llist_next(struct llist_node *n)
+{
 	__unsafe {
-		return llist_add(&vm->llnode, head);
+		return n->next;
 	}
 }
 
-static inline struct vm_struct *__vm_llnode_to_vm(struct llist_node *n)
+static inline struct list_head *__vm_list_next(struct list_head *l)
 {
 	__unsafe {
-		return container_of(n, struct vm_struct, llnode);
+		return l->next;
 	}
 }
 
-static inline struct vm_struct *__safec_nullable *__single
-__vm_next_ptr(struct vm_struct *vm)
+static inline struct list_head *__vm_list_prev(struct list_head *l)
 {
 	__unsafe {
-		return (struct vm_struct *__safec_nullable *__single)&vm->next;
+		return l->prev;
 	}
 }
 
-static inline struct vmap_area *__single __safec_nullable
-__vm_alloc_va(struct kmem_cache *__safec_nullable cachep, gfp_t gfp)
+__unsafe static inline struct vmap_area *
+__vm_list_va(struct list_head *pos)
+{
+	return list_entry(pos, struct vmap_area, list);
+}
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_list_first_va_box(struct __vm_va_box *box, struct list_head *head)
+{
+	box->va = list_first_entry(head, struct vmap_area, list);
+	return __vm_box_va(box);
+}
+
+__unsafe static inline struct vmap_area *
+__vm_list_first_va(struct list_head *head)
+{
+	return list_first_entry(head, struct vmap_area, list);
+}
+
+__unsafe static inline struct vmap_area *
+__vm_list_last_va(struct list_head *head)
+{
+	return list_last_entry(head, struct vmap_area, list);
+}
+
+__unsafe static inline void
+__vm_kmemleak_scan_va(struct vmap_area *va, gfp_t gfp_mask)
+{
+	kmemleak_scan_area(&va->rb_node, SIZE_MAX, gfp_mask);
+}
+
+__unsafe static inline void
+__vm_free_vm_struct(struct vm_struct *vm, bool free_pages)
+{
+	if (free_pages)
+		kvfree(vm->pages);
+	kfree(vm);
+}
+
+static inline const void *_Static __safec_nullable
+__vm_area_caller(const struct vm_struct *vm)
 {
 	__unsafe {
-		return (struct vmap_area *)kmem_cache_alloc(cachep, gfp);
+		return vm->caller;
 	}
 }
 
-static inline struct vmap_area *__single __safec_nullable
-__vm_alloc_va_node(struct kmem_cache *__safec_nullable cachep, gfp_t gfp,
-		   int node)
+__unsafe static inline void
+__vm_seq_numa(struct seq_file *m, unsigned int nr, unsigned int val)
 {
-	__unsafe {
-		return (struct vmap_area *)kmem_cache_alloc_node(cachep, gfp,
-								 node);
-	}
+	seq_printf(m, " N%u=%u", nr, val);
 }
 
-static inline struct vmap_area *__single __safec_nullable
-__vm_zalloc_va(struct kmem_cache *__safec_nullable cachep, gfp_t gfp)
+__unsafe static inline bool __vm_fatal_signal_pending(void)
 {
-	__unsafe {
-		return (struct vmap_area *)kmem_cache_zalloc(cachep, gfp);
-	}
+	return fatal_signal_pending(current);
 }
 
-static inline void __vm_free_va(struct kmem_cache *__safec_nullable cachep,
-				struct vmap_area *va)
+__unsafe static inline struct page *_Static __safec_nullable
+__vm_alloc_pages(gfp_t gfp, unsigned int order)
 {
-	__unsafe {
-		kmem_cache_free(cachep, va);
-	}
+	return alloc_pages_noprof(gfp, order);
 }
 
-static inline struct vmap_area *__vm_err_va(long err)
+__unsafe static inline struct page *_Static __safec_nullable
+__vm_alloc_pages_node(int nid, gfp_t gfp, unsigned int order)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct vmap_area *,
-					     (unsigned long)err);
-	}
+	return alloc_pages_node_noprof(nid, gfp, order);
 }
 
-static inline bool __vm_vfree_llist_add(const void *addr,
-					struct llist_head *head)
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_alloc_va(gfp_t gfp, struct __vm_va_box *box);
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_alloc_va_node(gfp_t gfp, int node, struct __vm_va_box *box);
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_zalloc_va(gfp_t gfp, struct __vm_va_box *box);
+
+__unsafe static inline void __vm_free_va(struct vmap_area *va);
+
+__unsafe static inline bool __vm_vfree_llist_add(const void *addr,
+						 struct llist_head *head)
 {
-	__unsafe {
-		return llist_add((struct llist_node *)addr, head);
-	}
+	return llist_add((struct llist_node *)addr, head);
 }
 
-static inline const char *__null_terminated __vm_retry_suffix(bool nofail)
-{
-	if (nofail)
-		return ". Retrying.";
-	return "";
-}
-
-static inline unsigned int *__bidi_indexable
+__unsafe static inline unsigned int *__bidi_indexable
 __vm_uint_bidi(unsigned int *p, unsigned int nr)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(unsigned int *, p,
-						     nr * sizeof(*p));
-	}
+	return __unsafe_forge_bidi_indexable(unsigned int *, p,
+					     nr * sizeof(*p));
 }
 
 static inline void __vm_clear_purge_work_func(struct work_struct *work)
@@ -331,7 +700,115 @@ static inline void __vm_clear_purge_work_func(struct work_struct *work)
 		work->func = (work_func_t)0;
 	}
 }
+
+__unsafe static inline unsigned int *_Static __safec_nullable
+__vm_alloc_counters(unsigned int nr)
+{
+	return kmalloc_objs(unsigned int, nr);
+}
+
+static inline void __vm_free_counters(unsigned int *__safec_nullable counters)
+{
+	kfree(counters);
+}
+
+__unsafe static inline struct vm_struct *_Static __safec_nullable
+__vm_find_vm_area_ptr(const void *addr)
+{
+	struct vmap_area *va = find_vmap_area((unsigned long)addr);
+
+	if (!va)
+		return NULL;
+	return va->vm;
+}
+
+#undef rb_parent
+#define rb_parent(r) __vm_rb_parent(r)
+
+#undef __RB_INST
+#define __RB_INST(n, RBNAME, RBSTRUCT, RBFIELD, val, aug, fold)		\
+static inline void							\
+RBNAME ## _copy_ ## n(RBSTRUCT *old, RBSTRUCT *new)			\
+{									\
+	new->aug = old->aug;						\
+}									\
+__unsafe static inline bool						\
+RBNAME ## _compute_ ## n(RBSTRUCT *s, bool exit)			\
+{									\
+	TYPEOF_UNQUAL(s->aug) _old_aug = s->aug;			\
+	TYPEOF_UNQUAL(s->aug) _val = val;				\
+	struct rb_node *_node = &s->RBFIELD;				\
+	if (_node->rb_right) {						\
+		RBSTRUCT *_cr = container_of(_node->rb_right, typeof(*s), RBFIELD); \
+		_val = fold(_val, _cr->aug);				\
+	}								\
+	if (_node->rb_left) {						\
+		RBSTRUCT *_cl = container_of(_node->rb_left, typeof(*s), RBFIELD); \
+		_val = fold(_val, _cl->aug);				\
+	}								\
+	if (exit && _old_aug == _val)					\
+		return true;						\
+	s->aug = _val;							\
+	return false;							\
+}
+
+#undef RB_DECLARE_CALLBACKS
+#define RB_DECLARE_CALLBACKS(RBSTATIC, RBNAME,				\
+			     RBSTRUCT, RBFIELD, RBAUG...)		\
+RB_FOR_EACH(RB_INST, RBNAME, RBSTRUCT, RBFIELD, RBAUG)			\
+static inline void							\
+RBNAME ## __copy(RBSTRUCT *old, RBSTRUCT *new)				\
+{									\
+	RB_FOR_EACH(RB_COPY, RBNAME, RBSTRUCT, RBFIELD, RBAUG);		\
+}									\
+static inline bool							\
+RBNAME ## __compute(RBSTRUCT *node, bool exit)				\
+{									\
+	bool ret = true;						\
+	RB_FOR_EACH(RB_COMPUTE, RBNAME, RBSTRUCT, RBFIELD, RBAUG);	\
+	return ret;							\
+}									\
+__unsafe static inline void						\
+RBNAME ## _propagate(struct rb_node *__safec_nullable rb,		\
+		     struct rb_node *__safec_nullable stop)		\
+{									\
+	while (rb && rb != stop) {					\
+		RBSTRUCT *node = rb_entry(rb, RBSTRUCT, RBFIELD);	\
+		if (RBNAME ## __compute(node, true))			\
+			break;						\
+		rb = __rb_parent((&node->RBFIELD)->__rb_parent_color);	\
+	}								\
+}									\
+__unsafe static inline void						\
+RBNAME ## _copy(struct rb_node *rb_old, struct rb_node *rb_new)		\
+{									\
+	RBSTRUCT *old = rb_entry(rb_old, RBSTRUCT, RBFIELD);		\
+	RBSTRUCT *new = rb_entry(rb_new, RBSTRUCT, RBFIELD);		\
+	RBNAME ## __copy(old, new);					\
+}									\
+__unsafe static void							\
+RBNAME ## _rotate(struct rb_node *rb_old, struct rb_node *rb_new)	\
+{									\
+	RBSTRUCT *old = rb_entry(rb_old, RBSTRUCT, RBFIELD);		\
+	RBSTRUCT *new = rb_entry(rb_new, RBSTRUCT, RBFIELD);		\
+	RBNAME ## __copy(old, new);					\
+	RBNAME ## __compute(old, false);				\
+}									\
+__unsafe static inline void						\
+RBNAME ## _merge(struct rb_node *rb, struct rb_node *rb_new)		\
+{									\
+	RBSTRUCT *node = rb_entry(rb, RBSTRUCT, RBFIELD);		\
+	RBSTRUCT *new = rb_entry(rb_new, RBSTRUCT, RBFIELD);		\
+	RB_FOR_EACH(RB_MERGE, RBNAME, RBSTRUCT, RBFIELD, RBAUG);	\
+}									\
+RBSTATIC const struct rb_augment_callbacks RBNAME = {			\
+	.propagate = RBNAME ## _propagate,				\
+	.copy = RBNAME ## _copy,					\
+	.rotate = RBNAME ## _rotate,					\
+	.merge = RBNAME ## _merge					\
+};
 #else
+typedef struct page *__vm_page_ptr_t;
 #define __vm_pgd_bidi(p, addr) (p)
 #define __vm_p4d_bidi_nonnull(p, addr) (p)
 #define __vm_p4d_bidi(p, addr) (p)
@@ -348,28 +825,112 @@ static inline void __vm_clear_purge_work_func(struct work_struct *work)
 #define __vm_forge_alloc_size(p, size) ((void *)(p))
 #define __vm_page_add(p, off) ((p) + (off))
 #define __vm_rb_parent(n) rb_parent(n)
-#define __vm_pages_bidi(pages, nr) (pages)
-#define __vm_clear_page_slot(pages, nr, idx) ((pages)[idx] = NULL)
+#define __vm_rb_root_node(root) ((root)->rb_node)
+#define __vm_rb_left(n) ((n)->rb_left)
+#define __vm_rb_right(n) ((n)->rb_right)
+#define __vm_rb_entry(n) rb_entry((n), struct vmap_area, rb_node)
+#define __vm_rb_entry_safe(n) rb_entry_safe((n), struct vmap_area, rb_node)
+#define __vm_bug_on(cond) BUG_ON(cond)
+#define __vm_bug() BUG()
+#define __vm_p4d_page(p) p4d_page(p)
+#define __vm_pud_page(p) pud_page(p)
+#define __vm_pmd_page(p) pmd_page(p)
+#define __vm_pte_page(p) pte_page(p)
+#define __vm_pfn_to_page(pfn) pfn_to_page(pfn)
+#define __vm_zero_page() ZERO_PAGE(0)
+#define __vm_kasan_reset_tag_ulong(addr) \
+	((unsigned long)kasan_reset_tag((const void *)(addr)))
+#define __vm_area_size(area) get_vm_area_size(area)
+#define __vm_area_addr(area) ((area)->addr)
+#define __vm_kmsan_vmap_pages_range_noflush(addr, end, prot, pages, page_shift, gfp_mask) \
+	kmsan_vmap_pages_range_noflush((addr), (end), (prot), (pages), (page_shift), (gfp_mask))
+struct __vm_va_box {
+	struct vmap_area *va;
+};
+struct __vm_vn_box {
+	struct vmap_node *vn;
+};
+struct __vm_vb_box {
+	struct vmap_block *vb;
+};
+struct __vm_rb_box {
+	struct rb_node *n;
+};
+struct __vm_vm_box {
+	struct vm_struct *vm;
+};
+struct __vm_va_link {
+	struct rb_node **link;
+	struct rb_node *parent;
+};
+#define __vm_rb_entry_safe_const(n) \
+	rb_entry_safe((n), const struct vmap_area, rb_node)
+#define __vm_get_page_nullable(pages, nr, idx) ((pages)[(idx)])
+#define __vm_get_page(pages, nr, idx) ((pages)[(idx)])
+#define __vm_area_get_page(vm, idx) ((vm)->pages[(idx)])
+#define __vm_area_set_page(vm, idx, page) ((vm)->pages[(idx)] = (page))
+#define __vm_area_free_pages_bulk(vm, start_idx, count) \
+	free_pages_bulk((vm)->pages + (start_idx), (count))
+#define __vm_set_page(pages, nr, idx, page) ((pages)[(idx)] = (page))
+#define __vm_alloc_pages_bulk_mempolicy(gfp, nr_req, pages, nr_pages, offset) \
+	alloc_pages_bulk_mempolicy_noprof((gfp), (nr_req), (pages) + (offset))
+#define __vm_alloc_pages_bulk_node(gfp, nid, nr_req, pages, nr_pages, offset) \
+	alloc_pages_bulk_node_noprof((gfp), (nid), (nr_req), (pages) + (offset))
+#define __vm_box_va(box) ((box)->va)
+#define __vm_box_vn(box) ((box)->vn)
+#define __vm_box_vb(box) ((box)->vb)
+#define __vm_box_rb(box) ((box)->n)
+#define __vm_box_vm(box) ((box)->vm)
+#define __vm_va_link_set_root(pos, r) \
+	do { (pos)->link = &(r)->rb_node; (pos)->parent = NULL; } while (0)
+#define __vm_va_link_set_child(pos, p, r) \
+	do { (pos)->link = (r) ? &(p)->rb_right : &(p)->rb_left; (pos)->parent = (p); } while (0)
+#define __vm_va_link_is_right(p, pos) (&(p)->rb_right == (pos)->link)
+#define __vm_va_link_parent(pos) ((pos)->parent)
+#define __vm_va_link_rb_node(node, pos) \
+	rb_link_node((node), (pos)->parent, (pos)->link)
 #define __vm_va_vm(va) ((va)->vm)
 #define __vm_va_set_vm(va, v) ((va)->vm = (v))
 #define __vm_next(vm) ((vm)->next)
 #define __vm_set_next(vm, n) ((vm)->next = (n))
 #define __vm_llist_add(vm, head) llist_add(&(vm)->llnode, (head))
 #define __vm_llnode_to_vm(n) llist_entry((n), struct vm_struct, llnode)
-#define __vm_next_ptr(vm) (&(vm)->next)
-#define __vm_alloc_va(cachep, gfp) kmem_cache_alloc((cachep), (gfp))
-#define __vm_alloc_va_node(cachep, gfp, node) kmem_cache_alloc_node((cachep), (gfp), (node))
-#define __vm_zalloc_va(cachep, gfp) kmem_cache_zalloc((cachep), (gfp))
-#define __vm_free_va(cachep, va) kmem_cache_free((cachep), (va))
-#define __vm_err_va(err) ERR_PTR(err)
+#define __vm_llist_next(n) ((n)->next)
+#define __vm_list_next(l) ((l)->next)
+#define __vm_list_prev(l) ((l)->prev)
+#define __vm_list_va(pos) list_entry((pos), struct vmap_area, list)
+#define __vm_list_first_va_box(box, head) \
+	((void)(box), list_first_entry((head), struct vmap_area, list))
+#define __vm_list_first_va(head) list_first_entry((head), struct vmap_area, list)
+#define __vm_list_last_va(head) list_last_entry((head), struct vmap_area, list)
+#define __vm_kmemleak_scan_va(va, gfp) \
+	kmemleak_scan_area(&(va)->rb_node, SIZE_MAX, (gfp))
+#define __vm_free_vm_struct(vm, free_pages) \
+	do { if (free_pages) kvfree((vm)->pages); kfree(vm); } while (0)
+#define __vm_area_caller(vm) ((vm)->caller)
+#define __vm_seq_numa(m, nr, val) seq_printf((m), " N%u=%u", (nr), (val))
+#define __vm_fatal_signal_pending() fatal_signal_pending(current)
+#define __vm_alloc_pages(gfp, order) alloc_pages_noprof((gfp), (order))
+#define __vm_alloc_pages_node(nid, gfp, order) \
+	alloc_pages_node_noprof((nid), (gfp), (order))
+#define __vm_alloc_va(gfp, box) \
+	((void)(box), kmem_cache_alloc(vmap_area_cachep, (gfp)))
+#define __vm_alloc_va_node(gfp, node, box) \
+	((void)(box), kmem_cache_alloc_node(vmap_area_cachep, (gfp), (node)))
+#define __vm_zalloc_va(gfp, box) \
+	((void)(box), kmem_cache_zalloc(vmap_area_cachep, (gfp)))
+#define __vm_free_va(va) kmem_cache_free(vmap_area_cachep, (va))
 #define __vm_vfree_llist_add(addr, head) llist_add((struct llist_node *)(addr), (head))
-#define __vm_retry_suffix(nofail) ((nofail) ? ". Retrying." : "")
 #define __vm_uint_bidi(p, nr) (p)
 #define __vm_clear_purge_work_func(work) ((work)->func = NULL)
+#define __vm_alloc_counters(nr) kmalloc_objs(unsigned int, (nr))
+#define __vm_free_counters(counters) kfree(counters)
+#define __vm_work_to_vn(work) container_of((work), struct vmap_node, purge_work)
+#define __vm_kfree_rcu_vb(vb) kfree_rcu((vb), rcu_head)
 #endif
 
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMAP
-static unsigned int __ro_after_init ioremap_max_page_shift = BITS_PER_LONG - 1;
+__unsafe static unsigned int __ro_after_init ioremap_max_page_shift = BITS_PER_LONG - 1;
 
 static int __init set_nohugeiomap(char *str)
 {
@@ -382,7 +943,7 @@ static const unsigned int ioremap_max_page_shift = PAGE_SHIFT;
 #endif	/* CONFIG_HAVE_ARCH_HUGE_VMAP */
 
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
-static bool __ro_after_init vmap_allow_huge = true;
+__unsafe static bool __ro_after_init vmap_allow_huge = true;
 
 static int __init set_nohugevmalloc(char *str)
 {
@@ -408,6 +969,16 @@ struct vfree_deferred {
 };
 static DEFINE_PER_CPU(struct vfree_deferred, vfree_deferred);
 
+#ifdef __SAFE_C__
+__unsafe static inline struct vfree_deferred *
+__vm_work_to_vfree_deferred(struct work_struct *w)
+{
+	return container_of(w, struct vfree_deferred, wq);
+}
+#else
+#define __vm_work_to_vfree_deferred(w) container_of((w), struct vfree_deferred, wq)
+#endif
+
 /*** Page table manipulation functions ***/
 static int vmap_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 			phys_addr_t phys_addr, pgprot_t prot,
@@ -431,10 +1002,10 @@ static int vmap_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 	do {
 		if (unlikely(!pte_none(ptep_get(pte)))) {
 			if (pfn_valid(pfn)) {
-				page = pfn_to_page(pfn);
+				page = __vm_pfn_to_page(pfn);
 				dump_page(page, "remapping already mapped page");
 			}
-			BUG();
+			__vm_bug();
 		}
 
 #ifdef CONFIG_HUGETLB_PAGE
@@ -456,6 +1027,41 @@ static int vmap_pte_range(pmd_t *pmd, unsigned long addr, unsigned long end,
 	*mask |= PGTBL_PTE_MODIFIED;
 	return 0;
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline int
+__vm_pmd_try_free_set_huge(pmd_t *pmd, unsigned long addr,
+			   phys_addr_t phys_addr, pgprot_t prot)
+{
+	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
+		if (!pmd_free_pte_page(pmd, addr))
+			return 0;
+		return pmd_set_huge(pmd, phys_addr, prot);
+	}
+}
+
+__unsafe static inline int
+__vm_pud_try_free_set_huge(pud_t *pud, unsigned long addr,
+			   phys_addr_t phys_addr, pgprot_t prot)
+{
+	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
+		if (!pud_free_pmd_page(pud, addr))
+			return 0;
+		return pud_set_huge(pud, phys_addr, prot);
+	}
+}
+
+__unsafe static inline int
+__vm_p4d_try_free_set_huge(p4d_t *p4d, unsigned long addr,
+			   phys_addr_t phys_addr, pgprot_t prot)
+{
+	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
+		if (!p4d_free_pud_page(p4d, addr))
+			return 0;
+		return p4d_set_huge(p4d, phys_addr, prot);
+	}
+}
+#endif
 
 static int vmap_try_huge_pmd(pmd_t *pmd, unsigned long addr, unsigned long end,
 			phys_addr_t phys_addr, pgprot_t prot,
@@ -486,11 +1092,15 @@ static int vmap_try_huge_pmd(pmd_t *pmd, unsigned long addr, unsigned long end,
 	 * Concurrent read lock holders are safe: each exclusively owns
 	 * the range it operates on and cannot reach this page table.
 	 */
+#ifdef __SAFE_C__
+	return __vm_pmd_try_free_set_huge(pmd, addr, phys_addr, prot);
+#else
 	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
 		if (!pmd_free_pte_page(pmd, addr))
 			return 0;
 		return pmd_set_huge(pmd, phys_addr, prot);
 	}
+#endif
 }
 
 static int vmap_pmd_range(pud_t *pud, unsigned long addr, unsigned long end,
@@ -543,11 +1153,15 @@ static int vmap_try_huge_pud(pud_t *pud, unsigned long addr, unsigned long end,
 		return pud_set_huge(pud, phys_addr, prot);
 
 	/* See comment in vmap_try_huge_pmd(). */
+#ifdef __SAFE_C__
+	return __vm_pud_try_free_set_huge(pud, addr, phys_addr, prot);
+#else
 	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
 		if (!pud_free_pmd_page(pud, addr))
 			return 0;
 		return pud_set_huge(pud, phys_addr, prot);
 	}
+#endif
 }
 
 static int vmap_pud_range(p4d_t *p4d, unsigned long addr, unsigned long end,
@@ -600,11 +1214,15 @@ static int vmap_try_huge_p4d(p4d_t *p4d, unsigned long addr, unsigned long end,
 		return p4d_set_huge(p4d, phys_addr, prot);
 
 	/* See comment in vmap_try_huge_pmd(). */
+#ifdef __SAFE_C__
+	return __vm_p4d_try_free_set_huge(p4d, addr, phys_addr, prot);
+#else
 	scoped_cond_guard(mmap_read_lock_try, return 0, &init_mm) {
 		if (!p4d_free_pud_page(p4d, addr))
 			return 0;
 		return p4d_set_huge(p4d, phys_addr, prot);
 	}
+#endif
 }
 
 static int vmap_p4d_range(pgd_t *pgd, unsigned long addr, unsigned long end,
@@ -650,7 +1268,7 @@ static int vmap_range_noflush(unsigned long addr, unsigned long end,
 	 * (requires IRQs enabled on x86).
 	 */
 	might_sleep();
-	BUG_ON(addr >= end);
+	__vm_bug_on(addr >= end);
 
 	start = addr;
 	pgd = __vm_pgd_bidi(pgd_offset_k(addr), addr);
@@ -685,6 +1303,12 @@ int vmap_page_range(unsigned long addr, unsigned long end,
 int ioremap_page_range(unsigned long addr, unsigned long end,
 		phys_addr_t phys_addr, pgprot_t prot)
 {
+#ifdef __SAFE_C__
+	int err = __vm_check_ioremap_area(addr, end);
+
+	if (err)
+		return err;
+#else
 	struct vm_struct *area;
 
 	area = find_vm_area(__vm_ulong_to_const_void(addr));
@@ -699,6 +1323,7 @@ int ioremap_page_range(unsigned long addr, unsigned long end,
 			  (long)area->addr + get_vm_area_size(area));
 		return -ERANGE;
 	}
+#endif
 	return vmap_page_range(addr, end, phys_addr, prot);
 }
 
@@ -824,7 +1449,7 @@ void __vunmap_range_noflush(unsigned long start, unsigned long end)
 	unsigned long addr = start;
 	pgtbl_mod_mask mask = 0;
 
-	BUG_ON(addr >= end);
+	__vm_bug_on(addr >= end);
 	pgd = __vm_pgd_bidi(pgd_offset_k(addr), addr);
 	do {
 		next = pgd_addr_end(addr, end);
@@ -862,7 +1487,7 @@ void vunmap_range(unsigned long addr, unsigned long end)
 }
 
 static int vmap_pages_pte_range(pmd_t *pmd, unsigned long addr,
-		unsigned long end, pgprot_t prot, struct page **pages, int *nr,
+		unsigned long end, pgprot_t prot, __vm_page_ptr_t *pages, int *nr,
 		pgtbl_mod_mask *mask)
 {
 	int err = 0;
@@ -880,13 +1505,14 @@ static int vmap_pages_pte_range(pmd_t *pmd, unsigned long addr,
 	lazy_mmu_mode_enable();
 
 	do {
-		struct page *page = __vm_pages_bidi(pages, (unsigned long)(*nr) + 1)[*nr];
+		struct page *__safec_nullable page =
+			__vm_get_page_nullable(pages, (unsigned long)(*nr) + 1, *nr);
 
 		if (WARN_ON(!pte_none(ptep_get(pte)))) {
 			err = -EBUSY;
 			break;
 		}
-		if (WARN_ON(!page)) {
+		if (WARN_ON(!page) || !page) {
 			err = -ENOMEM;
 			break;
 		}
@@ -906,7 +1532,7 @@ static int vmap_pages_pte_range(pmd_t *pmd, unsigned long addr,
 }
 
 static int vmap_pages_pmd_range(pud_t *pud, unsigned long addr,
-		unsigned long end, pgprot_t prot, struct page **pages, int *nr,
+		unsigned long end, pgprot_t prot, __vm_page_ptr_t *pages, int *nr,
 		pgtbl_mod_mask *mask)
 {
 	pmd_t *pmd;
@@ -924,7 +1550,7 @@ static int vmap_pages_pmd_range(pud_t *pud, unsigned long addr,
 }
 
 static int vmap_pages_pud_range(p4d_t *p4d, unsigned long addr,
-		unsigned long end, pgprot_t prot, struct page **pages, int *nr,
+		unsigned long end, pgprot_t prot, __vm_page_ptr_t *pages, int *nr,
 		pgtbl_mod_mask *mask)
 {
 	pud_t *pud;
@@ -942,7 +1568,7 @@ static int vmap_pages_pud_range(p4d_t *p4d, unsigned long addr,
 }
 
 static int vmap_pages_p4d_range(pgd_t *pgd, unsigned long addr,
-		unsigned long end, pgprot_t prot, struct page **pages, int *nr,
+		unsigned long end, pgprot_t prot, __vm_page_ptr_t *pages, int *nr,
 		pgtbl_mod_mask *mask)
 {
 	p4d_t *p4d;
@@ -960,7 +1586,7 @@ static int vmap_pages_p4d_range(pgd_t *pgd, unsigned long addr,
 }
 
 static int vmap_small_pages_range_noflush(unsigned long addr, unsigned long end,
-		pgprot_t prot, struct page **pages)
+		pgprot_t prot, __vm_page_ptr_t *pages)
 {
 	unsigned long start = addr;
 	pgd_t *pgd;
@@ -969,7 +1595,7 @@ static int vmap_small_pages_range_noflush(unsigned long addr, unsigned long end,
 	int nr = 0;
 	pgtbl_mod_mask mask = 0;
 
-	BUG_ON(addr >= end);
+	__vm_bug_on(addr >= end);
 	pgd = __vm_pgd_bidi(pgd_offset_k(addr), addr);
 	do {
 		next = pgd_addr_end(addr, end);
@@ -996,7 +1622,7 @@ static int vmap_small_pages_range_noflush(unsigned long addr, unsigned long end,
  * This is an internal function only. Do not use outside mm/.
  */
 int __vmap_pages_range_noflush(unsigned long addr, unsigned long end,
-		pgprot_t prot, struct page **pages, unsigned int page_shift)
+		pgprot_t prot, __vm_page_ptr_t *pages, unsigned int page_shift)
 {
 	unsigned int i, nr = (end - addr) >> PAGE_SHIFT;
 
@@ -1011,7 +1637,7 @@ int __vmap_pages_range_noflush(unsigned long addr, unsigned long end,
 		int err;
 
 		err = vmap_range_noflush(addr, addr + (1UL << page_shift),
-					page_to_phys(__vm_pages_bidi(pages, nr)[i]), prot,
+					page_to_phys(__vm_get_page(pages, nr, i)), prot,
 					page_shift);
 		if (err)
 			return err;
@@ -1023,11 +1649,11 @@ int __vmap_pages_range_noflush(unsigned long addr, unsigned long end,
 }
 
 int vmap_pages_range_noflush(unsigned long addr, unsigned long end,
-		pgprot_t prot, struct page **pages, unsigned int page_shift,
+		pgprot_t prot, __vm_page_ptr_t *pages, unsigned int page_shift,
 		gfp_t gfp_mask)
 {
-	int ret = kmsan_vmap_pages_range_noflush(addr, end, prot, pages,
-						page_shift, gfp_mask);
+	int ret = __vm_kmsan_vmap_pages_range_noflush(addr, end, prot, pages,
+						      page_shift, gfp_mask);
 
 	if (ret)
 		return ret;
@@ -1035,7 +1661,7 @@ int vmap_pages_range_noflush(unsigned long addr, unsigned long end,
 }
 
 static int __vmap_pages_range(unsigned long addr, unsigned long end,
-		pgprot_t prot, struct page **pages, unsigned int page_shift,
+		pgprot_t prot, __vm_page_ptr_t *pages, unsigned int page_shift,
 		gfp_t gfp_mask)
 {
 	int err;
@@ -1058,7 +1684,7 @@ static int __vmap_pages_range(unsigned long addr, unsigned long end,
  * 0 on success, -errno on failure.
  */
 int vmap_pages_range(unsigned long addr, unsigned long end,
-		pgprot_t prot, struct page **pages, unsigned int page_shift)
+		pgprot_t prot, __vm_page_ptr_t *pages, unsigned int page_shift)
 {
 	return __vmap_pages_range(addr, end, prot, pages, page_shift, GFP_KERNEL);
 }
@@ -1076,7 +1702,7 @@ static int check_sparse_vm_area(struct vm_struct *area, unsigned long start,
 	if ((end - start) >> PAGE_SHIFT > totalram_pages())
 		return -E2BIG;
 	if (start < (unsigned long)area->addr ||
-	    end > (unsigned long)area->addr + get_vm_area_size(area))
+	    end > (unsigned long)area->addr + __vm_area_size(area))
 		return -ERANGE;
 	return 0;
 }
@@ -1089,7 +1715,7 @@ static int check_sparse_vm_area(struct vm_struct *area, unsigned long start,
  * @pages: pages to map (always PAGE_SIZE pages)
  */
 int vm_area_map_pages(struct vm_struct *area, unsigned long start,
-		      unsigned long end, struct page **pages)
+		      unsigned long end, __vm_page_ptr_t *pages)
 {
 	int err;
 
@@ -1159,7 +1785,7 @@ __vmalloc_to_page(const void *vmalloc_addr)
 	if (p4d_none(*p4d))
 		return NULL;
 	if (p4d_leaf(*p4d))
-		return __vm_page_add(p4d_page(*p4d), (addr & ~P4D_MASK) >> PAGE_SHIFT);
+		return __vm_page_add(__vm_p4d_page(*p4d), (addr & ~P4D_MASK) >> PAGE_SHIFT);
 	if (WARN_ON_ONCE(p4d_bad(*p4d)))
 		return NULL;
 
@@ -1167,7 +1793,7 @@ __vmalloc_to_page(const void *vmalloc_addr)
 	if (pud_none(*pud))
 		return NULL;
 	if (pud_leaf(*pud))
-		return __vm_page_add(pud_page(*pud), (addr & ~PUD_MASK) >> PAGE_SHIFT);
+		return __vm_page_add(__vm_pud_page(*pud), (addr & ~PUD_MASK) >> PAGE_SHIFT);
 	if (WARN_ON_ONCE(pud_bad(*pud)))
 		return NULL;
 
@@ -1175,14 +1801,14 @@ __vmalloc_to_page(const void *vmalloc_addr)
 	if (pmd_none(*pmd))
 		return NULL;
 	if (pmd_leaf(*pmd))
-		return __vm_page_add(pmd_page(*pmd), (addr & ~PMD_MASK) >> PAGE_SHIFT);
+		return __vm_page_add(__vm_pmd_page(*pmd), (addr & ~PMD_MASK) >> PAGE_SHIFT);
 	if (WARN_ON_ONCE(pmd_bad(*pmd)))
 		return NULL;
 
 	ptep = pte_offset_kernel(pmd, addr);
 	pte = ptep_get(ptep);
 	if (pte_present(pte))
-		page = pte_page(pte);
+		page = __vm_pte_page(pte);
 
 	return page;
 }
@@ -1214,8 +1840,8 @@ EXPORT_SYMBOL(vmalloc_to_pfn);
 #define DEBUG_AUGMENT_LOWEST_MATCH_CHECK 0
 
 
-static DEFINE_SPINLOCK(free_vmap_area_lock);
-static bool vmap_initialized __read_mostly;
+__unsafe static DEFINE_SPINLOCK(free_vmap_area_lock);
+__unsafe static bool vmap_initialized __read_mostly;
 
 /*
  * This kmem_cache is used for vmap_area objects. Instead of
@@ -1223,13 +1849,49 @@ static bool vmap_initialized __read_mostly;
  * make things faster. Especially in "no edge" splitting of
  * free block.
  */
+#ifdef __SAFE_C__
+struct __vm_kmem_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __vm_kmem_cache_box __vm_area_cachep_box;
+#define vmap_area_cachep (__vm_area_cachep_box.ptr)
+#else
 static struct kmem_cache *__safec_nullable vmap_area_cachep;
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_alloc_va(gfp_t gfp, struct __vm_va_box *box)
+{
+	box->va = kmem_cache_alloc(vmap_area_cachep, gfp);
+	return __vm_box_va(box);
+}
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_alloc_va_node(gfp_t gfp, int node, struct __vm_va_box *box)
+{
+	box->va = kmem_cache_alloc_node(vmap_area_cachep, gfp, node);
+	return __vm_box_va(box);
+}
+
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_zalloc_va(gfp_t gfp, struct __vm_va_box *box)
+{
+	box->va = kmem_cache_zalloc(vmap_area_cachep, gfp);
+	return __vm_box_va(box);
+}
+
+__unsafe static inline void __vm_free_va(struct vmap_area *va)
+{
+	kmem_cache_free(vmap_area_cachep, va);
+}
+#endif
 
 /*
  * This linked list is used in pair with free_vmap_area_root.
  * It gives O(1) access to prev/next to perform fast coalescing.
  */
-static LIST_HEAD(free_vmap_area_list);
+__unsafe static LIST_HEAD(free_vmap_area_list);
 
 /*
  * This augment red-black tree represents the free vmap space.
@@ -1241,14 +1903,45 @@ static LIST_HEAD(free_vmap_area_list);
  * of its sub-tree, right or left. Therefore it is possible to
  * find a lowest match of free area.
  */
-static struct rb_root free_vmap_area_root = { NULL };
+__unsafe static struct rb_root free_vmap_area_root = { NULL };
 
 /*
  * Preload a CPU with one object for "no edge" split case. The
  * aim is to get rid of allocations from the atomic context, thus
  * to use more permissive allocation masks.
  */
-static DEFINE_PER_CPU(struct vmap_area *__safec_nullable, ne_fit_preload_node);
+#ifdef __SAFE_C__
+struct __vm_va_pcpu_box {
+	unsigned long va_addr;
+};
+__unsafe static DEFINE_PER_CPU(struct __vm_va_pcpu_box, ne_fit_preload_node);
+__unsafe static inline struct vmap_area *__safec_nullable
+__vm_take_preload_va(struct __vm_va_box *box)
+{
+	unsigned long p = __this_cpu_xchg(ne_fit_preload_node.va_addr, 0);
+
+	box->va = p ? __unsafe_forge_single(struct vmap_area *, p) : NULL;
+	return __vm_box_va(box);
+}
+__unsafe static inline bool __vm_has_preload_va(void)
+{
+	return this_cpu_read(ne_fit_preload_node.va_addr) != 0;
+}
+__unsafe static inline bool __vm_try_put_preload_va(struct vmap_area *va)
+{
+	unsigned long expected = 0;
+
+	return __this_cpu_try_cmpxchg(ne_fit_preload_node.va_addr, &expected,
+				      (unsigned long)va);
+}
+#else
+static DEFINE_PER_CPU(struct vmap_area *, ne_fit_preload_node);
+#define __vm_take_preload_va(box) \
+	((void)(box), __this_cpu_xchg(ne_fit_preload_node, NULL))
+#define __vm_has_preload_va() (this_cpu_read(ne_fit_preload_node) != NULL)
+#define __vm_try_put_preload_va(va) \
+	({ struct vmap_area *__tmp = NULL; __this_cpu_try_cmpxchg(ne_fit_preload_node, &__tmp, (va)); })
+#endif
 
 /*
  * This structure defines a single, solid model where a list and
@@ -1279,7 +1972,7 @@ struct vmap_pool {
  * of a global heap. It allows to balance an access and mitigate
  * contention.
  */
-static struct vmap_node {
+struct vmap_node {
 	/* Simple size segregated storage. */
 	struct vmap_pool pool[MAX_VA_SIZE_PAGES];
 	spinlock_t pool_lock;
@@ -1295,33 +1988,67 @@ static struct vmap_node {
 	struct list_head purge_list;
 	struct work_struct purge_work;
 	unsigned long nr_purged;
-} single;
+};
+__unsafe static struct vmap_node single;
 
 /*
  * Initial setup consists of one single node, i.e. a balancing
  * is fully disabled. Later on, after vmap is initialized these
  * parameters are updated based on a system capacity.
  */
+#ifdef __SAFE_C__
+struct __vm_nodes_box {
+	struct vmap_node *_Unchecked ptr;
+};
+__unsafe static struct __vm_nodes_box __vm_nodes_box = { &single };
+__unsafe static __read_mostly unsigned int nr_vmap_nodes = 1;
+__unsafe static __read_mostly unsigned int vmap_zone_size = 1;
+
+__unsafe static inline struct vmap_node *
+__vm_node_box_at(unsigned int id, struct __vm_vn_box *box)
+{
+	struct vmap_node *_Unchecked nodes = __vm_nodes_box.ptr;
+
+	box->vn = &nodes[id];
+	return __unsafe_forge_single(struct vmap_node *,
+				     (unsigned long)box->vn);
+}
+static inline void __vm_set_vmap_nodes(struct vmap_node *vn)
+{
+	__vm_nodes_box.ptr = vn;
+}
+static inline unsigned int __vm_node_diff(const struct vmap_node *node)
+{
+	__unsafe {
+		return node - __vm_nodes_box.ptr;
+	}
+}
+__unsafe static inline bool __vm_init_nodes_alloc(int n)
+{
+	struct vmap_node *vn = kmalloc_objs(*vn, n, GFP_NOWAIT);
+
+	if (!vn)
+		return false;
+
+	vmap_zone_size = (1 << 4) * PAGE_SIZE;
+	nr_vmap_nodes = n;
+	__vm_set_vmap_nodes(vn);
+	return true;
+}
+#else
 static struct vmap_node *vmap_nodes = &single;
 static __read_mostly unsigned int nr_vmap_nodes = 1;
 static __read_mostly unsigned int vmap_zone_size = 1;
-
-#ifdef __SAFE_C__
-static inline struct vmap_node *__bidi_indexable __vm_vmap_nodes(void)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct vmap_node *,
-			vmap_nodes, nr_vmap_nodes * sizeof(*vmap_nodes));
-	}
-}
-#else
-#define __vm_vmap_nodes() (vmap_nodes)
+#define __vm_node_box_at(id, box) ((void)(box), &vmap_nodes[(id)])
+#define __vm_set_vmap_nodes(vn) (vmap_nodes = (vn))
+#define __vm_node_diff(node) ((unsigned int)((node) - vmap_nodes))
 #endif
 
 /* A simple iterator over all vmap-nodes. */
-#define for_each_vmap_node(vn)	\
-	for ((vn) = &__vm_vmap_nodes()[0];	\
-		(vn) < &__vm_vmap_nodes()[nr_vmap_nodes]; (vn)++)
+#define for_each_vmap_node(vn, box)					\
+	for (unsigned int __vn_i = (((vn) = __vm_node_box_at(0, (box))), 0); \
+	     __vn_i < nr_vmap_nodes;					\
+	     __vn_i++, ((vn) = (__vn_i < nr_vmap_nodes ? __vm_node_box_at(__vn_i, (box)) : (vn))))
 
 static inline unsigned int
 addr_to_node_id(unsigned long addr)
@@ -1330,22 +2057,22 @@ addr_to_node_id(unsigned long addr)
 }
 
 static inline struct vmap_node *
-addr_to_node(unsigned long addr)
+addr_to_node(unsigned long addr, struct __vm_vn_box *box)
 {
-	return &__vm_vmap_nodes()[addr_to_node_id(addr)];
+	return __vm_node_box_at(addr_to_node_id(addr), box);
 }
 
 static inline struct vmap_node *
-id_to_node(unsigned int id)
+id_to_node(unsigned int id, struct __vm_vn_box *box)
 {
-	return &__vm_vmap_nodes()[id % nr_vmap_nodes];
+	return __vm_node_box_at(id % nr_vmap_nodes, box);
 }
 
 static inline unsigned int
 node_to_id(struct vmap_node *node)
 {
 	/* Pointer arithmetic. */
-	unsigned int id = node - vmap_nodes;
+	unsigned int id = __vm_node_diff(node);
 
 	if (likely(id < nr_vmap_nodes))
 		return id;
@@ -1410,11 +2137,11 @@ va_size(struct vmap_area *va)
 }
 
 static __always_inline unsigned long
-get_subtree_max_size(struct rb_node *__safec_nullable node)
+get_subtree_max_size(const struct rb_node *__safec_nullable node)
 {
-	struct vmap_area *va;
+	const struct vmap_area *va;
 
-	va = rb_entry_safe(node, struct vmap_area, rb_node);
+	va = __vm_rb_entry_safe_const(node);
 	return va ? va->subtree_max_size : 0;
 }
 
@@ -1422,27 +2149,27 @@ RB_DECLARE_CALLBACKS_MAX(static, free_vmap_area_rb_augment_cb,
 	struct vmap_area, rb_node, unsigned long, subtree_max_size, va_size)
 
 static void reclaim_and_purge_vmap_areas(void);
-static BLOCKING_NOTIFIER_HEAD(vmap_notify_list);
+__unsafe static BLOCKING_NOTIFIER_HEAD(vmap_notify_list);
 static void drain_vmap_area_work(struct work_struct *work);
-static DECLARE_WORK(drain_vmap_work, drain_vmap_area_work);
+__unsafe static DECLARE_WORK(drain_vmap_work, drain_vmap_area_work);
 
-static __cacheline_aligned_in_smp atomic_long_t vmap_lazy_nr;
+__unsafe static __cacheline_aligned_in_smp atomic_long_t vmap_lazy_nr;
 
 static struct vmap_area *__safec_nullable
 __find_vmap_area(unsigned long addr, struct rb_root *root)
 {
-	struct rb_node *n = root->rb_node;
+	struct rb_node *__safec_nullable n = __vm_rb_root_node(root);
 
-	addr = (unsigned long)kasan_reset_tag(__vm_ulong_to_const_void(addr));
+	addr = __vm_kasan_reset_tag_ulong(addr);
 
 	while (n) {
 		struct vmap_area *va;
 
-		va = rb_entry(n, struct vmap_area, rb_node);
+		va = __vm_rb_entry(n);
 		if (addr < va->va_start)
-			n = n->rb_left;
+			n = __vm_rb_left(n);
 		else if (addr >= va->va_end)
-			n = n->rb_right;
+			n = __vm_rb_right(n);
 		else
 			return va;
 	}
@@ -1452,40 +2179,42 @@ __find_vmap_area(unsigned long addr, struct rb_root *root)
 
 /* Look up the first VA which satisfies addr < va_end, NULL if none. */
 static struct vmap_area *__safec_nullable
-__find_vmap_area_exceed_addr(unsigned long addr, struct rb_root *root)
+__find_vmap_area_exceed_addr(struct __vm_va_box *va_box,
+			     unsigned long addr, struct rb_root *root)
 {
-	struct vmap_area *__single __safec_nullable va = NULL;
-	struct rb_node *n = root->rb_node;
+	struct rb_node *__safec_nullable n = __vm_rb_root_node(root);
 
-	addr = (unsigned long)kasan_reset_tag(__vm_ulong_to_const_void(addr));
+	va_box->va = NULL;
+	addr = __vm_kasan_reset_tag_ulong(addr);
 
 	while (n) {
 		struct vmap_area *tmp;
 
-		tmp = rb_entry(n, struct vmap_area, rb_node);
+		tmp = __vm_rb_entry(n);
 		if (tmp->va_end > addr) {
-			va = tmp;
+			va_box->va = tmp;
 			if (tmp->va_start <= addr)
 				break;
 
-			n = n->rb_left;
+			n = __vm_rb_left(n);
 		} else
-			n = n->rb_right;
+			n = __vm_rb_right(n);
 	}
 
-	return va;
+	return __vm_box_va(va_box);
 }
 
 /*
- * Returns a node where a first VA, that satisfies addr < va_end, resides.
- * If success, a node is locked. A user is responsible to unlock it when a
- * VA is no longer needed to be accessed.
+ * Returns true if a first VA that satisfies addr < va_end is found.
+ * If success, its node is locked in vn_box and its VA is stored in va_box.
+ * The caller is responsible to unlock it when VA is no longer accessed.
  *
- * Returns NULL if nothing found.
+ * Returns false if nothing found.
  */
-static struct vmap_node *__safec_nullable
+static bool
 find_vmap_area_exceed_addr_lock(unsigned long addr,
-			       struct vmap_area *__single __safec_nullable *va)
+			       struct __vm_va_box *va_box,
+			       struct __vm_vn_box *vn_box)
 {
 	unsigned long va_start_lowest;
 	struct vmap_node *vn;
@@ -1493,13 +2222,16 @@ find_vmap_area_exceed_addr_lock(unsigned long addr,
 repeat:
 	va_start_lowest = 0;
 
-	for_each_vmap_node(vn) {
-		spin_lock(&vn->busy.lock);
-		*va = __find_vmap_area_exceed_addr(addr, &vn->busy.root);
+	for_each_vmap_node(vn, vn_box) {
+		struct __vm_va_box tmp_box = { };
+		struct vmap_area *__safec_nullable va;
 
-		if (*va)
-			if (!va_start_lowest || (*va)->va_start < va_start_lowest)
-				va_start_lowest = (*va)->va_start;
+		spin_lock(&vn->busy.lock);
+		va = __find_vmap_area_exceed_addr(&tmp_box, addr, &vn->busy.root);
+
+		if (va)
+			if (!va_start_lowest || va->va_start < va_start_lowest)
+				va_start_lowest = va->va_start;
 		spin_unlock(&vn->busy.lock);
 	}
 
@@ -1509,48 +2241,59 @@ repeat:
 	 * need to proceed to the next one, which is a rare case.
 	 */
 	if (va_start_lowest) {
-		vn = addr_to_node(va_start_lowest);
+		struct vmap_area *__safec_nullable va;
+
+		vn = addr_to_node(va_start_lowest, vn_box);
 
 		spin_lock(&vn->busy.lock);
-		*va = __find_vmap_area(va_start_lowest, &vn->busy.root);
+		va = __find_vmap_area(va_start_lowest, &vn->busy.root);
+		va_box->va = va;
+		vn_box->vn = vn;
 
-		if (*va)
-			return vn;
+		if (va)
+			return true;
 
 		spin_unlock(&vn->busy.lock);
 		goto repeat;
 	}
 
-	return NULL;
+	va_box->va = NULL;
+	vn_box->vn = NULL;
+	return false;
 }
 
 /*
  * This function returns back addresses of parent node
  * and its left or right link for further processing.
  *
- * Otherwise NULL is returned. In that case all further
+ * Otherwise false is returned. In that case all further
  * steps regarding inserting of conflicting overlap range
  * have to be declined and actually considered as a bug.
  */
-static __always_inline struct rb_node *__safec_nullable *__safec_nullable
+static __always_inline bool
 find_va_links(struct vmap_area *va,
 	struct rb_root *__safec_nullable root,
 	struct rb_node *__safec_nullable from,
-	struct rb_node *__single __safec_nullable *parent)
+	struct __vm_va_link *pos)
 {
+	struct __vm_rb_box rb_box = { };
 	struct vmap_area *tmp_va;
-	struct rb_node *__safec_nullable *__single link;
+	struct rb_node *__safec_nullable cur;
+	struct rb_node *parent;
+	bool is_right = false;
 
 	if (root) {
-		link = &root->rb_node;
-		if (unlikely(!*link)) {
-			*parent = NULL;
-			return link;
+		rb_box.n = __vm_rb_root_node(root);
+		cur = __vm_box_rb(&rb_box);
+		if (unlikely(!cur)) {
+			__vm_va_link_set_root(pos, root);
+			return true;
 		}
 	} else {
-		if (!from)
-			return NULL;
-		link = &from;
+		rb_box.n = from;
+		cur = __vm_box_rb(&rb_box);
+		if (!cur)
+			return false;
 	}
 
 	/*
@@ -1559,36 +2302,36 @@ find_va_links(struct vmap_area *va,
 	 * it link, where the new va->rb_node will be attached to.
 	 */
 	do {
-		struct rb_node *__single cur = *link;
-		if (!cur)
-			return NULL;
-		tmp_va = rb_entry(cur, struct vmap_area, rb_node);
+		tmp_va = __vm_rb_entry(cur);
+		parent = cur;
 
 		/*
 		 * During the traversal we also do some sanity check.
 		 * Trigger the BUG() if there are sides(left/right)
 		 * or full overlaps.
 		 */
-		if (va->va_end <= tmp_va->va_start)
-			link = &cur->rb_left;
-		else if (va->va_start >= tmp_va->va_end)
-			link = &cur->rb_right;
-		else {
+		if (va->va_end <= tmp_va->va_start) {
+			cur = __vm_rb_left(cur);
+			is_right = false;
+		} else if (va->va_start >= tmp_va->va_end) {
+			cur = __vm_rb_right(cur);
+			is_right = true;
+		} else {
 			WARN(1, "vmalloc bug: 0x%lx-0x%lx overlaps with 0x%lx-0x%lx\n",
 				va->va_start, va->va_end, tmp_va->va_start, tmp_va->va_end);
 
-			return NULL;
+			return false;
 		}
-	} while (*link);
+	} while (cur);
 
-	*parent = &tmp_va->rb_node;
-	return link;
+	__vm_va_link_set_child(pos, parent, is_right);
+	return true;
 }
 
 static __always_inline struct list_head *__safec_nullable
-get_va_next_sibling(struct rb_node *__safec_nullable parent,
-		    struct rb_node *__safec_nullable *link)
+get_va_next_sibling(struct __vm_va_link *pos)
 {
+	struct rb_node *__safec_nullable parent = __vm_va_link_parent(pos);
 	struct list_head *list;
 
 	if (unlikely(!parent))
@@ -1600,28 +2343,29 @@ get_va_next_sibling(struct rb_node *__safec_nullable parent,
 		 */
 		return NULL;
 
-	list = &rb_entry(parent, struct vmap_area, rb_node)->list;
-	return (&parent->rb_right == link ? list->next : list);
+	list = &__vm_rb_entry(parent)->list;
+	return (__vm_va_link_is_right(parent, pos) ? __vm_list_next(list) : list);
 }
 
-static __always_inline void
-__link_va(struct vmap_area *va, struct rb_root *root,
-	struct rb_node *__safec_nullable parent,
-	struct rb_node *__safec_nullable *link,
-	struct list_head *head, bool augment)
+static __always_inline bool
+__link_va_tree(struct vmap_area *va, struct rb_root *root,
+	struct __vm_va_link *pos, bool augment)
 {
+	struct rb_node *__safec_nullable parent = __vm_va_link_parent(pos);
+	struct list_head *prev = NULL;
+
 	/*
 	 * VA is still not in the list, but we can
 	 * identify its future previous list_head node.
 	 */
 	if (likely(parent)) {
-		head = &rb_entry(parent, struct vmap_area, rb_node)->list;
-		if (&parent->rb_right != link)
-			head = head->prev;
+		prev = &__vm_rb_entry(parent)->list;
+		if (!__vm_va_link_is_right(parent, pos))
+			prev = __vm_list_prev(prev);
 	}
 
 	/* Insert to the rb-tree */
-	rb_link_node(&va->rb_node, parent, link);
+	__vm_va_link_rb_node(&va->rb_node, pos);
 	if (augment) {
 		/*
 		 * Some explanation here. Just perform simple insertion
@@ -1641,26 +2385,30 @@ __link_va(struct vmap_area *va, struct rb_root *root,
 		rb_insert_color(&va->rb_node, root);
 	}
 
-	/* Address-sort this list */
-	list_add(&va->list, head);
+	if (likely(prev)) {
+		/* Address-sort this list */
+		list_add(&va->list, prev);
+		return true;
+	}
+
+	return false;
 }
 
 static __always_inline void
-link_va(struct vmap_area *va, struct rb_root *root,
-	struct rb_node *__safec_nullable parent,
-	struct rb_node *__safec_nullable *link,
-	struct list_head *head)
+__link_va(struct vmap_area *va, struct rb_root *root,
+	struct __vm_va_link *pos,
+	struct list_head *head, bool augment)
 {
-	__link_va(va, root, parent, link, head, false);
+	if (!__link_va_tree(va, root, pos, augment))
+		list_add(&va->list, head);
 }
 
 static __always_inline void
 link_va_augment(struct vmap_area *va, struct rb_root *root,
-	struct rb_node *__safec_nullable parent,
-	struct rb_node *__safec_nullable *link,
+	struct __vm_va_link *pos,
 	struct list_head *head)
 {
-	__link_va(va, root, parent, link, head, true);
+	__link_va(va, root, pos, head, true);
 }
 
 static __always_inline void
@@ -1761,15 +2509,13 @@ augment_tree_propagate_from(struct vmap_area *va)
 }
 
 static void
-insert_vmap_area(struct vmap_area *va,
-	struct rb_root *root, struct list_head *head)
+insert_vmap_area(struct vmap_area *va, struct rb_list *rbl)
 {
-	struct rb_node *__safec_nullable *__single __safec_nullable link;
-	struct rb_node *__single __safec_nullable parent;
+	struct __vm_va_link pos;
 
-	link = find_va_links(va, root, NULL, &parent);
-	if (link)
-		link_va(va, root, parent, link, head);
+	if (find_va_links(va, &rbl->root, NULL, &pos) &&
+	    !__link_va_tree(va, &rbl->root, &pos, false))
+		list_add(&va->list, &rbl->head);
 }
 
 static void
@@ -1777,16 +2523,16 @@ insert_vmap_area_augment(struct vmap_area *va,
 	struct rb_node *__safec_nullable from, struct rb_root *root,
 	struct list_head *head)
 {
-	struct rb_node *__safec_nullable *__single __safec_nullable link;
-	struct rb_node *__single __safec_nullable parent;
+	struct __vm_va_link pos;
+	bool found;
 
 	if (from)
-		link = find_va_links(va, NULL, from, &parent);
+		found = find_va_links(va, NULL, from, &pos);
 	else
-		link = find_va_links(va, root, NULL, &parent);
+		found = find_va_links(va, root, NULL, &pos);
 
-	if (link) {
-		link_va_augment(va, root, parent, link, head);
+	if (found) {
+		link_va_augment(va, root, &pos, head);
 		augment_tree_propagate_from(va);
 	}
 }
@@ -1803,27 +2549,34 @@ insert_vmap_area_augment(struct vmap_area *va,
  * ongoing.
  */
 static __always_inline struct vmap_area *__safec_nullable
-__merge_or_add_vmap_area(struct vmap_area *va,
+__merge_or_add_vmap_area(struct __vm_va_box *va_box,
+	struct vmap_area *va,
 	struct rb_root *root, struct list_head *head, bool augment)
 {
 	struct vmap_area *sibling;
+	struct vmap_area *__safec_nullable cur;
 	struct list_head *next;
-	struct rb_node *__safec_nullable *__single __safec_nullable link;
-	struct rb_node *__single __safec_nullable parent;
+	struct __vm_va_link pos;
 	bool merged = false;
+
+	va_box->va = va;
+	cur = __vm_box_va(va_box);
+	if (!cur)
+		return NULL;
 
 	/*
 	 * Find a place in the tree where VA potentially will be
 	 * inserted, unless it is merged with its sibling/siblings.
 	 */
-	link = find_va_links(va, root, NULL, &parent);
-	if (!link)
+	if (!find_va_links(cur, root, NULL, &pos)) {
+		va_box->va = NULL;
 		return NULL;
+	}
 
 	/*
 	 * Get next node of VA to check if merging can be done.
 	 */
-	next = get_va_next_sibling(parent, link);
+	next = get_va_next_sibling(&pos);
 	if (unlikely(next == NULL))
 		goto insert;
 
@@ -1835,15 +2588,18 @@ __merge_or_add_vmap_area(struct vmap_area *va,
 	 *                  start            end
 	 */
 	if (next != head) {
-		sibling = list_entry(next, struct vmap_area, list);
-		if (sibling->va_start == va->va_end) {
-			sibling->va_start = va->va_start;
+		sibling = __vm_list_va(next);
+		if (sibling->va_start == cur->va_end) {
+			sibling->va_start = cur->va_start;
 
 			/* Free vmap_area object. */
-			__vm_free_va(vmap_area_cachep, va);
+			__vm_free_va(cur);
 
 			/* Point to the new merged area. */
-			va = sibling;
+			va_box->va = sibling;
+			cur = __vm_box_va(va_box);
+			if (!cur)
+				return NULL;
 			merged = true;
 		}
 	}
@@ -1855,9 +2611,9 @@ __merge_or_add_vmap_area(struct vmap_area *va,
 	 *                  |                |
 	 *                  start            end
 	 */
-	if (next->prev != head) {
-		sibling = list_entry(next->prev, struct vmap_area, list);
-		if (sibling->va_end == va->va_start) {
+	if (__vm_list_prev(next) != head) {
+		sibling = __vm_list_va(__vm_list_prev(next));
+		if (sibling->va_end == cur->va_start) {
 			/*
 			 * If both neighbors are coalesced, it is important
 			 * to unlink the "next" node first, followed by merging
@@ -1866,42 +2622,47 @@ __merge_or_add_vmap_area(struct vmap_area *va,
 			 * "normalized" because of rotation operations.
 			 */
 			if (merged)
-				__unlink_va(va, root, augment);
+				__unlink_va(cur, root, augment);
 
-			sibling->va_end = va->va_end;
+			sibling->va_end = cur->va_end;
 
 			/* Free vmap_area object. */
-			__vm_free_va(vmap_area_cachep, va);
+			__vm_free_va(cur);
 
 			/* Point to the new merged area. */
-			va = sibling;
+			va_box->va = sibling;
+			cur = __vm_box_va(va_box);
+			if (!cur)
+				return NULL;
 			merged = true;
 		}
 	}
 
 insert:
 	if (!merged)
-		__link_va(va, root, parent, link, head, augment);
+		__link_va(cur, root, &pos, head, augment);
 
-	return va;
+	return cur;
 }
 
 static __always_inline struct vmap_area *__safec_nullable
-merge_or_add_vmap_area(struct vmap_area *va,
+merge_or_add_vmap_area(struct __vm_va_box *va_box, struct vmap_area *va,
 	struct rb_root *root, struct list_head *head)
 {
-	return __merge_or_add_vmap_area(va, root, head, false);
+	return __merge_or_add_vmap_area(va_box, va, root, head, false);
 }
 
 static __always_inline struct vmap_area *__safec_nullable
-merge_or_add_vmap_area_augment(struct vmap_area *va,
+merge_or_add_vmap_area_augment(struct __vm_va_box *va_box, struct vmap_area *va,
 	struct rb_root *root, struct list_head *head)
 {
-	va = __merge_or_add_vmap_area(va, root, head, true);
-	if (va)
-		augment_tree_propagate_from(va);
+	struct vmap_area *__safec_nullable res;
 
-	return va;
+	res = __merge_or_add_vmap_area(va_box, va, root, head, true);
+	if (res)
+		augment_tree_propagate_from(res);
+
+	return res;
 }
 
 static __always_inline bool
@@ -1931,36 +2692,44 @@ is_within_this_va(struct vmap_area *va, unsigned long size,
  * overhead.
  */
 static __always_inline struct vmap_area *__safec_nullable
-find_vmap_lowest_match(struct rb_root *root, unsigned long size,
-	unsigned long align, unsigned long vstart, bool adjust_search_size)
+find_vmap_lowest_match(struct __vm_va_box *va_box, struct rb_root *root,
+	unsigned long size, unsigned long align, unsigned long vstart,
+	bool adjust_search_size)
 {
 	struct vmap_area *va;
 	struct rb_node *__single __safec_nullable node;
 	unsigned long length;
 
+	va_box->va = NULL;
+
 	/* Start from the root. */
-	node = root->rb_node;
+	node = __vm_rb_root_node(root);
 
 	/* Adjust the search size for alignment overhead. */
 	length = adjust_search_size ? size + align - 1 : size;
 
 	while (node) {
-		va = rb_entry(node, struct vmap_area, rb_node);
+		va = __vm_rb_entry(node);
 
-		if (get_subtree_max_size(node->rb_left) >= length &&
-				vstart < va->va_start) {
-			node = node->rb_left;
+		if (vstart < va->va_start &&
+		    get_subtree_max_size(__vm_rb_left(node)) >= length) {
+			node = __vm_rb_left(node);
 		} else {
-			if (is_within_this_va(va, size, align, vstart))
-				return va;
+			unsigned long node_va_start;
+
+			va = __vm_rb_entry(node);
+			if (is_within_this_va(va, size, align, vstart)) {
+				va_box->va = va;
+				return __vm_box_va(va_box);
+			}
 
 			/*
 			 * Does not make sense to go deeper towards the right
 			 * sub-tree if it does not have a free block that is
 			 * equal or bigger to the requested search length.
 			 */
-			if (get_subtree_max_size(node->rb_right) >= length) {
-				node = node->rb_right;
+			if (get_subtree_max_size(__vm_rb_right(node)) >= length) {
+				node = __vm_rb_right(node);
 				continue;
 			}
 
@@ -1971,20 +2740,23 @@ find_vmap_lowest_match(struct rb_root *root, unsigned long size,
 			 * that is bigger then PAGE_SIZE.
 			 */
 			while ((node = __vm_rb_parent(node))) {
-				va = rb_entry(node, struct vmap_area, rb_node);
-				if (is_within_this_va(va, size, align, vstart))
-					return va;
+				va = __vm_rb_entry(node);
+				if (is_within_this_va(va, size, align, vstart)) {
+					va_box->va = va;
+					return __vm_box_va(va_box);
+				}
 
-				if (get_subtree_max_size(node->rb_right) >= length &&
-						vstart <= va->va_start) {
+				node_va_start = va->va_start;
+				if (vstart <= node_va_start &&
+				    get_subtree_max_size(__vm_rb_right(node)) >= length) {
 					/*
 					 * Shift the vstart forward. Please note, we update it with
 					 * parent's start address adding "1" because we do not want
 					 * to enter same sub-tree after it has already been checked
 					 * and no suitable free block found there.
 					 */
-					vstart = va->va_start + 1;
-					node = node->rb_right;
+					vstart = node_va_start + 1;
+					node = __vm_rb_right(node);
 					break;
 				}
 			}
@@ -2017,6 +2789,7 @@ static void
 find_vmap_lowest_match_check(struct rb_root *root, struct list_head *head,
 			     unsigned long size, unsigned long align)
 {
+	struct __vm_va_box va_box = { };
 	struct vmap_area *va_1, *va_2;
 	unsigned long vstart;
 	unsigned int rnd;
@@ -2024,7 +2797,7 @@ find_vmap_lowest_match_check(struct rb_root *root, struct list_head *head,
 	get_random_bytes(&rnd, sizeof(rnd));
 	vstart = VMALLOC_START + rnd;
 
-	va_1 = find_vmap_lowest_match(root, size, align, vstart, false);
+	va_1 = find_vmap_lowest_match(&va_box, root, size, align, vstart, false);
 	va_2 = find_vmap_lowest_linear_match(head, size, align, vstart);
 
 	if (va_1 != va_2)
@@ -2072,6 +2845,7 @@ va_clip(struct rb_root *root, struct list_head *head,
 		struct vmap_area *va, unsigned long nva_start_addr,
 		unsigned long size)
 {
+	struct __vm_va_box lva_box = { };
 	struct vmap_area *__single __safec_nullable lva = NULL;
 	enum fit_type type = classify_va_fit_type(va, nva_start_addr, size);
 
@@ -2084,7 +2858,7 @@ va_clip(struct rb_root *root, struct list_head *head,
 		 * |---------------|
 		 */
 		unlink_va_augment(va, root);
-		__vm_free_va(vmap_area_cachep, va);
+		__vm_free_va(va);
 	} else if (type == LE_FIT_TYPE) {
 		/*
 		 * Split left edge of fit VA.
@@ -2111,7 +2885,7 @@ va_clip(struct rb_root *root, struct list_head *head,
 		 *   L V  NVA  V R
 		 * |---|-------|---|
 		 */
-		lva = __this_cpu_xchg(ne_fit_preload_node, NULL);
+		lva = __vm_take_preload_va(&lva_box);
 		if (unlikely(!lva)) {
 			/*
 			 * For percpu allocator we do not do any pre-allocation
@@ -2138,7 +2912,7 @@ va_clip(struct rb_root *root, struct list_head *head,
 			 * triggered to repeat one more time. See more details
 			 * in alloc_vmap_area() function.
 			 */
-			lva = __vm_alloc_va(vmap_area_cachep, GFP_NOWAIT);
+			lva = __vm_alloc_va(GFP_NOWAIT, &lva_box);
 			if (!lva)
 				return -ENOMEM;
 		}
@@ -2204,6 +2978,7 @@ __alloc_vmap_area(struct rb_root *root, struct list_head *head,
 	unsigned long size, unsigned long align,
 	unsigned long vstart, unsigned long vend)
 {
+	struct __vm_va_box va_box = { };
 	bool adjust_search_size = true;
 	unsigned long nva_start_addr;
 	struct vmap_area *va;
@@ -2220,7 +2995,8 @@ __alloc_vmap_area(struct rb_root *root, struct list_head *head,
 	if (align <= PAGE_SIZE || (align > PAGE_SIZE && (vend - vstart) == size))
 		adjust_search_size = false;
 
-	va = find_vmap_lowest_match(root, size, align, vstart, adjust_search_size);
+	va = find_vmap_lowest_match(&va_box, root, size, align, vstart,
+				    adjust_search_size);
 	if (unlikely(!va))
 		return -ENOENT;
 
@@ -2239,7 +3015,9 @@ __alloc_vmap_area(struct rb_root *root, struct list_head *head,
  */
 static void free_vmap_area(struct vmap_area *va)
 {
-	struct vmap_node *vn = addr_to_node(va->va_start);
+	struct __vm_va_box merge_box = { };
+	struct __vm_vn_box vn_box = { };
+	struct vmap_node *vn = addr_to_node(va->va_start, &vn_box);
 
 	/*
 	 * Remove from the busy tree/list.
@@ -2252,14 +3030,16 @@ static void free_vmap_area(struct vmap_area *va)
 	 * Insert/Merge it back to the free tree/list.
 	 */
 	spin_lock(&free_vmap_area_lock);
-	merge_or_add_vmap_area_augment(va, &free_vmap_area_root, &free_vmap_area_list);
+	merge_or_add_vmap_area_augment(&merge_box, va, &free_vmap_area_root,
+				       &free_vmap_area_list);
 	spin_unlock(&free_vmap_area_lock);
 }
 
 static inline void
 preload_this_cpu_lock(spinlock_t *lock, gfp_t gfp_mask, int node)
 {
-	struct vmap_area *__single __safec_nullable va = NULL, *__single __safec_nullable tmp;
+	struct __vm_va_box va_box = { };
+	struct vmap_area *__single __safec_nullable va = NULL;
 
 	/*
 	 * Preload this CPU with one extra vmap_area object. It is used
@@ -2267,14 +3047,13 @@ preload_this_cpu_lock(spinlock_t *lock, gfp_t gfp_mask, int node)
 	 * pre-loading. If it fails va_clip() may return -ENOMEM from its
 	 * GFP_NOWAIT fallback.
 	 */
-	if (!this_cpu_read(ne_fit_preload_node))
-		va = __vm_alloc_va_node(vmap_area_cachep, gfp_mask, node);
+	if (!__vm_has_preload_va())
+		va = __vm_alloc_va_node(gfp_mask, node, &va_box);
 
 	spin_lock(lock);
 
-	tmp = NULL;
-	if (va && !__this_cpu_try_cmpxchg(ne_fit_preload_node, &tmp, va))
-		__vm_free_va(vmap_area_cachep, va);
+	if (va && !__vm_try_put_preload_va(va))
+		__vm_free_va(va);
 }
 
 static struct vmap_pool *__safec_nullable
@@ -2306,21 +3085,22 @@ node_pool_add_va(struct vmap_node *n, struct vmap_area *va)
 }
 
 static struct vmap_area *__safec_nullable
-node_pool_del_va(struct vmap_node *vn, unsigned long size,
-		unsigned long align, unsigned long vstart,
+node_pool_del_va(struct __vm_va_box *va_box, struct vmap_node *vn,
+		unsigned long size, unsigned long align, unsigned long vstart,
 		unsigned long vend)
 {
 	struct vmap_area *__single __safec_nullable va = NULL;
 	struct vmap_pool *vp;
 	int err = 0;
 
+	va_box->va = NULL;
 	vp = size_to_va_pool(vn, size);
 	if (!vp || list_empty(&vp->head))
 		return NULL;
 
 	spin_lock(&vn->pool_lock);
 	if (!list_empty(&vp->head)) {
-		va = list_first_entry(&vp->head, struct vmap_area, list);
+		va = __vm_list_first_va_box(va_box, &vp->head);
 
 		if (va) {
 			if (IS_ALIGNED(va->va_start, align)) {
@@ -2346,16 +3126,19 @@ node_pool_del_va(struct vmap_node *vn, unsigned long size,
 	}
 	spin_unlock(&vn->pool_lock);
 
-	return va;
+	va_box->va = va;
+	return __vm_box_va(va_box);
 }
 
 static struct vmap_area *__safec_nullable
-node_alloc(unsigned long size, unsigned long align,
+node_alloc(struct __vm_va_box *va_box, unsigned long size, unsigned long align,
 		unsigned long vstart, unsigned long vend,
 		unsigned long *addr, unsigned int *vn_id)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_area *__single __safec_nullable va;
 
+	va_box->va = NULL;
 	*vn_id = 0;
 	*addr = -EINVAL;
 
@@ -2368,7 +3151,8 @@ node_alloc(unsigned long size, unsigned long align,
 		return NULL;
 
 	*vn_id = raw_smp_processor_id() % nr_vmap_nodes;
-	va = node_pool_del_va(id_to_node(*vn_id), size, align, vstart, vend);
+	va = node_pool_del_va(va_box, id_to_node(*vn_id, &vn_box), size, align,
+			      vstart, vend);
 	*vn_id = encode_vn_id(*vn_id);
 
 	if (va)
@@ -2391,13 +3175,15 @@ static inline void setup_vmalloc_vm(struct vm_struct *vm,
  * Allocate a region of KVA of the specified size and alignment, within the
  * vstart and vend. If vm is passed in, the two will also be bound.
  */
-static struct vmap_area *alloc_vmap_area(unsigned long size,
-				unsigned long align,
-				unsigned long vstart, unsigned long vend,
-				int node, gfp_t gfp_mask,
-				unsigned long va_flags,
-				struct vm_struct *__safec_nullable vm)
+static int alloc_vmap_area(unsigned long size,
+			   unsigned long align,
+			   unsigned long vstart, unsigned long vend,
+			   int node, gfp_t gfp_mask,
+			   unsigned long va_flags,
+			   struct vm_struct *__safec_nullable vm,
+			   struct __vm_va_box *va_box)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	struct vmap_area *__single __safec_nullable va;
 	unsigned long freed;
@@ -2407,11 +3193,13 @@ static struct vmap_area *alloc_vmap_area(unsigned long size,
 	int purged = 0;
 	int ret;
 
+	va_box->va = NULL;
+
 	if (unlikely(!size || offset_in_page(size) || !is_power_of_2(align)))
-		return __vm_err_va(-EINVAL);
+		return -EINVAL;
 
 	if (unlikely(!vmap_initialized))
-		return __vm_err_va(-EBUSY);
+		return -EBUSY;
 
 	/* Only reclaim behaviour flags are relevant. */
 	gfp_mask = gfp_mask & GFP_RECLAIM_MASK;
@@ -2426,17 +3214,17 @@ static struct vmap_area *alloc_vmap_area(unsigned long size,
 	 *
 	 * On success a ready to go VA is returned.
 	 */
-	va = node_alloc(size, align, vstart, vend, &addr, &vn_id);
+	va = node_alloc(va_box, size, align, vstart, vend, &addr, &vn_id);
 	if (!va) {
-		va = __vm_alloc_va_node(vmap_area_cachep, gfp_mask, node);
+		va = __vm_alloc_va_node(gfp_mask, node, va_box);
 		if (unlikely(!va))
-			return __vm_err_va(-ENOMEM);
+			return -ENOMEM;
 
 		/*
 		 * Only scan the relevant parts containing pointers to other objects
 		 * to avoid false negatives.
 		 */
-		kmemleak_scan_area(&va->rb_node, SIZE_MAX, gfp_mask);
+		__vm_kmemleak_scan_va(va, gfp_mask);
 	}
 
 retry:
@@ -2482,23 +3270,25 @@ retry:
 		__vm_va_set_vm(va, vm);
 	}
 
-	vn = addr_to_node(va->va_start);
+	vn = addr_to_node(va->va_start, &vn_box);
 
 	spin_lock(&vn->busy.lock);
-	insert_vmap_area(va, &vn->busy.root, &vn->busy.head);
+	insert_vmap_area(va, &vn->busy);
 	spin_unlock(&vn->busy.lock);
 
-	BUG_ON(!IS_ALIGNED(va->va_start, align));
-	BUG_ON(va->va_start < vstart);
-	BUG_ON(va->va_end > vend);
+	__vm_bug_on(!IS_ALIGNED(va->va_start, align));
+	__vm_bug_on(va->va_start < vstart);
+	__vm_bug_on(va->va_end > vend);
 
 	ret = kasan_populate_vmalloc(addr, size, gfp_mask);
 	if (ret) {
 		free_vmap_area(va);
-		return __vm_err_va(ret);
+		va_box->va = NULL;
+		return ret;
 	}
 
-	return va;
+	va_box->va = va;
+	return 0;
 
 overflow:
 	if (!purged) {
@@ -2520,8 +3310,9 @@ overflow:
 				size, vstart, vend);
 
 out_free_va:
-	__vm_free_va(vmap_area_cachep, va);
-	return __vm_err_va(-EBUSY);
+	__vm_free_va(va);
+	va_box->va = NULL;
+	return -EBUSY;
 }
 
 int register_vmap_purge_notifier(struct notifier_block *nb)
@@ -2566,14 +3357,15 @@ static unsigned long lazy_max_pages(void)
  * by this lock, but we want to avoid concurrent calls for performance
  * reasons and to make the pcpu_get_vm_areas more deterministic.
  */
-static DEFINE_MUTEX(vmap_purge_lock);
+__unsafe static DEFINE_MUTEX(vmap_purge_lock);
 
 /* for per-CPU blocks */
 static void purge_fragmented_blocks_allcpus(void);
 
-static void
+__unsafe static void
 reclaim_list_global(struct list_head *head)
 {
+	struct __vm_va_box merge_box = { };
 	struct vmap_area *va, *n;
 
 	if (list_empty(head))
@@ -2581,14 +3373,15 @@ reclaim_list_global(struct list_head *head)
 
 	spin_lock(&free_vmap_area_lock);
 	list_for_each_entry_safe(va, n, head, list)
-		merge_or_add_vmap_area_augment(va,
+		merge_or_add_vmap_area_augment(&merge_box, va,
 			&free_vmap_area_root, &free_vmap_area_list);
 	spin_unlock(&free_vmap_area_lock);
 }
 
-static void
+__unsafe static void
 decay_va_pool_node(struct vmap_node *vn, bool full_decay)
 {
+	struct __vm_va_box merge_box = { };
 	LIST_HEAD(decay_list);
 	struct rb_root decay_root = { NULL };
 	struct vmap_area *va, *nva;
@@ -2619,7 +3412,8 @@ decay_va_pool_node(struct vmap_node *vn, bool full_decay)
 				break;
 
 			list_del_init(&va->list);
-			merge_or_add_vmap_area(va, &decay_root, &decay_list);
+			merge_or_add_vmap_area(&merge_box, va, &decay_root,
+					       &decay_list);
 		}
 
 		/*
@@ -2641,7 +3435,7 @@ decay_va_pool_node(struct vmap_node *vn, bool full_decay)
 
 #define KASAN_RELEASE_BATCH_SIZE 32
 
-static void
+__unsafe static void
 kasan_release_vmalloc_node(struct vmap_node *vn)
 {
 	struct vmap_area *va;
@@ -2666,10 +3460,17 @@ kasan_release_vmalloc_node(struct vmap_node *vn)
 	kasan_release_vmalloc(start, end, start, end, KASAN_VMALLOC_TLB_FLUSH);
 }
 
-static void purge_vmap_node(struct work_struct *work)
+#ifdef __SAFE_C__
+__unsafe static inline struct vmap_node *
+__vm_work_to_vn(struct work_struct *work)
 {
-	struct vmap_node *vn = container_of(work,
-		struct vmap_node, purge_work);
+	return container_of(work, struct vmap_node, purge_work);
+}
+#endif
+
+__unsafe static void purge_vmap_node(struct work_struct *work)
+{
+	struct vmap_node *vn = __vm_work_to_vn(work);
 	unsigned long nr_purged_pages = 0;
 	struct vmap_area *va, *n_va;
 	LIST_HEAD(local_list);
@@ -2701,6 +3502,18 @@ static void purge_vmap_node(struct work_struct *work)
 	reclaim_list_global(&local_list);
 }
 
+__unsafe static inline bool __vm_take_lazy_list(struct vmap_node *vn)
+{
+	if (RB_EMPTY_ROOT(&vn->lazy.root))
+		return false;
+
+	spin_lock(&vn->lazy.lock);
+	WRITE_ONCE(vn->lazy.root.rb_node, NULL);
+	list_replace_init(&vn->lazy.head, &vn->purge_list);
+	spin_unlock(&vn->lazy.lock);
+	return true;
+}
+
 /*
  * Purges all lazily-freed vmap areas.
  */
@@ -2712,6 +3525,7 @@ static bool __purge_vmap_area_lazy(unsigned long start, unsigned long end,
 	__unsafe
 	static cpumask_t purge_nodes;
 	unsigned int nr_purge_nodes;
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	int i;
 
@@ -2722,24 +3536,17 @@ static bool __purge_vmap_area_lazy(unsigned long start, unsigned long end,
 	 */
 	purge_nodes = CPU_MASK_NONE;
 
-	for_each_vmap_node(vn) {
+	for_each_vmap_node(vn, &vn_box) {
 		INIT_LIST_HEAD(&vn->purge_list);
 		vn->skip_populate = full_pool_decay;
 		decay_va_pool_node(vn, full_pool_decay);
 
-		if (RB_EMPTY_ROOT(&vn->lazy.root))
+		if (!__vm_take_lazy_list(vn))
 			continue;
 
-		spin_lock(&vn->lazy.lock);
-		WRITE_ONCE(vn->lazy.root.rb_node, NULL);
-		list_replace_init(&vn->lazy.head, &vn->purge_list);
-		spin_unlock(&vn->lazy.lock);
+		start = min(start, __vm_list_first_va(&vn->purge_list)->va_start);
 
-		start = min(start, list_first_entry(&vn->purge_list,
-			struct vmap_area, list)->va_start);
-
-		end = max(end, list_last_entry(&vn->purge_list,
-			struct vmap_area, list)->va_end);
+		end = max(end, __vm_list_last_va(&vn->purge_list)->va_end);
 
 		cpumask_set_cpu(node_to_id(vn), &purge_nodes);
 	}
@@ -2753,7 +3560,7 @@ static bool __purge_vmap_area_lazy(unsigned long start, unsigned long end,
 		nr_purge_helpers = clamp(nr_purge_helpers, 1U, nr_purge_nodes) - 1;
 
 		for_each_cpu(i, &purge_nodes) {
-			vn = &__vm_vmap_nodes()[i];
+			vn = __vm_node_box_at(i, &vn_box);
 
 			if (nr_purge_helpers > 0) {
 				INIT_WORK(&vn->purge_work, purge_vmap_node);
@@ -2772,7 +3579,7 @@ static bool __purge_vmap_area_lazy(unsigned long start, unsigned long end,
 		}
 
 		for_each_cpu(i, &purge_nodes) {
-			vn = &__vm_vmap_nodes()[i];
+			vn = __vm_node_box_at(i, &vn_box);
 
 			if (vn->purge_work.func) {
 				flush_work(&vn->purge_work);
@@ -2814,6 +3621,7 @@ static void free_vmap_area_noflush(struct vmap_area *va)
 	unsigned long nr_lazy_max = lazy_max_pages();
 	unsigned long va_start = va->va_start;
 	unsigned int vn_id = decode_vn_id(va->flags);
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	unsigned long nr_lazy;
 
@@ -2828,10 +3636,11 @@ static void free_vmap_area_noflush(struct vmap_area *va)
 	 * return it to that node, i.e. its pool for later reuse.
 	 */
 	vn = is_vn_id_valid(vn_id) ?
-		id_to_node(vn_id):addr_to_node(va->va_start);
+		id_to_node(vn_id, &vn_box) :
+		addr_to_node(va->va_start, &vn_box);
 
 	spin_lock(&vn->lazy.lock);
-	insert_vmap_area(va, &vn->lazy.root, &vn->lazy.head);
+	insert_vmap_area(va, &vn->lazy);
 	spin_unlock(&vn->lazy.lock);
 
 	trace_free_vmap_area_noflush(va_start, nr_lazy, nr_lazy_max);
@@ -2882,23 +3691,25 @@ enum vmap_lock_mode {
  * release it. If @mode is VMAP_TRYLOCK, nodes that cannot be locked
  * are skipped.
  */
-static struct vmap_area *__safec_nullable
+static bool
 find_vmap_area_lock(unsigned long addr,
-		    struct vmap_node *__single __safec_nullable *locked_vn,
+		    struct __vm_va_box *va_box,
+		    struct __vm_vn_box *vn_box,
 		    enum vmap_lock_mode mode)
 {
 	struct vmap_node *vn;
 	struct vmap_area *__single __safec_nullable va;
 	int i, j;
 
-	*locked_vn = NULL;
+	va_box->va = NULL;
+	vn_box->vn = NULL;
 
 	if (unlikely(!vmap_initialized))
-		return NULL;
+		return false;
 
 	i = j = addr_to_node_id(addr);
 	do {
-		vn = &__vm_vmap_nodes()[i];
+		vn = __vm_node_box_at(i, vn_box);
 
 		if (mode == VMAP_LOCK) {
 			spin_lock(&vn->busy.lock);
@@ -2909,37 +3720,50 @@ find_vmap_area_lock(unsigned long addr,
 
 		va = __find_vmap_area(addr, &vn->busy.root);
 		if (va) {
-			*locked_vn = vn;
-			return va;
+			va_box->va = va;
+			vn_box->vn = vn;
+			return true;
 		}
 
 		spin_unlock(&vn->busy.lock);
 	} while ((i = next_vmap_node_id(i)) != j);
 
-	return NULL;
+	vn_box->vn = NULL;
+	return false;
 }
 
-struct vmap_area *find_vmap_area(unsigned long addr)
+__unsafe struct vmap_area *find_vmap_area(unsigned long addr)
 {
-	struct vmap_node *__single __safec_nullable vn;
-	struct vmap_area *va;
+	struct __vm_va_box va_box = { };
+	struct __vm_vn_box vn_box = { };
+	struct vmap_node *__safec_nullable vn;
+	struct vmap_area *va = NULL;
 
-	va = find_vmap_area_lock(addr, &vn, VMAP_LOCK);
-	if (va && vn)
-		spin_unlock(&vn->busy.lock);
+	if (find_vmap_area_lock(addr, &va_box, &vn_box, VMAP_LOCK)) {
+		va = __vm_box_va(&va_box);
+		vn = __vm_box_vn(&vn_box);
+		if (vn)
+			spin_unlock(&vn->busy.lock);
+	}
 
 	return va;
 }
 
-static struct vmap_area *__safec_nullable find_unlink_vmap_area(unsigned long addr)
+static struct vmap_area *__safec_nullable
+find_unlink_vmap_area(unsigned long addr, struct __vm_va_box *va_box)
 {
-	struct vmap_node *__single __safec_nullable vn;
-	struct vmap_area *__single __safec_nullable va;
+	struct __vm_vn_box vn_box = { };
+	struct vmap_node *__safec_nullable vn;
+	struct vmap_area *__single __safec_nullable va = NULL;
 
-	va = find_vmap_area_lock(addr, &vn, VMAP_LOCK);
-	if (va && vn) {
-		unlink_va(va, &vn->busy.root);
-		spin_unlock(&vn->busy.lock);
+	va_box->va = NULL;
+	if (find_vmap_area_lock(addr, va_box, &vn_box, VMAP_LOCK)) {
+		va = __vm_box_va(va_box);
+		vn = __vm_box_vn(&vn_box);
+		if (va && vn) {
+			unlink_va(va, &vn->busy.root);
+			spin_unlock(&vn->busy.lock);
+		}
 	}
 
 	return va;
@@ -2999,7 +3823,11 @@ struct vmap_block_queue {
 
 struct vmap_block {
 	spinlock_t lock;
+#ifdef __SAFE_C__
+	struct vmap_area *_Unchecked va;
+#else
 	struct vmap_area *va;
+#endif
 	unsigned long free, dirty;
 	DECLARE_BITMAP(used_map, VMAP_BBMAP_BITS);
 	unsigned long dirty_min, dirty_max; /*< dirty range */
@@ -3009,8 +3837,38 @@ struct vmap_block {
 	unsigned int cpu;
 };
 
+__unsafe static inline struct vmap_area *__vm_vb_va(const struct vmap_block *vb)
+{
+	return __unsafe_forge_single(struct vmap_area *,
+				     (unsigned long)vb->va);
+}
+
+static inline void __vm_vb_set_va(struct vmap_block *vb,
+				  struct vmap_area *va)
+{
+	vb->va = va;
+}
+
 /* Queue of free and dirty vmap blocks, for allocation and flushing purposes */
 static DEFINE_PER_CPU(struct vmap_block_queue, vmap_block_queue);
+
+__unsafe static inline void __vm_vbq_del_free(struct vmap_block *vb)
+{
+	struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, vb->cpu);
+
+	spin_lock(&vbq->lock);
+	list_del_rcu(&vb->free_list);
+	spin_unlock(&vbq->lock);
+}
+
+__unsafe static inline void __vm_init_vbq_cpu(int cpu)
+{
+	struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, cpu);
+
+	spin_lock_init(&vbq->lock);
+	INIT_LIST_HEAD(&vbq->free);
+	xa_init(&vbq->vmap_blocks);
+}
 
 /*
  * In order to fast access to any "vmap_block" associated with a
@@ -3048,7 +3906,7 @@ static DEFINE_PER_CPU(struct vmap_block_queue, vmap_block_queue);
  * This technique almost always avoids lock contention on insert/remove,
  * however xarray spinlocks protect against any contention that remains.
  */
-static struct xarray *
+__unsafe static struct xarray *_Unchecked
 addr_to_vb_xa(unsigned long addr)
 {
 	int index = (addr / VMAP_BLOCK_SIZE) % nr_cpu_ids;
@@ -3078,12 +3936,28 @@ static unsigned long addr_to_vb_idx(unsigned long addr)
 	return addr;
 }
 
-static void *vmap_block_vaddr(unsigned long va_start, unsigned long pages_off)
+__unsafe static inline void
+__vm_xa_erase_vb_check(struct vmap_block *vb, unsigned long addr)
+{
+	struct vmap_block *__single __safec_nullable tmp =
+		xa_erase(addr_to_vb_xa(addr), addr_to_vb_idx(addr));
+
+	BUG_ON(tmp != vb);
+}
+
+__unsafe static inline struct vmap_block *__safec_nullable
+__vm_xa_load_vb(unsigned long addr, struct __vm_vb_box *box)
+{
+	box->vb = xa_load(addr_to_vb_xa(addr), addr_to_vb_idx(addr));
+	return __vm_box_vb(box);
+}
+
+static void *_Static vmap_block_vaddr(unsigned long va_start, unsigned long pages_off)
 {
 	unsigned long addr;
 
 	addr = va_start + (pages_off << PAGE_SHIFT);
-	BUG_ON(addr_to_vb_idx(addr) != addr_to_vb_idx(va_start));
+	__vm_bug_on(addr_to_vb_idx(addr) != addr_to_vb_idx(va_start));
 	return __vm_ulong_to_void(addr);
 }
 
@@ -3095,12 +3969,13 @@ static void *vmap_block_vaddr(unsigned long va_start, unsigned long pages_off)
  *
  * Return: virtual address in a newly allocated block or ERR_PTR(-errno)
  */
-static void *new_vmap_block(unsigned int order, gfp_t gfp_mask)
+__unsafe static void *_Static new_vmap_block(unsigned int order, gfp_t gfp_mask)
 {
+	struct __vm_va_box va_box = { };
 	struct vmap_block_queue *vbq;
 	struct vmap_block *vb;
 	struct vmap_area *va;
-	struct xarray *xa;
+	struct xarray *_Unchecked xa;
 	unsigned long vb_idx;
 	int node, err;
 	void *__single vaddr;
@@ -3111,20 +3986,25 @@ static void *new_vmap_block(unsigned int order, gfp_t gfp_mask)
 	if (unlikely(!vb))
 		return ERR_PTR(-ENOMEM);
 
-	va = alloc_vmap_area(VMAP_BLOCK_SIZE, VMAP_BLOCK_SIZE,
-					VMALLOC_START, VMALLOC_END,
-					node, gfp_mask,
-					VMAP_RAM|VMAP_BLOCK, NULL);
-	if (IS_ERR(va)) {
+	err = alloc_vmap_area(VMAP_BLOCK_SIZE, VMAP_BLOCK_SIZE,
+			      VMALLOC_START, VMALLOC_END,
+			      node, gfp_mask,
+			      VMAP_RAM|VMAP_BLOCK, NULL, &va_box);
+	if (err) {
 		kfree(vb);
-		return ERR_CAST(va);
+		return ERR_PTR(err);
+	}
+	va = __vm_box_va(&va_box);
+	if (!va) {
+		kfree(vb);
+		return ERR_PTR(-ENOMEM);
 	}
 
 	vaddr = vmap_block_vaddr(va->va_start, 0);
 	spin_lock_init(&vb->lock);
-	vb->va = va;
+	__vm_vb_set_va(vb, va);
 	/* At least something should be left free */
-	BUG_ON(VMAP_BBMAP_BITS <= (1UL << order));
+	__vm_bug_on(VMAP_BBMAP_BITS <= (1UL << order));
 	bitmap_zero(vb->used_map, VMAP_BBMAP_BITS);
 	vb->free = VMAP_BBMAP_BITS - (1UL << order);
 	vb->dirty = 0;
@@ -3136,9 +4016,7 @@ static void *new_vmap_block(unsigned int order, gfp_t gfp_mask)
 
 	xa = addr_to_vb_xa(va->va_start);
 	vb_idx = addr_to_vb_idx(va->va_start);
-	__unsafe {
-		err = xa_insert(xa, vb_idx, vb, gfp_mask);
-	}
+	err = xa_insert(xa, vb_idx, vb, gfp_mask);
 	if (err) {
 		kfree(vb);
 		free_vmap_area(va);
@@ -3159,34 +4037,35 @@ static void *new_vmap_block(unsigned int order, gfp_t gfp_mask)
 	return vaddr;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void __vm_kfree_rcu_vb(struct vmap_block *vb)
+{
+	kfree_rcu(vb, rcu_head);
+}
+#endif
+
 static void free_vmap_block(struct vmap_block *vb)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
-	struct vmap_block *__single __safec_nullable tmp;
-	struct xarray *xa;
+	struct vmap_area *va = __vm_vb_va(vb);
+	unsigned long va_start = va->va_start;
 
-	xa = addr_to_vb_xa(vb->va->va_start);
-	__unsafe {
-		tmp = xa_erase(xa, addr_to_vb_idx(vb->va->va_start));
-	}
-	BUG_ON(tmp != vb);
+	__vm_xa_erase_vb_check(vb, va_start);
 
-	vn = addr_to_node(vb->va->va_start);
+	vn = addr_to_node(va_start, &vn_box);
 	spin_lock(&vn->busy.lock);
-	unlink_va(vb->va, &vn->busy.root);
+	va = __vm_vb_va(vb);
+	unlink_va(va, &vn->busy.root);
 	spin_unlock(&vn->busy.lock);
 
-	free_vmap_area_noflush(vb->va);
-	__unsafe {
-		kfree_rcu(vb, rcu_head);
-	}
+	free_vmap_area_noflush(va);
+	__vm_kfree_rcu_vb(vb);
 }
 
 static bool purge_fragmented_block(struct vmap_block *vb,
 		struct list_head *purge_list, bool force_purge)
 {
-	struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, vb->cpu);
-
 	if (vb->free + vb->dirty != VMAP_BBMAP_BITS ||
 	    vb->dirty == VMAP_BBMAP_BITS)
 		return false;
@@ -3201,14 +4080,12 @@ static bool purge_fragmented_block(struct vmap_block *vb,
 	WRITE_ONCE(vb->dirty, VMAP_BBMAP_BITS);
 	vb->dirty_min = 0;
 	vb->dirty_max = VMAP_BBMAP_BITS;
-	spin_lock(&vbq->lock);
-	list_del_rcu(&vb->free_list);
-	spin_unlock(&vbq->lock);
+	__vm_vbq_del_free(vb);
 	list_add_tail(&vb->purge, purge_list);
 	return true;
 }
 
-static void free_purged_blocks(struct list_head *purge_list)
+__unsafe static void free_purged_blocks(struct list_head *purge_list)
 {
 	struct vmap_block *vb, *n_vb;
 
@@ -3218,11 +4095,11 @@ static void free_purged_blocks(struct list_head *purge_list)
 	}
 }
 
-static void purge_fragmented_blocks(int cpu)
+__unsafe static inline void
+__vm_purge_vbq_rcu(int cpu, struct list_head *purge)
 {
-	LIST_HEAD(purge);
-	struct vmap_block *vb;
 	struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, cpu);
+	struct vmap_block *vb;
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(vb, &vbq->free, free_list) {
@@ -3234,10 +4111,17 @@ static void purge_fragmented_blocks(int cpu)
 			continue;
 
 		spin_lock(&vb->lock);
-		purge_fragmented_block(vb, &purge, true);
+		purge_fragmented_block(vb, purge, true);
 		spin_unlock(&vb->lock);
 	}
 	rcu_read_unlock();
+}
+
+static void purge_fragmented_blocks(int cpu)
+{
+	LIST_HEAD(purge);
+
+	__vm_purge_vbq_rcu(cpu, &purge);
 	free_purged_blocks(&purge);
 }
 
@@ -3249,10 +4133,46 @@ static void purge_fragmented_blocks_allcpus(void)
 		purge_fragmented_blocks(cpu);
 }
 
-static void *__safec_nullable vb_alloc(unsigned long size, gfp_t gfp_mask)
+__unsafe static inline void *_Static __safec_nullable
+__vm_vb_alloc_rcu(unsigned int order)
 {
-	struct vmap_block_queue *vbq;
+	struct vmap_block_queue *vbq = raw_cpu_ptr(&vmap_block_queue);
 	struct vmap_block *vb;
+	void *__single __safec_nullable vaddr = NULL;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(vb, &vbq->free, free_list) {
+		unsigned long pages_off;
+
+		if (READ_ONCE(vb->free) < (1UL << order))
+			continue;
+
+		spin_lock(&vb->lock);
+		if (vb->free < (1UL << order)) {
+			spin_unlock(&vb->lock);
+			continue;
+		}
+
+		pages_off = VMAP_BBMAP_BITS - vb->free;
+		vaddr = vmap_block_vaddr(__vm_vb_va(vb)->va_start, pages_off);
+		WRITE_ONCE(vb->free, vb->free - (1UL << order));
+		bitmap_set(vb->used_map, pages_off, (1UL << order));
+		if (vb->free == 0) {
+			spin_lock(&vbq->lock);
+			list_del_rcu(&vb->free_list);
+			spin_unlock(&vbq->lock);
+		}
+
+		spin_unlock(&vb->lock);
+		break;
+	}
+	rcu_read_unlock();
+
+	return vaddr;
+}
+
+__unsafe static void *_Static __safec_nullable vb_alloc(unsigned long size, gfp_t gfp_mask)
+{
 	void *__single __safec_nullable vaddr = NULL;
 	unsigned int order;
 
@@ -3268,35 +4188,7 @@ static void *__safec_nullable vb_alloc(unsigned long size, gfp_t gfp_mask)
 	}
 	order = get_order(size);
 
-	rcu_read_lock();
-	vbq = raw_cpu_ptr(&vmap_block_queue);
-	list_for_each_entry_rcu(vb, &vbq->free, free_list) {
-		unsigned long pages_off;
-
-		if (READ_ONCE(vb->free) < (1UL << order))
-			continue;
-
-		spin_lock(&vb->lock);
-		if (vb->free < (1UL << order)) {
-			spin_unlock(&vb->lock);
-			continue;
-		}
-
-		pages_off = VMAP_BBMAP_BITS - vb->free;
-		vaddr = vmap_block_vaddr(vb->va->va_start, pages_off);
-		WRITE_ONCE(vb->free, vb->free - (1UL << order));
-		bitmap_set(vb->used_map, pages_off, (1UL << order));
-		if (vb->free == 0) {
-			spin_lock(&vbq->lock);
-			list_del_rcu(&vb->free_list);
-			spin_unlock(&vbq->lock);
-		}
-
-		spin_unlock(&vb->lock);
-		break;
-	}
-
-	rcu_read_unlock();
+	vaddr = __vm_vb_alloc_rcu(order);
 
 	/* Allocate new block if nothing was found */
 	if (!vaddr)
@@ -3307,29 +4199,22 @@ static void *__safec_nullable vb_alloc(unsigned long size, gfp_t gfp_mask)
 
 static void vb_free(unsigned long addr, unsigned long size)
 {
+	struct __vm_vb_box vb_box = { };
 	unsigned long offset;
 	unsigned int order;
 	struct vmap_block *__single __safec_nullable vb;
-	struct xarray *xa;
 
-	BUG_ON(offset_in_page(size));
-	BUG_ON(size > PAGE_SIZE*VMAP_MAX_ALLOC);
+	__vm_bug_on(offset_in_page(size));
+	__vm_bug_on(size > PAGE_SIZE*VMAP_MAX_ALLOC);
 
 	flush_cache_vunmap(addr, addr + size);
 
 	order = get_order(size);
 	offset = (addr & (VMAP_BLOCK_SIZE - 1)) >> PAGE_SHIFT;
 
-	xa = addr_to_vb_xa(addr);
-#ifdef __SAFE_C__
-	__unsafe {
-		vb = xa_load(xa, addr_to_vb_idx(addr));
-	}
+	vb = __vm_xa_load_vb(addr, &vb_box);
 	if (WARN_ON_ONCE(!vb) || !vb)
 		return;
-#else
-	vb = xa_load(xa, addr_to_vb_idx(addr));
-#endif
 
 	spin_lock(&vb->lock);
 	bitmap_clear(vb->used_map, offset, (1UL << order));
@@ -3348,11 +4233,57 @@ static void vb_free(unsigned long addr, unsigned long size)
 
 	WRITE_ONCE(vb->dirty, vb->dirty + (1UL << order));
 	if (vb->dirty == VMAP_BBMAP_BITS) {
-		BUG_ON(vb->free);
+		__vm_bug_on(vb->free);
 		spin_unlock(&vb->lock);
 		free_vmap_block(vb);
 	} else
 		spin_unlock(&vb->lock);
+}
+
+__unsafe static inline bool
+__vm_unmap_aliases_vbq(int cpu,
+		       struct list_head *purge_list,
+		       unsigned long *start, unsigned long *end)
+{
+	struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, cpu);
+	struct vmap_block *__single vb;
+	void *__single __safec_nullable vb_entry;
+	unsigned long idx;
+	bool flush = false;
+
+	rcu_read_lock();
+	xa_for_each(&vbq->vmap_blocks, idx, vb_entry) {
+		if (!vb_entry)
+			continue;
+		vb = __unsafe_forge_single(struct vmap_block *, vb_entry);
+		spin_lock(&vb->lock);
+
+		/*
+		 * Try to purge a fragmented block first. If it's
+		 * not purgeable, check whether there is dirty
+		 * space to be flushed.
+		 */
+		if (!purge_fragmented_block(vb, purge_list, false) &&
+		    vb->dirty_max && vb->dirty != VMAP_BBMAP_BITS) {
+			unsigned long va_start = __vm_vb_va(vb)->va_start;
+			unsigned long s, e;
+
+			s = va_start + (vb->dirty_min << PAGE_SHIFT);
+			e = va_start + (vb->dirty_max << PAGE_SHIFT);
+
+			*start = min(s, *start);
+			*end   = max(e, *end);
+
+			/* Prevent that this is flushed again */
+			vb->dirty_min = VMAP_BBMAP_BITS;
+			vb->dirty_max = 0;
+
+			flush = true;
+		}
+		spin_unlock(&vb->lock);
+	}
+	rcu_read_unlock();
+	return flush;
 }
 
 static void _vm_unmap_aliases(unsigned long start, unsigned long end, int flush)
@@ -3366,54 +4297,8 @@ static void _vm_unmap_aliases(unsigned long start, unsigned long end, int flush)
 	mutex_lock(&vmap_purge_lock);
 
 	for_each_possible_cpu(cpu) {
-		struct vmap_block_queue *vbq = &per_cpu(vmap_block_queue, cpu);
-#ifdef __SAFE_C__
-		struct vmap_block *__single vb;
-		void *__single __safec_nullable vb_entry;
-#else
-		struct vmap_block *vb;
-#endif
-		unsigned long idx;
-
-		rcu_read_lock();
-#ifdef __SAFE_C__
-		xa_for_each(&vbq->vmap_blocks, idx, vb_entry) {
-			if (!vb_entry)
-				continue;
-			__unsafe {
-				vb = __unsafe_forge_single(struct vmap_block *,
-							   vb_entry);
-			}
-#else
-		xa_for_each(&vbq->vmap_blocks, idx, vb) {
-#endif
-			spin_lock(&vb->lock);
-
-			/*
-			 * Try to purge a fragmented block first. If it's
-			 * not purgeable, check whether there is dirty
-			 * space to be flushed.
-			 */
-			if (!purge_fragmented_block(vb, &purge_list, false) &&
-			    vb->dirty_max && vb->dirty != VMAP_BBMAP_BITS) {
-				unsigned long va_start = vb->va->va_start;
-				unsigned long s, e;
-
-				s = va_start + (vb->dirty_min << PAGE_SHIFT);
-				e = va_start + (vb->dirty_max << PAGE_SHIFT);
-
-				start = min(s, start);
-				end   = max(e, end);
-
-				/* Prevent that this is flushed again */
-				vb->dirty_min = VMAP_BBMAP_BITS;
-				vb->dirty_max = 0;
-
-				flush = 1;
-			}
-			spin_unlock(&vb->lock);
-		}
-		rcu_read_unlock();
+		if (__vm_unmap_aliases_vbq(cpu, &purge_list, &start, &end))
+			flush = 1;
 	}
 	free_purged_blocks(&purge_list);
 
@@ -3448,15 +4333,16 @@ EXPORT_SYMBOL_GPL(vm_unmap_aliases);
  */
 void vm_unmap_ram(const void *mem, unsigned int count)
 {
+	struct __vm_va_box va_box = { };
 	unsigned long size = (unsigned long)count << PAGE_SHIFT;
 	unsigned long addr = (unsigned long)kasan_reset_tag(mem);
 	struct vmap_area *va;
 
 	might_sleep();
-	BUG_ON(!addr);
-	BUG_ON(addr < VMALLOC_START);
-	BUG_ON(addr > VMALLOC_END);
-	BUG_ON(!PAGE_ALIGNED(addr));
+	__vm_bug_on(!addr);
+	__vm_bug_on(addr < VMALLOC_START);
+	__vm_bug_on(addr > VMALLOC_END);
+	__vm_bug_on(!PAGE_ALIGNED(addr));
 
 	kasan_poison_vmalloc(mem, size);
 
@@ -3466,7 +4352,7 @@ void vm_unmap_ram(const void *mem, unsigned int count)
 		return;
 	}
 
-	va = find_unlink_vmap_area(addr);
+	va = find_unlink_vmap_area(addr, &va_box);
 	if (WARN_ON_ONCE(!va) || !va)
 		return;
 
@@ -3489,7 +4375,7 @@ EXPORT_SYMBOL(vm_unmap_ram);
  *
  * Returns: a pointer to the address that has been mapped, or %NULL on failure
  */
-void *vm_map_ram(struct page **pages, unsigned int count, int node)
+void *__safec_nullable vm_map_ram(__vm_page_ptr_t *pages, unsigned int count, int node)
 {
 	unsigned long size = (unsigned long)count << PAGE_SHIFT;
 	unsigned long addr;
@@ -3501,12 +4387,16 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
 			return NULL;
 		addr = (unsigned long)mem;
 	} else {
+		struct __vm_va_box va_box = { };
 		struct vmap_area *va;
-		va = alloc_vmap_area(size, PAGE_SIZE,
-				VMALLOC_START, VMALLOC_END,
-				node, GFP_KERNEL, VMAP_RAM,
-				NULL);
-		if (IS_ERR(va))
+		int err;
+
+		err = alloc_vmap_area(size, PAGE_SIZE,
+				      VMALLOC_START, VMALLOC_END,
+				      node, GFP_KERNEL, VMAP_RAM,
+				      NULL, &va_box);
+		va = __vm_box_va(&va_box);
+		if (err || !va)
 			return NULL;
 
 		addr = va->va_start;
@@ -3533,7 +4423,27 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
 }
 EXPORT_SYMBOL(vm_map_ram);
 
+#ifdef __SAFE_C__
+struct __vm_vmlist_box {
+	struct vm_struct *_Unchecked __safec_nullable head;
+};
+__unsafe static struct __vm_vmlist_box __vm_vmlist_box __initdata;
+__unsafe static inline struct vm_struct *_Static __safec_nullable
+__vm_vmlist_head(void)
+{
+	unsigned long h = (unsigned long)__vm_vmlist_box.head;
+
+	return h ? __unsafe_forge_single(struct vm_struct *_Static, h) : NULL;
+}
+static inline void __vm_set_vmlist_head(struct vm_struct *__safec_nullable vm)
+{
+	__vm_vmlist_box.head = vm;
+}
+#else
 static struct vm_struct *__safec_nullable vmlist __initdata;
+#define __vm_vmlist_head() (vmlist)
+#define __vm_set_vmlist_head(vm) (vmlist = (vm))
+#endif
 
 static inline unsigned int vm_area_page_order(const struct vm_struct *vm)
 {
@@ -3554,7 +4464,7 @@ static inline void set_vm_area_page_order(struct vm_struct *vm, unsigned int ord
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
 	vm->page_order = order;
 #else
-	BUG_ON(order != 0);
+	__vm_bug_on(order != 0);
 #endif
 }
 
@@ -3570,18 +4480,21 @@ static inline void set_vm_area_page_order(struct vm_struct *vm, unsigned int ord
  */
 void __init vm_area_add_early(struct vm_struct *vm)
 {
-	struct vm_struct *__safec_nullable tmp, *__safec_nullable *__single p;
+	struct vm_struct *__safec_nullable tmp, *__safec_nullable prev = NULL;
 
-	BUG_ON(vmap_initialized);
-	for (p = &vmlist; (tmp = *p) != NULL; p = __vm_next_ptr(tmp)) {
+	__vm_bug_on(vmap_initialized);
+	for (tmp = __vm_vmlist_head(); tmp != NULL; prev = tmp, tmp = __vm_next(tmp)) {
 		if (tmp->addr >= vm->addr) {
-			BUG_ON((unsigned long)tmp->addr < (unsigned long)vm->addr + vm->size);
+			__vm_bug_on((unsigned long)tmp->addr < (unsigned long)vm->addr + vm->size);
 			break;
 		} else
-			BUG_ON((unsigned long)tmp->addr + tmp->size > (unsigned long)vm->addr);
+			__vm_bug_on((unsigned long)tmp->addr + tmp->size > (unsigned long)vm->addr);
 	}
-	__vm_set_next(vm, *p);
-	*p = vm;
+	__vm_set_next(vm, tmp);
+	if (prev)
+		__vm_set_next(prev, vm);
+	else
+		__vm_set_vmlist_head(vm);
 }
 
 /**
@@ -3599,21 +4512,24 @@ void __init vm_area_add_early(struct vm_struct *vm)
 void __init vm_area_register_early(struct vm_struct *vm, size_t align)
 {
 	unsigned long addr = ALIGN(VMALLOC_START, align);
-	struct vm_struct *__safec_nullable cur, *__safec_nullable *__single p;
+	struct vm_struct *__safec_nullable cur, *__safec_nullable prev = NULL;
 
-	BUG_ON(vmap_initialized);
+	__vm_bug_on(vmap_initialized);
 
-	for (p = &vmlist; (cur = *p) != NULL; p = __vm_next_ptr(cur)) {
+	for (cur = __vm_vmlist_head(); cur != NULL; prev = cur, cur = __vm_next(cur)) {
 		if ((unsigned long)cur->addr - addr >= vm->size)
 			break;
 		addr = ALIGN((unsigned long)cur->addr + cur->size, align);
 	}
 
-	BUG_ON(addr > VMALLOC_END - vm->size);
+	__vm_bug_on(addr > VMALLOC_END - vm->size);
 	vm->addr = __vm_ulong_to_void(addr);
-	__vm_set_next(vm, *p);
-	*p = vm;
-	kasan_populate_early_vm_area_shadow(vm->addr, vm->size);
+	__vm_set_next(vm, cur);
+	if (prev)
+		__vm_set_next(prev, vm);
+	else
+		__vm_set_vmlist_head(vm);
+	kasan_populate_early_vm_area_shadow(__vm_area_addr(vm), vm->size);
 }
 
 void clear_vm_uninitialized_flag(struct vm_struct *vm)
@@ -3627,16 +4543,16 @@ void clear_vm_uninitialized_flag(struct vm_struct *vm)
 	vm->flags &= ~VM_UNINITIALIZED;
 }
 
-struct vm_struct *__safec_nullable __get_vm_area_node(unsigned long size,
+__unsafe struct vm_struct *__safec_nullable __get_vm_area_node(unsigned long size,
 		unsigned long align, unsigned long shift, unsigned long flags,
 		unsigned long start, unsigned long end, int node,
 		gfp_t gfp_mask, const void *caller)
 {
-	struct vmap_area *va;
+	struct __vm_va_box va_box = { };
 	struct vm_struct *__single __safec_nullable area;
 	unsigned long requested_size = size;
 
-	BUG_ON(in_nmi() || in_hardirq());
+	__vm_bug_on(in_nmi() || in_hardirq());
 	size = ALIGN(size, 1ul << shift);
 	if (unlikely(!size))
 		return NULL;
@@ -3656,8 +4572,8 @@ struct vm_struct *__safec_nullable __get_vm_area_node(unsigned long size,
 	area->caller = caller;
 	area->requested_size = requested_size;
 
-	va = alloc_vmap_area(size, align, start, end, node, gfp_mask, 0, area);
-	if (IS_ERR(va)) {
+	if (alloc_vmap_area(size, align, start, end, node, gfp_mask, 0, area,
+			    &va_box)) {
 		kfree(area);
 		return NULL;
 	}
@@ -3724,6 +4640,9 @@ struct vm_struct *get_vm_area_caller(unsigned long size, unsigned long flags,
  */
 struct vm_struct *__safec_nullable find_vm_area(const void *addr)
 {
+#ifdef __SAFE_C__
+	return __vm_find_vm_area_ptr(addr);
+#else
 	struct vmap_area *va;
 
 	va = find_vmap_area((unsigned long)addr);
@@ -3731,6 +4650,7 @@ struct vm_struct *__safec_nullable find_vm_area(const void *addr)
 		return NULL;
 
 	return __vm_va_vm(va);
+#endif
 }
 
 /**
@@ -3745,8 +4665,10 @@ struct vm_struct *__safec_nullable find_vm_area(const void *addr)
  */
 struct vm_struct *__safec_nullable remove_vm_area(const void *addr)
 {
+	struct __vm_va_box va_box = { };
 	struct vmap_area *__safec_nullable va;
 	struct vm_struct *__safec_nullable vm;
+	void *__single vaddr;
 
 	might_sleep();
 
@@ -3754,17 +4676,18 @@ struct vm_struct *__safec_nullable remove_vm_area(const void *addr)
 			addr))
 		return NULL;
 
-	va = find_unlink_vmap_area((unsigned long)addr);
+	va = find_unlink_vmap_area((unsigned long)addr, &va_box);
 	if (!va)
 		return NULL;
 	vm = __vm_va_vm(va);
 	if (!vm)
 		return NULL;
 
-	debug_check_no_locks_freed(vm->addr, get_vm_area_size(vm));
-	debug_check_no_obj_freed(vm->addr, get_vm_area_size(vm));
+	vaddr = __vm_area_addr(vm);
+	debug_check_no_locks_freed(vaddr, __vm_area_size(vm));
+	debug_check_no_obj_freed(vaddr, __vm_area_size(vm));
 	kasan_free_module_shadow(vm);
-	kasan_poison_vmalloc(vm->addr, get_vm_area_size(vm));
+	kasan_poison_vmalloc(vaddr, __vm_area_size(vm));
 
 	free_unmap_vmap_area(va);
 	return vm;
@@ -3777,8 +4700,10 @@ static inline void set_area_direct_map(const struct vm_struct *area,
 	unsigned int nr = (1U << vm_area_page_order(area));
 
 	for (unsigned long i = 0; i < area->nr_pages; i += nr) {
-		if (page_address(__vm_pages_bidi(area->pages, area->nr_pages)[i])) {
-			int err = set_direct_map(__vm_pages_bidi(area->pages, area->nr_pages)[i], nr);
+		struct page *page = __vm_area_get_page(area, i);
+
+		if (page_address(page)) {
+			int err = set_direct_map(page, nr);
 
 			WARN_ON_ONCE(err);
 		}
@@ -3800,7 +4725,8 @@ static void vm_reset_perms(struct vm_struct *area)
 	 * the vm_unmap_aliases() flush includes the direct map.
 	 */
 	for (i = 0; i < area->nr_pages; i += 1U << page_order) {
-		unsigned long addr = (unsigned long)page_address(__vm_pages_bidi(area->pages, area->nr_pages)[i]);
+		struct page *page = __vm_area_get_page(area, i);
+		unsigned long addr = (unsigned long)page_address(page);
 
 		if (addr) {
 			unsigned long page_size;
@@ -3822,13 +4748,29 @@ static void vm_reset_perms(struct vm_struct *area)
 	set_area_direct_map(area, set_direct_map_default_noflush);
 }
 
-static void delayed_vfree_work(struct work_struct *w)
+__unsafe static void delayed_vfree_work(struct work_struct *w)
 {
-	struct vfree_deferred *p = container_of(w, struct vfree_deferred, wq);
+	struct vfree_deferred *p = __vm_work_to_vfree_deferred(w);
 	struct llist_node *t, *llnode;
 
 	llist_for_each_safe(llnode, t, llist_del_all(&p->list))
 		vfree(llnode);
+}
+
+__unsafe static inline void __vm_defer_vfree(const void *addr)
+{
+	struct vfree_deferred *p = raw_cpu_ptr(&vfree_deferred);
+
+	if (__vm_vfree_llist_add(addr, &p->list))
+		schedule_work(&p->wq);
+}
+
+__unsafe static inline void __vm_init_vfree_deferred_cpu(int cpu)
+{
+	struct vfree_deferred *p = &per_cpu(vfree_deferred, cpu);
+
+	init_llist_head(&p->list);
+	INIT_WORK(&p->wq, delayed_vfree_work);
 }
 
 /**
@@ -3840,9 +4782,7 @@ static void delayed_vfree_work(struct work_struct *w)
  */
 void vfree_atomic(const void *addr)
 {
-	struct vfree_deferred *p = raw_cpu_ptr(&vfree_deferred);
-
-	BUG_ON(in_nmi());
+	__vm_bug_on(in_nmi());
 	kmemleak_free(addr);
 
 	/*
@@ -3851,8 +4791,8 @@ void vfree_atomic(const void *addr)
 	 * implementation is lockless, so it works even if we are adding to
 	 * another cpu's list. schedule_work() should be fine with this too.
 	 */
-	if (addr && __vm_vfree_llist_add(addr, &p->list))
-		schedule_work(&p->wq);
+	if (addr)
+		__vm_defer_vfree(addr);
 }
 
 /*
@@ -3872,13 +4812,16 @@ static void vm_area_free_pages(struct vm_struct *vm, unsigned long start_idx,
 	unsigned long i;
 
 	if (!(vm->flags & VM_MAP_PUT_PAGES)) {
-		for (i = start_idx; i < end_idx; i++)
-			mod_lruvec_page_state(__vm_pages_bidi(vm->pages, vm->nr_pages)[i], NR_VMALLOC, -1);
+		for (i = start_idx; i < end_idx; i++) {
+			struct page *page = __vm_area_get_page(vm, i);
+
+			mod_lruvec_page_state(page, NR_VMALLOC, -1);
+		}
 	}
-	free_pages_bulk(__vm_pages_bidi(vm->pages, vm->nr_pages) + start_idx, end_idx - start_idx);
+	__vm_area_free_pages_bulk(vm, start_idx, end_idx - start_idx);
 
 	for (i = start_idx; i < end_idx; i++)
-		__vm_clear_page_slot(vm->pages, vm->nr_pages, i);
+		__vm_area_set_page(vm, i, NULL);
 }
 
 /**
@@ -3907,7 +4850,7 @@ void vfree(const void *addr)
 		return;
 	}
 
-	BUG_ON(in_nmi());
+	__vm_bug_on(in_nmi());
 	kmemleak_free(addr);
 	might_sleep();
 
@@ -3925,8 +4868,7 @@ void vfree(const void *addr)
 		vm_reset_perms(vm);
 
 	vm_area_free_pages(vm, 0, vm->nr_pages);
-	kvfree(vm->pages);
-	kfree(vm);
+	__vm_free_vm_struct(vm, true);
 }
 EXPORT_SYMBOL(vfree);
 
@@ -3943,7 +4885,7 @@ void vunmap(const void *addr)
 {
 	struct vm_struct *vm;
 
-	BUG_ON(in_interrupt());
+	__vm_bug_on(in_interrupt());
 	might_sleep();
 
 	if (!addr)
@@ -3954,9 +4896,22 @@ void vunmap(const void *addr)
 				addr);
 		return;
 	}
-	kfree(vm);
+	__vm_free_vm_struct(vm, false);
 }
 EXPORT_SYMBOL(vunmap);
+
+#ifdef __SAFE_C__
+static inline struct vm_struct *__safec_nullable
+__vm_get_vm_area_caller(struct __vm_vm_box *box, unsigned long size,
+			unsigned long flags, const void *caller)
+{
+	box->vm = get_vm_area_caller(size, flags, caller);
+	return __vm_box_vm(box);
+}
+#else
+#define __vm_get_vm_area_caller(box, size, flags, caller) \
+	((void)(box), get_vm_area_caller((size), (flags), (caller)))
+#endif
 
 /**
  * vmap - map an array of pages into virtually contiguous space
@@ -3973,9 +4928,10 @@ EXPORT_SYMBOL(vunmap);
  *
  * Return: the address of the area or %NULL on failure
  */
-void *vmap(struct page **pages, unsigned int count,
-	   unsigned long flags, pgprot_t prot)
+void *__safec_nullable vmap(__vm_page_ptr_t *pages, unsigned int count,
+			    unsigned long flags, pgprot_t prot)
 {
+	struct __vm_vm_box vm_box = { };
 	struct vm_struct *area;
 	unsigned long addr;
 	unsigned long size;		/* In bytes */
@@ -3996,14 +4952,14 @@ void *vmap(struct page **pages, unsigned int count,
 		return NULL;
 
 	size = (unsigned long)count << PAGE_SHIFT;
-	area = get_vm_area_caller(size, flags, __vm_caller());
+	area = __vm_get_vm_area_caller(&vm_box, size, flags, __vm_caller());
 	if (!area)
 		return NULL;
 
 	addr = (unsigned long)area->addr;
 	if (vmap_pages_range(addr, addr + size, pgprot_nx(prot),
 				pages, PAGE_SHIFT) < 0) {
-		vunmap(area->addr);
+		vunmap(__vm_area_addr(area));
 		return NULL;
 	}
 
@@ -4011,9 +4967,7 @@ void *vmap(struct page **pages, unsigned int count,
 		area->pages = pages;
 		area->nr_pages = count;
 	}
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, area->addr, size);
-	}
+	return __vm_forge_alloc_size(area->addr, size);
 }
 EXPORT_SYMBOL(vmap);
 
@@ -4067,9 +5021,7 @@ void *vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot)
 	flush_cache_vmap((unsigned long)area->addr,
 			 (unsigned long)area->addr + count * PAGE_SIZE);
 
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, area->addr, size);
-	}
+	return __vm_forge_alloc_size(area->addr, count * PAGE_SIZE);
 }
 EXPORT_SYMBOL_GPL(vmap_pfn);
 #endif /* CONFIG_VMAP_PFN */
@@ -4087,7 +5039,7 @@ static inline gfp_t vmalloc_gfp_adjust(gfp_t flags, const bool large)
 
 static inline unsigned long
 vm_area_alloc_pages(gfp_t gfp, int nid,
-		unsigned int order, unsigned long nr_pages, struct page **pages)
+		unsigned int order, unsigned long nr_pages, __vm_page_ptr_t *pages)
 {
 	unsigned long nr_allocated = 0;
 	unsigned long nr_remaining = nr_pages;
@@ -4107,9 +5059,10 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 	 */
 	while (large_order > order && nr_remaining) {
 		if (nid == NUMA_NO_NODE)
-			page = alloc_pages_noprof(large_gfp, large_order);
+			page = __vm_alloc_pages(large_gfp, large_order);
 		else
-			page = alloc_pages_node_noprof(nid, large_gfp, large_order);
+			page = __vm_alloc_pages_node(nid, large_gfp,
+						     large_order);
 
 		if (unlikely(!page)) {
 			max_attempt_order = --large_order;
@@ -4120,7 +5073,7 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 
 		split_page(page, large_order);
 		for (i = 0; i < (1U << large_order); i++)
-			__vm_pages_bidi(pages, nr_pages)[nr_allocated + i] = __vm_page_add(page, i);
+			__vm_set_page(pages, nr_pages, nr_allocated + i, __vm_page_add(page, i));
 
 		nr_allocated += 1U << large_order;
 		nr_remaining = nr_pages - nr_allocated;
@@ -4154,16 +5107,16 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 			 * but mempolicy wants to alloc memory by interleaving.
 			 */
 			if (IS_ENABLED(CONFIG_NUMA) && nid == NUMA_NO_NODE)
-				nr = alloc_pages_bulk_mempolicy_noprof(gfp,
+				nr = __vm_alloc_pages_bulk_mempolicy(gfp,
 							nr_pages_request,
-							__vm_pages_bidi(pages, nr_pages) + nr_allocated);
+							pages, nr_pages, nr_allocated);
 			else
-				nr = alloc_pages_bulk_node_noprof(gfp, nid,
+				nr = __vm_alloc_pages_bulk_node(gfp, nid,
 							nr_pages_request,
-							__vm_pages_bidi(pages, nr_pages) + nr_allocated);
+							pages, nr_pages, nr_allocated);
 
 			for (i = nr_allocated; i < nr_allocated + nr; i++)
-				mod_lruvec_page_state(__vm_pages_bidi(pages, nr_pages)[i], NR_VMALLOC, 1);
+				mod_lruvec_page_state(__vm_get_page(pages, nr_pages, i), NR_VMALLOC, 1);
 
 			nr_allocated += nr;
 
@@ -4178,13 +5131,13 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 
 	/* High-order pages or fallback path if "bulk" fails. */
 	while (nr_allocated < nr_pages) {
-		if (!(gfp & __GFP_NOFAIL) && fatal_signal_pending(current))
+		if (!(gfp & __GFP_NOFAIL) && __vm_fatal_signal_pending())
 			break;
 
 		if (nid == NUMA_NO_NODE)
-			page = alloc_pages_noprof(gfp, order);
+			page = __vm_alloc_pages(gfp, order);
 		else
-			page = alloc_pages_node_noprof(nid, gfp, order);
+			page = __vm_alloc_pages_node(nid, gfp, order);
 
 		if (unlikely(!page))
 			break;
@@ -4207,7 +5160,7 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 		 * vm_struct APIs independent of the physical/mapped size.
 		 */
 		for (i = 0; i < (1U << order); i++)
-			__vm_pages_bidi(pages, nr_pages)[nr_allocated + i] = __vm_page_add(page, i);
+			__vm_set_page(pages, nr_pages, nr_allocated + i, __vm_page_add(page, i));
 
 		nr_allocated += 1U << order;
 	}
@@ -4215,7 +5168,7 @@ vm_area_alloc_pages(gfp_t gfp, int nid,
 	return nr_allocated;
 }
 
-static LLIST_HEAD(pending_vm_area_cleanup);
+__unsafe static LLIST_HEAD(pending_vm_area_cleanup);
 static void cleanup_vm_area_work(struct work_struct *work)
 {
 	struct vm_struct *area;
@@ -4223,12 +5176,12 @@ static void cleanup_vm_area_work(struct work_struct *work)
 
 	head = llist_del_all(&pending_vm_area_cleanup);
 	while (head) {
-		next = head->next;
+		next = __vm_llist_next(head);
 		area = __vm_llnode_to_vm(head);
 		if (!area->pages)
 			free_vm_area(area);
 		else
-			vfree(area->addr);
+			vfree(__vm_area_addr(area));
 		head = next;
 	}
 }
@@ -4237,7 +5190,7 @@ static void cleanup_vm_area_work(struct work_struct *work)
  * Helper for __vmalloc_area_node() to defer cleanup
  * of partially initialized vm_struct in error paths.
  */
-static DECLARE_WORK(cleanup_vm_area, cleanup_vm_area_work);
+__unsafe static DECLARE_WORK(cleanup_vm_area, cleanup_vm_area_work);
 static void defer_vm_area_cleanup(struct vm_struct *area)
 {
 	if (__vm_llist_add(area, &pending_vm_area_cleanup))
@@ -4283,6 +5236,59 @@ memalloc_restore_scope(unsigned int flags)
 		memalloc_flags_restore(flags);
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline unsigned long
+__vm_area_alloc_pages_from_vm(gfp_t gfp, int nid, unsigned int page_order,
+			      unsigned long nr_small_pages,
+			      struct vm_struct *area)
+{
+	return vm_area_alloc_pages(gfp, nid, page_order, nr_small_pages,
+				   area->pages);
+}
+
+__unsafe static inline int
+__vm_vmap_pages_range_area(unsigned long addr, unsigned long end, pgprot_t prot,
+			   struct vm_struct *area, unsigned int page_shift,
+			   gfp_t nested_gfp)
+{
+	return __vmap_pages_range(addr, end, prot, area->pages, page_shift,
+				  nested_gfp);
+}
+#else
+#define __vm_alloc_page_array(array_size, nested_gfp, node, area) ({ \
+	struct page **__alloc_pages = ((array_size) > PAGE_SIZE) ? \
+		__vmalloc_node_noprof((array_size), 1, (nested_gfp), (node), (area)->caller) : \
+		kmalloc_node_noprof((array_size), (nested_gfp), (node)); \
+	if (__alloc_pages) \
+		(area)->pages = __alloc_pages; \
+	__alloc_pages != NULL; \
+})
+#define __vm_warn_alloc_page_array(gfp, bytes, array_size) \
+	warn_alloc((gfp), NULL, \
+		"vmalloc error: size %lu, failed to allocated page array size %lu", \
+		(bytes), (array_size))
+#define __vm_warn_alloc_pages(gfp, bytes) \
+	warn_alloc((gfp), NULL, \
+		"vmalloc error: size %lu, failed to allocate pages", \
+		(bytes))
+#define __vm_warn_alloc_map(gfp, bytes) \
+	warn_alloc((gfp), NULL, \
+		"vmalloc error: size %lu, failed to map pages", \
+		(bytes))
+#define __vm_warn_alloc_total(gfp, size) \
+	warn_alloc((gfp), NULL, \
+		"vmalloc error: size %lu, exceeds total pages", \
+		(size))
+#define __vm_warn_alloc_vm_struct(gfp, size, align, nofail) \
+	warn_alloc((gfp), NULL, \
+		"vmalloc error: size %lu, align 0x%lx, vm_struct allocation failed%s", \
+		(size), (align), ((nofail) ? ". Retrying." : ""))
+#define __vm_area_alloc_pages_from_vm(gfp, nid, page_order, nr_small_pages, area) \
+	vm_area_alloc_pages((gfp), (nid), (page_order), (nr_small_pages), (area)->pages)
+#define __vm_vmap_pages_range_area(addr, end, prot, area, page_shift, nested_gfp) \
+	__vmap_pages_range((addr), (end), (prot), (area)->pages, (page_shift), (nested_gfp))
+#endif
+
 static void *__safec_nullable
 __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		    pgprot_t prot, unsigned int page_shift,
@@ -4291,7 +5297,7 @@ __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 	const gfp_t nested_gfp = (gfp_mask & GFP_RECLAIM_MASK) | __GFP_ZERO;
 	bool nofail = gfp_mask & __GFP_NOFAIL;
 	unsigned long addr = (unsigned long)area->addr;
-	unsigned long size = get_vm_area_size(area);
+	unsigned long size = __vm_area_size(area);
 	unsigned long array_size;
 	unsigned long nr_small_pages = size >> PAGE_SHIFT;
 	unsigned int page_order = page_shift - PAGE_SHIFT;
@@ -4308,25 +5314,10 @@ __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		gfp_mask |= __GFP_HIGHMEM;
 
 	/* Please note that the recursion is strictly bounded. */
-	{
-		struct page **__safec_nullable alloc_pages;
-
-		if (array_size > PAGE_SIZE) {
-			alloc_pages = __vmalloc_node_noprof(array_size, 1,
-							    nested_gfp, node,
-							    area->caller);
-		} else {
-			alloc_pages = kmalloc_node_noprof(array_size, nested_gfp,
-							  node);
-		}
-
-		if (!alloc_pages) {
-			warn_alloc(gfp_mask, NULL,
-				   "vmalloc error: size %lu, failed to allocated page array size %lu",
-				   nr_small_pages * PAGE_SIZE, array_size);
-			goto fail;
-		}
-		area->pages = alloc_pages;
+	if (!__vm_alloc_page_array(array_size, nested_gfp, node, area)) {
+		__vm_warn_alloc_page_array(gfp_mask, nr_small_pages * PAGE_SIZE,
+					   array_size);
+		goto fail;
 	}
 
 	/*
@@ -4337,9 +5328,9 @@ __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 	 * Please note, the __vmalloc_node_range_noprof() falls-back
 	 * to order-0 pages if high-order attempt is unsuccessful.
 	 */
-	area->nr_pages = vm_area_alloc_pages(
+	area->nr_pages = __vm_area_alloc_pages_from_vm(
 			vmalloc_gfp_adjust(gfp_mask, page_order), node,
-			page_order, nr_small_pages, area->pages);
+			page_order, nr_small_pages, area);
 
 	/*
 	 * If not enough pages were obtained to accomplish an
@@ -4356,10 +5347,8 @@ __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		 * Since we always retry allocations at order-0 in the huge page
 		 * case a warning for either is spurious.
 		 */
-		if (!fatal_signal_pending(current) && page_order == 0)
-			warn_alloc(gfp_mask, NULL,
-				"vmalloc error: size %lu, failed to allocate pages",
-				nr_small_pages * PAGE_SIZE);
+		if (!__vm_fatal_signal_pending() && page_order == 0)
+			__vm_warn_alloc_pages(gfp_mask, nr_small_pages * PAGE_SIZE);
 		goto fail;
 	}
 
@@ -4369,24 +5358,20 @@ __vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 	 */
 	flags = memalloc_apply_gfp_scope(gfp_mask);
 	do {
-		ret = __vmap_pages_range(addr, addr + size, prot, area->pages,
-				page_shift, nested_gfp);
+		ret = __vm_vmap_pages_range_area(addr, addr + size, prot, area,
+						 page_shift, nested_gfp);
 		if (nofail && (ret < 0))
 			schedule_timeout_uninterruptible(1);
 	} while (nofail && (ret < 0));
 	memalloc_restore_scope(flags);
 
 	if (ret < 0) {
-		warn_alloc(gfp_mask, NULL,
-			"vmalloc error: size %lu, failed to map pages",
-			area->nr_pages * PAGE_SIZE);
+		__vm_warn_alloc_map(gfp_mask, area->nr_pages * PAGE_SIZE);
 		goto fail;
 	}
 
 	set_vm_area_page_order(area, page_order);
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, area->addr, size);
-	}
+	return __vm_forge_alloc_size(area->addr, size);
 
 fail:
 	defer_vm_area_cleanup(area);
@@ -4457,7 +5442,7 @@ static gfp_t vmalloc_fix_flags(gfp_t flags)
  * Can not be called from interrupt nor NMI contexts.
  * Return: the address of the area or %NULL on failure
  */
-void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+__unsafe void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
 			unsigned long start, unsigned long end, gfp_t gfp_mask,
 			pgprot_t prot, unsigned long vm_flags, int node,
 			const void *caller)
@@ -4473,9 +5458,7 @@ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
 		return NULL;
 
 	if ((size >> PAGE_SHIFT) > totalram_pages()) {
-		warn_alloc(gfp_mask, NULL,
-			"vmalloc error: size %lu, exceeds total pages",
-			size);
+		__vm_warn_alloc_total(gfp_mask, size);
 		return NULL;
 	}
 
@@ -4508,9 +5491,7 @@ again:
 				  gfp_mask & ~__GFP_SKIP_KASAN, caller);
 	if (!area) {
 		bool nofail = gfp_mask & __GFP_NOFAIL;
-		warn_alloc(gfp_mask, NULL,
-			"vmalloc error: size %lu, align 0x%lx, vm_struct allocation failed%s",
-			size, align, __vm_retry_suffix(nofail));
+		__vm_warn_alloc_vm_struct(gfp_mask, size, align, nofail);
 		if (nofail) {
 			schedule_timeout_uninterruptible(1);
 			goto again;
@@ -4573,9 +5554,7 @@ again:
 	if (!(vm_flags & VM_DEFER_KMEMLEAK))
 		kmemleak_vmalloc(area, PAGE_ALIGN(size), gfp_mask);
 
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, area->addr, size);
-	}
+	return __unsafe_forge_bidi_indexable(void *, area->addr, size);
 
 fail:
 	if (shift > PAGE_SHIFT && !(vm_flags & VM_REQUIRE_HUGE_VMAP)) {
@@ -4778,8 +5757,9 @@ EXPORT_SYMBOL(vzalloc_node_noprof);
  * Return: pointer to the allocated memory; %NULL if @size is zero or in case of
  *         failure
  */
-void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align,
-				 gfp_t flags, int nid)
+__unsafe void *vrealloc_node_align_noprof(const void *p, size_t size,
+					    unsigned long align, gfp_t flags,
+					    int nid)
 {
 	struct vm_struct *vm = NULL;
 	size_t alloced_size = 0;
@@ -4798,7 +5778,7 @@ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align
 			return NULL;
 		}
 
-		alloced_size = get_vm_area_size(vm);
+		alloced_size = __vm_area_size(vm);
 		old_size = vm->requested_size;
 		if (WARN(alloced_size < old_size,
 			 "vrealloc() has mismatched area vs requested sizes (%p)\n", p))
@@ -4830,13 +5810,10 @@ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align
 		/* Zero out "freed" memory, potentially for future realloc. */
 		if (want_init_on_free() || want_init_on_alloc(flags)) {
 #ifdef __SAFE_C__
-			void *__bidi_indexable dst;
+			void *__bidi_indexable dst =
+				__vm_forge_alloc_size(__vm_unconst_void_add(p, size),
+						      old_size - size);
 
-			__unsafe {
-				dst = __unsafe_forge_bidi_indexable(
-					void *, __vm_unconst_void_add(p, size),
-					old_size - size);
-			}
 			memset(dst, 0, old_size - size);
 #else
 			memset(__vm_unconst_void_add(p, size), 0, old_size - size);
@@ -4868,11 +5845,12 @@ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align
 			unsigned long addr = (unsigned long)kasan_reset_tag(p);
 			unsigned long old_nr_pages = vm->nr_pages;
 
+			struct __vm_vn_box vn_box = { };
 			/*
 			 * Use the node lock to synchronize with concurrent
 			 * readers (vmalloc_info_show).
 			 */
-			struct vmap_node *vn = addr_to_node(addr);
+			struct vmap_node *vn = addr_to_node(addr, &vn_box);
 
 			spin_lock(&vn->busy.lock);
 			vm->nr_pages = new_nr_pages;
@@ -4891,9 +5869,7 @@ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align
 		}
 		vm->requested_size = size;
 		kasan_vrealloc(p, old_size, size);
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *, p, size);
-		}
+		return __unsafe_forge_bidi_indexable(void *, p, size);
 	}
 
 	/*
@@ -4907,9 +5883,7 @@ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align
 		 */
 		vm->requested_size = size;
 		kasan_vrealloc(p, old_size, size);
-		__unsafe {
-			return __unsafe_forge_bidi_indexable(void *, p, size);
-		}
+		return __unsafe_forge_bidi_indexable(void *, p, size);
 	}
 
 need_realloc:
@@ -4922,14 +5896,10 @@ need_realloc:
 	if (p) {
 #ifdef __SAFE_C__
 		size_t copy_sz = min(size, old_size);
-		void *__bidi_indexable dst;
-		const void *__bidi_indexable src;
+		void *__bidi_indexable dst = __vm_forge_alloc_size(n, copy_sz);
+		const void *__bidi_indexable src =
+			__vm_forge_alloc_size(p, copy_sz);
 
-		__unsafe {
-			dst = __unsafe_forge_bidi_indexable(void *, n, copy_sz);
-			src = __unsafe_forge_bidi_indexable(const void *, p,
-							    copy_sz);
-		}
 		memcpy(dst, src, copy_sz);
 #else
 		memcpy(n, p, min(size, old_size));
@@ -4937,9 +5907,7 @@ need_realloc:
 		vfree(p);
 	}
 
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(void *, n, size);
-	}
+	return __unsafe_forge_bidi_indexable(void *, n, size);
 }
 EXPORT_SYMBOL(vrealloc_node_align_noprof);
 
@@ -5002,7 +5970,7 @@ static size_t zero_iter(struct iov_iter *iter, size_t count)
 		size_t num, copied;
 
 		num = min_t(size_t, remains, PAGE_SIZE);
-		copied = copy_page_to_iter_nofault(ZERO_PAGE(0), 0, num, iter);
+		copied = copy_page_to_iter_nofault(__vm_zero_page(), 0, num, iter);
 		remains -= copied;
 
 		if (copied < num)
@@ -5065,9 +6033,9 @@ static size_t aligned_vread_iter(struct iov_iter *iter,
 static size_t vmap_ram_vread_iter(struct iov_iter *iter, unsigned long addr,
 				  size_t count, unsigned long flags)
 {
+	struct __vm_vb_box vb_box = { };
 	unsigned long start;
 	struct vmap_block *__single __safec_nullable vb;
-	struct xarray *xa;
 	unsigned long offset;
 	unsigned int rs, re;
 	size_t remains, n;
@@ -5086,10 +6054,7 @@ static size_t vmap_ram_vread_iter(struct iov_iter *iter, unsigned long addr,
 	 * Area is split into regions and tracked with vmap_block, read out
 	 * each region and zero fill the hole between regions.
 	 */
-	xa = addr_to_vb_xa(addr);
-	__unsafe {
-		vb = xa_load(xa, addr_to_vb_idx(addr));
-	}
+	vb = __vm_xa_load_vb(addr, &vb_box);
 	if (!vb)
 		goto finished_zero;
 
@@ -5105,7 +6070,7 @@ static size_t vmap_ram_vread_iter(struct iov_iter *iter, unsigned long addr,
 		if (remains == 0)
 			goto finished;
 
-		start = (unsigned long)vmap_block_vaddr(vb->va->va_start, rs);
+		start = (unsigned long)vmap_block_vaddr(__vm_vb_va(vb)->va_start, rs);
 
 		if (addr < start) {
 			size_t to_zero = min_t(size_t, start - addr, remains);
@@ -5170,14 +6135,16 @@ finished:
  */
 long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
 {
-	struct vmap_node *__single __safec_nullable vn;
-	struct vmap_area *__single __safec_nullable va;
+	struct __vm_va_box va_box = { };
+	struct __vm_vn_box vn_box = { };
+	struct vmap_node *__safec_nullable vn = NULL;
+	struct vmap_area *__safec_nullable va = NULL;
 	struct vm_struct *vm;
 	unsigned long pos, vaddr;
 	size_t n, size, flags, remains;
 	unsigned long next;
 
-	pos = (unsigned long)kasan_reset_tag(__vm_ulong_to_const_void((unsigned long)addr));
+	pos = __vm_kasan_reset_tag_ulong((unsigned long)addr);
 
 	/* Don't allow overflow */
 	if (pos + count < count)
@@ -5185,7 +6152,11 @@ long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
 
 	remains = count;
 
-	vn = find_vmap_area_exceed_addr_lock(pos, &va);
+	if (!find_vmap_area_exceed_addr_lock(pos, &va_box, &vn_box))
+		goto finished_zero;
+
+	vn = __vm_box_vn(&vn_box);
+	va = __vm_box_va(&va_box);
 	if (!vn || !va)
 		goto finished_zero;
 
@@ -5226,7 +6197,7 @@ long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
 			 */
 			size = (vm->flags & VM_ALLOC && vm->nr_pages) ?
 				       (vm->nr_pages << PAGE_SHIFT) :
-				       get_vm_area_size(vm);
+				       __vm_area_size(vm);
 		else
 			size = va_size(va);
 
@@ -5264,12 +6235,17 @@ long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
 	next_va:
 		next = va->va_end;
 		spin_unlock(&vn->busy.lock);
-		vn = find_vmap_area_exceed_addr_lock(next, &va);
+		vn = NULL;
+		va = NULL;
+		if (find_vmap_area_exceed_addr_lock(next, &va_box, &vn_box)) {
+			vn = __vm_box_vn(&vn_box);
+			va = __vm_box_va(&va_box);
+		}
 		if (vn && !va) {
 			spin_unlock(&vn->busy.lock);
 			vn = NULL;
 		}
-	} while (vn);
+	} while (vn && va);
 
 finished_zero:
 	if (vn)
@@ -5327,7 +6303,7 @@ int remap_vmalloc_range_partial(struct vm_area_struct *vma, unsigned long uaddr,
 		return -EINVAL;
 
 	if (check_add_overflow(size, off, &end_index) ||
-	    end_index > get_vm_area_size(area))
+	    end_index > __vm_area_size(area))
 		return -EINVAL;
 	addr = (unsigned long)kaddr + off;
 
@@ -5380,17 +6356,21 @@ EXPORT_SYMBOL(remap_vmalloc_range);
 
 void free_vm_area(struct vm_struct *area)
 {
+#ifdef __SAFE_C__
+	__vm_free_vm_area_check(area);
+#else
 	struct vm_struct *ret;
 	ret = remove_vm_area(area->addr);
 	BUG_ON(ret != area);
 	kfree(area);
+#endif
 }
 EXPORT_SYMBOL_GPL(free_vm_area);
 
 #ifdef CONFIG_SMP
 static struct vmap_area *node_to_va(struct rb_node *n)
 {
-	return rb_entry_safe(n, struct vmap_area, rb_node);
+	return __vm_rb_entry_safe(n);
 }
 
 /**
@@ -5408,19 +6388,19 @@ pvm_find_va_enclose_addr(unsigned long addr)
 	struct vmap_area *va, *tmp;
 	struct rb_node *n;
 
-	n = free_vmap_area_root.rb_node;
+	n = __vm_rb_root_node(&free_vmap_area_root);
 	va = NULL;
 
 	while (n) {
-		tmp = rb_entry(n, struct vmap_area, rb_node);
+		tmp = __vm_rb_entry(n);
 		if (tmp->va_start <= addr) {
 			va = tmp;
 			if (tmp->va_end >= addr)
 				break;
 
-			n = n->rb_right;
+			n = __vm_rb_right(n);
 		} else {
-			n = n->rb_left;
+			n = __vm_rb_left(n);
 		}
 	}
 
@@ -5486,21 +6466,22 @@ struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
 {
 	const unsigned long vmalloc_start = ALIGN(VMALLOC_START, align);
 	const unsigned long vmalloc_end = VMALLOC_END & ~(align - 1);
-	struct vmap_area **vas, *va;
+	struct __vm_va_box *vas;
+	struct vmap_area *__safec_nullable va;
 	struct vm_struct **vms;
 	int area, area2, last_area, term_area;
 	unsigned long base, start, size, end, last_end, orig_start, orig_end;
 	bool purged = false;
 
 	/* verify parameters and allocate data structures */
-	BUG_ON(offset_in_page(align) || !is_power_of_2(align));
+	__vm_bug_on(offset_in_page(align) || !is_power_of_2(align));
 	for (last_area = 0, area = 0; area < nr_vms; area++) {
 		start = offsets[area];
 		end = start + sizes[area];
 
 		/* is everything aligned properly? */
-		BUG_ON(!IS_ALIGNED(offsets[area], align));
-		BUG_ON(!IS_ALIGNED(sizes[area], align));
+		__vm_bug_on(!IS_ALIGNED(offsets[area], align));
+		__vm_bug_on(!IS_ALIGNED(sizes[area], align));
 
 		/* detect the area with the highest address */
 		if (start > offsets[last_area])
@@ -5510,7 +6491,7 @@ struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
 			unsigned long start2 = offsets[area2];
 			unsigned long end2 = start2 + sizes[area2];
 
-			BUG_ON(start2 < end && start < end2);
+			__vm_bug_on(start2 < end && start < end2);
 		}
 	}
 	last_end = offsets[last_area] + sizes[last_area];
@@ -5526,9 +6507,9 @@ struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
 		goto err_free2;
 
 	for (area = 0; area < nr_vms; area++) {
-		vas[area] = kmem_cache_zalloc(vmap_area_cachep, gfp);
+		va = __vm_zalloc_va(gfp, &vas[area]);
 		vms[area] = kzalloc_obj(struct vm_struct, gfp);
-		if (!vas[area] || !vms[area])
+		if (!va || !vms[area])
 			goto err_free;
 	}
 retry:
@@ -5613,7 +6594,9 @@ retry:
 		}
 
 		/* Allocated area. */
-		va = vas[area];
+		va = __vm_box_va(&vas[area]);
+		if (WARN_ON_ONCE(!va))
+			goto recovery;
 		va->va_start = start;
 		va->va_end = start + size;
 	}
@@ -5622,17 +6605,23 @@ retry:
 
 	/* populate the kasan shadow space */
 	for (area = 0; area < nr_vms; area++) {
-		if (kasan_populate_vmalloc(vas[area]->va_start, sizes[area], gfp))
+		va = __vm_box_va(&vas[area]);
+		if (!va || kasan_populate_vmalloc(va->va_start, sizes[area], gfp))
 			goto err_free_shadow;
 	}
 
 	/* insert all vm's */
 	for (area = 0; area < nr_vms; area++) {
-		struct vmap_node *vn = addr_to_node(vas[area]->va_start);
+		struct __vm_vn_box vn_box = { };
+		struct vmap_node *vn;
 
+		va = __vm_box_va(&vas[area]);
+		if (!va)
+			goto err_free_shadow;
+		vn = addr_to_node(va->va_start, &vn_box);
 		spin_lock(&vn->busy.lock);
-		insert_vmap_area(vas[area], &vn->busy.root, &vn->busy.head);
-		setup_vmalloc_vm(vms[area], vas[area], VM_ALLOC,
+		insert_vmap_area(va, &vn->busy);
+		setup_vmalloc_vm(vms[area], va, VM_ALLOC,
 				 pcpu_get_vm_areas);
 		spin_unlock(&vn->busy.lock);
 	}
@@ -5656,15 +6645,21 @@ recovery:
 	 * and when pcpu_get_vm_areas() is success.
 	 */
 	while (area--) {
-		orig_start = vas[area]->va_start;
-		orig_end = vas[area]->va_end;
-		va = merge_or_add_vmap_area_augment(vas[area], &free_vmap_area_root,
-				&free_vmap_area_list);
-		if (va)
-			kasan_release_vmalloc(orig_start, orig_end,
-				va->va_start, va->va_end,
-				KASAN_VMALLOC_PAGE_RANGE | KASAN_VMALLOC_TLB_FLUSH);
-		vas[area] = NULL;
+		va = __vm_box_va(&vas[area]);
+		if (va) {
+			struct __vm_va_box merge_box = { };
+
+			orig_start = va->va_start;
+			orig_end = va->va_end;
+			va = merge_or_add_vmap_area_augment(&merge_box, va,
+					&free_vmap_area_root,
+					&free_vmap_area_list);
+			if (va)
+				kasan_release_vmalloc(orig_start, orig_end,
+					va->va_start, va->va_end,
+					KASAN_VMALLOC_PAGE_RANGE | KASAN_VMALLOC_TLB_FLUSH);
+		}
+		vas[area].va = NULL;
 	}
 
 overflow:
@@ -5675,12 +6670,10 @@ overflow:
 
 		/* Before "retry", check if we recover. */
 		for (area = 0; area < nr_vms; area++) {
-			if (vas[area])
+			if (__vm_box_va(&vas[area]))
 				continue;
 
-			vas[area] = kmem_cache_zalloc(
-				vmap_area_cachep, gfp);
-			if (!vas[area])
+			if (!__vm_zalloc_va(gfp, &vas[area]))
 				goto err_free;
 		}
 
@@ -5689,8 +6682,9 @@ overflow:
 
 err_free:
 	for (area = 0; area < nr_vms; area++) {
-		if (vas[area])
-			kmem_cache_free(vmap_area_cachep, vas[area]);
+		va = __vm_box_va(&vas[area]);
+		if (va)
+			__vm_free_va(va);
 
 		kfree(vms[area]);
 	}
@@ -5707,15 +6701,21 @@ err_free_shadow:
 	 * being able to tolerate this case.
 	 */
 	for (area = 0; area < nr_vms; area++) {
-		orig_start = vas[area]->va_start;
-		orig_end = vas[area]->va_end;
-		va = merge_or_add_vmap_area_augment(vas[area], &free_vmap_area_root,
-				&free_vmap_area_list);
-		if (va)
-			kasan_release_vmalloc(orig_start, orig_end,
-				va->va_start, va->va_end,
-				KASAN_VMALLOC_PAGE_RANGE | KASAN_VMALLOC_TLB_FLUSH);
-		vas[area] = NULL;
+		va = __vm_box_va(&vas[area]);
+		if (va) {
+			struct __vm_va_box merge_box = { };
+
+			orig_start = va->va_start;
+			orig_end = va->va_end;
+			va = merge_or_add_vmap_area_augment(&merge_box, va,
+					&free_vmap_area_root,
+					&free_vmap_area_list);
+			if (va)
+				kasan_release_vmalloc(orig_start, orig_end,
+					va->va_start, va->va_end,
+					KASAN_VMALLOC_PAGE_RANGE | KASAN_VMALLOC_TLB_FLUSH);
+		}
+		vas[area].va = NULL;
 		kfree(vms[area]);
 	}
 	spin_unlock(&free_vmap_area_lock);
@@ -5743,23 +6743,31 @@ void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms)
 bool vmalloc_dump_obj(void *object)
 {
 	const void *__single caller;
-	struct vm_struct *vm;
+	struct vm_struct *vm = NULL;
+	struct __vm_va_box va_box = { };
+	struct __vm_vn_box vn_box = { };
 	struct vmap_area *va;
-	struct vmap_node *__single __safec_nullable vn;
+	struct vmap_node *__safec_nullable vn;
 	unsigned long addr;
 	unsigned long nr_pages;
 
 	addr = PAGE_ALIGN_DOWN((unsigned long) object);
 
-	va = find_vmap_area_lock(addr, &vn, VMAP_TRYLOCK);
-	if (!va || !vn || !(vm = __vm_va_vm(va))) {
+	if (!find_vmap_area_lock(addr, &va_box, &vn_box, VMAP_TRYLOCK))
+		return false;
+
+	va = __vm_box_va(&va_box);
+	vn = __vm_box_vn(&vn_box);
+	if (va)
+		vm = __vm_va_vm(va);
+	if (!va || !vn || !vm) {
 		if (va && vn)
 			spin_unlock(&vn->busy.lock);
 		return false;
 	}
 
 	addr = (unsigned long) vm->addr;
-	caller = vm->caller;
+	caller = __vm_area_caller(vm);
 	nr_pages = vm->nr_pages;
 	spin_unlock(&vn->busy.lock);
 
@@ -5786,35 +6794,35 @@ static void show_numa_info(struct seq_file *m, struct vm_struct *v,
 	unsigned int nr;
 #ifdef __SAFE_C__
 	unsigned int *__bidi_indexable counters_b;
-	__vm_page_ptr_t *__bidi_indexable pages;
 #else
 	unsigned int *counters_b;
-	struct page **pages;
 #endif
 
 	if (!counters)
 		return;
 
 	counters_b = __vm_uint_bidi(counters, nr_node_ids);
-	pages = __vm_pages_bidi(v->pages, v->nr_pages);
 	memset(counters_b, 0, nr_node_ids * sizeof(unsigned int));
 
 	for (i = 0; i < v->nr_pages; i += step) {
-		unsigned int nid = page_to_nid(pages[i]);
+		unsigned int nid = page_to_nid(__vm_area_get_page(v, i));
 
 		counters_b[nid] += step;
 	}
-	for_each_node_state(nr, N_HIGH_MEMORY)
-		if (counters_b[nr])
-			seq_printf(m, " N%u=%u", nr, counters_b[nr]);
+	for_each_node_state(nr, N_HIGH_MEMORY) {
+		if (counters_b[nr]) {
+			__vm_seq_numa(m, nr, counters_b[nr]);
+		}
+	}
 }
 
-static void show_purge_info(struct seq_file *m)
+__unsafe static void show_purge_info(struct seq_file *m)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	struct vmap_area *va;
 
-	for_each_vmap_node(vn) {
+	for_each_vmap_node(vn, &vn_box) {
 		spin_lock(&vn->lazy.lock);
 		list_for_each_entry(va, &vn->lazy.head, list) {
 			seq_printf(m, "0x%p-0x%p %7ld unpurged vm_area\n",
@@ -5825,25 +6833,27 @@ static void show_purge_info(struct seq_file *m)
 	}
 }
 
-static void show_busy_info(struct seq_file *m)
+__unsafe static void show_busy_info(struct seq_file *m)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	struct vmap_area *va;
 	struct vm_struct *v;
 	unsigned int *__safec_nullable counters = NULL;
 
 	if (IS_ENABLED(CONFIG_NUMA))
-		counters = kmalloc_objs(unsigned int, nr_node_ids);
+		counters = __vm_alloc_counters(nr_node_ids);
 
-	for_each_vmap_node(vn) {
+	for_each_vmap_node(vn, &vn_box) {
 		spin_lock(&vn->busy.lock);
 		list_for_each_entry(va, &vn->busy.head, list) {
 			v = __vm_va_vm(va);
 			if (!v) {
-				if (va->flags & VMAP_RAM)
+				if (va->flags & VMAP_RAM) {
 					seq_printf(m, "0x%p-0x%p %7ld vm_map_ram\n",
 						(void *)va->va_start, (void *)va->va_end,
 						va_size(va));
+				}
 
 				continue;
 			}
@@ -5896,7 +6906,7 @@ static void show_busy_info(struct seq_file *m)
 	}
 
 	if (IS_ENABLED(CONFIG_NUMA))
-		kfree(counters);
+		__vm_free_counters(counters);
 }
 
 static int vmalloc_info_show(struct seq_file *m, void *p)
@@ -5921,11 +6931,9 @@ module_init(proc_vmalloc_init);
 
 static void __init vmap_insert_free_area(unsigned long start, unsigned long end)
 {
-#ifdef __SAFE_C__
-	struct vmap_area *__single __safec_nullable free = __vm_zalloc_va(vmap_area_cachep, GFP_NOWAIT);
-#else
-	struct vmap_area *free = kmem_cache_zalloc(vmap_area_cachep, GFP_NOWAIT);
-#endif
+	struct __vm_va_box free_box = { };
+	struct vmap_area *__single __safec_nullable free =
+		__vm_zalloc_va(GFP_NOWAIT, &free_box);
 
 	if (!WARN_ON_ONCE(!free) && free) {
 		free->va_start = start;
@@ -5948,7 +6956,7 @@ static void __init vmap_init_free_space(void)
 	 *  |           The KVA space           |
 	 *  |<--------------------------------->|
 	 */
-	for (busy = vmlist; busy; busy = __vm_next(busy)) {
+	for (busy = __vm_vmlist_head(); busy; busy = __vm_next(busy)) {
 		if ((unsigned long) busy->addr - vmap_start > 0)
 			vmap_insert_free_area(vmap_start,
 					      (unsigned long) busy->addr);
@@ -5962,6 +6970,7 @@ static void __init vmap_init_free_space(void)
 
 static void vmap_init_nodes(void)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 	int i;
 
@@ -5983,19 +6992,24 @@ static void vmap_init_nodes(void)
 	int n = clamp_t(unsigned int, num_possible_cpus(), 1, 128);
 
 	if (n > 1) {
+#ifdef __SAFE_C__
+		if (!__vm_init_nodes_alloc(n))
+			pr_err("Failed to allocate an array. Disable a node layer\n");
+#else
 		vn = kmalloc_objs(*vn, n, GFP_NOWAIT);
 		if (vn) {
 			/* Node partition is 16 pages. */
 			vmap_zone_size = (1 << 4) * PAGE_SIZE;
 			nr_vmap_nodes = n;
-			vmap_nodes = vn;
+			__vm_set_vmap_nodes(vn);
 		} else {
 			pr_err("Failed to allocate an array. Disable a node layer\n");
 		}
+#endif
 	}
 #endif
 
-	for_each_vmap_node(vn) {
+	for_each_vmap_node(vn, &vn_box) {
 		vn->busy.root.rb_node = NULL;
 		INIT_LIST_HEAD(&vn->busy.head);
 		spin_lock_init(&vn->busy.lock);
@@ -6016,11 +7030,12 @@ static void vmap_init_nodes(void)
 static unsigned long
 vmap_node_shrink_count(struct shrinker *shrink, struct shrink_control *sc)
 {
+	struct __vm_vn_box vn_box = { };
 	unsigned long count = 0;
 	struct vmap_node *vn;
 	int i;
 
-	for_each_vmap_node(vn) {
+	for_each_vmap_node(vn, &vn_box) {
 		for (i = 0; i < MAX_VA_SIZE_PAGES; i++)
 			count += READ_ONCE(vn->pool[i].len);
 	}
@@ -6031,18 +7046,31 @@ vmap_node_shrink_count(struct shrinker *shrink, struct shrink_control *sc)
 static unsigned long
 vmap_node_shrink_scan(struct shrinker *shrink, struct shrink_control *sc)
 {
+	struct __vm_vn_box vn_box = { };
 	struct vmap_node *vn;
 
-	guard(mutex)(&vmap_purge_lock);
-	for_each_vmap_node(vn)
+	mutex_lock(&vmap_purge_lock);
+	for_each_vmap_node(vn, &vn_box)
 		decay_va_pool_node(vn, true);
+	mutex_unlock(&vmap_purge_lock);
 
 	return SHRINK_STOP;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void __vm_init_va_cachep(void)
+{
+	vmap_area_cachep = KMEM_CACHE(vmap_area, SLAB_PANIC);
+}
+#else
+#define __vm_init_va_cachep() (vmap_area_cachep = KMEM_CACHE(vmap_area, SLAB_PANIC))
+#endif
+
 void __init vmalloc_init(void)
 {
 	struct shrinker *vmap_node_shrinker;
+	struct __vm_va_box va_box = { };
+	struct __vm_vn_box vn_box = { };
 	struct vmap_area *__single __safec_nullable va;
 	struct vmap_node *vn;
 	struct vm_struct *tmp;
@@ -6051,20 +7079,11 @@ void __init vmalloc_init(void)
 	/*
 	 * Create the cache for vmap_area objects.
 	 */
-	vmap_area_cachep = KMEM_CACHE(vmap_area, SLAB_PANIC);
+	__vm_init_va_cachep();
 
 	for_each_possible_cpu(i) {
-		struct vmap_block_queue *vbq;
-		struct vfree_deferred *p;
-
-		vbq = &per_cpu(vmap_block_queue, i);
-		spin_lock_init(&vbq->lock);
-		INIT_LIST_HEAD(&vbq->free);
-		xa_init(&vbq->vmap_blocks);
-
-		p = &per_cpu(vfree_deferred, i);
-		init_llist_head(&p->list);
-		INIT_WORK(&p->wq, delayed_vfree_work);
+		__vm_init_vbq_cpu(i);
+		__vm_init_vfree_deferred_cpu(i);
 	}
 
 	/*
@@ -6073,8 +7092,8 @@ void __init vmalloc_init(void)
 	vmap_init_nodes();
 
 	/* Import existing vmlist entries. */
-	for (tmp = vmlist; tmp; tmp = __vm_next(tmp)) {
-		va = __vm_zalloc_va(vmap_area_cachep, GFP_NOWAIT);
+	for (tmp = __vm_vmlist_head(); tmp; tmp = __vm_next(tmp)) {
+		va = __vm_zalloc_va(GFP_NOWAIT, &va_box);
 		if (WARN_ON_ONCE(!va) || !va)
 			continue;
 
@@ -6082,8 +7101,8 @@ void __init vmalloc_init(void)
 		va->va_end = va->va_start + tmp->size;
 		__vm_va_set_vm(va, tmp);
 
-		vn = addr_to_node(va->va_start);
-		insert_vmap_area(va, &vn->busy.root, &vn->busy.head);
+		vn = addr_to_node(va->va_start, &vn_box);
+		insert_vmap_area(va, &vn->busy);
 	}
 
 	/*

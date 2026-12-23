@@ -23,18 +23,211 @@
 
 struct sk_buff;
 
+/* struct dst_entry and its inline accessors moved below under safe_c legacy mode. */
+struct dst_entry;
+
+struct dst_metrics {
+	u32		metrics[RTAX_MAX];
+	refcount_t	refcnt;
+} __aligned(4);		/* Low pointer bits contain DST_METRICS_FLAGS */
+extern const struct dst_metrics dst_default_metrics;
+
+u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old);
+
+#define DST_METRICS_READ_ONLY		0x1UL
+#define DST_METRICS_REFCOUNTED		0x2UL
+#define DST_METRICS_FLAGS		0x3UL
+#ifdef __SAFE_C__
+__unsafe static inline u32 *__counted_by(RTAX_MAX) __dst_metrics_ptr(unsigned long metrics)
+{
+	return __unsafe_forge_bidi_indexable(u32 *,
+					     (void *)(metrics & ~DST_METRICS_FLAGS),
+					     RTAX_MAX * sizeof(u32));
+}
+#define __DST_METRICS_PTR(Y)	__dst_metrics_ptr((Y))
+#else
+#define __DST_METRICS_PTR(Y)	\
+	((u32 *)((Y) & ~DST_METRICS_FLAGS))
+#endif
+#define DST_METRICS_PTR(X)	__DST_METRICS_PTR((X)->_metrics)
+
+void __dst_destroy_metrics_generic(struct dst_entry *dst, unsigned long old);
+
+/* Kernel-internal feature bits that are unallocated in user space. */
+#define DST_FEATURE_ECN_CA	(1U << 31)
+
+#define DST_FEATURE_MASK	(DST_FEATURE_ECN_CA)
+#define DST_FEATURE_ECN_MASK	(DST_FEATURE_ECN_CA | RTAX_FEATURE_ECN)
+
+INDIRECT_CALLABLE_DECLARE(unsigned int ip6_mtu(const struct dst_entry *));
+INDIRECT_CALLABLE_DECLARE(unsigned int ipv4_mtu(const struct dst_entry *));
+
+void dst_release(struct dst_entry *__safec_nullable dst);
+
+void dst_release_immediate(struct dst_entry *dst);
+
+__unsafe static inline void refdst_drop(unsigned long refdst)
+{
+	if (!(refdst & SKB_DST_NOREF)) {
+#ifdef __SAFE_C__
+		dst_release(__unsafe_forge_single(struct dst_entry *,
+						  (void *)(refdst & SKB_DST_PTRMASK)));
+#else
+		dst_release((struct dst_entry *)(refdst & SKB_DST_PTRMASK));
+#endif
+	}
+}
+
+/**
+ *	__skb_tunnel_rx - prepare skb for rx reinsert
+ *	@skb: buffer
+ *	@dev: tunnel device
+ *	@net: netns for packet i/o
+ *
+ *	After decapsulation, packet is going to re-enter (netif_rx()) our stack,
+ *	so make some cleanups. (no accounting done)
+ */
+__unsafe static inline void __skb_tunnel_rx(struct sk_buff *skb, struct net_device *dev,
+				   struct net *net)
+{
+	skb->dev = dev;
+
+	/*
+	 * Clear hash so that we can recalculate the hash for the
+	 * encapsulated packet, unless we have already determine the hash
+	 * over the L4 4-tuple.
+	 */
+	skb_clear_hash_if_not_l4(skb);
+	skb_set_queue_mapping(skb, 0);
+	skb_scrub_packet(skb, !net_eq(net, dev_net(dev)));
+}
+
+/**
+ *	skb_tunnel_rx - prepare skb for rx reinsert
+ *	@skb: buffer
+ *	@dev: tunnel device
+ *	@net: netns for packet i/o
+ *
+ *	After decapsulation, packet is going to re-enter (netif_rx()) our stack,
+ *	so make some cleanups, and perform accounting.
+ *	Note: this accounting is not SMP safe.
+ */
+static inline void skb_tunnel_rx(struct sk_buff *skb, struct net_device *dev,
+				 struct net *net)
+{
+	DEV_STATS_INC(dev, rx_packets);
+	DEV_STATS_ADD(dev, rx_bytes, skb->len);
+	__skb_tunnel_rx(skb, dev, net);
+}
+
+int dst_discard_out(struct net *net, struct sock *sk, struct sk_buff *skb);
+void *dst_alloc(struct dst_ops *ops, struct net_device *dev,
+		int initial_obsolete, unsigned short flags);
+void dst_init(struct dst_entry *dst, struct dst_ops *ops,
+	      struct net_device *dev, int initial_obsolete,
+	      unsigned short flags);
+void dst_dev_put(struct dst_entry *dst);
+
+static inline void dst_confirm(struct dst_entry *dst)
+{
+}
+
+INDIRECT_CALLABLE_DECLARE(int ip6_output(struct net *, struct sock *,
+					 struct sk_buff *));
+INDIRECT_CALLABLE_DECLARE(int ip_output(struct net *, struct sock *,
+					 struct sk_buff *));
+INDIRECT_CALLABLE_DECLARE(int ip6_input(struct sk_buff *));
+INDIRECT_CALLABLE_DECLARE(int ip_local_deliver(struct sk_buff *));
+INDIRECT_CALLABLE_DECLARE(struct dst_entry *ip6_dst_check(struct dst_entry *,
+							  u32));
+INDIRECT_CALLABLE_DECLARE(struct dst_entry *ipv4_dst_check(struct dst_entry *,
+							   u32));
+
+/* Flags for xfrm_lookup flags argument. */
+enum {
+	XFRM_LOOKUP_ICMP = 1 << 0,
+	XFRM_LOOKUP_QUEUE = 1 << 1,
+	XFRM_LOOKUP_KEEP_DST_REF = 1 << 2,
+};
+
+struct flowi;
+#ifndef CONFIG_XFRM
+__unsafe static inline struct dst_entry *xfrm_lookup(struct net *net,
+					    struct dst_entry *dst_orig,
+					    const struct flowi *fl,
+					    const struct sock *sk,
+					    int flags)
+{
+	return dst_orig;
+}
+
+__unsafe static inline struct dst_entry *
+xfrm_lookup_with_ifid(struct net *net, struct dst_entry *dst_orig,
+		      const struct flowi *fl, const struct sock *sk,
+		      int flags, u32 if_id)
+{
+	return dst_orig;
+}
+
+__unsafe static inline struct dst_entry *xfrm_lookup_route(struct net *net,
+						  struct dst_entry *dst_orig,
+						  const struct flowi *fl,
+						  const struct sock *sk,
+						  int flags)
+{
+	return dst_orig;
+}
+
+static inline struct xfrm_state *
+__safec_nullable
+dst_xfrm(const struct dst_entry *dst)
+{
+	return NULL;
+}
+
+#else
+struct dst_entry *xfrm_lookup(struct net *net, struct dst_entry *dst_orig,
+			      const struct flowi *fl, const struct sock *sk,
+			      int flags);
+
+struct dst_entry *xfrm_lookup_with_ifid(struct net *net,
+					struct dst_entry *dst_orig,
+					const struct flowi *fl,
+					const struct sock *sk, int flags,
+					u32 if_id);
+
+struct dst_entry *xfrm_lookup_route(struct net *net, struct dst_entry *dst_orig,
+				    const struct flowi *fl, const struct sock *sk,
+				    int flags);
+#endif
+
+struct dst_entry *dst_blackhole_check(struct dst_entry *dst, u32 cookie);
+void dst_blackhole_update_pmtu(struct dst_entry *dst, struct sock *sk,
+			       struct sk_buff *skb, u32 mtu, bool confirm_neigh);
+void dst_blackhole_redirect(struct dst_entry *dst, struct sock *sk,
+			    struct sk_buff *skb);
+u32 *dst_blackhole_cow_metrics(struct dst_entry *dst, unsigned long old);
+struct neighbour *dst_blackhole_neigh_lookup(const struct dst_entry *dst,
+					     struct sk_buff *skb,
+					     const void *daddr);
+unsigned int dst_blackhole_mtu(const struct dst_entry *dst);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct dst_entry {
 	union {
-		struct net_device       *dev;
-		struct net_device __rcu *dev_rcu;
+		struct net_device       *_Unchecked dev;
+		struct net_device __rcu *_Unchecked dev_rcu;
 	};
-	struct  dst_ops	        *ops;
+	struct  dst_ops	        *_Unchecked ops;
 	unsigned long		_metrics;
 	unsigned long           expires;
 #ifdef CONFIG_XFRM
-	struct xfrm_state	*xfrm;
+	struct xfrm_state	*_Unchecked xfrm;
 #else
-	void			*__pad1;
+	void			*_Unchecked __pad1;
 #endif
 	int			(*input)(struct sk_buff *);
 	int			(*output)(struct net *net, struct sock *sk, struct sk_buff *skb);
@@ -78,7 +271,7 @@ struct dst_entry {
 	short			__pad;
 	__u32			tclassid;
 #ifndef CONFIG_64BIT
-	struct lwtunnel_state   *lwtstate;
+	struct lwtunnel_state   *_Unchecked lwtstate;
 	rcuref_t		__rcuref;	/* 32-bit offset 64 */
 #endif
 	netdevice_tracker	dev_tracker;
@@ -91,45 +284,16 @@ struct dst_entry {
 	 * __rcuref cache line.
 	 */
 	struct list_head	rt_uncached;
-	struct uncached_list	*rt_uncached_list;
+	struct uncached_list	*_Unchecked rt_uncached_list;
 #ifdef CONFIG_64BIT
-	struct lwtunnel_state   *lwtstate;
+	struct lwtunnel_state   *_Unchecked lwtstate;
 #endif
 };
-
-struct dst_metrics {
-	u32		metrics[RTAX_MAX];
-	refcount_t	refcnt;
-} __aligned(4);		/* Low pointer bits contain DST_METRICS_FLAGS */
-extern const struct dst_metrics dst_default_metrics;
-
-u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old);
-
-#define DST_METRICS_READ_ONLY		0x1UL
-#define DST_METRICS_REFCOUNTED		0x2UL
-#define DST_METRICS_FLAGS		0x3UL
-#ifdef __SAFE_C__
-static inline u32 *__counted_by(RTAX_MAX) __dst_metrics_ptr(unsigned long metrics)
-{
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(u32 *,
-						     (void *)(metrics & ~DST_METRICS_FLAGS),
-						     RTAX_MAX * sizeof(u32));
-	}
-}
-#define __DST_METRICS_PTR(Y)	__dst_metrics_ptr((Y))
-#else
-#define __DST_METRICS_PTR(Y)	\
-	((u32 *)((Y) & ~DST_METRICS_FLAGS))
-#endif
-#define DST_METRICS_PTR(X)	__DST_METRICS_PTR((X)->_metrics)
 
 static inline bool dst_metrics_read_only(const struct dst_entry *dst)
 {
 	return dst->_metrics & DST_METRICS_READ_ONLY;
 }
-
-void __dst_destroy_metrics_generic(struct dst_entry *dst, unsigned long old);
 
 static inline void dst_destroy_metrics_generic(struct dst_entry *dst)
 {
@@ -235,20 +399,12 @@ static inline void dst_metric_set(struct dst_entry *dst, int metric, u32 val)
 		p[metric-1] = val;
 }
 
-/* Kernel-internal feature bits that are unallocated in user space. */
-#define DST_FEATURE_ECN_CA	(1U << 31)
-
-#define DST_FEATURE_MASK	(DST_FEATURE_ECN_CA)
-#define DST_FEATURE_ECN_MASK	(DST_FEATURE_ECN_CA | RTAX_FEATURE_ECN)
-
 static inline u32
 dst_feature(const struct dst_entry *dst, u32 feature)
 {
 	return dst_metric(dst, RTAX_FEATURES) & feature;
 }
 
-INDIRECT_CALLABLE_DECLARE(unsigned int ip6_mtu(const struct dst_entry *));
-INDIRECT_CALLABLE_DECLARE(unsigned int ipv4_mtu(const struct dst_entry *));
 static inline u32 dst_mtu(const struct dst_entry *dst)
 {
 	return INDIRECT_CALL_INET(dst->ops->mtu, ip6_mtu, ipv4_mtu, dst);
@@ -295,24 +451,6 @@ static inline struct dst_entry *dst_clone(struct dst_entry *dst)
 	if (dst)
 		dst_hold(dst);
 	return dst;
-}
-
-void dst_release(struct dst_entry *__safec_nullable dst);
-
-void dst_release_immediate(struct dst_entry *dst);
-
-static inline void refdst_drop(unsigned long refdst)
-{
-	if (!(refdst & SKB_DST_NOREF)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			dst_release(__unsafe_forge_single(struct dst_entry *,
-							  (void *)(refdst & SKB_DST_PTRMASK)));
-		}
-#else
-		dst_release((struct dst_entry *)(refdst & SKB_DST_PTRMASK));
-#endif
-	}
 }
 
 /**
@@ -386,49 +524,6 @@ static inline bool skb_dst_force(struct sk_buff *skb)
 	return refdst != 0UL;
 }
 
-
-/**
- *	__skb_tunnel_rx - prepare skb for rx reinsert
- *	@skb: buffer
- *	@dev: tunnel device
- *	@net: netns for packet i/o
- *
- *	After decapsulation, packet is going to re-enter (netif_rx()) our stack,
- *	so make some cleanups. (no accounting done)
- */
-static inline void __skb_tunnel_rx(struct sk_buff *skb, struct net_device *dev,
-				   struct net *net)
-{
-	__unsafe { skb->dev = dev; }
-
-	/*
-	 * Clear hash so that we can recalculate the hash for the
-	 * encapsulated packet, unless we have already determine the hash
-	 * over the L4 4-tuple.
-	 */
-	skb_clear_hash_if_not_l4(skb);
-	skb_set_queue_mapping(skb, 0);
-	skb_scrub_packet(skb, !net_eq(net, dev_net(dev)));
-}
-
-/**
- *	skb_tunnel_rx - prepare skb for rx reinsert
- *	@skb: buffer
- *	@dev: tunnel device
- *	@net: netns for packet i/o
- *
- *	After decapsulation, packet is going to re-enter (netif_rx()) our stack,
- *	so make some cleanups, and perform accounting.
- *	Note: this accounting is not SMP safe.
- */
-static inline void skb_tunnel_rx(struct sk_buff *skb, struct net_device *dev,
-				 struct net *net)
-{
-	DEV_STATS_INC(dev, rx_packets);
-	DEV_STATS_ADD(dev, rx_bytes, skb->len);
-	__skb_tunnel_rx(skb, dev, net);
-}
-
 static inline u32 dst_tclassid(const struct sk_buff *skb)
 {
 #ifdef CONFIG_IP_ROUTE_CLASSID
@@ -441,20 +536,9 @@ static inline u32 dst_tclassid(const struct sk_buff *skb)
 	return 0;
 }
 
-int dst_discard_out(struct net *net, struct sock *sk, struct sk_buff *skb);
 static inline int dst_discard(struct sk_buff *skb)
 {
 	return dst_discard_out(&init_net, skb->sk, skb);
-}
-void *dst_alloc(struct dst_ops *ops, struct net_device *dev,
-		int initial_obsolete, unsigned short flags);
-void dst_init(struct dst_entry *dst, struct dst_ops *ops,
-	      struct net_device *dev, int initial_obsolete,
-	      unsigned short flags);
-void dst_dev_put(struct dst_entry *dst);
-
-static inline void dst_confirm(struct dst_entry *dst)
-{
 }
 
 static inline struct neighbour *
@@ -518,10 +602,6 @@ static inline unsigned int dst_dev_overhead(struct dst_entry *dst,
 	return skb->mac_len;
 }
 
-INDIRECT_CALLABLE_DECLARE(int ip6_output(struct net *, struct sock *,
-					 struct sk_buff *));
-INDIRECT_CALLABLE_DECLARE(int ip_output(struct net *, struct sock *,
-					 struct sk_buff *));
 /* Output packet to network from transport.  */
 static inline int dst_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
@@ -530,8 +610,6 @@ static inline int dst_output(struct net *net, struct sock *sk, struct sk_buff *s
 				  net, sk, skb);
 }
 
-INDIRECT_CALLABLE_DECLARE(int ip6_input(struct sk_buff *));
-INDIRECT_CALLABLE_DECLARE(int ip_local_deliver(struct sk_buff *));
 /* Input packet from network to transport.  */
 static inline int dst_input(struct sk_buff *skb)
 {
@@ -539,10 +617,6 @@ static inline int dst_input(struct sk_buff *skb)
 				  ip6_input, ip_local_deliver, skb);
 }
 
-INDIRECT_CALLABLE_DECLARE(struct dst_entry *ip6_dst_check(struct dst_entry *,
-							  u32));
-INDIRECT_CALLABLE_DECLARE(struct dst_entry *ipv4_dst_check(struct dst_entry *,
-							   u32));
 static inline struct dst_entry *dst_check(struct dst_entry *dst, u32 cookie)
 {
 	if (READ_ONCE(dst->obsolete))
@@ -551,63 +625,7 @@ static inline struct dst_entry *dst_check(struct dst_entry *dst, u32 cookie)
 	return dst;
 }
 
-/* Flags for xfrm_lookup flags argument. */
-enum {
-	XFRM_LOOKUP_ICMP = 1 << 0,
-	XFRM_LOOKUP_QUEUE = 1 << 1,
-	XFRM_LOOKUP_KEEP_DST_REF = 1 << 2,
-};
-
-struct flowi;
-#ifndef CONFIG_XFRM
-static inline struct dst_entry *xfrm_lookup(struct net *net,
-					    struct dst_entry *dst_orig,
-					    const struct flowi *fl,
-					    const struct sock *sk,
-					    int flags)
-{
-	return dst_orig;
-}
-
-static inline struct dst_entry *
-xfrm_lookup_with_ifid(struct net *net, struct dst_entry *dst_orig,
-		      const struct flowi *fl, const struct sock *sk,
-		      int flags, u32 if_id)
-{
-	return dst_orig;
-}
-
-static inline struct dst_entry *xfrm_lookup_route(struct net *net,
-						  struct dst_entry *dst_orig,
-						  const struct flowi *fl,
-						  const struct sock *sk,
-						  int flags)
-{
-	return dst_orig;
-}
-
-static inline struct xfrm_state *
-__safec_nullable
-dst_xfrm(const struct dst_entry *dst)
-{
-	return NULL;
-}
-
-#else
-struct dst_entry *xfrm_lookup(struct net *net, struct dst_entry *dst_orig,
-			      const struct flowi *fl, const struct sock *sk,
-			      int flags);
-
-struct dst_entry *xfrm_lookup_with_ifid(struct net *net,
-					struct dst_entry *dst_orig,
-					const struct flowi *fl,
-					const struct sock *sk, int flags,
-					u32 if_id);
-
-struct dst_entry *xfrm_lookup_route(struct net *net, struct dst_entry *dst_orig,
-				    const struct flowi *fl, const struct sock *sk,
-				    int flags);
-
+#ifdef CONFIG_XFRM
 /* skb attached with this dst needs transformation if dst->xfrm is valid */
 static inline struct xfrm_state *
 __safec_nullable
@@ -670,16 +688,5 @@ static inline struct net *skb_dst_dev_net_rcu(const struct sk_buff *skb)
 {
 	return dev_net_rcu(skb_dst_dev_rcu(skb));
 }
-
-struct dst_entry *dst_blackhole_check(struct dst_entry *dst, u32 cookie);
-void dst_blackhole_update_pmtu(struct dst_entry *dst, struct sock *sk,
-			       struct sk_buff *skb, u32 mtu, bool confirm_neigh);
-void dst_blackhole_redirect(struct dst_entry *dst, struct sock *sk,
-			    struct sk_buff *skb);
-u32 *dst_blackhole_cow_metrics(struct dst_entry *dst, unsigned long old);
-struct neighbour *dst_blackhole_neigh_lookup(const struct dst_entry *dst,
-					     struct sk_buff *skb,
-					     const void *daddr);
-unsigned int dst_blackhole_mtu(const struct dst_entry *dst);
 
 #endif /* _NET_DST_H */

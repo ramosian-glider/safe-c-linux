@@ -97,6 +97,12 @@ struct component_match;
 
 int component_master_add_with_match(struct device *,
 	const struct component_master_ops *, struct component_match *);
+/* component_match_add* moved below under safe_c legacy mode. */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 void component_match_add_release(struct device *parent,
 	struct component_match **matchptr,
 	void (*__safec_nullable release)(struct device *, void *),

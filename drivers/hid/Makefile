@@ -186,5 +186,7 @@ obj-$(CONFIG_SURFACE_HID_CORE)  += surface-hid/
 
 obj-$(CONFIG_INTEL_THC_HID)     += intel-thc-hid/
 
+SAFEC_OWNERSHIP_hid-core.o := y
 SAFEC_OWNERSHIP_hid-generic.o := y
+SAFEC_OWNERSHIP_hid-input.o := y
 SAFEC_OWNERSHIP_hid-quirks.o := y

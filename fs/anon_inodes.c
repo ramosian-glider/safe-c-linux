@@ -71,30 +71,6 @@ __safec_anon_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 }
 
-__unsafe static __always_inline bool
-__safec_anon_inode_is_err(const struct inode *inode)
-{
-	return IS_ERR(inode);
-}
-
-__unsafe static __always_inline long
-__safec_anon_inode_err(const struct inode *inode)
-{
-	return IS_ERR(inode) ? PTR_ERR(inode) : 0;
-}
-
-__unsafe static __always_inline bool
-__safec_anon_file_is_err(const struct file *file)
-{
-	return IS_ERR(file);
-}
-
-__unsafe static __always_inline long
-__safec_anon_mnt_err(const struct vfsmount *mnt)
-{
-	return IS_ERR(mnt) ? PTR_ERR(mnt) : 0;
-}
-
 __unsafe static __always_inline int
 __safec_anon_init_security(struct inode *inode, const char *name,
 			   const struct inode *__safec_nullable context_inode)
@@ -223,7 +199,7 @@ struct inode *anon_inode_make_secure_inode(struct super_block *sb, const char *n
 	int error;
 
 	inode = alloc_anon_inode(sb);
-	if (__safec_anon_inode_is_err(inode))
+	if (IS_ERR(inode))
 		return inode;
 	__safec_anon_setup_secure_inode(inode);
 	error = __safec_anon_init_security(inode, name, context_inode);
@@ -350,7 +326,7 @@ struct file *anon_inode_getfile_fmode(const char *name,
 #else
 	file = __anon_inode_getfile(name, fops, priv, flags, NULL, false);
 #endif
-	if (!__safec_anon_file_is_err(file))
+	if (!IS_ERR(file))
 		__safec_anon_file_set_fmode(file, f_mode);
 
 	return file;
@@ -488,12 +464,12 @@ static int __init anon_inode_init(void)
 	struct inode *inode;
 	long err;
 
-	err = __safec_anon_mnt_err(mnt);
+	err = PTR_ERR_OR_ZERO(mnt);
 	if (err)
 		panic("anon_inode_init() kernel mount failed (%ld)\n", err);
 
 	inode = alloc_anon_inode(__safec_anon_init_set_mnt(mnt));
-	err = __safec_anon_inode_err(inode);
+	err = PTR_ERR_OR_ZERO(inode);
 	if (err)
 		panic("anon_inode_init() inode allocation failed (%ld)\n", err);
 	__safec_anon_init_set_inode(inode);

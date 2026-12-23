@@ -28,16 +28,37 @@ void sched_idle_set_state(struct cpuidle_state *idle_state)
 	idle_set_state(this_rq(), idle_state);
 }
 
-static int __read_mostly cpu_idle_force_poll;
+static _Atomic int __read_mostly cpu_idle_force_poll;
 
 void cpu_idle_poll_ctrl(bool enable)
 {
 	if (enable) {
 		cpu_idle_force_poll++;
 	} else {
-		cpu_idle_force_poll--;
-		WARN_ON_ONCE(cpu_idle_force_poll < 0);
+		int v = --cpu_idle_force_poll;
+
+		WARN_ON_ONCE(v < 0);
 	}
+}
+
+__unsafe static __always_inline bool safec_klp_patch_pending_current(void)
+{
+	return klp_patch_pending(current);
+}
+
+__unsafe static __always_inline void safec_klp_update_patch_state_current(void)
+{
+	klp_update_patch_state(current);
+}
+
+__unsafe static __always_inline void safec_current_set_idle_flag(void)
+{
+	current->flags |= PF_IDLE;
+}
+
+__unsafe static __always_inline void safec_current_clear_idle_flag(void)
+{
+	current->flags &= ~PF_IDLE;
 }
 
 #ifdef CONFIG_GENERIC_IDLE_POLL_SETUP
@@ -201,7 +222,7 @@ static void idle_call_stop_or_retain_tick(bool stop_tick)
  * set, and it returns with polling set.  If it ever stops polling, it
  * must clear the polling bit.
  */
-static void cpuidle_idle_call(bool stop_tick)
+__unsafe static void cpuidle_idle_call(bool stop_tick)
 {
 	struct cpuidle_device *dev = cpuidle_get_device();
 	struct cpuidle_driver *drv = dev ? cpuidle_get_cpu_driver(dev) : NULL;
@@ -406,8 +427,8 @@ static void do_idle(void)
 	flush_smp_call_function_queue();
 	schedule_idle();
 
-	if (unlikely(klp_patch_pending(current)))
-		klp_update_patch_state(current);
+	if (unlikely(safec_klp_patch_pending_current()))
+		safec_klp_update_patch_state_current();
 }
 
 bool cpu_in_idle(unsigned long pc)
@@ -421,7 +442,7 @@ struct idle_timer {
 	int done;
 };
 
-static enum hrtimer_restart idle_inject_timer_fn(struct hrtimer *timer)
+__unsafe static enum hrtimer_restart idle_inject_timer_fn(struct hrtimer *timer)
 {
 	struct idle_timer *it = container_of(timer, struct idle_timer, timer);
 
@@ -431,10 +452,8 @@ static enum hrtimer_restart idle_inject_timer_fn(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
-void play_idle_precise(u64 duration_ns, u64 latency_ns)
+__unsafe static void safec_play_idle_check_current(void)
 {
-	struct idle_timer it;
-
 	/*
 	 * Only FIFO tasks can disable the tick since they don't need the forced
 	 * preemption.
@@ -443,38 +462,48 @@ void play_idle_precise(u64 duration_ns, u64 latency_ns)
 	WARN_ON_ONCE(current->nr_cpus_allowed != 1);
 	WARN_ON_ONCE(!(current->flags & PF_KTHREAD));
 	WARN_ON_ONCE(!(current->flags & PF_NO_SETAFFINITY));
-	WARN_ON_ONCE(!duration_ns);
 	WARN_ON_ONCE(current->mm);
+}
+
+__unsafe static void safec_play_idle_wait(struct idle_timer *it, u64 duration_ns)
+{
+	CLASS(hrtimer_on_stack, timer)(&it->timer, idle_inject_timer_fn,
+				       CLOCK_MONOTONIC,
+				       HRTIMER_MODE_REL_HARD);
+
+	hrtimer_start(timer, ns_to_ktime(duration_ns),
+		      HRTIMER_MODE_REL_PINNED_HARD);
+
+	while (!READ_ONCE(it->done))
+		do_idle();
+}
+
+void play_idle_precise(u64 duration_ns, u64 latency_ns)
+{
+	struct idle_timer it;
+
+	safec_play_idle_check_current();
+	WARN_ON_ONCE(!duration_ns);
 
 	rcu_sleep_check();
 	preempt_disable();
-	current->flags |= PF_IDLE;
+	safec_current_set_idle_flag();
 	cpuidle_use_deepest_state(latency_ns);
 
 	it.done = 0;
-	{
-		CLASS(hrtimer_on_stack, timer)(&it.timer, idle_inject_timer_fn,
-					       CLOCK_MONOTONIC,
-					       HRTIMER_MODE_REL_HARD);
-
-		hrtimer_start(timer, ns_to_ktime(duration_ns),
-			      HRTIMER_MODE_REL_PINNED_HARD);
-
-		while (!READ_ONCE(it.done))
-			do_idle();
-	}
+	safec_play_idle_wait(&it, duration_ns);
 
 	cpuidle_use_deepest_state(0);
-	current->flags &= ~PF_IDLE;
+	safec_current_clear_idle_flag();
 
 	preempt_fold_need_resched();
-	preempt_enable();
+	safec_preempt_enable();
 }
 EXPORT_SYMBOL_GPL(play_idle_precise);
 
 void cpu_startup_entry(enum cpuhp_state state)
 {
-	current->flags |= PF_IDLE;
+	safec_current_set_idle_flag();
 	arch_cpu_idle_prepare();
 	cpuhp_online_idle(state);
 	while (1)
@@ -507,10 +536,16 @@ static void wakeup_preempt_idle(struct rq *rq, struct task_struct *p, int flags)
 
 static void update_curr_idle(struct rq *rq);
 
+__unsafe static __always_inline void
+safec_scx_update_idle(struct rq *rq, bool idle, bool do_notify)
+{
+	scx_update_idle(rq, idle, do_notify);
+}
+
 static void put_prev_task_idle(struct rq *rq, struct task_struct *prev, struct task_struct *next)
 {
 	update_curr_idle(rq);
-	scx_update_idle(rq, false, true);
+	safec_scx_update_idle(rq, false, true);
 	update_rq_avg_idle(rq);
 }
 
@@ -520,7 +555,7 @@ static void set_next_task_idle(struct rq *rq, struct task_struct *next, enum snt
 		return;
 
 	update_idle_core(rq);
-	scx_update_idle(rq, true, true);
+	safec_scx_update_idle(rq, true, true);
 	schedstat_inc(rq->sched_goidle);
 	next->se.exec_start = rq_clock_task(rq);
 
@@ -538,9 +573,9 @@ struct task_struct *pick_task_idle(struct rq *rq, struct rq_flags *rf)
 	 * A real task->idle transition is delivered by set_next_task_idle(), so
 	 * calling here too would duplicate it.
 	 */
-	if (scx_enabled() && is_idle_task(rq->curr))
-		scx_update_idle(rq, true, false);
-	return rq->idle;
+	if (scx_enabled() && is_idle_task(safec_rq_curr(rq)))
+		safec_scx_update_idle(rq, true, false);
+	return safec_rq_idle(rq);
 }
 
 /*
@@ -572,7 +607,7 @@ static void task_tick_idle(struct rq *rq, struct task_struct *curr, int queued)
 
 static void switching_to_idle(struct rq *rq, struct task_struct *p)
 {
-	BUG();
+	safec_sched_bug();
 }
 
 static void
@@ -581,12 +616,12 @@ prio_changed_idle(struct rq *rq, struct task_struct *p, u64 oldprio)
 	if (p->prio == oldprio)
 		return;
 
-	BUG();
+	safec_sched_bug();
 }
 
 static void update_curr_idle(struct rq *rq)
 {
-	struct sched_entity *se = &rq->idle->se;
+	struct sched_entity *se = &safec_rq_idle(rq)->se;
 	u64 now = rq_clock_task(rq);
 	s64 delta_exec;
 

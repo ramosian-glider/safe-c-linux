@@ -54,7 +54,7 @@ struct pcpu_chunk {
 	struct list_head	list;		/* linked to pcpu_slot lists */
 	int			free_bytes;	/* free bytes in the chunk */
 	struct pcpu_block_md	chunk_md;
-	unsigned long		*__safec_counted_by(nr_bound_map_longs) bound_map;
+	unsigned long		*_Unchecked __safec_counted_by(nr_bound_map_longs) bound_map;
 
 	/*
 	 * base_addr is the base address of this chunk.
@@ -62,12 +62,12 @@ struct pcpu_chunk {
 	 * base_addr locate in the different cacheline with free_bytes and
 	 * chunk_md.
 	 */
-	void			*base_addr ____cacheline_aligned_in_smp;
+	void			*_Unchecked base_addr ____cacheline_aligned_in_smp;
 
-	unsigned long		*__safec_counted_by(nr_alloc_map_longs) alloc_map;
-	struct pcpu_block_md	*md_blocks;	/* metadata blocks */
+	unsigned long		*_Unchecked __safec_counted_by(nr_alloc_map_longs) alloc_map;
+	struct pcpu_block_md	*_Unchecked md_blocks;	/* metadata blocks */
 
-	void			*data;		/* chunk data */
+	void			*_Unchecked __safec_nullable data;		/* chunk data */
 	bool			immutable;	/* no [de]population allowed */
 	bool			isolated;	/* isolated from active chunk
 						   slots */
@@ -81,14 +81,14 @@ struct pcpu_chunk {
 	int			nr_populated;	/* # of populated pages */
 	int                     nr_empty_pop_pages; /* # of empty populated pages */
 #ifdef NEED_PCPUOBJ_EXT
-	struct pcpuobj_ext	*obj_exts;	/* vector of object cgroups */
+	struct pcpuobj_ext	*_Unchecked __safec_nullable obj_exts;	/* vector of object cgroups */
 #endif
 
 #ifdef __SAFE_C__
 	int			nr_alloc_map_longs;
 	int			nr_bound_map_longs;
 	int			nr_populated_longs;
-	unsigned long		*__safec_counted_by(nr_populated_longs) populated;
+	unsigned long		*_Unchecked __safec_counted_by(nr_populated_longs) populated;
 #else
 	unsigned long		populated[];	/* populated bitmap */
 #endif
@@ -103,16 +103,12 @@ static inline bool need_pcpuobj_ext(void)
 	return false;
 }
 
-extern spinlock_t pcpu_lock;
+__unsafe extern spinlock_t pcpu_lock;
 
-extern struct list_head *__bidi_indexable __safec_nullable pcpu_chunk_lists;
-extern int pcpu_nr_slots;
-extern int pcpu_sidelined_slot;
-extern int pcpu_to_depopulate_slot;
-extern int pcpu_nr_empty_pop_pages;
-
-extern struct pcpu_chunk *__safec_nullable pcpu_first_chunk;
-extern struct pcpu_chunk *__safec_nullable pcpu_reserved_chunk;
+__unsafe extern int pcpu_nr_slots;
+__unsafe extern int pcpu_sidelined_slot;
+__unsafe extern int pcpu_to_depopulate_slot;
+__unsafe extern int pcpu_nr_empty_pop_pages;
 
 /**
  * pcpu_chunk_nr_blocks - converts nr_pages to # of md_blocks
@@ -121,7 +117,7 @@ extern struct pcpu_chunk *__safec_nullable pcpu_reserved_chunk;
  * This conversion is from the number of physical pages that the chunk
  * serves to the number of bitmap blocks used.
  */
-static inline int pcpu_chunk_nr_blocks(struct pcpu_chunk *chunk)
+static inline int pcpu_chunk_nr_blocks(const struct pcpu_chunk *chunk)
 {
 	return chunk->nr_pages * PAGE_SIZE / PCPU_BITMAP_BLOCK_SIZE;
 }
@@ -145,7 +141,7 @@ static inline int pcpu_nr_pages_to_map_bits(int pages)
  * This conversion is from the number of physical pages that the chunk
  * serves to the number of bits in the bitmap.
  */
-static inline int pcpu_chunk_map_bits(struct pcpu_chunk *chunk)
+static inline int pcpu_chunk_map_bits(const struct pcpu_chunk *chunk)
 {
 	return pcpu_nr_pages_to_map_bits(chunk->nr_pages);
 }
@@ -184,8 +180,8 @@ struct percpu_stats {
 	size_t max_alloc_size;	/* max allocation size */
 };
 
-extern struct percpu_stats pcpu_stats;
-extern struct pcpu_alloc_info pcpu_stats_ai;
+__unsafe extern struct percpu_stats pcpu_stats;
+__unsafe extern struct pcpu_alloc_info pcpu_stats_ai;
 
 /*
  * For debug purposes. We don't care about the flexible array.
@@ -291,5 +287,12 @@ static inline void pcpu_stats_chunk_dealloc(void)
 }
 
 #endif /* !CONFIG_PERCPU_STATS */
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern struct list_head *__bidi_indexable __safec_nullable pcpu_chunk_lists;
+extern struct pcpu_chunk *__safec_nullable pcpu_first_chunk;
+extern struct pcpu_chunk *__safec_nullable pcpu_reserved_chunk;
 
 #endif

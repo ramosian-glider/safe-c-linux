@@ -5,6 +5,9 @@
 #include <linux/types.h>
 #include <linux/keyboard.h>
 #include <linux/kd.h>
+#ifdef __SAFE_C__
+#include <linux/compiler.h>
+#endif
 
 unsigned short plain_map[NR_KEYS] = {
 	0xf200,	0xf01b,	0xf031,	0xf032,	0xf033,	0xf034,	0xf035,	0xf036,
@@ -41,7 +44,7 @@ unsigned short plain_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short shift_map[NR_KEYS] = {
+__unsafe static unsigned short shift_map[NR_KEYS] = {
 	0xf200,	0xf01b,	0xf021,	0xf040,	0xf023,	0xf024,	0xf025,	0xf05e,
 	0xf026,	0xf02a,	0xf028,	0xf029,	0xf05f,	0xf02b,	0xf07f,	0xf009,
 	0xfb51,	0xfb57,	0xfb45,	0xfb52,	0xfb54,	0xfb59,	0xfb55,	0xfb49,
@@ -76,7 +79,7 @@ static unsigned short shift_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short altgr_map[NR_KEYS] = {
+__unsafe static unsigned short altgr_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf040,	0xf200,	0xf024,	0xf200,	0xf200,
 	0xf07b,	0xf05b,	0xf05d,	0xf07d,	0xf05c,	0xf200,	0xf200,	0xf200,
 	0xfb71,	0xfb77,	0xf918,	0xfb72,	0xfb74,	0xfb79,	0xfb75,	0xfb69,
@@ -111,7 +114,7 @@ static unsigned short altgr_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short ctrl_map[NR_KEYS] = {
+__unsafe static unsigned short ctrl_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf000,	0xf01b,	0xf01c,	0xf01d,	0xf01e,
 	0xf01f,	0xf07f,	0xf200,	0xf200,	0xf01f,	0xf200,	0xf008,	0xf200,
 	0xf011,	0xf017,	0xf005,	0xf012,	0xf014,	0xf019,	0xf015,	0xf009,
@@ -146,7 +149,7 @@ static unsigned short ctrl_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short shift_ctrl_map[NR_KEYS] = {
+__unsafe static unsigned short shift_ctrl_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf000,	0xf200,	0xf200,	0xf200,	0xf200,
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf01f,	0xf200,	0xf200,	0xf200,
 	0xf011,	0xf017,	0xf005,	0xf012,	0xf014,	0xf019,	0xf015,	0xf009,
@@ -181,7 +184,7 @@ static unsigned short shift_ctrl_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short alt_map[NR_KEYS] = {
+__unsafe static unsigned short alt_map[NR_KEYS] = {
 	0xf200,	0xf81b,	0xf831,	0xf832,	0xf833,	0xf834,	0xf835,	0xf836,
 	0xf837,	0xf838,	0xf839,	0xf830,	0xf82d,	0xf83d,	0xf87f,	0xf809,
 	0xf871,	0xf877,	0xf865,	0xf872,	0xf874,	0xf879,	0xf875,	0xf869,
@@ -216,7 +219,7 @@ static unsigned short alt_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
-static unsigned short ctrl_alt_map[NR_KEYS] = {
+__unsafe static unsigned short ctrl_alt_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 	0xf811,	0xf817,	0xf805,	0xf812,	0xf814,	0xf819,	0xf815,	0xf809,
@@ -251,14 +254,30 @@ static unsigned short ctrl_alt_map[NR_KEYS] = {
 	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,	0xf200,
 };
 
+#ifdef __SAFE_C__
+struct safec_key_maps_box {
+	unsigned short *_Unchecked __safec_nullable entries[MAX_NR_KEYMAPS];
+};
+__unsafe struct safec_key_maps_box __safec_key_maps_box = {
+	.entries = {
+		plain_map, shift_map, altgr_map, NULL,
+		ctrl_map, shift_ctrl_map, NULL, NULL,
+		alt_map, NULL, NULL, NULL,
+		ctrl_alt_map, NULL
+	},
+};
+__asm__(".globl key_maps\n\t.set key_maps, __safec_key_maps_box");
+__ADDRESSABLE(__safec_key_maps_box)
+#else
 unsigned short *key_maps[MAX_NR_KEYMAPS] = {
 	plain_map, shift_map, altgr_map, NULL,
 	ctrl_map, shift_ctrl_map, NULL, NULL,
 	alt_map, NULL, NULL, NULL,
 	ctrl_alt_map, NULL
 };
+#endif
 
-unsigned int keymap_count = 7;
+__unsafe unsigned int keymap_count = 7;
 
 /*
  * Philosophy: most people do not define more strings, but they who do
@@ -266,7 +285,7 @@ unsigned int keymap_count = 7;
  * the default and allocate dynamically in chunks of 512 bytes.
  */
 
-char func_buf[] = {
+__unsafe char func_buf[] = {
 	'\033', '[', '[', 'A', 0, 
 	'\033', '[', '[', 'B', 0, 
 	'\033', '[', '[', 'C', 0, 
@@ -297,10 +316,63 @@ char func_buf[] = {
 	'\033', '[', 'P', 0, 
 };
 
+#ifdef __SAFE_C__
+struct safec_funcbufptr_box {
+	char *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_funcbufptr_box __safec_funcbufptr_box = {
+	.ptr = func_buf,
+};
+__asm__(".globl funcbufptr\n\t.set funcbufptr, __safec_funcbufptr_box");
+__ADDRESSABLE(__safec_funcbufptr_box)
+#else
 char *funcbufptr = func_buf;
-int funcbufsize = sizeof(func_buf);
-int funcbufleft = 0;          /* space left */
+#endif
+__unsafe int funcbufsize = sizeof(func_buf);
+__unsafe int funcbufleft = 0;          /* space left */
 
+#ifdef __SAFE_C__
+struct safec_func_table_box {
+	char *_Unchecked __safec_nullable entries[MAX_NR_FUNC];
+};
+__unsafe struct safec_func_table_box __safec_func_table_box = {
+	.entries = {
+		func_buf + 0,
+		func_buf + 5,
+		func_buf + 10,
+		func_buf + 15,
+		func_buf + 20,
+		func_buf + 25,
+		func_buf + 31,
+		func_buf + 37,
+		func_buf + 43,
+		func_buf + 49,
+		func_buf + 55,
+		func_buf + 61,
+		func_buf + 67,
+		func_buf + 73,
+		func_buf + 79,
+		func_buf + 85,
+		func_buf + 91,
+		func_buf + 97,
+		func_buf + 103,
+		func_buf + 109,
+		func_buf + 115,
+		func_buf + 120,
+		func_buf + 125,
+		func_buf + 130,
+		func_buf + 135,
+		func_buf + 140,
+		func_buf + 145,
+		NULL,
+		NULL,
+		func_buf + 149,
+		NULL,
+	},
+};
+__asm__(".globl func_table\n\t.set func_table, __safec_func_table_box");
+__ADDRESSABLE(__safec_func_table_box)
+#else
 char *func_table[MAX_NR_FUNC] = {
 	func_buf + 0,
 	func_buf + 5,
@@ -334,8 +406,9 @@ char *func_table[MAX_NR_FUNC] = {
 	func_buf + 149,
 	NULL,
 };
+#endif
 
-struct kbdiacruc accent_table[MAX_DIACR] = {
+__unsafe struct kbdiacruc accent_table[MAX_DIACR] = {
 	{'`', 'A', 0x00c0},	{'`', 'a', 0x00e0},
 	{'\'', 'A', 0x00c1},	{'\'', 'a', 0x00e1},
 	{'^', 'A', 0x00c2},	{'^', 'a', 0x00e2},
@@ -372,4 +445,4 @@ struct kbdiacruc accent_table[MAX_DIACR] = {
 	{'s', 'z', 0x00df},	{'i', 'j', 0x00ff},
 };
 
-unsigned int accent_table_size = 68;
+__unsafe unsigned int accent_table_size = 68;

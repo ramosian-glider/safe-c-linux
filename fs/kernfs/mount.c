@@ -430,12 +430,6 @@ __safec_lookup_and_free_name(struct dentry *dentry,
 	return dtmp;
 }
 
-__unsafe static __always_inline bool
-__safec_dentry_is_err(const struct dentry *dentry)
-{
-	return IS_ERR(dentry);
-}
-
 __unsafe static __always_inline struct dentry *
 __safec_kn_dentry_err(struct kernfs_node *kn, int err)
 {
@@ -492,7 +486,7 @@ __safec_walk_dentry_ancestors(struct kernfs_node *kn, struct super_block *sb,
 		}
 		dtmp = __safec_lookup_and_free_name(dentry, name);
 		dput(dentry);
-		if (__safec_dentry_is_err(dtmp))
+		if (IS_ERR(dtmp))
 			return dtmp;
 		knparent = kntmp;
 		dentry = dtmp;
@@ -691,12 +685,6 @@ __safec_fc_attach_info(struct fs_context *fc,
 	fc->s_fs_info = info;
 }
 
-__unsafe static __always_inline long
-__safec_sb_err(const struct super_block *sb)
-{
-	return IS_ERR(sb) ? PTR_ERR(sb) : 0;
-}
-
 __unsafe static __always_inline bool
 __safec_sb_has_root(const struct super_block *sb)
 {
@@ -742,13 +730,11 @@ __unsafe static __always_inline int
 __safec_kernfs_sget_and_fill(struct fs_context *fc)
 {
 	struct super_block *sb;
-	long err;
 	int error;
 
 	sb = sget_fc(fc, kernfs_test_super, kernfs_set_super);
-	err = __safec_sb_err(sb);
-	if (err)
-		return err;
+	if (IS_ERR(sb))
+		return PTR_ERR(sb);
 
 	if (!__safec_sb_has_root(sb)) {
 		struct kernfs_fs_context *__single __safec_nullable kfc =

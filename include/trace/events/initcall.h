@@ -28,16 +28,12 @@ TRACE_EVENT(initcall_level,
 
 TRACE_EVENT(initcall_start,
 
-	TP_PROTO(initcall_t func),
+	TP_PROTO(const void *func),
 
 	TP_ARGS(func),
 
 	TP_STRUCT__entry(
-		/*
-		 * Use field_struct to avoid is_signed_type()
-		 * comparison of a function pointer
-		 */
-		__field_struct(initcall_t, func)
+		__field(const void *, func)
 	),
 
 	TP_fast_assign(
@@ -49,17 +45,13 @@ TRACE_EVENT(initcall_start,
 
 TRACE_EVENT(initcall_finish,
 
-	TP_PROTO(initcall_t func, int ret),
+	TP_PROTO(const void *func, int ret),
 
 	TP_ARGS(func, ret),
 
 	TP_STRUCT__entry(
-		/*
-		 * Use field_struct to avoid is_signed_type()
-		 * comparison of a function pointer
-		 */
-		__field_struct(initcall_t,	func)
-		__field(int,			ret)
+		__field(const void *,	func)
+		__field(int,		ret)
 	),
 
 	TP_fast_assign(
@@ -69,6 +61,23 @@ TRACE_EVENT(initcall_finish,
 
 	TP_printk("func=%pS ret=%d", __entry->func, __entry->ret)
 );
+
+#ifndef _TRACE_INITCALL_H_SAFEC_WRAPPERS
+#define _TRACE_INITCALL_H_SAFEC_WRAPPERS
+__unsafe static inline void __safec_trace_initcall_start(initcall_t func)
+{
+	trace_initcall_start(__unsafe_forge_single(const void *, func));
+}
+#define trace_initcall_start(func) __safec_trace_initcall_start(func)
+
+__unsafe static inline void
+__safec_trace_initcall_finish(initcall_t func, int ret)
+{
+	trace_initcall_finish(__unsafe_forge_single(const void *, func), ret);
+}
+#define trace_initcall_finish(func, ret) \
+	__safec_trace_initcall_finish(func, ret)
+#endif
 
 #endif /* if !defined(_TRACE_GPIO_H) || defined(TRACE_HEADER_MULTI_READ) */
 

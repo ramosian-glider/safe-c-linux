@@ -50,7 +50,6 @@
 #include <linux/sched/mm.h>
 #include <linux/proc_ns.h>
 #include <linux/mount.h>
-#include <linux/min_heap.h>
 #include <linux/highmem.h>
 #include <linux/pgtable.h>
 #include <linux/buildid.h>
@@ -64,42 +63,211 @@
 
 #include <asm/irq_regs.h>
 
+#ifndef __SAFE_C__
+#ifndef _View
+#define _View
+#endif
+#ifndef _Capability
+#define _Capability(x)
+#define _Guarded_by(x)
+#define _Requires(x)
+#define _Acquires(x)
+#define _Releases(x)
+#endif
+#endif
+
+#ifdef __SAFE_C__
+static __always_inline int safec_srcu_read_lock(struct srcu_struct *sp)
+{
+	return srcu_read_lock(sp);
+}
+
+static __always_inline void safec_srcu_read_unlock(struct srcu_struct *sp, int idx)
+{
+	srcu_read_unlock(sp, idx);
+}
+
+__unsafe static __always_inline int
+safec_perf_ctl_dointvec(const struct ctl_table *table, int write,
+			void *buffer, size_t *lenp, loff_t *ppos, int *valp)
+{
+	struct ctl_table t = *table;
+
+	t.data = valp;
+	return proc_dointvec(&t, write, buffer, lenp, ppos);
+}
+
+__unsafe static __always_inline int
+safec_perf_ctl_dointvec_minmax(const struct ctl_table *table, int write,
+			       void *buffer, size_t *lenp, loff_t *ppos,
+			       int *valp)
+{
+	struct ctl_table t = *table;
+
+	t.data = valp;
+	return proc_dointvec_minmax(&t, write, buffer, lenp, ppos);
+}
+#else
+static inline int safec_srcu_read_lock(struct srcu_struct *sp)
+{
+	return srcu_read_lock(sp);
+}
+
+static inline void safec_srcu_read_unlock(struct srcu_struct *sp, int idx)
+{
+	srcu_read_unlock(sp, idx);
+}
+
+static inline int
+safec_perf_ctl_dointvec(const struct ctl_table *table, int write,
+			void *buffer, size_t *lenp, loff_t *ppos, int *valp)
+{
+	struct ctl_table t = *table;
+
+	t.data = valp;
+	return proc_dointvec(&t, write, buffer, lenp, ppos);
+}
+
+static inline int
+safec_perf_ctl_dointvec_minmax(const struct ctl_table *table, int write,
+			       void *buffer, size_t *lenp, loff_t *ppos,
+			       int *valp)
+{
+	struct ctl_table t = *table;
+
+	t.data = valp;
+	return proc_dointvec_minmax(&t, write, buffer, lenp, ppos);
+}
+#endif
+
+static inline int safec_atomic_read(const _Atomic int *p)
+{
+	return __c11_atomic_load(p, __ATOMIC_RELAXED);
+}
+
+static inline void safec_atomic_inc(_Atomic int *p)
+{
+	(void)__c11_atomic_fetch_add(p, 1, __ATOMIC_RELAXED);
+}
+
+static inline void safec_atomic_dec(_Atomic int *p)
+{
+	(void)__c11_atomic_fetch_sub(p, 1, __ATOMIC_RELAXED);
+}
+
+static inline bool safec_atomic_dec_and_test(_Atomic int *p)
+{
+	return __c11_atomic_fetch_sub(p, 1, __ATOMIC_SEQ_CST) == 1;
+}
+
+static inline int safec_atomic_inc_return(_Atomic int *p)
+{
+	return __c11_atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST) + 1;
+}
+
+static inline bool safec_atomic_inc_not_zero(_Atomic int *p)
+{
+	int c = __c11_atomic_load(p, __ATOMIC_RELAXED);
+
+	do {
+		if (unlikely(c == 0))
+			return false;
+	} while (!__c11_atomic_compare_exchange_weak(p, &c, c + 1,
+						     __ATOMIC_SEQ_CST,
+						     __ATOMIC_RELAXED));
+	return true;
+}
+
+static inline bool safec_atomic_add_unless(_Atomic int *p, int a, int u)
+{
+	int c = __c11_atomic_load(p, __ATOMIC_RELAXED);
+
+	do {
+		if (unlikely(c == u))
+			return false;
+	} while (!__c11_atomic_compare_exchange_weak(p, &c, c + a,
+						     __ATOMIC_SEQ_CST,
+						     __ATOMIC_RELAXED));
+	return true;
+}
+
+static inline s64 safec_atomic64_inc_return(_Atomic s64 *p)
+{
+	return __c11_atomic_fetch_add(p, 1, __ATOMIC_SEQ_CST) + 1;
+}
+
+static inline unsigned int safec_ref_read(const _Atomic unsigned int *p)
+{
+	return __c11_atomic_load(p, __ATOMIC_RELAXED);
+}
+
+static inline void safec_ref_set(_Atomic unsigned int *p, unsigned int v)
+{
+	__c11_atomic_store(p, v, __ATOMIC_RELEASE);
+}
+
+static inline bool safec_ref_inc_not_zero(_Atomic unsigned int *p)
+{
+	unsigned int c = __c11_atomic_load(p, __ATOMIC_RELAXED);
+
+	do {
+		if (unlikely(c == 0))
+			return false;
+	} while (!__c11_atomic_compare_exchange_weak(p, &c, c + 1,
+						     __ATOMIC_ACQ_REL,
+						     __ATOMIC_RELAXED));
+	return true;
+}
+
+static inline bool safec_ref_dec_not_one(_Atomic unsigned int *p)
+{
+	unsigned int c = __c11_atomic_load(p, __ATOMIC_RELAXED);
+
+	do {
+		if (unlikely(c <= 1))
+			return false;
+	} while (!__c11_atomic_compare_exchange_weak(p, &c, c - 1,
+						     __ATOMIC_RELEASE,
+						     __ATOMIC_RELAXED));
+	return true;
+}
+
+static inline bool safec_ref_dec_and_test(_Atomic unsigned int *p)
+{
+	return __c11_atomic_fetch_sub(p, 1, __ATOMIC_ACQ_REL) == 1;
+}
+
 typedef int (*remote_function_f)(void *);
 
 struct remote_function_call {
-	struct task_struct	*p;
+	struct task_struct	*_Unchecked p;
 	remote_function_f	func;
-	void			*info;
+	void			*_Unchecked info;
 	int			ret;
 };
 
 #ifdef __SAFE_C__
-static inline struct perf_event_pmu_context *
+__unsafe static __always_inline struct perf_event_pmu_context *
 __safec_event_pmu_ctx(const struct perf_event *event)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct perf_event_pmu_context *,
-					     (unsigned long)event->pmu_ctx);
-	}
+	return __unsafe_forge_single(struct perf_event_pmu_context *,
+				     (unsigned long)event->pmu_ctx);
 }
 
 static void remote_function(void *data);
 
-static inline struct remote_function_call *__safec_perf_forge_tfc(void *p)
+__unsafe static __always_inline struct remote_function_call *
+__safec_perf_forge_tfc(void *p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct remote_function_call *, p);
-	}
+	return __unsafe_forge_single(struct remote_function_call *, p);
 }
 
-static inline int __safec_perf_smp_call_tfc(int cpu,
-					    struct remote_function_call *data)
+__unsafe static __always_inline int
+__safec_perf_smp_call_tfc(int cpu, struct remote_function_call *data)
 {
-	__unsafe {
-		return smp_call_function_single(
-			cpu, remote_function,
-			__unsafe_forge_single(void *, data), 1);
-	}
+	return smp_call_function_single(
+		cpu, remote_function,
+		__unsafe_forge_single(void *, data), 1);
 }
 
 static inline bool __safec_perf_is_tombstone(const void *__safec_nullable p)
@@ -107,32 +275,1614 @@ static inline bool __safec_perf_is_tombstone(const void *__safec_nullable p)
 	return (unsigned long)p == (unsigned long)(-1L);
 }
 
-#define __safec_perf_set_tombstone(field)				\
-	do {								\
-		__unsafe {						\
-			WRITE_ONCE(*__unsafe_forge_single(		\
-				unsigned long *, (unsigned long)&(field)), \
-				(unsigned long)(-1L));			\
-		}							\
-	} while (0)
-
-static inline void *__safec_perf_forge_ptr(const void *__safec_nullable p)
+static inline bool __safec_perf_is_task_tombstone(const struct task_struct *__safec_nullable p)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, (unsigned long)p);
-	}
+	return (unsigned long)p == (unsigned long)(-1L);
 }
 
-static inline void *__safec_perf_forge_ulong(unsigned long val)
+__unsafe static __always_inline void
+__safec_perf_set_owner_tombstone(struct perf_event *event)
 {
-	__unsafe {
-		return __unsafe_forge_single(void *, val);
-	}
+	WRITE_ONCE(event->owner,
+		   __unsafe_forge_single(struct task_struct *, (unsigned long)-1L));
+}
+
+__unsafe static __always_inline void
+__safec_perf_set_ctx_task_tombstone(struct perf_event_context *ctx)
+{
+	WRITE_ONCE(ctx->task,
+		   __unsafe_forge_single(struct task_struct *, (unsigned long)-1L));
+}
+
+__unsafe static __always_inline void *
+__safec_perf_forge_ptr(const void *__safec_nullable p)
+{
+	return __unsafe_forge_single(void *, (unsigned long)p);
+}
+
+__unsafe static __always_inline void *
+__safec_perf_forge_ulong(unsigned long val)
+{
+	return __unsafe_forge_single(void *, val);
 }
 #else
 #define __safec_perf_is_tombstone(p)	((p) == TASK_TOMBSTONE)
-#define __safec_perf_set_tombstone(field) WRITE_ONCE((field), TASK_TOMBSTONE)
+#define __safec_perf_is_task_tombstone(p) ((p) == TASK_TOMBSTONE)
+#define __safec_perf_set_owner_tombstone(e) WRITE_ONCE((e)->owner, TASK_TOMBSTONE)
+#define __safec_perf_set_ctx_task_tombstone(c) WRITE_ONCE((c)->task, TASK_TOMBSTONE)
 #endif
+
+__unsafe static __always_inline void safec_perf_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline ssize_t
+safec_sysfs_emit_int(char *buf, int val)
+{
+	return sysfs_emit(buf, "%d\n", val);
+}
+
+__unsafe static __always_inline struct perf_event_context *
+safec_event_ctx(const struct perf_event *event)
+{
+	return event->ctx;
+}
+
+__unsafe static __always_inline struct perf_event_context *__safec_nullable
+safec_event_ctx_opt(const struct perf_event *event)
+{
+	return event->ctx;
+}
+
+__unsafe static __always_inline struct perf_event_context *
+safec_event_ctx_read(const struct perf_event *event)
+{
+	return READ_ONCE(event->ctx);
+}
+
+__unsafe static __always_inline void
+safec_event_set_ctx(struct perf_event *event,
+		    struct perf_event_context *__safec_nullable ctx)
+{
+	event->ctx = ctx;
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_event_parent(const struct perf_event *event)
+{
+	return event->parent;
+}
+
+__unsafe static __always_inline struct perf_event *
+safec_event_leader(const struct perf_event *event)
+{
+	return event->group_leader;
+}
+
+__unsafe static __always_inline void
+safec_event_set_leader(struct perf_event *event, struct perf_event *leader)
+{
+	event->group_leader = leader;
+}
+
+__unsafe static __always_inline struct perf_event_pmu_context *__safec_nullable
+safec_event_epc(const struct perf_event *event)
+{
+	return event->pmu_ctx;
+}
+
+__unsafe static __always_inline void
+safec_event_set_epc(struct perf_event *event,
+		    struct perf_event_pmu_context *__safec_nullable epc)
+{
+	event->pmu_ctx = epc;
+}
+
+__unsafe static __always_inline struct pmu *__safec_nullable
+safec_event_pmu(const struct perf_event *event)
+{
+	return event->pmu;
+}
+
+__unsafe static __always_inline struct pmu *__safec_nullable
+safec_event_pmu_read(const struct perf_event *event)
+{
+	return READ_ONCE(event->pmu);
+}
+
+__unsafe static __always_inline void
+safec_event_set_pmu(struct perf_event *event, struct pmu *__safec_nullable pmu)
+{
+	event->pmu = pmu;
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_event_aux(const struct perf_event *event)
+{
+	return event->aux_event;
+}
+
+__unsafe static __always_inline struct perf_buffer *__safec_nullable
+safec_event_rb(const struct perf_event *event)
+{
+	return event->rb;
+}
+
+__unsafe static __always_inline struct perf_buffer *__safec_nullable
+safec_event_rcu_rb(const struct perf_event *event)
+{
+	return rcu_dereference(event->rb);
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_event_target(const struct perf_event *event)
+{
+	return event->hw.target;
+}
+
+__unsafe static __always_inline void
+safec_event_set_target(struct perf_event *event,
+		       struct task_struct *__safec_nullable task)
+{
+	event->hw.target = task;
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_event_owner_read(const struct perf_event *event)
+{
+	return READ_ONCE(event->owner);
+}
+
+__unsafe static __always_inline void
+safec_event_clear_owner_rel(struct perf_event *event)
+{
+	smp_store_release(&event->owner, NULL);
+}
+
+__unsafe static __always_inline void
+safec_event_set_owner_curr(struct perf_event *event)
+{
+	event->owner = current;
+}
+
+__unsafe static __always_inline void
+safec_event_copy_clock(struct perf_event *dst, const struct perf_event *src)
+{
+	dst->clock = src->clock;
+}
+
+__unsafe static __always_inline bool
+safec_event_same_clock(const struct perf_event *a, const struct perf_event *b)
+{
+	return a->clock == b->clock;
+}
+
+__unsafe static __always_inline void
+safec_event_set_clock_fn(struct perf_event *event, u64 (*fn)(void))
+{
+	event->clock = fn;
+}
+
+__unsafe static __always_inline struct perf_addr_filters_head *
+safec_event_filters(struct perf_event *event)
+{
+	return perf_event_addr_filters(event);
+}
+
+__unsafe static __always_inline bool
+safec_is_sampling_event(struct perf_event *event)
+{
+	return is_sampling_event(event);
+}
+
+__unsafe static __always_inline bool safec_has_aux(struct perf_event *event)
+{
+	return has_aux(event);
+}
+
+__unsafe static __always_inline bool
+safec_has_aux_action(struct perf_event *event)
+{
+	return has_aux_action(event);
+}
+
+__unsafe static __always_inline bool
+safec_has_addr_filter(struct perf_event *event)
+{
+	return has_addr_filter(event);
+}
+
+__unsafe static __always_inline bool
+safec_has_branch_stack(struct perf_event *event)
+{
+	return has_branch_stack(event);
+}
+
+__unsafe static __always_inline void
+safec_event_kill_fasync(struct perf_event *event)
+{
+	kill_fasync(perf_event_fasync(event), SIGIO, event->pending_kill);
+}
+
+__unsafe static __always_inline void
+safec_sample_save_callchain(struct perf_sample_data *data,
+			    struct perf_event *event, struct pt_regs *regs)
+{
+	perf_sample_save_callchain(data, event, regs);
+}
+
+__unsafe static __always_inline u16
+safec_sample_data_size(struct perf_sample_data *data, struct perf_event *event)
+{
+	return perf_sample_data_size(data, event);
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_ctx_task(const struct perf_event_context *ctx)
+{
+	return ctx->task;
+}
+
+__unsafe static __always_inline struct task_struct *__safec_nullable
+safec_ctx_task_read(const struct perf_event_context *ctx)
+{
+	return READ_ONCE(ctx->task);
+}
+
+__unsafe static __always_inline void
+safec_ctx_set_task(struct perf_event_context *ctx,
+		   struct task_struct *__safec_nullable task)
+{
+	WRITE_ONCE(ctx->task, task);
+}
+
+__unsafe static __always_inline struct perf_event_context *__safec_nullable
+safec_ctx_parent(const struct perf_event_context *ctx)
+{
+	return ctx->parent_ctx;
+}
+
+__unsafe static __always_inline struct perf_event_context *__safec_nullable
+safec_ctx_rcu_parent(const struct perf_event_context *ctx)
+{
+	return rcu_dereference(ctx->parent_ctx);
+}
+
+__unsafe static __always_inline void
+safec_ctx_set_parent(struct perf_event_context *ctx,
+		     struct perf_event_context *__safec_nullable parent)
+{
+	ctx->parent_ctx = parent;
+}
+
+__unsafe static __always_inline struct perf_event_context *__safec_nullable
+safec_epc_ctx(const struct perf_event_pmu_context *epc)
+{
+	return epc->ctx;
+}
+
+__unsafe static __always_inline struct pmu *
+safec_epc_pmu(const struct perf_event_pmu_context *epc)
+{
+	return epc->pmu;
+}
+
+__unsafe static __always_inline void
+safec_perf_output_wakeup(struct perf_output_handle *handle, int wakeup_events)
+{
+	struct perf_buffer *rb = handle->rb;
+	int events = local_inc_return(&rb->events);
+
+	if (events >= wakeup_events) {
+		local_sub(wakeup_events, &rb->events);
+		local_inc(&rb->wakeup);
+	}
+}
+
+static __always_inline void
+safec_pmu_list_add_event(struct perf_event *event, struct pmu *pmu)
+{
+	list_add(&event->pmu_list, &pmu->events);
+}
+
+__unsafe static __always_inline struct file *
+safec_perf_event_getfile(struct perf_event *event,
+			 const struct file_operations *fops, int f_flags)
+{
+	return anon_inode_getfile("[perf_event]", fops,
+				  __unsafe_forge_single(void *,
+							(unsigned long)event),
+				  f_flags);
+}
+
+__unsafe static __always_inline struct pmu *_Static __safec_nullable
+safec_pmu_static(struct pmu *__safec_nullable pmu)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct pmu *_Static, (unsigned long)pmu);
+#else
+	return pmu;
+#endif
+}
+
+__unsafe static __always_inline void
+safec_pmu_disable_op(struct pmu *pmu)
+{
+	if (pmu->pmu_disable)
+		pmu->pmu_disable(pmu);
+}
+
+__unsafe static __always_inline void
+safec_pmu_enable_op(struct pmu *pmu)
+{
+	if (pmu->pmu_enable)
+		pmu->pmu_enable(pmu);
+}
+
+__unsafe static __always_inline void
+safec_pmu_start_op(struct pmu *pmu, struct perf_event *event, int flags)
+{
+	pmu->start(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_pmu_stop_op(struct pmu *pmu, struct perf_event *event, int flags)
+{
+	pmu->stop(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_pmu_read_op(struct pmu *pmu, struct perf_event *event)
+{
+	pmu->read(event);
+}
+
+__unsafe static __always_inline int
+safec_pmu_check_period_op(struct pmu *pmu, struct perf_event *event, u64 val)
+{
+	return pmu->check_period ? pmu->check_period(event, val) : 0;
+}
+
+__unsafe static __always_inline int
+safec_pmu_event_idx_op(struct pmu *pmu, struct perf_event *event)
+{
+	return pmu->event_idx ? pmu->event_idx(event) : 0;
+}
+
+__unsafe static __always_inline u64
+safec_pmu_snapshot_aux_op(struct pmu *pmu, struct perf_event *event,
+			  struct perf_output_handle *handle, unsigned long size)
+{
+	return pmu->snapshot_aux ? pmu->snapshot_aux(event, handle, size) : 0;
+}
+
+__unsafe static __always_inline int
+safec_pmu_event_init_op(struct pmu *pmu, struct perf_event *event)
+{
+	return pmu->event_init(event);
+}
+
+__unsafe static __always_inline void
+safec_event_destroy_op(struct perf_event *event)
+{
+	if (event->destroy) {
+		event->destroy(event);
+		event->destroy = NULL;
+	}
+}
+
+__unsafe static __always_inline bool safec_pmu_has_unmapped(const struct pmu *pmu)
+{
+	return pmu->event_unmapped != NULL;
+}
+
+__unsafe static __always_inline struct module *__safec_nullable
+safec_pmu_module(const struct pmu *pmu)
+{
+	return pmu->module;
+}
+
+__unsafe static __always_inline struct device *__safec_nullable
+safec_pmu_dev(const struct pmu *pmu)
+{
+	return pmu->dev;
+}
+
+__unsafe static __always_inline void
+safec_pmu_set_null_dev(struct pmu *pmu)
+{
+	pmu->dev = PMU_NULL_DEV;
+}
+
+__unsafe static __always_inline void
+safec_event_store_ctx_rel(struct perf_event *event,
+			  struct perf_event_context *ctx)
+{
+	smp_store_release(&event->ctx, ctx);
+}
+
+__unsafe static __always_inline void
+safec_event_pmu_read_op(struct perf_event *event)
+{
+	event->pmu->read(event);
+}
+
+__unsafe static __always_inline void
+safec_event_pmu_start_op(struct perf_event *event, int flags)
+{
+	event->pmu->start(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_event_pmu_stop_op(struct perf_event *event, int flags)
+{
+	event->pmu->stop(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_event_pmu_del_op(struct perf_event *event, int flags)
+{
+	event->pmu->del(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_event_pmu_filters_sync_op(struct perf_event *event)
+{
+	if (event->pmu->addr_filters_sync)
+		event->pmu->addr_filters_sync(event);
+}
+
+__unsafe static __always_inline struct pid_namespace *__safec_nullable
+safec_event_ns(const struct perf_event *event)
+{
+	return event->ns;
+}
+
+__unsafe static __always_inline bool
+safec_event_pmu_aux_match_op(struct perf_event *event,
+			     struct perf_event *aux_event)
+{
+	return event->pmu->aux_output_match &&
+	       event->pmu->aux_output_match(aux_event);
+}
+
+__unsafe static __always_inline bool
+safec_event_target_is_current(const struct perf_event *event)
+{
+	return event->hw.target == current;
+}
+
+__unsafe static __always_inline bool
+safec_is_software_event(struct perf_event *event)
+{
+	return is_software_event(event);
+}
+
+__unsafe static __always_inline bool
+safec_event_has_fasync(struct perf_event *event)
+{
+	return *perf_event_fasync(event) != NULL;
+}
+
+__unsafe static __always_inline bool
+safec_epc_is_active(struct perf_event_pmu_context *epc)
+{
+	return perf_pmu_ctx_is_active(epc);
+}
+
+__unsafe static __always_inline bool
+safec_pmu_has_sched_task(const struct pmu *pmu)
+{
+	return pmu->sched_task != NULL;
+}
+
+__unsafe static __always_inline struct pmu *
+safec_cpc_pmu(const struct perf_cpu_pmu_context *cpc)
+{
+	return cpc->epc.pmu;
+}
+
+__unsafe static __always_inline struct perf_event_pmu_context *__safec_nullable
+safec_cpc_task_epc(const struct perf_cpu_pmu_context *cpc)
+{
+	return cpc->task_epc;
+}
+
+__unsafe static __always_inline void
+safec_cpc_set_task_epc(struct perf_cpu_pmu_context *cpc,
+		       struct perf_event_pmu_context *__safec_nullable epc)
+{
+	cpc->task_epc = epc;
+}
+
+__unsafe static __always_inline bool
+safec_pmu_filter_match(struct pmu *pmu, int cpu)
+{
+	return pmu->filter && pmu->filter(pmu, cpu);
+}
+
+__unsafe static __always_inline void
+safec_pmu_txn_start(struct pmu *pmu, unsigned int txn)
+{
+	if (pmu->start_txn)
+		pmu->start_txn(pmu, txn);
+}
+
+__unsafe static __always_inline int
+safec_pmu_txn_commit(struct pmu *pmu)
+{
+	return pmu->commit_txn ? pmu->commit_txn(pmu) : 0;
+}
+
+__unsafe static __always_inline void
+safec_pmu_txn_cancel(struct pmu *pmu)
+{
+	if (pmu->cancel_txn)
+		pmu->cancel_txn(pmu);
+}
+
+__unsafe static __always_inline void
+safec_cpc_epc_sched_task(struct perf_cpu_pmu_context *cpc,
+			 struct task_struct *task, bool sched_in)
+{
+	cpc->epc.pmu->sched_task(&cpc->epc, task, sched_in);
+}
+
+__unsafe static __always_inline void
+safec_cpc_sched_task_cb(struct perf_cpu_pmu_context *cpc,
+			struct perf_event_pmu_context *epc,
+			struct task_struct *task, bool sched_in)
+{
+	if (cpc->task_epc == epc && cpc->sched_cb_usage &&
+	    epc->pmu->sched_task)
+		epc->pmu->sched_task(epc, task, sched_in);
+}
+
+__unsafe static __always_inline struct perf_cpu_pmu_context *
+safec_hrtimer_to_cpc(struct hrtimer *hr)
+{
+	return container_of(hr, struct perf_cpu_pmu_context, hrtimer);
+}
+
+__unsafe static __always_inline struct perf_event_context *
+safec_rcu_to_ctx(struct rcu_head *head)
+{
+	return container_of(head, struct perf_event_context, rcu_head);
+}
+
+__unsafe static __always_inline int safec_pkg_id(int cpu)
+{
+	return topology_physical_package_id(cpu);
+}
+
+__unsafe static __always_inline int
+safec_event_pmu_add_op(struct perf_event *event, int flags)
+{
+	return event->pmu->add(event, flags);
+}
+
+__unsafe static __always_inline void
+safec_event_set_aux(struct perf_event *event,
+		    struct perf_event *__safec_nullable aux)
+{
+	event->aux_event = aux;
+}
+
+__unsafe static __always_inline bool
+safec_pmu_has_snapshot_aux(const struct pmu *pmu)
+{
+	return pmu->snapshot_aux != NULL;
+}
+
+__unsafe static __always_inline bool
+safec_current_ctxp_eq(const struct perf_event_context *ctx)
+{
+	return current->perf_event_ctxp == ctx;
+}
+
+static __always_inline struct perf_event_context *__safec_nullable
+safec_task_ctxp(const struct task_struct *task)
+{
+	__unsafe {
+		return task->perf_event_ctxp;
+	}
+}
+
+__unsafe static __always_inline struct kmem_cache *__safec_nullable
+safec_pmu_task_ctx_cache(const struct pmu *pmu)
+{
+	return pmu->task_ctx_cache;
+}
+
+__unsafe static __always_inline void
+safec_event_set_owner_null_rel(struct perf_event *event)
+{
+	smp_store_release(&event->owner, 0);
+}
+
+__unsafe static __always_inline void
+safec_event_link_to_leader(struct perf_event *event)
+{
+	struct perf_event *group_leader = event->group_leader;
+
+	group_leader->group_caps &= event->event_caps;
+	list_add_tail(&event->sibling_list, &group_leader->sibling_list);
+	group_leader->nr_siblings++;
+	group_leader->group_generation++;
+}
+
+__unsafe static __always_inline void
+safec_event_unlink_from_leader(struct perf_event *event)
+{
+	struct perf_event *leader = event->group_leader;
+
+	list_del_init(&event->sibling_list);
+	leader->nr_siblings--;
+	leader->group_generation++;
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct perf_event *
+safec_perf_forge_event(void *info)
+{
+	return __unsafe_forge_single(struct perf_event *, info);
+}
+
+struct stop_event_data;
+__unsafe static __always_inline struct stop_event_data *
+safec_perf_forge_stop_data(void *info)
+{
+	return __unsafe_forge_single(struct stop_event_data *, info);
+}
+
+struct perf_read_data;
+__unsafe static __always_inline struct perf_read_data *
+safec_perf_forge_read_data(void *info)
+{
+	return __unsafe_forge_single(struct perf_read_data *, info);
+}
+
+struct merge_sched_data;
+__unsafe static __always_inline struct merge_sched_data *
+safec_perf_forge_msd(void *data)
+{
+	return __unsafe_forge_single(struct merge_sched_data *, data);
+}
+#endif
+
+__unsafe static __always_inline bool safec_pmu_is_null_dev(const struct pmu *pmu)
+{
+	return (unsigned long)pmu->dev == (unsigned long)PMU_NULL_DEV;
+}
+
+__unsafe static __always_inline struct perf_event_context *__safec_nullable
+safec_task_rcu_ctxp(const struct task_struct *task)
+{
+	return rcu_dereference(task->perf_event_ctxp);
+}
+
+__unsafe static __always_inline bool
+safec_task_has_ctxp(const struct task_struct *task)
+{
+	return READ_ONCE(task->perf_event_ctxp) != NULL;
+}
+
+__unsafe static __always_inline void
+safec_task_init_ctxp(struct task_struct *task,
+		     struct perf_event_context *__safec_nullable ctx)
+{
+	RCU_INIT_POINTER(task->perf_event_ctxp, ctx);
+}
+
+__unsafe static __always_inline void
+safec_task_assign_ctxp(struct task_struct *task,
+		       struct perf_event_context *__safec_nullable ctx)
+{
+	rcu_assign_pointer(task->perf_event_ctxp, ctx);
+}
+
+__unsafe static __always_inline bool
+safec_file_has_fops(const struct file *file, const struct file_operations *fops)
+{
+	return file->f_op == fops;
+}
+
+__unsafe static __always_inline struct inode *
+safec_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline int
+safec_perf_fasync_inode(struct file *filp, struct perf_event *event, int fd, int on)
+{
+	struct inode *inode = safec_file_inode(filp);
+	int retval;
+
+	inode_lock(inode);
+	retval = fasync_helper(fd, filp, on, &event->fasync);
+	inode_unlock(inode);
+	return retval < 0 ? retval : 0;
+}
+
+__unsafe static __always_inline void
+safec_regs_set(struct perf_regs *pr, struct pt_regs *__safec_nullable regs)
+{
+	pr->regs = regs;
+}
+
+__unsafe static __always_inline void
+safec_epc_set_ctx(struct perf_event_pmu_context *epc,
+		  struct perf_event_context *__safec_nullable ctx)
+{
+	epc->ctx = ctx;
+}
+
+__unsafe static __always_inline void
+safec_epc_set_pmu(struct perf_event_pmu_context *epc, struct pmu *__safec_nullable pmu)
+{
+	epc->pmu = pmu;
+}
+
+__unsafe static __always_inline void
+safec_pmu_set_name(struct pmu *pmu, const char *name)
+{
+	pmu->name = name;
+}
+
+static __always_inline struct file *__safec_nullable
+safec_vma_file(const struct vm_area_struct *vma)
+{
+	__unsafe {
+		return vma->vm_file;
+	}
+}
+
+__unsafe static __always_inline bool safec_perf_is_fd_event(const struct fd *f,
+							    const struct file_operations *fops)
+{
+	return !fd_empty(*f) && fd_file(*f)->f_op == fops;
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_perf_fd_event(const struct fd *f)
+{
+	return (struct perf_event *)fd_file(*f)->private_data;
+}
+
+static __always_inline void
+safec_task_set_ctxp(struct task_struct *task,
+		    struct perf_event_context *__safec_nullable ctx)
+{
+	__unsafe {
+		task->perf_event_ctxp = ctx;
+	}
+}
+
+__unsafe static __always_inline void
+safec_perf_mmap_account_mm(struct vm_area_struct *vma, long user_extra, long extra)
+{
+	struct user_struct *user = current_user();
+
+	atomic_long_add(user_extra, &user->perf_mlock);
+	atomic64_add(extra, &vma->vm_mm->pinned_vm);
+}
+
+static __always_inline void
+safec_perf_mmap_unaccount_mm(struct vm_area_struct *vma, struct perf_buffer *rb)
+{
+	__unsafe {
+		struct user_struct *user = rb->mmap_user;
+
+		atomic_long_sub((perf_data_size(rb) >> PAGE_SHIFT) + 1 - rb->mmap_locked,
+				&user->perf_mlock);
+		atomic64_sub(rb->mmap_locked, &vma->vm_mm->pinned_vm);
+	}
+}
+
+__unsafe static __always_inline unsigned long
+safec_output_copy_user_uaddr(struct perf_output_handle *handle,
+			     unsigned long sp, unsigned long size)
+{
+	return __output_copy_user(handle, __unsafe_forge_single(const void *, sp), size);
+}
+
+__unsafe static __always_inline int
+safec_perf_copy_from_user_u64(u64 *val, unsigned long arg)
+{
+	return copy_from_user(val, __unsafe_forge_single(u64 __user *, arg),
+			      sizeof(*val));
+}
+
+__unsafe static __always_inline int
+safec_perf_copy_to_user_u64(unsigned long arg, const u64 *val)
+{
+	return copy_to_user(__unsafe_forge_single(void __user *, arg), val,
+			    sizeof(*val));
+}
+
+static int perf_event_set_filter(struct perf_event *event, void __user *arg);
+
+__unsafe static __always_inline int
+safec_perf_ioctl_set_filter(struct perf_event *event, unsigned long arg)
+{
+	return perf_event_set_filter(event, __unsafe_forge_single(void __user *, arg));
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_perf_event_cache_alloc_node(struct kmem_cache *cache, int node)
+{
+	return __unsafe_forge_single(
+		struct perf_event *,
+		(unsigned long)kmem_cache_alloc_node(cache, GFP_KERNEL | __GFP_ZERO, node));
+}
+
+__unsafe static __always_inline void safec_substring_zero_end(substring_t *s)
+{
+	*s->to = 0;
+}
+
+__unsafe static __always_inline int safec_substring_kstrtoul(const substring_t *s,
+							     unsigned long *val)
+{
+	return kstrtoul(__unsafe_forge_null_terminated(const char *, s->from), 0, val);
+}
+
+__unsafe static __always_inline char *_Owned __safec_nullable
+safec_match_strdup_owned(const substring_t *s)
+{
+	return match_strdup(s);
+}
+
+static __always_inline void
+safec_perf_poll_wait(struct file *file, struct perf_event *event,
+		     poll_table *wait)
+{
+	poll_wait(file, &event->waitq, wait);
+}
+
+__unsafe static __always_inline struct perf_event_context *_Static __safec_nullable
+safec_curr_task_ctx(void)
+{
+	return rcu_dereference(current->perf_event_ctxp);
+}
+
+__unsafe static __always_inline bool
+safec_is_current(const struct task_struct *__safec_nullable p)
+{
+	return p == current;
+}
+
+__unsafe static __always_inline bool safec_current_has_mm(void)
+{
+	return current->mm != NULL;
+}
+
+__unsafe static __always_inline bool safec_current_is_user(void)
+{
+	return is_user_task(current);
+}
+
+__unsafe static __always_inline bool safec_current_is_idle(void)
+{
+	return is_idle_task(current);
+}
+
+__unsafe static __always_inline enum perf_sample_regs_abi safec_current_reg_abi(void)
+{
+	return perf_reg_abi(current);
+}
+
+static u32 perf_event_pid(struct perf_event *event, const struct task_struct *p);
+static u32 perf_event_tid(struct perf_event *event, const struct task_struct *p);
+
+__unsafe static __always_inline u32
+safec_current_event_pid(struct perf_event *event)
+{
+	return perf_event_pid(event, current);
+}
+
+__unsafe static __always_inline u32
+safec_current_event_tid(struct perf_event *event)
+{
+	return perf_event_tid(event, current);
+}
+
+__unsafe static __always_inline void
+safec_event_init_ns_from_current(struct perf_event *event)
+{
+	event->ns = get_pid_ns(task_active_pid_ns(current));
+}
+
+#ifdef CONFIG_CGROUP_PERF
+__unsafe static __always_inline struct perf_cgroup *_Static __safec_nullable
+safec_current_cgroup(struct perf_event_context *ctx)
+{
+	return perf_cgroup_from_task(current, ctx);
+}
+#endif
+
+__unsafe static __always_inline void safec_current_perf_mutex_lock(void)
+{
+	mutex_lock(&current->perf_event_mutex);
+}
+
+__unsafe static __always_inline void safec_current_perf_mutex_unlock(void)
+{
+	mutex_unlock(&current->perf_event_mutex);
+}
+
+__unsafe static __always_inline void
+safec_current_add_owner_entry(struct perf_event *event)
+{
+	list_add_tail(&event->owner_entry, &current->perf_event_list);
+}
+
+__unsafe static __always_inline int safec_current_get_recursion_context(void)
+{
+	return get_recursion_context(current->perf_recursion);
+}
+
+__unsafe static __always_inline void safec_current_put_recursion_context(int rctx)
+{
+	put_recursion_context(current->perf_recursion, rctx);
+}
+
+__unsafe static __always_inline u32
+safec_task_pid_nr(const struct task_struct *p, enum pid_type type,
+		  struct pid_namespace *__safec_nullable ns)
+{
+	u32 nr = __task_pid_nr_ns((struct task_struct *)p, type, ns);
+
+	if (!nr && !pid_alive((struct task_struct *)p))
+		nr = -1;
+	return nr;
+}
+
+__unsafe static __always_inline int
+safec_event_pmu_check_period(struct perf_event *event, u64 value)
+{
+	return event->pmu->check_period ?
+		event->pmu->check_period(event, value) : 0;
+}
+
+__unsafe static __always_inline void
+safec_event_rcu_assign_rb(struct perf_event *event,
+			  struct perf_buffer *__safec_nullable rb)
+{
+	rcu_assign_pointer(event->rb, rb);
+}
+
+__unsafe static __always_inline unsigned long
+safec_current_perf_mlock(void)
+{
+	return atomic_long_read(&current_user()->perf_mlock);
+}
+
+__unsafe static __always_inline void
+safec_perf_send_sig(struct perf_event *event)
+{
+#ifdef __SAFE_C__
+	send_sig_perf(__unsafe_forge_single(void __user *,
+					    (unsigned long)event->pending_addr),
+		      event->orig_type, event->attr.sig_data);
+#else
+	send_sig_perf((void __user *)event->pending_addr,
+		      event->orig_type, event->attr.sig_data);
+#endif
+}
+
+__unsafe static __always_inline struct perf_event *
+safec_irq_work_to_event(struct irq_work *entry, bool disable)
+{
+	return disable ?
+		container_of(entry, struct perf_event, pending_disable_irq) :
+		container_of(entry, struct perf_event, pending_irq);
+}
+
+__unsafe static __always_inline struct perf_event *
+safec_task_work_to_event(struct callback_head *head)
+{
+	return container_of(head, struct perf_event, pending_task);
+}
+
+__unsafe static __always_inline void
+safec_perf_event_put_user_rb_cap(struct perf_buffer *rb, unsigned long size)
+{
+	struct perf_event_mmap_page *userpg = rb->user_page;
+
+	userpg->cap_bit0_is_deprecated = 1;
+	userpg->size = offsetof(struct perf_event_mmap_page, __reserved);
+	userpg->data_offset = PAGE_SIZE;
+	userpg->data_size = size;
+}
+
+static __always_inline void
+safec_rb_read_aux_info(const struct perf_buffer *rb, u64 *off, u64 *sz)
+{
+	__unsafe {
+		*off = READ_ONCE(rb->user_page->aux_offset);
+		*sz = READ_ONCE(rb->user_page->aux_size);
+	}
+}
+
+static __always_inline s64
+safec_vma_pinned_vm(const struct vm_area_struct *vma)
+{
+	__unsafe {
+		return atomic64_read(&vma->vm_mm->pinned_vm);
+	}
+}
+
+static __always_inline unsigned long
+safec_rb_unaccount_aux_user(const struct perf_buffer *rb)
+{
+	__unsafe {
+		struct user_struct *mmap_user = rb->mmap_user;
+
+		atomic_long_sub(rb->aux_nr_pages - rb->aux_mmap_locked,
+				&mmap_user->perf_mlock);
+		return rb->aux_mmap_locked;
+	}
+}
+
+static __always_inline void
+safec_vma_unpin_vm(const struct vm_area_struct *vma, unsigned long pages)
+{
+	__unsafe {
+		atomic64_sub(pages, &vma->vm_mm->pinned_vm);
+	}
+}
+
+__unsafe static __always_inline void safec_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static __always_inline void safec_preempt_enable_notrace(void)
+{
+	preempt_enable_notrace();
+}
+
+__unsafe static __always_inline void
+safec_kfree_u64(u64 *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline void
+safec_kfree_cstr(char *_Owned __safec_nullable p)
+{
+	kfree(p);
+}
+
+__unsafe static __always_inline struct bpf_prog *__safec_nullable
+safec_event_prog(const struct perf_event *event)
+{
+	return event->prog;
+}
+
+__unsafe static __always_inline struct pt_regs *
+safec_forge_pt_regs(void *data)
+{
+	return __unsafe_forge_single(struct pt_regs *, data);
+}
+
+__unsafe static __always_inline char *_Owned __safec_nullable
+safec_kstrdup_unchecked(char *src)
+{
+	return kstrdup(__unsafe_forge_null_terminated(const char *, src),
+		       GFP_KERNEL);
+}
+
+__unsafe static __always_inline char *__bidi_indexable
+safec_cstr_to_bidi(char *s)
+{
+	return __unsafe_forge_bidi_indexable(
+		char *, s, strlen(__unsafe_forge_null_terminated(const char *, s)) + 1);
+}
+
+__unsafe static __always_inline int
+safec_match_token(char *s,
+#ifdef __SAFE_C__
+		  const struct match_token *__indexable table,
+		  substring_t *__indexable args
+#else
+		  const match_table_t table, substring_t args[]
+#endif
+		 )
+{
+	return match_token(__unsafe_forge_null_terminated(char *, s), table,
+			   args);
+}
+
+__unsafe static __always_inline int
+safec_kern_path(char *name, unsigned int flags, struct path *path)
+{
+	return kern_path(__unsafe_forge_null_terminated(const char *, name),
+			 flags, path);
+}
+
+__unsafe static __always_inline char *
+safec_strndup_user(const void __user *arg, long n)
+{
+	return strndup_user(
+		__unsafe_forge_null_terminated(const char __user *, arg), n);
+}
+
+__unsafe static __always_inline int
+safec_event_pmu_addr_filters_validate(const struct perf_event *event,
+				      struct list_head *filters)
+{
+	return event->pmu->addr_filters_validate ?
+		event->pmu->addr_filters_validate(filters) : -EOPNOTSUPP;
+}
+
+__unsafe static __always_inline struct perf_event *
+safec_hrtimer_to_event(struct hrtimer *hrtimer)
+{
+	return container_of(hrtimer, struct perf_event, hw.hrtimer);
+}
+
+__unsafe static __always_inline struct device *
+safec_kobj_to_dev(struct kobject *kobj)
+{
+	return kobj_to_dev(kobj);
+}
+
+__unsafe static __always_inline int
+safec_get_uattr_size(const struct perf_event_attr __user *uattr, u32 *size)
+{
+	return get_user(*size, &uattr->size);
+}
+
+__unsafe static __always_inline void
+safec_put_uattr_size(struct perf_event_attr __user *uattr, u32 size)
+{
+	put_user(size, &uattr->size);
+}
+
+__unsafe static __always_inline bool
+safec_task_ns_capable(struct task_struct *task, int cap)
+{
+	bool ok;
+
+	rcu_read_lock();
+	ok = ns_capable(__task_cred(task)->user_ns, cap);
+	rcu_read_unlock();
+	return ok;
+}
+
+__unsafe static __always_inline unsigned int
+safec_hash_regs_ip(struct pt_regs *regs)
+{
+	return hash32_ptr(__unsafe_forge_single(const void *,
+						instruction_pointer(regs))) ?: 1;
+}
+
+__unsafe static __always_inline void
+safec_perf_sample_data_init(struct perf_sample_data *data, u64 addr, u64 period)
+{
+	perf_sample_data_init(data, addr, period);
+}
+
+__unsafe static __always_inline void
+safec_event_set_destroy(struct perf_event *event, void (*fn)(struct perf_event *))
+{
+	event->destroy = fn;
+}
+
+__unsafe static __always_inline bool
+safec_filter_is_reg_file(const struct perf_addr_filter *filter)
+{
+	return filter->path.dentry &&
+	       S_ISREG(d_inode(filter->path.dentry)->i_mode);
+}
+
+static __always_inline bool
+safec_event_has_file_filters(const struct perf_event *event)
+{
+	return event->addr_filters.nr_file_filters != 0;
+}
+
+__unsafe static __always_inline struct perf_addr_filter *__safec_nullable
+safec_filter_list_pop(struct list_head *filters)
+{
+	struct perf_addr_filter *filter;
+
+	filter = list_first_entry_or_null(filters, struct perf_addr_filter,
+					   entry);
+	if (filter)
+		list_del(&filter->entry);
+	return filter;
+}
+
+__unsafe static __always_inline struct mm_struct *_Owned __safec_nullable
+safec_get_task_mm(struct task_struct *task)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct mm_struct *_Owned,
+				     (unsigned long)get_task_mm(task));
+#else
+	return get_task_mm(task);
+#endif
+}
+
+__unsafe static __always_inline void
+safec_mmput(struct mm_struct *_Owned mm)
+{
+	mmput(mm);
+}
+
+__unsafe static __always_inline struct perf_buffer *_Owned
+safec_rb_get_owned(struct perf_event *event)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct perf_buffer *_Owned,
+				     (unsigned long)ring_buffer_get(event));
+#else
+	return ring_buffer_get(event);
+#endif
+}
+
+__unsafe static __always_inline void
+safec_rb_put_owned(struct perf_buffer *_Owned rb)
+{
+	ring_buffer_put(rb);
+}
+
+__unsafe static __always_inline bool
+safec_event_has_extended_regs(const struct perf_event *event)
+{
+	return event_has_extended_regs((struct perf_event *)event);
+}
+
+__unsafe static __always_inline bool
+safec_event_has_any_exclude_flag(const struct perf_event *event)
+{
+	return event_has_any_exclude_flag((struct perf_event *)event);
+}
+
+__unsafe static __always_inline int
+safec_in_software_context(const struct perf_event *event)
+{
+	return in_software_context((struct perf_event *)event);
+}
+
+__unsafe static __always_inline void
+safec_kfree_filter(struct perf_addr_filter *filter)
+{
+	kfree(filter);
+}
+
+__unsafe static __always_inline void
+safec_kfree_cpc(struct perf_cpu_pmu_context *cpc)
+{
+	kfree(cpc);
+}
+
+__unsafe static __always_inline bool
+safec_is_write_backward(const struct perf_event *event)
+{
+	return is_write_backward((struct perf_event *)event);
+}
+
+static __always_inline int
+safec_down_read_exec_update(struct task_struct *task)
+{
+	__unsafe {
+		return down_read_interruptible(&task->signal->exec_update_lock);
+	}
+}
+
+static __always_inline void
+safec_up_read_exec_update(struct task_struct *task)
+{
+	__unsafe {
+		up_read(&task->signal->exec_update_lock);
+	}
+}
+
+static __always_inline void
+safec_ctx_set_rotate_disable(struct perf_event_context *ctx, int val)
+{
+	ctx->rotate_disable = val;
+}
+
+__unsafe static __always_inline int
+safec_alloc_copy_addr_filters(struct perf_event *event,
+			      const struct perf_event *__safec_nullable parent,
+			      unsigned int nr_filters)
+{
+	event->addr_filter_ranges = kzalloc_objs(struct perf_addr_filter_range,
+						 nr_filters);
+	if (!event->addr_filter_ranges)
+		return -ENOMEM;
+
+	if (parent) {
+		struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
+		size_t bytes = nr_filters * sizeof(struct perf_addr_filter_range);
+
+		raw_spin_lock_irq(&ifh->lock);
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+						     event->addr_filter_ranges,
+						     bytes),
+		       __unsafe_forge_bidi_indexable(const void *,
+						     parent->addr_filter_ranges,
+						     bytes),
+		       bytes);
+		raw_spin_unlock_irq(&ifh->lock);
+	}
+	return 0;
+}
+
+__unsafe static __always_inline void
+safec_output_copy_raw(struct perf_output_handle *handle,
+		      struct perf_sample_data *data)
+{
+	struct perf_raw_record *raw = data->raw;
+
+	if (raw) {
+		struct perf_raw_frag *frag = &raw->frag;
+
+		perf_output_put(handle, raw->size);
+		do {
+			if (frag->copy)
+				__output_custom(handle, frag->copy,
+						frag->data, frag->size);
+			else
+				__output_copy(handle, frag->data, frag->size);
+			if (perf_raw_frag_last(frag))
+				break;
+			frag = frag->next;
+		} while (1);
+		if (frag->pad)
+			__output_skip(handle, NULL, frag->pad);
+	} else {
+		struct {
+			u32	size;
+			u32	data;
+		} raw_empty = {
+			.size = sizeof(u32),
+			.data = 0,
+		};
+		perf_output_put(handle, raw_empty);
+	}
+}
+
+__unsafe static __always_inline bool
+safec_event_has_simd_regs(const struct perf_event *event)
+{
+	return event_has_simd_regs((struct perf_event *)event);
+}
+
+__unsafe static __always_inline bool
+safec_filter_has_dentry(const struct perf_addr_filter *f)
+{
+	return f->path.dentry != NULL;
+}
+
+__unsafe static __always_inline bool
+safec_filter_dentry_inode_eq(const struct perf_addr_filter *f,
+			     struct file *file)
+{
+	return d_inode(f->path.dentry) == file_user_inode(file);
+}
+
+__unsafe static __always_inline bool
+safec_is_exclusive_pmu(const struct pmu *pmu)
+{
+	return is_exclusive_pmu((struct pmu *)pmu);
+}
+
+__unsafe static __always_inline void
+safec_output_copy_callchain(struct perf_output_handle *handle,
+			    const struct perf_sample_data *data)
+{
+	int size = 1;
+
+	size += data->callchain->nr;
+	size *= sizeof(u64);
+	__output_copy(handle, data->callchain, size);
+}
+
+__unsafe static __always_inline bool
+safec_perf_regs_has_regs(const struct perf_regs *r)
+{
+	return r->regs != NULL;
+}
+
+__unsafe static __always_inline u64
+safec_user_virt_to_phys(u64 virt)
+{
+	u64 phys_addr = 0;
+#ifdef __SAFE_C__
+	struct page *__single p;
+#else
+	struct page *p;
+#endif
+
+	pagefault_disable();
+	if (get_user_page_fast_only(virt, 0, &p) && p) {
+		phys_addr = page_to_phys(p) + virt % PAGE_SIZE;
+		put_page(p);
+	}
+	pagefault_enable();
+	return phys_addr;
+}
+
+__unsafe static __always_inline u64
+safec_ustack_task_size(struct pt_regs *regs)
+{
+	unsigned long addr = perf_user_stack_pointer(regs);
+
+	if (!addr || addr >= TASK_SIZE)
+		return 0;
+
+	return TASK_SIZE - addr;
+}
+
+__unsafe static __always_inline u64
+safec_kernel_virt_to_phys(u64 virt)
+{
+	if (virt < TASK_SIZE)
+		return 0;
+
+#ifdef __SAFE_C__
+	{
+		const void *__single vptr = __unsafe_forge_single(const void *, virt);
+
+		if (virt_addr_valid(vptr) &&
+		    !(virt >= VMALLOC_START && virt < VMALLOC_END))
+			return (u64)virt_to_phys(vptr);
+	}
+#else
+	if (virt_addr_valid((void *)(uintptr_t)virt) &&
+	    !(virt >= VMALLOC_START && virt < VMALLOC_END))
+		return (u64)virt_to_phys((void *)(uintptr_t)virt);
+#endif
+	return 0;
+}
+
+__unsafe static __always_inline bool
+safec_virt_is_user(u64 virt)
+{
+	return virt < TASK_SIZE;
+}
+
+__unsafe static __always_inline u64
+safec_read_u64_ptr(const void *p)
+{
+#ifdef __SAFE_C__
+	return *__unsafe_forge_single(const u64 *, p);
+#else
+	return *((const u64 *)p);
+#endif
+}
+
+__unsafe static __always_inline void
+safec_output_copy_branch_entries(struct perf_output_handle *handle,
+				 struct perf_branch_stack *br_stack,
+				 size_t size)
+{
+#ifdef __SAFE_C__
+	if (size)
+		perf_output_copy(handle,
+				 __unsafe_forge_bidi_indexable(
+					 struct perf_branch_entry *,
+					 br_stack->entries, size),
+				 size);
+#else
+	perf_output_copy(handle, br_stack->entries, size);
+#endif
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline u64 *__bidi_indexable
+safec_perf_forge_u64_arr(u64 *p, size_t bytes)
+{
+	return __unsafe_forge_bidi_indexable(u64 *, p, bytes);
+}
+#else
+#define safec_perf_forge_u64_arr(p, bytes) (p)
+#endif
+
+#define DEFINE_SAFEC_LIST_ITER(_name, _type, _member)			\
+__unsafe static __always_inline _type *__safec_nullable			\
+_name##_first(const struct list_head *head)				\
+{									\
+	return list_first_entry_or_null((struct list_head *)head, _type, _member); \
+}									\
+__unsafe static __always_inline _type *__safec_nullable			\
+_name##_next(const struct list_head *head, const _type *pos)		\
+{									\
+	return list_is_last(&pos->_member, head) ?			\
+		NULL : list_entry(pos->_member.next, _type, _member);	\
+}
+
+#define DEFINE_SAFEC_LIST_ITER_RCU(_name, _type, _member)		\
+__unsafe static __always_inline _type *__safec_nullable			\
+_name##_rcu_first(const struct list_head *head)				\
+{									\
+	struct list_head *__single __n = rcu_dereference(list_next_rcu((struct list_head *)head)); \
+	return __n == head ? NULL : list_entry(__n, _type, _member);	\
+}									\
+__unsafe static __always_inline _type *__safec_nullable			\
+_name##_rcu_next(const struct list_head *head, const _type *pos)	\
+{									\
+	struct list_head *__single __n = rcu_dereference(pos->_member.next); \
+	return __n == head ? NULL : list_entry(__n, _type, _member);	\
+}
+
+#define safec_for_each_entry(_name, _pos, _head)			\
+	for ((_pos) = _name##_first(_head); (_pos);			\
+	     (_pos) = _name##_next((_head), (_pos)))
+
+#define safec_for_each_entry_safe(_name, _pos, _tmp, _head)		\
+	for ((_pos) = _name##_first(_head);				\
+	     (_pos) && (((_tmp) = _name##_next((_head), (_pos))), 1);	\
+	     (_pos) = (_tmp))
+
+#define safec_for_each_entry_rcu(_name, _pos, _head)			\
+	for ((_pos) = _name##_rcu_first(_head); (_pos);			\
+	     (_pos) = _name##_rcu_next((_head), (_pos)))
+
+DEFINE_SAFEC_LIST_ITER(safec_evt_list, struct perf_event, event_entry)
+DEFINE_SAFEC_LIST_ITER_RCU(safec_evt_list, struct perf_event, event_entry)
+DEFINE_SAFEC_LIST_ITER(safec_sib_list, struct perf_event, sibling_list)
+DEFINE_SAFEC_LIST_ITER(safec_child_list, struct perf_event, child_list)
+DEFINE_SAFEC_LIST_ITER(safec_active_list, struct perf_event, active_list)
+DEFINE_SAFEC_LIST_ITER(safec_owner_list, struct perf_event, owner_entry)
+DEFINE_SAFEC_LIST_ITER(safec_pmu_ev_list, struct perf_event, pmu_list)
+DEFINE_SAFEC_LIST_ITER(safec_mig_list, struct perf_event, migrate_entry)
+DEFINE_SAFEC_LIST_ITER_RCU(safec_rb_ev_list, struct perf_event, rb_entry)
+DEFINE_SAFEC_LIST_ITER_RCU(safec_sb_ev_list, struct perf_event, sb_list)
+DEFINE_SAFEC_LIST_ITER(safec_epc_list, struct perf_event_pmu_context, pmu_ctx_entry)
+DEFINE_SAFEC_LIST_ITER(safec_cpc_sched_list, struct perf_cpu_pmu_context, sched_cb_entry)
+DEFINE_SAFEC_LIST_ITER(safec_pmu_list, struct pmu, entry)
+DEFINE_SAFEC_LIST_ITER_RCU(safec_pmu_list, struct pmu, entry)
+DEFINE_SAFEC_LIST_ITER(safec_filter_list, struct perf_addr_filter, entry)
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_sibling_first(struct perf_event *leader)
+{
+	if (leader->group_leader != leader)
+		return NULL;
+	return safec_sib_list_first(&leader->sibling_list);
+}
+
+static __always_inline struct perf_event *__safec_nullable
+safec_sibling_next(const struct perf_event *leader,
+		   const struct perf_event *pos)
+{
+	return safec_sib_list_next(&leader->sibling_list, pos);
+}
+
+#define safec_for_each_sibling(_pos, _leader)				\
+	for ((_pos) = safec_sibling_first(_leader); (_pos);		\
+	     (_pos) = safec_sibling_next((_leader), (_pos)))
+
+__unsafe static __always_inline bool safec_rb_empty(const struct rb_root *root)
+{
+	return RB_EMPTY_ROOT(root);
+}
+
+static __always_inline struct task_struct *__safec_nullable
+safec_tfc_task(const struct remote_function_call *tfc)
+{
+	__unsafe {
+		return tfc->p;
+	}
+}
+
+static __always_inline int
+safec_tfc_run(const struct remote_function_call *tfc)
+{
+	__unsafe {
+		return tfc->func(tfc->info);
+	}
+}
 
 static void remote_function(void *data)
 {
@@ -141,7 +1891,7 @@ static void remote_function(void *data)
 #else
 	struct remote_function_call *tfc = data;
 #endif
-	struct task_struct *p = tfc->p;
+	struct task_struct *p = safec_tfc_task(tfc);
 
 	if (p) {
 		/* -EAGAIN */
@@ -154,11 +1904,11 @@ static void remote_function(void *data)
 		 */
 
 		tfc->ret = -ESRCH; /* No such (running) process */
-		if (p != current)
+		if (!safec_is_current(p))
 			return;
 	}
 
-	tfc->ret = tfc->func(tfc->info);
+	tfc->ret = safec_tfc_run(tfc);
 }
 
 /**
@@ -295,32 +2045,59 @@ static void perf_ctx_unlock(struct perf_cpu_context *cpuctx,
 	__perf_ctx_unlock(&cpuctx->ctx);
 }
 
-typedef struct {
-	struct perf_cpu_context *cpuctx;
-	struct perf_event_context *ctx;
-} class_perf_ctx_lock_t;
-
-static inline void class_perf_ctx_lock_destructor(class_perf_ctx_lock_t *_T)
-{ perf_ctx_unlock(_T->cpuctx, _T->ctx); }
-
-static inline class_perf_ctx_lock_t
-class_perf_ctx_lock_constructor(struct perf_cpu_context *cpuctx,
-				struct perf_event_context *ctx)
-{ perf_ctx_lock(cpuctx, ctx); return (class_perf_ctx_lock_t){ cpuctx, ctx }; }
-
 #define TASK_TOMBSTONE ((void *)-1L)
 
 static bool is_kernel_event(struct perf_event *event)
 {
-	return __safec_perf_is_tombstone(READ_ONCE(event->owner));
+	return __safec_perf_is_task_tombstone(safec_event_owner_read(event));
 }
 
 static DEFINE_PER_CPU(struct perf_cpu_context, perf_cpu_context);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct perf_cpu_context *_Static
+perf_this_cpuctx(void)
+{
+	return this_cpu_ptr(&perf_cpu_context);
+}
+
+__unsafe static __always_inline struct perf_cpu_context *_Static
+perf_cpu_cpuctx(int cpu)
+{
+	return per_cpu_ptr(&perf_cpu_context, cpu);
+}
+
+__unsafe static __always_inline struct perf_event_context *_Static
+__safec_cpuctx_task_ctx(const struct perf_cpu_context *cpuctx)
+{
+	return __unsafe_forge_single(struct perf_event_context *,
+				     (unsigned long)cpuctx->task_ctx);
+}
+
+static __always_inline void
+safec_cpuctx_set_online(struct perf_cpu_context *cpuctx, int online)
+{
+	cpuctx->online = online;
+}
+
+__unsafe static __always_inline void
+safec_cpuctx_set_task_ctx(struct perf_cpu_context *cpuctx,
+			  struct perf_event_context *__safec_nullable ctx)
+{
+	cpuctx->task_ctx = ctx;
+}
+#else
+#define perf_this_cpuctx()	this_cpu_ptr(&perf_cpu_context)
+#define perf_cpu_cpuctx(cpu)	per_cpu_ptr(&perf_cpu_context, (cpu))
+#define __safec_cpuctx_task_ctx(cpuctx) ((cpuctx)->task_ctx)
+#define safec_cpuctx_set_online(cpuctx, val) ((cpuctx)->online = (val))
+#define safec_cpuctx_set_task_ctx(cpuctx, val) ((cpuctx)->task_ctx = (val))
+#endif
+
 struct perf_event_context *perf_cpu_task_ctx(void)
 {
 	lockdep_assert_irqs_disabled();
-	return this_cpu_ptr(&perf_cpu_context)->task_ctx;
+	return __safec_cpuctx_task_ctx(perf_this_cpuctx());
 }
 
 /*
@@ -348,36 +2125,68 @@ typedef void (*event_f)(struct perf_event *,
 			void *__safec_nullable);
 
 struct event_function_struct {
-	struct perf_event *event;
+	struct perf_event *_Unchecked event;
 	event_f func;
-	void *__safec_nullable data;
+	void *_Unchecked __safec_nullable data;
 };
 
 #ifdef __SAFE_C__
-static inline struct event_function_struct *__safec_perf_forge_efs(void *p)
+__unsafe static __always_inline struct event_function_struct *
+__safec_perf_forge_efs(void *p)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct event_function_struct *, p);
-	}
+	return __unsafe_forge_single(struct event_function_struct *, p);
 }
 
-static inline int __safec_perf_cpu_call_ptr(int cpu, remote_function_f func,
-					    const void *p)
+__unsafe static __always_inline int
+__safec_perf_cpu_call_ptr(int cpu, remote_function_f func, const void *p)
 {
-	__unsafe {
-		return cpu_function_call(cpu, func,
-					 __unsafe_forge_single(void *, (unsigned long)p));
-	}
+	return cpu_function_call(cpu, func,
+				 __unsafe_forge_single(void *, (unsigned long)p));
 }
 
-static inline int __safec_perf_task_call_ptr(struct task_struct *task,
-					     remote_function_f func,
-					     const void *p)
+__unsafe static __always_inline int
+__safec_perf_cpu_call_pmu(int cpu, remote_function_f func, struct pmu *pmu)
 {
-	__unsafe {
-		return task_function_call(task, func,
-					  __unsafe_forge_single(void *, (unsigned long)p));
-	}
+	return cpu_function_call(cpu, func,
+				 __unsafe_forge_single(void *, (unsigned long)pmu));
+}
+
+__unsafe static __always_inline int
+__safec_perf_task_call_ptr(struct task_struct *task, remote_function_f func,
+			   const void *p)
+{
+	return task_function_call(task, func,
+				  __unsafe_forge_single(void *, (unsigned long)p));
+}
+
+__unsafe static __always_inline int
+__safec_perf_task_call_event(struct task_struct *task, remote_function_f func,
+			     struct perf_event *event)
+{
+	return task_function_call(task, func,
+				  __unsafe_forge_single(void *, (unsigned long)event));
+}
+
+__unsafe static __always_inline int
+__safec_perf_cpu_call_event(int cpu, remote_function_f func,
+			    struct perf_event *event)
+{
+	return cpu_function_call(cpu, func,
+				 __unsafe_forge_single(void *, (unsigned long)event));
+}
+
+__unsafe static __always_inline int
+__safec_perf_cpu_call_efs(int cpu, remote_function_f func,
+			  struct event_function_struct *efs)
+{
+	return cpu_function_call(cpu, func, efs);
+}
+
+__unsafe static __always_inline int
+__safec_perf_task_call_efs(struct task_struct *task, remote_function_f func,
+			   struct event_function_struct *efs)
+{
+	return task_function_call(task, func, efs);
 }
 #endif
 
@@ -385,13 +2194,19 @@ static int event_function(void *info)
 {
 #ifdef __SAFE_C__
 	struct event_function_struct *__single efs = __safec_perf_forge_efs(info);
+	struct perf_event *event;
+
+	__unsafe {
+		event = efs->event;
+	}
 #else
 	struct event_function_struct *efs = info;
-#endif
 	struct perf_event *event = efs->event;
-	struct perf_event_context *ctx = event->ctx;
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *task_ctx = cpuctx->task_ctx;
+#endif
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *task_ctx = __safec_cpuctx_task_ctx(cpuctx);
+	struct task_struct *__safec_nullable ctx_task = safec_ctx_task(ctx);
 	int ret = 0;
 
 	lockdep_assert_irqs_disabled();
@@ -401,8 +2216,8 @@ static int event_function(void *info)
 	 * Since we do the IPI call without holding ctx->lock things can have
 	 * changed, double check we hit the task we set out to hit.
 	 */
-	if (ctx->task) {
-		if (ctx->task != current) {
+	if (ctx_task) {
+		if (!safec_is_current(ctx_task)) {
 			ret = -ESRCH;
 			goto unlock;
 		}
@@ -424,7 +2239,9 @@ static int event_function(void *info)
 		WARN_ON_ONCE(&cpuctx->ctx != ctx);
 	}
 
-	efs->func(event, cpuctx, ctx, efs->data);
+	__unsafe {
+		efs->func(event, cpuctx, ctx, efs->data);
+	}
 unlock:
 	perf_ctx_unlock(cpuctx, task_ctx);
 
@@ -434,8 +2251,8 @@ unlock:
 static void event_function_call(struct perf_event *event, event_f func,
 				void *__safec_nullable data)
 {
-	struct perf_event_context *ctx = event->ctx;
-	struct task_struct *task = READ_ONCE(ctx->task); /* verified in event_function */
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct task_struct *__safec_nullable task = safec_ctx_task_read(ctx); /* verified in event_function */
 	struct perf_cpu_context *cpuctx;
 	struct event_function_struct efs = {
 		.event = event,
@@ -443,7 +2260,7 @@ static void event_function_call(struct perf_event *event, event_f func,
 		.data = data,
 	};
 
-	if (!event->parent) {
+	if (!safec_event_parent(event)) {
 		/*
 		 * If this is a !child event, we must hold ctx::mutex to
 		 * stabilize the event->ctx relation. See
@@ -454,33 +2271,33 @@ static void event_function_call(struct perf_event *event, event_f func,
 
 	if (!task) {
 #ifdef __SAFE_C__
-		__safec_perf_cpu_call_ptr(event->cpu, event_function, &efs);
+		__safec_perf_cpu_call_efs(event->cpu, event_function, &efs);
 #else
 		cpu_function_call(event->cpu, event_function, &efs);
 #endif
 		return;
 	}
 
-	if (__safec_perf_is_tombstone(task))
+	if (__safec_perf_is_task_tombstone(task))
 		return;
 
 again:
 #ifdef __SAFE_C__
-	if (!__safec_perf_task_call_ptr(task, event_function, &efs))
+	if (!__safec_perf_task_call_efs(task, event_function, &efs))
 #else
 	if (!task_function_call(task, event_function, &efs))
 #endif
 		return;
 
 	local_irq_disable();
-	cpuctx = this_cpu_ptr(&perf_cpu_context);
+	cpuctx = perf_this_cpuctx();
 	perf_ctx_lock(cpuctx, ctx);
 	/*
 	 * Reload the task pointer, it might have been changed by
 	 * a concurrent perf_event_context_sched_out().
 	 */
-	task = ctx->task;
-	if (__safec_perf_is_tombstone(task))
+	task = safec_ctx_task(ctx);
+	if (!task || __safec_perf_is_task_tombstone(task))
 		goto unlock;
 	if (ctx->is_active) {
 		perf_ctx_unlock(cpuctx, ctx);
@@ -500,9 +2317,9 @@ unlock:
 static void event_function_local(struct perf_event *event, event_f func,
 				 void *__safec_nullable data)
 {
-	struct perf_event_context *ctx = event->ctx;
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct task_struct *task = READ_ONCE(ctx->task);
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct task_struct *__safec_nullable task = safec_ctx_task_read(ctx);
 #ifdef __SAFE_C__
 	struct perf_event_context *__safec_nullable task_ctx = 0;
 #else
@@ -512,7 +2329,7 @@ static void event_function_local(struct perf_event *event, event_f func,
 	lockdep_assert_irqs_disabled();
 
 	if (task) {
-		if (__safec_perf_is_tombstone(task))
+		if (__safec_perf_is_task_tombstone(task))
 			return;
 
 		task_ctx = ctx;
@@ -520,8 +2337,8 @@ static void event_function_local(struct perf_event *event, event_f func,
 
 	perf_ctx_lock(cpuctx, task_ctx);
 
-	task = ctx->task;
-	if (__safec_perf_is_tombstone(task))
+	task = safec_ctx_task(ctx);
+	if (__safec_perf_is_task_tombstone(task))
 		goto unlock;
 
 	if (task) {
@@ -531,10 +2348,10 @@ static void event_function_local(struct perf_event *event, event_f func,
 		 * else.
 		 */
 		if (ctx->is_active) {
-			if (WARN_ON_ONCE(task != current))
+			if (WARN_ON_ONCE(!safec_is_current(task)))
 				goto unlock;
 
-			if (WARN_ON_ONCE(cpuctx->task_ctx != ctx))
+			if (WARN_ON_ONCE(__safec_cpuctx_task_ctx(cpuctx) != ctx))
 				goto unlock;
 		}
 	} else {
@@ -562,43 +2379,154 @@ unlock:
  * perf_sched_events : >0 events exist
  */
 
+struct _Capability("mutex") safec_perf_mutex_cap {
+	struct mutex lock;
+};
+
 static void perf_sched_delayed(struct work_struct *work);
 DEFINE_STATIC_KEY_FALSE(perf_sched_events);
-static DECLARE_DELAYED_WORK(perf_sched_work, perf_sched_delayed);
-static DEFINE_MUTEX(perf_sched_mutex);
-static atomic_t perf_sched_count;
+__unsafe static DECLARE_DELAYED_WORK(perf_sched_work, perf_sched_delayed);
+static struct safec_perf_mutex_cap perf_sched_mutex = {
+	.lock = __MUTEX_INITIALIZER(perf_sched_mutex.lock),
+};
+__unsafe static __always_inline void perf_sched_mutex_lock(void)
+{
+	mutex_lock(&perf_sched_mutex.lock);
+}
+__unsafe static __always_inline void perf_sched_mutex_unlock(void)
+{
+	mutex_unlock(&perf_sched_mutex.lock);
+}
+static _Atomic int perf_sched_count;
 
 static DEFINE_PER_CPU(struct pmu_event_list, pmu_sb_events);
 
-static atomic_t nr_mmap_events __read_mostly;
-static atomic_t nr_comm_events __read_mostly;
-static atomic_t nr_namespaces_events __read_mostly;
-static atomic_t nr_task_events __read_mostly;
-static atomic_t nr_freq_events __read_mostly;
-static atomic_t nr_switch_events __read_mostly;
-static atomic_t nr_ksymbol_events __read_mostly;
-static atomic_t nr_bpf_events __read_mostly;
-static atomic_t nr_cgroup_events __read_mostly;
-static atomic_t nr_text_poke_events __read_mostly;
-static atomic_t nr_build_id_events __read_mostly;
+static _Atomic int nr_mmap_events __read_mostly;
+static _Atomic int nr_comm_events __read_mostly;
+static _Atomic int nr_namespaces_events __read_mostly;
+static _Atomic int nr_task_events __read_mostly;
+static _Atomic int nr_freq_events __read_mostly;
+static _Atomic int nr_switch_events __read_mostly;
+static _Atomic int nr_ksymbol_events __read_mostly;
+static _Atomic int nr_bpf_events __read_mostly;
+static _Atomic int nr_cgroup_events __read_mostly;
+static _Atomic int nr_text_poke_events __read_mostly;
+static _Atomic int nr_build_id_events __read_mostly;
 
-static LIST_HEAD(pmus);
-static DEFINE_MUTEX(pmus_lock);
-static struct srcu_struct pmus_srcu;
-static cpumask_var_t perf_online_mask;
-static cpumask_var_t perf_online_core_mask;
-static cpumask_var_t perf_online_die_mask;
-static cpumask_var_t perf_online_cluster_mask;
-static cpumask_var_t perf_online_pkg_mask;
-static cpumask_var_t perf_online_sys_mask;
-static struct kmem_cache *__safec_nullable perf_event_cache;
+__unsafe static LIST_HEAD(pmus);
+static struct safec_perf_mutex_cap pmus_lock = {
+	.lock = __MUTEX_INITIALIZER(pmus_lock.lock),
+};
+__unsafe static __always_inline void pmus_lock_acquire(void)
+{
+	mutex_lock(&pmus_lock.lock);
+}
+__unsafe static __always_inline void pmus_lock_release(void)
+{
+	mutex_unlock(&pmus_lock.lock);
+}
+__unsafe static struct srcu_struct pmus_srcu;
+static __always_inline int pmus_srcu_read_lock(void)
+{
+	return safec_srcu_read_lock(&pmus_srcu);
+}
+static __always_inline void pmus_srcu_read_unlock(int idx)
+{
+	safec_srcu_read_unlock(&pmus_srcu, idx);
+}
+struct _Capability("mutex") safec_perf_online_cap {
+	struct mutex lock;
+};
+static struct safec_perf_online_cap perf_online_lock = {
+	.lock = __MUTEX_INITIALIZER(perf_online_lock.lock),
+};
+__unsafe static inline void perf_online_lock_acquire(void)
+	_Acquires(&perf_online_lock)
+{
+	mutex_lock(&perf_online_lock.lock);
+}
+__unsafe static inline void perf_online_lock_release(void)
+	_Releases(&perf_online_lock)
+{
+	mutex_unlock(&perf_online_lock.lock);
+}
+static cpumask_var_t perf_online_mask _Guarded_by(perf_online_lock);
+static cpumask_var_t perf_online_core_mask _Guarded_by(perf_online_lock);
+static cpumask_var_t perf_online_die_mask _Guarded_by(perf_online_lock);
+static cpumask_var_t perf_online_cluster_mask _Guarded_by(perf_online_lock);
+static cpumask_var_t perf_online_pkg_mask _Guarded_by(perf_online_lock);
+static cpumask_var_t perf_online_sys_mask _Guarded_by(perf_online_lock);
+#ifdef __SAFE_C__
+struct safec_perf_event_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_perf_event_cache_box __safec_perf_event_cache __ro_after_init;
+
+static __always_inline bool safec_has_perf_event_cache(void)
+{
+	__unsafe {
+		return __safec_perf_event_cache.ptr != NULL;
+	}
+}
+
+__unsafe static __always_inline void safec_init_perf_event_cache(void)
+{
+	__safec_perf_event_cache.ptr = KMEM_CACHE(perf_event, SLAB_PANIC);
+}
+
+__unsafe static __always_inline struct perf_event *_Owned __safec_nullable
+safec_alloc_perf_event(int node)
+{
+	if (!__safec_perf_event_cache.ptr)
+		return NULL;
+	return __unsafe_forge_single(
+		struct perf_event *_Owned,
+		(unsigned long)kmem_cache_alloc_node(__safec_perf_event_cache.ptr,
+						     GFP_KERNEL | __GFP_ZERO, node));
+}
+
+__unsafe static __always_inline void
+safec_free_perf_event(struct perf_event *event)
+{
+	if (__safec_perf_event_cache.ptr)
+		kmem_cache_free(__safec_perf_event_cache.ptr, event);
+}
+#else
+static struct kmem_cache *__safec_nullable perf_event_cache __ro_after_init;
+
+static __always_inline bool safec_has_perf_event_cache(void)
+{
+	return perf_event_cache != NULL;
+}
+
+static __always_inline void safec_init_perf_event_cache(void)
+{
+	perf_event_cache = KMEM_CACHE(perf_event, SLAB_PANIC);
+}
+
+static __always_inline struct perf_event *__safec_nullable
+safec_alloc_perf_event(int node)
+{
+	return kmem_cache_alloc_node(perf_event_cache, GFP_KERNEL | __GFP_ZERO, node);
+}
+
+static __always_inline void safec_free_perf_event(struct perf_event *event)
+{
+	kmem_cache_free(perf_event_cache, event);
+}
+#endif
 
 #ifdef CONFIG_PERF_GUEST_MEDIATED_PMU
 static DEFINE_PER_CPU(bool, guest_ctx_loaded);
 
-static __always_inline bool is_guest_mediated_pmu_loaded(void)
+__unsafe static __always_inline bool is_guest_mediated_pmu_loaded(void)
 {
 	return __this_cpu_read(guest_ctx_loaded);
+}
+
+__unsafe static __always_inline void set_guest_ctx_loaded(bool loaded)
+{
+	__this_cpu_write(guest_ctx_loaded, loaded);
 }
 #else
 static __always_inline bool is_guest_mediated_pmu_loaded(void)
@@ -617,7 +2545,7 @@ static __always_inline bool is_guest_mediated_pmu_loaded(void)
 int sysctl_perf_event_paranoid __read_mostly = 2;
 
 /* Minimum for 512 kiB + 1 user control page. 'free' kiB per user. */
-static int sysctl_perf_event_mlock __read_mostly = 512 + (PAGE_SIZE / 1024);
+static _Atomic int sysctl_perf_event_mlock __read_mostly = 512 + (PAGE_SIZE / 1024);
 
 /*
  * max perf event sample rate
@@ -627,12 +2555,12 @@ static int sysctl_perf_event_mlock __read_mostly = 512 + (PAGE_SIZE / 1024);
 #define DEFAULT_CPU_TIME_MAX_PERCENT	25
 
 int sysctl_perf_event_sample_rate __read_mostly	= DEFAULT_MAX_SAMPLE_RATE;
-static int sysctl_perf_cpu_time_max_percent __read_mostly = DEFAULT_CPU_TIME_MAX_PERCENT;
+static _Atomic int sysctl_perf_cpu_time_max_percent __read_mostly = DEFAULT_CPU_TIME_MAX_PERCENT;
 
-static int max_samples_per_tick __read_mostly	= DIV_ROUND_UP(DEFAULT_MAX_SAMPLE_RATE, HZ);
-static int perf_sample_period_ns __read_mostly	= DEFAULT_SAMPLE_PERIOD_NS;
+static _Atomic int max_samples_per_tick __read_mostly	= DIV_ROUND_UP(DEFAULT_MAX_SAMPLE_RATE, HZ);
+static _Atomic int perf_sample_period_ns __read_mostly	= DEFAULT_SAMPLE_PERIOD_NS;
 
-static int perf_sample_allowed_ns __read_mostly =
+static _Atomic int perf_sample_allowed_ns __read_mostly =
 	DEFAULT_SAMPLE_PERIOD_NS * DEFAULT_CPU_TIME_MAX_PERCENT / 100;
 
 static void update_perf_cpu_limits(void)
@@ -644,10 +2572,23 @@ static void update_perf_cpu_limits(void)
 	if (!tmp)
 		tmp = 1;
 
-	WRITE_ONCE(perf_sample_allowed_ns, tmp);
+	__c11_atomic_store(&perf_sample_allowed_ns, (int)tmp, __ATOMIC_RELAXED);
 }
 
 static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc);
+
+static int perf_event_mlock_handler(const struct ctl_table *table, int write,
+				    void *buffer, size_t *lenp, loff_t *ppos)
+{
+	int val = sysctl_perf_event_mlock;
+	int ret;
+
+	ret = safec_perf_ctl_dointvec(table, write, buffer, lenp, ppos, &val);
+	if (!ret && write)
+		sysctl_perf_event_mlock = val;
+
+	return ret;
+}
 
 static int perf_event_max_sample_rate_handler(const struct ctl_table *table, int write,
 				       void *buffer, size_t *lenp, loff_t *ppos)
@@ -674,16 +2615,19 @@ static int perf_event_max_sample_rate_handler(const struct ctl_table *table, int
 static int perf_cpu_time_max_percent_handler(const struct ctl_table *table, int write,
 		void *buffer, size_t *lenp, loff_t *ppos)
 {
-	int ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+	int val = sysctl_perf_cpu_time_max_percent;
+	int ret;
+
+	ret = safec_perf_ctl_dointvec_minmax(table, write, buffer, lenp, ppos, &val);
 
 	if (ret || !write)
 		return ret;
 
-	if (sysctl_perf_cpu_time_max_percent == 100 ||
-	    sysctl_perf_cpu_time_max_percent == 0) {
+	sysctl_perf_cpu_time_max_percent = val;
+	if (val == 100 || val == 0) {
 		printk(KERN_WARNING
 		       "perf: Dynamic interrupt throttling disabled, can hang your system!\n");
-		WRITE_ONCE(perf_sample_allowed_ns, 0);
+		__c11_atomic_store(&perf_sample_allowed_ns, 0, __ATOMIC_RELAXED);
 	} else {
 		update_perf_cpu_limits();
 	}
@@ -705,10 +2649,10 @@ static const struct ctl_table events_core_sysctl_table[] = {
 	},
 	{
 		.procname	= "perf_event_mlock_kb",
-		.data		= &sysctl_perf_event_mlock,
-		.maxlen		= sizeof(sysctl_perf_event_mlock),
+		.data		= NULL,
+		.maxlen		= sizeof(int),
 		.mode		= 0644,
-		.proc_handler	= proc_dointvec,
+		.proc_handler	= perf_event_mlock_handler,
 	},
 	{
 		.procname	= "perf_event_max_sample_rate",
@@ -720,8 +2664,8 @@ static const struct ctl_table events_core_sysctl_table[] = {
 	},
 	{
 		.procname	= "perf_cpu_time_max_percent",
-		.data		= &sysctl_perf_cpu_time_max_percent,
-		.maxlen		= sizeof(sysctl_perf_cpu_time_max_percent),
+		.data		= NULL,
+		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= perf_cpu_time_max_percent_handler,
 		.extra1		= SYSCTL_ZERO,
@@ -746,20 +2690,33 @@ core_initcall(init_events_core_sysctls);
 #define NR_ACCUMULATED_SAMPLES 128
 static DEFINE_PER_CPU(u64, running_sample_length);
 
-static u64 __report_avg;
-static u64 __report_allowed;
+__unsafe static __always_inline u64 safec_running_sample_read(void)
+{
+	return __this_cpu_read(running_sample_length);
+}
+
+__unsafe static __always_inline void safec_running_sample_write(u64 val)
+{
+	__this_cpu_write(running_sample_length, val);
+}
+
+static _Atomic u64 __report_avg;
+static _Atomic u64 __report_allowed;
 
 static void perf_duration_warn(struct irq_work *w)
 {
+	u64 avg = __report_avg;
+	u64 allowed = __report_allowed;
+
 	printk_ratelimited(KERN_INFO
 		"perf: interrupt took too long (%lld > %lld), lowering "
 		"kernel.perf_event_max_sample_rate to %d\n",
-		__report_avg, __report_allowed,
+		avg, allowed,
 		sysctl_perf_event_sample_rate);
 }
 
 #ifdef __SAFE_C__
-static struct irq_work perf_duration_work = {
+__unsafe static struct irq_work perf_duration_work = {
 	.node = { .u_flags = 0 },
 	.func = perf_duration_warn,
 	.irqwait = __RCUWAIT_INITIALIZER(perf_duration_work.irqwait),
@@ -770,7 +2727,7 @@ static DEFINE_IRQ_WORK(perf_duration_work, perf_duration_warn);
 
 void perf_sample_event_took(u64 sample_len_ns)
 {
-	u64 max_len = READ_ONCE(perf_sample_allowed_ns);
+	u64 max_len = __c11_atomic_load(&perf_sample_allowed_ns, __ATOMIC_RELAXED);
 	u64 running_len;
 	u64 avg_len;
 	u32 max;
@@ -779,10 +2736,10 @@ void perf_sample_event_took(u64 sample_len_ns)
 		return;
 
 	/* Decay the counter by 1 average sample. */
-	running_len = __this_cpu_read(running_sample_length);
+	running_len = safec_running_sample_read();
 	running_len -= running_len/NR_ACCUMULATED_SAMPLES;
 	running_len += sample_len_ns;
-	__this_cpu_write(running_sample_length, running_len);
+	safec_running_sample_write(running_len);
 
 	/*
 	 * Note: this will be biased artificially low until we have
@@ -806,21 +2763,24 @@ void perf_sample_event_took(u64 sample_len_ns)
 	else
 		max = 1;
 
-	WRITE_ONCE(perf_sample_allowed_ns, avg_len);
-	WRITE_ONCE(max_samples_per_tick, max);
+	__c11_atomic_store(&perf_sample_allowed_ns, (int)avg_len, __ATOMIC_RELAXED);
+	__c11_atomic_store(&max_samples_per_tick, (int)max, __ATOMIC_RELAXED);
 
 	sysctl_perf_event_sample_rate = max * HZ;
 	perf_sample_period_ns = NSEC_PER_SEC / sysctl_perf_event_sample_rate;
 
 	if (!irq_work_queue(&perf_duration_work)) {
+		u64 report_avg = __report_avg;
+		u64 report_allowed = __report_allowed;
+
 		early_printk("perf: interrupt took too long (%lld > %lld), lowering "
 			     "kernel.perf_event_max_sample_rate to %d\n",
-			     __report_avg, __report_allowed,
+			     report_avg, report_allowed,
 			     sysctl_perf_event_sample_rate);
 	}
 }
 
-static atomic64_t perf_event_id;
+static _Atomic s64 perf_event_id;
 
 static void update_context_time(struct perf_event_context *ctx);
 static u64 perf_event_time(struct perf_event *event);
@@ -834,7 +2794,7 @@ static inline u64 perf_clock(void)
 	return local_clock();
 }
 
-static inline u64 perf_event_clock(struct perf_event *event)
+__unsafe static inline u64 perf_event_clock(struct perf_event *event)
 {
 	return event->clock();
 }
@@ -864,7 +2824,7 @@ static inline u64 perf_event_clock(struct perf_event *event)
 static __always_inline enum perf_event_state
 __perf_effective_state(struct perf_event *event)
 {
-	struct perf_event *leader = event->group_leader;
+	struct perf_event *leader = safec_event_leader(event);
 
 	if (leader->state <= PERF_EVENT_STATE_OFF)
 		return leader->state;
@@ -900,7 +2860,7 @@ static void perf_event_update_sibling_time(struct perf_event *leader)
 {
 	struct perf_event *sibling;
 
-	for_each_sibling_event(sibling, leader)
+	safec_for_each_sibling(sibling, leader)
 		perf_event_update_time(sibling);
 }
 
@@ -944,16 +2904,16 @@ static bool perf_skip_pmu_ctx(struct perf_event_pmu_context *pmu_ctx,
 	if ((event_type & EVENT_CGROUP) && !pmu_ctx->nr_cgroups)
 		return true;
 	if ((event_type & EVENT_GUEST) &&
-	    !(pmu_ctx->pmu->capabilities & PERF_PMU_CAP_MEDIATED_VPMU))
+	    !(safec_epc_pmu(pmu_ctx)->capabilities & PERF_PMU_CAP_MEDIATED_VPMU))
 		return true;
 	return false;
 }
 
 #define for_each_epc(_epc, _ctx, _pmu, _event_type)			\
-	list_for_each_entry(_epc, &((_ctx)->pmu_ctx_list), pmu_ctx_entry) \
+	safec_for_each_entry(safec_epc_list, _epc, &((_ctx)->pmu_ctx_list)) \
 		if (perf_skip_pmu_ctx(_epc, _event_type))		\
 			continue;					\
-		else if (_pmu && _epc->pmu != _pmu)			\
+		else if (_pmu && safec_epc_pmu(_epc) != (_pmu))		\
 			continue;					\
 		else
 
@@ -963,7 +2923,7 @@ static void perf_ctx_disable(struct perf_event_context *ctx,
 	struct perf_event_pmu_context *pmu_ctx;
 
 	for_each_epc(pmu_ctx, ctx, NULL, event_type)
-		perf_pmu_disable(pmu_ctx->pmu);
+		perf_pmu_disable(safec_epc_pmu(pmu_ctx));
 }
 
 static void perf_ctx_enable(struct perf_event_context *ctx,
@@ -972,10 +2932,12 @@ static void perf_ctx_enable(struct perf_event_context *ctx,
 	struct perf_event_pmu_context *pmu_ctx;
 
 	for_each_epc(pmu_ctx, ctx, NULL, event_type)
-		perf_pmu_enable(pmu_ctx->pmu);
+		perf_pmu_enable(safec_epc_pmu(pmu_ctx));
 }
 
-static void ctx_sched_out(struct perf_event_context *ctx, struct pmu *pmu, enum event_type_t event_type);
+static void ctx_sched_out(struct perf_event_context *ctx,
+			  struct pmu *__safec_nullable pmu,
+			  enum event_type_t event_type);
 static void ctx_sched_in(struct perf_event_context *ctx,
 			 struct pmu *__safec_nullable pmu,
 			 enum event_type_t event_type);
@@ -1005,49 +2967,53 @@ static_assert(offsetof(struct perf_event_context, timeguest) -
 #define T_TOTAL		0
 #define T_GUEST		1
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct perf_time_ctx *__bidi_indexable
+__safec_time_ctx_span(struct perf_time_ctx *times)
+{
+	return __unsafe_forge_bidi_indexable(struct perf_time_ctx *,
+					     times, 2 * sizeof(*times));
+}
+
 static inline u64 __perf_event_time_ctx(struct perf_event *event,
 					struct perf_time_ctx *times)
 {
-#ifdef __SAFE_C__
-	struct perf_time_ctx *__bidi_indexable t;
-	u64 time;
-
-	__unsafe {
-		t = __unsafe_forge_bidi_indexable(struct perf_time_ctx *,
-						  times, 2 * sizeof(*times));
-	}
-	time = t[T_TOTAL].time;
+	struct perf_time_ctx *__bidi_indexable t = __safec_time_ctx_span(times);
+	u64 time = t[T_TOTAL].time;
 
 	if (event->attr.exclude_guest)
 		time -= t[T_GUEST].time;
 
 	return time;
-#else
-	u64 time = times[T_TOTAL].time;
-
-	if (event->attr.exclude_guest)
-		time -= times[T_GUEST].time;
-
-	return time;
-#endif
 }
 
 static inline u64 __perf_event_time_ctx_now(struct perf_event *event,
 					    struct perf_time_ctx *times,
 					    u64 now)
 {
-#ifdef __SAFE_C__
-	struct perf_time_ctx *__bidi_indexable t;
+	struct perf_time_ctx *__bidi_indexable t = __safec_time_ctx_span(times);
 
-	__unsafe {
-		t = __unsafe_forge_bidi_indexable(struct perf_time_ctx *,
-						  times, 2 * sizeof(*times));
-	}
 	if (is_guest_mediated_pmu_loaded() && event->attr.exclude_guest)
 		return READ_ONCE(t[T_TOTAL].offset) - READ_ONCE(t[T_GUEST].offset);
 
 	return now + READ_ONCE(t[T_TOTAL].offset);
+}
 #else
+static inline u64 __perf_event_time_ctx(struct perf_event *event,
+					struct perf_time_ctx *times)
+{
+	u64 time = times[T_TOTAL].time;
+
+	if (event->attr.exclude_guest)
+		time -= times[T_GUEST].time;
+
+	return time;
+}
+
+static inline u64 __perf_event_time_ctx_now(struct perf_event *event,
+					    struct perf_time_ctx *times,
+					    u64 now)
+{
 	if (is_guest_mediated_pmu_loaded() && event->attr.exclude_guest) {
 		/*
 		 * (now + times[total].offset) - (now + times[guest].offset) :=
@@ -1057,8 +3023,8 @@ static inline u64 __perf_event_time_ctx_now(struct perf_event *event,
 	}
 
 	return now + READ_ONCE(times[T_TOTAL].offset);
-#endif
 }
+#endif
 
 #ifdef CONFIG_CGROUP_PERF
 
@@ -1206,6 +3172,7 @@ perf_cgroup_set_timestamp(struct perf_cpu_context *cpuctx, bool guest)
 static void perf_cgroup_switch(struct task_struct *task)
 {
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_event_context *task_ctx;
 	struct perf_cgroup *cgrp;
 
 	/*
@@ -1219,12 +3186,13 @@ static void perf_cgroup_switch(struct task_struct *task)
 	if (READ_ONCE(cpuctx->cgrp) == cgrp)
 		return;
 
-	guard(perf_ctx_lock)(cpuctx, cpuctx->task_ctx);
+	task_ctx = cpuctx->task_ctx;
+	perf_ctx_lock(cpuctx, task_ctx);
 	/*
 	 * Re-check, could've raced vs perf_remove_from_context().
 	 */
 	if (READ_ONCE(cpuctx->cgrp) == NULL)
-		return;
+		goto unlock;
 
 	WARN_ON_ONCE(cpuctx->ctx.nr_cgroups == 0);
 	perf_ctx_disable(&cpuctx->ctx, EVENT_CGROUP);
@@ -1249,13 +3217,40 @@ static void perf_cgroup_switch(struct task_struct *task)
 	ctx_sched_in(&cpuctx->ctx, NULL, EVENT_ALL|EVENT_CGROUP);
 
 	perf_ctx_enable(&cpuctx->ctx, EVENT_CGROUP);
+unlock:
+	perf_ctx_unlock(cpuctx, task_ctx);
+}
+
+__unsafe static __always_inline int
+safec_perf_cgroup_grow_heap(int cpu, int heap_size)
+{
+	struct perf_cpu_context *cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
+	struct perf_event **storage;
+
+	if (heap_size <= cpuctx->heap_size)
+		return 0;
+
+	storage = kmalloc_node(heap_size * sizeof(struct perf_event *),
+			       GFP_KERNEL, cpu_to_node(cpu));
+	if (!storage)
+		return -ENOMEM;
+
+	raw_spin_lock_irq(&cpuctx->ctx.lock);
+	if (cpuctx->heap_size < heap_size) {
+		swap(cpuctx->heap, storage);
+		if (storage == cpuctx->heap_default)
+			storage = NULL;
+		cpuctx->heap_size = heap_size;
+	}
+	raw_spin_unlock_irq(&cpuctx->ctx.lock);
+
+	kfree(storage);
+	return 0;
 }
 
 static int perf_cgroup_ensure_storage(struct perf_event *event,
 				struct cgroup_subsys_state *css)
 {
-	struct perf_cpu_context *cpuctx;
-	struct perf_event **storage;
 	int cpu, heap_size, ret = 0;
 
 	/*
@@ -1266,27 +3261,9 @@ static int perf_cgroup_ensure_storage(struct perf_event *event,
 		heap_size++;
 
 	for_each_possible_cpu(cpu) {
-		cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
-		if (heap_size <= cpuctx->heap_size)
-			continue;
-
-		storage = kmalloc_node(heap_size * sizeof(struct perf_event *),
-				       GFP_KERNEL, cpu_to_node(cpu));
-		if (!storage) {
-			ret = -ENOMEM;
+		ret = safec_perf_cgroup_grow_heap(cpu, heap_size);
+		if (ret)
 			break;
-		}
-
-		raw_spin_lock_irq(&cpuctx->ctx.lock);
-		if (cpuctx->heap_size < heap_size) {
-			swap(cpuctx->heap, storage);
-			if (storage == cpuctx->heap_default)
-				storage = NULL;
-			cpuctx->heap_size = heap_size;
-		}
-		raw_spin_unlock_irq(&cpuctx->ctx.lock);
-
-		kfree(storage);
 	}
 
 	return ret;
@@ -1298,7 +3275,7 @@ static inline int perf_cgroup_connect(int fd, struct perf_event *event,
 {
 	struct perf_cgroup *cgrp;
 	struct cgroup_subsys_state *css;
-	CLASS(fd, f)(fd);
+	struct fd f = fdget(fd);
 	int ret = 0;
 
 	if (fd_empty(f))
@@ -1306,12 +3283,14 @@ static inline int perf_cgroup_connect(int fd, struct perf_event *event,
 
 	css = css_tryget_online_from_dir(fd_file(f)->f_path.dentry,
 					 &perf_event_cgrp_subsys);
-	if (IS_ERR(css))
-		return PTR_ERR(css);
+	if (IS_ERR(css)) {
+		ret = PTR_ERR(css);
+		goto out_fd;
+	}
 
 	ret = perf_cgroup_ensure_storage(event, css);
 	if (ret)
-		return ret;
+		goto out_fd;
 
 	cgrp = container_of(css, struct perf_cgroup, css);
 	event->cgrp = cgrp;
@@ -1325,6 +3304,8 @@ static inline int perf_cgroup_connect(int fd, struct perf_event *event,
 		perf_detach_cgroup(event);
 		ret = -EINVAL;
 	}
+out_fd:
+	fdput(f);
 	return ret;
 }
 
@@ -1442,14 +3423,14 @@ static void perf_cgroup_switch(struct task_struct *task)
 /*
  * function must be called with interrupts disabled
  */
-static enum hrtimer_restart perf_mux_hrtimer_handler(struct hrtimer *hr)
+__unsafe static enum hrtimer_restart perf_mux_hrtimer_handler(struct hrtimer *hr)
 {
 	struct perf_cpu_pmu_context *cpc;
 	bool rotations;
 
 	lockdep_assert_irqs_disabled();
 
-	cpc = container_of(hr, struct perf_cpu_pmu_context, hrtimer);
+	cpc = safec_hrtimer_to_cpc(hr);
 	rotations = perf_rotate_context(cpc);
 
 	raw_spin_lock(&cpc->hrtimer_lock);
@@ -1465,7 +3446,7 @@ static enum hrtimer_restart perf_mux_hrtimer_handler(struct hrtimer *hr)
 static void __perf_mux_hrtimer_init(struct perf_cpu_pmu_context *cpc, int cpu)
 {
 	struct hrtimer *timer = &cpc->hrtimer;
-	struct pmu *pmu = cpc->epc.pmu;
+	struct pmu *pmu = safec_cpc_pmu(cpc);
 	u64 interval;
 
 	/*
@@ -1499,12 +3480,57 @@ static int perf_mux_hrtimer_restart(struct perf_cpu_pmu_context *cpc)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct perf_cpu_pmu_context *
+this_cpc(struct pmu *pmu)
+{
+	return __unsafe_forge_single(struct perf_cpu_pmu_context *,
+				     (unsigned long)*this_cpu_ptr(pmu->cpu_pmu_context));
+}
+
+__unsafe static __always_inline struct perf_cpu_pmu_context *__safec_nullable
+pmu_cpc(struct pmu *pmu, int cpu)
+{
+	return *per_cpu_ptr(pmu->cpu_pmu_context, cpu);
+}
+
+__unsafe static __always_inline void
+pmu_set_cpc(struct pmu *pmu, int cpu,
+	    struct perf_cpu_pmu_context *__safec_nullable cpc)
+{
+	*per_cpu_ptr(pmu->cpu_pmu_context, cpu) = cpc;
+}
+
+__unsafe static __always_inline int pmu_alloc_cpu_pmu_context(struct pmu *pmu)
+{
+	pmu->cpu_pmu_context = alloc_percpu(struct perf_cpu_pmu_context *);
+	return pmu->cpu_pmu_context ? 0 : -ENOMEM;
+}
+
+__unsafe static __always_inline void pmu_free_cpu_pmu_context(struct pmu *pmu)
+{
+	free_percpu(pmu->cpu_pmu_context);
+}
+
+__unsafe static __always_inline bool pmu_has_cpuctx(const struct pmu *pmu)
+{
+	return pmu->cpu_pmu_context != NULL;
+}
+#else
 static __always_inline struct perf_cpu_pmu_context *this_cpc(struct pmu *pmu)
 {
 	return *this_cpu_ptr(pmu->cpu_pmu_context);
 }
+#define pmu_cpc(pmu, cpu)	(*per_cpu_ptr((pmu)->cpu_pmu_context, (cpu)))
+#define pmu_set_cpc(pmu, cpu, cpc) \
+	(*per_cpu_ptr((pmu)->cpu_pmu_context, (cpu)) = (cpc))
+#define pmu_alloc_cpu_pmu_context(pmu) \
+	(((pmu)->cpu_pmu_context = alloc_percpu(struct perf_cpu_pmu_context *)) ? 0 : -ENOMEM)
+#define pmu_free_cpu_pmu_context(pmu) free_percpu((pmu)->cpu_pmu_context)
+#define pmu_has_cpuctx(pmu) ((pmu)->cpu_pmu_context != NULL)
+#endif
 
-static int perf_mux_hrtimer_interval_ipi(void *arg)
+__unsafe static int perf_mux_hrtimer_interval_ipi(void *arg)
 {
 #ifdef __SAFE_C__
 	struct pmu *__single pmu;
@@ -1525,15 +3551,15 @@ static int perf_mux_hrtimer_interval_ipi(void *arg)
 void perf_pmu_disable(struct pmu *pmu)
 {
 	int *count = &this_cpc(pmu)->pmu_disable_count;
-	if (!(*count)++ && pmu->pmu_disable)
-		pmu->pmu_disable(pmu);
+	if (!(*count)++)
+		safec_pmu_disable_op(pmu);
 }
 
 void perf_pmu_enable(struct pmu *pmu)
 {
 	int *count = &this_cpc(pmu)->pmu_disable_count;
-	if (!--(*count) && pmu->pmu_enable)
-		pmu->pmu_enable(pmu);
+	if (!--(*count))
+		safec_pmu_enable_op(pmu);
 }
 
 bool perf_pmu_enabled(struct pmu *pmu)
@@ -1551,7 +3577,7 @@ static void perf_assert_pmu_disabled(struct pmu *pmu)
 static inline void perf_pmu_read(struct perf_event *event)
 {
 	if (event->state == PERF_EVENT_STATE_ACTIVE)
-		event->pmu->read(event);
+		safec_event_pmu_read_op(event);
 }
 
 static void get_ctx(struct perf_event_context *ctx)
@@ -1559,25 +3585,29 @@ static void get_ctx(struct perf_event_context *ctx)
 	refcount_inc(&ctx->refcount);
 }
 
-static void free_ctx(struct rcu_head *head)
+__unsafe static void free_ctx(struct rcu_head *head)
 {
 	struct perf_event_context *ctx;
 
-	ctx = container_of(head, struct perf_event_context, rcu_head);
+	ctx = safec_rcu_to_ctx(head);
 	kfree(ctx);
 }
 
 static void put_ctx(struct perf_event_context *ctx)
 {
 	if (refcount_dec_and_test(&ctx->refcount)) {
-		if (ctx->parent_ctx)
-			put_ctx(ctx->parent_ctx);
-		if (ctx->task && !__safec_perf_is_tombstone(ctx->task))
-			put_task_struct(ctx->task);
+		struct perf_event_context *__safec_nullable parent_ctx =
+			safec_ctx_parent(ctx);
+		struct task_struct *__safec_nullable task = safec_ctx_task(ctx);
+
+		if (parent_ctx)
+			put_ctx(parent_ctx);
+		if (task && !__safec_perf_is_task_tombstone(task))
+			put_task_struct(task);
 		call_rcu(&ctx->rcu_head, free_ctx);
 	} else {
 		smp_mb__after_atomic(); /* pairs with wait_var_event() */
-		if (__safec_perf_is_tombstone(ctx->task))
+		if (__safec_perf_is_task_tombstone(safec_ctx_task(ctx)))
 			wake_up_var(&ctx->refcount);
 	}
 }
@@ -1656,7 +3686,7 @@ perf_event_ctx_lock_nested(struct perf_event *event, int nesting)
 
 again:
 	rcu_read_lock();
-	ctx = READ_ONCE(event->ctx);
+	ctx = safec_event_ctx_read(event);
 	if (!refcount_inc_not_zero(&ctx->refcount)) {
 		rcu_read_unlock();
 		goto again;
@@ -1664,7 +3694,7 @@ again:
 	rcu_read_unlock();
 
 	mutex_lock_nested(&ctx->mutex, nesting);
-	if (event->ctx != ctx) {
+	if (safec_event_ctx(event) != ctx) {
 		mutex_unlock(&ctx->mutex);
 		put_ctx(ctx);
 		goto again;
@@ -1694,40 +3724,37 @@ static void perf_event_ctx_unlock(struct perf_event *event,
 static __must_check struct perf_event_context *__safec_nullable
 unclone_ctx(struct perf_event_context *ctx)
 {
-	struct perf_event_context *parent_ctx = ctx->parent_ctx;
+	struct perf_event_context *__safec_nullable parent_ctx = safec_ctx_parent(ctx);
 
 	lockdep_assert_held(&ctx->lock);
 
 	if (parent_ctx)
-		ctx->parent_ctx = NULL;
+		safec_ctx_set_parent(ctx, NULL);
 	ctx->generation++;
 
 	return parent_ctx;
 }
 
-static u32 perf_event_pid_type(struct perf_event *event, struct task_struct *p,
+static u32 perf_event_pid_type(struct perf_event *event,
+				const struct task_struct *p,
 				enum pid_type type)
 {
-	u32 nr;
+	struct perf_event *__safec_nullable parent = safec_event_parent(event);
 	/*
 	 * only top level events have the pid namespace they were created in
 	 */
-	if (event->parent)
-		event = event->parent;
+	if (parent)
+		event = parent;
 
-	nr = __task_pid_nr_ns(p, type, event->ns);
-	/* avoid -1 if it is idle thread or runs in another ns */
-	if (!nr && !pid_alive(p))
-		nr = -1;
-	return nr;
+	return safec_task_pid_nr(p, type, safec_event_ns(event));
 }
 
-static u32 perf_event_pid(struct perf_event *event, struct task_struct *p)
+static u32 perf_event_pid(struct perf_event *event, const struct task_struct *p)
 {
 	return perf_event_pid_type(event, p, PIDTYPE_TGID);
 }
 
-static u32 perf_event_tid(struct perf_event *event, struct task_struct *p)
+static u32 perf_event_tid(struct perf_event *event, const struct task_struct *p)
 {
 	return perf_event_pid_type(event, p, PIDTYPE_PID);
 }
@@ -1738,10 +3765,11 @@ static u32 perf_event_tid(struct perf_event *event, struct task_struct *p)
  */
 static u64 primary_event_id(struct perf_event *event)
 {
+	struct perf_event *__safec_nullable parent = safec_event_parent(event);
 	u64 id = event->id;
 
-	if (event->parent)
-		id = event->parent->id;
+	if (parent)
+		id = parent->id;
 
 	return id;
 }
@@ -1769,7 +3797,7 @@ retry:
 	 */
 	local_irq_save(*flags);
 	rcu_read_lock();
-	ctx = rcu_dereference(task->perf_event_ctxp);
+	ctx = safec_task_rcu_ctxp(task);
 	if (ctx) {
 		/*
 		 * If this context is a clone of another, it might
@@ -1782,19 +3810,19 @@ retry:
 		 * can't get swapped on us any more.
 		 */
 		raw_spin_lock(&ctx->lock);
-		if (ctx != rcu_dereference(task->perf_event_ctxp)) {
+		if (ctx != safec_task_rcu_ctxp(task)) {
 			raw_spin_unlock(&ctx->lock);
 			rcu_read_unlock();
 			local_irq_restore(*flags);
 			goto retry;
 		}
 
-		if (__safec_perf_is_tombstone(ctx->task) ||
+		if (__safec_perf_is_task_tombstone(safec_ctx_task(ctx)) ||
 		    !refcount_inc_not_zero(&ctx->refcount)) {
 			raw_spin_unlock(&ctx->lock);
 			ctx = NULL;
 		} else {
-			WARN_ON_ONCE(ctx->task != task);
+			WARN_ON_ONCE(safec_ctx_task(ctx) != task);
 		}
 	}
 	rcu_read_unlock();
@@ -1858,7 +3886,7 @@ static void update_context_time(struct perf_event_context *ctx)
 
 static u64 perf_event_time(struct perf_event *event)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *__safec_nullable ctx = safec_event_ctx_opt(event);
 
 	if (unlikely(!ctx))
 		return 0;
@@ -1871,7 +3899,7 @@ static u64 perf_event_time(struct perf_event *event)
 
 static u64 perf_event_time_now(struct perf_event *event, u64 now)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *__safec_nullable ctx = safec_event_ctx_opt(event);
 
 	if (unlikely(!ctx))
 		return 0;
@@ -1887,7 +3915,8 @@ static u64 perf_event_time_now(struct perf_event *event, u64 now)
 
 static enum event_type_t get_event_type(struct perf_event *event)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_event *leader = safec_event_leader(event);
 	enum event_type_t event_type;
 
 	lockdep_assert_held(&ctx->lock);
@@ -1896,11 +3925,11 @@ static enum event_type_t get_event_type(struct perf_event *event)
 	 * It's 'group type', really, because if our group leader is
 	 * pinned, so are we.
 	 */
-	if (event->group_leader != event)
-		event = event->group_leader;
+	if (leader != event)
+		event = leader;
 
 	event_type = event->attr.pinned ? EVENT_PINNED : EVENT_FLEXIBLE;
-	if (!ctx->task)
+	if (!safec_ctx_task(ctx))
 		event_type |= EVENT_CPU;
 
 	return event_type;
@@ -1920,7 +3949,7 @@ static void init_event_group(struct perf_event *event)
  * based on event attrs bits.
  */
 static struct perf_event_groups *
-get_event_groups(struct perf_event *event, struct perf_event_context *ctx)
+get_event_groups(struct perf_event_context *ctx, const struct perf_event *event)
 {
 	if (event->attr.pinned)
 		return &ctx->pinned_groups;
@@ -1967,13 +3996,16 @@ perf_event_groups_cmp(const int left_cpu, const struct pmu *left_pmu,
 		return 1;
 
 	if (left_pmu) {
-		struct perf_event_pmu_context *__safec_nullable right_epc = right->pmu_ctx;
+		struct perf_event_pmu_context *__safec_nullable right_epc =
+			safec_event_epc(right);
+		struct pmu *__safec_nullable right_pmu;
 
 		if (!right_epc)
 			return 1;
-		if (left_pmu < right_epc->pmu)
+		right_pmu = safec_epc_pmu(right_epc);
+		if (left_pmu < right_pmu)
 			return -1;
-		if (left_pmu > right_epc->pmu)
+		if (left_pmu > right_pmu)
 			return 1;
 	}
 
@@ -2016,7 +4048,13 @@ perf_event_groups_cmp(const int left_cpu, const struct pmu *left_pmu,
 #define __node_2_pe(node) \
 	rb_entry((node), struct perf_event, group_node)
 
-static inline bool __group_less(struct rb_node *a, const struct rb_node *b)
+__unsafe static __always_inline struct perf_event *
+safec_rb_to_pe(const struct rb_node *node)
+{
+	return __node_2_pe(node);
+}
+
+__unsafe static inline bool __group_less(struct rb_node *a, const struct rb_node *b)
 {
 	struct perf_event *e = __node_2_pe(a);
 	struct perf_event_pmu_context *__safec_nullable epc = e->pmu_ctx;
@@ -2027,42 +4065,34 @@ static inline bool __group_less(struct rb_node *a, const struct rb_node *b)
 
 struct __group_key {
 	int cpu;
-	struct pmu *pmu;
-	struct cgroup *cgroup;
+	struct pmu *_Unchecked pmu;
+	struct cgroup *_Unchecked cgroup;
 };
 
-static inline int __group_cmp(const void *key, const struct rb_node *node)
+__unsafe static inline int __group_cmp(const void *key, const struct rb_node *node)
 {
 #ifdef __SAFE_C__
-	const struct __group_key *__single a;
-	const struct perf_event *b = __node_2_pe(node);
-
-	__unsafe {
-		a = __unsafe_forge_single(const struct __group_key *, key);
-	}
+	const struct __group_key *__single a =
+		__unsafe_forge_single(const struct __group_key *, key);
 #else
 	const struct __group_key *a = key;
-	const struct perf_event *b = __node_2_pe(node);
 #endif
+	const struct perf_event *b = __node_2_pe(node);
 
 	/* partial/subtree match: @cpu, @pmu, @cgroup; ignore: @group_index */
 	return perf_event_groups_cmp(a->cpu, a->pmu, a->cgroup, b->group_index, b);
 }
 
-static inline int
+__unsafe static inline int
 __group_cmp_ignore_cgroup(const void *key, const struct rb_node *node)
 {
 #ifdef __SAFE_C__
-	const struct __group_key *__single a;
-	const struct perf_event *b = __node_2_pe(node);
-
-	__unsafe {
-		a = __unsafe_forge_single(const struct __group_key *, key);
-	}
+	const struct __group_key *__single a =
+		__unsafe_forge_single(const struct __group_key *, key);
 #else
 	const struct __group_key *a = key;
-	const struct perf_event *b = __node_2_pe(node);
 #endif
+	const struct perf_event *b = __node_2_pe(node);
 
 	/* partial/subtree match: @cpu, @pmu, ignore: @cgroup, @group_index */
 	return perf_event_groups_cmp(a->cpu, a->pmu, event_cgroup(b),
@@ -2074,13 +4104,19 @@ __group_cmp_ignore_cgroup(const void *key, const struct rb_node *node)
  *   {@event->cpu, @event->pmu_ctx->pmu, event_cgroup(@event), ++@groups->index}
  * as key. This places it last inside the {cpu,pmu,cgroup} subtree.
  */
+static __always_inline void
+safec_rb_add_group(struct rb_node *node, struct rb_root *tree)
+{
+	rb_add(node, tree, __group_less);
+}
+
 static void
 perf_event_groups_insert(struct perf_event_groups *groups,
 			 struct perf_event *event)
 {
 	event->group_index = ++groups->index;
 
-	rb_add(&event->group_node, &groups->tree, __group_less);
+	safec_rb_add_group(&event->group_node, &groups->tree);
 }
 
 /*
@@ -2091,7 +4127,7 @@ add_event_to_groups(struct perf_event *event, struct perf_event_context *ctx)
 {
 	struct perf_event_groups *groups;
 
-	groups = get_event_groups(event, ctx);
+	groups = get_event_groups(ctx, event);
 	perf_event_groups_insert(groups, event);
 }
 
@@ -2103,7 +4139,7 @@ perf_event_groups_delete(struct perf_event_groups *groups,
 			 struct perf_event *event)
 {
 	WARN_ON_ONCE(RB_EMPTY_NODE(&event->group_node) ||
-		     RB_EMPTY_ROOT(&groups->tree));
+		     safec_rb_empty(&groups->tree));
 
 	rb_erase(&event->group_node, &groups->tree);
 	init_event_group(event);
@@ -2117,13 +4153,62 @@ del_event_from_groups(struct perf_event *event, struct perf_event_context *ctx)
 {
 	struct perf_event_groups *groups;
 
-	groups = get_event_groups(event, ctx);
+	groups = get_event_groups(ctx, event);
 	perf_event_groups_delete(groups, event);
 }
 
 /*
  * Get the leftmost event in the {cpu,pmu,cgroup} subtree.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct rb_node *__safec_nullable
+safec_rb_find_group(const struct rb_root *tree,
+		    const struct __group_key *key)
+{
+	return rb_find_first(key, tree, __group_cmp);
+}
+
+__unsafe static __always_inline struct rb_node *__safec_nullable
+safec_rb_find_group_ignore_cgroup(const struct rb_root *tree,
+				  const struct __group_key *key)
+{
+	return rb_find_first(key, tree, __group_cmp_ignore_cgroup);
+}
+
+__unsafe static __always_inline struct rb_node *__safec_nullable
+safec_rb_next_group(const struct rb_node *node, const struct __group_key *key)
+{
+	return rb_next_match(key, node, __group_cmp);
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_perf_groups_tree_first(struct perf_event_groups *groups)
+{
+	return rb_entry_safe(rb_first(&groups->tree), struct perf_event, group_node);
+}
+
+__unsafe static __always_inline struct perf_event *__safec_nullable
+safec_perf_groups_tree_next(const struct perf_event *pos)
+{
+	return rb_entry_safe(rb_next(&pos->group_node), struct perf_event, group_node);
+}
+#else
+#define safec_rb_find_group(t, k)	rb_find_first((k), (t), __group_cmp)
+#define safec_rb_find_group_ignore_cgroup(t, k) \
+	rb_find_first((k), (t), __group_cmp_ignore_cgroup)
+#define safec_rb_next_group(n, k)	rb_next_match((k), (n), __group_cmp)
+static __always_inline struct perf_event *__safec_nullable
+safec_perf_groups_tree_first(struct perf_event_groups *groups)
+{
+	return rb_entry_safe(rb_first(&groups->tree), struct perf_event, group_node);
+}
+static __always_inline struct perf_event *__safec_nullable
+safec_perf_groups_tree_next(const struct perf_event *pos)
+{
+	return rb_entry_safe(rb_next(&pos->group_node), struct perf_event, group_node);
+}
+#endif
+
 static struct perf_event *__safec_nullable
 perf_event_groups_first(struct perf_event_groups *groups, int cpu,
 			struct pmu *pmu, struct cgroup *__safec_nullable cgrp)
@@ -2135,9 +4220,9 @@ perf_event_groups_first(struct perf_event_groups *groups, int cpu,
 	};
 	struct rb_node *node;
 
-	node = rb_find_first(&key, &groups->tree, __group_cmp);
+	node = safec_rb_find_group(&groups->tree, &key);
 	if (node)
-		return __node_2_pe(node);
+		return safec_rb_to_pe(node);
 
 	return NULL;
 }
@@ -2152,9 +4237,9 @@ perf_event_groups_next(struct perf_event *event, struct pmu *pmu)
 	};
 	struct rb_node *next;
 
-	next = rb_next_match(&key, &event->group_node, __group_cmp);
+	next = safec_rb_next_group(&event->group_node, &key);
 	if (next)
-		return __node_2_pe(next);
+		return safec_rb_to_pe(next);
 
 	return NULL;
 }
@@ -2167,10 +4252,8 @@ perf_event_groups_next(struct perf_event *event, struct pmu *pmu)
  * Iterate through the whole groups tree.
  */
 #define perf_event_groups_for_each(event, groups)			\
-	for (event = rb_entry_safe(rb_first(&((groups)->tree)),		\
-				typeof(*event), group_node); event;	\
-		event = rb_entry_safe(rb_next(&event->group_node),	\
-				typeof(*event), group_node))
+	for (event = safec_perf_groups_tree_first(groups); event;	\
+	     event = safec_perf_groups_tree_next(event))
 
 /*
  * Does the event attribute request inherit with PERF_SAMPLE_READ
@@ -2199,7 +4282,7 @@ list_add_event(struct perf_event *event, struct perf_event_context *ctx)
 	 * list, group events are kept attached to the group so that
 	 * perf_group_detach can, at all times, locate all siblings.
 	 */
-	if (event->group_leader == event) {
+	if (safec_event_leader(event) == event) {
 		event->group_caps = event->event_caps;
 		add_event_to_groups(event, ctx);
 	}
@@ -2217,8 +4300,12 @@ list_add_event(struct perf_event *event, struct perf_event_context *ctx)
 		perf_cgroup_event_enable(event, ctx);
 
 	ctx->generation++;
-	if (event->pmu_ctx)
-		event->pmu_ctx->nr_events++;
+	if (safec_event_epc(event)) {
+		struct perf_event_pmu_context *epc = safec_event_epc(event);
+
+		if (epc)
+			epc->nr_events++;
+	}
 }
 
 /*
@@ -2309,7 +4396,7 @@ static void perf_event__header_size(struct perf_event *event)
 {
 	event->read_size =
 		__perf_event_read_size(event->attr.read_format,
-				       event->group_leader->nr_siblings);
+				       safec_event_leader(event)->nr_siblings);
 	__perf_event_header_size(event, event->attr.sample_type);
 }
 
@@ -2353,7 +4440,7 @@ static void perf_event__id_header_size(struct perf_event *event)
  */
 static bool perf_event_validate_size(struct perf_event *event)
 {
-	struct perf_event *sibling, *group_leader = event->group_leader;
+	struct perf_event *sibling, *group_leader = safec_event_leader(event);
 
 	if (__perf_event_read_size(event->attr.read_format,
 				   group_leader->nr_siblings + 1) > 16*1024)
@@ -2373,7 +4460,7 @@ static bool perf_event_validate_size(struct perf_event *event)
 	if (event == group_leader)
 		return true;
 
-	for_each_sibling_event(sibling, group_leader) {
+	safec_for_each_sibling(sibling, group_leader) {
 		if (__perf_event_read_size(sibling->attr.read_format,
 					   group_leader->nr_siblings + 1) > 16*1024)
 			return false;
@@ -2384,9 +4471,12 @@ static bool perf_event_validate_size(struct perf_event *event)
 
 static void perf_group_attach(struct perf_event *event)
 {
-	struct perf_event *group_leader = event->group_leader, *pos;
+	struct perf_event_context *__safec_nullable ctx = safec_event_ctx(event);
+	struct perf_event *group_leader = safec_event_leader(event), *pos;
 
-	lockdep_assert_held(&event->ctx->lock);
+	if (WARN_ON_ONCE(!ctx))
+		return;
+	lockdep_assert_held(&ctx->lock);
 
 	/*
 	 * We can have double attach due to group movement (move_group) in
@@ -2400,17 +4490,13 @@ static void perf_group_attach(struct perf_event *event)
 	if (group_leader == event)
 		return;
 
-	WARN_ON_ONCE(group_leader->ctx != event->ctx);
+	WARN_ON_ONCE(safec_event_ctx(group_leader) != safec_event_ctx(event));
 
-	group_leader->group_caps &= event->event_caps;
+	safec_event_link_to_leader(event);
 
-	list_add_tail(&event->sibling_list, &group_leader->sibling_list);
-	group_leader->nr_siblings++;
-	group_leader->group_generation++;
+	perf_event__header_size(safec_event_leader(event));
 
-	perf_event__header_size(group_leader);
-
-	for_each_sibling_event(pos, group_leader)
+	safec_for_each_sibling(pos, safec_event_leader(event))
 		perf_event__header_size(pos);
 }
 
@@ -2421,7 +4507,7 @@ static void perf_group_attach(struct perf_event *event)
 static void
 list_del_event(struct perf_event *event, struct perf_event_context *ctx)
 {
-	WARN_ON_ONCE(event->ctx != ctx);
+	WARN_ON_ONCE(safec_event_ctx(event) != ctx);
 	lockdep_assert_held(&ctx->lock);
 
 	/*
@@ -2442,24 +4528,25 @@ list_del_event(struct perf_event *event, struct perf_event_context *ctx)
 
 	list_del_rcu(&event->event_entry);
 
-	if (event->group_leader == event)
+	if (safec_event_leader(event) == event)
 		del_event_from_groups(event, ctx);
 
 	ctx->generation++;
-	if (event->pmu_ctx)
-		event->pmu_ctx->nr_events--;
+	if (safec_event_epc(event)) {
+		struct perf_event_pmu_context *epc = safec_event_epc(event);
+
+		if (epc)
+			epc->nr_events--;
+	}
 }
 
 static int
 perf_aux_output_match(struct perf_event *event, struct perf_event *aux_event)
 {
-	if (!has_aux(aux_event))
+	if (!safec_has_aux(aux_event))
 		return 0;
 
-	if (!event->pmu->aux_output_match)
-		return 0;
-
-	return event->pmu->aux_output_match(aux_event);
+	return safec_event_pmu_aux_match_op(event, aux_event);
 }
 
 static void put_event(struct perf_event *event);
@@ -2467,7 +4554,7 @@ static void __event_disable(struct perf_event *event,
 			    struct perf_event_context *ctx,
 			    enum perf_event_state state);
 
-static void perf_put_aux_event(struct perf_event *event)
+__unsafe static void perf_put_aux_event(struct perf_event *event)
 {
 	struct perf_event_context *ctx = event->ctx;
 	struct perf_event *iter;
@@ -2504,12 +4591,14 @@ static void perf_put_aux_event(struct perf_event *event)
 
 static bool perf_need_aux_event(struct perf_event *event)
 {
-	return event->attr.aux_output || has_aux_action(event);
+	return event->attr.aux_output || safec_has_aux_action(event);
 }
 
 static int perf_get_aux_event(struct perf_event *event,
 			      struct perf_event *group_leader)
 {
+	struct pmu *__safec_nullable leader_pmu;
+
 	/*
 	 * Our group leader must be an aux event if we want to be
 	 * an aux_output. This way, the aux event will precede its
@@ -2529,11 +4618,14 @@ static int perf_get_aux_event(struct perf_event *event,
 	    !perf_aux_output_match(event, group_leader))
 		return 0;
 
+	leader_pmu = safec_event_pmu(group_leader);
+	if (!leader_pmu)
+		return 0;
 	if ((event->attr.aux_pause || event->attr.aux_resume) &&
-	    !(group_leader->pmu->capabilities & PERF_PMU_CAP_AUX_PAUSE))
+	    !(leader_pmu->capabilities & PERF_PMU_CAP_AUX_PAUSE))
 		return 0;
 
-	if (event->attr.aux_sample_size && !group_leader->pmu->snapshot_aux)
+	if (event->attr.aux_sample_size && !safec_pmu_has_snapshot_aux(leader_pmu))
 		return 0;
 
 	if (!atomic_long_inc_not_zero(&group_leader->refcount))
@@ -2545,7 +4637,7 @@ static int perf_get_aux_event(struct perf_event *event,
 	 * group in torn down, the aux_output events loose their
 	 * link to the aux_event and can't schedule any more.
 	 */
-	event->aux_event = group_leader;
+	safec_event_set_aux(event, group_leader);
 
 	return 1;
 }
@@ -2563,6 +4655,12 @@ static inline struct list_head *get_event_list(struct perf_event *event)
 #endif
 }
 
+__unsafe static __always_inline void
+safec_event_add_active_tail(struct perf_event *event)
+{
+	list_add_tail(&event->active_list, get_event_list(event));
+}
+
 /* @sibling must already be unlinked from its old leader's sibling_list. */
 static void perf_promote_sibling_to_leader(struct perf_event *sibling,
 					   struct perf_event_context *ctx,
@@ -2578,14 +4676,14 @@ static void perf_promote_sibling_to_leader(struct perf_event *sibling,
 	if (sibling->event_caps & PERF_EV_CAP_SIBLING)
 		__event_disable(sibling, ctx, PERF_EVENT_STATE_ERROR);
 
-	sibling->group_leader = sibling;
+	safec_event_set_leader(sibling, sibling);
 	sibling->group_caps = group_caps;
 
 	if (sibling->attach_state & PERF_ATTACH_CONTEXT) {
 		add_event_to_groups(sibling, ctx);
 
 		if (sibling->state == PERF_EVENT_STATE_ACTIVE)
-			list_add_tail(&sibling->active_list, get_event_list(sibling));
+			safec_event_add_active_tail(sibling);
 	}
 
 	perf_event__header_size(sibling);
@@ -2593,9 +4691,9 @@ static void perf_promote_sibling_to_leader(struct perf_event *sibling,
 
 static void perf_group_detach(struct perf_event *event)
 {
-	struct perf_event *leader = event->group_leader;
+	struct perf_event *leader = safec_event_leader(event);
 	struct perf_event *sibling, *tmp;
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
 
 	lockdep_assert_held(&ctx->lock);
 
@@ -2613,9 +4711,7 @@ static void perf_group_detach(struct perf_event *event)
 	 * If this is a sibling, remove it from its group.
 	 */
 	if (leader != event) {
-		list_del_init(&event->sibling_list);
-		leader->nr_siblings--;
-		leader->group_generation++;
+		safec_event_unlink_from_leader(event);
 		perf_promote_sibling_to_leader(event, ctx, event->event_caps);
 		goto out;
 	}
@@ -2625,18 +4721,20 @@ static void perf_group_detach(struct perf_event *event)
 	 * upgrade the siblings to singleton events by adding them
 	 * to whatever list we are on.
 	 */
-	list_for_each_entry_safe(sibling, tmp, &event->sibling_list, sibling_list) {
+	while ((sibling = safec_sib_list_first(&event->sibling_list)) != NULL) {
 		list_del_init(&sibling->sibling_list);
 
 		/* Inherit group flags from the previous leader */
-		perf_promote_sibling_to_leader(sibling, ctx, event->group_caps);
+		perf_promote_sibling_to_leader(sibling, safec_event_ctx(event),
+					       event->group_caps);
 
-		WARN_ON_ONCE(sibling->ctx != event->ctx);
+		WARN_ON_ONCE(safec_event_ctx(sibling) != safec_event_ctx(event));
 	}
 	event->nr_siblings = 0;
 
 out:
-	for_each_sibling_event(tmp, leader)
+	leader = safec_event_leader(event);
+	safec_for_each_sibling(tmp, leader)
 		perf_event__header_size(tmp);
 
 	perf_event__header_size(leader);
@@ -2644,7 +4742,7 @@ out:
 
 static void perf_child_detach(struct perf_event *event)
 {
-	struct perf_event *parent_event = event->parent;
+	struct perf_event *__safec_nullable parent_event = safec_event_parent(event);
 
 	if (!(event->attach_state & PERF_ATTACH_CHILD))
 		return;
@@ -2683,17 +4781,17 @@ static inline bool is_event_in_freq_mode(struct perf_event *event)
 static void
 event_sched_out(struct perf_event *event, struct perf_event_context *ctx)
 {
-	struct perf_event_pmu_context *epc = event->pmu_ctx;
+	struct perf_event_pmu_context *__safec_nullable epc;
 	struct perf_cpu_pmu_context *cpc;
+	struct pmu *pmu;
 	enum perf_event_state state = PERF_EVENT_STATE_INACTIVE;
 
-	if (!epc)
+	if (!safec_event_epc(event))
 		return;
-	cpc = this_cpc(epc->pmu);
 
 	// XXX cpc serialization, probably per-cpu IRQ disabled
 
-	WARN_ON_ONCE(event->ctx != ctx);
+	WARN_ON_ONCE(safec_event_ctx(event) != ctx);
 	lockdep_assert_held(&ctx->lock);
 
 	if (event->state != PERF_EVENT_STATE_ACTIVE)
@@ -2706,9 +4804,15 @@ event_sched_out(struct perf_event *event, struct perf_event_context *ctx)
 	 */
 	list_del_init(&event->active_list);
 
-	perf_pmu_disable(event->pmu);
+	epc = safec_event_epc(event);
+	if (!epc)
+		return;
+	pmu = safec_epc_pmu(epc);
+	cpc = this_cpc(pmu);
 
-	event->pmu->del(event, 0);
+	perf_pmu_disable(pmu);
+
+	safec_event_pmu_del_op(event, 0);
 	event->oncpu = -1;
 
 	if (event->pending_disable) {
@@ -2719,7 +4823,7 @@ event_sched_out(struct perf_event *event, struct perf_event_context *ctx)
 
 	perf_event_set_state(event, state);
 
-	if (!is_software_event(event))
+	if (!safec_is_software_event(event))
 		cpc->active_oncpu--;
 	if (is_event_in_freq_mode(event)) {
 		ctx->nr_freq--;
@@ -2728,25 +4832,26 @@ event_sched_out(struct perf_event *event, struct perf_event_context *ctx)
 	if (event->attr.exclusive || !cpc->active_oncpu)
 		cpc->exclusive = 0;
 
-	perf_pmu_enable(event->pmu);
+	perf_pmu_enable(pmu);
 }
 
 static void
 group_sched_out(struct perf_event *group_event, struct perf_event_context *ctx)
 {
+	struct perf_event_pmu_context *__safec_nullable epc = safec_event_epc(group_event);
 	struct perf_event *event;
 
-	if (group_event->state != PERF_EVENT_STATE_ACTIVE || !group_event->pmu_ctx)
+	if (group_event->state != PERF_EVENT_STATE_ACTIVE || !epc)
 		return;
 
-	perf_assert_pmu_disabled(group_event->pmu_ctx->pmu);
+	perf_assert_pmu_disabled(safec_epc_pmu(epc));
 
 	event_sched_out(group_event, ctx);
 
 	/*
 	 * Schedule out siblings (if any):
 	 */
-	for_each_sibling_event(event, group_event)
+	safec_for_each_sibling(event, group_event)
 		event_sched_out(event, ctx);
 }
 
@@ -2814,13 +4919,15 @@ __perf_remove_from_context(struct perf_event *event,
 			   struct perf_event_context *ctx,
 			   void *__safec_nullable info)
 {
-	struct perf_event_pmu_context *pmu_ctx = event->pmu_ctx;
+	struct perf_event_pmu_context *__safec_nullable pmu_ctx = safec_event_epc(event);
+	struct pmu *pmu;
 	enum perf_event_state state = PERF_EVENT_STATE_OFF;
 	unsigned long flags = (unsigned long)info;
 
 	if (!pmu_ctx)
 		return;
-	perf_pmu_disable(pmu_ctx->pmu);
+	pmu = safec_epc_pmu(pmu_ctx);
+	perf_pmu_disable(pmu);
 	ctx_time_update(cpuctx, ctx);
 
 	/*
@@ -2838,7 +4945,7 @@ __perf_remove_from_context(struct perf_event *event,
 	 * When disabling a group leader, the whole group becomes ineligible
 	 * to run, so schedule out the full group.
 	 */
-	if (!(flags & DETACH_GROUP) && event == event->group_leader)
+	if (!(flags & DETACH_GROUP) && event == safec_event_leader(event))
 		group_sched_out(event, ctx);
 
 	__event_disable(event, ctx, state);
@@ -2852,11 +4959,12 @@ __perf_remove_from_context(struct perf_event *event,
 	if (!pmu_ctx->nr_events) {
 		pmu_ctx->rotate_necessary = 0;
 
-		if (ctx->task && ctx->is_active) {
-			struct perf_cpu_pmu_context *cpc = this_cpc(pmu_ctx->pmu);
+		if (safec_ctx_task(ctx) && ctx->is_active) {
+			struct perf_cpu_pmu_context *cpc = this_cpc(pmu);
 
-			WARN_ON_ONCE(cpc->task_epc && cpc->task_epc != pmu_ctx);
-			cpc->task_epc = NULL;
+			WARN_ON_ONCE(safec_cpc_task_epc(cpc) &&
+				     safec_cpc_task_epc(cpc) != pmu_ctx);
+			safec_cpc_set_task_epc(cpc, NULL);
 		}
 	}
 
@@ -2865,12 +4973,12 @@ __perf_remove_from_context(struct perf_event *event,
 			update_cgrp_time_from_cpuctx(cpuctx, true);
 
 		ctx->is_active = 0;
-		if (ctx->task) {
-			WARN_ON_ONCE(cpuctx->task_ctx != ctx);
-			cpuctx->task_ctx = NULL;
+		if (safec_ctx_task(ctx)) {
+			WARN_ON_ONCE(__safec_cpuctx_task_ctx(cpuctx) != ctx);
+			safec_cpuctx_set_task_ctx(cpuctx, NULL);
 		}
 	}
-	perf_pmu_enable(pmu_ctx->pmu);
+	perf_pmu_enable(pmu);
 }
 
 /*
@@ -2883,9 +4991,33 @@ __perf_remove_from_context(struct perf_event *event,
  * When called from perf_event_exit_task, it's OK because the
  * context has been detached from its task.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+safec_perf_remove_local_ctx(struct perf_event *event,
+			    struct perf_cpu_context *cpuctx,
+			    struct perf_event_context *ctx,
+			    unsigned long flags)
+{
+	__perf_remove_from_context(event, cpuctx, ctx,
+				   __safec_perf_forge_ulong(flags));
+}
+
+__unsafe static __always_inline void
+safec_perf_remove_ipi_ctx(struct perf_event *event, unsigned long flags)
+{
+	event_function_call(event, __perf_remove_from_context,
+			    __safec_perf_forge_ulong(flags));
+}
+#else
+#define safec_perf_remove_local_ctx(event, cpuctx, ctx, flags) \
+	__perf_remove_from_context((event), (cpuctx), (ctx), (void *)(flags))
+#define safec_perf_remove_ipi_ctx(event, flags) \
+	event_function_call((event), __perf_remove_from_context, (void *)(flags))
+#endif
+
 static void perf_remove_from_context(struct perf_event *event, unsigned long flags)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
 
 	lockdep_assert_held(&ctx->mutex);
 
@@ -2896,24 +5028,13 @@ static void perf_remove_from_context(struct perf_event *event, unsigned long fla
 	 */
 	raw_spin_lock_irq(&ctx->lock);
 	if (!ctx->is_active) {
-#ifdef __SAFE_C__
-		__perf_remove_from_context(event, this_cpu_ptr(&perf_cpu_context),
-					   ctx, __safec_perf_forge_ulong(flags));
-#else
-		__perf_remove_from_context(event, this_cpu_ptr(&perf_cpu_context),
-					   ctx, (void *)flags);
-#endif
+		safec_perf_remove_local_ctx(event, perf_this_cpuctx(), ctx, flags);
 		raw_spin_unlock_irq(&ctx->lock);
 		return;
 	}
 	raw_spin_unlock_irq(&ctx->lock);
 
-#ifdef __SAFE_C__
-	event_function_call(event, __perf_remove_from_context,
-			    __safec_perf_forge_ulong(flags));
-#else
-	event_function_call(event, __perf_remove_from_context, (void *)flags);
-#endif
+	safec_perf_remove_ipi_ctx(event, flags);
 }
 
 static void __event_disable(struct perf_event *event,
@@ -2934,19 +5055,21 @@ static void __perf_event_disable(struct perf_event *event,
 				 struct perf_event_context *ctx,
 				 void *__safec_nullable info)
 {
-	struct perf_event_pmu_context *epc = event->pmu_ctx;
+	struct perf_event_pmu_context *__safec_nullable epc = safec_event_epc(event);
+	struct pmu *pmu;
 
 	if (event->state < PERF_EVENT_STATE_INACTIVE || !epc)
 		return;
 
-	perf_pmu_disable(epc->pmu);
+	pmu = safec_epc_pmu(epc);
+	perf_pmu_disable(pmu);
 	ctx_time_update_event(ctx, event);
 
 	/*
 	 * When disabling a group leader, the whole group becomes ineligible
 	 * to run, so schedule out the full group.
 	 */
-	if (event == event->group_leader)
+	if (event == safec_event_leader(event))
 		group_sched_out(event, ctx);
 
 	/*
@@ -2955,7 +5078,7 @@ static void __perf_event_disable(struct perf_event *event,
 	 */
 	__event_disable(event, ctx, PERF_EVENT_STATE_OFF);
 
-	perf_pmu_enable(epc->pmu);
+	perf_pmu_enable(pmu);
 }
 
 /*
@@ -2974,7 +5097,7 @@ static void __perf_event_disable(struct perf_event *event,
  */
 static void _perf_event_disable(struct perf_event *event)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
 
 	raw_spin_lock_irq(&ctx->lock);
 	if (event->state <= PERF_EVENT_STATE_OFF) {
@@ -3023,8 +5146,8 @@ static void perf_event_unthrottle(struct perf_event *event, bool start)
 
 	event->hw.interrupts = 0;
 	if (start)
-		event->pmu->start(event, 0);
-	if (event == event->group_leader)
+		safec_event_pmu_start_op(event, 0);
+	if (event == safec_event_leader(event))
 		perf_log_throttle(event, 1);
 }
 
@@ -3034,41 +5157,43 @@ static void perf_event_throttle(struct perf_event *event)
 		return;
 
 	event->hw.interrupts = MAX_INTERRUPTS;
-	event->pmu->stop(event, 0);
-	if (event == event->group_leader)
+	safec_event_pmu_stop_op(event, 0);
+	if (event == safec_event_leader(event))
 		perf_log_throttle(event, 0);
 }
 
 static void perf_event_unthrottle_group(struct perf_event *event, bool skip_start_event)
 {
-	struct perf_event *sibling, *leader = event->group_leader;
+	struct perf_event *sibling, *leader = safec_event_leader(event);
 
 	perf_event_unthrottle(leader, skip_start_event ? leader != event : true);
-	for_each_sibling_event(sibling, leader)
+	safec_for_each_sibling(sibling, leader)
 		perf_event_unthrottle(sibling, skip_start_event ? sibling != event : true);
 }
 
 static void perf_event_throttle_group(struct perf_event *event)
 {
-	struct perf_event *sibling, *leader = event->group_leader;
+	struct perf_event *sibling, *leader = safec_event_leader(event);
 
 	perf_event_throttle(leader);
-	for_each_sibling_event(sibling, leader)
+	safec_for_each_sibling(sibling, leader)
 		perf_event_throttle(sibling);
 }
 
 static int
 event_sched_in(struct perf_event *event, struct perf_event_context *ctx)
 {
-	struct perf_event_pmu_context *epc = event->pmu_ctx;
+	struct perf_event_pmu_context *__safec_nullable epc = safec_event_epc(event);
 	struct perf_cpu_pmu_context *cpc;
+	struct pmu *pmu;
 	int ret = 0;
 
 	if (!epc)
 		return -EINVAL;
-	cpc = this_cpc(epc->pmu);
+	pmu = safec_epc_pmu(epc);
+	cpc = this_cpc(pmu);
 
-	WARN_ON_ONCE(event->ctx != ctx);
+	WARN_ON_ONCE(safec_event_ctx(event) != ctx);
 
 	lockdep_assert_held(&ctx->lock);
 
@@ -3092,18 +5217,18 @@ event_sched_in(struct perf_event *event, struct perf_event_context *ctx)
 	if (unlikely(event->hw.interrupts == MAX_INTERRUPTS))
 		perf_event_unthrottle(event, false);
 
-	perf_pmu_disable(event->pmu);
+	perf_pmu_disable(pmu);
 
 	perf_log_itrace_start(event);
 
-	if (event->pmu->add(event, PERF_EF_START)) {
+	if (safec_event_pmu_add_op(event, PERF_EF_START)) {
 		perf_event_set_state(event, PERF_EVENT_STATE_INACTIVE);
 		event->oncpu = -1;
 		ret = -EAGAIN;
 		goto out;
 	}
 
-	if (!is_software_event(event))
+	if (!safec_is_software_event(event))
 		cpc->active_oncpu++;
 	if (is_event_in_freq_mode(event)) {
 		ctx->nr_freq++;
@@ -3113,7 +5238,7 @@ event_sched_in(struct perf_event *event, struct perf_event_context *ctx)
 		cpc->exclusive = 1;
 
 out:
-	perf_pmu_enable(event->pmu);
+	perf_pmu_enable(pmu);
 
 	return ret;
 }
@@ -3121,16 +5246,16 @@ out:
 static int
 group_sched_in(struct perf_event *group_event, struct perf_event_context *ctx)
 {
+	struct perf_event_pmu_context *__safec_nullable epc = safec_event_epc(group_event);
 	struct perf_event *event, *partial_group = NULL;
 	struct pmu *pmu;
 
-	if (group_event->state == PERF_EVENT_STATE_OFF || !group_event->pmu_ctx)
+	if (group_event->state == PERF_EVENT_STATE_OFF || !epc)
 		return 0;
 
-	pmu = group_event->pmu_ctx->pmu;
+	pmu = safec_epc_pmu(epc);
 
-	if (pmu->start_txn)
-		pmu->start_txn(pmu, PERF_PMU_TXN_ADD);
+	safec_pmu_txn_start(pmu, PERF_PMU_TXN_ADD);
 
 	if (event_sched_in(group_event, ctx))
 		goto error;
@@ -3138,14 +5263,14 @@ group_sched_in(struct perf_event *group_event, struct perf_event_context *ctx)
 	/*
 	 * Schedule in siblings as one group (if any):
 	 */
-	for_each_sibling_event(event, group_event) {
+	safec_for_each_sibling(event, group_event) {
 		if (event_sched_in(event, ctx)) {
 			partial_group = event;
 			goto group_error;
 		}
 	}
 
-	if (!pmu->commit_txn || !pmu->commit_txn(pmu))
+	if (!safec_pmu_txn_commit(pmu))
 		return 0;
 
 group_error:
@@ -3154,7 +5279,7 @@ group_error:
 	 * partial group before returning:
 	 * The events up to the failed event are scheduled out normally.
 	 */
-	for_each_sibling_event(event, group_event) {
+	safec_for_each_sibling(event, group_event) {
 		if (event == partial_group)
 			break;
 
@@ -3163,8 +5288,7 @@ group_error:
 	event_sched_out(group_event, ctx);
 
 error:
-	if (pmu->cancel_txn)
-		pmu->cancel_txn(pmu);
+	safec_pmu_txn_cancel(pmu);
 	return -EAGAIN;
 }
 
@@ -3173,12 +5297,12 @@ error:
  */
 static int group_can_go_on(struct perf_event *event, int can_add_hw)
 {
-	struct perf_event_pmu_context *epc = event->pmu_ctx;
+	struct perf_event_pmu_context *__safec_nullable epc = safec_event_epc(event);
 	struct perf_cpu_pmu_context *cpc;
 
 	if (!epc)
 		return 0;
-	cpc = this_cpc(epc->pmu);
+	cpc = this_cpc(safec_epc_pmu(epc));
 
 	/*
 	 * Groups consisting entirely of software events can always go on.
@@ -3215,12 +5339,13 @@ static void task_ctx_sched_out(struct perf_event_context *ctx,
 			       struct pmu *__safec_nullable pmu,
 			       enum event_type_t event_type)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *__safec_nullable task_ctx = __safec_cpuctx_task_ctx(cpuctx);
 
-	if (!cpuctx->task_ctx)
+	if (!task_ctx)
 		return;
 
-	if (WARN_ON_ONCE(ctx != cpuctx->task_ctx))
+	if (WARN_ON_ONCE(ctx != task_ctx))
 		return;
 
 	ctx_sched_out(ctx, pmu, event_type);
@@ -3271,11 +5396,11 @@ static void ctx_resched(struct perf_cpu_context *cpuctx,
 	event_type &= EVENT_ALL;
 
 	for_each_epc(epc, &cpuctx->ctx, pmu, 0)
-		perf_pmu_disable(epc->pmu);
+		perf_pmu_disable(safec_epc_pmu(epc));
 
 	if (task_ctx) {
 		for_each_epc(epc, task_ctx, pmu, 0)
-			perf_pmu_disable(epc->pmu);
+			perf_pmu_disable(safec_epc_pmu(epc));
 
 		task_ctx_sched_out(task_ctx, pmu, event_type);
 	}
@@ -3295,18 +5420,18 @@ static void ctx_resched(struct perf_cpu_context *cpuctx,
 	perf_event_sched_in(cpuctx, task_ctx, pmu, 0);
 
 	for_each_epc(epc, &cpuctx->ctx, pmu, 0)
-		perf_pmu_enable(epc->pmu);
+		perf_pmu_enable(safec_epc_pmu(epc));
 
 	if (task_ctx) {
 		for_each_epc(epc, task_ctx, pmu, 0)
-			perf_pmu_enable(epc->pmu);
+			perf_pmu_enable(safec_epc_pmu(epc));
 	}
 }
 
 void perf_pmu_resched(struct pmu *pmu)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *task_ctx = cpuctx->task_ctx;
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *task_ctx = __safec_cpuctx_task_ctx(cpuctx);
 
 	perf_ctx_lock(cpuctx, task_ctx);
 	ctx_resched(cpuctx, task_ctx, pmu, EVENT_ALL|EVENT_CPU);
@@ -3322,26 +5447,24 @@ void perf_pmu_resched(struct pmu *pmu)
 static int  __perf_install_in_context(void *info)
 {
 #ifdef __SAFE_C__
-	struct perf_event *__single event;
-
-	__unsafe {
-		event = __unsafe_forge_single(struct perf_event *, info);
-	}
+	struct perf_event *__single event = safec_perf_forge_event(info);
 #else
 	struct perf_event *event = info;
 #endif
-	struct perf_event_context *ctx = event->ctx;
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *task_ctx = cpuctx->task_ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *task_ctx = __safec_cpuctx_task_ctx(cpuctx);
+	struct task_struct *__safec_nullable ctx_task = safec_ctx_task(ctx);
+	struct perf_event_pmu_context *__safec_nullable epc;
 	bool reprogram = true;
 	int ret = 0;
 
 	raw_spin_lock(&cpuctx->ctx.lock);
-	if (ctx->task) {
+	if (ctx_task) {
 		raw_spin_lock(&ctx->lock);
 		task_ctx = ctx;
 
-		reprogram = (ctx->task == current);
+		reprogram = safec_is_current(ctx_task);
 
 		/*
 		 * If the task is running, it must be running on this CPU,
@@ -3350,12 +5473,13 @@ static int  __perf_install_in_context(void *info)
 		 * If its not running, we don't care, ctx->lock will
 		 * serialize against it becoming runnable.
 		 */
-		if (task_curr(ctx->task) && !reprogram) {
+		if (task_curr(ctx_task) && !reprogram) {
 			ret = -ESRCH;
 			goto unlock;
 		}
 
-		WARN_ON_ONCE(reprogram && cpuctx->task_ctx && cpuctx->task_ctx != ctx);
+		WARN_ON_ONCE(reprogram && __safec_cpuctx_task_ctx(cpuctx) &&
+			     __safec_cpuctx_task_ctx(cpuctx) != ctx);
 	} else if (task_ctx) {
 		raw_spin_lock(&task_ctx->lock);
 	}
@@ -3366,16 +5490,17 @@ static int  __perf_install_in_context(void *info)
 		 * If the current cgroup doesn't match the event's
 		 * cgroup, we should not try to schedule it.
 		 */
-		struct perf_cgroup *cgrp = perf_cgroup_from_task(current, ctx);
+		struct perf_cgroup *cgrp = safec_current_cgroup(ctx);
 		reprogram = cgroup_is_descendant(cgrp->css.cgroup,
 					event->cgrp->css.cgroup);
 	}
 #endif
 
-	if (reprogram && event->pmu_ctx) {
+	epc = safec_event_epc(event);
+	if (reprogram && epc) {
 		ctx_time_freeze(cpuctx, ctx);
 		add_event_to_ctx(event, ctx);
-		ctx_resched(cpuctx, task_ctx, event->pmu_ctx->pmu,
+		ctx_resched(cpuctx, task_ctx, safec_epc_pmu(epc),
 			    get_event_type(event));
 	} else {
 		add_event_to_ctx(event, ctx);
@@ -3400,7 +5525,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 			struct perf_event *event,
 			int cpu)
 {
-	struct task_struct *task = READ_ONCE(ctx->task);
+	struct task_struct *__safec_nullable task = safec_ctx_task_read(ctx);
 
 	lockdep_assert_held(&ctx->mutex);
 
@@ -3413,7 +5538,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 	 * Ensures that if we can observe event->ctx, both the event and ctx
 	 * will be 'complete'. See perf_iterate_sb_cpu().
 	 */
-	smp_store_release(&event->ctx, ctx);
+	safec_event_store_ctx_rel(event, ctx);
 
 	/*
 	 * perf_event_attr::disabled events will not run and can be initialized
@@ -3426,7 +5551,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 	if (__perf_effective_state(event) == PERF_EVENT_STATE_OFF &&
 	    ctx->nr_events && !is_cgroup_event(event)) {
 		raw_spin_lock_irq(&ctx->lock);
-		if (__safec_perf_is_tombstone(ctx->task)) {
+		if (__safec_perf_is_task_tombstone(safec_ctx_task(ctx))) {
 			raw_spin_unlock_irq(&ctx->lock);
 			return;
 		}
@@ -3437,7 +5562,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 
 	if (!task) {
 #ifdef __SAFE_C__
-		__safec_perf_cpu_call_ptr(cpu, __perf_install_in_context, event);
+		__safec_perf_cpu_call_event(cpu, __perf_install_in_context, event);
 #else
 		cpu_function_call(cpu, __perf_install_in_context, event);
 #endif
@@ -3447,7 +5572,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 	/*
 	 * Should not happen, we validate the ctx is still alive before calling.
 	 */
-	if (__safec_perf_is_tombstone(task)) {
+	if (__safec_perf_is_task_tombstone(task)) {
 		WARN_ON_ONCE(1);
 		return;
 	}
@@ -3485,15 +5610,15 @@ perf_install_in_context(struct perf_event_context *ctx,
 	smp_mb();
 again:
 #ifdef __SAFE_C__
-	if (!__safec_perf_task_call_ptr(task, __perf_install_in_context, event))
+	if (!__safec_perf_task_call_event(task, __perf_install_in_context, event))
 #else
 	if (!task_function_call(task, __perf_install_in_context, event))
 #endif
 		return;
 
 	raw_spin_lock_irq(&ctx->lock);
-	task = ctx->task;
-	if (WARN_ON_ONCE(__safec_perf_is_tombstone(task))) {
+	task = safec_ctx_task(ctx);
+	if (!task || WARN_ON_ONCE(__safec_perf_is_task_tombstone(task))) {
 		/*
 		 * Cannot happen because we already checked above (which also
 		 * cannot happen), and we hold ctx->mutex, which serializes us
@@ -3522,8 +5647,9 @@ static void __perf_event_enable(struct perf_event *event,
 				struct perf_event_context *ctx,
 				void *__safec_nullable info)
 {
-	struct perf_event *leader = event->group_leader;
-	struct perf_event_context *task_ctx;
+	struct perf_event *leader = safec_event_leader(event);
+	struct perf_event_context *__safec_nullable task_ctx;
+	struct perf_event_pmu_context *__safec_nullable epc;
 
 	if (event->state >= PERF_EVENT_STATE_INACTIVE ||
 	    event->state <= PERF_EVENT_STATE_ERROR)
@@ -3547,12 +5673,14 @@ static void __perf_event_enable(struct perf_event *event,
 	if (leader != event && leader->state != PERF_EVENT_STATE_ACTIVE)
 		return;
 
-	task_ctx = cpuctx->task_ctx;
-	if (ctx->task)
+	task_ctx = __safec_cpuctx_task_ctx(cpuctx);
+	if (safec_ctx_task(ctx))
 		WARN_ON_ONCE(task_ctx != ctx);
 
-	if (event->pmu_ctx)
-		ctx_resched(cpuctx, task_ctx, event->pmu_ctx->pmu, get_event_type(event));
+	epc = safec_event_epc(event);
+	if (epc)
+		ctx_resched(cpuctx, task_ctx, safec_epc_pmu(epc),
+			    get_event_type(event));
 }
 
 /*
@@ -3566,7 +5694,7 @@ static void __perf_event_enable(struct perf_event *event,
  */
 static void _perf_event_enable(struct perf_event *event)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
 
 	raw_spin_lock_irq(&ctx->lock);
 	if (event->state >= PERF_EVENT_STATE_INACTIVE ||
@@ -3588,7 +5716,7 @@ out:
 		 * Detached SIBLING events cannot leave ERROR state.
 		 */
 		if (event->event_caps & PERF_EV_CAP_SIBLING &&
-		    event->group_leader == event)
+		    safec_event_leader(event) == event)
 			goto out;
 
 		event->state = PERF_EVENT_STATE_OFF;
@@ -3612,20 +5740,19 @@ void perf_event_enable(struct perf_event *event)
 EXPORT_SYMBOL_GPL(perf_event_enable);
 
 struct stop_event_data {
-	struct perf_event	*event;
+	struct perf_event	*_Unchecked event;
 	unsigned int		restart;
 };
 
 static int __perf_event_stop(void *info)
 {
 #ifdef __SAFE_C__
-	struct stop_event_data *__single sd;
+	struct stop_event_data *__single sd = safec_perf_forge_stop_data(info);
 	struct perf_event *event;
 
 	__unsafe {
-		sd = __unsafe_forge_single(struct stop_event_data *, info);
+		event = sd->event;
 	}
-	event = sd->event;
 #else
 	struct stop_event_data *sd = info;
 	struct perf_event *event = sd->event;
@@ -3645,7 +5772,7 @@ static int __perf_event_stop(void *info)
 	if (READ_ONCE(event->oncpu) != smp_processor_id())
 		return -EAGAIN;
 
-	event->pmu->stop(event, PERF_EF_UPDATE);
+	safec_event_pmu_stop_op(event, PERF_EF_UPDATE);
 
 	/*
 	 * May race with the actual stop (through perf_pmu_output_stop()),
@@ -3657,10 +5784,20 @@ static int __perf_event_stop(void *info)
 	 * while restarting.
 	 */
 	if (sd->restart)
-		event->pmu->start(event, 0);
+		safec_event_pmu_start_op(event, 0);
 
 	return 0;
 }
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+safec_perf_stop_ipi(int cpu, struct stop_event_data *sd)
+{
+	return cpu_function_call(cpu, __perf_event_stop, sd);
+}
+#else
+#define safec_perf_stop_ipi(cpu, sd) cpu_function_call((cpu), __perf_event_stop, (sd))
+#endif
 
 static int perf_event_stop(struct perf_event *event, int restart)
 {
@@ -3682,13 +5819,7 @@ static int perf_event_stop(struct perf_event *event, int restart)
 		 * inactive here (event->oncpu==-1), there's nothing more to do;
 		 * fall through with ret==-ENXIO.
 		 */
-#ifdef __SAFE_C__
-		ret = __safec_perf_cpu_call_ptr(READ_ONCE(event->oncpu),
-						__perf_event_stop, &sd);
-#else
-		ret = cpu_function_call(READ_ONCE(event->oncpu),
-					__perf_event_stop, &sd);
-#endif
+		ret = safec_perf_stop_ipi(READ_ONCE(event->oncpu), &sd);
 	} while (ret == -EAGAIN);
 
 	return ret;
@@ -3718,15 +5849,14 @@ static int perf_event_stop(struct perf_event *event, int restart)
  */
 void perf_event_addr_filters_sync(struct perf_event *event)
 {
-	struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
+	struct perf_addr_filters_head *ifh = safec_event_filters(event);
 
-	if (!has_addr_filter(event))
+	if (!safec_has_addr_filter(event))
 		return;
 
 	raw_spin_lock(&ifh->lock);
 	if (event->addr_filters_gen != event->hw.addr_filters_gen) {
-		if (event->pmu->addr_filters_sync)
-			event->pmu->addr_filters_sync(event);
+		safec_event_pmu_filters_sync_op(event);
 		event->hw.addr_filters_gen = event->addr_filters_gen;
 	}
 	raw_spin_unlock(&ifh->lock);
@@ -3738,7 +5868,7 @@ static int _perf_event_refresh(struct perf_event *event, int refresh)
 	/*
 	 * not supported on inherited events
 	 */
-	if (event->attr.inherit || !is_sampling_event(event))
+	if (event->attr.inherit || !safec_is_sampling_event(event))
 		return -EINVAL;
 
 	atomic_add(refresh, &event->event_limit);
@@ -3806,7 +5936,7 @@ static int perf_event_modify_attr(struct perf_event *event,
 		return -EOPNOTSUPP;
 	}
 
-	WARN_ON_ONCE(event->ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(safec_event_ctx(event)));
 
 	mutex_lock(&event->child_mutex);
 	/*
@@ -3818,7 +5948,7 @@ static int perf_event_modify_attr(struct perf_event *event,
 	err = func(event, attr);
 	if (err)
 		goto out;
-	list_for_each_entry(child, &event->child_list, child_list) {
+	safec_for_each_entry(safec_child_list, child, &event->child_list) {
 		perf_event_modify_copy_attr(&child->attr, attr);
 		err = func(child, attr);
 		if (err)
@@ -3832,18 +5962,19 @@ out:
 static void __pmu_ctx_sched_out(struct perf_event_pmu_context *pmu_ctx,
 				enum event_type_t event_type)
 {
-	struct perf_event_context *ctx = pmu_ctx->ctx;
-	struct perf_event *event, *tmp;
-	struct pmu *pmu = pmu_ctx->pmu;
+	struct perf_event_context *__safec_nullable ctx = safec_epc_ctx(pmu_ctx);
+	struct perf_event *event, *tmp = NULL;
+	struct pmu *pmu = safec_epc_pmu(pmu_ctx);
 
 	if (!ctx)
 		return;
 
-	if (ctx->task && !(ctx->is_active & EVENT_ALL)) {
+	if (safec_ctx_task(ctx) && !(ctx->is_active & EVENT_ALL)) {
 		struct perf_cpu_pmu_context *cpc = this_cpc(pmu);
 
-		WARN_ON_ONCE(cpc->task_epc && cpc->task_epc != pmu_ctx);
-		cpc->task_epc = NULL;
+		WARN_ON_ONCE(safec_cpc_task_epc(cpc) &&
+			     safec_cpc_task_epc(cpc) != pmu_ctx);
+		safec_cpc_set_task_epc(cpc, NULL);
 	}
 
 	if (!(event_type & EVENT_ALL))
@@ -3851,16 +5982,14 @@ static void __pmu_ctx_sched_out(struct perf_event_pmu_context *pmu_ctx,
 
 	perf_pmu_disable(pmu);
 	if (event_type & EVENT_PINNED) {
-		list_for_each_entry_safe(event, tmp,
-					 &pmu_ctx->pinned_active,
-					 active_list)
+		safec_for_each_entry_safe(safec_active_list, event, tmp,
+					  &pmu_ctx->pinned_active)
 			group_sched_out(event, ctx);
 	}
 
 	if (event_type & EVENT_FLEXIBLE) {
-		list_for_each_entry_safe(event, tmp,
-					 &pmu_ctx->flexible_active,
-					 active_list)
+		safec_for_each_entry_safe(safec_active_list, event, tmp,
+					  &pmu_ctx->flexible_active)
 			group_sched_out(event, ctx);
 		/*
 		 * Since we cleared EVENT_FLEXIBLE, also clear
@@ -3884,7 +6013,7 @@ static void __pmu_ctx_sched_out(struct perf_event_pmu_context *pmu_ctx,
 static void
 ctx_sched_out(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, enum event_type_t event_type)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
 	enum event_type_t active_type = event_type & ~EVENT_FLAGS;
 	struct perf_event_pmu_context *pmu_ctx;
 	int is_active = ctx->is_active;
@@ -3897,8 +6026,8 @@ ctx_sched_out(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, 
 		 * See __perf_remove_from_context().
 		 */
 		WARN_ON_ONCE(ctx->is_active);
-		if (ctx->task)
-			WARN_ON_ONCE(cpuctx->task_ctx);
+		if (safec_ctx_task(ctx))
+			WARN_ON_ONCE(__safec_cpuctx_task_ctx(cpuctx));
 		return;
 	}
 
@@ -3932,10 +6061,10 @@ ctx_sched_out(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, 
 			ctx->is_active = 0;
 	}
 
-	if (ctx->task) {
-		WARN_ON_ONCE(cpuctx->task_ctx != ctx);
+	if (safec_ctx_task(ctx)) {
+		WARN_ON_ONCE(__safec_cpuctx_task_ctx(cpuctx) != ctx);
 		if (!(ctx->is_active & EVENT_ALL))
-			cpuctx->task_ctx = NULL;
+			safec_cpuctx_set_task_ctx(cpuctx, NULL);
 	}
 
 	if (event_type & EVENT_GUEST) {
@@ -3974,19 +6103,20 @@ static int context_equiv(struct perf_event_context *ctx1,
 		return 0;
 
 	/* If ctx1 is the parent of ctx2 */
-	if (ctx1 == ctx2->parent_ctx && ctx1->generation == ctx2->parent_gen)
+	if (ctx1 == safec_ctx_parent(ctx2) && ctx1->generation == ctx2->parent_gen)
 		return 1;
 
 	/* If ctx2 is the parent of ctx1 */
-	if (ctx1->parent_ctx == ctx2 && ctx1->parent_gen == ctx2->generation)
+	if (safec_ctx_parent(ctx1) == ctx2 && ctx1->parent_gen == ctx2->generation)
 		return 1;
 
 	/*
 	 * If ctx1 and ctx2 have the same parent; we flatten the parent
 	 * hierarchy, see perf_event_init_context().
 	 */
-	if (ctx1->parent_ctx && ctx1->parent_ctx == ctx2->parent_ctx &&
-			ctx1->parent_gen == ctx2->parent_gen)
+	if (safec_ctx_parent(ctx1) &&
+	    safec_ctx_parent(ctx1) == safec_ctx_parent(ctx2) &&
+	    ctx1->parent_gen == ctx2->parent_gen)
 		return 1;
 
 	/* Unmatched */
@@ -4040,57 +6170,77 @@ static void perf_event_sync_stat(struct perf_event_context *ctx,
 
 	update_context_time(ctx);
 
-	event = list_first_entry(&ctx->event_list,
-				   struct perf_event, event_entry);
+	event = safec_evt_list_first(&ctx->event_list);
+	next_event = safec_evt_list_first(&next_ctx->event_list);
 
-	next_event = list_first_entry(&next_ctx->event_list,
-					struct perf_event, event_entry);
-
-	while (&event->event_entry != &ctx->event_list &&
-	       &next_event->event_entry != &next_ctx->event_list) {
+	while (event && next_event) {
 
 		__perf_event_sync_stat(event, next_event);
 
-		event = list_next_entry(event, event_entry);
-		next_event = list_next_entry(next_event, event_entry);
+		event = safec_evt_list_next(&ctx->event_list, event);
+		next_event = safec_evt_list_next(&next_ctx->event_list, next_event);
 	}
 }
 
-static void perf_ctx_sched_task_cb(struct perf_event_context *ctx,
-				   struct task_struct *task, bool sched_in)
+static void perf_ctx_sched_task_cb_task(struct perf_event_context *ctx,
+					struct task_struct *task, bool sched_in)
 {
 	struct perf_event_pmu_context *pmu_ctx;
 	struct perf_cpu_pmu_context *cpc;
 
-	list_for_each_entry(pmu_ctx, &ctx->pmu_ctx_list, pmu_ctx_entry) {
-		cpc = this_cpc(pmu_ctx->pmu);
-
-		if (cpc->task_epc != pmu_ctx)
-			continue;
-
-		if (cpc->sched_cb_usage && pmu_ctx->pmu->sched_task)
-			pmu_ctx->pmu->sched_task(pmu_ctx, task, sched_in);
+	safec_for_each_entry(safec_epc_list, pmu_ctx, &ctx->pmu_ctx_list) {
+		cpc = this_cpc(safec_epc_pmu(pmu_ctx));
+		safec_cpc_sched_task_cb(cpc, pmu_ctx, task, sched_in);
 	}
+}
+
+__unsafe static inline void
+safec_ctx_sched_task_cb(struct perf_event_context *ctx, bool sched_in)
+{
+	perf_ctx_sched_task_cb_task(ctx, ctx->task, sched_in);
+}
+
+__unsafe static inline void
+safec_perf_swap_ctx_ptrs(struct perf_event_context *ctx,
+			 struct perf_event_context *next_ctx)
+{
+	struct task_struct *task = ctx->task;
+	struct task_struct *next = next_ctx->task;
+
+	WRITE_ONCE(ctx->task, next);
+	WRITE_ONCE(next_ctx->task, task);
+
+	perf_ctx_sched_task_cb_task(ctx, task, false);
+
+	perf_ctx_enable(ctx, 0);
+
+	/*
+	 * RCU_INIT_POINTER here is safe because we've not modified the ctx and
+	 * the above modification of ctx->task is immaterial since this value is
+	 * always verified under ctx->lock which we're now holding.
+	 */
+	RCU_INIT_POINTER(task->perf_event_ctxp, next_ctx);
+	RCU_INIT_POINTER(next->perf_event_ctxp, ctx);
 }
 
 static void
 perf_event_context_sched_out(struct task_struct *task, struct task_struct *next)
 {
-	struct perf_event_context *ctx = task->perf_event_ctxp;
-	struct perf_event_context *next_ctx;
-	struct perf_event_context *parent, *next_parent;
+	struct perf_event_context *__safec_nullable ctx = safec_task_ctxp(task);
+	struct perf_event_context *__safec_nullable next_ctx;
+	struct perf_event_context *__safec_nullable parent, *__safec_nullable next_parent;
 	int do_switch = 1;
 
 	if (likely(!ctx))
 		return;
 
 	rcu_read_lock();
-	next_ctx = rcu_dereference(next->perf_event_ctxp);
+	next_ctx = safec_task_rcu_ctxp(next);
 	if (!next_ctx)
 		goto unlock;
 
-	parent = rcu_dereference(ctx->parent_ctx);
-	next_parent = rcu_dereference(next_ctx->parent_ctx);
+	parent = safec_ctx_rcu_parent(ctx);
+	next_parent = safec_ctx_rcu_parent(next_ctx);
 
 	/* If neither context have a parent context; they cannot be clones. */
 	if (!parent && !next_parent)
@@ -4129,22 +6279,7 @@ perf_event_context_sched_out(struct task_struct *task, struct task_struct *next)
 				goto inside_switch;
 			}
 
-			WRITE_ONCE(ctx->task, next);
-			WRITE_ONCE(next_ctx->task, task);
-
-			perf_ctx_sched_task_cb(ctx, task, false);
-
-			perf_ctx_enable(ctx, 0);
-
-			/*
-			 * RCU_INIT_POINTER here is safe because we've not
-			 * modified the ctx and the above modification of
-			 * ctx->task is immaterial since this value is
-			 * always verified under ctx->lock which we're now
-			 * holding.
-			 */
-			RCU_INIT_POINTER(task->perf_event_ctxp, next_ctx);
-			RCU_INIT_POINTER(next->perf_event_ctxp, ctx);
+			safec_perf_swap_ctx_ptrs(ctx, next_ctx);
 
 			do_switch = 0;
 
@@ -4161,7 +6296,7 @@ unlock:
 		perf_ctx_disable(ctx, 0);
 
 inside_switch:
-		perf_ctx_sched_task_cb(ctx, task, false);
+		safec_ctx_sched_task_cb(ctx, false);
 		task_ctx_sched_out(ctx, NULL, EVENT_ALL);
 
 		perf_ctx_enable(ctx, 0);
@@ -4172,11 +6307,39 @@ inside_switch:
 static DEFINE_PER_CPU(struct list_head, sched_cb_list);
 static DEFINE_PER_CPU(int, perf_sched_cb_usages);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int safec_sched_cb_usages_read(void)
+{
+	return __this_cpu_read(perf_sched_cb_usages);
+}
+
+__unsafe static __always_inline void safec_sched_cb_usages_inc(void)
+{
+	this_cpu_inc(perf_sched_cb_usages);
+}
+
+__unsafe static __always_inline void safec_sched_cb_usages_dec(void)
+{
+	this_cpu_dec(perf_sched_cb_usages);
+}
+
+__unsafe static __always_inline void safec_sched_cb_list_add(struct perf_cpu_pmu_context *cpc)
+{
+	list_add(&cpc->sched_cb_entry, this_cpu_ptr(&sched_cb_list));
+}
+#else
+#define safec_sched_cb_usages_read() __this_cpu_read(perf_sched_cb_usages)
+#define safec_sched_cb_usages_inc() this_cpu_inc(perf_sched_cb_usages)
+#define safec_sched_cb_usages_dec() this_cpu_dec(perf_sched_cb_usages)
+#define safec_sched_cb_list_add(cpc) \
+	list_add(&(cpc)->sched_cb_entry, this_cpu_ptr(&sched_cb_list))
+#endif
+
 void perf_sched_cb_dec(struct pmu *pmu)
 {
 	struct perf_cpu_pmu_context *cpc = this_cpc(pmu);
 
-	this_cpu_dec(perf_sched_cb_usages);
+	safec_sched_cb_usages_dec();
 	barrier();
 
 	if (!--cpc->sched_cb_usage)
@@ -4189,10 +6352,10 @@ void perf_sched_cb_inc(struct pmu *pmu)
 	struct perf_cpu_pmu_context *cpc = this_cpc(pmu);
 
 	if (!cpc->sched_cb_usage++)
-		list_add(&cpc->sched_cb_entry, this_cpu_ptr(&sched_cb_list));
+		safec_sched_cb_list_add(cpc);
 
 	barrier();
-	this_cpu_inc(perf_sched_cb_usages);
+	safec_sched_cb_usages_inc();
 }
 
 /*
@@ -4206,32 +6369,30 @@ void perf_sched_cb_inc(struct pmu *pmu)
 static void __perf_pmu_sched_task(struct perf_cpu_pmu_context *cpc,
 				  struct task_struct *task, bool sched_in)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *__safec_nullable task_ctx = __safec_cpuctx_task_ctx(cpuctx);
 	struct pmu *pmu;
-	void (*__safec_nullable sched_task)(struct perf_event_pmu_context *,
-					    struct task_struct *, bool);
 
-	pmu = cpc->epc.pmu;
-	sched_task = pmu->sched_task;
+	pmu = safec_cpc_pmu(cpc);
 
 	/* software PMUs will not have sched_task */
-	if (!sched_task) {
+	if (!safec_pmu_has_sched_task(pmu)) {
 		WARN_ON_ONCE(1);
 		return;
 	}
 
-	perf_ctx_lock(cpuctx, cpuctx->task_ctx);
+	perf_ctx_lock(cpuctx, task_ctx);
 	perf_pmu_disable(pmu);
 
-	sched_task(&cpc->epc, task, sched_in);
+	safec_cpc_epc_sched_task(cpc, task, sched_in);
 
 	perf_pmu_enable(pmu);
-	perf_ctx_unlock(cpuctx, cpuctx->task_ctx);
+	perf_ctx_unlock(cpuctx, task_ctx);
 }
 
-static void perf_pmu_sched_task(struct task_struct *prev,
-				struct task_struct *next,
-				bool sched_in)
+__unsafe static void perf_pmu_sched_task(struct task_struct *prev,
+					 struct task_struct *next,
+					 bool sched_in)
 {
 	struct perf_cpu_pmu_context *cpc, *cpc2;
 
@@ -4263,10 +6424,10 @@ static void perf_event_switch(struct task_struct *task,
 void __perf_event_task_sched_out(struct task_struct *task,
 				 struct task_struct *next)
 {
-	if (__this_cpu_read(perf_sched_cb_usages))
+	if (safec_sched_cb_usages_read())
 		perf_pmu_sched_task(task, next, false);
 
-	if (atomic_read(&nr_switch_events))
+	if (safec_atomic_read(&nr_switch_events))
 		perf_event_switch(task, next, false);
 
 	perf_event_context_sched_out(task, next);
@@ -4279,95 +6440,152 @@ void __perf_event_task_sched_out(struct task_struct *task,
 	perf_cgroup_switch(next);
 }
 
-static bool perf_less_group_idx(const void *l, const void *r, void __always_unused *args)
-{
-#ifdef __SAFE_C__
-	const struct perf_event *__single le;
-	const struct perf_event *__single re;
-
-	__unsafe {
-		le = __unsafe_forge_single(const struct perf_event *,
-					   *(const struct perf_event *const *)l);
-		re = __unsafe_forge_single(const struct perf_event *,
-					   *(const struct perf_event *const *)r);
-	}
-#else
-	const struct perf_event *le = *(const struct perf_event **)l;
-	const struct perf_event *re = *(const struct perf_event **)r;
-#endif
-
-	return le->group_index < re->group_index;
-}
-
-DEFINE_MIN_HEAP(struct perf_event *, perf_event_min_heap);
-
-static const struct min_heap_callbacks perf_min_heap = {
-	.less = perf_less_group_idx,
-	.swp = NULL,
+struct safec_perf_event_ptr {
+	struct perf_event *_Unchecked evt;
 };
 
-static void __heap_add(struct perf_event_min_heap *heap, struct perf_event *event)
+__unsafe static __always_inline struct safec_perf_event_ptr *__bidi_indexable
+safec_perf_cpuctx_heap(struct perf_cpu_context *cpuctx)
 {
-#ifdef __SAFE_C__
-	struct perf_event *__single *__bidi_indexable itrs;
+	return __unsafe_forge_bidi_indexable(struct safec_perf_event_ptr *, cpuctx->heap,
+					     cpuctx->heap_size * sizeof(struct safec_perf_event_ptr));
+}
 
-	if (event) {
-		__unsafe {
-			itrs = __unsafe_forge_bidi_indexable(
-				struct perf_event *__single *, heap->data,
-				heap->size * sizeof(*itrs));
-		}
-		itrs[heap->nr] = event;
-		heap->nr++;
+static __always_inline struct perf_event *
+safec_heap_evt(const struct safec_perf_event_ptr *p)
+{
+	__unsafe {
+		return p->evt;
 	}
-#else
-	struct perf_event **itrs = heap->data;
+}
 
-	if (event) {
-		itrs[heap->nr] = event;
-		heap->nr++;
+__unsafe static __always_inline void
+safec_heap_set_evt(struct safec_perf_event_ptr *p,
+		   const struct perf_event *event)
+{
+	p->evt = (struct perf_event *)event;
+}
+
+static __always_inline void
+safec_heap_swap_slots(struct safec_perf_event_ptr *__bidi_indexable data,
+		      size_t a, size_t b)
+{
+	__unsafe {
+		struct perf_event *tmp = data[a].evt;
+
+		data[a].evt = data[b].evt;
+		data[b].evt = tmp;
 	}
-#endif
+}
+
+static inline void
+safec_perf_heap_sift_down(struct safec_perf_event_ptr *__bidi_indexable data,
+			  size_t n, size_t pos)
+{
+	size_t a = pos;
+
+	if (n == 0)
+		return;
+
+	for (;;) {
+		size_t left = 2 * a + 1;
+		size_t right = left + 1;
+		size_t b = a;
+
+		if (left < n &&
+		    safec_heap_evt(&data[left])->group_index <
+		    safec_heap_evt(&data[b])->group_index)
+			b = left;
+		if (right < n &&
+		    safec_heap_evt(&data[right])->group_index <
+		    safec_heap_evt(&data[b])->group_index)
+			b = right;
+		if (b == a)
+			break;
+		safec_heap_swap_slots(data, a, b);
+		a = b;
+	}
+}
+
+static inline void
+safec_perf_heapify_all(struct safec_perf_event_ptr *__bidi_indexable data,
+		       size_t n)
+{
+	size_t i;
+
+	if (n < 2)
+		return;
+
+	for (i = n / 2; i > 0; i--)
+		safec_perf_heap_sift_down(data, n, i - 1);
+}
+
+static inline void
+safec_perf_heap_pop(struct safec_perf_event_ptr *__bidi_indexable data,
+		    size_t *nr)
+{
+	if (unlikely(*nr == 0)) {
+		WARN_ONCE(1, "Popping an empty heap");
+		return;
+	}
+
+	(*nr)--;
+	if (*nr > 0) {
+		safec_heap_swap_slots(data, 0, *nr);
+		safec_perf_heap_sift_down(data, *nr, 0);
+	}
+}
+
+static void __heap_add(struct safec_perf_event_ptr *__bidi_indexable itrs,
+		       size_t *nr, size_t size,
+		       struct perf_event *__safec_nullable event)
+{
+	if (event && *nr < size) {
+		safec_heap_set_evt(&itrs[*nr], event);
+		(*nr)++;
+	}
 }
 
 static void __link_epc(struct perf_event_pmu_context *pmu_ctx)
 {
+	struct perf_event_context *__safec_nullable ctx = safec_epc_ctx(pmu_ctx);
 	struct perf_cpu_pmu_context *cpc;
 
-	if (!pmu_ctx->ctx || !pmu_ctx->ctx->task)
+	if (!ctx || !safec_ctx_task(ctx))
 		return;
 
-	cpc = this_cpc(pmu_ctx->pmu);
-	WARN_ON_ONCE(cpc->task_epc && cpc->task_epc != pmu_ctx);
-	cpc->task_epc = pmu_ctx;
+	cpc = this_cpc(safec_epc_pmu(pmu_ctx));
+	WARN_ON_ONCE(safec_cpc_task_epc(cpc) && safec_cpc_task_epc(cpc) != pmu_ctx);
+	safec_cpc_set_task_epc(cpc, pmu_ctx);
 }
 
 static noinline int visit_groups_merge(struct perf_event_context *ctx,
-				struct perf_event_groups *groups, int cpu,
+				bool pinned, int cpu,
 				struct pmu *pmu,
 				int (*func)(struct perf_event *, void *),
 				void *data)
 {
+	struct perf_event_groups *groups =
+		pinned ? &ctx->pinned_groups : &ctx->flexible_groups;
 #ifdef CONFIG_CGROUP_PERF
 	struct cgroup_subsys_state *css = NULL;
 #endif
 	struct perf_cpu_context *cpuctx = NULL;
 	/* Space for per CPU and/or any CPU event iterators. */
-	struct perf_event *itrs[2];
-	struct perf_event_min_heap event_heap;
-	struct perf_event **evt;
+	struct safec_perf_event_ptr itrs[2];
+	struct safec_perf_event_ptr *__bidi_indexable heap_data;
+	size_t heap_nr = 0, heap_size;
 	int ret;
 
-	if (pmu->filter && pmu->filter(pmu, cpu))
+	BUILD_BUG_ON(sizeof(struct safec_perf_event_ptr) != sizeof(struct perf_event *));
+
+	if (safec_pmu_filter_match(pmu, cpu))
 		return 0;
 
-	if (!ctx->task) {
-		cpuctx = this_cpu_ptr(&perf_cpu_context);
-		event_heap = (struct perf_event_min_heap){
-			.data = cpuctx->heap,
-			.nr = 0,
-			.size = cpuctx->heap_size,
-		};
+	if (!safec_ctx_task(ctx)) {
+		cpuctx = perf_this_cpuctx();
+		heap_data = safec_perf_cpuctx_heap(cpuctx);
+		heap_size = cpuctx->heap_size;
 
 		lockdep_assert_held(&cpuctx->ctx.lock);
 
@@ -4376,53 +6594,54 @@ static noinline int visit_groups_merge(struct perf_event_context *ctx,
 			css = &cpuctx->cgrp->css;
 #endif
 	} else {
-		event_heap = (struct perf_event_min_heap){
-			.data = itrs,
-			.nr = 0,
-			.size = ARRAY_SIZE(itrs),
-		};
+		heap_data = itrs;
+		heap_size = ARRAY_SIZE(itrs);
 		/* Events not within a CPU context may be on any CPU. */
-		__heap_add(&event_heap, perf_event_groups_first(groups, -1, pmu, NULL));
+		__heap_add(heap_data, &heap_nr, heap_size,
+			   perf_event_groups_first(groups, -1, pmu, NULL));
 	}
-	evt = event_heap.data;
 
-	__heap_add(&event_heap, perf_event_groups_first(groups, cpu, pmu, NULL));
+	__heap_add(heap_data, &heap_nr, heap_size,
+		   perf_event_groups_first(groups, cpu, pmu, NULL));
 
 #ifdef CONFIG_CGROUP_PERF
 	for (; css; css = css->parent)
-		__heap_add(&event_heap, perf_event_groups_first(groups, cpu, pmu, css->cgroup));
+		__heap_add(heap_data, &heap_nr, heap_size,
+			   perf_event_groups_first(groups, cpu, pmu, css->cgroup));
 #endif
 
-	if (event_heap.nr && (*evt)->pmu_ctx) {
-		__link_epc((*evt)->pmu_ctx);
-		perf_assert_pmu_disabled((*evt)->pmu_ctx->pmu);
+	if (heap_nr) {
+		struct perf_event *top = safec_heap_evt(&heap_data[0]);
+		struct perf_event_pmu_context *top_epc = safec_event_epc(top);
+
+		if (top_epc) {
+			struct pmu *top_pmu = safec_epc_pmu(top_epc);
+
+			__link_epc(top_epc);
+			if (top_pmu)
+				perf_assert_pmu_disabled(top_pmu);
+		}
 	}
 
-	min_heapify_all_inline(&event_heap, &perf_min_heap, NULL);
+	safec_perf_heapify_all(heap_data, heap_nr);
 
-	while (event_heap.nr) {
-		ret = func(*evt, data);
+	while (heap_nr) {
+		struct perf_event *top = safec_heap_evt(&heap_data[0]);
+		struct perf_event *__single __safec_nullable next_evt;
+
+		ret = func(top, data);
 		if (ret)
 			return ret;
 
-#ifdef __SAFE_C__
-		{
-			struct perf_event *__single __safec_nullable next_evt =
-				perf_event_groups_next(*evt, pmu);
-			if (next_evt) {
-				*evt = next_evt;
-				min_heap_sift_down_inline(&event_heap, 0, &perf_min_heap, NULL);
-			} else {
-				min_heap_pop_inline(&event_heap, &perf_min_heap, NULL);
+		next_evt = perf_event_groups_next(top, pmu);
+		if (next_evt) {
+			__unsafe {
+				heap_data[0].evt = next_evt;
 			}
+			safec_perf_heap_sift_down(heap_data, heap_nr, 0);
+		} else {
+			safec_perf_heap_pop(heap_data, &heap_nr);
 		}
-#else
-		*evt = perf_event_groups_next(*evt, pmu);
-		if (*evt)
-			min_heap_sift_down_inline(&event_heap, 0, &perf_min_heap, NULL);
-		else
-			min_heap_pop_inline(&event_heap, &perf_min_heap, NULL);
-#endif
 	}
 
 	return 0;
@@ -4453,7 +6672,7 @@ static inline void group_update_userpage(struct perf_event *group_event)
 	if (!event_update_userpage(group_event))
 		return;
 
-	for_each_sibling_event(event, group_event)
+	safec_for_each_sibling(event, group_event)
 		event_update_userpage(event);
 }
 
@@ -4464,13 +6683,10 @@ struct merge_sched_data {
 
 static int merge_sched_in(struct perf_event *event, void *data)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_event_pmu_context *__safec_nullable epc;
 #ifdef __SAFE_C__
-	struct merge_sched_data *__single msd;
-
-	__unsafe {
-		msd = __unsafe_forge_single(struct merge_sched_data *, data);
-	}
+	struct merge_sched_data *__single msd = safec_perf_forge_msd(data);
 #else
 	struct merge_sched_data *msd = data;
 #endif
@@ -4481,7 +6697,8 @@ static int merge_sched_in(struct perf_event *event, void *data)
 	if (!event_filter_match(event))
 		return 0;
 
-	if (!event->pmu_ctx)
+	epc = safec_event_epc(event);
+	if (!epc)
 		return 0;
 
 	/*
@@ -4489,13 +6706,13 @@ static int merge_sched_in(struct perf_event *event, void *data)
 	 * PERF_PMU_CAP_MEDIATED_VPMU, while a guest is running.
 	 */
 	if (is_guest_mediated_pmu_loaded() &&
-	    event->pmu_ctx->pmu->capabilities & PERF_PMU_CAP_MEDIATED_VPMU &&
+	    safec_epc_pmu(epc)->capabilities & PERF_PMU_CAP_MEDIATED_VPMU &&
 	    !(msd->event_type & EVENT_GUEST))
 		return 0;
 
 	if (group_can_go_on(event, msd->can_add_hw)) {
 		if (!group_sched_in(event, ctx))
-			list_add_tail(&event->active_list, get_event_list(event));
+			safec_event_add_active_tail(event);
 	}
 
 	if (event->state == PERF_EVENT_STATE_INACTIVE) {
@@ -4504,15 +6721,16 @@ static int merge_sched_in(struct perf_event *event, void *data)
 			perf_cgroup_event_disable(event, ctx);
 			perf_event_set_state(event, PERF_EVENT_STATE_ERROR);
 
-			if (*perf_event_fasync(event))
+			if (safec_event_has_fasync(event))
 				event->pending_kill = POLL_ERR;
 
 			event->pending_wakeup = 1;
 			irq_work_queue(&event->pending_irq);
-		} else if (event->pmu_ctx) {
-			struct perf_cpu_pmu_context *cpc = this_cpc(event->pmu_ctx->pmu);
+		} else {
+			struct perf_cpu_pmu_context *cpc =
+				this_cpc(safec_epc_pmu(epc));
 
-			event->pmu_ctx->rotate_necessary = 1;
+			epc->rotate_necessary = 1;
 			perf_mux_hrtimer_restart(cpc);
 			group_update_userpage(event);
 		}
@@ -4521,36 +6739,37 @@ static int merge_sched_in(struct perf_event *event, void *data)
 	return 0;
 }
 
-static void pmu_groups_sched_in(struct perf_event_context *ctx,
-				struct perf_event_groups *groups,
-				struct pmu *pmu,
+static void pmu_groups_sched_in(struct perf_event_pmu_context *pmu_ctx,
+				struct perf_event_context *ctx,
+				bool pinned,
 				enum event_type_t event_type)
 {
+	struct pmu *pmu = safec_epc_pmu(pmu_ctx);
 	struct merge_sched_data msd = {
 		.can_add_hw = 1,
 		.event_type = event_type,
 	};
-	visit_groups_merge(ctx, groups, smp_processor_id(), pmu,
+	visit_groups_merge(ctx, pinned, smp_processor_id(), pmu,
 			   merge_sched_in, &msd);
 }
 
 static void __pmu_ctx_sched_in(struct perf_event_pmu_context *pmu_ctx,
 			       enum event_type_t event_type)
 {
-	struct perf_event_context *ctx = pmu_ctx->ctx;
+	struct perf_event_context *__safec_nullable ctx = safec_epc_ctx(pmu_ctx);
 
 	if (!ctx)
 		return;
 	if (event_type & EVENT_PINNED)
-		pmu_groups_sched_in(ctx, &ctx->pinned_groups, pmu_ctx->pmu, event_type);
+		pmu_groups_sched_in(pmu_ctx, ctx, true, event_type);
 	if (event_type & EVENT_FLEXIBLE)
-		pmu_groups_sched_in(ctx, &ctx->flexible_groups, pmu_ctx->pmu, event_type);
+		pmu_groups_sched_in(pmu_ctx, ctx, false, event_type);
 }
 
 static void
 ctx_sched_in(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, enum event_type_t event_type)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
 	enum event_type_t active_type = event_type & ~EVENT_FLAGS;
 	struct perf_event_pmu_context *pmu_ctx;
 	int is_active = ctx->is_active;
@@ -4574,11 +6793,11 @@ ctx_sched_in(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, e
 	}
 
 	ctx->is_active |= active_type | EVENT_TIME;
-	if (ctx->task) {
+	if (safec_ctx_task(ctx)) {
 		if (!(is_active & EVENT_ALL))
-			cpuctx->task_ctx = ctx;
+			safec_cpuctx_set_task_ctx(cpuctx, ctx);
 		else
-			WARN_ON_ONCE(cpuctx->task_ctx != ctx);
+			WARN_ON_ONCE(__safec_cpuctx_task_ctx(cpuctx) != ctx);
 	}
 
 	if (event_type & EVENT_GUEST) {
@@ -4617,19 +6836,20 @@ ctx_sched_in(struct perf_event_context *ctx, struct pmu *__safec_nullable pmu, e
 
 static void perf_event_context_sched_in(struct task_struct *task)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *ctx;
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *__safec_nullable ctx;
+	struct perf_event_context *__safec_nullable task_ctx;
 
 	rcu_read_lock();
-	ctx = rcu_dereference(task->perf_event_ctxp);
+	ctx = safec_task_rcu_ctxp(task);
 	if (!ctx)
 		goto rcu_unlock;
 
-	if (cpuctx->task_ctx == ctx) {
+	if (__safec_cpuctx_task_ctx(cpuctx) == ctx) {
 		perf_ctx_lock(cpuctx, ctx);
 		perf_ctx_disable(ctx, 0);
 
-		perf_ctx_sched_task_cb(ctx, task, true);
+		safec_ctx_sched_task_cb(ctx, true);
 
 		perf_ctx_enable(ctx, 0);
 		perf_ctx_unlock(cpuctx, ctx);
@@ -4653,17 +6873,18 @@ static void perf_event_context_sched_in(struct task_struct *task)
 	 * However, if task's ctx is not carrying any pinned
 	 * events, no need to flip the cpuctx's events around.
 	 */
-	if (!RB_EMPTY_ROOT(&ctx->pinned_groups.tree)) {
+	if (!safec_rb_empty(&ctx->pinned_groups.tree)) {
 		perf_ctx_disable(&cpuctx->ctx, 0);
 		ctx_sched_out(&cpuctx->ctx, NULL, EVENT_FLEXIBLE);
 	}
 
 	perf_event_sched_in(cpuctx, ctx, NULL, 0);
 
-	if (cpuctx->task_ctx)
-		perf_ctx_sched_task_cb(cpuctx->task_ctx, task, true);
+	task_ctx = __safec_cpuctx_task_ctx(cpuctx);
+	if (task_ctx)
+		safec_ctx_sched_task_cb(task_ctx, true);
 
-	if (!RB_EMPTY_ROOT(&ctx->pinned_groups.tree))
+	if (!safec_rb_empty(&ctx->pinned_groups.tree))
 		perf_ctx_enable(&cpuctx->ctx, 0);
 
 	perf_ctx_enable(ctx, 0);
@@ -4690,10 +6911,10 @@ void __perf_event_task_sched_in(struct task_struct *prev,
 {
 	perf_event_context_sched_in(task);
 
-	if (atomic_read(&nr_switch_events))
+	if (safec_atomic_read(&nr_switch_events))
 		perf_event_switch(task, prev, true);
 
-	if (__this_cpu_read(perf_sched_cb_usages))
+	if (safec_sched_cb_usages_read())
 		perf_pmu_sched_task(prev, task, true);
 }
 
@@ -4773,6 +6994,33 @@ do {					\
 static DEFINE_PER_CPU(int, perf_throttled_count);
 static DEFINE_PER_CPU(u64, perf_throttled_seq);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int safec_xchg_throttled_count(void)
+{
+	return __this_cpu_xchg(perf_throttled_count, 0);
+}
+
+__unsafe static __always_inline u64 safec_read_throttled_seq(void)
+{
+	return __this_cpu_read(perf_throttled_seq);
+}
+
+__unsafe static __always_inline void safec_inc_throttled_seq(void)
+{
+	__this_cpu_inc(perf_throttled_seq);
+}
+
+__unsafe static __always_inline void safec_inc_throttled_count(void)
+{
+	__this_cpu_inc(perf_throttled_count);
+}
+#else
+#define safec_xchg_throttled_count() __this_cpu_xchg(perf_throttled_count, 0)
+#define safec_read_throttled_seq() __this_cpu_read(perf_throttled_seq)
+#define safec_inc_throttled_seq() __this_cpu_inc(perf_throttled_seq)
+#define safec_inc_throttled_count() __this_cpu_inc(perf_throttled_count)
+#endif
+
 static void perf_adjust_period(struct perf_event *event, u64 nsec, u64 count, bool disable)
 {
 	struct hw_perf_event *hwc = &event->hw;
@@ -4797,12 +7045,12 @@ static void perf_adjust_period(struct perf_event *event, u64 nsec, u64 count, bo
 
 	if (local64_read(&hwc->period_left) > 8*sample_period) {
 		if (disable)
-			event->pmu->stop(event, PERF_EF_UPDATE);
+			safec_event_pmu_stop_op(event, PERF_EF_UPDATE);
 
 		local64_set(&hwc->period_left, 0);
 
 		if (disable)
-			event->pmu->start(event, PERF_EF_RELOAD);
+			safec_event_pmu_start_op(event, PERF_EF_RELOAD);
 	}
 }
 
@@ -4813,7 +7061,7 @@ static void perf_adjust_freq_unthr_events(struct list_head *event_list)
 	u64 now, period = TICK_NSEC;
 	s64 delta;
 
-	list_for_each_entry(event, event_list, active_list) {
+	safec_for_each_entry(safec_active_list, event, event_list) {
 		if (event->state != PERF_EVENT_STATE_ACTIVE)
 			continue;
 
@@ -4832,7 +7080,7 @@ static void perf_adjust_freq_unthr_events(struct list_head *event_list)
 		/*
 		 * stop the event and update event->count
 		 */
-		event->pmu->stop(event, PERF_EF_UPDATE);
+		safec_event_pmu_stop_op(event, PERF_EF_UPDATE);
 
 		now = local64_read(&event->count);
 		delta = now - hwc->freq_count_stamp;
@@ -4848,7 +7096,7 @@ static void perf_adjust_freq_unthr_events(struct list_head *event_list)
 		if (delta > 0)
 			perf_adjust_period(event, period, delta, false);
 
-		event->pmu->start(event, delta > 0 ? PERF_EF_RELOAD : 0);
+		safec_event_pmu_start_op(event, delta > 0 ? PERF_EF_RELOAD : 0);
 	}
 }
 
@@ -4872,18 +7120,21 @@ perf_adjust_freq_unthr_context(struct perf_event_context *ctx, bool unthrottle)
 
 	raw_spin_lock(&ctx->lock);
 
-	list_for_each_entry(pmu_ctx, &ctx->pmu_ctx_list, pmu_ctx_entry) {
+	safec_for_each_entry(safec_epc_list, pmu_ctx, &ctx->pmu_ctx_list) {
+		struct pmu *pmu;
+
 		if (!(pmu_ctx->nr_freq || unthrottle))
 			continue;
-		if (!perf_pmu_ctx_is_active(pmu_ctx))
+		if (!safec_epc_is_active(pmu_ctx))
 			continue;
-		if (pmu_ctx->pmu->capabilities & PERF_PMU_CAP_NO_INTERRUPT)
+		pmu = safec_epc_pmu(pmu_ctx);
+		if (pmu->capabilities & PERF_PMU_CAP_NO_INTERRUPT)
 			continue;
 
-		perf_pmu_disable(pmu_ctx->pmu);
+		perf_pmu_disable(pmu);
 		perf_adjust_freq_unthr_events(&pmu_ctx->pinned_active);
 		perf_adjust_freq_unthr_events(&pmu_ctx->flexible_active);
-		perf_pmu_enable(pmu_ctx->pmu);
+		perf_pmu_enable(safec_epc_pmu(pmu_ctx));
 	}
 
 	raw_spin_unlock(&ctx->lock);
@@ -4906,63 +7157,57 @@ static void rotate_ctx(struct perf_event_context *ctx, struct perf_event *event)
 }
 
 /* pick an event from the flexible_groups to rotate */
-static inline struct perf_event *
+static inline struct perf_event *__safec_nullable
 ctx_event_to_rotate(struct perf_event_pmu_context *pmu_ctx)
 {
-	struct perf_event *event;
-	struct rb_node *node;
+	struct perf_event_context *__safec_nullable ctx;
+	struct perf_event *__safec_nullable event;
+	struct rb_node *__safec_nullable node;
 	struct rb_root *tree;
 	struct __group_key key = {
-		.pmu = pmu_ctx->pmu,
+		.pmu = safec_epc_pmu(pmu_ctx),
 	};
 
-	/* pick the first active flexible event */
-	event = list_first_entry_or_null(&pmu_ctx->flexible_active,
-					 struct perf_event, active_list);
-	if (event)
-		goto out;
-
-	/* if no active flexible event, pick the first event */
-	if (!pmu_ctx->ctx)
-		goto out;
-	tree = &pmu_ctx->ctx->flexible_groups.tree;
-
-	if (!pmu_ctx->ctx->task) {
-		key.cpu = smp_processor_id();
-
-		node = rb_find_first(&key, tree, __group_cmp_ignore_cgroup);
-		if (node)
-			event = __node_2_pe(node);
-		goto out;
-	}
-
-	key.cpu = -1;
-	node = rb_find_first(&key, tree, __group_cmp_ignore_cgroup);
-	if (node) {
-		event = __node_2_pe(node);
-		goto out;
-	}
-
-	key.cpu = smp_processor_id();
-	node = rb_find_first(&key, tree, __group_cmp_ignore_cgroup);
-	if (node)
-		event = __node_2_pe(node);
-
-out:
 	/*
 	 * Unconditionally clear rotate_necessary; if ctx_flexible_sched_in()
 	 * finds there are unschedulable events, it will set it again.
 	 */
 	pmu_ctx->rotate_necessary = 0;
 
-	return event;
+	/* pick the first active flexible event */
+	event = safec_active_list_first(&pmu_ctx->flexible_active);
+	if (event)
+		return event;
+
+	/* if no active flexible event, pick the first event */
+	ctx = safec_epc_ctx(pmu_ctx);
+	if (!ctx)
+		return NULL;
+	tree = &ctx->flexible_groups.tree;
+
+	if (!safec_ctx_task(ctx)) {
+		key.cpu = smp_processor_id();
+
+		node = safec_rb_find_group_ignore_cgroup(tree, &key);
+		return node ? safec_rb_to_pe(node) : NULL;
+	}
+
+	key.cpu = -1;
+	node = safec_rb_find_group_ignore_cgroup(tree, &key);
+	if (node)
+		return safec_rb_to_pe(node);
+
+	key.cpu = smp_processor_id();
+	node = safec_rb_find_group_ignore_cgroup(tree, &key);
+	return node ? safec_rb_to_pe(node) : NULL;
 }
 
 static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_pmu_context *cpu_epc, *task_epc = NULL;
-	struct perf_event *cpu_event = NULL, *task_event = NULL;
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *__safec_nullable orig_task_ctx;
+	struct perf_event_pmu_context *cpu_epc, *__safec_nullable task_epc = NULL;
+	struct perf_event *__safec_nullable cpu_event = NULL, *__safec_nullable task_event = NULL;
 	int cpu_rotate, task_rotate;
 	struct pmu *pmu;
 
@@ -4972,8 +7217,8 @@ static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc)
 	 */
 
 	cpu_epc = &cpc->epc;
-	pmu = cpu_epc->pmu;
-	task_epc = cpc->task_epc;
+	pmu = safec_epc_pmu(cpu_epc);
+	task_epc = safec_cpc_task_epc(cpc);
 
 	cpu_rotate = cpu_epc->rotate_necessary;
 	task_rotate = task_epc ? task_epc->rotate_necessary : 0;
@@ -4981,7 +7226,8 @@ static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc)
 	if (!(cpu_rotate || task_rotate))
 		return false;
 
-	perf_ctx_lock(cpuctx, cpuctx->task_ctx);
+	orig_task_ctx = __safec_cpuctx_task_ctx(cpuctx);
+	perf_ctx_lock(cpuctx, orig_task_ctx);
 	perf_pmu_disable(pmu);
 
 	if (task_rotate && task_epc)
@@ -4994,8 +7240,10 @@ static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc)
 	 * and then, if needed CPU flexible.
 	 */
 	if (task_epc && (task_event || cpu_event)) {
-		if (task_epc->ctx)
-			update_context_time(task_epc->ctx);
+		struct perf_event_context *__safec_nullable tctx = safec_epc_ctx(task_epc);
+
+		if (tctx)
+			update_context_time(tctx);
 		__pmu_ctx_sched_out(task_epc, EVENT_FLEXIBLE);
 	}
 
@@ -5007,34 +7255,38 @@ static bool perf_rotate_context(struct perf_cpu_pmu_context *cpc)
 		__pmu_ctx_sched_in(cpu_epc, EVENT_FLEXIBLE);
 	}
 
-	if (task_epc && task_event && task_epc->ctx)
-		rotate_ctx(task_epc->ctx, task_event);
+	if (task_epc && task_event) {
+		struct perf_event_context *__safec_nullable tctx = safec_epc_ctx(task_epc);
+
+		if (tctx)
+			rotate_ctx(tctx, task_event);
+	}
 
 	if (task_epc && (task_event || cpu_event))
 		__pmu_ctx_sched_in(task_epc, EVENT_FLEXIBLE);
 
 	perf_pmu_enable(pmu);
-	perf_ctx_unlock(cpuctx, cpuctx->task_ctx);
+	perf_ctx_unlock(cpuctx, orig_task_ctx);
 
 	return true;
 }
 
 void perf_event_task_tick(void)
 {
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *ctx;
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
+	struct perf_event_context *__safec_nullable ctx;
 	int throttled;
 
 	lockdep_assert_irqs_disabled();
 
-	__this_cpu_inc(perf_throttled_seq);
-	throttled = __this_cpu_xchg(perf_throttled_count, 0);
+	safec_inc_throttled_seq();
+	throttled = safec_xchg_throttled_count();
 	tick_dep_clear_cpu(smp_processor_id(), TICK_DEP_BIT_PERF_EVENTS);
 
 	perf_adjust_freq_unthr_context(&cpuctx->ctx, !!throttled);
 
 	rcu_read_lock();
-	ctx = rcu_dereference(current->perf_event_ctxp);
+	ctx = safec_curr_task_ctx();
 	if (ctx)
 		perf_adjust_freq_unthr_context(ctx, !!throttled);
 	rcu_read_unlock();
@@ -5069,17 +7321,17 @@ static void perf_event_enable_on_exec(struct perf_event_context *ctx)
 	int enabled = 0;
 
 	local_irq_save(flags);
-	if (WARN_ON_ONCE(current->perf_event_ctxp != ctx))
+	if (WARN_ON_ONCE(!safec_current_ctxp_eq(ctx)))
 		goto out;
 
 	if (!ctx->nr_events)
 		goto out;
 
-	cpuctx = this_cpu_ptr(&perf_cpu_context);
+	cpuctx = perf_this_cpuctx();
 	perf_ctx_lock(cpuctx, ctx);
 	ctx_time_freeze(cpuctx, ctx);
 
-	list_for_each_entry(event, &ctx->event_list, event_entry) {
+	safec_for_each_entry(safec_evt_list, event, &ctx->event_list) {
 		enabled |= event_enable_on_exec(event, ctx);
 		event_type |= get_event_type(event);
 	}
@@ -5102,9 +7354,26 @@ out:
 
 static void perf_remove_from_owner(struct perf_event *event);
 static void perf_event_exit_event(struct perf_event *event,
-				  struct perf_event_context *ctx,
-				  struct task_struct *task,
+				  const struct perf_event_context *ctx,
+				  const struct task_struct *__safec_nullable task,
 				  unsigned long detach_flags);
+
+__unsafe static __always_inline void
+safec_remove_on_exec_finish(struct perf_event_context *ctx, bool modified)
+{
+	struct perf_event_context *clone_ctx = NULL;
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&ctx->lock, flags);
+	if (modified)
+		clone_ctx = unclone_ctx(ctx);
+	raw_spin_unlock_irqrestore(&ctx->lock, flags);
+
+	mutex_unlock(&ctx->mutex);
+
+	if (clone_ctx)
+		put_ctx(clone_ctx);
+}
 
 /*
  * Removes all events from the current task that have been marked
@@ -5112,17 +7381,17 @@ static void perf_event_exit_event(struct perf_event *event,
  */
 static void perf_event_remove_on_exec(struct perf_event_context *ctx)
 {
-	struct perf_event_context *clone_ctx = NULL;
-	struct perf_event *event, *next;
-	unsigned long flags;
+	struct perf_event *event, *next = NULL;
 	bool modified = false;
 
 	mutex_lock(&ctx->mutex);
 
-	if (WARN_ON_ONCE(ctx->task != current))
+	if (WARN_ON_ONCE(!safec_is_current(safec_ctx_task(ctx))))
 		goto unlock;
 
-	list_for_each_entry_safe(event, next, &ctx->event_list, event_entry) {
+	safec_for_each_entry_safe(safec_evt_list, event, next, &ctx->event_list) {
+		struct task_struct *__safec_nullable task;
+
 		if (!event->attr.remove_on_exec)
 			continue;
 
@@ -5131,28 +7400,24 @@ static void perf_event_remove_on_exec(struct perf_event_context *ctx)
 
 		modified = true;
 
-		perf_event_exit_event(event, ctx, ctx->task, DETACH_GROUP);
+		task = safec_ctx_task(ctx);
+		perf_event_exit_event(event, ctx, task, DETACH_GROUP);
 	}
 
-	raw_spin_lock_irqsave(&ctx->lock, flags);
-	if (modified)
-		clone_ctx = unclone_ctx(ctx);
-	raw_spin_unlock_irqrestore(&ctx->lock, flags);
+	safec_remove_on_exec_finish(ctx, modified);
+	return;
 
 unlock:
 	mutex_unlock(&ctx->mutex);
-
-	if (clone_ctx)
-		put_ctx(clone_ctx);
 }
 
 struct perf_read_data {
-	struct perf_event *event;
+	struct perf_event *_Unchecked event;
 	bool group;
 	int ret;
 };
 
-static inline const struct cpumask *__safec_nullable
+__unsafe static __always_inline const struct cpumask *_Static __safec_nullable
 perf_scope_cpu_topology_cpumask(unsigned int scope, int cpu);
 
 static int __perf_event_read_cpu(struct perf_event *event, int event_cpu)
@@ -5164,15 +7429,20 @@ static int __perf_event_read_cpu(struct perf_event *event, int event_cpu)
 		return event_cpu;
 
 	if (event->group_caps & PERF_EV_CAP_READ_SCOPE) {
-		const struct cpumask *cpumask = perf_scope_cpu_topology_cpumask(event->pmu->scope, event_cpu);
+		struct pmu *__safec_nullable pmu = safec_event_pmu(event);
 
-		if (cpumask && cpumask_test_cpu(local_cpu, cpumask))
-			return local_cpu;
+		if (pmu) {
+			const struct cpumask *cpumask =
+				perf_scope_cpu_topology_cpumask(pmu->scope, event_cpu);
+
+			if (cpumask && cpumask_test_cpu(local_cpu, cpumask))
+				return local_cpu;
+		}
 	}
 
 	if (event->group_caps & PERF_EV_CAP_READ_ACTIVE_PKG) {
-		event_pkg = topology_physical_package_id(event_cpu);
-		local_pkg = topology_physical_package_id(local_cpu);
+		event_pkg = safec_pkg_id(event_cpu);
+		local_pkg = safec_pkg_id(local_cpu);
 
 		if (event_pkg == local_pkg)
 			return local_cpu;
@@ -5187,19 +7457,19 @@ static int __perf_event_read_cpu(struct perf_event *event, int event_cpu)
 static void __perf_event_read(void *info)
 {
 #ifdef __SAFE_C__
-	struct perf_read_data *__single data;
+	struct perf_read_data *__single data = safec_perf_forge_read_data(info);
 	struct perf_event *sub, *event;
 
 	__unsafe {
-		data = __unsafe_forge_single(struct perf_read_data *, info);
+		event = data->event;
 	}
-	event = data->event;
 #else
 	struct perf_read_data *data = info;
 	struct perf_event *sub, *event = data->event;
 #endif
-	struct perf_event_context *ctx = event->ctx;
-	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_event_context *ctx = safec_event_ctx(event);
+	struct perf_event_pmu_context *__safec_nullable epc;
+	struct perf_cpu_context *cpuctx = perf_this_cpuctx();
 	struct pmu *pmu;
 
 	/*
@@ -5209,10 +7479,10 @@ static void __perf_event_read(void *info)
 	 * event->count would have been updated to a recent sample
 	 * when the event was scheduled out.
 	 */
-	if (ctx->task && cpuctx->task_ctx != ctx)
+	if (safec_ctx_task(ctx) && __safec_cpuctx_task_ctx(cpuctx) != ctx)
 		return;
 
-	guard(raw_spinlock)(&ctx->lock);
+	raw_spin_lock(&ctx->lock);
 	ctx_time_update_event(ctx, event);
 
 	perf_event_update_time(event);
@@ -5220,25 +7490,27 @@ static void __perf_event_read(void *info)
 		perf_event_update_sibling_time(event);
 
 	if (event->state != PERF_EVENT_STATE_ACTIVE)
-		return;
+		goto out_unlock;
 
 	if (!data->group) {
 		perf_pmu_read(event);
 		data->ret = 0;
-		return;
+		goto out_unlock;
 	}
 
-	if (!event->pmu_ctx)
-		return;
-	pmu = event->pmu_ctx->pmu;
-	if (pmu->start_txn)
-		pmu->start_txn(pmu, PERF_PMU_TXN_READ);
+	epc = safec_event_epc(event);
+	if (!epc)
+		goto out_unlock;
+	pmu = safec_epc_pmu(epc);
+	safec_pmu_txn_start(pmu, PERF_PMU_TXN_READ);
 
 	perf_pmu_read(event);
-	for_each_sibling_event(sub, event)
+	safec_for_each_sibling(sub, event)
 		perf_pmu_read(sub);
 
-	data->ret = pmu->commit_txn ? pmu->commit_txn(pmu) : 0;
+	data->ret = safec_pmu_txn_commit(pmu);
+out_unlock:
+	raw_spin_unlock(&ctx->lock);
 }
 
 static inline u64 perf_event_count(struct perf_event *event, bool self)
@@ -5294,7 +7566,7 @@ int perf_event_read_local(struct perf_event *event, u64 *value,
 
 	/* If this is a per-task event, it must be for current */
 	if ((event->attach_state & PERF_ATTACH_TASK) &&
-	    event->hw.target != current) {
+	    !safec_event_target_is_current(event)) {
 		ret = -EINVAL;
 		goto out;
 	}
@@ -5325,7 +7597,7 @@ int perf_event_read_local(struct perf_event *event, u64 *value,
 	 * oncpu == -1).
 	 */
 	if (event_oncpu == smp_processor_id())
-		event->pmu->read(event);
+		safec_event_pmu_read_op(event);
 
 	*value = local64_read(&event->count);
 	if (enabled || running) {
@@ -5343,6 +7615,39 @@ out:
 	return ret;
 }
 
+__unsafe static __always_inline int
+safec_perf_read_active_cpu(struct perf_event *event, int event_cpu, bool group)
+{
+	struct perf_read_data data = {
+		.event = event,
+		.group = group,
+		.ret = 0,
+	};
+
+	preempt_disable();
+	event_cpu = __perf_event_read_cpu(event, event_cpu);
+
+	/*
+	 * Purposely ignore the smp_call_function_single() return
+	 * value.
+	 *
+	 * If event_cpu isn't a valid CPU it means the event got
+	 * scheduled out and that will have updated the event count.
+	 *
+	 * Therefore, either way, we'll have an up-to-date event count
+	 * after this.
+	 */
+#ifdef __SAFE_C__
+	(void)smp_call_function_single(
+		event_cpu, __perf_event_read,
+		__unsafe_forge_single(void *, &data), 1);
+#else
+	(void)smp_call_function_single(event_cpu, __perf_event_read, &data, 1);
+#endif
+	preempt_enable();
+	return data.ret;
+}
+
 static int perf_event_read(struct perf_event *event, bool group)
 {
 	enum perf_event_state state = READ_ONCE(event->state);
@@ -5354,8 +7659,6 @@ static int perf_event_read(struct perf_event *event, bool group)
 	 */
 again:
 	if (state == PERF_EVENT_STATE_ACTIVE) {
-		struct perf_read_data data;
-
 		/*
 		 * Orders the ->state and ->oncpu loads such that if we see
 		 * ACTIVE we must also see the right ->oncpu.
@@ -5368,35 +7671,10 @@ again:
 		if ((unsigned)event_cpu >= nr_cpu_ids)
 			return 0;
 
-		data = (struct perf_read_data){
-			.event = event,
-			.group = group,
-			.ret = 0,
-		};
-
-		preempt_disable();
-		event_cpu = __perf_event_read_cpu(event, event_cpu);
-
-		/*
-		 * Purposely ignore the smp_call_function_single() return
-		 * value.
-		 *
-		 * If event_cpu isn't a valid CPU it means the event got
-		 * scheduled out and that will have updated the event count.
-		 *
-		 * Therefore, either way, we'll have an up-to-date event count
-		 * after this.
-		 */
-		__unsafe {
-			(void)smp_call_function_single(
-				event_cpu, __perf_event_read,
-				__unsafe_forge_single(void *, &data), 1);
-		}
-		preempt_enable();
-		ret = data.ret;
+		ret = safec_perf_read_active_cpu(event, event_cpu, group);
 
 	} else if (state == PERF_EVENT_STATE_INACTIVE) {
-		struct perf_event_context *ctx = event->ctx;
+		struct perf_event_context *ctx = safec_event_ctx(event);
 		unsigned long flags;
 
 		raw_spin_lock_irqsave(&ctx->lock, flags);
@@ -5440,7 +7718,7 @@ static void __perf_event_init_context(struct perf_event_context *ctx)
 static void
 __perf_init_event_pmu_context(struct perf_event_pmu_context *epc, struct pmu *pmu)
 {
-	epc->pmu = pmu;
+	safec_epc_set_pmu(epc, pmu);
 	INIT_LIST_HEAD(&epc->pmu_ctx_entry);
 	INIT_LIST_HEAD(&epc->pinned_active);
 	INIT_LIST_HEAD(&epc->flexible_active);
@@ -5448,63 +7726,41 @@ __perf_init_event_pmu_context(struct perf_event_pmu_context *epc, struct pmu *pm
 }
 
 #ifdef __SAFE_C__
-static inline struct task_struct *__safec_perf_err_task(long err)
+__unsafe static __always_inline struct perf_event_context *_Static __safec_perf_err_ctx(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct task_struct *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct perf_event_context *_Static, ERR_PTR(err));
 }
 
-static inline struct perf_event_context *__safec_perf_err_ctx(long err)
+__unsafe static __always_inline struct perf_event_pmu_context *_Static __safec_perf_err_epc(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct perf_event_context *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct perf_event_pmu_context *_Static, ERR_PTR(err));
 }
 
-static inline struct perf_event_pmu_context *__safec_perf_err_epc(long err)
+__unsafe static __always_inline struct perf_event *_Static __safec_perf_err_event(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct perf_event_pmu_context *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct perf_event *_Static, ERR_PTR(err));
 }
 
-static inline struct perf_event *__safec_perf_err_event(long err)
+__unsafe static __always_inline struct pmu *_Static __safec_perf_err_pmu(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct perf_event *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct pmu *_Static, ERR_PTR(err));
 }
 
-static inline struct pmu *__safec_perf_err_pmu(long err)
+__unsafe static __always_inline struct file *_Static __safec_perf_err_file(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct pmu *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(struct file *_Static, ERR_PTR(err));
 }
 
-static inline struct file *__safec_perf_err_file(long err)
+__unsafe static __always_inline const struct perf_event *_Static __safec_perf_err_cevent(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct file *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(const struct perf_event *_Static, ERR_PTR(err));
 }
 
-static inline const struct perf_event *__safec_perf_err_cevent(long err)
+__unsafe static __always_inline const struct perf_event_attr *_Static __safec_perf_err_cattr(long err)
 {
-	__unsafe {
-		return __unsafe_forge_single(const struct perf_event *, ERR_PTR(err));
-	}
-}
-
-static inline const struct perf_event_attr *__safec_perf_err_cattr(long err)
-{
-	__unsafe {
-		return __unsafe_forge_single(const struct perf_event_attr *, ERR_PTR(err));
-	}
+	return __unsafe_forge_single(const struct perf_event_attr *_Static, ERR_PTR(err));
 }
 #else
-#define __safec_perf_err_task(e)	ERR_PTR(e)
 #define __safec_perf_err_ctx(e)		ERR_PTR(e)
 #define __safec_perf_err_epc(e)		ERR_PTR(e)
 #define __safec_perf_err_event(e)	ERR_PTR(e)
@@ -5514,24 +7770,74 @@ static inline const struct perf_event_attr *__safec_perf_err_cattr(long err)
 #define __safec_perf_err_cattr(e)	ERR_PTR(e)
 #endif
 
-static struct perf_event_context *__safec_nullable
-alloc_perf_context(struct task_struct *task)
+__unsafe static __always_inline struct perf_event_context *_Owned __safec_nullable
+safec_kzalloc_perf_context(struct task_struct *__safec_nullable task)
 {
-	struct perf_event_context *__safec_nullable ctx;
+	struct perf_event_context *_Owned __safec_nullable ctx =
+		kzalloc_obj(struct perf_event_context);
 
-	ctx = kzalloc_obj(struct perf_event_context);
+	if (ctx && task)
+		ctx->task = get_task_struct(task);
+	return ctx;
+}
+
+__unsafe static __always_inline struct perf_event_context *_Static
+safec_publish_ctx(struct perf_event_context *_Owned ctx)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(struct perf_event_context *_Static,
+				     (unsigned long)ctx);
+#else
+	return ctx;
+#endif
+}
+
+static __always_inline void
+safec_ctx_pin(struct perf_event_context *ctx)
+{
+	get_ctx(ctx);
+	++ctx->pin_count;
+}
+
+static struct perf_event_context *_Static __safec_nullable
+alloc_perf_context(struct task_struct *__safec_nullable task)
+{
+	struct perf_event_context *_Owned __safec_nullable ctx;
+
+	ctx = safec_kzalloc_perf_context(task);
 	if (!ctx)
 		return NULL;
 
 	__perf_event_init_context(ctx);
-	if (task)
-		ctx->task = get_task_struct(task);
-
-	return ctx;
+	return safec_publish_ctx(ctx);
 }
 
-static struct task_struct *
-find_lively_task_by_vpid(pid_t vpid)
+struct safec_task_box {
+	struct task_struct *_Unchecked __safec_nullable task;
+};
+
+static __always_inline struct task_struct *__safec_nullable
+safec_task_box_get(struct safec_task_box *box)
+{
+	__unsafe {
+		return box->task;
+	}
+}
+
+static __always_inline void
+safec_task_box_set(struct safec_task_box *box, struct task_struct *__safec_nullable t)
+{
+	box->task = t;
+}
+
+static __always_inline void
+safec_task_box_clear(struct safec_task_box *box)
+{
+	box->task = 0;
+}
+
+__unsafe static __always_inline void
+safec_find_get_task_vpid_box(pid_t vpid, struct safec_task_box *out)
 {
 	struct task_struct *task;
 
@@ -5543,21 +7849,40 @@ find_lively_task_by_vpid(pid_t vpid)
 	if (task)
 		get_task_struct(task);
 	rcu_read_unlock();
+	out->task = task;
+}
 
-	if (!task)
-		return __safec_perf_err_task(-ESRCH);
+static int find_lively_task_by_vpid_box(pid_t vpid, struct safec_task_box *out)
+{
+	safec_find_get_task_vpid_box(vpid, out);
+	if (!safec_task_box_get(out))
+		return -ESRCH;
 
-	return task;
+	return 0;
+}
+
+__unsafe static __always_inline struct perf_event_context *_Static
+safec_find_get_cpu_context(const struct perf_event *event)
+{
+	struct perf_cpu_context *cpuctx = perf_cpu_cpuctx(event->cpu);
+	struct perf_event_context *ctx = &cpuctx->ctx;
+	unsigned long flags;
+
+	get_ctx(ctx);
+	raw_spin_lock_irqsave(&ctx->lock, flags);
+	++ctx->pin_count;
+	raw_spin_unlock_irqrestore(&ctx->lock, flags);
+
+	return ctx;
 }
 
 /*
  * Returns a matching context with refcount and pincount.
  */
 static struct perf_event_context *
-find_get_context(struct task_struct *task, struct perf_event *event)
+find_get_context(struct task_struct *__safec_nullable task, struct perf_event *event)
 {
 	struct perf_event_context *ctx, *clone_ctx = NULL;
-	struct perf_cpu_context *cpuctx;
 	unsigned long flags;
 	int err;
 
@@ -5567,14 +7892,7 @@ find_get_context(struct task_struct *task, struct perf_event *event)
 		if (err)
 			return __safec_perf_err_ctx(err);
 
-		cpuctx = per_cpu_ptr(&perf_cpu_context, event->cpu);
-		ctx = &cpuctx->ctx;
-		get_ctx(ctx);
-		raw_spin_lock_irqsave(&ctx->lock, flags);
-		++ctx->pin_count;
-		raw_spin_unlock_irqrestore(&ctx->lock, flags);
-
-		return ctx;
+		return safec_find_get_cpu_context(event);
 	}
 
 	err = -EINVAL;
@@ -5602,12 +7920,11 @@ retry:
 		 */
 		if (task->flags & PF_EXITING)
 			err = -ESRCH;
-		else if (task->perf_event_ctxp)
+		else if (safec_task_has_ctxp(task))
 			err = -EAGAIN;
 		else {
-			get_ctx(ctx);
-			++ctx->pin_count;
-			rcu_assign_pointer(task->perf_event_ctxp, ctx);
+			safec_ctx_pin(ctx);
+			safec_task_assign_ctxp(task, ctx);
 		}
 		mutex_unlock(&task->perf_event_mutex);
 
@@ -5626,38 +7943,10 @@ errout:
 	return __safec_perf_err_ctx(err);
 }
 
-static struct perf_event_pmu_context *
-find_get_pmu_context(struct pmu *pmu, struct perf_event_context *ctx,
-		     struct perf_event *event)
+__unsafe static struct perf_event_pmu_context *
+safec_task_find_get_pmu_context(struct pmu *pmu, struct perf_event_context *ctx)
 {
 	struct perf_event_pmu_context *new = NULL, *pos = NULL, *epc;
-
-	if (!ctx->task) {
-		/*
-		 * perf_pmu_migrate_context() / __perf_pmu_install_event()
-		 * relies on the fact that find_get_pmu_context() cannot fail
-		 * for CPU contexts.
-		 */
-		struct perf_cpu_pmu_context *cpc;
-
-		cpc = *per_cpu_ptr(pmu->cpu_pmu_context, event->cpu);
-		epc = &cpc->epc;
-		raw_spin_lock_irq(&ctx->lock);
-		if (!epc->ctx) {
-			/*
-			 * One extra reference for the pmu; see perf_pmu_free().
-			 */
-			atomic_set(&epc->refcount, 2);
-			epc->embedded = 1;
-			list_add(&epc->pmu_ctx_entry, &ctx->pmu_ctx_list);
-			epc->ctx = ctx;
-		} else {
-			WARN_ON_ONCE(epc->ctx != ctx);
-			atomic_inc(&epc->refcount);
-		}
-		raw_spin_unlock_irq(&ctx->lock);
-		return epc;
-	}
 
 	new = kzalloc_obj(*epc);
 	if (!new)
@@ -5703,12 +7992,49 @@ found_epc:
 	return epc;
 }
 
+static struct perf_event_pmu_context *
+find_get_pmu_context(struct pmu *pmu, struct perf_event_context *ctx,
+		     struct perf_event *event)
+{
+	struct perf_event_pmu_context *epc;
+
+	if (!safec_ctx_task(ctx)) {
+		/*
+		 * perf_pmu_migrate_context() / __perf_pmu_install_event()
+		 * relies on the fact that find_get_pmu_context() cannot fail
+		 * for CPU contexts.
+		 */
+		struct perf_cpu_pmu_context *cpc = pmu_cpc(pmu, event->cpu);
+
+		if (!cpc)
+			return __safec_perf_err_epc(-EINVAL);
+		epc = &cpc->epc;
+		raw_spin_lock_irq(&ctx->lock);
+		if (!safec_epc_ctx(epc)) {
+			/*
+			 * One extra reference for the pmu; see perf_pmu_free().
+			 */
+			atomic_set(&epc->refcount, 2);
+			epc->embedded = 1;
+			list_add(&epc->pmu_ctx_entry, &ctx->pmu_ctx_list);
+			safec_epc_set_ctx(epc, ctx);
+		} else {
+			WARN_ON_ONCE(safec_epc_ctx(epc) != ctx);
+			atomic_inc(&epc->refcount);
+		}
+		raw_spin_unlock_irq(&ctx->lock);
+		return epc;
+	}
+
+	return safec_task_find_get_pmu_context(pmu, ctx);
+}
+
 static void get_pmu_ctx(struct perf_event_pmu_context *epc)
 {
 	WARN_ON_ONCE(!atomic_inc_not_zero(&epc->refcount));
 }
 
-static void free_cpc_rcu(struct rcu_head *head)
+__unsafe static void free_cpc_rcu(struct rcu_head *head)
 {
 	struct perf_cpu_pmu_context *cpc =
 		container_of(head, typeof(*cpc), epc.rcu_head);
@@ -5716,21 +8042,49 @@ static void free_cpc_rcu(struct rcu_head *head)
 	kfree(cpc);
 }
 
-static void free_epc_rcu(struct rcu_head *head)
+__unsafe static void free_epc_rcu(struct rcu_head *head)
 {
 	struct perf_event_pmu_context *epc = container_of(head, typeof(*epc), rcu_head);
 
 	kfree(epc);
 }
 
+static __always_inline void
+safec_epc_call_rcu_free(struct perf_event_pmu_context *epc)
+{
+	if (epc->embedded) {
+		call_rcu(&epc->rcu_head, free_cpc_rcu);
+		return;
+	}
+
+	call_rcu(&epc->rcu_head, free_epc_rcu);
+}
+
+__unsafe static __always_inline void
+safec_epc_detach_and_unlock(struct perf_event_pmu_context *epc,
+			    unsigned long flags)
+{
+	struct perf_event_context *ctx = epc->ctx;
+
+	WARN_ON_ONCE(list_empty(&epc->pmu_ctx_entry));
+
+	list_del_init(&epc->pmu_ctx_entry);
+	epc->ctx = NULL;
+
+	WARN_ON_ONCE(!list_empty(&epc->pinned_active));
+	WARN_ON_ONCE(!list_empty(&epc->flexible_active));
+
+	raw_spin_unlock_irqrestore(&ctx->lock, flags);
+}
+
 static void put_pmu_ctx(struct perf_event_pmu_context *__safec_nullable epc)
 {
-	struct perf_event_context *ctx;
+	struct perf_event_context *__safec_nullable ctx;
 	unsigned long flags;
 
 	if (!epc)
 		return;
-	ctx = epc->ctx;
+	ctx = safec_epc_ctx(epc);
 	if (!ctx) {
 		WARN_ON_ONCE(1);
 		return;
@@ -5747,27 +8101,14 @@ static void put_pmu_ctx(struct perf_event_pmu_context *__safec_nullable epc)
 	if (!atomic_dec_and_raw_lock_irqsave(&epc->refcount, &ctx->lock, flags))
 		return;
 
-	WARN_ON_ONCE(list_empty(&epc->pmu_ctx_entry));
+	safec_epc_detach_and_unlock(epc, flags);
 
-	list_del_init(&epc->pmu_ctx_entry);
-	epc->ctx = NULL;
-
-	WARN_ON_ONCE(!list_empty(&epc->pinned_active));
-	WARN_ON_ONCE(!list_empty(&epc->flexible_active));
-
-	raw_spin_unlock_irqrestore(&ctx->lock, flags);
-
-	if (epc->embedded) {
-		call_rcu(&epc->rcu_head, free_cpc_rcu);
-		return;
-	}
-
-	call_rcu(&epc->rcu_head, free_epc_rcu);
+	safec_epc_call_rcu_free(epc);
 }
 
 static void perf_event_free_filter(struct perf_event *event);
 
-static void free_event_rcu(struct rcu_head *head)
+__unsafe static void free_event_rcu(struct rcu_head *head)
 {
 	struct perf_event *event = container_of(head, typeof(*event), rcu_head);
 
@@ -5775,21 +8116,14 @@ static void free_event_rcu(struct rcu_head *head)
 		put_pid_ns(event->ns);
 	perf_event_free_filter(event);
 	kfree(event->addr_filter_ranges);
-#ifdef __SAFE_C__
-	if (perf_event_cache) {
-		__unsafe {
-			kmem_cache_free(perf_event_cache, event);
-		}
-	}
-#else
-	kmem_cache_free(perf_event_cache, event);
-#endif
+	safec_free_perf_event(event);
 }
 
 static void ring_buffer_attach(struct perf_event *event,
 			       struct perf_buffer *rb);
 
-static void detach_sb_event(struct perf_event *event)
+__unsafe static __always_inline void
+safec_pmu_sb_event_del_rcu(struct perf_event *event)
 {
 	struct pmu_event_list *pel = per_cpu_ptr(&pmu_sb_events, event->cpu);
 
@@ -5798,11 +8132,16 @@ static void detach_sb_event(struct perf_event *event)
 	raw_spin_unlock(&pel->lock);
 }
 
+static void detach_sb_event(struct perf_event *event)
+{
+	safec_pmu_sb_event_del_rcu(event);
+}
+
 static bool is_sb_event(struct perf_event *event)
 {
 	struct perf_event_attr *attr = &event->attr;
 
-	if (event->parent)
+	if (safec_event_parent(event))
 		return false;
 
 	if (event->attach_state & PERF_ATTACH_TASK)
@@ -5832,7 +8171,7 @@ static void unaccount_freq_event_nohz(void)
 {
 #ifdef CONFIG_NO_HZ_FULL
 	spin_lock(&nr_freq_lock);
-	if (atomic_dec_and_test(&nr_freq_events))
+	if (safec_atomic_dec_and_test(&nr_freq_events))
 		tick_nohz_dep_clear(TICK_DEP_BIT_PERF_EVENTS);
 	spin_unlock(&nr_freq_lock);
 #endif
@@ -5843,11 +8182,11 @@ static void unaccount_freq_event(void)
 	if (tick_nohz_full_enabled())
 		unaccount_freq_event_nohz();
 	else
-		atomic_dec(&nr_freq_events);
+		safec_atomic_dec(&nr_freq_events);
 }
 
 
-static struct perf_ctx_data *__safec_nullable
+__unsafe static struct perf_ctx_data *__safec_nullable
 alloc_perf_ctx_data(struct kmem_cache *ctx_cache, bool global, gfp_t gfp_flags)
 {
 	struct perf_ctx_data *__safec_nullable cd;
@@ -5869,13 +8208,13 @@ alloc_perf_ctx_data(struct kmem_cache *ctx_cache, bool global, gfp_t gfp_flags)
 	return cd;
 }
 
-static void free_perf_ctx_data(struct perf_ctx_data *cd)
+__unsafe static void free_perf_ctx_data(struct perf_ctx_data *cd)
 {
 	kmem_cache_free(cd->ctx_cache, cd->data);
 	kfree(cd);
 }
 
-static void __free_perf_ctx_data_rcu(struct rcu_head *rcu_head)
+__unsafe static void __free_perf_ctx_data_rcu(struct rcu_head *rcu_head)
 {
 	struct perf_ctx_data *cd;
 
@@ -5888,30 +8227,23 @@ static inline void perf_free_ctx_data_rcu(struct perf_ctx_data *cd)
 	call_rcu(&cd->rcu_head, __free_perf_ctx_data_rcu);
 }
 
-static int
-attach_task_ctx_data(struct task_struct *task, struct kmem_cache *ctx_cache,
-		     bool global, gfp_t gfp_flags)
+__unsafe static int
+safec_attach_task_ctx_data_loop(struct task_struct *task,
+				struct perf_ctx_data *cd, bool global)
 {
-	struct perf_ctx_data *__single __safec_nullable cd, *__single __safec_nullable old = NULL;
-
-	cd = alloc_perf_ctx_data(ctx_cache, global, gfp_flags);
-	if (!cd)
-		return -ENOMEM;
+	struct perf_ctx_data *__single __safec_nullable old = NULL;
 
 	for (;;) {
 		/* Protect @old until inc_not_zero(&old->refcount) */
-		guard(rcu)();
-
 		bool installed;
 
+		rcu_read_lock();
 #ifdef __SAFE_C__
-		__unsafe {
-			installed = try_cmpxchg(&task->perf_ctx_data, &old, cd);
-			if (installed && (task->flags & PF_EXITING)) {
-				/* detach_task_ctx_data() may free it already */
-				if (try_cmpxchg(&task->perf_ctx_data, &cd, 0) && cd)
-					perf_free_ctx_data_rcu(cd);
-			}
+		installed = try_cmpxchg(&task->perf_ctx_data, &old, cd);
+		if (installed && (task->flags & PF_EXITING)) {
+			/* detach_task_ctx_data() may free it already */
+			if (try_cmpxchg(&task->perf_ctx_data, &cd, 0) && cd)
+				perf_free_ctx_data_rcu(cd);
 		}
 #else
 		installed = try_cmpxchg(&task->perf_ctx_data, &old, cd);
@@ -5922,6 +8254,7 @@ attach_task_ctx_data(struct task_struct *task, struct kmem_cache *ctx_cache,
 		}
 #endif
 		if (installed) {
+			rcu_read_unlock();
 			if (old)
 				perf_free_ctx_data_rcu(old);
 			return 0;
@@ -5932,91 +8265,176 @@ attach_task_ctx_data(struct task_struct *task, struct kmem_cache *ctx_cache,
 			 * After seeing a dead @old, we raced with
 			 * removal and lost, try again to install @cd.
 			 */
+			rcu_read_unlock();
 			continue;
 		}
 
 		if (refcount_inc_not_zero(&old->refcount)) {
 			if (global)
 				old->global = true;
+			rcu_read_unlock();
 			free_perf_ctx_data(cd); /* unused */
 			return 0;
 		}
+		rcu_read_unlock();
 
 		/*
 		 * @old is a dead object, refcount==0 is stable, try and
 		 * replace it with @cd.
 		 */
 	}
-	return 0;
+}
+
+static int
+attach_task_ctx_data(struct task_struct *task, struct kmem_cache *ctx_cache,
+		     bool global, gfp_t gfp_flags)
+{
+	struct perf_ctx_data *__safec_nullable cd;
+
+	cd = alloc_perf_ctx_data(ctx_cache, global, gfp_flags);
+	if (!cd)
+		return -ENOMEM;
+
+	return safec_attach_task_ctx_data_loop(task, cd, global);
 }
 
 static void __detach_global_ctx_data(void);
+#ifdef __SAFE_C__
+__unsafe static DEFINE_PER_CPU(unsigned int, __percpu_rwsem_rc_global_ctx_data_rwsem);
+__unsafe static struct percpu_rw_semaphore global_ctx_data_rwsem = {
+	.rss = __RCU_SYNC_INITIALIZER(global_ctx_data_rwsem.rss),
+	.read_count = &__percpu_rwsem_rc_global_ctx_data_rwsem,
+	.writer = __RCUWAIT_INITIALIZER(global_ctx_data_rwsem.writer),
+	.waiters = __WAIT_QUEUE_HEAD_INITIALIZER(global_ctx_data_rwsem.waiters),
+	.block = ATOMIC_INIT(0),
+	__PERCPU_RWSEM_DEP_MAP_INIT(global_ctx_data_rwsem)
+};
+#else
 DEFINE_STATIC_PERCPU_RWSEM(global_ctx_data_rwsem);
-static refcount_t global_ctx_data_ref;
+#endif
+static _Atomic unsigned int global_ctx_data_ref;
+
+static __always_inline void global_ctx_data_read_lock(void)
+{
+	percpu_down_read(&global_ctx_data_rwsem);
+}
+
+static __always_inline void global_ctx_data_read_unlock(void)
+{
+	percpu_up_read(&global_ctx_data_rwsem);
+}
+
+static __always_inline void global_ctx_data_write_lock(void)
+{
+	percpu_down_write(&global_ctx_data_rwsem);
+}
+
+static __always_inline void global_ctx_data_write_unlock(void)
+{
+	percpu_up_write(&global_ctx_data_rwsem);
+}
+
+__unsafe static bool
+safec_attach_global_ctx_data_scan(struct kmem_cache *ctx_cache,
+				  struct safec_task_box *out)
+{
+	struct task_struct *g, *p;
+	struct perf_ctx_data *cd;
+
+	rcu_read_lock();
+	for_each_process_thread(g, p) {
+		if (p->flags & PF_EXITING)
+			continue;
+		cd = rcu_dereference(p->perf_ctx_data);
+		if (cd && !cd->global) {
+			cd->global = 1;
+			if (!refcount_inc_not_zero(&cd->refcount))
+				cd = NULL;
+		}
+		if (!cd) {
+			/*
+			 * Try to allocate context quickly before
+			 * traversing the whole thread list again.
+			 */
+			if (!attach_task_ctx_data(p, ctx_cache, true, GFP_NOWAIT))
+				continue;
+			get_task_struct(p);
+			out->task = p;
+			rcu_read_unlock();
+			return true;
+		}
+	}
+	rcu_read_unlock();
+	return false;
+}
 
 static int
 attach_global_ctx_data(struct kmem_cache *ctx_cache)
 {
-	struct task_struct *g, *p;
-	struct perf_ctx_data *cd;
+	struct safec_task_box box = {};
 	int ret;
 
-	if (refcount_inc_not_zero(&global_ctx_data_ref))
+	if (safec_ref_inc_not_zero(&global_ctx_data_ref))
 		return 0;
 
-	guard(percpu_write)(&global_ctx_data_rwsem);
-	if (refcount_inc_not_zero(&global_ctx_data_ref))
-		return 0;
+	global_ctx_data_write_lock();
+	if (safec_ref_inc_not_zero(&global_ctx_data_ref)) {
+		ret = 0;
+		goto unlock;
+	}
 again:
 	/* Allocate everything */
-	scoped_guard (rcu) {
-		for_each_process_thread(g, p) {
-			if (p->flags & PF_EXITING)
-				continue;
-			cd = rcu_dereference(p->perf_ctx_data);
-			if (cd && !cd->global) {
-				cd->global = 1;
-				if (!refcount_inc_not_zero(&cd->refcount))
-					cd = NULL;
-			}
-			if (!cd) {
-				/*
-				 * Try to allocate context quickly before
-				 * traversing the whole thread list again.
-				 */
-				if (!attach_task_ctx_data(p, ctx_cache, true, GFP_NOWAIT))
-					continue;
-				get_task_struct(p);
-				goto alloc;
-			}
-		}
-	}
+	if (safec_attach_global_ctx_data_scan(ctx_cache, &box))
+		goto alloc;
 
-	refcount_set(&global_ctx_data_ref, 1);
-
-	return 0;
+	safec_ref_set(&global_ctx_data_ref, 1);
+	ret = 0;
+unlock:
+	global_ctx_data_write_unlock();
+	return ret;
 alloc:
-	ret = attach_task_ctx_data(p, ctx_cache, true, GFP_KERNEL);
-	put_task_struct(p);
+	{
+		struct task_struct *p = safec_task_box_get(&box);
+
+		ret = p ? attach_task_ctx_data(p, ctx_cache, true, GFP_KERNEL) : -EINVAL;
+		if (p)
+			put_task_struct(p);
+		safec_task_box_clear(&box);
+	}
 	if (ret) {
 		__detach_global_ctx_data();
-		return ret;
+		goto unlock;
 	}
 	goto again;
+}
+
+__unsafe static int
+safec_attach_perf_task_ctx_data(struct perf_event *event)
+{
+	struct task_struct *__safec_nullable task = event->hw.target;
+	struct pmu *__safec_nullable pmu = event->pmu;
+	struct kmem_cache *__safec_nullable ctx_cache =
+		pmu ? pmu->task_ctx_cache : NULL;
+
+	if (!ctx_cache)
+		return -ENOMEM;
+
+	return attach_task_ctx_data(task, ctx_cache, false, GFP_KERNEL);
 }
 
 static int
 attach_perf_ctx_data(struct perf_event *event)
 {
-	struct task_struct *task = event->hw.target;
-	struct kmem_cache *ctx_cache = event->pmu->task_ctx_cache;
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
+	struct kmem_cache *__safec_nullable ctx_cache =
+		pmu ? safec_pmu_task_ctx_cache(pmu) : NULL;
 	int ret;
 
 	if (!ctx_cache)
 		return -ENOMEM;
 
-	if (task)
-		return attach_task_ctx_data(task, ctx_cache, false, GFP_KERNEL);
+	if (safec_event_target(event))
+		return safec_attach_perf_task_ctx_data(event);
 
 	ret = attach_global_ctx_data(ctx_cache);
 	if (ret)
@@ -6026,16 +8444,18 @@ attach_perf_ctx_data(struct perf_event *event)
 	return 0;
 }
 
-static void
+__unsafe static void
 detach_task_ctx_data(struct task_struct *p)
 {
 	struct perf_ctx_data *__single __safec_nullable cd;
 
-	scoped_guard (rcu) {
-		cd = rcu_dereference(p->perf_ctx_data);
-		if (!cd || !refcount_dec_and_test(&cd->refcount))
-			return;
+	rcu_read_lock();
+	cd = rcu_dereference(p->perf_ctx_data);
+	if (!cd || !refcount_dec_and_test(&cd->refcount)) {
+		rcu_read_unlock();
+		return;
 	}
+	rcu_read_unlock();
 
 	/*
 	 * The old ctx_data may be lost because of the race.
@@ -6043,48 +8463,44 @@ detach_task_ctx_data(struct task_struct *p)
 	 * See attach_task_ctx_data().
 	 */
 #ifdef __SAFE_C__
-	__unsafe {
-		if (try_cmpxchg(&p->perf_ctx_data, &cd, 0) && cd)
-			perf_free_ctx_data_rcu(cd);
-	}
+	if (try_cmpxchg(&p->perf_ctx_data, &cd, 0) && cd)
+		perf_free_ctx_data_rcu(cd);
 #else
 	if (try_cmpxchg((struct perf_ctx_data **)&p->perf_ctx_data, &cd, NULL))
 		perf_free_ctx_data_rcu(cd);
 #endif
 }
 
-static void __detach_global_ctx_data(void)
+__unsafe static void __detach_global_ctx_data(void)
 {
 	struct task_struct *g, *p;
 	struct perf_ctx_data *cd;
 
-	scoped_guard (rcu) {
-		for_each_process_thread(g, p) {
-			cd = rcu_dereference(p->perf_ctx_data);
-			if (cd && cd->global) {
-				cd->global = 0;
-				detach_task_ctx_data(p);
-			}
+	rcu_read_lock();
+	for_each_process_thread(g, p) {
+		cd = rcu_dereference(p->perf_ctx_data);
+		if (cd && cd->global) {
+			cd->global = 0;
+			detach_task_ctx_data(p);
 		}
 	}
+	rcu_read_unlock();
 }
 
 static void detach_global_ctx_data(void)
 {
-	if (refcount_dec_not_one(&global_ctx_data_ref))
+	if (safec_ref_dec_not_one(&global_ctx_data_ref))
 		return;
 
-	guard(percpu_write)(&global_ctx_data_rwsem);
-	if (!refcount_dec_and_test(&global_ctx_data_ref))
-		return;
-
-	/* remove everything */
-	__detach_global_ctx_data();
+	global_ctx_data_write_lock();
+	if (safec_ref_dec_and_test(&global_ctx_data_ref))
+		__detach_global_ctx_data();
+	global_ctx_data_write_unlock();
 }
 
 static void detach_perf_ctx_data(struct perf_event *event)
 {
-	struct task_struct *task = event->hw.target;
+	struct task_struct *__safec_nullable task = safec_event_target(event);
 
 	event->attach_state &= ~PERF_ATTACH_TASK_DATA;
 
@@ -6101,42 +8517,42 @@ static void unaccount_event(struct perf_event *event)
 {
 	bool dec = false;
 
-	if (event->parent)
+	if (safec_event_parent(event))
 		return;
 
 	if (event->attach_state & (PERF_ATTACH_TASK | PERF_ATTACH_SCHED_CB))
 		dec = true;
 	if (event->attr.mmap || event->attr.mmap_data)
-		atomic_dec(&nr_mmap_events);
+		safec_atomic_dec(&nr_mmap_events);
 	if (event->attr.build_id)
-		atomic_dec(&nr_build_id_events);
+		safec_atomic_dec(&nr_build_id_events);
 	if (event->attr.comm)
-		atomic_dec(&nr_comm_events);
+		safec_atomic_dec(&nr_comm_events);
 	if (event->attr.namespaces)
-		atomic_dec(&nr_namespaces_events);
+		safec_atomic_dec(&nr_namespaces_events);
 	if (event->attr.cgroup)
-		atomic_dec(&nr_cgroup_events);
+		safec_atomic_dec(&nr_cgroup_events);
 	if (event->attr.task)
-		atomic_dec(&nr_task_events);
+		safec_atomic_dec(&nr_task_events);
 	if (event->attr.freq)
 		unaccount_freq_event();
 	if (event->attr.context_switch) {
 		dec = true;
-		atomic_dec(&nr_switch_events);
+		safec_atomic_dec(&nr_switch_events);
 	}
 	if (is_cgroup_event(event))
 		dec = true;
-	if (has_branch_stack(event))
+	if (safec_has_branch_stack(event))
 		dec = true;
 	if (event->attr.ksymbol)
-		atomic_dec(&nr_ksymbol_events);
+		safec_atomic_dec(&nr_ksymbol_events);
 	if (event->attr.bpf_event)
-		atomic_dec(&nr_bpf_events);
+		safec_atomic_dec(&nr_bpf_events);
 	if (event->attr.text_poke)
-		atomic_dec(&nr_text_poke_events);
+		safec_atomic_dec(&nr_text_poke_events);
 
 	if (dec) {
-		if (!atomic_add_unless(&perf_sched_count, -1, 1))
+		if (!safec_atomic_add_unless(&perf_sched_count, -1, 1))
 			schedule_delayed_work(&perf_sched_work, HZ);
 	}
 
@@ -6145,10 +8561,10 @@ static void unaccount_event(struct perf_event *event)
 
 static void perf_sched_delayed(struct work_struct *work)
 {
-	mutex_lock(&perf_sched_mutex);
-	if (atomic_dec_and_test(&perf_sched_count))
+	perf_sched_mutex_lock();
+	if (safec_atomic_dec_and_test(&perf_sched_count))
 		static_branch_disable(&perf_sched_events);
-	mutex_unlock(&perf_sched_mutex);
+	perf_sched_mutex_unlock();
 }
 
 /*
@@ -6165,9 +8581,9 @@ static void perf_sched_delayed(struct work_struct *work)
  */
 static int exclusive_event_init(struct perf_event *event)
 {
-	struct pmu *pmu = event->pmu;
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
 
-	if (!is_exclusive_pmu(pmu))
+	if (!pmu || !safec_is_exclusive_pmu(pmu))
 		return 0;
 
 	/*
@@ -6198,7 +8614,10 @@ static int exclusive_event_init(struct perf_event *event)
 
 static void exclusive_event_destroy(struct perf_event *event)
 {
-	struct pmu *pmu = event->pmu;
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
+
+	if (!pmu)
+		return;
 
 	/* see comment in exclusive_event_init() */
 	if (event->attach_state & PERF_ATTACH_TASK)
@@ -6211,7 +8630,7 @@ static void exclusive_event_destroy(struct perf_event *event)
 
 static bool exclusive_event_match(struct perf_event *e1, struct perf_event *e2)
 {
-	if ((e1->pmu == e2->pmu) &&
+	if ((safec_event_pmu(e1) == safec_event_pmu(e2)) &&
 	    (e1->cpu == e2->cpu ||
 	     e1->cpu == -1 ||
 	     e2->cpu == -1))
@@ -6223,14 +8642,14 @@ static bool exclusive_event_installable(struct perf_event *event,
 					struct perf_event_context *ctx)
 {
 	struct perf_event *iter_event;
-	struct pmu *pmu = event->pmu;
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
 
 	lockdep_assert_held(&ctx->mutex);
 
-	if (!is_exclusive_pmu(pmu))
+	if (!pmu || !safec_is_exclusive_pmu(pmu))
 		return true;
 
-	list_for_each_entry(iter_event, &ctx->event_list, event_entry) {
+	safec_for_each_entry(safec_evt_list, iter_event, &ctx->event_list) {
 		if (exclusive_event_match(iter_event, event))
 			return false;
 	}
@@ -6240,25 +8659,10 @@ static bool exclusive_event_installable(struct perf_event *event,
 
 static void perf_free_addr_filters(struct perf_event *event);
 
-/* vs perf_event_alloc() error */
-static void __free_event(struct perf_event *event)
+__unsafe static inline void
+safec_finish_free_event(struct perf_event *event,
+			struct pmu *__safec_nullable pmu)
 {
-	struct pmu *pmu = event->pmu;
-
-	security_perf_event_free(event);
-
-	if (event->attach_state & PERF_ATTACH_CALLCHAIN)
-		put_callchain_buffers();
-
-	if (event->attach_state & PERF_ATTACH_EXCLUSIVE)
-		exclusive_event_destroy(event);
-
-	if (is_cgroup_event(event))
-		perf_detach_cgroup(event);
-
-	if (event->attach_state & PERF_ATTACH_TASK_DATA)
-		detach_perf_ctx_data(event);
-
 	if (event->destroy)
 		event->destroy(event);
 
@@ -6290,17 +8694,39 @@ static void __free_event(struct perf_event *event)
 	if (pmu) {
 		if (pmu->module)
 			module_put(pmu->module);
-		scoped_guard (spinlock, &pmu->events_lock) {
-			list_del(&event->pmu_list);
+		spin_lock(&pmu->events_lock);
+		list_del(&event->pmu_list);
 #ifdef __SAFE_C__
-			wake_up_var(__safec_perf_forge_ptr(pmu));
+		wake_up_var(__safec_perf_forge_ptr(pmu));
 #else
-			wake_up_var(pmu);
+		wake_up_var(pmu);
 #endif
-		}
+		spin_unlock(&pmu->events_lock);
 	}
 
 	call_rcu(&event->rcu_head, free_event_rcu);
+}
+
+/* vs perf_event_alloc() error */
+static void __free_event(struct perf_event *event)
+{
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
+
+	security_perf_event_free(event);
+
+	if (event->attach_state & PERF_ATTACH_CALLCHAIN)
+		put_callchain_buffers();
+
+	if (event->attach_state & PERF_ATTACH_EXCLUSIVE)
+		exclusive_event_destroy(event);
+
+	if (is_cgroup_event(event))
+		perf_detach_cgroup(event);
+
+	if (event->attach_state & PERF_ATTACH_TASK_DATA)
+		detach_perf_ctx_data(event);
+
+	safec_finish_free_event(event, pmu);
 }
 
 static void mediated_pmu_unaccount_event(struct perf_event *event);
@@ -6316,7 +8742,7 @@ static void _free_event(struct perf_event *event)
 	unaccount_event(event);
 	mediated_pmu_unaccount_event(event);
 
-	if (event->rb) {
+	if (safec_event_rb(event)) {
 		/*
 		 * Can happen when we close an event with re-directed output.
 		 *
@@ -6353,7 +8779,7 @@ static void free_event(struct perf_event *event)
 /*
  * Remove user event from the owner task.
  */
-static void perf_remove_from_owner(struct perf_event *event)
+__unsafe static void perf_remove_from_owner(struct perf_event *event)
 {
 	struct task_struct *owner;
 
@@ -6403,12 +8829,12 @@ static void perf_remove_from_owner(struct perf_event *event)
 
 static void put_event(struct perf_event *event)
 {
-	struct perf_event *parent;
+	struct perf_event *__safec_nullable parent;
 
 	if (!atomic_long_dec_and_test(&event->refcount))
 		return;
 
-	parent = event->parent;
+	parent = safec_event_parent(event);
 	_free_event(event);
 
 	/* Matches the refcount bump in inherit_event() */
@@ -6416,50 +8842,10 @@ static void put_event(struct perf_event *event)
 		put_event(parent);
 }
 
-/*
- * Kill an event dead; while event:refcount will preserve the event
- * object, it will not preserve its functionality. Once the last 'user'
- * gives up the object, we'll destroy the thing.
- */
-int perf_event_release_kernel(struct perf_event *event)
+__unsafe static void safec_release_child_events(struct perf_event *event)
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx;
 	struct perf_event *child, *tmp;
-
-	/*
-	 * If we got here through err_alloc: free_event(event); we will not
-	 * have attached to a context yet.
-	 */
-	if (!ctx) {
-		WARN_ON_ONCE(event->attach_state &
-				(PERF_ATTACH_CONTEXT|PERF_ATTACH_GROUP));
-		goto no_ctx;
-	}
-
-	if (!is_kernel_event(event))
-		perf_remove_from_owner(event);
-
-	ctx = perf_event_ctx_lock(event);
-	WARN_ON_ONCE(ctx->parent_ctx);
-
-	/*
-	 * Mark this event as STATE_DEAD, there is no external reference to it
-	 * anymore.
-	 *
-	 * Anybody acquiring event->child_mutex after the below loop _must_
-	 * also see this, most importantly inherit_event() which will avoid
-	 * placing more children on the list.
-	 *
-	 * Thus this guarantees that we will in fact observe and kill _ALL_
-	 * child events.
-	 */
-	if (event->state > PERF_EVENT_STATE_REVOKED) {
-		perf_remove_from_context(event, DETACH_GROUP|DETACH_DEAD);
-	} else {
-		event->state = PERF_EVENT_STATE_DEAD;
-	}
-
-	perf_event_ctx_unlock(event, ctx);
 
 again:
 	mutex_lock(&event->child_mutex);
@@ -6513,6 +8899,53 @@ again:
 		goto again;
 	}
 	mutex_unlock(&event->child_mutex);
+}
+
+/*
+ * Kill an event dead; while event:refcount will preserve the event
+ * object, it will not preserve its functionality. Once the last 'user'
+ * gives up the object, we'll destroy the thing.
+ */
+int perf_event_release_kernel(struct perf_event *event)
+{
+	struct perf_event_context *ctx;
+
+	/*
+	 * If we got here through err_alloc: free_event(event); we will not
+	 * have attached to a context yet.
+	 */
+	if (!safec_event_ctx_opt(event)) {
+		WARN_ON_ONCE(event->attach_state &
+				(PERF_ATTACH_CONTEXT|PERF_ATTACH_GROUP));
+		goto no_ctx;
+	}
+
+	if (!is_kernel_event(event))
+		perf_remove_from_owner(event);
+
+	ctx = perf_event_ctx_lock(event);
+	WARN_ON_ONCE(safec_ctx_parent(ctx));
+
+	/*
+	 * Mark this event as STATE_DEAD, there is no external reference to it
+	 * anymore.
+	 *
+	 * Anybody acquiring event->child_mutex after the below loop _must_
+	 * also see this, most importantly inherit_event() which will avoid
+	 * placing more children on the list.
+	 *
+	 * Thus this guarantees that we will in fact observe and kill _ALL_
+	 * child events.
+	 */
+	if (event->state > PERF_EVENT_STATE_REVOKED) {
+		perf_remove_from_context(event, DETACH_GROUP|DETACH_DEAD);
+	} else {
+		event->state = PERF_EVENT_STATE_DEAD;
+	}
+
+	perf_event_ctx_unlock(event, ctx);
+
+	safec_release_child_events(event);
 
 no_ctx:
 	/*
@@ -6528,12 +8961,10 @@ EXPORT_SYMBOL_GPL(perf_event_release_kernel);
  * Called when the last reference to the file is gone.
  */
 #ifdef __SAFE_C__
-static inline struct perf_event *__safec_perf_file_event(const struct file *file)
+__unsafe static inline struct perf_event *__safec_perf_file_event(const struct file *file)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct perf_event *,
-					     file->private_data);
-	}
+	return __unsafe_forge_single(struct perf_event *,
+				     file->private_data);
 }
 #else
 #define __safec_perf_file_event(f) ((struct perf_event *)(f)->private_data)
@@ -6563,7 +8994,7 @@ static u64 __perf_event_read_value(struct perf_event *event, u64 *enabled, u64 *
 	*running += event->total_time_running +
 			atomic64_read(&event->child_total_time_running);
 
-	list_for_each_entry(child, &event->child_list, child_list) {
+	safec_for_each_entry(safec_child_list, child, &event->child_list) {
 		(void)perf_event_read(child, false);
 		total += perf_event_count(child, false);
 		*enabled += child->total_time_enabled;
@@ -6591,17 +9022,13 @@ static int __perf_read_group_add(struct perf_event *leader,
 					u64 read_format, u64 *values,
 					size_t val_bytes)
 {
-	struct perf_event_context *ctx = leader->ctx;
-	struct perf_event *sub, *parent;
+	struct perf_event_context *ctx = safec_event_ctx(leader);
+	struct perf_event *sub, *__safec_nullable parent;
 	unsigned long flags;
 	int n = 1; /* skip @nr */
 	int ret;
 #ifdef __SAFE_C__
-	u64 *__bidi_indexable vals;
-
-	__unsafe {
-		vals = __unsafe_forge_bidi_indexable(u64 *, values, val_bytes);
-	}
+	u64 *__bidi_indexable vals = safec_perf_forge_u64_arr(values, val_bytes);
 #else
 	u64 *vals = values;
 #endif
@@ -6631,7 +9058,7 @@ static int __perf_read_group_add(struct perf_event *leader,
 	 *
 	 * Reject this.
 	 */
-	parent = leader->parent;
+	parent = safec_event_parent(leader);
 	if (parent &&
 	    (parent->group_generation != leader->group_generation ||
 	     parent->nr_siblings != leader->nr_siblings)) {
@@ -6663,7 +9090,7 @@ static int __perf_read_group_add(struct perf_event *leader,
 	if (read_format & PERF_FORMAT_LOST)
 		vals[n++] = atomic64_read(&leader->lost_samples);
 
-	for_each_sibling_event(sub, leader) {
+	safec_for_each_sibling(sub, leader) {
 		vals[n++] += perf_event_count(sub, false);
 		if (read_format & PERF_FORMAT_ID)
 			vals[n++] = primary_event_id(sub);
@@ -6679,10 +9106,10 @@ unlock:
 static int perf_read_group(struct perf_event *event,
 				   u64 read_format, char __user *buf)
 {
-	struct perf_event *leader = event->group_leader, *child;
-	struct perf_event_context *ctx = leader->ctx;
+	struct perf_event *leader = safec_event_leader(event), *child;
+	struct perf_event_context *ctx = safec_event_ctx(leader);
 	int ret;
-	u64 *values;
+	u64 *_Owned __safec_nullable values;
 
 	lockdep_assert_held(&ctx->mutex);
 
@@ -6698,7 +9125,7 @@ static int perf_read_group(struct perf_event *event,
 	if (ret)
 		goto unlock;
 
-	list_for_each_entry(child, &leader->child_list, child_list) {
+	safec_for_each_entry(safec_child_list, child, &leader->child_list) {
 		ret = __perf_read_group_add(child, read_format, values, event->read_size);
 		if (ret)
 			goto unlock;
@@ -6714,7 +9141,7 @@ static int perf_read_group(struct perf_event *event,
 unlock:
 	mutex_unlock(&leader->child_mutex);
 out:
-	kfree(values);
+	safec_kfree_u64(values);
 	return ret;
 }
 
@@ -6774,7 +9201,7 @@ __perf_read(struct perf_event *event, char __user *buf, size_t count)
 	if (count < event->read_size)
 		return -ENOSPC;
 
-	WARN_ON_ONCE(event->ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(safec_event_ctx(event)));
 	if (read_format & PERF_FORMAT_GROUP)
 		ret = perf_read_group(event, read_format, buf);
 	else
@@ -6810,7 +9237,7 @@ static __poll_t perf_poll(struct file *file, poll_table *wait)
 	if (event->state <= PERF_EVENT_STATE_REVOKED)
 		return EPOLLERR;
 
-	poll_wait(file, &event->waitq, wait);
+	safec_perf_poll_wait(file, event, wait);
 
 	if (event->state <= PERF_EVENT_STATE_REVOKED)
 		return EPOLLERR;
@@ -6827,7 +9254,7 @@ static __poll_t perf_poll(struct file *file, poll_table *wait)
 	 * perf_event_set_output() can swizzle our rb and make us miss wakeups.
 	 */
 	mutex_lock(&event->mmap_mutex);
-	rb = event->rb;
+	rb = safec_event_rb(event);
 	if (rb)
 		events = atomic_xchg(&rb->poll, 0);
 	mutex_unlock(&event->mmap_mutex);
@@ -6863,7 +9290,9 @@ EXPORT_SYMBOL_GPL(perf_event_pause);
 static atomic_t nr_include_guest_events __read_mostly;
 
 static atomic_t nr_mediated_pmu_vms __read_mostly;
-static DEFINE_MUTEX(perf_mediated_pmu_mutex);
+static struct safec_perf_mutex_cap perf_mediated_pmu_mutex = {
+	.lock = __MUTEX_INITIALIZER(perf_mediated_pmu_mutex.lock),
+};
 
 /* !exclude_guest event of PMU with PERF_PMU_CAP_MEDIATED_VPMU */
 static inline bool is_include_guest_event(struct perf_event *event)
@@ -6878,6 +9307,16 @@ static inline bool is_include_guest_event(struct perf_event *event)
 	return false;
 }
 
+__unsafe static __always_inline void perf_mediated_pmu_lock(void)
+{
+	mutex_lock(&perf_mediated_pmu_mutex.lock);
+}
+
+__unsafe static __always_inline void perf_mediated_pmu_unlock(void)
+{
+	mutex_unlock(&perf_mediated_pmu_mutex.lock);
+}
+
 static int mediated_pmu_account_event(struct perf_event *event)
 {
 	if (!is_include_guest_event(event))
@@ -6886,11 +9325,14 @@ static int mediated_pmu_account_event(struct perf_event *event)
 	if (atomic_inc_not_zero(&nr_include_guest_events))
 		return 0;
 
-	guard(mutex)(&perf_mediated_pmu_mutex);
-	if (atomic_read(&nr_mediated_pmu_vms))
+	perf_mediated_pmu_lock();
+	if (atomic_read(&nr_mediated_pmu_vms)) {
+		perf_mediated_pmu_unlock();
 		return -EOPNOTSUPP;
+	}
 
 	atomic_inc(&nr_include_guest_events);
+	perf_mediated_pmu_unlock();
 	return 0;
 }
 
@@ -6920,11 +9362,14 @@ int perf_create_mediated_pmu(void)
 	if (atomic_inc_not_zero(&nr_mediated_pmu_vms))
 		return 0;
 
-	guard(mutex)(&perf_mediated_pmu_mutex);
-	if (atomic_read(&nr_include_guest_events))
+	perf_mediated_pmu_lock();
+	if (atomic_read(&nr_include_guest_events)) {
+		perf_mediated_pmu_unlock();
 		return -EBUSY;
+	}
 
 	atomic_inc(&nr_mediated_pmu_vms);
+	perf_mediated_pmu_unlock();
 	return 0;
 }
 EXPORT_SYMBOL_FOR_KVM(perf_create_mediated_pmu);
@@ -6942,13 +9387,14 @@ EXPORT_SYMBOL_FOR_KVM(perf_release_mediated_pmu);
 void perf_load_guest_context(void)
 {
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_event_context *task_ctx = cpuctx->task_ctx;
 
 	lockdep_assert_irqs_disabled();
 
-	guard(perf_ctx_lock)(cpuctx, cpuctx->task_ctx);
+	perf_ctx_lock(cpuctx, task_ctx);
 
 	if (WARN_ON_ONCE(__this_cpu_read(guest_ctx_loaded)))
-		return;
+		goto unlock;
 
 	perf_ctx_disable(&cpuctx->ctx, EVENT_GUEST);
 	ctx_sched_out(&cpuctx->ctx, NULL, EVENT_GUEST);
@@ -6962,19 +9408,22 @@ void perf_load_guest_context(void)
 		perf_ctx_enable(cpuctx->task_ctx, EVENT_GUEST);
 
 	__this_cpu_write(guest_ctx_loaded, true);
+unlock:
+	perf_ctx_unlock(cpuctx, task_ctx);
 }
 EXPORT_SYMBOL_GPL(perf_load_guest_context);
 
 void perf_put_guest_context(void)
 {
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
+	struct perf_event_context *task_ctx = cpuctx->task_ctx;
 
 	lockdep_assert_irqs_disabled();
 
-	guard(perf_ctx_lock)(cpuctx, cpuctx->task_ctx);
+	perf_ctx_lock(cpuctx, task_ctx);
 
 	if (WARN_ON_ONCE(!__this_cpu_read(guest_ctx_loaded)))
-		return;
+		goto unlock;
 
 	perf_ctx_disable(&cpuctx->ctx, EVENT_GUEST);
 	if (cpuctx->task_ctx)
@@ -6987,6 +9436,8 @@ void perf_put_guest_context(void)
 	perf_ctx_enable(&cpuctx->ctx, EVENT_GUEST);
 
 	__this_cpu_write(guest_ctx_loaded, false);
+unlock:
+	perf_ctx_unlock(cpuctx, task_ctx);
 }
 EXPORT_SYMBOL_GPL(perf_put_guest_context);
 #else
@@ -7005,11 +9456,11 @@ static void perf_event_for_each_child(struct perf_event *event,
 {
 	struct perf_event *child;
 
-	WARN_ON_ONCE(event->ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(safec_event_ctx(event)));
 
 	mutex_lock(&event->child_mutex);
 	func(event);
-	list_for_each_entry(child, &event->child_list, child_list)
+	safec_for_each_entry(safec_child_list, child, &event->child_list)
 		func(child);
 	mutex_unlock(&event->child_mutex);
 }
@@ -7017,19 +9468,18 @@ static void perf_event_for_each_child(struct perf_event *event,
 static void perf_event_for_each(struct perf_event *event,
 				  void (*func)(struct perf_event *))
 {
-	struct perf_event_context *ctx = event->ctx;
+	struct perf_event_context *ctx = safec_event_ctx(event);
 	struct perf_event *sibling;
 
 	lockdep_assert_held(&ctx->mutex);
 
-	event = event->group_leader;
+	event = safec_event_leader(event);
 
 	perf_event_for_each_child(event, func);
-	for_each_sibling_event(sibling, event)
+	safec_for_each_sibling(sibling, event)
 		perf_event_for_each_child(sibling, func);
 }
 
-#ifdef __SAFE_C__
 static void __perf_event_period(struct perf_event *event,
 				struct perf_cpu_context *__safec_nullable cpuctx,
 				struct perf_event_context *ctx,
@@ -7037,21 +9487,11 @@ static void __perf_event_period(struct perf_event *event,
 {
 	u64 value;
 	bool active;
+	struct pmu *pmu;
 
 	if (!info)
 		return;
-	__unsafe {
-		value = *__unsafe_forge_single(u64 *, info);
-	}
-#else
-static void __perf_event_period(struct perf_event *event,
-				struct perf_cpu_context *cpuctx,
-				struct perf_event_context *ctx,
-				void *info)
-{
-	u64 value = *((u64 *)info);
-	bool active;
-#endif
+	value = safec_read_u64_ptr(info);
 
 	if (event->attr.freq) {
 		event->attr.sample_freq = value;
@@ -7062,34 +9502,40 @@ static void __perf_event_period(struct perf_event *event,
 
 	active = (event->state == PERF_EVENT_STATE_ACTIVE);
 	if (active) {
-		perf_pmu_disable(event->pmu);
-		event->pmu->stop(event, PERF_EF_UPDATE);
+		pmu = safec_event_pmu(event);
+		if (pmu) {
+			perf_pmu_disable(pmu);
+			safec_pmu_stop_op(pmu, event, PERF_EF_UPDATE);
+		}
 	}
 
 	local64_set(&event->hw.period_left, 0);
 
 	if (active) {
-		event->pmu->start(event, PERF_EF_RELOAD);
-		/*
-		 * Once the period is force-reset, the event starts immediately.
-		 * But the event/group could be throttled. Unthrottle the
-		 * event/group now to avoid the next tick trying to unthrottle
-		 * while we already re-started the event/group.
-		 */
-		if (event->hw.interrupts == MAX_INTERRUPTS)
-			perf_event_unthrottle_group(event, true);
-		perf_pmu_enable(event->pmu);
+		pmu = safec_event_pmu(event);
+		if (pmu) {
+			safec_pmu_start_op(pmu, event, PERF_EF_RELOAD);
+			/*
+			 * Once the period is force-reset, the event starts immediately.
+			 * But the event/group could be throttled. Unthrottle the
+			 * event/group now to avoid the next tick trying to unthrottle
+			 * while we already re-started the event/group.
+			 */
+			if (event->hw.interrupts == MAX_INTERRUPTS)
+				perf_event_unthrottle_group(event, true);
+			perf_pmu_enable(pmu);
+		}
 	}
 }
 
 static int perf_event_check_period(struct perf_event *event, u64 value)
 {
-	return event->pmu->check_period ? event->pmu->check_period(event, value) : 0;
+	return safec_event_pmu_check_period(event, value);
 }
 
 static int _perf_event_period(struct perf_event *event, u64 value)
 {
-	if (!is_sampling_event(event))
+	if (!safec_is_sampling_event(event))
 		return -EINVAL;
 
 	if (!value)
@@ -7125,11 +9571,6 @@ EXPORT_SYMBOL_GPL(perf_event_period);
 
 static const struct file_operations perf_fops;
 
-static inline bool is_perf_file(struct fd f)
-{
-	return !fd_empty(f) && fd_file(f)->f_op == &perf_fops;
-}
-
 static int perf_event_set_output(struct perf_event *event,
 				 struct perf_event *output_event);
 static int perf_event_set_filter(struct perf_event *event, void __user *arg);
@@ -7138,6 +9579,55 @@ static int perf_copy_attr(struct perf_event_attr __user *uattr,
 static int __perf_event_set_bpf_prog(struct perf_event *event,
 				     struct bpf_prog *prog,
 				     u64 bpf_cookie);
+
+__unsafe static inline int
+safec_perf_ioctl_set_bpf(struct perf_event *event, unsigned long arg)
+{
+	struct bpf_prog *prog;
+	int err;
+
+	prog = bpf_prog_get(arg);
+	if (IS_ERR(prog))
+		return PTR_ERR(prog);
+
+	err = __perf_event_set_bpf_prog(event, prog, 0);
+	if (err) {
+		bpf_prog_put(prog);
+		return err;
+	}
+
+	return 0;
+}
+
+__unsafe static inline int
+safec_perf_ioctl_query_bpf(struct perf_event *event, unsigned long arg)
+{
+#ifdef __SAFE_C__
+	return perf_event_query_prog_array(
+		event, __unsafe_forge_single(void __user *, arg));
+#else
+	return perf_event_query_prog_array(event, (void __user *)arg);
+#endif
+}
+
+__unsafe static inline int
+safec_perf_ioctl_modify_attr(struct perf_event *event, unsigned long arg)
+{
+	struct perf_event_attr new_attr;
+	int err;
+
+#ifdef __SAFE_C__
+	err = perf_copy_attr(
+		__unsafe_forge_single(struct perf_event_attr __user *, arg),
+		&new_attr);
+#else
+	err = perf_copy_attr((struct perf_event_attr __user *)arg, &new_attr);
+#endif
+	if (err)
+		return err;
+
+	return perf_event_modify_attr(event, &new_attr);
+}
 
 static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned long arg)
 {
@@ -7165,12 +9655,8 @@ static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned lon
 	{
 		u64 value;
 
-		__unsafe {
-			if (copy_from_user(&value,
-					   __unsafe_forge_single(u64 __user *, arg),
-					   sizeof(value)))
-				return -EFAULT;
-		}
+		if (safec_perf_copy_from_user_u64(&value, arg))
+			return -EFAULT;
 
 		return _perf_event_period(event, value);
 	}
@@ -7178,55 +9664,40 @@ static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned lon
 	{
 		u64 id = primary_event_id(event);
 
-		__unsafe {
-			if (copy_to_user(__unsafe_forge_single(void __user *, arg),
-					 &id, sizeof(id)))
-				return -EFAULT;
-		}
+		if (safec_perf_copy_to_user_u64(arg, &id))
+			return -EFAULT;
 		return 0;
 	}
 
 	case PERF_EVENT_IOC_SET_OUTPUT:
 	{
-		CLASS(fd, output)(arg);	     // arg == -1 => empty
+		struct fd output = fdget(arg); // arg == -1 => empty
 		struct perf_event *__single __safec_nullable output_event = NULL;
+		int ret;
+
 		if (arg != -1) {
-			if (!is_perf_file(output))
+			if (!safec_perf_is_fd_event(&output, &perf_fops)) {
+				fdput(output);
 				return -EBADF;
-			output_event = __safec_perf_file_event(fd_file(output));
+			}
+			output_event = safec_perf_fd_event(&output);
 		}
-		return perf_event_set_output(event, output_event);
+		ret = perf_event_set_output(event, output_event);
+		fdput(output);
+		return ret;
 	}
 
 	case PERF_EVENT_IOC_SET_FILTER:
-		__unsafe {
-			return perf_event_set_filter(
-				event, __unsafe_forge_single(void __user *, arg));
-		}
+		return safec_perf_ioctl_set_filter(event, arg);
 
 	case PERF_EVENT_IOC_SET_BPF:
-	{
-		struct bpf_prog *prog;
-		int err;
-
-		prog = bpf_prog_get(arg);
-		if (IS_ERR(prog))
-			return PTR_ERR(prog);
-
-		err = __perf_event_set_bpf_prog(event, prog, 0);
-		if (err) {
-			bpf_prog_put(prog);
-			return err;
-		}
-
-		return 0;
-	}
+		return safec_perf_ioctl_set_bpf(event, arg);
 
 	case PERF_EVENT_IOC_PAUSE_OUTPUT: {
 		struct perf_buffer *rb;
 
 		rcu_read_lock();
-		rb = rcu_dereference(event->rb);
+		rb = safec_event_rcu_rb(event);
 		if (!rb || !rb->nr_pages) {
 			rcu_read_unlock();
 			return -EINVAL;
@@ -7237,31 +9708,10 @@ static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned lon
 	}
 
 	case PERF_EVENT_IOC_QUERY_BPF:
-		__unsafe {
-			return perf_event_query_prog_array(
-				event, __unsafe_forge_single(void __user *, arg));
-		}
+		return safec_perf_ioctl_query_bpf(event, arg);
 
-	case PERF_EVENT_IOC_MODIFY_ATTRIBUTES: {
-		struct perf_event_attr new_attr;
-#ifdef __SAFE_C__
-		int err;
-
-		__unsafe {
-			err = perf_copy_attr(
-				__unsafe_forge_single(struct perf_event_attr __user *, arg),
-				&new_attr);
-		}
-#else
-		int err = perf_copy_attr((struct perf_event_attr __user *)arg,
-					 &new_attr);
-#endif
-
-		if (err)
-			return err;
-
-		return perf_event_modify_attr(event,  &new_attr);
-	}
+	case PERF_EVENT_IOC_MODIFY_ATTRIBUTES:
+		return safec_perf_ioctl_modify_attr(event, arg);
 	default:
 		return -ENOTTY;
 	}
@@ -7314,15 +9764,16 @@ static long perf_compat_ioctl(struct file *file, unsigned int cmd,
 # define perf_compat_ioctl NULL
 #endif
 
-int perf_event_task_enable(void)
+__unsafe static inline int
+safec_perf_event_task_toggle(void (*func)(struct perf_event *))
 {
 	struct perf_event_context *ctx;
 	struct perf_event *event;
 
 	mutex_lock(&current->perf_event_mutex);
-	list_for_each_entry(event, &current->perf_event_list, owner_entry) {
+	safec_for_each_entry(safec_owner_list, event, &current->perf_event_list) {
 		ctx = perf_event_ctx_lock(event);
-		perf_event_for_each_child(event, _perf_event_enable);
+		perf_event_for_each_child(event, func);
 		perf_event_ctx_unlock(event, ctx);
 	}
 	mutex_unlock(&current->perf_event_mutex);
@@ -7330,20 +9781,20 @@ int perf_event_task_enable(void)
 	return 0;
 }
 
+int perf_event_task_enable(void)
+{
+	return safec_perf_event_task_toggle(_perf_event_enable);
+}
+
 int perf_event_task_disable(void)
 {
-	struct perf_event_context *ctx;
-	struct perf_event *event;
+	return safec_perf_event_task_toggle(_perf_event_disable);
+}
 
-	mutex_lock(&current->perf_event_mutex);
-	list_for_each_entry(event, &current->perf_event_list, owner_entry) {
-		ctx = perf_event_ctx_lock(event);
-		perf_event_for_each_child(event, _perf_event_disable);
-		perf_event_ctx_unlock(event, ctx);
-	}
-	mutex_unlock(&current->perf_event_mutex);
-
-	return 0;
+__unsafe static __always_inline int
+safec_event_pmu_idx(struct perf_event *event)
+{
+	return event->pmu->event_idx ? event->pmu->event_idx(event) : 0;
 }
 
 static int perf_event_index(struct perf_event *event)
@@ -7354,26 +9805,20 @@ static int perf_event_index(struct perf_event *event)
 	if (event->state != PERF_EVENT_STATE_ACTIVE)
 		return 0;
 
-	return event->pmu->event_idx ? event->pmu->event_idx(event) : 0;
+	return safec_event_pmu_idx(event);
 }
 
 static void perf_event_init_userpage(struct perf_event *event)
 {
-	struct perf_event_mmap_page *userpg;
 	struct perf_buffer *rb;
 
 	rcu_read_lock();
-	rb = rcu_dereference(event->rb);
+	rb = safec_event_rcu_rb(event);
 	if (!rb)
 		goto unlock;
 
-	userpg = rb->user_page;
-
 	/* Allow new userspace to detect that bit 0 is deprecated */
-	userpg->cap_bit0_is_deprecated = 1;
-	userpg->size = offsetof(struct perf_event_mmap_page, __reserved);
-	userpg->data_offset = PAGE_SIZE;
-	userpg->data_size = perf_data_size(rb);
+	safec_perf_event_put_user_rb_cap(rb, perf_data_size(rb));
 
 unlock:
 	rcu_read_unlock();
@@ -7391,14 +9836,39 @@ void __weak arch_perf_update_userpage(
  * the seqlock logic goes bad. We can not serialize this because the arch
  * code calls this from NMI context.
  */
+__unsafe static __always_inline void
+safec_perf_event_update_user_rb(struct perf_event *event,
+				u64 enabled, u64 running, u64 now, int index)
+{
+	struct perf_buffer *rb = rcu_dereference(event->rb);
+	struct perf_event_mmap_page *userpg = rb->user_page;
+
+	++userpg->lock;
+	barrier();
+	userpg->index = index;
+	userpg->offset = perf_event_count(event, false);
+	if (userpg->index)
+		userpg->offset -= local64_read(&event->hw.prev_count);
+
+	userpg->time_enabled = enabled +
+			atomic64_read(&event->child_total_time_enabled);
+
+	userpg->time_running = running +
+			atomic64_read(&event->child_total_time_running);
+
+	arch_perf_update_userpage(event, userpg, now);
+
+	barrier();
+	++userpg->lock;
+}
+
 void perf_event_update_userpage(struct perf_event *event)
 {
-	struct perf_event_mmap_page *userpg;
 	struct perf_buffer *rb;
 	u64 enabled, running, now;
 
 	rcu_read_lock();
-	rb = rcu_dereference(event->rb);
+	rb = safec_event_rcu_rb(event);
 	if (!rb)
 		goto unlock;
 
@@ -7417,47 +9887,29 @@ void perf_event_update_userpage(struct perf_event *event)
 	 */
 	calc_timer_values(event, &now, &enabled, &running);
 
-	userpg = rb->user_page;
-
-	++userpg->lock;
-	barrier();
-	userpg->index = perf_event_index(event);
-	userpg->offset = perf_event_count(event, false);
-	if (userpg->index)
-		userpg->offset -= local64_read(&event->hw.prev_count);
-
-	userpg->time_enabled = enabled +
-			atomic64_read(&event->child_total_time_enabled);
-
-	userpg->time_running = running +
-			atomic64_read(&event->child_total_time_running);
-
-	arch_perf_update_userpage(event, userpg, now);
-
-	barrier();
-	++userpg->lock;
-	preempt_enable();
+	safec_perf_event_update_user_rb(event, enabled, running, now,
+					perf_event_index(event));
+	safec_preempt_enable();
 unlock:
 	rcu_read_unlock();
 }
 EXPORT_SYMBOL_GPL(perf_event_update_userpage);
 
-static void ring_buffer_attach(struct perf_event *event,
-			       struct perf_buffer *rb)
+__unsafe static void ring_buffer_attach(struct perf_event *event,
+					struct perf_buffer *__safec_nullable rb)
 {
-	struct perf_buffer *old_rb = NULL;
+	struct perf_buffer *old_rb = safec_event_rb(event);
 	unsigned long flags;
 
-	WARN_ON_ONCE(event->parent);
+	WARN_ON_ONCE(safec_event_parent(event));
 
-	if (event->rb) {
+	if (old_rb) {
 		/*
 		 * Should be impossible, we set this when removing
 		 * event->rb_entry and wait/clear when adding event->rb_entry.
 		 */
 		WARN_ON_ONCE(event->rcu_pending);
 
-		old_rb = event->rb;
 		spin_lock_irqsave(&old_rb->event_lock, flags);
 		list_del_rcu(&event->rb_entry);
 		spin_unlock_irqrestore(&old_rb->event_lock, flags);
@@ -7487,10 +9939,10 @@ static void ring_buffer_attach(struct perf_event *event,
 	 * mid-air, but then again, whoever does it like this is
 	 * not in for the data anyway.
 	 */
-	if (has_aux(event))
+	if (safec_has_aux(event))
 		perf_event_stop(event, 0);
 
-	rcu_assign_pointer(event->rb, rb);
+	safec_event_rcu_assign_rb(event, rb);
 
 	if (old_rb) {
 		ring_buffer_put(old_rb);
@@ -7505,36 +9957,46 @@ static void ring_buffer_attach(struct perf_event *event,
 
 static void ring_buffer_wakeup(struct perf_event *event)
 {
-	struct perf_buffer *rb;
+	struct perf_event *__safec_nullable parent = safec_event_parent(event);
+	struct perf_buffer *__safec_nullable rb;
 
-	if (event->parent)
-		event = event->parent;
+	if (parent)
+		event = parent;
 
 	rcu_read_lock();
-	rb = rcu_dereference(event->rb);
+	rb = safec_event_rcu_rb(event);
 	if (rb) {
-		list_for_each_entry_rcu(event, &rb->event_list, rb_entry)
-			wake_up_all(&event->waitq);
+		struct perf_event *rb_event;
+
+		safec_for_each_entry_rcu(safec_rb_ev_list, rb_event, &rb->event_list)
+			wake_up_all(&rb_event->waitq);
 	}
 	rcu_read_unlock();
 }
 
+__unsafe static struct perf_buffer *
+safec_nullable_rb_to_ret(struct perf_buffer *__safec_nullable rb)
+{
+	return (struct perf_buffer *)rb;
+}
+
 struct perf_buffer *ring_buffer_get(struct perf_event *event)
 {
-	struct perf_buffer *rb;
+	struct perf_event *__safec_nullable parent = safec_event_parent(event);
+	struct perf_buffer *__safec_nullable rb;
 
-	if (event->parent)
-		event = event->parent;
+	if (parent)
+		event = parent;
 
 	rcu_read_lock();
-	rb = rcu_dereference(event->rb);
+	rb = safec_event_rcu_rb(event);
 	if (rb) {
 		if (!refcount_inc_not_zero(&rb->refcount))
 			rb = NULL;
 	}
 	rcu_read_unlock();
 
-	return rb;
+	return safec_nullable_rb_to_ret(rb);
 }
 
 void ring_buffer_put(struct perf_buffer *rb)
@@ -7549,33 +10011,32 @@ void ring_buffer_put(struct perf_buffer *rb)
 
 typedef void (*mapped_f)(struct perf_event *event, struct mm_struct *mm);
 
-#ifdef __SAFE_C__
-#define get_mapped(event, func)					\
-({	struct pmu *__single __safec_nullable pmu;		\
-	mapped_f __safec_nullable f = NULL;			\
-	guard(rcu)();						\
-	pmu = READ_ONCE(event->pmu);				\
-	if (pmu)						\
-		f = pmu->func;					\
-	f;							\
-})
-#else
-#define get_mapped(event, func)			\
-({	struct pmu *pmu;			\
-	mapped_f f = NULL;			\
-	guard(rcu)();				\
-	pmu = READ_ONCE(event->pmu);		\
-	if (pmu)				\
-		f = pmu->func;			\
-	f;					\
-})
-#endif
+__unsafe static __always_inline void
+safec_vma_call_mapped(const struct vm_area_struct *vma, bool unmap)
+{
+	struct file *file = vma->vm_file;
+	struct perf_event *event;
+	struct pmu *__safec_nullable pmu;
+	mapped_f __safec_nullable f = NULL;
+
+	if (!file)
+		return;
+
+	event = __safec_perf_file_event(file);
+	rcu_read_lock();
+	pmu = READ_ONCE(event->pmu);
+	if (pmu)
+		f = unmap ? pmu->event_unmapped : pmu->event_mapped;
+	rcu_read_unlock();
+	if (f)
+		f(event, vma->vm_mm);
+}
 
 static void perf_mmap_open(struct vm_area_struct *vma)
 {
-	struct file *__safec_nullable file = vma->vm_file;
+	struct file *__safec_nullable file = safec_vma_file(vma);
 	struct perf_event *event;
-	mapped_f __safec_nullable mapped;
+	struct perf_buffer *__safec_nullable rb;
 
 	if (unlikely(!file)) {
 		WARN_ON_ONCE(1);
@@ -7583,16 +10044,16 @@ static void perf_mmap_open(struct vm_area_struct *vma)
 	}
 
 	event = __safec_perf_file_event(file);
-	mapped = get_mapped(event, event_mapped);
 
 	refcount_inc(&event->mmap_count);
-	refcount_inc(&event->rb->mmap_count);
+	rb = safec_event_rb(event);
+	if (rb) {
+		refcount_inc(&rb->mmap_count);
+		if (vma_start_pgoff(vma))
+			refcount_inc(&rb->aux_mmap_count);
+	}
 
-	if (vma_start_pgoff(vma))
-		refcount_inc(&event->rb->aux_mmap_count);
-
-	if (mapped)
-		mapped(event, vma->vm_mm);
+	safec_vma_call_mapped(vma, false);
 }
 
 static void perf_pmu_output_stop(struct perf_event *event);
@@ -7608,11 +10069,9 @@ static void perf_mmap_unaccount(struct vm_area_struct *vma, struct perf_buffer *
  */
 static void perf_mmap_close(struct vm_area_struct *vma)
 {
-	struct file *__safec_nullable file = vma->vm_file;
+	struct file *__safec_nullable file = safec_vma_file(vma);
 	struct perf_event *event;
-	mapped_f __safec_nullable unmapped;
-	struct perf_buffer *rb;
-	struct user_struct *mmap_user;
+	struct perf_buffer *_Owned rb;
 
 	if (unlikely(!file)) {
 		WARN_ON_ONCE(1);
@@ -7620,13 +10079,10 @@ static void perf_mmap_close(struct vm_area_struct *vma)
 	}
 
 	event = __safec_perf_file_event(file);
-	unmapped = get_mapped(event, event_unmapped);
-	rb = ring_buffer_get(event);
-	mmap_user = rb->mmap_user;
+	rb = safec_rb_get_owned(event);
 
 	/* FIXIES vs perf_pmu_unregister() */
-	if (unmapped)
-		unmapped(event, vma->vm_mm);
+	safec_vma_call_mapped(vma, true);
 
 	/*
 	 * The AUX buffer is strictly a sub-buffer, serialize using aux_mutex
@@ -7643,8 +10099,11 @@ static void perf_mmap_close(struct vm_area_struct *vma)
 		perf_pmu_output_stop(event);
 
 		/* now it's safe to free the pages */
-		atomic_long_sub(rb->aux_nr_pages - rb->aux_mmap_locked, &mmap_user->perf_mlock);
-		atomic64_sub(rb->aux_mmap_locked, &vma->vm_mm->pinned_vm);
+		{
+			unsigned long aux_locked = safec_rb_unaccount_aux_user(rb);
+
+			safec_vma_unpin_vm(vma, aux_locked);
+		}
 
 		/* this has to be the last one */
 		rb_free_aux(rb);
@@ -7674,7 +10133,7 @@ static void perf_mmap_close(struct vm_area_struct *vma)
 	 */
 again:
 	rcu_read_lock();
-	list_for_each_entry_rcu(event, &rb->event_list, rb_entry) {
+	safec_for_each_entry_rcu(safec_rb_ev_list, event, &rb->event_list) {
 		if (!atomic_long_inc_not_zero(&event->refcount)) {
 			/*
 			 * This event is en-route to free_event() which will
@@ -7695,7 +10154,7 @@ again:
 		 * still restart the iteration to make sure we're not now
 		 * iterating the wrong list.
 		 */
-		if (event->rb == rb)
+		if (safec_event_rb(event) == rb)
 			ring_buffer_attach(event, NULL);
 
 		mutex_unlock(&event->mmap_mutex);
@@ -7720,7 +10179,7 @@ again:
 	perf_mmap_unaccount(vma, rb);
 
 out_put:
-	ring_buffer_put(rb); /* could be last */
+	safec_rb_put_owned(rb); /* could be last */
 }
 
 static vm_fault_t perf_mmap_pfn_mkwrite(struct vm_fault *vmf)
@@ -7751,7 +10210,7 @@ static int map_range(struct perf_buffer *rb, struct vm_area_struct *vma)
 	int err = 0;
 	unsigned long pagenum;
 
-	guard(mutex)(&rb->aux_mutex);
+	mutex_lock(&rb->aux_mutex);
 
 	/*
 	 * We map this as a VM_PFNMAP VMA.
@@ -7814,19 +10273,19 @@ static int map_range(struct perf_buffer *rb, struct vm_area_struct *vma)
 		zap_vma_range(vma, vma->vm_start, nr_pages * PAGE_SIZE);
 #endif
 
+	mutex_unlock(&rb->aux_mutex);
 	return err;
 }
 
 static bool perf_mmap_calc_limits(struct vm_area_struct *vma, long *user_extra, long *extra)
 {
 	unsigned long user_locked, user_lock_limit, locked, lock_limit;
-	struct user_struct *user = current_user();
 
 	user_lock_limit = sysctl_perf_event_mlock >> (PAGE_SHIFT - 10);
 	/* Increase the limit linearly with more CPUs */
 	user_lock_limit *= num_online_cpus();
 
-	user_locked = atomic_long_read(&user->perf_mlock);
+	user_locked = safec_current_perf_mlock();
 
 	/*
 	 * sysctl_perf_event_mlock may have changed, so that
@@ -7847,26 +10306,36 @@ static bool perf_mmap_calc_limits(struct vm_area_struct *vma, long *user_extra, 
 
 	lock_limit = rlimit(RLIMIT_MEMLOCK);
 	lock_limit >>= PAGE_SHIFT;
-	locked = atomic64_read(&vma->vm_mm->pinned_vm) + *extra;
+	locked = safec_vma_pinned_vm(vma) + *extra;
 
 	return locked <= lock_limit || !perf_is_paranoid() || capable(CAP_IPC_LOCK);
 }
 
 static void perf_mmap_account(struct vm_area_struct *vma, long user_extra, long extra)
 {
-	struct user_struct *user = current_user();
-
-	atomic_long_add(user_extra, &user->perf_mlock);
-	atomic64_add(extra, &vma->vm_mm->pinned_vm);
+	safec_perf_mmap_account_mm(vma, user_extra, extra);
 }
 
 static void perf_mmap_unaccount(struct vm_area_struct *vma, struct perf_buffer *rb)
 {
-	struct user_struct *user = rb->mmap_user;
+	safec_perf_mmap_unaccount_mm(vma, rb);
+}
 
-	atomic_long_sub((perf_data_size(rb) >> PAGE_SHIFT) + 1 - rb->mmap_locked,
-			&user->perf_mlock);
-	atomic64_sub(rb->mmap_locked, &vma->vm_mm->pinned_vm);
+__unsafe static inline int
+safec_perf_mmap_alloc_rb(struct perf_event *event, unsigned long nr_pages,
+			 int rb_flags, long extra)
+{
+	struct perf_buffer *rb;
+
+	rb = rb_alloc(nr_pages,
+		      event->attr.watermark ? event->attr.wakeup_watermark : 0,
+		      event->cpu, rb_flags);
+	if (!rb)
+		return -ENOMEM;
+
+	rb->mmap_locked = extra;
+	ring_buffer_attach(event, rb);
+	return 0;
 }
 
 static int perf_mmap_rb(struct vm_area_struct *vma, struct perf_event *event,
@@ -7885,10 +10354,11 @@ static int perf_mmap_rb(struct vm_area_struct *vma, struct perf_event *event,
 	if (nr_pages != 0 && !is_power_of_2(nr_pages))
 		return -EINVAL;
 
-	WARN_ON_ONCE(event->ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(safec_event_ctx(event)));
 
-	if (event->rb) {
-		if (data_page_nr(event->rb) != nr_pages)
+	rb = safec_event_rb(event);
+	if (rb) {
+		if (data_page_nr(rb) != nr_pages)
 			return -EINVAL;
 
 		/*
@@ -7900,7 +10370,7 @@ static int perf_mmap_rb(struct vm_area_struct *vma, struct perf_event *event,
 		if (!refcount_read(&event->mmap_count))
 			return -EBUSY;
 
-		if (refcount_inc_not_zero(&event->rb->mmap_count)) {
+		if (refcount_inc_not_zero(&rb->mmap_count)) {
 			/*
 			 * Success -- managed to mmap() the same buffer
 			 * multiple times.
@@ -7924,16 +10394,12 @@ static int perf_mmap_rb(struct vm_area_struct *vma, struct perf_event *event,
 	if (vma->vm_flags & VM_WRITE)
 		rb_flags |= RING_BUFFER_WRITABLE;
 
-	rb = rb_alloc(nr_pages,
-		      event->attr.watermark ? event->attr.wakeup_watermark : 0,
-		      event->cpu, rb_flags);
+	{
+		int ret = safec_perf_mmap_alloc_rb(event, nr_pages, rb_flags, extra);
 
-	if (!rb)
-		return -ENOMEM;
-
-	rb->mmap_locked = extra;
-
-	ring_buffer_attach(event, rb);
+		if (ret)
+			return ret;
+	}
 
 	perf_event_update_time(event);
 	perf_event_init_userpage(event);
@@ -7945,6 +10411,16 @@ static int perf_mmap_rb(struct vm_area_struct *vma, struct perf_event *event,
 	return 0;
 }
 
+__unsafe static __always_inline struct perf_buffer *
+safec_event_rb_alloc_aux(struct perf_event *event, pgoff_t pgoff,
+			 int nr_pages, long watermark, int flags, int *err)
+{
+	struct perf_buffer *rb = event->rb;
+
+	*err = rb_alloc_aux(rb, event, pgoff, nr_pages, watermark, flags);
+	return rb;
+}
+
 static int perf_mmap_aux(struct vm_area_struct *vma, struct perf_event *event,
 			 unsigned long nr_pages)
 {
@@ -7954,42 +10430,33 @@ static int perf_mmap_aux(struct vm_area_struct *vma, struct perf_event *event,
 	struct perf_buffer *rb;
 	int ret, rb_flags = 0;
 
-	rb = event->rb;
+	rb = safec_event_rb(event);
 	if (!rb)
 		return -EINVAL;
 
-	guard(mutex)(&rb->aux_mutex);
+	mutex_lock(&rb->aux_mutex);
 
 	/*
 	 * AUX area mapping: if rb->aux_nr_pages != 0, it's already
 	 * mapped, all subsequent mappings should have the same size
 	 * and offset. Must be above the normal perf buffer.
 	 */
-	aux_offset = READ_ONCE(rb->user_page->aux_offset);
-	aux_size = READ_ONCE(rb->user_page->aux_size);
+	safec_rb_read_aux_info(rb, &aux_offset, &aux_size);
 
-	if (aux_offset < perf_data_size(rb) + PAGE_SIZE)
-		return -EINVAL;
+	if (aux_offset < perf_data_size(rb) + PAGE_SIZE ||
+	    aux_offset != pgoff_start << PAGE_SHIFT ||
+	    (rb_has_aux(rb) && rb->aux_pgoff != pgoff_start) ||
+	    aux_size != nr_pages * PAGE_SIZE ||
+	    (rb_has_aux(rb) && rb->aux_nr_pages != nr_pages) ||
+	    !is_power_of_2(nr_pages)) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 
-	if (aux_offset != pgoff_start << PAGE_SHIFT)
-		return -EINVAL;
-
-	/* already mapped with a different offset */
-	if (rb_has_aux(rb) && rb->aux_pgoff != pgoff_start)
-		return -EINVAL;
-
-	if (aux_size != nr_pages * PAGE_SIZE)
-		return -EINVAL;
-
-	/* already mapped with a different size */
-	if (rb_has_aux(rb) && rb->aux_nr_pages != nr_pages)
-		return -EINVAL;
-
-	if (!is_power_of_2(nr_pages))
-		return -EINVAL;
-
-	if (!refcount_inc_not_zero(&rb->mmap_count))
-		return -EINVAL;
+	if (!refcount_inc_not_zero(&rb->mmap_count)) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
 
 	if (rb_has_aux(rb)) {
 		refcount_inc(&rb->aux_mmap_count);
@@ -7997,19 +10464,21 @@ static int perf_mmap_aux(struct vm_area_struct *vma, struct perf_event *event,
 	} else {
 		if (!perf_mmap_calc_limits(vma, &user_extra, &extra)) {
 			refcount_dec(&rb->mmap_count);
-			return -EPERM;
+			ret = -EPERM;
+			goto out_unlock;
 		}
 
-		WARN_ON(!rb && event->rb);
+		WARN_ON(!rb && safec_event_rb(event));
 
 		if (vma->vm_flags & VM_WRITE)
 			rb_flags |= RING_BUFFER_WRITABLE;
 
-		ret = rb_alloc_aux(rb, event, pgoff_start, nr_pages,
-				   event->attr.aux_watermark, rb_flags);
+		rb = safec_event_rb_alloc_aux(event, pgoff_start, nr_pages,
+					      event->attr.aux_watermark,
+					      rb_flags, &ret);
 		if (ret) {
 			refcount_dec(&rb->mmap_count);
-			return ret;
+			goto out_unlock;
 		}
 
 		refcount_set(&rb->aux_mmap_count, 1);
@@ -8018,8 +10487,11 @@ static int perf_mmap_aux(struct vm_area_struct *vma, struct perf_event *event,
 
 	perf_mmap_account(vma, user_extra, extra);
 	refcount_inc(&event->mmap_count);
+	ret = 0;
 
-	return 0;
+out_unlock:
+	mutex_unlock(&rb->aux_mutex);
+	return ret;
 }
 
 static int perf_mmap(struct file *file, struct vm_area_struct *vma)
@@ -8053,117 +10525,110 @@ static int perf_mmap(struct file *file, struct vm_area_struct *vma)
 	if (vma_size != PAGE_SIZE * nr_pages)
 		return -EINVAL;
 
-	scoped_guard (mutex, &event->mmap_mutex) {
-		/*
-		 * This relies on __pmu_detach_event() taking mmap_mutex after marking
-		 * the event REVOKED. Either we observe the state, or __pmu_detach_event()
-		 * will detach the rb created here.
-		 */
-		if (event->state <= PERF_EVENT_STATE_REVOKED)
-			return -ENODEV;
-
-		if (!vma_start_pgoff(vma))
-			ret = perf_mmap_rb(vma, event, nr_pages);
-		else
-			ret = perf_mmap_aux(vma, event, nr_pages);
-		if (ret)
-			return ret;
-
-		/*
-		 * Since pinned accounting is per vm we cannot allow fork() to copy our
-		 * vma.
-		 */
-		vm_flags_set(vma, VM_DONTCOPY | VM_DONTEXPAND | VM_DONTDUMP);
-		vma->vm_ops = &perf_mmap_vmops;
-
-		mapped = get_mapped(event, event_mapped);
-		if (mapped)
-			mapped(event, vma->vm_mm);
-
-		/*
-		 * Try to map it into the page table. On fail undo the above,
-		 * as the callsite expects full cleanup in this case and
-		 * therefore does not invoke vmops::close().
-		 */
-		ret = map_range(event->rb, vma);
-		if (likely(!ret))
-			return 0;
-
-		/* Error path */
-
-		/*
-		 * If this is the first mmap(), then event->mmap_count should
-		 * be stable at 1. It is only modified by:
-		 * perf_mmap_{open,close}() and perf_mmap().
-		 *
-		 * The former are not possible because this mmap() hasn't been
-		 * successful yet, and the latter is serialized by
-		 * event->mmap_mutex which we still hold (note that mmap_lock
-		 * is not strictly sufficient here, because the event fd can
-		 * be passed to another process through trivial means like
-		 * fork(), leading to concurrent mmap() from different mm).
-		 *
-		 * Make sure to remove event->rb before releasing
-		 * event->mmap_mutex, such that any concurrent mmap() will not
-		 * attempt use this failed buffer.
-		 */
-		if (refcount_read(&event->mmap_count) == 1) {
-			/*
-			 * Minimal perf_mmap_close(); there can't be AUX or
-			 * other events on account of this being the first.
-			 */
-			mapped = get_mapped(event, event_unmapped);
-			if (mapped)
-				mapped(event, vma->vm_mm);
-			perf_mmap_unaccount(vma, event->rb);
-			ring_buffer_attach(event, NULL);	/* drops last rb->refcount */
-			refcount_set(&event->mmap_count, 0);
-			return ret;
-		}
-
-		/*
-		 * Otherwise this is an already existing buffer, and there is
-		 * no race vs first exposure, so fall-through and call
-		 * perf_mmap_close().
-		 */
+	mutex_lock(&event->mmap_mutex);
+	/*
+	 * This relies on __pmu_detach_event() taking mmap_mutex after marking
+	 * the event REVOKED. Either we observe the state, or __pmu_detach_event()
+	 * will detach the rb created here.
+	 */
+	if (event->state <= PERF_EVENT_STATE_REVOKED) {
+		ret = -ENODEV;
+		goto out_unlock;
 	}
 
+	if (!vma_start_pgoff(vma))
+		ret = perf_mmap_rb(vma, event, nr_pages);
+	else
+		ret = perf_mmap_aux(vma, event, nr_pages);
+	if (ret)
+		goto out_unlock;
+
+	/*
+	 * Since pinned accounting is per vm we cannot allow fork() to copy our
+	 * vma.
+	 */
+	vm_flags_set(vma, VM_DONTCOPY | VM_DONTEXPAND | VM_DONTDUMP);
+	vma->vm_ops = &perf_mmap_vmops;
+
+	safec_vma_call_mapped(vma, false);
+
+	/*
+	 * Try to map it into the page table. On fail undo the above,
+	 * as the callsite expects full cleanup in this case and
+	 * therefore does not invoke vmops::close().
+	 */
+	ret = map_range(safec_event_rb(event), vma);
+	if (likely(!ret)) {
+		ret = 0;
+		goto out_unlock;
+	}
+
+	/* Error path */
+
+	/*
+	 * If this is the first mmap(), then event->mmap_count should
+	 * be stable at 1. It is only modified by:
+	 * perf_mmap_{open,close}() and perf_mmap().
+	 *
+	 * The former are not possible because this mmap() hasn't been
+	 * successful yet, and the latter is serialized by
+	 * event->mmap_mutex which we still hold (note that mmap_lock
+	 * is not strictly sufficient here, because the event fd can
+	 * be passed to another process through trivial means like
+	 * fork(), leading to concurrent mmap() from different mm).
+	 *
+	 * Make sure to remove event->rb before releasing
+	 * event->mmap_mutex, such that any concurrent mmap() will not
+	 * attempt use this failed buffer.
+	 */
+	if (refcount_read(&event->mmap_count) == 1) {
+		/*
+		 * Minimal perf_mmap_close(); there can't be AUX or
+		 * other events on account of this being the first.
+		 */
+		safec_vma_call_mapped(vma, true);
+		perf_mmap_unaccount(vma, safec_event_rb(event));
+		ring_buffer_attach(event, NULL);	/* drops last rb->refcount */
+		refcount_set(&event->mmap_count, 0);
+		goto out_unlock;
+	}
+
+	/*
+	 * Otherwise this is an already existing buffer, and there is
+	 * no race vs first exposure, so fall-through and call
+	 * perf_mmap_close().
+	 */
+	mutex_unlock(&event->mmap_mutex);
+
 	perf_mmap_close(vma);
+	return ret;
+
+out_unlock:
+	mutex_unlock(&event->mmap_mutex);
 	return ret;
 }
 
 static int perf_fasync(int fd, struct file *filp, int on)
 {
-	struct inode *inode = file_inode(filp);
 	struct perf_event *event = __safec_perf_file_event(filp);
-	int retval;
 
 	if (event->state <= PERF_EVENT_STATE_REVOKED)
 		return -ENODEV;
 
-	inode_lock(inode);
-	retval = fasync_helper(fd, filp, on, &event->fasync);
-	inode_unlock(inode);
-
-	if (retval < 0)
-		return retval;
-
-	return 0;
+	return safec_perf_fasync_inode(filp, event, fd, on);
 }
 
-static void perf_show_fdinfo(struct seq_file *m, struct file *f)
+__unsafe static inline void
+safec_perf_show_fdinfo_emit(struct seq_file *m, struct perf_event *event)
 {
-	struct perf_event *event = __safec_perf_file_event(f);
-	struct perf_event_context *ctx;
-	struct mutex *child_mutex;
+	struct perf_event *__safec_nullable parent = event->parent;
+	struct mutex *child_mutex = parent ? &parent->child_mutex : &event->child_mutex;
+	struct pmu *__safec_nullable pmu = event->pmu;
 
-	ctx = perf_event_ctx_lock(event);
-	child_mutex = event->parent ? &event->parent->child_mutex : &event->child_mutex;
 	mutex_lock(child_mutex);
-
 	seq_printf(m, "perf_event_attr.type:\t%u\n", event->orig_type);
-	if (event->pmu)
-		seq_printf(m, "pmu_type:\t%u\n", event->pmu->type);
+	if (pmu)
+		seq_printf(m, "pmu_type:\t%u\n", pmu->type);
 	seq_printf(m, "perf_event_attr.config:\t0x%llx\n", (unsigned long long)event->attr.config);
 	seq_printf(m, "perf_event_attr.config1:\t0x%llx\n",
 		   (unsigned long long)event->attr.config1);
@@ -8173,8 +10638,16 @@ static void perf_show_fdinfo(struct seq_file *m, struct file *f)
 		   (unsigned long long)event->attr.config3);
 	seq_printf(m, "perf_event_attr.config4:\t0x%llx\n",
 		   (unsigned long long)event->attr.config4);
-
 	mutex_unlock(child_mutex);
+}
+
+static void perf_show_fdinfo(struct seq_file *m, struct file *f)
+{
+	struct perf_event *event = __safec_perf_file_event(f);
+	struct perf_event_context *ctx;
+
+	ctx = perf_event_ctx_lock(event);
+	safec_perf_show_fdinfo_emit(m, event);
 	perf_event_ctx_unlock(event, ctx);
 }
 
@@ -8201,20 +10674,22 @@ void perf_event_wakeup(struct perf_event *event)
 	ring_buffer_wakeup(event);
 
 	if (event->pending_kill) {
-		kill_fasync(perf_event_fasync(event), SIGIO, event->pending_kill);
+		safec_event_kill_fasync(event);
 		event->pending_kill = 0;
 	}
 }
 
 static void perf_sigtrap(struct perf_event *event)
 {
+	struct task_struct *__safec_nullable task = safec_ctx_task(safec_event_ctx(event));
+
 	/*
 	 * Both perf_pending_task() and perf_pending_irq() can race with the
 	 * task exiting or exec-ing. We can determine if such a race has
 	 * occurred by checking if perf_event_exit_task(), which will set
 	 * ctx->task to TASK_TOMBSTONE, has already been called.
 	 */
-	if (__safec_perf_is_tombstone(event->ctx->task))
+	if (__safec_perf_is_task_tombstone(task))
 		return;
 
 	/*
@@ -8231,19 +10706,10 @@ static void perf_sigtrap(struct perf_event *event)
 	 * ctx->task or current has changed in the meantime. This can be the
 	 * case on architectures that do not implement arch_irq_work_raise().
 	 */
-	if (WARN_ON_ONCE(event->ctx->task != current))
+	if (WARN_ON_ONCE(!safec_is_current(task)))
 		return;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		send_sig_perf(__unsafe_forge_single(void __user *,
-						    (unsigned long)event->pending_addr),
-			      event->orig_type, event->attr.sig_data);
-	}
-#else
-	send_sig_perf((void __user *)event->pending_addr,
-		      event->orig_type, event->attr.sig_data);
-#endif
+	safec_perf_send_sig(event);
 }
 
 /*
@@ -8296,7 +10762,7 @@ static void __perf_pending_disable(struct perf_event *event)
 
 static void perf_pending_disable(struct irq_work *entry)
 {
-	struct perf_event *event = container_of(entry, struct perf_event, pending_disable_irq);
+	struct perf_event *event = safec_irq_work_to_event(entry, true);
 	int rctx;
 
 	/*
@@ -8311,7 +10777,7 @@ static void perf_pending_disable(struct irq_work *entry)
 
 static void perf_pending_irq(struct irq_work *entry)
 {
-	struct perf_event *event = container_of(entry, struct perf_event, pending_irq);
+	struct perf_event *event = safec_irq_work_to_event(entry, false);
 	int rctx;
 
 	/*
@@ -8335,7 +10801,7 @@ static void perf_pending_irq(struct irq_work *entry)
 
 static void perf_pending_task(struct callback_head *head)
 {
-	struct perf_event *event = container_of(head, struct perf_event, pending_task);
+	struct perf_event *event = safec_task_work_to_event(head);
 	int rctx;
 
 	/*
@@ -8346,7 +10812,7 @@ static void perf_pending_task(struct callback_head *head)
 
 	if (event->pending_work) {
 		perf_sigtrap(event);
-		local_dec(&event->ctx->nr_no_switch_fast);
+		local_dec(&safec_event_ctx(event)->nr_no_switch_fast);
 		/*
 		 * event->pending_work also acts as a 'lock' for
 		 * event->{pending_addr, orig_type, attr.sig_data}. As such we
@@ -8521,13 +10987,13 @@ void perf_sample_regs_user(struct perf_regs *regs_user,
 			   struct pt_regs *regs)
 {
 	if (user_mode(regs)) {
-		regs_user->abi = perf_reg_abi(current);
-		regs_user->regs = regs;
-	} else if (is_user_task(current)) {
+		regs_user->abi = safec_current_reg_abi();
+		safec_regs_set(regs_user, regs);
+	} else if (safec_current_is_user()) {
 		perf_get_regs_user(regs_user, regs);
 	} else {
 		regs_user->abi = PERF_SAMPLE_REGS_ABI_NONE;
-		regs_user->regs = NULL;
+		safec_regs_set(regs_user, NULL);
 	}
 }
 
@@ -8543,10 +11009,10 @@ void perf_sample_regs_intr(struct perf_regs *regs_intr,
 	 */
 	if (exclude_kernel && !user_mode(regs)) {
 		regs_intr->abi = PERF_SAMPLE_REGS_ABI_NONE;
-		regs_intr->regs = NULL;
+		safec_regs_set(regs_intr, NULL);
 	} else {
-		regs_intr->regs = regs;
-		regs_intr->abi = perf_reg_abi(current);
+		safec_regs_set(regs_intr, regs);
+		regs_intr->abi = safec_current_reg_abi();
 	}
 }
 
@@ -8573,12 +11039,7 @@ u64 __weak perf_simd_reg_value(struct pt_regs *regs, int idx,
  */
 static u64 perf_ustack_task_size(struct pt_regs *regs)
 {
-	unsigned long addr = perf_user_stack_pointer(regs);
-
-	if (!addr || addr >= TASK_SIZE)
-		return 0;
-
-	return TASK_SIZE - addr;
+	return safec_ustack_task_size(regs);
 }
 
 static u16
@@ -8592,7 +11053,7 @@ perf_sample_ustack_size(u16 stack_size, u16 header_size,
 		return 0;
 
 	/* No mm, no stack, no dump. */
-	if (!current->mm)
+	if (!safec_current_has_mm())
 		return 0;
 
 	/*
@@ -8653,15 +11114,7 @@ perf_output_sample_ustack(struct perf_output_handle *handle, u64 dump_size,
 
 		/* Data. */
 		sp = perf_user_stack_pointer(regs);
-#ifdef __SAFE_C__
-		__unsafe {
-			rem = __output_copy_user(
-				handle, __unsafe_forge_single(const void *, sp),
-				dump_size);
-		}
-#else
-		rem = __output_copy_user(handle, (void *) sp, dump_size);
-#endif
+		rem = safec_output_copy_user_uaddr(handle, sp, dump_size);
 		dyn_size = dump_size - rem;
 
 		perf_output_skip(handle, rem);
@@ -8675,7 +11128,7 @@ static unsigned long perf_prepare_sample_aux(struct perf_event *event,
 					  struct perf_sample_data *data,
 					  size_t size)
 {
-	struct perf_event *sampler = event->aux_event;
+	struct perf_event *__safec_nullable sampler = safec_event_aux(event);
 	struct perf_buffer *rb;
 
 	data->aux_size = 0;
@@ -8709,13 +11162,20 @@ out:
 	return data->aux_size;
 }
 
-static long perf_pmu_snapshot_aux(struct perf_buffer *rb,
-                                 struct perf_event *event,
-                                 struct perf_output_handle *handle,
-                                 unsigned long size)
+static long perf_pmu_snapshot_aux_event(struct perf_event *event,
+					struct perf_output_handle *handle,
+					unsigned long size, bool *has_rb)
 {
+	struct perf_buffer *rb;
+	struct pmu *__safec_nullable pmu;
 	unsigned long flags;
 	long ret;
+
+	*has_rb = false;
+	rb = ring_buffer_get(event);
+	if (!rb)
+		return 0;
+	*has_rb = true;
 
 	/*
 	 * Normal ->start()/->stop() callbacks run in IRQ mode in scheduler
@@ -8734,11 +11194,14 @@ static long perf_pmu_snapshot_aux(struct perf_buffer *rb,
 	WRITE_ONCE(rb->aux_in_sampling, 1);
 	barrier();
 
-	ret = event->pmu->snapshot_aux ? event->pmu->snapshot_aux(event, handle, size) : 0;
+	pmu = safec_event_pmu(event);
+	ret = (pmu && safec_pmu_has_snapshot_aux(pmu)) ?
+		safec_pmu_snapshot_aux_op(pmu, event, handle, size) : 0;
 
 	barrier();
 	WRITE_ONCE(rb->aux_in_sampling, 0);
 	local_irq_restore(flags);
+	ring_buffer_put(rb);
 
 	return ret;
 }
@@ -8747,9 +11210,9 @@ static void perf_aux_sample_output(struct perf_event *event,
 				   struct perf_output_handle *handle,
 				   struct perf_sample_data *data)
 {
-	struct perf_event *sampler = event->aux_event;
-	struct perf_buffer *rb;
+	struct perf_event *__safec_nullable sampler = safec_event_aux(event);
 	unsigned long pad;
+	bool has_rb;
 	long size;
 
 	if (!sampler || !data->aux_size) {
@@ -8757,11 +11220,9 @@ static void perf_aux_sample_output(struct perf_event *event,
 		return;
 	}
 
-	rb = ring_buffer_get(sampler);
-	if (!rb)
+	size = perf_pmu_snapshot_aux_event(sampler, handle, data->aux_size, &has_rb);
+	if (!has_rb)
 		return;
-
-	size = perf_pmu_snapshot_aux(rb, sampler, handle, data->aux_size);
 
 	/*
 	 * An error here means that perf_output_copy() failed (returned a
@@ -8770,7 +11231,7 @@ static void perf_aux_sample_output(struct perf_event *event,
 	 * like to know.
 	 */
 	if (WARN_ON_ONCE(size < 0))
-		goto out_put;
+		return;
 
 	/*
 	 * The pad comes from ALIGN()ing data->aux_size up to u64 in
@@ -8784,9 +11245,6 @@ static void perf_aux_sample_output(struct perf_event *event,
 		u64 zero = 0;
 		perf_output_copy(handle, &zero, pad);
 	}
-
-out_put:
-	ring_buffer_put(rb);
 }
 
 /*
@@ -8806,8 +11264,8 @@ static void __perf_event_header__init_id(struct perf_sample_data *data,
 
 	if (sample_type & PERF_SAMPLE_TID) {
 		/* namespace issues */
-		data->tid_entry.pid = perf_event_pid(event, current);
-		data->tid_entry.tid = perf_event_tid(event, current);
+		data->tid_entry.pid = safec_current_event_pid(event);
+		data->tid_entry.tid = safec_current_event_tid(event);
 	}
 
 	if (sample_type & PERF_SAMPLE_TIME)
@@ -8840,13 +11298,27 @@ void perf_event_header__init(struct perf_event_header *header,
 	}
 }
 
+__unsafe static __always_inline void
+perf_output_put_tid(struct perf_output_handle *handle,
+		    const struct perf_sample_data *data)
+{
+	perf_output_put(handle, data->tid_entry);
+}
+
+__unsafe static __always_inline void
+perf_output_put_cpu_entry(struct perf_output_handle *handle,
+			  const struct perf_sample_data *data)
+{
+	perf_output_put(handle, data->cpu_entry);
+}
+
 static void __perf_event__output_id_sample(struct perf_output_handle *handle,
 					   struct perf_sample_data *data)
 {
 	u64 sample_type = data->type;
 
 	if (sample_type & PERF_SAMPLE_TID)
-		perf_output_put(handle, data->tid_entry);
+		perf_output_put_tid(handle, data);
 
 	if (sample_type & PERF_SAMPLE_TIME)
 		perf_output_put(handle, data->time);
@@ -8858,7 +11330,7 @@ static void __perf_event__output_id_sample(struct perf_output_handle *handle,
 		perf_output_put(handle, data->stream_id);
 
 	if (sample_type & PERF_SAMPLE_CPU)
-		perf_output_put(handle, data->cpu_entry);
+		perf_output_put_cpu_entry(handle, data);
 
 	if (sample_type & PERF_SAMPLE_IDENTIFIER)
 		perf_output_put(handle, data->id);
@@ -8901,7 +11373,7 @@ static void perf_output_read_group(struct perf_output_handle *handle,
 				   struct perf_event *event,
 				   u64 enabled, u64 running)
 {
-	struct perf_event *leader = event->group_leader, *sub;
+	struct perf_event *leader = safec_event_leader(event), *sub;
 	u64 read_format = event->attr.read_format;
 	unsigned long flags;
 	u64 values[6];
@@ -8933,7 +11405,7 @@ static void perf_output_read_group(struct perf_output_handle *handle,
 
 	__output_copy(handle, values, n * sizeof(u64));
 
-	for_each_sibling_event(sub, leader) {
+	safec_for_each_sibling(sub, leader) {
 		n = 0;
 
 		if ((sub != event) && !handle->skip_read)
@@ -8987,6 +11459,75 @@ static void perf_output_read(struct perf_output_handle *handle,
 		perf_output_read_one(handle, event, enabled, running);
 }
 
+__unsafe static __always_inline void
+safec_output_sample_br_stack(struct perf_output_handle *handle,
+			     struct perf_sample_data *data,
+			     const struct perf_event *event)
+{
+	if (data->br_stack) {
+		size_t size = data->br_stack->nr * sizeof(struct perf_branch_entry);
+
+		perf_output_put(handle, data->br_stack->nr);
+		if (branch_sample_hw_index((struct perf_event *)event))
+			perf_output_put(handle, data->br_stack->hw_idx);
+		safec_output_copy_branch_entries(handle, data->br_stack, size);
+		if (data->br_stack_cntr) {
+			size = data->br_stack->nr * sizeof(u64);
+			perf_output_copy(handle, data->br_stack_cntr, size);
+		}
+	} else {
+		u64 nr = 0;
+
+		perf_output_put(handle, nr);
+	}
+}
+
+__unsafe static __always_inline void
+safec_output_sample_regs_user(struct perf_output_handle *handle,
+			      const struct perf_sample_data *data,
+			      struct perf_event *event, u64 abi)
+{
+	if (abi && data->regs_user.regs) {
+		struct perf_event_attr *attr = &event->attr;
+		u64 mask = attr->sample_regs_user;
+
+		perf_output_sample_regs(handle, data->regs_user.regs, mask);
+		if (abi & PERF_SAMPLE_REGS_ABI_SIMD) {
+			perf_output_sample_simd_regs(handle, event,
+						     data->regs_user.regs,
+						     attr->sample_simd_vec_reg_user,
+						     attr->sample_simd_pred_reg_user);
+		}
+	}
+}
+
+__unsafe static __always_inline void
+safec_output_sample_ustack(struct perf_output_handle *handle,
+			   const struct perf_sample_data *data)
+{
+	perf_output_sample_ustack(handle, data->stack_user_size,
+				  data->regs_user.regs);
+}
+
+__unsafe static __always_inline void
+safec_output_sample_regs_intr(struct perf_output_handle *handle,
+			      const struct perf_sample_data *data,
+			      struct perf_event *event, u64 abi)
+{
+	if (abi && data->regs_intr.regs) {
+		struct perf_event_attr *attr = &event->attr;
+		u64 mask = attr->sample_regs_intr;
+
+		perf_output_sample_regs(handle, data->regs_intr.regs, mask);
+		if (abi & PERF_SAMPLE_REGS_ABI_SIMD) {
+			perf_output_sample_simd_regs(handle, event,
+						     data->regs_intr.regs,
+						     attr->sample_simd_vec_reg_intr,
+						     attr->sample_simd_pred_reg_intr);
+		}
+	}
+}
+
 void perf_output_sample(struct perf_output_handle *handle,
 			struct perf_event_header *header,
 			struct perf_sample_data *data,
@@ -9006,7 +11547,7 @@ void perf_output_sample(struct perf_output_handle *handle,
 		perf_output_put(handle, data->ip);
 
 	if (sample_type & PERF_SAMPLE_TID)
-		perf_output_put(handle, data->tid_entry);
+		perf_output_put_tid(handle, data);
 
 	if (sample_type & PERF_SAMPLE_TIME)
 		perf_output_put(handle, data->time);
@@ -9021,7 +11562,7 @@ void perf_output_sample(struct perf_output_handle *handle,
 		perf_output_put(handle, data->stream_id);
 
 	if (sample_type & PERF_SAMPLE_CPU)
-		perf_output_put(handle, data->cpu_entry);
+		perf_output_put_cpu_entry(handle, data);
 
 	if (sample_type & PERF_SAMPLE_PERIOD)
 		perf_output_put(handle, data->period);
@@ -9029,90 +11570,14 @@ void perf_output_sample(struct perf_output_handle *handle,
 	if (sample_type & PERF_SAMPLE_READ)
 		perf_output_read(handle, event);
 
-	if (sample_type & PERF_SAMPLE_CALLCHAIN) {
-		int size = 1;
+	if (sample_type & PERF_SAMPLE_CALLCHAIN)
+		safec_output_copy_callchain(handle, data);
 
-		size += data->callchain->nr;
-		size *= sizeof(u64);
-		__output_copy(handle, data->callchain, size);
-	}
+	if (sample_type & PERF_SAMPLE_RAW)
+		safec_output_copy_raw(handle, data);
 
-	if (sample_type & PERF_SAMPLE_RAW) {
-		struct perf_raw_record *raw = data->raw;
-
-		if (raw) {
-			struct perf_raw_frag *frag = &raw->frag;
-
-			perf_output_put(handle, raw->size);
-			do {
-				if (frag->copy) {
-					__output_custom(handle, frag->copy,
-							frag->data, frag->size);
-				} else {
-					__output_copy(handle, frag->data,
-						      frag->size);
-				}
-				if (perf_raw_frag_last(frag))
-					break;
-				__unsafe {
-					frag = frag->next;
-				}
-			} while (1);
-			if (frag->pad)
-				__output_skip(handle, NULL, frag->pad);
-		} else {
-			struct {
-				u32	size;
-				u32	data;
-			} raw = {
-				.size = sizeof(u32),
-				.data = 0,
-			};
-			perf_output_put(handle, raw);
-		}
-	}
-
-	if (sample_type & PERF_SAMPLE_BRANCH_STACK) {
-		if (data->br_stack) {
-			size_t size;
-
-			size = data->br_stack->nr
-			     * sizeof(struct perf_branch_entry);
-
-			perf_output_put(handle, data->br_stack->nr);
-			if (branch_sample_hw_index(event))
-				perf_output_put(handle, data->br_stack->hw_idx);
-#ifdef __SAFE_C__
-			if (size) {
-				__unsafe {
-					perf_output_copy(
-						handle,
-						__unsafe_forge_bidi_indexable(
-							struct perf_branch_entry *,
-							data->br_stack->entries,
-							size),
-						size);
-				}
-			}
-#else
-			perf_output_copy(handle, data->br_stack->entries, size);
-#endif
-			/*
-			 * Add the extension space which is appended
-			 * right after the struct perf_branch_stack.
-			 */
-			if (data->br_stack_cntr) {
-				size = data->br_stack->nr * sizeof(u64);
-				perf_output_copy(handle, data->br_stack_cntr, size);
-			}
-		} else {
-			/*
-			 * we always store at least the value of nr
-			 */
-			u64 nr = 0;
-			perf_output_put(handle, nr);
-		}
-	}
+	if (sample_type & PERF_SAMPLE_BRANCH_STACK)
+		safec_output_sample_br_stack(handle, data, event);
 
 	if (sample_type & PERF_SAMPLE_REGS_USER) {
 		u64 abi = data->regs_user.abi;
@@ -9123,26 +11588,11 @@ void perf_output_sample(struct perf_output_handle *handle,
 		 */
 		perf_output_put(handle, abi);
 
-		if (abi && data->regs_user.regs) {
-			struct perf_event_attr *attr = &event->attr;
-			u64 mask = attr->sample_regs_user;
-			perf_output_sample_regs(handle,
-						data->regs_user.regs,
-						mask);
-			if (abi & PERF_SAMPLE_REGS_ABI_SIMD) {
-				perf_output_sample_simd_regs(handle, event,
-							     data->regs_user.regs,
-							     attr->sample_simd_vec_reg_user,
-							     attr->sample_simd_pred_reg_user);
-			}
-		}
+		safec_output_sample_regs_user(handle, data, event, abi);
 	}
 
-	if (sample_type & PERF_SAMPLE_STACK_USER) {
-		perf_output_sample_ustack(handle,
-					  data->stack_user_size,
-					  data->regs_user.regs);
-	}
+	if (sample_type & PERF_SAMPLE_STACK_USER)
+		safec_output_sample_ustack(handle, data);
 
 	if (sample_type & PERF_SAMPLE_WEIGHT_TYPE)
 		perf_output_put(handle, data->weight.full);
@@ -9161,20 +11611,7 @@ void perf_output_sample(struct perf_output_handle *handle,
 		 */
 		perf_output_put(handle, abi);
 
-		if (abi && data->regs_intr.regs) {
-			struct perf_event_attr *attr = &event->attr;
-			u64 mask = attr->sample_regs_intr;
-
-			perf_output_sample_regs(handle,
-						data->regs_intr.regs,
-						mask);
-			if (abi & PERF_SAMPLE_REGS_ABI_SIMD) {
-				perf_output_sample_simd_regs(handle, event,
-							     data->regs_intr.regs,
-							     attr->sample_simd_vec_reg_intr,
-							     attr->sample_simd_pred_reg_intr);
-			}
-		}
+		safec_output_sample_regs_intr(handle, data, event, abi);
 	}
 
 	if (sample_type & PERF_SAMPLE_PHYS_ADDR)
@@ -9199,15 +11636,8 @@ void perf_output_sample(struct perf_output_handle *handle,
 	if (!event->attr.watermark) {
 		int wakeup_events = event->attr.wakeup_events;
 
-		if (wakeup_events) {
-			struct perf_buffer *rb = handle->rb;
-			int events = local_inc_return(&rb->events);
-
-			if (events >= wakeup_events) {
-				local_sub(wakeup_events, &rb->events);
-				local_inc(&rb->wakeup);
-			}
-		}
+		if (wakeup_events)
+			safec_perf_output_wakeup(handle, wakeup_events);
 	}
 }
 
@@ -9218,21 +11648,9 @@ static u64 perf_virt_to_phys(u64 virt)
 	if (!virt)
 		return 0;
 
-	if (virt >= TASK_SIZE) {
+	if (!safec_virt_is_user(virt)) {
 		/* If it's vmalloc()d memory, leave phys_addr as 0 */
-#ifdef __SAFE_C__
-		__unsafe {
-			const void *__single vptr = __unsafe_forge_single(const void *, virt);
-
-			if (virt_addr_valid(vptr) &&
-			    !(virt >= VMALLOC_START && virt < VMALLOC_END))
-				phys_addr = (u64)virt_to_phys(vptr);
-		}
-#else
-		if (virt_addr_valid((void *)(uintptr_t)virt) &&
-		    !(virt >= VMALLOC_START && virt < VMALLOC_END))
-			phys_addr = (u64)virt_to_phys((void *)(uintptr_t)virt);
-#endif
+		phys_addr = safec_kernel_virt_to_phys(virt);
 	} else {
 		/*
 		 * Walking the pages tables for user address.
@@ -9241,27 +11659,8 @@ static u64 perf_virt_to_phys(u64 virt)
 		 * Try IRQ-safe get_user_page_fast_only first.
 		 * If failed, leave phys_addr as 0.
 		 */
-		if (is_user_task(current)) {
-#ifdef __SAFE_C__
-			struct page *__single p;
-
-			pagefault_disable();
-			if (get_user_page_fast_only(virt, 0, &p)) {
-				phys_addr = page_to_phys(p) + virt % PAGE_SIZE;
-				put_page(p);
-			}
-			pagefault_enable();
-#else
-			struct page *p;
-
-			pagefault_disable();
-			if (get_user_page_fast_only(virt, 0, &p) && p) {
-				phys_addr = page_to_phys(p) + virt % PAGE_SIZE;
-				put_page(p);
-			}
-			pagefault_enable();
-#endif
-		}
+		if (safec_current_is_user())
+			phys_addr = safec_user_virt_to_phys(virt);
 	}
 
 	return phys_addr;
@@ -9327,7 +11726,7 @@ again:
 	return size;
 }
 
-static u64 perf_get_page_size(unsigned long addr)
+__unsafe static u64 perf_get_page_size(unsigned long addr)
 {
 	struct mm_struct *mm;
 	unsigned long flags;
@@ -9358,38 +11757,60 @@ static u64 perf_get_page_size(unsigned long addr)
 	return size;
 }
 
-static struct perf_callchain_entry __empty_callchain = { .nr = 0, };
+static const struct perf_callchain_entry __empty_callchain = { .nr = 0, };
 
-static struct unwind_work perf_unwind_work;
+__unsafe static inline struct perf_callchain_entry *_Static
+perf_empty_callchain(void)
+{
+	return (struct perf_callchain_entry *_Static)&__empty_callchain;
+}
+
+__unsafe static struct unwind_work perf_unwind_work;
+
+__unsafe static inline struct perf_callchain_entry *_Static __safec_nullable
+safec_get_perf_callchain(struct pt_regs *regs, bool kernel, bool user,
+			 u32 max_stack, bool crosstask, u64 defer_cookie)
+{
+#ifdef __SAFE_C__
+	return __unsafe_forge_single(
+		struct perf_callchain_entry *_Static __safec_nullable,
+		get_perf_callchain(regs, kernel, user, max_stack,
+				   crosstask, true, defer_cookie));
+#else
+	return get_perf_callchain(regs, kernel, user, max_stack,
+				  crosstask, true, defer_cookie);
+#endif
+}
 
 struct perf_callchain_entry *
 perf_callchain(struct perf_event *event, struct pt_regs *regs)
 {
+	struct task_struct *__safec_nullable task = safec_ctx_task(safec_event_ctx(event));
 	bool kernel = !event->attr.exclude_callchain_kernel;
 	bool user   = !event->attr.exclude_callchain_user &&
-		is_user_task(current);
+		safec_current_is_user();
 	/* Disallow cross-task user callchains. */
-	bool crosstask = event->ctx->task && event->ctx->task != current;
+	bool crosstask = task && !safec_is_current(task);
 	bool defer_user = IS_ENABLED(CONFIG_UNWIND_USER) && user &&
 			  event->attr.defer_callchain;
 	const u32 max_stack = event->attr.sample_max_stack;
 	struct perf_callchain_entry *callchain;
 	u64 defer_cookie = 0;
 
-	if (!current->mm)
+	if (!safec_current_has_mm())
 		user = false;
 
 	if (!kernel && !user)
-		return &__empty_callchain;
+		return perf_empty_callchain();
 
 	if (!(user && defer_user && !crosstask &&
 	      unwind_deferred_request(&perf_unwind_work, &defer_cookie) >= 0))
 		defer_cookie = 0;
 
-	callchain = get_perf_callchain(regs, kernel, user, max_stack,
-				       crosstask, true, defer_cookie);
+	callchain = safec_get_perf_callchain(regs, kernel, user, max_stack,
+					     crosstask, defer_cookie);
 
-	return callchain ?: &__empty_callchain;
+	return callchain ?: perf_empty_callchain();
 }
 
 static __always_inline u64 __cond_set(u64 flags, u64 s, u64 d)
@@ -9418,6 +11839,14 @@ u64 perf_update_xregs_size(struct perf_event *event, bool intr)
 		 hweight64(pred_mask) * pred_qwords) * sizeof(u64);
 
 	return size;
+}
+
+__unsafe static __always_inline u16
+safec_sample_ustack_size(u16 stack_size, u16 header_size,
+			 const struct perf_sample_data *data)
+{
+	return perf_sample_ustack_size(stack_size, header_size,
+				       data->regs_user.regs);
 }
 
 void perf_prepare_sample(struct perf_sample_data *data,
@@ -9454,7 +11883,7 @@ void perf_prepare_sample(struct perf_sample_data *data,
 	}
 
 	if (filtered_sample_type & PERF_SAMPLE_CALLCHAIN)
-		perf_sample_save_callchain(data, event, regs);
+		safec_sample_save_callchain(data, event, regs);
 
 	if (filtered_sample_type & PERF_SAMPLE_RAW) {
 		data->raw = NULL;
@@ -9480,11 +11909,11 @@ void perf_prepare_sample(struct perf_sample_data *data,
 		/* regs dump ABI info */
 		int size = sizeof(u64);
 
-		if (data->regs_user.regs) {
+		if (safec_perf_regs_has_regs(&data->regs_user)) {
 			u64 mask = event->attr.sample_regs_user;
 
 			size += hweight64(mask) * sizeof(u64);
-			if (event_has_simd_regs(event)) {
+			if (safec_event_has_simd_regs(event)) {
 				size += perf_update_xregs_size(event, false);
 				data->regs_user.abi |= PERF_SAMPLE_REGS_ABI_SIMD;
 			}
@@ -9502,11 +11931,11 @@ void perf_prepare_sample(struct perf_sample_data *data,
 		 * up the rest of the sample size.
 		 */
 		u16 stack_size = event->attr.sample_stack_user;
-		u16 header_size = perf_sample_data_size(data, event);
+		u16 header_size = safec_sample_data_size(data, event);
 		u16 size = sizeof(u64);
 
-		stack_size = perf_sample_ustack_size(stack_size, header_size,
-						     data->regs_user.regs);
+		stack_size = safec_sample_ustack_size(stack_size, header_size,
+						      data);
 
 		/*
 		 * If there is something to dump, add space for the dump
@@ -9548,11 +11977,11 @@ void perf_prepare_sample(struct perf_sample_data *data,
 		perf_sample_regs_intr(&data->regs_intr, regs,
 				      event->attr.exclude_kernel);
 
-		if (data->regs_intr.regs) {
+		if (safec_perf_regs_has_regs(&data->regs_intr)) {
 			u64 mask = event->attr.sample_regs_intr;
 
 			size += hweight64(mask) * sizeof(u64);
-			if (event_has_simd_regs(event)) {
+			if (safec_event_has_simd_regs(event)) {
 				size += perf_update_xregs_size(event, true);
 				data->regs_intr.abi |= PERF_SAMPLE_REGS_ABI_SIMD;
 			}
@@ -9595,7 +12024,7 @@ void perf_prepare_sample(struct perf_sample_data *data,
 
 	if (filtered_sample_type & PERF_SAMPLE_AUX) {
 		u64 size;
-		u16 header_size = perf_sample_data_size(data, event);
+		u16 header_size = safec_sample_data_size(data, event);
 
 		header_size += sizeof(u64); /* size */
 
@@ -9622,7 +12051,7 @@ void perf_prepare_header(struct perf_event_header *header,
 			 struct pt_regs *regs)
 {
 	header->type = PERF_RECORD_SAMPLE;
-	header->size = perf_sample_data_size(data, event);
+	header->size = safec_sample_data_size(data, event);
 	header->misc = perf_misc_flags(event, regs);
 
 	/*
@@ -9641,12 +12070,12 @@ static void __perf_event_aux_pause(struct perf_event *event, bool pause)
 	if (pause) {
 		if (!event->hw.aux_paused) {
 			event->hw.aux_paused = 1;
-			event->pmu->stop(event, PERF_EF_PAUSE);
+			safec_event_pmu_stop_op(event, PERF_EF_PAUSE);
 		}
 	} else {
 		if (event->hw.aux_paused) {
 			event->hw.aux_paused = 0;
-			event->pmu->start(event, PERF_EF_RESUME);
+			safec_event_pmu_start_op(event, PERF_EF_RESUME);
 		}
 	}
 }
@@ -9654,6 +12083,7 @@ static void __perf_event_aux_pause(struct perf_event *event, bool pause)
 static void perf_event_aux_pause(struct perf_event *event, bool pause)
 {
 	struct perf_buffer *rb;
+	unsigned long flags;
 
 	if (WARN_ON_ONCE(!event))
 		return;
@@ -9662,20 +12092,19 @@ static void perf_event_aux_pause(struct perf_event *event, bool pause)
 	if (!rb)
 		return;
 
-	scoped_guard (irqsave) {
-		/*
-		 * Guard against self-recursion here. Another event could trip
-		 * this same from NMI context.
-		 */
-		if (READ_ONCE(rb->aux_in_pause_resume))
-			break;
-
+	local_irq_save(flags);
+	/*
+	 * Guard against self-recursion here. Another event could trip
+	 * this same from NMI context.
+	 */
+	if (!READ_ONCE(rb->aux_in_pause_resume)) {
 		WRITE_ONCE(rb->aux_in_pause_resume, 1);
 		barrier();
 		__perf_event_aux_pause(event, pause);
 		barrier();
 		WRITE_ONCE(rb->aux_in_pause_resume, 0);
 	}
+	local_irq_restore(flags);
 	ring_buffer_put(rb);
 }
 
@@ -9735,6 +12164,83 @@ perf_event_output(struct perf_event *event,
 	return __perf_event_output(event, data, regs, perf_output_begin);
 }
 
+__unsafe static __always_inline void
+safec_perf_sigtrap_queue_work(struct perf_event *event, unsigned int pending_id,
+			      enum task_work_notify_mode notify_mode,
+			      bool valid_sample,
+			      const struct perf_sample_data *data)
+{
+	if (!task_work_add(event->ctx->task, &event->pending_task, notify_mode)) {
+		event->pending_work = pending_id;
+		local_inc(&event->ctx->nr_no_switch_fast);
+		WARN_ON_ONCE(!atomic_long_inc_not_zero(&event->refcount));
+
+		event->pending_addr = 0;
+		if (valid_sample && (data->sample_flags & PERF_SAMPLE_ADDR))
+			event->pending_addr = data->addr;
+	} else {
+		event->pending_work = 0;
+	}
+}
+
+__unsafe static __always_inline void
+safec_call_overflow_handler(struct perf_event *event,
+			    struct perf_sample_data *data,
+			    struct pt_regs *regs)
+{
+	READ_ONCE(event->overflow_handler)(event, data, regs);
+}
+
+__unsafe static __always_inline bool
+safec_has_fasync(struct perf_event *event)
+{
+	return *perf_event_fasync(event) != NULL;
+}
+
+__unsafe static __always_inline void
+safec_event_aux_pause(const struct perf_event *event, bool pause)
+{
+	perf_event_aux_pause(event->aux_event, pause);
+}
+
+__unsafe static __always_inline void
+safec_event_init_overflow(struct perf_event *event,
+			  const struct perf_event *__safec_nullable parent_event,
+			  perf_overflow_handler_t __safec_nullable overflow_handler,
+			  void *__safec_nullable context)
+{
+	if (!overflow_handler && parent_event) {
+		overflow_handler = parent_event->overflow_handler;
+		context = parent_event->overflow_handler_context;
+#if defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_EVENT_TRACING)
+		if (parent_event->prog) {
+			struct bpf_prog *prog = parent_event->prog;
+
+			bpf_prog_inc(prog);
+			event->prog = prog;
+		}
+#endif
+	}
+
+	if (overflow_handler) {
+		event->overflow_handler = overflow_handler;
+		event->overflow_handler_context = context;
+	} else if (is_write_backward(event)) {
+		event->overflow_handler = perf_event_output_backward;
+		event->overflow_handler_context = NULL;
+	} else {
+		event->overflow_handler = perf_event_output_forward;
+		event->overflow_handler_context = NULL;
+	}
+}
+
+__unsafe static __always_inline void
+safec_event_copy_overflow(struct perf_event *dst, const struct perf_event *src)
+{
+	dst->overflow_handler = src->overflow_handler;
+	dst->overflow_handler_context = src->overflow_handler_context;
+}
+
 /*
  * read event_id
  */
@@ -9783,7 +12289,7 @@ perf_iterate_ctx(struct perf_event_context *ctx,
 {
 	struct perf_event *event;
 
-	list_for_each_entry_rcu(event, &ctx->event_list, event_entry) {
+	safec_for_each_entry_rcu(safec_evt_list, event, &ctx->event_list) {
 		if (!all) {
 			if (event->state < PERF_EVENT_STATE_INACTIVE)
 				continue;
@@ -9795,7 +12301,8 @@ perf_iterate_ctx(struct perf_event_context *ctx,
 	}
 }
 
-static void perf_iterate_sb_cpu(perf_iterate_f output, void *__safec_nullable data)
+__unsafe static void
+perf_iterate_sb_cpu(perf_iterate_f output, void *__safec_nullable data)
 {
 	struct pmu_event_list *pel = this_cpu_ptr(&pmu_sb_events);
 	struct perf_event *event;
@@ -9827,7 +12334,7 @@ static void
 perf_iterate_sb(perf_iterate_f output, void *__safec_nullable data,
 	       struct perf_event_context *__safec_nullable task_ctx)
 {
-	struct perf_event_context *ctx;
+	struct perf_event_context *__safec_nullable ctx;
 
 	rcu_read_lock();
 	preempt_disable();
@@ -9844,12 +12351,25 @@ perf_iterate_sb(perf_iterate_f output, void *__safec_nullable data,
 
 	perf_iterate_sb_cpu(output, data);
 
-	ctx = rcu_dereference(current->perf_event_ctxp);
+	ctx = safec_curr_task_ctx();
 	if (ctx)
 		perf_iterate_ctx(ctx, output, data, false);
 done:
-	preempt_enable();
+	safec_preempt_enable();
 	rcu_read_unlock();
+}
+
+#define DEFINE_SAFEC_SB_CALL(_name, _type)				\
+__unsafe static __always_inline void					\
+_name(perf_iterate_f output, _type *ev,					\
+      struct perf_event_context *__safec_nullable task_ctx)		\
+{									\
+	perf_iterate_sb(output, ev, task_ctx);				\
+}									\
+__unsafe static __always_inline _type *__safec_nullable			\
+_name##_arg(void *__safec_nullable data)				\
+{									\
+	return __unsafe_forge_single(_type *, data);			\
 }
 
 /*
@@ -9857,18 +12377,16 @@ done:
  * re-instated when/if these objects are mmapped again.
  */
 #ifdef __SAFE_C__
-static inline struct perf_addr_filter_range *
+__unsafe static __always_inline struct perf_addr_filter_range *
 __safec_perf_addr_filter_range(struct perf_event *event, unsigned int count)
 {
-	__unsafe {
-		struct perf_addr_filter_range *__bidi_indexable r;
+	struct perf_addr_filter_range *__bidi_indexable r;
 
-		r = __unsafe_forge_bidi_indexable(
-			struct perf_addr_filter_range *,
-			event->addr_filter_ranges,
-			(size_t)(count + 1) * sizeof(*r));
-		return &r[count];
-	}
+	r = __unsafe_forge_bidi_indexable(
+		struct perf_addr_filter_range *,
+		event->addr_filter_ranges,
+		(size_t)(count + 1) * sizeof(*r));
+	return &r[count];
 }
 
 static void perf_event_addr_filters_exec(struct perf_event *event,
@@ -9879,17 +12397,17 @@ static void perf_event_addr_filters_exec(struct perf_event *event,
 static void perf_event_addr_filters_exec(struct perf_event *event, void *data)
 #endif
 {
-	struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
+	struct perf_addr_filters_head *ifh = safec_event_filters(event);
 	struct perf_addr_filter *filter;
 	unsigned int restart = 0, count = 0;
 	unsigned long flags;
 
-	if (!has_addr_filter(event))
+	if (!safec_has_addr_filter(event))
 		return;
 
 	raw_spin_lock_irqsave(&ifh->lock, flags);
-	list_for_each_entry(filter, &ifh->list, entry) {
-		if (filter->path.dentry) {
+	safec_for_each_entry(safec_filter_list, filter, &ifh->list) {
+		if (safec_filter_has_dentry(filter)) {
 			struct perf_addr_filter_range *fr =
 				__safec_perf_addr_filter_range(event, count);
 
@@ -9909,59 +12427,82 @@ static void perf_event_addr_filters_exec(struct perf_event *event, void *data)
 		perf_event_stop(event, 1);
 }
 
+__unsafe static inline struct perf_event_context *_Static __safec_nullable
+safec_pin_curr_task_context(void)
+{
+	return perf_pin_task_context(current);
+}
+
+__unsafe static inline struct perf_event_context *_Static __safec_nullable
+safec_pin_curr_task_ctx_if_set(void)
+{
+	if (likely(!current->perf_event_ctxp))
+		return NULL;
+	return perf_pin_task_context(current);
+}
+
 void perf_event_exec(void)
 {
 	struct perf_event_context *ctx;
 
-	ctx = perf_pin_task_context(current);
+	ctx = safec_pin_curr_task_context();
 	if (!ctx)
 		return;
 
 	perf_event_enable_on_exec(ctx);
 	perf_event_remove_on_exec(ctx);
-	scoped_guard(rcu)
-		perf_iterate_ctx(ctx, perf_event_addr_filters_exec, NULL, true);
+	rcu_read_lock();
+	perf_iterate_ctx(ctx, perf_event_addr_filters_exec, NULL, true);
+	rcu_read_unlock();
 
 	perf_unpin_context(ctx);
 	put_ctx(ctx);
 }
 
 struct remote_output {
-	struct perf_buffer	*rb;
+	struct perf_buffer	*_Unchecked rb;
 	int			err;
 };
 
-#ifdef __SAFE_C__
-static void __perf_event_output_stop(struct perf_event *event,
-				     void *__safec_nullable data)
+__unsafe static __always_inline void
+safec_perf_stop_ro_if_match(struct perf_event *event,
+			    struct perf_event *parent,
+			    struct remote_output *ro)
 {
-	struct perf_event *parent = event->parent;
-	struct remote_output *__single __safec_nullable ro;
-	struct perf_buffer *rb;
-	struct stop_event_data sd = {
-		.event	= event,
-	};
-
-	__unsafe {
-		ro = __unsafe_forge_single(struct remote_output *, data);
-	}
-	if (!ro)
-		return;
-	rb = ro->rb;
-#else
-static void __perf_event_output_stop(struct perf_event *event, void *data)
-{
-	struct perf_event *parent = event->parent;
-	struct remote_output *ro = data;
 	struct perf_buffer *rb = ro->rb;
 	struct stop_event_data sd = {
 		.event	= event,
 	};
-#endif
 
-	if (!has_aux(event))
+	if (rcu_dereference(parent->rb) == rb)
+		ro->err = __perf_event_stop(&sd);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct remote_output *__safec_nullable
+safec_perf_forge_ro(void *__safec_nullable data)
+{
+	return __unsafe_forge_single(struct remote_output *, data);
+}
+
+__unsafe static __always_inline void
+safec_iterate_output_stop(struct perf_event_context *ctx,
+			  struct remote_output *ro,
+			  perf_iterate_f fn)
+{
+	perf_iterate_ctx(ctx, fn, ro, false);
+}
+
+static void __perf_event_output_stop(struct perf_event *event,
+				     void *__safec_nullable data)
+{
+	struct perf_event *parent;
+	struct remote_output *__safec_nullable ro = safec_perf_forge_ro(data);
+
+	if (!ro || !safec_has_aux(event))
 		return;
 
+	parent = safec_event_parent(event);
 	if (!parent)
 		parent = event;
 
@@ -9975,37 +12516,43 @@ static void __perf_event_output_stop(struct perf_event *event, void *data)
 	 * So ring_buffer_attach() has to stop an aux event before re-assigning
 	 * its rb pointer.
 	 */
-	if (rcu_dereference(parent->rb) == rb) {
-#ifdef __SAFE_C__
-		ro->err = __perf_event_stop(__safec_perf_forge_ptr(&sd));
-#else
-		ro->err = __perf_event_stop(&sd);
-#endif
-	}
+	safec_perf_stop_ro_if_match(event, parent, ro);
 }
 
-static int __perf_pmu_output_stop(void *info)
+__unsafe static int __perf_pmu_output_stop(void *info)
 {
-#ifdef __SAFE_C__
-	struct perf_event *__single event;
+	struct perf_event *event = __unsafe_forge_single(struct perf_event *, info);
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct remote_output ro;
-
-	__unsafe {
-		event = __unsafe_forge_single(struct perf_event *, info);
-	}
-	ro = (struct remote_output){
+	struct remote_output ro = {
 		.rb	= event->rb,
 	};
 
 	rcu_read_lock();
-	perf_iterate_ctx(&cpuctx->ctx, __perf_event_output_stop,
-			 __safec_perf_forge_ptr(&ro), false);
+	safec_iterate_output_stop(&cpuctx->ctx, &ro, __perf_event_output_stop);
 	if (cpuctx->task_ctx)
-		perf_iterate_ctx(cpuctx->task_ctx, __perf_event_output_stop,
-				 __safec_perf_forge_ptr(&ro), false);
+		safec_iterate_output_stop(cpuctx->task_ctx, &ro,
+					  __perf_event_output_stop);
 	rcu_read_unlock();
+
+	return ro.err;
+}
 #else
+static void __perf_event_output_stop(struct perf_event *event, void *data)
+{
+	struct perf_event *parent = event->parent;
+	struct remote_output *ro = data;
+
+	if (!has_aux(event))
+		return;
+
+	if (!parent)
+		parent = event;
+
+	safec_perf_stop_ro_if_match(event, parent, ro);
+}
+
+static int __perf_pmu_output_stop(void *info)
+{
 	struct perf_event *event = info;
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
 	struct remote_output ro = {
@@ -10018,19 +12565,25 @@ static int __perf_pmu_output_stop(void *info)
 		perf_iterate_ctx(cpuctx->task_ctx, __perf_event_output_stop,
 				   &ro, false);
 	rcu_read_unlock();
-#endif
 
 	return ro.err;
 }
+#endif
 
 static void perf_pmu_output_stop(struct perf_event *event)
 {
 	struct perf_event *iter;
+	struct perf_buffer *rb;
 	int err, cpu;
 
 restart:
 	rcu_read_lock();
-	list_for_each_entry_rcu(iter, &event->rb->event_list, rb_entry) {
+	rb = safec_event_rb(event);
+	if (!rb) {
+		rcu_read_unlock();
+		return;
+	}
+	safec_for_each_entry_rcu(safec_rb_ev_list, iter, &rb->event_list) {
 		/*
 		 * For per-CPU events, we need to make sure that neither they
 		 * nor their children are running; for cpu==-1 events it's
@@ -10045,7 +12598,7 @@ restart:
 			continue;
 
 #ifdef __SAFE_C__
-		err = __safec_perf_cpu_call_ptr(cpu, __perf_pmu_output_stop, event);
+		err = __safec_perf_cpu_call_event(cpu, __perf_pmu_output_stop, event);
 #else
 		err = cpu_function_call(cpu, __perf_pmu_output_stop, event);
 #endif
@@ -10064,8 +12617,8 @@ restart:
  */
 
 struct perf_task_event {
-	struct task_struct		*task;
-	struct perf_event_context	*task_ctx;
+	struct task_struct		*_Unchecked task;
+	struct perf_event_context	*_Unchecked __safec_nullable task_ctx;
 
 	struct {
 		struct perf_event_header	header;
@@ -10086,46 +12639,13 @@ static int perf_event_task_match(struct perf_event *event)
 	       event->attr.task;
 }
 
-#ifdef __SAFE_C__
-static void perf_event_task_output(struct perf_event *event,
-				   void *__safec_nullable data)
-{
-	struct perf_task_event *__single __safec_nullable task_event;
-	struct perf_output_handle handle;
-	struct perf_sample_data	sample;
-	struct task_struct *task;
-	int ret;
+DEFINE_SAFEC_SB_CALL(safec_sb_task, struct perf_task_event)
 
-	__unsafe {
-		task_event = __unsafe_forge_single(struct perf_task_event *, data);
-	}
-	if (!task_event)
-		return;
-	task = task_event->task;
-#else
-static void perf_event_task_output(struct perf_event *event,
-				   void *data)
+__unsafe static __always_inline void
+safec_task_event_fill_ids(struct perf_event *event,
+			  struct perf_task_event *task_event)
 {
-	struct perf_task_event *task_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data	sample;
 	struct task_struct *task = task_event->task;
-	int ret;
-#endif
-
-	if (!perf_event_task_match(event))
-		return;
-
-	perf_event_header__init(&task_event->event_id.header, &sample,
-				task_event->new ? PERF_RECORD_FORK : PERF_RECORD_EXIT,
-				/* misc= */ 0,
-				sizeof(task_event->event_id),
-				event);
-
-	ret = perf_output_begin(&handle, &sample, event,
-				task_event->event_id.header.size);
-	if (ret)
-		return;
 
 	task_event->event_id.pid = perf_event_pid(event, task);
 	task_event->event_id.tid = perf_event_tid(event, task);
@@ -10139,6 +12659,31 @@ static void perf_event_task_output(struct perf_event *event,
 		task_event->event_id.ppid = perf_event_pid(event, current);
 		task_event->event_id.ptid = perf_event_tid(event, current);
 	}
+}
+
+static void perf_event_task_output(struct perf_event *event,
+				   void *__safec_nullable data)
+{
+	struct perf_task_event *task_event = safec_sb_task_arg(data);
+	struct perf_output_handle handle;
+	struct perf_sample_data	sample;
+	int ret;
+
+	if (!task_event || !perf_event_task_match(event))
+		return;
+
+	perf_event_header__init(&task_event->event_id.header, &sample,
+				task_event->new ? PERF_RECORD_FORK : PERF_RECORD_EXIT,
+				/* misc= */ 0,
+				sizeof(task_event->event_id),
+				event);
+
+	ret = perf_output_begin(&handle, &sample, event,
+				task_event->event_id.header.size);
+	if (ret)
+		return;
+
+	safec_task_event_fill_ids(event, task_event);
 
 	task_event->event_id.time = perf_event_clock(event);
 
@@ -10149,86 +12694,96 @@ static void perf_event_task_output(struct perf_event *event,
 	perf_output_end(&handle);
 }
 
-static void perf_event_task(struct task_struct *task,
+__unsafe static __always_inline void
+safec_task_event_init(struct perf_task_event *task_event,
+		      const struct task_struct *task,
+		      struct perf_event_context *__safec_nullable task_ctx,
+		      int new)
+{
+	task_event->task = (struct task_struct *)task;
+	task_event->task_ctx = task_ctx;
+	task_event->new = new;
+}
+
+static void perf_event_task(const struct task_struct *task,
 			      struct perf_event_context *__safec_nullable task_ctx,
 			      int new)
 {
-	struct perf_task_event task_event;
+	struct perf_task_event task_event = {};
 
-	if (!atomic_read(&nr_comm_events) &&
-	    !atomic_read(&nr_mmap_events) &&
-	    !atomic_read(&nr_task_events))
+	if (!safec_atomic_read(&nr_comm_events) &&
+	    !safec_atomic_read(&nr_mmap_events) &&
+	    !safec_atomic_read(&nr_task_events))
 		return;
 
-	task_event = (struct perf_task_event){
-		.task	  = task,
-		.task_ctx = task_ctx,
-		.new	  = new,
-	};
+	safec_task_event_init(&task_event, task, task_ctx, new);
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_task_output,
-		       __safec_perf_forge_ptr(&task_event),
-		       task_ctx);
-#else
-	perf_iterate_sb(perf_event_task_output,
-		       &task_event,
-		       task_ctx);
-#endif
+	safec_sb_task(perf_event_task_output, &task_event, task_ctx);
 }
 
 /*
  * Allocate data for a new task when profiling system-wide
  * events which require PMU specific data
  */
-static void
+__unsafe static void
 perf_event_alloc_task_data(struct task_struct *child,
 			   struct task_struct *parent)
 {
 	struct kmem_cache *ctx_cache = NULL;
 	struct perf_ctx_data *cd;
 
-	if (!refcount_read(&global_ctx_data_ref))
+	if (!safec_ref_read(&global_ctx_data_ref))
 		return;
 
-	scoped_guard (rcu) {
-		cd = rcu_dereference(parent->perf_ctx_data);
-		if (cd)
-			ctx_cache = cd->ctx_cache;
-	}
+	rcu_read_lock();
+	cd = rcu_dereference(parent->perf_ctx_data);
+	if (cd)
+		ctx_cache = cd->ctx_cache;
+	rcu_read_unlock();
 
 	if (!ctx_cache)
 		return;
 
-	guard(percpu_read)(&global_ctx_data_rwsem);
-	scoped_guard (rcu) {
-		cd = rcu_dereference(child->perf_ctx_data);
-		if (!cd) {
-			/*
-			 * A system-wide event may be unaccount,
-			 * when attaching the perf_ctx_data.
-			 */
-			if (!refcount_read(&global_ctx_data_ref))
-				return;
-			goto attach;
+	global_ctx_data_read_lock();
+	rcu_read_lock();
+	cd = rcu_dereference(child->perf_ctx_data);
+	if (!cd) {
+		/*
+		 * A system-wide event may be unaccount,
+		 * when attaching the perf_ctx_data.
+		 */
+		if (!safec_ref_read(&global_ctx_data_ref)) {
+			rcu_read_unlock();
+			global_ctx_data_read_unlock();
+			return;
 		}
-
-		if (!cd->global) {
-			cd->global = 1;
-			refcount_inc(&cd->refcount);
-		}
+		rcu_read_unlock();
+		goto attach;
 	}
+
+	if (!cd->global) {
+		cd->global = 1;
+		refcount_inc(&cd->refcount);
+	}
+	rcu_read_unlock();
+	global_ctx_data_read_unlock();
 
 	return;
 attach:
 	attach_task_ctx_data(child, ctx_cache, true, GFP_KERNEL);
+	global_ctx_data_read_unlock();
+}
+
+__unsafe static inline void safec_perf_event_alloc_curr_task_data(struct task_struct *task)
+{
+	perf_event_alloc_task_data(task, current);
 }
 
 void perf_event_fork(struct task_struct *task)
 {
 	perf_event_task(task, NULL, 1);
 	perf_event_namespaces(task);
-	perf_event_alloc_task_data(task, current);
+	safec_perf_event_alloc_curr_task_data(task);
 }
 
 /*
@@ -10236,7 +12791,7 @@ void perf_event_fork(struct task_struct *task)
  */
 
 struct perf_comm_event {
-	struct task_struct	*task;
+	struct task_struct	*_Unchecked task;
 	char			comm_buf[TASK_COMM_LEN];
 	int			comm_size;
 
@@ -10254,31 +12809,27 @@ static int perf_event_comm_match(struct perf_event *event)
 	return event->attr.comm;
 }
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_comm, struct perf_comm_event)
+
+static __always_inline void
+safec_comm_event_fill_ids(struct perf_event *event,
+			  struct perf_comm_event *comm_event)
+{
+	__unsafe {
+		comm_event->event_id.pid = perf_event_pid(event, comm_event->task);
+		comm_event->event_id.tid = perf_event_tid(event, comm_event->task);
+	}
+}
+
 static void perf_event_comm_output(struct perf_event *event,
 				   void *__safec_nullable data)
 {
-	struct perf_comm_event *__single __safec_nullable comm_event;
+	struct perf_comm_event *comm_event = safec_sb_comm_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	int ret;
 
-	__unsafe {
-		comm_event = __unsafe_forge_single(struct perf_comm_event *, data);
-	}
-	if (!comm_event)
-		return;
-#else
-static void perf_event_comm_output(struct perf_event *event,
-				   void *data)
-{
-	struct perf_comm_event *comm_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	int ret;
-#endif
-
-	if (!perf_event_comm_match(event))
+	if (!comm_event || !perf_event_comm_match(event))
 		return;
 
 	perf_event_header__init(&comm_event->event_id.header, &sample,
@@ -10292,8 +12843,7 @@ static void perf_event_comm_output(struct perf_event *event,
 	if (ret)
 		return;
 
-	comm_event->event_id.pid = perf_event_pid(event, comm_event->task);
-	comm_event->event_id.tid = perf_event_tid(event, comm_event->task);
+	safec_comm_event_fill_ids(event, comm_event);
 
 	perf_output_put(&handle, comm_event->event_id);
 	__output_copy(&handle, comm_event->comm_buf,
@@ -10304,21 +12854,19 @@ static void perf_event_comm_output(struct perf_event *event,
 	perf_output_end(&handle);
 }
 
-static void perf_event_comm_event(struct perf_comm_event *comm_event)
+__unsafe static void perf_event_comm_event(struct perf_comm_event *comm_event)
 {
 	unsigned int size;
 
 	memset(comm_event->comm_buf, 0, sizeof(comm_event->comm_buf));
 #ifdef __SAFE_C__
-	__unsafe {
-		strscpy(comm_event->comm_buf,
-			__unsafe_forge_null_terminated(const char *,
-						       comm_event->task->comm),
-			sizeof(comm_event->comm_buf));
-		size = ALIGN(strlen(__unsafe_forge_null_terminated(const char *,
-								   comm_event->comm_buf)) + 1,
-			     sizeof(u64));
-	}
+	strscpy(comm_event->comm_buf,
+		__unsafe_forge_null_terminated(const char *,
+					       comm_event->task->comm),
+		sizeof(comm_event->comm_buf));
+	size = ALIGN(strlen(__unsafe_forge_null_terminated(const char *,
+							   comm_event->comm_buf)) + 1,
+		     sizeof(u64));
 #else
 	strscpy(comm_event->comm_buf, comm_event->task->comm);
 	size = ALIGN(strlen(comm_event->comm_buf) + 1, sizeof(u64));
@@ -10326,31 +12874,21 @@ static void perf_event_comm_event(struct perf_comm_event *comm_event)
 
 	comm_event->comm_size = size;
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_comm_output,
-		       __safec_perf_forge_ptr(comm_event),
-		       NULL);
-#else
-	perf_iterate_sb(perf_event_comm_output,
-		       comm_event,
-		       NULL);
-#endif
+	safec_sb_comm(perf_event_comm_output, comm_event, NULL);
 }
 
 void perf_event_comm(struct task_struct *task, bool exec)
 {
-	struct perf_comm_event comm_event;
+	struct perf_comm_event comm_event = {};
 
-	if (!atomic_read(&nr_comm_events))
+	if (!safec_atomic_read(&nr_comm_events))
 		return;
 
-	comm_event = (struct perf_comm_event){
-		.task	= task,
-		/* .comm      */
-		/* .comm_size */
-		/* .event_id */
-		.exec	= exec,
-	};
+	comm_event.task = task;
+	/* .comm      */
+	/* .comm_size */
+	/* .event_id */
+	comm_event.exec = exec;
 
 	perf_event_comm_event(&comm_event);
 }
@@ -10360,7 +12898,7 @@ void perf_event_comm(struct task_struct *task, bool exec)
  */
 
 struct perf_namespaces_event {
-	struct task_struct		*task;
+	struct task_struct		*_Unchecked task;
 
 	struct {
 		struct perf_event_header	header;
@@ -10377,31 +12915,29 @@ static int perf_event_namespaces_match(struct perf_event *event)
 	return event->attr.namespaces;
 }
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_ns, struct perf_namespaces_event)
+
+static __always_inline void
+safec_ns_event_fill_ids(struct perf_event *event,
+			struct perf_namespaces_event *namespaces_event)
+{
+	__unsafe {
+		namespaces_event->event_id.pid = perf_event_pid(event,
+								namespaces_event->task);
+		namespaces_event->event_id.tid = perf_event_tid(event,
+								namespaces_event->task);
+	}
+}
+
 static void perf_event_namespaces_output(struct perf_event *event,
 					 void *__safec_nullable data)
 {
-	struct perf_namespaces_event *__single __safec_nullable namespaces_event;
+	struct perf_namespaces_event *namespaces_event = safec_sb_ns_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	int ret;
 
-	__unsafe {
-		namespaces_event = __unsafe_forge_single(struct perf_namespaces_event *, data);
-	}
-	if (!namespaces_event)
-		return;
-#else
-static void perf_event_namespaces_output(struct perf_event *event,
-					 void *data)
-{
-	struct perf_namespaces_event *namespaces_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	int ret;
-#endif
-
-	if (!perf_event_namespaces_match(event))
+	if (!namespaces_event || !perf_event_namespaces_match(event))
 		return;
 
 	perf_event_header__init(&namespaces_event->event_id.header, &sample,
@@ -10414,10 +12950,7 @@ static void perf_event_namespaces_output(struct perf_event *event,
 	if (ret)
 		return;
 
-	namespaces_event->event_id.pid = perf_event_pid(event,
-							namespaces_event->task);
-	namespaces_event->event_id.tid = perf_event_tid(event,
-							namespaces_event->task);
+	safec_ns_event_fill_ids(event, namespaces_event);
 
 	perf_output_put(&handle, namespaces_event->event_id);
 
@@ -10426,9 +12959,9 @@ static void perf_event_namespaces_output(struct perf_event *event,
 	perf_output_end(&handle);
 }
 
-static void perf_fill_ns_link_info(struct perf_ns_link_info *ns_link_info,
-				   struct task_struct *task,
-				   const struct proc_ns_operations *ns_ops)
+__unsafe static void perf_fill_ns_link_info(struct perf_ns_link_info *ns_link_info,
+					    struct task_struct *task,
+					    const struct proc_ns_operations *ns_ops)
 {
 	struct path ns_path;
 	struct inode *ns_inode;
@@ -10449,22 +12982,14 @@ static void perf_fill_ns_link_info(struct perf_ns_link_info *ns_link_info,
 
 void perf_event_namespaces(struct task_struct *task)
 {
-	struct perf_namespaces_event namespaces_event;
+	struct perf_namespaces_event namespaces_event = {};
 	struct perf_ns_link_info *ns_link_info;
 
-	if (!atomic_read(&nr_namespaces_events))
+	if (!safec_atomic_read(&nr_namespaces_events))
 		return;
 
-	namespaces_event = (struct perf_namespaces_event){
-		.task	= task,
-		.event_id  = {
-			/* .header */
-			/* .pid */
-			/* .tid */
-			.nr_namespaces = NR_NAMESPACES,
-			/* .link_info[NR_NAMESPACES] */
-		},
-	};
+	namespaces_event.task = task;
+	namespaces_event.event_id.nr_namespaces = NR_NAMESPACES;
 
 	ns_link_info = namespaces_event.event_id.link_info;
 
@@ -10496,15 +13021,7 @@ void perf_event_namespaces(struct task_struct *task)
 			       task, &cgroupns_operations);
 #endif
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_namespaces_output,
-			__safec_perf_forge_ptr(&namespaces_event),
-			NULL);
-#else
-	perf_iterate_sb(perf_event_namespaces_output,
-			&namespaces_event,
-			NULL);
-#endif
+	safec_sb_ns(perf_event_namespaces_output, &namespaces_event, NULL);
 }
 
 /*
@@ -10561,7 +13078,7 @@ static void perf_event_cgroup(struct cgroup *cgrp)
 	char *pathname;
 	size_t size;
 
-	if (!atomic_read(&nr_cgroup_events))
+	if (!safec_atomic_read(&nr_cgroup_events))
 		return;
 
 	cgroup_event = (struct perf_cgroup_event){
@@ -10604,9 +13121,9 @@ static void perf_event_cgroup(struct cgroup *cgrp)
  */
 
 struct perf_mmap_event {
-	struct vm_area_struct	*vma;
+	struct vm_area_struct	*_Unchecked vma;
 
-	const char		*file_name;
+	const char		*_Unchecked file_name;
 	int			file_size;
 	int			maj, min;
 	u64			ino;
@@ -10626,39 +13143,30 @@ struct perf_mmap_event {
 	} event_id;
 };
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_mmap, struct perf_mmap_event)
+
 static int perf_event_mmap_match(struct perf_event *event,
 				 void *__safec_nullable data)
 {
-	struct perf_mmap_event *__single __safec_nullable mmap_event;
+	struct perf_mmap_event *__safec_nullable mmap_event = safec_sb_mmap_arg(data);
 	struct vm_area_struct *vma;
 	int executable;
 
-	__unsafe {
-		mmap_event = __unsafe_forge_single(struct perf_mmap_event *, data);
-	}
 	if (!mmap_event)
 		return 0;
-	vma = mmap_event->vma;
+	__unsafe {
+		vma = mmap_event->vma;
+	}
 	executable = vma->vm_flags & VM_EXEC;
-#else
-static int perf_event_mmap_match(struct perf_event *event,
-				 void *data)
-{
-	struct perf_mmap_event *mmap_event = data;
-	struct vm_area_struct *vma = mmap_event->vma;
-	int executable = vma->vm_flags & VM_EXEC;
-#endif
 
 	return (!executable && event->attr.mmap_data) ||
 	       (executable && (event->attr.mmap || event->attr.mmap2));
 }
 
-#ifdef __SAFE_C__
-static void perf_event_mmap_output(struct perf_event *event,
-				   void *__safec_nullable data)
+__unsafe static void perf_event_mmap_output(struct perf_event *event,
+					    void *__safec_nullable data)
 {
-	struct perf_mmap_event *__single __safec_nullable mmap_event;
+	struct perf_mmap_event *__safec_nullable mmap_event = safec_sb_mmap_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	int size;
@@ -10667,25 +13175,9 @@ static void perf_event_mmap_output(struct perf_event *event,
 	bool use_build_id = false;
 	int ret;
 
-	__unsafe {
-		mmap_event = __unsafe_forge_single(struct perf_mmap_event *, data);
-	}
 	if (!mmap_event)
 		return;
 	size = sizeof(mmap_event->event_id) + mmap_event->file_size;
-#else
-static void perf_event_mmap_output(struct perf_event *event,
-				   void *data)
-{
-	struct perf_mmap_event *mmap_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	int size = sizeof(mmap_event->event_id) + mmap_event->file_size;
-	u32 type = PERF_RECORD_MMAP;
-	u16 misc = PERF_RECORD_MISC_USER;
-	bool use_build_id = false;
-	int ret;
-#endif
 
 	if (!perf_event_mmap_match(event, data))
 		return;
@@ -10733,22 +13225,24 @@ static void perf_event_mmap_output(struct perf_event *event,
 		perf_output_put(&handle, mmap_event->flags);
 	}
 
-	__unsafe {
-		__output_copy(&handle,
-			      __unsafe_forge_bidi_indexable(const void *,
-				mmap_event->file_name, mmap_event->file_size),
-			      mmap_event->file_size);
-	}
+#ifdef __SAFE_C__
+	__output_copy(&handle,
+		      __unsafe_forge_bidi_indexable(const void *,
+			mmap_event->file_name, mmap_event->file_size),
+		      mmap_event->file_size);
+#else
+	__output_copy(&handle, mmap_event->file_name, mmap_event->file_size);
+#endif
 
 	perf_event__output_id_sample(event, &handle, &sample);
 
 	perf_output_end(&handle);
 }
 
-static void perf_event_mmap_event(struct perf_mmap_event *mmap_event)
+__unsafe static void perf_event_mmap_event(struct perf_mmap_event *mmap_event)
 {
 	struct vm_area_struct *vma = mmap_event->vma;
-	struct file *file = vma->vm_file;
+	struct file *__safec_nullable file = safec_vma_file(vma);
 	int maj = 0, min = 0;
 	u64 ino = 0, gen = 0;
 	u32 prot = 0, flags = 0;
@@ -10834,9 +13328,11 @@ static void perf_event_mmap_event(struct perf_mmap_event *mmap_event)
 	}
 
 cpy_name:
-	__unsafe {
-		strscpy(tmp, __unsafe_forge_null_terminated(const char *, cname));
-	}
+#ifdef __SAFE_C__
+	strscpy(tmp, __unsafe_forge_null_terminated(const char *, cname));
+#else
+	strscpy(tmp, cname);
+#endif
 	name = tmp;
 got_name:
 	/*
@@ -10844,13 +13340,19 @@ got_name:
 	 * size to a multiple of 8. However, we must guarantee the tail end is
 	 * zero'd out to avoid leaking random bits to userspace.
 	 */
-	__unsafe {
-		size = strlen(__unsafe_forge_null_terminated(const char *, name)) + 1;
-		while (!IS_ALIGNED(size, sizeof(u64)))
-			name[size++] = '\0';
+#ifdef __SAFE_C__
+	size = strlen(__unsafe_forge_null_terminated(const char *, name)) + 1;
+#else
+	size = strlen(name) + 1;
+#endif
+	while (!IS_ALIGNED(size, sizeof(u64)))
+		name[size++] = '\0';
 
-		mmap_event->file_name = __unsafe_forge_null_terminated(const char *, name);
-	}
+#ifdef __SAFE_C__
+	mmap_event->file_name = __unsafe_forge_null_terminated(const char *, name);
+#else
+	mmap_event->file_name = name;
+#endif
 	mmap_event->file_size = size;
 	mmap_event->maj = maj;
 	mmap_event->min = min;
@@ -10859,18 +13361,10 @@ got_name:
 	mmap_event->prot = prot;
 	mmap_event->flags = flags;
 
-	if (atomic_read(&nr_build_id_events))
+	if (safec_atomic_read(&nr_build_id_events))
 		build_id_parse_nofault(vma, mmap_event->build_id, &mmap_event->build_id_size);
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_mmap_output,
-		       __safec_perf_forge_ptr(mmap_event),
-		       NULL);
-#else
-	perf_iterate_sb(perf_event_mmap_output,
-		       mmap_event,
-		       NULL);
-#endif
+	safec_sb_mmap(perf_event_mmap_output, mmap_event, NULL);
 
 	kfree(buf);
 }
@@ -10883,10 +13377,10 @@ static bool perf_addr_filter_match(struct perf_addr_filter *filter,
 				     unsigned long size)
 {
 	/* d_inode(NULL) won't be equal to any mapped user-space file */
-	if (!filter->path.dentry)
+	if (!safec_filter_has_dentry(filter))
 		return false;
 
-	if (d_inode(filter->path.dentry) != file_user_inode(file))
+	if (!safec_filter_dentry_inode_eq(filter, file))
 		return false;
 
 	if (filter->offset > offset + size)
@@ -10904,7 +13398,7 @@ static bool perf_addr_filter_vma_adjust(struct perf_addr_filter *filter,
 {
 	unsigned long vma_size = vma->vm_end - vma->vm_start;
 	unsigned long off = vma_start_pgoff(vma) << PAGE_SHIFT;
-	struct file *__safec_nullable file = vma->vm_file;
+	struct file *__safec_nullable file = safec_vma_file(vma);
 
 	if (!file || !perf_addr_filter_match(filter, file, off, vma_size))
 		return false;
@@ -10921,41 +13415,56 @@ static bool perf_addr_filter_vma_adjust(struct perf_addr_filter *filter,
 }
 
 #ifdef __SAFE_C__
+__unsafe static __always_inline struct vm_area_struct *__safec_nullable
+safec_perf_forge_vma(void *__safec_nullable data)
+{
+	return __unsafe_forge_single(struct vm_area_struct *, data);
+}
+
+__unsafe static __always_inline void
+safec_perf_iterate_vma_adjust(struct perf_event_context *ctx,
+			      struct vm_area_struct *vma,
+			      perf_iterate_f fn)
+{
+	perf_iterate_ctx(ctx, fn, vma, true);
+}
+
 static void __perf_addr_filters_adjust(struct perf_event *event,
 				       void *__safec_nullable data)
 {
-	struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
-	struct vm_area_struct *__single __safec_nullable vma;
+	struct perf_addr_filters_head *ifh = safec_event_filters(event);
+	struct vm_area_struct *__safec_nullable vma = safec_perf_forge_vma(data);
 	struct perf_addr_filter *filter;
 	unsigned int restart = 0, count = 0;
 	unsigned long flags;
 
-	__unsafe {
-		vma = __unsafe_forge_single(struct vm_area_struct *, data);
-	}
-	if (!vma || !has_addr_filter(event))
+	if (!vma || !safec_has_addr_filter(event))
 		return;
 #else
+#define safec_perf_iterate_vma_adjust(ctx, vma, fn) perf_iterate_ctx(ctx, fn, vma, true)
 static void __perf_addr_filters_adjust(struct perf_event *event, void *data)
 {
-	struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
+	struct perf_addr_filters_head *ifh = safec_event_filters(event);
 	struct vm_area_struct *vma = data;
 	struct perf_addr_filter *filter;
 	unsigned int restart = 0, count = 0;
 	unsigned long flags;
 
-	if (!has_addr_filter(event))
+	if (!safec_has_addr_filter(event))
 		return;
 #endif
 
-	if (!vma->vm_file)
+	if (!safec_vma_file(vma))
 		return;
 
 	raw_spin_lock_irqsave(&ifh->lock, flags);
-	list_for_each_entry(filter, &ifh->list, entry) {
-		if (perf_addr_filter_vma_adjust(filter, vma,
-						__safec_perf_addr_filter_range(event, count)))
+	safec_for_each_entry(safec_filter_list, filter, &ifh->list) {
+		struct perf_addr_filter_range tmp = {};
+
+		if (perf_addr_filter_vma_adjust(filter, vma, &tmp)) {
+			*__safec_perf_addr_filter_range(event, count) = tmp;
 			restart++;
+		}
 
 		count++;
 	}
@@ -10973,7 +13482,7 @@ static void __perf_addr_filters_adjust(struct perf_event *event, void *data)
  */
 static void perf_addr_filters_adjust(struct vm_area_struct *vma)
 {
-	struct perf_event_context *ctx;
+	struct perf_event_context *__safec_nullable ctx;
 
 	/*
 	 * Data tracing isn't supported yet and as such there is no need
@@ -10983,43 +13492,23 @@ static void perf_addr_filters_adjust(struct vm_area_struct *vma)
 		return;
 
 	rcu_read_lock();
-	ctx = rcu_dereference(current->perf_event_ctxp);
+	ctx = safec_curr_task_ctx();
 	if (ctx)
-#ifdef __SAFE_C__
-		perf_iterate_ctx(ctx, __perf_addr_filters_adjust,
-				 __safec_perf_forge_ptr(vma), true);
-#else
-		perf_iterate_ctx(ctx, __perf_addr_filters_adjust, vma, true);
-#endif
+		safec_perf_iterate_vma_adjust(ctx, vma, __perf_addr_filters_adjust);
 	rcu_read_unlock();
 }
 
 void perf_event_mmap(struct vm_area_struct *vma)
 {
-	struct perf_mmap_event mmap_event;
+	struct perf_mmap_event mmap_event = {};
 
-	if (!atomic_read(&nr_mmap_events))
+	if (!safec_atomic_read(&nr_mmap_events))
 		return;
 
-	mmap_event = (struct perf_mmap_event){
-		.vma	= vma,
-		/* .file_name */
-		/* .file_size */
-		.event_id  = {
-			/* .header */
-			/* .pid */
-			/* .tid */
-			.start  = vma->vm_start,
-			.len    = vma->vm_end - vma->vm_start,
-			.pgoff  = (u64)vma_start_pgoff(vma) << PAGE_SHIFT,
-		},
-		/* .maj (attr_mmap2 only) */
-		/* .min (attr_mmap2 only) */
-		/* .ino (attr_mmap2 only) */
-		/* .ino_generation (attr_mmap2 only) */
-		/* .prot (attr_mmap2 only) */
-		/* .flags (attr_mmap2 only) */
-	};
+	mmap_event.vma = vma;
+	mmap_event.event_id.start = vma->vm_start;
+	mmap_event.event_id.len = vma->vm_end - vma->vm_start;
+	mmap_event.event_id.pgoff = (u64)vma_start_pgoff(vma) << PAGE_SHIFT;
 
 	perf_addr_filters_adjust(vma);
 	perf_event_mmap_event(&mmap_event);
@@ -11093,8 +13582,8 @@ void perf_log_lost_samples(struct perf_event *event, u64 lost)
  */
 
 struct perf_switch_event {
-	struct task_struct	*task;
-	struct task_struct	*next_prev;
+	struct task_struct	*_Unchecked task;
+	struct task_struct	*_Unchecked next_prev;
 
 	struct {
 		struct perf_event_header	header;
@@ -11110,11 +13599,22 @@ static int perf_event_switch_match(struct perf_event *event)
 	return event->attr.context_switch;
 }
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_switch, struct perf_switch_event)
+
+static __always_inline void
+safec_switch_event_fill_ids(struct perf_event *event,
+			    struct perf_switch_event *se)
+{
+	__unsafe {
+		se->event_id.next_prev_pid = perf_event_pid(event, se->next_prev);
+		se->event_id.next_prev_tid = perf_event_tid(event, se->next_prev);
+	}
+}
+
 static void perf_event_switch_output(struct perf_event *event,
 				     void *__safec_nullable data)
 {
-	struct perf_switch_event *__single __safec_nullable se;
+	struct perf_switch_event *se = safec_sb_switch_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	u32 type;
@@ -11122,37 +13622,17 @@ static void perf_event_switch_output(struct perf_event *event,
 	u16 size;
 	int ret;
 
-	__unsafe {
-		se = __unsafe_forge_single(struct perf_switch_event *, data);
-	}
-	if (!se)
-		return;
-#else
-static void perf_event_switch_output(struct perf_event *event, void *data)
-{
-	struct perf_switch_event *se = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	u32 type;
-	u16 misc;
-	u16 size;
-	int ret;
-#endif
-
-	if (!perf_event_switch_match(event))
+	if (!se || !perf_event_switch_match(event))
 		return;
 
 	/* Only CPU-wide events are allowed to see next/prev pid/tid */
-	if (event->ctx->task) {
+	if (safec_ctx_task(safec_event_ctx(event))) {
 		type = PERF_RECORD_SWITCH;
 		size = sizeof(se->event_id.header);
 	} else {
 		type = PERF_RECORD_SWITCH_CPU_WIDE;
 		size = sizeof(se->event_id);
-		se->event_id.next_prev_pid =
-					perf_event_pid(event, se->next_prev);
-		se->event_id.next_prev_tid =
-					perf_event_tid(event, se->next_prev);
+		safec_switch_event_fill_ids(event, se);
 	}
 	misc = se->sched_in ? 0 : PERF_RECORD_MISC_SWITCH_OUT;
 	if (se->preempt)
@@ -11165,7 +13645,7 @@ static void perf_event_switch_output(struct perf_event *event, void *data)
 	if (ret)
 		return;
 
-	if (event->ctx->task)
+	if (safec_ctx_task(safec_event_ctx(event)))
 		perf_output_put(&handle, se->event_id.header);
 	else
 		perf_output_put(&handle, se->event_id);
@@ -11178,24 +13658,16 @@ static void perf_event_switch_output(struct perf_event *event, void *data)
 static void perf_event_switch(struct task_struct *task,
 			      struct task_struct *next_prev, bool sched_in)
 {
-	struct perf_switch_event switch_event;
+	struct perf_switch_event switch_event = {};
 
 	/* N.B. caller checks nr_switch_events != 0 */
 
-	switch_event = (struct perf_switch_event){
-		.task		= task,
-		.next_prev	= next_prev,
-		/* .event_id */
-		.sched_in	= sched_in,
-		.preempt	= !sched_in && task_is_runnable(task),
-	};
+	switch_event.task      = task;
+	switch_event.next_prev = next_prev;
+	switch_event.sched_in  = sched_in;
+	switch_event.preempt   = !sched_in && task_is_runnable(task);
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_switch_output,
-			__safec_perf_forge_ptr(&switch_event), NULL);
-#else
-	perf_iterate_sb(perf_event_switch_output, &switch_event, NULL);
-#endif
+	safec_sb_switch(perf_event_switch_output, &switch_event, NULL);
 }
 
 /*
@@ -11241,7 +13713,7 @@ static void perf_log_throttle(struct perf_event *event, int enable)
  */
 
 struct perf_ksymbol_event {
-	const char	*name;
+	const char	*_Unchecked name;
 	int		name_len;
 	struct {
 		struct perf_event_header        header;
@@ -11257,34 +13729,44 @@ static int perf_event_ksymbol_match(struct perf_event *event)
 	return event->attr.ksymbol;
 }
 
+DEFINE_SAFEC_SB_CALL(safec_sb_ksymbol, struct perf_ksymbol_event)
+
+__unsafe static __always_inline void
+safec_output_copy_ksymbol_name(struct perf_output_handle *handle,
+			       struct perf_ksymbol_event *ksymbol_event)
+{
 #ifdef __SAFE_C__
+	__output_copy(handle,
+		      __unsafe_forge_bidi_indexable(const void *,
+			ksymbol_event->name, ksymbol_event->name_len),
+		      ksymbol_event->name_len);
+#else
+	__output_copy(handle, ksymbol_event->name, ksymbol_event->name_len);
+#endif
+}
+
+__unsafe static __always_inline void
+safec_ksymbol_set_name(struct perf_ksymbol_event *ksymbol_event, char *name)
+{
+#ifdef __SAFE_C__
+	ksymbol_event->name = __unsafe_forge_null_terminated(const char *, name);
+#else
+	ksymbol_event->name = name;
+#endif
+}
+
 static void perf_event_ksymbol_output(struct perf_event *event,
 				      void *__safec_nullable data)
 {
-	struct perf_ksymbol_event *__single __safec_nullable ksymbol_event;
+	struct perf_ksymbol_event *ksymbol_event = safec_sb_ksymbol_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	int ret;
 	u16 size;
 
-	__unsafe {
-		ksymbol_event = __unsafe_forge_single(struct perf_ksymbol_event *, data);
-	}
-	if (!ksymbol_event)
+	if (!ksymbol_event || !perf_event_ksymbol_match(event))
 		return;
 	size = sizeof(ksymbol_event->event_id) + ksymbol_event->name_len;
-#else
-static void perf_event_ksymbol_output(struct perf_event *event, void *data)
-{
-	struct perf_ksymbol_event *ksymbol_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	int ret;
-	u16 size = sizeof(ksymbol_event->event_id) + ksymbol_event->name_len;
-#endif
-
-	if (!perf_event_ksymbol_match(event))
-		return;
 
 	perf_event_header__init(&ksymbol_event->event_id.header, &sample,
 				PERF_RECORD_KSYMBOL, /* misc= */ 0, size,
@@ -11295,12 +13777,7 @@ static void perf_event_ksymbol_output(struct perf_event *event, void *data)
 		return;
 
 	perf_output_put(&handle, ksymbol_event->event_id);
-	__unsafe {
-		__output_copy(&handle,
-			      __unsafe_forge_bidi_indexable(const void *,
-				ksymbol_event->name, ksymbol_event->name_len),
-			      ksymbol_event->name_len);
-	}
+	safec_output_copy_ksymbol_name(&handle, ksymbol_event);
 	perf_event__output_id_sample(event, &handle, &sample);
 
 	perf_output_end(&handle);
@@ -11314,7 +13791,7 @@ void perf_event_ksymbol(u16 ksym_type, u64 addr, u32 len, bool unregister,
 	u16 flags = 0;
 	int name_len;
 
-	if (!atomic_read(&nr_ksymbol_events))
+	if (!safec_atomic_read(&nr_ksymbol_events))
 		return;
 
 	if (ksym_type >= PERF_RECORD_KSYMBOL_TYPE_MAX ||
@@ -11330,35 +13807,14 @@ void perf_event_ksymbol(u16 ksym_type, u64 addr, u32 len, bool unregister,
 	if (unregister)
 		flags |= PERF_RECORD_KSYMBOL_FLAGS_UNREGISTER;
 
-	ksymbol_event = (struct perf_ksymbol_event){
-#ifdef __SAFE_C__
-		.name = ({
-			const char *__null_terminated __nt;
+	ksymbol_event.name_len = name_len;
+	ksymbol_event.event_id.addr = addr;
+	ksymbol_event.event_id.len = len;
+	ksymbol_event.event_id.ksym_type = ksym_type;
+	ksymbol_event.event_id.flags = flags;
+	safec_ksymbol_set_name(&ksymbol_event, name);
 
-			__unsafe {
-				__nt = __unsafe_forge_null_terminated(
-					const char *, name);
-			}
-			__nt;
-		}),
-#else
-		.name = name,
-#endif
-		.name_len = name_len,
-		.event_id = {
-			.addr = addr,
-			.len = len,
-			.ksym_type = ksym_type,
-			.flags = flags,
-		},
-	};
-
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_ksymbol_output,
-			__safec_perf_forge_ptr(&ksymbol_event), NULL);
-#else
-	perf_iterate_sb(perf_event_ksymbol_output, &ksymbol_event, NULL);
-#endif
+	safec_sb_ksymbol(perf_event_ksymbol_output, &ksymbol_event, NULL);
 	return;
 err:
 	WARN_ONCE(1, "%s: Invalid KSYMBOL type 0x%x\n",
@@ -11370,7 +13826,7 @@ err:
  */
 
 struct perf_bpf_event {
-	struct bpf_prog	*prog;
+	struct bpf_prog	*_Unchecked prog;
 	struct {
 		struct perf_event_header        header;
 		u16				type;
@@ -11385,30 +13841,17 @@ static int perf_event_bpf_match(struct perf_event *event)
 	return event->attr.bpf_event;
 }
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_bpf, struct perf_bpf_event)
+
 static void perf_event_bpf_output(struct perf_event *event,
 				  void *__safec_nullable data)
 {
-	struct perf_bpf_event *__single __safec_nullable bpf_event;
+	struct perf_bpf_event *bpf_event = safec_sb_bpf_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	int ret;
 
-	__unsafe {
-		bpf_event = __unsafe_forge_single(struct perf_bpf_event *, data);
-	}
-	if (!bpf_event)
-		return;
-#else
-static void perf_event_bpf_output(struct perf_event *event, void *data)
-{
-	struct perf_bpf_event *bpf_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	int ret;
-#endif
-
-	if (!perf_event_bpf_match(event))
+	if (!bpf_event || !perf_event_bpf_match(event))
 		return;
 
 	perf_event_header__init(&bpf_event->event_id.header, &sample,
@@ -11427,35 +13870,38 @@ static void perf_event_bpf_output(struct perf_event *event, void *data)
 	perf_output_end(&handle);
 }
 
-static void perf_event_bpf_emit_ksymbols(struct bpf_prog *prog,
-					 enum perf_bpf_event_type type)
+__unsafe static __always_inline u32 safec_bpf_prog_id(const struct bpf_prog *prog)
+{
+	return prog->aux->id;
+}
+
+__unsafe static void perf_event_bpf_emit_ksymbols(struct bpf_prog *prog,
+						 enum perf_bpf_event_type type)
 {
 	bool unregister = type == PERF_BPF_EVENT_PROG_UNLOAD;
 	int i;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		struct bpf_prog *__single *__bidi_indexable funcs;
+	struct bpf_prog *__single *__bidi_indexable funcs;
 
-		perf_event_ksymbol(PERF_RECORD_KSYMBOL_TYPE_BPF,
-				   (u64)(unsigned long)prog->bpf_func,
-				   prog->jited_len, unregister,
-				   __unsafe_forge_null_terminated(const char *,
-								  prog->aux->ksym.name));
+	perf_event_ksymbol(PERF_RECORD_KSYMBOL_TYPE_BPF,
+			   (u64)(unsigned long)prog->bpf_func,
+			   prog->jited_len, unregister,
+			   __unsafe_forge_null_terminated(const char *,
+							  prog->aux->ksym.name));
 
-		funcs = __unsafe_forge_bidi_indexable(
-			struct bpf_prog *__single *, prog->aux->func,
-			(size_t)prog->aux->func_cnt * sizeof(*funcs));
-		for (i = 1; i < prog->aux->func_cnt; i++) {
-			struct bpf_prog *subprog = funcs[i];
+	funcs = __unsafe_forge_bidi_indexable(
+		struct bpf_prog *__single *, prog->aux->func,
+		(size_t)prog->aux->func_cnt * sizeof(*funcs));
+	for (i = 1; i < prog->aux->func_cnt; i++) {
+		struct bpf_prog *subprog = funcs[i];
 
-			perf_event_ksymbol(
-				PERF_RECORD_KSYMBOL_TYPE_BPF,
-				(u64)(unsigned long)subprog->bpf_func,
-				subprog->jited_len, unregister,
-				__unsafe_forge_null_terminated(const char *,
-							       subprog->aux->ksym.name));
-		}
+		perf_event_ksymbol(
+			PERF_RECORD_KSYMBOL_TYPE_BPF,
+			(u64)(unsigned long)subprog->bpf_func,
+			subprog->jited_len, unregister,
+			__unsafe_forge_null_terminated(const char *,
+						       subprog->aux->ksym.name));
 	}
 #else
 	perf_event_ksymbol(PERF_RECORD_KSYMBOL_TYPE_BPF,
@@ -11479,81 +13925,85 @@ void perf_event_bpf_event(struct bpf_prog *prog,
 			  enum perf_bpf_event_type type,
 			  u16 flags)
 {
-	struct perf_bpf_event bpf_event;
+	struct perf_bpf_event bpf_event = {};
 
 	switch (type) {
 	case PERF_BPF_EVENT_PROG_LOAD:
 	case PERF_BPF_EVENT_PROG_UNLOAD:
-		if (atomic_read(&nr_ksymbol_events))
+		if (safec_atomic_read(&nr_ksymbol_events))
 			perf_event_bpf_emit_ksymbols(prog, type);
 		break;
 	default:
 		return;
 	}
 
-	if (!atomic_read(&nr_bpf_events))
+	if (!safec_atomic_read(&nr_bpf_events))
 		return;
 
-	bpf_event = (struct perf_bpf_event){
-		.prog = prog,
-		.event_id = {
-			.type = type,
-			.flags = flags,
-			.id = prog->aux->id,
-		},
-	};
+	bpf_event.prog = prog;
+	bpf_event.event_id.type = type;
+	bpf_event.event_id.flags = flags;
+	bpf_event.event_id.id = safec_bpf_prog_id(prog);
 
 	BUILD_BUG_ON(BPF_TAG_SIZE % sizeof(u64));
 
 	memcpy(bpf_event.event_id.tag, prog->tag, BPF_TAG_SIZE);
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_bpf_output,
-			__safec_perf_forge_ptr(&bpf_event), NULL);
-#else
-	perf_iterate_sb(perf_event_bpf_output, &bpf_event, NULL);
-#endif
+	safec_sb_bpf(perf_event_bpf_output, &bpf_event, NULL);
 }
 
 struct perf_callchain_deferred_event {
-	struct unwind_stacktrace *trace;
+	struct unwind_stacktrace *_Unchecked trace;
 	struct {
 		struct perf_event_header	header;
 		u64				cookie;
 	} event;
 };
 
+DEFINE_SAFEC_SB_CALL(safec_sb_deferred, struct perf_callchain_deferred_event)
+
+static __always_inline u64
+safec_deferred_trace_nr(const struct perf_callchain_deferred_event *ev)
+{
+	__unsafe {
+		return ev->trace->nr;
+	}
+}
+
+__unsafe static __always_inline void
+safec_output_deferred_entries(struct perf_output_handle *handle,
+			      struct perf_callchain_deferred_event *ev, u64 nr)
+{
 #ifdef __SAFE_C__
+	unsigned long *__bidi_indexable entries = __unsafe_forge_bidi_indexable(
+		unsigned long *, ev->trace->entries, nr * sizeof(unsigned long));
+
+	for (u64 i = 0; i < nr; i++) {
+		u64 entry = entries[i];
+
+		perf_output_put(handle, entry);
+	}
+#else
+	for (u64 i = 0; i < nr; i++) {
+		u64 entry = ev->trace->entries[i];
+
+		perf_output_put(handle, entry);
+	}
+#endif
+}
+
 static void perf_callchain_deferred_output(struct perf_event *event,
 					   void *__safec_nullable data)
 {
-	struct perf_callchain_deferred_event *__single __safec_nullable deferred_event;
+	struct perf_callchain_deferred_event *deferred_event = safec_sb_deferred_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	u64 nr;
 	u16 size, id_size, max_payload;
-	unsigned long *__bidi_indexable entries;
 	int ret;
 
-	__unsafe {
-		deferred_event = __unsafe_forge_single(
-			struct perf_callchain_deferred_event *, data);
-	}
-	if (!deferred_event)
+	if (!deferred_event || !event->attr.defer_output)
 		return;
-	nr = deferred_event->trace->nr;
-#else
-static void perf_callchain_deferred_output(struct perf_event *event, void *data)
-{
-	struct perf_callchain_deferred_event *deferred_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	u64 nr = deferred_event->trace->nr;
-	u16 size, id_size, max_payload;
-	int ret;
-#endif
-
-	if (!event->attr.defer_output)
-		return;
+	nr = safec_deferred_trace_nr(deferred_event);
 
 	id_size = event->attr.sample_id_all ? event->id_header_size : 0;
 	max_payload = round_down(U16_MAX - sizeof(deferred_event->event) -
@@ -11575,24 +14025,7 @@ static void perf_callchain_deferred_output(struct perf_event *event, void *data)
 
 	perf_output_put(&handle, deferred_event->event);
 	perf_output_put(&handle, nr);
-#ifdef __SAFE_C__
-	__unsafe {
-		entries = __unsafe_forge_bidi_indexable(
-			unsigned long *, deferred_event->trace->entries,
-			nr * sizeof(unsigned long));
-	}
-	for (u64 i = 0; i < nr; i++) {
-		u64 entry = entries[i];
-
-		perf_output_put(&handle, entry);
-	}
-#else
-	for (u64 i = 0; i < nr; i++) {
-		u64 entry = deferred_event->trace->entries[i];
-
-		perf_output_put(&handle, entry);
-	}
-#endif
+	safec_output_deferred_entries(&handle, deferred_event, nr);
 	perf_event__output_id_sample(event, &handle, &sample);
 
 	perf_output_end(&handle);
@@ -11608,17 +14041,12 @@ static void perf_unwind_deferred_callback(struct unwind_work *work,
 		},
 	};
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_callchain_deferred_output,
-			__safec_perf_forge_ptr(&deferred_event), NULL);
-#else
-	perf_iterate_sb(perf_callchain_deferred_output, &deferred_event, NULL);
-#endif
+	safec_sb_deferred(perf_callchain_deferred_output, &deferred_event, NULL);
 }
 
 struct perf_text_poke_event {
-	const void		*old_bytes;
-	const void		*new_bytes;
+	const void		*_Unchecked old_bytes;
+	const void		*_Unchecked new_bytes;
 	u16			tot;
 	u16			pad;
 	u16			old_len;
@@ -11636,37 +14064,21 @@ static int perf_event_text_poke_match(struct perf_event *event)
 	return event->attr.text_poke;
 }
 
-#ifdef __SAFE_C__
+DEFINE_SAFEC_SB_CALL(safec_sb_text_poke, struct perf_text_poke_event)
+
 static void perf_event_text_poke_output(struct perf_event *event,
 					void *__safec_nullable data)
 {
-	struct perf_text_poke_event *__single __safec_nullable text_poke_event;
+	struct perf_text_poke_event *text_poke_event = safec_sb_text_poke_arg(data);
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	u16 size;
 	u64 padding = 0;
 	int ret;
 
-	__unsafe {
-		text_poke_event = __unsafe_forge_single(
-			struct perf_text_poke_event *, data);
-	}
-	if (!text_poke_event)
+	if (!text_poke_event || !perf_event_text_poke_match(event))
 		return;
 	size = sizeof(text_poke_event->event_id) + text_poke_event->tot + text_poke_event->pad;
-#else
-static void perf_event_text_poke_output(struct perf_event *event, void *data)
-{
-	struct perf_text_poke_event *text_poke_event = data;
-	struct perf_output_handle handle;
-	struct perf_sample_data sample;
-	u16 size = sizeof(text_poke_event->event_id) + text_poke_event->tot + text_poke_event->pad;
-	u64 padding = 0;
-	int ret;
-#endif
-
-	if (!perf_event_text_poke_match(event))
-		return;
 
 	perf_event_header__init(&text_poke_event->event_id.header, &sample,
 				PERF_RECORD_TEXT_POKE,
@@ -11683,8 +14095,12 @@ static void perf_event_text_poke_output(struct perf_event *event, void *data)
 	perf_output_put(&handle, text_poke_event->old_len);
 	perf_output_put(&handle, text_poke_event->new_len);
 
-	__output_copy(&handle, text_poke_event->old_bytes, text_poke_event->old_len);
-	__output_copy(&handle, text_poke_event->new_bytes, text_poke_event->new_len);
+	__unsafe {
+		__output_copy(&handle, text_poke_event->old_bytes,
+			      text_poke_event->old_len);
+		__output_copy(&handle, text_poke_event->new_bytes,
+			      text_poke_event->new_len);
+	}
 
 	if (text_poke_event->pad)
 		__output_copy(&handle, &padding, text_poke_event->pad);
@@ -11697,34 +14113,25 @@ static void perf_event_text_poke_output(struct perf_event *event, void *data)
 void perf_event_text_poke(const void *addr, const void *old_bytes,
 			  size_t old_len, const void *new_bytes, size_t new_len)
 {
-	struct perf_text_poke_event text_poke_event;
+	struct perf_text_poke_event text_poke_event = {};
 	size_t tot, pad;
 
-	if (!atomic_read(&nr_text_poke_events))
+	if (!safec_atomic_read(&nr_text_poke_events))
 		return;
 
 	tot  = sizeof(text_poke_event.old_len) + old_len;
 	tot += sizeof(text_poke_event.new_len) + new_len;
 	pad  = ALIGN(tot, sizeof(u64)) - tot;
 
-	text_poke_event = (struct perf_text_poke_event){
-		.old_bytes    = old_bytes,
-		.new_bytes    = new_bytes,
-		.tot          = tot,
-		.pad          = pad,
-		.old_len      = old_len,
-		.new_len      = new_len,
-		.event_id  = {
-			.addr = (unsigned long)addr,
-		},
-	};
+	text_poke_event.old_bytes = old_bytes;
+	text_poke_event.new_bytes = new_bytes;
+	text_poke_event.tot = tot;
+	text_poke_event.pad = pad;
+	text_poke_event.old_len = old_len;
+	text_poke_event.new_len = new_len;
+	text_poke_event.event_id.addr = (unsigned long)addr;
 
-#ifdef __SAFE_C__
-	perf_iterate_sb(perf_event_text_poke_output,
-			__safec_perf_forge_ptr(&text_poke_event), NULL);
-#else
-	perf_iterate_sb(perf_event_text_poke_output, &text_poke_event, NULL);
-#endif
+	safec_sb_text_poke(perf_event_text_poke_output, &text_poke_event, NULL);
 }
 
 void perf_event_itrace_started(struct perf_event *event)
@@ -11735,6 +14142,8 @@ EXPORT_SYMBOL_GPL(perf_event_itrace_started);
 
 static void perf_log_itrace_start(struct perf_event *event)
 {
+	struct perf_event *__safec_nullable parent;
+	struct pmu *__safec_nullable pmu;
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	struct perf_aux_event {
@@ -11744,15 +14153,17 @@ static void perf_log_itrace_start(struct perf_event *event)
 	} rec;
 	int ret;
 
-	if (event->parent)
-		event = event->parent;
+	parent = safec_event_parent(event);
+	if (parent)
+		event = parent;
 
-	if (!(event->pmu->capabilities & PERF_PMU_CAP_ITRACE) ||
+	pmu = safec_event_pmu(event);
+	if (!pmu || !(pmu->capabilities & PERF_PMU_CAP_ITRACE) ||
 	    event->attach_state & PERF_ATTACH_ITRACE)
 		return;
 
-	rec.pid	= perf_event_pid(event, current);
-	rec.tid	= perf_event_tid(event, current);
+	rec.pid	= safec_current_event_pid(event);
+	rec.tid	= safec_current_event_tid(event);
 
 	perf_event_header__init(&rec.header, &sample,
 				PERF_RECORD_ITRACE_START, /* misc= */ 0, sizeof(rec),
@@ -11770,6 +14181,7 @@ static void perf_log_itrace_start(struct perf_event *event)
 
 void perf_report_aux_output_id(struct perf_event *event, u64 hw_id)
 {
+	struct perf_event *__safec_nullable parent;
 	struct perf_output_handle handle;
 	struct perf_sample_data sample;
 	struct perf_aux_event {
@@ -11778,8 +14190,9 @@ void perf_report_aux_output_id(struct perf_event *event, u64 hw_id)
 	} rec;
 	int ret;
 
-	if (event->parent)
-		event = event->parent;
+	parent = safec_event_parent(event);
+	if (parent)
+		event = parent;
 
 	rec.hw_id = hw_id;
 	perf_event_header__init(&rec.header, &sample,
@@ -11811,7 +14224,7 @@ __perf_event_account_interrupt(struct perf_event *event, int throttle,
 	int ret = 0;
 	u64 seq;
 
-	seq = __this_cpu_read(perf_throttled_seq);
+	seq = safec_read_throttled_seq();
 	if (seq != hwc->interrupts_seq) {
 		hwc->interrupts_seq = seq;
 		hwc->interrupts = 1;
@@ -11820,7 +14233,7 @@ __perf_event_account_interrupt(struct perf_event *event, int throttle,
 	}
 
 	if (unlikely(throttle && hwc->interrupts >= max_samples_per_tick)) {
-		__this_cpu_inc(perf_throttled_count);
+		safec_inc_throttled_count();
 		tick_dep_set_cpu(smp_processor_id(), TICK_DEP_BIT_PERF_EVENTS);
 		perf_event_throttle_group(event);
 		ret = 1;
@@ -11962,6 +14375,7 @@ static int __perf_event_overflow(struct perf_event *event,
 				 int throttle, struct perf_sample_data *data,
 				 struct pt_regs *regs)
 {
+	struct bpf_prog *__safec_nullable prog;
 	int events = atomic_read(&event->event_limit);
 	int ret = 0;
 
@@ -11969,15 +14383,16 @@ static int __perf_event_overflow(struct perf_event *event,
 	 * Non-sampling counters might still use the PMI to fold short
 	 * hardware counters, ignore those.
 	 */
-	if (unlikely(!is_sampling_event(event)))
+	if (unlikely(!safec_is_sampling_event(event)))
 		return 0;
 
 	ret = __perf_event_account_interrupt(event, throttle, data->period);
 
 	if (event->attr.aux_pause)
-		perf_event_aux_pause(event->aux_event, true);
+		safec_event_aux_pause(event, true);
 
-	if (event->prog && event->prog->type == BPF_PROG_TYPE_PERF_EVENT &&
+	prog = safec_event_prog(event);
+	if (prog && prog->type == BPF_PROG_TYPE_PERF_EVENT &&
 	    !bpf_overflow_handler(event, data, regs))
 		goto out;
 
@@ -11991,7 +14406,7 @@ static int __perf_event_overflow(struct perf_event *event,
 		ret = 1;
 		event->pending_kill = POLL_HUP;
 		perf_event_disable_inatomic(event);
-		event->pmu->stop(event, 0);
+		safec_event_pmu_stop_op(event, 0);
 	}
 
 	if (event->attr.sigtrap) {
@@ -12006,11 +14421,7 @@ static int __perf_event_overflow(struct perf_event *event,
 		enum task_work_notify_mode notify_mode;
 
 		if (regs)
-#ifdef __SAFE_C__
-			pending_id = hash32_ptr(__safec_perf_forge_ulong(instruction_pointer(regs))) ?: 1;
-#else
-			pending_id = hash32_ptr((void *)instruction_pointer(regs)) ?: 1;
-#endif
+			pending_id = safec_hash_regs_ip(regs);
 
 		notify_mode = in_nmi() ? TWA_NMI_CURRENT : TWA_RESUME;
 
@@ -12019,17 +14430,9 @@ static int __perf_event_overflow(struct perf_event *event,
 		 * claim the pending_work before task_work_add() recurses.
 		 */
 		if (cmpxchg_local(&event->pending_work, 0, 1) == 0) {
-			if (!task_work_add(event->ctx->task, &event->pending_task, notify_mode)) {
-				event->pending_work = pending_id;
-				local_inc(&event->ctx->nr_no_switch_fast);
-				WARN_ON_ONCE(!atomic_long_inc_not_zero(&event->refcount));
-
-				event->pending_addr = 0;
-				if (valid_sample && (data->sample_flags & PERF_SAMPLE_ADDR))
-					event->pending_addr = data->addr;
-			} else {
-				event->pending_work = 0;
-			}
+			safec_perf_sigtrap_queue_work(event, pending_id,
+						      notify_mode, valid_sample,
+						      data);
 		} else if (event->attr.exclude_kernel && valid_sample) {
 			/*
 			 * Should not be able to return to user space without
@@ -12047,15 +14450,15 @@ static int __perf_event_overflow(struct perf_event *event,
 		}
 	}
 
-	READ_ONCE(event->overflow_handler)(event, data, regs);
+	safec_call_overflow_handler(event, data, regs);
 
-	if (*perf_event_fasync(event) && event->pending_kill) {
+	if (safec_has_fasync(event) && event->pending_kill) {
 		event->pending_wakeup = 1;
 		irq_work_queue(&event->pending_irq);
 	}
 out:
 	if (event->attr.aux_resume)
-		perf_event_aux_pause(event->aux_event, false);
+		safec_event_aux_pause(event, false);
 
 	return ret;
 }
@@ -12079,7 +14482,7 @@ int perf_event_overflow(struct perf_event *event,
  */
 
 struct swevent_htable {
-	struct swevent_hlist		*__safec_nullable swevent_hlist;
+	struct swevent_hlist		*_Unchecked __safec_nullable swevent_hlist;
 	struct mutex			hlist_mutex;
 	int				hlist_refcount;
 };
@@ -12165,8 +14568,10 @@ static void perf_swevent_event(struct perf_event *event, u64 nr,
 	if (!regs)
 		return;
 
-	if (!is_sampling_event(event))
+	if (!safec_is_sampling_event(event))
 		return;
+
+	unsigned long flags;
 
 	/*
 	 * Serialize against event_function_call() IPIs like normal overflow
@@ -12174,23 +14579,28 @@ static void perf_swevent_event(struct perf_event *event, u64 nr,
 	 * perf_event_release_kernel() -> perf_remove_from_context() to make
 	 * progress and 'release' the event from under us.
 	 */
-	guard(irqsave)();
+	local_irq_save(flags);
 	if (event->state != PERF_EVENT_STATE_ACTIVE)
-		return;
+		goto out_unlock;
 
 	if ((event->attr.sample_type & PERF_SAMPLE_PERIOD) && !event->attr.freq) {
 		data->period = nr;
-		return perf_swevent_overflow(event, 1, data, regs);
+		perf_swevent_overflow(event, 1, data, regs);
+		goto out_unlock;
 	} else
 		data->period = event->hw.last_period;
 
-	if (nr == 1 && hwc->sample_period == 1 && !event->attr.freq)
-		return perf_swevent_overflow(event, 1, data, regs);
+	if (nr == 1 && hwc->sample_period == 1 && !event->attr.freq) {
+		perf_swevent_overflow(event, 1, data, regs);
+		goto out_unlock;
+	}
 
 	if (local64_add_negative(nr, &hwc->period_left))
-		return;
+		goto out_unlock;
 
 	perf_swevent_overflow(event, 0, data, regs);
+out_unlock:
+	local_irq_restore(flags);
 }
 
 int perf_exclude_event(struct perf_event *event, struct pt_regs *regs)
@@ -12214,7 +14624,9 @@ static int perf_swevent_match(struct perf_event *event,
 				u32 event_id,
 				struct pt_regs *regs)
 {
-	if (!perf_pmu_enabled(event->pmu))
+	struct pmu *__safec_nullable pmu = safec_event_pmu(event);
+
+	if (!pmu || !perf_pmu_enabled(pmu))
 		return 0;
 
 	if (event->attr.type != type)
@@ -12245,7 +14657,7 @@ __find_swevent_head(struct swevent_hlist *hlist, u64 type, u32 event_id)
 }
 
 /* For the read side: events when they trigger */
-static inline struct hlist_head *__safec_nullable
+__unsafe static inline struct hlist_head *__safec_nullable
 find_swevent_head_rcu(struct swevent_htable *swhash, u64 type, u32 event_id)
 {
 	struct swevent_hlist *hlist;
@@ -12258,7 +14670,7 @@ find_swevent_head_rcu(struct swevent_htable *swhash, u64 type, u32 event_id)
 }
 
 /* For the event head insertion and removal in the hlist */
-static inline struct hlist_head *__safec_nullable
+__unsafe static inline struct hlist_head *__safec_nullable
 find_swevent_head(struct swevent_htable *swhash, struct perf_event *event)
 {
 	struct swevent_hlist *hlist;
@@ -12278,8 +14690,9 @@ find_swevent_head(struct swevent_htable *swhash, struct perf_event *event)
 	return __find_swevent_head(hlist, type, event_id);
 }
 
-static void do_perf_sw_event(enum perf_type_id type, u32 event_id,
-				    u64 nr, struct pt_regs *regs, u64 addr)
+__unsafe static void
+safec_do_perf_sw_event_rcu(enum perf_type_id type, u32 event_id,
+			   u64 nr, struct pt_regs *regs, u64 addr)
 {
 	struct swevent_htable *swhash = this_cpu_ptr(&swevent_htable);
 	struct perf_sample_data data;
@@ -12301,17 +14714,23 @@ end:
 	rcu_read_unlock();
 }
 
+static void do_perf_sw_event(enum perf_type_id type, u32 event_id,
+				    u64 nr, struct pt_regs *regs, u64 addr)
+{
+	safec_do_perf_sw_event_rcu(type, event_id, nr, regs, addr);
+}
+
 DEFINE_PER_CPU(struct pt_regs, __perf_regs[4]);
 
 int perf_swevent_get_recursion_context(void)
 {
-	return get_recursion_context(current->perf_recursion);
+	return safec_current_get_recursion_context();
 }
 EXPORT_SYMBOL_GPL(perf_swevent_get_recursion_context);
 
 void perf_swevent_put_recursion_context(int rctx)
 {
-	put_recursion_context(current->perf_recursion, rctx);
+	safec_current_put_recursion_context(rctx);
 }
 
 void ___perf_sw_event(u32 event_id, u64 nr, struct pt_regs *regs, u64 addr)
@@ -12335,33 +14754,41 @@ void __perf_sw_event(u32 event_id, u64 nr, struct pt_regs *regs, u64 addr)
 
 	perf_swevent_put_recursion_context(rctx);
 fail:
-	preempt_enable_notrace();
+	safec_preempt_enable_notrace();
 }
 
 static void perf_swevent_read(struct perf_event *event)
 {
 }
 
-static int perf_swevent_add(struct perf_event *event, int flags)
+__unsafe static int safec_swevent_add_to_hlist(struct perf_event *event)
 {
 	struct swevent_htable *swhash = this_cpu_ptr(&swevent_htable);
-	struct hw_perf_event *hwc = &event->hw;
-	struct hlist_head *head;
+	struct hlist_head *head = find_swevent_head(swhash, event);
 
-	if (is_sampling_event(event)) {
-		hwc->last_period = hwc->sample_period;
-		perf_swevent_set_period(event);
-	}
-
-	hwc->state = !(flags & PERF_EF_START);
-
-	head = find_swevent_head(swhash, event);
 	if (!head) {
 		WARN_ON_ONCE(1);
 		return -EINVAL;
 	}
 
 	hlist_add_head_rcu(&event->hlist_entry, head);
+	return 0;
+}
+
+static int perf_swevent_add(struct perf_event *event, int flags)
+{
+	struct hw_perf_event *hwc = &event->hw;
+
+	if (safec_is_sampling_event(event)) {
+		hwc->last_period = hwc->sample_period;
+		perf_swevent_set_period(event);
+	}
+
+	hwc->state = !(flags & PERF_EF_START);
+
+	if (safec_swevent_add_to_hlist(event))
+		return -EINVAL;
+
 	perf_event_update_userpage(event);
 
 	return 0;
@@ -12383,14 +14810,32 @@ static void perf_swevent_stop(struct perf_event *event, int flags)
 }
 
 /* Deref the hlist from the update side */
-static inline struct swevent_hlist *__safec_nullable
+__unsafe static inline struct swevent_hlist *__safec_nullable
 swevent_hlist_deref(struct swevent_htable *swhash)
 {
 	return rcu_dereference_protected(swhash->swevent_hlist,
 					 lockdep_is_held(&swhash->hlist_mutex));
 }
 
-static void swevent_hlist_release(struct swevent_htable *swhash)
+__unsafe static int
+safec_swevent_hlist_alloc(struct swevent_htable *swhash, int node)
+{
+	struct swevent_hlist *hlist;
+
+	if (swevent_hlist_deref(swhash))
+		return 0;
+
+	hlist = (node == NUMA_NO_NODE) ?
+		kzalloc_obj(*hlist) :
+		kzalloc_node(sizeof(*hlist), GFP_KERNEL, node);
+	if (!hlist)
+		return -ENOMEM;
+
+	rcu_assign_pointer(swhash->swevent_hlist, hlist);
+	return 0;
+}
+
+__unsafe static void swevent_hlist_release(struct swevent_htable *swhash)
 {
 	struct swevent_hlist *__safec_nullable hlist = swevent_hlist_deref(swhash);
 
@@ -12398,12 +14843,10 @@ static void swevent_hlist_release(struct swevent_htable *swhash)
 		return;
 
 	RCU_INIT_POINTER(swhash->swevent_hlist, NULL);
-	__unsafe {
-		kfree_rcu(hlist, rcu_head);
-	}
+	kfree_rcu(hlist, rcu_head);
 }
 
-static void swevent_hlist_put_cpu(int cpu)
+__unsafe static void swevent_hlist_put_cpu(int cpu)
 {
 	struct swevent_htable *swhash = &per_cpu(swevent_htable, cpu);
 
@@ -12423,22 +14866,16 @@ static void swevent_hlist_put(void)
 		swevent_hlist_put_cpu(cpu);
 }
 
-static int swevent_hlist_get_cpu(int cpu)
+__unsafe static int safec_swevent_hlist_get_cpu(int cpu, bool online)
 {
 	struct swevent_htable *swhash = &per_cpu(swevent_htable, cpu);
 	int err = 0;
 
 	mutex_lock(&swhash->hlist_mutex);
-	if (!swevent_hlist_deref(swhash) &&
-	    cpumask_test_cpu(cpu, perf_online_mask)) {
-		struct swevent_hlist *hlist;
-
-		hlist = kzalloc_obj(*hlist);
-		if (!hlist) {
-			err = -ENOMEM;
+	if (online) {
+		err = safec_swevent_hlist_alloc(swhash, NUMA_NO_NODE);
+		if (err)
 			goto exit;
-		}
-		rcu_assign_pointer(swhash->swevent_hlist, hlist);
 	}
 	swhash->hlist_refcount++;
 exit:
@@ -12447,11 +14884,22 @@ exit:
 	return err;
 }
 
+static int swevent_hlist_get_cpu(int cpu)
+{
+	bool online;
+
+	perf_online_lock_acquire();
+	online = cpumask_test_cpu(cpu, perf_online_mask);
+	perf_online_lock_release();
+
+	return safec_swevent_hlist_get_cpu(cpu, online);
+}
+
 static int swevent_hlist_get(void)
 {
 	int err, cpu, failed_cpu;
 
-	mutex_lock(&pmus_lock);
+	pmus_lock_acquire();
 	for_each_possible_cpu(cpu) {
 		err = swevent_hlist_get_cpu(cpu);
 		if (err) {
@@ -12459,7 +14907,7 @@ static int swevent_hlist_get(void)
 			goto fail;
 		}
 	}
-	mutex_unlock(&pmus_lock);
+	pmus_lock_release();
 	return 0;
 fail:
 	for_each_possible_cpu(cpu) {
@@ -12467,7 +14915,7 @@ fail:
 			break;
 		swevent_hlist_put_cpu(cpu);
 	}
-	mutex_unlock(&pmus_lock);
+	pmus_lock_release();
 	return err;
 }
 
@@ -12477,14 +14925,14 @@ static void sw_perf_event_destroy(struct perf_event *event)
 {
 	u64 event_id = event->attr.config;
 
-	WARN_ON(event->parent);
+	WARN_ON(safec_event_parent(event));
 
 	static_key_slow_dec(&perf_swevent_enabled[event_id]);
 	swevent_hlist_put();
 }
 
-static struct pmu perf_cpu_clock; /* fwd declaration */
-static struct pmu perf_task_clock;
+__unsafe static struct pmu perf_cpu_clock; /* fwd declaration */
+__unsafe static struct pmu perf_task_clock;
 
 static int perf_swevent_init(struct perf_event *event)
 {
@@ -12496,7 +14944,7 @@ static int perf_swevent_init(struct perf_event *event)
 	/*
 	 * no branch sampling for software events
 	 */
-	if (has_branch_stack(event))
+	if (safec_has_branch_stack(event))
 		return -EOPNOTSUPP;
 
 	switch (event_id) {
@@ -12514,7 +14962,7 @@ static int perf_swevent_init(struct perf_event *event)
 	if (event_id >= PERF_COUNT_SW_MAX)
 		return -ENOENT;
 
-	if (!event->parent) {
+	if (!safec_event_parent(event)) {
 		int err;
 
 		err = swevent_hlist_get();
@@ -12522,13 +14970,13 @@ static int perf_swevent_init(struct perf_event *event)
 			return err;
 
 		static_key_slow_inc(&perf_swevent_enabled[event_id]);
-		event->destroy = sw_perf_event_destroy;
+		safec_event_set_destroy(event, sw_perf_event_destroy);
 	}
 
 	return 0;
 }
 
-static struct pmu perf_swevent = {
+__unsafe static struct pmu perf_swevent = {
 	.task_ctx_nr	= perf_sw_context,
 
 	.capabilities	= PERF_PMU_CAP_NO_NMI,
@@ -13027,22 +15475,14 @@ void perf_event_free_bpf_prog(struct perf_event *event)
 void perf_bp_event(struct perf_event *bp, void *data)
 {
 	struct perf_sample_data sample;
-#ifdef __SAFE_C__
-	struct pt_regs *__single regs;
-
-	__unsafe {
-		regs = __unsafe_forge_single(struct pt_regs *, data);
-	}
-#else
-	struct pt_regs *regs = data;
-#endif
+	struct pt_regs *__single regs = safec_forge_pt_regs(data);
 
 	/*
 	 * Exception context, will have interrupts disabled.
 	 */
 	lockdep_assert_irqs_disabled();
 
-	perf_sample_data_init(&sample, bp->attr.bp_addr, 0);
+	safec_perf_sample_data_init(&sample, bp->attr.bp_addr, 0);
 
 	if (!bp->hw.state && !perf_exclude_event(bp, regs))
 		perf_swevent_event(bp, 1, &sample, regs);
@@ -13052,10 +15492,9 @@ void perf_bp_event(struct perf_event *bp, void *data)
 /*
  * Allocate a new address filter
  */
-static struct perf_addr_filter *__safec_nullable
-perf_addr_filter_new(struct perf_event *event, struct list_head *filters)
+__unsafe static __always_inline struct perf_addr_filter *__safec_nullable
+safec_add_new_addr_filter(struct list_head *filters, int node)
 {
-	int node = cpu_to_node(event->cpu == -1 ? 0 : event->cpu);
 	struct perf_addr_filter *filter;
 
 	filter = kzalloc_node(sizeof(*filter), GFP_KERNEL, node);
@@ -13068,14 +15507,21 @@ perf_addr_filter_new(struct perf_event *event, struct list_head *filters)
 	return filter;
 }
 
+static struct perf_addr_filter *__safec_nullable
+perf_addr_filter_new(struct list_head *filters, struct perf_event *event)
+{
+	int node = cpu_to_node(event->cpu == -1 ? 0 : event->cpu);
+
+	return safec_add_new_addr_filter(filters, node);
+}
+
 static void free_filters_list(struct list_head *filters)
 {
-	struct perf_addr_filter *filter, *iter;
+	struct perf_addr_filter *filter;
 
-	list_for_each_entry_safe(filter, iter, filters, entry) {
+	while ((filter = safec_filter_list_pop(filters))) {
 		path_put(&filter->path);
-		list_del(&filter->entry);
-		kfree(filter);
+		safec_kfree_filter(filter);
 	}
 }
 
@@ -13088,11 +15534,11 @@ static void perf_addr_filters_splice(struct perf_event *event,
 	unsigned long flags;
 	LIST_HEAD(list);
 
-	if (!has_addr_filter(event))
+	if (!safec_has_addr_filter(event))
 		return;
 
 	/* don't bother with children, they don't have their own filters */
-	if (event->parent)
+	if (safec_event_parent(event))
 		return;
 
 	raw_spin_lock_irqsave(&event->addr_filters.lock, flags);
@@ -13122,9 +15568,9 @@ static void perf_free_addr_filters(struct perf_event *event)
  * @filter; if so, adjust filter's address range.
  * Called with mm::mmap_lock down for reading.
  */
-static void perf_addr_filter_apply(struct perf_addr_filter *filter,
-				   struct mm_struct *mm,
-				   struct perf_addr_filter_range *fr)
+__unsafe static void perf_addr_filter_apply(struct perf_addr_filter *filter,
+					    struct mm_struct *mm,
+					    struct perf_addr_filter_range *fr)
 {
 	struct vm_area_struct *vma;
 	VMA_ITERATOR(vmi, mm, 0);
@@ -13144,13 +15590,13 @@ static void perf_addr_filter_apply(struct perf_addr_filter *filter,
  */
 static void perf_event_addr_filters_apply(struct perf_event *event)
 {
-	struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
-	struct task_struct *task = READ_ONCE(event->ctx->task);
+	struct perf_addr_filters_head *ifh;
+	struct task_struct *__safec_nullable task = safec_ctx_task_read(safec_event_ctx(event));
 	struct perf_addr_filter *filter;
 #ifdef __SAFE_C__
-	struct mm_struct *__safec_nullable mm = 0;
+	struct mm_struct *_Owned __safec_nullable mm = 0;
 #else
-	struct mm_struct *mm = NULL;
+	struct mm_struct *_Owned mm = NULL;
 #endif
 	unsigned int count = 0;
 	unsigned long flags;
@@ -13159,31 +15605,30 @@ static void perf_event_addr_filters_apply(struct perf_event *event)
 	 * We may observe TASK_TOMBSTONE, which means that the event tear-down
 	 * will stop on the parent's child_mutex that our caller is also holding
 	 */
-	if (__safec_perf_is_tombstone(task))
+	if (__safec_perf_is_task_tombstone(task))
 		return;
 
-	if (ifh->nr_file_filters) {
-		mm = get_task_mm(task);
+	if (safec_event_has_file_filters(event)) {
+		if (task)
+			mm = safec_get_task_mm(task);
 		if (!mm)
 			goto restart;
 
 		mmap_read_lock(mm);
 	}
 
+	ifh = safec_event_filters(event);
 	raw_spin_lock_irqsave(&ifh->lock, flags);
-	list_for_each_entry(filter, &ifh->list, entry) {
-		if (filter->path.dentry && mm) {
+	safec_for_each_entry(safec_filter_list, filter, &ifh->list) {
+		if (safec_filter_has_dentry(filter) && mm) {
 			/*
 			 * Adjust base offset if the filter is associated to a
 			 * binary that needs to be mapped:
 			 */
-			struct perf_addr_filter_range *fr =
-				__safec_perf_addr_filter_range(event, count);
+			struct perf_addr_filter_range tmp = {};
 
-			fr->start = 0;
-			fr->size = 0;
-
-			perf_addr_filter_apply(filter, mm, fr);
+			perf_addr_filter_apply(filter, mm, &tmp);
+			*__safec_perf_addr_filter_range(event, count) = tmp;
 		} else {
 			struct perf_addr_filter_range *fr =
 				__safec_perf_addr_filter_range(event, count);
@@ -13201,7 +15646,7 @@ static void perf_event_addr_filters_apply(struct perf_event *event)
 	if (mm) {
 		mmap_read_unlock(mm);
 
-		mmput(mm);
+		safec_mmput(mm);
 	}
 
 restart:
@@ -13263,7 +15708,8 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 			     struct list_head *filters)
 {
 	struct perf_addr_filter *__safec_nullable filter = NULL;
-	char *__safec_nullable orig, *__safec_nullable filename = NULL;
+	char *_Owned __safec_nullable orig = NULL;
+	char *_Owned __safec_nullable filename = NULL;
 	char *__bidi_indexable cursor;
 	char *start;
 	substring_t args[MAX_OPT_ARGS];
@@ -13271,16 +15717,10 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 	unsigned int kernel = 0;
 	int ret = -EINVAL;
 
-	__unsafe {
-		orig = kstrdup(__unsafe_forge_null_terminated(const char *, fstr),
-			       GFP_KERNEL);
-		if (!orig)
-			return -ENOMEM;
-		cursor = __unsafe_forge_bidi_indexable(
-			char *, orig,
-			strlen(__unsafe_forge_null_terminated(const char *,
-							      orig)) + 1);
-	}
+	orig = safec_kstrdup_unchecked(fstr);
+	if (!orig)
+		return -ENOMEM;
+	cursor = safec_cstr_to_bidi(orig);
 
 	while (cursor) {
 		static const enum perf_addr_filter_action_t actions[] = {
@@ -13306,18 +15746,14 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 
 		/* filter definition begins */
 		if (state == IF_STATE_ACTION) {
-			filter = perf_addr_filter_new(event, filters);
+			filter = perf_addr_filter_new(filters, event);
 			if (!filter)
 				goto fail;
 		}
 		if (!filter)
 			goto fail;
 
-		__unsafe {
-			token = match_token(
-				__unsafe_forge_null_terminated(char *, start),
-				if_tokens, args);
-		}
+		token = safec_match_token(start, if_tokens, args);
 		switch (token) {
 		case IF_ACT_FILTER:
 		case IF_ACT_START:
@@ -13339,24 +15775,14 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 			if (state != IF_STATE_SOURCE)
 				goto fail;
 
-			*args[0].to = 0;
-			__unsafe {
-				ret = kstrtoul(
-					__unsafe_forge_null_terminated(
-						const char *, args[0].from),
-					0, &filter->offset);
-			}
+			safec_substring_zero_end(&args[0]);
+			ret = safec_substring_kstrtoul(&args[0], &filter->offset);
 			if (ret)
 				goto fail;
 
 			if (token == IF_SRC_KERNEL || token == IF_SRC_FILE) {
-				*args[1].to = 0;
-				__unsafe {
-					ret = kstrtoul(
-						__unsafe_forge_null_terminated(
-							const char *, args[1].from),
-						0, &filter->size);
-				}
+				safec_substring_zero_end(&args[1]);
+				ret = safec_substring_kstrtoul(&args[1], &filter->size);
 				if (ret)
 					goto fail;
 			}
@@ -13364,8 +15790,8 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 			if (token == IF_SRC_FILE || token == IF_SRC_FILEADDR) {
 				int fpos = token == IF_SRC_FILE ? 2 : 1;
 
-				kfree(filename);
-				filename = match_strdup(&args[fpos]);
+				safec_kfree_cstr(filename);
+				filename = safec_match_strdup_owned(&args[fpos]);
 				if (!filename) {
 					ret = -ENOMEM;
 					goto fail;
@@ -13408,30 +15834,24 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 				 * different processes.
 				 */
 				ret = -EOPNOTSUPP;
-				if (!event->ctx->task)
+				if (!safec_ctx_task(safec_event_ctx(event)))
 					goto fail;
 
 				/* look up the path and grab its inode */
-				__unsafe {
-					ret = kern_path(
-						__unsafe_forge_null_terminated(
-							const char *, filename),
-						LOOKUP_FOLLOW, &filter->path);
-				}
+				ret = safec_kern_path(filename, LOOKUP_FOLLOW,
+						      &filter->path);
 				if (ret)
 					goto fail;
 
 				ret = -EINVAL;
-				if (!filter->path.dentry ||
-				    !S_ISREG(d_inode(filter->path.dentry)
-					     ->i_mode))
+				if (!safec_filter_is_reg_file(filter))
 					goto fail;
 
 				event->addr_filters.nr_file_filters++;
 			}
 
 			/* ready to consume more filters */
-			kfree(filename);
+			safec_kfree_cstr(filename);
 			filename = NULL;
 			state = IF_STATE_ACTION;
 			filter = NULL;
@@ -13442,15 +15862,15 @@ perf_event_parse_addr_filter(struct perf_event *event, char *fstr,
 	if (state != IF_STATE_ACTION)
 		goto fail;
 
-	kfree(filename);
-	kfree(orig);
+	safec_kfree_cstr(filename);
+	safec_kfree_cstr(orig);
 
 	return 0;
 
 fail:
-	kfree(filename);
+	safec_kfree_cstr(filename);
 	free_filters_list(filters);
-	kfree(orig);
+	safec_kfree_cstr(orig);
 
 	return ret;
 }
@@ -13465,17 +15885,16 @@ perf_event_set_addr_filter(struct perf_event *event, char *filter_str)
 	 * Since this is called in perf_ioctl() path, we're already holding
 	 * ctx::mutex.
 	 */
-	lockdep_assert_held(&event->ctx->mutex);
+	lockdep_assert_held(&safec_event_ctx(event)->mutex);
 
-	if (WARN_ON_ONCE(event->parent))
+	if (WARN_ON_ONCE(safec_event_parent(event)))
 		return -EINVAL;
 
 	ret = perf_event_parse_addr_filter(event, filter_str, &filters);
 	if (ret)
 		goto fail_clear_files;
 
-	ret = event->pmu->addr_filters_validate ?
-	      event->pmu->addr_filters_validate(&filters) : -EOPNOTSUPP;
+	ret = safec_event_pmu_addr_filters_validate(event, &filters);
 	if (ret)
 		goto fail_free_filters;
 
@@ -13501,17 +15920,13 @@ static int perf_event_set_filter(struct perf_event *event, void __user *arg)
 	int ret = -EINVAL;
 	char *filter_str;
 
-	__unsafe {
-		filter_str = strndup_user(
-			__unsafe_forge_null_terminated(const char __user *, arg),
-			PAGE_SIZE);
-	}
+	filter_str = safec_strndup_user(arg, PAGE_SIZE);
 	if (IS_ERR(filter_str))
 		return PTR_ERR(filter_str);
 
 #ifdef CONFIG_EVENT_TRACING
 	if (perf_event_is_tracing(event)) {
-		struct perf_event_context *ctx = event->ctx;
+		struct perf_event_context *ctx = safec_event_ctx(event);
 
 		/*
 		 * Beware, here be dragons!!
@@ -13529,7 +15944,7 @@ static int perf_event_set_filter(struct perf_event *event, void __user *arg)
 		mutex_lock(&ctx->mutex);
 	} else
 #endif
-	if (has_addr_filter(event))
+	if (safec_has_addr_filter(event))
 		ret = perf_event_set_addr_filter(event, filter_str);
 
 	kfree(filter_str);
@@ -13548,21 +15963,19 @@ static enum hrtimer_restart perf_swevent_hrtimer(struct hrtimer *hrtimer)
 	struct perf_event *event;
 	u64 period;
 
-	__unsafe {
-		event = container_of(hrtimer, struct perf_event, hw.hrtimer);
-	}
+	event = safec_hrtimer_to_event(hrtimer);
 
 	if (event->state != PERF_EVENT_STATE_ACTIVE ||
 	    event->hw.state & PERF_HES_STOPPED)
 		return HRTIMER_NORESTART;
 
-	event->pmu->read(event);
+	safec_event_pmu_read_op(event);
 
-	perf_sample_data_init(&data, 0, event->hw.last_period);
+	safec_perf_sample_data_init(&data, 0, event->hw.last_period);
 	regs = get_irq_regs();
 
 	if (regs && !perf_exclude_event(event, regs)) {
-		if (!(event->attr.exclude_idle && is_idle_task(current)))
+		if (!(event->attr.exclude_idle && safec_current_is_idle()))
 			if (perf_event_overflow(event, &data, regs))
 				ret = HRTIMER_NORESTART;
 	}
@@ -13578,7 +15991,7 @@ static void perf_swevent_start_hrtimer(struct perf_event *event)
 	struct hw_perf_event *hwc = &event->hw;
 	s64 period;
 
-	if (!is_sampling_event(event))
+	if (!safec_is_sampling_event(event))
 		return;
 
 	period = local64_read(&hwc->period_left);
@@ -13610,7 +16023,7 @@ static void perf_swevent_cancel_hrtimer(struct perf_event *event)
 	 * which guarantees that perf_swevent_hrtimer() will stop the
 	 * hrtimer once it sees the PERF_HES_STOPPED flag.
 	 */
-	if (is_sampling_event(event) && (hwc->interrupts != MAX_INTERRUPTS)) {
+	if (safec_is_sampling_event(event) && (hwc->interrupts != MAX_INTERRUPTS)) {
 #ifdef __SAFE_C__
 		ktime_t remaining;
 
@@ -13640,14 +16053,14 @@ static void perf_swevent_init_hrtimer(struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
 
-	if (!is_sampling_event(event))
+	if (!safec_is_sampling_event(event))
 		return;
 
 	__unsafe {
 		hrtimer_setup(&hwc->hrtimer, perf_swevent_hrtimer, CLOCK_MONOTONIC,
 			      HRTIMER_MODE_REL_HARD);
 	}
-	event->destroy = perf_swevent_destroy_hrtimer;
+	safec_event_set_destroy(event, perf_swevent_destroy_hrtimer);
 
 	/*
 	 * Since hrtimers have a fixed rate, we can do a static freq->period
@@ -13723,7 +16136,7 @@ static int cpu_clock_event_init(struct perf_event *event)
 	/*
 	 * no branch sampling for software events
 	 */
-	if (has_branch_stack(event))
+	if (safec_has_branch_stack(event))
 		return -EOPNOTSUPP;
 
 	perf_swevent_init_hrtimer(event);
@@ -13731,7 +16144,7 @@ static int cpu_clock_event_init(struct perf_event *event)
 	return 0;
 }
 
-static struct pmu perf_cpu_clock = {
+__unsafe static struct pmu perf_cpu_clock = {
 	.task_ctx_nr	= perf_sw_context,
 
 	.capabilities	= PERF_PMU_CAP_NO_NMI,
@@ -13764,7 +16177,7 @@ static void task_clock_event_update(struct perf_event *event, u64 now)
 static void task_clock_event_start(struct perf_event *event, int flags)
 {
 	event->hw.state = 0;
-	local64_set(&event->hw.prev_count, event->ctx->time.time);
+	local64_set(&event->hw.prev_count, safec_event_ctx(event)->time.time);
 	perf_swevent_start_hrtimer(event);
 }
 
@@ -13773,7 +16186,8 @@ static void task_clock_event_stop(struct perf_event *event, int flags)
 	event->hw.state = PERF_HES_STOPPED;
 	perf_swevent_cancel_hrtimer(event);
 	if (flags & PERF_EF_UPDATE)
-		task_clock_event_update(event, event->ctx->time.time);
+		task_clock_event_update(event,
+					safec_event_ctx(event)->time.time);
 }
 
 static int task_clock_event_add(struct perf_event *event, int flags)
@@ -13793,8 +16207,8 @@ static void task_clock_event_del(struct perf_event *event, int flags)
 static void task_clock_event_read(struct perf_event *event)
 {
 	u64 now = perf_clock();
-	u64 delta = now - event->ctx->time.stamp;
-	u64 time = event->ctx->time.time + delta;
+	u64 delta = now - safec_event_ctx(event)->time.stamp;
+	u64 time = safec_event_ctx(event)->time.time + delta;
 
 	task_clock_event_update(event, time);
 }
@@ -13810,7 +16224,7 @@ static int task_clock_event_init(struct perf_event *event)
 	/*
 	 * no branch sampling for software events
 	 */
-	if (has_branch_stack(event))
+	if (safec_has_branch_stack(event))
 		return -EOPNOTSUPP;
 
 	perf_swevent_init_hrtimer(event);
@@ -13818,7 +16232,7 @@ static int task_clock_event_init(struct perf_event *event)
 	return 0;
 }
 
-static struct pmu perf_task_clock = {
+__unsafe static struct pmu perf_task_clock = {
 	.task_ctx_nr	= perf_sw_context,
 
 	.capabilities	= PERF_PMU_CAP_NO_NMI,
@@ -13854,9 +16268,21 @@ static int perf_event_nop_int(struct perf_event *event, u64 value)
 
 static DEFINE_PER_CPU(unsigned int, nop_txn_flags);
 
-static void perf_pmu_start_txn(struct pmu *pmu, unsigned int flags)
+__unsafe static __always_inline void
+safec_write_nop_txn_flags(unsigned int flags)
 {
 	__this_cpu_write(nop_txn_flags, flags);
+}
+
+__unsafe static __always_inline unsigned int
+safec_read_nop_txn_flags(void)
+{
+	return __this_cpu_read(nop_txn_flags);
+}
+
+static void perf_pmu_start_txn(struct pmu *pmu, unsigned int flags)
+{
+	safec_write_nop_txn_flags(flags);
 
 	if (flags & ~PERF_PMU_TXN_ADD)
 		return;
@@ -13866,9 +16292,9 @@ static void perf_pmu_start_txn(struct pmu *pmu, unsigned int flags)
 
 static int perf_pmu_commit_txn(struct pmu *pmu)
 {
-	unsigned int flags = __this_cpu_read(nop_txn_flags);
+	unsigned int flags = safec_read_nop_txn_flags();
 
-	__this_cpu_write(nop_txn_flags, 0);
+	safec_write_nop_txn_flags(0);
 
 	if (flags & ~PERF_PMU_TXN_ADD)
 		return 0;
@@ -13879,9 +16305,9 @@ static int perf_pmu_commit_txn(struct pmu *pmu)
 
 static void perf_pmu_cancel_txn(struct pmu *pmu)
 {
-	unsigned int flags =  __this_cpu_read(nop_txn_flags);
+	unsigned int flags = safec_read_nop_txn_flags();
 
-	__this_cpu_write(nop_txn_flags, 0);
+	safec_write_nop_txn_flags(0);
 
 	if (flags & ~PERF_PMU_TXN_ADD)
 		return;
@@ -13898,11 +16324,9 @@ static int perf_event_idx_default(struct perf_event *event)
  * Let userspace know that this PMU supports address range filtering:
  */
 #ifdef __SAFE_C__
-static inline struct pmu *__safec_perf_dev_pmu(const struct device *dev)
+__unsafe static __always_inline struct pmu *__safec_perf_dev_pmu(const struct device *dev)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct pmu *, dev_get_drvdata(dev));
-	}
+	return __unsafe_forge_single(struct pmu *, dev_get_drvdata(dev));
 }
 #else
 #define __safec_perf_dev_pmu(dev) ((struct pmu *)dev_get_drvdata(dev))
@@ -13914,20 +16338,20 @@ static ssize_t nr_addr_filters_show(struct device *dev,
 {
 	struct pmu *pmu = __safec_perf_dev_pmu(dev);
 
-	return sysfs_emit(page, "%d\n", pmu->nr_addr_filters);
+	return safec_sysfs_emit_int(page, pmu->nr_addr_filters);
 }
-DEVICE_ATTR_RO(nr_addr_filters);
+__unsafe static DEVICE_ATTR_RO(nr_addr_filters);
 
-static struct idr pmu_idr;
+__unsafe static struct idr pmu_idr;
 
 static ssize_t
 type_show(struct device *dev, struct device_attribute *attr, char *page)
 {
 	struct pmu *pmu = __safec_perf_dev_pmu(dev);
 
-	return sysfs_emit(page, "%d\n", pmu->type);
+	return safec_sysfs_emit_int(page, pmu->type);
 }
-static DEVICE_ATTR_RO(type);
+__unsafe static DEVICE_ATTR_RO(type);
 
 static ssize_t
 perf_event_mux_interval_ms_show(struct device *dev,
@@ -13936,10 +16360,22 @@ perf_event_mux_interval_ms_show(struct device *dev,
 {
 	struct pmu *pmu = __safec_perf_dev_pmu(dev);
 
-	return sysfs_emit(page, "%d\n", pmu->hrtimer_interval_ms);
+	return safec_sysfs_emit_int(page, pmu->hrtimer_interval_ms);
 }
 
-static DEFINE_MUTEX(mux_interval_mutex);
+static struct safec_perf_mutex_cap mux_interval_mutex = {
+	.lock = __MUTEX_INITIALIZER(mux_interval_mutex.lock),
+};
+
+__unsafe static __always_inline void mux_interval_mutex_lock(void)
+{
+	mutex_lock(&mux_interval_mutex.lock);
+}
+
+__unsafe static __always_inline void mux_interval_mutex_unlock(void)
+{
+	mutex_unlock(&mux_interval_mutex.lock);
+}
 
 static ssize_t
 perf_event_mux_interval_ms_store(struct device *dev,
@@ -13960,25 +16396,25 @@ perf_event_mux_interval_ms_store(struct device *dev,
 	if (timer == pmu->hrtimer_interval_ms)
 		return count;
 
-	mutex_lock(&mux_interval_mutex);
+	mux_interval_mutex_lock();
 	pmu->hrtimer_interval_ms = timer;
 
 	/* update all cpuctx for this PMU */
 	cpus_read_lock();
 	for_each_online_cpu(cpu)
 #ifdef __SAFE_C__
-		__safec_perf_cpu_call_ptr(cpu, perf_mux_hrtimer_interval_ipi, pmu);
+		__safec_perf_cpu_call_pmu(cpu, perf_mux_hrtimer_interval_ipi, pmu);
 #else
 		cpu_function_call(cpu, perf_mux_hrtimer_interval_ipi, pmu);
 #endif
 	cpus_read_unlock();
-	mutex_unlock(&mux_interval_mutex);
+	mux_interval_mutex_unlock();
 
 	return count;
 }
-static DEVICE_ATTR_RW(perf_event_mux_interval_ms);
+__unsafe static DEVICE_ATTR_RW(perf_event_mux_interval_ms);
 
-static inline const struct cpumask *__safec_nullable
+__unsafe static __always_inline const struct cpumask *_Static __safec_nullable
 perf_scope_cpu_topology_cpumask(unsigned int scope, int cpu)
 {
 	switch (scope) {
@@ -13997,48 +16433,68 @@ perf_scope_cpu_topology_cpumask(unsigned int scope, int cpu)
 	return NULL;
 }
 
-static inline struct cpumask *__safec_nullable perf_scope_cpumask(unsigned int scope)
-{
-	switch (scope) {
-	case PERF_PMU_SCOPE_CORE:
-		return perf_online_core_mask;
-	case PERF_PMU_SCOPE_DIE:
-		return perf_online_die_mask;
-	case PERF_PMU_SCOPE_CLUSTER:
-		return perf_online_cluster_mask;
-	case PERF_PMU_SCOPE_PKG:
-		return perf_online_pkg_mask;
-	case PERF_PMU_SCOPE_SYS_WIDE:
-		return perf_online_sys_mask;
-	}
+#define PERF_SWITCH_SCOPE_CPUMASK(_scope, _op, ...)			\
+	do {								\
+		switch (_scope) {					\
+		case PERF_PMU_SCOPE_CORE:				\
+			_op(perf_online_core_mask, ##__VA_ARGS__);	\
+			break;						\
+		case PERF_PMU_SCOPE_DIE:				\
+			_op(perf_online_die_mask, ##__VA_ARGS__);	\
+			break;						\
+		case PERF_PMU_SCOPE_CLUSTER:				\
+			_op(perf_online_cluster_mask, ##__VA_ARGS__);	\
+			break;						\
+		case PERF_PMU_SCOPE_PKG:				\
+			_op(perf_online_pkg_mask, ##__VA_ARGS__);	\
+			break;						\
+		case PERF_PMU_SCOPE_SYS_WIDE:				\
+			_op(perf_online_sys_mask, ##__VA_ARGS__);	\
+			break;						\
+		default:						\
+			break;						\
+		}							\
+	} while (0)
 
-	return NULL;
+__unsafe static __always_inline ssize_t perf_cpumask_emit(char *buf, const struct cpumask *mask)
+{
+	return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(mask));
 }
+
+#define PERF_SCOPE_EMIT(_m, _ret, _buf)					\
+	do {								\
+		(_ret) = perf_cpumask_emit((_buf), (_m));		\
+	} while (0)
 
 static ssize_t cpumask_show(struct device *dev, struct device_attribute *attr,
 			    char *buf)
 {
 	struct pmu *pmu = __safec_perf_dev_pmu(dev);
-	struct cpumask *__safec_nullable mask = perf_scope_cpumask(pmu->scope);
+	ssize_t ret = 0;
 
-	if (mask)
-		return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(mask));
-	return 0;
+	perf_online_lock_acquire();
+	PERF_SWITCH_SCOPE_CPUMASK(pmu->scope, PERF_SCOPE_EMIT, ret, buf);
+	perf_online_lock_release();
+	return ret;
 }
 
-static DEVICE_ATTR_RO(cpumask);
+__unsafe static DEVICE_ATTR_RO(cpumask);
 
-static struct attribute *pmu_dev_attrs[] = {
-	&dev_attr_type.attr,
-	&dev_attr_perf_event_mux_interval_ms.attr,
-	&dev_attr_nr_addr_filters.attr,
-	&dev_attr_cpumask.attr,
-	NULL,
+static const struct {
+	struct attribute *_Unchecked attrs[5];
+} pmu_dev_attrs_box = {
+	{
+		&dev_attr_type.attr,
+		&dev_attr_perf_event_mux_interval_ms.attr,
+		&dev_attr_nr_addr_filters.attr,
+		&dev_attr_cpumask.attr,
+		NULL,
+	}
 };
 
 static umode_t pmu_dev_is_visible(struct kobject *kobj, struct attribute *a, int n)
 {
-	struct device *dev = kobj_to_dev(kobj);
+	struct device *dev = safec_kobj_to_dev(kobj);
 	struct pmu *pmu = __safec_perf_dev_pmu(dev);
 
 	if (n == 2 && !pmu->nr_addr_filters)
@@ -14051,28 +16507,32 @@ static umode_t pmu_dev_is_visible(struct kobject *kobj, struct attribute *a, int
 	return a->mode;
 }
 
-static struct attribute_group pmu_dev_attr_group = {
+__unsafe static struct attribute_group pmu_dev_attr_group __ro_after_init = {
 	.is_visible = pmu_dev_is_visible,
-	.attrs = pmu_dev_attrs,
 };
 
-static const struct attribute_group *pmu_dev_groups[] = {
+__unsafe static inline void pmu_dev_bind_attrs(void)
+{
+	pmu_dev_attr_group.attrs = (struct attribute **)pmu_dev_attrs_box.attrs;
+}
+
+static const struct attribute_group *const pmu_dev_groups[] = {
 	&pmu_dev_attr_group,
 	NULL,
 };
 
-static int pmu_bus_running;
+static _Atomic int pmu_bus_running;
 static const struct bus_type pmu_bus = {
 	.name		= "event_source",
 	.dev_groups	= pmu_dev_groups,
 };
 
-static void pmu_dev_release(struct device *dev)
+__unsafe static void pmu_dev_release(struct device *dev)
 {
 	kfree(dev);
 }
 
-static int pmu_dev_alloc(struct pmu *pmu)
+__unsafe static int pmu_dev_alloc(struct pmu *pmu)
 {
 	int ret = -ENOMEM;
 
@@ -14118,13 +16578,13 @@ free_dev:
 	goto out;
 }
 
-static struct lock_class_key cpuctx_mutex;
-static struct lock_class_key cpuctx_lock;
+__unsafe static struct lock_class_key cpuctx_mutex;
+__unsafe static struct lock_class_key cpuctx_lock;
 
 #ifdef __SAFE_C__
-static bool idr_cmpxchg(struct idr *idr, unsigned long id,
-			void *__single __safec_nullable old,
-			void *__single __safec_nullable new)
+__unsafe static bool idr_cmpxchg(struct idr *idr, unsigned long id,
+				 void *__single __safec_nullable old,
+				 void *__single __safec_nullable new)
 {
 	void *__single __safec_nullable tmp;
 	void *__single __safec_nullable val = idr_find(idr, id);
@@ -14138,11 +16598,9 @@ static bool idr_cmpxchg(struct idr *idr, unsigned long id, void *old, void *new)
 		return false;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		tmp = idr_replace(idr,
-				  __unsafe_forge_single(void *, (unsigned long)new),
-				  id);
-	}
+	tmp = idr_replace(idr,
+			  __unsafe_forge_single(void *, (unsigned long)new),
+			  id);
 #else
 	tmp = idr_replace(idr, new, id);
 #endif
@@ -14155,84 +16613,77 @@ static bool idr_cmpxchg(struct idr *idr, unsigned long id, void *old, void *new)
 
 static void perf_pmu_free(struct pmu *pmu)
 {
-#ifdef __SAFE_C__
-	bool is_null_dev;
+	struct device *__safec_nullable dev = safec_pmu_dev(pmu);
 
-	__unsafe {
-		is_null_dev = ((unsigned long)pmu->dev == (unsigned long)PMU_NULL_DEV);
-	}
-	if (pmu_bus_running && pmu->dev && !is_null_dev) {
-#else
-	if (pmu_bus_running && pmu->dev && pmu->dev != PMU_NULL_DEV) {
-#endif
+	if (pmu_bus_running && dev && !safec_pmu_is_null_dev(pmu)) {
 		if (pmu->nr_addr_filters)
-			device_remove_file(pmu->dev, &dev_attr_nr_addr_filters);
-		device_del(pmu->dev);
-		put_device(pmu->dev);
+			device_remove_file(dev, &dev_attr_nr_addr_filters);
+		device_del(dev);
+		put_device(dev);
 	}
 
-	if (pmu->cpu_pmu_context) {
+	if (pmu_has_cpuctx(pmu)) {
 		int cpu;
 
 		for_each_possible_cpu(cpu) {
-			struct perf_cpu_pmu_context *cpc;
+			struct perf_cpu_pmu_context *cpc = pmu_cpc(pmu, cpu);
 
-			cpc = *per_cpu_ptr(pmu->cpu_pmu_context, cpu);
-			hrtimer_cancel(&cpc->hrtimer);
 			if (!cpc)
 				continue;
+			hrtimer_cancel(&cpc->hrtimer);
 			if (cpc->epc.embedded) {
 				/* refcount managed */
 				put_pmu_ctx(&cpc->epc);
 				continue;
 			}
-			kfree(cpc);
+			safec_kfree_cpc(cpc);
 		}
-#ifdef __SAFE_C__
-		__unsafe {
-			free_percpu(__unsafe_forge_single(
-				void __percpu *,
-				(unsigned long)pmu->cpu_pmu_context));
-		}
-#else
-		free_percpu(pmu->cpu_pmu_context);
-#endif
+		pmu_free_cpu_pmu_context(pmu);
 	}
 }
 
-DEFINE_FREE(pmu_unregister, struct pmu *, if (_T) perf_pmu_free(_T))
-
-int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+perf_idr_cmpxchg_pmu(int id, struct pmu *__safec_nullable old,
+		     struct pmu *__safec_nullable new)
 {
-	int cpu, max = PERF_TYPE_MAX;
+	return idr_cmpxchg(&pmu_idr, id, old, new);
+}
 
-	struct pmu *pmu __free(pmu_unregister) = _pmu;
-	guard(mutex)(&pmus_lock);
+static __always_inline int perf_pmu_idr_alloc(int max)
+{
+	return idr_alloc(&pmu_idr, NULL, max, 0, GFP_KERNEL);
+}
 
-	if (WARN_ONCE(!name, "Can not register anonymous pmu.\n"))
-		return -EINVAL;
+static __always_inline void perf_pmu_idr_remove(int id)
+{
+	idr_remove(&pmu_idr, id);
+}
 
-	if (WARN_ONCE(pmu->scope >= PERF_PMU_MAX_SCOPE,
-		      "Can not register a pmu with an invalid scope.\n"))
-		return -EINVAL;
+static bool pmu_empty(struct pmu *pmu);
 
-	pmu->name = name;
+__unsafe static __always_inline void perf_wait_var_pmu_empty(struct pmu *pmu)
+{
+	wait_var_event(__safec_perf_forge_ptr(pmu), pmu_empty(pmu));
+}
 
-	if (type >= 0)
-		max = type;
+__unsafe static __always_inline struct pmu *_Static __safec_nullable
+perf_pmu_idr_find(int type)
+{
+	return __unsafe_forge_single(struct pmu *_Static,
+				     (unsigned long)idr_find(&pmu_idr, type));
+}
+#else
+#define perf_idr_cmpxchg_pmu(id, o, n) idr_cmpxchg(&pmu_idr, (id), (o), (n))
+#define perf_pmu_idr_alloc(max) idr_alloc(&pmu_idr, NULL, (max), 0, GFP_KERNEL)
+#define perf_pmu_idr_remove(id) idr_remove(&pmu_idr, (id))
+#define perf_wait_var_pmu_empty(pmu) wait_var_event((pmu), pmu_empty(pmu))
+#define perf_pmu_idr_find(type) idr_find(&pmu_idr, (type))
+#endif
 
-	CLASS(idr_alloc, pmu_type)(&pmu_idr, NULL, max, 0, GFP_KERNEL);
-	if (pmu_type.id < 0)
-		return pmu_type.id;
-
-	WARN_ON(type >= 0 && pmu_type.id != type);
-
-	pmu->type = pmu_type.id;
-	atomic_set(&pmu->exclusive_cnt, 0);
-
-	pmu->cpu_pmu_context = alloc_percpu(struct perf_cpu_pmu_context *);
-	if (!pmu->cpu_pmu_context)
-		return -ENOMEM;
+__unsafe static inline int pmu_alloc_init_cpcs(struct pmu *pmu)
+{
+	int cpu;
 
 	for_each_possible_cpu(cpu) {
 		struct perf_cpu_pmu_context *cpc =
@@ -14243,17 +16694,16 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 		if (!cpc)
 			return -ENOMEM;
 
-		*per_cpu_ptr(pmu->cpu_pmu_context, cpu) = cpc;
+		pmu_set_cpc(pmu, cpu, cpc);
 		__perf_init_event_pmu_context(&cpc->epc, pmu);
 		__perf_mux_hrtimer_init(cpc, cpu);
 	}
+	return 0;
+}
 
-	if (pmu_bus_running && !pmu->dev) {
-		int ret = pmu_dev_alloc(pmu);
-		if (ret)
-			return ret;
-	}
-
+__unsafe static __always_inline void
+safec_pmu_init_default_ops(struct pmu *pmu)
+{
 	if (!pmu->start_txn) {
 		if (pmu->pmu_enable) {
 			/*
@@ -14281,6 +16731,58 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 
 	if (!pmu->event_idx)
 		pmu->event_idx = perf_event_idx_default;
+}
+
+int perf_pmu_register(struct pmu *pmu, const char *name, int type)
+{
+	int max = PERF_TYPE_MAX;
+	int pmu_id, ret;
+
+	pmus_lock_acquire();
+
+	if (WARN_ONCE(!name, "Can not register anonymous pmu.\n")) {
+		ret = -EINVAL;
+		goto err_unlock;
+	}
+
+	if (WARN_ONCE(pmu->scope >= PERF_PMU_MAX_SCOPE,
+		      "Can not register a pmu with an invalid scope.\n")) {
+		ret = -EINVAL;
+		goto err_unlock;
+	}
+
+	safec_pmu_set_name(pmu, name);
+
+	if (type >= 0)
+		max = type;
+
+	pmu_id = perf_pmu_idr_alloc(max);
+	if (pmu_id < 0) {
+		ret = pmu_id;
+		goto err_unlock;
+	}
+
+	WARN_ON(type >= 0 && pmu_id != type);
+
+	pmu->type = pmu_id;
+	atomic_set(&pmu->exclusive_cnt, 0);
+
+	if (pmu_alloc_cpu_pmu_context(pmu)) {
+		ret = -ENOMEM;
+		goto err_idr;
+	}
+
+	ret = pmu_alloc_init_cpcs(pmu);
+	if (ret)
+		goto err_idr;
+
+	if (pmu_bus_running && !safec_pmu_dev(pmu)) {
+		ret = pmu_dev_alloc(pmu);
+		if (ret)
+			goto err_idr;
+	}
+
+	safec_pmu_init_default_ops(pmu);
 
 	INIT_LIST_HEAD(&pmu->events);
 	spin_lock_init(&pmu->events_lock);
@@ -14288,63 +16790,66 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 	/*
 	 * Now that the PMU is complete, make it visible to perf_try_init_event().
 	 */
-#ifdef __SAFE_C__
-	if (!idr_cmpxchg(&pmu_idr, pmu->type, NULL, __safec_perf_forge_ptr(pmu)))
-		return -EINVAL;
-#else
-	if (!idr_cmpxchg(&pmu_idr, pmu->type, NULL, pmu))
-		return -EINVAL;
-#endif
+	if (!perf_idr_cmpxchg_pmu(pmu->type, NULL, pmu)) {
+		ret = -EINVAL;
+		goto err_idr;
+	}
 	list_add_rcu(&pmu->entry, &pmus);
 
-	take_idr_id(pmu_type);
-	_pmu = no_free_ptr(pmu); // let it rip
+	pmus_lock_release();
 	return 0;
+
+err_idr:
+	perf_pmu_idr_remove(pmu_id);
+err_unlock:
+	pmus_lock_release();
+	perf_pmu_free(pmu);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(perf_pmu_register);
 
 static void __pmu_detach_event(struct pmu *pmu, struct perf_event *event,
 			       struct perf_event_context *ctx)
 {
+	struct perf_event_pmu_context *__safec_nullable epc;
+	struct module *__safec_nullable mod;
+
 	/*
 	 * De-schedule the event and mark it REVOKED.
 	 */
-	perf_event_exit_event(event, ctx, ctx->task, DETACH_REVOKE);
+	perf_event_exit_event(event, ctx, safec_ctx_task(ctx), DETACH_REVOKE);
 
 	/*
 	 * All _free_event() bits that rely on event->pmu:
 	 *
 	 * Notably, perf_mmap() relies on the ordering here.
 	 */
-	scoped_guard (mutex, &event->mmap_mutex) {
-		WARN_ON_ONCE(pmu->event_unmapped);
-		/*
-		 * Mostly an empty lock sequence, such that perf_mmap(), which
-		 * relies on mmap_mutex, is sure to observe the state change.
-		 */
-	}
+	mutex_lock(&event->mmap_mutex);
+	WARN_ON_ONCE(safec_pmu_has_unmapped(pmu));
+	/*
+	 * Mostly an empty lock sequence, such that perf_mmap(), which
+	 * relies on mmap_mutex, is sure to observe the state change.
+	 */
+	mutex_unlock(&event->mmap_mutex);
 
 	perf_event_free_bpf_prog(event);
 	perf_free_addr_filters(event);
 
-	if (event->destroy) {
-		event->destroy(event);
-		event->destroy = NULL;
-	}
+	safec_event_destroy_op(event);
 
-	if (event->pmu_ctx) {
-		put_pmu_ctx(event->pmu_ctx);
-		event->pmu_ctx = NULL;
+	epc = safec_event_epc(event);
+	if (epc) {
+		put_pmu_ctx(epc);
+		safec_event_set_epc(event, NULL);
 	}
 
 	exclusive_event_destroy(event);
-	if (pmu->module)
-		module_put(pmu->module);
+	mod = safec_pmu_module(pmu);
+	if (mod)
+		module_put(mod);
 
 	mediated_pmu_unaccount_event(event);
-	__unsafe {
-		event->pmu = NULL; /* force fault instead of UAF */
-	}
+	safec_event_set_pmu(event, NULL); /* force fault instead of UAF */
 }
 
 static void pmu_detach_event(struct pmu *pmu, struct perf_event *event)
@@ -14355,27 +16860,35 @@ static void pmu_detach_event(struct pmu *pmu, struct perf_event *event)
 	__pmu_detach_event(pmu, event, ctx);
 	perf_event_ctx_unlock(event, ctx);
 
-	scoped_guard (spinlock, &pmu->events_lock)
-		list_del(&event->pmu_list);
+	spin_lock(&pmu->events_lock);
+	list_del(&event->pmu_list);
+	spin_unlock(&pmu->events_lock);
 }
 
 static struct perf_event *__safec_nullable pmu_get_event(struct pmu *pmu)
 {
-	struct perf_event *event;
+	struct perf_event *event, *ret = NULL;
 
-	guard(spinlock)(&pmu->events_lock);
-	list_for_each_entry(event, &pmu->events, pmu_list) {
-		if (atomic_long_inc_not_zero(&event->refcount))
-			return event;
+	spin_lock(&pmu->events_lock);
+	safec_for_each_entry(safec_pmu_ev_list, event, &pmu->events) {
+		if (atomic_long_inc_not_zero(&event->refcount)) {
+			ret = event;
+			break;
+		}
 	}
+	spin_unlock(&pmu->events_lock);
 
-	return NULL;
+	return ret;
 }
 
 static bool pmu_empty(struct pmu *pmu)
 {
-	guard(spinlock)(&pmu->events_lock);
-	return list_empty(&pmu->events);
+	bool empty;
+
+	spin_lock(&pmu->events_lock);
+	empty = list_empty(&pmu->events);
+	spin_unlock(&pmu->events_lock);
+	return empty;
 }
 
 static void pmu_detach_events(struct pmu *pmu)
@@ -14394,28 +16907,19 @@ static void pmu_detach_events(struct pmu *pmu)
 	/*
 	 * wait for pending _free_event()s
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		wait_var_event(__safec_perf_forge_ptr(pmu), pmu_empty(pmu));
-	}
-#else
-	wait_var_event(pmu, pmu_empty(pmu));
-#endif
+	perf_wait_var_pmu_empty(pmu);
 }
 
 int perf_pmu_unregister(struct pmu *pmu)
 {
-	scoped_guard (mutex, &pmus_lock) {
-#ifdef __SAFE_C__
-		if (!idr_cmpxchg(&pmu_idr, pmu->type, __safec_perf_forge_ptr(pmu), NULL))
-			return -EINVAL;
-#else
-		if (!idr_cmpxchg(&pmu_idr, pmu->type, pmu, NULL))
-			return -EINVAL;
-#endif
-
-		list_del_rcu(&pmu->entry);
+	pmus_lock_acquire();
+	if (!perf_idr_cmpxchg_pmu(pmu->type, pmu, NULL)) {
+		pmus_lock_release();
+		return -EINVAL;
 	}
+
+	list_del_rcu(&pmu->entry);
+	pmus_lock_release();
 
 	/*
 	 * We dereference the pmu list under both SRCU and regular RCU, so
@@ -14430,23 +16934,21 @@ int perf_pmu_unregister(struct pmu *pmu)
 	synchronize_srcu(&pmus_srcu);
 	synchronize_rcu();
 
-	if (pmu->event_unmapped && !pmu_empty(pmu)) {
+	if (safec_pmu_has_unmapped(pmu) && !pmu_empty(pmu)) {
 		/*
 		 * Can't force remove events when pmu::event_unmapped()
 		 * is used in perf_mmap_close().
 		 */
-		guard(mutex)(&pmus_lock);
-#ifdef __SAFE_C__
-		idr_cmpxchg(&pmu_idr, pmu->type, NULL, __safec_perf_forge_ptr(pmu));
-#else
-		idr_cmpxchg(&pmu_idr, pmu->type, NULL, pmu);
-#endif
+		pmus_lock_acquire();
+		perf_idr_cmpxchg_pmu(pmu->type, NULL, pmu);
 		list_add_rcu(&pmu->entry, &pmus);
+		pmus_lock_release();
 		return -EBUSY;
 	}
 
-	scoped_guard (mutex, &pmus_lock)
-		idr_remove(&pmu_idr, pmu->type);
+	pmus_lock_acquire();
+	perf_pmu_idr_remove(pmu->type);
+	pmus_lock_release();
 
 	/*
 	 * PMU is removed from the pmus list, so no new events will
@@ -14465,9 +16967,10 @@ EXPORT_SYMBOL_GPL(perf_pmu_unregister);
 static int perf_try_init_event(struct pmu *pmu, struct perf_event *event)
 {
 	struct perf_event_context *ctx = NULL;
+	struct module *__safec_nullable mod = safec_pmu_module(pmu);
 	int ret;
 
-	if (pmu->module && !try_module_get(pmu->module))
+	if (mod && !try_module_get(mod))
 		return -ENODEV;
 
 	/*
@@ -14476,57 +16979,65 @@ static int perf_try_init_event(struct pmu *pmu, struct perf_event *event)
 	 * if this is a sibling event, acquire the ctx->mutex to protect
 	 * the sibling_list.
 	 */
-	if (event->group_leader != event && pmu->task_ctx_nr != perf_sw_context) {
+	if (safec_event_leader(event) != event && pmu->task_ctx_nr != perf_sw_context) {
 		/*
 		 * This ctx->mutex can nest when we're called through
 		 * inheritance. See the perf_event_ctx_lock_nested() comment.
 		 */
-		ctx = perf_event_ctx_lock_nested(event->group_leader,
+		ctx = perf_event_ctx_lock_nested(safec_event_leader(event),
 						 SINGLE_DEPTH_NESTING);
-		BUG_ON(!ctx);
+		safec_perf_bug_on(!ctx);
 	}
 
-	event->pmu = pmu;
-	ret = pmu->event_init(event);
+	safec_event_set_pmu(event, pmu);
+	ret = safec_pmu_event_init_op(pmu, event);
 
 	if (ctx)
-		perf_event_ctx_unlock(event->group_leader, ctx);
+		perf_event_ctx_unlock(safec_event_leader(event), ctx);
 
 	if (ret)
 		goto err_pmu;
 
 	if (!(pmu->capabilities & PERF_PMU_CAP_SIMD_REGS) &&
-	    event_has_simd_regs(event)) {
+	    safec_event_has_simd_regs(event)) {
 		ret = -EOPNOTSUPP;
 		goto err_destroy;
 	}
 
 	if (!(pmu->capabilities & PERF_PMU_CAP_EXTENDED_REGS) &&
-	    event_has_extended_regs(event)) {
+	    safec_event_has_extended_regs(event)) {
 		ret = -EOPNOTSUPP;
 		goto err_destroy;
 	}
 
 	if (pmu->capabilities & PERF_PMU_CAP_NO_EXCLUDE &&
-	    event_has_any_exclude_flag(event)) {
+	    safec_event_has_any_exclude_flag(event)) {
 		ret = -EINVAL;
 		goto err_destroy;
 	}
 
+#define PERF_SCOPE_ANY_AND(_m, _found, _cpu, _cpumask)			\
+	do {								\
+		(_found) = true;					\
+		(_cpu) = cpumask_any_and((_m), (_cpumask));		\
+	} while (0)
+
 	if (pmu->scope != PERF_PMU_SCOPE_NONE && event->cpu >= 0) {
 		const struct cpumask *cpumask;
-		struct cpumask *pmu_cpumask;
-		int cpu;
+		bool found = false;
+		int cpu = nr_cpu_ids;
 
 		cpumask = perf_scope_cpu_topology_cpumask(pmu->scope, event->cpu);
-		pmu_cpumask = perf_scope_cpumask(pmu->scope);
-
 		ret = -ENODEV;
-		if (!pmu_cpumask || !cpumask)
+		if (!cpumask)
 			goto err_destroy;
 
-		cpu = cpumask_any_and(pmu_cpumask, cpumask);
-		if (cpu >= nr_cpu_ids)
+		perf_online_lock_acquire();
+		PERF_SWITCH_SCOPE_CPUMASK(pmu->scope, PERF_SCOPE_ANY_AND,
+					  found, cpu, cpumask);
+		perf_online_lock_release();
+
+		if (!found || cpu >= nr_cpu_ids)
 			goto err_destroy;
 
 		event->event_caps |= PERF_EV_CAP_READ_SCOPE;
@@ -14535,27 +17046,45 @@ static int perf_try_init_event(struct pmu *pmu, struct perf_event *event)
 	return 0;
 
 err_destroy:
-	if (event->destroy) {
-		event->destroy(event);
-		event->destroy = NULL;
-	}
+	safec_event_destroy_op(event);
 
 err_pmu:
-	__unsafe {
-		event->pmu = NULL;
-	}
-	if (pmu->module)
-		module_put(pmu->module);
+	safec_event_set_pmu(event, NULL);
+	if (mod)
+		module_put(mod);
 	return ret;
+}
+
+__unsafe static struct pmu *__safec_nullable
+safec_find_pmu_for_event(struct perf_event *event, int *err)
+{
+	struct pmu *pmu_iter;
+
+	list_for_each_entry_rcu(pmu_iter, &pmus, entry, lockdep_is_held(&pmus_srcu)) {
+		int ret = perf_try_init_event(pmu_iter, event);
+
+		if (!ret)
+			return pmu_iter;
+
+		if (ret != -ENOENT) {
+			*err = ret;
+			return NULL;
+		}
+	}
+
+	*err = -ENOENT;
+	return NULL;
 }
 
 static struct pmu *perf_init_event(struct perf_event *event)
 {
+	struct perf_event *__safec_nullable parent;
 	bool extended_type = false;
 	struct pmu *__single __safec_nullable pmu;
-	int type, ret;
+	struct pmu *ret_pmu;
+	int type, ret, srcu_idx;
 
-	guard(srcu)(&pmus_srcu); /* pmu idr/list access */
+	srcu_idx = pmus_srcu_read_lock(); /* pmu idr/list access */
 
 	/*
 	 * Save original type before calling pmu->event_init() since certain
@@ -14564,11 +17093,16 @@ static struct pmu *perf_init_event(struct perf_event *event)
 	event->orig_type = event->attr.type;
 
 	/* Try parent's PMU first: */
-	if (event->parent && event->parent->pmu) {
-		pmu = event->parent->pmu;
-		ret = perf_try_init_event(pmu, event);
-		if (!ret)
-			return pmu;
+	parent = safec_event_parent(event);
+	if (parent) {
+		struct pmu *__safec_nullable pmu_p = safec_event_pmu(parent);
+
+		if (pmu_p) {
+			ret_pmu = pmu_p;
+			ret = perf_try_init_event(ret_pmu, event);
+			if (!ret)
+				goto out_unlock;
+		}
 	}
 
 	/*
@@ -14587,22 +17121,15 @@ static struct pmu *perf_init_event(struct perf_event *event)
 	}
 
 again:
-#ifdef __SAFE_C__
-	scoped_guard (rcu) {
-		__unsafe {
-			pmu = __unsafe_forge_single(
-				struct pmu *,
-				(unsigned long)idr_find(&pmu_idr, type));
-		}
-	}
-#else
-	scoped_guard (rcu)
-		pmu = idr_find(&pmu_idr, type);
-#endif
+	rcu_read_lock();
+	pmu = perf_pmu_idr_find(type);
+	rcu_read_unlock();
 	if (pmu) {
 		if (event->attr.type != type && type != PERF_TYPE_RAW &&
-		    !(pmu->capabilities & PERF_PMU_CAP_EXTENDED_HW_TYPE))
-			return __safec_perf_err_pmu(-ENOENT);
+		    !(pmu->capabilities & PERF_PMU_CAP_EXTENDED_HW_TYPE)) {
+			ret_pmu = __safec_perf_err_pmu(-ENOENT);
+			goto out_unlock;
+		}
 
 		ret = perf_try_init_event(pmu, event);
 		if (ret == -ENOENT && event->attr.type != type && !extended_type) {
@@ -14610,29 +17137,18 @@ again:
 			goto again;
 		}
 
-		if (ret)
-			return __safec_perf_err_pmu(ret);
-
-		return pmu;
+		ret_pmu = ret ? __safec_perf_err_pmu(ret) : pmu;
+		goto out_unlock;
 	}
 
-	{
-		struct pmu *pmu_iter;
-
-		list_for_each_entry_rcu(pmu_iter, &pmus, entry, lockdep_is_held(&pmus_srcu)) {
-			ret = perf_try_init_event(pmu_iter, event);
-			if (!ret)
-				return pmu_iter;
-
-			if (ret != -ENOENT)
-				return __safec_perf_err_pmu(ret);
-		}
-	}
-
-	return __safec_perf_err_pmu(-ENOENT);
+	pmu = safec_find_pmu_for_event(event, &ret);
+	ret_pmu = pmu ? pmu : __safec_perf_err_pmu(ret);
+out_unlock:
+	pmus_srcu_read_unlock(srcu_idx);
+	return ret_pmu;
 }
 
-static void attach_sb_event(struct perf_event *event)
+__unsafe static void attach_sb_event(struct perf_event *event)
 {
 	struct pmu_event_list *pel = per_cpu_ptr(&pmu_sb_events, event->cpu);
 
@@ -14660,7 +17176,7 @@ static void account_freq_event_nohz(void)
 #ifdef CONFIG_NO_HZ_FULL
 	/* Lock so we don't race with concurrent unaccount */
 	spin_lock(&nr_freq_lock);
-	if (atomic_inc_return(&nr_freq_events) == 1)
+	if (safec_atomic_inc_return(&nr_freq_events) == 1)
 		tick_nohz_dep_set(TICK_DEP_BIT_PERF_EVENTS);
 	spin_unlock(&nr_freq_lock);
 #endif
@@ -14671,7 +17187,7 @@ static void account_freq_event(void)
 	if (tick_nohz_full_enabled())
 		account_freq_event_nohz();
 	else
-		atomic_inc(&nr_freq_events);
+		safec_atomic_inc(&nr_freq_events);
 }
 
 
@@ -14679,39 +17195,39 @@ static void account_event(struct perf_event *event)
 {
 	bool inc = false;
 
-	if (event->parent)
+	if (safec_event_parent(event))
 		return;
 
 	if (event->attach_state & (PERF_ATTACH_TASK | PERF_ATTACH_SCHED_CB))
 		inc = true;
 	if (event->attr.mmap || event->attr.mmap_data)
-		atomic_inc(&nr_mmap_events);
+		safec_atomic_inc(&nr_mmap_events);
 	if (event->attr.build_id)
-		atomic_inc(&nr_build_id_events);
+		safec_atomic_inc(&nr_build_id_events);
 	if (event->attr.comm)
-		atomic_inc(&nr_comm_events);
+		safec_atomic_inc(&nr_comm_events);
 	if (event->attr.namespaces)
-		atomic_inc(&nr_namespaces_events);
+		safec_atomic_inc(&nr_namespaces_events);
 	if (event->attr.cgroup)
-		atomic_inc(&nr_cgroup_events);
+		safec_atomic_inc(&nr_cgroup_events);
 	if (event->attr.task)
-		atomic_inc(&nr_task_events);
+		safec_atomic_inc(&nr_task_events);
 	if (event->attr.freq)
 		account_freq_event();
 	if (event->attr.context_switch) {
-		atomic_inc(&nr_switch_events);
+		safec_atomic_inc(&nr_switch_events);
 		inc = true;
 	}
-	if (has_branch_stack(event))
+	if (safec_has_branch_stack(event))
 		inc = true;
 	if (is_cgroup_event(event))
 		inc = true;
 	if (event->attr.ksymbol)
-		atomic_inc(&nr_ksymbol_events);
+		safec_atomic_inc(&nr_ksymbol_events);
 	if (event->attr.bpf_event)
-		atomic_inc(&nr_bpf_events);
+		safec_atomic_inc(&nr_bpf_events);
 	if (event->attr.text_poke)
-		atomic_inc(&nr_text_poke_events);
+		safec_atomic_inc(&nr_text_poke_events);
 
 	if (inc) {
 		/*
@@ -14719,11 +17235,11 @@ static void account_event(struct perf_event *event)
 		 * must complete *before* the perf_sched_count increment
 		 * becomes visible.
 		 */
-		if (atomic_inc_not_zero(&perf_sched_count))
+		if (safec_atomic_inc_not_zero(&perf_sched_count))
 			goto enabled;
 
-		mutex_lock(&perf_sched_mutex);
-		if (!atomic_read(&perf_sched_count)) {
+		perf_sched_mutex_lock();
+		if (!safec_atomic_read(&perf_sched_count)) {
 			static_branch_enable(&perf_sched_events);
 			/*
 			 * Guarantee that all CPUs observe they key change and
@@ -14736,8 +17252,8 @@ static void account_event(struct perf_event *event)
 		 * Now that we have waited for the sync_sched(), allow further
 		 * increments to by-pass the mutex.
 		 */
-		atomic_inc(&perf_sched_count);
-		mutex_unlock(&perf_sched_mutex);
+		safec_atomic_inc(&perf_sched_count);
+		perf_sched_mutex_unlock();
 	}
 enabled:
 
@@ -14747,14 +17263,65 @@ enabled:
 /*
  * Allocate and initialize an event structure
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+safec_event_set_self_leader(struct perf_event *event)
+{
+	event->group_leader = event;
+}
+
+static __always_inline void
+safec_init_event_pending_disable(struct perf_event *event)
+{
+	init_irq_work(&event->pending_disable_irq, perf_pending_disable);
+	event->pending_disable_irq.node.u_flags = IRQ_WORK_HARD_IRQ;
+}
+
+__unsafe static __always_inline void
+safec_free_owned_event(struct perf_event *_Owned event)
+{
+	__free_event(event);
+}
+
+__unsafe static __always_inline struct perf_event *_Static
+safec_publish_event(struct perf_event *_Owned event)
+{
+	return __unsafe_forge_single(struct perf_event *_Static,
+				     (unsigned long)event);
+}
+#else
+#define safec_event_set_self_leader(e) ((e)->group_leader = (e))
+#define safec_init_event_pending_disable(e) \
+	((e)->pending_disable_irq = IRQ_WORK_INIT_HARD(perf_pending_disable))
+#define safec_free_owned_event(e) __free_event(e)
+#define safec_publish_event(e) (e)
+#endif
+
+__unsafe static __always_inline void
+safec_event_set_parent(struct perf_event *event,
+		       struct perf_event *__safec_nullable parent)
+{
+	event->parent = parent;
+}
+
+__unsafe static __always_inline int
+safec_perf_cgroup_connect(int cgroup_fd, struct perf_event *event,
+			  struct perf_event_attr *attr,
+			  struct perf_event *__safec_nullable orig_leader)
+{
+	return perf_cgroup_connect(cgroup_fd, event, attr,
+				   orig_leader ? orig_leader : event);
+}
+
 static struct perf_event *
 perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		 struct task_struct *__safec_nullable task,
 		 struct perf_event *__safec_nullable group_leader,
 		 struct perf_event *__safec_nullable parent_event,
-		 perf_overflow_handler_t overflow_handler,
+		 perf_overflow_handler_t __safec_nullable overflow_handler,
 		 void *__safec_nullable context, int cgroup_fd)
 {
+	struct perf_event *__safec_nullable orig_leader = group_leader;
 	struct pmu *pmu;
 	struct hw_perf_event *hwc;
 	long err = -EINVAL;
@@ -14769,32 +17336,14 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		return __safec_perf_err_event(-EINVAL);
 	}
 
-	if (!perf_event_cache)
+	if (!safec_has_perf_event_cache())
 		return __safec_perf_err_event(-ENOMEM);
 
 	node = (cpu >= 0) ? cpu_to_node(cpu) : -1;
-#ifdef __SAFE_C__
-	struct perf_event *__single __safec_nullable event __free(__free_event);
-
-	__unsafe {
-		event = __unsafe_forge_single(
-			struct perf_event *,
-			(unsigned long)kmem_cache_alloc_node(
-				perf_event_cache, GFP_KERNEL | __GFP_ZERO, node));
-	}
-#else
-	struct perf_event *event __free(__free_event) =
-		kmem_cache_alloc_node(perf_event_cache, GFP_KERNEL | __GFP_ZERO, node);
-#endif
+	struct perf_event *_Owned __safec_nullable event =
+		safec_alloc_perf_event(node);
 	if (!event)
 		return __safec_perf_err_event(-ENOMEM);
-
-	/*
-	 * Single events are their own group leaders, with an
-	 * empty sibling list:
-	 */
-	if (!group_leader)
-		group_leader = event;
 
 	__unsafe {
 		mutex_init(&event->child_mutex);
@@ -14814,12 +17363,7 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 
 	init_waitqueue_head(&event->waitq);
 	init_irq_work(&event->pending_irq, perf_pending_irq);
-#ifdef __SAFE_C__
-	init_irq_work(&event->pending_disable_irq, perf_pending_disable);
-	event->pending_disable_irq.node.u_flags = IRQ_WORK_HARD_IRQ;
-#else
-	event->pending_disable_irq = IRQ_WORK_INIT_HARD(perf_pending_disable);
-#endif
+	safec_init_event_pending_disable(event);
 	init_task_work(&event->pending_task, perf_pending_task);
 
 	__unsafe {
@@ -14830,16 +17374,21 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	atomic_long_set(&event->refcount, 1);
 	event->cpu		= cpu;
 	event->attr		= *attr;
-	event->group_leader	= group_leader;
-	__unsafe {
-		event->pmu		= NULL;
-	}
+	/*
+	 * Single events are their own group leaders, with an
+	 * empty sibling list:
+	 */
+	if (orig_leader)
+		safec_event_set_leader(event, orig_leader);
+	else
+		safec_event_set_self_leader(event);
+	safec_event_set_pmu(event, NULL);
 	event->oncpu		= -1;
 
-	event->parent		= parent_event;
+	safec_event_set_parent(event, parent_event);
 
-	event->ns		= get_pid_ns(task_active_pid_ns(current));
-	event->id		= atomic64_inc_return(&perf_event_id);
+	safec_event_init_ns_from_current(event);
+	event->id		= safec_atomic64_inc_return(&perf_event_id);
 
 	event->state		= PERF_EVENT_STATE_INACTIVE;
 
@@ -14853,36 +17402,14 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		 * and we cannot use the ctx information because we need the
 		 * pmu before we get a ctx.
 		 */
-		event->hw.target = get_task_struct(task);
+		safec_event_set_target(event, get_task_struct(task));
 	}
 
-	event->clock = &local_clock;
+	safec_event_set_clock_fn(event, &local_clock);
 	if (parent_event)
-		event->clock = parent_event->clock;
+		safec_event_copy_clock(event, parent_event);
 
-	if (!overflow_handler && parent_event) {
-		overflow_handler = parent_event->overflow_handler;
-		context = parent_event->overflow_handler_context;
-#if defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_EVENT_TRACING)
-		if (parent_event->prog) {
-			struct bpf_prog *prog = parent_event->prog;
-
-			bpf_prog_inc(prog);
-			event->prog = prog;
-		}
-#endif
-	}
-
-	if (overflow_handler) {
-		event->overflow_handler	= overflow_handler;
-		event->overflow_handler_context = context;
-	} else if (is_write_backward(event)){
-		event->overflow_handler = perf_event_output_backward;
-		event->overflow_handler_context = NULL;
-	} else {
-		event->overflow_handler = perf_event_output_forward;
-		event->overflow_handler_context = NULL;
-	}
+	safec_event_init_overflow(event, parent_event, overflow_handler, context);
 
 	perf_event__state_init(event);
 
@@ -14902,15 +17429,19 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	 * collect per-thread samples.
 	 * See perf_output_read().
 	 */
-	if (has_inherit_and_sample_read(attr) && !(attr->sample_type & PERF_SAMPLE_TID))
-		return __safec_perf_err_event(-EINVAL);
+	if (has_inherit_and_sample_read(attr) && !(attr->sample_type & PERF_SAMPLE_TID)) {
+		err = -EINVAL;
+		goto err_free;
+	}
 
-	if (!has_branch_stack(event))
+	if (!safec_has_branch_stack(event))
 		event->attr.branch_sample_type = 0;
 
 	pmu = perf_init_event(event);
-	if (IS_ERR(pmu))
-		return __safec_perf_err_event(PTR_ERR(pmu));
+	if (IS_ERR(pmu)) {
+		err = PTR_ERR(pmu);
+		goto err_free;
+	}
 
 	/*
 	 * The PERF_ATTACH_TASK_DATA is set in the event_init()->hw_config().
@@ -14921,7 +17452,7 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	if (event->attach_state & PERF_ATTACH_TASK_DATA) {
 		err = attach_perf_ctx_data(event);
 		if (err)
-			return __safec_perf_err_event(err);
+			goto err_free;
 	}
 
 	/*
@@ -14929,88 +17460,68 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	 * events (they don't make sense as the cgroup will be different
 	 * on other CPUs in the uncore mask).
 	 */
-	if (pmu->task_ctx_nr == perf_invalid_context && (task || cgroup_fd != -1))
-		return __safec_perf_err_event(-EINVAL);
+	if (pmu->task_ctx_nr == perf_invalid_context && (task || cgroup_fd != -1)) {
+		err = -EINVAL;
+		goto err_free;
+	}
 
 	if (event->attr.aux_output &&
 	    (!(pmu->capabilities & PERF_PMU_CAP_AUX_OUTPUT) ||
-	     event->attr.aux_pause || event->attr.aux_resume))
-		return __safec_perf_err_event(-EOPNOTSUPP);
+	     event->attr.aux_pause || event->attr.aux_resume)) {
+		err = -EOPNOTSUPP;
+		goto err_free;
+	}
 
-	if (event->attr.aux_pause && event->attr.aux_resume)
-		return __safec_perf_err_event(-EINVAL);
+	if (event->attr.aux_pause && event->attr.aux_resume) {
+		err = -EINVAL;
+		goto err_free;
+	}
 
 	if (event->attr.aux_start_paused) {
-		if (!(pmu->capabilities & PERF_PMU_CAP_AUX_PAUSE))
-			return __safec_perf_err_event(-EOPNOTSUPP);
+		if (!(pmu->capabilities & PERF_PMU_CAP_AUX_PAUSE)) {
+			err = -EOPNOTSUPP;
+			goto err_free;
+		}
 		event->hw.aux_paused = 1;
 	}
 
 	if (cgroup_fd != -1) {
-		err = perf_cgroup_connect(cgroup_fd, event, attr, group_leader);
+		err = safec_perf_cgroup_connect(cgroup_fd, event, attr,
+						orig_leader);
 		if (err)
-			return __safec_perf_err_event(err);
+			goto err_free;
 	}
 
 	err = exclusive_event_init(event);
 	if (err)
-		return __safec_perf_err_event(err);
+		goto err_free;
 
-	if (has_addr_filter(event)) {
-		event->addr_filter_ranges = kzalloc_objs(struct perf_addr_filter_range,
-							 pmu->nr_addr_filters);
-		if (!event->addr_filter_ranges)
-			return __safec_perf_err_event(-ENOMEM);
-
-		/*
-		 * Clone the parent's vma offsets: they are valid until exec()
-		 * even if the mm is not shared with the parent.
-		 */
-		if (event->parent) {
-			struct perf_addr_filters_head *ifh = perf_event_addr_filters(event);
-
-			raw_spin_lock_irq(&ifh->lock);
-#ifdef __SAFE_C__
-			__unsafe {
-				size_t bytes = pmu->nr_addr_filters *
-					       sizeof(struct perf_addr_filter_range);
-
-				memcpy(__unsafe_forge_bidi_indexable(void *,
-								     event->addr_filter_ranges,
-								     bytes),
-				       __unsafe_forge_bidi_indexable(const void *,
-								     event->parent->addr_filter_ranges,
-								     bytes),
-				       bytes);
-			}
-#else
-			memcpy(event->addr_filter_ranges,
-			       event->parent->addr_filter_ranges,
-			       pmu->nr_addr_filters * sizeof(struct perf_addr_filter_range));
-#endif
-			raw_spin_unlock_irq(&ifh->lock);
-		}
+	if (safec_has_addr_filter(event)) {
+		err = safec_alloc_copy_addr_filters(event, parent_event,
+						    pmu->nr_addr_filters);
+		if (err)
+			goto err_free;
 
 		/* force hw sync on the address filters */
 		event->addr_filters_gen = 1;
 	}
 
-	if (!event->parent) {
+	if (!parent_event) {
 		if (event->attr.sample_type & PERF_SAMPLE_CALLCHAIN) {
 			err = get_callchain_buffers(attr->sample_max_stack);
 			if (err)
-				return __safec_perf_err_event(err);
+				goto err_free;
 			event->attach_state |= PERF_ATTACH_CALLCHAIN;
 		}
 	}
 
 	err = security_perf_event_alloc(event);
 	if (err)
-		return __safec_perf_err_event(err);
+		goto err_free;
 
 	err = mediated_pmu_account_event(event);
 	if (err)
-		return __safec_perf_err_event(err);
+		goto err_free;
 
 	/* symmetric to unaccount_event() in _free_event() */
 	account_event(event);
@@ -15019,10 +17530,15 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	 * Event creation should be under SRCU, see perf_pmu_unregister().
 	 */
 	lockdep_assert_held(&pmus_srcu);
-	scoped_guard (spinlock, &pmu->events_lock)
-		list_add(&event->pmu_list, &pmu->events);
+	spin_lock(&pmu->events_lock);
+	safec_pmu_list_add_event(event, pmu);
+	spin_unlock(&pmu->events_lock);
 
-	return_ptr(event);
+	return safec_publish_event(event);
+
+err_free:
+	safec_free_owned_event(event);
+	return __safec_perf_err_event(err);
 }
 
 static int perf_copy_attr(struct perf_event_attr __user *uattr,
@@ -15034,7 +17550,7 @@ static int perf_copy_attr(struct perf_event_attr __user *uattr,
 	/* Zero the full structure, so that a short copy will be nice. */
 	memset(attr, 0, sizeof(*attr));
 
-	ret = get_user(size, &uattr->size);
+	ret = safec_get_uattr_size(uattr, &size);
 	if (ret)
 		return ret;
 
@@ -15168,12 +17684,12 @@ out:
 	return ret;
 
 err_size:
-	put_user(sizeof(*attr), &uattr->size);
+	safec_put_uattr_size(uattr, sizeof(*attr));
 	ret = -E2BIG;
 	goto out;
 }
 
-static void mutex_lock_double(struct mutex *a, struct mutex *b)
+__unsafe static void mutex_lock_double(struct mutex *a, struct mutex *b)
 {
 	if (b < a)
 		swap(a, b);
@@ -15206,27 +17722,28 @@ perf_event_set_output(struct perf_event *event, struct perf_event *output_event)
 	/*
 	 * If its not a per-cpu rb, it must be the same task.
 	 */
-	if (output_event->cpu == -1 && output_event->hw.target != event->hw.target)
+	if (output_event->cpu == -1 &&
+	    safec_event_target(output_event) != safec_event_target(event))
 		goto out;
 
 	/*
 	 * Mixing clocks in the same buffer is trouble you don't need.
 	 */
-	if (output_event->clock != event->clock)
+	if (!safec_event_same_clock(output_event, event))
 		goto out;
 
 	/*
 	 * Either writing ring buffer from beginning or from end.
 	 * Mixing is not allowed.
 	 */
-	if (is_write_backward(output_event) != is_write_backward(event))
+	if (safec_is_write_backward(output_event) != safec_is_write_backward(event))
 		goto out;
 
 	/*
 	 * If both events generate aux data, they must be on the same PMU
 	 */
-	if (has_aux(event) && has_aux(output_event) &&
-	    event->pmu != output_event->pmu)
+	if (safec_has_aux(event) && safec_has_aux(output_event) &&
+	    safec_event_pmu(event) != safec_event_pmu(output_event))
 		goto out;
 
 	/*
@@ -15272,36 +17789,38 @@ out:
 
 static int perf_event_set_clock(struct perf_event *event, clockid_t clk_id)
 {
+	struct pmu *__safec_nullable pmu;
 	bool nmi_safe = false;
 
 	switch (clk_id) {
 	case CLOCK_MONOTONIC:
-		event->clock = &ktime_get_mono_fast_ns;
+		safec_event_set_clock_fn(event, &ktime_get_mono_fast_ns);
 		nmi_safe = true;
 		break;
 
 	case CLOCK_MONOTONIC_RAW:
-		event->clock = &ktime_get_raw_fast_ns;
+		safec_event_set_clock_fn(event, &ktime_get_raw_fast_ns);
 		nmi_safe = true;
 		break;
 
 	case CLOCK_REALTIME:
-		event->clock = &ktime_get_real_ns;
+		safec_event_set_clock_fn(event, &ktime_get_real_ns);
 		break;
 
 	case CLOCK_BOOTTIME:
-		event->clock = &ktime_get_boottime_ns;
+		safec_event_set_clock_fn(event, &ktime_get_boottime_ns);
 		break;
 
 	case CLOCK_TAI:
-		event->clock = &ktime_get_clocktai_ns;
+		safec_event_set_clock_fn(event, &ktime_get_clocktai_ns);
 		break;
 
 	default:
 		return -EINVAL;
 	}
 
-	if (!nmi_safe && !(event->pmu->capabilities & PERF_PMU_CAP_NO_NMI))
+	pmu = safec_event_pmu(event);
+	if (!nmi_safe && (!pmu || !(pmu->capabilities & PERF_PMU_CAP_NO_NMI)))
 		return -EINVAL;
 
 	return 0;
@@ -15318,9 +17837,7 @@ perf_check_permission(struct perf_event_attr *attr, struct task_struct *task)
 		 * perf_event_attr::sigtrap sends signals to the other task.
 		 * Require the current task to also have CAP_KILL.
 		 */
-		rcu_read_lock();
-		is_capable &= ns_capable(__task_cred(task)->user_ns, CAP_KILL);
-		rcu_read_unlock();
+		is_capable &= safec_task_ns_capable(task, CAP_KILL);
 
 		/*
 		 * If the required capabilities aren't available, checks for
@@ -15347,6 +17864,17 @@ perf_check_permission(struct perf_event_attr *attr, struct task_struct *task)
  * @group_fd:		group leader event fd
  * @flags:		perf event open flags
  */
+__unsafe static __always_inline struct perf_cpu_context *
+safec_ctx_to_cpuctx(struct perf_event_context *ctx)
+{
+	return container_of(ctx, struct perf_cpu_context, ctx);
+}
+
+__unsafe static __always_inline bool safec_perf_cpu_is_online(int cpu)
+{
+	return per_cpu_ptr(&perf_cpu_context, cpu)->online;
+}
+
 SYSCALL_DEFINE5(perf_event_open,
 		struct perf_event_attr __user *, attr_uptr,
 		pid_t, pid, int, cpu, int, group_fd, unsigned long, flags)
@@ -15360,6 +17888,7 @@ SYSCALL_DEFINE5(perf_event_open,
 	struct perf_event_context *ctx;
 	struct file *event_file = NULL;
 	struct task_struct *__safec_nullable task = 0;
+	struct safec_task_box task_box = {};
 #else
 	struct perf_event *group_leader = NULL, *output_event = NULL;
 	struct perf_event_pmu_context *pmu_ctx;
@@ -15368,13 +17897,15 @@ SYSCALL_DEFINE5(perf_event_open,
 	struct perf_event_context *ctx;
 	struct file *event_file = NULL;
 	struct task_struct *task = NULL;
+	struct safec_task_box task_box = {};
 #endif
-	struct pmu *pmu;
+	struct pmu *_Static __safec_nullable pmu;
 	int event_fd;
 	int move_group = 0;
-	int err;
+	int err, srcu_idx;
 	int f_flags = O_RDWR;
 	int cgroup_fd = -1;
+	struct fd group = EMPTY_FD;
 
 	/* for future expandability... */
 	if (flags & ~PERF_FLAG_ALL)
@@ -15443,15 +17974,15 @@ SYSCALL_DEFINE5(perf_event_open,
 	/*
 	 * Event creation should be under SRCU, see perf_pmu_unregister().
 	 */
-	guard(srcu)(&pmus_srcu);
+	srcu_idx = pmus_srcu_read_lock();
 
-	CLASS(fd, group)(group_fd);     // group_fd == -1 => empty
+	group = fdget(group_fd);     // group_fd == -1 => empty
 	if (group_fd != -1) {
-		if (!is_perf_file(group)) {
+		if (!safec_perf_is_fd_event(&group, &perf_fops)) {
 			err = -EBADF;
 			goto err_fd;
 		}
-		group_leader = __safec_perf_file_event(fd_file(group));
+		group_leader = safec_perf_fd_event(&group);
 		if (!group_leader || group_leader->state <= PERF_EVENT_STATE_EXIT) {
 			err = -ENODEV;
 			goto err_fd;
@@ -15463,11 +17994,10 @@ SYSCALL_DEFINE5(perf_event_open,
 	}
 
 	if (pid != -1 && !(flags & PERF_FLAG_PID_CGROUP)) {
-		task = find_lively_task_by_vpid(pid);
-		if (IS_ERR(task)) {
-			err = PTR_ERR(task);
+		err = find_lively_task_by_vpid_box(pid, &task_box);
+		if (err)
 			goto err_fd;
-		}
+		task = safec_task_box_get(&task_box);
 	}
 
 	if (task && group_leader &&
@@ -15486,8 +18016,15 @@ SYSCALL_DEFINE5(perf_event_open,
 		goto err_task;
 	}
 
-	if (is_sampling_event(event)) {
-		if (event->pmu->capabilities & PERF_PMU_CAP_NO_INTERRUPT) {
+	pmu = safec_pmu_static(safec_event_pmu(event));
+	if (!pmu) {
+		WARN_ON_ONCE(1);
+		err = -EINVAL;
+		goto err_alloc;
+	}
+
+	if (safec_is_sampling_event(event)) {
+		if (pmu->capabilities & PERF_PMU_CAP_NO_INTERRUPT) {
 			err = -EOPNOTSUPP;
 			goto err_alloc;
 		}
@@ -15497,8 +18034,6 @@ SYSCALL_DEFINE5(perf_event_open,
 	 * Special case software events and allow them to be part of
 	 * any hardware group.
 	 */
-	pmu = event->pmu;
-
 	if (attr.use_clockid) {
 		err = perf_event_set_clock(event, attr.clockid);
 		if (err)
@@ -15509,7 +18044,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		event->event_caps |= PERF_EV_CAP_SOFTWARE;
 
 	if (task) {
-		err = down_read_interruptible(&task->signal->exec_update_lock);
+		err = safec_down_read_exec_update(task);
 		if (err)
 			goto err_alloc;
 
@@ -15535,7 +18070,7 @@ SYSCALL_DEFINE5(perf_event_open,
 
 	mutex_lock(&ctx->mutex);
 
-	if (__safec_perf_is_tombstone(ctx->task)) {
+	if (__safec_perf_is_task_tombstone(safec_ctx_task(ctx))) {
 		err = -ESRCH;
 		goto err_locked;
 	}
@@ -15547,9 +18082,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * We use the perf_cpu_context::ctx::mutex to serialize against
 		 * the hotplug notifiers. See perf_event_{init,exit}_cpu().
 		 */
-		struct perf_cpu_context *cpuctx = per_cpu_ptr(&perf_cpu_context, event->cpu);
-
-		if (!cpuctx->online) {
+		if (!safec_perf_cpu_is_online(event->cpu)) {
 			err = -ENODEV;
 			goto err_locked;
 		}
@@ -15562,11 +18095,11 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * Do not allow a recursive hierarchy (this new sibling
 		 * becoming part of another group-sibling):
 		 */
-		if (group_leader->group_leader != group_leader)
+		if (safec_event_leader(group_leader) != group_leader)
 			goto err_locked;
 
 		/* All events in a group should have the same clock */
-		if (group_leader->clock != event->clock)
+		if (!safec_event_same_clock(group_leader, event))
 			goto err_locked;
 
 		/*
@@ -15580,7 +18113,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		/*
 		 * Make sure we're both on the same context; either task or cpu.
 		 */
-		if (group_leader->ctx != ctx)
+		if (safec_event_ctx(group_leader) != ctx)
 			goto err_locked;
 
 		/* Recheck under ctx::mutex to serialize against remove-on-exec. */
@@ -15595,8 +18128,10 @@ SYSCALL_DEFINE5(perf_event_open,
 		if (attr.exclusive || attr.pinned)
 			goto err_locked;
 
-		if (is_software_event(event) &&
-		    !in_software_context(group_leader)) {
+		if (safec_is_software_event(event) &&
+		    !safec_in_software_context(group_leader)) {
+			struct perf_event_pmu_context *__safec_nullable leader_epc;
+
 			/*
 			 * If the event is a sw event, but the group_leader
 			 * is on hw context.
@@ -15608,11 +18143,16 @@ SYSCALL_DEFINE5(perf_event_open,
 			 * Note the comment that goes with struct
 			 * perf_event_pmu_context.
 			 */
-			if (!group_leader->pmu_ctx)
+			leader_epc = safec_event_epc(group_leader);
+			if (!leader_epc)
 				goto err_locked;
-			pmu = group_leader->pmu_ctx->pmu;
-		} else if (!is_software_event(event)) {
-			if (is_software_event(group_leader) &&
+			pmu = safec_pmu_static(safec_epc_pmu(leader_epc));
+			if (!pmu)
+				goto err_locked;
+		} else if (!safec_is_software_event(event)) {
+			struct perf_event_pmu_context *__safec_nullable leader_epc;
+
+			if (safec_is_software_event(group_leader) &&
 			    (group_leader->group_caps & PERF_EV_CAP_SOFTWARE)) {
 				/*
 				 * In case the group is a pure software group, and we
@@ -15623,9 +18163,9 @@ SYSCALL_DEFINE5(perf_event_open,
 			}
 
 			/* Don't allow group of multiple hw events from different pmus */
-			if (!in_software_context(group_leader) &&
-			    (!group_leader->pmu_ctx ||
-			     group_leader->pmu_ctx->pmu != pmu))
+			leader_epc = safec_event_epc(group_leader);
+			if (!safec_in_software_context(group_leader) &&
+			    (!leader_epc || safec_epc_pmu(leader_epc) != pmu))
 				goto err_locked;
 		}
 	}
@@ -15638,7 +18178,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		err = PTR_ERR(pmu_ctx);
 		goto err_locked;
 	}
-	event->pmu_ctx = pmu_ctx;
+	safec_event_set_epc(event, pmu_ctx);
 
 	if (output_event) {
 		err = perf_event_set_output(event, output_event);
@@ -15665,14 +18205,9 @@ SYSCALL_DEFINE5(perf_event_open,
 		goto err_context;
 	}
 
-	WARN_ON_ONCE(ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(ctx));
 
-#ifdef __SAFE_C__
-	event_file = anon_inode_getfile("[perf_event]", &perf_fops,
-					__safec_perf_forge_ptr(event), f_flags);
-#else
-	event_file = anon_inode_getfile("[perf_event]", &perf_fops, event, f_flags);
-#endif
+	event_file = safec_perf_event_getfile(event, &perf_fops, f_flags);
 	if (IS_ERR(event_file)) {
 		err = PTR_ERR(event_file);
 		event_file = NULL;
@@ -15686,11 +18221,12 @@ SYSCALL_DEFINE5(perf_event_open,
 
 	if (move_group && group_leader) {
 		perf_remove_from_context(group_leader, 0);
-		put_pmu_ctx(group_leader->pmu_ctx);
+		put_pmu_ctx(safec_event_epc(group_leader));
 
-		for_each_sibling_event(sibling, group_leader) {
+		safec_for_each_entry(safec_sib_list, sibling,
+				     &group_leader->sibling_list) {
 			perf_remove_from_context(sibling, 0);
-			put_pmu_ctx(sibling->pmu_ctx);
+			put_pmu_ctx(safec_event_epc(sibling));
 		}
 
 		/*
@@ -15703,8 +18239,9 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * By installing siblings first we NO-OP because they're not
 		 * reachable through the group lists.
 		 */
-		for_each_sibling_event(sibling, group_leader) {
-			sibling->pmu_ctx = pmu_ctx;
+		safec_for_each_entry(safec_sib_list, sibling,
+				     &group_leader->sibling_list) {
+			safec_event_set_epc(sibling, pmu_ctx);
 			get_pmu_ctx(pmu_ctx);
 			perf_event__state_init(sibling);
 			perf_install_in_context(ctx, sibling, sibling->cpu);
@@ -15715,7 +18252,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * event. What we want here is event in the initial
 		 * startup state, ready to be add into new context.
 		 */
-		group_leader->pmu_ctx = pmu_ctx;
+		safec_event_set_epc(group_leader, pmu_ctx);
 		get_pmu_ctx(pmu_ctx);
 		perf_event__state_init(group_leader);
 		perf_install_in_context(ctx, group_leader, group_leader->cpu);
@@ -15730,7 +18267,7 @@ SYSCALL_DEFINE5(perf_event_open,
 	perf_event__header_size(event);
 	perf_event__id_header_size(event);
 
-	event->owner = current;
+	safec_event_set_owner_curr(event);
 
 	perf_install_in_context(ctx, event, event->cpu);
 	perf_unpin_context(ctx);
@@ -15744,12 +18281,12 @@ SYSCALL_DEFINE5(perf_event_open,
 	 * owner_entry is linked, leaving an ownerless event on
 	 * current->perf_event_list that perf_release() won't unlink.
 	 */
-	mutex_lock(&current->perf_event_mutex);
-	list_add_tail(&event->owner_entry, &current->perf_event_list);
-	mutex_unlock(&current->perf_event_mutex);
+	safec_current_perf_mutex_lock();
+	safec_current_add_owner_entry(event);
+	safec_current_perf_mutex_unlock();
 
 	if (task) {
-		up_read(&task->signal->exec_update_lock);
+		safec_up_read_exec_update(task);
 		put_task_struct(task);
 	}
 
@@ -15760,24 +18297,30 @@ SYSCALL_DEFINE5(perf_event_open,
 	 * the pointer to itself in perf_group_detach().
 	 */
 	fd_install(event_fd, event_file);
+	fdput(group);
+	pmus_srcu_read_unlock(srcu_idx);
 	return event_fd;
 
 err_context:
-	put_pmu_ctx(event->pmu_ctx);
-	event->pmu_ctx = NULL; /* _free_event() */
+	if (safec_event_epc(event)) {
+		put_pmu_ctx(safec_event_epc(event));
+		safec_event_set_epc(event, NULL); /* _free_event() */
+	}
 err_locked:
 	mutex_unlock(&ctx->mutex);
 	perf_unpin_context(ctx);
 	put_ctx(ctx);
 err_cred:
 	if (task)
-		up_read(&task->signal->exec_update_lock);
+		safec_up_read_exec_update(task);
 err_alloc:
 	put_event(event);
 err_task:
 	if (task)
 		put_task_struct(task);
 err_fd:
+	fdput(group);
+	pmus_srcu_read_unlock(srcu_idx);
 	put_unused_fd(event_fd);
 	return err;
 }
@@ -15801,7 +18344,7 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 	struct perf_event_context *ctx;
 	struct perf_event *event;
 	struct pmu *pmu;
-	int err;
+	int err, srcu_idx;
 
 	/*
 	 * Grouping is not supported for kernel events, neither is 'AUX',
@@ -15813,7 +18356,7 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 	/*
 	 * Event creation should be under SRCU, see perf_pmu_unregister().
 	 */
-	guard(srcu)(&pmus_srcu);
+	srcu_idx = pmus_srcu_read_lock();
 
 	event = perf_event_alloc(attr, cpu, task, NULL, NULL,
 				 overflow_handler, context, -1);
@@ -15823,8 +18366,13 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 	}
 
 	/* Mark owner so we could distinguish it from user events. */
-	__safec_perf_set_tombstone(event->owner);
-	pmu = event->pmu;
+	__safec_perf_set_owner_tombstone(event);
+	pmu = safec_event_pmu(event);
+	if (!pmu) {
+		WARN_ON_ONCE(1);
+		err = -EINVAL;
+		goto err_alloc;
+	}
 
 	if (pmu->task_ctx_nr == perf_sw_context)
 		event->event_caps |= PERF_EV_CAP_SOFTWARE;
@@ -15838,9 +18386,9 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 		goto err_alloc;
 	}
 
-	WARN_ON_ONCE(ctx->parent_ctx);
+	WARN_ON_ONCE(safec_ctx_parent(ctx));
 	mutex_lock(&ctx->mutex);
-	if (__safec_perf_is_tombstone(ctx->task)) {
+	if (__safec_perf_is_task_tombstone(safec_ctx_task(ctx))) {
 		err = -ESRCH;
 		goto err_unlock;
 	}
@@ -15850,7 +18398,7 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 		err = PTR_ERR(pmu_ctx);
 		goto err_unlock;
 	}
-	event->pmu_ctx = pmu_ctx;
+	safec_event_set_epc(event, pmu_ctx);
 
 	if (!task) {
 		/*
@@ -15859,8 +18407,8 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 		 * We use the perf_cpu_context::ctx::mutex to serialize against
 		 * the hotplug notifiers. See perf_event_{init,exit}_cpu().
 		 */
-		struct perf_cpu_context *cpuctx =
-			container_of(ctx, struct perf_cpu_context, ctx);
+		struct perf_cpu_context *cpuctx = safec_ctx_to_cpuctx(ctx);
+
 		if (!cpuctx->online) {
 			err = -ENODEV;
 			goto err_pmu_ctx;
@@ -15876,6 +18424,7 @@ perf_event_create_kernel_counter(struct perf_event_attr *attr, int cpu,
 	perf_unpin_context(ctx);
 	mutex_unlock(&ctx->mutex);
 
+	pmus_srcu_read_unlock(srcu_idx);
 	return event;
 
 err_pmu_ctx:
@@ -15888,23 +18437,34 @@ err_unlock:
 err_alloc:
 	put_event(event);
 err:
+	pmus_srcu_read_unlock(srcu_idx);
 	return __safec_perf_err_event(err);
 }
 EXPORT_SYMBOL_GPL(perf_event_create_kernel_counter);
 
-static void __perf_pmu_remove(struct perf_event_context *ctx, struct pmu *pmu,
-			      struct list_head *events)
+__unsafe static bool
+safec_pmu_detach_one(struct perf_event_context *ctx, struct pmu *pmu,
+		     struct list_head *events)
 {
-	struct perf_event *event, *tmp;
+	struct perf_event *event;
 
-	list_for_each_entry_safe(event, tmp, &ctx->event_list, event_entry) {
+	list_for_each_entry(event, &ctx->event_list, event_entry) {
 		if (!event->pmu_ctx || event->pmu_ctx->pmu != pmu)
 			continue;
 
 		perf_remove_from_context(event, 0);
 		put_pmu_ctx(event->pmu_ctx);
 		list_add(&event->migrate_entry, events);
+		return true;
 	}
+	return false;
+}
+
+static void __perf_pmu_remove(struct perf_event_context *ctx, struct pmu *pmu,
+			      struct list_head *events)
+{
+	while (safec_pmu_detach_one(ctx, pmu, events))
+		;
 }
 
 static void __perf_pmu_install_event(struct pmu *pmu,
@@ -15912,13 +18472,13 @@ static void __perf_pmu_install_event(struct pmu *pmu,
 				     int cpu, struct perf_event *event)
 {
 	struct perf_event_pmu_context *epc;
-	struct perf_event_context *old_ctx = event->ctx;
+	struct perf_event_context *old_ctx = safec_event_ctx(event);
 
 	get_ctx(ctx); /* normally find_get_context() */
 
 	event->cpu = cpu;
 	epc = find_get_pmu_context(pmu, ctx, event);
-	event->pmu_ctx = epc;
+	safec_event_set_epc(event, epc);
 
 	if (event->state >= PERF_EVENT_STATE_OFF)
 		event->state = PERF_EVENT_STATE_INACTIVE;
@@ -15930,10 +18490,24 @@ static void __perf_pmu_install_event(struct pmu *pmu,
 	put_ctx(old_ctx);
 }
 
+__unsafe static struct perf_event *__safec_nullable
+safec_mig_pop(struct list_head *events, bool nonleader_only)
+{
+	struct perf_event *event;
+
+	list_for_each_entry(event, events, migrate_entry) {
+		if (nonleader_only && event->group_leader == event)
+			continue;
+		list_del(&event->migrate_entry);
+		return event;
+	}
+	return NULL;
+}
+
 static void __perf_pmu_install(struct perf_event_context *ctx,
 			       int cpu, struct pmu *pmu, struct list_head *events)
 {
-	struct perf_event *event, *tmp;
+	struct perf_event *event;
 
 	/*
 	 * Re-instate events in 2 passes.
@@ -15943,22 +18517,15 @@ static void __perf_pmu_install(struct perf_event_context *ctx,
 	 * leader will enable its siblings, even if those are still on the old
 	 * context.
 	 */
-	list_for_each_entry_safe(event, tmp, events, migrate_entry) {
-		if (event->group_leader == event)
-			continue;
-
-		list_del(&event->migrate_entry);
+	while ((event = safec_mig_pop(events, true)))
 		__perf_pmu_install_event(pmu, ctx, cpu, event);
-	}
 
 	/*
 	 * Once all the siblings are setup properly, install the group leaders
 	 * to make it go.
 	 */
-	list_for_each_entry_safe(event, tmp, events, migrate_entry) {
-		list_del(&event->migrate_entry);
+	while ((event = safec_mig_pop(events, false)))
 		__perf_pmu_install_event(pmu, ctx, cpu, event);
-	}
 }
 
 void perf_pmu_migrate_context(struct pmu *pmu, int src_cpu, int dst_cpu)
@@ -15970,8 +18537,8 @@ void perf_pmu_migrate_context(struct pmu *pmu, int src_cpu, int dst_cpu)
 	 * Since per-cpu context is persistent, no need to grab an extra
 	 * reference.
 	 */
-	src_ctx = &per_cpu_ptr(&perf_cpu_context, src_cpu)->ctx;
-	dst_ctx = &per_cpu_ptr(&perf_cpu_context, dst_cpu)->ctx;
+	src_ctx = &perf_cpu_cpuctx(src_cpu)->ctx;
+	dst_ctx = &perf_cpu_cpuctx(dst_cpu)->ctx;
 
 	/*
 	 * See perf_event_ctx_lock() for comments on the details
@@ -15995,18 +18562,25 @@ void perf_pmu_migrate_context(struct pmu *pmu, int src_cpu, int dst_cpu)
 }
 EXPORT_SYMBOL_GPL(perf_pmu_migrate_context);
 
-static void sync_child_event(struct perf_event *child_event,
-			     struct task_struct *task)
+__unsafe static __always_inline void
+safec_perf_event_read_event(struct perf_event *child_event,
+			    const struct task_struct *task)
 {
-	struct perf_event *parent_event = child_event->parent;
+	perf_event_read_event(child_event, (struct task_struct *)task);
+}
+
+static void sync_child_event(struct perf_event *child_event,
+			     const struct task_struct *task)
+{
+	struct perf_event *__safec_nullable parent_event = safec_event_parent(child_event);
 	u64 child_val;
 
 	if (!parent_event)
 		return;
 
 	if (child_event->attr.inherit_stat) {
-		if (task && !__safec_perf_is_tombstone(task))
-			perf_event_read_event(child_event, task);
+		if (task && !__safec_perf_is_task_tombstone(task))
+			safec_perf_event_read_event(child_event, task);
 	}
 
 	child_val = perf_event_count(child_event, false);
@@ -16023,11 +18597,11 @@ static void sync_child_event(struct perf_event *child_event,
 
 static void
 perf_event_exit_event(struct perf_event *event,
-		      struct perf_event_context *ctx,
-		      struct task_struct *__safec_nullable task,
+		      const struct perf_event_context *ctx,
+		      const struct task_struct *__safec_nullable task,
 		      unsigned long detach_flags)
 {
-	struct perf_event *parent_event = event->parent;
+	struct perf_event *__safec_nullable parent_event = safec_event_parent(event);
 	unsigned int attach_state = 0;
 
 	detach_flags |= DETACH_EXIT;
@@ -16089,10 +18663,24 @@ perf_event_exit_event(struct perf_event *event,
 	perf_event_wakeup(event);
 }
 
+__unsafe static inline struct perf_event_context *__safec_nullable
+safec_perf_exit_detach_ctx(struct perf_event_context *ctx)
+{
+	struct task_struct *task = ctx->task;
+	struct perf_event_context *clone_ctx;
+
+	RCU_INIT_POINTER(task->perf_event_ctxp, NULL);
+	put_ctx(ctx); /* cannot be last */
+	__safec_perf_set_ctx_task_tombstone(ctx);
+	clone_ctx = unclone_ctx(ctx);
+	put_task_struct(task); /* cannot be last */
+	return clone_ctx;
+}
+
 static void perf_event_exit_task_context(struct task_struct *task, bool exit)
 {
 	struct perf_event_context *ctx, *clone_ctx = NULL;
-	struct perf_event *child_event, *next;
+	struct perf_event *child_event, *next = NULL;
 
 	ctx = perf_pin_task_context(task);
 	if (!ctx)
@@ -16123,12 +18711,7 @@ static void perf_event_exit_task_context(struct task_struct *task, bool exit)
 	 * Now that the context is inactive, destroy the task <-> ctx relation
 	 * and mark the context dead.
 	 */
-	RCU_INIT_POINTER(task->perf_event_ctxp, NULL);
-	put_ctx(ctx); /* cannot be last */
-	__safec_perf_set_tombstone(ctx->task);
-	put_task_struct(task); /* cannot be last */
-
-	clone_ctx = unclone_ctx(ctx);
+	clone_ctx = safec_perf_exit_detach_ctx(ctx);
 	raw_spin_unlock_irq(&ctx->lock);
 
 	if (clone_ctx)
@@ -16142,7 +18725,8 @@ static void perf_event_exit_task_context(struct task_struct *task, bool exit)
 	if (exit)
 		perf_event_task(task, ctx, 0);
 
-	list_for_each_entry_safe(child_event, next, &ctx->event_list, event_entry)
+	safec_for_each_entry_safe(safec_evt_list, child_event, next,
+				  &ctx->event_list)
 		perf_event_exit_event(child_event, ctx, exit ? task : 0, 0);
 
 	mutex_unlock(&ctx->mutex);
@@ -16173,23 +18757,32 @@ static void perf_event_exit_task_context(struct task_struct *task, bool exit)
  * Can be called with exec_update_lock held when called from
  * setup_new_exec().
  */
+__unsafe static struct perf_event *__safec_nullable
+safec_owner_list_pop(struct task_struct *task)
+{
+	struct perf_event *event;
+
+	event = list_first_entry_or_null(&task->perf_event_list,
+					 struct perf_event, owner_entry);
+	if (event)
+		list_del_init(&event->owner_entry);
+	return event;
+}
+
 void perf_event_exit_task(struct task_struct *task)
 {
-	struct perf_event *event, *tmp;
+	struct perf_event *event;
 
-	WARN_ON_ONCE(task != current);
+	WARN_ON_ONCE(!safec_is_current(task));
 
 	mutex_lock(&task->perf_event_mutex);
-	list_for_each_entry_safe(event, tmp, &task->perf_event_list,
-				 owner_entry) {
-		list_del_init(&event->owner_entry);
-
+	while ((event = safec_owner_list_pop(task))) {
 		/*
 		 * Ensure the list deletion is visible before we clear
 		 * the owner, closes a race against perf_release() where
 		 * we need to serialize on the owner->perf_event_mutex.
 		 */
-		smp_store_release(&event->owner, 0);
+		safec_event_clear_owner_rel(event);
 	}
 	mutex_unlock(&task->perf_event_mutex);
 
@@ -16230,7 +18823,7 @@ void perf_event_delayed_put(struct task_struct *task)
 	WARN_ON_ONCE(task->perf_event_ctxp);
 }
 
-struct file *perf_event_get(unsigned int fd)
+__unsafe struct file *perf_event_get(unsigned int fd)
 {
 	struct file *file = fget(fd);
 	if (!file)
@@ -16246,7 +18839,7 @@ struct file *perf_event_get(unsigned int fd)
 
 const struct perf_event *perf_get_event(struct file *file)
 {
-	if (file->f_op != &perf_fops)
+	if (!safec_file_has_fops(file, &perf_fops))
 		return __safec_perf_err_cevent(-EINVAL);
 
 	return __safec_perf_file_event(file);
@@ -16297,16 +18890,18 @@ EXPORT_SYMBOL_GPL(perf_allow_tracepoint);
  */
 static struct perf_event *__safec_nullable
 inherit_event(struct perf_event *parent_event,
-	      struct task_struct *parent,
 	      struct perf_event_context *parent_ctx,
 	      struct task_struct *child,
-	      struct perf_event *__safec_nullable group_leader,
-	      struct perf_event_context *child_ctx)
+	      struct perf_event *__safec_nullable group_leader)
 {
 	enum perf_event_state parent_state = parent_event->state;
+	struct perf_event *__safec_nullable grandparent;
+	struct perf_event_pmu_context *__safec_nullable parent_epc;
 	struct perf_event_pmu_context *pmu_ctx;
+	struct perf_event_context *__safec_nullable child_ctx;
 	struct perf_event *child_event;
 	unsigned long flags;
+	int srcu_idx;
 
 	/*
 	 * Instead of creating recursive hierarchies of events,
@@ -16314,8 +18909,9 @@ inherit_event(struct perf_event *parent_event,
 	 * which has a filp for sure, which we use as the reference
 	 * count:
 	 */
-	if (parent_event->parent)
-		parent_event = parent_event->parent;
+	grandparent = safec_event_parent(parent_event);
+	if (grandparent)
+		parent_event = grandparent;
 
 	if (parent_event->state <= PERF_EVENT_STATE_REVOKED)
 		return NULL;
@@ -16323,29 +18919,51 @@ inherit_event(struct perf_event *parent_event,
 	/*
 	 * Event creation should be under SRCU, see perf_pmu_unregister().
 	 */
-	guard(srcu)(&pmus_srcu);
+	srcu_idx = pmus_srcu_read_lock();
 
 	child_event = perf_event_alloc(&parent_event->attr,
 					   parent_event->cpu,
 					   child,
 					   group_leader, parent_event,
 					   NULL, NULL, -1);
-	if (IS_ERR(child_event))
+	if (IS_ERR(child_event)) {
+		pmus_srcu_read_unlock(srcu_idx);
 		return child_event;
+	}
 
-	get_ctx(child_ctx);
-	child_event->ctx = child_ctx;
-
-	if (!parent_event->pmu_ctx) {
+	parent_epc = safec_event_epc(parent_event);
+	if (!parent_epc) {
+		pmus_srcu_read_unlock(srcu_idx);
 		free_event(child_event);
 		return __safec_perf_err_event(-EINVAL);
 	}
-	pmu_ctx = find_get_pmu_context(parent_event->pmu_ctx->pmu, child_ctx, child_event);
+
+	child_ctx = safec_task_rcu_ctxp(child);
+	if (!child_ctx) {
+		pmus_srcu_read_unlock(srcu_idx);
+		free_event(child_event);
+		return __safec_perf_err_event(-EINVAL);
+	}
+
+	get_ctx(child_ctx);
+	safec_event_set_ctx(child_event, child_ctx);
+
+	{
+		struct pmu *parent_pmu = safec_epc_pmu(parent_epc);
+
+		if (!parent_pmu) {
+			pmus_srcu_read_unlock(srcu_idx);
+			free_event(child_event);
+			return __safec_perf_err_event(-EINVAL);
+		}
+		pmu_ctx = find_get_pmu_context(parent_pmu, child_ctx, child_event);
+	}
 	if (IS_ERR(pmu_ctx)) {
+		pmus_srcu_read_unlock(srcu_idx);
 		free_event(child_event);
 		return __safec_perf_err_event(PTR_ERR(pmu_ctx));
 	}
-	child_event->pmu_ctx = pmu_ctx;
+	safec_event_set_epc(child_event, pmu_ctx);
 
 	/*
 	 * is_orphaned_event() and list_add_tail(&parent_event->child_list)
@@ -16357,9 +18975,11 @@ inherit_event(struct perf_event *parent_event,
 	if (is_orphaned_event(parent_event) ||
 	    !atomic_long_inc_not_zero(&parent_event->refcount)) {
 		mutex_unlock(&parent_event->child_mutex);
+		pmus_srcu_read_unlock(srcu_idx);
 		free_event(child_event);
 		return NULL;
 	}
+	pmus_srcu_read_unlock(srcu_idx);
 
 	/*
 	 * Make the child state follow the state of the parent event,
@@ -16381,9 +19001,7 @@ inherit_event(struct perf_event *parent_event,
 		local64_set(&hwc->period_left, sample_period);
 	}
 
-	child_event->overflow_handler = parent_event->overflow_handler;
-	child_event->overflow_handler_context
-		= parent_event->overflow_handler_context;
+	safec_event_copy_overflow(child_event, parent_event);
 
 	/*
 	 * Precalculate sample_data sizes
@@ -16419,17 +19037,14 @@ inherit_event(struct perf_event *parent_event,
  *  - <0 on error
  */
 static int inherit_group(struct perf_event *parent_event,
-	      struct task_struct *parent,
-	      struct perf_event_context *parent_ctx,
-	      struct task_struct *child,
-	      struct perf_event_context *child_ctx)
+			 struct perf_event_context *parent_ctx,
+			 struct task_struct *child)
 {
-	struct perf_event *leader;
+	struct perf_event *__safec_nullable leader;
 	struct perf_event *sub;
-	struct perf_event *child_ctr;
+	struct perf_event *__safec_nullable child_ctr;
 
-	leader = inherit_event(parent_event, parent, parent_ctx,
-				 child, NULL, child_ctx);
+	leader = inherit_event(parent_event, parent_ctx, child, NULL);
 	if (IS_ERR(leader))
 		return PTR_ERR(leader);
 	/*
@@ -16437,19 +19052,44 @@ static int inherit_group(struct perf_event *parent_event,
 	 * case inherit_event() will create individual events, similar to what
 	 * perf_group_detach() would do anyway.
 	 */
-	for_each_sibling_event(sub, parent_event) {
-		child_ctr = inherit_event(sub, parent, parent_ctx,
-					    child, leader, child_ctx);
+	safec_for_each_entry(safec_sib_list, sub, &parent_event->sibling_list) {
+		child_ctr = inherit_event(sub, parent_ctx, child, leader);
 		if (IS_ERR(child_ctr))
 			return PTR_ERR(child_ctr);
 
-		if (sub->aux_event == parent_event && child_ctr &&
-		    !perf_get_aux_event(child_ctr, leader))
+		if (safec_event_aux(sub) == parent_event && child_ctr &&
+		    leader && !perf_get_aux_event(child_ctr, leader))
 			return -EINVAL;
 	}
 	if (leader)
 		leader->group_generation = parent_event->group_generation;
 	return 0;
+}
+
+static __always_inline struct perf_event_context *__safec_nullable
+safec_alloc_init_task_ctx(struct task_struct *child)
+{
+	struct perf_event_context *child_ctx = alloc_perf_context(child);
+
+	if (child_ctx)
+		child->perf_event_ctxp = child_ctx;
+	return child_ctx;
+}
+
+__unsafe static __always_inline void
+safec_ctx_init_parent(struct perf_event_context *child_ctx,
+		      struct perf_event_context *parent_ctx)
+{
+	struct perf_event_context *cloned_ctx = parent_ctx->parent_ctx;
+
+	if (cloned_ctx) {
+		child_ctx->parent_ctx = cloned_ctx;
+		child_ctx->parent_gen = parent_ctx->parent_gen;
+	} else {
+		child_ctx->parent_ctx = parent_ctx;
+		child_ctx->parent_gen = parent_ctx->generation;
+	}
+	get_ctx(child_ctx->parent_ctx);
 }
 
 /*
@@ -16464,7 +19104,7 @@ static int inherit_group(struct perf_event *parent_event,
  *  - <0 on error
  */
 static int
-inherit_task_group(struct perf_event *event, struct task_struct *parent,
+inherit_task_group(struct perf_event *event,
 		   struct perf_event_context *parent_ctx,
 		   struct task_struct *child,
 		   u64 clone_flags, int *inherited_all)
@@ -16480,7 +19120,7 @@ inherit_task_group(struct perf_event *event, struct task_struct *parent,
 		return 0;
 	}
 
-	child_ctx = child->perf_event_ctxp;
+	child_ctx = safec_task_rcu_ctxp(child);
 	if (!child_ctx) {
 		/*
 		 * This is executed from the parent task context, so
@@ -16488,14 +19128,12 @@ inherit_task_group(struct perf_event *event, struct task_struct *parent,
 		 * First allocate and initialize a context for the
 		 * child.
 		 */
-		child_ctx = alloc_perf_context(child);
+		child_ctx = safec_alloc_init_task_ctx(child);
 		if (!child_ctx)
 			return -ENOMEM;
-
-		child->perf_event_ctxp = child_ctx;
 	}
 
-	ret = inherit_group(event, parent, parent_ctx, child, child_ctx);
+	ret = inherit_group(event, parent_ctx, child);
 	if (ret)
 		*inherited_all = 0;
 
@@ -16507,22 +19145,18 @@ inherit_task_group(struct perf_event *event, struct task_struct *parent,
  */
 static int perf_event_init_context(struct task_struct *child, u64 clone_flags)
 {
-	struct perf_event_context *child_ctx, *parent_ctx;
-	struct perf_event_context *cloned_ctx;
+	struct perf_event_context *__safec_nullable child_ctx;
+	struct perf_event_context *__safec_nullable parent_ctx;
 	struct perf_event *event;
-	struct task_struct *parent = current;
 	int inherited_all = 1;
 	unsigned long flags;
 	int ret = 0;
-
-	if (likely(!parent->perf_event_ctxp))
-		return 0;
 
 	/*
 	 * If the parent's context is a clone, pin it so it won't get
 	 * swapped under us.
 	 */
-	parent_ctx = perf_pin_task_context(parent);
+	parent_ctx = safec_pin_curr_task_ctx_if_set();
 	if (!parent_ctx)
 		return 0;
 
@@ -16544,8 +19178,8 @@ static int perf_event_init_context(struct task_struct *child, u64 clone_flags)
 	 * the list, not manipulating it:
 	 */
 	perf_event_groups_for_each(event, &parent_ctx->pinned_groups) {
-		ret = inherit_task_group(event, parent, parent_ctx,
-					 child, clone_flags, &inherited_all);
+		ret = inherit_task_group(event, parent_ctx, child, clone_flags,
+					 &inherited_all);
 		if (ret)
 			goto out_unlock;
 	}
@@ -16556,39 +19190,23 @@ static int perf_event_init_context(struct task_struct *child, u64 clone_flags)
 	 * rotate_ctx() will change the list from interrupt context.
 	 */
 	raw_spin_lock_irqsave(&parent_ctx->lock, flags);
-	parent_ctx->rotate_disable = 1;
+	safec_ctx_set_rotate_disable(parent_ctx, 1);
 	raw_spin_unlock_irqrestore(&parent_ctx->lock, flags);
 
 	perf_event_groups_for_each(event, &parent_ctx->flexible_groups) {
-		ret = inherit_task_group(event, parent, parent_ctx,
-					 child, clone_flags, &inherited_all);
+		ret = inherit_task_group(event, parent_ctx, child, clone_flags,
+					 &inherited_all);
 		if (ret)
 			goto out_unlock;
 	}
 
 	raw_spin_lock_irqsave(&parent_ctx->lock, flags);
-	parent_ctx->rotate_disable = 0;
+	safec_ctx_set_rotate_disable(parent_ctx, 0);
 
-	child_ctx = child->perf_event_ctxp;
+	child_ctx = safec_task_rcu_ctxp(child);
 
-	if (child_ctx && inherited_all) {
-		/*
-		 * Mark the child context as a clone of the parent
-		 * context, or of whatever the parent is a clone of.
-		 *
-		 * Note that if the parent is a clone, the holding of
-		 * parent_ctx->lock avoids it from being uncloned.
-		 */
-		cloned_ctx = parent_ctx->parent_ctx;
-		if (cloned_ctx) {
-			child_ctx->parent_ctx = cloned_ctx;
-			child_ctx->parent_gen = parent_ctx->parent_gen;
-		} else {
-			child_ctx->parent_ctx = parent_ctx;
-			child_ctx->parent_gen = parent_ctx->generation;
-		}
-		get_ctx(child_ctx->parent_ctx);
-	}
+	if (child_ctx && inherited_all)
+		safec_ctx_init_parent(child_ctx, parent_ctx);
 
 	raw_spin_unlock_irqrestore(&parent_ctx->lock, flags);
 out_unlock:
@@ -16624,12 +19242,32 @@ int perf_event_init_task(struct task_struct *child, u64 clone_flags)
 	return 0;
 }
 
+__unsafe static void __init safec_init_cpu_state(int cpu)
+{
+	struct swevent_htable *swhash = &per_cpu(swevent_htable, cpu);
+	struct perf_cpu_context *cpuctx;
+
+	mutex_init(&swhash->hlist_mutex);
+
+	INIT_LIST_HEAD(&per_cpu(pmu_sb_events.list, cpu));
+	raw_spin_lock_init(&per_cpu(pmu_sb_events.lock, cpu));
+
+	INIT_LIST_HEAD(&per_cpu(sched_cb_list, cpu));
+
+	cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
+	__perf_event_init_context(&cpuctx->ctx);
+	lockdep_set_class(&cpuctx->ctx.mutex, &cpuctx_mutex);
+	lockdep_set_class(&cpuctx->ctx.lock, &cpuctx_lock);
+	safec_cpuctx_set_online(cpuctx, cpumask_test_cpu(cpu, perf_online_mask));
+	cpuctx->heap_size = ARRAY_SIZE(cpuctx->heap_default);
+	cpuctx->heap = cpuctx->heap_default;
+}
+
 static void __init perf_event_init_all_cpus(void)
 {
-	struct swevent_htable *swhash;
-	struct perf_cpu_context *cpuctx;
 	int cpu;
 
+	perf_online_lock_acquire();
 	zalloc_cpumask_var(&perf_online_mask, GFP_KERNEL);
 	zalloc_cpumask_var(&perf_online_core_mask, GFP_KERNEL);
 	zalloc_cpumask_var(&perf_online_die_mask, GFP_KERNEL);
@@ -16637,40 +19275,18 @@ static void __init perf_event_init_all_cpus(void)
 	zalloc_cpumask_var(&perf_online_pkg_mask, GFP_KERNEL);
 	zalloc_cpumask_var(&perf_online_sys_mask, GFP_KERNEL);
 
-
-	for_each_possible_cpu(cpu) {
-		swhash = &per_cpu(swevent_htable, cpu);
-		__unsafe {
-			mutex_init(&swhash->hlist_mutex);
-		}
-
-		INIT_LIST_HEAD(&per_cpu(pmu_sb_events.list, cpu));
-		raw_spin_lock_init(&per_cpu(pmu_sb_events.lock, cpu));
-
-		INIT_LIST_HEAD(&per_cpu(sched_cb_list, cpu));
-
-		cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
-		__perf_event_init_context(&cpuctx->ctx);
-		lockdep_set_class(&cpuctx->ctx.mutex, &cpuctx_mutex);
-		lockdep_set_class(&cpuctx->ctx.lock, &cpuctx_lock);
-		cpuctx->online = cpumask_test_cpu(cpu, perf_online_mask);
-		cpuctx->heap_size = ARRAY_SIZE(cpuctx->heap_default);
-		cpuctx->heap = cpuctx->heap_default;
-	}
+	for_each_possible_cpu(cpu)
+		safec_init_cpu_state(cpu);
+	perf_online_lock_release();
 }
 
-static void perf_swevent_init_cpu(unsigned int cpu)
+__unsafe static void perf_swevent_init_cpu(unsigned int cpu)
 {
 	struct swevent_htable *swhash = &per_cpu(swevent_htable, cpu);
 
 	mutex_lock(&swhash->hlist_mutex);
-	if (swhash->hlist_refcount > 0 && !swevent_hlist_deref(swhash)) {
-		struct swevent_hlist *hlist;
-
-		hlist = kzalloc_node(sizeof(*hlist), GFP_KERNEL, cpu_to_node(cpu));
-		WARN_ON(!hlist);
-		rcu_assign_pointer(swhash->swevent_hlist, hlist);
-	}
+	if (swhash->hlist_refcount > 0)
+		WARN_ON(safec_swevent_hlist_alloc(swhash, cpu_to_node(cpu)));
 	mutex_unlock(&swhash->hlist_mutex);
 }
 
@@ -16693,30 +19309,41 @@ static void __perf_event_exit_context(void *__info)
 	raw_spin_unlock(&ctx->lock);
 }
 
+#define PERF_SCOPE_CLEAR(_m, _found, _target, _cpu, _cpumask)		\
+	do {								\
+		(_found) = true;					\
+		if (cpumask_test_and_clear_cpu((_cpu), (_m))) {		\
+			(_target) = cpumask_any_but((_cpumask), (_cpu)); \
+			if ((_target) < nr_cpu_ids)			\
+				cpumask_set_cpu((_target), (_m));	\
+		}							\
+	} while (0)
+
 static void perf_event_clear_cpumask(unsigned int cpu)
 {
 	int target[PERF_PMU_MAX_SCOPE];
 	unsigned int scope;
 	struct pmu *pmu;
 
+	perf_online_lock_acquire();
 	cpumask_clear_cpu(cpu, perf_online_mask);
 
 	for (scope = PERF_PMU_SCOPE_NONE + 1; scope < PERF_PMU_MAX_SCOPE; scope++) {
 		const struct cpumask *cpumask = perf_scope_cpu_topology_cpumask(scope, cpu);
-		struct cpumask *pmu_cpumask = perf_scope_cpumask(scope);
+		bool found = false;
 
 		target[scope] = -1;
-		if (!pmu_cpumask || !cpumask) {
+		if (!cpumask) {
 			WARN_ON_ONCE(1);
 			continue;
 		}
 
-		if (!cpumask_test_and_clear_cpu(cpu, pmu_cpumask))
-			continue;
-		target[scope] = cpumask_any_but(cpumask, cpu);
-		if (target[scope] < nr_cpu_ids)
-			cpumask_set_cpu(target[scope], pmu_cpumask);
+		PERF_SWITCH_SCOPE_CPUMASK(scope, PERF_SCOPE_CLEAR,
+					  found, target[scope], cpu, cpumask);
+		if (!found)
+			WARN_ON_ONCE(1);
 	}
+	perf_online_lock_release();
 
 	/* migrate */
 	list_for_each_entry(pmu, &pmus, entry) {
@@ -16735,21 +19362,21 @@ static void perf_event_exit_cpu_context(int cpu)
 	struct perf_event_context *ctx;
 
 	// XXX simplify cpuctx->online
-	mutex_lock(&pmus_lock);
+	pmus_lock_acquire();
 	/*
 	 * Clear the cpumasks, and migrate to other CPUs if possible.
 	 * Must be invoked before the __perf_event_exit_context.
 	 */
 	perf_event_clear_cpumask(cpu);
-	cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
+	cpuctx = perf_cpu_cpuctx(cpu);
 	ctx = &cpuctx->ctx;
 
 	mutex_lock(&ctx->mutex);
 	if (ctx->nr_events)
 		smp_call_function_single(cpu, __perf_event_exit_context, ctx, 1);
-	cpuctx->online = 0;
+	safec_cpuctx_set_online(cpuctx, 0);
 	mutex_unlock(&ctx->mutex);
-	mutex_unlock(&pmus_lock);
+	pmus_lock_release();
 }
 #else
 
@@ -16757,11 +19384,25 @@ static void perf_event_exit_cpu_context(int cpu) { }
 
 #endif
 
+#define PERF_SCOPE_SET(_m, _found, _cpu)				\
+	do {								\
+		(_found) = true;					\
+		cpumask_set_cpu((_cpu), (_m));				\
+	} while (0)
+
+#define PERF_SCOPE_SETUP(_m, _found, _cpu, _cpumask)			\
+	do {								\
+		(_found) = true;					\
+		if (!cpumask_empty(_cpumask) &&				\
+		    cpumask_any_and((_m), (_cpumask)) >= nr_cpu_ids)	\
+			cpumask_set_cpu((_cpu), (_m));			\
+	} while (0)
+
 static void perf_event_setup_cpumask(unsigned int cpu)
 {
-	struct cpumask *pmu_cpumask;
 	unsigned int scope;
 
+	perf_online_lock_acquire();
 	/*
 	 * Early boot stage, the cpumask hasn't been set yet.
 	 * The perf_online_<domain>_masks includes the first CPU of each domain.
@@ -16769,32 +19410,32 @@ static void perf_event_setup_cpumask(unsigned int cpu)
 	 */
 	if (cpumask_empty(perf_online_mask)) {
 		for (scope = PERF_PMU_SCOPE_NONE + 1; scope < PERF_PMU_MAX_SCOPE; scope++) {
-			pmu_cpumask = perf_scope_cpumask(scope);
-			if (!pmu_cpumask) {
+			bool found = false;
+
+			PERF_SWITCH_SCOPE_CPUMASK(scope, PERF_SCOPE_SET, found, cpu);
+			if (!found)
 				WARN_ON_ONCE(1);
-				continue;
-			}
-			cpumask_set_cpu(cpu, pmu_cpumask);
 		}
 		goto end;
 	}
 
 	for (scope = PERF_PMU_SCOPE_NONE + 1; scope < PERF_PMU_MAX_SCOPE; scope++) {
 		const struct cpumask *cpumask = perf_scope_cpu_topology_cpumask(scope, cpu);
+		bool found = false;
 
-		pmu_cpumask = perf_scope_cpumask(scope);
-
-		if (!pmu_cpumask || !cpumask) {
+		if (!cpumask) {
 			WARN_ON_ONCE(1);
 			continue;
 		}
 
-		if (!cpumask_empty(cpumask) &&
-		    cpumask_any_and(pmu_cpumask, cpumask) >= nr_cpu_ids)
-			cpumask_set_cpu(cpu, pmu_cpumask);
+		PERF_SWITCH_SCOPE_CPUMASK(scope, PERF_SCOPE_SETUP,
+					  found, cpu, cpumask);
+		if (!found)
+			WARN_ON_ONCE(1);
 	}
 end:
 	cpumask_set_cpu(cpu, perf_online_mask);
+	perf_online_lock_release();
 }
 
 int perf_event_init_cpu(unsigned int cpu)
@@ -16804,15 +19445,15 @@ int perf_event_init_cpu(unsigned int cpu)
 
 	perf_swevent_init_cpu(cpu);
 
-	mutex_lock(&pmus_lock);
+	pmus_lock_acquire();
 	perf_event_setup_cpumask(cpu);
-	cpuctx = per_cpu_ptr(&perf_cpu_context, cpu);
+	cpuctx = perf_cpu_cpuctx(cpu);
 	ctx = &cpuctx->ctx;
 
 	mutex_lock(&ctx->mutex);
-	cpuctx->online = 1;
+	safec_cpuctx_set_online(cpuctx, 1);
 	mutex_unlock(&ctx->mutex);
-	mutex_unlock(&pmus_lock);
+	pmus_lock_release();
 
 	return 0;
 }
@@ -16838,7 +19479,7 @@ perf_reboot(struct notifier_block *notifier, unsigned long val, void *v)
  * Run the perf reboot notifier at the very last possible moment so that
  * the generic watchdog code runs as long as possible.
  */
-static struct notifier_block perf_reboot_notifier = {
+__unsafe static struct notifier_block perf_reboot_notifier = {
 	.notifier_call = perf_reboot,
 	.priority = INT_MIN,
 };
@@ -16857,12 +19498,8 @@ void __init perf_event_init(void)
 		init_srcu_struct(&pmus_srcu);
 	}
 	perf_pmu_register(&perf_swevent, "software", PERF_TYPE_SOFTWARE);
-#ifdef __SAFE_C__
-	__unsafe {
-		perf_cpu_clock.dev = PMU_NULL_DEV;
-		perf_task_clock.dev = PMU_NULL_DEV;
-	}
-#endif
+	safec_pmu_set_null_dev(&perf_cpu_clock);
+	safec_pmu_set_null_dev(&perf_task_clock);
 	perf_pmu_register(&perf_cpu_clock, "cpu_clock", -1);
 	perf_pmu_register(&perf_task_clock, "task_clock", -1);
 	perf_tp_register();
@@ -16872,7 +19509,7 @@ void __init perf_event_init(void)
 	ret = init_hw_breakpoint();
 	WARN(ret, "hw_breakpoint initialization failed with: %d", ret);
 
-	perf_event_cache = KMEM_CACHE(perf_event, SLAB_PANIC);
+	safec_init_perf_event_cache();
 
 	/*
 	 * Build time assertion that we keep the data_head at the intended
@@ -16882,8 +19519,8 @@ void __init perf_event_init(void)
 		     != 1024);
 }
 
-ssize_t perf_event_sysfs_show(struct device *dev, struct device_attribute *attr,
-			      char *page)
+__unsafe static ssize_t perf_event_sysfs_show_attr(struct device_attribute *attr,
+						   char *page)
 {
 	struct perf_pmu_events_attr *pmu_attr =
 		container_of(attr, struct perf_pmu_events_attr, attr);
@@ -16893,6 +19530,12 @@ ssize_t perf_event_sysfs_show(struct device *dev, struct device_attribute *attr,
 
 	return 0;
 }
+
+ssize_t perf_event_sysfs_show(struct device *dev, struct device_attribute *attr,
+			      char *page)
+{
+	return perf_event_sysfs_show_attr(attr, page);
+}
 EXPORT_SYMBOL_GPL(perf_event_sysfs_show);
 
 static int __init perf_event_sysfs_init(void)
@@ -16900,14 +19543,16 @@ static int __init perf_event_sysfs_init(void)
 	struct pmu *pmu;
 	int ret;
 
-	mutex_lock(&pmus_lock);
+	pmu_dev_bind_attrs();
+
+	pmus_lock_acquire();
 
 	ret = bus_register(&pmu_bus);
 	if (ret)
 		goto unlock;
 
-	list_for_each_entry(pmu, &pmus, entry) {
-		if (pmu->dev)
+	safec_for_each_entry(safec_pmu_list, pmu, &pmus) {
+		if (safec_pmu_dev(pmu))
 			continue;
 
 		ret = pmu_dev_alloc(pmu);
@@ -16917,7 +19562,7 @@ static int __init perf_event_sysfs_init(void)
 	ret = 0;
 
 unlock:
-	mutex_unlock(&pmus_lock);
+	pmus_lock_release();
 
 	return ret;
 }

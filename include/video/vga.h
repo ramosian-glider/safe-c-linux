@@ -183,7 +183,7 @@
 #define VGA_SAVE_CMAP  16 /* save/restore color map/DAC   */
 
 struct vgastate {
-	void __iomem *__safec_nullable vgabase;	/* mmio base, if supported 		   */
+	void __iomem *_Unchecked __safec_nullable vgabase;	/* mmio base, if supported 		   */
 	unsigned long membase;	/* VGA window base, 0 for default - 0xA000 */
 	__u32 memsize;		/* VGA window size, 0 for default 64K	   */
 	__u32 flags;		/* what state[s] to save (see VGA_SAVE_*)  */
@@ -192,45 +192,39 @@ struct vgastate {
 	__u32 num_crtc;		/* number of crt registers, 0 for default  */
 	__u32 num_gfx;		/* number of gfx registers, 0 for default  */
 	__u32 num_seq;		/* number of seq registers, 0 for default  */
-	void *__safec_nullable vidstate;
+	void *_Unchecked __safec_nullable vidstate;
 };
 
 extern int save_vga(struct vgastate *state);
 extern int restore_vga(struct vgastate *state);
 
-static inline unsigned char vga_mm_r (void __iomem *regbase, unsigned short port)
+__unsafe static inline unsigned char vga_mm_r (void __iomem *regbase, unsigned short port)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		return readb(__unsafe_forge_single(const volatile void __iomem *,
-						   (__force unsigned long)regbase + port));
-	}
+	return readb(__unsafe_forge_single(const volatile void __iomem *,
+					   (__force unsigned long)regbase + port));
 #else
 	return readb (regbase + port);
 #endif
 }
 
-static inline void vga_mm_w (void __iomem *regbase, unsigned short port, unsigned char val)
+__unsafe static inline void vga_mm_w (void __iomem *regbase, unsigned short port, unsigned char val)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		writeb(val, __unsafe_forge_single(volatile void __iomem *,
-						  (__force unsigned long)regbase + port));
-	}
+	writeb(val, __unsafe_forge_single(volatile void __iomem *,
+					  (__force unsigned long)regbase + port));
 #else
 	writeb (val, regbase + port);
 #endif
 }
 
-static inline void vga_mm_w_fast (void __iomem *regbase, unsigned short port,
-				  unsigned char reg, unsigned char val)
+__unsafe static inline void vga_mm_w_fast (void __iomem *regbase, unsigned short port,
+					   unsigned char reg, unsigned char val)
 {
 #ifdef __SAFE_C__
-	__unsafe {
-		writew(VGA_OUT16VAL(val, reg),
-		       __unsafe_forge_single(volatile void __iomem *,
-					     (__force unsigned long)regbase + port));
-	}
+	writew(VGA_OUT16VAL(val, reg),
+	       __unsafe_forge_single(volatile void __iomem *,
+				     (__force unsigned long)regbase + port));
 #else
 	writew (VGA_OUT16VAL (val, reg), regbase + port);
 #endif

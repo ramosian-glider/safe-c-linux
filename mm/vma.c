@@ -163,21 +163,9 @@ __safec_vma_needs_writenotify(struct vm_area_struct *vma)
 }
 
 __unsafe static inline struct vm_area_struct *
-__safec_vma_err_from_vma(struct vm_area_struct *__safec_nullable vma, int err)
-{
-	return ERR_PTR(err);
-}
-
-__unsafe static inline struct vm_area_struct *
 __safec_vma_err_from_mm(struct mm_struct *mm, int err)
 {
 	return ERR_PTR(err);
-}
-
-__unsafe static inline bool
-__safec_is_err(const struct vm_area_struct *p)
-{
-	return IS_ERR(p);
 }
 
 __unsafe static inline void
@@ -2481,7 +2469,7 @@ struct vm_area_struct *vma_modify_flags(struct vma_iterator *vmi,
 	vmg.vma_flags = vma_flags;
 
 	ret = __safec_vma_reborrow_vmi(vmi, vma_modify(&vmg));
-	if (__safec_is_err(ret))
+	if (IS_ERR(ret))
 		return ret;
 
 	/*

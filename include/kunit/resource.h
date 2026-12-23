@@ -81,8 +81,8 @@ typedef void (*kunit_resource_free_t)(struct kunit_resource *);
  * unique within the test instance.
  */
 struct kunit_resource {
-	void *data;
-	const char *name;
+	void *_Unchecked __safec_nullable data;
+	const char *_Unchecked __safec_nullable name;
 	kunit_resource_free_t free;
 
 	/* private: internal use only. */
@@ -106,7 +106,7 @@ static inline void kunit_get_resource(struct kunit_resource *res)
  * Called when refcount reaches zero via kunit_put_resource();
  * should not be called directly.
  */
-static inline void kunit_release_resource(struct kref *kref)
+__unsafe static inline void kunit_release_resource(struct kref *kref)
 {
 	struct kunit_resource *res = container_of(kref, struct kunit_resource,
 						  refcount);
@@ -233,7 +233,7 @@ static inline int kunit_add_named_resource(struct kunit *test,
  * specify an @internal_gfp that is compatible with the use context of your
  * resource.
  */
-static inline struct kunit_resource *__safec_nullable
+__unsafe static inline struct kunit_resource *__safec_nullable
 kunit_alloc_and_get_resource(struct kunit *test,
 			     kunit_resource_init_t init,
 			     kunit_resource_free_t free,
@@ -277,7 +277,7 @@ kunit_alloc_and_get_resource(struct kunit *test,
  * specify an @internal_gfp that is compatible with the use context of your
  * resource.
  */
-static inline void *__safec_nullable kunit_alloc_resource(struct kunit *test,
+__unsafe static inline void *__safec_nullable kunit_alloc_resource(struct kunit *test,
 					 kunit_resource_init_t init,
 					 kunit_resource_free_t free,
 					 gfp_t internal_gfp,
@@ -306,14 +306,12 @@ typedef bool (*kunit_resource_match_t)(struct kunit *test,
  * @res: The resource.
  * @match_name: The name to match against.
  */
-static inline bool kunit_resource_name_match(struct kunit *test,
-					     struct kunit_resource *res,
-					     void *match_name)
+__unsafe static inline bool kunit_resource_name_match(struct kunit *test,
+						      struct kunit_resource *res,
+						      void *match_name)
 {
-	__unsafe {
-		return res->name && strcmp(res->name,
-			__unsafe_forge_null_terminated(const char *, match_name)) == 0;
-	}
+	return res->name && strcmp(res->name,
+		__unsafe_forge_null_terminated(const char *, match_name)) == 0;
 }
 
 /**
@@ -322,7 +320,7 @@ static inline bool kunit_resource_name_match(struct kunit *test,
  * @match: match function to be applied to resources/match data.
  * @match_data: data to be used in matching.
  */
-static inline struct kunit_resource *__safec_nullable
+__unsafe static inline struct kunit_resource *__safec_nullable
 kunit_find_resource(struct kunit *test,
 		    kunit_resource_match_t match,
 		    void *match_data)
@@ -354,16 +352,10 @@ static inline struct kunit_resource *__safec_nullable
 kunit_find_named_resource(struct kunit *test,
 			  const char *name)
 {
-#ifdef __SAFE_C__
 	__unsafe {
 		return kunit_find_resource(test, kunit_resource_name_match,
-					   __unsafe_forge_single(void *,
-								 (unsigned long)name));
+					   (void *)name);
 	}
-#else
-	return kunit_find_resource(test, kunit_resource_name_match,
-				   (void *)name);
-#endif
 }
 
 /**
@@ -382,16 +374,10 @@ int kunit_destroy_resource(struct kunit *test,
 static inline int kunit_destroy_named_resource(struct kunit *test,
 					       const char *name)
 {
-#ifdef __SAFE_C__
 	__unsafe {
 		return kunit_destroy_resource(test, kunit_resource_name_match,
-					      __unsafe_forge_single(void *,
-								    (unsigned long)name));
+					      (void *)name);
 	}
-#else
-	return kunit_destroy_resource(test, kunit_resource_name_match,
-				      (void *)name);
-#endif
 }
 
 /**

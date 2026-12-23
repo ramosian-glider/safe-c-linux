@@ -23,6 +23,127 @@
 #include <linux/rmap.h>
 #include "internal.h"
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct inode *
+__trunc_host(const struct address_space *mapping)
+{
+	return mapping->host;
+}
+
+__unsafe static __always_inline struct address_space *
+__trunc_inode_mapping(const struct inode *inode)
+{
+	return inode->i_mapping;
+}
+
+static __always_inline void
+__trunc_xas_set_restart(struct xa_state *xas)
+{
+	xas->xa_node = XAS_RESTART;
+}
+
+__unsafe static __always_inline void
+__trunc_fbatch_init(struct folio_batch *fbatch)
+{
+	folio_batch_init(fbatch);
+}
+
+__unsafe static __always_inline void
+__trunc_fbatch_release(struct folio_batch *fbatch)
+{
+	folio_batch_release(fbatch);
+}
+
+__unsafe static __always_inline bool
+__trunc_xa_is_value(const struct folio *__safec_nullable folio)
+{
+	return xa_is_value(folio);
+}
+
+__unsafe static __always_inline unsigned int
+__trunc_fbatch_count(const struct folio_batch *fbatch)
+{
+	return folio_batch_count(fbatch);
+}
+
+__unsafe static __always_inline struct page *
+__trunc_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+
+__unsafe static __always_inline void
+__trunc_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static __always_inline void
+__trunc_i_size_write(struct inode *inode, loff_t i_size)
+{
+	i_size_write(inode, i_size);
+}
+
+__unsafe static __always_inline int
+__trunc_i_blocksize(const struct inode *inode)
+{
+	return i_blocksize(inode);
+}
+
+__unsafe static __always_inline void
+__trunc_invalidate_folio(struct address_space *mapping, struct folio *folio,
+			 size_t offset, size_t length)
+{
+	if (mapping->a_ops->invalidate_folio)
+		mapping->a_ops->invalidate_folio(folio, offset, length);
+}
+
+__unsafe static __always_inline int
+__trunc_launder_folio(struct address_space *mapping, struct folio *folio)
+{
+	if (!mapping->a_ops->launder_folio)
+		return 0;
+	return mapping->a_ops->launder_folio(folio);
+}
+
+__unsafe static __always_inline void
+__trunc_unlock_and_free_folio(struct address_space *mapping,
+			      struct folio *folio)
+{
+	void (*free_folio)(struct folio *) = mapping->a_ops->free_folio;
+
+	spin_unlock(&mapping->host->i_lock);
+	if (free_folio)
+		free_folio(folio);
+}
+#else
+#define __trunc_host(m)			((m)->host)
+#define __trunc_inode_mapping(in)	((in)->i_mapping)
+#define __trunc_fbatch_init(fb)		folio_batch_init(fb)
+#define __trunc_fbatch_release(fb)	folio_batch_release(fb)
+#define __trunc_xa_is_value(f)		xa_is_value(f)
+#define __trunc_fbatch_count(fb)	folio_batch_count(fb)
+#define __trunc_folio_page(f, n)	folio_page((f), (n))
+#define __trunc_bug_on(c)		BUG_ON(c)
+#define __trunc_i_size_write(in, sz)	i_size_write((in), (sz))
+#define __trunc_i_blocksize(in)		i_blocksize(in)
+#define __trunc_invalidate_folio(m, f, o, l) do {		\
+	const struct address_space_operations *__aops = (m)->a_ops; \
+	if (__aops->invalidate_folio)				\
+		__aops->invalidate_folio((f), (o), (l));	\
+} while (0)
+#define __trunc_launder_folio(m, f) ({				\
+	const struct address_space_operations *__aops = (m)->a_ops; \
+	__aops->launder_folio ? __aops->launder_folio(f) : 0;	\
+})
+#define __trunc_unlock_and_free_folio(m, f) do {		\
+	void (*__free_folio)(struct folio *) = (m)->a_ops->free_folio; \
+	spin_unlock(&(m)->host->i_lock);			\
+	if (__free_folio)					\
+		__free_folio(f);				\
+} while (0)
+#endif
+
 static void clear_shadow_entries(struct address_space *mapping,
 				 unsigned long start, unsigned long max)
 {
@@ -30,7 +151,7 @@ static void clear_shadow_entries(struct address_space *mapping,
 	struct xa_state xas = { .xa = &mapping->i_pages, .xa_index = start };
 	void *__single folio;
 
-	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
+	__trunc_xas_set_restart(&xas);
 #else
 	XA_STATE(xas, &mapping->i_pages, start);
 	struct folio *folio;
@@ -42,7 +163,7 @@ static void clear_shadow_entries(struct address_space *mapping,
 
 	xas_set_update(&xas, workingset_update_node);
 
-	spin_lock(&mapping->host->i_lock);
+	spin_lock(&__trunc_host(mapping)->i_lock);
 	xas_lock_irq(&xas);
 
 	/* Clear all shadow entries from start to max */
@@ -58,8 +179,8 @@ static void clear_shadow_entries(struct address_space *mapping,
 
 	xas_unlock_irq(&xas);
 	if (mapping_shrinkable(mapping))
-		inode_lru_list_add(mapping->host);
-	spin_unlock(&mapping->host->i_lock);
+		inode_lru_list_add(__trunc_host(mapping));
+	spin_unlock(&__trunc_host(mapping)->i_lock);
 }
 
 /*
@@ -70,31 +191,17 @@ static void clear_shadow_entries(struct address_space *mapping,
  * either find_get_entries() or find_lock_entries().
  */
 static void truncate_folio_batch_exceptionals(struct address_space *mapping,
-				struct folio_batch *fbatch, pgoff_t *indices_in)
+				struct folio_batch *fbatch,
+				pgoff_t *__bidi_indexable indices)
 {
-	int nr = folio_batch_count(fbatch);
+	int nr = __trunc_fbatch_count(fbatch);
 #ifdef __SAFE_C__
-	pgoff_t *__bidi_indexable indices;
-	struct xa_state xas;
+	struct xa_state xas = { .xa = &mapping->i_pages, .xa_index = indices[0] };
 	void *__single folio;
 	int i, j;
 
-	__unsafe {
-		indices = __unsafe_forge_bidi_indexable(pgoff_t *, indices_in,
-			(size_t)(nr > 0 ? nr : 1) * sizeof(*indices_in));
-	}
-	xas.xa = &mapping->i_pages;
-	xas.xa_index = indices[0];
-	xas.xa_shift = 0;
-	xas.xa_sibs = 0;
-	xas.xa_offset = 0;
-	xas.xa_pad = 0;
-	__unsafe { xas.xa_node = __unsafe_forge_single(struct xa_node *, XAS_RESTART); }
-	xas.xa_alloc = NULL;
-	xas.xa_update = NULL;
-	xas.xa_lru = NULL;
+	__trunc_xas_set_restart(&xas);
 #else
-	pgoff_t *indices = indices_in;
 	XA_STATE(xas, &mapping->i_pages, indices[0]);
 	struct folio *folio;
 	int i, j;
@@ -105,7 +212,7 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 		return;
 
 	for (j = 0; j < nr; j++)
-		if (xa_is_value(fbatch->folios[j]))
+		if (__trunc_xa_is_value(fbatch->folios[j]))
 			break;
 
 	if (j == nr)
@@ -113,7 +220,7 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 
 	if (dax_mapping(mapping)) {
 		for (i = j; i < nr; i++) {
-			if (xa_is_value(fbatch->folios[i])) {
+			if (__trunc_xa_is_value(fbatch->folios[i])) {
 				/*
 				 * File systems should already have called
 				 * dax_break_layout_entry() to remove all DAX
@@ -136,7 +243,7 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 	xas_set(&xas, indices[j]);
 	xas_set_update(&xas, workingset_update_node);
 
-	spin_lock(&mapping->host->i_lock);
+	spin_lock(&__trunc_host(mapping)->i_lock);
 	xas_lock_irq(&xas);
 
 	xas_for_each(&xas, folio, indices[nr-1]) {
@@ -151,8 +258,8 @@ static void truncate_folio_batch_exceptionals(struct address_space *mapping,
 
 	xas_unlock_irq(&xas);
 	if (mapping_shrinkable(mapping))
-		inode_lru_list_add(mapping->host);
-	spin_unlock(&mapping->host->i_lock);
+		inode_lru_list_add(__trunc_host(mapping));
+	spin_unlock(&__trunc_host(mapping)->i_lock);
 out:
 	folio_batch_remove_exceptionals(fbatch);
 }
@@ -175,13 +282,10 @@ out:
 void folio_invalidate(struct folio *folio, size_t offset, size_t length)
 {
 	struct address_space *mapping = __mm_folio_mapping(folio);
-	const struct address_space_operations *aops;
 
 	if (!mapping)
 		return;
-	aops = mapping->a_ops;
-	if (aops->invalidate_folio)
-		aops->invalidate_folio(folio, offset, length);
+	__trunc_invalidate_folio(mapping, folio, offset, length);
 }
 EXPORT_SYMBOL_GPL(folio_invalidate);
 
@@ -324,7 +428,7 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (folio_order(folio) == min_order)
 			return false;
 
-		split_at = folio_page(folio, PAGE_ALIGN_DOWN(offset) / PAGE_SIZE);
+		split_at = __trunc_folio_page(folio, PAGE_ALIGN_DOWN(offset) / PAGE_SIZE);
 		if (!folio_split_or_unmap(folio, split_at, min_order)) {
 			/*
 			 * try to split at offset + length to make sure folios within
@@ -371,15 +475,7 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (folio_order(folio2) == min_order)
 			goto out_put;
 
-#ifdef __SAFE_C__
-		__unsafe {
-			split_at2 = __unsafe_forge_single(struct page *,
-				(unsigned long)&folio2->page +
-				(unsigned long)(aligned_end - __mm_folio_index(folio2)) * sizeof(struct page));
-		}
-#else
-		split_at2 = folio_page(folio2, (aligned_end - __mm_folio_index(folio2)));
-#endif
+		split_at2 = __trunc_folio_page(folio2, (aligned_end - __mm_folio_index(folio2)));
 
 		/* Split failed, keep the straddler intact */
 		if (folio_split_or_unmap(folio2, split_at2, min_order))
@@ -415,7 +511,7 @@ int generic_error_remove_folio(struct address_space *mapping,
 	 * Only punch for normal data pages for now.
 	 * Handling other types like directories would need more auditing.
 	 */
-	if (!S_ISREG(mapping->host->i_mode))
+	if (!S_ISREG(__trunc_host(mapping)->i_mode))
 		return -EIO;
 	return truncate_inode_folio(mapping, folio);
 }
@@ -511,26 +607,29 @@ void truncate_inode_pages_range(struct address_space *mapping,
 	if (end != (pgoff_t)-1)
 		end = round_down(end, min_nrpages);
 
-	folio_batch_init(&fbatch);
+	__trunc_fbatch_init(&fbatch);
 	index = start;
 	while (index < end && find_lock_entries(mapping, &index, end - 1,
 			&fbatch, indices)) {
 		truncate_folio_batch_exceptionals(mapping, &fbatch, indices);
-		for (i = 0; i < folio_batch_count(&fbatch); i++)
+		for (i = 0; i < __trunc_fbatch_count(&fbatch); i++)
 			truncate_cleanup_folio(fbatch.folios[i]);
 		delete_from_page_cache_batch(mapping, &fbatch);
-		for (i = 0; i < folio_batch_count(&fbatch); i++)
+		for (i = 0; i < __trunc_fbatch_count(&fbatch); i++)
 			folio_unlock(fbatch.folios[i]);
-		folio_batch_release(&fbatch);
+		__trunc_fbatch_release(&fbatch);
 		cond_resched();
 	}
 
 	same_folio = (lstart >> PAGE_SHIFT) == (lend >> PAGE_SHIFT);
 	folio = __filemap_get_folio(mapping, lstart >> PAGE_SHIFT, FGP_LOCK, 0);
 	if (!IS_ERR(folio)) {
+		pgoff_t *__safec_nullable pend = NULL;
+
 		same_folio = lend < folio_next_pos(folio);
-		truncate_inode_partial_folio(folio, lstart, lend, &start,
-					     same_folio ? &end : NULL);
+		if (same_folio)
+			pend = &end;
+		truncate_inode_partial_folio(folio, lstart, lend, &start, pend);
 		folio_unlock(folio);
 		folio_put(folio);
 		folio = NULL;
@@ -563,12 +662,12 @@ void truncate_inode_pages_range(struct address_space *mapping,
 			continue;
 		}
 
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __trunc_fbatch_count(&fbatch); i++) {
 			struct folio *folio = fbatch.folios[i];
 
 			/* We rely upon deletion not changing folio->index */
 
-			if (xa_is_value(folio))
+			if (__trunc_xa_is_value(folio))
 				continue;
 
 			folio_lock(folio);
@@ -579,7 +678,7 @@ void truncate_inode_pages_range(struct address_space *mapping,
 			folio_unlock(folio);
 		}
 		truncate_folio_batch_exceptionals(mapping, &fbatch, indices);
-		folio_batch_release(&fbatch);
+		__trunc_fbatch_release(&fbatch);
 	}
 }
 EXPORT_SYMBOL(truncate_inode_pages_range);
@@ -658,17 +757,17 @@ unsigned long mapping_try_invalidate(struct address_space *mapping,
 	unsigned long count = 0;
 	int i;
 
-	folio_batch_init(&fbatch);
+	__trunc_fbatch_init(&fbatch);
 	while (find_lock_entries(mapping, &index, end, &fbatch, indices)) {
 		bool xa_has_values = false;
-		int nr = folio_batch_count(&fbatch);
+		int nr = __trunc_fbatch_count(&fbatch);
 
 		for (i = 0; i < nr; i++) {
 			struct folio *folio = fbatch.folios[i];
 
 			/* We rely upon deletion not changing folio->index */
 
-			if (xa_is_value(folio)) {
+			if (__trunc_xa_is_value(folio)) {
 				xa_has_values = true;
 				count++;
 				continue;
@@ -693,7 +792,7 @@ unsigned long mapping_try_invalidate(struct address_space *mapping,
 			clear_shadow_entries(mapping, indices[0], indices[nr-1]);
 
 		folio_batch_remove_exceptionals(&fbatch);
-		folio_batch_release(&fbatch);
+		__trunc_fbatch_release(&fbatch);
 		cond_resched();
 	}
 	return count;
@@ -724,9 +823,9 @@ static int folio_launder(struct address_space *mapping, struct folio *folio)
 {
 	if (!folio_test_dirty(folio))
 		return 0;
-	if (__mm_folio_mapping(folio) != mapping || mapping->a_ops->launder_folio == NULL)
+	if (__mm_folio_mapping(folio) != mapping)
 		return 0;
-	return mapping->a_ops->launder_folio(folio);
+	return __trunc_launder_folio(mapping, folio);
 }
 
 /*
@@ -739,14 +838,13 @@ static int folio_launder(struct address_space *mapping, struct folio *folio)
 int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 			   gfp_t gfp)
 {
-	void (*free_folio)(struct folio *);
 	int ret;
 
 	VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
 
 	if (folio_mapped(folio))
 		unmap_mapping_folio(folio);
-	BUG_ON(folio_mapped(folio));
+	__trunc_bug_on(folio_mapped(folio));
 
 	ret = folio_launder(mapping, folio);
 	if (ret)
@@ -756,12 +854,12 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 	if (!filemap_release_folio(folio, gfp))
 		return -EBUSY;
 
-	spin_lock(&mapping->host->i_lock);
+	spin_lock(&__trunc_host(mapping)->i_lock);
 	xa_lock_irq(&mapping->i_pages);
 	if (folio_test_dirty(folio))
 		goto failed;
 
-	BUG_ON(folio_has_private(folio));
+	__trunc_bug_on(folio_has_private(folio));
 #ifdef __SAFE_C__
 	__unsafe { __filemap_remove_folio(folio, 0); }
 #else
@@ -769,17 +867,13 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 #endif
 	xa_unlock_irq(&mapping->i_pages);
 	if (mapping_shrinkable(mapping))
-		inode_lru_list_add(mapping->host);
-	free_folio = mapping->a_ops->free_folio;
-	spin_unlock(&mapping->host->i_lock);
-
-	if (free_folio)
-		free_folio(folio);
+		inode_lru_list_add(__trunc_host(mapping));
+	__trunc_unlock_and_free_folio(mapping, folio);
 	folio_put_refs(folio, folio_nr_pages(folio));
 	return 1;
 failed:
 	xa_unlock_irq(&mapping->i_pages);
-	spin_unlock(&mapping->host->i_lock);
+	spin_unlock(&__trunc_host(mapping)->i_lock);
 	return -EBUSY;
 }
 
@@ -808,18 +902,18 @@ int invalidate_inode_pages2_range(struct address_space *mapping,
 	if (mapping_empty(mapping))
 		return 0;
 
-	folio_batch_init(&fbatch);
+	__trunc_fbatch_init(&fbatch);
 	index = start;
 	while (find_get_entries(mapping, &index, end, &fbatch, indices)) {
 		bool xa_has_values = false;
-		int nr = folio_batch_count(&fbatch);
+		int nr = __trunc_fbatch_count(&fbatch);
 
 		for (i = 0; i < nr; i++) {
 			struct folio *folio = fbatch.folios[i];
 
 			/* We rely upon deletion not changing folio->index */
 
-			if (xa_is_value(folio)) {
+			if (__trunc_xa_is_value(folio)) {
 				xa_has_values = true;
 				if (dax_mapping(mapping) &&
 				    !dax_invalidate_mapping_entry_sync(mapping, indices[i]))
@@ -859,7 +953,7 @@ int invalidate_inode_pages2_range(struct address_space *mapping,
 			clear_shadow_entries(mapping, indices[0], indices[nr-1]);
 
 		folio_batch_remove_exceptionals(&fbatch);
-		folio_batch_release(&fbatch);
+		__trunc_fbatch_release(&fbatch);
 		cond_resched();
 	}
 	/*
@@ -908,7 +1002,7 @@ EXPORT_SYMBOL_GPL(invalidate_inode_pages2);
  */
 void truncate_pagecache(struct inode *inode, loff_t newsize)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __trunc_inode_mapping(inode);
 	loff_t holebegin = round_up(newsize, PAGE_SIZE);
 
 	/*
@@ -943,7 +1037,7 @@ void truncate_setsize(struct inode *inode, loff_t newsize)
 {
 	loff_t oldsize = inode->i_size;
 
-	i_size_write(inode, newsize);
+	__trunc_i_size_write(inode, newsize);
 	if (newsize > oldsize)
 		pagecache_isize_extended(inode, oldsize, newsize);
 	truncate_pagecache(inode, newsize);
@@ -971,7 +1065,7 @@ EXPORT_SYMBOL(truncate_setsize);
  */
 void pagecache_isize_extended(struct inode *inode, loff_t from, loff_t to)
 {
-	int bsize = i_blocksize(inode);
+	int bsize = __trunc_i_blocksize(inode);
 	loff_t rounded_from;
 	struct folio *folio;
 
@@ -984,7 +1078,7 @@ void pagecache_isize_extended(struct inode *inode, loff_t from, loff_t to)
 	if (to <= rounded_from || !(rounded_from & (PAGE_SIZE - 1)))
 		return;
 
-	folio = filemap_lock_folio(inode->i_mapping, from / PAGE_SIZE);
+	folio = filemap_lock_folio(__trunc_inode_mapping(inode), from / PAGE_SIZE);
 	/* Folio not cached? Nothing to do */
 	if (IS_ERR(folio))
 		return;
@@ -1028,7 +1122,7 @@ EXPORT_SYMBOL(pagecache_isize_extended);
  */
 void truncate_pagecache_range(struct inode *inode, loff_t lstart, loff_t lend)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __trunc_inode_mapping(inode);
 	loff_t unmap_start = round_up(lstart, PAGE_SIZE);
 	loff_t unmap_end = round_down(1 + lend, PAGE_SIZE) - 1;
 	/*

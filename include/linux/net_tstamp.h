@@ -37,7 +37,7 @@ struct hwtstamp_provider_desc {
 struct hwtstamp_provider {
 	struct rcu_head rcu_head;
 	enum hwtstamp_source source;
-	struct phy_device *phydev;
+	struct phy_device *_Unchecked __safec_nullable phydev;
 	struct hwtstamp_provider_desc desc;
 };
 
@@ -63,7 +63,7 @@ struct kernel_hwtstamp_config {
 	int flags;
 	int tx_type;
 	int rx_filter;
-	struct ifreq *ifr;
+	struct ifreq *_Unchecked __safec_nullable ifr;
 	bool copied_to_user;
 	enum hwtstamp_source source;
 	enum hwtstamp_provider_qualifier qualifier;

@@ -83,45 +83,29 @@
 
 DECLARE_BITMAP(system_vectors, NR_VECTORS);
 
-static inline u16 traps_read_u16(unsigned long addr)
+__unsafe static inline u16 traps_read_u16(unsigned long addr)
 {
-#ifdef __SAFE_C__
-	__unsafe { return *__unsafe_forge_single(u16 *, (void *)addr); }
-#else
-	return *(u16 *)addr;
-#endif
+	return *__unsafe_forge_single(u16 *, addr);
 }
 
-static inline u8 traps_read_u8(unsigned long addr)
+__unsafe static inline u8 traps_read_u8(unsigned long addr)
 {
-#ifdef __SAFE_C__
-	__unsafe { return *__unsafe_forge_single(u8 *, (void *)addr); }
-#else
-	return *(u8 *)addr;
-#endif
+	return *__unsafe_forge_single(u8 *, addr);
 }
 
-static inline s8 traps_read_s8(unsigned long addr)
+__unsafe static inline s8 traps_read_s8(unsigned long addr)
 {
-#ifdef __SAFE_C__
-	__unsafe { return *__unsafe_forge_single(s8 *, (void *)addr); }
-#else
-	return *(s8 *)addr;
-#endif
+	return *__unsafe_forge_single(s8 *, addr);
 }
 
-static inline s32 traps_read_s32(unsigned long addr)
+__unsafe static inline s32 traps_read_s32(unsigned long addr)
 {
-#ifdef __SAFE_C__
-	__unsafe { return *__unsafe_forge_single(s32 *, (void *)addr); }
-#else
-	return *(s32 *)addr;
-#endif
+	return *__unsafe_forge_single(s32 *, addr);
 }
 
-static inline struct kernel_vm86_regs *traps_vm86_regs(struct pt_regs *regs)
+__unsafe static inline struct kernel_vm86_regs *traps_vm86_regs(struct pt_regs *regs)
 {
-	__unsafe { return (struct kernel_vm86_regs *)regs; }
+	return (struct kernel_vm86_regs *)regs;
 }
 
 __always_inline int is_valid_bugaddr(unsigned long addr)
@@ -249,19 +233,12 @@ __always_inline int decode_bug(unsigned long addr, s32 *imm, int *len)
 	return type;
 }
 
-static inline unsigned long pt_regs_val(struct pt_regs *regs, int nr)
+__unsafe static inline unsigned long pt_regs_val(struct pt_regs *regs, int nr)
 {
 	int offset = pt_regs_offset(regs, nr);
 	if (WARN_ON_ONCE(offset < -0))
 		return 0;
-#ifdef __SAFE_C__
-	__unsafe {
-		return *__unsafe_forge_single(unsigned long *,
-					      (void *)((unsigned long)regs + offset));
-	}
-#else
-	return *((unsigned long *)((void *)regs + offset));
-#endif
+	return *__unsafe_forge_single(unsigned long *, (unsigned long)regs + offset);
 }
 
 #ifdef HAVE_ARCH_BUG_FORMAT_ARGS
@@ -384,16 +361,39 @@ static void show_signal(struct task_struct *tsk, int signr,
 	}
 }
 
-static void
-do_trap(int trapnr, int signr, const char *str, struct pt_regs *regs,
-	long error_code, int sicode, void __user *__safec_nullable addr)
+__unsafe static inline bool
+traps_do_trap_user(int trapnr, int signr, const char *str,
+		   struct pt_regs *regs, long error_code)
 {
 	struct task_struct *tsk = current;
 
 	if (!do_trap_no_signal(tsk, trapnr, str, regs, error_code))
-		return;
+		return false;
 
 	show_signal(tsk, signr, "trap ", str, regs, error_code);
+	return true;
+}
+
+__unsafe static inline enum bug_trap_type
+traps_report_bug_imm(struct pt_regs *regs, int ud_imm)
+{
+	struct bug_entry *bug =
+		__unsafe_forge_single(struct bug_entry *, pt_regs_val(regs, ud_imm));
+
+	return report_bug_entry(bug, regs);
+}
+
+__unsafe static inline void traps_report_ubsan(int ud_imm, unsigned long ip)
+{
+	pr_crit("%s at %pS\n", report_ubsan_failure(ud_imm), (void *)ip);
+}
+
+static void
+do_trap(int trapnr, int signr, const char *str, struct pt_regs *regs,
+	long error_code, int sicode, void __user *__safec_nullable addr)
+{
+	if (!traps_do_trap_user(trapnr, signr, str, regs, error_code))
+		return;
 
 	if (!sicode)
 		force_sig(signr);
@@ -425,12 +425,9 @@ static void do_error_trap(struct pt_regs *regs, long error_code, const char *str
  * a trap happened in XOL code then uprobe maps regs->ip back to the
  * original instruction address.
  */
-static __always_inline void __user *error_get_trap_addr(struct pt_regs *regs)
+__unsafe static __always_inline void __user *error_get_trap_addr(struct pt_regs *regs)
 {
-	__unsafe {
-		return __unsafe_forge_single(void __user *,
-					     (void __user *)uprobe_get_trap_addr(regs));
-	}
+	return __unsafe_forge_single(void __user *, uprobe_get_trap_addr(regs));
 }
 
 DEFINE_IDTENTRY(exc_divide_error)
@@ -483,13 +480,10 @@ noinstr bool handle_bug(struct pt_regs *regs)
 		raw_local_irq_enable();
 
 	switch (ud_type) {
-	case BUG_UD1_WARN: {
-		struct bug_entry *bug;
-		__unsafe { bug = __unsafe_forge_single(struct bug_entry *, (void *)pt_regs_val(regs, ud_imm)); }
-		if (report_bug_entry(bug, regs) == BUG_TRAP_TYPE_WARN)
+	case BUG_UD1_WARN:
+		if (traps_report_bug_imm(regs, ud_imm) == BUG_TRAP_TYPE_WARN)
 			handled = true;
 		break;
-	}
 
 	case BUG_UD2:
 		if (report_bug(regs->ip, regs) == BUG_TRAP_TYPE_WARN) {
@@ -507,11 +501,8 @@ noinstr bool handle_bug(struct pt_regs *regs)
 		break;
 
 	case BUG_UD1_UBSAN:
-		if (IS_ENABLED(CONFIG_UBSAN_TRAP)) {
-			pr_crit("%s at %pS\n",
-				report_ubsan_failure(ud_imm),
-				(void *)regs->ip);
-		}
+		if (IS_ENABLED(CONFIG_UBSAN_TRAP))
+			traps_report_ubsan(ud_imm, regs->ip);
 		break;
 
 	default:
@@ -603,7 +594,7 @@ out:
 }
 
 #ifdef CONFIG_VMAP_STACK
-__visible void __noreturn handle_stack_overflow(struct pt_regs *regs,
+__unsafe __visible void __noreturn handle_stack_overflow(struct pt_regs *regs,
 						unsigned long fault_address,
 						struct stack_info *info)
 {
@@ -631,7 +622,7 @@ __visible void __noreturn handle_stack_overflow(struct pt_regs *regs,
 #define always_true() true
 #else
 bool always_true(void);
-bool
+__unsafe bool
 #ifndef __SAFE_C__
 __weak
 #endif
@@ -640,7 +631,7 @@ always_true(void)
 #ifdef __SAFE_C__
 	bool v = true;
 
-	__unsafe { OPTIMIZER_HIDE_VAR(v); }
+	OPTIMIZER_HIDE_VAR(v);
 	return v;
 #else
 	return true;
@@ -667,10 +658,28 @@ always_true(void)
  * The 32bit #DF shim provides CR2 already as an argument. On 64bit it needs
  * to be read before doing anything else.
  */
+__unsafe static inline void
+traps_set_current_trap(unsigned long error_code, int trap_nr)
+{
+	struct task_struct *tsk = current;
+
+	tsk->thread.error_code = error_code;
+	tsk->thread.trap_nr = trap_nr;
+}
+
+__unsafe static inline void
+traps_check_stack_guard(struct pt_regs *regs, unsigned long address,
+			struct stack_info *info)
+{
+	unsigned long *fault_p = __unsafe_forge_single(unsigned long *, address);
+
+	if (get_stack_guard_info(fault_p, info))
+		handle_stack_overflow(regs, address, info);
+}
+
 DEFINE_IDTENTRY_DF(exc_double_fault)
 {
 	static const char str[] = "double fault";
-	struct task_struct *tsk = current;
 
 #ifdef CONFIG_VMAP_STACK
 	unsigned long address = read_cr2();
@@ -736,8 +745,7 @@ DEFINE_IDTENTRY_DF(exc_double_fault)
 	instrumentation_begin();
 	notify_die(DIE_TRAP, str, regs, error_code, X86_TRAP_DF, SIGSEGV);
 
-	tsk->thread.error_code = error_code;
-	tsk->thread.trap_nr = X86_TRAP_DF;
+	traps_set_current_trap(error_code, X86_TRAP_DF);
 
 #ifdef CONFIG_VMAP_STACK
 	/*
@@ -777,12 +785,7 @@ DEFINE_IDTENTRY_DF(exc_double_fault)
 	 * stack even if the actual trigger for the double fault was
 	 * something else.
 	 */
-	{
-		unsigned long *fault_p;
-		__unsafe { fault_p = __unsafe_forge_single(unsigned long *, (void *)address); }
-		if (get_stack_guard_info(fault_p, &info))
-			handle_stack_overflow(regs, address, &info);
-	}
+	traps_check_stack_guard(regs, address, &info);
 #endif
 
 	pr_emerg("PANIC: double fault, error_code: 0x%lx\n", error_code);
@@ -822,6 +825,12 @@ static const char * const kernel_gp_hint_help[] = {
 	[GP_NULL_POINTER]	= "kernel NULL pointer dereference",
 };
 
+__unsafe static inline long
+traps_copy_insn(u8 *__safec_bidi_indexable dst, unsigned long ip, size_t len)
+{
+	return copy_from_kernel_nofault(dst, __unsafe_forge_single(const void *, ip), len);
+}
+
 /*
  * When an uncaught #GP occurs, try to determine the memory address accessed by
  * the instruction and return that address to the caller. Also, try to figure
@@ -835,15 +844,7 @@ static enum kernel_gp_hint get_kernel_gp_address(struct pt_regs *regs,
 	struct insn insn;
 	int ret;
 
-#ifdef __SAFE_C__
-	const void *__single ip_ptr;
-
-	__unsafe { ip_ptr = __unsafe_forge_single(const void *, (void *)regs->ip); }
-#else
-	const void *ip_ptr = (void *)regs->ip;
-#endif
-	if (copy_from_kernel_nofault(insn_buf, ip_ptr,
-			MAX_INSN_SIZE))
+	if (traps_copy_insn(insn_buf, regs->ip, MAX_INSN_SIZE))
 		return GP_NO_HINT;
 
 	ret = insn_decode_kernel(&insn, insn_buf);
@@ -884,7 +885,7 @@ static enum kernel_gp_hint get_kernel_gp_address(struct pt_regs *regs,
 
 #define GPFSTR "general protection fault"
 
-static bool fixup_iopl_exception(struct pt_regs *regs)
+__unsafe static bool fixup_iopl_exception(struct pt_regs *regs)
 {
 	struct thread_struct *t = &current->thread;
 	unsigned char byte;
@@ -970,6 +971,13 @@ static bool try_fixup_enqcmd_gp(void)
 #endif
 }
 
+__unsafe static inline bool
+traps_kprobe_fault_handled(struct pt_regs *regs, int trapnr)
+{
+	return !preemptible() && kprobe_running() &&
+	       kprobe_fault_handler(regs, trapnr);
+}
+
 static bool gp_try_fixup_and_notify(struct pt_regs *regs, int trapnr,
 				    unsigned long error_code, const char *str,
 				    unsigned long address)
@@ -977,33 +985,61 @@ static bool gp_try_fixup_and_notify(struct pt_regs *regs, int trapnr,
 	if (fixup_exception(regs, trapnr, error_code, address))
 		return true;
 
-	current->thread.error_code = error_code;
-	current->thread.trap_nr = trapnr;
+	traps_set_current_trap(error_code, trapnr);
 
 	/*
 	 * To be potentially processing a kprobe fault and to trust the result
 	 * from kprobe_running(), we have to be non-preemptible.
 	 */
-	if (!preemptible() && kprobe_running() &&
-	    kprobe_fault_handler(regs, trapnr))
+	if (traps_kprobe_fault_handled(regs, trapnr))
 		return true;
 
 	return notify_die(DIE_GPF, str, regs, error_code, trapnr, SIGSEGV) == NOTIFY_STOP;
 }
 
+__unsafe static inline void
+traps_show_signal_current(int signr, const char *str, struct pt_regs *regs,
+			  long error_code)
+{
+	show_signal(current, signr, "", str, regs, error_code);
+}
+
 static void gp_user_force_sig_segv(struct pt_regs *regs, int trapnr,
 				   unsigned long error_code, const char *str)
 {
-	current->thread.error_code = error_code;
-	current->thread.trap_nr = trapnr;
-	show_signal(current, SIGSEGV, "", str, regs, error_code);
+	traps_set_current_trap(error_code, trapnr);
+	traps_show_signal_current(SIGSEGV, str, regs, error_code);
 	force_sig(SIGSEGV);
+}
+
+__unsafe static inline void
+traps_gp_user_sig(struct pt_regs *regs, int trapnr, unsigned long error_code,
+		  char *__safec_bidi_indexable desc)
+{
+	gp_user_force_sig_segv(regs, trapnr, error_code,
+			       __unsafe_forge_null_terminated(const char *, desc));
+}
+
+__unsafe static inline bool
+traps_gp_try_fixup(struct pt_regs *regs, int trapnr, unsigned long error_code,
+		   char *__safec_bidi_indexable desc, unsigned long addr)
+{
+	return gp_try_fixup_and_notify(regs, trapnr, error_code,
+				       __unsafe_forge_null_terminated(const char *, desc),
+				       addr);
+}
+
+__unsafe static inline void
+traps_gp_die_addr(char *__safec_bidi_indexable desc, struct pt_regs *regs,
+		  unsigned long error_code, unsigned long gp_addr)
+{
+	die_addr(__unsafe_forge_null_terminated(const char *, desc),
+		 regs, error_code, gp_addr);
 }
 
 DEFINE_IDTENTRY_ERRORCODE(exc_general_protection)
 {
 	char desc[sizeof(GPFSTR) + 50 + 2*sizeof(unsigned long) + 1] = GPFSTR;
-	const char *__null_terminated desc_str;
 	enum kernel_gp_hint hint = GP_NO_HINT;
 	unsigned long gp_addr = 0;
 
@@ -1032,13 +1068,11 @@ DEFINE_IDTENTRY_ERRORCODE(exc_general_protection)
 		if (emulate_vsyscall_gp(regs))
 			goto exit;
 
-		__unsafe { desc_str = __unsafe_forge_null_terminated(const char *, desc); }
-		gp_user_force_sig_segv(regs, X86_TRAP_GP, error_code, desc_str);
+		traps_gp_user_sig(regs, X86_TRAP_GP, error_code, desc);
 		goto exit;
 	}
 
-	__unsafe { desc_str = __unsafe_forge_null_terminated(const char *, desc); }
-	if (gp_try_fixup_and_notify(regs, X86_TRAP_GP, error_code, desc_str, 0))
+	if (traps_gp_try_fixup(regs, X86_TRAP_GP, error_code, desc, 0))
 		goto exit;
 
 	if (error_code)
@@ -1057,8 +1091,7 @@ DEFINE_IDTENTRY_ERRORCODE(exc_general_protection)
 	if (hint != GP_NON_CANONICAL)
 		gp_addr = 0;
 
-	__unsafe { desc_str = __unsafe_forge_null_terminated(const char *, desc); }
-	die_addr(desc_str, regs, error_code, gp_addr);
+	traps_gp_die_addr(desc, regs, error_code, gp_addr);
 
 exit:
 	cond_local_irq_disable(regs);
@@ -1134,17 +1167,12 @@ DEFINE_IDTENTRY_RAW(exc_int3)
  * to switch to the normal thread stack if the interrupted code was in
  * user mode. The actual stack switch is done in entry_64.S
  */
-asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *eregs)
+__unsafe asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *eregs)
 {
 	struct pt_regs *regs;
-#ifdef __SAFE_C__
-	__unsafe {
-		regs = __unsafe_forge_single(struct pt_regs *,
-					     (void *)(current_top_of_stack() - sizeof(*regs)));
-	}
-#else
-	regs = (struct pt_regs *)current_top_of_stack() - 1;
-#endif
+
+	regs = __unsafe_forge_single(struct pt_regs *,
+				     current_top_of_stack() - sizeof(*regs));
 	if (regs != eregs)
 		*regs = *eregs;
 	return regs;
@@ -1193,7 +1221,7 @@ sync:
 }
 #endif
 
-asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_regs)
+__unsafe asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_regs)
 {
 	struct pt_regs tmp, *new_stack;
 	const void *bad_sp_ptr;
@@ -1206,18 +1234,11 @@ asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_
 	 * just below the IRET frame) and we want to pretend that the
 	 * exception came from the IRET target.
 	 */
-#ifdef __SAFE_C__
-	__unsafe {
-		new_stack = __unsafe_forge_single(struct pt_regs *,
-						  (void *)(__this_cpu_read(cpu_tss_rw.x86_tss.sp0) -
-							   sizeof(*new_stack)));
-		bad_sp_ptr = __unsafe_forge_bidi_indexable(const void *,
-							   (void *)bad_regs->sp, 5 * 8);
-	}
-#else
-	new_stack = (struct pt_regs *)__this_cpu_read(cpu_tss_rw.x86_tss.sp0) - 1;
-	bad_sp_ptr = (void *)bad_regs->sp;
-#endif
+	new_stack = __unsafe_forge_single(struct pt_regs *,
+					  __this_cpu_read(cpu_tss_rw.x86_tss.sp0) -
+					  sizeof(*new_stack));
+	bad_sp_ptr = __unsafe_forge_bidi_indexable(const void *,
+						   bad_regs->sp, 5 * 8);
 
 	/* Copy the IRET target to the temporary storage. */
 	__memcpy(&tmp.ip, bad_sp_ptr, 5*8);
@@ -1254,6 +1275,26 @@ static bool is_sysenter_singlestep(struct pt_regs *regs)
 #else
 	return false;
 #endif
+}
+
+__unsafe static __always_inline bool traps_test_thread_flag(int flag)
+{
+	return test_thread_flag(flag);
+}
+
+__unsafe static __always_inline void traps_clear_thread_flag(int flag)
+{
+	clear_thread_flag(flag);
+}
+
+__unsafe static __always_inline void traps_set_virtual_dr6(unsigned long val)
+{
+	current->thread.virtual_dr6 = val;
+}
+
+__unsafe static __always_inline unsigned long traps_get_virtual_dr6(void)
+{
+	return current->thread.virtual_dr6;
 }
 
 static __always_inline unsigned long debug_read_reset_dr6(void)
@@ -1354,7 +1395,7 @@ static noinstr void exc_debug_kernel(struct pt_regs *regs, unsigned long dr6)
 	 */
 	WARN_ON_ONCE(user_mode(regs));
 
-	if (test_thread_flag(TIF_BLOCKSTEP)) {
+	if (traps_test_thread_flag(TIF_BLOCKSTEP)) {
 		/*
 		 * The SDM says "The processor clears the BTF flag when it
 		 * generates a debug exception." but PTRACE_BLOCKSTEP requested
@@ -1434,14 +1475,14 @@ static noinstr void exc_debug_user(struct pt_regs *regs, unsigned long dr6)
 	 * Userspace expects DR_STEP to be visible in ptrace_get_debugreg(6)
 	 * even if it is not the result of PTRACE_SINGLESTEP.
 	 */
-	current->thread.virtual_dr6 = (dr6 & DR_STEP);
+	traps_set_virtual_dr6(dr6 & DR_STEP);
 
 	/*
 	 * The SDM says "The processor clears the BTF flag when it
 	 * generates a debug exception."  Clear TIF_BLOCKSTEP to keep
 	 * TIF_BLOCKSTEP in sync with the hardware BTF flag.
 	 */
-	clear_thread_flag(TIF_BLOCKSTEP);
+	traps_clear_thread_flag(TIF_BLOCKSTEP);
 
 	/*
 	 * If dr6 has no reason to give us about the origin of this trap,
@@ -1466,7 +1507,7 @@ static noinstr void exc_debug_user(struct pt_regs *regs, unsigned long dr6)
 		handle_bus_lock(regs);
 
 	/* Add the virtual_dr6 bits for signals. */
-	dr6 |= current->thread.virtual_dr6;
+	dr6 |= traps_get_virtual_dr6();
 	if (dr6 & (DR_STEP | DR_TRAP_BITS) || icebp)
 		send_sigtrap(regs, 0, get_si_code(dr6));
 
@@ -1535,7 +1576,7 @@ DEFINE_IDTENTRY_RAW(exc_debug)
  * the correct behaviour even in the presence of the asynchronous
  * IRQ13 behaviour
  */
-static void math_error(struct pt_regs *regs, int trapnr)
+__unsafe static void math_error(struct pt_regs *regs, int trapnr)
 {
 	struct task_struct *task = current;
 	struct fpu *fpu = x86_task_fpu(task);

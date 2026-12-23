@@ -24,11 +24,6 @@ __unsafe static inline struct kthread *__safec_nullable __safec_void_to_kthread(
 	return (struct kthread *__safec_nullable)p->worker_private;
 }
 
-__unsafe static __always_inline bool __safec_kthread_is_err(struct task_struct *p)
-{
-	return IS_ERR(p);
-}
-
 static inline struct kthread *__safec_nullable tsk_is_kthread(struct task_struct *p)
 {
 	if (p->flags & PF_KTHREAD)
@@ -89,16 +84,6 @@ bool kthread_is_per_cpu(struct task_struct *k);
  * Description: Convenient wrapper for kthread_create() followed by
  * wake_up_process().  Returns the kthread or ERR_PTR(-ENOMEM).
  */
-#ifdef __SAFE_C__
-#define kthread_run(threadfn, data, namefmt, ...)			   \
-({									   \
-	struct task_struct *__k						   \
-		= kthread_create(threadfn, data, namefmt, ## __VA_ARGS__); \
-	if (!__safec_kthread_is_err(__k))				   \
-		wake_up_process(__k);					   \
-	__k;								   \
-})
-#else
 #define kthread_run(threadfn, data, namefmt, ...)			   \
 ({									   \
 	struct task_struct *__k						   \
@@ -107,7 +92,6 @@ bool kthread_is_per_cpu(struct task_struct *k);
 		wake_up_process(__k);					   \
 	__k;								   \
 })
-#endif
 
 /**
  * kthread_run_on_cpu - create and wake a cpu bound thread.

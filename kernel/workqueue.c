@@ -229,14 +229,14 @@ struct worker_pool {
 	DECLARE_HASHTABLE(busy_hash, BUSY_WORKER_HASH_ORDER);
 						/* L: hash of busy workers */
 
-	struct worker		*__safec_nullable manager;	/* L: purely informational */
+	struct worker		*_Unchecked __safec_nullable manager;	/* L: purely informational */
 	/* L: last worker woken by kick_pool() */
-	struct worker		*__safec_nullable last_woken_worker;
+	struct worker		*_Unchecked __safec_nullable last_woken_worker;
 	struct list_head	workers;	/* A: attached workers */
 
 	struct ida		worker_ida;	/* worker IDs for task name */
 
-	struct workqueue_attrs	*attrs;		/* I: worker attributes */
+	struct workqueue_attrs	*_Unchecked attrs;		/* I: worker attributes */
 	struct hlist_node	hash_node;	/* PL: unbound_pool_hash node */
 	int			refcnt;		/* PL: refcnt for unbound pools */
 #ifdef CONFIG_PREEMPT_RT
@@ -273,8 +273,8 @@ enum pool_workqueue_stats {
  * number of flag bits.
  */
 struct pool_workqueue {
-	struct worker_pool	*pool;		/* I: the associated pool */
-	struct workqueue_struct *wq;		/* I: the owning workqueue */
+	struct worker_pool	*_Unchecked pool;		/* I: the associated pool */
+	struct workqueue_struct *_Unchecked wq;		/* I: the owning workqueue */
 	int			work_color;	/* L: current color */
 	int			flush_color;	/* L: flushing color */
 	int			refcnt;		/* L: reference count */
@@ -360,6 +360,25 @@ struct wq_node_nr_active {
  * one ->lock section keeps queueing coherent against flushing: a work item is
  * either stamped with the new color or its pwq is visible to the flusher.
  */
+struct wq_flush_pnode;
+struct wq_flush_pnode_slot {
+	struct wq_flush_pnode *_Unchecked __safec_nullable ptr;
+};
+
+struct wq_node_nr_active;
+struct wq_nna_slot {
+	struct wq_node_nr_active *_Unchecked __safec_nullable ptr;
+};
+
+struct pool_workqueue;
+struct wq_cpu_pwq_slot {
+	struct pool_workqueue __rcu *_Unchecked __safec_nullable pwq;
+};
+
+struct wq_apply_pwq_slot {
+	struct pool_workqueue *_Unchecked __safec_nullable pwq;
+};
+
 struct wq_flush_pnode {
 	raw_spinlock_t		lock;		/* nests inside pool locks */
 	int			work_color;	/* FN: mirrors wq->work_color */
@@ -378,13 +397,13 @@ struct workqueue_struct {
 	int			work_color;	/* WQ: current work color */
 	int			flush_color;	/* WQ: current flush color */
 	atomic_t		nr_pwqs_to_flush; /* flush in progress */
-	struct wq_flusher	*__safec_nullable first_flusher;	/* WQ: first flusher */
+	struct wq_flusher	*_Unchecked __safec_nullable first_flusher;	/* WQ: first flusher */
 	struct list_head	flusher_queue;	/* WQ: flush waiters */
 	struct list_head	flusher_overflow; /* WQ: flush overflow list */
-	struct wq_flush_pnode	*__safec_nullable *__safec_nullable flush_pnodes; /* I: per-node flush membership */
+	struct wq_flush_pnode_slot *_Unchecked __safec_nullable flush_pnodes; /* I: per-node flush membership */
 
 	struct list_head	maydays;	/* MD: pwqs requesting rescue */
-	struct worker		*__safec_nullable rescuer;	/* MD: rescue worker */
+	struct worker		*_Unchecked __safec_nullable rescuer;	/* MD: rescue worker */
 
 	int			nr_drainers;	/* WQ: drain in progress */
 
@@ -395,11 +414,11 @@ struct workqueue_struct {
 	int			saved_max_active; /* WQ: saved max_active */
 	int			saved_min_active; /* WQ: saved min_active */
 
-	struct workqueue_attrs	*__safec_nullable attrs;	/* PW: workqueue attributes */
-	struct pool_workqueue __rcu *dfl_pwq;   /* PW: only for unbound wqs */
+	struct workqueue_attrs	*_Unchecked __safec_nullable attrs;	/* PW: workqueue attributes */
+	struct pool_workqueue __rcu *_Unchecked __safec_nullable dfl_pwq;   /* PW: only for unbound wqs */
 
 #ifdef CONFIG_SYSFS
-	struct wq_device	*__safec_nullable wq_dev;	/* I: for sysfs interface */
+	struct wq_device	*_Unchecked __safec_nullable wq_dev;	/* I: for sysfs interface */
 #endif
 #ifdef CONFIG_LOCKDEP
 	char			*lock_name;
@@ -418,8 +437,8 @@ struct workqueue_struct {
 
 	/* hot fields used during command issue, aligned to cacheline */
 	unsigned int		flags ____cacheline_aligned; /* WQ: WQ_* flags */
-	struct pool_workqueue __rcu * __percpu *cpu_pwq; /* I: per-cpu pwqs */
-	struct wq_node_nr_active *__safec_nullable node_nr_active[]; /* I: per-node nr_active */
+	struct wq_cpu_pwq_slot __percpu *_Unchecked __safec_nullable cpu_pwq; /* I: per-cpu pwqs */
+	struct wq_node_nr_active *_Unchecked __safec_nullable node_nr_active[]; /* I: per-node nr_active */
 };
 
 /*
@@ -428,9 +447,21 @@ struct workqueue_struct {
  */
 struct wq_pod_type {
 	int			nr_pods;	/* number of pods */
-	cpumask_var_t		*__safec_nullable pod_cpus;	/* pod -> cpus */
-	int			*__safec_nullable pod_node;	/* pod -> node */
-	int			*__safec_nullable cpu_pod;	/* cpu -> pod */
+	cpumask_var_t		*_Unchecked __safec_nullable pod_cpus;	/* pod -> cpus */
+	int			*_Unchecked __safec_nullable pod_node;	/* pod -> node */
+	int			*_Unchecked __safec_nullable cpu_pod;	/* cpu -> pod */
+};
+
+struct wq_work_cursor {
+	struct work_struct *_Unchecked __safec_nullable work;
+};
+
+struct wq_wake_task {
+	struct task_struct *_Unchecked __safec_nullable task;
+};
+
+struct wq_probe_fn {
+	work_func_t __safec_nullable _Unchecked fn;
 };
 
 #ifdef __SAFE_C__
@@ -464,20 +495,70 @@ wq_pool_idx(struct worker_pool *p, int highpri)
 #define wq_pool_from_percpu(pools, cpu, highpri) \
 	wq_pool_idx(per_cpu_ptr((pools), (cpu)), (highpri))
 
-__unsafe static inline struct wq_node_nr_active *__safec_nullable *__bidi_indexable
-wq_nna_ar(struct workqueue_struct *wq)
+__unsafe static inline struct wq_node_nr_active *__safec_nullable
+wq_nna_get(struct workqueue_struct *wq, int node)
 {
-	return __unsafe_forge_bidi_indexable(struct wq_node_nr_active *__safec_nullable *,
-					     wq->node_nr_active,
-					     (nr_node_ids + 1) * sizeof(struct wq_node_nr_active *));
+	struct wq_nna_slot *_Unchecked __bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct wq_nna_slot *,
+					      wq->node_nr_active,
+					      (size_t)(nr_node_ids + 1) * sizeof(*arr));
+
+	return __unsafe_forge_single(struct wq_node_nr_active *__safec_nullable,
+				     arr[node].ptr);
 }
 
-__unsafe static inline struct wq_flush_pnode *__safec_nullable *__bidi_indexable
-wq_flush_pnodes_ar(struct workqueue_struct *wq)
+__unsafe static inline void
+wq_nna_set(struct workqueue_struct *wq, int node,
+	   struct wq_node_nr_active *__safec_nullable nna)
 {
-	return __unsafe_forge_bidi_indexable(struct wq_flush_pnode *__safec_nullable *,
-					     wq->flush_pnodes,
-					     (nr_node_ids + 1) * sizeof(struct wq_flush_pnode *));
+	struct wq_nna_slot *_Unchecked __bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct wq_nna_slot *,
+					      wq->node_nr_active,
+					      (size_t)(nr_node_ids + 1) * sizeof(*arr));
+
+	arr[node].ptr = nna;
+}
+
+__unsafe static inline struct wq_flush_pnode *__safec_nullable
+wq_flush_pnode_get(struct workqueue_struct *wq, int node)
+{
+	struct wq_flush_pnode_slot *_Unchecked __bidi_indexable arr;
+
+	if (!wq->flush_pnodes)
+		return NULL;
+	arr = __unsafe_forge_bidi_indexable(
+		struct wq_flush_pnode_slot *,
+		wq->flush_pnodes,
+		sizeof(*arr) * ((size_t)node + 1));
+	return __unsafe_forge_single(struct wq_flush_pnode *__safec_nullable,
+				     arr[node].ptr);
+}
+
+__unsafe static inline void
+wq_flush_pnode_set(struct workqueue_struct *wq, int node,
+		   struct wq_flush_pnode *__safec_nullable fpn)
+{
+	struct wq_flush_pnode_slot *_Unchecked __bidi_indexable arr;
+
+	if (!wq->flush_pnodes)
+		return;
+	arr = __unsafe_forge_bidi_indexable(
+		struct wq_flush_pnode_slot *,
+		wq->flush_pnodes,
+		sizeof(*arr) * ((size_t)node + 1));
+	arr[node].ptr = fpn;
+}
+
+__unsafe static inline int wq_alloc_flush_pnodes_arr(struct workqueue_struct *wq)
+{
+	wq->flush_pnodes = kzalloc_objs(*wq->flush_pnodes, nr_node_ids + 1);
+	return wq->flush_pnodes ? 0 : -ENOMEM;
+}
+
+__unsafe static inline void wq_free_flush_pnodes_arr(struct workqueue_struct *wq)
+{
+	kfree(wq->flush_pnodes);
+	wq->flush_pnodes = NULL;
 }
 
 __unsafe static inline cpumask_var_t *__bidi_indexable
@@ -506,18 +587,40 @@ static inline void wq_clear_worker_pool(struct worker *worker)
 	worker->pool = NULL;
 }
 
+__unsafe static inline __noreturn void wq_bug(void)
+{
+	BUG();
+}
+
+__unsafe static inline void wq_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
 static inline struct worker_pool *__safec_nullable
 wq_worker_pool_nullable(const struct worker *worker)
 {
-	return worker->pool;
+	struct worker_pool *__safec_nullable pool;
+
+	__unsafe { pool = worker->pool; }
+	return pool;
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_worker_pool_nullable_tok(int *tok, const struct worker *worker)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct worker_pool *__safec_nullable,
+				     (unsigned long)worker->pool);
 }
 
 static inline struct worker_pool *wq_worker_pool(const struct worker *worker)
 {
-	struct worker_pool *__safec_nullable pool = worker->pool;
+	struct worker_pool *__safec_nullable pool;
 
+	__unsafe { pool = worker->pool; }
 	if (unlikely(!pool))
-		BUG();
+		wq_bug();
 	return pool;
 }
 
@@ -531,14 +634,32 @@ __unsafe static inline void wq_kasan_record_aux_stack(struct work_struct *work)
 	kasan_record_aux_stack(work);
 }
 
-__unsafe static inline void wq_free_percpu_works(struct work_struct __percpu *works)
+__unsafe static inline void wq_free_percpu_works(struct work_struct __percpu *_Owned works)
 {
 	free_percpu(works);
 }
 
-__unsafe static inline void wq_free_percpu_pwq(struct pool_workqueue __rcu * __percpu *p)
+__unsafe static inline void wq_free_cpu_pwq(struct workqueue_struct *wq)
 {
-	free_percpu(p);
+	free_percpu(wq->cpu_pwq);
+	wq->cpu_pwq = 0;
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+wq_wake_task_tok(int *tok, struct wq_wake_task *wt)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct task_struct *__safec_nullable,
+				     (unsigned long)wt->task);
+}
+
+static inline void wq_wake_deferred_task(struct wq_wake_task *wt)
+{
+	int tok = 0;
+	struct task_struct *__safec_nullable t = wq_wake_task_tok(&tok, wt);
+
+	if (t)
+		wake_up_process(t);
 }
 
 __unsafe static inline struct pool_workqueue *__safec_nullable
@@ -547,7 +668,7 @@ wq_alloc_pwq(struct kmem_cache *cache, int node)
 	return kmem_cache_alloc_node(cache, GFP_KERNEL, node);
 }
 
-__unsafe static inline void wq_clear_cpu_pwq(struct workqueue_struct *wq)
+static inline void wq_clear_cpu_pwq(struct workqueue_struct *wq)
 {
 	wq->cpu_pwq = 0;
 }
@@ -555,7 +676,7 @@ __unsafe static inline void wq_clear_cpu_pwq(struct workqueue_struct *wq)
 __unsafe static inline void wq_clear_pwq_slot(struct workqueue_struct *wq, int cpu)
 {
 	if (cpu >= 0)
-		RCU_INIT_POINTER(*per_cpu_ptr(wq->cpu_pwq, cpu), 0);
+		RCU_INIT_POINTER(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq, 0);
 	else
 		RCU_INIT_POINTER(wq->dfl_pwq, 0);
 }
@@ -566,17 +687,24 @@ __unsafe static inline void wq_kfree_rcu_pwq(struct pool_workqueue *pwq)
 }
 
 __unsafe static inline struct workqueue_struct *__safec_nullable
-wq_alloc_struct(unsigned int flags)
+wq_alloc_struct(int *tok, unsigned int flags)
 {
 	size_t wq_size = sizeof(struct workqueue_struct);
 
+	(void)*tok;
 	if (flags & WQ_UNBOUND)
 		wq_size += (nr_node_ids + 1) * sizeof(struct wq_node_nr_active *);
 	return kzalloc_noprof(wq_size, GFP_KERNEL);
 }
 
-__unsafe static inline void wq_set_first_flusher(struct workqueue_struct *wq,
-						 struct wq_flusher *f)
+__unsafe static inline void
+wq_free_struct(struct workqueue_struct *__safec_nullable wq)
+{
+	kfree(wq);
+}
+
+static inline void wq_set_first_flusher(struct workqueue_struct *wq,
+					struct wq_flusher *f)
 {
 	wq->first_flusher = f;
 }
@@ -598,18 +726,20 @@ wq_create_rescuer_task(int (*threadfn)(void *), struct worker *w,
 }
 
 __unsafe static inline void
-wq_probe_worker_info(struct task_struct *task, work_func_t __safec_nullable *fn,
+wq_probe_worker_info(struct task_struct *task, struct wq_probe_fn *fn_out,
 		     char *name, size_t name_sz, char *desc, size_t desc_sz)
 {
 	struct pool_workqueue *__safec_nullable pwq = NULL;
 	struct workqueue_struct *__safec_nullable wq = NULL;
 	unsigned long worker_addr = (unsigned long)kthread_probe_data(task);
+	work_func_t __safec_nullable fn = NULL;
 
 	if (!worker_addr)
 		return;
-	copy_from_kernel_nofault(fn,
+	copy_from_kernel_nofault(&fn,
 		__unsafe_forge_single(const void *, worker_addr + offsetof(struct worker, current_func)),
-		sizeof(*fn));
+		sizeof(fn));
+	fn_out->fn = fn;
 	copy_from_kernel_nofault(&pwq,
 		__unsafe_forge_single(const void *, worker_addr + offsetof(struct worker, current_pwq)),
 		sizeof(pwq));
@@ -626,12 +756,12 @@ wq_probe_worker_info(struct task_struct *task, work_func_t __safec_nullable *fn,
 		desc_sz);
 }
 
-__unsafe static inline work_func_t wq_work_flush_sentinel(void)
+__unsafe static inline work_func_t _Static wq_work_flush_sentinel(void)
 {
 	return __unsafe_forge_single(work_func_t, ~(unsigned long)0);
 }
 
-__unsafe static inline bool wq_is_flush_sentinel(work_func_t __safec_nullable f)
+static inline bool wq_is_flush_sentinel(work_func_t __safec_nullable f)
 {
 	return (unsigned long)f == ~(unsigned long)0;
 }
@@ -660,8 +790,9 @@ wq_worker_desc_str(const struct worker *w)
 	return __unsafe_forge_null_terminated(const char *, w->desc);
 }
 
-static inline const char *__null_terminated
-wq_nt_str(bool cond, const char *__null_terminated a, const char *__null_terminated b)
+static inline const char *__null_terminated _Static
+wq_nt_str(bool cond, const char *__null_terminated _Static a,
+	  const char *__null_terminated _Static b)
 {
 	return cond ? a : b;
 }
@@ -695,36 +826,45 @@ wq_cpulist_parse_str(char *str, struct cpumask *dst)
 #define wq_idr_find_pool(idr, id) idr_find((idr), (id))
 #define wq_data_to_pwq(data) ((struct pool_workqueue *)(data))
 #define wq_pool_from_percpu(pools, cpu, highpri) (&per_cpu_ptr((pools), (cpu))[(highpri)])
-#define wq_nna_ar(wq) ((wq)->node_nr_active)
-#define wq_flush_pnodes_ar(wq) ((wq)->flush_pnodes)
+#define wq_nna_get(wq, node) ((wq)->node_nr_active[(node)])
+#define wq_nna_set(wq, node, nna) ((wq)->node_nr_active[(node)] = (nna))
+#define wq_flush_pnode_get(wq, node) ((wq)->flush_pnodes[(node)].ptr)
+#define wq_flush_pnode_set(wq, node, fpn) ((wq)->flush_pnodes[(node)].ptr = (fpn))
+#define wq_alloc_flush_pnodes_arr(wq) \
+	(((wq)->flush_pnodes = kzalloc_objs(*(wq)->flush_pnodes, nr_node_ids + 1)) ? 0 : -ENOMEM)
+#define wq_free_flush_pnodes_arr(wq) do { kfree((wq)->flush_pnodes); (wq)->flush_pnodes = NULL; } while (0)
 #define wq_pod_cpus(pt) ((pt)->pod_cpus)
 #define wq_pod_node(pt) ((pt)->pod_node)
 #define wq_cpu_pod(pt) ((pt)->cpu_pod)
 #define wq_clear_worker_pool(worker) ((worker)->pool = NULL)
 #define wq_worker_pool_nullable(worker) ((worker)->pool)
+#define wq_worker_pool_nullable_tok(tok, worker) ((void)(tok), (worker)->pool)
 #define wq_worker_pool(worker) ((worker)->pool)
 #define wq_arg_to_worker(p) ((struct worker *)(p))
 #define wq_kasan_record_aux_stack(work) kasan_record_aux_stack(work)
 #define wq_free_percpu_works(works) free_percpu(works)
-#define wq_free_percpu_pwq(p) free_percpu(p)
+#define wq_free_cpu_pwq(wq) do { free_percpu((wq)->cpu_pwq); (wq)->cpu_pwq = NULL; } while (0)
+#define wq_wake_deferred_task(wt) do { if ((wt)->task) wake_up_process((wt)->task); } while (0)
 #define wq_alloc_pwq(cache, node) kmem_cache_alloc_node((cache), GFP_KERNEL, (node))
 #define wq_clear_cpu_pwq(wq) ((wq)->cpu_pwq = NULL)
-#define wq_clear_pwq_slot(wq, cpu) RCU_INIT_POINTER(*pwq_slot((wq), (cpu)), NULL)
+#define wq_clear_pwq_slot(wq, cpu) \
+	RCU_INIT_POINTER(*(cpu >= 0 ? &per_cpu_ptr((wq)->cpu_pwq, (cpu))->pwq : &(wq)->dfl_pwq), NULL)
 #define wq_kfree_rcu_pwq(pwq) kfree_rcu((pwq), rcu)
-#define wq_alloc_struct(flags) \
-	kzalloc_noprof(((flags) & WQ_UNBOUND) ? \
+#define wq_alloc_struct(tok, flags) \
+	((void)(tok), kzalloc_noprof(((flags) & WQ_UNBOUND) ? \
 		       struct_size((struct workqueue_struct *)NULL, node_nr_active, nr_node_ids + 1) : \
-		       sizeof(struct workqueue_struct), GFP_KERNEL)
+		       sizeof(struct workqueue_struct), GFP_KERNEL))
+#define wq_free_struct(wq) kfree(wq)
 #define wq_set_first_flusher(wq, f) ((wq)->first_flusher = (f))
 #define wq_create_worker_task(tfn, w, node, id_buf) \
 	kthread_create_on_node((tfn), (w), (node), "%s", (id_buf))
 #define wq_create_rescuer_task(tfn, w, id_buf) \
 	kthread_create((tfn), (w), "%s", (id_buf))
-#define wq_probe_worker_info(task, fn, name, name_sz, desc, desc_sz) do { \
+#define wq_probe_worker_info(task, fn_out, name, name_sz, desc, desc_sz) do { \
 	struct pool_workqueue *__pwq = NULL; \
 	struct workqueue_struct *__wq = NULL; \
 	struct worker *__worker = kthread_probe_data(task); \
-	copy_from_kernel_nofault((fn), &__worker->current_func, sizeof(*(fn))); \
+	copy_from_kernel_nofault(&(fn_out)->fn, &__worker->current_func, sizeof((fn_out)->fn)); \
 	copy_from_kernel_nofault(&__pwq, &__worker->current_pwq, sizeof(__pwq)); \
 	copy_from_kernel_nofault(&__wq, &__pwq->wq, sizeof(__wq)); \
 	copy_from_kernel_nofault((name), __wq->name, (name_sz)); \
@@ -766,57 +906,63 @@ static const char * const wq_affn_names[WQ_AFFN_NR_TYPES] = {
  * ULONG_MAX indicates that the user hasn't overridden it with a boot parameter.
  * The actual value is initialized in wq_cpu_intensive_thresh_init().
  */
-static unsigned long wq_cpu_intensive_thresh_us = ULONG_MAX;
+__unsafe static unsigned long wq_cpu_intensive_thresh_us = ULONG_MAX;
 module_param_named(cpu_intensive_thresh_us, wq_cpu_intensive_thresh_us, ulong, 0644);
 #ifdef CONFIG_WQ_CPU_INTENSIVE_REPORT
-static unsigned int wq_cpu_intensive_warning_thresh = 4;
+__unsafe static unsigned int wq_cpu_intensive_warning_thresh = 4;
 module_param_named(cpu_intensive_warning_thresh, wq_cpu_intensive_warning_thresh, uint, 0644);
 #endif
 
 /* see the comment above the definition of WQ_POWER_EFFICIENT */
-static bool wq_power_efficient = IS_ENABLED(CONFIG_WQ_POWER_EFFICIENT_DEFAULT);
+__unsafe static bool wq_power_efficient = IS_ENABLED(CONFIG_WQ_POWER_EFFICIENT_DEFAULT);
 module_param_named(power_efficient, wq_power_efficient, bool, 0444);
 
-static unsigned int wq_cache_shard_size = 8;
+__unsafe static unsigned int wq_cache_shard_size = 8;
 module_param_named(cache_shard_size, wq_cache_shard_size, uint, 0444);
 
-static bool wq_online;			/* can kworkers be created yet? */
-static bool wq_topo_initialized __read_mostly = false;
+__unsafe static bool wq_online;			/* can kworkers be created yet? */
+__unsafe static bool wq_topo_initialized __read_mostly = false;
 
-static struct kmem_cache *__safec_nullable pwq_cache;
+__unsafe static struct {
+	struct kmem_cache *_Unchecked __safec_nullable pwq_cache;
+	struct workqueue_attrs *_Unchecked __safec_nullable unbound_wq_update_pwq_attrs_buf;
+	struct kthread_worker *_Unchecked __safec_nullable pwq_release_worker;
+} wq_globals;
+#define pwq_cache (wq_globals.pwq_cache)
+#define unbound_wq_update_pwq_attrs_buf (wq_globals.unbound_wq_update_pwq_attrs_buf)
+#define pwq_release_worker (wq_globals.pwq_release_worker)
 
-static struct wq_pod_type wq_pod_types[WQ_AFFN_NR_TYPES];
-static enum wq_affn_scope wq_affn_dfl = WQ_AFFN_CACHE_SHARD;
+__unsafe static struct wq_pod_type wq_pod_types[WQ_AFFN_NR_TYPES];
+__unsafe static enum wq_affn_scope wq_affn_dfl = WQ_AFFN_CACHE_SHARD;
 
 /* buf for wq_update_unbound_pod_attrs(), protected by CPU hotplug exclusion */
-static struct workqueue_attrs *__safec_nullable unbound_wq_update_pwq_attrs_buf;
 
-static DEFINE_MUTEX(wq_pool_mutex);	/* protects pools and workqueues list */
-static DEFINE_MUTEX(wq_pool_attach_mutex); /* protects worker attach/detach */
-static DEFINE_RAW_SPINLOCK(wq_mayday_lock);	/* protects wq->maydays list */
+__unsafe static DEFINE_MUTEX(wq_pool_mutex);	/* protects pools and workqueues list */
+__unsafe static DEFINE_MUTEX(wq_pool_attach_mutex); /* protects worker attach/detach */
+__unsafe static DEFINE_RAW_SPINLOCK(wq_mayday_lock);	/* protects wq->maydays list */
 /* wait for manager to go away */
-static struct rcuwait manager_wait = __RCUWAIT_INITIALIZER(manager_wait);
+__unsafe static struct rcuwait manager_wait = __RCUWAIT_INITIALIZER(manager_wait);
 
-static LIST_HEAD(workqueues);		/* PR: list of all workqueues */
-static bool workqueue_freezing;		/* PL: have wqs started freezing? */
+__unsafe static LIST_HEAD(workqueues);		/* PR: list of all workqueues */
+__unsafe static bool workqueue_freezing;		/* PL: have wqs started freezing? */
 
 /* PL: mirror the cpu_online_mask excluding the CPU in the midst of hotplugging */
-static cpumask_var_t wq_online_cpumask;
+__unsafe static cpumask_var_t wq_online_cpumask;
 
 /* PL&A: allowable cpus for unbound wqs and work items */
-static cpumask_var_t wq_unbound_cpumask;
+__unsafe static cpumask_var_t wq_unbound_cpumask;
 
 /* PL: user requested unbound cpumask via sysfs */
-static cpumask_var_t wq_requested_unbound_cpumask;
+__unsafe static cpumask_var_t wq_requested_unbound_cpumask;
 
 /* PL: isolated cpumask to be excluded from unbound cpumask */
-static cpumask_var_t wq_isolated_cpumask;
+__unsafe static cpumask_var_t wq_isolated_cpumask;
 
 /* for further constrain wq_unbound_cpumask by cmdline parameter*/
-static struct cpumask wq_cmdline_cpumask __initdata;
+__unsafe static struct cpumask wq_cmdline_cpumask __initdata;
 
 /* CPU where unbound work was last round robin scheduled from this CPU */
-static DEFINE_PER_CPU(int, wq_rr_cpu_last);
+__unsafe static DEFINE_PER_CPU(int, wq_rr_cpu_last);
 
 /*
  * Local execution of unbound work items is no longer guaranteed.  The
@@ -824,28 +970,28 @@ static DEFINE_PER_CPU(int, wq_rr_cpu_last);
  * to uncover usages which depend on it.
  */
 #ifdef CONFIG_DEBUG_WQ_FORCE_RR_CPU
-static bool wq_debug_force_rr_cpu = true;
+__unsafe static bool wq_debug_force_rr_cpu = true;
 #else
-static bool wq_debug_force_rr_cpu = false;
+__unsafe static bool wq_debug_force_rr_cpu = false;
 #endif
 module_param_named(debug_force_rr_cpu, wq_debug_force_rr_cpu, bool, 0644);
 
 /* to raise softirq for the BH worker pools on other CPUs */
-static DEFINE_PER_CPU_SHARED_ALIGNED(struct irq_work [NR_STD_WORKER_POOLS], bh_pool_irq_works);
+__unsafe static DEFINE_PER_CPU_SHARED_ALIGNED(struct irq_work [NR_STD_WORKER_POOLS], bh_pool_irq_works);
 
 /* the BH worker pools */
-static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], bh_worker_pools);
+__unsafe static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], bh_worker_pools);
 
 /* the per-cpu worker pools */
-static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], cpu_worker_pools);
+__unsafe static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], cpu_worker_pools);
 
-static DEFINE_IDR(worker_pool_idr);	/* PR: idr of all pools */
+__unsafe static DEFINE_IDR(worker_pool_idr);	/* PR: idr of all pools */
 
 /* PL: hash of all unbound pools keyed by pool->attrs */
 #ifdef __SAFE_C__
-static DECLARE_HASHTABLE(unbound_pool_hash, UNBOUND_POOL_HASH_ORDER);
+__unsafe static DECLARE_HASHTABLE(unbound_pool_hash, UNBOUND_POOL_HASH_ORDER);
 #else
-static DEFINE_HASHTABLE(unbound_pool_hash, UNBOUND_POOL_HASH_ORDER);
+__unsafe static DEFINE_HASHTABLE(unbound_pool_hash, UNBOUND_POOL_HASH_ORDER);
 #endif
 
 /*
@@ -853,8 +999,42 @@ static DEFINE_HASHTABLE(unbound_pool_hash, UNBOUND_POOL_HASH_ORDER);
  * process context while holding a pool lock. Bounce to a dedicated kthread
  * worker to avoid A-A deadlocks.
  */
-static struct kthread_worker *__safec_nullable pwq_release_worker __ro_after_init;
 
+#ifdef __SAFE_C__
+struct safec_wq_ptr_box {
+	struct workqueue_struct *_Unchecked __safec_nullable ptr;
+};
+#define DEFINE_SAFEC_WQ_PTR(name, lic, attr) \
+	__unsafe struct safec_wq_ptr_box __safec_##name##_box attr; \
+	__asm__(".globl " #name "\n\t.set " #name ", __safec_" #name "_box"); \
+	__ADDRESSABLE(__safec_##name##_box) \
+	asm(__stringify(___EXPORT_SYMBOL(name, lic, "")))
+
+DEFINE_SAFEC_WQ_PTR(system_wq, "", __ro_after_init);
+#define system_wq (__safec_system_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_percpu_wq, "", __ro_after_init);
+#define system_percpu_wq (__safec_system_percpu_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_highpri_wq, "GPL", __ro_after_init);
+#define system_highpri_wq (__safec_system_highpri_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_long_wq, "GPL", __ro_after_init);
+#define system_long_wq (__safec_system_long_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_unbound_wq, "GPL", __ro_after_init);
+#define system_unbound_wq (__safec_system_unbound_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_dfl_wq, "GPL", __ro_after_init);
+#define system_dfl_wq (__safec_system_dfl_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_freezable_wq, "GPL", __ro_after_init);
+#define system_freezable_wq (__safec_system_freezable_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_power_efficient_wq, "GPL", __ro_after_init);
+#define system_power_efficient_wq (__safec_system_power_efficient_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_freezable_power_efficient_wq, "GPL", __ro_after_init);
+#define system_freezable_power_efficient_wq (__safec_system_freezable_power_efficient_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_bh_wq, "GPL", );
+#define system_bh_wq (__safec_system_bh_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_bh_highpri_wq, "GPL", );
+#define system_bh_highpri_wq (__safec_system_bh_highpri_wq_box.ptr)
+DEFINE_SAFEC_WQ_PTR(system_dfl_long_wq, "GPL", __ro_after_init);
+#define system_dfl_long_wq (__safec_system_dfl_long_wq_box.ptr)
+#else
 struct workqueue_struct *__safec_nullable system_wq __ro_after_init;
 EXPORT_SYMBOL(system_wq);
 struct workqueue_struct *__safec_nullable system_percpu_wq __ro_after_init;
@@ -879,6 +1059,7 @@ struct workqueue_struct *__safec_nullable system_bh_highpri_wq;
 EXPORT_SYMBOL_GPL(system_bh_highpri_wq);
 struct workqueue_struct *__safec_nullable system_dfl_long_wq __ro_after_init;
 EXPORT_SYMBOL_GPL(system_dfl_long_wq);
+#endif
 
 static int worker_thread(void *__worker);
 static void workqueue_sysfs_unregister(struct workqueue_struct *wq);
@@ -888,20 +1069,1259 @@ static void show_one_worker_pool(struct worker_pool *pool);
 #define CREATE_TRACE_POINTS
 #include <trace/events/workqueue.h>
 
+#ifdef __SAFE_C__
+static inline void wq_preempt_disable(void)
+{
+	preempt_disable();
+}
+
+__unsafe static inline void wq_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static inline struct worker *__safec_nullable wq_current_worker(int *tok)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct worker *__safec_nullable,
+				     (unsigned long)current_wq_worker());
+}
+
+__unsafe static inline struct wq_flusher *__safec_nullable
+wq_read_first_flusher(const struct workqueue_struct *wq)
+{
+	return READ_ONCE(wq->first_flusher);
+}
+
+__unsafe static inline void
+wq_clear_first_flusher(struct workqueue_struct *wq)
+{
+	WRITE_ONCE(wq->first_flusher, NULL);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_pwq_dfl_pwq(const struct pool_workqueue *pwq)
+{
+	return rcu_access_pointer(pwq->wq->dfl_pwq);
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_kzalloc_attrs(void)
+{
+	return kzalloc_obj(struct workqueue_attrs);
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_alloc_attrs_tok(int *tok)
+{
+	(void)*tok;
+	return alloc_workqueue_attrs();
+}
+
+__unsafe static inline cpumask_var_t *_Unchecked __safec_nullable
+wq_alloc_pod_cpus(int nr)
+{
+	return kzalloc_objs(cpumask_var_t, nr);
+}
+
+__unsafe static inline struct work_struct __percpu *_Owned __safec_nullable
+wq_alloc_percpu_works(void)
+{
+	return alloc_percpu(struct work_struct);
+}
+
+__unsafe static inline struct work_struct *
+wq_per_cpu_work(struct work_struct __percpu *works, int cpu)
+{
+	return per_cpu_ptr(works, cpu);
+}
+
+__unsafe static inline struct delayed_work *
+wq_timer_to_dwork(struct timer_list *t)
+{
+	struct delayed_work *dwork;
+
+	return timer_container_of(dwork, t, timer);
+}
+
+__unsafe static inline struct rcu_work *
+wq_rcu_to_rwork(struct rcu_head *rcu)
+{
+	return container_of(rcu, struct rcu_work, rcu);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_rcu_deref_cpu_pwq(struct workqueue_struct *wq, int cpu)
+{
+	return rcu_dereference(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_rcu_deref_sched_cpu_pwq(struct workqueue_struct *wq, int cpu)
+{
+	return rcu_dereference_sched(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq);
+}
+
+__unsafe static inline struct worker_pool *
+wq_bh_pool(int *tok, int cpu, bool highpri)
+{
+	struct worker_pool *__bidi_indexable base;
+
+	(void)*tok;
+	base = __unsafe_forge_bidi_indexable(struct worker_pool *,
+					     &per_cpu(bh_worker_pools, cpu)[0],
+					     sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	return &base[highpri ? 1 : 0];
+}
+
+__unsafe static inline struct worker_pool *
+wq_cpu_pool(int *tok, int cpu, bool highpri)
+{
+	struct worker_pool *__bidi_indexable base;
+
+	(void)*tok;
+	base = __unsafe_forge_bidi_indexable(struct worker_pool *,
+					     &per_cpu(cpu_worker_pools, cpu)[0],
+					     sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	return &base[highpri ? 1 : 0];
+}
+
+__unsafe static inline struct work_struct *
+wq_pool_first_work(struct worker_pool *pool)
+{
+	return list_first_entry(&pool->worklist, struct work_struct, entry);
+}
+
+__unsafe static inline struct worker *
+wq_pool_first_worker(struct worker_pool *pool)
+{
+	return list_first_entry(&pool->workers, struct worker, node);
+}
+
+static inline void
+wq_queue_sys_bh(bool highpri, struct work_struct *work)
+{
+	__unsafe {
+		if (highpri)
+			queue_work(__safec_wq_nonnull(system_bh_highpri_wq), work);
+		else
+			queue_work(__safec_wq_nonnull(system_bh_wq), work);
+	}
+}
+
+static inline void wq_queue_dfl(struct work_struct *work)
+{
+	__unsafe {
+		queue_work(__safec_wq_nonnull(system_dfl_wq), work);
+	}
+}
+
+__unsafe static inline void
+wq_print_worker_info_line(const char *log_lvl,
+			  const char *_Noescape name,
+			  const char *_Noescape desc,
+			  work_func_t __safec_nullable fn)
+{
+	printk("%sWorkqueue: %s %ps", log_lvl, name, fn);
+	if (strcmp(name, desc))
+		pr_cont(" (%s)", desc);
+	pr_cont("\n");
+}
+
+static void bh_pool_kick_normal(struct irq_work *irq_work);
+static void bh_pool_kick_highpri(struct irq_work *irq_work);
+
+static inline void
+wq_init_bh_pool_irq_work(struct irq_work *irqw, int idx)
+{
+	if (idx)
+		init_irq_work(irqw, bh_pool_kick_highpri);
+	else
+		init_irq_work(irqw, bh_pool_kick_normal);
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_first_bh_pool(int *tok, int cpu)
+{
+	struct worker_pool *__bidi_indexable base;
+
+	(void)*tok;
+	base = __unsafe_forge_bidi_indexable(struct worker_pool *,
+					     &per_cpu(bh_worker_pools, cpu)[0],
+					     sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	return &base[0];
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_next_bh_pool(int cpu, struct worker_pool *cur)
+{
+	struct worker_pool *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(struct worker_pool *,
+					      &per_cpu(bh_worker_pools, cpu)[0],
+					      sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	int i;
+
+	for (i = 0; i < NR_STD_WORKER_POOLS; i++) {
+		if (cur == &base[i])
+			return (i + 1 < NR_STD_WORKER_POOLS) ? &base[i + 1] : 0;
+	}
+	return 0;
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_first_cpu_pool(int *tok, int cpu)
+{
+	struct worker_pool *__bidi_indexable base;
+
+	(void)*tok;
+	base = __unsafe_forge_bidi_indexable(struct worker_pool *,
+					     &per_cpu(cpu_worker_pools, cpu)[0],
+					     sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	return &base[0];
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_next_cpu_pool(int cpu, struct worker_pool *cur)
+{
+	struct worker_pool *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(struct worker_pool *,
+					      &per_cpu(cpu_worker_pools, cpu)[0],
+					      sizeof(struct worker_pool) * NR_STD_WORKER_POOLS);
+	int i;
+
+	for (i = 0; i < NR_STD_WORKER_POOLS; i++) {
+		if (cur == &base[i])
+			return (i + 1 < NR_STD_WORKER_POOLS) ? &base[i + 1] : 0;
+	}
+	return 0;
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_first_pwq_rcu(struct workqueue_struct *wq)
+{
+	struct list_head *head = &wq->pwqs;
+	struct list_head *__single next = rcu_dereference_check(list_next_rcu(head),
+								 lockdep_is_held(&wq->mutex));
+
+	return (next == head) ? 0 : list_entry(next, struct pool_workqueue, pwqs_node);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_next_pwq_rcu(struct pool_workqueue *cur, unsigned long head_addr)
+{
+	struct list_head *__single next =
+		rcu_dereference_check(list_next_rcu((struct list_head *)&cur->pwqs_node),
+				      lockdep_is_held(&cur->wq->mutex));
+
+	return ((unsigned long)next == head_addr) ? 0 :
+		list_entry(next, struct pool_workqueue, pwqs_node);
+}
+
+__unsafe static inline struct workqueue_struct *__safec_nullable
+wq_first_wq_rcu(int *tok)
+{
+	struct list_head *__single next = rcu_dereference(list_next_rcu(&workqueues));
+
+	(void)*tok;
+	return (next == &workqueues) ? 0 : list_entry(next, struct workqueue_struct, list);
+}
+
+__unsafe static inline struct workqueue_struct *__safec_nullable
+wq_next_wq_rcu(const struct workqueue_struct *cur)
+{
+	struct list_head *__single next =
+		rcu_dereference(list_next_rcu((struct list_head *)&cur->list));
+
+	return (next == &workqueues) ? 0 : list_entry(next, struct workqueue_struct, list);
+}
+
+static inline unsigned long wq_worker_ptr_addr(const struct worker *w)
+{
+	return (unsigned long)w;
+}
+
+static inline unsigned long wq_pool_ptr_addr(const struct worker_pool *p)
+{
+	return (unsigned long)p;
+}
+
+__unsafe static inline struct worker *__safec_nullable
+wq_step_busy_worker(struct worker_pool *pool, int *bkt, unsigned long cur_addr)
+{
+	struct hlist_node *__safec_nullable next = 0;
+
+	if (cur_addr) {
+		struct worker *cur = __unsafe_forge_single(struct worker *, cur_addr);
+
+		next = cur->hentry.next;
+		if (!next)
+			(*bkt)++;
+	} else {
+		*bkt = 0;
+	}
+	while (!next && (unsigned int)*bkt < HASH_SIZE(pool->busy_hash)) {
+		next = pool->busy_hash[*bkt].first;
+		if (!next)
+			(*bkt)++;
+	}
+	return next ? hlist_entry(next, struct worker, hentry) : 0;
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_step_unbound_pool(int *bkt, unsigned long cur_addr)
+{
+	struct hlist_node *__safec_nullable next = 0;
+
+	if (cur_addr) {
+		struct worker_pool *cur = __unsafe_forge_single(struct worker_pool *, cur_addr);
+
+		next = cur->hash_node.next;
+		if (!next)
+			(*bkt)++;
+	} else {
+		*bkt = 0;
+	}
+	while (!next && (unsigned int)*bkt < HASH_SIZE(unbound_pool_hash)) {
+		next = unbound_pool_hash[*bkt].first;
+		if (!next)
+			(*bkt)++;
+	}
+	return next ? hlist_entry(next, struct worker_pool, hash_node) : 0;
+}
+
+static inline unsigned long wq_list_head_addr(const struct list_head *head)
+{
+	return (unsigned long)head;
+}
+
+#define DEFINE_WQ_LIST_STEP(name, type, member) \
+__unsafe static inline type *__safec_nullable \
+wq_first_##name(struct list_head *head) \
+{ \
+	struct list_head *next = head->next; \
+	return (next == head) ? 0 : list_entry(next, type, member); \
+} \
+__unsafe static inline type *__safec_nullable \
+wq_last_##name(struct list_head *head) \
+{ \
+	struct list_head *prev = head->prev; \
+	return (prev == head) ? 0 : list_entry(prev, type, member); \
+} \
+__unsafe static inline type *__safec_nullable \
+wq_next_##name(type *cur, unsigned long head_addr) \
+{ \
+	struct list_head *next = cur->member.next; \
+	return ((unsigned long)next == head_addr) ? 0 : list_entry(next, type, member); \
+} \
+__unsafe static inline unsigned long \
+wq_next_node_addr_##name(const type *cur, unsigned long head_addr) \
+{ \
+	struct list_head *next = (struct list_head *)cur->member.next; \
+	return ((unsigned long)next == head_addr) ? 0 : (unsigned long)next; \
+} \
+__unsafe static inline type *__safec_nullable \
+wq_entry_from_node_addr_##name(struct list_head *head, unsigned long node_addr) \
+{ \
+	(void)head; \
+	return node_addr ? list_entry(__unsafe_forge_single(struct list_head *, node_addr), \
+				      type, member) : 0; \
+}
+
+DEFINE_WQ_LIST_STEP(flush_pwq, struct pool_workqueue, flush_node)
+DEFINE_WQ_LIST_STEP(flusher, struct wq_flusher, list)
+DEFINE_WQ_LIST_STEP(work, struct work_struct, entry)
+DEFINE_WQ_LIST_STEP(worker_node, struct worker, node)
+DEFINE_WQ_LIST_STEP(worker_idle, struct worker, entry)
+DEFINE_WQ_LIST_STEP(wq_list, struct workqueue_struct, list)
+DEFINE_WQ_LIST_STEP(pwq, struct pool_workqueue, pwqs_node)
+DEFINE_WQ_LIST_STEP(pending_pwq, struct pool_workqueue, pending_node)
+DEFINE_WQ_LIST_STEP(mayday_pwq, struct pool_workqueue, mayday_node)
+
+#define wq_list_for_each_entry(pos, head, step_name) \
+	for ((pos) = wq_first_##step_name((head)); (pos); \
+	     (pos) = wq_next_##step_name((pos), wq_list_head_addr((head))))
+
+#define wq_list_for_each_entry_safe(pos, n, head, step_name) \
+	for (unsigned long __wq_haddr_##pos = wq_list_head_addr((head)), \
+	     __wq_naddr_##pos = ((pos) = wq_first_##step_name((head))) ? \
+		     wq_next_node_addr_##step_name((pos), __wq_haddr_##pos) : 0; \
+	     (((n) = 0), (void)(n), (pos)); \
+	     (pos) = wq_entry_from_node_addr_##step_name((head), __wq_naddr_##pos), \
+	     __wq_naddr_##pos = (pos) ? wq_next_node_addr_##step_name((pos), __wq_haddr_##pos) : 0)
+
+#define wq_list_for_each_entry_rcu_wq(pos, tok) \
+	for ((pos) = wq_first_wq_rcu(&(tok)); (pos); (pos) = wq_next_wq_rcu(pos))
+
+#define wq_hash_for_each_busy(pool, bkt, worker) \
+	for ((worker) = wq_step_busy_worker((pool), &(bkt), 0); (worker); \
+	     (worker) = wq_step_busy_worker((pool), &(bkt), wq_worker_ptr_addr(worker)))
+
+#define wq_hash_for_each_unbound_pool(bkt, pool) \
+	for ((pool) = wq_step_unbound_pool(&(bkt), 0); (pool); \
+	     (pool) = wq_step_unbound_pool(&(bkt), wq_pool_ptr_addr(pool)))
+
+static inline struct task_struct *__safec_nullable
+wq_worker_task(const struct worker *w)
+{
+	struct task_struct *__safec_nullable task;
+
+	__unsafe { task = w->task; }
+	return task;
+}
+
+static inline struct workqueue_struct *__safec_nullable
+wq_worker_rescue_wq(const struct worker *w)
+{
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = w->rescue_wq; }
+	return wq;
+}
+
+__unsafe static inline struct workqueue_struct *__safec_nullable
+wq_worker_rescue_wq_tok(int *tok, const struct worker *w)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct workqueue_struct *__safec_nullable,
+				     (unsigned long)w->rescue_wq);
+}
+
+__unsafe static inline struct worker_pool *
+wq_worker_pool_tok(int *tok, const struct worker *w)
+{
+	struct worker_pool *__safec_nullable pool;
+
+	(void)*tok;
+	pool = __unsafe_forge_single(struct worker_pool *__safec_nullable,
+				     (unsigned long)w->pool);
+	if (unlikely(!pool))
+		wq_bug();
+	return pool;
+}
+
+static inline struct worker_pool *
+wq_pwq_pool(const struct pool_workqueue *pwq)
+{
+	struct worker_pool *__safec_nullable pool;
+
+	__unsafe { pool = pwq->pool; }
+	if (unlikely(!pool))
+		wq_bug();
+	return pool;
+}
+
+__unsafe static inline struct worker_pool *
+wq_pwq_pool_tok(int *tok, const struct pool_workqueue *pwq)
+{
+	struct worker_pool *__safec_nullable pool;
+
+	(void)*tok;
+	pool = __unsafe_forge_single(struct worker_pool *__safec_nullable,
+				     (unsigned long)pwq->pool);
+	if (unlikely(!pool))
+		wq_bug();
+	return pool;
+}
+
+static inline struct workqueue_struct *
+wq_pwq_wq(const struct pool_workqueue *pwq)
+{
+	struct workqueue_struct *__safec_nullable wq;
+
+	__unsafe { wq = pwq->wq; }
+	if (unlikely(!wq))
+		wq_bug();
+	return wq;
+}
+
+__unsafe static inline struct workqueue_struct *
+wq_pwq_wq_tok(int *tok, const struct pool_workqueue *pwq)
+{
+	struct workqueue_struct *__safec_nullable wq;
+
+	(void)*tok;
+	wq = __unsafe_forge_single(struct workqueue_struct *__safec_nullable,
+				   (unsigned long)pwq->wq);
+	if (unlikely(!wq))
+		wq_bug();
+	return wq;
+}
+
+static inline struct workqueue_attrs *
+wq_pool_attrs(const struct worker_pool *pool)
+{
+	struct workqueue_attrs *__safec_nullable attrs;
+
+	__unsafe { attrs = pool->attrs; }
+	if (unlikely(!attrs))
+		wq_bug();
+	return attrs;
+}
+
+__unsafe static inline struct workqueue_attrs *
+wq_pool_attrs_tok(int *tok, const struct worker_pool *pool)
+{
+	struct workqueue_attrs *__safec_nullable attrs;
+
+	(void)*tok;
+	attrs = __unsafe_forge_single(struct workqueue_attrs *__safec_nullable,
+				      (unsigned long)pool->attrs);
+	if (unlikely(!attrs))
+		wq_bug();
+	return attrs;
+}
+
+static inline struct workqueue_attrs *__safec_nullable
+wq_wq_attrs(const struct workqueue_struct *wq)
+{
+	struct workqueue_attrs *__safec_nullable attrs;
+
+	__unsafe { attrs = wq->attrs; }
+	return attrs;
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_wq_attrs_tok(int *tok, const struct workqueue_struct *wq)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct workqueue_attrs *__safec_nullable,
+				     (unsigned long)wq->attrs);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_rcu_access_dfl_pwq(const struct workqueue_struct *wq)
+{
+	return rcu_access_pointer(wq->dfl_pwq);
+}
+
+__unsafe static inline struct worker *__safec_nullable
+wq_kzalloc_worker(int *tok, int node)
+{
+	(void)*tok;
+	return kzalloc_node(sizeof(struct worker), GFP_KERNEL, node);
+}
+
+__unsafe static inline struct wq_node_nr_active *__safec_nullable
+wq_kzalloc_nna(int *tok, int node)
+{
+	(void)*tok;
+	return kzalloc_node(sizeof(struct wq_node_nr_active), GFP_KERNEL, node);
+}
+
+__unsafe static inline struct wq_flush_pnode *__safec_nullable
+wq_kzalloc_fpn(int *tok, int node)
+{
+	(void)*tok;
+	return kzalloc_node(sizeof(struct wq_flush_pnode), GFP_KERNEL, node);
+}
+
+__unsafe static inline void wq_free_nna(struct wq_node_nr_active *__safec_nullable nna)
+{
+	kfree(nna);
+}
+
+__unsafe static inline void wq_free_flush_pnode(struct wq_flush_pnode *__safec_nullable fpn)
+{
+	kfree(fpn);
+}
+
+__unsafe static inline void wq_free_rescuer(struct worker *__safec_nullable rescuer)
+{
+	kfree(rescuer);
+}
+
+__unsafe static inline void wq_free_worker(struct worker *__safec_nullable worker)
+{
+	kfree(worker);
+}
+
+__unsafe static inline void wq_free_pool(struct worker_pool *__safec_nullable pool)
+{
+	kfree(pool);
+}
+
+__unsafe static inline int *_Unchecked __safec_nullable wq_alloc_pod_node(int nr)
+{
+	return kzalloc_objs(int, nr);
+}
+
+__unsafe static inline int *_Unchecked __safec_nullable wq_alloc_cpu_pod(int nr)
+{
+	return kzalloc_objs(int, nr);
+}
+
+__unsafe static inline struct wq_cpu_pwq_slot __percpu *_Unchecked __safec_nullable
+wq_alloc_cpu_pwq_arr(int *tok)
+{
+	(void)*tok;
+	return alloc_percpu(struct wq_cpu_pwq_slot);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_rcu_deref_cpu_pwq_tok(int *tok, struct workqueue_struct *wq, int cpu)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)rcu_dereference(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq));
+}
+
+__unsafe static inline struct worker_pool *
+wq_pool_alias_tok(int *tok, struct worker_pool *pool)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct worker_pool *, (unsigned long)pool);
+}
+
+__unsafe static inline struct task_struct *__safec_nullable
+wq_worker_task_tok(int *tok, const struct worker *w)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct task_struct *__safec_nullable,
+				     (unsigned long)w->task);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_worker_current_pwq_tok(int *tok, const struct worker *w)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)w->current_pwq);
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_pool_attrs_nullable(const struct worker_pool *pool)
+{
+	return __unsafe_forge_single(struct workqueue_attrs *__safec_nullable,
+				     (unsigned long)pool->attrs);
+}
+
+__unsafe static inline struct work_struct *__safec_nullable
+wq_first_work_tok(int *tok, struct list_head *head)
+{
+	(void)*tok;
+	return wq_first_work(head);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_first_pending_pwq_tok(int *tok, struct list_head *head)
+{
+	(void)*tok;
+	return wq_first_pending_pwq(head);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_first_mayday_pwq_tok(int *tok, struct list_head *head)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)wq_first_mayday_pwq(head));
+}
+
+__unsafe static inline struct list_head *
+wq_pwq_inactive_head_tok(int *tok, struct pool_workqueue *pwq)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct list_head *,
+				     (unsigned long)&pwq->inactive_works);
+}
+
+__unsafe static inline struct work_struct *
+wq_pwq_cursor_tok(int *tok, struct pool_workqueue *pwq)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct work_struct *,
+				     (unsigned long)&pwq->mayday_cursor);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_installed_pwq_tok(int *tok, struct workqueue_struct *wq, int cpu)
+{
+	(void)*tok;
+	if (cpu >= 0)
+		return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+					     (unsigned long)rcu_dereference_check(
+						per_cpu_ptr(wq->cpu_pwq, cpu)->pwq,
+						lockdep_is_held(&wq_pool_mutex) ||
+						lockdep_is_held(&wq->mutex)));
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)rcu_dereference_check(
+					wq->dfl_pwq,
+					lockdep_is_held(&wq_pool_mutex) ||
+					lockdep_is_held(&wq->mutex)));
+}
+
+__unsafe static inline struct list_head *
+wq_list_next_tok(int *tok, struct list_head *h)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct list_head *, (unsigned long)h->next);
+}
+
+__unsafe static inline struct work_struct *__safec_nullable
+wq_worker_current_work(const struct worker *w)
+{
+	return __unsafe_forge_single(struct work_struct *__safec_nullable,
+				     (unsigned long)w->current_work);
+}
+
+__unsafe static inline void wq_zero_pwq(struct pool_workqueue *pwq)
+{
+	memset(pwq, 0, sizeof(*pwq));
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_alloc_pwq_node(int *tok, int node)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)kmem_cache_alloc_node(pwq_cache, GFP_KERNEL, node));
+}
+
+__unsafe static inline void wq_set_current_state(int state)
+{
+	__set_current_state(state);
+}
+
+__unsafe static inline void wq_set_current_state_mb(int state)
+{
+	set_current_state(state);
+}
+
+__unsafe static inline void wq_set_current_nice(int nice)
+{
+	set_user_nice(current, nice);
+}
+
+__unsafe static inline void wq_debug_show_held_locks(void)
+{
+	debug_show_held_locks(current);
+}
+
+__unsafe static inline int wq_alloc_wq_cpu_pwq(struct workqueue_struct *wq)
+{
+	wq->cpu_pwq = alloc_percpu(struct wq_cpu_pwq_slot);
+	return wq->cpu_pwq ? 0 : -ENOMEM;
+}
+
+__unsafe static inline void wq_pr_err_worker_task(const struct task_struct *task)
+{
+	pr_err_once("workqueue: Failed to create a worker thread: %pe", task);
+}
+
+__unsafe static inline void wq_pr_err_rescuer(const struct workqueue_struct *wq, int ret)
+{
+	pr_err("workqueue: Failed to create a rescuer kthread for wq \"%s\": %pe",
+	       wq->name, ERR_PTR(ret));
+}
+
+static inline void wq_pr_cont_worker_id_nonbh(const struct worker *worker)
+{
+	struct task_struct *__safec_nullable task;
+	struct workqueue_struct *__safec_nullable rescue_wq;
+
+	__unsafe {
+		task = worker->task;
+		rescue_wq = worker->rescue_wq;
+	}
+	pr_cont("%d%s", task ? task_pid_nr(task) : -1,
+		wq_nt_str(!!rescue_wq, "(RESCUER)", ""));
+}
+
+__unsafe static inline void wq_cpumask_copy_cpu(cpumask_var_t dst, int cpu)
+{
+	cpumask_copy(dst, cpumask_of(cpu));
+}
+
+__unsafe static inline void wq_destroy_rescuer(struct workqueue_struct *wq)
+{
+	if (wq->rescuer) {
+		struct task_struct *__safec_nullable task = wq->rescuer->task;
+
+		if (task)
+			kthread_stop(task);
+		kfree(wq->rescuer);
+		wq->rescuer = NULL;
+	}
+}
+
+static inline void wq_free_wq_attrs(struct workqueue_struct *wq)
+{
+	struct workqueue_attrs *__safec_nullable attrs;
+
+	__unsafe {
+		attrs = wq->attrs;
+		wq->attrs = NULL;
+	}
+	free_workqueue_attrs(attrs);
+}
+
+static inline struct task_struct *__safec_nullable
+wq_rescuer_task(struct workqueue_struct *wq)
+{
+	struct task_struct *__safec_nullable t = 0;
+
+	__unsafe {
+		struct worker *__safec_nullable r = wq->rescuer;
+
+		if (r)
+			t = r->task;
+	}
+	return t;
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_unbound_update_attrs_tok(int *tok)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct workqueue_attrs *__safec_nullable,
+				     (unsigned long)unbound_wq_update_pwq_attrs_buf);
+}
+
+__unsafe static inline void wq_init_pwq_release_worker(void)
+{
+	pwq_release_worker = kthread_run_worker(0, "pool_workqueue_release");
+	wq_bug_on(IS_ERR(pwq_release_worker));
+}
+
+static inline unsigned long wq_work_ptr_addr(const struct work_struct *w)
+{
+	return (unsigned long)w;
+}
+
+__unsafe static inline unsigned long wq_first_work_addr(const struct list_head *head)
+{
+	return (unsigned long)list_first_entry((struct list_head *)head,
+					       struct work_struct, entry);
+}
+
+__unsafe static inline unsigned long wq_next_work_addr(const struct work_struct *w)
+{
+	return (unsigned long)list_next_entry((struct work_struct *)w, entry);
+}
+
+__unsafe static inline struct work_struct *
+wq_work_from_addr(int *tok, unsigned long addr)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct work_struct *, addr);
+}
+
+__unsafe static inline struct work_struct *
+wq_next_work_entry(int *tok, const struct work_struct *w)
+{
+	(void)*tok;
+	return list_next_entry((struct work_struct *)w, entry);
+}
+
+__unsafe static inline void wq_cursor_set_addr(struct wq_work_cursor *c, unsigned long addr)
+{
+	c->work = __unsafe_forge_single(struct work_struct *__safec_nullable, addr);
+}
+
+static inline unsigned long wq_cursor_get_addr(const struct wq_work_cursor *c)
+{
+	unsigned long addr;
+
+	__unsafe { addr = (unsigned long)c->work; }
+	return addr;
+}
+
+__unsafe static inline void wq_warn_deprecated_work(work_func_t __safec_nullable fn)
+{
+	pr_warn_once("workqueue: work func %ps enqueued on deprecated workqueue. "
+		     "Use system_{percpu|dfl}_wq instead.\n", fn);
+}
+
+static inline void
+wq_warn_drain_queue(const struct workqueue_struct *wq, work_func_t __safec_nullable fn)
+{
+	WARN_ONCE(1, "workqueue: cannot queue %ps on wq %s\n", fn, wq_name_str(wq));
+}
+
+__unsafe static inline void
+wq_pr_err_leaked_atomic(int lock_s, int lock_d, int rcu_s, int rcu_d,
+			work_func_t __safec_nullable fn)
+{
+	pr_err("BUG: workqueue leaked atomic, lock or RCU: %s[%d]\n"
+	       "     preempt=0x%08x lock=%d->%d RCU=%d->%d workfn=%ps\n",
+	       current->comm, task_pid_nr(current), preempt_count(),
+	       lock_s, lock_d, rcu_s, rcu_d, fn);
+}
+
+__unsafe static inline void wq_pr_err_worker_id(int id)
+{
+	pr_err_once("workqueue: Failed to allocate a worker ID: %pe\n",
+		    ERR_PTR(id));
+}
+
+__unsafe static inline void
+wq_pr_cont_work_item(bool comma, long ctr, work_func_t __safec_nullable func)
+{
+	if (ctr == 1)
+		pr_cont("%s %ps", comma ? "," : "", func);
+	else
+		pr_cont("%s %ld*%ps", comma ? "," : "", ctr, func);
+}
+
+__unsafe static inline int wq_match_affn_scope(const char *val)
+{
+	return sysfs_match_string(wq_affn_names, val);
+}
+
+__unsafe static inline int
+wq_scnprintf_str(char *buf, size_t size, const char *__null_terminated fmt, const char *s)
+{
+	return scnprintf(buf, size, fmt, __unsafe_forge_null_terminated(const char *, s));
+}
+
+__unsafe static inline int
+wq_scnprintf_int(char *buf, size_t size, const char *__null_terminated fmt, int val)
+{
+	return scnprintf(buf, size, fmt, val);
+}
+
+__unsafe static inline int
+wq_scnprintf_cpumask(char *buf, size_t size, const struct cpumask *mask)
+{
+	return scnprintf(buf, size, "%*pb\n", cpumask_pr_args(mask));
+}
+
+__unsafe static inline int
+wq_scnprintf_affn_scope(char *buf, size_t size, const struct workqueue_attrs *attrs)
+{
+	if (attrs->affn_scope == WQ_AFFN_DFL)
+		return scnprintf(buf, size, "%s (%s)\n",
+				 wq_affn_names[WQ_AFFN_DFL],
+				 wq_affn_names[wq_affn_dfl]);
+	return scnprintf(buf, size, "%s\n", wq_affn_names[attrs->affn_scope]);
+}
+
+__unsafe static inline int wq_scnprintf_affn_dfl(char *buf, size_t size)
+{
+	return scnprintf(buf, size, "%s\n", wq_affn_names[wq_affn_dfl]);
+}
+
+__unsafe static inline struct device *wq_kobj_to_dev(struct kobject *kobj)
+{
+	return kobj_to_dev(kobj);
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_find_matching_unbound_pool(int *tok, u32 hash, const struct workqueue_attrs *attrs,
+			      bool (*eq_fn)(const struct workqueue_attrs *,
+					    const struct workqueue_attrs *))
+{
+	struct worker_pool *pool;
+
+	(void)*tok;
+	hash_for_each_possible(unbound_pool_hash, pool, hash_node, hash) {
+		if (eq_fn(pool->attrs, attrs)) {
+			pool->refcnt++;
+			return pool;
+		}
+	}
+	return 0;
+}
+
+__unsafe static inline struct worker_pool *wq_t_to_idle_pool(struct timer_list *t)
+{
+	struct worker_pool *pool;
+
+	return timer_container_of(pool, t, idle_timer);
+}
+
+__unsafe static inline struct worker_pool *wq_t_to_mayday_pool(struct timer_list *t)
+{
+	struct worker_pool *pool;
+
+	return timer_container_of(pool, t, mayday_timer);
+}
+
+__unsafe static inline struct worker_pool *wq_work_to_cull_pool(struct work_struct *work)
+{
+	return container_of(work, struct worker_pool, idle_cull_work);
+}
+
+__unsafe static inline struct workqueue_struct *wq_rcu_to_wq(struct rcu_head *rcu)
+{
+	return container_of(rcu, struct workqueue_struct, rcu);
+}
+
+__unsafe static inline struct worker_pool *wq_rcu_to_pool(struct rcu_head *rcu)
+{
+	return container_of(rcu, struct worker_pool, rcu);
+}
+
+__unsafe static inline struct pool_workqueue *wq_work_to_pwq_release(struct kthread_work *work)
+{
+	return container_of(work, struct pool_workqueue, release_work);
+}
+
+__unsafe static inline int wq_this_cpu_read_rr_last(void)
+{
+	return __this_cpu_read(wq_rr_cpu_last);
+}
+
+__unsafe static inline void wq_this_cpu_write_rr_last(int cpu)
+{
+	__this_cpu_write(wq_rr_cpu_last, cpu);
+}
+
+__unsafe static inline void wq_set_pf_worker_flag(bool set)
+{
+	if (set)
+		current->flags |= PF_WQ_WORKER;
+	else
+		current->flags &= ~PF_WQ_WORKER;
+}
+
+__unsafe static inline __printf(2, 0) int
+wq_vsnprintf_name(struct workqueue_struct *wq, const char *fmt, va_list args)
+{
+	return vsnprintf(wq->name, sizeof(wq->name), fmt, args);
+}
+
+static inline void wq_queue_pwq_release(struct pool_workqueue *pwq)
+{
+	if (unlikely(!pwq_release_worker))
+		wq_bug();
+	__unsafe {
+		kthread_queue_work(pwq_release_worker, &pwq->release_work);
+	}
+}
+#else
+#define wq_queue_dfl(work) queue_work(system_dfl_wq, (work))
+#define wq_first_work_tok(tok, head) ((void)(tok), wq_first_work(head))
+#define wq_first_pending_pwq_tok(tok, head) ((void)(tok), wq_first_pending_pwq(head))
+#define wq_first_mayday_pwq_tok(tok, head) ((void)(tok), wq_first_mayday_pwq(head))
+#define wq_pwq_inactive_head_tok(tok, pwq) ((void)(tok), &(pwq)->inactive_works)
+#define wq_pwq_cursor_tok(tok, pwq) ((void)(tok), &(pwq)->mayday_cursor)
+#define wq_installed_pwq_tok(tok, wq, cpu) ((void)(tok), installed_pwq((wq), (cpu)))
+#define wq_list_next_tok(tok, h) ((void)(tok), (h)->next)
+#define wq_worker_current_work(w) ((w)->current_work)
+#define wq_zero_pwq(pwq) memset((pwq), 0, sizeof(*(pwq)))
+#define wq_alloc_pwq_node(tok, node) ((void)(tok), wq_alloc_pwq(pwq_cache, (node)))
+#define wq_set_current_state(state) __set_current_state(state)
+#define wq_set_current_state_mb(state) set_current_state(state)
+#define wq_set_current_nice(nice) set_user_nice(current, (nice))
+#define wq_debug_show_held_locks() debug_show_held_locks(current)
+#define wq_alloc_wq_cpu_pwq(wq) (((wq)->cpu_pwq = alloc_percpu(struct wq_cpu_pwq_slot)) ? 0 : -ENOMEM)
+#define wq_unbind_wq_rescuer(wq) do { \
+	if ((wq)->rescuer && !wq_worker_pool_nullable((wq)->rescuer)) \
+		unbind_worker((wq)->rescuer); \
+} while (0)
+#define wq_pr_err_worker_task(task) pr_err_once("workqueue: Failed to create a worker thread: %pe", (task))
+#define wq_pr_err_rescuer(wq, ret) \
+	pr_err("workqueue: Failed to create a rescuer kthread for wq \"%s\": %pe", \
+	       wq_name_str(wq), ERR_PTR(ret))
+#define wq_pr_cont_worker_id_nonbh(worker) \
+	pr_cont("%d%s", (worker)->task ? task_pid_nr((worker)->task) : -1, \
+		(worker)->rescue_wq ? "(RESCUER)" : "")
+#define wq_cpumask_copy_cpu(dst, cpu) cpumask_copy((dst), cpumask_of(cpu))
+#define wq_restrict_unbound_hk() restrict_unbound_cpumask("HK_TYPE_DOMAIN", housekeeping_cpumask(HK_TYPE_DOMAIN))
+#define wq_init_isolated_cpumask() cpumask_andnot(wq_isolated_cpumask, cpu_possible_mask, housekeeping_cpumask(HK_TYPE_DOMAIN))
+#define wq_init_pwq_cache() (pwq_cache = KMEM_CACHE(pool_workqueue, SLAB_PANIC))
+#define wq_init_unbound_update_attrs() do { \
+	unbound_wq_update_pwq_attrs_buf = alloc_workqueue_attrs(); \
+	wq_bug_on(!unbound_wq_update_pwq_attrs_buf); \
+} while (0)
+#define wq_init_sys_pod_defaults() do { \
+	struct wq_pod_type *_pt = &wq_pod_types[WQ_AFFN_SYSTEM]; \
+	wq_pod_node(_pt)[0] = NUMA_NO_NODE; \
+	wq_cpu_pod(_pt)[0] = 0; \
+} while (0)
+#define wq_list_head_addr(head) ((unsigned long)(head))
+#define wq_vsnprintf_name(wq, fmt, args) vsnprintf((wq)->name, sizeof((wq)->name), (fmt), (args))
+#define wq_queue_pwq_release(pwq) kthread_queue_work(pwq_release_worker, &(pwq)->release_work)
+#define wq_bug() BUG()
+#define wq_bug_on(cond) BUG_ON(cond)
+#define wq_preempt_disable() preempt_disable()
+#define wq_preempt_enable() preempt_enable()
+#define wq_current_worker(tok) ((void)(tok), current_wq_worker())
+#define wq_read_first_flusher(wq) READ_ONCE((wq)->first_flusher)
+#define wq_clear_first_flusher(wq) WRITE_ONCE((wq)->first_flusher, NULL)
+#define wq_pwq_dfl_pwq(pwq) rcu_access_pointer((pwq)->wq->dfl_pwq)
+#define wq_kzalloc_attrs() kzalloc_obj(struct workqueue_attrs)
+#define wq_alloc_attrs_tok(tok) ((void)(tok), alloc_workqueue_attrs())
+#define wq_alloc_pod_cpus(nr) kzalloc_objs(cpumask_var_t, (nr))
+#define wq_alloc_percpu_works() alloc_percpu(struct work_struct)
+#define wq_per_cpu_work(works, cpu) per_cpu_ptr((works), (cpu))
+#define wq_timer_to_dwork(t) timer_container_of(dwork, (t), timer)
+#define wq_rcu_to_rwork(rcu) container_of((rcu), struct rcu_work, rcu)
+#define wq_rcu_deref_cpu_pwq(wq, cpu) rcu_dereference(per_cpu_ptr((wq)->cpu_pwq, (cpu))->pwq)
+#define wq_rcu_deref_sched_cpu_pwq(wq, cpu) rcu_dereference_sched(per_cpu_ptr((wq)->cpu_pwq, (cpu))->pwq)
+#define wq_bh_pool(tok, cpu, highpri) ((void)(tok), (&per_cpu(bh_worker_pools, (cpu))[(highpri)]))
+#define wq_cpu_pool(tok, cpu, highpri) ((void)(tok), (&per_cpu(cpu_worker_pools, (cpu))[(highpri)]))
+#define wq_pool_first_work(pool) list_first_entry(&(pool)->worklist, struct work_struct, entry)
+#define wq_pool_first_worker(pool) list_first_entry(&(pool)->workers, struct worker, node)
+#define wq_queue_sys_bh(highpri, work) do { \
+	if (highpri) queue_work(system_bh_highpri_wq, (work)); \
+	else queue_work(system_bh_wq, (work)); \
+} while (0)
+#define wq_print_worker_info_line(log_lvl, name, desc, fn) do { \
+	printk("%sWorkqueue: %s %ps", (log_lvl), (name), (fn)); \
+	if (strcmp((name), (desc))) pr_cont(" (%s)", (desc)); \
+	pr_cont("\n"); \
+} while (0)
+#define wq_init_bh_pool_irq_work(irqw, idx) \
+	init_irq_work((irqw), (idx) ? bh_pool_kick_highpri : bh_pool_kick_normal)
+#define wq_list_for_each_entry(pos, head, step_name) \
+	list_for_each_entry((pos), (head), __wq_member_##step_name)
+#define __wq_member_flush_pwq flush_node
+#define __wq_member_flusher list
+#define __wq_member_work entry
+#define __wq_member_worker_node node
+#define __wq_member_worker_idle entry
+#define __wq_member_wq_list list
+#define __wq_member_pwq pwqs_node
+#define __wq_member_pending_pwq pending_node
+#define __wq_member_mayday_pwq mayday_node
+#define wq_list_for_each_entry_safe(pos, n, head, step_name) \
+	list_for_each_entry_safe((pos), (n), (head), __wq_member_##step_name)
+#define wq_first_flusher(head) \
+	list_first_entry_or_null((head), struct wq_flusher, list)
+#define wq_first_work(head) \
+	list_first_entry_or_null((head), struct work_struct, entry)
+#define wq_first_worker_idle(head) \
+	list_first_entry_or_null((head), struct worker, entry)
+#define wq_last_worker_idle(head) \
+	list_last_entry((head), struct worker, entry)
+#define wq_first_pwq(head) \
+	list_first_entry_or_null((head), struct pool_workqueue, pwqs_node)
+#define wq_first_pending_pwq(head) \
+	list_first_entry_or_null((head), struct pool_workqueue, pending_node)
+#define wq_first_mayday_pwq(head) \
+	list_first_entry_or_null((head), struct pool_workqueue, mayday_node)
+#define wq_list_for_each_entry_rcu_wq(pos, tok) \
+	list_for_each_entry_rcu((pos), ((void)&(tok), &workqueues), list)
+#define wq_hash_for_each_busy(pool, bkt, worker) \
+	hash_for_each((pool)->busy_hash, (bkt), (worker), hentry)
+#define wq_hash_for_each_unbound_pool(bkt, pool) \
+	hash_for_each(unbound_pool_hash, (bkt), (pool), hash_node)
+#define wq_worker_task(w) ((w)->task)
+#define wq_worker_rescue_wq(w) ((w)->rescue_wq)
+#define wq_worker_rescue_wq_tok(tok, w) ((void)(tok), (w)->rescue_wq)
+#define wq_worker_pool_tok(tok, w) ((void)(tok), (w)->pool)
+#define wq_pwq_pool(pwq) ((pwq)->pool)
+#define wq_pwq_pool_tok(tok, pwq) ((void)(tok), (pwq)->pool)
+#define wq_pwq_wq(pwq) ((pwq)->wq)
+#define wq_pwq_wq_tok(tok, pwq) ((void)(tok), (pwq)->wq)
+#define wq_pool_attrs(pool) ((pool)->attrs)
+#define wq_pool_attrs_tok(tok, pool) ((void)(tok), (pool)->attrs)
+#define wq_wq_attrs(wq) ((wq)->attrs)
+#define wq_wq_attrs_tok(tok, wq) ((void)(tok), (wq)->attrs)
+#define wq_rcu_access_dfl_pwq(wq) rcu_access_pointer((wq)->dfl_pwq)
+#define wq_kzalloc_worker(tok, node) ((void)(tok), kzalloc_node(sizeof(struct worker), GFP_KERNEL, (node)))
+#define wq_kzalloc_nna(tok, node) ((void)(tok), kzalloc_node(sizeof(struct wq_node_nr_active), GFP_KERNEL, (node)))
+#define wq_kzalloc_fpn(tok, node) ((void)(tok), kzalloc_node(sizeof(struct wq_flush_pnode), GFP_KERNEL, (node)))
+#define wq_free_nna(nna) kfree(nna)
+#define wq_free_flush_pnode(fpn) kfree(fpn)
+#define wq_free_rescuer(rescuer) kfree(rescuer)
+#define wq_free_worker(worker) kfree(worker)
+#define wq_free_pool(pool) kfree(pool)
+#define wq_alloc_pod_node(nr) kzalloc_objs(int, (nr))
+#define wq_alloc_cpu_pod(nr) kzalloc_objs(int, (nr))
+#define wq_alloc_cpu_pwq_arr(tok) ((void)(tok), alloc_percpu(struct wq_cpu_pwq_slot))
+#define wq_rcu_deref_cpu_pwq_tok(tok, wq, cpu) \
+	((void)(tok), rcu_dereference(per_cpu_ptr((wq)->cpu_pwq, (cpu))->pwq))
+#define wq_pool_alias_tok(tok, pool) ((void)(tok), (pool))
+#define wq_worker_task_tok(tok, w) ((void)(tok), (w)->task)
+#define wq_worker_current_pwq_tok(tok, w) ((void)(tok), (w)->current_pwq)
+#define wq_pool_attrs_nullable(pool) ((pool)->attrs)
+#define wq_free_wq_attrs(wq) do { free_workqueue_attrs((wq)->attrs); (wq)->attrs = NULL; } while (0)
+#define wq_rescuer_task(wq) ((wq)->rescuer ? (wq)->rescuer->task : NULL)
+#define wq_destroy_rescuer(wq) do { \
+	if ((wq)->rescuer) { \
+		if ((wq)->rescuer->task) kthread_stop((wq)->rescuer->task); \
+		kfree((wq)->rescuer); \
+		(wq)->rescuer = NULL; \
+	} \
+} while (0)
+#define wq_unbound_update_attrs_tok(tok) ((void)(tok), unbound_wq_update_pwq_attrs_buf)
+#define wq_init_pwq_release_worker() do { \
+	pwq_release_worker = kthread_run_worker(0, "pool_workqueue_release"); \
+	wq_bug_on(IS_ERR(pwq_release_worker)); \
+} while (0)
+#define wq_work_ptr_addr(w) ((unsigned long)(w))
+#define wq_first_work_addr(head) ((unsigned long)list_first_entry((head), struct work_struct, entry))
+#define wq_next_work_addr(w) ((unsigned long)list_next_entry((w), entry))
+#define wq_work_from_addr(tok, addr) ((void)(tok), (struct work_struct *)(addr))
+#define wq_next_work_entry(tok, w) ((void)(tok), list_next_entry((w), entry))
+#define wq_cursor_set_addr(c, addr) ((c)->work = (struct work_struct *)(addr))
+#define wq_cursor_get_addr(c) ((unsigned long)(c)->work)
+#define wq_warn_deprecated_work(fn) \
+	pr_warn_once("workqueue: work func %ps enqueued on deprecated workqueue. " \
+		     "Use system_{percpu|dfl}_wq instead.\n", (fn))
+#define wq_warn_drain_queue(wq, fn) \
+	WARN_ONCE(1, "workqueue: cannot queue %ps on wq %s\n", (fn), (wq)->name)
+#define wq_pr_err_leaked_atomic(lock_s, lock_d, rcu_s, rcu_d, fn) \
+	pr_err("BUG: workqueue leaked atomic, lock or RCU: %s[%d]\n" \
+	       "     preempt=0x%08x lock=%d->%d RCU=%d->%d workfn=%ps\n", \
+	       current->comm, task_pid_nr(current), preempt_count(), \
+	       (lock_s), (lock_d), (rcu_s), (rcu_d), (fn))
+#define wq_pr_err_worker_id(id) \
+	pr_err_once("workqueue: Failed to allocate a worker ID: %pe\n", ERR_PTR(id))
+#define wq_pr_cont_work_item(comma, ctr, func) do { \
+	if ((ctr) == 1) pr_cont("%s %ps", (comma) ? "," : "", (func)); \
+	else pr_cont("%s %ld*%ps", (comma) ? "," : "", (ctr), (func)); \
+} while (0)
+#define wq_match_affn_scope(val) sysfs_match_string(wq_affn_names, (val))
+#define wq_scnprintf_str(buf, size, fmt, s) scnprintf((buf), (size), (fmt), (s))
+#define wq_scnprintf_int(buf, size, fmt, val) scnprintf((buf), (size), (fmt), (val))
+#define wq_scnprintf_cpumask(buf, size, mask) scnprintf((buf), (size), "%*pb\n", cpumask_pr_args(mask))
+#define wq_scnprintf_affn_scope(buf, size, attrs) ( \
+	((attrs)->affn_scope == WQ_AFFN_DFL) ? \
+	scnprintf((buf), (size), "%s (%s)\n", wq_affn_names[WQ_AFFN_DFL], wq_affn_names[wq_affn_dfl]) : \
+	scnprintf((buf), (size), "%s\n", wq_affn_names[(attrs)->affn_scope]))
+#define wq_scnprintf_affn_dfl(buf, size) scnprintf((buf), (size), "%s\n", wq_affn_names[wq_affn_dfl])
+#define wq_kobj_to_dev(kobj) kobj_to_dev(kobj)
+#define wq_find_matching_unbound_pool(tok, hash, attrs, eq_fn) ({ \
+	struct worker_pool *__match = NULL; \
+	struct worker_pool *__p; \
+	(void)(tok); \
+	hash_for_each_possible(unbound_pool_hash, __p, hash_node, (hash)) { \
+		if ((eq_fn)(__p->attrs, (attrs))) { __p->refcnt++; __match = __p; break; } \
+	} \
+	__match; \
+})
+#define wq_t_to_idle_pool(t) timer_container_of(pool, (t), idle_timer)
+#define wq_t_to_mayday_pool(t) timer_container_of(pool, (t), mayday_timer)
+#define wq_work_to_cull_pool(work) container_of((work), struct worker_pool, idle_cull_work)
+#define wq_rcu_to_wq(rcu) container_of((rcu), struct workqueue_struct, rcu)
+#define wq_rcu_to_pool(rcu) container_of((rcu), struct worker_pool, rcu)
+#define wq_work_to_pwq_release(work) container_of((work), struct pool_workqueue, release_work)
+#define wq_this_cpu_read_rr_last() __this_cpu_read(wq_rr_cpu_last)
+#define wq_this_cpu_write_rr_last(cpu) __this_cpu_write(wq_rr_cpu_last, (cpu))
+#define wq_set_pf_worker_flag(set) do { \
+	if (set) current->flags |= PF_WQ_WORKER; \
+	else current->flags &= ~PF_WQ_WORKER; \
+} while (0)
+#endif
+
 #define assert_rcu_or_pool_mutex()					\
 	RCU_LOCKDEP_WARN(!rcu_read_lock_any_held() &&			\
 			 !lockdep_is_held(&wq_pool_mutex),		\
 			 "RCU or wq_pool_mutex should be held")
 
-#define for_each_bh_worker_pool(pool, cpu)				\
-	for ((pool) = &per_cpu(bh_worker_pools, cpu)[0];		\
+#ifdef __SAFE_C__
+#define for_each_bh_worker_pool(pool, cpu, tok)				\
+	for ((pool) = wq_first_bh_pool(&(tok), (cpu)); (pool);		\
+	     (pool) = wq_next_bh_pool((cpu), (pool)))
+
+#define for_each_cpu_worker_pool(pool, cpu, tok)			\
+	for ((pool) = wq_first_cpu_pool(&(tok), (cpu)); (pool);		\
+	     (pool) = wq_next_cpu_pool((cpu), (pool)))
+#else
+#define for_each_bh_worker_pool(pool, cpu, tok)				\
+	for ((void)&(tok), (pool) = &per_cpu(bh_worker_pools, cpu)[0];	\
 	     (pool) < &per_cpu(bh_worker_pools, cpu)[NR_STD_WORKER_POOLS]; \
 	     (pool)++)
 
-#define for_each_cpu_worker_pool(pool, cpu)				\
-	for ((pool) = &per_cpu(cpu_worker_pools, cpu)[0];		\
+#define for_each_cpu_worker_pool(pool, cpu, tok)			\
+	for ((void)&(tok), (pool) = &per_cpu(cpu_worker_pools, cpu)[0];	\
 	     (pool) < &per_cpu(cpu_worker_pools, cpu)[NR_STD_WORKER_POOLS]; \
 	     (pool)++)
+#endif
 
 /**
  * for_each_pool - iterate through all worker_pools in the system
@@ -937,6 +2357,18 @@ static void show_one_worker_pool(struct worker_pool *pool);
  * The if/else clause exists only for the lockdep assertion and can be
  * ignored.
  */
+#ifdef __SAFE_C__
+#define for_each_pool_worker(worker, pool)				\
+	for ((worker) = wq_first_worker_node(&(pool)->workers);		\
+	     (worker);							\
+	     (worker) = wq_next_worker_node((worker), wq_list_head_addr(&(pool)->workers))) \
+		if (({ lockdep_assert_held(&wq_pool_attach_mutex); false; })) { } \
+		else
+
+#define for_each_pwq(pwq, wq)						\
+	for ((pwq) = wq_first_pwq_rcu((wq)); (pwq);			\
+	     (pwq) = wq_next_pwq_rcu((pwq), wq_list_head_addr(&(wq)->pwqs)))
+#else
 #define for_each_pool_worker(worker, pool)				\
 	list_for_each_entry((worker), &(pool)->workers, node)		\
 		if (({ lockdep_assert_held(&wq_pool_attach_mutex); false; })) { } \
@@ -957,6 +2389,7 @@ static void show_one_worker_pool(struct worker_pool *pool);
 #define for_each_pwq(pwq, wq)						\
 	list_for_each_entry_rcu((pwq), &(wq)->pwqs, pwqs_node,		\
 				 lockdep_is_held(&(wq->mutex)))
+#endif
 
 /*
  * Per-node arrays in this file carry an extra slot at nr_node_ids serving
@@ -1096,21 +2529,23 @@ static int worker_pool_assign_id(struct worker_pool *pool)
 	return ret;
 }
 
-static struct pool_workqueue __rcu **
-pwq_slot(struct workqueue_struct *wq, int cpu)
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_rcu_deref_pwq(struct workqueue_struct *wq, int cpu)
 {
-       if (cpu >= 0)
-               return per_cpu_ptr(wq->cpu_pwq, cpu);
-       else
-               return &wq->dfl_pwq;
+	if (cpu >= 0)
+		return rcu_dereference_check(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq,
+					     lockdep_is_held(&wq_pool_mutex) ||
+					     lockdep_is_held(&wq->mutex));
+	return rcu_dereference_check(wq->dfl_pwq,
+				     lockdep_is_held(&wq_pool_mutex) ||
+				     lockdep_is_held(&wq->mutex));
 }
 
 /* @cpu < 0 for dfl_pwq */
-static struct pool_workqueue *installed_pwq(struct workqueue_struct *wq, int cpu)
+static struct pool_workqueue *__safec_nullable
+installed_pwq(struct workqueue_struct *wq, int cpu)
 {
-	return rcu_dereference_check(*pwq_slot(wq, cpu),
-				     lockdep_is_held(&wq_pool_mutex) ||
-				     lockdep_is_held(&wq->mutex));
+	return wq_rcu_deref_pwq(wq, cpu);
 }
 
 /**
@@ -1121,9 +2556,23 @@ static struct pool_workqueue *installed_pwq(struct workqueue_struct *wq, int cpu
  * is masked with wq_unbound_cpumask to determine the effective cpumask. The
  * default pwq is always mapped to the pool with the current effective cpumask.
  */
-static struct cpumask *unbound_effective_cpumask(struct workqueue_struct *wq)
+static struct cpumask *__safec_nullable
+unbound_effective_cpumask(struct workqueue_struct *wq)
 {
-	return installed_pwq(wq, -1)->pool->attrs->__pod_cpumask;
+	struct pool_workqueue *__safec_nullable pwq = installed_pwq(wq, -1);
+
+	return pwq ? wq_pool_attrs(wq_pwq_pool(pwq))->__pod_cpumask : NULL;
+}
+
+__unsafe static inline struct cpumask *__safec_nullable
+unbound_effective_cpumask_tok(int *tok, struct workqueue_struct *wq)
+{
+	struct pool_workqueue *__safec_nullable pwq;
+
+	(void)*tok;
+	pwq = installed_pwq(wq, -1);
+	return __unsafe_forge_single(struct cpumask *__safec_nullable,
+				     pwq ? (unsigned long)pwq->pool->attrs->__pod_cpumask : 0);
 }
 
 static unsigned int work_color_to_flags(int color)
@@ -1163,8 +2612,11 @@ static unsigned long pool_offq_flags(struct worker_pool *pool)
  */
 static inline void set_work_data(struct work_struct *work, unsigned long data)
 {
+	unsigned long stat;
+
 	WARN_ON_ONCE(!work_pending(work));
-	atomic_long_set(&work->data, data | work_static(work));
+	stat = work_static(work);
+	atomic_long_set(&work->data, data | stat);
 }
 
 static void set_work_pwq(struct work_struct *work, struct pool_workqueue *pwq,
@@ -1224,8 +2676,10 @@ static void set_work_pool_and_clear_pending(struct work_struct *work,
 	smp_mb();
 }
 
-static inline struct pool_workqueue *work_struct_pwq(unsigned long data)
+__unsafe static inline struct pool_workqueue *
+work_struct_pwq(const struct work_struct *work, unsigned long data)
 {
+	(void)work;
 	return wq_data_to_pwq(data & WORK_STRUCT_PWQ_MASK);
 }
 
@@ -1234,26 +2688,41 @@ static struct pool_workqueue *__safec_nullable get_work_pwq(struct work_struct *
 	unsigned long data = atomic_long_read(&work->data);
 
 	if (data & WORK_STRUCT_PWQ)
-		return work_struct_pwq(data);
+		return work_struct_pwq(work, data);
 	else
 		return 0;
 }
 
-/**
- * get_work_pool - return the worker_pool a given work was associated with
- * @work: the work item of interest
- *
- * Pools are created and destroyed under wq_pool_mutex, and allows read
- * access under RCU read lock.  As such, this function should be
- * called under wq_pool_mutex or inside of a rcu_read_lock() region.
- *
- * All fields of the returned pool are accessible as long as the above
- * mentioned locking is in effect.  If the returned pool needs to be used
- * beyond the critical section, the caller is responsible for ensuring the
- * returned pool is and stays online.
- *
- * Return: The worker_pool @work was last associated with.  %NULL if none.
- */
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_get_work_pwq_tok(int *tok, const struct work_struct *work)
+{
+	unsigned long data = atomic_long_read(&work->data);
+
+	(void)*tok;
+	if (data & WORK_STRUCT_PWQ)
+		return work_struct_pwq(work, data);
+	return 0;
+}
+
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_get_work_pool_tok(int *tok, const struct work_struct *work)
+{
+	unsigned long data = atomic_long_read(&work->data);
+	int pool_id;
+
+	(void)*tok;
+	assert_rcu_or_pool_mutex();
+
+	if (data & WORK_STRUCT_PWQ)
+		return wq_pwq_pool(work_struct_pwq(work, data));
+
+	pool_id = data >> WORK_OFFQ_POOL_SHIFT;
+	if (pool_id == WORK_OFFQ_POOL_NONE)
+		return NULL;
+
+	return wq_idr_find_pool(&worker_pool_idr, pool_id);
+}
+
 static struct worker_pool *__safec_nullable get_work_pool(struct work_struct *work)
 {
 	unsigned long data = atomic_long_read(&work->data);
@@ -1262,7 +2731,7 @@ static struct worker_pool *__safec_nullable get_work_pool(struct work_struct *wo
 	assert_rcu_or_pool_mutex();
 
 	if (data & WORK_STRUCT_PWQ)
-		return work_struct_pwq(data)->pool;
+		return wq_pwq_pool(work_struct_pwq(work, data));
 
 	pool_id = data >> WORK_OFFQ_POOL_SHIFT;
 	if (pool_id == WORK_OFFQ_POOL_NONE)
@@ -1394,7 +2863,7 @@ static struct worker *__safec_nullable first_idle_worker(struct worker_pool *poo
 	if (unlikely(list_empty(&pool->idle_list)))
 		return NULL;
 
-	return list_first_entry(&pool->idle_list, struct worker, entry);
+	return wq_first_worker_idle(&pool->idle_list);
 }
 
 /**
@@ -1409,7 +2878,8 @@ static struct worker *__safec_nullable first_idle_worker(struct worker_pool *poo
  */
 static void worker_enter_idle(struct worker *worker)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	if (WARN_ON_ONCE(worker->flags & WORKER_IDLE) ||
 	    WARN_ON_ONCE(!list_empty(&worker->entry) &&
@@ -1442,7 +2912,8 @@ static void worker_enter_idle(struct worker *worker)
  */
 static void worker_leave_idle(struct worker *worker)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	if (WARN_ON_ONCE(!(worker->flags & WORKER_IDLE)))
 		return;
@@ -1484,8 +2955,8 @@ static void worker_leave_idle(struct worker *worker)
  * Pointer to worker which is executing @work if found, %NULL
  * otherwise.
  */
-static struct worker *__safec_nullable find_worker_executing_work(struct worker_pool *pool,
-						 struct work_struct *work)
+__unsafe static struct worker *__safec_nullable find_worker_executing_work(struct worker_pool *pool,
+						 const struct work_struct *work)
 {
 	struct worker *worker;
 
@@ -1501,7 +2972,7 @@ static struct worker *__safec_nullable find_worker_executing_work(struct worker_
 static void mayday_cursor_func(struct work_struct *work)
 {
 	/* should not be processed, only for marking position */
-	BUG();
+	wq_bug();
 }
 
 /**
@@ -1519,18 +2990,25 @@ static void mayday_cursor_func(struct work_struct *work)
  * raw_spin_lock_irq(pool->lock).
  */
 static void move_linked_works(struct work_struct *work, struct list_head *head,
-			      struct work_struct *__single __safec_nullable *__safec_nullable nextp)
+			      struct wq_work_cursor *__safec_nullable nextp)
 {
-	struct work_struct *n;
+	unsigned long cur_addr = wq_work_ptr_addr(work);
+	unsigned long next_addr;
+	int tok = 0;
 
 	/*
 	 * Linked worklist will always end before the end of the list,
 	 * use NULL for list head.
 	 */
-	list_for_each_entry_safe_from(work, n, NULL, entry) {
-		list_move_tail(&work->entry, head);
-		if (!(*work_data_bits(work) & WORK_STRUCT_LINKED))
+	for (;;) {
+		struct work_struct *cur = wq_work_from_addr(&tok, cur_addr);
+		bool linked = *work_data_bits(cur) & WORK_STRUCT_LINKED;
+
+		next_addr = wq_next_work_addr(cur);
+		list_move_tail(&cur->entry, head);
+		if (!linked)
 			break;
+		cur_addr = next_addr;
 	}
 
 	/*
@@ -1539,7 +3017,7 @@ static void move_linked_works(struct work_struct *work, struct list_head *head,
 	 * needs to be updated.
 	 */
 	if (nextp)
-		*nextp = n;
+		wq_cursor_set_addr(nextp, next_addr);
 }
 
 /**
@@ -1559,9 +3037,10 @@ static void move_linked_works(struct work_struct *work, struct list_head *head,
  * was punted to another worker already executing it.
  */
 static bool assign_work(struct work_struct *work, struct worker *worker,
-			struct work_struct *__single __safec_nullable *__safec_nullable nextp)
+			struct wq_work_cursor *__safec_nullable nextp)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 	struct worker *collision;
 
 	lockdep_assert_held(&pool->lock);
@@ -1570,8 +3049,11 @@ static bool assign_work(struct work_struct *work, struct worker *worker,
 	if (unlikely(work->func == mayday_cursor_func)) {
 		/* only worker_thread() can possibly take this branch */
 		WARN_ON_ONCE(worker->rescue_wq);
-		if (nextp)
-			*nextp = list_next_entry(work, entry);
+		if (nextp) {
+			int next_tok = 0;
+
+			wq_cursor_set_addr(nextp, wq_work_ptr_addr(wq_next_work_entry(&next_tok, work)));
+		}
 		list_del_init(&work->entry);
 		return false;
 	}
@@ -1594,7 +3076,7 @@ static bool assign_work(struct work_struct *work, struct worker *worker,
 	return true;
 }
 
-static struct irq_work *bh_pool_irq_work(struct worker_pool *pool)
+__unsafe static struct irq_work *bh_pool_irq_work(struct worker_pool *pool)
 {
 	int high = pool->attrs->nice == HIGHPRI_NICE_LEVEL ? 1 : 0;
 
@@ -1611,7 +3093,7 @@ static void kick_bh_pool(struct worker_pool *pool)
 		return;
 	}
 #endif
-	if (pool->attrs->nice == HIGHPRI_NICE_LEVEL)
+	if (wq_pool_attrs(pool)->nice == HIGHPRI_NICE_LEVEL)
 		raise_softirq_irqoff(HI_SOFTIRQ);
 	else
 		raise_softirq_irqoff(TASKLET_SOFTIRQ);
@@ -1630,16 +3112,21 @@ static void kick_bh_pool(struct worker_pool *pool)
  *
  * Must be called with @pool->lock held.
  */
-static bool kick_pool_pick(struct worker_pool *pool, struct task_struct *__single __safec_nullable *wakep)
+static bool kick_pool_pick(struct worker_pool *pool, struct wq_wake_task *wakep)
 {
-	struct worker *worker = first_idle_worker(pool);
+	struct worker *worker;
 	struct task_struct *p;
+	int task_tok = 0;
 
 	lockdep_assert_held(&pool->lock);
 
-	*wakep = 0;
+	wakep->task = 0;
 
-	if (!need_more_worker(pool) || !worker)
+	if (!need_more_worker(pool))
+		return false;
+
+	worker = first_idle_worker(pool);
+	if (!worker)
 		return false;
 
 	if (pool->flags & POOL_BH) {
@@ -1648,7 +3135,7 @@ static bool kick_pool_pick(struct worker_pool *pool, struct task_struct *__singl
 	}
 
 	{
-		struct task_struct *__safec_nullable task = worker->task;
+		struct task_struct *__safec_nullable task = wq_worker_task_tok(&task_tok, worker);
 
 		if (!task)
 			return false;
@@ -1672,26 +3159,31 @@ static bool kick_pool_pick(struct worker_pool *pool, struct task_struct *__singl
 	 * If @pool has non-strict affinity, @worker might have ended up outside
 	 * its affinity scope. Repatriate.
 	 */
-	if (!pool->attrs->affn_strict &&
-	    !cpumask_test_cpu(READ_ONCE(p->wake_cpu),
-			      pool->attrs->__pod_cpumask)) {
-		struct work_struct *work = list_first_entry(&pool->worklist,
-						struct work_struct, entry);
-		int wake_cpu = cpumask_any_and_distribute(pool->attrs->__pod_cpumask,
-							  cpu_online_mask);
-		if (wake_cpu < nr_cpu_ids) {
-			struct pool_workqueue *pwq = get_work_pwq(work);
+	{
+		int attrs_tok = 0;
+		struct workqueue_attrs *attrs = wq_pool_attrs_tok(&attrs_tok, pool);
 
-			WRITE_ONCE(p->wake_cpu, wake_cpu);
-			if (pwq)
-				pwq->stats[PWQ_STAT_REPATRIATED]++;
+		if (!attrs->affn_strict &&
+		    !cpumask_test_cpu(READ_ONCE(p->wake_cpu),
+				      attrs->__pod_cpumask)) {
+			struct work_struct *__safec_nullable work = wq_first_work(&pool->worklist);
+			int wake_cpu = cpumask_any_and_distribute(attrs->__pod_cpumask,
+								  cpu_online_mask);
+			if (work && wake_cpu < nr_cpu_ids) {
+				int pwq_tok = 0;
+				struct pool_workqueue *pwq = wq_get_work_pwq_tok(&pwq_tok, work);
+
+				WRITE_ONCE(p->wake_cpu, wake_cpu);
+				if (pwq)
+					pwq->stats[PWQ_STAT_REPATRIATED]++;
+			}
 		}
 	}
 #endif
 	/* Track the last idle worker woken, used for stall diagnostics. */
 	pool->last_woken_worker = worker;
 
-	*wakep = p;
+	wakep->task = p;
 	return true;
 }
 
@@ -1704,11 +3196,10 @@ static bool kick_pool_pick(struct worker_pool *pool, struct task_struct *__singl
  */
 static bool kick_pool(struct worker_pool *pool)
 {
-	struct task_struct *__single __safec_nullable p;
+	struct wq_wake_task p = { 0 };
 	bool kicked = kick_pool_pick(pool, &p);
 
-	if (p)
-		wake_up_process(p);
+	wq_wake_deferred_task(&p);
 	return kicked;
 }
 
@@ -1827,17 +3318,17 @@ void wq_worker_running(struct task_struct *task)
 	 * and leave with an unexpected pool->nr_running == 1 on the newly unbound
 	 * pool. Protect against such race.
 	 */
-	preempt_disable();
+	wq_preempt_disable();
 	if (!(worker->flags & WORKER_NOT_RUNNING))
 		wq_worker_pool(worker)->nr_running++;
-	preempt_enable();
+	wq_preempt_enable();
 
 	/*
 	 * CPU intensive auto-detection cares about how long a work item hogged
 	 * CPU without sleeping. Reset the starting timestamp on wakeup.
 	 */
 	{
-		struct task_struct *__safec_nullable wtask = worker->task;
+		struct task_struct *__safec_nullable wtask = wq_worker_task(worker);
 
 		if (wtask)
 			worker->current_at = READ_ONCE(wtask->se.sum_exec_runtime);
@@ -1887,7 +3378,8 @@ void wq_worker_sleeping(struct task_struct *task)
 
 	pool->nr_running--;
 	if (kick_pool(pool)) {
-		struct pool_workqueue *__safec_nullable pwq = worker->current_pwq;
+		int pwq_tok = 0;
+		struct pool_workqueue *__safec_nullable pwq = wq_worker_current_pwq_tok(&pwq_tok, worker);
 
 		if (pwq)
 			pwq->stats[PWQ_STAT_CM_WAKEUP]++;
@@ -1905,15 +3397,16 @@ void wq_worker_sleeping(struct task_struct *task)
  */
 void wq_worker_tick(struct task_struct *task)
 {
+	int pwq_tok = 0, pool_tok = 0;
 	struct worker *worker = wq_arg_to_worker(kthread_data(task));
-	struct pool_workqueue *__safec_nullable pwq = worker->current_pwq;
+	struct pool_workqueue *__safec_nullable pwq = wq_worker_current_pwq_tok(&pwq_tok, worker);
 	struct worker_pool *__safec_nullable pool;
 	u64 delta;
 
 	if (!pwq)
 		return;
 
-	pool = wq_worker_pool_nullable(worker);
+	pool = wq_worker_pool_nullable_tok(&pool_tok, worker);
 	if (!pool)
 		return;
 
@@ -1939,7 +3432,7 @@ void wq_worker_tick(struct task_struct *task)
 	 * We probably want to make this prettier in the future.
 	 */
 	{
-		struct task_struct *__safec_nullable wtask = worker->task;
+		struct task_struct *__safec_nullable wtask = wq_worker_task(worker);
 
 		if ((worker->flags & WORKER_NOT_RUNNING) || READ_ONCE(worker->sleeping) ||
 		    !wtask ||
@@ -1952,9 +3445,9 @@ void wq_worker_tick(struct task_struct *task)
 
 	worker_set_flags(worker, WORKER_CPU_INTENSIVE);
 	{
-		struct task_struct *__safec_nullable wtask = worker->task;
+		struct task_struct *__safec_nullable wtask = wq_worker_task(worker);
 		work_func_t __safec_nullable fn = worker->current_func;
-		struct work_struct *__safec_nullable w = worker->current_work;
+		struct work_struct *__safec_nullable w = wq_worker_current_work(worker);
 
 		if (fn)
 			wq_cpu_intensive_report(fn);
@@ -2027,14 +3520,14 @@ wq_node_nr_active(struct workqueue_struct *wq, int node)
 {
 	struct wq_node_nr_active *nna;
 
-	BUG_ON(!(wq->flags & WQ_UNBOUND));
+	wq_bug_on(!(wq->flags & WQ_UNBOUND));
 
 	if (node == NUMA_NO_NODE)
 		node = nr_node_ids;
 
-	nna = wq_nna_ar(wq)[node];
+	nna = wq_nna_get(wq, node);
 	if (unlikely(!nna))
-		BUG();
+		wq_bug();
 	return nna;
 }
 
@@ -2055,10 +3548,10 @@ wq_flush_pnode(struct workqueue_struct *wq, int node)
 		node = nr_node_ids;
 
 	if (unlikely(!wq->flush_pnodes))
-		BUG();
-	fpn = wq_flush_pnodes_ar(wq)[node];
+		wq_bug();
+	fpn = wq_flush_pnode_get(wq, node);
 	if (unlikely(!fpn))
-		BUG();
+		wq_bug();
 	return fpn;
 }
 
@@ -2073,14 +3566,15 @@ wq_flush_pnode(struct workqueue_struct *wq, int node)
  */
 static void wq_update_node_max_active(struct workqueue_struct *wq, int off_cpu)
 {
-	struct cpumask *effective = unbound_effective_cpumask(wq);
+	int eff_tok = 0;
+	struct cpumask *__safec_nullable effective = unbound_effective_cpumask_tok(&eff_tok, wq);
 	int min_active = READ_ONCE(wq->min_active);
 	int max_active = READ_ONCE(wq->max_active);
 	int total_cpus, node;
 
 	lockdep_assert_held(&wq->mutex);
 
-	if (!wq_topo_initialized)
+	if (!effective || !wq_topo_initialized)
 		return;
 
 	if (off_cpu >= 0 && !cpumask_test_cpu(off_cpu, effective))
@@ -2123,7 +3617,7 @@ static void wq_update_node_max_active(struct workqueue_struct *wq, int off_cpu)
  */
 static void get_pwq(struct pool_workqueue *pwq)
 {
-	lockdep_assert_held(&pwq->pool->lock);
+	lockdep_assert_held(&wq_pwq_pool(pwq)->lock);
 	WARN_ON_ONCE(pwq->refcnt <= 0);
 	pwq->refcnt++;
 }
@@ -2137,7 +3631,7 @@ static void get_pwq(struct pool_workqueue *pwq)
  */
 static void put_pwq(struct pool_workqueue *pwq)
 {
-	lockdep_assert_held(&pwq->pool->lock);
+	lockdep_assert_held(&wq_pwq_pool(pwq)->lock);
 	if (likely(--pwq->refcnt))
 		return;
 
@@ -2146,13 +3640,13 @@ static void put_pwq(struct pool_workqueue *pwq)
 	 * here before that means an early workqueue allocation failed, which
 	 * is fatal anyway.
 	 */
-	BUG_ON(!pwq_release_worker);
+	wq_bug_on(!pwq_release_worker);
 
 	/*
 	 * @pwq can't be released under pool->lock, bounce to a dedicated
 	 * kthread_worker to avoid A-A deadlocks.
 	 */
-	kthread_queue_work(pwq_release_worker, &pwq->release_work);
+	wq_queue_pwq_release(pwq);
 }
 
 /**
@@ -2161,16 +3655,19 @@ static void put_pwq(struct pool_workqueue *pwq)
  *
  * put_pwq() with locking.  This function also allows %NULL @pwq.
  */
-static void put_pwq_unlocked(struct pool_workqueue *pwq)
+static void put_pwq_unlocked(struct pool_workqueue *__safec_nullable pwq)
 {
 	if (pwq) {
+		int pool_tok = 0;
+		struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
 		/*
 		 * As both pwqs and pools are RCU protected, the
 		 * following lock operations are safe.
 		 */
-		raw_spin_lock_irq(&pwq->pool->lock);
+		raw_spin_lock_irq(&pool->lock);
 		put_pwq(pwq);
-		raw_spin_unlock_irq(&pwq->pool->lock);
+		raw_spin_unlock_irq(&pool->lock);
 	}
 }
 
@@ -2182,14 +3679,15 @@ static bool pwq_is_empty(struct pool_workqueue *pwq)
 static void __pwq_activate_work(struct pool_workqueue *pwq,
 				struct work_struct *work)
 {
-	unsigned long *wdb = work_data_bits(work);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 
-	WARN_ON_ONCE(!(*wdb & WORK_STRUCT_INACTIVE));
+	WARN_ON_ONCE(!(*work_data_bits(work) & WORK_STRUCT_INACTIVE));
 	trace_workqueue_activate_work(work);
-	if (list_empty(&pwq->pool->worklist))
-		pwq->pool->last_progress_ts = jiffies;
-	move_linked_works(work, &pwq->pool->worklist, NULL);
-	__clear_bit(WORK_STRUCT_INACTIVE_BIT, wdb);
+	if (list_empty(&pool->worklist))
+		pool->last_progress_ts = jiffies;
+	move_linked_works(work, &pool->worklist, NULL);
+	__clear_bit(WORK_STRUCT_INACTIVE_BIT, work_data_bits(work));
 }
 
 static bool tryinc_node_nr_active(struct wq_node_nr_active *nna)
@@ -2215,8 +3713,9 @@ static bool tryinc_node_nr_active(struct wq_node_nr_active *nna)
  */
 static bool pwq_tryinc_nr_active(struct pool_workqueue *pwq, bool fill)
 {
-	struct workqueue_struct *wq = pwq->wq;
-	struct worker_pool *pool = pwq->pool;
+	int wq_tok = 0, pool_tok = 0;
+	struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 	struct wq_node_nr_active *nna;
 	bool obtained = false;
 
@@ -2298,9 +3797,9 @@ out:
  */
 static bool pwq_activate_first_inactive(struct pool_workqueue *pwq, bool fill)
 {
-	struct work_struct *work =
-		list_first_entry_or_null(&pwq->inactive_works,
-					 struct work_struct, entry);
+	int work_tok = 0;
+	struct work_struct *__safec_nullable work =
+		wq_first_work_tok(&work_tok, &pwq->inactive_works);
 
 	if (work && pwq_tryinc_nr_active(pwq, fill)) {
 		__pwq_activate_work(pwq, work);
@@ -2334,14 +3833,18 @@ static bool pwq_activate_first_inactive(struct pool_workqueue *pwq, bool fill)
  */
 static void unplug_oldest_pwq(struct workqueue_struct *wq)
 {
-	struct pool_workqueue *pwq;
+	struct pool_workqueue *__safec_nullable pwq;
+	struct worker_pool *pool;
+	int pool_tok = 0;
 
 	lockdep_assert_held(&wq->mutex);
 
 	/* Caller should make sure that pwqs isn't empty before calling */
-	pwq = list_first_entry_or_null(&wq->pwqs, struct pool_workqueue,
-				       pwqs_node);
-	raw_spin_lock_irq(&pwq->pool->lock);
+	pwq = wq_first_pwq(&wq->pwqs);
+	if (unlikely(!pwq))
+		wq_bug();
+	pool = wq_pwq_pool_tok(&pool_tok, pwq);
+	raw_spin_lock_irq(&pool->lock);
 	if (pwq->plugged) {
 		pwq->plugged = false;
 		if (pwq_activate_first_inactive(pwq, true)) {
@@ -2356,10 +3859,10 @@ static void unplug_oldest_pwq(struct workqueue_struct *wq)
 			 */
 			pwq_activate_first_inactive(pwq, false);
 
-			kick_pool(pwq->pool);
+			kick_pool(pool);
 		}
 	}
-	raw_spin_unlock_irq(&pwq->pool->lock);
+	raw_spin_unlock_irq(&pool->lock);
 }
 
 /**
@@ -2373,16 +3876,16 @@ static void unplug_oldest_pwq(struct workqueue_struct *wq)
 static void node_activate_pending_pwq(struct wq_node_nr_active *nna,
 				      struct worker_pool *caller_pool)
 {
-	struct worker_pool *locked_pool = caller_pool;
-	struct pool_workqueue *pwq;
-	struct work_struct *work;
+	int pool_tok = 0, pwq_tok = 0, work_tok = 0;
+	struct worker_pool *locked_pool = wq_pool_alias_tok(&pool_tok, caller_pool);
+	struct pool_workqueue *__safec_nullable pwq;
+	struct work_struct *__safec_nullable work;
 
 	lockdep_assert_held(&caller_pool->lock);
 
 	raw_spin_lock(&nna->lock);
 retry:
-	pwq = list_first_entry_or_null(&nna->pending_pwqs,
-				       struct pool_workqueue, pending_node);
+	pwq = wq_first_pending_pwq_tok(&pwq_tok, &nna->pending_pwqs);
 	if (!pwq)
 		goto out_unlock;
 
@@ -2392,9 +3895,9 @@ retry:
 	 * / lock dance. For that, we also need to release @nna->lock as it's
 	 * nested inside pool locks.
 	 */
-	if (pwq->pool != locked_pool) {
+	if (wq_pwq_pool(pwq) != locked_pool) {
 		raw_spin_unlock(&locked_pool->lock);
-		locked_pool = pwq->pool;
+		locked_pool = wq_pwq_pool_tok(&pool_tok, pwq);
 		if (!raw_spin_trylock(&locked_pool->lock)) {
 			raw_spin_unlock(&nna->lock);
 			raw_spin_lock(&locked_pool->lock);
@@ -2407,8 +3910,7 @@ retry:
 	 * $pwq may not have any inactive work items due to e.g. cancellations.
 	 * Drop it from pending_pwqs and see if there's another one.
 	 */
-	work = list_first_entry_or_null(&pwq->inactive_works,
-					struct work_struct, entry);
+	work = wq_first_work_tok(&work_tok, &pwq->inactive_works);
 	if (!work) {
 		list_del_init(&pwq->pending_node);
 		goto retry;
@@ -2422,6 +3924,9 @@ retry:
 	 * given that there has never been any ordering across different pwqs.
 	 */
 	if (likely(tryinc_node_nr_active(nna))) {
+		int kpool_tok = 0;
+		struct worker_pool *pwq_pool = wq_pwq_pool_tok(&kpool_tok, pwq);
+
 		pwq->nr_active++;
 		__pwq_activate_work(pwq, work);
 
@@ -2431,8 +3936,8 @@ retry:
 			list_move_tail(&pwq->pending_node, &nna->pending_pwqs);
 
 		/* if activating a foreign pool, make sure it's running */
-		if (pwq->pool != caller_pool)
-			kick_pool(pwq->pool);
+		if (pwq_pool != caller_pool)
+			kick_pool(pwq_pool);
 	}
 
 out_unlock:
@@ -2452,7 +3957,8 @@ out_unlock:
  */
 static void pwq_dec_nr_active(struct pool_workqueue *pwq)
 {
-	struct worker_pool *pool = pwq->pool;
+	int pool_tok = 0, wq_tok = 0;
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 	struct wq_node_nr_active *nna;
 
 	lockdep_assert_held(&pool->lock);
@@ -2472,7 +3978,7 @@ static void pwq_dec_nr_active(struct pool_workqueue *pwq)
 		return;
 	}
 
-	nna = wq_node_nr_active(pwq->wq, pool->node);
+	nna = wq_node_nr_active(wq_pwq_wq_tok(&wq_tok, pwq), pool->node);
 
 	/*
 	 * If @pwq is for an unbound workqueue, it's more complicated because
@@ -2552,11 +4058,16 @@ static void pwq_dec_nr_in_flight(struct pool_workqueue *pwq, unsigned long work_
 	 * If this was the last pwq, wake up the first flusher.  It
 	 * will handle the rest.
 	 */
-	if (atomic_dec_and_test(&pwq->wq->nr_pwqs_to_flush)) {
-		struct wq_flusher *f = pwq->wq->first_flusher;
+	{
+		int wq_tok = 0;
+		struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
 
-		if (f)
-			complete(&f->done);
+		if (atomic_dec_and_test(&wq->nr_pwqs_to_flush)) {
+			struct wq_flusher *__safec_nullable f = wq_read_first_flusher(wq);
+
+			if (f)
+				complete(&f->done);
+		}
 	}
 out_put:
 	put_pwq(pwq);
@@ -2593,8 +4104,9 @@ out_put:
 static int try_to_grab_pending(struct work_struct *work, u32 cflags,
 			       unsigned long *irq_flags)
 {
-	struct worker_pool *pool;
-	struct pool_workqueue *pwq;
+	int pool_tok = 0, pwq_tok = 0;
+	struct worker_pool *__safec_nullable pool;
+	struct pool_workqueue *__safec_nullable pwq;
 
 	local_irq_save(*irq_flags);
 
@@ -2620,7 +4132,7 @@ static int try_to_grab_pending(struct work_struct *work, u32 cflags,
 	 * The queueing is in progress, or it is already queued. Try to
 	 * steal it from ->worklist without clearing WORK_STRUCT_PENDING.
 	 */
-	pool = get_work_pool(work);
+	pool = wq_get_work_pool_tok(&pool_tok, work);
 	if (!pool)
 		goto fail;
 
@@ -2633,8 +4145,8 @@ static int try_to_grab_pending(struct work_struct *work, u32 cflags,
 	 * points to pwq which is associated with a locked pool, the work
 	 * item is currently queued on that pool.
 	 */
-	pwq = get_work_pwq(work);
-	if (pwq && pwq->pool == pool) {
+	pwq = wq_get_work_pwq_tok(&pwq_tok, work);
+	if (pwq && wq_pwq_pool(pwq) == pool) {
 		unsigned long work_data = *work_data_bits(work);
 
 		debug_work_deactivate(work);
@@ -2653,8 +4165,11 @@ static int try_to_grab_pending(struct work_struct *work, u32 cflags,
 		 * it doesn't participate in nr_active management in later
 		 * pwq_dec_nr_in_flight().
 		 */
-		if (work_data & WORK_STRUCT_INACTIVE)
-			move_linked_works(work, &pwq->pool->worklist, NULL);
+		if (work_data & WORK_STRUCT_INACTIVE) {
+			int wlist_tok = 0;
+
+			move_linked_works(work, &wq_pwq_pool_tok(&wlist_tok, pwq)->worklist, NULL);
+		}
 
 		list_del_init(&work->entry);
 
@@ -2740,14 +4255,19 @@ static void insert_work(struct pool_workqueue *pwq, struct work_struct *work,
  */
 static bool is_chained_work(struct workqueue_struct *wq)
 {
-	struct worker *worker;
+	int w_tok = 0;
+	struct worker *__safec_nullable worker = wq_current_worker(&w_tok);
+	bool chained;
 
-	worker = current_wq_worker();
 	/*
 	 * Return %true iff I'm a worker executing a work item on @wq.  If
 	 * I'm @worker, it's safe to dereference it without locking.
 	 */
-	return worker && worker->current_pwq && worker->current_pwq->wq == wq;
+	__unsafe {
+		chained = worker && worker->current_pwq &&
+			  worker->current_pwq->wq == wq;
+	}
+	return chained;
 }
 
 /*
@@ -2766,11 +4286,11 @@ static int wq_select_unbound_cpu(int cpu)
 		pr_warn_once("workqueue: round-robin CPU selection forced, expect performance impact\n");
 	}
 
-	new_cpu = __this_cpu_read(wq_rr_cpu_last);
+	new_cpu = wq_this_cpu_read_rr_last();
 	new_cpu = cpumask_next_and_wrap(new_cpu, wq_unbound_cpumask, cpu_online_mask);
 	if (unlikely(new_cpu >= nr_cpu_ids))
 		return cpu;
-	__this_cpu_write(wq_rr_cpu_last, new_cpu);
+	wq_this_cpu_write_rr_last(new_cpu);
 
 	return new_cpu;
 }
@@ -2778,13 +4298,11 @@ static int wq_select_unbound_cpu(int cpu)
 static void __queue_work(int cpu, struct workqueue_struct *wq,
 			 struct work_struct *work)
 {
-	struct pool_workqueue *pwq;
-	struct worker_pool *last_pool, *pool;
-#ifdef __SAFE_C__
-	struct task_struct *__single __safec_nullable wake_task = 0;
-#else
-	struct task_struct *wake_task = NULL;
-#endif
+	int pwq_tok = 0, pool_tok = 0, last_pool_tok = 0;
+	struct pool_workqueue *__safec_nullable pwq;
+	struct worker_pool *__safec_nullable last_pool;
+	struct worker_pool *pool;
+	struct wq_wake_task wake_task = { 0 };
 	unsigned int work_flags;
 	unsigned int req_cpu = cpu;
 
@@ -2792,9 +4310,7 @@ static void __queue_work(int cpu, struct workqueue_struct *wq,
 	 * NOTE: Check whether the used workqueue is deprecated and warn
 	 */
 	if (unlikely(wq->flags & __WQ_DEPRECATED))
-		pr_warn_once("workqueue: work func %ps enqueued on deprecated workqueue. "
-			"Use system_{percpu|dfl}_wq instead.\n",
-			work->func);
+		wq_warn_deprecated_work(work->func);
 
 	/*
 	 * While a work item is PENDING && off queue, a task trying to
@@ -2809,10 +4325,11 @@ static void __queue_work(int cpu, struct workqueue_struct *wq,
 	 * allowed. The __WQ_DESTROYING helps to spot the issue that
 	 * queues a new work item to a wq after destroy_workqueue(wq).
 	 */
-	if (unlikely(wq->flags & (__WQ_DESTROYING | __WQ_DRAINING) &&
-		     WARN_ONCE(!is_chained_work(wq), "workqueue: cannot queue %ps on wq %s\n",
-			       work->func, wq_name_str(wq)))) {
+	if (unlikely((wq->flags & (__WQ_DESTROYING | __WQ_DRAINING)) &&
+		     !is_chained_work(wq))) {
 		struct work_offq_data offqd;
+
+		wq_warn_drain_queue(wq, work->func);
 
 		/*
 		 * State on entry: PENDING is set, work is off-queue (no
@@ -2836,12 +4353,12 @@ retry:
 			cpu = raw_smp_processor_id();
 	}
 
-	pwq = rcu_dereference(*per_cpu_ptr(wq->cpu_pwq, cpu));
+	pwq = wq_rcu_deref_cpu_pwq_tok(&pwq_tok, wq, cpu);
 	if (unlikely(!pwq)) {
 		rcu_read_unlock();
 		return;
 	}
-	pool = pwq->pool;
+	pool = wq_pwq_pool_tok(&pool_tok, pwq);
 
 	/*
 	 * If @work was previously on a different pool, it might still be
@@ -2852,29 +4369,32 @@ retry:
 	 * for accurate order management.  Guaranteed order also guarantees
 	 * non-reentrancy.  See the comments above unplug_oldest_pwq().
 	 */
-	last_pool = get_work_pool(work);
+	last_pool = wq_get_work_pool_tok(&last_pool_tok, work);
 	if (last_pool && last_pool != pool && !(wq->flags & __WQ_ORDERED)) {
-		struct worker *worker;
+		struct worker *__safec_nullable worker;
 
 		raw_spin_lock(&last_pool->lock);
 
 		worker = find_worker_executing_work(last_pool, work);
 
-		if (worker && worker->current_pwq && worker->current_pwq->wq == wq) {
-			struct pool_workqueue *cur_pwq = worker->current_pwq;
+		{
+			struct pool_workqueue *__safec_nullable cur_pwq = 0;
 
+			if (worker) {
+				struct pool_workqueue *__safec_nullable cpwq =
+					wq_worker_current_pwq_tok(&pwq_tok, worker);
+
+				if (cpwq && wq_pwq_wq(cpwq) == wq)
+					cur_pwq = cpwq;
+			}
 			if (cur_pwq) {
 				pwq = cur_pwq;
-				pool = pwq->pool;
+				pool = wq_pwq_pool_tok(&pool_tok, pwq);
 				WARN_ON_ONCE(pool != last_pool);
 			} else {
 				raw_spin_unlock(&last_pool->lock);
 				raw_spin_lock(&pool->lock);
 			}
-		} else {
-			/* meh... not running there, queue here */
-			raw_spin_unlock(&last_pool->lock);
-			raw_spin_lock(&pool->lock);
 		}
 	} else {
 		raw_spin_lock(&pool->lock);
@@ -2934,14 +4454,15 @@ retry:
 		insert_work(pwq, work, &pool->worklist, work_flags);
 		kick_pool_pick(pool, &wake_task);
 	} else {
+		int head_tok = 0;
+
 		work_flags |= WORK_STRUCT_INACTIVE;
-		insert_work(pwq, work, &pwq->inactive_works, work_flags);
+		insert_work(pwq, work, wq_pwq_inactive_head_tok(&head_tok, pwq), work_flags);
 	}
 
 out:
 	raw_spin_unlock(&pool->lock);
-	if (wake_task)
-		wake_up_process(wake_task);
+	wq_wake_deferred_task(&wake_task);
 	rcu_read_unlock();
 }
 
@@ -3076,10 +4597,13 @@ EXPORT_SYMBOL_GPL(queue_work_node);
 
 void delayed_work_timer_fn(struct timer_list *t)
 {
-	struct delayed_work *dwork = timer_container_of(dwork, t, timer);
+	struct delayed_work *dwork = wq_timer_to_dwork(t);
+	struct workqueue_struct *wq;
+	int cpu = dwork->cpu;
 
 	/* should have been called from irqsafe timer with irq already off */
-	__queue_work(dwork->cpu, dwork->wq, &dwork->work);
+	__unsafe { wq = dwork->wq; }
+	__queue_work(cpu, wq, &dwork->work);
 }
 EXPORT_SYMBOL(delayed_work_timer_fn);
 
@@ -3197,11 +4721,13 @@ EXPORT_SYMBOL_GPL(mod_delayed_work_on);
 
 static void rcu_work_rcufn(struct rcu_head *rcu)
 {
-	struct rcu_work *rwork = container_of(rcu, struct rcu_work, rcu);
+	struct rcu_work *rwork = wq_rcu_to_rwork(rcu);
+	struct workqueue_struct *wq;
 
 	/* read the comment in __queue_work() */
 	local_irq_disable();
-	__queue_work(WORK_CPU_UNBOUND, rwork->wq, &rwork->work);
+	__unsafe { wq = rwork->wq; }
+	__queue_work(WORK_CPU_UNBOUND, wq, &rwork->work);
 	local_irq_enable();
 }
 
@@ -3234,11 +4760,11 @@ bool queue_rcu_work(struct workqueue_struct *wq, struct rcu_work *rwork)
 }
 EXPORT_SYMBOL(queue_rcu_work);
 
-static struct worker *alloc_worker(int node)
+static struct worker *__safec_nullable alloc_worker(int *tok, int node)
 {
-	struct worker *worker;
+	struct worker *__safec_nullable worker;
 
-	worker = kzalloc_node(sizeof(*worker), GFP_KERNEL, node);
+	worker = wq_kzalloc_worker(tok, node);
 	if (worker) {
 		INIT_LIST_HEAD(&worker->entry);
 		INIT_LIST_HEAD(&worker->scheduled);
@@ -3251,10 +4777,13 @@ static struct worker *alloc_worker(int node)
 
 static cpumask_t *pool_allowed_cpus(struct worker_pool *pool)
 {
-	if (!is_percpu_pool(pool) && pool->attrs->affn_strict)
-		return pool->attrs->__pod_cpumask;
+	bool percpu = is_percpu_pool(pool);
+	struct workqueue_attrs *attrs = wq_pool_attrs(pool);
+
+	if (!percpu && attrs->affn_strict)
+		return attrs->__pod_cpumask;
 	else
-		return pool->attrs->cpumask;
+		return attrs->cpumask;
 }
 
 /**
@@ -3269,7 +4798,7 @@ static cpumask_t *pool_allowed_cpus(struct worker_pool *pool)
 static void worker_attach_to_pool(struct worker *worker,
 				  struct worker_pool *pool)
 {
-	struct task_struct *__safec_nullable task = worker->task;
+	struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 	mutex_lock(&wq_pool_attach_mutex);
 
@@ -3285,7 +4814,7 @@ static void worker_attach_to_pool(struct worker *worker,
 		kthread_set_per_cpu(task, pool->cpu);
 	}
 
-	if (worker->rescue_wq && task)
+	if (wq_worker_rescue_wq(worker) && task)
 		set_cpus_allowed_ptr(task, pool_allowed_cpus(pool));
 
 	list_add_tail(&worker->node, &pool->workers);
@@ -3296,7 +4825,7 @@ static void worker_attach_to_pool(struct worker *worker,
 
 static void unbind_worker(struct worker *worker)
 {
-	struct task_struct *__safec_nullable task = worker->task;
+	struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 	lockdep_assert_held(&wq_pool_attach_mutex);
 
@@ -3331,7 +4860,8 @@ static void detach_worker(struct worker *worker)
  */
 static void worker_detach_from_pool(struct worker *worker)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	/* there is one permanent BH worker per CPU which should never detach */
 	WARN_ON_ONCE(pool->flags & POOL_BH);
@@ -3345,12 +4875,14 @@ static void worker_detach_from_pool(struct worker *worker)
 	worker->flags &= ~(WORKER_UNBOUND | WORKER_REBOUND);
 }
 
-static int format_worker_id(char *buf, size_t size, struct worker *worker,
-			    struct worker_pool *__safec_nullable pool)
+__unsafe static int format_worker_id(char *buf, size_t size, const struct worker *worker,
+				     const struct worker_pool *__safec_nullable pool)
 {
-	if (worker->rescue_wq)
+	struct workqueue_struct *__safec_nullable rescue_wq = worker->rescue_wq;
+
+	if (rescue_wq)
 		return scnprintf(buf, size, "kworker/R-%s",
-				 wq_name_str(worker->rescue_wq));
+				 wq_name_str(rescue_wq));
 
 	if (pool) {
 		if (pool->cpu >= 0)
@@ -3375,22 +4907,22 @@ static int format_worker_id(char *buf, size_t size, struct worker *worker,
  * Might sleep.  Does GFP_KERNEL allocations.
  *
  * Return:
- * Pointer to the newly created worker.
+ * %true if a new worker was created, %false otherwise.
  */
-static struct worker *__safec_nullable create_worker(struct worker_pool *pool)
+static bool create_worker(struct worker_pool *pool)
 {
-	struct worker *worker;
+	int w_tok = 0;
+	struct worker *__safec_nullable worker;
 	int id;
 
 	/* ID is needed to determine kthread name */
 	id = ida_alloc(&pool->worker_ida, GFP_KERNEL);
 	if (id < 0) {
-		pr_err_once("workqueue: Failed to allocate a worker ID: %pe\n",
-			    ERR_PTR(id));
-		return NULL;
+		wq_pr_err_worker_id(id);
+		return false;
 	}
 
-	worker = alloc_worker(pool->node);
+	worker = alloc_worker(&w_tok, pool->node);
 	if (!worker) {
 		pr_err_once("workqueue: Failed to allocate a worker\n");
 		goto fail;
@@ -3410,13 +4942,12 @@ static struct worker *__safec_nullable create_worker(struct worker_pool *pool)
 				pr_err("workqueue: Interrupted when creating a worker thread \"%s\"\n",
 				       id_buf);
 			} else {
-				pr_err_once("workqueue: Failed to create a worker thread: %pe",
-					    task);
+				wq_pr_err_worker_task(task);
 			}
 			goto fail;
 		}
 
-		set_user_nice(task, pool->attrs->nice);
+		set_user_nice(task, wq_pool_attrs(pool)->nice);
 		kthread_bind_mask(task, pool_allowed_cpus(pool));
 		worker->task = task;
 	}
@@ -3436,7 +4967,7 @@ static struct worker *__safec_nullable create_worker(struct worker_pool *pool)
 	 * wake it up explicitly.
 	 */
 	{
-		struct task_struct *__safec_nullable task = worker->task;
+		struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 		if (task)
 			wake_up_process(task);
@@ -3444,19 +4975,19 @@ static struct worker *__safec_nullable create_worker(struct worker_pool *pool)
 
 	raw_spin_unlock_irq(&pool->lock);
 
-	return worker;
+	return true;
 
 fail:
 	ida_free(&pool->worker_ida, id);
-	kfree(worker);
-	return NULL;
+	wq_free_worker(worker);
+	return false;
 }
 
 static void detach_dying_workers(struct list_head *cull_list)
 {
 	struct worker *worker;
 
-	list_for_each_entry(worker, cull_list, entry)
+	wq_list_for_each_entry(worker, cull_list, worker_idle)
 		detach_worker(worker);
 }
 
@@ -3464,13 +4995,14 @@ static void reap_dying_workers(struct list_head *cull_list)
 {
 	struct worker *worker, *tmp;
 
-	list_for_each_entry_safe(worker, tmp, cull_list, entry) {
-		struct task_struct *__safec_nullable task = worker->task;
+	wq_list_for_each_entry_safe(worker, tmp, cull_list, worker_idle) {
+		int task_tok = 0;
+		struct task_struct *__safec_nullable task = wq_worker_task_tok(&task_tok, worker);
 
 		list_del_init(&worker->entry);
 		if (task)
 			kthread_stop_put(task);
-		kfree(worker);
+		wq_free_worker(worker);
 	}
 }
 
@@ -3487,7 +5019,8 @@ static void reap_dying_workers(struct list_head *cull_list)
  */
 static void set_worker_dying(struct worker *worker, struct list_head *list)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	lockdep_assert_held(&pool->lock);
 	lockdep_assert_held(&wq_pool_attach_mutex);
@@ -3514,7 +5047,7 @@ static void set_worker_dying(struct worker *worker, struct list_head *list)
 
 	/* get an extra task struct reference for later kthread_stop_put() */
 	{
-		struct task_struct *__safec_nullable task = worker->task;
+		struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 		if (task)
 			get_task_struct(task);
@@ -3533,7 +5066,7 @@ static void set_worker_dying(struct worker *worker, struct list_head *list)
  */
 static void idle_worker_timeout(struct timer_list *t)
 {
-	struct worker_pool *pool = timer_container_of(pool, t, idle_timer);
+	struct worker_pool *pool = wq_t_to_idle_pool(t);
 	bool do_cull = false;
 
 	if (work_pending(&pool->idle_cull_work))
@@ -3542,21 +5075,23 @@ static void idle_worker_timeout(struct timer_list *t)
 	raw_spin_lock_irq(&pool->lock);
 
 	if (too_many_workers(pool)) {
-		struct worker *worker;
+		struct worker *__safec_nullable worker;
 		unsigned long expires;
 
 		/* idle_list is kept in LIFO order, check the last one */
-		worker = list_last_entry(&pool->idle_list, struct worker, entry);
-		expires = worker->last_active + IDLE_WORKER_TIMEOUT;
-		do_cull = !time_before(jiffies, expires);
+		worker = wq_last_worker_idle(&pool->idle_list);
+		if (worker) {
+			expires = worker->last_active + IDLE_WORKER_TIMEOUT;
+			do_cull = !time_before(jiffies, expires);
 
-		if (!do_cull)
-			mod_timer(&pool->idle_timer, expires);
+			if (!do_cull)
+				mod_timer(&pool->idle_timer, expires);
+		}
 	}
 	raw_spin_unlock_irq(&pool->lock);
 
 	if (do_cull)
-		queue_work(__safec_wq_nonnull(system_dfl_wq), &pool->idle_cull_work);
+		wq_queue_dfl(&pool->idle_cull_work);
 }
 
 /**
@@ -3572,7 +5107,7 @@ static void idle_worker_timeout(struct timer_list *t)
  */
 static void idle_cull_fn(struct work_struct *work)
 {
-	struct worker_pool *pool = container_of(work, struct worker_pool, idle_cull_work);
+	struct worker_pool *pool = wq_work_to_cull_pool(work);
 	LIST_HEAD(cull_list);
 
 	/*
@@ -3585,10 +5120,12 @@ static void idle_cull_fn(struct work_struct *work)
 	raw_spin_lock_irq(&pool->lock);
 
 	while (too_many_workers(pool)) {
-		struct worker *worker;
+		struct worker *__safec_nullable worker;
 		unsigned long expires;
 
-		worker = list_last_entry(&pool->idle_list, struct worker, entry);
+		worker = wq_last_worker_idle(&pool->idle_list);
+		if (!worker)
+			break;
 		expires = worker->last_active + IDLE_WORKER_TIMEOUT;
 
 		if (time_before(jiffies, expires)) {
@@ -3608,7 +5145,8 @@ static void idle_cull_fn(struct work_struct *work)
 
 static void send_mayday(struct pool_workqueue *pwq)
 {
-	struct workqueue_struct *wq = pwq->wq;
+	int wq_tok = 0;
+	struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
 
 	lockdep_assert_held(&wq_mayday_lock);
 
@@ -3625,7 +5163,7 @@ static void send_mayday(struct pool_workqueue *pwq)
 		get_pwq(pwq);
 		list_add_tail(&pwq->mayday_node, &wq->maydays);
 		{
-			struct task_struct *__safec_nullable task = wq->rescuer->task;
+			struct task_struct *__safec_nullable task = wq_rescuer_task(wq);
 
 			if (task)
 				wake_up_process(task);
@@ -3637,7 +5175,7 @@ static void send_mayday(struct pool_workqueue *pwq)
 
 static void pool_mayday_timeout(struct timer_list *t)
 {
-	struct worker_pool *pool = timer_container_of(pool, t, mayday_timer);
+	struct worker_pool *pool = wq_t_to_mayday_pool(t);
 	struct work_struct *work;
 
 	raw_spin_lock_irq(&pool->lock);
@@ -3650,7 +5188,7 @@ static void pool_mayday_timeout(struct timer_list *t)
 		 * allocation deadlock.  Send distress signals to
 		 * rescuers.
 		 */
-		list_for_each_entry(work, &pool->worklist, entry) {
+		wq_list_for_each_entry(work, &pool->worklist, work) {
 			struct pool_workqueue *pwq = get_work_pwq(work);
 
 			if (pwq)
@@ -3805,13 +5343,11 @@ static void process_one_work(struct worker *worker, struct work_struct *work)
 __releases(&pool->lock)
 __acquires(&pool->lock)
 {
-	struct pool_workqueue *pwq = get_work_pwq(work);
-	struct worker_pool *pool = wq_worker_pool(worker);
-#ifdef __SAFE_C__
-	struct task_struct *__single __safec_nullable wake_task = 0;
-#else
-	struct task_struct *wake_task = NULL;
-#endif
+	int pwq_tok = 0, pool_tok = 0, wq_tok = 0;
+	struct pool_workqueue *__safec_nullable pwq = wq_get_work_pwq_tok(&pwq_tok, work);
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
+	struct workqueue_struct *wq;
+	struct wq_wake_task wake_task = { 0 };
 	unsigned long work_data;
 	work_func_t fn = work->func;
 	int lockdep_start_depth, rcu_start_depth;
@@ -3824,6 +5360,7 @@ __acquires(&pool->lock)
 		WARN_ON_ONCE(1);
 		return;
 	}
+	wq = wq_pwq_wq_tok(&wq_tok, pwq);
 
 #ifdef CONFIG_LOCKDEP
 	/*
@@ -3846,7 +5383,7 @@ __acquires(&pool->lock)
 	worker->current_func = work->func;
 	worker->current_pwq = pwq;
 	{
-		struct task_struct *__safec_nullable task = worker->task;
+		struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 		if (task)
 			worker->current_at = READ_ONCE(task->se.sum_exec_runtime);
@@ -3859,7 +5396,7 @@ __acquires(&pool->lock)
 	 * Record wq name for cmdline and debug reporting, may get
 	 * overridden through set_worker_desc().
 	 */
-	strscpy(worker->desc, wq_name_str(pwq->wq), WORKER_DESC_LEN);
+	strscpy(worker->desc, wq_name_str(wq), WORKER_DESC_LEN);
 
 	list_del_init(&work->entry);
 
@@ -3869,7 +5406,7 @@ __acquires(&pool->lock)
 	 * of concurrency management and the next code block will chain
 	 * execution of the pending work items.
 	 */
-	if (unlikely(pwq->wq->flags & WQ_CPU_INTENSIVE))
+	if (unlikely(wq->flags & WQ_CPU_INTENSIVE))
 		worker_set_flags(worker, WORKER_CPU_INTENSIVE);
 
 	/*
@@ -3896,15 +5433,14 @@ __acquires(&pool->lock)
 
 	rcu_read_lock();
 	raw_spin_unlock_irq(&pool->lock);
-	if (wake_task)
-		wake_up_process(wake_task);
+	wq_wake_deferred_task(&wake_task);
 	rcu_read_unlock();
 
 	rcu_start_depth = rcu_preempt_depth();
 	lockdep_start_depth = lockdep_depth(current);
 	/* see drain_dead_softirq_workfn() */
 	if (!bh_draining)
-		lock_map_acquire(pwq->wq->lockdep_map);
+		lock_map_acquire(wq->lockdep_map);
 	lock_map_acquire(&lockdep_map);
 	/*
 	 * Strictly speaking we should mark the invariant state without holding
@@ -3938,18 +5474,15 @@ __acquires(&pool->lock)
 
 	lock_map_release(&lockdep_map);
 	if (!bh_draining)
-		lock_map_release(pwq->wq->lockdep_map);
+		lock_map_release(wq->lockdep_map);
 
-	if (unlikely((worker->task && in_atomic()) ||
+	if (unlikely((wq_worker_task(worker) && in_atomic()) ||
 		     lockdep_depth(current) != lockdep_start_depth ||
 		     rcu_preempt_depth() != rcu_start_depth)) {
-		pr_err("BUG: workqueue leaked atomic, lock or RCU: %s[%d]\n"
-		       "     preempt=0x%08x lock=%d->%d RCU=%d->%d workfn=%ps\n",
-		       wq_task_comm(current), task_pid_nr(current), preempt_count(),
-		       lockdep_start_depth, lockdep_depth(current),
-		       rcu_start_depth, rcu_preempt_depth(),
-		       worker->current_func);
-		debug_show_held_locks(current);
+		wq_pr_err_leaked_atomic(lockdep_start_depth, lockdep_depth(current),
+					rcu_start_depth, rcu_preempt_depth(),
+					worker->current_func);
+		wq_debug_show_held_locks();
 		dump_stack();
 	}
 
@@ -3961,7 +5494,7 @@ __acquires(&pool->lock)
 	 * stop_machine. At the same time, report a quiescent RCU state so
 	 * the same condition doesn't freeze RCU.
 	 */
-	if (worker->task)
+	if (wq_worker_task(worker))
 		cond_resched();
 
 	raw_spin_lock_irq(&pool->lock);
@@ -4003,11 +5536,11 @@ __acquires(&pool->lock)
  */
 static void process_scheduled_works(struct worker *worker)
 {
-	struct work_struct *work;
+	int work_tok = 0;
+	struct work_struct *__safec_nullable work;
 	bool first = true;
 
-	while ((work = list_first_entry_or_null(&worker->scheduled,
-						struct work_struct, entry))) {
+	while ((work = wq_first_work_tok(&work_tok, &worker->scheduled))) {
 		if (first) {
 			wq_worker_pool(worker)->last_progress_ts = jiffies;
 			first = false;
@@ -4019,10 +5552,7 @@ static void process_scheduled_works(struct worker *worker)
 static void set_pf_worker(bool val)
 {
 	mutex_lock(&wq_pool_attach_mutex);
-	if (val)
-		current->flags |= PF_WQ_WORKER;
-	else
-		current->flags &= ~PF_WQ_WORKER;
+	wq_set_pf_worker_flag(val);
 	mutex_unlock(&wq_pool_attach_mutex);
 }
 
@@ -4040,8 +5570,9 @@ static void set_pf_worker(bool val)
  */
 static int worker_thread(void *__worker)
 {
+	int pool_tok = 0;
 	struct worker *worker = wq_arg_to_worker(__worker);
-	struct worker_pool *pool = wq_worker_pool(worker);
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	/* tell the scheduler that this is a workqueue worker */
 	set_pf_worker(true);
@@ -4088,11 +5619,9 @@ recheck:
 	worker_clr_flags(worker, WORKER_PREP | WORKER_REBOUND);
 
 	do {
-		struct work_struct *work =
-			list_first_entry(&pool->worklist,
-					 struct work_struct, entry);
+		struct work_struct *__safec_nullable work = wq_first_work(&pool->worklist);
 
-		if (assign_work(work, worker, NULL))
+		if (work && assign_work(work, worker, NULL))
 			process_scheduled_works(worker);
 	} while (keep_working(pool));
 
@@ -4106,7 +5635,7 @@ sleep:
 	 * event.
 	 */
 	worker_enter_idle(worker);
-	__set_current_state(TASK_IDLE);
+	wq_set_current_state(TASK_IDLE);
 	raw_spin_unlock_irq(&pool->lock);
 	schedule();
 	goto woke_up;
@@ -4114,14 +5643,12 @@ sleep:
 
 static bool assign_rescuer_work(struct pool_workqueue *pwq, struct worker *rescuer)
 {
-	struct worker_pool *pool = pwq->pool;
-	struct work_struct *cursor = &pwq->mayday_cursor;
-#ifdef __SAFE_C__
-	struct work_struct *__single work;
-	struct work_struct *__single n;
-#else
-	struct work_struct *work, *n;
-#endif
+	int pool_tok = 0, wq_tok = 0, work_tok = 0, cur_tok = 0;
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
+	struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
+	struct work_struct *cursor = wq_pwq_cursor_tok(&cur_tok, pwq);
+	unsigned long head_addr = wq_list_head_addr(&pool->worklist);
+	unsigned long cur_addr;
 
 	/* have work items to rescue? */
 	if (!pwq->nr_active)
@@ -4150,25 +5677,40 @@ static bool assign_rescuer_work(struct pool_workqueue *pwq, struct worker *rescu
 		 * not precisely, unless there are other PWQs needing help.
 		 */
 		if (!(pool->flags & POOL_MANAGER_ACTIVE) ||
-		    !list_empty(&pwq->wq->maydays))
+		    !list_empty(&wq->maydays))
 			return false;
 	}
 
 	/* search from the start or cursor if available */
 	if (list_empty(&cursor->entry))
-		work = list_first_entry(&pool->worklist, struct work_struct, entry);
+		cur_addr = wq_first_work_addr(&pool->worklist);
 	else
-		work = list_next_entry(cursor, entry);
+		cur_addr = wq_next_work_addr(cursor);
 
 	/* find the next work item to rescue */
-	list_for_each_entry_safe_from(work, n, &pool->worklist, entry) {
-		if (get_work_pwq(work) == pwq && assign_work(work, rescuer, &n)) {
+	while (cur_addr != head_addr) {
+		struct work_struct *work = wq_work_from_addr(&work_tok, cur_addr);
+		unsigned long next_addr = wq_next_work_addr(work);
+		struct wq_work_cursor next;
+		int pwq_tok2 = 0;
+
+		wq_cursor_set_addr(&next, next_addr);
+		if (wq_get_work_pwq_tok(&pwq_tok2, work) == pwq &&
+		    assign_work(work, rescuer, &next)) {
+			unsigned long nw_addr = wq_cursor_get_addr(&next);
+
 			pwq->stats[PWQ_STAT_RESCUED]++;
 			trace_workqueue_rescued(pwq, work, work->func);
 			/* put the cursor for next search */
-			list_move_tail(&cursor->entry, &n->entry);
+			if (nw_addr) {
+				int nw_tok = 0;
+				struct work_struct *nw = wq_work_from_addr(&nw_tok, nw_addr);
+
+				list_move_tail(&cursor->entry, &nw->entry);
+			}
 			return true;
 		}
+		cur_addr = next_addr;
 	}
 
 	return false;
@@ -4197,8 +5739,9 @@ static bool assign_rescuer_work(struct pool_workqueue *pwq, struct worker *rescu
  */
 static int rescuer_thread(void *__rescuer)
 {
+	int wq_tok = 0;
 	struct worker *rescuer = wq_arg_to_worker(__rescuer);
-	struct workqueue_struct *wq = rescuer->rescue_wq;
+	struct workqueue_struct *__safec_nullable wq = wq_worker_rescue_wq_tok(&wq_tok, rescuer);
 	bool should_stop;
 
 	if (!wq) {
@@ -4206,7 +5749,7 @@ static int rescuer_thread(void *__rescuer)
 		return 0;
 	}
 
-	set_user_nice(current, RESCUER_NICE_LEVEL);
+	wq_set_current_nice(RESCUER_NICE_LEVEL);
 
 	/*
 	 * Mark rescuer as worker too.  As WORKER_PREP is never cleared, it
@@ -4214,7 +5757,7 @@ static int rescuer_thread(void *__rescuer)
 	 */
 	set_pf_worker(true);
 repeat:
-	set_current_state(TASK_IDLE);
+	wq_set_current_state_mb(TASK_IDLE);
 
 	/*
 	 * By the time the rescuer is requested to stop, the workqueue
@@ -4230,12 +5773,16 @@ repeat:
 	raw_spin_lock_irq(&wq_mayday_lock);
 
 	while (!list_empty(&wq->maydays)) {
-		struct pool_workqueue *pwq = list_first_entry(&wq->maydays,
-					struct pool_workqueue, mayday_node);
-		struct worker_pool *pool = pwq->pool;
+		int pool_tok = 0, wq_tok2 = 0, pwq_tok = 0;
+		struct pool_workqueue *__safec_nullable pwq = wq_first_mayday_pwq_tok(&pwq_tok, &wq->maydays);
+		struct worker_pool *pool;
 		unsigned int count = 0;
 
-		__set_current_state(TASK_RUNNING);
+		if (!pwq)
+			break;
+		pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
+		wq_set_current_state(TASK_RUNNING);
 		list_del_init(&pwq->mayday_node);
 
 		raw_spin_unlock_irq(&wq_mayday_lock);
@@ -4254,7 +5801,8 @@ repeat:
 			 * PWQs are in mayday, requeue mayday for this PWQ and
 			 * let the rescuer handle the other PWQs first.
 			 */
-			if (++count > RESCUER_BATCH && !list_empty(&pwq->wq->maydays) &&
+			if (++count > RESCUER_BATCH &&
+			    !list_empty(&wq_pwq_wq_tok(&wq_tok2, pwq)->maydays) &&
 			    pwq->nr_active && need_to_create_worker(pool)) {
 				raw_spin_lock(&wq_mayday_lock);
 				send_mayday(pwq);
@@ -4289,7 +5837,7 @@ repeat:
 	raw_spin_unlock_irq(&wq_mayday_lock);
 
 	if (should_stop) {
-		__set_current_state(TASK_RUNNING);
+		wq_set_current_state(TASK_RUNNING);
 		set_pf_worker(false);
 		return 0;
 	}
@@ -4302,7 +5850,8 @@ repeat:
 
 static void bh_worker(struct worker *worker)
 {
-	struct worker_pool *pool = wq_worker_pool(worker);
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_worker_pool_tok(&pool_tok, worker);
 	int nr_restarts = BH_WORKER_RESTARTS;
 	unsigned long end = jiffies + BH_WORKER_JIFFIES;
 	bool budget_exhausted = false;
@@ -4312,6 +5861,7 @@ static void bh_worker(struct worker *worker)
 	worker_lock_callback(pool);
 	raw_spin_lock_irq(&pool->lock);
 	worker_leave_idle(worker);
+	pool = wq_worker_pool_tok(&pool_tok, worker);
 
 	/*
 	 * This function follows the structure of worker_thread(). See there for
@@ -4324,13 +5874,15 @@ static void bh_worker(struct worker *worker)
 	worker_clr_flags(worker, WORKER_PREP | WORKER_REBOUND);
 
 	do {
-		struct work_struct *work =
-			list_first_entry(&pool->worklist,
-					 struct work_struct, entry);
+		struct work_struct *work;
+
+		pool = wq_worker_pool_tok(&pool_tok, worker);
+		work = wq_pool_first_work(pool);
 
 		if (assign_work(work, worker, NULL))
 			process_scheduled_works(worker);
 
+		pool = wq_worker_pool_tok(&pool_tok, worker);
 		if (!keep_working(pool))
 			break;
 
@@ -4351,13 +5903,14 @@ static void bh_worker(struct worker *worker)
 	worker_set_flags(worker, WORKER_PREP);
 done:
 	worker_enter_idle(worker);
+	pool = wq_worker_pool_tok(&pool_tok, worker);
 	kick_pool(pool);
 	raw_spin_unlock_irq(&pool->lock);
 	worker_unlock_callback(pool);
 
 	if (budget_exhausted)
 		trace_workqueue_bh_budget_yield(pool, restarts, timeout,
-						pool->attrs->nice == HIGHPRI_NICE_LEVEL);
+						wq_pool_attrs(pool)->nice == HIGHPRI_NICE_LEVEL);
 }
 
 /*
@@ -4373,23 +5926,44 @@ done:
  */
 void workqueue_softirq_action(bool highpri)
 {
-	struct worker_pool *pool =
-		&per_cpu(bh_worker_pools, smp_processor_id())[highpri];
+	int pool_tok = 0;
+	struct worker_pool *pool = wq_bh_pool(&pool_tok, smp_processor_id(), highpri);
+
 	if (need_more_worker(pool))
-		bh_worker(list_first_entry(&pool->workers, struct worker, node));
+		bh_worker(wq_pool_first_worker(pool));
 }
 
 struct wq_drain_dead_softirq_work {
 	struct work_struct	work;
-	struct worker_pool	*pool;
+	struct worker_pool	*_Unchecked pool;
 	struct completion	done;
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline struct wq_drain_dead_softirq_work *
+wq_work_to_dead_work(struct work_struct *work)
+{
+	return container_of(work, struct wq_drain_dead_softirq_work, work);
+}
+
+__unsafe static inline struct worker_pool *
+wq_dead_work_pool_tok(int *tok, const struct wq_drain_dead_softirq_work *dw)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct worker_pool *, (unsigned long)dw->pool);
+}
+#else
+#define wq_work_to_dead_work(work) \
+	container_of((work), struct wq_drain_dead_softirq_work, work)
+#define wq_dead_work_pool_tok(tok, dw) ((void)(tok), (dw)->pool)
+#endif
+
 static void drain_dead_softirq_workfn(struct work_struct *work)
 {
+	int pool_tok = 0;
 	struct wq_drain_dead_softirq_work *dead_work =
-		container_of(work, struct wq_drain_dead_softirq_work, work);
-	struct worker_pool *pool = dead_work->pool;
+		wq_work_to_dead_work(work);
+	struct worker_pool *pool = wq_dead_work_pool_tok(&pool_tok, dead_work);
 	bool repeat;
 
 	/*
@@ -4403,7 +5977,7 @@ static void drain_dead_softirq_workfn(struct work_struct *work)
 	pool->flags |= POOL_BH_DRAINING;
 	raw_spin_unlock_irq(&pool->lock);
 
-	bh_worker(list_first_entry(&pool->workers, struct worker, node));
+	bh_worker(wq_pool_first_worker(pool));
 
 	raw_spin_lock_irq(&pool->lock);
 	pool->flags &= ~POOL_BH_DRAINING;
@@ -4415,14 +5989,10 @@ static void drain_dead_softirq_workfn(struct work_struct *work)
 	 * still are pending work items, reschedule self and return so that we
 	 * don't hog this CPU's BH.
 	 */
-	if (repeat) {
-		if (pool->attrs->nice == HIGHPRI_NICE_LEVEL)
-			queue_work(__safec_wq_nonnull(system_bh_highpri_wq), work);
-		else
-			queue_work(__safec_wq_nonnull(system_bh_wq), work);
-	} else {
+	if (repeat)
+		wq_queue_sys_bh(wq_pool_attrs(pool)->nice == HIGHPRI_NICE_LEVEL, work);
+	else
 		complete(&dead_work->done);
-	}
 }
 
 /*
@@ -4438,7 +6008,8 @@ void workqueue_softirq_dead(unsigned int cpu)
 	int i;
 
 	for (i = 0; i < NR_STD_WORKER_POOLS; i++) {
-		struct worker_pool *pool = &per_cpu(bh_worker_pools, cpu)[i];
+		int pool_tok = 0;
+		struct worker_pool *pool = wq_bh_pool(&pool_tok, cpu, i != 0);
 		struct wq_drain_dead_softirq_work dead_work;
 
 		if (!need_more_worker(pool))
@@ -4448,10 +6019,8 @@ void workqueue_softirq_dead(unsigned int cpu)
 		dead_work.pool = pool;
 		init_completion(&dead_work.done);
 
-		if (pool->attrs->nice == HIGHPRI_NICE_LEVEL)
-			queue_work(__safec_wq_nonnull(system_bh_highpri_wq), &dead_work.work);
-		else
-			queue_work(__safec_wq_nonnull(system_bh_wq), &dead_work.work);
+		wq_queue_sys_bh(wq_pool_attrs(pool)->nice == HIGHPRI_NICE_LEVEL,
+				&dead_work.work);
 
 		wait_for_completion(&dead_work.done);
 		destroy_work_on_stack(&dead_work.work);
@@ -4471,18 +6040,13 @@ void workqueue_softirq_dead(unsigned int cpu)
  * on a workqueue which doesn't have %WQ_MEM_RECLAIM as that can break forward-
  * progress guarantee leading to a deadlock.
  */
-static void check_flush_dependency(struct workqueue_struct *target_wq,
-				   struct work_struct *target_work,
-				   bool from_cancel)
+#ifdef __SAFE_C__
+__unsafe static inline void
+wq_check_flush_dep_warn(const struct worker *__safec_nullable worker,
+			const struct workqueue_struct *target_wq,
+			const struct work_struct *__safec_nullable target_work)
 {
-	work_func_t target_func;
-	struct worker *worker;
-
-	if (from_cancel || target_wq->flags & WQ_MEM_RECLAIM)
-		return;
-
-	worker = current_wq_worker();
-	target_func = target_work ? target_work->func : NULL;
+	work_func_t __safec_nullable target_func = target_work ? target_work->func : NULL;
 
 	WARN_ONCE(current->flags & PF_MEMALLOC,
 		  "workqueue: PF_MEMALLOC task %d(%s) is flushing !WQ_MEM_RECLAIM %s:%ps",
@@ -4493,16 +6057,68 @@ static void check_flush_dependency(struct workqueue_struct *target_wq,
 		  wq_name_str(worker->current_pwq->wq), worker->current_func,
 		  wq_name_str(target_wq), target_func);
 }
+#else
+#define wq_check_flush_dep_warn(worker, target_wq, target_work) do {	\
+	work_func_t __target_func = (target_work) ? (target_work)->func : NULL; \
+	WARN_ONCE(current->flags & PF_MEMALLOC,				\
+		  "workqueue: PF_MEMALLOC task %d(%s) is flushing !WQ_MEM_RECLAIM %s:%ps", \
+		  current->pid, wq_task_comm(current), wq_name_str(target_wq), __target_func); \
+	WARN_ONCE((worker) && (worker)->current_pwq && (((worker)->current_pwq->wq->flags & \
+			      (WQ_MEM_RECLAIM | __WQ_LEGACY)) == WQ_MEM_RECLAIM), \
+		  "workqueue: WQ_MEM_RECLAIM %s:%ps is flushing !WQ_MEM_RECLAIM %s:%ps", \
+		  wq_name_str((worker)->current_pwq->wq), (worker)->current_func, \
+		  wq_name_str(target_wq), __target_func);		\
+} while (0)
+#endif
+
+static void check_flush_dependency(struct workqueue_struct *target_wq,
+				   struct work_struct *__safec_nullable target_work,
+				   bool from_cancel)
+{
+	int w_tok = 0;
+	struct worker *__safec_nullable worker;
+
+	if (from_cancel || target_wq->flags & WQ_MEM_RECLAIM)
+		return;
+
+	worker = wq_current_worker(&w_tok);
+
+	wq_check_flush_dep_warn(worker, target_wq, target_work);
+}
 
 struct wq_barrier {
 	struct work_struct	work;
 	struct completion	done;
-	struct task_struct	*task;	/* purely informational */
+	struct task_struct	*_Unchecked task;	/* purely informational */
 };
+
+#ifdef __SAFE_C__
+__unsafe static inline struct wq_barrier *wq_work_to_barr(struct work_struct *work)
+{
+	return container_of(work, struct wq_barrier, work);
+}
+
+__unsafe static inline void wq_set_barr_current_task(struct wq_barrier *barr)
+{
+	barr->task = current;
+}
+
+static inline int wq_barr_task_pid(const struct wq_barrier *barr)
+{
+	int pid;
+
+	__unsafe { pid = task_pid_nr(barr->task); }
+	return pid;
+}
+#else
+#define wq_work_to_barr(work) container_of((work), struct wq_barrier, work)
+#define wq_set_barr_current_task(barr) ((barr)->task = current)
+#define wq_barr_task_pid(barr) task_pid_nr((barr)->task)
+#endif
 
 static void wq_barrier_func(struct work_struct *work)
 {
-	struct wq_barrier *barr = container_of(work, struct wq_barrier, work);
+	struct wq_barrier *barr = wq_work_to_barr(work);
 	complete(&barr->done);
 }
 
@@ -4537,6 +6153,7 @@ static void insert_wq_barrier(struct pool_workqueue *pwq,
 	__unsafe static __maybe_unused struct lock_class_key bh_key, thr_key;
 	unsigned int work_flags = 0;
 	unsigned int work_color;
+	int head_tok = 0;
 	struct list_head *head;
 
 	/*
@@ -4550,12 +6167,12 @@ static void insert_wq_barrier(struct pool_workqueue *pwq,
 	 * usage".
 	 */
 	INIT_WORK_ONSTACK_KEY(&barr->work, wq_barrier_func,
-			      (pwq->wq->flags & WQ_BH) ? &bh_key : &thr_key);
+			      (wq_pwq_wq(pwq)->flags & WQ_BH) ? &bh_key : &thr_key);
 	__set_bit(WORK_STRUCT_PENDING_BIT, work_data_bits(&barr->work));
 
 	init_completion_map(&barr->done, &target->lockdep_map);
 
-	barr->task = current;
+	wq_set_barr_current_task(barr);
 
 	/* The barrier work item does not participate in nr_active. */
 	work_flags |= WORK_STRUCT_INACTIVE;
@@ -4564,31 +6181,33 @@ static void insert_wq_barrier(struct pool_workqueue *pwq,
 	 * If @target is currently being executed, schedule the
 	 * barrier to the worker; otherwise, put it after @target.
 	 */
-	if (worker) {
-		head = worker->scheduled.next;
-		work_color = worker->current_color;
-	} else {
-		unsigned long *bits = work_data_bits(target);
+	{
+		if (worker) {
+			head = wq_list_next_tok(&head_tok, &worker->scheduled);
+			work_color = worker->current_color;
+		} else {
+			unsigned long *bits = work_data_bits(target);
 
-		head = target->entry.next;
-		/* there can already be other linked works, inherit and set */
-		work_flags |= *bits & WORK_STRUCT_LINKED;
-		work_color = get_work_color(*bits);
-		__set_bit(WORK_STRUCT_LINKED_BIT, bits);
+			/* there can already be other linked works, inherit and set */
+			work_flags |= *bits & WORK_STRUCT_LINKED;
+			work_color = get_work_color(*bits);
+			__set_bit(WORK_STRUCT_LINKED_BIT, bits);
+			head = wq_list_next_tok(&head_tok, &target->entry);
+		}
+
+		/*
+		 * Flushes must wait for barriers too as a barrier pins @pwq and a
+		 * worker until it runs and destroy_workqueue()'s drain relies on that.
+		 * @target being in flight keeps @pwq on its wq_flush_pnode list, so no
+		 * need to add it here.
+		 */
+		WARN_ON_ONCE(list_empty(&pwq->flush_node));
+
+		pwq_inc_nr_in_flight(pwq, work_color);
+		work_flags |= work_color_to_flags(work_color);
+
+		insert_work(pwq, &barr->work, head, work_flags);
 	}
-
-	/*
-	 * Flushes must wait for barriers too as a barrier pins @pwq and a
-	 * worker until it runs and destroy_workqueue()'s drain relies on that.
-	 * @target being in flight keeps @pwq on its wq_flush_pnode list, so no
-	 * need to add it here.
-	 */
-	WARN_ON_ONCE(list_empty(&pwq->flush_node));
-
-	pwq_inc_nr_in_flight(pwq, work_color);
-	work_flags |= work_color_to_flags(work_color);
-
-	insert_work(pwq, &barr->work, head, work_flags);
 }
 
 /**
@@ -4625,7 +6244,6 @@ static void insert_wq_barrier(struct pool_workqueue *pwq,
 static bool flush_workqueue_prep_pwqs(struct workqueue_struct *wq,
 				      int flush_color, int work_color)
 {
-	struct pool_workqueue *pwq, *next;
 	bool wait = false;
 	int node;
 
@@ -4636,7 +6254,9 @@ static bool flush_workqueue_prep_pwqs(struct workqueue_struct *wq,
 
 	for_each_node_with_fallback(node) {
 		struct wq_flush_pnode *fpn = wq_flush_pnode(wq, node);
-		struct worker_pool *current_pool = NULL;
+		struct worker_pool *__safec_nullable current_pool = NULL;
+		struct pool_workqueue *pwq, *next;
+		int pool_tok = 0;
 		LIST_HEAD(to_visit);
 		LIST_HEAD(to_keep);
 
@@ -4657,11 +6277,13 @@ static bool flush_workqueue_prep_pwqs(struct workqueue_struct *wq,
 		 * Unbound workqueues map multiple pwqs to one pool. Only cycle
 		 * pool->lock when the pool changes.
 		 */
-		list_for_each_entry_safe(pwq, next, &to_visit, flush_node) {
-			if (current_pool != pwq->pool) {
+		wq_list_for_each_entry_safe(pwq, next, &to_visit, flush_pwq) {
+			struct worker_pool *pwq_pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
+			if (current_pool != pwq_pool) {
 				if (likely(current_pool))
 					raw_spin_unlock_irq(&current_pool->lock);
-				current_pool = pwq->pool;
+				current_pool = pwq_pool;
 				raw_spin_lock_irq(&current_pool->lock);
 			}
 
@@ -4702,7 +6324,7 @@ static bool flush_workqueue_prep_pwqs(struct workqueue_struct *wq,
 	}
 
 	if (flush_color >= 0 && atomic_dec_and_test(&wq->nr_pwqs_to_flush)) {
-		struct wq_flusher *ff = wq->first_flusher;
+		struct wq_flusher *__safec_nullable ff = wq_read_first_flusher(wq);
 
 		if (ff)
 			complete(&ff->done);
@@ -4755,9 +6377,10 @@ void __flush_workqueue(struct workqueue_struct *wq)
 	struct wq_flusher this_flusher = {
 		.list = LIST_HEAD_INIT(this_flusher.list),
 		.flush_color = -1,
-		.done = COMPLETION_INITIALIZER_ONSTACK_MAP(this_flusher.done, (*wq->lockdep_map)),
 	};
 	int next_color;
+
+	init_completion_map(&this_flusher.done, (*wq->lockdep_map));
 
 	if (WARN_ON(!wq_online))
 		return;
@@ -4821,7 +6444,7 @@ void __flush_workqueue(struct workqueue_struct *wq)
 	 * First flushers are responsible for cascading flushes and
 	 * handling overflow.  Non-first flushers can simply return.
 	 */
-	if (READ_ONCE(wq->first_flusher) != &this_flusher)
+	if (wq_read_first_flusher(wq) != &this_flusher)
 		return;
 
 	mutex_lock(&wq->mutex);
@@ -4830,7 +6453,7 @@ void __flush_workqueue(struct workqueue_struct *wq)
 	if (wq->first_flusher != &this_flusher)
 		goto out_unlock;
 
-	WRITE_ONCE(wq->first_flusher, NULL);
+	wq_clear_first_flusher(wq);
 
 	WARN_ON_ONCE(!list_empty(&this_flusher.list));
 	WARN_ON_ONCE(wq->flush_color != this_flusher.flush_color);
@@ -4839,7 +6462,7 @@ void __flush_workqueue(struct workqueue_struct *wq)
 		struct wq_flusher *next, *tmp;
 
 		/* complete all the flushers sharing the current flush color */
-		list_for_each_entry_safe(next, tmp, &wq->flusher_queue, list) {
+		wq_list_for_each_entry_safe(next, tmp, &wq->flusher_queue, flusher) {
 			if (next->flush_color != wq->flush_color)
 				break;
 			list_del_init(&next->list);
@@ -4860,7 +6483,7 @@ void __flush_workqueue(struct workqueue_struct *wq)
 			 * flusher_queue.  This is the start-to-wait
 			 * phase for these overflowed flushers.
 			 */
-			list_for_each_entry(tmp, &wq->flusher_overflow, list)
+			wq_list_for_each_entry(tmp, &wq->flusher_overflow, flusher)
 				tmp->flush_color = wq->work_color;
 
 			wq->work_color = work_next_color(wq->work_color);
@@ -4874,6 +6497,10 @@ void __flush_workqueue(struct workqueue_struct *wq)
 			WARN_ON_ONCE(wq->flush_color != wq->work_color);
 			break;
 		}
+
+		next = wq_first_flusher(&wq->flusher_queue);
+		if (unlikely(!next))
+			break;
 
 		/*
 		 * Need to flush more colors.  Make the next flusher
@@ -4913,12 +6540,14 @@ static unsigned long pwqs_nr_started(struct workqueue_struct *wq)
 	lockdep_assert_held(&wq->mutex);
 
 	for_each_pwq(pwq, wq) {
+		int pool_tok = 0;
+		struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 		bool empty;
 
-		raw_spin_lock_irq(&pwq->pool->lock);
+		raw_spin_lock_irq(&pool->lock);
 		empty = pwq_is_empty(pwq);
 		sum += pwq->nr_started;
-		raw_spin_unlock_irq(&pwq->pool->lock);
+		raw_spin_unlock_irq(&pool->lock);
 
 		if (!empty)
 			return 0;
@@ -4989,13 +6618,14 @@ EXPORT_SYMBOL_GPL(drain_workqueue);
 static bool start_flush_work(struct work_struct *work, struct wq_barrier *barr,
 			     bool from_cancel)
 {
-	struct worker *worker = NULL;
-	struct worker_pool *pool;
-	struct pool_workqueue *pwq;
+	int pool_tok = 0, pwq_tok = 0, wq_tok = 0;
+	struct worker *__safec_nullable worker = NULL;
+	struct worker_pool *__safec_nullable pool;
+	struct pool_workqueue *__safec_nullable pwq;
 	struct workqueue_struct *wq;
 
 	rcu_read_lock();
-	pool = get_work_pool(work);
+	pool = wq_get_work_pool_tok(&pool_tok, work);
 	if (!pool) {
 		rcu_read_unlock();
 		return false;
@@ -5003,20 +6633,20 @@ static bool start_flush_work(struct work_struct *work, struct wq_barrier *barr,
 
 	raw_spin_lock_irq(&pool->lock);
 	/* see the comment in try_to_grab_pending() with the same code */
-	pwq = get_work_pwq(work);
+	pwq = wq_get_work_pwq_tok(&pwq_tok, work);
 	if (pwq) {
-		if (unlikely(pwq->pool != pool))
+		if (unlikely(wq_pwq_pool(pwq) != pool))
 			goto already_gone;
 	} else {
 		worker = find_worker_executing_work(pool, work);
 		if (!worker)
 			goto already_gone;
-		pwq = worker->current_pwq;
+		pwq = wq_worker_current_pwq_tok(&pwq_tok, worker);
 		if (!pwq)
 			goto already_gone;
 	}
 
-	wq = pwq->wq;
+	wq = wq_pwq_wq_tok(&wq_tok, pwq);
 	check_flush_dependency(wq, work, from_cancel);
 
 	insert_wq_barrier(pwq, barr, work, worker);
@@ -5076,12 +6706,14 @@ static bool __flush_work(struct work_struct *work, bool from_cancel)
 			 */
 			while (!try_wait_for_completion(&barr.done)) {
 				if (IS_ENABLED(CONFIG_PREEMPT_RT)) {
-					struct worker_pool *pool;
+					int pool_tok = 0;
+					struct worker_pool *__safec_nullable pool;
 
-					guard(rcu)();
-					pool = get_work_pool(work);
+					rcu_read_lock();
+					pool = wq_get_work_pool_tok(&pool_tok, work);
 					if (pool)
 						workqueue_callback_cancel_wait_running(pool);
+					rcu_read_unlock();
 				} else {
 					cpu_relax();
 				}
@@ -5130,8 +6762,12 @@ EXPORT_SYMBOL_GPL(flush_work);
 bool flush_delayed_work(struct delayed_work *dwork)
 {
 	local_irq_disable();
-	if (timer_delete_sync(&dwork->timer))
-		__queue_work(dwork->cpu, dwork->wq, &dwork->work);
+	if (timer_delete_sync(&dwork->timer)) {
+		struct workqueue_struct *wq;
+
+		__unsafe { wq = dwork->wq; }
+		__queue_work(dwork->cpu, wq, &dwork->work);
+	}
 	local_irq_enable();
 	return flush_work(&dwork->work);
 }
@@ -5404,23 +7040,27 @@ EXPORT_SYMBOL_GPL(enable_delayed_work);
 int schedule_on_each_cpu(work_func_t func)
 {
 	int cpu;
+#ifdef __SAFE_C__
+	struct work_struct __percpu *_Owned __safec_nullable works;
+#else
 	struct work_struct __percpu *works;
+#endif
 
-	works = alloc_percpu(struct work_struct);
+	works = wq_alloc_percpu_works();
 	if (!works)
 		return -ENOMEM;
 
 	cpus_read_lock();
 
 	for_each_online_cpu(cpu) {
-		struct work_struct *work = per_cpu_ptr(works, cpu);
+		struct work_struct *work = wq_per_cpu_work(works, cpu);
 
 		INIT_WORK(work, func);
 		schedule_work_on(cpu, work);
 	}
 
 	for_each_online_cpu(cpu)
-		flush_work(per_cpu_ptr(works, cpu));
+		flush_work(wq_per_cpu_work(works, cpu));
 
 	cpus_read_unlock();
 	wq_free_percpu_works(works);
@@ -5476,11 +7116,11 @@ void free_workqueue_attrs(struct workqueue_attrs *attrs)
  *
  * Return: The allocated new workqueue_attr on success. %NULL on failure.
  */
-struct workqueue_attrs *alloc_workqueue_attrs_noprof(void)
+__unsafe struct workqueue_attrs *alloc_workqueue_attrs_noprof(void)
 {
 	struct workqueue_attrs *attrs;
 
-	attrs = kzalloc_obj(*attrs);
+	attrs = wq_kzalloc_attrs();
 	if (!attrs)
 		goto fail;
 	if (!alloc_cpumask_var(&attrs->cpumask, GFP_KERNEL))
@@ -5571,11 +7211,12 @@ static void wqattrs_actualize_cpumask(struct workqueue_attrs *attrs,
 
 /* find wq_pod_type to use for @attrs */
 static const struct wq_pod_type *
-wqattrs_pod_type(const struct workqueue_attrs *attrs)
+wqattrs_pod_type(int *tok, const struct workqueue_attrs *attrs)
 {
 	enum wq_affn_scope scope;
 	struct wq_pod_type *pt;
 
+	(void)*tok;
 	/* to synchronize access to wq_affn_dfl */
 	lockdep_assert_held(&wq_pool_mutex);
 
@@ -5595,7 +7236,7 @@ wqattrs_pod_type(const struct workqueue_attrs *attrs)
 	 * initialized in workqueue_init_early().
 	 */
 	pt = &wq_pod_types[WQ_AFFN_SYSTEM];
-	BUG_ON(!pt->nr_pods);
+	wq_bug_on(!pt->nr_pods);
 	return pt;
 }
 
@@ -5636,21 +7277,15 @@ static int init_worker_pool(struct worker_pool *pool)
 #endif
 
 	/* shouldn't fail above this point */
-#ifdef __SAFE_C__
 	{
-		struct workqueue_attrs *__safec_nullable attrs = alloc_workqueue_attrs();
+		int attrs_tok = 0;
+		struct workqueue_attrs *__safec_nullable attrs = wq_alloc_attrs_tok(&attrs_tok);
 
 		if (!attrs)
 			return -ENOMEM;
+		wqattrs_clear_for_pool(attrs);
 		pool->attrs = attrs;
 	}
-#else
-	pool->attrs = alloc_workqueue_attrs();
-	if (!pool->attrs)
-		return -ENOMEM;
-#endif
-
-	wqattrs_clear_for_pool(pool->attrs);
 
 	return 0;
 }
@@ -5702,12 +7337,11 @@ static void wq_free_lockdep(struct workqueue_struct *wq)
 
 static void free_node_nr_active(struct workqueue_struct *wq)
 {
-	struct wq_node_nr_active *__safec_nullable *nna_ar = wq_nna_ar(wq);
 	int node;
 
 	for_each_node_with_fallback(node) {
-		kfree(nna_ar[node]);
-		nna_ar[node] = NULL;
+		wq_free_nna(wq_nna_get(wq, node));
+		wq_nna_set(wq, node, NULL);
 	}
 }
 
@@ -5725,17 +7359,17 @@ static void init_node_nr_active(struct wq_node_nr_active *nna)
  */
 static int alloc_node_nr_active(struct workqueue_struct *wq)
 {
-	struct wq_node_nr_active *__safec_nullable *nna_ar = wq_nna_ar(wq);
-	struct wq_node_nr_active *nna;
+	int nna_tok = 0;
+	struct wq_node_nr_active *__safec_nullable nna;
 	int node;
 
 	for_each_node_with_fallback(node) {
-		nna = kzalloc_node(sizeof(*nna), GFP_KERNEL,
-				   node < nr_node_ids ? node : NUMA_NO_NODE);
+		nna = wq_kzalloc_nna(&nna_tok,
+				     node < nr_node_ids ? node : NUMA_NO_NODE);
 		if (!nna)
 			goto err_free;
 		init_node_nr_active(nna);
-		nna_ar[node] = nna;
+		wq_nna_set(wq, node, nna);
 	}
 
 	return 0;
@@ -5747,40 +7381,35 @@ err_free:
 
 static void free_flush_pnodes(struct workqueue_struct *wq)
 {
-	struct wq_flush_pnode *__safec_nullable *fpns;
 	int node;
 
 	if (!wq->flush_pnodes)
 		return;
 
-	fpns = wq_flush_pnodes_ar(wq);
 	for_each_node_with_fallback(node)
-		kfree(fpns[node]);
-	kfree(wq->flush_pnodes);
-	wq->flush_pnodes = NULL;
+		wq_free_flush_pnode(wq_flush_pnode_get(wq, node));
+	wq_free_flush_pnodes_arr(wq);
 }
 
 static int alloc_flush_pnodes(struct workqueue_struct *wq)
 {
-	struct wq_flush_pnode *__safec_nullable *fpns;
-	struct wq_flush_pnode *fpn;
+	int fpn_tok = 0;
+	struct wq_flush_pnode *__safec_nullable fpn;
 	int node;
 
-	wq->flush_pnodes = kzalloc_objs(*wq->flush_pnodes, nr_node_ids + 1);
-	if (!wq->flush_pnodes)
+	if (wq_alloc_flush_pnodes_arr(wq))
 		return -ENOMEM;
 
-	fpns = wq_flush_pnodes_ar(wq);
 	for_each_node_with_fallback(node) {
-		fpn = kzalloc_node(sizeof(*fpn), GFP_KERNEL,
-				   node < nr_node_ids ? node : NUMA_NO_NODE);
+		fpn = wq_kzalloc_fpn(&fpn_tok,
+				     node < nr_node_ids ? node : NUMA_NO_NODE);
 		if (!fpn)
 			goto err_free;
 
 		raw_spin_lock_init(&fpn->lock);
 		fpn->work_color = wq->work_color;
 		INIT_LIST_HEAD(&fpn->pwqs);
-		fpns[node] = fpn;
+		wq_flush_pnode_set(wq, node, fpn);
 	}
 
 	return 0;
@@ -5792,26 +7421,25 @@ err_free:
 
 static void rcu_free_wq(struct rcu_head *rcu)
 {
-	struct workqueue_struct *wq =
-		container_of(rcu, struct workqueue_struct, rcu);
+	struct workqueue_struct *wq = wq_rcu_to_wq(rcu);
 
 	if (wq->flags & WQ_UNBOUND)
 		free_node_nr_active(wq);
 
 	free_flush_pnodes(wq);
 	wq_free_lockdep(wq);
-	wq_free_percpu_pwq(wq->cpu_pwq);
-	free_workqueue_attrs(wq->attrs);
-	kfree(wq);
+	wq_free_cpu_pwq(wq);
+	wq_free_wq_attrs(wq);
+	wq_free_struct(wq);
 }
 
 static void rcu_free_pool(struct rcu_head *rcu)
 {
-	struct worker_pool *pool = container_of(rcu, struct worker_pool, rcu);
+	struct worker_pool *pool = wq_rcu_to_pool(rcu);
 
 	ida_destroy(&pool->worker_ida);
-	free_workqueue_attrs(pool->attrs);
-	kfree(pool);
+	free_workqueue_attrs(wq_pool_attrs_nullable(pool));
+	wq_free_pool(pool);
 }
 
 /**
@@ -5907,22 +7535,32 @@ static void put_unbound_pool(struct worker_pool *pool)
  * Return: On success, a worker_pool with the same attributes as @attrs.
  * On failure, %NULL.
  */
-static struct worker_pool *__safec_nullable get_unbound_pool(const struct workqueue_attrs *attrs)
+__unsafe static inline struct worker_pool *__safec_nullable
+wq_kzalloc_pool(int *tok, int node)
+{
+	(void)*tok;
+	return kzalloc_node(sizeof(struct worker_pool), GFP_KERNEL, node);
+}
+
+static inline void wq_install_unbound_pool(struct worker_pool *pool, u32 hash)
+{
+	hash_add(unbound_pool_hash, &pool->hash_node, hash);
+}
+
+static struct worker_pool *__safec_nullable
+get_unbound_pool(int *tok, const struct workqueue_attrs *attrs)
 {
 	struct wq_pod_type *pt = &wq_pod_types[WQ_AFFN_NUMA];
 	u32 hash = wqattrs_hash(attrs);
-	struct worker_pool *pool;
+	struct worker_pool *__safec_nullable pool;
 	int pod, node = NUMA_NO_NODE;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
 	/* do we already have a matching pool? */
-	hash_for_each_possible(unbound_pool_hash, pool, hash_node, hash) {
-		if (wqattrs_equal(pool->attrs, attrs)) {
-			pool->refcnt++;
-			return pool;
-		}
-	}
+	pool = wq_find_matching_unbound_pool(tok, hash, attrs, wqattrs_equal);
+	if (pool)
+		return pool;
 
 	/* If __pod_cpumask is contained inside a NUMA pod, that's our node */
 	for (pod = 0; pod < pt->nr_pods; pod++) {
@@ -5933,13 +7571,17 @@ static struct worker_pool *__safec_nullable get_unbound_pool(const struct workqu
 	}
 
 	/* nope, create a new one */
-	pool = kzalloc_node(sizeof(*pool), GFP_KERNEL, node);
+	pool = wq_kzalloc_pool(tok, node);
 	if (!pool || init_worker_pool(pool) < 0)
 		goto fail;
 
 	pool->node = node;
-	copy_workqueue_attrs(pool->attrs, attrs);
-	wqattrs_clear_for_pool(pool->attrs);
+	{
+		struct workqueue_attrs *pattrs = wq_pool_attrs(pool);
+
+		copy_workqueue_attrs(pattrs, attrs);
+		wqattrs_clear_for_pool(pattrs);
+	}
 
 	if (worker_pool_assign_id(pool) < 0)
 		goto fail;
@@ -5949,7 +7591,7 @@ static struct worker_pool *__safec_nullable get_unbound_pool(const struct workqu
 		goto fail;
 
 	/* install */
-	hash_add(unbound_pool_hash, &pool->hash_node, hash);
+	wq_install_unbound_pool(pool, hash);
 
 	return pool;
 fail:
@@ -5964,10 +7606,10 @@ fail:
  */
 static void pwq_release_workfn(struct kthread_work *work)
 {
-	struct pool_workqueue *pwq = container_of(work, struct pool_workqueue,
-						  release_work);
-	struct workqueue_struct *wq = pwq->wq;
-	struct worker_pool *pool = pwq->pool;
+	int wq_tok = 0, pool_tok = 0;
+	struct pool_workqueue *pwq = wq_work_to_pwq_release(work);
+	struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 	bool is_last = false;
 
 	/*
@@ -6003,7 +7645,7 @@ static void pwq_release_workfn(struct kthread_work *work)
 
 	if (!list_empty(&pwq->pending_node)) {
 		struct wq_node_nr_active *nna =
-			wq_node_nr_active(pwq->wq, pwq->pool->node);
+			wq_node_nr_active(wq, pool->node);
 
 		raw_spin_lock_irq(&nna->lock);
 		list_del_init(&pwq->pending_node);
@@ -6028,13 +7670,22 @@ static void pwq_release_workfn(struct kthread_work *work)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void wq_init_pwq_release_work(struct pool_workqueue *pwq)
+{
+	kthread_init_work(&pwq->release_work, pwq_release_workfn);
+}
+#else
+#define wq_init_pwq_release_work(pwq) kthread_init_work(&(pwq)->release_work, pwq_release_workfn)
+#endif
+
 /* initialize newly allocated @pwq which is associated with @wq and @pool */
 static void init_pwq(struct pool_workqueue *pwq, struct workqueue_struct *wq,
 		     struct worker_pool *pool)
 {
-	BUG_ON((unsigned long)pwq & ~WORK_STRUCT_PWQ_MASK);
+	wq_bug_on((unsigned long)pwq & ~WORK_STRUCT_PWQ_MASK);
 
-	memset(pwq, 0, sizeof(*pwq));
+	wq_zero_pwq(pwq);
 
 	pwq->pool = pool;
 	pwq->wq = wq;
@@ -6045,7 +7696,7 @@ static void init_pwq(struct pool_workqueue *pwq, struct workqueue_struct *wq,
 	INIT_LIST_HEAD(&pwq->flush_node);
 	INIT_LIST_HEAD(&pwq->pwqs_node);
 	INIT_LIST_HEAD(&pwq->mayday_node);
-	kthread_init_work(&pwq->release_work, pwq_release_workfn);
+	wq_init_pwq_release_work(pwq);
 
 	/*
 	 * Set the dummy cursor work with valid function and get_work_pwq().
@@ -6064,7 +7715,8 @@ static void init_pwq(struct pool_workqueue *pwq, struct workqueue_struct *wq,
 /* sync @pwq with the current state of its associated wq and link it */
 static void link_pwq(struct pool_workqueue *pwq)
 {
-	struct workqueue_struct *wq = pwq->wq;
+	int wq_tok = 0;
+	struct workqueue_struct *wq = wq_pwq_wq_tok(&wq_tok, pwq);
 
 	lockdep_assert_held(&wq->mutex);
 
@@ -6080,14 +7732,14 @@ static void link_pwq(struct pool_workqueue *pwq)
 }
 
 /* Return the static per-cpu worker_pool that backs @wq on @cpu. */
-static struct worker_pool *get_percpu_pool(struct workqueue_struct *wq, int cpu)
+static struct worker_pool *get_percpu_pool(int *tok, struct workqueue_struct *wq, int cpu)
 {
 	bool highpri = wq->flags & WQ_HIGHPRI;
 
 	if (wq->flags & WQ_BH)
-		return wq_pool_from_percpu(bh_worker_pools, cpu, highpri);
+		return wq_bh_pool(tok, cpu, highpri);
 	else
-		return wq_pool_from_percpu(cpu_worker_pools, cpu, highpri);
+		return wq_cpu_pool(tok, cpu, highpri);
 }
 
 /*
@@ -6095,11 +7747,13 @@ static struct worker_pool *get_percpu_pool(struct workqueue_struct *wq, int cpu)
  * A WQ_PERCPU workqueue is backed by the static per-cpu pool of @cpu,
  * everything else by a pool matching @attrs. @cpu < 0 is always unbound.
  */
-static struct pool_workqueue *__safec_nullable alloc_pwq(struct workqueue_struct *wq,
+static struct pool_workqueue *__safec_nullable alloc_pwq(int *pwq_tok,
+					struct workqueue_struct *wq,
 					const struct workqueue_attrs *attrs,
 					int cpu)
 {
-	struct worker_pool *pool;
+	int pool_tok = 0;
+	struct worker_pool *__safec_nullable pool;
 	struct pool_workqueue *__single __safec_nullable pwq;
 
 	lockdep_assert_held(&wq_pool_mutex);
@@ -6107,9 +7761,9 @@ static struct pool_workqueue *__safec_nullable alloc_pwq(struct workqueue_struct
 	WARN_ON_ONCE((wq->flags & WQ_PERCPU) && cpu < 0);
 
 	if (cpu >= 0 && (wq->flags & WQ_PERCPU)) {
-		pool = get_percpu_pool(wq, cpu);
+		pool = get_percpu_pool(&pool_tok, wq, cpu);
 	} else {
-		pool = get_unbound_pool(attrs);
+		pool = get_unbound_pool(&pool_tok, attrs);
 		if (!pool)
 			return 0;
 	}
@@ -6120,7 +7774,7 @@ static struct pool_workqueue *__safec_nullable alloc_pwq(struct workqueue_struct
 		return 0;
 	}
 
-	pwq = wq_alloc_pwq(pwq_cache, pool->node);
+	pwq = wq_alloc_pwq_node(pwq_tok, pool->node);
 	if (!pwq) {
 		if (!is_percpu_pool(pool))
 			put_unbound_pool(pool);
@@ -6132,10 +7786,11 @@ static struct pool_workqueue *__safec_nullable alloc_pwq(struct workqueue_struct
 }
 
 /* create a pwq backed by an unbound pool matching @attrs */
-static struct pool_workqueue *__safec_nullable alloc_unbound_pwq(struct workqueue_struct *wq,
+static struct pool_workqueue *__safec_nullable alloc_unbound_pwq(int *pwq_tok,
+						struct workqueue_struct *wq,
 						const struct workqueue_attrs *attrs)
 {
-	return alloc_pwq(wq, attrs, -1);
+	return alloc_pwq(pwq_tok, wq, attrs, -1);
 }
 
 /**
@@ -6154,7 +7809,8 @@ static struct pool_workqueue *__safec_nullable alloc_unbound_pwq(struct workqueu
  */
 static void wq_calc_pod_cpumask(struct workqueue_attrs *attrs, int cpu)
 {
-	const struct wq_pod_type *pt = wqattrs_pod_type(attrs);
+	int pt_tok = 0;
+	const struct wq_pod_type *pt = wqattrs_pod_type(&pt_tok, attrs);
 	int pod = wq_cpu_pod(pt)[cpu];
 
 	/* calculate possible CPUs in @pod that @attrs wants */
@@ -6166,102 +7822,197 @@ static void wq_calc_pod_cpumask(struct workqueue_attrs *attrs, int cpu)
 	}
 }
 
-/* install @pwq into @wq and return the old pwq, @cpu < 0 for dfl_pwq */
-static struct pool_workqueue *install_pwq(struct workqueue_struct *wq,
-					  int cpu, struct pool_workqueue *pwq)
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_xchg_pwq_slot(struct workqueue_struct *wq, int cpu, struct pool_workqueue *pwq)
 {
-	struct pool_workqueue __rcu **slot = pwq_slot(wq, cpu);
 	struct pool_workqueue *old_pwq;
 
+	if (cpu >= 0) {
+		old_pwq = rcu_access_pointer(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq);
+		rcu_assign_pointer(per_cpu_ptr(wq->cpu_pwq, cpu)->pwq, pwq);
+	} else {
+		old_pwq = rcu_access_pointer(wq->dfl_pwq);
+		rcu_assign_pointer(wq->dfl_pwq, pwq);
+	}
+	return old_pwq;
+}
+
+#ifdef __SAFE_C__
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_xchg_pwq_slot_tok(int *tok, struct workqueue_struct *wq, int cpu,
+		     struct pool_workqueue *pwq)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)wq_xchg_pwq_slot(wq, cpu, pwq));
+}
+#else
+#define wq_xchg_pwq_slot_tok(tok, wq, cpu, pwq) ((void)(tok), wq_xchg_pwq_slot((wq), (cpu), (pwq)))
+#endif
+
+/* install @pwq into @wq and return the old pwq, @cpu < 0 for dfl_pwq */
+static struct pool_workqueue *__safec_nullable
+install_pwq(struct workqueue_struct *wq, int cpu, struct pool_workqueue *pwq)
+{
 	lockdep_assert_held(&wq_pool_mutex);
 	lockdep_assert_held(&wq->mutex);
 
 	/* link_pwq() can handle duplicate calls */
 	link_pwq(pwq);
 
-	old_pwq = rcu_access_pointer(*slot);
-	rcu_assign_pointer(*slot, pwq);
-	return old_pwq;
+	return wq_xchg_pwq_slot(wq, cpu, pwq);
+}
+
+static struct pool_workqueue *__safec_nullable
+install_pwq_tok(int *old_tok, struct workqueue_struct *wq, int cpu,
+		struct pool_workqueue *pwq)
+{
+	lockdep_assert_held(&wq_pool_mutex);
+	lockdep_assert_held(&wq->mutex);
+
+	/* link_pwq() can handle duplicate calls */
+	link_pwq(pwq);
+
+	return wq_xchg_pwq_slot_tok(old_tok, wq, cpu, pwq);
 }
 
 /* context to store the prepared attrs & pwqs before applying */
 struct apply_wqattrs_ctx {
-	struct workqueue_struct	*wq;		/* target workqueue */
-	struct workqueue_attrs	*__safec_nullable attrs;		/* attrs to apply */
+	struct workqueue_struct	*_Unchecked wq;		/* target workqueue */
+	struct workqueue_attrs	*_Unchecked __safec_nullable attrs;		/* attrs to apply */
 	struct list_head	list;		/* queued for batching commit */
-	struct pool_workqueue	*__safec_nullable dfl_pwq;
-	struct pool_workqueue	*__safec_nullable pwq_tbl[];
+	struct pool_workqueue	*_Unchecked __safec_nullable dfl_pwq;
+	struct pool_workqueue	*_Unchecked __safec_nullable pwq_tbl[];
 };
 
 #ifdef __SAFE_C__
-__unsafe static inline struct apply_wqattrs_ctx *wq_err_apply_ctx(long err)
+__unsafe static inline struct apply_wqattrs_ctx *wq_err_apply_ctx(int *tok, long err)
 {
+	(void)*tok;
 	return __unsafe_forge_single(struct apply_wqattrs_ctx *, err);
 }
 
-__unsafe static inline struct pool_workqueue *__safec_nullable *__bidi_indexable
-wq_ctx_pwq_tbl(struct apply_wqattrs_ctx *ctx)
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_ctx_pwq_get(struct apply_wqattrs_ctx *ctx, int cpu)
 {
-	return __unsafe_forge_bidi_indexable(struct pool_workqueue *__safec_nullable *,
-					     ctx->pwq_tbl,
-					     nr_cpu_ids * sizeof(struct pool_workqueue *));
+	struct wq_apply_pwq_slot *_Unchecked __bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct wq_apply_pwq_slot *,
+					      ctx->pwq_tbl,
+					      (size_t)nr_cpu_ids * sizeof(*arr));
+
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     arr[cpu].pwq);
+}
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_ctx_pwq_get_tok(int *tok, struct apply_wqattrs_ctx *ctx, int cpu)
+{
+	(void)*tok;
+	return wq_ctx_pwq_get(ctx, cpu);
+}
+
+__unsafe static inline void
+wq_ctx_pwq_set(struct apply_wqattrs_ctx *ctx, int cpu,
+	       struct pool_workqueue *__safec_nullable pwq)
+{
+	struct wq_apply_pwq_slot *_Unchecked __bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct wq_apply_pwq_slot *,
+					      ctx->pwq_tbl,
+					      (size_t)nr_cpu_ids * sizeof(*arr));
+
+	arr[cpu].pwq = pwq;
 }
 
 __unsafe static inline struct apply_wqattrs_ctx *__safec_nullable
-wq_alloc_apply_ctx(void)
+wq_alloc_apply_ctx(int *tok)
 {
+	(void)*tok;
 	return kzalloc_noprof(sizeof(struct apply_wqattrs_ctx) +
 			      nr_cpu_ids * sizeof(struct pool_workqueue *),
 			      GFP_KERNEL);
 }
+
+__unsafe static inline struct pool_workqueue *__safec_nullable
+wq_ctx_dfl_pwq_tok(int *tok, struct apply_wqattrs_ctx *ctx)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct pool_workqueue *__safec_nullable,
+				     (unsigned long)ctx->dfl_pwq);
+}
+
+__unsafe static inline struct workqueue_struct *
+wq_ctx_wq_tok(int *tok, struct apply_wqattrs_ctx *ctx)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct workqueue_struct *,
+				     (unsigned long)ctx->wq);
+}
+
+__unsafe static inline struct workqueue_attrs *__safec_nullable
+wq_ctx_attrs_tok(int *tok, struct apply_wqattrs_ctx *ctx)
+{
+	(void)*tok;
+	return __unsafe_forge_single(struct workqueue_attrs *__safec_nullable,
+				     (unsigned long)ctx->attrs);
+}
+
+__unsafe static inline void wq_free_apply_ctx(struct apply_wqattrs_ctx *ctx)
+{
+	kfree(ctx);
+}
 #else
-#define wq_err_apply_ctx(err) ERR_PTR(err)
-#define wq_ctx_pwq_tbl(ctx) ((ctx)->pwq_tbl)
-#define wq_alloc_apply_ctx() kzalloc_flex(*(struct apply_wqattrs_ctx *)NULL, pwq_tbl, nr_cpu_ids)
+#define wq_err_apply_ctx(tok, err) ((void)(tok), ERR_PTR(err))
+#define wq_ctx_pwq_get(ctx, cpu) ((ctx)->pwq_tbl[(cpu)])
+#define wq_ctx_pwq_get_tok(tok, ctx, cpu) ((void)(tok), (ctx)->pwq_tbl[(cpu)])
+#define wq_ctx_pwq_set(ctx, cpu, pwq) ((ctx)->pwq_tbl[(cpu)] = (pwq))
+#define wq_alloc_apply_ctx(tok) ((void)(tok), kzalloc_flex(*(struct apply_wqattrs_ctx *)NULL, pwq_tbl, nr_cpu_ids))
+#define wq_ctx_dfl_pwq_tok(tok, ctx) ((void)(tok), (ctx)->dfl_pwq)
+#define wq_ctx_wq_tok(tok, ctx) ((void)(tok), (ctx)->wq)
+#define wq_ctx_attrs_tok(tok, ctx) ((void)(tok), (ctx)->attrs)
+#define wq_free_apply_ctx(ctx) kfree(ctx)
 #endif
 
 /* free the resources after success or abort */
 static void apply_wqattrs_cleanup(struct apply_wqattrs_ctx *__safec_nullable ctx)
 {
 	if (ctx) {
-		struct pool_workqueue *__safec_nullable *pwq_tbl = wq_ctx_pwq_tbl(ctx);
-		int cpu;
+		int cpu, tok = 0;
 
 		for_each_possible_cpu(cpu)
-			put_pwq_unlocked(pwq_tbl[cpu]);
-		put_pwq_unlocked(ctx->dfl_pwq);
+			put_pwq_unlocked(wq_ctx_pwq_get(ctx, cpu));
+		put_pwq_unlocked(wq_ctx_dfl_pwq_tok(&tok, ctx));
 
-		free_workqueue_attrs(ctx->attrs);
+		free_workqueue_attrs(wq_ctx_attrs_tok(&tok, ctx));
 
-		kfree(ctx);
+		wq_free_apply_ctx(ctx);
 	}
 }
 
 /* allocate the attrs and pwqs for later installation */
 static struct apply_wqattrs_ctx *
-apply_wqattrs_prepare(struct workqueue_struct *wq,
+apply_wqattrs_prepare(int *tok, struct workqueue_struct *wq,
 		      const struct workqueue_attrs *attrs,
 		      const cpumask_var_t unbound_cpumask)
 {
+	int attrs_tok = 0, dp_tok = 0, dfl_tok = 0, pwq_tok = 0;
 	struct apply_wqattrs_ctx *__safec_nullable ctx;
-	struct pool_workqueue *__safec_nullable *pwq_tbl;
 	struct workqueue_attrs *__safec_nullable new_attrs;
+	struct pool_workqueue *__safec_nullable dfl_pwq;
 	int cpu;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
 	if (WARN_ON(attrs->affn_scope < 0 ||
 		    attrs->affn_scope >= WQ_AFFN_NR_TYPES))
-		return wq_err_apply_ctx(-EINVAL);
+		return wq_err_apply_ctx(tok, -EINVAL);
 
-	ctx = wq_alloc_apply_ctx();
+	ctx = wq_alloc_apply_ctx(tok);
 
-	new_attrs = alloc_workqueue_attrs();
+	new_attrs = wq_alloc_attrs_tok(&attrs_tok);
 	if (!ctx || !new_attrs)
 		goto out_free;
 
 	ctx->wq = wq;
-	pwq_tbl = wq_ctx_pwq_tbl(ctx);
 
 	/*
 	 * If something goes wrong during CPU up/down, we'll fall back to
@@ -6273,19 +8024,25 @@ apply_wqattrs_prepare(struct workqueue_struct *wq,
 	wqattrs_actualize_cpumask(new_attrs, unbound_cpumask);
 	cpumask_copy(new_attrs->__pod_cpumask, new_attrs->cpumask);
 	if (!(wq->flags & WQ_PERCPU)) {
-		ctx->dfl_pwq = alloc_unbound_pwq(wq, new_attrs);
-		if (!ctx->dfl_pwq)
+		dfl_pwq = alloc_unbound_pwq(&dfl_tok, wq, new_attrs);
+		ctx->dfl_pwq = dfl_pwq;
+		if (!dfl_pwq)
 			goto out_free;
 	}
 
 	for_each_possible_cpu(cpu) {
-		if (new_attrs->ordered && ctx->dfl_pwq) {
-			ctx->dfl_pwq->refcnt++;
-			pwq_tbl[cpu] = ctx->dfl_pwq;
+		struct pool_workqueue *__safec_nullable dp = wq_ctx_dfl_pwq_tok(&dp_tok, ctx);
+
+		if (new_attrs->ordered && dp) {
+			dp->refcnt++;
+			wq_ctx_pwq_set(ctx, cpu, dp);
 		} else {
+			struct pool_workqueue *__safec_nullable pwq;
+
 			wq_calc_pod_cpumask(new_attrs, cpu);
-			pwq_tbl[cpu] = alloc_pwq(wq, new_attrs, cpu);
-			if (!pwq_tbl[cpu])
+			pwq = alloc_pwq(&pwq_tok, wq, new_attrs, cpu);
+			wq_ctx_pwq_set(ctx, cpu, pwq);
+			if (!pwq)
 				goto out_free;
 		}
 	}
@@ -6302,52 +8059,71 @@ apply_wqattrs_prepare(struct workqueue_struct *wq,
 	 * of newly queued work items until execution of older work items in
 	 * the old pwq's have completed.
 	 */
-	if ((wq->flags & __WQ_ORDERED) && !list_empty(&wq->pwqs) && ctx->dfl_pwq)
-		ctx->dfl_pwq->plugged = true;
+	{
+		struct pool_workqueue *__safec_nullable dp = wq_ctx_dfl_pwq_tok(&dp_tok, ctx);
+
+		if ((wq->flags & __WQ_ORDERED) && !list_empty(&wq->pwqs) && dp)
+			dp->plugged = true;
+	}
 
 	return ctx;
 
 out_free:
 	free_workqueue_attrs(new_attrs);
 	apply_wqattrs_cleanup(ctx);
-	return wq_err_apply_ctx(-ENOMEM);
+	return wq_err_apply_ctx(tok, -ENOMEM);
 }
 
 /* set attrs and install prepared pwqs, @ctx points to old pwqs on return */
 static void apply_wqattrs_commit(struct apply_wqattrs_ctx *ctx)
 {
-	struct pool_workqueue *__safec_nullable *pwq_tbl = wq_ctx_pwq_tbl(ctx);
+	int wq_tok = 0, ca_tok = 0, wa_tok = 0, dp_tok = 0;
+	struct workqueue_struct *wq = wq_ctx_wq_tok(&wq_tok, ctx);
+	struct workqueue_attrs *__safec_nullable ca = wq_ctx_attrs_tok(&ca_tok, ctx);
+	struct workqueue_attrs *__safec_nullable wa;
+	struct pool_workqueue *__safec_nullable dp;
 	int cpu;
 
 	/* all pwqs have been created successfully, let's install'em */
-	mutex_lock(&ctx->wq->mutex);
+	mutex_lock(&wq->mutex);
 
-	if (ctx->attrs && ctx->wq->attrs)
-		copy_workqueue_attrs(ctx->wq->attrs, ctx->attrs);
+	wa = wq_wq_attrs_tok(&wa_tok, wq);
+	if (ca && wa)
+		copy_workqueue_attrs(wa, ca);
 
 	/* save the previous pwqs and install the new ones */
 	for_each_possible_cpu(cpu) {
-		struct pool_workqueue *pwq = pwq_tbl[cpu];
+		int pwq_tok = 0;
+		struct pool_workqueue *__safec_nullable pwq =
+			wq_ctx_pwq_get_tok(&pwq_tok, ctx, cpu);
 
 		if (pwq)
-			pwq_tbl[cpu] = install_pwq(ctx->wq, cpu, pwq);
+			wq_ctx_pwq_set(ctx, cpu, install_pwq(wq, cpu, pwq));
 	}
-	if (ctx->dfl_pwq)
-		ctx->dfl_pwq = install_pwq(ctx->wq, -1, ctx->dfl_pwq);
+	dp = wq_ctx_dfl_pwq_tok(&dp_tok, ctx);
+	if (dp)
+		ctx->dfl_pwq = install_pwq(wq, -1, dp);
 
 	/* update node_nr_active->max, which only unbound workqueues have */
-	if (ctx->wq->flags & WQ_UNBOUND)
-		wq_update_node_max_active(ctx->wq, -1);
+	if (wq->flags & WQ_UNBOUND)
+		wq_update_node_max_active(wq, -1);
 
-	mutex_unlock(&ctx->wq->mutex);
+	mutex_unlock(&wq->mutex);
 }
+
+#ifdef __SAFE_C__
+DEFINE_WQ_LIST_STEP(ctx, struct apply_wqattrs_ctx, list)
+#else
+#define __wq_member_ctx list
+#endif
 
 static int apply_workqueue_attrs_locked(struct workqueue_struct *wq,
 					const struct workqueue_attrs *attrs)
 {
+	int ctx_tok = 0;
 	struct apply_wqattrs_ctx *ctx;
 
-	ctx = apply_wqattrs_prepare(wq, attrs, wq_unbound_cpumask);
+	ctx = apply_wqattrs_prepare(&ctx_tok, wq, attrs, wq_unbound_cpumask);
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
@@ -6416,11 +8192,13 @@ static void unbound_wq_update_pwq(struct workqueue_struct *wq, int cpu)
 #else
 	struct pool_workqueue *old_pwq = 0, *pwq;
 #endif
-	struct workqueue_attrs *target_attrs;
+	int attrs_tok = 0, target_tok = 0, pwq_tok = 0, old_tok = 0;
+	struct workqueue_attrs *__safec_nullable wq_attrs = wq_wq_attrs_tok(&attrs_tok, wq);
+	struct workqueue_attrs *__safec_nullable target_attrs;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
-	if (!(wq->flags & WQ_UNBOUND) || !wq->attrs || wq->attrs->ordered)
+	if (!(wq->flags & WQ_UNBOUND) || !wq_attrs || wq_attrs->ordered)
 		return;
 
 	/*
@@ -6428,23 +8206,23 @@ static void unbound_wq_update_pwq(struct workqueue_struct *wq, int cpu)
 	 * Let's use a preallocated one.  The following buf is protected by
 	 * CPU hotplug exclusion.
 	 */
-	target_attrs = unbound_wq_update_pwq_attrs_buf;
-	if (!target_attrs || !wq->attrs) {
+	target_attrs = wq_unbound_update_attrs_tok(&target_tok);
+	if (!target_attrs) {
 		WARN_ON(1);
 		return;
 	}
 
-	copy_workqueue_attrs(target_attrs, wq->attrs);
+	copy_workqueue_attrs(target_attrs, wq_attrs);
 	wqattrs_actualize_cpumask(target_attrs, wq_unbound_cpumask);
 
 	/* nothing to do if the target cpumask matches the current pwq */
 	wq_calc_pod_cpumask(target_attrs, cpu);
-	pwq = installed_pwq(wq, cpu);
-	if (pwq && wqattrs_equal(target_attrs, pwq->pool->attrs))
+	pwq = wq_installed_pwq_tok(&pwq_tok, wq, cpu);
+	if (pwq && wqattrs_equal(target_attrs, wq_pool_attrs(wq_pwq_pool(pwq))))
 		return;
 
 	/* create a new pwq */
-	pwq = alloc_unbound_pwq(wq, target_attrs);
+	pwq = alloc_unbound_pwq(&pwq_tok, wq, target_attrs);
 	if (!pwq) {
 		pr_warn("workqueue: allocation failed while updating CPU pod affinity of \"%s\"\n",
 			wq_name_str(wq));
@@ -6453,17 +8231,22 @@ static void unbound_wq_update_pwq(struct workqueue_struct *wq, int cpu)
 
 	/* Install the new pwq. */
 	mutex_lock(&wq->mutex);
-	old_pwq = install_pwq(wq, cpu, pwq);
+	old_pwq = install_pwq_tok(&old_tok, wq, cpu, pwq);
 	goto out_unlock;
 
 use_dfl_pwq:
 	mutex_lock(&wq->mutex);
-	pwq = installed_pwq(wq, -1);
-	if (pwq) {
-		raw_spin_lock_irq(&pwq->pool->lock);
-		get_pwq(pwq);
-		raw_spin_unlock_irq(&pwq->pool->lock);
-		old_pwq = install_pwq(wq, cpu, pwq);
+	{
+		pwq = wq_installed_pwq_tok(&pwq_tok, wq, -1);
+		if (pwq) {
+			int pool_tok = 0;
+			struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
+			raw_spin_lock_irq(&pool->lock);
+			get_pwq(pwq);
+			raw_spin_unlock_irq(&pool->lock);
+			old_pwq = install_pwq_tok(&old_tok, wq, cpu, pwq);
+		}
 	}
 out_unlock:
 	mutex_unlock(&wq->mutex);
@@ -6471,11 +8254,12 @@ out_unlock:
 }
 
 /* the attrs @wq asked for, as spelled by its flags */
-static struct workqueue_attrs *__safec_nullable alloc_wq_std_attrs(struct workqueue_struct *wq)
+static struct workqueue_attrs *__safec_nullable
+alloc_wq_std_attrs(int *tok, struct workqueue_struct *wq)
 {
-	struct workqueue_attrs *attrs;
+	struct workqueue_attrs *__safec_nullable attrs;
 
-	attrs = alloc_workqueue_attrs();
+	attrs = wq_alloc_attrs_tok(tok);
 	if (!attrs)
 		return NULL;
 
@@ -6490,18 +8274,16 @@ static struct workqueue_attrs *__safec_nullable alloc_wq_std_attrs(struct workqu
 
 static int alloc_and_link_pwqs(struct workqueue_struct *wq)
 {
-	struct pool_workqueue __rcu * __percpu *__safec_nullable cpu_pwq;
-	struct workqueue_attrs *attrs;
+	int attrs_tok = 0;
+	struct workqueue_attrs *__safec_nullable attrs;
 	int ret;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
-	cpu_pwq = alloc_percpu(struct pool_workqueue __rcu *);
-	if (!cpu_pwq)
+	if (wq_alloc_wq_cpu_pwq(wq) < 0)
 		goto enomem_no_cpu_pwq;
-	wq->cpu_pwq = cpu_pwq;
 
-	attrs = alloc_wq_std_attrs(wq);
+	attrs = alloc_wq_std_attrs(&attrs_tok, wq);
 	if (!attrs)
 		goto enomem;
 
@@ -6511,7 +8293,7 @@ static int alloc_and_link_pwqs(struct workqueue_struct *wq)
 		goto enomem;
 
 	if (wq->flags & __WQ_ORDERED) {
-		struct pool_workqueue *dfl_pwq = rcu_access_pointer(wq->dfl_pwq);
+		struct pool_workqueue *__safec_nullable dfl_pwq = wq_rcu_access_dfl_pwq(wq);
 
 		/* there should only be single pwq for ordering guarantee */
 		WARN(dfl_pwq && (wq->pwqs.next != &dfl_pwq->pwqs_node ||
@@ -6522,8 +8304,7 @@ static int alloc_and_link_pwqs(struct workqueue_struct *wq)
 	return 0;
 
 enomem:
-	wq_free_percpu_pwq(wq->cpu_pwq);
-	wq_clear_cpu_pwq(wq);
+	wq_free_cpu_pwq(wq);
 enomem_no_cpu_pwq:
 	return -ENOMEM;
 }
@@ -6544,7 +8325,8 @@ static int wq_clamp_max_active(int max_active, unsigned int flags,
  */
 static int init_rescuer(struct workqueue_struct *wq)
 {
-	struct worker *rescuer;
+	int r_tok = 0;
+	struct worker *__safec_nullable rescuer;
 	char id_buf[WORKER_ID_LEN];
 	int ret;
 
@@ -6553,7 +8335,7 @@ static int init_rescuer(struct workqueue_struct *wq)
 	if (!(wq->flags & WQ_MEM_RECLAIM))
 		return 0;
 
-	rescuer = alloc_worker(NUMA_NO_NODE);
+	rescuer = alloc_worker(&r_tok, NUMA_NO_NODE);
 	if (!rescuer) {
 		pr_err("workqueue: Failed to allocate a rescuer for wq \"%s\"\n",
 		       wq_name_str(wq));
@@ -6569,9 +8351,8 @@ static int init_rescuer(struct workqueue_struct *wq)
 
 		if (IS_ERR(task)) {
 			ret = PTR_ERR(task);
-			pr_err("workqueue: Failed to create a rescuer kthread for wq \"%s\": %pe",
-			       wq_name_str(wq), ERR_PTR(ret));
-			kfree(rescuer);
+			wq_pr_err_rescuer(wq, ret);
+			wq_free_rescuer(rescuer);
 			return ret;
 		}
 
@@ -6645,23 +8426,28 @@ static void wq_adjust_max_active(struct workqueue_struct *wq)
 
 		activated = false;
 		for_each_pwq(pwq, wq) {
+			int pool_tok = 0;
+			struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 			unsigned long irq_flags;
 
 			/* can be called during early boot w/ irq disabled */
-			raw_spin_lock_irqsave(&pwq->pool->lock, irq_flags);
+			raw_spin_lock_irqsave(&pool->lock, irq_flags);
 			if (pwq_activate_first_inactive(pwq, true)) {
 				activated = true;
-				kick_pool(pwq->pool);
+				kick_pool(pool);
 			}
-			raw_spin_unlock_irqrestore(&pwq->pool->lock, irq_flags);
+			raw_spin_unlock_irqrestore(&pool->lock, irq_flags);
 		}
 	} while (activated);
 }
 
-__printf(1, 0)
-static struct workqueue_struct *__safec_nullable __alloc_workqueue(const char *fmt,
+__printf(2, 0)
+static struct workqueue_struct *__safec_nullable __alloc_workqueue(int *wq_tok,
+						  const char *fmt,
 						  unsigned int flags,
-						  int max_active, va_list args)
+						  int max_active,
+						  bool init_lockdep,
+						  va_list args)
 {
 	struct workqueue_struct *__safec_nullable wq;
 	int name_len;
@@ -6678,15 +8464,20 @@ static struct workqueue_struct *__safec_nullable __alloc_workqueue(const char *f
 		flags = (flags & ~WQ_PERCPU) | WQ_UNBOUND;
 
 	/* allocate wq and format name */
-	wq = wq_alloc_struct(flags);
+	wq = wq_alloc_struct(wq_tok, flags);
 	if (!wq)
 		return 0;
 
-	wq->attrs = alloc_workqueue_attrs_noprof();
-	if (!wq->attrs)
-		goto err_free_wq;
+	{
+		int attrs_tok = 0;
+		struct workqueue_attrs *__safec_nullable attrs = wq_alloc_attrs_tok(&attrs_tok);
 
-	name_len = vsnprintf(wq->name, sizeof(wq->name), fmt, args);
+		if (!attrs)
+			goto err_free_wq;
+		wq->attrs = attrs;
+	}
+
+	name_len = wq_vsnprintf_name(wq, fmt, args);
 
 	if (name_len >= WQ_NAME_LEN)
 		pr_warn_once("workqueue: name exceeds WQ_NAME_LEN. Truncating to: %s\n",
@@ -6772,6 +8563,9 @@ static struct workqueue_struct *__safec_nullable __alloc_workqueue(const char *f
 	if ((wq->flags & WQ_SYSFS) && workqueue_sysfs_register(wq))
 		goto err_destroy;
 
+	if (init_lockdep)
+		wq_init_lockdep(wq);
+
 	return wq;
 
 err_unlock_free_node_nr_active:
@@ -6781,14 +8575,16 @@ err_unlock_free_node_nr_active:
 	 * flushing the pwq_release_worker ensures that the pwq_release_workfn()
 	 * completes before calling kfree(wq).
 	 */
-	if (pwq_release_worker)
-		kthread_flush_worker(pwq_release_worker);
+	__unsafe {
+		if (pwq_release_worker)
+			kthread_flush_worker(pwq_release_worker);
+	}
 	if (wq->flags & WQ_UNBOUND)
 		free_node_nr_active(wq);
 err_free_wq:
-	free_workqueue_attrs(wq->attrs);
+	wq_free_wq_attrs(wq);
 	free_flush_pnodes(wq);
-	kfree(wq);
+	wq_free_struct(wq);
 	return 0;
 err_unlock_destroy:
 	mutex_unlock(&wq_pool_mutex);
@@ -6797,31 +8593,27 @@ err_destroy:
 	return 0;
 }
 
-__printf(1, 0)
-static struct workqueue_struct *__safec_nullable alloc_workqueue_va(const char *fmt,
+__printf(2, 0)
+static struct workqueue_struct *__safec_nullable alloc_workqueue_va(int *wq_tok,
+						   const char *fmt,
 						   unsigned int flags,
 						   int max_active,
 						   va_list args)
 {
-	struct workqueue_struct *__safec_nullable wq;
-
-	wq = __alloc_workqueue(fmt, flags, max_active, args);
-	if (wq)
-		wq_init_lockdep(wq);
-
-	return wq;
+	return __alloc_workqueue(wq_tok, fmt, flags, max_active, true, args);
 }
 
-__printf(1, 4)
+__unsafe __printf(1, 4)
 struct workqueue_struct *alloc_workqueue_noprof(const char *fmt,
 						unsigned int flags,
 						int max_active, ...)
 {
-	struct workqueue_struct *wq;
+	int wq_tok = 0;
+	struct workqueue_struct *__safec_nullable wq;
 	va_list args;
 
 	va_start(args, max_active);
-	wq = alloc_workqueue_va(fmt, flags, max_active, args);
+	wq = alloc_workqueue_va(&wq_tok, fmt, flags, max_active, args);
 	va_end(args);
 
 	return wq;
@@ -6849,16 +8641,17 @@ static void devm_workqueue_release(void *res)
 	destroy_workqueue(wq_res_to_wq(res));
 }
 
-__printf(2, 5) struct workqueue_struct *
+__unsafe __printf(2, 5) struct workqueue_struct *
 devm_alloc_workqueue_noprof(struct device *dev, const char *fmt,
 			    unsigned int flags, int max_active, ...)
 {
-	struct workqueue_struct *wq;
+	int wq_tok = 0;
+	struct workqueue_struct *__safec_nullable wq;
 	va_list args;
 	int ret;
 
 	va_start(args, max_active);
-	wq = alloc_workqueue_va(fmt, flags, max_active, args);
+	wq = alloc_workqueue_va(&wq_tok, fmt, flags, max_active, args);
 	va_end(args);
 	if (!wq)
 		return 0;
@@ -6872,16 +8665,17 @@ devm_alloc_workqueue_noprof(struct device *dev, const char *fmt,
 EXPORT_SYMBOL_GPL(devm_alloc_workqueue_noprof);
 
 #ifdef CONFIG_LOCKDEP
-__printf(1, 5)
+__unsafe __printf(1, 5)
 struct workqueue_struct *
 alloc_workqueue_lockdep_map(const char *fmt, unsigned int flags,
 			    int max_active, struct lockdep_map *lockdep_map, ...)
 {
-	struct workqueue_struct *wq;
+	int wq_tok = 0;
+	struct workqueue_struct *__safec_nullable wq;
 	va_list args;
 
 	va_start(args, lockdep_map);
-	wq = __alloc_workqueue(fmt, flags, max_active, args);
+	wq = __alloc_workqueue(&wq_tok, fmt, flags, max_active, false, args);
 	va_end(args);
 	if (!wq)
 		return NULL;
@@ -6898,7 +8692,7 @@ static bool pwq_busy(struct pool_workqueue *pwq)
 	if (pwq->total_in_flight)
 		return true;
 
-	if ((pwq != rcu_access_pointer(pwq->wq->dfl_pwq)) && (pwq->refcnt > 1))
+	if ((pwq != wq_pwq_dfl_pwq(pwq)) && (pwq->refcnt > 1))
 		return true;
 	if (!pwq_is_empty(pwq))
 		return true;
@@ -6943,15 +8737,7 @@ void destroy_workqueue(struct workqueue_struct *wq)
 	drain_workqueue(wq);
 
 	/* kill rescuer, if sanity checks fail, leave it w/o rescuer */
-	if (wq->rescuer) {
-		struct task_struct *__safec_nullable task = wq->rescuer->task;
-
-		/* rescuer will empty maydays list before exiting */
-		if (task)
-			kthread_stop(task);
-		kfree(wq->rescuer);
-		wq->rescuer = NULL;
-	}
+	wq_destroy_rescuer(wq);
 
 	/*
 	 * Sanity checks - grab all the locks so that we wait for all
@@ -6960,19 +8746,22 @@ void destroy_workqueue(struct workqueue_struct *wq)
 	mutex_lock(&wq_pool_mutex);
 	mutex_lock(&wq->mutex);
 	for_each_pwq(pwq, wq) {
-		raw_spin_lock_irq(&pwq->pool->lock);
+		int pool_tok = 0;
+		struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
+		raw_spin_lock_irq(&pool->lock);
 		if (WARN_ON(pwq_busy(pwq))) {
 			pr_warn("%s: %s has the following busy pwq\n",
 				(const char *__null_terminated)__func__,
 				wq_name_str(wq));
 			show_pwq(pwq);
-			raw_spin_unlock_irq(&pwq->pool->lock);
+			raw_spin_unlock_irq(&pool->lock);
 			mutex_unlock(&wq->mutex);
 			mutex_unlock(&wq_pool_mutex);
 			show_one_workqueue(wq);
 			return;
 		}
-		raw_spin_unlock_irq(&pwq->pool->lock);
+		raw_spin_unlock_irq(&pool->lock);
 	}
 	mutex_unlock(&wq->mutex);
 
@@ -7073,9 +8862,15 @@ void workqueue_set_min_active(struct workqueue_struct *wq, int min_active)
  */
 struct work_struct *current_work(void)
 {
-	struct worker *worker = current_wq_worker();
+	int w_tok = 0;
+	struct worker *__safec_nullable worker = wq_current_worker(&w_tok);
+	struct work_struct *__safec_nullable work = NULL;
 
-	return worker ? worker->current_work : NULL;
+	__unsafe {
+		if (worker)
+			work = worker->current_work;
+	}
+	return work;
 }
 EXPORT_SYMBOL(current_work);
 
@@ -7089,9 +8884,10 @@ EXPORT_SYMBOL(current_work);
  */
 bool current_is_workqueue_rescuer(void)
 {
-	struct worker *worker = current_wq_worker();
+	int w_tok = 0;
+	struct worker *__safec_nullable worker = wq_current_worker(&w_tok);
 
-	return worker && worker->rescue_wq;
+	return worker && wq_worker_rescue_wq(worker);
 }
 
 /**
@@ -7110,11 +8906,16 @@ bool current_is_workqueue_rescuer(void)
  */
 bool current_is_workqueue_mem_reclaim(void)
 {
-	struct worker *worker = current_wq_worker();
+	int w_tok = 0;
+	struct worker *__safec_nullable worker = wq_current_worker(&w_tok);
+	bool mem_reclaim;
 
-	return worker && worker->current_pwq &&
-		((worker->current_pwq->wq->flags &
-		  (WQ_MEM_RECLAIM | __WQ_LEGACY)) == WQ_MEM_RECLAIM);
+	__unsafe {
+		mem_reclaim = worker && worker->current_pwq &&
+			((worker->current_pwq->wq->flags &
+			  (WQ_MEM_RECLAIM | __WQ_LEGACY)) == WQ_MEM_RECLAIM);
+	}
+	return mem_reclaim;
 }
 EXPORT_SYMBOL_GPL(current_is_workqueue_mem_reclaim);
 
@@ -7139,18 +8940,18 @@ EXPORT_SYMBOL_GPL(current_is_workqueue_mem_reclaim);
  */
 bool workqueue_congested(int cpu, struct workqueue_struct *wq)
 {
-	struct pool_workqueue *pwq;
+	struct pool_workqueue *__safec_nullable pwq;
 	bool ret;
 
-	preempt_disable();
+	wq_preempt_disable();
 
 	if (cpu == WORK_CPU_UNBOUND)
 		cpu = smp_processor_id();
 
-	pwq = rcu_dereference_sched(*per_cpu_ptr(wq->cpu_pwq, cpu));
-	ret = !list_empty(&pwq->inactive_works);
+	pwq = wq_rcu_deref_sched_cpu_pwq(wq, cpu);
+	ret = pwq && !list_empty(&pwq->inactive_works);
 
-	preempt_enable();
+	wq_preempt_enable();
 
 	return ret;
 }
@@ -7169,7 +8970,8 @@ EXPORT_SYMBOL_GPL(workqueue_congested);
  */
 unsigned int work_busy(struct work_struct *work)
 {
-	struct worker_pool *pool;
+	int pool_tok = 0;
+	struct worker_pool *__safec_nullable pool;
 	unsigned long irq_flags;
 	unsigned int ret = 0;
 
@@ -7177,7 +8979,7 @@ unsigned int work_busy(struct work_struct *work)
 		ret |= WORK_BUSY_PENDING;
 
 	rcu_read_lock();
-	pool = get_work_pool(work);
+	pool = wq_get_work_pool_tok(&pool_tok, work);
 	if (pool) {
 		raw_spin_lock_irqsave(&pool->lock, irq_flags);
 		if (find_worker_executing_work(pool, work))
@@ -7200,9 +9002,10 @@ EXPORT_SYMBOL_GPL(work_busy);
  * information will be printed out together to help debugging.  The
  * description can be at most WORKER_DESC_LEN including the trailing '\0'.
  */
-void set_worker_desc(const char *fmt, ...)
+__unsafe void set_worker_desc(const char *fmt, ...)
 {
-	struct worker *worker = current_wq_worker();
+	int w_tok = 0;
+	struct worker *__safec_nullable worker = wq_current_worker(&w_tok);
 	va_list args;
 
 	if (worker) {
@@ -7228,7 +9031,7 @@ EXPORT_SYMBOL_GPL(set_worker_desc);
  */
 void print_worker_info(const char *log_lvl, struct task_struct *task)
 {
-	work_func_t __safec_nullable fn = NULL;
+	struct wq_probe_fn probe = { 0 };
 	char name[WQ_NAME_LEN] = { };
 	char desc[WORKER_DESC_LEN] = { };
 
@@ -7239,43 +9042,46 @@ void print_worker_info(const char *log_lvl, struct task_struct *task)
 	 * This function is called without any synchronization and @task
 	 * could be in any state.  Be careful with dereferences.
 	 */
-	wq_probe_worker_info(task, &fn, name, sizeof(name) - 1,
+	wq_probe_worker_info(task, &probe, name, sizeof(name) - 1,
 			     desc, sizeof(desc) - 1);
 
-	if (fn || name[0] || desc[0]) {
-		printk("%sWorkqueue: %s %ps", log_lvl, name, fn);
-		if (strcmp(name, desc))
-			pr_cont(" (%s)", desc);
-		pr_cont("\n");
-	}
+	if (probe.fn || name[0] || desc[0])
+		wq_print_worker_info_line(log_lvl, name, desc, probe.fn);
 }
 
 static void pr_cont_pool_info(struct worker_pool *pool)
 {
-	pr_cont(" cpus=%*pbl", nr_cpumask_bits, pool->attrs->cpumask);
+	struct workqueue_attrs *attrs = wq_pool_attrs(pool);
+
+	pr_cont(" cpus=%*pbl", nr_cpumask_bits, attrs->cpumask);
 	if (pool->node != NUMA_NO_NODE)
 		pr_cont(" node=%d", pool->node);
 	pr_cont(" flags=0x%x", pool->flags);
 	if (pool->flags & POOL_BH)
 		pr_cont(" bh%s",
-			wq_nt_str(pool->attrs->nice == HIGHPRI_NICE_LEVEL, "-hi", ""));
+			wq_nt_str(attrs->nice == HIGHPRI_NICE_LEVEL, "-hi", ""));
 	else
-		pr_cont(" nice=%d", pool->attrs->nice);
+		pr_cont(" nice=%d", attrs->nice);
 }
 
-static void pr_cont_worker_id(struct worker *worker)
+#ifdef __SAFE_C__
+__unsafe static inline void wq_pr_cont_func(work_func_t __safec_nullable fn)
+{
+	pr_cont(":%ps", fn);
+}
+#else
+#define wq_pr_cont_func(fn) pr_cont(":%ps", (fn))
+#endif
+
+static void pr_cont_worker_id(const struct worker *worker)
 {
 	struct worker_pool *pool = wq_worker_pool(worker);
 
 	if (pool->flags & POOL_BH)
 		pr_cont("bh%s",
-			wq_nt_str(pool->attrs->nice == HIGHPRI_NICE_LEVEL, "-hi", ""));
-	else {
-		struct task_struct *__safec_nullable task = worker->task;
-
-		pr_cont("%d%s", task ? task_pid_nr(task) : -1,
-			wq_nt_str(!!worker->rescue_wq, "(RESCUER)", ""));
-	}
+			wq_nt_str(wq_pool_attrs(pool)->nice == HIGHPRI_NICE_LEVEL, "-hi", ""));
+	else
+		wq_pr_cont_worker_id_nonbh(worker);
 }
 
 struct pr_cont_work_struct {
@@ -7293,10 +9099,7 @@ static void pr_cont_work_flush(bool comma, work_func_t __safec_nullable func,
 		pcwsp->ctr++;
 		return;
 	}
-	if (pcwsp->ctr == 1)
-		pr_cont("%s %ps", wq_nt_str(pcwsp->comma, ",", ""), pcwsp->func);
-	else
-		pr_cont("%s %ld*%ps", wq_nt_str(pcwsp->comma, ",", ""), pcwsp->ctr, pcwsp->func);
+	wq_pr_cont_work_item(pcwsp->comma, pcwsp->ctr, pcwsp->func);
 	pcwsp->ctr = 0;
 out_record:
 	if (wq_is_flush_sentinel(func))
@@ -7306,27 +9109,46 @@ out_record:
 	pcwsp->ctr = 1;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void
+wq_pr_cont_work_flush_end(bool comma, struct pr_cont_work_struct *pcwsp)
+{
+	pr_cont_work_flush(comma, wq_work_flush_sentinel(), pcwsp);
+}
+
+static inline void
+wq_pr_cont_work_fn(bool comma, const struct work_struct *w,
+		   struct pr_cont_work_struct *pcwsp)
+{
+	pr_cont_work_flush(comma, w->func, pcwsp);
+}
+#else
+#define wq_pr_cont_work_flush_end(comma, pcwsp) \
+	pr_cont_work_flush((comma), wq_work_flush_sentinel(), (pcwsp))
+#define wq_pr_cont_work_fn(comma, w, pcwsp) \
+	pr_cont_work_flush((comma), (w)->func, (pcwsp))
+#endif
+
 static void pr_cont_work(bool comma, struct work_struct *work, struct pr_cont_work_struct *pcwsp)
 {
 	if (work->func == wq_barrier_func) {
-		struct wq_barrier *barr;
+		struct wq_barrier *barr = wq_work_to_barr(work);
 
-		barr = container_of(work, struct wq_barrier, work);
-
-		pr_cont_work_flush(comma, wq_work_flush_sentinel(), pcwsp);
+		wq_pr_cont_work_flush_end(comma, pcwsp);
 		pr_cont("%s BAR(%d)", wq_nt_str(comma, ",", ""),
-			task_pid_nr(barr->task));
+			wq_barr_task_pid(barr));
 	} else {
 		if (!comma)
-			pr_cont_work_flush(comma, wq_work_flush_sentinel(), pcwsp);
-		pr_cont_work_flush(comma, work->func, pcwsp);
+			wq_pr_cont_work_flush_end(comma, pcwsp);
+		wq_pr_cont_work_fn(comma, work, pcwsp);
 	}
 }
 
 static void show_pwq(struct pool_workqueue *pwq)
 {
+	int pool_tok = 0;
 	struct pr_cont_work_struct pcws = { .ctr = 0, };
-	struct worker_pool *pool = pwq->pool;
+	struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
 	struct work_struct *work;
 	struct worker *worker;
 	bool has_in_flight = false, has_pending = false;
@@ -7339,8 +9161,11 @@ static void show_pwq(struct pool_workqueue *pwq)
 		pwq->nr_active, pwq->refcnt,
 		wq_nt_str(!list_empty(&pwq->mayday_node), " MAYDAY", ""));
 
-	hash_for_each(pool->busy_hash, bkt, worker, hentry) {
-		if (worker->current_pwq == pwq) {
+	wq_hash_for_each_busy(pool, bkt, worker) {
+		struct pool_workqueue *__safec_nullable cur_pwq;
+
+		__unsafe { cur_pwq = worker->current_pwq; }
+		if (cur_pwq == pwq) {
 			has_in_flight = true;
 			break;
 		}
@@ -7349,24 +9174,27 @@ static void show_pwq(struct pool_workqueue *pwq)
 		bool comma = false;
 
 		pr_info("    in-flight:");
-		hash_for_each(pool->busy_hash, bkt, worker, hentry) {
-			if (worker->current_pwq != pwq)
+		wq_hash_for_each_busy(pool, bkt, worker) {
+			struct pool_workqueue *__safec_nullable cur_pwq;
+
+			__unsafe { cur_pwq = worker->current_pwq; }
+			if (cur_pwq != pwq)
 				continue;
 
 			pr_cont(" %s", wq_nt_str(comma, ",", ""));
 			pr_cont_worker_id(worker);
-			pr_cont(":%ps", worker->current_func);
+			wq_pr_cont_func(worker->current_func);
 			pr_cont(" for %us",
 				jiffies_to_msecs(jiffies - worker->current_start) / 1000);
-			list_for_each_entry(work, &worker->scheduled, entry)
+			wq_list_for_each_entry(work, &worker->scheduled, work)
 				pr_cont_work(false, work, &pcws);
-			pr_cont_work_flush(comma, wq_work_flush_sentinel(), &pcws);
+			wq_pr_cont_work_flush_end(comma, &pcws);
 			comma = true;
 		}
 		pr_cont("\n");
 	}
 
-	list_for_each_entry(work, &pool->worklist, entry) {
+	wq_list_for_each_entry(work, &pool->worklist, work) {
 		if (get_work_pwq(work) == pwq) {
 			has_pending = true;
 			break;
@@ -7376,14 +9204,14 @@ static void show_pwq(struct pool_workqueue *pwq)
 		bool comma = false;
 
 		pr_info("    pending:");
-		list_for_each_entry(work, &pool->worklist, entry) {
+		wq_list_for_each_entry(work, &pool->worklist, work) {
 			if (get_work_pwq(work) != pwq)
 				continue;
 
 			pr_cont_work(comma, work, &pcws);
 			comma = !(*work_data_bits(work) & WORK_STRUCT_LINKED);
 		}
-		pr_cont_work_flush(comma, wq_work_flush_sentinel(), &pcws);
+		wq_pr_cont_work_flush_end(comma, &pcws);
 		pr_cont("\n");
 	}
 
@@ -7391,11 +9219,11 @@ static void show_pwq(struct pool_workqueue *pwq)
 		bool comma = false;
 
 		pr_info("    inactive:");
-		list_for_each_entry(work, &pwq->inactive_works, entry) {
+		wq_list_for_each_entry(work, &pwq->inactive_works, work) {
 			pr_cont_work(comma, work, &pcws);
 			comma = !(*work_data_bits(work) & WORK_STRUCT_LINKED);
 		}
-		pr_cont_work_flush(comma, wq_work_flush_sentinel(), &pcws);
+		wq_pr_cont_work_flush_end(comma, &pcws);
 		pr_cont("\n");
 	}
 }
@@ -7422,7 +9250,10 @@ void show_one_workqueue(struct workqueue_struct *wq)
 	pr_info("workqueue %s: flags=0x%x\n", wq_name_str(wq), wq->flags);
 
 	for_each_pwq(pwq, wq) {
-		raw_spin_lock_irqsave(&pwq->pool->lock, irq_flags);
+		int pool_tok = 0;
+		struct worker_pool *pool = wq_pwq_pool_tok(&pool_tok, pwq);
+
+		raw_spin_lock_irqsave(&pool->lock, irq_flags);
 		if (!pwq_is_empty(pwq)) {
 			/*
 			 * Defer printing to avoid deadlocks in console
@@ -7433,7 +9264,7 @@ void show_one_workqueue(struct workqueue_struct *wq)
 			show_pwq(pwq);
 			printk_deferred_exit();
 		}
-		raw_spin_unlock_irqrestore(&pwq->pool->lock, irq_flags);
+		raw_spin_unlock_irqrestore(&pool->lock, irq_flags);
 		/*
 		 * We could be printing a lot from atomic context, e.g.
 		 * sysrq-t -> show_all_workqueues(). Avoid triggering
@@ -7473,11 +9304,12 @@ static void show_one_worker_pool(struct worker_pool *pool)
 	pr_cont_pool_info(pool);
 	pr_cont(" hung=%lus workers=%d", hung, pool->nr_workers);
 	if (pool->manager) {
-		struct task_struct *__safec_nullable task = pool->manager->task;
+		struct task_struct *__safec_nullable task;
 
+		__unsafe { task = pool->manager->task; }
 		pr_cont(" manager: %d", task ? task_pid_nr(task) : -1);
 	}
-	list_for_each_entry(worker, &pool->idle_list, entry) {
+	wq_list_for_each_entry(worker, &pool->idle_list, worker_idle) {
 		pr_cont(" %s", wq_nt_str(first, "idle: ", ""));
 		pr_cont_worker_id(worker);
 		first = false;
@@ -7504,13 +9336,13 @@ void show_all_workqueues(void)
 {
 	struct workqueue_struct *wq;
 	struct worker_pool *__single __safec_nullable pool;
-	int pi;
+	int pi, wq_tok = 0;
 
 	rcu_read_lock();
 
 	pr_info("Showing busy workqueues and worker pools:\n");
 
-	list_for_each_entry_rcu(wq, &workqueues, list)
+	wq_list_for_each_entry_rcu_wq(wq, wq_tok)
 		show_one_workqueue(wq);
 
 	for_each_pool(pool, pi)
@@ -7528,12 +9360,13 @@ void show_all_workqueues(void)
 void show_freezable_workqueues(void)
 {
 	struct workqueue_struct *wq;
+	int wq_tok = 0;
 
 	rcu_read_lock();
 
 	pr_info("Showing freezable workqueues that are still busy:\n");
 
-	list_for_each_entry_rcu(wq, &workqueues, list) {
+	wq_list_for_each_entry_rcu_wq(wq, wq_tok) {
 		if (!(wq->flags & WQ_FREEZABLE))
 			continue;
 		show_one_workqueue(wq);
@@ -7604,10 +9437,11 @@ void wq_worker_comm(char *buf, size_t size, struct task_struct *task)
 
 static void unbind_workers(int cpu)
 {
+	int pool_tok = 0;
 	struct worker_pool *pool;
 	struct worker *worker;
 
-	for_each_cpu_worker_pool(pool, cpu) {
+	for_each_cpu_worker_pool(pool, cpu, pool_tok) {
 		mutex_lock(&wq_pool_attach_mutex);
 		raw_spin_lock_irq(&pool->lock);
 
@@ -7724,18 +9558,19 @@ static void restore_unbound_workers_cpumask(struct worker_pool *pool, int cpu)
 {
 	static cpumask_t cpumask;
 	struct worker *worker;
+	struct workqueue_attrs *attrs = wq_pool_attrs(pool);
 
 	lockdep_assert_held(&wq_pool_attach_mutex);
 
 	/* is @cpu allowed for @pool? */
-	if (!cpumask_test_cpu(cpu, pool->attrs->cpumask))
+	if (!cpumask_test_cpu(cpu, attrs->cpumask))
 		return;
 
-	cpumask_and(&cpumask, pool->attrs->cpumask, cpu_online_mask);
+	cpumask_and(&cpumask, attrs->cpumask, cpu_online_mask);
 
 	/* as we're called from CPU_ONLINE, the following shouldn't fail */
 	for_each_pool_worker(worker, pool) {
-		struct task_struct *__safec_nullable task = worker->task;
+		struct task_struct *__safec_nullable task = wq_worker_task(worker);
 
 		if (task)
 			WARN_ON_ONCE(set_cpus_allowed_ptr(task, &cpumask) < 0);
@@ -7744,9 +9579,10 @@ static void restore_unbound_workers_cpumask(struct worker_pool *pool, int cpu)
 
 int workqueue_prepare_cpu(unsigned int cpu)
 {
+	int pool_tok = 0;
 	struct worker_pool *pool;
 
-	for_each_cpu_worker_pool(pool, cpu) {
+	for_each_cpu_worker_pool(pool, cpu, pool_tok) {
 		if (pool->nr_workers)
 			continue;
 		if (!create_worker(pool))
@@ -7787,11 +9623,12 @@ int workqueue_online_cpu(unsigned int cpu)
 		goto out_unlock;
 
 	/* update pod affinity of unbound workqueues */
-	list_for_each_entry(wq, &workqueues, list) {
-		struct workqueue_attrs *attrs = wq->attrs;
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
+		int attrs_tok = 0, pt_tok = 0;
+		struct workqueue_attrs *__safec_nullable attrs = wq_wq_attrs_tok(&attrs_tok, wq);
 
-		if (wq->flags & WQ_UNBOUND) {
-			const struct wq_pod_type *pt = wqattrs_pod_type(attrs);
+		if ((wq->flags & WQ_UNBOUND) && attrs) {
+			const struct wq_pod_type *pt = wqattrs_pod_type(&pt_tok, attrs);
 			int tcpu;
 
 			for_each_cpu(tcpu, wq_pod_cpus(pt)[wq_cpu_pod(pt)[cpu]])
@@ -7823,11 +9660,12 @@ int workqueue_offline_cpu(unsigned int cpu)
 
 	cpumask_clear_cpu(cpu, wq_online_cpumask);
 
-	list_for_each_entry(wq, &workqueues, list) {
-		struct workqueue_attrs *attrs = wq->attrs;
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
+		int attrs_tok = 0, pt_tok = 0;
+		struct workqueue_attrs *__safec_nullable attrs = wq_wq_attrs_tok(&attrs_tok, wq);
 
-		if (wq->flags & WQ_UNBOUND) {
-			const struct wq_pod_type *pt = wqattrs_pod_type(attrs);
+		if ((wq->flags & WQ_UNBOUND) && attrs) {
+			const struct wq_pod_type *pt = wqattrs_pod_type(&pt_tok, attrs);
 			int tcpu;
 
 			for_each_cpu(tcpu, wq_pod_cpus(pt)[wq_cpu_pod(pt)[cpu]])
@@ -7850,9 +9688,18 @@ struct work_for_cpu {
 	long ret;
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline struct work_for_cpu *wq_work_to_wfc(struct work_struct *work)
+{
+	return container_of(work, struct work_for_cpu, work);
+}
+#else
+#define wq_work_to_wfc(work) container_of((work), struct work_for_cpu, work)
+#endif
+
 static void work_for_cpu_fn(struct work_struct *work)
 {
-	struct work_for_cpu *wfc = container_of(work, struct work_for_cpu, work);
+	struct work_for_cpu *wfc = wq_work_to_wfc(work);
 
 	wfc->ret = wfc->fn(wfc->arg);
 }
@@ -7904,7 +9751,7 @@ void freeze_workqueues_begin(void)
 	WARN_ON_ONCE(workqueue_freezing);
 	workqueue_freezing = true;
 
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		mutex_lock(&wq->mutex);
 		wq_adjust_max_active(wq);
 		mutex_unlock(&wq->mutex);
@@ -7936,7 +9783,7 @@ bool freeze_workqueues_busy(void)
 
 	WARN_ON_ONCE(!workqueue_freezing);
 
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		if (!(wq->flags & WQ_FREEZABLE))
 			continue;
 		/*
@@ -7980,7 +9827,7 @@ void thaw_workqueues(void)
 	workqueue_freezing = false;
 
 	/* restore max_active and repopulate worklist */
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		mutex_lock(&wq->mutex);
 		wq_adjust_max_active(wq);
 		mutex_unlock(&wq->mutex);
@@ -7991,53 +9838,66 @@ out_unlock:
 }
 #endif /* CONFIG_FREEZER */
 
+#ifdef __SAFE_C__
+static inline void wq_unbind_wq_rescuer(struct workqueue_struct *wq)
+{
+	struct worker *__safec_nullable rescuer;
+
+	__unsafe { rescuer = wq->rescuer; }
+	if (rescuer && !wq_worker_pool_nullable(rescuer))
+		unbind_worker(rescuer);
+}
+#endif
+
 static int workqueue_apply_unbound_cpumask(const cpumask_var_t unbound_cpumask)
 {
 	LIST_HEAD(ctxs);
-	int ret = 0;
+	int ret = 0, ctx_tok = 0;
 	struct workqueue_struct *wq;
 	struct apply_wqattrs_ctx *ctx, *n;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
+		int attrs_tok = 0;
+		struct workqueue_attrs *__safec_nullable wq_attrs;
+		struct apply_wqattrs_ctx *prep_ctx;
+
 		if (!(wq->flags & WQ_UNBOUND) || (wq->flags & __WQ_DESTROYING))
 			continue;
-		if (!wq->attrs)
+		wq_attrs = wq_wq_attrs_tok(&attrs_tok, wq);
+		if (!wq_attrs)
 			continue;
 
-		ctx = apply_wqattrs_prepare(wq, wq->attrs, unbound_cpumask);
-		if (IS_ERR(ctx)) {
-			ret = PTR_ERR(ctx);
+		prep_ctx = apply_wqattrs_prepare(&ctx_tok, wq, wq_attrs,
+						 unbound_cpumask);
+		if (IS_ERR(prep_ctx)) {
+			ret = PTR_ERR(prep_ctx);
 			break;
 		}
 
-		list_add_tail(&ctx->list, &ctxs);
+		list_add_tail(&prep_ctx->list, &ctxs);
 	}
 
-	list_for_each_entry_safe(ctx, n, &ctxs, list) {
+	wq_list_for_each_entry_safe(ctx, n, &ctxs, ctx) {
 		if (!ret)
 			apply_wqattrs_commit(ctx);
 		apply_wqattrs_cleanup(ctx);
 	}
 
 	if (!ret) {
-		int cpu;
+		int cpu, pool_tok = 0;
 		struct worker_pool *pool;
 		struct worker *worker;
 
 		mutex_lock(&wq_pool_attach_mutex);
 		cpumask_copy(wq_unbound_cpumask, unbound_cpumask);
 		/* rescuer needs to respect cpumask changes when it is not attached */
-		list_for_each_entry(wq, &workqueues, list) {
-			struct worker *__safec_nullable rescuer = wq->rescuer;
-
-			if (rescuer && !wq_worker_pool_nullable(rescuer))
-				unbind_worker(rescuer);
-		}
+		wq_list_for_each_entry(wq, &workqueues, wq_list)
+			wq_unbind_wq_rescuer(wq);
 		/* DISASSOCIATED worker needs to respect wq_unbound_cpumask */
 		for_each_possible_cpu(cpu) {
-			for_each_cpu_worker_pool(pool, cpu) {
+			for_each_cpu_worker_pool(pool, cpu, pool_tok) {
 				if (!(pool->flags & POOL_DISASSOCIATED))
 					continue;
 				for_each_pool_worker(worker, pool)
@@ -8091,7 +9951,7 @@ int workqueue_unbound_housekeeping_update(const struct cpumask *hk)
 
 static int parse_affn_scope(const char *val)
 {
-	return sysfs_match_string(wq_affn_names, val);
+	return wq_match_affn_scope(val);
 }
 
 static int wq_affn_dfl_set(const char *val, const struct kernel_param *kp)
@@ -8110,7 +9970,7 @@ static int wq_affn_dfl_set(const char *val, const struct kernel_param *kp)
 
 	wq_affn_dfl = affn;
 
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		for_each_online_cpu(cpu)
 			unbound_wq_update_pwq(wq, cpu);
 	}
@@ -8123,7 +9983,7 @@ static int wq_affn_dfl_set(const char *val, const struct kernel_param *kp)
 
 static int wq_affn_dfl_get(char *buffer, const struct kernel_param *kp)
 {
-	return scnprintf(buffer, PAGE_SIZE, "%s\n", wq_affn_names[wq_affn_dfl]);
+	return wq_scnprintf_affn_dfl(buffer, PAGE_SIZE);
 }
 
 static const struct kernel_param_ops wq_affn_dfl_ops = {
@@ -8150,15 +10010,39 @@ module_param_cb(default_affinity_scope, &wq_affn_dfl_ops, NULL, 0644);
  *  affinity_strict	RW bool : worker CPU affinity is strict
  */
 struct wq_device {
-	struct workqueue_struct		*wq;
+	struct workqueue_struct		*_Unchecked wq;
 	struct device			dev;
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline struct wq_device *wq_dev_to_wq_device(struct device *dev)
+{
+	return container_of(dev, struct wq_device, dev);
+}
+
+__unsafe static inline struct wq_device *__safec_nullable wq_kzalloc_wq_device(int *tok)
+{
+	(void)*tok;
+	return kzalloc_obj(struct wq_device);
+}
+
+__unsafe static inline void wq_free_wq_device(struct wq_device *wq_dev)
+{
+	kfree(wq_dev);
+}
+#else
+#define wq_dev_to_wq_device(dev) container_of((dev), struct wq_device, dev)
+#define wq_kzalloc_wq_device(tok) ((void)(tok), kzalloc_obj(struct wq_device))
+#define wq_free_wq_device(wq_dev) kfree(wq_dev)
+#endif
+
 static struct workqueue_struct *dev_to_wq(struct device *dev)
 {
-	struct wq_device *wq_dev = container_of(dev, struct wq_device, dev);
+	struct wq_device *wq_dev = wq_dev_to_wq_device(dev);
+	struct workqueue_struct *wq;
 
-	return wq_dev->wq;
+	__unsafe { wq = wq_dev->wq; }
+	return wq;
 }
 
 static ssize_t per_cpu_show(struct device *dev, struct device_attribute *attr,
@@ -8166,16 +10050,16 @@ static ssize_t per_cpu_show(struct device *dev, struct device_attribute *attr,
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
 
-	return scnprintf(buf, PAGE_SIZE, "%d\n", (bool)!(wq->flags & WQ_UNBOUND));
+	return wq_scnprintf_int(buf, PAGE_SIZE, "%d\n", (bool)!(wq->flags & WQ_UNBOUND));
 }
-static DEVICE_ATTR_RO(per_cpu);
+__unsafe static DEVICE_ATTR_RO(per_cpu);
 
 static ssize_t max_active_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
 
-	return scnprintf(buf, PAGE_SIZE, "%d\n", wq->saved_max_active);
+	return wq_scnprintf_int(buf, PAGE_SIZE, "%d\n", wq->saved_max_active);
 }
 
 static ssize_t max_active_store(struct device *dev,
@@ -8183,25 +10067,29 @@ static ssize_t max_active_store(struct device *dev,
 				size_t count)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
-	int val;
+	int val = 0;
 
-	if (sscanf(buf, "%d", &val) != 1 || val <= 0)
+	if (wq_parse_nice(buf, &val) != 1 || val <= 0)
 		return -EINVAL;
 
 	workqueue_set_max_active(wq, val);
 	return count;
 }
-static DEVICE_ATTR_RW(max_active);
+__unsafe static DEVICE_ATTR_RW(max_active);
 
-static struct attribute *wq_sysfs_attrs[] = {
-	&dev_attr_per_cpu.attr,
-	&dev_attr_max_active.attr,
-	NULL,
+static const struct {
+	struct attribute *_Unchecked attrs[3];
+} wq_sysfs_attrs_box = {
+	{
+		&dev_attr_per_cpu.attr,
+		&dev_attr_max_active.attr,
+		NULL,
+	}
 };
 
 static umode_t wq_sysfs_is_visible(struct kobject *kobj, struct attribute *a, int n)
 {
-	struct device *dev = kobj_to_dev(kobj);
+	struct device *dev = wq_kobj_to_dev(kobj);
 	struct workqueue_struct *wq = dev_to_wq(dev);
 
 	/*
@@ -8213,40 +10101,51 @@ static umode_t wq_sysfs_is_visible(struct kobject *kobj, struct attribute *a, in
 	return a->mode;
 }
 
-static const struct attribute_group wq_sysfs_group = {
+__unsafe static struct attribute_group wq_sysfs_group = {
 	.is_visible = wq_sysfs_is_visible,
-	.attrs = wq_sysfs_attrs,
 };
-__ATTRIBUTE_GROUPS(wq_sysfs);
+
+static const struct {
+	const struct attribute_group *_Unchecked groups[2];
+} wq_sysfs_groups_box = {
+	{
+		&wq_sysfs_group,
+		NULL,
+	}
+};
 
 static ssize_t wq_nice_show(struct device *dev, struct device_attribute *attr,
 			    char *buf)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
+	struct workqueue_attrs *__safec_nullable attrs;
 	int written;
 
 	mutex_lock(&wq->mutex);
-	written = scnprintf(buf, PAGE_SIZE, "%d\n", wq->attrs ? wq->attrs->nice : 0);
+	attrs = wq_wq_attrs(wq);
+	written = wq_scnprintf_int(buf, PAGE_SIZE, "%d\n", attrs ? attrs->nice : 0);
 	mutex_unlock(&wq->mutex);
 
 	return written;
 }
 
 /* prepare workqueue_attrs for sysfs store operations */
-static struct workqueue_attrs *__safec_nullable wq_sysfs_prep_attrs(struct workqueue_struct *wq)
+static struct workqueue_attrs *__safec_nullable
+wq_sysfs_prep_attrs(int *tok, struct workqueue_struct *wq)
 {
-	struct workqueue_attrs *attrs;
+	struct workqueue_attrs *__safec_nullable wq_attrs = wq_wq_attrs(wq);
+	struct workqueue_attrs *__safec_nullable attrs;
 
 	lockdep_assert_held(&wq_pool_mutex);
 
-	if (!wq->attrs)
+	if (!wq_attrs)
 		return 0;
 
-	attrs = alloc_workqueue_attrs();
+	attrs = wq_alloc_attrs_tok(tok);
 	if (!attrs)
 		return 0;
 
-	copy_workqueue_attrs(attrs, wq->attrs);
+	copy_workqueue_attrs(attrs, wq_attrs);
 	return attrs;
 }
 
@@ -8254,13 +10153,12 @@ static ssize_t wq_nice_store(struct device *dev, struct device_attribute *attr,
 			     const char *buf, size_t count)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
-	struct workqueue_attrs *attrs;
-	int nice = 0;
-	int ret = -ENOMEM;
+	struct workqueue_attrs *__safec_nullable attrs;
+	int attrs_tok = 0, nice = 0, ret = -ENOMEM;
 
 	mutex_lock(&wq_pool_mutex);
 
-	attrs = wq_sysfs_prep_attrs(wq);
+	attrs = wq_sysfs_prep_attrs(&attrs_tok, wq);
 	if (!attrs)
 		goto out_unlock;
 
@@ -8282,12 +10180,13 @@ static ssize_t wq_cpumask_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
+	struct workqueue_attrs *__safec_nullable attrs;
 	int written;
 
 	mutex_lock(&wq->mutex);
-	if (wq->attrs)
-		written = scnprintf(buf, PAGE_SIZE, "%*pb\n",
-				    cpumask_pr_args(wq->attrs->cpumask));
+	attrs = wq_wq_attrs(wq);
+	if (attrs)
+		written = wq_scnprintf_cpumask(buf, PAGE_SIZE, attrs->cpumask);
 	else
 		written = 0;
 	mutex_unlock(&wq->mutex);
@@ -8299,12 +10198,12 @@ static ssize_t wq_cpumask_store(struct device *dev,
 				const char *buf, size_t count)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
-	struct workqueue_attrs *attrs;
-	int ret = -ENOMEM;
+	struct workqueue_attrs *__safec_nullable attrs;
+	int attrs_tok = 0, ret = -ENOMEM;
 
 	mutex_lock(&wq_pool_mutex);
 
-	attrs = wq_sysfs_prep_attrs(wq);
+	attrs = wq_sysfs_prep_attrs(&attrs_tok, wq);
 	if (!attrs)
 		goto out_unlock;
 
@@ -8322,18 +10221,15 @@ static ssize_t wq_affn_scope_show(struct device *dev,
 				  struct device_attribute *attr, char *buf)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
+	struct workqueue_attrs *__safec_nullable attrs;
 	int written;
 
 	mutex_lock(&wq->mutex);
-	if (!wq->attrs)
+	attrs = wq_wq_attrs(wq);
+	if (!attrs)
 		written = 0;
-	else if (wq->attrs->affn_scope == WQ_AFFN_DFL)
-		written = scnprintf(buf, PAGE_SIZE, "%s (%s)\n",
-				    wq_affn_names[WQ_AFFN_DFL],
-				    wq_affn_names[wq_affn_dfl]);
 	else
-		written = scnprintf(buf, PAGE_SIZE, "%s\n",
-				    wq_affn_names[wq->attrs->affn_scope]);
+		written = wq_scnprintf_affn_scope(buf, PAGE_SIZE, attrs);
 	mutex_unlock(&wq->mutex);
 
 	return written;
@@ -8344,15 +10240,15 @@ static ssize_t wq_affn_scope_store(struct device *dev,
 				   const char *buf, size_t count)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
-	struct workqueue_attrs *attrs;
-	int affn, ret = -ENOMEM;
+	struct workqueue_attrs *__safec_nullable attrs;
+	int attrs_tok = 0, affn, ret = -ENOMEM;
 
 	affn = parse_affn_scope(buf);
 	if (affn < 0)
 		return affn;
 
 	mutex_lock(&wq_pool_mutex);
-	attrs = wq_sysfs_prep_attrs(wq);
+	attrs = wq_sysfs_prep_attrs(&attrs_tok, wq);
 	if (attrs) {
 		attrs->affn_scope = affn;
 		ret = apply_workqueue_attrs_locked(wq, attrs);
@@ -8366,9 +10262,10 @@ static ssize_t wq_affinity_strict_show(struct device *dev,
 				       struct device_attribute *attr, char *buf)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
+	struct workqueue_attrs *__safec_nullable attrs = wq_wq_attrs(wq);
 
-	return scnprintf(buf, PAGE_SIZE, "%d\n",
-			 wq->attrs ? wq->attrs->affn_strict : 0);
+	return wq_scnprintf_int(buf, PAGE_SIZE, "%d\n",
+				attrs ? attrs->affn_strict : 0);
 }
 
 static ssize_t wq_affinity_strict_store(struct device *dev,
@@ -8376,14 +10273,14 @@ static ssize_t wq_affinity_strict_store(struct device *dev,
 					const char *buf, size_t count)
 {
 	struct workqueue_struct *wq = dev_to_wq(dev);
-	struct workqueue_attrs *attrs;
-	int v, ret = -ENOMEM;
+	struct workqueue_attrs *__safec_nullable attrs;
+	int attrs_tok = 0, v = 0, ret = -ENOMEM;
 
-	if (sscanf(buf, "%d", &v) != 1)
+	if (wq_parse_nice(buf, &v) != 1)
 		return -EINVAL;
 
 	mutex_lock(&wq_pool_mutex);
-	attrs = wq_sysfs_prep_attrs(wq);
+	attrs = wq_sysfs_prep_attrs(&attrs_tok, wq);
 	if (attrs) {
 		attrs->affn_strict = (bool)v;
 		ret = apply_workqueue_attrs_locked(wq, attrs);
@@ -8393,16 +10290,15 @@ static ssize_t wq_affinity_strict_store(struct device *dev,
 	return ret ?: count;
 }
 
-static struct device_attribute wq_sysfs_unbound_attrs[] = {
+__unsafe static struct device_attribute wq_sysfs_unbound_attrs[] = {
 	__ATTR(nice, 0644, wq_nice_show, wq_nice_store),
 	__ATTR(cpumask, 0644, wq_cpumask_show, wq_cpumask_store),
 	__ATTR(affinity_scope, 0644, wq_affn_scope_show, wq_affn_scope_store),
 	__ATTR(affinity_strict, 0644, wq_affinity_strict_show, wq_affinity_strict_store),
 };
 
-static const struct bus_type wq_subsys = {
+__unsafe static struct bus_type wq_subsys = {
 	.name				= "workqueue",
-	.dev_groups			= wq_sysfs_groups,
 };
 
 /**
@@ -8445,7 +10341,7 @@ static ssize_t __wq_cpumask_show(struct device *dev,
 	int written;
 
 	mutex_lock(&wq_pool_mutex);
-	written = scnprintf(buf, PAGE_SIZE, "%*pb\n", cpumask_pr_args(mask));
+	written = wq_scnprintf_cpumask(buf, PAGE_SIZE, mask);
 	mutex_unlock(&wq_pool_mutex);
 
 	return written;
@@ -8456,14 +10352,14 @@ static ssize_t cpumask_requested_show(struct device *dev,
 {
 	return __wq_cpumask_show(dev, attr, buf, wq_requested_unbound_cpumask);
 }
-static DEVICE_ATTR_RO(cpumask_requested);
+__unsafe static DEVICE_ATTR_RO(cpumask_requested);
 
 static ssize_t cpumask_isolated_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	return __wq_cpumask_show(dev, attr, buf, wq_isolated_cpumask);
 }
-static DEVICE_ATTR_RO(cpumask_isolated);
+__unsafe static DEVICE_ATTR_RO(cpumask_isolated);
 
 static ssize_t cpumask_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -8487,35 +10383,72 @@ static ssize_t cpumask_store(struct device *dev,
 	free_cpumask_var(cpumask);
 	return ret ? ret : count;
 }
-static DEVICE_ATTR_RW(cpumask);
+__unsafe static DEVICE_ATTR_RW(cpumask);
 
-static struct attribute *wq_sysfs_cpumask_attrs[] = {
-	&dev_attr_cpumask.attr,
-	&dev_attr_cpumask_requested.attr,
-	&dev_attr_cpumask_isolated.attr,
-	NULL,
+static const struct {
+	struct attribute *_Unchecked attrs[4];
+} wq_sysfs_cpumask_attrs_box = {
+	{
+		&dev_attr_cpumask.attr,
+		&dev_attr_cpumask_requested.attr,
+		&dev_attr_cpumask_isolated.attr,
+		NULL,
+	}
 };
-#ifdef __SAFE_C__
-static const struct attribute_group wq_sysfs_cpumask_group = {
-	.attrs = wq_sysfs_cpumask_attrs,
-};
-__ATTRIBUTE_GROUPS(wq_sysfs_cpumask);
-#else
-ATTRIBUTE_GROUPS(wq_sysfs_cpumask);
-#endif
 
-static int __init wq_sysfs_init(void)
+__unsafe static struct attribute_group wq_sysfs_cpumask_group;
+
+static const struct {
+	const struct attribute_group *_Unchecked groups[2];
+} wq_sysfs_cpumask_groups_box = {
+	{
+		&wq_sysfs_cpumask_group,
+		NULL,
+	}
+};
+
+__unsafe static int __init wq_sysfs_init(void)
 {
-	return subsys_virtual_register(&wq_subsys, wq_sysfs_cpumask_groups);
+	wq_sysfs_group.attrs = (struct attribute **)wq_sysfs_attrs_box.attrs;
+	wq_subsys.dev_groups = (const struct attribute_group **)wq_sysfs_groups_box.groups;
+	wq_sysfs_cpumask_group.attrs = (struct attribute **)wq_sysfs_cpumask_attrs_box.attrs;
+	return subsys_virtual_register(&wq_subsys,
+				       (const struct attribute_group **)wq_sysfs_cpumask_groups_box.groups);
 }
 core_initcall(wq_sysfs_init);
 
 static void wq_device_release(struct device *dev)
 {
-	struct wq_device *wq_dev = container_of(dev, struct wq_device, dev);
+	struct wq_device *wq_dev = wq_dev_to_wq_device(dev);
 
-	kfree(wq_dev);
+	wq_free_wq_device(wq_dev);
 }
+
+#ifdef __SAFE_C__
+__unsafe static inline void wq_dev_setup(struct wq_device *wq_dev,
+					 struct workqueue_struct *wq)
+{
+	wq_dev->wq = wq;
+	wq_dev->dev.bus = &wq_subsys;
+	wq_dev->dev.release = wq_device_release;
+	dev_set_name(&wq_dev->dev, "%s", wq_name_str(wq));
+}
+
+__unsafe static inline void wq_dev_set_uevent_suppress(struct wq_device *wq_dev,
+						       bool suppress)
+{
+	dev_set_uevent_suppress(&wq_dev->dev, suppress);
+}
+#else
+#define wq_dev_setup(wq_dev, _wq) do { \
+	(wq_dev)->wq = (_wq); \
+	(wq_dev)->dev.bus = &wq_subsys; \
+	(wq_dev)->dev.release = wq_device_release; \
+	dev_set_name(&(wq_dev)->dev, "%s", wq_name_str(_wq)); \
+} while (0)
+#define wq_dev_set_uevent_suppress(wq_dev, sup) \
+	dev_set_uevent_suppress(&(wq_dev)->dev, (sup))
+#endif
 
 /**
  * workqueue_sysfs_register - make a workqueue visible in sysfs
@@ -8534,23 +10467,22 @@ static void wq_device_release(struct device *dev)
  */
 int workqueue_sysfs_register(struct workqueue_struct *wq)
 {
-	struct wq_device *wq_dev;
+	int dev_tok = 0;
+	struct wq_device *__safec_nullable wq_dev;
 	int ret;
 
-	wq->wq_dev = wq_dev = kzalloc_obj(*wq_dev);
+	wq_dev = wq_kzalloc_wq_device(&dev_tok);
+	wq->wq_dev = wq_dev;
 	if (!wq_dev)
 		return -ENOMEM;
 
-	wq_dev->wq = wq;
-	wq_dev->dev.bus = &wq_subsys;
-	wq_dev->dev.release = wq_device_release;
-	dev_set_name(&wq_dev->dev, "%s", wq_name_str(wq));
+	wq_dev_setup(wq_dev, wq);
 
 	/*
 	 * attrs are created separately.  Suppress uevent until
 	 * everything is ready.
 	 */
-	dev_set_uevent_suppress(&wq_dev->dev, true);
+	wq_dev_set_uevent_suppress(wq_dev, true);
 
 	ret = device_register(&wq_dev->dev);
 	if (ret) {
@@ -8573,7 +10505,7 @@ int workqueue_sysfs_register(struct workqueue_struct *wq)
 		}
 	}
 
-	dev_set_uevent_suppress(&wq_dev->dev, false);
+	wq_dev_set_uevent_suppress(wq_dev, false);
 	kobject_uevent(&wq_dev->dev.kobj, KOBJ_ADD);
 	return 0;
 }
@@ -8586,8 +10518,9 @@ int workqueue_sysfs_register(struct workqueue_struct *wq)
  */
 static void workqueue_sysfs_unregister(struct workqueue_struct *wq)
 {
-	struct wq_device *__safec_nullable wq_dev = wq->wq_dev;
+	struct wq_device *__safec_nullable wq_dev;
 
+	__unsafe { wq_dev = wq->wq_dev; }
 	if (!wq_dev)
 		return;
 
@@ -8950,19 +10883,54 @@ static void __init restrict_unbound_cpumask(const char *name, const struct cpuma
 	cpumask_and(wq_unbound_cpumask, wq_unbound_cpumask, mask);
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline void wq_restrict_unbound_hk(void)
+{
+	restrict_unbound_cpumask("HK_TYPE_DOMAIN", housekeeping_cpumask(HK_TYPE_DOMAIN));
+}
+
+__unsafe static inline void wq_init_isolated_cpumask(void)
+{
+	cpumask_andnot(wq_isolated_cpumask, cpu_possible_mask,
+		       housekeeping_cpumask(HK_TYPE_DOMAIN));
+}
+
+__unsafe static inline void wq_init_pwq_cache(void)
+{
+	pwq_cache = KMEM_CACHE(pool_workqueue, SLAB_PANIC);
+}
+
+__unsafe static inline void wq_init_unbound_update_attrs(void)
+{
+	unbound_wq_update_pwq_attrs_buf = alloc_workqueue_attrs();
+	wq_bug_on(!unbound_wq_update_pwq_attrs_buf);
+}
+
+__unsafe static inline void wq_init_sys_pod_defaults(void)
+{
+	struct wq_pod_type *pt = &wq_pod_types[WQ_AFFN_SYSTEM];
+
+	wq_pod_node(pt)[0] = NUMA_NO_NODE;
+	wq_cpu_pod(pt)[0] = 0;
+}
+#endif
+
 static void __init init_cpu_worker_pool(struct worker_pool *pool, int cpu, int nice)
 {
-	BUG_ON(init_worker_pool(pool));
+	struct workqueue_attrs *attrs;
+
+	wq_bug_on(init_worker_pool(pool));
 	pool->cpu = cpu;
-	cpumask_copy(pool->attrs->cpumask, cpumask_of(cpu));
-	cpumask_copy(pool->attrs->__pod_cpumask, cpumask_of(cpu));
-	pool->attrs->nice = nice;
-	pool->attrs->affn_strict = true;
+	attrs = wq_pool_attrs(pool);
+	wq_cpumask_copy_cpu(attrs->cpumask, cpu);
+	wq_cpumask_copy_cpu(attrs->__pod_cpumask, cpu);
+	attrs->nice = nice;
+	attrs->affn_strict = true;
 	pool->node = cpu_to_node(cpu);
 
 	/* alloc pool ID */
 	mutex_lock(&wq_pool_mutex);
-	BUG_ON(worker_pool_assign_id(pool));
+	wq_bug_on(worker_pool_assign_id(pool));
 	mutex_unlock(&wq_pool_mutex);
 }
 
@@ -8980,30 +10948,25 @@ void __init workqueue_init_early(void)
 {
 	struct wq_pod_type *pt = &wq_pod_types[WQ_AFFN_SYSTEM];
 	int std_nice[NR_STD_WORKER_POOLS] = { 0, HIGHPRI_NICE_LEVEL };
-	void (*irq_work_fns[NR_STD_WORKER_POOLS])(struct irq_work *) =
-		{ bh_pool_kick_normal, bh_pool_kick_highpri };
 	int i, cpu;
 
 	BUILD_BUG_ON(__alignof__(struct pool_workqueue) < __alignof__(long long));
 
-	BUG_ON(!alloc_cpumask_var(&wq_online_cpumask, GFP_KERNEL));
-	BUG_ON(!alloc_cpumask_var(&wq_unbound_cpumask, GFP_KERNEL));
-	BUG_ON(!alloc_cpumask_var(&wq_requested_unbound_cpumask, GFP_KERNEL));
-	BUG_ON(!zalloc_cpumask_var(&wq_isolated_cpumask, GFP_KERNEL));
+	wq_bug_on(!alloc_cpumask_var(&wq_online_cpumask, GFP_KERNEL));
+	wq_bug_on(!alloc_cpumask_var(&wq_unbound_cpumask, GFP_KERNEL));
+	wq_bug_on(!alloc_cpumask_var(&wq_requested_unbound_cpumask, GFP_KERNEL));
+	wq_bug_on(!zalloc_cpumask_var(&wq_isolated_cpumask, GFP_KERNEL));
 
 	cpumask_copy(wq_online_cpumask, cpu_online_mask);
 	cpumask_copy(wq_unbound_cpumask, cpu_possible_mask);
-	restrict_unbound_cpumask("HK_TYPE_DOMAIN", housekeeping_cpumask(HK_TYPE_DOMAIN));
+	wq_restrict_unbound_hk();
 	if (!cpumask_empty(&wq_cmdline_cpumask))
 		restrict_unbound_cpumask("workqueue.unbound_cpus", &wq_cmdline_cpumask);
 
 	cpumask_copy(wq_requested_unbound_cpumask, wq_unbound_cpumask);
-	cpumask_andnot(wq_isolated_cpumask, cpu_possible_mask,
-						housekeeping_cpumask(HK_TYPE_DOMAIN));
-	pwq_cache = KMEM_CACHE(pool_workqueue, SLAB_PANIC);
-
-	unbound_wq_update_pwq_attrs_buf = alloc_workqueue_attrs();
-	BUG_ON(!unbound_wq_update_pwq_attrs_buf);
+	wq_init_isolated_cpumask();
+	wq_init_pwq_cache();
+	wq_init_unbound_update_attrs();
 
 	/*
 	 * If nohz_full is enabled, set power efficient workqueue as unbound.
@@ -9012,33 +10975,33 @@ void __init workqueue_init_early(void)
 	if (housekeeping_enabled(HK_TYPE_TICK))
 		wq_power_efficient = true;
 
-	pt->nr_pods = 1;
+	wq_pod_types[WQ_AFFN_SYSTEM].nr_pods = 1;
 	/* initialize WQ_AFFN_SYSTEM pods */
-	pt->pod_cpus = kzalloc_objs(pt->pod_cpus[0], 1);
-	pt->pod_node = kzalloc_objs(pt->pod_node[0], 1);
-	pt->cpu_pod = kzalloc_objs(pt->cpu_pod[0], nr_cpu_ids);
-	BUG_ON(!pt->pod_cpus || !pt->pod_node || !pt->cpu_pod);
+	wq_pod_types[WQ_AFFN_SYSTEM].pod_cpus = wq_alloc_pod_cpus(1);
+	wq_pod_types[WQ_AFFN_SYSTEM].pod_node = wq_alloc_pod_node(1);
+	wq_pod_types[WQ_AFFN_SYSTEM].cpu_pod = wq_alloc_cpu_pod(nr_cpu_ids);
+	wq_bug_on(!pt->pod_cpus || !pt->pod_node || !pt->cpu_pod);
 
-	BUG_ON(!zalloc_cpumask_var_node(&wq_pod_cpus(pt)[0], GFP_KERNEL, NUMA_NO_NODE));
+	wq_bug_on(!zalloc_cpumask_var_node(&wq_pod_cpus(pt)[0], GFP_KERNEL, NUMA_NO_NODE));
 
 	cpumask_copy(wq_pod_cpus(pt)[0], cpu_possible_mask);
-	wq_pod_node(pt)[0] = NUMA_NO_NODE;
-	wq_cpu_pod(pt)[0] = 0;
+	wq_init_sys_pod_defaults();
 
 	/* initialize BH and CPU pools */
 	for_each_possible_cpu(cpu) {
+		int pool_tok = 0;
 		struct worker_pool *pool;
 
 		i = 0;
-		for_each_bh_worker_pool(pool, cpu) {
+		for_each_bh_worker_pool(pool, cpu, pool_tok) {
 			init_cpu_worker_pool(pool, cpu, std_nice[i]);
 			pool->flags |= POOL_BH;
-			init_irq_work(bh_pool_irq_work(pool), irq_work_fns[i]);
+			wq_init_bh_pool_irq_work(bh_pool_irq_work(pool), i);
 			i++;
 		}
 
 		i = 0;
-		for_each_cpu_worker_pool(pool, cpu)
+		for_each_cpu_worker_pool(pool, cpu, pool_tok)
 			init_cpu_worker_pool(pool, cpu, std_nice[i++]);
 	}
 
@@ -9046,7 +11009,7 @@ void __init workqueue_init_early(void)
 #define wq_init_sys(var, ...) do {					\
 	struct workqueue_struct *__safec_nullable _wq =			\
 		alloc_workqueue(__VA_ARGS__);				\
-	BUG_ON(!_wq);							\
+	wq_bug_on(!_wq);						\
 	(var) = _wq;							\
 } while (0)
 	wq_init_sys(system_wq, "events", WQ_PERCPU | __WQ_DEPRECATED, 0);
@@ -9101,8 +11064,7 @@ static void __init wq_cpu_intensive_thresh_init(void)
 	unsigned long thresh;
 	unsigned long bogo;
 
-	pwq_release_worker = kthread_run_worker(0, "pool_workqueue_release");
-	BUG_ON(IS_ERR(pwq_release_worker));
+	wq_init_pwq_release_worker();
 
 	/* if the user set it to a specific value, keep it */
 	if (wq_cpu_intensive_thresh_us != ULONG_MAX)
@@ -9148,7 +11110,7 @@ void __init workqueue_init(void)
 {
 	struct workqueue_struct *wq;
 	struct worker_pool *pool;
-	int cpu, bkt;
+	int cpu, bkt, pool_tok = 0;
 
 	wq_cpu_intensive_thresh_init();
 
@@ -9159,13 +11121,13 @@ void __init workqueue_init(void)
 	 * up. Also, create a rescuer for workqueues that requested it.
 	 */
 	for_each_possible_cpu(cpu) {
-		for_each_bh_worker_pool(pool, cpu)
+		for_each_bh_worker_pool(pool, cpu, pool_tok)
 			pool->node = cpu_to_node(cpu);
-		for_each_cpu_worker_pool(pool, cpu)
+		for_each_cpu_worker_pool(pool, cpu, pool_tok)
 			pool->node = cpu_to_node(cpu);
 	}
 
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		WARN(init_rescuer(wq),
 		     "workqueue: failed to create early rescuer for %s",
 		     wq_name_str(wq));
@@ -9179,19 +11141,20 @@ void __init workqueue_init(void)
 	 * affected by hotplug events. Create the BH pseudo workers for all
 	 * possible CPUs here.
 	 */
-	for_each_possible_cpu(cpu)
-		for_each_bh_worker_pool(pool, cpu)
-			BUG_ON(!create_worker(pool));
+	for_each_possible_cpu(cpu) {
+		for_each_bh_worker_pool(pool, cpu, pool_tok)
+			wq_bug_on(!create_worker(pool));
+	}
 
 	for_each_online_cpu(cpu) {
-		for_each_cpu_worker_pool(pool, cpu) {
+		for_each_cpu_worker_pool(pool, cpu, pool_tok) {
 			pool->flags &= ~POOL_DISASSOCIATED;
-			BUG_ON(!create_worker(pool));
+			wq_bug_on(!create_worker(pool));
 		}
 	}
 
-	hash_for_each(unbound_pool_hash, bkt, pool, hash_node)
-		BUG_ON(!create_worker(pool));
+	wq_hash_for_each_unbound_pool(bkt, pool)
+		wq_bug_on(!create_worker(pool));
 
 	wq_online = true;
 	wq_watchdog_init();
@@ -9210,8 +11173,8 @@ static void __init init_pod_type(struct wq_pod_type *pt,
 	pt->nr_pods = 0;
 
 	/* init @pt->cpu_pod[] according to @cpus_share_pod() */
-	pt->cpu_pod = kzalloc_objs(pt->cpu_pod[0], nr_cpu_ids);
-	BUG_ON(!pt->cpu_pod);
+	pt->cpu_pod = wq_alloc_cpu_pod(nr_cpu_ids);
+	wq_bug_on(!pt->cpu_pod);
 
 	for_each_possible_cpu(cur) {
 		for_each_possible_cpu(pre) {
@@ -9227,12 +11190,12 @@ static void __init init_pod_type(struct wq_pod_type *pt,
 	}
 
 	/* init the rest to match @pt->cpu_pod[] */
-	pt->pod_cpus = kzalloc_objs(pt->pod_cpus[0], pt->nr_pods);
-	pt->pod_node = kzalloc_objs(pt->pod_node[0], pt->nr_pods);
-	BUG_ON(!pt->pod_cpus || !pt->pod_node);
+	pt->pod_cpus = wq_alloc_pod_cpus(pt->nr_pods);
+	pt->pod_node = wq_alloc_pod_node(pt->nr_pods);
+	wq_bug_on(!pt->pod_cpus || !pt->pod_node);
 
 	for (pod = 0; pod < pt->nr_pods; pod++)
-		BUG_ON(!zalloc_cpumask_var(&wq_pod_cpus(pt)[pod], GFP_KERNEL));
+		wq_bug_on(!zalloc_cpumask_var(&wq_pod_cpus(pt)[pod], GFP_KERNEL));
 
 	for_each_possible_cpu(cpu) {
 		cpumask_set_cpu(cpu, wq_pod_cpus(pt)[wq_cpu_pod(pt)[cpu]]);
@@ -9256,7 +11219,7 @@ static bool __init cpus_share_numa(int cpu0, int cpu1)
 }
 
 /* Maps each CPU to its shard index within the LLC pod it belongs to */
-static int cpu_shard_id[NR_CPUS] __initdata;
+__unsafe static int cpu_shard_id[NR_CPUS] __initdata;
 
 /**
  * llc_count_cores - count distinct cores (SMT groups) within an LLC pod
@@ -9463,7 +11426,7 @@ void __init workqueue_init_topology(void)
 	 * worker pool. Explicitly call unbound_wq_update_pwq() on all workqueue
 	 * and CPU combinations to apply per-pod sharing.
 	 */
-	list_for_each_entry(wq, &workqueues, list) {
+	wq_list_for_each_entry(wq, &workqueues, wq_list) {
 		for_each_online_cpu(cpu)
 			unbound_wq_update_pwq(wq, cpu);
 		if (wq->flags & WQ_UNBOUND) {

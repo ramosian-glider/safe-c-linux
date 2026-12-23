@@ -2452,6 +2452,26 @@ static inline void sched_cache_exit_mm(struct task_struct *p) { }
 
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct mm_struct *
+__safec_require_mm(struct mm_struct *_Unchecked __safec_nullable mm)
+{
+	struct mm_struct *__safec_nullable _mm =
+		__unsafe_forge_single(struct mm_struct *, mm);
+	if (unlikely(!_mm))
+		__builtin_trap();
+	return _mm;
+}
+#define __safec_current_mm()	__safec_require_mm(current->mm)
+#else
+#define __safec_require_mm(mm)	(mm)
+#define __safec_current_mm()	(current->mm)
+#endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 #ifndef MODULE
 #ifndef COMPILE_OFFSETS
 
@@ -2486,11 +2506,7 @@ DECLARE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 #define this_rq_pinned() (*(unsigned int *)((void *)this_rq_raw() + RQ_nr_pinned))
 #endif
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
-__unsafe static inline void __migrate_enable(void)
+static inline void __migrate_enable(void)
 {
 	struct task_struct *p = current;
 
@@ -2525,7 +2541,7 @@ __unsafe static inline void __migrate_enable(void)
 	this_rq_pinned()--;
 }
 
-__unsafe static inline void __migrate_disable(void)
+static inline void __migrate_disable(void)
 {
 	struct task_struct *p = current;
 
@@ -2544,9 +2560,6 @@ __unsafe static inline void __migrate_disable(void)
 	this_rq_pinned()++;
 	p->migration_disabled = 1;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 #else /* !COMPILE_OFFSETS */
 static inline void __migrate_disable(void) { }
 static inline void __migrate_enable(void) { }
@@ -2579,21 +2592,5 @@ extern void migrate_enable(void);
 #endif /* MODULE */
 
 DEFINE_LOCK_GUARD_0(migrate, migrate_disable(), migrate_enable())
-
-#ifdef __SAFE_C__
-__unsafe static __always_inline struct mm_struct *
-__safec_require_mm(struct mm_struct *_Unchecked __safec_nullable mm)
-{
-	struct mm_struct *__safec_nullable _mm =
-		__unsafe_forge_single(struct mm_struct *, mm);
-	if (unlikely(!_mm))
-		__builtin_trap();
-	return _mm;
-}
-#define __safec_current_mm()	__safec_require_mm(current->mm)
-#else
-#define __safec_require_mm(mm)	(mm)
-#define __safec_current_mm()	(current->mm)
-#endif
 
 #endif

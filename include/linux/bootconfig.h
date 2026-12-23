@@ -52,19 +52,23 @@ bool __init cmdline_has_extra_options(void);
  * The checksum will be used with the BOOTCONFIG_MAGIC and the size for
  * embedding the bootconfig in the initrd image.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline const unsigned char *__bidi_indexable
+__xbc_u8_data(const void *__sized_by(size) data, uint32_t size)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *, data, size);
+}
+#endif
+
 static inline __init uint32_t xbc_calc_checksum(const void *__safec_sized_by(size) data, uint32_t size)
 {
-	const unsigned char *p;
+#ifdef __SAFE_C__
+	const unsigned char *__bidi_indexable p = __xbc_u8_data(data, size);
+#else
+	const unsigned char *p = data;
+#endif
 	uint32_t ret = 0, i;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const unsigned char *,
-						  data, size);
-	}
-#else
-	p = data;
-#endif
 	for (i = 0; i < size; i++)
 		ret += p[i];
 
@@ -173,31 +177,10 @@ static inline __init bool xbc_node_is_leaf(struct xbc_node *node)
 struct xbc_node * __init xbc_node_find_subkey(struct xbc_node *__safec_nullable parent,
 					     const char *key);
 
-const char * __init xbc_node_find_value(struct xbc_node *__safec_nullable parent,
-					const char *key,
-					struct xbc_node **__safec_nullable vnode);
+/* xbc_node_find_value, xbc_node_find_next_key_value, xbc_find_value moved below under safe_c legacy mode. */
 
 struct xbc_node * __init xbc_node_find_next_leaf(struct xbc_node *__safec_nullable root,
 						 struct xbc_node *__safec_nullable node);
-
-const char * __init xbc_node_find_next_key_value(struct xbc_node *__safec_nullable root,
-						 struct xbc_node **leaf);
-
-/**
- * xbc_find_value() - Find a value which matches the key
- * @key: Search key
- * @vnode: A container pointer of XBC value node.
- *
- * Search a value whose key matches @key from whole of XBC tree and return
- * the value if found. Found value node is stored in *@vnode.
- * Note that this can return 0-length string and store NULL in *@vnode for
- * key-only (non-value) entry.
- */
-static inline const char * __init
-xbc_find_value(const char *key, struct xbc_node **__safec_nullable vnode)
-{
-	return xbc_node_find_value(NULL, key, vnode);
-}
 
 /**
  * xbc_find_node() - Find a node which matches the key
@@ -341,8 +324,7 @@ static inline int __init xbc_node_compose_key(struct xbc_node *node,
 	return xbc_node_compose_key_after(NULL, node, buf, size);
 }
 
-/* XBC node initializer */
-int __init xbc_init(const char *buf, size_t size, const char **emsg, int *epos);
+/* xbc_init moved below under safe_c legacy mode. */
 
 /* XBC node and size information */
 int __init xbc_get_info(int *node_size, size_t *data_size);
@@ -373,5 +355,35 @@ bool __init xbc_embedded_cmdline_applied(void);
 static inline void xbc_prepend_embedded_cmdline(char *dst, size_t size) { }
 static inline bool xbc_embedded_cmdline_applied(void) { return false; }
 #endif
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+const char * __init xbc_node_find_value(struct xbc_node *__safec_nullable parent,
+					const char *key,
+					struct xbc_node **__safec_nullable vnode);
+
+const char * __init xbc_node_find_next_key_value(struct xbc_node *__safec_nullable root,
+						 struct xbc_node **leaf);
+
+/**
+ * xbc_find_value() - Find a value which matches the key
+ * @key: Search key
+ * @vnode: A container pointer of XBC value node.
+ *
+ * Search a value whose key matches @key from whole of XBC tree and return
+ * the value if found. Found value node is stored in *@vnode.
+ * Note that this can return 0-length string and store NULL in *@vnode for
+ * key-only (non-value) entry.
+ */
+static inline const char * __init
+xbc_find_value(const char *key, struct xbc_node **__safec_nullable vnode)
+{
+	return xbc_node_find_value(NULL, key, vnode);
+}
+
+/* XBC node initializer */
+int __init xbc_init(const char *buf, size_t size, const char **emsg, int *epos);
 
 #endif

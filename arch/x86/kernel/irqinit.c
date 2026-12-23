@@ -48,17 +48,38 @@
  */
 
 #ifdef __SAFE_C__
-DEFINE_PER_CPU(vector_irq_t, vector_irq);
+struct safec_vector_irq_box {
+	struct irq_desc *_Unchecked __safec_nullable vec[NR_VECTORS];
+};
+__unsafe DEFINE_PER_CPU(struct safec_vector_irq_box, __safec_vector_irq_box);
+__asm__(".globl vector_irq\n\t.set vector_irq, __safec_vector_irq_box");
+
+__unsafe static __always_inline void irqinit_set_isa_vector(int irq)
+{
+	per_cpu(__safec_vector_irq_box.vec, 0)[ISA_IRQ_VECTOR(irq)] = irq_to_desc(irq);
+}
 #else
 DEFINE_PER_CPU(vector_irq_t, vector_irq) = {
 	[0 ... NR_VECTORS - 1] = VECTOR_UNUSED,
 };
+
+static __always_inline void irqinit_set_isa_vector(int irq)
+{
+	per_cpu(vector_irq, 0)[ISA_IRQ_VECTOR(irq)] = irq_to_desc(irq);
+}
 #endif
+
+__unsafe static __always_inline void irqinit_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
 
 void __init init_ISA_irqs(void)
 {
-	struct irq_chip *chip = legacy_pic->chip;
+	struct irq_chip *chip;
 	int i;
+
+	__unsafe { chip = legacy_pic->chip; }
 
 	/*
 	 * Try to set up the through-local-APIC virtual wire mode earlier.
@@ -68,7 +89,7 @@ void __init init_ISA_irqs(void)
 	 */
 	init_bsp_APIC();
 
-	legacy_pic->init(0);
+	__unsafe { legacy_pic->init(0); }
 
 	for (i = 0; i < nr_legacy_irqs(); i++) {
 		irq_set_chip_and_handler(i, chip, handle_level_irq);
@@ -89,9 +110,9 @@ void __init init_IRQ(void)
 	 * irq's migrate etc.
 	 */
 	for (i = 0; i < nr_legacy_irqs(); i++)
-		per_cpu(vector_irq, 0)[ISA_IRQ_VECTOR(i)] = irq_to_desc(i);
+		irqinit_set_isa_vector(i);
 
-	BUG_ON(irq_init_percpu_irqstack(smp_processor_id()));
+	irqinit_bug_on(irq_init_percpu_irqstack(smp_processor_id()));
 
 	x86_init.irqs.intr_init();
 }

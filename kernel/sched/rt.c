@@ -24,23 +24,11 @@ int sysctl_sched_rt_period = 1000000;
 int sysctl_sched_rt_runtime = 1000000;
 
 #ifdef CONFIG_SYSCTL
-static int sysctl_sched_rr_timeslice = (MSEC_PER_SEC * RR_TIMESLICE) / HZ;
+static _Atomic int sysctl_sched_rr_timeslice = (MSEC_PER_SEC * RR_TIMESLICE) / HZ;
 static int sched_rt_handler(const struct ctl_table *table, int write, void *buffer,
 		size_t *lenp, loff_t *ppos);
 static int sched_rr_handler(const struct ctl_table *table, int write, void *buffer,
 		size_t *lenp, loff_t *ppos);
-#ifdef __SAFE_C__
-__unsafe static int __safec_rt_sysctl_one = 1;
-__unsafe static int __safec_rt_sysctl_int_max = INT_MAX;
-__unsafe static int __safec_rt_sysctl_neg_one = -1;
-#define __RT_SYSCTL_ONE		(&__safec_rt_sysctl_one)
-#define __RT_SYSCTL_INT_MAX	(&__safec_rt_sysctl_int_max)
-#define __RT_SYSCTL_NEG_ONE	(&__safec_rt_sysctl_neg_one)
-#else
-#define __RT_SYSCTL_ONE		SYSCTL_ONE
-#define __RT_SYSCTL_INT_MAX	SYSCTL_INT_MAX
-#define __RT_SYSCTL_NEG_ONE	SYSCTL_NEG_ONE
-#endif
 
 static const struct ctl_table sched_rt_sysctls[] = {
 	{
@@ -49,8 +37,6 @@ static const struct ctl_table sched_rt_sysctls[] = {
 		.maxlen         = sizeof(int),
 		.mode           = 0644,
 		.proc_handler   = sched_rt_handler,
-		.extra1         = __RT_SYSCTL_ONE,
-		.extra2         = __RT_SYSCTL_INT_MAX,
 	},
 	{
 		.procname       = "sched_rt_runtime_us",
@@ -58,12 +44,9 @@ static const struct ctl_table sched_rt_sysctls[] = {
 		.maxlen         = sizeof(int),
 		.mode           = 0644,
 		.proc_handler   = sched_rt_handler,
-		.extra1         = __RT_SYSCTL_NEG_ONE,
-		.extra2         = (void *)&sysctl_sched_rt_period,
 	},
 	{
 		.procname       = "sched_rr_timeslice_ms",
-		.data           = &sysctl_sched_rr_timeslice,
 		.maxlen         = sizeof(int),
 		.mode           = 0644,
 		.proc_handler   = sched_rr_handler,
@@ -309,12 +292,12 @@ err:
 
 #define rt_entity_is_task(rt_se) (1)
 
-static inline struct task_struct *rt_task_of(struct sched_rt_entity *rt_se)
+__unsafe static inline struct task_struct *rt_task_of(struct sched_rt_entity *rt_se)
 {
 	return container_of(rt_se, struct task_struct, rt);
 }
 
-static inline struct rq *rq_of_rt_rq(struct rt_rq *rt_rq)
+__unsafe static inline struct rq *rq_of_rt_rq(struct rt_rq *rt_rq)
 {
 	return container_of(rt_rq, struct rq, rt);
 }
@@ -343,7 +326,7 @@ int alloc_rt_sched_group(struct task_group *tg, struct task_group *parent)
 }
 #endif /* !CONFIG_RT_GROUP_SCHED */
 
-static inline bool need_pull_rt_task(struct rq *rq, struct task_struct *prev)
+static inline bool need_pull_rt_task(const struct rq *rq, const struct task_struct *prev)
 {
 	/* Try to pull RT tasks here if we lower this rq's prio */
 	return rq->online && rq->rt.highest_prio.curr > prev->prio;
@@ -351,14 +334,14 @@ static inline bool need_pull_rt_task(struct rq *rq, struct task_struct *prev)
 
 static inline int rt_overloaded(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	return rd ? atomic_read(&rd->rto_count) : 0;
 }
 
 static inline void rt_set_overload(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (!rq->online || !rd)
 		return;
@@ -379,7 +362,7 @@ static inline void rt_set_overload(struct rq *rq)
 
 static inline void rt_clear_overload(struct rq *rq)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
 	if (!rq->online || !rd)
 		return;
@@ -400,7 +383,7 @@ static DEFINE_PER_CPU(struct balance_callback, rt_pull_head);
 static void push_rt_tasks(struct rq *);
 static void pull_rt_task(struct rq *);
 
-static inline void rt_queue_push_tasks(struct rq *rq)
+__unsafe static inline void rt_queue_push_tasks(struct rq *rq)
 {
 	if (!has_pushable_tasks(rq))
 		return;
@@ -408,7 +391,7 @@ static inline void rt_queue_push_tasks(struct rq *rq)
 	queue_balance_callback(rq, &per_cpu(rt_push_head, rq->cpu), push_rt_tasks);
 }
 
-static inline void rt_queue_pull_task(struct rq *rq)
+__unsafe static inline void rt_queue_pull_task(struct rq *rq)
 {
 	queue_balance_callback(rq, &per_cpu(rt_pull_head, rq->cpu), pull_rt_task);
 }
@@ -429,14 +412,19 @@ static void enqueue_pushable_task(struct rq *rq, struct task_struct *p)
 	}
 }
 
+__unsafe static inline struct task_struct *
+safec_plist_first_rt_task(struct plist_head *head)
+{
+	return plist_first_entry(head, struct task_struct, pushable_tasks);
+}
+
 static void dequeue_pushable_task(struct rq *rq, struct task_struct *p)
 {
 	plist_del(&p->pushable_tasks, &rq->rt.pushable_tasks);
 
 	/* Update the new highest prio pushable task */
 	if (has_pushable_tasks(rq)) {
-		p = plist_first_entry(&rq->rt.pushable_tasks,
-				      struct task_struct, pushable_tasks);
+		p = safec_plist_first_rt_task(&rq->rt.pushable_tasks);
 		rq->rt.highest_prio.next = p->prio;
 	} else {
 		rq->rt.highest_prio.next = MAX_RT_PRIO-1;
@@ -451,7 +439,7 @@ static void dequeue_pushable_task(struct rq *rq, struct task_struct *p)
 static void enqueue_top_rt_rq(struct rt_rq *rt_rq);
 static void dequeue_top_rt_rq(struct rt_rq *rt_rq, unsigned int count);
 
-static inline int on_rt_rq(struct sched_rt_entity *rt_se)
+static inline int on_rt_rq(const struct sched_rt_entity *rt_se)
 {
 	return rt_se->on_rq;
 }
@@ -937,7 +925,7 @@ static inline struct rt_rq *__safec_nullable group_rt_rq(struct sched_rt_entity 
 	return 0;
 }
 
-static inline void sched_rt_rq_enqueue(struct rt_rq *rt_rq)
+__unsafe static inline void safec_sched_rt_rq_enqueue(struct rt_rq *rt_rq)
 {
 	struct rq *rq = rq_of_rt_rq(rt_rq);
 
@@ -946,6 +934,11 @@ static inline void sched_rt_rq_enqueue(struct rt_rq *rt_rq)
 
 	enqueue_top_rt_rq(rt_rq);
 	resched_curr(rq);
+}
+
+static inline void sched_rt_rq_enqueue(struct rt_rq *rt_rq)
+{
+	safec_sched_rt_rq_enqueue(rt_rq);
 }
 
 static inline void sched_rt_rq_dequeue(struct rt_rq *rt_rq)
@@ -992,7 +985,7 @@ static inline int rt_se_prio(struct sched_rt_entity *rt_se)
  */
 static void update_curr_rt(struct rq *rq)
 {
-	struct task_struct *donor = rq->donor;
+	struct task_struct *donor = safec_rq_donor(rq);
 	s64 delta_exec;
 
 	if (donor->sched_class != &rt_sched_class)
@@ -1031,12 +1024,12 @@ dequeue_top_rt_rq(struct rt_rq *rt_rq, unsigned int count)
 {
 	struct rq *rq = rq_of_rt_rq(rt_rq);
 
-	BUG_ON(&rq->rt != rt_rq);
+	safec_sched_bug_on(&rq->rt != rt_rq);
 
 	if (!rt_rq->rt_queued)
 		return;
 
-	BUG_ON(!rq->nr_running);
+	safec_sched_bug_on(!rq->nr_running);
 
 	sub_nr_running(rq, count);
 	rt_rq->rt_queued = 0;
@@ -1046,9 +1039,9 @@ dequeue_top_rt_rq(struct rt_rq *rt_rq, unsigned int count)
 static void
 enqueue_top_rt_rq(struct rt_rq *rt_rq)
 {
-	struct rq *rq = rq_of_rt_rq(rt_rq);
+	struct rq *rq;
 
-	BUG_ON(&rq->rt != rt_rq);
+	safec_sched_bug_on(&rq_of_rt_rq(rt_rq)->rt != rt_rq);
 
 	if (rt_rq->rt_queued)
 		return;
@@ -1056,6 +1049,7 @@ enqueue_top_rt_rq(struct rt_rq *rt_rq)
 	if (rt_rq_throttled(rt_rq))
 		return;
 
+	rq = rq_of_rt_rq(rt_rq);
 	if (rt_rq->rt_nr_running) {
 		add_nr_running(rq, rt_rq->rt_nr_running);
 		rt_rq->rt_queued = 1;
@@ -1069,6 +1063,7 @@ static void
 inc_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 {
 	struct rq *rq = rq_of_rt_rq(rt_rq);
+	struct root_domain *__safec_nullable rd;
 
 	/*
 	 * Change rq's cpupri only if rt_rq is the top queue.
@@ -1076,14 +1071,16 @@ inc_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 	if (IS_ENABLED(CONFIG_RT_GROUP_SCHED) && &rq->rt != rt_rq)
 		return;
 
-	if (rq->online && prio < prev_prio && rq->rd)
-		cpupri_set(&rq->rd->cpupri, rq->cpu, prio);
+	rd = safec_rq_rd(rq);
+	if (rq->online && prio < prev_prio && rd)
+		cpupri_set(&rd->cpupri, rq->cpu, prio);
 }
 
 static void
 dec_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 {
 	struct rq *rq = rq_of_rt_rq(rt_rq);
+	struct root_domain *__safec_nullable rd;
 
 	/*
 	 * Change rq's cpupri only if rt_rq is the top queue.
@@ -1091,8 +1088,9 @@ dec_rt_prio_smp(struct rt_rq *rt_rq, int prio, int prev_prio)
 	if (IS_ENABLED(CONFIG_RT_GROUP_SCHED) && &rq->rt != rt_rq)
 		return;
 
-	if (rq->online && rt_rq->highest_prio.curr != prev_prio && rq->rd)
-		cpupri_set(&rq->rd->cpupri, rq->cpu, rt_rq->highest_prio.curr);
+	rd = safec_rq_rd(rq);
+	if (rq->online && rt_rq->highest_prio.curr != prev_prio && rd)
+		cpupri_set(&rd->cpupri, rq->cpu, rt_rq->highest_prio.curr);
 }
 
 static void
@@ -1238,12 +1236,12 @@ static void __delist_rt_entity(struct sched_rt_entity *rt_se, struct rt_prio_arr
 	rt_se->on_list = 0;
 }
 
-static inline struct sched_statistics *__safec_nullable
+__unsafe static inline struct sched_statistics *__safec_nullable
 __schedstats_from_rt_se(struct sched_rt_entity *rt_se)
 {
 	/* schedstats is not supported for rt group. */
 	if (!rt_entity_is_task(rt_se))
-		return 0;
+		return (struct sched_statistics *__safec_nullable)0;
 
 	return &rt_task_of(rt_se)->stats;
 }
@@ -1329,7 +1327,7 @@ update_stats_dequeue_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se,
 	if (rt_entity_is_task(rt_se)) {
 		p = rt_task_of(rt_se);
 
-		if (p != rq->curr)
+		if (p != safec_rq_curr(rq))
 			update_stats_wait_end_rt(rt_rq, rt_se);
 	}
 
@@ -1347,12 +1345,39 @@ update_stats_dequeue_rt(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se,
 	}
 }
 
-static void __enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flags)
+__unsafe static void safec_delist_rt_se(struct sched_rt_entity *rt_se)
+{
+	struct rt_prio_array *array = &rt_rq_of_se(rt_se)->active;
+
+	__delist_rt_entity(rt_se, array);
+}
+
+__unsafe static inline void
+safec_rt_list_add(struct sched_rt_entity *rt_se, unsigned int flags, int prio)
 {
 	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
 	struct rt_prio_array *array = &rt_rq->active;
+	struct list_head *queue = array->queue + prio;
+
+	WARN_ON_ONCE(rt_se->on_list);
+	if (flags & ENQUEUE_HEAD)
+		list_add(&rt_se->run_list, queue);
+	else
+		list_add_tail(&rt_se->run_list, queue);
+
+	__set_bit(prio, array->bitmap);
+	rt_se->on_list = 1;
+}
+
+__unsafe static inline void safec_inc_rt_tasks(struct sched_rt_entity *rt_se)
+{
+	inc_rt_tasks(rt_se, rt_rq_of_se(rt_se));
+}
+
+static void __enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flags)
+{
+	int prio = rt_se_prio(rt_se);
 	struct rt_rq *group_rq = group_rt_rq(rt_se);
-	struct list_head *queue = array->queue + rt_se_prio(rt_se);
 
 	/*
 	 * Don't enqueue the group if its throttled, or when empty.
@@ -1362,37 +1387,51 @@ static void __enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flag
 	 */
 	if (group_rq && (rt_rq_throttled(group_rq) || !group_rq->rt_nr_running)) {
 		if (rt_se->on_list)
-			__delist_rt_entity(rt_se, array);
+			safec_delist_rt_se(rt_se);
 		return;
 	}
 
-	if (move_entity(flags)) {
-		WARN_ON_ONCE(rt_se->on_list);
-		if (flags & ENQUEUE_HEAD)
-			list_add(&rt_se->run_list, queue);
-		else
-			list_add_tail(&rt_se->run_list, queue);
-
-		__set_bit(rt_se_prio(rt_se), array->bitmap);
-		rt_se->on_list = 1;
-	}
+	if (move_entity(flags))
+		safec_rt_list_add(rt_se, flags, prio);
 	rt_se->on_rq = 1;
 
-	inc_rt_tasks(rt_se, rt_rq);
+	safec_inc_rt_tasks(rt_se);
+}
+
+__unsafe static inline void safec_dec_rt_tasks(struct sched_rt_entity *rt_se)
+{
+	dec_rt_tasks(rt_se, rt_rq_of_se(rt_se));
 }
 
 static void __dequeue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flags)
 {
-	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
-	struct rt_prio_array *array = &rt_rq->active;
-
 	if (move_entity(flags)) {
 		WARN_ON_ONCE(!rt_se->on_list);
-		__delist_rt_entity(rt_se, array);
+		safec_delist_rt_se(rt_se);
 	}
 	rt_se->on_rq = 0;
 
-	dec_rt_tasks(rt_se, rt_rq);
+	safec_dec_rt_tasks(rt_se);
+}
+
+static inline struct sched_rt_entity *__safec_nullable
+safec_rt_stack_reverse(struct sched_rt_entity *rt_se)
+{
+	struct sched_rt_entity *back = NULL;
+
+	for_each_sched_rt_entity(rt_se) {
+		rt_se->back = back;
+		back = rt_se;
+	}
+	return back;
+}
+
+static inline struct sched_rt_entity *__safec_nullable
+safec_rt_se_back(struct sched_rt_entity *rt_se)
+{
+	__unsafe {
+		return rt_se->back;
+	}
 }
 
 /*
@@ -1401,20 +1440,15 @@ static void __dequeue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flag
  */
 static void dequeue_rt_stack(struct sched_rt_entity *rt_se, unsigned int flags)
 {
-	struct sched_rt_entity *back = NULL;
+	struct sched_rt_entity *back = safec_rt_stack_reverse(rt_se);
 	unsigned int rt_nr_running;
-
-	for_each_sched_rt_entity(rt_se) {
-		rt_se->back = back;
-		back = rt_se;
-	}
 
 	if (!back)
 		return;
 
 	rt_nr_running = rt_rq_of_se(back)->rt_nr_running;
 
-	for (rt_se = back; rt_se; rt_se = rt_se->back) {
+	for (rt_se = back; rt_se; rt_se = safec_rt_se_back(rt_se)) {
 		if (on_rt_rq(rt_se))
 			__dequeue_rt_entity(rt_se, flags);
 	}
@@ -1422,32 +1456,53 @@ static void dequeue_rt_stack(struct sched_rt_entity *rt_se, unsigned int flags)
 	dequeue_top_rt_rq(rt_rq_of_se(back), rt_nr_running);
 }
 
+__unsafe static inline void safec_update_stats_enqueue_rt(struct sched_rt_entity *rt_se, int flags)
+{
+	update_stats_enqueue_rt(rt_rq_of_se(rt_se), rt_se, flags);
+}
+
+__unsafe static inline void safec_update_stats_dequeue_rt(struct sched_rt_entity *rt_se, int flags)
+{
+	update_stats_dequeue_rt(rt_rq_of_se(rt_se), rt_se, flags);
+}
+
+__unsafe static inline void safec_update_stats_wait_start_rt(struct sched_rt_entity *rt_se)
+{
+	update_stats_wait_start_rt(rt_rq_of_se(rt_se), rt_se);
+}
+
 static void enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flags)
 {
-	struct rq *rq = rq_of_rt_se(rt_se);
+	struct sched_rt_entity *iter;
+	struct rq *rq;
 
-	update_stats_enqueue_rt(rt_rq_of_se(rt_se), rt_se, flags);
+	safec_update_stats_enqueue_rt(rt_se, flags);
 
 	dequeue_rt_stack(rt_se, flags);
-	for_each_sched_rt_entity(rt_se)
-		__enqueue_rt_entity(rt_se, flags);
+	iter = rt_se;
+	for_each_sched_rt_entity(iter)
+		__enqueue_rt_entity(iter, flags);
+	rq = rq_of_rt_se(rt_se);
 	enqueue_top_rt_rq(&rq->rt);
 }
 
 static void dequeue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flags)
 {
-	struct rq *rq = rq_of_rt_se(rt_se);
+	struct sched_rt_entity *iter;
+	struct rq *rq;
 
-	update_stats_dequeue_rt(rt_rq_of_se(rt_se), rt_se, flags);
+	safec_update_stats_dequeue_rt(rt_se, flags);
 
 	dequeue_rt_stack(rt_se, flags);
 
-	for_each_sched_rt_entity(rt_se) {
-		struct rt_rq *rt_rq = group_rt_rq(rt_se);
+	iter = rt_se;
+	for_each_sched_rt_entity(iter) {
+		struct rt_rq *rt_rq = group_rt_rq(iter);
 
 		if (rt_rq && rt_rq->rt_nr_running)
-			__enqueue_rt_entity(rt_se, flags);
+			__enqueue_rt_entity(iter, flags);
 	}
+	rq = rq_of_rt_se(rt_se);
 	enqueue_top_rt_rq(&rq->rt);
 }
 
@@ -1463,7 +1518,7 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 		rt_se->timeout = 0;
 
 	check_schedstat_required();
-	update_stats_wait_start_rt(rt_rq_of_se(rt_se), rt_se);
+	safec_update_stats_wait_start_rt(rt_se);
 
 	enqueue_rt_entity(rt_se, flags);
 
@@ -1504,20 +1559,29 @@ requeue_rt_entity(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se, int head)
 	}
 }
 
-static void requeue_task_rt(struct rq *rq, struct task_struct *p, int head)
+__unsafe static inline void safec_requeue_rt_se(struct sched_rt_entity *rt_se, int head)
+{
+	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
+
+	requeue_rt_entity(rt_rq, rt_se, head);
+}
+
+static void __requeue_task_rt(struct task_struct *p, int head)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
-	struct rt_rq *rt_rq;
 
-	for_each_sched_rt_entity(rt_se) {
-		rt_rq = rt_rq_of_se(rt_se);
-		requeue_rt_entity(rt_rq, rt_se, head);
-	}
+	for_each_sched_rt_entity(rt_se)
+		safec_requeue_rt_se(rt_se, head);
+}
+
+static void requeue_task_rt(struct rq *rq, struct task_struct *p, int head)
+{
+	__requeue_task_rt(p, head);
 }
 
 static void yield_task_rt(struct rq *rq)
 {
-	requeue_task_rt(rq, rq->donor, 0);
+	__requeue_task_rt(safec_rq_donor(rq), 0);
 }
 
 static int find_lowest_rq(struct task_struct *task);
@@ -1536,8 +1600,8 @@ select_task_rq_rt(struct task_struct *p, int cpu, int flags)
 	rq = cpu_rq(cpu);
 
 	rcu_read_lock();
-	curr = READ_ONCE(rq->curr); /* unlocked access */
-	donor = READ_ONCE(rq->donor);
+	curr = safec_read_once_rq_curr(rq); /* unlocked access */
+	donor = safec_read_once_rq_donor(rq);
 
 	/*
 	 * If the current task on @p's runqueue is an RT task, then
@@ -1595,12 +1659,21 @@ out:
 	return cpu;
 }
 
+__unsafe static inline bool safec_rt_donor_has_cpupri(struct rq *rq)
+{
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
+	if (!rd)
+		return false;
+	return cpupri_find(&rd->cpupri, safec_rq_donor(rq), NULL);
+}
+
 static void check_preempt_equal_prio(struct rq *rq, struct task_struct *p)
 {
-	struct root_domain *rd = rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
 
-	if (!rd || rq->curr->nr_cpus_allowed == 1 ||
-	    !cpupri_find(&rd->cpupri, rq->donor, NULL))
+	if (!rd || safec_rq_curr(rq)->nr_cpus_allowed == 1 ||
+	    !safec_rt_donor_has_cpupri(rq))
 		return;
 
 	/*
@@ -1626,7 +1699,7 @@ static int balance_rt(struct rq *rq, struct rq_flags *rf)
 	 * Note, rq->donor may change during rq lock drops,
 	 * so don't re-use p across lock drops
 	 */
-	struct task_struct *p = rq->donor;
+	struct task_struct *p = safec_rq_donor(rq);
 
 	if (!on_rt_rq(&p->rt) && need_pull_rt_task(rq, p)) {
 		/*
@@ -1648,7 +1721,7 @@ static int balance_rt(struct rq *rq, struct rq_flags *rf)
  */
 static void wakeup_preempt_rt(struct rq *rq, struct task_struct *p, int flags)
 {
-	struct task_struct *donor = rq->donor;
+	struct task_struct *donor = safec_rq_donor(rq);
 
 	/*
 	 * XXX If we're preempted by DL, queue a push?
@@ -1674,7 +1747,7 @@ static void wakeup_preempt_rt(struct rq *rq, struct task_struct *p, int flags)
 	 * to move current somewhere else, making room for our non-migratable
 	 * task.
 	 */
-	if (p->prio == donor->prio && !test_tsk_need_resched(rq->curr))
+	if (p->prio == donor->prio && !test_tsk_need_resched(safec_rq_curr(rq)))
 		check_preempt_equal_prio(rq, p);
 }
 
@@ -1701,10 +1774,16 @@ static inline void set_next_task_rt(struct rq *rq, struct task_struct *p, enum s
 	 * utilization. We only care of the case where we start to schedule a
 	 * rt task
 	 */
-	if (rq->donor->sched_class != &rt_sched_class)
+	if (safec_rq_donor(rq)->sched_class != &rt_sched_class)
 		update_rt_rq_load_avg(rq_clock_pelt(rq), rq, 0);
 
 	rt_queue_push_tasks(rq);
+}
+
+__unsafe static inline struct sched_rt_entity *
+safec_rt_next_entry(struct list_head *queue)
+{
+	return list_entry(queue->next, struct sched_rt_entity, run_list);
 }
 
 static struct sched_rt_entity *__safec_nullable pick_next_rt_entity(struct rt_rq *rt_rq)
@@ -1715,12 +1794,12 @@ static struct sched_rt_entity *__safec_nullable pick_next_rt_entity(struct rt_rq
 	int idx;
 
 	idx = sched_find_first_bit(array->bitmap);
-	BUG_ON(idx >= MAX_RT_PRIO);
+	safec_sched_bug_on(idx >= MAX_RT_PRIO);
 
 	queue = array->queue + idx;
 	if (WARN_ON_ONCE(list_empty(queue)))
 		return 0;
-	next = list_entry(queue->next, struct sched_rt_entity, run_list);
+	next = safec_rt_next_entry(queue);
 
 	return next;
 }
@@ -1781,7 +1860,7 @@ static void put_prev_task_rt(struct rq *rq, struct task_struct *p, struct task_s
  * Return the highest pushable rq's task, which is suitable to be executed
  * on the CPU, NULL otherwise
  */
-static struct task_struct *__safec_nullable pick_highest_pushable_task(struct rq *rq, int cpu)
+__unsafe static struct task_struct *__safec_nullable pick_highest_pushable_task(struct rq *rq, int cpu)
 {
 	struct plist_head *head = &rq->rt.pushable_tasks;
 	struct task_struct *p;
@@ -1799,56 +1878,35 @@ static struct task_struct *__safec_nullable pick_highest_pushable_task(struct rq
 
 static DEFINE_PER_CPU(cpumask_var_t, local_cpu_mask);
 
-static int find_lowest_rq(struct task_struct *task)
+__unsafe static __always_inline struct cpumask *_Static __safec_nullable
+safec_this_local_cpu_mask(void)
+{
+	return this_cpu_cpumask_var_ptr(local_cpu_mask);
+}
+
+__unsafe static __always_inline void safec_alloc_local_cpu_mask(unsigned int i)
+{
+	zalloc_cpumask_var_node(&per_cpu(local_cpu_mask, i),
+				GFP_KERNEL, cpu_to_node(i));
+}
+
+static int safec_cpupri_find_for_task(struct task_struct *task,
+				      struct cpumask *lowest_mask)
+{
+	struct root_domain *__safec_nullable rd = safec_rq_rd(task_rq(task));
+
+	if (!rd)
+		return 0;
+	if (sched_asym_cpucap_active())
+		return cpupri_find_fitness(&rd->cpupri, task, lowest_mask,
+					   rt_task_fits_capacity);
+	return cpupri_find(&rd->cpupri, task, lowest_mask);
+}
+
+__unsafe static int safec_rt_find_domain_cpu(int cpu, int this_cpu,
+					     struct cpumask *lowest_mask)
 {
 	struct sched_domain *sd;
-	struct cpumask *lowest_mask = this_cpu_cpumask_var_ptr(local_cpu_mask);
-	int this_cpu = smp_processor_id();
-	int cpu      = task_cpu(task);
-	int ret;
-
-	/* Make sure the mask is initialized first */
-	if (unlikely(!lowest_mask))
-		return -1;
-
-	if (task->nr_cpus_allowed == 1)
-		return -1; /* No other targets possible */
-
-	/*
-	 * If we're on asym system ensure we consider the different capacities
-	 * of the CPUs when searching for the lowest_mask.
-	 */
-	if (sched_asym_cpucap_active()) {
-
-		ret = cpupri_find_fitness(&task_rq(task)->rd->cpupri,
-					  task, lowest_mask,
-					  rt_task_fits_capacity);
-	} else {
-
-		ret = cpupri_find(&task_rq(task)->rd->cpupri,
-				  task, lowest_mask);
-	}
-
-	if (!ret)
-		return -1; /* No targets found */
-
-	/*
-	 * At this point we have built a mask of CPUs representing the
-	 * lowest priority tasks in the system.  Now we want to elect
-	 * the best one based on our affinity and topology.
-	 *
-	 * We prioritize the last CPU that the task executed on since
-	 * it is most likely cache-hot in that location.
-	 */
-	if (cpumask_test_cpu(cpu, lowest_mask))
-		return cpu;
-
-	/*
-	 * Otherwise, we consult the sched_domains span maps to figure
-	 * out which CPU is logically closest to our hot cache data.
-	 */
-	if (!cpumask_test_cpu(this_cpu, lowest_mask))
-		this_cpu = -1; /* Skip this_cpu opt if not among lowest */
 
 	rcu_read_lock();
 	for_each_domain(cpu, sd) {
@@ -1874,6 +1932,53 @@ static int find_lowest_rq(struct task_struct *task)
 		}
 	}
 	rcu_read_unlock();
+	return -1;
+}
+
+static int find_lowest_rq(struct task_struct *task)
+{
+	struct cpumask *lowest_mask = safec_this_local_cpu_mask();
+	int this_cpu = smp_processor_id();
+	int cpu      = task_cpu(task);
+	int ret;
+
+	/* Make sure the mask is initialized first */
+	if (unlikely(!lowest_mask))
+		return -1;
+
+	if (task->nr_cpus_allowed == 1)
+		return -1; /* No other targets possible */
+
+	/*
+	 * If we're on asym system ensure we consider the different capacities
+	 * of the CPUs when searching for the lowest_mask.
+	 */
+	ret = safec_cpupri_find_for_task(task, lowest_mask);
+
+	if (!ret)
+		return -1; /* No targets found */
+
+	/*
+	 * At this point we have built a mask of CPUs representing the
+	 * lowest priority tasks in the system.  Now we want to elect
+	 * the best one based on our affinity and topology.
+	 *
+	 * We prioritize the last CPU that the task executed on since
+	 * it is most likely cache-hot in that location.
+	 */
+	if (cpumask_test_cpu(cpu, lowest_mask))
+		return cpu;
+
+	/*
+	 * Otherwise, we consult the sched_domains span maps to figure
+	 * out which CPU is logically closest to our hot cache data.
+	 */
+	if (!cpumask_test_cpu(this_cpu, lowest_mask))
+		this_cpu = -1; /* Skip this_cpu opt if not among lowest */
+
+	ret = safec_rt_find_domain_cpu(cpu, this_cpu, lowest_mask);
+	if (ret != -1)
+		return ret;
 
 	/*
 	 * And finally, if there were no matches within the domains
@@ -1890,32 +1995,37 @@ static int find_lowest_rq(struct task_struct *task)
 	return -1;
 }
 
-static struct task_struct *__safec_nullable pick_next_pushable_task(struct rq *rq)
+__unsafe static struct task_struct *__safec_nullable
+safec_plist_pick_pushable(struct rq *rq)
 {
 	struct plist_head *head = &rq->rt.pushable_tasks;
-	struct task_struct *i, *p = 0;
+	struct task_struct *i;
+
+	plist_for_each_entry(i, head, pushable_tasks) {
+		if (!task_on_cpu(rq, i) && !is_migration_disabled(i))
+			return i;
+	}
+	return 0;
+}
+
+static struct task_struct *__safec_nullable pick_next_pushable_task(struct rq *rq)
+{
+	struct task_struct *p;
 
 	if (!has_pushable_tasks(rq))
 		return 0;
 
-	plist_for_each_entry(i, head, pushable_tasks) {
-		/* skip tasks that cannot be migrated */
-		if (!task_on_cpu(rq, i) && !is_migration_disabled(i)) {
-			p = i;
-			break;
-		}
-	}
-
+	p = safec_plist_pick_pushable(rq);
 	if (!p)
 		return 0;
 
-	BUG_ON(rq->cpu != task_cpu(p));
-	BUG_ON(task_current(rq, p));
-	BUG_ON(task_current_donor(rq, p));
-	BUG_ON(p->nr_cpus_allowed <= 1);
+	safec_sched_bug_on(rq->cpu != task_cpu(p));
+	safec_sched_bug_on(task_current(rq, p));
+	safec_sched_bug_on(task_current_donor(rq, p));
+	safec_sched_bug_on(p->nr_cpus_allowed <= 1);
 
-	BUG_ON(!task_on_rq_queued(p));
-	BUG_ON(!rt_task(p));
+	safec_sched_bug_on(!task_on_rq_queued(p));
+	safec_sched_bug_on(!rt_task(p));
 
 	return p;
 }
@@ -1984,6 +2094,12 @@ static struct rq *__safec_nullable find_lock_lowest_rq(struct task_struct *task,
  * running task can migrate over to a CPU that is running a task
  * of lesser priority.
  */
+static inline struct rq *__safec_nullable
+safec_find_lock_lowest_rq_cpu(struct task_struct *task, int cpu)
+{
+	return find_lock_lowest_rq(task, safec_cpu_rq(cpu));
+}
+
 static int push_rt_task(struct rq *rq, bool pull)
 {
 	struct task_struct *next_task;
@@ -2003,7 +2119,7 @@ retry:
 	 * higher priority than current. If that's the case
 	 * just reschedule current.
 	 */
-	if (unlikely(next_task->prio < rq->donor->prio)) {
+	if (unlikely(next_task->prio < safec_rq_donor(rq)->prio)) {
 		resched_curr(rq);
 		return 0;
 	}
@@ -2024,10 +2140,10 @@ retry:
 		 * Note that the stoppers are masqueraded as SCHED_FIFO
 		 * (cf. sched_set_stop_task()), so we can't rely on rt_task().
 		 */
-		if (rq->donor->sched_class != &rt_sched_class)
+		if (safec_rq_donor(rq)->sched_class != &rt_sched_class)
 			return 0;
 
-		cpu = find_lowest_rq(rq->curr);
+		cpu = find_lowest_rq(safec_rq_curr(rq));
 		if (cpu == -1 || cpu == rq->cpu)
 			return 0;
 
@@ -2041,22 +2157,22 @@ retry:
 		if (push_task) {
 			preempt_disable();
 			raw_spin_rq_unlock(rq);
-			sched_push_cpu_stop_nowait(rq->cpu, push_task, &rq->push_work);
-			preempt_enable();
+			safec_sched_push_cpu_stop_nowait_cpu(rq->cpu, push_task);
+			safec_preempt_enable();
 			raw_spin_rq_lock(rq);
 		}
 
 		return 0;
 	}
 
-	if (WARN_ON(next_task == rq->curr))
+	if (WARN_ON(next_task == safec_rq_curr(rq)))
 		return 0;
 
 	/* We might release rq lock */
 	get_task_struct(next_task);
 
 	/* find_lock_lowest_rq locks the rq if found */
-	lowest_rq = find_lock_lowest_rq(next_task, rq);
+	lowest_rq = safec_find_lock_lowest_rq_cpu(next_task, rq->cpu);
 	if (!lowest_rq) {
 		struct task_struct *task;
 		/*
@@ -2086,15 +2202,21 @@ retry:
 		 * Something has shifted, try again.
 		 */
 		put_task_struct(next_task);
-		next_task = task;
+		next_task = pick_next_pushable_task(rq);
+		if (!next_task)
+			return ret;
 		goto retry;
 	}
 
-	move_queued_task_locked(rq, lowest_rq, next_task);
-	resched_curr(lowest_rq);
-	ret = 1;
+	{
+		int lowest_cpu = lowest_rq->cpu;
 
-	double_unlock_balance(rq, lowest_rq);
+		safec_move_queued_task_locked_to_cpu(rq->cpu, lowest_cpu, next_task);
+		resched_curr(safec_cpu_rq(lowest_cpu));
+		ret = 1;
+
+		double_unlock_balance(rq, safec_cpu_rq(lowest_cpu));
+	}
 out:
 	put_task_struct(next_task);
 
@@ -2301,7 +2423,7 @@ static void pull_rt_task(struct rq *this_rq)
 	 */
 	smp_rmb();
 
-	struct root_domain *rd = this_rq->rd;
+	struct root_domain *__safec_nullable rd = safec_rq_rd(this_rq);
 
 	if (!rd)
 		return;
@@ -2354,7 +2476,7 @@ static void pull_rt_task(struct rq *this_rq)
 		 * the to-be-scheduled task?
 		 */
 		if (p && (p->prio < this_rq->rt.highest_prio.curr)) {
-			WARN_ON(p == src_rq->curr);
+			WARN_ON(p == safec_rq_curr(src_rq));
 			WARN_ON(!task_on_rq_queued(p));
 
 			/*
@@ -2365,7 +2487,7 @@ static void pull_rt_task(struct rq *this_rq)
 			 * p if it is lower in priority than the
 			 * current task on the run queue
 			 */
-			if (p->prio < src_rq->donor->prio)
+			if (p->prio < safec_rq_donor(src_rq)->prio)
 				goto skip;
 
 			if (is_migration_disabled(p)) {
@@ -2388,7 +2510,7 @@ skip:
 			preempt_disable();
 			raw_spin_rq_unlock(this_rq);
 			sched_push_cpu_stop_nowait(src_rq->cpu, push_task, &src_rq->push_work);
-			preempt_enable();
+			safec_preempt_enable();
 			raw_spin_rq_lock(this_rq);
 		}
 	}
@@ -2404,11 +2526,11 @@ skip:
 static void task_woken_rt(struct rq *rq, struct task_struct *p)
 {
 	bool need_to_push = !task_on_cpu(rq, p) &&
-			    !test_tsk_need_resched(rq->curr) &&
+			    !test_tsk_need_resched(safec_rq_curr(rq)) &&
 			    p->nr_cpus_allowed > 1 &&
-			    (dl_task(rq->donor) || rt_task(rq->donor)) &&
-			    (rq->curr->nr_cpus_allowed < 2 ||
-			     rq->donor->prio <= p->prio);
+			    (dl_task(safec_rq_donor(rq)) || rt_task(safec_rq_donor(rq))) &&
+			    (safec_rq_curr(rq)->nr_cpus_allowed < 2 ||
+			     safec_rq_donor(rq)->prio <= p->prio);
 
 	if (need_to_push)
 		push_rt_tasks(rq);
@@ -2417,25 +2539,29 @@ static void task_woken_rt(struct rq *rq, struct task_struct *p)
 /* Assumes rq->lock is held */
 static void rq_online_rt(struct rq *rq)
 {
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
 	if (rq->rt.overloaded)
 		rt_set_overload(rq);
 
 	__enable_runtime(rq);
 
-	if (rq->rd)
-		cpupri_set(&rq->rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
+	if (rd)
+		cpupri_set(&rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
 }
 
 /* Assumes rq->lock is held */
 static void rq_offline_rt(struct rq *rq)
 {
+	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+
 	if (rq->rt.overloaded)
 		rt_clear_overload(rq);
 
 	__disable_runtime(rq);
 
-	if (rq->rd)
-		cpupri_set(&rq->rd->cpupri, rq->cpu, CPUPRI_INVALID);
+	if (rd)
+		cpupri_set(&rd->cpupri, rq->cpu, CPUPRI_INVALID);
 }
 
 /*
@@ -2461,10 +2587,8 @@ void __init init_sched_rt_class(void)
 {
 	unsigned int i;
 
-	for_each_possible_cpu(i) {
-		zalloc_cpumask_var_node(&per_cpu(local_cpu_mask, i),
-					GFP_KERNEL, cpu_to_node(i));
-	}
+	for_each_possible_cpu(i)
+		safec_alloc_local_cpu_mask(i);
 }
 
 /*
@@ -2491,7 +2615,7 @@ static void switched_to_rt(struct rq *rq, struct task_struct *p)
 	if (task_on_rq_queued(p)) {
 		if (p->nr_cpus_allowed > 1 && rq->rt.overloaded)
 			rt_queue_push_tasks(rq);
-		if (p->prio < rq->donor->prio && cpu_online(cpu_of(rq)))
+		if (p->prio < safec_rq_donor(rq)->prio && cpu_online(cpu_of(rq)))
 			resched_curr(rq);
 	}
 }
@@ -2529,7 +2653,7 @@ prio_changed_rt(struct rq *rq, struct task_struct *p, u64 oldprio)
 		 * greater than the current running task
 		 * then reschedule.
 		 */
-		if (p->prio < rq->donor->prio)
+		if (p->prio < safec_rq_donor(rq)->prio)
 			resched_curr(rq);
 	}
 }
@@ -2572,7 +2696,7 @@ static inline void watchdog(struct rq *rq, struct task_struct *p) { }
  */
 static void task_tick_rt(struct rq *rq, struct task_struct *p, int queued)
 {
-	struct sched_rt_entity *rt_se = &p->rt;
+	struct sched_rt_entity *rt_se;
 
 	update_curr_rt(rq);
 	update_rt_rq_load_avg(rq_clock_pelt(rq), rq, 1);
@@ -2595,6 +2719,7 @@ static void task_tick_rt(struct rq *rq, struct task_struct *p, int queued)
 	 * Requeue to the end of queue if we (and all of our ancestors) are not
 	 * the only element on the queue
 	 */
+	rt_se = &p->rt;
 	for_each_sched_rt_entity(rt_se) {
 		if (rt_se->run_list.prev != rt_se->run_list.next) {
 			requeue_task_rt(rq, p, 0);
@@ -2898,6 +3023,26 @@ static int sched_rt_global_validate(void)
 	return 0;
 }
 
+__unsafe static int safec_rt_ctl_dointvec_minmax(const struct ctl_table *table,
+						 int write, void *buffer,
+						 size_t *lenp, loff_t *ppos,
+						 int period_snap)
+{
+	struct ctl_table t = *table;
+	int min_one = 1;
+	int max_int = INT_MAX;
+	int min_neg_one = -1;
+
+	if (t.data == &sysctl_sched_rt_period) {
+		t.extra1 = &min_one;
+		t.extra2 = &max_int;
+	} else {
+		t.extra1 = &min_neg_one;
+		t.extra2 = &period_snap;
+	}
+	return proc_dointvec_minmax(&t, write, buffer, lenp, ppos);
+}
+
 static int sched_rt_handler(const struct ctl_table *table, int write, void *buffer,
 		size_t *lenp, loff_t *ppos)
 {
@@ -2911,7 +3056,8 @@ static int sched_rt_handler(const struct ctl_table *table, int write, void *buff
 	old_period = sysctl_sched_rt_period;
 	old_runtime = sysctl_sched_rt_runtime;
 
-	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+	ret = safec_rt_ctl_dointvec_minmax(table, write, buffer, lenp, ppos,
+					   old_period);
 
 	if (!ret && write) {
 		ret = sched_rt_global_validate();
@@ -2941,26 +3087,38 @@ undo:
 	return ret;
 }
 
+__unsafe static int safec_rr_ctl_dointvec(const struct ctl_table *table, int write,
+					  void *buffer, size_t *lenp,
+					  loff_t *ppos, int *valp)
+{
+	struct ctl_table t = *table;
+
+	t.data = valp;
+	return proc_dointvec(&t, write, buffer, lenp, ppos);
+}
+
 static int sched_rr_handler(const struct ctl_table *table, int write, void *buffer,
 		size_t *lenp, loff_t *ppos)
 {
+	int val = sysctl_sched_rr_timeslice;
 	int ret;
 	__unsafe
 	static DEFINE_MUTEX(mutex);
 
 	mutex_lock(&mutex);
-	ret = proc_dointvec(table, write, buffer, lenp, ppos);
+	ret = safec_rr_ctl_dointvec(table, write, buffer, lenp, ppos, &val);
 	/*
 	 * Make sure that internally we keep jiffies.
 	 * Also, writing zero resets the time-slice to default:
 	 */
 	if (!ret && write) {
 		sched_rr_timeslice =
-			sysctl_sched_rr_timeslice <= 0 ? RR_TIMESLICE :
-			msecs_to_jiffies(sysctl_sched_rr_timeslice);
+			val <= 0 ? RR_TIMESLICE :
+			msecs_to_jiffies(val);
 
-		if (sysctl_sched_rr_timeslice <= 0)
-			sysctl_sched_rr_timeslice = jiffies_to_msecs(RR_TIMESLICE);
+		if (val <= 0)
+			val = jiffies_to_msecs(RR_TIMESLICE);
+		sysctl_sched_rr_timeslice = val;
 	}
 	mutex_unlock(&mutex);
 
@@ -2970,7 +3128,7 @@ static int sched_rr_handler(const struct ctl_table *table, int write, void *buff
 
 void print_rt_stats(struct seq_file *m, int cpu)
 {
-	rt_rq_iter_t iter;
+	rt_rq_iter_t iter = 0;
 	struct rt_rq *rt_rq;
 
 	rcu_read_lock();

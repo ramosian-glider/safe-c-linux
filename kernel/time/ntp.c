@@ -97,7 +97,7 @@ struct ntp_data {
 #endif
 };
 
-static struct ntp_data tk_ntp_data[TIMEKEEPERS_MAX] = {
+__unsafe static struct ntp_data tk_ntp_data[TIMEKEEPERS_MAX] = {
 	[ 0 ... TIMEKEEPERS_MAX - 1 ] = {
 		.tick_usec		= USER_TICK_USEC,
 		.time_state		= TIME_OK,
@@ -138,53 +138,54 @@ static struct ntp_data tk_ntp_data[TIMEKEEPERS_MAX] = {
  * PPS kernel consumer compensates the whole phase error immediately.
  * Otherwise, reduce the offset by a fixed factor times the time constant.
  */
-static inline s64 ntp_offset_chunk(struct ntp_data *ntpdata, s64 offset)
+static inline s64 ntp_offset_chunk(unsigned int tkid, s64 offset)
 {
-	if (ntpdata->time_status & STA_PPSTIME && ntpdata->time_status & STA_PPSSIGNAL)
+	if (tk_ntp_data[tkid].time_status & STA_PPSTIME &&
+	    tk_ntp_data[tkid].time_status & STA_PPSSIGNAL)
 		return offset;
 	else
-		return shift_right(offset, SHIFT_PLL + ntpdata->time_constant);
+		return shift_right(offset, SHIFT_PLL + tk_ntp_data[tkid].time_constant);
 }
 
-static inline void pps_reset_freq_interval(struct ntp_data *ntpdata)
+static inline void pps_reset_freq_interval(unsigned int tkid)
 {
 	/* The PPS calibration interval may end surprisingly early */
-	ntpdata->pps_shift = PPS_INTMIN;
-	ntpdata->pps_intcnt = 0;
+	tk_ntp_data[tkid].pps_shift = PPS_INTMIN;
+	tk_ntp_data[tkid].pps_intcnt = 0;
 }
 
 /**
  * pps_clear - Clears the PPS state variables
- * @ntpdata:	Pointer to ntp data
+ * @tkid:	Timekeeper ID
  */
-static inline void pps_clear(struct ntp_data *ntpdata)
+static inline void pps_clear(unsigned int tkid)
 {
-	pps_reset_freq_interval(ntpdata);
-	ntpdata->pps_tf[0] = 0;
-	ntpdata->pps_tf[1] = 0;
-	ntpdata->pps_tf[2] = 0;
-	ntpdata->pps_fbase.tv_sec = ntpdata->pps_fbase.tv_nsec = 0;
-	ntpdata->pps_freq = 0;
+	pps_reset_freq_interval(tkid);
+	tk_ntp_data[tkid].pps_tf[0] = 0;
+	tk_ntp_data[tkid].pps_tf[1] = 0;
+	tk_ntp_data[tkid].pps_tf[2] = 0;
+	tk_ntp_data[tkid].pps_fbase.tv_sec = tk_ntp_data[tkid].pps_fbase.tv_nsec = 0;
+	tk_ntp_data[tkid].pps_freq = 0;
 }
 
 /*
  * Decrease pps_valid to indicate that another second has passed since the
  * last PPS signal. When it reaches 0, indicate that PPS signal is missing.
  */
-static inline void pps_dec_valid(struct ntp_data *ntpdata)
+static inline void pps_dec_valid(unsigned int tkid)
 {
-	if (ntpdata->pps_valid > 0) {
-		ntpdata->pps_valid--;
+	if (tk_ntp_data[tkid].pps_valid > 0) {
+		tk_ntp_data[tkid].pps_valid--;
 	} else {
-		ntpdata->time_status &= ~(STA_PPSSIGNAL | STA_PPSJITTER |
-					  STA_PPSWANDER | STA_PPSERROR);
-		pps_clear(ntpdata);
+		tk_ntp_data[tkid].time_status &= ~(STA_PPSSIGNAL | STA_PPSJITTER |
+						   STA_PPSWANDER | STA_PPSERROR);
+		pps_clear(tkid);
 	}
 }
 
-static inline void pps_set_freq(struct ntp_data *ntpdata)
+static inline void pps_set_freq(unsigned int tkid)
 {
-	ntpdata->pps_freq = ntpdata->time_freq;
+	tk_ntp_data[tkid].pps_freq = tk_ntp_data[tkid].time_freq;
 }
 
 static inline bool is_error_status(int status)
@@ -210,39 +211,39 @@ static inline bool is_error_status(int status)
 			&& (status & (STA_PPSWANDER|STA_PPSERROR)));
 }
 
-static inline void pps_fill_timex(struct ntp_data *ntpdata, struct __kernel_timex *txc)
+static inline void pps_fill_timex(unsigned int tkid, struct __kernel_timex *txc)
 {
-	txc->ppsfreq	   = shift_right((ntpdata->pps_freq >> PPM_SCALE_INV_SHIFT) *
+	txc->ppsfreq	   = shift_right((tk_ntp_data[tkid].pps_freq >> PPM_SCALE_INV_SHIFT) *
 					 PPM_SCALE_INV, NTP_SCALE_SHIFT);
-	txc->jitter	   = ntpdata->pps_jitter;
-	if (!(ntpdata->time_status & STA_NANO))
-		txc->jitter = ntpdata->pps_jitter / NSEC_PER_USEC;
-	txc->shift	   = ntpdata->pps_shift;
-	txc->stabil	   = ntpdata->pps_stabil;
-	txc->jitcnt	   = ntpdata->pps_jitcnt;
-	txc->calcnt	   = ntpdata->pps_calcnt;
-	txc->errcnt	   = ntpdata->pps_errcnt;
-	txc->stbcnt	   = ntpdata->pps_stbcnt;
+	txc->jitter	   = tk_ntp_data[tkid].pps_jitter;
+	if (!(tk_ntp_data[tkid].time_status & STA_NANO))
+		txc->jitter = tk_ntp_data[tkid].pps_jitter / NSEC_PER_USEC;
+	txc->shift	   = tk_ntp_data[tkid].pps_shift;
+	txc->stabil	   = tk_ntp_data[tkid].pps_stabil;
+	txc->jitcnt	   = tk_ntp_data[tkid].pps_jitcnt;
+	txc->calcnt	   = tk_ntp_data[tkid].pps_calcnt;
+	txc->errcnt	   = tk_ntp_data[tkid].pps_errcnt;
+	txc->stbcnt	   = tk_ntp_data[tkid].pps_stbcnt;
 }
 
 #else /* !CONFIG_NTP_PPS */
 
-static inline s64 ntp_offset_chunk(struct ntp_data *ntpdata, s64 offset)
+static inline s64 ntp_offset_chunk(unsigned int tkid, s64 offset)
 {
-	return shift_right(offset, SHIFT_PLL + ntpdata->time_constant);
+	return shift_right(offset, SHIFT_PLL + tk_ntp_data[tkid].time_constant);
 }
 
-static inline void pps_reset_freq_interval(struct ntp_data *ntpdata) {}
-static inline void pps_clear(struct ntp_data *ntpdata) {}
-static inline void pps_dec_valid(struct ntp_data *ntpdata) {}
-static inline void pps_set_freq(struct ntp_data *ntpdata) {}
+static inline void pps_reset_freq_interval(unsigned int tkid) {}
+static inline void pps_clear(unsigned int tkid) {}
+static inline void pps_dec_valid(unsigned int tkid) {}
+static inline void pps_set_freq(unsigned int tkid) {}
 
 static inline bool is_error_status(int status)
 {
 	return status & (STA_UNSYNC|STA_CLOCKERR);
 }
 
-static inline void pps_fill_timex(struct ntp_data *ntpdata, struct __kernel_timex *txc)
+static inline void pps_fill_timex(unsigned int tkid, struct __kernel_timex *txc)
 {
 	/* PPS is not implemented, so these are zero */
 	txc->ppsfreq	   = 0;
@@ -260,15 +261,15 @@ static inline void pps_fill_timex(struct ntp_data *ntpdata, struct __kernel_time
 /*
  * Update tick_length based on tick_usec, ntp_tick_adj and time_freq:
  */
-static void ntp_update_frequency(struct ntp_data *ntpdata)
+static void ntp_update_frequency(unsigned int tkid)
 {
-	u64 second_length, new_base, tick_usec = (u64)ntpdata->tick_usec;
+	u64 second_length, new_base, tick_usec = (u64)tk_ntp_data[tkid].tick_usec;
 
 	second_length		 = (u64)(tick_usec * NSEC_PER_USEC * USER_HZ) << NTP_SCALE_SHIFT;
 
-	second_length		+= ntpdata->ntp_tick_adj;
-	second_length		+= ntpdata->cs_tick_adj;
-	second_length		+= ntpdata->time_freq;
+	second_length		+= tk_ntp_data[tkid].ntp_tick_adj;
+	second_length		+= tk_ntp_data[tkid].cs_tick_adj;
+	second_length		+= tk_ntp_data[tkid].time_freq;
 
 	new_base		 = div_u64(second_length, NTP_INTERVAL_FREQ);
 
@@ -276,33 +277,33 @@ static void ntp_update_frequency(struct ntp_data *ntpdata)
 	 * Don't wait for the next second_overflow, apply the change to the
 	 * tick length immediately:
 	 */
-	ntpdata->tick_length	 = new_base;
+	tk_ntp_data[tkid].tick_length = new_base;
 }
 
-static inline s64 ntp_update_offset_fll(struct ntp_data *ntpdata, s64 offset64, long secs)
+static inline s64 ntp_update_offset_fll(unsigned int tkid, s64 offset64, long secs)
 {
-	ntpdata->time_status &= ~STA_MODE;
+	tk_ntp_data[tkid].time_status &= ~STA_MODE;
 
 	if (secs < MINSEC)
 		return 0;
 
-	if (!(ntpdata->time_status & STA_FLL) && (secs <= MAXSEC))
+	if (!(tk_ntp_data[tkid].time_status & STA_FLL) && (secs <= MAXSEC))
 		return 0;
 
-	ntpdata->time_status |= STA_MODE;
+	tk_ntp_data[tkid].time_status |= STA_MODE;
 
 	return div64_long(offset64 << (NTP_SCALE_SHIFT - SHIFT_FLL), secs);
 }
 
-static void ntp_update_offset(struct ntp_data *ntpdata, long offset)
+static void ntp_update_offset(unsigned int tkid, long offset)
 {
 	s64 freq_adj, offset64;
 	long secs, real_secs;
 
-	if (!(ntpdata->time_status & STA_PLL))
+	if (!(tk_ntp_data[tkid].time_status & STA_PLL))
 		return;
 
-	if (!(ntpdata->time_status & STA_NANO)) {
+	if (!(tk_ntp_data[tkid].time_status & STA_NANO)) {
 		/* Make sure the multiplication below won't overflow */
 		offset = clamp(offset, -USEC_PER_SEC, USEC_PER_SEC);
 		offset *= NSEC_PER_USEC;
@@ -315,51 +316,51 @@ static void ntp_update_offset(struct ntp_data *ntpdata, long offset)
 	 * Select how the frequency is to be controlled
 	 * and in which mode (PLL or FLL).
 	 */
-	real_secs = ktime_get_ntp_seconds(ntpdata - tk_ntp_data);
-	secs = (long)(real_secs - ntpdata->time_reftime);
-	if (unlikely(ntpdata->time_status & STA_FREQHOLD))
+	real_secs = ktime_get_ntp_seconds(tkid);
+	secs = (long)(real_secs - tk_ntp_data[tkid].time_reftime);
+	if (unlikely(tk_ntp_data[tkid].time_status & STA_FREQHOLD))
 		secs = 0;
 
-	ntpdata->time_reftime = real_secs;
+	tk_ntp_data[tkid].time_reftime = real_secs;
 
 	offset64    = offset;
-	freq_adj    = ntp_update_offset_fll(ntpdata, offset64, secs);
+	freq_adj    = ntp_update_offset_fll(tkid, offset64, secs);
 
 	/*
 	 * Clamp update interval to reduce PLL gain with low
 	 * sampling rate (e.g. intermittent network connection)
 	 * to avoid instability.
 	 */
-	if (unlikely(secs > 1 << (SHIFT_PLL + 1 + ntpdata->time_constant)))
-		secs = 1 << (SHIFT_PLL + 1 + ntpdata->time_constant);
+	if (unlikely(secs > 1 << (SHIFT_PLL + 1 + tk_ntp_data[tkid].time_constant)))
+		secs = 1 << (SHIFT_PLL + 1 + tk_ntp_data[tkid].time_constant);
 
 	freq_adj    += (offset64 * secs) <<
-			(NTP_SCALE_SHIFT - 2 * (SHIFT_PLL + 2 + ntpdata->time_constant));
+			(NTP_SCALE_SHIFT - 2 * (SHIFT_PLL + 2 + tk_ntp_data[tkid].time_constant));
 
-	freq_adj    = min(freq_adj + ntpdata->time_freq, MAXFREQ_SCALED);
+	freq_adj    = min(freq_adj + tk_ntp_data[tkid].time_freq, MAXFREQ_SCALED);
 
-	ntpdata->time_freq   = max(freq_adj, -MAXFREQ_SCALED);
+	tk_ntp_data[tkid].time_freq   = max(freq_adj, -MAXFREQ_SCALED);
 
-	ntpdata->time_offset = div_s64(offset64 << NTP_SCALE_SHIFT, NTP_INTERVAL_FREQ);
+	tk_ntp_data[tkid].time_offset = div_s64(offset64 << NTP_SCALE_SHIFT, NTP_INTERVAL_FREQ);
 }
 
-static void __ntp_clear(struct ntp_data *ntpdata)
+static void __ntp_clear(unsigned int tkid)
 {
 	/* Stop active adjtime() */
-	ntpdata->time_adjust	= 0;
-	ntpdata->time_adjust_frac = 0;
-	ntpdata->time_status	|= STA_UNSYNC;
-	ntpdata->time_maxerror	= NTP_PHASE_LIMIT;
-	ntpdata->time_esterror	= NTP_PHASE_LIMIT;
+	tk_ntp_data[tkid].time_adjust	= 0;
+	tk_ntp_data[tkid].time_adjust_frac = 0;
+	tk_ntp_data[tkid].time_status	|= STA_UNSYNC;
+	tk_ntp_data[tkid].time_maxerror	= NTP_PHASE_LIMIT;
+	tk_ntp_data[tkid].time_esterror	= NTP_PHASE_LIMIT;
 
-	ntp_update_frequency(ntpdata);
+	ntp_update_frequency(tkid);
 
-	ntpdata->time_offset	= 0;
-	ntpdata->skew_delta	= 0;
+	tk_ntp_data[tkid].time_offset	= 0;
+	tk_ntp_data[tkid].skew_delta	= 0;
 
-	ntpdata->ntp_next_leap_sec = TIME64_MAX;
+	tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
 	/* Clear PPS state variables */
-	pps_clear(ntpdata);
+	pps_clear(tkid);
 }
 
 /**
@@ -383,7 +384,7 @@ static void __ntp_clear(struct ntp_data *ntpdata)
 void ntp_clear(unsigned int tkid, s64 cs_tick_adj)
 {
 	tk_ntp_data[tkid].cs_tick_adj = cs_tick_adj;
-	__ntp_clear(&tk_ntp_data[tkid]);
+	__ntp_clear(tkid);
 }
 
 
@@ -405,21 +406,19 @@ static inline int signof(s64 x)
 
 static s64 ntp_drain_time_offset(unsigned int tkid, s64 amount)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[tkid];
-
 	/* Only drain if amount and time_offset have the same sign */
-	if (!amount || signof(amount) != signof(ntpdata->time_offset))
+	if (!amount || signof(amount) != signof(tk_ntp_data[tkid].time_offset))
 		return amount;
 
 	/* Clamp: don't overshoot zero */
-	if (abs(amount) > abs(ntpdata->time_offset)) {
-		s64 undrained = amount - ntpdata->time_offset;
+	if (abs(amount) > abs(tk_ntp_data[tkid].time_offset)) {
+		s64 undrained = amount - tk_ntp_data[tkid].time_offset;
 
-		ntpdata->time_offset = 0;
+		tk_ntp_data[tkid].time_offset = 0;
 		return undrained;
 	}
 
-	ntpdata->time_offset -= amount;
+	tk_ntp_data[tkid].time_offset -= amount;
 	return 0;
 }
 
@@ -439,10 +438,9 @@ static s64 ntp_drain_time_offset(unsigned int tkid, s64 amount)
  */
 static s64 ntp_drain_time_adjust(unsigned int tkid, s64 amount, unsigned int shift)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[tkid];
 	/* Sign reference: time_adjust if any whole us remain, else the drawer */
-	s64 ref = ntpdata->time_adjust ? (s64)ntpdata->time_adjust
-				       : ntpdata->time_adjust_frac;
+	s64 ref = tk_ntp_data[tkid].time_adjust ? (s64)tk_ntp_data[tkid].time_adjust
+						: tk_ntp_data[tkid].time_adjust_frac;
 	s64 deliver, deficit, claimed;
 
 	if (!amount || !ref || signof(amount) != signof(ref))
@@ -458,29 +456,29 @@ static s64 ntp_drain_time_adjust(unsigned int tkid, s64 amount, unsigned int shi
 		      (s64)MAX_TICKADJ_SCALED << shift);
 
 	/* Top up the sub-µs drawer from whole-µs time_adjust as needed */
-	deficit = deliver - abs(ntpdata->time_adjust_frac);
-	if (deficit > 0 && ntpdata->time_adjust) {
+	deficit = deliver - abs(tk_ntp_data[tkid].time_adjust_frac);
+	if (deficit > 0 && tk_ntp_data[tkid].time_adjust) {
 		long borrow = div64_u64(deficit + ONE_US_NS - 1, ONE_US_NS);
 
-		if (ntpdata->time_adjust > 0) {
-			borrow = min(borrow, ntpdata->time_adjust);
-			ntpdata->time_adjust	  -= borrow;
-			ntpdata->time_adjust_frac += (s64)borrow * ONE_US_NS;
+		if (tk_ntp_data[tkid].time_adjust > 0) {
+			borrow = min(borrow, tk_ntp_data[tkid].time_adjust);
+			tk_ntp_data[tkid].time_adjust	  -= borrow;
+			tk_ntp_data[tkid].time_adjust_frac += (s64)borrow * ONE_US_NS;
 		} else {
 			/* Clamp without negating time_adjust (UB for LONG_MIN) */
-			if (ntpdata->time_adjust > -borrow)
-				borrow = -ntpdata->time_adjust;
-			ntpdata->time_adjust	  += borrow;
-			ntpdata->time_adjust_frac -= (s64)borrow * ONE_US_NS;
+			if (tk_ntp_data[tkid].time_adjust > -borrow)
+				borrow = -tk_ntp_data[tkid].time_adjust;
+			tk_ntp_data[tkid].time_adjust	  += borrow;
+			tk_ntp_data[tkid].time_adjust_frac -= (s64)borrow * ONE_US_NS;
 		}
 	}
 
 	/* Never deliver more than the drawer holds */
-	deliver = min(deliver, abs(ntpdata->time_adjust_frac));
-	if (ntpdata->time_adjust_frac > 0)
-		ntpdata->time_adjust_frac -= deliver;
+	deliver = min(deliver, abs(tk_ntp_data[tkid].time_adjust_frac));
+	if (tk_ntp_data[tkid].time_adjust_frac > 0)
+		tk_ntp_data[tkid].time_adjust_frac -= deliver;
 	else
-		ntpdata->time_adjust_frac += deliver;
+		tk_ntp_data[tkid].time_adjust_frac += deliver;
 
 	/* Return the unclaimed remainder in ÷HZ drain units for time_offset */
 	claimed = div_s64(deliver, NTP_INTERVAL_FREQ);
@@ -522,7 +520,7 @@ s64 ntp_drain_skew(unsigned int tkid, s64 amount, unsigned int shift)
  * with its sign; the same real magnitude comes off time_adjust in the opposite
  * direction. Clamped so neither tracker is driven past zero.
  */
-static void ntp_transfer_offset_adjust(struct ntp_data *ntpdata, s64 amount)
+static void ntp_transfer_offset_adjust(unsigned int tkid, s64 amount)
 {
 	s64 frac_delta, carry;
 
@@ -531,8 +529,8 @@ static void ntp_transfer_offset_adjust(struct ntp_data *ntpdata, s64 amount)
 	 * normally bounded below it by ntp_offset_chunk(), but the ±1 skew_delta
 	 * floor for a tiny time_offset can exceed it, so clamp.
 	 */
-	if (abs(amount) > abs(ntpdata->time_offset))
-		amount = ntpdata->time_offset;
+	if (abs(amount) > abs(tk_ntp_data[tkid].time_offset))
+		amount = tk_ntp_data[tkid].time_offset;
 	if (!amount)
 		return;
 
@@ -544,15 +542,15 @@ static void ntp_transfer_offset_adjust(struct ntp_data *ntpdata, s64 amount)
 	 */
 	frac_delta = amount * NTP_INTERVAL_FREQ;
 
-	ntpdata->time_offset -= amount;
+	tk_ntp_data[tkid].time_offset -= amount;
 
 	/* Add the matching phase to time_adjust, carrying whole µs (O(1)). */
-	ntpdata->time_adjust_frac += frac_delta;
-	if (ntpdata->time_adjust_frac >= ONE_US_NS ||
-	    ntpdata->time_adjust_frac <= -ONE_US_NS) {
-		carry = div64_s64(ntpdata->time_adjust_frac, ONE_US_NS);
-		ntpdata->time_adjust	  += carry;
-		ntpdata->time_adjust_frac -= carry * ONE_US_NS;
+	tk_ntp_data[tkid].time_adjust_frac += frac_delta;
+	if (tk_ntp_data[tkid].time_adjust_frac >= ONE_US_NS ||
+	    tk_ntp_data[tkid].time_adjust_frac <= -ONE_US_NS) {
+		carry = div64_s64(tk_ntp_data[tkid].time_adjust_frac, ONE_US_NS);
+		tk_ntp_data[tkid].time_adjust	  += carry;
+		tk_ntp_data[tkid].time_adjust_frac -= carry * ONE_US_NS;
 	}
 
 	/*
@@ -563,12 +561,12 @@ static void ntp_transfer_offset_adjust(struct ntp_data *ntpdata, s64 amount)
 	 * it over-deliver phase that was never removed from the pile. Borrow or
 	 * repay a single whole µs to realign; the total phase is unchanged.
 	 */
-	if (ntpdata->time_adjust > 0 && ntpdata->time_adjust_frac < 0) {
-		ntpdata->time_adjust--;
-		ntpdata->time_adjust_frac += ONE_US_NS;
-	} else if (ntpdata->time_adjust < 0 && ntpdata->time_adjust_frac > 0) {
-		ntpdata->time_adjust++;
-		ntpdata->time_adjust_frac -= ONE_US_NS;
+	if (tk_ntp_data[tkid].time_adjust > 0 && tk_ntp_data[tkid].time_adjust_frac < 0) {
+		tk_ntp_data[tkid].time_adjust--;
+		tk_ntp_data[tkid].time_adjust_frac += ONE_US_NS;
+	} else if (tk_ntp_data[tkid].time_adjust < 0 && tk_ntp_data[tkid].time_adjust_frac > 0) {
+		tk_ntp_data[tkid].time_adjust++;
+		tk_ntp_data[tkid].time_adjust_frac -= ONE_US_NS;
 	}
 }
 
@@ -582,13 +580,12 @@ static void ntp_transfer_offset_adjust(struct ntp_data *ntpdata, s64 amount)
  */
 ktime_t ntp_get_next_leap(unsigned int tkid)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[TIMEKEEPER_CORE];
-
 	if (tkid != TIMEKEEPER_CORE)
 		return KTIME_MAX;
 
-	if ((ntpdata->time_state == TIME_INS) && (ntpdata->time_status & STA_INS))
-		return ktime_set(ntpdata->ntp_next_leap_sec, 0);
+	if ((tk_ntp_data[TIMEKEEPER_CORE].time_state == TIME_INS) &&
+	    (tk_ntp_data[TIMEKEEPER_CORE].time_status & STA_INS))
+		return ktime_set(tk_ntp_data[TIMEKEEPER_CORE].ntp_next_leap_sec, 0);
 
 	return KTIME_MAX;
 }
@@ -605,7 +602,6 @@ ktime_t ntp_get_next_leap(unsigned int tkid)
  */
 int second_overflow(unsigned int tkid, time64_t secs)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[tkid];
 	int leap = 0;
 	s32 rem;
 
@@ -614,60 +610,60 @@ int second_overflow(unsigned int tkid, time64_t secs)
 	 * day, the system clock is set back one second; if in leap-delete
 	 * state, the system clock is set ahead one second.
 	 */
-	switch (ntpdata->time_state) {
+	switch (tk_ntp_data[tkid].time_state) {
 	case TIME_OK:
-		if (ntpdata->time_status & STA_INS) {
-			ntpdata->time_state = TIME_INS;
+		if (tk_ntp_data[tkid].time_status & STA_INS) {
+			tk_ntp_data[tkid].time_state = TIME_INS;
 			div_s64_rem(secs, SECS_PER_DAY, &rem);
-			ntpdata->ntp_next_leap_sec = secs + SECS_PER_DAY - rem;
-		} else if (ntpdata->time_status & STA_DEL) {
-			ntpdata->time_state = TIME_DEL;
+			tk_ntp_data[tkid].ntp_next_leap_sec = secs + SECS_PER_DAY - rem;
+		} else if (tk_ntp_data[tkid].time_status & STA_DEL) {
+			tk_ntp_data[tkid].time_state = TIME_DEL;
 			div_s64_rem(secs + 1, SECS_PER_DAY, &rem);
-			ntpdata->ntp_next_leap_sec = secs + SECS_PER_DAY - rem;
+			tk_ntp_data[tkid].ntp_next_leap_sec = secs + SECS_PER_DAY - rem;
 		}
 		break;
 	case TIME_INS:
-		if (!(ntpdata->time_status & STA_INS)) {
-			ntpdata->ntp_next_leap_sec = TIME64_MAX;
-			ntpdata->time_state = TIME_OK;
-		} else if (secs == ntpdata->ntp_next_leap_sec) {
+		if (!(tk_ntp_data[tkid].time_status & STA_INS)) {
+			tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
+			tk_ntp_data[tkid].time_state = TIME_OK;
+		} else if (secs == tk_ntp_data[tkid].ntp_next_leap_sec) {
 			leap = -1;
-			ntpdata->time_state = TIME_OOP;
+			tk_ntp_data[tkid].time_state = TIME_OOP;
 			pr_notice("Clock: inserting leap second 23:59:60 UTC\n");
 		}
 		break;
 	case TIME_DEL:
-		if (!(ntpdata->time_status & STA_DEL)) {
-			ntpdata->ntp_next_leap_sec = TIME64_MAX;
-			ntpdata->time_state = TIME_OK;
-		} else if (secs == ntpdata->ntp_next_leap_sec) {
+		if (!(tk_ntp_data[tkid].time_status & STA_DEL)) {
+			tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
+			tk_ntp_data[tkid].time_state = TIME_OK;
+		} else if (secs == tk_ntp_data[tkid].ntp_next_leap_sec) {
 			leap = 1;
-			ntpdata->ntp_next_leap_sec = TIME64_MAX;
-			ntpdata->time_state = TIME_WAIT;
+			tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
+			tk_ntp_data[tkid].time_state = TIME_WAIT;
 			pr_notice("Clock: deleting leap second 23:59:59 UTC\n");
 		}
 		break;
 	case TIME_OOP:
-		ntpdata->ntp_next_leap_sec = TIME64_MAX;
-		ntpdata->time_state = TIME_WAIT;
+		tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
+		tk_ntp_data[tkid].time_state = TIME_WAIT;
 		break;
 	case TIME_WAIT:
-		if (!(ntpdata->time_status & (STA_INS | STA_DEL)))
-			ntpdata->time_state = TIME_OK;
+		if (!(tk_ntp_data[tkid].time_status & (STA_INS | STA_DEL)))
+			tk_ntp_data[tkid].time_state = TIME_OK;
 		break;
 	}
 
 	/* Bump the maxerror field */
-	ntpdata->time_maxerror += MAXFREQ / NSEC_PER_USEC;
-	if (ntpdata->time_maxerror > NTP_PHASE_LIMIT) {
-		ntpdata->time_maxerror = NTP_PHASE_LIMIT;
-		ntpdata->time_status |= STA_UNSYNC;
+	tk_ntp_data[tkid].time_maxerror += MAXFREQ / NSEC_PER_USEC;
+	if (tk_ntp_data[tkid].time_maxerror > NTP_PHASE_LIMIT) {
+		tk_ntp_data[tkid].time_maxerror = NTP_PHASE_LIMIT;
+		tk_ntp_data[tkid].time_status |= STA_UNSYNC;
 	}
 
 	/* Compute the phase adjustment for the next second */
 
 	/* Check PPS signal */
-	pps_dec_valid(ntpdata);
+	pps_dec_valid(tkid);
 
 	/*
 	 * Set the per-tick skew rate for the next second. This is in
@@ -679,9 +675,9 @@ int second_overflow(unsigned int tkid, time64_t secs)
 	 * time_offset or time_adjust, and the rest ends up in ntp_error
 	 * which drives the selection of 'mult' immediately each tick.
 	 */
-	if (ntpdata->time_offset || ntpdata->time_adjust ||
-	    ntpdata->time_adjust_frac) {
-		s64 off_chunk = ntp_offset_chunk(ntpdata, ntpdata->time_offset);
+	if (tk_ntp_data[tkid].time_offset || tk_ntp_data[tkid].time_adjust ||
+	    tk_ntp_data[tkid].time_adjust_frac) {
+		s64 off_chunk = ntp_offset_chunk(tkid, tk_ntp_data[tkid].time_offset);
 		s64 adj_chunk = 0, net;
 
 		/*
@@ -690,22 +686,22 @@ int second_overflow(unsigned int tkid, time64_t secs)
 		 * of stalling just above it.
 		 */
 		if (!off_chunk)
-			off_chunk = ntpdata->time_offset;
+			off_chunk = tk_ntp_data[tkid].time_offset;
 
-		if (ntpdata->time_adjust || ntpdata->time_adjust_frac) {
+		if (tk_ntp_data[tkid].time_adjust || tk_ntp_data[tkid].time_adjust_frac) {
 			s64 adj;
 
-			if (ntpdata->time_adjust >= MAX_TICKADJ)
+			if (tk_ntp_data[tkid].time_adjust >= MAX_TICKADJ)
 				adj = MAX_TICKADJ * ONE_US_NS;
-			else if (ntpdata->time_adjust <= -MAX_TICKADJ)
+			else if (tk_ntp_data[tkid].time_adjust <= -MAX_TICKADJ)
 				adj = -MAX_TICKADJ * ONE_US_NS;
 			else
-				adj = ntpdata->time_adjust * ONE_US_NS +
-					ntpdata->time_adjust_frac;
+				adj = tk_ntp_data[tkid].time_adjust * ONE_US_NS +
+					tk_ntp_data[tkid].time_adjust_frac;
 
 			adj_chunk = div_s64(adj, NTP_INTERVAL_FREQ);
 			if (!adj_chunk)
-				adj_chunk = signof(ntpdata->time_adjust_frac);
+				adj_chunk = signof(tk_ntp_data[tkid].time_adjust_frac);
 		}
 
 		/*
@@ -717,16 +713,16 @@ int second_overflow(unsigned int tkid, time64_t secs)
 		if (off_chunk && adj_chunk && signof(off_chunk) != signof(adj_chunk)) {
 			s64 conflict = min(abs(off_chunk), abs(adj_chunk));
 
-			ntp_transfer_offset_adjust(ntpdata, signof(off_chunk) * conflict);
+			ntp_transfer_offset_adjust(tkid, signof(off_chunk) * conflict);
 		}
 
 		/* Net is what the clock delivers; reduce to per-tick, then floor. */
 		net = off_chunk + adj_chunk;
-		ntpdata->skew_delta = div_s64(net, NTP_INTERVAL_FREQ);
-		if (!ntpdata->skew_delta && net)
-			ntpdata->skew_delta = signof(net);
+		tk_ntp_data[tkid].skew_delta = div_s64(net, NTP_INTERVAL_FREQ);
+		if (!tk_ntp_data[tkid].skew_delta && net)
+			tk_ntp_data[tkid].skew_delta = signof(net);
 	} else {
-		ntpdata->skew_delta = 0;
+		tk_ntp_data[tkid].skew_delta = 0;
 	}
 
 	return leap;
@@ -734,13 +730,18 @@ int second_overflow(unsigned int tkid, time64_t secs)
 
 #if defined(CONFIG_GENERIC_CMOS_UPDATE) || defined(CONFIG_RTC_SYSTOHC)
 static void sync_hw_clock(struct work_struct *work);
-static DECLARE_WORK(sync_work, sync_hw_clock);
-static struct hrtimer sync_hrtimer;
+__unsafe static DECLARE_WORK(sync_work, sync_hw_clock);
+__unsafe static struct hrtimer sync_hrtimer;
 #define SYNC_PERIOD_NS (11ULL * 60 * NSEC_PER_SEC)
+
+__unsafe static __always_inline void ntp_queue_sync_work(void)
+{
+	queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
+}
 
 static enum hrtimer_restart sync_timer_callback(struct hrtimer *timer)
 {
-	__unsafe { queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work); }
+	ntp_queue_sync_work();
 
 	return HRTIMER_NORESTART;
 }
@@ -926,7 +927,7 @@ void ntp_notify_cmos_timer(bool offset_set)
 	 * just a pointless work scheduled.
 	 */
 	if (ntp_synced() && !hrtimer_is_queued(&sync_hrtimer))
-		__unsafe { queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work); }
+		ntp_queue_sync_work();
 }
 
 static void __init ntp_init_cmos_sync(void)
@@ -940,72 +941,72 @@ static inline void __init ntp_init_cmos_sync(void) { }
 /*
  * Propagate a new txc->status value into the NTP state:
  */
-static inline void process_adj_status(struct ntp_data *ntpdata, const struct __kernel_timex *txc)
+static inline void process_adj_status(unsigned int tkid, const struct __kernel_timex *txc)
 {
-	if ((ntpdata->time_status & STA_PLL) && !(txc->status & STA_PLL)) {
-		ntpdata->time_state = TIME_OK;
-		ntpdata->time_status = STA_UNSYNC;
-		ntpdata->ntp_next_leap_sec = TIME64_MAX;
+	if ((tk_ntp_data[tkid].time_status & STA_PLL) && !(txc->status & STA_PLL)) {
+		tk_ntp_data[tkid].time_state = TIME_OK;
+		tk_ntp_data[tkid].time_status = STA_UNSYNC;
+		tk_ntp_data[tkid].ntp_next_leap_sec = TIME64_MAX;
 		/* Restart PPS frequency calibration */
-		pps_reset_freq_interval(ntpdata);
+		pps_reset_freq_interval(tkid);
 	}
 
 	/*
 	 * If we turn on PLL adjustments then reset the
 	 * reference time to current time.
 	 */
-	if (!(ntpdata->time_status & STA_PLL) && (txc->status & STA_PLL))
-		ntpdata->time_reftime = ktime_get_ntp_seconds(ntpdata - tk_ntp_data);
+	if (!(tk_ntp_data[tkid].time_status & STA_PLL) && (txc->status & STA_PLL))
+		tk_ntp_data[tkid].time_reftime = ktime_get_ntp_seconds(tkid);
 
 	/* only set allowed bits */
-	ntpdata->time_status &= STA_RONLY;
-	ntpdata->time_status |= txc->status & ~STA_RONLY;
+	tk_ntp_data[tkid].time_status &= STA_RONLY;
+	tk_ntp_data[tkid].time_status |= txc->status & ~STA_RONLY;
 }
 
-static inline void process_adjtimex_modes(struct ntp_data *ntpdata, const struct __kernel_timex *txc,
+static inline void process_adjtimex_modes(unsigned int tkid, const struct __kernel_timex *txc,
 					  s32 *time_tai)
 {
 	if (txc->modes & ADJ_STATUS)
-		process_adj_status(ntpdata, txc);
+		process_adj_status(tkid, txc);
 
 	if (txc->modes & ADJ_NANO)
-		ntpdata->time_status |= STA_NANO;
+		tk_ntp_data[tkid].time_status |= STA_NANO;
 
 	if (txc->modes & ADJ_MICRO)
-		ntpdata->time_status &= ~STA_NANO;
+		tk_ntp_data[tkid].time_status &= ~STA_NANO;
 
 	if (txc->modes & ADJ_FREQUENCY) {
-		ntpdata->time_freq = txc->freq * PPM_SCALE;
-		ntpdata->time_freq = min(ntpdata->time_freq, MAXFREQ_SCALED);
-		ntpdata->time_freq = max(ntpdata->time_freq, -MAXFREQ_SCALED);
+		tk_ntp_data[tkid].time_freq = txc->freq * PPM_SCALE;
+		tk_ntp_data[tkid].time_freq = min(tk_ntp_data[tkid].time_freq, MAXFREQ_SCALED);
+		tk_ntp_data[tkid].time_freq = max(tk_ntp_data[tkid].time_freq, -MAXFREQ_SCALED);
 		/* Update pps_freq */
-		pps_set_freq(ntpdata);
+		pps_set_freq(tkid);
 	}
 
 	if (txc->modes & ADJ_MAXERROR)
-		ntpdata->time_maxerror = clamp(txc->maxerror, 0, NTP_PHASE_LIMIT);
+		tk_ntp_data[tkid].time_maxerror = clamp(txc->maxerror, 0, NTP_PHASE_LIMIT);
 
 	if (txc->modes & ADJ_ESTERROR)
-		ntpdata->time_esterror = clamp(txc->esterror, 0, NTP_PHASE_LIMIT);
+		tk_ntp_data[tkid].time_esterror = clamp(txc->esterror, 0, NTP_PHASE_LIMIT);
 
 	if (txc->modes & ADJ_TIMECONST) {
-		ntpdata->time_constant = clamp(txc->constant, 0, MAXTC);
-		if (!(ntpdata->time_status & STA_NANO))
-			ntpdata->time_constant += 4;
-		ntpdata->time_constant = clamp(ntpdata->time_constant, 0, MAXTC);
+		tk_ntp_data[tkid].time_constant = clamp(txc->constant, 0, MAXTC);
+		if (!(tk_ntp_data[tkid].time_status & STA_NANO))
+			tk_ntp_data[tkid].time_constant += 4;
+		tk_ntp_data[tkid].time_constant = clamp(tk_ntp_data[tkid].time_constant, 0, MAXTC);
 	}
 
 	if (txc->modes & ADJ_TAI && txc->constant >= 0 && txc->constant <= MAX_TAI_OFFSET)
 		*time_tai = txc->constant;
 
 	if (txc->modes & ADJ_OFFSET)
-		ntp_update_offset(ntpdata, txc->offset);
+		ntp_update_offset(tkid, txc->offset);
 
 	if (txc->modes & ADJ_TICK)
-		ntpdata->tick_usec = txc->tick;
+		tk_ntp_data[tkid].tick_usec = txc->tick;
 
 	if (txc->modes & (ADJ_TICK|ADJ_FREQUENCY|ADJ_OFFSET))
-		ntp_update_frequency(ntpdata);
+		ntp_update_frequency(tkid);
 }
 
 /*
@@ -1015,81 +1016,83 @@ static inline void process_adjtimex_modes(struct ntp_data *ntpdata, const struct
 int ntp_adjtimex(unsigned int tkid, struct __kernel_timex *txc, const struct timespec64 *ts,
 		 s32 *time_tai, struct audit_ntp_data *ad)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[tkid];
 	int result;
 
 	if (txc->modes & ADJ_ADJTIME) {
-		long save_adjust = ntpdata->time_adjust;
+		long save_adjust = tk_ntp_data[tkid].time_adjust;
 
 		if (!(txc->modes & ADJ_OFFSET_READONLY)) {
 			/* adjtime() is independent from ntp_adjtime() */
-			ntpdata->time_adjust = txc->offset;
-			ntpdata->time_adjust_frac = 0;
-			ntp_update_frequency(ntpdata);
+			tk_ntp_data[tkid].time_adjust = txc->offset;
+			tk_ntp_data[tkid].time_adjust_frac = 0;
+			ntp_update_frequency(tkid);
 
 			audit_ntp_set_old(ad, AUDIT_NTP_ADJUST,	save_adjust);
-			audit_ntp_set_new(ad, AUDIT_NTP_ADJUST,	ntpdata->time_adjust);
+			audit_ntp_set_new(ad, AUDIT_NTP_ADJUST,	tk_ntp_data[tkid].time_adjust);
 		}
 		txc->offset = save_adjust;
 	} else {
 		/* If there are input parameters, then process them: */
 		if (txc->modes) {
-			audit_ntp_set_old(ad, AUDIT_NTP_OFFSET,	ntpdata->time_offset);
-			audit_ntp_set_old(ad, AUDIT_NTP_FREQ,	ntpdata->time_freq);
-			audit_ntp_set_old(ad, AUDIT_NTP_STATUS,	ntpdata->time_status);
+			audit_ntp_set_old(ad, AUDIT_NTP_OFFSET,	tk_ntp_data[tkid].time_offset);
+			audit_ntp_set_old(ad, AUDIT_NTP_FREQ,	tk_ntp_data[tkid].time_freq);
+			audit_ntp_set_old(ad, AUDIT_NTP_STATUS,	tk_ntp_data[tkid].time_status);
 			audit_ntp_set_old(ad, AUDIT_NTP_TAI,	*time_tai);
-			audit_ntp_set_old(ad, AUDIT_NTP_TICK,	ntpdata->tick_usec);
+			audit_ntp_set_old(ad, AUDIT_NTP_TICK,	tk_ntp_data[tkid].tick_usec);
 
-			process_adjtimex_modes(ntpdata, txc, time_tai);
+			process_adjtimex_modes(tkid, txc, time_tai);
 
-			audit_ntp_set_new(ad, AUDIT_NTP_OFFSET,	ntpdata->time_offset);
-			audit_ntp_set_new(ad, AUDIT_NTP_FREQ,	ntpdata->time_freq);
-			audit_ntp_set_new(ad, AUDIT_NTP_STATUS,	ntpdata->time_status);
+			audit_ntp_set_new(ad, AUDIT_NTP_OFFSET,	tk_ntp_data[tkid].time_offset);
+			audit_ntp_set_new(ad, AUDIT_NTP_FREQ,	tk_ntp_data[tkid].time_freq);
+			audit_ntp_set_new(ad, AUDIT_NTP_STATUS,	tk_ntp_data[tkid].time_status);
 			audit_ntp_set_new(ad, AUDIT_NTP_TAI,	*time_tai);
-			audit_ntp_set_new(ad, AUDIT_NTP_TICK,	ntpdata->tick_usec);
+			audit_ntp_set_new(ad, AUDIT_NTP_TICK,	tk_ntp_data[tkid].tick_usec);
 		}
 
-		txc->offset = shift_right(ntpdata->time_offset * NTP_INTERVAL_FREQ, NTP_SCALE_SHIFT);
-		if (!(ntpdata->time_status & STA_NANO))
+		txc->offset = shift_right(tk_ntp_data[tkid].time_offset * NTP_INTERVAL_FREQ, NTP_SCALE_SHIFT);
+		if (!(tk_ntp_data[tkid].time_status & STA_NANO))
 			txc->offset = div_s64(txc->offset, NSEC_PER_USEC);
 	}
 
-	result = ntpdata->time_state;
-	if (is_error_status(ntpdata->time_status))
+	result = tk_ntp_data[tkid].time_state;
+	if (is_error_status(tk_ntp_data[tkid].time_status))
 		result = TIME_ERROR;
 
-	txc->freq	   = shift_right((ntpdata->time_freq >> PPM_SCALE_INV_SHIFT) *
+	txc->freq	   = shift_right((tk_ntp_data[tkid].time_freq >> PPM_SCALE_INV_SHIFT) *
 					 PPM_SCALE_INV, NTP_SCALE_SHIFT);
-	txc->maxerror	   = ntpdata->time_maxerror;
-	txc->esterror	   = ntpdata->time_esterror;
-	txc->status	   = ntpdata->time_status;
-	txc->constant	   = ntpdata->time_constant;
+	txc->maxerror	   = tk_ntp_data[tkid].time_maxerror;
+	txc->esterror	   = tk_ntp_data[tkid].time_esterror;
+	txc->status	   = tk_ntp_data[tkid].time_status;
+	txc->constant	   = tk_ntp_data[tkid].time_constant;
 	txc->precision	   = 1;
 	txc->tolerance	   = MAXFREQ_SCALED / PPM_SCALE;
-	txc->tick	   = ntpdata->tick_usec;
+	txc->tick	   = tk_ntp_data[tkid].tick_usec;
 	txc->tai	   = *time_tai;
 
 	/* Fill PPS status fields */
-	pps_fill_timex(ntpdata, txc);
+	pps_fill_timex(tkid, txc);
 
 	txc->time.tv_sec = ts->tv_sec;
 	txc->time.tv_usec = ts->tv_nsec;
-	if (!(ntpdata->time_status & STA_NANO))
+	if (!(tk_ntp_data[tkid].time_status & STA_NANO))
 		txc->time.tv_usec = ts->tv_nsec / NSEC_PER_USEC;
 
 	/* Handle leapsec adjustments */
-	if (unlikely(ts->tv_sec >= ntpdata->ntp_next_leap_sec)) {
-		if ((ntpdata->time_state == TIME_INS) && (ntpdata->time_status & STA_INS)) {
+	if (unlikely(ts->tv_sec >= tk_ntp_data[tkid].ntp_next_leap_sec)) {
+		if ((tk_ntp_data[tkid].time_state == TIME_INS) &&
+		    (tk_ntp_data[tkid].time_status & STA_INS)) {
 			result = TIME_OOP;
 			txc->tai++;
 			txc->time.tv_sec--;
 		}
-		if ((ntpdata->time_state == TIME_DEL) && (ntpdata->time_status & STA_DEL)) {
+		if ((tk_ntp_data[tkid].time_state == TIME_DEL) &&
+		    (tk_ntp_data[tkid].time_status & STA_DEL)) {
 			result = TIME_WAIT;
 			txc->tai--;
 			txc->time.tv_sec++;
 		}
-		if ((ntpdata->time_state == TIME_OOP) && (ts->tv_sec == ntpdata->ntp_next_leap_sec))
+		if ((tk_ntp_data[tkid].time_state == TIME_OOP) &&
+		    (ts->tv_sec == tk_ntp_data[tkid].ntp_next_leap_sec))
 			result = TIME_WAIT;
 	}
 
@@ -1129,35 +1132,35 @@ static inline struct pps_normtime pps_normalize_ts(struct timespec64 ts)
 }
 
 /* Get current phase correction and jitter */
-static inline long pps_phase_filter_get(struct ntp_data *ntpdata, long *jitter)
+static inline long pps_phase_filter_get(unsigned int tkid, long *jitter)
 {
-	*jitter = ntpdata->pps_tf[0] - ntpdata->pps_tf[1];
+	*jitter = tk_ntp_data[tkid].pps_tf[0] - tk_ntp_data[tkid].pps_tf[1];
 	if (*jitter < 0)
 		*jitter = -*jitter;
 
 	/* TODO: test various filters */
-	return ntpdata->pps_tf[0];
+	return tk_ntp_data[tkid].pps_tf[0];
 }
 
 /* Add the sample to the phase filter */
-static inline void pps_phase_filter_add(struct ntp_data *ntpdata, long err)
+static inline void pps_phase_filter_add(unsigned int tkid, long err)
 {
-	ntpdata->pps_tf[2] = ntpdata->pps_tf[1];
-	ntpdata->pps_tf[1] = ntpdata->pps_tf[0];
-	ntpdata->pps_tf[0] = err;
+	tk_ntp_data[tkid].pps_tf[2] = tk_ntp_data[tkid].pps_tf[1];
+	tk_ntp_data[tkid].pps_tf[1] = tk_ntp_data[tkid].pps_tf[0];
+	tk_ntp_data[tkid].pps_tf[0] = err;
 }
 
 /*
  * Decrease frequency calibration interval length. It is halved after four
  * consecutive unstable intervals.
  */
-static inline void pps_dec_freq_interval(struct ntp_data *ntpdata)
+static inline void pps_dec_freq_interval(unsigned int tkid)
 {
-	if (--ntpdata->pps_intcnt <= -PPS_INTCOUNT) {
-		ntpdata->pps_intcnt = -PPS_INTCOUNT;
-		if (ntpdata->pps_shift > PPS_INTMIN) {
-			ntpdata->pps_shift--;
-			ntpdata->pps_intcnt = 0;
+	if (--tk_ntp_data[tkid].pps_intcnt <= -PPS_INTCOUNT) {
+		tk_ntp_data[tkid].pps_intcnt = -PPS_INTCOUNT;
+		if (tk_ntp_data[tkid].pps_shift > PPS_INTMIN) {
+			tk_ntp_data[tkid].pps_shift--;
+			tk_ntp_data[tkid].pps_intcnt = 0;
 		}
 	}
 }
@@ -1166,13 +1169,13 @@ static inline void pps_dec_freq_interval(struct ntp_data *ntpdata)
  * Increase frequency calibration interval length. It is doubled after
  * four consecutive stable intervals.
  */
-static inline void pps_inc_freq_interval(struct ntp_data *ntpdata)
+static inline void pps_inc_freq_interval(unsigned int tkid)
 {
-	if (++ntpdata->pps_intcnt >= PPS_INTCOUNT) {
-		ntpdata->pps_intcnt = PPS_INTCOUNT;
-		if (ntpdata->pps_shift < PPS_INTMAX) {
-			ntpdata->pps_shift++;
-			ntpdata->pps_intcnt = 0;
+	if (++tk_ntp_data[tkid].pps_intcnt >= PPS_INTCOUNT) {
+		tk_ntp_data[tkid].pps_intcnt = PPS_INTCOUNT;
+		if (tk_ntp_data[tkid].pps_shift < PPS_INTMAX) {
+			tk_ntp_data[tkid].pps_shift++;
+			tk_ntp_data[tkid].pps_intcnt = 0;
 		}
 	}
 }
@@ -1187,16 +1190,16 @@ static inline void pps_inc_freq_interval(struct ntp_data *ntpdata)
  * too long, the data are discarded.
  * Returns the difference between old and new frequency values.
  */
-static long hardpps_update_freq(struct ntp_data *ntpdata, struct pps_normtime freq_norm)
+static long hardpps_update_freq(unsigned int tkid, struct pps_normtime freq_norm)
 {
 	long delta, delta_mod;
 	s64 ftemp;
 
 	/* Check if the frequency interval was too long */
-	if (freq_norm.sec > (2 << ntpdata->pps_shift)) {
-		ntpdata->time_status |= STA_PPSERROR;
-		ntpdata->pps_errcnt++;
-		pps_dec_freq_interval(ntpdata);
+	if (freq_norm.sec > (2 << tk_ntp_data[tkid].pps_shift)) {
+		tk_ntp_data[tkid].time_status |= STA_PPSERROR;
+		tk_ntp_data[tkid].pps_errcnt++;
+		pps_dec_freq_interval(tkid);
 		printk_deferred(KERN_ERR "hardpps: PPSERROR: interval too long - %lld s\n",
 				freq_norm.sec);
 		return 0;
@@ -1209,16 +1212,16 @@ static long hardpps_update_freq(struct ntp_data *ntpdata, struct pps_normtime fr
 	 */
 	ftemp = div_s64(((s64)(-freq_norm.nsec)) << NTP_SCALE_SHIFT,
 			freq_norm.sec);
-	delta = shift_right(ftemp - ntpdata->pps_freq, NTP_SCALE_SHIFT);
-	ntpdata->pps_freq = ftemp;
+	delta = shift_right(ftemp - tk_ntp_data[tkid].pps_freq, NTP_SCALE_SHIFT);
+	tk_ntp_data[tkid].pps_freq = ftemp;
 	if (delta > PPS_MAXWANDER || delta < -PPS_MAXWANDER) {
 		printk_deferred(KERN_WARNING "hardpps: PPSWANDER: change=%ld\n", delta);
-		ntpdata->time_status |= STA_PPSWANDER;
-		ntpdata->pps_stbcnt++;
-		pps_dec_freq_interval(ntpdata);
+		tk_ntp_data[tkid].time_status |= STA_PPSWANDER;
+		tk_ntp_data[tkid].pps_stbcnt++;
+		pps_dec_freq_interval(tkid);
 	} else {
 		/* Good sample */
-		pps_inc_freq_interval(ntpdata);
+		pps_inc_freq_interval(tkid);
 	}
 
 	/*
@@ -1228,48 +1231,49 @@ static long hardpps_update_freq(struct ntp_data *ntpdata, struct pps_normtime fr
 	delta_mod = delta;
 	if (delta_mod < 0)
 		delta_mod = -delta_mod;
-	ntpdata->pps_stabil += (div_s64(((s64)delta_mod) << (NTP_SCALE_SHIFT - SHIFT_USEC),
-				     NSEC_PER_USEC) - ntpdata->pps_stabil) >> PPS_INTMIN;
+	tk_ntp_data[tkid].pps_stabil += (div_s64(((s64)delta_mod) << (NTP_SCALE_SHIFT - SHIFT_USEC),
+				     NSEC_PER_USEC) - tk_ntp_data[tkid].pps_stabil) >> PPS_INTMIN;
 
 	/* If enabled, the system clock frequency is updated */
-	if ((ntpdata->time_status & STA_PPSFREQ) && !(ntpdata->time_status & STA_FREQHOLD)) {
-		ntpdata->time_freq = ntpdata->pps_freq;
-		ntp_update_frequency(ntpdata);
+	if ((tk_ntp_data[tkid].time_status & STA_PPSFREQ) &&
+	    !(tk_ntp_data[tkid].time_status & STA_FREQHOLD)) {
+		tk_ntp_data[tkid].time_freq = tk_ntp_data[tkid].pps_freq;
+		ntp_update_frequency(tkid);
 	}
 
 	return delta;
 }
 
 /* Correct REALTIME clock phase error against PPS signal */
-static void hardpps_update_phase(struct ntp_data *ntpdata, long error)
+static void hardpps_update_phase(unsigned int tkid, long error)
 {
 	long correction = -error;
 	long jitter;
 
 	/* Add the sample to the median filter */
-	pps_phase_filter_add(ntpdata, correction);
-	correction = pps_phase_filter_get(ntpdata, &jitter);
+	pps_phase_filter_add(tkid, correction);
+	correction = pps_phase_filter_get(tkid, &jitter);
 
 	/*
 	 * Nominal jitter is due to PPS signal noise. If it exceeds the
 	 * threshold, the sample is discarded; otherwise, if so enabled,
 	 * the time offset is updated.
 	 */
-	if (jitter > (ntpdata->pps_jitter << PPS_POPCORN)) {
+	if (jitter > (tk_ntp_data[tkid].pps_jitter << PPS_POPCORN)) {
 		printk_deferred(KERN_WARNING "hardpps: PPSJITTER: jitter=%ld, limit=%ld\n",
-				jitter, (ntpdata->pps_jitter << PPS_POPCORN));
-		ntpdata->time_status |= STA_PPSJITTER;
-		ntpdata->pps_jitcnt++;
-	} else if (ntpdata->time_status & STA_PPSTIME) {
+				jitter, (tk_ntp_data[tkid].pps_jitter << PPS_POPCORN));
+		tk_ntp_data[tkid].time_status |= STA_PPSJITTER;
+		tk_ntp_data[tkid].pps_jitcnt++;
+	} else if (tk_ntp_data[tkid].time_status & STA_PPSTIME) {
 		/* Correct the time using the phase offset */
-		ntpdata->time_offset = div_s64(((s64)correction) << NTP_SCALE_SHIFT,
+		tk_ntp_data[tkid].time_offset = div_s64(((s64)correction) << NTP_SCALE_SHIFT,
 					       NTP_INTERVAL_FREQ);
 		/* Cancel running adjtime() */
-		ntpdata->time_adjust = 0;
-		ntpdata->time_adjust_frac = 0;
+		tk_ntp_data[tkid].time_adjust = 0;
+		tk_ntp_data[tkid].time_adjust_frac = 0;
 	}
 	/* Update jitter */
-	ntpdata->pps_jitter += (jitter - ntpdata->pps_jitter) >> PPS_INTMIN;
+	tk_ntp_data[tkid].pps_jitter += (jitter - tk_ntp_data[tkid].pps_jitter) >> PPS_INTMIN;
 }
 
 /*
@@ -1286,29 +1290,29 @@ static void hardpps_update_phase(struct ntp_data *ntpdata, long error)
  */
 void __hardpps(const struct timespec64 *phase_ts, const struct timespec64 *raw_ts)
 {
-	struct ntp_data *ntpdata = &tk_ntp_data[TIMEKEEPER_CORE];
+	const unsigned int tkid = TIMEKEEPER_CORE;
 	struct pps_normtime pts_norm, freq_norm;
 
 	pts_norm = pps_normalize_ts(*phase_ts);
 
 	/* Clear the error bits, they will be set again if needed */
-	ntpdata->time_status &= ~(STA_PPSJITTER | STA_PPSWANDER | STA_PPSERROR);
+	tk_ntp_data[tkid].time_status &= ~(STA_PPSJITTER | STA_PPSWANDER | STA_PPSERROR);
 
 	/* indicate signal presence */
-	ntpdata->time_status |= STA_PPSSIGNAL;
-	ntpdata->pps_valid = PPS_VALID;
+	tk_ntp_data[tkid].time_status |= STA_PPSSIGNAL;
+	tk_ntp_data[tkid].pps_valid = PPS_VALID;
 
 	/*
 	 * When called for the first time, just start the frequency
 	 * interval
 	 */
-	if (unlikely(ntpdata->pps_fbase.tv_sec == 0)) {
-		ntpdata->pps_fbase = *raw_ts;
+	if (unlikely(tk_ntp_data[tkid].pps_fbase.tv_sec == 0)) {
+		tk_ntp_data[tkid].pps_fbase = *raw_ts;
 		return;
 	}
 
 	/* Ok, now we have a base for frequency calculation */
-	freq_norm = pps_normalize_ts(timespec64_sub(*raw_ts, ntpdata->pps_fbase));
+	freq_norm = pps_normalize_ts(timespec64_sub(*raw_ts, tk_ntp_data[tkid].pps_fbase));
 
 	/*
 	 * Check that the signal is in the range
@@ -1316,39 +1320,36 @@ void __hardpps(const struct timespec64 *phase_ts, const struct timespec64 *raw_t
 	 */
 	if ((freq_norm.sec == 0) || (freq_norm.nsec > MAXFREQ * freq_norm.sec) ||
 	    (freq_norm.nsec < -MAXFREQ * freq_norm.sec)) {
-		ntpdata->time_status |= STA_PPSJITTER;
+		tk_ntp_data[tkid].time_status |= STA_PPSJITTER;
 		/* Restart the frequency calibration interval */
-		ntpdata->pps_fbase = *raw_ts;
+		tk_ntp_data[tkid].pps_fbase = *raw_ts;
 		printk_deferred(KERN_ERR "hardpps: PPSJITTER: bad pulse\n");
 		return;
 	}
 
 	/* Signal is ok. Check if the current frequency interval is finished */
-	if (freq_norm.sec >= (1 << ntpdata->pps_shift)) {
-		ntpdata->pps_calcnt++;
+	if (freq_norm.sec >= (1 << tk_ntp_data[tkid].pps_shift)) {
+		tk_ntp_data[tkid].pps_calcnt++;
 		/* Restart the frequency calibration interval */
-		ntpdata->pps_fbase = *raw_ts;
-		hardpps_update_freq(ntpdata, freq_norm);
+		tk_ntp_data[tkid].pps_fbase = *raw_ts;
+		hardpps_update_freq(tkid, freq_norm);
 	}
 
-	hardpps_update_phase(ntpdata, pts_norm.nsec);
+	hardpps_update_phase(tkid, pts_norm.nsec);
 
 }
 #endif	/* CONFIG_NTP_PPS */
 
+__unsafe static __always_inline const char *__null_terminated
+ntp_forge_nt(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
 static int __init ntp_tick_adj_setup(char *str)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
-	int rc;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-	rc = kstrtos64(s, 0, &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
-#else
-	int rc = kstrtos64(str, 0, &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
-#endif
+	int rc = kstrtos64(ntp_forge_nt(str), 0,
+			   &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
 	if (rc)
 		return rc;
 
@@ -1360,6 +1361,6 @@ __setup("ntp_tick_adj=", ntp_tick_adj_setup);
 void __init ntp_init(void)
 {
 	for (int id = 0; id < TIMEKEEPERS_MAX; id++)
-		__ntp_clear(tk_ntp_data + id);
+		__ntp_clear(id);
 	ntp_init_cmos_sync();
 }

@@ -140,10 +140,26 @@ int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
 	if (prev_value == curr_value)
 		return 0;
 
-	if (c->notifiers)
-		blocking_notifier_call_chain(c->notifiers, curr_value, NULL);
+	if (c->notifiers) {
+		__unsafe {
+			blocking_notifier_call_chain(c->notifiers, curr_value, NULL);
+		}
+	}
 
 	return 1;
+}
+
+__unsafe static __always_inline s32
+pm_qos_flags_remove_and_or(struct pm_qos_flags *pqf,
+			   struct pm_qos_flags_request *req)
+{
+	s32 val = 0;
+
+	list_del(&req->node);
+	list_for_each_entry(req, &pqf->list, node)
+		val |= req->flags;
+
+	return val;
 }
 
 /**
@@ -154,11 +170,7 @@ int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
 static void pm_qos_flags_remove_req(struct pm_qos_flags *pqf,
 				    struct pm_qos_flags_request *req)
 {
-	s32 val = 0;
-
-	list_del(&req->node);
-	list_for_each_entry(req, &pqf->list, node)
-		val |= req->flags;
+	s32 val = pm_qos_flags_remove_and_or(pqf, req);
 
 	WRITE_ONCE(pqf->effective_flags, val);
 }
@@ -567,9 +579,7 @@ void freq_constraints_init(struct freq_constraints *qos)
 	c->no_constraint_value = FREQ_QOS_MIN_DEFAULT_VALUE;
 	c->type = PM_QOS_MAX;
 	c->notifiers = &qos->min_freq_notifiers;
-	__unsafe {
-		BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
-	}
+	BLOCKING_INIT_NOTIFIER_HEAD(&qos->min_freq_notifiers);
 
 	c = &qos->max_freq;
 	plist_head_init(&c->list);
@@ -578,9 +588,7 @@ void freq_constraints_init(struct freq_constraints *qos)
 	c->no_constraint_value = FREQ_QOS_MAX_DEFAULT_VALUE;
 	c->type = PM_QOS_MIN;
 	c->notifiers = &qos->max_freq_notifiers;
-	__unsafe {
-		BLOCKING_INIT_NOTIFIER_HEAD(c->notifiers);
-	}
+	BLOCKING_INIT_NOTIFIER_HEAD(&qos->max_freq_notifiers);
 }
 
 /**
@@ -623,18 +631,22 @@ s32 freq_qos_read_value(struct freq_constraints *qos,
 int freq_qos_apply(struct freq_qos_request *req,
 			  enum pm_qos_req_action action, s32 value)
 {
+	struct freq_constraints *__safec_nullable qos;
 	int ret;
 
-	if (!req->qos)
+	__unsafe {
+		qos = req->qos;
+	}
+	if (!qos)
 		return -EINVAL;
 
 	switch(req->type) {
 	case FREQ_QOS_MIN:
-		ret = pm_qos_update_target(&req->qos->min_freq, &req->pnode,
+		ret = pm_qos_update_target(&qos->min_freq, &req->pnode,
 					   action, value);
 		break;
 	case FREQ_QOS_MAX:
-		ret = pm_qos_update_target(&req->qos->max_freq, &req->pnode,
+		ret = pm_qos_update_target(&qos->max_freq, &req->pnode,
 					   action, value);
 		break;
 	default:
@@ -759,12 +771,16 @@ int freq_qos_add_notifier(struct freq_constraints *qos,
 
 	switch (type) {
 	case FREQ_QOS_MIN:
-		ret = blocking_notifier_chain_register(qos->min_freq.notifiers,
-						       notifier);
+		__unsafe {
+			ret = blocking_notifier_chain_register(qos->min_freq.notifiers,
+							       notifier);
+		}
 		break;
 	case FREQ_QOS_MAX:
-		ret = blocking_notifier_chain_register(qos->max_freq.notifiers,
-						       notifier);
+		__unsafe {
+			ret = blocking_notifier_chain_register(qos->max_freq.notifiers,
+							       notifier);
+		}
 		break;
 	default:
 		WARN_ON(1);
@@ -792,12 +808,16 @@ int freq_qos_remove_notifier(struct freq_constraints *qos,
 
 	switch (type) {
 	case FREQ_QOS_MIN:
-		ret = blocking_notifier_chain_unregister(qos->min_freq.notifiers,
-							 notifier);
+		__unsafe {
+			ret = blocking_notifier_chain_unregister(qos->min_freq.notifiers,
+								 notifier);
+		}
 		break;
 	case FREQ_QOS_MAX:
-		ret = blocking_notifier_chain_unregister(qos->max_freq.notifiers,
-							 notifier);
+		__unsafe {
+			ret = blocking_notifier_chain_unregister(qos->max_freq.notifiers,
+								 notifier);
+		}
 		break;
 	default:
 		WARN_ON(1);

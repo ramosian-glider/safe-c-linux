@@ -124,17 +124,21 @@ __safec_dmapool_err_busy(const char *__null_terminated fn,
 	dev_err(pool->dev, "%s %s busy\n", fn, pname);
 }
 
-__unsafe static __always_inline struct device *
+static __always_inline struct device *
 __safec_pool_dev(const struct dma_pool *pool)
 {
-	return pool->dev;
+	__unsafe {
+		return pool->dev;
+	}
 }
 
-__unsafe static __always_inline bool
+static __always_inline bool
 __safec_dmapool_unlink(struct dma_pool *pool)
 {
 	list_del(&pool->pools);
-	return list_empty(&pool->dev->dma_pools);
+	__unsafe {
+		return list_empty(&pool->dev->dma_pools);
+	}
 }
 
 __unsafe static void
@@ -189,26 +193,42 @@ __safec_void_to_block(void *vaddr)
 #pragma clang diagnostic pop
 #endif
 
-static ssize_t pools_show(struct device *dev, struct device_attribute *attr, char *buf)
+#ifdef __SAFE_C__
+__unsafe static unsigned
+__safec_dmapool_show_pools(struct device *dev, char *buf, unsigned size)
 {
 	struct dma_pool *pool;
+
+	list_for_each_entry(pool, &dev->dma_pools, pools) {
+		/* per-pool info, no real statistics yet */
+		size += __safec_dmapool_emit_entry(buf, size, pool);
+	}
+	return size;
+}
+#endif
+
+static ssize_t pools_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
 	unsigned size;
 
 	size = sysfs_emit(buf, "poolinfo - 0.1\n");
 
 	mutex_lock(&pools_lock);
-	list_for_each_entry(pool, &dev->dma_pools, pools) {
 #ifdef __SAFE_C__
-		/* per-pool info, no real statistics yet */
-		size += __safec_dmapool_emit_entry(buf, size, pool);
+	size = __safec_dmapool_show_pools(dev, buf, size);
 #else
-		/* per-pool info, no real statistics yet */
-		size += sysfs_emit_at(buf, size, "%-16s %4zu %4zu %4u %2zu\n",
-				      pool->name, pool->nr_active,
-				      pool->nr_blocks, pool->size,
-				      pool->nr_pages);
-#endif
+	{
+		struct dma_pool *pool;
+
+		list_for_each_entry(pool, &dev->dma_pools, pools) {
+			/* per-pool info, no real statistics yet */
+			size += sysfs_emit_at(buf, size, "%-16s %4zu %4zu %4u %2zu\n",
+					      pool->name, pool->nr_active,
+					      pool->nr_blocks, pool->size,
+					      pool->nr_pages);
+		}
 	}
+#endif
 	mutex_unlock(&pools_lock);
 
 	return size;
@@ -309,31 +329,29 @@ static void pool_init_page(struct dma_pool *pool, struct dma_page *page)
 }
 #endif
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
-__unsafe static struct dma_block *__safec_nullable pool_block_pop(struct dma_pool *pool)
+static struct dma_block *__safec_nullable pool_block_pop(struct dma_pool *pool)
 {
-	struct dma_block *__safec_nullable block = pool->next_block;
+	struct dma_block *__safec_nullable block;
 
-	if (block) {
-		pool->next_block = block->next_block;
-		pool->nr_active++;
+	__unsafe {
+		block = pool->next_block;
+		if (block) {
+			pool->next_block = block->next_block;
+			pool->nr_active++;
+		}
 	}
 	return block;
 }
 
-__unsafe static void pool_block_push(struct dma_pool *pool, struct dma_block *block,
-				     dma_addr_t dma)
+static void pool_block_push(struct dma_pool *pool, struct dma_block *block,
+			    dma_addr_t dma)
 {
 	block->dma = dma;
-	block->next_block = pool->next_block;
-	pool->next_block = block;
+	__unsafe {
+		block->next_block = pool->next_block;
+		pool->next_block = block;
+	}
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 
 /**

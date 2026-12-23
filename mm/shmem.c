@@ -44,7 +44,33 @@
 #include <linux/swap_ops.h>
 #include "swap.h"
 
+#ifdef __SAFE_C__
+struct __shmem_mnt_box {
+	struct vfsmount *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __shmem_mnt_box __shm_mnt_box __ro_after_init;
+
+__unsafe static inline struct vfsmount *_Static __safec_nullable __shmem_mnt(void)
+{
+	unsigned long p = (unsigned long)__shm_mnt_box.ptr;
+
+	return p ? __unsafe_forge_single(struct vfsmount *, p) : NULL;
+}
+__unsafe static inline struct vfsmount *_Static __shmem_mnt_nonnull(void)
+{
+	return __unsafe_forge_single(struct vfsmount *,
+				     (unsigned long)__shm_mnt_box.ptr);
+}
+static inline void __shmem_set_mnt(struct vfsmount *__safec_nullable m)
+{
+	__unsafe { __shm_mnt_box.ptr = m; }
+}
+#else
 static struct vfsmount *__safec_nullable shm_mnt __ro_after_init;
+#define __shmem_mnt() (shm_mnt)
+#define __shmem_mnt_nonnull() (shm_mnt)
+#define __shmem_set_mnt(m) (shm_mnt = (m))
+#endif
 
 #ifdef CONFIG_SHMEM
 /*
@@ -56,7 +82,9 @@ static struct vfsmount *__safec_nullable shm_mnt __ro_after_init;
 #include <linux/xattr.h>
 #include <linux/exportfs.h>
 #include <linux/posix_acl.h>
+#if !defined(__SAFE_C__) || defined(CONFIG_FS_POSIX_ACL)
 #include <linux/posix_acl_xattr.h>
+#endif
 #include <linux/mman.h>
 #include <linux/string.h>
 #include <linux/slab.h>
@@ -94,14 +122,12 @@ static inline struct address_space *__safec_nullable __shmem_folio_mapping(
 {
 	__unsafe { return folio->mapping; }
 }
-static inline void __shmem_folio_set_mapping(struct folio *folio,
+__unsafe static inline void __shmem_folio_set_mapping(struct folio *folio,
 		struct address_space *__safec_nullable mapping)
 {
-	__unsafe {
-		struct address_space *__safec_nullable *__unsafe_indexable slot =
-			(struct address_space *__safec_nullable *__unsafe_indexable)&folio->mapping;
-		*slot = mapping;
-	}
+	struct address_space *__safec_nullable *__unsafe_indexable slot =
+		(struct address_space *__safec_nullable *__unsafe_indexable)&folio->mapping;
+	*slot = mapping;
 }
 static inline pgoff_t __shmem_folio_index(const struct folio *folio)
 {
@@ -119,81 +145,83 @@ static inline void __shmem_folio_set_swap(struct folio *folio, swp_entry_t swap)
 {
 	__unsafe { folio->swap = swap; }
 }
-static inline void __shmem_folio_clear_private(struct folio *folio)
+__unsafe static inline void __shmem_folio_clear_private(struct folio *folio)
 {
-	__unsafe {
-		void *__safec_nullable *__unsafe_indexable slot =
-			(void *__safec_nullable *__unsafe_indexable)&folio->private;
-		*slot = 0;
-	}
+	void *__safec_nullable *__unsafe_indexable slot =
+		(void *__safec_nullable *__unsafe_indexable)&folio->private;
+	*slot = 0;
 }
 static inline struct page *__shmem_folio_page_0(struct folio *folio)
 {
 	__unsafe { return &folio->page; }
 }
-static inline void *__shmem_folio_to_ptr(const struct folio *folio)
+__unsafe static inline void *__shmem_folio_to_ptr(const struct folio *folio)
 {
-	__unsafe { return __unsafe_forge_single(void *, folio); }
+	return __unsafe_forge_single(void *, folio);
 }
-static inline void *__safec_nullable __shmem_nullable_folio_to_ptr(
+__unsafe static inline void *__safec_nullable __shmem_nullable_folio_to_ptr(
 		const struct folio *__safec_nullable folio)
 {
-	__unsafe { return __unsafe_forge_single(void *, folio); }
+	return __unsafe_forge_single(void *, folio);
 }
-static inline void __shmem_xas_store_folio(struct xa_state *xas, struct folio *folio)
+__unsafe static inline void __shmem_xas_store_folio(struct xa_state *xas, struct folio *folio)
 {
-	__unsafe { xas_store(xas, __unsafe_forge_single(void *, folio)); }
+	xas_store(xas, __unsafe_forge_single(void *, folio));
 }
-static inline void __shmem_xas_clear(struct xa_state *xas)
+__unsafe static inline void __shmem_xas_clear(struct xa_state *xas)
 {
-	__unsafe {
-		((void *__safec_nullable (*)(struct xa_state *, void *__safec_nullable))xas_store)(xas, 0);
-	}
+	((void *__safec_nullable (*)(struct xa_state *, void *__safec_nullable))xas_store)(xas, 0);
 }
-static inline struct folio *__shmem_err_folio(long err)
+__unsafe static inline struct folio *_Static __shmem_err_folio(long err)
 {
-	__unsafe { return __unsafe_forge_single(struct folio *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct folio *, ERR_PTR(err));
 }
-static inline struct inode *__shmem_err_inode(long err)
+__unsafe static inline struct inode *_Static __shmem_err_inode(long err)
 {
-	__unsafe { return __unsafe_forge_single(struct inode *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct inode *, ERR_PTR(err));
 }
-static inline struct file *__shmem_err_file(long err)
+__unsafe static inline struct file *_Static __shmem_err_file(long err)
 {
-	__unsafe { return __unsafe_forge_single(struct file *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct file *, ERR_PTR(err));
 }
-static inline struct dentry *__shmem_err_dentry(long err)
+__unsafe static inline struct dentry *_Static __shmem_err_dentry(long err)
 {
-	__unsafe { return __unsafe_forge_single(struct dentry *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct dentry *, ERR_PTR(err));
 }
-static inline struct page *__shmem_err_page(long err)
+__unsafe static inline struct dentry *_Static __shmem_null_dentry(void)
 {
-	__unsafe { return __unsafe_forge_single(struct page *, ERR_PTR(err)); }
+	unsigned long p = 0;
+
+	return __unsafe_forge_single(struct dentry *, p);
 }
-static inline struct vfsmount *__safec_nullable __shmem_err_vfsmount(long err)
+__unsafe static inline struct page *_Static __shmem_err_page(long err)
 {
-	__unsafe { return __unsafe_forge_single(struct vfsmount *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct page *, ERR_PTR(err));
 }
-static inline const char *__null_terminated __shmem_err_cstr(long err)
+__unsafe static inline struct vfsmount *_Static __safec_nullable __shmem_err_vfsmount(long err)
 {
-	__unsafe { return __unsafe_forge_null_terminated(const char *, ERR_PTR(err)); }
+	return __unsafe_forge_single(struct vfsmount *, ERR_PTR(err));
 }
-static inline const char *__null_terminated __shmem_folio_addr_cstr(struct folio *folio)
+__unsafe static inline const char *_Static __null_terminated __shmem_err_cstr(long err)
 {
-	__unsafe { return __unsafe_forge_null_terminated(const char *, folio_address(folio)); }
+	return __unsafe_forge_null_terminated(const char *, ERR_PTR(err));
 }
-static inline const struct file_operations *__shmem_inode_i_fop(const struct inode *inode)
+__unsafe static inline const char *_Static __null_terminated __shmem_folio_addr_cstr(struct folio *folio)
 {
-	__unsafe { return inode->i_fop; }
+	return __unsafe_forge_null_terminated(const char *, folio_address(folio));
 }
-static inline void __shmem_inode_set_i_fop(struct inode *inode,
+__unsafe static inline const struct file_operations *__shmem_inode_i_fop(const struct inode *inode)
+{
+	return inode->i_fop;
+}
+__unsafe static inline void __shmem_inode_set_i_fop(struct inode *inode,
 		const struct file_operations *fop)
 {
-	__unsafe { inode->i_fop = fop; }
+	inode->i_fop = fop;
 }
-static inline char *__safec_nullable __shmem_inode_i_link(const struct inode *inode)
+__unsafe static inline char *__safec_nullable __shmem_inode_i_link(const struct inode *inode)
 {
-	__unsafe { return inode->i_link; }
+	return inode->i_link;
 }
 static inline const struct qstr *__shmem_dentry_name(const struct dentry *dentry)
 {
@@ -203,40 +231,607 @@ static inline size_t __shmem_iter_count(const struct iov_iter *i)
 {
 	__unsafe { return i->count; }
 }
-static inline char *__shmem_param_str(const struct fs_parameter *param)
+__unsafe static inline char *__shmem_param_str(const struct fs_parameter *param)
 {
-	__unsafe { return param->string; }
+	return param->string;
 }
-static inline unsigned long long __shmem_memparse(const struct fs_parameter *param,
-		char *__null_terminated *restp)
+struct __shmem_cstr_box {
+	char *_Unchecked __null_terminated __safec_nullable p;
+};
+__unsafe static inline unsigned long long
+__shmem_memparse(const struct fs_parameter *param, struct __shmem_cstr_box *rest_box)
 {
-	__unsafe {
-		const char *__null_terminated nt =
-			__unsafe_forge_null_terminated(const char *, param->string);
-		char *_Unchecked __single end = 0;
-		unsigned long long res = memparse(nt, &end);
+	const char *__null_terminated nt =
+		__unsafe_forge_null_terminated(const char *, param->string);
+	char *_Unchecked __single end = 0;
+	unsigned long long res = memparse(nt, &end);
 
-		*restp = __unsafe_forge_null_terminated(char *, end);
-		return res;
-	}
+	rest_box->p = __unsafe_forge_null_terminated(char *, end);
+	return res;
 }
-static inline __u32 __shmem_fid_u32(const struct fid *fid, unsigned int idx)
+static inline char __shmem_cstr_first(const struct __shmem_cstr_box *box)
+{
+	__unsafe { return box->p ? *box->p : '\0'; }
+}
+__unsafe static inline void __shmem_cstr_advance(struct __shmem_cstr_box *box)
+{
+	if (box->p)
+		box->p = __unsafe_forge_null_terminated(char *,
+			(unsigned long)box->p + 1);
+}
+__unsafe static inline __u32 __shmem_fid_u32(const struct fid *fid, unsigned int idx)
+{
+	const __u32 *__bidi_indexable raw =
+		__unsafe_forge_bidi_indexable(const __u32 *, fid->raw, 3 * sizeof(__u32));
+	return raw[idx];
+}
+__unsafe static inline void *__shmem_fid_raw_ptr(struct fid *fid)
+{
+	return __unsafe_forge_single(void *, fid->raw);
+}
+__unsafe static inline __u32 *__bidi_indexable __shmem_fh_bidi(void *vfh)
+{
+	return __unsafe_forge_bidi_indexable(__u32 *, vfh, 3 * sizeof(__u32));
+}
+struct __shmem_folio_box {
+	struct folio *_Unchecked __safec_nullable folio;
+};
+__unsafe static inline struct folio *__safec_nullable
+__shmem_box_folio(const struct __shmem_folio_box *box)
+{
+	unsigned long p = (unsigned long)box->folio;
+
+	return p ? __unsafe_forge_single(struct folio *, p) : NULL;
+}
+__unsafe static inline struct folio *__shmem_box_folio_nonnull(const struct __shmem_folio_box *box)
+{
+	return __unsafe_forge_single(struct folio *,
+				     (unsigned long)box->folio);
+}
+static inline void __shmem_box_set_folio(struct __shmem_folio_box *box,
+					 struct folio *__safec_nullable folio)
+{
+	__unsafe { box->folio = folio; }
+}
+__unsafe static inline void __shmem_box_set_raw(struct __shmem_folio_box *box,
+						const void *__safec_nullable p)
+{
+	box->folio = (struct folio *_Unchecked __safec_nullable)p;
+}
+__unsafe static inline bool __shmem_box_has_swap_entry(const struct __shmem_folio_box *box)
+{
+	return box->folio && xa_is_value((const void *)box->folio);
+}
+__unsafe static inline swp_entry_t __shmem_box_swp_entry(const struct __shmem_folio_box *box)
+{
+	return radix_to_swp_entry((const void *)box->folio);
+}
+static inline void
+__shmem_store_folio_slot(struct folio *_Unchecked *foliop,
+			 const struct __shmem_folio_box *box)
+{
+	__unsafe { *foliop = box->folio; }
+}
+static inline void
+__shmem_store_folio_direct(struct folio *_Unchecked *foliop,
+			   struct folio *__safec_nullable folio)
+{
+	__unsafe { *foliop = folio; }
+}
+__unsafe static inline struct shmem_inode_info *__shmem_i(struct inode *inode)
+{
+	return SHMEM_I(inode);
+}
+__unsafe static inline struct address_space *__shmem_inode_mapping(struct inode *inode)
+{
+	return inode->i_mapping;
+}
+__unsafe static inline struct inode *__shmem_mapping_host(struct address_space *mapping)
+{
+	return mapping->host;
+}
+__unsafe static inline const struct address_space_operations *
+__shmem_mapping_aops(const struct address_space *mapping)
+{
+	return mapping->a_ops;
+}
+__unsafe static inline void
+__shmem_mapping_set_aops(struct address_space *mapping,
+		       const struct address_space_operations *aops)
+{
+	mapping->a_ops = aops;
+}
+__unsafe static inline struct super_block *__shmem_inode_sb(const struct inode *inode)
+{
+	return inode->i_sb;
+}
+__unsafe static inline struct inode *__shmem_dentry_inode(const struct dentry *dentry)
+{
+	return d_inode(dentry);
+}
+static inline struct super_block *__shmem_dentry_sb(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_sb; }
+}
+static inline struct dentry *__shmem_dentry_parent(const struct dentry *dentry)
+{
+	__unsafe { return dentry->d_parent; }
+}
+__unsafe static inline struct inode *__shmem_file_inode(const struct file *file)
+{
+	return file_inode(file);
+}
+__unsafe static inline struct address_space *__shmem_file_mapping(const struct file *file)
+{
+	return file->f_mapping;
+}
+static inline struct file *__safec_nullable __shmem_vma_file(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_file; }
+}
+static inline struct mm_struct *__shmem_vma_mm(const struct vm_area_struct *vma)
+{
+	__unsafe { return vma->vm_mm; }
+}
+static inline void __shmem_set_vma_file(struct vm_area_struct *vma, struct file *file)
+{
+	__unsafe { vma->vm_file = file; }
+}
+__unsafe static inline struct vm_area_struct *__shmem_vmf_vma(const struct vm_fault *vmf)
+{
+	return vmf->vma;
+}
+__unsafe static inline struct file *__safec_nullable __shmem_vmf_file(const struct vm_fault *vmf)
+{
+	return vmf->vma->vm_file;
+}
+__unsafe static inline struct dentry *__safec_nullable __shmem_path_dentry(const struct path *path)
+{
+	return path->dentry;
+}
+__unsafe static inline struct file *__safec_nullable __shmem_desc_file(const struct vm_area_desc *desc)
+{
+	return desc->file;
+}
+__unsafe static inline void __shmem_set_desc_file(struct vm_area_desc *desc, struct file *file)
+{
+	desc->vm_file = file;
+}
+__unsafe static inline struct file *__shmem_iocb_filp(const struct kiocb *iocb)
+{
+	return iocb->ki_filp;
+}
+__unsafe static inline struct super_block *__shmem_mnt_sb(const struct vfsmount *mnt)
+{
+	return mnt->mnt_sb;
+}
+static inline struct dentry *__safec_nullable __shmem_fc_root(const struct fs_context *fc)
+{
+	__unsafe { return fc->root; }
+}
+__unsafe static inline int __shmem_acct_mm(long pages)
+{
+	return security_vm_enough_memory_mm(current->mm, pages);
+}
+__unsafe static inline void *_Static __shmem_swp_to_radix(swp_entry_t swp)
+{
+	return swp_to_radix_entry(swp);
+}
+static inline unsigned long __shmem_ptr_bits(const void *__safec_nullable p)
+{
+	__unsafe { return (unsigned long)p; }
+}
+__unsafe static inline bool __shmem_bits_is_value(unsigned long bits)
+{
+	return xa_is_value(__unsafe_forge_single(const void *, bits));
+}
+__unsafe static inline swp_entry_t __shmem_bits_swp_entry(unsigned long bits)
+{
+	return radix_to_swp_entry(__unsafe_forge_single(void *, bits));
+}
+__unsafe static inline bool __shmem_xas_retry_bits(struct xa_state *xas, unsigned long bits)
+{
+	return xas_retry(xas, __unsafe_forge_single(const void *, bits));
+}
+__unsafe static inline void __shmem_folio_batch_init(struct folio_batch *fbatch)
+{
+	folio_batch_init(fbatch);
+}
+__unsafe static inline unsigned int __shmem_folio_batch_add_bits(struct folio_batch *fbatch, unsigned long bits)
+{
+	return folio_batch_add(fbatch, __unsafe_forge_single(struct folio *, bits));
+}
+__unsafe static inline void
+__shmem_xas_try_split_bits(struct xa_state *xas, unsigned long bits, int cur_order)
+{
+	xas_try_split(xas, __unsafe_forge_single(void *, bits), cur_order);
+}
+__unsafe static inline int __shmem_confirm_swap_xas(struct xa_state *xas, void *radswap)
+{
+	int ret = -1;
+	void *__single entry;
+
+	do {
+		entry = xas_load(xas);
+		if (entry == radswap)
+			ret = xas_get_order(xas);
+	} while (entry && xas_retry(xas, entry));
+	return ret;
+}
+__unsafe static inline struct folio *__safec_nullable __shmem_entry_to_folio(void *__safec_nullable entry)
+{
+	return entry ? __unsafe_forge_single(struct folio *, entry) : NULL;
+}
+__unsafe static inline void __shmem_folio_put_raw(void *entry)
+{
+	folio_put(__unsafe_forge_single(struct folio *, entry));
+}
+__unsafe static inline struct folio *__shmem_arg_to_folio(void *arg)
+{
+	return __unsafe_forge_single(struct folio *, arg);
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_box_folio_for_inode(struct inode *inode, const struct __shmem_folio_box *box)
+{
+	unsigned long p = (unsigned long)box->folio;
+
+	return p ? __unsafe_forge_single(struct folio *, p) : NULL;
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_box_folio_for_mapping(struct address_space *mapping, const struct __shmem_folio_box *box)
+{
+	unsigned long p = (unsigned long)box->folio;
+
+	return p ? __unsafe_forge_single(struct folio *, p) : NULL;
+}
+__unsafe static inline struct page *__shmem_folio_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+__unsafe static inline struct page *__safec_nullable __shmem_vmf_page(const struct vm_fault *vmf)
+{
+	return vmf->page;
+}
+__unsafe static inline void __shmem_set_vmf_page(struct vm_fault *vmf, struct page *page)
+{
+	vmf->page = page;
+}
+__unsafe static inline loff_t __shmem_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+__unsafe static inline void __shmem_i_size_write(struct inode *inode, loff_t i_size)
+{
+	i_size_write(inode, i_size);
+}
+__unsafe static inline void __shmem_inode_lock(struct inode *inode)
+{
+	inode_lock(inode);
+}
+__unsafe static inline void __shmem_inode_unlock(struct inode *inode)
+{
+	inode_unlock(inode);
+}
+__unsafe static inline struct timespec64 __shmem_inode_get_mtime(const struct inode *inode)
+{
+	return inode_get_mtime(inode);
+}
+__unsafe static inline void __shmem_file_accessed(struct file *file)
+{
+	file_accessed(file);
+}
+__unsafe static inline unsigned int __shmem_folio_batch_count(const struct folio_batch *fbatch)
+{
+	return folio_batch_count(fbatch);
+}
+__unsafe static inline void __shmem_folio_batch_release(struct folio_batch *fbatch)
+{
+	folio_batch_release(fbatch);
+}
+__unsafe static inline bool __shmem_signal_pending(void)
+{
+	return signal_pending(current);
+}
+__unsafe static inline bool __shmem_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+__unsafe static inline bool __shmem_d_really_is_positive(const struct dentry *dentry)
+{
+	return d_really_is_positive(dentry);
+}
+__unsafe static inline char *__safec_nullable
+__shmem_kmemdup_cstr(struct inode *inode, const char *symname, size_t len)
+{
+	return kmemdup(__unsafe_null_terminated_to_indexable(symname), len, GFP_KERNEL);
+}
+__unsafe static inline void
+__shmem_splice_zero_buf(struct pipe_inode_info *pipe,
+			const struct pipe_buf_operations *ops,
+			size_t offset, size_t size)
+{
+	struct pipe_buffer *buf = pipe_head_buf(pipe);
+
+	*buf = (struct pipe_buffer) {
+		.ops	= ops,
+		.page	= ZERO_PAGE(0),
+		.offset	= offset,
+		.len	= size,
+	};
+	pipe->head++;
+}
+struct __shmem_ci_box {
+	struct swap_cluster_info *_Unchecked __safec_nullable ci;
+};
+static inline void __shmem_swap_cluster_lock(struct folio *old, struct __shmem_ci_box *cbox)
+{
+	__unsafe { cbox->ci = swap_cluster_get_and_lock_irq(old); }
+}
+static inline void __shmem_swap_cache_replace_boxed(const struct __shmem_ci_box *cbox,
+						    struct folio *old, struct folio *new)
+{
+	__unsafe { __swap_cache_replace_folio(cbox->ci, old, new); }
+}
+static inline void __shmem_swap_cluster_unlock(struct __shmem_ci_box *cbox)
 {
 	__unsafe {
-		const __u32 *__bidi_indexable raw =
-			__unsafe_forge_bidi_indexable(const __u32 *, fid->raw, 3 * sizeof(__u32));
-		return raw[idx];
+		swap_cluster_unlock_irq(cbox->ci);
+		cbox->ci = NULL;
 	}
 }
-static inline void *__shmem_fid_raw_ptr(struct fid *fid)
+struct __shmem_si_box {
+	struct swap_info_struct *_Unchecked __safec_nullable si;
+};
+__unsafe static inline bool __shmem_get_swap_device(struct __shmem_si_box *sbox,
+						    swp_entry_t entry)
 {
-	__unsafe { return __unsafe_forge_single(void *, fid->raw); }
+	struct swap_info_struct *si = get_swap_device(entry);
+
+	if (!si || IS_ERR(si)) {
+		sbox->si = NULL;
+		return false;
+	}
+	sbox->si = si;
+	return true;
 }
-static inline __u32 *__bidi_indexable __shmem_fh_bidi(void *vfh)
+static inline bool __shmem_si_is_synchronous(const struct __shmem_si_box *sbox)
 {
-	__unsafe { return __unsafe_forge_bidi_indexable(__u32 *, vfh, 3 * sizeof(__u32)); }
+	__unsafe { return sbox->si && data_race(sbox->si->flags & SWP_SYNCHRONOUS_IO); }
 }
+static inline void __shmem_put_swap_device(struct __shmem_si_box *sbox)
+{
+	__unsafe {
+		if (sbox->si) {
+			put_swap_device(sbox->si);
+			sbox->si = NULL;
+		}
+	}
+}
+__unsafe static inline bool __shmem_xa_is_value_folio(const struct folio *f)
+{
+	return xa_is_value(__unsafe_forge_single(const void *, f));
+}
+static inline void
+__shmem_box_set_fbatch_item(struct __shmem_folio_box *box,
+			    const struct folio_batch *fbatch, int i)
+{
+	__unsafe { box->folio = fbatch->folios[i]; }
+}
+__unsafe static inline bool
+__shmem_i_uid_needs_update(const struct mnt_idmap *idmap, struct iattr *attr,
+			   struct inode *inode)
+{
+	return i_uid_needs_update(idmap, attr, inode);
+}
+__unsafe static inline bool
+__shmem_i_gid_needs_update(const struct mnt_idmap *idmap, struct iattr *attr,
+			   struct inode *inode)
+{
+	return i_gid_needs_update(idmap, attr, inode);
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_swap_cache_get_folio(struct inode *inode, swp_entry_t swap)
+{
+	return swap_cache_get_folio(swap);
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_swap_cluster_readahead(struct shmem_inode_info *info, swp_entry_t swap,
+			       gfp_t gfp,
+			       struct mempolicy *__safec_nullable mpol,
+			       pgoff_t ilx)
+{
+	return swap_cluster_readahead(swap, gfp, mpol, ilx);
+}
+__unsafe static inline bool
+__shmem_mapping_writably_mapped(struct address_space *mapping)
+{
+	return mapping_writably_mapped(mapping);
+}
+__unsafe static inline int __shmem_finish_open_simple(struct file *file, int err)
+{
+	return finish_open_simple(file, err);
+}
+static inline bool
+__shmem_kuid_has_mapping(const struct fs_context *fc, kuid_t kuid)
+{
+	__unsafe { return kuid_has_mapping(fc->user_ns, kuid); }
+}
+static inline bool
+__shmem_kgid_has_mapping(const struct fs_context *fc, kgid_t kgid)
+{
+	__unsafe { return kgid_has_mapping(fc->user_ns, kgid); }
+}
+__unsafe static inline size_t
+__shmem_copy_zero_page_to_iter(size_t offset, size_t nr, struct iov_iter *to)
+{
+	return copy_page_to_iter(ZERO_PAGE(0), offset, nr, to);
+}
+__unsafe static inline void
+__shmem_set_desc_vm_ops(struct vm_area_desc *desc,
+			const struct vm_operations_struct *ops)
+{
+	desc->vm_ops = ops;
+}
+static inline void
+__shmem_set_vma_vm_ops(struct vm_area_struct *vma,
+		       const struct vm_operations_struct *ops)
+{
+	__unsafe { vma->vm_ops = ops; }
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_swapin_sync(struct inode *inode, swp_entry_t entry, gfp_t gfp,
+		    unsigned long orders,
+		    struct vm_fault *__safec_nullable vmf,
+		    struct mempolicy *__safec_nullable mpol, pgoff_t ilx)
+{
+	return swapin_sync(entry, gfp, orders, vmf, mpol, ilx);
+}
+__unsafe static inline void __shmem_simple_offset_init(struct inode *inode)
+{
+	simple_offset_init(&SHMEM_I(inode)->dir_offsets, inode);
+}
+__unsafe static inline bool __shmem_user_backed_iter(const struct iov_iter *to)
+{
+	return user_backed_iter(to);
+}
+__unsafe static inline void
+__shmem_inode_set_cached_link(struct inode *inode, char *link, int linklen)
+{
+	inode_set_cached_link(inode, link, linklen);
+}
+__unsafe static inline int __shmem_invalfc_msg(struct fs_context *fc,
+					       const char *__null_terminated msg)
+{
+	return invalfc(fc, "%s", msg);
+}
+__unsafe static inline int __shmem_invalfc_unsup(struct fs_context *fc,
+						 const struct fs_parameter *param)
+{
+	return invalfc(fc, "Unsupported parameter '%s'", param->key);
+}
+__unsafe static inline int __shmem_invalfc_bad(struct fs_context *fc,
+					       const struct fs_parameter *param)
+{
+	return invalfc(fc, "Bad value for '%s'", param->key);
+}
+__unsafe static inline void __shmem_super_set_random_uuid(struct super_block *sb)
+{
+	uuid_t uuid;
+
+	uuid_gen(&uuid);
+	super_set_uuid(sb, uuid.b, sizeof(uuid));
+}
+__unsafe static inline unsigned int __shmem_inode_fsflags(const struct inode *dir)
+{
+	return SHMEM_I(dir)->fsflags;
+}
+__unsafe static inline bool __shmem_sb_make_root(struct super_block *sb,
+						 struct inode *inode)
+{
+	sb->s_root = d_make_root(inode);
+	return sb->s_root != NULL;
+}
+struct __shmem_inode_box {
+	struct inode *_Unchecked __safec_nullable inode;
+};
+static inline void __shmem_ibox_set(struct __shmem_inode_box *box,
+				    struct inode *__safec_nullable inode)
+{
+	__unsafe { box->inode = inode; }
+}
+__unsafe static inline struct inode *
+__shmem_ibox_get(struct inode *dir, const struct __shmem_inode_box *box)
+{
+	return __unsafe_forge_single(struct inode *, (unsigned long)box->inode);
+}
+__unsafe static inline void
+__shmem_set_inode_i_op(struct inode *inode, const struct inode_operations *ops)
+{
+	inode->i_op = ops;
+}
+__unsafe static inline void
+__shmem_set_sb_s_op(struct super_block *sb, const struct super_operations *ops)
+{
+	sb->s_op = ops;
+}
+__unsafe static inline void
+__shmem_set_sb_export_op(struct super_block *sb, const struct export_operations *ops)
+{
+	sb->s_export_op = ops;
+}
+__unsafe static inline struct folio *__safec_nullable
+__shmem_folio_alloc_mpol(struct shmem_inode_info *info, gfp_t gfp,
+			 unsigned int order,
+			 struct mempolicy *__safec_nullable mpol,
+			 pgoff_t ilx, int nid)
+{
+	return folio_alloc_mpol(gfp, order, mpol, ilx, nid);
+}
+__unsafe static inline void __shmem_inode_set_mtime_ctime_now(struct inode *inode)
+{
+	inode_set_mtime_to_ts(inode, inode_set_ctime_current(inode));
+}
+__unsafe static inline void __shmem_inode_set_mtime_ctime(struct inode *inode)
+{
+	inode_set_mtime_to_ts(inode, inode_get_ctime(inode));
+}
+__unsafe static inline bool __shmem_has_falloc(const struct inode *inode)
+{
+	return READ_ONCE(inode->i_private) != NULL;
+}
+__unsafe static inline void __shmem_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+__unsafe static inline void __shmem_init_wait_func(wait_queue_entry_t *wq,
+						   wait_queue_func_t fn)
+{
+	init_wait_func(wq, fn);
+}
+__unsafe static inline unsigned long __shmem_task_size(void)
+{
+	return TASK_SIZE;
+}
+__unsafe static inline struct pipe_buffer *__shmem_pipe_head_buf(struct pipe_inode_info *pipe)
+{
+	return pipe_head_buf(pipe);
+}
+__unsafe static inline bool __shmem_ci_validate_name(struct inode *dir, struct dentry *dentry)
+{
+	return generic_ci_validate_strict_name(dir, &dentry->d_name);
+}
+__unsafe static inline bool __shmem_inode_unhashed(struct inode *inode)
+{
+	return inode_unhashed(inode);
+}
+__unsafe static inline void __shmem_copy_folio_str(struct folio *folio,
+						   const char *symname, size_t len)
+{
+	memcpy(__unsafe_forge_bidi_indexable(void *, folio_address(folio), len),
+	       __unsafe_null_terminated_to_indexable(symname), len);
+}
+__unsafe static inline void __shmem_encode_fh_raw(__u32 *fh, u32 gen, u64 ino)
+{
+	__u32 *__bidi_indexable fh_buf =
+		__unsafe_forge_bidi_indexable(__u32 *, fh, 3 * sizeof(__u32));
+
+	fh_buf[0] = gen;
+	fh_buf[1] = ino;
+	fh_buf[2] = ino >> 32;
+}
+#define __shmem_invalfc(fc, fmt, ...)					\
+	({								\
+		int __ret;						\
+		__unsafe { __ret = invalfc((fc), fmt, ##__VA_ARGS__); } \
+		__ret;							\
+	})
 #else
+struct __shmem_cstr_box {
+	char *p;
+};
+struct __shmem_folio_box {
+	struct folio *folio;
+};
 #define __shmem_folio_mapping(f)		((f)->mapping)
 #define __shmem_folio_set_mapping(f, m)		((f)->mapping = (m))
 #define __shmem_folio_index(f)			((f)->index)
@@ -253,6 +848,7 @@ static inline __u32 *__bidi_indexable __shmem_fh_bidi(void *vfh)
 #define __shmem_err_inode(err)			ERR_PTR(err)
 #define __shmem_err_file(err)			ERR_PTR(err)
 #define __shmem_err_dentry(err)			ERR_PTR(err)
+#define __shmem_null_dentry()			NULL
 #define __shmem_err_page(err)			ERR_PTR(err)
 #define __shmem_err_vfsmount(err)		ERR_PTR(err)
 #define __shmem_err_cstr(err)			ERR_PTR(err)
@@ -263,10 +859,183 @@ static inline __u32 *__bidi_indexable __shmem_fh_bidi(void *vfh)
 #define __shmem_dentry_name(d)			(&(d)->d_name)
 #define __shmem_iter_count(i)			((i)->count)
 #define __shmem_param_str(p)			((p)->string)
-#define __shmem_memparse(p, restp)		memparse((p)->string, (restp))
+#define __shmem_memparse(param_arg, rest_box)	memparse((param_arg)->string, &(rest_box)->p)
+#define __shmem_cstr_first(box)			(*(box)->p)
+#define __shmem_cstr_advance(box)		((box)->p++)
 #define __shmem_fid_u32(fid, idx)		((fid)->raw[(idx)])
 #define __shmem_fid_raw_ptr(fid)		((fid)->raw)
 #define __shmem_fh_bidi(vfh)			((__u32 *)(vfh))
+#define __shmem_box_folio(box)			((box)->folio)
+#define __shmem_box_folio_nonnull(box)		((box)->folio)
+#define __shmem_box_set_folio(box, f)		((box)->folio = (f))
+#define __shmem_box_set_raw(box, p)		((box)->folio = (void *)(p))
+#define __shmem_box_has_swap_entry(box)		((box)->folio && xa_is_value((box)->folio))
+#define __shmem_box_swp_entry(box)		radix_to_swp_entry((box)->folio)
+#define __shmem_store_folio_slot(foliop, box)	(*(foliop) = (box)->folio)
+#define __shmem_store_folio_direct(foliop, f)	(*(foliop) = (f))
+#define __shmem_i(inode)			SHMEM_I(inode)
+#define __shmem_inode_mapping(inode)		((inode)->i_mapping)
+#define __shmem_mapping_host(m)			((m)->host)
+#define __shmem_mapping_aops(m)			((m)->a_ops)
+#define __shmem_mapping_set_aops(m, a)		((m)->a_ops = (a))
+#define __shmem_inode_sb(inode)			((inode)->i_sb)
+#define __shmem_dentry_inode(d)			d_inode(d)
+#define __shmem_dentry_sb(d)			((d)->d_sb)
+#define __shmem_dentry_parent(d)		((d)->d_parent)
+#define __shmem_file_inode(f)			file_inode(f)
+#define __shmem_file_mapping(f)			((f)->f_mapping)
+#define __shmem_vma_file(vma)			((vma)->vm_file)
+#define __shmem_vma_mm(vma)			((vma)->vm_mm)
+#define __shmem_set_vma_file(vma, f)		((vma)->vm_file = (f))
+#define __shmem_vmf_vma(vmf)			((vmf)->vma)
+#define __shmem_vmf_file(vmf)			((vmf)->vma->vm_file)
+#define __shmem_path_dentry(p)			((p)->dentry)
+#define __shmem_desc_file(d)			((d)->file)
+#define __shmem_set_desc_file(d, f)		((d)->vm_file = (f))
+#define __shmem_iocb_filp(i)			((i)->ki_filp)
+#define __shmem_mnt_sb(m)			((m)->mnt_sb)
+#define __shmem_fc_root(fc)			((fc)->root)
+#define __shmem_acct_mm(pages)			security_vm_enough_memory_mm(current->mm, (pages))
+#define __shmem_swp_to_radix(swp)		swp_to_radix_entry(swp)
+#define __shmem_ptr_bits(p)			((unsigned long)(p))
+#define __shmem_bits_is_value(b)		xa_is_value((const void *)(b))
+#define __shmem_bits_swp_entry(b)		radix_to_swp_entry((void *)(b))
+#define __shmem_xas_retry_bits(xas, b)		xas_retry((xas), (const void *)(b))
+#define __shmem_folio_batch_init(fb)		folio_batch_init(fb)
+#define __shmem_folio_batch_add_bits(fb, b)	folio_batch_add((fb), (struct folio *)(b))
+#define __shmem_xas_try_split_bits(xas, b, o)	xas_try_split((xas), (void *)(b), (o))
+#define __shmem_confirm_swap_xas(xas, r)	\
+	({					\
+		int __ret = -1;			\
+		void *__e;			\
+		do {				\
+			__e = xas_load(xas);	\
+			if (__e == (r))		\
+				__ret = xas_get_order(xas); \
+		} while (__e && xas_retry((xas), __e)); \
+		__ret;				\
+	})
+#define __shmem_evict_xattrs(inode, freed)	\
+	simple_xattrs_free(&SHMEM_SB((inode)->i_sb)->xa_cache, \
+			   &SHMEM_I(inode)->xattrs, \
+			   SHMEM_SB((inode)->i_sb)->max_inodes ? (freed) : NULL)
+#define __shmem_entry_to_folio(e)		((struct folio *)(e))
+#define __shmem_folio_put_raw(e)		folio_put((struct folio *)(e))
+#define __shmem_arg_to_folio(a)			((struct folio *)(a))
+#define __shmem_box_folio_for_inode(i, box)	((box)->folio)
+#define __shmem_box_folio_for_mapping(m, box)	((box)->folio)
+#define __shmem_folio_page(f, n)		folio_page((f), (n))
+#define __shmem_vmf_page(vmf)			((vmf)->page)
+#define __shmem_set_vmf_page(vmf, p)		((vmf)->page = (p))
+#define __shmem_i_size_read(i)			i_size_read(i)
+#define __shmem_i_size_write(i, s)		i_size_write((i), (s))
+#define __shmem_inode_lock(i)			inode_lock(i)
+#define __shmem_inode_unlock(i)			inode_unlock(i)
+#define __shmem_inode_get_mtime(i)		inode_get_mtime(i)
+#define __shmem_file_accessed(f)		file_accessed(f)
+#define __shmem_folio_batch_count(fb)		folio_batch_count(fb)
+#define __shmem_folio_batch_release(fb)		folio_batch_release(fb)
+#define __shmem_signal_pending()		signal_pending(current)
+#define __shmem_fatal_signal_pending()		fatal_signal_pending(current)
+#define __shmem_d_really_is_positive(d)		d_really_is_positive(d)
+#define __shmem_kmemdup_cstr(i, s, l)		kmemdup((s), (l), GFP_KERNEL)
+#define __shmem_splice_zero_buf(_pipe, _ops, _off, _sz) \
+	do {					\
+		struct pipe_buffer *__b = pipe_head_buf(_pipe); \
+		*__b = (struct pipe_buffer) {	\
+			.ops = (_ops),		\
+			.page = ZERO_PAGE(0),	\
+			.offset = (_off),	\
+			.len = (_sz),		\
+		};				\
+		(_pipe)->head++;		\
+	} while (0)
+struct __shmem_ci_box {
+	struct swap_cluster_info *ci;
+};
+#define __shmem_swap_cluster_lock(o, cbox)	((cbox)->ci = swap_cluster_get_and_lock_irq(o))
+#define __shmem_swap_cache_replace_boxed(cbox, o, n) __swap_cache_replace_folio((cbox)->ci, (o), (n))
+#define __shmem_swap_cluster_unlock(cbox)	swap_cluster_unlock_irq((cbox)->ci)
+struct __shmem_si_box {
+	struct swap_info_struct *si;
+};
+#define __shmem_get_swap_device(sbox, entry)	\
+	({					\
+		(sbox)->si = get_swap_device(entry); \
+		(sbox)->si && !IS_ERR((sbox)->si); \
+	})
+#define __shmem_si_is_synchronous(sbox)		\
+	((sbox)->si && data_race((sbox)->si->flags & SWP_SYNCHRONOUS_IO))
+#define __shmem_put_swap_device(sbox)		\
+	do { if ((sbox)->si) put_swap_device((sbox)->si); } while (0)
+#define __shmem_free_ctx(ctx)			kfree(ctx)
+#define __shmem_alloc_sbinfo(sb)		\
+	({					\
+		struct shmem_sb_info *__sb =	\
+			kzalloc(max((int)sizeof(struct shmem_sb_info), L1_CACHE_BYTES), GFP_KERNEL); \
+		if (__sb)			\
+			(sb)->s_fs_info = __sb;	\
+		__sb;				\
+	})
+#define __shmem_free_sbinfo(sb)			\
+	do { kfree((sb)->s_fs_info); (sb)->s_fs_info = NULL; } while (0)
+#define __shmem_folio_alloc_mpol(info, gfp, o, mpol, ilx, nid) \
+	folio_alloc_mpol((gfp), (o), (mpol), (ilx), (nid))
+#define __shmem_inode_set_mtime_ctime_now(i)	inode_set_mtime_to_ts((i), inode_set_ctime_current(i))
+#define __shmem_inode_set_mtime_ctime(i)	inode_set_mtime_to_ts((i), inode_get_ctime(i))
+#define __shmem_has_falloc(i)			(READ_ONCE((i)->i_private) != NULL)
+#define __shmem_bug_on(c)			BUG_ON(c)
+#define __shmem_init_wait_func(w, fn)		init_wait_func((w), (fn))
+#define __shmem_task_size()			TASK_SIZE
+#define __shmem_pipe_head_buf(p)		pipe_head_buf(p)
+#define __shmem_ci_validate_name(d, de)		generic_ci_validate_strict_name((d), &(de)->d_name)
+#define __shmem_inode_unhashed(i)		inode_unhashed(i)
+#define __shmem_copy_folio_str(f, s, l)		memcpy(folio_address(f), (s), (l))
+#define __shmem_encode_fh_raw(fh, gen, ino)	\
+	do {					\
+		(fh)[0] = (gen);		\
+		(fh)[1] = (ino);		\
+		(fh)[2] = (ino) >> 32;		\
+	} while (0)
+#define __shmem_invalfc(fc, fmt, ...)		invalfc((fc), fmt, ##__VA_ARGS__)
+#define __shmem_xa_is_value_folio(f)		xa_is_value(f)
+#define __shmem_box_set_fbatch_item(b, fb, i)	((b)->folio = (fb)->folios[(i)])
+#define __shmem_i_uid_needs_update(id, a, in)	i_uid_needs_update((id), (a), (in))
+#define __shmem_i_gid_needs_update(id, a, in)	i_gid_needs_update((id), (a), (in))
+#define __shmem_swap_cache_get_folio(in, swp)	swap_cache_get_folio(swp)
+#define __shmem_swap_cluster_readahead(info, swp, gfp, mpol, ilx) \
+	swap_cluster_readahead((swp), (gfp), (mpol), (ilx))
+#define __shmem_mapping_writably_mapped(m)	mapping_writably_mapped(m)
+#define __shmem_finish_open_simple(f, e)	finish_open_simple((f), (e))
+#define __shmem_kuid_has_mapping(fc, k)		kuid_has_mapping((fc)->user_ns, (k))
+#define __shmem_kgid_has_mapping(fc, k)		kgid_has_mapping((fc)->user_ns, (k))
+#define __shmem_copy_zero_page_to_iter(o, n, t)	copy_page_to_iter(ZERO_PAGE(0), (o), (n), (t))
+#define __shmem_set_desc_vm_ops(d, ops)		((d)->vm_ops = (ops))
+#define __shmem_set_vma_vm_ops(v, ops)		((v)->vm_ops = (ops))
+#define __shmem_set_inode_i_op(i, ops)		((i)->i_op = (ops))
+#define __shmem_set_sb_s_op(sb, ops)		((sb)->s_op = (ops))
+#define __shmem_set_sb_export_op(sb, ops)	((sb)->s_export_op = (ops))
+#define __shmem_swapin_sync(in, e, gfp, o, vmf, mpol, ilx) \
+	swapin_sync((e), (gfp), (o), (vmf), (mpol), (ilx))
+#define __shmem_simple_offset_init(in)		simple_offset_init(shmem_get_offset_ctx(in), (in))
+#define __shmem_user_backed_iter(to)		user_backed_iter(to)
+#define __shmem_inode_set_cached_link(in, l, n)	inode_set_cached_link((in), (l), (n))
+#define __shmem_invalfc_msg(fc, msg)		invalfc((fc), "%s", (msg))
+#define __shmem_invalfc_unsup(fc, p)		invalfc((fc), "Unsupported parameter '%s'", (p)->key)
+#define __shmem_invalfc_bad(fc, p)		invalfc((fc), "Bad value for '%s'", (p)->key)
+#define __shmem_super_set_random_uuid(sb)	\
+	do {					\
+		uuid_t __uuid;			\
+		uuid_gen(&__uuid);		\
+		super_set_uuid((sb), __uuid.b, sizeof(__uuid)); \
+	} while (0)
+#define __shmem_inode_fsflags(dir)		(SHMEM_I((struct inode *)(dir))->fsflags)
+#define __shmem_sb_make_root(sb, in)		(((sb)->s_root = d_make_root(in)) != NULL)
+struct __shmem_inode_box {
+	struct inode *inode;
+};
+#define __shmem_ibox_set(box, in)		((box)->inode = (in))
+#define __shmem_ibox_get(dir, box)		((box)->inode)
 #endif
 
 #define VM_ACCT(size)    (PAGE_ALIGN(size) >> PAGE_SHIFT)
@@ -286,7 +1055,11 @@ static inline __u32 *__bidi_indexable __shmem_fh_bidi(void *vfh)
  * a time): we would prefer not to enlarge the shmem inode just for that.
  */
 struct shmem_falloc {
+#ifdef __SAFE_C__
+	wait_queue_head_t *_Unchecked __safec_nullable waitq; /* faults into hole wait for punch to end */
+#else
 	wait_queue_head_t *__safec_nullable waitq; /* faults into hole wait for punch to end */
+#endif
 	pgoff_t start;		/* start of range currently being fallocated */
 	pgoff_t next;		/* the next page offset to be fallocated */
 	pgoff_t nr_falloced;	/* how many new pages have been fallocated */
@@ -296,7 +1069,11 @@ struct shmem_falloc {
 struct shmem_options {
 	unsigned long long blocks;
 	unsigned long long inodes;
+#ifdef __SAFE_C__
+	struct mempolicy *_Unchecked __safec_nullable mpol;
+#else
 	struct mempolicy *__safec_nullable mpol;
+#endif
 	kuid_t uid;
 	kgid_t gid;
 	umode_t mode;
@@ -341,17 +1118,62 @@ static unsigned long shmem_default_max_inodes(void)
 #endif
 
 static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
-			struct folio *__single __safec_nullable *foliop,
+			struct __shmem_folio_box *fbox,
 			enum sgp_type sgp, gfp_t gfp,
 			struct vm_fault *__safec_nullable vmf,
 			vm_fault_t *__safec_nullable fault_type);
 
-static inline struct shmem_sb_info *SHMEM_SB(struct super_block *sb)
+__unsafe static inline struct shmem_sb_info *SHMEM_SB(struct super_block *sb)
 {
-	__unsafe { return sb->s_fs_info; }
+	return sb->s_fs_info;
 }
+#ifdef __SAFE_C__
+__unsafe static inline void __shmem_set_sb_info(struct super_block *sb,
+		struct shmem_sb_info *__safec_nullable sbinfo)
+{
+	sb->s_fs_info = sbinfo;
+}
+#else
+#define __shmem_set_sb_info(sb, sbinfo)		((sb)->s_fs_info = (sbinfo))
+#endif
 
 #ifdef __SAFE_C__
+__unsafe static inline wait_queue_head_t *__safec_nullable
+__shmem_falloc_waitq(const struct shmem_falloc *sf)
+{
+	unsigned long p = (unsigned long)sf->waitq;
+
+	return p ? __unsafe_forge_single(wait_queue_head_t *, p) : NULL;
+}
+static inline void __shmem_falloc_set_waitq(struct shmem_falloc *sf,
+					    wait_queue_head_t *__safec_nullable wq)
+{
+	__unsafe { sf->waitq = wq; }
+}
+__unsafe static inline struct mempolicy *__safec_nullable
+__shmem_ctx_mpol(const struct shmem_options *ctx)
+{
+	unsigned long p = (unsigned long)ctx->mpol;
+
+	return p ? __unsafe_forge_single(struct mempolicy *, p) : NULL;
+}
+static inline struct mempolicy *__safec_nullable
+__shmem_ctx_take_mpol(struct shmem_options *ctx)
+{
+	struct mempolicy *__safec_nullable mpol = __shmem_ctx_mpol(ctx);
+
+	__unsafe { ctx->mpol = NULL; }
+	return mpol;
+}
+__unsafe static inline int __shmem_ctx_parse_mpol(struct shmem_options *ctx,
+						  char *str)
+{
+	struct mempolicy *__single m = NULL;
+	int err = mpol_parse_str(str, &m);
+
+	ctx->mpol = m;
+	return err;
+}
 static inline struct list_head *__shmem_info_swaplist(struct shmem_inode_info *info)
 {
 	__unsafe { return &info->swaplist; }
@@ -360,34 +1182,134 @@ static inline struct list_head *__shmem_info_shrinklist(struct shmem_inode_info 
 {
 	__unsafe { return &info->shrinklist; }
 }
-static inline struct shmem_inode_info *__shmem_swaplist_entry(struct list_head *pos)
+__unsafe static inline struct shmem_inode_info *__shmem_swaplist_entry(struct list_head *pos)
 {
-	__unsafe { return list_entry(pos, struct shmem_inode_info, swaplist); }
+	return list_entry(pos, struct shmem_inode_info, swaplist);
 }
-static inline void *__shmem_info_to_ptr(struct shmem_inode_info *info)
+__unsafe static inline void *__shmem_info_to_ptr(struct shmem_inode_info *info)
 {
-	__unsafe { return __unsafe_forge_single(void *, info); }
+	return __unsafe_forge_single(void *, info);
 }
-static inline void __shmem_zero_info(struct shmem_inode_info *info)
+__unsafe static inline void __shmem_zero_info(struct shmem_inode_info *info)
 {
-	__unsafe { memset(info, 0, offsetof(struct shmem_inode_info, vfs_inode)); }
+	memset(info, 0, offsetof(struct shmem_inode_info, vfs_inode));
 }
-static inline struct shmem_falloc *__single __safec_nullable __shmem_get_falloc(
+__unsafe static inline struct shmem_falloc *__single __safec_nullable __shmem_get_falloc(
 		struct inode *inode)
 {
-	__unsafe { return __unsafe_forge_single(struct shmem_falloc *, inode->i_private); }
+	return __unsafe_forge_single(struct shmem_falloc *, inode->i_private);
 }
-static inline void __shmem_set_falloc(struct inode *inode,
+__unsafe static inline void __shmem_set_falloc(struct inode *inode,
 		struct shmem_falloc *__safec_nullable sf)
 {
-	__unsafe {
-		void *__safec_nullable *__unsafe_indexable slot =
-			(void *__safec_nullable *__unsafe_indexable)&inode->i_private;
-		*(volatile void *__safec_nullable *__unsafe_indexable)slot =
-			__unsafe_forge_single(void *, sf);
+	void *__safec_nullable *__unsafe_indexable slot =
+		(void *__safec_nullable *__unsafe_indexable)&inode->i_private;
+	*(volatile void *__safec_nullable *__unsafe_indexable)slot =
+		__unsafe_forge_single(void *, sf);
+}
+__unsafe static inline struct shmem_options *
+__shmem_fc_options(const struct fs_context *fc)
+{
+	return __unsafe_forge_single(struct shmem_options *, fc->fs_private);
+}
+__unsafe static inline void __shmem_evict_xattrs(struct inode *inode, size_t *freed)
+{
+	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+
+	simple_xattrs_free(&sbinfo->xa_cache, &info->xattrs,
+			   sbinfo->max_inodes ? freed : NULL);
+}
+__unsafe static inline void __shmem_free_ctx(struct shmem_options *__safec_nullable ctx)
+{
+	kfree(ctx);
+}
+__unsafe static inline struct shmem_sb_info *__safec_nullable
+__shmem_alloc_sbinfo(struct super_block *sb)
+{
+	struct shmem_sb_info *__single sbinfo =
+		kcalloc(1, max((int)sizeof(struct shmem_sb_info), L1_CACHE_BYTES),
+			GFP_KERNEL);
+
+	if (!sbinfo)
+		return NULL;
+	sb->s_fs_info = sbinfo;
+	return sbinfo;
+}
+__unsafe static inline struct mempolicy *__safec_nullable
+__shmem_reconf_finish_unlock(struct fs_context *fc)
+{
+	struct dentry *__single root = __unsafe_forge_single(struct dentry *, fc->root);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(root->d_sb);
+	struct shmem_options *__single ctx =
+		__unsafe_forge_single(struct shmem_options *, fc->fs_private);
+	struct mempolicy *mpol = NULL;
+
+	if (ctx->mpol) {
+		mpol = sbinfo->mpol;
+		sbinfo->mpol = ctx->mpol;
+		ctx->mpol = NULL;
 	}
+	if (ctx->noswap)
+		sbinfo->noswap = true;
+	raw_spin_unlock(&sbinfo->stat_lock);
+	return mpol;
+}
+__unsafe static inline void __shmem_free_sbinfo(struct super_block *sb)
+{
+	kfree(sb->s_fs_info);
+	sb->s_fs_info = NULL;
+}
+__unsafe static inline struct shmem_options *__safec_nullable
+__shmem_fc_options_nullable(const struct fs_context *fc)
+{
+	return __unsafe_forge_single(struct shmem_options *__safec_nullable,
+				     fc->fs_private);
+}
+__unsafe static inline struct shmem_options *__safec_nullable
+__shmem_alloc_fc_options(struct fs_context *fc)
+{
+	struct shmem_options *ctx = kzalloc_obj(struct shmem_options);
+
+	if (ctx) {
+		ctx->uid = current_fsuid();
+		ctx->gid = current_fsgid();
+	}
+	fc->fs_private = ctx;
+	return ctx;
+}
+__unsafe static inline int __shmem_alloc_ino_batch(struct shmem_sb_info *sbinfo)
+{
+	sbinfo->ino_batch = alloc_percpu(ino_t);
+	return sbinfo->ino_batch ? 0 : -ENOMEM;
+}
+static inline void __shmem_free_ino_batch(struct shmem_sb_info *sbinfo)
+{
+	__unsafe { free_percpu(sbinfo->ino_batch); }
+}
+__unsafe static inline ino_t __shmem_next_ino_batched(struct shmem_sb_info *sbinfo)
+{
+	ino_t *next_ino = per_cpu_ptr(sbinfo->ino_batch, get_cpu());
+	ino_t ino = *next_ino;
+
+	if (unlikely(ino % 1024 == 0)) {
+		raw_spin_lock(&sbinfo->stat_lock);
+		ino = sbinfo->next_ino;
+		sbinfo->next_ino += 1024;
+		raw_spin_unlock(&sbinfo->stat_lock);
+		if (unlikely(is_zero_ino(ino)))
+			ino++;
+	}
+	*next_ino = ino + 1;
+	put_cpu();
+	return ino;
 }
 #else
+#define __shmem_falloc_waitq(sf)	((sf)->waitq)
+#define __shmem_falloc_set_waitq(sf, wq) ((sf)->waitq = (wq))
+#define __shmem_ctx_mpol(ctx)		((ctx)->mpol)
+#define __shmem_ctx_take_mpol(ctx)	({ struct mempolicy *__m = (ctx)->mpol; (ctx)->mpol = NULL; __m; })
+#define __shmem_ctx_parse_mpol(ctx, s)	mpol_parse_str((s), &(ctx)->mpol)
 #define __shmem_info_swaplist(info)	(&(info)->swaplist)
 #define __shmem_info_shrinklist(info)	(&(info)->shrinklist)
 #define __shmem_swaplist_entry(pos)	list_entry((pos), struct shmem_inode_info, swaplist)
@@ -396,6 +1318,37 @@ static inline void __shmem_set_falloc(struct inode *inode,
 	memset((info), 0, offsetof(struct shmem_inode_info, vfs_inode))
 #define __shmem_get_falloc(inode)	((struct shmem_falloc *)((inode)->i_private))
 #define __shmem_set_falloc(inode, sf)	WRITE_ONCE((inode)->i_private, (sf))
+#define __shmem_fc_options(fc)		((struct shmem_options *)((fc)->fs_private))
+#define __shmem_fc_options_nullable(fc)	((struct shmem_options *)((fc)->fs_private))
+#define __shmem_alloc_fc_options(fc)					\
+	({								\
+		struct shmem_options *__ctx = kzalloc_obj(struct shmem_options); \
+		if (__ctx) {						\
+			__ctx->uid = current_fsuid();			\
+			__ctx->gid = current_fsgid();			\
+		}							\
+		(fc)->fs_private = __ctx;				\
+		__ctx;							\
+	})
+#define __shmem_alloc_ino_batch(sbinfo)					\
+	(((sbinfo)->ino_batch = alloc_percpu(ino_t)) ? 0 : -ENOMEM)
+#define __shmem_free_ino_batch(sbinfo)	free_percpu((sbinfo)->ino_batch)
+static inline struct mempolicy *__shmem_reconf_finish_unlock(struct fs_context *fc)
+{
+	struct shmem_sb_info *sbinfo = SHMEM_SB(fc->root->d_sb);
+	struct shmem_options *ctx = fc->fs_private;
+	struct mempolicy *mpol = NULL;
+
+	if (ctx->mpol) {
+		mpol = sbinfo->mpol;
+		sbinfo->mpol = ctx->mpol;
+		ctx->mpol = NULL;
+	}
+	if (ctx->noswap)
+		sbinfo->noswap = true;
+	raw_spin_unlock(&sbinfo->stat_lock);
+	return mpol;
+}
 #endif
 
 /*
@@ -407,7 +1360,7 @@ static inline void __shmem_set_falloc(struct inode *inode,
 static inline int shmem_acct_size(unsigned long flags, loff_t size)
 {
 	return (flags & SHMEM_F_NORESERVE) ?
-		0 : security_vm_enough_memory_mm(current->mm, VM_ACCT(size));
+		0 : __shmem_acct_mm(VM_ACCT(size));
 }
 
 static inline void shmem_unacct_size(unsigned long flags, loff_t size)
@@ -421,8 +1374,7 @@ static inline int shmem_reacct_size(unsigned long flags,
 {
 	if (!(flags & SHMEM_F_NORESERVE)) {
 		if (VM_ACCT(newsize) > VM_ACCT(oldsize))
-			return security_vm_enough_memory_mm(current->mm,
-					VM_ACCT(newsize) - VM_ACCT(oldsize));
+			return __shmem_acct_mm(VM_ACCT(newsize) - VM_ACCT(oldsize));
 		else if (VM_ACCT(newsize) < VM_ACCT(oldsize))
 			vm_unacct_memory(VM_ACCT(oldsize) - VM_ACCT(newsize));
 	}
@@ -440,8 +1392,7 @@ static inline int shmem_acct_blocks(unsigned long flags, long pages)
 	if (!(flags & SHMEM_F_NORESERVE))
 		return 0;
 
-	return security_vm_enough_memory_mm(current->mm,
-			pages * VM_ACCT(PAGE_SIZE));
+	return __shmem_acct_mm(pages * VM_ACCT(PAGE_SIZE));
 }
 
 static inline void shmem_unacct_blocks(unsigned long flags, long pages)
@@ -452,8 +1403,8 @@ static inline void shmem_unacct_blocks(unsigned long flags, long pages)
 
 int shmem_inode_acct_blocks(struct inode *inode, long pages)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	int err = -ENOSPC;
 
 	if (shmem_acct_blocks(info->flags, pages))
@@ -485,8 +1436,8 @@ unacct:
 
 static void shmem_inode_unacct_blocks(struct inode *inode, long pages)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 
 	might_sleep();	/* when quotas */
 	dquot_free_block_nodirty(inode, pages);
@@ -504,16 +1455,16 @@ static const struct inode_operations shmem_dir_inode_operations;
 static const struct inode_operations shmem_special_inode_operations;
 static const struct vm_operations_struct shmem_vm_ops;
 static const struct vm_operations_struct shmem_anon_vm_ops;
-static struct file_system_type shmem_fs_type;
+__unsafe static struct file_system_type shmem_fs_type;
 
 bool shmem_file(struct file *file)
 {
-	return file && __shmem_inode_i_fop(file_inode(file)) == &shmem_file_operations;
+	return file && __shmem_inode_i_fop(__shmem_file_inode(file)) == &shmem_file_operations;
 }
 
 bool shmem_mapping(const struct address_space *mapping)
 {
-	return mapping->a_ops == &shmem_aops;
+	return __shmem_mapping_aops(mapping) == &shmem_aops;
 }
 EXPORT_SYMBOL_GPL(shmem_mapping);
 
@@ -527,8 +1478,49 @@ bool vma_is_shmem(const struct vm_area_struct *vma)
 	return vma_is_anon_shmem(vma) || vma->vm_ops == &shmem_vm_ops;
 }
 
-static LIST_HEAD(shmem_swaplist);
-static DEFINE_SPINLOCK(shmem_swaplist_lock);
+__unsafe static LIST_HEAD(shmem_swaplist);
+__unsafe static DEFINE_SPINLOCK(shmem_swaplist_lock);
+
+#ifdef __SAFE_C__
+struct __shmem_list_cursor {
+	struct list_head *_Unchecked __safec_nullable pos;
+	struct list_head *_Unchecked __safec_nullable tmp;
+};
+static inline bool __shmem_swaplist_empty(void)
+{
+	__unsafe { return list_empty(&shmem_swaplist); }
+}
+static inline void __shmem_swaplist_begin(struct __shmem_list_cursor *cur)
+{
+	__unsafe {
+		cur->pos = shmem_swaplist.next;
+		cur->tmp = cur->pos->next;
+	}
+}
+__unsafe static inline struct shmem_inode_info *__safec_nullable
+__shmem_swaplist_cur(const struct __shmem_list_cursor *cur)
+{
+	if (!cur->pos || cur->pos == &shmem_swaplist)
+		return NULL;
+	return list_entry(cur->pos, struct shmem_inode_info, swaplist);
+}
+static inline void __shmem_swaplist_advance(struct __shmem_list_cursor *cur)
+{
+	__unsafe {
+		cur->pos = cur->tmp;
+		cur->tmp = cur->pos->next;
+	}
+}
+static inline void __shmem_swaplist_refresh_tmp(struct __shmem_list_cursor *cur,
+						bool drop_empty)
+{
+	__unsafe {
+		cur->tmp = cur->pos->next;
+		if (drop_empty)
+			list_del_init(cur->pos);
+	}
+}
+#endif
 
 #ifdef CONFIG_TMPFS_QUOTA
 
@@ -567,7 +1559,7 @@ static void shmem_disable_quotas(struct super_block *sb)
 
 static struct dquot __rcu **shmem_get_dquots(struct inode *inode)
 {
-	return SHMEM_I(inode)->i_dquot;
+	return __shmem_i(inode)->i_dquot;
 }
 #endif /* CONFIG_TMPFS_QUOTA */
 
@@ -628,6 +1620,9 @@ static int shmem_reserve_inode(struct super_block *sb, ino_t *inop)
 		 * shmem mounts are not exposed to userspace, so we don't need
 		 * to worry about things like glibc compatibility.
 		 */
+#ifdef __SAFE_C__
+		*inop = __shmem_next_ino_batched(sbinfo);
+#else
 		ino_t *next_ino;
 
 		next_ino = per_cpu_ptr(sbinfo->ino_batch, get_cpu());
@@ -643,6 +1638,7 @@ static int shmem_reserve_inode(struct super_block *sb, ino_t *inop)
 		*inop = ino;
 		*next_ino = ++ino;
 		put_cpu();
+#endif
 	}
 
 	return 0;
@@ -674,7 +1670,7 @@ static void shmem_free_inode(struct super_block *sb, size_t freed_ispace)
  */
 bool shmem_recalc_inode(struct inode *inode, long alloced, long swapped)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	bool first_swapped = false;
 	long freed;
 
@@ -682,7 +1678,7 @@ bool shmem_recalc_inode(struct inode *inode, long alloced, long swapped)
 	info->alloced += alloced;
 	info->swapped += swapped;
 	freed = info->alloced - info->swapped -
-		READ_ONCE(inode->i_mapping->nrpages);
+		READ_ONCE(__shmem_inode_mapping(inode)->nrpages);
 	/*
 	 * Special case: whereas normally shmem_recalc_inode() is called
 	 * after i_mapping->nrpages has already been adjusted (up or down),
@@ -707,7 +1703,7 @@ bool shmem_recalc_inode(struct inode *inode, long alloced, long swapped)
 
 bool shmem_charge(struct inode *inode, long pages)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 
 	if (shmem_inode_acct_blocks(inode, pages))
 		return false;
@@ -759,15 +1755,10 @@ static int shmem_confirm_swap(struct address_space *mapping, pgoff_t index,
 			      swp_entry_t swap)
 {
 	XA_STATE(xas, &mapping->i_pages, index);
-	int ret = -1;
-	void *__single __safec_nullable entry;
+	int ret;
 
 	rcu_read_lock();
-	do {
-		entry = xas_load(&xas);
-		if (entry == swp_to_radix_entry(swap))
-			ret = xas_get_order(&xas);
-	} while (entry && xas_retry(&xas, entry));
+	ret = __shmem_confirm_swap_xas(&xas, __shmem_swp_to_radix(swap));
 	rcu_read_unlock();
 	return ret;
 }
@@ -850,7 +1841,7 @@ static unsigned int shmem_get_orders_within_size(struct inode *inode,
 	order = highest_order(within_size_orders);
 	while (within_size_orders) {
 		aligned_index = round_up(index + 1, 1 << order);
-		i_size = max(write_end, i_size_read(inode));
+		i_size = max(write_end, __shmem_i_size_read(inode));
 		i_size = round_up(i_size, PAGE_SIZE);
 		if (i_size >> PAGE_SHIFT >= aligned_index)
 			return within_size_orders;
@@ -886,7 +1877,7 @@ static unsigned int shmem_huge_global_enabled(struct inode *inode, pgoff_t index
 	 * we will always try PMD-sized order first. If that failed, it will
 	 * fall back to small large folios.
 	 */
-	switch (SHMEM_SB(inode->i_sb)->huge) {
+	switch (SHMEM_SB(__shmem_inode_sb(inode))->huge) {
 	case SHMEM_HUGE_ALWAYS:
 		return THP_ORDERS_ALL_FILE_DEFAULT;
 	case SHMEM_HUGE_WITHIN_SIZE:
@@ -1038,8 +2029,8 @@ static void shmem_unused_huge_lru_del(struct shmem_sb_info *sbinfo,
 static void shmem_unused_huge_add(struct inode *inode, struct folio *folio,
 				  gfp_t gfp)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	int nid = folio_nid(folio);
 	struct obj_cgroup *objcg = NULL, *old_objcg = NULL;
 
@@ -1075,8 +2066,8 @@ unlock:
 
 static void shmem_unused_huge_del(struct inode *inode)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	struct obj_cgroup *objcg = NULL;
 
 	spin_lock(&info->lock);
@@ -1164,7 +2155,7 @@ static bool is_shmem_unused_huge_match(struct folio *folio,
 
 static void shmem_unused_huge_drop(struct inode *inode)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	struct obj_cgroup *objcg;
 
 	spin_lock(&info->lock);
@@ -1189,8 +2180,8 @@ static void shmem_unused_huge_requeue_locked(struct shmem_inode_info *info,
 
 static void shmem_unused_huge_requeue(struct inode *inode, struct folio *folio)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	struct obj_cgroup *objcg;
 	int nid = folio_nid(folio);
 
@@ -1237,8 +2228,8 @@ static unsigned long shmem_unused_huge_shrink(struct shmem_sb_info *sbinfo,
 		info = list_entry(pos, struct shmem_inode_info, shrinklist);
 		inode = &info->vfs_inode;
 
-		i_size = i_size_read(inode);
-		folio = filemap_get_entry(inode->i_mapping, i_size / PAGE_SIZE);
+		i_size = __shmem_i_size_read(inode);
+		folio = filemap_get_entry(__shmem_inode_mapping(inode), i_size / PAGE_SIZE);
 		if (!folio || xa_is_value(folio))
 			goto drop;
 
@@ -1388,7 +2379,7 @@ int shmem_add_to_page_cache(struct folio *folio,
 			 * partially freed without split of both entry and
 			 * folio, so there shouldn't be any holes.
 			 */
-			if (!expected || entry != swp_to_radix_entry(iter)) {
+			if (!expected || entry != __shmem_swp_to_radix(iter)) {
 				xas_set_err(&xas, -EEXIST);
 				goto unlock;
 			}
@@ -1438,7 +2429,7 @@ static void shmem_delete_from_page_cache(struct folio *folio, void *radswap)
 	shmem_update_stats(folio, -nr);
 	xa_unlock_irq(&mapping->i_pages);
 	folio_put_refs(folio, nr);
-	BUG_ON(error);
+	__shmem_bug_on(error);
 }
 
 /*
@@ -1496,9 +2487,12 @@ unsigned long shmem_partial_swap_usage(struct address_space *mapping,
 
 	rcu_read_lock();
 	xas_for_each(&xas, folio, max) {
-		if (xas_retry(&xas, folio))
+		unsigned long bits = __shmem_ptr_bits(folio);
+		bool is_val = __shmem_bits_is_value(bits);
+
+		if (__shmem_xas_retry_bits(&xas, bits))
 			continue;
-		if (xa_is_value(folio))
+		if (is_val)
 			swapped += 1 << xas_get_order(&xas);
 		if (xas.xa_index == max)
 			break;
@@ -1521,7 +2515,7 @@ unsigned long shmem_partial_swap_usage(struct address_space *mapping,
  */
 unsigned long shmem_swap_usage(struct vm_area_struct *vma)
 {
-	struct file *__safec_nullable file = vma->vm_file;
+	struct file *__safec_nullable file = __shmem_vma_file(vma);
 	struct inode *inode;
 	struct shmem_inode_info *info;
 	struct address_space *mapping;
@@ -1534,9 +2528,9 @@ unsigned long shmem_swap_usage(struct vm_area_struct *vma)
 		return 0;
 	}
 
-	inode = file_inode(file);
-	info = SHMEM_I(inode);
-	mapping = inode->i_mapping;
+	inode = __shmem_file_inode(file);
+	info = __shmem_i(inode);
+	mapping = __shmem_inode_mapping(inode);
 
 	/* Be careful as we don't hold info->lock */
 	swapped = READ_ONCE(info->swapped);
@@ -1564,45 +2558,47 @@ void shmem_unlock_mapping(struct address_space *mapping)
 	struct folio_batch fbatch;
 	pgoff_t index = 0;
 
-	folio_batch_init(&fbatch);
+	__shmem_folio_batch_init(&fbatch);
 	/*
 	 * Minor point, but we might as well stop if someone else SHM_LOCKs it.
 	 */
 	while (!mapping_unevictable(mapping) &&
 	       filemap_get_folios(mapping, &index, ~0UL, &fbatch)) {
 		check_move_unevictable_folios(&fbatch);
-		folio_batch_release(&fbatch);
+		__shmem_folio_batch_release(&fbatch);
 		cond_resched();
 	}
 }
 
 static struct folio *__safec_nullable shmem_get_partial_folio(struct inode *inode, pgoff_t index)
 {
-	const gfp_t gfp = mapping_gfp_mask(inode->i_mapping);
+	const gfp_t gfp = mapping_gfp_mask(__shmem_inode_mapping(inode));
 #ifdef __SAFE_C__
 	void *__single __safec_nullable entry;
+	struct __shmem_folio_box fbox = { };
 	struct folio *__single __safec_nullable folio;
 #else
+	struct __shmem_folio_box fbox = { };
 	struct folio *folio;
 #endif
 
 retry:
 #ifdef __SAFE_C__
-	entry = filemap_get_entry(inode->i_mapping, index);
+	entry = filemap_get_entry(__shmem_inode_mapping(inode), index);
 	if (!entry)
 		return NULL;
-	__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+	folio = __shmem_entry_to_folio(entry);
 	if (!folio)
 		return NULL;
 	if (!xa_is_value(entry)) {
 #else
-	folio = filemap_get_entry(inode->i_mapping, index);
+	folio = filemap_get_entry(__shmem_inode_mapping(inode), index);
 	if (!folio)
 		return folio;
 	if (!xa_is_value(folio)) {
 #endif
 		folio_lock(folio);
-		if (__shmem_folio_mapping(folio) == inode->i_mapping)
+		if (__shmem_folio_mapping(folio) == __shmem_inode_mapping(inode))
 			return folio;
 		/* The folio has been swapped out */
 		folio_unlock(folio);
@@ -1613,9 +2609,14 @@ retry:
 	 * Truncation can look up a large swap entry at or beyond i_size.
 	 * Swap it in directly to bypass the size check in shmem_get_folio().
 	 */
-	if (shmem_swapin_folio(inode, index, &folio, SGP_READ, gfp, NULL, NULL) == -EEXIST)
+#ifdef __SAFE_C__
+	__shmem_box_set_raw(&fbox, entry);
+#else
+	__shmem_box_set_folio(&fbox, folio);
+#endif
+	if (shmem_swapin_folio(inode, index, &fbox, SGP_READ, gfp, NULL, NULL) == -EEXIST)
 		goto retry;
-	return folio;
+	return __shmem_box_folio_for_inode(inode, &fbox);
 }
 
 /*
@@ -1625,8 +2626,8 @@ retry:
 static void shmem_undo_range(struct inode *inode, loff_t lstart, uoff_t lend,
 								 bool unfalloc)
 {
-	struct address_space *mapping = inode->i_mapping;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct address_space *mapping = __shmem_inode_mapping(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	pgoff_t start = (lstart + PAGE_SIZE - 1) >> PAGE_SHIFT;
 	pgoff_t end = (lend + 1) >> PAGE_SHIFT;
 	struct folio_batch fbatch;
@@ -1643,14 +2644,14 @@ static void shmem_undo_range(struct inode *inode, loff_t lstart, uoff_t lend,
 	if (info->fallocend > start && info->fallocend <= end && !unfalloc)
 		info->fallocend = start;
 
-	folio_batch_init(&fbatch);
+	__shmem_folio_batch_init(&fbatch);
 	index = start;
 	while (index < end && find_lock_entries(mapping, &index, end - 1,
 			&fbatch, indices)) {
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __shmem_folio_batch_count(&fbatch); i++) {
 			folio = fbatch.folios[i];
 
-			if (xa_is_value(folio)) {
+			if (__shmem_xa_is_value_folio(folio)) {
 				if (unfalloc)
 					continue;
 				shmem_free_swap(mapping, indices[i], end - 1,
@@ -1663,7 +2664,7 @@ static void shmem_undo_range(struct inode *inode, loff_t lstart, uoff_t lend,
 			folio_unlock(folio);
 		}
 		folio_batch_remove_exceptionals(&fbatch);
-		folio_batch_release(&fbatch);
+		__shmem_folio_batch_release(&fbatch);
 		cond_resched_tasks_rcu_qs();
 	}
 
@@ -1681,8 +2682,12 @@ static void shmem_undo_range(struct inode *inode, loff_t lstart, uoff_t lend,
 	if (folio) {
 		same_folio = lend < folio_next_pos(folio);
 		folio_mark_dirty(folio);
-		truncate_inode_partial_folio(folio, lstart, lend, &start,
-					     same_folio ? &end : NULL);
+		if (same_folio)
+			truncate_inode_partial_folio(folio, lstart, lend,
+						     &start, &end);
+		else
+			truncate_inode_partial_folio(folio, lstart, lend,
+						     &start, NULL);
 		folio_unlock(folio);
 		folio_put(folio);
 		folio = NULL;
@@ -1712,10 +2717,10 @@ whole_folios:
 			index = start;
 			continue;
 		}
-		for (i = 0; i < folio_batch_count(&fbatch); i++) {
+		for (i = 0; i < __shmem_folio_batch_count(&fbatch); i++) {
 			folio = fbatch.folios[i];
 
-			if (xa_is_value(folio)) {
+			if (__shmem_xa_is_value_folio(folio)) {
 				int order;
 
 				if (unfalloc)
@@ -1791,7 +2796,7 @@ whole_folios:
 			folio_unlock(folio);
 		}
 		folio_batch_remove_exceptionals(&fbatch);
-		folio_batch_release(&fbatch);
+		__shmem_folio_batch_release(&fbatch);
 	}
 
 	shmem_recalc_inode(inode, 0, -nr_swaps_freed);
@@ -1800,7 +2805,7 @@ whole_folios:
 void shmem_truncate_range(struct inode *inode, loff_t lstart, uoff_t lend)
 {
 	shmem_undo_range(inode, lstart, lend, false);
-	inode_set_mtime_to_ts(inode, inode_set_ctime_current(inode));
+	__shmem_inode_set_mtime_ctime_now(inode);
 	inode_inc_iversion(inode);
 }
 EXPORT_SYMBOL_GPL(shmem_truncate_range);
@@ -1809,17 +2814,17 @@ static int shmem_getattr(const struct mnt_idmap *idmap,
 			 const struct path *path, struct kstat *stat,
 			 u32 request_mask, unsigned int query_flags)
 {
-	struct dentry *__safec_nullable dentry = path->dentry;
+	struct dentry *__safec_nullable dentry = __shmem_path_dentry(path);
 	struct inode *inode;
 	struct shmem_inode_info *info;
 
 	if (!dentry)
 		return -ENOENT;
-	inode = d_inode(dentry);
-	info = SHMEM_I(inode);
+	inode = __shmem_dentry_inode(dentry);
+	info = __shmem_i(inode);
 
 	/* Fast-path hint; recalc under info->lock corrects any stale read. */
-	if (data_race(info->alloced - info->swapped != inode->i_mapping->nrpages))
+	if (data_race(info->alloced - info->swapped != __shmem_inode_mapping(inode)->nrpages))
 		shmem_recalc_inode(inode, 0, 0);
 
 	if (info->fsflags & FS_APPEND_FL)
@@ -1848,8 +2853,8 @@ static int shmem_getattr(const struct mnt_idmap *idmap,
 static int shmem_setattr(const struct mnt_idmap *idmap,
 			 struct dentry *dentry, struct iattr *attr)
 {
-	struct inode *inode = d_inode(dentry);
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_dentry_inode(dentry);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	int error;
 	bool update_mtime = false;
 	bool update_ctime = true;
@@ -1877,11 +2882,11 @@ static int shmem_setattr(const struct mnt_idmap *idmap,
 		if (newsize != oldsize) {
 			if (info->flags & SHMEM_F_MAPPING_FROZEN)
 				return -EPERM;
-			error = shmem_reacct_size(SHMEM_I(inode)->flags,
+			error = shmem_reacct_size(__shmem_i(inode)->flags,
 					oldsize, newsize);
 			if (error)
 				return error;
-			i_size_write(inode, newsize);
+			__shmem_i_size_write(inode, newsize);
 			update_mtime = true;
 		} else {
 			update_ctime = false;
@@ -1889,15 +2894,15 @@ static int shmem_setattr(const struct mnt_idmap *idmap,
 		if (newsize <= oldsize) {
 			loff_t holebegin = round_up(newsize, PAGE_SIZE);
 			if (oldsize > holebegin)
-				unmap_mapping_range(inode->i_mapping,
+				unmap_mapping_range(__shmem_inode_mapping(inode),
 							holebegin, 0, 1);
 			/* Swapin-error markers are not counted in alloced. */
-			if (info->alloced || !mapping_empty(inode->i_mapping))
+			if (info->alloced || !mapping_empty(__shmem_inode_mapping(inode)))
 				shmem_truncate_range(inode,
 							newsize, (loff_t)-1);
 			/* unmap again to remove racily COWed private pages */
 			if (oldsize > holebegin)
-				unmap_mapping_range(inode->i_mapping,
+				unmap_mapping_range(__shmem_inode_mapping(inode),
 							holebegin, 0, 1);
 		}
 	}
@@ -1909,8 +2914,8 @@ static int shmem_setattr(const struct mnt_idmap *idmap,
 	}
 
 	/* Transfer quota accounting */
-	if (i_uid_needs_update(idmap, attr, inode) ||
-	    i_gid_needs_update(idmap, attr, inode)) {
+	if (__shmem_i_uid_needs_update(idmap, attr, inode) ||
+	    __shmem_i_gid_needs_update(idmap, attr, inode)) {
 		error = dquot_transfer(idmap, inode, attr);
 		if (error)
 			return error;
@@ -1922,7 +2927,7 @@ static int shmem_setattr(const struct mnt_idmap *idmap,
 	if (!error && update_ctime) {
 		inode_set_ctime_current(inode);
 		if (update_mtime)
-			inode_set_mtime_to_ts(inode, inode_get_ctime(inode));
+			__shmem_inode_set_mtime_ctime(inode);
 		inode_inc_iversion(inode);
 	}
 	return error;
@@ -1941,14 +2946,13 @@ static void shmem_allow_eviction(struct shmem_inode_info *info)
 
 static void shmem_evict_inode(struct inode *inode)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	size_t freed = 0;
 
-	if (shmem_mapping(inode->i_mapping)) {
+	if (shmem_mapping(__shmem_inode_mapping(inode))) {
 		shmem_unacct_size(info->flags, inode->i_size);
 		inode->i_size = 0;
-		mapping_set_exiting(inode->i_mapping);
+		mapping_set_exiting(__shmem_inode_mapping(inode));
 		shmem_truncate_range(inode, 0, (loff_t)-1);
 		shmem_unused_huge_del(inode);
 		/*
@@ -1968,14 +2972,14 @@ static void shmem_evict_inode(struct inode *inode)
 		} while (!list_empty(__shmem_info_swaplist(info)));
 	}
 
-	simple_xattrs_free(&sbinfo->xa_cache, &info->xattrs, sbinfo->max_inodes ? &freed : NULL);
+	__shmem_evict_xattrs(inode, &freed);
 
-	shmem_free_inode(inode->i_sb, freed);
+	shmem_free_inode(__shmem_inode_sb(inode), freed);
 	if (inode->i_blocks)
 		pr_warn("%s: ino=%llu i_blocks=%llu alloced=%lu swapped=%lu nrpages=%lu\n",
 			(const char *__null_terminated)__func__,
 			inode->i_ino, inode->i_blocks,
-			info->alloced, info->swapped, inode->i_mapping->nrpages);
+			info->alloced, info->swapped, __shmem_inode_mapping(inode)->nrpages);
 	clear_inode(inode);
 #ifdef CONFIG_TMPFS_QUOTA
 	dquot_free_inode(inode);
@@ -1998,13 +3002,15 @@ static unsigned int shmem_find_swap_entries(struct address_space *mapping,
 
 	rcu_read_lock();
 	xas_for_each(&xas, folio, ULONG_MAX) {
-		if (xas_retry(&xas, folio))
+		unsigned long bits = __shmem_ptr_bits(folio);
+
+		if (__shmem_xas_retry_bits(&xas, bits))
 			continue;
 
-		if (!xa_is_value(folio))
+		if (!__shmem_bits_is_value(bits))
 			continue;
 
-		entry = radix_to_swp_entry(folio);
+		entry = __shmem_bits_swp_entry(bits);
 		/*
 		 * swapin error entries can be found in the mapping. But they're
 		 * deliberately ignored here as we've done everything we can do.
@@ -2012,11 +3018,9 @@ static unsigned int shmem_find_swap_entries(struct address_space *mapping,
 		if (swp_type(entry) != type)
 			continue;
 
-		indices[folio_batch_count(fbatch)] = xas.xa_index;
-		__unsafe {
-			if (!folio_batch_add(fbatch, __unsafe_forge_single(struct folio *, folio)))
-				break;
-		}
+		indices[__shmem_folio_batch_count(fbatch)] = xas.xa_index;
+		if (!__shmem_folio_batch_add_bits(fbatch, bits))
+			break;
 
 		if (need_resched()) {
 			xas_pause(&xas);
@@ -2025,7 +3029,7 @@ static unsigned int shmem_find_swap_entries(struct address_space *mapping,
 	}
 	rcu_read_unlock();
 
-	return folio_batch_count(fbatch);
+	return __shmem_folio_batch_count(fbatch);
 }
 
 /*
@@ -2039,13 +3043,16 @@ static int shmem_unuse_swap_entries(struct inode *inode,
 	int i = 0;
 	int ret = 0;
 	int error = 0;
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 
-	for (i = 0; i < folio_batch_count(fbatch); i++) {
-		struct folio *__single __safec_nullable folio = fbatch->folios[i];
+	for (i = 0; i < __shmem_folio_batch_count(fbatch); i++) {
+		struct __shmem_folio_box fbox = { };
+		struct folio *__single __safec_nullable folio;
 
-		error = shmem_swapin_folio(inode, indices[i], &folio, SGP_CACHE,
+		__shmem_box_set_fbatch_item(&fbox, fbatch, i);
+		error = shmem_swapin_folio(inode, indices[i], &fbox, SGP_CACHE,
 					mapping_gfp_mask(mapping), NULL, NULL);
+		folio = __shmem_box_folio(&fbox);
 		if (error == 0 && folio) {
 			folio_unlock(folio);
 			folio_put(folio);
@@ -2063,14 +3070,14 @@ static int shmem_unuse_swap_entries(struct inode *inode,
  */
 static int shmem_unuse_inode(struct inode *inode, unsigned int type)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	pgoff_t start = 0;
 	struct folio_batch fbatch;
 	pgoff_t indices[FOLIO_BATCH_SIZE];
 	int ret = 0;
 
 	do {
-		folio_batch_init(&fbatch);
+		__shmem_folio_batch_init(&fbatch);
 		if (!shmem_find_swap_entries(mapping, start, &fbatch,
 					     indices, type)) {
 			ret = 0;
@@ -2081,11 +3088,11 @@ static int shmem_unuse_inode(struct inode *inode, unsigned int type)
 		if (ret < 0)
 			break;
 
-		if (signal_pending(current)) {
+		if (__shmem_signal_pending()) {
 			ret = -ERESTARTSYS;
 			break;
 		}
-		start = indices[folio_batch_count(&fbatch) - 1];
+		start = indices[__shmem_folio_batch_count(&fbatch) - 1];
 	} while (true);
 
 	return ret;
@@ -2098,22 +3105,23 @@ static int shmem_unuse_inode(struct inode *inode, unsigned int type)
  */
 int shmem_unuse(unsigned int type)
 {
-	struct shmem_inode_info *info;
+	struct shmem_inode_info *__safec_nullable info;
 #ifdef __SAFE_C__
-	struct list_head *pos, *tmp;
+	struct __shmem_list_cursor cur = { };
 #else
 	struct shmem_inode_info *next;
 #endif
 	int error = 0;
 
-	if (list_empty(&shmem_swaplist))
+#ifdef __SAFE_C__
+	if (__shmem_swaplist_empty())
 		return 0;
 
 	spin_lock(&shmem_swaplist_lock);
 start_over:
-#ifdef __SAFE_C__
-	list_for_each_safe(pos, tmp, &shmem_swaplist) {
-		info = __shmem_swaplist_entry(pos);
+	for (__shmem_swaplist_begin(&cur);
+	     (info = __shmem_swaplist_cur(&cur)) != NULL;
+	     __shmem_swaplist_advance(&cur)) {
 		if (!info->swapped) {
 			list_del_init(__shmem_info_swaplist(info));
 			continue;
@@ -2130,11 +3138,14 @@ start_over:
 			break;
 		if (list_empty(__shmem_info_swaplist(info)))
 			goto start_over;
-		tmp = pos->next;
-		if (!info->swapped)
-			list_del_init(__shmem_info_swaplist(info));
+		__shmem_swaplist_refresh_tmp(&cur, !info->swapped);
 	}
 #else
+	if (list_empty(&shmem_swaplist))
+		return 0;
+
+	spin_lock(&shmem_swaplist_lock);
+start_over:
 	list_for_each_entry_safe(info, next, &shmem_swaplist, swaplist) {
 		if (!info->swapped) {
 			list_del_init(__shmem_info_swaplist(info));
@@ -2188,9 +3199,9 @@ int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 		WARN_ON_ONCE(1);
 		return 0;
 	}
-	inode = mapping->host;
-	info = SHMEM_I(inode);
-	sbinfo = SHMEM_SB(inode->i_sb);
+	inode = __shmem_mapping_host(mapping);
+	info = __shmem_i(inode);
+	sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	pgoff_t index;
 	int nr_pages, ret;
 	bool split = false;
@@ -2211,7 +3222,7 @@ int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 	 */
 	if (folio_test_large(folio)) {
 		index = shmem_fallocend(inode,
-			DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE));
+			DIV_ROUND_UP(__shmem_i_size_read(inode), PAGE_SIZE));
 		if ((index > __shmem_folio_index(folio) &&
 		     index < folio_next_index(folio)) ||
 		    !IS_ENABLED(CONFIG_THP_SWAP))
@@ -2254,12 +3265,12 @@ try_split:
 	 * reactivate the folio, and let shmem_fallocate() quit when too many.
 	 */
 	if (!folio_test_uptodate(folio)) {
-		if (READ_ONCE(inode->i_private)) {
+		if (__shmem_has_falloc(inode)) {
 	struct shmem_falloc *__single __safec_nullable shmem_falloc;
 			spin_lock(&inode->i_lock);
 			shmem_falloc = __shmem_get_falloc(inode);
 			if (shmem_falloc &&
-			    !shmem_falloc->waitq &&
+			    !__shmem_falloc_waitq(shmem_falloc) &&
 			    index >= shmem_falloc->start &&
 			    index < shmem_falloc->next)
 				shmem_falloc->nr_unswapped += nr_pages;
@@ -2302,9 +3313,9 @@ try_split:
 		shmem_disallow_eviction(info);
 
 		folio_dup_swap(folio, NULL);
-		shmem_delete_from_page_cache(folio, swp_to_radix_entry(__shmem_folio_swap(folio)));
+		shmem_delete_from_page_cache(folio, __shmem_swp_to_radix(__shmem_folio_swap(folio)));
 
-		BUG_ON(folio_mapped(folio));
+		__shmem_bug_on(folio_mapped(folio));
 		error = swap_writeout(ctx, folio);
 		if (error != AOP_WRITEPAGE_ACTIVATE) {
 			/* folio has been unlocked */
@@ -2318,7 +3329,7 @@ try_split:
 		 * it will be appropriate if other reactivate cases are added.
 		 */
 		error = shmem_add_to_page_cache(folio, mapping, index,
-				swp_to_radix_entry(__shmem_folio_swap(folio)),
+				__shmem_swp_to_radix(__shmem_folio_swap(folio)),
 				__GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN);
 		/* Swap entry might be erased by racing shmem_free_swap() */
 		if (!error) {
@@ -2395,15 +3406,16 @@ static struct mempolicy *__safec_nullable shmem_get_pgoff_policy(
 			struct shmem_inode_info *info,
 			pgoff_t index, unsigned int order, pgoff_t *ilx);
 
-static struct folio *__safec_nullable shmem_swapin_cluster(swp_entry_t swap, gfp_t gfp,
-			struct shmem_inode_info *info, pgoff_t index)
+static struct folio *__safec_nullable shmem_swapin_cluster(
+			struct shmem_inode_info *info, swp_entry_t swap,
+			gfp_t gfp, pgoff_t index)
 {
 	struct mempolicy *mpol;
 	pgoff_t ilx;
 	struct folio *folio;
 
 	mpol = shmem_get_pgoff_policy(info, index, 0, &ilx);
-	folio = swap_cluster_readahead(swap, gfp, mpol, ilx);
+	folio = __shmem_swap_cluster_readahead(info, swap, gfp, mpol, ilx);
 	mpol_cond_put(mpol);
 
 	return folio;
@@ -2479,7 +3491,7 @@ static unsigned long shmem_suitable_orders(struct inode *inode,
 					   struct address_space *mapping, pgoff_t index,
 					   unsigned long orders)
 {
-	struct vm_area_struct *vma = vmf ? vmf->vma : NULL;
+	struct vm_area_struct *vma = vmf ? __shmem_vmf_vma(vmf) : NULL;
 	pgoff_t aligned_index;
 	unsigned long pages;
 	int order;
@@ -2529,18 +3541,21 @@ static struct folio *__safec_nullable shmem_alloc_folio(gfp_t gfp, int order,
 	struct folio *folio;
 
 	mpol = shmem_get_pgoff_policy(info, index, order, &ilx);
-	folio = folio_alloc_mpol(gfp, order, mpol, ilx, numa_node_id());
+	folio = __shmem_folio_alloc_mpol(info, gfp, order, mpol, ilx, numa_node_id());
 	mpol_cond_put(mpol);
 
 	return folio;
 }
 
-static struct folio *shmem_alloc_and_add_folio(struct vm_fault *__safec_nullable vmf,
-		gfp_t gfp, struct inode *inode, pgoff_t index,
-		struct mm_struct *__safec_nullable fault_mm, unsigned long orders)
+static struct folio *shmem_alloc_and_add_folio(struct inode *inode, pgoff_t index,
+		gfp_t gfp, struct vm_fault *__safec_nullable vmf,
+		unsigned long orders)
 {
-	struct address_space *mapping = inode->i_mapping;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct address_space *mapping = __shmem_inode_mapping(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct vm_area_struct *vma = vmf ? __shmem_vmf_vma(vmf) : NULL;
+	struct mm_struct *fault_mm = vma ? __shmem_vma_mm(vma) : NULL;
+	struct __shmem_folio_box fbox = { };
 	unsigned long suitable_orders = 0;
 	struct folio *__single __safec_nullable folio = NULL;
 	pgoff_t aligned_index;
@@ -2579,6 +3594,7 @@ static struct folio *shmem_alloc_and_add_folio(struct vm_fault *__safec_nullable
 allocated:
 	__folio_set_locked(folio);
 	__folio_set_swapbacked(folio);
+	__shmem_box_set_folio(&fbox, folio);
 
 	gfp &= GFP_RECLAIM_MASK;
 	error = mem_cgroup_charge(folio, fault_mm, gfp);
@@ -2603,8 +3619,9 @@ allocated:
 
 	error = shmem_inode_acct_blocks(inode, pages);
 	if (error) {
-		struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+		struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 		long freed;
+
 		/*
 		 * Try to reclaim some space by splitting a few
 		 * large folios beyond i_size on the filesystem.
@@ -2614,6 +3631,11 @@ allocated:
 		 * And do a shmem_recalc_inode() to account for freed pages:
 		 * except our folio is there in cache, so not quite balanced.
 		 */
+		info = __shmem_i(inode);
+		mapping = __shmem_inode_mapping(inode);
+		folio = __shmem_box_folio_for_inode(inode, &fbox);
+		if (!folio)
+			return __shmem_err_folio(-ENOMEM);
 		spin_lock(&info->lock);
 		freed = pages + info->alloced - info->swapped -
 			READ_ONCE(mapping->nrpages);
@@ -2624,7 +3646,6 @@ allocated:
 			shmem_inode_unacct_blocks(inode, freed);
 		error = shmem_inode_acct_blocks(inode, pages);
 		if (error) {
-			if (folio)
 			filemap_remove_folio(folio);
 			goto unlock;
 		}
@@ -2635,8 +3656,11 @@ allocated:
 	return folio;
 
 unlock:
-	folio_unlock(folio);
-	folio_put(folio);
+	folio = __shmem_box_folio_for_inode(inode, &fbox);
+	if (folio) {
+		folio_unlock(folio);
+		folio_put(folio);
+	}
 	return __shmem_err_folio(error);
 }
 
@@ -2647,15 +3671,15 @@ static struct folio *__safec_nullable shmem_swap_alloc_folio(struct inode *inode
 	pgoff_t ilx;
 	struct folio *folio;
 	struct mempolicy *mpol;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
 
-	if ((vmf && unlikely(userfaultfd_armed(vmf->vma))) ||
+	if ((vmf && unlikely(userfaultfd_armed(__shmem_vmf_vma(vmf)))) ||
 	     !zswap_never_enabled())
 		order = 0;
 
 again:
 	mpol = shmem_get_pgoff_policy(info, index, order, &ilx);
-	folio = swapin_sync(entry, gfp, BIT(order), vmf, mpol, ilx);
+	folio = __shmem_swapin_sync(inode, entry, gfp, BIT(order), vmf, mpol, ilx);
 	mpol_cond_put(mpol);
 
 	if (!IS_ERR(folio))
@@ -2686,12 +3710,12 @@ static bool shmem_should_replace_folio(struct folio *folio, gfp_t gfp)
 	return folio_zonenum(folio) > gfp_zone(gfp);
 }
 
-static int shmem_replace_folio(struct folio **foliop, gfp_t gfp,
+static int shmem_replace_folio(struct __shmem_folio_box *fbox, gfp_t gfp,
 				struct shmem_inode_info *info, pgoff_t index,
 				struct vm_area_struct *__safec_nullable vma)
 {
-	struct swap_cluster_info *ci;
-	struct folio *new, *old = *foliop;
+	struct __shmem_ci_box cbox = { };
+	struct folio *new, *old = __shmem_box_folio_nonnull(fbox);
 	swp_entry_t entry = __shmem_folio_swap(old);
 	int nr_pages = folio_nr_pages(old);
 	int error = 0;
@@ -2723,15 +3747,14 @@ static int shmem_replace_folio(struct folio **foliop, gfp_t gfp,
 	__shmem_folio_set_swap(new, entry);
 	folio_set_swapcache(new);
 
-	ci = swap_cluster_get_and_lock_irq(old);
-	__swap_cache_replace_folio(ci, old, new);
+	__shmem_swap_cluster_lock(old, &cbox);
+	__shmem_swap_cache_replace_boxed(&cbox, old, new);
 	mem_cgroup_replace_folio(old, new);
 	shmem_update_stats(new, nr_pages);
 	shmem_update_stats(old, -nr_pages);
-	swap_cluster_unlock_irq(ci);
+	__shmem_swap_cluster_unlock(&cbox);
 
 	folio_add_lru(new);
-	*foliop = new;
 
 	folio_clear_swapcache(old);
 	__shmem_folio_clear_private(old);
@@ -2743,22 +3766,23 @@ static int shmem_replace_folio(struct folio **foliop, gfp_t gfp,
 	 * cache.
 	 */
 	folio_put_refs(old, nr_pages + 1);
+	__shmem_box_set_folio(fbox, new);
 	return error;
 }
 
 static void shmem_set_folio_swapin_error(struct inode *inode, pgoff_t index,
 					 struct folio *folio, swp_entry_t swap)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	swp_entry_t swapin_error;
 	void *__single __safec_nullable old;
 	int nr_pages;
 
 	swapin_error = make_poisoned_swp_entry();
 	old = xa_cmpxchg_irq(&mapping->i_pages, index,
-			     swp_to_radix_entry(swap),
-			     swp_to_radix_entry(swapin_error), 0);
-	if (old != swp_to_radix_entry(swap))
+			     __shmem_swp_to_radix(swap),
+			     __shmem_swp_to_radix(swapin_error), 0);
+	if (old != __shmem_swp_to_radix(swap))
 		return;
 
 	nr_pages = folio_nr_pages(folio);
@@ -2775,7 +3799,7 @@ static void shmem_set_folio_swapin_error(struct inode *inode, pgoff_t index,
 static int shmem_split_large_entry(struct inode *inode, pgoff_t index,
 				   swp_entry_t swap, gfp_t gfp)
 {
-	struct address_space *mapping = inode->i_mapping;
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	XA_STATE_ORDER(xas, &mapping->i_pages, index, 0);
 	int split_order = 0;
 	int i;
@@ -2785,15 +3809,17 @@ static int shmem_split_large_entry(struct inode *inode, pgoff_t index,
 
 	for (;;) {
 		void *__single __safec_nullable old = NULL;
+		unsigned long old_bits;
 		int cur_order;
 		pgoff_t swap_index;
 
 		xas_lock_irq(&xas);
 		old = xas_load(&xas);
-		if (!old || !xa_is_value(old) || swp_to_radix_entry(swap) != old) {
+		if (!old || !xa_is_value(old) || __shmem_swp_to_radix(swap) != old) {
 			xas_set_err(&xas, -EEXIST);
 			goto unlock;
 		}
+		old_bits = __shmem_ptr_bits(old);
 
 		cur_order = xas_get_order(&xas);
 		if (!cur_order)
@@ -2809,7 +3835,7 @@ static int shmem_split_large_entry(struct inode *inode, pgoff_t index,
 			pgoff_t swap_offset = aligned_index - swap_index;
 
 			xas_set_order(&xas, index, split_order);
-			xas_try_split(&xas, old, cur_order);
+			__shmem_xas_try_split_bits(&xas, old_bits, cur_order);
 			if (xas_error(&xas))
 				goto unlock;
 
@@ -2825,7 +3851,7 @@ static int shmem_split_large_entry(struct inode *inode, pgoff_t index,
 						swp_offset(swap) + swap_offset +
 							i);
 				__xa_store(&mapping->i_pages, aligned_index + i,
-					   swp_to_radix_entry(tmp), 0);
+					   __shmem_swp_to_radix(tmp), 0);
 			}
 			cur_order = split_order;
 			split_order = xas_try_split_min_order(split_order);
@@ -2851,51 +3877,42 @@ unlock:
  * error code and NULL in *foliop.
  */
 static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
-			     struct folio *__single __safec_nullable *foliop,
+			     struct __shmem_folio_box *fbox,
 			     enum sgp_type sgp, gfp_t gfp,
 			     struct vm_fault *__safec_nullable vmf,
 			     vm_fault_t *__safec_nullable fault_type)
 {
-	struct address_space *mapping = inode->i_mapping;
-	struct vm_area_struct *vma = vmf ? vmf->vma : NULL;
-	struct mm_struct *fault_mm = vmf ? vmf->vma->vm_mm : NULL;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct address_space *mapping = __shmem_inode_mapping(inode);
+	struct vm_area_struct *vma = vmf ? __shmem_vmf_vma(vmf) : NULL;
+	struct mm_struct *fault_mm = vma ? __shmem_vma_mm(vma) : NULL;
+	struct shmem_inode_info *info = __shmem_i(inode);
 	swp_entry_t swap;
 	softleaf_t index_entry;
-	struct swap_info_struct *si;
+	struct __shmem_si_box si_box = { };
+	bool si_ok;
 	struct folio *folio = NULL;
 	int error, nr_pages, order;
 	pgoff_t offset;
 
-	VM_BUG_ON(!*foliop || !xa_is_value(*foliop));
-#ifdef __SAFE_C__
-	{
-		struct folio *__single __safec_nullable orig = *foliop;
-
-		if (!orig)
-			return -EINVAL;
-		index_entry = radix_to_swp_entry(__shmem_folio_to_ptr(orig));
-	}
-#else
-	index_entry = radix_to_swp_entry(*foliop);
-#endif
+	if (!__shmem_box_has_swap_entry(fbox))
+		return -EINVAL;
+	index_entry = __shmem_box_swp_entry(fbox);
 	swap = index_entry;
-	*foliop = NULL;
+	__shmem_box_set_folio(fbox, NULL);
 
 	if (softleaf_is_poison_marker(index_entry))
 		return -EIO;
 
-	si = get_swap_device(index_entry);
+	si_ok = __shmem_get_swap_device(&si_box, index_entry);
 	order = shmem_confirm_swap(mapping, index, index_entry);
-	if (!si || IS_ERR(si)) {
+	if (!si_ok) {
 		if (order < 0)
 			return -EEXIST;
 		else
 			return -EINVAL;
 	}
 	if (unlikely(order < 0)) {
-		if (si)
-		put_swap_device(si);
+		__shmem_put_swap_device(&si_box);
 		return -EEXIST;
 	}
 
@@ -2906,18 +3923,18 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
 	}
 
 	/* Look it up and read it in.. */
-	folio = swap_cache_get_folio(swap);
+	folio = __shmem_swap_cache_get_folio(inode, swap);
 	if (!folio) {
-		if (si && data_race(si->flags & SWP_SYNCHRONOUS_IO)) {
+		if (__shmem_si_is_synchronous(&si_box)) {
 			/* Direct swapin skipping swap cache & readahead */
 			folio = shmem_swap_alloc_folio(inode, vmf, index,
 						       swap, order, gfp);
 		} else {
 			/* Cached swapin only supports order 0 folio */
-			folio = shmem_swapin_cluster(swap, gfp, info, index);
+			folio = shmem_swapin_cluster(info, swap, gfp, index);
 		}
 		if (!folio || IS_ERR(folio)) {
-			if (IS_ERR(folio))
+			if (folio && IS_ERR(folio))
 				error = PTR_ERR(folio);
 			else
 				error = -ENOMEM;
@@ -2995,19 +4012,17 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
 	arch_swap_restore(folio_swap(swap, folio), folio);
 
 	if (shmem_should_replace_folio(folio, gfp)) {
-#ifdef __SAFE_C__
-		struct folio *__single repl_folio = folio;
-		error = shmem_replace_folio(&repl_folio, gfp, info, index, vma);
-		folio = repl_folio;
-#else
-		error = shmem_replace_folio(&folio, gfp, info, index, vma);
-#endif
-		if (error)
+		struct __shmem_folio_box repl_box = { };
+
+		__shmem_box_set_folio(&repl_box, folio);
+		error = shmem_replace_folio(&repl_box, gfp, info, index, vma);
+		folio = __shmem_box_folio_for_inode(inode, &repl_box);
+		if (error || !folio)
 			goto failed;
 	}
 
 	error = shmem_add_to_page_cache(folio, mapping, index,
-					swp_to_radix_entry(swap), gfp);
+					__shmem_swp_to_radix(swap), gfp);
 	if (error)
 		goto failed;
 
@@ -3019,10 +4034,9 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
 	folio_put_swap(folio, NULL);
 	swap_cache_del_folio(folio);
 	folio_mark_dirty(folio);
-	if (si)
-		put_swap_device(si);
+	__shmem_put_swap_device(&si_box);
 
-	*foliop = folio;
+	__shmem_box_set_folio(fbox, folio);
 	return 0;
 failed:
 	if (shmem_confirm_swap(mapping, index, swap) < 0)
@@ -3046,8 +4060,7 @@ unlock:
 failed_nolock:
 	if (folio)
 		folio_put(folio);
-	if (si)
-		put_swap_device(si);
+	__shmem_put_swap_device(&si_box);
 
 	return error;
 }
@@ -3063,13 +4076,12 @@ failed_nolock:
  */
 static int shmem_get_folio_gfp(struct inode *inode, pgoff_t index,
 		loff_t write_end,
-		struct folio *__single __safec_nullable *foliop,
+		struct __shmem_folio_box *fbox,
 		enum sgp_type sgp, gfp_t gfp,
 		struct vm_fault *__safec_nullable vmf,
 		vm_fault_t *__safec_nullable fault_type)
 {
-	struct vm_area_struct *vma = vmf ? vmf->vma : NULL;
-	struct mm_struct *fault_mm;
+	struct vm_area_struct *vma = vmf ? __shmem_vmf_vma(vmf) : NULL;
 #ifdef __SAFE_C__
 	void *__single __safec_nullable entry;
 	struct folio *__single __safec_nullable folio = NULL;
@@ -3080,26 +4092,23 @@ static int shmem_get_folio_gfp(struct inode *inode, pgoff_t index,
 	bool alloced;
 	unsigned long orders = 0;
 
-	if (WARN_ON_ONCE(!shmem_mapping(inode->i_mapping)))
+	if (WARN_ON_ONCE(!shmem_mapping(__shmem_inode_mapping(inode))))
 		return -EINVAL;
 
 	if (index > (MAX_LFS_FILESIZE >> PAGE_SHIFT))
 		return -EFBIG;
 repeat:
 	if (sgp <= SGP_CACHE &&
-	    ((loff_t)index << PAGE_SHIFT) >= i_size_read(inode))
+	    ((loff_t)index << PAGE_SHIFT) >= __shmem_i_size_read(inode))
 		return -EINVAL;
 
 	alloced = false;
-	fault_mm = vma ? vma->vm_mm : NULL;
 
 #ifdef __SAFE_C__
-	entry = filemap_get_entry(inode->i_mapping, index);
+	entry = filemap_get_entry(__shmem_inode_mapping(inode), index);
 	if (entry && vma && userfaultfd_minor(vma)) {
 		if (!xa_is_value(entry))
-			__unsafe {
-				folio_put(__unsafe_forge_single(struct folio *, entry));
-			}
+			__shmem_folio_put_raw(entry);
 		{
 			vm_fault_t uf_ret = handle_userfault(vmf, VM_UFFD_MINOR);
 			if (fault_type)
@@ -3107,11 +4116,11 @@ repeat:
 		}
 		return 0;
 	}
-	if (entry)
-		__unsafe { folio = __unsafe_forge_single(struct folio *, entry); }
+	folio = __shmem_entry_to_folio(entry);
 	if (entry && xa_is_value(entry)) {
+		__shmem_box_set_raw(fbox, entry);
 #else
-	folio = filemap_get_entry(inode->i_mapping, index);
+	folio = filemap_get_entry(__shmem_inode_mapping(inode), index);
 	if (folio && vma && userfaultfd_minor(vma)) {
 		if (!xa_is_value(folio))
 			folio_put(folio);
@@ -3120,13 +4129,13 @@ repeat:
 	}
 
 	if (xa_is_value(folio)) {
+		__shmem_box_set_folio(fbox, folio);
 #endif
-		error = shmem_swapin_folio(inode, index, &folio,
+		error = shmem_swapin_folio(inode, index, fbox,
 					   sgp, gfp, vmf, fault_type);
 		if (error == -EEXIST)
 			goto repeat;
 
-		*foliop = folio;
 		return error;
 	}
 
@@ -3134,7 +4143,7 @@ repeat:
 		folio_lock(folio);
 
 		/* Has the folio been truncated or swapped out? */
-		if (unlikely(__shmem_folio_mapping(folio) != inode->i_mapping)) {
+		if (unlikely(__shmem_folio_mapping(folio) != __shmem_inode_mapping(inode))) {
 			folio_unlock(folio);
 			folio_put(folio);
 			goto repeat;
@@ -3154,7 +4163,7 @@ repeat:
 	 * SGP_READ: succeed on hole, with NULL folio, letting caller zero.
 	 * SGP_NOALLOC: fail on hole, with NULL folio, letting caller fail.
 	 */
-	*foliop = NULL;
+	__shmem_box_set_folio(fbox, NULL);
 	if (sgp == SGP_READ)
 		return 0;
 	if (sgp == SGP_NOALLOC)
@@ -3179,8 +4188,8 @@ repeat:
 
 		huge_gfp = vma_thp_gfp_mask(vma);
 		huge_gfp = thp_shmem_limit_gfp_mask(huge_gfp, gfp);
-		hfolio = shmem_alloc_and_add_folio(vmf, huge_gfp,
-				inode, index, fault_mm, orders);
+		hfolio = shmem_alloc_and_add_folio(inode, index, huge_gfp,
+				vmf, orders);
 		if (!IS_ERR(hfolio)) {
 			if (folio_test_pmd_mappable(hfolio))
 				count_vm_event(THP_FILE_ALLOC);
@@ -3192,7 +4201,7 @@ repeat:
 			goto repeat;
 	}
 
-	folio = shmem_alloc_and_add_folio(vmf, gfp, inode, index, fault_mm, 0);
+	folio = shmem_alloc_and_add_folio(inode, index, gfp, vmf, 0);
 	if (IS_ERR(folio)) {
 		error = PTR_ERR(folio);
 		if (error == -EEXIST)
@@ -3225,14 +4234,14 @@ clear:
 		long i, n = folio_nr_pages(folio);
 
 		for (i = 0; i < n; i++)
-			clear_highpage(folio_page(folio, i));
+			clear_highpage(__shmem_folio_page(folio, i));
 		flush_dcache_folio(folio);
 		folio_mark_uptodate(folio);
 	}
 
 	/* Perhaps the file has been truncated since we checked */
 	if (sgp <= SGP_CACHE &&
-	    ((loff_t)index << PAGE_SHIFT) >= i_size_read(inode)) {
+	    ((loff_t)index << PAGE_SHIFT) >= __shmem_i_size_read(inode)) {
 		error = -EINVAL;
 		goto unlock;
 	}
@@ -3243,7 +4252,7 @@ clear:
 	 * the shrinker list with a stale folio.
 	 */
 	if (alloced && folio_test_large(folio) &&
-	    DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE) < folio_next_index(folio)) {
+	    DIV_ROUND_UP(__shmem_i_size_read(inode), PAGE_SIZE) < folio_next_index(folio)) {
 		/*
 		 * Part of the large folio is beyond i_size: subject
 		 * to shrink under memory pressure.
@@ -3251,7 +4260,7 @@ clear:
 		shmem_unused_huge_add(inode, folio, gfp);
 	}
 out:
-	*foliop = folio;
+	__shmem_box_set_folio(fbox, folio);
 	return 0;
 
 	/*
@@ -3294,27 +4303,15 @@ unlock:
  * Return: 0 if successful, else a negative error code.
  */
 int shmem_get_folio(struct inode *inode, pgoff_t index, loff_t write_end,
-		    struct folio **foliop, enum sgp_type sgp)
+		    struct folio *_Unchecked *foliop, enum sgp_type sgp)
 {
-#ifdef __SAFE_C__
-	struct folio *__single __safec_nullable folio = NULL;
+	struct __shmem_folio_box fbox = { };
 	int err;
 
-	err = shmem_get_folio_gfp(inode, index, write_end, &folio, sgp,
-				  mapping_gfp_mask(inode->i_mapping), NULL, NULL);
-	if (folio)
-		*foliop = folio;
-	else
-		__unsafe {
-			struct folio *__safec_nullable *__unsafe_indexable slot =
-				(struct folio *__safec_nullable *__unsafe_indexable)foliop;
-			*slot = 0;
-		}
+	err = shmem_get_folio_gfp(inode, index, write_end, &fbox, sgp,
+				  mapping_gfp_mask(__shmem_inode_mapping(inode)), NULL, NULL);
+	__shmem_store_folio_slot(foliop, &fbox);
 	return err;
-#else
-	return shmem_get_folio_gfp(inode, index, write_end, foliop, sgp,
-			mapping_gfp_mask(inode->i_mapping), NULL, NULL);
-#endif
 }
 EXPORT_SYMBOL_GPL(shmem_get_folio);
 
@@ -3357,17 +4354,20 @@ static vm_fault_t shmem_falloc_wait(struct vm_fault *vmf, struct inode *inode)
 	spin_lock(&inode->i_lock);
 	shmem_falloc = __shmem_get_falloc(inode);
 	if (shmem_falloc &&
-	    shmem_falloc->waitq &&
+	    __shmem_falloc_waitq(shmem_falloc) &&
 	    vmf->pgoff >= shmem_falloc->start &&
 	    vmf->pgoff < shmem_falloc->next) {
-		wait_queue_head_t *shmem_falloc_waitq;
-		DEFINE_WAIT_FUNC(shmem_fault_wait, synchronous_wake_function);
+		wait_queue_head_t *__safec_nullable shmem_falloc_waitq;
+		wait_queue_entry_t shmem_fault_wait;
+
+		__shmem_init_wait_func(&shmem_fault_wait, synchronous_wake_function);
 
 		ret = VM_FAULT_NOPAGE;
 		fpin = maybe_unlock_mmap_for_io(vmf, NULL);
-		shmem_falloc_waitq = shmem_falloc->waitq;
-		prepare_to_wait(shmem_falloc_waitq, &shmem_fault_wait,
-				TASK_UNINTERRUPTIBLE);
+		shmem_falloc_waitq = __shmem_falloc_waitq(shmem_falloc);
+		if (shmem_falloc_waitq)
+			prepare_to_wait(shmem_falloc_waitq, &shmem_fault_wait,
+					TASK_UNINTERRUPTIBLE);
 		spin_unlock(&inode->i_lock);
 		schedule();
 
@@ -3379,7 +4379,8 @@ static vm_fault_t shmem_falloc_wait(struct vm_fault *vmf, struct inode *inode)
 		 * though i_lock needed lest racing with wake_up_all().
 		 */
 		spin_lock(&inode->i_lock);
-		finish_wait(shmem_falloc_waitq, &shmem_fault_wait);
+		if (shmem_falloc_waitq)
+			finish_wait(shmem_falloc_waitq, &shmem_fault_wait);
 	}
 	spin_unlock(&inode->i_lock);
 	if (fpin) {
@@ -3391,9 +4392,10 @@ static vm_fault_t shmem_falloc_wait(struct vm_fault *vmf, struct inode *inode)
 
 static vm_fault_t shmem_fault(struct vm_fault *vmf)
 {
-	struct file *__safec_nullable file = vmf->vma->vm_file;
+	struct file *__safec_nullable file = __shmem_vmf_file(vmf);
 	struct inode *inode;
 	gfp_t gfp;
+	struct __shmem_folio_box fbox = { };
 	struct folio *__single __safec_nullable folio = NULL;
 	vm_fault_t ret = 0;
 	int err;
@@ -3403,26 +4405,27 @@ static vm_fault_t shmem_fault(struct vm_fault *vmf)
 		return VM_FAULT_SIGBUS;
 	}
 
-	inode = file_inode(file);
-	gfp = mapping_gfp_mask(inode->i_mapping);
+	inode = __shmem_file_inode(file);
+	gfp = mapping_gfp_mask(__shmem_inode_mapping(inode));
 
 	/*
 	 * Trinity finds that probing a hole which tmpfs is punching can
 	 * prevent the hole-punch from ever completing: noted in i_private.
 	 */
-	if (unlikely(READ_ONCE(inode->i_private))) {
+	if (unlikely(__shmem_has_falloc(inode))) {
 		ret = shmem_falloc_wait(vmf, inode);
 		if (ret)
 			return ret;
 	}
 
-	WARN_ON_ONCE(vmf->page != NULL);
-	err = shmem_get_folio_gfp(inode, vmf->pgoff, 0, &folio, SGP_CACHE,
+	WARN_ON_ONCE(__shmem_vmf_page(vmf) != NULL);
+	err = shmem_get_folio_gfp(inode, vmf->pgoff, 0, &fbox, SGP_CACHE,
 				  gfp, vmf, &ret);
 	if (err)
 		return vmf_error(err);
+	folio = __shmem_box_folio(&fbox);
 	if (folio) {
-		vmf->page = folio_file_page(folio, vmf->pgoff);
+		__shmem_set_vmf_page(vmf, folio_file_page(folio, vmf->pgoff));
 		ret |= VM_FAULT_LOCKED;
 	}
 	return ret;
@@ -3439,7 +4442,7 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 	unsigned long inflated_offset;
 	unsigned long hpage_size;
 
-	if (len > TASK_SIZE)
+	if (len > __shmem_task_size())
 		return -ENOMEM;
 
 	addr = mm_get_unmapped_area(file, uaddr, len, pgoff, flags);
@@ -3450,7 +4453,7 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 		return addr;
 	if (addr & ~PAGE_MASK)
 		return addr;
-	if (addr > TASK_SIZE - len)
+	if (addr > __shmem_task_size() - len)
 		return addr;
 
 	if (shmem_huge == SHMEM_HUGE_DENY)
@@ -3474,15 +4477,15 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 
 		if (file) {
 			VM_BUG_ON(file->f_op != &shmem_file_operations);
-			sb = file_inode(file)->i_sb;
+			sb = __shmem_file_inode(file)->i_sb;
 		} else {
 			/*
 			 * Called directly from mm/mmap.c, or mm/char-mem.c
 			 * for "/dev/zero", to create a shared anonymous object.
 			 */
-			if (IS_ERR(shm_mnt))
+			if (IS_ERR(__shmem_mnt()))
 				return addr;
-			sb = shm_mnt->mnt_sb;
+			sb = __shmem_mnt_sb(__shmem_mnt_nonnull());
 
 			/*
 			 * Find the highest mTHP order used for anonymous shmem to
@@ -3515,7 +4518,7 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 		return addr;
 
 	inflated_len = len + hpage_size - PAGE_SIZE;
-	if (inflated_len > TASK_SIZE)
+	if (inflated_len > __shmem_task_size())
 		return addr;
 	if (inflated_len < len)
 		return addr;
@@ -3531,7 +4534,7 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 	if (inflated_offset > offset)
 		inflated_addr += hpage_size;
 
-	if (inflated_addr > TASK_SIZE - len)
+	if (inflated_addr > __shmem_task_size() - len)
 		return addr;
 	return inflated_addr;
 }
@@ -3539,14 +4542,14 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 #ifdef CONFIG_NUMA
 static int shmem_set_policy(struct vm_area_struct *vma, struct mempolicy *mpol)
 {
-	struct inode *inode = file_inode(vma->vm_file);
-	return mpol_set_shared_policy(&SHMEM_I(inode)->policy, vma, mpol);
+	struct inode *inode = __shmem_file_inode(__shmem_vma_file(vma));
+	return mpol_set_shared_policy(&__shmem_i(inode)->policy, vma, mpol);
 }
 
 static struct mempolicy *shmem_get_policy(struct vm_area_struct *vma,
 					  unsigned long addr, pgoff_t *ilx)
 {
-	struct inode *inode = file_inode(vma->vm_file);
+	struct inode *inode = __shmem_file_inode(__shmem_vma_file(vma));
 	pgoff_t index;
 
 	/*
@@ -3557,7 +4560,7 @@ static struct mempolicy *shmem_get_policy(struct vm_area_struct *vma,
 	 */
 	*ilx = inode->i_ino;
 	index = linear_page_index(vma, addr);
-	return mpol_shared_policy_lookup(&SHMEM_I(inode)->policy, index);
+	return mpol_shared_policy_lookup(&__shmem_i(inode)->policy, index);
 }
 
 static struct mempolicy *__safec_nullable shmem_get_pgoff_policy(
@@ -3584,8 +4587,8 @@ static struct mempolicy *__safec_nullable shmem_get_pgoff_policy(
 
 int shmem_lock(struct file *file, int lock, struct ucounts *ucounts)
 {
-	struct inode *inode = file_inode(file);
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_file_inode(file);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	int retval = -ENOMEM;
 
 	/*
@@ -3597,12 +4600,12 @@ int shmem_lock(struct file *file, int lock, struct ucounts *ucounts)
 		if (!user_shm_lock(inode->i_size, ucounts))
 			goto out_nomem;
 		info->flags |= SHMEM_F_LOCKED;
-		mapping_set_unevictable(file->f_mapping);
+		mapping_set_unevictable(__shmem_file_mapping(file));
 	}
 	if (!lock && (info->flags & SHMEM_F_LOCKED) && ucounts) {
 		user_shm_unlock(inode->i_size, ucounts);
 		info->flags &= ~SHMEM_F_LOCKED;
-		mapping_clear_unevictable(file->f_mapping);
+		mapping_clear_unevictable(__shmem_file_mapping(file));
 	}
 	retval = 0;
 
@@ -3612,15 +4615,19 @@ out_nomem:
 
 static int shmem_mmap_prepare(struct vm_area_desc *desc)
 {
-	struct file *file = desc->file;
-	struct inode *inode = file_inode(file);
+	struct file *__safec_nullable file = __shmem_desc_file(desc);
+	struct inode *inode;
 
-	file_accessed(file);
+	if (!file)
+		return -EINVAL;
+	inode = __shmem_file_inode(file);
+
+	__shmem_file_accessed(file);
 	/* This is anonymous shared memory if it is unlinked at the time of mmap */
 	if (inode->i_nlink)
-		desc->vm_ops = &shmem_vm_ops;
+		__shmem_set_desc_vm_ops(desc, &shmem_vm_ops);
 	else
-		desc->vm_ops = &shmem_anon_vm_ops;
+		__shmem_set_desc_vm_ops(desc, &shmem_anon_vm_ops);
 	return 0;
 }
 
@@ -3644,7 +4651,7 @@ static int shmem_inode_casefold_flags(struct inode *inode, unsigned int fsflags,
 				      struct dentry *dentry, unsigned int *i_flags)
 {
 	unsigned int old = inode->i_flags;
-	struct super_block *sb = inode->i_sb;
+	struct super_block *sb = __shmem_inode_sb(inode);
 
 	if (fsflags & FS_CASEFOLD_FL) {
 		if (!(old & S_CASEFOLD)) {
@@ -3714,17 +4721,18 @@ static void shmem_set_inode_flags(struct inode *inode, unsigned int fsflags,
 
 static struct offset_ctx *shmem_get_offset_ctx(struct inode *inode)
 {
-	__unsafe { return &SHMEM_I(inode)->dir_offsets; }
+	__unsafe { return &__shmem_i(inode)->dir_offsets; }
 }
 
-static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
-				       struct super_block *sb,
-				       struct inode *__safec_nullable dir, umode_t mode,
-				       dev_t dev, vma_flags_t flags)
+static struct inode *__shmem_get_inode(struct super_block *sb,
+				       const struct mnt_idmap *idmap,
+				       const struct inode *__safec_nullable dir,
+				       umode_t mode, dev_t dev,
+				       vma_flags_t flags)
 {
 	struct inode *inode;
 	struct shmem_inode_info *info;
-	struct shmem_sb_info *sbinfo = SHMEM_SB(sb);
+	struct shmem_sb_info *sbinfo;
 	ino_t ino;
 	int err;
 
@@ -3743,7 +4751,7 @@ static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
 	inode->i_blocks = 0;
 	simple_inode_init_ts(inode);
 	inode->i_generation = get_random_u32();
-	info = SHMEM_I(inode);
+	info = __shmem_i(inode);
 	__shmem_zero_info(info);
 	INIT_LIST_HEAD_RCU(&info->xattrs);
 	spin_lock_init(&info->lock);
@@ -3751,9 +4759,9 @@ static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
 	info->seals = F_SEAL_SEAL;
 	info->flags = vma_flags_test(&flags, VMA_NORESERVE_BIT)
 		? SHMEM_F_NORESERVE : 0;
-	info->i_crtime = inode_get_mtime(inode);
+	info->i_crtime = __shmem_inode_get_mtime(inode);
 	info->fsflags = (dir == NULL) ? 0 :
-		SHMEM_I(dir)->fsflags & SHMEM_FL_INHERITED;
+		__shmem_inode_fsflags(dir) & SHMEM_FL_INHERITED;
 	if (info->fsflags)
 		shmem_set_inode_flags(inode, info->fsflags, NULL);
 	INIT_LIST_HEAD(__shmem_info_shrinklist(info));
@@ -3763,18 +4771,19 @@ static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
 #endif
 	INIT_LIST_HEAD(__shmem_info_swaplist(info));
 	cache_no_acl(inode);
+	sbinfo = SHMEM_SB(sb);
 	if (sbinfo->noswap)
-		mapping_set_unevictable(inode->i_mapping);
-	mapping_set_large_folios(inode->i_mapping);
+		mapping_set_unevictable(__shmem_inode_mapping(inode));
+	mapping_set_large_folios(__shmem_inode_mapping(inode));
 
 	switch (mode & S_IFMT) {
 	default:
-		inode->i_op = &shmem_special_inode_operations;
+		__shmem_set_inode_i_op(inode, &shmem_special_inode_operations);
 		init_special_inode(inode, mode, dev);
 		break;
 	case S_IFREG:
-		inode->i_mapping->a_ops = &shmem_aops;
-		inode->i_op = &shmem_inode_operations;
+		__shmem_mapping_set_aops(__shmem_inode_mapping(inode), &shmem_aops);
+		__shmem_set_inode_i_op(inode, &shmem_inode_operations);
 		__shmem_inode_set_i_fop(inode, &shmem_file_operations);
 #ifdef CONFIG_NUMA
 		mpol_shared_policy_init(&info->policy,
@@ -3785,9 +4794,9 @@ static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
 		inc_nlink(inode);
 		/* Some things misbehave if size == 0 on a directory */
 		inode->i_size = 2 * BOGO_DIRENT_SIZE;
-		inode->i_op = &shmem_dir_inode_operations;
+		__shmem_set_inode_i_op(inode, &shmem_dir_inode_operations);
 		__shmem_inode_set_i_fop(inode, &simple_offset_dir_operations);
-		simple_offset_init(shmem_get_offset_ctx(inode), inode);
+		__shmem_simple_offset_init(inode);
 		break;
 	case S_IFLNK:
 		/*
@@ -3805,15 +4814,15 @@ static struct inode *__shmem_get_inode(const struct mnt_idmap *idmap,
 }
 
 #ifdef CONFIG_TMPFS_QUOTA
-static struct inode *shmem_get_inode(const struct mnt_idmap *idmap,
-				     struct super_block *sb,
-				     struct inode *__safec_nullable dir,
+static struct inode *shmem_get_inode(struct super_block *sb,
+				     const struct mnt_idmap *idmap,
+				     const struct inode *__safec_nullable dir,
 				     umode_t mode, dev_t dev, vma_flags_t flags)
 {
 	int err;
 	struct inode *inode;
 
-	inode = __shmem_get_inode(idmap, sb, dir, mode, dev, flags);
+	inode = __shmem_get_inode(sb, idmap, dir, mode, dev, flags);
 	if (IS_ERR(inode))
 		return inode;
 
@@ -3834,34 +4843,46 @@ errout:
 	return ERR_PTR(err);
 }
 #else
-static struct inode *shmem_get_inode(const struct mnt_idmap *idmap,
-				     struct super_block *sb,
-				     struct inode *__safec_nullable dir,
+static struct inode *shmem_get_inode(struct super_block *sb,
+				     const struct mnt_idmap *idmap,
+				     const struct inode *__safec_nullable dir,
 				     umode_t mode, dev_t dev, vma_flags_t flags)
 {
-	return __shmem_get_inode(idmap, sb, dir, mode, dev, flags);
+	return __shmem_get_inode(sb, idmap, dir, mode, dev, flags);
 }
 #endif /* CONFIG_TMPFS_QUOTA */
+
+#ifdef __SAFE_C__
+__unsafe static inline struct inode *
+__shmem_get_nop_inode(struct super_block *sb, umode_t mode, dev_t dev,
+		      vma_flags_t flags)
+{
+	return shmem_get_inode(sb, &nop_mnt_idmap, NULL, mode, dev, flags);
+}
+#else
+#define __shmem_get_nop_inode(sb, mode, dev, flags) \
+	shmem_get_inode((sb), &nop_mnt_idmap, NULL, (mode), (dev), (flags))
+#endif
 
 #ifdef CONFIG_USERFAULTFD
 static struct folio *shmem_mfill_folio_alloc(struct vm_area_struct *vma,
 					     unsigned long addr)
 {
-	struct inode *inode = file_inode(vma->vm_file);
-	struct address_space *mapping = inode->i_mapping;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_file_inode(__shmem_vma_file(vma));
+	struct address_space *mapping = __shmem_inode_mapping(inode);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	pgoff_t pgoff = linear_page_index(vma, addr);
 	gfp_t gfp = mapping_gfp_mask(mapping);
 	struct folio *folio;
 
-	if (unlikely(pgoff >= DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE)))
+	if (unlikely(pgoff >= DIV_ROUND_UP(__shmem_i_size_read(inode), PAGE_SIZE)))
 		return NULL;
 
 	folio = shmem_alloc_folio(gfp, 0, info, pgoff);
 	if (!folio)
 		return NULL;
 
-	if (mem_cgroup_charge(folio, vma->vm_mm, GFP_KERNEL)) {
+	if (mem_cgroup_charge(folio, __shmem_vma_mm(vma), GFP_KERNEL)) {
 		folio_put(folio);
 		return NULL;
 	}
@@ -3873,8 +4894,8 @@ static int shmem_mfill_filemap_add(struct folio *folio,
 				   struct vm_area_struct *vma,
 				   unsigned long addr)
 {
-	struct inode *inode = file_inode(vma->vm_file);
-	struct address_space *mapping = inode->i_mapping;
+	struct inode *inode = __shmem_file_inode(__shmem_vma_file(vma));
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	pgoff_t pgoff = linear_page_index(vma, addr);
 	gfp_t gfp = mapping_gfp_mask(mapping);
 	int err;
@@ -3906,7 +4927,7 @@ err_unlock:
 static void shmem_mfill_filemap_remove(struct folio *folio,
 				       struct vm_area_struct *vma)
 {
-	struct inode *inode = file_inode(vma->vm_file);
+	struct inode *inode = __shmem_file_inode(__shmem_vma_file(vma));
 
 	filemap_remove_folio(folio);
 	shmem_recalc_inode(inode, 0, 0);
@@ -3946,12 +4967,13 @@ static const struct inode_operations shmem_short_symlink_operations;
 static int
 shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 		  loff_t pos, unsigned len,
-		  struct folio **foliop, void **fsdata)
+		  struct folio *_Unchecked *foliop, void *_Unchecked *fsdata)
 {
-	struct inode *inode = mapping->host;
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_mapping_host(mapping);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	pgoff_t index = pos >> PAGE_SHIFT;
-	struct folio *__single folio;
+	struct __shmem_folio_box fbox = { };
+	struct folio *__single __safec_nullable folio;
 	int ret = 0;
 
 	/* i_rwsem is held by caller */
@@ -3967,9 +4989,13 @@ shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 		     pos + len > inode->i_size))
 		return -EPERM;
 
-	ret = shmem_get_folio(inode, index, pos + len, &folio, SGP_WRITE);
+	ret = shmem_get_folio_gfp(inode, index, pos + len, &fbox, SGP_WRITE,
+				  mapping_gfp_mask(__shmem_inode_mapping(inode)), NULL, NULL);
 	if (ret)
 		return ret;
+	folio = __shmem_box_folio(&fbox);
+	if (!folio)
+		return -ENOMEM;
 
 	if (folio_contain_hwpoisoned_page(folio)) {
 		folio_unlock(folio);
@@ -3977,7 +5003,7 @@ shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 		return -EIO;
 	}
 
-	*foliop = folio;
+	__shmem_store_folio_direct(foliop, folio);
 	return 0;
 }
 
@@ -3986,10 +5012,10 @@ shmem_write_end(const struct kiocb *iocb, struct address_space *mapping,
 		loff_t pos, unsigned len, unsigned copied,
 		struct folio *folio, void *fsdata)
 {
-	struct inode *inode = mapping->host;
+	struct inode *inode = __shmem_mapping_host(mapping);
 
 	if (pos + copied > inode->i_size)
-		i_size_write(inode, pos + copied);
+		__shmem_i_size_write(inode, pos + copied);
 
 	if (!folio_test_uptodate(folio)) {
 		if (copied < folio_size(folio)) {
@@ -4008,19 +5034,20 @@ shmem_write_end(const struct kiocb *iocb, struct address_space *mapping,
 
 static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 {
-	struct file *file = iocb->ki_filp;
-	struct inode *inode = file_inode(file);
-	struct address_space *mapping = inode->i_mapping;
+	struct file *file = __shmem_iocb_filp(iocb);
+	struct inode *inode = __shmem_file_inode(file);
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	pgoff_t index;
 	unsigned long offset;
 	int error = 0;
 	ssize_t retval = 0;
 
 	for (;;) {
+		struct __shmem_folio_box fbox = { };
 		struct folio *__single __safec_nullable folio = NULL;
 		struct page *__single __safec_nullable page = NULL;
 		unsigned long nr, ret = 0;
-		loff_t end_offset, i_size = i_size_read(inode);
+		loff_t end_offset, i_size = __shmem_i_size_read(inode);
 		bool fallback_page_copy = false;
 		size_t fsize;
 
@@ -4028,14 +5055,15 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 			break;
 
 		index = iocb->ki_pos >> PAGE_SHIFT;
-		error = shmem_get_folio_gfp(inode, index, 0, &folio, SGP_READ,
-					    mapping_gfp_mask(inode->i_mapping),
+		error = shmem_get_folio_gfp(inode, index, 0, &fbox, SGP_READ,
+					    mapping_gfp_mask(__shmem_inode_mapping(inode)),
 					    NULL, NULL);
 		if (error) {
 			if (error == -EINVAL)
 				error = 0;
 			break;
 		}
+		folio = __shmem_box_folio_for_inode(inode, &fbox);
 		if (folio) {
 			folio_unlock(folio);
 
@@ -4055,7 +5083,7 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 		 * We must evaluate after, since reads (unlike writes)
 		 * are called without i_rwsem protection against truncate
 		 */
-		i_size = i_size_read(inode);
+		i_size = __shmem_i_size_read(inode);
 		if (unlikely(iocb->ki_pos >= i_size)) {
 			if (folio)
 				folio_put(folio);
@@ -4075,7 +5103,7 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 			 * virtual addresses, take care about potential aliasing
 			 * before reading the page on the kernel side.
 			 */
-			if (mapping_writably_mapped(mapping)) {
+			if (__shmem_mapping_writably_mapped(mapping)) {
 				if (likely(!fallback_page_copy))
 					flush_dcache_folio(folio);
 				else if (page)
@@ -4096,13 +5124,13 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 			else if (page)
 				ret = copy_page_to_iter(page, offset, nr, to);
 			folio_put(folio);
-		} else if (user_backed_iter(to)) {
+		} else if (__shmem_user_backed_iter(to)) {
 			/*
 			 * Copy to user tends to be so well optimized, but
 			 * clear_user() not so much, that it is noticeably
 			 * faster to copy the zero page instead of clearing.
 			 */
-			ret = copy_page_to_iter(ZERO_PAGE(0), offset, nr, to);
+			ret = __shmem_copy_zero_page_to_iter(offset, nr, to);
 		} else {
 			/*
 			 * But submitting the same page twice in a row to
@@ -4115,7 +5143,7 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 		retval += ret;
 		iocb->ki_pos += ret;
 
-		if (!iov_iter_count(to))
+		if (!__shmem_iter_count(to))
 			break;
 		if (ret < nr) {
 			error = -EFAULT;
@@ -4124,17 +5152,17 @@ static ssize_t shmem_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 		cond_resched();
 	}
 
-	file_accessed(file);
+	__shmem_file_accessed(file);
 	return retval ? retval : error;
 }
 
 static ssize_t shmem_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 {
-	struct file *file = iocb->ki_filp;
-	struct inode *inode = file->f_mapping->host;
+	struct file *file = __shmem_iocb_filp(iocb);
+	struct inode *inode = __shmem_mapping_host(__shmem_file_mapping(file));
 	ssize_t ret;
 
-	inode_lock(inode);
+	__shmem_inode_lock(inode);
 	ret = generic_write_checks(iocb, from);
 	if (ret <= 0)
 		goto unlock;
@@ -4146,7 +5174,7 @@ static ssize_t shmem_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 		goto unlock;
 	ret = generic_perform_write(iocb, from);
 unlock:
-	inode_unlock(inode);
+	__shmem_inode_unlock(inode);
 	return ret;
 }
 
@@ -4173,17 +5201,8 @@ static size_t splice_zeropage_into_pipe(struct pipe_inode_info *pipe,
 
 	size = min_t(size_t, size, PAGE_SIZE - offset);
 
-	if (!pipe_is_full(pipe)) {
-		struct pipe_buffer *buf = pipe_head_buf(pipe);
-
-		*buf = (struct pipe_buffer) {
-			.ops	= &zero_pipe_buf_ops,
-			.page	= ZERO_PAGE(0),
-			.offset	= offset,
-			.len	= size,
-		};
-		pipe->head++;
-	}
+	if (!pipe_is_full(pipe))
+		__shmem_splice_zero_buf(pipe, &zero_pipe_buf_ops, offset, size);
 
 	return size;
 }
@@ -4192,8 +5211,8 @@ static ssize_t shmem_file_splice_read(struct file *in, loff_t *ppos,
 				      struct pipe_inode_info *pipe,
 				      size_t len, unsigned int flags)
 {
-	struct inode *inode = file_inode(in);
-	struct address_space *mapping = inode->i_mapping;
+	struct inode *inode = __shmem_file_inode(in);
+	struct address_space *mapping = __shmem_inode_mapping(inode);
 	struct folio *__single __safec_nullable folio = NULL;
 	size_t total_spliced = 0, used, npages, part;
 	ssize_t n;
@@ -4206,23 +5225,25 @@ static ssize_t shmem_file_splice_read(struct file *in, loff_t *ppos,
 	len = min_t(size_t, len, npages * PAGE_SIZE);
 
 	do {
+		struct __shmem_folio_box fbox = { };
 		bool fallback_page_splice = false;
 		struct page *__single __safec_nullable page = NULL;
 		pgoff_t index;
 		size_t size;
 
-		if (*ppos >= i_size_read(inode))
+		if (*ppos >= __shmem_i_size_read(inode))
 			break;
 
 		index = *ppos >> PAGE_SHIFT;
-		error = shmem_get_folio_gfp(inode, index, 0, &folio, SGP_READ,
-					    mapping_gfp_mask(inode->i_mapping),
+		error = shmem_get_folio_gfp(inode, index, 0, &fbox, SGP_READ,
+					    mapping_gfp_mask(__shmem_inode_mapping(inode)),
 					    NULL, NULL);
 		if (error) {
 			if (error == -EINVAL)
 				error = 0;
 			break;
 		}
+		folio = __shmem_box_folio_for_inode(inode, &fbox);
 		if (folio) {
 			folio_unlock(folio);
 
@@ -4245,7 +5266,7 @@ static ssize_t shmem_file_splice_read(struct file *in, loff_t *ppos,
 		 * part of the page is not copied back to userspace (unless
 		 * another truncate extends the file - this is desired though).
 		 */
-		isize = i_size_read(inode);
+		isize = __shmem_i_size_read(inode);
 		if (unlikely(*ppos >= isize))
 			break;
 		/*
@@ -4266,7 +5287,7 @@ static ssize_t shmem_file_splice_read(struct file *in, loff_t *ppos,
 			 * virtual addresses, take care about potential aliasing
 			 * before reading the page on the kernel side.
 			 */
-			if (mapping_writably_mapped(mapping)) {
+			if (__shmem_mapping_writably_mapped(mapping)) {
 				if (likely(!fallback_page_splice))
 					flush_dcache_folio(folio);
 				else if (page)
@@ -4301,36 +5322,36 @@ static ssize_t shmem_file_splice_read(struct file *in, loff_t *ppos,
 	if (folio)
 		folio_put(folio);
 
-	file_accessed(in);
+	__shmem_file_accessed(in);
 	return total_spliced ? total_spliced : error;
 }
 
 static loff_t shmem_file_llseek(struct file *file, loff_t offset, int whence)
 {
-	struct address_space *mapping = file->f_mapping;
-	struct inode *inode = mapping->host;
+	struct address_space *mapping = __shmem_file_mapping(file);
+	struct inode *inode = __shmem_mapping_host(mapping);
 
 	if (whence != SEEK_DATA && whence != SEEK_HOLE)
 		return generic_file_llseek_size(file, offset, whence,
-					MAX_LFS_FILESIZE, i_size_read(inode));
+					MAX_LFS_FILESIZE, __shmem_i_size_read(inode));
 	if (offset < 0)
 		return -ENXIO;
 
-	inode_lock(inode);
+	__shmem_inode_lock(inode);
 	/* We're holding i_rwsem so we can access i_size directly */
 	offset = mapping_seek_hole_data(mapping, offset, inode->i_size, whence);
 	if (offset >= 0)
 		offset = vfs_setpos(file, offset, MAX_LFS_FILESIZE);
-	inode_unlock(inode);
+	__shmem_inode_unlock(inode);
 	return offset;
 }
 
 static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 							 loff_t len)
 {
-	struct inode *inode = file_inode(file);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_file_inode(file);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
+	struct shmem_inode_info *info = __shmem_i(inode);
 	struct shmem_falloc shmem_falloc;
 	pgoff_t start, index, end, undo_fallocend;
 	loff_t aligned_end;
@@ -4339,7 +5360,7 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 	if (mode & ~(FALLOC_FL_KEEP_SIZE | FALLOC_FL_PUNCH_HOLE))
 		return -EOPNOTSUPP;
 
-	inode_lock(inode);
+	__shmem_inode_lock(inode);
 
 	if (info->flags & SHMEM_F_MAPPING_FROZEN) {
 		error = -EPERM;
@@ -4347,7 +5368,7 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 	}
 
 	if (mode & FALLOC_FL_PUNCH_HOLE) {
-		struct address_space *mapping = file->f_mapping;
+		struct address_space *mapping = __shmem_file_mapping(file);
 		loff_t unmap_start = round_up(offset, PAGE_SIZE);
 		loff_t unmap_end = round_down(offset + len, PAGE_SIZE) - 1;
 		DECLARE_WAIT_QUEUE_HEAD_ONSTACK(shmem_falloc_waitq);
@@ -4358,7 +5379,7 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 			goto out;
 		}
 
-		shmem_falloc.waitq = &shmem_falloc_waitq;
+		__shmem_falloc_set_waitq(&shmem_falloc, &shmem_falloc_waitq);
 		shmem_falloc.start = (u64)unmap_start >> PAGE_SHIFT;
 		shmem_falloc.next = (unmap_end + 1) >> PAGE_SHIFT;
 		spin_lock(&inode->i_lock);
@@ -4405,7 +5426,7 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 		goto out;
 	}
 
-	shmem_falloc.waitq = NULL;
+	__shmem_falloc_set_waitq(&shmem_falloc, NULL);
 	shmem_falloc.start = start;
 	shmem_falloc.next  = start;
 	shmem_falloc.nr_falloced = 0;
@@ -4424,11 +5445,8 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 		info->fallocend = end;
 
 	for (index = start; index < end; ) {
-#ifdef __SAFE_C__
+		struct __shmem_folio_box fbox = { };
 		struct folio *__single __safec_nullable folio = NULL;
-#else
-		struct folio *folio;
-#endif
 
 		/*
 		 * Check for fatal signal so that we abort early in OOM
@@ -4437,15 +5455,17 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 		 * e.g. periodic timers may result in fallocate constantly
 		 * restarting.
 		 */
-		if (fatal_signal_pending(current))
+		if (__shmem_fatal_signal_pending())
 			error = -EINTR;
 		else if (shmem_falloc.nr_unswapped > shmem_falloc.nr_falloced)
 			error = -ENOMEM;
-		else
+		else {
 			error = shmem_get_folio_gfp(inode, index, offset + len,
-						    &folio, SGP_FALLOC,
-						    mapping_gfp_mask(inode->i_mapping),
+						    &fbox, SGP_FALLOC,
+						    mapping_gfp_mask(__shmem_inode_mapping(inode)),
 						    NULL, NULL);
+			folio = __shmem_box_folio(&fbox);
+		}
 		if (error || !folio) {
 			if (!error)
 				error = -EIO;
@@ -4491,7 +5511,7 @@ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
 	}
 
 	if (!(mode & FALLOC_FL_KEEP_SIZE) && offset + len > inode->i_size)
-		i_size_write(inode, offset + len);
+		__shmem_i_size_write(inode, offset + len);
 undone:
 	spin_lock(&inode->i_lock);
 	__shmem_set_falloc(inode, NULL);
@@ -4499,13 +5519,13 @@ undone:
 out:
 	if (!error)
 		file_modified(file);
-	inode_unlock(inode);
+	__shmem_inode_unlock(inode);
 	return error;
 }
 
 static int shmem_statfs(struct dentry *dentry, struct kstatfs *buf)
 {
-	struct shmem_sb_info *sbinfo = SHMEM_SB(dentry->d_sb);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_dentry_sb(dentry));
 
 	buf->f_type = TMPFS_MAGIC;
 	buf->f_bsize = PAGE_SIZE;
@@ -4522,7 +5542,7 @@ static int shmem_statfs(struct dentry *dentry, struct kstatfs *buf)
 	}
 	/* else leave those fields 0 like simple_statfs */
 
-	buf->f_fsid = uuid_to_fsid(dentry->d_sb->s_uuid.b);
+	buf->f_fsid = uuid_to_fsid(__shmem_dentry_sb(dentry)->s_uuid.b);
 
 	return 0;
 }
@@ -4535,15 +5555,17 @@ shmem_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 	    struct dentry *dentry, umode_t mode, dev_t dev)
 {
 	struct inode *inode;
+	struct __shmem_inode_box ibox = { };
 	int error;
 
-	if (!generic_ci_validate_strict_name(dir, __shmem_dentry_name(dentry)))
+	if (!__shmem_ci_validate_name(dir, dentry))
 		return -EINVAL;
 
-	inode = shmem_get_inode(idmap, dir->i_sb, dir, mode, dev,
+	inode = shmem_get_inode(__shmem_inode_sb(dir), idmap, dir, mode, dev,
 				mk_vma_flags(VMA_NORESERVE_BIT));
 	if (IS_ERR(inode))
 		return PTR_ERR(inode);
+	__shmem_ibox_set(&ibox, inode);
 
 	error = simple_acl_create(dir, inode);
 	if (error)
@@ -4558,13 +5580,15 @@ shmem_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 		goto out_iput;
 
 	dir->i_size += BOGO_DIRENT_SIZE;
-	inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
+	__shmem_inode_set_mtime_ctime_now(dir);
 	inode_inc_iversion(dir);
 
+	inode = __shmem_ibox_get(dir, &ibox);
 	d_make_persistent(dentry, inode);
 	return error;
 
 out_iput:
+	inode = __shmem_ibox_get(dir, &ibox);
 	iput(inode);
 	return error;
 }
@@ -4576,7 +5600,7 @@ shmem_tmpfile(const struct mnt_idmap *idmap, struct inode *dir,
 	struct inode *inode;
 	int error;
 
-	inode = shmem_get_inode(idmap, dir->i_sb, dir, mode, 0,
+	inode = shmem_get_inode(__shmem_inode_sb(dir), idmap, dir, mode, 0,
 				mk_vma_flags(VMA_NORESERVE_BIT));
 	if (IS_ERR(inode)) {
 		error = PTR_ERR(inode);
@@ -4592,13 +5616,14 @@ shmem_tmpfile(const struct mnt_idmap *idmap, struct inode *dir,
 	d_tmpfile(file, inode);
 
 err_out:
-	return finish_open_simple(file, error);
+	return __shmem_finish_open_simple(file, error);
 out_iput:
 	iput(inode);
 	return error;
 }
 
-static struct dentry *shmem_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
+static struct dentry *shmem_mkdir(const struct mnt_idmap *idmap,
+				  struct inode *dir,
 				  struct dentry *dentry, umode_t mode)
 {
 	int error;
@@ -4607,13 +5632,7 @@ static struct dentry *shmem_mkdir(const struct mnt_idmap *idmap, struct inode *d
 	if (error)
 		return __shmem_err_dentry(error);
 	inc_nlink(dir);
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(struct dentry *, 0);
-	}
-#else
-	return NULL;
-#endif
+	return __shmem_null_dentry();
 }
 
 static int shmem_create(const struct mnt_idmap *idmap, struct inode *dir,
@@ -4628,7 +5647,7 @@ static int shmem_create(const struct mnt_idmap *idmap, struct inode *dir,
 static int shmem_link(struct dentry *old_dentry, struct inode *dir,
 		      struct dentry *dentry)
 {
-	struct inode *inode = d_inode(old_dentry);
+	struct inode *inode = __shmem_dentry_inode(old_dentry);
 	int ret;
 
 	/*
@@ -4639,7 +5658,7 @@ static int shmem_link(struct dentry *old_dentry, struct inode *dir,
 	 * first link must skip that, to get the accounting right.
 	 */
 	if (inode->i_nlink) {
-		ret = shmem_reserve_inode(inode->i_sb, NULL);
+		ret = shmem_reserve_inode(__shmem_inode_sb(inode), NULL);
 		if (ret)
 			return ret;
 	}
@@ -4647,7 +5666,7 @@ static int shmem_link(struct dentry *old_dentry, struct inode *dir,
 	ret = simple_offset_add(shmem_get_offset_ctx(dir), dentry);
 	if (ret) {
 		if (inode->i_nlink)
-			shmem_free_inode(inode->i_sb, 0);
+			shmem_free_inode(__shmem_inode_sb(inode), 0);
 		return ret;
 	}
 
@@ -4658,10 +5677,10 @@ static int shmem_link(struct dentry *old_dentry, struct inode *dir,
 
 static int shmem_unlink(struct inode *dir, struct dentry *dentry)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = __shmem_dentry_inode(dentry);
 
 	if (inode->i_nlink > 1 && !S_ISDIR(inode->i_mode))
-		shmem_free_inode(inode->i_sb, 0);
+		shmem_free_inode(__shmem_inode_sb(inode), 0);
 
 	simple_offset_remove(shmem_get_offset_ctx(dir), dentry);
 
@@ -4684,7 +5703,7 @@ static int shmem_rmdir(struct inode *dir, struct dentry *dentry)
 	if (!simple_empty(dentry))
 		return -ENOTEMPTY;
 
-	drop_nlink(d_inode(dentry));
+	drop_nlink(__shmem_dentry_inode(dentry));
 	drop_nlink(dir);
 	return shmem_unlink(dir, dentry);
 }
@@ -4695,7 +5714,7 @@ static int shmem_whiteout(const struct mnt_idmap *idmap,
 	struct dentry *whiteout;
 	int error;
 
-	whiteout = d_alloc(old_dentry->d_parent, __shmem_dentry_name(old_dentry));
+	whiteout = d_alloc(__shmem_dentry_parent(old_dentry), __shmem_dentry_name(old_dentry));
 	if (!whiteout)
 		return -ENOMEM;
 	error = shmem_mknod(idmap, old_dir, whiteout,
@@ -4715,7 +5734,7 @@ static int shmem_rename2(const struct mnt_idmap *idmap,
 			 struct inode *new_dir, struct dentry *new_dentry,
 			 unsigned int flags)
 {
-	struct inode *inode = d_inode(old_dentry);
+	struct inode *inode = __shmem_dentry_inode(old_dentry);
 	int they_are_dirs = S_ISDIR(inode->i_mode);
 	bool had_offset = false;
 	int error;
@@ -4747,10 +5766,10 @@ static int shmem_rename2(const struct mnt_idmap *idmap,
 	}
 
 	simple_offset_rename(old_dir, old_dentry, new_dir, new_dentry);
-	if (d_really_is_positive(new_dentry)) {
+	if (__shmem_d_really_is_positive(new_dentry)) {
 		(void) shmem_unlink(new_dir, new_dentry);
 		if (they_are_dirs) {
-			drop_nlink(d_inode(new_dentry));
+			drop_nlink(__shmem_dentry_inode(new_dentry));
 			drop_nlink(old_dir);
 		}
 	} else if (they_are_dirs) {
@@ -4772,17 +5791,21 @@ static int shmem_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 	int error;
 	int len;
 	struct inode *inode;
-	struct folio *__single folio;
+	struct __shmem_inode_box ibox = { };
+	struct __shmem_folio_box fbox = { };
+	struct folio *__single __safec_nullable folio;
 	char *link;
 
 	len = strlen(symname) + 1;
 	if (len > PAGE_SIZE)
 		return -ENAMETOOLONG;
 
-	inode = shmem_get_inode(idmap, dir->i_sb, dir, S_IFLNK | 0777, 0,
+	inode = shmem_get_inode(__shmem_inode_sb(dir), idmap, dir,
+				S_IFLNK | 0777, 0,
 				mk_vma_flags(VMA_NORESERVE_BIT));
 	if (IS_ERR(inode))
 		return PTR_ERR(inode);
+	__shmem_ibox_set(&ibox, inode);
 
 	error = security_inode_init_security(inode, dir, __shmem_dentry_name(dentry),
 					     shmem_initxattrs, NULL);
@@ -4793,40 +5816,31 @@ static int shmem_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 	if (error)
 		goto out_iput;
 
+	inode = __shmem_ibox_get(dir, &ibox);
 	inode->i_size = len-1;
 	if (len <= SHORT_SYMLINK_LEN) {
-#ifdef __SAFE_C__
-		__unsafe {
-			link = kmemdup(__unsafe_null_terminated_to_indexable(symname),
-				       len, GFP_KERNEL);
-		}
-#else
-		link = kmemdup(symname, len, GFP_KERNEL);
-#endif
+		link = __shmem_kmemdup_cstr(inode, symname, len);
 		if (!link) {
 			error = -ENOMEM;
 			goto out_remove_offset;
 		}
-		inode->i_op = &shmem_short_symlink_operations;
-		inode_set_cached_link(inode, link, len - 1);
+		__shmem_set_inode_i_op(inode, &shmem_short_symlink_operations);
+		__shmem_inode_set_cached_link(inode, link, len - 1);
 	} else {
 		inode_nohighmem(inode);
-		inode->i_mapping->a_ops = &shmem_aops;
-		error = shmem_get_folio(inode, 0, 0, &folio, SGP_WRITE);
+		__shmem_mapping_set_aops(__shmem_inode_mapping(inode), &shmem_aops);
+		error = shmem_get_folio_gfp(inode, 0, 0, &fbox, SGP_WRITE,
+					    mapping_gfp_mask(__shmem_inode_mapping(inode)),
+					    NULL, NULL);
 		if (error)
 			goto out_remove_offset;
-		inode->i_op = &shmem_symlink_inode_operations;
-#ifdef __SAFE_C__
-		__unsafe {
-			memcpy(__unsafe_forge_bidi_indexable(void *,
-							     folio_address(folio),
-							     len),
-			       __unsafe_null_terminated_to_indexable(symname),
-			       len);
+		folio = __shmem_box_folio_for_inode(inode, &fbox);
+		if (!folio) {
+			error = -ENOMEM;
+			goto out_remove_offset;
 		}
-#else
-		memcpy(folio_address(folio), symname, len);
-#endif
+		__shmem_set_inode_i_op(inode, &shmem_symlink_inode_operations);
+		__shmem_copy_folio_str(folio, symname, len);
 		folio_zero_range(folio, len, folio_size(folio) - len);
 		folio_mark_uptodate(folio);
 		folio_mark_dirty(folio);
@@ -4834,30 +5848,26 @@ static int shmem_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 		folio_put(folio);
 	}
 	dir->i_size += BOGO_DIRENT_SIZE;
-	inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
+	__shmem_inode_set_mtime_ctime_now(dir);
 	inode_inc_iversion(dir);
+	inode = __shmem_ibox_get(dir, &ibox);
 	d_make_persistent(dentry, inode);
 	return 0;
 
 out_remove_offset:
 	simple_offset_remove(shmem_get_offset_ctx(dir), dentry);
 out_iput:
+	inode = __shmem_ibox_get(dir, &ibox);
 	iput(inode);
 	return error;
 }
 
 static void shmem_put_link(void *arg)
 {
-#ifdef __SAFE_C__
-	struct folio *__single folio;
+	struct folio *folio = __shmem_arg_to_folio(arg);
 
-	__unsafe { folio = __unsafe_forge_single(struct folio *, arg); }
 	folio_mark_accessed(folio);
 	folio_put(folio);
-#else
-	folio_mark_accessed(arg);
-	folio_put(arg);
-#endif
 }
 
 static const char *shmem_get_link(struct dentry *dentry, struct inode *inode,
@@ -4867,23 +5877,26 @@ static const char *shmem_get_link(struct dentry *dentry, struct inode *inode,
 	int error;
 
 	if (!dentry) {
-		folio = filemap_get_folio(inode->i_mapping, 0);
+		folio = filemap_get_folio(__shmem_inode_mapping(inode), 0);
 		if (!folio || IS_ERR(folio))
 			return __shmem_err_cstr(-ECHILD);
-		if (PageHWPoison(folio_page(folio, 0)) ||
+		if (PageHWPoison(__shmem_folio_page(folio, 0)) ||
 		    !folio_test_uptodate(folio)) {
 			folio_put(folio);
 			return __shmem_err_cstr(-ECHILD);
 		}
 	} else {
-		error = shmem_get_folio_gfp(inode, 0, 0, &folio, SGP_READ,
-					    mapping_gfp_mask(inode->i_mapping),
+		struct __shmem_folio_box fbox = { };
+
+		error = shmem_get_folio_gfp(inode, 0, 0, &fbox, SGP_READ,
+					    mapping_gfp_mask(__shmem_inode_mapping(inode)),
 					    NULL, NULL);
 		if (error)
 			return __shmem_err_cstr(error);
+		folio = __shmem_box_folio_for_inode(inode, &fbox);
 		if (!folio)
 			return __shmem_err_cstr(-ECHILD);
-		if (PageHWPoison(folio_page(folio, 0))) {
+		if (PageHWPoison(__shmem_folio_page(folio, 0))) {
 			folio_unlock(folio);
 			folio_put(folio);
 			return __shmem_err_cstr(-ECHILD);
@@ -4900,7 +5913,7 @@ static const char *shmem_get_link(struct dentry *dentry, struct inode *inode,
 
 static int shmem_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
 {
-	struct shmem_inode_info *info = SHMEM_I(d_inode(dentry));
+	struct shmem_inode_info *info = __shmem_i(__shmem_dentry_inode(dentry));
 
 	fileattr_fill_flags(fa, info->fsflags & SHMEM_FL_USER_VISIBLE);
 
@@ -4910,8 +5923,8 @@ static int shmem_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
 static int shmem_fileattr_set(const struct mnt_idmap *idmap,
 			      struct dentry *dentry, struct file_kattr *fa)
 {
-	struct inode *inode = d_inode(dentry);
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct inode *inode = __shmem_dentry_inode(dentry);
+	struct shmem_inode_info *info = __shmem_i(inode);
 	int ret, flags;
 
 	if (fileattr_has_fsx(fa))
@@ -4947,8 +5960,8 @@ static int shmem_fileattr_set(const struct mnt_idmap *idmap,
 static int shmem_initxattrs(struct inode *inode,
 			    const struct xattr *xattr_array, void *fs_info)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	const struct xattr *xattr;
 	size_t ispace = 0;
 
@@ -5004,8 +6017,8 @@ static int shmem_xattr_handler_get(const struct xattr_handler *handler,
 				   struct dentry *unused, struct inode *inode,
 				   const char *name, void *buffer, size_t size)
 {
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
-	struct shmem_inode_info *info = SHMEM_I(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
+	struct shmem_inode_info *info = __shmem_i(inode);
 
 	name = xattr_full_name(handler, name);
 	return simple_xattr_get(&sbinfo->xa_cache, &info->xattrs, name, buffer, size);
@@ -5017,8 +6030,8 @@ static int shmem_xattr_handler_set(const struct xattr_handler *handler,
 				   const char *name, const void *value,
 				   size_t size, int flags)
 {
-	struct shmem_inode_info *info = SHMEM_I(inode);
-	struct shmem_sb_info *sbinfo = SHMEM_SB(inode->i_sb);
+	struct shmem_inode_info *info = __shmem_i(inode);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_inode_sb(inode));
 	struct simple_xattr *old_xattr;
 	size_t ispace = 0;
 
@@ -5082,9 +6095,9 @@ static const struct xattr_handler * const shmem_xattr_handlers[] = {
 
 static ssize_t shmem_listxattr(struct dentry *dentry, char *buffer, size_t size)
 {
-	struct shmem_inode_info *info = SHMEM_I(d_inode(dentry));
+	struct shmem_inode_info *info = __shmem_i(__shmem_dentry_inode(dentry));
 
-	return simple_xattr_list(d_inode(dentry), &info->xattrs, buffer, size);
+	return simple_xattr_list(__shmem_dentry_inode(dentry), &info->xattrs, buffer, size);
 }
 #endif /* CONFIG_TMPFS_XATTR */
 
@@ -5157,17 +6170,12 @@ static struct dentry *__safec_nullable shmem_fh_to_dentry(struct super_block *sb
 static int shmem_encode_fh(struct inode *inode, __u32 *fh, int *len,
 				struct inode *parent)
 {
-#ifdef __SAFE_C__
-	__u32 *__bidi_indexable fh_buf;
-#else
-	__u32 *fh_buf = fh;
-#endif
 	if (*len < 3) {
 		*len = 3;
 		return FILEID_INVALID;
 	}
 
-	if (inode_unhashed(inode)) {
+	if (__shmem_inode_unhashed(inode)) {
 		/* Unfortunately insert_inode_hash is not idempotent,
 		 * so as we hash inodes here rather than at creation
 		 * time, we need a lock to ensure we only try
@@ -5175,21 +6183,13 @@ static int shmem_encode_fh(struct inode *inode, __u32 *fh, int *len,
 		 */
 		__unsafe static DEFINE_SPINLOCK(lock);
 		spin_lock(&lock);
-		if (inode_unhashed(inode))
+		if (__shmem_inode_unhashed(inode))
 			__insert_inode_hash(inode,
 					    inode->i_ino + inode->i_generation);
 		spin_unlock(&lock);
 	}
 
-#ifdef __SAFE_C__
-	__unsafe {
-		fh_buf = __unsafe_forge_bidi_indexable(__u32 *, fh,
-							 3 * sizeof(__u32));
-	}
-#endif
-	fh_buf[0] = inode->i_generation;
-	fh_buf[1] = inode->i_ino;
-	fh_buf[2] = ((__u64)inode->i_ino) >> 32;
+	__shmem_encode_fh_raw(fh, inode->i_generation, inode->i_ino);
 
 	*len = 3;
 	return 1;
@@ -5276,22 +6276,22 @@ static int shmem_parse_opt_casefold(struct fs_context *fc, struct fs_parameter *
 	char *version_str = param->string + 5;
 
 	if (ctx->encoding)
-		return invalfc(fc, "casefold parameter cannot be specified twice\n");
+		return __shmem_invalfc(fc, "casefold parameter cannot be specified twice\n");
 
 	if (!latest_version) {
 		if (strncmp(param->string, "utf8-", 5))
-			return invalfc(fc, "Only UTF-8 encodings are supported "
+			return __shmem_invalfc(fc, "Only UTF-8 encodings are supported "
 				       "in the format: utf8-<version number>");
 
 		version = utf8_parse_version(version_str);
 		if (version < 0)
-			return invalfc(fc, "Invalid UTF-8 version: %s", version_str);
+			return __shmem_invalfc(fc, "Invalid UTF-8 version: %s", version_str);
 	}
 
 	encoding = utf8_load(version);
 
 	if (IS_ERR(encoding)) {
-		return invalfc(fc, "Failed loading UTF-8 version: utf8-%u.%u.%u\n",
+		return __shmem_invalfc(fc, "Failed loading UTF-8 version: utf8-%u.%u.%u\n",
 			       unicode_major(version), unicode_minor(version),
 			       unicode_rev(version));
 	}
@@ -5307,22 +6307,16 @@ static int shmem_parse_opt_casefold(struct fs_context *fc, struct fs_parameter *
 static int shmem_parse_opt_casefold(struct fs_context *fc, struct fs_parameter *param,
 				    bool latest_version)
 {
-	return invalfc(fc, "tmpfs: Kernel not built with CONFIG_UNICODE\n");
+	return __shmem_invalfc(fc, "tmpfs: Kernel not built with CONFIG_UNICODE\n");
 }
 #endif
 
 static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 {
-#ifdef __SAFE_C__
 	struct shmem_options *__single ctx;
-
-	__unsafe { ctx = __unsafe_forge_single(struct shmem_options *, fc->fs_private); }
-#else
-	struct shmem_options *ctx = fc->fs_private;
-#endif
 	struct fs_parse_result result;
 	unsigned long long size;
-	char *__null_terminated rest;
+	struct __shmem_cstr_box rest_box = { };
 	int opt;
 	kuid_t kuid;
 	kgid_t kgid;
@@ -5330,30 +6324,31 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 	opt = fs_parse(fc, shmem_fs_parameters, param, &result);
 	if (opt < 0)
 		return opt;
+	ctx = __shmem_fc_options(fc);
 
 	switch (opt) {
 	case Opt_size:
-		size = __shmem_memparse(param, &rest);
-		if (*rest == '%') {
+		size = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) == '%') {
 			size <<= PAGE_SHIFT;
 			size *= totalram_pages();
 			do_div(size, 100);
-			rest++;
+			__shmem_cstr_advance(&rest_box);
 		}
-		if (*rest)
+		if (__shmem_cstr_first(&rest_box))
 			goto bad_value;
 		ctx->blocks = DIV_ROUND_UP(size, PAGE_SIZE);
 		ctx->seen |= SHMEM_SEEN_BLOCKS;
 		break;
 	case Opt_nr_blocks:
-		ctx->blocks = __shmem_memparse(param, &rest);
-		if (*rest || ctx->blocks > LONG_MAX)
+		ctx->blocks = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || ctx->blocks > LONG_MAX)
 			goto bad_value;
 		ctx->seen |= SHMEM_SEEN_BLOCKS;
 		break;
 	case Opt_nr_inodes:
-		ctx->inodes = __shmem_memparse(param, &rest);
-		if (*rest || ctx->inodes > ULONG_MAX / BOGO_INODE_SIZE)
+		ctx->inodes = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || ctx->inodes > ULONG_MAX / BOGO_INODE_SIZE)
 			goto bad_value;
 		ctx->seen |= SHMEM_SEEN_INODES;
 		break;
@@ -5367,7 +6362,7 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		 * The requested uid must be representable in the
 		 * filesystem's idmapping.
 		 */
-		if (!kuid_has_mapping(fc->user_ns, kuid))
+		if (!__shmem_kuid_has_mapping(fc, kuid))
 			goto bad_value;
 
 		ctx->uid = kuid;
@@ -5379,7 +6374,7 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		 * The requested gid must be representable in the
 		 * filesystem's idmapping.
 		 */
-		if (!kgid_has_mapping(fc->user_ns, kgid))
+		if (!__shmem_kgid_has_mapping(fc, kgid))
 			goto bad_value;
 
 		ctx->gid = kgid;
@@ -5394,9 +6389,8 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		break;
 	case Opt_mpol:
 		if (IS_ENABLED(CONFIG_NUMA)) {
-			mpol_put(ctx->mpol);
-			ctx->mpol = NULL;
-			if (mpol_parse_str(__shmem_param_str(param), &ctx->mpol))
+			mpol_put(__shmem_ctx_take_mpol(ctx));
+			if (__shmem_ctx_parse_mpol(ctx, __shmem_param_str(param)))
 				goto bad_value;
 			break;
 		}
@@ -5407,7 +6401,7 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		break;
 	case Opt_inode64:
 		if (sizeof(ino_t) < 8) {
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "Cannot use inode64 with <64bit inums in kernel\n");
 		}
 		ctx->full_inums = true;
@@ -5415,62 +6409,62 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		break;
 	case Opt_noswap:
 		if ((fc->user_ns != &init_user_ns) || !capable(CAP_SYS_ADMIN)) {
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "Turning off swap in unprivileged tmpfs mounts unsupported");
 		}
 		ctx->noswap = true;
 		break;
 	case Opt_quota:
 		if (fc->user_ns != &init_user_ns)
-			return invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
+			return __shmem_invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
 		ctx->seen |= SHMEM_SEEN_QUOTA;
 		ctx->quota_types |= (QTYPE_MASK_USR | QTYPE_MASK_GRP);
 		break;
 	case Opt_usrquota:
 		if (fc->user_ns != &init_user_ns)
-			return invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
+			return __shmem_invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
 		ctx->seen |= SHMEM_SEEN_QUOTA;
 		ctx->quota_types |= QTYPE_MASK_USR;
 		break;
 	case Opt_grpquota:
 		if (fc->user_ns != &init_user_ns)
-			return invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
+			return __shmem_invalfc(fc, "Quotas in unprivileged tmpfs mounts are unsupported");
 		ctx->seen |= SHMEM_SEEN_QUOTA;
 		ctx->quota_types |= QTYPE_MASK_GRP;
 		break;
 	case Opt_usrquota_block_hardlimit:
-		size = __shmem_memparse(param, &rest);
-		if (*rest || !size)
+		size = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || !size)
 			goto bad_value;
 		if (size > SHMEM_QUOTA_MAX_SPC_LIMIT)
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "User quota block hardlimit too large.");
 		ctx->qlimits.usrquota_bhardlimit = size;
 		break;
 	case Opt_grpquota_block_hardlimit:
-		size = __shmem_memparse(param, &rest);
-		if (*rest || !size)
+		size = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || !size)
 			goto bad_value;
 		if (size > SHMEM_QUOTA_MAX_SPC_LIMIT)
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "Group quota block hardlimit too large.");
 		ctx->qlimits.grpquota_bhardlimit = size;
 		break;
 	case Opt_usrquota_inode_hardlimit:
-		size = __shmem_memparse(param, &rest);
-		if (*rest || !size)
+		size = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || !size)
 			goto bad_value;
 		if (size > SHMEM_QUOTA_MAX_INO_LIMIT)
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "User quota inode hardlimit too large.");
 		ctx->qlimits.usrquota_ihardlimit = size;
 		break;
 	case Opt_grpquota_inode_hardlimit:
-		size = __shmem_memparse(param, &rest);
-		if (*rest || !size)
+		size = __shmem_memparse(param, &rest_box);
+		if (__shmem_cstr_first(&rest_box) || !size)
 			goto bad_value;
 		if (size > SHMEM_QUOTA_MAX_INO_LIMIT)
-			return invalfc(fc,
+			return __shmem_invalfc(fc,
 				       "Group quota inode hardlimit too large.");
 		ctx->qlimits.grpquota_ihardlimit = size;
 		break;
@@ -5483,18 +6477,18 @@ static int shmem_parse_one(struct fs_context *fc, struct fs_parameter *param)
 		ctx->strict_encoding = true;
 		break;
 #else
-		return invalfc(fc, "tmpfs: Kernel not built with CONFIG_UNICODE\n");
+		return __shmem_invalfc(fc, "tmpfs: Kernel not built with CONFIG_UNICODE\n");
 #endif
 	}
 	return 0;
 
 unsupported_parameter:
-	return invalfc(fc, "Unsupported parameter '%s'", param->key);
+	return __shmem_invalfc_unsup(fc, param);
 bad_value:
-	return invalfc(fc, "Bad value for '%s'", param->key);
+	return __shmem_invalfc_bad(fc, param);
 }
 
-static char *shmem_next_opt(char **s)
+__unsafe static char *shmem_next_opt(char *_Unchecked *s)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -5552,9 +6546,20 @@ static char *shmem_next_opt(char **s)
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline int __shmem_parse_monolithic_sep(struct fs_context *f, void *d)
+{
+	return vfs_parse_monolithic_sep(f, d, shmem_next_opt);
+}
+#endif
+
 static int shmem_parse_monolithic(struct fs_context *fc, void *data)
 {
-	__unsafe { return vfs_parse_monolithic_sep(fc, data, shmem_next_opt); }
+#ifdef __SAFE_C__
+	return __shmem_parse_monolithic_sep(fc, data);
+#else
+	return vfs_parse_monolithic_sep(fc, data, shmem_next_opt);
+#endif
 }
 
 /*
@@ -5562,22 +6567,16 @@ static int shmem_parse_monolithic(struct fs_context *fc, void *data)
  */
 static int shmem_reconfigure(struct fs_context *fc)
 {
-#ifdef __SAFE_C__
-	struct shmem_options *__single ctx;
-
-	__unsafe { ctx = __unsafe_forge_single(struct shmem_options *, fc->fs_private); }
-#else
-	struct shmem_options *ctx = fc->fs_private;
-#endif
-	struct dentry *__safec_nullable root = fc->root;
+	struct shmem_options *__single ctx = __shmem_fc_options(fc);
+	struct dentry *__safec_nullable root = __shmem_fc_root(fc);
 	struct shmem_sb_info *sbinfo;
 	unsigned long used_isp;
 	struct mempolicy *mpol = NULL;
-	const char *err;
+	const char *__null_terminated err;
 
 	if (!root)
 		return -EINVAL;
-	sbinfo = SHMEM_SB(root->d_sb);
+	sbinfo = SHMEM_SB(__shmem_dentry_sb(root));
 
 	raw_spin_lock(&sbinfo->stat_lock);
 	used_isp = sbinfo->max_inodes * BOGO_INODE_SIZE - sbinfo->free_ispace;
@@ -5620,7 +6619,7 @@ static int shmem_reconfigure(struct fs_context *fc)
 	}
 
 	if (ctx->seen & SHMEM_SEEN_QUOTA &&
-	    !sb_any_quota_loaded(root->d_sb)) {
+	    !sb_any_quota_loaded(__shmem_dentry_sb(root))) {
 		err = "Cannot enable quota on remount";
 		goto out;
 	}
@@ -5651,26 +6650,20 @@ static int shmem_reconfigure(struct fs_context *fc)
 	/*
 	 * Preserve previous mempolicy unless mpol remount option was specified.
 	 */
-	if (ctx->mpol) {
-		mpol = sbinfo->mpol;
-		sbinfo->mpol = ctx->mpol;	/* transfers initial ref */
-		ctx->mpol = NULL;
-	}
-
-	if (ctx->noswap)
-		sbinfo->noswap = true;
-
-	raw_spin_unlock(&sbinfo->stat_lock);
+	mpol = __shmem_reconf_finish_unlock(fc);
 	mpol_put(mpol);
 	return 0;
 out:
 	raw_spin_unlock(&sbinfo->stat_lock);
-	return invalfc(fc, "%s", err);
+	return __shmem_invalfc_msg(fc, err);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int shmem_show_options(struct seq_file *seq, struct dentry *root)
 {
-	struct shmem_sb_info *sbinfo = SHMEM_SB(root->d_sb);
+	struct shmem_sb_info *sbinfo = SHMEM_SB(__shmem_dentry_sb(root));
 	struct mempolicy *mpol;
 
 	if (sbinfo->max_blocks != shmem_default_max_blocks())
@@ -5719,9 +6712,9 @@ static int shmem_show_options(struct seq_file *seq, struct dentry *root)
 	if (sbinfo->noswap)
 		seq_printf(seq, ",noswap");
 #ifdef CONFIG_TMPFS_QUOTA
-	if (sb_has_quota_active(root->d_sb, USRQUOTA))
+	if (sb_has_quota_active(__shmem_dentry_sb(root), USRQUOTA))
 		seq_printf(seq, ",usrquota");
-	if (sb_has_quota_active(root->d_sb, GRPQUOTA))
+	if (sb_has_quota_active(__shmem_dentry_sb(root), GRPQUOTA))
 		seq_printf(seq, ",grpquota");
 	if (sbinfo->qlimits.usrquota_bhardlimit)
 		seq_printf(seq, ",usrquota_block_hardlimit=%lld",
@@ -5753,17 +6746,16 @@ static void shmem_put_super(struct super_block *sb)
 #ifdef CONFIG_TMPFS_QUOTA
 	shmem_disable_quotas(sb);
 #endif
-	free_percpu(sbinfo->ino_batch);
+	__shmem_free_ino_batch(sbinfo);
 	percpu_counter_destroy(&sbinfo->used_blocks);
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	list_lru_destroy(&sbinfo->shrinklist);
 #endif
-	mpol_put(sbinfo->mpol);
+	__unsafe { mpol_put(sbinfo->mpol); }
 #ifdef CONFIG_TMPFS_XATTR
 	simple_xattr_cache_cleanup(&sbinfo->xa_cache);
 #endif
-	kfree(sbinfo);
-	__unsafe { sb->s_fs_info = NULL; }
+	__shmem_free_sbinfo(sb);
 }
 
 #if IS_ENABLED(CONFIG_UNICODE) && defined(CONFIG_TMPFS)
@@ -5778,24 +6770,14 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	static struct lock_class_key shmem_unused_huge_lock_key;
 #endif
-#ifdef __SAFE_C__
-	struct shmem_options *__single ctx;
-
-	__unsafe { ctx = __unsafe_forge_single(struct shmem_options *, fc->fs_private); }
-#else
-	struct shmem_options *ctx = fc->fs_private;
-#endif
+	struct shmem_options *__single ctx = __shmem_fc_options(fc);
 	struct inode *inode;
 	struct shmem_sb_info *sbinfo;
 	int error = -ENOMEM;
 
-	/* Round up to L1_CACHE_BYTES to resist false sharing */
-	sbinfo = kzalloc(max((int)sizeof(struct shmem_sb_info),
-				L1_CACHE_BYTES), GFP_KERNEL);
+	sbinfo = __shmem_alloc_sbinfo(sb);
 	if (!sbinfo)
 		return error;
-
-	__unsafe { sb->s_fs_info = sbinfo; }
 
 #ifdef CONFIG_TMPFS
 	/*
@@ -5814,7 +6796,7 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 	} else {
 		sb->s_flags |= SB_NOUSER;
 	}
-	sb->s_export_op = &shmem_export_ops;
+	__shmem_set_sb_export_op(sb, &shmem_export_ops);
 	sb->s_flags |= SB_NOSEC;
 
 #if IS_ENABLED(CONFIG_UNICODE)
@@ -5841,8 +6823,7 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 	sbinfo->max_inodes = ctx->inodes;
 	sbinfo->free_ispace = sbinfo->max_inodes * BOGO_INODE_SIZE;
 	if (sb->s_flags & SB_KERNMOUNT) {
-		sbinfo->ino_batch = alloc_percpu(ino_t);
-		if (!sbinfo->ino_batch)
+		if (__shmem_alloc_ino_batch(sbinfo))
 			goto failed;
 	}
 	sbinfo->uid = ctx->uid;
@@ -5855,10 +6836,8 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 	else
 		sbinfo->huge = tmpfs_huge;
 #endif
-	if (ctx->mpol) {
-		sbinfo->mpol = ctx->mpol;
-		ctx->mpol = NULL;
-	}
+	if (__shmem_ctx_mpol(ctx))
+		sbinfo->mpol = __shmem_ctx_take_mpol(ctx);
 
 	raw_spin_lock_init(&sbinfo->stat_lock);
 	if (percpu_counter_init(&sbinfo->used_blocks, 0, GFP_KERNEL))
@@ -5874,7 +6853,7 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_blocksize = PAGE_SIZE;
 	sb->s_blocksize_bits = PAGE_SHIFT;
 	sb->s_magic = TMPFS_MAGIC;
-	sb->s_op = &shmem_ops;
+	__shmem_set_sb_s_op(sb, &shmem_ops);
 	sb->s_time_gran = 1;
 #ifdef CONFIG_TMPFS_XATTR
 	sb->s_xattr = shmem_xattr_handlers;
@@ -5882,9 +6861,7 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 #ifdef CONFIG_TMPFS_POSIX_ACL
 	sb->s_flags |= SB_POSIXACL;
 #endif
-	uuid_t uuid;
-	uuid_gen(&uuid);
-	super_set_uuid(sb, uuid.b, sizeof(uuid));
+	__shmem_super_set_random_uuid(sb);
 
 #ifdef CONFIG_TMPFS_QUOTA
 	if (ctx->seen & SHMEM_SEEN_QUOTA) {
@@ -5901,17 +6878,15 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 	}
 #endif /* CONFIG_TMPFS_QUOTA */
 
-	inode = shmem_get_inode(&nop_mnt_idmap, sb, NULL,
-				S_IFDIR | sbinfo->mode, 0,
-				mk_vma_flags(VMA_NORESERVE_BIT));
+	inode = __shmem_get_nop_inode(sb, S_IFDIR | sbinfo->mode, 0,
+				      mk_vma_flags(VMA_NORESERVE_BIT));
 	if (IS_ERR(inode)) {
 		error = PTR_ERR(inode);
 		goto failed;
 	}
 	inode->i_uid = sbinfo->uid;
 	inode->i_gid = sbinfo->gid;
-	sb->s_root = d_make_root(inode);
-	if (!sb->s_root)
+	if (!__shmem_sb_make_root(sb, inode))
 		goto failed;
 	return 0;
 
@@ -5927,23 +6902,15 @@ static int shmem_get_tree(struct fs_context *fc)
 
 static void shmem_free_fc(struct fs_context *fc)
 {
-#ifdef __SAFE_C__
-	struct shmem_options *__safec_nullable __single ctx;
-
-	__unsafe {
-		ctx = __unsafe_forge_single(struct shmem_options *__safec_nullable,
-					    fc->fs_private);
-	}
-#else
-	struct shmem_options *ctx = fc->fs_private;
-#endif
+	struct shmem_options *__safec_nullable __single ctx =
+		__shmem_fc_options_nullable(fc);
 
 	if (ctx) {
 #if IS_ENABLED(CONFIG_UNICODE)
 		utf8_unload(ctx->encoding);
 #endif
-		mpol_put(ctx->mpol);
-		kfree(ctx);
+		mpol_put(__shmem_ctx_take_mpol(ctx));
+		__shmem_free_ctx(ctx);
 	}
 }
 
@@ -5957,33 +6924,65 @@ static const struct fs_context_operations shmem_fs_context_ops = {
 #endif
 };
 
-static struct kmem_cache *__safec_nullable shmem_inode_cachep __ro_after_init;
-
-static struct inode *shmem_alloc_inode(struct super_block *sb)
-{
 #ifdef __SAFE_C__
-	struct shmem_inode_info *__single __safec_nullable info;
+struct __shmem_kmem_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __shmem_kmem_cache_box __shmem_inode_cachep_box __ro_after_init;
 
-	if (!shmem_inode_cachep) {
-		__unsafe {
-			return __unsafe_forge_single(struct inode *, 0);
-		}
-	}
+__unsafe static inline struct shmem_inode_info *__safec_nullable
+__shmem_alloc_inode_sb(struct super_block *sb)
+{
+	if (!__shmem_inode_cachep_box.ptr)
+		return NULL;
+	return alloc_inode_sb(sb, __shmem_inode_cachep_box.ptr, GFP_KERNEL);
+}
+static inline void __shmem_free_inode_cache(struct shmem_inode_info *info)
+{
 	__unsafe {
-		info = __unsafe_forge_single(struct shmem_inode_info *,
-					     alloc_inode_sb(sb, shmem_inode_cachep, GFP_KERNEL));
+		if (__shmem_inode_cachep_box.ptr)
+			kmem_cache_free(__shmem_inode_cachep_box.ptr,
+					__shmem_info_to_ptr(info));
 	}
-	if (!info) {
-		__unsafe {
-			return __unsafe_forge_single(struct inode *, 0);
-		}
+}
+__unsafe static inline struct shmem_inode_info *__shmem_void_to_info(void *foo)
+{
+	return __unsafe_forge_single(struct shmem_inode_info *, foo);
+}
+static inline void __shmem_create_inode_cache(void (*ctor)(void *))
+{
+	__unsafe {
+		__shmem_inode_cachep_box.ptr = kmem_cache_create("shmem_inode_cache",
+					sizeof(struct shmem_inode_info),
+					0, SLAB_PANIC|SLAB_ACCOUNT, ctor);
 	}
+}
+static inline void __shmem_destroy_inode_cache(void)
+{
+	__unsafe {
+		if (__shmem_inode_cachep_box.ptr)
+			kmem_cache_destroy(__shmem_inode_cachep_box.ptr);
+	}
+}
 #else
-	struct shmem_inode_info *info;
-	info = alloc_inode_sb(sb, shmem_inode_cachep, GFP_KERNEL);
+static struct kmem_cache *__safec_nullable shmem_inode_cachep __ro_after_init;
+#define __shmem_alloc_inode_sb(sb)	alloc_inode_sb((sb), shmem_inode_cachep, GFP_KERNEL)
+#define __shmem_free_inode_cache(info)	kmem_cache_free(shmem_inode_cachep, __shmem_info_to_ptr(info))
+#define __shmem_void_to_info(foo)	((struct shmem_inode_info *)(foo))
+#define __shmem_create_inode_cache(ctor) \
+	(shmem_inode_cachep = kmem_cache_create("shmem_inode_cache", \
+		sizeof(struct shmem_inode_info), 0, SLAB_PANIC|SLAB_ACCOUNT, (ctor)))
+#define __shmem_destroy_inode_cache() \
+	do { if (shmem_inode_cachep) kmem_cache_destroy(shmem_inode_cachep); } while (0)
+#endif
+
+static struct inode *__safec_nullable shmem_alloc_inode(struct super_block *sb)
+{
+	struct shmem_inode_info *__single __safec_nullable info =
+		__shmem_alloc_inode_sb(sb);
+
 	if (!info)
 		return NULL;
-#endif
 	return &info->vfs_inode;
 }
 
@@ -5991,15 +6990,14 @@ static void shmem_free_in_core_inode(struct inode *inode)
 {
 	if (S_ISLNK(inode->i_mode))
 		kfree(__shmem_inode_i_link(inode));
-	if (shmem_inode_cachep)
-		kmem_cache_free(shmem_inode_cachep, __shmem_info_to_ptr(SHMEM_I(inode)));
+	__shmem_free_inode_cache(__shmem_i(inode));
 }
 
 static void shmem_destroy_inode(struct inode *inode)
 {
 #ifdef CONFIG_NUMA
 	if (S_ISREG(inode->i_mode))
-		mpol_free_shared_policy(&SHMEM_I(inode)->policy);
+		mpol_free_shared_policy(&__shmem_i(inode)->policy);
 #endif
 	if (S_ISDIR(inode->i_mode))
 		simple_offset_destroy(shmem_get_offset_ctx(inode));
@@ -6007,27 +7005,19 @@ static void shmem_destroy_inode(struct inode *inode)
 
 static void shmem_init_inode(void *foo)
 {
-#ifdef __SAFE_C__
-	struct shmem_inode_info *__single info;
+	struct shmem_inode_info *__single info = __shmem_void_to_info(foo);
 
-	__unsafe { info = __unsafe_forge_single(struct shmem_inode_info *, foo); }
-#else
-	struct shmem_inode_info *info = foo;
-#endif
 	inode_init_once(&info->vfs_inode);
 }
 
 static void __init shmem_init_inodecache(void)
 {
-	shmem_inode_cachep = kmem_cache_create("shmem_inode_cache",
-				sizeof(struct shmem_inode_info),
-				0, SLAB_PANIC|SLAB_ACCOUNT, shmem_init_inode);
+	__shmem_create_inode_cache(shmem_init_inode);
 }
 
 static void __init shmem_destroy_inodecache(void)
 {
-	if (shmem_inode_cachep)
-		kmem_cache_destroy(shmem_inode_cachep);
+	__shmem_destroy_inode_cache();
 }
 
 /* Keep the page in page cache instead of truncating it */
@@ -6040,7 +7030,9 @@ static int shmem_error_remove_folio(struct address_space *mapping,
 static const struct address_space_operations shmem_aops = {
 	.dirty_folio	= noop_dirty_folio,
 #ifdef CONFIG_TMPFS
-	.write_begin	= shmem_write_begin,
+	.write_begin	= (int (*)(const struct kiocb *, struct address_space *,
+				   loff_t, unsigned int, struct folio **,
+				   void **))shmem_write_begin,
 	.write_end	= shmem_write_end,
 #endif
 #ifdef CONFIG_MIGRATION
@@ -6069,7 +7061,7 @@ static const struct file_operations shmem_file_operations = {
 static int shmem_set_acl(const struct mnt_idmap *idmap, struct dentry *dentry,
 		struct posix_acl *acl, int type)
 {
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode = __shmem_dentry_inode(dentry);
 	umode_t mode = inode->i_mode;
 	int error;
 
@@ -6077,7 +7069,7 @@ static int shmem_set_acl(const struct mnt_idmap *idmap, struct dentry *dentry,
 		error = posix_acl_equiv_mode(acl, &mode);
 		if (error < 0)
 			return error;
-		error = memfd_check_seals_mode(SHMEM_I(inode)->seals,
+		error = memfd_check_seals_mode(__shmem_i(inode)->seals,
 					       inode->i_mode, mode);
 		if (error)
 			return error;
@@ -6184,19 +7176,16 @@ int shmem_init_fs_context(struct fs_context *fc)
 {
 	struct shmem_options *ctx;
 
-	ctx = kzalloc_obj(struct shmem_options);
+	ctx = __shmem_alloc_fc_options(fc);
 	if (!ctx)
 		return -ENOMEM;
 
 	ctx->mode = 0777 | S_ISVTX;
-	ctx->uid = current_fsuid();
-	ctx->gid = current_fsgid();
 
 #if IS_ENABLED(CONFIG_UNICODE)
 	ctx->encoding = NULL;
 #endif
 
-	__unsafe { fc->fs_private = ctx; }
 	fc->ops = &shmem_fs_context_ops;
 #ifdef CONFIG_TMPFS
 	fc->sb_flags |= SB_I_VERSION;
@@ -6204,7 +7193,7 @@ int shmem_init_fs_context(struct fs_context *fc)
 	return 0;
 }
 
-static struct file_system_type shmem_fs_type = {
+__unsafe static struct file_system_type shmem_fs_type = {
 	.owner		= THIS_MODULE,
 	.name		= "tmpfs",
 	.init_fs_context = shmem_init_fs_context,
@@ -6245,6 +7234,28 @@ static ssize_t casefold_show(struct kobject *kobj, struct kobj_attribute *a,
 TMPFS_ATTR_RO(casefold, casefold_show);
 #endif
 
+#ifdef __SAFE_C__
+static const struct {
+	const struct attribute *_Unchecked attrs[2];
+} tmpfs_attrs_box = {
+	{
+#if IS_ENABLED(CONFIG_UNICODE)
+		&tmpfs_attr_casefold.attr,
+#endif
+		NULL,
+	}
+};
+
+__unsafe static struct attribute_group tmpfs_attribute_group = {
+	.name = "features"
+};
+
+__unsafe static inline void shmem_bind_tmpfs_attrs(void)
+{
+	tmpfs_attribute_group.attrs_const =
+		(const struct attribute *const *)tmpfs_attrs_box.attrs;
+}
+#else
 static struct attribute *tmpfs_attributes[] = {
 #if IS_ENABLED(CONFIG_UNICODE)
 	&tmpfs_attr_casefold.attr,
@@ -6257,23 +7268,67 @@ static const struct attribute_group tmpfs_attribute_group = {
 	.name = "features"
 };
 
+#define shmem_bind_tmpfs_attrs() do { } while (0)
+#endif
+
+#ifdef __SAFE_C__
+struct __shmem_kobj_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __shmem_kobj_box __tmpfs_kobj_box;
+static inline void __shmem_set_tmpfs_kobj(struct kobject *__safec_nullable k)
+{
+	__unsafe { __tmpfs_kobj_box.ptr = k; }
+}
+__unsafe static inline struct kobject *__safec_nullable __shmem_tmpfs_kobj(void)
+{
+	unsigned long p = (unsigned long)__tmpfs_kobj_box.ptr;
+
+	return p ? __unsafe_forge_single(struct kobject *, p) : NULL;
+}
+__unsafe static inline int __init __shmem_tmpfs_sysfs_init(void)
+{
+	struct kobject *__safec_nullable kobj;
+	int ret;
+
+	kobj = kobject_create_and_add("tmpfs", fs_kobj);
+	__shmem_set_tmpfs_kobj(kobj);
+	if (!kobj)
+		return -ENOMEM;
+
+	shmem_bind_tmpfs_attrs();
+	ret = sysfs_create_group(kobj, &tmpfs_attribute_group);
+	if (ret)
+		kobject_put(kobj);
+
+	return ret;
+}
+#else
 static struct kobject *__safec_nullable tmpfs_kobj;
+#define __shmem_set_tmpfs_kobj(k) (tmpfs_kobj = (k))
+#define __shmem_tmpfs_kobj() (tmpfs_kobj)
+static inline int __init __shmem_tmpfs_sysfs_init(void)
+{
+	struct kobject *__safec_nullable kobj;
+	int ret;
+
+	kobj = kobject_create_and_add("tmpfs", fs_kobj);
+	__shmem_set_tmpfs_kobj(kobj);
+	if (!kobj)
+		return -ENOMEM;
+
+	shmem_bind_tmpfs_attrs();
+	ret = sysfs_create_group(kobj, &tmpfs_attribute_group);
+	if (ret)
+		kobject_put(kobj);
+
+	return ret;
+}
+#endif
 
 static int __init tmpfs_sysfs_init(void)
 {
-	int ret;
-
-	__unsafe {
-		tmpfs_kobj = kobject_create_and_add("tmpfs", fs_kobj);
-	}
-	if (!tmpfs_kobj)
-		return -ENOMEM;
-
-	ret = sysfs_create_group(tmpfs_kobj, &tmpfs_attribute_group);
-	if (ret)
-		kobject_put(tmpfs_kobj);
-
-	return ret;
+	return __shmem_tmpfs_sysfs_init();
 }
 #endif /* CONFIG_SYSFS && CONFIG_TMPFS */
 
@@ -6293,9 +7348,9 @@ void __init shmem_init(void)
 		goto out2;
 	}
 
-	shm_mnt = kern_mount(&shmem_fs_type);
-	if (IS_ERR(shm_mnt)) {
-		error = PTR_ERR(shm_mnt);
+	__shmem_set_mnt(kern_mount(&shmem_fs_type));
+	if (IS_ERR(__shmem_mnt())) {
+		error = PTR_ERR(__shmem_mnt());
 		pr_err("Could not kern_mount tmpfs\n");
 		goto out1;
 	}
@@ -6310,7 +7365,7 @@ void __init shmem_init(void)
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	if (has_transparent_hugepage() && shmem_huge > SHMEM_HUGE_DENY)
-		SHMEM_SB(shm_mnt->mnt_sb)->huge = shmem_huge;
+		SHMEM_SB(__shmem_mnt_sb(__shmem_mnt_nonnull()))->huge = shmem_huge;
 	else
 		shmem_huge = SHMEM_HUGE_NEVER; /* just in case it was patched */
 
@@ -6330,7 +7385,7 @@ out2:
 	unregister_quota_format(&shmem_quota_format);
 #endif
 	shmem_destroy_inodecache();
-	shm_mnt = __shmem_err_vfsmount(error);
+	__shmem_set_mnt(__shmem_err_vfsmount(error));
 }
 
 #if defined(CONFIG_TRANSPARENT_HUGEPAGE) && defined(CONFIG_SYSFS)
@@ -6377,7 +7432,7 @@ static ssize_t shmem_enabled_store(struct kobject *kobj,
 
 	shmem_huge = huge;
 	if (shmem_huge > SHMEM_HUGE_DENY)
-		SHMEM_SB(shm_mnt->mnt_sb)->huge = shmem_huge;
+		SHMEM_SB(__shmem_mnt_sb(__shmem_mnt_nonnull()))->huge = shmem_huge;
 
 	err = start_stop_khugepaged();
 	return err ? err : count;
@@ -6638,7 +7693,7 @@ __setup("thp_shmem=", setup_thp_shmem);
  * effectively equivalent, but much lighter weight.
  */
 
-static struct file_system_type shmem_fs_type = {
+__unsafe static struct file_system_type shmem_fs_type = {
 	.name		= "tmpfs",
 	.init_fs_context = ramfs_init_fs_context,
 	.parameters	= ramfs_fs_parameters,
@@ -6648,10 +7703,10 @@ static struct file_system_type shmem_fs_type = {
 
 void __init shmem_init(void)
 {
-	BUG_ON(register_filesystem(&shmem_fs_type) != 0);
+	__shmem_bug_on(register_filesystem(&shmem_fs_type) != 0);
 
-	shm_mnt = kern_mount(&shmem_fs_type);
-	BUG_ON(IS_ERR(shm_mnt));
+	__shmem_set_mnt(kern_mount(&shmem_fs_type));
+	__shmem_bug_on(IS_ERR(__shmem_mnt()));
 }
 
 int shmem_unuse(unsigned int type)
@@ -6679,7 +7734,7 @@ unsigned long shmem_get_unmapped_area(struct file *__safec_nullable file,
 
 void shmem_truncate_range(struct inode *inode, loff_t lstart, uoff_t lend)
 {
-	truncate_inode_pages_range(inode->i_mapping, lstart, lend);
+	truncate_inode_pages_range(__shmem_inode_mapping(inode), lstart, lend);
 }
 EXPORT_SYMBOL_GPL(shmem_truncate_range);
 
@@ -6696,12 +7751,12 @@ static inline void shmem_unacct_size(unsigned long flags, loff_t size)
 {
 }
 
-static inline struct inode *shmem_get_inode(const struct mnt_idmap *idmap,
-				struct super_block *sb,
-				struct inode *__safec_nullable dir,
+static inline struct inode *shmem_get_inode(struct super_block *sb,
+				const struct mnt_idmap *idmap,
+				const struct inode *__safec_nullable dir,
 				umode_t mode, dev_t dev, vma_flags_t flags)
 {
-	struct inode *inode = ramfs_get_inode(sb, dir, mode, dev);
+	struct inode *inode = ramfs_get_inode(sb, (struct inode *)dir, mode, dev);
 	return inode ? inode : ERR_PTR(-ENOSPC);
 }
 
@@ -6736,8 +7791,8 @@ static struct file *__shmem_file_setup(struct vfsmount *__safec_nullable mnt,
 	if (shmem_acct_size(shmem_flags, size))
 		return __shmem_err_file(-ENOMEM);
 
-	inode = shmem_get_inode(&nop_mnt_idmap, mnt->mnt_sb, NULL,
-				S_IFREG | S_IRWXUGO, 0, flags);
+	inode = __shmem_get_nop_inode(__shmem_mnt_sb(mnt),
+				      S_IFREG | S_IRWXUGO, 0, flags);
 	if (IS_ERR(inode)) {
 		shmem_unacct_size(shmem_flags, size);
 		return __shmem_err_file(PTR_ERR(inode));
@@ -6769,7 +7824,7 @@ static struct file *__shmem_file_setup(struct vfsmount *__safec_nullable mnt,
 struct file *shmem_kernel_file_setup(const char *name, loff_t size,
 				     vma_flags_t flags)
 {
-	return __shmem_file_setup(shm_mnt, name, size, flags, S_PRIVATE);
+	return __shmem_file_setup(__shmem_mnt_nonnull(), name, size, flags, S_PRIVATE);
 }
 EXPORT_SYMBOL_GPL(shmem_kernel_file_setup);
 
@@ -6781,7 +7836,7 @@ EXPORT_SYMBOL_GPL(shmem_kernel_file_setup);
  */
 struct file *shmem_file_setup(const char *name, loff_t size, vma_flags_t flags)
 {
-	return __shmem_file_setup(shm_mnt, name, size, flags, 0);
+	return __shmem_file_setup(__shmem_mnt_nonnull(), name, size, flags, 0);
 }
 EXPORT_SYMBOL_GPL(shmem_file_setup);
 
@@ -6799,7 +7854,7 @@ struct file *shmem_file_setup_with_mnt(struct vfsmount *mnt, const char *name,
 }
 EXPORT_SYMBOL_GPL(shmem_file_setup_with_mnt);
 
-static struct file *__shmem_zero_setup(unsigned long start, unsigned long end,
+static struct file *_Static __shmem_zero_setup(unsigned long start, unsigned long end,
 		vma_flags_t flags)
 {
 	loff_t size = end - start;
@@ -6821,14 +7876,16 @@ static struct file *__shmem_zero_setup(unsigned long start, unsigned long end,
 int shmem_zero_setup(struct vm_area_struct *vma)
 {
 	struct file *file = __shmem_zero_setup(vma->vm_start, vma->vm_end, vma->flags);
+	struct file *__safec_nullable old_file;
 
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
-	if (vma->vm_file)
-		fput(vma->vm_file);
-	vma->vm_file = file;
-	vma->vm_ops = &shmem_anon_vm_ops;
+	old_file = __shmem_vma_file(vma);
+	if (old_file)
+		fput(old_file);
+	__shmem_set_vma_file(vma, file);
+	__shmem_set_vma_vm_ops(vma, &shmem_anon_vm_ops);
 
 	return 0;
 }
@@ -6846,8 +7903,8 @@ int shmem_zero_setup_desc(struct vm_area_desc *desc)
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
-	desc->vm_file = file;
-	desc->vm_ops = &shmem_anon_vm_ops;
+	__shmem_set_desc_file(desc, file);
+	__shmem_set_desc_vm_ops(desc, &shmem_anon_vm_ops);
 
 	return 0;
 }
@@ -6871,18 +7928,16 @@ struct folio *shmem_read_folio_gfp(struct address_space *mapping,
 		pgoff_t index, gfp_t gfp)
 {
 #ifdef CONFIG_SHMEM
-	struct inode *inode = mapping->host;
-#ifdef __SAFE_C__
-	struct folio *__single __safec_nullable folio = NULL;
-#else
-	struct folio *folio;
-#endif
+	struct inode *inode = __shmem_mapping_host(mapping);
+	struct __shmem_folio_box fbox = { };
+	struct folio *__single __safec_nullable folio;
 	int error;
 
-	error = shmem_get_folio_gfp(inode, index, i_size_read(inode),
-				    &folio, SGP_CACHE, gfp, NULL, NULL);
+	error = shmem_get_folio_gfp(inode, index, __shmem_i_size_read(inode),
+				    &fbox, SGP_CACHE, gfp, NULL, NULL);
 	if (error)
 		return __shmem_err_folio(error);
+	folio = __shmem_box_folio_for_mapping(mapping, &fbox);
 	if (!folio)
 		return __shmem_err_folio(-EIO);
 
@@ -6904,7 +7959,7 @@ struct page *shmem_read_mapping_page_gfp(struct address_space *mapping,
 	struct page *page;
 
 	if (IS_ERR(folio))
-		return __shmem_folio_page_0(folio);
+		return __shmem_err_page(PTR_ERR(folio));
 
 	page = folio_file_page(folio, index);
 	if (PageHWPoison(page)) {

@@ -46,4 +46,5 @@ SAFEC_OWNERSHIP_cypress_ps2.o := y
 SAFEC_OWNERSHIP_focaltech.o := y
 SAFEC_OWNERSHIP_logips2pp.o := y
 SAFEC_OWNERSHIP_psmouse-base.o := y
+SAFEC_OWNERSHIP_synaptics.o := y
 SAFEC_OWNERSHIP_trackpoint.o := y

@@ -37,7 +37,7 @@ struct rpc_rqst;
 #define XDR_MAX_NETOBJ		1024
 struct xdr_netobj {
 	unsigned int		len;
-	u8 *			data;
+	u8 *			_Unchecked __safec_nullable data;
 };
 
 /*
@@ -53,35 +53,11 @@ struct xdr_netobj {
  * in a list if anybody wants to make use of NFSv4 COMPOUND
  * operations and/or has a need for scatter/gather involving pages.
  */
-struct xdr_buf {
-	struct kvec	head[1],	/* RPC header + non-page data */
-			tail[1];	/* Appended after page data */
-
-	struct bio_vec	*bvec;
-	struct page **__safec_nullable	pages;		/* Array of pages */
-	unsigned int	page_base,	/* Start of page data */
-			page_len,	/* Length of page data */
-			flags;		/* Flags for data disposition */
+/* struct xdr_buf and xdr_buf_init moved below under safe_c legacy mode. */
 #define XDRBUF_READ		0x01		/* target of file read */
 #define XDRBUF_WRITE		0x02		/* source of file write */
 #define XDRBUF_SPARSE_PAGES	0x04		/* Page array is sparse */
-
-	unsigned int	buflen,		/* Total length of storage buffer */
-			len;		/* Length of XDR encoded message */
-};
-
-static inline void
-xdr_buf_init(struct xdr_buf *buf, void *start, size_t len)
-{
-	buf->head[0].iov_base = start;
-	buf->head[0].iov_len = len;
-	buf->tail[0].iov_len = 0;
-	buf->pages = NULL;
-	buf->page_len = 0;
-	buf->flags = 0;
-	buf->len = 0;
-	buf->buflen = len;
-}
+struct xdr_buf;
 
 /*
  * pre-xdr'ed macros.
@@ -132,8 +108,6 @@ __be32 *xdr_encode_opaque(__be32 *p, const void *__safec_nullable ptr, unsigned 
 __be32 *xdr_encode_string(__be32 *p, const char *s);
 __be32 *xdr_encode_netobj(__be32 *p, const struct xdr_netobj *);
 
-void	xdr_inline_pages(struct xdr_buf *, unsigned int,
-			 struct page **, unsigned int, unsigned int);
 void	xdr_terminate_string(const struct xdr_buf *, const u32);
 size_t	xdr_buf_pagecount(const struct xdr_buf *buf);
 int	xdr_alloc_bvec(struct xdr_buf *buf, gfp_t gfp);
@@ -142,10 +116,6 @@ int xdr_buf_to_bvec(struct bio_vec *bvec, unsigned int bvec_size,
 		    const struct xdr_buf *xdr);
 int xdr_buf_to_sg(const struct xdr_buf *buf, unsigned int offset,
 		  unsigned int len, struct scatterlist *sg, unsigned int nsg);
-int xdr_buf_to_sg_alloc(const struct xdr_buf *buf, unsigned int offset,
-			unsigned int len, struct scatterlist *sg_head,
-			unsigned int sg_head_nents,
-			struct scatterlist **sg_overflow, gfp_t gfp);
 
 /*
  * Inline scatterlist entries for xdr_buf_to_sg_alloc().  Sized to cover the
@@ -212,7 +182,11 @@ xdr_decode_opaque_fixed(__be32 *p, void *ptr, unsigned int len)
 static inline void xdr_netobj_dup(struct xdr_netobj *dst,
 				  struct xdr_netobj *src, gfp_t gfp_mask)
 {
-	dst->data = kmemdup(src->data, src->len, gfp_mask);
+	__unsafe {
+		u8 *__safec_nullable data = src->data;
+
+		dst->data = data ? kmemdup(data, src->len, gfp_mask) : NULL;
+	}
 	dst->len = src->len;
 }
 
@@ -256,26 +230,12 @@ extern int xdr_decode_array2(const struct xdr_buf *buf, unsigned int base,
 			     struct xdr_array2_desc *desc);
 extern int xdr_encode_array2(const struct xdr_buf *buf, unsigned int base,
 			     struct xdr_array2_desc *desc);
-extern void _copy_from_pages(char *p, struct page **pages, size_t pgbase,
-			     size_t len);
 
 /*
  * Provide some simple tools for XDR buffer overflow-checking etc.
  */
-struct xdr_stream {
-	__be32 *p;		/* start of available buffer */
-	struct xdr_buf *buf;	/* XDR buffer to read/write */
-
-	__be32 *end;		/* end of available buffer space */
-	struct kvec *iov;	/* pointer to the current kvec */
-	struct kvec scratch;	/* Scratch buffer */
-	struct page **page_ptr;	/* pointer to the current page */
-	void *page_kaddr;	/* kmapped address of the current page */
-	unsigned int nwords;	/* Remaining decode buffer length */
-
-	struct rpc_rqst *rqst;	/* For debugging */
-	void *xdrgen_ctx;	/* Context for generated codecs */
-};
+/* struct xdr_stream moved below under safe_c legacy mode. */
+struct xdr_stream;
 
 /*
  * These are the xdr_stream style generic XDR encode and decode functions.
@@ -294,14 +254,10 @@ extern void __xdr_commit_encode(struct xdr_stream *xdr);
 extern void xdr_truncate_encode(struct xdr_stream *xdr, size_t len);
 extern void xdr_truncate_decode(struct xdr_stream *xdr, size_t len);
 extern int xdr_restrict_buflen(struct xdr_stream *xdr, int newbuflen);
-extern void xdr_write_pages(struct xdr_stream *xdr, struct page **pages,
-		unsigned int base, unsigned int len);
 extern unsigned int xdr_stream_pos(const struct xdr_stream *xdr);
 extern unsigned int xdr_page_pos(const struct xdr_stream *xdr);
 extern void xdr_init_decode(struct xdr_stream *xdr, struct xdr_buf *buf,
 			    __be32 *p, struct rpc_rqst *rqst);
-extern void xdr_init_decode_pages(struct xdr_stream *xdr, struct xdr_buf *buf,
-		struct page **pages, unsigned int len);
 extern void xdr_finish_decode(struct xdr_stream *xdr);
 extern __be32 *xdr_inline_decode(struct xdr_stream *xdr, size_t nbytes);
 extern unsigned int xdr_read_pages(struct xdr_stream *xdr, unsigned int len);
@@ -314,80 +270,10 @@ extern unsigned int xdr_stream_move_subsegment(struct xdr_stream *xdr, unsigned 
 extern unsigned int xdr_stream_zero(struct xdr_stream *xdr, unsigned int offset,
 				    unsigned int length);
 
-/**
- * xdr_set_scratch_buffer - Attach a scratch buffer for decoding data.
- * @xdr: pointer to xdr_stream struct
- * @buf: pointer to an empty buffer
- * @buflen: size of 'buf'
- *
- * The scratch buffer is used when decoding from an array of pages.
- * If an xdr_inline_decode() call spans across page boundaries, then
- * we copy the data into the scratch buffer in order to allow linear
- * access.
+/* xdr_set_scratch_buffer, xdr_set_scratch_folio, xdr_reset_scratch_buffer,
+ * xdr_commit_encode, and xdr_stream_remaining moved below under safe_c legacy mode.
  */
-static inline void
-xdr_set_scratch_buffer(struct xdr_stream *xdr, void *__safec_nullable buf, size_t buflen)
-{
-	__unsafe { xdr->scratch.iov_base = buf; }
-	xdr->scratch.iov_len = buflen;
-}
 
-/**
- * xdr_set_scratch_folio - Attach a scratch buffer for decoding data
- * @xdr: pointer to xdr_stream struct
- * @folio: an anonymous folio
- *
- * See xdr_set_scratch_buffer().
- */
-static inline void
-xdr_set_scratch_folio(struct xdr_stream *xdr, struct folio *folio)
-{
-	xdr_set_scratch_buffer(xdr, folio_address(folio), folio_size(folio));
-}
-
-/**
- * xdr_reset_scratch_buffer - Clear scratch buffer information
- * @xdr: pointer to xdr_stream struct
- *
- * See xdr_set_scratch_buffer().
- */
-static inline void
-xdr_reset_scratch_buffer(struct xdr_stream *xdr)
-{
-	xdr_set_scratch_buffer(xdr, NULL, 0);
-}
-
-/**
- * xdr_commit_encode - Ensure all data is written to xdr->buf
- * @xdr: pointer to xdr_stream
- *
- * Handle encoding across page boundaries by giving the caller a
- * temporary location to write to, then later copying the data into
- * place. __xdr_commit_encode() does that copying.
- */
-static inline void xdr_commit_encode(struct xdr_stream *xdr)
-{
-	if (unlikely(xdr->scratch.iov_len))
-		__xdr_commit_encode(xdr);
-}
-
-/**
- * xdr_stream_remaining - Return the number of bytes remaining in the stream
- * @xdr: pointer to struct xdr_stream
- *
- * Returns:
- *   Number of bytes remaining in @xdr before xdr->end
- */
-static inline size_t
-xdr_stream_remaining(const struct xdr_stream *xdr)
-{
-	return xdr->nwords << 2;
-}
-
-ssize_t xdr_stream_decode_string_dup(struct xdr_stream *xdr, char **str,
-		size_t maxlen, gfp_t gfp_flags);
-ssize_t xdr_stream_decode_opaque_auth(struct xdr_stream *xdr, u32 *flavor,
-		void **body, unsigned int *body_len);
 ssize_t xdr_stream_encode_opaque_auth(struct xdr_stream *xdr, u32 flavor,
 		void *body, unsigned int body_len);
 
@@ -563,37 +449,7 @@ xdr_stream_encode_u64(struct xdr_stream *xdr, __u64 n)
 	return len;
 }
 
-/**
- * xdr_stream_encode_opaque_inline - Encode opaque xdr data
- * @xdr: pointer to xdr_stream
- * @ptr: pointer to void pointer
- * @len: size of object
- *
- * Returns:
- *   On success, returns length in bytes of XDR buffer consumed
- *   %-EMSGSIZE on XDR buffer overflow
- */
-static inline ssize_t
-xdr_stream_encode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t len)
-{
-	size_t count = sizeof(__u32) + xdr_align_size(len);
-	__be32 *p = xdr_reserve_space(xdr, count);
-
-	if (unlikely(!p)) {
-		__unsafe { *ptr = NULL; }
-		return -EMSGSIZE;
-	}
-	xdr_encode_opaque(p, NULL, len);
-#ifdef __SAFE_C__
-	__unsafe {
-		*ptr = __unsafe_forge_single(void *,
-					     (unsigned long)p + sizeof(*p));
-	}
-#else
-	*ptr = ++p;
-#endif
-	return count;
-}
+/* xdr_stream_encode_opaque_inline moved below under safe_c legacy mode. */
 
 /**
  * xdr_stream_encode_opaque_fixed - Encode fixed length opaque xdr data
@@ -805,41 +661,7 @@ xdr_stream_decode_opaque_fixed(struct xdr_stream *xdr, void *ptr, size_t len)
 	return 0;
 }
 
-/**
- * xdr_stream_decode_opaque_inline - Decode variable length opaque xdr data
- * @xdr: pointer to xdr_stream
- * @ptr: location to store pointer to opaque data
- * @maxlen: maximum acceptable object size
- *
- * Note: the pointer stored in @ptr cannot be assumed valid after the XDR
- * buffer has been destroyed, or even after calling xdr_inline_decode()
- * on @xdr. It is therefore expected that the object it points to should
- * be processed immediately.
- *
- * Returns:
- *   On success, returns size of object stored in *@ptr
- *   %-EBADMSG on XDR buffer overflow
- *   %-EMSGSIZE if the size of the object would exceed @maxlen
- */
-static inline ssize_t
-xdr_stream_decode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t maxlen)
-{
-	__be32 *p;
-	__u32 len;
-
-	__unsafe { *ptr = NULL; }
-	if (unlikely(xdr_stream_decode_u32(xdr, &len) < 0))
-		return -EBADMSG;
-	if (len != 0) {
-		p = xdr_inline_decode(xdr, len);
-		if (unlikely(!p))
-			return -EBADMSG;
-		if (unlikely(len > maxlen))
-			return -EMSGSIZE;
-		*ptr = p;
-	}
-	return len;
-}
+/* xdr_stream_decode_opaque_inline moved below under safe_c legacy mode. */
 
 /**
  * xdr_stream_decode_uint32_array - Decode variable length array of integers
@@ -902,6 +724,141 @@ xdr_stream_decode_uint32_array(struct xdr_stream *xdr,
 		*array = be32_to_cpup(p);
 #endif
 	return retval;
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct xdr_buf {
+	struct kvec	head[1],	/* RPC header + non-page data */
+			tail[1];	/* Appended after page data */
+
+	struct bio_vec	*bvec;
+	struct page **__safec_nullable	pages;		/* Array of pages */
+	unsigned int	page_base,	/* Start of page data */
+			page_len,	/* Length of page data */
+			flags;		/* Flags for data disposition */
+	unsigned int	buflen,		/* Total length of storage buffer */
+			len;		/* Length of XDR encoded message */
+};
+
+static inline void
+xdr_buf_init(struct xdr_buf *buf, void *start, size_t len)
+{
+	buf->head[0].iov_base = start;
+	buf->head[0].iov_len = len;
+	buf->tail[0].iov_len = 0;
+	buf->pages = NULL;
+	buf->page_len = 0;
+	buf->flags = 0;
+	buf->len = 0;
+	buf->buflen = len;
+}
+
+struct xdr_stream {
+	__be32 *p;		/* start of available buffer */
+	struct xdr_buf *buf;	/* XDR buffer to read/write */
+
+	__be32 *end;		/* end of available buffer space */
+	struct kvec *iov;	/* pointer to the current kvec */
+	struct kvec scratch;	/* Scratch buffer */
+	struct page **page_ptr;	/* pointer to the current page */
+	void *page_kaddr;	/* kmapped address of the current page */
+	unsigned int nwords;	/* Remaining decode buffer length */
+
+	struct rpc_rqst *rqst;	/* For debugging */
+	void *xdrgen_ctx;	/* Context for generated codecs */
+};
+
+static inline void
+xdr_set_scratch_buffer(struct xdr_stream *xdr, void *__safec_nullable buf, size_t buflen)
+{
+	__unsafe { xdr->scratch.iov_base = buf; }
+	xdr->scratch.iov_len = buflen;
+}
+
+static inline void
+xdr_set_scratch_folio(struct xdr_stream *xdr, struct folio *folio)
+{
+	xdr_set_scratch_buffer(xdr, folio_address(folio), folio_size(folio));
+}
+
+static inline void
+xdr_reset_scratch_buffer(struct xdr_stream *xdr)
+{
+	xdr_set_scratch_buffer(xdr, NULL, 0);
+}
+
+static inline void xdr_commit_encode(struct xdr_stream *xdr)
+{
+	if (unlikely(xdr->scratch.iov_len))
+		__xdr_commit_encode(xdr);
+}
+
+static inline size_t
+xdr_stream_remaining(const struct xdr_stream *xdr)
+{
+	return xdr->nwords << 2;
+}
+
+void	xdr_inline_pages(struct xdr_buf *, unsigned int,
+			 struct page **, unsigned int, unsigned int);
+int xdr_buf_to_sg_alloc(const struct xdr_buf *buf, unsigned int offset,
+			unsigned int len, struct scatterlist *sg_head,
+			unsigned int sg_head_nents,
+			struct scatterlist **sg_overflow, gfp_t gfp);
+extern void _copy_from_pages(char *p, struct page **pages, size_t pgbase,
+			     size_t len);
+extern void xdr_write_pages(struct xdr_stream *xdr, struct page **pages,
+		unsigned int base, unsigned int len);
+extern void xdr_init_decode_pages(struct xdr_stream *xdr, struct xdr_buf *buf,
+		struct page **pages, unsigned int len);
+ssize_t xdr_stream_decode_string_dup(struct xdr_stream *xdr, char **str,
+		size_t maxlen, gfp_t gfp_flags);
+ssize_t xdr_stream_decode_opaque_auth(struct xdr_stream *xdr, u32 *flavor,
+		void **body, unsigned int *body_len);
+
+static inline ssize_t
+xdr_stream_encode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t len)
+{
+	size_t count = sizeof(__u32) + xdr_align_size(len);
+	__be32 *p = xdr_reserve_space(xdr, count);
+
+	if (unlikely(!p)) {
+		__unsafe { *ptr = NULL; }
+		return -EMSGSIZE;
+	}
+	xdr_encode_opaque(p, NULL, len);
+#ifdef __SAFE_C__
+	__unsafe {
+		*ptr = __unsafe_forge_single(void *,
+					     (unsigned long)p + sizeof(*p));
+	}
+#else
+	*ptr = ++p;
+#endif
+	return count;
+}
+
+static inline ssize_t
+xdr_stream_decode_opaque_inline(struct xdr_stream *xdr, void **ptr, size_t maxlen)
+{
+	__be32 *p;
+	__u32 len;
+
+	__unsafe { *ptr = NULL; }
+	if (unlikely(xdr_stream_decode_u32(xdr, &len) < 0))
+		return -EBADMSG;
+	if (len != 0) {
+		p = xdr_inline_decode(xdr, len);
+		if (unlikely(!p))
+			return -EBADMSG;
+		if (unlikely(len > maxlen))
+			return -EMSGSIZE;
+		*ptr = p;
+	}
+	return len;
 }
 
 #endif /* _SUNRPC_XDR_H_ */

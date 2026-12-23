@@ -269,7 +269,7 @@ static inline s32 dev_pm_qos_raw_resume_latency(struct device *dev)
 static inline s32 dev_pm_qos_raw_flags(struct device *dev) { return 0; }
 #endif
 
-__unsafe static inline int freq_qos_request_active(struct freq_qos_request *req)
+static inline int freq_qos_request_active(struct freq_qos_request *req)
 {
 	return !IS_ERR_OR_NULL(req->qos);
 }

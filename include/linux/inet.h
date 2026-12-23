@@ -50,11 +50,16 @@
 #define INET6_ADDRSTRLEN	(48)
 
 extern __be32 in_aton(const char *str);
-extern int in4_pton(const char *src, int srclen, u8 *dst, int delim, const char **end);
-extern int in6_pton(const char *src, int srclen, u8 *dst, int delim, const char **end);
+/* in4_pton and in6_pton moved below under safe_c legacy mode. */
 
 extern int inet_pton_with_scope(struct net *net, unsigned short af,
 		const char *src, const char *port, struct sockaddr_storage *addr);
 bool inet_addr_is_any(struct sockaddr_storage *addr);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+extern int in4_pton(const char *src, int srclen, u8 *dst, int delim, const char **end);
+extern int in6_pton(const char *src, int srclen, u8 *dst, int delim, const char **end);
 
 #endif	/* _LINUX_INET_H */

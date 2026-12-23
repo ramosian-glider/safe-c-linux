@@ -37,7 +37,7 @@
 #include <linux/cache.h>
 #include <linux/security.h>
 
-static inline __u8 ip_sock_rt_scope(const struct sock *sk)
+__unsafe static inline __u8 ip_sock_rt_scope(const struct sock *sk)
 {
 	if (sock_flag(sk, SOCK_LOCALROUTE))
 		return RT_SCOPE_LINK;
@@ -45,7 +45,7 @@ static inline __u8 ip_sock_rt_scope(const struct sock *sk)
 	return RT_SCOPE_UNIVERSE;
 }
 
-static inline __u8 ip_sock_rt_tos(const struct sock *sk)
+__unsafe static inline __u8 ip_sock_rt_tos(const struct sock *sk)
 {
 	return READ_ONCE(inet_sk(sk)->tos) & INET_DSCP_MASK;
 }
@@ -83,7 +83,7 @@ struct rtable {
  * skb_rtable - Returns the skb &rtable
  * @skb: buffer
  */
-static inline struct rtable *skb_rtable(const struct sk_buff *skb)
+__unsafe static inline struct rtable *skb_rtable(const struct sk_buff *skb)
 {
 	return dst_rtable(skb_dst(skb));
 }
@@ -123,8 +123,6 @@ struct rt_cache_stat {
         unsigned int out_slow_mc;
 };
 
-extern struct ip_rt_acct __percpu *ip_rt_acct;
-
 struct in_device;
 
 int ip_rt_init(void);
@@ -137,7 +135,7 @@ static inline void rt_flush_dev(struct net_device *dev)
 }
 #endif
 
-static inline void inet_sk_init_flowi4(const struct inet_sock *inet,
+__unsafe static inline void inet_sk_init_flowi4(const struct inet_sock *inet,
 				       struct flowi4 *fl4)
 {
 	const struct ip_options_rcu *ip4_opt;
@@ -162,6 +160,12 @@ static inline void inet_sk_init_flowi4(const struct inet_sock *inet,
 			   inet->inet_sport, sk_uid(sk));
 	security_sk_classify_flow(sk, flowi4_to_flowi_common(fl4));
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+extern struct ip_rt_acct __percpu *ip_rt_acct;
 
 struct rtable *ip_route_output_key_hash(struct net *net, struct flowi4 *flp,
 					const struct sk_buff *__safec_nullable skb);

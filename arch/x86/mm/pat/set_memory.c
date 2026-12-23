@@ -40,8 +40,8 @@
  * The current flushing context - we pass it instead of 5 arguments:
  */
 struct cpa_data {
-	unsigned long	*__safec_nullable vaddr;
-	pgd_t		*__safec_nullable pgd;
+	unsigned long	*_Unchecked __safec_nullable vaddr;
+	pgd_t		*_Unchecked __safec_nullable pgd;
 	pgprot_t	mask_set;
 	pgprot_t	mask_clr;
 	unsigned long	numpages;
@@ -52,16 +52,17 @@ struct cpa_data {
 			force_static_prot	: 1,
 			force_flush_all		: 1,
 			init_mm_read_locked	: 1;
-	struct page	**__safec_nullable pages;
+	void		*_Unchecked __safec_nullable pages;
 };
 
-static inline struct page **__safec_counted_by(n)
-cpa_pages_array(struct page **__safec_nullable pages, unsigned long n)
+__unsafe static inline struct page *
+cpa_page_at(const struct cpa_data *cpa, unsigned long idx)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(struct page **, pages,
-						     n * sizeof(*pages));
-	}
+	struct page *__single *__bidi_indexable pages =
+		__unsafe_forge_bidi_indexable(struct page **, cpa->pages,
+					      (idx + 1) * sizeof(*pages));
+
+	return pages[idx];
 }
 
 static inline unsigned long *__safec_counted_by(n)
@@ -73,13 +74,24 @@ cpa_vaddr_array(unsigned long *__safec_nullable vaddr, unsigned long n)
 	}
 }
 
-static inline pgd_t *__safec_bidi_indexable
-cpa_pgd_array(pgd_t *__safec_nullable pgd)
+__unsafe static inline unsigned long
+cpa_vaddr_at(const struct cpa_data *cpa, unsigned long idx)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(pgd_t *, pgd,
-						     PTRS_PER_PGD * sizeof(pgd_t));
-	}
+	unsigned long *__bidi_indexable vaddr =
+		__unsafe_forge_bidi_indexable(unsigned long *, cpa->vaddr,
+					      (idx + 1) * sizeof(*vaddr));
+
+	return vaddr[idx];
+}
+
+__unsafe static inline pgd_t *__safec_bidi_indexable
+cpa_pgd_offset(const struct cpa_data *cpa, unsigned long addr)
+{
+	pgd_t *__bidi_indexable pgd =
+		__unsafe_forge_bidi_indexable(pgd_t *, cpa->pgd,
+					      PTRS_PER_PGD * sizeof(pgd_t));
+
+	return pgd + pgd_index(addr);
 }
 
 static inline pgd_t *__safec_bidi_indexable
@@ -148,7 +160,7 @@ static const int cpa_warn_level = CPA_PROTECT;
  * stale large tlb entries, to change the page attribute in parallel to some
  * other cpu splitting a large page entry along with changing the attribute.
  */
-static DEFINE_SPINLOCK(cpa_lock);
+__unsafe static DEFINE_SPINLOCK(cpa_lock);
 
 #define CPA_FLUSHTLB		0x01
 #define CPA_ARRAY		0x02
@@ -157,13 +169,23 @@ static DEFINE_SPINLOCK(cpa_lock);
 #define CPA_COLLAPSE		0x10 /* try to collapse large pages */
 #define CPA_DEBUG_PAGEALLOC	0x20
 
+__unsafe static inline void cpa_init_alias(struct cpa_data *alias,
+					   const struct cpa_data *cpa,
+					   unsigned long *vaddr)
+{
+	*alias = *cpa;
+	alias->vaddr = vaddr;
+	alias->flags &= ~(CPA_PAGES_ARRAY | CPA_ARRAY);
+	alias->curpage = 0;
+}
+
 static inline pgprot_t cachemode2pgprot(enum page_cache_mode pcm)
 {
 	return __pgprot(cachemode2protval(pcm));
 }
 
 #ifdef CONFIG_PROC_FS
-static unsigned long direct_pages_count[PG_LEVEL_NUM];
+__unsafe static unsigned long direct_pages_count[PG_LEVEL_NUM];
 
 void update_page_count(int level, unsigned long pages)
 {
@@ -387,13 +409,11 @@ static inline unsigned long fix_addr(unsigned long addr)
 static unsigned long __cpa_addr(struct cpa_data *cpa, unsigned long idx)
 {
 	if (cpa->flags & CPA_PAGES_ARRAY) {
-		struct page *__single *__bidi_indexable pages;
 		struct page *page;
 
 		if (!cpa->pages)
 			return 0;
-		pages = cpa_pages_array(cpa->pages, idx + 1);
-		page = pages[idx];
+		page = cpa_page_at(cpa, idx);
 
 		if (unlikely(PageHighMem(page)))
 			return 0;
@@ -404,13 +424,10 @@ static unsigned long __cpa_addr(struct cpa_data *cpa, unsigned long idx)
 	if (!cpa->vaddr)
 		return 0;
 
-	if (cpa->flags & CPA_ARRAY) {
-		unsigned long *__safec_bidi_indexable vaddr = cpa_vaddr_array(cpa->vaddr, idx + 1);
+	if (cpa->flags & CPA_ARRAY)
+		return cpa_vaddr_at(cpa, idx);
 
-		return vaddr[idx];
-	}
-
-	return *cpa->vaddr + idx * PAGE_SIZE;
+	return cpa_vaddr_at(cpa, 0) + idx * PAGE_SIZE;
 }
 
 /*
@@ -969,7 +986,7 @@ static pte_t *__safec_nullable _lookup_address_cpa(struct cpa_data *cpa, unsigne
 	if (!cpa->pgd)
 		pgd = pgd_offset_k(address);
 	else
-		pgd = cpa_pgd_array(cpa->pgd) + pgd_index(address);
+		pgd = cpa_pgd_offset(cpa, address);
 
 	return lookup_address_in_pgd_attr(pgd, address, level, nx, rw);
 }
@@ -1922,7 +1939,7 @@ static int populate_pgd(struct cpa_data *cpa, unsigned long addr)
 	pgd_t *pgd_entry;
 	long ret;
 
-	pgd_entry = cpa_pgd_array(cpa->pgd) + pgd_index(addr);
+	pgd_entry = cpa_pgd_offset(cpa, addr);
 
 	if (pgd_none(*pgd_entry)) {
 		/*
@@ -2010,7 +2027,7 @@ static int __cpa_process_fault(struct cpa_data *cpa, unsigned long vaddr,
 	} else {
 		WARN(1, KERN_WARNING "CPA: called for zero pte. "
 			"vaddr = %lx cpa->vaddr = %lx\n", vaddr,
-			*cpa->vaddr);
+			cpa_vaddr_at(cpa, 0));
 
 		return -EFAULT;
 	}
@@ -2117,10 +2134,7 @@ static int cpa_process_alias(struct cpa_data *cpa)
 	if (!(within(vaddr, PAGE_OFFSET,
 		    PAGE_OFFSET + (max_pfn_mapped << PAGE_SHIFT)))) {
 
-		alias_cpa = *cpa;
-		alias_cpa.vaddr = &laddr;
-		alias_cpa.flags &= ~(CPA_PAGES_ARRAY | CPA_ARRAY);
-		alias_cpa.curpage = 0;
+		cpa_init_alias(&alias_cpa, cpa, &laddr);
 
 		/* Directmap always has NX set, do not modify. */
 		if (__supported_pte_mask & _PAGE_NX) {
@@ -2149,10 +2163,7 @@ static int cpa_process_alias(struct cpa_data *cpa)
 	    __cpa_pfn_in_highmap(cpa->pfn)) {
 		unsigned long temp_cpa_vaddr = (cpa->pfn << PAGE_SHIFT) +
 					       __START_KERNEL_map - phys_base;
-		alias_cpa = *cpa;
-		alias_cpa.vaddr = &temp_cpa_vaddr;
-		alias_cpa.flags &= ~(CPA_PAGES_ARRAY | CPA_ARRAY);
-		alias_cpa.curpage = 0;
+		cpa_init_alias(&alias_cpa, cpa, &temp_cpa_vaddr);
 
 		/*
 		 * [_text, _brk_end) also covers data, do not modify NX except
@@ -2256,7 +2267,7 @@ out:
 static int change_page_attr_set_clr(unsigned long *__safec_nullable addr, int numpages,
 				    pgprot_t mask_set, pgprot_t mask_clr,
 				    int force_split, int in_flag,
-				    struct page **__safec_nullable pages)
+				    void *_Unchecked __safec_nullable pages)
 {
 	struct cpa_data cpa;
 	int ret, cache;
@@ -2359,20 +2370,6 @@ static inline int change_page_attr_clear(unsigned long *addr, int numpages,
 {
 	return change_page_attr_set_clr(addr, numpages, __pgprot(0), mask, 0,
 		(array ? CPA_ARRAY : 0), NULL);
-}
-
-static inline int cpa_set_pages_array(struct page **pages, int numpages,
-				       pgprot_t mask)
-{
-	return change_page_attr_set_clr(NULL, numpages, mask, __pgprot(0), 0,
-		CPA_PAGES_ARRAY, pages);
-}
-
-static inline int cpa_clear_pages_array(struct page **pages, int numpages,
-					 pgprot_t mask)
-{
-	return change_page_attr_set_clr(NULL, numpages, __pgprot(0), mask, 0,
-		CPA_PAGES_ARRAY, pages);
 }
 
 int _set_memory_uc(unsigned long addr, int numpages)
@@ -2657,7 +2654,7 @@ vmm_fail:
  * It is taken for read on conversion. A write lock guarantees that no
  * concurrent conversions are in progress.
  */
-static DECLARE_RWSEM(mem_enc_lock);
+__unsafe static DECLARE_RWSEM(mem_enc_lock);
 
 /*
  * Stop new private<->shared conversions.
@@ -2715,65 +2712,6 @@ int set_pages_uc(struct page *page, int numpages)
 }
 EXPORT_SYMBOL(set_pages_uc);
 
-static int _set_pages_array(struct page **pages, int numpages,
-		enum page_cache_mode new_type)
-{
-	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
-	unsigned long start;
-	unsigned long end;
-	enum page_cache_mode set_type;
-	int i;
-	int free_idx;
-	int ret;
-
-	for (i = 0; i < numpages; i++) {
-		if (PageHighMem(page_arr[i]))
-			continue;
-		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
-		end = start + PAGE_SIZE;
-		if (memtype_reserve(start, end, new_type, NULL))
-			goto err_out;
-	}
-
-	/* If WC, set to UC- first and then WC */
-	set_type = (new_type == _PAGE_CACHE_MODE_WC) ?
-				_PAGE_CACHE_MODE_UC_MINUS : new_type;
-
-	ret = cpa_set_pages_array(pages, numpages,
-				  cachemode2pgprot(set_type));
-	if (!ret && new_type == _PAGE_CACHE_MODE_WC)
-		ret = change_page_attr_set_clr(NULL, numpages,
-					       cachemode2pgprot(
-						_PAGE_CACHE_MODE_WC),
-					       __pgprot(_PAGE_CACHE_MASK),
-					       0, CPA_PAGES_ARRAY, pages);
-	if (ret)
-		goto err_out;
-	return 0; /* Success */
-err_out:
-	free_idx = i;
-	for (i = 0; i < free_idx; i++) {
-		if (PageHighMem(page_arr[i]))
-			continue;
-		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
-		end = start + PAGE_SIZE;
-		memtype_free(start, end);
-	}
-	return -EINVAL;
-}
-
-int set_pages_array_uc(struct page **pages, int numpages)
-{
-	return _set_pages_array(pages, numpages, _PAGE_CACHE_MODE_UC_MINUS);
-}
-EXPORT_SYMBOL(set_pages_array_uc);
-
-int set_pages_array_wc(struct page **pages, int numpages)
-{
-	return _set_pages_array(pages, numpages, _PAGE_CACHE_MODE_WC);
-}
-EXPORT_SYMBOL(set_pages_array_wc);
-
 int set_pages_wb(struct page *page, int numpages)
 {
 	unsigned long addr = (unsigned long)page_address(page);
@@ -2781,32 +2719,6 @@ int set_pages_wb(struct page *page, int numpages)
 	return set_memory_wb(addr, numpages);
 }
 EXPORT_SYMBOL(set_pages_wb);
-
-int set_pages_array_wb(struct page **pages, int numpages)
-{
-	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
-	int retval;
-	unsigned long start;
-	unsigned long end;
-	int i;
-
-	/* WB cache mode is hard wired to all cache attribute bits being 0 */
-	retval = cpa_clear_pages_array(pages, numpages,
-			__pgprot(_PAGE_CACHE_MASK));
-	if (retval)
-		return retval;
-
-	for (i = 0; i < numpages; i++) {
-		if (PageHighMem(page_arr[i]))
-			continue;
-		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
-		end = start + PAGE_SIZE;
-		memtype_free(start, end);
-	}
-
-	return 0;
-}
-EXPORT_SYMBOL(set_pages_array_wb);
 
 int set_pages_ro(struct page *page, int numpages)
 {
@@ -2997,3 +2909,109 @@ int __init kernel_unmap_pages_in_pgd(pgd_t *pgd, unsigned long address,
 #ifdef CONFIG_CPA_DEBUG
 #include "cpa-test.c"
 #endif
+
+__unsafe static inline struct page **__safec_counted_by(n)
+cpa_pages_array(struct page **__safec_nullable pages, unsigned long n)
+{
+	return __unsafe_forge_bidi_indexable(struct page **, pages,
+					     n * sizeof(*pages));
+}
+
+__unsafe static inline int cpa_set_pages_array(struct page **pages, int numpages,
+					       pgprot_t mask)
+{
+	return change_page_attr_set_clr(NULL, numpages, mask, __pgprot(0), 0,
+					CPA_PAGES_ARRAY, pages);
+}
+
+__unsafe static inline int cpa_clear_pages_array(struct page **pages, int numpages,
+						 pgprot_t mask)
+{
+	return change_page_attr_set_clr(NULL, numpages, __pgprot(0), mask, 0,
+					CPA_PAGES_ARRAY, pages);
+}
+
+__unsafe static int _set_pages_array(struct page **pages, int numpages,
+				     enum page_cache_mode new_type)
+{
+	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
+	unsigned long start;
+	unsigned long end;
+	enum page_cache_mode set_type;
+	int i;
+	int free_idx;
+	int ret;
+
+	for (i = 0; i < numpages; i++) {
+		if (PageHighMem(page_arr[i]))
+			continue;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
+		end = start + PAGE_SIZE;
+		if (memtype_reserve(start, end, new_type, NULL))
+			goto err_out;
+	}
+
+	/* If WC, set to UC- first and then WC */
+	set_type = (new_type == _PAGE_CACHE_MODE_WC) ?
+				_PAGE_CACHE_MODE_UC_MINUS : new_type;
+
+	ret = cpa_set_pages_array(pages, numpages,
+				  cachemode2pgprot(set_type));
+	if (!ret && new_type == _PAGE_CACHE_MODE_WC)
+		ret = change_page_attr_set_clr(NULL, numpages,
+					       cachemode2pgprot(
+						_PAGE_CACHE_MODE_WC),
+					       __pgprot(_PAGE_CACHE_MASK),
+					       0, CPA_PAGES_ARRAY, pages);
+	if (ret)
+		goto err_out;
+	return 0; /* Success */
+err_out:
+	free_idx = i;
+	for (i = 0; i < free_idx; i++) {
+		if (PageHighMem(page_arr[i]))
+			continue;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
+		end = start + PAGE_SIZE;
+		memtype_free(start, end);
+	}
+	return -EINVAL;
+}
+
+__unsafe int set_pages_array_uc(struct page **pages, int numpages)
+{
+	return _set_pages_array(pages, numpages, _PAGE_CACHE_MODE_UC_MINUS);
+}
+EXPORT_SYMBOL(set_pages_array_uc);
+
+__unsafe int set_pages_array_wc(struct page **pages, int numpages)
+{
+	return _set_pages_array(pages, numpages, _PAGE_CACHE_MODE_WC);
+}
+EXPORT_SYMBOL(set_pages_array_wc);
+
+__unsafe int set_pages_array_wb(struct page **pages, int numpages)
+{
+	struct page *__single *__bidi_indexable page_arr = cpa_pages_array(pages, numpages);
+	int retval;
+	unsigned long start;
+	unsigned long end;
+	int i;
+
+	/* WB cache mode is hard wired to all cache attribute bits being 0 */
+	retval = cpa_clear_pages_array(pages, numpages,
+				       __pgprot(_PAGE_CACHE_MASK));
+	if (retval)
+		return retval;
+
+	for (i = 0; i < numpages; i++) {
+		if (PageHighMem(page_arr[i]))
+			continue;
+		start = page_to_pfn(page_arr[i]) << PAGE_SHIFT;
+		end = start + PAGE_SIZE;
+		memtype_free(start, end);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL(set_pages_array_wb);

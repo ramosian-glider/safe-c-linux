@@ -191,12 +191,6 @@ proc_err_pde(long err)
 	return ERR_PTR(err);
 }
 
-__unsafe static __always_inline bool
-proc_is_err_pde(const struct proc_dir_entry *pde)
-{
-	return IS_ERR(pde);
-}
-
 __unsafe static __always_inline void proc_pde_get(struct proc_dir_entry *de)
 {
 	pde_get(de);
@@ -704,7 +698,7 @@ __proc_create(struct proc_dir_entry *__safec_nullable parent,
 	unsigned int len;
 	const char *__null_terminated fn;
 
-	if (proc_is_err_pde(resolved))
+	if (IS_ERR(resolved))
 		return NULL;
 	fn = proc_last_component(name);
 	len = strlen(fn);
@@ -1093,7 +1087,7 @@ void remove_proc_entry(const char *name, struct proc_dir_entry *__safec_nullable
 
 	write_lock(&proc_subdir_lock);
 	resolved = __xlate_proc_parent(name, parent);
-	if (proc_is_err_pde(resolved)) {
+	if (IS_ERR(resolved)) {
 		write_unlock(&proc_subdir_lock);
 		return;
 	}
@@ -1132,7 +1126,7 @@ int remove_proc_subtree(const char *name, struct proc_dir_entry *__safec_nullabl
 
 	write_lock(&proc_subdir_lock);
 	resolved = __xlate_proc_parent(name, parent);
-	if (proc_is_err_pde(resolved)) {
+	if (IS_ERR(resolved)) {
 		write_unlock(&proc_subdir_lock);
 		return -ENOENT;
 	}

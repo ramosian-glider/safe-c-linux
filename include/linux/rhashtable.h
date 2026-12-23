@@ -706,7 +706,7 @@ __safec___rhashtable_lookup(struct rhashtable *ht, const void *key,
 #define __rhashtable_lookup(ht, key, params, freq) \
 	__safec___rhashtable_lookup((ht), (key), &(params), (freq))
 
-static __always_inline void *__safec_nullable __safec_rhashtable_lookup(
+__unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -719,7 +719,7 @@ static __always_inline void *__safec_nullable __safec_rhashtable_lookup(
 #define rhashtable_lookup(ht, key, params) \
 	__safec_rhashtable_lookup((ht), (key), &(params))
 
-static __always_inline void *__safec_nullable __safec_rhashtable_lookup_likely(
+__unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup_likely(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -747,7 +747,7 @@ static __always_inline void *__safec_nullable __safec_rhashtable_lookup_fast(
 #define rhashtable_lookup_fast(ht, key, params) \
 	__safec_rhashtable_lookup_fast((ht), (key), &(params))
 
-static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup(
+__unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup(
 	struct rhltable *hlt, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -760,7 +760,7 @@ static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_loo
 #define rhltable_lookup(hlt, key, params) \
 	__safec_rhltable_lookup((hlt), (key), &(params))
 
-static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup_likely(
+__unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup_likely(
 	struct rhltable *hlt, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -945,7 +945,7 @@ __safec___rhashtable_insert_fast(struct rhashtable *ht,
 #define __rhashtable_insert_fast(ht, key, obj, params, rhlist) \
 	__safec___rhashtable_insert_fast((ht), (key), (obj), &(params), (rhlist))
 
-static __always_inline int __safec_rhashtable_insert_fast(
+__unsafe static __always_inline int __safec_rhashtable_insert_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
@@ -960,7 +960,7 @@ static __always_inline int __safec_rhashtable_insert_fast(
 #define rhashtable_insert_fast(ht, obj, params) \
 	__safec_rhashtable_insert_fast((ht), (obj), &(params))
 
-static __always_inline int __safec_rhltable_insert_key(
+__unsafe static __always_inline int __safec_rhltable_insert_key(
 	struct rhltable *hlt, const void *key, struct rhlist_head *list,
 	const struct rhashtable_params *params)
 {
@@ -1025,7 +1025,7 @@ __safec_rhashtable_lookup_get_insert_fast(struct rhashtable *ht,
 #define rhashtable_lookup_get_insert_fast(ht, obj, params) \
 	__safec_rhashtable_lookup_get_insert_fast((ht), (obj), &(params))
 
-static __always_inline int __safec_rhashtable_lookup_insert_key(
+__unsafe static __always_inline int __safec_rhashtable_lookup_insert_key(
 	struct rhashtable *ht, const void *key, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
@@ -1042,7 +1042,7 @@ static __always_inline int __safec_rhashtable_lookup_insert_key(
 #define rhashtable_lookup_insert_key(ht, key, obj, params) \
 	__safec_rhashtable_lookup_insert_key((ht), (key), (obj), &(params))
 
-static __always_inline void *__safec_nullable
+__unsafe static __always_inline void *__safec_nullable
 __safec_rhashtable_lookup_get_insert_key(struct rhashtable *ht, const void *key,
 					 struct rhash_head *obj,
 					 const struct rhashtable_params *params)
@@ -1360,7 +1360,7 @@ __unsafe static __always_inline int __safec___rhashtable_remove_fast(
 #define __rhashtable_remove_fast(ht, obj, params, rhlist) \
 	__safec___rhashtable_remove_fast((ht), (obj), &(params), (rhlist))
 
-static __always_inline int __safec_rhashtable_remove_fast(
+__unsafe static __always_inline int __safec_rhashtable_remove_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
@@ -1369,7 +1369,7 @@ static __always_inline int __safec_rhashtable_remove_fast(
 #define rhashtable_remove_fast(ht, obj, params) \
 	__safec_rhashtable_remove_fast((ht), (obj), &(params))
 
-static __always_inline int __safec_rhltable_remove(
+__unsafe static __always_inline int __safec_rhltable_remove(
 	struct rhltable *hlt, struct rhlist_head *list,
 	const struct rhashtable_params *params)
 {

@@ -8,16 +8,9 @@ struct console_cmdline
 	int	index;				/* Minor dev. to use	    */
 	char	devname[32];			/* DEVNAME:0.0 style device name */
 	bool	user_specified;			/* Specified by command line vs. platform */
-#ifdef __SAFE_C__
-	char	*__safec_nullable options;	/* Options for the driver   */
+	char	*_Unchecked __safec_nullable options;	/* Options for the driver   */
 #ifdef CONFIG_A11Y_BRAILLE_CONSOLE
-	char	*__safec_nullable brl_options;	/* Options for braille driver */
-#endif
-#else
-	char	*options;			/* Options for the driver   */
-#ifdef CONFIG_A11Y_BRAILLE_CONSOLE
-	char	*brl_options;			/* Options for braille driver */
-#endif
+	char	*_Unchecked __safec_nullable brl_options;	/* Options for braille driver */
 #endif
 };
 

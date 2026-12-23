@@ -255,12 +255,6 @@ __safec_kn_ns(const struct kernfs_node *kn)
 	__unsafe { return kn->ns; }
 }
 
-__unsafe static __always_inline long
-__safec_kn_err(const struct kernfs_node *kn)
-{
-	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
-}
-
 __unsafe static __always_inline struct kernfs_node *__safec_nullable
 __safec_kernfs_swap_child(struct kernfs_node *kn, const char *attr)
 {
@@ -732,8 +726,8 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 
 	kn = __safec_sysfs_create_file(parent, attr, mode, uid, gid, PAGE_SIZE,
 				       ops, ns);
-	if (__safec_kn_err(kn)) {
-		long err = __safec_kn_err(kn);
+	if (IS_ERR(kn)) {
+		long err = PTR_ERR(kn);
 
 		if (err == -EEXIST)
 			sysfs_warn_dup(parent, __safec_attr_name(attr));
@@ -764,8 +758,8 @@ int sysfs_add_bin_file_mode_ns(struct kernfs_node *parent,
 
 	kn = __safec_sysfs_create_file(parent, attr, mode, uid, gid, size,
 				       ops, ns);
-	if (__safec_kn_err(kn)) {
-		long err = __safec_kn_err(kn);
+	if (IS_ERR(kn)) {
+		long err = PTR_ERR(kn);
 
 		if (err == -EEXIST)
 			sysfs_warn_dup(parent, __safec_attr_name(attr));

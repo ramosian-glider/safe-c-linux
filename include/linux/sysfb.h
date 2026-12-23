@@ -54,7 +54,7 @@ enum {
 };
 
 struct efifb_dmi_info {
-	char *optname;
+	char *_Unchecked optname;
 	unsigned long base;
 	int stride;
 	int width;
@@ -70,7 +70,7 @@ struct sysfb_display_info {
 #endif
 };
 
-extern struct sysfb_display_info sysfb_primary_display;
+__unsafe extern struct sysfb_display_info sysfb_primary_display;
 
 #ifdef CONFIG_SYSFB
 
@@ -93,7 +93,7 @@ static inline bool sysfb_handles_screen_info(void)
 
 #ifdef CONFIG_EFI
 
-extern struct efifb_dmi_info efifb_dmi_list[];
+__unsafe extern struct efifb_dmi_info efifb_dmi_list[];
 void sysfb_apply_efi_quirks(struct screen_info *si);
 void sysfb_set_efifb_fwnode(const struct screen_info *si, struct platform_device *pd);
 
@@ -126,14 +126,12 @@ static inline bool sysfb_parse_mode(const struct screen_info *si,
 	return false;
 }
 
-static inline struct platform_device *sysfb_create_simplefb(const struct screen_info *si,
+__unsafe static inline struct platform_device *sysfb_create_simplefb(const struct screen_info *si,
 							    const struct simplefb_platform_data *mode,
 							    struct device *parent)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct platform_device *,
-					     ERR_PTR(-EINVAL));
-	}
+	return __unsafe_forge_single(struct platform_device *,
+				     ERR_PTR(-EINVAL));
 }
 
 #endif /* CONFIG_SYSFB_SIMPLEFB */

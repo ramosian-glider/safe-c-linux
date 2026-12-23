@@ -45,7 +45,7 @@
 
 struct ucode_patch {
 	struct list_head plist;
-	void *data;
+	void *_Unchecked __safec_nullable data;
 	unsigned int size;
 	u32 patch_id;
 	u16 equiv_cpu;
@@ -90,10 +90,12 @@ struct microcode_amd {
 	unsigned int			mpb[];
 };
 
-static struct equiv_cpu_table {
+struct equiv_cpu_table {
 	unsigned int num_entries;
-	struct equiv_cpu_entry *__safec_nullable __safec_counted_by_or_null(num_entries) entry;
-} equiv_table;
+	struct equiv_cpu_entry *_Unchecked __safec_nullable __safec_counted_by_or_null(num_entries) entry;
+};
+
+__unsafe static struct equiv_cpu_table equiv_table;
 
 union zen_patch_rev {
 	struct {
@@ -126,9 +128,9 @@ union cpuid_1_eax {
  * microcode patch we found to match.
  */
 struct cont_desc {
-	struct microcode_amd *__safec_nullable mc;
+	struct microcode_amd *_Unchecked __safec_nullable mc;
 	u32		     psize;
-	u8		     *__safec_nullable __safec_sized_by_or_null(size) data;
+	u8		     *_Unchecked __safec_nullable __safec_sized_by_or_null(size) data;
 	size_t		     size;
 };
 
@@ -157,33 +159,6 @@ struct patch_digest {
 };
 
 #include "amd_shas.c"
-
-static inline const struct patch_digest *amd_as_patch_digest(const void *elem)
-{
-#ifdef __SAFE_C__
-	__unsafe { return (const struct patch_digest *)elem; }
-#else
-	return elem;
-#endif
-}
-
-static inline u32 amd_as_u32(const void *key)
-{
-	__unsafe { return *(const u32 *)key; }
-}
-
-static int cmp_id(const void *key, const void *elem)
-{
-	const struct patch_digest *pd = amd_as_patch_digest(elem);
-	u32 patch_id = amd_as_u32(key);
-
-	if (patch_id == pd->patch_id)
-		return 0;
-	else if (patch_id < pd->patch_id)
-		return -1;
-	else
-		return 1;
-}
 
 static u32 cpuid_to_ucode_rev(unsigned int val)
 {
@@ -274,27 +249,16 @@ static bool cpu_has_entrysign(void)
 	return false;
 }
 
-static inline struct patch_digest *__safec_nullable amd_as_digest(void *__safec_nullable p)
+__unsafe static inline struct microcode_amd *__safec_nullable
+amd_patch_mc(const struct ucode_patch *p)
 {
-#ifdef __SAFE_C__
-	__unsafe { return (struct patch_digest *)p; }
-#else
-	return p;
-#endif
-}
-
-static inline struct microcode_amd *amd_as_mc(void *p)
-{
-#ifdef __SAFE_C__
-	__unsafe { return (struct microcode_amd *)p; }
-#else
-	return p;
-#endif
+	return (struct microcode_amd *__safec_nullable)p->data;
 }
 
 static bool verify_sha256_digest(u32 patch_id, u32 cur_rev, const u8 *data, unsigned int len)
 {
-	struct patch_digest *__single __safec_nullable pd = NULL;
+	const struct patch_digest *pd = NULL;
+	size_t lo = 0, hi = ARRAY_SIZE(phashes);
 	u8 digest[SHA256_DIGEST_SIZE];
 	int i;
 
@@ -307,7 +271,18 @@ static bool verify_sha256_digest(u32 patch_id, u32 cur_rev, const u8 *data, unsi
 	if (!sha_check)
 		return true;
 
-	pd = amd_as_digest(bsearch(&patch_id, phashes, ARRAY_SIZE(phashes), sizeof(struct patch_digest), cmp_id));
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+
+		if (phashes[mid].patch_id == patch_id) {
+			pd = &phashes[mid];
+			break;
+		}
+		if (phashes[mid].patch_id < patch_id)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
 	if (!pd) {
 		pr_err("No sha256 digest for patch ID: 0x%x found\n", patch_id);
 		return false;
@@ -388,10 +363,15 @@ static u16 find_equiv_id(struct equiv_cpu_table *et, u32 sig)
 		return 0;
 
 	for (i = 0; i < et->num_entries; i++) {
-		struct equiv_cpu_entry *e = &et->entry[i];
+		u32 installed_cpu;
+		u16 equiv_cpu;
 
-		if (sig == e->installed_cpu)
-			return e->equiv_cpu;
+		__unsafe {
+			installed_cpu = et->entry[i].installed_cpu;
+			equiv_cpu = et->entry[i].equiv_cpu;
+		}
+		if (sig == installed_cpu)
+			return equiv_cpu;
 	}
 	return 0;
 }
@@ -629,6 +609,24 @@ static bool mc_patch_matches(struct microcode_amd *mc, u16 eq_id)
  * Returns the amount of bytes consumed while scanning. @desc contains all the
  * data we're going to use in later stages of the application.
  */
+__unsafe static inline void
+amd_init_equiv_table(struct equiv_cpu_table *table,
+		     u8 *__safec_counted_by(buf_size) buf, size_t buf_size,
+		     unsigned int num_entries)
+{
+	__safec_set(table->entry, table->num_entries,
+		    __unsafe_forge_bidi_indexable(struct equiv_cpu_entry *,
+						  buf + CONTAINER_HDR_SZ,
+						  num_entries * sizeof(struct equiv_cpu_entry)),
+		    num_entries);
+}
+
+__unsafe static inline struct microcode_amd *
+amd_section_mc(u8 *__safec_counted_by(buf_size) buf, size_t buf_size)
+{
+	return (struct microcode_amd *)(buf + SECTION_HDR_SIZE);
+}
+
 static size_t parse_container(u8 *__safec_counted_by(size) ucode, size_t size, struct cont_desc *desc)
 {
 	struct equiv_cpu_table table = { };
@@ -646,19 +644,8 @@ static size_t parse_container(u8 *__safec_counted_by(size) ucode, size_t size, s
 
 	if (x86_family(bsp_cpuid_1_eax) < 0x17) {
 		unsigned int num_entries = hdr[2] / sizeof(struct equiv_cpu_entry);
-#ifdef __SAFE_C__
-		struct equiv_cpu_entry *entries;
 
-		__unsafe {
-			entries = __unsafe_forge_bidi_indexable(
-				struct equiv_cpu_entry *, buf + CONTAINER_HDR_SZ,
-				num_entries * sizeof(struct equiv_cpu_entry));
-		}
-		__safec_set(table.entry, table.num_entries, entries, num_entries);
-#else
-		table.entry = (struct equiv_cpu_entry *)(buf + CONTAINER_HDR_SZ);
-		table.num_entries = num_entries;
-#endif
+		amd_init_equiv_table(&table, buf, rem, num_entries);
 		/*
 		 * Find the equivalence ID of our CPU in this table. Even if this table
 		 * doesn't contain a patch for the CPU, scan through the whole container
@@ -691,7 +678,7 @@ static size_t parse_container(u8 *__safec_counted_by(size) ucode, size_t size, s
 			goto skip;
 		}
 
-		__unsafe { mc = (struct microcode_amd *)(buf + SECTION_HDR_SIZE); }
+		mc = amd_section_mc(buf, rem);
 
 		if (mc_patch_matches(mc, eq_id)) {
 			desc->psize = patch_size;
@@ -723,9 +710,12 @@ out:
 	return orig_size - rem;
 }
 
-static inline u8 *__safec_counted_by(size) amd_cpio_bytes(void *data, size_t size)
+__unsafe static __always_inline u8 *__safec_bidi_indexable __safec_nullable _Static
+amd_cpio_bytes(const struct cpio_data *cp)
 {
-	__unsafe { return __unsafe_forge_bidi_indexable(u8 *, data, size); }
+	if (!cp->data)
+		return NULL;
+	return __unsafe_forge_bidi_indexable(u8 *_Static, cp->data, cp->size);
 }
 
 /*
@@ -752,20 +742,17 @@ static void scan_containers(u8 *__safec_counted_by(size) ucode, size_t size, str
 	}
 }
 
+__unsafe static __always_inline const u8 *__safec_bidi_indexable
+amd_mc_data_bytes(const struct microcode_amd *mc, unsigned int psize)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, &mc->hdr.data_code, psize);
+}
+
 static bool __apply_microcode_amd(struct microcode_amd *mc, u32 *cur_rev,
 				  unsigned int psize)
 {
 	unsigned long p_addr = (unsigned long)&mc->hdr.data_code;
-#ifdef __SAFE_C__
-	const u8 *p_bytes;
-
-	__unsafe {
-		p_bytes = __unsafe_forge_bidi_indexable(const u8 *,
-							(const void *)p_addr, psize);
-	}
-#else
-	const u8 *p_bytes = (const u8 *)p_addr;
-#endif
+	const u8 *p_bytes = amd_mc_data_bytes(mc, psize);
 
 	if (!verify_sha256_digest(mc->hdr.patch_id, *cur_rev, p_bytes, psize))
 		return false;
@@ -821,19 +808,17 @@ static bool get_builtin_microcode(struct cpio_data *cp)
 	return false;
 }
 
-static bool __init find_blobs_in_containers(struct cpio_data *ret)
+__unsafe static bool __init find_blobs_in_containers(struct cpio_data *ret)
 {
 	struct cpio_data cp;
 	bool found;
 
-	__unsafe {
-		if (!get_builtin_microcode(&cp))
-			cp = find_microcode_in_initrd(ucode_path);
+	if (!get_builtin_microcode(&cp))
+		__find_microcode_in_initrd(ucode_path, &cp);
 
-		found = cp.data && cp.size;
-		if (found)
-			*ret = cp;
-	}
+	found = cp.data && cp.size;
+	if (found)
+		*ret = cp;
 
 	return found;
 }
@@ -847,11 +832,26 @@ static bool __init find_blobs_in_containers(struct cpio_data *ret)
  * load_microcode_amd() to save equivalent cpu table and microcode patches in
  * kernel heap memory.
  */
+__unsafe static __always_inline struct microcode_amd *__safec_nullable
+amd_desc_mc(const struct cont_desc *d)
+{
+	return __unsafe_forge_single(struct microcode_amd *__safec_nullable, d->mc);
+}
+
+__unsafe static __always_inline const u8 *__safec_bidi_indexable __safec_nullable
+amd_desc_data(const struct cont_desc *d)
+{
+	if (!d->data)
+		return NULL;
+	return __unsafe_forge_bidi_indexable(const u8 *, d->data, d->size);
+}
+
 void __init load_ucode_amd_bsp(struct early_load_data *ed, unsigned int cpuid_1_eax)
 {
 	struct cont_desc desc = { };
 	struct microcode_amd *mc;
 	struct cpio_data cp = { };
+	u8 *__safec_bidi_indexable __safec_nullable cpio_data;
 	char buf[4];
 	u32 rev;
 
@@ -871,12 +871,16 @@ void __init load_ucode_amd_bsp(struct early_load_data *ed, unsigned int cpuid_1_
 	/* Needed in load_microcode_amd() */
 	ucode_cpu_info[0].cpu_sig.sig = cpuid_1_eax;
 
-	if (!find_blobs_in_containers(&cp) || !cp.data)
+	if (!find_blobs_in_containers(&cp))
 		return;
 
-	scan_containers(amd_cpio_bytes(cp.data, cp.size), cp.size, &desc);
+	cpio_data = amd_cpio_bytes(&cp);
+	if (!cpio_data)
+		return;
 
-	mc = desc.mc;
+	scan_containers(cpio_data, cp.size, &desc);
+
+	mc = amd_desc_mc(&desc);
 	if (!mc)
 		return;
 
@@ -915,7 +919,8 @@ static inline bool patch_cpus_equivalent(struct ucode_patch *p,
 /*
  * a small, trivial cache of per-family ucode patches
  */
-static struct ucode_patch *__safec_nullable cache_find_patch(struct ucode_cpu_info *uci, u16 equiv_cpu)
+__unsafe static struct ucode_patch *__safec_nullable
+cache_find_patch(struct list_head *cache, struct ucode_cpu_info *uci, u16 equiv_cpu)
 {
 	struct ucode_patch *p;
 	struct ucode_patch n;
@@ -923,7 +928,7 @@ static struct ucode_patch *__safec_nullable cache_find_patch(struct ucode_cpu_in
 	n.equiv_cpu = equiv_cpu;
 	n.patch_id  = uci->cpu_sig.rev;
 
-	list_for_each_entry(p, &microcode_cache, plist)
+	list_for_each_entry(p, cache, plist)
 		if (patch_cpus_equivalent(p, &n, false))
 			return p;
 
@@ -948,7 +953,7 @@ static inline int patch_newer(struct ucode_patch *p, struct ucode_patch *n)
 	}
 }
 
-static void update_cache(struct ucode_patch *new_patch)
+__unsafe static void update_cache(struct ucode_patch *_Owned new_patch)
 {
 	struct ucode_patch *p;
 	int ret;
@@ -975,7 +980,7 @@ static void update_cache(struct ucode_patch *new_patch)
 	list_add_tail(&new_patch->plist, &microcode_cache);
 }
 
-static void free_cache(void)
+__unsafe static void free_cache(void)
 {
 	struct ucode_patch *p, *tmp;
 
@@ -986,9 +991,9 @@ static void free_cache(void)
 	}
 }
 
-static struct ucode_patch *__safec_nullable find_patch(unsigned int cpu)
+static struct ucode_patch *__safec_nullable
+find_patch_in(struct list_head *cache, struct ucode_cpu_info *uci, unsigned int cpu)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
 	u16 equiv_id = 0;
 
 	uci->cpu_sig.rev = get_patch_level();
@@ -999,7 +1004,7 @@ static struct ucode_patch *__safec_nullable find_patch(unsigned int cpu)
 			return NULL;
 	}
 
-	return cache_find_patch(uci, equiv_id);
+	return cache_find_patch(cache, uci, equiv_id);
 }
 
 void reload_ucode_amd(unsigned int cpu)
@@ -1008,11 +1013,13 @@ void reload_ucode_amd(unsigned int cpu)
 	struct microcode_amd *__single mc;
 	struct ucode_patch *__safec_nullable p;
 
-	p = find_patch(cpu);
+	p = find_patch_in(&microcode_cache, &ucode_cpu_info[cpu], cpu);
 	if (!p)
 		return;
 
-	mc = amd_as_mc(p->data);
+	mc = amd_patch_mc(p);
+	if (!mc)
+		return;
 
 	rev = get_patch_level();
 	if (rev < mc->hdr.patch_id) {
@@ -1023,7 +1030,6 @@ void reload_ucode_amd(unsigned int cpu)
 
 static int collect_cpu_info_amd(int cpu, struct cpu_signature *csig)
 {
-	struct ucode_cpu_info *uci = ucode_cpu_info + cpu;
 	struct ucode_patch *__safec_nullable p;
 
 	csig->sig = cpuid_eax(0x00000001);
@@ -1033,34 +1039,46 @@ static int collect_cpu_info_amd(int cpu, struct cpu_signature *csig)
 	 * a patch could have been loaded early, set uci->mc so that
 	 * mc_bp_resume() can call apply_microcode()
 	 */
-	p = find_patch(cpu);
-	if (p && (p->patch_id == csig->rev))
-		uci->mc = p->data;
+	__unsafe {
+		p = find_patch_in(&microcode_cache, &ucode_cpu_info[cpu], cpu);
+		if (p && (p->patch_id == csig->rev))
+			ucode_cpu_info[cpu].mc = p->data;
+	}
 
 	return 0;
 }
 
-static enum ucode_state apply_microcode_amd(int cpu)
+__unsafe static __always_inline void amd_uci_finish_apply(int cpu, u32 rev)
 {
 	struct cpuinfo_x86 *c = &cpu_data(cpu);
+
+	ucode_cpu_info[cpu].cpu_sig.rev = rev;
+	c->microcode = rev;
+
+	/* Update boot_cpu_data's revision too, if we're on the BSP: */
+	if (c->cpu_index == boot_cpu_data.cpu_index)
+		boot_cpu_data.microcode = rev;
+}
+
+__unsafe static enum ucode_state apply_microcode_amd(int cpu)
+{
 	struct microcode_amd *__single mc_amd;
-	struct ucode_cpu_info *uci;
 	struct ucode_patch *__safec_nullable p;
 	enum ucode_state ret;
 	u32 rev;
 
 	BUG_ON(raw_smp_processor_id() != cpu);
 
-	uci = ucode_cpu_info + cpu;
-
-	p = find_patch(cpu);
+	p = find_patch_in(&microcode_cache, &ucode_cpu_info[cpu], cpu);
 	if (!p)
 		return UCODE_NFOUND;
 
-	rev = uci->cpu_sig.rev;
+	rev = ucode_cpu_info[cpu].cpu_sig.rev;
 
-	mc_amd  = amd_as_mc(p->data);
-	uci->mc = p->data;
+	mc_amd = amd_patch_mc(p);
+	if (!mc_amd)
+		return UCODE_NFOUND;
+	ucode_cpu_info[cpu].mc = p->data;
 
 	/* need to apply patch? */
 	if (rev > mc_amd->hdr.patch_id) {
@@ -1078,12 +1096,7 @@ static enum ucode_state apply_microcode_amd(int cpu)
 	ret = UCODE_UPDATED;
 
 out:
-	uci->cpu_sig.rev = rev;
-	c->microcode	 = rev;
-
-	/* Update boot_cpu_data's revision too, if we're on the BSP: */
-	if (c->cpu_index == boot_cpu_data.cpu_index)
-		boot_cpu_data.microcode = rev;
+	amd_uci_finish_apply(cpu, rev);
 
 	return ret;
 }
@@ -1096,10 +1109,28 @@ void load_ucode_amd_ap(unsigned int cpuid_1_eax)
 	apply_microcode_amd(cpu);
 }
 
+__unsafe static bool
+amd_alloc_equiv_table(const u8 *__safec_counted_by(buf_size) buf,
+		      size_t buf_size, u32 equiv_tbl_len)
+{
+	void *__safec_nullable entry_mem;
+	unsigned int num_entries;
+
+	entry_mem = vmalloc(equiv_tbl_len);
+	if (!entry_mem)
+		return false;
+
+	memcpy(entry_mem, buf + CONTAINER_HDR_SZ, equiv_tbl_len);
+	num_entries = equiv_tbl_len / sizeof(struct equiv_cpu_entry);
+	__safec_set(equiv_table.entry, equiv_table.num_entries,
+		    __unsafe_forge_bidi_indexable(struct equiv_cpu_entry *, entry_mem,
+						  num_entries * sizeof(struct equiv_cpu_entry)),
+		    num_entries);
+	return true;
+}
+
 static size_t install_equiv_cpu_table(const u8 *__safec_counted_by(buf_size) buf, size_t buf_size)
 {
-	void *__safec_nullable __safec_bidi_indexable entry_mem;
-	unsigned int num_entries;
 	u32 equiv_tbl_len;
 	u32 hdr[3];
 
@@ -1113,25 +1144,10 @@ static size_t install_equiv_cpu_table(const u8 *__safec_counted_by(buf_size) buf
 	if (x86_family(bsp_cpuid_1_eax) >= 0x17)
 		goto out;
 
-	entry_mem = vmalloc(equiv_tbl_len);
-	if (!entry_mem) {
+	if (!amd_alloc_equiv_table(buf, buf_size, equiv_tbl_len)) {
 		pr_err("failed to allocate equivalent CPU table\n");
 		return 0;
 	}
-
-	memcpy(entry_mem, buf + CONTAINER_HDR_SZ, equiv_tbl_len);
-	num_entries = equiv_tbl_len / sizeof(struct equiv_cpu_entry);
-#ifdef __SAFE_C__
-	__unsafe {
-		__safec_set(equiv_table.entry, equiv_table.num_entries,
-			    __unsafe_forge_bidi_indexable(struct equiv_cpu_entry *, entry_mem,
-							  num_entries * sizeof(struct equiv_cpu_entry)),
-			    num_entries);
-	}
-#else
-	equiv_table.entry = entry_mem;
-	equiv_table.num_entries = num_entries;
-#endif
 
 out:
 	/* add header length */
@@ -1143,8 +1159,10 @@ static void free_equiv_cpu_table(void)
 	if (x86_family(bsp_cpuid_1_eax) >= 0x17)
 		return;
 
-	vfree(equiv_table.entry);
-	__safec_set(equiv_table.entry, equiv_table.num_entries, NULL, 0);
+	__unsafe {
+		vfree(equiv_table.entry);
+		__safec_set(equiv_table.entry, equiv_table.num_entries, NULL, 0);
+	}
 }
 
 static void cleanup(void)
@@ -1160,11 +1178,22 @@ static void cleanup(void)
  * driver cannot continue functioning normally. In such cases, we tear
  * down everything we've used up so far and exit.
  */
+__unsafe static __always_inline struct ucode_patch *__safec_nullable _Owned
+amd_alloc_ucode_patch(void)
+{
+	return kzalloc_obj(struct ucode_patch);
+}
+
+__unsafe static __always_inline void amd_free_patch(struct ucode_patch *_Owned patch)
+{
+	kfree(patch);
+}
+
 static int verify_and_add_patch(u8 family, const u8 *__safec_counted_by(leftover) fw,
 				unsigned int leftover, unsigned int *patch_size)
 {
 	struct microcode_header_amd mc_hdr;
-	struct ucode_patch *patch;
+	struct ucode_patch *__safec_nullable _Owned patch;
 	u16 proc_id;
 	int ret;
 
@@ -1172,7 +1201,7 @@ static int verify_and_add_patch(u8 family, const u8 *__safec_counted_by(leftover
 	if (ret)
 		return ret;
 
-	patch = kzalloc_obj(*patch);
+	patch = amd_alloc_ucode_patch();
 	if (!patch) {
 		pr_err("Patch allocation failure.\n");
 		return -EINVAL;
@@ -1181,7 +1210,7 @@ static int verify_and_add_patch(u8 family, const u8 *__safec_counted_by(leftover
 	patch->data = kmemdup(fw + SECTION_HDR_SIZE, *patch_size, GFP_KERNEL);
 	if (!patch->data) {
 		pr_err("Patch data allocation failure.\n");
-		kfree(patch);
+		amd_free_patch(patch);
 		return -EINVAL;
 	}
 	patch->size = *patch_size;
@@ -1262,11 +1291,15 @@ static enum ucode_state _load_microcode_amd(u8 family,
 	return ret;
 }
 
+__unsafe static __always_inline u32 amd_cpu_microcode(unsigned int cpu)
+{
+	return cpu_data(cpu).microcode;
+}
+
 static enum ucode_state load_microcode_amd(u8 family,
 					   const u8 *__safec_counted_by(size) data,
 					   size_t size)
 {
-	struct cpuinfo_x86 *c;
 	unsigned int nid, cpu;
 	struct ucode_patch *p;
 	enum ucode_state ret;
@@ -1277,13 +1310,12 @@ static enum ucode_state load_microcode_amd(u8 family,
 
 	for_each_node_with_cpus(nid) {
 		cpu = cpumask_first(cpumask_of_node(nid));
-		c = &cpu_data(cpu);
 
-		p = find_patch(cpu);
+		p = find_patch_in(&microcode_cache, &ucode_cpu_info[cpu], cpu);
 		if (!p)
 			continue;
 
-		if (c->microcode >= p->patch_id)
+		if (amd_cpu_microcode(cpu) >= p->patch_id)
 			continue;
 
 		ret = UCODE_NEW;
@@ -1296,6 +1328,7 @@ static int __init save_microcode_in_initrd(void)
 {
 	struct cpuinfo_x86 *c = &boot_cpu_data;
 	struct cont_desc desc = { 0 };
+	u8 *__safec_bidi_indexable __safec_nullable cpio_data;
 	unsigned int cpuid_1_eax;
 	enum ucode_state ret;
 	struct cpio_data cp;
@@ -1305,14 +1338,23 @@ static int __init save_microcode_in_initrd(void)
 
 	cpuid_1_eax = native_cpuid_eax(1);
 
-	if (!find_blobs_in_containers(&cp) || !cp.data)
+	if (!find_blobs_in_containers(&cp))
 		return -EINVAL;
 
-	scan_containers(amd_cpio_bytes(cp.data, cp.size), cp.size, &desc);
-	if (!desc.mc || !desc.data)
+	cpio_data = amd_cpio_bytes(&cp);
+	if (!cpio_data)
 		return -EINVAL;
 
-	ret = _load_microcode_amd(x86_family(cpuid_1_eax), desc.data, desc.size);
+	scan_containers(cpio_data, cp.size, &desc);
+	const u8 *__safec_bidi_indexable __safec_nullable desc_data;
+
+	if (!amd_desc_mc(&desc))
+		return -EINVAL;
+	desc_data = amd_desc_data(&desc);
+	if (!desc_data)
+		return -EINVAL;
+
+	ret = _load_microcode_amd(x86_family(cpuid_1_eax), desc_data, desc.size);
 	if (ret > UCODE_UPDATED)
 		return -EINVAL;
 
@@ -1336,39 +1378,54 @@ early_initcall(save_microcode_in_initrd);
  *
  * These might be larger than 2K.
  */
-static enum ucode_state request_microcode_amd(int cpu, struct device *device)
+__unsafe static __always_inline u8 amd_cpu_x86(int cpu)
 {
-	char fw_name[36] = "amd-ucode/microcode_amd.bin";
-	struct cpuinfo_x86 *c = &cpu_data(cpu);
+	return cpu_data(cpu).x86;
+}
+
+__unsafe static __always_inline const u8 *__safec_bidi_indexable
+amd_fw_bytes(const struct firmware *fw)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, fw->data, fw->size);
+}
+
+__unsafe static enum ucode_state
+amd_load_fw_ucode(u8 x86, const char *__null_terminated _Noescape fw_name,
+		  struct device *device)
+{
 	enum ucode_state ret = UCODE_NFOUND;
 	const struct firmware *__single fw;
 	const u8 *__safec_bidi_indexable fw_data;
 
-	if (force_minrev)
-		return UCODE_NFOUND;
-
-	if (c->x86 >= 0x15)
-		snprintf(fw_name, sizeof(fw_name), "amd-ucode/microcode_amd_fam%.2xh.bin", c->x86);
-
-	if (request_firmware_direct(&fw, (const char *)fw_name, device)) {
+	if (request_firmware_direct(&fw, fw_name, device)) {
 		ucode_dbg("failed to load file %s\n", fw_name);
-		goto out;
+		return ret;
 	}
 
-	__unsafe {
-		fw_data = __unsafe_forge_bidi_indexable(const u8 *, fw->data, fw->size);
-	}
+	fw_data = amd_fw_bytes(fw);
 	ret = UCODE_ERROR;
 	if (!verify_container(fw_data, fw->size))
 		goto fw_release;
 
-	ret = load_microcode_amd(c->x86, fw_data, fw->size);
+	ret = load_microcode_amd(x86, fw_data, fw->size);
 
- fw_release:
+fw_release:
 	release_firmware(fw);
-
- out:
 	return ret;
+}
+
+static enum ucode_state request_microcode_amd(int cpu, struct device *device)
+{
+	char fw_name[36] = "amd-ucode/microcode_amd.bin";
+	u8 x86 = amd_cpu_x86(cpu);
+
+	if (force_minrev)
+		return UCODE_NFOUND;
+
+	if (x86 >= 0x15)
+		snprintf(fw_name, sizeof(fw_name), "amd-ucode/microcode_amd_fam%.2xh.bin", x86);
+
+	return amd_load_fw_ucode(x86, fw_name, device);
 }
 
 static void microcode_fini_cpu_amd(int cpu)

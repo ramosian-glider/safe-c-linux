@@ -86,28 +86,28 @@ struct boot_params boot_params;
  * recover it:
  */
 
-static struct resource rodata_resource = {
+__unsafe static struct resource rodata_resource = {
 	.name	= "Kernel rodata",
 	.start	= 0,
 	.end	= 0,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_SYSTEM_RAM
 };
 
-static struct resource data_resource = {
+__unsafe static struct resource data_resource = {
 	.name	= "Kernel data",
 	.start	= 0,
 	.end	= 0,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_SYSTEM_RAM
 };
 
-static struct resource code_resource = {
+__unsafe static struct resource code_resource = {
 	.name	= "Kernel code",
 	.start	= 0,
 	.end	= 0,
 	.flags	= IORESOURCE_BUSY | IORESOURCE_SYSTEM_RAM
 };
 
-static struct resource bss_resource = {
+__unsafe static struct resource bss_resource = {
 	.name	= "Kernel bss",
 	.start	= 0,
 	.end	= 0,
@@ -225,7 +225,7 @@ unsigned long saved_video_mode;
 #define RAMDISK_PROMPT_FLAG		0x8000
 #define RAMDISK_LOAD_FLAG		0x4000
 
-static char __initdata command_line[COMMAND_LINE_SIZE];
+__unsafe static char __initdata command_line[COMMAND_LINE_SIZE];
 #ifdef CONFIG_CMDLINE_BOOL
 char builtin_cmdline[COMMAND_LINE_SIZE] = CONFIG_CMDLINE;
 bool builtin_cmdline_added __ro_after_init;
@@ -255,10 +255,11 @@ static inline void __init copy_edd(void)
 }
 #endif
 
-void * __init extend_brk(size_t size, size_t align)
+__unsafe static __always_inline void *__bidi_indexable _Static
+setup_alloc_brk(size_t size, size_t align)
 {
 	size_t mask = align - 1;
-	void *__bidi_indexable ret;
+	void *__bidi_indexable _Static ret;
 
 	BUG_ON(_brk_start == 0);
 	BUG_ON(align & mask);
@@ -266,10 +267,15 @@ void * __init extend_brk(size_t size, size_t align)
 	_brk_end = (_brk_end + mask) & ~mask;
 	BUG_ON(_brk_end + size > (unsigned long)__brk_limit);
 
-	__unsafe {
-		ret = __unsafe_forge_bidi_indexable(void *, _brk_end, size);
-	}
+	ret = __unsafe_forge_bidi_indexable(void *, _brk_end, size);
 	_brk_end += size;
+
+	return ret;
+}
+
+void * __init extend_brk(size_t size, size_t align)
+{
+	void *__bidi_indexable _Static ret = setup_alloc_brk(size, align);
 
 	memset(ret, 0, size);
 
@@ -318,6 +324,13 @@ static u64 __init get_ramdisk_size(void)
 	return ramdisk_size;
 }
 
+__unsafe static __always_inline int __init
+setup_copy_initrd(unsigned long start, u64 ramdisk_image, u64 ramdisk_size)
+{
+	return copy_from_early_mem(__unsafe_forge_single(void *, start),
+				   ramdisk_image, ramdisk_size);
+}
+
 static void __init relocate_initrd(void)
 {
 	/* Assume only end is not page aligned */
@@ -338,16 +351,7 @@ static void __init relocate_initrd(void)
 	printk(KERN_INFO "Allocated new RAMDISK: [mem %#010llx-%#010llx]\n",
 	       relocated_ramdisk, relocated_ramdisk + ramdisk_size - 1);
 
-#ifdef __SAFE_C__
-	{
-		void *__single dst;
-
-		__unsafe { dst = __unsafe_forge_single(void *, initrd_start); }
-		ret = copy_from_early_mem(dst, ramdisk_image, ramdisk_size);
-	}
-#else
-	ret = copy_from_early_mem((void *)initrd_start, ramdisk_image, ramdisk_size);
-#endif
+	ret = setup_copy_initrd(initrd_start, ramdisk_image, ramdisk_size);
 	if (ret)
 		panic("Copy RAMDISK failed\n");
 
@@ -465,44 +469,13 @@ int __init ima_get_kexec_buffer(void **addr, size_t *size)
 }
 #endif
 
-#ifdef __SAFE_C__
-static inline struct kho_data *__single kho_data_from_void(void *__single p)
+__unsafe static __always_inline void __init
+setup_add_kho_mapped(u64 addr, u64 size)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct kho_data *, p);
-	}
-}
+	struct kho_data *__single __safec_nullable kho;
 
-static inline struct setup_data *__single setup_data_from_void(void *__single p)
-{
-	__unsafe {
-		return __unsafe_forge_single(struct setup_data *, p);
-	}
-}
-#else
-static inline struct kho_data *kho_data_from_void(void *p)
-{
-	return p;
-}
-
-static inline struct setup_data *setup_data_from_void(void *p)
-{
-	return p;
-}
-#endif
-
-static void __init add_kho(u64 phys_addr, u32 data_len)
-{
-	struct kho_data *__single kho;
-	u64 addr = phys_addr + sizeof(struct setup_data);
-	u64 size = data_len - sizeof(struct setup_data);
-
-	if (!IS_ENABLED(CONFIG_KEXEC_HANDOVER)) {
-		pr_warn("Passed KHO data, but CONFIG_KEXEC_HANDOVER not set. Ignoring.\n");
-		return;
-	}
-
-	kho = kho_data_from_void(early_memremap(addr, size));
+	kho = __unsafe_forge_single(struct kho_data *__safec_nullable,
+				    early_memremap(addr, size));
 	if (!kho) {
 		pr_warn("setup: failed to memremap kho data (0x%llx, 0x%llx)\n",
 			addr, size);
@@ -514,20 +487,64 @@ static void __init add_kho(u64 phys_addr, u32 data_len)
 	early_memunmap(kho, size);
 }
 
-static void __init parse_setup_data(void)
+__unsafe static __always_inline void __init
+setup_read_setup_data(u64 pa_data, u32 *data_len, u32 *data_type, u64 *pa_next)
 {
 	struct setup_data *__single data;
+
+	data = __unsafe_forge_single(struct setup_data *,
+				     early_memremap(pa_data, sizeof(*data)));
+	*data_len = data->len + sizeof(struct setup_data);
+	*data_type = data->type;
+	*pa_next = data->next;
+	early_memunmap(data, sizeof(*data));
+}
+
+__unsafe static __always_inline void __init
+setup_process_rng_seed(u64 pa_data, u32 data_len)
+{
+	struct setup_data *__single data;
+	u8 *__bidi_indexable seed;
+
+	data = __unsafe_forge_single(struct setup_data *,
+				     early_memremap(pa_data, data_len));
+#ifdef __SAFE_C__
+	seed = __unsafe_forge_bidi_indexable(u8 *,
+					     (unsigned long)data + offsetof(struct setup_data, data),
+					     data->len);
+#else
+	seed = data->data;
+#endif
+	add_bootloader_randomness(seed, data->len);
+	/* Zero seed for forward secrecy. */
+	memzero_explicit(seed, data->len);
+	/* Zero length in case we find ourselves back here by accident. */
+	memzero_explicit(&data->len, sizeof(data->len));
+	early_memunmap(data, data_len);
+}
+
+static void __init add_kho(u64 phys_addr, u32 data_len)
+{
+	u64 addr = phys_addr + sizeof(struct setup_data);
+	u64 size = data_len - sizeof(struct setup_data);
+
+	if (!IS_ENABLED(CONFIG_KEXEC_HANDOVER)) {
+		pr_warn("Passed KHO data, but CONFIG_KEXEC_HANDOVER not set. Ignoring.\n");
+		return;
+	}
+
+	setup_add_kho_mapped(addr, size);
+}
+
+static void __init parse_setup_data(void)
+{
 	u64 pa_data, pa_next;
 
 	pa_data = boot_params.hdr.setup_data;
 	while (pa_data) {
 		u32 data_len, data_type;
 
-		data = setup_data_from_void(early_memremap(pa_data, sizeof(*data)));
-		data_len = data->len + sizeof(struct setup_data);
-		data_type = data->type;
-		pa_next = data->next;
-		early_memunmap(data, sizeof(*data));
+		setup_read_setup_data(pa_data, &data_len, &data_type, &pa_next);
 
 		switch (data_type) {
 		case SETUP_E820_EXT:
@@ -546,15 +563,7 @@ static void __init parse_setup_data(void)
 			add_kho(pa_data, data_len);
 			break;
 		case SETUP_RNG_SEED:
-			data = setup_data_from_void(early_memremap(pa_data, data_len));
-			__unsafe {
-				add_bootloader_randomness(data->data, data->len);
-				/* Zero seed for forward secrecy. */
-				memzero_explicit(data->data, data->len);
-			}
-			/* Zero length in case we find ourselves back here by accident. */
-			memzero_explicit(&data->len, sizeof(data->len));
-			early_memunmap(data, data_len);
+			setup_process_rng_seed(pa_data, data_len);
 			break;
 		default:
 			break;
@@ -605,47 +614,67 @@ static void __init parse_boot_params(void)
 		root_mountflags &= ~MS_RDONLY;
 }
 
-static void __init memblock_x86_reserve_range_setup_data(void)
+__unsafe static __always_inline bool __init
+setup_reserve_setup_data_entry(u64 pa_data, u64 *pa_next)
 {
 	struct setup_indirect indirect_val;
-	struct setup_data *__single data;
-	u64 pa_data, pa_next;
+	struct setup_data *__single __safec_nullable data;
 	u32 len;
+
+	data = __unsafe_forge_single(struct setup_data *__safec_nullable,
+				     early_memremap(pa_data, sizeof(*data)));
+	if (!data) {
+		pr_warn("setup: failed to memremap setup_data entry\n");
+		return false;
+	}
+
+	len = sizeof(*data);
+	*pa_next = data->next;
+
+	memblock_reserve_kern(pa_data, sizeof(*data) + data->len);
+
+	if (data->type == SETUP_INDIRECT) {
+		len += data->len;
+		early_memunmap(data, sizeof(*data));
+		data = __unsafe_forge_single(struct setup_data *__safec_nullable,
+					     early_memremap(pa_data, len));
+		if (!data) {
+			pr_warn("setup: failed to memremap indirect setup_data\n");
+			return false;
+		}
+
+		{
+			const u8 *__bidi_indexable indirect_ptr;
+
+#ifdef __SAFE_C__
+			indirect_ptr = __unsafe_forge_bidi_indexable(const u8 *,
+								     (unsigned long)data + offsetof(struct setup_data, data),
+								     sizeof(indirect_val));
+#else
+			indirect_ptr = data->data;
+#endif
+			memcpy(&indirect_val, indirect_ptr, sizeof(indirect_val));
+		}
+
+		if (indirect_val.type != SETUP_INDIRECT)
+			memblock_reserve_kern(indirect_val.addr,
+					      indirect_val.len);
+	}
+
+	early_memunmap(data, len);
+	return true;
+}
+
+static void __init memblock_x86_reserve_range_setup_data(void)
+{
+	u64 pa_data, pa_next;
 
 	pa_data = boot_params.hdr.setup_data;
 	while (pa_data) {
-		data = setup_data_from_void(early_memremap(pa_data, sizeof(*data)));
-		if (!data) {
-			pr_warn("setup: failed to memremap setup_data entry\n");
+		if (!setup_reserve_setup_data_entry(pa_data, &pa_next))
 			return;
-		}
-
-		len = sizeof(*data);
-		pa_next = data->next;
-
-		memblock_reserve_kern(pa_data, sizeof(*data) + data->len);
-
-		if (data->type == SETUP_INDIRECT) {
-			len += data->len;
-			early_memunmap(data, sizeof(*data));
-			data = setup_data_from_void(early_memremap(pa_data, len));
-			if (!data) {
-				pr_warn("setup: failed to memremap indirect setup_data\n");
-				return;
-			}
-
-			__unsafe {
-				memcpy(&indirect_val, data->data,
-				       sizeof(indirect_val));
-			}
-
-			if (indirect_val.type != SETUP_INDIRECT)
-				memblock_reserve_kern(indirect_val.addr,
-						      indirect_val.len);
-		}
 
 		pa_data = pa_next;
-		early_memunmap(data, len);
 	}
 }
 
@@ -673,7 +702,7 @@ static void __init arch_reserve_crashkernel(void)
 	reserve_crashkernel_cma(cma_size);
 }
 
-static struct resource standard_io_resources[] = {
+__unsafe static struct resource standard_io_resources[] = {
 	{ .name = "dma1", .start = 0x00, .end = 0x1f,
 		.flags = IORESOURCE_BUSY | IORESOURCE_IO },
 	{ .name = "pic1", .start = 0x20, .end = 0x21,
@@ -793,6 +822,11 @@ static void __init trim_snb_memory(void)
 	}
 }
 
+__unsafe static __always_inline void __init setup_e820_update_table(void)
+{
+	e820__update_table(e820_table);
+}
+
 static void __init trim_bios_range(void)
 {
 	/*
@@ -813,9 +847,7 @@ static void __init trim_bios_range(void)
 	 */
 	e820__range_remove(BIOS_BEGIN, BIOS_END - BIOS_BEGIN, E820_TYPE_RAM);
 
-	__unsafe {
-		e820__update_table(e820_table);
-	}
+	setup_e820_update_table();
 }
 
 /* called before trim_bios_range() to spare extra sanitize */
@@ -917,6 +949,14 @@ static void __init x86_report_nx(void)
 	}
 }
 
+__unsafe static __always_inline void __init setup_init_mm(void)
+{
+	setup_initial_init_mm(__unsafe_forge_single(void *, _text),
+			      __unsafe_forge_single(void *, _etext),
+			      __unsafe_forge_single(void *, _edata),
+			      __unsafe_forge_single(void *, _brk_end));
+}
+
 /*
  * Determine if we were loaded by an EFI loader.  If so, then we have also been
  * passed the efi memmap, systab, etc., so we should use these data structures
@@ -929,7 +969,7 @@ static void __init x86_report_nx(void)
  *
  * Note: On x86_64, fixmaps are ready for use even before this is called.
  */
-void __init setup_arch(char **cmdline_p)
+void __init setup_arch(char *_Unchecked *cmdline_p)
 {
 #ifdef CONFIG_X86_32
 	memcpy(&boot_cpu_data, &new_cpu_data, sizeof(new_cpu_data));
@@ -1025,16 +1065,7 @@ void __init setup_arch(char **cmdline_p)
 
 	copy_edd();
 
-#ifdef __SAFE_C__
-	__unsafe {
-		setup_initial_init_mm(__unsafe_forge_single(void *, _text),
-				      __unsafe_forge_single(void *, _etext),
-				      __unsafe_forge_single(void *, _edata),
-				      __unsafe_forge_single(void *, _brk_end));
-	}
-#else
-	setup_initial_init_mm(_text, _etext, _edata, (void *)_brk_end);
-#endif
+	setup_init_mm();
 
 	/*
 	 * x86_configure_nx() is called before parse_early_param() to detect
@@ -1349,7 +1380,7 @@ void __init setup_arch(char **cmdline_p)
 
 #ifdef CONFIG_X86_32
 
-static struct resource video_ram_resource = {
+__unsafe static struct resource video_ram_resource = {
 	.name	= "Video RAM area",
 	.start	= 0xa0000,
 	.end	= 0xbffff,
@@ -1364,7 +1395,7 @@ void __init i386_reserve_resources(void)
 
 #endif /* CONFIG_X86_32 */
 
-static struct notifier_block kernel_offset_notifier = {
+__unsafe static struct notifier_block kernel_offset_notifier = {
 	.notifier_call = dump_kernel_offset
 };
 

@@ -295,7 +295,7 @@ void faux_device_destroy(struct faux_device *faux_dev)
 }
 EXPORT_SYMBOL_GPL(faux_device_destroy);
 
-__unsafe static inline struct device *__safec_nullable
+static inline struct device *__safec_nullable
 faux_register_root(int *err)
 {
 	struct device *root = root_device_register("faux");

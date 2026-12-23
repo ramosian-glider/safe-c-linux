@@ -28,7 +28,7 @@ struct hiddev {
 	refcount_t refcount;
 	struct mutex existancelock;
 	wait_queue_head_t wait;
-	struct hid_device *hid;
+	struct hid_device *_Unchecked hid;
 	struct list_head list;
 	spinlock_t list_lock;
 	bool initialized;

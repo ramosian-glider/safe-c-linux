@@ -6,12 +6,10 @@
 #include <linux/ipv6.h>
 #include <uapi/linux/icmpv6.h>
 
-static inline struct icmp6hdr *icmp6_hdr(const struct sk_buff *skb)
+__unsafe static inline struct icmp6hdr *icmp6_hdr(const struct sk_buff *skb)
 {
-	__unsafe {
-		return __unsafe_forge_single(struct icmp6hdr *,
-					     skb_transport_header(skb));
-	}
+	return __unsafe_forge_single(struct icmp6hdr *,
+				     skb_transport_header(skb));
 }
 
 #include <linux/netdevice.h>

@@ -252,7 +252,11 @@ struct ethtool_tunable {
 	__u32	id;
 	__u32	type_id;
 	__u32	len;
+#ifdef __SAFE_C__
+	void	*_Unchecked data[];
+#else
 	void	*data[];
+#endif
 };
 
 #define DOWNSHIFT_DEV_DEFAULT_COUNT	0xff

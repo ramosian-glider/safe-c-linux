@@ -9,3 +9,4 @@ obj-$(CONFIG_STI_CONSOLE)         += sticon.o
 obj-$(CONFIG_VGA_CONSOLE)         += vgacon.o
 
 SAFEC_OWNERSHIP_dummycon.o := y
+SAFEC_OWNERSHIP_vgacon.o := y

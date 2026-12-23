@@ -567,11 +567,6 @@ __unsafe static __always_inline bool __mm_vma_is_fsdax(struct vm_area_struct *vm
 	return vma_is_fsdax(vma);
 }
 
-__unsafe static __always_inline bool __mm_page_is_err(const struct page *page)
-{
-	return IS_ERR(page);
-}
-
 __unsafe static __always_inline void
 __mm_pfnmap_args_init(struct follow_pfnmap_args *args,
 		      struct vm_area_struct *vma, unsigned long addr)
@@ -833,18 +828,6 @@ __mm_folio_add_lru_vma_unchecked(struct folio *_Unchecked folio,
 				 struct vm_area_struct *vma)
 {
 	__unsafe { folio_add_lru_vma(folio, vma); }
-}
-
-__unsafe static __always_inline bool
-__mm_swap_is_err(const struct swap_info_struct *__safec_nullable si)
-{
-	return IS_ERR(si);
-}
-
-__unsafe static __always_inline bool
-__mm_folio_is_err(const struct folio *__safec_nullable folio)
-{
-	return IS_ERR(folio);
 }
 
 __unsafe static __always_inline int
@@ -6829,8 +6812,8 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 
 	/* Prevent swapoff from happening to us, and reject a bad entry. */
 	si = __mm_get_swap_device(entry);
-	if (!si || __mm_swap_is_err(si)) {
-		if (si && __mm_swap_is_err(si))
+	if (!si || IS_ERR(si)) {
+		if (si && IS_ERR(si))
 			ret = VM_FAULT_SIGBUS;
 		goto out;
 	}
@@ -6847,7 +6830,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		else
 			folio = swapin_readahead(entry, GFP_HIGHUSER_MOVABLE, vmf);
 
-		if (!folio || __mm_folio_is_err(folio)) {
+		if (!folio || IS_ERR(folio)) {
 			/*
 			 * Back out if somebody else faulted in this pte
 			 * while we released the pte lock.
@@ -6908,7 +6891,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		ret = VM_FAULT_OOM;
 		folio = swapcache;
 		goto out_page;
-	} else if (unlikely(__mm_folio_is_err(folio))) {
+	} else if (unlikely(IS_ERR(folio))) {
 		ret = VM_FAULT_HWPOISON;
 		folio = swapcache;
 		goto out_page;
@@ -7160,7 +7143,7 @@ unlock:
 	if (__mm_vmf_pte(vmf))
 		__mm_vmf_pte_unmap_unlock_self(vmf);
 out:
-	if (si && !__mm_swap_is_err(si))
+	if (si && !IS_ERR(si))
 		put_swap_device(si);
 	return ret;
 out_nomap:
@@ -7397,7 +7380,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 		return ret;
 	/* Returns NULL on OOM or ERR_PTR(-EAGAIN) if we must retry the fault */
 	folio = alloc_anon_folio(vmf);
-	if (__mm_folio_is_err(folio))
+	if (IS_ERR(folio))
 		return 0;
 	if (!folio)
 		goto oom;
@@ -9498,7 +9481,7 @@ static int __access_remote_vm(struct mm_struct *mm, unsigned long addr,
 
 		vma = __mm_remote_vma_get(&rvma);
 
-		if (__mm_page_is_err(page)) {
+		if (IS_ERR(page)) {
 			/* We might need to expand the stack to access it */
 			vma = vma_lookup(mm, addr);
 			if (!vma) {
@@ -9682,7 +9665,7 @@ int __copy_remote_mm_str(struct mm_struct *mm, unsigned long addr,
 
 		page = __mm_get_user_page_vma_remote(mm, addr, gup_flags, &rvma);
 		vma = __mm_remote_vma_get(&rvma);
-		if (__mm_page_is_err(page)) {
+		if (IS_ERR(page)) {
 			/*
 			 * Treat as a total failure for now until we decide how
 			 * to handle the CONFIG_HAVE_IOREMAP_PROT case and

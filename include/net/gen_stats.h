@@ -24,15 +24,15 @@ struct gnet_stats_basic_sync {
 struct net_rate_estimator;
 
 struct gnet_dump {
-	spinlock_t *      lock;
-	struct sk_buff *  skb;
-	struct nlattr *   tail;
+	spinlock_t *_Unchecked      lock;
+	struct sk_buff *_Unchecked  skb;
+	struct nlattr *_Unchecked   tail;
 
 	/* Backward compatibility */
 	int               compat_tc_stats;
 	int               compat_xstats;
 	int               padattr;
-	void *            xstats;
+	void *_Unchecked            xstats;
 	int               xstats_len;
 	struct tc_stats   tc_stats;
 };
@@ -55,8 +55,6 @@ void gnet_stats_add_basic(struct gnet_stats_basic_sync *bstats,
 int gnet_stats_copy_basic_hw(struct gnet_dump *d,
 			     const struct gnet_stats_basic_sync __percpu *cpu,
 			     const struct gnet_stats_basic_sync *b, bool running);
-int gnet_stats_copy_rate_est(struct gnet_dump *d,
-			     struct net_rate_estimator __rcu **ptr);
 int gnet_stats_copy_queue(struct gnet_dump *d,
 			  const struct gnet_stats_queue __percpu *cpu_q,
 			  const struct gnet_stats_queue *q, __u32 qlen);
@@ -67,6 +65,12 @@ int gnet_stats_copy_app(struct gnet_dump *d, void *st, int len);
 
 int gnet_stats_finish_copy(struct gnet_dump *d);
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+int gnet_stats_copy_rate_est(struct gnet_dump *d,
+			     struct net_rate_estimator __rcu **ptr);
 int gen_new_estimator(struct gnet_stats_basic_sync *bstats,
 		      struct gnet_stats_basic_sync __percpu *cpu_bstats,
 		      struct net_rate_estimator __rcu **rate_est,

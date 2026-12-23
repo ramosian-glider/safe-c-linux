@@ -36,4 +36,5 @@ SAFEC_OWNERSHIP_tty_jobctrl.o := y
 SAFEC_OWNERSHIP_tty_ldisc.o := y
 SAFEC_OWNERSHIP_tty_ldsem.o := y
 SAFEC_OWNERSHIP_tty_mutex.o := y
+SAFEC_OWNERSHIP_tty_io.o := y
 SAFEC_OWNERSHIP_tty_port.o := y

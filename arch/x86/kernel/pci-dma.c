@@ -18,28 +18,39 @@
 #include <xen/xen.h>
 #include <xen/swiotlb-xen.h>
 
-static bool disable_dac_quirk __read_mostly;
+__unsafe static bool disable_dac_quirk __read_mostly;
 
+#ifdef __SAFE_C__
+struct safec_dma_ops_box {
+	const struct dma_map_ops *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct safec_dma_ops_box __safec_dma_ops_box;
+__asm__(".globl dma_ops\n\t.set dma_ops, __safec_dma_ops_box");
+__ADDRESSABLE(__safec_dma_ops_box)
+asm(__stringify(___EXPORT_SYMBOL(dma_ops, "", "")));
+#define dma_ops (__safec_dma_ops_box.ptr)
+#else
 const struct dma_map_ops *__safec_nullable dma_ops;
 EXPORT_SYMBOL(dma_ops);
-
-#ifdef CONFIG_IOMMU_DEBUG
-int panic_on_overflow __read_mostly = 1;
-int force_iommu __read_mostly = 1;
-#else
-int panic_on_overflow __read_mostly = 0;
-int force_iommu __read_mostly = 0;
 #endif
 
-int iommu_merge __read_mostly = 0;
+#ifdef CONFIG_IOMMU_DEBUG
+__unsafe int panic_on_overflow __read_mostly = 1;
+__unsafe int force_iommu __read_mostly = 1;
+#else
+__unsafe int panic_on_overflow __read_mostly = 0;
+__unsafe int force_iommu __read_mostly = 0;
+#endif
 
-int no_iommu __read_mostly;
+__unsafe int iommu_merge __read_mostly = 0;
+
+__unsafe int no_iommu __read_mostly;
 /* Set this to 1 if there is a HW IOMMU in the system */
-int iommu_detected __read_mostly = 0;
+__unsafe int iommu_detected __read_mostly = 0;
 
 #ifdef CONFIG_SWIOTLB
-bool x86_swiotlb_enable;
-static unsigned int x86_swiotlb_flags;
+__unsafe bool x86_swiotlb_enable;
+__unsafe static unsigned int x86_swiotlb_flags;
 
 static void __init pci_swiotlb_detect(void)
 {
@@ -106,6 +117,18 @@ void __init pci_iommu_alloc(void)
 	swiotlb_init(x86_swiotlb_enable, x86_swiotlb_flags);
 }
 
+__unsafe static __always_inline const char *__null_terminated
+pci_dma_cstr(char *p)
+{
+	return __unsafe_forge_null_terminated(const char *, p);
+}
+
+__unsafe static __always_inline void
+pci_dma_gart_parse_options(const char *__null_terminated s)
+{
+	gart_parse_options(__unsafe_forge_single(char *, s));
+}
+
 static __init int iommu_setup(char *p)
 {
 #ifdef __SAFE_C__
@@ -117,9 +140,7 @@ static __init int iommu_setup(char *p)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, p);
-	}
+	s = pci_dma_cstr(p);
 	while (*s) {
 		if (!strncmp(s, "off", 3))
 			no_iommu = 1;
@@ -162,9 +183,7 @@ static __init int iommu_setup(char *p)
 		if (!strncmp(s, "nopt", 4))
 			iommu_set_default_translated(true);
 
-		__unsafe {
-			gart_parse_options(__unsafe_forge_single(char *, s));
-		}
+		pci_dma_gart_parse_options(s);
 
 		{
 			const char *__null_terminated __safec_nullable next = strchr(s, ',');

@@ -768,7 +768,7 @@ ptrace_register_breakpoint(struct task_struct *tsk, int len, int type,
 }
 
 #ifdef __SAFE_C__
-__unsafe static int
+static int
 __safec_register_and_set_ptrace_bp(struct task_struct *tsk, int slot, int len,
 				   int type, unsigned long addr, bool disabled)
 {

@@ -84,7 +84,7 @@
  * crashes its kernel from time to time, but low enough to at least not permit
  * overflowing 32-bit refcounts or the ldsem writer count.
  */
-static unsigned int oops_limit = 10000;
+__unsafe static unsigned int oops_limit = 10000;
 
 #ifdef CONFIG_SYSCTL
 static const struct ctl_table kern_exit_table[] = {
@@ -105,7 +105,7 @@ static __init int kernel_exit_sysctls_init(void)
 late_initcall(kernel_exit_sysctls_init);
 #endif
 
-static atomic_t oops_count = ATOMIC_INIT(0);
+__unsafe static atomic_t oops_count = ATOMIC_INIT(0);
 
 #ifdef CONFIG_SYSFS
 static ssize_t oops_count_show(struct kobject *kobj, struct kobj_attribute *attr,
@@ -114,7 +114,7 @@ static ssize_t oops_count_show(struct kobject *kobj, struct kobj_attribute *attr
 	return sysfs_emit(page, "%d\n", atomic_read(&oops_count));
 }
 
-static struct kobj_attribute oops_count_attr = __ATTR_RO(oops_count);
+__unsafe static struct kobj_attribute oops_count_attr = __ATTR_RO(oops_count);
 
 static __init int kernel_exit_sysfs_init(void)
 {
@@ -131,8 +131,20 @@ late_initcall(kernel_exit_sysfs_init);
  * For things release_task() would like to do *after* tasklist_lock is released.
  */
 struct release_task_post {
-	struct pid *pids[PIDTYPE_MAX];
+	struct pid *_Unchecked __safec_nullable pids[PIDTYPE_MAX];
 };
+
+__unsafe static inline void exit_detach_pid(struct release_task_post *post,
+					    struct task_struct *p,
+					    enum pid_type type)
+{
+	detach_pid((struct pid **)post->pids, p, type);
+}
+
+__unsafe static inline void exit_free_pids(struct release_task_post *post)
+{
+	free_pids((struct pid **)post->pids);
+}
 
 static void __unhash_process(struct release_task_post *post, struct task_struct *p,
 			     bool group_dead)
@@ -141,13 +153,13 @@ static void __unhash_process(struct release_task_post *post, struct task_struct 
 
 	nr_threads--;
 
-	detach_pid(post->pids, p, PIDTYPE_PID);
+	exit_detach_pid(post, p, PIDTYPE_PID);
 	wake_up_all(&pid->wait_pidfd);
 
 	if (group_dead) {
-		detach_pid(post->pids, p, PIDTYPE_TGID);
-		detach_pid(post->pids, p, PIDTYPE_PGID);
-		detach_pid(post->pids, p, PIDTYPE_SID);
+		exit_detach_pid(post, p, PIDTYPE_TGID);
+		exit_detach_pid(post, p, PIDTYPE_PGID);
+		exit_detach_pid(post, p, PIDTYPE_SID);
 
 		list_del_rcu(&p->tasks);
 		list_del_init(&p->sibling);
@@ -306,7 +318,7 @@ repeat:
 	exit_cred_namespaces(p);
 	add_device_randomness(&p->se.sum_exec_runtime,
 			      sizeof(p->se.sum_exec_runtime));
-	free_pids(post.pids);
+	exit_free_pids(&post);
 	release_thread(p);
 	/*
 	 * This task was already removed from the process/thread/pid lists and

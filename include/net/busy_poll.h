@@ -34,8 +34,8 @@ static inline bool napi_id_valid(unsigned int napi_id)
 #ifdef CONFIG_NET_RX_BUSY_POLL
 
 struct napi_struct;
-extern unsigned int sysctl_net_busy_read __read_mostly;
-extern unsigned int sysctl_net_busy_poll __read_mostly;
+__unsafe extern unsigned int sysctl_net_busy_read __read_mostly;
+__unsafe extern unsigned int sysctl_net_busy_poll __read_mostly;
 
 static inline bool net_busy_loop_on(void)
 {
@@ -146,7 +146,7 @@ static inline void skb_mark_napi_id(struct sk_buff *skb,
 }
 
 /* used in the protocol handler to propagate the napi_id to the socket */
-static inline void sk_mark_napi_id(struct sock *sk, const struct sk_buff *skb)
+__unsafe static inline void sk_mark_napi_id(struct sock *sk, const struct sk_buff *skb)
 {
 #ifdef CONFIG_NET_RX_BUSY_POLL
 	if (unlikely(READ_ONCE(sk->sk_napi_id) != skb->napi_id))
@@ -159,7 +159,7 @@ static inline void sk_mark_napi_id(struct sock *sk, const struct sk_buff *skb)
  * as sk->sk_napi_id and sk->sk_rx_queue_mapping content
  * needs to be set.
  */
-static inline void sk_mark_napi_id_set(struct sock *sk,
+__unsafe static inline void sk_mark_napi_id_set(struct sock *sk,
 				       const struct sk_buff *skb)
 {
 #ifdef CONFIG_NET_RX_BUSY_POLL

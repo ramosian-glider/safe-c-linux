@@ -387,16 +387,6 @@ __unsafe static inline struct sys_off_handler *sys_off_err(long err)
 	return ERR_PTR(err);
 }
 
-__unsafe static inline bool sys_off_is_err(const struct sys_off_handler *h)
-{
-	return IS_ERR(h);
-}
-
-__unsafe static inline int sys_off_ptr_err(const struct sys_off_handler *h)
-{
-	return PTR_ERR(h);
-}
-
 __unsafe static inline struct sys_off_handler *
 to_sys_off_handler(struct notifier_block *nb)
 {
@@ -486,7 +476,7 @@ register_sys_off_handler(enum sys_off_mode mode,
 	int err;
 
 	handler = alloc_sys_off_handler(priority);
-	if (sys_off_is_err(handler))
+	if (IS_ERR(handler))
 		return handler;
 
 	switch (mode) {
@@ -558,7 +548,7 @@ void unregister_sys_off_handler(struct sys_off_handler *handler)
 {
 	int err;
 
-	if (!handler || sys_off_is_err(handler))
+	if (!handler || IS_ERR(handler))
 		return;
 
 	if (handler->blocking) {
@@ -612,8 +602,8 @@ __unsafe int devm_register_sys_off_handler(struct device *dev,
 	struct sys_off_handler *handler;
 
 	handler = register_sys_off_handler(mode, priority, callback, cb_data);
-	if (sys_off_is_err(handler))
-		return sys_off_ptr_err(handler);
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
 	handler->dev = dev;
 
 	return devm_add_action_or_reset(dev,
@@ -701,8 +691,8 @@ __unsafe int register_platform_power_off(void (*power_off)(void))
 					   SYS_OFF_PRIO_PLATFORM,
 					   platform_power_off_notify,
 					   (void *)power_off);
-	if (sys_off_is_err(handler))
-		return sys_off_ptr_err(handler);
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
 
 	platform_power_off_handler_box.handler = handler;
 

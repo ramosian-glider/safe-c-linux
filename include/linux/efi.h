@@ -602,11 +602,11 @@ efi_guidcmp (efi_guid_t left, efi_guid_t right)
 	return memcmp(&left, &right, sizeof (efi_guid_t));
 }
 
-static inline char *
+__unsafe static inline char *
 efi_guid_to_str(const efi_guid_t *guid, char *out)
 {
 	sprintf(out, "%pUl", guid->b);
-        return out;
+	return out;
 }
 
 extern void efi_init (void);

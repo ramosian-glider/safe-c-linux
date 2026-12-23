@@ -77,7 +77,7 @@
  * crng_init is protected by base_crng->lock, and only increases
  * its value (from empty->early->ready).
  */
-static enum {
+__unsafe static enum {
 	CRNG_EMPTY = 0, /* Little to no entropy collected */
 	CRNG_EARLY = 1, /* At least POOL_EARLY_BITS collected */
 	CRNG_READY = 2  /* Fully initialized with POOL_READY_BITS collected */
@@ -85,14 +85,17 @@ static enum {
 static DEFINE_STATIC_KEY_FALSE(crng_is_ready);
 #define crng_ready() (static_branch_likely(&crng_is_ready) || crng_init >= CRNG_READY)
 /* Various types of waiters for crng_init->CRNG_READY transition. */
-static DECLARE_WAIT_QUEUE_HEAD(crng_init_wait);
-static struct fasync_struct *__safec_nullable fasync;
-static ATOMIC_NOTIFIER_HEAD(random_ready_notifier);
+__unsafe static DECLARE_WAIT_QUEUE_HEAD(crng_init_wait);
+struct safec_fasync_box {
+	struct fasync_struct *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_fasync_box random_fasync_box;
+__unsafe static ATOMIC_NOTIFIER_HEAD(random_ready_notifier);
 
 /* Control how we warn userspace. */
-static struct ratelimit_state urandom_warning =
+__unsafe static struct ratelimit_state urandom_warning =
 	RATELIMIT_STATE_INIT_FLAGS("urandom_warning", HZ, 3, RATELIMIT_MSG_ON_RELEASE);
-static int ratelimit_disable __read_mostly = 0;
+__unsafe static int ratelimit_disable __read_mostly = 0;
 module_param_named(ratelimit_disable, ratelimit_disable, int, 0644);
 MODULE_PARM_DESC(ratelimit_disable, "Disable random ratelimit suppression");
 
@@ -149,18 +152,24 @@ EXPORT_SYMBOL(wait_for_random_bytes);
  * sure it is required. Most users should instead be able to test
  * `rng_is_initialized()` on demand, or make use of `get_random_bytes_wait()`.
  */
+__unsafe static __always_inline int
+random_call_or_register_ready(struct notifier_block *nb)
+{
+	if (crng_ready()) {
+		nb->notifier_call(nb, 0, NULL);
+		return 0;
+	}
+	return raw_notifier_chain_register(
+		(struct raw_notifier_head *)&random_ready_notifier.head, nb);
+}
+
 int __cold execute_with_initialized_rng(struct notifier_block *nb)
 {
 	unsigned long flags;
-	int ret = 0;
+	int ret;
 
 	spin_lock_irqsave(&random_ready_notifier.lock, flags);
-	__unsafe {
-		if (crng_ready())
-			nb->notifier_call(nb, 0, NULL);
-		else
-			ret = raw_notifier_chain_register((struct raw_notifier_head *)&random_ready_notifier.head, nb);
-	}
+	ret = random_call_or_register_ready(nb);
 	spin_unlock_irqrestore(&random_ready_notifier.lock, flags);
 	return ret;
 }
@@ -199,12 +208,12 @@ enum {
 	CRNG_RESEED_INTERVAL = 60 * HZ
 };
 
-static struct {
+__unsafe static struct {
 	u8 key[CHACHA_KEY_SIZE] __aligned(__alignof__(long));
 	unsigned long generation;
 	spinlock_t lock;
 } base_crng = {
-	.lock = __SPIN_LOCK_UNLOCKED(base_crng.lock)
+	.lock = __SPIN_LOCK_INITIALIZER(base_crng.lock)
 };
 
 struct crng {
@@ -218,6 +227,8 @@ static DEFINE_PER_CPU(struct crng, crngs) = {
 	.lock = INIT_LOCAL_LOCK(crngs.lock),
 };
 
+__unsafe static bool crng_early_boot = true;
+
 /*
  * Return the interval until the next reseeding, which is normally
  * CRNG_RESEED_INTERVAL, but during early boot, it is at an interval
@@ -225,19 +236,15 @@ static DEFINE_PER_CPU(struct crng, crngs) = {
  */
 static unsigned int crng_reseed_interval(void)
 {
-	__unsafe {
-		static bool early_boot = true;
-
-		if (unlikely(READ_ONCE(early_boot))) {
-			time64_t uptime = ktime_get_seconds();
-			if (uptime >= CRNG_RESEED_INTERVAL / HZ * 2)
-				WRITE_ONCE(early_boot, false);
-			else
-				return max_t(unsigned int, CRNG_RESEED_START_INTERVAL,
-					     (unsigned int)uptime / 2 * HZ);
-		}
-		return CRNG_RESEED_INTERVAL;
+	if (unlikely(READ_ONCE(crng_early_boot))) {
+		time64_t uptime = ktime_get_seconds();
+		if (uptime >= CRNG_RESEED_INTERVAL / HZ * 2)
+			WRITE_ONCE(crng_early_boot, false);
+		else
+			return max_t(unsigned int, CRNG_RESEED_START_INTERVAL,
+				     (unsigned int)uptime / 2 * HZ);
 	}
+	return CRNG_RESEED_INTERVAL;
 }
 
 /* Used by crng_reseed() and crng_make_state() to extract a new seed from the input pool. */
@@ -245,10 +252,25 @@ static void extract_entropy(void *buf, size_t len);
 
 static void crng_reseed(struct work_struct *work);
 #ifdef __SAFE_C__
-static struct delayed_work next_reseed;
+__unsafe static struct delayed_work next_reseed;
 #else
 static DECLARE_DELAYED_WORK(next_reseed, crng_reseed);
 #endif
+
+__unsafe static __always_inline void crng_schedule_next_reseed(void)
+{
+	if (likely(system_dfl_wq))
+		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq),
+				   &next_reseed, crng_reseed_interval());
+}
+
+__unsafe static __always_inline void
+crng_update_vdso_generation(unsigned long next_gen)
+{
+	if (IS_ENABLED(CONFIG_VDSO_GETRANDOM))
+		smp_store_release((unsigned long *)&vdso_k_rng_data->generation,
+				  next_gen + 1);
+}
 
 /* This extracts a new crng key from the input pool. */
 static void __crng_reseed(void)
@@ -258,10 +280,7 @@ static void __crng_reseed(void)
 	u8 key[CHACHA_KEY_SIZE];
 
 	/* Immediately schedule the next reseeding, so that it fires sooner rather than later. */
-	__unsafe {
-		if (likely(system_dfl_wq))
-			queue_delayed_work(system_dfl_wq, &next_reseed, crng_reseed_interval());
-	}
+	crng_schedule_next_reseed();
 
 	extract_entropy(key, sizeof(key));
 
@@ -291,8 +310,7 @@ static void __crng_reseed(void)
 	 * because the vDSO side only checks whether the value changed, without
 	 * actually using or interpreting the value.
 	 */
-	if (IS_ENABLED(CONFIG_VDSO_GETRANDOM))
-		smp_store_release((unsigned long *)&vdso_k_rng_data->generation, next_gen + 1);
+	crng_update_vdso_generation(next_gen);
 
 	if (!static_branch_likely(&crng_is_ready))
 		crng_init = CRNG_READY;
@@ -319,6 +337,11 @@ static void crng_reseed(struct work_struct *work)
  * safer to set the random_data parameter to &chacha_state->x[4]
  * so that this function overwrites it before returning.
  */
+__unsafe static __always_inline void crng_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
 static void crng_fast_key_erasure(u8 key[CHACHA_KEY_SIZE],
 				  struct chacha_state *chacha_state,
 				  u8 *__safec_counted_by(random_data_len) random_data,
@@ -326,7 +349,7 @@ static void crng_fast_key_erasure(u8 key[CHACHA_KEY_SIZE],
 {
 	u8 first_block[CHACHA_BLOCK_SIZE];
 
-	BUG_ON(random_data_len > 32);
+	crng_bug_on(random_data_len > 32);
 
 	chacha_init_consts(chacha_state);
 	memcpy(&chacha_state->x[4], key, CHACHA_KEY_SIZE);
@@ -343,9 +366,9 @@ static void crng_fast_key_erasure(u8 key[CHACHA_KEY_SIZE],
  * random data. It also returns up to 32 bytes on its own of random data
  * that may be used; random_data_len may not be greater than 32.
  */
-static void crng_make_state(struct chacha_state *chacha_state,
-			    u8 *__safec_counted_by(random_data_len) random_data,
-			    size_t random_data_len)
+__unsafe static void crng_make_state(struct chacha_state *chacha_state,
+				     u8 *__safec_counted_by(random_data_len) random_data,
+				     size_t random_data_len)
 {
 	unsigned long flags;
 	struct crng *crng;
@@ -402,25 +425,17 @@ static void crng_make_state(struct chacha_state *chacha_state,
 	local_unlock_irqrestore(&crngs.lock, flags);
 }
 
-static void _get_random_bytes(void *buf, size_t len)
+__unsafe static void _get_random_bytes(void *buf, size_t len)
 {
 	struct chacha_state chacha_state;
 	u8 tmp[CHACHA_BLOCK_SIZE];
 	size_t first_block_len;
-#ifdef __SAFE_C__
 	u8 *__bidi_indexable p;
-#else
-	u8 *p = buf;
-#endif
 
 	if (!len)
 		return;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(u8 *, buf, len);
-	}
-#endif
+	p = __unsafe_forge_bidi_indexable(u8 *, buf, len);
 	first_block_len = min_t(size_t, 32, len);
 	crng_make_state(&chacha_state, p, first_block_len);
 	len -= first_block_len;
@@ -457,13 +472,24 @@ void get_random_bytes(void *buf, size_t len)
 }
 EXPORT_SYMBOL(get_random_bytes);
 
+__unsafe static __always_inline size_t
+random_iov_iter_count(const struct iov_iter *i)
+{
+	return iov_iter_count(i);
+}
+
+__unsafe static __always_inline bool random_signal_pending(void)
+{
+	return signal_pending(current);
+}
+
 static ssize_t get_random_bytes_user(struct iov_iter *iter)
 {
 	struct chacha_state chacha_state;
 	u8 block[CHACHA_BLOCK_SIZE];
 	size_t ret = 0, copied;
 
-	if (unlikely(!iov_iter_count(iter)))
+	if (unlikely(!random_iov_iter_count(iter)))
 		return 0;
 
 	/*
@@ -478,7 +504,7 @@ static ssize_t get_random_bytes_user(struct iov_iter *iter)
 	 * use chacha_state after, so we can simply return those bytes to
 	 * the user directly.
 	 */
-	if (iov_iter_count(iter) <= CHACHA_KEY_SIZE) {
+	if (random_iov_iter_count(iter) <= CHACHA_KEY_SIZE) {
 		ret = copy_to_iter(&chacha_state.x[4], CHACHA_KEY_SIZE, iter);
 		goto out_zero_chacha;
 	}
@@ -490,12 +516,12 @@ static ssize_t get_random_bytes_user(struct iov_iter *iter)
 
 		copied = copy_to_iter(block, sizeof(block), iter);
 		ret += copied;
-		if (!iov_iter_count(iter) || copied != sizeof(block))
+		if (!random_iov_iter_count(iter) || copied != sizeof(block))
 			break;
 
 		BUILD_BUG_ON(PAGE_SIZE % sizeof(block) != 0);
 		if (ret % PAGE_SIZE == 0) {
-			if (signal_pending(current))
+			if (random_signal_pending())
 				break;
 			cond_resched();
 		}
@@ -534,7 +560,7 @@ static DEFINE_PER_CPU(struct batch_ ##type, batched_entropy_ ##type) = {	\
 	.position = UINT_MAX							\
 };										\
 										\
-type get_random_ ##type(void)							\
+__unsafe type get_random_ ##type(void)						\
 {										\
 	type ret;								\
 	unsigned long flags;							\
@@ -651,7 +677,7 @@ enum {
 	POOL_EARLY_BITS = POOL_READY_BITS / 2 /* When crng_init->CRNG_EARLY */
 };
 
-static struct {
+__unsafe static struct {
 	struct blake2s_ctx hash;
 	spinlock_t lock;
 	unsigned int init_bits;
@@ -660,19 +686,14 @@ static struct {
 		    BLAKE2S_IV1, BLAKE2S_IV2, BLAKE2S_IV3, BLAKE2S_IV4,
 		    BLAKE2S_IV5, BLAKE2S_IV6, BLAKE2S_IV7 },
 	.hash.outlen = BLAKE2S_HASH_SIZE,
-	.lock = __SPIN_LOCK_UNLOCKED(input_pool.lock),
+	.lock = __SPIN_LOCK_INITIALIZER(input_pool.lock),
 };
 
-static void _mix_pool_bytes(const void *buf, size_t len)
+__unsafe static void _mix_pool_bytes(const void *buf, size_t len)
 {
-#ifdef __SAFE_C__
-	const u8 *__bidi_indexable p;
+	const u8 *__bidi_indexable p = __unsafe_forge_bidi_indexable(const u8 *, buf, len);
 
-	__unsafe { p = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
 	blake2s_update(&input_pool.hash, p, len);
-#else
-	blake2s_update(&input_pool.hash, buf, len);
-#endif
 }
 
 /*
@@ -693,7 +714,7 @@ static void mix_pool_bytes(const void *buf, size_t len)
  * This is an HKDF-like construction for using the hashed collected entropy
  * as a PRF key, that's then expanded block-by-block.
  */
-static void extract_entropy(void *buf, size_t len)
+__unsafe static void extract_entropy(void *buf, size_t len)
 {
 	unsigned long flags;
 	u8 seed[BLAKE2S_HASH_SIZE], next_key[BLAKE2S_HASH_SIZE];
@@ -702,13 +723,7 @@ static void extract_entropy(void *buf, size_t len)
 		size_t counter;
 	} block;
 	size_t i, longs;
-#ifdef __SAFE_C__
-	u8 *__bidi_indexable p;
-
-	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, buf, len); }
-#else
-	u8 *p = buf;
-#endif
+	u8 *__bidi_indexable p = __unsafe_forge_bidi_indexable(u8 *, buf, len);
 
 	for (i = 0; i < ARRAY_SIZE(block.rdseed);) {
 		longs = arch_get_random_seed_longs(&block.rdseed[i], ARRAY_SIZE(block.rdseed) - i);
@@ -753,10 +768,18 @@ static void extract_entropy(void *buf, size_t len)
 #define credit_init_bits(bits) if (!crng_ready()) _credit_init_bits(bits)
 
 #ifdef __SAFE_C__
-static struct work_struct crng_set_ready_work;
+__unsafe static struct work_struct crng_set_ready_work;
 #else
 static DECLARE_WORK(crng_set_ready_work, crng_set_ready);
 #endif
+
+__unsafe static __always_inline void random_notify_crng_ready(void)
+{
+	if (system_dfl_wq)
+		queue_work(system_dfl_wq, &crng_set_ready_work);
+	atomic_notifier_call_chain(&random_ready_notifier, 0, NULL);
+	kill_fasync(&random_fasync_box.ptr, SIGIO, POLL_IN);
+}
 
 static void __cold _credit_init_bits(size_t bits)
 {
@@ -776,14 +799,7 @@ static void __cold _credit_init_bits(size_t bits)
 
 	if (orig < POOL_READY_BITS && new >= POOL_READY_BITS) {
 		__crng_reseed(); /* Sets crng_init to CRNG_READY under base_crng.lock. */
-		__unsafe {
-			if (system_dfl_wq)
-				queue_work(system_dfl_wq, &crng_set_ready_work);
-		}
-		__unsafe {
-			atomic_notifier_call_chain(&random_ready_notifier, 0, NULL);
-			kill_fasync(&fasync, SIGIO, POLL_IN);
-		}
+		random_notify_crng_ready();
 		pr_notice("crng init done\n");
 		m = ratelimit_state_get_miss(&urandom_warning);
 		if (m)
@@ -811,7 +827,7 @@ static void __cold _credit_init_bits(size_t bits)
  *	void add_hwgenerator_randomness(const void *buf, size_t len, size_t entropy, bool sleep_after);
  *	void add_bootloader_randomness(const void *buf, size_t len);
  *	void add_vmfork_randomness(const void *unique_vm_id, size_t len);
- *	void add_interrupt_randomness(int irq);
+ *	__unsafe void add_interrupt_randomness(int irq);
  *	void add_input_randomness(unsigned int type, unsigned int code, unsigned int value);
  *	void add_disk_randomness(struct gendisk *disk);
  *
@@ -855,8 +871,8 @@ static void __cold _credit_init_bits(size_t bits)
  *
  **********************************************************************/
 
-static bool trust_cpu __initdata = true;
-static bool trust_bootloader __initdata = true;
+__unsafe static bool trust_cpu __initdata = true;
+__unsafe static bool trust_bootloader __initdata = true;
 static int __init parse_trust_cpu(char *arg)
 {
 	__unsafe { return kstrtobool(arg, &trust_cpu); }
@@ -893,11 +909,16 @@ static int random_pm_notification(struct notifier_block *nb, unsigned long actio
 	return 0;
 }
 
-static struct notifier_block pm_notifier = { .notifier_call = random_pm_notification };
+__unsafe static struct notifier_block pm_notifier = { .notifier_call = random_pm_notification };
 
 #ifdef __SAFE_C__
 static void __init safec_init_irq_randomness(void);
 #endif
+
+__unsafe static __always_inline void random_mix_utsname(void)
+{
+	_mix_pool_bytes(init_utsname(), sizeof(*(init_utsname())));
+}
 
 /*
  * This is called extremely early, before time keeping functionality is
@@ -935,12 +956,9 @@ void __init random_init_early(const char *command_line)
 		++i;
 	}
 
-	_mix_pool_bytes(init_utsname(), sizeof(*(init_utsname())));
-#ifdef __SAFE_C__
-	_mix_pool_bytes(__unsafe_null_terminated_to_indexable(command_line), strlen(command_line));
-#else
-	_mix_pool_bytes(command_line, strlen(command_line));
-#endif
+	random_mix_utsname();
+	_mix_pool_bytes(__unsafe_null_terminated_to_indexable(command_line),
+			strlen(command_line));
 
 	/* Reseed if already seeded by earlier phases. */
 	if (crng_ready())
@@ -1031,7 +1049,7 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
 }
 
 #if IS_ENABLED(CONFIG_VMGENID)
-static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
+__unsafe static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
 
 /*
  * Handle a new unique VM ID, which is unique, not secret, so we
@@ -1042,7 +1060,7 @@ void __cold add_vmfork_randomness(const void *unique_vm_id, size_t len)
 {
 	add_device_randomness(unique_vm_id, len);
 	if (crng_ready()) {
-		crng_reseed(NULL);
+		__crng_reseed();
 		pr_notice("crng reseeded due to virtual machine fork\n");
 	}
 	blocking_notifier_call_chain(&vmfork_chain, 0, NULL);
@@ -1071,7 +1089,7 @@ struct fast_pool {
 	struct timer_list mix;
 };
 
-static void mix_interrupt_randomness(struct timer_list *work);
+__unsafe static void mix_interrupt_randomness(struct timer_list *work);
 
 static DEFINE_PER_CPU(struct fast_pool, irq_randomness) = {
 #ifdef CONFIG_64BIT
@@ -1089,15 +1107,13 @@ static DEFINE_PER_CPU(struct fast_pool, irq_randomness) = {
 };
 
 #ifdef __SAFE_C__
-static void __init safec_init_irq_randomness(void)
+__unsafe static void __init safec_init_irq_randomness(void)
 {
 	int cpu;
 
 	for_each_possible_cpu(cpu) {
-		__unsafe {
-			timer_setup(&per_cpu(irq_randomness, cpu).mix,
-				    mix_interrupt_randomness, 0);
-		}
+		timer_setup(&per_cpu(irq_randomness, cpu).mix,
+			    mix_interrupt_randomness, 0);
 	}
 }
 #endif
@@ -1141,7 +1157,7 @@ int __cold random_online_cpu(unsigned int cpu)
 }
 #endif
 
-static void mix_interrupt_randomness(struct timer_list *work)
+__unsafe static void mix_interrupt_randomness(struct timer_list *work)
 {
 	struct fast_pool *fast_pool = container_of(work, struct fast_pool, mix);
 	/*
@@ -1177,7 +1193,7 @@ static void mix_interrupt_randomness(struct timer_list *work)
 	memzero_explicit(pool, sizeof(pool));
 }
 
-void add_interrupt_randomness(int irq)
+__unsafe void add_interrupt_randomness(int irq)
 {
 	enum { MIX_INFLIGHT = 1U << 31 };
 	unsigned long entropy = random_get_entropy();
@@ -1216,6 +1232,17 @@ struct timer_rand_state {
  * value "num" is also added to the pool; it should somehow describe
  * the type of event that just happened.
  */
+__unsafe static __always_inline void
+random_fast_mix_irq(unsigned long entropy, unsigned int num)
+{
+	fast_mix(this_cpu_ptr(&irq_randomness)->pool, entropy, num);
+}
+
+__unsafe static __always_inline void random_irq_add_bits(unsigned int bits)
+{
+	this_cpu_ptr(&irq_randomness)->count += max(1u, bits * 64) - 1;
+}
+
 static void add_timer_randomness(struct timer_rand_state *state, unsigned int num)
 {
 	unsigned long entropy = random_get_entropy(), now = jiffies, flags;
@@ -1227,7 +1254,7 @@ static void add_timer_randomness(struct timer_rand_state *state, unsigned int nu
 	 * sometime after, so mix into the fast pool.
 	 */
 	if (in_hardirq()) {
-		fast_mix(this_cpu_ptr(&irq_randomness)->pool, entropy, num);
+		random_fast_mix_irq(entropy, num);
 	} else {
 		spin_lock_irqsave(&input_pool.lock, flags);
 		_mix_pool_bytes(&entropy, sizeof(entropy));
@@ -1277,25 +1304,23 @@ static void add_timer_randomness(struct timer_rand_state *state, unsigned int nu
 	 * and then subtract one to account for the extra one added.
 	 */
 	if (in_hardirq())
-		this_cpu_ptr(&irq_randomness)->count += max(1u, bits * 64) - 1;
+		random_irq_add_bits(bits);
 	else
 		_credit_init_bits(bits);
 }
 
+__unsafe static unsigned char input_last_value;
+__unsafe static struct timer_rand_state input_timer_state = { INITIAL_JIFFIES };
+
 void add_input_randomness(unsigned int type, unsigned int code, unsigned int value)
 {
-	__unsafe {
-		static unsigned char last_value;
-		static struct timer_rand_state input_timer_state = { INITIAL_JIFFIES };
+	/* Ignore autorepeat and the like. */
+	if (value == input_last_value)
+		return;
 
-		/* Ignore autorepeat and the like. */
-		if (value == last_value)
-			return;
-
-		last_value = value;
-		add_timer_randomness(&input_timer_state,
-				     (type << 4) ^ code ^ (code >> 4) ^ value);
-	}
+	input_last_value = value;
+	add_timer_randomness(&input_timer_state,
+			     (type << 4) ^ code ^ (code >> 4) ^ value);
 }
 EXPORT_SYMBOL_GPL(add_input_randomness);
 
@@ -1343,7 +1368,7 @@ struct entropy_timer_state {
  *
  * So the re-arming always happens in the entropy loop itself.
  */
-static void __cold entropy_timer(struct timer_list *timer)
+__unsafe static void __cold entropy_timer(struct timer_list *timer)
 {
 	struct entropy_timer_state *state = container_of(timer, struct entropy_timer_state, timer);
 	unsigned long entropy = random_get_entropy();
@@ -1357,21 +1382,14 @@ static void __cold entropy_timer(struct timer_list *timer)
  * If we have an actual cycle counter, see if we can generate enough entropy
  * with timing noise.
  */
-static void __cold try_to_generate_entropy(void)
+__unsafe static void __cold try_to_generate_entropy(void)
 {
 	enum { NUM_TRIAL_SAMPLES = 8192, MAX_SAMPLES_PER_BIT = HZ / 15 };
 	u8 stack_bytes[sizeof(struct entropy_timer_state) + SMP_CACHE_BYTES - 1];
-#ifdef __SAFE_C__
-	struct entropy_timer_state *__single stack;
-
-	__unsafe {
-		stack = __unsafe_forge_single(struct entropy_timer_state *,
-					      ALIGN((unsigned long)stack_bytes,
-						    SMP_CACHE_BYTES));
-	}
-#else
-	struct entropy_timer_state *stack = PTR_ALIGN((void *)stack_bytes, SMP_CACHE_BYTES);
-#endif
+	struct entropy_timer_state *__single stack =
+		__unsafe_forge_single(struct entropy_timer_state *,
+				      ALIGN((unsigned long)stack_bytes,
+					    SMP_CACHE_BYTES));
 	unsigned int i, num_different = 0;
 	unsigned long last = random_get_entropy();
 	cpumask_var_t timer_cpus;
@@ -1388,9 +1406,7 @@ static void __cold try_to_generate_entropy(void)
 		return;
 
 	atomic_set(&stack->samples, 0);
-	__unsafe {
-		timer_setup_on_stack(&stack->timer, entropy_timer, 0);
-	}
+	timer_setup_on_stack(&stack->timer, entropy_timer, 0);
 	if (!alloc_cpumask_var(&timer_cpus, GFP_KERNEL))
 		goto out;
 
@@ -1513,19 +1529,19 @@ static ssize_t write_pool_user(struct iov_iter *iter)
 	ssize_t ret = 0;
 	size_t copied;
 
-	if (unlikely(!iov_iter_count(iter)))
+	if (unlikely(!random_iov_iter_count(iter)))
 		return 0;
 
 	for (;;) {
 		copied = copy_from_iter(block, sizeof(block), iter);
 		ret += copied;
 		mix_pool_bytes(block, copied);
-		if (!iov_iter_count(iter) || copied != sizeof(block))
+		if (!random_iov_iter_count(iter) || copied != sizeof(block))
 			break;
 
 		BUILD_BUG_ON(PAGE_SIZE % sizeof(block) != 0);
 		if (ret % PAGE_SIZE == 0) {
-			if (signal_pending(current))
+			if (random_signal_pending())
 				break;
 			cond_resched();
 		}
@@ -1540,6 +1556,20 @@ static ssize_t random_write_iter(struct kiocb *kiocb, struct iov_iter *iter)
 	return write_pool_user(iter);
 }
 
+__unsafe static __always_inline void
+urandom_warn_uninit(const struct iov_iter *iter)
+{
+	static int maxwarn = 10;
+
+	if (!ratelimit_disable && maxwarn <= 0)
+		ratelimit_state_inc_miss(&urandom_warning);
+	else if (ratelimit_disable || __ratelimit(&urandom_warning)) {
+		--maxwarn;
+		pr_notice("%s: uninitialized urandom read (%zu bytes read)\n",
+			  current->comm, iov_iter_count(iter));
+	}
+}
+
 static ssize_t urandom_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
 {
 	/*
@@ -1549,30 +1579,24 @@ static ssize_t urandom_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
 	if (!crng_ready())
 		try_to_generate_entropy();
 
-	if (!crng_ready()) {
-		__unsafe {
-			static int maxwarn = 10;
-
-			if (!ratelimit_disable && maxwarn <= 0)
-				ratelimit_state_inc_miss(&urandom_warning);
-			else if (ratelimit_disable || __ratelimit(&urandom_warning)) {
-				--maxwarn;
-				pr_notice("%s: uninitialized urandom read (%zu bytes read)\n",
-					  current->comm, iov_iter_count(iter));
-			}
-		}
-	}
+	if (!crng_ready())
+		urandom_warn_uninit(iter);
 
 	return get_random_bytes_user(iter);
+}
+
+__unsafe static __always_inline bool
+random_is_nonblock(const struct kiocb *kiocb)
+{
+	return (kiocb->ki_flags & (IOCB_NOWAIT | IOCB_NOIO)) ||
+	       (kiocb->ki_filp->f_flags & O_NONBLOCK);
 }
 
 static ssize_t random_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
 {
 	int ret;
 
-	if (!crng_ready() &&
-	    ((kiocb->ki_flags & (IOCB_NOWAIT | IOCB_NOIO)) ||
-	     (kiocb->ki_filp->f_flags & O_NONBLOCK)))
+	if (!crng_ready() && random_is_nonblock(kiocb))
 		return -EAGAIN;
 
 	ret = wait_for_random_bytes();
@@ -1581,18 +1605,11 @@ static ssize_t random_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
 	return get_random_bytes_user(iter);
 }
 
-static long random_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+__unsafe static long random_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	int __user *__bidi_indexable p;
-
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(int __user *, arg,
-						    2 * sizeof(int));
-	}
-#else
-	int __user *p = (int __user *)arg;
-#endif
+	int __user *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(int __user *, arg,
+					      2 * sizeof(int));
 	int ent_count;
 
 	switch (cmd) {
@@ -1624,14 +1641,8 @@ static long random_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			return -EINVAL;
 		if (get_user(len, p++))
 			return -EFAULT;
-#ifdef __SAFE_C__
-		__unsafe {
-			ubuf = __unsafe_forge_single(void __user *,
-						     arg + 2 * sizeof(int));
-		}
-#else
-		ubuf = p;
-#endif
+		ubuf = __unsafe_forge_single(void __user *,
+					     arg + 2 * sizeof(int));
 		ret = import_ubuf(ITER_SOURCE, ubuf, len, &iter);
 		if (unlikely(ret))
 			return ret;
@@ -1662,9 +1673,9 @@ static long random_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 	}
 }
 
-static int random_fasync(int fd, struct file *filp, int on)
+__unsafe static int random_fasync(int fd, struct file *filp, int on)
 {
-	__unsafe { return fasync_helper(fd, filp, on, &fasync); }
+	return fasync_helper(fd, filp, on, &random_fasync_box.ptr);
 }
 
 const struct file_operations random_fops = {
@@ -1725,18 +1736,18 @@ const struct file_operations urandom_fops = {
 
 #include <linux/sysctl.h>
 
-static int sysctl_random_min_urandom_seed = CRNG_RESEED_INTERVAL / HZ;
-static int sysctl_random_write_wakeup_bits = POOL_READY_BITS;
-static int sysctl_poolsize = POOL_BITS;
-static u8 sysctl_bootid[UUID_SIZE];
+__unsafe static int sysctl_random_min_urandom_seed = CRNG_RESEED_INTERVAL / HZ;
+__unsafe static int sysctl_random_write_wakeup_bits = POOL_READY_BITS;
+__unsafe static int sysctl_poolsize = POOL_BITS;
+__unsafe static u8 sysctl_bootid[UUID_SIZE];
 
 /*
  * This function is used to return both the bootid UUID, and random
  * UUID. The difference is in whether table->data is NULL; if it is,
  * then a new UUID is generated and returned to the user.
  */
-static int proc_do_uuid(const struct ctl_table *table, int write, void *buf,
-			size_t *lenp, loff_t *ppos)
+__unsafe static int proc_do_uuid(const struct ctl_table *table, int write, void *buf,
+				   size_t *lenp, loff_t *ppos)
 {
 	u8 tmp_uuid[UUID_SIZE], *uuid;
 	char uuid_string[UUID_STRING_LEN + 1];
@@ -1752,15 +1763,14 @@ static int proc_do_uuid(const struct ctl_table *table, int write, void *buf,
 		uuid = tmp_uuid;
 		generate_random_uuid(uuid);
 	} else {
-		__unsafe {
-			static DEFINE_SPINLOCK(bootid_spinlock);
-			uuid = __unsafe_forge_bidi_indexable(u8 *, table->data,
-							    UUID_SIZE);
-			spin_lock(&bootid_spinlock);
-			if (!uuid[8])
-				generate_random_uuid(uuid);
-			spin_unlock(&bootid_spinlock);
-		}
+		static DEFINE_SPINLOCK(bootid_spinlock);
+
+		uuid = __unsafe_forge_bidi_indexable(u8 *, table->data,
+						     UUID_SIZE);
+		spin_lock(&bootid_spinlock);
+		if (!uuid[8])
+			generate_random_uuid(uuid);
+		spin_unlock(&bootid_spinlock);
 	}
 
 	snprintf(uuid_string, sizeof(uuid_string), "%pU", uuid);

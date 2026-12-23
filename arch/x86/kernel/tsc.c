@@ -46,19 +46,19 @@ EXPORT_SYMBOL(tsc_khz);
 /*
  * TSC can be unstable due to cpufreq or due to unsynced TSCs
  */
-static int __read_mostly tsc_unstable;
-static unsigned int __initdata tsc_early_khz;
+__unsafe static int __read_mostly tsc_unstable;
+__unsafe static unsigned int __initdata tsc_early_khz;
 
 static DEFINE_STATIC_KEY_FALSE_RO(__use_tsc);
 
 int tsc_clocksource_reliable;
 
-static int __read_mostly tsc_force_recalibrate;
+__unsafe static int __read_mostly tsc_force_recalibrate;
 
-static struct clocksource_base art_base_clk = {
+__unsafe static struct clocksource_base art_base_clk = {
 	.id    = CSID_X86_ART,
 };
-static bool have_art;
+__unsafe static bool have_art;
 
 struct cyc2ns {
 	struct cyc2ns_data data[2];	/*  0 + 2*16 = 32 */
@@ -68,22 +68,20 @@ struct cyc2ns {
 
 static DEFINE_PER_CPU_ALIGNED(struct cyc2ns, cyc2ns);
 
+__unsafe static __always_inline const char *__null_terminated
+tsc_unsafe_cstr(char *buf)
+{
+	return __unsafe_forge_null_terminated(const char *, buf);
+}
+
 static int __init tsc_early_khz_setup(char *buf)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, buf);
-	}
-	return kstrtouint(s, 0, &tsc_early_khz);
-#else
-	return kstrtouint(buf, 0, &tsc_early_khz);
-#endif
+	return kstrtouint(tsc_unsafe_cstr(buf), 0, &tsc_early_khz);
 }
 early_param("tsc_early_khz", tsc_early_khz_setup);
 
-__always_inline void __cyc2ns_read(struct cyc2ns_data *data)
+__unsafe static __always_inline void
+tsc_cyc2ns_read_unsafe(struct cyc2ns_data *data)
 {
 	int seq, idx;
 
@@ -98,6 +96,16 @@ __always_inline void __cyc2ns_read(struct cyc2ns_data *data)
 	} while (unlikely(seq != this_cpu_read(cyc2ns.seq.seqcount.sequence)));
 }
 
+__unsafe static __always_inline void tsc_preempt_enable_notrace(void)
+{
+	preempt_enable_notrace();
+}
+
+__always_inline void __cyc2ns_read(struct cyc2ns_data *data)
+{
+	tsc_cyc2ns_read_unsafe(data);
+}
+
 __always_inline void cyc2ns_read_begin(struct cyc2ns_data *data)
 {
 	preempt_disable_notrace();
@@ -106,7 +114,7 @@ __always_inline void cyc2ns_read_begin(struct cyc2ns_data *data)
 
 __always_inline void cyc2ns_read_end(void)
 {
-	preempt_enable_notrace();
+	tsc_preempt_enable_notrace();
 }
 
 /*
@@ -151,15 +159,26 @@ static __always_inline unsigned long long cycles_2_ns(unsigned long long cyc)
 	unsigned long long ns;
 	preempt_disable_notrace();
 	ns = __cycles_2_ns(cyc);
-	preempt_enable_notrace();
+	tsc_preempt_enable_notrace();
 	return ns;
+}
+
+__unsafe static __always_inline void
+tsc_write_cyc2ns(int cpu, const struct cyc2ns_data *data)
+{
+	struct cyc2ns *c2n = per_cpu_ptr(&cyc2ns, cpu);
+
+	write_seqcount_latch_begin(&c2n->seq);
+	c2n->data[0] = *data;
+	write_seqcount_latch(&c2n->seq);
+	c2n->data[1] = *data;
+	write_seqcount_latch_end(&c2n->seq);
 }
 
 static void __set_cyc2ns_scale(unsigned long khz, int cpu, unsigned long long tsc_now)
 {
 	unsigned long long ns_now;
 	struct cyc2ns_data data;
-	struct cyc2ns *c2n;
 
 	ns_now = cycles_2_ns(tsc_now);
 
@@ -185,13 +204,7 @@ static void __set_cyc2ns_scale(unsigned long khz, int cpu, unsigned long long ts
 	data.cyc2ns_offset = ns_now -
 		mul_u64_u32_shr(tsc_now, data.cyc2ns_mul, data.cyc2ns_shift);
 
-	c2n = per_cpu_ptr(&cyc2ns, cpu);
-
-	write_seqcount_latch_begin(&c2n->seq);
-	c2n->data[0] = data;
-	write_seqcount_latch(&c2n->seq);
-	c2n->data[1] = data;
-	write_seqcount_latch_end(&c2n->seq);
+	tsc_write_cyc2ns(cpu, &data);
 }
 
 static void set_cyc2ns_scale(unsigned long khz, int cpu, unsigned long long tsc_now)
@@ -211,11 +224,16 @@ static void set_cyc2ns_scale(unsigned long khz, int cpu, unsigned long long tsc_
 /*
  * Initialize cyc2ns for boot cpu
  */
-static void __init cyc2ns_init_boot_cpu(void)
+__unsafe static void __init tsc_cyc2ns_init_boot_seq(void)
 {
 	struct cyc2ns *c2n = this_cpu_ptr(&cyc2ns);
 
 	seqcount_latch_init(&c2n->seq);
+}
+
+static void __init cyc2ns_init_boot_cpu(void)
+{
+	tsc_cyc2ns_init_boot_seq();
 	__set_cyc2ns_scale(tsc_khz, smp_processor_id(), rdtsc());
 }
 
@@ -224,9 +242,9 @@ static void __init cyc2ns_init_boot_cpu(void)
  * all the scale factors for all CPUs, assuming the same
  * speed as the bootup CPU.
  */
-static void __init cyc2ns_init_secondary_cpus(void)
+__unsafe static void __init tsc_cyc2ns_copy_secondary(unsigned int this_cpu)
 {
-	unsigned int cpu, this_cpu = smp_processor_id();
+	unsigned int cpu;
 	struct cyc2ns *c2n = this_cpu_ptr(&cyc2ns);
 	struct cyc2ns_data *data = c2n->data;
 
@@ -238,6 +256,11 @@ static void __init cyc2ns_init_secondary_cpus(void)
 			c2n->data[1] = data[1];
 		}
 	}
+}
+
+static void __init cyc2ns_init_secondary_cpus(void)
+{
+	tsc_cyc2ns_copy_secondary(smp_processor_id());
 }
 
 /*
@@ -311,7 +334,7 @@ notrace u64 sched_clock(void)
 	u64 now;
 	preempt_disable_notrace();
 	now = sched_clock_noinstr();
-	preempt_enable_notrace();
+	tsc_preempt_enable_notrace();
 	return now;
 }
 int check_tsc_unstable(void)
@@ -333,20 +356,13 @@ enum {
 	TSC_WATCHDOG_ON,
 };
 
-static int no_sched_irq_time;
-static int tsc_watchdog;
+__unsafe static int no_sched_irq_time;
+__unsafe static int tsc_watchdog;
 
 static int __init tsc_setup(char *str)
 {
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
+	const char *__null_terminated s = tsc_unsafe_cstr(str);
 
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-#else
-	const char *s = str;
-#endif
 	if (!strcmp(s, "reliable"))
 		tsc_clocksource_reliable = 1;
 	if (!strncmp(s, "noirqtime", 9))
@@ -670,6 +686,11 @@ success:
 	return delta;
 }
 
+__unsafe static __always_inline void tsc_force_cpu_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+
 /**
  * native_calibrate_tsc - determine TSC frequency
  * Determine TSC frequency via CPUID, else return 0.
@@ -710,7 +731,7 @@ unsigned long native_calibrate_tsc(void)
 	 * is considered a known frequency.
 	 */
 	if (crystal_khz != 0)
-		setup_force_cpu_cap(X86_FEATURE_TSC_KNOWN_FREQ);
+		tsc_force_cpu_cap(X86_FEATURE_TSC_KNOWN_FREQ);
 
 	/*
 	 * Some Intel SoCs like Skylake and Kabylake don't report the crystal
@@ -733,7 +754,7 @@ unsigned long native_calibrate_tsc(void)
 	 * Mark TSC reliable so no watchdog on it.
 	 */
 	if (boot_cpu_data.x86_vfm == INTEL_ATOM_GOLDMONT)
-		setup_force_cpu_cap(X86_FEATURE_TSC_RELIABLE);
+		tsc_force_cpu_cap(X86_FEATURE_TSC_RELIABLE);
 
 #ifdef CONFIG_X86_LOCAL_APIC
 	/*
@@ -958,6 +979,15 @@ static unsigned long native_calibrate_cpu(void)
 	return tsc_freq;
 }
 
+__unsafe static __always_inline void
+tsc_scale_cpu0_lpj(unsigned long old_khz, unsigned long new_khz)
+{
+#ifndef CONFIG_SMP
+	cpu_data(0).loops_per_jiffy = cpufreq_scale(cpu_data(0).loops_per_jiffy,
+						    old_khz, new_khz);
+#endif
+}
+
 void recalibrate_cpu_khz(void)
 {
 #ifndef CONFIG_SMP
@@ -972,14 +1002,13 @@ void recalibrate_cpu_khz(void)
 		tsc_khz = cpu_khz;
 	else if (abs(cpu_khz - tsc_khz) * 10 > tsc_khz)
 		cpu_khz = tsc_khz;
-	cpu_data(0).loops_per_jiffy = cpufreq_scale(cpu_data(0).loops_per_jiffy,
-						    cpu_khz_old, cpu_khz);
+	tsc_scale_cpu0_lpj(cpu_khz_old, cpu_khz);
 #endif
 }
 EXPORT_SYMBOL_GPL(recalibrate_cpu_khz);
 
 
-static unsigned long long cyc2ns_suspend;
+__unsafe static unsigned long long cyc2ns_suspend;
 
 void tsc_save_sched_clock_state(void)
 {
@@ -987,6 +1016,22 @@ void tsc_save_sched_clock_state(void)
 		return;
 
 	cyc2ns_suspend = sched_clock();
+}
+
+__unsafe static __always_inline void tsc_clear_this_cyc2ns_offsets(void)
+{
+	this_cpu_write(cyc2ns.data[0].cyc2ns_offset, 0);
+	this_cpu_write(cyc2ns.data[1].cyc2ns_offset, 0);
+}
+
+__unsafe static __always_inline void tsc_set_all_cyc2ns_offsets(unsigned long long offset)
+{
+	int cpu;
+
+	for_each_possible_cpu(cpu) {
+		per_cpu(cyc2ns.data[0].cyc2ns_offset, cpu) = offset;
+		per_cpu(cyc2ns.data[1].cyc2ns_offset, cpu) = offset;
+	}
 }
 
 /*
@@ -1001,7 +1046,6 @@ void tsc_restore_sched_clock_state(void)
 {
 	unsigned long long offset;
 	unsigned long flags;
-	int cpu;
 
 	if (!static_branch_likely(&__use_tsc) && !sched_clock_stable())
 		return;
@@ -1014,15 +1058,11 @@ void tsc_restore_sched_clock_state(void)
 	 * data fields.
 	 */
 
-	this_cpu_write(cyc2ns.data[0].cyc2ns_offset, 0);
-	this_cpu_write(cyc2ns.data[1].cyc2ns_offset, 0);
+	tsc_clear_this_cyc2ns_offsets();
 
 	offset = cyc2ns_suspend - sched_clock();
 
-	for_each_possible_cpu(cpu) {
-		per_cpu(cyc2ns.data[0].cyc2ns_offset, cpu) = offset;
-		per_cpu(cyc2ns.data[1].cyc2ns_offset, cpu) = offset;
-	}
+	tsc_set_all_cyc2ns_offsets(offset);
 
 	local_irq_restore(flags);
 }
@@ -1125,7 +1165,7 @@ static void __init detect_art(void)
 	rdmsrq(MSR_IA32_TSC_ADJUST, art_base_clk.offset);
 
 	/* Make this sticky over multiple CPU init calls */
-	setup_force_cpu_cap(X86_FEATURE_ART);
+	tsc_force_cpu_cap(X86_FEATURE_ART);
 }
 
 
@@ -1186,7 +1226,7 @@ static int tsc_cs_enable(struct clocksource *cs)
 /*
  * .mask MUST be CLOCKSOURCE_MASK(64). See comment above read_tsc()
  */
-static struct clocksource clocksource_tsc_early = {
+__unsafe static struct clocksource clocksource_tsc_early = {
 	.name			= "tsc-early",
 	.rating			= 299,
 	.read			= read_tsc,
@@ -1207,7 +1247,7 @@ static struct clocksource clocksource_tsc_early = {
  * this one will immediately take over. We will only register if TSC has
  * been found good.
  */
-static struct clocksource clocksource_tsc = {
+__unsafe static struct clocksource clocksource_tsc = {
 	.name			= "tsc",
 	.rating			= 300,
 	.read			= read_tsc,
@@ -1317,8 +1357,13 @@ int unsynchronized_tsc(void)
 	return 0;
 }
 
+__unsafe static __always_inline void tsc_set_art_base(void)
+{
+	clocksource_tsc.base = &art_base_clk;
+}
+
 static void tsc_refine_calibration_work(struct work_struct *work);
-static DECLARE_DELAYED_WORK(tsc_irqwork, tsc_refine_calibration_work);
+__unsafe static DECLARE_DELAYED_WORK(tsc_irqwork, tsc_refine_calibration_work);
 /**
  * tsc_refine_calibration_work - Further refine tsc freq calibration
  * @work: ignored.
@@ -1426,7 +1471,7 @@ out:
 
 	if (boot_cpu_has(X86_FEATURE_ART)) {
 		have_art = true;
-		clocksource_tsc.base = &art_base_clk;
+		tsc_set_art_base();
 	}
 
 	/*
@@ -1463,7 +1508,7 @@ static int __init init_tsc_clocksource(void)
 	if (boot_cpu_has(X86_FEATURE_TSC_KNOWN_FREQ)) {
 		if (boot_cpu_has(X86_FEATURE_ART)) {
 			have_art = true;
-			clocksource_tsc.base = &art_base_clk;
+			tsc_set_art_base();
 		}
 		clocksource_register_khz(&clocksource_tsc, tsc_khz);
 		clocksource_unregister(&clocksource_tsc_early);

@@ -19,7 +19,7 @@ struct cpupri {
 	struct cpupri_vec	pri_to_cpu[CPUPRI_NR_PRIORITIES];
 #ifdef __SAFE_C__
 	int			nr_cpus;
-	int			*__counted_by_or_null(nr_cpus) __safec_nullable cpu_to_pri;
+	int			*_Unchecked __counted_by_or_null(nr_cpus) __safec_nullable cpu_to_pri;
 #else
 	int			*cpu_to_pri;
 #endif

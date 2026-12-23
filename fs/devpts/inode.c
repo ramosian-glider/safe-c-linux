@@ -313,16 +313,6 @@ pts_inval_max(struct fs_context *fc, const char *msg)
 	return invalf(fc, "%s", msg);
 }
 
-__unsafe static __always_inline bool pts_dentry_is_err(const struct dentry *d)
-{
-	return IS_ERR(d);
-}
-
-__unsafe static __always_inline long pts_dentry_err(const struct dentry *d)
-{
-	return PTR_ERR(d);
-}
-
 __unsafe static __always_inline int
 pts_make_sb_root(struct super_block *s, struct inode *inode)
 {
@@ -526,9 +516,9 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 	if (!root)
 		return -EINVAL;
 	dentry = simple_start_creating(root, "ptmx");
-	if (pts_dentry_is_err(dentry)) {
+	if (IS_ERR(dentry)) {
 		pr_err("Unable to alloc dentry for ptmx node\n");
-		return pts_dentry_err(dentry);
+		return PTR_ERR(dentry);
 	}
 
 	/*

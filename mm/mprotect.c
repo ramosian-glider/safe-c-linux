@@ -85,16 +85,6 @@ __mp_get_prev(struct vm_area_struct *_Unchecked __safec_nullable *pprev)
 	return p;
 }
 
-__unsafe static __always_inline bool __mp_is_err_vma(const struct vm_area_struct *vma)
-{
-	return IS_ERR(vma);
-}
-
-__unsafe static __always_inline long __mp_ptr_err_vma(const struct vm_area_struct *vma)
-{
-	return PTR_ERR(vma);
-}
-
 struct __mp_ptl_box {
 	spinlock_t *__single _Unchecked __safec_nullable ptl;
 };
@@ -1112,17 +1102,13 @@ mprotect_fixup(struct vma_iterator *vmi, struct mmu_gather *tlb,
 
 #ifdef __SAFE_C__
 	vma = vma_modify_flags(vmi, __mp_get_prev(pprev), vma, start, end, &new_vma_flags);
-	if (__mp_is_err_vma(vma)) {
-		error = __mp_ptr_err_vma(vma);
-		goto fail;
-	}
 #else
 	vma = vma_modify_flags(vmi, *pprev, vma, start, end, &new_vma_flags);
+#endif
 	if (IS_ERR(vma)) {
 		error = PTR_ERR(vma);
 		goto fail;
 	}
-#endif
 
 #ifdef __SAFE_C__
 	__mp_set_prev(pprev, vma);

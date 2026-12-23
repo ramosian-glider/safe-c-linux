@@ -198,7 +198,7 @@ struct rmi_device_platform_data_spi {
 	u8 bits_per_word;
 	u16 mode;
 
-	void *cs_assert_data;
+	void *_Unchecked __safec_nullable cs_assert_data;
 	int (*cs_assert)(const void *cs_assert_data, const bool assert);
 };
 
@@ -261,15 +261,15 @@ struct rmi_device;
  *
  */
 struct rmi_transport_dev {
-	struct device *dev;
-	struct rmi_device *rmi_dev;
+	struct device *_Unchecked __safec_nullable dev;
+	struct rmi_device *_Unchecked __safec_nullable rmi_dev;
 
-	const char *proto_name;
-	const struct rmi_transport_ops *ops;
+	const char *_Unchecked __safec_nullable proto_name;
+	const struct rmi_transport_ops *_Unchecked __safec_nullable ops;
 
 	struct rmi_device_platform_data pdata;
 
-	struct input_dev *input;
+	struct input_dev *_Unchecked __safec_nullable input;
 };
 
 /**
@@ -306,7 +306,7 @@ struct rmi_driver {
 	int (*store_productid)(struct rmi_device *rmi_dev);
 	int (*set_input_params)(struct rmi_device *rmi_dev,
 			struct input_dev *input);
-	void *data;
+	void *_Unchecked __safec_nullable data;
 };
 
 /**
@@ -322,17 +322,29 @@ struct rmi_device {
 	struct device dev;
 	int number;
 
-	struct rmi_driver *driver;
-	struct rmi_transport_dev *xport;
+	struct rmi_driver *_Unchecked __safec_nullable driver;
+	struct rmi_transport_dev *_Unchecked __safec_nullable xport;
 
 };
 
 struct rmi4_attn_data {
 	unsigned long irq_status;
 	size_t size;
-	void *data;
+	void *_Unchecked __safec_nullable data;
 };
 
+int rmi_register_transport_device(struct rmi_transport_dev *xport);
+void rmi_unregister_transport_device(struct rmi_transport_dev *xport);
+
+void rmi_set_attn_data(struct rmi_device *rmi_dev, unsigned long irq_status,
+		       void *data, size_t size);
+
+int rmi_driver_suspend(struct rmi_device *rmi_dev, bool enable_wake);
+int rmi_driver_resume(struct rmi_device *rmi_dev, bool clear_wake);
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
 struct rmi_driver_data {
 	struct list_head function_list;
 
@@ -365,13 +377,4 @@ struct rmi_driver_data {
 	struct rmi4_attn_data attn_data;
 	DECLARE_KFIFO(attn_fifo, struct rmi4_attn_data, 16);
 };
-
-int rmi_register_transport_device(struct rmi_transport_dev *xport);
-void rmi_unregister_transport_device(struct rmi_transport_dev *xport);
-
-void rmi_set_attn_data(struct rmi_device *rmi_dev, unsigned long irq_status,
-		       void *data, size_t size);
-
-int rmi_driver_suspend(struct rmi_device *rmi_dev, bool enable_wake);
-int rmi_driver_resume(struct rmi_device *rmi_dev, bool clear_wake);
 #endif

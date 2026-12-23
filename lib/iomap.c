@@ -412,15 +412,46 @@ static inline void mmio_outsl(void __iomem *addr, const u32 *src, int count)
 #endif
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline u8 *__bidi_indexable
+iomap_buf_u8(void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(u8 *, p, count * sizeof(u8));
+}
+__unsafe static __always_inline u16 *__bidi_indexable
+iomap_buf_u16(void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(u16 *, p, count * sizeof(u16));
+}
+__unsafe static __always_inline u32 *__bidi_indexable
+iomap_buf_u32(void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(u32 *, p, count * sizeof(u32));
+}
+__unsafe static __always_inline const u8 *__bidi_indexable
+iomap_buf_cu8(const void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(const u8 *, p, count * sizeof(u8));
+}
+__unsafe static __always_inline const u16 *__bidi_indexable
+iomap_buf_cu16(const void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(const u16 *, p,
+					     count * sizeof(u16));
+}
+__unsafe static __always_inline const u32 *__bidi_indexable
+iomap_buf_cu32(const void *p, unsigned long count)
+{
+	return __unsafe_forge_bidi_indexable(const u32 *, p,
+					     count * sizeof(u32));
+}
+#endif
+
 void ioread8_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
 #ifdef __SAFE_C__
-	u8 *__bidi_indexable buf;
+	u8 *__bidi_indexable buf = iomap_buf_u8(dst, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(u8 *, dst,
-						    count * sizeof(*buf));
-	}
 	IO_COND(addr, insb(port, buf, count), mmio_insb(addr, buf, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(buf, count);
@@ -433,12 +464,8 @@ void ioread8_rep(const void __iomem *addr, void *dst, unsigned long count)
 void ioread16_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
 #ifdef __SAFE_C__
-	u16 *__bidi_indexable buf;
+	u16 *__bidi_indexable buf = iomap_buf_u16(dst, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(u16 *, dst,
-						    count * sizeof(*buf));
-	}
 	IO_COND(addr, insw(port, buf, count), mmio_insw(addr, buf, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(buf, count * 2);
@@ -451,12 +478,8 @@ void ioread16_rep(const void __iomem *addr, void *dst, unsigned long count)
 void ioread32_rep(const void __iomem *addr, void *dst, unsigned long count)
 {
 #ifdef __SAFE_C__
-	u32 *__bidi_indexable buf;
+	u32 *__bidi_indexable buf = iomap_buf_u32(dst, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(u32 *, dst,
-						    count * sizeof(*buf));
-	}
 	IO_COND(addr, insl(port, buf, count), mmio_insl(addr, buf, count));
 	/* KMSAN must treat values read from devices as initialized. */
 	kmsan_unpoison_memory(buf, count * 4);
@@ -473,12 +496,8 @@ EXPORT_SYMBOL(ioread32_rep);
 void iowrite8_rep(void __iomem *addr, const void *src, unsigned long count)
 {
 #ifdef __SAFE_C__
-	const u8 *__bidi_indexable buf;
+	const u8 *__bidi_indexable buf = iomap_buf_cu8(src, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u8 *, src,
-						    count * sizeof(*buf));
-	}
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(buf, count);
 	IO_COND(addr, outsb(port, buf, count), mmio_outsb(addr, buf, count));
@@ -491,12 +510,8 @@ void iowrite8_rep(void __iomem *addr, const void *src, unsigned long count)
 void iowrite16_rep(void __iomem *addr, const void *src, unsigned long count)
 {
 #ifdef __SAFE_C__
-	const u16 *__bidi_indexable buf;
+	const u16 *__bidi_indexable buf = iomap_buf_cu16(src, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u16 *, src,
-						    count * sizeof(*buf));
-	}
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(buf, count * 2);
 	IO_COND(addr, outsw(port, buf, count), mmio_outsw(addr, buf, count));
@@ -509,12 +524,8 @@ void iowrite16_rep(void __iomem *addr, const void *src, unsigned long count)
 void iowrite32_rep(void __iomem *addr, const void *src, unsigned long count)
 {
 #ifdef __SAFE_C__
-	const u32 *__bidi_indexable buf;
+	const u32 *__bidi_indexable buf = iomap_buf_cu32(src, count);
 
-	__unsafe {
-		buf = __unsafe_forge_bidi_indexable(const u32 *, src,
-						    count * sizeof(*buf));
-	}
 	/* Make sure uninitialized memory isn't copied to devices. */
 	kmsan_check_memory(buf, count * 4);
 	IO_COND(addr, outsl(port, buf, count), mmio_outsl(addr, buf, count));
@@ -530,17 +541,13 @@ EXPORT_SYMBOL(iowrite32_rep);
 
 #ifdef CONFIG_HAS_IOPORT_MAP
 /* Create a virtual mapping cookie for an IO port range */
-void __iomem *ioport_map(unsigned long port, unsigned int nr)
+__unsafe void __iomem *__safec_nullable
+ioport_map(unsigned long port, unsigned int nr)
 {
 	if (port > PIO_MASK)
 		return NULL;
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void __iomem *, port + PIO_OFFSET);
-	}
-#else
-	return (void __iomem *) (unsigned long) (port + PIO_OFFSET);
-#endif
+	return __unsafe_forge_single(void __iomem *__safec_nullable,
+				     port + PIO_OFFSET);
 }
 
 void ioport_unmap(void __iomem *addr)

@@ -588,26 +588,14 @@ static inline unsigned long dev_pm_opp_get_freq(struct dev_pm_opp *opp)
 	return dev_pm_opp_get_freq_indexed(opp, 0);
 }
 
-__unsafe static inline bool
-__safec_opp_is_err(const struct dev_pm_opp *__safec_nullable opp)
-{
-	return IS_ERR(opp);
-}
-
-__unsafe static inline long
-__safec_opp_ptr_err(const struct dev_pm_opp *__safec_nullable opp)
-{
-	return PTR_ERR(opp);
-}
-
 __unsafe static inline int dev_pm_opp_set_level(struct device *dev, unsigned int level)
 {
 #ifdef __SAFE_C__
 	struct dev_pm_opp *opp = dev_pm_opp_find_level_exact(dev, level);
 	int ret;
 
-	if (__safec_opp_is_err(opp))
-		return __safec_opp_ptr_err(opp);
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
 
 	ret = dev_pm_opp_set_opp(dev, opp);
 	dev_pm_opp_put(opp);

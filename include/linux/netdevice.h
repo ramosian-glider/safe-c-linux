@@ -1798,33 +1798,21 @@ int netdev_set_tc_queue(struct net_device *dev, u8 tc, u16 count, u16 offset);
 int netdev_set_num_tc(struct net_device *dev, u8 num_tc);
 
 
-static inline void net_prefetch(void *p)
+__unsafe static inline void net_prefetch(void *p)
 {
 	prefetch(p);
 #if L1_CACHE_BYTES < 128
-#ifdef __SAFE_C__
-	__unsafe {
-		prefetch(__unsafe_forge_single(const void *,
-					       (const void *)((unsigned long)p + L1_CACHE_BYTES)));
-	}
-#else
-	prefetch((u8 *)p + L1_CACHE_BYTES);
-#endif
+	prefetch(__unsafe_forge_single(const void *,
+				       (const void *)((unsigned long)p + L1_CACHE_BYTES)));
 #endif
 }
 
-static inline void net_prefetchw(void *p)
+__unsafe static inline void net_prefetchw(void *p)
 {
 	prefetchw(p);
 #if L1_CACHE_BYTES < 128
-#ifdef __SAFE_C__
-	__unsafe {
-		prefetchw(__unsafe_forge_single(void *,
-						(void *)((unsigned long)p + L1_CACHE_BYTES)));
-	}
-#else
-	prefetchw((u8 *)p + L1_CACHE_BYTES);
-#endif
+	prefetchw(__unsafe_forge_single(void *,
+					(void *)((unsigned long)p + L1_CACHE_BYTES)));
 #endif
 }
 
@@ -2239,14 +2227,20 @@ static inline void netdev_notifier_info_init(struct netdev_notifier_info *info,
 static inline struct net_device *
 netdev_notifier_info_to_dev(const struct netdev_notifier_info *info)
 {
-	return info->dev;
+	struct net_device *dev;
+
+	__unsafe { dev = info->dev; }
+	return dev;
 }
 
 static inline struct netlink_ext_ack *
 __safec_nullable
 netdev_notifier_info_to_extack(const struct netdev_notifier_info *info)
 {
-	return info->extack;
+	struct netlink_ext_ack *__safec_nullable extack;
+
+	__unsafe { extack = info->extack; }
+	return extack;
 }
 
 int call_netdevice_notifiers(unsigned long val, struct net_device *dev);
@@ -3570,13 +3564,13 @@ static inline bool net_gso_ok(netdev_features_t features, int gso_type)
 	return (features & feature) == feature;
 }
 
-static inline bool skb_gso_ok(struct sk_buff *skb, netdev_features_t features)
+__unsafe static inline bool skb_gso_ok(struct sk_buff *skb, netdev_features_t features)
 {
 	return net_gso_ok(features, skb_shinfo(skb)->gso_type) &&
 	       (!skb_has_frag_list(skb) || (features & NETIF_F_FRAGLIST));
 }
 
-static inline bool netif_needs_gso(struct sk_buff *skb,
+__unsafe static inline bool netif_needs_gso(struct sk_buff *skb,
 				   netdev_features_t features)
 {
 	return skb_is_gso(skb) && (!skb_gso_ok(skb, features) ||

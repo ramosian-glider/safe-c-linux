@@ -508,10 +508,12 @@ tty_file_err_tty(const struct file *file, long err)
 }
 
 __unsafe static __always_inline struct tty_struct *
-tty_file_err_cast(const struct file *file, const struct tty_driver *drv)
+__tty_file_err_cast(const struct file *file, unsigned long err)
 {
-	return ERR_CAST(drv);
+	return __unsafe_forge_single(struct tty_struct *, err);
 }
+#define tty_file_err_cast(file, drv) \
+	__tty_file_err_cast((file), (unsigned long)(drv))
 
 __unsafe static __always_inline struct tty_driver *
 tty_mod_err_drv(const struct module *__safec_nullable owner, long err)
@@ -523,36 +525,6 @@ __unsafe static __always_inline struct device *
 tty_drv_err_dev(const struct tty_driver *driver, long err)
 {
 	return ERR_PTR(err);
-}
-
-__unsafe static __always_inline bool
-tty_is_err(const struct tty_struct *__safec_nullable tty)
-{
-	return IS_ERR(tty);
-}
-
-__unsafe static __always_inline bool
-tty_drv_is_err(const struct tty_driver *__safec_nullable drv)
-{
-	return IS_ERR(drv);
-}
-
-__unsafe static __always_inline bool
-tty_dev_is_err(const struct device *__safec_nullable d)
-{
-	return IS_ERR(d);
-}
-
-__unsafe static __always_inline long
-tty_ptr_err(const struct tty_struct *__safec_nullable tty)
-{
-	return PTR_ERR(tty);
-}
-
-__unsafe static __always_inline long
-tty_dev_ptr_err(const struct device *__safec_nullable d)
-{
-	return PTR_ERR(d);
 }
 
 __unsafe static __always_inline struct tty_driver *
@@ -1820,7 +1792,7 @@ static struct tty_struct *__safec_nullable tty_driver_lookup_tty(struct tty_driv
 			return tty_drv_err_tty(driver, -EINVAL);
 		tty = tty_drv_tty_get(driver, idx);
 	}
-	if (tty && !tty_is_err(tty))
+	if (tty && !IS_ERR(tty))
 		tty_kref_get(tty);
 	return tty;
 }
@@ -2741,14 +2713,14 @@ static struct tty_struct *tty_open_by_driver(dev_t device,
 
 	mutex_lock(&tty_mutex);
 	driver = tty_lookup_driver(device, filp, &index);
-	if (tty_drv_is_err(driver)) {
+	if (IS_ERR(driver)) {
 		mutex_unlock(&tty_mutex);
 		return tty_file_err_cast(filp, driver);
 	}
 
 	/* check whether we're reopening an existing tty */
 	tty = tty_driver_lookup_tty(driver, filp, index);
-	if (tty_is_err(tty)) {
+	if (IS_ERR(tty)) {
 		mutex_unlock(&tty_mutex);
 		goto out;
 	}
@@ -2842,9 +2814,9 @@ retry_open:
 	tty_open_acquire_box(&tty_box, device, filp);
 	__unsafe { tty = tty_box.tty; }
 
-	if (tty_is_err(tty)) {
+	if (IS_ERR(tty)) {
 		tty_free_file(filp);
-		retval = tty_ptr_err(tty);
+		retval = PTR_ERR(tty);
 		if (retval != -EAGAIN || tty_signal_pending_current())
 			return retval;
 		schedule();
@@ -4413,8 +4385,8 @@ int tty_register_driver(struct tty_driver *driver)
 	if (!(driver->flags & TTY_DRIVER_DYNAMIC_DEV)) {
 		for (i = 0; i < driver->num; i++) {
 			d = tty_register_device_root(driver, i);
-			if (tty_dev_is_err(d)) {
-				error = tty_dev_ptr_err(d);
+			if (IS_ERR(d)) {
+				error = PTR_ERR(d);
 				goto err_unreg_devs;
 			}
 		}

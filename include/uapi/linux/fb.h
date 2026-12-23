@@ -283,10 +283,17 @@ struct fb_var_screeninfo {
 struct fb_cmap {
 	__u32 start;			/* First entry	*/
 	__u32 len;			/* Number of entries */
+#ifdef __SAFE_C__
+	__u16 *_Unchecked red;			/* Red values	*/
+	__u16 *_Unchecked green;
+	__u16 *_Unchecked blue;
+	__u16 *_Unchecked _Nullable transp;	/* transparency, can be NULL */
+#else
 	__u16 *red;			/* Red values	*/
 	__u16 *green;
 	__u16 *blue;
 	__u16 *transp;			/* transparency, can be NULL */
+#endif
 };
 
 struct fb_con2fbmap {
@@ -359,7 +366,11 @@ struct fb_image {
 	__u32 fg_color;		/* Only used when a mono bitmap */
 	__u32 bg_color;
 	__u8  depth;		/* Depth of the image */
+#ifdef __SAFE_C__
+	const char *_Unchecked data;	/* Pointer to image data */
+#else
 	const char *data;	/* Pointer to image data */
+#endif
 	struct fb_cmap cmap;	/* color map info */
 };
 
@@ -383,7 +394,11 @@ struct fb_cursor {
 	__u16 set;		/* what to set */
 	__u16 enable;		/* cursor on/off */
 	__u16 rop;		/* bitop operation */
+#ifdef __SAFE_C__
+	const char *_Unchecked mask;	/* cursor mask bits */
+#else
 	const char *mask;	/* cursor mask bits */
+#endif
 	struct fbcurpos hot;	/* cursor hot spot */
 	struct fb_image	image;	/* Cursor image */
 };

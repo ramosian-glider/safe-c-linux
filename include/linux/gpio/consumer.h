@@ -642,19 +642,6 @@ struct gpio_desc *devm_fwnode_gpiod_get(struct device *dev,
  * dev, NULL if no GPIO has been assigned to the requested function, or
  * another IS_ERR() code if an error occurred while trying to acquire the GPIO.
  */
-#ifdef __SAFE_C__
-__unsafe static __always_inline bool
-gpiod_is_enoent(const struct gpio_desc *__safec_nullable desc)
-{
-	return IS_ERR(desc) && PTR_ERR(desc) == -ENOENT;
-}
-
-__unsafe static __always_inline int
-gpiod_descs_err(const struct gpio_descs *__safec_nullable descs)
-{
-	return IS_ERR(descs) ? PTR_ERR(descs) : 0;
-}
-#endif
 
 static inline
 struct gpio_desc *__safec_nullable devm_fwnode_gpiod_get_optional(struct device *dev,
@@ -667,13 +654,8 @@ struct gpio_desc *__safec_nullable devm_fwnode_gpiod_get_optional(struct device 
 
 	desc = devm_fwnode_gpiod_get_index(dev, fwnode, con_id, 0,
 					   flags, label);
-#ifdef __SAFE_C__
-	if (gpiod_is_enoent(desc))
-		return NULL;
-#else
 	if (IS_ERR(desc) && PTR_ERR(desc) == -ENOENT)
 		return NULL;
-#endif
 
 	return desc;
 }
@@ -769,18 +751,10 @@ __gpiod_multi_set_value_cansleep(struct gpio_descs *descs,
 static inline int gpiod_multi_set_value_cansleep(struct gpio_descs *__safec_nullable descs,
 						 unsigned long *value_bitmap)
 {
-#ifdef __SAFE_C__
-	int err;
-
 	if (!descs)
 		return 0;
-	err = gpiod_descs_err(descs);
-	if (err)
-		return err;
-#else
-	if (IS_ERR_OR_NULL(descs))
-		return PTR_ERR_OR_ZERO(descs);
-#endif
+	if (IS_ERR(descs))
+		return PTR_ERR(descs);
 
 	return __gpiod_multi_set_value_cansleep(descs, value_bitmap);
 }

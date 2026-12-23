@@ -29,7 +29,7 @@ struct acpi_dmar_header;
 struct intel_iommu;
 
 struct dmar_dev_scope {
-	struct device __rcu *dev;
+	struct device __rcu *_Unchecked dev;
 	u8 bus;
 	u8 devfn;
 };

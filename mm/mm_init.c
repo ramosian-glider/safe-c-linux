@@ -44,19 +44,43 @@
 #include <asm/setup.h>
 
 #ifndef CONFIG_NUMA
-unsigned long max_mapnr;
+__unsafe unsigned long max_mapnr;
 EXPORT_SYMBOL(max_mapnr);
 
+#ifdef __SAFE_C__
+struct __safec_mem_map_box {
+	struct page *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct __safec_mem_map_box __safec_mem_map_box;
+__asm__(".globl mem_map\n\t.set mem_map, __safec_mem_map_box");
+__ADDRESSABLE(__safec_mem_map_box)
+asm(__stringify(___EXPORT_SYMBOL(mem_map, "", "")));
+_Static_assert(sizeof(__safec_mem_map_box) == sizeof(struct page *),
+	       "mem_map box size mismatch");
+#else
 struct page *__safec_nullable mem_map;
 EXPORT_SYMBOL(mem_map);
+#endif
 #endif
 
 /*
  * high_memory defines the upper bound on direct map memory, then end
  * of ZONE_NORMAL.
  */
+#ifdef __SAFE_C__
+struct __safec_high_memory_box {
+	void *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct __safec_high_memory_box __safec_high_memory_box;
+__asm__(".globl high_memory\n\t.set high_memory, __safec_high_memory_box");
+__ADDRESSABLE(__safec_high_memory_box)
+asm(__stringify(___EXPORT_SYMBOL(high_memory, "", "")));
+_Static_assert(sizeof(__safec_high_memory_box) == sizeof(void *),
+	       "high_memory box size mismatch");
+#else
 void *__safec_nullable high_memory;
 EXPORT_SYMBOL(high_memory);
+#endif
 
 unsigned long zero_page_pfn __ro_after_init;
 EXPORT_SYMBOL(zero_page_pfn);
@@ -66,12 +90,22 @@ const uint8_t empty_zero_page[PAGE_SIZE] __aligned(PAGE_SIZE);
 EXPORT_SYMBOL(empty_zero_page);
 
 #ifdef __SAFE_C__
-static struct page __safec_uninit_zero_page;
-struct page *__zero_page __ro_after_init = &__safec_uninit_zero_page;
+__unsafe static struct page __safec_uninit_zero_page;
+struct __safec_zero_page_box {
+	struct page *_Unchecked ptr;
+};
+__unsafe struct __safec_zero_page_box __safec_zero_page_box __ro_after_init = {
+	.ptr = &__safec_uninit_zero_page,
+};
+__asm__(".globl __zero_page\n\t.set __zero_page, __safec_zero_page_box");
+__ADDRESSABLE(__safec_zero_page_box)
+asm(__stringify(___EXPORT_SYMBOL(__zero_page, "", "")));
+_Static_assert(sizeof(__safec_zero_page_box) == sizeof(struct page *),
+	       "__zero_page box size mismatch");
 #else
 struct page *__zero_page __ro_after_init;
-#endif
 EXPORT_SYMBOL(__zero_page);
+#endif
 #endif /* __HAVE_COLOR_ZERO_PAGE */
 
 #ifdef CONFIG_DEBUG_MEMORY_INIT
@@ -193,7 +227,26 @@ static __init int set_mminit_loglevel(char *str)
 early_param("mminit_loglevel", set_mminit_loglevel);
 #endif /* CONFIG_DEBUG_MEMORY_INIT */
 
+#ifdef __SAFE_C__
+struct __safec_mm_kobj_box {
+	struct kobject *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct __safec_mm_kobj_box __safec_mm_kobj_box;
+__asm__(".globl mm_kobj\n\t.set mm_kobj, __safec_mm_kobj_box");
+_Static_assert(sizeof(__safec_mm_kobj_box) == sizeof(struct kobject *),
+	       "mm_kobj box size mismatch");
+
+__unsafe static __always_inline int __mminit_mm_kobj_init(void)
+{
+	__safec_mm_kobj_box.ptr = kobject_create_and_add("mm", kernel_kobj);
+	if (!__safec_mm_kobj_box.ptr)
+		return -ENOMEM;
+
+	return 0;
+}
+#else
 struct kobject *__safec_nullable mm_kobj;
+#endif
 
 #ifdef CONFIG_SMP
 s32 vm_committed_as_batch = 32;
@@ -246,86 +299,97 @@ __initcall(mm_compute_batch_init);
 
 static int __init mm_sysfs_init(void)
 {
-	__unsafe { mm_kobj = kobject_create_and_add("mm", kernel_kobj); }
+#ifdef __SAFE_C__
+	return __mminit_mm_kobj_init();
+#else
+	mm_kobj = kobject_create_and_add("mm", kernel_kobj);
 	if (!mm_kobj)
 		return -ENOMEM;
 
 	return 0;
+#endif
 }
 postcore_initcall(mm_sysfs_init);
 
-static unsigned long arch_zone_lowest_possible_pfn[MAX_NR_ZONES] __initdata;
-static unsigned long arch_zone_highest_possible_pfn[MAX_NR_ZONES] __initdata;
-static unsigned long zone_movable_pfn[MAX_NUMNODES] __initdata;
+__unsafe static unsigned long arch_zone_lowest_possible_pfn[MAX_NR_ZONES] __initdata;
+__unsafe static unsigned long arch_zone_highest_possible_pfn[MAX_NR_ZONES] __initdata;
+__unsafe static unsigned long zone_movable_pfn[MAX_NUMNODES] __initdata;
 
-static unsigned long required_kernelcore __initdata;
-static unsigned long required_kernelcore_percent __initdata;
-static unsigned long required_movablecore __initdata;
-static unsigned long required_movablecore_percent __initdata;
+__unsafe static unsigned long required_kernelcore __initdata;
+__unsafe static unsigned long required_kernelcore_percent __initdata;
+__unsafe static unsigned long required_movablecore __initdata;
+__unsafe static unsigned long required_movablecore_percent __initdata;
 
-static unsigned long nr_kernel_pages __initdata;
-static unsigned long nr_all_pages __initdata;
+__unsafe static unsigned long nr_kernel_pages __initdata;
+__unsafe static unsigned long nr_all_pages __initdata;
 
-static bool deferred_struct_pages __meminitdata;
+__unsafe static bool deferred_struct_pages __meminitdata;
 
 static DEFINE_PER_CPU(struct per_cpu_nodestat, boot_nodestats);
+
+__unsafe static __always_inline unsigned long long
+__mminit_simple_strtoull_pct(char *p, bool *is_pct)
+{
+	char *__single endptr;
+	unsigned long long val;
+
+	val = simple_strtoull(__unsafe_forge_null_terminated(const char *, p),
+			      &endptr, 0);
+	*is_pct = (*endptr == '%');
+	return val;
+}
+
+__unsafe static __always_inline unsigned long long
+__mminit_memparse(char *p)
+{
+	char *__single endp;
+
+	return memparse(__unsafe_forge_null_terminated(const char *, p), &endp);
+}
+
+__unsafe static __always_inline bool
+__mminit_parse_option_mirror(char *p)
+{
+	return parse_option_str(__unsafe_forge_null_terminated(const char *, p),
+				"mirror");
+}
+
+__unsafe static __always_inline struct page *_Static
+__mminit_pfn_to_page(unsigned long pfn)
+{
+	return pfn_to_page(pfn);
+}
+
+static __always_inline unsigned int
+__mminit_zone_idx(const struct zone *_Unchecked z)
+{
+	__unsafe { return zone_idx(z); }
+}
 
 static int __init cmdline_parse_core(char *p, unsigned long *core,
 				     unsigned long *percent)
 {
 	unsigned long long coremem;
-#ifdef __SAFE_C__
-	char *__single ps = p;
-	char *__single endptr = 0;
+	bool is_pct;
 
 	if (!p)
 		return -EINVAL;
 
 	/* Value may be a percentage of total memory, otherwise bytes */
-	__unsafe {
-		coremem = simple_strtoull(
-			__unsafe_forge_null_terminated(const char *, ps),
-			&endptr, 0);
-	}
-	if (*endptr == '%') {
+	coremem = __mminit_simple_strtoull_pct(p, &is_pct);
+	if (is_pct) {
 		/* Paranoid check for percent values greater than 100 */
 		WARN_ON(coremem > 100);
 
 		*percent = coremem;
 	} else {
-		__unsafe {
-			coremem = memparse(
-				__unsafe_forge_null_terminated(const char *, ps),
-				&ps);
-		}
+		coremem = __mminit_memparse(p);
 		/* Paranoid check that UL is enough for the coremem value */
 		WARN_ON((coremem >> PAGE_SHIFT) > ULONG_MAX);
 
 		*core = coremem >> PAGE_SHIFT;
 		*percent = 0UL;
 	}
-#else
-	char *endptr;
-
-	if (!p)
-		return -EINVAL;
-
-	/* Value may be a percentage of total memory, otherwise bytes */
-	coremem = simple_strtoull(p, &endptr, 0);
-	if (*endptr == '%') {
-		/* Paranoid check for percent values greater than 100 */
-		WARN_ON(coremem > 100);
-
-		*percent = coremem;
-	} else {
-		coremem = memparse(p, &p);
-		/* Paranoid check that UL is enough for the coremem value */
-		WARN_ON((coremem >> PAGE_SHIFT) > ULONG_MAX);
-
-		*core = coremem >> PAGE_SHIFT;
-		*percent = 0UL;
-	}
-#endif
 	return 0;
 }
 
@@ -338,12 +402,9 @@ bool mirrored_kernelcore __initdata_memblock;
 static int __init cmdline_parse_kernelcore(char *p)
 {
 	/* parse kernelcore=mirror */
-	__unsafe {
-		if (parse_option_str(__unsafe_forge_null_terminated(const char *, p),
-				     "mirror")) {
-			mirrored_kernelcore = true;
-			return 0;
-		}
+	if (__mminit_parse_option_mirror(p)) {
+		mirrored_kernelcore = true;
+		return 0;
 	}
 
 	return cmdline_parse_core(p, &required_kernelcore,
@@ -641,23 +702,21 @@ out:
 	node_states[N_MEMORY] = saved_node_state;
 }
 
+__unsafe static __always_inline bool
+__mminit_vmemmap_zone_mismatch(struct page *page)
+{
+	struct page *next_page = __unsafe_forge_single(struct page *,
+		(unsigned long)page + VMEMMAP_OPTIMIZATION_NR_STRUCT_PAGES * sizeof(*page));
+
+	return page_zone_id(next_page) != page_zone_id(page);
+}
+
 static inline void vmemmap_optimization_verify_zone(struct page *page)
 {
 	const unsigned int order = pfn_to_section_compound_order(page_to_pfn(page));
-#ifdef __SAFE_C__
-	struct page *__single next_page;
 
-	__unsafe {
-		next_page = __unsafe_forge_single(struct page *,
-			(unsigned long)page + VMEMMAP_OPTIMIZATION_NR_STRUCT_PAGES * sizeof(*page));
-	}
 	VM_WARN_ON_ONCE(vmemmap_optimizable_order(order) &&
-			page_zone_id(next_page) != page_zone_id(page));
-#else
-	VM_WARN_ON_ONCE(vmemmap_optimizable_order(order) &&
-			page_zone_id(page + VMEMMAP_OPTIMIZATION_NR_STRUCT_PAGES) !=
-			page_zone_id(page));
-#endif
+			__mminit_vmemmap_zone_mismatch(page));
 }
 
 void __meminit __init_single_page(struct page *page, unsigned long pfn,
@@ -758,7 +817,7 @@ static __meminit void pageblock_migratetype_init_range(unsigned long pfn,
 	for (pfn = pageblock_align(pfn); pfn < end; pfn += pageblock_nr_pages) {
 		enum migratetype mt = kho_bootmem_migratetype(pfn, migratetype);
 
-		init_pageblock_migratetype(pfn_to_page(pfn), mt, isolate);
+		init_pageblock_migratetype(__mminit_pfn_to_page(pfn), mt, isolate);
 		if (!atomic && IS_ALIGNED(pfn, PFN_DOWN(SZ_1G)))
 			cond_resched();
 	}
@@ -902,6 +961,14 @@ void __meminit init_deferred_page(unsigned long pfn, int nid)
  * the early sections are online. Count only pages in online subsections
  * (see pfn_to_online_page()).
  */
+__unsafe static __always_inline bool
+__mminit_pfn_section_online(unsigned long pfn)
+{
+	struct mem_section *ms = __pfn_to_section(pfn);
+
+	return ms ? pfn_section_valid(ms, pfn) : false;
+}
+
 static unsigned long __init init_unavailable_range(unsigned long spfn,
 						   unsigned long epfn,
 						   int zone, int node)
@@ -912,15 +979,15 @@ static unsigned long __init init_unavailable_range(unsigned long spfn,
 	bool is_online = true;
 
 	for_each_valid_pfn(pfn, spfn, epfn) {
-		__init_single_page(pfn_to_page(pfn), pfn, zone, node);
-		__SetPageReserved(pfn_to_page(pfn));
+		struct page *page = __mminit_pfn_to_page(pfn);
+
+		__init_single_page(page, pfn, zone, node);
+		__SetPageReserved(page);
 		pgcnt++;
 
 #ifdef CONFIG_SPARSEMEM_VMEMMAP
 		if (pfn >= next_chunk_pfn) {
-			struct mem_section *ms = __pfn_to_section(pfn);
-
-			is_online = ms ? pfn_section_valid(ms, pfn) : false;
+			is_online = __mminit_pfn_section_online(pfn);
 			next_chunk_pfn = min(SUBSECTION_ALIGN_UP(pfn + 1), epfn);
 		}
 #endif
@@ -996,7 +1063,7 @@ void __meminit memmap_init_range(unsigned long size, int nid, unsigned long zone
 			continue;
 		}
 
-		page = pfn_to_page(pfn);
+		page = __mminit_pfn_to_page(pfn);
 		__init_single_page(page, pfn, zone, nid);
 		if (context == MEMINIT_HOTPLUG) {
 #ifdef CONFIG_ZONE_DEVICE
@@ -1023,7 +1090,7 @@ static void __init memmap_init_zone_range(struct zone *zone,
 {
 	unsigned long zone_start_pfn = zone->zone_start_pfn;
 	unsigned long zone_end_pfn = zone_start_pfn + zone->spanned_pages;
-	int nid = zone_to_nid(zone), zone_id = zone_idx(zone);
+	int nid = zone_to_nid(zone), zone_id = __mminit_zone_idx(zone);
 
 	start_pfn = clamp(start_pfn, zone_start_pfn, zone_end_pfn);
 	end_pfn = clamp(end_pfn, zone_start_pfn, zone_end_pfn);
@@ -1250,7 +1317,7 @@ void __ref memmap_init_zone_device(struct zone *zone,
 
 	/* Initialize the remaining head pages from template. */
 	for (; pfn < end_pfn; pfn += pfns_per_compound) {
-		page = pfn_to_page(pfn);
+		page = __mminit_pfn_to_page(pfn);
 
 		zone_device_page_init_from_template(page, pfn, &template);
 
@@ -1505,7 +1572,7 @@ static void __meminit zone_init_internals(struct zone *zone, enum zone_type idx,
 
 static void __meminit zone_init_free_lists(struct zone *zone)
 {
-	struct list_head *list;
+	struct list_head *list = &zone->free_area[0].free_list[0];
 	unsigned int order;
 
 	for_each_free_list(list, zone, order)
@@ -1519,23 +1586,36 @@ static void __meminit zone_init_free_lists(struct zone *zone)
 #endif
 }
 
+static __always_inline struct pglist_data *
+__mminit_zone_pgdat_mut(struct zone *zone)
+{
+	__unsafe { return zone->zone_pgdat; }
+}
+
+__unsafe static __always_inline void
+__mminit_dprintk_empty_zone(int nid, unsigned long zidx,
+			    unsigned long zone_start_pfn, unsigned long size)
+{
+	mminit_dprintk(MMINIT_TRACE, "memmap_init",
+		       "Initialising map node %d zone %lu pfns %lu -> %lu\n",
+		       nid, zidx, zone_start_pfn, (zone_start_pfn + size));
+}
+
 void __meminit init_currently_empty_zone(struct zone *zone,
 					unsigned long zone_start_pfn,
 					unsigned long size)
 {
-	struct pglist_data *pgdat = zone->zone_pgdat;
-	int zone_idx = zone_idx(zone) + 1;
+	struct pglist_data *pgdat = __mminit_zone_pgdat_mut(zone);
+	int zone_idx = __mminit_zone_idx(zone) + 1;
 
 	if (zone_idx > pgdat->nr_zones)
 		pgdat->nr_zones = zone_idx;
 
 	zone->zone_start_pfn = zone_start_pfn;
 
-	mminit_dprintk(MMINIT_TRACE, "memmap_init",
-			"Initialising map node %d zone %lu pfns %lu -> %lu\n",
-			pgdat->node_id,
-			(unsigned long)zone_idx(zone),
-			zone_start_pfn, (zone_start_pfn + size));
+	__mminit_dprintk_empty_zone(pgdat->node_id,
+				    (unsigned long)__mminit_zone_idx(zone),
+				    zone_start_pfn, size);
 
 	zone_init_free_lists(zone);
 	zone->initialized = 1;
@@ -1707,6 +1787,18 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 	}
 }
 
+__unsafe static __always_inline void
+__mminit_page_init_poison(void *ptr, phys_addr_t size)
+{
+	page_init_poison(__unsafe_forge_single(struct page *, ptr), size);
+}
+
+__unsafe static __always_inline void *_Static
+__mminit_memmap_ret(void *__safec_nullable ptr)
+{
+	return __unsafe_forge_single(void *, (unsigned long)ptr);
+}
+
 void __init *memmap_alloc(phys_addr_t size, phys_addr_t align,
 			  phys_addr_t min_addr, int nid)
 {
@@ -1719,15 +1811,10 @@ void __init *memmap_alloc(phys_addr_t size, phys_addr_t align,
 	ptr = memblock_alloc_try_nid_raw(size, align, min_addr,
 					 MEMBLOCK_ALLOC_NOLEAKTRACE, nid);
 
-	if (ptr && size > 0) {
-		__unsafe { page_init_poison(__unsafe_forge_single(struct page *, ptr), size); }
-	}
+	if (ptr && size > 0)
+		__mminit_page_init_poison(ptr, size);
 
-#ifdef __SAFE_C__
-	__unsafe { return __unsafe_forge_single(void *, (unsigned long)ptr); }
-#else
-	return ptr;
-#endif
+	return __mminit_memmap_ret(ptr);
 }
 
 #ifdef CONFIG_FLATMEM
@@ -1763,9 +1850,20 @@ static void __init alloc_node_mem_map(struct pglist_data *pgdat)
 	/* the global mem_map is just set as node 0's */
 	WARN_ON(pgdat != NODE_DATA(0));
 
+#ifdef __SAFE_C__
+	__unsafe {
+		__safec_mem_map_box.ptr = pgdat->node_mem_map;
+		if (page_to_pfn(__safec_mem_map_box.ptr) != pgdat->node_start_pfn)
+			__safec_mem_map_box.ptr = __unsafe_forge_single(
+				struct page *_Unchecked __safec_nullable,
+				(unsigned long)__safec_mem_map_box.ptr -
+				(unsigned long)offset * sizeof(struct page));
+	}
+#else
 	mem_map = pgdat->node_mem_map;
 	if (page_to_pfn(mem_map) != pgdat->node_start_pfn)
 		mem_map -= offset;
+#endif
 
 	max_mapnr = end - start;
 }
@@ -1803,6 +1901,13 @@ void __init get_pfn_range_for_nid(unsigned int nid,
 		*start_pfn = 0;
 }
 
+static __always_inline void
+__mminit_set_pgdat_ids(pg_data_t *pgdat, int nid, unsigned long start_pfn)
+{
+	pgdat->node_id = nid;
+	pgdat->node_start_pfn = start_pfn;
+}
+
 static void __init free_area_init_node(int nid)
 {
 	pg_data_t *pgdat = NODE_DATA(nid);
@@ -1814,8 +1919,7 @@ static void __init free_area_init_node(int nid)
 
 	get_pfn_range_for_nid(nid, &start_pfn, &end_pfn);
 
-	pgdat->node_id = nid;
-	pgdat->node_start_pfn = start_pfn;
+	__mminit_set_pgdat_ids(pgdat, nid, start_pfn);
 
 	if (start_pfn != end_pfn) {
 		pr_info("Initmem setup node %d [mem %#018Lx-%#018Lx]\n", nid,
@@ -1875,6 +1979,14 @@ static bool arch_has_descending_max_zone_pfns(void)
 	return IS_ENABLED(CONFIG_ARC) && !IS_ENABLED(CONFIG_ARC_HAS_PAE40);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __mminit_set_high_memory(phys_addr_t highmem)
+{
+	__safec_high_memory_box.ptr = __unsafe_forge_single(void *,
+		(unsigned long)phys_to_virt(highmem - 1) + 1);
+}
+#endif
+
 static void __init set_high_memory(void)
 {
 	phys_addr_t highmem = memblock_end_of_DRAM();
@@ -1884,8 +1996,13 @@ static void __init set_high_memory(void)
 	 * use it in arch setup code.
 	 * If an architecture already set high_memory don't overwrite it
 	 */
+#ifdef __SAFE_C__
+	if (__safec_high_memory_box.ptr)
+		return;
+#else
 	if (high_memory)
 		return;
+#endif
 
 #ifdef CONFIG_HIGHMEM
 	if (arch_has_descending_max_zone_pfns() ||
@@ -1894,10 +2011,7 @@ static void __init set_high_memory(void)
 #endif
 
 #ifdef __SAFE_C__
-	__unsafe {
-		high_memory = __unsafe_forge_single(void *,
-			(unsigned long)phys_to_virt(highmem - 1) + 1);
-	}
+	__mminit_set_high_memory(highmem);
 #else
 	high_memory = phys_to_virt(highmem - 1) + 1;
 #endif
@@ -2351,8 +2465,9 @@ void __init init_cma_pageblock(struct page *page)
  * NUMA nodes. Specify the @nid argument if it is known that this
  * PFN range is on one node, NUMA_NO_NODE otherwise.
  */
-bool pfn_range_intersects_zones(int nid, unsigned long start_pfn,
-			   unsigned long nr_pages)
+__unsafe static bool
+__mminit_pfn_range_intersects_zones(int nid, unsigned long start_pfn,
+				    unsigned long nr_pages)
 {
 	struct zone *zone, *izone = NULL;
 
@@ -2365,16 +2480,28 @@ bool pfn_range_intersects_zones(int nid, unsigned long start_pfn,
 				return true;
 			izone = zone;
 		}
-
 	}
 
 	return false;
 }
 
+bool pfn_range_intersects_zones(int nid, unsigned long start_pfn,
+			   unsigned long nr_pages)
+{
+	return __mminit_pfn_range_intersects_zones(nid, start_pfn, nr_pages);
+}
+
+__unsafe static void __init __mminit_set_zones_contiguous(void)
+{
+	struct zone *zone;
+
+	for_each_populated_zone(zone)
+		set_zone_contiguous(zone);
+}
+
 static void __init mem_init_print_info(void);
 void __init page_alloc_init_late(void)
 {
-	struct zone *zone;
 	int nid;
 
 #ifdef CONFIG_DEFERRED_STRUCT_PAGE_INIT
@@ -2409,8 +2536,7 @@ void __init page_alloc_init_late(void)
 	for_each_node_state(nid, N_MEMORY)
 		shuffle_free_memory(NODE_DATA(nid));
 
-	for_each_populated_zone(zone)
-		set_zone_contiguous(zone);
+	__mminit_set_zones_contiguous();
 
 	/* Initialize page ext after all struct pages are initialized. */
 	if (deferred_struct_pages)
@@ -2441,7 +2567,8 @@ void __init page_alloc_init_late(void)
  * - limit is the number of hash buckets, not the total allocation size
  */
 #ifdef __SAFE_C__
-static inline const char *__null_terminated __alloc_hash_kind(bool virt, bool huge)
+static inline const char *__null_terminated _Static
+__alloc_hash_kind(bool virt, bool huge)
 {
 	if (!virt)
 		return "linear";
@@ -2450,6 +2577,34 @@ static inline const char *__null_terminated __alloc_hash_kind(bool virt, bool hu
 	return "vmalloc";
 }
 #endif
+
+__unsafe static __always_inline void *_Static __safec_nullable
+__mminit_vmalloc_huge(unsigned long size, gfp_t gfp_flags)
+{
+	return vmalloc_huge(size, gfp_flags);
+}
+
+__unsafe static __always_inline void *_Static __safec_nullable
+__mminit_alloc_pages_exact(size_t size, gfp_t gfp_flags)
+{
+	void *p = alloc_pages_exact(size, gfp_flags);
+
+	if (p)
+		kmemleak_alloc(p, size, 1, gfp_flags);
+	return p;
+}
+
+__unsafe static __always_inline bool
+__mminit_is_vm_area_hugepages(const void *vm_addr)
+{
+	return is_vm_area_hugepages(vm_addr);
+}
+
+__unsafe static __always_inline const char *__null_terminated
+__mminit_forge_nt_str(const char *s)
+{
+	return __unsafe_forge_null_terminated(const char *, s);
+}
 
 void *__init alloc_large_system_hash(const char *tablename,
 				     unsigned long bucketsize,
@@ -2528,24 +2683,22 @@ void *__init alloc_large_system_hash(const char *tablename,
 				table = memblock_alloc_raw(size,
 							   SMP_CACHE_BYTES);
 		} else if (get_order(size) > MAX_PAGE_ORDER || hashdist) {
-			table = vmalloc_huge(size, gfp_flags);
+			table = __mminit_vmalloc_huge(size, gfp_flags);
 			virt = true;
 			if (table)
-				huge = is_vm_area_hugepages(table);
+				huge = __mminit_is_vm_area_hugepages(table);
 		} else {
 			/*
 			 * If bucketsize is not a power-of-two, we may free
 			 * some pages at the end of hash table which
 			 * alloc_pages_exact() automatically does
 			 */
-			table = alloc_pages_exact(size, gfp_flags);
-			if (table)
-				kmemleak_alloc(table, size, 1, gfp_flags);
+			table = __mminit_alloc_pages_exact(size, gfp_flags);
 		}
 	} while (!table && size > PAGE_SIZE && --log2qty);
 
 #ifdef __SAFE_C__
-	__unsafe { tname = __unsafe_forge_null_terminated(const char *, tablename); }
+	tname = __mminit_forge_nt_str(tablename);
 	if (!table)
 		panic("Failed to allocate %s hash table\n", tname);
 
@@ -2571,7 +2724,7 @@ void *__init alloc_large_system_hash(const char *tablename,
 
 void __init memblock_free_pages(unsigned long pfn, unsigned int order)
 {
-	struct page *page = pfn_to_page(pfn);
+	struct page *page = __mminit_pfn_to_page(pfn);
 
 	if (IS_ENABLED(CONFIG_DEFERRED_STRUCT_PAGE_INIT)) {
 		int nid = early_pfn_to_nid(pfn);
@@ -2594,38 +2747,35 @@ EXPORT_SYMBOL(init_on_alloc);
 DEFINE_STATIC_KEY_MAYBE(CONFIG_INIT_ON_FREE_DEFAULT_ON, init_on_free);
 EXPORT_SYMBOL(init_on_free);
 
-static bool _init_on_alloc_enabled_early __read_mostly
+__unsafe static __always_inline int
+__mminit_kstrtobool_early(char *buf, bool *res)
+{
+	return kstrtobool(__unsafe_forge_null_terminated(const char *, buf), res);
+}
+
+__unsafe static bool _init_on_alloc_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_ALLOC_DEFAULT_ON);
 static int __init early_init_on_alloc(char *buf)
 {
-	__unsafe {
-		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
-				  &_init_on_alloc_enabled_early);
-	}
+	return __mminit_kstrtobool_early(buf, &_init_on_alloc_enabled_early);
 }
 early_param("init_on_alloc", early_init_on_alloc);
 
-static bool _init_on_free_enabled_early __read_mostly
+__unsafe static bool _init_on_free_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_FREE_DEFAULT_ON);
 static int __init early_init_on_free(char *buf)
 {
-	__unsafe {
-		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
-				  &_init_on_free_enabled_early);
-	}
+	return __mminit_kstrtobool_early(buf, &_init_on_free_enabled_early);
 }
 early_param("init_on_free", early_init_on_free);
 
 DEFINE_STATIC_KEY_MAYBE(CONFIG_DEBUG_VM, check_pages_enabled);
 
-static bool check_pages_enabled_early __initdata;
+__unsafe static bool check_pages_enabled_early __initdata;
 
 static int __init early_check_pages(char *buf)
 {
-	__unsafe {
-		return kstrtobool(__unsafe_forge_null_terminated(const char *, buf),
-				  &check_pages_enabled_early);
-	}
+	return __mminit_kstrtobool_early(buf, &check_pages_enabled_early);
 }
 early_param("check_pages", early_check_pages);
 
@@ -2792,20 +2942,37 @@ static void __init mem_init_print_info(void)
 /*
  * architectures that __HAVE_COLOR_ZERO_PAGE must define this function
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __mminit_set_zero_page(void)
+{
+	__safec_zero_page_box.ptr = __unsafe_forge_single(
+		struct page *_Unchecked, virt_to_page(empty_zero_page));
+}
+#endif
+
 #if defined(__SAFE_C__) && defined(CONFIG_X86)
 void __init arch_setup_zero_pages(void)
 #else
 void __init __weak arch_setup_zero_pages(void)
 #endif
 {
+#ifdef __SAFE_C__
+	__mminit_set_zero_page();
+#else
 	__zero_page = virt_to_page(empty_zero_page);
+#endif
 }
 #endif
+
+__unsafe static __always_inline unsigned long __mminit_zero_page_pfn(void)
+{
+	return page_to_pfn(ZERO_PAGE(0));
+}
 
 static void __init init_zero_page_pfn(void)
 {
 	arch_setup_zero_pages();
-	zero_page_pfn = page_to_pfn(ZERO_PAGE(0));
+	zero_page_pfn = __mminit_zero_page_pfn();
 }
 
 #if !defined(__SAFE_C__) || !defined(CONFIG_X86)

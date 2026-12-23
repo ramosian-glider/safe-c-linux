@@ -136,19 +136,18 @@ static inline void end_creating(struct dentry *child)
  *
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_dget_if_ok(struct dentry *child)
+__unsafe static __always_inline void __safec_dget_ok(struct dentry *child)
 {
-	if (!IS_ERR(child))
-		dget(child);
+	dget(child);
 }
 #endif
 
 static inline struct dentry *end_creating_keep(struct dentry *child)
 {
-#ifdef __SAFE_C__
-	__safec_dget_if_ok(child);
-#else
 	if (!IS_ERR(child))
+#ifdef __SAFE_C__
+		__safec_dget_ok(child);
+#else
 		dget(child);
 #endif
 	end_dirop(child);

@@ -40,7 +40,53 @@
 enum slab_state slab_state;
 LIST_HEAD(slab_caches);
 DEFINE_MUTEX(slab_mutex);
+#ifdef __SAFE_C__
+struct __safec_kmem_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe struct __safec_kmem_cache_box __safec_kmem_cache_box;
+__asm__(".globl kmem_cache\n\t.set kmem_cache, __safec_kmem_cache_box");
+_Static_assert(sizeof(__safec_kmem_cache_box) == sizeof(struct kmem_cache *),
+	       "kmem_cache box size mismatch");
+
+static __always_inline struct kmem_cache *_Unchecked __safec_nullable
+__slab_kmem_cache_get(void)
+{
+	__unsafe {
+		return __safec_kmem_cache_box.ptr;
+	}
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct kmem_cache *__safec_nullable
+__slab_cache_zalloc(struct kmem_cache *_Unchecked root, gfp_t gfp)
+{
+	return kmem_cache_zalloc(root, gfp);
+}
+
+__unsafe static __always_inline void
+__slab_cache_free(struct kmem_cache *_Unchecked root, struct kmem_cache *s)
+{
+	kmem_cache_free(root, s);
+}
+
+__unsafe static __always_inline struct kmem_cache *
+__slab_err_cache(int err)
+{
+	return __unsafe_forge_single(struct kmem_cache *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline struct kmem_cache *
+__slab_null_cache(const char *borrow)
+{
+	(void)borrow;
+	return __unsafe_forge_single(struct kmem_cache *, 0);
+}
+#endif
+#else
 struct kmem_cache *__safec_nullable kmem_cache;
+#define __slab_kmem_cache_get() (kmem_cache)
+#endif
 
 /*
  * Set of flags that will prevent slab merging.
@@ -57,7 +103,7 @@ struct kmem_cache *__safec_nullable kmem_cache;
 /*
  * Merge control. If this is set then no merging of slab caches will occur.
  */
-static bool slab_nomerge = !IS_ENABLED(CONFIG_SLAB_MERGE_DEFAULT);
+__unsafe static bool slab_nomerge = !IS_ENABLED(CONFIG_SLAB_MERGE_DEFAULT);
 
 static int __init setup_slab_nomerge(char *str)
 {
@@ -191,14 +237,13 @@ bool slab_args_unmergeable(struct kmem_cache_args *args, slab_flags_t flags)
 	return false;
 }
 
-static struct kmem_cache *__safec_nullable find_mergeable(unsigned int size,
-		slab_flags_t flags, const char *name,
-		struct kmem_cache_args *args)
+__unsafe static struct kmem_cache *__safec_nullable
+find_mergeable(unsigned int size, slab_flags_t flags,
+	       struct kmem_cache_args *args)
 {
 	struct kmem_cache *s;
 	unsigned int align;
 
-	flags = kmem_cache_flags(flags, name);
 	if (slab_args_unmergeable(args, flags))
 		return NULL;
 
@@ -230,14 +275,14 @@ static struct kmem_cache *__safec_nullable find_mergeable(unsigned int size,
 	return NULL;
 }
 
-static struct kmem_cache *create_cache(const char *name,
+__unsafe static struct kmem_cache *create_cache(const char *name,
 				       unsigned int object_size,
 				       struct kmem_cache_args *args,
 				       slab_flags_t flags)
 {
 #ifdef __SAFE_C__
 	struct kmem_cache *__single __safec_nullable s;
-	struct kmem_cache *__single root_cache = kmem_cache;
+	struct kmem_cache *_Unchecked __safec_nullable root_cache = __slab_kmem_cache_get();
 #else
 	struct kmem_cache *s;
 #endif
@@ -255,7 +300,7 @@ static struct kmem_cache *create_cache(const char *name,
 #ifdef __SAFE_C__
 	if (!root_cache)
 		goto out;
-	__unsafe { s = (struct kmem_cache *__single __safec_nullable)kmem_cache_zalloc(root_cache, GFP_KERNEL); }
+	s = __slab_cache_zalloc(root_cache, GFP_KERNEL);
 #else
 	if (!kmem_cache)
 		goto out;
@@ -273,25 +318,35 @@ static struct kmem_cache *create_cache(const char *name,
 
 out_free_cache:
 #ifdef __SAFE_C__
-	__unsafe { kmem_cache_free(root_cache, s); }
+	__slab_cache_free(root_cache, s);
+out:
+	return __slab_err_cache(err);
 #else
 	kmem_cache_free(kmem_cache, s);
-#endif
 out:
-	__unsafe { return __unsafe_forge_single(struct kmem_cache *, ERR_PTR(err)); }
+	return ERR_PTR(err);
+#endif
 }
 
-static struct kmem_cache *__safec_nullable
+__unsafe static struct kmem_cache *__safec_nullable
 __kmem_cache_alias(const char *name, unsigned int size, slab_flags_t flags,
 		   struct kmem_cache_args *args)
 {
 	struct kmem_cache *s;
 
-	s = find_mergeable(size, flags, name, args);
+	s = find_mergeable(size, kmem_cache_flags(flags, name), args);
 	if (s) {
+#ifdef __SAFE_C__
+		__unsafe {
+			if (sysfs_slab_alias(s, name))
+				pr_err("SLUB: Unable to add cache alias %s to sysfs\n",
+				       name);
+		}
+#else
 		if (sysfs_slab_alias(s, name))
 			pr_err("SLUB: Unable to add cache alias %s to sysfs\n",
 			       name);
+#endif
 
 		s->refcount++;
 
@@ -432,14 +487,14 @@ out_unlock:
 			dump_stack();
 		}
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(struct kmem_cache *, 0); }
+		return __slab_null_cache(name);
 #else
 		return NULL;
 #endif
 	}
 	if (!s) {
 #ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(struct kmem_cache *, 0); }
+		return __slab_null_cache(name);
 #else
 		return NULL;
 #endif
@@ -448,7 +503,114 @@ out_unlock:
 }
 EXPORT_SYMBOL(__kmem_cache_create_args);
 
+#ifdef __SAFE_C__
+struct __safec_kmalloc_caches_box {
+	struct kmem_cache *_Unchecked __safec_nullable caches[NR_KMALLOC_TYPES][KMALLOC_SHIFT_HIGH + 1];
+};
+__unsafe struct __safec_kmalloc_caches_box __safec_kmalloc_caches_box __ro_after_init;
+__asm__(".globl kmalloc_caches\n\t.set kmalloc_caches, __safec_kmalloc_caches_box");
+__ADDRESSABLE(__safec_kmalloc_caches_box)
+asm(__stringify(___EXPORT_SYMBOL(kmalloc_caches, "", "")));
+_Static_assert(sizeof(__safec_kmalloc_caches_box) ==
+	       sizeof(kmem_buckets) * NR_KMALLOC_TYPES,
+	       "kmalloc_caches box size mismatch");
+
+static __always_inline struct kmem_cache *_Unchecked __safec_nullable
+__slab_kmalloc_cache_get(enum kmalloc_cache_type type, unsigned int idx)
+{
+	__unsafe {
+		return __safec_kmalloc_caches_box.caches[type][idx];
+	}
+}
+
+static __always_inline void
+__slab_kmalloc_cache_set(enum kmalloc_cache_type type, unsigned int idx,
+			 struct kmem_cache *_Unchecked __safec_nullable s)
+{
+	__unsafe {
+		__safec_kmalloc_caches_box.caches[type][idx] = s;
+	}
+}
+
+struct __kmem_buckets_cache_box {
+	struct kmem_cache *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct __kmem_buckets_cache_box __kmem_buckets_cache_box __ro_after_init;
+
+static __always_inline struct kmem_cache *_Unchecked __safec_nullable
+__kmem_buckets_cache_get(void)
+{
+	__unsafe {
+		return __kmem_buckets_cache_box.ptr;
+	}
+}
+
+__unsafe static __always_inline kmem_buckets *
+__slab_zero_size_buckets(void)
+{
+	return __unsafe_forge_single(kmem_buckets *, ZERO_SIZE_PTR);
+}
+
+__unsafe static __always_inline kmem_buckets *
+__slab_null_buckets(void)
+{
+	return __unsafe_forge_single(kmem_buckets *, 0);
+}
+
+__unsafe static __always_inline kmem_buckets *__safec_nullable
+__slab_buckets_alloc(struct kmem_cache *_Unchecked cache)
+{
+	return kmem_cache_alloc(cache, GFP_KERNEL | __GFP_ZERO);
+}
+
+__unsafe static __always_inline void
+__slab_buckets_free(struct kmem_cache *_Unchecked cache, kmem_buckets *b)
+{
+	kmem_cache_free(cache, b);
+}
+
+__unsafe static __always_inline const char *__null_terminated __safec_nullable
+__slab_kc_short_size(struct kmem_cache *_Unchecked kc, unsigned int *sizep)
+{
+	*sizep = kc->object_size;
+	if (!*sizep)
+		return NULL;
+	return __unsafe_forge_null_terminated(
+		const char *__safec_nullable,
+		strchr(__unsafe_forge_null_terminated(const char *, kc->name), '-'));
+}
+
+__unsafe static __always_inline char *__null_terminated __safec_nullable
+__slab_alloc_bucket_name(const char *name,
+			 const char *__null_terminated short_size)
+{
+	char *raw_name = kasprintf(GFP_KERNEL, "%s-%s", name, short_size + 1);
+
+	return __unsafe_forge_null_terminated(char *__safec_nullable, raw_name);
+}
+
+static __always_inline void
+__slab_free_bucket_name(char *__null_terminated cache_name)
+{
+	__unsafe { kfree(__unsafe_null_terminated_to_indexable(cache_name)); }
+}
+
+__unsafe static __always_inline void
+__kmem_buckets_cache_set(struct kmem_cache *__safec_nullable s)
+{
+	__kmem_buckets_cache_box.ptr =
+		__unsafe_forge_single(struct kmem_cache *_Unchecked __safec_nullable, s);
+}
+#else
+kmem_buckets kmalloc_caches[NR_KMALLOC_TYPES] __ro_after_init =
+{ /* initialization for https://llvm.org/pr42570 */ };
+EXPORT_SYMBOL(kmalloc_caches);
+#define __slab_kmalloc_cache_get(t, i) (kmalloc_caches[(t)][(i)])
+#define __slab_kmalloc_cache_set(t, i, s) (kmalloc_caches[(t)][(i)] = (s))
 static struct kmem_cache *__safec_nullable kmem_buckets_cache __ro_after_init;
+#define __kmem_buckets_cache_get() (kmem_buckets_cache)
+#define __kmem_buckets_cache_set(s) (kmem_buckets_cache = (s))
+#endif
 
 /**
  * kmem_buckets_create - Create a set of caches that handle dynamic sized
@@ -469,6 +631,9 @@ static struct kmem_cache *__safec_nullable kmem_buckets_cache __ro_after_init;
  * subsequent calls to kmem_buckets_alloc() will fall back to kmalloc().
  * (i.e. callers only need to check for NULL on failure.)
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 				  unsigned int useroffset,
 				  unsigned int usersize,
@@ -477,7 +642,7 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 	unsigned long mask = 0;
 	unsigned int idx;
 #ifdef __SAFE_C__
-	struct kmem_cache *__single buckets_cache = kmem_buckets_cache;
+	struct kmem_cache *_Unchecked __safec_nullable buckets_cache = __kmem_buckets_cache_get();
 	kmem_buckets *__single __safec_nullable b;
 #else
 	kmem_buckets *b;
@@ -495,65 +660,33 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 	 * a non-NULL value for the kmem_buckets pointer, which will be
 	 * unused when performing allocations.
 	 */
-	if (!IS_ENABLED(CONFIG_SLAB_BUCKETS)) {
-		__unsafe { return __unsafe_forge_single(kmem_buckets *, ZERO_SIZE_PTR); }
-	}
-
 #ifdef __SAFE_C__
-	if (WARN_ON(!buckets_cache)) {
-		__unsafe { return __unsafe_forge_single(kmem_buckets *, 0); }
-	}
+	if (!IS_ENABLED(CONFIG_SLAB_BUCKETS))
+		return __slab_zero_size_buckets();
 
-	__unsafe { b = (kmem_buckets *__single __safec_nullable)kmem_cache_alloc(buckets_cache, GFP_KERNEL|__GFP_ZERO); }
-#else
-	if (WARN_ON(!kmem_buckets_cache))
-		return NULL;
+	if (WARN_ON(!buckets_cache))
+		return __slab_null_buckets();
 
-	b = kmem_cache_alloc(kmem_buckets_cache, GFP_KERNEL|__GFP_ZERO);
-#endif
-	if (WARN_ON(!b)) {
-#ifdef __SAFE_C__
-		__unsafe { return __unsafe_forge_single(kmem_buckets *, 0); }
-#else
-		return NULL;
-#endif
-	}
+	b = __slab_buckets_alloc(buckets_cache);
+	if (WARN_ON(!b))
+		return __slab_null_buckets();
 
 	flags |= SLAB_NO_MERGE;
 
 	for (idx = 0; idx < nr_caches; idx++) {
-#ifdef __SAFE_C__
-		struct kmem_cache *__safec_nullable kc;
+		struct kmem_cache *_Unchecked __safec_nullable kc;
 		const char *__null_terminated __safec_nullable short_size;
-		char *__single __safec_nullable raw_name;
-		char *__null_terminated cache_name;
-
-		__unsafe { kc = kmalloc_caches[KMALLOC_NORMAL][idx]; }
-#else
-		char *short_size, *cache_name;
-#endif
+		char *__null_terminated __safec_nullable cache_name;
 		unsigned int cache_useroffset, cache_usersize;
 		unsigned int size, aligned_idx;
 
-#ifdef __SAFE_C__
+		kc = __slab_kmalloc_cache_get(KMALLOC_NORMAL, idx);
 		if (!kc)
 			continue;
 
-		size = kc->object_size;
+		short_size = __slab_kc_short_size(kc, &size);
 		if (!size)
 			continue;
-
-		short_size = strchr(kc->name, '-');
-#else
-		if (!kmalloc_caches[KMALLOC_NORMAL][idx])
-			continue;
-
-		size = kmalloc_caches[KMALLOC_NORMAL][idx]->object_size;
-		if (!size)
-			continue;
-
-		short_size = strchr(kmalloc_caches[KMALLOC_NORMAL][idx]->name, '-');
-#endif
 		if (WARN_ON(!short_size))
 			goto fail;
 
@@ -567,24 +700,13 @@ kmem_buckets *kmem_buckets_create(const char *name, slab_flags_t flags,
 
 		aligned_idx = __kmalloc_index(size, false);
 		if (!(*b)[aligned_idx]) {
-#ifdef __SAFE_C__
-			raw_name = kasprintf(GFP_KERNEL, "%s-%s", name, short_size + 1);
-			if (WARN_ON(!raw_name))
-				goto fail;
-			__unsafe { cache_name = __unsafe_forge_null_terminated(char *, raw_name); }
-			(*b)[aligned_idx] = kmem_cache_create_usercopy(cache_name, size,
-					0, flags, cache_useroffset,
-					cache_usersize, ctor);
-			__unsafe { kfree(__unsafe_null_terminated_to_indexable(cache_name)); }
-#else
-			cache_name = kasprintf(GFP_KERNEL, "%s-%s", name, short_size + 1);
+			cache_name = __slab_alloc_bucket_name(name, short_size);
 			if (WARN_ON(!cache_name))
 				goto fail;
 			(*b)[aligned_idx] = kmem_cache_create_usercopy(cache_name, size,
 					0, flags, cache_useroffset,
 					cache_usersize, ctor);
-			kfree(cache_name);
-#endif
+			__slab_free_bucket_name(cache_name);
 			if (WARN_ON(!(*b)[aligned_idx]))
 				goto fail;
 			set_bit(aligned_idx, &mask);
@@ -602,10 +724,71 @@ fail:
 		if (s)
 			kmem_cache_destroy(s);
 	}
-#ifdef __SAFE_C__
-	__unsafe { kmem_cache_free(kmem_buckets_cache, b); }
-	__unsafe { return __unsafe_forge_single(kmem_buckets *, 0); }
+	__slab_buckets_free(buckets_cache, b);
+	return __slab_null_buckets();
 #else
+	if (!IS_ENABLED(CONFIG_SLAB_BUCKETS))
+		return ZERO_SIZE_PTR;
+
+	if (WARN_ON(!kmem_buckets_cache))
+		return NULL;
+
+	b = kmem_cache_alloc(kmem_buckets_cache, GFP_KERNEL|__GFP_ZERO);
+	if (WARN_ON(!b))
+		return NULL;
+
+	flags |= SLAB_NO_MERGE;
+
+	for (idx = 0; idx < nr_caches; idx++) {
+		char *short_size, *cache_name;
+		unsigned int cache_useroffset, cache_usersize;
+		unsigned int size, aligned_idx;
+
+		if (!kmalloc_caches[KMALLOC_NORMAL][idx])
+			continue;
+
+		size = kmalloc_caches[KMALLOC_NORMAL][idx]->object_size;
+		if (!size)
+			continue;
+
+		short_size = strchr(kmalloc_caches[KMALLOC_NORMAL][idx]->name, '-');
+		if (WARN_ON(!short_size))
+			goto fail;
+
+		if (useroffset >= size) {
+			cache_useroffset = 0;
+			cache_usersize = 0;
+		} else {
+			cache_useroffset = useroffset;
+			cache_usersize = min(size - cache_useroffset, usersize);
+		}
+
+		aligned_idx = __kmalloc_index(size, false);
+		if (!(*b)[aligned_idx]) {
+			cache_name = kasprintf(GFP_KERNEL, "%s-%s", name, short_size + 1);
+			if (WARN_ON(!cache_name))
+				goto fail;
+			(*b)[aligned_idx] = kmem_cache_create_usercopy(cache_name, size,
+					0, flags, cache_useroffset,
+					cache_usersize, ctor);
+			kfree(cache_name);
+			if (WARN_ON(!(*b)[aligned_idx]))
+				goto fail;
+			set_bit(aligned_idx, &mask);
+		}
+		if (idx != aligned_idx)
+			(*b)[idx] = (*b)[aligned_idx];
+	}
+
+	return b;
+
+fail:
+	for_each_set_bit(idx, &mask, nr_caches) {
+		struct kmem_cache *__safec_nullable s = (*b)[idx];
+
+		if (s)
+			kmem_cache_destroy(s);
+	}
 	kmem_cache_free(kmem_buckets_cache, b);
 
 	return NULL;
@@ -633,21 +816,46 @@ void slab_kmem_cache_release(struct kmem_cache *s)
 	__kmem_cache_release(s);
 #ifdef __SAFE_C__
 	kfree_const(__unsafe_null_terminated_to_indexable(s->name));
-	if (kmem_cache)
-		__unsafe { kmem_cache_free(kmem_cache, s); }
+	{
+		struct kmem_cache *_Unchecked __safec_nullable root = __slab_kmem_cache_get();
+
+		if (root)
+			__slab_cache_free(root, s);
+	}
 #else
 	kfree_const(s->name);
 	kmem_cache_free(kmem_cache, s);
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__slab_kasan_check_byte(const struct kmem_cache *addr)
+{
+	return kasan_check_byte(addr);
+}
+
+__unsafe static __always_inline void
+__slab_warn_busy(const char *__null_terminated fn, struct kmem_cache *s)
+{
+	if (!slab_in_kunit_test())
+		WARN(1, "%s %s: Slab cache still has objects when called from %pS",
+		     fn, s->name, (void *)_RET_IP_);
+}
+#endif
+
 void kmem_cache_destroy(struct kmem_cache *s)
 {
 	bool sysfs_ready;
 	int err;
 
+#ifdef __SAFE_C__
+	if (unlikely(!s) || !__slab_kasan_check_byte(s))
+		return;
+#else
 	if (unlikely(!s) || !kasan_check_byte(s))
 		return;
+#endif
 
 	/* in-flight kfree_rcu()'s may include objects from our cache */
 	kvfree_rcu_barrier_on_cache(s);
@@ -685,10 +893,15 @@ void kmem_cache_destroy(struct kmem_cache *s)
 	kasan_cache_shutdown(s);
 
 	err = __kmem_cache_shutdown(s);
+#ifdef __SAFE_C__
+	if (err)
+		__slab_warn_busy((const char *__null_terminated)__func__, s);
+#else
 	if (!slab_in_kunit_test())
 		WARN(err, "%s %s: Slab cache still has objects when called from %pS",
 		     (const char *__null_terminated)__func__, s->name,
 		     (void *)_RET_IP_);
+#endif
 
 	list_del(&s->list);
 
@@ -762,6 +975,13 @@ static void kmem_obj_info(struct kmem_obj_info *kpp, void *object, struct slab *
  * kmalloc() or kmem_cache_alloc(), either %true or %false if the pointer
  * is to an already-freed object, and %false otherwise.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool __slab_below_page_size(const void *object)
+{
+	return object < (void *)PAGE_SIZE;
+}
+#endif
+
 bool kmem_dump_obj(void *object)
 {
 	const char *cp = IS_ENABLED(CONFIG_MMU) ? "" : "/vmalloc";
@@ -771,21 +991,39 @@ bool kmem_dump_obj(void *object)
 	struct kmem_obj_info kp = { };
 
 	/* Some arches consider ZERO_SIZE_PTR to be a valid address. */
+#ifdef __SAFE_C__
+	if (__slab_below_page_size(object) || !virt_addr_valid(object))
+		return false;
+#else
 	if (object < (void *)PAGE_SIZE || !virt_addr_valid(object))
 		return false;
+#endif
 	slab = virt_to_slab(object);
 	if (!slab)
 		return false;
 
 	kmem_obj_info(&kp, object, slab);
-	if (kp.kp_slab_cache)
+	if (kp.kp_slab_cache) {
+#ifdef __SAFE_C__
+		__unsafe {
+			pr_cont(" slab%s %s", cp, kp.kp_slab_cache->name);
+		}
+#else
 		pr_cont(" slab%s %s", cp, kp.kp_slab_cache->name);
-	else
+#endif
+	} else
 		pr_cont(" slab%s", cp);
 	if (is_kfence_address(object))
 		pr_cont(" (kfence)");
-	if (kp.kp_objp)
+	if (kp.kp_objp) {
+#ifdef __SAFE_C__
+		__unsafe {
+			pr_cont(" start %px", kp.kp_objp);
+		}
+#else
 		pr_cont(" start %px", kp.kp_objp);
+#endif
+	}
 	if (kp.kp_data_offset)
 		pr_cont(" data offset %lu", kp.kp_data_offset);
 	if (kp.kp_objp) {
@@ -799,8 +1037,37 @@ bool kmem_dump_obj(void *object)
 #endif
 		pr_cont(" pointer offset %lu", ptroffset);
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		if (kp.kp_slab_cache && kp.kp_slab_cache->object_size)
+			pr_cont(" size %u", kp.kp_slab_cache->object_size);
+	}
+#else
 	if (kp.kp_slab_cache && kp.kp_slab_cache->object_size)
 		pr_cont(" size %u", kp.kp_slab_cache->object_size);
+#endif
+#ifdef __SAFE_C__
+	__unsafe {
+		if (kp.kp_ret)
+			pr_cont(" allocated at %pS\n", kp.kp_ret);
+		else
+			pr_cont("\n");
+		for (i = 0; i < ARRAY_SIZE(kp.kp_stack); i++) {
+			if (!kp.kp_stack[i])
+				break;
+			pr_info("    %pS\n", kp.kp_stack[i]);
+		}
+
+		if (kp.kp_free_stack[0])
+			pr_cont(" Free path:\n");
+
+		for (i = 0; i < ARRAY_SIZE(kp.kp_free_stack); i++) {
+			if (!kp.kp_free_stack[i])
+				break;
+			pr_info("    %pS\n", kp.kp_free_stack[i]);
+		}
+	}
+#else
 	if (kp.kp_ret)
 		pr_cont(" allocated at %pS\n", kp.kp_ret);
 	else
@@ -819,6 +1086,7 @@ bool kmem_dump_obj(void *object)
 			break;
 		pr_info("    %pS\n", kp.kp_free_stack[i]);
 	}
+#endif
 
 	return true;
 }
@@ -857,16 +1125,19 @@ void __init create_boot_cache(struct kmem_cache *s, const char *name,
 	s->refcount = -1;	/* Exempt from merging for now */
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct kmem_cache *__init create_kmalloc_cache(const char *name,
 						      unsigned int size,
 						      slab_flags_t flags)
 {
 #ifdef __SAFE_C__
-	struct kmem_cache *__single root_cache = kmem_cache;
+	struct kmem_cache *_Unchecked __safec_nullable root_cache = __slab_kmem_cache_get();
 	struct kmem_cache *__single __safec_nullable s = 0;
 
 	if (root_cache)
-		__unsafe { s = (struct kmem_cache *__single __safec_nullable)kmem_cache_zalloc(root_cache, GFP_NOWAIT); }
+		s = __slab_cache_zalloc(root_cache, GFP_NOWAIT);
 #else
 	struct kmem_cache *s = kmem_cache_zalloc(kmem_cache, GFP_NOWAIT);
 #endif
@@ -880,9 +1151,7 @@ static struct kmem_cache *__init create_kmalloc_cache(const char *name,
 	return s;
 }
 
-kmem_buckets kmalloc_caches[NR_KMALLOC_TYPES] __ro_after_init =
-{ /* initialization for https://llvm.org/pr42570 */ };
-EXPORT_SYMBOL(kmalloc_caches);
+
 
 #ifdef CONFIG_KMALLOC_PARTITION_RANDOM
 unsigned long random_kmalloc_seed __ro_after_init;
@@ -1095,6 +1364,14 @@ static unsigned int __kmalloc_minalign(void)
 	return max(minalign, arch_slab_minalign());
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const char *_Static
+__slab_kmalloc_info_name(int aligned_idx, enum kmalloc_cache_type type)
+{
+	return kmalloc_info[aligned_idx].name[type];
+}
+#endif
+
 static void __init
 new_kmalloc_cache(int idx, enum kmalloc_cache_type type)
 {
@@ -1107,13 +1384,15 @@ new_kmalloc_cache(int idx, enum kmalloc_cache_type type)
 		flags |= SLAB_RECLAIM_ACCOUNT;
 	} else if (IS_ENABLED(CONFIG_MEMCG) && (type == KMALLOC_CGROUP)) {
 		if (mem_cgroup_kmem_disabled()) {
-			kmalloc_caches[type][idx] = kmalloc_caches[KMALLOC_NORMAL][idx];
+			__slab_kmalloc_cache_set(type, idx,
+				__slab_kmalloc_cache_get(KMALLOC_NORMAL, idx));
 			return;
 		}
 		flags |= SLAB_ACCOUNT;
 	} else if (IS_ENABLED(CONFIG_SLAB_OBJ_EXT) && type == KMALLOC_NO_OBJ_EXT) {
 		if (!need_kmalloc_no_objext()) {
-			kmalloc_caches[type][idx] = kmalloc_caches[KMALLOC_NORMAL][idx];
+			__slab_kmalloc_cache_set(type, idx,
+				__slab_kmalloc_cache_get(KMALLOC_NORMAL, idx));
 			return;
 		}
 		flags |= SLAB_NO_OBJ_EXT | SLAB_NO_MERGE;
@@ -1147,12 +1426,18 @@ new_kmalloc_cache(int idx, enum kmalloc_cache_type type)
 		aligned_idx = __kmalloc_index(aligned_size, false);
 	}
 
-	if (!kmalloc_caches[type][aligned_idx])
-		kmalloc_caches[type][aligned_idx] = create_kmalloc_cache(
-					kmalloc_info[aligned_idx].name[type],
-					aligned_size, flags);
+	if (!__slab_kmalloc_cache_get(type, aligned_idx))
+		__slab_kmalloc_cache_set(type, aligned_idx,
+#ifdef __SAFE_C__
+			create_kmalloc_cache(__slab_kmalloc_info_name(aligned_idx, type),
+					     aligned_size, flags));
+#else
+			create_kmalloc_cache(kmalloc_info[aligned_idx].name[type],
+					     aligned_size, flags));
+#endif
 	if (idx != aligned_idx)
-		kmalloc_caches[type][idx] = kmalloc_caches[type][aligned_idx];
+		__slab_kmalloc_cache_set(type, idx,
+			__slab_kmalloc_cache_get(type, aligned_idx));
 }
 
 /*
@@ -1187,9 +1472,9 @@ void __init create_kmalloc_caches(void)
 	slab_state = UP;
 
 	if (IS_ENABLED(CONFIG_SLAB_BUCKETS))
-		kmem_buckets_cache = kmem_cache_create("kmalloc_buckets",
-						       sizeof(kmem_buckets),
-						       0, SLAB_NO_MERGE, NULL);
+		__kmem_buckets_cache_set(kmem_cache_create("kmalloc_buckets",
+							   sizeof(kmem_buckets),
+							   0, SLAB_NO_MERGE, NULL));
 }
 
 gfp_t kmalloc_fix_flags(gfp_t flags)
@@ -1393,30 +1678,41 @@ module_init(slab_proc_init);
  * deal bigger than the requested buffer size passed to kmalloc(). So be
  * careful when using this function in performance sensitive code.
  */
-void kfree_sensitive(const void *p)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *__slab_unconst_void(const void *p)
+{
+	return __unsafe_forge_single(void *, p);
+}
+
+__unsafe static __always_inline void *__bidi_indexable
+__slab_forge_bidi(void *p, size_t ks)
+{
+	return __unsafe_forge_bidi_indexable(void *, p, ks);
+}
+#endif
+
+void kfree_sensitive(const void *__safec_nullable p)
 {
 	size_t ks;
 #ifdef __SAFE_C__
 	void *__single mem;
-
-	__unsafe { mem = __unsafe_forge_single(void *, p); }
 #else
-	void *mem = (void *)p;
+	void *mem;
+#endif
+
+	if (!p)
+		return;
+#ifdef __SAFE_C__
+	mem = __slab_unconst_void(p);
+#else
+	mem = (void *)p;
 #endif
 
 	ks = ksize(mem);
 	if (ks) {
 		kasan_unpoison_range(mem, ks);
 #ifdef __SAFE_C__
-		{
-			void *__bidi_indexable dst;
-
-			__unsafe {
-				dst = __unsafe_forge_bidi_indexable(void *, mem,
-								    ks);
-			}
-			memzero_explicit(dst, ks);
-		}
+		memzero_explicit(__slab_forge_bidi(mem, ks), ks);
 #else
 		memzero_explicit(mem, ks);
 #endif

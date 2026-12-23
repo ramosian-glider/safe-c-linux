@@ -148,11 +148,16 @@ static const unsigned short assocs[] = {
 static const unsigned char levels[] = { 1, 1, 2, 3 };
 static const unsigned char types[]  = { 1, 2, 3, 3 };
 
+__unsafe static __always_inline unsigned int ci_this_cpu_cache_size(void)
+{
+	return __this_cpu_read(cpu_info.x86_cache_size);
+}
+
 static void legacy_amd_cpuid4(int index, union _cpuid4_leaf_eax *eax,
 			      union _cpuid4_leaf_ebx *ebx, union _cpuid4_leaf_ecx *ecx)
 {
 	unsigned int dummy, line_size, lines_per_tag, assoc, size_in_kb;
-	union l1_cache l1i, l1d, *l1;
+	union l1_cache l1i, l1d, l1;
 	union l2_cache l2;
 	union l3_cache l3;
 
@@ -163,19 +168,17 @@ static void legacy_amd_cpuid4(int index, union _cpuid4_leaf_eax *eax,
 	cpuid(0x80000005, &dummy, &dummy, &l1d.val, &l1i.val);
 	cpuid(0x80000006, &dummy, &dummy, &l2.val, &l3.val);
 
-	l1 = &l1d;
 	switch (index) {
-	case 1:
-		l1 = &l1i;
-		fallthrough;
 	case 0:
-		if (!l1->val)
+	case 1:
+		l1 = (index == 1) ? l1i : l1d;
+		if (!l1.val)
 			return;
 
-		assoc		= (l1->assoc == 0xff) ? AMD_CPUID4_FULLY_ASSOCIATIVE : l1->assoc;
-		line_size	= l1->line_size;
-		lines_per_tag	= l1->lines_per_tag;
-		size_in_kb	= l1->size_in_kb;
+		assoc		= (l1.assoc == 0xff) ? AMD_CPUID4_FULLY_ASSOCIATIVE : l1.assoc;
+		line_size	= l1.line_size;
+		lines_per_tag	= l1.lines_per_tag;
+		size_in_kb	= l1.size_in_kb;
 		break;
 	case 2:
 		if (!l2.assoc || l2.assoc == AMD_L2_L3_INVALID_ASSOC)
@@ -185,7 +188,7 @@ static void legacy_amd_cpuid4(int index, union _cpuid4_leaf_eax *eax,
 		assoc		= assocs[l2.assoc];
 		line_size	= l2.line_size;
 		lines_per_tag	= l2.lines_per_tag;
-		size_in_kb	= __this_cpu_read(cpu_info.x86_cache_size);
+		size_in_kb	= ci_this_cpu_cache_size();
 		break;
 	case 3:
 		if (!l3.assoc || l3.assoc == AMD_L2_L3_INVALID_ASSOC)
@@ -348,21 +351,28 @@ void cacheinfo_hygon_init_llc_id(struct cpuinfo_x86 *c)
 	c->topo.llc_id = c->topo.apicid >> 3;
 }
 
+__unsafe static inline unsigned int ci_get_num_leaves(unsigned int cpu)
+{
+	return get_cpu_cacheinfo(cpu)->num_leaves;
+}
+
+__unsafe static inline void ci_set_num_leaves(unsigned int cpu, unsigned int n)
+{
+	get_cpu_cacheinfo(cpu)->num_leaves = n;
+}
+
 void init_amd_cacheinfo(struct cpuinfo_x86 *c)
 {
-	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(c->cpu_index);
-
 	if (boot_cpu_has(X86_FEATURE_TOPOEXT))
-		ci->num_leaves = find_num_cache_leaves(c);
+		ci_set_num_leaves(c->cpu_index, find_num_cache_leaves(c));
 	else if (c->extended_cpuid_level >= 0x80000006)
-		ci->num_leaves = (cpuid_edx(0x80000006) & 0xf000) ? 4 : 3;
+		ci_set_num_leaves(c->cpu_index,
+				  (cpuid_edx(0x80000006) & 0xf000) ? 4 : 3);
 }
 
 void init_hygon_cacheinfo(struct cpuinfo_x86 *c)
 {
-	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(c->cpu_index);
-
-	ci->num_leaves = find_num_cache_leaves(c);
+	ci_set_num_leaves(c->cpu_index, find_num_cache_leaves(c));
 }
 
 static void intel_cacheinfo_done(struct cpuinfo_x86 *c, unsigned int l3,
@@ -390,7 +400,7 @@ static void intel_cacheinfo_done(struct cpuinfo_x86 *c, unsigned int l3,
 static void intel_cacheinfo_0x2(struct cpuinfo_x86 *c)
 {
 	unsigned int l1i = 0, l1d = 0, l2 = 0, l3 = 0;
-	const struct leaf_0x2_table *desc;
+	const struct leaf_0x2_table *desc = NULL;
 	union leaf_0x2_regs regs;
 	u8 *ptr;
 
@@ -399,6 +409,8 @@ static void intel_cacheinfo_0x2(struct cpuinfo_x86 *c)
 
 	cpuid_leaf_0x2(&regs);
 	for_each_cpuid_0x2_desc(regs, ptr, desc) {
+		if (!desc)
+			continue;
 		switch (desc->c_type) {
 		case CACHE_L1_INST:	l1i += desc->c_size; break;
 		case CACHE_L1_DATA:	l1d += desc->c_size; break;
@@ -422,7 +434,7 @@ static unsigned int calc_cache_topo_id(struct cpuinfo_x86 *c, const struct _cpui
 
 static bool intel_cacheinfo_0x4(struct cpuinfo_x86 *c)
 {
-	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(c->cpu_index);
+	unsigned int num_leaves;
 	unsigned int l2_id = BAD_APICID, l3_id = BAD_APICID;
 	unsigned int l1d = 0, l1i = 0, l2 = 0, l3 = 0;
 
@@ -433,13 +445,16 @@ static bool intel_cacheinfo_0x4(struct cpuinfo_x86 *c)
 	 * There should be at least one leaf. A non-zero value means
 	 * that the number of leaves has been previously initialized.
 	 */
-	if (!ci->num_leaves)
-		ci->num_leaves = find_num_cache_leaves(c);
+	num_leaves = ci_get_num_leaves(c->cpu_index);
+	if (!num_leaves) {
+		num_leaves = find_num_cache_leaves(c);
+		ci_set_num_leaves(c->cpu_index, num_leaves);
+	}
 
-	if (!ci->num_leaves)
+	if (!num_leaves)
 		return false;
 
-	for (int i = 0; i < ci->num_leaves; i++) {
+	for (int i = 0; i < num_leaves; i++) {
 		struct _cpuid4_info id4 = {};
 		int ret;
 
@@ -485,8 +500,8 @@ void init_intel_cacheinfo(struct cpuinfo_x86 *c)
 /*
  * <linux/cacheinfo.h> shared_cpu_map setup, AMD/Hygon
  */
-static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
-				    const struct _cpuid4_info *id4)
+__unsafe static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
+					   const struct _cpuid4_info *id4)
 {
 	struct cpu_cacheinfo *this_cpu_ci;
 	struct cacheinfo *ci;
@@ -554,8 +569,8 @@ static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
 /*
  * <linux/cacheinfo.h> shared_cpu_map setup, Intel + fallback AMD/Hygon
  */
-static void __cache_cpumap_setup(unsigned int cpu, int index,
-				 const struct _cpuid4_info *id4)
+__unsafe static void __cache_cpumap_setup(unsigned int cpu, int index,
+					  const struct _cpuid4_info *id4)
 {
 	struct cpu_cacheinfo *this_cpu_ci = get_cpu_cacheinfo(cpu);
 	struct cpuinfo_x86 *c = &cpu_data(cpu);
@@ -601,8 +616,8 @@ static void __cache_cpumap_setup(unsigned int cpu, int index,
 		}
 }
 
-static void ci_info_init(struct cacheinfo *ci, const struct _cpuid4_info *id4,
-			 struct amd_northbridge *__safec_nullable nb)
+__unsafe static void ci_info_init(struct cacheinfo *ci, const struct _cpuid4_info *id4,
+				 struct amd_northbridge *__safec_nullable nb)
 {
 	ci->id				= id4->id;
 	ci->attributes			= CACHE_ID;
@@ -613,23 +628,19 @@ static void ci_info_init(struct cacheinfo *ci, const struct _cpuid4_info *id4,
 	ci->size			= id4->size;
 	ci->number_of_sets		= id4->ecx.split.number_of_sets + 1;
 	ci->physical_line_partition	= id4->ebx.split.physical_line_partition + 1;
-	__unsafe {
-		ci->priv		= nb;
-	}
+	ci->priv			= nb;
 }
 
 int init_cache_level(unsigned int cpu)
 {
-	struct cpu_cacheinfo *ci = get_cpu_cacheinfo(cpu);
-
 	/* There should be at least one leaf. */
-	if (!ci->num_leaves)
+	if (!ci_get_num_leaves(cpu))
 		return -ENOENT;
 
 	return 0;
 }
 
-int populate_cache_leaves(unsigned int cpu)
+__unsafe static int ci_populate_leaves(unsigned int cpu)
 {
 	struct cpu_cacheinfo *this_cpu_ci = get_cpu_cacheinfo(cpu);
 #ifdef __SAFE_C__
@@ -661,6 +672,11 @@ int populate_cache_leaves(unsigned int cpu)
 
 	this_cpu_ci->cpu_map_populated = true;
 	return 0;
+}
+
+int populate_cache_leaves(unsigned int cpu)
+{
+	return ci_populate_leaves(cpu);
 }
 
 /*

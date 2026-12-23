@@ -36,12 +36,6 @@ __safec_symlink_kn_ns(const struct kernfs_node *kn)
 	__unsafe { return kn->ns; }
 }
 
-__unsafe static __always_inline long
-__safec_symlink_kn_err(const struct kernfs_node *kn)
-{
-	return IS_ERR(kn) ? PTR_ERR(kn) : 0;
-}
-
 __unsafe static __always_inline bool
 __safec_symlink_matches_target(const struct kernfs_node *kn,
 			       const struct kobject *targ)
@@ -97,25 +91,15 @@ static int sysfs_do_create_link_sd(struct kernfs_node *parent,
 	kn = kernfs_create_link(parent, name, target);
 	kernfs_put(target);
 
-#ifdef __SAFE_C__
-	{
-		long err = __safec_symlink_kn_err(kn);
-
-		if (!err)
-			return 0;
+	if (IS_ERR(kn)) {
+		long err = PTR_ERR(kn);
 
 		if (warn && err == -EEXIST)
 			sysfs_warn_dup(parent, name);
 		return err;
 	}
-#else
-	if (!IS_ERR(kn))
-		return 0;
 
-	if (warn && PTR_ERR(kn) == -EEXIST)
-		sysfs_warn_dup(parent, name);
-	return PTR_ERR(kn);
-#endif
+	return 0;
 }
 
 /**

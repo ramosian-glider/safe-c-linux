@@ -179,36 +179,6 @@ devtmpfs_set_fc_ctx(struct fs_context *fc, struct devtmpfs_context *ctx)
 	fc->fs_private = ctx;
 }
 
-__unsafe static __always_inline bool
-devtmpfs_dentry_is_err(const struct dentry *dentry)
-{
-	return IS_ERR(dentry);
-}
-
-__unsafe static __always_inline long
-devtmpfs_dentry_err(const struct dentry *dentry)
-{
-	return PTR_ERR(dentry);
-}
-
-__unsafe static __always_inline int
-devtmpfs_dentry_err_or_zero(const struct dentry *dentry)
-{
-	return PTR_ERR_OR_ZERO(dentry);
-}
-
-__unsafe static __always_inline long
-devtmpfs_mnt_err(const struct vfsmount *mntp)
-{
-	return IS_ERR(mntp) ? PTR_ERR(mntp) : 0;
-}
-
-__unsafe static __always_inline long
-devtmpfs_task_err(const struct task_struct *t)
-{
-	return IS_ERR(t) ? PTR_ERR(t) : 0;
-}
-
 static void devtmpfs_free(struct fs_context *fc)
 {
 	struct devtmpfs_context *__single __safec_nullable ctx = devtmpfs_fc_ctx(fc);
@@ -408,15 +378,15 @@ static int dev_mkdir(const char *name, umode_t mode)
 	struct path path;
 
 	dentry = start_creating_path(AT_FDCWD, name, &path, LOOKUP_DIRECTORY);
-	if (devtmpfs_dentry_is_err(dentry))
-		return devtmpfs_dentry_err(dentry);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
 
 	dentry = devtmpfs_vfs_mkdir(&path, dentry, mode);
-	if (!devtmpfs_dentry_is_err(dentry))
+	if (!IS_ERR(dentry))
 		/* mark as kernel-created inode */
 		devtmpfs_mark_inode(dentry);
 	end_creating_path(&path, dentry);
-	return devtmpfs_dentry_err_or_zero(dentry);
+	return PTR_ERR_OR_ZERO(dentry);
 }
 
 __unsafe static int create_path(const char *nodepath)
@@ -482,12 +452,12 @@ static int handle_create(const char *nodename, umode_t mode, kuid_t uid,
 	int err;
 
 	dentry = start_creating_path(AT_FDCWD, nodename, &path, 0);
-	if (devtmpfs_dentry_is_err(dentry) && devtmpfs_dentry_err(dentry) == -ENOENT) {
+	if (IS_ERR(dentry) && PTR_ERR(dentry) == -ENOENT) {
 		create_path(nodename);
 		dentry = start_creating_path(AT_FDCWD, nodename, &path, 0);
 	}
-	if (devtmpfs_dentry_is_err(dentry))
-		return devtmpfs_dentry_err(dentry);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
 
 	err = devtmpfs_vfs_mknod(&path, dentry, mode, dev->devt);
 	if (!err) {
@@ -514,8 +484,8 @@ static int dev_rmdir(const char *name)
 	int err;
 
 	dentry = start_removing_path(name, &parent);
-	if (devtmpfs_dentry_is_err(dentry))
-		return devtmpfs_dentry_err(dentry);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
 	if (devtmpfs_is_own_inode(devtmpfs_d_inode(dentry)))
 		err = devtmpfs_vfs_rmdir(&parent, dentry);
 	else
@@ -604,8 +574,8 @@ static int handle_remove(const char *nodename, struct device *dev)
 	int err = 0;
 
 	dentry = start_removing_path(nodename, &parent);
-	if (devtmpfs_dentry_is_err(dentry))
-		return devtmpfs_dentry_err(dentry);
+	if (IS_ERR(dentry))
+		return PTR_ERR(dentry);
 
 	inode = devtmpfs_d_inode(dentry);
 	if (dev_mynode(dev, inode)) {
@@ -759,7 +729,7 @@ int __init devtmpfs_init(void)
 	int err;
 
 	m = vfs_kern_mount(&internal_fs_type, 0, "devtmpfs", opts);
-	err = devtmpfs_mnt_err(m);
+	err = PTR_ERR_OR_ZERO(m);
 	if (err) {
 		pr_err("unable to create devtmpfs %d\n", err);
 		return err;
@@ -773,11 +743,11 @@ int __init devtmpfs_init(void)
 	}
 
 	t = devtmpfs_start_kthread(&err);
-	if (!devtmpfs_task_err(t)) {
+	if (!IS_ERR(t)) {
 		thread = t;
 		wait_for_completion(&setup_done);
 	} else {
-		err = devtmpfs_task_err(t);
+		err = PTR_ERR(t);
 		thread = 0;
 	}
 

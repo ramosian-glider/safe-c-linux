@@ -3,6 +3,11 @@
 #define _INCLUDE_LIBFDT_H_
 
 #include <linux/libfdt_env.h>
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 #include "../../scripts/dtc/libfdt/libfdt.h"
 
 #endif /* _INCLUDE_LIBFDT_H_ */

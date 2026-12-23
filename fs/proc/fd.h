@@ -13,7 +13,7 @@ extern const struct inode_operations proc_fdinfo_inode_operations;
 extern int proc_fd_permission(const struct mnt_idmap *idmap,
 			      struct inode *inode, int mask);
 
-static inline unsigned int proc_fd(struct inode *inode)
+__unsafe static inline unsigned int proc_fd(struct inode *inode)
 {
 	return PROC_I(inode)->fd;
 }

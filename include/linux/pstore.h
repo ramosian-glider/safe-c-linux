@@ -70,14 +70,14 @@ struct pstore_info;
  *
  */
 struct pstore_record {
-	struct pstore_info	*psi;
+	struct pstore_info	*_Unchecked psi;
 	enum pstore_type_id	type;
 	u64			id;
 	struct timespec64	time;
-	char			*buf;
+	char			*_Unchecked __safec_nullable buf;
 	ssize_t			size;
 	ssize_t			ecc_notice_size;
-	void			*priv;
+	void			*_Unchecked __safec_nullable priv;
 
 	int			count;
 	enum kmsg_dump_reason	reason;
@@ -179,26 +179,26 @@ struct pstore_record {
  *
  */
 struct pstore_info {
-	struct module	*owner;
-	const char	*name;
+	struct module	*_Unchecked __safec_nullable owner;
+	const char	*_Unchecked name;
 
 	raw_spinlock_t	buf_lock;
-	char		*buf;
+	char		*_Unchecked __safec_nullable buf;
 	size_t		bufsize;
 
 	struct mutex	read_mutex;
 
 	int		flags;
 	int		max_reason;
-	void		*data;
+	void		*_Unchecked __safec_nullable data;
 
-	int		(*open)(struct pstore_info *psi);
-	int		(*close)(struct pstore_info *psi);
+	int		(*__safec_nullable open)(struct pstore_info *psi);
+	int		(*__safec_nullable close)(struct pstore_info *psi);
 	ssize_t		(*read)(struct pstore_record *record);
 	int		(*write)(struct pstore_record *record);
-	int		(*write_user)(struct pstore_record *record,
+	int		(*__safec_nullable write_user)(struct pstore_record *record,
 				      const char __user *buf);
-	int		(*erase)(struct pstore_record *record);
+	int		(*__safec_nullable erase)(struct pstore_record *record);
 };
 
 /* Supported frontends */

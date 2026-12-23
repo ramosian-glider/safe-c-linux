@@ -35,41 +35,10 @@
 #include <linux/jump_label.h>
 #include <linux/lsm_count.h>
 
-union security_list_options {
-	#define LSM_HOOK(RET, DEFAULT, NAME, ...) RET (*NAME)(__VA_ARGS__);
-	#include "lsm_hook_defs.h"
-	#undef LSM_HOOK
-	void *lsm_func_addr;
-};
-
-/*
- * @key: static call key as defined by STATIC_CALL_KEY
- * @trampoline: static call trampoline as defined by STATIC_CALL_TRAMP
- * @hl: The security_hook_list as initialized by the owning LSM.
- * @active: Enabled when the static call has an LSM hook associated.
- */
-struct lsm_static_call {
-	struct static_call_key *key;
-	void *trampoline;
-	struct security_hook_list *hl;
-	/* this needs to be true or false based on what the key defaults to */
-	struct static_key_false *active;
-} __randomize_layout;
-
-/*
- * Table of the static calls for each LSM hook.
- * Once the LSMs are initialized, their callbacks will be copied to these
- * tables such that the calls are filled backwards (from last to first).
- * This way, we can jump directly to the first used static call, and execute
- * all of them after. This essentially makes the entry point
- * dynamic to adapt the number of static calls to the number of callbacks.
- */
-struct lsm_static_calls_table {
-	#define LSM_HOOK(RET, DEFAULT, NAME, ...) \
-		struct lsm_static_call NAME[MAX_LSM_COUNT];
-	#include <linux/lsm_hook_defs.h>
-	#undef LSM_HOOK
-} __packed __randomize_layout;
+union security_list_options;
+struct lsm_static_call;
+struct lsm_static_calls_table;
+struct security_hook_list;
 
 /**
  * struct lsm_id - Identify a Linux Security Module.
@@ -79,24 +48,9 @@ struct lsm_static_calls_table {
  * Contains the information that identifies the LSM.
  */
 struct lsm_id {
-	const char *name;
+	const char *_Static name;
 	u64 id;
 };
-
-/*
- * Security module hook list structure.
- * For use with generic list macros for common operations.
- *
- * struct security_hook_list - Contents of a cacheable, mappable object.
- * @scalls: The beginning of the array of static calls assigned to this hook.
- * @hook: The callback for the hook.
- * @lsm: The name of the lsm that owns this hook.
- */
-struct security_hook_list {
-	struct lsm_static_call *scalls;
-	union security_list_options hook;
-	const struct lsm_id *lsmid;
-} __randomize_layout;
 
 /*
  * Security blob size or offset data.
@@ -153,6 +107,100 @@ enum lsm_order {
 	LSM_ORDER_LAST = 1,	/* This is only for integrity. */
 };
 
+#define DEFINE_LSM(lsm)							\
+	static struct lsm_info __lsm_##lsm				\
+		__used __section(".lsm_info.init")			\
+		__aligned(sizeof(unsigned long))
+
+#define DEFINE_EARLY_LSM(lsm)						\
+	static struct lsm_info __early_lsm_##lsm			\
+		__used __section(".early_lsm_info.init")		\
+		__aligned(sizeof(unsigned long))
+
+
+/**
+ * lsm_get_xattr_slot - Return the next available slot and increment the index
+ * @xattrs: array storing LSM-provided xattrs
+ * @xattr_count: number of already stored xattrs (updated)
+ *
+ * Retrieve the first available slot in the @xattrs array to fill with an xattr,
+ * and increment @xattr_count.
+ *
+ * Return: The slot to fill in @xattrs if non-NULL, NULL otherwise.
+ */
+__unsafe static __always_inline struct xattr *__bidi_indexable
+__lsm_xattr_array(struct xattr *xattrs, int count)
+{
+	return __unsafe_forge_bidi_indexable(struct xattr *, xattrs,
+					     (size_t)(count + 1) * sizeof(struct xattr));
+}
+
+static inline struct xattr *__safec_nullable lsm_get_xattr_slot(
+	struct xattr *__safec_nullable xattrs, int *xattr_count)
+{
+	struct xattr *__bidi_indexable __arr;
+
+	if (unlikely(!xattrs))
+		return NULL;
+	__arr = __lsm_xattr_array(xattrs, *xattr_count);
+	return &__arr[(*xattr_count)++];
+}
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+union security_list_options {
+	#define LSM_HOOK(RET, DEFAULT, NAME, ...) RET (*NAME)(__VA_ARGS__);
+	#include "lsm_hook_defs.h"
+	#undef LSM_HOOK
+	void *lsm_func_addr;
+};
+
+/*
+ * @key: static call key as defined by STATIC_CALL_KEY
+ * @trampoline: static call trampoline as defined by STATIC_CALL_TRAMP
+ * @hl: The security_hook_list as initialized by the owning LSM.
+ * @active: Enabled when the static call has an LSM hook associated.
+ */
+struct lsm_static_call {
+	struct static_call_key *key;
+	void *trampoline;
+	struct security_hook_list *hl;
+	/* this needs to be true or false based on what the key defaults to */
+	struct static_key_false *active;
+} __randomize_layout;
+
+/*
+ * Table of the static calls for each LSM hook.
+ * Once the LSMs are initialized, their callbacks will be copied to these
+ * tables such that the calls are filled backwards (from last to first).
+ * This way, we can jump directly to the first used static call, and execute
+ * all of them after. This essentially makes the entry point
+ * dynamic to adapt the number of static calls to the number of callbacks.
+ */
+struct lsm_static_calls_table {
+	#define LSM_HOOK(RET, DEFAULT, NAME, ...) \
+		struct lsm_static_call NAME[MAX_LSM_COUNT];
+	#include <linux/lsm_hook_defs.h>
+	#undef LSM_HOOK
+} __packed __randomize_layout;
+
+/*
+ * Security module hook list structure.
+ * For use with generic list macros for common operations.
+ *
+ * struct security_hook_list - Contents of a cacheable, mappable object.
+ * @scalls: The beginning of the array of static calls assigned to this hook.
+ * @hook: The callback for the hook.
+ * @lsm: The name of the lsm that owns this hook.
+ */
+struct security_hook_list {
+	struct lsm_static_call *scalls;
+	union security_list_options hook;
+	const struct lsm_id *lsmid;
+} __randomize_layout;
+
 /**
  * struct lsm_info - Define an individual LSM for the LSM framework.
  * @id: LSM name/ID info
@@ -187,45 +235,7 @@ struct lsm_info {
 	int (*initcall_late_sync)(void);
 };
 
-#define DEFINE_LSM(lsm)							\
-	static struct lsm_info __lsm_##lsm				\
-		__used __section(".lsm_info.init")			\
-		__aligned(sizeof(unsigned long))
-
-#define DEFINE_EARLY_LSM(lsm)						\
-	static struct lsm_info __early_lsm_##lsm			\
-		__used __section(".early_lsm_info.init")		\
-		__aligned(sizeof(unsigned long))
-
-
 /* DO NOT tamper with these variables outside of the LSM framework */
 extern struct lsm_static_calls_table static_calls_table __ro_after_init;
-
-/**
- * lsm_get_xattr_slot - Return the next available slot and increment the index
- * @xattrs: array storing LSM-provided xattrs
- * @xattr_count: number of already stored xattrs (updated)
- *
- * Retrieve the first available slot in the @xattrs array to fill with an xattr,
- * and increment @xattr_count.
- *
- * Return: The slot to fill in @xattrs if non-NULL, NULL otherwise.
- */
-static inline struct xattr *__safec_nullable lsm_get_xattr_slot(
-	struct xattr *__safec_nullable xattrs, int *xattr_count)
-{
-	if (unlikely(!xattrs))
-		return NULL;
-#ifdef __SAFE_C__
-	__unsafe {
-		struct xattr *__arr = __unsafe_forge_bidi_indexable(
-			struct xattr *, xattrs,
-			(size_t)(*xattr_count + 1) * sizeof(struct xattr));
-		return &__arr[(*xattr_count)++];
-	}
-#else
-	return &xattrs[(*xattr_count)++];
-#endif
-}
 
 #endif /* ! __LINUX_LSM_HOOKS_H */

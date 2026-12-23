@@ -35,7 +35,7 @@ enum kunit_assert_type {
  */
 struct kunit_loc {
 	int line;
-	const char *file;
+	const char *_Unchecked file;
 };
 
 #define KUNIT_CURRENT_LOC { .file = __FILE__, .line = __LINE__ }
@@ -46,7 +46,11 @@ struct kunit_loc {
  * Represents a failed expectation/assertion. Contains all the data necessary to
  * format a string to a user reporting the failure.
  */
-struct kunit_assert {};
+struct kunit_assert {
+#ifdef __SAFE_C__
+	char __safec_nonempty;
+#endif
+};
 
 typedef void (*assert_format_t)(const struct kunit_assert *assert,
 				const struct va_format *message,
@@ -82,7 +86,7 @@ void kunit_fail_assert_format(const struct kunit_assert *assert,
  */
 struct kunit_unary_assert {
 	struct kunit_assert assert;
-	const char *condition;
+	const char *_Unchecked condition;
 	bool expected_true;
 };
 
@@ -102,8 +106,8 @@ void kunit_unary_assert_format(const struct kunit_assert *assert,
  */
 struct kunit_ptr_not_err_assert {
 	struct kunit_assert assert;
-	const char *text;
-	const void *value;
+	const char *_Unchecked text;
+	const void *_Unchecked __safec_nullable value;
 };
 
 void kunit_ptr_not_err_assert_format(const struct kunit_assert *assert,
@@ -118,9 +122,9 @@ void kunit_ptr_not_err_assert_format(const struct kunit_assert *assert,
  * @right_text: A string representation of the right expression (e.g. "2+2").
  */
 struct kunit_binary_assert_text {
-	const char *operation;
-	const char *left_text;
-	const char *right_text;
+	const char *_Unchecked operation;
+	const char *_Unchecked left_text;
+	const char *_Unchecked right_text;
 };
 
 /**
@@ -137,7 +141,7 @@ struct kunit_binary_assert_text {
  */
 struct kunit_binary_assert {
 	struct kunit_assert assert;
-	const struct kunit_binary_assert_text *text;
+	const struct kunit_binary_assert_text *_Unchecked text;
 	long long left_value;
 	long long right_value;
 };
@@ -160,9 +164,9 @@ void kunit_binary_assert_format(const struct kunit_assert *assert,
  */
 struct kunit_binary_ptr_assert {
 	struct kunit_assert assert;
-	const struct kunit_binary_assert_text *text;
-	const void *left_value;
-	const void *right_value;
+	const struct kunit_binary_assert_text *_Unchecked text;
+	const void *_Unchecked __safec_nullable left_value;
+	const void *_Unchecked __safec_nullable right_value;
 };
 
 void kunit_binary_ptr_assert_format(const struct kunit_assert *assert,
@@ -183,9 +187,9 @@ void kunit_binary_ptr_assert_format(const struct kunit_assert *assert,
  */
 struct kunit_binary_str_assert {
 	struct kunit_assert assert;
-	const struct kunit_binary_assert_text *text;
-	const char *left_value;
-	const char *right_value;
+	const struct kunit_binary_assert_text *_Unchecked text;
+	const char *_Unchecked __safec_nullable left_value;
+	const char *_Unchecked __safec_nullable right_value;
 };
 
 void kunit_binary_str_assert_format(const struct kunit_assert *assert,
@@ -208,9 +212,9 @@ void kunit_binary_str_assert_format(const struct kunit_assert *assert,
  */
 struct kunit_mem_assert {
 	struct kunit_assert assert;
-	const struct kunit_binary_assert_text *text;
-	const void *left_value;
-	const void *right_value;
+	const struct kunit_binary_assert_text *_Unchecked text;
+	const void *_Unchecked __safec_nullable left_value;
+	const void *_Unchecked __safec_nullable right_value;
 	const size_t size;
 };
 

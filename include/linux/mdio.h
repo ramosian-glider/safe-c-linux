@@ -27,7 +27,7 @@ enum mdio_mutex_lock_class {
 struct mdio_device {
 	struct device dev;
 
-	struct mii_bus *bus;
+	struct mii_bus *_Unchecked bus;
 
 	int (*bus_match)(struct device *dev, const struct device_driver *drv);
 	void (*device_free)(struct mdio_device *mdiodev);
@@ -37,8 +37,8 @@ struct mdio_device {
 	int addr;
 	int flags;
 	int reset_state;
-	struct gpio_desc *reset_gpio;
-	struct reset_control *reset_ctrl;
+	struct gpio_desc *_Unchecked __safec_nullable reset_gpio;
+	struct reset_control *_Unchecked __safec_nullable reset_ctrl;
 	unsigned int reset_assert_delay;
 	unsigned int reset_deassert_delay;
 };
@@ -76,12 +76,12 @@ struct mdio_driver {
 						   struct mdio_driver, mdiodrv)
 
 /* device driver data */
-static inline void mdiodev_set_drvdata(struct mdio_device *mdio, void *data)
+__unsafe static inline void mdiodev_set_drvdata(struct mdio_device *mdio, void *data)
 {
 	dev_set_drvdata(&mdio->dev, data);
 }
 
-static inline void *mdiodev_get_drvdata(struct mdio_device *mdio)
+__unsafe static inline void *mdiodev_get_drvdata(struct mdio_device *mdio)
 {
 	return dev_get_drvdata(&mdio->dev);
 }
@@ -143,7 +143,7 @@ struct mdio_if_info {
 	u32 mmds;
 	unsigned mode_support;
 
-	struct net_device *dev;
+	struct net_device *_Unchecked __safec_nullable dev;
 	int (*mdio_read)(struct net_device *dev, int prtad, int devad,
 			 u16 addr);
 	int (*mdio_write)(struct net_device *dev, int prtad, int devad,
@@ -578,12 +578,12 @@ static inline u32 linkmode_adv_to_mii_10base_t1_t(unsigned long *adv)
  *
  * Convert an IEEE 802.3 Clause 73 advertisement to ethtool link modes.
  */
-static inline void mii_c73_mod_linkmode(unsigned long *adv, u16 *lpa)
+__unsafe static inline void mii_c73_mod_linkmode(unsigned long *adv, u16 *lpa)
 {
 #ifdef __SAFE_C__
 	u16 *__bidi_indexable l;
 
-	__unsafe { l = __unsafe_forge_bidi_indexable(u16 *, lpa, 3 * sizeof(u16)); }
+	l = __unsafe_forge_bidi_indexable(u16 *, lpa, 3 * sizeof(u16));
 #else
 	u16 *l = lpa;
 #endif
@@ -650,91 +650,103 @@ int mdiobus_c45_modify_changed(struct mii_bus *bus, int addr, int devad,
 
 static inline int __mdiodev_read(struct mdio_device *mdiodev, u32 regnum)
 {
-	return __mdiobus_read(mdiodev->bus, mdiodev->addr, regnum);
+	__unsafe { return __mdiobus_read(mdiodev->bus, mdiodev->addr, regnum); }
 }
 
 static inline int __mdiodev_write(struct mdio_device *mdiodev, u32 regnum,
 				  u16 val)
 {
-	return __mdiobus_write(mdiodev->bus, mdiodev->addr, regnum, val);
+	__unsafe { return __mdiobus_write(mdiodev->bus, mdiodev->addr, regnum, val); }
 }
 
 static inline int __mdiodev_modify(struct mdio_device *mdiodev, u32 regnum,
 				   u16 mask, u16 set)
 {
-	return __mdiobus_modify(mdiodev->bus, mdiodev->addr, regnum, mask, set);
+	__unsafe { return __mdiobus_modify(mdiodev->bus, mdiodev->addr, regnum, mask, set); }
 }
 
 static inline int __mdiodev_modify_changed(struct mdio_device *mdiodev,
 					   u32 regnum, u16 mask, u16 set)
 {
-	return __mdiobus_modify_changed(mdiodev->bus, mdiodev->addr, regnum,
-					mask, set);
+	__unsafe {
+		return __mdiobus_modify_changed(mdiodev->bus, mdiodev->addr,
+						regnum, mask, set);
+	}
 }
 
 static inline int mdiodev_read(struct mdio_device *mdiodev, u32 regnum)
 {
-	return mdiobus_read(mdiodev->bus, mdiodev->addr, regnum);
+	__unsafe { return mdiobus_read(mdiodev->bus, mdiodev->addr, regnum); }
 }
 
 static inline int mdiodev_write(struct mdio_device *mdiodev, u32 regnum,
 				u16 val)
 {
-	return mdiobus_write(mdiodev->bus, mdiodev->addr, regnum, val);
+	__unsafe { return mdiobus_write(mdiodev->bus, mdiodev->addr, regnum, val); }
 }
 
 static inline int mdiodev_modify(struct mdio_device *mdiodev, u32 regnum,
 				 u16 mask, u16 set)
 {
-	return mdiobus_modify(mdiodev->bus, mdiodev->addr, regnum, mask, set);
+	__unsafe { return mdiobus_modify(mdiodev->bus, mdiodev->addr, regnum, mask, set); }
 }
 
 static inline int mdiodev_modify_changed(struct mdio_device *mdiodev,
 					 u32 regnum, u16 mask, u16 set)
 {
-	return mdiobus_modify_changed(mdiodev->bus, mdiodev->addr, regnum,
-				      mask, set);
+	__unsafe {
+		return mdiobus_modify_changed(mdiodev->bus, mdiodev->addr,
+					      regnum, mask, set);
+	}
 }
 
 static inline int __mdiodev_c45_read(struct mdio_device *mdiodev, int devad,
 				     u16 regnum)
 {
-	return __mdiobus_c45_read(mdiodev->bus, mdiodev->addr, devad, regnum);
+	__unsafe { return __mdiobus_c45_read(mdiodev->bus, mdiodev->addr, devad, regnum); }
 }
 
 static inline int __mdiodev_c45_write(struct mdio_device *mdiodev, u32 devad,
 				      u16 regnum, u16 val)
 {
-	return __mdiobus_c45_write(mdiodev->bus, mdiodev->addr, devad, regnum,
-				   val);
+	__unsafe {
+		return __mdiobus_c45_write(mdiodev->bus, mdiodev->addr, devad,
+					   regnum, val);
+	}
 }
 
 static inline int mdiodev_c45_modify(struct mdio_device *mdiodev, int devad,
 				     u32 regnum, u16 mask, u16 set)
 {
-	return mdiobus_c45_modify(mdiodev->bus, mdiodev->addr, devad, regnum,
-				  mask, set);
+	__unsafe {
+		return mdiobus_c45_modify(mdiodev->bus, mdiodev->addr, devad,
+					  regnum, mask, set);
+	}
 }
 
 static inline int mdiodev_c45_modify_changed(struct mdio_device *mdiodev,
 					     int devad, u32 regnum, u16 mask,
 					     u16 set)
 {
-	return mdiobus_c45_modify_changed(mdiodev->bus, mdiodev->addr, devad,
-					  regnum, mask, set);
+	__unsafe {
+		return mdiobus_c45_modify_changed(mdiodev->bus, mdiodev->addr,
+						  devad, regnum, mask, set);
+	}
 }
 
 static inline int mdiodev_c45_read(struct mdio_device *mdiodev, int devad,
 				   u16 regnum)
 {
-	return mdiobus_c45_read(mdiodev->bus, mdiodev->addr, devad, regnum);
+	__unsafe { return mdiobus_c45_read(mdiodev->bus, mdiodev->addr, devad, regnum); }
 }
 
 static inline int mdiodev_c45_write(struct mdio_device *mdiodev, u32 devad,
 				    u16 regnum, u16 val)
 {
-	return mdiobus_c45_write(mdiodev->bus, mdiodev->addr, devad, regnum,
-				 val);
+	__unsafe {
+		return mdiobus_c45_write(mdiodev->bus, mdiodev->addr, devad,
+					 regnum, val);
+	}
 }
 
 bool mdiobus_is_registered_device(struct mii_bus *bus, int addr);

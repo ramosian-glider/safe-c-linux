@@ -102,12 +102,16 @@ DEFINE_PER_CPU(bool, cache_state_incoherent);
  * this gets called so that we can store lazy state into memory and copy the
  * current task into the new thread.
  */
-int arch_dup_task_struct(struct task_struct *dst, struct task_struct *src)
+__unsafe static __always_inline void
+proc_dup_task_struct_mem(struct task_struct *dst, struct task_struct *src)
 {
 	/* fpu_clone() will initialize the "dst_fpu" memory */
-	__unsafe {
-		memcpy_and_pad(dst, arch_task_struct_size, src, sizeof(*dst), 0);
-	}
+	memcpy_and_pad(dst, arch_task_struct_size, src, sizeof(*dst), 0);
+}
+
+int arch_dup_task_struct(struct task_struct *dst, struct task_struct *src)
+{
+	proc_dup_task_struct_mem(dst, src);
 
 #ifdef CONFIG_VM86
 	dst->thread.vm86 = NULL;
@@ -124,6 +128,85 @@ void arch_release_task_struct(struct task_struct *tsk)
 }
 #endif
 
+__unsafe static __always_inline bool proc_test_thread_flag(int flag)
+{
+	return test_thread_flag(flag);
+}
+
+__unsafe static __always_inline bool proc_test_and_set_thread_flag(int flag)
+{
+	return test_and_set_thread_flag(flag);
+}
+
+__unsafe static __always_inline bool proc_test_and_clear_thread_flag(int flag)
+{
+	return test_and_clear_thread_flag(flag);
+}
+
+__unsafe static __always_inline bool proc_in_ia32_syscall(void)
+{
+	return in_ia32_syscall();
+}
+
+__unsafe static __always_inline void proc_clear_ptrace_bps(struct task_struct *p)
+{
+	memset(p->thread.ptrace_bps, 0, sizeof(p->thread.ptrace_bps));
+}
+
+__unsafe static __always_inline void proc_preempt_enable(void)
+{
+	preempt_enable();
+}
+
+__unsafe static inline void
+proc_init_kthread_user_frame(struct task_struct *p,
+			     const struct kernel_clone_args *args)
+{
+	struct fork_frame *fork_frame =
+		container_of(task_pt_regs(p), struct fork_frame, regs);
+
+	kthread_frame_init(&fork_frame->frame, args->fn, args->fn_arg);
+}
+
+__unsafe static inline void
+proc_init_kthread_frame(struct task_struct *p,
+			const struct kernel_clone_args *args)
+{
+	struct fork_frame *fork_frame =
+		container_of(task_pt_regs(p), struct fork_frame, regs);
+
+	p->thread.pkru = pkru_get_init_value();
+	memset(task_pt_regs(p), 0, sizeof(struct pt_regs));
+	kthread_frame_init(&fork_frame->frame, args->fn, args->fn_arg);
+}
+
+__unsafe static __always_inline struct fork_frame *
+proc_fork_frame(struct pt_regs *regs)
+{
+	return container_of(regs, struct fork_frame, regs);
+}
+
+__unsafe static inline void proc_copy_current_pt_regs(struct pt_regs *dst)
+{
+	*dst = *current_pt_regs();
+}
+
+__unsafe static inline void proc_copy_fsgs(struct task_struct *p)
+{
+#ifdef CONFIG_X86_64
+	current_save_fsgs();
+	p->thread.fsindex = current->thread.fsindex;
+	p->thread.fsbase = current->thread.fsbase;
+	p->thread.gsindex = current->thread.gsindex;
+	p->thread.gsbase = current->thread.gsbase;
+#endif
+}
+
+__unsafe static __always_inline long proc_ptr_err_ulong(unsigned long val)
+{
+	return PTR_ERR(__unsafe_forge_single(const void *, val));
+}
+
 /*
  * Free thread data structures etc..
  */
@@ -131,7 +214,7 @@ void exit_thread(struct task_struct *tsk)
 {
 	struct thread_struct *t = &tsk->thread;
 
-	if (test_thread_flag(TIF_IO_BITMAP))
+	if (proc_test_thread_flag(TIF_IO_BITMAP))
 		io_bitmap_exit(tsk);
 
 	free_vm86(t);
@@ -140,17 +223,9 @@ void exit_thread(struct task_struct *tsk)
 	fpu__drop(tsk);
 }
 
-static int set_new_tls(struct task_struct *p, unsigned long tls)
+__unsafe static int set_new_tls(struct task_struct *p, unsigned long tls)
 {
-#ifdef __SAFE_C__
-	struct user_desc __user *__single utls;
-
-	__unsafe {
-		utls = __unsafe_forge_single(struct user_desc __user *, tls);
-	}
-#else
-	struct user_desc __user *utls = (struct user_desc __user *)tls;
-#endif
+	struct user_desc __user *utls = __unsafe_forge_single(struct user_desc __user *, tls);
 
 	if (in_ia32_syscall())
 		return do_set_thread_area(p, -1, utls, 0);
@@ -189,7 +264,7 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	int ret = 0;
 
 	childregs = task_pt_regs(p);
-	fork_frame = container_of(childregs, struct fork_frame, regs);
+	fork_frame = proc_fork_frame(childregs);
 	frame = &fork_frame->frame;
 
 	frame->bp = encode_frame_pointer(childregs);
@@ -198,20 +273,19 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	p->thread.io_bitmap = NULL;
 	clear_tsk_thread_flag(p, TIF_IO_BITMAP);
 	p->thread.iopl_warn = 0;
-	memset(p->thread.ptrace_bps, 0, sizeof(p->thread.ptrace_bps));
+	proc_clear_ptrace_bps(p);
 
 #ifdef CONFIG_X86_64
-	current_save_fsgs();
-	p->thread.fsindex = current->thread.fsindex;
-	p->thread.fsbase = current->thread.fsbase;
-	p->thread.gsindex = current->thread.gsindex;
-	p->thread.gsbase = current->thread.gsbase;
+	proc_copy_fsgs(p);
 
 	savesegment(es, p->thread.es);
 	savesegment(ds, p->thread.ds);
 
-	if (p->mm && (clone_flags & (CLONE_VM | CLONE_VFORK)) == CLONE_VM)
-		set_bit(MM_CONTEXT_LOCK_LAM, &p->mm->context.flags);
+	if (p->mm && (clone_flags & (CLONE_VM | CLONE_VFORK)) == CLONE_VM) {
+		__unsafe {
+			set_bit(MM_CONTEXT_LOCK_LAM, &p->mm->context.flags);
+		}
+	}
 #else
 	p->thread.sp0 = (unsigned long) (childregs + 1);
 	savesegment(gs, p->thread.gs);
@@ -230,23 +304,14 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	 * update it.
 	 */
 	new_ssp = shstk_alloc_thread_stack(p, clone_flags, args->stack_size);
-	if (IS_ERR_VALUE(new_ssp)) {
-#ifdef __SAFE_C__
-		__unsafe {
-			return PTR_ERR(__unsafe_forge_single(const void *, new_ssp));
-		}
-#else
-		return PTR_ERR((void *)new_ssp);
-#endif
-	}
+	if (IS_ERR_VALUE(new_ssp))
+		return proc_ptr_err_ulong(new_ssp);
 
 	fpu_clone(p, clone_flags, args->fn, new_ssp);
 
 	/* Kernel thread ? */
 	if (unlikely(p->flags & PF_KTHREAD)) {
-		p->thread.pkru = pkru_get_init_value();
-		memset(childregs, 0, sizeof(struct pt_regs));
-		kthread_frame_init(frame, args->fn, args->fn_arg);
+		proc_init_kthread_frame(p, args);
 		return 0;
 	}
 
@@ -256,8 +321,11 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	 */
 	p->thread.pkru = read_pkru();
 
+	childregs = task_pt_regs(p);
+	fork_frame = proc_fork_frame(childregs);
+	frame = &fork_frame->frame;
 	frame->bx = 0;
-	*childregs = *current_pt_regs();
+	proc_copy_current_pt_regs(childregs);
 	childregs->ax = 0;
 	if (sp)
 		childregs->sp = sp;
@@ -275,7 +343,7 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 		 */
 		childregs->sp = 0;
 		childregs->ip = 0;
-		kthread_frame_init(frame, args->fn, args->fn_arg);
+		proc_init_kthread_user_frame(p, args);
 		return 0;
 	}
 
@@ -283,7 +351,7 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	if (clone_flags & CLONE_SETTLS)
 		ret = set_new_tls(p, tls);
 
-	if (!ret && unlikely(test_tsk_thread_flag(current, TIF_IO_BITMAP)))
+	if (!ret && unlikely(proc_test_thread_flag(TIF_IO_BITMAP)))
 		io_bitmap_share(p);
 
 	return ret;
@@ -298,12 +366,22 @@ static void pkru_flush_thread(void)
 	pkru_write_default();
 }
 
-void flush_thread(void)
+__unsafe static inline void proc_flush_thread_hw(void)
 {
 	struct task_struct *tsk = current;
 
 	flush_ptrace_hw_breakpoint(tsk);
 	memset(tsk->thread.tls_array, 0, sizeof(tsk->thread.tls_array));
+}
+
+__unsafe static inline int proc_put_user_uint(unsigned int val, unsigned long adr)
+{
+	return put_user(val, (unsigned int __user *)adr);
+}
+
+void flush_thread(void)
+{
+	proc_flush_thread_hw();
 
 	fpu_flush_thread();
 	pkru_flush_thread();
@@ -312,37 +390,37 @@ void flush_thread(void)
 void disable_TSC(void)
 {
 	preempt_disable();
-	if (!test_and_set_thread_flag(TIF_NOTSC))
+	if (!proc_test_and_set_thread_flag(TIF_NOTSC))
 		/*
 		 * Must flip the CPU state synchronously with
 		 * TIF_NOTSC in the current running context.
 		 */
 		cr4_set_bits(X86_CR4_TSD);
-	preempt_enable();
+	proc_preempt_enable();
 }
 
 static void enable_TSC(void)
 {
 	preempt_disable();
-	if (test_and_clear_thread_flag(TIF_NOTSC))
+	if (proc_test_and_clear_thread_flag(TIF_NOTSC))
 		/*
 		 * Must flip the CPU state synchronously with
 		 * TIF_NOTSC in the current running context.
 		 */
 		cr4_clear_bits(X86_CR4_TSD);
-	preempt_enable();
+	proc_preempt_enable();
 }
 
 int get_tsc_mode(unsigned long adr)
 {
 	unsigned int val;
 
-	if (test_thread_flag(TIF_NOTSC))
+	if (proc_test_thread_flag(TIF_NOTSC))
 		val = PR_TSC_SIGSEGV;
 	else
 		val = PR_TSC_ENABLE;
 
-	return put_user(val, (unsigned int __user *)adr);
+	return proc_put_user_uint(val, adr);
 }
 
 int set_tsc_mode(unsigned int val)
@@ -359,7 +437,7 @@ int set_tsc_mode(unsigned int val)
 
 DEFINE_PER_CPU(u64, msr_misc_features_shadow);
 
-static void set_cpuid_faulting(bool on)
+__unsafe static void set_cpuid_faulting(bool on)
 {
 
 	if (boot_cpu_data.x86_vendor == X86_VENDOR_INTEL) {
@@ -381,32 +459,32 @@ static void set_cpuid_faulting(bool on)
 static void disable_cpuid(void)
 {
 	preempt_disable();
-	if (!test_and_set_thread_flag(TIF_NOCPUID)) {
+	if (!proc_test_and_set_thread_flag(TIF_NOCPUID)) {
 		/*
 		 * Must flip the CPU state synchronously with
 		 * TIF_NOCPUID in the current running context.
 		 */
 		set_cpuid_faulting(true);
 	}
-	preempt_enable();
+	proc_preempt_enable();
 }
 
 static void enable_cpuid(void)
 {
 	preempt_disable();
-	if (test_and_clear_thread_flag(TIF_NOCPUID)) {
+	if (proc_test_and_clear_thread_flag(TIF_NOCPUID)) {
 		/*
 		 * Must flip the CPU state synchronously with
 		 * TIF_NOCPUID in the current running context.
 		 */
 		set_cpuid_faulting(false);
 	}
-	preempt_enable();
+	proc_preempt_enable();
 }
 
 static int get_cpuid_mode(void)
 {
-	return !test_thread_flag(TIF_NOCPUID);
+	return !proc_test_thread_flag(TIF_NOCPUID);
 }
 
 static int set_cpuid_mode(unsigned long cpuid_enabled)
@@ -422,15 +500,8 @@ static int set_cpuid_mode(unsigned long cpuid_enabled)
 	return 0;
 }
 
-/*
- * Called immediately after a successful exec.
- */
-void arch_setup_new_exec(void)
+__unsafe static inline void proc_reset_ssbd_on_exec(void)
 {
-	/* If cpuid was previously disabled for this task, re-enable it. */
-	if (test_thread_flag(TIF_NOCPUID))
-		enable_cpuid();
-
 	/*
 	 * Don't inherit TIF_SSBD across exec boundary when
 	 * PR_SPEC_DISABLE_NOEXEC is used.
@@ -442,8 +513,25 @@ void arch_setup_new_exec(void)
 		task_clear_spec_ssb_noexec(current);
 		speculation_ctrl_update(read_thread_flags());
 	}
+}
 
+__unsafe static inline void proc_reset_untag_mask(void)
+{
 	mm_reset_untag_mask(__safec_current_mm());
+}
+
+/*
+ * Called immediately after a successful exec.
+ */
+void arch_setup_new_exec(void)
+{
+	/* If cpuid was previously disabled for this task, re-enable it. */
+	if (proc_test_thread_flag(TIF_NOCPUID))
+		enable_cpuid();
+
+	proc_reset_ssbd_on_exec();
+
+	proc_reset_untag_mask();
 }
 
 #ifdef CONFIG_X86_IOPL_IOPERM
@@ -713,15 +801,20 @@ void speculation_ctrl_update(unsigned long tif)
 	local_irq_restore(flags);
 }
 
+__unsafe static inline unsigned long proc_current_spec_tif(void)
+{
+	return speculation_ctrl_update_tif(current);
+}
+
 /* Called from seccomp/prctl update */
 void speculation_ctrl_update_current(void)
 {
 	preempt_disable();
-	speculation_ctrl_update(speculation_ctrl_update_tif(current));
-	preempt_enable();
+	speculation_ctrl_update(proc_current_spec_tif());
+	proc_preempt_enable();
 }
 
-static inline void cr4_toggle_bits_irqsoff(unsigned long mask)
+__unsafe static inline void cr4_toggle_bits_irqsoff(unsigned long mask)
 {
 	unsigned long newval, cr4 = this_cpu_read(cpu_tlbstate.cr4);
 
@@ -789,15 +882,16 @@ void __cpuidle default_idle(void)
 EXPORT_SYMBOL(default_idle);
 #endif
 
+__unsafe extern struct static_call_key STATIC_CALL_KEY(x86_idle);
 DEFINE_STATIC_CALL_NULL(x86_idle, default_idle);
 
-static bool x86_idle_set(void)
+__unsafe static bool x86_idle_set(void)
 {
 	return !!static_call_query(x86_idle);
 }
 
 #ifndef CONFIG_SMP
-static inline void __noreturn play_dead(void)
+__unsafe static inline void __noreturn play_dead(void)
 {
 	BUG();
 }
@@ -814,12 +908,17 @@ void __noreturn arch_cpu_idle_dead(void)
 	play_dead();
 }
 
+__unsafe static __always_inline void proc_call_x86_idle(void)
+{
+	static_call(x86_idle)();
+}
+
 /*
  * Called from the generic idle code.
  */
 void __cpuidle arch_cpu_idle(void)
 {
-	static_call(x86_idle)();
+	proc_call_x86_idle();
 }
 EXPORT_SYMBOL_GPL(arch_cpu_idle);
 
@@ -836,9 +935,18 @@ bool xen_set_default_idle(void)
 
 struct cpumask cpus_stop_mask;
 
+__unsafe static inline void proc_mcheck_clear_this_cpu(void)
+{
+	mcheck_cpu_clear(this_cpu_ptr(&cpu_info));
+}
+
+__unsafe static inline bool proc_cache_state_incoherent(void)
+{
+	return this_cpu_read(cache_state_incoherent);
+}
+
 void __noreturn stop_this_cpu(void *dummy)
 {
-	struct cpuinfo_x86 *c = this_cpu_ptr(&cpu_info);
 	unsigned int cpu = smp_processor_id();
 
 	local_irq_disable();
@@ -853,9 +961,9 @@ void __noreturn stop_this_cpu(void *dummy)
 	 */
 	set_cpu_online(cpu, false);
 	disable_local_APIC();
-	mcheck_cpu_clear(c);
+	proc_mcheck_clear_this_cpu();
 
-	if (this_cpu_read(cache_state_incoherent))
+	if (proc_cache_state_incoherent())
 		wbinvd();
 
 	/*
@@ -929,6 +1037,14 @@ static __init bool prefer_mwait_c1_over_halt(void)
  * with interrupts enabled and no flags, which is backwards compatible with the
  * original MWAIT implementation.
  */
+__unsafe static __always_inline void proc_mwait_monitor_flags(void)
+{
+	unsigned long addr = (unsigned long)&current_thread_info()->flags;
+
+	alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
+	__monitor(__unsafe_forge_single(const void *, addr), 0, 0);
+}
+
 static __cpuidle void mwait_idle(void)
 {
 	if (need_resched())
@@ -937,19 +1053,7 @@ static __cpuidle void mwait_idle(void)
 	x86_idle_clear_cpu_buffers();
 
 	if (!current_set_polling_and_test()) {
-#ifdef __SAFE_C__
-		unsigned long addr = (unsigned long)&current_thread_info()->flags;
-
-		__unsafe {
-			alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
-			__monitor(__unsafe_forge_single(const void *, addr), 0, 0);
-		}
-#else
-		const void *addr = &current_thread_info()->flags;
-
-		alternative_input("", "clflush (%[addr])", X86_BUG_CLFLUSH_MONITOR, [addr] "a" (addr));
-		__monitor(addr, 0, 0);
-#endif
+		proc_mwait_monitor_flags();
 		if (need_resched())
 			goto out;
 
@@ -959,6 +1063,27 @@ static __cpuidle void mwait_idle(void)
 
 out:
 	__current_clr_polling();
+}
+
+enum proc_idle_choice {
+	PROC_IDLE_MWAIT,
+	PROC_IDLE_TDX,
+	PROC_IDLE_DEFAULT,
+};
+
+__unsafe static inline void proc_update_x86_idle(enum proc_idle_choice choice)
+{
+	switch (choice) {
+	case PROC_IDLE_MWAIT:
+		static_call_update(x86_idle, mwait_idle);
+		break;
+	case PROC_IDLE_TDX:
+		static_call_update(x86_idle, tdx_halt);
+		break;
+	case PROC_IDLE_DEFAULT:
+		static_call_update(x86_idle, default_idle);
+		break;
+	}
 }
 
 void __init select_idle_routine(void)
@@ -975,12 +1100,12 @@ void __init select_idle_routine(void)
 
 	if (prefer_mwait_c1_over_halt()) {
 		pr_info("using mwait in idle threads\n");
-		static_call_update(x86_idle, mwait_idle);
+		proc_update_x86_idle(PROC_IDLE_MWAIT);
 	} else if (cpu_feature_enabled(X86_FEATURE_TDX_GUEST)) {
 		pr_info("using TDX aware idle routine\n");
-		static_call_update(x86_idle, tdx_halt);
+		proc_update_x86_idle(PROC_IDLE_TDX);
 	} else {
-		static_call_update(x86_idle, default_idle);
+		proc_update_x86_idle(PROC_IDLE_DEFAULT);
 	}
 }
 
@@ -992,6 +1117,21 @@ void amd_e400_c1e_apic_setup(void)
 		tick_broadcast_force();
 		local_irq_enable();
 	}
+}
+
+__unsafe static inline void proc_boot_cpu_set_bug(int bug)
+{
+	boot_cpu_set_bug(bug);
+}
+
+__unsafe static inline unsigned long proc_current_personality(void)
+{
+	return current->personality;
+}
+
+__unsafe static inline long proc_do_arch_prctl_64(int option, unsigned long arg2)
+{
+	return do_arch_prctl_64(current, option, arg2);
 }
 
 void __init arch_post_acpi_subsys_init(void)
@@ -1010,7 +1150,7 @@ void __init arch_post_acpi_subsys_init(void)
 	if (!(val & K8_INTP_C1E_ACTIVE_MASK))
 		return;
 
-	boot_cpu_set_bug(X86_BUG_AMD_APIC_C1E);
+	proc_boot_cpu_set_bug(X86_BUG_AMD_APIC_C1E);
 
 	if (!boot_cpu_has(X86_FEATURE_NONSTOP_TSC))
 		mark_tsc_unstable("TSC halt in AMD C1E");
@@ -1020,21 +1160,14 @@ void __init arch_post_acpi_subsys_init(void)
 	pr_info("System has AMD C1E erratum E400. Workaround enabled.\n");
 }
 
-static int __init idle_setup(char *str)
+__unsafe static int __init idle_setup(char *str)
 {
-#ifdef __SAFE_C__
 	const char *__null_terminated s;
-#endif
+
 	if (!str)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, str);
-	}
-#else
-	const char *s = str;
-#endif
+	s = __unsafe_forge_null_terminated(const char *, str);
 	if (!strcmp(s, "poll")) {
 		pr_info("using polling idle threads\n");
 		boot_option_idle_override = IDLE_POLL;
@@ -1055,7 +1188,7 @@ early_param("idle", idle_setup);
 
 unsigned long arch_align_stack(unsigned long sp)
 {
-	if (!(current->personality & ADDR_NO_RANDOMIZE) && randomize_va_space)
+	if (!(proc_current_personality() & ADDR_NO_RANDOMIZE) && randomize_va_space)
 		sp -= get_random_u32_below(8192);
 	return sp & ~0xf;
 }
@@ -1112,8 +1245,8 @@ SYSCALL_DEFINE2(arch_prctl, int, option, unsigned long, arg2)
 		return fpu_xstate_prctl(option, arg2);
 	}
 
-	if (!in_ia32_syscall())
-		return do_arch_prctl_64(current, option, arg2);
+	if (!proc_in_ia32_syscall())
+		return proc_do_arch_prctl_64(option, arg2);
 
 	return -EINVAL;
 }

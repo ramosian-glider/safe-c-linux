@@ -330,11 +330,11 @@ struct i2c_driver {
 	int (*command)(struct i2c_client *client, unsigned int cmd, void *arg);
 
 	struct device_driver driver;
-	const struct i2c_device_id *id_table;
+	const struct i2c_device_id *_Unchecked id_table;
 
 	/* Device detection callback for automatic device creation */
 	int (*detect)(struct i2c_client *client, struct i2c_board_info *info);
-	const unsigned short *address_list;
+	const unsigned short *_Unchecked address_list;
 	struct list_head clients;
 
 	u32 flags;
@@ -379,7 +379,7 @@ struct i2c_client {
 					/* addresses are stored in the	*/
 					/* _LOWER_ 7 bits		*/
 	char name[I2C_NAME_SIZE];
-	struct i2c_adapter *adapter;	/* the adapter we sit on	*/
+	struct i2c_adapter *_Unchecked adapter;	/* the adapter we sit on	*/
 	struct device dev;		/* the device structure		*/
 	int init_irq;			/* irq set at initialization	*/
 	int irq;			/* irq issued by device		*/
@@ -387,8 +387,8 @@ struct i2c_client {
 #if IS_ENABLED(CONFIG_I2C_SLAVE)
 	i2c_slave_cb_t slave_cb;	/* callback for slave mode	*/
 #endif
-	void *devres_group_id;		/* ID of probe devres group	*/
-	struct dentry *debugfs;		/* per-client debugfs dir	*/
+	void *_Unchecked devres_group_id;	/* ID of probe devres group	*/
+	struct dentry *_Unchecked debugfs;	/* per-client debugfs dir	*/
 };
 #define to_i2c_client(d) container_of(d, struct i2c_client, dev)
 
@@ -398,18 +398,18 @@ const struct i2c_device_id *i2c_match_id(const struct i2c_device_id *id,
 
 const void *i2c_get_match_data(const struct i2c_client *client);
 
-static inline struct i2c_client *kobj_to_i2c_client(struct kobject *kobj)
+__unsafe static inline struct i2c_client *kobj_to_i2c_client(struct kobject *kobj)
 {
 	struct device * const dev = kobj_to_dev(kobj);
 	return to_i2c_client(dev);
 }
 
-static inline void *i2c_get_clientdata(const struct i2c_client *client)
+__unsafe static inline void *i2c_get_clientdata(const struct i2c_client *client)
 {
 	return dev_get_drvdata(&client->dev);
 }
 
-static inline void i2c_set_clientdata(struct i2c_client *client, void *data)
+__unsafe static inline void i2c_set_clientdata(struct i2c_client *client, void *data)
 {
 	dev_set_drvdata(&client->dev, data);
 }
@@ -462,11 +462,11 @@ struct i2c_board_info {
 	char		type[I2C_NAME_SIZE];
 	unsigned short	flags;
 	unsigned short	addr;
-	const char	*dev_name;
-	void		*platform_data;
-	struct fwnode_handle *fwnode;
-	const struct software_node *swnode;
-	const struct resource *resources;
+	const char	*_Unchecked dev_name;
+	void		*_Unchecked platform_data;
+	struct fwnode_handle *_Unchecked fwnode;
+	const struct software_node *_Unchecked swnode;
+	const struct resource *_Unchecked resources;
 	unsigned int	num_resources;
 	int		irq;
 };
@@ -577,46 +577,8 @@ i2c_register_board_info(int busnum, struct i2c_board_info const *info,
  * Kernel Documentation file Documentation/i2c/fault-codes.rst. Otherwise, the
  * number of messages executed should be returned.
  */
-struct i2c_algorithm {
-	/*
-	 * If an adapter algorithm can't do I2C-level access, set xfer
-	 * to NULL. If an adapter algorithm can do SMBus access, set
-	 * smbus_xfer. If set to NULL, the SMBus protocol is simulated
-	 * using common I2C messages.
-	 */
-	union {
-		int (*xfer)(struct i2c_adapter *adap, struct i2c_msg *msgs,
-			    int num);
-		int (*master_xfer)(struct i2c_adapter *adap, struct i2c_msg *msgs,
-				   int num);
-	};
-	union {
-		int (*xfer_atomic)(struct i2c_adapter *adap,
-				   struct i2c_msg *msgs, int num);
-		int (*master_xfer_atomic)(struct i2c_adapter *adap,
-					   struct i2c_msg *msgs, int num);
-	};
-	int (*smbus_xfer)(struct i2c_adapter *adap, u16 addr,
-			  unsigned short flags, char read_write,
-			  u8 command, int size, union i2c_smbus_data *data);
-	int (*smbus_xfer_atomic)(struct i2c_adapter *adap, u16 addr,
-				 unsigned short flags, char read_write,
-				 u8 command, int size, union i2c_smbus_data *data);
-
-	/* To determine what the adapter supports */
-	u32 (*functionality)(struct i2c_adapter *adap);
-
-#if IS_ENABLED(CONFIG_I2C_SLAVE)
-	union {
-		int (*reg_target)(struct i2c_client *client);
-		int (*reg_slave)(struct i2c_client *client);
-	};
-	union {
-		int (*unreg_target)(struct i2c_client *client);
-		int (*unreg_slave)(struct i2c_client *client);
-	};
-#endif
-};
+/* struct i2c_algorithm moved below under safe_c legacy mode. */
+struct i2c_algorithm;
 
 /**
  * struct i2c_lock_operations - represent I2C locking operations
@@ -700,11 +662,11 @@ struct i2c_bus_recovery_info {
 	void (*unprepare_recovery)(struct i2c_adapter *adap);
 
 	/* gpio recovery */
-	struct gpio_desc *scl_gpiod;
-	struct gpio_desc *sda_gpiod;
-	struct pinctrl *pinctrl;
-	struct pinctrl_state *pins_default;
-	struct pinctrl_state *pins_gpio;
+	struct gpio_desc *_Unchecked scl_gpiod;
+	struct gpio_desc *_Unchecked sda_gpiod;
+	struct pinctrl *_Unchecked pinctrl;
+	struct pinctrl_state *_Unchecked pins_default;
+	struct pinctrl_state *_Unchecked pins_gpio;
 };
 
 int i2c_recover_bus(struct i2c_adapter *adap);
@@ -767,13 +729,13 @@ struct i2c_adapter_quirks {
  * with the access algorithms necessary to access it.
  */
 struct i2c_adapter {
-	struct module *owner;
+	struct module *_Unchecked owner;
 	unsigned int class;		  /* classes to allow probing for */
-	const struct i2c_algorithm *algo; /* the algorithm to access the bus */
-	void *algo_data;
+	const struct i2c_algorithm *_Unchecked algo; /* the algorithm to access the bus */
+	void *_Unchecked algo_data;
 
 	/* data fields that are valid for all devices	*/
-	const struct i2c_lock_operations *lock_ops;
+	const struct i2c_lock_operations *_Unchecked lock_ops;
 	struct rt_mutex bus_lock;
 	struct rt_mutex mux_lock;
 
@@ -794,25 +756,25 @@ struct i2c_adapter {
 	struct mutex userspace_clients_lock;
 	struct list_head userspace_clients;
 
-	struct i2c_bus_recovery_info *bus_recovery_info;
-	const struct i2c_adapter_quirks *quirks;
+	struct i2c_bus_recovery_info *_Unchecked bus_recovery_info;
+	const struct i2c_adapter_quirks *_Unchecked quirks;
 
-	struct irq_domain *host_notify_domain;
-	struct regulator *bus_regulator;
+	struct irq_domain *_Unchecked host_notify_domain;
+	struct regulator *_Unchecked bus_regulator;
 
-	struct dentry *debugfs;
+	struct dentry *_Unchecked debugfs;
 
 	/* 7bit address space */
 	DECLARE_BITMAP(addrs_in_instantiation, 1 << 7);
 };
 #define to_i2c_adapter(d) container_of(d, struct i2c_adapter, dev)
 
-static inline void *i2c_get_adapdata(const struct i2c_adapter *adap)
+__unsafe static inline void *i2c_get_adapdata(const struct i2c_adapter *adap)
 {
 	return dev_get_drvdata(&adap->dev);
 }
 
-static inline void i2c_set_adapdata(struct i2c_adapter *adap, void *data)
+__unsafe static inline void i2c_set_adapdata(struct i2c_adapter *adap, void *data)
 {
 	dev_set_drvdata(&adap->dev, data);
 }
@@ -845,7 +807,7 @@ int i2c_for_each_dev(void *data, int (*fn)(struct device *dev, void *data));
 static inline void
 i2c_lock_bus(struct i2c_adapter *adapter, unsigned int flags)
 {
-	adapter->lock_ops->lock_bus(adapter, flags);
+	__unsafe { adapter->lock_ops->lock_bus(adapter, flags); }
 }
 
 /**
@@ -859,7 +821,7 @@ i2c_lock_bus(struct i2c_adapter *adapter, unsigned int flags)
 static inline int
 i2c_trylock_bus(struct i2c_adapter *adapter, unsigned int flags)
 {
-	return adapter->lock_ops->trylock_bus(adapter, flags);
+	__unsafe { return adapter->lock_ops->trylock_bus(adapter, flags); }
 }
 
 /**
@@ -871,7 +833,7 @@ i2c_trylock_bus(struct i2c_adapter *adapter, unsigned int flags)
 static inline void
 i2c_unlock_bus(struct i2c_adapter *adapter, unsigned int flags)
 {
-	adapter->lock_ops->unlock_bus(adapter, flags);
+	__unsafe { adapter->lock_ops->unlock_bus(adapter, flags); }
 }
 
 /**
@@ -962,17 +924,7 @@ static inline void i2c_update_timeout(struct i2c_adapter *adap, u32 bus_freq_hz,
 				      unsigned int min_usec) {}
 #endif
 
-/* Return the functionality mask */
-static inline u32 i2c_get_functionality(struct i2c_adapter *adap)
-{
-	return adap->algo->functionality(adap);
-}
-
-/* Return true if adapter supports everything we need, false if not. */
-static inline bool i2c_check_functionality(struct i2c_adapter *adap, u32 func)
-{
-	return (func & i2c_get_functionality(adap)) == func;
-}
+/* i2c_get_functionality and i2c_check_functionality moved below under safe_c legacy mode. */
 
 /**
  * i2c_check_quirks() - Function for checking the quirk flags in an i2c adapter
@@ -1124,8 +1076,6 @@ struct acpi_resource;
 struct acpi_resource_i2c_serialbus;
 
 #if IS_REACHABLE(CONFIG_ACPI) && IS_REACHABLE(CONFIG_I2C)
-bool i2c_acpi_get_i2c_resource(struct acpi_resource *ares,
-			       struct acpi_resource_i2c_serialbus **i2c);
 int i2c_acpi_client_count(struct acpi_device *adev);
 u32 i2c_acpi_find_bus_speed(struct device *dev);
 struct i2c_client *i2c_acpi_new_device_by_fwnode(struct fwnode_handle *fwnode,
@@ -1134,11 +1084,6 @@ struct i2c_client *i2c_acpi_new_device_by_fwnode(struct fwnode_handle *fwnode,
 struct i2c_adapter *__safec_nullable i2c_acpi_find_adapter_by_handle(acpi_handle handle);
 bool i2c_acpi_waive_d0_probe(struct device *dev);
 #else
-static inline bool i2c_acpi_get_i2c_resource(struct acpi_resource *ares,
-					     struct acpi_resource_i2c_serialbus **i2c)
-{
-	return false;
-}
 static inline int i2c_acpi_client_count(struct acpi_device *adev)
 {
 	return 0;
@@ -1147,13 +1092,11 @@ static inline u32 i2c_acpi_find_bus_speed(struct device *dev)
 {
 	return 0;
 }
-static inline struct i2c_client *i2c_acpi_new_device_by_fwnode(
+__unsafe static inline struct i2c_client *i2c_acpi_new_device_by_fwnode(
 					struct fwnode_handle *fwnode, int index,
 					struct i2c_board_info *info)
 {
-	__unsafe {
-		return ERR_PTR(-ENODEV);
-	}
+	return ERR_PTR(-ENODEV);
 }
 static inline struct i2c_adapter *__safec_nullable i2c_acpi_find_adapter_by_handle(acpi_handle handle)
 {
@@ -1171,5 +1114,75 @@ static inline struct i2c_client *i2c_acpi_new_device(struct device *dev,
 {
 	return i2c_acpi_new_device_by_fwnode(dev_fwnode(dev), index, info);
 }
+
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
+struct i2c_algorithm {
+	/*
+	 * If an adapter algorithm can't do I2C-level access, set xfer
+	 * to NULL. If an adapter algorithm can do SMBus access, set
+	 * smbus_xfer. If set to NULL, the SMBus protocol is simulated
+	 * using common I2C messages.
+	 */
+	union {
+		int (*xfer)(struct i2c_adapter *adap, struct i2c_msg *msgs,
+			    int num);
+		int (*master_xfer)(struct i2c_adapter *adap, struct i2c_msg *msgs,
+				   int num);
+	};
+	union {
+		int (*xfer_atomic)(struct i2c_adapter *adap,
+				   struct i2c_msg *msgs, int num);
+		int (*master_xfer_atomic)(struct i2c_adapter *adap,
+					   struct i2c_msg *msgs, int num);
+	};
+	int (*smbus_xfer)(struct i2c_adapter *adap, u16 addr,
+			  unsigned short flags, char read_write,
+			  u8 command, int size, union i2c_smbus_data *data);
+	int (*smbus_xfer_atomic)(struct i2c_adapter *adap, u16 addr,
+				 unsigned short flags, char read_write,
+				 u8 command, int size, union i2c_smbus_data *data);
+
+	/* To determine what the adapter supports */
+	u32 (*functionality)(struct i2c_adapter *adap);
+
+#if IS_ENABLED(CONFIG_I2C_SLAVE)
+	union {
+		int (*reg_target)(struct i2c_client *client);
+		int (*reg_slave)(struct i2c_client *client);
+	};
+	union {
+		int (*unreg_target)(struct i2c_client *client);
+		int (*unreg_slave)(struct i2c_client *client);
+	};
+#endif
+};
+
+#if IS_ENABLED(CONFIG_I2C)
+/* Return the functionality mask */
+static inline u32 i2c_get_functionality(struct i2c_adapter *adap)
+{
+	return adap->algo->functionality(adap);
+}
+
+/* Return true if adapter supports everything we need, false if not. */
+static inline bool i2c_check_functionality(struct i2c_adapter *adap, u32 func)
+{
+	return (func & i2c_get_functionality(adap)) == func;
+}
+#endif
+
+#if IS_REACHABLE(CONFIG_ACPI) && IS_REACHABLE(CONFIG_I2C)
+bool i2c_acpi_get_i2c_resource(struct acpi_resource *ares,
+			       struct acpi_resource_i2c_serialbus **i2c);
+#else
+static inline bool i2c_acpi_get_i2c_resource(struct acpi_resource *ares,
+					     struct acpi_resource_i2c_serialbus **i2c)
+{
+	return false;
+}
+#endif
 
 #endif /* _LINUX_I2C_H */

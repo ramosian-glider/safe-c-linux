@@ -198,6 +198,13 @@ __filemap_err_folio(long err)
 				     (unsigned long)ERR_PTR(err));
 }
 
+__unsafe static __always_inline struct page *_Static
+__filemap_err_page(long err)
+{
+	return __unsafe_forge_single(struct page *_Static,
+				     (unsigned long)ERR_PTR(err));
+}
+
 __unsafe static __always_inline struct wait_page_key *__filemap_wait_page_key(void *arg)
 {
 	return __unsafe_forge_single(struct wait_page_key *,
@@ -545,12 +552,6 @@ __unsafe static __always_inline bool
 __filemap_folio_is_value(const struct folio *_Unchecked __safec_nullable folio)
 {
 	return xa_is_value(folio);
-}
-
-__unsafe static __always_inline bool
-__filemap_is_err_folio(const struct folio *_Unchecked __safec_nullable folio)
-{
-	return IS_ERR(folio);
 }
 
 __unsafe static __always_inline size_t
@@ -939,6 +940,7 @@ __unsafe static void __filemap_dio_warn_log(struct file *filp)
 #define __filemap_xas_store_raw(xas, e)		xas_store((xas), (e))
 #define __filemap_entry_to_folio(e)		((struct folio *)(e))
 #define __filemap_err_folio(err)		((struct folio *)ERR_PTR(err))
+#define __filemap_err_page(err)			((struct page *)ERR_PTR(err))
 #define __filemap_wait_page_key(arg)		((struct wait_page_key *)(arg))
 #define __filemap_wake_up_state(w, mode)	wake_up_state((w)->private, (mode))
 #define __filemap_wake_up_key(q, mode, key)	__wake_up_locked_key((q), (mode), (key))
@@ -1005,7 +1007,6 @@ static inline void __filemap_pipe_push_page(struct pipe_inode_info *pipe,
 #define __filemap_maybe_unlock(fp, v)		maybe_unlock_mmap_for_io((v), (fp))
 #define __filemap_add_mm_counter(v, t, val)	add_mm_counter((v)->vm_mm, (t), (val))
 #define __filemap_folio_is_value(f)		xa_is_value(f)
-#define __filemap_is_err_folio(f)		IS_ERR(f)
 #define __filemap_folio_size_u(f)		folio_size(f)
 #define __filemap_hash_folio(f, bits)		hash_ptr((f), (bits))
 #define __filemap_wait_page_queue(w)		container_of((w), struct wait_page_queue, wait)
@@ -4791,7 +4792,7 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 	 * Do we have something in the page cache already?
 	 */
 	folio = filemap_get_folio(mapping, index);
-	if (likely(!__filemap_is_err_folio(folio))) {
+	if (likely(!IS_ERR(folio))) {
 		/*
 		 * We found the page, so try async readahead before waiting for
 		 * the lock.
@@ -4831,7 +4832,7 @@ retry_find:
 		folio = __filemap_get_folio(mapping, index,
 					  FGP_CREAT|FGP_FOR_MMAP,
 					  vmf->gfp_mask);
-		if (__filemap_is_err_folio(folio)) {
+		if (IS_ERR(folio)) {
 			if (fpin)
 				goto out_retry;
 			__filemap_invalidate_unlock_shared(mapping);
@@ -4945,7 +4946,7 @@ out_retry:
 	 * With fpin set, the fault lock was already dropped. Otherwise it is
 	 * still held. Release invalidate_lock before dropping either protection.
 	 */
-	if (!__filemap_is_err_folio(folio))
+	if (!IS_ERR(folio))
 		folio_put(folio);
 	if (mapping_locked)
 		__filemap_invalidate_unlock_shared(mapping);
@@ -5442,7 +5443,7 @@ static struct folio *do_read_cache_folio(struct address_space *mapping,
 
 repeat:
 	folio = filemap_get_folio(mapping, index);
-	if (__filemap_is_err_folio(folio)) {
+	if (IS_ERR(folio)) {
 		struct folio *_Owned __safec_nullable new_folio;
 
 		new_folio = filemap_alloc_folio(gfp,
@@ -5565,8 +5566,8 @@ static struct page *do_read_cache_page(struct address_space *mapping,
 	struct folio *folio;
 
 	folio = do_read_cache_folio(mapping, index, filler, file, gfp);
-	if (__filemap_is_err_folio(folio))
-		return __filemap_folio_page(folio, 0);
+	if (IS_ERR(folio))
+		return __filemap_err_page(PTR_ERR(folio));
 	return folio_file_page(folio, index);
 }
 

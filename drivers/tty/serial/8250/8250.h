@@ -138,12 +138,12 @@ void serial8250_isa_init_ports(void);
 
 __unsafe extern struct uart_ops univ8250_port_ops;
 
-static inline int serial_in(struct uart_8250_port *up, int offset)
+__unsafe static inline int serial_in(struct uart_8250_port *up, int offset)
 {
 	return up->port.serial_in(&up->port, offset);
 }
 
-static inline void serial_out(struct uart_8250_port *up, int offset, int value)
+__unsafe static inline void serial_out(struct uart_8250_port *up, int offset, int value)
 {
 	up->port.serial_out(&up->port, offset, value);
 }
@@ -236,8 +236,8 @@ static inline bool serial8250_clear_THRI(struct uart_8250_port *up)
 	return true;
 }
 
-struct uart_8250_port *__safec_nullable serial8250_setup_port(int index);
-struct uart_8250_port *serial8250_get_port(int line);
+struct uart_8250_port *_Unchecked __safec_nullable serial8250_setup_port(int index);
+struct uart_8250_port *_Unchecked serial8250_get_port(int line);
 
 int serial8250_em485_config(struct uart_port *port, struct ktermios *termios,
 			    struct serial_rs485 *rs485);
@@ -305,7 +305,7 @@ static inline void serial8250_out_MCR(struct uart_8250_port *up, int value)
 	serial_out(up, UART_MCR, value);
 
 	if (up->gpios)
-		mctrl_gpio_set(up->gpios, serial8250_MCR_to_TIOCM(value));
+		__unsafe { mctrl_gpio_set(up->gpios, serial8250_MCR_to_TIOCM(value)); }
 }
 
 static inline int serial8250_in_MCR(struct uart_8250_port *up)
@@ -317,7 +317,7 @@ static inline int serial8250_in_MCR(struct uart_8250_port *up)
 	if (up->gpios) {
 		unsigned int mctrl_gpio = 0;
 
-		mctrl_gpio = mctrl_gpio_get_outputs(up->gpios, &mctrl_gpio);
+		__unsafe { mctrl_gpio = mctrl_gpio_get_outputs(up->gpios, &mctrl_gpio); }
 		mctrl |= serial8250_TIOCM_to_MCR(mctrl_gpio);
 	}
 

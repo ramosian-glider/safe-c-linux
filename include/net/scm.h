@@ -35,15 +35,19 @@ struct scm_fp_list {
 	bool			inflight;
 	bool			dead;
 	struct list_head	vertices;
-	struct unix_edge	*edges;
+	struct unix_edge	*_Unchecked edges;
 #endif
-	struct user_struct	*user;
-	struct file		*fp[SCM_MAX_FD];
+	struct user_struct	*_Unchecked user;
+	struct file		*_Unchecked fp[SCM_MAX_FD];
 };
 
 struct scm_cookie {
+#ifdef __SAFE_C__
+	safec_pid_ptr_t		pid[PIDTYPE_TGID + 1];	/* Skb credentials by pid type */
+#else
 	DECLARE_PIDS(pid, PIDTYPE_TGID);	/* Skb credentials by pid type */
-	struct scm_fp_list	*fp;		/* Passed files		*/
+#endif
+	struct scm_fp_list	*_Unchecked __safec_nullable fp;	/* Passed files		*/
 	struct scm_creds	creds;		/* Skb credentials	*/
 #ifdef CONFIG_SECURITY_NETWORK
 	u32			secid;		/* Passed security ID 	*/
@@ -75,7 +79,7 @@ static __inline__ void scm_set_cred(struct scm_cookie *scm,
 	scm->creds.gid = gid;
 }
 
-static __inline__ void scm_destroy_cred(struct scm_cookie *scm)
+__unsafe static __inline__ void scm_destroy_cred(struct scm_cookie *scm)
 {
 	put_pids(scm->pid);
 }
@@ -83,11 +87,13 @@ static __inline__ void scm_destroy_cred(struct scm_cookie *scm)
 static __inline__ void scm_destroy(struct scm_cookie *scm)
 {
 	scm_destroy_cred(scm);
-	if (scm->fp)
-		__scm_destroy(scm);
+	__unsafe {
+		if (scm->fp)
+			__scm_destroy(scm);
+	}
 }
 
-static __inline__ int scm_send(struct socket *sock, struct msghdr *msg,
+__unsafe static __inline__ int scm_send(struct socket *sock, struct msghdr *msg,
 			       struct scm_cookie *scm, bool forcecreds)
 {
 	memset(scm, 0, sizeof(*scm));

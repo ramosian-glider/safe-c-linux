@@ -67,13 +67,13 @@
  *
  * Returns the hash value of the key. The result depends on endianness.
  */
-static inline u32 jhash(const void *key, u32 length, u32 initval)
+__unsafe static inline u32 jhash(const void *key, u32 length, u32 initval)
 {
 	u32 a, b, c;
 #ifdef __SAFE_C__
 	const u8 *__bidi_indexable k;
 
-	__unsafe { k = __unsafe_forge_bidi_indexable(const u8 *, key, length); }
+	k = __unsafe_forge_bidi_indexable(const u8 *, key, length);
 #else
 	const u8 *k = key;
 #endif
@@ -126,16 +126,14 @@ static inline u32 jhash(const void *key, u32 length, u32 initval)
  *
  * Returns the hash value of the key.
  */
-static inline u32 jhash2(const u32 *k, u32 length, u32 initval)
+__unsafe static inline u32 jhash2(const u32 *k, u32 length, u32 initval)
 {
 	u32 a, b, c;
 #ifdef __SAFE_C__
 	const u32 *__bidi_indexable p;
 
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(const u32 *, k,
-						  (size_t)length * sizeof(*k));
-	}
+	p = __unsafe_forge_bidi_indexable(const u32 *, k,
+					  (size_t)length * sizeof(*k));
 #else
 	const u32 *p = k;
 #endif

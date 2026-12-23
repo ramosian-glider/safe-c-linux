@@ -32,13 +32,13 @@ struct uart_8250_port;
  */
 struct plat_serial8250_port {
 	unsigned long	iobase;		/* io base address */
-	void __iomem	*__safec_nullable membase;	/* ioremap cookie or NULL */
+	void __iomem	*_Unchecked __safec_nullable membase;	/* ioremap cookie or NULL */
 	resource_size_t	mapbase;	/* resource base */
 	resource_size_t	mapsize;
 	unsigned int	uartclk;	/* UART clock rate */
 	unsigned int	irq;		/* interrupt number */
 	unsigned long	irqflags;	/* request_irq flags */
-	void            *__safec_nullable private_data;
+	void            *_Unchecked __safec_nullable private_data;
 	unsigned char	regshift;	/* register shift */
 	unsigned char	iotype;		/* UPIO_* */
 	unsigned char	hub6;
@@ -100,8 +100,8 @@ struct uart_8250_ops {
 struct uart_8250_em485 {
 	struct hrtimer		start_tx_timer; /* "rs485 start tx" timer */
 	struct hrtimer		stop_tx_timer;  /* "rs485 stop tx" timer */
-	struct hrtimer		*active_timer;  /* pointer to active timer */
-	struct uart_8250_port	*port;          /* for hrtimer callbacks */
+	struct hrtimer		*_Unchecked __safec_nullable active_timer;  /* pointer to active timer */
+	struct uart_8250_port	*_Unchecked port;          /* for hrtimer callbacks */
 	unsigned int		tx_stopped:1;	/* tx is currently stopped */
 };
 
@@ -139,7 +139,7 @@ struct uart_8250_port {
 						 *   if no_console_suspend
 						 */
 	unsigned char		probe;
-	struct mctrl_gpios	*__safec_nullable gpios;
+	struct mctrl_gpios	*_Unchecked __safec_nullable gpios;
 #define UART_PROBE_RSA	(1 << 0)
 
 	/*
@@ -165,14 +165,14 @@ struct uart_8250_port {
 	unsigned char		msr_saved_flags;
 	struct irq_work		console_msr_work;
 
-	struct uart_8250_dma	*__safec_nullable dma;
-	const struct uart_8250_ops *ops;
+	struct uart_8250_dma	*_Unchecked __safec_nullable dma;
+	const struct uart_8250_ops *_Unchecked ops;
 
 	/* 8250 specific callbacks */
 	u32			(*dl_read)(struct uart_8250_port *up);
 	void			(*dl_write)(struct uart_8250_port *up, u32 value);
 
-	struct uart_8250_em485 *__safec_nullable em485;
+	struct uart_8250_em485 *_Unchecked __safec_nullable em485;
 	void			(*__safec_nullable rs485_start_tx)(struct uart_8250_port *up, bool toggle_ier);
 	void			(*__safec_nullable rs485_stop_tx)(struct uart_8250_port *up, bool toggle_ier);
 
@@ -181,7 +181,7 @@ struct uart_8250_port {
 	u32 overrun_backoff_time_ms;
 };
 
-static inline struct uart_8250_port *up_to_u8250p(struct uart_port *up)
+__unsafe static inline struct uart_8250_port *up_to_u8250p(struct uart_port *up)
 {
 	return container_of(up, struct uart_8250_port, port);
 }

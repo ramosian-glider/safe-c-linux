@@ -21,6 +21,180 @@
 #include <linux/uaccess.h>
 #include <asm/unistd.h>
 
+__unsafe static __always_inline struct inode *
+remap_file_inode(struct file *file)
+{
+	return file_inode(file);
+}
+
+__unsafe static __always_inline struct inode *
+remap_file_mapping_host(struct file *file)
+{
+	return file->f_mapping->host;
+}
+
+__unsafe static __always_inline const struct mnt_idmap *
+remap_file_mnt_idmap(struct file *file)
+{
+	return file_mnt_idmap(file);
+}
+
+__unsafe static __always_inline unsigned int
+remap_i_blocksize(const struct inode *inode)
+{
+	return i_blocksize(inode);
+}
+
+__unsafe static __always_inline loff_t
+remap_i_size_read(const struct inode *inode)
+{
+	return i_size_read(inode);
+}
+
+__unsafe static __always_inline struct super_block *
+remap_inode_sb(const struct inode *inode)
+{
+	return inode->i_sb;
+}
+
+__unsafe static __always_inline vfsuid_t
+remap_i_uid_into_vfsuid(const struct mnt_idmap *idmap,
+			const struct inode *inode)
+{
+	return i_uid_into_vfsuid(idmap, inode);
+}
+
+__unsafe static __always_inline bool
+remap_has_remap_op(const struct file *file)
+{
+	return file->f_op->remap_file_range != NULL;
+}
+
+__unsafe static __always_inline loff_t
+remap_call_remap_op(struct file *file_in, loff_t pos_in,
+		    struct file *file_out, loff_t pos_out,
+		    loff_t len, unsigned int remap_flags)
+{
+	return file_in->f_op->remap_file_range(file_in, pos_in,
+					       file_out, pos_out,
+					       len, remap_flags);
+}
+
+__unsafe static __always_inline int
+remap_filemap_write_and_wait_range(struct inode *inode, loff_t lstart,
+				   loff_t lend)
+{
+	return filemap_write_and_wait_range(inode->i_mapping, lstart, lend);
+}
+
+__unsafe static __always_inline loff_t
+remap_write_and_clone_op(struct file *file_in, loff_t pos_in,
+			 struct file *file_out, loff_t pos_out,
+			 loff_t len, unsigned int remap_flags)
+{
+	loff_t ret;
+
+	file_start_write(file_out);
+	ret = file_in->f_op->remap_file_range(file_in, pos_in,
+					      file_out, pos_out,
+					      len, remap_flags);
+	file_end_write(file_out);
+	return ret;
+}
+
+__unsafe static __always_inline kuid_t
+remap_current_fsuid(void)
+{
+	return current_fsuid();
+}
+
+__unsafe static __always_inline bool
+remap_fatal_signal_pending(void)
+{
+	return fatal_signal_pending(current);
+}
+
+__unsafe static __always_inline struct folio *_Owned
+remap_read_folio(struct file *file, loff_t pos)
+{
+	return read_mapping_folio(file->f_mapping, pos >> PAGE_SHIFT, file);
+}
+
+__unsafe static __always_inline void
+remap_folio_put(struct folio *_Owned folio)
+{
+	if (!IS_ERR(folio))
+		folio_put(folio);
+}
+
+__unsafe static __always_inline int
+remap_compare_folio_bytes(struct folio *src_folio, struct file *src,
+			  loff_t srcoff, struct folio *dst_folio,
+			  struct file *dest, loff_t dstoff, loff_t cmp_len,
+			  bool *same)
+{
+	void *__single src_addr, *__single dst_addr;
+
+	if (!folio_test_uptodate(src_folio) || !folio_test_uptodate(dst_folio) ||
+	    src_folio->mapping != src->f_mapping ||
+	    dst_folio->mapping != dest->f_mapping) {
+		*same = false;
+		return 0;
+	}
+
+	src_addr = kmap_local_folio(src_folio, offset_in_folio(src_folio, srcoff));
+	dst_addr = kmap_local_folio(dst_folio, offset_in_folio(dst_folio, dstoff));
+
+	flush_dcache_folio(src_folio);
+	flush_dcache_folio(dst_folio);
+
+	if (memcmp(__unsafe_forge_bidi_indexable(const void *, src_addr, cmp_len),
+		   __unsafe_forge_bidi_indexable(const void *, dst_addr, cmp_len),
+		   cmp_len))
+		*same = false;
+
+	kunmap_local(dst_addr);
+	kunmap_local(src_addr);
+	return 0;
+}
+
+__unsafe static __always_inline struct file_dedupe_range_info *__bidi_indexable
+remap_dedupe_info_arr(struct file_dedupe_range *same, u16 count)
+{
+	return __unsafe_forge_bidi_indexable(struct file_dedupe_range_info *,
+					     same->info,
+					     (size_t)count *
+					     sizeof(struct file_dedupe_range_info));
+}
+
+__unsafe static __always_inline void
+remap_dedupe_fd_entry(struct file *file, u64 off, u64 len,
+		      struct file_dedupe_range_info *info)
+{
+	CLASS(fd, dst_fd)(info->dest_fd);
+	loff_t deduped;
+
+	if (fd_empty(dst_fd)) {
+		info->status = -EBADF;
+		return;
+	}
+
+	if (info->reserved) {
+		info->status = -EINVAL;
+		return;
+	}
+
+	deduped = vfs_dedupe_file_range_one(file, off, fd_file(dst_fd),
+					    info->dest_offset, len,
+					    REMAP_FILE_CAN_SHORTEN);
+	if (deduped == -EBADE)
+		info->status = FILE_DEDUPE_RANGE_DIFFERS;
+	else if (deduped < 0)
+		info->status = deduped;
+	else
+		info->bytes_deduped = len;
+}
+
 /*
  * Performs necessary checks before doing a clone.
  *
@@ -32,12 +206,12 @@ static int generic_remap_checks(struct file *file_in, loff_t pos_in,
 				struct file *file_out, loff_t pos_out,
 				loff_t *req_count, unsigned int remap_flags)
 {
-	struct inode *inode_in = file_in->f_mapping->host;
-	struct inode *inode_out = file_out->f_mapping->host;
+	struct inode *inode_in = remap_file_mapping_host(file_in);
+	struct inode *inode_out = remap_file_mapping_host(file_out);
 	uint64_t count = *req_count;
 	uint64_t bcount;
 	loff_t size_in, size_out;
-	loff_t bs = inode_out->i_sb->s_blocksize;
+	loff_t bs = remap_inode_sb(inode_out)->s_blocksize;
 	int ret;
 
 	/* The start of both ranges must be aligned to an fs block. */
@@ -48,8 +222,8 @@ static int generic_remap_checks(struct file *file_in, loff_t pos_in,
 	if (pos_in + count < pos_in || pos_out + count < pos_out)
 		return -EINVAL;
 
-	size_in = i_size_read(inode_in);
-	size_out = i_size_read(inode_out);
+	size_in = remap_i_size_read(inode_in);
+	size_out = remap_i_size_read(inode_out);
 
 	/* Dedupe requires both ranges to be within EOF. */
 	if ((remap_flags & REMAP_FILE_DEDUP) &&
@@ -136,13 +310,13 @@ static int generic_remap_check_len(struct inode *inode_in,
 				   loff_t *len,
 				   unsigned int remap_flags)
 {
-	u64 blkmask = i_blocksize(inode_in) - 1;
+	u64 blkmask = remap_i_blocksize(inode_in) - 1;
 	loff_t new_len = *len;
 
 	if ((*len & blkmask) == 0)
 		return 0;
 
-	if (pos_out + *len < i_size_read(inode_out))
+	if (pos_out + *len < remap_i_size_read(inode_out))
 		new_len &= ~blkmask;
 
 	if (new_len == *len)
@@ -157,9 +331,9 @@ static int generic_remap_check_len(struct inode *inode_in,
 }
 
 /* Read a page's worth of file data into the page cache. */
-static struct folio *vfs_dedupe_get_folio(struct file *file, loff_t pos)
+static struct folio *_Owned vfs_dedupe_get_folio(struct file *file, loff_t pos)
 {
-	return read_mapping_folio(file->f_mapping, pos >> PAGE_SHIFT, file);
+	return remap_read_folio(file, pos);
 }
 
 /*
@@ -168,15 +342,19 @@ static struct folio *vfs_dedupe_get_folio(struct file *file, loff_t pos)
  */
 static void vfs_lock_two_folios(struct folio *folio1, struct folio *folio2)
 {
-	/* Always lock in order of increasing index. */
-	__unsafe {
-		if (folio1->index > folio2->index)
-			swap(folio1, folio2);
-	}
+	bool swap_order;
 
-	folio_lock(folio1);
-	if (folio1 != folio2)
+	/* Always lock in order of increasing index. */
+	__unsafe { swap_order = folio1->index > folio2->index; }
+	if (swap_order) {
 		folio_lock(folio2);
+		if (folio1 != folio2)
+			folio_lock(folio1);
+	} else {
+		folio_lock(folio1);
+		if (folio1 != folio2)
+			folio_lock(folio2);
+	}
 }
 
 /* Unlock two folios, being careful not to unlock the same folio twice. */
@@ -199,8 +377,8 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 	int error = -EINVAL;
 
 	while (len) {
-		struct folio *src_folio, *dst_folio;
-		void *__single src_addr, *__single dst_addr;
+		struct folio *_Owned src_folio, *_Owned dst_folio;
+		long err;
 		loff_t cmp_len = min(PAGE_SIZE - offset_in_page(srcoff),
 				     PAGE_SIZE - offset_in_page(dstoff));
 
@@ -209,14 +387,18 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 			goto out_error;
 
 		src_folio = vfs_dedupe_get_folio(src, srcoff);
-		if (IS_ERR(src_folio)) {
-			error = PTR_ERR(src_folio);
+		err = PTR_ERR_OR_ZERO(src_folio);
+		if (err) {
+			error = err;
+			remap_folio_put(src_folio);
 			goto out_error;
 		}
 		dst_folio = vfs_dedupe_get_folio(dest, dstoff);
-		if (IS_ERR(dst_folio)) {
-			error = PTR_ERR(dst_folio);
-			folio_put(src_folio);
+		err = PTR_ERR_OR_ZERO(dst_folio);
+		if (err) {
+			error = err;
+			remap_folio_put(dst_folio);
+			remap_folio_put(src_folio);
 			goto out_error;
 		}
 
@@ -227,40 +409,13 @@ static int vfs_dedupe_file_range_compare(struct file *src, loff_t srcoff,
 		 * mapped to the file data we're interested in.  If not,
 		 * someone is invalidating pages on us and we lose.
 		 */
-		__unsafe {
-			if (!folio_test_uptodate(src_folio) || !folio_test_uptodate(dst_folio) ||
-			    src_folio->mapping != src->f_mapping ||
-			    dst_folio->mapping != dest->f_mapping) {
-				same = false;
-				goto unlock;
-			}
-		}
+		remap_compare_folio_bytes(src_folio, src, srcoff,
+					  dst_folio, dest, dstoff,
+					  cmp_len, &same);
 
-		src_addr = kmap_local_folio(src_folio,
-					offset_in_folio(src_folio, srcoff));
-		dst_addr = kmap_local_folio(dst_folio,
-					offset_in_folio(dst_folio, dstoff));
-
-		flush_dcache_folio(src_folio);
-		flush_dcache_folio(dst_folio);
-
-		__unsafe {
-			if (memcmp(__unsafe_forge_bidi_indexable(const void *,
-								 src_addr,
-								 cmp_len),
-				   __unsafe_forge_bidi_indexable(const void *,
-								 dst_addr,
-								 cmp_len),
-				   cmp_len))
-				same = false;
-		}
-
-		kunmap_local(dst_addr);
-		kunmap_local(src_addr);
-unlock:
 		vfs_unlock_two_folios(src_folio, dst_folio);
-		folio_put(dst_folio);
-		folio_put(src_folio);
+		remap_folio_put(dst_folio);
+		remap_folio_put(src_folio);
 
 		if (!same)
 			break;
@@ -291,8 +446,8 @@ __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 				loff_t *len, unsigned int remap_flags,
 				iomap_iter_next_fn dax_read_next)
 {
-	struct inode *inode_in = file_inode(file_in);
-	struct inode *inode_out = file_inode(file_out);
+	struct inode *inode_in = remap_file_inode(file_in);
+	struct inode *inode_out = remap_file_inode(file_out);
 	bool same_inode = (inode_in == inode_out);
 	int ret;
 
@@ -311,7 +466,7 @@ __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 
 	/* Zero length dedupe exits immediately; reflink goes to EOF. */
 	if (*len == 0) {
-		loff_t isize = i_size_read(inode_in);
+		loff_t isize = remap_i_size_read(inode_in);
 
 		if ((remap_flags & REMAP_FILE_DEDUP) || pos_in == isize)
 			return 0;
@@ -333,13 +488,13 @@ __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 	if (!same_inode)
 		inode_dio_wait(inode_out);
 
-	ret = filemap_write_and_wait_range(inode_in->i_mapping,
-			pos_in, pos_in + *len - 1);
+	ret = remap_filemap_write_and_wait_range(inode_in, pos_in,
+						 pos_in + *len - 1);
 	if (ret)
 		return ret;
 
-	ret = filemap_write_and_wait_range(inode_out->i_mapping,
-			pos_out, pos_out + *len - 1);
+	ret = remap_filemap_write_and_wait_range(inode_out, pos_out,
+						 pos_out + *len - 1);
 	if (ret)
 		return ret;
 
@@ -393,14 +548,15 @@ loff_t vfs_clone_file_range(struct file *file_in, loff_t pos_in,
 
 	WARN_ON_ONCE(remap_flags & REMAP_FILE_DEDUP);
 
-	if (file_inode(file_in)->i_sb != file_inode(file_out)->i_sb)
+	if (remap_inode_sb(remap_file_inode(file_in)) !=
+	    remap_inode_sb(remap_file_inode(file_out)))
 		return -EXDEV;
 
 	ret = generic_file_rw_checks(file_in, file_out);
 	if (ret < 0)
 		return ret;
 
-	if (!file_in->f_op->remap_file_range)
+	if (!remap_has_remap_op(file_in))
 		return -EOPNOTSUPP;
 
 	ret = remap_verify_area(file_in, pos_in, len, false);
@@ -411,10 +567,8 @@ loff_t vfs_clone_file_range(struct file *file_in, loff_t pos_in,
 	if (ret)
 		return ret;
 
-	file_start_write(file_out);
-	ret = file_in->f_op->remap_file_range(file_in, pos_in,
-			file_out, pos_out, len, remap_flags);
-	file_end_write(file_out);
+	ret = remap_write_and_clone_op(file_in, pos_in, file_out, pos_out,
+				       len, remap_flags);
 	if (ret < 0)
 		return ret;
 
@@ -427,14 +581,15 @@ EXPORT_SYMBOL(vfs_clone_file_range);
 /* Check whether we are allowed to dedupe the destination file */
 static bool may_dedupe_file(struct file *file)
 {
-	const struct mnt_idmap *idmap = file_mnt_idmap(file);
-	struct inode *inode = file_inode(file);
+	const struct mnt_idmap *idmap = remap_file_mnt_idmap(file);
+	struct inode *inode = remap_file_inode(file);
 
 	if (capable(CAP_SYS_ADMIN))
 		return true;
 	if (file->f_mode & FMODE_WRITE)
 		return true;
-	if (vfsuid_eq_kuid(i_uid_into_vfsuid(idmap, inode), current_fsuid()))
+	if (vfsuid_eq_kuid(remap_i_uid_into_vfsuid(idmap, inode),
+			   remap_current_fsuid()))
 		return true;
 	if (!inode_permission(idmap, inode, MAY_WRITE))
 		return true;
@@ -476,15 +631,16 @@ loff_t vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
 		goto out_drop_write;
 
 	ret = -EXDEV;
-	if (file_inode(src_file)->i_sb != file_inode(dst_file)->i_sb)
+	if (remap_inode_sb(remap_file_inode(src_file)) !=
+	    remap_inode_sb(remap_file_inode(dst_file)))
 		goto out_drop_write;
 
 	ret = -EISDIR;
-	if (S_ISDIR(file_inode(dst_file)->i_mode))
+	if (S_ISDIR(remap_file_inode(dst_file)->i_mode))
 		goto out_drop_write;
 
 	ret = -EINVAL;
-	if (!dst_file->f_op->remap_file_range)
+	if (!remap_has_remap_op(dst_file))
 		goto out_drop_write;
 
 	if (len == 0) {
@@ -492,8 +648,8 @@ loff_t vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
 		goto out_drop_write;
 	}
 
-	ret = dst_file->f_op->remap_file_range(src_file, src_pos, dst_file,
-			dst_pos, len, remap_flags | REMAP_FILE_DEDUP);
+	ret = remap_call_remap_op(src_file, src_pos, dst_file, dst_pos, len,
+				  remap_flags | REMAP_FILE_DEDUP);
 out_drop_write:
 	mnt_drop_write_file(dst_file);
 
@@ -504,13 +660,12 @@ EXPORT_SYMBOL(vfs_dedupe_file_range_one);
 int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 {
 	struct file_dedupe_range_info *info;
-	struct inode *src = file_inode(file);
+	struct inode *src = remap_file_inode(file);
 	u64 off;
 	u64 len;
 	int i;
 	int ret;
 	u16 count = same->dest_count;
-	loff_t deduped;
 
 	if (!(file->f_mode & FMODE_READ))
 		return -EINVAL;
@@ -527,7 +682,7 @@ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 	if (!S_ISREG(src->i_mode))
 		return -EINVAL;
 
-	if (!file->f_op->remap_file_range)
+	if (!remap_has_remap_op(file))
 		return -EOPNOTSUPP;
 
 	ret = remap_verify_area(file, off, len, false);
@@ -535,22 +690,17 @@ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 		return ret;
 	ret = 0;
 
-	if (off + len > i_size_read(src))
+	if (off + len > remap_i_size_read(src))
 		return -EINVAL;
 
 	/* Arbitrary 1G limit on a single dedupe request, can be raised. */
 	len = min_t(u64, len, 1 << 30);
 
 	/* pre-format output fields to sane values */
-#ifdef __SAFE_C__
 	{
-		struct file_dedupe_range_info *__bidi_indexable info_arr;
+		struct file_dedupe_range_info *__bidi_indexable info_arr =
+			remap_dedupe_info_arr(same, count);
 
-		__unsafe {
-			info_arr = __unsafe_forge_bidi_indexable(struct file_dedupe_range_info *,
-								 same->info,
-								 (size_t)count * sizeof(struct file_dedupe_range_info));
-		}
 		for (i = 0; i < count; i++) {
 			info_arr[i].bytes_deduped = 0ULL;
 			info_arr[i].status = FILE_DEDUPE_RANGE_SAME;
@@ -558,38 +708,8 @@ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 		info = info_arr;
 	}
 	for (i = 0; i < count; i++, info++) {
-#else
-	for (i = 0; i < count; i++) {
-		same->info[i].bytes_deduped = 0ULL;
-		same->info[i].status = FILE_DEDUPE_RANGE_SAME;
-	}
-
-	for (i = 0, info = same->info; i < count; i++, info++) {
-#endif
-		CLASS(fd, dst_fd)(info->dest_fd);
-
-		if (fd_empty(dst_fd)) {
-			info->status = -EBADF;
-			goto next_loop;
-		}
-
-		if (info->reserved) {
-			info->status = -EINVAL;
-			goto next_loop;
-		}
-
-		deduped = vfs_dedupe_file_range_one(file, off, fd_file(dst_fd),
-						    info->dest_offset, len,
-						    REMAP_FILE_CAN_SHORTEN);
-		if (deduped == -EBADE)
-			info->status = FILE_DEDUPE_RANGE_DIFFERS;
-		else if (deduped < 0)
-			info->status = deduped;
-		else
-			info->bytes_deduped = len;
-
-next_loop:
-		if (fatal_signal_pending(current))
+		remap_dedupe_fd_entry(file, off, len, info);
+		if (remap_fatal_signal_pending())
 			break;
 	}
 	return ret;

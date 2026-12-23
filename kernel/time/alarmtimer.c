@@ -41,7 +41,7 @@
  * @get_timespec:	Function to read the namespace time correlating to the base
  * @base_clockid:	clockid for the base
  */
-static struct alarm_base {
+__unsafe static struct alarm_base {
 	spinlock_t		lock;
 	struct timerqueue_head	timerqueue;
 	ktime_t			(*get_ktime)(void);
@@ -174,6 +174,12 @@ static void alarmtimer_dequeue(struct alarm_base *base, struct alarm *alarm)
 }
 
 
+__unsafe static __always_inline struct alarm *
+timer_to_alarm(struct hrtimer *timer)
+{
+	return container_of(timer, struct alarm, timer);
+}
+
 /**
  * alarmtimer_fired - Handles alarm hrtimer being fired.
  * @timer: pointer to hrtimer being run
@@ -185,11 +191,13 @@ static void alarmtimer_dequeue(struct alarm_base *base, struct alarm *alarm)
  */
 static enum hrtimer_restart alarmtimer_fired(struct hrtimer *timer)
 {
-	struct alarm *alarm = container_of(timer, struct alarm, timer);
+	struct alarm *alarm = timer_to_alarm(timer);
 	struct alarm_base *base = &alarm_bases[alarm->type];
+	unsigned long flags;
 
-	scoped_guard(spinlock_irqsave, &base->lock)
-		alarmtimer_dequeue(base, alarm);
+	spin_lock_irqsave(&base->lock, flags);
+	alarmtimer_dequeue(base, alarm);
+	spin_unlock_irqrestore(&base->lock, flags);
 
 	if (alarm->function)
 		alarm->function(alarm, base->get_ktime());
@@ -347,20 +355,23 @@ EXPORT_SYMBOL_GPL(alarm_init);
 bool alarm_start_timer(struct alarm *alarm, ktime_t expires, bool relative)
 {
 	struct alarm_base *base = &alarm_bases[alarm->type];
+	unsigned long flags;
+	bool ret = true;
 
 	if (relative)
 		expires = ktime_add_safe(expires, base->get_ktime());
 
 	trace_alarmtimer_start(alarm, base->get_ktime());
 
-	guard(spinlock_irqsave)(&base->lock);
+	spin_lock_irqsave(&base->lock, flags);
 	alarm->node.expires = expires;
 	alarmtimer_enqueue(base, alarm);
 	if (!hrtimer_start_range_ns_user(&alarm->timer, expires, 0, HRTIMER_MODE_ABS)) {
 		alarmtimer_dequeue(base, alarm);
-		return false;
+		ret = false;
 	}
-	return true;
+	spin_unlock_irqrestore(&base->lock, flags);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(alarm_start_timer);
 
@@ -374,13 +385,14 @@ EXPORT_SYMBOL_GPL(alarm_start_timer);
 int alarm_try_to_cancel(struct alarm *alarm)
 {
 	struct alarm_base *base = &alarm_bases[alarm->type];
+	unsigned long flags;
 	int ret;
 
-	scoped_guard(spinlock_irqsave, &base->lock) {
-		ret = hrtimer_try_to_cancel(&alarm->timer);
-		if (ret >= 0)
-			alarmtimer_dequeue(base, alarm);
-	}
+	spin_lock_irqsave(&base->lock, flags);
+	ret = hrtimer_try_to_cancel(&alarm->timer);
+	if (ret >= 0)
+		alarmtimer_dequeue(base, alarm);
+	spin_unlock_irqrestore(&base->lock, flags);
 
 	trace_alarmtimer_cancel(alarm, base->get_ktime());
 	return ret;
@@ -831,7 +843,7 @@ static const struct dev_pm_ops alarmtimer_pm_ops = {
 	.resume = alarmtimer_resume,
 };
 
-static struct platform_driver alarmtimer_driver = {
+__unsafe static struct platform_driver alarmtimer_driver = {
 	.driver = {
 		.name = "alarmtimer",
 		.pm = &alarmtimer_pm_ops,
@@ -842,6 +854,11 @@ static void get_boottime_timespec(struct timespec64 *tp)
 {
 	ktime_get_boottime_ts64(tp);
 	timens_add_boottime(tp);
+}
+
+__unsafe static __init int alarmtimer_register_driver(void)
+{
+	return platform_driver_register(&alarmtimer_driver);
 }
 
 /**
@@ -873,9 +890,7 @@ static int __init alarmtimer_init(void)
 	if (error)
 		return error;
 
-	__unsafe {
-		error = platform_driver_register(&alarmtimer_driver);
-	}
+	error = alarmtimer_register_driver();
 	if (error)
 		goto out_if;
 

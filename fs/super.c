@@ -173,16 +173,6 @@ __unsafe static __always_inline const char *sb_fc_type_name(const struct fs_cont
 	return fc->fs_type->name;
 }
 
-__unsafe static __always_inline bool sb_is_err(const struct super_block *sb)
-{
-	return IS_ERR(sb);
-}
-
-__unsafe static __always_inline long sb_ptr_err(const struct super_block *sb)
-{
-	return PTR_ERR(sb);
-}
-
 __unsafe static __always_inline void sb_dev_set_sb(struct super_dev *sd,
 						   struct super_block *__safec_nullable sb)
 {
@@ -391,11 +381,6 @@ __unsafe static __always_inline void sb_put_super_final(struct super_block *s)
 __unsafe static __always_inline void sb_free_super(struct super_block *s)
 {
 	kfree(s);
-}
-
-__unsafe static __always_inline bool sb_fc_is_err(const struct fs_context *fc)
-{
-	return IS_ERR(fc);
 }
 
 __unsafe static __always_inline void sb_warn_no_bdi(const struct super_block *sb)
@@ -1892,7 +1877,7 @@ static void do_emergency_remount_callback(struct super_block *sb, void *unused)
 
 		if (!fc)
 			return;
-		if (!sb_fc_is_err(fc)) {
+		if (!IS_ERR(fc)) {
 			int ret;
 			__unsafe { ret = parse_monolithic_mount_data(fc, NULL); }
 			if (ret == 0)

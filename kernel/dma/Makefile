@@ -10,3 +10,7 @@ obj-$(CONFIG_SWIOTLB)			+= swiotlb.o
 obj-$(CONFIG_DMA_COHERENT_POOL)		+= pool.o
 obj-$(CONFIG_MMU)			+= remap.o
 obj-$(CONFIG_DMA_MAP_BENCHMARK)		+= map_benchmark.o
+
+SAFEC_OWNERSHIP_direct.o := y
+SAFEC_OWNERSHIP_mapping.o := y
+SAFEC_OWNERSHIP_swiotlb.o := y

@@ -69,36 +69,130 @@ EXPORT_PER_CPU_SYMBOL_GPL(x86_spec_ctrl_current);
 DEFINE_PER_CPU(bool, x86_ibpb_exit_to_user);
 EXPORT_PER_CPU_SYMBOL_GPL(x86_ibpb_exit_to_user);
 
-u64 x86_pred_cmd __ro_after_init = PRED_CMD_IBPB;
+__unsafe u64 x86_pred_cmd __ro_after_init = PRED_CMD_IBPB;
 
-static u64 __ro_after_init x86_arch_cap_msr;
+__unsafe static u64 __ro_after_init x86_arch_cap_msr;
 
-static DEFINE_MUTEX(spec_ctrl_mutex);
+__unsafe static DEFINE_MUTEX(spec_ctrl_mutex);
 
 
-static inline const char *__null_terminated __safec_nullable
+__unsafe static inline const char *__null_terminated __safec_nullable
 bugs_cmdline_str(char *__safec_nullable str)
 {
-#ifdef __SAFE_C__
 	if (!str)
 		return NULL;
-	__unsafe { return __unsafe_forge_null_terminated(const char *, str); }
-#else
-	return str;
-#endif
+	return __unsafe_forge_null_terminated(const char *, str);
 }
 
-static inline char *__null_terminated __safec_nullable
+__unsafe static inline char *__null_terminated __safec_nullable
 bugs_mut_cmdline_str(char *__safec_nullable str)
 {
-#ifdef __SAFE_C__
 	if (!str)
 		return NULL;
-	__unsafe { return __unsafe_forge_null_terminated(char *, str); }
-#else
-	return str;
-#endif
+	return __unsafe_forge_null_terminated(char *, str);
 }
+
+__unsafe static __always_inline char *__null_terminated
+bugs_split_comma(char *__null_terminated next)
+{
+	*next = 0;
+	return __unsafe_forge_null_terminated(char *, (unsigned long)next + 1);
+}
+
+__unsafe static __always_inline void bugs_force_cpu_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+
+#define bugs_force_cpu_bug(bit) bugs_force_cpu_cap(bit)
+
+__unsafe static __always_inline void
+bugs_write_spec_ctrl_current(u64 val)
+{
+	this_cpu_write(x86_spec_ctrl_current, val);
+}
+
+__unsafe static __always_inline u64
+bugs_read_spec_ctrl_current(void)
+{
+	return this_cpu_read(x86_spec_ctrl_current);
+}
+
+__unsafe static __always_inline unsigned long
+bugs_current_ti_flags(void)
+{
+	return current_thread_info()->flags;
+}
+
+__unsafe static __always_inline bool
+bugs_is_current(const struct task_struct *task)
+{
+	return task == current;
+}
+
+__unsafe static __always_inline __noreturn void bugs_bug(void)
+{
+	BUG();
+}
+
+#ifdef CONFIG_SYSFS
+__unsafe static __always_inline ssize_t
+bugs_emit_line(char *buf, const char *__null_terminated s)
+{
+	return sysfs_emit(buf, "%s\n", s);
+}
+
+__unsafe static __always_inline ssize_t
+bugs_emit_raw(char *buf, const char *__null_terminated s)
+{
+	return sysfs_emit(buf, "%s", s);
+}
+
+__unsafe static __always_inline ssize_t
+bugs_emit_smt(char *buf, const char *__null_terminated s,
+	      const char *__null_terminated smt)
+{
+	return sysfs_emit(buf, "%s; SMT %s\n", s, smt);
+}
+
+__unsafe static __always_inline ssize_t
+bugs_emit_smt_unknown(char *buf, const char *__null_terminated s)
+{
+	return sysfs_emit(buf, "%s; SMT Host state unknown\n", s);
+}
+
+#if IS_ENABLED(CONFIG_KVM_INTEL)
+__unsafe static __always_inline ssize_t
+bugs_emit_vmx(char *buf, const char *__null_terminated msg,
+	      const char *__null_terminated state)
+{
+	return sysfs_emit(buf, "%s; VMX: %s\n", msg, state);
+}
+
+__unsafe static __always_inline ssize_t
+bugs_emit_vmx_smt(char *buf, const char *__null_terminated msg,
+		  const char *__null_terminated state,
+		  const char *__null_terminated smt)
+{
+	return sysfs_emit(buf, "%s; VMX: %s, SMT %s\n", msg, state, smt);
+}
+#endif
+
+__unsafe static __always_inline ssize_t
+bugs_emit_spectre_v2(char *buf,
+		     const char *__null_terminated v2,
+		     const char *__null_terminated ibpb,
+		     const char *__null_terminated ibrs_fw,
+		     const char *__null_terminated stibp,
+		     const char *__null_terminated rsb_ctx,
+		     const char *__null_terminated pbrsb,
+		     const char *__null_terminated bhi,
+		     const char *__null_terminated mod)
+{
+	return sysfs_emit(buf, "%s%s%s%s%s%s%s%s\n",
+			  v2, ibpb, ibrs_fw, stibp, rsb_ctx, pbrsb, bhi, mod);
+}
+#endif
 
 #ifdef __SAFE_C__
 __unsafe struct safec_x86_return_thunk_hook __safec_x86_return_thunk __ro_after_init = {
@@ -108,21 +202,25 @@ __unsafe struct safec_x86_return_thunk_hook __safec_x86_return_thunk __ro_after_
 void (*x86_return_thunk)(void) __ro_after_init = __x86_return_thunk;
 #endif
 
-static void __init set_return_thunk(void *thunk)
+__unsafe static __always_inline void bugs_set_return_thunk(void (*thunk)(void))
 {
 #ifdef __SAFE_C__
-	__unsafe { x86_return_thunk = (void (*__single)(void))thunk; }
+	x86_return_thunk = (void (*__single)(void))thunk;
 #else
 	x86_return_thunk = thunk;
 #endif
+	pr_info("active return thunk: %ps\n", (void *)thunk);
+}
 
-	pr_info("active return thunk: %ps\n", thunk);
+static void __init set_return_thunk(void (*thunk)(void))
+{
+	bugs_set_return_thunk(thunk);
 }
 
 /* Update SPEC_CTRL MSR and its cached copy unconditionally */
 static void update_spec_ctrl(u64 val)
 {
-	this_cpu_write(x86_spec_ctrl_current, val);
+	bugs_write_spec_ctrl_current(val);
 	wrmsrq(MSR_IA32_SPEC_CTRL, val);
 }
 
@@ -132,10 +230,10 @@ static void update_spec_ctrl(u64 val)
  */
 void update_spec_ctrl_cond(u64 val)
 {
-	if (this_cpu_read(x86_spec_ctrl_current) == val)
+	if (bugs_read_spec_ctrl_current() == val)
 		return;
 
-	this_cpu_write(x86_spec_ctrl_current, val);
+	bugs_write_spec_ctrl_current(val);
 
 	/*
 	 * When KERNEL_IBRS this MSR is written on return-to-user, unless
@@ -147,7 +245,7 @@ void update_spec_ctrl_cond(u64 val)
 
 noinstr u64 spec_ctrl_current(void)
 {
-	return this_cpu_read(x86_spec_ctrl_current);
+	return bugs_read_spec_ctrl_current();
 }
 EXPORT_SYMBOL_GPL(spec_ctrl_current);
 
@@ -221,7 +319,7 @@ void
 x86_virt_spec_ctrl(u64 guest_virt_spec_ctrl, bool setguest)
 {
 	u64 guestval, hostval;
-	struct thread_info *ti = current_thread_info();
+	unsigned long tiflags = bugs_current_ti_flags();
 
 	/*
 	 * If SSBD is not handled in MSR_SPEC_CTRL on AMD, update
@@ -239,7 +337,7 @@ x86_virt_spec_ctrl(u64 guest_virt_spec_ctrl, bool setguest)
 	if (cpu_feature_enabled(X86_FEATURE_SPEC_STORE_BYPASS_DISABLE))
 		hostval = SPEC_CTRL_SSBD;
 	else
-		hostval = ssbd_tif_to_spec_ctrl(ti->flags);
+		hostval = ssbd_tif_to_spec_ctrl(tiflags);
 
 	/* Sanitize the guest value */
 	guestval = guest_virt_spec_ctrl & SPEC_CTRL_SSBD;
@@ -331,9 +429,9 @@ static bool __init should_mitigate_vuln(unsigned int bug)
 }
 
 /* Default mitigation for MDS-affected CPUs */
-static enum mds_mitigations mds_mitigation __ro_after_init =
+__unsafe static enum mds_mitigations mds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_MDS) ? MDS_MITIGATION_AUTO : MDS_MITIGATION_OFF;
-static bool mds_nosmt __ro_after_init = false;
+__unsafe static bool mds_nosmt __ro_after_init = false;
 
 static const char * const mds_strings[] = {
 	[MDS_MITIGATION_OFF]	= "Vulnerable",
@@ -350,7 +448,7 @@ enum taa_mitigations {
 };
 
 /* Default mitigation for TAA-affected CPUs */
-static enum taa_mitigations taa_mitigation __ro_after_init =
+__unsafe static enum taa_mitigations taa_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_TAA) ? TAA_MITIGATION_AUTO : TAA_MITIGATION_OFF;
 
 enum mmio_mitigations {
@@ -361,7 +459,7 @@ enum mmio_mitigations {
 };
 
 /* Default mitigation for Processor MMIO Stale Data vulnerabilities */
-static enum mmio_mitigations mmio_mitigation __ro_after_init =
+__unsafe static enum mmio_mitigations mmio_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_MMIO_STALE_DATA) ?	MMIO_MITIGATION_AUTO : MMIO_MITIGATION_OFF;
 
 enum rfds_mitigations {
@@ -372,14 +470,14 @@ enum rfds_mitigations {
 };
 
 /* Default mitigation for Register File Data Sampling */
-static enum rfds_mitigations rfds_mitigation __ro_after_init =
+__unsafe static enum rfds_mitigations rfds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_RFDS) ? RFDS_MITIGATION_AUTO : RFDS_MITIGATION_OFF;
 
 /*
  * Set if any of MDS/TAA/MMIO/RFDS are going to enable VERW clearing on exit to
  * userspace *and* on entry to KVM guests.
  */
-static bool verw_clear_cpu_buf_mitigation_selected __ro_after_init;
+__unsafe static bool verw_clear_cpu_buf_mitigation_selected __ro_after_init;
 
 static void __init mds_select_mitigation(void)
 {
@@ -422,8 +520,8 @@ static void __init mds_apply_mitigation(void)
 {
 	if (mds_mitigation == MDS_MITIGATION_FULL ||
 	    mds_mitigation == MDS_MITIGATION_VMWERV) {
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 		if (!boot_cpu_has(X86_BUG_MSBDS_ONLY) &&
 		    (mds_nosmt || smt_mitigations == SMT_MITIGATIONS_ON))
 			cpu_smt_disable(false);
@@ -457,7 +555,7 @@ early_param("mds", mds_cmdline);
 #undef pr_fmt
 #define pr_fmt(fmt)	"TAA: " fmt
 
-static bool taa_nosmt __ro_after_init;
+__unsafe static bool taa_nosmt __ro_after_init;
 
 static const char * const taa_strings[] = {
 	[TAA_MITIGATION_OFF]		= "Vulnerable",
@@ -537,8 +635,8 @@ static void __init taa_apply_mitigation(void)
 		 * For guests that can't determine whether the correct microcode is
 		 * present on host, enable the mitigation for UCODE_NEEDED as well.
 		 */
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 
 		if (taa_nosmt || smt_mitigations == SMT_MITIGATIONS_ON)
 			cpu_smt_disable(false);
@@ -572,7 +670,7 @@ early_param("tsx_async_abort", tsx_async_abort_parse_cmdline);
 #undef pr_fmt
 #define pr_fmt(fmt)	"MMIO Stale Data: " fmt
 
-static bool mmio_nosmt __ro_after_init = false;
+__unsafe static bool mmio_nosmt __ro_after_init = false;
 
 static const char * const mmio_strings[] = {
 	[MMIO_MITIGATION_OFF]		= "Vulnerable",
@@ -642,10 +740,10 @@ static void __init mmio_apply_mitigation(void)
 	 * not being used.
 	 */
 	if (verw_clear_cpu_buf_mitigation_selected) {
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 	} else {
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM_MMIO);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM_MMIO);
 	}
 
 	/*
@@ -738,8 +836,8 @@ static void __init rfds_update_mitigation(void)
 static void __init rfds_apply_mitigation(void)
 {
 	if (rfds_mitigation == RFDS_MITIGATION_VERW) {
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 	}
 }
 
@@ -774,7 +872,7 @@ enum srbds_mitigations {
 	SRBDS_MITIGATION_HYPERVISOR,
 };
 
-static enum srbds_mitigations srbds_mitigation __ro_after_init =
+__unsafe static enum srbds_mitigations srbds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SRBDS) ? SRBDS_MITIGATION_AUTO : SRBDS_MITIGATION_OFF;
 
 static const char * const srbds_strings[] = {
@@ -785,7 +883,7 @@ static const char * const srbds_strings[] = {
 	[SRBDS_MITIGATION_HYPERVISOR]	= "Unknown: Dependent on hypervisor status",
 };
 
-static bool srbds_off;
+__unsafe static bool srbds_off;
 
 void update_srbds_msr(void)
 {
@@ -886,7 +984,7 @@ enum l1d_flush_mitigations {
 	L1D_FLUSH_ON,
 };
 
-static enum l1d_flush_mitigations l1d_flush_mitigation __initdata = L1D_FLUSH_OFF;
+__unsafe static enum l1d_flush_mitigations l1d_flush_mitigation __initdata = L1D_FLUSH_OFF;
 
 static void __init l1d_flush_select_mitigation(void)
 {
@@ -924,7 +1022,7 @@ enum gds_mitigations {
 	GDS_MITIGATION_HYPERVISOR,
 };
 
-static enum gds_mitigations gds_mitigation __ro_after_init =
+__unsafe static enum gds_mitigations gds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_GDS) ? GDS_MITIGATION_AUTO : GDS_MITIGATION_OFF;
 
 static const char * const gds_strings[] = {
@@ -1075,7 +1173,7 @@ enum spectre_v1_mitigation {
 	SPECTRE_V1_MITIGATION_AUTO,
 };
 
-static enum spectre_v1_mitigation spectre_v1_mitigation __ro_after_init =
+__unsafe static enum spectre_v1_mitigation spectre_v1_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SPECTRE_V1) ?
 		SPECTRE_V1_MITIGATION_AUTO : SPECTRE_V1_MITIGATION_NONE;
 
@@ -1144,14 +1242,14 @@ static void __init spectre_v1_apply_mitigation(void)
 			 */
 			if (boot_cpu_has_bug(X86_BUG_SWAPGS) &&
 			    !boot_cpu_has(X86_FEATURE_PTI))
-				setup_force_cpu_cap(X86_FEATURE_FENCE_SWAPGS_USER);
+				bugs_force_cpu_cap(X86_FEATURE_FENCE_SWAPGS_USER);
 
 			/*
 			 * Enable lfences in the kernel entry (non-swapgs)
 			 * paths, to prevent user entry from speculatively
 			 * skipping swapgs.
 			 */
-			setup_force_cpu_cap(X86_FEATURE_FENCE_SWAPGS_KERNEL);
+			bugs_force_cpu_cap(X86_FEATURE_FENCE_SWAPGS_KERNEL);
 		}
 	}
 
@@ -1192,7 +1290,7 @@ enum its_mitigation {
 	ITS_MITIGATION_RETPOLINE_STUFF,
 };
 
-static enum its_mitigation its_mitigation __ro_after_init =
+__unsafe static enum its_mitigation its_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_ITS) ? ITS_MITIGATION_AUTO : ITS_MITIGATION_OFF;
 
 enum retbleed_mitigation {
@@ -1214,10 +1312,10 @@ static const char * const retbleed_strings[] = {
 	[RETBLEED_MITIGATION_STUFF]	= "Mitigation: Stuffing",
 };
 
-static enum retbleed_mitigation retbleed_mitigation __ro_after_init =
+__unsafe static enum retbleed_mitigation retbleed_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_RETBLEED) ? RETBLEED_MITIGATION_AUTO : RETBLEED_MITIGATION_NONE;
 
-static int __ro_after_init retbleed_nosmt = false;
+__unsafe static int __ro_after_init retbleed_nosmt = false;
 
 enum srso_mitigation {
 	SRSO_MITIGATION_NONE,
@@ -1233,7 +1331,7 @@ enum srso_mitigation {
 	SRSO_MITIGATION_USER_IBPB,
 };
 
-static enum srso_mitigation srso_mitigation __ro_after_init = SRSO_MITIGATION_AUTO;
+__unsafe static enum srso_mitigation srso_mitigation __ro_after_init = SRSO_MITIGATION_AUTO;
 
 static int __init retbleed_parse_cmdline(char *__safec_nullable str)
 {
@@ -1246,18 +1344,8 @@ static int __init retbleed_parse_cmdline(char *__safec_nullable str)
 		char *__null_terminated __safec_nullable next = strchr(s, ',');
 		char *__null_terminated __safec_nullable next_s = NULL;
 
-		if (next) {
-#ifdef __SAFE_C__
-			__unsafe {
-				next_s = __unsafe_forge_null_terminated(char *,
-									(unsigned long)next + 1);
-				*next = 0;
-			}
-#else
-			*next = 0;
-			next_s = next + 1;
-#endif
-		}
+		if (next)
+			next_s = bugs_split_comma(next);
 
 		if (!strcmp(s, "off")) {
 			retbleed_mitigation = RETBLEED_MITIGATION_NONE;
@@ -1272,7 +1360,7 @@ static int __init retbleed_parse_cmdline(char *__safec_nullable str)
 		} else if (!strcmp(s, "nosmt")) {
 			retbleed_nosmt = true;
 		} else if (!strcmp(s, "force")) {
-			setup_force_cpu_bug(X86_BUG_RETBLEED);
+			bugs_force_cpu_bug(X86_BUG_RETBLEED);
 		} else {
 			pr_err("Ignoring unknown retbleed option (%s).", s);
 		}
@@ -1407,8 +1495,8 @@ static void __init retbleed_apply_mitigation(void)
 		return;
 
 	case RETBLEED_MITIGATION_UNRET:
-		setup_force_cpu_cap(X86_FEATURE_RETHUNK);
-		setup_force_cpu_cap(X86_FEATURE_UNRET);
+		bugs_force_cpu_cap(X86_FEATURE_RETHUNK);
+		bugs_force_cpu_cap(X86_FEATURE_UNRET);
 
 		set_return_thunk(retbleed_return_thunk);
 
@@ -1420,8 +1508,8 @@ static void __init retbleed_apply_mitigation(void)
 		break;
 
 	case RETBLEED_MITIGATION_IBPB:
-		setup_force_cpu_cap(X86_FEATURE_ENTRY_IBPB);
-		setup_force_cpu_cap(X86_FEATURE_IBPB_ON_VMEXIT);
+		bugs_force_cpu_cap(X86_FEATURE_ENTRY_IBPB);
+		bugs_force_cpu_cap(X86_FEATURE_IBPB_ON_VMEXIT);
 		mitigate_smt = true;
 
 		/*
@@ -1442,8 +1530,8 @@ static void __init retbleed_apply_mitigation(void)
 		break;
 
 	case RETBLEED_MITIGATION_STUFF:
-		setup_force_cpu_cap(X86_FEATURE_RETHUNK);
-		setup_force_cpu_cap(X86_FEATURE_CALL_DEPTH);
+		bugs_force_cpu_cap(X86_FEATURE_RETHUNK);
+		bugs_force_cpu_cap(X86_FEATURE_CALL_DEPTH);
 
 		set_return_thunk(call_depth_return_thunk);
 		break;
@@ -1485,7 +1573,7 @@ static int __init its_parse_cmdline(char *__safec_nullable str)
 		its_mitigation = ITS_MITIGATION_ALIGNED_THUNKS;
 	} else if (!strcmp(s, "force")) {
 		its_mitigation = ITS_MITIGATION_ALIGNED_THUNKS;
-		setup_force_cpu_bug(X86_BUG_ITS);
+		bugs_force_cpu_bug(X86_BUG_ITS);
 	} else if (!strcmp(s, "vmexit")) {
 		its_mitigation = ITS_MITIGATION_VMEXIT_ONLY;
 	} else if (!strcmp(s, "stuff")) {
@@ -1581,14 +1669,14 @@ static void __init its_apply_mitigation(void)
 		break;
 	case ITS_MITIGATION_ALIGNED_THUNKS:
 		if (!boot_cpu_has(X86_FEATURE_RETPOLINE))
-			setup_force_cpu_cap(X86_FEATURE_INDIRECT_THUNK_ITS);
+			bugs_force_cpu_cap(X86_FEATURE_INDIRECT_THUNK_ITS);
 
-		setup_force_cpu_cap(X86_FEATURE_RETHUNK);
+		bugs_force_cpu_cap(X86_FEATURE_RETHUNK);
 		set_return_thunk(its_return_thunk);
 		break;
 	case ITS_MITIGATION_RETPOLINE_STUFF:
-		setup_force_cpu_cap(X86_FEATURE_RETHUNK);
-		setup_force_cpu_cap(X86_FEATURE_CALL_DEPTH);
+		bugs_force_cpu_cap(X86_FEATURE_RETHUNK);
+		bugs_force_cpu_cap(X86_FEATURE_CALL_DEPTH);
 		set_return_thunk(call_depth_return_thunk);
 		break;
 	}
@@ -1614,7 +1702,7 @@ static const char * const tsa_strings[] = {
 	[TSA_MITIGATION_FULL]		= "Mitigation: Clear CPU buffers",
 };
 
-static enum tsa_mitigations tsa_mitigation __ro_after_init =
+__unsafe static enum tsa_mitigations tsa_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_TSA) ? TSA_MITIGATION_AUTO : TSA_MITIGATION_NONE;
 
 static int __init tsa_parse_cmdline(char *__safec_nullable str)
@@ -1685,14 +1773,14 @@ static void __init tsa_apply_mitigation(void)
 {
 	switch (tsa_mitigation) {
 	case TSA_MITIGATION_USER_KERNEL:
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
 		break;
 	case TSA_MITIGATION_VM:
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 		break;
 	case TSA_MITIGATION_FULL:
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_CPU_BUF_VM);
 		break;
 	default:
 		break;
@@ -1702,13 +1790,13 @@ static void __init tsa_apply_mitigation(void)
 #undef pr_fmt
 #define pr_fmt(fmt)     "Spectre V2 : " fmt
 
-static enum spectre_v2_user_mitigation spectre_v2_user_stibp __ro_after_init =
+__unsafe static enum spectre_v2_user_mitigation spectre_v2_user_stibp __ro_after_init =
 	SPECTRE_V2_USER_NONE;
-static enum spectre_v2_user_mitigation spectre_v2_user_ibpb __ro_after_init =
+__unsafe static enum spectre_v2_user_mitigation spectre_v2_user_ibpb __ro_after_init =
 	SPECTRE_V2_USER_NONE;
 
 #ifdef CONFIG_MITIGATION_RETPOLINE
-static bool spectre_v2_bad_module;
+static _Atomic bool spectre_v2_bad_module;
 
 bool retpoline_module_ok(bool has_retpoline)
 {
@@ -1720,9 +1808,9 @@ bool retpoline_module_ok(bool has_retpoline)
 	return false;
 }
 
-static inline const char *__null_terminated spectre_v2_module_string(void)
+static inline const char *__null_terminated _Static spectre_v2_module_string(void)
 {
-	const char *__null_terminated s = spectre_v2_bad_module ?
+	const char *__null_terminated _Static s = spectre_v2_bad_module ?
 		" - vulnerable module loaded" : "";
 
 	return s;
@@ -1740,7 +1828,7 @@ static inline bool retpoline_seq_enabled(void)
 }
 
 #else
-static inline const char *__null_terminated spectre_v2_module_string(void) { return ""; }
+static inline const char *__null_terminated _Static spectre_v2_module_string(void) { return ""; }
 static inline bool retpoline_seq_enabled(void) { return false; }
 #endif
 
@@ -1785,7 +1873,7 @@ enum spectre_v2_mitigation_cmd {
 	SPECTRE_V2_CMD_IBRS,
 };
 
-static enum spectre_v2_mitigation_cmd spectre_v2_cmd __ro_after_init =
+__unsafe static enum spectre_v2_mitigation_cmd spectre_v2_cmd __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SPECTRE_V2) ? SPECTRE_V2_CMD_AUTO : SPECTRE_V2_CMD_NONE;
 
 enum spectre_v2_user_mitigation_cmd {
@@ -1798,7 +1886,7 @@ enum spectre_v2_user_mitigation_cmd {
 	SPECTRE_V2_USER_CMD_SECCOMP_IBPB,
 };
 
-static enum spectre_v2_user_mitigation_cmd spectre_v2_user_cmd __ro_after_init =
+__unsafe static enum spectre_v2_user_mitigation_cmd spectre_v2_user_cmd __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SPECTRE_V2) ? SPECTRE_V2_USER_CMD_AUTO : SPECTRE_V2_USER_CMD_NONE;
 
 static const char * const spectre_v2_user_strings[] = {
@@ -1985,7 +2073,7 @@ static const char * const spectre_v2_strings[] = {
 	[SPECTRE_V2_IBRS]			= "Mitigation: IBRS",
 };
 
-static bool nospectre_v2 __ro_after_init;
+__unsafe static bool nospectre_v2 __ro_after_init;
 
 static int __init nospectre_v2_parse_cmdline(char *__safec_nullable str)
 {
@@ -2009,8 +2097,8 @@ static int __init spectre_v2_parse_cmdline(char *__safec_nullable str)
 		spectre_v2_cmd = SPECTRE_V2_CMD_NONE;
 	} else if (!strcmp(s, "on")) {
 		spectre_v2_cmd = SPECTRE_V2_CMD_FORCE;
-		setup_force_cpu_bug(X86_BUG_SPECTRE_V2);
-		setup_force_cpu_bug(X86_BUG_SPECTRE_V2_USER);
+		bugs_force_cpu_bug(X86_BUG_SPECTRE_V2);
+		bugs_force_cpu_bug(X86_BUG_SPECTRE_V2_USER);
 	} else if (!strcmp(s, "retpoline")) {
 		spectre_v2_cmd = SPECTRE_V2_CMD_RETPOLINE;
 	} else if (!strcmp(s, "retpoline,amd") ||
@@ -2046,7 +2134,7 @@ static enum spectre_v2_mitigation __init spectre_v2_select_retpoline(void)
 	return SPECTRE_V2_RETPOLINE;
 }
 
-static bool __ro_after_init rrsba_disabled;
+__unsafe static bool __ro_after_init rrsba_disabled;
 
 /* Disable in-kernel use of non-RSB RET predictors */
 static void __init spec_ctrl_disable_kernel_rrsba(void)
@@ -2098,7 +2186,7 @@ static void __init spectre_v2_select_rsb_mitigation(enum spectre_v2_mitigation m
 	case SPECTRE_V2_EIBRS_RETPOLINE:
 		if (boot_cpu_has_bug(X86_BUG_EIBRS_PBRSB)) {
 			pr_info("Spectre v2 / PBRSB-eIBRS: Retire a single CALL on VMEXIT\n");
-			setup_force_cpu_cap(X86_FEATURE_RSB_VMEXIT_LITE);
+			bugs_force_cpu_cap(X86_FEATURE_RSB_VMEXIT_LITE);
 		}
 		break;
 
@@ -2106,8 +2194,8 @@ static void __init spectre_v2_select_rsb_mitigation(enum spectre_v2_mitigation m
 	case SPECTRE_V2_LFENCE:
 	case SPECTRE_V2_IBRS:
 		pr_info("Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT\n");
-		setup_force_cpu_cap(X86_FEATURE_RSB_CTXSW);
-		setup_force_cpu_cap(X86_FEATURE_RSB_VMEXIT);
+		bugs_force_cpu_cap(X86_FEATURE_RSB_CTXSW);
+		bugs_force_cpu_cap(X86_FEATURE_RSB_VMEXIT);
 		break;
 
 	default:
@@ -2128,7 +2216,7 @@ static bool __init spec_ctrl_bhi_dis(void)
 
 	x86_spec_ctrl_base |= SPEC_CTRL_BHI_DIS_S;
 	update_spec_ctrl(x86_spec_ctrl_base);
-	setup_force_cpu_cap(X86_FEATURE_CLEAR_BHB_HW);
+	bugs_force_cpu_cap(X86_FEATURE_CLEAR_BHB_HW);
 
 	return true;
 }
@@ -2140,7 +2228,7 @@ enum bhi_mitigations {
 	BHI_MITIGATION_VMEXIT_ONLY,
 };
 
-static enum bhi_mitigations bhi_mitigation __ro_after_init =
+__unsafe static enum bhi_mitigations bhi_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SPECTRE_BHI) ? BHI_MITIGATION_AUTO : BHI_MITIGATION_OFF;
 
 static int __init spectre_bhi_parse_cmdline(char *__safec_nullable str)
@@ -2206,13 +2294,13 @@ static void __init bhi_apply_mitigation(void)
 
 	if (bhi_mitigation == BHI_MITIGATION_VMEXIT_ONLY) {
 		pr_info("Spectre BHI mitigation: SW BHB clearing on VM exit only\n");
-		setup_force_cpu_cap(X86_FEATURE_CLEAR_BHB_VMEXIT);
+		bugs_force_cpu_cap(X86_FEATURE_CLEAR_BHB_VMEXIT);
 		return;
 	}
 
 	pr_info("Spectre BHI mitigation: SW BHB clearing on syscall and VM exit\n");
-	setup_force_cpu_cap(X86_FEATURE_CLEAR_BHB_LOOP);
-	setup_force_cpu_cap(X86_FEATURE_CLEAR_BHB_VMEXIT);
+	bugs_force_cpu_cap(X86_FEATURE_CLEAR_BHB_LOOP);
+	bugs_force_cpu_cap(X86_FEATURE_CLEAR_BHB_VMEXIT);
 }
 
 static void __init spectre_v2_select_mitigation(void)
@@ -2376,19 +2464,19 @@ static void __init spectre_v2_apply_mitigation(void)
 		break;
 
 	case SPECTRE_V2_IBRS:
-		setup_force_cpu_cap(X86_FEATURE_KERNEL_IBRS);
+		bugs_force_cpu_cap(X86_FEATURE_KERNEL_IBRS);
 		if (boot_cpu_has(X86_FEATURE_IBRS_ENHANCED))
 			pr_warn(SPECTRE_V2_IBRS_PERF_MSG);
 		break;
 
 	case SPECTRE_V2_LFENCE:
 	case SPECTRE_V2_EIBRS_LFENCE:
-		setup_force_cpu_cap(X86_FEATURE_RETPOLINE_LFENCE);
+		bugs_force_cpu_cap(X86_FEATURE_RETPOLINE_LFENCE);
 		fallthrough;
 
 	case SPECTRE_V2_RETPOLINE:
 	case SPECTRE_V2_EIBRS_RETPOLINE:
-		setup_force_cpu_cap(X86_FEATURE_RETPOLINE);
+		bugs_force_cpu_cap(X86_FEATURE_RETPOLINE);
 		break;
 	}
 
@@ -2421,13 +2509,13 @@ static void __init spectre_v2_apply_mitigation(void)
 	     boot_cpu_data.x86_vendor == X86_VENDOR_HYGON)) {
 
 		if (retbleed_mitigation != RETBLEED_MITIGATION_IBPB) {
-			setup_force_cpu_cap(X86_FEATURE_USE_IBPB_FW);
+			bugs_force_cpu_cap(X86_FEATURE_USE_IBPB_FW);
 			pr_info("Enabling Speculation Barrier for firmware calls\n");
 		}
 
 	} else if (boot_cpu_has(X86_FEATURE_IBRS) &&
 		   !spectre_v2_in_ibrs_mode(spectre_v2_enabled)) {
-		setup_force_cpu_cap(X86_FEATURE_USE_IBRS_FW);
+		bugs_force_cpu_cap(X86_FEATURE_USE_IBRS_FW);
 		pr_info("Enabling Restricted Speculation for firmware calls\n");
 	}
 
@@ -2502,7 +2590,7 @@ static void update_mds_branch_idle(void)
 #undef pr_fmt
 #define pr_fmt(fmt)	"Speculative Store Bypass: " fmt
 
-static enum ssb_mitigation ssb_mode __ro_after_init =
+__unsafe static enum ssb_mitigation ssb_mode __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SSB) ? SPEC_STORE_BYPASS_AUTO : SPEC_STORE_BYPASS_NONE;
 
 static const char * const ssb_strings[] = {
@@ -2512,7 +2600,7 @@ static const char * const ssb_strings[] = {
 	[SPEC_STORE_BYPASS_SECCOMP]	= "Mitigation: Speculative Store Bypass disabled via prctl and seccomp",
 };
 
-static bool nossb __ro_after_init;
+__unsafe static bool nossb __ro_after_init;
 
 static int __init nossb_parse_cmdline(char *__safec_nullable str)
 {
@@ -2580,7 +2668,7 @@ static void __init ssb_apply_mitigation(void)
 	 *  - X86_FEATURE_SPEC_STORE_BYPASS_DISABLE - engage the mitigation
 	 */
 	if (ssb_mode == SPEC_STORE_BYPASS_DISABLE) {
-		setup_force_cpu_cap(X86_FEATURE_SPEC_STORE_BYPASS_DISABLE);
+		bugs_force_cpu_cap(X86_FEATURE_SPEC_STORE_BYPASS_DISABLE);
 		/*
 		 * Intel uses the SPEC CTRL MSR Bit(2) for this, while AMD may
 		 * use a completely different MSR and bit dependent on family.
@@ -2611,7 +2699,7 @@ static void task_update_spec_tif(struct task_struct *tsk)
 	 * This can only happen for SECCOMP mitigation. For PRCTL it's
 	 * always the current task.
 	 */
-	if (tsk == current)
+	if (bugs_is_current(tsk))
 		speculation_ctrl_update_current();
 }
 
@@ -2727,7 +2815,7 @@ static int ib_prctl_set(struct task_struct *task, unsigned long ctrl)
 		if (ctrl == PR_SPEC_FORCE_DISABLE)
 			task_set_spec_ib_force_disable(task);
 		task_update_spec_tif(task);
-		if (task == current)
+		if (bugs_is_current(task))
 			indirect_branch_prediction_barrier();
 		break;
 	default:
@@ -2793,7 +2881,7 @@ static int ssb_prctl_get(struct task_struct *task)
 			return PR_SPEC_PRCTL | PR_SPEC_DISABLE;
 		return PR_SPEC_PRCTL | PR_SPEC_ENABLE;
 	}
-	BUG();
+	bugs_bug();
 }
 
 static int ib_prctl_get(struct task_struct *task)
@@ -2954,7 +3042,7 @@ static void __init l1tf_apply_mitigation(void)
 		return;
 	}
 
-	setup_force_cpu_cap(X86_FEATURE_L1TF_PTEINV);
+	bugs_force_cpu_cap(X86_FEATURE_L1TF_PTEINV);
 }
 
 static int __init l1tf_cmdline(char *__safec_nullable str)
@@ -3153,19 +3241,19 @@ static void __init srso_apply_mitigation(void)
 		 * Enable the return thunk for generated code
 		 * like ftrace, static_call, etc.
 		 */
-		setup_force_cpu_cap(X86_FEATURE_RETHUNK);
-		setup_force_cpu_cap(X86_FEATURE_UNRET);
+		bugs_force_cpu_cap(X86_FEATURE_RETHUNK);
+		bugs_force_cpu_cap(X86_FEATURE_UNRET);
 
 		if (boot_cpu_data.x86 == 0x19) {
-			setup_force_cpu_cap(X86_FEATURE_SRSO_ALIAS);
+			bugs_force_cpu_cap(X86_FEATURE_SRSO_ALIAS);
 			set_return_thunk(srso_alias_return_thunk);
 		} else {
-			setup_force_cpu_cap(X86_FEATURE_SRSO);
+			bugs_force_cpu_cap(X86_FEATURE_SRSO);
 			set_return_thunk(srso_return_thunk);
 		}
 		break;
 	case SRSO_MITIGATION_IBPB:
-		setup_force_cpu_cap(X86_FEATURE_ENTRY_IBPB);
+		bugs_force_cpu_cap(X86_FEATURE_ENTRY_IBPB);
 		/*
 		 * IBPB on entry already obviates the need for
 		 * software-based untraining so clear those in case some
@@ -3175,7 +3263,7 @@ static void __init srso_apply_mitigation(void)
 		setup_clear_cpu_cap(X86_FEATURE_RETHUNK);
 		fallthrough;
 	case SRSO_MITIGATION_IBPB_ON_VMEXIT:
-		setup_force_cpu_cap(X86_FEATURE_IBPB_ON_VMEXIT);
+		bugs_force_cpu_cap(X86_FEATURE_IBPB_ON_VMEXIT);
 		/*
 		 * There is no need for RSB filling: entry_ibpb() ensures
 		 * all predictions, including the RSB, are invalidated,
@@ -3205,7 +3293,7 @@ static const char * const vmscape_strings[] = {
 	[VMSCAPE_MITIGATION_IBPB_ON_VMEXIT]	= "Mitigation: IBPB on VMEXIT",
 };
 
-static enum vmscape_mitigations vmscape_mitigation __ro_after_init =
+__unsafe static enum vmscape_mitigations vmscape_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_VMSCAPE) ? VMSCAPE_MITIGATION_AUTO : VMSCAPE_MITIGATION_NONE;
 
 static int __init vmscape_parse_cmdline(char *__safec_nullable str)
@@ -3220,7 +3308,7 @@ static int __init vmscape_parse_cmdline(char *__safec_nullable str)
 	} else if (!strcmp(s, "ibpb")) {
 		vmscape_mitigation = VMSCAPE_MITIGATION_IBPB_EXIT_TO_USER;
 	} else if (!strcmp(s, "force")) {
-		setup_force_cpu_bug(X86_BUG_VMSCAPE);
+		bugs_force_cpu_bug(X86_BUG_VMSCAPE);
 		vmscape_mitigation = VMSCAPE_MITIGATION_AUTO;
 	} else {
 		pr_err("Ignoring unknown vmscape=%s option.\n", s);
@@ -3261,7 +3349,7 @@ static void __init vmscape_update_mitigation(void)
 static void __init vmscape_apply_mitigation(void)
 {
 	if (vmscape_mitigation == VMSCAPE_MITIGATION_IBPB_EXIT_TO_USER)
-		setup_force_cpu_cap(X86_FEATURE_IBPB_EXIT_TO_USER);
+		bugs_force_cpu_cap(X86_FEATURE_IBPB_EXIT_TO_USER);
 }
 
 #undef pr_fmt
@@ -3482,49 +3570,48 @@ static const char * const l1tf_vmx_states[] = {
 static ssize_t l1tf_show_state(char *buf)
 {
 	if (l1tf_vmx_mitigation == VMENTER_L1D_FLUSH_AUTO)
-		return sysfs_emit(buf, "%s\n", L1TF_DEFAULT_MSG);
+		return bugs_emit_line(buf, L1TF_DEFAULT_MSG);
 
 	if (l1tf_vmx_mitigation == VMENTER_L1D_FLUSH_EPT_DISABLED ||
 	    (l1tf_vmx_mitigation == VMENTER_L1D_FLUSH_NEVER &&
 	     sched_smt_active())) {
-		return sysfs_emit(buf, "%s; VMX: %s\n", L1TF_DEFAULT_MSG,
-				  l1tf_vmx_states[l1tf_vmx_mitigation]);
+		return bugs_emit_vmx(buf, L1TF_DEFAULT_MSG,
+				     l1tf_vmx_states[l1tf_vmx_mitigation]);
 	}
 
-	return sysfs_emit(buf, "%s; VMX: %s, SMT %s\n", L1TF_DEFAULT_MSG,
-			  l1tf_vmx_states[l1tf_vmx_mitigation],
-			  sched_smt_active() ? "vulnerable" : "disabled");
+	return bugs_emit_vmx_smt(buf, L1TF_DEFAULT_MSG,
+				 l1tf_vmx_states[l1tf_vmx_mitigation],
+				 sched_smt_active() ? "vulnerable" : "disabled");
 }
 
 static ssize_t itlb_multihit_show_state(char *buf)
 {
 	if (!boot_cpu_has(X86_FEATURE_MSR_IA32_FEAT_CTL) ||
 	    !boot_cpu_has(X86_FEATURE_VMX))
-		return sysfs_emit(buf, "KVM: Mitigation: VMX unsupported\n");
+		return bugs_emit_line(buf, "KVM: Mitigation: VMX unsupported");
 	else if (!(cr4_read_shadow() & X86_CR4_VMXE))
-		return sysfs_emit(buf, "KVM: Mitigation: VMX disabled\n");
+		return bugs_emit_line(buf, "KVM: Mitigation: VMX disabled");
 	else if (itlb_multihit_kvm_mitigation)
-		return sysfs_emit(buf, "KVM: Mitigation: Split huge pages\n");
+		return bugs_emit_line(buf, "KVM: Mitigation: Split huge pages");
 	else
-		return sysfs_emit(buf, "KVM: Vulnerable\n");
+		return bugs_emit_line(buf, "KVM: Vulnerable");
 }
 #else
 static ssize_t l1tf_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", L1TF_DEFAULT_MSG);
+	return bugs_emit_line(buf, L1TF_DEFAULT_MSG);
 }
 
 static ssize_t itlb_multihit_show_state(char *buf)
 {
-	return sysfs_emit(buf, "Processor vulnerable\n");
+	return bugs_emit_line(buf, "Processor vulnerable");
 }
 #endif
 
 static ssize_t mds_show_state(char *buf)
 {
 	if (boot_cpu_has(X86_FEATURE_HYPERVISOR)) {
-		return sysfs_emit(buf, "%s; SMT Host state unknown\n",
-				  mds_strings[mds_mitigation]);
+		return bugs_emit_smt_unknown(buf, mds_strings[mds_mitigation]);
 	}
 
 	if (boot_cpu_has(X86_BUG_MSBDS_ONLY)) {
@@ -3532,13 +3619,13 @@ static ssize_t mds_show_state(char *buf)
 			mds_mitigation == MDS_MITIGATION_OFF ? "vulnerable" :
 			sched_smt_active() ? "mitigated" : "disabled";
 
-		return sysfs_emit(buf, "%s; SMT %s\n", mds_strings[mds_mitigation], smt);
+		return bugs_emit_smt(buf, mds_strings[mds_mitigation], smt);
 	}
 
 	{
 		const char *__null_terminated smt = sched_smt_active() ? "vulnerable" : "disabled";
 
-		return sysfs_emit(buf, "%s; SMT %s\n", mds_strings[mds_mitigation], smt);
+		return bugs_emit_smt(buf, mds_strings[mds_mitigation], smt);
 	}
 }
 
@@ -3546,56 +3633,54 @@ static ssize_t tsx_async_abort_show_state(char *buf)
 {
 	if ((taa_mitigation == TAA_MITIGATION_TSX_DISABLED) ||
 	    (taa_mitigation == TAA_MITIGATION_OFF))
-		return sysfs_emit(buf, "%s\n", taa_strings[taa_mitigation]);
+		return bugs_emit_line(buf, taa_strings[taa_mitigation]);
 
 	if (boot_cpu_has(X86_FEATURE_HYPERVISOR)) {
-		return sysfs_emit(buf, "%s; SMT Host state unknown\n",
-				  taa_strings[taa_mitigation]);
+		return bugs_emit_smt_unknown(buf, taa_strings[taa_mitigation]);
 	}
 
 	{
 		const char *__null_terminated smt = sched_smt_active() ? "vulnerable" : "disabled";
 
-		return sysfs_emit(buf, "%s; SMT %s\n", taa_strings[taa_mitigation], smt);
+		return bugs_emit_smt(buf, taa_strings[taa_mitigation], smt);
 	}
 }
 
 static ssize_t mmio_stale_data_show_state(char *buf)
 {
 	if (mmio_mitigation == MMIO_MITIGATION_OFF)
-		return sysfs_emit(buf, "%s\n", mmio_strings[mmio_mitigation]);
+		return bugs_emit_line(buf, mmio_strings[mmio_mitigation]);
 
 	if (boot_cpu_has(X86_FEATURE_HYPERVISOR)) {
-		return sysfs_emit(buf, "%s; SMT Host state unknown\n",
-				  mmio_strings[mmio_mitigation]);
+		return bugs_emit_smt_unknown(buf, mmio_strings[mmio_mitigation]);
 	}
 
 	{
 		const char *__null_terminated smt = sched_smt_active() ? "vulnerable" : "disabled";
 
-		return sysfs_emit(buf, "%s; SMT %s\n", mmio_strings[mmio_mitigation], smt);
+		return bugs_emit_smt(buf, mmio_strings[mmio_mitigation], smt);
 	}
 }
 
 static ssize_t rfds_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", rfds_strings[rfds_mitigation]);
+	return bugs_emit_line(buf, rfds_strings[rfds_mitigation]);
 }
 
 static ssize_t old_microcode_show_state(char *buf)
 {
 	if (boot_cpu_has(X86_FEATURE_HYPERVISOR))
-		return sysfs_emit(buf, "Unknown: running under hypervisor");
+		return bugs_emit_raw(buf, "Unknown: running under hypervisor");
 
-	return sysfs_emit(buf, "Vulnerable\n");
+	return bugs_emit_line(buf, "Vulnerable");
 }
 
 static ssize_t its_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", its_strings[its_mitigation]);
+	return bugs_emit_line(buf, its_strings[its_mitigation]);
 }
 
-static const char *__null_terminated stibp_state(void)
+static const char *__null_terminated _Static stibp_state(void)
 {
 	if (spectre_v2_in_eibrs_mode(spectre_v2_enabled) &&
 	    !boot_cpu_has(X86_FEATURE_AUTOIBRS))
@@ -3616,7 +3701,7 @@ static const char *__null_terminated stibp_state(void)
 	return "";
 }
 
-static const char *__null_terminated ibpb_state(void)
+static const char *__null_terminated _Static ibpb_state(void)
 {
 	if (boot_cpu_has(X86_FEATURE_IBPB)) {
 		if (static_key_enabled(&switch_mm_always_ibpb))
@@ -3628,7 +3713,7 @@ static const char *__null_terminated ibpb_state(void)
 	return "";
 }
 
-static const char *__null_terminated pbrsb_eibrs_state(void)
+static const char *__null_terminated _Static pbrsb_eibrs_state(void)
 {
 	if (boot_cpu_has_bug(X86_BUG_EIBRS_PBRSB)) {
 		if (boot_cpu_has(X86_FEATURE_RSB_VMEXIT_LITE) ||
@@ -3641,7 +3726,7 @@ static const char *__null_terminated pbrsb_eibrs_state(void)
 	}
 }
 
-static const char *__null_terminated spectre_bhi_state(void)
+static const char *__null_terminated _Static spectre_bhi_state(void)
 {
 	if (!boot_cpu_has_bug(X86_BUG_BHI))
 		return "; BHI: Not affected";
@@ -3659,34 +3744,34 @@ static const char *__null_terminated spectre_bhi_state(void)
 
 static ssize_t spectre_v2_show_state(char *buf)
 {
-	const char *__null_terminated ibrs_fw;
-	const char *__null_terminated rsb_ctx;
+	const char *__null_terminated _Static ibrs_fw;
+	const char *__null_terminated _Static rsb_ctx;
 
 	if (spectre_v2_enabled == SPECTRE_V2_EIBRS && unprivileged_ebpf_enabled())
-		return sysfs_emit(buf, "Vulnerable: eIBRS with unprivileged eBPF\n");
+		return bugs_emit_line(buf, "Vulnerable: eIBRS with unprivileged eBPF");
 
 	if (sched_smt_active() && unprivileged_ebpf_enabled() &&
 	    spectre_v2_enabled == SPECTRE_V2_EIBRS_LFENCE)
-		return sysfs_emit(buf, "Vulnerable: eIBRS+LFENCE with unprivileged eBPF and SMT\n");
+		return bugs_emit_line(buf, "Vulnerable: eIBRS+LFENCE with unprivileged eBPF and SMT");
 
 	ibrs_fw = boot_cpu_has(X86_FEATURE_USE_IBRS_FW) ? "; IBRS_FW" : "";
 	rsb_ctx = boot_cpu_has(X86_FEATURE_RSB_CTXSW) ? "; RSB filling" : "";
 
-	return sysfs_emit(buf, "%s%s%s%s%s%s%s%s\n",
-			  spectre_v2_strings[spectre_v2_enabled],
-			  ibpb_state(),
-			  ibrs_fw,
-			  stibp_state(),
-			  rsb_ctx,
-			  pbrsb_eibrs_state(),
-			  spectre_bhi_state(),
-			  /* this should always be at the end */
-			  spectre_v2_module_string());
+	return bugs_emit_spectre_v2(buf,
+				    spectre_v2_strings[spectre_v2_enabled],
+				    ibpb_state(),
+				    ibrs_fw,
+				    stibp_state(),
+				    rsb_ctx,
+				    pbrsb_eibrs_state(),
+				    spectre_bhi_state(),
+				    /* this should always be at the end */
+				    spectre_v2_module_string());
 }
 
 static ssize_t srbds_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", srbds_strings[srbds_mitigation]);
+	return bugs_emit_line(buf, srbds_strings[srbds_mitigation]);
 }
 
 static ssize_t retbleed_show_state(char *buf)
@@ -3697,62 +3782,62 @@ static ssize_t retbleed_show_state(char *buf)
 
 		if (boot_cpu_data.x86_vendor != X86_VENDOR_AMD &&
 		    boot_cpu_data.x86_vendor != X86_VENDOR_HYGON)
-			return sysfs_emit(buf, "Vulnerable: untrained return thunk / IBPB on non-AMD based uarch\n");
+			return bugs_emit_line(buf, "Vulnerable: untrained return thunk / IBPB on non-AMD based uarch");
 
 		smt = !sched_smt_active() ? "disabled" :
 			spectre_v2_user_stibp == SPECTRE_V2_USER_STRICT ||
 			spectre_v2_user_stibp == SPECTRE_V2_USER_STRICT_PREFERRED ?
 			"enabled with STIBP protection" : "vulnerable";
-		return sysfs_emit(buf, "%s; SMT %s\n", retbleed_strings[retbleed_mitigation], smt);
+		return bugs_emit_smt(buf, retbleed_strings[retbleed_mitigation], smt);
 	}
 
-	return sysfs_emit(buf, "%s\n", retbleed_strings[retbleed_mitigation]);
+	return bugs_emit_line(buf, retbleed_strings[retbleed_mitigation]);
 }
 
 static ssize_t srso_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", srso_strings[srso_mitigation]);
+	return bugs_emit_line(buf, srso_strings[srso_mitigation]);
 }
 
 static ssize_t gds_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", gds_strings[gds_mitigation]);
+	return bugs_emit_line(buf, gds_strings[gds_mitigation]);
 }
 
 static ssize_t tsa_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", tsa_strings[tsa_mitigation]);
+	return bugs_emit_line(buf, tsa_strings[tsa_mitigation]);
 }
 
 static ssize_t vmscape_show_state(char *buf)
 {
-	return sysfs_emit(buf, "%s\n", vmscape_strings[vmscape_mitigation]);
+	return bugs_emit_line(buf, vmscape_strings[vmscape_mitigation]);
 }
 
 static ssize_t cpu_show_common(struct device *dev, struct device_attribute *attr,
 			       char *buf, unsigned int bug)
 {
 	if (!boot_cpu_has_bug(bug))
-		return sysfs_emit(buf, "Not affected\n");
+		return bugs_emit_line(buf, "Not affected");
 
 	switch (bug) {
 	case X86_BUG_CPU_MELTDOWN:
 		if (boot_cpu_has(X86_FEATURE_PTI))
-			return sysfs_emit(buf, "Mitigation: PTI\n");
+			return bugs_emit_line(buf, "Mitigation: PTI");
 
 		if (hypervisor_is_type(X86_HYPER_XEN_PV))
-			return sysfs_emit(buf, "Unknown (XEN PV detected, hypervisor mitigation required)\n");
+			return bugs_emit_line(buf, "Unknown (XEN PV detected, hypervisor mitigation required)");
 
 		break;
 
 	case X86_BUG_SPECTRE_V1:
-		return sysfs_emit(buf, "%s\n", spectre_v1_strings[spectre_v1_mitigation]);
+		return bugs_emit_line(buf, spectre_v1_strings[spectre_v1_mitigation]);
 
 	case X86_BUG_SPECTRE_V2:
 		return spectre_v2_show_state(buf);
 
 	case X86_BUG_SPEC_STORE_BYPASS:
-		return sysfs_emit(buf, "%s\n", ssb_strings[ssb_mode]);
+		return bugs_emit_line(buf, ssb_strings[ssb_mode]);
 
 	case X86_BUG_L1TF:
 		if (boot_cpu_has(X86_FEATURE_L1TF_PTEINV))
@@ -3802,7 +3887,7 @@ static ssize_t cpu_show_common(struct device *dev, struct device_attribute *attr
 		break;
 	}
 
-	return sysfs_emit(buf, "Vulnerable\n");
+	return bugs_emit_line(buf, "Vulnerable");
 }
 
 ssize_t cpu_show_meltdown(struct device *dev, struct device_attribute *attr, char *buf)

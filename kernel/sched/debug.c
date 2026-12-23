@@ -51,13 +51,13 @@ static unsigned long nsec_low(unsigned long long nsec)
 #define SCHED_FEAT(name, enabled)	\
 	#name ,
 
-static const char * const sched_feat_names[] = {
+static const char *_Static const sched_feat_names[] = {
 #include "features.h"
 };
 
 #undef SCHED_FEAT
 
-static int sched_feat_show(struct seq_file *m, void *v)
+__unsafe static int sched_feat_show(struct seq_file *m, void *v)
 {
 	int i;
 
@@ -99,38 +99,21 @@ static void sched_feat_disable(int i) { };
 static void sched_feat_enable(int i) { };
 #endif /* !CONFIG_JUMP_LABEL */
 
-static int sched_feat_set(char *cmp)
+__unsafe static int sched_feat_set(char *cmp)
 {
 	int i;
 	int neg = 0;
+	const char *__null_terminated s =
+		__unsafe_forge_null_terminated(const char *, cmp);
 
-#ifdef __SAFE_C__
-	const char *__null_terminated s;
-
-	__unsafe {
-		s = __unsafe_forge_null_terminated(const char *, cmp);
-	}
-	if (s[0] == 'N') {
-		const char *__null_terminated s1 = s + 1;
-
-		if (s1[0] == 'O') {
-			const char *__null_terminated s2 = s1 + 1;
-
-			if (s2[0] == '_') {
-				neg = 1;
-				s = s2 + 1;
-			}
-		}
-	}
-	i = match_string(sched_feat_names, __SCHED_FEAT_NR, s);
-#else
-	if (strncmp(cmp, "NO_", 3) == 0) {
+	if (strncmp(s, "NO_", 3) == 0) {
 		neg = 1;
-		cmp += 3;
+		s++;
+		s++;
+		s++;
 	}
 
-	i = match_string(sched_feat_names, __SCHED_FEAT_NR, cmp);
-#endif
+	i = match_string(sched_feat_names, __SCHED_FEAT_NR, s);
 	if (i < 0)
 		return i;
 
@@ -145,6 +128,53 @@ static int sched_feat_set(char *cmp)
 	return 0;
 }
 
+__unsafe static __always_inline struct inode *
+safec_file_inode(const struct file *filp)
+{
+	return file_inode(filp);
+}
+
+__unsafe static __always_inline int
+safec_single_open_inode(struct file *filp,
+			int (*show)(struct seq_file *, void *),
+			struct inode *inode)
+{
+	return single_open(filp, show, inode->i_private);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+safec_debugfs_create_file(const char *name, umode_t mode,
+			  struct dentry *__safec_nullable parent,
+			  void *__safec_nullable data,
+			  const struct file_operations *fops)
+{
+	return debugfs_create_file(name, mode, parent, data, fops);
+}
+
+__unsafe static __always_inline unsigned long
+safec_copy_from_user(char *to, const char __user *from, unsigned long n)
+{
+#ifdef __SAFE_C__
+	return copy_from_user(to,
+			      __unsafe_forge_single(const void __user *,
+						    (__force uintptr_t)from),
+			      n);
+#else
+	return copy_from_user(to, from, n);
+#endif
+}
+
+__unsafe static __always_inline int
+safec_inode_sched_feat_set(struct inode *inode, char *cmp)
+{
+	int ret;
+
+	inode_lock(inode);
+	ret = sched_feat_set(cmp);
+	inode_unlock(inode);
+	return ret;
+}
+
 static ssize_t
 sched_feat_write(struct file *filp, const char __user *ubuf,
 		size_t cnt, loff_t *ppos)
@@ -157,22 +187,16 @@ sched_feat_write(struct file *filp, const char __user *ubuf,
 	if (cnt > 63)
 		cnt = 63;
 
-	__unsafe {
-		if (copy_from_user(buf,
-				   __unsafe_forge_single(const void __user *, ubuf),
-				   cnt))
-			return -EFAULT;
-	}
+	if (safec_copy_from_user(buf, ubuf, cnt))
+		return -EFAULT;
 
 	buf[cnt] = 0;
 	cmp = strstrip(buf);
 
 	/* Ensure the static_key remains in a consistent state */
-	inode = file_inode(filp);
+	inode = safec_file_inode(filp);
 	cpus_read_lock();
-	inode_lock(inode);
-	ret = sched_feat_set(cmp);
-	inode_unlock(inode);
+	ret = safec_inode_sched_feat_set(inode, cmp);
 	cpus_read_unlock();
 	if (ret < 0)
 		return ret;
@@ -216,7 +240,7 @@ static ssize_t sched_scaling_write(struct file *filp, const char __user *ubuf,
 	return cnt;
 }
 
-static int sched_scaling_show(struct seq_file *m, void *v)
+__unsafe static int sched_scaling_show(struct seq_file *m, void *v)
 {
 	seq_printf(m, "%d\n", sysctl_sched_tunable_scaling);
 	return 0;
@@ -343,7 +367,33 @@ static const struct file_operations sched_dynamic_fops = {
 
 __read_mostly bool sched_debug_verbose;
 
+#ifdef __SAFE_C__
+struct safec_dentry_box {
+	struct dentry *_Unchecked __safec_nullable ptr;
+};
+__unsafe static struct safec_dentry_box __safec_sd_dentry_box;
+__unsafe static struct safec_dentry_box __safec_debugfs_sched_box __ro_after_init;
+
+__unsafe static __always_inline struct dentry *__safec_nullable __safec_dentry_get(
+	const struct safec_dentry_box *box)
+{
+	return __unsafe_forge_single(struct dentry *__safec_nullable, box->ptr);
+}
+
+__unsafe static __always_inline void __safec_dentry_set(
+	struct safec_dentry_box *box, struct dentry *__safec_nullable d)
+{
+	box->ptr = __unsafe_forge_single(struct dentry *_Unchecked __safec_nullable, d);
+}
+#define __safec_sd_dentry_get()		__safec_dentry_get(&__safec_sd_dentry_box)
+#define __safec_sd_dentry_set(v)	__safec_dentry_set(&__safec_sd_dentry_box, (v))
+#define __safec_debugfs_sched_get()	__safec_dentry_get(&__safec_debugfs_sched_box)
+#define __safec_debugfs_sched_set(v)	__safec_dentry_set(&__safec_debugfs_sched_box, (v))
+#else
 static struct dentry *__safec_nullable sd_dentry;
+#define __safec_sd_dentry_get()		sd_dentry
+#define __safec_sd_dentry_set(v)	(sd_dentry = (v))
+#endif
 
 
 static ssize_t sched_verbose_write(struct file *filp, const char __user *ubuf,
@@ -361,8 +411,13 @@ static ssize_t sched_verbose_write(struct file *filp, const char __user *ubuf,
 	if (sched_debug_verbose && !orig)
 		update_sched_domain_debugfs();
 	else if (!sched_debug_verbose && orig) {
-		debugfs_remove(sd_dentry);
-		sd_dentry = 0;
+		struct dentry *__safec_nullable d;
+
+		__unsafe {
+			d = __safec_sd_dentry_get();
+			__safec_sd_dentry_set(NULL);
+		}
+		debugfs_remove(d);
 	}
 
 	sched_domains_mutex_unlock();
@@ -397,30 +452,26 @@ enum dl_param {
 	DL_PERIOD,
 };
 
-static unsigned long dl_server_period_max = (1UL << 22) * NSEC_PER_USEC; /* ~4 seconds */
-static unsigned long dl_server_period_min = (100) * NSEC_PER_USEC;     /* 100 us */
+static const unsigned long dl_server_period_max = (1UL << 22) * NSEC_PER_USEC; /* ~4 seconds */
+static const unsigned long dl_server_period_min = (100) * NSEC_PER_USEC;     /* 100 us */
 
-static inline long sched_file_seq_cpu(struct file *filp)
+__unsafe static inline long sched_file_seq_cpu(struct file *filp)
 {
-	__unsafe {
-		return (long)((struct seq_file *)filp->private_data)->private;
-	}
+	return (long)((struct seq_file *)filp->private_data)->private;
 }
 
-static ssize_t sched_server_write_common(struct file *filp, const char __user *ubuf,
-					 size_t cnt, loff_t *ppos, enum dl_param param,
-					 struct sched_dl_entity *dl_se)
+__unsafe static inline long sched_seq_cpu(const struct seq_file *m)
 {
-	long cpu = sched_file_seq_cpu(filp);
-	u64 old_runtime, runtime, period;
-	struct rq *rq = cpu_rq(cpu);
-	int retval = 0;
-	size_t err;
-	u64 value;
+	return (long)m->private;
+}
 
-	err = kstrtoull_from_user(ubuf, cnt, 10, &value);
-	if (err)
-		return err;
+__unsafe static int
+sched_server_apply_locked(struct rq *rq, enum dl_param param, u64 value,
+			  struct sched_dl_entity *dl_se,
+			  u64 *old_runtime_out, u64 *runtime_out)
+{
+	u64 old_runtime, runtime, period;
+	int retval = 0;
 
 	scoped_guard (rq_lock_irqsave, rq) {
 		old_runtime = runtime = dl_se->dl_runtime;
@@ -441,9 +492,8 @@ static ssize_t sched_server_write_common(struct file *filp, const char __user *u
 
 		if (runtime > period ||
 		    period > dl_server_period_max ||
-		    period < dl_server_period_min) {
-			return  -EINVAL;
-		}
+		    period < dl_server_period_min)
+			return -EINVAL;
 
 		if (!cpu_online(cpu_of(rq)))
 			return -EBUSY;
@@ -456,6 +506,31 @@ static ssize_t sched_server_write_common(struct file *filp, const char __user *u
 		if (retval < 0)
 			return retval;
 	}
+
+	*old_runtime_out = old_runtime;
+	*runtime_out = runtime;
+	return 0;
+}
+
+static ssize_t sched_server_write_common(struct file *filp, const char __user *ubuf,
+					 size_t cnt, loff_t *ppos, enum dl_param param,
+					 struct sched_dl_entity *dl_se)
+{
+	long cpu = sched_file_seq_cpu(filp);
+	u64 old_runtime, runtime;
+	struct rq *rq = cpu_rq(cpu);
+	int retval;
+	size_t err;
+	u64 value;
+
+	err = kstrtoull_from_user(ubuf, cnt, 10, &value);
+	if (err)
+		return err;
+
+	retval = sched_server_apply_locked(rq, param, value, dl_se,
+					   &old_runtime, &runtime);
+	if (retval < 0)
+		return retval;
 
 	if (!!old_runtime ^ !!runtime) {
 #ifdef __SAFE_C__
@@ -481,8 +556,8 @@ static ssize_t sched_server_write_common(struct file *filp, const char __user *u
 	return cnt;
 }
 
-static size_t sched_server_show_common(struct seq_file *m, void *v, enum dl_param param,
-				       struct sched_dl_entity *dl_se)
+__unsafe static size_t sched_server_show_common(struct seq_file *m, void *v, enum dl_param param,
+						struct sched_dl_entity *dl_se)
 {
 	u64 value;
 
@@ -512,7 +587,7 @@ sched_fair_server_runtime_write(struct file *filp, const char __user *ubuf,
 
 static int sched_fair_server_runtime_show(struct seq_file *m, void *v)
 {
-	unsigned long cpu = (unsigned long) m->private;
+	unsigned long cpu = sched_seq_cpu(m);
 	struct rq *rq = cpu_rq(cpu);
 
 	return sched_server_show_common(m, v, DL_RUNTIME, &rq->fair_server);
@@ -520,7 +595,7 @@ static int sched_fair_server_runtime_show(struct seq_file *m, void *v)
 
 static int sched_fair_server_runtime_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, sched_fair_server_runtime_show, inode->i_private);
+	return safec_single_open_inode(filp, sched_fair_server_runtime_show, inode);
 }
 
 static const struct file_operations fair_server_runtime_fops = {
@@ -531,7 +606,11 @@ static const struct file_operations fair_server_runtime_fops = {
 	.release	= single_release,
 };
 
+#ifndef __SAFE_C__
 static struct dentry *__safec_nullable debugfs_sched;
+#define __safec_debugfs_sched_get()	debugfs_sched
+#define __safec_debugfs_sched_set(v)	(debugfs_sched = (v))
+#endif
 
 #ifdef CONFIG_SCHED_CLASS_EXT
 static ssize_t
@@ -600,10 +679,14 @@ static const struct file_operations ext_server_period_fops = {
 
 static void debugfs_ext_server_init(void)
 {
+	struct dentry *__safec_nullable root;
 	struct dentry *d_ext;
 	unsigned long cpu;
 
-	d_ext = debugfs_create_dir("ext_server", debugfs_sched);
+	__unsafe {
+		root = __safec_debugfs_sched_get();
+	}
+	d_ext = debugfs_create_dir("ext_server", root);
 	if (IS_ERR_OR_NULL(d_ext))
 		return;
 
@@ -633,7 +716,7 @@ sched_fair_server_period_write(struct file *filp, const char __user *ubuf,
 
 static int sched_fair_server_period_show(struct seq_file *m, void *v)
 {
-	unsigned long cpu = (unsigned long) m->private;
+	unsigned long cpu = sched_seq_cpu(m);
 	struct rq *rq = cpu_rq(cpu);
 
 	return sched_server_show_common(m, v, DL_PERIOD, &rq->fair_server);
@@ -641,7 +724,7 @@ static int sched_fair_server_period_show(struct seq_file *m, void *v)
 
 static int sched_fair_server_period_open(struct inode *inode, struct file *filp)
 {
-	return single_open(filp, sched_fair_server_period_show, inode->i_private);
+	return safec_single_open_inode(filp, sched_fair_server_period_show, inode);
 }
 
 static const struct file_operations fair_server_period_fops = {
@@ -652,23 +735,25 @@ static const struct file_operations fair_server_period_fops = {
 	.release	= single_release,
 };
 
-static inline void sched_debugfs_create_cpu_file(const char *name, umode_t mode,
-						 struct dentry *parent,
-						 unsigned long cpu,
-						 const struct file_operations *fops)
+__unsafe static inline void sched_debugfs_create_cpu_file(const char *name, umode_t mode,
+							 struct dentry *parent,
+							 unsigned long cpu,
+							 const struct file_operations *fops)
 {
-	__unsafe {
-		debugfs_create_file(name, mode, parent,
-				    __unsafe_forge_single(void *, (void *)cpu), fops);
-	}
+	debugfs_create_file(name, mode, parent,
+			    __unsafe_forge_single(void *, (void *)cpu), fops);
 }
 
 static void debugfs_fair_server_init(void)
 {
+	struct dentry *__safec_nullable root;
 	struct dentry *d_fair;
 	unsigned long cpu;
 
-	d_fair = debugfs_create_dir("fair_server", debugfs_sched);
+	__unsafe {
+		root = __safec_debugfs_sched_get();
+	}
+	d_fair = debugfs_create_dir("fair_server", root);
 	if (IS_ERR_OR_NULL(d_fair))
 		return;
 
@@ -766,41 +851,47 @@ static const struct file_operations sched_cgroup_fops = {
 
 static __init int sched_init_debug(void)
 {
+	struct dentry *__safec_nullable root;
 	struct dentry __maybe_unused *numa, *llc;
 
 	if (!debugfs_initialized())
 		return 0;
 
-	debugfs_sched = debugfs_create_dir("sched", NULL);
-	if (IS_ERR_OR_NULL(debugfs_sched)) {
-		debugfs_sched = NULL;
+	root = debugfs_create_dir("sched", NULL);
+	if (IS_ERR_OR_NULL(root)) {
+		__unsafe {
+			__safec_debugfs_sched_set(NULL);
+		}
 		return 0;
 	}
-
-	debugfs_create_file("features", 0644, debugfs_sched, NULL, &sched_feat_fops);
 	__unsafe {
-		debugfs_create_file_unsafe("verbose", 0644, debugfs_sched,
+		__safec_debugfs_sched_set(root);
+	}
+
+	safec_debugfs_create_file("features", 0644, root, NULL, &sched_feat_fops);
+	__unsafe {
+		debugfs_create_file_unsafe("verbose", 0644, root,
 					   &sched_debug_verbose, &sched_verbose_fops);
 	}
 #ifdef CONFIG_PREEMPT_DYNAMIC
-	debugfs_create_file("preempt", 0644, debugfs_sched, NULL, &sched_dynamic_fops);
+	safec_debugfs_create_file("preempt", 0644, root, NULL, &sched_dynamic_fops);
 #endif
 
-	debugfs_create_u32("base_slice_ns", 0644, debugfs_sched, &sysctl_sched_base_slice);
+	debugfs_create_u32("base_slice_ns", 0644, root, &sysctl_sched_base_slice);
 
-	debugfs_create_u32("latency_warn_ms", 0644, debugfs_sched, &sysctl_resched_latency_warn_ms);
-	debugfs_create_u32("latency_warn_once", 0644, debugfs_sched, &sysctl_resched_latency_warn_once);
+	debugfs_create_u32("latency_warn_ms", 0644, root, &sysctl_resched_latency_warn_ms);
+	debugfs_create_u32("latency_warn_once", 0644, root, &sysctl_resched_latency_warn_once);
 
-	debugfs_create_file("tunable_scaling", 0644, debugfs_sched, NULL, &sched_scaling_fops);
-	debugfs_create_u32("migration_cost_ns", 0644, debugfs_sched, &sysctl_sched_migration_cost);
-	debugfs_create_u32("nr_migrate", 0644, debugfs_sched, &sysctl_sched_nr_migrate);
+	safec_debugfs_create_file("tunable_scaling", 0644, root, NULL, &sched_scaling_fops);
+	debugfs_create_u32("migration_cost_ns", 0644, root, &sysctl_sched_migration_cost);
+	debugfs_create_u32("nr_migrate", 0644, root, &sysctl_sched_nr_migrate);
 
 	sched_domains_mutex_lock();
 	update_sched_domain_debugfs();
 	sched_domains_mutex_unlock();
 
 #ifdef CONFIG_NUMA_BALANCING
-	numa = debugfs_create_dir("numa_balancing", debugfs_sched);
+	numa = debugfs_create_dir("numa_balancing", root);
 
 	debugfs_create_u32("scan_delay_ms", 0644, numa, &sysctl_numa_balancing_scan_delay);
 	debugfs_create_u32("scan_period_min_ms", 0644, numa, &sysctl_numa_balancing_scan_period_min);
@@ -810,9 +901,9 @@ static __init int sched_init_debug(void)
 #endif /* CONFIG_NUMA_BALANCING */
 
 #ifdef CONFIG_SCHED_CACHE
-	llc = debugfs_create_dir("llc_balancing", debugfs_sched);
-	debugfs_create_file("enabled", 0644, llc, NULL,
-			    &sched_cache_enable_fops);
+	llc = debugfs_create_dir("llc_balancing", root);
+	safec_debugfs_create_file("enabled", 0644, llc, NULL,
+				  &sched_cache_enable_fops);
 	debugfs_create_u32("aggr_tolerance", 0644, llc,
 			   &llc_aggr_tolerance);
 	debugfs_create_u32("epoch_period", 0644, llc,
@@ -825,10 +916,10 @@ static __init int sched_init_debug(void)
 			   &llc_imb_pct);
 #endif
 
-	debugfs_create_file("debug", 0444, debugfs_sched, NULL, &sched_debug_fops);
+	safec_debugfs_create_file("debug", 0444, root, NULL, &sched_debug_fops);
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
-	debugfs_create_file("cgroup_mode", 0644, debugfs_sched, NULL, &sched_cgroup_fops);
+	safec_debugfs_create_file("cgroup_mode", 0644, root, NULL, &sched_cgroup_fops);
 #endif
 
 	debugfs_fair_server_init();
@@ -840,16 +931,14 @@ static __init int sched_init_debug(void)
 }
 late_initcall(sched_init_debug);
 
-static cpumask_var_t		sd_sysctl_cpus;
+__unsafe static cpumask_var_t		sd_sysctl_cpus;
 
-static inline unsigned int sched_read_uint_priv(const struct seq_file *m)
+__unsafe static inline unsigned int sched_read_uint_priv(const struct seq_file *m)
 {
-	__unsafe {
-		return *(const unsigned int *)m->private;
-	}
+	return *(const unsigned int *)m->private;
 }
 
-static int sd_flags_show(struct seq_file *m, void *v)
+__unsafe static int sd_flags_show(struct seq_file *m, void *v)
 {
 	unsigned long flags = sched_read_uint_priv(m);
 	int idx;
@@ -868,7 +957,7 @@ static int sd_flags_show(struct seq_file *m, void *v)
 
 static int sd_flags_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, sd_flags_show, inode->i_private);
+	return safec_single_open_inode(file, sd_flags_show, inode);
 }
 
 static const struct file_operations sd_flags_fops = {
@@ -878,7 +967,7 @@ static const struct file_operations sd_flags_fops = {
 	.release	= single_release,
 };
 
-static void register_sd(struct sched_domain *sd, struct dentry *parent)
+__unsafe static void register_sd(struct sched_domain *sd, struct dentry *parent)
 {
 #define SDM(type, mode, member)	\
 	debugfs_create_##type(#member, mode, parent, &sd->member)
@@ -889,14 +978,7 @@ static void register_sd(struct sched_domain *sd, struct dentry *parent)
 	SDM(u32,   0644, busy_factor);
 	SDM(u32,   0644, imbalance_pct);
 	SDM(u32,   0644, cache_nice_tries);
-#ifdef __SAFE_C__
-	__unsafe {
-		debugfs_create_str("name", 0444, parent,
-				   (char *__safec_nullable *)(void *)(&sd->name));
-	}
-#else
 	SDM(str,   0444, name);
-#endif
 
 #undef SDM
 
@@ -909,15 +991,38 @@ static void register_sd(struct sched_domain *sd, struct dentry *parent)
 				   (u32 *)&sd->groups->asym_prefer_cpu);
 }
 
+__unsafe static void register_cpu_domains(int cpu, struct dentry *d_cpu)
+{
+	struct sched_domain *sd;
+	char buf[32];
+	int i = 0;
+
+	for_each_domain(cpu, sd) {
+		struct dentry *d_sd;
+
+		snprintf(buf, sizeof(buf), "domain%d", i);
+		d_sd = debugfs_create_dir(buf, d_cpu);
+
+		register_sd(sd, d_sd);
+		i++;
+	}
+}
+
 void update_sched_domain_debugfs(void)
 {
-	int cpu, i;
+	int cpu;
 
 	/*
 	 * This can unfortunately be invoked before sched_debug_init() creates
 	 * the debug directory. Don't touch sd_sysctl_cpus until then.
 	 */
-	if (!debugfs_sched)
+	struct dentry *__safec_nullable root;
+	struct dentry *__safec_nullable sdd;
+
+	__unsafe {
+		root = __safec_debugfs_sched_get();
+	}
+	if (!root)
 		return;
 
 	if (!sched_debug_verbose)
@@ -929,8 +1034,14 @@ void update_sched_domain_debugfs(void)
 		cpumask_copy(sd_sysctl_cpus, cpu_possible_mask);
 	}
 
-	if (!sd_dentry) {
-		sd_dentry = debugfs_create_dir("domains", debugfs_sched);
+	__unsafe {
+		sdd = __safec_sd_dentry_get();
+	}
+	if (!sdd) {
+		sdd = debugfs_create_dir("domains", root);
+		__unsafe {
+			__safec_sd_dentry_set(sdd);
+		}
 
 		/* rebuild sd_sysctl_cpus if empty since it gets cleared below */
 		if (cpumask_empty(sd_sysctl_cpus))
@@ -938,25 +1049,14 @@ void update_sched_domain_debugfs(void)
 	}
 
 	for_each_cpu(cpu, sd_sysctl_cpus) {
-		struct sched_domain *sd;
 		struct dentry *d_cpu;
 		char buf[32];
 
 		snprintf(buf, sizeof(buf), "cpu%d", cpu);
-		debugfs_lookup_and_remove(buf, sd_dentry);
-		d_cpu = debugfs_create_dir(buf, sd_dentry);
+		debugfs_lookup_and_remove(buf, sdd);
+		d_cpu = debugfs_create_dir(buf, sdd);
 
-		i = 0;
-		for_each_domain(cpu, sd) {
-			struct dentry *d_sd;
-
-			snprintf(buf, sizeof(buf), "domain%d", i);
-			d_sd = debugfs_create_dir(buf, d_cpu);
-
-			register_sd(sd, d_sd);
-			i++;
-		}
-
+		register_cpu_domains(cpu, d_cpu);
 		__cpumask_clear_cpu(cpu, sd_sysctl_cpus);
 	}
 }
@@ -1049,7 +1149,7 @@ static void task_group_path(struct task_group *tg, char *path, int plen)
 }
 #endif
 
-static void
+__unsafe static void
 print_task(struct seq_file *m, struct rq *rq, struct task_struct *p)
 {
 	if (task_current(rq, p))
@@ -1101,7 +1201,7 @@ print_task(struct seq_file *m, struct rq *rq, struct task_struct *p)
 	SEQ_printf(m, "\n");
 }
 
-static void print_rq(struct seq_file *m, struct rq *rq, int rq_cpu)
+__unsafe static void print_rq(struct seq_file *m, struct rq *rq, int rq_cpu)
 {
 	struct task_struct *g, *p;
 
@@ -1138,7 +1238,7 @@ static void print_rq(struct seq_file *m, struct rq *rq, int rq_cpu)
 	rcu_read_unlock();
 }
 
-void print_cfs_rq(struct seq_file *m, int cpu, struct cfs_rq *cfs_rq)
+__unsafe void print_cfs_rq(struct seq_file *m, int cpu, struct cfs_rq *cfs_rq)
 {
 	s64 left_vruntime = -1, right_vruntime = -1, left_deadline = -1, spread;
 	s64 zero_vruntime = -1, sum_w_vruntime = -1;
@@ -1231,7 +1331,7 @@ void print_cfs_rq(struct seq_file *m, int cpu, struct cfs_rq *cfs_rq)
 #endif
 }
 
-void print_rt_rq(struct seq_file *m, int cpu, struct rt_rq *rt_rq)
+__unsafe void print_rt_rq(struct seq_file *m, int cpu, struct rt_rq *rt_rq)
 {
 #ifdef CONFIG_RT_GROUP_SCHED
 	SEQ_printf(m, "\n");
@@ -1261,7 +1361,7 @@ void print_rt_rq(struct seq_file *m, int cpu, struct rt_rq *rt_rq)
 #undef P
 }
 
-void print_dl_rq(struct seq_file *m, int cpu, struct dl_rq *dl_rq)
+__unsafe void print_dl_rq(struct seq_file *m, int cpu, struct dl_rq *dl_rq)
 {
 	struct dl_bw *dl_bw;
 
@@ -1279,7 +1379,7 @@ void print_dl_rq(struct seq_file *m, int cpu, struct dl_rq *dl_rq)
 #undef PU
 }
 
-static void print_cpu(struct seq_file *m, int cpu)
+__unsafe static void print_cpu(struct seq_file *m, int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
@@ -1338,13 +1438,13 @@ do {									\
 	SEQ_printf(m, "\n");
 }
 
-static const char *sched_tunable_scaling_names[] = {
+static const char *_Static const sched_tunable_scaling_names[] = {
 	"none",
 	"logarithmic",
 	"linear"
 };
 
-static void sched_debug_header(struct seq_file *m)
+__unsafe static void sched_debug_header(struct seq_file *m)
 {
 	u64 ktime, sched_clk, cpu_clk;
 	unsigned long flags;
@@ -1450,15 +1550,12 @@ void sysrq_sched_debug_show(void)
  * In a hotplugged system some CPUs, including CPU 0, may be missing so we have
  * to use cpumask_* to iterate over the CPUs.
  */
-static void *sched_debug_start(struct seq_file *file, loff_t *offset)
+__unsafe static void *__safec_nullable sched_debug_start(struct seq_file *file, loff_t *offset)
 {
 	unsigned long n = *offset;
 
-	if (n == 0) {
-		__unsafe {
-			return __unsafe_forge_single(void *, (void *)1);
-		}
-	}
+	if (n == 0)
+		return __unsafe_forge_single(void *, 1);
 
 	n--;
 
@@ -1469,22 +1566,13 @@ static void *sched_debug_start(struct seq_file *file, loff_t *offset)
 
 	*offset = n + 1;
 
-	if (n < nr_cpu_ids) {
-		__unsafe {
-			return __unsafe_forge_single(void *, (void *)(unsigned long)(n + 2));
-		}
-	}
+	if (n < nr_cpu_ids)
+		return __unsafe_forge_single(void *, (unsigned long)(n + 2));
 
-#ifdef __SAFE_C__
-	__unsafe {
-		return __unsafe_forge_single(void *, 0);
-	}
-#else
-	return NULL;
-#endif
+	return __unsafe_forge_single(void *, 0);
 }
 
-static void *sched_debug_next(struct seq_file *file, void *data, loff_t *offset)
+static void *__safec_nullable sched_debug_next(struct seq_file *file, void *data, loff_t *offset)
 {
 	(*offset)++;
 	return sched_debug_start(file, offset);
@@ -1536,8 +1624,8 @@ static void sched_show_numa(struct task_struct *p, struct seq_file *m)
 #endif /* CONFIG_NUMA_BALANCING */
 }
 
-void proc_sched_show_task(struct task_struct *p, struct pid_namespace *ns,
-						  struct seq_file *m)
+__unsafe void proc_sched_show_task(struct task_struct *p, struct pid_namespace *ns,
+				   struct seq_file *m)
 {
 	unsigned long nr_switches;
 

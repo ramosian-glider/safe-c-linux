@@ -137,17 +137,6 @@ __safec_chrdev_unlink(int idx, unsigned major, unsigned baseminor, int minorct)
 	}
 	return cd;
 }
-__unsafe static __always_inline bool
-__safec_chrdev_is_err(const struct char_device_struct *_Unchecked cd)
-{
-	return IS_ERR(cd);
-}
-
-__unsafe static __always_inline long
-__safec_chrdev_err(const struct char_device_struct *_Unchecked cd)
-{
-	return PTR_ERR(cd);
-}
 
 __unsafe static __always_inline struct cdev *_Owned __safec_nullable
 __safec_cdev_alloc(void)
@@ -513,13 +502,8 @@ int register_chrdev_region(dev_t from, unsigned count, const char *name)
 			next = to;
 		cd = __register_chrdev_region(MAJOR(n), MINOR(n),
 			       next - n, name);
-#ifdef __SAFE_C__
-		if (__safec_chrdev_is_err(cd))
-			goto fail;
-#else
 		if (IS_ERR(cd))
 			goto fail;
-#endif
 	}
 	return 0;
 fail:
@@ -541,11 +525,7 @@ fail:
 			kfree(old);
 #endif
 	}
-#ifdef __SAFE_C__
-	return __safec_chrdev_err(cd);
-#else
 	return PTR_ERR(cd);
-#endif
 }
 
 /**
@@ -565,8 +545,8 @@ int alloc_chrdev_region(dev_t *dev, unsigned baseminor, unsigned count,
 #ifdef __SAFE_C__
 	struct char_device_struct *_Unchecked cd;
 	cd = __register_chrdev_region(0, baseminor, count, name);
-	if (__safec_chrdev_is_err(cd))
-		return __safec_chrdev_err(cd);
+	if (IS_ERR(cd))
+		return PTR_ERR(cd);
 	*dev = MKDEV(__safec_chrdev_major(cd), __safec_chrdev_baseminor(cd));
 	return 0;
 #else
@@ -616,8 +596,8 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 
 	cd = __register_chrdev_region(major, baseminor, count, name);
 #ifdef __SAFE_C__
-	if (__safec_chrdev_is_err(cd))
-		return __safec_chrdev_err(cd);
+	if (IS_ERR(cd))
+		return PTR_ERR(cd);
 	cd_major = __safec_chrdev_major(cd);
 	cdev = __safec_cdev_alloc();
 #else

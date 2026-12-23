@@ -36,7 +36,7 @@
  * @fourcc: 32bit DRM four-CC code (see drm_fourcc.h)
  */
 struct simplefb_format {
-	const char *name;
+	const char *_Unchecked name;
 	u32 bits_per_pixel;
 	struct fb_bitfield red;
 	struct fb_bitfield green;
@@ -56,7 +56,7 @@ struct simplefb_platform_data {
 	u32 width;
 	u32 height;
 	u32 stride;
-	const char *format;
+	const char *_Unchecked format;
 };
 
 #endif /* __PLATFORM_DATA_SIMPLEFB_H__ */

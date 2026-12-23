@@ -748,9 +748,11 @@ struct pci_bus {
 
 #define to_pci_bus(n)	container_of(n, struct pci_bus, dev)
 
-__unsafe static inline u16 pci_dev_id(struct pci_dev *dev)
+static inline u16 pci_dev_id(struct pci_dev *dev)
 {
-	return PCI_DEVID(dev->bus->number, dev->devfn);
+	__unsafe {
+		return PCI_DEVID(dev->bus->number, dev->devfn);
+	}
 }
 
 /*
@@ -761,7 +763,7 @@ __unsafe static inline u16 pci_dev_id(struct pci_dev *dev)
  * This is incorrect because "virtual" buses added for SR-IOV (via
  * virtfn_add_bus()) have "bus->self == NULL" but are not root buses.
  */
-__unsafe static inline bool pci_is_root_bus(struct pci_bus *pbus)
+static inline bool pci_is_root_bus(struct pci_bus *pbus)
 {
 	return !(pbus->parent);
 }
@@ -828,13 +830,15 @@ static inline bool pcie_is_cxl(struct pci_dev *pci_dev)
 	list_for_each_entry(dev, &bus->devices, bus_list)	\
 		if (!pci_is_bridge(dev)) {} else
 
-__unsafe static inline struct pci_dev *__safec_nullable pci_upstream_bridge(struct pci_dev *dev)
+static inline struct pci_dev *__safec_nullable pci_upstream_bridge(struct pci_dev *dev)
 {
 	dev = pci_physfn(dev);
-	if (pci_is_root_bus(dev->bus))
-		return NULL;
+	__unsafe {
+		if (pci_is_root_bus(dev->bus))
+			return NULL;
 
-	return dev->bus->self;
+		return dev->bus->self;
+	}
 }
 
 #ifdef CONFIG_PCI_MSI
@@ -2875,9 +2879,11 @@ static inline bool pci_is_dev_assigned(struct pci_dev *pdev)
  *
  * Returns true if ARI forwarding is enabled.
  */
-__unsafe static inline bool pci_ari_enabled(struct pci_bus *bus)
+static inline bool pci_ari_enabled(struct pci_bus *bus)
 {
-	return bus->self && bus->self->ari_enabled;
+	__unsafe {
+		return bus->self && bus->self->ari_enabled;
+	}
 }
 
 /**
