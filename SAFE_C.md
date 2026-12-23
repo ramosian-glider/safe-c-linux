@@ -12,8 +12,9 @@ plain Clang with the same minimal configuration.
 
 ## Prerequisites
 
-1. **Install the Safe C toolchain** (tested with `Safe C 0.5.22`, Clang 24)
-   following the [Safe C installation guide](https://safe-c-project.github.io/docs/install/):
+1. **Install the Safe C toolchain** (tested with `Safe C 0.5.22`, commit
+   `e900d6a46e42`, Clang 24) following the
+   [Safe C installation guide](https://safe-c-project.github.io/docs/install/):
 
    ```sh
    SAFEC_VERSION=safe-c-v0.5.22 \
@@ -44,10 +45,13 @@ From the root of this kernel checkout:
 
 ### Safe C build (`-fsafe-c`, selective `-mllvm -safe-c-ownership=true`)
 
-Per-directory Makefiles opt `495` C translation units (out of `623` in this
-configuration, `79.5%`) into full ownership checking (`-mllvm -safe-c-ownership=true` via
-`SAFEC_OWNERSHIP_<unit>.o := y`), while remaining units compile with spatial
-bounds, nullability, and termination safety (`-mllvm -safe-c-ownership=false`):
+Per-directory Makefiles opt `604` of `621` kernel `-fsafe-c` C translation
+units (`97.3%`; `597` per-TU `SAFEC_OWNERSHIP_<unit>.o := y` opt-ins plus `7`
+directory-wide `lib/math/` TUs, excluding the generated `.vmlinux.export.o` stub
+and `32` non-`-fsafe-c` boot/tool C TUs) into full ownership checking
+(`-mllvm -safe-c-ownership=true`), while the remaining `17` kernel C units
+compile with spatial bounds, nullability, and termination safety
+(`-mllvm -safe-c-ownership=false`):
 
 ```sh
 make O=build-safec LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
@@ -159,10 +163,27 @@ reboot: machine restart
   rather than to work around a kernel or compiler bug.
 - **Header isolation & ownership opt-in (`scripts/Makefile.lib`, per-subdir `Makefile`s):**
   `SAFEC_OWNERSHIP_<unit>.o := y` / `SAFEC_OWNERSHIP := y` enables
-  `-mllvm -safe-c-ownership=true` incrementally (`495` C units enabled); shared
-  headers isolate irreducible C globals/structs/pointer-to-pointer declarations
-  at EOF under `#pragma clang safe_c legacy` while keeping scalar `extern`
+  `-mllvm -safe-c-ownership=true` incrementally (`604` of `621` kernel `-fsafe-c`
+  C units enabled, `97.3%`); shared headers isolate irreducible C
+  globals/structs/pointer-to-pointer declarations at EOF under
+  `#pragma clang safe_c legacy` (such as `kernel/sched/sched_legacy.h` for
+  `struct rq` and related scheduler structs) while keeping scalar `extern`
   declarations annotated with `__unsafe extern` above `legacy`.
+- **Safe `ERR_PTR` checks (`include/linux/err.h`):** Under `__SAFE_C__`,
+  `PTR_ERR`, `PTR_ERR_PCPU`, `IS_ERR`, `IS_ERR_PCPU`, `IS_ERR_OR_NULL`, and
+  `PTR_ERR_OR_ZERO` use `unsigned long`-based macros so `ERR_PTR` values are
+  not checked against struct bounds before `IS_ERR()` runs.
+- **Wave 13 link, boot, and ownership fixes:** Replaced the `NULL` sentinel in
+  `init/main.c` (`unknown_bootoption()` `bootloader[]`) with `ARRAY_SIZE()`,
+  added flex-array slot wrappers in `kernel/workqueue.c`, switched
+  `DEFINE_SAFEC_LIST_ITER_RCU` in `kernel/events/core.c` to
+  `struct list_head *__single` and `list_entry()`, guarded
+  `p->sched_class->reweight_task != NULL` inside `if (update_load)` in
+  `kernel/sched/core.c`, preserved the `curr_eligible` check in
+  `kernel/sched/fair.c`, used no-op ghost lock helpers in
+  `kernel/sched/topology.c` (`__init sched_init_domains()`), and marked
+  `mmb_is_memory_type` / `mmb_memory_has_size` `__ref noinline` in
+  `mm/memblock.c` (with the `#else` branch of `reserve_mem()` preserved).
 - **Weak cross-TU stubs (`scripts/gen-safec-stubs.py`, `Makefile`):** Generates
   `.weak` fallback definitions for inline helpers defined with `__unsafe` whose
   Safe C bounds-mangled aliases may be referenced externally.
@@ -174,3 +195,37 @@ reboot: machine restart
   `-Xclang -fno-split-cold-code` on Clang `-Os` builds to avoid LLVM 24
   `HotColdSplitting` miscompiling inline-asm `%rsp` constraints into `.cold`
   functions.
+
+## Current Ownership Status (Wave 13)
+
+- **Coverage:** `604/621` kernel `-fsafe-c` C TUs (`97.3%`) compile with
+  `-mllvm -safe-c-ownership=true` on Safe C `v0.5.22` (`e900d6a46e42`), up from
+  `495` (`+109` net per-TU Makefile entries).
+- **Remaining `17` kernel `-fsafe-c` C TUs without ownership checking:**
+  - `T **` / `EXPORT_SYMBOL` function-pointer blockers (`13`, issue `#25`):
+    `arch/x86/mm/pat/set_memory.o`, `fs/file.o`, `fs/fs_context.o`,
+    `fs/pidfs.o`, `kernel/dma/remap.o`, `kernel/fork.o`,
+    `lib/{argv_split,iov_iter,memcat_p,radix-tree,rhashtable,string_helpers,vsprintf}.o`.
+  - Builtin-named `EXPORT_SYMBOL(abort)` (`1`, issues `#32`/`#35`):
+    `kernel/exit.o`.
+  - Blocked by NFS/SUNRPC headers (`1`): `init/do_mounts.o`.
+  - Blocked by scheduler sub-files (`2`): `kernel/sched/build_policy.o`,
+    `kernel/sched/build_utility.o`.
+- **Verification:**
+  - Per-TU `obj+objtool` checks pass for `604/604` `own=true` TUs across all 4
+    modes (`own`, `spatial`, `plain24`, `plain21`) and `17/17` remaining
+    `own=false` TUs across 3 modes (`spatial`, `plain24`, `plain21`).
+  - All 4 `bzImage` builds (`own`, `spatial` via `SAFEC_OWNERSHIP=n`, plain
+    Clang 24, and plain Clang 21) build cleanly and boot to `INIT_BOOT_OK` under
+    QEMU with exit code `0`. Note that `own` (`#43`) and `spatial` (`#135`) were
+    built prior to restoring the `#else` (`!__SAFE_C__`) branch of
+    `reserve_mem()` in `mm/memblock.c`; plain Clang 24 (`#46`) and plain Clang
+    21 (`#11`) were rebuilt and booted after that fix, and `mm/memblock.o` was
+    re-verified in all 4 modes.
+- **Tracked upstream & compiler issues:** `32` open and `3` closed issues
+  (`#1`–`#35`) in
+  [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues),
+  including Wave 13 findings `#33` (`ERR_PTR` wraparound checks on typed
+  helpers/locals), `#34` (`NULL`/`0` sentinel in unannotated `const` pointer
+  array trapping at runtime), and `#35` (taking address of locally defined
+  `LIBBUILTIN` `abort`).
