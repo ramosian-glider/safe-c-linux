@@ -179,12 +179,23 @@ int cpufreq_table_index_unsorted(struct cpufreq_policy *policy,
 			break;
 		case CPUFREQ_RELATION_C:
 			diff = abs(freq - target_freq);
+#ifdef __SAFE_C__
+			__unsafe {
+				if (diff < optimal.frequency ||
+				    (diff == optimal.frequency &&
+				     freq > ((struct cpufreq_frequency_table *__unsafe_indexable)table)[optimal.driver_data].frequency)) {
+					optimal.frequency = diff;
+					optimal.driver_data = i;
+				}
+			}
+#else
 			if (diff < optimal.frequency ||
 			    (diff == optimal.frequency &&
 			     freq > table[optimal.driver_data].frequency)) {
 				optimal.frequency = diff;
 				optimal.driver_data = i;
 			}
+#endif
 			break;
 		}
 	}
@@ -198,8 +209,10 @@ int cpufreq_table_index_unsorted(struct cpufreq_policy *policy,
 	} else
 		index = optimal.driver_data;
 
-	pr_debug("target index is %u, freq is:%u kHz\n", index,
-		 table[index].frequency);
+	__unsafe {
+		pr_debug("target index is %u, freq is:%u kHz\n", index,
+			 ((struct cpufreq_frequency_table *__unsafe_indexable)table)[index].frequency);
+	}
 	return index;
 }
 EXPORT_SYMBOL_GPL(cpufreq_table_index_unsorted);
@@ -250,9 +263,17 @@ static ssize_t show_available_freqs(struct cpufreq_policy *policy, char *buf,
 		if (show_boost ^ (pos->flags & CPUFREQ_BOOST_FREQ))
 			continue;
 
+#ifdef __SAFE_C__
+		__unsafe { count += sprintf(__unsafe_forge_single(char *, (unsigned long)buf + count), "%u ", pos->frequency); }
+#else
 		count += sprintf(&buf[count], "%u ", pos->frequency);
+#endif
 	}
+#ifdef __SAFE_C__
+	__unsafe { count += sprintf(__unsafe_forge_single(char *, (unsigned long)buf + count), "\n"); }
+#else
 	count += sprintf(&buf[count], "\n");
+#endif
 
 	return count;
 
@@ -333,8 +354,10 @@ static int set_freq_table_sorted(struct cpufreq_policy *policy)
 	else
 		policy->freq_table_sorted = CPUFREQ_TABLE_SORTED_DESCENDING;
 
-	pr_debug("Freq table is sorted in %s order\n",
-		 ascending > 0 ? "ascending" : "descending");
+	__unsafe {
+		pr_debug("Freq table is sorted in %s order\n",
+			 ascending > 0 ? "ascending" : "descending");
+	}
 
 	return 0;
 }

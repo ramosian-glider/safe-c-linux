@@ -184,8 +184,8 @@
  */
 
 #include <trace/events/ext4.h>
-static struct kmem_cache *ext4_fc_dentry_cachep;
-static struct kmem_cache *ext4_fc_range_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_fc_dentry_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_fc_range_cachep;
 
 /*
  * Avoid spending unbounded time/memory snapshotting highly fragmented files
@@ -201,7 +201,7 @@ static inline void ext4_fc_set_snap_err(int *snap_err, int err)
 		*snap_err = err;
 }
 
-static void ext4_fc_free_inode_snap(struct inode *inode);
+__unsafe static void ext4_fc_free_inode_snap(struct inode *inode);
 
 static inline void ext4_fc_reset_inode(struct inode *inode)
 {
@@ -211,7 +211,7 @@ static inline void ext4_fc_reset_inode(struct inode *inode)
 	ei->i_fc_lblk_len = 0;
 }
 
-void ext4_fc_init_inode(struct inode *inode)
+__unsafe void ext4_fc_init_inode(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 
@@ -283,7 +283,7 @@ static void ext4_fc_snap_stats_update_max(atomic64_t *stat, u64 value)
  * Remove inode from fast commit list. If the inode is being committed
  * we wait until inode commit is done.
  */
-void ext4_fc_del(struct inode *inode)
+__unsafe void ext4_fc_del(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct ext4_fc_dentry_update *fc_dentry;
@@ -347,7 +347,7 @@ void ext4_fc_del(struct inode *inode)
  * ineligible transaction tid. This means until the recorded
  * transaction, commit operation would result in a full jbd2 commit.
  */
-void ext4_fc_mark_ineligible(struct super_block *sb, int reason, handle_t *handle)
+__unsafe void ext4_fc_mark_ineligible(struct super_block *sb, int reason, handle_t *handle)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	tid_t tid;
@@ -388,7 +388,7 @@ void ext4_fc_mark_ineligible(struct super_block *sb, int reason, handle_t *handl
  *
  * If enqueue is set, this function enqueues the inode in fast commit list.
  */
-static int ext4_fc_track_template(
+__unsafe static int ext4_fc_track_template(
 	handle_t *handle, struct inode *inode,
 	int (*__fc_track_fn)(handle_t *handle, struct inode *, void *, bool),
 	void *args, int enqueue)
@@ -433,10 +433,10 @@ struct __track_dentry_update_args {
 };
 
 /* __track_fn for directory entry updates. Called with ei->i_fc_lock. */
-static int __track_dentry_update(handle_t *handle, struct inode *inode,
+__unsafe static int __track_dentry_update(handle_t *handle, struct inode *inode,
 				 void *arg, bool update)
 {
-	struct ext4_fc_dentry_update *node;
+	struct ext4_fc_dentry_update *__single node;
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct __track_dentry_update_args *dentry_update =
 		(struct __track_dentry_update_args *)arg;
@@ -495,7 +495,7 @@ static int __track_dentry_update(handle_t *handle, struct inode *inode,
 	return 0;
 }
 
-void __ext4_fc_track_unlink(handle_t *handle,
+__unsafe void __ext4_fc_track_unlink(handle_t *handle,
 		struct inode *inode, struct dentry *dentry)
 {
 	struct __track_dentry_update_args args;
@@ -517,7 +517,7 @@ void ext4_fc_track_unlink(handle_t *handle, struct dentry *dentry)
 		__ext4_fc_track_unlink(handle, inode, dentry);
 }
 
-void __ext4_fc_track_link(handle_t *handle,
+__unsafe void __ext4_fc_track_link(handle_t *handle,
 	struct inode *inode, struct dentry *dentry)
 {
 	struct __track_dentry_update_args args;
@@ -538,7 +538,7 @@ void ext4_fc_track_link(handle_t *handle, struct inode *inode,
 		__ext4_fc_track_link(handle, inode, dentry);
 }
 
-void __ext4_fc_track_create(handle_t *handle, struct inode *inode,
+__unsafe void __ext4_fc_track_create(handle_t *handle, struct inode *inode,
 			  struct dentry *dentry)
 {
 	struct __track_dentry_update_args args;
@@ -572,7 +572,7 @@ static int __track_inode(handle_t *handle, struct inode *inode, void *arg,
 	return 0;
 }
 
-void ext4_fc_track_inode(handle_t *handle, struct inode *inode)
+__unsafe void ext4_fc_track_inode(handle_t *handle, struct inode *inode)
 {
 	int ret;
 
@@ -608,7 +608,7 @@ struct __track_range_args {
 };
 
 /* __track_fn for tracking data updates */
-static int __track_range(handle_t *handle, struct inode *inode, void *arg,
+__unsafe static int __track_range(handle_t *handle, struct inode *inode, void *arg,
 			 bool update)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
@@ -704,15 +704,16 @@ void ext4_fc_submit_bh(struct super_block *sb, bool is_tail)
  * new block is from jbd2 and CRC is updated to reflect the padding
  * we added.
  */
-static u8 *ext4_fc_reserve_space(struct super_block *sb, int len, u32 *crc)
+__unsafe static u8 *__bidi_indexable __safec_nullable
+ext4_fc_reserve_space(struct super_block *sb, int len, u32 *crc)
 {
 	struct ext4_fc_tl tl;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	int bsize = sbi->s_journal->j_blocksize;
 	int ret, off = sbi->s_fc_bytes % bsize;
 	int remaining;
-	u8 *dst;
+	u8 *__bidi_indexable dst;
 
 	/*
 	 * If 'len' is too long to fit in any block alongside a PAD tlv, then we
@@ -727,7 +728,7 @@ static u8 *ext4_fc_reserve_space(struct super_block *sb, int len, u32 *crc)
 			return NULL;
 		sbi->s_fc_bh = bh;
 	}
-	dst = sbi->s_fc_bh->b_data + off;
+	dst = __unsafe_forge_bidi_indexable(u8 *, sbi->s_fc_bh->b_data, bsize) + off;
 
 	/*
 	 * Allocate the bytes in the current block if we can do so while still
@@ -757,7 +758,7 @@ static u8 *ext4_fc_reserve_space(struct super_block *sb, int len, u32 *crc)
 		return NULL;
 	sbi->s_fc_bh = bh;
 	sbi->s_fc_bytes += bsize - off + len;
-	return sbi->s_fc_bh->b_data;
+	return __unsafe_forge_bidi_indexable(u8 *, sbi->s_fc_bh->b_data, bsize);
 }
 
 /*
@@ -768,13 +769,13 @@ static u8 *ext4_fc_reserve_space(struct super_block *sb, int len, u32 *crc)
  * in the block, next commit shouldn't use it. That's why tail tag
  * has the length as that of the remaining space on the block.
  */
-static int ext4_fc_write_tail(struct super_block *sb, u32 crc)
+__unsafe static int ext4_fc_write_tail(struct super_block *sb, u32 crc)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_fc_tl tl;
 	struct ext4_fc_tail tail;
 	int off, bsize = sbi->s_journal->j_blocksize;
-	u8 *dst;
+	u8 *__bidi_indexable dst;
 
 	/*
 	 * ext4_fc_reserve_space takes care of allocating an extra block if
@@ -811,11 +812,11 @@ static int ext4_fc_write_tail(struct super_block *sb, u32 crc)
  * Adds tag, length, value and updates CRC. Returns true if tlv was added.
  * Returns false if there's not enough space.
  */
-static bool ext4_fc_add_tlv(struct super_block *sb, u16 tag, u16 len, u8 *val,
+__unsafe static bool ext4_fc_add_tlv(struct super_block *sb, u16 tag, u16 len, u8 *val,
 			   u32 *crc)
 {
 	struct ext4_fc_tl tl;
-	u8 *dst;
+	u8 *__bidi_indexable dst;
 
 	dst = ext4_fc_reserve_space(sb, EXT4_FC_TAG_BASE_LEN + len, crc);
 	if (!dst)
@@ -831,13 +832,13 @@ static bool ext4_fc_add_tlv(struct super_block *sb, u16 tag, u16 len, u8 *val,
 }
 
 /* Same as above, but adds dentry tlv. */
-static bool ext4_fc_add_dentry_tlv(struct super_block *sb, u32 *crc,
+__unsafe static bool ext4_fc_add_dentry_tlv(struct super_block *sb, u32 *crc,
 				   struct ext4_fc_dentry_update *fc_dentry)
 {
 	struct ext4_fc_dentry_info fcd;
 	struct ext4_fc_tl tl;
 	int dlen = fc_dentry->fcd_name.name.len;
-	u8 *dst = ext4_fc_reserve_space(sb,
+	u8 *__bidi_indexable dst = ext4_fc_reserve_space(sb,
 			EXT4_FC_TAG_BASE_LEN + sizeof(fcd) + dlen, crc);
 
 	if (!dst)
@@ -875,7 +876,7 @@ struct ext4_fc_inode_snap {
  * Writes inode in the fast commit space under TLV with tag @tag.
  * Returns 0 on success, error on failure.
  */
-static int ext4_fc_write_inode(struct inode *inode, u32 *crc)
+__unsafe static int ext4_fc_write_inode(struct inode *inode, u32 *crc)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct ext4_fc_inode_snap *snap = ei->i_fc_snap;
@@ -883,8 +884,8 @@ static int ext4_fc_write_inode(struct inode *inode, u32 *crc)
 		&EXT4_SB(inode->i_sb)->s_fc_snap_stats;
 	struct ext4_fc_inode fc_inode;
 	struct ext4_fc_tl tl;
-	u8 *dst;
-	u8 *src;
+	u8 *__bidi_indexable dst;
+	u8 *__bidi_indexable src;
 	int inode_len;
 	int ret;
 
@@ -893,8 +894,8 @@ static int ext4_fc_write_inode(struct inode *inode, u32 *crc)
 		return -ECANCELED;
 	}
 
-	src = snap->inode_buf;
 	inode_len = snap->inode_len;
+	src = __unsafe_forge_bidi_indexable(u8 *, snap->inode_buf, inode_len);
 	if (!src || inode_len == 0) {
 		atomic64_inc(&stats->snap_fail_no_snap);
 		return -ECANCELED;
@@ -924,7 +925,7 @@ err:
  * Writes updated data ranges for the inode in question. Updates CRC.
  * Returns 0 on success, error otherwise.
  */
-static int ext4_fc_write_inode_data(struct inode *inode, u32 *crc)
+__unsafe static int ext4_fc_write_inode_data(struct inode *inode, u32 *crc)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct ext4_fc_inode_snap *snap = ei->i_fc_snap;
@@ -969,7 +970,7 @@ static int ext4_fc_write_inode_data(struct inode *inode, u32 *crc)
 	return 0;
 }
 
-static void ext4_fc_free_ranges(struct list_head *head)
+__unsafe static void ext4_fc_free_ranges(struct list_head *head)
 {
 	struct ext4_fc_range *range, *range_n;
 
@@ -979,7 +980,7 @@ static void ext4_fc_free_ranges(struct list_head *head)
 	}
 }
 
-static void ext4_fc_free_inode_snap(struct inode *inode)
+__unsafe static void ext4_fc_free_inode_snap(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct ext4_fc_inode_snap *snap = ei->i_fc_snap;
@@ -992,7 +993,7 @@ static void ext4_fc_free_inode_snap(struct inode *inode)
 	ei->i_fc_snap = NULL;
 }
 
-static int ext4_fc_snapshot_inode_data(struct inode *inode,
+__unsafe static int ext4_fc_snapshot_inode_data(struct inode *inode,
 				       struct list_head *ranges,
 				       unsigned int nr_ranges_total,
 				       unsigned int *nr_rangesp,
@@ -1055,7 +1056,9 @@ static int ext4_fc_snapshot_inode_data(struct inode *inode,
 			return -E2BIG;
 		}
 
-		range = kmem_cache_alloc(ext4_fc_range_cachep, GFP_NOFS);
+		struct ext4_fc_range *__single r =
+			kmem_cache_alloc(ext4_fc_range_cachep, GFP_NOFS);
+		range = r;
 		if (!range) {
 			atomic64_inc(&stats->snap_fail_nomem);
 			ext4_fc_set_snap_err(snap_err, EXT4_FC_SNAP_ERR_NOMEM);
@@ -1104,7 +1107,7 @@ static int ext4_fc_snapshot_inode_data(struct inode *inode,
 	return 0;
 }
 
-static int ext4_fc_snapshot_inode(struct inode *inode,
+__unsafe static int ext4_fc_snapshot_inode(struct inode *inode,
 				  unsigned int nr_ranges_total,
 				  unsigned int *nr_rangesp, int *snap_err)
 {
@@ -1131,7 +1134,7 @@ static int ext4_fc_snapshot_inode(struct inode *inode,
 	else if (EXT4_INODE_SIZE(inode->i_sb) > EXT4_GOOD_OLD_INODE_SIZE)
 		inode_len += ei->i_extra_isize;
 
-	snap = kmalloc_flex(*snap, inode_buf, inode_len, GFP_NOFS);
+	snap = kmalloc(sizeof(*snap) + inode_len, GFP_NOFS);
 	if (!snap) {
 		atomic64_inc(&stats->snap_fail_nomem);
 		ext4_fc_set_snap_err(snap_err, EXT4_FC_SNAP_ERR_NOMEM);
@@ -1141,7 +1144,8 @@ static int ext4_fc_snapshot_inode(struct inode *inode,
 	INIT_LIST_HEAD(&snap->data_list);
 	snap->inode_len = inode_len;
 
-	memcpy(snap->inode_buf, (u8 *)ext4_raw_inode(&iloc), inode_len);
+	memcpy(__unsafe_forge_bidi_indexable(u8 *, snap->inode_buf, inode_len),
+	       (u8 *)ext4_raw_inode(&iloc), inode_len);
 	brelse(iloc.bh);
 
 	ret = ext4_fc_snapshot_inode_data(inode, &ranges, nr_ranges_total,
@@ -1166,9 +1170,9 @@ static int ext4_fc_snapshot_inode(struct inode *inode,
 }
 
 /* Flushes data of all the inodes in the commit queue. */
-static int ext4_fc_flush_data(journal_t *journal)
+__unsafe static int ext4_fc_flush_data(journal_t *journal)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_inode_info *ei;
 	int ret = 0;
@@ -1189,9 +1193,9 @@ static int ext4_fc_flush_data(journal_t *journal)
 }
 
 /* Commit all the directory entry updates */
-static int ext4_fc_commit_dentry_updates(journal_t *journal, u32 *crc)
+__unsafe static int ext4_fc_commit_dentry_updates(journal_t *journal, u32 *crc)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_fc_dentry_update *fc_dentry, *fc_dentry_n;
 	struct inode *inode;
@@ -1243,17 +1247,18 @@ static int ext4_fc_commit_dentry_updates(journal_t *journal, u32 *crc)
 	return 0;
 }
 
-static int ext4_fc_alloc_snapshot_inodes(struct super_block *sb,
-					 struct inode ***inodesp,
+__unsafe static int ext4_fc_alloc_snapshot_inodes(struct super_block *sb,
+					 struct inode *__single *__single *inodesp,
 					 unsigned int *nr_inodesp);
 
-static int ext4_fc_snapshot_inodes(journal_t *journal, struct inode **inodes,
+__unsafe static int ext4_fc_snapshot_inodes(journal_t *journal,
+				   struct inode *__single *__unsafe_indexable inodes,
 				   unsigned int inodes_size,
 				   unsigned int *nr_inodesp,
 				   unsigned int *nr_rangesp,
 				   int *snap_err)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_inode_info *iter;
 	struct ext4_fc_dentry_update *fc_dentry;
@@ -1332,15 +1337,15 @@ unlock:
 	return ret;
 }
 
-static int ext4_fc_perform_commit(journal_t *journal, tid_t commit_tid)
+__unsafe static int ext4_fc_perform_commit(journal_t *journal, tid_t commit_tid)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_fc_snap_stats *snap_stats = &sbi->s_fc_snap_stats;
 	struct ext4_inode_info *iter;
 	struct ext4_fc_head head;
 	struct inode *inode;
-	struct inode **inodes;
+	struct inode *__single *__single inodes;
 	unsigned int inodes_size;
 	unsigned int snap_inodes = 0;
 	unsigned int snap_ranges = 0;
@@ -1525,8 +1530,8 @@ static unsigned int ext4_fc_count_snapshot_inodes(struct super_block *sb)
 	return nr_inodes;
 }
 
-static int ext4_fc_alloc_snapshot_inodes(struct super_block *sb,
-					 struct inode ***inodesp,
+__unsafe static int ext4_fc_alloc_snapshot_inodes(struct super_block *sb,
+					 struct inode *__single *__single *inodesp,
 					 unsigned int *nr_inodesp)
 {
 	unsigned int nr_inodes = ext4_fc_count_snapshot_inodes(sb);
@@ -1583,9 +1588,9 @@ static void ext4_fc_update_stats(struct super_block *sb, int status,
  * due to various reasons, we fall back to full commit. Returns 0
  * on success, error otherwise.
  */
-int ext4_fc_commit(journal_t *journal, tid_t commit_tid)
+__unsafe int ext4_fc_commit(journal_t *journal, tid_t commit_tid)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	int nblks = 0, ret, bsize = journal->j_blocksize;
 	int subtid = atomic_read(&sbi->s_fc_subtid);
@@ -1676,9 +1681,9 @@ fallback:
  * Fast commit cleanup routine. This is called after every fast commit and
  * full commit. full is true if we are called after a full commit.
  */
-static void ext4_fc_cleanup(journal_t *journal, int full, tid_t tid)
+__unsafe static void ext4_fc_cleanup(journal_t *journal, int full, tid_t tid)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_inode_info *ei;
 	struct ext4_fc_dentry_update *fc_dentry;
@@ -1788,31 +1793,38 @@ struct ext4_fc_tl_mem {
 	u16 fc_len;
 };
 
-static inline void tl_to_darg(struct dentry_info_args *darg,
-			      struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static inline void tl_to_darg(struct dentry_info_args *darg,
+			      struct ext4_fc_tl_mem *tl,
+			      u8 *__unsafe_indexable val)
 {
 	struct ext4_fc_dentry_info fcd;
 
-	memcpy(&fcd, val, sizeof(fcd));
+	memcpy(&fcd, __unsafe_forge_bidi_indexable(u8 *, val, sizeof(fcd)),
+	       sizeof(fcd));
 
 	darg->parent_ino = le32_to_cpu(fcd.fc_parent_ino);
 	darg->ino = le32_to_cpu(fcd.fc_ino);
-	darg->dname = val + offsetof(struct ext4_fc_dentry_info, fc_dname);
+	darg->dname = __unsafe_forge_single(char *,
+			val + offsetof(struct ext4_fc_dentry_info, fc_dname));
 	darg->dname_len = tl->fc_len - sizeof(struct ext4_fc_dentry_info);
 }
 
-static inline void ext4_fc_get_tl(struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static inline void ext4_fc_get_tl(struct ext4_fc_tl_mem *tl,
+					   u8 *__unsafe_indexable val)
 {
 	struct ext4_fc_tl tl_disk;
 
-	memcpy(&tl_disk, val, EXT4_FC_TAG_BASE_LEN);
+	memcpy(&tl_disk,
+	       __unsafe_forge_bidi_indexable(u8 *, val, EXT4_FC_TAG_BASE_LEN),
+	       EXT4_FC_TAG_BASE_LEN);
 	tl->fc_len = le16_to_cpu(tl_disk.fc_len);
 	tl->fc_tag = le16_to_cpu(tl_disk.fc_tag);
 }
 
 /* Unlink replay function */
-static int ext4_fc_replay_unlink(struct super_block *sb,
-				 struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static int ext4_fc_replay_unlink(struct super_block *sb,
+				 struct ext4_fc_tl_mem *tl,
+				 u8 *__unsafe_indexable val)
 {
 	struct inode *inode, *old_parent;
 	struct qstr entry;
@@ -1850,7 +1862,7 @@ static int ext4_fc_replay_unlink(struct super_block *sb,
 	return ret;
 }
 
-static int ext4_fc_replay_link_internal(struct super_block *sb,
+__unsafe static int ext4_fc_replay_link_internal(struct super_block *sb,
 				struct dentry_info_args *darg,
 				struct inode *inode)
 {
@@ -1886,8 +1898,9 @@ out:
 }
 
 /* Link replay function */
-static int ext4_fc_replay_link(struct super_block *sb,
-			       struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static int ext4_fc_replay_link(struct super_block *sb,
+			       struct ext4_fc_tl_mem *tl,
+			       u8 *__unsafe_indexable val)
 {
 	struct inode *inode;
 	struct dentry_info_args darg;
@@ -1912,14 +1925,18 @@ static int ext4_fc_replay_link(struct super_block *sb,
  * Record all the modified inodes during replay. We use this later to setup
  * block bitmaps correctly.
  */
-static int ext4_fc_record_modified_inode(struct super_block *sb, int ino)
+__unsafe static int ext4_fc_record_modified_inode(struct super_block *sb, int ino)
 {
 	struct ext4_fc_replay_state *state;
+	int *__bidi_indexable modified;
 	int i;
 
 	state = &EXT4_SB(sb)->s_fc_replay_state;
+	modified = __unsafe_forge_bidi_indexable(int *,
+			state->fc_modified_inodes,
+			(size_t)state->fc_modified_inodes_size * sizeof(int));
 	for (i = 0; i < state->fc_modified_inodes_used; i++)
-		if (state->fc_modified_inodes[i] == ino)
+		if (modified[i] == ino)
 			return 0;
 	if (state->fc_modified_inodes_used == state->fc_modified_inodes_size) {
 		int *fc_modified_inodes;
@@ -1933,27 +1950,34 @@ static int ext4_fc_record_modified_inode(struct super_block *sb, int ino)
 		state->fc_modified_inodes = fc_modified_inodes;
 		state->fc_modified_inodes_size +=
 			EXT4_FC_REPLAY_REALLOC_INCREMENT;
+		modified = __unsafe_forge_bidi_indexable(int *,
+				fc_modified_inodes,
+				(size_t)state->fc_modified_inodes_size *
+				sizeof(int));
 	}
-	state->fc_modified_inodes[state->fc_modified_inodes_used++] = ino;
+	modified[state->fc_modified_inodes_used++] = ino;
 	return 0;
 }
 
 /*
  * Inode replay function
  */
-static int ext4_fc_replay_inode(struct super_block *sb,
-				struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static int ext4_fc_replay_inode(struct super_block *sb,
+				struct ext4_fc_tl_mem *tl,
+				u8 *__unsafe_indexable val)
 {
 	struct ext4_fc_inode fc_inode;
-	struct ext4_inode *raw_inode;
-	struct ext4_inode *raw_fc_inode;
+	struct ext4_inode *__bidi_indexable raw_inode;
+	struct ext4_inode *__bidi_indexable raw_fc_inode;
 	struct inode *inode = NULL;
 	struct ext4_iloc iloc;
 	int inode_len, ino, ret, tag = tl->fc_tag;
 	struct ext4_extent_header *eh;
 	size_t off_gen = offsetof(struct ext4_inode, i_generation);
 
-	memcpy(&fc_inode, val, sizeof(fc_inode));
+	memcpy(&fc_inode,
+	       __unsafe_forge_bidi_indexable(u8 *, val, sizeof(fc_inode)),
+	       sizeof(fc_inode));
 
 	ino = le32_to_cpu(fc_inode.fc_ino);
 	trace_ext4_fc_replay(sb, tag, ino, 0, 0);
@@ -1972,14 +1996,16 @@ static int ext4_fc_replay_inode(struct super_block *sb,
 	if (ret)
 		goto out;
 
-	raw_fc_inode = (struct ext4_inode *)
-		(val + offsetof(struct ext4_fc_inode, fc_raw_inode));
+	inode_len = tl->fc_len - sizeof(struct ext4_fc_inode);
+	raw_fc_inode = __unsafe_forge_bidi_indexable(struct ext4_inode *,
+		val + offsetof(struct ext4_fc_inode, fc_raw_inode),
+		inode_len);
 	ret = ext4_get_fc_inode_loc(sb, ino, &iloc);
 	if (ret)
 		goto out;
 
-	inode_len = tl->fc_len - sizeof(struct ext4_fc_inode);
-	raw_inode = ext4_raw_inode(&iloc);
+	raw_inode = __unsafe_forge_bidi_indexable(struct ext4_inode *,
+			ext4_raw_inode(&iloc), inode_len);
 
 	memcpy(raw_inode, raw_fc_inode, offsetof(struct ext4_inode, i_block));
 	memcpy((u8 *)raw_inode + off_gen, (u8 *)raw_fc_inode + off_gen,
@@ -2053,8 +2079,9 @@ out:
  * inode for which we are trying to create a dentry here, should already have
  * been replayed before we start here.
  */
-static int ext4_fc_replay_create(struct super_block *sb,
-				 struct ext4_fc_tl_mem *tl, u8 *val)
+__unsafe static int ext4_fc_replay_create(struct super_block *sb,
+				 struct ext4_fc_tl_mem *tl,
+				 u8 *__unsafe_indexable val)
 {
 	int ret = 0;
 	struct inode *inode = NULL;
@@ -2111,7 +2138,7 @@ out:
  * and used by inodes during replay phase. Our simple replay phase
  * allocator excludes these regions from allocation.
  */
-int ext4_fc_record_regions(struct super_block *sb, int ino,
+__unsafe int ext4_fc_record_regions(struct super_block *sb, int ino,
 		ext4_lblk_t lblk, ext4_fsblk_t pblk, int len, int replay)
 {
 	struct ext4_fc_replay_state *state;
@@ -2138,7 +2165,10 @@ int ext4_fc_record_regions(struct super_block *sb, int ino,
 			EXT4_FC_REPLAY_REALLOC_INCREMENT;
 		state->fc_regions = fc_regions;
 	}
-	region = &state->fc_regions[state->fc_regions_used++];
+	region = &__unsafe_forge_bidi_indexable(struct ext4_fc_alloc_region *,
+			state->fc_regions,
+			(size_t)state->fc_regions_size *
+			sizeof(*state->fc_regions))[state->fc_regions_used++];
 	region->ino = ino;
 	region->lblk = lblk;
 	region->pblk = pblk;
@@ -2151,7 +2181,8 @@ int ext4_fc_record_regions(struct super_block *sb, int ino,
 }
 
 /* Replay add range tag */
-static int ext4_fc_replay_add_range(struct super_block *sb, u8 *val)
+__unsafe static int ext4_fc_replay_add_range(struct super_block *sb,
+					    u8 *__unsafe_indexable val)
 {
 	struct ext4_fc_add_range fc_add_ex;
 	struct ext4_extent newex, *ex;
@@ -2163,7 +2194,9 @@ static int ext4_fc_replay_add_range(struct super_block *sb, u8 *val)
 	struct ext4_ext_path *path = NULL;
 	int ret;
 
-	memcpy(&fc_add_ex, val, sizeof(fc_add_ex));
+	memcpy(&fc_add_ex,
+	       __unsafe_forge_bidi_indexable(u8 *, val, sizeof(fc_add_ex)),
+	       sizeof(fc_add_ex));
 	ex = (struct ext4_extent *)&fc_add_ex.fc_ex;
 
 	trace_ext4_fc_replay(sb, EXT4_FC_TAG_ADD_RANGE,
@@ -2277,8 +2310,8 @@ out:
 }
 
 /* Replay DEL_RANGE tag */
-static int
-ext4_fc_replay_del_range(struct super_block *sb, u8 *val)
+__unsafe static int
+ext4_fc_replay_del_range(struct super_block *sb, u8 *__unsafe_indexable val)
 {
 	struct inode *inode;
 	struct ext4_fc_del_range lrange;
@@ -2286,7 +2319,9 @@ ext4_fc_replay_del_range(struct super_block *sb, u8 *val)
 	ext4_lblk_t cur, remaining;
 	int ret;
 
-	memcpy(&lrange, val, sizeof(lrange));
+	memcpy(&lrange,
+	       __unsafe_forge_bidi_indexable(u8 *, val, sizeof(lrange)),
+	       sizeof(lrange));
 	cur = le32_to_cpu(lrange.fc_lblk);
 	remaining = le32_to_cpu(lrange.fc_len);
 
@@ -2339,22 +2374,26 @@ out:
 	return ret;
 }
 
-static int ext4_fc_set_bitmaps_and_counters(struct super_block *sb)
+__unsafe static int ext4_fc_set_bitmaps_and_counters(struct super_block *sb)
 {
 	struct ext4_fc_replay_state *state;
 	struct inode *inode;
 	struct ext4_ext_path *path = NULL;
 	struct ext4_map_blocks map;
+	int *__bidi_indexable modified;
 	int i, ret = 0, j;
 	ext4_lblk_t cur, end;
 
 	state = &EXT4_SB(sb)->s_fc_replay_state;
+	modified = __unsafe_forge_bidi_indexable(int *,
+			state->fc_modified_inodes,
+			(size_t)state->fc_modified_inodes_used * sizeof(int));
 	for (i = 0; i < state->fc_modified_inodes_used; i++) {
-		inode = ext4_iget(sb, state->fc_modified_inodes[i],
+		inode = ext4_iget(sb, modified[i],
 			EXT4_IGET_NORMAL);
 		if (IS_ERR(inode)) {
 			ext4_debug("Inode %d not found.",
-				state->fc_modified_inodes[i]);
+				modified[i]);
 			continue;
 		}
 		cur = 0;
@@ -2404,25 +2443,29 @@ out:
  * allocator that runs during replay phase is calls this function to see
  * if it is okay to use a block.
  */
-bool ext4_fc_replay_check_excluded(struct super_block *sb, ext4_fsblk_t blk)
+__unsafe bool ext4_fc_replay_check_excluded(struct super_block *sb, ext4_fsblk_t blk)
 {
 	int i;
 	struct ext4_fc_replay_state *state;
+	struct ext4_fc_alloc_region *__bidi_indexable regions;
 
 	state = &EXT4_SB(sb)->s_fc_replay_state;
+	regions = __unsafe_forge_bidi_indexable(struct ext4_fc_alloc_region *,
+			state->fc_regions,
+			(size_t)state->fc_regions_valid * sizeof(*regions));
 	for (i = 0; i < state->fc_regions_valid; i++) {
-		if (state->fc_regions[i].ino == 0 ||
-			state->fc_regions[i].len == 0)
+		if (regions[i].ino == 0 ||
+			regions[i].len == 0)
 			continue;
-		if (in_range(blk, state->fc_regions[i].pblk,
-					state->fc_regions[i].len))
+		if (in_range(blk, regions[i].pblk,
+					regions[i].len))
 			return true;
 	}
 	return false;
 }
 
 /* Cleanup function called after replay */
-void ext4_fc_replay_cleanup(struct super_block *sb)
+__unsafe void ext4_fc_replay_cleanup(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 
@@ -2483,24 +2526,28 @@ static bool ext4_fc_value_len_isvalid(struct ext4_sb_info *sbi,
  * the tail is on disk, so such a fast commit was never reported as durable and
  * is simply dropped, like jbd2 drops a transaction without a commit block.
  */
-static int ext4_fc_replay_scan(journal_t *journal,
+__unsafe static int ext4_fc_replay_scan(journal_t *journal,
 				struct buffer_head *bh, int off,
 				tid_t expected_tid)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_fc_replay_state *state;
 	int ret = JBD2_FC_REPLAY_CONTINUE;
 	struct ext4_fc_add_range ext;
 	struct ext4_fc_tl_mem tl;
 	struct ext4_fc_tail tail;
-	__u8 *start, *end, *cur, *val;
+	__u8 *__bidi_indexable start;
+	__u8 *__bidi_indexable end;
+	__u8 *__bidi_indexable cur;
+	__u8 *__bidi_indexable val;
 	struct ext4_fc_head head;
 	struct ext4_extent *ex;
 
 	state = &sbi->s_fc_replay_state;
 
-	start = (u8 *)bh->b_data;
+	start = __unsafe_forge_bidi_indexable(__u8 *, bh->b_data,
+					      journal->j_blocksize);
 	end = start + journal->j_blocksize;
 
 	if (state->fc_replay_expected_off == 0) {
@@ -2609,10 +2656,10 @@ out_err:
  * Main recovery path entry point.
  * The meaning of return codes is similar as above.
  */
-static int ext4_fc_replay(journal_t *journal, struct buffer_head *bh,
+__unsafe static int ext4_fc_replay(journal_t *journal, struct buffer_head *bh,
 				enum passtype pass, int off, tid_t expected_tid)
 {
-	struct super_block *sb = journal->j_private;
+	struct super_block *__single sb = journal->j_private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_fc_tl_mem tl;
 	__u8 *start, *end, *cur, *val;
@@ -2641,7 +2688,8 @@ static int ext4_fc_replay(journal_t *journal, struct buffer_head *bh,
 	}
 #endif
 
-	start = (u8 *)bh->b_data;
+	start = __unsafe_forge_bidi_indexable(__u8 *, bh->b_data,
+					      journal->j_blocksize);
 	end = start + journal->j_blocksize;
 
 	for (cur = start; cur <= end - EXT4_FC_TAG_BASE_LEN;
@@ -2728,7 +2776,7 @@ static const char * const fc_ineligible_reasons[] = {
 	[EXT4_FC_REASON_MOVE_EXT] = "Move extents",
 };
 
-int ext4_fc_info_show(struct seq_file *seq, void *v)
+__unsafe int ext4_fc_info_show(struct seq_file *seq, void *v)
 {
 	struct ext4_sb_info *sbi = EXT4_SB((struct super_block *)seq->private);
 	struct ext4_fc_stats *stats = &sbi->s_fc_stats;
@@ -2799,7 +2847,7 @@ int __init ext4_fc_init_dentry_cache(void)
 	return 0;
 }
 
-void ext4_fc_destroy_dentry_cache(void)
+__unsafe void ext4_fc_destroy_dentry_cache(void)
 {
 	kmem_cache_destroy(ext4_fc_range_cachep);
 	kmem_cache_destroy(ext4_fc_dentry_cachep);

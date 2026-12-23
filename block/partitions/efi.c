@@ -232,7 +232,7 @@ done:
  * Returns number of bytes read on success, 0 on error.
  */
 static size_t read_lba(struct parsed_partitions *state,
-		       u64 lba, u8 *buffer, size_t count)
+		       u64 lba, u8 *__bidi_indexable buffer, size_t count)
 {
 	size_t totalreadcount = 0;
 	sector_t n = lba *
@@ -244,9 +244,15 @@ static size_t read_lba(struct parsed_partitions *state,
 	while (count) {
 		int copied = 512;
 		Sector sect;
-		unsigned char *data = read_part_sector(state, n++, &sect);
-		if (!data)
+		void *__single raw = read_part_sector(state, n++, &sect);
+		unsigned char *__bidi_indexable data;
+
+		if (!raw)
 			break;
+		__unsafe {
+			data = __unsafe_forge_bidi_indexable(unsigned char *,
+							     raw, SECTOR_SIZE);
+		}
 		if (copied > count)
 			copied = count;
 		memcpy(buffer, data, copied);
@@ -267,11 +273,12 @@ static size_t read_lba(struct parsed_partitions *state,
  * Allocates space for PTEs based on information found in @gpt.
  * Notes: remember to free pte when you're done!
  */
-static gpt_entry *alloc_read_gpt_entries(struct parsed_partitions *state,
+static gpt_entry *__safec_nullable alloc_read_gpt_entries(struct parsed_partitions *state,
 					 gpt_header *gpt)
 {
 	size_t count;
 	gpt_entry *pte;
+	u8 *__bidi_indexable buf;
 
 	if (!gpt)
 		return NULL;
@@ -284,8 +291,9 @@ static gpt_entry *alloc_read_gpt_entries(struct parsed_partitions *state,
 	if (!pte)
 		return NULL;
 
+	__unsafe { buf = __unsafe_forge_bidi_indexable(u8 *, pte, count); }
 	if (read_lba(state, le64_to_cpu(gpt->partition_entry_lba),
-			(u8 *) pte, count) < count) {
+			buf, count) < count) {
 		kfree(pte);
                 pte=NULL;
 		return NULL;
@@ -302,17 +310,19 @@ static gpt_entry *alloc_read_gpt_entries(struct parsed_partitions *state,
  * and fills a GPT header starting at @ from @state->disk.
  * Note: remember to free gpt when finished with it.
  */
-static gpt_header *alloc_read_gpt_header(struct parsed_partitions *state,
+static gpt_header *__safec_nullable alloc_read_gpt_header(struct parsed_partitions *state,
 					 u64 lba)
 {
 	gpt_header *gpt;
+	u8 *__bidi_indexable buf;
 	unsigned ssz = queue_logical_block_size(state->disk->queue);
 
 	gpt = kmalloc(ssz, GFP_KERNEL);
 	if (!gpt)
 		return NULL;
 
-	if (read_lba(state, lba, (u8 *) gpt, ssz) < ssz) {
+	__unsafe { buf = __unsafe_forge_bidi_indexable(u8 *, gpt, ssz); }
+	if (read_lba(state, lba, buf, ssz) < ssz) {
 		kfree(gpt);
                 gpt=NULL;
 		return NULL;
@@ -332,59 +342,64 @@ static gpt_header *alloc_read_gpt_header(struct parsed_partitions *state,
  * If valid, returns pointers to newly allocated GPT header and PTEs.
  */
 static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
-			gpt_header **gpt, gpt_entry **ptes)
+			gpt_header *__safec_nullable *gpt,
+			gpt_entry *__safec_nullable *ptes)
 {
+	gpt_header *g;
+	gpt_entry *p;
 	u32 crc, origcrc;
 	u64 lastlba, pt_size;
 
 	if (!ptes)
 		return 0;
-	if (!(*gpt = alloc_read_gpt_header(state, lba)))
+	g = alloc_read_gpt_header(state, lba);
+	if (!g)
 		return 0;
+	*gpt = g;
 
 	/* Check the GUID Partition Table signature */
-	if (le64_to_cpu((*gpt)->signature) != GPT_HEADER_SIGNATURE) {
+	if (le64_to_cpu(g->signature) != GPT_HEADER_SIGNATURE) {
 		pr_debug("GUID Partition Table Header signature is wrong:"
 			 "%lld != %lld\n",
-			 (unsigned long long)le64_to_cpu((*gpt)->signature),
+			 (unsigned long long)le64_to_cpu(g->signature),
 			 (unsigned long long)GPT_HEADER_SIGNATURE);
 		goto fail;
 	}
 
 	/* Check the GUID Partition Table header size is too big */
-	if (le32_to_cpu((*gpt)->header_size) >
+	if (le32_to_cpu(g->header_size) >
 			queue_logical_block_size(state->disk->queue)) {
 		pr_debug("GUID Partition Table Header size is too large: %u > %u\n",
-			le32_to_cpu((*gpt)->header_size),
+			le32_to_cpu(g->header_size),
 			queue_logical_block_size(state->disk->queue));
 		goto fail;
 	}
 
 	/* Check the GUID Partition Table header size is too small */
-	if (le32_to_cpu((*gpt)->header_size) < sizeof(gpt_header)) {
+	if (le32_to_cpu(g->header_size) < sizeof(gpt_header)) {
 		pr_debug("GUID Partition Table Header size is too small: %u < %zu\n",
-			le32_to_cpu((*gpt)->header_size),
+			le32_to_cpu(g->header_size),
 			sizeof(gpt_header));
 		goto fail;
 	}
 
 	/* Check the GUID Partition Table CRC */
-	origcrc = le32_to_cpu((*gpt)->header_crc32);
-	(*gpt)->header_crc32 = 0;
-	crc = efi_crc32((const unsigned char *) (*gpt), le32_to_cpu((*gpt)->header_size));
+	origcrc = le32_to_cpu(g->header_crc32);
+	g->header_crc32 = 0;
+	crc = efi_crc32((const unsigned char *)g, le32_to_cpu(g->header_size));
 
 	if (crc != origcrc) {
 		pr_debug("GUID Partition Table Header CRC is wrong: %x != %x\n",
 			 crc, origcrc);
 		goto fail;
 	}
-	(*gpt)->header_crc32 = cpu_to_le32(origcrc);
+	g->header_crc32 = cpu_to_le32(origcrc);
 
 	/* Check that the my_lba entry points to the LBA that contains
 	 * the GUID Partition Table */
-	if (le64_to_cpu((*gpt)->my_lba) != lba) {
+	if (le64_to_cpu(g->my_lba) != lba) {
 		pr_debug("GPT my_lba incorrect: %lld != %lld\n",
-			 (unsigned long long)le64_to_cpu((*gpt)->my_lba),
+			 (unsigned long long)le64_to_cpu(g->my_lba),
 			 (unsigned long long)lba);
 		goto fail;
 	}
@@ -393,46 +408,48 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
 	 * within the disk.
 	 */
 	lastlba = last_lba(state->disk);
-	if (le64_to_cpu((*gpt)->first_usable_lba) > lastlba) {
+	if (le64_to_cpu(g->first_usable_lba) > lastlba) {
 		pr_debug("GPT: first_usable_lba incorrect: %lld > %lld\n",
-			 (unsigned long long)le64_to_cpu((*gpt)->first_usable_lba),
+			 (unsigned long long)le64_to_cpu(g->first_usable_lba),
 			 (unsigned long long)lastlba);
 		goto fail;
 	}
-	if (le64_to_cpu((*gpt)->last_usable_lba) > lastlba) {
+	if (le64_to_cpu(g->last_usable_lba) > lastlba) {
 		pr_debug("GPT: last_usable_lba incorrect: %lld > %lld\n",
-			 (unsigned long long)le64_to_cpu((*gpt)->last_usable_lba),
+			 (unsigned long long)le64_to_cpu(g->last_usable_lba),
 			 (unsigned long long)lastlba);
 		goto fail;
 	}
-	if (le64_to_cpu((*gpt)->last_usable_lba) < le64_to_cpu((*gpt)->first_usable_lba)) {
+	if (le64_to_cpu(g->last_usable_lba) < le64_to_cpu(g->first_usable_lba)) {
 		pr_debug("GPT: last_usable_lba incorrect: %lld > %lld\n",
-			 (unsigned long long)le64_to_cpu((*gpt)->last_usable_lba),
-			 (unsigned long long)le64_to_cpu((*gpt)->first_usable_lba));
+			 (unsigned long long)le64_to_cpu(g->last_usable_lba),
+			 (unsigned long long)le64_to_cpu(g->first_usable_lba));
 		goto fail;
 	}
 	/* Check that sizeof_partition_entry has the correct value */
-	if (le32_to_cpu((*gpt)->sizeof_partition_entry) != sizeof(gpt_entry)) {
+	if (le32_to_cpu(g->sizeof_partition_entry) != sizeof(gpt_entry)) {
 		pr_debug("GUID Partition Entry Size check failed.\n");
 		goto fail;
 	}
 
 	/* Sanity check partition table size */
-	pt_size = (u64)le32_to_cpu((*gpt)->num_partition_entries) *
-		le32_to_cpu((*gpt)->sizeof_partition_entry);
+	pt_size = (u64)le32_to_cpu(g->num_partition_entries) *
+		le32_to_cpu(g->sizeof_partition_entry);
 	if (pt_size > KMALLOC_MAX_SIZE) {
 		pr_debug("GUID Partition Table is too large: %llu > %lu bytes\n",
 			 (unsigned long long)pt_size, KMALLOC_MAX_SIZE);
 		goto fail;
 	}
 
-	if (!(*ptes = alloc_read_gpt_entries(state, *gpt)))
+	p = alloc_read_gpt_entries(state, g);
+	if (!p)
 		goto fail;
+	*ptes = p;
 
 	/* Check the GUID Partition Entry Array CRC */
-	crc = efi_crc32((const unsigned char *) (*ptes), pt_size);
+	crc = efi_crc32((const unsigned char *)p, pt_size);
 
-	if (crc != le32_to_cpu((*gpt)->partition_entry_array_crc32)) {
+	if (crc != le32_to_cpu(g->partition_entry_array_crc32)) {
 		pr_debug("GUID Partition Entry Array CRC check failed.\n");
 		goto fail_ptes;
 	}
@@ -441,10 +458,10 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
 	return 1;
 
  fail_ptes:
-	kfree(*ptes);
+	kfree(p);
 	*ptes = NULL;
  fail:
-	kfree(*gpt);
+	kfree(g);
 	*gpt = NULL;
 	return 0;
 }
@@ -578,12 +595,15 @@ compare_gpts(gpt_header *pgpt, gpt_header *agpt, u64 lastlba)
  * This protects against devices which misreport their size, and forces
  * the user to decide to use the Alternate GPT.
  */
-static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
-			  gpt_entry **ptes)
+static int find_valid_gpt(struct parsed_partitions *state,
+			  gpt_header *__safec_nullable *gpt,
+			  gpt_entry *__safec_nullable *ptes)
 {
 	int good_pgpt = 0, good_agpt = 0, good_pmbr = 0;
-	gpt_header *pgpt = NULL, *agpt = NULL;
-	gpt_entry *pptes = NULL, *aptes = NULL;
+	gpt_header *__single __safec_nullable pgpt = NULL;
+	gpt_header *__single __safec_nullable agpt = NULL;
+	gpt_entry *__single __safec_nullable pptes = NULL;
+	gpt_entry *__single __safec_nullable aptes = NULL;
 	legacy_mbr *legacymbr;
 	struct gendisk *disk = state->disk;
 	const struct block_device_operations *fops = disk->fops;
@@ -595,26 +615,34 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
 
 	lastlba = last_lba(state->disk);
         if (!force_gpt) {
+		u8 *__bidi_indexable mbr_buf;
+
 		/* This will be added to the EFI Spec. per Intel after v1.02. */
 		legacymbr = kzalloc_obj(*legacymbr);
 		if (!legacymbr)
 			goto fail;
 
-		read_lba(state, 0, (u8 *)legacymbr, sizeof(*legacymbr));
+		__unsafe {
+			mbr_buf = __unsafe_forge_bidi_indexable(
+				u8 *, legacymbr, sizeof(*legacymbr));
+		}
+		read_lba(state, 0, mbr_buf, sizeof(*legacymbr));
 		good_pmbr = is_pmbr_valid(legacymbr, total_sectors);
 		kfree(legacymbr);
 
 		if (!good_pmbr)
 			goto fail;
 
-		pr_debug("Device has a %s MBR\n",
-			 good_pmbr == GPT_MBR_PROTECTIVE ?
-						"protective" : "hybrid");
+		__unsafe {
+			pr_debug("Device has a %s MBR\n",
+				 good_pmbr == GPT_MBR_PROTECTIVE ?
+							"protective" : "hybrid");
+		}
 	}
 
 	good_pgpt = is_gpt_valid(state, GPT_PRIMARY_PARTITION_TABLE_LBA,
 				 &pgpt, &pptes);
-        if (good_pgpt)
+        if (good_pgpt && pgpt)
 		good_agpt = is_gpt_valid(state,
 					 le64_to_cpu(pgpt->alternate_lba),
 					 &agpt, &aptes);
@@ -675,7 +703,8 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
  * Description: Converts @size UTF16-LE symbols from @in string to 7-bit
  * ASCII characters and stores them to @out. Adds trailing zero to @out array.
  */
-static void utf16_le_to_7bit(const __le16 *in, unsigned int size, u8 *out)
+static void utf16_le_to_7bit(const __le16 *__bidi_indexable in,
+			     unsigned int size, u8 *__bidi_indexable out)
 {
 	unsigned int i = 0;
 
@@ -712,9 +741,10 @@ static void utf16_le_to_7bit(const __le16 *in, unsigned int size, u8 *out)
  */
 int efi_partition(struct parsed_partitions *state)
 {
-	gpt_header *gpt = NULL;
-	gpt_entry *ptes = NULL;
-	u32 i;
+	gpt_header *__single __safec_nullable gpt = NULL;
+	gpt_entry *__single __safec_nullable ptes = NULL;
+	gpt_entry *__bidi_indexable pte_arr;
+	u32 i, nr_entries;
 	unsigned ssz = queue_logical_block_size(state->disk->queue) / 512;
 
 	if (!find_valid_gpt(state, &gpt, &ptes) || !gpt || !ptes) {
@@ -725,29 +755,43 @@ int efi_partition(struct parsed_partitions *state)
 
 	pr_debug("GUID Partition Table is valid!  Yea!\n");
 
-	for (i = 0; i < le32_to_cpu(gpt->num_partition_entries) && i < state->limit-1; i++) {
-		struct partition_meta_info *info;
-		unsigned label_max;
-		u64 start = le64_to_cpu(ptes[i].starting_lba);
-		u64 size = le64_to_cpu(ptes[i].ending_lba) -
-			   le64_to_cpu(ptes[i].starting_lba) + 1ULL;
+	nr_entries = le32_to_cpu(gpt->num_partition_entries);
+	__unsafe {
+		pte_arr = __unsafe_forge_bidi_indexable(
+			gpt_entry *, ptes,
+			(size_t)nr_entries * sizeof(gpt_entry));
+	}
 
-		if (!is_pte_valid(&ptes[i], last_lba(state->disk)))
+	for (i = 0; i < nr_entries && i < state->limit-1; i++) {
+		struct partition_meta_info *info;
+		efi_guid_t guid;
+		__le16 name[36];
+		unsigned label_max;
+		u64 start = le64_to_cpu(pte_arr[i].starting_lba);
+		u64 size = le64_to_cpu(pte_arr[i].ending_lba) -
+			   le64_to_cpu(pte_arr[i].starting_lba) + 1ULL;
+
+		if (!is_pte_valid(&pte_arr[i], last_lba(state->disk)))
 			continue;
 
 		put_partition(state, i+1, start * ssz, size * ssz);
 
 		/* If this is a RAID volume, tell md */
-		if (!efi_guidcmp(ptes[i].partition_type_guid, PARTITION_LINUX_RAID_GUID))
+		if (!efi_guidcmp(pte_arr[i].partition_type_guid, PARTITION_LINUX_RAID_GUID))
 			state->parts[i + 1].flags = ADDPART_FLAG_RAID;
 
 		info = &state->parts[i + 1].info;
-		efi_guid_to_str(&ptes[i].unique_partition_guid, info->uuid);
+		memcpy(&guid, &pte_arr[i].unique_partition_guid, sizeof(guid));
+		efi_guid_to_str(&guid, info->uuid);
 
 		/* Naively convert UTF16-LE to 7 bits. */
-		label_max = min(ARRAY_SIZE(info->volname) - 1,
-				ARRAY_SIZE(ptes[i].partition_name));
-		utf16_le_to_7bit(ptes[i].partition_name, label_max, info->volname);
+		label_max = min_t(unsigned, ARRAY_SIZE(info->volname) - 1,
+				  ARRAY_SIZE(name));
+		BUILD_BUG_ON(sizeof(name) != sizeof(pte_arr[i].partition_name));
+		__unsafe {
+			memcpy(name, pte_arr[i].partition_name, sizeof(name));
+		}
+		utf16_le_to_7bit(name, label_max, info->volname);
 		state->parts[i + 1].has_info = true;
 	}
 	kfree(ptes);

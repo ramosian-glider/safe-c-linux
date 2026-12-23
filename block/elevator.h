@@ -28,15 +28,23 @@ struct elevator_tags {
 	unsigned int nr_hw_queues;
 	/* depth used while allocating tags */
 	unsigned int nr_requests;
+#ifdef __SAFE_C__
+	/* actual allocated length of tags[] (1 when shared) */
+	unsigned int nr_tags;
+#endif
 	/* shared tag is stored at index 0 */
-	struct blk_mq_tags *tags[];
+	struct blk_mq_tags *tags[]
+#ifdef __SAFE_C__
+		__safec_counted_by(nr_tags)
+#endif
+		;
 };
 
 struct elevator_resources {
 	/* holds elevator data */
-	void *data;
+	void *__safec_nullable data;
 	/* holds elevator tags */
-	struct elevator_tags *et;
+	struct elevator_tags *__safec_nullable et;
 };
 
 /* Holding context data for changing elevator */
@@ -97,7 +105,7 @@ struct elv_fs_entry {
 struct elevator_type
 {
 	/* managed by elevator core */
-	struct kmem_cache *icq_cache;
+	struct kmem_cache *__safec_nullable icq_cache;
 
 	/* fields provided by elevator implementation */
 	struct elevator_mq_ops ops;
@@ -106,8 +114,8 @@ struct elevator_type
 	size_t icq_align;	/* ditto */
 	const struct elv_fs_entry *elevator_attrs;
 	const char *elevator_name;
-	const char *elevator_alias;
-	struct module *elevator_owner;
+	const char *__safec_nullable elevator_alias;
+	struct module *__safec_nullable elevator_owner;
 #ifdef CONFIG_BLK_DEBUG_FS
 	const struct blk_mq_debugfs_attr *queue_debugfs_attrs;
 	const struct blk_mq_debugfs_attr *hctx_debugfs_attrs;
@@ -138,7 +146,7 @@ static inline void elevator_put(struct elevator_type *e)
 void elv_rqhash_del(struct request_queue *q, struct request *rq);
 void elv_rqhash_add(struct request_queue *q, struct request *rq);
 void elv_rqhash_reposition(struct request_queue *q, struct request *rq);
-struct request *elv_rqhash_find(struct request_queue *q, sector_t offset);
+struct request *__safec_nullable elv_rqhash_find(struct request_queue *q, sector_t offset);
 
 /*
  * each queue has an elevator_queue associated with it

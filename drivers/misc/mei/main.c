@@ -46,10 +46,10 @@ static DEFINE_IDR(mei_idr);
  *
  * Return: 0 on success, <0 on error
  */
-static int mei_open(struct inode *inode, struct file *file)
+__unsafe static int mei_open(struct inode *inode, struct file *file)
 {
-	struct mei_device *dev;
-	struct mei_cl *cl;
+	struct mei_device *__single dev;
+	struct mei_cl *__single cl;
 
 	int err;
 
@@ -115,9 +115,9 @@ static void mei_cl_vtag_remove_by_fp(const struct mei_cl *cl,
  *
  * Return: 0 on success, <0 on error
  */
-static int mei_release(struct inode *inode, struct file *file)
+__unsafe static int mei_release(struct inode *inode, struct file *file)
 {
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	struct mei_device *dev;
 	int rets;
 
@@ -173,10 +173,10 @@ out:
  *
  * Return: >=0 data length on success , <0 on error
  */
-static ssize_t mei_read(struct file *file, char __user *ubuf,
+__unsafe static ssize_t mei_read(struct file *file, char __user *ubuf,
 			size_t length, loff_t *offset)
 {
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	struct mei_device *dev;
 	struct mei_cl_cb *cb = NULL;
 	bool nonblock = !!(file->f_flags & O_NONBLOCK);
@@ -262,7 +262,7 @@ copy_buffer:
 	 * however buf_idx may point beyond that */
 	length = min_t(size_t, length, cb->buf_idx - *offset);
 
-	if (copy_to_user(ubuf, cb->buf.data + *offset, length)) {
+	if (copy_to_user(ubuf, __unsafe_forge_single(const void *, (unsigned char *__unsafe_indexable)cb->buf.data + *offset), length)) {
 		cl_dbg(dev, cl, "failed to copy data to userland\n");
 		rets = -EFAULT;
 		goto free;
@@ -315,10 +315,10 @@ static u8 mei_cl_vtag_by_fp(const struct mei_cl *cl, const struct file *fp)
  *
  * Return: >=0 data length on success , <0 on error
  */
-static ssize_t mei_write(struct file *file, const char __user *ubuf,
+__unsafe static ssize_t mei_write(struct file *file, const char __user *ubuf,
 			 size_t length, loff_t *offset)
 {
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	struct mei_cl_cb *cb;
 	struct mei_device *dev;
 	ssize_t rets;
@@ -384,7 +384,8 @@ static ssize_t mei_write(struct file *file, const char __user *ubuf,
 	}
 	cb->vtag = mei_cl_vtag_by_fp(cl, file);
 
-	rets = copy_from_user(cb->buf.data, ubuf, length);
+	rets = copy_from_user(cb->buf.data,
+			      __unsafe_forge_single(const void __user *, ubuf), length);
 	if (rets) {
 		cl_dbg(dev, cl, "failed to copy data from userland\n");
 		rets = -EFAULT;
@@ -409,13 +410,13 @@ out:
  *
  * Return: 0 on success, <0 on failure.
  */
-static int mei_ioctl_connect_client(struct file *file,
+__unsafe static int mei_ioctl_connect_client(struct file *file,
 				    const uuid_le *in_client_uuid,
 				    struct mei_client *client)
 {
 	struct mei_device *dev;
 	struct mei_me_client *me_cl;
-	struct mei_cl *cl;
+	struct mei_cl *__single cl;
 	int rets;
 
 	cl = file->private_data;
@@ -529,13 +530,13 @@ static int mei_vt_support_check(struct mei_device *dev, const uuid_le *uuid)
  *
  * Return: 0 on success, <0 on failure.
  */
-static int mei_ioctl_connect_vtag(struct file *file,
+__unsafe static int mei_ioctl_connect_vtag(struct file *file,
 				  const uuid_le *in_client_uuid,
 				  struct mei_client *client,
 				  u8 vtag)
 {
-	struct mei_device *dev;
-	struct mei_cl *cl;
+	struct mei_device *__single dev;
+	struct mei_cl *__single cl;
 	struct mei_cl *pos;
 	struct mei_cl_vtag *cl_vtag;
 
@@ -607,6 +608,8 @@ static int mei_ioctl_connect_vtag(struct file *file,
 	if (!mei_cl_is_connected(cl))
 		return mei_ioctl_connect_client(file, in_client_uuid, client);
 
+	if (!cl->me_cl)
+		return -ENODEV;
 	client->max_msg_length = cl->me_cl->props.max_msg_length;
 	client->protocol_version = cl->me_cl->props.protocol_version;
 
@@ -622,9 +625,9 @@ static int mei_ioctl_connect_vtag(struct file *file,
  *
  * Return: 0 on success , <0 on error
  */
-static int mei_ioctl_client_notify_request(const struct file *file, u32 request)
+__unsafe static int mei_ioctl_client_notify_request(const struct file *file, u32 request)
 {
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 
 	if (request != MEI_HBM_NOTIFICATION_START &&
 	    request != MEI_HBM_NOTIFICATION_STOP)
@@ -641,9 +644,9 @@ static int mei_ioctl_client_notify_request(const struct file *file, u32 request)
  *
  * Return: 0 on success , <0 on error
  */
-static int mei_ioctl_client_notify_get(const struct file *file, u32 *notify_get)
+__unsafe static int mei_ioctl_client_notify_get(const struct file *file, u32 *notify_get)
 {
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	bool notify_ev;
 	bool block = (file->f_flags & O_NONBLOCK) == 0;
 	int rets;
@@ -665,10 +668,10 @@ static int mei_ioctl_client_notify_get(const struct file *file, u32 *notify_get)
  *
  * Return: 0 on success , <0 on error
  */
-static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
+__unsafe static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 {
 	struct mei_device *dev;
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	struct mei_connect_client_data conn;
 	struct mei_connect_client_data_vtag conn_vtag;
 	uuid_le cl_uuid;
@@ -694,7 +697,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 	switch (cmd) {
 	case IOCTL_MEI_CONNECT_CLIENT:
 		cl_dbg(dev, cl, "IOCTL_MEI_CONNECT_CLIENT\n");
-		if (copy_from_user(&conn, (char __user *)data, sizeof(conn))) {
+		if (copy_from_user(&conn, __unsafe_forge_single(char __user *, data), sizeof(conn))) {
 			cl_dbg(dev, cl, "failed to copy data from userland\n");
 			rets = -EFAULT;
 			goto out;
@@ -715,7 +718,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 			goto out;
 
 		/* if all is ok, copying the data back to user. */
-		if (copy_to_user((char __user *)data, &conn, sizeof(conn))) {
+		if (copy_to_user(__unsafe_forge_single(char __user *, data), &conn, sizeof(conn))) {
 			cl_dbg(dev, cl, "failed to copy data to userland\n");
 			rets = -EFAULT;
 			goto out;
@@ -725,7 +728,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 
 	case IOCTL_MEI_CONNECT_CLIENT_VTAG:
 		cl_dbg(dev, cl, "IOCTL_MEI_CONNECT_CLIENT_VTAG\n");
-		if (copy_from_user(&conn_vtag, (char __user *)data,
+		if (copy_from_user(&conn_vtag, __unsafe_forge_single(char __user *, data),
 				   sizeof(conn_vtag))) {
 			cl_dbg(dev, cl, "failed to copy data from userland\n");
 			rets = -EFAULT;
@@ -754,7 +757,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 			goto out;
 
 		/* if all is ok, copying the data back to user. */
-		if (copy_to_user((char __user *)data, &conn_vtag,
+		if (copy_to_user(__unsafe_forge_single(char __user *, data), &conn_vtag,
 				 sizeof(conn_vtag))) {
 			cl_dbg(dev, cl, "failed to copy data to userland\n");
 			rets = -EFAULT;
@@ -766,7 +769,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 	case IOCTL_MEI_NOTIFY_SET:
 		cl_dbg(dev, cl, "IOCTL_MEI_NOTIFY_SET\n");
 		if (copy_from_user(&notify_req,
-				   (char __user *)data, sizeof(notify_req))) {
+				   __unsafe_forge_single(char __user *, data), sizeof(notify_req))) {
 			cl_dbg(dev, cl, "failed to copy data from userland\n");
 			rets = -EFAULT;
 			goto out;
@@ -781,7 +784,7 @@ static long mei_ioctl(struct file *file, unsigned int cmd, unsigned long data)
 			goto out;
 
 		cl_dbg(dev, cl, "copy connect data to user\n");
-		if (copy_to_user((char __user *)data,
+		if (copy_to_user(__unsafe_forge_single(char __user *, data),
 				&notify_get, sizeof(notify_get))) {
 			cl_dbg(dev, cl, "failed to copy data to userland\n");
 			rets = -EFAULT;
@@ -807,10 +810,10 @@ out:
  *
  * Return: poll mask
  */
-static __poll_t mei_poll(struct file *file, poll_table *wait)
+__unsafe static __poll_t mei_poll(struct file *file, poll_table *wait)
 {
 	__poll_t req_events = poll_requested_events(wait);
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 	struct mei_device *dev;
 	__poll_t mask = 0;
 	bool notify_en;
@@ -887,9 +890,9 @@ static bool mei_cl_is_write_queued(struct mei_cl *cl)
  *
  * Return: 0 on success, -ENODEV if client is not connected
  */
-static int mei_fsync(struct file *fp, loff_t start, loff_t end, int datasync)
+__unsafe static int mei_fsync(struct file *fp, loff_t start, loff_t end, int datasync)
 {
-	struct mei_cl *cl = fp->private_data;
+	struct mei_cl *__single cl = fp->private_data;
 	struct mei_device *dev;
 	int rets;
 
@@ -938,10 +941,10 @@ out:
  *         0 if it did no changes,
  *         and positive a process was added or deleted
  */
-static int mei_fasync(int fd, struct file *file, int band)
+__unsafe static int mei_fasync(int fd, struct file *file, int band)
 {
 
-	struct mei_cl *cl = file->private_data;
+	struct mei_cl *__single cl = file->private_data;
 
 	if (!mei_cl_is_connected(cl))
 		return -ENODEV;
@@ -958,10 +961,10 @@ static int mei_fasync(int fd, struct file *file, int band)
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t trc_show(struct device *device,
+__unsafe static ssize_t trc_show(struct device *device,
 			struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	u32 trc;
 	int ret;
 
@@ -981,10 +984,10 @@ static DEVICE_ATTR_RO(trc);
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t fw_status_show(struct device *device,
+__unsafe static ssize_t fw_status_show(struct device *device,
 		struct device_attribute *attr, char *buf)
 {
-	struct mei_device *mdev = dev_get_drvdata(device);
+	struct mei_device *__single mdev = dev_get_drvdata(device);
 	struct mei_fw_status fw_status;
 	int err, i;
 	ssize_t cnt = 0;
@@ -1006,7 +1009,7 @@ static ssize_t fw_status_show(struct device *device,
 	}
 
 	for (i = 0; i < fw_status.count; i++)
-		cnt += scnprintf(buf + cnt, PAGE_SIZE - cnt, "%08X\n",
+		cnt += scnprintf(__unsafe_forge_bidi_indexable(char *, (char *__unsafe_indexable)buf + cnt, PAGE_SIZE - cnt), PAGE_SIZE - cnt, "%08X\n",
 				fw_status.status[i]);
 	return cnt;
 }
@@ -1021,10 +1024,10 @@ static DEVICE_ATTR_RO(fw_status);
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t hbm_ver_show(struct device *device,
+__unsafe static ssize_t hbm_ver_show(struct device *device,
 			    struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	struct hbm_version ver;
 
 	mutex_lock(&dev->device_lock);
@@ -1051,10 +1054,10 @@ static ssize_t hbm_ver_drv_show(struct device *device,
 }
 static DEVICE_ATTR_RO(hbm_ver_drv);
 
-static ssize_t tx_queue_limit_show(struct device *device,
+__unsafe static ssize_t tx_queue_limit_show(struct device *device,
 				   struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	u8 size = 0;
 
 	mutex_lock(&dev->device_lock);
@@ -1064,11 +1067,11 @@ static ssize_t tx_queue_limit_show(struct device *device,
 	return sysfs_emit(buf, "%u\n", size);
 }
 
-static ssize_t tx_queue_limit_store(struct device *device,
+__unsafe static ssize_t tx_queue_limit_store(struct device *device,
 				    struct device_attribute *attr,
 				    const char *buf, size_t count)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	u8 limit;
 	unsigned int inp;
 	int err;
@@ -1097,10 +1100,10 @@ static DEVICE_ATTR_RW(tx_queue_limit);
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t fw_ver_show(struct device *device,
+__unsafe static ssize_t fw_ver_show(struct device *device,
 			   struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	struct mei_fw_version *ver;
 	ssize_t cnt = 0;
 	int i;
@@ -1108,7 +1111,7 @@ static ssize_t fw_ver_show(struct device *device,
 	ver = dev->fw_ver;
 
 	for (i = 0; i < MEI_MAX_FW_VER_BLOCKS; i++)
-		cnt += scnprintf(buf + cnt, PAGE_SIZE - cnt, "%u:%u.%u.%u.%u\n",
+		cnt += scnprintf(__unsafe_forge_bidi_indexable(char *, (char *__unsafe_indexable)buf + cnt, PAGE_SIZE - cnt), PAGE_SIZE - cnt, "%u:%u.%u.%u.%u\n",
 				 ver[i].platform, ver[i].major, ver[i].minor,
 				 ver[i].hotfix, ver[i].buildno);
 	return cnt;
@@ -1124,10 +1127,10 @@ static DEVICE_ATTR_RO(fw_ver);
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t dev_state_show(struct device *device,
+__unsafe static ssize_t dev_state_show(struct device *device,
 			      struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 	enum mei_dev_state dev_state;
 
 	mutex_lock(&dev->device_lock);
@@ -1160,7 +1163,7 @@ void mei_set_devstate(struct mei_device *dev, enum mei_dev_state state)
 
 	clsdev = class_find_device_by_devt(&mei_class, dev->cdev->dev);
 	if (clsdev) {
-		sysfs_notify(&clsdev->kobj, NULL, "dev_state");
+		__unsafe { sysfs_notify(&clsdev->kobj, NULL, "dev_state"); }
 		put_device(clsdev);
 	}
 }
@@ -1184,10 +1187,10 @@ static_assert(ARRAY_SIZE(mei_kind_names) == MEI_DEV_KIND_MAX);
  *
  * Return: number of the bytes printed into buf or error
  */
-static ssize_t kind_show(struct device *device,
+__unsafe static ssize_t kind_show(struct device *device,
 			 struct device_attribute *attr, char *buf)
 {
-	struct mei_device *dev = dev_get_drvdata(device);
+	struct mei_device *__single dev = dev_get_drvdata(device);
 
 	if (dev->kind < MEI_DEV_KIND_MEI || dev->kind >= MEI_DEV_KIND_MAX)
 		return -EINVAL;
@@ -1196,7 +1199,7 @@ static ssize_t kind_show(struct device *device,
 }
 static DEVICE_ATTR_RO(kind);
 
-static struct attribute *mei_attrs[] = {
+static struct attribute *__safec_nullable mei_attrs[] = {
 	&dev_attr_fw_status.attr,
 	&dev_attr_hbm_ver.attr,
 	&dev_attr_hbm_ver_drv.attr,
@@ -1207,7 +1210,13 @@ static struct attribute *mei_attrs[] = {
 	&dev_attr_kind.attr,
 	NULL
 };
-ATTRIBUTE_GROUPS(mei);
+__unsafe static const struct attribute_group mei_group = {
+	.attrs = mei_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable mei_groups[] = {
+	&mei_group,
+	NULL,
+};
 
 /*
  * file operations structure will be used for mei char device.
@@ -1232,7 +1241,7 @@ static const struct file_operations mei_fops = {
  *
  * Return: allocated minor, or -ENOSPC if no free minor left
  */
-static int mei_minor_get(struct mei_device *dev)
+__unsafe static int mei_minor_get(struct mei_device *dev)
 {
 	int ret;
 
@@ -1264,7 +1273,7 @@ static void mei_device_release(struct device *dev)
 	kfree(dev_get_drvdata(dev));
 }
 
-int mei_register(struct mei_device *dev, struct device *parent)
+__unsafe int mei_register(struct mei_device *dev, struct device *parent)
 {
 	int ret, devno;
 	int minor;
@@ -1292,7 +1301,7 @@ int mei_register(struct mei_device *dev, struct device *parent)
 		goto err;
 	}
 	dev->cdev->ops = &mei_fops;
-	dev->cdev->owner = parent->driver->owner;
+	dev->cdev->owner = parent->driver ? parent->driver->owner : NULL;
 	cdev_set_parent(dev->cdev, &dev->dev.kobj);
 
 	/* Add the device */
@@ -1335,8 +1344,12 @@ void mei_deregister(struct mei_device *dev)
 	int devno;
 	int minor = dev->minor;
 
-	devno = dev->cdev->dev;
-	cdev_del(dev->cdev);
+	if (dev->cdev) {
+		devno = dev->cdev->dev;
+		cdev_del(dev->cdev);
+	} else {
+		devno = MKDEV(MAJOR(mei_devt), minor);
+	}
 
 	mei_dbgfs_deregister(dev);
 

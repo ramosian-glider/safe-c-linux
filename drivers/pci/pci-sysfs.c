@@ -112,8 +112,9 @@ static ssize_t pci_dev_show_local_cpu(struct device *dev, bool list,
 #else
 	mask = cpumask_of_pcibus(to_pci_dev(dev)->bus);
 #endif
-	return sysfs_emit(buf, list ? "%*pbl\n" : "%*pb\n",
-			  cpumask_pr_args(mask));
+	if (list)
+		return sysfs_emit(buf, "%*pbl\n", cpumask_pr_args(mask));
+	return sysfs_emit(buf, "%*pb\n", cpumask_pr_args(mask));
 }
 
 static ssize_t local_cpus_show(struct device *dev,
@@ -443,9 +444,10 @@ static ssize_t msi_bus_store(struct device *dev, struct device_attribute *attr,
 	 * already requested MSI or MSI-X.
 	 */
 	if (!subordinate) {
+		const char *__null_terminated state = val ? "allowed" : "disallowed";
+
 		pdev->no_msi = !val;
-		pci_info(pdev, "MSI/MSI-X %s for future drivers\n",
-			 val ? "allowed" : "disallowed");
+		pci_info(pdev, "MSI/MSI-X %s for future drivers\n", state);
 		return count;
 	}
 
@@ -454,8 +456,12 @@ static ssize_t msi_bus_store(struct device *dev, struct device_attribute *attr,
 	else
 		subordinate->bus_flags |= PCI_BUS_FLAGS_NO_MSI;
 
-	dev_info(&subordinate->dev, "MSI/MSI-X %s for future drivers of devices on this bus\n",
-		 val ? "allowed" : "disallowed");
+	{
+		const char *__null_terminated state = val ? "allowed" : "disallowed";
+
+		dev_info(&subordinate->dev, "MSI/MSI-X %s for future drivers of devices on this bus\n",
+			 state);
+	}
 	return count;
 }
 static DEVICE_ATTR_RW(msi_bus);
@@ -478,7 +484,7 @@ static ssize_t rescan_store(const struct bus_type *bus, const char *buf, size_t 
 }
 static BUS_ATTR_WO(rescan);
 
-static struct attribute *pci_bus_attrs[] = {
+static struct attribute *__safec_nullable pci_bus_attrs[] = {
 	&bus_attr_rescan.attr,
 	NULL,
 };
@@ -539,7 +545,7 @@ static ssize_t bus_rescan_store(struct device *dev,
 
 	if (val) {
 		pci_lock_rescan_remove();
-		if (!pci_is_root_bus(bus) && list_empty(&bus->devices))
+		if (!pci_is_root_bus(bus) && bus->self && list_empty(&bus->devices))
 			pci_rescan_bus_bridge_resize(bus->self);
 		else
 			pci_rescan_bus(bus);
@@ -616,7 +622,7 @@ static ssize_t devspec_show(struct device *dev,
 static DEVICE_ATTR_RO(devspec);
 #endif
 
-static struct attribute *pci_dev_attrs[] = {
+static struct attribute *__safec_nullable pci_dev_attrs[] = {
 	&dev_attr_power_state.attr,
 	&dev_attr_resource.attr,
 	&dev_attr_vendor.attr,
@@ -647,14 +653,14 @@ static struct attribute *pci_dev_attrs[] = {
 	NULL,
 };
 
-static struct attribute *pci_bridge_attrs[] = {
+static struct attribute *__safec_nullable pci_bridge_attrs[] = {
 	&dev_attr_subordinate_bus_number.attr,
 	&dev_attr_secondary_bus_number.attr,
 	&dev_attr_reset_subordinate.attr,
 	NULL,
 };
 
-static struct attribute *pcie_dev_attrs[] = {
+static struct attribute *__safec_nullable pcie_dev_attrs[] = {
 	&dev_attr_current_link_speed.attr,
 	&dev_attr_current_link_width.attr,
 	&dev_attr_max_link_width.attr,
@@ -662,7 +668,7 @@ static struct attribute *pcie_dev_attrs[] = {
 	NULL,
 };
 
-static struct attribute *pcibus_attrs[] = {
+static struct attribute *__safec_nullable pcibus_attrs[] = {
 	&dev_attr_bus_rescan.attr,
 	&dev_attr_cpuaffinity.attr,
 	&dev_attr_cpulistaffinity.attr,
@@ -711,7 +717,7 @@ static ssize_t pci_read_config(struct file *filp, struct kobject *kobj,
 	struct pci_dev *dev = to_pci_dev(kobj_to_dev(kobj));
 	unsigned int size = 64;
 	loff_t init_off = off;
-	u8 *data = (u8 *) buf;
+	u8 *__bidi_indexable data;
 
 	/* Several chips lock up trying to read undefined config space */
 	if (file_ns_capable(filp, &init_user_ns, CAP_SYS_ADMIN))
@@ -727,6 +733,8 @@ static ssize_t pci_read_config(struct file *filp, struct kobject *kobj,
 	} else {
 		size = count;
 	}
+
+	__unsafe { data = __unsafe_forge_bidi_indexable(u8 *, buf, count); }
 
 	pci_config_pm_runtime_get(dev);
 
@@ -786,7 +794,7 @@ static ssize_t pci_write_config(struct file *filp, struct kobject *kobj,
 	struct pci_dev *dev = to_pci_dev(kobj_to_dev(kobj));
 	unsigned int size = count;
 	loff_t init_off = off;
-	u8 *data = (u8 *) buf;
+	u8 *__bidi_indexable data;
 	int ret;
 
 	ret = security_locked_down(LOCKDOWN_PCI_ACCESS);
@@ -795,8 +803,11 @@ static ssize_t pci_write_config(struct file *filp, struct kobject *kobj,
 
 	if (resource_is_exclusive(&dev->driver_exclusive_resource, off,
 				  count)) {
+		const char *__null_terminated comm;
+
+		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
 		pci_warn_once(dev, "%s: Unexpected write to kernel-exclusive config offset %llx",
-			      current->comm, off);
+			      comm, off);
 		add_taint(TAINT_USER, LOCKDEP_STILL_OK);
 	}
 
@@ -806,6 +817,8 @@ static ssize_t pci_write_config(struct file *filp, struct kobject *kobj,
 		size = dev->cfg_size - off;
 		count = size;
 	}
+
+	__unsafe { data = __unsafe_forge_bidi_indexable(u8 *, buf, count); }
 
 	pci_config_pm_runtime_get(dev);
 
@@ -850,7 +863,7 @@ static ssize_t pci_write_config(struct file *filp, struct kobject *kobj,
 }
 static const BIN_ATTR(config, 0644, pci_read_config, pci_write_config, 0);
 
-static const struct bin_attribute *const pci_dev_config_attrs[] = {
+static const struct bin_attribute *__safec_nullable const pci_dev_config_attrs[] = {
 	&bin_attr_config,
 	NULL,
 };
@@ -1150,11 +1163,21 @@ const struct attribute_group *pcibus_groups[] = {
  *
  * Use the regular PCI mapping routines to map a PCI resource into userspace.
  */
+static int pci_resource_attr_bar(const struct bin_attribute *attr)
+{
+	const char *__bidi_indexable name;
+
+	__unsafe {
+		name = __unsafe_forge_bidi_indexable(const char *, attr->attr.name, 9);
+	}
+	return name[8] - '0';
+}
+
 static int pci_mmap_resource(struct kobject *kobj, const struct bin_attribute *attr,
 			     struct vm_area_struct *vma, int write_combine)
 {
 	struct pci_dev *pdev = to_pci_dev(kobj_to_dev(kobj));
-	int bar = (unsigned long)attr->private;
+	int bar = pci_resource_attr_bar(attr);
 	enum pci_mmap_state mmap_type;
 	int ret;
 
@@ -1198,7 +1221,7 @@ static ssize_t pci_resource_io(struct file *filp, struct kobject *kobj,
 {
 #ifdef CONFIG_HAS_IOPORT
 	struct pci_dev *pdev = to_pci_dev(kobj_to_dev(kobj));
-	int bar = (unsigned long)attr->private;
+	int bar = pci_resource_attr_bar(attr);
 	unsigned long port = off;
 
 	if (!pci_resource_is_io(pdev, bar))
@@ -1215,24 +1238,40 @@ static ssize_t pci_resource_io(struct file *filp, struct kobject *kobj,
 	if (!IS_ALIGNED(port, count))
 		return -EINVAL;
 
+	char *__bidi_indexable b;
+
+	__unsafe { b = __unsafe_forge_bidi_indexable(char *, buf, count); }
+
 	switch (count) {
 	case 1:
 		if (write)
-			outb(*(u8 *)buf, port);
+			outb(*(u8 *)b, port);
 		else
-			*(u8 *)buf = inb(port);
+			*(u8 *)b = inb(port);
 		return 1;
 	case 2:
-		if (write)
-			outw(*(u16 *)buf, port);
-		else
-			*(u16 *)buf = inw(port);
+		if (write) {
+			u16 val;
+
+			memcpy(&val, b, sizeof(val));
+			outw(val, port);
+		} else {
+			u16 val = inw(port);
+
+			memcpy(b, &val, sizeof(val));
+		}
 		return 2;
 	case 4:
-		if (write)
-			outl(*(u32 *)buf, port);
-		else
-			*(u32 *)buf = inl(port);
+		if (write) {
+			u32 val;
+
+			memcpy(&val, b, sizeof(val));
+			outl(val, port);
+		} else {
+			u32 val = inl(port);
+
+			memcpy(b, &val, sizeof(val));
+		}
 		return 4;
 	}
 	return -EINVAL;
@@ -1267,7 +1306,7 @@ static loff_t pci_llseek_resource(struct file *filep,
 				  loff_t offset, int whence)
 {
 	struct pci_dev *pdev = to_pci_dev(kobj_to_dev(kobj));
-	int bar = (unsigned long)attr->private;
+	int bar = pci_resource_attr_bar(attr);
 
 	return fixed_size_llseek(filep, offset, whence,
 				 pci_resource_len(pdev, bar));
@@ -1299,7 +1338,6 @@ static int pci_mmap_resource_io_unsupported(struct file *filp,
 #define pci_dev_resource_io_attr(_bar)					\
 static const struct bin_attribute pci_dev_resource##_bar##_io_attr = {	\
 	.attr = { .name = "resource" __stringify(_bar), .mode = 0600 },	\
-	.private = (void *)(unsigned long)(_bar),			\
 	.read = pci_read_resource,					\
 	.write = pci_write_resource,					\
 	__PCI_RESOURCE_IO_MMAP_ATTRS					\
@@ -1308,7 +1346,6 @@ static const struct bin_attribute pci_dev_resource##_bar##_io_attr = {	\
 #define pci_dev_resource_uc_attr(_bar)					\
 static const struct bin_attribute pci_dev_resource##_bar##_uc_attr = {	\
 	.attr = { .name = "resource" __stringify(_bar), .mode = 0600 },	\
-	.private = (void *)(unsigned long)(_bar),			\
 	.f_mapping = iomem_get_mapping,					\
 	.llseek = pci_llseek_resource,					\
 	.mmap = pci_mmap_resource_uc,					\
@@ -1317,7 +1354,6 @@ static const struct bin_attribute pci_dev_resource##_bar##_uc_attr = {	\
 #define pci_dev_resource_wc_attr(_bar)						\
 static const struct bin_attribute pci_dev_resource##_bar##_wc_attr = {	      \
 	.attr = { .name = "resource" __stringify(_bar) "_wc", .mode = 0600 }, \
-	.private = (void *)(unsigned long)(_bar),			      \
 	.f_mapping = iomem_get_mapping,					      \
 	.llseek = pci_llseek_resource,					      \
 	.mmap = pci_mmap_resource_wc,					      \
@@ -1400,7 +1436,7 @@ pci_dev_resource_wc_attr(3);
 pci_dev_resource_wc_attr(4);
 pci_dev_resource_wc_attr(5);
 
-static const struct bin_attribute *const pci_dev_resource_io_attrs[] = {
+static const struct bin_attribute *__safec_nullable const pci_dev_resource_io_attrs[] = {
 	&pci_dev_resource0_io_attr,
 	&pci_dev_resource1_io_attr,
 	&pci_dev_resource2_io_attr,
@@ -1410,7 +1446,7 @@ static const struct bin_attribute *const pci_dev_resource_io_attrs[] = {
 	NULL,
 };
 
-static const struct bin_attribute *const pci_dev_resource_uc_attrs[] = {
+static const struct bin_attribute *__safec_nullable const pci_dev_resource_uc_attrs[] = {
 	&pci_dev_resource0_uc_attr,
 	&pci_dev_resource1_uc_attr,
 	&pci_dev_resource2_uc_attr,
@@ -1420,7 +1456,7 @@ static const struct bin_attribute *const pci_dev_resource_uc_attrs[] = {
 	NULL,
 };
 
-static const struct bin_attribute *const pci_dev_resource_wc_attrs[] = {
+static const struct bin_attribute *__safec_nullable const pci_dev_resource_wc_attrs[] = {
 	&pci_dev_resource0_wc_attr,
 	&pci_dev_resource1_wc_attr,
 	&pci_dev_resource2_wc_attr,
@@ -1448,7 +1484,7 @@ static const struct attribute_group pci_dev_resource_wc_attr_group = {
 	.bin_size = pci_dev_resource_bin_size,
 };
 
-static const struct attribute_group *pci_dev_resource_attr_groups[] = {
+static const struct attribute_group *__safec_nullable pci_dev_resource_attr_groups[] = {
 	&pci_dev_resource_io_attr_group,
 	&pci_dev_resource_uc_attr_group,
 	&pci_dev_resource_wc_attr_group,
@@ -1474,9 +1510,11 @@ static ssize_t pci_write_rom(struct file *filp, struct kobject *kobj,
 			     loff_t off, size_t count)
 {
 	struct pci_dev *pdev = to_pci_dev(kobj_to_dev(kobj));
+	const char *__null_terminated s;
 	bool enable;
 
-	if (kstrtobool(buf, &enable))
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, buf); }
+	if (kstrtobool(s, &enable))
 		return -EINVAL;
 
 	pdev->rom_attr_enabled = enable;
@@ -1501,7 +1539,7 @@ static ssize_t pci_read_rom(struct file *filp, struct kobject *kobj,
 			    loff_t off, size_t count)
 {
 	struct pci_dev *pdev = to_pci_dev(kobj_to_dev(kobj));
-	void __iomem *rom;
+	void __iomem *__single rom;
 	size_t size;
 
 	if (!pdev->rom_attr_enabled)
@@ -1514,10 +1552,15 @@ static ssize_t pci_read_rom(struct file *filp, struct kobject *kobj,
 	if (off >= size)
 		count = 0;
 	else {
+		u8 __iomem *__bidi_indexable rom_b;
+
 		if (off + count > size)
 			count = size - off;
 
-		memcpy_fromio(buf, rom + off, count);
+		__unsafe {
+			rom_b = __unsafe_forge_bidi_indexable(u8 __iomem *, rom, size);
+		}
+		memcpy_fromio(buf, rom_b + off, count);
 	}
 	pci_unmap_rom(pdev, rom);
 
@@ -1525,7 +1568,7 @@ static ssize_t pci_read_rom(struct file *filp, struct kobject *kobj,
 }
 static const BIN_ATTR(rom, 0600, pci_read_rom, pci_write_rom, 0);
 
-static const struct bin_attribute *const pci_dev_rom_attrs[] = {
+static const struct bin_attribute *__safec_nullable const pci_dev_rom_attrs[] = {
 	&bin_attr_rom,
 	NULL,
 };
@@ -1579,7 +1622,7 @@ static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_WO(reset);
 
-static struct attribute *pci_dev_reset_attrs[] = {
+static struct attribute *__safec_nullable pci_dev_reset_attrs[] = {
 	&dev_attr_reset.attr,
 	NULL,
 };
@@ -1608,12 +1651,18 @@ static ssize_t reset_method_show(struct device *dev,
 	int i, m;
 
 	for (i = 0; i < PCI_NUM_RESET_METHODS; i++) {
+		const char *__null_terminated sep = len ? " " : "";
+		const char *__null_terminated mname;
+
 		m = pdev->reset_methods[i];
 		if (!m)
 			break;
 
-		len += sysfs_emit_at(buf, len, "%s%s", len ? " " : "",
-				     pci_reset_fn_methods[m].name);
+		__unsafe {
+			mname = __unsafe_forge_null_terminated(
+				const char *, pci_reset_fn_methods[m].name);
+		}
+		len += sysfs_emit_at(buf, len, "%s%s", sep, mname);
 	}
 
 	if (len)
@@ -1627,7 +1676,13 @@ static int reset_method_lookup(const char *name)
 	int m;
 
 	for (m = 1; m < PCI_NUM_RESET_METHODS; m++) {
-		if (sysfs_streq(name, pci_reset_fn_methods[m].name))
+		const char *__null_terminated mname;
+
+		__unsafe {
+			mname = __unsafe_forge_null_terminated(
+				const char *, pci_reset_fn_methods[m].name);
+		}
+		if (sysfs_streq(name, mname))
 			return m;
 	}
 
@@ -1639,7 +1694,8 @@ static ssize_t reset_method_store(struct device *dev,
 				  const char *buf, size_t count)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	char *tmp_options, *name;
+	char *__single tmp_options;
+	char *name;
 	int m, n;
 	u8 reset_methods[PCI_NUM_RESET_METHODS] = {};
 
@@ -1664,21 +1720,30 @@ static ssize_t reset_method_store(struct device *dev,
 
 	n = 0;
 	tmp_options = options;
-	while ((name = strsep(&tmp_options, " ")) != NULL) {
-		if (sysfs_streq(name, ""))
+	while (true) {
+		const char *__null_terminated name_s;
+
+		__unsafe { name = strsep(&tmp_options, " "); }
+		if (!name)
+			break;
+		__unsafe { name_s = __unsafe_forge_null_terminated(const char *, name); }
+		if (sysfs_streq(name_s, ""))
 			continue;
 
-		name = strim(name);
+		__unsafe {
+			name = strim(name);
+			name_s = __unsafe_forge_null_terminated(const char *, name);
+		}
 
 		/* Leave previous methods unchanged if input is invalid */
-		m = reset_method_lookup(name);
+		m = reset_method_lookup(name_s);
 		if (!m) {
-			pci_err(pdev, "Invalid reset method '%s'", name);
+			pci_err(pdev, "Invalid reset method '%s'", name_s);
 			return -EINVAL;
 		}
 
 		if (pci_reset_fn_methods[m].reset_fn(pdev, PCI_RESET_PROBE)) {
-			pci_err(pdev, "Unsupported reset method '%s'", name);
+			pci_err(pdev, "Unsupported reset method '%s'", name_s);
 			return -EINVAL;
 		}
 
@@ -1701,7 +1766,7 @@ static ssize_t reset_method_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(reset_method);
 
-static struct attribute *pci_dev_reset_method_attrs[] = {
+static struct attribute *__safec_nullable pci_dev_reset_method_attrs[] = {
 	&dev_attr_reset_method.attr,
 	NULL,
 };
@@ -1804,7 +1869,7 @@ pci_dev_resource_resize_attr(3);
 pci_dev_resource_resize_attr(4);
 pci_dev_resource_resize_attr(5);
 
-static struct attribute *resource_resize_attrs[] = {
+static struct attribute *__safec_nullable resource_resize_attrs[] = {
 	&dev_attr_resource0_resize.attr,
 	&dev_attr_resource1_resize.attr,
 	&dev_attr_resource2_resize.attr,
@@ -1828,7 +1893,7 @@ static const struct attribute_group pci_dev_resource_resize_attr_group = {
 };
 #endif
 
-static struct attribute *pci_dev_dev_attrs[] = {
+static struct attribute *__safec_nullable pci_dev_dev_attrs[] = {
 	&dev_attr_boot_vga.attr,
 	&dev_attr_serial_number.attr,
 	NULL,
@@ -1849,7 +1914,7 @@ static umode_t pci_dev_attrs_are_visible(struct kobject *kobj,
 	return 0;
 }
 
-static struct attribute *pci_dev_hp_attrs[] = {
+static struct attribute *__safec_nullable pci_dev_hp_attrs[] = {
 	&dev_attr_remove.attr,
 	&dev_attr_dev_rescan.attr,
 	NULL,

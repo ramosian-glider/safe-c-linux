@@ -13,12 +13,14 @@
 static inline void iomap_iter_clean_fbatch(const struct iomap_iter *iter,
 		struct iomap *iomap)
 {
-	if (!iter->fbatch)
+	struct folio_batch *__safec_nullable fbatch = iter->fbatch;
+
+	if (!fbatch)
 		return;
 	iomap->flags &= ~IOMAP_F_FOLIO_BATCH;
-	if (folio_batch_count(iter->fbatch)) {
-		folio_batch_release(iter->fbatch);
-		folio_batch_reinit(iter->fbatch);
+	if (folio_batch_count(fbatch)) {
+		folio_batch_release(fbatch);
+		folio_batch_reinit(fbatch);
 	}
 }
 

@@ -21,9 +21,12 @@ static inline void pci_msi_unmask(struct msi_desc *desc, u32 mask)
 	pci_msi_update_mask(desc, mask, 0);
 }
 
-static inline void __iomem *pci_msix_desc_addr(struct msi_desc *desc)
+__unsafe static inline void __iomem *pci_msix_desc_addr(struct msi_desc *desc)
 {
-	return desc->pci.mask_base + desc->msi_index * PCI_MSIX_ENTRY_SIZE;
+	return __unsafe_forge_single(
+		void __iomem *,
+		(unsigned long)desc->pci.mask_base +
+			desc->msi_index * PCI_MSIX_ENTRY_SIZE);
 }
 
 /*
@@ -32,19 +35,22 @@ static inline void __iomem *pci_msix_desc_addr(struct msi_desc *desc)
  * that the device state is up to date, or returning out of this file.
  * It does not affect the msi_desc::msix_ctrl cache either. Use with care!
  */
-static inline void pci_msix_write_vector_ctrl(struct msi_desc *desc, u32 ctrl)
+__unsafe static inline void pci_msix_write_vector_ctrl(struct msi_desc *desc, u32 ctrl)
 {
-	void __iomem *desc_addr = pci_msix_desc_addr(desc);
+	void __iomem *__single desc_addr = pci_msix_desc_addr(desc);
 
 	/* The Table is unreachable while the Link is down */
 	if (pci_channel_offline(msi_desc_to_pci_dev(desc)))
 		return;
 
 	if (desc->pci.msi_attrib.can_mask)
-		writel(ctrl, desc_addr + PCI_MSIX_ENTRY_VECTOR_CTRL);
+		writel(ctrl, __unsafe_forge_single(
+			       void __iomem *,
+			       (unsigned long)desc_addr +
+				       PCI_MSIX_ENTRY_VECTOR_CTRL));
 }
 
-static inline void pci_msix_mask(struct msi_desc *desc)
+__unsafe static inline void pci_msix_mask(struct msi_desc *desc)
 {
 	desc->pci.msix_ctrl |= PCI_MSIX_ENTRY_CTRL_MASKBIT;
 
@@ -56,13 +62,13 @@ static inline void pci_msix_mask(struct msi_desc *desc)
 	readl(desc->pci.mask_base);
 }
 
-static inline void pci_msix_unmask(struct msi_desc *desc)
+__unsafe static inline void pci_msix_unmask(struct msi_desc *desc)
 {
 	desc->pci.msix_ctrl &= ~PCI_MSIX_ENTRY_CTRL_MASKBIT;
 	pci_msix_write_vector_ctrl(desc, desc->pci.msix_ctrl);
 }
 
-static inline void __pci_msi_mask_desc(struct msi_desc *desc, u32 mask)
+__unsafe static inline void __pci_msi_mask_desc(struct msi_desc *desc, u32 mask)
 {
 	if (desc->pci.msi_attrib.is_msix)
 		pci_msix_mask(desc);
@@ -70,7 +76,7 @@ static inline void __pci_msi_mask_desc(struct msi_desc *desc, u32 mask)
 		pci_msi_mask(desc, mask);
 }
 
-static inline void __pci_msi_unmask_desc(struct msi_desc *desc, u32 mask)
+__unsafe static inline void __pci_msi_unmask_desc(struct msi_desc *desc, u32 mask)
 {
 	if (desc->pci.msi_attrib.is_msix)
 		pci_msix_unmask(desc);
@@ -84,7 +90,7 @@ static inline void __pci_msi_unmask_desc(struct msi_desc *desc, u32 mask)
  * reliably as devices without an INTx disable bit will then generate a
  * level IRQ which will never be cleared.
  */
-static inline __attribute_const__ u32 msi_multi_mask(struct msi_desc *desc)
+__unsafe static inline u32 msi_multi_mask(struct msi_desc *desc)
 {
 	/* Don't shift by >= width of type */
 	if (desc->pci.msi_attrib.multi_cap >= 5)

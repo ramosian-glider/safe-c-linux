@@ -59,19 +59,25 @@ static inline __pure u32 encode_tail(int cpu, int idx)
 	return tail;
 }
 
-static inline __pure struct mcs_spinlock *decode_tail(u32 tail,
+__unsafe static inline __pure struct mcs_spinlock *decode_tail(u32 tail,
 						      struct qnode __percpu *qnodes)
 {
 	int cpu = (tail >> _Q_TAIL_CPU_OFFSET) - 1;
 	int idx = (tail &  _Q_TAIL_IDX_MASK) >> _Q_TAIL_IDX_OFFSET;
+	struct qnode *__unsafe_indexable qn =
+		(struct qnode *__unsafe_indexable)qnodes;
 
-	return per_cpu_ptr(&qnodes[idx].mcs, cpu);
+	return per_cpu_ptr(&qn[idx].mcs, cpu);
 }
 
 static inline __pure
 struct mcs_spinlock *grab_mcs_node(struct mcs_spinlock *base, int idx)
 {
-	return &((struct qnode *)base + idx)->mcs;
+	__unsafe {
+		struct qnode *qbase = (struct qnode *)base;
+
+		return &qbase[idx].mcs;
+	}
 }
 
 #define _Q_LOCKED_PENDING_MASK (_Q_LOCKED_MASK | _Q_PENDING_MASK)
@@ -98,7 +104,7 @@ static __always_inline void clear_pending(struct qspinlock *lock)
  */
 static __always_inline void clear_pending_set_locked(struct qspinlock *lock)
 {
-	WRITE_ONCE(lock->locked_pending, _Q_LOCKED_VAL);
+	__unsafe { WRITE_ONCE(lock->locked_pending, _Q_LOCKED_VAL); }
 }
 
 /*
@@ -117,8 +123,10 @@ static __always_inline u32 xchg_tail(struct qspinlock *lock, u32 tail)
 	 * We can use relaxed semantics since the caller ensures that the
 	 * MCS node is properly initialized before updating the tail.
 	 */
-	return (u32)xchg_relaxed(&lock->tail,
-				 tail >> _Q_TAIL_OFFSET) << _Q_TAIL_OFFSET;
+	__unsafe {
+		return (u32)xchg_relaxed(&lock->tail,
+					 tail >> _Q_TAIL_OFFSET) << _Q_TAIL_OFFSET;
+	}
 }
 
 #else /* _Q_PENDING_BITS == 8 */

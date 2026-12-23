@@ -146,10 +146,10 @@ static inline void mei_hbm_hdr(struct mei_msg_hdr *mei_hdr, size_t length)
  * @buf: buffer for cl header
  * @len: buffer length
  */
-static inline
+__unsafe static inline
 void mei_hbm_cl_hdr(struct mei_cl *cl, u8 hbm_cmd, void *buf, size_t len)
 {
-	struct mei_hbm_cl_cmd *cmd = buf;
+	struct mei_hbm_cl_cmd *__single cmd = buf;
 
 	memset(cmd, 0, len);
 
@@ -204,8 +204,8 @@ bool mei_hbm_cl_addr_equal(struct mei_cl *cl, struct mei_hbm_cl_cmd *cmd)
  *
  * Return: the recipient client or NULL if not found
  */
-static inline
-struct mei_cl *mei_hbm_cl_find_by_cmd(struct mei_device *dev, void *buf)
+__unsafe static inline
+struct mei_cl *__safec_nullable mei_hbm_cl_find_by_cmd(struct mei_device *dev, void *buf)
 {
 	struct mei_hbm_cl_cmd *cmd = (struct mei_hbm_cl_cmd *)buf;
 	struct mei_cl *cl;
@@ -468,10 +468,13 @@ static int mei_hbm_fw_add_cl_req(struct mei_device *dev,
 	int ret;
 	u8 status = MEI_HBMS_SUCCESS;
 
+	struct hbm_props_response props;
+
 	BUILD_BUG_ON(sizeof(struct hbm_add_client_request) !=
 			sizeof(struct hbm_props_response));
 
-	ret = mei_hbm_me_cl_add(dev, (struct hbm_props_response *)req);
+	memcpy(&props, req, sizeof(props));
+	ret = mei_hbm_me_cl_add(dev, &props);
 	if (ret)
 		status = !MEI_HBMS_SUCCESS;
 
@@ -518,7 +521,7 @@ int mei_hbm_cl_notify_req(struct mei_device *dev,
  *
  * Return:  MEI_FOP_NOTIFY_START or MEI_FOP_NOTIFY_STOP;
  */
-static inline enum mei_cb_file_ops notify_res_to_fop(struct mei_hbm_cl_cmd *cmd)
+__unsafe static inline enum mei_cb_file_ops notify_res_to_fop(struct mei_hbm_cl_cmd *cmd)
 {
 	struct hbm_notification_response *rs =
 		(struct hbm_notification_response *)cmd;
@@ -534,7 +537,7 @@ static inline enum mei_cb_file_ops notify_res_to_fop(struct mei_hbm_cl_cmd *cmd)
  * @cl: mei host client
  * @cmd: client notification start response command
  */
-static void mei_hbm_cl_notify_start_res(struct mei_device *dev,
+__unsafe static void mei_hbm_cl_notify_start_res(struct mei_device *dev,
 					struct mei_cl *cl,
 					struct mei_hbm_cl_cmd *cmd)
 {
@@ -560,7 +563,7 @@ static void mei_hbm_cl_notify_start_res(struct mei_device *dev,
  * @cl: mei host client
  * @cmd: client notification stop response command
  */
-static void mei_hbm_cl_notify_stop_res(struct mei_device *dev,
+__unsafe static void mei_hbm_cl_notify_stop_res(struct mei_device *dev,
 				       struct mei_cl *cl,
 				       struct mei_hbm_cl_cmd *cmd)
 {
@@ -978,7 +981,8 @@ static void mei_hbm_cl_connect_res(struct mei_device *dev, struct mei_cl *cl,
 	else {
 		cl->state = MEI_FILE_DISCONNECT_REPLY;
 		if (rs->status == MEI_CL_CONN_NOT_FOUND) {
-			mei_me_cl_del(dev, cl->me_cl);
+			if (cl->me_cl)
+				mei_me_cl_del(dev, cl->me_cl);
 			if (dev->dev_state == MEI_DEV_ENABLED)
 				schedule_work(&dev->bus_rescan_work);
 		}
@@ -1479,7 +1483,10 @@ int mei_hbm_dispatch(struct mei_device *dev, struct mei_msg_hdr *hdr)
 			return -EPROTO;
 		}
 
-		props_res = (struct hbm_props_response *)mei_msg;
+		struct hbm_props_response props;
+
+		memcpy(&props, mei_msg, sizeof(props));
+		props_res = &props;
 
 		if (props_res->status == MEI_HBMS_CLIENT_NOT_FOUND) {
 			dev_dbg(&dev->dev, "hbm: properties response: %d CLIENT_NOT_FOUND\n",
@@ -1574,7 +1581,10 @@ int mei_hbm_dispatch(struct mei_device *dev, struct mei_msg_hdr *hdr)
 				dev->dev_state, dev->hbm_state);
 			return -EPROTO;
 		}
-		add_cl_req = (struct hbm_add_client_request *)mei_msg;
+		struct hbm_add_client_request add_req;
+
+		memcpy(&add_req, mei_msg, sizeof(add_req));
+		add_cl_req = &add_req;
 		ret = mei_hbm_fw_add_cl_req(dev, add_cl_req);
 		if (ret) {
 			dev_err(&dev->dev, "hbm: add client: failed to send response %d\n",

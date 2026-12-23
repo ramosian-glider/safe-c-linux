@@ -30,7 +30,7 @@
 static int broken_hp_bios_irq9;
 static int acer_tm360_irqrouting;
 
-static struct irq_routing_table *pirq_table;
+static struct irq_routing_table *__safec_nullable pirq_table;
 
 static int pirq_enable_irq(struct pci_dev *dev);
 static void pirq_disable_irq(struct pci_dev *dev);
@@ -48,18 +48,18 @@ static int pirq_penalty[16] = {
 };
 
 struct irq_router {
-	char *name;
+	const char *name;
 	u16 vendor, device;
-	int (*get)(struct pci_dev *router, struct pci_dev *dev, int pirq);
-	int (*set)(struct pci_dev *router, struct pci_dev *dev, int pirq,
+	int (*__safec_nullable get)(struct pci_dev *router, struct pci_dev *dev, int pirq);
+	int (*__safec_nullable set)(struct pci_dev *router, struct pci_dev *dev, int pirq,
 		int new);
-	int (*lvl)(struct pci_dev *router, struct pci_dev *dev, int pirq,
+	int (*__safec_nullable lvl)(struct pci_dev *router, struct pci_dev *dev, int pirq,
 		int irq);
 };
 
 struct irq_router_handler {
 	u16 vendor;
-	int (*probe)(struct irq_router *r, struct pci_dev *router, u16 device);
+	int (*__safec_nullable probe)(struct irq_router *r, struct pci_dev *router, u16 device);
 };
 
 int (*pcibios_enable_irq)(struct pci_dev *dev) = pirq_enable_irq;
@@ -70,27 +70,30 @@ void (*pcibios_disable_irq)(struct pci_dev *dev) = pirq_disable_irq;
  *  and perform checksum verification.
  */
 
-static inline struct irq_routing_table *pirq_check_routing_table(u8 *addr,
-								 u8 *limit)
+static inline struct irq_routing_table *__safec_nullable
+pirq_check_routing_table(u8 *__unsafe_indexable addr,
+			 u8 *__safec_nullable __unsafe_indexable limit)
 {
-	struct irq_routing_table *rt;
+	struct irq_routing_table *__single rt;
 	int i;
 	u8 sum;
 
-	rt = (struct irq_routing_table *)addr;
-	if (rt->signature != PIRQ_SIGNATURE ||
-	    rt->version != PIRQ_VERSION ||
-	    rt->size % 16 ||
-	    rt->size < sizeof(struct irq_routing_table) ||
-	    (limit && rt->size > limit - addr))
-		return NULL;
-	sum = 0;
-	for (i = 0; i < rt->size; i++)
-		sum += addr[i];
-	if (!sum) {
-		DBG(KERN_DEBUG "PCI: Interrupt Routing Table found at 0x%lx\n",
-		    __pa(rt));
-		return rt;
+	__unsafe {
+		rt = __unsafe_forge_single(struct irq_routing_table *, addr);
+		if (rt->signature != PIRQ_SIGNATURE ||
+		    rt->version != PIRQ_VERSION ||
+		    rt->size % 16 ||
+		    rt->size < sizeof(struct irq_routing_table) ||
+		    (limit && rt->size > limit - addr))
+			return NULL;
+		sum = 0;
+		for (i = 0; i < rt->size; i++)
+			sum += addr[i];
+		if (!sum) {
+			DBG(KERN_DEBUG "PCI: Interrupt Routing Table found at 0x%lx\n",
+			    __pa(rt));
+			return rt;
+		}
 	}
 	return NULL;
 }
@@ -123,78 +126,91 @@ static inline struct irq_routing_table *pirq_check_routing_table(u8 *addr,
  * in a $PIR table provided elsewhere.  In that case this code will not
  * be reached though as the $PIR table will have been chosen instead.
  */
-static inline struct irq_routing_table *pirq_convert_irt_table(u8 *addr,
-							       u8 *limit)
+static inline struct irq_routing_table *__safec_nullable
+pirq_convert_irt_table(u8 *__unsafe_indexable addr,
+		       u8 *__unsafe_indexable limit)
 {
-	struct irt_routing_table *ir;
-	struct irq_routing_table *rt;
+	struct irt_routing_table *__single ir;
+	struct irq_routing_table *__single rt;
+	struct irq_info *__unsafe_indexable ir_slots;
+	struct irq_info *__unsafe_indexable rt_slots;
+	u8 *__unsafe_indexable rt_bytes;
 	u16 size;
 	u8 sum;
 	int i;
 
-	ir = (struct irt_routing_table *)addr;
-	if (ir->signature != IRT_SIGNATURE || !ir->used || ir->size < ir->used)
-		return NULL;
+	__unsafe {
+		ir = __unsafe_forge_single(struct irt_routing_table *, addr);
+		if (ir->signature != IRT_SIGNATURE || !ir->used || ir->size < ir->used)
+			return NULL;
 
-	size = struct_size(ir, slots, ir->used);
-	if (size > limit - addr)
-		return NULL;
+		size = struct_size(ir, slots, ir->used);
+		if (size > limit - addr)
+			return NULL;
 
-	DBG(KERN_DEBUG "PCI: $IRT Interrupt Routing Table found at 0x%lx\n",
-	    __pa(ir));
+		DBG(KERN_DEBUG "PCI: $IRT Interrupt Routing Table found at 0x%lx\n",
+		    __pa(ir));
 
-	size = struct_size(rt, slots, ir->used);
-	rt = kzalloc(size, GFP_KERNEL);
-	if (!rt)
-		return NULL;
+		size = struct_size(rt, slots, ir->used);
+		rt = kzalloc(size, GFP_KERNEL);
+		if (!rt)
+			return NULL;
 
-	rt->signature = PIRQ_SIGNATURE;
-	rt->version = PIRQ_VERSION;
-	rt->size = size;
-	rt->exclusive_irqs = ir->exclusive_irqs;
-	for (i = 0; i < ir->used; i++)
-		rt->slots[i] = ir->slots[i];
+		rt->signature = PIRQ_SIGNATURE;
+		rt->version = PIRQ_VERSION;
+		rt->size = size;
+		rt->exclusive_irqs = ir->exclusive_irqs;
+		ir_slots = (struct irq_info *__unsafe_indexable)ir->slots;
+		rt_slots = (struct irq_info *__unsafe_indexable)rt->slots;
+		for (i = 0; i < ir->used; i++)
+			rt_slots[i] = ir_slots[i];
 
-	addr = (u8 *)rt;
-	sum = 0;
-	for (i = 0; i < size; i++)
-		sum += addr[i];
-	rt->checksum = -sum;
+		rt_bytes = (u8 *__unsafe_indexable)rt;
+		sum = 0;
+		for (i = 0; i < size; i++)
+			sum += rt_bytes[i];
+		rt->checksum = -sum;
 
-	return rt;
+		return rt;
+	}
 }
 
 /*
  *  Search 0xf0000 -- 0xfffff for the PCI IRQ Routing Table.
  */
 
-static struct irq_routing_table * __init pirq_find_routing_table(void)
+static struct irq_routing_table *__safec_nullable __init pirq_find_routing_table(void)
 {
-	u8 * const bios_start = (u8 *)__va(0xf0000);
-	u8 * const bios_end = (u8 *)__va(0x100000);
-	u8 *addr;
+	u8 *__unsafe_indexable bios_start;
+	u8 *__unsafe_indexable bios_end;
+	u8 *__unsafe_indexable addr;
 	struct irq_routing_table *rt;
 
-	if (pirq_table_addr) {
-		rt = pirq_check_routing_table((u8 *)__va(pirq_table_addr),
-					      NULL);
-		if (rt)
-			return rt;
-		printk(KERN_WARNING "PCI: PIRQ table NOT found at pirqaddr\n");
-	}
-	for (addr = bios_start;
-	     addr < bios_end - sizeof(struct irq_routing_table);
-	     addr += 16) {
-		rt = pirq_check_routing_table(addr, bios_end);
-		if (rt)
-			return rt;
-	}
-	for (addr = bios_start;
-	     addr < bios_end - sizeof(struct irt_routing_table);
-	     addr++) {
-		rt = pirq_convert_irt_table(addr, bios_end);
-		if (rt)
-			return rt;
+	__unsafe {
+		bios_start = (u8 *__unsafe_indexable)__va(0xf0000);
+		bios_end = (u8 *__unsafe_indexable)__va(0x100000);
+		if (pirq_table_addr) {
+			rt = pirq_check_routing_table(
+				(u8 *__unsafe_indexable)__va(pirq_table_addr),
+				NULL);
+			if (rt)
+				return rt;
+			printk(KERN_WARNING "PCI: PIRQ table NOT found at pirqaddr\n");
+		}
+		for (addr = bios_start;
+		     addr < bios_end - sizeof(struct irq_routing_table);
+		     addr += 16) {
+			rt = pirq_check_routing_table(addr, bios_end);
+			if (rt)
+				return rt;
+		}
+		for (addr = bios_start;
+		     addr < bios_end - sizeof(struct irt_routing_table);
+		     addr++) {
+			rt = pirq_convert_irt_table(addr, bios_end);
+			if (rt)
+				return rt;
+		}
 	}
 	return NULL;
 }
@@ -208,13 +224,17 @@ static struct irq_routing_table * __init pirq_find_routing_table(void)
 static void __init pirq_peer_trick(void)
 {
 	struct irq_routing_table *rt = pirq_table;
+	struct irq_info *__unsafe_indexable slots;
 	u8 busmap[256];
 	int i;
 	struct irq_info *e;
 
+	if (!rt)
+		return;
 	memset(busmap, 0, sizeof(busmap));
+	__unsafe { slots = (struct irq_info *__unsafe_indexable)rt->slots; }
 	for (i = 0; i < (rt->size - sizeof(struct irq_routing_table)) / sizeof(struct irq_info); i++) {
-		e = &rt->slots[i];
+		__unsafe { e = __unsafe_forge_single(struct irq_info *, &slots[i]); }
 #ifdef DEBUG
 		{
 			int j;
@@ -245,12 +265,14 @@ void elcr_set_level_irq(unsigned int irq)
 	unsigned char mask = 1 << (irq & 7);
 	unsigned int port = PIC_ELCR1 + (irq >> 3);
 	unsigned char val;
-	static u16 elcr_irq_mask;
+	__unsafe static u16 elcr_irq_mask;
 
-	if (irq >= 16 || (1 << irq) & elcr_irq_mask)
-		return;
+	__unsafe {
+		if (irq >= 16 || (1 << irq) & elcr_irq_mask)
+			return;
 
-	elcr_irq_mask |= (1 << irq);
+		elcr_irq_mask |= (1 << irq);
+	}
 	printk(KERN_DEBUG "PCI: setting IRQ %u as level-triggered\n", irq);
 	val = inb(port);
 	if (!(val & mask)) {
@@ -963,7 +985,7 @@ static int pirq_bios_set(struct pci_dev *router, struct pci_dev *dev, int pirq, 
 
 static __init int intel_router_probe(struct irq_router *r, struct pci_dev *router, u16 device)
 {
-	static struct pci_device_id __initdata pirq_440gx[] = {
+	static const struct pci_device_id __initconst pirq_440gx[] = {
 		{ PCI_DEVICE(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_82443GX_0) },
 		{ PCI_DEVICE(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_82443GX_2) },
 		{ },
@@ -1256,7 +1278,7 @@ static __initdata struct irq_router_handler pirq_routers[] = {
 	{ 0, NULL }
 };
 static struct irq_router pirq_router;
-static struct pci_dev *pirq_router_dev;
+static struct pci_dev *__safec_nullable pirq_router_dev;
 
 
 /*
@@ -1275,11 +1297,11 @@ static bool __init pirq_try_router(struct irq_router *r,
 
 	for (h = pirq_routers; h->vendor; h++) {
 		/* First look for a router match */
-		if (rt->rtr_vendor == h->vendor &&
+		if (rt->rtr_vendor == h->vendor && h->probe &&
 		    h->probe(r, dev, rt->rtr_device))
 			return true;
 		/* Fall back to a device match */
-		if (dev->vendor == h->vendor &&
+		if (dev->vendor == h->vendor && h->probe &&
 		    h->probe(r, dev, dev->device))
 			return true;
 	}
@@ -1290,6 +1312,9 @@ static void __init pirq_find_router(struct irq_router *r)
 {
 	struct irq_routing_table *rt = pirq_table;
 	struct pci_dev *dev;
+
+	if (!rt)
+		return;
 
 #ifdef CONFIG_PCI_BIOS
 	if (!rt->signature) {
@@ -1341,22 +1366,31 @@ static void __init pirq_find_router(struct irq_router *r)
  * for motherboard devices, so if a complete match is found, then give
  * it precedence over a slot match.
  */
-static struct irq_info *pirq_get_dev_info(struct pci_dev *dev)
+static struct irq_info *__safec_nullable pirq_get_dev_info(struct pci_dev *dev)
 {
 	struct irq_routing_table *rt = pirq_table;
-	int entries = (rt->size - sizeof(struct irq_routing_table)) /
-		sizeof(struct irq_info);
+	int entries;
 	struct irq_info *slotinfo = NULL;
-	struct irq_info *info;
+	struct irq_info *__unsafe_indexable info;
 
-	for (info = rt->slots; entries--; info++)
-		if (info->bus == dev->bus->number) {
-			if (info->devfn == dev->devfn)
-				return info;
+	if (!rt)
+		return NULL;
+	entries = (rt->size - sizeof(struct irq_routing_table)) /
+		sizeof(struct irq_info);
+	__unsafe { info = (struct irq_info *__unsafe_indexable)rt->slots; }
+	for (; entries--; ) {
+		struct irq_info *__single cur;
+
+		__unsafe { cur = __unsafe_forge_single(struct irq_info *, info); }
+		if (cur->bus == dev->bus->number) {
+			if (cur->devfn == dev->devfn)
+				return cur;
 			if (!slotinfo &&
-			    PCI_SLOT(info->devfn) == PCI_SLOT(dev->devfn))
-				slotinfo = info;
+			    PCI_SLOT(cur->devfn) == PCI_SLOT(dev->devfn))
+				slotinfo = cur;
 		}
+		__unsafe { info++; }
+	}
 	return slotinfo;
 }
 
@@ -1366,7 +1400,7 @@ static struct irq_info *pirq_get_dev_info(struct pci_dev *dev)
  * pin number accordingly on the way until the originating root bus device
  * has been reached and then use its routing information.
  */
-static struct irq_info *pirq_get_info(struct pci_dev *dev, u8 *pin)
+static struct irq_info *__safec_nullable pirq_get_info(struct pci_dev *dev, u8 *pin)
 {
 	struct pci_dev *temp_dev = dev;
 	struct irq_info *info;
@@ -1375,8 +1409,10 @@ static struct irq_info *pirq_get_info(struct pci_dev *dev, u8 *pin)
 
 	info = pirq_get_dev_info(dev);
 	while (!info && temp_dev->bus->parent) {
-		struct pci_dev *bridge = temp_dev->bus->self;
+		struct pci_dev *__safec_nullable bridge = temp_dev->bus->self;
 
+		if (!bridge)
+			break;
 		temp_pin = pci_swizzle_interrupt_pin(temp_dev, temp_pin);
 		info = pirq_get_dev_info(bridge);
 		if (info)
@@ -1400,7 +1436,7 @@ static int pcibios_lookup_irq(struct pci_dev *dev, int assign)
 	u32 mask;
 	struct irq_router *r = &pirq_router;
 	struct pci_dev *dev2 = NULL;
-	char *msg = NULL;
+	const char *msg = NULL;
 
 	/* Find IRQ pin */
 	pci_read_config_byte(dev, PCI_INTERRUPT_PIN, &dpin);
@@ -1440,7 +1476,8 @@ static int pcibios_lookup_irq(struct pci_dev *dev, int assign)
 	if (broken_hp_bios_irq9 && pirq == 0x59 && dev->irq == 9) {
 		dev->irq = 11;
 		pci_write_config_byte(dev, PCI_INTERRUPT_LINE, 11);
-		r->set(pirq_router_dev, dev, pirq, 11);
+		if (r->set && pirq_router_dev)
+			r->set(pirq_router_dev, dev, pirq, 11);
 	}
 
 	/* same for Acer Travelmate 360, but with CB and irq 11 -> 10 */
@@ -1448,7 +1485,8 @@ static int pcibios_lookup_irq(struct pci_dev *dev, int assign)
 		dev->vendor == PCI_VENDOR_ID_O2) {
 		pirq = 0x68;
 		mask = 0x400;
-		dev->irq = r->get(pirq_router_dev, dev, pirq);
+		if (r->get && pirq_router_dev)
+			dev->irq = r->get(pirq_router_dev, dev, pirq);
 		pci_write_config_byte(dev, PCI_INTERRUPT_LINE, dev->irq);
 	}
 
@@ -1479,14 +1517,15 @@ static int pcibios_lookup_irq(struct pci_dev *dev, int assign)
 	if ((pirq & 0xf0) == 0xf0) {
 		irq = pirq & 0xf;
 		msg = "hardcoded";
-	} else if (r->get && (irq = r->get(pirq_router_dev, dev, pirq)) && \
+	} else if (r->get && pirq_router_dev &&
+		   (irq = r->get(pirq_router_dev, dev, pirq)) &&
 	((!(pci_probe & PCI_USE_PIRQ_MASK)) || ((1 << irq) & mask))) {
 		msg = "found";
 		if (r->lvl)
 			r->lvl(pirq_router_dev, dev, pirq, irq);
 		else
 			elcr_set_level_irq(irq);
-	} else if (newirq && r->set &&
+	} else if (newirq && r->set && pirq_router_dev &&
 		(dev->class >> 8) != PCI_CLASS_DISPLAY_VGA) {
 		if (r->set(pirq_router_dev, dev, pirq, newirq)) {
 			if (r->lvl)
@@ -1645,8 +1684,10 @@ void __init pcibios_irq_init(void)
 
 	DBG(KERN_DEBUG "PCI: IRQ init\n");
 
-	if (raw_pci_ops == NULL)
-		return;
+	__unsafe {
+		if (raw_pci_ops == NULL)
+			return;
+	}
 
 	dmi_check_system(pciirq_dmi_table);
 
@@ -1677,18 +1718,21 @@ void __init pcibios_irq_init(void)
 		}
 	}
 
-	x86_init.pci.fixup_irqs();
+	if (x86_init.pci.fixup_irqs)
+		x86_init.pci.fixup_irqs();
 
-	if (io_apic_assign_pci_irqs && pci_routeirq) {
-		struct pci_dev *dev = NULL;
-		/*
-		 * PCI IRQ routing is set up by pci_enable_device(), but we
-		 * also do it here in case there are still broken drivers that
-		 * don't use pci_enable_device().
-		 */
-		printk(KERN_INFO "PCI: Routing PCI interrupts for all devices because \"pci=routeirq\" specified\n");
-		for_each_pci_dev(dev)
-			pirq_enable_irq(dev);
+	__unsafe {
+		if (io_apic_assign_pci_irqs && pci_routeirq) {
+			struct pci_dev *dev = NULL;
+			/*
+			 * PCI IRQ routing is set up by pci_enable_device(), but we
+			 * also do it here in case there are still broken drivers that
+			 * don't use pci_enable_device().
+			 */
+			printk(KERN_INFO "PCI: Routing PCI interrupts for all devices because \"pci=routeirq\" specified\n");
+			for_each_pci_dev(dev)
+				pirq_enable_irq(dev);
+		}
 	}
 }
 
@@ -1722,7 +1766,7 @@ static int pirq_enable_irq(struct pci_dev *dev)
 
 	pci_read_config_byte(dev, PCI_INTERRUPT_PIN, &pin);
 	if (pin && !pcibios_lookup_irq(dev, 1)) {
-		char *msg = "";
+		const char *msg = "";
 
 		if (!io_apic_assign_pci_irqs && dev->irq)
 			return 0;
@@ -1745,8 +1789,10 @@ static int pirq_enable_irq(struct pci_dev *dev)
 			 */
 			temp_dev = dev;
 			while (irq < 0 && dev->bus->parent) { /* go back to the bridge */
-				struct pci_dev *bridge = dev->bus->self;
+				struct pci_dev *__safec_nullable bridge = dev->bus->self;
 
+				if (!bridge)
+					break;
 				pin = pci_swizzle_interrupt_pin(dev, pin);
 				irq = IO_APIC_get_PCI_irq_vector(bridge->bus->number,
 						PCI_SLOT(bridge->devfn),

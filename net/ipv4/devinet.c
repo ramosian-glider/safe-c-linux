@@ -121,9 +121,15 @@ static u32 inet_addr_hash(const struct net *net, __be32 addr)
 static void inet_hash_insert(struct net *net, struct in_ifaddr *ifa)
 {
 	u32 hash = inet_addr_hash(net, ifa->ifa_local);
+	struct hlist_head *__bidi_indexable lst;
 
 	ASSERT_RTNL();
-	hlist_add_head_rcu(&ifa->addr_lst, &net->ipv4.inet_addr_lst[hash]);
+	__unsafe {
+		lst = __unsafe_forge_bidi_indexable(struct hlist_head *,
+						    net->ipv4.inet_addr_lst,
+						    IN4_ADDR_HSIZE * sizeof(struct hlist_head));
+	}
+	hlist_add_head_rcu(&ifa->addr_lst, &lst[hash]);
 }
 
 static void inet_hash_remove(struct in_ifaddr *ifa)
@@ -166,7 +172,9 @@ struct net_device *__ip_dev_find(struct net *net, __be32 addr, bool devref)
 	if (result && devref)
 		dev_hold(result);
 	rcu_read_unlock();
-	return result;
+	__unsafe {
+		return result;
+	}
 }
 EXPORT_SYMBOL(__ip_dev_find);
 
@@ -174,16 +182,24 @@ EXPORT_SYMBOL(__ip_dev_find);
 struct in_ifaddr *inet_lookup_ifaddr_rcu(struct net *net, __be32 addr)
 {
 	u32 hash = inet_addr_hash(net, addr);
+	struct hlist_head *__bidi_indexable lst;
 	struct in_ifaddr *ifa;
 
-	hlist_for_each_entry_rcu(ifa, &net->ipv4.inet_addr_lst[hash], addr_lst)
+	__unsafe {
+		lst = __unsafe_forge_bidi_indexable(struct hlist_head *,
+						    net->ipv4.inet_addr_lst,
+						    IN4_ADDR_HSIZE * sizeof(struct hlist_head));
+	}
+	hlist_for_each_entry_rcu(ifa, &lst[hash], addr_lst)
 		if (ifa->ifa_local == addr)
 			return ifa;
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
-static void rtmsg_ifa(int event, struct in_ifaddr *, struct nlmsghdr *, u32);
+static void rtmsg_ifa(int event, struct in_ifaddr *, struct nlmsghdr *__safec_nullable, u32);
 
 static BLOCKING_NOTIFIER_HEAD(inetaddr_chain);
 static BLOCKING_NOTIFIER_HEAD(inetaddr_validator_chain);
@@ -205,7 +221,7 @@ static void devinet_sysctl_unregister(struct in_device *idev)
 
 /* Locks all the inet devices. */
 
-static struct in_ifaddr *inet_alloc_ifa(struct in_device *in_dev)
+static struct in_ifaddr *__safec_nullable inet_alloc_ifa(struct in_device *in_dev)
 {
 	struct in_ifaddr *ifa;
 
@@ -278,7 +294,9 @@ static struct in_device *inetdev_init(struct net_device *dev)
 
 	tbl = arp_table(net);
 	memcpy(&in_dev->cnf, net->ipv4.devconf_dflt, sizeof(in_dev->cnf));
-	in_dev->cnf.sysctl = NULL;
+	__unsafe {
+		in_dev->cnf.sysctl = NULL;
+	}
 	in_dev->dev = dev;
 	in_dev->arp_parms = neigh_parms_alloc(dev, tbl);
 	if (!in_dev->arp_parms)
@@ -290,24 +308,28 @@ static struct in_device *inetdev_init(struct net_device *dev)
 	/* Account for reference dev->ip_ptr (below) */
 	refcount_set(&in_dev->refcnt, 1);
 
-	if (dev != blackhole_netdev) {
-		err = devinet_sysctl_register(in_dev);
-		if (err) {
-			in_dev->dead = 1;
-			neigh_parms_release(tbl, in_dev->arp_parms);
-			in_dev_put(in_dev);
-			in_dev = NULL;
-			goto out;
+	__unsafe {
+		if (dev != blackhole_netdev) {
+			err = devinet_sysctl_register(in_dev);
+			if (err) {
+				in_dev->dead = 1;
+				neigh_parms_release(tbl, in_dev->arp_parms);
+				in_dev_put(in_dev);
+				in_dev = NULL;
+				goto out;
+			}
+			ip_mc_init_dev(in_dev);
+			if (dev->flags & IFF_UP)
+				ip_mc_up(in_dev);
 		}
-		ip_mc_init_dev(in_dev);
-		if (dev->flags & IFF_UP)
-			ip_mc_up(in_dev);
 	}
 
 	/* we can receive as soon as ip_ptr is set -- do this last */
 	rcu_assign_pointer(dev->ip_ptr, in_dev);
 out:
-	return in_dev ?: ERR_PTR(err);
+	__unsafe {
+		return in_dev ?: ERR_PTR(err);
+	}
 out_kfree:
 	kfree(in_dev);
 	in_dev = NULL;
@@ -324,7 +346,9 @@ static void inetdev_destroy(struct in_device *in_dev)
 
 	in_dev->dead = 1;
 
-	RCU_INIT_POINTER(dev->ip_ptr, NULL);
+	__unsafe {
+		RCU_INIT_POINTER(dev->ip_ptr, NULL);
+	}
 
 	ip_mc_destroy_dev(in_dev);
 
@@ -359,7 +383,7 @@ int inet_addr_onlink(struct in_device *in_dev, __be32 a, __be32 b)
 
 static void __inet_del_ifa(struct in_device *in_dev,
 			   struct in_ifaddr __rcu **ifap,
-			   int destroy, struct nlmsghdr *nlh, u32 portid)
+			   int destroy, struct nlmsghdr *__safec_nullable nlh, u32 portid)
 {
 	struct in_ifaddr *promote = NULL;
 	struct in_ifaddr *ifa, *ifa1;
@@ -396,11 +420,17 @@ static void __inet_del_ifa(struct in_device *in_dev,
 
 			if (!do_promote) {
 				inet_hash_remove(ifa);
+#ifdef __SAFE_C__
+				__unsafe { *ifap1 = ifa->ifa_next; }
+#else
 				*ifap1 = ifa->ifa_next;
+#endif
 
 				rtmsg_ifa(RTM_DELADDR, ifa, nlh, portid);
-				blocking_notifier_call_chain(&inetaddr_chain,
-						NETDEV_DOWN, ifa);
+				__unsafe {
+					blocking_notifier_call_chain(&inetaddr_chain,
+							NETDEV_DOWN, ifa);
+				}
 				inet_free_ifa(ifa);
 			} else {
 				promote = ifa;
@@ -423,7 +453,11 @@ static void __inet_del_ifa(struct in_device *in_dev,
 no_promotions:
 	/* 2. Unlink it */
 
+#ifdef __SAFE_C__
+	__unsafe { *ifap = ifa1->ifa_next; }
+#else
 	*ifap = ifa1->ifa_next;
+#endif
 	inet_hash_remove(ifa1);
 
 	/* 3. Announce address deletion */
@@ -437,7 +471,9 @@ no_promotions:
 	   So that, this order is correct.
 	 */
 	rtmsg_ifa(RTM_DELADDR, ifa1, nlh, portid);
-	blocking_notifier_call_chain(&inetaddr_chain, NETDEV_DOWN, ifa1);
+	__unsafe {
+		blocking_notifier_call_chain(&inetaddr_chain, NETDEV_DOWN, ifa1);
+	}
 
 	if (promote) {
 		struct in_ifaddr *next_sec;
@@ -455,8 +491,10 @@ no_promotions:
 
 		promote->ifa_flags &= ~IFA_F_SECONDARY;
 		rtmsg_ifa(RTM_NEWADDR, promote, nlh, portid);
-		blocking_notifier_call_chain(&inetaddr_chain,
-				NETDEV_UP, promote);
+		__unsafe {
+			blocking_notifier_call_chain(&inetaddr_chain,
+					NETDEV_UP, promote);
+		}
 		for (ifa = next_sec; ifa;
 		     ifa = rtnl_dereference(ifa->ifa_next)) {
 			if (ifa1->ifa_mask != ifa->ifa_mask ||
@@ -477,8 +515,10 @@ static void inet_del_ifa(struct in_device *in_dev,
 	__inet_del_ifa(in_dev, ifap, destroy, NULL, 0);
 }
 
-static int __inet_insert_ifa(struct in_ifaddr *ifa, struct nlmsghdr *nlh,
-			     u32 portid, struct netlink_ext_ack *extack)
+static int __inet_insert_ifa(struct in_ifaddr *ifa,
+			     struct nlmsghdr *__safec_nullable nlh,
+			     u32 portid,
+			     struct netlink_ext_ack *__safec_nullable extack)
 {
 	struct in_ifaddr __rcu **last_primary, **ifap;
 	struct in_device *in_dev = ifa->ifa_dev;
@@ -529,9 +569,11 @@ static int __inet_insert_ifa(struct in_ifaddr *ifa, struct nlmsghdr *nlh,
 	 */
 	ivi.ivi_addr = ifa->ifa_address;
 	ivi.ivi_dev = ifa->ifa_dev;
-	ivi.extack = extack;
-	ret = blocking_notifier_call_chain(&inetaddr_validator_chain,
-					   NETDEV_UP, &ivi);
+	__unsafe {
+		ivi.extack = extack;
+		ret = blocking_notifier_call_chain(&inetaddr_validator_chain,
+						   NETDEV_UP, &ivi);
+	}
 	ret = notifier_to_errno(ret);
 	if (ret) {
 		inet_free_ifa(ifa);
@@ -547,13 +589,17 @@ static int __inet_insert_ifa(struct in_ifaddr *ifa, struct nlmsghdr *nlh,
 	inet_hash_insert(dev_net(in_dev->dev), ifa);
 
 	cancel_delayed_work(&net->ipv4.addr_chk_work);
-	queue_delayed_work(system_power_efficient_wq, &net->ipv4.addr_chk_work, 0);
+	__unsafe {
+		queue_delayed_work(system_power_efficient_wq, &net->ipv4.addr_chk_work, 0);
+	}
 
 	/* Send message first, then call notifier.
 	   Notifier will trigger FIB update, so that
 	   listeners of netlink will know about new ifaddr */
 	rtmsg_ifa(RTM_NEWADDR, ifa, nlh, portid);
-	blocking_notifier_call_chain(&inetaddr_chain, NETDEV_UP, ifa);
+	__unsafe {
+		blocking_notifier_call_chain(&inetaddr_chain, NETDEV_UP, ifa);
+	}
 
 	return 0;
 }
@@ -586,14 +632,16 @@ static int inet_set_ifa(struct net_device *dev, struct in_ifaddr *ifa)
 struct in_device *inetdev_by_index(struct net *net, int ifindex)
 {
 	struct net_device *dev;
-	struct in_device *in_dev = NULL;
+	struct in_device *__safec_nullable in_dev = NULL;
 
 	rcu_read_lock();
 	dev = dev_get_by_index_rcu(net, ifindex);
 	if (dev)
 		in_dev = rcu_dereference_rtnl(dev->ip_ptr);
 	rcu_read_unlock();
-	return in_dev;
+	__unsafe {
+		return in_dev;
+	}
 }
 EXPORT_SYMBOL(inetdev_by_index);
 
@@ -610,7 +658,9 @@ struct in_ifaddr *inet_ifa_byprefix(struct in_device *in_dev, __be32 prefix,
 		if (ifa->ifa_mask == mask && inet_ifa_match(prefix, ifa))
 			return ifa;
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 static int ip_mc_autojoin_config(struct net *net, bool join,
@@ -646,7 +696,7 @@ static int inet_rtm_deladdr(struct sk_buff *skb, struct nlmsghdr *nlh,
 	struct in_ifaddr __rcu **ifap;
 	struct nlattr *tb[IFA_MAX+1];
 	struct in_device *in_dev;
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	struct in_ifaddr *ifa;
 	int err;
 
@@ -655,7 +705,9 @@ static int inet_rtm_deladdr(struct sk_buff *skb, struct nlmsghdr *nlh,
 	if (err < 0)
 		goto out;
 
-	ifm = nlmsg_data(nlh);
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 
 	rtnl_net_lock(net);
 
@@ -673,8 +725,15 @@ static int inet_rtm_deladdr(struct sk_buff *skb, struct nlmsghdr *nlh,
 		    ifa->ifa_local != nla_get_in_addr(tb[IFA_LOCAL]))
 			continue;
 
-		if (tb[IFA_LABEL] && nla_strcmp(tb[IFA_LABEL], ifa->ifa_label))
-			continue;
+		if (tb[IFA_LABEL]) {
+			int cmp;
+
+			__unsafe {
+				cmp = nla_strcmp(tb[IFA_LABEL], ifa->ifa_label);
+			}
+			if (cmp)
+				continue;
+		}
 
 		if (tb[IFA_ADDRESS] &&
 		    (ifm->ifa_prefixlen != ifa->ifa_prefixlen ||
@@ -709,8 +768,16 @@ static void check_lifetime(struct work_struct *work)
 	next = round_jiffies_up(now + ADDR_CHECK_FREQUENCY);
 
 	for (i = 0; i < IN4_ADDR_HSIZE; i++) {
-		struct hlist_head *head = &net->ipv4.inet_addr_lst[i];
+		struct hlist_head *__bidi_indexable lst;
+		struct hlist_head *head;
 		bool change_needed = false;
+
+		__unsafe {
+			lst = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							    net->ipv4.inet_addr_lst,
+							    IN4_ADDR_HSIZE * sizeof(struct hlist_head));
+		}
+		head = &lst[i];
 
 		rcu_read_lock();
 		hlist_for_each_entry_rcu(ifa, head, addr_lst) {
@@ -801,8 +868,10 @@ static void check_lifetime(struct work_struct *work)
 	if (time_before(next_sched, now + ADDRCONF_TIMER_FUZZ_MAX))
 		next_sched = now + ADDRCONF_TIMER_FUZZ_MAX;
 
-	queue_delayed_work(system_power_efficient_wq, &net->ipv4.addr_chk_work,
-			   next_sched - now);
+	__unsafe {
+		queue_delayed_work(system_power_efficient_wq, &net->ipv4.addr_chk_work,
+				   next_sched - now);
+	}
 }
 
 static void set_ifa_lifetime(struct in_ifaddr *ifa, __u32 valid_lft,
@@ -831,12 +900,17 @@ static void set_ifa_lifetime(struct in_ifaddr *ifa, __u32 valid_lft,
 		WRITE_ONCE(ifa->ifa_cstamp, ifa->ifa_tstamp);
 }
 
-static int inet_validate_rtm(struct nlmsghdr *nlh, struct nlattr **tb,
+static int inet_validate_rtm(struct nlmsghdr *nlh,
+			     struct nlattr *__single *__bidi_indexable tb,
 			     struct netlink_ext_ack *extack,
 			     __u32 *valid_lft, __u32 *prefered_lft)
 {
-	struct ifaddrmsg *ifm = nlmsg_data(nlh);
+	struct ifaddrmsg *__single ifm;
 	int err;
+
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 
 	err = nlmsg_parse_deprecated(nlh, sizeof(*ifm), tb, IFA_MAX,
 				     ifa_ipv4_policy, extack);
@@ -854,9 +928,11 @@ static int inet_validate_rtm(struct nlmsghdr *nlh, struct nlattr **tb,
 	}
 
 	if (tb[IFA_CACHEINFO]) {
-		struct ifa_cacheinfo *ci;
+		struct ifa_cacheinfo *__single ci;
 
-		ci = nla_data(tb[IFA_CACHEINFO]);
+		__unsafe {
+			ci = nla_data(tb[IFA_CACHEINFO]);
+		}
 		if (!ci->ifa_valid || ci->ifa_prefered > ci->ifa_valid) {
 			NL_SET_ERR_MSG(extack, "ipv4: address lifetime invalid");
 			return -EINVAL;
@@ -870,14 +946,18 @@ static int inet_validate_rtm(struct nlmsghdr *nlh, struct nlattr **tb,
 }
 
 static struct in_ifaddr *inet_rtm_to_ifa(struct net *net, struct nlmsghdr *nlh,
-					 struct nlattr **tb,
+					 struct nlattr *__single *__bidi_indexable tb,
 					 struct netlink_ext_ack *extack)
 {
-	struct ifaddrmsg *ifm = nlmsg_data(nlh);
+	struct ifaddrmsg *__single ifm;
 	struct in_device *in_dev;
 	struct net_device *dev;
 	struct in_ifaddr *ifa;
 	int err;
+
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 
 	dev = __dev_get_by_index(net, ifm->ifa_index);
 	err = -ENODEV;
@@ -929,10 +1009,12 @@ static struct in_ifaddr *inet_rtm_to_ifa(struct net *net, struct nlmsghdr *nlh,
 	return ifa;
 
 errout:
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
-static struct in_ifaddr *find_matching_ifa(struct net *net, struct in_ifaddr *ifa)
+static struct in_ifaddr *__safec_nullable find_matching_ifa(struct net *net, struct in_ifaddr *ifa)
 {
 	struct in_device *in_dev = ifa->ifa_dev;
 	struct in_ifaddr *ifa1;
@@ -1012,8 +1094,10 @@ static int inet_rtm_newaddr(struct sk_buff *skb, struct nlmsghdr *nlh,
 
 		set_ifa_lifetime(ifa, valid_lft, prefered_lft);
 		cancel_delayed_work(&net->ipv4.addr_chk_work);
-		queue_delayed_work(system_power_efficient_wq,
-				   &net->ipv4.addr_chk_work, 0);
+		__unsafe {
+			queue_delayed_work(system_power_efficient_wq,
+					   &net->ipv4.addr_chk_work, 0);
+		}
 		rtmsg_ifa(RTM_NEWADDR, ifa, nlh, NETLINK_CB(skb).portid);
 	}
 
@@ -1052,25 +1136,33 @@ static int inet_abc_len(__be32 addr)
 int devinet_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr)
 {
 	struct sockaddr_in sin_orig;
-	struct sockaddr_in *sin = (struct sockaddr_in *)&ifr->ifr_addr;
-	struct in_ifaddr __rcu **ifap = NULL;
+	struct sockaddr_in *sin;
+	struct in_ifaddr __rcu *__single *__safec_nullable ifap = NULL;
 	struct in_device *in_dev;
-	struct in_ifaddr *ifa = NULL;
+	struct in_ifaddr *__safec_nullable ifa = NULL;
 	struct net_device *dev;
-	char *colon;
+	char *__safec_nullable colon;
 	int ret = -EFAULT;
 	int tryaddrmatch = 0;
+
+	__unsafe {
+		sin = (struct sockaddr_in *)&ifr->ifr_addr;
+	}
 
 	ifr->ifr_name[IFNAMSIZ - 1] = 0;
 
 	/* save original address for comparison */
 	memcpy(&sin_orig, sin, sizeof(*sin));
 
-	colon = strchr(ifr->ifr_name, ':');
+	__unsafe {
+		colon = __unsafe_forge_single(char *, strchr(ifr->ifr_name, ':'));
+	}
 	if (colon)
 		*colon = 0;
 
-	dev_load(net, ifr->ifr_name);
+	__unsafe {
+		dev_load(net, ifr->ifr_name);
+	}
 
 	switch (cmd) {
 	case SIOCGIFADDR:	/* Get interface address */
@@ -1110,7 +1202,9 @@ int devinet_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr)
 	rtnl_net_lock(net);
 
 	ret = -ENODEV;
-	dev = __dev_get_by_name(net, ifr->ifr_name);
+	__unsafe {
+		dev = __dev_get_by_name(net, ifr->ifr_name);
+	}
 	if (!dev)
 		goto done;
 
@@ -1152,139 +1246,141 @@ int devinet_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr)
 	if (!ifa && cmd != SIOCSIFADDR && cmd != SIOCSIFFLAGS)
 		goto done;
 
-	switch (cmd) {
-	case SIOCGIFADDR:	/* Get interface address */
-		ret = 0;
-		sin->sin_addr.s_addr = ifa->ifa_local;
-		break;
-
-	case SIOCGIFBRDADDR:	/* Get the broadcast address */
-		ret = 0;
-		sin->sin_addr.s_addr = ifa->ifa_broadcast;
-		break;
-
-	case SIOCGIFDSTADDR:	/* Get the destination address */
-		ret = 0;
-		sin->sin_addr.s_addr = ifa->ifa_address;
-		break;
-
-	case SIOCGIFNETMASK:	/* Get the netmask for the interface */
-		ret = 0;
-		sin->sin_addr.s_addr = ifa->ifa_mask;
-		break;
-
-	case SIOCSIFFLAGS:
-		if (colon) {
-			ret = -EADDRNOTAVAIL;
-			if (!ifa)
-				break;
+	__unsafe {
+		switch (cmd) {
+		case SIOCGIFADDR:	/* Get interface address */
 			ret = 0;
-			if (!(ifr->ifr_flags & IFF_UP))
-				inet_del_ifa(in_dev, ifap, 1);
-			break;
-		}
-
-		/* NETDEV_UP/DOWN/CHANGE could touch a peer dev */
-		ASSERT_RTNL();
-		ret = dev_change_flags(dev, ifr->ifr_flags, NULL);
-		break;
-
-	case SIOCSIFADDR:	/* Set interface address (and family) */
-		ret = -EINVAL;
-		if (inet_abc_len(sin->sin_addr.s_addr) < 0)
+			sin->sin_addr.s_addr = ifa->ifa_local;
 			break;
 
-		if (!ifa) {
-			ret = -ENOBUFS;
-			if (!in_dev)
-				break;
-			ifa = inet_alloc_ifa(in_dev);
-			if (!ifa)
-				break;
-
-			if (colon)
-				memcpy(ifa->ifa_label, ifr->ifr_name, IFNAMSIZ);
-			else
-				memcpy(ifa->ifa_label, dev->name, IFNAMSIZ);
-		} else {
+		case SIOCGIFBRDADDR:	/* Get the broadcast address */
 			ret = 0;
-			if (ifa->ifa_local == sin->sin_addr.s_addr)
+			sin->sin_addr.s_addr = ifa->ifa_broadcast;
+			break;
+
+		case SIOCGIFDSTADDR:	/* Get the destination address */
+			ret = 0;
+			sin->sin_addr.s_addr = ifa->ifa_address;
+			break;
+
+		case SIOCGIFNETMASK:	/* Get the netmask for the interface */
+			ret = 0;
+			sin->sin_addr.s_addr = ifa->ifa_mask;
+			break;
+
+		case SIOCSIFFLAGS:
+			if (colon) {
+				ret = -EADDRNOTAVAIL;
+				if (!ifa)
+					break;
+				ret = 0;
+				if (!(ifr->ifr_flags & IFF_UP))
+					inet_del_ifa(in_dev, ifap, 1);
 				break;
-			inet_del_ifa(in_dev, ifap, 0);
-			ifa->ifa_broadcast = 0;
-			ifa->ifa_scope = 0;
-		}
-
-		ifa->ifa_address = ifa->ifa_local = sin->sin_addr.s_addr;
-
-		if (!(dev->flags & IFF_POINTOPOINT)) {
-			ifa->ifa_prefixlen = inet_abc_len(ifa->ifa_address);
-			ifa->ifa_mask = inet_make_mask(ifa->ifa_prefixlen);
-			if ((dev->flags & IFF_BROADCAST) &&
-			    ifa->ifa_prefixlen < 31)
-				ifa->ifa_broadcast = ifa->ifa_address |
-						     ~ifa->ifa_mask;
-		} else {
-			ifa->ifa_prefixlen = 32;
-			ifa->ifa_mask = inet_make_mask(32);
-		}
-		set_ifa_lifetime(ifa, INFINITY_LIFE_TIME, INFINITY_LIFE_TIME);
-		ret = inet_set_ifa(dev, ifa);
-		break;
-
-	case SIOCSIFBRDADDR:	/* Set the broadcast address */
-		ret = 0;
-		if (ifa->ifa_broadcast != sin->sin_addr.s_addr) {
-			inet_del_ifa(in_dev, ifap, 0);
-			ifa->ifa_broadcast = sin->sin_addr.s_addr;
-			inet_insert_ifa(ifa);
-		}
-		break;
-
-	case SIOCSIFDSTADDR:	/* Set the destination address */
-		ret = 0;
-		if (ifa->ifa_address == sin->sin_addr.s_addr)
-			break;
-		ret = -EINVAL;
-		if (inet_abc_len(sin->sin_addr.s_addr) < 0)
-			break;
-		ret = 0;
-		inet_del_ifa(in_dev, ifap, 0);
-		ifa->ifa_address = sin->sin_addr.s_addr;
-		inet_insert_ifa(ifa);
-		break;
-
-	case SIOCSIFNETMASK: 	/* Set the netmask for the interface */
-
-		/*
-		 *	The mask we set must be legal.
-		 */
-		ret = -EINVAL;
-		if (bad_mask(sin->sin_addr.s_addr, 0))
-			break;
-		ret = 0;
-		if (ifa->ifa_mask != sin->sin_addr.s_addr) {
-			__be32 old_mask = ifa->ifa_mask;
-			inet_del_ifa(in_dev, ifap, 0);
-			ifa->ifa_mask = sin->sin_addr.s_addr;
-			ifa->ifa_prefixlen = inet_mask_len(ifa->ifa_mask);
-
-			/* See if current broadcast address matches
-			 * with current netmask, then recalculate
-			 * the broadcast address. Otherwise it's a
-			 * funny address, so don't touch it since
-			 * the user seems to know what (s)he's doing...
-			 */
-			if ((dev->flags & IFF_BROADCAST) &&
-			    (ifa->ifa_prefixlen < 31) &&
-			    (ifa->ifa_broadcast ==
-			     (ifa->ifa_local|~old_mask))) {
-				ifa->ifa_broadcast = (ifa->ifa_local |
-						      ~sin->sin_addr.s_addr);
 			}
+
+			/* NETDEV_UP/DOWN/CHANGE could touch a peer dev */
+			ASSERT_RTNL();
+			ret = dev_change_flags(dev, ifr->ifr_flags, NULL);
+			break;
+
+		case SIOCSIFADDR:	/* Set interface address (and family) */
+			ret = -EINVAL;
+			if (inet_abc_len(sin->sin_addr.s_addr) < 0)
+				break;
+
+			if (!ifa) {
+				ret = -ENOBUFS;
+				if (!in_dev)
+					break;
+				ifa = inet_alloc_ifa(in_dev);
+				if (!ifa)
+					break;
+
+				if (colon)
+					memcpy(ifa->ifa_label, ifr->ifr_name, IFNAMSIZ);
+				else
+					memcpy(ifa->ifa_label, dev->name, IFNAMSIZ);
+			} else {
+				ret = 0;
+				if (ifa->ifa_local == sin->sin_addr.s_addr)
+					break;
+				inet_del_ifa(in_dev, ifap, 0);
+				ifa->ifa_broadcast = 0;
+				ifa->ifa_scope = 0;
+			}
+
+			ifa->ifa_address = ifa->ifa_local = sin->sin_addr.s_addr;
+
+			if (!(dev->flags & IFF_POINTOPOINT)) {
+				ifa->ifa_prefixlen = inet_abc_len(ifa->ifa_address);
+				ifa->ifa_mask = inet_make_mask(ifa->ifa_prefixlen);
+				if ((dev->flags & IFF_BROADCAST) &&
+				    ifa->ifa_prefixlen < 31)
+					ifa->ifa_broadcast = ifa->ifa_address |
+							     ~ifa->ifa_mask;
+			} else {
+				ifa->ifa_prefixlen = 32;
+				ifa->ifa_mask = inet_make_mask(32);
+			}
+			set_ifa_lifetime(ifa, INFINITY_LIFE_TIME, INFINITY_LIFE_TIME);
+			ret = inet_set_ifa(dev, ifa);
+			break;
+
+		case SIOCSIFBRDADDR:	/* Set the broadcast address */
+			ret = 0;
+			if (ifa->ifa_broadcast != sin->sin_addr.s_addr) {
+				inet_del_ifa(in_dev, ifap, 0);
+				ifa->ifa_broadcast = sin->sin_addr.s_addr;
+				inet_insert_ifa(ifa);
+			}
+			break;
+
+		case SIOCSIFDSTADDR:	/* Set the destination address */
+			ret = 0;
+			if (ifa->ifa_address == sin->sin_addr.s_addr)
+				break;
+			ret = -EINVAL;
+			if (inet_abc_len(sin->sin_addr.s_addr) < 0)
+				break;
+			ret = 0;
+			inet_del_ifa(in_dev, ifap, 0);
+			ifa->ifa_address = sin->sin_addr.s_addr;
 			inet_insert_ifa(ifa);
+			break;
+
+		case SIOCSIFNETMASK: 	/* Set the netmask for the interface */
+
+			/*
+			 *	The mask we set must be legal.
+			 */
+			ret = -EINVAL;
+			if (bad_mask(sin->sin_addr.s_addr, 0))
+				break;
+			ret = 0;
+			if (ifa->ifa_mask != sin->sin_addr.s_addr) {
+				__be32 old_mask = ifa->ifa_mask;
+				inet_del_ifa(in_dev, ifap, 0);
+				ifa->ifa_mask = sin->sin_addr.s_addr;
+				ifa->ifa_prefixlen = inet_mask_len(ifa->ifa_mask);
+
+				/* See if current broadcast address matches
+				 * with current netmask, then recalculate
+				 * the broadcast address. Otherwise it's a
+				 * funny address, so don't touch it since
+				 * the user seems to know what (s)he's doing...
+				 */
+				if ((dev->flags & IFF_BROADCAST) &&
+				    (ifa->ifa_prefixlen < 31) &&
+				    (ifa->ifa_broadcast ==
+				     (ifa->ifa_local|~old_mask))) {
+					ifa->ifa_broadcast = (ifa->ifa_local |
+							      ~sin->sin_addr.s_addr);
+				}
+				inet_insert_ifa(ifa);
+			}
+			break;
 		}
-		break;
 	}
 done:
 	rtnl_net_unlock(net);
@@ -1313,15 +1409,20 @@ int inet_gifconf(struct net_device *dev, char __user *buf, int len, int size)
 		if (len < size)
 			break;
 		memset(&ifr, 0, sizeof(struct ifreq));
-		strcpy(ifr.ifr_name, ifa->ifa_label);
+		__unsafe {
+			char __user *__unsafe_indexable ubuf = buf;
 
-		(*(struct sockaddr_in *)&ifr.ifr_addr).sin_family = AF_INET;
-		(*(struct sockaddr_in *)&ifr.ifr_addr).sin_addr.s_addr =
-								ifa->ifa_local;
+			strcpy(ifr.ifr_name, ifa->ifa_label);
 
-		if (copy_to_user(buf + done, &ifr, size)) {
-			done = -EFAULT;
-			break;
+			(*(struct sockaddr_in *)&ifr.ifr_addr).sin_family = AF_INET;
+			(*(struct sockaddr_in *)&ifr.ifr_addr).sin_addr.s_addr =
+									ifa->ifa_local;
+
+			if (copy_to_user(__unsafe_forge_single(void __user *, ubuf + done),
+					 &ifr, size)) {
+				done = -EFAULT;
+				break;
+			}
 		}
 		len  -= size;
 		done += size;
@@ -1531,21 +1632,24 @@ static void inetdev_changename(struct net_device *dev, struct in_device *in_dev)
 	int named = 0;
 
 	in_dev_for_each_ifa_rtnl(ifa, in_dev) {
-		char old[IFNAMSIZ], *dot;
+		char old[IFNAMSIZ];
+		char *__safec_nullable dot;
 
 		memcpy(old, ifa->ifa_label, IFNAMSIZ);
 		memcpy(ifa->ifa_label, dev->name, IFNAMSIZ);
 		if (named++ == 0)
 			goto skip;
-		dot = strchr(old, ':');
-		if (!dot) {
-			sprintf(old, ":%d", named);
-			dot = old;
+		__unsafe {
+			dot = __unsafe_forge_single(char *, strchr(old, ':'));
+			if (!dot) {
+				sprintf(old, ":%d", named);
+				dot = old;
+			}
+			if (strlen(dot) + strlen(dev->name) < IFNAMSIZ)
+				strcat(ifa->ifa_label, dot);
+			else
+				strcpy(ifa->ifa_label + (IFNAMSIZ - strlen(dot) - 1), dot);
 		}
-		if (strlen(dot) + strlen(dev->name) < IFNAMSIZ)
-			strcat(ifa->ifa_label, dot);
-		else
-			strcpy(ifa->ifa_label + (IFNAMSIZ - strlen(dot) - 1), dot);
 skip:
 		rtmsg_ifa(RTM_NEWADDR, ifa, NULL, 0);
 	}
@@ -1558,10 +1662,12 @@ static void inetdev_send_gratuitous_arp(struct net_device *dev,
 	const struct in_ifaddr *ifa;
 
 	in_dev_for_each_ifa_rtnl(ifa, in_dev) {
-		arp_send(ARPOP_REQUEST, ETH_P_ARP,
-			 ifa->ifa_local, dev,
-			 ifa->ifa_local, NULL,
-			 dev->dev_addr, NULL);
+		__unsafe {
+			arp_send(ARPOP_REQUEST, ETH_P_ARP,
+				 ifa->ifa_local, dev,
+				 ifa->ifa_local, NULL,
+				 dev->dev_addr, NULL);
+		}
 	}
 }
 
@@ -1570,8 +1676,13 @@ static void inetdev_send_gratuitous_arp(struct net_device *dev,
 static int inetdev_event(struct notifier_block *this, unsigned long event,
 			 void *ptr)
 {
-	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
-	struct in_device *in_dev = __in_dev_get_rtnl(dev);
+	struct net_device *dev;
+	struct in_device *in_dev;
+
+	__unsafe {
+		dev = netdev_notifier_info_to_dev(ptr);
+	}
+	in_dev = __in_dev_get_rtnl(dev);
 
 	ASSERT_RTNL();
 
@@ -1595,7 +1706,9 @@ static int inetdev_event(struct notifier_block *this, unsigned long event,
 	switch (event) {
 	case NETDEV_REGISTER:
 		pr_debug("%s: bug\n", __func__);
+		__unsafe {
 		RCU_INIT_POINTER(dev->ip_ptr, NULL);
+	}
 		break;
 	case NETDEV_UP:
 		if (!inetdev_valid_mtu(dev->mtu))
@@ -1696,7 +1809,7 @@ static int put_cacheinfo(struct sk_buff *skb, unsigned long cstamp,
 static int inet_fill_ifaddr(struct sk_buff *skb, const struct in_ifaddr *ifa,
 			    struct inet_fill_args *args)
 {
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	struct nlmsghdr  *nlh;
 	unsigned long tstamp;
 	u32 preferred, valid;
@@ -1707,7 +1820,9 @@ static int inet_fill_ifaddr(struct sk_buff *skb, const struct in_ifaddr *ifa,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	ifm = nlmsg_data(nlh);
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 	ifm->ifa_family = AF_INET;
 	ifm->ifa_prefixlen = ifa->ifa_prefixlen;
 
@@ -1753,7 +1868,11 @@ static int inet_fill_ifaddr(struct sk_buff *skb, const struct in_ifaddr *ifa,
 	    (ifa->ifa_broadcast &&
 	     nla_put_in_addr(skb, IFA_BROADCAST, ifa->ifa_broadcast)) ||
 	    (ifa->ifa_label[0] &&
-	     nla_put_string(skb, IFA_LABEL, ifa->ifa_label)) ||
+	     ({
+		int __err;
+		__unsafe { __err = nla_put_string(skb, IFA_LABEL, ifa->ifa_label); }
+		__err;
+	     })) ||
 	    (ifa->ifa_proto &&
 	     nla_put_u8(skb, IFA_PROTO, ifa->ifa_proto)) ||
 	    nla_put_u32(skb, IFA_FLAGS, flags) ||
@@ -1778,10 +1897,12 @@ static int inet_valid_dump_ifaddr_req(const struct nlmsghdr *nlh,
 {
 	struct netlink_ext_ack *extack = cb->extack;
 	struct nlattr *tb[IFA_MAX+1];
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	int err, i;
 
-	ifm = nlmsg_payload(nlh, sizeof(*ifm));
+	__unsafe {
+		ifm = nlmsg_payload(nlh, sizeof(*ifm));
+	}
 	if (!ifm) {
 		NL_SET_ERR_MSG(extack, "ipv4: Invalid header for address dump request");
 		return -EINVAL;
@@ -1927,14 +2048,18 @@ static int inet_dump_addr(struct sk_buff *skb, struct netlink_callback *cb,
 		.netnsid = -1,
 	};
 	struct net *net = sock_net(skb->sk);
-	struct net *tgt_net = net;
+	struct net *__single tgt_net = net;
 	struct {
 		unsigned long ifindex;
 		int ip_idx;
-	} *ctx = (void *)cb->ctx;
+	} *__single ctx;
 	struct in_device *in_dev;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int err = 0;
+
+	__unsafe {
+		ctx = (void *)cb->ctx;
+	}
 
 	rcu_read_lock();
 	if (cb->strict_check) {
@@ -1960,14 +2085,16 @@ static int inet_dump_addr(struct sk_buff *skb, struct netlink_callback *cb,
 
 	cb->seq = inet_base_seq(tgt_net);
 
-	for_each_netdev_dump(tgt_net, dev, ctx->ifindex) {
-		in_dev = __in_dev_get_rcu(dev);
-		if (!in_dev)
-			continue;
-		err = in_dev_dump_addr(in_dev, skb, cb, &ctx->ip_idx,
-				       &fillargs);
-		if (err < 0)
-			goto done;
+	__unsafe {
+		for_each_netdev_dump(tgt_net, dev, ctx->ifindex) {
+			in_dev = __in_dev_get_rcu(dev);
+			if (!in_dev)
+				continue;
+			err = in_dev_dump_addr(in_dev, skb, cb, &ctx->ip_idx,
+					       &fillargs);
+			if (err < 0)
+				goto done;
+		}
 	}
 done:
 	if (fillargs.netnsid >= 0)
@@ -2012,7 +2139,9 @@ static void rtmsg_ifa(int event, struct in_ifaddr *ifa, struct nlmsghdr *nlh,
 		kfree_skb(skb);
 		goto errout;
 	}
-	rtnl_notify(skb, net, portid, RTNLGRP_IPV4_IFADDR, nlh, GFP_KERNEL);
+	__unsafe {
+		rtnl_notify(skb, net, portid, RTNLGRP_IPV4_IFADDR, nlh, GFP_KERNEL);
+	}
 	return;
 errout:
 	rtnl_set_sk_err(net, RTNLGRP_IPV4_IFADDR, err);
@@ -2044,7 +2173,13 @@ static int inet_fill_link_af(struct sk_buff *skb, const struct net_device *dev,
 		return -EMSGSIZE;
 
 	for (i = 0; i < IPV4_DEVCONF_MAX; i++)
-		((u32 *) nla_data(nla))[i] = READ_ONCE(in_dev->cnf.data[i]);
+		__unsafe {
+			u32 *__unsafe_indexable p =
+				__unsafe_forge_bidi_indexable(u32 *,
+							      nla_data(nla),
+							      IPV4_DEVCONF_MAX * 4);
+			p[i] = READ_ONCE(in_dev->cnf.data[i]);
+		}
 
 	return 0;
 }
@@ -2107,10 +2242,12 @@ static int inet_validate_link_af(const struct net_device *dev,
 		return err;
 
 	if (tb[IFLA_INET_CONF]) {
-		err = nla_parse(nested_tb, IPV4_DEVCONF_MAX,
-				nla_data(tb[IFLA_INET_CONF]),
-				nla_len(tb[IFLA_INET_CONF]),
-				inet_devconf_policy, extack);
+		__unsafe {
+			err = nla_parse(nested_tb, IPV4_DEVCONF_MAX,
+					nla_data(tb[IFLA_INET_CONF]),
+					nla_len(tb[IFLA_INET_CONF]),
+					inet_devconf_policy, extack);
+		}
 
 		if (err < 0)
 			return err;
@@ -2177,7 +2314,8 @@ static int inet_set_link_af(struct net_device *dev, const struct nlattr *nla,
 			    struct netlink_ext_ack *extack)
 {
 	struct in_device *in_dev = __in_dev_get_rtnl(dev);
-	struct nlattr *a, *tb[IFLA_INET_MAX+1];
+	struct nlattr *__single a;
+	struct nlattr *tb[IFLA_INET_MAX+1];
 	struct net *net = dev_net(dev);
 	bool flush_cache = false;
 	int rem;
@@ -2189,14 +2327,16 @@ static int inet_set_link_af(struct net_device *dev, const struct nlattr *nla,
 		return -EINVAL;
 
 	if (tb[IFLA_INET_CONF]) {
-		nla_for_each_nested(a, tb[IFLA_INET_CONF], rem) {
-			int old_value = ipv4_devconf_get(in_dev, nla_type(a));
-			int new_value = nla_get_u32(a);
+		__unsafe {
+			nla_for_each_nested(a, tb[IFLA_INET_CONF], rem) {
+				int old_value = ipv4_devconf_get(in_dev, nla_type(a));
+				int new_value = nla_get_u32(a);
 
-			ipv4_devconf_set(in_dev, nla_type(a), new_value);
-			if (devinet_conf_post_set(net, &in_dev->cnf, nla_type(a), new_value,
-						  old_value, dev->ifindex))
-				flush_cache = true;
+				ipv4_devconf_set(in_dev, nla_type(a), new_value);
+				if (devinet_conf_post_set(net, &in_dev->cnf, nla_type(a), new_value,
+							  old_value, dev->ifindex))
+					flush_cache = true;
+			}
 		}
 		if (flush_cache)
 			rt_cache_flush(net);
@@ -2236,7 +2376,7 @@ static int inet_netconf_fill_devconf(struct sk_buff *skb, int ifindex,
 				     unsigned int flags, int type)
 {
 	struct nlmsghdr  *nlh;
-	struct netconfmsg *ncm;
+	struct netconfmsg *__single ncm;
 	bool all = false;
 
 	nlh = nlmsg_put(skb, portid, seq, event, sizeof(struct netconfmsg),
@@ -2247,7 +2387,9 @@ static int inet_netconf_fill_devconf(struct sk_buff *skb, int ifindex,
 	if (type == NETCONFA_ALL)
 		all = true;
 
-	ncm = nlmsg_data(nlh);
+	__unsafe {
+		ncm = nlmsg_data(nlh);
+	}
 	ncm->ncm_family = AF_INET;
 
 	if (nla_put_s32(skb, NETCONFA_IFINDEX, ifindex) < 0)
@@ -2309,7 +2451,9 @@ void inet_netconf_notify_devconf(struct net *net, int event, int type,
 		kfree_skb(skb);
 		goto errout;
 	}
-	rtnl_notify(skb, net, 0, RTNLGRP_IPV4_NETCONF, NULL, GFP_KERNEL);
+	__unsafe {
+		rtnl_notify(skb, net, 0, RTNLGRP_IPV4_NETCONF, NULL, GFP_KERNEL);
+	}
 	return;
 errout:
 	rtnl_set_sk_err(net, RTNLGRP_IPV4_NETCONF, err);
@@ -2325,7 +2469,7 @@ static const struct nla_policy devconf_ipv4_policy[NETCONFA_MAX+1] = {
 
 static int inet_netconf_valid_get_req(struct sk_buff *skb,
 				      const struct nlmsghdr *nlh,
-				      struct nlattr **tb,
+				      struct nlattr *__single *__bidi_indexable tb,
 				      struct netlink_ext_ack *extack)
 {
 	int i, err;
@@ -2431,10 +2575,14 @@ static int inet_netconf_dump_devconf(struct sk_buff *skb,
 	struct {
 		unsigned long ifindex;
 		unsigned int all_default;
-	} *ctx = (void *)cb->ctx;
+	} *__single ctx;
 	const struct in_device *in_dev;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int err = 0;
+
+	__unsafe {
+		ctx = (void *)cb->ctx;
+	}
 
 	if (cb->strict_check) {
 		struct netlink_ext_ack *extack = cb->extack;
@@ -2452,18 +2600,20 @@ static int inet_netconf_dump_devconf(struct sk_buff *skb,
 	}
 
 	rcu_read_lock();
-	for_each_netdev_dump(net, dev, ctx->ifindex) {
-		in_dev = __in_dev_get_rcu(dev);
-		if (!in_dev)
-			continue;
-		err = inet_netconf_fill_devconf(skb, dev->ifindex,
-						&in_dev->cnf,
-						NETLINK_CB(cb->skb).portid,
-						nlh->nlmsg_seq,
-						RTM_NEWNETCONF, NLM_F_MULTI,
-						NETCONFA_ALL);
-		if (err < 0)
-			goto done;
+	__unsafe {
+		for_each_netdev_dump(net, dev, ctx->ifindex) {
+			in_dev = __in_dev_get_rcu(dev);
+			if (!in_dev)
+				continue;
+			err = inet_netconf_fill_devconf(skb, dev->ifindex,
+							&in_dev->cnf,
+							NETLINK_CB(cb->skb).portid,
+							nlh->nlmsg_seq,
+							RTM_NEWNETCONF, NLM_F_MULTI,
+							NETCONFA_ALL);
+			if (err < 0)
+				goto done;
+		}
 	}
 	if (ctx->all_default == 0) {
 		err = inet_netconf_fill_devconf(skb, NETCONFA_IFINDEX_ALL,
@@ -2558,15 +2708,35 @@ static int devinet_conf_ifindex(struct net *net, struct ipv4_devconf *cnf)
 static int devinet_conf_proc(const struct ctl_table *ctl, int write,
 			     void *buffer, size_t *lenp, loff_t *ppos)
 {
-	int old_value = *(int *)ctl->data;
-	int ret = proc_dointvec(ctl, write, buffer, lenp, ppos);
-	int new_value = *(int *)ctl->data;
+	int old_value;
+	int ret;
+	int new_value;
+
+	__unsafe {
+		old_value = *(int *)ctl->data;
+	}
+	ret = proc_dointvec(ctl, write, buffer, lenp, ppos);
+	__unsafe {
+		new_value = *(int *)ctl->data;
+	}
 
 	if (write) {
-		struct ipv4_devconf *cnf = ctl->extra1;
-		int i = (int *)ctl->data - cnf->data;
-		struct net *net = ctl->extra2;
+		struct ipv4_devconf *__single cnf;
+		int i;
+		struct net *__single net;
 		int ifindex;
+
+		__unsafe {
+			cnf = ctl->extra1;
+			net = ctl->extra2;
+		}
+		if (unlikely(!cnf))
+			return -EINVAL;
+		if (unlikely(!net))
+			return -EINVAL;
+		__unsafe {
+			i = (int *)ctl->data - cnf->data;
+		}
 
 		/* These attributes are bypassing the tracking state,
 		 * for the rest track the state and propagate the changes
@@ -2597,10 +2767,20 @@ static int devinet_conf_proc(const struct ctl_table *ctl, int write,
 static int devinet_sysctl_forward(const struct ctl_table *ctl, int write,
 				  void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct net *net = ctl->extra2;
-	int *valp = ctl->data;
-	int val = *valp;
+	struct net *__single net;
+	int *__single valp;
+	int val;
 	int ret;
+
+	__unsafe {
+		net = ctl->extra2;
+		valp = ctl->data;
+	}
+	if (unlikely(!net))
+		return -EINVAL;
+	if (unlikely(!valp))
+		return -EINVAL;
+	val = *valp;
 
 	if (write && !ns_capable(net->user_ns, CAP_NET_ADMIN))
 		return -EPERM;
@@ -2617,9 +2797,15 @@ static int devinet_sysctl_forward(const struct ctl_table *ctl, int write,
 			if (valp == &IPV4_DEVCONF_ALL(net, FORWARDING)) {
 				inet_forward_change(net);
 			} else {
-				struct ipv4_devconf *cnf = ctl->extra1;
-				struct in_device *idev =
-					container_of(cnf, struct in_device, cnf);
+				struct ipv4_devconf *__single cnf;
+				struct in_device *idev;
+
+				__unsafe {
+					cnf = ctl->extra1;
+				}
+				if (unlikely(!cnf))
+					return -EINVAL;
+				idev = container_of(cnf, struct in_device, cnf);
 				if (*valp)
 					dev_disable_lro(idev->dev);
 				inet_netconf_notify_devconf(net, RTM_NEWNETCONF,
@@ -2647,7 +2833,6 @@ static int devinet_sysctl_forward(const struct ctl_table *ctl, int write,
 		.maxlen		= sizeof(int), \
 		.mode		= mval, \
 		.proc_handler	= proc, \
-		.extra1		= &ipv4_devconf, \
 	}
 
 #define DEVINET_SYSCTL_RW_ENTRY(attr, name) \
@@ -2712,7 +2897,7 @@ static struct devinet_sysctl_table {
 	},
 };
 
-static int __devinet_sysctl_register(struct net *net, char *dev_name,
+static int __devinet_sysctl_register(struct net *net, const char *dev_name,
 				     int ifindex, struct ipv4_devconf *p)
 {
 	int i;
@@ -2724,18 +2909,30 @@ static int __devinet_sysctl_register(struct net *net, char *dev_name,
 		goto out;
 
 	for (i = 0; i < ARRAY_SIZE(t->devinet_vars); i++) {
-		t->devinet_vars[i].data += (char *)p - (char *)&ipv4_devconf;
-		t->devinet_vars[i].extra1 = p;
-		t->devinet_vars[i].extra2 = net;
+		__unsafe {
+			char *__unsafe_indexable d =
+				__unsafe_forge_bidi_indexable(char *,
+							      t->devinet_vars[i].data,
+							      0);
+			t->devinet_vars[i].data =
+				__unsafe_forge_single(void *,
+						      d + ((char *)p - (char *)&ipv4_devconf));
+			t->devinet_vars[i].extra1 = p;
+			t->devinet_vars[i].extra2 = net;
+		}
 	}
 
-	snprintf(path, sizeof(path), "net/ipv4/conf/%s", dev_name);
+	__unsafe {
+		snprintf(path, sizeof(path), "net/ipv4/conf/%s", dev_name);
 
-	t->sysctl_header = register_net_sysctl(net, path, t->devinet_vars);
+		t->sysctl_header = register_net_sysctl(net, path, t->devinet_vars);
+	}
 	if (!t->sysctl_header)
 		goto free;
 
-	p->sysctl = t;
+	__unsafe {
+		p->sysctl = t;
+	}
 
 	inet_netconf_notify_devconf(net, RTM_NEWNETCONF, NETCONFA_ALL,
 				    ifindex, p);
@@ -2750,29 +2947,41 @@ out:
 static void __devinet_sysctl_unregister(struct net *net,
 					struct ipv4_devconf *cnf, int ifindex)
 {
-	struct devinet_sysctl_table *t = cnf->sysctl;
+	struct devinet_sysctl_table *__single t;
+
+	__unsafe {
+		t = cnf->sysctl;
+	}
 
 	if (t) {
-		cnf->sysctl = NULL;
+		__unsafe {
+			cnf->sysctl = NULL;
+		}
 		unregister_net_sysctl_table(t->sysctl_header);
 		kfree(t);
 	}
 
-	inet_netconf_notify_devconf(net, RTM_DELNETCONF, 0, ifindex, NULL);
+	__unsafe {
+		inet_netconf_notify_devconf(net, RTM_DELNETCONF, 0, ifindex, NULL);
+	}
 }
 
 static int devinet_sysctl_register(struct in_device *idev)
 {
 	int err;
 
-	if (!sysctl_dev_name_is_allowed(idev->dev->name))
-		return -EINVAL;
+	__unsafe {
+		if (!sysctl_dev_name_is_allowed(idev->dev->name))
+			return -EINVAL;
 
-	err = neigh_sysctl_register(idev->dev, idev->arp_parms, NULL);
+		err = neigh_sysctl_register(idev->dev, idev->arp_parms, NULL);
+	}
 	if (err)
 		return err;
-	err = __devinet_sysctl_register(dev_net(idev->dev), idev->dev->name,
-					idev->dev->ifindex, &idev->cnf);
+	__unsafe {
+		err = __devinet_sysctl_register(dev_net(idev->dev), idev->dev->name,
+						idev->dev->ifindex, &idev->cnf);
+	}
 	if (err)
 		neigh_sysctl_unregister(idev->arp_parms);
 	return err;
@@ -2794,8 +3003,6 @@ static const struct ctl_table ctl_forward_entry[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= devinet_sysctl_forward,
-		.extra1		= &ipv4_devconf,
-		.extra2		= &init_net,
 	},
 };
 #endif
@@ -2830,8 +3037,10 @@ static __net_init int devinet_init_net(struct net *net)
 		goto err_alloc_ctl;
 
 	tbl[0].data = &all->data[IPV4_DEVCONF_FORWARDING - 1];
-	tbl[0].extra1 = all;
-	tbl[0].extra2 = net;
+	__unsafe {
+		tbl[0].extra1 = all;
+		tbl[0].extra2 = net;
+	}
 #endif
 
 	if (!net_eq(net, &init_net)) {
@@ -2876,8 +3085,16 @@ static __net_init int devinet_init_net(struct net *net)
 	net->ipv4.forw_hdr = forw_hdr;
 #endif
 
-	for (i = 0; i < IN4_ADDR_HSIZE; i++)
-		INIT_HLIST_HEAD(&net->ipv4.inet_addr_lst[i]);
+	for (i = 0; i < IN4_ADDR_HSIZE; i++) {
+		struct hlist_head *__bidi_indexable lst;
+
+		__unsafe {
+			lst = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							    net->ipv4.inet_addr_lst,
+							    IN4_ADDR_HSIZE * sizeof(struct hlist_head));
+		}
+		INIT_HLIST_HEAD(&lst[i]);
+	}
 
 	INIT_DEFERRABLE_WORK(&net->ipv4.addr_chk_work, check_lifetime);
 
@@ -2963,7 +3180,9 @@ void __init devinet_init(void)
 	rtnl_register_many(devinet_rtnl_msg_handlers);
 
 	rtnl_lock();
-	if (IS_ERR(inetdev_init(blackhole_netdev)))
-		panic("IP: failed to allocate in_device for blackhole_netdev\n");
+	__unsafe {
+		if (IS_ERR(inetdev_init(blackhole_netdev)))
+			panic("IP: failed to allocate in_device for blackhole_netdev\n");
+	}
 	rtnl_unlock();
 }

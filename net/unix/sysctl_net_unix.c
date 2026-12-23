@@ -25,7 +25,7 @@ static const struct ctl_table unix_table[] = {
 	},
 };
 
-static const struct ctl_table *unix_table_dup(struct net *net)
+static const struct ctl_table *__safec_nullable unix_table_dup(struct net *net)
 {
 	struct ctl_table *table;
 

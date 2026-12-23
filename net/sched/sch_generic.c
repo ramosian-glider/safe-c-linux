@@ -34,7 +34,7 @@
 #include <net/xfrm.h>
 
 /* Qdisc to use by default */
-const struct Qdisc_ops *default_qdisc_ops = &pfifo_fast_ops;
+__unsafe const struct Qdisc_ops *default_qdisc_ops = &pfifo_fast_ops;
 EXPORT_SYMBOL(default_qdisc_ops);
 
 void __tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
@@ -42,10 +42,13 @@ void __tcf_kfree_skb_list(struct sk_buff *skb, struct Qdisc *q,
 {
 	while (skb) {
 		u32 reason = tc_skb_cb(skb)->drop_reason;
-		struct sk_buff *next = skb->next;
+		struct sk_buff *next;
 		enum skb_drop_reason skb_reason;
 
-		prefetch(next);
+		__unsafe {
+			next = skb->next;
+			prefetch(next);
+		}
 		/* TC classifier and qdisc share drop_reason storage.
 		 * Check subsystem mask to identify qdisc drop reasons,
 		 * else pass through skb_drop_reason set by TC classifier.
@@ -121,7 +124,7 @@ static struct netdev_queue *skb_cap_tx_queue(struct Qdisc *q,
 				   qdisc_cap_skb_tx_queue(q, skb));
 }
 
-static inline struct sk_buff *__skb_dequeue_bad_txq(struct Qdisc *q)
+static inline struct sk_buff *__safec_nullable __skb_dequeue_bad_txq(struct Qdisc *q)
 {
 	const struct netdev_queue *txq;
 	spinlock_t *lock = NULL;
@@ -147,7 +150,9 @@ static inline struct sk_buff *__skb_dequeue_bad_txq(struct Qdisc *q)
 				qdisc_qlen_dec(q);
 			}
 		} else {
-			skb = SKB_XOFF_MAGIC;
+			__unsafe {
+				skb = __unsafe_forge_single(struct sk_buff *, SKB_XOFF_MAGIC);
+			}
 			qdisc_maybe_clear_missed(q, txq);
 		}
 	}
@@ -158,7 +163,7 @@ static inline struct sk_buff *__skb_dequeue_bad_txq(struct Qdisc *q)
 	return skb;
 }
 
-static inline struct sk_buff *qdisc_dequeue_skb_bad_txq(struct Qdisc *q)
+static inline struct sk_buff *__safec_nullable qdisc_dequeue_skb_bad_txq(struct Qdisc *q)
 {
 	struct sk_buff *skb = skb_peek(&q->skb_bad_txq);
 
@@ -205,7 +210,11 @@ static inline void dev_requeue_skb(struct sk_buff *skb, struct Qdisc *q)
 	}
 
 	while (skb) {
-		struct sk_buff *next = skb->next;
+		struct sk_buff *next;
+
+		__unsafe {
+			next = skb->next;
+		}
 
 		__skb_queue_tail(&requeue, skb);
 
@@ -253,7 +262,9 @@ static void try_bulk_dequeue_skb(struct Qdisc *q,
 		/* Every element of an ONETXQUEUE qdisc is pinned to q->dev_queue. */
 		qdisc_cap_skb_tx_queue(q, nskb);
 		bytelimit -= nskb->len; /* covers GSO len */
-		skb->next = nskb;
+		__unsafe {
+			skb->next = nskb;
+		}
 		skb = nskb;
 		if (++cnt >= budget)
 			break;
@@ -282,7 +293,9 @@ static void try_bulk_dequeue_skb_slow(struct Qdisc *q,
 			qdisc_enqueue_skb_bad_txq(q, nskb);
 			break;
 		}
-		skb->next = nskb;
+		__unsafe {
+			skb->next = nskb;
+		}
 		skb = nskb;
 	} while (++cnt < 8);
 	(*packets) += cnt;
@@ -292,7 +305,7 @@ static void try_bulk_dequeue_skb_slow(struct Qdisc *q,
 /* Note that dequeue_skb can possibly return a SKB list (via skb->next).
  * A requeued skb (via q->gso_skb) can also be a SKB list.
  */
-static struct sk_buff *dequeue_skb(struct Qdisc *q, bool *validate,
+static struct sk_buff *__safec_nullable dequeue_skb(struct Qdisc *q, bool *validate,
 				   int *packets, int budget)
 {
 	const struct netdev_queue *txq = q->dev_queue;
@@ -352,8 +365,10 @@ validate:
 
 	skb = qdisc_dequeue_skb_bad_txq(q);
 	if (unlikely(skb)) {
-		if (skb == SKB_XOFF_MAGIC)
-			return NULL;
+		__unsafe {
+			if (skb == SKB_XOFF_MAGIC)
+				return NULL;
+		}
 		goto bulk;
 	}
 	skb = q->dequeue(q);
@@ -367,7 +382,9 @@ bulk:
 			try_bulk_dequeue_skb_slow(q, skb, packets);
 	}
 trace:
-	trace_qdisc_dequeue(q, txq, *packets, skb);
+	__unsafe {
+		trace_qdisc_dequeue(q, txq, *packets, skb);
+	}
 	return skb;
 }
 
@@ -425,8 +442,10 @@ bool sch_direct_xmit(struct sk_buff *skb, struct Qdisc *q,
 	if (!dev_xmit_complete(ret)) {
 		/* Driver returned NETDEV_TX_BUSY - requeue skb */
 		if (unlikely(ret != NETDEV_TX_BUSY))
-			net_warn_ratelimited("BUG %s code %d qlen %d\n",
-					     dev->name, ret, q->q.qlen);
+			__unsafe {
+				net_warn_ratelimited("BUG %s code %d qlen %d\n",
+						     dev->name, ret, q->q.qlen);
+			}
 
 		dev_requeue_skb(skb, q);
 		return false;
@@ -724,12 +743,14 @@ EXPORT_SYMBOL_GPL(netif_carrier_event);
 static int noop_enqueue(struct sk_buff *skb, struct Qdisc *qdisc,
 			struct sk_buff **to_free)
 {
-	dev_core_stats_tx_dropped_inc(skb->dev);
+	__unsafe {
+		dev_core_stats_tx_dropped_inc(skb->dev);
+	}
 	__qdisc_drop(skb, to_free);
 	return NET_XMIT_CN;
 }
 
-static struct sk_buff *noop_dequeue(struct Qdisc *qdisc)
+static struct sk_buff *__safec_nullable noop_dequeue(struct Qdisc *qdisc)
 {
 	return NULL;
 }
@@ -743,12 +764,12 @@ struct Qdisc_ops noop_qdisc_ops __read_mostly = {
 	.owner		=	THIS_MODULE,
 };
 
-static struct netdev_queue noop_netdev_queue = {
+__unsafe static struct netdev_queue noop_netdev_queue = {
 	RCU_POINTER_INITIALIZER(qdisc, &noop_qdisc),
 	RCU_POINTER_INITIALIZER(qdisc_sleeping, &noop_qdisc),
 };
 
-struct Qdisc noop_qdisc = {
+__unsafe struct Qdisc noop_qdisc = {
 	.enqueue	=	noop_enqueue,
 	.dequeue	=	noop_dequeue,
 	.flags		=	TCQ_F_BUILTIN,
@@ -756,19 +777,33 @@ struct Qdisc noop_qdisc = {
 	.q.lock		=	__SPIN_LOCK_UNLOCKED(noop_qdisc.q.lock),
 	.dev_queue	=	&noop_netdev_queue,
 	.gso_skb = {
+#ifndef __SAFE_C__
 		.next = (struct sk_buff *)&noop_qdisc.gso_skb,
 		.prev = (struct sk_buff *)&noop_qdisc.gso_skb,
+#endif
 		.qlen = 0,
 		.lock = __SPIN_LOCK_UNLOCKED(noop_qdisc.gso_skb.lock),
 	},
 	.skb_bad_txq = {
+#ifndef __SAFE_C__
 		.next = (struct sk_buff *)&noop_qdisc.skb_bad_txq,
 		.prev = (struct sk_buff *)&noop_qdisc.skb_bad_txq,
+#endif
 		.qlen = 0,
 		.lock = __SPIN_LOCK_UNLOCKED(noop_qdisc.skb_bad_txq.lock),
 	},
 };
 EXPORT_SYMBOL(noop_qdisc);
+
+#ifdef __SAFE_C__
+static int __init safec_noop_qdisc_init(void)
+{
+	__skb_queue_head_init(&noop_qdisc.gso_skb);
+	__skb_queue_head_init(&noop_qdisc.skb_bad_txq);
+	return 0;
+}
+pure_initcall(safec_noop_qdisc_init);
+#endif
 
 static int noqueue_init(struct Qdisc *qdisc, struct nlattr *opt,
 			struct netlink_ext_ack *extack)
@@ -819,7 +854,11 @@ static int pfifo_fast_enqueue(struct sk_buff *skb, struct Qdisc *qdisc,
 			      struct sk_buff **to_free)
 {
 	int band = sch_default_prio2band[skb->priority & TC_PRIO_MAX];
-	struct pfifo_fast_priv *priv = qdisc_priv(qdisc);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(qdisc);
+	}
 	struct skb_array *q = band2list(priv, band);
 	unsigned int pkt_len = qdisc_pkt_len(skb);
 	int err;
@@ -839,9 +878,13 @@ static int pfifo_fast_enqueue(struct sk_buff *skb, struct Qdisc *qdisc,
 	return NET_XMIT_SUCCESS;
 }
 
-static struct sk_buff *pfifo_fast_dequeue(struct Qdisc *qdisc)
+static struct sk_buff *__safec_nullable pfifo_fast_dequeue(struct Qdisc *qdisc)
 {
-	struct pfifo_fast_priv *priv = qdisc_priv(qdisc);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(qdisc);
+	}
 	struct sk_buff *skb = NULL;
 	bool need_retry = true;
 	int band;
@@ -880,9 +923,13 @@ retry:
 	return skb;
 }
 
-static struct sk_buff *pfifo_fast_peek(struct Qdisc *qdisc)
+static struct sk_buff *__safec_nullable pfifo_fast_peek(struct Qdisc *qdisc)
 {
-	struct pfifo_fast_priv *priv = qdisc_priv(qdisc);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(qdisc);
+	}
 	struct sk_buff *skb = NULL;
 	int band;
 
@@ -898,7 +945,11 @@ static struct sk_buff *pfifo_fast_peek(struct Qdisc *qdisc)
 static void pfifo_fast_reset(struct Qdisc *qdisc)
 {
 	int i, band;
-	struct pfifo_fast_priv *priv = qdisc_priv(qdisc);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(qdisc);
+	}
 
 	for (band = 0; band < PFIFO_FAST_BANDS; band++) {
 		struct skb_array *q = band2list(priv, band);
@@ -942,7 +993,11 @@ static int pfifo_fast_init(struct Qdisc *qdisc, struct nlattr *opt,
 			   struct netlink_ext_ack *extack)
 {
 	unsigned int qlen = qdisc_dev(qdisc)->tx_queue_len;
-	struct pfifo_fast_priv *priv = qdisc_priv(qdisc);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(qdisc);
+	}
 	int prio;
 
 	/* guard against zero length rings */
@@ -965,7 +1020,11 @@ static int pfifo_fast_init(struct Qdisc *qdisc, struct nlattr *opt,
 
 static void pfifo_fast_destroy(struct Qdisc *sch)
 {
-	struct pfifo_fast_priv *priv = qdisc_priv(sch);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(sch);
+	}
 	int prio;
 
 	for (prio = 0; prio < PFIFO_FAST_BANDS; prio++) {
@@ -986,7 +1045,11 @@ static void pfifo_fast_destroy(struct Qdisc *sch)
 static int pfifo_fast_change_tx_queue_len(struct Qdisc *sch,
 					  unsigned int new_len)
 {
-	struct pfifo_fast_priv *priv = qdisc_priv(sch);
+	struct pfifo_fast_priv *__single priv;
+
+	__unsafe {
+		priv = qdisc_priv(sch);
+	}
 	struct skb_array *bands[PFIFO_FAST_BANDS];
 	int prio;
 
@@ -1034,7 +1097,9 @@ struct Qdisc *qdisc_alloc(struct netdev_queue *dev_queue,
 	}
 
 	dev = dev_queue->dev;
-	sch = kzalloc_node(size, GFP_KERNEL, netdev_queue_numa_node_read(dev_queue));
+	__unsafe {
+		sch = kzalloc_node(size, GFP_KERNEL, netdev_queue_numa_node_read(dev_queue));
+	}
 
 	if (!sch)
 		goto errout;
@@ -1074,7 +1139,9 @@ errout1:
 	qdisc_lock_uninit(sch, ops);
 	kfree(sch);
 errout:
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 struct Qdisc *qdisc_create_dflt(struct netdev_queue *dev_queue,
@@ -1086,23 +1153,31 @@ struct Qdisc *qdisc_create_dflt(struct netdev_queue *dev_queue,
 
 	if (!bpf_try_module_get(ops, ops->owner)) {
 		NL_SET_ERR_MSG(extack, "Failed to increase module reference counter");
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 
 	sch = qdisc_alloc(dev_queue, ops, extack);
 	if (IS_ERR(sch)) {
 		bpf_module_put(ops, ops->owner);
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 	sch->parent = parentid;
 
-	if (!ops->init || ops->init(sch, NULL, extack) == 0) {
-		trace_qdisc_create(ops, dev_queue->dev, parentid);
-		return sch;
+	__unsafe {
+		if (!ops->init || ops->init(sch, NULL, extack) == 0) {
+			trace_qdisc_create(ops, dev_queue->dev, parentid);
+			return sch;
+		}
 	}
 
 	qdisc_put(sch);
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(qdisc_create_dflt);
 
@@ -1233,7 +1308,11 @@ static void shutdown_scheduler_queue(struct net_device *dev,
 				     void *_qdisc_default)
 {
 	struct Qdisc *qdisc = rtnl_dereference(dev_queue->qdisc_sleeping);
-	struct Qdisc *qdisc_default = _qdisc_default;
+	struct Qdisc *__single qdisc_default;
+
+	__unsafe {
+		qdisc_default = _qdisc_default;
+	}
 
 	if (qdisc) {
 		rcu_assign_pointer(dev_queue->qdisc, qdisc_default);
@@ -1255,7 +1334,9 @@ static void attach_one_default_qdisc(struct net_device *dev,
 	else if(dev->type == ARPHRD_CAN)
 		ops = &pfifo_fast_ops;
 
-	qdisc = qdisc_create_dflt(dev_queue, ops, TC_H_ROOT, NULL);
+	__unsafe {
+		qdisc = qdisc_create_dflt(dev_queue, ops, TC_H_ROOT, NULL);
+	}
 	if (!qdisc)
 		return;
 
@@ -1273,12 +1354,16 @@ static void attach_default_qdiscs(struct net_device *dev)
 
 	if (!netif_is_multiqueue(dev) ||
 	    dev->priv_flags & IFF_NO_QUEUE) {
-		netdev_for_each_tx_queue(dev, attach_one_default_qdisc, NULL);
+		__unsafe {
+			netdev_for_each_tx_queue(dev, attach_one_default_qdisc, NULL);
+		}
 		qdisc = rtnl_dereference(txq->qdisc_sleeping);
 		rcu_assign_pointer(dev->qdisc, qdisc);
 		qdisc_refcount_inc(qdisc);
 	} else {
-		qdisc = qdisc_create_dflt(txq, &mq_qdisc_ops, TC_H_ROOT, NULL);
+		__unsafe {
+			qdisc = qdisc_create_dflt(txq, &mq_qdisc_ops, TC_H_ROOT, NULL);
+		}
 		if (qdisc) {
 			rcu_assign_pointer(dev->qdisc, qdisc);
 			qdisc->ops->attach(qdisc);
@@ -1288,11 +1373,13 @@ static void attach_default_qdiscs(struct net_device *dev)
 
 	/* Detect default qdisc setup/init failed and fallback to "noqueue" */
 	if (qdisc == &noop_qdisc) {
-		netdev_warn(dev, "default qdisc (%s) fail, fallback to %s\n",
-			    default_qdisc_ops->id, noqueue_qdisc_ops.id);
-		netdev_for_each_tx_queue(dev, shutdown_scheduler_queue, &noop_qdisc);
-		dev->priv_flags |= IFF_NO_QUEUE;
-		netdev_for_each_tx_queue(dev, attach_one_default_qdisc, NULL);
+		__unsafe {
+			netdev_warn(dev, "default qdisc (%s) fail, fallback to %s\n",
+				    default_qdisc_ops->id, noqueue_qdisc_ops.id);
+			netdev_for_each_tx_queue(dev, shutdown_scheduler_queue, &noop_qdisc);
+			dev->priv_flags |= IFF_NO_QUEUE;
+			netdev_for_each_tx_queue(dev, attach_one_default_qdisc, NULL);
+		}
 		qdisc = rtnl_dereference(txq->qdisc_sleeping);
 		rcu_assign_pointer(dev->qdisc, qdisc);
 		qdisc_refcount_inc(qdisc);
@@ -1310,7 +1397,11 @@ static void transition_one_qdisc(struct net_device *dev,
 				 void *_need_watchdog)
 {
 	struct Qdisc *new_qdisc = rtnl_dereference(dev_queue->qdisc_sleeping);
-	int *need_watchdog_p = _need_watchdog;
+	int *__single need_watchdog_p;
+
+	__unsafe {
+		need_watchdog_p = _need_watchdog;
+	}
 
 	if (!(new_qdisc->flags & TCQ_F_BUILTIN))
 		clear_bit(__QDISC_STATE_DEACTIVATED, &new_qdisc->state);
@@ -1343,9 +1434,11 @@ void dev_activate(struct net_device *dev)
 		return;
 
 	need_watchdog = 0;
-	netdev_for_each_tx_queue(dev, transition_one_qdisc, &need_watchdog);
-	if (dev_ingress_queue(dev))
-		transition_one_qdisc(dev, dev_ingress_queue(dev), NULL);
+	__unsafe {
+		netdev_for_each_tx_queue(dev, transition_one_qdisc, &need_watchdog);
+		if (dev_ingress_queue(dev))
+			transition_one_qdisc(dev, dev_ingress_queue(dev), NULL);
+	}
 
 	if (need_watchdog) {
 		netif_trans_update(dev);
@@ -1366,7 +1459,11 @@ static void dev_deactivate_queue(struct net_device *dev,
 				 struct netdev_queue *dev_queue,
 				 void *_sync_needed)
 {
-	bool *sync_needed = _sync_needed;
+	bool *__single sync_needed;
+
+	__unsafe {
+		sync_needed = _sync_needed;
+	}
 	struct Qdisc *qdisc;
 
 	qdisc = rtnl_dereference(dev_queue->qdisc);
@@ -1418,14 +1515,16 @@ void dev_deactivate_many(struct list_head *head, bool reset_needed)
 	bool sync_needed = false;
 	struct net_device *dev;
 
-	list_for_each_entry(dev, head, close_list) {
-		netdev_for_each_tx_queue(dev, dev_deactivate_queue,
-					 &sync_needed);
-		if (dev_ingress_queue(dev))
-			dev_deactivate_queue(dev, dev_ingress_queue(dev),
-					     &sync_needed);
+	__unsafe {
+		list_for_each_entry(dev, head, close_list) {
+			netdev_for_each_tx_queue(dev, dev_deactivate_queue,
+						 &sync_needed);
+			if (dev_ingress_queue(dev))
+				dev_deactivate_queue(dev, dev_ingress_queue(dev),
+						     &sync_needed);
 
-		netdev_watchdog_down(dev);
+			netdev_watchdog_down(dev);
+		}
 	}
 
 	/* Wait for outstanding qdisc enqueuing calls. */
@@ -1434,7 +1533,9 @@ void dev_deactivate_many(struct list_head *head, bool reset_needed)
 
 	if (reset_needed) {
 		list_for_each_entry(dev, head, close_list) {
+			__unsafe {
 			netdev_for_each_tx_queue(dev, dev_reset_queue, NULL);
+		}
 
 			if (dev_ingress_queue(dev))
 				dev_reset_queue(dev, dev_ingress_queue(dev),
@@ -1517,12 +1618,17 @@ int dev_qdisc_change_tx_queue_len(struct net_device *dev)
 	if (up)
 		dev_deactivate(dev, false);
 
-	for (i = 0; i < dev->num_tx_queues; i++) {
-		ret = qdisc_change_tx_queue_len(dev, &dev->_tx[i]);
+	__unsafe {
+		struct netdev_queue *__unsafe_indexable tx =
+			(struct netdev_queue *__unsafe_indexable)dev->_tx;
 
-		/* TODO: revert changes on a partial failure */
-		if (ret)
-			break;
+		for (i = 0; i < dev->num_tx_queues; i++) {
+			ret = qdisc_change_tx_queue_len(dev, __unsafe_forge_single(struct netdev_queue *, &tx[i]));
+
+			/* TODO: revert changes on a partial failure */
+			if (ret)
+				break;
+		}
 	}
 
 	if (up)
@@ -1534,7 +1640,11 @@ static void dev_init_scheduler_queue(struct net_device *dev,
 				     struct netdev_queue *dev_queue,
 				     void *_qdisc)
 {
-	struct Qdisc *qdisc = _qdisc;
+	struct Qdisc *__single qdisc;
+
+	__unsafe {
+		qdisc = _qdisc;
+	}
 
 	rcu_assign_pointer(dev_queue->qdisc, qdisc);
 	rcu_assign_pointer(dev_queue->qdisc_sleeping, qdisc);
@@ -1543,18 +1653,22 @@ static void dev_init_scheduler_queue(struct net_device *dev,
 void dev_init_scheduler(struct net_device *dev)
 {
 	rcu_assign_pointer(dev->qdisc, &noop_qdisc);
-	netdev_for_each_tx_queue(dev, dev_init_scheduler_queue, &noop_qdisc);
-	if (dev_ingress_queue(dev))
-		dev_init_scheduler_queue(dev, dev_ingress_queue(dev), &noop_qdisc);
+	__unsafe {
+		netdev_for_each_tx_queue(dev, dev_init_scheduler_queue, &noop_qdisc);
+		if (dev_ingress_queue(dev))
+			dev_init_scheduler_queue(dev, dev_ingress_queue(dev), &noop_qdisc);
+	}
 
 	timer_setup(&dev->watchdog_timer, dev_watchdog, 0);
 }
 
 void dev_shutdown(struct net_device *dev)
 {
-	netdev_for_each_tx_queue(dev, shutdown_scheduler_queue, &noop_qdisc);
-	if (dev_ingress_queue(dev))
-		shutdown_scheduler_queue(dev, dev_ingress_queue(dev), &noop_qdisc);
+	__unsafe {
+		netdev_for_each_tx_queue(dev, shutdown_scheduler_queue, &noop_qdisc);
+		if (dev_ingress_queue(dev))
+			shutdown_scheduler_queue(dev, dev_ingress_queue(dev), &noop_qdisc);
+	}
 	qdisc_put(rtnl_dereference(dev->qdisc));
 	rcu_assign_pointer(dev->qdisc, &noop_qdisc);
 
@@ -1634,7 +1748,9 @@ void mini_qdisc_pair_swap(struct mini_Qdisc_pair *miniqp,
 	struct mini_Qdisc *miniq;
 
 	if (!tp_head) {
-		RCU_INIT_POINTER(*miniqp->p_miniq, NULL);
+		__unsafe {
+			RCU_INIT_POINTER(*miniqp->p_miniq, NULL);
+		}
 	} else {
 		miniq = miniq_old != &miniqp->miniq1 ?
 			&miniqp->miniq1 : &miniqp->miniq2;

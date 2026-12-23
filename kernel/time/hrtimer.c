@@ -165,7 +165,7 @@ static inline void hrtimer_schedule_hres_work(void) { }
  * such that hrtimer_callback_running() can unconditionally dereference
  * timer->base->cpu_base
  */
-static struct hrtimer_cpu_base migration_cpu_base = {
+__unsafe static struct hrtimer_cpu_base migration_cpu_base = {
 	.clock_base = {
 		[0] = {
 			.cpu_base = &migration_cpu_base,
@@ -189,16 +189,51 @@ static struct hrtimer_cpu_base migration_cpu_base = {
  * possible to set timer->base = &migration_base and drop the lock: the timer
  * remains locked.
  */
-static struct hrtimer_clock_base *lock_hrtimer_base(const struct hrtimer *timer,
+__unsafe static __always_inline struct hrtimer_clock_base *
+safec_read_hrtimer_base(const struct hrtimer *timer)
+{
+	return READ_ONCE(timer->base);
+}
+
+__unsafe static __always_inline void
+safec_write_hrtimer_base(struct hrtimer *timer, struct hrtimer_clock_base *base)
+{
+	WRITE_ONCE(timer->base, base);
+}
+
+__unsafe static __always_inline struct hrtimer_cpu_base *
+safec_hrtimer_base_cpu(int cpu)
+{
+	return &per_cpu(hrtimer_bases, cpu);
+}
+
+__unsafe static __always_inline struct hrtimer_cpu_base *
+safec_this_hrtimer_base(void)
+{
+	return this_cpu_ptr(&hrtimer_bases);
+}
+
+__unsafe static __always_inline struct hrtimer_cpu_base *
+safec_clock_base_cpu_base(struct hrtimer_clock_base *base)
+{
+	return base->cpu_base;
+}
+
+__unsafe static __always_inline void safec_hrtimer_bug_on(bool cond)
+{
+	BUG_ON(cond);
+}
+
+__unsafe static struct hrtimer_clock_base *lock_hrtimer_base(const struct hrtimer *timer,
 						    unsigned long *flags)
 	__acquires(&timer->base->lock)
 {
 	for (;;) {
-		struct hrtimer_clock_base *base = READ_ONCE(timer->base);
+		struct hrtimer_clock_base *base = safec_read_hrtimer_base(timer);
 
 		if (likely(base != &migration_base)) {
 			raw_spin_lock_irqsave(&base->cpu_base->lock, *flags);
-			if (likely(base == timer->base))
+			if (likely(base == safec_read_hrtimer_base(timer)))
 				return base;
 			/* The timer has migrated to another CPU: */
 			raw_spin_unlock_irqrestore(&base->cpu_base->lock, *flags);
@@ -245,15 +280,15 @@ static bool hrtimer_suitable_target(struct hrtimer *timer, struct hrtimer_clock_
 
 	expires = ktime_sub(hrtimer_get_expires(timer), new_base->offset);
 
-	return expires >= new_base->cpu_base->expires_next;
+	return expires >= safec_clock_base_cpu_base(new_base)->expires_next;
 }
 
-static inline struct hrtimer_cpu_base *get_target_base(struct hrtimer_cpu_base *base, bool pinned)
+__unsafe static inline struct hrtimer_cpu_base *get_target_base(struct hrtimer_cpu_base *base, bool pinned)
 {
 	if (!hrtimer_base_is_online(base)) {
 		int cpu = cpumask_any_and(cpu_online_mask, housekeeping_cpumask(HK_TYPE_TIMER));
 
-		return &per_cpu(hrtimer_bases, cpu);
+		return safec_hrtimer_base_cpu(cpu);
 	}
 
 #if defined(CONFIG_SMP) && defined(CONFIG_NO_HZ_COMMON)
@@ -275,14 +310,14 @@ static inline struct hrtimer_cpu_base *get_target_base(struct hrtimer_cpu_base *
  * to the current CPU or leave it on the previously assigned CPU if
  * the timer callback is currently running.
  */
-static inline struct hrtimer_clock_base *
+__unsafe static inline struct hrtimer_clock_base *
 switch_hrtimer_base(struct hrtimer *timer, struct hrtimer_clock_base *base, bool pinned)
 {
 	struct hrtimer_cpu_base *new_cpu_base, *this_cpu_base;
 	struct hrtimer_clock_base *new_base;
 	int basenum = base->index;
 
-	this_cpu_base = this_cpu_ptr(&hrtimer_bases);
+	this_cpu_base = safec_this_hrtimer_base();
 	new_cpu_base = get_target_base(this_cpu_base, pinned);
 again:
 	new_base = &new_cpu_base->clock_base[basenum];
@@ -300,7 +335,7 @@ again:
 			return base;
 
 		/* See the comment in lock_hrtimer_base() */
-		WRITE_ONCE(timer->base, &migration_base);
+		safec_write_hrtimer_base(timer, &migration_base);
 		raw_spin_unlock(&base->cpu_base->lock);
 		raw_spin_lock(&new_base->cpu_base->lock);
 
@@ -308,10 +343,10 @@ again:
 			raw_spin_unlock(&new_base->cpu_base->lock);
 			raw_spin_lock(&base->cpu_base->lock);
 			new_cpu_base = this_cpu_base;
-			WRITE_ONCE(timer->base, base);
+			safec_write_hrtimer_base(timer, base);
 			goto again;
 		}
-		WRITE_ONCE(timer->base, new_base);
+		safec_write_hrtimer_base(timer, new_base);
 	} else {
 		if (!hrtimer_suitable_target(timer, new_base,  new_cpu_base, this_cpu_base)) {
 			new_cpu_base = this_cpu_base;
@@ -3377,15 +3412,21 @@ int hrtimers_cpu_starting(unsigned int cpu)
 
 #ifdef CONFIG_HOTPLUG_CPU
 
-static void migrate_hrtimer_list(struct hrtimer_clock_base *old_base,
+__unsafe static __always_inline struct hrtimer *
+safec_hrtimer_from_tq(struct timerqueue_linked_node *node)
+{
+	return hrtimer_from_timerqueue_node(node);
+}
+
+__unsafe static void migrate_hrtimer_list(struct hrtimer_clock_base *old_base,
 				struct hrtimer_clock_base *new_base)
 {
 	struct timerqueue_linked_node *node;
 	struct hrtimer *timer;
 
 	while ((node = timerqueue_linked_first(&old_base->active))) {
-		timer = hrtimer_from_timerqueue_node(node);
-		BUG_ON(hrtimer_callback_running(timer));
+		timer = safec_hrtimer_from_tq(node);
+		safec_hrtimer_bug_on(hrtimer_callback_running(timer));
 		debug_hrtimer_deactivate(timer);
 
 		/*
@@ -3407,13 +3448,13 @@ static void migrate_hrtimer_list(struct hrtimer_clock_base *old_base,
 	}
 }
 
-int hrtimers_cpu_dying(unsigned int dying_cpu)
+__unsafe int hrtimers_cpu_dying(unsigned int dying_cpu)
 {
 	int ncpu = cpumask_any_and(cpu_active_mask, housekeeping_cpumask(HK_TYPE_TIMER));
 	struct hrtimer_cpu_base *old_base, *new_base;
 
-	old_base = this_cpu_ptr(&hrtimer_bases);
-	new_base = &per_cpu(hrtimer_bases, ncpu);
+	old_base = safec_this_hrtimer_base();
+	new_base = safec_hrtimer_base_cpu(ncpu);
 
 	/*
 	 * The caller is globally serialized and nobody else

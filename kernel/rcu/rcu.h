@@ -368,34 +368,38 @@ extern void resched_cpu(int cpu);
 
 #include <linux/rcu_node_tree.h>
 
-extern int rcu_num_lvls;
-extern int num_rcu_lvl[];
-extern int rcu_num_nodes;
-static bool rcu_fanout_exact;
-static int rcu_fanout_leaf;
+__unsafe extern int rcu_num_lvls;
+__unsafe extern int num_rcu_lvl[];
+__unsafe extern int rcu_num_nodes;
+__unsafe static bool rcu_fanout_exact;
+__unsafe static int rcu_fanout_leaf;
 
 /*
  * Compute the per-level fanout, either using the exact fanout specified
  * or balancing the tree, depending on the rcu_fanout_exact boot parameter.
  */
-static inline void rcu_init_levelspread(int *levelspread, const int *levelcnt)
+__unsafe static inline void rcu_init_levelspread(int *levelspread, const int *levelcnt)
 {
+	int *__bidi_indexable ls = __unsafe_forge_bidi_indexable(int *, levelspread,
+							RCU_NUM_LVLS * sizeof(int));
+	const int *__bidi_indexable lc = __unsafe_forge_bidi_indexable(const int *, levelcnt,
+							RCU_NUM_LVLS * sizeof(int));
 	int i;
 
 	for (i = 0; i < RCU_NUM_LVLS; i++)
-		levelspread[i] = INT_MIN;
+		ls[i] = INT_MIN;
 	if (rcu_fanout_exact) {
-		levelspread[rcu_num_lvls - 1] = rcu_fanout_leaf;
+		ls[rcu_num_lvls - 1] = rcu_fanout_leaf;
 		for (i = rcu_num_lvls - 2; i >= 0; i--)
-			levelspread[i] = RCU_FANOUT;
+			ls[i] = RCU_FANOUT;
 	} else {
 		int ccur;
 		int cprv;
 
 		cprv = nr_cpu_ids;
 		for (i = rcu_num_lvls - 1; i >= 0; i--) {
-			ccur = levelcnt[i];
-			levelspread[i] = (cprv + ccur - 1) / ccur;
+			ccur = lc[i];
+			ls[i] = (cprv + ccur - 1) / ccur;
 			cprv = ccur;
 		}
 	}
@@ -680,8 +684,8 @@ void show_rcu_gp_kthreads(void);
 int rcu_get_gp_kthreads_prio(void);
 void rcu_fwd_progress_check(unsigned long j);
 void rcu_force_quiescent_state(void);
-extern struct workqueue_struct *rcu_gp_wq;
-extern struct kthread_worker *rcu_exp_gp_kworker;
+__unsafe extern struct workqueue_struct *rcu_gp_wq;
+__unsafe extern struct kthread_worker *__safec_nullable rcu_exp_gp_kworker;
 void rcu_gp_slow_register(atomic_t *rgssp);
 void rcu_gp_slow_unregister(atomic_t *rgssp);
 #endif /* #else #ifdef CONFIG_TINY_RCU */

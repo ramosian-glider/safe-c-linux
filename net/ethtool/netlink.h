@@ -35,9 +35,12 @@ void ethnl_notify(struct net_device *dev, unsigned int cmd,
  *
  * Return: total length of an attribute with null terminated string from @s
  */
-static inline int ethnl_strz_size(const char *s)
+__unsafe static inline int ethnl_strz_size(const char *s)
 {
-	return nla_total_size(strnlen(s, ETH_GSTRING_LEN) + 1);
+	const char *__bidi_indexable sb =
+		__unsafe_forge_bidi_indexable(const char *, s, ETH_GSTRING_LEN);
+
+	return nla_total_size(strnlen(sb, ETH_GSTRING_LEN) + 1);
 }
 
 /**
@@ -50,18 +53,22 @@ static inline int ethnl_strz_size(const char *s)
  *
  * Return: 0 on success, negative error code on failure
  */
-static inline int ethnl_put_strz(struct sk_buff *skb, u16 attrtype,
-				 const char *s)
+__unsafe static inline int ethnl_put_strz(struct sk_buff *skb, u16 attrtype,
+					  const char *s)
 {
-	unsigned int len = strnlen(s, ETH_GSTRING_LEN);
+	const char *__bidi_indexable sb =
+		__unsafe_forge_bidi_indexable(const char *, s, ETH_GSTRING_LEN);
+	unsigned int len = strnlen(sb, ETH_GSTRING_LEN);
 	struct nlattr *attr;
+	char *__bidi_indexable p;
 
 	attr = nla_reserve(skb, attrtype, len + 1);
 	if (!attr)
 		return -EMSGSIZE;
 
-	memcpy(nla_data(attr), s, len);
-	((char *)nla_data(attr))[len] = '\0';
+	p = __unsafe_forge_bidi_indexable(char *, nla_data(attr), len + 1);
+	memcpy(p, sb, len);
+	p[len] = '\0';
 	return 0;
 }
 

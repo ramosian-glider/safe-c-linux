@@ -749,7 +749,7 @@ struct sched_dl_entity {
 	 * pi_se points to the donor, otherwise points to the dl_se it belongs
 	 * to (the original one/itself).
 	 */
-	struct sched_dl_entity *pi_se;
+	struct sched_dl_entity *_Unchecked __safec_nullable pi_se;
 #endif
 };
 
@@ -824,10 +824,7 @@ struct kmap_ctrl {
 
 #if defined(CONFIG_SMP) && defined(CONFIG_PREEMPTION)
 struct task_ipi_mask {
-	union {
-		cpumask_t		*ipi_mask_ptr;
-		unsigned long		ipi_mask_val;
-	};
+	unsigned long			ipi_mask_val;
 };
 #else
 struct task_ipi_mask { };
@@ -1261,9 +1258,9 @@ struct task_struct {
 	/* PI waiters blocked on a rt_mutex held by this task: */
 	struct rb_root_cached		pi_waiters;
 	/* Updated under owner's pi_lock and rq lock */
-	struct task_struct		*__safec_nullable pi_top_task;
+	struct task_struct		*_Unchecked __safec_nullable pi_top_task;
 	/* Deadlock detection and priority inheritance handling: */
-	struct rt_mutex_waiter		*pi_blocked_on;
+	struct rt_mutex_waiter		*_Unchecked __safec_nullable pi_blocked_on;
 #endif
 
 	struct mutex			*_Unchecked __safec_nullable blocked_on;	/* lock we're blocked on */
@@ -1440,7 +1437,7 @@ struct task_struct {
 
 #ifdef CONFIG_SCHED_CACHE
 	struct callback_head		cache_work;
-	struct sched_cache_group __rcu	*sched_cache_grp;
+	struct sched_cache_group __rcu	*_Unchecked __safec_nullable sched_cache_grp;
 	int				preferred_llc;
 	/* 1: task was enqueued to its preferred LLC, 0 otherwise */
 	int				pref_llc_queued;
@@ -2422,7 +2419,7 @@ struct sched_cache_time {
 };
 
 struct sched_cache_group {
-	struct sched_cache_time __percpu *pcpu_sched;
+	struct sched_cache_time __percpu *_Unchecked __safec_nullable pcpu_sched;
 	raw_spinlock_t lock;
 	unsigned long epoch;
 	u64 nr_running_avg;

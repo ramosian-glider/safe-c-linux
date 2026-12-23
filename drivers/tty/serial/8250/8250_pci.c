@@ -115,10 +115,18 @@ struct f815xxa_data {
 struct serial_private {
 	struct pci_dev		*dev;
 	unsigned int		nr;
+	unsigned int		nr_alloc;
 	struct pci_serial_quirk	*quirk;
 	const struct pciserial_board *board;
-	struct uart_8250_port	*uport[];
+	struct uart_8250_port	*uport[] __safec_counted_by(nr_alloc);
 };
+
+__unsafe static inline void __iomem *__single pci8250_reg(void __iomem *__safec_nullable __single base,
+							  unsigned int off)
+{
+	return __unsafe_forge_single(void __iomem *,
+				     (unsigned char __iomem *__unsafe_indexable)base + off);
+}
 
 #define PCI_DEVICE_ID_HPE_PCI_SERIAL	0x37e
 #define PCIE_VENDOR_ID_ASIX		0x125B
@@ -157,7 +165,7 @@ static int
 setup_port(struct serial_private *priv, struct uart_8250_port *port,
 	   u8 bar, unsigned int offset, int regshift)
 {
-	void __iomem *iomem = NULL;
+	void __iomem *__single iomem = NULL;
 
 	if (pci_resource_flags(priv->dev, bar) & IORESOURCE_MEM) {
 		iomem = pcim_iomap(priv->dev, bar, 0);
@@ -165,7 +173,9 @@ setup_port(struct serial_private *priv, struct uart_8250_port *port,
 			return -ENOMEM;
 	}
 
-	return serial8250_pci_setup_port(priv->dev, port, bar, offset, regshift, iomem);
+	__unsafe {
+		return serial8250_pci_setup_port(priv->dev, port, bar, offset, regshift, iomem);
+	}
 }
 
 /*
@@ -308,7 +318,7 @@ static int pci_inteli960ni_init(struct pci_dev *dev)
 static int pci_plx9050_init(struct pci_dev *dev)
 {
 	u8 irq_config;
-	void __iomem *p;
+	void __iomem *__single p;
 
 	if ((pci_resource_flags(dev, 0) & IORESOURCE_MEM) == 0) {
 		moan_device("no memory in bar 0", dev);
@@ -335,22 +345,23 @@ static int pci_plx9050_init(struct pci_dev *dev)
 	 * enable/disable interrupts
 	 */
 	p = ioremap(pci_resource_start(dev, 0), 0x80);
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
-	writel(irq_config, p + 0x4c);
+	writel(irq_config, pci8250_reg(p, 0x4c));
 
 	/*
 	 * Read the register back to ensure that it took effect.
 	 */
-	readl(p + 0x4c);
-	iounmap(p);
+	readl(pci8250_reg(p, 0x4c));
+	if (p)
+		iounmap(p);
 
 	return 0;
 }
 
 static void pci_plx9050_exit(struct pci_dev *dev)
 {
-	u8 __iomem *p;
+	void __iomem *__single p;
 
 	if ((pci_resource_flags(dev, 0) & IORESOURCE_MEM) == 0)
 		return;
@@ -360,12 +371,13 @@ static void pci_plx9050_exit(struct pci_dev *dev)
 	 */
 	p = ioremap(pci_resource_start(dev, 0), 0x80);
 	if (p != NULL) {
-		writel(0, p + 0x4c);
+		writel(0, pci8250_reg(p, 0x4c));
 
 		/*
 		 * Read the register back to ensure that it took effect.
 		 */
-		readl(p + 0x4c);
+		readl(pci8250_reg(p, 0x4c));
+		if (p)
 		iounmap(p);
 	}
 }
@@ -375,7 +387,7 @@ static void pci_plx9050_exit(struct pci_dev *dev)
 
 static void pci_ni8420_exit(struct pci_dev *dev)
 {
-	void __iomem *p;
+	void __iomem *__single p;
 	unsigned int bar = 0;
 
 	if ((pci_resource_flags(dev, bar) & IORESOURCE_MEM) == 0) {
@@ -384,13 +396,14 @@ static void pci_ni8420_exit(struct pci_dev *dev)
 	}
 
 	p = pci_ioremap_bar(dev, bar);
-	if (p == NULL)
+	if (!p)
 		return;
 
 	/* Disable the CPU Interrupt */
-	writel(readl(p + NI8420_INT_ENABLE_REG) & ~(NI8420_INT_ENABLE_BIT),
-	       p + NI8420_INT_ENABLE_REG);
-	iounmap(p);
+	writel(readl(pci8250_reg(p, NI8420_INT_ENABLE_REG)) & ~(NI8420_INT_ENABLE_BIT),
+	       pci8250_reg(p, NI8420_INT_ENABLE_REG));
+	if (p)
+		iounmap(p);
 }
 
 
@@ -404,7 +417,7 @@ static void pci_ni8420_exit(struct pci_dev *dev)
 
 static void pci_ni8430_exit(struct pci_dev *dev)
 {
-	void __iomem *p;
+	void __iomem *__single p;
 	unsigned int bar = 0;
 
 	if ((pci_resource_flags(dev, bar) & IORESOURCE_MEM) == 0) {
@@ -413,12 +426,13 @@ static void pci_ni8430_exit(struct pci_dev *dev)
 	}
 
 	p = pci_ioremap_bar(dev, bar);
-	if (p == NULL)
+	if (!p)
 		return;
 
 	/* Disable the CPU Interrupt */
-	writel(MITE_LCIMR2_CLR_CPU_IE, p + MITE_LCIMR2);
-	iounmap(p);
+	writel(MITE_LCIMR2_CLR_CPU_IE, pci8250_reg(p, MITE_LCIMR2));
+	if (p)
+		iounmap(p);
 }
 
 /* SBS Technologies Inc. PMC-OCTPRO and P-OCTAL cards */
@@ -454,20 +468,21 @@ sbs_setup(struct serial_private *priv, const struct pciserial_board *board,
 
 static int sbs_init(struct pci_dev *dev)
 {
-	u8 __iomem *p;
+	void __iomem *__single p;
 
 	p = pci_ioremap_bar(dev, 0);
 
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
 	/* Set bit-4 Control Register (UART RESET) in to reset the uarts */
-	writeb(0x10, p + OCT_REG_CR_OFF);
+	writeb(0x10, pci8250_reg(p, OCT_REG_CR_OFF));
 	udelay(50);
-	writeb(0x0, p + OCT_REG_CR_OFF);
+	writeb(0x0, pci8250_reg(p, OCT_REG_CR_OFF));
 
 	/* Set bit-2 (INTENABLE) of Control Register */
-	writeb(0x4, p + OCT_REG_CR_OFF);
-	iounmap(p);
+	writeb(0x4, pci8250_reg(p, OCT_REG_CR_OFF));
+	if (p)
+		iounmap(p);
 
 	return 0;
 }
@@ -478,13 +493,14 @@ static int sbs_init(struct pci_dev *dev)
 
 static void sbs_exit(struct pci_dev *dev)
 {
-	u8 __iomem *p;
+	void __iomem *__single p;
 
 	p = pci_ioremap_bar(dev, 0);
 	/* FIXME: What if resource_len < OCT_REG_CR_OFF */
 	if (p != NULL)
-		writeb(0, p + OCT_REG_CR_OFF);
-	iounmap(p);
+		writeb(0, pci8250_reg(p, OCT_REG_CR_OFF));
+	if (p)
+		iounmap(p);
 }
 
 /*
@@ -520,7 +536,7 @@ static void sbs_exit(struct pci_dev *dev)
 static int pci_siig10x_init(struct pci_dev *dev)
 {
 	u16 data;
-	void __iomem *p;
+	void __iomem *__single p;
 
 	switch (dev->device & 0xfff8) {
 	case PCI_DEVICE_ID_SIIG_1S_10x:	/* 1S */
@@ -535,12 +551,13 @@ static int pci_siig10x_init(struct pci_dev *dev)
 	}
 
 	p = ioremap(pci_resource_start(dev, 0), 0x80);
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
 
-	writew(readw(p + 0x28) & data, p + 0x28);
-	readw(p + 0x28);
-	iounmap(p);
+	writew(readw(pci8250_reg(p, 0x28)) & data, pci8250_reg(p, 0x28));
+	readw(pci8250_reg(p, 0x28));
+	if (p)
+		iounmap(p);
 	return 0;
 }
 
@@ -651,9 +668,9 @@ static int pci_timedia_probe(struct pci_dev *dev)
 	return 0;
 }
 
-static int pci_timedia_init(struct pci_dev *dev)
+__unsafe static int pci_timedia_init(struct pci_dev *dev)
 {
-	const unsigned short *ids;
+	const unsigned short *__unsafe_indexable ids;
 	int i, j;
 
 	for (i = 0; i < ARRAY_SIZE(timedia_data); i++) {
@@ -733,7 +750,7 @@ static int pci_xircom_init(struct pci_dev *dev)
 
 static int pci_ni8420_init(struct pci_dev *dev)
 {
-	void __iomem *p;
+	void __iomem *__single p;
 	unsigned int bar = 0;
 
 	if ((pci_resource_flags(dev, bar) & IORESOURCE_MEM) == 0) {
@@ -742,14 +759,15 @@ static int pci_ni8420_init(struct pci_dev *dev)
 	}
 
 	p = pci_ioremap_bar(dev, bar);
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
 
 	/* Enable CPU Interrupt */
-	writel(readl(p + NI8420_INT_ENABLE_REG) | NI8420_INT_ENABLE_BIT,
-	       p + NI8420_INT_ENABLE_REG);
+	writel(readl(pci8250_reg(p, NI8420_INT_ENABLE_REG)) | NI8420_INT_ENABLE_BIT,
+	       pci8250_reg(p, NI8420_INT_ENABLE_REG));
 
-	iounmap(p);
+	if (p)
+		iounmap(p);
 	return 0;
 }
 
@@ -762,7 +780,7 @@ static int pci_ni8420_init(struct pci_dev *dev)
 
 static int pci_ni8430_init(struct pci_dev *dev)
 {
-	void __iomem *p;
+	void __iomem *__single p;
 	struct pci_bus_region region;
 	u32 device_window;
 	unsigned int bar = 0;
@@ -773,7 +791,7 @@ static int pci_ni8430_init(struct pci_dev *dev)
 	}
 
 	p = pci_ioremap_bar(dev, bar);
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
 
 	/*
@@ -784,19 +802,20 @@ static int pci_ni8430_init(struct pci_dev *dev)
 	pcibios_resource_to_bus(dev->bus, &region, &dev->resource[bar]);
 	device_window = ((region.start + MITE_IOWBSR1_WIN_OFFSET) & 0xffffff00)
 			| MITE_IOWBSR1_WENAB | MITE_IOWBSR1_WSIZE;
-	writel(device_window, p + MITE_IOWBSR1);
+	writel(device_window, pci8250_reg(p, MITE_IOWBSR1));
 
 	/* Set window access to go to RAMSEL IO address space */
-	writel((readl(p + MITE_IOWCR1) & MITE_IOWCR1_RAMSEL_MASK),
-	       p + MITE_IOWCR1);
+	writel((readl(pci8250_reg(p, MITE_IOWCR1)) & MITE_IOWCR1_RAMSEL_MASK),
+	       pci8250_reg(p, MITE_IOWCR1));
 
 	/* Enable IO Bus Interrupt 0 */
-	writel(MITE_LCIMR1_IO_IE_0, p + MITE_LCIMR1);
+	writel(MITE_LCIMR1_IO_IE_0, pci8250_reg(p, MITE_LCIMR1));
 
 	/* Enable CPU Interrupt */
-	writel(MITE_LCIMR2_SET_CPU_IE, p + MITE_LCIMR2);
+	writel(MITE_LCIMR2_SET_CPU_IE, pci8250_reg(p, MITE_LCIMR2));
 
-	iounmap(p);
+	if (p)
+		iounmap(p);
 	return 0;
 }
 
@@ -810,7 +829,7 @@ pci_ni8430_setup(struct serial_private *priv,
 		 struct uart_8250_port *port, int idx)
 {
 	struct pci_dev *dev = priv->dev;
-	void __iomem *p;
+	void __iomem *__single p;
 	unsigned int bar, offset = board->first_offset;
 
 	if (idx >= board->num_ports)
@@ -824,10 +843,11 @@ pci_ni8430_setup(struct serial_private *priv,
 		return -ENOMEM;
 
 	/* enable the transceiver */
-	writeb(readb(p + offset + NI8430_PORTCON) | NI8430_PORTCON_TXVR_ENABLE,
-	       p + offset + NI8430_PORTCON);
+	writeb(readb(pci8250_reg(p, offset + NI8430_PORTCON)) | NI8430_PORTCON_TXVR_ENABLE,
+	       pci8250_reg(p, offset + NI8430_PORTCON));
 
-	iounmap(p);
+	if (p)
+		iounmap(p);
 
 	return setup_port(priv, port, bar, offset, board->reg_shift);
 }
@@ -989,6 +1009,8 @@ static int pci_ite887x_init(struct pci_dev *dev)
 	}
 
 	/* start of undocumented type checking (see parport_pc.c) */
+	if (!iobase)
+		return -ENODEV;
 	type = inb(iobase->start + 0x18) & 0x0f;
 
 	switch (type) {
@@ -1080,7 +1102,7 @@ static bool pci_oxsemi_tornado_p(struct pci_dev *dev)
  */
 static int pci_oxsemi_tornado_init(struct pci_dev *dev)
 {
-	u8 __iomem *p;
+	void __iomem *__single p;
 	unsigned long deviceID;
 	unsigned int  number_uarts = 0;
 
@@ -1088,17 +1110,20 @@ static int pci_oxsemi_tornado_init(struct pci_dev *dev)
 		return 0;
 
 	p = pci_iomap(dev, 0, 5);
-	if (p == NULL)
+	if (!p)
 		return -ENOMEM;
 
 	deviceID = ioread32(p);
 	/* Tornado device */
 	if (deviceID == 0x07000200) {
-		number_uarts = ioread8(p + 4);
-		pci_dbg(dev, "%d ports detected on %s PCI Express device\n",
+		__unsafe {
+			number_uarts = ioread8(__unsafe_forge_single(
+				void __iomem *, (u8 __iomem *__unsafe_indexable)p + 4));
+		}
+		__unsafe { pci_dbg(dev, "%d ports detected on %s PCI Express device\n",
 			number_uarts,
 			dev->vendor == PCI_VENDOR_ID_ENDRUN ?
-			"EndRun" : "Oxford");
+			"EndRun" : "Oxford"); }
 	}
 	pci_iounmap(dev, p);
 	return number_uarts;
@@ -1146,7 +1171,7 @@ static unsigned int pci_oxsemi_tornado_get_divisor(struct uart_port *port,
 						   unsigned int baud,
 						   unsigned int *frac)
 {
-	static u8 p[][2] = {
+	static const u8 p[][2] = {
 		{ 16, 14, }, { 16, 13, }, { 16, 12, }, { 16, 11, },
 		{ 16, 10, }, { 16,  9, }, { 16,  8, }, { 15, 17, },
 		{ 15, 16, }, { 15, 15, }, { 15, 14, }, { 15, 13, },
@@ -1188,9 +1213,9 @@ static unsigned int pci_oxsemi_tornado_get_divisor(struct uart_port *port,
 	unsigned int sdiv = DIV_ROUND_CLOSEST(sclk, baud);
 	unsigned int best_squot;
 	unsigned int squot;
-	unsigned int quot;
-	u16 cpr;
-	u8 tcr;
+	unsigned int quot = 0;
+	u16 cpr = 0;
+	u8 tcr = 0;
 	int i;
 
 	best_squot = quot_scale;
@@ -1604,7 +1629,7 @@ pci_brcm_trumanage_setup(struct serial_private *priv,
 #define FINTEK_RTS_INVERT		BIT(5)
 
 /* We should do proper H/W transceiver setting before change to RS485 mode */
-static int pci_fintek_rs485_config(struct uart_port *port, struct ktermios *termios,
+__unsafe static int pci_fintek_rs485_config(struct uart_port *port, struct ktermios *termios,
 			       struct serial_rs485 *rs485)
 {
 	struct pci_dev *pci_dev = to_pci_dev(port->dev);
@@ -1639,12 +1664,12 @@ static const struct serial_rs485 pci_fintek_rs485_supported = {
 	/* F81504/508/512 does not support RTS delay before or after send */
 };
 
-static int pci_fintek_setup(struct serial_private *priv,
+__unsafe static int pci_fintek_setup(struct serial_private *priv,
 			    const struct pciserial_board *board,
 			    struct uart_8250_port *port, int idx)
 {
 	struct pci_dev *pdev = priv->dev;
-	u8 *data;
+	u8 *__single data;
 	u8 config_base;
 	u16 iobase;
 
@@ -1674,13 +1699,13 @@ static int pci_fintek_setup(struct serial_private *priv,
 	return 0;
 }
 
-static int pci_fintek_init(struct pci_dev *dev)
+__unsafe static int pci_fintek_init(struct pci_dev *dev)
 {
 	unsigned long iobase;
 	u32 max_port, i;
 	resource_size_t bar_data[3];
 	u8 config_base;
-	struct serial_private *priv = pci_get_drvdata(dev);
+	struct serial_private *__single priv = pci_get_drvdata(dev);
 
 	if (!IS_ENABLED(CONFIG_HAS_IOPORT))
 		return serial_8250_warn_need_ioport(dev);
@@ -1741,18 +1766,18 @@ static int pci_fintek_init(struct pci_dev *dev)
 	return max_port;
 }
 
-static void f815xxa_mem_serial_out(struct uart_port *p, unsigned int offset, u32 value)
+__unsafe static void f815xxa_mem_serial_out(struct uart_port *p, unsigned int offset, u32 value)
 {
-	struct f815xxa_data *data = p->private_data;
+	struct f815xxa_data *__single data = p->private_data;
 	unsigned long flags;
 
 	spin_lock_irqsave(&data->lock, flags);
-	writeb(value, p->membase + offset);
-	readb(p->membase + UART_SCR); /* Dummy read for flush pcie tx queue */
+	writeb(value, __unsafe_forge_single(void __iomem *, (u8 __iomem *__unsafe_indexable)p->membase + offset));
+	readb(__unsafe_forge_single(void __iomem *, (u8 __iomem *__unsafe_indexable)p->membase + UART_SCR)); /* Dummy read for flush pcie tx queue */
 	spin_unlock_irqrestore(&data->lock, flags);
 }
 
-static int pci_fintek_f815xxa_setup(struct serial_private *priv,
+__unsafe static int pci_fintek_f815xxa_setup(struct serial_private *priv,
 			    const struct pciserial_board *board,
 			    struct uart_8250_port *port, int idx)
 {
@@ -3997,11 +4022,11 @@ serial_pci_matches(const struct pciserial_board *board,
 	    board->first_offset == guessed->first_offset;
 }
 
-struct serial_private *
+__unsafe struct serial_private *
 pciserial_init_ports(struct pci_dev *dev, const struct pciserial_board *board)
 {
 	struct uart_8250_port uart;
-	struct serial_private *priv;
+	struct serial_private *__single priv;
 	struct pci_serial_quirk *quirk;
 	int rc, nr_ports, i;
 
@@ -4029,10 +4054,14 @@ pciserial_init_ports(struct pci_dev *dev, const struct pciserial_board *board)
 			nr_ports = rc;
 	}
 
-	priv = kzalloc_flex(*priv, uport, nr_ports);
-	if (!priv) {
-		priv = ERR_PTR(-ENOMEM);
-		goto err_deinit;
+	{
+		void *raw = kzalloc(struct_size(priv, uport, nr_ports), GFP_KERNEL);
+		if (!raw) {
+			priv = ERR_PTR(-ENOMEM);
+			goto err_deinit;
+		}
+		priv = __unsafe_forge_bidi_indexable(struct serial_private *, raw, struct_size(priv, uport, nr_ports));
+		priv->nr_alloc = nr_ports;
 	}
 
 	priv->dev = dev;
@@ -4150,11 +4179,11 @@ EXPORT_SYMBOL_GPL(pciserial_resume_ports);
  * Probe one serial board.  Unfortunately, there is no rhyme nor reason
  * to the arrangement of serial ports on a PCI card.
  */
-static int
+__unsafe static int
 pciserial_init_one(struct pci_dev *dev, const struct pci_device_id *ent)
 {
 	struct pci_serial_quirk *quirk;
-	struct serial_private *priv;
+	struct serial_private *__single priv;
 	const struct pciserial_board *board;
 	const struct pci_device_id *exclude;
 	struct pciserial_board tmp;
@@ -4178,7 +4207,7 @@ pciserial_init_one(struct pci_dev *dev, const struct pci_device_id *ent)
 	if (exclude) {
 		if (exclude->driver_data)
 			pci_warn(dev, "ignoring port, enable %s to handle\n",
-				 (const char *)exclude->driver_data);
+				 __unsafe_forge_single(const char *, exclude->driver_data));
 		return -ENODEV;
 	}
 
@@ -4224,9 +4253,9 @@ pciserial_init_one(struct pci_dev *dev, const struct pci_device_id *ent)
 	return 0;
 }
 
-static void pciserial_remove_one(struct pci_dev *dev)
+__unsafe static void pciserial_remove_one(struct pci_dev *dev)
 {
-	struct serial_private *priv = pci_get_drvdata(dev);
+	struct serial_private *__single priv = pci_get_drvdata(dev);
 
 	pciserial_remove_ports(priv);
 }
@@ -6020,10 +6049,10 @@ static const struct pci_device_id serial_pci_tbl[] = {
 	{ }
 };
 
-static pci_ers_result_t serial8250_io_error_detected(struct pci_dev *dev,
+__unsafe static pci_ers_result_t serial8250_io_error_detected(struct pci_dev *dev,
 						pci_channel_state_t state)
 {
-	struct serial_private *priv = pci_get_drvdata(dev);
+	struct serial_private *__single priv = pci_get_drvdata(dev);
 
 	if (state == pci_channel_io_perm_failure)
 		return PCI_ERS_RESULT_DISCONNECT;
@@ -6050,9 +6079,9 @@ static pci_ers_result_t serial8250_io_slot_reset(struct pci_dev *dev)
 	return PCI_ERS_RESULT_RECOVERED;
 }
 
-static void serial8250_io_resume(struct pci_dev *dev)
+__unsafe static void serial8250_io_resume(struct pci_dev *dev)
 {
-	struct serial_private *priv = pci_get_drvdata(dev);
+	struct serial_private *__single priv = pci_get_drvdata(dev);
 	struct serial_private *new;
 
 	if (!priv)

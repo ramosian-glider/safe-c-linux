@@ -92,7 +92,9 @@ struct mq_inflight {
 
 static bool blk_mq_check_in_driver(struct request *rq, void *priv)
 {
-	struct mq_inflight *mi = priv;
+	struct mq_inflight *__single mi;
+
+	__unsafe { mi = priv; }
 
 	if (rq->rq_flags & RQF_IO_STAT &&
 	    (!bdev_is_partition(mi->part) || rq->part == mi->part) &&
@@ -106,15 +108,17 @@ void blk_mq_in_driver_rw(struct block_device *part, unsigned int inflight[2])
 {
 	struct mq_inflight mi = { .part = part };
 
-	blk_mq_queue_tag_busy_iter(bdev_get_queue(part), blk_mq_check_in_driver,
-				   &mi);
+	__unsafe {
+		blk_mq_queue_tag_busy_iter(bdev_get_queue(part),
+					   blk_mq_check_in_driver, &mi);
+	}
 	inflight[READ] = mi.inflight[READ];
 	inflight[WRITE] = mi.inflight[WRITE];
 }
 
 #ifdef CONFIG_LOCKDEP
 static bool blk_freeze_set_owner(struct request_queue *q,
-				 struct task_struct *owner)
+				 struct task_struct *__safec_nullable owner)
 {
 	if (!owner)
 		return false;
@@ -149,7 +153,7 @@ static bool blk_unfreeze_check_owner(struct request_queue *q)
 #else
 
 static bool blk_freeze_set_owner(struct request_queue *q,
-				 struct task_struct *owner)
+				 struct task_struct *__safec_nullable owner)
 {
 	return false;
 }
@@ -161,7 +165,7 @@ static bool blk_unfreeze_check_owner(struct request_queue *q)
 #endif
 
 bool __blk_freeze_queue_start(struct request_queue *q,
-			      struct task_struct *owner)
+			      struct task_struct *__safec_nullable owner)
 {
 	bool freeze;
 
@@ -381,12 +385,14 @@ void blk_rq_init(struct request_queue *q, struct request *rq)
 {
 	memset(rq, 0, sizeof(*rq));
 
-	INIT_LIST_HEAD(&rq->queuelist);
-	rq->q = q;
-	rq->__sector = (sector_t) -1;
-	rq->phys_gap_bit = 0;
-	INIT_HLIST_NODE(&rq->hash);
-	RB_CLEAR_NODE(&rq->rb_node);
+	__unsafe {
+		INIT_LIST_HEAD(&rq->queuelist);
+		rq->q = q;
+		rq->__sector = (sector_t) -1;
+		rq->phys_gap_bit = 0;
+		INIT_HLIST_NODE(&rq->hash);
+		RB_CLEAR_NODE(&rq->rb_node);
+	}
 	rq->tag = BLK_MQ_NO_TAG;
 	rq->internal_tag = BLK_MQ_NO_TAG;
 	rq->start_time_ns = blk_time_get_ns();
@@ -420,7 +426,13 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
 	struct blk_mq_ctx *ctx = data->ctx;
 	struct blk_mq_hw_ctx *hctx = data->hctx;
 	struct request_queue *q = data->q;
-	struct request *rq = tags->static_rqs[tag];
+	struct request *rq;
+
+	__unsafe {
+		struct request *__single *__unsafe_indexable srqs =
+			(struct request *__single *__unsafe_indexable)tags->static_rqs;
+		rq = srqs[tag];
+	}
 
 	rq->q = q;
 	rq->mq_ctx = ctx;
@@ -440,16 +452,18 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
 	}
 	rq->timeout = 0;
 
-	rq->part = NULL;
+	__unsafe { rq->part = NULL; }
 	rq->io_start_time_ns = 0;
 	rq->stats_sectors = 0;
 	rq->nr_phys_segments = 0;
 	rq->nr_integrity_segments = 0;
-	rq->end_io = NULL;
-	rq->end_io_data = NULL;
+	__unsafe {
+		rq->end_io = NULL;
+		rq->end_io_data = NULL;
+	}
 
 	blk_crypto_rq_set_defaults(rq);
-	INIT_LIST_HEAD(&rq->queuelist);
+	__unsafe { INIT_LIST_HEAD(&rq->queuelist); }
 	/* tag was already set */
 	WRITE_ONCE(rq->deadline, 0);
 	req_ref_set(rq, 1);
@@ -457,7 +471,7 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
 	return rq;
 }
 
-static inline struct request *
+static inline struct request *__safec_nullable
 __blk_mq_alloc_requests_batch(struct blk_mq_alloc_data *data)
 {
 	unsigned int tag, tag_offset;
@@ -478,7 +492,11 @@ __blk_mq_alloc_requests_batch(struct blk_mq_alloc_data *data)
 			if (!(tag_mask & (1UL << i)))
 				continue;
 			tag = tag_offset + i;
-			prefetch(tags->static_rqs[tag]);
+			__unsafe {
+				struct request *__single *__unsafe_indexable srqs =
+					(struct request *__single *__unsafe_indexable)tags->static_rqs;
+				prefetch(srqs[tag]);
+			}
 			tag_mask &= ~(1UL << i);
 			rq = blk_mq_rq_ctx_init(data, tags, tag);
 			rq_list_add_head(data->cached_rqs, rq);
@@ -550,15 +568,17 @@ static void blk_mq_rq_late_init(struct request *rq, u64 alloc_time_ns)
 		return;
 
 	rq->rq_flags |= RQF_USE_SCHED;
-	INIT_HLIST_NODE(&rq->hash);
-	RB_CLEAR_NODE(&rq->rb_node);
+	__unsafe {
+		INIT_HLIST_NODE(&rq->hash);
+		RB_CLEAR_NODE(&rq->rb_node);
+	}
 
 	e = rq->q->elevator;
 	if (e->type->ops.prepare_request)
 		e->type->ops.prepare_request(rq);
 }
 
-static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
+static struct request *__safec_nullable __blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
 {
 	struct request_queue *q = data->q;
 	u64 alloc_time_ns = 0;
@@ -618,7 +638,7 @@ retry:
 	return rq;
 }
 
-static struct request *blk_mq_rq_cache_fill(struct request_queue *q,
+static struct request *__safec_nullable blk_mq_rq_cache_fill(struct request_queue *q,
 					    struct blk_plug *plug,
 					    blk_opf_t opf,
 					    blk_mq_req_flags_t flags)
@@ -631,8 +651,6 @@ static struct request *blk_mq_rq_cache_fill(struct request_queue *q,
 		.rq_flags	= 0,
 		.nr_tags	= plug->nr_ios,
 		.cached_rqs	= &plug->cached_rqs,
-		.ctx		= NULL,
-		.hctx		= NULL
 	};
 	struct request *rq;
 
@@ -647,7 +665,7 @@ static struct request *blk_mq_rq_cache_fill(struct request_queue *q,
 	return rq;
 }
 
-static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
+static struct request *__safec_nullable blk_mq_alloc_cached_request(struct request_queue *q,
 						   blk_opf_t opf,
 						   blk_mq_req_flags_t flags)
 {
@@ -671,7 +689,7 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
 
 		rq_list_pop(&plug->cached_rqs);
 		rq->cmd_flags = opf;
-		INIT_LIST_HEAD(&rq->queuelist);
+		__unsafe { INIT_LIST_HEAD(&rq->queuelist); }
 		blk_mq_rq_late_init(rq, blk_time_get_ns());
 	}
 
@@ -692,15 +710,12 @@ struct request *blk_mq_alloc_request(struct request_queue *q, blk_opf_t opf,
 			.cmd_flags	= opf,
 			.rq_flags	= 0,
 			.nr_tags	= 1,
-			.cached_rqs	= NULL,
-			.ctx		= NULL,
-			.hctx		= NULL
 		};
 		int ret;
 
 		ret = blk_queue_enter(q, flags);
 		if (ret)
-			return ERR_PTR(ret);
+			__unsafe { return ERR_PTR(ret); }
 
 		rq = __blk_mq_alloc_requests(&data);
 		if (!rq)
@@ -709,11 +724,11 @@ struct request *blk_mq_alloc_request(struct request_queue *q, blk_opf_t opf,
 	rq->__data_len = 0;
 	rq->phys_gap_bit = 0;
 	rq->__sector = (sector_t) -1;
-	rq->bio = rq->biotail = NULL;
+	__unsafe { rq->bio = rq->biotail = NULL; }
 	return rq;
 out_queue_exit:
 	blk_queue_exit(q);
-	return ERR_PTR(-EWOULDBLOCK);
+	__unsafe { return ERR_PTR(-EWOULDBLOCK); }
 }
 EXPORT_SYMBOL(blk_mq_alloc_request);
 
@@ -727,9 +742,6 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
 		.cmd_flags	= opf,
 		.rq_flags	= 0,
 		.nr_tags	= 1,
-		.cached_rqs	= NULL,
-		.ctx		= NULL,
-		.hctx		= NULL
 	};
 	u64 alloc_time_ns = 0;
 	struct request *rq;
@@ -749,14 +761,14 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
 	 */
 	if (WARN_ON_ONCE(!(flags & BLK_MQ_REQ_NOWAIT)) ||
 	    WARN_ON_ONCE(!(flags & BLK_MQ_REQ_RESERVED)))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (hctx_idx >= q->nr_hw_queues)
-		return ERR_PTR(-EIO);
+		__unsafe { return ERR_PTR(-EIO); }
 
 	ret = blk_queue_enter(q, flags);
 	if (ret)
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 
 	/*
 	 * Check if the hardware context is actually mapped to anything.
@@ -790,12 +802,12 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
 	rq->__data_len = 0;
 	rq->phys_gap_bit = 0;
 	rq->__sector = (sector_t) -1;
-	rq->bio = rq->biotail = NULL;
+	__unsafe { rq->bio = rq->biotail = NULL; }
 	return rq;
 
 out_queue_exit:
 	blk_queue_exit(q);
-	return ERR_PTR(ret);
+	__unsafe { return ERR_PTR(ret); }
 }
 EXPORT_SYMBOL_GPL(blk_mq_alloc_request_hctx);
 
@@ -825,7 +837,7 @@ static void __blk_mq_free_request(struct request *rq)
 
 	blk_crypto_free_request(rq);
 	blk_pm_mark_last_busy(rq);
-	rq->mq_hctx = NULL;
+	__unsafe { rq->mq_hctx = NULL; }
 
 	if (rq->tag != BLK_MQ_NO_TAG) {
 		blk_mq_dec_active_requests(hctx);
@@ -861,9 +873,11 @@ void blk_mq_free_plug_rqs(struct blk_plug *plug)
 
 void blk_dump_rq_flags(struct request *rq, char *msg)
 {
-	printk(KERN_INFO "%s: dev %s: flags=%llx\n", msg,
-		rq->q->disk ? rq->q->disk->disk_name : "?",
-		(__force unsigned long long) rq->cmd_flags);
+	__unsafe {
+		printk(KERN_INFO "%s: dev %s: flags=%llx\n", msg,
+			rq->q->disk ? rq->q->disk->disk_name : "?",
+			(__force unsigned long long) rq->cmd_flags);
+	}
 
 	printk(KERN_INFO "  sector %llu, nr/cnr %u/%u\n",
 	       (unsigned long long)blk_rq_pos(rq),
@@ -886,16 +900,58 @@ static void blk_account_io_completion(struct request *req, unsigned int bytes)
 
 static void blk_print_req_error(struct request *req, blk_status_t status)
 {
-	printk_ratelimited(KERN_ERR
-		"%s error, dev %s, sector %llu op 0x%x:(%s) flags 0x%x "
-		"phys_seg %u prio class %u\n",
-		blk_status_to_str(status),
-		req->q->disk ? req->q->disk->disk_name : "?",
-		blk_rq_pos(req), (__force u32)req_op(req),
-		blk_op_str(req_op(req)),
-		(__force u32)(req->cmd_flags & ~REQ_OP_MASK),
-		req->nr_phys_segments,
-		IOPRIO_PRIO_CLASS(req_get_ioprio(req)));
+	__unsafe {
+		printk_ratelimited(KERN_ERR
+			"%s error, dev %s, sector %llu op 0x%x:(%s) flags 0x%x "
+			"phys_seg %u prio class %u\n",
+			blk_status_to_str(status),
+			req->q->disk ? req->q->disk->disk_name : "?",
+			blk_rq_pos(req), (__force u32)req_op(req),
+			blk_op_str(req_op(req)),
+			(__force u32)(req->cmd_flags & ~REQ_OP_MASK),
+			req->nr_phys_segments,
+			IOPRIO_PRIO_CLASS(req_get_ioprio(req)));
+	}
+}
+
+static __always_inline rq_end_io_fn *__safec_nullable
+safec_req_end_io(struct request *rq)
+{
+#ifdef __SAFE_C__
+	__unsafe { return rq->end_io; }
+#else
+	return rq->end_io;
+#endif
+}
+
+static __always_inline struct bio *__safec_nullable
+safec_req_bio(struct request *req)
+{
+#ifdef __SAFE_C__
+	__unsafe { return req->bio; }
+#else
+	return req->bio;
+#endif
+}
+
+static __always_inline void
+safec_req_set_bio(struct request *req, struct bio *__safec_nullable bio)
+{
+#ifdef __SAFE_C__
+	__unsafe { req->bio = bio; }
+#else
+	req->bio = bio;
+#endif
+}
+
+static __always_inline struct bio *__safec_nullable
+safec_bio_next(struct bio *bio)
+{
+#ifdef __SAFE_C__
+	__unsafe { return bio->bi_next; }
+#else
+	return bio->bi_next;
+#endif
 }
 
 /*
@@ -906,7 +962,7 @@ static void blk_complete_request(struct request *req)
 {
 	const bool is_flush = (req->rq_flags & RQF_FLUSH_SEQ) != 0;
 	int total_bytes = blk_rq_bytes(req);
-	struct bio *bio = req->bio;
+	struct bio *__safec_nullable bio = safec_req_bio(req);
 
 	trace_block_rq_complete(req, BLK_STS_OK, total_bytes);
 
@@ -924,8 +980,8 @@ static void blk_complete_request(struct request *req)
 
 	blk_account_io_completion(req, total_bytes);
 
-	do {
-		struct bio *next = bio->bi_next;
+	while (bio) {
+		struct bio *__safec_nullable next = safec_bio_next(bio);
 
 		/* Completion has already been traced */
 		bio_clear_flag(bio, BIO_TRACE_COMPLETION);
@@ -936,15 +992,15 @@ static void blk_complete_request(struct request *req)
 		if (!is_flush)
 			bio_endio(bio);
 		bio = next;
-	} while (bio);
+	}
 
 	/*
 	 * Reset counters so that the request stacking driver
 	 * can find how many bytes remain in the request
 	 * later.
 	 */
-	if (!req->end_io) {
-		req->bio = NULL;
+	if (!safec_req_end_io(req)) {
+		__unsafe { req->bio = NULL; }
 		req->__data_len = 0;
 	}
 }
@@ -976,11 +1032,12 @@ bool blk_update_request(struct request *req, blk_status_t error,
 {
 	bool is_flush = req->rq_flags & RQF_FLUSH_SEQ;
 	bool quiet = req->rq_flags & RQF_QUIET;
+	struct bio *__safec_nullable cur_bio;
 	int total_bytes;
 
 	trace_block_rq_complete(req, error, nr_bytes);
 
-	if (!req->bio)
+	if (!safec_req_bio(req))
 		return false;
 
 	if (blk_integrity_rq(req) && req_op(req) == REQ_OP_READ &&
@@ -1003,15 +1060,15 @@ bool blk_update_request(struct request *req, blk_status_t error,
 	blk_account_io_completion(req, nr_bytes);
 
 	total_bytes = 0;
-	while (req->bio) {
-		struct bio *bio = req->bio;
+	while ((cur_bio = safec_req_bio(req))) {
+		struct bio *bio = cur_bio;
 		unsigned bio_bytes = min(bio->bi_iter.bi_size, nr_bytes);
 
 		if (unlikely(error))
 			bio->bi_status = error;
 
 		if (bio_bytes == bio->bi_iter.bi_size) {
-			req->bio = bio->bi_next;
+			safec_req_set_bio(req, safec_bio_next(bio));
 		} else if (bio_is_zone_append(bio) && error == BLK_STS_OK) {
 			/*
 			 * Partial zone append completions cannot be supported
@@ -1046,7 +1103,7 @@ bool blk_update_request(struct request *req, blk_status_t error,
 	/*
 	 * completely done
 	 */
-	if (!req->bio) {
+	if (!safec_req_bio(req)) {
 		/*
 		 * Reset counters so that the request stacking driver
 		 * can find how many bytes remain in the request
@@ -1074,7 +1131,10 @@ bool blk_update_request(struct request *req, blk_status_t error,
 		 * size, something has gone terribly wrong.
 		 */
 		if (blk_rq_bytes(req) < blk_rq_cur_bytes(req)) {
-			blk_dump_rq_flags(req, "request botched");
+			__unsafe {
+				blk_dump_rq_flags(req,
+						  (char *)"request botched");
+			}
 			req->__data_len = blk_rq_cur_bytes(req);
 		}
 
@@ -1125,10 +1185,14 @@ static inline void blk_account_io_start(struct request *req)
 	 * generated by the state machine in blk-flush.c is cloned onto the
 	 * lower device by dm-multipath we can get here without a bio.
 	 */
-	if (req->bio)
-		req->part = req->bio->bi_bdev;
-	else
-		req->part = req->q->disk->part0;
+	{
+		struct bio *__safec_nullable bio = safec_req_bio(req);
+
+		if (bio)
+			req->part = bio->bi_bdev;
+		else
+			req->part = req->q->disk->part0;
+	}
 
 	part_stat_lock();
 	update_io_ticks(req->part, jiffies, false);
@@ -1152,12 +1216,18 @@ inline void __blk_mq_end_request(struct request *rq, blk_status_t error)
 
 	blk_mq_finish_request(rq);
 
-	if (rq->end_io) {
-		rq_qos_done(rq->q, rq);
-		if (rq->end_io(rq, error, NULL) == RQ_END_IO_FREE)
+	{
+		rq_end_io_fn *__safec_nullable end_io = safec_req_end_io(rq);
+
+		if (end_io) {
+			rq_qos_done(rq->q, rq);
+			__unsafe {
+				if (end_io(rq, error, NULL) == RQ_END_IO_FREE)
+					blk_mq_free_request(rq);
+			}
+		} else {
 			blk_mq_free_request(rq);
-	} else {
-		blk_mq_free_request(rq);
+		}
 	}
 }
 EXPORT_SYMBOL(__blk_mq_end_request);
@@ -1194,8 +1264,13 @@ void blk_mq_end_request_batch(struct io_comp_batch *iob)
 		now = blk_time_get_ns();
 
 	while ((rq = rq_list_pop(&iob->req_list)) != NULL) {
-		prefetch(rq->bio);
-		prefetch(rq->rq_next);
+		{
+			struct bio *__safec_nullable bio = safec_req_bio(rq);
+
+			if (bio)
+				prefetch(bio);
+		}
+		__unsafe { prefetch(rq->rq_next); }
 
 		blk_complete_request(rq);
 		if (iob->need_ts)
@@ -1209,8 +1284,12 @@ void blk_mq_end_request_batch(struct io_comp_batch *iob)
 		 * If end_io handler returns NONE, then it still has
 		 * ownership of the request.
 		 */
-		if (rq->end_io && rq->end_io(rq, 0, iob) == RQ_END_IO_NONE)
-			continue;
+		{
+			rq_end_io_fn *__safec_nullable end_io = safec_req_end_io(rq);
+
+			if (end_io && end_io(rq, 0, iob) == RQ_END_IO_NONE)
+				continue;
+		}
 
 		WRITE_ONCE(rq->state, MQ_RQ_IDLE);
 		if (!req_ref_put_and_test(rq))
@@ -1228,18 +1307,22 @@ void blk_mq_end_request_batch(struct io_comp_batch *iob)
 		tags[nr_tags++] = rq->tag;
 	}
 
-	if (nr_tags)
+	if (nr_tags && cur_hctx)
 		blk_mq_flush_tag_batch(cur_hctx, tags, nr_tags);
 }
 EXPORT_SYMBOL_GPL(blk_mq_end_request_batch);
 
 static void blk_complete_reqs(struct llist_head *list)
 {
-	struct llist_node *entry = llist_reverse_order(llist_del_all(list));
+	struct llist_node *entry;
+
+	__unsafe { entry = llist_reverse_order(llist_del_all(list)); }
 	struct request *rq, *next;
 
-	llist_for_each_entry_safe(rq, next, entry, ipi_list)
-		rq->q->mq_ops->complete(rq);
+	__unsafe {
+		llist_for_each_entry_safe(rq, next, entry, ipi_list)
+			rq->q->mq_ops->complete(rq);
+	}
 }
 
 static __latent_entropy void blk_done_softirq(void)
@@ -1290,8 +1373,11 @@ static void blk_mq_complete_send_ipi(struct request *rq)
 	unsigned int cpu;
 
 	cpu = rq->mq_ctx->cpu;
-	if (llist_add(&rq->ipi_list, &per_cpu(blk_cpu_done, cpu)))
-		smp_call_function_single_async(cpu, &per_cpu(blk_cpu_csd, cpu));
+	__unsafe {
+		if (llist_add(&rq->ipi_list, &per_cpu(blk_cpu_done, cpu)))
+			smp_call_function_single_async(cpu,
+					&per_cpu(blk_cpu_csd, cpu));
+	}
 }
 
 static void blk_mq_raise_softirq(struct request *rq)
@@ -1300,8 +1386,10 @@ static void blk_mq_raise_softirq(struct request *rq)
 
 	preempt_disable();
 	list = this_cpu_ptr(&blk_cpu_done);
-	if (llist_add(&rq->ipi_list, list))
-		raise_softirq(BLOCK_SOFTIRQ);
+	__unsafe {
+		if (llist_add(&rq->ipi_list, list))
+			raise_softirq(BLOCK_SOFTIRQ);
+	}
 	preempt_enable();
 }
 
@@ -1341,8 +1429,12 @@ EXPORT_SYMBOL_GPL(blk_mq_complete_request_remote);
  **/
 void blk_mq_complete_request(struct request *rq)
 {
-	if (!blk_mq_complete_request_remote(rq))
-		rq->q->mq_ops->complete(rq);
+	if (!blk_mq_complete_request_remote(rq)) {
+		void (*__safec_nullable complete_fn)(struct request *) = rq->q->mq_ops->complete;
+
+		if (complete_fn)
+			complete_fn(rq);
+	}
 }
 EXPORT_SYMBOL(blk_mq_complete_request);
 
@@ -1372,13 +1464,21 @@ void blk_mq_start_request(struct request *rq)
 
 	blk_add_timer(rq);
 	WRITE_ONCE(rq->state, MQ_RQ_IN_FLIGHT);
-	rq->mq_hctx->tags->rqs[rq->tag] = rq;
+	__unsafe {
+		struct request *__single *__unsafe_indexable rqs =
+			(struct request *__single *__unsafe_indexable)rq->mq_hctx->tags->rqs;
+		rqs[rq->tag] = rq;
+	}
 
 	if (blk_integrity_rq(rq) && req_op(rq) == REQ_OP_WRITE)
 		blk_integrity_prepare(rq);
 
-	if (rq->bio && rq->bio->bi_opf & REQ_POLLED)
-	        WRITE_ONCE(rq->bio->bi_cookie, rq->mq_hctx->queue_num);
+	{
+		struct bio *__safec_nullable bio = safec_req_bio(rq);
+
+		if (bio && bio->bi_opf & REQ_POLLED)
+			WRITE_ONCE(bio->bi_cookie, rq->mq_hctx->queue_num);
+	}
 }
 EXPORT_SYMBOL(blk_mq_start_request);
 
@@ -1401,7 +1501,7 @@ static void blk_add_rq_to_plug(struct blk_plug *plug, struct request *rq)
 	if (!plug->rq_count) {
 		trace_block_plug(rq->q);
 	} else if (plug->rq_count >= blk_plug_max_rq_count(plug) ||
-		   (!blk_queue_nomerges(rq->q) &&
+		   (last && !blk_queue_nomerges(rq->q) &&
 		    blk_rq_bytes(last) >= BLK_PLUG_FLUSH_SIZE)) {
 		blk_mq_flush_plug_list(plug, false);
 		blk_plug_invalidate_ts();
@@ -1436,14 +1536,15 @@ static void blk_add_rq_to_plug(struct blk_plug *plug, struct request *rq)
 void blk_execute_rq_nowait(struct request *rq, bool at_head)
 {
 	struct blk_mq_hw_ctx *hctx = rq->mq_hctx;
+	struct blk_plug *__safec_nullable plug = current->plug;
 
 	WARN_ON(irqs_disabled());
 	WARN_ON(!blk_rq_is_passthrough(rq));
 
 	blk_account_io_start(rq);
 
-	if (current->plug && !at_head) {
-		blk_add_rq_to_plug(current->plug, rq);
+	if (plug && !at_head) {
+		blk_add_rq_to_plug(plug, rq);
 		return;
 	}
 
@@ -1460,7 +1561,9 @@ struct blk_rq_wait {
 static enum rq_end_io_ret blk_end_sync_rq(struct request *rq, blk_status_t ret,
 					  const struct io_comp_batch *iob)
 {
-	struct blk_rq_wait *wait = rq->end_io_data;
+	struct blk_rq_wait *__single wait;
+
+	__unsafe { wait = rq->end_io_data; }
 
 	wait->ret = ret;
 	complete(&wait->done);
@@ -1480,7 +1583,7 @@ EXPORT_SYMBOL_GPL(blk_rq_is_poll);
 static void blk_rq_poll_completion(struct request *rq, struct completion *wait)
 {
 	do {
-		blk_hctx_poll(rq->q, rq->mq_hctx, NULL, BLK_POLL_ONESHOT);
+		__unsafe { blk_hctx_poll(rq->q, rq->mq_hctx, NULL, BLK_POLL_ONESHOT); }
 		cond_resched();
 	} while (!completion_done(wait));
 }
@@ -1505,7 +1608,7 @@ blk_status_t blk_execute_rq(struct request *rq, bool at_head)
 	WARN_ON(irqs_disabled());
 	WARN_ON(!blk_rq_is_passthrough(rq));
 
-	rq->end_io_data = &wait;
+	__unsafe { rq->end_io_data = &wait; }
 	rq->end_io = blk_end_sync_rq;
 
 	blk_account_io_start(rq);
@@ -1547,7 +1650,7 @@ void blk_mq_requeue_request(struct request *rq, bool kick_requeue_list)
 	blk_mq_sched_requeue_request(rq);
 
 	spin_lock_irqsave(&q->requeue_lock, flags);
-	list_add_tail(&rq->queuelist, &q->requeue_list);
+	__unsafe { list_add_tail(&rq->queuelist, &q->requeue_list); }
 	spin_unlock_irqrestore(&q->requeue_lock, flags);
 
 	if (kick_requeue_list)
@@ -1569,8 +1672,10 @@ static void blk_mq_requeue_work(struct work_struct *work)
 	spin_unlock_irq(&q->requeue_lock);
 
 	while (!list_empty(&rq_list)) {
-		rq = list_entry(rq_list.next, struct request, queuelist);
-		list_del_init(&rq->queuelist);
+		__unsafe {
+			rq = list_entry(rq_list.next, struct request, queuelist);
+			list_del_init(&rq->queuelist);
+		}
 		/*
 		 * If RQF_DONTPREP is set, the request has been started by the
 		 * driver already and might have driver-specific data allocated
@@ -1584,8 +1689,11 @@ static void blk_mq_requeue_work(struct work_struct *work)
 	}
 
 	while (!list_empty(&flush_list)) {
-		rq = list_entry(flush_list.next, struct request, queuelist);
-		list_del_init(&rq->queuelist);
+		__unsafe {
+			rq = list_entry(flush_list.next, struct request,
+					queuelist);
+			list_del_init(&rq->queuelist);
+		}
 		blk_mq_insert_request(rq, 0);
 	}
 
@@ -1626,7 +1734,9 @@ static bool blk_mq_rq_inflight(struct request *rq, void *priv)
 	if (blk_mq_request_started(rq) && !(blk_queue_quiesced(rq->q) &&
 				blk_is_flush_data_rq(rq) &&
 				blk_mq_request_completed(rq))) {
-		bool *busy = priv;
+		bool *__single busy;
+
+		__unsafe { busy = priv; }
 
 		*busy = true;
 		return false;
@@ -1639,7 +1749,9 @@ bool blk_mq_queue_inflight(struct request_queue *q)
 {
 	bool busy = false;
 
-	blk_mq_queue_tag_busy_iter(q, blk_mq_rq_inflight, &busy);
+	__unsafe {
+		blk_mq_queue_tag_busy_iter(q, blk_mq_rq_inflight, &busy);
+	}
 	return busy;
 }
 EXPORT_SYMBOL_GPL(blk_mq_queue_inflight);
@@ -1688,8 +1800,10 @@ static bool blk_mq_req_expired(struct request *rq, struct blk_expired_data *expi
 void blk_mq_put_rq_ref(struct request *rq)
 {
 	if (is_flush_rq(rq)) {
-		if (rq->end_io(rq, 0, NULL) == RQ_END_IO_FREE)
-			blk_mq_free_request(rq);
+		__unsafe {
+			if (rq->end_io(rq, 0, NULL) == RQ_END_IO_FREE)
+				blk_mq_free_request(rq);
+		}
 	} else if (req_ref_put_and_test(rq)) {
 		__blk_mq_free_request(rq);
 	}
@@ -1697,7 +1811,9 @@ void blk_mq_put_rq_ref(struct request *rq)
 
 static bool blk_mq_check_expired(struct request *rq, void *priv)
 {
-	struct blk_expired_data *expired = priv;
+	struct blk_expired_data *__single expired;
+
+	__unsafe { expired = priv; }
 
 	/*
 	 * blk_mq_queue_tag_busy_iter() has locked the request, so it cannot
@@ -1715,7 +1831,9 @@ static bool blk_mq_check_expired(struct request *rq, void *priv)
 
 static bool blk_mq_handle_expired(struct request *rq, void *priv)
 {
-	struct blk_expired_data *expired = priv;
+	struct blk_expired_data *__single expired;
+
+	__unsafe { expired = priv; }
 
 	if (blk_mq_req_expired(rq, expired)) {
 		blk_mq_rq_timed_out(rq);
@@ -1752,7 +1870,9 @@ static void blk_mq_timeout_work(struct work_struct *work)
 		return;
 
 	/* check if there is any timed-out request */
-	blk_mq_queue_tag_busy_iter(q, blk_mq_check_expired, &expired);
+	__unsafe {
+		blk_mq_queue_tag_busy_iter(q, blk_mq_check_expired, &expired);
+	}
 	if (expired.has_timedout_rq) {
 		/*
 		 * Before walking tags, we must ensure any submit started
@@ -1763,7 +1883,10 @@ static void blk_mq_timeout_work(struct work_struct *work)
 		blk_mq_wait_quiesce_done(q->tag_set);
 
 		expired.next = 0;
-		blk_mq_queue_tag_busy_iter(q, blk_mq_handle_expired, &expired);
+		__unsafe {
+			blk_mq_queue_tag_busy_iter(q, blk_mq_handle_expired,
+						   &expired);
+		}
 	}
 
 	if (expired.next != 0) {
@@ -1791,10 +1914,19 @@ struct flush_busy_ctx_data {
 
 static bool flush_busy_ctx(struct sbitmap *sb, unsigned int bitnr, void *data)
 {
-	struct flush_busy_ctx_data *flush_data = data;
-	struct blk_mq_hw_ctx *hctx = flush_data->hctx;
-	struct blk_mq_ctx *ctx = hctx->ctxs[bitnr];
-	enum hctx_type type = hctx->type;
+	struct flush_busy_ctx_data *__single flush_data;
+	struct blk_mq_hw_ctx *hctx;
+	struct blk_mq_ctx *ctx;
+	enum hctx_type type;
+
+	__unsafe { flush_data = data; }
+	hctx = flush_data->hctx;
+	__unsafe {
+		struct blk_mq_ctx *__single *__unsafe_indexable ctxs =
+			(struct blk_mq_ctx *__single *__unsafe_indexable)hctx->ctxs;
+		ctx = ctxs[bitnr];
+	}
+	type = hctx->type;
 
 	spin_lock(&ctx->lock);
 	list_splice_tail_init(&ctx->rq_lists[type], flush_data->list);
@@ -1814,26 +1946,42 @@ void blk_mq_flush_busy_ctxs(struct blk_mq_hw_ctx *hctx, struct list_head *list)
 		.list = list,
 	};
 
-	sbitmap_for_each_set(&hctx->ctx_map, flush_busy_ctx, &data);
+	__unsafe {
+		sbitmap_for_each_set(&hctx->ctx_map, flush_busy_ctx, &data);
+	}
 }
 
 struct dispatch_rq_data {
 	struct blk_mq_hw_ctx *hctx;
-	struct request *rq;
+	struct request *__safec_nullable rq;
 };
 
 static bool dispatch_rq_from_ctx(struct sbitmap *sb, unsigned int bitnr,
 		void *data)
 {
-	struct dispatch_rq_data *dispatch_data = data;
-	struct blk_mq_hw_ctx *hctx = dispatch_data->hctx;
-	struct blk_mq_ctx *ctx = hctx->ctxs[bitnr];
-	enum hctx_type type = hctx->type;
+	struct dispatch_rq_data *__single dispatch_data;
+	struct blk_mq_hw_ctx *hctx;
+	struct blk_mq_ctx *ctx;
+	enum hctx_type type;
+
+	__unsafe { dispatch_data = data; }
+	hctx = dispatch_data->hctx;
+	__unsafe {
+		struct blk_mq_ctx *__single *__unsafe_indexable ctxs =
+			(struct blk_mq_ctx *__single *__unsafe_indexable)hctx->ctxs;
+		ctx = ctxs[bitnr];
+	}
+	type = hctx->type;
 
 	spin_lock(&ctx->lock);
 	if (!list_empty(&ctx->rq_lists[type])) {
-		dispatch_data->rq = list_entry_rq(ctx->rq_lists[type].next);
-		list_del_init(&dispatch_data->rq->queuelist);
+		struct request *rq;
+
+		__unsafe {
+			rq = list_entry_rq(ctx->rq_lists[type].next);
+			list_del_init(&rq->queuelist);
+		}
+		dispatch_data->rq = rq;
 		if (list_empty(&ctx->rq_lists[type]))
 			sbitmap_clear_bit(sb, bitnr);
 	}
@@ -1842,7 +1990,7 @@ static bool dispatch_rq_from_ctx(struct sbitmap *sb, unsigned int bitnr,
 	return !dispatch_data->rq;
 }
 
-struct request *blk_mq_dequeue_from_ctx(struct blk_mq_hw_ctx *hctx,
+struct request *__safec_nullable blk_mq_dequeue_from_ctx(struct blk_mq_hw_ctx *hctx,
 					struct blk_mq_ctx *start)
 {
 	unsigned off = start ? start->index_hw[hctx->type] : 0;
@@ -1851,8 +1999,10 @@ struct request *blk_mq_dequeue_from_ctx(struct blk_mq_hw_ctx *hctx,
 		.rq   = NULL,
 	};
 
-	__sbitmap_for_each_set(&hctx->ctx_map, off,
-			       dispatch_rq_from_ctx, &data);
+	__unsafe {
+		__sbitmap_for_each_set(&hctx->ctx_map, off,
+				       dispatch_rq_from_ctx, &data);
+	}
 
 	return data.rq;
 }
@@ -2025,7 +2175,7 @@ static void blk_mq_update_dispatch_busy(struct blk_mq_hw_ctx *hctx, bool busy)
 static void blk_mq_handle_dev_resource(struct request *rq,
 				       struct list_head *list)
 {
-	list_add(&rq->queuelist, list);
+	__unsafe { list_add(&rq->queuelist, list); }
 	__blk_mq_requeue_request(rq);
 }
 
@@ -2078,11 +2228,13 @@ static void blk_mq_release_budgets(struct request_queue *q,
 {
 	struct request *rq;
 
-	list_for_each_entry(rq, list, queuelist) {
-		int budget_token = blk_mq_get_rq_budget_token(rq);
+	__unsafe {
+		list_for_each_entry(rq, list, queuelist) {
+			int budget_token = blk_mq_get_rq_budget_token(rq);
 
-		if (budget_token >= 0)
-			blk_mq_put_dispatch_budget(q, budget_token);
+			if (budget_token >= 0)
+				blk_mq_put_dispatch_budget(q, budget_token);
+		}
 	}
 }
 
@@ -2126,19 +2278,28 @@ bool blk_mq_dispatch_rq_list(struct blk_mq_hw_ctx *hctx, struct list_head *list,
 	do {
 		struct blk_mq_queue_data bd;
 
-		rq = list_first_entry(list, struct request, queuelist);
+		__unsafe {
+			rq = list_first_entry(list, struct request, queuelist);
+		}
 
 		WARN_ON_ONCE(hctx != rq->mq_hctx);
 		prep = blk_mq_prep_dispatch_rq(rq, get_budget);
 		if (prep != PREP_DISPATCH_OK)
 			break;
 
-		list_del_init(&rq->queuelist);
+		__unsafe { list_del_init(&rq->queuelist); }
 
 		bd.rq = rq;
 		bd.last = list_empty(list);
 
-		ret = q->mq_ops->queue_rq(hctx, &bd);
+		{
+			blk_status_t (*__safec_nullable queue_rq_fn)(struct blk_mq_hw_ctx *,
+								     const struct blk_mq_queue_data *) = q->mq_ops->queue_rq;
+
+			if (WARN_ON_ONCE(!queue_rq_fn))
+				return false;
+			ret = queue_rq_fn(hctx, &bd);
+		}
 		switch (ret) {
 		case BLK_STS_OK:
 			queued++;
@@ -2385,7 +2546,7 @@ EXPORT_SYMBOL(blk_mq_run_hw_queue);
  * Return prefered queue to dispatch from (if any) for non-mq aware IO
  * scheduler.
  */
-static struct blk_mq_hw_ctx *blk_mq_get_sq_hctx(struct request_queue *q)
+static struct blk_mq_hw_ctx *__safec_nullable blk_mq_get_sq_hctx(struct request_queue *q)
 {
 	struct blk_mq_ctx *ctx = blk_mq_get_ctx(q);
 	/*
@@ -2570,9 +2731,9 @@ static void blk_mq_request_bypass_insert(struct request *rq, blk_insert_t flags)
 
 	spin_lock(&hctx->lock);
 	if (flags & BLK_MQ_INSERT_AT_HEAD)
-		list_add(&rq->queuelist, &hctx->dispatch);
+		__unsafe { list_add(&rq->queuelist, &hctx->dispatch); }
 	else
-		list_add_tail(&rq->queuelist, &hctx->dispatch);
+		__unsafe { list_add_tail(&rq->queuelist, &hctx->dispatch); }
 	spin_unlock(&hctx->lock);
 }
 
@@ -2598,11 +2759,13 @@ static void blk_mq_insert_requests(struct blk_mq_hw_ctx *hctx,
 	 * preemption doesn't flush plug list, so it's possible ctx->cpu is
 	 * offline now
 	 */
-	list_for_each_entry(rq, list, queuelist) {
-		BUG_ON(rq->mq_ctx != ctx);
-		trace_block_rq_insert(rq);
-		if (rq->cmd_flags & REQ_NOWAIT)
-			run_queue_async = true;
+	__unsafe {
+		list_for_each_entry(rq, list, queuelist) {
+			BUG_ON(rq->mq_ctx != ctx);
+			trace_block_rq_insert(rq);
+			if (rq->cmd_flags & REQ_NOWAIT)
+				run_queue_async = true;
+		}
 	}
 
 	spin_lock(&ctx->lock);
@@ -2659,17 +2822,22 @@ static void blk_mq_insert_request(struct request *rq, blk_insert_t flags)
 
 		WARN_ON_ONCE(rq->tag != BLK_MQ_NO_TAG);
 
-		list_add(&rq->queuelist, &list);
+		__unsafe { list_add(&rq->queuelist, &list); }
 		q->elevator->type->ops.insert_requests(hctx, &list, flags);
 	} else {
 		trace_block_rq_insert(rq);
 
 		spin_lock(&ctx->lock);
 		if (flags & BLK_MQ_INSERT_AT_HEAD)
-			list_add(&rq->queuelist, &ctx->rq_lists[hctx->type]);
+			__unsafe {
+				list_add(&rq->queuelist,
+					 &ctx->rq_lists[hctx->type]);
+			}
 		else
-			list_add_tail(&rq->queuelist,
-				      &ctx->rq_lists[hctx->type]);
+			__unsafe {
+				list_add_tail(&rq->queuelist,
+					      &ctx->rq_lists[hctx->type]);
+			}
 		blk_mq_hctx_mark_pending(hctx, ctx);
 		spin_unlock(&ctx->lock);
 	}
@@ -2715,7 +2883,14 @@ static blk_status_t __blk_mq_issue_directly(struct blk_mq_hw_ctx *hctx,
 	 * Any other error (busy), just add it to our list as we
 	 * previously would have done.
 	 */
-	ret = q->mq_ops->queue_rq(hctx, &bd);
+	{
+		blk_status_t (*__safec_nullable queue_rq_fn)(struct blk_mq_hw_ctx *,
+							     const struct blk_mq_queue_data *) = q->mq_ops->queue_rq;
+
+		if (WARN_ON_ONCE(!queue_rq_fn))
+			return BLK_STS_IOERR;
+		ret = queue_rq_fn(hctx, &bd);
+	}
 	switch (ret) {
 	case BLK_STS_OK:
 		blk_mq_update_dispatch_busy(hctx, false);
@@ -2831,7 +3006,8 @@ static void blk_mq_issue_direct(struct rq_list *rqs)
 		case BLK_STS_RESOURCE:
 		case BLK_STS_DEV_RESOURCE:
 			blk_mq_request_bypass_insert(rq, 0);
-			blk_mq_run_hw_queue(hctx, false);
+			if (hctx)
+				blk_mq_run_hw_queue(hctx, false);
 			goto out;
 		default:
 			blk_mq_end_request(rq, ret);
@@ -2840,7 +3016,7 @@ static void blk_mq_issue_direct(struct rq_list *rqs)
 	}
 
 out:
-	if (ret != BLK_STS_OK)
+	if (ret != BLK_STS_OK && hctx)
 		blk_mq_commit_rqs(hctx, queued, false);
 }
 
@@ -2848,7 +3024,12 @@ static void __blk_mq_flush_list(struct request_queue *q, struct rq_list *rqs)
 {
 	if (blk_queue_quiesced(q))
 		return;
-	q->mq_ops->queue_rqs(rqs);
+	{
+		void (*__safec_nullable queue_rqs_fn)(struct rq_list *) = q->mq_ops->queue_rqs;
+
+		if (queue_rqs_fn)
+			queue_rqs_fn(rqs);
+	}
 }
 
 static unsigned blk_mq_extract_queue_requests(struct rq_list *rqs,
@@ -2865,24 +3046,29 @@ static unsigned blk_mq_extract_queue_requests(struct rq_list *rqs,
 	while ((rq = *prev)) {
 		if (rq->q == this_q) {
 			/* move rq from rqs to matched_rqs */
-			*prev = rq->rq_next;
+			__unsafe { *prev = rq->rq_next; }
 			rq_list_add_tail(&matched_rqs, rq);
 			depth++;
 		} else {
 			/* leave rq in rqs */
-			prev = &rq->rq_next;
+			__unsafe { prev = &rq->rq_next; }
 			last = rq;
 		}
 	}
 
 	rqs->tail = last;
-	*queue_rqs = matched_rqs;
+	__unsafe { *queue_rqs = matched_rqs; }
 	return depth;
 }
 
 static void blk_mq_dispatch_queue_requests(struct rq_list *rqs, unsigned depth)
 {
-	struct request_queue *q = rq_list_peek(rqs)->q;
+	struct request *first = rq_list_peek(rqs);
+	struct request_queue *q;
+
+	if (WARN_ON_ONCE(!first))
+		return;
+	q = first->q;
 
 	trace_block_unplug(q, depth, true);
 
@@ -2922,11 +3108,11 @@ static void blk_mq_dispatch_list(struct rq_list *rqs, bool from_sched)
 			rq_list_add_tail(&requeue_list, rq);
 			continue;
 		}
-		list_add_tail(&rq->queuelist, &list);
+		__unsafe { list_add_tail(&rq->queuelist, &list); }
 		depth++;
 	} while (!rq_list_empty(rqs));
 
-	*rqs = requeue_list;
+	__unsafe { *rqs = requeue_list; }
 	trace_block_unplug(this_hctx->queue, depth, !from_sched);
 
 	percpu_ref_get(&this_hctx->queue->q_usage_counter);
@@ -2940,7 +3126,7 @@ static void blk_mq_dispatch_list(struct rq_list *rqs, bool from_sched)
 		this_hctx->queue->elevator->type->ops.insert_requests(this_hctx,
 				&list, 0);
 		blk_mq_run_hw_queue(this_hctx, from_sched);
-	} else {
+	} else if (this_ctx) {
 		blk_mq_insert_requests(this_hctx, this_ctx, &list, from_sched);
 	}
 	percpu_ref_put(&this_hctx->queue->q_usage_counter);
@@ -2998,10 +3184,12 @@ static void blk_mq_try_issue_list_directly(struct blk_mq_hw_ctx *hctx,
 	blk_status_t ret = BLK_STS_OK;
 
 	while (!list_empty(list)) {
-		struct request *rq = list_first_entry(list, struct request,
-				queuelist);
+		struct request *rq;
 
-		list_del_init(&rq->queuelist);
+		__unsafe {
+			rq = list_first_entry(list, struct request, queuelist);
+			list_del_init(&rq->queuelist);
+		}
 		ret = blk_mq_request_issue_directly(rq, list_empty(list));
 		switch (ret) {
 		case BLK_STS_OK:
@@ -3036,8 +3224,9 @@ static bool blk_mq_attempt_bio_merge(struct request_queue *q,
 	return false;
 }
 
-static struct request *blk_mq_get_new_requests(struct request_queue *q,
-					       struct blk_plug *plug,
+static struct request *__safec_nullable blk_mq_get_new_requests(
+					       struct request_queue *q,
+					       struct blk_plug *__safec_nullable plug,
 					       struct bio *bio)
 {
 	struct blk_mq_alloc_data data = {
@@ -3047,11 +3236,8 @@ static struct request *blk_mq_get_new_requests(struct request_queue *q,
 		.cmd_flags	= bio->bi_opf,
 		.rq_flags	= 0,
 		.nr_tags	= 1,
-		.cached_rqs	= NULL,
-		.ctx		= NULL,
-		.hctx		= NULL
 	};
-	struct request *rq;
+	struct request *__safec_nullable rq;
 
 	rq_qos_throttle(q, bio);
 
@@ -3070,7 +3256,7 @@ static struct request *blk_mq_get_new_requests(struct request_queue *q,
 /*
  * Check if there is a suitable cached request and return it.
  */
-static struct request *blk_mq_get_cached_request(struct blk_plug *plug,
+static struct request *__safec_nullable blk_mq_get_cached_request(struct blk_plug *plug,
 		struct request_queue *q, blk_opf_t opf)
 {
 	enum hctx_type type = blk_mq_get_hctx_type(opf);
@@ -3199,7 +3385,7 @@ new_request:
 	if (rq) {
 		rq_qos_throttle(rq->q, bio);
 		rq->cmd_flags = bio->bi_opf;
-		INIT_LIST_HEAD(&rq->queuelist);
+		__unsafe { INIT_LIST_HEAD(&rq->queuelist); }
 		blk_mq_rq_late_init(rq, blk_time_get_ns());
 	} else {
 		rq = blk_mq_get_new_requests(q, plug, bio);
@@ -3246,7 +3432,7 @@ new_request:
 queue_exit:
 	if (!rq)
 		blk_queue_exit(q);
-	else
+	else if (plug)
 		rq_list_add_head(&plug->cached_rqs, rq);
 }
 
@@ -3454,8 +3640,10 @@ void blk_steal_bios(struct bio_list *list, struct request *rq)
 			list->head = rq->bio;
 		list->tail = rq->biotail;
 
-		rq->bio = NULL;
-		rq->biotail = NULL;
+		__unsafe {
+			rq->bio = NULL;
+			rq->biotail = NULL;
+		}
 	}
 
 	rq->__data_len = 0;
@@ -3480,18 +3668,22 @@ static void blk_mq_clear_rq_mapping(struct blk_mq_tags *drv_tags,
 	if (!drv_tags || drv_tags == tags)
 		return;
 
-	list_for_each_entry(page, &tags->page_list, lru) {
-		unsigned long start = (unsigned long)page_address(page);
-		unsigned long end = start + order_to_size(page->private);
-		int i;
+	__unsafe {
+		list_for_each_entry(page, &tags->page_list, lru) {
+			unsigned long start = (unsigned long)page_address(page);
+			unsigned long end = start + order_to_size(page->private);
+			int i;
 
-		for (i = 0; i < drv_tags->nr_tags; i++) {
-			struct request *rq = drv_tags->rqs[i];
-			unsigned long rq_addr = (unsigned long)rq;
+			for (i = 0; i < drv_tags->nr_tags; i++) {
+				struct request *__single *__unsafe_indexable rqs =
+					(struct request *__single *__unsafe_indexable)drv_tags->rqs;
+				struct request *rq = rqs[i];
+				unsigned long rq_addr = (unsigned long)rq;
 
-			if (rq_addr >= start && rq_addr < end) {
-				WARN_ON_ONCE(req_ref_read(rq) != 0);
-				cmpxchg(&drv_tags->rqs[i], rq, NULL);
+				if (rq_addr >= start && rq_addr < end) {
+					WARN_ON_ONCE(req_ref_read(rq) != 0);
+					cmpxchg(__unsafe_forge_single(struct request **, &rqs[i]), rq, NULL);
+				}
 			}
 		}
 	}
@@ -3507,8 +3699,13 @@ void blk_mq_free_rqs(struct blk_mq_tag_set *set, struct blk_mq_tags *tags,
 
 	if (blk_mq_is_shared_tags(set->flags))
 		drv_tags = set->shared_tags;
-	else if (hctx_idx < set->nr_hw_queues)
-		drv_tags = set->tags[hctx_idx];
+	else if (hctx_idx < set->nr_hw_queues) {
+		__unsafe {
+			struct blk_mq_tags *__single *__unsafe_indexable tarr =
+				(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+			drv_tags = tarr[hctx_idx];
+		}
+	}
 	else
 		drv_tags = NULL;
 
@@ -3516,12 +3713,22 @@ void blk_mq_free_rqs(struct blk_mq_tag_set *set, struct blk_mq_tags *tags,
 		int i;
 
 		for (i = 0; i < tags->nr_tags; i++) {
-			struct request *rq = tags->static_rqs[i];
+			struct request *rq;
+
+			__unsafe {
+				struct request *__single *__unsafe_indexable srqs =
+					(struct request *__single *__unsafe_indexable)tags->static_rqs;
+				rq = srqs[i];
+			}
 
 			if (!rq)
 				continue;
 			set->ops->exit_request(set, rq, hctx_idx);
-			tags->static_rqs[i] = NULL;
+			__unsafe {
+				struct request *__single *__unsafe_indexable srqs =
+					(struct request *__single *__unsafe_indexable)tags->static_rqs;
+				srqs[i] = NULL;
+			}
 		}
 	}
 
@@ -3534,10 +3741,12 @@ void blk_mq_free_rqs(struct blk_mq_tag_set *set, struct blk_mq_tags *tags,
 
 void blk_mq_free_rq_map(struct blk_mq_tags *tags)
 {
-	kfree(tags->rqs);
-	tags->rqs = NULL;
-	kfree(tags->static_rqs);
-	tags->static_rqs = NULL;
+	__unsafe {
+		kfree(tags->rqs);
+		tags->rqs = NULL;
+		kfree(tags->static_rqs);
+		tags->static_rqs = NULL;
+	}
 
 	blk_mq_free_tags(tags);
 }
@@ -3569,7 +3778,8 @@ static int blk_mq_get_hctx_node(struct blk_mq_tag_set *set,
 	return blk_mq_hw_queue_to_node(&set->map[type], hctx_idx);
 }
 
-static struct blk_mq_tags *blk_mq_alloc_rq_map(struct blk_mq_tag_set *set,
+static struct blk_mq_tags *__safec_nullable blk_mq_alloc_rq_map(
+					       struct blk_mq_tag_set *set,
 					       unsigned int hctx_idx,
 					       unsigned int nr_tags,
 					       unsigned int reserved_tags)
@@ -3584,15 +3794,20 @@ static struct blk_mq_tags *blk_mq_alloc_rq_map(struct blk_mq_tag_set *set,
 	if (!tags)
 		return NULL;
 
-	tags->rqs = kcalloc_node(nr_tags, sizeof(struct request *),
-				 GFP_NOIO | __GFP_NOWARN | __GFP_NORETRY,
-				 node);
+	__unsafe {
+		tags->rqs = kcalloc_node(nr_tags, sizeof(struct request *),
+					 GFP_NOIO | __GFP_NOWARN | __GFP_NORETRY,
+					 node);
+	}
 	if (!tags->rqs)
 		goto err_free_tags;
 
-	tags->static_rqs = kcalloc_node(nr_tags, sizeof(struct request *),
-					GFP_NOIO | __GFP_NOWARN | __GFP_NORETRY,
-					node);
+	__unsafe {
+		tags->static_rqs = kcalloc_node(nr_tags,
+						sizeof(struct request *),
+						GFP_NOIO | __GFP_NOWARN |
+						__GFP_NORETRY, node);
+	}
 	if (!tags->static_rqs)
 		goto err_free_rqs;
 
@@ -3643,7 +3858,8 @@ static int blk_mq_alloc_rqs(struct blk_mq_tag_set *set,
 		int this_order = max_order;
 		struct page *page;
 		int to_do;
-		void *p;
+		void *__single raw_p;
+		unsigned char *__bidi_indexable rq_p;
 
 		while (this_order && left < order_to_size(this_order - 1))
 			this_order--;
@@ -3663,28 +3879,44 @@ static int blk_mq_alloc_rqs(struct blk_mq_tag_set *set,
 		if (!page)
 			goto fail;
 
-		page->private = this_order;
-		list_add_tail(&page->lru, &tags->page_list);
+		__unsafe {
+			page->private = this_order;
+			list_add_tail(&page->lru, &tags->page_list);
+		}
 
-		p = page_address(page);
+		raw_p = page_address(page);
+		__unsafe {
+			rq_p = __unsafe_forge_bidi_indexable(unsigned char *,
+					raw_p, order_to_size(this_order));
+		}
 		/*
 		 * Allow kmemleak to scan these pages as they contain pointers
 		 * to additional allocations like via ops->init_request().
 		 */
-		kmemleak_alloc(p, order_to_size(this_order), 1, GFP_NOIO);
+		kmemleak_alloc(raw_p, order_to_size(this_order), 1, GFP_NOIO);
 		entries_per_page = order_to_size(this_order) / rq_size;
 		to_do = min(entries_per_page, depth - i);
 		left -= to_do * rq_size;
 		for (j = 0; j < to_do; j++) {
-			struct request *rq = p;
+			struct request *__single rq;
 
-			tags->static_rqs[i] = rq;
+			__unsafe { rq = (struct request *)rq_p; }
+
+			__unsafe {
+				struct request *__single *__unsafe_indexable srqs =
+					(struct request *__single *__unsafe_indexable)tags->static_rqs;
+				srqs[i] = rq;
+			}
 			if (blk_mq_init_request(set, rq, hctx_idx, node)) {
-				tags->static_rqs[i] = NULL;
+				__unsafe {
+					struct request *__single *__unsafe_indexable srqs =
+						(struct request *__single *__unsafe_indexable)tags->static_rqs;
+					srqs[i] = NULL;
+				}
 				goto fail;
 			}
 
-			p += rq_size;
+			rq_p += rq_size;
 			i++;
 		}
 	}
@@ -3702,7 +3934,9 @@ struct rq_iter_data {
 
 static bool blk_mq_has_request(struct request *rq, void *data)
 {
-	struct rq_iter_data *iter_data = data;
+	struct rq_iter_data *__single iter_data;
+
+	__unsafe { iter_data = data; }
 
 	if (rq->mq_hctx != iter_data->hctx)
 		return true;
@@ -3720,7 +3954,9 @@ static bool blk_mq_hctx_has_requests(struct blk_mq_hw_ctx *hctx)
 	int srcu_idx;
 
 	srcu_idx = srcu_read_lock(&blk_mq_tags_srcu);
-	blk_mq_all_tag_iter(tags, blk_mq_has_request, &data);
+	__unsafe {
+		blk_mq_all_tag_iter(tags, blk_mq_has_request, &data);
+	}
 	srcu_read_unlock(&blk_mq_tags_srcu, srcu_idx);
 
 	return data.has_rq;
@@ -3962,8 +4198,13 @@ static void blk_mq_clear_flush_rq_mapping(struct blk_mq_tags *tags,
 
 	WARN_ON_ONCE(req_ref_read(flush_rq) != 0);
 
-	for (i = 0; i < queue_depth; i++)
-		cmpxchg(&tags->rqs[i], flush_rq, NULL);
+	for (i = 0; i < queue_depth; i++) {
+		__unsafe {
+			struct request *__single *__unsafe_indexable rqs =
+				(struct request *__single *__unsafe_indexable)tags->rqs;
+			cmpxchg(__unsafe_forge_single(struct request **, &rqs[i]), flush_rq, NULL);
+		}
+	}
 }
 
 static void blk_free_flush_queue_callback(struct rcu_head *head)
@@ -3984,9 +4225,14 @@ static void blk_mq_exit_hctx(struct request_queue *q,
 	if (blk_mq_hw_queue_mapped(hctx))
 		blk_mq_tag_idle(hctx);
 
-	if (blk_queue_init_done(q))
-		blk_mq_clear_flush_rq_mapping(set->tags[hctx_idx],
-				set->queue_depth, flush_rq);
+	if (blk_queue_init_done(q)) {
+		__unsafe {
+			struct blk_mq_tags *__single *__unsafe_indexable tarr =
+				(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+			blk_mq_clear_flush_rq_mapping(tarr[hctx_idx],
+					set->queue_depth, flush_rq);
+		}
+	}
 	if (set->ops->exit_request)
 		set->ops->exit_request(set, flush_rq, hctx_idx);
 
@@ -3995,7 +4241,7 @@ static void blk_mq_exit_hctx(struct request_queue *q,
 
 	call_srcu(&blk_mq_tags_srcu, &hctx->fq->rcu_head,
 			blk_free_flush_queue_callback);
-	hctx->fq = NULL;
+	__unsafe { hctx->fq = NULL; }
 
 	spin_lock(&q->unused_hctx_lock);
 	list_add(&hctx->hctx_list, &q->unused_hctx_list);
@@ -4022,14 +4268,18 @@ static int blk_mq_init_hctx(struct request_queue *q,
 {
 	gfp_t gfp = GFP_NOIO | __GFP_NOWARN | __GFP_NORETRY;
 
-	hctx->fq = blk_alloc_flush_queue(hctx->numa_node, set->cmd_size, gfp);
+	__unsafe { hctx->fq = blk_alloc_flush_queue(hctx->numa_node, set->cmd_size, gfp); }
 	if (!hctx->fq)
 		goto fail;
 
 	hctx->queue_num = hctx_idx;
 	clear_bit(BLK_MQ_S_INACTIVE, &hctx->state);
 
-	hctx->tags = set->tags[hctx_idx];
+	__unsafe {
+		struct blk_mq_tags *__single *__unsafe_indexable tarr =
+			(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+		hctx->tags = tarr[hctx_idx];
+	}
 
 	if (set->ops->init_hctx &&
 	    set->ops->init_hctx(hctx, set->driver_data, hctx_idx))
@@ -4046,19 +4296,21 @@ static int blk_mq_init_hctx(struct request_queue *q,
 		set->ops->exit_hctx(hctx, hctx_idx);
  fail_free_fq:
 	blk_free_flush_queue(hctx->fq);
-	hctx->fq = NULL;
+	__unsafe { hctx->fq = NULL; }
  fail:
 	return -1;
 }
 
-static struct blk_mq_hw_ctx *
+static struct blk_mq_hw_ctx *__safec_nullable
 blk_mq_alloc_hctx(struct request_queue *q, struct blk_mq_tag_set *set,
 		int node)
 {
 	struct blk_mq_hw_ctx *hctx;
 	gfp_t gfp = GFP_NOIO | __GFP_NOWARN | __GFP_NORETRY;
 
-	hctx = kzalloc_node(sizeof(struct blk_mq_hw_ctx), gfp, node);
+	__unsafe {
+		hctx = kzalloc_node(sizeof(struct blk_mq_hw_ctx), gfp, node);
+	}
 	if (!hctx)
 		goto fail_alloc_hctx;
 
@@ -4084,8 +4336,10 @@ blk_mq_alloc_hctx(struct request_queue *q, struct blk_mq_tag_set *set,
 	 * Allocate space for all possible cpus to avoid allocation at
 	 * runtime
 	 */
-	hctx->ctxs = kmalloc_array_node(nr_cpu_ids, sizeof(void *),
-			gfp, node);
+	__unsafe {
+		hctx->ctxs = kmalloc_array_node(nr_cpu_ids, sizeof(void *),
+				gfp, node);
+	}
 	if (!hctx->ctxs)
 		goto free_cpumask;
 
@@ -4142,7 +4396,7 @@ static void blk_mq_init_cpu_queues(struct request_queue *q,
 	}
 }
 
-struct blk_mq_tags *blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
+struct blk_mq_tags *__safec_nullable blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
 					     unsigned int hctx_idx,
 					     unsigned int depth)
 {
@@ -4165,16 +4419,20 @@ struct blk_mq_tags *blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
 static bool __blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
 				       int hctx_idx)
 {
-	if (blk_mq_is_shared_tags(set->flags)) {
-		set->tags[hctx_idx] = set->shared_tags;
+	__unsafe {
+		struct blk_mq_tags *__single *__unsafe_indexable tarr =
+			(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+		if (blk_mq_is_shared_tags(set->flags)) {
+			tarr[hctx_idx] = set->shared_tags;
 
-		return true;
+			return true;
+		}
+
+		tarr[hctx_idx] = blk_mq_alloc_map_and_rqs(set, hctx_idx,
+							   set->queue_depth);
+
+		return tarr[hctx_idx];
 	}
-
-	set->tags[hctx_idx] = blk_mq_alloc_map_and_rqs(set, hctx_idx,
-						       set->queue_depth);
-
-	return set->tags[hctx_idx];
 }
 
 void blk_mq_free_map_and_rqs(struct blk_mq_tag_set *set,
@@ -4190,10 +4448,14 @@ void blk_mq_free_map_and_rqs(struct blk_mq_tag_set *set,
 static void __blk_mq_free_map_and_rqs(struct blk_mq_tag_set *set,
 				      unsigned int hctx_idx)
 {
-	if (!blk_mq_is_shared_tags(set->flags))
-		blk_mq_free_map_and_rqs(set, set->tags[hctx_idx], hctx_idx);
+	__unsafe {
+		struct blk_mq_tags *__single *__unsafe_indexable tarr =
+			(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+		if (!blk_mq_is_shared_tags(set->flags))
+			blk_mq_free_map_and_rqs(set, tarr[hctx_idx], hctx_idx);
 
-	set->tags[hctx_idx] = NULL;
+		tarr[hctx_idx] = NULL;
+	}
 }
 
 static void blk_mq_map_swqueue(struct request_queue *q)
@@ -4207,7 +4469,7 @@ static void blk_mq_map_swqueue(struct request_queue *q)
 	queue_for_each_hw_ctx(q, hctx, i) {
 		cpumask_clear(hctx->cpumask);
 		hctx->nr_ctx = 0;
-		hctx->dispatch_from = NULL;
+		__unsafe { hctx->dispatch_from = NULL; }
 	}
 
 	/*
@@ -4224,17 +4486,23 @@ static void blk_mq_map_swqueue(struct request_queue *q)
 						HCTX_TYPE_DEFAULT, i);
 				continue;
 			}
-			hctx_idx = set->map[j].mq_map[i];
-			/* unmapped hw queue can be remapped after CPU topo changed */
-			if (!set->tags[hctx_idx] &&
-			    !__blk_mq_alloc_map_and_rqs(set, hctx_idx)) {
-				/*
-				 * If tags initialization fail for some hctx,
-				 * that hctx won't be brought online.  In this
-				 * case, remap the current ctx to hctx[0] which
-				 * is guaranteed to always have tags allocated
-				 */
-				set->map[j].mq_map[i] = 0;
+			__unsafe {
+				unsigned int *__unsafe_indexable mq_map =
+					(unsigned int *__unsafe_indexable)set->map[j].mq_map;
+				struct blk_mq_tags *__single *__unsafe_indexable tarr =
+					(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+				hctx_idx = mq_map[i];
+				/* unmapped hw queue can be remapped after CPU topo changed */
+				if (!tarr[hctx_idx] &&
+				    !__blk_mq_alloc_map_and_rqs(set, hctx_idx)) {
+					/*
+					 * If tags initialization fail for some hctx,
+					 * that hctx won't be brought online.  In this
+					 * case, remap the current ctx to hctx[0] which
+					 * is guaranteed to always have tags allocated
+					 */
+					mq_map[i] = 0;
+				}
 			}
 
 			hctx = blk_mq_map_queue_type(q, j, i);
@@ -4250,7 +4518,11 @@ static void blk_mq_map_swqueue(struct request_queue *q)
 			cpumask_set_cpu(i, hctx->cpumask);
 			hctx->type = j;
 			ctx->index_hw[hctx->type] = hctx->nr_ctx;
-			hctx->ctxs[hctx->nr_ctx++] = ctx;
+			__unsafe {
+				struct blk_mq_ctx *__single *__unsafe_indexable ctxs =
+					(struct blk_mq_ctx *__single *__unsafe_indexable)hctx->ctxs;
+				ctxs[hctx->nr_ctx++] = ctx;
+			}
 
 			/*
 			 * If the nr_ctx type overflows, we have exceeded the
@@ -4279,11 +4551,15 @@ static void blk_mq_map_swqueue(struct request_queue *q)
 			if (i)
 				__blk_mq_free_map_and_rqs(set, i);
 
-			hctx->tags = NULL;
+			__unsafe { hctx->tags = NULL; }
 			continue;
 		}
 
-		hctx->tags = set->tags[i];
+		__unsafe {
+			struct blk_mq_tags *__single *__unsafe_indexable tarr =
+				(struct blk_mq_tags *__single *__unsafe_indexable)set->tags;
+			hctx->tags = tarr[i];
+		}
 		WARN_ON(!hctx->tags);
 
 		/*
@@ -4408,7 +4684,7 @@ static int blk_mq_alloc_ctxs(struct request_queue *q)
 	if (!ctxs)
 		return -ENOMEM;
 
-	ctxs->queue_ctx = alloc_percpu(struct blk_mq_ctx);
+	__unsafe { ctxs->queue_ctx = alloc_percpu(struct blk_mq_ctx); }
 	if (!ctxs->queue_ctx)
 		goto fail;
 
@@ -4475,7 +4751,7 @@ struct request_queue *blk_mq_alloc_queue(struct blk_mq_tag_set *set,
 	ret = blk_mq_init_allocated_queue(set, q);
 	if (ret) {
 		blk_put_queue(q);
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 	}
 	return q;
 }
@@ -4517,13 +4793,13 @@ struct gendisk *__blk_mq_alloc_disk(struct blk_mq_tag_set *set,
 
 	q = blk_mq_alloc_queue(set, lim, queuedata);
 	if (IS_ERR(q))
-		return ERR_CAST(q);
+		__unsafe { return ERR_CAST(q); }
 
 	disk = __alloc_disk_node(q, set->numa_node, lkclass);
 	if (!disk) {
 		blk_mq_destroy_queue(q);
 		blk_put_queue(q);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 	set_bit(GD_OWNS_QUEUE, &disk->state);
 	return disk;
@@ -4535,8 +4811,9 @@ struct gendisk *blk_mq_alloc_disk_for_queue(struct request_queue *q,
 {
 	struct gendisk *disk;
 
-	if (!blk_get_queue(q))
-		return NULL;
+	if (!blk_get_queue(q)) {
+		__unsafe { return NULL; }
+	}
 	disk = __alloc_disk_node(q, NUMA_NO_NODE, lkclass);
 	if (!disk)
 		blk_put_queue(q);
@@ -4553,7 +4830,7 @@ static bool blk_mq_hctx_is_reusable(struct blk_mq_hw_ctx *hctx)
 		hlist_unhashed(&hctx->cpuhp_dead);
 }
 
-static struct blk_mq_hw_ctx *blk_mq_alloc_and_init_hctx(
+static struct blk_mq_hw_ctx *__safec_nullable blk_mq_alloc_and_init_hctx(
 		struct blk_mq_tag_set *set, struct request_queue *q,
 		int hctx_idx, int node)
 {
@@ -4591,32 +4868,63 @@ static void __blk_mq_realloc_hw_ctxs(struct blk_mq_tag_set *set,
 				     struct request_queue *q)
 {
 	int i, j, end;
-	struct blk_mq_hw_ctx **hctxs = q->queue_hw_ctx;
+	unsigned int old_nr_hw_queues = q->nr_hw_queues;
+	struct blk_mq_hw_ctx *__single __safec_nullable *__bidi_indexable hctxs;
 
-	if (q->nr_hw_queues < set->nr_hw_queues) {
-		struct blk_mq_hw_ctx **new_hctxs;
+	if (old_nr_hw_queues && q->queue_hw_ctx) {
+		__unsafe {
+			hctxs = __unsafe_forge_bidi_indexable(
+				struct blk_mq_hw_ctx *__single *,
+				q->queue_hw_ctx,
+				(size_t)old_nr_hw_queues * sizeof(*hctxs));
+		}
+	} else {
+		hctxs = NULL;
+	}
 
-		new_hctxs = kcalloc_node(set->nr_hw_queues,
-				       sizeof(*new_hctxs), GFP_KERNEL,
-				       set->numa_node);
+	if (old_nr_hw_queues < set->nr_hw_queues) {
+		struct blk_mq_hw_ctx *__single __safec_nullable *__single new_hctxs;
+		struct blk_mq_hw_ctx *__single __safec_nullable *__single *__single slot;
+
+		__unsafe {
+			new_hctxs = kcalloc_node(set->nr_hw_queues,
+					       sizeof(*new_hctxs), GFP_KERNEL,
+					       set->numa_node);
+		}
 		if (!new_hctxs)
 			return;
 		if (hctxs)
-			memcpy(new_hctxs, hctxs, q->nr_hw_queues *
+			memcpy(new_hctxs, hctxs, old_nr_hw_queues *
 			       sizeof(*hctxs));
-		rcu_assign_pointer(q->queue_hw_ctx, new_hctxs);
-		/*
-		 * Make sure reading the old queue_hw_ctx from other
-		 * context concurrently won't trigger uaf.
-		 */
-		kfree_rcu_mightsleep(hctxs);
-		hctxs = new_hctxs;
+		__unsafe {
+			struct blk_mq_hw_ctx *__single __safec_nullable *__single old_hctxs = hctxs;
+			unsigned char *__bidi_indexable q_bytes;
+
+			q_bytes = __unsafe_forge_bidi_indexable(unsigned char *,
+					q, sizeof(*q));
+			slot = (struct blk_mq_hw_ctx *__single __safec_nullable *__single *)
+				(q_bytes + offsetof(struct request_queue, queue_hw_ctx));
+			rcu_assign_pointer(*slot, new_hctxs);
+			/*
+			 * Make sure reading the old queue_hw_ctx from other
+			 * context concurrently won't trigger uaf.
+			 */
+			if (old_hctxs)
+				kfree_rcu_mightsleep(old_hctxs);
+			hctxs = __unsafe_forge_bidi_indexable(
+				struct blk_mq_hw_ctx *__single *,
+				new_hctxs,
+				(size_t)set->nr_hw_queues * sizeof(*hctxs));
+		}
 	}
 
+	if (!hctxs)
+		return;
+
 	for (i = 0; i < set->nr_hw_queues; i++) {
-		int old_node;
+		int old_node = NUMA_NO_NODE;
 		int node = blk_mq_get_hctx_node(set, i);
-		struct blk_mq_hw_ctx *old_hctx = hctxs[i];
+		struct blk_mq_hw_ctx *__safec_nullable old_hctx = hctxs[i];
 
 		if (old_hctx) {
 			old_node = old_hctx->numa_node;
@@ -4639,12 +4947,23 @@ static void __blk_mq_realloc_hw_ctxs(struct blk_mq_tag_set *set,
 	 * hctxs and keep the previous q->nr_hw_queues.
 	 */
 	if (i != set->nr_hw_queues) {
-		j = q->nr_hw_queues;
+		j = old_nr_hw_queues;
 		end = i;
 	} else {
 		j = i;
-		end = q->nr_hw_queues;
+		end = old_nr_hw_queues;
+#ifdef __SAFE_C__
+		__unsafe {
+			unsigned char *__bidi_indexable q_bytes =
+				__unsafe_forge_bidi_indexable(unsigned char *, q, sizeof(*q));
+			unsigned int *__single nr_ptr =
+				(unsigned int *)(q_bytes + offsetof(struct request_queue, nr_hw_queues));
+
+			*nr_ptr = set->nr_hw_queues;
+		}
+#else
 		q->nr_hw_queues = set->nr_hw_queues;
+#endif
 	}
 
 	for (; j < end; j++) {
@@ -4759,9 +5078,11 @@ static int __blk_mq_alloc_rq_maps(struct blk_mq_tag_set *set)
 	int i;
 
 	if (blk_mq_is_shared_tags(set->flags)) {
-		set->shared_tags = blk_mq_alloc_map_and_rqs(set,
-						BLK_MQ_NO_HCTX_IDX,
-						set->queue_depth);
+		__unsafe {
+			set->shared_tags = blk_mq_alloc_map_and_rqs(set,
+							BLK_MQ_NO_HCTX_IDX,
+							set->queue_depth);
+		}
 		if (!set->shared_tags)
 			return -ENOMEM;
 	}
@@ -4858,20 +5179,31 @@ static void blk_mq_update_queue_map(struct blk_mq_tag_set *set)
 	}
 }
 
-static struct blk_mq_tags **blk_mq_prealloc_tag_set_tags(
+static struct blk_mq_tags **__safec_nullable blk_mq_prealloc_tag_set_tags(
 				struct blk_mq_tag_set *set,
 				int new_nr_hw_queues)
 {
-	struct blk_mq_tags **new_tags;
+	struct blk_mq_tags *__single *__single raw_new_tags;
+	struct blk_mq_tags *__single __safec_nullable *__bidi_indexable new_tags;
 	int i;
 
 	if (set->nr_hw_queues >= new_nr_hw_queues)
 		return NULL;
 
-	new_tags = kcalloc_node(new_nr_hw_queues, sizeof(struct blk_mq_tags *),
-				GFP_KERNEL, set->numa_node);
-	if (!new_tags)
-		return ERR_PTR(-ENOMEM);
+	__unsafe {
+		raw_new_tags = kcalloc_node(new_nr_hw_queues,
+					    sizeof(struct blk_mq_tags *),
+					    GFP_KERNEL, set->numa_node);
+	}
+	if (!raw_new_tags)
+		__unsafe { return ERR_PTR(-ENOMEM); }
+
+	__unsafe {
+		new_tags = __unsafe_forge_bidi_indexable(
+			struct blk_mq_tags *__single __safec_nullable *,
+			raw_new_tags,
+			(size_t)new_nr_hw_queues * sizeof(*new_tags));
+	}
 
 	if (set->tags)
 		memcpy(new_tags, set->tags, set->nr_hw_queues *
@@ -4889,14 +5221,14 @@ static struct blk_mq_tags **blk_mq_prealloc_tag_set_tags(
 		cond_resched();
 	}
 
-	return new_tags;
+	return raw_new_tags;
 out_unwind:
 	while (--i >= set->nr_hw_queues) {
 		if (!blk_mq_is_shared_tags(set->flags))
 			blk_mq_free_map_and_rqs(set, new_tags[i], i);
 	}
-	kfree(new_tags);
-	return ERR_PTR(-ENOMEM);
+	kfree(raw_new_tags);
+	__unsafe { return ERR_PTR(-ENOMEM); }
 }
 
 /*
@@ -4954,7 +5286,7 @@ int blk_mq_alloc_tag_set(struct blk_mq_tag_set *set)
 		set->srcu = kmalloc_obj(*set->srcu);
 		if (!set->srcu)
 			return -ENOMEM;
-		ret = init_srcu_struct(set->srcu);
+		__unsafe { ret = init_srcu_struct(set->srcu); }
 		if (ret)
 			goto out_free_srcu;
 	}
@@ -4962,16 +5294,20 @@ int blk_mq_alloc_tag_set(struct blk_mq_tag_set *set)
 	init_rwsem(&set->update_nr_hwq_lock);
 
 	ret = -ENOMEM;
-	set->tags = kcalloc_node(set->nr_hw_queues,
-				 sizeof(struct blk_mq_tags *), GFP_KERNEL,
-				 set->numa_node);
+	__unsafe {
+		set->tags = kcalloc_node(set->nr_hw_queues,
+					 sizeof(struct blk_mq_tags *),
+					 GFP_KERNEL, set->numa_node);
+	}
 	if (!set->tags)
 		goto out_cleanup_srcu;
 
 	for (i = 0; i < set->nr_maps; i++) {
-		set->map[i].mq_map = kcalloc_node(nr_cpu_ids,
+		__unsafe {
+			set->map[i].mq_map = kcalloc_node(nr_cpu_ids,
 						  sizeof(set->map[i].mq_map[0]),
 						  GFP_KERNEL, set->numa_node);
+		}
 		if (!set->map[i].mq_map)
 			goto out_free_mq_map;
 		set->map[i].nr_queues = set->nr_hw_queues;
@@ -4983,7 +5319,7 @@ int blk_mq_alloc_tag_set(struct blk_mq_tag_set *set)
 	if (ret)
 		goto out_free_mq_map;
 
-	mutex_init(&set->tag_list_lock);
+	__unsafe { mutex_init(&set->tag_list_lock); }
 	INIT_LIST_HEAD(&set->tag_list);
 	spin_lock_init(&set->quiesce_lock);
 	set->quiesce_depth = 0;
@@ -4993,10 +5329,10 @@ int blk_mq_alloc_tag_set(struct blk_mq_tag_set *set)
 out_free_mq_map:
 	for (i = 0; i < set->nr_maps; i++) {
 		kfree(set->map[i].mq_map);
-		set->map[i].mq_map = NULL;
+		__unsafe { set->map[i].mq_map = NULL; }
 	}
 	kfree(set->tags);
-	set->tags = NULL;
+	__unsafe { set->tags = NULL; }
 out_cleanup_srcu:
 	if (set->flags & BLK_MQ_F_BLOCKING)
 		cleanup_srcu_struct(set->srcu);
@@ -5037,11 +5373,11 @@ void blk_mq_free_tag_set(struct blk_mq_tag_set *set)
 
 	for (j = 0; j < set->nr_maps; j++) {
 		kfree(set->map[j].mq_map);
-		set->map[j].mq_map = NULL;
+		__unsafe { set->map[j].mq_map = NULL; }
 	}
 
 	kfree(set->tags);
-	set->tags = NULL;
+	__unsafe { set->tags = NULL; }
 
 	if (set->flags & BLK_MQ_F_BLOCKING) {
 		srcu_barrier(set->srcu);
@@ -5051,7 +5387,7 @@ void blk_mq_free_tag_set(struct blk_mq_tag_set *set)
 }
 EXPORT_SYMBOL(blk_mq_free_tag_set);
 
-struct elevator_tags *blk_mq_update_nr_requests(struct request_queue *q,
+struct elevator_tags *__safec_nullable blk_mq_update_nr_requests(struct request_queue *q,
 						struct elevator_tags *et,
 						unsigned int nr)
 {
@@ -5117,7 +5453,9 @@ struct elevator_tags *blk_mq_update_nr_requests(struct request_queue *q,
 static void blk_mq_elv_switch_back(struct request_queue *q,
 		struct xarray *elv_tbl)
 {
-	struct elv_change_ctx *ctx = xa_load(elv_tbl, q->id);
+	struct elv_change_ctx *__single ctx;
+
+	__unsafe { ctx = xa_load(elv_tbl, q->id); }
 
 	if (WARN_ON_ONCE(!ctx))
 		return;
@@ -5136,7 +5474,7 @@ static void blk_mq_elv_switch_back(struct request_queue *q,
 static int blk_mq_elv_switch_none(struct request_queue *q,
 		struct xarray *elv_tbl)
 {
-	struct elv_change_ctx *ctx;
+	struct elv_change_ctx *__single ctx;
 
 	lockdep_assert_held_write(&q->tag_set->update_nr_hwq_lock);
 
@@ -5148,7 +5486,7 @@ static int blk_mq_elv_switch_none(struct request_queue *q,
 	 * can't run concurrently.
 	 */
 	if (q->elevator) {
-		ctx = xa_load(elv_tbl, q->id);
+		__unsafe { ctx = xa_load(elv_tbl, q->id); }
 		if (WARN_ON_ONCE(!ctx))
 			return -ENOENT;
 
@@ -5293,8 +5631,12 @@ static int blk_hctx_poll(struct request_queue *q, struct blk_mq_hw_ctx *hctx,
 	int ret;
 	unsigned long timeout = jiffies + 2;
 
+	int (*__safec_nullable poll_fn)(struct blk_mq_hw_ctx *, struct io_comp_batch *) = q->mq_ops->poll;
+
+	if (!poll_fn)
+		return 0;
 	do {
-		ret = q->mq_ops->poll(hctx, iob);
+		ret = poll_fn(hctx, iob);
 		if (ret > 0)
 			return ret;
 		if (task_sigpending(current))
@@ -5370,8 +5712,10 @@ static int __init blk_mq_init(void)
 	for_each_possible_cpu(i)
 		init_llist_head(&per_cpu(blk_cpu_done, i));
 	for_each_possible_cpu(i)
-		INIT_CSD(&per_cpu(blk_cpu_csd, i),
-			 __blk_mq_complete_request_remote, NULL);
+		__unsafe {
+			INIT_CSD(&per_cpu(blk_cpu_csd, i),
+				 __blk_mq_complete_request_remote, NULL);
+		}
 	open_softirq(BLOCK_SOFTIRQ, blk_done_softirq);
 
 	cpuhp_setup_state_nocalls(CPUHP_BLOCK_SOFTIRQ_DEAD,

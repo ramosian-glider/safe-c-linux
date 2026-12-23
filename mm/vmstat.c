@@ -273,6 +273,11 @@ int calculate_normal_threshold(struct zone *zone)
 /*
  * Refresh the thresholds for each zone.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 void refresh_zone_stat_thresholds(void)
 {
 	struct pglist_data *pgdat;
@@ -318,6 +323,9 @@ void refresh_zone_stat_thresholds(void)
 	}
 }
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void set_pgdat_percpu_threshold(pg_data_t *pgdat,
 				int (*calculate_pressure)(struct zone *))
 {
@@ -343,6 +351,9 @@ void set_pgdat_percpu_threshold(pg_data_t *pgdat,
  * or when we know that preemption is disabled and that
  * particular counter cannot be updated from interrupt context.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __mod_zone_page_state(struct zone *zone, enum zone_stat_item item,
 			   long delta)
 {
@@ -374,6 +385,9 @@ void __mod_zone_page_state(struct zone *zone, enum zone_stat_item item,
 }
 EXPORT_SYMBOL(__mod_zone_page_state);
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __mod_node_page_state(struct pglist_data *pgdat, enum node_stat_item item,
 				long delta)
 {
@@ -433,6 +447,9 @@ EXPORT_SYMBOL(__mod_node_page_state);
  * in between and therefore the atomicity vs. interrupt cannot be exploited
  * in a useful way here.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __inc_zone_state(struct zone *zone, enum zone_stat_item item)
 {
 	struct per_cpu_zonestat __percpu *pcp = zone->per_cpu_zonestats;
@@ -454,6 +471,9 @@ void __inc_zone_state(struct zone *zone, enum zone_stat_item item)
 	preempt_enable_nested();
 }
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __inc_node_state(struct pglist_data *pgdat, enum node_stat_item item)
 {
 	struct per_cpu_nodestat __percpu *pcp = pgdat->per_cpu_nodestats;
@@ -489,6 +509,9 @@ void __inc_node_page_state(struct page *page, enum node_stat_item item)
 }
 EXPORT_SYMBOL(__inc_node_page_state);
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __dec_zone_state(struct zone *zone, enum zone_stat_item item)
 {
 	struct per_cpu_zonestat __percpu *pcp = zone->per_cpu_zonestats;
@@ -510,6 +533,9 @@ void __dec_zone_state(struct zone *zone, enum zone_stat_item item)
 	preempt_enable_nested();
 }
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void __dec_node_state(struct pglist_data *pgdat, enum node_stat_item item)
 {
 	struct per_cpu_nodestat __percpu *pcp = pgdat->per_cpu_nodestats;
@@ -558,6 +584,9 @@ EXPORT_SYMBOL(__dec_node_page_state);
  *     1       Overstepping half of threshold
  *     -1      Overstepping minus half of threshold
 */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 static inline void mod_zone_state(struct zone *zone,
        enum zone_stat_item item, long delta, int overstep_mode)
 {
@@ -616,6 +645,9 @@ void dec_zone_page_state(struct page *page, enum zone_stat_item item)
 }
 EXPORT_SYMBOL(dec_zone_page_state);
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 static inline void mod_node_state(struct pglist_data *pgdat,
        enum node_stat_item item, int delta, int overstep_mode)
 {
@@ -759,7 +791,8 @@ EXPORT_SYMBOL(dec_node_page_state);
  * Fold a differential into the global counters.
  * Returns whether counters were updated.
  */
-static int fold_diff(int *zone_diff, int *node_diff)
+static int fold_diff(int zone_diff[NR_VM_ZONE_STAT_ITEMS],
+		     int node_diff[NR_VM_NODE_STAT_ITEMS])
 {
 	int i;
 	bool changed = false;
@@ -797,6 +830,9 @@ static int fold_diff(int *zone_diff, int *node_diff)
  *
  * The function returns whether global counters were updated.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 static bool refresh_cpu_vm_stats(bool do_pagesets)
 {
 	struct pglist_data *pgdat;
@@ -887,6 +923,9 @@ static bool refresh_cpu_vm_stats(bool do_pagesets)
  * There cannot be any access by the offline cpu and therefore
  * synchronization is simplified.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+__unsafe
+#endif
 void cpu_vm_stats_fold(int cpu)
 {
 	struct pglist_data *pgdat;
@@ -2491,7 +2530,13 @@ static const struct seq_operations vmstat_op = {
 
 #ifdef CONFIG_SMP
 static DEFINE_PER_CPU(struct delayed_work, vmstat_work);
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int sysctl_stat_interval __read_mostly = HZ;
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int vmstat_late_init_done;
 
 #ifdef CONFIG_PROC_FS
@@ -2559,6 +2604,9 @@ static int vmstat_refresh(const struct ctl_table *table, int write,
 }
 #endif /* CONFIG_PROC_FS */
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void vmstat_update(struct work_struct *w)
 {
 	if (refresh_cpu_vm_stats(true)) {
@@ -2568,7 +2616,11 @@ static void vmstat_update(struct work_struct *w)
 		 * update worker thread.
 		 */
 		{
+#ifdef __SAFE_C__
 			struct workqueue_struct *wq = __mm_percpu_wq_get();
+#else
+			struct workqueue_struct *wq = mm_percpu_wq;
+#endif
 
 			if (wq)
 				queue_delayed_work_on(smp_processor_id(), wq,
@@ -2582,6 +2634,9 @@ static void vmstat_update(struct work_struct *w)
  * Check if the diffs for a certain cpu indicate that
  * an update is needed.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool need_update(int cpu)
 {
 	pg_data_t *last_pgdat = NULL;
@@ -2612,6 +2667,9 @@ static bool need_update(int cpu)
  * until the diffs stay at zero. The function is used by NOHZ and can only be
  * invoked when tick processing is not active.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void quiet_vmstat(void)
 {
 	if (system_state != SYSTEM_RUNNING)
@@ -2638,18 +2696,31 @@ void quiet_vmstat(void)
  * threads for vm statistics updates disabled because of
  * inactivity.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void vmstat_shepherd(struct work_struct *w);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static DECLARE_DEFERRABLE_WORK(shepherd, vmstat_shepherd);
 
 void vmstat_flush_workqueue(void)
 {
+#ifdef __SAFE_C__
 	struct workqueue_struct *wq = __mm_percpu_wq_get();
+#else
+	struct workqueue_struct *wq = mm_percpu_wq;
+#endif
 
 	if (wq)
 		flush_workqueue(wq);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void vmstat_shepherd(struct work_struct *w)
 {
 	int cpu;
@@ -2675,7 +2746,11 @@ static void vmstat_shepherd(struct work_struct *w)
 				continue;
 
 			if (!work_busy(&dw->work) && need_update(cpu)) {
+#ifdef __SAFE_C__
 				struct workqueue_struct *wq = __mm_percpu_wq_get();
+#else
+				struct workqueue_struct *wq = mm_percpu_wq;
+#endif
 
 				if (wq)
 					queue_delayed_work_on(cpu, wq, dw, 0);
@@ -2690,7 +2765,8 @@ static void vmstat_shepherd(struct work_struct *w)
 		round_jiffies_relative(sysctl_stat_interval));
 }
 
-static void __init start_shepherd_timer(void)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __start_shepherd_timer_impl(void)
 {
 	int cpu;
 
@@ -2711,6 +2787,33 @@ static void __init start_shepherd_timer(void)
 	schedule_delayed_work(&shepherd,
 		round_jiffies_relative(sysctl_stat_interval));
 }
+#endif
+
+static void __init start_shepherd_timer(void)
+{
+#ifdef __SAFE_C__
+	__start_shepherd_timer_impl();
+#else
+	int cpu;
+
+	for_each_possible_cpu(cpu) {
+		INIT_DEFERRABLE_WORK(per_cpu_ptr(&vmstat_work, cpu),
+			vmstat_update);
+
+		/*
+		 * For secondary CPUs during CPU hotplug scenarios,
+		 * vmstat_cpu_online() will enable the work.
+		 * mm/vmstat:online enables and disables vmstat_work
+		 * symmetrically during CPU hotplug events.
+		 */
+		if (!cpu_online(cpu))
+			disable_delayed_work_sync(&per_cpu(vmstat_work, cpu));
+	}
+
+	schedule_delayed_work(&shepherd,
+		round_jiffies_relative(sysctl_stat_interval));
+#endif
+}
 
 static void __init init_cpu_node_state(void)
 {
@@ -2722,6 +2825,9 @@ static void __init init_cpu_node_state(void)
 	}
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int vmstat_cpu_online(unsigned int cpu)
 {
 	if (vmstat_late_init_done)
@@ -2735,11 +2841,17 @@ static int vmstat_cpu_online(unsigned int cpu)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int vmstat_cpu_down_prep(unsigned int cpu)
 {
 	disable_delayed_work_sync(&per_cpu(vmstat_work, cpu));
 	return 0;
 }
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+#pragma clang diagnostic pop
+#endif
 
 static int vmstat_cpu_dead(unsigned int cpu)
 {

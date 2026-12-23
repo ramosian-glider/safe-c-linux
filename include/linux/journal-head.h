@@ -56,14 +56,14 @@ struct journal_head {
 	 * Copy of the buffer data frozen for writing to the log.
 	 * [b_state_lock]
 	 */
-	char *b_frozen_data;
+	char *__safec_nullable b_frozen_data;
 
 	/*
 	 * Pointer to a saved copy of the buffer containing no uncommitted
 	 * deallocation references, so that allocations can avoid overwriting
 	 * uncommitted deletes. [b_state_lock]
 	 */
-	char *b_committed_data;
+	char *__safec_nullable b_committed_data;
 
 	/*
 	 * Pointer to the compound transaction which owns this buffer's
@@ -74,7 +74,7 @@ struct journal_head {
 	 * Either of these locks is enough for reading, both are needed for
 	 * changes.
 	 */
-	transaction_t *b_transaction;
+	transaction_t *__safec_nullable b_transaction;
 
 	/*
 	 * Pointer to the running compound transaction which is currently
@@ -82,7 +82,7 @@ struct journal_head {
 	 * committing it when the new transaction touched it.
 	 * [t_list_lock] [b_state_lock]
 	 */
-	transaction_t *b_next_transaction;
+	transaction_t *__safec_nullable b_next_transaction;
 
 	/*
 	 * Doubly-linked list of buffers on a transaction's data, metadata or
@@ -95,7 +95,7 @@ struct journal_head {
 	 * is checkpointed.  Only dirty buffers can be checkpointed.
 	 * [j_list_lock]
 	 */
-	transaction_t *b_cp_transaction;
+	transaction_t *__safec_nullable b_cp_transaction;
 
 	/*
 	 * Doubly-linked list of buffers still remaining to be flushed
@@ -105,10 +105,10 @@ struct journal_head {
 	struct journal_head *b_cpnext, *b_cpprev;
 
 	/* Trigger type */
-	struct jbd2_buffer_trigger_type *b_triggers;
+	struct jbd2_buffer_trigger_type *__safec_nullable b_triggers;
 
 	/* Trigger type for the committing transaction's frozen data */
-	struct jbd2_buffer_trigger_type *b_frozen_triggers;
+	struct jbd2_buffer_trigger_type *__safec_nullable b_frozen_triggers;
 };
 
 #endif		/* JOURNAL_HEAD_H_INCLUDED */

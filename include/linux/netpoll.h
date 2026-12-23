@@ -66,7 +66,7 @@ void netpoll_zap_completion_queue(void);
 unsigned int netpoll_get_carrier_timeout(void);
 
 #ifdef CONFIG_NETPOLL
-static inline void *netpoll_poll_lock(struct napi_struct *napi)
+static inline void *__safec_nullable netpoll_poll_lock(struct napi_struct *napi)
 {
 	struct net_device *dev = napi->dev;
 
@@ -95,7 +95,7 @@ static inline bool netpoll_tx_running(struct net_device *dev)
 }
 
 #else
-static inline void *netpoll_poll_lock(struct napi_struct *napi)
+static inline void *__safec_nullable netpoll_poll_lock(struct napi_struct *napi)
 {
 	return NULL;
 }

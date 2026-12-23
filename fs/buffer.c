@@ -83,13 +83,14 @@ EXPORT_SYMBOL(unlock_buffer);
 void buffer_check_dirty_writeback(struct folio *folio,
 				     bool *dirty, bool *writeback)
 {
-	struct buffer_head *head, *bh;
+	struct buffer_head *__single head;
+	struct buffer_head *bh;
 	*dirty = false;
 	*writeback = false;
 
 	BUG_ON(!folio_test_locked(folio));
 
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (!head)
 		return;
 
@@ -119,7 +120,12 @@ void __wait_on_buffer(struct buffer_head * bh)
 }
 EXPORT_SYMBOL(__wait_on_buffer);
 
-static void buffer_io_error(struct buffer_head *bh, char *msg)
+__unsafe static inline struct address_space *__buf_folio_mapping(struct folio *folio)
+{
+	return folio->mapping;
+}
+
+static void buffer_io_error(struct buffer_head *bh, const char *msg)
 {
 	if (!test_bit(BH_Quiet, &bh->b_state))
 		printk_ratelimited(KERN_ERR
@@ -144,7 +150,9 @@ static void buffer_io_error(struct buffer_head *bh, char *msg)
 bool bio_endio_bh(struct bio *bio, struct buffer_head **bhp)
 {
 	bool success = bio->bi_status == BLK_STS_OK;
-	struct buffer_head *bh = bio->bi_private;
+	struct buffer_head *__single bh;
+
+	__unsafe { bh = bio->bi_private; }
 
 	if (unlikely(bio_flagged(bio, BIO_QUIET)))
 		set_bit(BH_Quiet, &bh->b_state);
@@ -184,7 +192,7 @@ EXPORT_SYMBOL(end_buffer_read_sync);
  */
 void bh_end_read(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool uptodate = bio_endio_bh(bio, &bh);
 	end_buffer_read_sync(bh, uptodate);
 }
@@ -199,7 +207,7 @@ EXPORT_SYMBOL(bh_end_read);
  */
 void bh_end_write(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool success = bio_endio_bh(bio, &bh);
 
 	if (success) {
@@ -212,7 +220,7 @@ void bh_end_write(struct bio *bio)
 }
 EXPORT_SYMBOL(bh_end_write);
 
-static struct buffer_head *
+__unsafe static struct buffer_head *
 __find_get_block_slow(struct block_device *bdev, sector_t block, bool atomic)
 {
 	struct address_space *bd_mapping = bdev->bd_mapping;
@@ -220,7 +228,7 @@ __find_get_block_slow(struct block_device *bdev, sector_t block, bool atomic)
 	struct buffer_head *ret = NULL;
 	pgoff_t index;
 	struct buffer_head *bh;
-	struct buffer_head *head;
+	struct buffer_head *__single head;
 	struct folio *folio;
 	int all_mapped = 1;
 	static DEFINE_RATELIMIT_STATE(last_warned, HZ, 1);
@@ -240,7 +248,7 @@ __find_get_block_slow(struct block_device *bdev, sector_t block, bool atomic)
 	else
 		folio_lock(folio);
 
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (!head)
 		goto out_unlock;
 	/*
@@ -292,7 +300,7 @@ out:
 static void end_buffer_async_read(struct buffer_head *bh, int uptodate)
 {
 	unsigned long flags;
-	struct buffer_head *first;
+	struct buffer_head *__single first;
 	struct buffer_head *tmp;
 	struct folio *folio;
 	int folio_uptodate = 1;
@@ -312,7 +320,9 @@ static void end_buffer_async_read(struct buffer_head *bh, int uptodate)
 	 * two buffer heads end IO at almost the same time and both
 	 * decide that the folio is now completely done.
 	 */
-	first = folio_buffers(folio);
+	__unsafe { first = folio_buffers(folio); }
+	if (WARN_ON_ONCE(!first))
+		return;
 	spin_lock_irqsave(&first->b_uptodate_lock, flags);
 	clear_buffer_async_read(bh);
 	unlock_buffer(bh);
@@ -360,14 +370,18 @@ static void verify_bh(struct work_struct *work)
  */
 static void bh_end_async_read(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool uptodate = bio_endio_bh(bio, &bh);
-	struct inode *inode = bh->b_folio->mapping->host;
+	struct inode *inode;
 	struct fsverity_info *vi = NULL;
 
+	__unsafe { inode = __buf_folio_mapping(bh->b_folio)->host; }
+
 	/* needed by ext4 */
-	if (bh->b_folio->index < DIV_ROUND_UP(inode->i_size, PAGE_SIZE))
-		vi = fsverity_get_info(inode);
+	__unsafe {
+		if (bh->b_folio->index < DIV_ROUND_UP(inode->i_size, PAGE_SIZE))
+			vi = fsverity_get_info(inode);
+	}
 
 	/* Verify (with fsverity) if needed. */
 	if (vi && uptodate) {
@@ -396,10 +410,10 @@ static void bh_end_async_read(struct bio *bio)
  */
 void bh_end_async_write(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool success = bio_endio_bh(bio, &bh);
 	unsigned long flags;
-	struct buffer_head *first;
+	struct buffer_head *__single first;
 	struct buffer_head *tmp;
 	struct folio *folio;
 
@@ -413,7 +427,9 @@ void bh_end_async_write(struct bio *bio)
 		mark_buffer_write_io_error(bh);
 	}
 
-	first = folio_buffers(folio);
+	__unsafe { first = folio_buffers(folio); }
+	if (WARN_ON_ONCE(!first))
+		return;
 	spin_lock_irqsave(&first->b_uptodate_lock, flags);
 
 	clear_buffer_async_write(bh);
@@ -462,18 +478,32 @@ void mmb_init(struct mapping_metadata_bhs *mmb, struct address_space *mapping)
 }
 EXPORT_SYMBOL(mmb_init);
 
+static __always_inline struct mapping_metadata_bhs *__safec_nullable
+safec_bh_mmb(const struct buffer_head *bh)
+{
+#ifdef __SAFE_C__
+	__unsafe { return READ_ONCE(bh->b_mmb); }
+#else
+	return READ_ONCE(bh->b_mmb);
+#endif
+}
+
 static void __remove_assoc_queue(struct mapping_metadata_bhs *mmb,
 			         struct buffer_head *bh)
 {
 	lockdep_assert_held(&mmb->lock);
 	list_del_init(&bh->b_assoc_buffers);
-	WARN_ON(!bh->b_mmb);
+	WARN_ON(!safec_bh_mmb(bh));
+#ifdef __SAFE_C__
+	__unsafe { bh->b_mmb = NULL; }
+#else
 	bh->b_mmb = NULL;
+#endif
 }
 
 static void remove_assoc_queue(struct buffer_head *bh)
 {
-	struct mapping_metadata_bhs *mmb;
+	struct mapping_metadata_bhs *__safec_nullable mmb;
 
 	/*
 	 * The locking dance is ugly here. We need to acquire the lock
@@ -483,12 +513,12 @@ static void remove_assoc_queue(struct buffer_head *bh)
 	 * opportunistically acquire the lock and then recheck the bh
 	 * didn't move under us.
 	 */
-	while (bh->b_mmb) {
+	while (safec_bh_mmb(bh)) {
 		rcu_read_lock();
-		mmb = READ_ONCE(bh->b_mmb);
+		mmb = safec_bh_mmb(bh);
 		if (mmb) {
 			spin_lock(&mmb->lock);
-			if (bh->b_mmb == mmb)
+			if (safec_bh_mmb(bh) == mmb)
 				__remove_assoc_queue(mmb, bh);
 			spin_unlock(&mmb->lock);
 		}
@@ -631,7 +661,7 @@ void mmb_mark_buffer_dirty(struct buffer_head *bh,
 	struct inode *inode = mmb->mapping->host;
 
 	mark_buffer_dirty(bh);
-	if (!bh->b_mmb) {
+	if (!safec_bh_mmb(bh)) {
 		spin_lock(&mmb->lock);
 		/*
 		 * For a corrupted filesystem with multiply claimed blocks this
@@ -650,7 +680,7 @@ void mmb_mark_buffer_dirty(struct buffer_head *bh,
 	 * lock when evict() syncs it.
 	 */
 	spin_lock(&inode->i_lock);
-	inode_attach_wb(inode, NULL);
+	__unsafe { inode_attach_wb(inode, NULL); }
 	inode_state_set(inode, I_METADATA_WRITEBACK);
 	spin_unlock(&inode->i_lock);
 }
@@ -690,11 +720,11 @@ EXPORT_SYMBOL(mmb_mark_buffer_dirty);
  */
 bool block_dirty_folio(struct address_space *mapping, struct folio *folio)
 {
-	struct buffer_head *head;
+	struct buffer_head *__single head;
 	bool newly_dirty;
 
 	spin_lock(&mapping->i_private_lock);
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (head) {
 		struct buffer_head *bh = head;
 
@@ -762,7 +792,7 @@ struct buffer_head *folio_alloc_buffers(struct folio *folio, unsigned long size,
 		if (!bh)
 			goto no_grow;
 
-		bh->b_this_page = head;
+		__unsafe { bh->b_this_page = head; }
 		bh->b_blocknr = -1;
 		head = bh;
 
@@ -773,18 +803,25 @@ struct buffer_head *folio_alloc_buffers(struct folio *folio, unsigned long size,
 	}
 out:
 	set_active_memcg(old_memcg);
-	mem_cgroup_put(memcg);
-	return head;
+	if (memcg)
+		mem_cgroup_put(memcg);
+	__unsafe { return head; }
 /*
  * In case anything failed, we just free everything we got.
  */
 no_grow:
 	if (head) {
+		struct buffer_head *__safec_nullable cur = head;
+
 		do {
-			bh = head;
-			head = head->b_this_page;
+			bh = cur;
+#ifdef __SAFE_C__
+			__unsafe { cur = cur->b_this_page; }
+#else
+			cur = cur->b_this_page;
+#endif
 			free_buffer_head(bh);
-		} while (head);
+		} while (cur);
 	}
 
 	goto out;
@@ -794,15 +831,19 @@ EXPORT_SYMBOL_GPL(folio_alloc_buffers);
 static inline void link_dev_buffers(struct folio *folio,
 		struct buffer_head *head)
 {
-	struct buffer_head *bh, *tail;
+	struct buffer_head *__safec_nullable bh = head;
+	struct buffer_head *tail = head;
 
-	bh = head;
-	do {
+	while (bh) {
 		tail = bh;
+#ifdef __SAFE_C__
+		__unsafe { bh = bh->b_this_page; }
+#else
 		bh = bh->b_this_page;
-	} while (bh);
+#endif
+	}
 	tail->b_this_page = head;
-	folio_attach_private(folio, head);
+	__unsafe { folio_attach_private(folio, head); }
 }
 
 static sector_t blkdev_max_block(struct block_device *bdev, unsigned int size)
@@ -823,25 +864,30 @@ static sector_t blkdev_max_block(struct block_device *bdev, unsigned int size)
 static sector_t folio_init_buffers(struct folio *folio,
 		struct block_device *bdev, unsigned size)
 {
-	struct buffer_head *head = folio_buffers(folio);
-	struct buffer_head *bh = head;
+	struct buffer_head *__single head;
+	struct buffer_head *bh;
+
+	__unsafe { head = folio_buffers(folio); }
+	bh = head;
 	bool uptodate = folio_test_uptodate(folio);
 	sector_t block = div_u64(folio_pos(folio), size);
 	sector_t end_block = blkdev_max_block(bdev, size);
 
-	do {
-		if (!buffer_mapped(bh)) {
-			bh->b_private = NULL;
-			bh->b_bdev = bdev;
-			bh->b_blocknr = block;
-			if (uptodate)
-				set_buffer_uptodate(bh);
-			if (block < end_block)
-				set_buffer_mapped(bh);
-		}
-		block++;
-		bh = bh->b_this_page;
-	} while (bh != head);
+	__unsafe {
+		do {
+			if (!buffer_mapped(bh)) {
+				bh->b_private = NULL;
+				bh->b_bdev = bdev;
+				bh->b_blocknr = block;
+				if (uptodate)
+					set_buffer_uptodate(bh);
+				if (block < end_block)
+					set_buffer_mapped(bh);
+			}
+			block++;
+			bh = bh->b_this_page;
+		} while (bh != head);
+	}
 
 	/*
 	 * Caller needs to validate requested block against end of device.
@@ -862,7 +908,7 @@ static bool grow_dev_folio(struct block_device *bdev, sector_t block,
 {
 	struct address_space *mapping = bdev->bd_mapping;
 	struct folio *folio;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	sector_t end_block = 0;
 
 	folio = __filemap_get_folio(mapping, index,
@@ -870,7 +916,7 @@ static bool grow_dev_folio(struct block_device *bdev, sector_t block,
 	if (IS_ERR(folio))
 		return false;
 
-	bh = folio_buffers(folio);
+	__unsafe { bh = folio_buffers(folio); }
 	if (bh) {
 		if (bh->b_size == size) {
 			end_block = folio_init_buffers(folio, bdev, size);
@@ -934,7 +980,7 @@ static bool grow_buffers(struct block_device *bdev, sector_t block,
 	return grow_dev_folio(bdev, block, pos / PAGE_SIZE, size, gfp);
 }
 
-static struct buffer_head *
+__unsafe static struct buffer_head *
 __getblk_slow(struct block_device *bdev, sector_t block,
 	     unsigned size, gfp_t gfp)
 {
@@ -1019,7 +1065,7 @@ void mark_buffer_dirty(struct buffer_head *bh)
 		struct address_space *mapping = NULL;
 
 		if (!folio_test_set_dirty(folio)) {
-			mapping = folio->mapping;
+			mapping = __buf_folio_mapping(folio);
 			if (mapping)
 				__folio_mark_dirty(folio, mapping, 0);
 		}
@@ -1035,13 +1081,18 @@ void mark_buffer_write_io_error(struct buffer_head *bh)
 
 	set_buffer_write_io_error(bh);
 	/* FIXME: do we need to set this in both places? */
-	if (bh->b_folio && bh->b_folio->mapping)
-		mapping_set_error(bh->b_folio->mapping, -EIO);
+	__unsafe {
+		if (bh->b_folio && bh->b_folio->mapping)
+			mapping_set_error(bh->b_folio->mapping, -EIO);
+	}
 	/* Protect us from mmb & inode getting freed while we work on it */
 	rcu_read_lock();
-	mmb = READ_ONCE(bh->b_mmb);
-	if (mmb)
-		mapping_set_error(mmb->mapping, -EIO);
+	{
+		struct mapping_metadata_bhs *__safec_nullable mmb_cur = safec_bh_mmb(bh);
+
+		if (mmb_cur)
+			mapping_set_error(mmb_cur->mapping, -EIO);
+	}
 	rcu_read_unlock();
 }
 EXPORT_SYMBOL(mark_buffer_write_io_error);
@@ -1090,7 +1141,7 @@ static void buffer_set_crypto_ctx(struct bio *bio, const struct buffer_head *bh,
 	 */
 	if (!bh->b_folio)
 		return;
-	mapping = bh->b_folio->mapping;
+	mapping = __buf_folio_mapping(bh->b_folio);
 	if (!mapping)
 		return;
 	fscrypt_set_bio_crypt_ctx(bio, mapping->host,
@@ -1134,7 +1185,7 @@ static void __bh_submit(struct buffer_head *bh, blk_opf_t opf,
 		bio_add_virt_nofail(bio, bh->b_data, bh->b_size);
 
 	bio->bi_end_io = end_bio;
-	bio->bi_private = bh;
+	__unsafe { bio->bi_private = bh; }
 
 	/* Take care of bh's that straddle the end of the device */
 	guard_bio_eod(bio);
@@ -1176,7 +1227,7 @@ static struct buffer_head *__bread_slow(struct buffer_head *bh)
 			return bh;
 	}
 	brelse(bh);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -1196,7 +1247,7 @@ static struct buffer_head *__bread_slow(struct buffer_head *bh)
 #define BH_LRU_SIZE	16
 
 struct bh_lru {
-	struct buffer_head *bhs[BH_LRU_SIZE];
+	struct buffer_head *__safec_nullable bhs[BH_LRU_SIZE];
 };
 
 static DEFINE_PER_CPU(struct bh_lru, bh_lrus) = {{ NULL }};
@@ -1258,7 +1309,7 @@ static void bh_lru_install(struct buffer_head *bh)
 /*
  * Look up the bh in this cpu's LRU.  If it's there, move it to the head.
  */
-static struct buffer_head *
+__unsafe static struct buffer_head *
 lookup_bh_lru(struct block_device *bdev, sector_t block, unsigned size)
 {
 	struct buffer_head *ret = NULL;
@@ -1443,7 +1494,7 @@ static void invalidate_bh_lru(void *arg)
 	put_cpu_var(bh_lrus);
 }
 
-bool has_bh_in_lru(int cpu, void *dummy)
+bool has_bh_in_lru(int cpu, void *__safec_nullable dummy)
 {
 	struct bh_lru *b = per_cpu_ptr(&bh_lrus, cpu);
 	int i;
@@ -1485,9 +1536,9 @@ void folio_set_bh(struct buffer_head *bh, struct folio *folio,
 		/*
 		 * This catches illegal uses and preserves the offset:
 		 */
-		bh->b_data = (char *)(0 + offset);
+		__unsafe { bh->b_data = __unsafe_forge_single(char *, (unsigned long)offset); }
 	else
-		bh->b_data = folio_address(folio) + offset;
+		__unsafe { bh->b_data = __unsafe_forge_single(char *, (char *__unsafe_indexable)folio_address(folio) + offset); }
 }
 EXPORT_SYMBOL(folio_set_bh);
 
@@ -1505,7 +1556,7 @@ static void discard_buffer(struct buffer_head * bh)
 
 	lock_buffer(bh);
 	clear_buffer_dirty(bh);
-	bh->b_bdev = NULL;
+	__unsafe { bh->b_bdev = NULL; }
 	b_state = READ_ONCE(bh->b_state);
 	do {
 	} while (!try_cmpxchg_relaxed(&bh->b_state, &b_state,
@@ -1530,7 +1581,8 @@ static void discard_buffer(struct buffer_head * bh)
  */
 void block_invalidate_folio(struct folio *folio, size_t offset, size_t length)
 {
-	struct buffer_head *head, *bh, *next;
+	struct buffer_head *__single head;
+	struct buffer_head *bh, *next;
 	size_t curr_off = 0;
 	size_t stop = length + offset;
 
@@ -1541,7 +1593,7 @@ void block_invalidate_folio(struct folio *folio, size_t offset, size_t length)
 	 */
 	BUG_ON(stop > folio_size(folio) || stop < length);
 
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (!head)
 		return;
 
@@ -1589,15 +1641,23 @@ struct buffer_head *create_empty_buffers(struct folio *folio,
 	gfp_t gfp = GFP_NOFS | __GFP_ACCOUNT | __GFP_NOFAIL;
 
 	head = folio_alloc_buffers(folio, blocksize, gfp);
-	bh = head;
-	do {
-		bh->b_state |= b_state;
-		tail = bh;
-		bh = bh->b_this_page;
-	} while (bh);
+	{
+		struct buffer_head *__safec_nullable cur = head;
+
+		tail = head;
+		while (cur) {
+			cur->b_state |= b_state;
+			tail = cur;
+#ifdef __SAFE_C__
+			__unsafe { cur = cur->b_this_page; }
+#else
+			cur = cur->b_this_page;
+#endif
+		}
+	}
 	tail->b_this_page = head;
 
-	spin_lock(&folio->mapping->i_private_lock);
+	__unsafe { spin_lock(&folio->mapping->i_private_lock); }
 	if (folio_test_uptodate(folio) || folio_test_dirty(folio)) {
 		bh = head;
 		do {
@@ -1608,8 +1668,8 @@ struct buffer_head *create_empty_buffers(struct folio *folio,
 			bh = bh->b_this_page;
 		} while (bh != head);
 	}
-	folio_attach_private(folio, head);
-	spin_unlock(&folio->mapping->i_private_lock);
+	__unsafe { folio_attach_private(folio, head); }
+	__unsafe { spin_unlock(&folio->mapping->i_private_lock); }
 
 	return head;
 }
@@ -1642,7 +1702,7 @@ void clean_bdev_aliases(struct block_device *bdev, sector_t block, sector_t len)
 	pgoff_t end;
 	int i, count;
 	struct buffer_head *bh;
-	struct buffer_head *head;
+	struct buffer_head *__single head;
 
 	end = ((loff_t)(block + len - 1) << blkbits) / PAGE_SIZE;
 	folio_batch_init(&fbatch);
@@ -1660,7 +1720,7 @@ void clean_bdev_aliases(struct block_device *bdev, sector_t block, sector_t len)
 			 */
 			folio_lock(folio);
 			/* Recheck when the folio is locked which pins bhs */
-			head = folio_buffers(folio);
+			__unsafe { head = folio_buffers(folio); }
 			if (!head)
 				goto unlock_folio;
 			bh = head;
@@ -1691,11 +1751,11 @@ static struct buffer_head *folio_create_buffers(struct folio *folio,
 						struct inode *inode,
 						unsigned int b_state)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 
 	BUG_ON(!folio_test_locked(folio));
 
-	bh = folio_buffers(folio);
+	__unsafe { bh = folio_buffers(folio); }
 	if (!bh)
 		bh = create_empty_buffers(folio,
 				1 << READ_ONCE(inode->i_blkbits), b_state);
@@ -1876,7 +1936,7 @@ recover:
 		}
 	} while ((bh = bh->b_this_page) != head);
 	BUG_ON(folio_test_writeback(folio));
-	mapping_set_error(folio->mapping, err);
+	__unsafe { mapping_set_error(folio->mapping, err); }
 	folio_start_writeback(folio);
 	do {
 		struct buffer_head *next = bh->b_this_page;
@@ -1902,10 +1962,11 @@ EXPORT_SYMBOL(__block_write_full_folio);
 void folio_zero_new_buffers(struct folio *folio, size_t from, size_t to)
 {
 	size_t block_start, block_end;
-	struct buffer_head *head, *bh;
+	struct buffer_head *__single head;
+	struct buffer_head *bh;
 
 	BUG_ON(!folio_test_locked(folio));
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (!head)
 		return;
 
@@ -2010,9 +2071,11 @@ int __block_write_begin_int(struct folio *folio, loff_t pos, unsigned len,
 {
 	size_t from = offset_in_folio(folio, pos);
 	size_t to = from + len;
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	size_t block_start, block_end;
 	sector_t block;
+
+	__unsafe { inode = __buf_folio_mapping(folio)->host; }
 	int err = 0;
 	size_t blocksize;
 	struct buffer_head *bh, *head, *wait[2], **wait_bh=wait;
@@ -2089,7 +2152,7 @@ int __block_write_begin_int(struct folio *folio, loff_t pos, unsigned len,
 int __block_write_begin(struct folio *folio, loff_t pos, unsigned len,
 		get_block_t *get_block)
 {
-	return __block_write_begin_int(folio, pos, len, get_block, NULL);
+	__unsafe { return __block_write_begin_int(folio, pos, len, get_block, NULL); }
 }
 EXPORT_SYMBOL(__block_write_begin);
 
@@ -2099,9 +2162,10 @@ void block_commit_write(struct folio *folio, size_t from, size_t to)
 	bool partial = false;
 	bool uptodate = folio_test_uptodate(folio);
 	unsigned blocksize;
-	struct buffer_head *bh, *head;
+	struct buffer_head *bh;
+	struct buffer_head *__single head;
 
-	bh = head = folio_buffers(folio);
+	__unsafe { bh = head = folio_buffers(folio); }
 	if (!bh)
 		return;
 	blocksize = bh->b_size;
@@ -2154,14 +2218,14 @@ int block_write_begin(struct address_space *mapping, loff_t pos, unsigned len,
 	if (IS_ERR(folio))
 		return PTR_ERR(folio);
 
-	status = __block_write_begin_int(folio, pos, len, get_block, NULL);
+	__unsafe { status = __block_write_begin_int(folio, pos, len, get_block, NULL); }
 	if (unlikely(status)) {
 		folio_unlock(folio);
 		folio_put(folio);
 		folio = NULL;
 	}
 
-	*foliop = folio;
+	__unsafe { *foliop = folio; }
 	return status;
 }
 EXPORT_SYMBOL(block_write_begin);
@@ -2248,10 +2312,11 @@ bool block_is_partially_uptodate(struct folio *folio, size_t from, size_t count)
 {
 	unsigned block_start, block_end, blocksize;
 	unsigned to;
-	struct buffer_head *bh, *head;
+	struct buffer_head *__single bh;
+	struct buffer_head *__single head;
 	bool ret = true;
 
-	head = folio_buffers(folio);
+	__unsafe { head = folio_buffers(folio); }
 	if (!head)
 		return false;
 	blocksize = head->b_size;
@@ -2289,9 +2354,11 @@ EXPORT_SYMBOL(block_is_partially_uptodate);
  */
 int block_read_full_folio(struct folio *folio, get_block_t *get_block)
 {
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	sector_t iblock, lblock;
 	struct buffer_head *bh, *head, *prev = NULL;
+
+	__unsafe { inode = __buf_folio_mapping(folio)->host; }
 	size_t blocksize;
 	int fully_mapped = 1;
 	bool page_error = false;
@@ -2395,12 +2462,12 @@ EXPORT_SYMBOL(block_read_full_folio);
  * truncates.  Uses filesystem pagecache writes to allow the filesystem to
  * deal with the hole.  
  */
-int generic_cont_expand_simple(struct inode *inode, loff_t size)
+__unsafe int generic_cont_expand_simple(struct inode *inode, loff_t size)
 {
 	struct address_space *mapping = inode->i_mapping;
 	const struct address_space_operations *aops = mapping->a_ops;
-	struct folio *folio;
-	void *fsdata = NULL;
+	struct folio *__single folio;
+	void *__single fsdata = NULL;
 	int err;
 
 	err = inode_newsize_ok(inode, size);
@@ -2419,15 +2486,15 @@ out:
 }
 EXPORT_SYMBOL(generic_cont_expand_simple);
 
-static int cont_expand_zero(const struct kiocb *iocb,
+__unsafe static int cont_expand_zero(const struct kiocb *iocb,
 			    struct address_space *mapping,
 			    loff_t pos, loff_t *bytes)
 {
 	struct inode *inode = mapping->host;
 	const struct address_space_operations *aops = mapping->a_ops;
 	unsigned int blocksize = i_blocksize(inode);
-	struct folio *folio;
-	void *fsdata = NULL;
+	struct folio *__single folio;
+	void *__single fsdata = NULL;
 	pgoff_t index, curidx;
 	loff_t curpos;
 	unsigned zerofrom, offset, len;
@@ -2549,7 +2616,7 @@ int block_page_mkwrite(struct vm_area_struct *vma, struct vm_fault *vmf,
 
 	folio_lock(folio);
 	size = i_size_read(inode);
-	if ((folio->mapping != inode->i_mapping) ||
+	if ((__buf_folio_mapping(folio) != inode->i_mapping) ||
 	    (folio_pos(folio) >= size)) {
 		/* We overload EFAULT to mean folio got truncated */
 		ret = -EFAULT;
@@ -2561,7 +2628,7 @@ int block_page_mkwrite(struct vm_area_struct *vma, struct vm_fault *vmf,
 	if (folio_pos(folio) + end > size)
 		end = size - folio_pos(folio);
 
-	ret = __block_write_begin_int(folio, 0, end, get_block, NULL);
+	__unsafe { ret = __block_write_begin_int(folio, 0, end, get_block, NULL); }
 	if (unlikely(ret))
 		goto out_unlock;
 
@@ -2585,7 +2652,7 @@ int block_truncate_page(struct address_space *mapping,
 	size_t offset, length, pos;
 	struct inode *inode = mapping->host;
 	struct folio *folio;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	int err = 0;
 
 	blocksize = i_blocksize(inode);
@@ -2602,7 +2669,7 @@ int block_truncate_page(struct address_space *mapping,
 	if (IS_ERR(folio))
 		return PTR_ERR(folio);
 
-	bh = folio_buffers(folio);
+	__unsafe { bh = folio_buffers(folio); }
 	if (!bh)
 		bh = create_empty_buffers(folio, blocksize, 0);
 
@@ -2653,12 +2720,15 @@ EXPORT_SYMBOL(block_truncate_page);
 int block_write_full_folio(struct folio *folio, struct writeback_control *wbc,
 		void *get_block)
 {
-	struct inode * const inode = folio->mapping->host;
-	loff_t i_size = i_size_read(inode);
+	struct inode *inode;
+	loff_t i_size;
+
+	__unsafe { inode = __buf_folio_mapping(folio)->host; }
+	i_size = i_size_read(inode);
 
 	/* Is the folio fully inside i_size? */
 	if (folio_next_pos(folio) <= i_size)
-		return __block_write_full_folio(inode, folio, get_block, wbc);
+		__unsafe { return __block_write_full_folio(inode, folio, get_block, wbc); }
 
 	/* Is the folio fully outside i_size? (truncate in progress) */
 	if (folio_pos(folio) >= i_size) {
@@ -2675,7 +2745,7 @@ int block_write_full_folio(struct folio *folio, struct writeback_control *wbc,
 	 */
 	folio_zero_segment(folio, offset_in_folio(folio, i_size),
 			folio_size(folio));
-	return __block_write_full_folio(inode, folio, get_block, wbc);
+	__unsafe { return __block_write_full_folio(inode, folio, get_block, wbc); }
 }
 
 sector_t generic_block_bmap(struct address_space *mapping, sector_t block,
@@ -2734,7 +2804,7 @@ EXPORT_SYMBOL(__sync_dirty_buffer);
 
 int sync_dirty_buffer(struct buffer_head *bh)
 {
-	return __sync_dirty_buffer(bh, REQ_SYNC);
+	__unsafe { return __sync_dirty_buffer(bh, REQ_SYNC); }
 }
 EXPORT_SYMBOL(sync_dirty_buffer);
 
@@ -2747,24 +2817,28 @@ static inline int buffer_busy(struct buffer_head *bh)
 static bool
 drop_buffers(struct folio *folio, struct buffer_head **buffers_to_free)
 {
-	struct buffer_head *head = folio_buffers(folio);
+	struct buffer_head *__single head;
 	struct buffer_head *bh;
 
-	bh = head;
-	do {
-		if (buffer_busy(bh))
-			goto failed;
-		bh = bh->b_this_page;
-	} while (bh != head);
+	__unsafe { head = folio_buffers(folio); }
 
-	do {
-		struct buffer_head *next = bh->b_this_page;
+	__unsafe {
+		bh = head;
+		do {
+			if (buffer_busy(bh))
+				goto failed;
+			bh = bh->b_this_page;
+		} while (bh != head);
 
-		remove_assoc_queue(bh);
-		bh = next;
-	} while (bh != head);
-	*buffers_to_free = head;
-	folio_detach_private(folio);
+		do {
+			struct buffer_head *next = bh->b_this_page;
+
+			remove_assoc_queue(bh);
+			bh = next;
+		} while (bh != head);
+		*buffers_to_free = head;
+		folio_detach_private(folio);
+	}
 	return true;
 failed:
 	return false;
@@ -2796,8 +2870,8 @@ failed:
  */
 bool try_to_free_buffers(struct folio *folio)
 {
-	struct address_space * const mapping = folio->mapping;
-	struct buffer_head *buffers_to_free = NULL;
+	struct address_space *__safec_nullable const mapping = __buf_folio_mapping(folio);
+	struct buffer_head *__single buffers_to_free = NULL;
 	bool ret = 0;
 
 	BUG_ON(!folio_test_locked(folio));
@@ -2809,12 +2883,12 @@ bool try_to_free_buffers(struct folio *folio)
 		return true;
 
 	if (mapping == NULL) {		/* can this still happen? */
-		ret = drop_buffers(folio, &buffers_to_free);
+		__unsafe { ret = drop_buffers(folio, &buffers_to_free); }
 		goto out;
 	}
 
 	spin_lock(&mapping->i_private_lock);
-	ret = drop_buffers(folio, &buffers_to_free);
+	__unsafe { ret = drop_buffers(folio, &buffers_to_free); }
 
 	/*
 	 * If the filesystem writes its buffers by hand (eg ext3)
@@ -2850,7 +2924,7 @@ EXPORT_SYMBOL(try_to_free_buffers);
 /*
  * Buffer-head allocation
  */
-static struct kmem_cache *bh_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable bh_cachep __ro_after_init;
 
 /*
  * Once the number of bh's in the machine exceeds this level, we start
@@ -2882,7 +2956,9 @@ static void recalc_bh_state(void)
 
 struct buffer_head *alloc_buffer_head(gfp_t gfp_flags)
 {
-	struct buffer_head *ret = kmem_cache_zalloc(bh_cachep, gfp_flags);
+	struct buffer_head *__single ret;
+
+	__unsafe { ret = kmem_cache_zalloc(bh_cachep, gfp_flags); }
 	if (ret) {
 		INIT_LIST_HEAD(&ret->b_assoc_buffers);
 		spin_lock_init(&ret->b_uptodate_lock);
@@ -2898,7 +2974,7 @@ EXPORT_SYMBOL(alloc_buffer_head);
 void free_buffer_head(struct buffer_head *bh)
 {
 	BUG_ON(!list_empty(&bh->b_assoc_buffers));
-	kmem_cache_free(bh_cachep, bh);
+	__unsafe { kmem_cache_free(bh_cachep, bh); }
 	preempt_disable();
 	__this_cpu_dec(bh_accounting.nr);
 	recalc_bh_state();
@@ -2973,7 +3049,7 @@ EXPORT_SYMBOL(__bh_read);
  *
  * Returns zero on success or don't wait, and -EIO on error.
  */
-void __bh_read_batch(int nr, struct buffer_head *bhs[],
+void __bh_read_batch(int nr, struct buffer_head *bhs[__safec_counted_by(nr)],
 		     blk_opf_t op_flags, bool force_lock)
 {
 	int i;

@@ -15,10 +15,11 @@ struct bio_map_data {
 	bool is_our_pages : 1;
 	bool is_null_mapped : 1;
 	struct iov_iter iter;
-	struct iovec iov[];
+	unsigned long nr_iov;
+	struct iovec iov[] __safec_counted_by(nr_iov);
 };
 
-static struct bio_map_data *bio_alloc_map_data(struct iov_iter *data,
+static struct bio_map_data *__safec_nullable bio_alloc_map_data(struct iov_iter *data,
 					       gfp_t gfp_mask)
 {
 	struct bio_map_data *bmd;
@@ -29,10 +30,11 @@ static struct bio_map_data *bio_alloc_map_data(struct iov_iter *data,
 	bmd = kmalloc_flex(*bmd, iov, data->nr_segs, gfp_mask);
 	if (!bmd)
 		return NULL;
-	bmd->iter = *data;
+	bmd->nr_iov = data->nr_segs;
+	__unsafe { bmd->iter = *data; }
 	if (iter_is_iovec(data)) {
 		memcpy(bmd->iov, iter_iov(data), sizeof(struct iovec) * data->nr_segs);
-		bmd->iter.__iov = bmd->iov;
+		__unsafe { bmd->iter.__iov = bmd->iov; }
 	}
 	return bmd;
 }
@@ -42,14 +44,16 @@ static inline void blk_mq_map_bio_put(struct bio *bio)
 	bio_put(bio);
 }
 
-static struct bio *blk_rq_map_bio_alloc(struct request *rq,
+static struct bio *__safec_nullable blk_rq_map_bio_alloc(struct request *rq,
 		unsigned int nr_vecs, gfp_t gfp_mask)
 {
 	struct block_device *bdev = rq->q->disk ? rq->q->disk->part0 : NULL;
 	struct bio *bio;
 
-	bio = bio_alloc_bioset(bdev, nr_vecs, rq->cmd_flags, gfp_mask,
-				&fs_bio_set);
+	__unsafe {
+		bio = bio_alloc_bioset(bdev, nr_vecs, rq->cmd_flags, gfp_mask,
+				       &fs_bio_set);
+	}
 	if (!bio)
 		return NULL;
 
@@ -127,8 +131,10 @@ static int bio_copy_to_iter(struct bio *bio, struct iov_iter iter)
  */
 static int bio_uncopy_user(struct bio *bio)
 {
-	struct bio_map_data *bmd = bio->bi_private;
+	struct bio_map_data *__single bmd;
 	int ret = 0;
+
+	__unsafe { bmd = bio->bi_private; }
 
 	if (!bmd->is_null_mapped) {
 		/*
@@ -139,7 +145,7 @@ static int bio_uncopy_user(struct bio *bio)
 		if (!current->mm)
 			ret = -EINTR;
 		else if (bio_data_dir(bio) == READ)
-			ret = bio_copy_to_iter(bio, bmd->iter);
+			__unsafe { ret = bio_copy_to_iter(bio, bmd->iter); }
 		if (bmd->is_our_pages)
 			bio_free_pages(bio);
 	}
@@ -151,12 +157,14 @@ static int bio_copy_user_iov(struct request *rq, struct rq_map_data *map_data,
 		struct iov_iter *iter, gfp_t gfp_mask)
 {
 	struct bio_map_data *bmd;
-	struct page *page;
+	struct page *__bidi_indexable page;
 	struct bio *bio;
 	int i = 0, ret;
 	int nr_pages;
-	unsigned int len = iter->count;
+	unsigned int len;
 	unsigned int offset = map_data ? offset_in_page(map_data->offset) : 0;
+
+	__unsafe { len = iter->count; }
 
 	bmd = bio_alloc_map_data(iter, gfp_mask);
 	if (!bmd)
@@ -195,7 +203,14 @@ static int bio_copy_user_iov(struct request *rq, struct rq_map_data *map_data,
 				goto cleanup;
 			}
 
-			page = map_data->pages[i / nr_pages];
+			__unsafe {
+				struct page *__single *__unsafe_indexable pages =
+					(struct page *__single *__unsafe_indexable)map_data->pages;
+				page = __unsafe_forge_bidi_indexable(
+					struct page *,
+					pages[i / nr_pages],
+					(size_t)nr_pages * sizeof(struct page));
+			}
 			page += (i % nr_pages);
 
 			i++;
@@ -229,7 +244,9 @@ static int bio_copy_user_iov(struct request *rq, struct rq_map_data *map_data,
 		if (ret)
 			goto cleanup;
 	} else if (map_data && map_data->from_user) {
-		struct iov_iter iter2 = *iter;
+		struct iov_iter iter2;
+
+		__unsafe { iter2 = *iter; }
 
 		/* This is the copy-in part of SG_DXFER_TO_FROM_DEV. */
 		iter2.data_source = ITER_SOURCE;
@@ -243,7 +260,7 @@ static int bio_copy_user_iov(struct request *rq, struct rq_map_data *map_data,
 		iov_iter_advance(iter, bio->bi_iter.bi_size);
 	}
 
-	bio->bi_private = bmd;
+	__unsafe { bio->bi_private = bmd; }
 
 	ret = blk_rq_append_bio(rq, bio);
 	if (ret)
@@ -317,13 +334,13 @@ static struct bio *bio_map_kern(struct request *rq, void *data, unsigned int len
 
 	bio = blk_rq_map_bio_alloc(rq, nr_vecs, gfp_mask);
 	if (!bio)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	if (is_vmalloc_addr(data)) {
 		bio->bi_private = data;
 		if (!bio_add_vmalloc(bio, data, len)) {
 			blk_mq_map_bio_put(bio);
-			return ERR_PTR(-EINVAL);
+			__unsafe { return ERR_PTR(-EINVAL); }
 		}
 	} else {
 		bio_add_virt_nofail(bio, data, len);
@@ -340,10 +357,17 @@ static void bio_copy_kern_endio(struct bio *bio)
 
 static void bio_copy_kern_endio_read(struct bio *bio)
 {
-	char *p = bio->bi_private;
+	char *__bidi_indexable p;
 	struct bio_vec *bvec;
 	struct bvec_iter_all iter_all;
+	size_t total = 0;
 
+	bio_for_each_segment_all(bvec, bio, iter_all)
+		total += bvec->bv_len;
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(char *, bio->bi_private,
+						  total);
+	}
 	bio_for_each_segment_all(bvec, bio, iter_all) {
 		memcpy_from_bvec(p, bvec);
 		p += bvec->bv_len;
@@ -370,19 +394,23 @@ static struct bio *bio_copy_kern(struct request *rq, void *data, unsigned int le
 	unsigned long end = (kaddr + len + PAGE_SIZE - 1) >> PAGE_SHIFT;
 	unsigned long start = kaddr >> PAGE_SHIFT;
 	struct bio *bio;
-	void *p = data;
+	unsigned char *__bidi_indexable p;
 	int nr_pages = 0;
 
 	/*
 	 * Overflow, abort
 	 */
 	if (end < start)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	nr_pages = end - start;
 	bio = blk_rq_map_bio_alloc(rq, nr_pages, gfp_mask);
 	if (!bio)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(unsigned char *, data, len);
+	}
 
 	while (len) {
 		struct page *page;
@@ -416,7 +444,7 @@ static struct bio *bio_copy_kern(struct request *rq, void *data, unsigned int le
 cleanup:
 	bio_free_pages(bio);
 	blk_mq_map_bio_put(bio);
-	return ERR_PTR(-ENOMEM);
+	__unsafe { return ERR_PTR(-ENOMEM); }
 }
 
 /*
@@ -527,7 +555,7 @@ int blk_rq_map_user_iov(struct request_queue *q, struct request *rq,
 		copy = true;
 	}
 
-	i = *iter;
+	__unsafe { i = *iter; }
 	do {
 		if (copy)
 			ret = bio_copy_user_iov(rq, map_data, &i, gfp_mask);
@@ -547,7 +575,7 @@ int blk_rq_map_user_iov(struct request_queue *q, struct request *rq,
 unmap_rq:
 	blk_rq_unmap_user(bio);
 fail:
-	rq->bio = NULL;
+	__unsafe { rq->bio = NULL; }
 	return ret;
 }
 EXPORT_SYMBOL(blk_rq_map_user_iov);
@@ -574,11 +602,14 @@ int blk_rq_map_user_io(struct request *req, struct rq_map_data *map_data,
 
 	if (vec) {
 		struct iovec fast_iov[UIO_FASTIOV];
-		struct iovec *iov = fast_iov;
+		struct iovec *__single iov = fast_iov;
 		struct iov_iter iter;
 
-		ret = import_iovec(rw, ubuf, iov_count ? iov_count : buf_len,
-				UIO_FASTIOV, &iov, &iter);
+		__unsafe {
+			ret = import_iovec(rw, ubuf,
+					   iov_count ? iov_count : buf_len,
+					   UIO_FASTIOV, &iov, &iter);
+		}
 		if (ret < 0)
 			return ret;
 

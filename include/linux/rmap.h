@@ -1061,7 +1061,7 @@ void remove_migration_ptes(struct folio *src, struct folio *dst,
  * invalid_vma: for skipping uninterested vma
  */
 struct rmap_walk_control {
-	void *_Unchecked arg;
+	void *_Unchecked __safec_nullable arg;
 	bool try_lock;
 	bool contended;
 	/*
@@ -1070,10 +1070,10 @@ struct rmap_walk_control {
 	 */
 	bool (*rmap_one)(struct folio *folio, struct vm_area_struct *vma,
 					unsigned long addr, void *arg);
-	int (*done)(struct folio *folio);
-	struct anon_vma *(*anon_lock)(const struct folio *folio,
+	int (*__safec_nullable done)(struct folio *folio);
+	struct anon_vma *(*__safec_nullable anon_lock)(const struct folio *folio,
 				      struct rmap_walk_control *rwc);
-	bool (*invalid_vma)(struct vm_area_struct *vma, void *arg);
+	bool (*__safec_nullable invalid_vma)(struct vm_area_struct *vma, void *arg);
 };
 
 void rmap_walk(struct folio *folio, struct rmap_walk_control *rwc);

@@ -2171,7 +2171,7 @@ static inline void double_lock_irq(spinlock_t *l1, spinlock_t *l2)
 	}
 }
 
-static inline void double_raw_lock(raw_spinlock_t *l1, raw_spinlock_t *l2)
+__unsafe static inline void double_raw_lock(raw_spinlock_t *l1, raw_spinlock_t *l2)
 	__acquires(l1, l2)
 {
 	if (l1 > l2)
@@ -2714,12 +2714,12 @@ static inline void mm_cid_switch_to(struct task_struct *prev, struct task_struct
 #ifdef CONFIG_SCHED_CACHE
 DECLARE_STATIC_KEY_FALSE(sched_cache_present);
 DECLARE_STATIC_KEY_FALSE(sched_cache_active);
-extern int sysctl_sched_cache_user;
-extern unsigned int llc_aggr_tolerance;
-extern unsigned int llc_epoch_period;
-extern unsigned int llc_epoch_affinity_timeout;
-extern unsigned int llc_imb_pct;
-extern unsigned int llc_overaggr_pct;
+__unsafe extern int sysctl_sched_cache_user;
+__unsafe extern unsigned int llc_aggr_tolerance;
+__unsafe extern unsigned int llc_epoch_period;
+__unsafe extern unsigned int llc_epoch_affinity_timeout;
+__unsafe extern unsigned int llc_imb_pct;
+__unsafe extern unsigned int llc_overaggr_pct;
 
 static inline bool sched_cache_enabled(void)
 {
@@ -4449,12 +4449,14 @@ DECLARE_PER_CPU(struct update_util_data __rcu *, cpufreq_update_util_data);
  * but that really is a band-aid.  Going forward it should be replaced with
  * solutions targeted more specifically at RT tasks.
  */
-static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
+__unsafe static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
 {
-	struct update_util_data *data;
+	struct update_util_data *__single __safec_nullable data;
 
-	data = rcu_dereference_sched(*per_cpu_ptr(&cpufreq_update_util_data,
-						  cpu_of(rq)));
+	data = __unsafe_forge_single(
+		struct update_util_data *,
+		rcu_dereference_sched(*per_cpu_ptr(&cpufreq_update_util_data,
+						   cpu_of(rq))));
 	if (data)
 		data->func(data, rq_clock(rq), flags);
 }

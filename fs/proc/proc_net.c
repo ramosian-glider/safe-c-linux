@@ -27,20 +27,22 @@
 
 #include "internal.h"
 
-static inline struct net *PDE_NET(struct proc_dir_entry *pde)
+__unsafe static inline struct net *__safec_nullable PDE_NET(struct proc_dir_entry *pde)
 {
 	return pde->parent->data;
 }
 
-static struct net *get_proc_net(const struct inode *inode)
+static struct net *__safec_nullable get_proc_net(const struct inode *inode)
 {
-	return maybe_get_net(PDE_NET(PDE(inode)));
+	struct net *net = PDE_NET(PDE(inode));
+
+	return net ? maybe_get_net(net) : NULL;
 }
 
 static int seq_open_net(struct inode *inode, struct file *file)
 {
 	unsigned int state_size = PDE(inode)->state_size;
-	struct seq_net_private *p;
+	struct seq_net_private *__single p;
 	struct net *net;
 
 	WARN_ON_ONCE(state_size < sizeof(*p));
@@ -52,7 +54,7 @@ static int seq_open_net(struct inode *inode, struct file *file)
 	if (!net)
 		return -ENXIO;
 
-	p = __seq_open_private(file, PDE(inode)->seq_ops, state_size);
+	__unsafe { p = __seq_open_private(file, PDE(inode)->seq_ops, state_size); }
 	if (!p) {
 		put_net(net);
 		return -ENOMEM;
@@ -77,8 +79,9 @@ static void seq_file_net_put_net(struct seq_file *seq)
 
 static int seq_release_net(struct inode *ino, struct file *f)
 {
-	struct seq_file *seq = f->private_data;
+	struct seq_file *__single seq;
 
+	__unsafe { seq = f->private_data; }
 	seq_file_net_put_net(seq);
 	seq_release_private(ino, f);
 	return 0;
@@ -112,7 +115,7 @@ void bpf_iter_fini_seq_net(void *priv_data)
 #endif
 }
 
-struct proc_dir_entry *proc_create_net_data(const char *name, umode_t mode,
+__unsafe struct proc_dir_entry *proc_create_net_data(const char *name, umode_t mode,
 		struct proc_dir_entry *parent, const struct seq_operations *ops,
 		unsigned int state_size, void *data)
 {
@@ -155,7 +158,7 @@ EXPORT_SYMBOL_GPL(proc_create_net_data);
  * pde_data() on the file inode.  The network namespace must be accessed by
  * calling seq_file_net() on the seq_file struct.
  */
-struct proc_dir_entry *proc_create_net_data_write(const char *name, umode_t mode,
+__unsafe struct proc_dir_entry *proc_create_net_data_write(const char *name, umode_t mode,
 						  struct proc_dir_entry *parent,
 						  const struct seq_operations *ops,
 						  proc_write_t write,
@@ -185,7 +188,7 @@ static int single_open_net(struct inode *inode, struct file *file)
 	if (!net)
 		return -ENXIO;
 
-	err = single_open(file, de->single_show, net);
+	__unsafe { err = single_open(file, de->single_show, net); }
 	if (err)
 		put_net(net);
 	return err;
@@ -193,8 +196,12 @@ static int single_open_net(struct inode *inode, struct file *file)
 
 static int single_release_net(struct inode *ino, struct file *f)
 {
-	struct seq_file *seq = f->private_data;
-	put_net(seq->private);
+	struct seq_file *__single seq;
+
+	__unsafe {
+		seq = f->private_data;
+		put_net(seq->private);
+	}
 	return single_release(ino, f);
 }
 
@@ -206,7 +213,7 @@ static const struct proc_ops proc_net_single_ops = {
 	.proc_release	= single_release_net,
 };
 
-struct proc_dir_entry *proc_create_net_single(const char *name, umode_t mode,
+__unsafe struct proc_dir_entry *proc_create_net_single(const char *name, umode_t mode,
 		struct proc_dir_entry *parent,
 		int (*show)(struct seq_file *, void *), void *data)
 {
@@ -247,7 +254,7 @@ EXPORT_SYMBOL_GPL(proc_create_net_single);
  * pde_data() on the file inode.  The network namespace must be accessed by
  * calling seq_file_single_net() on the seq_file struct.
  */
-struct proc_dir_entry *proc_create_net_single_write(const char *name, umode_t mode,
+__unsafe struct proc_dir_entry *proc_create_net_single_write(const char *name, umode_t mode,
 						    struct proc_dir_entry *parent,
 						    int (*show)(struct seq_file *, void *),
 						    proc_write_t write,
@@ -290,16 +297,16 @@ static struct net *get_proc_task_net(struct inode *dir)
 		net = NULL;
 	}
 
-	return net;
+	__unsafe { return net; }
 }
 
 static struct dentry *proc_tgid_net_lookup(struct inode *dir,
 		struct dentry *dentry, unsigned int flags)
 {
-	struct dentry *de;
+	struct dentry *__single de;
 	struct net *net;
 
-	de = ERR_PTR(-ENOENT);
+	__unsafe { de = ERR_PTR(-ENOENT); }
 	net = get_proc_task_net(dir);
 	if (net != NULL) {
 		de = proc_lookup_de(dir, dentry, net->proc_net);
@@ -355,7 +362,8 @@ const struct file_operations proc_net_operations = {
 
 static __net_init int proc_net_ns_init(struct net *net)
 {
-	struct proc_dir_entry *netd, *net_statd;
+	struct proc_dir_entry *__single netd;
+	struct proc_dir_entry *net_statd;
 	kuid_t uid;
 	kgid_t gid;
 	int err;
@@ -367,17 +375,25 @@ static __net_init int proc_net_ns_init(struct net *net)
 	 * net->proc_net_stat inode is instantiated normally.
 	 */
 	err = -ENOMEM;
-	netd = kmem_cache_zalloc(proc_dir_entry_cache, GFP_KERNEL);
-	if (!netd)
-		goto out;
+	__unsafe {
+		netd = kmem_cache_zalloc(proc_dir_entry_cache, GFP_KERNEL);
+		if (!netd)
+			goto out;
 
-	netd->subdir = RB_ROOT;
-	netd->data = net;
-	netd->nlink = 2;
-	netd->namelen = 3;
-	netd->parent = &proc_root;
-	netd->name = netd->inline_name;
-	memcpy(netd->name, "net", 4);
+		netd->subdir = RB_ROOT;
+		netd->data = net;
+		netd->nlink = 2;
+		netd->namelen = 3;
+		netd->parent = &proc_root;
+		char *__safec_bidi_indexable inline_buf = pde_inline_name_buf(netd);
+
+#ifdef __SAFE_C__
+		netd->name = __unsafe_forge_single(char *, inline_buf);
+#else
+		netd->name = inline_buf;
+#endif
+		memcpy(inline_buf, "net", 4);
+	}
 
 	uid = make_kuid(net->user_ns, 0);
 	if (!uid_valid(uid))

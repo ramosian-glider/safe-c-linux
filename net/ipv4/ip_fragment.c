@@ -65,7 +65,7 @@ struct ipq {
 	u16		max_df_size; /* largest frag with DF set seen */
 	int             iif;
 	unsigned int    rid;
-	struct inet_peer *peer;
+	struct inet_peer *__safec_nullable peer;
 };
 
 static u8 ip4_frag_ecn(u8 tos)
@@ -83,9 +83,11 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
 static void ip4_frag_init(struct inet_frag_queue *q, const void *a)
 {
 	struct ipq *qp = container_of(q, struct ipq, q);
-	const struct frag_v4_compare_key *key = a;
+	const struct frag_v4_compare_key *__single key;
 	struct net *net = q->fqdir->net;
 	struct inet_peer *p = NULL;
+
+	__unsafe { key = a; }
 
 	q->key.v4 = *key;
 	qp->ecn = 0;
@@ -161,15 +163,16 @@ static void ip_expire(struct timer_list *t)
 	head = inet_frag_pull_head(&qp->q);
 	if (!head)
 		goto out;
-	head->dev = dev_get_by_index_rcu(net, qp->iif);
-	if (!head->dev)
-		goto out;
+	__unsafe {
+		head->dev = dev_get_by_index_rcu(net, qp->iif);
+		if (!head->dev)
+			goto out;
 
-
-	/* skb has no dst, perform route lookup again */
-	iph = ip_hdr(head);
-	reason = ip_route_input_noref(head, iph->daddr, iph->saddr,
-				      ip4h_dscp(iph), head->dev);
+		/* skb has no dst, perform route lookup again */
+		iph = ip_hdr(head);
+		reason = ip_route_input_noref(head, iph->daddr, iph->saddr,
+					      ip4h_dscp(iph), head->dev);
+	}
 	if (reason)
 		goto out;
 
@@ -196,7 +199,7 @@ out_rcu_unlock:
 /* Find the correct entry in the "incomplete datagrams" queue for
  * this IP datagram, and create new one, if nothing is found.
  */
-static struct ipq *ip_find(struct net *net, struct iphdr *iph,
+static struct ipq *__safec_nullable ip_find(struct net *net, struct iphdr *iph,
 			   u32 user, int vif)
 {
 	struct frag_v4_compare_key key = {
@@ -229,7 +232,7 @@ static int ip_frag_too_far(struct ipq *qp)
 		return 0;
 
 	start = qp->rid;
-	end = atomic_inc_return(&peer->rid);
+	__unsafe { end = atomic_inc_return(&peer->rid); }
 	qp->rid = end;
 
 	rc = qp->q.fragments_tail && (end - start) > max;
@@ -329,7 +332,7 @@ static int ip_frag_queue(struct ipq *qp, struct sk_buff *skb, int *refs)
 		goto discard_qp;
 
 	/* Note : skb->rbnode and skb->dev share the same location. */
-	dev = skb->dev;
+	__unsafe { dev = skb->dev; }
 	/* Makes sure compiler wont do silly aliasing games */
 	barrier();
 
@@ -360,11 +363,14 @@ static int ip_frag_queue(struct ipq *qp, struct sk_buff *skb, int *refs)
 
 	if (qp->q.flags == (INET_FRAG_FIRST_IN | INET_FRAG_LAST_IN) &&
 	    qp->q.meat == qp->q.len) {
-		unsigned long orefdst = skb->_skb_refdst;
+		unsigned long orefdst;
 
-		skb->_skb_refdst = 0UL;
+		__unsafe {
+			orefdst = skb->_skb_refdst;
+			skb->_skb_refdst = 0UL;
+		}
 		err = ip_frag_reasm(qp, skb, prev_tail, dev, refs);
-		skb->_skb_refdst = orefdst;
+		__unsafe { skb->_skb_refdst = orefdst; }
 		if (err)
 			inet_frag_kill(&qp->q, refs);
 		return err;
@@ -403,7 +409,7 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
 {
 	struct net *net = qp->q.fqdir->net;
 	struct iphdr *iph;
-	void *reasm_data;
+	void *__single reasm_data;
 	int len, err;
 	u8 ecn;
 
@@ -418,7 +424,7 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
 	/* Check the size on the first fragment, which will become the head:
 	 * inet_frag_reasm_finish() must follow inet_frag_reasm_prepare().
 	 */
-	len = ip_hdrlen(skb_rb_first(&qp->q.rb_fragments)) + qp->q.len;
+	__unsafe { len = ip_hdrlen(skb_rb_first(&qp->q.rb_fragments)) + qp->q.len; }
 	err = -E2BIG;
 	if (len > 65535)
 		goto out_oversize;
@@ -431,7 +437,7 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
 	inet_frag_reasm_finish(&qp->q, skb, reasm_data,
 			       ip_frag_coalesce_ok(qp));
 
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 	IPCB(skb)->frag_max_size = max(qp->max_df_size, qp->q.max_size);
 
 	iph = ip_hdr(skb);
@@ -456,9 +462,11 @@ static int ip_frag_reasm(struct ipq *qp, struct sk_buff *skb,
 	ip_send_check(iph);
 
 	__IP_INC_STATS(net, IPSTATS_MIB_REASMOKS);
-	qp->q.rb_fragments = RB_ROOT;
-	qp->q.fragments_tail = NULL;
-	qp->q.last_run_head = NULL;
+	__unsafe {
+		qp->q.rb_fragments = RB_ROOT;
+		qp->q.fragments_tail = NULL;
+		qp->q.last_run_head = NULL;
+	}
 	return 0;
 
 out_nomem:
@@ -466,7 +474,9 @@ out_nomem:
 	err = -ENOMEM;
 	goto out_fail;
 out_oversize:
-	net_info_ratelimited("Oversized IP packet from %pI4\n", &qp->q.key.v4.saddr);
+	__unsafe {
+		net_info_ratelimited("Oversized IP packet from %pI4\n", &qp->q.key.v4.saddr);
+	}
 out_fail:
 	__IP_INC_STATS(net, IPSTATS_MIB_REASMFAILS);
 	return err;
@@ -483,7 +493,7 @@ int ip_defrag(struct net *net, struct sk_buff *skb, u32 user)
 
 	/* Lookup (or create) queue header */
 	rcu_read_lock();
-	dev = skb->dev ? : skb_dst_dev_rcu(skb);
+	__unsafe { dev = skb->dev ? : skb_dst_dev_rcu(skb); }
 	vif = l3mdev_master_ifindex_rcu(dev);
 	qp = ip_find(net, ip_hdr(skb), user, vif);
 	if (qp) {
@@ -532,19 +542,19 @@ struct sk_buff *ip_check_defrag(struct net *net, struct sk_buff *skb, u32 user)
 		if (skb) {
 			if (!pskb_may_pull(skb, netoff + iph.ihl * 4)) {
 				kfree_skb(skb);
-				return NULL;
+				__unsafe { return NULL; }
 			}
 			if (pskb_trim_rcsum(skb, netoff + len)) {
 				kfree_skb(skb);
-				return NULL;
+				__unsafe { return NULL; }
 			}
 			memset(IPCB(skb), 0, sizeof(struct inet_skb_parm));
 			if (ip_defrag(net, skb, user))
-				return NULL;
+				__unsafe { return NULL; }
 			skb_clear_hash(skb);
 		}
 	}
-	return skb;
+	__unsafe { return skb; }
 }
 EXPORT_SYMBOL(ip_check_defrag);
 
@@ -711,22 +721,32 @@ static struct pernet_operations ip4_frags_ops = {
 
 static u32 ip4_key_hashfn(const void *data, u32 len, u32 seed)
 {
-	return jhash2(data,
-		      sizeof(struct frag_v4_compare_key) / sizeof(u32), seed);
+	__unsafe {
+		return jhash2(data,
+			      sizeof(struct frag_v4_compare_key) / sizeof(u32), seed);
+	}
 }
 
 static u32 ip4_obj_hashfn(const void *data, u32 len, u32 seed)
 {
-	const struct inet_frag_queue *fq = data;
+	const struct inet_frag_queue *__single fq;
 
-	return jhash2((const u32 *)&fq->key.v4,
-		      sizeof(struct frag_v4_compare_key) / sizeof(u32), seed);
+	__unsafe {
+		fq = data;
+		return jhash2((const u32 *)&fq->key.v4,
+			      sizeof(struct frag_v4_compare_key) / sizeof(u32), seed);
+	}
 }
 
 static int ip4_obj_cmpfn(struct rhashtable_compare_arg *arg, const void *ptr)
 {
-	const struct frag_v4_compare_key *key = arg->key;
-	const struct inet_frag_queue *fq = ptr;
+	const struct frag_v4_compare_key *__single key;
+	const struct inet_frag_queue *__single fq;
+
+	__unsafe {
+		key = arg->key;
+		fq = ptr;
+	}
 
 	return !!memcmp(&fq->key, key, sizeof(*key));
 }

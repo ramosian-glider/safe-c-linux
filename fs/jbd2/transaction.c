@@ -30,10 +30,10 @@
 
 #include <trace/events/jbd2.h>
 
-static void __jbd2_journal_temp_unlink_buffer(struct journal_head *jh);
-static void __jbd2_journal_unfile_buffer(struct journal_head *jh);
+__unsafe static void __jbd2_journal_temp_unlink_buffer(struct journal_head *jh);
+__unsafe static void __jbd2_journal_unfile_buffer(struct journal_head *jh);
 
-static struct kmem_cache *transaction_cache;
+static struct kmem_cache *__safec_nullable transaction_cache;
 int __init jbd2_journal_init_transaction_cache(void)
 {
 	J_ASSERT(!transaction_cache);
@@ -51,7 +51,8 @@ int __init jbd2_journal_init_transaction_cache(void)
 
 void jbd2_journal_destroy_transaction_cache(void)
 {
-	kmem_cache_destroy(transaction_cache);
+	if (transaction_cache)
+		kmem_cache_destroy(transaction_cache);
 	transaction_cache = NULL;
 }
 
@@ -59,7 +60,9 @@ void jbd2_journal_free_transaction(transaction_t *transaction)
 {
 	if (unlikely(ZERO_OR_NULL_PTR(transaction)))
 		return;
-	kmem_cache_free(transaction_cache, transaction);
+	__unsafe {
+		kmem_cache_free(transaction_cache, transaction);
+	}
 }
 
 /*
@@ -140,7 +143,11 @@ static void wait_transaction_locked(journal_t *journal)
 {
 	DEFINE_WAIT(wait);
 	int need_to_start;
-	tid_t tid = journal->j_running_transaction->t_tid;
+	tid_t tid;
+	transaction_t *__safec_nullable rt = journal->j_running_transaction;
+
+	BUG_ON(!rt);
+	tid = rt->t_tid;
 
 	prepare_to_wait_exclusive(&journal->j_wait_transaction_locked, &wait,
 			TASK_UNINTERRUPTIBLE);
@@ -209,9 +216,11 @@ static int add_transaction_credits(journal_t *journal, int blocks,
 				   int rsv_blocks)
 __must_hold(&journal->j_state_lock)
 {
-	transaction_t *t = journal->j_running_transaction;
+	transaction_t *__safec_nullable t = journal->j_running_transaction;
 	int needed;
 	int total = blocks + rsv_blocks;
+
+	BUG_ON(!t);
 
 	/*
 	 * If the current transaction is locked down for commit, wait
@@ -309,10 +318,10 @@ __must_hold(&journal->j_state_lock)
  * transaction's buffer credits.
  */
 
-static int start_this_handle(journal_t *journal, handle_t *handle,
+__unsafe static int start_this_handle(journal_t *journal, handle_t *handle,
 			     gfp_t gfp_mask)
 {
-	transaction_t	*transaction, *new_transaction = NULL;
+	transaction_t	*transaction, *__single new_transaction = NULL;
 	int		blocks = handle->h_total_credits;
 	int		rsv_blocks = 0;
 	unsigned long ts = jiffies;
@@ -452,7 +461,7 @@ repeat:
 }
 
 /* Allocate a new handle.  This should probably be in a slab... */
-static handle_t *new_handle(int nblocks)
+__unsafe static handle_t *new_handle(int nblocks)
 {
 	handle_t *handle = jbd2_alloc_handle(GFP_NOFS);
 	if (!handle)
@@ -463,7 +472,7 @@ static handle_t *new_handle(int nblocks)
 	return handle;
 }
 
-handle_t *jbd2__journal_start(journal_t *journal, int nblocks, int rsv_blocks,
+__unsafe handle_t *jbd2__journal_start(journal_t *journal, int nblocks, int rsv_blocks,
 			      int revoke_records, gfp_t gfp_mask,
 			      unsigned int type, unsigned int line_no)
 {
@@ -542,7 +551,7 @@ handle_t *jbd2_journal_start(journal_t *journal, int nblocks)
 }
 EXPORT_SYMBOL(jbd2_journal_start);
 
-static void __jbd2_journal_unreserve_handle(handle_t *handle, transaction_t *t)
+__unsafe static void __jbd2_journal_unreserve_handle(handle_t *handle, transaction_t *t)
 {
 	journal_t *journal = handle->h_journal;
 
@@ -552,7 +561,7 @@ static void __jbd2_journal_unreserve_handle(handle_t *handle, transaction_t *t)
 		atomic_sub(handle->h_total_credits, &t->t_outstanding_credits);
 }
 
-void jbd2_journal_free_reserved(handle_t *handle)
+__unsafe void jbd2_journal_free_reserved(handle_t *handle)
 {
 	journal_t *journal = handle->h_journal;
 
@@ -578,7 +587,7 @@ EXPORT_SYMBOL(jbd2_journal_free_reserved);
  *
  * Return 0 on success, non-zero on error - handle is freed in that case.
  */
-int jbd2_journal_start_reserved(handle_t *handle, unsigned int type,
+__unsafe int jbd2_journal_start_reserved(handle_t *handle, unsigned int type,
 				unsigned int line_no)
 {
 	journal_t *journal = handle->h_journal;
@@ -639,7 +648,7 @@ EXPORT_SYMBOL(jbd2_journal_start_reserved);
  * return code < 0 implies an error
  * return code > 0 implies normal transaction-full status.
  */
-int jbd2_journal_extend(handle_t *handle, int nblocks, int revoke_records)
+__unsafe int jbd2_journal_extend(handle_t *handle, int nblocks, int revoke_records)
 {
 	transaction_t *transaction = handle->h_transaction;
 	journal_t *journal;
@@ -695,7 +704,7 @@ error_out:
 	return result;
 }
 
-static void stop_this_handle(handle_t *handle)
+__unsafe static void stop_this_handle(handle_t *handle)
 {
 	transaction_t *transaction = handle->h_transaction;
 	journal_t *journal = transaction->t_journal;
@@ -757,7 +766,7 @@ static void stop_this_handle(handle_t *handle)
  * credits. We preserve reserved handle if there's any attached to the
  * passed in handle.
  */
-int jbd2__journal_restart(handle_t *handle, int nblocks, int revoke_records,
+__unsafe int jbd2__journal_restart(handle_t *handle, int nblocks, int revoke_records,
 			  gfp_t gfp_mask)
 {
 	transaction_t *transaction = handle->h_transaction;
@@ -915,16 +924,28 @@ static void warn_dirty_buffer(struct buffer_head *bh)
 }
 
 /* Call t_frozen trigger and copy buffer data into jh->b_frozen_data. */
-static void jbd2_freeze_jh_data(struct journal_head *jh)
+__unsafe static void jbd2_freeze_jh_data(struct journal_head *jh)
 {
-	char *source;
+	char *__single source;
 	struct buffer_head *bh = jh2bh(jh);
 
 	J_EXPECT_JH(jh, buffer_uptodate(bh), "Buffer not uptodate!\n");
 	source = kmap_local_folio(bh->b_folio, bh_offset(bh));
 	/* Fire data frozen trigger just before we copy the data */
 	jbd2_buffer_frozen_trigger(jh, source, jh->b_triggers);
-	memcpy(jh->b_frozen_data, source, bh->b_size);
+	if (jh->b_frozen_data) {
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(char *, jh->b_frozen_data,
+							     bh->b_size),
+			       __unsafe_forge_bidi_indexable(char *, source,
+							     bh->b_size),
+			       bh->b_size);
+		}
+#else
+		memcpy(jh->b_frozen_data, source, bh->b_size);
+#endif
+	}
 	kunmap_local(source);
 
 	/*
@@ -944,7 +965,7 @@ static void jbd2_freeze_jh_data(struct journal_head *jh)
  * part of the transaction, that is).
  *
  */
-static int
+__unsafe static int
 do_get_write_access(handle_t *handle, struct journal_head *jh,
 			int force_copy)
 {
@@ -1166,7 +1187,7 @@ out:
 }
 
 /* Fast check whether buffer is already attached to the required transaction */
-static bool jbd2_write_access_granted(handle_t *handle, struct buffer_head *bh,
+__unsafe static bool jbd2_write_access_granted(handle_t *handle, struct buffer_head *bh,
 							bool undo)
 {
 	struct journal_head *jh;
@@ -1191,7 +1212,8 @@ static bool jbd2_write_access_granted(handle_t *handle, struct buffer_head *bh,
 	if (!buffer_jbd(bh))
 		goto out;
 	/* This should be bh2jh() but that doesn't work with inline functions */
-	jh = READ_ONCE(bh->b_private);
+	jh = __unsafe_forge_single(struct journal_head *,
+				   READ_ONCE(bh->b_private));
 	if (!jh)
 		goto out;
 	/* For undo access buffer must have data copied */
@@ -1230,7 +1252,7 @@ out:
  * because we're ``write()ing`` a buffer which is also part of a shared mapping.
  */
 
-int jbd2_journal_get_write_access(handle_t *handle, struct buffer_head *bh)
+__unsafe int jbd2_journal_get_write_access(handle_t *handle, struct buffer_head *bh)
 {
 	struct journal_head *jh;
 	journal_t *journal;
@@ -1285,7 +1307,7 @@ int jbd2_journal_get_write_access(handle_t *handle, struct buffer_head *bh)
  *
  * Call this if you create a new bh.
  */
-int jbd2_journal_get_create_access(handle_t *handle, struct buffer_head *bh)
+__unsafe int jbd2_journal_get_create_access(handle_t *handle, struct buffer_head *bh)
 {
 	transaction_t *transaction = handle->h_transaction;
 	journal_t *journal;
@@ -1439,7 +1461,17 @@ repeat:
 
 		jh->b_committed_data = committed_data;
 		committed_data = NULL;
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(char *, jh->b_committed_data,
+							     bh->b_size),
+			       __unsafe_forge_bidi_indexable(char *, bh->b_data,
+							     bh->b_size),
+			       bh->b_size);
+		}
+#else
 		memcpy(jh->b_committed_data, bh->b_data, bh->b_size);
+#endif
 	}
 	spin_unlock(&jh->b_state_lock);
 out:
@@ -1472,7 +1504,7 @@ void jbd2_journal_set_triggers(struct buffer_head *bh,
 }
 
 void jbd2_buffer_frozen_trigger(struct journal_head *jh, void *mapped_data,
-				struct jbd2_buffer_trigger_type *triggers)
+				struct jbd2_buffer_trigger_type *__safec_nullable triggers)
 {
 	struct buffer_head *bh = jh2bh(jh);
 
@@ -1483,7 +1515,7 @@ void jbd2_buffer_frozen_trigger(struct journal_head *jh, void *mapped_data,
 }
 
 void jbd2_buffer_abort_trigger(struct journal_head *jh,
-			       struct jbd2_buffer_trigger_type *triggers)
+			       struct jbd2_buffer_trigger_type *__safec_nullable triggers)
 {
 	if (!triggers || !triggers->t_abort)
 		return;
@@ -1514,7 +1546,7 @@ void jbd2_buffer_abort_trigger(struct journal_head *jh,
  * buffer: that only gets done when the old transaction finally
  * completes its commit.
  */
-int jbd2_journal_dirty_metadata(handle_t *handle, struct buffer_head *bh)
+__unsafe int jbd2_journal_dirty_metadata(handle_t *handle, struct buffer_head *bh)
 {
 	transaction_t *transaction;
 	journal_t *journal;
@@ -1699,7 +1731,7 @@ out:
  * Allow this call even if the handle has aborted --- it may be part of
  * the caller's cleanup after an abort.
  */
-int jbd2_journal_forget(handle_t *handle, struct buffer_head *bh)
+__unsafe int jbd2_journal_forget(handle_t *handle, struct buffer_head *bh)
 {
 	transaction_t *transaction = handle->h_transaction;
 	journal_t *journal;
@@ -1885,7 +1917,7 @@ drop:
  * return -EIO if a jbd2_journal_abort has been executed since the
  * transaction began.
  */
-int jbd2_journal_stop(handle_t *handle)
+__unsafe int jbd2_journal_stop(handle_t *handle)
 {
 	transaction_t *transaction = handle->h_transaction;
 	journal_t *journal;
@@ -2063,7 +2095,7 @@ __blist_add_buffer(struct journal_head **list, struct journal_head *jh)
  * jh->b_state_lock is held.
  */
 
-static inline void
+__unsafe static inline void
 __blist_del_buffer(struct journal_head **list, struct journal_head *jh)
 {
 	if (*list == jh) {
@@ -2086,7 +2118,7 @@ __blist_del_buffer(struct journal_head **list, struct journal_head *jh)
  *
  * Called under j_list_lock.
  */
-static void __jbd2_journal_temp_unlink_buffer(struct journal_head *jh)
+__unsafe static void __jbd2_journal_temp_unlink_buffer(struct journal_head *jh)
 {
 	struct journal_head **list = NULL;
 	transaction_t *transaction;
@@ -2134,7 +2166,7 @@ static void __jbd2_journal_temp_unlink_buffer(struct journal_head *jh)
  *
  * Called with bh_state lock and j_list_lock
  */
-static void __jbd2_journal_unfile_buffer(struct journal_head *jh)
+__unsafe static void __jbd2_journal_unfile_buffer(struct journal_head *jh)
 {
 	J_ASSERT_JH(jh, jh->b_transaction != NULL);
 	J_ASSERT_JH(jh, jh->b_next_transaction == NULL);
@@ -2177,9 +2209,9 @@ static void __jbd2_journal_unfile_buffer(struct journal_head *jh)
  *
  * Return false on failure, true on success
  */
-bool jbd2_journal_try_to_free_buffers(journal_t *journal, struct folio *folio)
+__unsafe bool jbd2_journal_try_to_free_buffers(journal_t *journal, struct folio *folio)
 {
-	struct buffer_head *head;
+	struct buffer_head *__single head;
 	struct buffer_head *bh;
 	bool ret = false;
 
@@ -2302,7 +2334,7 @@ static int __dispose_buffer(struct journal_head *jh, transaction_t *transaction)
  * We're outside-transaction here.  Either or both of j_running_transaction
  * and j_committing_transaction may be NULL.
  */
-static int journal_unmap_buffer(journal_t *journal, struct buffer_head *bh,
+__unsafe static int journal_unmap_buffer(journal_t *journal, struct buffer_head *bh,
 				int partial_page)
 {
 	transaction_t *transaction;
@@ -2479,10 +2511,10 @@ zap_buffer_unlocked:
  * the page is straddling i_size. Caller then has to wait for current commit
  * and try again.
  */
-int jbd2_journal_invalidate_folio(journal_t *journal, struct folio *folio,
+__unsafe int jbd2_journal_invalidate_folio(journal_t *journal, struct folio *folio,
 				size_t offset, size_t length)
 {
-	struct buffer_head *head, *bh, *next;
+	struct buffer_head *__single head, *bh, *next;
 	unsigned int stop = offset + length;
 	unsigned int curr_off = 0;
 	int partial_page = (offset || length < folio_size(folio));
@@ -2533,7 +2565,7 @@ int jbd2_journal_invalidate_folio(journal_t *journal, struct folio *folio,
 /*
  * File a buffer on the given transaction list.
  */
-void __jbd2_journal_file_buffer(struct journal_head *jh,
+__unsafe void __jbd2_journal_file_buffer(struct journal_head *jh,
 			transaction_t *transaction, int jlist)
 {
 	struct journal_head **list = NULL;
@@ -2622,7 +2654,7 @@ void jbd2_journal_file_buffer(struct journal_head *jh,
  * and the caller has to drop jh reference through
  * jbd2_journal_put_journal_head().
  */
-bool __jbd2_journal_refile_buffer(struct journal_head *jh)
+__unsafe bool __jbd2_journal_refile_buffer(struct journal_head *jh)
 {
 	int was_dirty, jlist;
 	struct buffer_head *bh = jh2bh(jh);
@@ -2694,7 +2726,7 @@ void jbd2_journal_refile_buffer(journal_t *journal, struct journal_head *jh)
 /*
  * File inode in the inode list of the handle's transaction
  */
-static int jbd2_journal_file_inode(handle_t *handle, struct jbd2_inode *jinode,
+__unsafe static int jbd2_journal_file_inode(handle_t *handle, struct jbd2_inode *jinode,
 		unsigned long flags, loff_t start_byte, loff_t end_byte)
 {
 	transaction_t *transaction = handle->h_transaction;

@@ -23,8 +23,9 @@
 		      "pointer type mismatch in container_of()");	\
 	type *__safec_c;						\
 	__unsafe {							\
-		__safec_c = __unsafe_forge_single(type *,		\
-			(unsigned long)(ptr) - offsetof(type, member));	\
+		unsigned long __safec_addr =				\
+			(unsigned long)(ptr) - offsetof(type, member);	\
+		__safec_c = __unsafe_forge_single(type *, __safec_addr);\
 	}								\
 	__safec_c; })
 #else

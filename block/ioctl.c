@@ -68,7 +68,7 @@ static int blkpg_do_ioctl(struct block_device *bdev,
 static int blkpg_ioctl(struct block_device *bdev,
 		       struct blkpg_ioctl_arg __user *arg)
 {
-	struct blkpg_partition __user *udata;
+	struct blkpg_partition __user *__single udata;
 	int op;
 
 	if (get_user(op, &arg->op) || get_user(udata, &arg->data))
@@ -128,7 +128,10 @@ static int blk_ioctl_discard(struct block_device *bdev, blk_mode_t mode,
 	struct blk_plug plug;
 	int err;
 
-	if (copy_from_user(range, (void __user *)arg, sizeof(range)))
+	void __user *__single uarg;
+
+	__unsafe { uarg = __unsafe_forge_single(void __user *, arg); }
+	if (copy_from_user(range, uarg, sizeof(range)))
 		return -EFAULT;
 	start = range[0];
 	len = range[1];
@@ -159,7 +162,7 @@ static int blk_ioctl_discard(struct block_device *bdev, blk_mode_t mode,
 				GFP_KERNEL);
 		if (!bio)
 			break;
-		prev = bio_chain_and_submit(prev, bio);
+		__unsafe { prev = bio_chain_and_submit(prev, bio); }
 	}
 	if (prev) {
 		err = bio_submit_or_kill(prev, BLKDEV_ZERO_KILLABLE);
@@ -215,7 +218,10 @@ static int blk_ioctl_zeroout(struct block_device *bdev, blk_mode_t mode,
 	if (!(mode & BLK_OPEN_WRITE))
 		return -EBADF;
 
-	if (copy_from_user(range, (void __user *)arg, sizeof(range)))
+	void __user *__single uarg;
+
+	__unsafe { uarg = __unsafe_forge_single(void __user *, arg); }
+	if (copy_from_user(range, uarg, sizeof(range)))
 		return -EFAULT;
 
 	start = range[0];
@@ -448,7 +454,11 @@ static int blkdev_pr_read_keys(struct block_device *bdev, blk_mode_t mode,
 	if (read_keys.num_keys > PR_KEYS_MAX)
 		return -EINVAL;
 
-	keys_info_len = struct_size(keys_info, keys, read_keys.num_keys);
+	__unsafe {
+		keys_info_len = size_add(offsetof(struct pr_keys, keys),
+					 size_mul(read_keys.num_keys,
+						  sizeof(u64)));
+	}
 
 	keys_info = kvzalloc(keys_info_len, GFP_KERNEL);
 	if (!keys_info)
@@ -461,13 +471,26 @@ static int blkdev_pr_read_keys(struct block_device *bdev, blk_mode_t mode,
 		goto out;
 
 	/* Copy out individual keys */
-	keys_ptr = u64_to_user_ptr(read_keys.keys_ptr);
+	__unsafe {
+		keys_ptr = __unsafe_forge_single(u64 __user *,
+						 u64_to_user_ptr(read_keys.keys_ptr));
+	}
 	keys_copy_len = min(read_keys.num_keys, keys_info->num_keys) *
-		        sizeof(keys_info->keys[0]);
+		        sizeof(u64);
 
-	if (copy_to_user(keys_ptr, keys_info->keys, keys_copy_len)) {
-		ret = -EFAULT;
-		goto out;
+	{
+		void *__single keys_buf;
+
+		__unsafe {
+			keys_buf = __unsafe_forge_single(
+				void *,
+				(unsigned long)keys_info +
+					offsetof(struct pr_keys, keys));
+		}
+		if (copy_to_user(keys_ptr, keys_buf, keys_copy_len)) {
+			ret = -EFAULT;
+			goto out;
+		}
 	}
 
 	/* Copy out the arg struct */
@@ -663,7 +686,7 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
 	case BLKZEROOUT:
 		return blk_ioctl_zeroout(bdev, mode, arg);
 	case BLKGETDISKSEQ:
-		return put_u64(argp, bdev->bd_disk->diskseq);
+		__unsafe { return put_u64(argp, bdev->bd_disk->diskseq); }
 	case BLKREPORTZONE:
 	case BLKREPORTZONEV2:
 		return blkdev_report_zones_ioctl(bdev, cmd, arg);
@@ -673,29 +696,29 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
 	case BLKFINISHZONE:
 		return blkdev_zone_mgmt_ioctl(bdev, mode, cmd, arg);
 	case BLKGETZONESZ:
-		return put_uint(argp, bdev_zone_sectors(bdev));
+		__unsafe { return put_uint(argp, bdev_zone_sectors(bdev)); }
 	case BLKGETNRZONES:
-		return put_uint(argp, bdev_nr_zones(bdev));
+		__unsafe { return put_uint(argp, bdev_nr_zones(bdev)); }
 	case BLKROGET:
-		return put_int(argp, bdev_read_only(bdev) != 0);
+		__unsafe { return put_int(argp, bdev_read_only(bdev) != 0); }
 	case BLKSSZGET: /* get block device logical block size */
-		return put_int(argp, bdev_logical_block_size(bdev));
+		__unsafe { return put_int(argp, bdev_logical_block_size(bdev)); }
 	case BLKPBSZGET: /* get block device physical block size */
-		return put_uint(argp, bdev_physical_block_size(bdev));
+		__unsafe { return put_uint(argp, bdev_physical_block_size(bdev)); }
 	case BLKIOMIN:
-		return put_uint(argp, bdev_io_min(bdev));
+		__unsafe { return put_uint(argp, bdev_io_min(bdev)); }
 	case BLKIOOPT:
-		return put_uint(argp, bdev_io_opt(bdev));
+		__unsafe { return put_uint(argp, bdev_io_opt(bdev)); }
 	case BLKALIGNOFF:
-		return put_int(argp, bdev_alignment_offset(bdev));
+		__unsafe { return put_int(argp, bdev_alignment_offset(bdev)); }
 	case BLKDISCARDZEROES:
-		return put_uint(argp, 0);
+		__unsafe { return put_uint(argp, 0); }
 	case BLKSECTGET:
 		max_sectors = min_t(unsigned int, USHRT_MAX,
 				    queue_max_sectors(bdev_get_queue(bdev)));
-		return put_ushort(argp, max_sectors);
+		__unsafe { return put_ushort(argp, max_sectors); }
 	case BLKROTATIONAL:
-		return put_ushort(argp, bdev_rot(bdev));
+		__unsafe { return put_ushort(argp, bdev_rot(bdev)); }
 	case BLKRASET:
 	case BLKFRASET:
 		if(!capable(CAP_SYS_ADMIN))
@@ -718,23 +741,23 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
 	case BLKCRYPTOPREPAREKEY:
 		return blk_crypto_ioctl(bdev, cmd, argp);
 	case IOC_PR_REGISTER:
-		return blkdev_pr_register(bdev, mode, argp);
+		__unsafe { return blkdev_pr_register(bdev, mode, argp); }
 	case IOC_PR_RESERVE:
-		return blkdev_pr_reserve(bdev, mode, argp);
+		__unsafe { return blkdev_pr_reserve(bdev, mode, argp); }
 	case IOC_PR_RELEASE:
-		return blkdev_pr_release(bdev, mode, argp);
+		__unsafe { return blkdev_pr_release(bdev, mode, argp); }
 	case IOC_PR_PREEMPT:
-		return blkdev_pr_preempt(bdev, mode, argp, false);
+		__unsafe { return blkdev_pr_preempt(bdev, mode, argp, false); }
 	case IOC_PR_PREEMPT_ABORT:
-		return blkdev_pr_preempt(bdev, mode, argp, true);
+		__unsafe { return blkdev_pr_preempt(bdev, mode, argp, true); }
 	case IOC_PR_CLEAR:
-		return blkdev_pr_clear(bdev, mode, argp);
+		__unsafe { return blkdev_pr_clear(bdev, mode, argp); }
 	case IOC_PR_READ_KEYS:
-		return blkdev_pr_read_keys(bdev, mode, argp);
+		__unsafe { return blkdev_pr_read_keys(bdev, mode, argp); }
 	case IOC_PR_READ_RESERVATION:
-		return blkdev_pr_read_reservation(bdev, mode, argp);
+		__unsafe { return blkdev_pr_read_reservation(bdev, mode, argp); }
 	default:
-		return blk_get_meta_cap(bdev, cmd, argp);
+		__unsafe { return blk_get_meta_cap(bdev, cmd, argp); }
 	}
 }
 
@@ -747,36 +770,40 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
 long blkdev_ioctl(struct file *file, unsigned cmd, unsigned long arg)
 {
 	struct block_device *bdev = I_BDEV(file->f_mapping->host);
-	void __user *argp = (void __user *)arg;
+	void __user *__single argp;
 	blk_mode_t mode = file_to_blk_mode(file);
 	int ret;
+
+	__unsafe { argp = __unsafe_forge_single(void __user *, arg); }
 
 	switch (cmd) {
 	/* These need separate implementations for the data structure */
 	case HDIO_GETGEO:
-		return blkdev_getgeo(bdev, argp);
+		__unsafe { return blkdev_getgeo(bdev, argp); }
 	case BLKPG:
-		return blkpg_ioctl(bdev, argp);
+		__unsafe { return blkpg_ioctl(bdev, argp); }
 
 	/* Compat mode returns 32-bit data instead of 'long' */
 	case BLKRAGET:
 	case BLKFRAGET:
 		if (!argp)
 			return -EINVAL;
-		return put_long(argp,
-			(bdev->bd_disk->bdi->ra_pages * PAGE_SIZE) / 512);
+		__unsafe {
+			return put_long(argp,
+				(bdev->bd_disk->bdi->ra_pages * PAGE_SIZE) / 512);
+		}
 	case BLKGETSIZE:
 		if (bdev_nr_sectors(bdev) > ~0UL)
 			return -EFBIG;
-		return put_ulong(argp, bdev_nr_sectors(bdev));
+		__unsafe { return put_ulong(argp, bdev_nr_sectors(bdev)); }
 
 	/* The data is compatible, but the command number is different */
 	case BLKBSZGET: /* get block device soft block size (cf. BLKSSZGET) */
-		return put_int(argp, block_size(bdev));
+		__unsafe { return put_int(argp, block_size(bdev)); }
 	case BLKBSZSET:
-		return blkdev_bszset(file, mode, argp);
+		__unsafe { return blkdev_bszset(file, mode, argp); }
 	case BLKGETSIZE64:
-		return put_u64(argp, bdev_nr_bytes(bdev));
+		__unsafe { return put_u64(argp, bdev_nr_bytes(bdev)); }
 
 	/* Incompatible alignment on i386 */
 	case BLKTRACESETUP:
@@ -861,10 +888,19 @@ struct blk_iou_cmd {
 	bool nowait;
 };
 
+__unsafe static __always_inline struct blk_iou_cmd *
+blk_iou_cmd_pdu(struct io_uring_cmd *cmd)
+{
+	return io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+}
+
 static void blk_cmd_complete(struct io_tw_req tw_req, io_tw_token_t tw)
 {
-	struct io_uring_cmd *cmd = io_uring_cmd_from_tw(tw_req);
-	struct blk_iou_cmd *bic = io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+	struct io_uring_cmd *cmd;
+	struct blk_iou_cmd *bic;
+
+	__unsafe { cmd = io_uring_cmd_from_tw(tw_req); }
+	bic = blk_iou_cmd_pdu(cmd);
 
 	if (bic->res == -EAGAIN && bic->nowait)
 		io_uring_cmd_issue_blocking(cmd);
@@ -875,8 +911,11 @@ static void blk_cmd_complete(struct io_tw_req tw_req, io_tw_token_t tw)
 
 static void bio_cmd_bio_end_io(struct bio *bio)
 {
-	struct io_uring_cmd *cmd = bio->bi_private;
-	struct blk_iou_cmd *bic = io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+	struct io_uring_cmd *__single cmd;
+	struct blk_iou_cmd *bic;
+
+	__unsafe { cmd = bio->bi_private; }
+	bic = blk_iou_cmd_pdu(cmd);
 
 	if (unlikely(bio->bi_status) && !bic->res)
 		bic->res = blk_status_to_errno(bio->bi_status);
@@ -887,7 +926,7 @@ static void bio_cmd_bio_end_io(struct bio *bio)
 
 static int blkdev_cmd_discard(struct io_uring_cmd *cmd)
 {
-	struct blk_iou_cmd *bic = io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+	struct blk_iou_cmd *bic = blk_iou_cmd_pdu(cmd);
 	struct block_device *bdev = I_BDEV(cmd->file->f_mapping->host);
 	gfp_t gfp = bic->nowait ? GFP_NOWAIT : GFP_KERNEL;
 	sector_t sector = bic->start >> SECTOR_SHIFT;
@@ -928,14 +967,14 @@ static int blkdev_cmd_discard(struct io_uring_cmd *cmd)
 			bio->bi_opf |= REQ_NOWAIT;
 		}
 
-		prev = bio_chain_and_submit(prev, bio);
+		__unsafe { prev = bio_chain_and_submit(prev, bio); }
 	}
 	if (unlikely(!prev))
 		return -EAGAIN;
 	if (unlikely(nr_sects))
 		bic->res = -EAGAIN;
 
-	prev->bi_private = cmd;
+	__unsafe { prev->bi_private = cmd; }
 	prev->bi_end_io = bio_cmd_bio_end_io;
 	submit_bio(prev);
 	return -EIOCBQUEUED;
@@ -943,7 +982,7 @@ static int blkdev_cmd_discard(struct io_uring_cmd *cmd)
 
 static int blkdev_cmd_zone_reset_all(struct io_uring_cmd *cmd)
 {
-	struct blk_iou_cmd *bic = io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+	struct blk_iou_cmd *bic = blk_iou_cmd_pdu(cmd);
 	struct block_device *bdev = I_BDEV(cmd->file->f_mapping->host);
 	struct bio *bio;
 	int err;
@@ -969,7 +1008,7 @@ static int blkdev_cmd_zone_reset_all(struct io_uring_cmd *cmd)
 	if (bic->nowait)
 		bio->bi_opf |= REQ_NOWAIT;
 	trace_blkdev_zone_mgmt(bio, 0);
-	bio->bi_private = cmd;
+	__unsafe { bio->bi_private = cmd; }
 	bio->bi_end_io = bio_cmd_bio_end_io;
 	submit_bio(bio);
 	return -EIOCBQUEUED;
@@ -977,7 +1016,7 @@ static int blkdev_cmd_zone_reset_all(struct io_uring_cmd *cmd)
 
 int blkdev_uring_cmd(struct io_uring_cmd *cmd, unsigned int issue_flags)
 {
-	struct blk_iou_cmd *bic = io_uring_cmd_to_pdu(cmd, struct blk_iou_cmd);
+	struct blk_iou_cmd *bic = blk_iou_cmd_pdu(cmd);
 	u32 cmd_op = cmd->cmd_op;
 
 	/* Read what we need from the SQE on the first issue */
@@ -988,8 +1027,10 @@ int blkdev_uring_cmd(struct io_uring_cmd *cmd, unsigned int issue_flags)
 			     sqe->rw_flags || sqe->file_index))
 			return -EINVAL;
 
-		bic->start = READ_ONCE(sqe->addr);
-		bic->len = READ_ONCE(sqe->addr3);
+		__unsafe {
+			bic->start = READ_ONCE(sqe->addr);
+			bic->len = READ_ONCE(sqe->addr3);
+		}
 	}
 
 	bic->res = 0;

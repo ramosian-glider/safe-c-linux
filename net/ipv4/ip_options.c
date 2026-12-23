@@ -44,10 +44,20 @@
 void ip_options_build(struct sk_buff *skb, struct ip_options *opt,
 		      __be32 daddr, struct rtable *rt)
 {
-	unsigned char *iph = skb_network_header(skb);
+	unsigned char *iph;
+
+	__unsafe {
+		iph = __unsafe_forge_bidi_indexable(unsigned char *,
+						    skb_network_header(skb),
+						    skb_end_pointer(skb) - skb_network_header(skb));
+	}
 
 	memcpy(&(IPCB(skb)->opt), opt, sizeof(struct ip_options));
-	memcpy(iph + sizeof(struct iphdr), opt->__data, opt->optlen);
+	__unsafe {
+		memcpy(iph + sizeof(struct iphdr),
+		       __unsafe_forge_bidi_indexable(const unsigned char *, opt->__data, opt->optlen),
+		       opt->optlen);
+	}
 	opt = &(IPCB(skb)->opt);
 
 	if (opt->srr)
@@ -77,7 +87,8 @@ void ip_options_build(struct sk_buff *skb, struct ip_options *opt,
 int __ip_options_echo(struct net *net, struct ip_options *dopt,
 		      struct sk_buff *skb, const struct ip_options *sopt)
 {
-	unsigned char *sptr, *dptr;
+	unsigned char *sptr;
+	unsigned char *dptr;
 	int soffset, doffset;
 	int	optlen;
 
@@ -86,8 +97,12 @@ int __ip_options_echo(struct net *net, struct ip_options *dopt,
 	if (sopt->optlen == 0)
 		return 0;
 
-	sptr = skb_network_header(skb);
-	dptr = dopt->__data;
+	__unsafe {
+		sptr = __unsafe_forge_bidi_indexable(unsigned char *,
+						     skb_network_header(skb),
+						     skb_end_pointer(skb) - skb_network_header(skb));
+		dptr = dopt->__data;
+	}
 
 	if (sopt->rr) {
 		optlen  = sptr[sopt->rr+1];
@@ -141,8 +156,8 @@ int __ip_options_echo(struct net *net, struct ip_options *dopt,
 		dopt->optlen += optlen;
 	}
 	if (sopt->srr) {
-		unsigned char *start = sptr+sopt->srr;
-		__be32 faddr;
+		unsigned char *start = sptr + sopt->srr;
+		__be32 faddr = 0;
 
 		optlen  = start[1];
 		soffset = start[2];
@@ -157,9 +172,11 @@ int __ip_options_echo(struct net *net, struct ip_options *dopt,
 			/*
 			 * RFC1812 requires to fix illegal source routes.
 			 */
-			if (memcmp(&ip_hdr(skb)->saddr,
-				   &start[soffset + 3], 4) == 0)
-				doffset -= 4;
+			__unsafe {
+				if (memcmp(&ip_hdr(skb)->saddr,
+					   &start[soffset + 3], 4) == 0)
+					doffset -= 4;
+			}
 		}
 		if (doffset > 3) {
 			dopt->faddr = faddr;
@@ -194,10 +211,17 @@ int __ip_options_echo(struct net *net, struct ip_options *dopt,
 
 void ip_options_fragment(struct sk_buff *skb)
 {
-	unsigned char *optptr = skb_network_header(skb) + sizeof(struct iphdr);
+	unsigned char *optptr;
 	struct ip_options *opt = &(IPCB(skb)->opt);
 	int  l = opt->optlen;
 	int  optlen;
+
+	__unsafe {
+		unsigned char *nh = __unsafe_forge_bidi_indexable(unsigned char *,
+								  skb_network_header(skb),
+								  skb_end_pointer(skb) - skb_network_header(skb));
+		optptr = nh + sizeof(struct iphdr);
+	}
 
 	while (l > 0) {
 		switch (*optptr) {
@@ -251,9 +275,15 @@ int __ip_options_compile(struct net *net,
 
 	if (skb) {
 		rt = skb_rtable(skb);
-		optptr = (unsigned char *)&(ip_hdr(skb)[1]);
-	} else
-		optptr = opt->__data;
+		__unsafe {
+			unsigned char *nh = __unsafe_forge_bidi_indexable(unsigned char *,
+									  skb_network_header(skb),
+									  skb_end_pointer(skb) - skb_network_header(skb));
+			optptr = nh + sizeof(struct iphdr);
+		}
+	} else {
+		__unsafe { optptr = opt->__data; }
+	}
 	iph = optptr - sizeof(struct iphdr);
 
 	for (l = opt->optlen; l > 0; ) {
@@ -433,9 +463,19 @@ int __ip_options_compile(struct net *net,
 				goto error;
 			}
 			opt->cipso = optptr - iph;
-			if (cipso_v4_validate(skb, &optptr)) {
-				pp_ptr = optptr;
-				goto error;
+			{
+				unsigned char *__single cipso_ptr = optptr;
+				int cerr = cipso_v4_validate(skb, &cipso_ptr);
+
+				__unsafe {
+					optptr = __unsafe_forge_bidi_indexable(unsigned char *,
+									     cipso_ptr,
+									     optptr + l - cipso_ptr);
+				}
+				if (cerr) {
+					pp_ptr = optptr;
+					goto error;
+				}
 			}
 			break;
 		case IPOPT_SEC:
@@ -482,19 +522,25 @@ EXPORT_SYMBOL(ip_options_compile);
 void ip_options_undo(struct ip_options *opt)
 {
 	if (opt->srr) {
-		unsigned char *optptr = opt->__data + opt->srr - sizeof(struct iphdr);
+		unsigned char *optptr;
+
+		__unsafe { optptr = opt->__data + opt->srr - sizeof(struct iphdr); }
 
 		memmove(optptr + 7, optptr + 3, optptr[1] - 7);
 		memcpy(optptr + 3, &opt->faddr, 4);
 	}
 	if (opt->rr_needaddr) {
-		unsigned char *optptr = opt->__data + opt->rr - sizeof(struct iphdr);
+		unsigned char *optptr;
+
+		__unsafe { optptr = opt->__data + opt->rr - sizeof(struct iphdr); }
 
 		optptr[2] -= 4;
 		memset(&optptr[optptr[2] - 1], 0, 4);
 	}
 	if (opt->ts) {
-		unsigned char *optptr = opt->__data + opt->ts - sizeof(struct iphdr);
+		unsigned char *optptr;
+
+		__unsafe { optptr = opt->__data + opt->ts - sizeof(struct iphdr); }
 
 		if (opt->ts_needtime) {
 			optptr[2] -= 4;
@@ -518,13 +564,24 @@ int ip_options_get(struct net *net, struct ip_options_rcu **optp,
 		       GFP_KERNEL);
 	if (!opt)
 		return -ENOMEM;
-	if (optlen && copy_from_sockptr(opt->opt.__data, data, optlen)) {
-		kfree(opt);
-		return -EFAULT;
+	__unsafe {
+		if (optlen &&
+		    copy_from_sockptr(__unsafe_forge_bidi_indexable(unsigned char *,
+								    opt->opt.__data,
+								    optlen),
+				      data, optlen)) {
+			kfree(opt);
+			return -EFAULT;
+		}
 	}
 
-	while (optlen & 3)
-		opt->opt.__data[optlen++] = IPOPT_END;
+	__unsafe {
+		unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+								 opt->opt.__data,
+								 (optlen + 3) & ~3);
+		while (optlen & 3)
+			d[optlen++] = IPOPT_END;
+	}
 	opt->opt.optlen = optlen;
 	if (optlen && ip_options_compile(net, &opt->opt, NULL)) {
 		kfree(opt);
@@ -544,10 +601,16 @@ void ip_forward_options(struct sk_buff *skb)
 	struct   ip_options *opt	= &(IPCB(skb)->opt);
 	unsigned char *optptr;
 	struct rtable *rt = skb_rtable(skb);
-	unsigned char *raw = skb_network_header(skb);
+	unsigned char *raw;
+
+	__unsafe {
+		raw = __unsafe_forge_bidi_indexable(unsigned char *,
+						    skb_network_header(skb),
+						    skb_end_pointer(skb) - skb_network_header(skb));
+	}
 
 	if (opt->rr_needaddr) {
-		optptr = (unsigned char *)raw + opt->rr;
+		optptr = raw + opt->rr;
 		ip_rt_get_source(&optptr[optptr[2]-5], skb, rt);
 		opt->is_changed = 1;
 	}
@@ -590,13 +653,20 @@ int ip_options_rcv_srr(struct sk_buff *skb, struct net_device *dev)
 {
 	struct ip_options *opt = &(IPCB(skb)->opt);
 	int srrspace, srrptr;
-	__be32 nexthop;
+	__be32 nexthop = 0;
 	struct iphdr *iph = ip_hdr(skb);
-	unsigned char *optptr = skb_network_header(skb) + opt->srr;
+	unsigned char *optptr;
 	struct rtable *rt = skb_rtable(skb);
 	struct rtable *rt2;
 	unsigned long orefdst;
 	int err;
+
+	__unsafe {
+		unsigned char *nh = __unsafe_forge_bidi_indexable(unsigned char *,
+								  skb_network_header(skb),
+								  skb_end_pointer(skb) - skb_network_header(skb));
+		optptr = nh + opt->srr;
+	}
 
 	if (!rt)
 		return 0;

@@ -21,7 +21,9 @@ struct uuidcmp {
 static int __init match_dev_by_uuid(struct device *dev, const void *data)
 {
 	struct block_device *bdev = dev_to_bdev(dev);
-	const struct uuidcmp *cmp = data;
+	const struct uuidcmp *__single cmp;
+
+	__unsafe { cmp = data; }
 
 	if (!bdev->bd_meta_info ||
 	    strncasecmp(cmp->uuid, bdev->bd_meta_info->uuid, cmp->len))
@@ -48,19 +50,32 @@ static int __init devt_from_partuuid(const char *uuid_str, dev_t *devt)
 	struct uuidcmp cmp;
 	struct device *dev = NULL;
 	int offset = 0;
-	char *slash;
+	const char *__single __null_terminated slash;
 
 	cmp.uuid = uuid_str;
 
 	slash = strchr(uuid_str, '/');
 	/* Check for optional partition number offset attributes. */
 	if (slash) {
+		const char *__single __null_terminated after_slash = slash;
+		const char *__single __null_terminated p = uuid_str;
 		char c = 0;
+		int len = 0;
+		int parsed;
 
+		after_slash++;
 		/* Explicitly fail on poor PARTUUID syntax. */
-		if (sscanf(slash + 1, "PARTNROFF=%d%c", &offset, &c) != 1)
+		__unsafe {
+			parsed = sscanf(after_slash, "PARTNROFF=%d%c", &offset,
+					&c);
+		}
+		if (parsed != 1)
 			goto out_invalid;
-		cmp.len = slash - uuid_str;
+		while (*p && *p != '/') {
+			p++;
+			len++;
+		}
+		cmp.len = len;
 	} else {
 		cmp.len = strlen(uuid_str);
 	}
@@ -102,10 +117,14 @@ out_invalid:
 static int __init match_dev_by_label(struct device *dev, const void *data)
 {
 	struct block_device *bdev = dev_to_bdev(dev);
-	const char *label = data;
+	const char *__single label;
 
-	if (!bdev->bd_meta_info || strcmp(label, bdev->bd_meta_info->volname))
-		return 0;
+	__unsafe {
+		label = data;
+		if (!bdev->bd_meta_info ||
+		    strcmp(label, bdev->bd_meta_info->volname))
+			return 0;
+	}
 	return 1;
 }
 
@@ -113,7 +132,9 @@ static int __init devt_from_partlabel(const char *label, dev_t *devt)
 {
 	struct device *dev;
 
-	dev = class_find_device(&block_class, NULL, label, &match_dev_by_label);
+	dev = class_find_device(&block_class, NULL,
+				__null_terminated_to_indexable(label),
+				&match_dev_by_label);
 	if (!dev)
 		return -ENODEV;
 	*devt = dev->devt;
@@ -158,7 +179,7 @@ static int __init devt_from_devname(const char *name, dev_t *devt)
 
 	if (strlen(name) > 31)
 		return -EINVAL;
-	strcpy(s, name);
+	snprintf(s, sizeof(s), "%s", name);
 	for (p = s; *p; p++) {
 		if (*p == '/')
 			*p = '!';
@@ -197,7 +218,7 @@ static int __init devt_from_devname(const char *name, dev_t *devt)
 static int __init devt_from_devnum(const char *name, dev_t *devt)
 {
 	unsigned maj, min, offset;
-	char *p, dummy;
+	char *__single p, dummy;
 
 	if (sscanf(name, "%u:%u%c", &maj, &min, &dummy) == 2 ||
 	    sscanf(name, "%u:%u:%u:%c", &maj, &min, &offset, &dummy) == 3) {
@@ -241,14 +262,21 @@ static int __init devt_from_devnum(const char *name, dev_t *devt)
  *	name contains slashes, the device name has them replaced with
  *	bangs.
  */
+static inline __init const char *early_skip_prefix(const char *s, size_t n)
+{
+	while (n-- && *s)
+		s++;
+	return s;
+}
+
 int __init early_lookup_bdev(const char *name, dev_t *devt)
 {
 	if (strncmp(name, "PARTUUID=", 9) == 0)
-		return devt_from_partuuid(name + 9, devt);
+		return devt_from_partuuid(early_skip_prefix(name, 9), devt);
 	if (strncmp(name, "PARTLABEL=", 10) == 0)
-		return devt_from_partlabel(name + 10, devt);
+		return devt_from_partlabel(early_skip_prefix(name, 10), devt);
 	if (strncmp(name, "/dev/", 5) == 0)
-		return devt_from_devname(name + 5, devt);
+		return devt_from_devname(early_skip_prefix(name, 5), devt);
 	return devt_from_devnum(name, devt);
 }
 
@@ -277,7 +305,7 @@ void __init printk_all_partitions(void)
 	class_dev_iter_init(&iter, &block_class, NULL, &disk_type);
 	while ((dev = class_dev_iter_next(&iter))) {
 		struct gendisk *disk = dev_to_disk(dev);
-		struct block_device *part;
+		struct block_device *__single part;
 		char devt_buf[BDEVT_SIZE];
 		unsigned long idx;
 
@@ -293,22 +321,24 @@ void __init printk_all_partitions(void)
 		 * hex - the same format as the root= option takes.
 		 */
 		rcu_read_lock();
-		xa_for_each(&disk->part_tbl, idx, part) {
-			if (!bdev_nr_sectors(part))
-				continue;
-			printk("%s%s %10llu %pg %s",
-			       bdev_is_partition(part) ? "  " : "",
-			       bdevt_str(part->bd_dev, devt_buf),
-			       bdev_nr_sectors(part) >> 1, part,
-			       part->bd_meta_info ?
-					part->bd_meta_info->uuid : "");
-			if (bdev_is_partition(part))
-				printk("\n");
-			else if (dev->parent && dev->parent->driver)
-				printk(" driver: %s\n",
-					dev->parent->driver->name);
-			else
-				printk(" (driver?)\n");
+		__unsafe {
+			xa_for_each(&disk->part_tbl, idx, part) {
+				if (!bdev_nr_sectors(part))
+					continue;
+				printk("%s%s %10llu %pg %s",
+				       bdev_is_partition(part) ? "  " : "",
+				       bdevt_str(part->bd_dev, devt_buf),
+				       bdev_nr_sectors(part) >> 1, part,
+				       part->bd_meta_info ?
+						part->bd_meta_info->uuid : "");
+				if (bdev_is_partition(part))
+					printk("\n");
+				else if (dev->parent && dev->parent->driver)
+					printk(" driver: %s\n",
+						dev->parent->driver->name);
+				else
+					printk(" (driver?)\n");
+			}
 		}
 		rcu_read_unlock();
 	}

@@ -181,7 +181,7 @@ struct gendisk {
 
 	struct backing_dev_info	*_Unchecked bdi;
 	struct kobject queue_kobj;	/* the queue/ directory */
-	struct kobject *_Unchecked slave_dir;
+	struct kobject *_Unchecked __safec_nullable slave_dir;
 #ifdef CONFIG_BLOCK_HOLDER_DEPRECATED
 	struct list_head slave_bdevs;
 #endif
@@ -227,7 +227,7 @@ struct gendisk {
 	 * Independent sector access ranges. This is always NULL for
 	 * devices that do not have multiple independent access ranges.
 	 */
-	struct blk_independent_access_ranges *_Unchecked ia_ranges;
+	struct blk_independent_access_ranges *_Unchecked __safec_nullable ia_ranges;
 
 #ifdef CONFIG_BLK_ERROR_INJECTION
 	struct mutex		error_injection_lock;
@@ -485,7 +485,7 @@ struct blk_independent_access_ranges {
 	struct kobject				kobj;
 	bool					sysfs_registered;
 	unsigned int				nr_ia_ranges;
-	struct blk_independent_access_range	ia_range[];
+	struct blk_independent_access_range	ia_range[] __safec_counted_by(nr_ia_ranges);
 };
 
 struct request_queue;
@@ -901,27 +901,7 @@ static inline unsigned int blk_boundary_sectors_left(sector_t offset,
  *
  * Context: process context.
  */
-static inline struct queue_limits
-queue_limits_start_update(struct request_queue *q)
-	__acquires(&q->limits_lock);
-int queue_limits_commit_update_frozen(struct request_queue *q,
-		struct queue_limits *lim) __releases(&q->limits_lock);
-int queue_limits_commit_update(struct request_queue *q,
-		struct queue_limits *lim) __releases(&q->limits_lock);
-int queue_limits_set(struct request_queue *q, struct queue_limits *lim)
-	__must_not_hold(&q->limits_lock);
-int blk_validate_limits(struct queue_limits *lim);
-
-/**
- * queue_limits_cancel_update - cancel an atomic update of queue limits
- * @q:		queue to update
- *
- * This functions cancels an atomic update of the queue limits started by
- * queue_limits_start_update() and should be used when an error occurs after
- * starting update.
- */
-static inline void queue_limits_cancel_update(struct request_queue *q)
-	__releases(&q->limits_lock);
+/* queue_limits_* declarations follow struct request_queue below. */
 
 /*
  * These helpers are for drivers that have sloppy feature negotiation and might
@@ -1179,41 +1159,41 @@ enum blk_unique_id {
 };
 
 struct block_device_operations {
-	void (*submit_bio)(struct bio *bio);
-	int (*poll_bio)(struct bio *bio, struct io_comp_batch *iob,
+	void (*__safec_nullable submit_bio)(struct bio *bio);
+	int (*__safec_nullable poll_bio)(struct bio *bio, struct io_comp_batch *iob,
 			unsigned int flags);
-	int (*open)(struct gendisk *disk, blk_mode_t mode);
-	void (*release)(struct gendisk *disk);
-	int (*ioctl)(struct block_device *bdev, blk_mode_t mode,
+	int (*__safec_nullable open)(struct gendisk *disk, blk_mode_t mode);
+	void (*__safec_nullable release)(struct gendisk *disk);
+	int (*__safec_nullable ioctl)(struct block_device *bdev, blk_mode_t mode,
 			unsigned cmd, unsigned long arg);
-	int (*compat_ioctl)(struct block_device *bdev, blk_mode_t mode,
+	int (*__safec_nullable compat_ioctl)(struct block_device *bdev, blk_mode_t mode,
 			unsigned cmd, unsigned long arg);
-	unsigned int (*check_events) (struct gendisk *disk,
+	unsigned int (*__safec_nullable check_events) (struct gendisk *disk,
 				      unsigned int clearing);
-	void (*unlock_native_capacity) (struct gendisk *);
-	int (*getgeo)(struct gendisk *, struct hd_geometry *);
-	int (*set_read_only)(struct block_device *bdev, bool ro);
-	void (*free_disk)(struct gendisk *disk);
+	void (*__safec_nullable unlock_native_capacity) (struct gendisk *);
+	int (*__safec_nullable getgeo)(struct gendisk *, struct hd_geometry *);
+	int (*__safec_nullable set_read_only)(struct block_device *bdev, bool ro);
+	void (*__safec_nullable free_disk)(struct gendisk *disk);
 	/* this callback is with swap_lock and sometimes page table lock held */
-	void (*swap_slot_free_notify) (struct block_device *, unsigned long);
-	int (*report_zones)(struct gendisk *, sector_t sector,
+	void (*__safec_nullable swap_slot_free_notify) (struct block_device *, unsigned long);
+	int (*__safec_nullable report_zones)(struct gendisk *, sector_t sector,
 			    unsigned int nr_zones,
 			    struct blk_report_zones_args *args);
-	char *(*devnode)(struct gendisk *disk, umode_t *mode);
+	char *__safec_nullable (*__safec_nullable devnode)(struct gendisk *disk, umode_t *mode);
 	/* returns the length of the identifier or a negative errno: */
-	int (*get_unique_id)(struct gendisk *disk, u8 id[16],
+	int (*__safec_nullable get_unique_id)(struct gendisk *disk, u8 id[16],
 			enum blk_unique_id id_type);
-	int (*init_dma_buf_io_ctx)(struct block_device *,
+	int (*__safec_nullable init_dma_buf_io_ctx)(struct block_device *,
 				   struct dma_buf_io_ctx *);
-	struct module *_Unchecked owner;
-	const struct pr_ops *_Unchecked pr_ops;
+	struct module *_Unchecked __safec_nullable owner;
+	const struct pr_ops *_Unchecked __safec_nullable pr_ops;
 
 	/*
 	 * Special callback for probing GPT entry at a given sector.
 	 * Needed by Android devices, used by GPT scanner and MMC blk
 	 * driver.
 	 */
-	int (*alternative_gpt_sector)(struct gendisk *disk, sector_t *sector);
+	int (*__safec_nullable alternative_gpt_sector)(struct gendisk *disk, sector_t *sector);
 };
 
 #ifdef CONFIG_COMPAT
@@ -1585,6 +1565,14 @@ static inline void queue_limits_cancel_update(struct request_queue *q)
 {
 	mutex_unlock(&q->limits_lock);
 }
+
+int queue_limits_commit_update_frozen(struct request_queue *q,
+		struct queue_limits *lim) __releases(&q->limits_lock);
+int queue_limits_commit_update(struct request_queue *q,
+		struct queue_limits *lim) __releases(&q->limits_lock);
+int queue_limits_set(struct request_queue *q, struct queue_limits *lim)
+	__must_not_hold(&q->limits_lock);
+int blk_validate_limits(struct queue_limits *lim);
 
 static inline void blk_queue_disable_discard(struct request_queue *q)
 {

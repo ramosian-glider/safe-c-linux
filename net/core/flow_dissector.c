@@ -43,24 +43,26 @@ static void dissector_set_key(struct flow_dissector *flow_dissector,
 	flow_dissector->used_keys |= (1ULL << key_id);
 }
 
-void skb_flow_dissector_init(struct flow_dissector *flow_dissector,
+__unsafe void skb_flow_dissector_init(struct flow_dissector *flow_dissector,
 			     const struct flow_dissector_key *key,
 			     unsigned int key_count)
 {
+	const struct flow_dissector_key *__unsafe_indexable k =
+		(const struct flow_dissector_key *__unsafe_indexable)key;
 	unsigned int i;
 
 	memset(flow_dissector, 0, sizeof(*flow_dissector));
 
-	for (i = 0; i < key_count; i++, key++) {
+	for (i = 0; i < key_count; i++, k++) {
 		/* User should make sure that every key target offset is within
 		 * boundaries of unsigned short.
 		 */
-		BUG_ON(key->offset > USHRT_MAX);
+		BUG_ON(k->offset > USHRT_MAX);
 		BUG_ON(dissector_uses_key(flow_dissector,
-					  key->key_id));
+					  k->key_id));
 
-		dissector_set_key(flow_dissector, key->key_id);
-		flow_dissector->offset[key->key_id] = key->offset;
+		dissector_set_key(flow_dissector, k->key_id);
+		flow_dissector->offset[k->key_id] = k->offset;
 	}
 
 	/* Ensure that the dissector always includes control and basic key.
@@ -116,7 +118,7 @@ int flow_dissector_bpf_prog_attach_check(struct net *net,
  * The function will try to retrieve the ports at offset thoff + poff where poff
  * is the protocol port offset returned from proto_ports_offset
  */
-__be32 skb_flow_get_ports(const struct sk_buff *skb, int thoff, u8 ip_proto,
+__unsafe __be32 skb_flow_get_ports(const struct sk_buff *skb, int thoff, u8 ip_proto,
 			  const void *data, int hlen)
 {
 	int poff = proto_ports_offset(ip_proto);
@@ -127,7 +129,7 @@ __be32 skb_flow_get_ports(const struct sk_buff *skb, int thoff, u8 ip_proto,
 	}
 
 	if (poff >= 0) {
-		__be32 *ports, _ports;
+		__be32 *__single ports, _ports;
 
 		ports = __skb_header_pointer(skb, thoff + poff,
 					     sizeof(_ports), data, hlen, &_ports);
@@ -162,11 +164,11 @@ static bool icmp_has_id(u8 type)
  * @thoff: offset to extract at
  * @hlen: packet header length
  */
-void skb_flow_get_icmp_tci(const struct sk_buff *skb,
+__unsafe void skb_flow_get_icmp_tci(const struct sk_buff *skb,
 			   struct flow_dissector_key_icmp *key_icmp,
 			   const void *data, int thoff, int hlen)
 {
-	struct icmphdr *ih, _ih;
+	struct icmphdr *__single ih, _ih;
 
 	ih = __skb_header_pointer(skb, thoff, sizeof(_ih), data, hlen, &_ih);
 	if (!ih)
@@ -188,12 +190,12 @@ EXPORT_SYMBOL(skb_flow_get_icmp_tci);
 /* If FLOW_DISSECTOR_KEY_ICMP is set, dissect an ICMP packet
  * using skb_flow_get_icmp_tci().
  */
-static void __skb_flow_dissect_icmp(const struct sk_buff *skb,
+__unsafe static void __skb_flow_dissect_icmp(const struct sk_buff *skb,
 				    struct flow_dissector *flow_dissector,
 				    void *target_container, const void *data,
 				    int thoff, int hlen)
 {
-	struct flow_dissector_key_icmp *key_icmp;
+	struct flow_dissector_key_icmp *__single key_icmp;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ICMP))
 		return;
@@ -205,13 +207,13 @@ static void __skb_flow_dissect_icmp(const struct sk_buff *skb,
 	skb_flow_get_icmp_tci(skb, key_icmp, data, thoff, hlen);
 }
 
-static void __skb_flow_dissect_ah(const struct sk_buff *skb,
+__unsafe static void __skb_flow_dissect_ah(const struct sk_buff *skb,
 				  struct flow_dissector *flow_dissector,
 				  void *target_container, const void *data,
 				  int nhoff, int hlen)
 {
-	struct flow_dissector_key_ipsec *key_ah;
-	struct ip_auth_hdr _hdr, *hdr;
+	struct flow_dissector_key_ipsec *__single key_ah;
+	struct ip_auth_hdr _hdr, *__single hdr;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_IPSEC))
 		return;
@@ -227,13 +229,13 @@ static void __skb_flow_dissect_ah(const struct sk_buff *skb,
 	key_ah->spi = hdr->spi;
 }
 
-static void __skb_flow_dissect_esp(const struct sk_buff *skb,
+__unsafe static void __skb_flow_dissect_esp(const struct sk_buff *skb,
 				   struct flow_dissector *flow_dissector,
 				   void *target_container, const void *data,
 				   int nhoff, int hlen)
 {
-	struct flow_dissector_key_ipsec *key_esp;
-	struct ip_esp_hdr _hdr, *hdr;
+	struct flow_dissector_key_ipsec *__single key_esp;
+	struct ip_esp_hdr _hdr, *__single hdr;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_IPSEC))
 		return;
@@ -249,15 +251,15 @@ static void __skb_flow_dissect_esp(const struct sk_buff *skb,
 	key_esp->spi = hdr->spi;
 }
 
-static void __skb_flow_dissect_l2tpv3(const struct sk_buff *skb,
+__unsafe static void __skb_flow_dissect_l2tpv3(const struct sk_buff *skb,
 				      struct flow_dissector *flow_dissector,
 				      void *target_container, const void *data,
 				      int nhoff, int hlen)
 {
-	struct flow_dissector_key_l2tpv3 *key_l2tpv3;
+	struct flow_dissector_key_l2tpv3 *__single key_l2tpv3;
 	struct {
 		__be32 session_id;
-	} *hdr, _hdr;
+	} *__single hdr, _hdr;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_L2TPV3))
 		return;
@@ -273,11 +275,11 @@ static void __skb_flow_dissect_l2tpv3(const struct sk_buff *skb,
 	key_l2tpv3->session_id = hdr->session_id;
 }
 
-void skb_flow_dissect_meta(const struct sk_buff *skb,
+__unsafe void skb_flow_dissect_meta(const struct sk_buff *skb,
 			   struct flow_dissector *flow_dissector,
 			   void *target_container)
 {
-	struct flow_dissector_key_meta *meta;
+	struct flow_dissector_key_meta *__single meta;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_META))
 		return;
@@ -298,13 +300,13 @@ void skb_flow_dissect_meta(const struct sk_buff *skb,
 }
 EXPORT_SYMBOL(skb_flow_dissect_meta);
 
-static void
+__unsafe static void
 skb_flow_dissect_set_enc_control(enum flow_dissector_key_id type,
 				 u32 ctrl_flags,
 				 struct flow_dissector *flow_dissector,
 				 void *target_container)
 {
-	struct flow_dissector_key_control *ctrl;
+	struct flow_dissector_key_control *__single ctrl;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ENC_CONTROL))
 		return;
@@ -362,7 +364,7 @@ skb_flow_dissect_ct(const struct sk_buff *skb,
 }
 EXPORT_SYMBOL(skb_flow_dissect_ct);
 
-void
+__unsafe void
 skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 			     struct flow_dissector *flow_dissector,
 			     void *target_container)
@@ -410,7 +412,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 						 target_container);
 		if (dissector_uses_key(flow_dissector,
 				       FLOW_DISSECTOR_KEY_ENC_IPV4_ADDRS)) {
-			struct flow_dissector_key_ipv4_addrs *ipv4;
+			struct flow_dissector_key_ipv4_addrs *__single ipv4;
 
 			ipv4 = skb_flow_dissector_target(flow_dissector,
 							 FLOW_DISSECTOR_KEY_ENC_IPV4_ADDRS,
@@ -425,7 +427,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 						 target_container);
 		if (dissector_uses_key(flow_dissector,
 				       FLOW_DISSECTOR_KEY_ENC_IPV6_ADDRS)) {
-			struct flow_dissector_key_ipv6_addrs *ipv6;
+			struct flow_dissector_key_ipv6_addrs *__single ipv6;
 
 			ipv6 = skb_flow_dissector_target(flow_dissector,
 							 FLOW_DISSECTOR_KEY_ENC_IPV6_ADDRS,
@@ -441,7 +443,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 	}
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ENC_KEYID)) {
-		struct flow_dissector_key_keyid *keyid;
+		struct flow_dissector_key_keyid *__single keyid;
 
 		keyid = skb_flow_dissector_target(flow_dissector,
 						  FLOW_DISSECTOR_KEY_ENC_KEYID,
@@ -450,7 +452,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 	}
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ENC_PORTS)) {
-		struct flow_dissector_key_ports *tp;
+		struct flow_dissector_key_ports *__single tp;
 
 		tp = skb_flow_dissector_target(flow_dissector,
 					       FLOW_DISSECTOR_KEY_ENC_PORTS,
@@ -460,7 +462,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 	}
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ENC_IP)) {
-		struct flow_dissector_key_ip *ip;
+		struct flow_dissector_key_ip *__single ip;
 
 		ip = skb_flow_dissector_target(flow_dissector,
 					       FLOW_DISSECTOR_KEY_ENC_IP,
@@ -470,7 +472,7 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 	}
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ENC_OPTS)) {
-		struct flow_dissector_key_enc_opts *enc_opt;
+		struct flow_dissector_key_enc_opts *__single enc_opt;
 		IP_TUNNEL_DECLARE_FLAGS(flags) = { };
 		u32 val;
 
@@ -494,11 +496,11 @@ skb_flow_dissect_tunnel_info(const struct sk_buff *skb,
 }
 EXPORT_SYMBOL(skb_flow_dissect_tunnel_info);
 
-void skb_flow_dissect_hash(const struct sk_buff *skb,
+__unsafe void skb_flow_dissect_hash(const struct sk_buff *skb,
 			   struct flow_dissector *flow_dissector,
 			   void *target_container)
 {
-	struct flow_dissector_key_hash *key;
+	struct flow_dissector_key_hash *__single key;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_HASH))
 		return;
@@ -511,13 +513,13 @@ void skb_flow_dissect_hash(const struct sk_buff *skb,
 }
 EXPORT_SYMBOL(skb_flow_dissect_hash);
 
-static enum flow_dissect_ret
+__unsafe static enum flow_dissect_ret
 __skb_flow_dissect_mpls(const struct sk_buff *skb,
 			struct flow_dissector *flow_dissector,
 			void *target_container, const void *data, int nhoff,
 			int hlen, int lse_index, bool *entropy_label)
 {
-	struct mpls_label *hdr, _hdr;
+	struct mpls_label *__single hdr, _hdr;
 	u32 entry, label, bos;
 
 	if (!dissector_uses_key(flow_dissector,
@@ -538,7 +540,7 @@ __skb_flow_dissect_mpls(const struct sk_buff *skb,
 	bos = (entry & MPLS_LS_S_MASK) >> MPLS_LS_S_SHIFT;
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_MPLS)) {
-		struct flow_dissector_key_mpls *key_mpls;
+		struct flow_dissector_key_mpls *__single key_mpls;
 		struct flow_dissector_mpls_lse *lse;
 
 		key_mpls = skb_flow_dissector_target(flow_dissector,
@@ -556,7 +558,7 @@ __skb_flow_dissect_mpls(const struct sk_buff *skb,
 	if (*entropy_label &&
 	    dissector_uses_key(flow_dissector,
 			       FLOW_DISSECTOR_KEY_MPLS_ENTROPY)) {
-		struct flow_dissector_key_keyid *key_keyid;
+		struct flow_dissector_key_keyid *__single key_keyid;
 
 		key_keyid = skb_flow_dissector_target(flow_dissector,
 						      FLOW_DISSECTOR_KEY_MPLS_ENTROPY,
@@ -569,20 +571,20 @@ __skb_flow_dissect_mpls(const struct sk_buff *skb,
 	return bos ? FLOW_DISSECT_RET_OUT_GOOD : FLOW_DISSECT_RET_PROTO_AGAIN;
 }
 
-static enum flow_dissect_ret
+__unsafe static enum flow_dissect_ret
 __skb_flow_dissect_arp(const struct sk_buff *skb,
 		       struct flow_dissector *flow_dissector,
 		       void *target_container, const void *data,
 		       int nhoff, int hlen)
 {
-	struct flow_dissector_key_arp *key_arp;
+	struct flow_dissector_key_arp *__single key_arp;
 	struct {
 		unsigned char ar_sha[ETH_ALEN];
 		unsigned char ar_sip[4];
 		unsigned char ar_tha[ETH_ALEN];
 		unsigned char ar_tip[4];
-	} *arp_eth, _arp_eth;
-	const struct arphdr *arp;
+	} *__single arp_eth, _arp_eth;
+	const struct arphdr *__single arp;
 	struct arphdr _arp;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_ARP))
@@ -625,13 +627,13 @@ __skb_flow_dissect_arp(const struct sk_buff *skb,
 	return FLOW_DISSECT_RET_OUT_GOOD;
 }
 
-static enum flow_dissect_ret
+__unsafe static enum flow_dissect_ret
 __skb_flow_dissect_cfm(const struct sk_buff *skb,
 		       struct flow_dissector *flow_dissector,
 		       void *target_container, const void *data,
 		       int nhoff, int hlen)
 {
-	struct flow_dissector_key_cfm *key, *hdr, _hdr;
+	struct flow_dissector_key_cfm *__single key, *__single hdr, _hdr;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_CFM))
 		return FLOW_DISSECT_RET_OUT_GOOD;
@@ -649,7 +651,7 @@ __skb_flow_dissect_cfm(const struct sk_buff *skb,
 	return FLOW_DISSECT_RET_OUT_GOOD;
 }
 
-static enum flow_dissect_ret
+__unsafe static enum flow_dissect_ret
 __skb_flow_dissect_gre(const struct sk_buff *skb,
 		       struct flow_dissector_key_control *key_control,
 		       struct flow_dissector *flow_dissector,
@@ -657,8 +659,8 @@ __skb_flow_dissect_gre(const struct sk_buff *skb,
 		       __be16 *p_proto, int *p_nhoff, int *p_hlen,
 		       unsigned int flags)
 {
-	struct flow_dissector_key_keyid *key_keyid;
-	struct gre_base_hdr *hdr, _hdr;
+	struct flow_dissector_key_keyid *__single key_keyid;
+	struct gre_base_hdr *__single hdr, _hdr;
 	int offset = 0;
 	u16 gre_ver;
 
@@ -690,7 +692,7 @@ __skb_flow_dissect_gre(const struct sk_buff *skb,
 			  sizeof_field(struct gre_full_hdr, reserved1);
 
 	if (hdr->flags & GRE_KEY) {
-		const __be32 *keyid;
+		const __be32 *__single keyid;
 		__be32 _keyid;
 
 		keyid = __skb_header_pointer(skb, *p_nhoff + offset,
@@ -717,7 +719,7 @@ __skb_flow_dissect_gre(const struct sk_buff *skb,
 
 	if (gre_ver == 0) {
 		if (*p_proto == htons(ETH_P_TEB)) {
-			const struct ethhdr *eth;
+			const struct ethhdr *__single eth;
 			struct ethhdr _eth;
 
 			eth = __skb_header_pointer(skb, *p_nhoff + offset,
@@ -737,7 +739,7 @@ __skb_flow_dissect_gre(const struct sk_buff *skb,
 		}
 	} else { /* version 1, must be PPTP */
 		u8 _ppp_hdr[PPP_HDRLEN];
-		u8 *ppp_hdr;
+		u8 *__unsafe_indexable ppp_hdr;
 
 		if (hdr->flags & GRE_ACK)
 			offset += sizeof_field(struct pptp_gre_header, ack);
@@ -799,10 +801,13 @@ __skb_flow_dissect_batadv(const struct sk_buff *skb,
 	struct {
 		struct batadv_unicast_packet batadv_unicast;
 		struct ethhdr eth;
-	} *hdr, _hdr;
+	} *__single hdr, _hdr;
 
-	hdr = __skb_header_pointer(skb, *p_nhoff, sizeof(_hdr), data, hlen,
-				   &_hdr);
+	__unsafe {
+		hdr = __unsafe_forge_single(typeof(hdr),
+			__skb_header_pointer(skb, *p_nhoff, sizeof(_hdr), data, hlen,
+					     &_hdr));
+	}
 	if (!hdr)
 		return FLOW_DISSECT_RET_OUT_BAD;
 
@@ -822,14 +827,14 @@ __skb_flow_dissect_batadv(const struct sk_buff *skb,
 	return FLOW_DISSECT_RET_PROTO_AGAIN;
 }
 
-static void
+__unsafe static void
 __skb_flow_dissect_tcp(const struct sk_buff *skb,
 		       struct flow_dissector *flow_dissector,
 		       void *target_container, const void *data,
 		       int thoff, int hlen)
 {
-	struct flow_dissector_key_tcp *key_tcp;
-	struct tcphdr *th, _th;
+	struct flow_dissector_key_tcp *__single key_tcp;
+	struct tcphdr *__single th, _th;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_TCP))
 		return;
@@ -847,14 +852,14 @@ __skb_flow_dissect_tcp(const struct sk_buff *skb,
 	key_tcp->flags = (*(__be16 *) &tcp_flag_word(th) & htons(0x0FFF));
 }
 
-static void
+__unsafe static void
 __skb_flow_dissect_ports(const struct sk_buff *skb,
 			 struct flow_dissector *flow_dissector,
 			 void *target_container, const void *data,
 			 int nhoff, u8 ip_proto, int hlen)
 {
-	struct flow_dissector_key_ports_range *key_ports_range = NULL;
-	struct flow_dissector_key_ports *key_ports = NULL;
+	struct flow_dissector_key_ports_range *__single key_ports_range = NULL;
+	struct flow_dissector_key_ports *__single key_ports = NULL;
 	__be32 ports;
 
 	if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_PORTS))
@@ -879,13 +884,13 @@ __skb_flow_dissect_ports(const struct sk_buff *skb,
 		key_ports_range->tp.ports = ports;
 }
 
-static void
+__unsafe static void
 __skb_flow_dissect_ipv4(const struct sk_buff *skb,
 			struct flow_dissector *flow_dissector,
 			void *target_container, const void *data,
 			const struct iphdr *iph)
 {
-	struct flow_dissector_key_ip *key_ip;
+	struct flow_dissector_key_ip *__single key_ip;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_IP))
 		return;
@@ -897,13 +902,13 @@ __skb_flow_dissect_ipv4(const struct sk_buff *skb,
 	key_ip->ttl = iph->ttl;
 }
 
-static void
+__unsafe static void
 __skb_flow_dissect_ipv6(const struct sk_buff *skb,
 			struct flow_dissector *flow_dissector,
 			void *target_container, const void *data,
 			const struct ipv6hdr *iph)
 {
-	struct flow_dissector_key_ip *key_ip;
+	struct flow_dissector_key_ip *__single key_ip;
 
 	if (!dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_IP))
 		return;
@@ -927,16 +932,16 @@ static bool skb_flow_dissect_allowed(int *num_hdrs)
 	return (*num_hdrs <= MAX_FLOW_DISSECT_HDRS);
 }
 
-static void __skb_flow_bpf_to_target(const struct bpf_flow_keys *flow_keys,
+__unsafe static void __skb_flow_bpf_to_target(const struct bpf_flow_keys *flow_keys,
 				     struct flow_dissector *flow_dissector,
 				     void *target_container)
 {
-	struct flow_dissector_key_ports_range *key_ports_range = NULL;
-	struct flow_dissector_key_ports *key_ports = NULL;
-	struct flow_dissector_key_control *key_control;
-	struct flow_dissector_key_basic *key_basic;
-	struct flow_dissector_key_addrs *key_addrs;
-	struct flow_dissector_key_tags *key_tags;
+	struct flow_dissector_key_ports_range *__single key_ports_range = NULL;
+	struct flow_dissector_key_ports *__single key_ports = NULL;
+	struct flow_dissector_key_control *__single key_control;
+	struct flow_dissector_key_basic *__single key_basic;
+	struct flow_dissector_key_addrs *__single key_addrs;
+	struct flow_dissector_key_tags *__single key_tags;
 
 	key_control = skb_flow_dissector_target(flow_dissector,
 						FLOW_DISSECTOR_KEY_CONTROL,
@@ -1056,17 +1061,17 @@ static bool is_pppoe_ses_hdr_valid(const struct pppoe_hdr *hdr)
  *
  * Caller must take care of zeroing target container memory.
  */
-bool __skb_flow_dissect(const struct net *net,
+__unsafe bool __skb_flow_dissect(const struct net *net,
 			const struct sk_buff *skb,
 			struct flow_dissector *flow_dissector,
 			void *target_container, const void *data,
 			__be16 proto, int nhoff, int hlen, unsigned int flags)
 {
-	struct flow_dissector_key_control *key_control;
-	struct flow_dissector_key_basic *key_basic;
-	struct flow_dissector_key_addrs *key_addrs;
-	struct flow_dissector_key_tags *key_tags;
-	struct flow_dissector_key_vlan *key_vlan;
+	struct flow_dissector_key_control *__single key_control;
+	struct flow_dissector_key_basic *__single key_basic;
+	struct flow_dissector_key_addrs *__single key_addrs;
+	struct flow_dissector_key_tags *__single key_tags;
+	struct flow_dissector_key_vlan *__single key_vlan;
 	enum flow_dissect_ret fdret;
 	enum flow_dissector_key_id dissector_vlan = FLOW_DISSECTOR_KEY_MAX;
 	bool mpls_el = false;
@@ -1144,8 +1149,9 @@ bool __skb_flow_dissect(const struct net *net,
 			struct bpf_flow_keys flow_keys;
 			struct bpf_flow_dissector ctx = {
 				.flow_keys = &flow_keys,
-				.data = data,
-				.data_end = data + hlen,
+				.data = (void *)data,
+				.data_end = __unsafe_forge_single(void *,
+								  (const unsigned char *__unsafe_indexable)data + hlen),
 			};
 			__be16 n_proto = proto;
 			struct bpf_prog *prog;
@@ -1176,7 +1182,7 @@ bool __skb_flow_dissect(const struct net *net,
 
 	if (dissector_uses_key(flow_dissector,
 			       FLOW_DISSECTOR_KEY_ETH_ADDRS)) {
-		struct flow_dissector_key_eth_addrs *key_eth_addrs;
+		struct flow_dissector_key_eth_addrs *__single key_eth_addrs;
 
 		key_eth_addrs = skb_flow_dissector_target(flow_dissector,
 							  FLOW_DISSECTOR_KEY_ETH_ADDRS,
@@ -1195,7 +1201,7 @@ bool __skb_flow_dissect(const struct net *net,
 
 	if (dissector_uses_key(flow_dissector,
 			       FLOW_DISSECTOR_KEY_NUM_OF_VLANS)) {
-		struct flow_dissector_key_num_of_vlans *key_num_of_vlans;
+		struct flow_dissector_key_num_of_vlans *__single key_num_of_vlans;
 
 		key_num_of_vlans = skb_flow_dissector_target(flow_dissector,
 							     FLOW_DISSECTOR_KEY_NUM_OF_VLANS,
@@ -1208,7 +1214,7 @@ proto_again:
 
 	switch (proto) {
 	case htons(ETH_P_IP): {
-		const struct iphdr *iph;
+		const struct iphdr *__single iph;
 		struct iphdr _iph;
 
 		iph = __skb_header_pointer(skb, nhoff, sizeof(_iph), data, hlen, &_iph);
@@ -1256,7 +1262,7 @@ proto_again:
 		break;
 	}
 	case htons(ETH_P_IPV6): {
-		const struct ipv6hdr *iph;
+		const struct ipv6hdr *__single iph;
 		struct ipv6hdr _iph;
 
 		iph = __skb_header_pointer(skb, nhoff, sizeof(_iph), data, hlen, &_iph);
@@ -1307,7 +1313,7 @@ proto_again:
 	}
 	case htons(ETH_P_8021AD):
 	case htons(ETH_P_8021Q): {
-		const struct vlan_hdr *vlan = NULL;
+		const struct vlan_hdr *__single vlan = NULL;
 		struct vlan_hdr _vlan;
 		__be16 saved_vlan_tpid = proto;
 
@@ -1328,7 +1334,7 @@ proto_again:
 
 		if (dissector_uses_key(flow_dissector, FLOW_DISSECTOR_KEY_NUM_OF_VLANS) &&
 		    !(key_control->flags & FLOW_DIS_ENCAPSULATION)) {
-			struct flow_dissector_key_num_of_vlans *key_nvs;
+			struct flow_dissector_key_num_of_vlans *__single key_nvs;
 
 			key_nvs = skb_flow_dissector_target(flow_dissector,
 							    FLOW_DISSECTOR_KEY_NUM_OF_VLANS,
@@ -1371,7 +1377,7 @@ proto_again:
 		struct {
 			struct pppoe_hdr hdr;
 			__be16 proto;
-		} *hdr, _hdr;
+		} *__single hdr, _hdr;
 		u16 ppp_proto;
 
 		hdr = __skb_header_pointer(skb, nhoff, sizeof(_hdr), data, hlen, &_hdr);
@@ -1414,7 +1420,7 @@ proto_again:
 
 		if (dissector_uses_key(flow_dissector,
 				       FLOW_DISSECTOR_KEY_PPPOE)) {
-			struct flow_dissector_key_pppoe *key_pppoe;
+			struct flow_dissector_key_pppoe *__single key_pppoe;
 
 			key_pppoe = skb_flow_dissector_target(flow_dissector,
 							      FLOW_DISSECTOR_KEY_PPPOE,
@@ -1426,7 +1432,7 @@ proto_again:
 		break;
 	}
 	case htons(ETH_P_TIPC): {
-		struct tipc_basic_hdr *hdr, _hdr;
+		struct tipc_basic_hdr *__single hdr, _hdr;
 
 		hdr = __skb_header_pointer(skb, nhoff, sizeof(_hdr),
 					   data, hlen, &_hdr);
@@ -1479,7 +1485,7 @@ proto_again:
 		break;
 
 	case htons(ETH_P_1588): {
-		struct ptp_header *hdr, _hdr;
+		struct ptp_header *__single hdr, _hdr;
 
 		hdr = __skb_header_pointer(skb, nhoff, sizeof(_hdr), data,
 					   hlen, &_hdr);
@@ -1495,7 +1501,7 @@ proto_again:
 
 	case htons(ETH_P_PRP):
 	case htons(ETH_P_HSR): {
-		struct hsr_tag *hdr, _hdr;
+		struct hsr_tag *__single hdr, _hdr;
 
 		hdr = __skb_header_pointer(skb, nhoff, sizeof(_hdr), data, hlen,
 					   &_hdr);
@@ -1555,7 +1561,7 @@ ip_proto_again:
 	case NEXTHDR_HOP:
 	case NEXTHDR_ROUTING:
 	case NEXTHDR_DEST: {
-		u8 _opthdr[2], *opthdr;
+		u8 _opthdr[2], *__unsafe_indexable opthdr;
 
 		if (proto != htons(ETH_P_IPV6))
 			break;
@@ -1574,7 +1580,7 @@ ip_proto_again:
 		break;
 	}
 	case NEXTHDR_FRAGMENT: {
-		struct frag_hdr _fh, *fh;
+		struct frag_hdr _fh, *__single fh;
 
 		if (proto != htons(ETH_P_IPV6))
 			break;
@@ -1745,7 +1751,7 @@ static inline size_t flow_keys_hash_length(const struct flow_keys *flow)
 	return sizeof(*flow) - diff;
 }
 
-__be32 flow_get_u32_src(const struct flow_keys *flow)
+__unsafe __be32 flow_get_u32_src(const struct flow_keys *flow)
 {
 	switch (flow->control.addr_type) {
 	case FLOW_DISSECTOR_KEY_IPV4_ADDRS:
@@ -1761,7 +1767,7 @@ __be32 flow_get_u32_src(const struct flow_keys *flow)
 }
 EXPORT_SYMBOL(flow_get_u32_src);
 
-__be32 flow_get_u32_dst(const struct flow_keys *flow)
+__unsafe __be32 flow_get_u32_dst(const struct flow_keys *flow)
 {
 	switch (flow->control.addr_type) {
 	case FLOW_DISSECTOR_KEY_IPV4_ADDRS:
@@ -1858,7 +1864,7 @@ struct _flow_keys_digest_data {
 	__be32	dst;
 };
 
-void make_flow_keys_digest(struct flow_keys_digest *digest,
+__unsafe void make_flow_keys_digest(struct flow_keys_digest *digest,
 			   const struct flow_keys *flow)
 {
 	struct _flow_keys_digest_data *data =
@@ -1930,7 +1936,7 @@ __u32 skb_get_hash_perturb(const struct sk_buff *skb,
 }
 EXPORT_SYMBOL(skb_get_hash_perturb);
 
-u32 __skb_get_poff(const struct sk_buff *skb, const void *data,
+__unsafe u32 __skb_get_poff(const struct sk_buff *skb, const void *data,
 		   const struct flow_keys_basic *keys, int hlen)
 {
 	u32 poff = keys->control.thoff;
@@ -1943,7 +1949,7 @@ u32 __skb_get_poff(const struct sk_buff *skb, const void *data,
 	switch (keys->basic.ip_proto) {
 	case IPPROTO_TCP: {
 		/* access doff as u8 to avoid unaligned access */
-		const u8 *doff;
+		const u8 *__single doff;
 		u8 _doff;
 
 		doff = __skb_header_pointer(skb, poff + 12, sizeof(_doff),

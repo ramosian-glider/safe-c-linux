@@ -113,9 +113,16 @@ ethnl_set_channels(struct ethnl_req_info *req_info, struct genl_info *info)
 	bool mod = false, mod_combined = false;
 	struct net_device *dev = req_info->dev;
 	struct ethtool_channels channels = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	u32 err_attr;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_channels_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	dev->ethtool_ops->get_channels(dev, &channels);
 	old_combined = channels.combined_count;

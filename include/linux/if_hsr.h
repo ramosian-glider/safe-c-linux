@@ -59,7 +59,9 @@ static inline int hsr_get_version(struct net_device *dev,
 static inline struct net_device *hsr_get_port_ndev(struct net_device *ndev,
 						   enum hsr_port_type pt)
 {
-	return ERR_PTR(-EINVAL);
+	__unsafe {
+		return ERR_PTR(-EINVAL);
+	}
 }
 
 static inline int hsr_get_port_type(struct net_device *hsr_dev,

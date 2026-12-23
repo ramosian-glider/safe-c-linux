@@ -80,7 +80,7 @@ ssize_t nvmem_device_cell_read(struct nvmem_device *nvmem,
 int nvmem_device_cell_write(struct nvmem_device *nvmem,
 			    struct nvmem_cell_info *info, void *buf);
 
-const char *nvmem_dev_name(struct nvmem_device *nvmem);
+const char *__safec_nullable nvmem_dev_name(struct nvmem_device *nvmem);
 size_t nvmem_dev_size(struct nvmem_device *nvmem);
 
 void nvmem_add_cell_lookups(struct nvmem_cell_lookup *entries,
@@ -91,7 +91,7 @@ void nvmem_del_cell_lookups(struct nvmem_cell_lookup *entries,
 int nvmem_register_notifier(struct notifier_block *nb);
 int nvmem_unregister_notifier(struct notifier_block *nb);
 
-struct nvmem_device *nvmem_device_find(void *data,
+struct nvmem_device *__safec_nullable nvmem_device_find(void *data,
 			int (*match)(struct device *dev, const void *data));
 
 #else
@@ -99,13 +99,17 @@ struct nvmem_device *nvmem_device_find(void *data,
 static inline struct nvmem_cell *nvmem_cell_get(struct device *dev,
 						const char *id)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 
 static inline struct nvmem_cell *devm_nvmem_cell_get(struct device *dev,
 						     const char *id)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 
 static inline void devm_nvmem_cell_put(struct device *dev,
@@ -169,13 +173,17 @@ static inline int nvmem_cell_read_variable_le_u64(struct device *dev,
 static inline struct nvmem_device *nvmem_device_get(struct device *dev,
 						    const char *name)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 
 static inline struct nvmem_device *devm_nvmem_device_get(struct device *dev,
 							 const char *name)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 
 static inline void nvmem_device_put(struct nvmem_device *nvmem)
@@ -215,7 +223,7 @@ static inline int nvmem_device_write(struct nvmem_device *nvmem,
 	return -EOPNOTSUPP;
 }
 
-static inline const char *nvmem_dev_name(struct nvmem_device *nvmem)
+static inline const char *__safec_nullable nvmem_dev_name(struct nvmem_device *nvmem)
 {
 	return NULL;
 }
@@ -235,7 +243,7 @@ static inline int nvmem_unregister_notifier(struct notifier_block *nb)
 	return -EOPNOTSUPP;
 }
 
-static inline struct nvmem_device *nvmem_device_find(void *data,
+static inline struct nvmem_device *__safec_nullable nvmem_device_find(void *data,
 			int (*match)(struct device *dev, const void *data))
 {
 	return NULL;
@@ -252,13 +260,17 @@ struct nvmem_device *of_nvmem_device_get(struct device_node *np,
 static inline struct nvmem_cell *of_nvmem_cell_get(struct device_node *np,
 						   const char *id)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 
 static inline struct nvmem_device *of_nvmem_device_get(struct device_node *np,
 						       const char *name)
 {
-	return ERR_PTR(-EOPNOTSUPP);
+	__unsafe {
+		return ERR_PTR(-EOPNOTSUPP);
+	}
 }
 #endif /* CONFIG_NVMEM && CONFIG_OF */
 

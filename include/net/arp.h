@@ -31,7 +31,7 @@ __safec_arp_dev_table(const struct net_device *dev)
 #endif
 
 #ifdef CONFIG_INET
-static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
+__unsafe static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
 {
 	struct neigh_table *tbl = __safec_arp_dev_table(dev);
 

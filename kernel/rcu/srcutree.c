@@ -136,7 +136,9 @@ static void init_srcu_struct_data(struct srcu_struct *ssp)
 		sdp->srcu_gp_seq_needed = ssp->srcu_sup->srcu_gp_seq;
 		sdp->srcu_gp_seq_needed_exp = ssp->srcu_sup->srcu_gp_seq;
 		sdp->srcu_barrier_head.next = &sdp->srcu_barrier_head;
-		sdp->mynode = NULL;
+		__unsafe {
+			sdp->mynode = NULL;
+		}
 		sdp->cpu = cpu;
 		INIT_WORK(&sdp->work, srcu_invoke_callbacks);
 		timer_setup(&sdp->delay_work, srcu_delay_timer, 0);
@@ -183,52 +185,68 @@ static bool init_srcu_struct_nodes(struct srcu_struct *ssp, gfp_t gfp_flags)
 		return false;
 
 	/* Work out the overall tree geometry. */
-	ssp->srcu_sup->level[0] = &ssp->srcu_sup->node[0];
-	for (i = 1; i < rcu_num_lvls; i++)
-		ssp->srcu_sup->level[i] = ssp->srcu_sup->level[i - 1] + num_rcu_lvl[i - 1];
-	rcu_init_levelspread(levelspread, num_rcu_lvl);
+	__unsafe {
+		struct srcu_node *__unsafe_indexable node_base =
+			(struct srcu_node *__unsafe_indexable)ssp->srcu_sup->node;
+		struct srcu_node *__unsafe_indexable prev_lvl;
 
-	/* Each pass through this loop initializes one srcu_node structure. */
-	srcu_for_each_node_breadth_first(ssp, snp) {
-		raw_spin_lock_init(&ACCESS_PRIVATE(snp, lock));
-		BUILD_BUG_ON(ARRAY_SIZE(snp->srcu_have_cbs) !=
-			     ARRAY_SIZE(snp->srcu_data_have_cbs));
-		for (i = 0; i < ARRAY_SIZE(snp->srcu_have_cbs); i++) {
-			snp->srcu_have_cbs[i] = SRCU_SNP_INIT_SEQ;
-			snp->srcu_data_have_cbs[i] = 0;
+		ssp->srcu_sup->level[0] = __unsafe_forge_single(struct srcu_node *, &node_base[0]);
+		for (i = 1; i < rcu_num_lvls; i++) {
+			prev_lvl = (struct srcu_node *__unsafe_indexable)ssp->srcu_sup->level[i - 1];
+			ssp->srcu_sup->level[i] = __unsafe_forge_single(
+				struct srcu_node *, prev_lvl + num_rcu_lvl[i - 1]);
 		}
-		snp->srcu_gp_seq_needed_exp = SRCU_SNP_INIT_SEQ;
-		snp->grplo = -1;
-		snp->grphi = -1;
-		if (snp == &ssp->srcu_sup->node[0]) {
-			/* Root node, special case. */
-			snp->srcu_parent = NULL;
-			continue;
+		rcu_init_levelspread(levelspread, num_rcu_lvl);
+
+		/* Each pass through this loop initializes one srcu_node structure. */
+		for (snp = __unsafe_forge_single(struct srcu_node *, &node_base[0]);
+		     snp < &node_base[rcu_num_nodes];
+		     snp = __unsafe_forge_single(struct srcu_node *,
+						 (struct srcu_node *__unsafe_indexable)snp + 1)) {
+			raw_spin_lock_init(&ACCESS_PRIVATE(snp, lock));
+			BUILD_BUG_ON(ARRAY_SIZE(snp->srcu_have_cbs) !=
+				     ARRAY_SIZE(snp->srcu_data_have_cbs));
+			for (i = 0; i < ARRAY_SIZE(snp->srcu_have_cbs); i++) {
+				snp->srcu_have_cbs[i] = SRCU_SNP_INIT_SEQ;
+				snp->srcu_data_have_cbs[i] = 0;
+			}
+			snp->srcu_gp_seq_needed_exp = SRCU_SNP_INIT_SEQ;
+			snp->grplo = -1;
+			snp->grphi = -1;
+			if (snp == &node_base[0]) {
+				/* Root node, special case. */
+				snp->srcu_parent = NULL;
+				continue;
+			}
+
+			/* Non-root node. */
+			if (snp == ssp->srcu_sup->level[level + 1])
+				level++;
+			prev_lvl = (struct srcu_node *__unsafe_indexable)ssp->srcu_sup->level[level - 1];
+			snp->srcu_parent = __unsafe_forge_single(
+				struct srcu_node *,
+				prev_lvl +
+				((struct srcu_node *__unsafe_indexable)snp -
+				 (struct srcu_node *__unsafe_indexable)ssp->srcu_sup->level[level]) /
+				levelspread[level - 1]);
 		}
 
-		/* Non-root node. */
-		if (snp == ssp->srcu_sup->level[level + 1])
-			level++;
-		snp->srcu_parent = ssp->srcu_sup->level[level - 1] +
-				   (snp - ssp->srcu_sup->level[level]) /
-				   levelspread[level - 1];
-	}
-
-	/*
-	 * Initialize the per-CPU srcu_data array, which feeds into the
-	 * leaves of the srcu_node tree.
-	 */
-	level = rcu_num_lvls - 1;
-	snp_first = ssp->srcu_sup->level[level];
-	for_each_possible_cpu(cpu) {
-		sdp = per_cpu_ptr(ssp->sda, cpu);
-		sdp->mynode = &snp_first[cpu / levelspread[level]];
-		for (snp = sdp->mynode; snp != NULL; snp = snp->srcu_parent) {
-			if (snp->grplo < 0)
-				snp->grplo = cpu;
-			snp->grphi = cpu;
+		/*
+		 * Initialize the per-CPU srcu_data array, which feeds into the
+		 * leaves of the srcu_node tree.
+		 */
+		level = rcu_num_lvls - 1;
+		snp_first = ssp->srcu_sup->level[level];
+		for_each_possible_cpu(cpu) {
+			sdp = per_cpu_ptr(ssp->sda, cpu);
+			sdp->mynode = &snp_first[cpu / levelspread[level]];
+			for (snp = sdp->mynode; snp != NULL; snp = snp->srcu_parent) {
+				if (snp->grplo < 0)
+					snp->grplo = cpu;
+				snp->grphi = cpu;
+			}
+			sdp->grpmask = 1UL << (cpu - sdp->mynode->grplo);
 		}
-		sdp->grpmask = 1UL << (cpu - sdp->mynode->grplo);
 	}
 	smp_store_release(&ssp->srcu_sup->srcu_size_state, SRCU_SIZE_WAIT_BARRIER);
 	return true;
@@ -250,13 +268,17 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp, bool is_static, bool
 	if (!is_static)
 		raw_spin_lock_init(&ACCESS_PRIVATE(ssp->srcu_sup, lock));
 	ssp->srcu_sup->srcu_size_state = SRCU_SIZE_SMALL;
-	ssp->srcu_sup->node = NULL;
-	mutex_init(&ssp->srcu_sup->srcu_cb_mutex);
-	mutex_init(&ssp->srcu_sup->srcu_gp_mutex);
+	__unsafe {
+		ssp->srcu_sup->node = NULL;
+		mutex_init(&ssp->srcu_sup->srcu_cb_mutex);
+		mutex_init(&ssp->srcu_sup->srcu_gp_mutex);
+	}
 	atomic_set(&ssp->srcu_sup->srcu_atomic_gp_flag, 0);
 	ssp->srcu_sup->srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL;
 	ssp->srcu_sup->srcu_barrier_seq = 0;
-	mutex_init(&ssp->srcu_sup->srcu_barrier_mutex);
+	__unsafe {
+		mutex_init(&ssp->srcu_sup->srcu_barrier_mutex);
+	}
 	atomic_set(&ssp->srcu_sup->srcu_barrier_cpu_cnt, 0);
 	INIT_DELAYED_WORK(&ssp->srcu_sup->work, process_srcu);
 	/*
@@ -264,11 +286,14 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp, bool is_static, bool
 	 * the irq_work kthread starts. Since all it does is a simple
 	 * wakeup, having it as a hard irq, even on PREEMPT_RT is fine.
 	 */
-	ssp->srcu_sup->irq_work = IRQ_WORK_INIT_HARD(srcu_irq_work);
+	init_irq_work(&ssp->srcu_sup->irq_work, srcu_irq_work);
+	ssp->srcu_sup->irq_work.node.u_flags = IRQ_WORK_HARD_IRQ;
 	ssp->srcu_sup->sda_is_static = is_static;
 	if (!is_static) {
-		ssp->sda = alloc_percpu(struct srcu_data);
-		ssp->srcu_ctrp = &ssp->sda->srcu_ctrs[0];
+		__unsafe {
+			ssp->sda = alloc_percpu(struct srcu_data);
+			ssp->srcu_ctrp = &ssp->sda->srcu_ctrs[0];
+		}
 	}
 	if (!ssp->sda)
 		goto err_free_sup;
@@ -291,13 +316,17 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp, bool is_static, bool
 
 err_free_sda:
 	if (!is_static) {
-		free_percpu(ssp->sda);
-		ssp->sda = NULL;
+		__unsafe {
+			free_percpu(ssp->sda);
+			ssp->sda = NULL;
+		}
 	}
 err_free_sup:
 	if (!is_static) {
 		kfree(ssp->srcu_sup);
-		ssp->srcu_sup = NULL;
+		__unsafe {
+			ssp->srcu_sup = NULL;
+		}
 	}
 	return -ENOMEM;
 }
@@ -807,13 +836,17 @@ void cleanup_srcu_struct(struct srcu_struct *ssp)
 			// period ended?
 	}
 	kfree(sup->node);
-	sup->node = NULL;
+	__unsafe {
+		sup->node = NULL;
+	}
 	sup->srcu_size_state = SRCU_SIZE_SMALL;
 	if (!sup->sda_is_static) {
-		free_percpu(ssp->sda);
-		ssp->sda = NULL;
-		kfree(sup);
-		ssp->srcu_sup = NULL;
+		__unsafe {
+			free_percpu(ssp->sda);
+			ssp->sda = NULL;
+			kfree(sup);
+			ssp->srcu_sup = NULL;
+		}
 	}
 }
 EXPORT_SYMBOL_GPL(cleanup_srcu_struct);
@@ -1023,7 +1056,15 @@ static void srcu_gp_end(struct srcu_struct *ssp, bool is_atomic)
 					cbdelay);
 	} else if (!is_atomic) {
 		idx = rcu_seq_ctr(gpseq) % ARRAY_SIZE(snp->srcu_have_cbs);
-		srcu_for_each_node_breadth_first(ssp, snp) {
+		{
+			struct srcu_node *__bidi_indexable snp_arr;
+
+			__unsafe {
+				snp_arr = __unsafe_forge_bidi_indexable(
+					struct srcu_node *, sup->node,
+					rcu_num_nodes * sizeof(*sup->node));
+			}
+			for (snp = &snp_arr[0]; snp < &snp_arr[rcu_num_nodes]; __extension__({ __unsafe { snp++; } })) {
 			raw_spin_lock_irq_rcu_node(snp);
 			cbs = false;
 			last_lvl = snp >= sup->level[rcu_num_lvls - 1];
@@ -1042,6 +1083,7 @@ static void srcu_gp_end(struct srcu_struct *ssp, bool is_atomic)
 			raw_spin_unlock_irq_rcu_node(snp);
 			if (cbs)
 				srcu_schedule_cbs_snp(ssp, snp, mask, cbdelay);
+			}
 		}
 	}
 
@@ -1546,17 +1588,19 @@ static void __call_srcu(struct srcu_struct *ssp, struct rcu_head *rhp,
 		}
 		sdp = this_cpu_ptr(ssp->sda);
 		rhp->func = func;
-		if (llist_add((struct llist_node *)rhp, &sdp->defer_cbs)) {
-			/*
-			 * Chain this srcu_data for the drain.  ->ssp must be
-			 * published here: deferral skips
-			 * check_init_srcu_struct(), so on a never-initialized
-			 * static srcu_struct the srcu_data are still zeroed and
-			 * the drain would read a NULL ->ssp.
-			 */
-			sdp->ssp = ssp;
-			if (llist_add(&sdp->defer_link, &sndp->list))
-				irq_work_queue(&sndp->iw);
+		__unsafe {
+			if (llist_add((struct llist_node *)rhp, &sdp->defer_cbs)) {
+				/*
+				 * Chain this srcu_data for the drain.  ->ssp must be
+				 * published here: deferral skips
+				 * check_init_srcu_struct(), so on a never-initialized
+				 * static srcu_struct the srcu_data are still zeroed and
+				 * the drain would read a NULL ->ssp.
+				 */
+				sdp->ssp = ssp;
+				if (llist_add(&sdp->defer_link, &sndp->list))
+					irq_work_queue(&sndp->iw);
+			}
 		}
 		return;
 	}
@@ -1591,7 +1635,11 @@ static void __srcu_defer_drain(struct srcu_defer *sndp)
 
 		cnode = llist_del_all(&sdp->defer_cbs);
 		llist_for_each_safe(cnode, cnext, cnode) {
-			struct rcu_head *rhp = (struct rcu_head *)cnode;
+			struct rcu_head *rhp;
+
+			__unsafe {
+				rhp = (struct rcu_head *)cnode;
+			}
 
 			/* Bounds a node self-linked by a double call_srcu(). */
 			rhp->next = NULL;
@@ -2397,9 +2445,11 @@ void srcu_torture_stats_print(struct srcu_struct *ssp, char *tt, char *tf)
 	idx = ssp->srcu_ctrp - &ssp->sda->srcu_ctrs[0];
 	if (ss_state < 0 || ss_state >= ARRAY_SIZE(srcu_size_state_name))
 		ss_state_idx = ARRAY_SIZE(srcu_size_state_name) - 1;
-	pr_alert("%s%s Tree SRCU g%ld state %d (%s)",
-		 tt, tf, rcu_seq_current(&ssp->srcu_sup->srcu_gp_seq), ss_state,
-		 srcu_size_state_name[ss_state_idx]);
+	__unsafe {
+		pr_alert("%s%s Tree SRCU g%ld state %d (%s)",
+			 tt, tf, rcu_seq_current(&ssp->srcu_sup->srcu_gp_seq), ss_state,
+			 srcu_size_state_name[ss_state_idx]);
+	}
 	if (!ssp->sda) {
 		// Called after cleanup_srcu_struct(), perhaps.
 		pr_cont(" No per-CPU srcu_data structures (->sda == NULL).\n");

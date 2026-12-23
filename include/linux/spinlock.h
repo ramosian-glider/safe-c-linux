@@ -605,6 +605,17 @@ static __always_inline int spin_is_contended(spinlock_t *lock)
 }
 
 #define assert_spin_locked(lock)	assert_raw_spin_locked(&(lock)->rlock)
+#if defined(__SAFE_C__) && (defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK))
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __safec_assert_spin_locked(spinlock_t *lock)
+{
+	assert_raw_spin_locked(&lock->rlock);
+}
+#pragma clang diagnostic pop
+#undef assert_spin_locked
+#define assert_spin_locked(lock)	__safec_assert_spin_locked(lock)
+#endif
 
 #else  /* !CONFIG_PREEMPT_RT */
 # include <linux/spinlock_rt.h>

@@ -1806,7 +1806,7 @@ void devlink_port_fini(struct devlink_port *devlink_port);
 int devl_port_register_with_ops(struct devlink *devlink,
 				struct devlink_port *devlink_port,
 				unsigned int port_index,
-				const struct devlink_port_ops *ops);
+				const struct devlink_port_ops *__safec_nullable ops);
 
 static inline int devl_port_register(struct devlink *devlink,
 				     struct devlink_port *devlink_port,
@@ -1819,7 +1819,7 @@ static inline int devl_port_register(struct devlink *devlink,
 int devlink_port_register_with_ops(struct devlink *devlink,
 				   struct devlink_port *devlink_port,
 				   unsigned int port_index,
-				   const struct devlink_port_ops *ops);
+				   const struct devlink_port_ops *__safec_nullable ops);
 
 static inline int devlink_port_register(struct devlink *devlink,
 					struct devlink_port *devlink_port,
@@ -2134,7 +2134,7 @@ void devlink_fmsg_dump_skb(struct devlink_fmsg *fmsg, const struct sk_buff *skb)
 
 #else
 
-static inline struct devlink *devlink_try_get(struct devlink *devlink)
+static inline struct devlink *__safec_nullable devlink_try_get(struct devlink *devlink)
 {
 	return NULL;
 }

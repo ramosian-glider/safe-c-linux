@@ -18,7 +18,7 @@ static DEFINE_SPINLOCK(tcp_ulp_list_lock);
 static LIST_HEAD(tcp_ulp_list);
 
 /* Simple linear search, don't expect many entries! */
-static struct tcp_ulp_ops *tcp_ulp_find(const char *name)
+static struct tcp_ulp_ops *__safec_nullable tcp_ulp_find(const char *name)
 {
 	struct tcp_ulp_ops *e;
 
@@ -31,7 +31,7 @@ static struct tcp_ulp_ops *tcp_ulp_find(const char *name)
 	return NULL;
 }
 
-static const struct tcp_ulp_ops *__tcp_ulp_find_autoload(const char *name)
+static const struct tcp_ulp_ops *__safec_nullable __tcp_ulp_find_autoload(const char *name)
 {
 	const struct tcp_ulp_ops *ulp = NULL;
 
@@ -61,10 +61,12 @@ int tcp_register_ulp(struct tcp_ulp_ops *ulp)
 	int ret = 0;
 
 	spin_lock(&tcp_ulp_list_lock);
-	if (tcp_ulp_find(ulp->name))
-		ret = -EEXIST;
-	else
-		list_add_tail_rcu(&ulp->list, &tcp_ulp_list);
+	__unsafe {
+		if (tcp_ulp_find(ulp->name))
+			ret = -EEXIST;
+		else
+			list_add_tail_rcu(&ulp->list, &tcp_ulp_list);
+	}
 	spin_unlock(&tcp_ulp_list_lock);
 
 	return ret;
@@ -84,15 +86,19 @@ EXPORT_SYMBOL_GPL(tcp_unregister_ulp);
 /* Build string with list of available upper layer protocl values */
 void tcp_get_available_ulp(char *buf, size_t maxlen)
 {
+	char *p;
 	struct tcp_ulp_ops *ulp_ops;
 	size_t offs = 0;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, maxlen); }
 	*buf = '\0';
 	rcu_read_lock();
 	list_for_each_entry_rcu(ulp_ops, &tcp_ulp_list, list) {
-		offs += snprintf(buf + offs, maxlen - offs,
-				 "%s%s",
-				 offs == 0 ? "" : " ", ulp_ops->name);
+		__unsafe {
+			offs += snprintf(p + offs, maxlen - offs,
+					 "%s%s",
+					 offs == 0 ? "" : " ", ulp_ops->name);
+		}
 
 		if (WARN_ON_ONCE(offs >= maxlen))
 			break;

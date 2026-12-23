@@ -639,7 +639,7 @@ static void __init mount_block_root(char *root_device_name)
 
 	if (err < 0)
 		pr_emerg("Failed to create /dev/root: %d\n", err);
-	mount_root_generic("/dev/root", root_device_name, root_mountflags);
+	__unsafe { mount_root_generic((char *)"/dev/root", root_device_name, root_mountflags); }
 }
 #else
 static inline void mount_block_root(char *root_device_name)

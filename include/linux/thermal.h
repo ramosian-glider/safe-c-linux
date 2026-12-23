@@ -222,7 +222,7 @@ static inline
 struct thermal_zone_device *devm_thermal_of_zone_register(struct device *dev, int id, void *data,
 							  const struct thermal_zone_device_ops *ops)
 {
-	return ERR_PTR(-ENOTSUPP);
+	__unsafe { return ERR_PTR(-ENOTSUPP); }
 }
 
 static inline void devm_thermal_of_zone_unregister(struct device *dev,
@@ -235,7 +235,7 @@ thermal_of_cooling_device_register(struct device_node *np, u32 cdev_id,
 				   const char *type, void *devdata,
 				   const struct thermal_cooling_device_ops *ops)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline struct thermal_cooling_device *
@@ -243,7 +243,7 @@ devm_thermal_of_cooling_device_register(struct device *dev, u32 cdev_id,
 					const char *type, void *devdata,
 					const struct thermal_cooling_device_ops *ops)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline struct thermal_cooling_device *
@@ -252,7 +252,7 @@ devm_thermal_of_child_cooling_device_register(struct device *dev,
 					      const char *type, void *devdata,
 					      const struct thermal_cooling_device_ops *ops)
 {
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 #endif
 
@@ -325,14 +325,14 @@ static inline struct thermal_zone_device *thermal_zone_device_register_with_trip
 					const struct thermal_zone_device_ops *ops,
 					const struct thermal_zone_params *tzp,
 					int passive_delay, int polling_delay)
-{ return ERR_PTR(-ENODEV); }
+{ __unsafe { return ERR_PTR(-ENODEV); } }
 
 static inline struct thermal_zone_device *thermal_tripless_zone_device_register(
 					const char *type,
 					void *devdata,
 					struct thermal_zone_device_ops *ops,
 					const struct thermal_zone_params *tzp)
-{ return ERR_PTR(-ENODEV); }
+{ __unsafe { return ERR_PTR(-ENODEV); } }
 
 static inline void thermal_zone_device_unregister(struct thermal_zone_device *tz)
 { }
@@ -342,21 +342,21 @@ static inline void thermal_zone_device_update(struct thermal_zone_device *tz,
 { }
 
 static inline struct thermal_cooling_device *thermal_cooling_device_create(
-			struct device *parent, const char *type, void *devdata,
+			struct device *__safec_nullable parent, const char *type, void *devdata,
 			const struct thermal_cooling_device_ops *ops)
-{ return ERR_PTR(-ENODEV); }
+{ __unsafe { return ERR_PTR(-ENODEV); } }
 
 static inline struct thermal_cooling_device *
 devm_thermal_cooling_device_register(struct device *dev, const char *type, void *devdata,
 				     const struct thermal_cooling_device_ops *ops)
-{ return ERR_PTR(-ENODEV); }
+{ __unsafe { return ERR_PTR(-ENODEV); } }
 
 static inline void thermal_cooling_device_unregister(
 	struct thermal_cooling_device *cdev)
 { }
 static inline struct thermal_zone_device *thermal_zone_get_zone_by_name(
 		const char *name)
-{ return ERR_PTR(-ENODEV); }
+{ __unsafe { return ERR_PTR(-ENODEV); } }
 static inline int thermal_zone_get_temp(
 		struct thermal_zone_device *tz, int *temp)
 { return -ENODEV; }
@@ -367,12 +367,12 @@ static inline int thermal_zone_get_offset(
 		struct thermal_zone_device *tz)
 { return -ENODEV; }
 
-static inline void *thermal_zone_device_priv(struct thermal_zone_device *tz)
+static inline void *__safec_nullable thermal_zone_device_priv(struct thermal_zone_device *tz)
 {
 	return NULL;
 }
 
-static inline const char *thermal_zone_device_type(struct thermal_zone_device *tzd)
+static inline const char *__safec_nullable thermal_zone_device_type(struct thermal_zone_device *tzd)
 {
 	return NULL;
 }

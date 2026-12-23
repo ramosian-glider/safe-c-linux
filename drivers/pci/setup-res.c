@@ -121,8 +121,10 @@ static void pci_std_update_resource(struct pci_dev *dev, int resno)
 		}
 	}
 
-	if (disable)
-		pci_write_config_word(dev, PCI_COMMAND, cmd);
+	__unsafe {
+		if (disable)
+			pci_write_config_word(dev, PCI_COMMAND, cmd);
+	}
 }
 
 void pci_update_resource(struct pci_dev *dev, int resno)
@@ -306,7 +308,11 @@ resource_size_t __weak pcibios_align_resource(void *data,
 					      resource_size_t size,
 					      resource_size_t align)
 {
-	struct pci_dev *dev = data;
+	struct pci_dev *__single dev;
+
+	__unsafe {
+		dev = data;
+	}
 
 	return pci_align_resource(dev, res, empty_res, size, align);
 }
@@ -318,7 +324,9 @@ static int __pci_assign_resource(struct pci_bus *bus, struct pci_dev *dev,
 	resource_size_t min;
 	int ret;
 
-	min = (res->flags & IORESOURCE_IO) ? PCIBIOS_MIN_IO : PCIBIOS_MIN_MEM;
+	__unsafe {
+		min = (res->flags & IORESOURCE_IO) ? PCIBIOS_MIN_IO : PCIBIOS_MIN_MEM;
+	}
 
 	/*
 	 * First, try exact prefetching match.  Even if a 64-bit
@@ -327,9 +335,11 @@ static int __pci_assign_resource(struct pci_bus *bus, struct pci_dev *dev,
 	 * 64-bit window will contain no 32-bit resources.  If we assign
 	 * things differently than they were sized, not everything will fit.
 	 */
-	ret = pci_bus_alloc_resource(bus, res, size, align, min,
-				     IORESOURCE_PREFETCH | IORESOURCE_MEM_64,
-				     pcibios_align_resource, dev);
+	__unsafe {
+		ret = pci_bus_alloc_resource(bus, res, size, align, min,
+					     IORESOURCE_PREFETCH | IORESOURCE_MEM_64,
+					     pcibios_align_resource, dev);
+	}
 	if (ret == 0)
 		return 0;
 
@@ -339,9 +349,11 @@ static int __pci_assign_resource(struct pci_bus *bus, struct pci_dev *dev,
 	 */
 	if ((res->flags & (IORESOURCE_PREFETCH | IORESOURCE_MEM_64)) ==
 	     (IORESOURCE_PREFETCH | IORESOURCE_MEM_64)) {
-		ret = pci_bus_alloc_resource(bus, res, size, align, min,
-					     IORESOURCE_PREFETCH,
-					     pcibios_align_resource, dev);
+		__unsafe {
+			ret = pci_bus_alloc_resource(bus, res, size, align, min,
+						     IORESOURCE_PREFETCH,
+						     pcibios_align_resource, dev);
+		}
 		if (ret == 0)
 			return 0;
 	}
@@ -352,9 +364,12 @@ static int __pci_assign_resource(struct pci_bus *bus, struct pci_dev *dev,
 	 * non-prefetchable, the first call already tried the only possibility
 	 * so we don't need to try again.
 	 */
-	if (res->flags & (IORESOURCE_PREFETCH | IORESOURCE_MEM_64))
-		ret = pci_bus_alloc_resource(bus, res, size, align, min, 0,
-					     pcibios_align_resource, dev);
+	if (res->flags & (IORESOURCE_PREFETCH | IORESOURCE_MEM_64)) {
+		__unsafe {
+			ret = pci_bus_alloc_resource(bus, res, size, align, min, 0,
+						     pcibios_align_resource, dev);
+		}
+	}
 
 	return ret;
 }
@@ -367,7 +382,7 @@ static int _pci_assign_resource(struct pci_dev *dev, int resno,
 
 	bus = dev->bus;
 	while ((ret = __pci_assign_resource(bus, dev, resno, size, min_align))) {
-		if (!bus->parent || !bus->self->transparent)
+		if (!bus->parent || !bus->self || !bus->self->transparent)
 			break;
 		bus = bus->parent;
 	}
@@ -490,7 +505,7 @@ int pci_enable_resources(struct pci_dev *dev, int mask)
 	u16 cmd, old_cmd;
 	int i;
 	struct resource *r;
-	const char *r_name;
+	const char *__null_terminated r_name;
 
 	pci_read_config_word(dev, PCI_COMMAND, &cmd);
 	old_cmd = cmd;

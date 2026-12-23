@@ -31,7 +31,7 @@
  * is now available, wakes up any processes waiting for write operations
  * and sends asynchronous notifications if needed.
  */
-void sk_stream_write_space(struct sock *sk)
+__unsafe void sk_stream_write_space(struct sock *sk)
 {
 	struct socket *sock = sk->sk_socket;
 	struct socket_wq *wq;
@@ -42,8 +42,9 @@ void sk_stream_write_space(struct sock *sk)
 		rcu_read_lock();
 		wq = rcu_dereference(sk->sk_wq);
 		if (skwq_has_sleeper(wq))
-			wake_up_interruptible_poll(&wq->wait, EPOLLOUT |
-						EPOLLWRNORM | EPOLLWRBAND);
+			__wake_up(&wq->wait, TASK_INTERRUPTIBLE, 1,
+				  __unsafe_forge_single(void *,
+							poll_to_key(EPOLLOUT | EPOLLWRNORM | EPOLLWRBAND)));
 		if (wq && wq->fasync_list && !(sk->sk_shutdown & SEND_SHUTDOWN))
 			sock_wake_async(wq, SOCK_WAKE_SPACE, POLL_OUT);
 		rcu_read_unlock();

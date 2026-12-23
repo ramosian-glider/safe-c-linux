@@ -1657,12 +1657,12 @@ struct ext4_sb_info {
 	struct buffer_head *s_mmp_bh;
 
 	/* Journaling */
-	struct journal_s *s_journal;
+	struct journal_s *__safec_nullable s_journal;
 	unsigned long s_ext4_flags;		/* Ext4 superblock flags */
 	unsigned long s_commit_interval;
 	u32 s_max_batch_time;
 	u32 s_min_batch_time;
-	struct file *s_journal_bdev_file;
+	struct file *__safec_nullable s_journal_bdev_file;
 #ifdef CONFIG_QUOTA
 	/* Names of quota files with journalled quota */
 	char __rcu *s_qf_names[EXT4_MAXQUOTAS];
@@ -1821,7 +1821,7 @@ struct ext4_sb_info {
 	 * DIOREAD_NOLOCK mount options on remount.
 	 */
 	struct percpu_rw_semaphore s_writepages_rwsem;
-	struct dax_device *s_daxdev;
+	struct dax_device *__safec_nullable s_daxdev;
 	u64 s_dax_part_off;
 #ifdef CONFIG_EXT4_DEBUG
 	unsigned long s_simulate_fail;
@@ -1892,7 +1892,7 @@ struct ext4_sb_info {
 	struct ext4_fc_replay_state s_fc_replay_state;
 };
 
-static inline struct ext4_sb_info *EXT4_SB(struct super_block *sb)
+__unsafe static inline struct ext4_sb_info *EXT4_SB(struct super_block *sb)
 {
 	return sb->s_fs_info;
 }
@@ -2156,8 +2156,11 @@ static inline bool ext4_verity_in_progress(struct inode *inode)
  */
 static inline bool ext4_inode_orphan_tracked(struct inode *inode)
 {
-	return ext4_test_inode_state(inode, EXT4_STATE_ORPHAN_FILE) ||
-		!list_empty(&EXT4_I(inode)->i_orphan);
+	if (ext4_test_inode_state(inode, EXT4_STATE_ORPHAN_FILE))
+		return true;
+	__unsafe {
+		return !list_empty(&EXT4_I(inode)->i_orphan);
+	}
 }
 
 static inline struct mapping_metadata_bhs *ext4_i_metadata_bhs(
@@ -2741,9 +2744,11 @@ struct ext4_iloc
 	ext4_group_t block_group;
 };
 
-static inline struct ext4_inode *ext4_raw_inode(struct ext4_iloc *iloc)
+__unsafe static inline struct ext4_inode *ext4_raw_inode(struct ext4_iloc *iloc)
 {
-	return (struct ext4_inode *) (iloc->bh->b_data + iloc->offset);
+	return __unsafe_forge_single(
+		struct ext4_inode *,
+		(unsigned long)iloc->bh->b_data + iloc->offset);
 }
 
 static inline bool ext4_is_quota_file(struct inode *inode)
@@ -3001,7 +3006,9 @@ static inline int ext4_fname_setup_filename(struct inode *dir,
 					    struct ext4_filename *fname)
 {
 	fname->usr_fname = iname;
-	fname->disk_name.name = (unsigned char *) iname->name;
+	__unsafe {
+		fname->disk_name.name = (unsigned char *) iname->name;
+	}
 	fname->disk_name.len = iname->len;
 
 	return ext4_fname_setup_ci_filename(dir, iname, fname);
@@ -3011,7 +3018,10 @@ static inline int ext4_fname_prepare_lookup(struct inode *dir,
 					    struct dentry *dentry,
 					    struct ext4_filename *fname)
 {
-	return ext4_fname_setup_filename(dir, &dentry->d_name, 1, fname);
+	__unsafe {
+		return ext4_fname_setup_filename(dir, &dentry->d_name, 1,
+						 fname);
+	}
 }
 
 static inline void ext4_fname_free_filename(struct ext4_filename *fname)
@@ -4206,12 +4216,12 @@ extern void ext4_ext_init(struct super_block *);
 extern void ext4_ext_release(struct super_block *);
 extern long ext4_fallocate(struct file *file, int mode, loff_t offset,
 			  loff_t len);
-extern int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
+extern int ext4_convert_unwritten_extents(handle_t *__safec_nullable handle, struct inode *inode,
 					  loff_t offset, ssize_t len,
 					  ext4_lblk_t *converted);
 extern int ext4_convert_unwritten_extents_atomic(handle_t *handle,
 			struct inode *inode, loff_t offset, ssize_t len);
-extern int ext4_convert_unwritten_io_end_vec(handle_t *handle,
+extern int ext4_convert_unwritten_io_end_vec(handle_t *__safec_nullable handle,
 					     ext4_io_end_t *io_end);
 extern int ext4_map_blocks(handle_t *handle, struct inode *inode,
 			   struct ext4_map_blocks *map, int flags);

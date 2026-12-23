@@ -78,8 +78,8 @@ static const struct file_operations dfs_sched_itmt_fops = {
 	.llseek =       default_llseek,
 };
 
-static struct dentry *dfs_sched_itmt;
-static struct dentry *dfs_sched_core_prio;
+static struct dentry *__safec_nullable dfs_sched_itmt;
+static struct dentry *__safec_nullable dfs_sched_core_prio;
 
 /**
  * sched_set_itmt_support() - Indicate platform supports ITMT
@@ -105,17 +105,21 @@ int sched_set_itmt_support(void)
 	if (sched_itmt_capable)
 		return 0;
 
-	dfs_sched_itmt = debugfs_create_file_unsafe("sched_itmt_enabled",
-						    0644,
-						    arch_debugfs_dir,
-						    &sysctl_sched_itmt_enabled,
-						    &dfs_sched_itmt_fops);
+	__unsafe {
+		dfs_sched_itmt = debugfs_create_file_unsafe("sched_itmt_enabled",
+							    0644,
+							    arch_debugfs_dir,
+							    &sysctl_sched_itmt_enabled,
+							    &dfs_sched_itmt_fops);
+	}
 	if (IS_ERR(dfs_sched_itmt))
 		dfs_sched_itmt = NULL;
 
-	dfs_sched_core_prio = debugfs_create_file("sched_core_priority", 0644,
-						  arch_debugfs_dir, NULL,
-						  &sched_core_priority_fops);
+	__unsafe {
+		dfs_sched_core_prio = debugfs_create_file("sched_core_priority", 0644,
+							  arch_debugfs_dir, NULL,
+							  &sched_core_priority_fops);
+	}
 	if (IS_ERR(dfs_sched_core_prio))
 		dfs_sched_core_prio = NULL;
 

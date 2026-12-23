@@ -52,7 +52,7 @@
 #define NAMEI_RA_BLOCKS  4
 #define NAMEI_RA_SIZE	     (NAMEI_RA_CHUNKS * NAMEI_RA_BLOCKS)
 
-static struct buffer_head *ext4_append(handle_t *handle,
+__unsafe static struct buffer_head *ext4_append(handle_t *handle,
 					struct inode *inode,
 					ext4_lblk_t *block)
 {
@@ -103,19 +103,19 @@ out:
 	return ERR_PTR(err);
 }
 
-static int ext4_dx_csum_verify(struct inode *inode,
+__unsafe static int ext4_dx_csum_verify(struct inode *inode,
 			       struct ext4_dir_entry *dirent);
 
 #define ext4_read_dirblock(inode, block, type) \
 	__ext4_read_dirblock((inode), (block), (type), __func__, __LINE__)
 
-static struct buffer_head *__ext4_read_dirblock(struct inode *inode,
+__unsafe static struct buffer_head *__ext4_read_dirblock(struct inode *inode,
 						ext4_lblk_t block,
 						enum dirblock_type type,
 						const char *func,
 						unsigned int line)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	struct ext4_dir_entry *dirent;
 	int is_dx_block = 0;
 
@@ -206,17 +206,19 @@ static struct buffer_head *__ext4_read_dirblock(struct inode *inode,
 #define dxtrace(command)
 #endif
 
-static struct buffer_head * ext4_dx_find_entry(struct inode *dir,
+__unsafe static struct buffer_head * ext4_dx_find_entry(struct inode *dir,
 		struct ext4_filename *fname,
 		struct ext4_dir_entry_2 **res_dir);
 static int ext4_dx_add_entry(handle_t *handle, struct ext4_filename *fname,
 			     struct inode *dir, struct inode *inode);
 
 /* checksumming functions */
-void ext4_initialize_dirent_tail(struct buffer_head *bh,
+__unsafe void ext4_initialize_dirent_tail(struct buffer_head *bh,
 				 unsigned int blocksize)
 {
-	struct ext4_dir_entry_tail *t = EXT4_DIRENT_TAIL(bh->b_data, blocksize);
+	struct ext4_dir_entry_tail *t =
+		EXT4_DIRENT_TAIL(__unsafe_forge_bidi_indexable(char *,
+					bh->b_data, bh->b_size), blocksize);
 
 	memset(t, 0, sizeof(struct ext4_dir_entry_tail));
 	t->det_rec_len = ext4_rec_len_to_disk(
@@ -226,7 +228,7 @@ void ext4_initialize_dirent_tail(struct buffer_head *bh,
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_initialize_dirent_tail);
 
 /* Walk through a dirent block to find a checksum "dirent" at the tail */
-static struct ext4_dir_entry_tail *get_dirent_tail(struct inode *inode,
+__unsafe static struct ext4_dir_entry_tail *get_dirent_tail(struct inode *inode,
 						   struct buffer_head *bh)
 {
 	struct ext4_dir_entry_tail *t;
@@ -247,7 +249,9 @@ static struct ext4_dir_entry_tail *get_dirent_tail(struct inode *inode,
 
 	t = (struct ext4_dir_entry_tail *)d;
 #else
-	t = EXT4_DIRENT_TAIL(bh->b_data, EXT4_BLOCK_SIZE(inode->i_sb));
+	t = EXT4_DIRENT_TAIL(__unsafe_forge_bidi_indexable(char *,
+				bh->b_data, bh->b_size),
+			     EXT4_BLOCK_SIZE(inode->i_sb));
 #endif
 
 	if (t->det_reserved_zero1 ||
@@ -260,7 +264,7 @@ static struct ext4_dir_entry_tail *get_dirent_tail(struct inode *inode,
 	return t;
 }
 
-static __le32 ext4_dirblock_csum(struct inode *inode, void *dirent, int size)
+__unsafe static __le32 ext4_dirblock_csum(struct inode *inode, void *dirent, int size)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	__u32 csum;
@@ -327,7 +331,7 @@ int ext4_handle_dirty_dirblock(handle_t *handle,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_handle_dirty_dirblock);
 
-static struct dx_countlimit *get_dx_countlimit(struct inode *inode,
+__unsafe static struct dx_countlimit *get_dx_countlimit(struct inode *inode,
 					       struct ext4_dir_entry *dirent,
 					       int *offset)
 {
@@ -335,15 +339,17 @@ static struct dx_countlimit *get_dx_countlimit(struct inode *inode,
 	struct dx_root_info *root;
 	int count_offset;
 	int blocksize = EXT4_BLOCK_SIZE(inode->i_sb);
+	char *__bidi_indexable d =
+		__unsafe_forge_bidi_indexable(char *, dirent, blocksize);
 	unsigned int rlen = ext4_rec_len_from_disk(dirent->rec_len, blocksize);
 
 	if (rlen == blocksize)
 		count_offset = 8;
 	else if (rlen == 12) {
-		dp = (struct ext4_dir_entry *)(((void *)dirent) + 12);
+		dp = (struct ext4_dir_entry *)(d + 12);
 		if (ext4_rec_len_from_disk(dp->rec_len, blocksize) != blocksize - 12)
 			return NULL;
-		root = (struct dx_root_info *)(((void *)dp + 12));
+		root = (struct dx_root_info *)(d + 24);
 		if (root->reserved_zero ||
 		    root->info_length != sizeof(struct dx_root_info))
 			return NULL;
@@ -353,7 +359,7 @@ static struct dx_countlimit *get_dx_countlimit(struct inode *inode,
 
 	if (offset)
 		*offset = count_offset;
-	return (struct dx_countlimit *)(((void *)dirent) + count_offset);
+	return (struct dx_countlimit *)(d + count_offset);
 }
 
 static __le32 ext4_dx_csum(struct inode *inode, struct ext4_dir_entry *dirent,
@@ -373,7 +379,7 @@ static __le32 ext4_dx_csum(struct inode *inode, struct ext4_dir_entry *dirent,
 	return cpu_to_le32(csum);
 }
 
-static int ext4_dx_csum_verify(struct inode *inode,
+__unsafe static int ext4_dx_csum_verify(struct inode *inode,
 			       struct ext4_dir_entry *dirent)
 {
 	struct dx_countlimit *c;
@@ -403,7 +409,7 @@ static int ext4_dx_csum_verify(struct inode *inode,
 	return 1;
 }
 
-static void ext4_dx_csum_set(struct inode *inode, struct ext4_dir_entry *dirent)
+__unsafe static void ext4_dx_csum_set(struct inode *inode, struct ext4_dir_entry *dirent)
 {
 	struct dx_countlimit *c;
 	struct dx_tail *t;
@@ -429,7 +435,7 @@ static void ext4_dx_csum_set(struct inode *inode, struct ext4_dir_entry *dirent)
 	t->dt_checksum = ext4_dx_csum(inode, dirent, count_offset, count, t);
 }
 
-static inline int ext4_handle_dirty_dx_node(handle_t *handle,
+__unsafe static inline int ext4_handle_dirty_dx_node(handle_t *handle,
 					    struct inode *inode,
 					    struct buffer_head *bh)
 {
@@ -616,20 +622,23 @@ static inline void htree_rep_invariant_check(struct dx_entry *at,
  * check for this error code, and make sure it never gets reflected
  * back to userspace.
  */
-static struct dx_frame *
+__unsafe static struct dx_frame *
 dx_probe(struct ext4_filename *fname, struct inode *dir,
 	 struct dx_hash_info *hinfo, struct dx_frame *frame_in)
 {
 	unsigned count, indirect, level, i;
 	struct dx_entry *at, *entries, *p, *q, *m;
 	struct dx_root *root;
-	struct dx_frame *frame = frame_in;
-	struct dx_frame *ret_err = ERR_PTR(ERR_BAD_DX_DIR);
+	struct dx_frame *__bidi_indexable frames =
+		__unsafe_forge_bidi_indexable(struct dx_frame *, frame_in,
+				EXT4_HTREE_LEVEL * sizeof(*frames));
+	struct dx_frame *__bidi_indexable frame = frames;
+	struct dx_frame *__single ret_err = ERR_PTR(ERR_BAD_DX_DIR);
 	u32 hash;
 	ext4_lblk_t block;
 	ext4_lblk_t blocks[EXT4_HTREE_LEVEL];
 
-	memset(frame_in, 0, EXT4_HTREE_LEVEL * sizeof(frame_in[0]));
+	memset(frames, 0, EXT4_HTREE_LEVEL * sizeof(frames[0]));
 	frame->bh = ext4_read_dirblock(dir, 0, INDEX);
 	if (IS_ERR(frame->bh))
 		return (struct dx_frame *) frame->bh;
@@ -777,23 +786,26 @@ fail:
 	return ret_err;
 }
 
-static void dx_release(struct dx_frame *frames)
+__unsafe static void dx_release(struct dx_frame *frames)
 {
+	struct dx_frame *__bidi_indexable f =
+		__unsafe_forge_bidi_indexable(struct dx_frame *, frames,
+				EXT4_HTREE_LEVEL * sizeof(*f));
 	struct dx_root_info *info;
 	int i;
 	unsigned int indirect_levels;
 
-	if (frames[0].bh == NULL)
+	if (f[0].bh == NULL)
 		return;
 
-	info = &((struct dx_root *)frames[0].bh->b_data)->info;
+	info = &((struct dx_root *)f[0].bh->b_data)->info;
 	/* save local copy, "info" may be freed after brelse() */
 	indirect_levels = info->indirect_levels;
 	for (i = 0; i <= indirect_levels; i++) {
-		if (frames[i].bh == NULL)
+		if (f[i].bh == NULL)
 			break;
-		brelse(frames[i].bh);
-		frames[i].bh = NULL;
+		brelse(f[i].bh);
+		f[i].bh = NULL;
 	}
 }
 
@@ -814,7 +826,7 @@ static void dx_release(struct dx_frame *frames)
  * If start_hash is non-null, it will be filled in with the starting
  * hash of the next page.
  */
-static int ext4_htree_next_block(struct inode *dir, __u32 hash,
+__unsafe static int ext4_htree_next_block(struct inode *dir, __u32 hash,
 				 struct dx_frame *frame,
 				 struct dx_frame *frames,
 				 __u32 *start_hash)
@@ -833,8 +845,19 @@ static int ext4_htree_next_block(struct inode *dir, __u32 hash,
 	 * nodes need to be read.
 	 */
 	while (1) {
-		if (++(p->at) < p->entries + dx_get_count(p->entries))
+		struct dx_entry *__bidi_indexable entries =
+			__unsafe_forge_bidi_indexable(struct dx_entry *,
+				p->entries,
+				(size_t)dx_get_count(p->entries) *
+				sizeof(*entries));
+		struct dx_entry *__bidi_indexable at =
+			entries + (p->at - p->entries);
+
+		if (++at < entries + dx_get_count(entries)) {
+			p->at = at;
 			break;
+		}
+		p->at = at;
 		if (p == frames)
 			return 0;
 		num_frames++;
@@ -877,7 +900,7 @@ static int ext4_htree_next_block(struct inode *dir, __u32 hash,
  * directory block.  It returns the number directory entries loaded
  * into the tree.  If there is an error it is returned in err.
  */
-static int htree_dirblock_to_tree(struct file *dir_file,
+__unsafe static int htree_dirblock_to_tree(struct file *dir_file,
 				  struct inode *dir, ext4_lblk_t block,
 				  struct dx_hash_info *hinfo,
 				  __u32 start_hash, __u32 start_minor_hash)
@@ -894,7 +917,11 @@ static int htree_dirblock_to_tree(struct file *dir_file,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
+#ifdef __SAFE_C__
+	de = __unsafe_forge_single(struct ext4_dir_entry_2 *, bh->b_data);
+#else
 	de = (struct ext4_dir_entry_2 *) bh->b_data;
+#endif
 	/* csum entries are not larger in the casefolded encrypted case */
 	top = (struct ext4_dir_entry_2 *) ((char *) de +
 					   dir->i_sb->s_blocksize -
@@ -990,7 +1017,7 @@ errout:
  * This function returns the number of entries inserted into the tree,
  * or a negative error code.
  */
-int ext4_htree_fill_tree(struct file *dir_file, __u32 start_hash,
+__unsafe int ext4_htree_fill_tree(struct file *dir_file, __u32 start_hash,
 			 __u32 start_minor_hash, __u32 *next_hash)
 {
 	struct dx_hash_info hinfo;
@@ -1043,7 +1070,12 @@ int ext4_htree_fill_tree(struct file *dir_file, __u32 start_hash,
 
 	/* Add '.' and '..' from the htree header */
 	if (!start_hash && !start_minor_hash) {
+#ifdef __SAFE_C__
+		de = __unsafe_forge_single(struct ext4_dir_entry_2 *,
+					   frames[0].bh->b_data);
+#else
 		de = (struct ext4_dir_entry_2 *) frames[0].bh->b_data;
+#endif
 		tmp_str.name = de->name;
 		tmp_str.len = de->name_len;
 		err = ext4_htree_store_dirent(dir_file, 0, 0,
@@ -1053,7 +1085,12 @@ int ext4_htree_fill_tree(struct file *dir_file, __u32 start_hash,
 		count++;
 	}
 	if (start_hash < 2 || (start_hash ==2 && start_minor_hash==0)) {
+#ifdef __SAFE_C__
+		de = __unsafe_forge_single(struct ext4_dir_entry_2 *,
+					   frames[0].bh->b_data);
+#else
 		de = (struct ext4_dir_entry_2 *) frames[0].bh->b_data;
+#endif
 		de = ext4_next_entry(de, dir->i_sb->s_blocksize);
 		tmp_str.name = de->name;
 		tmp_str.len = de->name_len;
@@ -1123,14 +1160,15 @@ static inline int search_dirblock(struct buffer_head *bh,
  * Create map of hash values, offsets, and sizes, stored at end of block.
  * Returns number of entries mapped.
  */
-static int dx_make_map(struct inode *dir, struct buffer_head *bh,
+__unsafe static int dx_make_map(struct inode *dir, struct buffer_head *bh,
 		       struct dx_hash_info *hinfo,
-		       struct dx_map_entry *map_tail)
+		       struct dx_map_entry *__unsafe_indexable map_tail)
 {
 	int count = 0;
-	struct ext4_dir_entry_2 *de = (struct ext4_dir_entry_2 *)bh->b_data;
 	unsigned int buflen = bh->b_size;
-	char *base = bh->b_data;
+	char *__bidi_indexable base =
+		__unsafe_forge_bidi_indexable(char *, bh->b_data, buflen);
+	struct ext4_dir_entry_2 *de = (struct ext4_dir_entry_2 *)base;
 	struct dx_hash_info h = *hinfo;
 	int blocksize = EXT4_BLOCK_SIZE(dir->i_sb);
 
@@ -1164,9 +1202,12 @@ static int dx_make_map(struct inode *dir, struct buffer_head *bh,
 }
 
 /* Sort map by hash value */
-static void dx_sort_map (struct dx_map_entry *map, unsigned count)
+__unsafe static void dx_sort_map (struct dx_map_entry *map, unsigned count)
 {
-	struct dx_map_entry *p, *q, *top = map + count - 1;
+	struct dx_map_entry *__bidi_indexable m =
+		__unsafe_forge_bidi_indexable(struct dx_map_entry *, map,
+					      (size_t)count * sizeof(*m));
+	struct dx_map_entry *p, *q, *top = m + count - 1;
 	int more;
 	/* Combsort until bubble sort doesn't suck */
 	while (count > 2) {
@@ -1190,7 +1231,7 @@ static void dx_sort_map (struct dx_map_entry *map, unsigned count)
 	} while(more);
 }
 
-static void dx_insert_block(struct dx_frame *frame, u32 hash, ext4_lblk_t block)
+__unsafe static void dx_insert_block(struct dx_frame *frame, u32 hash, ext4_lblk_t block)
 {
 	struct dx_entry *entries = frame->entries;
 	struct dx_entry *old = frame->at, *new = old + 1;
@@ -1249,7 +1290,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_fname_setup_ci_filename);
  *
  * Return: %true if the directory entry matches, otherwise %false.
  */
-static bool ext4_match(struct inode *parent,
+__unsafe static bool ext4_match(struct inode *parent,
 			      const struct ext4_filename *fname,
 			      struct ext4_dir_entry_2 *de)
 {
@@ -1300,29 +1341,41 @@ static bool ext4_match(struct inode *parent,
 /*
  * Returns 0 if not found, -EFSCORRUPTED on failure, and 1 on success
  */
-int ext4_search_dir(struct buffer_head *bh, char *search_buf, int buf_size,
+__unsafe int ext4_search_dir(struct buffer_head *bh, char *search_buf, int buf_size,
 		    struct inode *dir, struct ext4_filename *fname,
 		    unsigned int offset, struct ext4_dir_entry_2 **res_dir)
 {
-	struct ext4_dir_entry_2 * de;
-	char * dlimit;
+#ifdef __SAFE_C__
+#define _EXT4_DE_PTR(x) ((struct ext4_dir_entry_2 *__unsafe_indexable)(x))
+#define _EXT4_DE_SINGLE(x) __unsafe_forge_single(struct ext4_dir_entry_2 *, (x))
+	struct ext4_dir_entry_2 *__unsafe_indexable de;
+#else
+#define _EXT4_DE_PTR(x) ((struct ext4_dir_entry_2 *)(x))
+#define _EXT4_DE_SINGLE(x) (x)
+	struct ext4_dir_entry_2 *de;
+#endif
+	char *__bidi_indexable sbuf =
+		__unsafe_forge_bidi_indexable(char *, search_buf, buf_size);
+	char *dlimit;
 	int de_len;
 
-	de = (struct ext4_dir_entry_2 *)search_buf;
-	dlimit = search_buf + buf_size;
-	while ((char *) de < dlimit - EXT4_BASE_DIR_LEN) {
+	de = _EXT4_DE_PTR(sbuf);
+	dlimit = sbuf + buf_size;
+	while ((unsigned long)de < (unsigned long)dlimit - EXT4_BASE_DIR_LEN) {
 		/* this code is executed quadratically often */
 		/* do minimal checking `by hand' */
-		if (de->name + de->name_len <= dlimit &&
+		if ((unsigned long)de->name + de->name_len <= (unsigned long)dlimit &&
 		    (!ext4_hash_in_dirent(dir) ||
-		     (char *)de + ext4_dir_rec_len(de->name_len, dir) <= dlimit) &&
-		    ext4_match(dir, fname, de)) {
+		     (unsigned long)de + ext4_dir_rec_len(de->name_len, dir) <= (unsigned long)dlimit) &&
+		    ext4_match(dir, fname, _EXT4_DE_SINGLE(de))) {
+			struct ext4_dir_entry_2 *de_s = _EXT4_DE_SINGLE(de);
+
 			/* found a match - just to be sure, do
 			 * a full check */
-			if (ext4_check_dir_entry(dir, NULL, de, bh, search_buf,
+			if (ext4_check_dir_entry(dir, NULL, de_s, bh, search_buf,
 						 buf_size, offset))
 				return -EFSCORRUPTED;
-			*res_dir = de;
+			*res_dir = de_s;
 			return 1;
 		}
 		/* prevent looping on a bad block */
@@ -1331,9 +1384,11 @@ int ext4_search_dir(struct buffer_head *bh, char *search_buf, int buf_size,
 		if (de_len <= 0)
 			return -EFSCORRUPTED;
 		offset += de_len;
-		de = (struct ext4_dir_entry_2 *) ((char *) de + de_len);
+		de = _EXT4_DE_PTR((unsigned long)de + (unsigned int)de_len);
 	}
 	return 0;
+#undef _EXT4_DE_PTR
+#undef _EXT4_DE_SINGLE
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_search_dir);
 
@@ -1364,14 +1419,15 @@ static int is_dx_internal_node(struct inode *dir, ext4_lblk_t block,
  * The returned buffer_head has ->b_count elevated.  The caller is expected
  * to brelse() it when appropriate.
  */
-static struct buffer_head *__ext4_find_entry(struct inode *dir,
+__unsafe static struct buffer_head *__ext4_find_entry(struct inode *dir,
 					     struct ext4_filename *fname,
 					     struct ext4_dir_entry_2 **res_dir,
 					     int *inlined)
 {
 	struct super_block *sb;
 	struct buffer_head *bh_use[NAMEI_RA_SIZE];
-	struct buffer_head *bh, *ret = NULL;
+	struct buffer_head *bh;
+	struct buffer_head *__single ret = NULL;
 	ext4_lblk_t start, block;
 	const u8 *name = fname->usr_fname->name;
 	size_t ra_max = 0;	/* Number of bh's in the readahead
@@ -1515,7 +1571,7 @@ cleanup_and_exit:
 	return ret;
 }
 
-static struct buffer_head *ext4_find_entry(struct inode *dir,
+__unsafe static struct buffer_head *ext4_find_entry(struct inode *dir,
 					   const struct qstr *d_name,
 					   struct ext4_dir_entry_2 **res_dir,
 					   int *inlined)
@@ -1536,7 +1592,7 @@ static struct buffer_head *ext4_find_entry(struct inode *dir,
 	return bh;
 }
 
-static struct buffer_head *ext4_lookup_entry(struct inode *dir,
+__unsafe static struct buffer_head *ext4_lookup_entry(struct inode *dir,
 					     struct dentry *dentry,
 					     struct ext4_dir_entry_2 **res_dir)
 {
@@ -1556,12 +1612,12 @@ static struct buffer_head *ext4_lookup_entry(struct inode *dir,
 	return bh;
 }
 
-static struct buffer_head * ext4_dx_find_entry(struct inode *dir,
+__unsafe static struct buffer_head * ext4_dx_find_entry(struct inode *dir,
 			struct ext4_filename *fname,
 			struct ext4_dir_entry_2 **res_dir)
 {
 	struct dx_frame frames[EXT4_HTREE_LEVEL], *frame;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	ext4_lblk_t block;
 	int retval;
 
@@ -1607,10 +1663,10 @@ success:
 	return bh;
 }
 
-static struct dentry *ext4_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
+__unsafe static struct dentry *ext4_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
 {
-	struct inode *inode;
-	struct ext4_dir_entry_2 *de = NULL;
+	struct inode *__single inode;
+	struct ext4_dir_entry_2 *__single de = NULL;
 	struct buffer_head *bh;
 
 	if (dentry->d_name.len > EXT4_NAME_LEN)
@@ -1663,10 +1719,10 @@ static struct dentry *ext4_lookup(struct inode *dir, struct dentry *dentry, unsi
 }
 
 
-struct dentry *ext4_get_parent(struct dentry *child)
+__unsafe struct dentry *ext4_get_parent(struct dentry *child)
 {
 	__u32 ino;
-	struct ext4_dir_entry_2 * de = NULL;
+	struct ext4_dir_entry_2 *__single de = NULL;
 	struct buffer_head *bh;
 
 	bh = ext4_find_entry(d_inode(child), &dotdot_name, &de, NULL);
@@ -1691,20 +1747,27 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_get_parent);
  * Move count entries from end of map between two memory locations.
  * Returns pointer to last entry moved.
  */
-static struct ext4_dir_entry_2 *
+__unsafe static struct ext4_dir_entry_2 *
 dx_move_dirents(struct inode *dir, char *from, char *to,
 		struct dx_map_entry *map, int count,
 		unsigned blocksize)
 {
+	char *__bidi_indexable f =
+		__unsafe_forge_bidi_indexable(char *, from, blocksize);
+	char *__bidi_indexable t =
+		__unsafe_forge_bidi_indexable(char *, to, blocksize);
+	struct dx_map_entry *__bidi_indexable m =
+		__unsafe_forge_bidi_indexable(struct dx_map_entry *, map,
+					      (size_t)count * sizeof(*m));
 	unsigned rec_len = 0;
 
 	while (count--) {
 		struct ext4_dir_entry_2 *de = (struct ext4_dir_entry_2 *)
-						(from + (map->offs<<2));
+						(f + (m->offs<<2));
 		rec_len = ext4_dir_rec_len(de->name_len, dir);
 
-		memcpy (to, de, rec_len);
-		((struct ext4_dir_entry_2 *) to)->rec_len =
+		memcpy (t, de, rec_len);
+		((struct ext4_dir_entry_2 *) t)->rec_len =
 				ext4_rec_len_to_disk(rec_len, blocksize);
 
 		/* wipe dir_entry excluding the rec_len field */
@@ -1714,24 +1777,26 @@ dx_move_dirents(struct inode *dir, char *from, char *to,
 					 offsetof(struct ext4_dir_entry_2,
 								name_len));
 
-		map++;
-		to += rec_len;
+		m++;
+		t += rec_len;
 	}
-	return (struct ext4_dir_entry_2 *) (to - rec_len);
+	return (struct ext4_dir_entry_2 *) (t - rec_len);
 }
 
 /*
  * Compact each dir entry in the range to the minimal rec_len.
  * Returns pointer to last entry in range.
  */
-static struct ext4_dir_entry_2 *dx_pack_dirents(struct inode *dir, char *base,
+__unsafe static struct ext4_dir_entry_2 *dx_pack_dirents(struct inode *dir, char *base,
 							unsigned int blocksize)
 {
-	struct ext4_dir_entry_2 *next, *to, *prev, *de = (struct ext4_dir_entry_2 *) base;
+	char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(char *, base, blocksize);
+	struct ext4_dir_entry_2 *next, *to, *prev, *de = (struct ext4_dir_entry_2 *) b;
 	unsigned rec_len = 0;
 
 	prev = to = de;
-	while ((char*)de < base + blocksize) {
+	while ((char*)de < b + blocksize) {
 		next = ext4_next_entry(de, blocksize);
 		if (de->inode && de->name_len) {
 			rec_len = ext4_dir_rec_len(de->name_len, dir);
@@ -1751,7 +1816,7 @@ static struct ext4_dir_entry_2 *dx_pack_dirents(struct inode *dir, char *base,
  * Allocate a new block, and move entries so that they are approx. equally full.
  * Returns pointer to de in block into which the new entry will be inserted.
  */
-static struct ext4_dir_entry_2 *do_split(handle_t *handle, struct inode *dir,
+__unsafe static struct ext4_dir_entry_2 *do_split(handle_t *handle, struct inode *dir,
 			struct buffer_head **bh,struct dx_frame *frame,
 			struct dx_hash_info *hinfo)
 {
@@ -1883,19 +1948,21 @@ out:
 	return ERR_PTR(err);
 }
 
-int ext4_find_dest_de(struct inode *dir, struct buffer_head *bh,
+__unsafe int ext4_find_dest_de(struct inode *dir, struct buffer_head *bh,
 		      void *buf, int buf_size,
 		      struct ext4_filename *fname,
 		      struct ext4_dir_entry_2 **dest_de)
 {
+	char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(char *, buf, buf_size);
 	struct ext4_dir_entry_2 *de;
 	unsigned short reclen = ext4_dir_rec_len(fname_len(fname), dir);
 	int nlen, rlen;
 	unsigned int offset = 0;
 	char *top;
 
-	de = buf;
-	top = buf + buf_size - reclen;
+	de = (struct ext4_dir_entry_2 *)b;
+	top = b + buf_size - reclen;
 	while ((char *) de <= top) {
 		if (ext4_check_dir_entry(dir, NULL, de, bh,
 					 buf, buf_size, offset))
@@ -1917,20 +1984,25 @@ int ext4_find_dest_de(struct inode *dir, struct buffer_head *bh,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_find_dest_de);
 
-void ext4_insert_dentry(struct inode *dir,
+__unsafe void ext4_insert_dentry(struct inode *dir,
 			struct inode *inode,
 			struct ext4_dir_entry_2 *de,
 			int buf_size,
 			struct ext4_filename *fname)
 {
-
+	char *__bidi_indexable deb =
+		__unsafe_forge_bidi_indexable(char *, de, buf_size);
 	int nlen, rlen;
 
 	nlen = ext4_dir_rec_len(de->name_len, dir);
 	rlen = ext4_rec_len_from_disk(de->rec_len, buf_size);
 	if (de->inode) {
 		struct ext4_dir_entry_2 *de1 =
-			(struct ext4_dir_entry_2 *)((char *)de + nlen);
+#ifdef __SAFE_C__
+			__unsafe_forge_single(struct ext4_dir_entry_2 *, deb + nlen);
+#else
+			(struct ext4_dir_entry_2 *)(deb + nlen);
+#endif
 		de1->rec_len = ext4_rec_len_to_disk(rlen - nlen, buf_size);
 		de->rec_len = ext4_rec_len_to_disk(nlen, buf_size);
 		de = de1;
@@ -1939,12 +2011,28 @@ void ext4_insert_dentry(struct inode *dir,
 	de->inode = cpu_to_le32(inode->i_ino);
 	ext4_set_de_type(inode->i_sb, de, inode->i_mode);
 	de->name_len = fname_len(fname);
+#ifdef __SAFE_C__
+	{
+		size_t flen = fname_len(fname);
+		char *__bidi_indexable dst = __unsafe_forge_bidi_indexable(
+			char *, (unsigned long)de + offsetof(struct ext4_dir_entry_2, name),
+			flen);
+		const char *__bidi_indexable src = __unsafe_forge_bidi_indexable(
+			const char *, fname_name(fname), flen);
+
+		memcpy(dst, src, flen);
+	}
+#else
 	memcpy(de->name, fname_name(fname), fname_len(fname));
+#endif
 	if (ext4_hash_in_dirent(dir)) {
 		struct dx_hash_info *hinfo = &fname->hinfo;
 
-		EXT4_DIRENT_HASHES(de)->hash = cpu_to_le32(hinfo->hash);
-		EXT4_DIRENT_HASHES(de)->minor_hash =
+		struct ext4_dir_entry_2 *__bidi_indexable deb_h =
+			__unsafe_forge_bidi_indexable(struct ext4_dir_entry_2 *,
+						      de, buf_size);
+		EXT4_DIRENT_HASHES(deb_h)->hash = cpu_to_le32(hinfo->hash);
+		EXT4_DIRENT_HASHES(deb_h)->minor_hash =
 						cpu_to_le32(hinfo->minor_hash);
 	}
 }
@@ -2009,13 +2097,15 @@ static int add_dirent_to_buf(handle_t *handle, struct ext4_filename *fname,
 	return err ? err : err2;
 }
 
-static bool ext4_check_dx_root(struct inode *dir, struct dx_root *root)
+__unsafe static bool ext4_check_dx_root(struct inode *dir, struct dx_root *root)
 {
 	struct fake_dirent *fde;
 	const char *error_msg;
 	unsigned int rlen;
 	unsigned int blocksize = dir->i_sb->s_blocksize;
-	char *blockend = (char *)root + dir->i_sb->s_blocksize;
+	char *blockend =
+		__unsafe_forge_bidi_indexable(char *, root, blocksize) +
+		blocksize;
 
 	fde = &root->dot;
 	if (unlikely(fde->name_len != 1)) {
@@ -2059,11 +2149,11 @@ corrupted:
  * This converts a one block unindexed directory to a 3 block indexed
  * directory, and adds the dentry to the indexed directory.
  */
-static int make_indexed_dir(handle_t *handle, struct ext4_filename *fname,
+__unsafe static int make_indexed_dir(handle_t *handle, struct ext4_filename *fname,
 			    struct inode *dir,
 			    struct inode *inode, struct buffer_head *bh)
 {
-	struct buffer_head *bh2;
+	struct buffer_head *__single bh2;
 	struct dx_root	*root;
 	struct dx_frame	frames[EXT4_HTREE_LEVEL], *frame;
 	struct dx_entry *entries;
@@ -2206,7 +2296,7 @@ out_frames:
  * may not sleep between calling this and putting something into
  * the entry, as someone else might have used it while you slept.
  */
-static int __ext4_add_entry(handle_t *handle, struct inode *dir,
+__unsafe static int __ext4_add_entry(handle_t *handle, struct inode *dir,
 			  const struct qstr *d_name,
 			  struct inode *inode)
 {
@@ -2294,7 +2384,11 @@ add_to_new_block:
 		bh = NULL;
 		goto out;
 	}
+#ifdef __SAFE_C__
+	de = __unsafe_forge_single(struct ext4_dir_entry_2 *, bh->b_data);
+#else
 	de = (struct ext4_dir_entry_2 *) bh->b_data;
+#endif
 	de->inode = 0;
 	de->rec_len = ext4_rec_len_to_disk(blocksize - csum_size, blocksize);
 
@@ -2310,7 +2404,7 @@ out:
 	return retval;
 }
 
-static int ext4_add_entry(handle_t *handle, struct dentry *dentry,
+__unsafe static int ext4_add_entry(handle_t *handle, struct dentry *dentry,
 			  struct inode *inode)
 {
 	struct inode *dir = d_inode(dentry->d_parent);
@@ -2323,12 +2417,12 @@ static int ext4_add_entry(handle_t *handle, struct dentry *dentry,
 /*
  * Returns 0 for success, or a negative error value
  */
-static int ext4_dx_add_entry(handle_t *handle, struct ext4_filename *fname,
+__unsafe static int ext4_dx_add_entry(handle_t *handle, struct ext4_filename *fname,
 			     struct inode *dir, struct inode *inode)
 {
 	struct dx_frame frames[EXT4_HTREE_LEVEL], *frame;
 	struct dx_entry *entries, *at;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	struct super_block *sb = dir->i_sb;
 	struct ext4_dir_entry_2 *de;
 	int restart;
@@ -2507,7 +2601,7 @@ cleanup:
  * ext4_generic_delete_entry deletes a directory entry by merging it
  * with the previous entry
  */
-int ext4_generic_delete_entry(struct inode *dir,
+__unsafe int ext4_generic_delete_entry(struct inode *dir,
 			      struct ext4_dir_entry_2 *de_del,
 			      struct buffer_head *bh,
 			      void *entry_buf,
@@ -2520,7 +2614,8 @@ int ext4_generic_delete_entry(struct inode *dir,
 
 	i = 0;
 	pde = NULL;
-	de = entry_buf;
+	de = __unsafe_forge_bidi_indexable(struct ext4_dir_entry_2 *,
+					   entry_buf, buf_size);
 	while (i < buf_size - csum_size) {
 		if (ext4_check_dir_entry(dir, NULL, de, bh,
 					 entry_buf, buf_size, i))
@@ -2535,16 +2630,31 @@ int ext4_generic_delete_entry(struct inode *dir,
 					blocksize);
 
 				/* wipe entire dir_entry */
-				memset(de, 0, ext4_rec_len_from_disk(de->rec_len,
-								blocksize));
+				{
+					unsigned int rlen =
+						ext4_rec_len_from_disk(de->rec_len,
+								       blocksize);
+#ifdef __SAFE_C__
+					memset(__unsafe_forge_bidi_indexable(char *, de, rlen),
+					       0, rlen);
+#else
+					memset(de, 0, rlen);
+#endif
+				}
 			} else {
 				/* wipe dir_entry excluding the rec_len field */
-				de->inode = 0;
-				memset(&de->name_len, 0,
+				unsigned int rlen =
 					ext4_rec_len_from_disk(de->rec_len,
-								blocksize) -
+							       blocksize) -
 					offsetof(struct ext4_dir_entry_2,
-								name_len));
+						 name_len);
+				de->inode = 0;
+#ifdef __SAFE_C__
+				memset(__unsafe_forge_bidi_indexable(char *, &de->name_len, rlen),
+				       0, rlen);
+#else
+				memset(&de->name_len, 0, rlen);
+#endif
 			}
 
 			inode_inc_iversion(dir);
@@ -2635,7 +2745,7 @@ static void ext4_dec_count(struct inode *inode)
  * *inodep pointer. On failure, the caller is responsible for dropping the
  * inode reference in the safe context.
  */
-static int ext4_add_nondir(handle_t *handle,
+__unsafe static int ext4_add_nondir(handle_t *handle,
 		struct dentry *dentry, struct inode **inodep)
 {
 	struct inode *dir = d_inode(dentry->d_parent);
@@ -2664,11 +2774,11 @@ static int ext4_add_nondir(handle_t *handle,
  * If the create succeeds, we fill in the inode information
  * with d_instantiate().
  */
-static int ext4_create(const struct mnt_idmap *idmap, struct inode *dir,
+__unsafe static int ext4_create(const struct mnt_idmap *idmap, struct inode *dir,
 		       struct dentry *dentry, umode_t mode)
 {
 	handle_t *handle;
-	struct inode *inode;
+	struct inode *__single inode;
 	int err, credits, retries = 0;
 
 	err = dquot_initialize(dir);
@@ -2699,11 +2809,11 @@ retry:
 	return err;
 }
 
-static int ext4_mknod(const struct mnt_idmap *idmap, struct inode *dir,
+__unsafe static int ext4_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 		      struct dentry *dentry, umode_t mode, dev_t rdev)
 {
 	handle_t *handle;
-	struct inode *inode;
+	struct inode *__single inode;
 	int err, credits, retries = 0;
 
 	err = dquot_initialize(dir);
@@ -2733,11 +2843,11 @@ retry:
 	return err;
 }
 
-static int ext4_tmpfile(const struct mnt_idmap *idmap, struct inode *dir,
+__unsafe static int ext4_tmpfile(const struct mnt_idmap *idmap, struct inode *dir,
 			struct file *file, umode_t mode)
 {
 	handle_t *handle;
-	struct inode *inode;
+	struct inode *__single inode;
 	int err, retries = 0;
 
 	err = dquot_initialize(dir);
@@ -2774,11 +2884,16 @@ err_unlock_inode:
 	return err;
 }
 
-int ext4_init_dirblock(handle_t *handle, struct inode *inode,
+__unsafe int ext4_init_dirblock(handle_t *handle, struct inode *inode,
 		       struct buffer_head *bh, unsigned int parent_ino,
 		       void *inline_buf, int inline_size)
 {
+#ifdef __SAFE_C__
+	struct ext4_dir_entry_2 *de = __unsafe_forge_single(struct ext4_dir_entry_2 *,
+							    bh->b_data);
+#else
 	struct ext4_dir_entry_2 *de = (struct ext4_dir_entry_2 *) bh->b_data;
+#endif
 	size_t			blocksize = bh->b_size;
 	int			csum_size = 0, header_size;
 
@@ -2848,11 +2963,11 @@ out:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_init_new_dir);
 
-static struct dentry *ext4_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
+__unsafe static struct dentry *ext4_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
 				 struct dentry *dentry, umode_t mode)
 {
 	handle_t *handle;
-	struct inode *inode;
+	struct inode *__single inode;
 	int err, err2 = 0, credits, retries = 0;
 
 	if (EXT4_DIR_LINK_MAX(dir))
@@ -2916,7 +3031,7 @@ out_retry:
 /*
  * routine to check that the specified directory is empty (for rmdir)
  */
-bool ext4_empty_dir(struct inode *inode)
+__unsafe bool ext4_empty_dir(struct inode *inode)
 {
 	unsigned int offset;
 	struct buffer_head *bh;
@@ -2942,7 +3057,11 @@ bool ext4_empty_dir(struct inode *inode)
 	if (IS_ERR(bh))
 		return false;
 
+#ifdef __SAFE_C__
+	de = __unsafe_forge_single(struct ext4_dir_entry_2 *, bh->b_data);
+#else
 	de = (struct ext4_dir_entry_2 *) bh->b_data;
+#endif
 	if (ext4_check_dir_entry(inode, NULL, de, bh, bh->b_data, bh->b_size,
 				 0) ||
 	    le32_to_cpu(de->inode) != inode->i_ino || de->name_len != 1 ||
@@ -2975,8 +3094,14 @@ bool ext4_empty_dir(struct inode *inode)
 			if (IS_ERR(bh))
 				return false;
 		}
-		de = (struct ext4_dir_entry_2 *) (bh->b_data +
-					(offset & (sb->s_blocksize - 1)));
+#ifdef __SAFE_C__
+		de = __unsafe_forge_single(struct ext4_dir_entry_2 *,
+			(unsigned long)bh->b_data +
+			(offset & (sb->s_blocksize - 1)));
+#else
+		de = (struct ext4_dir_entry_2 *)(bh->b_data +
+			(offset & (sb->s_blocksize - 1)));
+#endif
 		if (ext4_check_dir_entry(inode, NULL, de, bh,
 					 bh->b_data, bh->b_size, offset) ||
 		    le32_to_cpu(de->inode)) {
@@ -2990,13 +3115,13 @@ bool ext4_empty_dir(struct inode *inode)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_empty_dir);
 
-static int ext4_rmdir(struct inode *dir, struct dentry *dentry)
+__unsafe static int ext4_rmdir(struct inode *dir, struct dentry *dentry)
 {
 	int retval;
-	struct inode *inode;
+	struct inode *__single inode;
 	struct buffer_head *bh;
-	struct ext4_dir_entry_2 *de = NULL;
-	handle_t *handle = NULL;
+	struct ext4_dir_entry_2 *__single de = NULL;
+	handle_t *__single handle = NULL;
 
 	retval = ext4_emergency_state(dir->i_sb);
 	if (unlikely(retval))
@@ -3081,13 +3206,13 @@ end_rmdir:
 	return retval;
 }
 
-int __ext4_unlink(struct inode *dir, const struct qstr *d_name,
+__unsafe int __ext4_unlink(struct inode *dir, const struct qstr *d_name,
 		  struct inode *inode,
 		  struct dentry *dentry /* NULL during fast_commit recovery */)
 {
 	int retval = -ENOENT;
 	struct buffer_head *bh;
-	struct ext4_dir_entry_2 *de = NULL;
+	struct ext4_dir_entry_2 *__single de = NULL;
 	handle_t *handle;
 	int skip_remove_dentry = 0;
 
@@ -3155,7 +3280,7 @@ out_bh:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(__ext4_unlink);
 
-static int ext4_unlink(struct inode *dir, struct dentry *dentry)
+__unsafe static int ext4_unlink(struct inode *dir, struct dentry *dentry)
 {
 	int retval;
 
@@ -3191,7 +3316,7 @@ out_trace:
 	return retval;
 }
 
-static int ext4_init_symlink_block(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_init_symlink_block(handle_t *handle, struct inode *inode,
 				   struct fscrypt_str *disk_link)
 {
 	struct buffer_head *bh;
@@ -3217,11 +3342,11 @@ out:
 	return err;
 }
 
-static int ext4_symlink(const struct mnt_idmap *idmap, struct inode *dir,
+__unsafe static int ext4_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 			struct dentry *dentry, const char *symname)
 {
 	handle_t *handle;
-	struct inode *inode;
+	struct inode *__single inode;
 	int err, len = strlen(symname);
 	int credits;
 	struct fscrypt_str disk_link;
@@ -3281,8 +3406,19 @@ retry:
 	} else {
 		/* clear the extent format for fast symlink */
 		ext4_clear_inode_flag(inode, EXT4_INODE_EXTENTS);
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(char *,
+					&EXT4_I(inode)->i_data,
+					sizeof(EXT4_I(inode)->i_data)),
+			       __unsafe_forge_bidi_indexable(const unsigned char *,
+					disk_link.name, disk_link.len),
+			       disk_link.len);
+		}
+#else
 		memcpy((char *)&EXT4_I(inode)->i_data, disk_link.name,
 		       disk_link.len);
+#endif
 		inode->i_size = disk_link.len - 1;
 		EXT4_I(inode)->i_disksize = inode->i_size;
 		if (!IS_ENCRYPTED(inode))
@@ -3349,7 +3485,7 @@ retry:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(__ext4_link);
 
-static int ext4_link(struct dentry *old_dentry,
+__unsafe static int ext4_link(struct dentry *old_dentry,
 		     struct inode *dir, struct dentry *dentry)
 {
 	struct inode *inode = d_inode(old_dentry);
@@ -3382,7 +3518,7 @@ static int ext4_link(struct dentry *old_dentry,
  * It should be the inode block if it is inlined or the 1st block
  * if it is a normal dir.
  */
-static struct buffer_head *ext4_get_first_dir_block(handle_t *handle,
+__unsafe static struct buffer_head *ext4_get_first_dir_block(handle_t *handle,
 					struct inode *inode,
 					int *retval,
 					struct ext4_dir_entry_2 **parent_de,
@@ -3400,7 +3536,11 @@ static struct buffer_head *ext4_get_first_dir_block(handle_t *handle,
 			return NULL;
 		}
 
-		de = (struct ext4_dir_entry_2 *) bh->b_data;
+	#ifdef __SAFE_C__
+	de = __unsafe_forge_single(struct ext4_dir_entry_2 *, bh->b_data);
+#else
+	de = (struct ext4_dir_entry_2 *) bh->b_data;
+#endif
 		if (ext4_check_dir_entry(inode, NULL, de, bh, bh->b_data,
 					 bh->b_size, 0) ||
 		    le32_to_cpu(de->inode) != inode->i_ino ||
@@ -3434,7 +3574,7 @@ static struct buffer_head *ext4_get_first_dir_block(handle_t *handle,
 struct ext4_renament {
 	struct inode *dir;
 	struct dentry *dentry;
-	struct inode *inode;
+	struct inode *__single inode;
 	bool is_dir;
 	int dir_nlink_delta;
 
@@ -3525,7 +3665,7 @@ static int ext4_setent(handle_t *handle, struct ext4_renament *ent,
 	return retval;
 }
 
-static void ext4_resetent(handle_t *handle, struct ext4_renament *ent,
+__unsafe static void ext4_resetent(handle_t *handle, struct ext4_renament *ent,
 			  unsigned ino, unsigned file_type)
 {
 	struct ext4_renament old = *ent;
@@ -3551,12 +3691,12 @@ static void ext4_resetent(handle_t *handle, struct ext4_renament *ent,
 	brelse(old.bh);
 }
 
-static int ext4_find_delete_entry(handle_t *handle, struct inode *dir,
+__unsafe static int ext4_find_delete_entry(handle_t *handle, struct inode *dir,
 				  const struct qstr *d_name)
 {
 	int retval = -ENOENT;
 	struct buffer_head *bh;
-	struct ext4_dir_entry_2 *de = NULL;
+	struct ext4_dir_entry_2 *__single de = NULL;
 
 	bh = ext4_find_entry(dir, d_name, &de, NULL);
 	if (IS_ERR(bh))
@@ -3568,7 +3708,7 @@ static int ext4_find_delete_entry(handle_t *handle, struct inode *dir,
 	return retval;
 }
 
-static void ext4_rename_delete(handle_t *handle, struct ext4_renament *ent,
+__unsafe static void ext4_rename_delete(handle_t *handle, struct ext4_renament *ent,
 			       int force_reread)
 {
 	int retval;
@@ -3611,7 +3751,7 @@ static void ext4_update_dir_count(handle_t *handle, struct ext4_renament *ent)
 	}
 }
 
-static struct inode *ext4_whiteout_for_rename(const struct mnt_idmap *idmap,
+__unsafe static struct inode *ext4_whiteout_for_rename(const struct mnt_idmap *idmap,
 					      struct ext4_renament *ent,
 					      int credits, handle_t **h)
 {
@@ -3654,11 +3794,11 @@ retry:
  * while new_{dentry,inode) refers to the destination dentry/inode
  * This comes from rename(const char *oldpath, const char *newpath)
  */
-static int ext4_rename(const struct mnt_idmap *idmap, struct inode *old_dir,
+__unsafe static int ext4_rename(const struct mnt_idmap *idmap, struct inode *old_dir,
 		       struct dentry *old_dentry, struct inode *new_dir,
 		       struct dentry *new_dentry, unsigned int flags)
 {
-	handle_t *handle = NULL;
+	handle_t *__single handle = NULL;
 	struct ext4_renament old = {
 		.dir = old_dir,
 		.dentry = old_dentry,
@@ -3908,10 +4048,10 @@ release_bh:
 	return retval;
 }
 
-static int ext4_cross_rename(struct inode *old_dir, struct dentry *old_dentry,
+__unsafe static int ext4_cross_rename(struct inode *old_dir, struct dentry *old_dentry,
 			     struct inode *new_dir, struct dentry *new_dentry)
 {
-	handle_t *handle = NULL;
+	handle_t *__single handle = NULL;
 	struct ext4_renament old = {
 		.dir = old_dir,
 		.dentry = old_dentry,

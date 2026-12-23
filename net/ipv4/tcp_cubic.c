@@ -118,7 +118,9 @@ static inline u32 bictcp_clock_us(const struct sock *sk)
 static inline void bictcp_hystart_reset(struct sock *sk)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 
 	ca->round_start = ca->last_ack = bictcp_clock_us(sk);
 	ca->end_seq = tp->snd_nxt;
@@ -128,7 +130,9 @@ static inline void bictcp_hystart_reset(struct sock *sk)
 
 __bpf_kfunc static void cubictcp_init(struct sock *sk)
 {
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 
 	bictcp_reset(ca);
 
@@ -141,7 +145,9 @@ __bpf_kfunc static void cubictcp_init(struct sock *sk)
 
 __bpf_kfunc static void cubictcp_cwnd_event_tx_start(struct sock *sk)
 {
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 	u32 now = tcp_jiffies32;
 	s32 delta;
 
@@ -321,7 +327,9 @@ tcp_friendliness:
 __bpf_kfunc static void cubictcp_cong_avoid(struct sock *sk, u32 ack, u32 acked)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 
 	if (!tcp_is_cwnd_limited(sk))
 		return;
@@ -338,7 +346,9 @@ __bpf_kfunc static void cubictcp_cong_avoid(struct sock *sk, u32 ack, u32 acked)
 __bpf_kfunc static u32 cubictcp_recalc_ssthresh(struct sock *sk)
 {
 	const struct tcp_sock *tp = tcp_sk(sk);
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 
 	ca->epoch_start = 0;	/* end of epoch */
 
@@ -355,7 +365,11 @@ __bpf_kfunc static u32 cubictcp_recalc_ssthresh(struct sock *sk)
 __bpf_kfunc static void cubictcp_state(struct sock *sk, u8 new_state)
 {
 	if (new_state == TCP_CA_Loss) {
-		bictcp_reset(inet_csk_ca(sk));
+		struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
+
+		bictcp_reset(ca);
 		bictcp_hystart_reset(sk);
 	}
 }
@@ -383,7 +397,9 @@ static u32 hystart_ack_delay(const struct sock *sk)
 static void hystart_update(struct sock *sk, u32 delay)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 	u32 threshold;
 
 	if (after(tp->snd_una, ca->end_seq))
@@ -432,8 +448,12 @@ static void hystart_update(struct sock *sk, u32 delay)
 		if (ca->sample_cnt < HYSTART_MIN_SAMPLES) {
 			ca->sample_cnt++;
 		} else {
-			if (ca->curr_rtt > ca->delay_min +
-			    HYSTART_DELAY_THRESH(ca->delay_min >> 3)) {
+			u32 delay_thresh;
+
+			__unsafe {
+				delay_thresh = HYSTART_DELAY_THRESH(ca->delay_min >> 3);
+			}
+			if (ca->curr_rtt > ca->delay_min + delay_thresh) {
 				ca->found = 1;
 				NET_INC_STATS(sock_net(sk),
 					      LINUX_MIB_TCPHYSTARTDELAYDETECT);
@@ -449,7 +469,9 @@ static void hystart_update(struct sock *sk, u32 delay)
 __bpf_kfunc static void cubictcp_acked(struct sock *sk, const struct ack_sample *sample)
 {
 	const struct tcp_sock *tp = tcp_sk(sk);
-	struct bictcp *ca = inet_csk_ca(sk);
+	struct bictcp *__single ca;
+
+	__unsafe { ca = inet_csk_ca(sk); }
 	u32 delay;
 
 	/* Some calls are for duplicates without timetamps */

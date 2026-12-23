@@ -126,9 +126,15 @@ static inline int on_dl_rq(const struct sched_dl_entity *dl_se)
 }
 
 #ifdef CONFIG_RT_MUTEXES
+__unsafe static __always_inline struct sched_dl_entity *
+safec_dl_pi_se(const struct sched_dl_entity *dl_se)
+{
+	return dl_se->pi_se ? dl_se->pi_se : (struct sched_dl_entity *)dl_se;
+}
+
 static inline struct sched_dl_entity *pi_of(struct sched_dl_entity *dl_se)
 {
-	return dl_se->pi_se;
+	return safec_dl_pi_se(dl_se);
 }
 
 static inline bool is_dl_boosted(const struct sched_dl_entity *dl_se)
@@ -1073,7 +1079,7 @@ static void replenish_dl_entity(struct sched_dl_entity *dl_se)
 static bool dl_entity_overflow(const struct sched_dl_entity *dl_se, u64 t)
 {
 #ifdef CONFIG_RT_MUTEXES
-	const struct sched_dl_entity *pi = dl_se->pi_se;
+	const struct sched_dl_entity *pi = safec_dl_pi_se(dl_se);
 #else
 	const struct sched_dl_entity *pi = dl_se;
 #endif

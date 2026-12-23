@@ -267,7 +267,22 @@ struct cpudata {
 	struct delayed_work hwp_notify_work;
 };
 
-static struct cpudata **all_cpu_data;
+__unsafe static struct cpudata *__safec_nullable *__unsafe_indexable __safec_nullable all_cpu_data;
+
+__unsafe static inline struct cpudata *pstate_cpu_data(unsigned int cpu)
+{
+	return all_cpu_data[cpu];
+}
+
+__unsafe static inline struct cpudata *__safec_nullable pstate_cpu_data_nullable(unsigned int cpu)
+{
+	return all_cpu_data[cpu];
+}
+
+__unsafe static inline void pstate_set_cpu_data(unsigned int cpu, struct cpudata *__safec_nullable v)
+{
+	WRITE_ONCE(all_cpu_data[cpu], v);
+}
 
 /**
  * struct pstate_funcs - Per CPU model specific callbacks
@@ -305,7 +320,7 @@ static bool hwp_boost __read_mostly;
 static bool hwp_is_hybrid;
 static u32 hwp_desired_mask __read_mostly = ~0U;
 
-static struct cpufreq_driver *intel_pstate_driver __read_mostly;
+static struct cpufreq_driver *__safec_nullable intel_pstate_driver __read_mostly;
 
 #define INTEL_PSTATE_CORE_SCALING	100000
 #define HYBRID_SCALING_FACTOR_ADL	78741
@@ -374,7 +389,7 @@ static void intel_pstate_set_itmt_prio(int cpu)
 	 * Fall back to MSR_HWP_CAPABILITIES then too.
 	 */
 	if (ret || cppc_perf.highest_perf == CPPC_MAX_PERF)
-		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
+		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(pstate_cpu_data(cpu)->hwp_cap_cached));
 
 	/*
 	 * The priorities can be set regardless of whether or not
@@ -453,7 +468,7 @@ static void intel_pstate_init_acpi_perf_limits(struct cpufreq_policy *policy)
 	if (!intel_pstate_get_ppc_enable_status())
 		return;
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 
 	ret = acpi_processor_register_performance(&cpu->acpi_perf_data,
 						  policy->cpu);
@@ -499,7 +514,7 @@ static void intel_pstate_exit_perf_limits(struct cpufreq_policy *policy)
 {
 	struct cpudata *cpu;
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 	if (!cpu->valid_pss_table)
 		return;
 
@@ -567,7 +582,7 @@ static bool turbo_is_disabled(void)
 
 static int min_perf_pct_min(void)
 {
-	struct cpudata *cpu = all_cpu_data[0];
+	struct cpudata *cpu = pstate_cpu_data(0);
 	int turbo_pstate = cpu->pstate.turbo_pstate;
 
 	return turbo_pstate ?
@@ -615,7 +630,7 @@ enum energy_perf_value_index {
 	EPP_INDEX_POWERSAVE,
 };
 
-static const char * const energy_perf_strings[] = {
+static const char *__safec_nullable const energy_perf_strings[] = {
 	[EPP_INDEX_DEFAULT] = "default",
 	[EPP_INDEX_PERFORMANCE] = "performance",
 	[EPP_INDEX_BALANCE_PERFORMANCE] = "balance_performance",
@@ -732,13 +747,21 @@ static ssize_t show_energy_performance_available_preferences(
 	int ret = 0;
 
 	while (energy_perf_strings[i] != NULL)
-		ret += sprintf(&buf[ret], "%s ", energy_perf_strings[i++]);
+		__unsafe { ret += sprintf(__unsafe_forge_bidi_indexable(char *, (char *__unsafe_indexable)buf + ret, PAGE_SIZE - ret), "%s ", energy_perf_strings[i++]); }
 
-	ret += sprintf(&buf[ret], "\n");
+	__unsafe { ret += sprintf(__unsafe_forge_bidi_indexable(char *, (char *__unsafe_indexable)buf + ret, PAGE_SIZE - ret), "\n"); }
 
 	return ret;
 }
 
+#ifdef __SAFE_C__
+#undef cpufreq_freq_attr_ro
+#define cpufreq_freq_attr_ro(_name) \
+static struct freq_attr _name = { \
+	.attr = { .name = __stringify(_name), .mode = VERIFY_OCTAL_PERMISSIONS(0444) }, \
+	.show = show_##_name, \
+}
+#endif
 cpufreq_freq_attr_ro(energy_performance_available_preferences);
 
 static struct cpufreq_driver intel_pstate;
@@ -746,7 +769,7 @@ static struct cpufreq_driver intel_pstate;
 static ssize_t store_energy_performance_preference(
 		struct cpufreq_policy *policy, const char *buf, size_t count)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	char str_preference[21];
 	bool raw = false;
 	ssize_t ret;
@@ -756,7 +779,9 @@ static ssize_t store_energy_performance_preference(
 	if (ret != 1)
 		return -EINVAL;
 
-	ret = match_string(energy_perf_strings, -1, str_preference);
+	__unsafe {
+		ret = match_string(energy_perf_strings, ARRAY_SIZE(energy_perf_strings) - 1, str_preference);
+	}
 	if (ret < 0) {
 		if (!boot_cpu_has(X86_FEATURE_HWP_EPP))
 			return ret;
@@ -814,7 +839,7 @@ static ssize_t store_energy_performance_preference(
 static ssize_t show_energy_performance_preference(
 				struct cpufreq_policy *policy, char *buf)
 {
-	struct cpudata *cpu_data = all_cpu_data[policy->cpu];
+	struct cpudata *cpu_data = pstate_cpu_data(policy->cpu);
 	int preference, raw_epp;
 
 	preference = intel_pstate_get_energy_pref_index(cpu_data, &raw_epp);
@@ -831,7 +856,7 @@ cpufreq_freq_attr_rw(energy_performance_preference);
 
 static ssize_t show_base_frequency(struct cpufreq_policy *policy, char *buf)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	int ratio, freq;
 
 	ratio = intel_pstate_get_cppc_guaranteed(policy->cpu);
@@ -858,7 +883,7 @@ enum hwp_cpufreq_attr_index {
 	HWP_CPUFREQ_ATTR_COUNT,
 };
 
-static struct freq_attr *hwp_cpufreq_attrs[] = {
+static struct freq_attr *__safec_nullable hwp_cpufreq_attrs[] = {
 	[HWP_BASE_FREQUENCY_INDEX] = &base_frequency,
 	[HWP_PERFORMANCE_PREFERENCE_INDEX] = &energy_performance_preference,
 	[HWP_PERFORMANCE_AVAILABLE_PREFERENCES_INDEX] =
@@ -873,7 +898,7 @@ static u8 hybrid_get_cpu_type(unsigned int cpu)
 
 static bool no_cas __ro_after_init;
 
-static struct cpudata *hybrid_max_perf_cpu __read_mostly;
+static struct cpudata *__safec_nullable hybrid_max_perf_cpu __read_mostly;
 /*
  * Protects hybrid_max_perf_cpu, the capacity_perf fields in struct cpudata,
  * and the x86 arch scale-invariance information from concurrent updates.
@@ -943,7 +968,7 @@ static bool hybrid_register_perf_domain(unsigned int cpu)
 {
 	static const struct em_data_callback cb
 			= EM_ADV_DATA_CB(hybrid_active_power, hybrid_get_cost);
-	struct cpudata *cpudata = all_cpu_data[cpu];
+	struct cpudata *cpudata = pstate_cpu_data(cpu);
 	struct device *cpu_dev;
 
 	/*
@@ -988,6 +1013,8 @@ static inline void hybrid_update_perf_domain(struct cpudata *cpu) {}
 
 static void hybrid_set_cpu_capacity(struct cpudata *cpu)
 {
+	if (!hybrid_max_perf_cpu)
+		return;
 	arch_set_cpu_capacity(cpu->cpu, cpu->capacity_perf,
 			      hybrid_max_perf_cpu->capacity_perf,
 			      cpu->capacity_perf,
@@ -1023,7 +1050,7 @@ static void hybrid_set_capacity_of_cpus(void)
 	int cpunum;
 
 	for_each_online_cpu(cpunum) {
-		struct cpudata *cpu = all_cpu_data[cpunum];
+		struct cpudata *cpu = pstate_cpu_data(cpunum);
 
 		if (cpu)
 			hybrid_set_cpu_capacity(cpu);
@@ -1037,7 +1064,7 @@ static void hybrid_update_cpu_capacity_scaling(void)
 	int cpunum;
 
 	for_each_online_cpu(cpunum) {
-		struct cpudata *cpu = all_cpu_data[cpunum];
+		struct cpudata *cpu = pstate_cpu_data(cpunum);
 
 		if (!cpu)
 			continue;
@@ -1137,7 +1164,7 @@ static bool hybrid_clear_max_perf_cpu(void)
 
 static unsigned int intel_pstate_scale_freq_ref(struct cpufreq_policy *policy)
 {
-	if (READ_ONCE(all_cpu_data[policy->cpu]->capacity_perf))
+	if (READ_ONCE(pstate_cpu_data(policy->cpu)->capacity_perf))
 		return policy->cpuinfo.max_freq;
 
 	return 0;
@@ -1222,7 +1249,7 @@ unlock:
 
 static void intel_pstate_hwp_set(unsigned int cpu)
 {
-	struct cpudata *cpu_data = all_cpu_data[cpu];
+	struct cpudata *cpu_data = pstate_cpu_data(cpu);
 	int max, min;
 	u64 value;
 	s16 epp;
@@ -1388,7 +1415,7 @@ static void intel_pstate_hwp_reenable(struct cpudata *cpu)
 
 static int intel_pstate_suspend(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	pr_debug("CPU %d suspending\n", cpu->cpu);
 
@@ -1402,7 +1429,7 @@ static int intel_pstate_suspend(struct cpufreq_policy *policy)
 
 static int intel_pstate_resume(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	pr_debug("CPU %d resuming\n", cpu->cpu);
 
@@ -1464,14 +1491,14 @@ static bool intel_pstate_update_max_freq(int cpu)
 	if (!policy)
 		return false;
 
-	__intel_pstate_update_max_freq(policy, all_cpu_data[cpu]);
+	__intel_pstate_update_max_freq(policy, pstate_cpu_data(cpu));
 
 	return true;
 }
 
 static void intel_pstate_update_limits(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpudata = all_cpu_data[policy->cpu];
+	struct cpudata *cpudata = pstate_cpu_data(policy->cpu);
 
 	__intel_pstate_update_max_freq(policy, cpudata);
 
@@ -1512,10 +1539,10 @@ static ssize_t show_status(struct kobject *kobj,
 	return intel_pstate_show_status(buf);
 }
 
-static ssize_t store_status(struct kobject *a, struct kobj_attribute *b,
+__unsafe static ssize_t store_status(struct kobject *a, struct kobj_attribute *b,
 			    const char *buf, size_t count)
 {
-	char *p = memchr(buf, '\n', count);
+	const char *__single p = memchr(__unsafe_null_terminated_to_indexable(buf), '\n', count);
 	int ret;
 
 	guard(mutex)(&intel_pstate_driver_lock);
@@ -1539,7 +1566,7 @@ static ssize_t show_turbo_pct(struct kobject *kobj,
 	if (!intel_pstate_driver)
 		return -EAGAIN;
 
-	cpu = all_cpu_data[0];
+	cpu = pstate_cpu_data(0);
 
 	total = cpu->pstate.turbo_pstate - cpu->pstate.min_pstate + 1;
 	no_turbo = cpu->pstate.max_pstate - cpu->pstate.min_pstate + 1;
@@ -1560,7 +1587,7 @@ static ssize_t show_num_pstates(struct kobject *kobj,
 	if (!intel_pstate_driver)
 		return -EAGAIN;
 
-	cpu = all_cpu_data[0];
+	cpu = pstate_cpu_data(0);
 	total = cpu->pstate.turbo_pstate - cpu->pstate.min_pstate + 1;
 
 	return sprintf(buf, "%u\n", total);
@@ -1616,7 +1643,7 @@ static ssize_t store_no_turbo(struct kobject *a, struct kobj_attribute *b,
 	mutex_lock(&intel_pstate_limits_lock);
 
 	if (no_turbo) {
-		struct cpudata *cpu = all_cpu_data[0];
+		struct cpudata *cpu = pstate_cpu_data(0);
 		int pct = cpu->pstate.max_pstate * 100 / cpu->pstate.turbo_pstate;
 
 		/* Squash the global minimum into the permitted range. */
@@ -1632,10 +1659,10 @@ static ssize_t store_no_turbo(struct kobject *a, struct kobj_attribute *b,
 	return count;
 }
 
-static void update_cpu_qos_request(int cpu, enum freq_qos_req_type type)
+__unsafe static void update_cpu_qos_request(int cpu, enum freq_qos_req_type type)
 {
-	struct cpudata *cpudata = all_cpu_data[cpu];
-	struct freq_qos_request *req;
+	struct cpudata *cpudata = pstate_cpu_data(cpu);
+	struct freq_qos_request *__single req;
 	unsigned int freq;
 
 	struct cpufreq_policy *policy __free(put_cpufreq_policy) = cpufreq_cpu_get(cpu);
@@ -1654,7 +1681,8 @@ static void update_cpu_qos_request(int cpu, enum freq_qos_req_type type)
 	if (type == FREQ_QOS_MIN) {
 		freq = DIV_ROUND_UP(freq * global.min_perf_pct, 100);
 	} else {
-		req++;
+		req = __unsafe_forge_single(struct freq_qos_request *,
+					    (struct freq_qos_request *__unsafe_indexable)req + 1);
 		freq = (freq * global.max_perf_pct) / 100;
 	}
 
@@ -1792,7 +1820,7 @@ define_one_global_ro(num_pstates);
 define_one_global_rw(hwp_dynamic_boost);
 define_one_global_rw(energy_efficiency);
 
-static struct attribute *intel_pstate_attributes[] = {
+static struct attribute *__safec_nullable intel_pstate_attributes[] = {
 	&status.attr,
 	&no_turbo.attr,
 	NULL
@@ -1804,9 +1832,9 @@ static const struct attribute_group intel_pstate_attr_group = {
 
 static const struct x86_cpu_id intel_pstate_cpu_ee_disable_ids[];
 
-static struct kobject *intel_pstate_kobject;
+static struct kobject *__safec_nullable intel_pstate_kobject;
 
-static void __init intel_pstate_sysfs_expose_params(void)
+__unsafe static void __init intel_pstate_sysfs_expose_params(void)
 {
 	struct device *dev_root = bus_get_dev_root(&cpu_subsys);
 	int rc;
@@ -1843,13 +1871,13 @@ static void __init intel_pstate_sysfs_expose_params(void)
 	rc = sysfs_create_file(intel_pstate_kobject, &min_perf_pct.attr);
 	WARN_ON(rc);
 
-	if (x86_match_cpu(intel_pstate_cpu_ee_disable_ids)) {
+	if (x86_match_cpu(__unsafe_forge_single(const struct x86_cpu_id *, intel_pstate_cpu_ee_disable_ids))) {
 		rc = sysfs_create_file(intel_pstate_kobject, &energy_efficiency.attr);
 		WARN_ON(rc);
 	}
 }
 
-static void __init intel_pstate_sysfs_remove(void)
+__unsafe static void __init intel_pstate_sysfs_remove(void)
 {
 	if (!intel_pstate_kobject)
 		return;
@@ -1865,7 +1893,7 @@ static void __init intel_pstate_sysfs_remove(void)
 		sysfs_remove_file(intel_pstate_kobject, &max_perf_pct.attr);
 		sysfs_remove_file(intel_pstate_kobject, &min_perf_pct.attr);
 
-		if (x86_match_cpu(intel_pstate_cpu_ee_disable_ids))
+		if (x86_match_cpu(__unsafe_forge_single(const struct x86_cpu_id *, intel_pstate_cpu_ee_disable_ids)))
 			sysfs_remove_file(intel_pstate_kobject, &energy_efficiency.attr);
 	}
 
@@ -1876,7 +1904,7 @@ static void intel_pstate_sysfs_expose_hwp_dynamic_boost(void)
 {
 	int rc;
 
-	if (!hwp_active)
+	if (!hwp_active || !intel_pstate_kobject)
 		return;
 
 	rc = sysfs_create_file(intel_pstate_kobject, &hwp_dynamic_boost.attr);
@@ -1885,7 +1913,7 @@ static void intel_pstate_sysfs_expose_hwp_dynamic_boost(void)
 
 static void intel_pstate_sysfs_hide_hwp_dynamic_boost(void)
 {
-	if (!hwp_active)
+	if (!hwp_active || !intel_pstate_kobject)
 		return;
 
 	sysfs_remove_file(intel_pstate_kobject, &hwp_dynamic_boost.attr);
@@ -1938,7 +1966,7 @@ void notify_hwp_interrupt(void)
 	if (!cpumask_test_cpu(this_cpu, &hwp_intr_enable_mask))
 		goto ack_intr;
 
-	schedule_delayed_work(&all_cpu_data[this_cpu]->hwp_notify_work,
+	schedule_delayed_work(&pstate_cpu_data(this_cpu)->hwp_notify_work,
 			      msecs_to_jiffies(10));
 
 	raw_spin_unlock_irqrestore(&hwp_notify_lock, flags);
@@ -2098,7 +2126,7 @@ static int silvermont_get_scaling(void)
 	u64 value;
 	int i;
 	/* Defined in Table 35-6 from SDM (Sept 2015) */
-	static int silvermont_freq_table[] = {
+	static const int silvermont_freq_table[] = {
 		83300, 100000, 133300, 116700, 80000};
 
 	rdmsrq(MSR_FSB_FREQ, value);
@@ -2113,7 +2141,7 @@ static int airmont_get_scaling(void)
 	u64 value;
 	int i;
 	/* Defined in Table 35-10 from SDM (Sept 2015) */
-	static int airmont_freq_table[] = {
+	static const int airmont_freq_table[] = {
 		83300, 100000, 133300, 116700, 80000,
 		93300, 90000, 88900, 87500};
 
@@ -2745,14 +2773,14 @@ static int intel_pstate_init_cpu(unsigned int cpunum)
 {
 	struct cpudata *cpu;
 
-	cpu = all_cpu_data[cpunum];
+	cpu = pstate_cpu_data(cpunum);
 
 	if (!cpu) {
 		cpu = kzalloc_obj(*cpu);
 		if (!cpu)
 			return -ENOMEM;
 
-		WRITE_ONCE(all_cpu_data[cpunum], cpu);
+		pstate_set_cpu_data(cpunum, cpu);
 
 		cpu->cpu = cpunum;
 
@@ -2785,7 +2813,7 @@ static int intel_pstate_init_cpu(unsigned int cpunum)
 
 static void intel_pstate_set_update_util_hook(unsigned int cpu_num)
 {
-	struct cpudata *cpu = all_cpu_data[cpu_num];
+	struct cpudata *cpu = pstate_cpu_data(cpu_num);
 
 	if (hwp_active && !hwp_boost)
 		return;
@@ -2804,7 +2832,7 @@ static void intel_pstate_set_update_util_hook(unsigned int cpu_num)
 
 static void intel_pstate_clear_update_util_hook(unsigned int cpu)
 {
-	struct cpudata *cpu_data = all_cpu_data[cpu];
+	struct cpudata *cpu_data = pstate_cpu_data(cpu);
 
 	if (!cpu_data->update_util_set)
 		return;
@@ -2907,7 +2935,7 @@ static int intel_pstate_set_policy(struct cpufreq_policy *policy)
 	pr_debug("set_policy cpuinfo.max %u policy->max %u\n",
 		 policy->cpuinfo.max_freq, policy->max);
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 	cpu->policy = policy->policy;
 
 	mutex_lock(&intel_pstate_limits_lock);
@@ -2987,7 +3015,7 @@ static void intel_pstate_verify_cpu_policy(struct cpudata *cpu,
 
 static int intel_pstate_verify_policy(struct cpufreq_policy_data *policy)
 {
-	intel_pstate_verify_cpu_policy(all_cpu_data[policy->cpu], policy);
+	intel_pstate_verify_cpu_policy(pstate_cpu_data(policy->cpu), policy);
 
 	return 0;
 }
@@ -2999,7 +3027,7 @@ static void intel_pstate_set_min_pstate(struct cpudata *cpu)
 
 static int intel_cpufreq_cpu_offline(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	pr_debug("CPU %d going offline\n", cpu->cpu);
 
@@ -3026,7 +3054,7 @@ static int intel_cpufreq_cpu_offline(struct cpufreq_policy *policy)
 
 static int intel_pstate_cpu_online(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	pr_debug("CPU %d going online\n", cpu->cpu);
 
@@ -3077,7 +3105,7 @@ static int __intel_pstate_cpu_init(struct cpufreq_policy *policy)
 	if (rc)
 		return rc;
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 
 	cpu->max_perf_ratio = 0xFF;
 	cpu->min_perf_ratio = 0;
@@ -3108,7 +3136,7 @@ static int intel_pstate_cpu_init(struct cpufreq_policy *policy)
 	 */
 	policy->policy = CPUFREQ_POLICY_POWERSAVE;
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 	if (hwp_active)
 		cpu->epp_cached = intel_pstate_get_epp(cpu, 0);
 	else
@@ -3134,7 +3162,7 @@ static struct cpufreq_driver intel_pstate = {
 
 static int intel_cpufreq_verify_policy(struct cpufreq_policy_data *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	intel_pstate_verify_cpu_policy(cpu, policy);
 	intel_pstate_update_perf_limits(cpu, policy->min, policy->max);
@@ -3218,7 +3246,7 @@ static void intel_cpufreq_perf_ctl_update(struct cpudata *cpu,
 static int intel_cpufreq_update_pstate(struct cpufreq_policy *policy,
 				       int target_pstate, bool fast_switch)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	int old_pstate = cpu->pstate.current_pstate;
 
 	target_pstate = intel_pstate_prepare_request(cpu, target_pstate);
@@ -3244,7 +3272,7 @@ static int intel_cpufreq_target(struct cpufreq_policy *policy,
 				unsigned int target_freq,
 				unsigned int relation)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	struct cpufreq_freqs freqs;
 	int target_pstate;
 
@@ -3266,7 +3294,7 @@ static int intel_cpufreq_target(struct cpufreq_policy *policy,
 static unsigned int intel_cpufreq_fast_switch(struct cpufreq_policy *policy,
 					      unsigned int target_freq)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	int target_pstate;
 
 	target_pstate = intel_pstate_freq_to_hwp(cpu, target_freq);
@@ -3282,7 +3310,7 @@ static void intel_cpufreq_adjust_perf(struct cpufreq_policy *policy,
 				      unsigned long max_perf,
 				      unsigned long capacity)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 	u64 hwp_cap = READ_ONCE(cpu->hwp_cap_cached);
 	int old_pstate = cpu->pstate.current_pstate;
 	int cap_pstate, min_pstate, max_pstate, target_pstate;
@@ -3351,7 +3379,7 @@ static int intel_cpufreq_cpu_init(struct cpufreq_policy *policy)
 		goto pstate_exit;
 	}
 
-	cpu = all_cpu_data[policy->cpu];
+	cpu = pstate_cpu_data(policy->cpu);
 
 	if (hwp_active) {
 		u64 value;
@@ -3392,7 +3420,7 @@ static int intel_cpufreq_cpu_init(struct cpufreq_policy *policy)
 		goto remove_min_req;
 	}
 
-	policy->driver_data = req;
+	__unsafe { policy->driver_data = req; }
 
 	return 0;
 
@@ -3406,13 +3434,14 @@ pstate_exit:
 	return ret;
 }
 
-static void intel_cpufreq_cpu_exit(struct cpufreq_policy *policy)
+__unsafe static void intel_cpufreq_cpu_exit(struct cpufreq_policy *policy)
 {
-	struct freq_qos_request *req;
+	struct freq_qos_request *__single req;
 
 	req = policy->driver_data;
 
-	freq_qos_remove_request(req + 1);
+	freq_qos_remove_request(__unsafe_forge_single(struct freq_qos_request *,
+						      (struct freq_qos_request *__unsafe_indexable)req + 1));
 	freq_qos_remove_request(req);
 	kfree(req);
 
@@ -3421,7 +3450,7 @@ static void intel_cpufreq_cpu_exit(struct cpufreq_policy *policy)
 
 static int intel_cpufreq_suspend(struct cpufreq_policy *policy)
 {
-	struct cpudata *cpu = all_cpu_data[policy->cpu];
+	struct cpudata *cpu = pstate_cpu_data(policy->cpu);
 
 	intel_pstate_suspend(policy);
 
@@ -3468,7 +3497,7 @@ static struct cpufreq_driver intel_cpufreq = {
 	.name		= "intel_cpufreq",
 };
 
-static struct cpufreq_driver *default_driver;
+static struct cpufreq_driver *__safec_nullable default_driver;
 
 static void intel_pstate_driver_cleanup(void)
 {
@@ -3476,14 +3505,14 @@ static void intel_pstate_driver_cleanup(void)
 
 	cpus_read_lock();
 	for_each_online_cpu(cpu) {
-		if (all_cpu_data[cpu]) {
+		if (pstate_cpu_data_nullable(cpu)) {
 			if (intel_pstate_driver == &intel_pstate)
 				intel_pstate_clear_update_util_hook(cpu);
 
-			intel_pstate_disable_hwp_interrupt(all_cpu_data[cpu]);
+			intel_pstate_disable_hwp_interrupt(pstate_cpu_data(cpu));
 
-			kfree(all_cpu_data[cpu]);
-			WRITE_ONCE(all_cpu_data[cpu], NULL);
+			kfree(pstate_cpu_data(cpu));
+			pstate_set_cpu_data(cpu, NULL);
 		}
 	}
 	cpus_read_unlock();
@@ -3509,7 +3538,7 @@ static int intel_pstate_register_driver(struct cpufreq_driver *driver)
 	refresh_cpu_cap_scaling = hybrid_clear_max_perf_cpu();
 
 	intel_pstate_driver = driver;
-	ret = cpufreq_register_driver(intel_pstate_driver);
+	ret = cpufreq_register_driver(driver);
 	if (ret) {
 		intel_pstate_driver_cleanup();
 		return ret;
@@ -3527,8 +3556,10 @@ static ssize_t intel_pstate_show_status(char *buf)
 	if (!intel_pstate_driver)
 		return sprintf(buf, "off\n");
 
-	return sprintf(buf, "%s\n", intel_pstate_driver == &intel_pstate ?
-					"active" : "passive");
+	__unsafe {
+		return sprintf(buf, "%s\n", intel_pstate_driver == &intel_pstate ?
+						"active" : "passive");
+	}
 }
 
 static int intel_pstate_update_status(const char *buf, size_t size)
@@ -3823,9 +3854,9 @@ static bool hwp_check_dec(void)
 	return !!(power_ctl & BIT(POWER_CTL_DEC_ENABLE));
 }
 
-static int __init intel_pstate_init(void)
+__unsafe static int __init intel_pstate_init(void)
 {
-	static struct cpudata **_all_cpu_data;
+	__unsafe static struct cpudata *__safec_nullable *__unsafe_indexable __safec_nullable _all_cpu_data;
 	const struct x86_cpu_id *id;
 	int rc;
 
@@ -3903,7 +3934,7 @@ static int __init intel_pstate_init(void)
 			return -ENODEV;
 		}
 
-		copy_cpu_funcs((struct pstate_funcs *)id->driver_data);
+		__unsafe { copy_cpu_funcs(__unsafe_forge_single(struct pstate_funcs *, id->driver_data)); }
 	}
 
 	if (intel_pstate_msrs_not_valid()) {
@@ -3983,29 +4014,32 @@ hwp_cpu_matched:
 }
 device_initcall(intel_pstate_init);
 
-static int __init intel_pstate_setup(char *str)
+__unsafe static int __init intel_pstate_setup(char *str)
 {
+	const char *__safec_null_terminated s;
+
 	if (!str)
 		return -EINVAL;
+	s = __unsafe_forge_null_terminated(const char *, str);
 
-	if (!strcmp(str, "disable"))
+	if (!strcmp(s, "disable"))
 		no_load = 1;
-	else if (!strcmp(str, "active"))
+	else if (!strcmp(s, "active"))
 		default_driver = &intel_pstate;
-	else if (!strcmp(str, "passive"))
+	else if (!strcmp(s, "passive"))
 		default_driver = &intel_cpufreq;
 
-	if (!strcmp(str, "no_hwp"))
+	if (!strcmp(s, "no_hwp"))
 		no_hwp = 1;
 
-	if (!strcmp(str, "no_cas"))
+	if (!strcmp(s, "no_cas"))
 		no_cas = true;
 
-	if (!strcmp(str, "force"))
+	if (!strcmp(s, "force"))
 		force_load = 1;
-	if (!strcmp(str, "hwp_only"))
+	if (!strcmp(s, "hwp_only"))
 		hwp_only = 1;
-	if (!strcmp(str, "per_cpu_perf_limits"))
+	if (!strcmp(s, "per_cpu_perf_limits"))
 		per_cpu_limits = true;
 
 #ifdef CONFIG_ACPI

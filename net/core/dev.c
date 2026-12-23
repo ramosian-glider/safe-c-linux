@@ -184,7 +184,7 @@ static DEFINE_MUTEX(ifalias_mutex);
 static DEFINE_SPINLOCK(napi_hash_lock);
 
 static unsigned int napi_gen_id = NR_CPUS;
-static DEFINE_READ_MOSTLY_HASHTABLE(napi_hash, 8);
+static struct hlist_head napi_hash[1 << 8] __read_mostly;
 
 static inline void dev_base_seq_inc(struct net *net)
 {
@@ -193,16 +193,16 @@ static inline void dev_base_seq_inc(struct net *net)
 	WRITE_ONCE(net->dev_base_seq, val ?: 1);
 }
 
-static inline struct hlist_head *dev_name_hash(struct net *net, const char *name)
+__unsafe static inline struct hlist_head *dev_name_hash(struct net *net, const char *name)
 {
-	unsigned int hash = full_name_hash(net, name, strnlen(name, IFNAMSIZ));
+	unsigned int hash = full_name_hash(net, name, strnlen(__unsafe_forge_bidi_indexable(const char *, name, IFNAMSIZ), IFNAMSIZ));
 
-	return &net->dev_name_head[hash_32(hash, NETDEV_HASHBITS)];
+	return __unsafe_forge_single(struct hlist_head *, &((struct hlist_head *__unsafe_indexable)net->dev_name_head)[hash_32(hash, NETDEV_HASHBITS)]);
 }
 
-static inline struct hlist_head *dev_index_hash(struct net *net, int ifindex)
+__unsafe static inline struct hlist_head *dev_index_hash(struct net *net, int ifindex)
 {
-	return &net->dev_index_head[ifindex & (NETDEV_HASHENTRIES - 1)];
+	return __unsafe_forge_single(struct hlist_head *, &((struct hlist_head *__unsafe_indexable)net->dev_index_head)[ifindex & (NETDEV_HASHENTRIES - 1)]);
 }
 
 #ifndef CONFIG_PREEMPT_RT
@@ -270,7 +270,7 @@ static inline void backlog_unlock_irq_enable(struct softnet_data *sd)
 		local_irq_enable();
 }
 
-static struct netdev_name_node *netdev_name_node_alloc(struct net_device *dev,
+static struct netdev_name_node *__safec_nullable netdev_name_node_alloc(struct net_device *dev,
 						       const char *name)
 {
 	struct netdev_name_node *name_node;
@@ -284,7 +284,7 @@ static struct netdev_name_node *netdev_name_node_alloc(struct net_device *dev,
 	return name_node;
 }
 
-static struct netdev_name_node *
+__unsafe static struct netdev_name_node *
 netdev_name_node_head_alloc(struct net_device *dev)
 {
 	struct netdev_name_node *name_node;
@@ -313,7 +313,7 @@ static void netdev_name_node_del(struct netdev_name_node *name_node)
 	hlist_del_rcu(&name_node->hlist);
 }
 
-static struct netdev_name_node *netdev_name_node_lookup(struct net *net,
+static struct netdev_name_node *__safec_nullable netdev_name_node_lookup(struct net *net,
 							const char *name)
 {
 	struct hlist_head *head = dev_name_hash(net, name);
@@ -325,7 +325,7 @@ static struct netdev_name_node *netdev_name_node_lookup(struct net *net,
 	return NULL;
 }
 
-static struct netdev_name_node *netdev_name_node_lookup_rcu(struct net *net,
+static struct netdev_name_node *__safec_nullable netdev_name_node_lookup_rcu(struct net *net,
 							    const char *name)
 {
 	struct hlist_head *head = dev_name_hash(net, name);
@@ -361,12 +361,12 @@ int netdev_name_node_alt_create(struct net_device *dev, const char *name)
 	return 0;
 }
 
-static void netdev_name_node_alt_free(struct rcu_head *head)
+__unsafe static void netdev_name_node_alt_free(struct rcu_head *head)
 {
 	struct netdev_name_node *name_node =
 		container_of(head, struct netdev_name_node, rcu);
 
-	kfree(name_node->name);
+	kfree(__unsafe_forge_single(const void *, name_node->name));
 	netdev_name_node_free(name_node);
 }
 
@@ -406,7 +406,7 @@ static void netdev_name_node_alt_flush(struct net_device *dev)
 }
 
 /* Device list insertion */
-static void list_netdevice(struct net_device *dev)
+__unsafe static void list_netdevice(struct net_device *dev)
 {
 	struct netdev_name_node *name_node;
 	struct net *net = dev_net(dev);
@@ -629,21 +629,33 @@ EXPORT_SYMBOL_GPL(netdev_set_instance_lock_class);
  *							--ANK (980803)
  */
 
-static inline struct list_head *ptype_head(const struct packet_type *pt)
+static inline struct list_head *__safec_nullable ptype_head(const struct packet_type *pt)
 {
-	if (pt->type == htons(ETH_P_ALL)) {
-		if (!pt->af_packet_net && !pt->dev)
-			return NULL;
+	struct net_device *__safec_nullable pt_dev;
+	struct net *__safec_nullable pt_net;
 
-		return pt->dev ? &pt->dev->ptype_all :
-				 &pt->af_packet_net->ptype_all;
+#ifdef __SAFE_C__
+	__unsafe {
+		pt_dev = pt->dev;
+		pt_net = pt->af_packet_net;
+	}
+#else
+	pt_dev = pt->dev;
+	pt_net = pt->af_packet_net;
+#endif
+	if (pt->type == htons(ETH_P_ALL)) {
+		if (pt_dev)
+			return &pt_dev->ptype_all;
+		if (pt_net)
+			return &pt_net->ptype_all;
+		return NULL;
 	}
 
-	if (pt->dev)
-		return &pt->dev->ptype_specific;
+	if (pt_dev)
+		return &pt_dev->ptype_specific;
 
-	return pt->af_packet_net ? &pt->af_packet_net->ptype_specific :
-				 &ptype_base[ntohs(pt->type) & PTYPE_HASH_MASK];
+	return pt_net ? &pt_net->ptype_specific :
+			&ptype_base[ntohs(pt->type) & PTYPE_HASH_MASK];
 }
 
 /**
@@ -661,7 +673,7 @@ static inline struct list_head *ptype_head(const struct packet_type *pt)
 
 void dev_add_pack(struct packet_type *pt)
 {
-	struct list_head *head = ptype_head(pt);
+	struct list_head *__safec_nullable head = ptype_head(pt);
 
 	if (WARN_ON_ONCE(!head))
 		return;
@@ -687,7 +699,7 @@ EXPORT_SYMBOL(dev_add_pack);
  */
 void __dev_remove_pack(struct packet_type *pt)
 {
-	struct list_head *head = ptype_head(pt);
+	struct list_head *__safec_nullable head = ptype_head(pt);
 	struct packet_type *pt1;
 
 	if (!head)
@@ -778,7 +790,7 @@ int dev_fill_metadata_dst(struct net_device *dev, struct sk_buff *skb)
 }
 EXPORT_SYMBOL_GPL(dev_fill_metadata_dst);
 
-static struct net_device_path *dev_fwd_path(struct net_device_path_stack *stack)
+static struct net_device_path *__safec_nullable dev_fwd_path(struct net_device_path_stack *stack)
 {
 	if (stack->num_paths + 1 > NET_DEVICE_PATH_STACK_MAX)
 		return NULL;
@@ -786,7 +798,7 @@ static struct net_device_path *dev_fwd_path(struct net_device_path_stack *stack)
 	return &stack->path[stack->num_paths];
 }
 
-void dev_fill_forward_path_release(struct net_device_path_stack *stack)
+__unsafe void dev_fill_forward_path_release(struct net_device_path_stack *stack)
 {
 	struct net_device_path *path;
 	int k;
@@ -851,7 +863,7 @@ err_out:
 EXPORT_SYMBOL_GPL(dev_fill_forward_path);
 
 /* must be called under rcu_read_lock(), as we dont take a reference */
-static struct napi_struct *napi_by_id(unsigned int napi_id)
+static struct napi_struct *__safec_nullable napi_by_id(unsigned int napi_id)
 {
 	unsigned int hash = napi_id % HASH_SIZE(napi_hash);
 	struct napi_struct *napi;
@@ -864,7 +876,7 @@ static struct napi_struct *napi_by_id(unsigned int napi_id)
 }
 
 /* must be called under rcu_read_lock(), as we dont take a reference */
-static struct napi_struct *
+static struct napi_struct *__safec_nullable 
 netdev_napi_by_id(struct net *net, unsigned int napi_id)
 {
 	struct napi_struct *napi;
@@ -892,7 +904,7 @@ netdev_napi_by_id(struct net *net, unsigned int napi_id)
  *
  *	Return: pointer to NAPI, its device with lock held, NULL if not found.
  */
-struct napi_struct *
+__unsafe struct napi_struct *
 netdev_napi_by_id_lock(struct net *net, unsigned int napi_id)
 {
 	struct napi_struct *napi;
@@ -941,7 +953,7 @@ struct net_device *__dev_get_by_name(struct net *net, const char *name)
 	struct netdev_name_node *node_name;
 
 	node_name = netdev_name_node_lookup(net, name);
-	return node_name ? node_name->dev : NULL;
+	__unsafe { return node_name ? node_name->dev : NULL; }
 }
 EXPORT_SYMBOL(__dev_get_by_name);
 
@@ -962,7 +974,7 @@ struct net_device *dev_get_by_name_rcu(struct net *net, const char *name)
 	struct netdev_name_node *node_name;
 
 	node_name = netdev_name_node_lookup_rcu(net, name);
-	return node_name ? node_name->dev : NULL;
+	__unsafe { return node_name ? node_name->dev : NULL; }
 }
 EXPORT_SYMBOL(dev_get_by_name_rcu);
 
@@ -1015,7 +1027,7 @@ EXPORT_SYMBOL(netdev_get_by_name);
  *	about locking. The caller must hold the RTNL semaphore.
  */
 
-struct net_device *__dev_get_by_index(struct net *net, int ifindex)
+__unsafe struct net_device *__dev_get_by_index(struct net *net, int ifindex)
 {
 	struct net_device *dev;
 	struct hlist_head *head = dev_index_hash(net, ifindex);
@@ -1039,7 +1051,7 @@ EXPORT_SYMBOL(__dev_get_by_index);
  *	about locking. The caller must hold RCU lock.
  */
 
-struct net_device *dev_get_by_index_rcu(struct net *net, int ifindex)
+__unsafe struct net_device *dev_get_by_index_rcu(struct net *net, int ifindex)
 {
 	struct net_device *dev;
 	struct hlist_head *head = dev_index_hash(net, ifindex);
@@ -1098,7 +1110,7 @@ EXPORT_SYMBOL(netdev_get_by_index);
  *	its reference counter increased so the caller must be careful
  *	about locking. The caller must hold RCU lock.
  */
-struct net_device *dev_get_by_napi_id(unsigned int napi_id)
+__unsafe struct net_device *dev_get_by_napi_id(unsigned int napi_id)
 {
 	struct napi_struct *napi;
 
@@ -1120,7 +1132,7 @@ struct net_device *dev_get_by_napi_id(unsigned int napi_id)
  * This helper is intended for locking net_device after it has been looked up
  * using a lockless lookup helper. Lock prevents the instance from going away.
  */
-struct net_device *
+__unsafe struct net_device *
 netdev_put_lock(struct net_device *dev, struct net *net,
 		netdevice_tracker *tracker)
 {
@@ -1135,7 +1147,7 @@ netdev_put_lock(struct net_device *dev, struct net *net,
 	return dev;
 }
 
-static struct net_device *
+__unsafe static struct net_device *
 __netdev_put_lock_ops_compat(struct net_device *dev, struct net *net)
 {
 	netdev_lock_ops_compat(dev);
@@ -1160,7 +1172,7 @@ __netdev_put_lock_ops_compat(struct net_device *dev, struct net *net)
  *
  *	Return: pointer to a device with lock held, NULL if not found.
  */
-struct net_device *netdev_get_by_index_lock(struct net *net, int ifindex)
+__unsafe struct net_device *netdev_get_by_index_lock(struct net *net, int ifindex)
 {
 	struct net_device *dev;
 
@@ -1171,7 +1183,7 @@ struct net_device *netdev_get_by_index_lock(struct net *net, int ifindex)
 	return __netdev_put_lock(dev, net);
 }
 
-struct net_device *
+__unsafe struct net_device *
 netdev_get_by_index_lock_ops_compat(struct net *net, int ifindex)
 {
 	struct net_device *dev;
@@ -1183,7 +1195,7 @@ netdev_get_by_index_lock_ops_compat(struct net *net, int ifindex)
 	return __netdev_put_lock_ops_compat(dev, net);
 }
 
-struct net_device *
+__unsafe struct net_device *
 netdev_xa_find_lock(struct net *net, struct net_device *dev,
 		    unsigned long *index)
 {
@@ -1208,7 +1220,7 @@ netdev_xa_find_lock(struct net *net, struct net_device *dev,
 	} while (true);
 }
 
-struct net_device *
+__unsafe struct net_device *
 netdev_xa_find_lock_ops_compat(struct net *net, struct net_device *dev,
 			       unsigned long *index)
 {
@@ -1235,7 +1247,7 @@ netdev_xa_find_lock_ops_compat(struct net *net, struct net_device *dev,
 
 static DEFINE_SEQLOCK(netdev_rename_lock);
 
-void netdev_copy_name(struct net_device *dev, char *name)
+__unsafe void netdev_copy_name(struct net_device *dev, char *name)
 {
 	unsigned int seq;
 
@@ -1272,10 +1284,17 @@ out:
 	return ret;
 }
 
-static bool dev_addr_cmp(struct net_device *dev, unsigned short type,
+__unsafe static bool dev_addr_cmp(struct net_device *dev, unsigned short type,
 			 const char *ha)
 {
+#ifdef __SAFE_C__
+	return dev->type == type &&
+	       !memcmp(__unsafe_forge_bidi_indexable(const void *, dev->dev_addr, dev->addr_len),
+		       __unsafe_forge_bidi_indexable(const void *, ha, dev->addr_len),
+		       dev->addr_len);
+#else
 	return dev->type == type && !memcmp(dev->dev_addr, ha, dev->addr_len);
+#endif
 }
 
 /**
@@ -1292,7 +1311,7 @@ static bool dev_addr_cmp(struct net_device *dev, unsigned short type,
  *
  */
 
-struct net_device *dev_getbyhwaddr_rcu(struct net *net, unsigned short type,
+__unsafe struct net_device *dev_getbyhwaddr_rcu(struct net *net, unsigned short type,
 				       const char *ha)
 {
 	struct net_device *dev;
@@ -1317,7 +1336,7 @@ EXPORT_SYMBOL(dev_getbyhwaddr_rcu);
  * Context: rtnl_lock() must be held.
  * Return: pointer to the net_device, or NULL if not found
  */
-struct net_device *dev_getbyhwaddr(struct net *net, unsigned short type,
+__unsafe struct net_device *dev_getbyhwaddr(struct net *net, unsigned short type,
 				   const char *ha)
 {
 	struct net_device *dev;
@@ -1343,7 +1362,7 @@ struct net_device *dev_getfirstbyhwtype(struct net *net, unsigned short type)
 			break;
 		}
 	rcu_read_unlock();
-	return ret;
+	__unsafe { return ret; }
 }
 EXPORT_SYMBOL(dev_getfirstbyhwtype);
 
@@ -1359,7 +1378,7 @@ EXPORT_SYMBOL(dev_getfirstbyhwtype);
  * Context: rcu_read_lock() must be held.
  * Returns: NULL if a device is not found or a pointer to the device.
  */
-struct net_device *netdev_get_by_flags_rcu(struct net *net, netdevice_tracker *tracker,
+__unsafe struct net_device *netdev_get_by_flags_rcu(struct net *net, netdevice_tracker *tracker,
 					   unsigned short if_flags, unsigned short mask)
 {
 	struct net_device *dev;
@@ -1382,11 +1401,11 @@ struct net_device *netdev_get_by_flags_rcu(struct net *net, netdevice_tracker *t
  *	allow sysfs to work.  We also disallow any kind of
  *	whitespace.
  */
-bool dev_valid_name(const char *name)
+__unsafe bool dev_valid_name(const char *name)
 {
 	if (*name == '\0')
 		return false;
-	if (strnlen(name, IFNAMSIZ) == IFNAMSIZ)
+	if (strnlen(__unsafe_forge_bidi_indexable(const char *, name, IFNAMSIZ), IFNAMSIZ) == IFNAMSIZ)
 		return false;
 	if (!strcmp(name, ".") || !strcmp(name, ".."))
 		return false;
@@ -1415,10 +1434,10 @@ EXPORT_SYMBOL(dev_valid_name);
  *	Returns the number of the unit assigned or a negative errno code.
  */
 
-static int __dev_alloc_name(struct net *net, const char *name, char *res)
+__unsafe static int __dev_alloc_name(struct net *net, const char *name, char *res)
 {
 	int i = 0;
-	const char *p;
+	const char *__unsafe_indexable p;
 	const int max_netdevices = 8*PAGE_SIZE;
 	unsigned long *inuse;
 	struct net_device *d;
@@ -1427,7 +1446,7 @@ static int __dev_alloc_name(struct net *net, const char *name, char *res)
 	/* Verify the string as this thing may have come from the user.
 	 * There must be one "%d" and no other "%" characters.
 	 */
-	p = strchr(name, '%');
+	p = strchr(__unsafe_forge_null_terminated(const char *, name), '%');
 	if (!p || p[1] != 'd' || strchr(p + 2, '%'))
 		return -EINVAL;
 
@@ -1519,7 +1538,7 @@ static int dev_get_valid_name(struct net *net, struct net_device *dev,
 	return ret < 0 ? ret : 0;
 }
 
-int netif_change_name(struct net_device *dev, const char *newname)
+__unsafe int netif_change_name(struct net_device *dev, const char *newname)
 {
 	struct net *net = dev_net(dev);
 	unsigned char old_assign_type;
@@ -1576,7 +1595,7 @@ rollback:
 			write_seqlock_bh(&netdev_rename_lock);
 			memcpy(dev->name, oldname, IFNAMSIZ);
 			write_sequnlock_bh(&netdev_rename_lock);
-			memcpy(oldname, newname, IFNAMSIZ);
+			memcpy(oldname, __unsafe_forge_bidi_indexable(const void *, newname, IFNAMSIZ), IFNAMSIZ);
 			WRITE_ONCE(dev->name_assign_type, old_assign_type);
 			old_assign_type = NET_NAME_RENAMED;
 			goto rollback;
@@ -1589,7 +1608,7 @@ rollback:
 	return err;
 }
 
-int netif_set_alias(struct net_device *dev, const char *alias, size_t len)
+__unsafe int netif_set_alias(struct net_device *dev, const char *alias, size_t len)
 {
 	struct dev_ifalias *new_alias = NULL;
 
@@ -1601,7 +1620,7 @@ int netif_set_alias(struct net_device *dev, const char *alias, size_t len)
 		if (!new_alias)
 			return -ENOMEM;
 
-		memcpy(new_alias->ifalias, alias, len);
+		memcpy(new_alias->ifalias, __unsafe_forge_bidi_indexable(const void *, alias, len), len);
 		new_alias->ifalias[len] = 0;
 	}
 
@@ -1625,7 +1644,7 @@ int netif_set_alias(struct net_device *dev, const char *alias, size_t len)
  *	get ifalias for a device.  Caller must make sure dev cannot go
  *	away,  e.g. rcu read lock or own a reference count to device.
  */
-int dev_get_alias(const struct net_device *dev, char *name, size_t len)
+__unsafe int dev_get_alias(const struct net_device *dev, char *name, size_t len)
 {
 	const struct dev_ifalias *alias;
 	int ret = 0;
@@ -1651,7 +1670,7 @@ void netdev_features_change(struct net_device *dev)
 }
 EXPORT_SYMBOL(netdev_features_change);
 
-void netif_state_change(struct net_device *dev)
+__unsafe void netif_state_change(struct net_device *dev)
 {
 	netdev_assert_locked_ops_compat_or_invisible(dev);
 
@@ -1705,7 +1724,7 @@ EXPORT_SYMBOL(netdev_notify_peers);
 
 static int napi_threaded_poll(void *data);
 
-static int napi_kthread_create(struct napi_struct *n)
+__unsafe static int napi_kthread_create(struct napi_struct *n)
 {
 	int err = 0;
 
@@ -1777,7 +1796,7 @@ static int __dev_open(struct net_device *dev, struct netlink_ext_ack *extack)
 	return ret;
 }
 
-int netif_open(struct net_device *dev, struct netlink_ext_ack *extack)
+__unsafe int netif_open(struct net_device *dev, struct netlink_ext_ack *__safec_nullable extack)
 {
 	int ret;
 
@@ -1852,7 +1871,7 @@ static void __dev_close(struct net_device *dev)
 	list_del(&single);
 }
 
-void netif_close_many(struct list_head *head, bool unlink)
+__unsafe void netif_close_many(struct list_head *head, bool unlink)
 {
 	struct net_device *dev, *tmp;
 
@@ -1885,10 +1904,10 @@ void netif_close(struct net_device *dev)
 }
 EXPORT_SYMBOL(netif_close);
 
-void netif_disable_lro(struct net_device *dev)
+__unsafe void netif_disable_lro(struct net_device *dev)
 {
-	struct net_device *lower_dev;
-	struct list_head *iter;
+	struct net_device *__single lower_dev;
+	struct list_head *__single iter;
 
 	dev->wanted_features &= ~NETIF_F_LRO;
 	netdev_update_features(dev);
@@ -1944,7 +1963,7 @@ const char *netdev_cmd_to_name(enum netdev_cmd cmd)
 }
 EXPORT_SYMBOL_GPL(netdev_cmd_to_name);
 
-static int call_netdevice_notifier(struct notifier_block *nb, unsigned long val,
+__unsafe static int call_netdevice_notifier(struct notifier_block *nb, unsigned long val,
 				   struct net_device *dev)
 {
 	struct netdev_notifier_info info = {
@@ -2297,7 +2316,7 @@ static void move_netdevice_notifiers_dev_net(struct net_device *dev,
  *	are as for raw_notifier_call_chain().
  */
 
-int call_netdevice_notifiers_info(unsigned long val,
+__unsafe int call_netdevice_notifiers_info(unsigned long val,
 				  struct netdev_notifier_info *info)
 {
 	struct net *net = dev_net(info->dev);
@@ -2328,7 +2347,7 @@ int call_netdevice_notifiers_info(unsigned long val,
  *	raw_notifier_call_chain_robust().
  */
 
-static int
+__unsafe static int
 call_netdevice_notifiers_info_robust(unsigned long val_up,
 				     unsigned long val_down,
 				     struct netdev_notifier_info *info)
@@ -2362,7 +2381,7 @@ static int call_netdevice_notifiers_extack(unsigned long val,
  *	are as for raw_notifier_call_chain().
  */
 
-int call_netdevice_notifiers(unsigned long val, struct net_device *dev)
+__unsafe int call_netdevice_notifiers(unsigned long val, struct net_device *dev)
 {
 	return call_netdevice_notifiers_extack(val, dev, NULL);
 }
@@ -2556,7 +2575,7 @@ int dev_forward_skb_nomtu(struct net_device *dev, struct sk_buff *skb)
 	return __dev_forward_skb2(dev, skb, false) ?: netif_rx_internal(skb);
 }
 
-static int deliver_skb(struct sk_buff *skb,
+__unsafe static int deliver_skb(struct sk_buff *skb,
 		       struct packet_type *pt_prev,
 		       struct net_device *orig_dev)
 {
@@ -2584,7 +2603,7 @@ static inline void deliver_ptype_list_skb(struct sk_buff *skb,
 	*pt = pt_prev;
 }
 
-static inline bool skb_loop_sk(struct packet_type *ptype, struct sk_buff *skb)
+__unsafe static inline bool skb_loop_sk(struct packet_type *ptype, struct sk_buff *skb)
 {
 	if (!ptype->af_packet_priv || !skb->sk)
 		return false;
@@ -2619,7 +2638,7 @@ EXPORT_SYMBOL_GPL(dev_nit_active_rcu);
  *	taps currently in use.
  */
 
-void dev_queue_xmit_nit(struct sk_buff *skb, struct net_device *dev)
+__unsafe void dev_queue_xmit_nit(struct sk_buff *skb, struct net_device *dev)
 {
 	struct packet_type *ptype, *pt_prev = NULL;
 	struct list_head *ptype_list;
@@ -2698,7 +2717,7 @@ EXPORT_SYMBOL_GPL(dev_queue_xmit_nit);
  * expected that drivers will fix this mapping if they can before
  * calling netif_set_real_num_tx_queues.
  */
-static void netif_setup_tc(struct net_device *dev, unsigned int txq)
+__unsafe static void netif_setup_tc(struct net_device *dev, unsigned int txq)
 {
 	struct netdev_tc_txq res;
 	int i;
@@ -2725,7 +2744,7 @@ static void netif_setup_tc(struct net_device *dev, unsigned int txq)
 	}
 }
 
-int netdev_txq_to_tc(struct net_device *dev, unsigned int txq)
+__unsafe int netdev_txq_to_tc(struct net_device *dev, unsigned int txq)
 {
 	if (READ_ONCE(dev->num_tc)) {
 		struct netdev_tc_txq *tc = &dev->tc_to_txq[0];
@@ -2755,28 +2774,60 @@ static DEFINE_MUTEX(xps_map_mutex);
 #define xmap_dereference(P)		\
 	rcu_dereference_protected((P), lockdep_is_held(&xps_map_mutex))
 
-static bool remove_xps_queue(struct xps_dev_maps *dev_maps,
+static __always_inline struct xps_map *__safec_nullable *__safec_bidi_indexable
+safec_xps_attr_map(struct xps_dev_maps *dev_maps)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t count = (size_t)dev_maps->nr_ids * (size_t)dev_maps->num_tc;
+
+		return __unsafe_forge_bidi_indexable(struct xps_map *__safec_nullable *,
+			(uintptr_t)dev_maps + offsetof(struct xps_dev_maps, attr_map),
+			count * sizeof(struct xps_map *));
+	}
+#else
+	return (struct xps_map **)dev_maps->attr_map;
+#endif
+}
+
+static __always_inline u16 *__safec_bidi_indexable
+safec_xps_queues(struct xps_map *map)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(u16 *,
+			(uintptr_t)map + offsetof(struct xps_map, queues),
+			(size_t)map->alloc_len * sizeof(u16));
+	}
+#else
+	return map->queues;
+#endif
+}
+
+__unsafe static bool remove_xps_queue(struct xps_dev_maps *dev_maps,
 			     struct xps_dev_maps *old_maps, int tci, u16 index)
 {
-	struct xps_map *map = NULL;
+	struct xps_map *__safec_nullable map = NULL;
 	int pos;
 
-	map = xmap_dereference(dev_maps->attr_map[tci]);
+	map = xmap_dereference(safec_xps_attr_map(dev_maps)[tci]);
 	if (!map)
 		return false;
 
 	for (pos = map->len; pos--;) {
-		if (map->queues[pos] != index)
+		if (safec_xps_queues(map)[pos] != index)
 			continue;
 
 		if (map->len > 1) {
-			map->queues[pos] = map->queues[--map->len];
+			u16 *__safec_bidi_indexable qs = safec_xps_queues(map);
+
+			qs[pos] = qs[--map->len];
 			break;
 		}
 
 		if (old_maps)
-			RCU_INIT_POINTER(old_maps->attr_map[tci], NULL);
-		RCU_INIT_POINTER(dev_maps->attr_map[tci], NULL);
+			RCU_INIT_POINTER(safec_xps_attr_map(old_maps)[tci], NULL);
+		RCU_INIT_POINTER(safec_xps_attr_map(dev_maps)[tci], NULL);
 		kfree_rcu(map, rcu);
 		return false;
 	}
@@ -2806,7 +2857,7 @@ static bool remove_xps_queue_cpu(struct net_device *dev,
 	return active;
 }
 
-static void reset_xps_maps(struct net_device *dev,
+__unsafe static void reset_xps_maps(struct net_device *dev,
 			   struct xps_dev_maps *dev_maps,
 			   enum xps_map_type type)
 {
@@ -2865,7 +2916,7 @@ static void netif_reset_xps_queues_gt(struct net_device *dev, u16 index)
 	netif_reset_xps_queues(dev, index, dev->num_tx_queues - index);
 }
 
-static struct xps_map *expand_xps_map(struct xps_map *map, int attr_index,
+__unsafe static struct xps_map *expand_xps_map(struct xps_map *map, int attr_index,
 				      u16 index, bool is_rxqs_map)
 {
 	struct xps_map *new_map;
@@ -2873,7 +2924,7 @@ static struct xps_map *expand_xps_map(struct xps_map *map, int attr_index,
 	int i, pos;
 
 	for (pos = 0; map && pos < map->len; pos++) {
-		if (map->queues[pos] != index)
+		if (safec_xps_queues(map)[pos] != index)
 			continue;
 		return map;
 	}
@@ -2897,16 +2948,16 @@ static struct xps_map *expand_xps_map(struct xps_map *map, int attr_index,
 	if (!new_map)
 		return NULL;
 
-	for (i = 0; i < pos; i++)
-		new_map->queues[i] = map->queues[i];
 	new_map->alloc_len = alloc_len;
+	for (i = 0; i < pos; i++)
+		safec_xps_queues(new_map)[i] = safec_xps_queues(map)[i];
 	new_map->len = pos;
 
 	return new_map;
 }
 
 /* Copy xps maps at a given index */
-static void xps_copy_dev_maps(struct xps_dev_maps *dev_maps,
+__unsafe static void xps_copy_dev_maps(struct xps_dev_maps *dev_maps,
 			      struct xps_dev_maps *new_dev_maps, int index,
 			      int tc, bool skip_tc)
 {
@@ -2919,13 +2970,13 @@ static void xps_copy_dev_maps(struct xps_dev_maps *dev_maps,
 			continue;
 
 		/* fill in the new device map from the old device map */
-		map = xmap_dereference(dev_maps->attr_map[tci]);
-		RCU_INIT_POINTER(new_dev_maps->attr_map[tci], map);
+		map = xmap_dereference(safec_xps_attr_map(dev_maps)[tci]);
+		RCU_INIT_POINTER(safec_xps_attr_map(new_dev_maps)[tci], map);
 	}
 }
 
 /* Must be called under cpus_read_lock */
-int __netif_set_xps_queue(struct net_device *dev, const unsigned long *mask,
+__unsafe int __netif_set_xps_queue(struct net_device *dev, const unsigned long *mask,
 			  u16 index, enum xps_map_type type)
 {
 	struct xps_dev_maps *dev_maps, *new_dev_maps = NULL, *old_dev_maps = NULL;
@@ -2993,13 +3044,13 @@ int __netif_set_xps_queue(struct net_device *dev, const unsigned long *mask,
 		}
 
 		tci = j * num_tc + tc;
-		map = copy ? xmap_dereference(dev_maps->attr_map[tci]) : NULL;
+		map = copy ? xmap_dereference(safec_xps_attr_map(dev_maps)[tci]) : NULL;
 
 		map = expand_xps_map(map, j, index, type == XPS_RXQS);
 		if (!map)
 			goto error;
 
-		RCU_INIT_POINTER(new_dev_maps->attr_map[tci], map);
+		RCU_INIT_POINTER(safec_xps_attr_map(new_dev_maps)[tci], map);
 	}
 
 	if (!new_dev_maps)
@@ -3023,12 +3074,12 @@ int __netif_set_xps_queue(struct net_device *dev, const unsigned long *mask,
 
 			skip_tc = true;
 
-			map = xmap_dereference(new_dev_maps->attr_map[tci]);
-			while ((pos < map->len) && (map->queues[pos] != index))
+			map = xmap_dereference(safec_xps_attr_map(new_dev_maps)[tci]);
+			while ((pos < map->len) && (safec_xps_queues(map)[pos] != index))
 				pos++;
 
 			if (pos == map->len)
-				map->queues[map->len++] = index;
+				safec_xps_queues(map)[map->len++] = index;
 #ifdef CONFIG_NUMA
 			if (type == XPS_CPUS) {
 				if (numa_node_id == -2)
@@ -3052,17 +3103,17 @@ int __netif_set_xps_queue(struct net_device *dev, const unsigned long *mask,
 
 	for (j = 0; j < dev_maps->nr_ids; j++) {
 		for (i = dev_maps->num_tc, tci = j * dev_maps->num_tc; i--; tci++) {
-			map = xmap_dereference(dev_maps->attr_map[tci]);
+			map = xmap_dereference(safec_xps_attr_map(dev_maps)[tci]);
 			if (!map)
 				continue;
 
 			if (copy) {
-				new_map = xmap_dereference(new_dev_maps->attr_map[tci]);
+				new_map = xmap_dereference(safec_xps_attr_map(new_dev_maps)[tci]);
 				if (map == new_map)
 					continue;
 			}
 
-			RCU_INIT_POINTER(dev_maps->attr_map[tci], NULL);
+			RCU_INIT_POINTER(safec_xps_attr_map(dev_maps)[tci], NULL);
 			kfree_rcu(map, rcu);
 		}
 	}
@@ -3114,9 +3165,9 @@ error:
 	/* remove any maps that we added */
 	for (j = 0; j < nr_ids; j++) {
 		for (i = num_tc, tci = j * num_tc; i--; tci++) {
-			new_map = xmap_dereference(new_dev_maps->attr_map[tci]);
+			new_map = xmap_dereference(safec_xps_attr_map(new_dev_maps)[tci]);
 			map = copy ?
-			      xmap_dereference(dev_maps->attr_map[tci]) :
+			      xmap_dereference(safec_xps_attr_map(dev_maps)[tci]) :
 			      NULL;
 			if (new_map && new_map != map)
 				kfree(new_map);
@@ -3144,18 +3195,18 @@ int netif_set_xps_queue(struct net_device *dev, const struct cpumask *mask,
 EXPORT_SYMBOL(netif_set_xps_queue);
 
 #endif
-static void netdev_unbind_all_sb_channels(struct net_device *dev)
+__unsafe static void netdev_unbind_all_sb_channels(struct net_device *dev)
 {
-	struct netdev_queue *txq = &dev->_tx[dev->num_tx_queues];
+	struct netdev_queue *__unsafe_indexable txq = (struct netdev_queue *__unsafe_indexable)dev->_tx + dev->num_tx_queues;
 
 	/* Unbind any subordinate channels */
-	while (txq-- != &dev->_tx[0]) {
+	while (txq-- != (struct netdev_queue *__unsafe_indexable)dev->_tx) {
 		if (txq->sb_dev)
 			netdev_unbind_sb_channel(dev, txq->sb_dev);
 	}
 }
 
-void netdev_reset_tc(struct net_device *dev)
+__unsafe void netdev_reset_tc(struct net_device *dev)
 {
 	int i;
 
@@ -3173,7 +3224,7 @@ void netdev_reset_tc(struct net_device *dev)
 }
 EXPORT_SYMBOL(netdev_reset_tc);
 
-int netdev_set_tc_queue(struct net_device *dev, u8 tc, u16 count, u16 offset)
+__unsafe int netdev_set_tc_queue(struct net_device *dev, u8 tc, u16 count, u16 offset)
 {
 	struct netdev_tc_txq res = {
 		.count = count,
@@ -3206,10 +3257,10 @@ int netdev_set_num_tc(struct net_device *dev, u8 num_tc)
 }
 EXPORT_SYMBOL(netdev_set_num_tc);
 
-void netdev_unbind_sb_channel(struct net_device *dev,
+__unsafe void netdev_unbind_sb_channel(struct net_device *dev,
 			      struct net_device *sb_dev)
 {
-	struct netdev_queue *txq = &dev->_tx[dev->num_tx_queues];
+	struct netdev_queue *__unsafe_indexable txq = (struct netdev_queue *__unsafe_indexable)dev->_tx + dev->num_tx_queues;
 	int i;
 
 #ifdef CONFIG_XPS
@@ -3227,7 +3278,7 @@ void netdev_unbind_sb_channel(struct net_device *dev,
 }
 EXPORT_SYMBOL(netdev_unbind_sb_channel);
 
-int netdev_bind_sb_channel_queue(struct net_device *dev,
+__unsafe int netdev_bind_sb_channel_queue(struct net_device *dev,
 				 struct net_device *sb_dev,
 				 u8 tc, u16 count, u16 offset)
 {
@@ -3507,7 +3558,7 @@ struct dev_kfree_skb_cb {
 	enum skb_drop_reason reason;
 };
 
-static struct dev_kfree_skb_cb *get_kfree_skb_cb(const struct sk_buff *skb)
+__unsafe static struct dev_kfree_skb_cb *get_kfree_skb_cb(const struct sk_buff *skb)
 {
 	return (struct dev_kfree_skb_cb *)skb->cb;
 }
@@ -3537,7 +3588,7 @@ void netif_tx_wake_queue(struct netdev_queue *dev_queue)
 }
 EXPORT_SYMBOL(netif_tx_wake_queue);
 
-void dev_kfree_skb_irq_reason(struct sk_buff *skb, enum skb_drop_reason reason)
+__unsafe void dev_kfree_skb_irq_reason(struct sk_buff *skb, enum skb_drop_reason reason)
 {
 	unsigned long flags;
 
@@ -3604,7 +3655,7 @@ EXPORT_SYMBOL(netif_device_attach);
  * Returns a Tx hash based on the given packet descriptor a Tx queues' number
  * to be used as a distribution range.
  */
-static u16 skb_tx_hash(const struct net_device *dev,
+__unsafe static u16 skb_tx_hash(const struct net_device *dev,
 		       const struct net_device *sb_dev,
 		       struct sk_buff *skb)
 {
@@ -3640,7 +3691,7 @@ static u16 skb_tx_hash(const struct net_device *dev,
 	return (u16) reciprocal_scale(skb_get_hash(skb), qcount) + qoffset;
 }
 
-void skb_warn_bad_offload(const struct sk_buff *skb)
+__unsafe void skb_warn_bad_offload(const struct sk_buff *skb)
 {
 	static const netdev_features_t null_features;
 	struct net_device *dev = skb->dev;
@@ -3651,9 +3702,9 @@ void skb_warn_bad_offload(const struct sk_buff *skb)
 
 	if (dev) {
 		if (dev->dev.parent)
-			name = dev_driver_string(dev->dev.parent);
+			name = __unsafe_forge_single(const char *, dev_driver_string(dev->dev.parent));
 		else
-			name = netdev_name(dev);
+			name = __unsafe_forge_single(const char *, netdev_name(dev));
 	}
 	skb_dump(KERN_WARNING, skb, false);
 	WARN(1, "%s: caps=(%pNF, %pNF)\n",
@@ -3665,7 +3716,7 @@ void skb_warn_bad_offload(const struct sk_buff *skb)
  * Invalidate hardware checksum when packet is to be mangled, and
  * complete checksum manually on outgoing path.
  */
-int skb_checksum_help(struct sk_buff *skb)
+__unsafe int skb_checksum_help(struct sk_buff *skb)
 {
 	__wsum csum;
 	int ret = 0, offset;
@@ -3712,7 +3763,7 @@ int skb_checksum_help(struct sk_buff *skb)
 	if (ret)
 		goto out;
 
-	*(__sum16 *)(skb->data + offset) = csum_fold(csum) ?: CSUM_MANGLED_0;
+	*__unsafe_forge_single(__sum16 *, (unsigned char *__unsafe_indexable)skb->data + offset) = csum_fold(csum) ?: CSUM_MANGLED_0;
 out_set_summed:
 	skb->ip_summed = CHECKSUM_NONE;
 out:
@@ -3760,7 +3811,7 @@ out:
 EXPORT_SYMBOL(skb_crc32c_csum_help);
 #endif /* CONFIG_NET_CRC32C */
 
-__be16 skb_network_protocol(struct sk_buff *skb, int *depth)
+__unsafe __be16 skb_network_protocol(struct sk_buff *skb, int *depth)
 {
 	__be16 type = skb->protocol;
 
@@ -3836,7 +3887,7 @@ static netdev_features_t net_mpls_features(struct sk_buff *skb,
 }
 #endif
 
-static netdev_features_t harmonize_features(struct sk_buff *skb,
+__unsafe static netdev_features_t harmonize_features(struct sk_buff *skb,
 	netdev_features_t features)
 {
 	__be16 type;
@@ -3869,9 +3920,9 @@ static netdev_features_t dflt_features_check(struct sk_buff *skb,
 	return vlan_features_check(skb, features);
 }
 
-static bool __skb_has_ipv6_ext_hdr(const struct sk_buff *skb, int nhoff)
+__unsafe static bool __skb_has_ipv6_ext_hdr(const struct sk_buff *skb, int nhoff)
 {
-	const struct ipv6hdr *ip6h;
+	const struct ipv6hdr *__single ip6h;
 	struct ipv6hdr _ip6h;
 
 	ip6h = skb_header_pointer(skb, nhoff, sizeof(_ip6h), &_ip6h);
@@ -3922,7 +3973,7 @@ gso_within_dev_limits(const struct sk_buff *skb, const struct net_device *dev)
 	return true;
 }
 
-static netdev_features_t gso_features_check(const struct sk_buff *skb,
+__unsafe static netdev_features_t gso_features_check(const struct sk_buff *skb,
 					    struct net_device *dev,
 					    netdev_features_t features,
 					    bool check_limits)
@@ -3954,7 +4005,7 @@ static netdev_features_t gso_features_check(const struct sk_buff *skb,
 	 * segmentation-offloads.rst).
 	 */
 	if (skb_shinfo(skb)->gso_type & SKB_GSO_TCPV4) {
-		const struct iphdr *iph;
+		const struct iphdr *__single iph;
 		struct iphdr _iph;
 		int nhoff = skb->encapsulation ?
 			    skb_inner_network_offset(skb) :
@@ -3976,7 +4027,7 @@ static netdev_features_t gso_features_check(const struct sk_buff *skb,
 	return features;
 }
 
-netdev_features_t
+__unsafe netdev_features_t
 __netif_skb_features(struct sk_buff *skb, bool check_gso_limits)
 {
 	struct net_device *dev = skb->dev;
@@ -4009,13 +4060,13 @@ __netif_skb_features(struct sk_buff *skb, bool check_gso_limits)
 }
 EXPORT_SYMBOL(__netif_skb_features);
 
-static unsigned int
+__unsafe static unsigned int
 skb_gso_output_max_segs(struct sk_buff *skb, struct net_device *dev)
 {
 	unsigned int mss = skb_shinfo(skb)->gso_size;
 	unsigned int gso_max_size, hdr_len, max_segs;
 	netdev_features_t features;
-	struct tcphdr _tcph, *th;
+	struct tcphdr _tcph, *__single th;
 
 	if (!skb_is_gso(skb) || !skb_is_gso_tcp(skb) ||
 	    skb->encapsulation || skb_has_frag_list(skb))
@@ -4073,7 +4124,7 @@ static int xmit_one(struct sk_buff *skb, struct net_device *dev,
 	return rc;
 }
 
-struct sk_buff *dev_hard_start_xmit(struct sk_buff *first, struct net_device *dev,
+__unsafe struct sk_buff *dev_hard_start_xmit(struct sk_buff *first, struct net_device *dev,
 				    struct netdev_queue *txq, int *ret)
 {
 	struct sk_buff *skb = first;
@@ -4101,7 +4152,7 @@ out:
 	return skb;
 }
 
-static struct sk_buff *validate_xmit_vlan(struct sk_buff *skb,
+static struct sk_buff *__safec_nullable validate_xmit_vlan(struct sk_buff *skb,
 					  netdev_features_t features)
 {
 	if (skb_vlan_tag_present(skb) &&
@@ -4168,7 +4219,7 @@ static struct sk_buff *sk_validate_xmit_skb(struct sk_buff *skb,
 	return skb;
 }
 
-static struct sk_buff *validate_xmit_unreadable_skb(struct sk_buff *skb,
+__unsafe static struct sk_buff *__safec_nullable validate_xmit_unreadable_skb(struct sk_buff *skb,
 						    struct net_device *dev)
 {
 	struct skb_shared_info *shinfo;
@@ -4201,7 +4252,7 @@ out_free:
 /* Returns the skb on success, NULL if dropped, or ERR_PTR(-EINPROGRESS)
  * if stolen by async xfrm crypto (delivered via xfrm_dev_resume()).
  */
-static struct sk_buff *validate_xmit_skb(struct sk_buff *skb, struct net_device *dev, bool *again)
+static struct sk_buff *__safec_nullable validate_xmit_skb(struct sk_buff *skb, struct net_device *dev, bool *again)
 {
 	netdev_features_t features;
 
@@ -4276,7 +4327,7 @@ out_null:
 	return NULL;
 }
 
-struct sk_buff *validate_xmit_skb_list(struct sk_buff *skb, struct net_device *dev, bool *again)
+__unsafe struct sk_buff *validate_xmit_skb_list(struct sk_buff *skb, struct net_device *dev, bool *again)
 {
 	struct sk_buff *next, *head = NULL, *tail;
 
@@ -4304,7 +4355,7 @@ struct sk_buff *validate_xmit_skb_list(struct sk_buff *skb, struct net_device *d
 }
 EXPORT_SYMBOL_GPL(validate_xmit_skb_list);
 
-static enum skb_drop_reason qdisc_pkt_len_segs_init(struct sk_buff *skb)
+__unsafe static enum skb_drop_reason qdisc_pkt_len_segs_init(struct sk_buff *skb)
 {
 	struct skb_shared_info *shinfo = skb_shinfo(skb);
 	unsigned int hdr_len, tlen;
@@ -4339,7 +4390,7 @@ static enum skb_drop_reason qdisc_pkt_len_segs_init(struct sk_buff *skb)
 		    !pskb_may_pull(skb, hdr_len + sizeof(struct tcphdr)))
 			return SKB_DROP_REASON_SKB_BAD_GSO;
 
-		th = (const struct tcphdr *)(skb->data + hdr_len);
+		th = __unsafe_forge_single(const struct tcphdr *, (const unsigned char *__unsafe_indexable)skb->data + hdr_len);
 		tlen = __tcp_hdrlen(th);
 		if (tlen < sizeof(*th))
 			return SKB_DROP_REASON_SKB_BAD_GSO;
@@ -4389,11 +4440,11 @@ static int dev_qdisc_enqueue(struct sk_buff *skb, struct Qdisc *q,
 	return rc;
 }
 
-static inline int __dev_xmit_skb(struct sk_buff *skb, struct Qdisc *q,
+__unsafe static inline int __dev_xmit_skb(struct sk_buff *skb, struct Qdisc *q,
 				 struct net_device *dev,
 				 struct netdev_queue *txq)
 {
-	struct sk_buff *next, *to_free = NULL, *to_free2 = NULL;
+	struct sk_buff *next, *__single to_free = NULL, *to_free2 = NULL;
 	spinlock_t *root_lock = qdisc_lock(q);
 	struct llist_node *ll_list, *first_n;
 	unsigned long defer_count = 0;
@@ -4811,7 +4862,7 @@ sch_handle_egress(struct sk_buff *skb, int *ret, struct net_device *dev)
 #endif /* CONFIG_NET_XGRESS */
 
 #ifdef CONFIG_XPS
-static int __get_xps_queue_idx(struct net_device *dev, struct sk_buff *skb,
+__unsafe static int __get_xps_queue_idx(struct net_device *dev, struct sk_buff *skb,
 			       struct xps_dev_maps *dev_maps, unsigned int tci)
 {
 	int tc = netdev_get_prio_tc_map(dev, skb->priority);
@@ -4824,12 +4875,12 @@ static int __get_xps_queue_idx(struct net_device *dev, struct sk_buff *skb,
 	tci *= dev_maps->num_tc;
 	tci += tc;
 
-	map = rcu_dereference(dev_maps->attr_map[tci]);
+	map = rcu_dereference(safec_xps_attr_map(dev_maps)[tci]);
 	if (map) {
 		if (map->len == 1)
-			queue_index = map->queues[0];
+			queue_index = safec_xps_queues(map)[0];
 		else
-			queue_index = map->queues[reciprocal_scale(
+			queue_index = safec_xps_queues(map)[reciprocal_scale(
 						skb_get_hash(skb), map->len)];
 		if (unlikely(queue_index >= dev->real_num_tx_queues))
 			queue_index = -1;
@@ -4914,19 +4965,19 @@ int sk_tx_queue_get(const struct sock *sk)
 EXPORT_SYMBOL(sk_tx_queue_get);
 
 u16 netdev_pick_tx(struct net_device *dev, struct sk_buff *skb,
-		     struct net_device *sb_dev)
+		     struct net_device *__safec_nullable sb_dev)
 {
 	struct sock *sk = skb->sk;
 	int queue_index = sk_tx_queue_get(sk);
 
-	sb_dev = sb_dev ? : dev;
+	struct net_device *tx_dev = sb_dev ? sb_dev : dev;
 
 	if (queue_index < 0 || skb->ooo_okay ||
 	    queue_index >= dev->real_num_tx_queues) {
-		int new_index = get_xps_queue(dev, sb_dev, skb);
+		int new_index = get_xps_queue(dev, tx_dev, skb);
 
 		if (new_index < 0)
-			new_index = skb_tx_hash(dev, sb_dev, skb);
+			new_index = skb_tx_hash(dev, tx_dev, skb);
 
 		if (sk && sk_fullsock(sk) &&
 		    rcu_access_pointer(sk->sk_dst_cache))
@@ -4988,7 +5039,7 @@ struct netdev_queue *netdev_core_pick_tx(struct net_device *dev,
  * * positive qdisc return code	- NET_XMIT_DROP etc.
  * * negative errno		- other errors
  */
-int __dev_queue_xmit(struct sk_buff *skb, struct net_device *sb_dev)
+__unsafe int __dev_queue_xmit(struct sk_buff *skb, struct net_device *sb_dev)
 {
 	struct net_device *dev = skb->dev;
 	struct netdev_queue *txq = NULL;
@@ -5139,7 +5190,7 @@ out:
 }
 EXPORT_SYMBOL(__dev_queue_xmit);
 
-int __dev_direct_xmit(struct sk_buff *skb, u16 queue_id)
+__unsafe int __dev_direct_xmit(struct sk_buff *skb, u16 queue_id)
 {
 	struct net_device *dev = skb->dev;
 	struct sk_buff *orig_skb = skb;
@@ -5179,7 +5230,7 @@ EXPORT_SYMBOL(__dev_direct_xmit);
 /*************************************************************************
  *			Receiver routines
  *************************************************************************/
-static DEFINE_PER_CPU(struct task_struct *, backlog_napi);
+static DEFINE_PER_CPU(struct task_struct *__safec_nullable, backlog_napi);
 
 int weight_p __read_mostly = 64;           /* old backlog weight */
 int dev_weight_rx_bias __read_mostly = 1;  /* bias for backlog weight */
@@ -5264,7 +5315,7 @@ static bool rps_flow_is_active(struct rps_dev_flow *rflow,
 }
 #endif
 
-static struct rps_dev_flow *
+__unsafe static struct rps_dev_flow *
 set_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 	    struct rps_dev_flow *rflow, u16 next_cpu, u32 hash)
 {
@@ -5272,7 +5323,7 @@ set_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 		u32 head;
 #ifdef CONFIG_RFS_ACCEL
 		struct netdev_rx_queue *rxqueue;
-		struct rps_dev_flow *flow_table;
+		struct rps_dev_flow *__single flow_table;
 		struct rps_dev_flow *old_rflow;
 		struct rps_dev_flow *tmp_rflow;
 		rps_tag_ptr q_tag_ptr;
@@ -5289,14 +5340,14 @@ set_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 		if (rxq_index == skb_get_rx_queue(skb))
 			goto out;
 
-		rxqueue = dev->_rx + rxq_index;
+		rxqueue = __unsafe_forge_single(struct netdev_rx_queue *, (struct netdev_rx_queue *__unsafe_indexable)dev->_rx + rxq_index);
 		q_tag_ptr = READ_ONCE(rxqueue->rps_flow_table);
 		if (!q_tag_ptr)
 			goto out;
 
 		flow_id = rfs_slot(hash, q_tag_ptr);
 		flow_table = rps_tag_to_table(q_tag_ptr);
-		tmp_rflow = flow_table + flow_id;
+		tmp_rflow = __unsafe_forge_single(struct rps_dev_flow *, (struct rps_dev_flow *__unsafe_indexable)flow_table + flow_id);
 		tmp_cpu = READ_ONCE(tmp_rflow->cpu);
 
 		if (READ_ONCE(tmp_rflow->filter) != RPS_NO_FILTER) {
@@ -5336,7 +5387,7 @@ set_rps_cpu(struct net_device *dev, struct sk_buff *skb,
  * CPU from the RPS map of the receiving queue for a given skb.
  * rcu_read_lock must be held on entry.
  */
-static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
+__unsafe static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 		       struct rps_dev_flow **rflowp)
 {
 	struct netdev_rx_queue *rxqueue = dev->_rx;
@@ -5373,8 +5424,8 @@ static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 
 	global_tag_ptr = READ_ONCE(net_hotdata.rps_sock_flow_table);
 	if (q_tag_ptr && global_tag_ptr) {
-		struct rps_sock_flow_table *sock_flow_table;
-		struct rps_dev_flow *flow_table;
+		struct rps_sock_flow_table *__single sock_flow_table;
+		struct rps_dev_flow *__single flow_table;
 		struct rps_dev_flow *rflow;
 		u32 next_cpu;
 		u32 flow_id;
@@ -5385,7 +5436,7 @@ static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 		 */
 		flow_id = hash & rps_tag_to_mask(global_tag_ptr);
 		sock_flow_table = rps_tag_to_table(global_tag_ptr);
-		ident = READ_ONCE(sock_flow_table[flow_id].ent);
+		ident = READ_ONCE(((struct rps_sock_flow_table *__unsafe_indexable)sock_flow_table)[flow_id].ent);
 		if ((ident ^ hash) & ~net_hotdata.rps_cpu_mask)
 			goto try_rps;
 
@@ -5396,7 +5447,7 @@ static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 		 */
 		flow_id = rfs_slot(hash, q_tag_ptr);
 		flow_table = rps_tag_to_table(q_tag_ptr);
-		rflow = flow_table + flow_id;
+		rflow = __unsafe_forge_single(struct rps_dev_flow *, (struct rps_dev_flow *__unsafe_indexable)flow_table + flow_id);
 		tcpu = rflow->cpu;
 
 		/*
@@ -5452,11 +5503,11 @@ done:
  * this function for each installed filter and remove the filters for
  * which it returns %true.
  */
-bool rps_may_expire_flow(struct net_device *dev, u16 rxq_index,
+__unsafe bool rps_may_expire_flow(struct net_device *dev, u16 rxq_index,
 			 u32 flow_id, u16 filter_id)
 {
-	struct netdev_rx_queue *rxqueue = dev->_rx + rxq_index;
-	struct rps_dev_flow *flow_table;
+	struct netdev_rx_queue *rxqueue = __unsafe_forge_single(struct netdev_rx_queue *, (struct netdev_rx_queue *__unsafe_indexable)dev->_rx + rxq_index);
+	struct rps_dev_flow *__single flow_table;
 	struct rps_dev_flow *rflow;
 	rps_tag_ptr q_tag_ptr;
 	bool expire = true;
@@ -5469,7 +5520,7 @@ bool rps_may_expire_flow(struct net_device *dev, u16 rxq_index,
 		unsigned int cpu;
 
 		flow_table = rps_tag_to_table(q_tag_ptr);
-		rflow = flow_table + flow_id;
+		rflow = __unsafe_forge_single(struct rps_dev_flow *, (struct rps_dev_flow *__unsafe_indexable)flow_table + flow_id);
 		cpu = READ_ONCE(rflow->cpu);
 		if (READ_ONCE(rflow->filter) == filter_id &&
 		    rps_flow_is_active(rflow, log, cpu))
@@ -5483,9 +5534,9 @@ EXPORT_SYMBOL(rps_may_expire_flow);
 #endif /* CONFIG_RFS_ACCEL */
 
 /* Called from hardirq (IPI) context */
-static void rps_trigger_softirq(void *data)
+__unsafe static void rps_trigger_softirq(void *data)
 {
-	struct softnet_data *sd = data;
+	struct softnet_data *__single sd = data;
 
 	____napi_schedule(sd, &sd->backlog);
 	/* Pairs with READ_ONCE() in softnet_seq_show() */
@@ -5495,9 +5546,9 @@ static void rps_trigger_softirq(void *data)
 #endif /* CONFIG_RPS */
 
 /* Called from hardirq (IPI) context */
-static void trigger_rx_softirq(void *data)
+__unsafe static void trigger_rx_softirq(void *data)
 {
-	struct softnet_data *sd = data;
+	struct softnet_data *__single sd = data;
 
 	__raise_softirq_irqoff(NET_RX_SOFTIRQ);
 	smp_store_release(&sd->defer_ipi_scheduled, 0);
@@ -5561,7 +5612,7 @@ void kick_defer_list_purge(unsigned int cpu)
 int netdev_flow_limit_table_len __read_mostly = (1 << 12);
 #endif
 
-static bool skb_flow_limit(struct sk_buff *skb, unsigned int qlen,
+__unsafe static bool skb_flow_limit(struct sk_buff *skb, unsigned int qlen,
 			   int max_backlog)
 {
 #ifdef CONFIG_NET_FLOW_LIMIT
@@ -5603,7 +5654,7 @@ static bool skb_flow_limit(struct sk_buff *skb, unsigned int qlen,
  * enqueue_to_backlog is called to queue an skb to a per CPU backlog
  * queue (may be a remote CPU queue).
  */
-static int enqueue_to_backlog(struct sk_buff *skb, int cpu,
+__unsafe static int enqueue_to_backlog(struct sk_buff *skb, int cpu,
 			      unsigned int *qtail)
 {
 	enum skb_drop_reason reason;
@@ -5657,7 +5708,7 @@ bad_dev:
 	return NET_RX_DROP;
 }
 
-static struct netdev_rx_queue *netif_get_rxqueue(struct sk_buff *skb)
+__unsafe static struct netdev_rx_queue *netif_get_rxqueue(struct sk_buff *skb)
 {
 	struct net_device *dev = skb->dev;
 	struct netdev_rx_queue *rxqueue;
@@ -5680,10 +5731,10 @@ static struct netdev_rx_queue *netif_get_rxqueue(struct sk_buff *skb)
 	return rxqueue;
 }
 
-u32 bpf_prog_run_generic_xdp(struct sk_buff *skb, struct xdp_buff *xdp,
+__unsafe u32 bpf_prog_run_generic_xdp(struct sk_buff *skb, struct xdp_buff *xdp,
 			     const struct bpf_prog *xdp_prog)
 {
-	void *orig_data, *orig_data_end, *hard_start;
+	void *__single orig_data, *__single orig_data_end, *__single hard_start;
 	struct netdev_rx_queue *rxqueue;
 	bool orig_bcast, orig_host;
 	u32 mac_len, frame_sz;
@@ -5696,7 +5747,7 @@ u32 bpf_prog_run_generic_xdp(struct sk_buff *skb, struct xdp_buff *xdp,
 	 * header.
 	 */
 	mac_len = skb->data - skb_mac_header(skb);
-	hard_start = skb->data - skb_headroom(skb);
+	hard_start = __unsafe_forge_single(void *, (unsigned char *__unsafe_indexable)skb->data - skb_headroom(skb));
 
 	/* SKB "head" area always have tailroom for skb_shared_info */
 	frame_sz = (void *)skb_end_pointer(skb) - hard_start;
@@ -5812,7 +5863,7 @@ netif_skb_check_for_xdp(struct sk_buff **pskb, const struct bpf_prog *prog)
 	return skb_linearize(skb);
 }
 
-static u32 netif_receive_generic_xdp(struct sk_buff **pskb,
+__unsafe static u32 netif_receive_generic_xdp(struct sk_buff **pskb,
 				     struct xdp_buff *xdp,
 				     const struct bpf_prog *xdp_prog)
 {
@@ -5867,7 +5918,7 @@ static u32 netif_receive_generic_xdp(struct sk_buff **pskb,
  * and DDOS attacks will be more effective. In-driver-XDP use dedicated TX
  * queues, so they do not have this starvation issue.
  */
-void generic_xdp_tx(struct sk_buff *skb, const struct bpf_prog *xdp_prog)
+__unsafe void generic_xdp_tx(struct sk_buff *skb, const struct bpf_prog *xdp_prog)
 {
 	struct net_device *dev = skb->dev;
 	struct netdev_queue *txq;
@@ -5892,7 +5943,7 @@ void generic_xdp_tx(struct sk_buff *skb, const struct bpf_prog *xdp_prog)
 
 static DEFINE_STATIC_KEY_FALSE(generic_xdp_needed_key);
 
-int do_xdp_generic(const struct bpf_prog *xdp_prog, struct sk_buff **pskb)
+__unsafe int do_xdp_generic(const struct bpf_prog *xdp_prog, struct sk_buff **pskb)
 {
 	struct bpf_net_context __bpf_net_ctx, *bpf_net_ctx;
 
@@ -5928,7 +5979,7 @@ out_redir:
 }
 EXPORT_SYMBOL_GPL(do_xdp_generic);
 
-static int netif_rx_internal(struct sk_buff *skb)
+__unsafe static int netif_rx_internal(struct sk_buff *skb)
 {
 	int ret;
 
@@ -5938,7 +5989,7 @@ static int netif_rx_internal(struct sk_buff *skb)
 
 #ifdef CONFIG_RPS
 	if (static_branch_unlikely(&rps_needed)) {
-		struct rps_dev_flow voidflow, *rflow = &voidflow;
+		struct rps_dev_flow voidflow, *__single rflow = &voidflow;
 		int cpu;
 
 		rcu_read_lock();
@@ -6016,7 +6067,7 @@ int netif_rx(struct sk_buff *skb)
 }
 EXPORT_SYMBOL(netif_rx);
 
-static __latent_entropy void net_tx_action(void)
+__unsafe static __latent_entropy void net_tx_action(void)
 {
 	struct softnet_data *sd = this_cpu_ptr(&softnet_data);
 
@@ -6061,7 +6112,7 @@ static __latent_entropy void net_tx_action(void)
 
 		while (head) {
 			spinlock_t *root_lock = NULL;
-			struct sk_buff *to_free;
+			struct sk_buff *__single to_free;
 			struct Qdisc *q = head;
 
 			head = head->next_sched;
@@ -6157,7 +6208,7 @@ EXPORT_SYMBOL_GPL(netdev_rx_handler_register);
  *
  *	The caller must hold the rtnl_mutex.
  */
-void netdev_rx_handler_unregister(struct net_device *dev)
+__unsafe void netdev_rx_handler_unregister(struct net_device *dev)
 {
 
 	ASSERT_RTNL();
@@ -6189,7 +6240,7 @@ static bool skb_pfmemalloc_protocol(struct sk_buff *skb)
 	}
 }
 
-static inline int nf_ingress(struct sk_buff *skb, struct packet_type **pt_prev,
+__unsafe static inline int nf_ingress(struct sk_buff *skb, struct packet_type **pt_prev,
 			     int *ret, struct net_device *orig_dev)
 {
 	if (nf_hook_ingress_active(skb)) {
@@ -6208,13 +6259,13 @@ static inline int nf_ingress(struct sk_buff *skb, struct packet_type **pt_prev,
 	return 0;
 }
 
-static int __netif_receive_skb_core(struct sk_buff **pskb, bool pfmemalloc,
+__unsafe static int __netif_receive_skb_core(struct sk_buff **pskb, bool pfmemalloc,
 				    struct packet_type **ppt_prev)
 {
 	enum skb_drop_reason drop_reason = SKB_DROP_REASON_UNHANDLED_PROTO;
-	struct packet_type *ptype, *pt_prev;
+	struct packet_type *ptype, *__single pt_prev;
 	rx_handler_func_t *rx_handler;
-	struct sk_buff *skb = *pskb;
+	struct sk_buff *__single skb = *pskb;
 	struct net_device *orig_dev;
 	bool deliver_exact = false;
 	int ret = NET_RX_DROP;
@@ -6442,10 +6493,10 @@ out:
 	return ret;
 }
 
-static int __netif_receive_skb_one_core(struct sk_buff *skb, bool pfmemalloc)
+__unsafe static int __netif_receive_skb_one_core(struct sk_buff *skb, bool pfmemalloc)
 {
 	struct net_device *orig_dev = skb->dev;
-	struct packet_type *pt_prev = NULL;
+	struct packet_type *__single pt_prev = NULL;
 	int ret;
 
 	ret = __netif_receive_skb_core(&skb, pfmemalloc, &pt_prev);
@@ -6482,7 +6533,7 @@ int netif_receive_skb_core(struct sk_buff *skb)
 }
 EXPORT_SYMBOL(netif_receive_skb_core);
 
-static inline void __netif_receive_skb_list_ptype(struct list_head *head,
+__unsafe static inline void __netif_receive_skb_list_ptype(struct list_head *head,
 						  struct packet_type *pt_prev,
 						  struct net_device *orig_dev)
 {
@@ -6502,7 +6553,7 @@ static inline void __netif_receive_skb_list_ptype(struct list_head *head,
 		}
 }
 
-static void __netif_receive_skb_list_core(struct list_head *head, bool pfmemalloc)
+__unsafe static void __netif_receive_skb_list_core(struct list_head *head, bool pfmemalloc)
 {
 	/* Fast-path assumptions:
 	 * - There is no RX handler.
@@ -6517,12 +6568,12 @@ static void __netif_receive_skb_list_core(struct list_head *head, bool pfmemallo
 	struct packet_type *pt_curr = NULL;
 	/* Current (common) orig_dev of sublist */
 	struct net_device *od_curr = NULL;
-	struct sk_buff *skb, *next;
+	struct sk_buff *__single skb, *next;
 	LIST_HEAD(sublist);
 
 	list_for_each_entry_safe(skb, next, head, list) {
 		struct net_device *orig_dev = skb->dev;
-		struct packet_type *pt_prev = NULL;
+		struct packet_type *__single pt_prev = NULL;
 
 		skb_list_del_init(skb);
 		__netif_receive_skb_core(&skb, pfmemalloc, &pt_prev);
@@ -6568,7 +6619,7 @@ static int __netif_receive_skb(struct sk_buff *skb)
 	return ret;
 }
 
-static void __netif_receive_skb_list(struct list_head *head)
+__unsafe static void __netif_receive_skb_list(struct list_head *head)
 {
 	unsigned long noreclaim_flag = 0;
 	struct sk_buff *skb, *next;
@@ -6598,7 +6649,7 @@ static void __netif_receive_skb_list(struct list_head *head)
 		memalloc_noreclaim_restore(noreclaim_flag);
 }
 
-static int generic_xdp_install(struct net_device *dev, struct netdev_bpf *xdp)
+__unsafe static int generic_xdp_install(struct net_device *dev, struct netdev_bpf *xdp)
 {
 	struct bpf_prog *old = rtnl_dereference(dev->xdp_prog);
 	struct bpf_prog *new = xdp->prog;
@@ -6627,7 +6678,7 @@ static int generic_xdp_install(struct net_device *dev, struct netdev_bpf *xdp)
 	return ret;
 }
 
-static int netif_receive_skb_internal(struct sk_buff *skb)
+__unsafe static int netif_receive_skb_internal(struct sk_buff *skb)
 {
 	int ret;
 
@@ -6639,7 +6690,7 @@ static int netif_receive_skb_internal(struct sk_buff *skb)
 	rcu_read_lock();
 #ifdef CONFIG_RPS
 	if (static_branch_unlikely(&rps_needed)) {
-		struct rps_dev_flow voidflow, *rflow = &voidflow;
+		struct rps_dev_flow voidflow, *__single rflow = &voidflow;
 		int cpu = get_rps_cpu(skb->dev, skb, &rflow);
 
 		if (cpu >= 0) {
@@ -6654,9 +6705,9 @@ static int netif_receive_skb_internal(struct sk_buff *skb)
 	return ret;
 }
 
-void netif_receive_skb_list_internal(struct list_head *head)
+__unsafe void netif_receive_skb_list_internal(struct list_head *head)
 {
-	struct sk_buff *skb, *next;
+	struct sk_buff *__single skb, *next;
 	LIST_HEAD(sublist);
 
 	list_for_each_entry_safe(skb, next, head, list) {
@@ -6672,7 +6723,7 @@ void netif_receive_skb_list_internal(struct list_head *head)
 #ifdef CONFIG_RPS
 	if (static_branch_unlikely(&rps_needed)) {
 		list_for_each_entry_safe(skb, next, head, list) {
-			struct rps_dev_flow voidflow, *rflow = &voidflow;
+			struct rps_dev_flow voidflow, *__single rflow = &voidflow;
 			int cpu = get_rps_cpu(skb->dev, skb, &rflow);
 
 			if (cpu >= 0) {
@@ -6725,7 +6776,7 @@ EXPORT_SYMBOL(netif_receive_skb);
  *	This function may only be called from softirq context and interrupts
  *	should be enabled.
  */
-void netif_receive_skb_list(struct list_head *head)
+__unsafe void netif_receive_skb_list(struct list_head *head)
 {
 	struct sk_buff *skb;
 
@@ -6741,7 +6792,7 @@ void netif_receive_skb_list(struct list_head *head)
 EXPORT_SYMBOL(netif_receive_skb_list);
 
 /* Network device is going away, flush any packets still pending */
-static void flush_backlog(struct work_struct *work)
+__unsafe static void flush_backlog(struct work_struct *work)
 {
 	struct sk_buff *skb, *tmp;
 	struct sk_buff_head list;
@@ -6805,15 +6856,15 @@ struct flush_backlogs {
 	struct work_struct	w[];
 };
 
-static struct flush_backlogs *flush_backlogs_alloc(void)
+__unsafe static struct flush_backlogs *flush_backlogs_alloc(void)
 {
 	return kmalloc_flex(struct flush_backlogs, w, nr_cpu_ids);
 }
 
-static struct flush_backlogs *flush_backlogs_fallback;
+static struct flush_backlogs *__safec_nullable flush_backlogs_fallback;
 static DEFINE_MUTEX(flush_backlogs_mutex);
 
-static void flush_all_backlogs(void)
+__unsafe static void flush_all_backlogs(void)
 {
 	struct flush_backlogs *ptr = flush_backlogs_alloc();
 	unsigned int cpu;
@@ -7089,7 +7140,7 @@ bool napi_complete_done(struct napi_struct *n, int work_done)
 }
 EXPORT_SYMBOL(napi_complete_done);
 
-static void __skb_defer_free_flush(struct skb_defer_node *sdn, int budget)
+__unsafe static void __skb_defer_free_flush(struct skb_defer_node *sdn, int budget)
 {
 	struct llist_node *free_list;
 	struct sk_buff *skb, *next;
@@ -7116,13 +7167,13 @@ void skb_defer_node_flush(struct skb_defer_node *sdn)
 	__skb_defer_free_flush(sdn, 0);
 }
 
-static void skb_defer_free_flush(void)
+__unsafe static void skb_defer_free_flush(void)
 {
 	struct skb_defer_node *sdn;
 	int node;
 
 	for_each_online_node(node) {
-		sdn = this_cpu_ptr(net_hotdata.skb_defer_nodes) + node;
+		sdn = __unsafe_forge_single(struct skb_defer_node *, (struct skb_defer_node *__unsafe_indexable)this_cpu_ptr(net_hotdata.skb_defer_nodes) + node);
 		__skb_defer_free_flush(sdn, 1);
 	}
 }
@@ -7191,14 +7242,14 @@ static void busy_poll_stop(struct napi_struct *napi, void *have_poll_lock,
 	local_bh_enable();
 }
 
-static void __napi_busy_loop(unsigned int napi_id,
+__unsafe static void __napi_busy_loop(unsigned int napi_id,
 		      bool (*loop_end)(void *, unsigned long),
 		      void *loop_end_arg, unsigned flags, u16 budget)
 {
 	unsigned long start_time = loop_end ? busy_loop_current_time() : 0;
 	int (*napi_poll)(struct napi_struct *napi, int budget);
 	struct bpf_net_context __bpf_net_ctx, *bpf_net_ctx;
-	void *have_poll_lock = NULL;
+	void *__single have_poll_lock = NULL;
 	struct napi_struct *napi;
 
 	WARN_ON_ONCE(!rcu_read_lock_held());
@@ -7411,7 +7462,7 @@ static enum hrtimer_restart napi_watchdog(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
-static void napi_stop_kthread(struct napi_struct *napi)
+__unsafe static void napi_stop_kthread(struct napi_struct *napi)
 {
 	unsigned long val, new;
 
@@ -7467,11 +7518,33 @@ static void napi_set_threaded_state(struct napi_struct *napi,
 	assign_bit(NAPI_STATE_THREADED_BUSY_POLL, &napi->state, busy_poll);
 }
 
+static __always_inline struct napi_config *__safec_nullable
+safec_napi_config(struct napi_struct *napi)
+{
+#ifdef __SAFE_C__
+	__unsafe { return napi->config; }
+#else
+	return napi->config;
+#endif
+}
+
+static __always_inline struct task_struct *__safec_nullable
+safec_napi_thread(const struct napi_struct *napi)
+{
+#ifdef __SAFE_C__
+	__unsafe { return napi->thread; }
+#else
+	return napi->thread;
+#endif
+}
+
 int napi_set_threaded(struct napi_struct *napi,
 		      enum netdev_napi_threaded threaded)
 {
+	struct napi_config *__safec_nullable cfg;
+
 	if (threaded) {
-		if (!napi->thread) {
+		if (!safec_napi_thread(napi)) {
 			int err = napi_kthread_create(napi);
 
 			if (err)
@@ -7479,8 +7552,9 @@ int napi_set_threaded(struct napi_struct *napi,
 		}
 	}
 
-	if (napi->config)
-		napi->config->threaded = threaded;
+	cfg = safec_napi_config(napi);
+	if (cfg)
+		cfg->threaded = threaded;
 
 	/* Setting/unsetting threaded mode on a napi might not immediately
 	 * take effect, if the current napi instance is actively being
@@ -7488,7 +7562,7 @@ int napi_set_threaded(struct napi_struct *napi,
 	 * softirq mode will happen in the next round of napi_schedule().
 	 * This should not cause hiccups/stalls to the live traffic.
 	 */
-	if (!threaded && napi->thread) {
+	if (!threaded && safec_napi_thread(napi)) {
 		napi_stop_kthread(napi);
 	} else {
 		/* Make sure kthread is created before THREADED bit is set. */
@@ -7499,7 +7573,7 @@ int napi_set_threaded(struct napi_struct *napi,
 	return 0;
 }
 
-int netif_set_threaded(struct net_device *dev,
+__unsafe int netif_set_threaded(struct net_device *dev,
 		       enum netdev_napi_threaded threaded)
 {
 	struct napi_struct *napi;
@@ -7509,7 +7583,7 @@ int netif_set_threaded(struct net_device *dev,
 
 	if (threaded) {
 		list_for_each_entry(napi, &dev->napi_list, dev_list) {
-			if (!napi->thread) {
+			if (!safec_napi_thread(napi)) {
 				err = napi_kthread_create(napi);
 				if (err) {
 					threaded = NETDEV_NAPI_THREADED_DISABLED;
@@ -7527,7 +7601,7 @@ int netif_set_threaded(struct net_device *dev,
 
 	/* Override the config for all NAPIs even if currently not listed */
 	for (i = 0; i < dev->num_napi_configs; i++)
-		dev->napi_config[i].threaded = threaded;
+		((struct napi_config *__unsafe_indexable)dev->napi_config)[i].threaded = threaded;
 
 	return err;
 }
@@ -7561,7 +7635,7 @@ EXPORT_SYMBOL(netif_threaded_enable);
  * mapped to the corresponding interrupt vector.
  */
 void netif_queue_set_napi(struct net_device *dev, unsigned int queue_index,
-			  enum netdev_queue_type type, struct napi_struct *napi)
+			  enum netdev_queue_type type, struct napi_struct *__safec_nullable napi)
 {
 	struct netdev_rx_queue *rxq;
 	struct netdev_queue *txq;
@@ -7573,7 +7647,7 @@ void netif_queue_set_napi(struct net_device *dev, unsigned int queue_index,
 	switch (type) {
 	case NETDEV_QUEUE_TYPE_RX:
 		rxq = __netif_get_rx_queue(dev, queue_index);
-		rxq->napi = napi;
+		__unsafe { rxq->napi = napi; }
 		return;
 	case NETDEV_QUEUE_TYPE_TX:
 		txq = netdev_get_tx_queue(dev, queue_index);
@@ -7596,8 +7670,12 @@ netif_napi_irq_notify(struct irq_affinity_notify *notify,
 	int err;
 #endif
 
-	if (napi->config && napi->dev->irq_affinity_auto)
-		cpumask_copy(&napi->config->affinity_mask, mask);
+	{
+		struct napi_config *__safec_nullable cfg = safec_napi_config(napi);
+
+		if (cfg && napi->dev->irq_affinity_auto)
+			cpumask_copy(&cfg->affinity_mask, mask);
+	}
 
 #ifdef CONFIG_RFS_ACCEL
 	if (napi->dev->rx_cpu_rmap_auto) {
@@ -7610,7 +7688,7 @@ netif_napi_irq_notify(struct irq_affinity_notify *notify,
 }
 
 #ifdef CONFIG_RFS_ACCEL
-static void netif_napi_affinity_release(struct kref *ref)
+__unsafe static void netif_napi_affinity_release(struct kref *ref)
 {
 	struct napi_struct *napi =
 		container_of(ref, struct napi_struct, notify.kref);
@@ -7622,7 +7700,7 @@ static void netif_napi_affinity_release(struct kref *ref)
 
 	if (!napi->dev->rx_cpu_rmap_auto)
 		return;
-	rmap->obj[napi->napi_rmap_idx] = NULL;
+	((void *__single *__unsafe_indexable)rmap->obj)[napi->napi_rmap_idx] = NULL;
 	napi->napi_rmap_idx = -1;
 	cpu_rmap_put(rmap);
 }
@@ -7670,7 +7748,7 @@ static void netif_del_cpu_rmap(struct net_device *dev)
 }
 #endif
 
-void netif_set_affinity_auto(struct net_device *dev)
+__unsafe void netif_set_affinity_auto(struct net_device *dev)
 {
 	unsigned int i, maxqs, numa;
 
@@ -7679,13 +7757,13 @@ void netif_set_affinity_auto(struct net_device *dev)
 
 	for (i = 0; i < maxqs; i++)
 		cpumask_set_cpu(cpumask_local_spread(i, numa),
-				&dev->napi_config[i].affinity_mask);
+				__unsafe_forge_single(struct cpumask *, &((struct napi_config *__unsafe_indexable)dev->napi_config)[i].affinity_mask));
 
 	dev->irq_affinity_auto = true;
 }
 EXPORT_SYMBOL(netif_set_affinity_auto);
 
-void netif_napi_set_irq_locked(struct napi_struct *napi, int irq)
+__unsafe void netif_napi_set_irq_locked(struct napi_struct *napi, int irq)
 {
 	int rc;
 
@@ -7704,7 +7782,7 @@ void netif_napi_set_irq_locked(struct napi_struct *napi, int irq)
 		return;
 
 	/* Abort for buggy drivers */
-	if (napi->dev->irq_affinity_auto && WARN_ON_ONCE(!napi->config))
+	if (napi->dev->irq_affinity_auto && WARN_ON_ONCE(!safec_napi_config(napi)))
 		return;
 
 #ifdef CONFIG_RFS_ACCEL
@@ -7734,7 +7812,7 @@ void netif_napi_set_irq_locked(struct napi_struct *napi, int irq)
 put_rmap:
 #ifdef CONFIG_RFS_ACCEL
 	if (napi->dev->rx_cpu_rmap_auto) {
-		napi->dev->rx_cpu_rmap->obj[napi->napi_rmap_idx] = NULL;
+		((void *__single *__unsafe_indexable)napi->dev->rx_cpu_rmap->obj)[napi->napi_rmap_idx] = NULL;
 		cpu_rmap_put(napi->dev->rx_cpu_rmap);
 		napi->napi_rmap_idx = -1;
 	}
@@ -7784,17 +7862,21 @@ netif_napi_dev_list_add(struct net_device *dev, struct napi_struct *napi)
 	unsigned int new_id, pos_id;
 	struct list_head *higher;
 	struct napi_struct *pos;
+	struct napi_config *__safec_nullable cfg;
 
 	new_id = UINT_MAX;
-	if (napi->config && napi->config->napi_id)
-		new_id = napi->config->napi_id;
+	cfg = safec_napi_config(napi);
+	if (cfg && cfg->napi_id)
+		new_id = cfg->napi_id;
 
 	higher = &dev->napi_list;
 	list_for_each_entry(pos, &dev->napi_list, dev_list) {
+		struct napi_config *__safec_nullable pos_cfg = safec_napi_config(pos);
+
 		if (napi_id_valid(pos->napi_id))
 			pos_id = pos->napi_id;
-		else if (pos->config)
-			pos_id = pos->config->napi_id;
+		else if (pos_cfg)
+			pos_id = pos_cfg->napi_id;
 		else
 			pos_id = UINT_MAX;
 
@@ -7822,7 +7904,7 @@ static void napi_get_frags_check(struct napi_struct *napi)
 	local_bh_enable();
 }
 
-void netif_napi_add_weight_locked(struct net_device *dev,
+__unsafe void netif_napi_add_weight_locked(struct net_device *dev,
 				  struct napi_struct *napi,
 				  int (*poll)(struct napi_struct *, int),
 				  int weight)
@@ -7894,7 +7976,7 @@ void napi_disable_locked(struct napi_struct *n)
 
 	hrtimer_cancel(&n->timer);
 
-	if (n->config)
+	if (safec_napi_config(n))
 		napi_save_config(n);
 	else
 		napi_hash_del(n);
@@ -7923,7 +8005,7 @@ void napi_enable_locked(struct napi_struct *n)
 {
 	unsigned long new, val = READ_ONCE(n->state);
 
-	if (n->config)
+	if (safec_napi_config(n))
 		napi_restore_config(n);
 	else
 		napi_hash_add(n);
@@ -7933,7 +8015,7 @@ void napi_enable_locked(struct napi_struct *n)
 
 		new = val & ~(NAPIF_STATE_SCHED | NAPIF_STATE_NPSVC |
 			      NAPIF_STATE_DISABLED);
-		if (n->dev->threaded && n->thread)
+		if (n->dev->threaded && safec_napi_thread(n))
 			new |= NAPIF_STATE_THREADED;
 	} while (!try_cmpxchg(&n->state, &val, new));
 }
@@ -7956,7 +8038,7 @@ void napi_enable(struct napi_struct *n)
 EXPORT_SYMBOL(napi_enable);
 
 /* Must be called in process context */
-void __netif_napi_del_locked(struct napi_struct *napi)
+__unsafe void __netif_napi_del_locked(struct napi_struct *napi)
 {
 	netdev_assert_locked(napi->dev);
 
@@ -7969,9 +8051,13 @@ void __netif_napi_del_locked(struct napi_struct *napi)
 	if (test_and_clear_bit(NAPI_STATE_HAS_NOTIFIER, &napi->state))
 		irq_set_affinity_notifier(napi->irq, NULL);
 
-	if (napi->config) {
+	if (safec_napi_config(napi)) {
 		napi->index = -1;
+#ifdef __SAFE_C__
+		__unsafe { napi->config = NULL; }
+#else
 		napi->config = NULL;
+#endif
 	}
 
 	list_del_rcu(&napi->dev_list);
@@ -7979,14 +8065,22 @@ void __netif_napi_del_locked(struct napi_struct *napi)
 
 	gro_cleanup(&napi->gro);
 
-	if (napi->thread) {
-		kthread_stop(napi->thread);
-		napi->thread = NULL;
+	{
+		struct task_struct *__safec_nullable t = safec_napi_thread(napi);
+
+		if (t) {
+			kthread_stop(t);
+#ifdef __SAFE_C__
+			__unsafe { napi->thread = NULL; }
+#else
+			napi->thread = NULL;
+#endif
+		}
 	}
 }
 EXPORT_SYMBOL(__netif_napi_del_locked);
 
-static int __napi_poll(struct napi_struct *n, bool *repoll)
+__unsafe static int __napi_poll(struct napi_struct *n, bool *repoll)
 {
 	int work, weight;
 
@@ -8056,7 +8150,7 @@ static int __napi_poll(struct napi_struct *n, bool *repoll)
 static int napi_poll(struct napi_struct *n, struct list_head *repoll)
 {
 	bool do_repoll = false;
-	void *have;
+	void *__single have;
 	int work;
 
 	list_del_init(&n->poll_list);
@@ -8073,7 +8167,8 @@ static int napi_poll(struct napi_struct *n, struct list_head *repoll)
 #endif
 		list_add_tail(&n->poll_list, repoll);
 	}
-	netpoll_poll_unlock(have);
+	if (have)
+		netpoll_poll_unlock(have);
 
 	return work;
 }
@@ -8111,7 +8206,7 @@ static void napi_threaded_poll_loop(struct napi_struct *napi,
 
 	for (;;) {
 		bool repoll = false;
-		void *have;
+		void *__single have;
 
 		local_bh_disable();
 		bpf_net_ctx = bpf_net_ctx_set(&__bpf_net_ctx);
@@ -8121,7 +8216,8 @@ static void napi_threaded_poll_loop(struct napi_struct *napi,
 
 		have = netpoll_poll_lock(napi);
 		__napi_poll(napi, &repoll);
-		netpoll_poll_unlock(have);
+		if (have)
+			netpoll_poll_unlock(have);
 
 		sd->in_napi_threaded_poll = false;
 		barrier();
@@ -8154,9 +8250,9 @@ static void napi_threaded_poll_loop(struct napi_struct *napi,
 		*busy_poll_last_qs = last_qs;
 }
 
-static int napi_threaded_poll(void *data)
+__unsafe static int napi_threaded_poll(void *data)
 {
-	struct napi_struct *napi = data;
+	struct napi_struct *__single napi = data;
 	unsigned long last_qs = jiffies;
 	bool want_busy_poll;
 	bool in_busy_poll;
@@ -8269,7 +8365,7 @@ struct netdev_adjacent {
 	struct rcu_head rcu;
 };
 
-static struct netdev_adjacent *__netdev_find_adj(struct net_device *adj_dev,
+static struct netdev_adjacent *__safec_nullable __netdev_find_adj(struct net_device *adj_dev,
 						 struct list_head *adj_list)
 {
 	struct netdev_adjacent *adj;
@@ -8281,7 +8377,7 @@ static struct netdev_adjacent *__netdev_find_adj(struct net_device *adj_dev,
 	return NULL;
 }
 
-static int ____netdev_has_upper_dev(struct net_device *upper_dev,
+__unsafe static int ____netdev_has_upper_dev(struct net_device *upper_dev,
 				    struct netdev_nested_priv *priv)
 {
 	struct net_device *dev = (struct net_device *)priv->data;
@@ -8298,7 +8394,7 @@ static int ____netdev_has_upper_dev(struct net_device *upper_dev,
  * in case it is. Note that this checks only immediate upper device,
  * not through a complete stack of devices. The caller must hold the RTNL lock.
  */
-bool netdev_has_upper_dev(struct net_device *dev,
+__unsafe bool netdev_has_upper_dev(struct net_device *dev,
 			  struct net_device *upper_dev)
 {
 	struct netdev_nested_priv priv = {
@@ -8322,7 +8418,7 @@ EXPORT_SYMBOL(netdev_has_upper_dev);
  * The caller must hold rcu lock.
  */
 
-bool netdev_has_upper_dev_all_rcu(struct net_device *dev,
+__unsafe bool netdev_has_upper_dev_all_rcu(struct net_device *dev,
 				  struct net_device *upper_dev)
 {
 	struct netdev_nested_priv priv = {
@@ -8356,7 +8452,7 @@ EXPORT_SYMBOL(netdev_has_any_upper_dev);
  * Find a master upper device and return pointer to it or NULL in case
  * it's not there. The caller must hold the RTNL lock.
  */
-struct net_device *netdev_master_upper_dev_get(struct net_device *dev)
+__unsafe struct net_device *netdev_master_upper_dev_get(struct net_device *dev)
 {
 	struct netdev_adjacent *upper;
 
@@ -8373,7 +8469,7 @@ struct net_device *netdev_master_upper_dev_get(struct net_device *dev)
 }
 EXPORT_SYMBOL(netdev_master_upper_dev_get);
 
-static struct net_device *__netdev_master_upper_dev_get(struct net_device *dev)
+static struct net_device *__safec_nullable __netdev_master_upper_dev_get(struct net_device *dev)
 {
 	struct netdev_adjacent *upper;
 
@@ -8421,7 +8517,7 @@ EXPORT_SYMBOL(netdev_adjacent_get_private);
  * Gets the next device from the dev's upper list, starting from iter
  * position. The caller must hold RCU read lock.
  */
-struct net_device *netdev_upper_get_next_dev_rcu(struct net_device *dev,
+__unsafe struct net_device *netdev_upper_get_next_dev_rcu(struct net_device *dev,
 						 struct list_head **iter)
 {
 	struct netdev_adjacent *upper;
@@ -8440,7 +8536,7 @@ struct net_device *netdev_upper_get_next_dev_rcu(struct net_device *dev,
 }
 EXPORT_SYMBOL(netdev_upper_get_next_dev_rcu);
 
-static struct net_device *__netdev_next_upper_dev(struct net_device *dev,
+static struct net_device *__safec_nullable __netdev_next_upper_dev(struct net_device *dev,
 						  struct list_head **iter,
 						  bool *ignore)
 {
@@ -8457,7 +8553,7 @@ static struct net_device *__netdev_next_upper_dev(struct net_device *dev,
 	return upper->dev;
 }
 
-static struct net_device *netdev_next_upper_dev_rcu(struct net_device *dev,
+static struct net_device *__safec_nullable netdev_next_upper_dev_rcu(struct net_device *dev,
 						    struct list_head **iter)
 {
 	struct netdev_adjacent *upper;
@@ -8474,13 +8570,13 @@ static struct net_device *netdev_next_upper_dev_rcu(struct net_device *dev,
 	return upper->dev;
 }
 
-static int __netdev_walk_all_upper_dev(struct net_device *dev,
+__unsafe static int __netdev_walk_all_upper_dev(struct net_device *dev,
 				       int (*fn)(struct net_device *dev,
 					 struct netdev_nested_priv *priv),
 				       struct netdev_nested_priv *priv)
 {
 	struct net_device *udev, *next, *now, *dev_stack[MAX_NEST_DEV + 1];
-	struct list_head *niter, *iter, *iter_stack[MAX_NEST_DEV + 1];
+	struct list_head *niter, *__single iter, *iter_stack[MAX_NEST_DEV + 1];
 	int ret, cur = 0;
 	bool ignore;
 
@@ -8523,13 +8619,13 @@ static int __netdev_walk_all_upper_dev(struct net_device *dev,
 	return 0;
 }
 
-int netdev_walk_all_upper_dev_rcu(struct net_device *dev,
+__unsafe int netdev_walk_all_upper_dev_rcu(struct net_device *dev,
 				  int (*fn)(struct net_device *dev,
 					    struct netdev_nested_priv *priv),
 				  struct netdev_nested_priv *priv)
 {
 	struct net_device *udev, *next, *now, *dev_stack[MAX_NEST_DEV + 1];
-	struct list_head *niter, *iter, *iter_stack[MAX_NEST_DEV + 1];
+	struct list_head *niter, *__single iter, *iter_stack[MAX_NEST_DEV + 1];
 	int ret, cur = 0;
 
 	now = dev;
@@ -8570,7 +8666,7 @@ int netdev_walk_all_upper_dev_rcu(struct net_device *dev,
 }
 EXPORT_SYMBOL_GPL(netdev_walk_all_upper_dev_rcu);
 
-static bool __netdev_has_upper_dev(struct net_device *dev,
+__unsafe static bool __netdev_has_upper_dev(struct net_device *dev,
 				   struct net_device *upper_dev)
 {
 	struct netdev_nested_priv priv = {
@@ -8595,7 +8691,7 @@ static bool __netdev_has_upper_dev(struct net_device *dev,
  * RTNL lock or its own locking that guarantees that the neighbour lower
  * list will remain unchanged.
  */
-void *netdev_lower_get_next_private(struct net_device *dev,
+__unsafe void *netdev_lower_get_next_private(struct net_device *dev,
 				    struct list_head **iter)
 {
 	struct netdev_adjacent *lower;
@@ -8621,7 +8717,7 @@ EXPORT_SYMBOL(netdev_lower_get_next_private);
  * Gets the next netdev_adjacent->private from the dev's lower neighbour
  * list, starting from iter position. The caller must hold RCU read lock.
  */
-void *netdev_lower_get_next_private_rcu(struct net_device *dev,
+__unsafe void *netdev_lower_get_next_private_rcu(struct net_device *dev,
 					struct list_head **iter)
 {
 	struct netdev_adjacent *lower;
@@ -8650,7 +8746,7 @@ EXPORT_SYMBOL(netdev_lower_get_next_private_rcu);
  * its own locking that guarantees that the neighbour lower
  * list will remain unchanged.
  */
-void *netdev_lower_get_next(struct net_device *dev, struct list_head **iter)
+__unsafe void *netdev_lower_get_next(struct net_device *dev, struct list_head **iter)
 {
 	struct netdev_adjacent *lower;
 
@@ -8665,7 +8761,7 @@ void *netdev_lower_get_next(struct net_device *dev, struct list_head **iter)
 }
 EXPORT_SYMBOL(netdev_lower_get_next);
 
-static struct net_device *netdev_next_lower_dev(struct net_device *dev,
+static struct net_device *__safec_nullable netdev_next_lower_dev(struct net_device *dev,
 						struct list_head **iter)
 {
 	struct netdev_adjacent *lower;
@@ -8680,7 +8776,7 @@ static struct net_device *netdev_next_lower_dev(struct net_device *dev,
 	return lower->dev;
 }
 
-static struct net_device *__netdev_next_lower_dev(struct net_device *dev,
+static struct net_device *__safec_nullable __netdev_next_lower_dev(struct net_device *dev,
 						  struct list_head **iter,
 						  bool *ignore)
 {
@@ -8697,13 +8793,13 @@ static struct net_device *__netdev_next_lower_dev(struct net_device *dev,
 	return lower->dev;
 }
 
-int netdev_walk_all_lower_dev(struct net_device *dev,
+__unsafe int netdev_walk_all_lower_dev(struct net_device *dev,
 			      int (*fn)(struct net_device *dev,
 					struct netdev_nested_priv *priv),
 			      struct netdev_nested_priv *priv)
 {
 	struct net_device *ldev, *next, *now, *dev_stack[MAX_NEST_DEV + 1];
-	struct list_head *niter, *iter, *iter_stack[MAX_NEST_DEV + 1];
+	struct list_head *niter, *__single iter, *iter_stack[MAX_NEST_DEV + 1];
 	int ret, cur = 0;
 
 	now = dev;
@@ -8744,13 +8840,13 @@ int netdev_walk_all_lower_dev(struct net_device *dev,
 }
 EXPORT_SYMBOL_GPL(netdev_walk_all_lower_dev);
 
-static int __netdev_walk_all_lower_dev(struct net_device *dev,
+__unsafe static int __netdev_walk_all_lower_dev(struct net_device *dev,
 				       int (*fn)(struct net_device *dev,
 					 struct netdev_nested_priv *priv),
 				       struct netdev_nested_priv *priv)
 {
 	struct net_device *ldev, *next, *now, *dev_stack[MAX_NEST_DEV + 1];
-	struct list_head *niter, *iter, *iter_stack[MAX_NEST_DEV + 1];
+	struct list_head *niter, *__single iter, *iter_stack[MAX_NEST_DEV + 1];
 	int ret, cur = 0;
 	bool ignore;
 
@@ -8793,7 +8889,7 @@ static int __netdev_walk_all_lower_dev(struct net_device *dev,
 	return 0;
 }
 
-struct net_device *netdev_next_lower_dev_rcu(struct net_device *dev,
+__unsafe struct net_device *netdev_next_lower_dev_rcu(struct net_device *dev,
 					     struct list_head **iter)
 {
 	struct netdev_adjacent *lower;
@@ -8808,10 +8904,10 @@ struct net_device *netdev_next_lower_dev_rcu(struct net_device *dev,
 }
 EXPORT_SYMBOL(netdev_next_lower_dev_rcu);
 
-static u8 __netdev_upper_depth(struct net_device *dev)
+__unsafe static u8 __netdev_upper_depth(struct net_device *dev)
 {
 	struct net_device *udev;
-	struct list_head *iter;
+	struct list_head *__single iter;
 	u8 max_depth = 0;
 	bool ignore;
 
@@ -8828,10 +8924,10 @@ static u8 __netdev_upper_depth(struct net_device *dev)
 	return max_depth;
 }
 
-static u8 __netdev_lower_depth(struct net_device *dev)
+__unsafe static u8 __netdev_lower_depth(struct net_device *dev)
 {
 	struct net_device *ldev;
-	struct list_head *iter;
+	struct list_head *__single iter;
 	u8 max_depth = 0;
 	bool ignore;
 
@@ -8882,13 +8978,13 @@ static int __netdev_update_lower_level(struct net_device *dev,
 	return 0;
 }
 
-int netdev_walk_all_lower_dev_rcu(struct net_device *dev,
+__unsafe int netdev_walk_all_lower_dev_rcu(struct net_device *dev,
 				  int (*fn)(struct net_device *dev,
 					    struct netdev_nested_priv *priv),
 				  struct netdev_nested_priv *priv)
 {
 	struct net_device *ldev, *next, *now, *dev_stack[MAX_NEST_DEV + 1];
-	struct list_head *niter, *iter, *iter_stack[MAX_NEST_DEV + 1];
+	struct list_head *niter, *__single iter, *iter_stack[MAX_NEST_DEV + 1];
 	int ret, cur = 0;
 
 	now = dev;
@@ -8938,7 +9034,7 @@ EXPORT_SYMBOL_GPL(netdev_walk_all_lower_dev_rcu);
  * Gets the first netdev_adjacent->private from the dev's lower neighbour
  * list. The caller must hold RCU read lock.
  */
-void *netdev_lower_get_first_private_rcu(struct net_device *dev)
+__unsafe void *netdev_lower_get_first_private_rcu(struct net_device *dev)
 {
 	struct netdev_adjacent *lower;
 
@@ -8957,7 +9053,7 @@ EXPORT_SYMBOL(netdev_lower_get_first_private_rcu);
  * Find a master upper device and return pointer to it or NULL in case
  * it's not there. The caller must hold the RCU read lock.
  */
-struct net_device *netdev_master_upper_dev_get_rcu(struct net_device *dev)
+__unsafe struct net_device *netdev_master_upper_dev_get_rcu(struct net_device *dev)
 {
 	struct netdev_adjacent *upper;
 
@@ -8969,7 +9065,7 @@ struct net_device *netdev_master_upper_dev_get_rcu(struct net_device *dev)
 }
 EXPORT_SYMBOL(netdev_master_upper_dev_get_rcu);
 
-static int netdev_adjacent_sysfs_add(struct net_device *dev,
+__unsafe static int netdev_adjacent_sysfs_add(struct net_device *dev,
 			      struct net_device *adj_dev,
 			      struct list_head *dev_list)
 {
@@ -8980,7 +9076,7 @@ static int netdev_adjacent_sysfs_add(struct net_device *dev,
 	return sysfs_create_link(&(dev->dev.kobj), &(adj_dev->dev.kobj),
 				 linkname);
 }
-static void netdev_adjacent_sysfs_del(struct net_device *dev,
+__unsafe static void netdev_adjacent_sysfs_del(struct net_device *dev,
 			       char *name,
 			       struct list_head *dev_list)
 {
@@ -9000,7 +9096,7 @@ static inline bool netdev_adjacent_is_neigh_list(struct net_device *dev,
 		net_eq(dev_net(dev), dev_net(adj_dev));
 }
 
-static int __netdev_adjacent_dev_insert(struct net_device *dev,
+__unsafe static int __netdev_adjacent_dev_insert(struct net_device *dev,
 					struct net_device *adj_dev,
 					struct list_head *dev_list,
 					void *private, bool master)
@@ -9062,7 +9158,7 @@ free_adj:
 	return ret;
 }
 
-static void __netdev_adjacent_dev_remove(struct net_device *dev,
+__unsafe static void __netdev_adjacent_dev_remove(struct net_device *dev,
 					 struct net_device *adj_dev,
 					 u16 ref_nr,
 					 struct list_head *dev_list)
@@ -9153,7 +9249,7 @@ static void __netdev_adjacent_dev_unlink_neighbour(struct net_device *dev,
 					   &upper_dev->adj_list.lower);
 }
 
-static int __netdev_upper_dev_link(struct net_device *dev,
+__unsafe static int __netdev_upper_dev_link(struct net_device *dev,
 				   struct net_device *upper_dev, bool master,
 				   void *upper_priv, void *upper_info,
 				   struct netdev_nested_priv *priv,
@@ -9236,7 +9332,7 @@ rollback:
  * On success the reference counts are adjusted and the function
  * returns zero.
  */
-int netdev_upper_dev_link(struct net_device *dev,
+__unsafe int netdev_upper_dev_link(struct net_device *dev,
 			  struct net_device *upper_dev,
 			  struct netlink_ext_ack *extack)
 {
@@ -9264,7 +9360,7 @@ EXPORT_SYMBOL(netdev_upper_dev_link);
  * On a failure a negative errno code is returned. On success the reference
  * counts are adjusted and the function returns zero.
  */
-int netdev_master_upper_dev_link(struct net_device *dev,
+__unsafe int netdev_master_upper_dev_link(struct net_device *dev,
 				 struct net_device *upper_dev,
 				 void *upper_priv, void *upper_info,
 				 struct netlink_ext_ack *extack)
@@ -9279,7 +9375,7 @@ int netdev_master_upper_dev_link(struct net_device *dev,
 }
 EXPORT_SYMBOL(netdev_master_upper_dev_link);
 
-static void __netdev_upper_dev_unlink(struct net_device *dev,
+__unsafe static void __netdev_upper_dev_unlink(struct net_device *dev,
 				      struct net_device *upper_dev,
 				      struct netdev_nested_priv *priv)
 {
@@ -9319,7 +9415,7 @@ static void __netdev_upper_dev_unlink(struct net_device *dev,
  * Removes a link to device which is upper to this one. The caller must hold
  * the RTNL lock.
  */
-void netdev_upper_dev_unlink(struct net_device *dev,
+__unsafe void netdev_upper_dev_unlink(struct net_device *dev,
 			     struct net_device *upper_dev)
 {
 	struct netdev_nested_priv priv = {
@@ -9358,7 +9454,7 @@ static void netdev_adjacent_dev_enable(struct net_device *upper_dev,
 	__netdev_adjacent_dev_set(upper_dev, lower_dev, false);
 }
 
-int netdev_adjacent_change_prepare(struct net_device *old_dev,
+__unsafe int netdev_adjacent_change_prepare(struct net_device *old_dev,
 				   struct net_device *new_dev,
 				   struct net_device *dev,
 				   struct netlink_ext_ack *extack)
@@ -9386,7 +9482,7 @@ int netdev_adjacent_change_prepare(struct net_device *old_dev,
 }
 EXPORT_SYMBOL(netdev_adjacent_change_prepare);
 
-void netdev_adjacent_change_commit(struct net_device *old_dev,
+__unsafe void netdev_adjacent_change_commit(struct net_device *old_dev,
 				   struct net_device *new_dev,
 				   struct net_device *dev)
 {
@@ -9406,7 +9502,7 @@ void netdev_adjacent_change_commit(struct net_device *old_dev,
 }
 EXPORT_SYMBOL(netdev_adjacent_change_commit);
 
-void netdev_adjacent_change_abort(struct net_device *old_dev,
+__unsafe void netdev_adjacent_change_abort(struct net_device *old_dev,
 				  struct net_device *new_dev,
 				  struct net_device *dev)
 {
@@ -9693,7 +9789,7 @@ EXPORT_SYMBOL(netdev_offload_xstats_push_delta);
  * %NULL is returned if no slave is found.
  */
 
-struct net_device *netdev_get_xmit_slave(struct net_device *dev,
+__unsafe struct net_device *netdev_get_xmit_slave(struct net_device *dev,
 					 struct sk_buff *skb,
 					 bool all_slaves)
 {
@@ -9705,7 +9801,7 @@ struct net_device *netdev_get_xmit_slave(struct net_device *dev,
 }
 EXPORT_SYMBOL(netdev_get_xmit_slave);
 
-static struct net_device *netdev_sk_get_lower_dev(struct net_device *dev,
+static struct net_device *__safec_nullable netdev_sk_get_lower_dev(struct net_device *dev,
 						  struct sock *sk)
 {
 	const struct net_device_ops *ops = dev->netdev_ops;
@@ -9813,7 +9909,7 @@ void netdev_adjacent_rename_links(struct net_device *dev, char *oldname)
 	}
 }
 
-void *netdev_lower_dev_get_private(struct net_device *dev,
+__unsafe void *netdev_lower_dev_get_private(struct net_device *dev,
 				   struct net_device *lower_dev)
 {
 	struct netdev_adjacent *lower;
@@ -9859,7 +9955,7 @@ static void dev_change_rx_flags(struct net_device *dev, int flags)
 		ops->ndo_change_rx_flags(dev, flags);
 }
 
-int __dev_set_promiscuity(struct net_device *dev, int inc, bool notify)
+__unsafe int __dev_set_promiscuity(struct net_device *dev, int inc, bool notify)
 {
 	unsigned int old_flags = dev->flags;
 	unsigned int promiscuity, flags;
@@ -9920,7 +10016,7 @@ int netif_set_promiscuity(struct net_device *dev, int inc)
 	return err;
 }
 
-int netif_set_allmulti(struct net_device *dev, int inc, bool notify)
+__unsafe int netif_set_allmulti(struct net_device *dev, int inc, bool notify)
 {
 	unsigned int old_flags = dev->flags, old_gflags = dev->gflags;
 	unsigned int allmulti, flags;
@@ -10084,7 +10180,7 @@ void __dev_notify_flags(struct net_device *dev, unsigned int old_flags,
 	}
 }
 
-int netif_change_flags(struct net_device *dev, unsigned int flags,
+__unsafe int netif_change_flags(struct net_device *dev, unsigned int flags,
 		       struct netlink_ext_ack *extack)
 {
 	int ret;
@@ -10180,7 +10276,7 @@ int netif_set_mtu_ext(struct net_device *dev, int new_mtu,
 	return err;
 }
 
-int netif_set_mtu(struct net_device *dev, int new_mtu)
+__unsafe int netif_set_mtu(struct net_device *dev, int new_mtu)
 {
 	struct netlink_ext_ack extack;
 	int err;
@@ -10233,13 +10329,13 @@ void netif_set_group(struct net_device *dev, int new_group)
  *
  * Return: 0 on success, -errno on failure.
  */
-int netif_pre_changeaddr_notify(struct net_device *dev, const char *addr,
+__unsafe int netif_pre_changeaddr_notify(struct net_device *dev, const char *addr,
 				struct netlink_ext_ack *extack)
 {
 	struct netdev_notifier_pre_changeaddr_info info = {
 		.info.dev = dev,
 		.info.extack = extack,
-		.dev_addr = addr,
+		.dev_addr = __unsafe_forge_single(const unsigned char *, addr),
 	};
 	int rc;
 
@@ -10248,7 +10344,7 @@ int netif_pre_changeaddr_notify(struct net_device *dev, const char *addr,
 }
 EXPORT_SYMBOL_NS_GPL(netif_pre_changeaddr_notify, "NETDEV_INTERNAL");
 
-int netif_set_mac_address(struct net_device *dev, struct sockaddr_storage *ss,
+__unsafe int netif_set_mac_address(struct net_device *dev, struct sockaddr_storage *ss,
 			  struct netlink_ext_ack *extack)
 {
 	const struct net_device_ops *ops = dev->netdev_ops;
@@ -10263,7 +10359,13 @@ int netif_set_mac_address(struct net_device *dev, struct sockaddr_storage *ss,
 	err = netif_pre_changeaddr_notify(dev, ss->__data, extack);
 	if (err)
 		return err;
-	if (memcmp(dev->dev_addr, ss->__data, dev->addr_len)) {
+	if (
+#ifdef __SAFE_C__
+	    __extension__({ int __r; __unsafe { __r = memcmp(__unsafe_forge_bidi_indexable(const void *, dev->dev_addr, dev->addr_len), ss->__data, dev->addr_len); } __r; })
+#else
+	    memcmp(dev->dev_addr, ss->__data, dev->addr_len)
+#endif
+	) {
 		err = ops->ndo_set_mac_address(dev, ss);
 		if (err)
 			return err;
@@ -10277,7 +10379,7 @@ int netif_set_mac_address(struct net_device *dev, struct sockaddr_storage *ss,
 DECLARE_RWSEM(dev_addr_sem);
 
 /* "sa" is a true struct sockaddr with limited "sa_data" member. */
-int netif_get_mac_address(struct sockaddr *sa, struct net *net, char *dev_name)
+__unsafe int netif_get_mac_address(struct sockaddr *sa, struct net *net, char *dev_name)
 {
 	size_t size = sizeof(sa->sa_data);
 	struct net_device *dev;
@@ -10293,9 +10395,20 @@ int netif_get_mac_address(struct sockaddr *sa, struct net *net, char *dev_name)
 	}
 	if (!dev->addr_len)
 		memset(sa->sa_data, 0, size);
-	else
+	else {
+#ifdef __SAFE_C__
+		size_t __n = min_t(size_t, size, dev->addr_len);
+
+		__unsafe {
+			memcpy(sa->sa_data,
+			       __unsafe_forge_bidi_indexable(const void *, dev->dev_addr, __n),
+			       __n);
+		}
+#else
 		memcpy(sa->sa_data, dev->dev_addr,
 		       min_t(size_t, size, dev->addr_len));
+#endif
+	}
 	sa->sa_family = dev->type;
 
 unlock:
@@ -10365,13 +10478,13 @@ int dev_get_phys_port_name(struct net_device *dev,
  *
  * Return: 0 on success, -errno on failure.
  */
-int netif_get_port_parent_id(struct net_device *dev,
+__unsafe int netif_get_port_parent_id(struct net_device *dev,
 			     struct netdev_phys_item_id *ppid, bool recurse)
 {
 	const struct net_device_ops *ops = dev->netdev_ops;
 	struct netdev_phys_item_id first = { };
-	struct net_device *lower_dev;
-	struct list_head *iter;
+	struct net_device *__single lower_dev;
+	struct list_head *__single iter;
 	int err;
 
 	if (ops->ndo_get_port_parent_id) {
@@ -10494,7 +10607,7 @@ static enum bpf_xdp_mode dev_xdp_mode(struct net_device *dev, u32 flags)
 	return dev->netdev_ops->ndo_bpf ? XDP_MODE_DRV : XDP_MODE_SKB;
 }
 
-static bpf_op_t dev_xdp_bpf_op(struct net_device *dev, enum bpf_xdp_mode mode)
+__unsafe static bpf_op_t dev_xdp_bpf_op(struct net_device *dev, enum bpf_xdp_mode mode)
 {
 	switch (mode) {
 	case XDP_MODE_SKB:
@@ -10507,20 +10620,33 @@ static bpf_op_t dev_xdp_bpf_op(struct net_device *dev, enum bpf_xdp_mode mode)
 	}
 }
 
-static struct bpf_xdp_link *dev_xdp_link(struct net_device *dev,
-					 enum bpf_xdp_mode mode)
+static struct bpf_xdp_link *__safec_nullable
+dev_xdp_link(struct net_device *dev, enum bpf_xdp_mode mode)
 {
+#ifdef __SAFE_C__
+	struct bpf_xdp_link *__safec_nullable link;
+
+	__unsafe { link = dev->xdp_state[mode].link; }
+	return link;
+#else
 	return dev->xdp_state[mode].link;
+#endif
 }
 
-static struct bpf_prog *dev_xdp_prog(struct net_device *dev,
-				     enum bpf_xdp_mode mode)
+static struct bpf_prog *__safec_nullable
+dev_xdp_prog(struct net_device *dev, enum bpf_xdp_mode mode)
 {
-	struct bpf_xdp_link *link = dev_xdp_link(dev, mode);
+	struct bpf_xdp_link *__safec_nullable link = dev_xdp_link(dev, mode);
+	struct bpf_prog *__safec_nullable prog;
 
 	if (link)
 		return link->link.prog;
-	return dev->xdp_state[mode].prog;
+#ifdef __SAFE_C__
+	__unsafe { prog = dev->xdp_state[mode].prog; }
+#else
+	prog = dev->xdp_state[mode].prog;
+#endif
+	return prog;
 }
 
 u8 dev_xdp_prog_count(struct net_device *dev)
@@ -10528,16 +10654,29 @@ u8 dev_xdp_prog_count(struct net_device *dev)
 	u8 count = 0;
 	int i;
 
-	for (i = 0; i < __MAX_XDP_MODE; i++)
-		if (dev->xdp_state[i].prog || dev->xdp_state[i].link)
+	for (i = 0; i < __MAX_XDP_MODE; i++) {
+		struct bpf_prog *__safec_nullable prog;
+		struct bpf_xdp_link *__safec_nullable link;
+
+#ifdef __SAFE_C__
+		__unsafe {
+			prog = dev->xdp_state[i].prog;
+			link = dev->xdp_state[i].link;
+		}
+#else
+		prog = dev->xdp_state[i].prog;
+		link = dev->xdp_state[i].link;
+#endif
+		if (prog || link)
 			count++;
+	}
 	return count;
 }
 EXPORT_SYMBOL_GPL(dev_xdp_prog_count);
 
 u8 dev_xdp_sb_prog_count(struct net_device *dev)
 {
-	struct bpf_prog *prog;
+	struct bpf_prog *__safec_nullable prog;
 	u8 count = 0;
 	int i;
 
@@ -10549,7 +10688,7 @@ u8 dev_xdp_sb_prog_count(struct net_device *dev)
 	return count;
 }
 
-int netif_xdp_propagate(struct net_device *dev, struct netdev_bpf *bpf)
+__unsafe int netif_xdp_propagate(struct net_device *dev, struct netdev_bpf *bpf)
 {
 	if (!dev->netdev_ops->ndo_bpf)
 		return -EOPNOTSUPP;
@@ -10573,26 +10712,26 @@ EXPORT_SYMBOL_GPL(netif_xdp_propagate);
 
 u32 dev_xdp_prog_id(struct net_device *dev, enum bpf_xdp_mode mode)
 {
-	struct bpf_prog *prog = dev_xdp_prog(dev, mode);
+	struct bpf_prog *__safec_nullable prog = dev_xdp_prog(dev, mode);
 
 	return prog ? prog->aux->id : 0;
 }
 
-static void dev_xdp_set_link(struct net_device *dev, enum bpf_xdp_mode mode,
+__unsafe static void dev_xdp_set_link(struct net_device *dev, enum bpf_xdp_mode mode,
 			     struct bpf_xdp_link *link)
 {
 	dev->xdp_state[mode].link = link;
 	dev->xdp_state[mode].prog = NULL;
 }
 
-static void dev_xdp_set_prog(struct net_device *dev, enum bpf_xdp_mode mode,
+__unsafe static void dev_xdp_set_prog(struct net_device *dev, enum bpf_xdp_mode mode,
 			     struct bpf_prog *prog)
 {
 	dev->xdp_state[mode].link = NULL;
 	dev->xdp_state[mode].prog = prog;
 }
 
-static int dev_xdp_install(struct net_device *dev, enum bpf_xdp_mode mode,
+__unsafe static int dev_xdp_install(struct net_device *dev, enum bpf_xdp_mode mode,
 			   bpf_op_t bpf_op, struct netlink_ext_ack *extack,
 			   u32 flags, struct bpf_prog *prog)
 {
@@ -10670,7 +10809,7 @@ static int dev_xdp_install(struct net_device *dev, enum bpf_xdp_mode mode,
 	return 0;
 }
 
-static void dev_xdp_uninstall(struct net_device *dev)
+__unsafe static void dev_xdp_uninstall(struct net_device *dev)
 {
 	struct bpf_xdp_link *link;
 	struct bpf_prog *prog;
@@ -10701,14 +10840,14 @@ static void dev_xdp_uninstall(struct net_device *dev)
 	}
 }
 
-static int dev_xdp_attach(struct net_device *dev, struct netlink_ext_ack *extack,
+__unsafe static int dev_xdp_attach(struct net_device *dev, struct netlink_ext_ack *extack,
 			  struct bpf_xdp_link *link, struct bpf_prog *new_prog,
 			  struct bpf_prog *old_prog, u32 flags)
 {
 	unsigned int num_modes = hweight32(flags & XDP_FLAGS_MODES);
 	struct bpf_prog *cur_prog;
 	struct net_device *upper;
-	struct list_head *iter;
+	struct list_head *__single iter;
 	enum bpf_xdp_mode mode;
 	bpf_op_t bpf_op;
 	int err;
@@ -10807,7 +10946,7 @@ static int dev_xdp_attach_link(struct net_device *dev,
 	return dev_xdp_attach(dev, extack, link, NULL, NULL, link->flags);
 }
 
-static int dev_xdp_detach_link(struct net_device *dev,
+__unsafe static int dev_xdp_detach_link(struct net_device *dev,
 			       struct netlink_ext_ack *extack,
 			       struct bpf_xdp_link *link)
 {
@@ -10826,7 +10965,7 @@ static int dev_xdp_detach_link(struct net_device *dev,
 	return 0;
 }
 
-static void bpf_xdp_link_release(struct bpf_link *link)
+__unsafe static void bpf_xdp_link_release(struct bpf_link *link)
 {
 	struct bpf_xdp_link *xdp_link = container_of(link, struct bpf_xdp_link, link);
 
@@ -10887,7 +11026,7 @@ static int bpf_xdp_link_fill_link_info(const struct bpf_link *link,
 	return 0;
 }
 
-static int bpf_xdp_link_update(struct bpf_link *link, struct bpf_prog *new_prog,
+__unsafe static int bpf_xdp_link_update(struct bpf_link *link, struct bpf_prog *new_prog,
 			       struct bpf_prog *old_prog)
 {
 	struct bpf_xdp_link *xdp_link = container_of(link, struct bpf_xdp_link, link);
@@ -10947,7 +11086,7 @@ static const struct bpf_link_ops bpf_xdp_link_lops = {
 	.update_prog = bpf_xdp_link_update,
 };
 
-int bpf_xdp_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
+__unsafe int bpf_xdp_link_attach(const union bpf_attr *attr, struct bpf_prog *prog)
 {
 	struct net *net = current->nsproxy->net_ns;
 	struct bpf_link_primer link_primer;
@@ -11051,14 +11190,14 @@ err_out:
 	return err;
 }
 
-u32 dev_get_min_mp_channel_count(const struct net_device *dev)
+__unsafe u32 dev_get_min_mp_channel_count(const struct net_device *dev)
 {
 	int i;
 
 	netdev_assert_locked_ops_compat(dev);
 
 	for (i = dev->real_num_rx_queues - 1; i >= 0; i--)
-		if (dev->_rx[i].mp_params.mp_priv)
+		if (((struct netdev_rx_queue *__unsafe_indexable)dev->_rx)[i].mp_params.mp_priv)
 			/* The channel count is the idx plus 1. */
 			return i + 1;
 
@@ -11076,7 +11215,7 @@ u32 dev_get_min_mp_channel_count(const struct net_device *dev)
  *
  * Return: a suitable unique value for a new device interface number or -errno.
  */
-static int dev_index_reserve(struct net *net, u32 ifindex)
+__unsafe static int dev_index_reserve(struct net *net, u32 ifindex)
 {
 	int err;
 
@@ -11129,7 +11268,7 @@ static void net_unreg_done(struct net *net)
 		wake_up(&netdev_unregistering_wq);
 }
 
-static netdev_features_t netdev_sync_upper_features(struct net_device *lower,
+__unsafe static netdev_features_t netdev_sync_upper_features(struct net_device *lower,
 	struct net_device *upper, netdev_features_t features)
 {
 	netdev_features_t upper_disables = NETIF_F_UPPER_DISABLES;
@@ -11149,7 +11288,7 @@ static netdev_features_t netdev_sync_upper_features(struct net_device *lower,
 	return features;
 }
 
-static void netdev_sync_lower_features(struct net_device *upper,
+__unsafe static void netdev_sync_lower_features(struct net_device *upper,
 	struct net_device *lower, netdev_features_t features)
 {
 	netdev_features_t upper_disables = NETIF_F_UPPER_DISABLES;
@@ -11283,11 +11422,11 @@ static netdev_features_t netdev_fix_features(struct net_device *dev,
 	return features;
 }
 
-int __netdev_update_features(struct net_device *dev)
+__unsafe int __netdev_update_features(struct net_device *dev)
 {
-	struct net_device *upper, *lower;
+	struct net_device *upper, *__single lower;
 	netdev_features_t features;
-	struct list_head *iter;
+	struct list_head *__single iter;
 	int err = -1;
 
 	ASSERT_RTNL();
@@ -11439,7 +11578,7 @@ void netif_stacked_transfer_operstate(const struct net_device *rootdev,
 }
 EXPORT_SYMBOL(netif_stacked_transfer_operstate);
 
-static int netif_alloc_rx_queues(struct net_device *dev)
+__unsafe static int netif_alloc_rx_queues(struct net_device *dev)
 {
 	unsigned int i, count = dev->num_rx_queues;
 	struct netdev_rx_queue *rx;
@@ -11473,7 +11612,7 @@ err_rxq_info:
 	return err;
 }
 
-static void netif_free_rx_queues(struct net_device *dev)
+__unsafe static void netif_free_rx_queues(struct net_device *dev)
 {
 	unsigned int i, count = dev->num_rx_queues;
 
@@ -11482,7 +11621,7 @@ static void netif_free_rx_queues(struct net_device *dev)
 		return;
 
 	for (i = 0; i < count; i++)
-		xdp_rxq_info_unreg(&dev->_rx[i].xdp_rxq);
+		xdp_rxq_info_unreg(__unsafe_forge_single(struct xdp_rxq_info *, &((struct netdev_rx_queue *__unsafe_indexable)dev->_rx)[i].xdp_rxq));
 
 	kvfree(dev->_rx);
 }
@@ -11506,7 +11645,7 @@ static void netif_free_tx_queues(struct net_device *dev)
 	kvfree(dev->_tx);
 }
 
-static int netif_alloc_netdev_queues(struct net_device *dev)
+__unsafe static int netif_alloc_netdev_queues(struct net_device *dev)
 {
 	unsigned int count = dev->num_tx_queues;
 	struct netdev_queue *tx;
@@ -11540,7 +11679,7 @@ void netif_tx_stop_all_queues(struct net_device *dev)
 }
 EXPORT_SYMBOL(netif_tx_stop_all_queues);
 
-static int netdev_do_alloc_pcpu_stats(struct net_device *dev)
+__unsafe static int netdev_do_alloc_pcpu_stats(struct net_device *dev)
 {
 	void __percpu *v;
 
@@ -11571,7 +11710,7 @@ static int netdev_do_alloc_pcpu_stats(struct net_device *dev)
 	return v ? 0 : -ENOMEM;
 }
 
-static void netdev_do_free_pcpu_stats(struct net_device *dev)
+__unsafe static void netdev_do_free_pcpu_stats(struct net_device *dev)
 {
 	switch (dev->pcpu_stat_type) {
 	case NETDEV_PCPU_STAT_NONE:
@@ -11634,7 +11773,7 @@ static int netdev_check_ops(struct net_device *dev)
  * Callers must hold the rtnl lock - you may want register_netdev()
  * instead of this.
  */
-int register_netdevice(struct net_device *dev)
+__unsafe int register_netdevice(struct net_device *dev)
 {
 	int ret;
 	struct net *net = dev_net(dev);
@@ -11776,8 +11915,17 @@ int register_netdevice(struct net_device *dev)
 	 * set dev_addr and also addr_assign_type should be set to
 	 * NET_ADDR_PERM (default value).
 	 */
-	if (dev->addr_assign_type == NET_ADDR_PERM)
+	if (dev->addr_assign_type == NET_ADDR_PERM) {
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(dev->perm_addr,
+			       __unsafe_forge_bidi_indexable(const void *, dev->dev_addr, dev->addr_len),
+			       dev->addr_len);
+		}
+#else
 		memcpy(dev->perm_addr, dev->dev_addr, dev->addr_len);
+#endif
+	}
 
 	/* Notify protocols, that a new device appeared. */
 	netdev_lock_ops(dev);
@@ -11898,7 +12046,7 @@ int netdev_unregister_timeout_secs __read_mostly = 10;
  * We can get stuck here if buggy protocols don't correctly
  * call dev_put.
  */
-static struct net_device *netdev_wait_allrefs_any(struct list_head *list)
+__unsafe static struct net_device *netdev_wait_allrefs_any(struct list_head *list)
 {
 	unsigned long rebroadcast_time, warning_time;
 	struct net_device *dev;
@@ -11995,7 +12143,7 @@ static struct net_device *netdev_wait_allrefs_any(struct list_head *list)
  * We must not return until all unregister events added during
  * the interval the lock was held have been completed.
  */
-void netdev_run_todo(void)
+__unsafe void netdev_run_todo(void)
 {
 	struct net_device *dev, *tmp;
 	struct list_head list;
@@ -12116,7 +12264,7 @@ static void dev_fetch_dstats(struct rtnl_link_stats64 *s,
  * Populate @s from dev->stats and dev->dstats. This is used internally by the
  * core for NETDEV_PCPU_STAT_DSTAT-type stats collection.
  */
-static void dev_get_dstats64(const struct net_device *dev,
+__unsafe static void dev_get_dstats64(const struct net_device *dev,
 			     struct rtnl_link_stats64 *s)
 {
 	netdev_stats_to_stats64(s, &dev->stats);
@@ -12128,7 +12276,7 @@ static void dev_get_dstats64(const struct net_device *dev,
  * the type differing, but rtnl_link_stats64 may have additional fields
  * at the end for newer counters.
  */
-void netdev_stats_to_stats64(struct rtnl_link_stats64 *stats64,
+__unsafe void netdev_stats_to_stats64(struct rtnl_link_stats64 *stats64,
 			     const struct net_device_stats *netdev_stats)
 {
 	size_t i, n = sizeof(*netdev_stats) / sizeof(atomic_long_t);
@@ -12139,12 +12287,12 @@ void netdev_stats_to_stats64(struct rtnl_link_stats64 *stats64,
 	for (i = 0; i < n; i++)
 		dst[i] = (unsigned long)atomic_long_read(&src[i]);
 	/* zero out counters that only exist in rtnl_link_stats64 */
-	memset((char *)stats64 + n * sizeof(u64), 0,
+	memset(__unsafe_forge_bidi_indexable(void *, (char *__unsafe_indexable)stats64 + n * sizeof(u64), sizeof(*stats64) - n * sizeof(u64)), 0,
 	       sizeof(*stats64) - n * sizeof(u64));
 }
 EXPORT_SYMBOL(netdev_stats_to_stats64);
 
-static __cold struct net_device_core_stats __percpu *netdev_core_stats_alloc(
+__unsafe static __cold struct net_device_core_stats __percpu *netdev_core_stats_alloc(
 		struct net_device *dev)
 {
 	struct net_device_core_stats __percpu *p;
@@ -12159,7 +12307,7 @@ static __cold struct net_device_core_stats __percpu *netdev_core_stats_alloc(
 	return READ_ONCE(dev->core_stats);
 }
 
-noinline void netdev_core_stats_inc(struct net_device *dev, u32 offset)
+__unsafe noinline void netdev_core_stats_inc(struct net_device *dev, u32 offset)
 {
 	/* This READ_ONCE() pairs with the write in netdev_core_stats_alloc() */
 	struct net_device_core_stats __percpu *p = READ_ONCE(dev->core_stats);
@@ -12279,7 +12427,7 @@ EXPORT_SYMBOL_GPL(dev_fetch_sw_netstats);
  *	Populate @s from dev->stats and dev->tstats. Can be used as
  *	ndo_get_stats64() callback.
  */
-void dev_get_tstats64(struct net_device *dev, struct rtnl_link_stats64 *s)
+__unsafe void dev_get_tstats64(struct net_device *dev, struct rtnl_link_stats64 *s)
 {
 	netdev_stats_to_stats64(s, &dev->stats);
 	dev_fetch_sw_netstats(s, dev->tstats);
@@ -12345,7 +12493,7 @@ EXPORT_SYMBOL_GPL(netdev_sw_irq_coalesce_default_on);
  * and performs basic initialization.  Also allocates subqueue structs
  * for each queue on the device.
  */
-struct net_device *alloc_netdev_mqs(int sizeof_priv, const char *name,
+__unsafe struct net_device *alloc_netdev_mqs(int sizeof_priv, const char *name,
 		unsigned char name_assign_type,
 		void (*setup)(struct net_device *),
 		unsigned int txqs, unsigned int rxqs)
@@ -12598,9 +12746,9 @@ void synchronize_net(void)
 }
 EXPORT_SYMBOL(synchronize_net);
 
-static void netdev_rss_contexts_free(struct net_device *dev)
+__unsafe static void netdev_rss_contexts_free(struct net_device *dev)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	unsigned long context;
 
 	mutex_lock(&dev->ethtool->rss_lock);
@@ -12645,12 +12793,12 @@ void unregister_netdevice_queue(struct net_device *dev, struct list_head *head)
 }
 EXPORT_SYMBOL(unregister_netdevice_queue);
 
-static void dev_memory_provider_uninstall(struct net_device *dev)
+__unsafe static void dev_memory_provider_uninstall(struct net_device *dev)
 {
 	unsigned int i;
 
 	for (i = 0; i < dev->real_num_rx_queues; i++) {
-		struct netdev_rx_queue *rxq = &dev->_rx[i];
+		struct netdev_rx_queue *rxq = __unsafe_forge_single(struct netdev_rx_queue *, &((struct netdev_rx_queue *__unsafe_indexable)dev->_rx)[i]);
 
 		__netif_mp_uninstall_rxq(rxq, &rxq->mp_params);
 	}
@@ -12673,7 +12821,7 @@ static void netif_close_many_and_unlock(struct list_head *close_head)
 /* Handle one class of ops-locked devices. Since close requires the lock
  * we need to be careful about which classes we allow to nest.
  */
-static void netdev_lock_ops_close_many(struct list_head *head,
+__unsafe static void netdev_lock_ops_close_many(struct list_head *head,
 				       struct list_head *close_head,
 				       bool leasing)
 {
@@ -12703,7 +12851,7 @@ bool unregister_netdevice_queued(const struct net_device *dev)
 	return !list_empty(&dev->unreg_list);
 }
 
-void unregister_netdevice_many_notify(struct list_head *head,
+__unsafe void unregister_netdevice_many_notify(struct list_head *head,
 				      u32 portid, const struct nlmsghdr *nlh)
 {
 	struct net_device *dev, *tmp;
@@ -12842,7 +12990,7 @@ void unregister_netdevice_many_notify(struct list_head *head,
  *  Note: As most callers use a stack allocated list_head,
  *  we force a list_del() to make sure stack won't be corrupted later.
  */
-void unregister_netdevice_many(struct list_head *head)
+__unsafe void unregister_netdevice_many(struct list_head *head)
 {
 	unregister_netdevice_many_notify(head, 0, NULL);
 }
@@ -12957,7 +13105,7 @@ void unregister_netdev(struct net_device *dev)
 }
 EXPORT_SYMBOL(unregister_netdev);
 
-int __dev_change_net_namespace(struct net_device *dev, struct net *net,
+__unsafe int __dev_change_net_namespace(struct net_device *dev, struct net *net,
 			       const char *pat, int new_ifindex,
 			       struct netlink_ext_ack *extack)
 {
@@ -13150,7 +13298,7 @@ out:
 	return err;
 }
 
-static int dev_cpu_dead(unsigned int oldcpu)
+__unsafe static int dev_cpu_dead(unsigned int oldcpu)
 {
 	struct sk_buff **list_skb;
 	struct sk_buff *skb;
@@ -13217,14 +13365,12 @@ static int dev_cpu_dead(unsigned int oldcpu)
 	}
 
 	for_each_node(node)
-		skb_defer_node_flush(per_cpu_ptr(net_hotdata.skb_defer_nodes,
-						 oldcpu) + node);
+		skb_defer_node_flush(__unsafe_forge_single(struct skb_defer_node *, (struct skb_defer_node *__unsafe_indexable)per_cpu_ptr(net_hotdata.skb_defer_nodes, oldcpu) + node));
 	node = cpu_to_node(oldcpu);
 	if (node_possible(node) &&
 	    !cpumask_intersects(cpumask_of_node(node), cpu_online_mask)) {
 		for_each_possible_cpu(cpu)
-			skb_defer_node_flush(per_cpu_ptr(net_hotdata.skb_defer_nodes,
-							 cpu) + node);
+			skb_defer_node_flush(__unsafe_forge_single(struct skb_defer_node *, (struct skb_defer_node *__unsafe_indexable)per_cpu_ptr(net_hotdata.skb_defer_nodes, cpu) + node));
 	}
 
 	return 0;
@@ -13265,7 +13411,7 @@ EXPORT_SYMBOL(netdev_increment_features);
  *
  *	Recompute the upper device's feature based on all lower devices.
  */
-void netdev_compute_master_upper_features(struct net_device *dev, bool update_header)
+__unsafe void netdev_compute_master_upper_features(struct net_device *dev, bool update_header)
 {
 	unsigned int dst_release_flag = IFF_XMIT_DST_RELEASE | IFF_XMIT_DST_RELEASE_PERM;
 	netdev_features_t gso_partial_features = MASTER_UPPER_DEV_GSO_PARTIAL_FEATURES;
@@ -13278,8 +13424,8 @@ void netdev_compute_master_upper_features(struct net_device *dev, bool update_he
 	unsigned short max_headroom = 0;
 	unsigned short max_tailroom = 0;
 	u16 tso_max_segs = TSO_MAX_SEGS;
-	struct net_device *lower_dev;
-	struct list_head *iter;
+	struct net_device *__single lower_dev;
+	struct list_head *__single iter;
 
 	mpls_features = netdev_base_features(mpls_features);
 	vlan_features = netdev_base_features(vlan_features);
@@ -13393,27 +13539,27 @@ err_name:
  *
  *	Determine network driver for device.
  */
-const char *netdev_drivername(const struct net_device *dev)
+__unsafe const char *netdev_drivername(const struct net_device *dev)
 {
 	const struct device_driver *driver;
 	const struct device *parent;
-	const char *empty = "";
+	const char *__single empty = "";
 
 	parent = dev->dev.parent;
 	if (!parent)
-		return empty;
+		return __unsafe_forge_null_terminated(const char *, empty);
 
 	driver = parent->driver;
 	if (driver && driver->name)
-		return driver->name;
-	return empty;
+		return __unsafe_forge_null_terminated(const char *, driver->name);
+	return __unsafe_forge_null_terminated(const char *, empty);
 }
 
-static void __netdev_printk(const char *level, const struct net_device *dev,
+__unsafe static void __netdev_printk(const char *level, const struct net_device *dev,
 			    struct va_format *vaf)
 {
 	if (dev && dev->dev.parent) {
-		dev_printk_emit(level[1] - '0',
+		dev_printk_emit(((const char *__unsafe_indexable)level)[1] - '0',
 				dev->dev.parent,
 				"%s %s %s%s: %pV",
 				dev_driver_string(dev->dev.parent),
@@ -13484,7 +13630,7 @@ static struct pernet_operations __net_initdata netdev_net_ops = {
 	.exit = netdev_exit,
 };
 
-static void __net_exit default_device_exit_net(struct net *net)
+__unsafe static void __net_exit default_device_exit_net(struct net *net)
 {
 	struct net_device *dev, *aux;
 	/*
@@ -13587,7 +13733,7 @@ static struct pernet_operations __net_initdata default_device_ops = {
 	.exit_batch = default_device_exit_batch,
 };
 
-static void __init net_dev_struct_check(void)
+__unsafe static void __init net_dev_struct_check(void)
 {
 	/* TX read-mostly hotpath */
 	CACHELINE_ASSERT_GROUP_MEMBER(struct net_device, net_device_read_tx, priv_flags_fast);
@@ -13714,7 +13860,7 @@ static struct smp_hotplug_thread backlog_threads = {
  *       This is called single threaded during boot, so no need
  *       to take the rtnl semaphore.
  */
-static int __init net_dev_init(void)
+__unsafe static int __init net_dev_init(void)
 {
 	int i, rc = -ENOMEM;
 

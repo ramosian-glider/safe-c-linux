@@ -35,12 +35,17 @@ static DEFINE_MUTEX(mem_id_lock);
 static int mem_id_next = MEM_ID_MIN;
 
 static bool mem_id_init; /* false */
-static struct rhashtable *mem_id_ht;
+static struct rhashtable *__safec_nullable mem_id_ht;
 
 static u32 xdp_mem_id_hashfn(const void *data, u32 len, u32 seed)
 {
-	const u32 *k = data;
-	const u32 key = *k;
+	const u32 *__single k;
+	u32 key;
+
+	__unsafe {
+		k = data;
+		key = *k;
+	}
 
 	BUILD_BUG_ON(sizeof_field(struct xdp_mem_allocator, mem.id)
 		     != sizeof(u32));
@@ -52,8 +57,13 @@ static u32 xdp_mem_id_hashfn(const void *data, u32 len, u32 seed)
 static int xdp_mem_id_cmp(struct rhashtable_compare_arg *arg,
 			  const void *ptr)
 {
-	const struct xdp_mem_allocator *xa = ptr;
-	u32 mem_id = *(u32 *)arg->key;
+	const struct xdp_mem_allocator *__single xa;
+	u32 mem_id;
+
+	__unsafe {
+		xa = ptr;
+		mem_id = *(u32 *)arg->key;
+	}
 
 	return xa->mem.id != mem_id;
 }
@@ -72,7 +82,7 @@ static const struct rhashtable_params mem_id_rht_params = {
 
 static void __xdp_mem_allocator_rcu_free(struct rcu_head *rcu)
 {
-	struct xdp_mem_allocator *xa;
+	struct xdp_mem_allocator *__single xa;
 
 	xa = container_of(rcu, struct xdp_mem_allocator, rcu);
 
@@ -86,29 +96,33 @@ static void mem_xa_remove(struct xdp_mem_allocator *xa)
 {
 	trace_mem_disconnect(xa);
 
-	if (!rhashtable_remove_fast(mem_id_ht, &xa->node, mem_id_rht_params))
-		call_rcu(&xa->rcu, __xdp_mem_allocator_rcu_free);
+	__unsafe {
+		if (!rhashtable_remove_fast(mem_id_ht, &xa->node, mem_id_rht_params))
+			call_rcu(&xa->rcu, __xdp_mem_allocator_rcu_free);
+	}
 }
 
-static void mem_allocator_disconnect(void *allocator)
+__unsafe static void mem_allocator_disconnect(void *allocator)
 {
-	struct xdp_mem_allocator *xa;
+	struct xdp_mem_allocator *__single xa;
 	struct rhashtable_iter iter;
 
 	mutex_lock(&mem_id_lock);
 
-	rhashtable_walk_enter(mem_id_ht, &iter);
+	rhashtable_walk_enter(__unsafe_forge_single(struct rhashtable *, mem_id_ht), &iter);
 	do {
 		rhashtable_walk_start(&iter);
 
-		while ((xa = rhashtable_walk_next(&iter)) && !IS_ERR(xa)) {
-			if (xa->allocator == allocator)
-				mem_xa_remove(xa);
+		__unsafe {
+			while ((xa = rhashtable_walk_next(&iter)) && !IS_ERR(xa)) {
+				if (xa->allocator == allocator)
+					mem_xa_remove(xa);
+			}
 		}
 
 		rhashtable_walk_stop(&iter);
 
-	} while (xa == ERR_PTR(-EAGAIN));
+	} while (__unsafe_forge_single(void *, xa) == ERR_PTR(-EAGAIN));
 	rhashtable_walk_exit(&iter);
 
 	mutex_unlock(&mem_id_lock);
@@ -116,7 +130,7 @@ static void mem_allocator_disconnect(void *allocator)
 
 void xdp_unreg_mem_model(struct xdp_mem_info *mem)
 {
-	struct xdp_mem_allocator *xa;
+	struct xdp_mem_allocator *__single xa;
 	int type = mem->type;
 	int id = mem->id;
 
@@ -128,8 +142,10 @@ void xdp_unreg_mem_model(struct xdp_mem_info *mem)
 		return;
 
 	if (type == MEM_TYPE_PAGE_POOL) {
-		xa = rhashtable_lookup_fast(mem_id_ht, &id, mem_id_rht_params);
-		page_pool_destroy(xa->page_pool);
+		__unsafe {
+			xa = rhashtable_lookup_fast(mem_id_ht, &id, mem_id_rht_params);
+			page_pool_destroy(xa->page_pool);
+		}
 	}
 }
 EXPORT_SYMBOL_GPL(xdp_unreg_mem_model);
@@ -154,7 +170,9 @@ void xdp_rxq_info_unreg(struct xdp_rxq_info *xdp_rxq)
 	xdp_rxq_info_unreg_mem_model(xdp_rxq);
 
 	xdp_rxq->reg_state = REG_STATE_UNREGISTERED;
-	xdp_rxq->dev = NULL;
+	__unsafe {
+		xdp_rxq->dev = NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_rxq_info_unreg);
 
@@ -218,7 +236,9 @@ static int __mem_id_init_hash_table(void)
 	if (!rht)
 		return -ENOMEM;
 
-	ret = rhashtable_init(rht, &mem_id_rht_params);
+	__unsafe {
+		ret = rhashtable_init(rht, &mem_id_rht_params);
+	}
 	if (ret < 0) {
 		kfree(rht);
 		return ret;
@@ -268,23 +288,27 @@ static bool __is_supported_mem_type(enum xdp_mem_type type)
 	return true;
 }
 
-static struct xdp_mem_allocator *__xdp_reg_mem_model(struct xdp_mem_info *mem,
+static struct xdp_mem_allocator *__safec_nullable __xdp_reg_mem_model(struct xdp_mem_info *mem,
 						     enum xdp_mem_type type,
 						     void *allocator)
 {
 	struct xdp_mem_allocator *xdp_alloc;
 	gfp_t gfp = GFP_KERNEL;
 	int id, errno, ret;
-	void *ptr;
+	void *__single ptr;
 
 	if (!__is_supported_mem_type(type))
-		return ERR_PTR(-EOPNOTSUPP);
+		__unsafe {
+			return ERR_PTR(-EOPNOTSUPP);
+		}
 
 	mem->type = type;
 
 	if (!allocator) {
 		if (type == MEM_TYPE_PAGE_POOL)
-			return ERR_PTR(-EINVAL); /* Setup time check page_pool req */
+			__unsafe {
+				return ERR_PTR(-EINVAL); /* Setup time check page_pool req */
+			}
 		return NULL;
 	}
 
@@ -294,12 +318,16 @@ static struct xdp_mem_allocator *__xdp_reg_mem_model(struct xdp_mem_info *mem,
 		ret = __mem_id_init_hash_table();
 		mutex_unlock(&mem_id_lock);
 		if (ret < 0)
-			return ERR_PTR(ret);
+			__unsafe {
+				return ERR_PTR(ret);
+			}
 	}
 
 	xdp_alloc = kzalloc_obj(*xdp_alloc, gfp);
 	if (!xdp_alloc)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	mutex_lock(&mem_id_lock);
 	id = __mem_id_cyclic_get(gfp);
@@ -309,10 +337,14 @@ static struct xdp_mem_allocator *__xdp_reg_mem_model(struct xdp_mem_info *mem,
 	}
 	mem->id = id;
 	xdp_alloc->mem = *mem;
-	xdp_alloc->allocator = allocator;
+	__unsafe {
+		xdp_alloc->allocator = allocator;
+	}
 
 	/* Insert allocator into ID lookup table */
-	ptr = rhashtable_insert_slow(mem_id_ht, &id, &xdp_alloc->node);
+	__unsafe {
+		ptr = rhashtable_insert_slow(mem_id_ht, &id, &xdp_alloc->node);
+	}
 	if (IS_ERR(ptr)) {
 		ida_free(&mem_id_pool, mem->id);
 		mem->id = 0;
@@ -321,7 +353,9 @@ static struct xdp_mem_allocator *__xdp_reg_mem_model(struct xdp_mem_info *mem,
 	}
 
 	if (type == MEM_TYPE_PAGE_POOL)
-		page_pool_use_xdp_mem(allocator, mem_allocator_disconnect, mem);
+		__unsafe {
+			page_pool_use_xdp_mem(allocator, mem_allocator_disconnect, mem);
+		}
 
 	mutex_unlock(&mem_id_lock);
 
@@ -329,7 +363,9 @@ static struct xdp_mem_allocator *__xdp_reg_mem_model(struct xdp_mem_info *mem,
 err:
 	mutex_unlock(&mem_id_lock);
 	kfree(xdp_alloc);
-	return ERR_PTR(errno);
+	__unsafe {
+		return ERR_PTR(errno);
+	}
 }
 
 int xdp_reg_mem_model(struct xdp_mem_info *mem,
@@ -359,7 +395,9 @@ int xdp_rxq_info_reg_mem_model(struct xdp_rxq_info *xdp_rxq,
 		return PTR_ERR(xdp_alloc);
 
 	if (type == MEM_TYPE_XSK_BUFF_POOL && allocator)
-		xsk_pool_set_rxq_info(allocator, xdp_rxq);
+		__unsafe {
+			xsk_pool_set_rxq_info(allocator, xdp_rxq);
+		}
 
 	if (trace_mem_connect_enabled() && xdp_alloc)
 		trace_mem_connect(xdp_alloc, xdp_rxq);
@@ -382,7 +420,9 @@ int xdp_reg_page_pool(struct page_pool *pool)
 {
 	struct xdp_mem_info mem;
 
-	return xdp_reg_mem_model(&mem, MEM_TYPE_PAGE_POOL, pool);
+	__unsafe {
+		return xdp_reg_mem_model(&mem, MEM_TYPE_PAGE_POOL, pool);
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_reg_page_pool);
 
@@ -463,35 +503,43 @@ void __xdp_return(netmem_ref netmem, enum xdp_mem_type mem_type,
 
 void xdp_return_frame(struct xdp_frame *xdpf)
 {
-	struct skb_shared_info *sinfo;
+	struct skb_shared_info *sinfo = NULL;
 
 	if (likely(!xdp_frame_has_frags(xdpf)))
 		goto out;
 
 	sinfo = xdp_get_shared_info_from_frame(xdpf);
 	for (u32 i = 0; i < sinfo->nr_frags; i++)
-		__xdp_return(skb_frag_netmem(&sinfo->frags[i]), xdpf->mem_type,
-			     false, NULL);
+		__unsafe {
+			__xdp_return(skb_frag_netmem(&sinfo->frags[i]), xdpf->mem_type,
+				     false, NULL);
+		}
 
 out:
-	__xdp_return(virt_to_netmem(xdpf->data), xdpf->mem_type, false, NULL);
+	__unsafe {
+		__xdp_return(virt_to_netmem(xdpf->data), xdpf->mem_type, false, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_return_frame);
 
 void xdp_return_frame_rx_napi(struct xdp_frame *xdpf)
 {
-	struct skb_shared_info *sinfo;
+	struct skb_shared_info *sinfo = NULL;
 
 	if (likely(!xdp_frame_has_frags(xdpf)))
 		goto out;
 
 	sinfo = xdp_get_shared_info_from_frame(xdpf);
 	for (u32 i = 0; i < sinfo->nr_frags; i++)
-		__xdp_return(skb_frag_netmem(&sinfo->frags[i]), xdpf->mem_type,
-			     true, NULL);
+		__unsafe {
+			__xdp_return(skb_frag_netmem(&sinfo->frags[i]), xdpf->mem_type,
+				     true, NULL);
+		}
 
 out:
-	__xdp_return(virt_to_netmem(xdpf->data), xdpf->mem_type, true, NULL);
+	__unsafe {
+		__xdp_return(virt_to_netmem(xdpf->data), xdpf->mem_type, true, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_return_frame_rx_napi);
 
@@ -519,7 +567,7 @@ void xdp_return_frame_bulk(struct xdp_frame *xdpf,
 		xdp_flush_frame_bulk(bq);
 
 	if (unlikely(xdp_frame_has_frags(xdpf))) {
-		struct skb_shared_info *sinfo;
+		struct skb_shared_info *sinfo = NULL;
 		int i;
 
 		sinfo = xdp_get_shared_info_from_frame(xdpf);
@@ -531,7 +579,9 @@ void xdp_return_frame_bulk(struct xdp_frame *xdpf,
 				xdp_flush_frame_bulk(bq);
 		}
 	}
-	bq->q[bq->count++] = virt_to_netmem(xdpf->data);
+	__unsafe {
+		bq->q[bq->count++] = virt_to_netmem(xdpf->data);
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_return_frame_bulk);
 
@@ -542,13 +592,15 @@ EXPORT_SYMBOL_GPL(xdp_return_frame_bulk);
  */
 void xdp_return_frag(netmem_ref netmem, const struct xdp_buff *xdp)
 {
-	__xdp_return(netmem, xdp->rxq->mem.type, true, NULL);
+	__unsafe {
+		__xdp_return(netmem, xdp->rxq->mem.type, true, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_return_frag);
 
 void xdp_return_buff(struct xdp_buff *xdp)
 {
-	struct skb_shared_info *sinfo;
+	struct skb_shared_info *sinfo = NULL;
 
 	if (likely(!xdp_buff_has_frags(xdp)))
 		goto out;
@@ -568,16 +620,18 @@ void xdp_attachment_setup(struct xdp_attachment_info *info,
 {
 	if (info->prog)
 		bpf_prog_put(info->prog);
-	info->prog = bpf->prog;
-	info->flags = bpf->flags;
+	__unsafe {
+		info->prog = bpf->prog;
+		info->flags = bpf->flags;
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_attachment_setup);
 
 struct xdp_frame *xdp_convert_zc_to_xdp_frame(struct xdp_buff *xdp)
 {
 	unsigned int metasize, totsize;
-	void *addr, *data_to_copy;
-	struct xdp_frame *xdpf;
+	void *__single addr, *__single data_to_copy;
+	struct xdp_frame *__single xdpf;
 	struct page *page;
 
 	/* Clone into a MEM_TYPE_PAGE_ORDER0 xdp_frame. */
@@ -586,21 +640,35 @@ struct xdp_frame *xdp_convert_zc_to_xdp_frame(struct xdp_buff *xdp)
 	totsize = xdp->data_end - xdp->data + metasize;
 
 	if (sizeof(*xdpf) + totsize > SKB_WITH_OVERHEAD(PAGE_SIZE))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	page = dev_alloc_page();
 	if (!page)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
-	addr = page_to_virt(page);
-	xdpf = addr;
+	__unsafe {
+		addr = page_to_virt(page);
+		xdpf = addr;
+	}
 	memset(xdpf, 0, sizeof(*xdpf));
 
-	addr += sizeof(*xdpf);
-	data_to_copy = metasize ? xdp->data_meta : xdp->data;
+	__unsafe {
+		unsigned char *__unsafe_indexable a = (unsigned char *__unsafe_indexable)addr;
+
+		addr = __unsafe_forge_single(void *, a + sizeof(*xdpf));
+		data_to_copy = metasize ? xdp->data_meta : xdp->data;
+	}
 	memcpy(addr, data_to_copy, totsize);
 
-	xdpf->data = addr + metasize;
+	__unsafe {
+		unsigned char *__unsafe_indexable a = (unsigned char *__unsafe_indexable)addr;
+
+		xdpf->data = __unsafe_forge_single(void *, a + metasize);
+	}
 	xdpf->len = totsize - metasize;
 	xdpf->headroom = metasize;
 	xdpf->metasize = metasize;
@@ -633,7 +701,7 @@ EXPORT_SYMBOL_GPL(xdp_warn);
 struct sk_buff *xdp_build_skb_from_buff(const struct xdp_buff *xdp)
 {
 	const struct xdp_rxq_info *rxq = xdp->rxq;
-	const struct skb_shared_info *sinfo;
+	const struct skb_shared_info *sinfo = NULL;
 	struct sk_buff *skb;
 	u32 nr_frags = 0;
 	int metalen;
@@ -645,7 +713,9 @@ struct sk_buff *xdp_build_skb_from_buff(const struct xdp_buff *xdp)
 
 	skb = napi_build_skb(xdp->data_hard_start, xdp->frame_sz);
 	if (unlikely(!skb))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	skb_reserve(skb, xdp->data - xdp->data_hard_start);
 	__skb_put(skb, xdp->data_end - xdp->data);
@@ -659,7 +729,7 @@ struct sk_buff *xdp_build_skb_from_buff(const struct xdp_buff *xdp)
 
 	skb_record_rx_queue(skb, rxq->queue_index);
 
-	if (unlikely(nr_frags)) {
+	if (unlikely(nr_frags) && sinfo) {
 		u32 tsize;
 
 		tsize = sinfo->xdp_frags_truesize ? : nr_frags * xdp->frame_sz;
@@ -708,8 +778,13 @@ static noinline bool xdp_copy_frags_from_zc(struct sk_buff *skb,
 			return false;
 		}
 
-		memcpy(page_address(page) + offset, skb_frag_address(frag),
-		       LARGEST_ALIGN(len));
+		__unsafe {
+			unsigned char *__unsafe_indexable pa =
+				(unsigned char *__unsafe_indexable)page_address(page);
+
+			memcpy(__unsafe_forge_bidi_indexable(void *, pa + offset, LARGEST_ALIGN(len)),
+			       skb_frag_address(frag), LARGEST_ALIGN(len));
+		}
 		__skb_fill_page_desc_noacc(sinfo, i, page, offset, len);
 
 		tsize += truesize;
@@ -744,14 +819,16 @@ struct sk_buff *xdp_build_skb_from_zc(struct xdp_buff *xdp)
 	struct sk_buff *skb = NULL;
 	struct page_pool *pp;
 	int metalen;
-	void *data;
+	void *__single data;
 
 	if (!IS_ENABLED(CONFIG_PAGE_POOL))
 		return NULL;
 
-	local_lock_nested_bh(&system_page_pool.bh_lock);
-	pp = this_cpu_read(system_page_pool.pool);
-	data = page_pool_dev_alloc_va(pp, &truesize);
+	__unsafe {
+		local_lock_nested_bh(&system_page_pool.bh_lock);
+		pp = this_cpu_read(system_page_pool.pool);
+		data = page_pool_dev_alloc_va(pp, &truesize);
+	}
 	if (unlikely(!data))
 		goto out;
 
@@ -786,8 +863,10 @@ struct sk_buff *xdp_build_skb_from_zc(struct xdp_buff *xdp)
 	skb->protocol = eth_type_trans(skb, rxq->dev);
 
 out:
-	local_unlock_nested_bh(&system_page_pool.bh_lock);
-	return skb;
+	__unsafe {
+		local_unlock_nested_bh(&system_page_pool.bh_lock);
+		return skb;
+	}
 }
 EXPORT_SYMBOL_GPL(xdp_build_skb_from_zc);
 
@@ -797,8 +876,8 @@ struct sk_buff *__xdp_build_skb_from_frame(struct xdp_frame *xdpf,
 {
 	struct skb_shared_info *sinfo = xdp_get_shared_info_from_frame(xdpf);
 	unsigned int headroom, frame_size;
-	void *hard_start;
-	u8 nr_frags;
+	void *__single hard_start;
+	u8 nr_frags = 0;
 
 	/* xdp frags frame */
 	if (unlikely(xdp_frame_has_frags(xdpf)))
@@ -812,10 +891,16 @@ struct sk_buff *__xdp_build_skb_from_frame(struct xdp_frame *xdpf,
 	 */
 	frame_size = xdpf->frame_sz;
 
-	hard_start = xdpf->data - headroom;
+	__unsafe {
+		unsigned char *__unsafe_indexable d = (unsigned char *__unsafe_indexable)xdpf->data;
+
+		hard_start = __unsafe_forge_single(void *, d - headroom);
+	}
 	skb = build_skb_around(skb, hard_start, frame_size);
 	if (unlikely(!skb))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	skb_reserve(skb, headroom);
 	__skb_put(skb, xdpf->len);
@@ -849,13 +934,19 @@ EXPORT_SYMBOL_GPL(__xdp_build_skb_from_frame);
 struct sk_buff *xdp_build_skb_from_frame(struct xdp_frame *xdpf,
 					 struct net_device *dev)
 {
-	struct sk_buff *skb;
+	struct sk_buff *__single skb;
 
-	skb = kmem_cache_alloc(net_hotdata.skbuff_cache, GFP_ATOMIC);
+	__unsafe {
+		skb = kmem_cache_alloc(net_hotdata.skbuff_cache, GFP_ATOMIC);
+	}
 	if (unlikely(!skb))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
-	memset(skb, 0, offsetof(struct sk_buff, tail));
+	__unsafe {
+		memset(skb, 0, offsetof(struct sk_buff, tail));
+	}
 
 	return __xdp_build_skb_from_frame(xdpf, skb, dev);
 }
@@ -864,29 +955,44 @@ EXPORT_SYMBOL_GPL(xdp_build_skb_from_frame);
 struct xdp_frame *xdpf_clone(struct xdp_frame *xdpf)
 {
 	unsigned int headroom, totalsize;
-	struct xdp_frame *nxdpf;
+	struct xdp_frame *__single nxdpf;
 	struct page *page;
-	void *addr;
+	void *__single addr;
 
 	headroom = xdpf->headroom + sizeof(*xdpf);
 	totalsize = headroom + xdpf->len;
 
 	if (unlikely(totalsize > SKB_WITH_OVERHEAD(PAGE_SIZE)))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	page = dev_alloc_page();
 	if (!page)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	addr = page_to_virt(page);
 
 	memcpy(addr, xdpf, totalsize);
 
-	nxdpf = addr;
-	nxdpf->data = addr + headroom;
+	__unsafe {
+		unsigned char *__unsafe_indexable a = (unsigned char *__unsafe_indexable)addr;
+
+		nxdpf = addr;
+		nxdpf->data = __unsafe_forge_single(void *, a + headroom);
+	}
 	nxdpf->frame_sz = PAGE_SIZE;
 	nxdpf->mem_type = MEM_TYPE_PAGE_ORDER0;
 
 	return nxdpf;
 }
+
+#ifdef __SAFE_C__
+#undef __bpf_kfunc_start_defs
+#define __bpf_kfunc_start_defs()
+#undef __bpf_kfunc_end_defs
+#define __bpf_kfunc_end_defs()
+#endif
 
 __bpf_kfunc_start_defs();
 

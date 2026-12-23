@@ -571,6 +571,19 @@ static void sg_kfree(struct scatterlist *sg, unsigned int nents)
  *    that previously used with __sg_alloc_table().
  *
  **/
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct scatterlist *__safec_nullable
+safec_sg_chain_at(struct scatterlist *sgl, unsigned int max_ents)
+{
+	struct scatterlist *__bidi_indexable sgl_arr =
+		__unsafe_forge_bidi_indexable(struct scatterlist *, sgl,
+					      (size_t)max_ents * sizeof(*sgl));
+
+	return sg_chain_ptr(__unsafe_forge_single(struct scatterlist *,
+						  &sgl_arr[max_ents - 1]));
+}
+#endif
+
 void __sg_free_table(struct sg_table *table, unsigned int max_ents,
 		     unsigned int nents_first_chunk, sg_free_fn *free_fn,
 		     unsigned int num_ents)
@@ -597,7 +610,11 @@ void __sg_free_table(struct sg_table *table, unsigned int max_ents,
 		 * element is the chain pointer.
 		 */
 		if (alloc_size > curr_max_ents) {
+#ifdef __SAFE_C__
+			next = safec_sg_chain_at(sgl, curr_max_ents);
+#else
 			next = sg_chain_ptr(&sgl[curr_max_ents - 1]);
+#endif
 			alloc_size = curr_max_ents;
 			sg_size = alloc_size - 1;
 		} else {

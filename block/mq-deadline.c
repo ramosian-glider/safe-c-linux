@@ -129,14 +129,14 @@ static u8 dd_rq_ioclass(struct request *rq)
 /*
  * Return the first request for which blk_rq_pos() >= @pos.
  */
-static inline struct request *deadline_from_pos(struct dd_per_prio *per_prio,
+static inline struct request *__safec_nullable deadline_from_pos(struct dd_per_prio *per_prio,
 				enum dd_data_dir data_dir, sector_t pos)
 {
 	struct rb_node *node = per_prio->sort_list[data_dir].rb_node;
 	struct request *rq, *res = NULL;
 
 	while (node) {
-		rq = rb_entry_rq(node);
+		__unsafe { rq = rb_entry_rq(node); }
 		if (blk_rq_pos(rq) >= pos) {
 			res = rq;
 			node = node->rb_left;
@@ -168,13 +168,15 @@ static void deadline_remove_request(struct request_queue *q,
 				    struct dd_per_prio *per_prio,
 				    struct request *rq)
 {
-	list_del_init(&rq->queuelist);
+	__unsafe {
+		list_del_init(&rq->queuelist);
 
-	/*
-	 * We might not be on the rbtree, if we are doing an insert merge
-	 */
-	if (!RB_EMPTY_NODE(&rq->rb_node))
-		deadline_del_rq_rb(per_prio, rq);
+		/*
+		 * We might not be on the rbtree, if we are doing an insert merge
+		 */
+		if (!RB_EMPTY_NODE(&rq->rb_node))
+			deadline_del_rq_rb(per_prio, rq);
+	}
 
 	elv_rqhash_del(q, rq);
 	if (q->last_merge == rq)
@@ -184,10 +186,13 @@ static void deadline_remove_request(struct request_queue *q,
 static void dd_request_merged(struct request_queue *q, struct request *req,
 			      enum elv_merge type)
 {
-	struct deadline_data *dd = q->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	const u8 ioprio_class = dd_rq_ioclass(req);
 	const enum dd_prio prio = ioprio_class_to_prio[ioprio_class];
-	struct dd_per_prio *per_prio = &dd->per_prio[prio];
+	struct dd_per_prio *per_prio;
+
+	__unsafe { dd = q->elevator->elevator_data; }
+	per_prio = &dd->per_prio[prio];
 
 	/*
 	 * if the merge was a front merge, we need to reposition request
@@ -204,10 +209,11 @@ static void dd_request_merged(struct request_queue *q, struct request *req,
 static void dd_merged_requests(struct request_queue *q, struct request *req,
 			       struct request *next)
 {
-	struct deadline_data *dd = q->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	const u8 ioprio_class = dd_rq_ioclass(next);
 	const enum dd_prio prio = ioprio_class_to_prio[ioprio_class];
 
+	__unsafe { dd = q->elevator->elevator_data; }
 	lockdep_assert_held(&dd->lock);
 
 	dd->per_prio[prio].stats.merged++;
@@ -216,11 +222,14 @@ static void dd_merged_requests(struct request_queue *q, struct request *req,
 	 * if next expires before rq, assign its expire time to rq
 	 * and move into next position (next will be deleted) in fifo
 	 */
-	if (!list_empty(&req->queuelist) && !list_empty(&next->queuelist)) {
-		if (time_before((unsigned long)next->fifo_time,
-				(unsigned long)req->fifo_time)) {
-			list_move(&req->queuelist, &next->queuelist);
-			req->fifo_time = next->fifo_time;
+	__unsafe {
+		if (!list_empty(&req->queuelist) &&
+		    !list_empty(&next->queuelist)) {
+			if (time_before((unsigned long)next->fifo_time,
+					(unsigned long)req->fifo_time)) {
+				list_move(&req->queuelist, &next->queuelist);
+				req->fifo_time = next->fifo_time;
+			}
 		}
 	}
 
@@ -259,7 +268,9 @@ static u32 dd_queued(struct deadline_data *dd, enum dd_prio prio)
 static inline bool deadline_check_fifo(struct dd_per_prio *per_prio,
 				       enum dd_data_dir data_dir)
 {
-	struct request *rq = rq_entry_fifo(per_prio->fifo_list[data_dir].next);
+	struct request *rq;
+
+	__unsafe { rq = rq_entry_fifo(per_prio->fifo_list[data_dir].next); }
 
 	return time_is_before_eq_jiffies((unsigned long)rq->fifo_time);
 }
@@ -268,20 +279,20 @@ static inline bool deadline_check_fifo(struct dd_per_prio *per_prio,
  * For the specified data direction, return the next request to
  * dispatch using arrival ordered lists.
  */
-static struct request *deadline_fifo_request(struct dd_per_prio *per_prio,
+static struct request *__safec_nullable deadline_fifo_request(struct dd_per_prio *per_prio,
 					     enum dd_data_dir data_dir)
 {
 	if (list_empty(&per_prio->fifo_list[data_dir]))
 		return NULL;
 
-	return rq_entry_fifo(per_prio->fifo_list[data_dir].next);
+	__unsafe { return rq_entry_fifo(per_prio->fifo_list[data_dir].next); }
 }
 
 /*
  * For the specified data direction, return the next request to
  * dispatch using sector position sorted lists.
  */
-static struct request *deadline_next_request(struct dd_per_prio *per_prio,
+static struct request *__safec_nullable deadline_next_request(struct dd_per_prio *per_prio,
 					     enum dd_data_dir data_dir)
 {
 	return deadline_from_pos(per_prio, data_dir,
@@ -319,7 +330,7 @@ static struct request *dd_start_request(struct deadline_data *dd,
  * deadline_dispatch_requests selects the best request according to
  * read/write expire, fifo_batch, etc and with a start time <= @latest_start.
  */
-static struct request *__dd_dispatch_request(struct deadline_data *dd,
+static struct request *__safec_nullable __dd_dispatch_request(struct deadline_data *dd,
 					     struct dd_per_prio *per_prio,
 					     unsigned long latest_start)
 {
@@ -414,7 +425,7 @@ dispatch_request:
  * Check whether there are any requests with priority other than DD_RT_PRIO
  * that were inserted more than prio_aging_expire jiffies ago.
  */
-static struct request *dd_dispatch_prio_aged_requests(struct deadline_data *dd,
+static struct request *__safec_nullable dd_dispatch_prio_aged_requests(struct deadline_data *dd,
 						      unsigned long now)
 {
 	struct request *rq;
@@ -446,18 +457,23 @@ static struct request *dd_dispatch_prio_aged_requests(struct deadline_data *dd,
  * different hardware queue. This is because mq-deadline has shared
  * state for all hardware queues, in terms of sorting, FIFOs, etc.
  */
-static struct request *dd_dispatch_request(struct blk_mq_hw_ctx *hctx)
+static struct request *__safec_nullable dd_dispatch_request(struct blk_mq_hw_ctx *hctx)
 {
-	struct deadline_data *dd = hctx->queue->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	const unsigned long now = jiffies;
 	struct request *rq;
 	enum dd_prio prio;
 
+	__unsafe { dd = hctx->queue->elevator->elevator_data; }
+
 	spin_lock(&dd->lock);
 
 	if (!list_empty(&dd->dispatch)) {
-		rq = list_first_entry(&dd->dispatch, struct request, queuelist);
-		list_del_init(&rq->queuelist);
+		__unsafe {
+			rq = list_first_entry(&dd->dispatch, struct request,
+					      queuelist);
+			list_del_init(&rq->queuelist);
+		}
 		dd_start_request(dd, rq_data_dir(rq), rq);
 		goto unlock;
 	}
@@ -496,8 +512,10 @@ static void dd_depth_updated(struct request_queue *q)
 
 static void dd_exit_sched(struct elevator_queue *e)
 {
-	struct deadline_data *dd = e->elevator_data;
+	struct deadline_data *__single dd;
 	enum dd_prio prio;
+
+	__unsafe { dd = e->elevator_data; }
 
 	for (prio = 0; prio <= DD_PRIO_MAX; prio++) {
 		struct dd_per_prio *per_prio = &dd->per_prio[prio];
@@ -532,7 +550,7 @@ static int dd_init_sched(struct request_queue *q, struct elevator_queue *eq)
 	if (!dd)
 		return -ENOMEM;
 
-	eq->elevator_data = dd;
+	__unsafe { eq->elevator_data = dd; }
 
 	INIT_LIST_HEAD(&dd->dispatch);
 	for (prio = 0; prio <= DD_PRIO_MAX; prio++) {
@@ -540,8 +558,10 @@ static int dd_init_sched(struct request_queue *q, struct elevator_queue *eq)
 
 		INIT_LIST_HEAD(&per_prio->fifo_list[DD_READ]);
 		INIT_LIST_HEAD(&per_prio->fifo_list[DD_WRITE]);
-		per_prio->sort_list[DD_READ] = RB_ROOT;
-		per_prio->sort_list[DD_WRITE] = RB_ROOT;
+		__unsafe {
+			per_prio->sort_list[DD_READ] = RB_ROOT;
+			per_prio->sort_list[DD_WRITE] = RB_ROOT;
+		}
 	}
 	dd->fifo_expire[DD_READ] = read_expire;
 	dd->fifo_expire[DD_WRITE] = write_expire;
@@ -568,12 +588,15 @@ static int dd_init_sched(struct request_queue *q, struct elevator_queue *eq)
 static int dd_request_merge(struct request_queue *q, struct request **rq,
 			    struct bio *bio)
 {
-	struct deadline_data *dd = q->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	const u8 ioprio_class = IOPRIO_PRIO_CLASS(bio->bi_ioprio);
 	const enum dd_prio prio = ioprio_class_to_prio[ioprio_class];
-	struct dd_per_prio *per_prio = &dd->per_prio[prio];
+	struct dd_per_prio *per_prio;
 	sector_t sector = bio_end_sector(bio);
 	struct request *__rq;
+
+	__unsafe { dd = q->elevator->elevator_data; }
+	per_prio = &dd->per_prio[prio];
 
 	if (!dd->front_merges)
 		return ELEVATOR_NO_MERGE;
@@ -600,9 +623,11 @@ static int dd_request_merge(struct request_queue *q, struct request **rq,
 static bool dd_bio_merge(struct request_queue *q, struct bio *bio,
 		unsigned int nr_segs)
 {
-	struct deadline_data *dd = q->elevator->elevator_data;
-	struct request *free = NULL;
+	struct deadline_data *__single dd;
+	struct request *__single free = NULL;
 	bool ret;
+
+	__unsafe { dd = q->elevator->elevator_data; }
 
 	spin_lock(&dd->lock);
 	ret = blk_mq_sched_try_merge(q, bio, nr_segs, &free);
@@ -621,20 +646,21 @@ static void dd_insert_request(struct blk_mq_hw_ctx *hctx, struct request *rq,
 			      blk_insert_t flags, struct list_head *free)
 {
 	struct request_queue *q = hctx->queue;
-	struct deadline_data *dd = q->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	const enum dd_data_dir data_dir = rq_data_dir(rq);
 	u16 ioprio = req_get_ioprio(rq);
 	u8 ioprio_class = IOPRIO_PRIO_CLASS(ioprio);
 	struct dd_per_prio *per_prio;
 	enum dd_prio prio;
 
+	__unsafe { dd = q->elevator->elevator_data; }
 	lockdep_assert_held(&dd->lock);
 
 	prio = ioprio_class_to_prio[ioprio_class];
 	per_prio = &dd->per_prio[prio];
 	if (!rq->elv.priv[0])
 		per_prio->stats.inserted++;
-	rq->elv.priv[0] = per_prio;
+	__unsafe { rq->elv.priv[0] = per_prio; }
 
 	if (blk_mq_sched_try_insert_merge(q, rq, free))
 		return;
@@ -642,7 +668,7 @@ static void dd_insert_request(struct blk_mq_hw_ctx *hctx, struct request *rq,
 	trace_block_rq_insert(rq);
 
 	if (flags & BLK_MQ_INSERT_AT_HEAD) {
-		list_add(&rq->queuelist, &dd->dispatch);
+		__unsafe { list_add(&rq->queuelist, &dd->dispatch); }
 		rq->fifo_time = jiffies;
 	} else {
 		deadline_add_rq_rb(per_prio, rq);
@@ -657,7 +683,10 @@ static void dd_insert_request(struct blk_mq_hw_ctx *hctx, struct request *rq,
 		 * set expire time and add to fifo list
 		 */
 		rq->fifo_time = jiffies + dd->fifo_expire[data_dir];
-		list_add_tail(&rq->queuelist, &per_prio->fifo_list[data_dir]);
+		__unsafe {
+			list_add_tail(&rq->queuelist,
+				      &per_prio->fifo_list[data_dir]);
+		}
 	}
 }
 
@@ -669,15 +698,18 @@ static void dd_insert_requests(struct blk_mq_hw_ctx *hctx,
 			       blk_insert_t flags)
 {
 	struct request_queue *q = hctx->queue;
-	struct deadline_data *dd = q->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	LIST_HEAD(free);
 
+	__unsafe { dd = q->elevator->elevator_data; }
 	spin_lock(&dd->lock);
 	while (!list_empty(list)) {
 		struct request *rq;
 
-		rq = list_first_entry(list, struct request, queuelist);
-		list_del_init(&rq->queuelist);
+		__unsafe {
+			rq = list_first_entry(list, struct request, queuelist);
+			list_del_init(&rq->queuelist);
+		}
 		dd_insert_request(hctx, rq, flags, &free);
 	}
 	spin_unlock(&dd->lock);
@@ -696,7 +728,9 @@ static void dd_prepare_request(struct request *rq)
  */
 static void dd_finish_request(struct request *rq)
 {
-	struct dd_per_prio *per_prio = rq->elv.priv[0];
+	struct dd_per_prio *__single per_prio;
+
+	__unsafe { per_prio = rq->elv.priv[0]; }
 
 	/*
 	 * The block layer core may call dd_finish_request() without having
@@ -715,8 +749,10 @@ static bool dd_has_work_for_prio(struct dd_per_prio *per_prio)
 
 static bool dd_has_work(struct blk_mq_hw_ctx *hctx)
 {
-	struct deadline_data *dd = hctx->queue->elevator->elevator_data;
+	struct deadline_data *__single dd;
 	enum dd_prio prio;
+
+	__unsafe { dd = hctx->queue->elevator->elevator_data; }
 
 	if (!list_empty_careful(&dd->dispatch))
 		return true;
@@ -734,7 +770,9 @@ static bool dd_has_work(struct blk_mq_hw_ctx *hctx)
 #define SHOW_INT(__FUNC, __VAR)						\
 static ssize_t __FUNC(struct elevator_queue *e, char *page)		\
 {									\
-	struct deadline_data *dd = e->elevator_data;			\
+	struct deadline_data *__single dd;				\
+									\
+	__unsafe { dd = e->elevator_data; }				\
 									\
 	return sysfs_emit(page, "%d\n", __VAR);				\
 }
@@ -751,8 +789,10 @@ SHOW_INT(deadline_fifo_batch_show, dd->fifo_batch);
 #define STORE_FUNCTION(__FUNC, __PTR, MIN, MAX, __CONV)			\
 static ssize_t __FUNC(struct elevator_queue *e, const char *page, size_t count)	\
 {									\
-	struct deadline_data *dd = e->elevator_data;			\
+	struct deadline_data *__single dd;				\
 	int __data, __ret;						\
+									\
+	__unsafe { dd = e->elevator_data; }				\
 									\
 	__ret = kstrtoint(page, 0, &__data);				\
 	if (__ret < 0)							\
@@ -788,7 +828,7 @@ static const struct elv_fs_entry deadline_attrs[] = {
 	DD_ATTR(front_merges),
 	DD_ATTR(fifo_batch),
 	DD_ATTR(prio_aging_expire),
-	__ATTR_NULL
+	{}
 };
 
 #define RQ_FROM_SEQ_FILE(m) ((struct request_queue *)(m)->private)

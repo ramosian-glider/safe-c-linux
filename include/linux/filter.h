@@ -1900,7 +1900,7 @@ __unsafe static inline void *bpf_skb_meta_pointer(struct sk_buff *skb, u32 offse
 #pragma clang safe_c legacy
 #endif
 
-extern int (*nfct_btf_struct_access)(struct bpf_verifier_log *log,
+extern int (*__safec_nullable nfct_btf_struct_access)(struct bpf_verifier_log *log,
 				     const struct bpf_reg_state *reg,
 				     int off, int size);
 

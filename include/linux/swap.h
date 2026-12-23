@@ -361,11 +361,11 @@ static inline unsigned long total_swapcache_pages(void)
 
 void free_swap_cache(struct folio *folio);
 void free_folio_and_swap_cache(struct folio *folio);
-void free_pages_and_swap_cache(struct encoded_page **, int);
+__unsafe void free_pages_and_swap_cache(struct encoded_page **, int);
 /* linux/mm/swapfile.c */
-extern atomic_long_t nr_swap_pages;
-extern long total_swap_pages;
-extern atomic_t nr_rotate_swap;
+__unsafe extern atomic_long_t nr_swap_pages;
+__unsafe extern long total_swap_pages;
+__unsafe extern atomic_t nr_rotate_swap;
 
 /* Swap 50% full? Release swapcache more aggressively.. */
 static inline bool vm_swap_full(void)

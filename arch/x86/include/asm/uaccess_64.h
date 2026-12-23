@@ -112,10 +112,11 @@ __unsafe static inline void __user *mask_user_address(const void __user *ptr)
 	void __user *__single __safec_m =				\
 		mask_user_address(__masked_ptr);			\
 	__unsafe {							\
+		unsigned long __safec_sz = sizeof(*(__masked_ptr));	\
 		__masked_ptr = __unsafe_forge_bidi_indexable(		\
 			__typeof__(*(__masked_ptr)) __user *,		\
 			__safec_m,					\
-			sizeof(*(__masked_ptr)));			\
+			__safec_sz);					\
 	}								\
 	__uaccess_begin(); __masked_ptr; })
 #else

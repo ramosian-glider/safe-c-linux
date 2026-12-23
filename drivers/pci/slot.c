@@ -11,7 +11,7 @@
 #include <linux/err.h>
 #include "pci.h"
 
-struct kset *pci_slots_kset;
+struct kset *__safec_nullable pci_slots_kset;
 EXPORT_SYMBOL_GPL(pci_slots_kset);
 
 static ssize_t pci_slot_attr_show(struct kobject *kobj,
@@ -116,7 +116,7 @@ static struct pci_slot_attribute pci_slot_attr_max_speed =
 static struct pci_slot_attribute pci_slot_attr_cur_speed =
 	__ATTR(cur_bus_speed, S_IRUGO, cur_speed_read_file, NULL);
 
-static struct attribute *pci_slot_default_attrs[] = {
+static struct attribute *__safec_nullable pci_slot_default_attrs[] = {
 	&pci_slot_attr_address.attr,
 	&pci_slot_attr_max_speed.attr,
 	&pci_slot_attr_cur_speed.attr,
@@ -127,7 +127,7 @@ static const struct attribute_group pci_slot_default_group = {
 	.attrs = pci_slot_default_attrs,
 };
 
-static const struct attribute_group *pci_slot_default_groups[] = {
+static const struct attribute_group *__safec_nullable pci_slot_default_groups[] = {
 	&pci_slot_default_group,
 #ifdef ARCH_PCI_SLOT_GROUPS
 	ARCH_PCI_SLOT_GROUPS,
@@ -141,9 +141,10 @@ static const struct kobj_type pci_slot_ktype = {
 	.default_groups = pci_slot_default_groups,
 };
 
-static char *make_slot_name(const char *name)
+static char *__null_terminated __safec_nullable make_slot_name(const char *name)
 {
-	char *new_name;
+	char *__safec_nullable new_name;
+	char *__null_terminated __safec_nullable ret = NULL;
 	int len, max, dup;
 
 	new_name = kstrdup(name, GFP_KERNEL);
@@ -160,8 +161,14 @@ static char *make_slot_name(const char *name)
 	dup = 1;
 
 	for (;;) {
+		struct kset *slots_kset = pci_slots_kset;
 		struct kobject *dup_slot;
-		dup_slot = kset_find_obj(pci_slots_kset, new_name);
+		const char *__null_terminated cand;
+
+		if (!slots_kset)
+			break;
+		__unsafe { cand = __unsafe_forge_null_terminated(const char *, new_name); }
+		dup_slot = kset_find_obj(slots_kset, cand);
 		if (!dup_slot)
 			break;
 		kobject_put(dup_slot);
@@ -176,15 +183,20 @@ static char *make_slot_name(const char *name)
 		sprintf(new_name, "%s-%d", name, dup++);
 	}
 
-	return new_name;
+	if (new_name) {
+		__unsafe { ret = __unsafe_forge_null_terminated(char *, new_name); }
+	}
+	return ret;
 }
 
 static int rename_slot(struct pci_slot *slot, const char *name)
 {
 	int result = 0;
-	char *slot_name;
+	char *__null_terminated __safec_nullable slot_name;
 
-	if (strcmp(pci_slot_name(slot), name) == 0)
+	const char *__safec_nullable cur = pci_slot_name(slot);
+
+	if (cur && strcmp(cur, name) == 0)
 		return result;
 
 	slot_name = make_slot_name(name);
@@ -192,7 +204,7 @@ static int rename_slot(struct pci_slot *slot, const char *name)
 		return -ENOMEM;
 
 	result = kobject_rename(&slot->kobj, slot_name);
-	kfree(slot_name);
+	__unsafe { kfree((void *)slot_name); }
 
 	return result;
 }
@@ -208,7 +220,7 @@ void pci_dev_assign_slot(struct pci_dev *dev)
 	mutex_unlock(&pci_slot_mutex);
 }
 
-static struct pci_slot *get_slot(struct pci_bus *parent, int slot_nr)
+static struct pci_slot *__safec_nullable get_slot(struct pci_bus *parent, int slot_nr)
 {
 	struct pci_slot *slot;
 
@@ -277,9 +289,9 @@ struct pci_slot *pci_create_slot(struct pci_bus *parent, int slot_nr,
 				 struct hotplug_slot *hotplug)
 {
 	struct pci_dev *dev;
-	struct pci_slot *slot;
+	struct pci_slot *__single slot;
 	int err = 0;
-	char *slot_name = NULL;
+	char *__null_terminated __safec_nullable slot_name = NULL;
 
 	mutex_lock(&pci_slot_mutex);
 
@@ -305,7 +317,7 @@ struct pci_slot *pci_create_slot(struct pci_bus *parent, int slot_nr,
 	}
 
 placeholder:
-	slot = kzalloc_obj(*slot);
+	__unsafe { slot = kzalloc_obj(*slot); }
 	if (!slot) {
 		err = -ENOMEM;
 		goto err;
@@ -345,14 +357,14 @@ placeholder:
 		slot_nr, pci_slot_name(slot));
 
 out:
-	kfree(slot_name);
+	__unsafe { kfree((void *)slot_name); }
 	mutex_unlock(&pci_slot_mutex);
 	return slot;
 
 put_slot:
 	kobject_put(&slot->kobj);
 err:
-	slot = ERR_PTR(err);
+	__unsafe { slot = ERR_PTR(err); }
 	goto out;
 }
 EXPORT_SYMBOL_GPL(pci_create_slot);

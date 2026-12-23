@@ -123,10 +123,15 @@ static int pse_reply_size(const struct ethnl_req_info *req_base,
 static int pse_put_pw_limit_ranges(struct sk_buff *skb,
 				   const struct ethtool_pse_control_status *st)
 {
-	const struct ethtool_c33_pse_pw_limit_range *pw_limit_ranges;
+	const struct ethtool_c33_pse_pw_limit_range *__bidi_indexable pw_limit_ranges;
 	int i;
 
-	pw_limit_ranges = st->c33_pw_limit_ranges;
+	__unsafe {
+		pw_limit_ranges = __unsafe_forge_bidi_indexable(
+			const struct ethtool_c33_pse_pw_limit_range *,
+			st->c33_pw_limit_ranges,
+			st->c33_pw_limit_nb_ranges * sizeof(*pw_limit_ranges));
+	}
 	for (i = 0; i < st->c33_pw_limit_nb_ranges; i++) {
 		struct nlattr *nest;
 
@@ -242,7 +247,14 @@ const struct nla_policy ethnl_pse_set_policy[ETHTOOL_A_PSE_MAX + 1] = {
 static int
 ethnl_set_pse_validate(struct phy_device *phydev, struct genl_info *info)
 {
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_pse_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (IS_ERR_OR_NULL(phydev)) {
 		NL_SET_ERR_MSG(info->extack, "No PHY is attached");
@@ -275,12 +287,19 @@ ethnl_set_pse_validate(struct phy_device *phydev, struct genl_info *info)
 static int
 ethnl_set_pse(struct ethnl_req_info *req_info, struct genl_info *info)
 {
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct phy_device *phydev;
 	int ret;
 
-	phydev = ethnl_req_get_phydev(req_info, tb, ETHTOOL_A_PSE_HEADER,
-				      info->extack);
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_pse_set_policy) *
+						   sizeof(struct nlattr *));
+	}
+
+	phydev = ethnl_req_get_phydev(req_info, info->attrs,
+				      ETHTOOL_A_PSE_HEADER, info->extack);
 	ret = ethnl_set_pse_validate(phydev, info);
 	if (ret)
 		return ret;
@@ -345,7 +364,7 @@ const struct ethnl_request_ops ethnl_pse_request_ops = {
 
 void ethnl_pse_send_ntf(struct net_device *netdev, unsigned long notifs)
 {
-	void *reply_payload;
+	void *__single reply_payload;
 	struct sk_buff *skb;
 	int reply_len;
 	int ret;

@@ -7,8 +7,8 @@
 
 struct blk_map_iter {
 	struct bvec_iter		iter;
-	struct bio			*bio;
-	struct bio_vec			*bvecs;
+	struct bio			*__safec_nullable bio;
+	struct bio_vec			*__safec_nullable bvecs;
 	bool				is_integrity;
 };
 

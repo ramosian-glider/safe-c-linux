@@ -241,7 +241,7 @@ struct pinfunction {
 extern struct pinctrl_dev *of_pinctrl_get(struct device_node *np);
 #else
 static inline
-struct pinctrl_dev *of_pinctrl_get(struct device_node *np)
+struct pinctrl_dev *__safec_nullable of_pinctrl_get(struct device_node *np)
 {
 	return NULL;
 }

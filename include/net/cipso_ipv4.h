@@ -139,7 +139,7 @@ static inline int cipso_v4_doi_remove(u32 doi,
 	return 0;
 }
 
-static inline struct cipso_v4_doi *cipso_v4_doi_getdef(u32 doi)
+static inline struct cipso_v4_doi *__safec_nullable cipso_v4_doi_getdef(u32 doi)
 {
 	return NULL;
 }
@@ -262,7 +262,7 @@ static inline int cipso_v4_skbuff_getattr(const struct sk_buff *skb,
 	return -ENOSYS;
 }
 
-static inline unsigned char *cipso_v4_optptr(const struct sk_buff *skb)
+static inline unsigned char *__safec_nullable cipso_v4_optptr(const struct sk_buff *skb)
 {
 	return NULL;
 }

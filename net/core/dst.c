@@ -56,7 +56,9 @@ void dst_init(struct dst_entry *dst, struct dst_ops *ops,
 #ifdef CONFIG_XFRM
 	dst->xfrm = NULL;
 #endif
-	dst->input = dst_discard;
+	__unsafe {
+		dst->input = dst_discard;
+	}
 	dst->output = dst_discard_out;
 	dst->error = 0;
 	dst->obsolete = initial_obsolete;
@@ -80,20 +82,35 @@ EXPORT_SYMBOL(dst_init);
 void *dst_alloc(struct dst_ops *ops, struct net_device *dev,
 		int initial_obsolete, unsigned short flags)
 {
-	struct dst_entry *dst;
+	struct dst_entry *__single dst;
 
-	if (ops->gc &&
-	    !(flags & DST_NOCOUNT) &&
-	    dst_entries_get_fast(ops) > ops->gc_thresh)
-		ops->gc(ops);
+	{
+		void (*__safec_nullable gc_fn)(struct dst_ops *ops);
 
-	dst = kmem_cache_alloc(ops->kmem_cachep, GFP_ATOMIC);
+#ifdef __SAFE_C__
+		__unsafe { gc_fn = ops->gc; }
+#else
+		gc_fn = ops->gc;
+#endif
+		if (gc_fn &&
+		    !(flags & DST_NOCOUNT) &&
+		    dst_entries_get_fast(ops) > ops->gc_thresh)
+			gc_fn(ops);
+	}
+
+	__unsafe {
+		dst = kmem_cache_alloc(ops->kmem_cachep, GFP_ATOMIC);
+	}
 	if (!dst)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	dst_init(dst, ops, dev, initial_obsolete, flags);
 
-	return dst;
+	__unsafe {
+		return dst;
+	}
 }
 EXPORT_SYMBOL(dst_alloc);
 
@@ -116,10 +133,12 @@ static void dst_destroy(struct dst_entry *dst)
 
 	lwtstate_put(dst->lwtstate);
 
-	if (dst->flags & DST_METADATA)
-		metadata_dst_free((struct metadata_dst *)dst);
-	else
-		kmem_cache_free(dst->ops->kmem_cachep, dst);
+	__unsafe {
+		if (dst->flags & DST_METADATA)
+			metadata_dst_free((struct metadata_dst *)dst);
+		else
+			kmem_cache_free(dst->ops->kmem_cachep, dst);
+	}
 
 	dst = child;
 	if (dst)
@@ -149,11 +168,13 @@ void dst_dev_put(struct dst_entry *dst)
 	WRITE_ONCE(dst->obsolete, DST_OBSOLETE_DEAD);
 	if (dst->ops->ifdown)
 		dst->ops->ifdown(dst, dev);
-	WRITE_ONCE(dst->input, dst_discard);
-	WRITE_ONCE(dst->output, dst_discard_out);
-	rcu_assign_pointer(dst->dev_rcu, blackhole_netdev);
-	netdev_ref_replace(dev, blackhole_netdev, &dst->dev_tracker,
-			   GFP_ATOMIC);
+	__unsafe {
+		WRITE_ONCE(dst->input, dst_discard);
+		WRITE_ONCE(dst->output, dst_discard_out);
+		rcu_assign_pointer(dst->dev_rcu, blackhole_netdev);
+		netdev_ref_replace(dev, blackhole_netdev, &dst->dev_tracker,
+				   GFP_ATOMIC);
+	}
 }
 EXPORT_SYMBOL(dst_dev_put);
 
@@ -194,8 +215,12 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old)
 	struct dst_metrics *p = kmalloc_obj(*p, GFP_ATOMIC);
 
 	if (p) {
-		struct dst_metrics *old_p = (struct dst_metrics *)__DST_METRICS_PTR(old);
+		struct dst_metrics *old_p;
 		unsigned long prev, new;
+
+		__unsafe {
+			old_p = (struct dst_metrics *)__DST_METRICS_PTR(old);
+		}
 
 		refcount_set(&p->refcnt, 1);
 		memcpy(p->metrics, old_p->metrics, sizeof(p->metrics));
@@ -205,7 +230,9 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old)
 
 		if (prev != old) {
 			kfree(p);
-			p = (struct dst_metrics *)__DST_METRICS_PTR(prev);
+			__unsafe {
+				p = (struct dst_metrics *)__DST_METRICS_PTR(prev);
+			}
 			if (prev & DST_METRICS_READ_ONLY)
 				p = NULL;
 		} else if (prev & DST_METRICS_REFCOUNTED) {
@@ -214,7 +241,9 @@ u32 *dst_cow_metrics_generic(struct dst_entry *dst, unsigned long old)
 		}
 	}
 	BUILD_BUG_ON(offsetof(struct dst_metrics, metrics) != 0);
-	return (u32 *)p;
+	__unsafe {
+		return (u32 *)p;
+	}
 }
 EXPORT_SYMBOL(dst_cow_metrics_generic);
 
@@ -232,19 +261,25 @@ EXPORT_SYMBOL(__dst_destroy_metrics_generic);
 
 struct dst_entry *dst_blackhole_check(struct dst_entry *dst, u32 cookie)
 {
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 u32 *dst_blackhole_cow_metrics(struct dst_entry *dst, unsigned long old)
 {
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 struct neighbour *dst_blackhole_neigh_lookup(const struct dst_entry *dst,
 					     struct sk_buff *skb,
 					     const void *daddr)
 {
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 void dst_blackhole_update_pmtu(struct dst_entry *dst, struct sock *sk,
@@ -284,9 +319,11 @@ static void __metadata_dst_init(struct metadata_dst *md_dst,
 	struct dst_entry *dst;
 
 	dst = &md_dst->dst;
-	dst_init(dst, &dst_blackhole_ops, NULL, DST_OBSOLETE_NONE,
-		 DST_METADATA | DST_NOCOUNT);
-	memset(dst + 1, 0, sizeof(*md_dst) + optslen - sizeof(*dst));
+	__unsafe {
+		dst_init(dst, &dst_blackhole_ops, NULL, DST_OBSOLETE_NONE,
+			 DST_METADATA | DST_NOCOUNT);
+		memset(dst + 1, 0, sizeof(*md_dst) + optslen - sizeof(*dst));
+	}
 	md_dst->type = type;
 }
 
@@ -297,7 +334,9 @@ struct metadata_dst *metadata_dst_alloc(u8 optslen, enum metadata_type type,
 
 	md_dst = kmalloc_flex(*md_dst, u.tun_info.options, optslen, flags);
 	if (!md_dst)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	__metadata_dst_init(md_dst, type, optslen);
 
@@ -312,7 +351,9 @@ void metadata_dst_free(struct metadata_dst *md_dst)
 		dst_cache_destroy(&md_dst->u.tun_info.dst_cache);
 #endif
 	if (md_dst->type == METADATA_XFRM)
-		dst_release(md_dst->u.xfrm_info.dst_orig);
+		__unsafe {
+			dst_release(md_dst->u.xfrm_info.dst_orig);
+		}
 	kfree(md_dst);
 }
 EXPORT_SYMBOL_GPL(metadata_dst_free);
@@ -327,7 +368,9 @@ metadata_dst_alloc_percpu(u8 optslen, enum metadata_type type, gfp_t flags)
 						optslen),
 				    __alignof__(struct metadata_dst), flags);
 	if (!md_dst)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	for_each_possible_cpu(cpu)
 		__metadata_dst_init(per_cpu_ptr(md_dst, cpu), type, optslen);
@@ -348,8 +391,12 @@ void metadata_dst_free_percpu(struct metadata_dst __percpu *md_dst)
 			dst_cache_destroy(&one_md_dst->u.tun_info.dst_cache);
 #endif
 		if (one_md_dst->type == METADATA_XFRM)
-			dst_release(one_md_dst->u.xfrm_info.dst_orig);
+			__unsafe {
+				dst_release(one_md_dst->u.xfrm_info.dst_orig);
+			}
 	}
-	free_percpu(md_dst);
+	__unsafe {
+		free_percpu(md_dst);
+	}
 }
 EXPORT_SYMBOL_GPL(metadata_dst_free_percpu);

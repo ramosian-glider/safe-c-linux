@@ -78,23 +78,27 @@ int ipv6_skip_exthdr(const struct sk_buff *skb, int start, u8 *nexthdrp,
 	*frag_offp = 0;
 
 	while (ipv6_ext_hdr(nexthdr)) {
-		struct ipv6_opt_hdr _hdr, *hp;
+		struct ipv6_opt_hdr _hdr, *__single hp;
 		int hdrlen;
 
 		if (nexthdr == NEXTHDR_NONE)
 			return -1;
 		if (unlikely(exthdr_cnt++ >= IP6_MAX_EXT_HDRS_CNT))
 			return -1;
-		hp = skb_header_pointer(skb, start, sizeof(_hdr), &_hdr);
+		__unsafe {
+			hp = skb_header_pointer(skb, start, sizeof(_hdr), &_hdr);
+		}
 		if (!hp)
 			return -1;
 		if (nexthdr == NEXTHDR_FRAGMENT) {
-			__be16 _frag_off, *fp;
-			fp = skb_header_pointer(skb,
-						start+offsetof(struct frag_hdr,
-							       frag_off),
-						sizeof(_frag_off),
-						&_frag_off);
+			__be16 _frag_off, *__single fp;
+			__unsafe {
+				fp = skb_header_pointer(skb,
+							start+offsetof(struct frag_hdr,
+								       frag_off),
+							sizeof(_frag_off),
+							&_frag_off);
+			}
 			if (!fp)
 				return -1;
 
@@ -118,14 +122,16 @@ EXPORT_SYMBOL(ipv6_skip_exthdr);
 
 int ipv6_find_tlv(const struct sk_buff *skb, int offset, int type)
 {
-	const unsigned char *nh = skb_network_header(skb);
+	const unsigned char *__unsafe_indexable nh = skb_network_header(skb);
 	int packet_len = skb_tail_pointer(skb) - skb_network_header(skb);
-	struct ipv6_opt_hdr *hdr;
+	const struct ipv6_opt_hdr *__single hdr;
 	int len;
 
 	if (offset + 2 > packet_len)
 		goto bad;
-	hdr = (struct ipv6_opt_hdr *)(nh + offset);
+	__unsafe {
+		hdr = __unsafe_forge_single(const struct ipv6_opt_hdr *, nh + offset);
+	}
 	len = ((hdr->hdrlen + 1) << 3);
 
 	if (offset + len > packet_len)
@@ -135,8 +141,10 @@ int ipv6_find_tlv(const struct sk_buff *skb, int offset, int type)
 	len -= 2;
 
 	while (len > 0) {
-		int opttype = nh[offset];
+		int opttype;
 		int optlen;
+
+		__unsafe { opttype = nh[offset]; }
 
 		switch (opttype) {
 		case IPV6_TLV_PAD1:
@@ -145,7 +153,7 @@ int ipv6_find_tlv(const struct sk_buff *skb, int offset, int type)
 		default:
 			if (len < 2)
 				goto bad;
-			optlen = nh[offset + 1] + 2;
+			__unsafe { optlen = nh[offset + 1] + 2; }
 			if (optlen > len)
 				goto bad;
 			break;
@@ -201,9 +209,11 @@ int ipv6_find_hdr(const struct sk_buff *skb, unsigned int *offset,
 		*fragoff = 0;
 
 	if (*offset) {
-		struct ipv6hdr _ip6, *ip6;
+		struct ipv6hdr _ip6, *__single ip6;
 
-		ip6 = skb_header_pointer(skb, *offset, sizeof(_ip6), &_ip6);
+		__unsafe {
+			ip6 = skb_header_pointer(skb, *offset, sizeof(_ip6), &_ip6);
+		}
 		if (!ip6 || (ip6->version != 6))
 			return -EBADMSG;
 		start = *offset + sizeof(struct ipv6hdr);
@@ -211,7 +221,7 @@ int ipv6_find_hdr(const struct sk_buff *skb, unsigned int *offset,
 	}
 
 	do {
-		struct ipv6_opt_hdr _hdr, *hp;
+		struct ipv6_opt_hdr _hdr, *__single hp;
 		unsigned int hdrlen;
 		found = (nexthdr == target);
 
@@ -224,15 +234,19 @@ int ipv6_find_hdr(const struct sk_buff *skb, unsigned int *offset,
 		if (unlikely(exthdr_cnt++ >= IP6_MAX_EXT_HDRS_CNT))
 			return -EBADMSG;
 
-		hp = skb_header_pointer(skb, start, sizeof(_hdr), &_hdr);
+		__unsafe {
+			hp = skb_header_pointer(skb, start, sizeof(_hdr), &_hdr);
+		}
 		if (!hp)
 			return -EBADMSG;
 
 		if (nexthdr == NEXTHDR_ROUTING) {
-			struct ipv6_rt_hdr _rh, *rh;
+			struct ipv6_rt_hdr _rh, *__single rh;
 
-			rh = skb_header_pointer(skb, start, sizeof(_rh),
-						&_rh);
+			__unsafe {
+				rh = skb_header_pointer(skb, start, sizeof(_rh),
+							&_rh);
+			}
 			if (!rh)
 				return -EBADMSG;
 
@@ -243,15 +257,17 @@ int ipv6_find_hdr(const struct sk_buff *skb, unsigned int *offset,
 
 		if (nexthdr == NEXTHDR_FRAGMENT) {
 			unsigned short _frag_off;
-			__be16 *fp;
+			__be16 *__single fp;
 
 			if (flags)	/* Indicate that this is a fragment */
 				*flags |= IP6_FH_F_FRAG;
-			fp = skb_header_pointer(skb,
-						start+offsetof(struct frag_hdr,
-							       frag_off),
-						sizeof(_frag_off),
-						&_frag_off);
+			__unsafe {
+				fp = skb_header_pointer(skb,
+							start+offsetof(struct frag_hdr,
+								       frag_off),
+							sizeof(_frag_off),
+							&_frag_off);
+			}
 			if (!fp)
 				return -EBADMSG;
 

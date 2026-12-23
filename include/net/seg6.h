@@ -25,10 +25,15 @@ static inline void update_csum_diff4(struct sk_buff *skb, __be32 from,
 static inline void update_csum_diff16(struct sk_buff *skb, __be32 *from,
 				      __be32 *to)
 {
-	__be32 diff[] = {
-		~from[0], ~from[1], ~from[2], ~from[3],
-		to[0], to[1], to[2], to[3],
-	};
+	__be32 diff[8];
+
+	__unsafe {
+		__be32 *__unsafe_indexable f = (__be32 *__unsafe_indexable)from;
+		__be32 *__unsafe_indexable t = (__be32 *__unsafe_indexable)to;
+
+		diff[0] = ~f[0]; diff[1] = ~f[1]; diff[2] = ~f[2]; diff[3] = ~f[3];
+		diff[4] = t[0]; diff[5] = t[1]; diff[6] = t[2]; diff[7] = t[3];
+	}
 
 	skb->csum = ~csum_partial((char *)diff, sizeof(diff), ~skb->csum);
 }
@@ -41,7 +46,7 @@ struct seg6_pernet_data {
 #endif
 };
 
-static inline struct seg6_pernet_data *seg6_pernet(struct net *net)
+static inline struct seg6_pernet_data *__safec_nullable seg6_pernet(struct net *net)
 {
 #if IS_ENABLED(CONFIG_IPV6)
 	return net->ipv6.seg6_data;
@@ -77,14 +82,18 @@ extern int seg6_lookup_nexthop(struct sk_buff *skb, struct in6_addr *nhaddr,
  * the true destination address from within the SRH, otherwise use the
  * destination address in the IP header.
  */
-static inline const struct in6_addr *seg6_get_daddr(struct sk_buff *skb,
+static inline const struct in6_addr *__safec_nullable seg6_get_daddr(struct sk_buff *skb,
 						    struct inet6_skb_parm *opt)
 {
 	struct ipv6_sr_hdr *srh;
 
 	if (opt->flags & IP6SKB_SEG6) {
-		srh = (struct ipv6_sr_hdr *)(skb->data + opt->srhoff);
-		return  &srh->segments[0];
+		__unsafe {
+			srh = __unsafe_forge_single(struct ipv6_sr_hdr *,
+						    (unsigned char *__unsafe_indexable)skb->data + opt->srhoff);
+			return __unsafe_forge_single(const struct in6_addr *,
+						     &srh->segments[0]);
+		}
 	}
 
 	return NULL;

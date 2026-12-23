@@ -26,8 +26,10 @@ static void pcibios_fixup_peer_bridges(void)
 
 int __init pci_legacy_init(void)
 {
-	if (!raw_pci_ops)
-		return 1;
+	__unsafe {
+		if (!raw_pci_ops)
+			return 1;
+	}
 
 	pr_info("PCI: Probing PCI hardware\n");
 	pcibios_scan_root(0);
@@ -61,7 +63,7 @@ static int __init pci_subsys_init(void)
 	 * The init function returns an non zero value when
 	 * pci_legacy_init should be invoked.
 	 */
-	if (x86_init.pci.init()) {
+	if (x86_init.pci.init && x86_init.pci.init()) {
 		if (pci_legacy_init()) {
 			pr_info("PCI: System does not support PCI\n");
 			return -ENODEV;
@@ -69,7 +71,8 @@ static int __init pci_subsys_init(void)
 	}
 
 	pcibios_fixup_peer_bridges();
-	x86_init.pci.init_irq();
+	if (x86_init.pci.init_irq)
+		x86_init.pci.init_irq();
 	pcibios_init();
 
 	return 0;

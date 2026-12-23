@@ -17,7 +17,7 @@
 /*
  * For io context allocations
  */
-static struct kmem_cache *iocontext_cachep;
+static struct kmem_cache *__safec_nullable iocontext_cachep;
 
 #ifdef CONFIG_BLK_ICQ
 /**
@@ -134,7 +134,8 @@ static void ioc_release_fn(struct work_struct *work)
 
 	spin_unlock_irq(&ioc->lock);
 
-	kmem_cache_free(iocontext_cachep, ioc);
+	if (iocontext_cachep)
+		kmem_cache_free(iocontext_cachep, ioc);
 }
 
 /*
@@ -198,33 +199,39 @@ static inline bool ioc_delay_free(struct io_context *ioc)
 void put_io_context(struct io_context *ioc)
 {
 	BUG_ON(atomic_long_read(&ioc->refcount) <= 0);
-	if (atomic_long_dec_and_test(&ioc->refcount) && !ioc_delay_free(ioc))
-		kmem_cache_free(iocontext_cachep, ioc);
+	if (atomic_long_dec_and_test(&ioc->refcount) && !ioc_delay_free(ioc)) {
+		if (iocontext_cachep)
+			kmem_cache_free(iocontext_cachep, ioc);
+	}
 }
 EXPORT_SYMBOL_GPL(put_io_context);
 
 /* Called by the exiting task */
 void exit_io_context(struct task_struct *task)
 {
-	struct io_context *ioc;
+	struct io_context *__safec_nullable ioc;
 
 	task_lock(task);
 	ioc = task->io_context;
 	task->io_context = NULL;
 	task_unlock(task);
 
-	if (atomic_dec_and_test(&ioc->active_ref)) {
+	if (ioc && atomic_dec_and_test(&ioc->active_ref)) {
 		ioc_exit_icqs(ioc);
 		put_io_context(ioc);
 	}
 }
 
-static struct io_context *alloc_io_context(gfp_t gfp_flags, int node)
+static struct io_context *__safec_nullable alloc_io_context(gfp_t gfp_flags, int node)
 {
-	struct io_context *ioc;
+	struct io_context *__single __safec_nullable ioc;
 
-	ioc = kmem_cache_alloc_node(iocontext_cachep, gfp_flags | __GFP_ZERO,
-				    node);
+	if (unlikely(!iocontext_cachep))
+		return NULL;
+	__unsafe {
+		ioc = kmem_cache_alloc_node(iocontext_cachep,
+					    gfp_flags | __GFP_ZERO, node);
+	}
 	if (unlikely(!ioc))
 		return NULL;
 
@@ -271,15 +278,19 @@ int set_task_ioprio(struct task_struct *task, int ioprio)
 
 		task_lock(task);
 		if (task->flags & PF_EXITING) {
-			kmem_cache_free(iocontext_cachep, ioc);
+			if (iocontext_cachep)
+				kmem_cache_free(iocontext_cachep, ioc);
 			goto out;
 		}
-		if (task->io_context)
-			kmem_cache_free(iocontext_cachep, ioc);
-		else
+		if (task->io_context) {
+			if (iocontext_cachep)
+				kmem_cache_free(iocontext_cachep, ioc);
+		} else {
 			task->io_context = ioc;
+		}
 	}
-	task->io_context->ioprio = ioprio;
+	if (task->io_context)
+		task->io_context->ioprio = ioprio;
 out:
 	task_unlock(task);
 	return 0;
@@ -288,7 +299,10 @@ EXPORT_SYMBOL_GPL(set_task_ioprio);
 
 int __copy_io(u64 clone_flags, struct task_struct *tsk)
 {
-	struct io_context *ioc = current->io_context;
+	struct io_context *__safec_nullable ioc = current->io_context;
+
+	if (!ioc)
+		return 0;
 
 	/*
 	 * Share io context with parent, if CLONE_IO is set
@@ -408,7 +422,8 @@ struct io_cq *ioc_find_get_icq(struct request_queue *q)
 
 		task_lock(current);
 		if (current->io_context) {
-			kmem_cache_free(iocontext_cachep, ioc);
+			if (iocontext_cachep)
+				kmem_cache_free(iocontext_cachep, ioc);
 			ioc = current->io_context;
 		} else {
 			current->io_context = ioc;

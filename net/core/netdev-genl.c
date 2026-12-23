@@ -17,6 +17,26 @@
 #include "devmem.h"
 #include "netdev-genl-gen.h"
 
+#ifdef __SAFE_C__
+#undef for_each_netdev_lock_scoped
+#define for_each_netdev_lock_scoped(net, var_name, ifindex)		\
+	for (struct net_device *var_name __free(netdev_unlock) = NULL;	\
+	     (var_name = __extension__({				\
+		struct net_device *__safec_nullable __d;		\
+		__unsafe { __d = netdev_xa_find_lock(net, var_name, &ifindex); } \
+		__d; }));						\
+	     ifindex++)
+
+#undef for_each_netdev_lock_ops_compat_scoped
+#define for_each_netdev_lock_ops_compat_scoped(net, var_name, ifindex)	\
+	for (struct net_device *var_name __free(netdev_unlock_ops_compat) = NULL; \
+	     (var_name = __extension__({				\
+		struct net_device *__safec_nullable __d;		\
+		__unsafe { __d = netdev_xa_find_lock_ops_compat(net, var_name, &ifindex); } \
+		__d; }));						\
+	     ifindex++)
+#endif
+
 struct netdev_nl_dump_ctx {
 	unsigned long	ifindex;
 	unsigned int	rxq_idx;
@@ -28,7 +48,9 @@ static struct netdev_nl_dump_ctx *netdev_dump_ctx(struct netlink_callback *cb)
 {
 	NL_ASSERT_CTX_FITS(struct netdev_nl_dump_ctx);
 
-	return (struct netdev_nl_dump_ctx *)cb->ctx;
+	__unsafe {
+		return (struct netdev_nl_dump_ctx *)cb->ctx;
+	}
 }
 
 static int
@@ -37,7 +59,7 @@ netdev_nl_dev_fill(struct net_device *netdev, struct sk_buff *rsp,
 {
 	u64 xsk_features = 0;
 	u64 xdp_rx_meta = 0;
-	void *hdr;
+	void *__single hdr;
 
 	netdev_assert_locked(netdev); /* note: rtnl_lock may not be held! */
 
@@ -119,7 +141,12 @@ int netdev_nl_dev_get_doit(struct sk_buff *skb, struct genl_info *info)
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_DEV_IFINDEX))
 		return -EINVAL;
 
-	ifindex = nla_get_u32(info->attrs[NETDEV_A_DEV_IFINDEX]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		ifindex = nla_get_u32(attrs[NETDEV_A_DEV_IFINDEX]);
+	}
 
 	rsp = genlmsg_new(GENLMSG_DEFAULT_SIZE, GFP_KERNEL);
 	if (!rsp)
@@ -166,7 +193,7 @@ netdev_nl_napi_fill_one(struct sk_buff *rsp, struct napi_struct *napi,
 	unsigned long irq_suspend_timeout;
 	unsigned long gro_flush_timeout;
 	u32 napi_defer_hard_irqs;
-	void *hdr;
+	void *__single hdr;
 	pid_t pid;
 
 	if (!napi->dev->up)
@@ -230,7 +257,12 @@ int netdev_nl_napi_get_doit(struct sk_buff *skb, struct genl_info *info)
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_NAPI_ID))
 		return -EINVAL;
 
-	napi_id = nla_get_u32(info->attrs[NETDEV_A_NAPI_ID]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		napi_id = nla_get_u32(attrs[NETDEV_A_NAPI_ID]);
+	}
 
 	rsp = genlmsg_new(GENLMSG_DEFAULT_SIZE, GFP_KERNEL);
 	if (!rsp)
@@ -241,7 +273,12 @@ int netdev_nl_napi_get_doit(struct sk_buff *skb, struct genl_info *info)
 		err = netdev_nl_napi_fill_one(rsp, napi, info);
 		netdev_unlock(napi->dev);
 	} else {
-		NL_SET_BAD_ATTR(info->extack, info->attrs[NETDEV_A_NAPI_ID]);
+		__unsafe {
+			struct nlattr *__single *__unsafe_indexable attrs =
+				(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+			NL_SET_BAD_ATTR(info->extack, attrs[NETDEV_A_NAPI_ID]);
+		}
 		err = -ENOENT;
 	}
 
@@ -300,8 +337,13 @@ int netdev_nl_napi_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	u32 ifindex = 0;
 	int err = 0;
 
-	if (info->attrs[NETDEV_A_NAPI_IFINDEX])
-		ifindex = nla_get_u32(info->attrs[NETDEV_A_NAPI_IFINDEX]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		if (attrs[NETDEV_A_NAPI_IFINDEX])
+			ifindex = nla_get_u32(attrs[NETDEV_A_NAPI_IFINDEX]);
+	}
 
 	if (ifindex) {
 		netdev = netdev_get_by_index_lock(net, ifindex);
@@ -334,34 +376,39 @@ netdev_nl_napi_set_config(struct napi_struct *napi, struct genl_info *info)
 	u8 threaded = 0;
 	u32 defer = 0;
 
-	if (info->attrs[NETDEV_A_NAPI_THREADED]) {
-		int ret;
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
 
-		threaded = nla_get_uint(info->attrs[NETDEV_A_NAPI_THREADED]);
-		if (threaded && test_bit(NAPI_STATE_PERCPU, &napi->state)) {
-			NL_SET_BAD_ATTR(info->extack,
-					info->attrs[NETDEV_A_NAPI_THREADED]);
-			return -EOPNOTSUPP;
+		if (attrs[NETDEV_A_NAPI_THREADED]) {
+			int ret;
+
+			threaded = nla_get_uint(attrs[NETDEV_A_NAPI_THREADED]);
+			if (threaded && test_bit(NAPI_STATE_PERCPU, &napi->state)) {
+				NL_SET_BAD_ATTR(info->extack,
+						attrs[NETDEV_A_NAPI_THREADED]);
+				return -EOPNOTSUPP;
+			}
+
+			ret = napi_set_threaded(napi, threaded);
+			if (ret)
+				return ret;
 		}
 
-		ret = napi_set_threaded(napi, threaded);
-		if (ret)
-			return ret;
-	}
+		if (attrs[NETDEV_A_NAPI_DEFER_HARD_IRQS]) {
+			defer = nla_get_u32(attrs[NETDEV_A_NAPI_DEFER_HARD_IRQS]);
+			napi_set_defer_hard_irqs(napi, defer);
+		}
 
-	if (info->attrs[NETDEV_A_NAPI_DEFER_HARD_IRQS]) {
-		defer = nla_get_u32(info->attrs[NETDEV_A_NAPI_DEFER_HARD_IRQS]);
-		napi_set_defer_hard_irqs(napi, defer);
-	}
+		if (attrs[NETDEV_A_NAPI_IRQ_SUSPEND_TIMEOUT]) {
+			irq_suspend_timeout = nla_get_uint(attrs[NETDEV_A_NAPI_IRQ_SUSPEND_TIMEOUT]);
+			napi_set_irq_suspend_timeout(napi, irq_suspend_timeout);
+		}
 
-	if (info->attrs[NETDEV_A_NAPI_IRQ_SUSPEND_TIMEOUT]) {
-		irq_suspend_timeout = nla_get_uint(info->attrs[NETDEV_A_NAPI_IRQ_SUSPEND_TIMEOUT]);
-		napi_set_irq_suspend_timeout(napi, irq_suspend_timeout);
-	}
-
-	if (info->attrs[NETDEV_A_NAPI_GRO_FLUSH_TIMEOUT]) {
-		gro_flush_timeout = nla_get_uint(info->attrs[NETDEV_A_NAPI_GRO_FLUSH_TIMEOUT]);
-		napi_set_gro_flush_timeout(napi, gro_flush_timeout);
+		if (attrs[NETDEV_A_NAPI_GRO_FLUSH_TIMEOUT]) {
+			gro_flush_timeout = nla_get_uint(attrs[NETDEV_A_NAPI_GRO_FLUSH_TIMEOUT]);
+			napi_set_gro_flush_timeout(napi, gro_flush_timeout);
+		}
 	}
 
 	return 0;
@@ -376,14 +423,24 @@ int netdev_nl_napi_set_doit(struct sk_buff *skb, struct genl_info *info)
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_NAPI_ID))
 		return -EINVAL;
 
-	napi_id = nla_get_u32(info->attrs[NETDEV_A_NAPI_ID]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		napi_id = nla_get_u32(attrs[NETDEV_A_NAPI_ID]);
+	}
 
 	napi = netdev_napi_by_id_lock(genl_info_net(info), napi_id);
 	if (napi) {
 		err = netdev_nl_napi_set_config(napi, info);
 		netdev_unlock(napi->dev);
 	} else {
-		NL_SET_BAD_ATTR(info->extack, info->attrs[NETDEV_A_NAPI_ID]);
+		__unsafe {
+			struct nlattr *__single *__unsafe_indexable attrs =
+				(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+			NL_SET_BAD_ATTR(info->extack, attrs[NETDEV_A_NAPI_ID]);
+		}
 		err = -ENOENT;
 	}
 
@@ -486,7 +543,7 @@ netdev_nl_queue_fill_one(struct sk_buff *rsp, struct net_device *netdev,
 {
 	struct netdev_rx_queue *rxq;
 	struct netdev_queue *txq;
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_iput(rsp, info);
 	if (!hdr)
@@ -571,9 +628,14 @@ int netdev_nl_queue_get_doit(struct sk_buff *skb, struct genl_info *info)
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_QUEUE_IFINDEX))
 		return -EINVAL;
 
-	q_id = nla_get_u32(info->attrs[NETDEV_A_QUEUE_ID]);
-	q_type = nla_get_u32(info->attrs[NETDEV_A_QUEUE_TYPE]);
-	ifindex = nla_get_u32(info->attrs[NETDEV_A_QUEUE_IFINDEX]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		q_id = nla_get_u32(attrs[NETDEV_A_QUEUE_ID]);
+		q_type = nla_get_u32(attrs[NETDEV_A_QUEUE_TYPE]);
+		ifindex = nla_get_u32(attrs[NETDEV_A_QUEUE_IFINDEX]);
+	}
 
 	rsp = genlmsg_new(GENLMSG_DEFAULT_SIZE, GFP_KERNEL);
 	if (!rsp)
@@ -633,8 +695,13 @@ int netdev_nl_queue_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	u32 ifindex = 0;
 	int err = 0;
 
-	if (info->attrs[NETDEV_A_QUEUE_IFINDEX])
-		ifindex = nla_get_u32(info->attrs[NETDEV_A_QUEUE_IFINDEX]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		if (attrs[NETDEV_A_QUEUE_IFINDEX])
+			ifindex = nla_get_u32(attrs[NETDEV_A_QUEUE_IFINDEX]);
+	}
 
 	if (ifindex) {
 		netdev = netdev_get_by_index_lock_ops_compat(net, ifindex);
@@ -666,15 +733,17 @@ int netdev_nl_queue_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 
 static void netdev_nl_stats_add(void *_sum, const void *_add, size_t size)
 {
-	const u64 *add = _add;
-	u64 *sum = _sum;
+	__unsafe {
+		const u64 *__unsafe_indexable add = (const u64 *__unsafe_indexable)_add;
+		u64 *__unsafe_indexable sum = (u64 *__unsafe_indexable)_sum;
 
-	while (size) {
-		if (*add != NETDEV_STAT_NOT_SET && *sum != NETDEV_STAT_NOT_SET)
-			*sum += *add;
-		sum++;
-		add++;
-		size -= 8;
+		while (size) {
+			if (*add != NETDEV_STAT_NOT_SET && *sum != NETDEV_STAT_NOT_SET)
+				*sum += *add;
+			sum++;
+			add++;
+			size -= 8;
+		}
 	}
 }
 
@@ -733,7 +802,7 @@ netdev_nl_stats_queue(struct net_device *netdev, struct sk_buff *rsp,
 	const struct netdev_stat_ops *ops = netdev->stat_ops;
 	struct netdev_queue_stats_rx rx;
 	struct netdev_queue_stats_tx tx;
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_iput(rsp, info);
 	if (!hdr)
@@ -854,7 +923,7 @@ netdev_nl_stats_by_netdev(struct net_device *netdev, struct sk_buff *rsp,
 {
 	struct netdev_queue_stats_rx rx_sum;
 	struct netdev_queue_stats_tx tx_sum;
-	void *hdr;
+	void *__single hdr;
 
 	/* Netdev can't guarantee any complete counters */
 	if (!netdev->stat_ops->get_base_stats)
@@ -922,26 +991,41 @@ int netdev_nl_qstats_get_dumpit(struct sk_buff *skb,
 	int err = 0;
 
 	scope = 0;
-	if (info->attrs[NETDEV_A_QSTATS_SCOPE])
-		scope = nla_get_uint(info->attrs[NETDEV_A_QSTATS_SCOPE]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
 
-	ifindex = 0;
-	if (info->attrs[NETDEV_A_QSTATS_IFINDEX])
-		ifindex = nla_get_u32(info->attrs[NETDEV_A_QSTATS_IFINDEX]);
+		if (attrs[NETDEV_A_QSTATS_SCOPE])
+			scope = nla_get_uint(attrs[NETDEV_A_QSTATS_SCOPE]);
+
+		ifindex = 0;
+		if (attrs[NETDEV_A_QSTATS_IFINDEX])
+			ifindex = nla_get_u32(attrs[NETDEV_A_QSTATS_IFINDEX]);
+	}
 
 	if (ifindex) {
 		netdev = netdev_get_by_index_lock_ops_compat(net, ifindex);
 		if (!netdev) {
-			NL_SET_BAD_ATTR(info->extack,
-					info->attrs[NETDEV_A_QSTATS_IFINDEX]);
+			__unsafe {
+				struct nlattr *__single *__unsafe_indexable attrs =
+					(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+				NL_SET_BAD_ATTR(info->extack,
+						attrs[NETDEV_A_QSTATS_IFINDEX]);
+			}
 			return -ENODEV;
 		}
 		if (netdev->stat_ops) {
 			err = netdev_nl_qstats_get_dump_one(netdev, scope, skb,
 							    info, ctx);
 		} else {
-			NL_SET_BAD_ATTR(info->extack,
-					info->attrs[NETDEV_A_QSTATS_IFINDEX]);
+			__unsafe {
+				struct nlattr *__single *__unsafe_indexable attrs =
+					(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+				NL_SET_BAD_ATTR(info->extack,
+						attrs[NETDEV_A_QSTATS_IFINDEX]);
+			}
 			err = -EOPNOTSUPP;
 		}
 		netdev_unlock_ops_compat(netdev);
@@ -970,45 +1054,47 @@ static int netdev_nl_read_rxq_bitmap(struct genl_info *info,
 {
 	const int maxtype = ARRAY_SIZE(netdev_queue_id_nl_policy) - 1;
 	struct nlattr *tb[ARRAY_SIZE(netdev_queue_id_nl_policy)];
-	struct nlattr *attr;
+	struct nlattr *__single attr;
 	int rem, err = 0;
 	u32 rxq_idx;
 
-	nla_for_each_attr_type(attr, NETDEV_A_DMABUF_QUEUES,
-			       genlmsg_data(info->genlhdr),
-			       genlmsg_len(info->genlhdr), rem) {
-		err = nla_parse_nested(tb, maxtype, attr,
-				       netdev_queue_id_nl_policy, info->extack);
-		if (err < 0)
-			return err;
+	__unsafe {
+		nla_for_each_attr_type(attr, NETDEV_A_DMABUF_QUEUES,
+				       genlmsg_data(info->genlhdr),
+				       genlmsg_len(info->genlhdr), rem) {
+			err = nla_parse_nested(tb, maxtype, attr,
+					       netdev_queue_id_nl_policy, info->extack);
+			if (err < 0)
+				return err;
 
-		if (NL_REQ_ATTR_CHECK(info->extack, attr, tb, NETDEV_A_QUEUE_ID) ||
-		    NL_REQ_ATTR_CHECK(info->extack, attr, tb, NETDEV_A_QUEUE_TYPE))
-			return -EINVAL;
+			if (NL_REQ_ATTR_CHECK(info->extack, attr, tb, NETDEV_A_QUEUE_ID) ||
+			    NL_REQ_ATTR_CHECK(info->extack, attr, tb, NETDEV_A_QUEUE_TYPE))
+				return -EINVAL;
 
-		if (nla_get_u32(tb[NETDEV_A_QUEUE_TYPE]) != NETDEV_QUEUE_TYPE_RX) {
-			NL_SET_BAD_ATTR(info->extack, tb[NETDEV_A_QUEUE_TYPE]);
-			return -EINVAL;
+			if (nla_get_u32(tb[NETDEV_A_QUEUE_TYPE]) != NETDEV_QUEUE_TYPE_RX) {
+				NL_SET_BAD_ATTR(info->extack, tb[NETDEV_A_QUEUE_TYPE]);
+				return -EINVAL;
+			}
+
+			rxq_idx = nla_get_u32(tb[NETDEV_A_QUEUE_ID]);
+			if (rxq_idx >= rxq_bitmap_len) {
+				NL_SET_BAD_ATTR(info->extack, tb[NETDEV_A_QUEUE_ID]);
+				return -EINVAL;
+			}
+
+			bitmap_set(rxq_bitmap, rxq_idx, 1);
 		}
-
-		rxq_idx = nla_get_u32(tb[NETDEV_A_QUEUE_ID]);
-		if (rxq_idx >= rxq_bitmap_len) {
-			NL_SET_BAD_ATTR(info->extack, tb[NETDEV_A_QUEUE_ID]);
-			return -EINVAL;
-		}
-
-		bitmap_set(rxq_bitmap, rxq_idx, 1);
 	}
 
 	return 0;
 }
 
-static struct device *
+static struct device *__safec_nullable
 netdev_nl_get_dma_dev(struct net_device *netdev, unsigned long *rxq_bitmap,
 		      struct netlink_ext_ack *extack)
 {
 	struct device *dma_dev = NULL;
-	u32 rxq_idx, prev_rxq_idx;
+	u32 rxq_idx, prev_rxq_idx = 0;
 
 	for_each_set_bit(rxq_idx, rxq_bitmap, netdev->real_num_rx_queues) {
 		struct device *rxq_dma_dev;
@@ -1018,7 +1104,9 @@ netdev_nl_get_dma_dev(struct net_device *netdev, unsigned long *rxq_bitmap,
 		if (dma_dev && rxq_dma_dev != dma_dev) {
 			NL_SET_ERR_MSG_FMT(extack, "DMA device mismatch between queue %u and %u (multi-PF device?)",
 					   rxq_idx, prev_rxq_idx);
-			return ERR_PTR(-EOPNOTSUPP);
+			__unsafe {
+				return ERR_PTR(-EOPNOTSUPP);
+			}
 		}
 
 		dma_dev = rxq_dma_dev;
@@ -1033,35 +1121,42 @@ int netdev_nl_bind_rx_doit(struct sk_buff *skb, struct genl_info *info)
 	struct net_devmem_dmabuf_binding *binding;
 	unsigned int niov_shift = PAGE_SHIFT;
 	u32 ifindex, dmabuf_fd, rxq_idx;
-	struct netdev_nl_sock *priv;
+	struct netdev_nl_sock *__single priv;
 	struct net_device *netdev;
 	unsigned long *rxq_bitmap;
 	struct device *dma_dev;
 	struct sk_buff *rsp;
 	int err = 0;
-	void *hdr;
+	void *__single hdr;
 
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_DEV_IFINDEX) ||
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_DMABUF_FD) ||
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_DMABUF_QUEUES))
 		return -EINVAL;
 
-	ifindex = nla_get_u32(info->attrs[NETDEV_A_DEV_IFINDEX]);
-	dmabuf_fd = nla_get_u32(info->attrs[NETDEV_A_DMABUF_FD]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
 
-	if (info->attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE]) {
-		u32 rx_page_size = nla_get_u32(info->attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE]);
+		ifindex = nla_get_u32(attrs[NETDEV_A_DEV_IFINDEX]);
+		dmabuf_fd = nla_get_u32(attrs[NETDEV_A_DMABUF_FD]);
 
-		if (!is_power_of_2(rx_page_size)) {
-			NL_SET_ERR_MSG_ATTR(info->extack,
-					    info->attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE],
-					    "rx-page-size must be a power of 2");
-			return -EINVAL;
+		if (attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE]) {
+			u32 rx_page_size = nla_get_u32(attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE]);
+
+			if (!is_power_of_2(rx_page_size)) {
+				NL_SET_ERR_MSG_ATTR(info->extack,
+						    attrs[NETDEV_A_DMABUF_RX_PAGE_SIZE],
+						    "rx-page-size must be a power of 2");
+				return -EINVAL;
+			}
+			niov_shift = ilog2(rx_page_size);
 		}
-		niov_shift = ilog2(rx_page_size);
 	}
 
-	priv = genl_sk_priv_get(&netdev_nl_family, NETLINK_CB(skb).sk);
+	__unsafe {
+		priv = genl_sk_priv_get(&netdev_nl_family, NETLINK_CB(skb).sk);
+	}
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
 
@@ -1088,8 +1183,13 @@ int netdev_nl_bind_rx_doit(struct sk_buff *skb, struct genl_info *info)
 	else if (!netdev_need_ops_lock(netdev))
 		err = -EOPNOTSUPP;
 	if (err) {
-		NL_SET_BAD_ATTR(info->extack,
-				info->attrs[NETDEV_A_DEV_IFINDEX]);
+		__unsafe {
+			struct nlattr *__single *__unsafe_indexable attrs =
+				(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+			NL_SET_BAD_ATTR(info->extack,
+					attrs[NETDEV_A_DEV_IFINDEX]);
+		}
 		goto err_unlock;
 	}
 
@@ -1110,9 +1210,11 @@ int netdev_nl_bind_rx_doit(struct sk_buff *skb, struct genl_info *info)
 		goto err_rxq_bitmap;
 	}
 
-	binding = net_devmem_bind_dmabuf(netdev, NULL, dma_dev, DMA_FROM_DEVICE,
-					 dmabuf_fd, niov_shift, priv,
-					 NETLINK_CB(skb).sk, info->extack);
+	__unsafe {
+		binding = net_devmem_bind_dmabuf(netdev, NULL, dma_dev, DMA_FROM_DEVICE,
+						 dmabuf_fd, niov_shift, priv,
+						 NETLINK_CB(skb).sk, info->extack);
+	}
 	if (IS_ERR(binding)) {
 		err = PTR_ERR(binding);
 		goto err_rxq_bitmap;
@@ -1159,7 +1261,7 @@ err_genlmsg_free:
  * For NETMEM_TX_NO_DMA devices, walk leased RX queues to find the underlying
  * physical device and return it.
  */
-static struct net_device *
+static struct net_device *__safec_nullable
 netdev_find_netmem_tx_dev(struct net_device *dev)
 {
 	struct netdev_rx_queue *lease_rxq;
@@ -1196,22 +1298,29 @@ int netdev_nl_bind_tx_doit(struct sk_buff *skb, struct genl_info *info)
 {
 	struct net_devmem_dmabuf_binding *binding;
 	struct net_device *bind_dev;
-	struct netdev_nl_sock *priv;
+	struct netdev_nl_sock *__single priv;
 	struct net_device *netdev;
 	struct device *dma_dev;
 	u32 ifindex, dmabuf_fd;
 	struct sk_buff *rsp;
 	int err = 0;
-	void *hdr;
+	void *__single hdr;
 
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_DEV_IFINDEX) ||
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_DMABUF_FD))
 		return -EINVAL;
 
-	ifindex = nla_get_u32(info->attrs[NETDEV_A_DEV_IFINDEX]);
-	dmabuf_fd = nla_get_u32(info->attrs[NETDEV_A_DMABUF_FD]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
 
-	priv = genl_sk_priv_get(&netdev_nl_family, NETLINK_CB(skb).sk);
+		ifindex = nla_get_u32(attrs[NETDEV_A_DEV_IFINDEX]);
+		dmabuf_fd = nla_get_u32(attrs[NETDEV_A_DMABUF_FD]);
+	}
+
+	__unsafe {
+		priv = genl_sk_priv_get(&netdev_nl_family, NETLINK_CB(skb).sk);
+	}
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
 
@@ -1258,11 +1367,13 @@ int netdev_nl_bind_tx_doit(struct sk_buff *skb, struct genl_info *info)
 
 	dma_dev = netdev_queue_get_dma_dev(bind_dev, 0, NETDEV_QUEUE_TYPE_TX);
 
-	binding = net_devmem_bind_dmabuf(bind_dev,
-					 bind_dev != netdev ? netdev : NULL,
-					 dma_dev, DMA_TO_DEVICE, dmabuf_fd,
-					 PAGE_SHIFT, priv, NETLINK_CB(skb).sk,
-					 info->extack);
+	__unsafe {
+		binding = net_devmem_bind_dmabuf(bind_dev,
+						 bind_dev != netdev ? netdev : NULL,
+						 dma_dev, DMA_TO_DEVICE, dmabuf_fd,
+						 PAGE_SHIFT, priv, NETLINK_CB(skb).sk,
+						 info->extack);
+	}
 	if (IS_ERR(binding)) {
 		err = PTR_ERR(binding);
 		goto err_unlock_bind_dev;
@@ -1306,21 +1417,26 @@ int netdev_nl_queue_create_doit(struct sk_buff *skb, struct genl_info *info)
 	struct nlattr *nest;
 	struct sk_buff *rsp;
 	struct net *net;
-	void *hdr;
+	void *__single hdr;
 
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_QUEUE_IFINDEX) ||
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_QUEUE_TYPE) ||
 	    GENL_REQ_ATTR_CHECK(info, NETDEV_A_QUEUE_LEASE))
 		return -EINVAL;
-	if (nla_get_u32(info->attrs[NETDEV_A_QUEUE_TYPE]) !=
-	    NETDEV_QUEUE_TYPE_RX) {
-		NL_SET_BAD_ATTR(info->extack, info->attrs[NETDEV_A_QUEUE_TYPE]);
-		return -EINVAL;
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		if (nla_get_u32(attrs[NETDEV_A_QUEUE_TYPE]) !=
+		    NETDEV_QUEUE_TYPE_RX) {
+			NL_SET_BAD_ATTR(info->extack, attrs[NETDEV_A_QUEUE_TYPE]);
+			return -EINVAL;
+		}
+
+		ifindex = nla_get_u32(attrs[NETDEV_A_QUEUE_IFINDEX]);
+
+		nest = attrs[NETDEV_A_QUEUE_LEASE];
 	}
-
-	ifindex = nla_get_u32(info->attrs[NETDEV_A_QUEUE_IFINDEX]);
-
-	nest = info->attrs[NETDEV_A_QUEUE_LEASE];
 	err = nla_parse_nested(ltb, lmaxtype, nest,
 			       netdev_lease_nl_policy, info->extack);
 	if (err < 0)
@@ -1464,7 +1580,9 @@ err_genlmsg_free:
 void netdev_nl_sock_priv_init(struct netdev_nl_sock *priv)
 {
 	INIT_LIST_HEAD(&priv->bindings);
-	mutex_init(&priv->lock);
+	__unsafe {
+		mutex_init(&priv->lock);
+	}
 }
 
 void netdev_nl_sock_priv_destroy(struct netdev_nl_sock *priv)
@@ -1497,7 +1615,11 @@ void netdev_nl_sock_priv_destroy(struct netdev_nl_sock *priv)
 static int netdev_genl_netdevice_event(struct notifier_block *nb,
 				       unsigned long event, void *ptr)
 {
-	struct net_device *netdev = netdev_notifier_info_to_dev(ptr);
+	struct net_device *netdev;
+
+	__unsafe {
+		netdev = netdev_notifier_info_to_dev(ptr);
+	}
 
 	switch (event) {
 	case NETDEV_REGISTER:

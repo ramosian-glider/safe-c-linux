@@ -21,7 +21,7 @@
 #include <asm/irq_remapping.h>
 #include <asm/xen/hypervisor.h>
 
-struct irq_domain *x86_pci_msi_default_domain __ro_after_init;
+struct irq_domain *__safec_nullable x86_pci_msi_default_domain __ro_after_init;
 
 static void irq_msi_update_msg(struct irq_data *irqd, struct irq_cfg *cfg)
 {
@@ -44,6 +44,8 @@ msi_set_affinity(struct irq_data *irqd, const struct cpumask *mask, bool force)
 	old_cfg = *cfg;
 
 	/* Allocate a new target vector */
+	if (!parent || !parent->chip || !parent->chip->irq_set_affinity)
+		return -EINVAL;
 	ret = parent->chip->irq_set_affinity(parent, mask, force);
 	if (ret < 0 || ret == IRQ_SET_MASK_OK_DONE)
 		return ret;
@@ -108,8 +110,10 @@ msi_set_affinity(struct irq_data *irqd, const struct cpumask *mask, bool force)
 	 * about to vanish and will not handle any interrupts anymore. The
 	 * vector is cleaned up when the CPU comes online again.
 	 */
-	if (IS_ERR_OR_NULL(this_cpu_read(vector_irq[cfg->vector])))
-		this_cpu_write(vector_irq[cfg->vector], VECTOR_RETRIGGERED);
+	__unsafe {
+		if (IS_ERR_OR_NULL(this_cpu_read(vector_irq[cfg->vector])))
+			this_cpu_write(vector_irq[cfg->vector], VECTOR_RETRIGGERED);
+	}
 
 	/* Redirect it to the new vector on the local CPU temporarily */
 	old_cfg.vector = cfg->vector;
@@ -175,7 +179,11 @@ bool pci_dev_has_default_msi_parent_domain(struct pci_dev *dev)
 static int x86_msi_prepare(struct irq_domain *domain, struct device *dev,
 			   int nvec, msi_alloc_info_t *alloc)
 {
-	struct msi_domain_info *info = domain->host_data;
+	struct msi_domain_info *__single info;
+
+	__unsafe { info = (struct msi_domain_info *__single)domain->host_data; }
+	if (!info)
+		return -EINVAL;
 
 	init_irq_alloc_info(alloc, NULL);
 
@@ -206,6 +214,10 @@ static bool x86_init_dev_msi_info(struct device *dev, struct irq_domain *domain,
 				  struct irq_domain *real_parent, struct msi_domain_info *info)
 {
 	const struct msi_parent_ops *pops = real_parent->msi_parent_ops;
+	struct irq_chip *chip = info->chip;
+
+	if (!chip)
+		return false;
 
 	/* MSI parent domain specific settings */
 	switch (real_parent->bus_token) {
@@ -213,8 +225,8 @@ static bool x86_init_dev_msi_info(struct device *dev, struct irq_domain *domain,
 		/* Only the vector domain can have the ANY token */
 		if (WARN_ON_ONCE(domain != real_parent))
 			return false;
-		info->chip->irq_set_affinity = msi_set_affinity;
-		info->chip->flags |= IRQCHIP_MOVE_DEFERRED;
+		chip->irq_set_affinity = msi_set_affinity;
+		chip->flags |= IRQCHIP_MOVE_DEFERRED;
 		break;
 	case DOMAIN_BUS_DMAR:
 	case DOMAIN_BUS_AMDVI:
@@ -234,6 +246,9 @@ static bool x86_init_dev_msi_info(struct device *dev, struct irq_domain *domain,
 		return false;
 	}
 
+	if (!pops)
+		return false;
+
 	/*
 	 * Mask out the domain specific MSI feature flags which are not
 	 * supported by the real parent.
@@ -245,9 +260,9 @@ static bool x86_init_dev_msi_info(struct device *dev, struct irq_domain *domain,
 	/* This is always invoked from the top level MSI domain! */
 	info->ops->msi_prepare		= x86_msi_prepare;
 
-	info->chip->irq_ack		= irq_chip_ack_parent;
-	info->chip->irq_retrigger	= irq_chip_retrigger_hierarchy;
-	info->chip->flags		|= IRQCHIP_SKIP_SET_WAKE |
+	chip->irq_ack		= irq_chip_ack_parent;
+	chip->irq_retrigger	= irq_chip_retrigger_hierarchy;
+	chip->flags		|= IRQCHIP_SKIP_SET_WAKE |
 					   IRQCHIP_AFFINITY_PRE_STARTUP;
 
 	info->handler			= handle_edge_irq;
@@ -261,9 +276,9 @@ static const struct msi_parent_ops x86_vector_msi_parent_ops = {
 	.init_dev_msi_info	= x86_init_dev_msi_info,
 };
 
-struct irq_domain * __init native_create_pci_msi_domain(void)
+__unsafe struct irq_domain * __init native_create_pci_msi_domain(void)
 {
-	if (apic_is_disabled)
+	if (apic_is_disabled || !x86_vector_domain)
 		return NULL;
 
 	x86_vector_domain->flags |= IRQ_DOMAIN_FLAG_MSI_PARENT;
@@ -273,7 +288,8 @@ struct irq_domain * __init native_create_pci_msi_domain(void)
 
 void __init x86_create_pci_msi_domain(void)
 {
-	x86_pci_msi_default_domain = x86_init.irqs.create_pci_msi_domain();
+	if (x86_init.irqs.create_pci_msi_domain)
+		x86_pci_msi_default_domain = x86_init.irqs.create_pci_msi_domain();
 }
 
 /* Keep around for hyperV */

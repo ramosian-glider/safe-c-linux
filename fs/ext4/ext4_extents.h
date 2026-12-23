@@ -90,11 +90,12 @@ struct ext4_extent_header {
 	(sizeof(struct ext4_extent_header) + \
 	 (sizeof(struct ext4_extent) * le16_to_cpu((hdr)->eh_max)))
 
-static inline struct ext4_extent_tail *
+__unsafe static inline struct ext4_extent_tail *
 find_ext4_extent_tail(struct ext4_extent_header *eh)
 {
-	return (struct ext4_extent_tail *)(((void *)eh) +
-					   EXT4_EXTENT_TAIL_OFFSET(eh));
+	return __unsafe_forge_single(struct ext4_extent_tail *,
+				     (unsigned long)eh +
+				     EXT4_EXTENT_TAIL_OFFSET(eh));
 }
 
 /*
@@ -172,12 +173,12 @@ struct partial_cluster {
 	((EXT_FIRST_INDEX((__hdr__)) + le16_to_cpu((__hdr__)->eh_max) - 1)) \
 					: NULL)
 
-static inline struct ext4_extent_header *ext_inode_hdr(struct inode *inode)
+__unsafe static inline struct ext4_extent_header *ext_inode_hdr(struct inode *inode)
 {
 	return (struct ext4_extent_header *) EXT4_I(inode)->i_data;
 }
 
-static inline struct ext4_extent_header *ext_block_hdr(struct buffer_head *bh)
+__unsafe static inline struct ext4_extent_header *ext_block_hdr(struct buffer_head *bh)
 {
 	return (struct ext4_extent_header *) bh->b_data;
 }

@@ -40,12 +40,18 @@ static const struct blk_ia_range_sysfs_entry blk_ia_range_nr_sectors_entry = {
 	.show = blk_ia_range_nr_sectors_show,
 };
 
-static const struct attribute *const blk_ia_range_attrs[] = {
+static const struct attribute *__safec_nullable blk_ia_range_attrs[] = {
 	&blk_ia_range_sector_entry.attr,
 	&blk_ia_range_nr_sectors_entry.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(blk_ia_range);
+static const struct attribute_group blk_ia_range_group = {
+	.attrs_const = blk_ia_range_attrs,
+};
+static const struct attribute_group *__safec_nullable blk_ia_range_groups[] = {
+	&blk_ia_range_group,
+	NULL,
+};
 
 static ssize_t blk_ia_range_sysfs_show(struct kobject *kobj,
 				      struct attribute *attr, char *buf)
@@ -171,7 +177,7 @@ void disk_unregister_independent_access_ranges(struct gendisk *disk)
 	disk->ia_ranges = NULL;
 }
 
-static struct blk_independent_access_range *
+static struct blk_independent_access_range *__safec_nullable
 disk_find_ia_range(struct blk_independent_access_ranges *iars,
 		  sector_t sector)
 {

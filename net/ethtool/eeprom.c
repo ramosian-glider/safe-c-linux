@@ -157,7 +157,15 @@ static int eeprom_parse_request(struct ethnl_req_info *req_info,
 				struct nlattr **tb,
 				struct netlink_ext_ack *extack)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	struct eeprom_req_info *request = MODULE_EEPROM_REQINFO(req_info);
+
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_module_eeprom_get_policy) *
+						      sizeof(struct nlattr *));
+	}
 
 	if (GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_MODULE_EEPROM_OFFSET) ||
 	    GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_MODULE_EEPROM_LENGTH) ||
@@ -165,9 +173,9 @@ static int eeprom_parse_request(struct ethnl_req_info *req_info,
 	    GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_MODULE_EEPROM_I2C_ADDRESS))
 		return -EINVAL;
 
-	request->i2c_address = nla_get_u8(tb[ETHTOOL_A_MODULE_EEPROM_I2C_ADDRESS]);
-	request->offset = nla_get_u32(tb[ETHTOOL_A_MODULE_EEPROM_OFFSET]);
-	request->length = nla_get_u32(tb[ETHTOOL_A_MODULE_EEPROM_LENGTH]);
+	request->i2c_address = nla_get_u8(attrs[ETHTOOL_A_MODULE_EEPROM_I2C_ADDRESS]);
+	request->offset = nla_get_u32(attrs[ETHTOOL_A_MODULE_EEPROM_OFFSET]);
+	request->length = nla_get_u32(attrs[ETHTOOL_A_MODULE_EEPROM_LENGTH]);
 
 	/* The following set of conditions limit the API to only dump 1/2
 	 * EEPROM page without crossing low page boundary located at offset 128.
@@ -175,26 +183,26 @@ static int eeprom_parse_request(struct ethnl_req_info *req_info,
 	 * either low 128 bytes or high 128 bytes.
 	 * For pages higher than 0 only high 128 bytes are accessible.
 	 */
-	request->page = nla_get_u8(tb[ETHTOOL_A_MODULE_EEPROM_PAGE]);
+	request->page = nla_get_u8(attrs[ETHTOOL_A_MODULE_EEPROM_PAGE]);
 	if (request->page && request->offset < ETH_MODULE_EEPROM_PAGE_LEN) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_MODULE_EEPROM_PAGE],
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_MODULE_EEPROM_PAGE],
 				    "reading from lower half page is allowed for page 0 only");
 		return -EINVAL;
 	}
 
 	if (request->offset < ETH_MODULE_EEPROM_PAGE_LEN &&
 	    request->offset + request->length > ETH_MODULE_EEPROM_PAGE_LEN) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_MODULE_EEPROM_LENGTH],
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_MODULE_EEPROM_LENGTH],
 				    "reading cross half page boundary is illegal");
 		return -EINVAL;
 	} else if (request->offset + request->length > ETH_MODULE_EEPROM_PAGE_LEN * 2) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_MODULE_EEPROM_LENGTH],
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_MODULE_EEPROM_LENGTH],
 				    "reading cross page boundary is illegal");
 		return -EINVAL;
 	}
 
-	if (tb[ETHTOOL_A_MODULE_EEPROM_BANK])
-		request->bank = nla_get_u8(tb[ETHTOOL_A_MODULE_EEPROM_BANK]);
+	if (attrs[ETHTOOL_A_MODULE_EEPROM_BANK])
+		request->bank = nla_get_u8(attrs[ETHTOOL_A_MODULE_EEPROM_BANK]);
 
 	return 0;
 }

@@ -36,10 +36,10 @@ DEFINE_MUTEX(page_pools_lock);
 typedef int (*pp_nl_fill_cb)(struct sk_buff *rsp, const struct page_pool *pool,
 			     const struct genl_info *info);
 
-static int
+__unsafe static int
 netdev_nl_page_pool_get_do(struct genl_info *info, u32 id, pp_nl_fill_cb fill)
 {
-	struct page_pool *pool;
+	struct page_pool *__single pool;
 	struct sk_buff *rsp;
 	int err;
 
@@ -77,17 +77,21 @@ struct page_pool_dump_cb {
 	u32 pp_id;
 };
 
-static int
+__unsafe static int
 netdev_nl_page_pool_get_dump(struct sk_buff *skb, struct netlink_callback *cb,
 			     pp_nl_fill_cb fill, struct nlattr *ifindex_attr)
 {
-	struct page_pool_dump_cb *state = (void *)cb->ctx;
+	struct page_pool_dump_cb *state;
 	const struct genl_info *info = genl_info_dump(cb);
 	struct net *net = sock_net(skb->sk);
 	unsigned long start_ifindex;
-	struct net_device *netdev;
+	struct net_device *__single netdev;
 	struct page_pool *pool;
 	int err = 0;
+
+	__unsafe {
+		state = (void *)cb->ctx;
+	}
 
 	if (ifindex_attr)
 		state->ifindex = nla_get_u32(ifindex_attr);
@@ -129,7 +133,7 @@ page_pool_nl_stats_fill(struct sk_buff *rsp, const struct page_pool *pool,
 #ifdef CONFIG_PAGE_POOL_STATS
 	struct page_pool_stats stats = {};
 	struct nlattr *nest;
-	void *hdr;
+	void *__single hdr;
 
 	page_pool_get_stats(pool, &stats);
 
@@ -187,7 +191,7 @@ err_cancel_msg:
 #endif
 }
 
-int netdev_nl_page_pool_stats_get_doit(struct sk_buff *skb,
+__unsafe int netdev_nl_page_pool_stats_get_doit(struct sk_buff *skb,
 				       struct genl_info *info)
 {
 	struct nlattr *tb[ARRAY_SIZE(netdev_page_pool_info_nl_policy)];
@@ -198,7 +202,12 @@ int netdev_nl_page_pool_stats_get_doit(struct sk_buff *skb,
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_PAGE_POOL_STATS_INFO))
 		return -EINVAL;
 
-	nest = info->attrs[NETDEV_A_PAGE_POOL_STATS_INFO];
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		nest = attrs[NETDEV_A_PAGE_POOL_STATS_INFO];
+	}
 	err = nla_parse_nested(tb, ARRAY_SIZE(tb) - 1, nest,
 			       netdev_page_pool_info_nl_policy,
 			       info->extack);
@@ -230,18 +239,31 @@ page_pool_stat_info_policy[NETDEV_A_PAGE_POOL_IFINDEX + 1] = {
 		NLA_POLICY_FULL_RANGE(NLA_U32, &page_pool_ifindex_range),
 };
 
-int netdev_nl_page_pool_stats_get_dumpit(struct sk_buff *skb,
+__unsafe int netdev_nl_page_pool_stats_get_dumpit(struct sk_buff *skb,
 					 struct netlink_callback *cb)
 {
 	struct nlattr *tb[ARRAY_SIZE(page_pool_stat_info_policy)];
 	const struct genl_info *info = genl_info_dump(cb);
 	struct nlattr *ifindex_attr = NULL;
 
-	if (info->attrs[NETDEV_A_PAGE_POOL_STATS_INFO]) {
+	bool has_stats_info;
+
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		has_stats_info = attrs[NETDEV_A_PAGE_POOL_STATS_INFO] != NULL;
+	}
+	if (has_stats_info) {
 		struct nlattr *nest;
 		int err;
 
-		nest = info->attrs[NETDEV_A_PAGE_POOL_STATS_INFO];
+		__unsafe {
+			struct nlattr *__single *__unsafe_indexable attrs =
+				(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+			nest = attrs[NETDEV_A_PAGE_POOL_STATS_INFO];
+		}
 		err = nla_parse_nested(tb, ARRAY_SIZE(tb) - 1, nest,
 				       page_pool_stat_info_policy,
 				       info->extack);
@@ -261,7 +283,7 @@ page_pool_nl_fill(struct sk_buff *rsp, const struct page_pool *pool,
 {
 	size_t inflight, refsz;
 	unsigned int napi_id;
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_iput(rsp, info);
 	if (!hdr)
@@ -291,8 +313,10 @@ page_pool_nl_fill(struct sk_buff *rsp, const struct page_pool *pool,
 			 ktime_divns(pool->user.detach_time, NSEC_PER_SEC)))
 		goto err_cancel;
 
-	if (pool->mp_ops && pool->mp_ops->nl_fill(pool->mp_priv, rsp, NULL))
-		goto err_cancel;
+	__unsafe {
+		if (pool->mp_ops && pool->mp_ops->nl_fill(pool->mp_priv, rsp, NULL))
+			goto err_cancel;
+	}
 
 	genlmsg_end(rsp, hdr);
 
@@ -333,35 +357,50 @@ static void netdev_nl_page_pool_event(const struct page_pool *pool, u32 cmd)
 				0, NETDEV_NLGRP_PAGE_POOL, GFP_KERNEL);
 }
 
-int netdev_nl_page_pool_get_doit(struct sk_buff *skb, struct genl_info *info)
+__unsafe int netdev_nl_page_pool_get_doit(struct sk_buff *skb, struct genl_info *info)
 {
 	u32 id;
 
 	if (GENL_REQ_ATTR_CHECK(info, NETDEV_A_PAGE_POOL_ID))
 		return -EINVAL;
 
-	id = nla_get_uint(info->attrs[NETDEV_A_PAGE_POOL_ID]);
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		id = nla_get_uint(attrs[NETDEV_A_PAGE_POOL_ID]);
+	}
 
 	return netdev_nl_page_pool_get_do(info, id, page_pool_nl_fill);
 }
 
-int netdev_nl_page_pool_get_dumpit(struct sk_buff *skb,
+__unsafe int netdev_nl_page_pool_get_dumpit(struct sk_buff *skb,
 				   struct netlink_callback *cb)
 {
 	const struct genl_info *info = genl_info_dump(cb);
 
+	struct nlattr *ifindex_attr;
+
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+
+		ifindex_attr = attrs[NETDEV_A_PAGE_POOL_IFINDEX];
+	}
 	return netdev_nl_page_pool_get_dump(skb, cb, page_pool_nl_fill,
-					    info->attrs[NETDEV_A_PAGE_POOL_IFINDEX]);
+					    ifindex_attr);
 }
 
 int page_pool_list(struct page_pool *pool)
 {
-	static u32 id_alloc_next;
+	__unsafe static u32 id_alloc_next;
 	int err;
 
 	mutex_lock(&page_pools_lock);
-	err = xa_alloc_cyclic(&page_pools, &pool->user.id, pool, xa_limit_32b,
-			      &id_alloc_next, GFP_KERNEL);
+	__unsafe {
+		err = xa_alloc_cyclic(&page_pools, &pool->user.id, pool, xa_limit_32b,
+				      &id_alloc_next, GFP_KERNEL);
+	}
 	if (err < 0)
 		goto err_unlock;
 
@@ -401,7 +440,7 @@ void page_pool_unlist(struct page_pool *pool)
 int page_pool_check_memory_provider(struct net_device *dev,
 				    struct netdev_rx_queue *rxq)
 {
-	void *binding = rxq->mp_params.mp_priv;
+	void *__single binding = rxq->mp_params.mp_priv;
 	struct page_pool *pool;
 	struct hlist_node *n;
 
@@ -422,7 +461,7 @@ int page_pool_check_memory_provider(struct net_device *dev,
 	return -ENODATA;
 }
 
-static void page_pool_unreg_netdev_wipe(struct net_device *netdev)
+__unsafe static void page_pool_unreg_netdev_wipe(struct net_device *netdev)
 {
 	struct page_pool *pool;
 	struct hlist_node *n;
@@ -430,7 +469,9 @@ static void page_pool_unreg_netdev_wipe(struct net_device *netdev)
 	mutex_lock(&page_pools_lock);
 	hlist_for_each_entry_safe(pool, n, &netdev->page_pools, user.list) {
 		hlist_del_init(&pool->user.list);
-		pool->slow.netdev = NET_PTR_POISON;
+		__unsafe {
+			pool->slow.netdev = __unsafe_forge_single(struct net_device *, NET_PTR_POISON);
+		}
 	}
 	mutex_unlock(&page_pools_lock);
 }
@@ -460,7 +501,11 @@ static int
 page_pool_netdevice_event(struct notifier_block *nb,
 			  unsigned long event, void *ptr)
 {
-	struct net_device *netdev = netdev_notifier_info_to_dev(ptr);
+	struct net_device *netdev;
+
+	__unsafe {
+		netdev = netdev_notifier_info_to_dev(ptr);
+	}
 
 	if (event != NETDEV_UNREGISTER)
 		return NOTIFY_DONE;

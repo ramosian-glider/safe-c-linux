@@ -439,7 +439,7 @@ EXPORT_SYMBOL(_raw_spin_lock_nest_lock);
 
 #endif
 
-notrace int in_lock_functions(unsigned long addr)
+__unsafe notrace int in_lock_functions(unsigned long addr)
 {
 	/* Linker adds these: start and end of __lockfunc functions */
 	extern char __lock_text_start[], __lock_text_end[];

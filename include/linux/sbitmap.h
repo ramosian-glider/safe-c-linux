@@ -518,7 +518,7 @@ __unsafe static __always_inline void __sbitmap_put_cpu(void)
 	put_cpu();
 }
 
-static inline int sbitmap_queue_get(struct sbitmap_queue *sbq,
+__unsafe static inline int sbitmap_queue_get(struct sbitmap_queue *sbq,
 				    unsigned int *cpu)
 {
 	int nr;

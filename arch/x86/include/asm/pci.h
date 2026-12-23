@@ -52,7 +52,7 @@ static inline int pci_proc_domain(struct pci_bus *bus)
 #endif
 
 #ifdef CONFIG_PCI_MSI
-static inline void *_pci_root_bus_fwnode(struct pci_bus *bus)
+__unsafe static inline void *_pci_root_bus_fwnode(struct pci_bus *bus)
 {
 	return to_pci_sysdata(bus)->fwnode;
 }

@@ -54,48 +54,62 @@ static void tcp6_check_fraglist_gro(struct list_head *head, struct sk_buff *skb,
 #endif /* IS_ENABLED(CONFIG_IPV6) */
 }
 
-static __always_inline struct sk_buff *tcp6_gro_receive(struct list_head *head,
-							struct sk_buff *skb)
+static __always_inline struct sk_buff *__safec_nullable tcp6_gro_receive(struct list_head *head,
+									struct sk_buff *skb)
 {
 	struct tcphdr *th;
 
 	/* Don't bother verifying checksum if we're going to flush anyway. */
-	if (!NAPI_GRO_CB(skb)->flush &&
-	    skb_gro_checksum_validate(skb, IPPROTO_TCP,
-				      ip6_gro_compute_pseudo))
-		goto flush;
+	__unsafe {
+		if (!NAPI_GRO_CB(skb)->flush &&
+		    skb_gro_checksum_validate(skb, IPPROTO_TCP,
+					      ip6_gro_compute_pseudo))
+			goto flush;
+	}
 
 	th = tcp_gro_pull_header(skb);
 	if (!th)
 		goto flush;
 
-	if (unlikely(skb->dev->features & NETIF_F_GRO_FRAGLIST))
-		tcp6_check_fraglist_gro(head, skb, th);
+	__unsafe {
+		if (unlikely(skb->dev->features & NETIF_F_GRO_FRAGLIST))
+			tcp6_check_fraglist_gro(head, skb, th);
+	}
 
 	return tcp_gro_receive(head, skb, th);
 
 flush:
-	NAPI_GRO_CB(skb)->flush = 1;
+	__unsafe { NAPI_GRO_CB(skb)->flush = 1; }
 	return NULL;
 }
 
 static __always_inline int tcp6_gro_complete(struct sk_buff *skb, int thoff)
 {
-	const u16 offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
-	const struct ipv6hdr *iph = (struct ipv6hdr *)(skb->data + offset);
+	u16 offset;
+	unsigned char *__unsafe_indexable data = skb->data;
+	const struct ipv6hdr *__single iph;
 	struct tcphdr *th = tcp_hdr(skb);
+	bool is_flist;
 
-	if (unlikely(NAPI_GRO_CB(skb)->is_flist)) {
+	__unsafe {
+		offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
+		iph = __unsafe_forge_single(const struct ipv6hdr *, data + offset);
+	}
+
+	__unsafe { is_flist = unlikely(NAPI_GRO_CB(skb)->is_flist); }
+	if (is_flist) {
 		skb_shinfo(skb)->gso_type |= SKB_GSO_FRAGLIST | SKB_GSO_TCPV6;
-		skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count;
+		__unsafe { skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count; }
 
 		__skb_incr_checksum_unnecessary(skb);
 
 		return 0;
 	}
 
-	th->check = ~tcp_v6_check(skb->len - thoff, &iph->saddr,
-				  &iph->daddr, 0);
+	__unsafe {
+		th->check = ~tcp_v6_check(skb->len - thoff, &iph->saddr,
+					  &iph->daddr, 0);
+	}
 	skb_shinfo(skb)->gso_type |= SKB_GSO_TCPV6;
 
 	tcp_gro_complete(skb);
@@ -110,10 +124,12 @@ static void __tcpv6_gso_segment_csum(struct sk_buff *seg,
 	struct tcphdr *th = tcp_hdr(seg);
 
 	if (!ipv6_addr_equal(oldip, newip)) {
-		inet_proto_csum_replace16(&th->check, seg,
-					  oldip->s6_addr32,
-					  newip->s6_addr32,
-					  true);
+		__unsafe {
+			inet_proto_csum_replace16(&th->check, seg,
+						  oldip->s6_addr32,
+						  newip->s6_addr32,
+						  true);
+		}
 		*oldip = *newip;
 	}
 
@@ -132,25 +148,27 @@ static struct sk_buff *__tcpv6_gso_segment_list_csum(struct sk_buff *segs)
 	struct tcphdr *th2;
 	struct ipv6hdr *iph2;
 
-	seg = segs;
-	th = tcp_hdr(seg);
-	iph = ipv6_hdr(seg);
-	th2 = tcp_hdr(seg->next);
-	iph2 = ipv6_hdr(seg->next);
+	__unsafe {
+		seg = segs;
+		th = tcp_hdr(seg);
+		iph = ipv6_hdr(seg);
+		th2 = tcp_hdr(seg->next);
+		iph2 = ipv6_hdr(seg->next);
 
-	if (!(*(const u32 *)&th->source ^ *(const u32 *)&th2->source) &&
-	    ipv6_addr_equal(&iph->saddr, &iph2->saddr) &&
-	    ipv6_addr_equal(&iph->daddr, &iph2->daddr))
-		return segs;
+		if (!(*(const u32 *)&th->source ^ *(const u32 *)&th2->source) &&
+		    ipv6_addr_equal(&iph->saddr, &iph2->saddr) &&
+		    ipv6_addr_equal(&iph->daddr, &iph2->daddr))
+			return segs;
 
-	while ((seg = seg->next)) {
-		th2 = tcp_hdr(seg);
-		iph2 = ipv6_hdr(seg);
+		while ((seg = seg->next)) {
+			th2 = tcp_hdr(seg);
+			iph2 = ipv6_hdr(seg);
 
-		__tcpv6_gso_segment_csum(seg, &iph2->saddr, &iph->saddr,
-					 &th2->source, th->source);
-		__tcpv6_gso_segment_csum(seg, &iph2->daddr, &iph->daddr,
-					 &th2->dest, th->dest);
+			__tcpv6_gso_segment_csum(seg, &iph2->saddr, &iph->saddr,
+						 &th2->source, th->source);
+			__tcpv6_gso_segment_csum(seg, &iph2->daddr, &iph->daddr,
+						 &th2->dest, th->dest);
+		}
 	}
 
 	return segs;
@@ -172,10 +190,10 @@ static struct sk_buff *tcp6_gso_segment(struct sk_buff *skb,
 	struct tcphdr *th;
 
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_TCPV6))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (!pskb_may_pull(skb, sizeof(*th)))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST) {
 		int err;
@@ -186,7 +204,7 @@ static struct sk_buff *tcp6_gso_segment(struct sk_buff *skb,
 
 		err = skb_cow_head(skb, 0);
 		if (err < 0)
-			return ERR_PTR(err);
+			__unsafe { return ERR_PTR(err); }
 
 		skb->ip_summed = CHECKSUM_NONE;
 	}
@@ -201,7 +219,9 @@ static struct sk_buff *tcp6_gso_segment(struct sk_buff *skb,
 
 		th->check = 0;
 		skb->ip_summed = CHECKSUM_PARTIAL;
-		__tcp_v6_send_check(skb, &ipv6h->saddr, &ipv6h->daddr);
+		__unsafe {
+			__tcp_v6_send_check(skb, &ipv6h->saddr, &ipv6h->daddr);
+		}
 	}
 
 	return tcp_gso_segment(skb, features);

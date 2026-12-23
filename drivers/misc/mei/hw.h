@@ -292,9 +292,10 @@ struct mei_ext_hdr_vtag {
  *
  * Return: The first extended header
  */
-static inline struct mei_ext_hdr *mei_ext_begin(struct mei_ext_meta_hdr *meta)
+__unsafe static inline struct mei_ext_hdr *mei_ext_begin(struct mei_ext_meta_hdr *meta)
 {
-	return (struct mei_ext_hdr *)meta->hdrs;
+	return __unsafe_forge_single(struct mei_ext_hdr *,
+				     (unsigned long)meta + sizeof(*meta));
 }
 
 /**
@@ -308,7 +309,7 @@ static inline struct mei_ext_hdr *mei_ext_begin(struct mei_ext_meta_hdr *meta)
 static inline bool mei_ext_last(struct mei_ext_meta_hdr *meta,
 				struct mei_ext_hdr *ext)
 {
-	return (u8 *)ext >= (u8 *)meta + sizeof(*meta) + (meta->size * 4);
+	return (unsigned long)ext >= (unsigned long)meta + sizeof(*meta) + (meta->size * 4);
 }
 
 struct mei_gsc_sgl {
@@ -375,9 +376,10 @@ struct mei_ext_hdr_gsc_f2h {
  *
  * Return: The following extend header after @ext
  */
-static inline struct mei_ext_hdr *mei_ext_next(struct mei_ext_hdr *ext)
+__unsafe static inline struct mei_ext_hdr *mei_ext_next(struct mei_ext_hdr *ext)
 {
-	return (struct mei_ext_hdr *)((u8 *)ext + (ext->length * 4));
+	return __unsafe_forge_single(struct mei_ext_hdr *,
+				     (unsigned long)ext + (ext->length * 4));
 }
 
 /**

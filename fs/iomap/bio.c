@@ -39,14 +39,20 @@ u32 iomap_finish_ioend_buffered_read(struct iomap_ioend *ioend)
 void iomap_bio_submit_read_endio(const struct iomap_iter *iter,
 		struct iomap_read_folio_ctx *ctx, bio_end_io_t end_io)
 {
-	struct bio *bio = ctx->read_ctx;
+	struct bio *bio;
+
+	__unsafe {
+		bio = __unsafe_forge_single(struct bio *, ctx->read_ctx);
+	}
 
 	bio->bi_end_io = end_io;
 	if (iter->iomap.flags & IOMAP_F_INTEGRITY)
 		fs_bio_integrity_alloc(bio);
 	submit_bio(bio);
 
-	ctx->read_ctx = NULL;
+	__unsafe {
+		ctx->read_ctx = NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(iomap_bio_submit_read_endio);
 
@@ -60,7 +66,9 @@ static struct bio_set *iomap_read_bio_set(struct iomap_read_folio_ctx *ctx)
 {
 	if (ctx->ops && ctx->ops->bio_set)
 		return ctx->ops->bio_set;
-	return &fs_bio_set;
+	__unsafe {
+		return &fs_bio_set;
+	}
 }
 
 static void iomap_read_alloc_bio(const struct iomap_iter *iter,
@@ -70,9 +78,14 @@ static void iomap_read_alloc_bio(const struct iomap_iter *iter,
 	unsigned int nr_vecs = DIV_ROUND_UP(iomap_length(iter), PAGE_SIZE);
 	struct bio_set *bio_set = iomap_read_bio_set(ctx);
 	struct folio *folio = ctx->cur_folio;
-	gfp_t gfp = mapping_gfp_constraint(folio->mapping, GFP_KERNEL);
-	gfp_t orig_gfp = gfp;
+	gfp_t gfp;
+	gfp_t orig_gfp;
 	struct bio *bio;
+
+	__unsafe {
+		gfp = mapping_gfp_constraint(folio->mapping, GFP_KERNEL);
+	}
+	orig_gfp = gfp;
 
 	/* Submit the existing range if there was one. */
 	if (ctx->read_ctx)
@@ -97,7 +110,9 @@ static void iomap_read_alloc_bio(const struct iomap_iter *iter,
 	bio->bi_iter.bi_sector = iomap_sector(iomap, iter->pos);
 	bio_add_folio_nofail(bio, folio, plen,
 			offset_in_folio(folio, iter->pos));
-	ctx->read_ctx = bio;
+	__unsafe {
+		ctx->read_ctx = bio;
+	}
 	ctx->read_ctx_file_offset = iter->pos;
 }
 
@@ -105,10 +120,16 @@ int iomap_bio_read_folio_range(const struct iomap_iter *iter,
 		struct iomap_read_folio_ctx *ctx, size_t plen)
 {
 	struct folio *folio = ctx->cur_folio;
-	struct bio *bio = ctx->read_ctx;
+	struct bio *__safec_nullable bio;
 
-	if (!bio ||
-	    bio_end_sector(bio) != iomap_sector(&iter->iomap, iter->pos) ||
+	__unsafe {
+		bio = __unsafe_forge_single(struct bio *, ctx->read_ctx);
+	}
+	if (!bio) {
+		iomap_read_alloc_bio(iter, ctx, plen);
+		return 0;
+	}
+	if (bio_end_sector(bio) != iomap_sector(&iter->iomap, iter->pos) ||
 	    !iomap_bio_has_room(&iter->iomap, bio, plen) ||
 	    !bio_add_folio(bio, folio, plen, offset_in_folio(folio, iter->pos)))
 		iomap_read_alloc_bio(iter, ctx, plen);

@@ -152,8 +152,13 @@ bool ip_call_ra_chain(struct sk_buff *skb)
 	struct ip_ra_chain *ra;
 	u8 protocol = ip_hdr(skb)->protocol;
 	struct sock *last = NULL;
-	struct net_device *dev = skb->dev;
-	struct net *net = dev_net(dev);
+	struct net_device *dev;
+	struct net *net;
+
+	__unsafe {
+		dev = skb->dev;
+		net = dev_net(dev);
+	}
 
 	for (ra = rcu_dereference(net->ipv4.ra_chain); ra; ra = rcu_dereference(ra->next)) {
 		struct sock *sk = ra->sk;
@@ -197,7 +202,10 @@ resubmit:
 	ipprot = rcu_dereference(inet_protos[protocol]);
 	if (ipprot) {
 		if (!ipprot->no_policy) {
-			if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
+			bool policy_ok;
+
+			__unsafe { policy_ok = xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb); }
+			if (!policy_ok) {
 				kfree_skb_reason(skb,
 						 SKB_DROP_REASON_XFRM_POLICY);
 				return;
@@ -219,7 +227,10 @@ resubmit:
 		__IP_INC_STATS(net, IPSTATS_MIB_INDELIVERS);
 	} else {
 		if (!raw) {
-			if (xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
+			bool policy_ok;
+
+			__unsafe { policy_ok = xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb); }
+			if (policy_ok) {
 				__IP_INC_STATS(net, IPSTATS_MIB_INUNKNOWNPROTOS);
 				icmp_send(skb, ICMP_DEST_UNREACH,
 					  ICMP_PROT_UNREACH, 0);
@@ -258,16 +269,20 @@ int ip_local_deliver(struct sk_buff *skb)
 	/*
 	 *	Reassemble IP fragments.
 	 */
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
+
+	__unsafe { net = dev_net(skb->dev); }
 
 	if (ip_is_fragment(ip_hdr(skb))) {
 		if (ip_defrag(net, skb, IP_DEFRAG_LOCAL_DELIVER))
 			return 0;
 	}
 
-	return NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_IN,
-		       net, NULL, skb, skb->dev, NULL,
-		       ip_local_deliver_finish);
+	__unsafe {
+		return NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_IN,
+			       net, NULL, skb, skb->dev, NULL,
+			       ip_local_deliver_finish);
+	}
 }
 EXPORT_SYMBOL(ip_local_deliver);
 
@@ -304,9 +319,11 @@ ip_rcv_options(struct sk_buff *skb, struct net_device *dev)
 		if (in_dev) {
 			if (!IN_DEV_SOURCE_ROUTE(in_dev)) {
 				if (IN_DEV_LOG_MARTIANS(in_dev))
-					net_info_ratelimited("source route option %pI4 -> %pI4\n",
-							     &iph->saddr,
-							     &iph->daddr);
+					__unsafe {
+						net_info_ratelimited("source route option %pI4 -> %pI4\n",
+								     &iph->saddr,
+								     &iph->daddr);
+					}
 				return SKB_DROP_REASON_NOT_SPECIFIED;
 			}
 		}
@@ -327,10 +344,12 @@ static bool ip_can_use_hint(const struct sk_buff *skb, const struct iphdr *iph,
 
 static int tcp_v4_early_demux(struct sk_buff *skb)
 {
-	struct net *net = dev_net_rcu(skb->dev);
+	struct net *net;
 	const struct iphdr *iph;
 	const struct tcphdr *th;
 	struct sock *sk;
+
+	__unsafe { net = dev_net_rcu(skb->dev); }
 
 	if (skb->pkt_type != PACKET_HOST)
 		return 0;
@@ -349,8 +368,10 @@ static int tcp_v4_early_demux(struct sk_buff *skb)
 				       iph->daddr, ntohs(th->dest),
 				       skb->skb_iif, inet_sdif(skb));
 	if (sk) {
-		skb->sk = sk;
-		skb->destructor = sock_edemux;
+		__unsafe {
+			skb->sk = sk;
+			skb->destructor = sock_edemux;
+		}
 		if (sk_fullsock(sk)) {
 			struct dst_entry *dst = rcu_dereference(sk->sk_rx_dst);
 
@@ -366,7 +387,7 @@ static int tcp_v4_early_demux(struct sk_buff *skb)
 
 static int ip_rcv_finish_core(struct net *net,
 			      struct sk_buff *skb, struct net_device *dev,
-			      const struct sk_buff *hint)
+			      const struct sk_buff *__safec_nullable hint)
 {
 	const struct iphdr *iph = ip_hdr(skb);
 	struct rtable *rt;
@@ -483,8 +504,10 @@ drop_error:
 
 static int ip_rcv_finish(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
-	struct net_device *dev = skb->dev;
+	struct net_device *dev;
 	int ret;
+
+	__unsafe { dev = skb->dev; }
 
 	/* if ingress device is enslaved to an L3 master device pass the
 	 * skb to its handler for processing
@@ -512,7 +535,7 @@ static struct sk_buff *ip_rcv_core(struct sk_buff *skb, struct net *net)
 	 * that it receives, do not try to analyse it.
 	 */
 	if (skb->pkt_type == PACKET_OTHERHOST) {
-		dev_core_stats_rx_otherhost_dropped_inc(skb->dev);
+		__unsafe { dev_core_stats_rx_otherhost_dropped_inc(skb->dev); }
 		drop_reason = SKB_DROP_REASON_OTHERHOST;
 		goto drop;
 	}
@@ -557,8 +580,10 @@ static struct sk_buff *ip_rcv_core(struct sk_buff *skb, struct net *net)
 
 	iph = ip_hdr(skb);
 
-	if (unlikely(ip_fast_csum((u8 *)iph, iph->ihl)))
-		goto csum_error;
+	__unsafe {
+		if (unlikely(ip_fast_csum((u8 *)iph, iph->ihl)))
+			goto csum_error;
+	}
 
 	len = iph_totlen(skb, iph);
 	if (skb->len < len) {
@@ -600,7 +625,7 @@ inhdr_error:
 drop:
 	kfree_skb_reason(skb, drop_reason);
 out:
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -615,22 +640,26 @@ int ip_rcv(struct sk_buff *skb, struct net_device *dev, struct packet_type *pt,
 	if (skb == NULL)
 		return NET_RX_DROP;
 
-	return NF_HOOK(NFPROTO_IPV4, NF_INET_PRE_ROUTING,
-		       net, NULL, skb, dev, NULL,
-		       ip_rcv_finish);
+	__unsafe {
+		return NF_HOOK(NFPROTO_IPV4, NF_INET_PRE_ROUTING,
+			       net, NULL, skb, dev, NULL,
+			       ip_rcv_finish);
+	}
 }
 
 static void ip_sublist_rcv_finish(struct list_head *head)
 {
 	struct sk_buff *skb, *next;
 
-	list_for_each_entry_safe(skb, next, head, list) {
-		skb_list_del_init(skb);
-		dst_input(skb);
+	__unsafe {
+		list_for_each_entry_safe(skb, next, head, list) {
+			skb_list_del_init(skb);
+			dst_input(skb);
+		}
 	}
 }
 
-static struct sk_buff *ip_extract_route_hint(const struct net *net,
+static struct sk_buff *__safec_nullable ip_extract_route_hint(const struct net *net,
 					     struct sk_buff *skb)
 {
 	const struct iphdr *iph = ip_hdr(skb);
@@ -646,36 +675,38 @@ static struct sk_buff *ip_extract_route_hint(const struct net *net,
 
 static void ip_list_rcv_finish(struct net *net, struct list_head *head)
 {
-	struct sk_buff *skb, *next, *hint = NULL;
-	struct dst_entry *curr_dst = NULL;
+	struct sk_buff *skb, *next, *__safec_nullable hint = NULL;
+	struct dst_entry *__safec_nullable curr_dst = NULL;
 	LIST_HEAD(sublist);
 
-	list_for_each_entry_safe(skb, next, head, list) {
-		struct net_device *dev = skb->dev;
-		struct dst_entry *dst;
+	__unsafe {
+		list_for_each_entry_safe(skb, next, head, list) {
+			struct net_device *dev = skb->dev;
+			struct dst_entry *dst;
 
-		skb_list_del_init(skb);
-		/* if ingress device is enslaved to an L3 master device pass the
-		 * skb to its handler for processing
-		 */
-		skb = l3mdev_ip_rcv(skb);
-		if (!skb)
-			continue;
-		if (ip_rcv_finish_core(net, skb, dev, hint) == NET_RX_DROP)
-			continue;
+			skb_list_del_init(skb);
+			/* if ingress device is enslaved to an L3 master device pass the
+			 * skb to its handler for processing
+			 */
+			skb = l3mdev_ip_rcv(skb);
+			if (!skb)
+				continue;
+			if (ip_rcv_finish_core(net, skb, dev, hint) == NET_RX_DROP)
+				continue;
 
-		dst = skb_dst(skb);
-		if (curr_dst != dst) {
-			hint = ip_extract_route_hint(net, skb);
+			dst = skb_dst(skb);
+			if (curr_dst != dst) {
+				hint = ip_extract_route_hint(net, skb);
 
-			/* dispatch old sublist */
-			if (!list_empty(&sublist))
-				ip_sublist_rcv_finish(&sublist);
-			/* start new sublist */
-			INIT_LIST_HEAD(&sublist);
-			curr_dst = dst;
+				/* dispatch old sublist */
+				if (!list_empty(&sublist))
+					ip_sublist_rcv_finish(&sublist);
+				/* start new sublist */
+				INIT_LIST_HEAD(&sublist);
+				curr_dst = dst;
+			}
+			list_add_tail(&skb->list, &sublist);
 		}
-		list_add_tail(&skb->list, &sublist);
 	}
 	/* dispatch final sublist */
 	ip_sublist_rcv_finish(&sublist);
@@ -684,8 +715,10 @@ static void ip_list_rcv_finish(struct net *net, struct list_head *head)
 static void ip_sublist_rcv(struct list_head *head, struct net_device *dev,
 			   struct net *net)
 {
-	NF_HOOK_LIST(NFPROTO_IPV4, NF_INET_PRE_ROUTING, net, NULL,
-		     head, dev, NULL, ip_rcv_finish);
+	__unsafe {
+		NF_HOOK_LIST(NFPROTO_IPV4, NF_INET_PRE_ROUTING, net, NULL,
+			     head, dev, NULL, ip_rcv_finish);
+	}
 	ip_list_rcv_finish(net, head);
 }
 
@@ -693,32 +726,34 @@ static void ip_sublist_rcv(struct list_head *head, struct net_device *dev,
 void ip_list_rcv(struct list_head *head, struct packet_type *pt,
 		 struct net_device *orig_dev)
 {
-	struct net_device *curr_dev = NULL;
-	struct net *curr_net = NULL;
+	struct net_device *__safec_nullable curr_dev = NULL;
+	struct net *__safec_nullable curr_net = NULL;
 	struct sk_buff *skb, *next;
 	LIST_HEAD(sublist);
 
-	list_for_each_entry_safe(skb, next, head, list) {
-		struct net_device *dev = skb->dev;
-		struct net *net = dev_net(dev);
+	__unsafe {
+		list_for_each_entry_safe(skb, next, head, list) {
+			struct net_device *dev = skb->dev;
+			struct net *net = dev_net(dev);
 
-		skb_list_del_init(skb);
-		skb = ip_rcv_core(skb, net);
-		if (skb == NULL)
-			continue;
+			skb_list_del_init(skb);
+			skb = ip_rcv_core(skb, net);
+			if (skb == NULL)
+				continue;
 
-		if (curr_dev != dev || curr_net != net) {
-			/* dispatch old sublist */
-			if (!list_empty(&sublist))
-				ip_sublist_rcv(&sublist, curr_dev, curr_net);
-			/* start new sublist */
-			INIT_LIST_HEAD(&sublist);
-			curr_dev = dev;
-			curr_net = net;
+			if (curr_dev != dev || curr_net != net) {
+				/* dispatch old sublist */
+				if (!list_empty(&sublist))
+					ip_sublist_rcv(&sublist, curr_dev, curr_net);
+				/* start new sublist */
+				INIT_LIST_HEAD(&sublist);
+				curr_dev = dev;
+				curr_net = net;
+			}
+			list_add_tail(&skb->list, &sublist);
 		}
-		list_add_tail(&skb->list, &sublist);
 	}
 	/* dispatch final sublist */
 	if (!list_empty(&sublist))
-		ip_sublist_rcv(&sublist, curr_dev, curr_net);
+		__unsafe { ip_sublist_rcv(&sublist, curr_dev, curr_net); }
 }

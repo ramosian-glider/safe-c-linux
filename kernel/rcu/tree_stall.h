@@ -63,9 +63,14 @@ static ssize_t rcu_stall_count_show(struct kobject *kobj, struct kobj_attribute 
 
 static struct kobj_attribute rcu_stall_count_attr = __ATTR_RO(rcu_stall_count);
 
-static __init int kernel_rcu_stall_sysfs_init(void)
+__unsafe static __always_inline void __kernel_rcu_stall_sysfs_init(void)
 {
 	sysfs_add_file_to_group(kernel_kobj, &rcu_stall_count_attr.attr, NULL);
+}
+
+static __init int kernel_rcu_stall_sysfs_init(void)
+{
+	__kernel_rcu_stall_sysfs_init();
 	return 0;
 }
 
@@ -161,7 +166,7 @@ static int __init check_cpu_stall_init(void)
 early_initcall(check_cpu_stall_init);
 
 /* If so specified via sysctl, panic, yielding cleaner stall-warning output. */
-static void panic_on_rcu_stall(const struct cpumask *stalled_mask,
+__unsafe static void panic_on_rcu_stall(const struct cpumask *stalled_mask,
 			       unsigned long *gsp, unsigned long gp_seq)
 {
 	static int cpu_stall;
@@ -232,7 +237,7 @@ static void zero_cpu_stall_ticks(struct rcu_data *rdp)
  * If too much time has passed in the current grace period, and if
  * so configured, go kick the relevant kthreads.
  */
-static void rcu_stall_kick_kthreads(void)
+__unsafe static void rcu_stall_kick_kthreads(void)
 {
 	unsigned long j;
 
@@ -284,12 +289,15 @@ static void rcu_print_detail_task_stall_rnp(struct rcu_node *rnp)
 	unsigned long flags;
 	struct task_struct *t;
 
+	struct list_head *__safec_nullable gp;
+
 	raw_spin_lock_irqsave_rcu_node(rnp, flags);
-	if (!rcu_preempt_blocked_readers_cgp(rnp)) {
+	gp = rnp->gp_tasks;
+	if (!gp || !rcu_preempt_blocked_readers_cgp(rnp)) {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
 		return;
 	}
-	t = list_entry(rnp->gp_tasks->prev,
+	t = list_entry(gp->prev,
 		       struct task_struct, rcu_node_entry);
 	list_for_each_entry_continue(t, &rnp->blkd_tasks, rcu_node_entry) {
 		/*
@@ -354,14 +362,17 @@ static int rcu_print_task_stall(struct rcu_node *rnp, unsigned long flags)
 	struct task_struct *t;
 	struct task_struct *ts[8];
 
+	struct list_head *__safec_nullable gp;
+
 	lockdep_assert_irqs_disabled();
-	if (!rcu_preempt_blocked_readers_cgp(rnp)) {
+	gp = rnp->gp_tasks;
+	if (!gp || !rcu_preempt_blocked_readers_cgp(rnp)) {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
 		return 0;
 	}
 	pr_err("\tTasks blocked on level-%d rcu_node (CPUs %d-%d):",
 	       rnp->level, rnp->grplo, rnp->grphi);
-	t = list_entry(rnp->gp_tasks->prev,
+	t = list_entry(gp->prev,
 		       struct task_struct, rcu_node_entry);
 	list_for_each_entry_continue(t, &rnp->blkd_tasks, rcu_node_entry) {
 		get_task_struct(t);
@@ -419,7 +430,7 @@ static int rcu_print_task_stall(struct rcu_node *rnp, unsigned long flags)
  * that don't support NMI-based stack dumps.  The NMI-triggered stack
  * traces are more accurate because they are printed by the target CPU.
  */
-static void rcu_dump_cpu_stacks(unsigned long gp_seq)
+__unsafe static void rcu_dump_cpu_stacks(unsigned long gp_seq)
 {
 	int cpu;
 	unsigned long flags;
@@ -483,7 +494,7 @@ static bool rcu_is_gp_kthread_starving(unsigned long *jp)
 static bool rcu_is_rcuc_kthread_starving(struct rcu_data *rdp, unsigned long *jp)
 {
 	int cpu;
-	struct task_struct *rcuc;
+	struct task_struct *__safec_nullable rcuc;
 	unsigned long j;
 
 	rcuc = rdp->rcu_cpu_kthread_task;
@@ -540,12 +551,12 @@ static void print_cpu_stat_info(int cpu)
  *
  * Also print out idle info.
  */
-static void print_cpu_stall_info(int cpu)
+__unsafe static void print_cpu_stall_info(int cpu)
 {
 	unsigned long delta;
 	bool falsepositive;
 	struct rcu_data *rdp = per_cpu_ptr(&rcu_data, cpu);
-	char *ticks_title;
+	const char *ticks_title;
 	unsigned long ticks_value;
 	bool rcuc_starved;
 	unsigned long j;
@@ -594,7 +605,7 @@ static void print_cpu_stall_info(int cpu)
 static void rcu_check_gp_kthread_starvation(void)
 {
 	int cpu;
-	struct task_struct *gpk = rcu_state.gp_kthread;
+	struct task_struct *__safec_nullable gpk = rcu_state.gp_kthread;
 	unsigned long j;
 
 	if (rcu_is_gp_kthread_starving(&j)) {
@@ -626,7 +637,7 @@ static void rcu_check_gp_kthread_starvation(void)
 /* Complain about missing wakeups from expired fqs wait timer */
 static void rcu_check_gp_kthread_expired_fqs_timer(void)
 {
-	struct task_struct *gpk = rcu_state.gp_kthread;
+	struct task_struct *__safec_nullable gpk = rcu_state.gp_kthread;
 	short gp_state;
 	unsigned long jiffies_fqs;
 	int cpu;
@@ -653,7 +664,7 @@ static void rcu_check_gp_kthread_expired_fqs_timer(void)
 	}
 }
 
-static void print_other_cpu_stall(unsigned long gp_seq, unsigned long gps)
+__unsafe static void print_other_cpu_stall(unsigned long gp_seq, unsigned long gps)
 {
 	int cpu;
 	unsigned long flags;
@@ -799,7 +810,7 @@ static void print_cpu_stall(unsigned long gp_seq, unsigned long gps)
 static bool csd_lock_suppress_rcu_stall;
 module_param(csd_lock_suppress_rcu_stall, bool, 0644);
 
-static void check_cpu_stall(struct rcu_data *rdp)
+__unsafe static void check_cpu_stall(struct rcu_data *rdp)
 {
 	bool self_detected;
 	unsigned long gs1;
@@ -875,7 +886,8 @@ static void check_cpu_stall(struct rcu_data *rdp)
 		++rcu_stall_count;
 #endif
 
-		rcu_stall_notifier_call_chain(RCU_STALL_NOTIFY_NORM, (void *)j - gps);
+		rcu_stall_notifier_call_chain(RCU_STALL_NOTIFY_NORM,
+					      __unsafe_forge_single(void *, j - gps));
 		if (READ_ONCE(csd_lock_suppress_rcu_stall) && csd_lock_is_stuck()) {
 			pr_err("INFO: %s detected stall, but suppressed full report due to a stuck CSD-lock.\n", rcu_state.name);
 		} else if (self_detected) {
@@ -917,7 +929,7 @@ static void check_cpu_stall(struct rcu_data *rdp)
  * for high-rate usage.  On the other hand, if cpup is non-NULL, each
  * rcu_node structure's ->lock is acquired, ruling out high-rate usage.
  */
-bool rcu_check_boost_fail(unsigned long gp_state, int *cpup)
+__unsafe bool rcu_check_boost_fail(unsigned long gp_state, int *cpup)
 {
 	bool atb = false;
 	int cpu;
@@ -965,7 +977,7 @@ static noinline_for_stack void show_rcu_state(void)
 	unsigned long jr;
 	unsigned long js;
 	unsigned long jw;
-	struct task_struct *t = READ_ONCE(rcu_state.gp_kthread);
+	struct task_struct *__safec_nullable t = READ_ONCE(rcu_state.gp_kthread);
 
 	j = jiffies;
 	ja = j - data_race(READ_ONCE(rcu_state.gp_activity));
@@ -1040,7 +1052,7 @@ EXPORT_SYMBOL_GPL(show_rcu_gp_kthreads);
  * This function checks for grace-period requests that fail to motivate
  * RCU to come out of its idle mode.
  */
-static void rcu_check_gp_start_stall(struct rcu_node *rnp, const unsigned long gpssdelay)
+__unsafe static void rcu_check_gp_start_stall(struct rcu_node *rnp, const unsigned long gpssdelay)
 {
 	unsigned long flags;
 	unsigned long j;

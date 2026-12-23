@@ -140,13 +140,13 @@ static void		 ip_do_redirect(struct dst_entry *dst, struct sock *sk,
 					struct sk_buff *skb);
 static void		ipv4_dst_destroy(struct dst_entry *dst);
 
-static u32 *ipv4_cow_metrics(struct dst_entry *dst, unsigned long old)
+static u32 *__safec_nullable ipv4_cow_metrics(struct dst_entry *dst, unsigned long old)
 {
 	WARN_ON(1);
 	return NULL;
 }
 
-static struct neighbour *ipv4_dst_neigh_lookup(const struct dst_entry *dst,
+static struct neighbour *__safec_nullable ipv4_dst_neigh_lookup(const struct dst_entry *dst,
 					       struct sk_buff *skb,
 					       const void *daddr);
 static void ipv4_confirm_neigh(const struct dst_entry *dst, const void *daddr);
@@ -197,14 +197,16 @@ static DEFINE_PER_CPU(struct rt_cache_stat, rt_cache_stat);
 #endif
 
 #ifdef CONFIG_PROC_FS
-static void *rt_cache_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable rt_cache_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	if (*pos)
 		return NULL;
-	return SEQ_START_TOKEN;
+	__unsafe {
+		return __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
-static void *rt_cache_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable rt_cache_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	++*pos;
 	return NULL;
@@ -231,12 +233,14 @@ static const struct seq_operations rt_cache_seq_ops = {
 	.show   = rt_cache_seq_show,
 };
 
-static void *rt_cpu_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable rt_cpu_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	int cpu;
 
 	if (*pos == 0)
-		return SEQ_START_TOKEN;
+		__unsafe {
+			return __unsafe_forge_single(void *, SEQ_START_TOKEN);
+		}
 
 	for (cpu = *pos-1; cpu < nr_cpu_ids; ++cpu) {
 		if (!cpu_possible(cpu))
@@ -247,7 +251,7 @@ static void *rt_cpu_seq_start(struct seq_file *seq, loff_t *pos)
 	return NULL;
 }
 
-static void *rt_cpu_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable rt_cpu_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	int cpu;
 
@@ -269,7 +273,11 @@ static void rt_cpu_seq_stop(struct seq_file *seq, void *v)
 
 static int rt_cpu_seq_show(struct seq_file *seq, void *v)
 {
-	struct rt_cache_stat *st = v;
+	struct rt_cache_stat *__single st;
+
+	__unsafe {
+		st = v;
+	}
 
 	if (v == SEQ_START_TOKEN) {
 		seq_puts(seq, "entries  in_hit   in_slow_tot in_slow_mc in_no_route in_brd   in_martian_dst in_martian_src out_hit  out_slow_tot out_slow_mc gc_total gc_ignored gc_goal_miss gc_dst_overflow in_hlist_search out_hlist_search\n");
@@ -409,29 +417,31 @@ void rt_cache_flush(struct net *net)
 	rt_genid_bump_ipv4(net);
 }
 
-static struct neighbour *ipv4_dst_neigh_lookup(const struct dst_entry *dst,
+static struct neighbour *__safec_nullable ipv4_dst_neigh_lookup(const struct dst_entry *dst,
 					       struct sk_buff *skb,
 					       const void *daddr)
 {
 	const struct rtable *rt = container_of(dst, struct rtable, dst);
 	struct net_device *dev;
-	struct neighbour *n;
+	struct neighbour *__safec_nullable n;
 
 	rcu_read_lock();
 	dev = dst_dev_rcu(dst);
-	if (likely(rt->rt_gw_family == AF_INET)) {
-		n = ip_neigh_gw4(dev, rt->rt_gw4);
-	} else if (rt->rt_gw_family == AF_INET6) {
-		n = ip_neigh_gw6(dev, &rt->rt_gw6);
-        } else {
-		__be32 pkey;
+	__unsafe {
+		if (likely(rt->rt_gw_family == AF_INET)) {
+			n = ip_neigh_gw4(dev, rt->rt_gw4);
+		} else if (rt->rt_gw_family == AF_INET6) {
+			n = ip_neigh_gw6(dev, &rt->rt_gw6);
+		} else {
+			__be32 pkey;
 
-		pkey = skb ? ip_hdr(skb)->daddr : *((__be32 *) daddr);
-		n = ip_neigh_gw4(dev, pkey);
+			pkey = skb ? ip_hdr(skb)->daddr : *((const __be32 *) daddr);
+			n = ip_neigh_gw4(dev, pkey);
+		}
+
+		if (!IS_ERR(n) && !refcount_inc_not_zero(&n->refcnt))
+			n = NULL;
 	}
-
-	if (!IS_ERR(n) && !refcount_inc_not_zero(&n->refcnt))
-		n = NULL;
 
 	rcu_read_unlock();
 
@@ -442,26 +452,29 @@ static void ipv4_confirm_neigh(const struct dst_entry *dst, const void *daddr)
 {
 	const struct rtable *rt = container_of(dst, struct rtable, dst);
 	struct net_device *dev = dst_dev(dst);
-	const __be32 *pkey = daddr;
+	const __be32 *__single pkey;
 
-	if (rt->rt_gw_family == AF_INET) {
-		pkey = (const __be32 *)&rt->rt_gw4;
-	} else if (IS_ENABLED(CONFIG_IPV6) && rt->rt_gw_family == AF_INET6) {
-		return __ipv6_confirm_neigh(dev, &rt->rt_gw6);
-	} else if (!daddr ||
-		 (rt->rt_flags &
-		  (RTCF_MULTICAST | RTCF_BROADCAST | RTCF_LOCAL))) {
-		return;
+	__unsafe {
+		pkey = daddr;
+		if (rt->rt_gw_family == AF_INET) {
+			pkey = (const __be32 *)&rt->rt_gw4;
+		} else if (IS_ENABLED(CONFIG_IPV6) && rt->rt_gw_family == AF_INET6) {
+			return __ipv6_confirm_neigh(dev, &rt->rt_gw6);
+		} else if (!daddr ||
+			 (rt->rt_flags &
+			  (RTCF_MULTICAST | RTCF_BROADCAST | RTCF_LOCAL))) {
+			return;
+		}
+		__ipv4_confirm_neigh(dev, *(__force const u32 *)pkey);
 	}
-	__ipv4_confirm_neigh(dev, *(__force u32 *)pkey);
 }
 
 /* Hash tables of size 2048..262144 depending on RAM size.
  * Each bucket uses 8 bytes.
  */
 static u32 ip_idents_mask __read_mostly;
-static atomic_t *ip_idents __read_mostly;
-static u32 *ip_tstamps __read_mostly;
+static atomic_t *__safec_nullable __bidi_indexable ip_idents __read_mostly;
+static u32 *__safec_nullable __bidi_indexable ip_tstamps __read_mostly;
 
 /* In order to protect privacy, we add a perturbation to identifiers
  * if one generator is seldom used. This makes hard for an attacker
@@ -475,8 +488,14 @@ static u32 ip_idents_reserve(u32 hash, int segs)
 	u32 delta = 0;
 
 	bucket = hash & ip_idents_mask;
-	p_tstamp = ip_tstamps + bucket;
-	p_id = ip_idents + bucket;
+	if (unlikely(!ip_tstamps))
+		return 0;
+	if (unlikely(!ip_idents))
+		return 0;
+	__unsafe {
+		p_tstamp = ip_tstamps + bucket;
+		p_id = ip_idents + bucket;
+	}
 	old = READ_ONCE(*p_tstamp);
 
 	if (old != now && cmpxchg(p_tstamp, old, now) == old)
@@ -531,12 +550,17 @@ static void __build_flow_key(const struct net *net, struct flowi4 *fl4,
 static void build_skb_flow_key(struct flowi4 *fl4, const struct sk_buff *skb,
 			       const struct sock *sk)
 {
-	const struct net *net = dev_net(skb->dev);
+	const struct net *net;
 	const struct iphdr *iph = ip_hdr(skb);
-	int oif = skb->dev->ifindex;
+	int oif;
 	u8 prot = iph->protocol;
 	u32 mark = skb->mark;
 	__u8 tos = iph->tos;
+
+	__unsafe {
+		net = dev_net(skb->dev);
+		oif = skb->dev->ifindex;
+	}
 
 	__build_flow_key(net, fl4, sk, iph, oif, tos, prot, mark, 0);
 }
@@ -589,21 +613,25 @@ static void fnhe_flush_routes(struct fib_nh_exception *fnhe)
 	struct rtable *rt;
 
 	rt = rcu_dereference(fnhe->fnhe_rth_input);
-	if (rt) {
-		RCU_INIT_POINTER(fnhe->fnhe_rth_input, NULL);
-		fnhe_retire_route(rt);
-	}
-	rt = rcu_dereference(fnhe->fnhe_rth_output);
-	if (rt) {
-		RCU_INIT_POINTER(fnhe->fnhe_rth_output, NULL);
-		fnhe_retire_route(rt);
+	__unsafe {
+		if (rt) {
+			RCU_INIT_POINTER(fnhe->fnhe_rth_input, NULL);
+			fnhe_retire_route(rt);
+		}
+		rt = rcu_dereference(fnhe->fnhe_rth_output);
+		if (rt) {
+			RCU_INIT_POINTER(fnhe->fnhe_rth_output, NULL);
+			fnhe_retire_route(rt);
+		}
 	}
 }
 
 static void fnhe_remove_oldest(struct fnhe_hash_bucket *hash)
 {
-	struct fib_nh_exception __rcu **fnhe_p, **oldest_p;
-	struct fib_nh_exception *fnhe, *oldest = NULL;
+	struct fib_nh_exception __rcu **fnhe_p;
+	struct fib_nh_exception __rcu *__single *__safec_nullable oldest_p = NULL;
+	struct fib_nh_exception *fnhe;
+	struct fib_nh_exception *__safec_nullable oldest = NULL;
 
 	for (fnhe_p = &hash->chain; ; fnhe_p = &fnhe->fnhe_next) {
 		fnhe = rcu_dereference_protected(*fnhe_p,
@@ -620,15 +648,17 @@ static void fnhe_remove_oldest(struct fnhe_hash_bucket *hash)
 	/* Clear oldest->fnhe_daddr to prevent this fnhe from being
 	 * rebound with new dsts in rt_bind_exception().
 	 */
-	oldest->fnhe_daddr = 0;
-	fnhe_flush_routes(oldest);
-	*oldest_p = oldest->fnhe_next;
-	kfree_rcu(oldest, rcu);
+	__unsafe {
+		oldest->fnhe_daddr = 0;
+		fnhe_flush_routes(oldest);
+		*oldest_p = oldest->fnhe_next;
+		kfree_rcu(oldest, rcu);
+	}
 }
 
 static u32 fnhe_hashfun(__be32 daddr)
 {
-	static siphash_aligned_key_t fnhe_hash_key;
+	__unsafe static siphash_aligned_key_t fnhe_hash_key;
 	u64 hval;
 
 	net_get_random_once(&fnhe_hash_key, sizeof(fnhe_hash_key));
@@ -784,11 +814,15 @@ static void __ip_do_redirect(struct rtable *rt, struct sk_buff *skb, struct flow
 {
 	__be32 new_gw = icmp_hdr(skb)->un.gateway;
 	__be32 old_gw = ip_hdr(skb)->saddr;
-	struct net_device *dev = skb->dev;
+	struct net_device *dev;
 	struct in_device *in_dev;
 	struct fib_result res;
 	struct neighbour *n;
 	struct net *net;
+
+	__unsafe {
+		dev = skb->dev;
+	}
 
 	switch (icmp_hdr(skb)->code & 7) {
 	case ICMP_REDIR_NET:
@@ -829,7 +863,9 @@ static void __ip_do_redirect(struct rtable *rt, struct sk_buff *skb, struct flow
 		n = ipv4_neigh_create(rt->dst.dev, &new_gw);
 	if (!IS_ERR(n)) {
 		if (!(READ_ONCE(n->nud_state) & NUD_VALID)) {
-			neigh_event_send(n, NULL);
+			__unsafe {
+				neigh_event_send(n, NULL);
+			}
 		} else {
 			if (fib_lookup(net, fl4, &res, 0) == 0) {
 				struct fib_nh_common *nhc;
@@ -842,7 +878,9 @@ static void __ip_do_redirect(struct rtable *rt, struct sk_buff *skb, struct flow
 			}
 			if (kill_route)
 				WRITE_ONCE(rt->dst.obsolete, DST_OBSOLETE_KILL);
-			call_netevent_notifiers(NETEVENT_NEIGH_UPDATE, n);
+			__unsafe {
+				call_netevent_notifiers(NETEVENT_NEIGH_UPDATE, n);
+			}
 		}
 		neigh_release(n);
 	}
@@ -851,9 +889,15 @@ static void __ip_do_redirect(struct rtable *rt, struct sk_buff *skb, struct flow
 reject_redirect:
 #ifdef CONFIG_IP_ROUTE_VERBOSE
 	if (IN_DEV_LOG_MARTIANS(in_dev)) {
-		const struct iphdr *iph = (const struct iphdr *) skb->data;
-		__be32 daddr = iph->daddr;
-		__be32 saddr = iph->saddr;
+		const struct iphdr *iph;
+		__be32 daddr;
+		__be32 saddr;
+
+		__unsafe {
+			iph = (const struct iphdr *) skb->data;
+		}
+		daddr = iph->daddr;
+		saddr = iph->saddr;
 
 		net_info_ratelimited("Redirect from %pI4 on %s about %pI4 ignored\n"
 				     "  Advised path = %pI4 -> %pI4\n",
@@ -868,12 +912,20 @@ static void ip_do_redirect(struct dst_entry *dst, struct sock *sk, struct sk_buf
 {
 	struct rtable *rt;
 	struct flowi4 fl4;
-	const struct iphdr *iph = (const struct iphdr *) skb->data;
-	struct net *net = dev_net(skb->dev);
-	int oif = skb->dev->ifindex;
-	u8 prot = iph->protocol;
+	const struct iphdr *iph;
+	struct net *net;
+	int oif;
+	u8 prot;
 	u32 mark = skb->mark;
-	__u8 tos = iph->tos;
+	__u8 tos;
+
+	__unsafe {
+		iph = (const struct iphdr *) skb->data;
+		net = dev_net(skb->dev);
+		oif = skb->dev->ifindex;
+	}
+	prot = iph->protocol;
+	tos = iph->tos;
 
 	rt = dst_rtable(dst);
 
@@ -965,9 +1017,11 @@ void ip_rt_send_redirect(struct sk_buff *skb)
 		++peer->n_redirects;
 		if (IS_ENABLED(CONFIG_IP_ROUTE_VERBOSE) && log_martians &&
 		    peer->n_redirects == ip_rt_redirect_number)
-			net_warn_ratelimited("host %pI4/if%d ignores redirects for %pI4 to %pI4\n",
-					     &ip_hdr(skb)->saddr, inet_iif(skb),
-					     &ip_hdr(skb)->daddr, &gw);
+			__unsafe {
+				net_warn_ratelimited("host %pI4/if%d ignores redirects for %pI4 to %pI4\n",
+						     &ip_hdr(skb)->saddr, inet_iif(skb),
+						     &ip_hdr(skb)->daddr, &gw);
+			}
 	}
 out_unlock:
 	rcu_read_unlock();
@@ -976,7 +1030,7 @@ out_unlock:
 static int ip_error(struct sk_buff *skb)
 {
 	struct rtable *rt = skb_rtable(skb);
-	struct net_device *dev = skb->dev;
+	struct net_device *dev;
 	struct in_device *in_dev;
 	struct inet_peer *peer;
 	unsigned long now;
@@ -985,10 +1039,13 @@ static int ip_error(struct sk_buff *skb)
 	bool send;
 	int code;
 
-	if (netif_is_l3_master(skb->dev)) {
-		dev = __dev_get_by_index(dev_net(skb->dev), IPCB(skb)->iif);
-		if (!dev)
-			goto out;
+	__unsafe {
+		dev = skb->dev;
+		if (netif_is_l3_master(skb->dev)) {
+			dev = __dev_get_by_index(dev_net(skb->dev), IPCB(skb)->iif);
+			if (!dev)
+				goto out;
+		}
 	}
 
 	in_dev = __in_dev_get_rcu(dev);
@@ -1031,8 +1088,10 @@ static int ip_error(struct sk_buff *skb)
 	}
 
 	rcu_read_lock();
-	peer = inet_getpeer_v4(net->ipv4.peers, ip_hdr(skb)->saddr,
-			       l3mdev_master_ifindex_rcu(skb->dev));
+	__unsafe {
+		peer = inet_getpeer_v4(net->ipv4.peers, ip_hdr(skb)->saddr,
+				       l3mdev_master_ifindex_rcu(skb->dev));
+	}
 	send = true;
 	if (peer) {
 		now = jiffies;
@@ -1084,7 +1143,9 @@ static void __ip_rt_update_pmtu(struct rtable *rt, struct flowi4 *fl4, u32 mtu)
 	if (fib_lookup(net, fl4, &res, 0) == 0) {
 		struct fib_nh_common *nhc;
 
-		fib_select_path(net, &res, fl4, NULL);
+		__unsafe {
+			fib_select_path(net, &res, fl4, NULL);
+		}
 #ifdef CONFIG_IP_ROUTE_MULTIPATH
 		if (fib_info_num_path(res.fi) > 1) {
 			int nhsel;
@@ -1117,8 +1178,10 @@ static void ip_rt_update_pmtu(struct dst_entry *dst, struct sock *sk,
 	ip_rt_build_flow_key(&fl4, sk, skb);
 
 	/* Don't make lookup fail for bridged encapsulations */
-	if (skb && netif_is_any_bridge_port(skb->dev))
-		fl4.flowi4_oif = 0;
+	__unsafe {
+		if (skb && netif_is_any_bridge_port(skb->dev))
+			fl4.flowi4_oif = 0;
+	}
 
 	__ip_rt_update_pmtu(rt, &fl4, mtu);
 }
@@ -1126,10 +1189,14 @@ static void ip_rt_update_pmtu(struct dst_entry *dst, struct sock *sk,
 void ipv4_update_pmtu(struct sk_buff *skb, struct net *net, u32 mtu,
 		      int oif, u8 protocol)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	struct flowi4 fl4;
 	struct rtable *rt;
 	u32 mark = IP4_REPLY_MARK(net, skb->mark);
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
 
 	__build_flow_key(net, &fl4, NULL, iph, oif, iph->tos, protocol, mark,
 			 0);
@@ -1143,9 +1210,13 @@ EXPORT_SYMBOL_GPL(ipv4_update_pmtu);
 
 static void __ipv4_sk_update_pmtu(struct sk_buff *skb, struct sock *sk, u32 mtu)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	struct flowi4 fl4;
 	struct rtable *rt;
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
 
 	__build_flow_key(sock_net(sk), &fl4, sk, iph, 0, 0, 0, 0, 0);
 
@@ -1161,14 +1232,20 @@ static void __ipv4_sk_update_pmtu(struct sk_buff *skb, struct sock *sk, u32 mtu)
 
 void ipv4_sk_update_pmtu(struct sk_buff *skb, struct sock *sk, u32 mtu)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	struct flowi4 fl4;
 	struct rtable *rt;
 	struct dst_entry *odst = NULL;
 	bool new = false;
 	struct net *net = sock_net(sk);
 
-	bh_lock_sock(sk);
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
+
+	__unsafe {
+		bh_lock_sock(sk);
+	}
 
 	if (!ip_sk_accept_pmtu(sk))
 		goto out;
@@ -1208,16 +1285,22 @@ void ipv4_sk_update_pmtu(struct sk_buff *skb, struct sock *sk, u32 mtu)
 		sk_dst_set(sk, &rt->dst);
 
 out:
-	bh_unlock_sock(sk);
+	__unsafe {
+		bh_unlock_sock(sk);
+	}
 	dst_release(odst);
 }
 
 void ipv4_redirect(struct sk_buff *skb, struct net *net,
 		   int oif, u8 protocol)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	struct flowi4 fl4;
 	struct rtable *rt;
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
 
 	__build_flow_key(net, &fl4, NULL, iph, oif, iph->tos, protocol, 0, 0);
 	rt = __ip_route_output_key(net, &fl4);
@@ -1230,10 +1313,14 @@ EXPORT_SYMBOL_GPL(ipv4_redirect);
 
 void ipv4_sk_redirect(struct sk_buff *skb, struct sock *sk)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	struct flowi4 fl4;
 	struct rtable *rt;
 	struct net *net = sock_net(sk);
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
 
 	__build_flow_key(net, &fl4, sk, iph, 0, 0, 0, 0, 0);
 	rt = __ip_route_output_key(net, &fl4);
@@ -1258,7 +1345,9 @@ INDIRECT_CALLABLE_SCOPE struct dst_entry *ipv4_dst_check(struct dst_entry *dst,
 	 */
 	if (READ_ONCE(dst->obsolete) != DST_OBSOLETE_FORCE_CHK ||
 	    rt_is_expired(rt))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	return dst;
 }
 EXPORT_INDIRECT_CALLABLE(ipv4_dst_check);
@@ -1283,8 +1372,10 @@ static void ipv4_send_dest_unreach(struct sk_buff *skb)
 		parm.opt.optlen = ip_hdr(skb)->ihl * 4 - sizeof(struct iphdr);
 
 		rcu_read_lock();
-		dev = skb->dev ? skb->dev : skb_rtable(skb)->dst.dev;
-		res = __ip_options_compile(dev_net(dev), &parm.opt, skb, NULL);
+		__unsafe {
+			dev = skb->dev ? skb->dev : skb_rtable(skb)->dst.dev;
+			res = __ip_options_compile(dev_net(dev), &parm.opt, skb, NULL);
+		}
 		rcu_read_unlock();
 
 		if (res)
@@ -1306,9 +1397,11 @@ static void ipv4_link_failure(struct sk_buff *skb)
 
 static int ip_rt_bug(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
-	pr_debug("%s: %pI4 -> %pI4, %s\n",
-		 __func__, &ip_hdr(skb)->saddr, &ip_hdr(skb)->daddr,
-		 skb->dev ? skb->dev->name : "?");
+	__unsafe {
+		pr_debug("%s: %pI4 -> %pI4, %s\n",
+			 __func__, &ip_hdr(skb)->saddr, &ip_hdr(skb)->daddr,
+			 skb->dev ? skb->dev->name : "?");
+	}
 	kfree_skb(skb);
 	WARN_ON_ONCE(1);
 	return 0;
@@ -1340,7 +1433,11 @@ void ip_rt_get_source(u8 *addr, struct sk_buff *skb, struct rtable *rt)
 			.saddr = iph->saddr,
 			.flowi4_dscp = ip4h_dscp(iph),
 			.flowi4_oif = dev->ifindex,
-			.flowi4_iif = skb->dev->ifindex,
+			.flowi4_iif = ({
+				int __iif;
+				__unsafe { __iif = skb->dev->ifindex; }
+				__iif;
+			}),
 			.flowi4_mark = skb->mark,
 		};
 
@@ -1353,7 +1450,9 @@ void ip_rt_get_source(u8 *addr, struct sk_buff *skb, struct rtable *rt)
 	}
 	rcu_read_unlock();
 
-	memcpy(addr, &src, 4);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(u8 *, addr, 4), &src, 4);
+	}
 }
 
 #ifdef CONFIG_IP_ROUTE_CLASSID
@@ -1410,7 +1509,9 @@ static void ip_del_fnhe(struct fib_nh_common *nhc, __be32 daddr)
 			 */
 			fnhe->fnhe_daddr = 0;
 			fnhe_flush_routes(fnhe);
-			kfree_rcu(fnhe, rcu);
+			__unsafe {
+				kfree_rcu(fnhe, rcu);
+			}
 			break;
 		}
 		fnhe_p = &fnhe->fnhe_next;
@@ -1421,7 +1522,7 @@ static void ip_del_fnhe(struct fib_nh_common *nhc, __be32 daddr)
 	spin_unlock_bh(&fnhe_lock);
 }
 
-static struct fib_nh_exception *find_exception(struct fib_nh_common *nhc,
+static struct fib_nh_exception *__safec_nullable find_exception(struct fib_nh_common *nhc,
 					       __be32 daddr)
 {
 	struct fnhe_hash_bucket *hash = rcu_dereference(nhc->nhc_exceptions);
@@ -1531,18 +1632,20 @@ static bool rt_cache_route(struct fib_nh_common *nhc, struct rtable *rt)
 	struct rtable *orig, *prev, **p;
 	bool ret = true;
 
-	if (rt_is_input_route(rt)) {
-		p = (struct rtable **)&nhc->nhc_rth_input;
-	} else {
-		p = (struct rtable **)raw_cpu_ptr(nhc->nhc_pcpu_rth_output);
-	}
-	orig = *p;
+	__unsafe {
+		if (rt_is_input_route(rt)) {
+			p = (struct rtable **)&nhc->nhc_rth_input;
+		} else {
+			p = (struct rtable **)raw_cpu_ptr(nhc->nhc_pcpu_rth_output);
+		}
+		orig = *p;
 
-	/* hold dst before doing cmpxchg() to avoid race condition
-	 * on this dst
-	 */
-	dst_hold(&rt->dst);
-	prev = cmpxchg(p, orig, rt);
+		/* hold dst before doing cmpxchg() to avoid race condition
+		 * on this dst
+		 */
+		dst_hold(&rt->dst);
+		prev = cmpxchg(p, orig, rt);
+	}
 	if (prev == orig) {
 		if (orig) {
 			rt_add_uncached_list(orig);
@@ -1613,9 +1716,11 @@ void rt_flush_dev(struct net_device *dev)
 			    READ_ONCE(rt_dev->reg_state) != NETREG_UNREGISTERED)
 				continue;
 
-			rcu_assign_pointer(rt->dst.dev_rcu, blackhole_netdev);
-			netdev_ref_replace(rt_dev, blackhole_netdev,
-					   &rt->dst.dev_tracker, GFP_ATOMIC);
+			__unsafe {
+				rcu_assign_pointer(rt->dst.dev_rcu, blackhole_netdev);
+				netdev_ref_replace(rt_dev, blackhole_netdev,
+						   &rt->dst.dev_tracker, GFP_ATOMIC);
+			}
 			list_del_init(&rt->dst.rt_uncached);
 		}
 		spin_unlock_bh(&ul->lock);
@@ -1692,10 +1797,12 @@ struct rtable *rt_dst_alloc(struct net_device *dev,
 			    unsigned int flags, u16 type,
 			    bool noxfrm)
 {
-	struct rtable *rt;
+	struct rtable *__single rt;
 
-	rt = dst_alloc(&ipv4_dst_ops, dev, DST_OBSOLETE_FORCE_CHK,
-		       (noxfrm ? DST_NOXFRM : 0));
+	__unsafe {
+		rt = dst_alloc(&ipv4_dst_ops, dev, DST_OBSOLETE_FORCE_CHK,
+			       (noxfrm ? DST_NOXFRM : 0));
+	}
 
 	if (rt) {
 		rt->rt_genid = rt_genid_ipv4(dev_net(dev));
@@ -1720,10 +1827,12 @@ EXPORT_SYMBOL(rt_dst_alloc);
 
 struct rtable *rt_dst_clone(struct net_device *dev, struct rtable *rt)
 {
-	struct rtable *new_rt;
+	struct rtable *__single new_rt;
 
-	new_rt = dst_alloc(&ipv4_dst_ops, dev, DST_OBSOLETE_FORCE_CHK,
-			   rt->dst.flags);
+	__unsafe {
+		new_rt = dst_alloc(&ipv4_dst_ops, dev, DST_OBSOLETE_FORCE_CHK,
+				   rt->dst.flags);
+	}
 
 	if (new_rt) {
 		new_rt->rt_genid = rt_genid_ipv4(dev_net(dev));
@@ -2342,8 +2451,10 @@ ip_route_input_slow(struct sk_buff *skb, __be32 daddr, __be32 saddr,
 		goto martian_source;
 	}
 
-	res->fi = NULL;
-	res->table = NULL;
+	__unsafe {
+		res->fi = NULL;
+		res->table = NULL;
+	}
 	if (ipv4_is_lbcast(daddr) || (saddr == 0 && daddr == 0))
 		goto brd_input;
 
@@ -2433,8 +2544,10 @@ ip_route_input_slow(struct sk_buff *skb, __be32 daddr, __be32 saddr,
 	}
 
 make_route:
-	reason = ip_mkroute_input(skb, res, in_dev, daddr, saddr, dscp,
-				  flkeys);
+	__unsafe {
+		reason = ip_mkroute_input(skb, res, in_dev, daddr, saddr, dscp,
+					  flkeys);
+	}
 
 out:
 	return reason;
@@ -2511,8 +2624,10 @@ local_input:
 no_route:
 	RT_CACHE_STAT_INC(in_no_route);
 	res->type = RTN_UNREACHABLE;
-	res->fi = NULL;
-	res->table = NULL;
+	__unsafe {
+		res->fi = NULL;
+		res->table = NULL;
+	}
 	goto local_input;
 
 	/*
@@ -2568,7 +2683,9 @@ ip_route_input_rcu(struct sk_buff *skb, __be32 daddr, __be32 saddr,
 		if (!our && netif_is_l3_slave(dev)) {
 			struct in_device *l3_in_dev;
 
-			l3_in_dev = __in_dev_get_rcu(skb->dev);
+			__unsafe {
+				l3_in_dev = __in_dev_get_rcu(skb->dev);
+			}
 			if (l3_in_dev)
 				our = ip_check_mc_rcu(l3_in_dev, daddr, saddr,
 						      ip_hdr(skb)->protocol);
@@ -2620,13 +2737,17 @@ static struct rtable *__mkroute_output(const struct fib_result *res,
 
 	in_dev = __in_dev_get_rcu(dev_out);
 	if (!in_dev)
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 
 	if (likely(!IN_DEV_ROUTE_LOCALNET(in_dev)))
 		if (ipv4_is_loopback(fl4->saddr) &&
 		    !(dev_out->flags & IFF_LOOPBACK) &&
 		    !netif_is_l3_master(dev_out))
-			return ERR_PTR(-EINVAL);
+			__unsafe {
+				return ERR_PTR(-EINVAL);
+			}
 
 	if (ipv4_is_lbcast(fl4->daddr)) {
 		type = RTN_BROADCAST;
@@ -2636,7 +2757,9 @@ static struct rtable *__mkroute_output(const struct fib_result *res,
 	} else if (ipv4_is_multicast(fl4->daddr)) {
 		type = RTN_MULTICAST;
 	} else if (ipv4_is_zeronet(fl4->daddr)) {
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 	}
 
 	if (dev_out->flags & IFF_LOOPBACK)
@@ -2702,7 +2825,9 @@ add:
 	rth = rt_dst_alloc(dev_out, flags, type,
 			   IN_DEV_ORCONF(in_dev, NOXFRM));
 	if (!rth)
-		return ERR_PTR(-ENOBUFS);
+		__unsafe {
+			return ERR_PTR(-ENOBUFS);
+		}
 
 	rth->rt_iif = orig_oif;
 
@@ -2738,21 +2863,23 @@ add:
 struct rtable *ip_route_output_key_hash(struct net *net, struct flowi4 *fl4,
 					const struct sk_buff *skb)
 {
-	struct fib_result res = {
-		.type		= RTN_UNSPEC,
-		.fi		= NULL,
-		.table		= NULL,
-		.tclassid	= 0,
-	};
-	struct rtable *rth;
+	__unsafe {
+		struct fib_result res = {
+			.type		= RTN_UNSPEC,
+			.fi		= NULL,
+			.table		= NULL,
+			.tclassid	= 0,
+		};
+		struct rtable *rth;
 
-	fl4->flowi4_iif = LOOPBACK_IFINDEX;
+		fl4->flowi4_iif = LOOPBACK_IFINDEX;
 
-	rcu_read_lock();
-	rth = ip_route_output_key_hash_rcu(net, fl4, &res, skb);
-	rcu_read_unlock();
+		rcu_read_lock();
+		rth = ip_route_output_key_hash_rcu(net, fl4, &res, skb);
+		rcu_read_unlock();
 
-	return rth;
+		return rth;
+	}
 }
 EXPORT_SYMBOL_GPL(ip_route_output_key_hash);
 
@@ -2763,17 +2890,21 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 	struct net_device *dev_out = NULL;
 	int orig_oif = fl4->flowi4_oif;
 	unsigned int flags = 0;
-	struct rtable *rth;
+	struct rtable *__single rth;
 	int err;
 
 	if (fl4->saddr) {
 		if (ipv4_is_multicast(fl4->saddr) ||
 		    ipv4_is_lbcast(fl4->saddr)) {
-			rth = ERR_PTR(-EINVAL);
+			__unsafe {
+				rth = ERR_PTR(-EINVAL);
+			}
 			goto out;
 		}
 
-		rth = ERR_PTR(-ENETUNREACH);
+		__unsafe {
+			rth = ERR_PTR(-ENETUNREACH);
+		}
 
 		/* I removed check for oif == dev_out->oif here.
 		 * It was wrong for two reasons:
@@ -2806,7 +2937,9 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 			 * Luckily, this hack is good workaround.
 			 */
 
+			__unsafe {
 			fl4->flowi4_oif = dev_out->ifindex;
+		}
 			goto make_route;
 		}
 
@@ -2820,13 +2953,17 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 
 	if (fl4->flowi4_oif) {
 		dev_out = dev_get_by_index_rcu(net, fl4->flowi4_oif);
-		rth = ERR_PTR(-ENODEV);
+		__unsafe {
+			rth = ERR_PTR(-ENODEV);
+		}
 		if (!dev_out)
 			goto out;
 
 		/* RACE: Check return value of inet_select_addr instead. */
 		if (!(dev_out->flags & IFF_UP) || !__in_dev_get_rcu(dev_out)) {
-			rth = ERR_PTR(-ENETUNREACH);
+			__unsafe {
+				rth = ERR_PTR(-ENETUNREACH);
+			}
 			goto out;
 		}
 		if (ipv4_is_local_multicast(fl4->daddr) ||
@@ -2860,8 +2997,10 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 
 	err = fib_lookup(net, fl4, res, 0);
 	if (err) {
-		res->fi = NULL;
-		res->table = NULL;
+		__unsafe {
+			res->fi = NULL;
+			res->table = NULL;
+		}
 		if (fl4->flowi4_oif &&
 		    (ipv4_is_multicast(fl4->daddr) || !fl4->flowi4_l3mdev)) {
 			/* Apparently, routing tables are wrong. Assume,
@@ -2882,13 +3021,15 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 			 * likely IPv6, but we do not.
 			 */
 
-			if (fl4->saddr == 0)
+			if (fl4->saddr == 0 && dev_out)
 				fl4->saddr = inet_select_addr(dev_out, 0,
 							      RT_SCOPE_LINK);
 			res->type = RTN_UNICAST;
 			goto make_route;
 		}
-		rth = ERR_PTR(err);
+		__unsafe {
+			rth = ERR_PTR(err);
+		}
 		goto out;
 	}
 
@@ -2909,17 +3050,23 @@ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *fl4,
 		 */
 		orig_oif = FIB_RES_OIF(*res);
 
-		fl4->flowi4_oif = dev_out->ifindex;
+		__unsafe {
+			fl4->flowi4_oif = dev_out->ifindex;
+		}
 		flags |= RTCF_LOCAL;
 		goto make_route;
 	}
 
-	fib_select_path(net, res, fl4, skb);
+	__unsafe {
+		fib_select_path(net, res, fl4, skb);
+	}
 
 	dev_out = FIB_RES_DEV(*res);
 
 make_route:
-	rth = __mkroute_output(res, fl4, orig_oif, dev_out, flags);
+	__unsafe {
+		rth = __mkroute_output(res, fl4, orig_oif, dev_out, flags);
+	}
 
 out:
 	return rth;
@@ -2936,17 +3083,24 @@ static struct dst_ops ipv4_dst_blackhole_ops = {
 	.mtu			= dst_blackhole_mtu,
 };
 
+static int ipv4_dst_discard(struct sk_buff *skb)
+{
+	return dst_discard(skb);
+}
+
 struct dst_entry *ipv4_blackhole_route(struct net *net, struct dst_entry *dst_orig)
 {
 	struct rtable *ort = dst_rtable(dst_orig);
-	struct rtable *rt;
+	struct rtable *__single rt;
 
-	rt = dst_alloc(&ipv4_dst_blackhole_ops, NULL, DST_OBSOLETE_DEAD, 0);
+	__unsafe {
+		rt = dst_alloc(&ipv4_dst_blackhole_ops, NULL, DST_OBSOLETE_DEAD, 0);
+	}
 	if (rt) {
 		struct dst_entry *new = &rt->dst;
 
 		new->__use = 1;
-		new->input = dst_discard;
+		new->input = ipv4_dst_discard;
 		new->output = dst_discard_out;
 
 		new->dev = net->loopback_dev;
@@ -2970,7 +3124,9 @@ struct dst_entry *ipv4_blackhole_route(struct net *net, struct dst_entry *dst_or
 
 	dst_release(dst_orig);
 
-	return rt ? &rt->dst : ERR_PTR(-ENOMEM);
+	__unsafe {
+		return rt ? &rt->dst : ERR_PTR(-ENOMEM);
+	}
 }
 
 struct rtable *ip_route_output_flow(struct net *net, struct flowi4 *flp4,
@@ -2998,7 +3154,7 @@ static int rt_fill_info(struct net *net, __be32 dst, __be32 src,
 			struct flowi4 *fl4, struct sk_buff *skb, u32 portid,
 			u32 seq, unsigned int flags)
 {
-	struct rtmsg *r;
+	struct rtmsg *__single r;
 	struct nlmsghdr *nlh;
 	unsigned long expires = 0;
 	u32 error;
@@ -3008,7 +3164,9 @@ static int rt_fill_info(struct net *net, __be32 dst, __be32 src,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	r = nlmsg_data(nlh);
+	__unsafe {
+		r = nlmsg_data(nlh);
+	}
 	r->rtm_family	 = AF_INET;
 	r->rtm_dst_len	= 32;
 	r->rtm_src_len	= 0;
@@ -3054,15 +3212,19 @@ static int rt_fill_info(struct net *net, __be32 dst, __be32 src,
 		} else if (rt->rt_gw_family == AF_INET6) {
 			int alen = sizeof(struct in6_addr);
 			struct nlattr *nla;
-			struct rtvia *via;
+			struct rtvia *__single via;
 
 			nla = nla_reserve(skb, RTA_VIA, alen + 2);
 			if (!nla)
 				goto nla_put_failure;
 
-			via = nla_data(nla);
+			__unsafe {
+				via = nla_data(nla);
+			}
 			via->rtvia_family = AF_INET6;
-			memcpy(via->rtvia_addr, &rt->rt_gw6, alen);
+			__unsafe {
+				memcpy(via->rtvia_addr, &rt->rt_gw6, alen);
+			}
 		}
 	}
 
@@ -3131,7 +3293,7 @@ nla_put_failure:
 
 static int fnhe_dump_bucket(struct net *net, struct sk_buff *skb,
 			    struct netlink_callback *cb, u32 table_id,
-			    struct fnhe_hash_bucket *bucket, int genid,
+			    struct fnhe_hash_bucket *__bidi_indexable bucket, int genid,
 			    int *fa_index, int fa_start, unsigned int flags)
 {
 	int i;
@@ -3195,10 +3357,18 @@ int fib_dump_info_fnhe(struct sk_buff *skb, struct netlink_callback *cb,
 		rcu_read_lock();
 		bucket = rcu_dereference(nhc->nhc_exceptions);
 		err = 0;
-		if (bucket)
-			err = fnhe_dump_bucket(net, skb, cb, table_id, bucket,
+		if (bucket) {
+			struct fnhe_hash_bucket *__bidi_indexable bkt;
+
+			__unsafe {
+				bkt = __unsafe_forge_bidi_indexable(struct fnhe_hash_bucket *,
+								    bucket,
+								    FNHE_HASH_SIZE * sizeof(*bucket));
+			}
+			err = fnhe_dump_bucket(net, skb, cb, table_id, bkt,
 					       genid, fa_index, fa_start,
 					       flags);
+		}
 		rcu_read_unlock();
 		if (err)
 			return err;
@@ -3207,12 +3377,12 @@ int fib_dump_info_fnhe(struct sk_buff *skb, struct netlink_callback *cb,
 	return 0;
 }
 
-static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
+static struct sk_buff *__safec_nullable inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 						   u8 ip_proto, __be16 sport,
 						   __be16 dport)
 {
 	struct sk_buff *skb;
-	struct iphdr *iph;
+	struct iphdr *__single iph;
 
 	skb = alloc_skb(NLMSG_GOODSIZE, GFP_KERNEL);
 	if (!skb)
@@ -3224,7 +3394,9 @@ static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 	skb_reset_mac_header(skb);
 	skb_reset_network_header(skb);
 	skb->protocol = htons(ETH_P_IP);
-	iph = skb_put(skb, sizeof(struct iphdr));
+	__unsafe {
+		iph = skb_put(skb, sizeof(struct iphdr));
+	}
 	iph->protocol = ip_proto;
 	iph->saddr = src;
 	iph->daddr = dst;
@@ -3235,9 +3407,11 @@ static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 
 	switch (iph->protocol) {
 	case IPPROTO_UDP: {
-		struct udphdr *udph;
+		struct udphdr *__single udph;
 
-		udph = skb_put_zero(skb, sizeof(struct udphdr));
+		__unsafe {
+			udph = skb_put_zero(skb, sizeof(struct udphdr));
+		}
 		udph->source = sport;
 		udph->dest = dport;
 		udp_set_len_short(udph, sizeof(struct udphdr));
@@ -3245,9 +3419,11 @@ static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 		break;
 	}
 	case IPPROTO_TCP: {
-		struct tcphdr *tcph;
+		struct tcphdr *__single tcph;
 
-		tcph = skb_put_zero(skb, sizeof(struct tcphdr));
+		__unsafe {
+			tcph = skb_put_zero(skb, sizeof(struct tcphdr));
+		}
 		tcph->source	= sport;
 		tcph->dest	= dport;
 		tcph->doff	= sizeof(struct tcphdr) / 4;
@@ -3257,9 +3433,11 @@ static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 		break;
 	}
 	case IPPROTO_ICMP: {
-		struct icmphdr *icmph;
+		struct icmphdr *__single icmph;
 
-		icmph = skb_put_zero(skb, sizeof(struct icmphdr));
+		__unsafe {
+			icmph = skb_put_zero(skb, sizeof(struct icmphdr));
+		}
 		icmph->type = ICMP_ECHO;
 		icmph->code = 0;
 	}
@@ -3270,13 +3448,15 @@ static struct sk_buff *inet_rtm_getroute_build_skb(__be32 src, __be32 dst,
 
 static int inet_rtm_valid_getroute_req(struct sk_buff *skb,
 				       const struct nlmsghdr *nlh,
-				       struct nlattr **tb,
+				       struct nlattr *__single *__bidi_indexable tb,
 				       struct netlink_ext_ack *extack)
 {
-	struct rtmsg *rtm;
+	struct rtmsg *__single rtm;
 	int i, err;
 
-	rtm = nlmsg_payload(nlh, sizeof(*rtm));
+	__unsafe {
+		rtm = nlmsg_payload(nlh, sizeof(*rtm));
+	}
 	if (!rtm) {
 		NL_SET_ERR_MSG(extack,
 			       "ipv4: Invalid header for route get request");
@@ -3284,8 +3464,10 @@ static int inet_rtm_valid_getroute_req(struct sk_buff *skb,
 	}
 
 	if (!netlink_strict_get_check(skb))
-		return nlmsg_parse_deprecated(nlh, sizeof(*rtm), tb, RTA_MAX,
-					      rtm_ipv4_policy, extack);
+		__unsafe {
+			return nlmsg_parse_deprecated(nlh, sizeof(*rtm), tb, RTA_MAX,
+						      rtm_ipv4_policy, extack);
+		}
 
 	if ((rtm->rtm_src_len && rtm->rtm_src_len != 32) ||
 	    (rtm->rtm_dst_len && rtm->rtm_dst_len != 32) ||
@@ -3302,8 +3484,10 @@ static int inet_rtm_valid_getroute_req(struct sk_buff *skb,
 		return -EINVAL;
 	}
 
-	err = nlmsg_parse_deprecated_strict(nlh, sizeof(*rtm), tb, RTA_MAX,
-					    rtm_ipv4_policy, extack);
+	__unsafe {
+		err = nlmsg_parse_deprecated_strict(nlh, sizeof(*rtm), tb, RTA_MAX,
+						    rtm_ipv4_policy, extack);
+	}
 	if (err)
 		return err;
 
@@ -3348,7 +3532,7 @@ static int inet_rtm_getroute(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 	u8 ip_proto = IPPROTO_UDP;
 	struct rtable *rt = NULL;
 	struct sk_buff *skb;
-	struct rtmsg *rtm;
+	struct rtmsg *__single rtm;
 	struct flowi4 fl4 = {};
 	__be32 dst = 0;
 	__be32 src = 0;
@@ -3362,7 +3546,9 @@ static int inet_rtm_getroute(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 	if (err < 0)
 		return err;
 
-	rtm = nlmsg_data(nlh);
+	__unsafe {
+		rtm = nlmsg_data(nlh);
+	}
 	src = nla_get_in_addr_default(tb[RTA_SRC], 0);
 	dst = nla_get_in_addr_default(tb[RTA_DST], 0);
 	iif = nla_get_u32_default(tb[RTA_IIF], 0);
@@ -3414,7 +3600,9 @@ static int inet_rtm_getroute(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 		}
 
 		fl4.flowi4_iif = iif; /* for rt_fill_info */
-		skb->dev	= dev;
+		__unsafe {
+			skb->dev	= dev;
+		}
 		skb->mark	= mark;
 		err = ip_route_input_rcu(skb, dst, src, dscp, dev,
 					 &res) ? -EINVAL : 0;
@@ -3424,7 +3612,9 @@ static int inet_rtm_getroute(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 			err = -rt->dst.error;
 	} else {
 		fl4.flowi4_iif = LOOPBACK_IFINDEX;
-		skb->dev = net->loopback_dev;
+		__unsafe {
+			skb->dev = net->loopback_dev;
+		}
 		rt = ip_route_output_key_hash_rcu(net, &fl4, &res, skb);
 		err = 0;
 		if (IS_ERR(rt))
@@ -3521,12 +3711,15 @@ static int ip_min_valid_pmtu __read_mostly	= IPV4_MIN_MTU;
 static int ipv4_sysctl_rtcache_flush(const struct ctl_table *__ctl, int write,
 		void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct net *net = (struct net *)__ctl->extra1;
+	struct net *__single net;
 
-	if (write) {
-		rt_cache_flush(net);
-		fnhe_genid_bump(net);
-		return 0;
+	__unsafe {
+		net = (struct net *)__ctl->extra1;
+		if (write) {
+			rt_cache_flush(net);
+			fnhe_genid_bump(net);
+			return 0;
+		}
 	}
 
 	return -EINVAL;
@@ -3676,10 +3869,21 @@ static __net_init int sysctl_route_net_init(struct net *net)
 		/* Update the variables to point into the current struct net
 		 * except for the first element flush
 		 */
-		for (i = 1; i < table_size; i++)
-			tbl[i].data += (void *)net - (void *)&init_net;
+		for (i = 1; i < table_size; i++) {
+			__unsafe {
+				char *__unsafe_indexable d =
+					__unsafe_forge_bidi_indexable(char *,
+								      tbl[i].data,
+								      0);
+				ptrdiff_t delta = (char *)net - (char *)&init_net;
+
+				tbl[i].data = __unsafe_forge_single(void *, d + delta);
+			}
+		}
 	}
-	tbl[0].extra1 = net;
+	__unsafe {
+		tbl[0].extra1 = net;
+	}
 
 	net->ipv4.route_hdr = register_net_sysctl_sz(net, "net/ipv4/route",
 						     tbl, table_size);
@@ -3750,7 +3954,9 @@ static void __net_exit ipv4_inetpeer_exit(struct net *net)
 {
 	struct inet_peer_base *bp = net->ipv4.peers;
 
-	net->ipv4.peers = NULL;
+	__unsafe {
+		net->ipv4.peers = NULL;
+	}
 	inetpeer_invalidate_tree(bp);
 	kfree(bp);
 }
@@ -3771,25 +3977,33 @@ static const struct rtnl_msg_handler ip_rt_rtnl_msg_handlers[] __initconst = {
 
 int __init ip_rt_init(void)
 {
-	void *idents_hash;
+	void *__single idents_hash;
 	int cpu;
 
 	/* For modern hosts, this will use 2 MB of memory */
-	idents_hash = alloc_large_system_hash("IP idents",
-					      sizeof(*ip_idents) + sizeof(*ip_tstamps),
-					      0,
-					      16, /* one bucket per 64 KB */
-					      HASH_ZERO,
-					      NULL,
-					      &ip_idents_mask,
-					      2048,
-					      256*1024);
+	__unsafe {
+		idents_hash = alloc_large_system_hash("IP idents",
+						      sizeof(*ip_idents) + sizeof(*ip_tstamps),
+						      0,
+						      16, /* one bucket per 64 KB */
+						      HASH_ZERO,
+						      NULL,
+						      &ip_idents_mask,
+						      2048,
+						      256*1024);
 
-	ip_idents = idents_hash;
+		ip_idents = __unsafe_forge_bidi_indexable(atomic_t *,
+							  idents_hash,
+							  (ip_idents_mask + 1) * sizeof(*ip_idents));
 
-	get_random_bytes(ip_idents, (ip_idents_mask + 1) * sizeof(*ip_idents));
+		get_random_bytes(ip_idents, (ip_idents_mask + 1) * sizeof(*ip_idents));
 
-	ip_tstamps = idents_hash + (ip_idents_mask + 1) * sizeof(*ip_idents);
+		ip_tstamps = __unsafe_forge_bidi_indexable(u32 *,
+							   __unsafe_forge_bidi_indexable(char *, idents_hash,
+											 (ip_idents_mask + 1) * (sizeof(*ip_idents) + sizeof(*ip_tstamps))) +
+							   (ip_idents_mask + 1) * sizeof(*ip_idents),
+							   (ip_idents_mask + 1) * sizeof(*ip_tstamps));
+	}
 
 	for_each_possible_cpu(cpu) {
 		struct uncached_list *ul = &per_cpu(rt_uncached_list, cpu);

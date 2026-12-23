@@ -33,7 +33,7 @@
 #include "blk-rq-qos.h"
 #include "blk-cgroup.h"
 
-static struct kobject *block_depr;
+static struct kobject *__safec_nullable block_depr;
 
 /*
  * Unique, monotonically increasing sequential number associated with block
@@ -59,9 +59,11 @@ static DEFINE_IDA(ext_devt_ida);
 void set_capacity(struct gendisk *disk, sector_t sectors)
 {
 	if (sectors > BLK_DEV_MAX_SECTORS) {
-		pr_warn_once("%s: truncate capacity from %lld to %lld\n",
-				disk->disk_name, sectors,
-				BLK_DEV_MAX_SECTORS);
+		__unsafe {
+			pr_warn_once("%s: truncate capacity from %lld to %lld\n",
+				     disk->disk_name, sectors,
+				     BLK_DEV_MAX_SECTORS);
+		}
 		sectors = BLK_DEV_MAX_SECTORS;
 	}
 
@@ -76,7 +78,9 @@ EXPORT_SYMBOL(set_capacity);
 bool set_capacity_and_notify(struct gendisk *disk, sector_t size)
 {
 	sector_t capacity = get_capacity(disk);
-	char *envp[] = { "RESIZE=1", NULL };
+	char *__safec_nullable envp[] = { NULL, NULL };
+
+	__unsafe { envp[0] = (char *)"RESIZE=1"; }
 
 	set_capacity(disk, size);
 
@@ -90,8 +94,10 @@ bool set_capacity_and_notify(struct gendisk *disk, sector_t size)
 	    (disk->flags & GENHD_FL_HIDDEN))
 		return false;
 
-	pr_info_ratelimited("%s: detected capacity change from %lld to %lld\n",
-		disk->disk_name, capacity, size);
+	__unsafe {
+		pr_info_ratelimited("%s: detected capacity change from %lld to %lld\n",
+			disk->disk_name, capacity, size);
+	}
 
 	/*
 	 * Historically we did not send a uevent for changes to/from an empty
@@ -176,13 +182,13 @@ EXPORT_SYMBOL_GPL(bdev_count_inflight);
  */
 #define BLKDEV_MAJOR_HASH_SIZE 255
 static struct blk_major_name {
-	struct blk_major_name *next;
+	struct blk_major_name *__safec_nullable next;
 	int major;
 	char name[16];
 #ifdef CONFIG_BLOCK_LEGACY_AUTOLOAD
-	void (*probe)(dev_t devt);
+	void (*__safec_nullable probe)(dev_t devt);
 #endif
-} *major_names[BLKDEV_MAJOR_HASH_SIZE];
+} *__safec_nullable major_names[BLKDEV_MAJOR_HASH_SIZE];
 static DEFINE_MUTEX(major_names_lock);
 static DEFINE_SPINLOCK(major_names_spinlock);
 
@@ -200,7 +206,10 @@ void blkdev_show(struct seq_file *seqf, off_t offset)
 	spin_lock(&major_names_spinlock);
 	for (dp = major_names[major_to_index(offset)]; dp; dp = dp->next)
 		if (dp->major == offset)
-			seq_printf(seqf, "%3d %s\n", dp->major, dp->name);
+			__unsafe {
+				seq_printf(seqf, "%3d %s\n", dp->major,
+					   dp->name);
+			}
 	spin_unlock(&major_names_spinlock);
 }
 #endif /* CONFIG_PROC_FS */
@@ -302,7 +311,7 @@ EXPORT_SYMBOL(__register_blkdev);
 
 void unregister_blkdev(unsigned int major, const char *name)
 {
-	struct blk_major_name **n;
+	struct blk_major_name *__safec_nullable *n;
 	struct blk_major_name *p = NULL;
 	int index = major_to_index(major);
 
@@ -341,20 +350,22 @@ void blk_free_ext_minor(unsigned int minor)
 
 void disk_uevent(struct gendisk *disk, enum kobject_action action)
 {
-	struct block_device *part;
+	struct block_device *__single part;
 	unsigned long idx;
 
 	rcu_read_lock();
-	xa_for_each(&disk->part_tbl, idx, part) {
-		if (bdev_is_partition(part) && !bdev_nr_sectors(part))
-			continue;
-		if (!kobject_get_unless_zero(&part->bd_device.kobj))
-			continue;
+	__unsafe {
+		xa_for_each(&disk->part_tbl, idx, part) {
+			if (bdev_is_partition(part) && !bdev_nr_sectors(part))
+				continue;
+			if (!kobject_get_unless_zero(&part->bd_device.kobj))
+				continue;
 
-		rcu_read_unlock();
-		kobject_uevent(bdev_kobj(part), action);
-		put_device(&part->bd_device);
-		rcu_read_lock();
+			rcu_read_unlock();
+			kobject_uevent(bdev_kobj(part), action);
+			put_device(&part->bd_device);
+			rcu_read_lock();
+		}
 	}
 	rcu_read_unlock();
 }
@@ -424,9 +435,10 @@ static void add_disk_final(struct gendisk *disk)
 	set_bit(GD_ADDED, &disk->state);
 }
 
-static int __add_disk(struct device *parent, struct gendisk *disk,
-		      const struct attribute_group **groups,
-		      struct fwnode_handle *fwnode)
+static int __add_disk(struct device *__safec_nullable parent,
+		      struct gendisk *disk,
+		      const struct attribute_group **__safec_nullable groups,
+		      struct fwnode_handle *__safec_nullable fwnode)
 
 {
 	struct device *ddev = disk_to_dev(disk);
@@ -491,7 +503,7 @@ static int __add_disk(struct device *parent, struct gendisk *disk,
 
 	ddev->parent = parent;
 	ddev->groups = groups;
-	dev_set_name(ddev, "%s", disk->disk_name);
+	__unsafe { dev_set_name(ddev, "%s", disk->disk_name); }
 	if (fwnode)
 		device_set_node(ddev, fwnode);
 	if (!(disk->flags & GENHD_FL_HIDDEN))
@@ -504,8 +516,14 @@ static int __add_disk(struct device *parent, struct gendisk *disk,
 	if (ret)
 		goto out_device_del;
 
-	ret = sysfs_create_link(block_depr, &ddev->kobj,
-				kobject_name(&ddev->kobj));
+	{
+		const char *__safec_null_terminated __safec_nullable name =
+			kobject_name(&ddev->kobj);
+
+		ret = (block_depr && name) ?
+			sysfs_create_link(block_depr, &ddev->kobj, name) :
+			-EINVAL;
+	}
 	if (ret)
 		goto out_device_del;
 
@@ -538,6 +556,8 @@ static int __add_disk(struct device *parent, struct gendisk *disk,
 		if (ret)
 			goto out_unregister_queue;
 		bdi_set_owner(disk->bdi, ddev);
+		if (!disk->bdi->dev)
+			goto out_unregister_bdi;
 		ret = sysfs_create_link(&ddev->kobj,
 					&disk->bdi->dev->kobj, "bdi");
 		if (ret)
@@ -559,12 +579,14 @@ out_unregister_queue:
 	blk_unregister_queue(disk);
 	rq_qos_exit(disk->queue);
 out_put_slave_dir:
-	kobject_put(disk->slave_dir);
+	if (disk->slave_dir)
+		kobject_put(disk->slave_dir);
 	disk->slave_dir = NULL;
 out_put_holder_dir:
 	kobject_put(disk->part0->bd_holder_dir);
 out_del_block_link:
-	sysfs_remove_link(block_depr, dev_name(ddev));
+	if (block_depr)
+		sysfs_remove_link(block_depr, dev_name(ddev));
 	pm_runtime_set_memalloc_noio(ddev, false);
 out_device_del:
 	device_del(ddev);
@@ -633,7 +655,7 @@ EXPORT_SYMBOL(device_add_disk);
 
 static void blk_report_disk_dead(struct gendisk *disk, bool surprise)
 {
-	struct block_device *bdev;
+	struct block_device *__single bdev;
 	unsigned long idx;
 
 	/*
@@ -644,15 +666,17 @@ static void blk_report_disk_dead(struct gendisk *disk, bool surprise)
 	lockdep_assert_not_held(&disk->open_mutex);
 
 	rcu_read_lock();
-	xa_for_each(&disk->part_tbl, idx, bdev) {
-		if (!kobject_get_unless_zero(&bdev->bd_device.kobj))
-			continue;
-		rcu_read_unlock();
+	__unsafe {
+		xa_for_each(&disk->part_tbl, idx, bdev) {
+			if (!kobject_get_unless_zero(&bdev->bd_device.kobj))
+				continue;
+			rcu_read_unlock();
 
-		bdev_mark_dead(bdev, surprise);
+			bdev_mark_dead(bdev, surprise);
 
-		put_device(&bdev->bd_device);
-		rcu_read_lock();
+			put_device(&bdev->bd_device);
+			rcu_read_lock();
+		}
 	}
 	rcu_read_unlock();
 }
@@ -697,7 +721,7 @@ EXPORT_SYMBOL_GPL(blk_mark_disk_dead);
 static void __del_gendisk(struct gendisk *disk)
 {
 	struct request_queue *q = disk->queue;
-	struct block_device *part;
+	struct block_device *__single part;
 	unsigned long idx;
 	bool start_drain;
 
@@ -712,8 +736,10 @@ static void __del_gendisk(struct gendisk *disk)
 	 * Prevent new openers by unlinked the bdev inode.
 	 */
 	mutex_lock(&disk->open_mutex);
-	xa_for_each(&disk->part_tbl, idx, part)
-		bdev_unhash(part);
+	__unsafe {
+		xa_for_each(&disk->part_tbl, idx, part)
+			bdev_unhash(part);
+	}
 	mutex_unlock(&disk->open_mutex);
 
 	/*
@@ -730,8 +756,10 @@ static void __del_gendisk(struct gendisk *disk)
 	start_drain = __blk_mark_disk_dead(disk);
 	if (start_drain)
 		blk_freeze_acquire_lock(q);
-	xa_for_each_start(&disk->part_tbl, idx, part, 1)
-		drop_partition(part);
+	__unsafe {
+		xa_for_each_start(&disk->part_tbl, idx, part, 1)
+			drop_partition(part);
+	}
 	mutex_unlock(&disk->open_mutex);
 
 	if (!(disk->flags & GENHD_FL_HIDDEN)) {
@@ -752,7 +780,8 @@ static void __del_gendisk(struct gendisk *disk)
 
 	part_stat_set_all(disk->part0, 0);
 	disk->part0->bd_stamp = 0;
-	sysfs_remove_link(block_depr, dev_name(disk_to_dev(disk)));
+	if (block_depr)
+		sysfs_remove_link(block_depr, dev_name(disk_to_dev(disk)));
 	pm_runtime_set_memalloc_noio(disk_to_dev(disk), false);
 	device_del(disk_to_dev(disk));
 
@@ -857,11 +886,17 @@ static ssize_t disk_badblocks_show(struct device *dev,
 					char *page)
 {
 	struct gendisk *disk = dev_to_disk(dev);
+	struct badblocks *__safec_nullable bb;
 
-	if (!disk->bb)
+#ifdef __SAFE_C__
+	__unsafe { bb = disk->bb; }
+#else
+	bb = disk->bb;
+#endif
+	if (!bb)
 		return sysfs_emit(page, "\n");
 
-	return badblocks_show(disk->bb, page, 0);
+	return badblocks_show(bb, page, 0);
 }
 
 static ssize_t disk_badblocks_store(struct device *dev,
@@ -869,18 +904,24 @@ static ssize_t disk_badblocks_store(struct device *dev,
 					const char *page, size_t len)
 {
 	struct gendisk *disk = dev_to_disk(dev);
+	struct badblocks *__safec_nullable bb;
 
-	if (!disk->bb)
+#ifdef __SAFE_C__
+	__unsafe { bb = disk->bb; }
+#else
+	bb = disk->bb;
+#endif
+	if (!bb)
 		return -ENXIO;
 
-	return badblocks_store(disk->bb, page, len, 0);
+	return badblocks_store(bb, page, len, 0);
 }
 
 #ifdef CONFIG_BLOCK_LEGACY_AUTOLOAD
 static bool blk_probe_dev(dev_t devt)
 {
 	unsigned int major = MAJOR(devt);
-	struct blk_major_name **n;
+	struct blk_major_name *__safec_nullable *n;
 
 	mutex_lock(&major_names_lock);
 	for (n = &major_names[major_to_index(major)]; *n; n = &(*n)->next) {
@@ -912,7 +953,7 @@ void blk_request_module(dev_t devt)
 
 #ifdef CONFIG_PROC_FS
 /* iterator */
-static void *disk_seqf_start(struct seq_file *seqf, loff_t *pos)
+static void *__safec_nullable disk_seqf_start(struct seq_file *seqf, loff_t *pos)
 {
 	loff_t skip = *pos;
 	struct class_dev_iter *iter;
@@ -920,9 +961,9 @@ static void *disk_seqf_start(struct seq_file *seqf, loff_t *pos)
 
 	iter = kmalloc_obj(*iter);
 	if (!iter)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
-	seqf->private = iter;
+	__unsafe { seqf->private = iter; }
 	class_dev_iter_init(iter, &block_class, NULL, &disk_type);
 	do {
 		dev = class_dev_iter_next(iter);
@@ -930,26 +971,27 @@ static void *disk_seqf_start(struct seq_file *seqf, loff_t *pos)
 			return NULL;
 	} while (skip--);
 
-	return dev_to_disk(dev);
+	__unsafe { return dev_to_disk(dev); }
 }
 
-static void *disk_seqf_next(struct seq_file *seqf, void *v, loff_t *pos)
+static void *__safec_nullable disk_seqf_next(struct seq_file *seqf, void *v, loff_t *pos)
 {
 	struct device *dev;
 
 	(*pos)++;
-	dev = class_dev_iter_next(seqf->private);
+	__unsafe { dev = class_dev_iter_next(seqf->private); }
 	if (dev)
-		return dev_to_disk(dev);
+		__unsafe { return dev_to_disk(dev); }
 
 	return NULL;
 }
 
 static void disk_seqf_stop(struct seq_file *seqf, void *v)
 {
-	struct class_dev_iter *iter = seqf->private;
+	struct class_dev_iter *__single iter;
 
 	/* stop is called even after start failed :-( */
+	__unsafe { iter = seqf->private; }
 	if (iter) {
 		class_dev_iter_exit(iter);
 		kfree(iter);
@@ -957,9 +999,9 @@ static void disk_seqf_stop(struct seq_file *seqf, void *v)
 	}
 }
 
-static void *show_partition_start(struct seq_file *seqf, loff_t *pos)
+static void *__safec_nullable show_partition_start(struct seq_file *seqf, loff_t *pos)
 {
-	void *p;
+	void *__single p;
 
 	p = disk_seqf_start(seqf, pos);
 	if (!IS_ERR_OR_NULL(p) && !*pos)
@@ -969,20 +1011,23 @@ static void *show_partition_start(struct seq_file *seqf, loff_t *pos)
 
 static int show_partition(struct seq_file *seqf, void *v)
 {
-	struct gendisk *sgp = v;
-	struct block_device *part;
+	struct gendisk *__single sgp;
+	struct block_device *__single part;
 	unsigned long idx;
 
+	__unsafe { sgp = v; }
 	if (!get_capacity(sgp) || (sgp->flags & GENHD_FL_HIDDEN))
 		return 0;
 
 	rcu_read_lock();
-	xa_for_each(&sgp->part_tbl, idx, part) {
-		if (!bdev_nr_sectors(part))
-			continue;
-		seq_printf(seqf, "%4d  %7d %10llu %pg\n",
-			   MAJOR(part->bd_dev), MINOR(part->bd_dev),
-			   bdev_nr_sectors(part) >> 1, part);
+	__unsafe {
+		xa_for_each(&sgp->part_tbl, idx, part) {
+			if (!bdev_nr_sectors(part))
+				continue;
+			seq_printf(seqf, "%4d  %7d %10llu %pg\n",
+				   MAJOR(part->bd_dev), MINOR(part->bd_dev),
+				   bdev_nr_sectors(part) >> 1, part);
+		}
 	}
 	rcu_read_unlock();
 	return 0;
@@ -1210,7 +1255,7 @@ static struct device_attribute dev_attr_fail_timeout =
 	__ATTR(io-timeout-fail, 0644, part_timeout_show, part_timeout_store);
 #endif
 
-static struct attribute *disk_attrs[] = {
+static struct attribute *__safec_nullable disk_attrs[] = {
 	&dev_attr_range.attr,
 	&dev_attr_ext_range.attr,
 	&dev_attr_removable.attr,
@@ -1241,8 +1286,14 @@ static umode_t disk_visible(struct kobject *kobj, struct attribute *a, int n)
 {
 	struct device *dev = container_of(kobj, typeof(*dev), kobj);
 	struct gendisk *disk = dev_to_disk(dev);
+	struct badblocks *__safec_nullable bb;
 
-	if (a == &dev_attr_badblocks.attr && !disk->bb)
+#ifdef __SAFE_C__
+	__unsafe { bb = disk->bb; }
+#else
+	bb = disk->bb;
+#endif
+	if (a == &dev_attr_badblocks.attr && !bb)
 		return 0;
 	return a->mode;
 }
@@ -1252,7 +1303,7 @@ static struct attribute_group disk_attr_group = {
 	.is_visible = disk_visible,
 };
 
-static const struct attribute_group *disk_attr_groups[] = {
+static const struct attribute_group *__safec_nullable disk_attr_groups[] = {
 	&disk_attr_group,
 #ifdef CONFIG_BLK_DEV_IO_TRACE
 	&blk_trace_attr_group,
@@ -1333,7 +1384,7 @@ const struct class block_class = {
 	.dev_uevent	= block_uevent,
 };
 
-static char *block_devnode(const struct device *dev, umode_t *mode,
+static char *__safec_nullable block_devnode(const struct device *dev, umode_t *mode,
 			   kuid_t *uid, kgid_t *gid)
 {
 	struct gendisk *disk = dev_to_disk(dev);
@@ -1360,11 +1411,13 @@ const struct device_type disk_type = {
  */
 static int diskstats_show(struct seq_file *seqf, void *v)
 {
-	struct gendisk *gp = v;
-	struct block_device *hd;
+	struct gendisk *__single gp;
+	struct block_device *__single hd;
 	unsigned int inflight;
 	struct disk_stats stat;
 	unsigned long idx;
+
+	__unsafe { gp = v; }
 
 	/*
 	if (&disk_to_dev(gp)->kobj.entry == block_class.devices.next)
@@ -1375,7 +1428,7 @@ static int diskstats_show(struct seq_file *seqf, void *v)
 	*/
 
 	rcu_read_lock();
-	xa_for_each(&gp->part_tbl, idx, hd) {
+	__unsafe { xa_for_each(&gp->part_tbl, idx, hd) {
 		if (bdev_is_partition(hd) && !bdev_nr_sectors(hd))
 			continue;
 
@@ -1416,6 +1469,7 @@ static int diskstats_show(struct seq_file *seqf, void *v)
 								     NSEC_PER_MSEC));
 		seq_putc(seqf, '\n');
 	}
+	}
 	rcu_read_unlock();
 
 	return 0;
@@ -1439,11 +1493,11 @@ module_init(proc_genhd_init);
 
 dev_t part_devt(struct gendisk *disk, u8 partno)
 {
-	struct block_device *part;
+	struct block_device *__single part;
 	dev_t devt = 0;
 
 	rcu_read_lock();
-	part = xa_load(&disk->part_tbl, partno);
+	__unsafe { part = xa_load(&disk->part_tbl, partno); }
 	if (part)
 		devt = part->bd_dev;
 	rcu_read_unlock();
@@ -1457,13 +1511,14 @@ struct gendisk *__alloc_disk_node(struct request_queue *q, int node_id,
 	struct gendisk *disk;
 
 	disk = kzalloc_node(sizeof(struct gendisk), GFP_KERNEL, node_id);
-	if (!disk)
-		return NULL;
+	if (!disk) {
+		__unsafe { return NULL; }
+	}
 
 	if (bioset_init(&disk->bio_split, BIO_POOL_SIZE, 0, 0))
 		goto out_free_disk;
 
-	disk->bdi = bdi_alloc(node_id);
+	__unsafe { disk->bdi = bdi_alloc(node_id); }
 	if (!disk->bdi)
 		goto out_free_bioset;
 
@@ -1475,10 +1530,12 @@ struct gendisk *__alloc_disk_node(struct request_queue *q, int node_id,
 		goto out_free_bdi;
 
 	disk->node_id = node_id;
-	mutex_init(&disk->open_mutex);
+	__unsafe { mutex_init(&disk->open_mutex); }
 	xa_init(&disk->part_tbl);
-	if (xa_insert(&disk->part_tbl, 0, disk->part0, GFP_KERNEL))
-		goto out_destroy_part_tbl;
+	__unsafe {
+		if (xa_insert(&disk->part_tbl, 0, disk->part0, GFP_KERNEL))
+			goto out_destroy_part_tbl;
+	}
 
 	if (blkcg_init_disk(disk))
 		goto out_erase_part0;
@@ -1498,7 +1555,7 @@ struct gendisk *__alloc_disk_node(struct request_queue *q, int node_id,
 	mutex_init(&disk->error_injection_lock);
 	INIT_LIST_HEAD(&disk->error_injection_list);
 #endif
-	mutex_init(&disk->rqos_state_mutex);
+	__unsafe { mutex_init(&disk->rqos_state_mutex); }
 	kobject_init(&disk->queue_kobj, &blk_queue_ktype);
 	return disk;
 
@@ -1514,7 +1571,7 @@ out_free_bioset:
 	bioset_exit(&disk->bio_split);
 out_free_disk:
 	kfree(disk);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 struct gendisk *__blk_alloc_disk(struct queue_limits *lim, int node,
@@ -1526,12 +1583,12 @@ struct gendisk *__blk_alloc_disk(struct queue_limits *lim, int node,
 
 	q = blk_alloc_queue(lim ? lim : &default_lim, node);
 	if (IS_ERR(q))
-		return ERR_CAST(q);
+		__unsafe { return ERR_CAST(q); }
 
 	disk = __alloc_disk_node(q, node, lkclass);
 	if (!disk) {
 		blk_put_queue(q);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 	set_bit(GD_OWNS_QUEUE, &disk->state);
 	return disk;
@@ -1561,7 +1618,7 @@ EXPORT_SYMBOL(put_disk);
 static void set_disk_ro_uevent(struct gendisk *gd, int ro)
 {
 	char event[] = "DISK_RO=1";
-	char *envp[] = { event, NULL };
+	char *__safec_nullable envp[] = { event, NULL };
 
 	if (!ro)
 		event[8] = '0';

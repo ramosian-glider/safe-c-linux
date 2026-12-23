@@ -46,7 +46,7 @@ struct blk_flush_queue {
 
 bool is_flush_rq(struct request *req);
 
-struct blk_flush_queue *blk_alloc_flush_queue(int node, int cmd_size,
+struct blk_flush_queue *__safec_nullable blk_alloc_flush_queue(int node, int cmd_size,
 					      gfp_t flags);
 void blk_free_flush_queue(struct blk_flush_queue *q);
 
@@ -58,7 +58,7 @@ enum req_op str_to_blk_op(const char *op);
 bool __blk_mq_unfreeze_queue(struct request_queue *q, bool force_atomic);
 bool blk_queue_start_drain(struct request_queue *q);
 bool __blk_freeze_queue_start(struct request_queue *q,
-			      struct task_struct *owner);
+			      struct task_struct *__safec_nullable owner);
 int __bio_queue_enter(struct request_queue *q, struct bio *bio);
 void submit_bio_noacct_nocheck(struct bio *bio, bool split);
 int bio_submit_or_kill(struct bio *bio, unsigned int flags);
@@ -408,7 +408,7 @@ struct bio *bio_split_zone_append(struct bio *bio,
  * positives when bios are cloned, but compared to the performance impact of
  * cloned bios themselves the loop below doesn't matter anyway.
  */
-static inline bool bio_may_need_split(struct bio *bio,
+__unsafe static inline bool bio_may_need_split(struct bio *bio,
 		const struct queue_limits *lim)
 {
 	const struct bio_vec *bv;

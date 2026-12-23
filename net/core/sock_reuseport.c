@@ -173,7 +173,7 @@ static bool __reuseport_detach_closed_sock(struct sock *sk,
 	return true;
 }
 
-static struct sock_reuseport *__reuseport_alloc(unsigned int max_socks)
+static struct sock_reuseport *__safec_nullable __reuseport_alloc(unsigned int max_socks)
 {
 	struct sock_reuseport *reuse;
 
@@ -183,7 +183,9 @@ static struct sock_reuseport *__reuseport_alloc(unsigned int max_socks)
 
 	reuse->max_socks = max_socks;
 
-	RCU_INIT_POINTER(reuse->prog, NULL);
+	__unsafe {
+		RCU_INIT_POINTER(reuse->prog, NULL);
+	}
 	return reuse;
 }
 
@@ -245,7 +247,7 @@ out:
 }
 EXPORT_SYMBOL(reuseport_alloc);
 
-static struct sock_reuseport *reuseport_grow(struct sock_reuseport *reuse)
+static struct sock_reuseport *__safec_nullable reuseport_grow(struct sock_reuseport *reuse)
 {
 	struct sock_reuseport *more_reuse;
 	u32 more_socks_size, i;
@@ -260,7 +262,9 @@ static struct sock_reuseport *reuseport_grow(struct sock_reuseport *reuse)
 			struct sock *sk;
 
 			sk = reuse->socks[reuse->max_socks - reuse->num_closed_socks];
-			RCU_INIT_POINTER(sk->sk_reuseport_cb, NULL);
+			__unsafe {
+				RCU_INIT_POINTER(sk->sk_reuseport_cb, NULL);
+			}
 			__reuseport_detach_closed_sock(sk, reuse);
 
 			return reuse;
@@ -297,7 +301,9 @@ static struct sock_reuseport *reuseport_grow(struct sock_reuseport *reuse)
 	 * that reuse and more_reuse can temporarily share a reference
 	 * to prog.
 	 */
-	kfree_rcu(reuse, rcu);
+	__unsafe {
+		kfree_rcu(reuse, rcu);
+	}
 	return more_reuse;
 }
 
@@ -508,7 +514,7 @@ void reuseport_stop_listen_sock(struct sock *sk)
 }
 EXPORT_SYMBOL(reuseport_stop_listen_sock);
 
-static struct sock *run_bpf_filter(struct sock_reuseport *reuse, u16 socks,
+static struct sock *__safec_nullable run_bpf_filter(struct sock_reuseport *reuse, u16 socks,
 				   struct bpf_prog *prog, struct sk_buff *skb,
 				   int hdr_len)
 {
@@ -538,7 +544,7 @@ static struct sock *run_bpf_filter(struct sock_reuseport *reuse, u16 socks,
 	return READ_ONCE(reuse->socks[index]);
 }
 
-static struct sock *reuseport_select_sock_by_hash(struct sock_reuseport *reuse,
+static struct sock *__safec_nullable reuseport_select_sock_by_hash(struct sock_reuseport *reuse,
 						  u32 hash, u16 num_socks)
 {
 	struct sock *first_valid_sk = NULL;
@@ -606,7 +612,9 @@ struct sock *reuseport_select_sock(struct sock *sk,
 			goto select_by_hash;
 
 		if (prog->type == BPF_PROG_TYPE_SK_REUSEPORT)
-			sk2 = bpf_run_sk_reuseport(reuse, sk, prog, skb, NULL, hash);
+			__unsafe {
+				sk2 = bpf_run_sk_reuseport(reuse, sk, prog, skb, NULL, hash);
+			}
 		else
 			sk2 = run_bpf_filter(reuse, socks, prog, skb, hdr_len);
 
@@ -618,7 +626,9 @@ select_by_hash:
 
 out:
 	rcu_read_unlock();
-	return sk2;
+	__unsafe {
+		return sk2;
+	}
 }
 EXPORT_SYMBOL(reuseport_select_sock);
 
@@ -679,14 +689,16 @@ select_by_hash:
 	if (!nsk)
 		nsk = reuseport_select_sock_by_hash(reuse, hash, socks);
 
-	if (IS_ERR_OR_NULL(nsk) || unlikely(!refcount_inc_not_zero(&nsk->sk_refcnt))) {
+	if (!nsk || IS_ERR(nsk) || unlikely(!refcount_inc_not_zero(&nsk->sk_refcnt))) {
 		nsk = NULL;
 		goto failure;
 	}
 
 out:
 	rcu_read_unlock();
-	return nsk;
+	__unsafe {
+		return nsk;
+	}
 
 failure:
 	__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);

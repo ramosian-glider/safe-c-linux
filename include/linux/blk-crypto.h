@@ -183,7 +183,7 @@ static inline bool bio_has_crypt_ctx(struct bio *bio)
 	return false;
 }
 
-static inline struct bio_crypt_ctx *bio_crypt_ctx(struct bio *bio)
+static inline struct bio_crypt_ctx *__safec_nullable bio_crypt_ctx(struct bio *bio)
 {
 	return NULL;
 }

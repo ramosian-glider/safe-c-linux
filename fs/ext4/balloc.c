@@ -24,6 +24,19 @@
 #include <trace/events/ext4.h>
 #include <kunit/static_stub.h>
 
+static __always_inline char *__safec_bidi_indexable
+safec_bh_data(struct buffer_head *bh)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(char *, bh->b_data,
+						     bh->b_size);
+	}
+#else
+	return bh->b_data;
+#endif
+}
+
 static unsigned ext4_num_base_meta_clusters(struct super_block *sb,
 					    ext4_group_t block_group);
 /*
@@ -196,31 +209,31 @@ static int ext4_init_block_bitmap(struct super_block *sb,
 					EXT4_GROUP_INFO_IBITMAP_CORRUPT);
 		return -EFSBADCRC;
 	}
-	memset(bh->b_data, 0, sb->s_blocksize);
+	memset(safec_bh_data(bh), 0, sb->s_blocksize);
 
 	bit_max = ext4_num_base_meta_clusters(sb, block_group);
 	if ((bit_max >> 3) >= bh->b_size)
 		return -EFSCORRUPTED;
 
 	for (bit = 0; bit < bit_max; bit++)
-		ext4_set_bit(bit, bh->b_data);
+		ext4_set_bit(bit, safec_bh_data(bh));
 
 	start = ext4_group_first_block_no(sb, block_group);
 
 	/* Set bits for block and inode bitmaps, and inode table */
 	tmp = ext4_block_bitmap(sb, gdp);
 	if (ext4_block_in_group(sb, tmp, block_group))
-		ext4_set_bit(EXT4_B2C(sbi, tmp - start), bh->b_data);
+		ext4_set_bit(EXT4_B2C(sbi, tmp - start), safec_bh_data(bh));
 
 	tmp = ext4_inode_bitmap(sb, gdp);
 	if (ext4_block_in_group(sb, tmp, block_group))
-		ext4_set_bit(EXT4_B2C(sbi, tmp - start), bh->b_data);
+		ext4_set_bit(EXT4_B2C(sbi, tmp - start), safec_bh_data(bh));
 
 	tmp = ext4_inode_table(sb, gdp);
 	for (; tmp < ext4_inode_table(sb, gdp) +
 		     sbi->s_itb_per_group; tmp++) {
 		if (ext4_block_in_group(sb, tmp, block_group))
-			ext4_set_bit(EXT4_B2C(sbi, tmp - start), bh->b_data);
+			ext4_set_bit(EXT4_B2C(sbi, tmp - start), safec_bh_data(bh));
 	}
 
 	/*
@@ -229,7 +242,7 @@ static int ext4_init_block_bitmap(struct super_block *sb,
 	 * of the block bitmap to 1
 	 */
 	ext4_mark_bitmap_end(num_clusters_in_group(sb, block_group),
-			     sb->s_blocksize * 8, bh->b_data);
+			     sb->s_blocksize * 8, safec_bh_data(bh));
 	return 0;
 }
 
@@ -281,12 +294,26 @@ struct ext4_group_desc * ext4_get_group_desc(struct super_block *sb,
 		ext4_error(sb, "block_group >= groups_count - block_group = %u,"
 			   " groups_count = %u", block_group, ngroups);
 
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 
 	group_desc = block_group >> EXT4_DESC_PER_BLOCK_BITS(sb);
 	offset = block_group & (EXT4_DESC_PER_BLOCK(sb) - 1);
-	bh_p = sbi_array_rcu_deref(sbi, s_group_desc, group_desc);
+	{
+		struct buffer_head *__safec_nullable *__bidi_indexable gd;
+
+		rcu_read_lock();
+		__unsafe {
+			gd = __unsafe_forge_bidi_indexable(
+				struct buffer_head *__safec_nullable *,
+				rcu_dereference(sbi->s_group_desc),
+				(size_t)(group_desc + 1) * sizeof(*gd));
+		}
+		bh_p = gd[group_desc];
+		rcu_read_unlock();
+	}
 	/*
 	 * sbi_array_rcu_deref returns with rcu unlocked, this is ok since
 	 * the pointer being dereferenced won't be dereferenced again. By
@@ -297,12 +324,21 @@ struct ext4_group_desc * ext4_get_group_desc(struct super_block *sb,
 		ext4_error(sb, "Group descriptor not loaded - "
 			   "block_group = %u, group_desc = %u, desc = %u",
 			   block_group, group_desc, offset);
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 
-	desc = (struct ext4_group_desc *)(
-		(__u8 *)bh_p->b_data +
-		offset * EXT4_DESC_SIZE(sb));
+	{
+		unsigned int desc_off = offset * EXT4_DESC_SIZE(sb);
+
+		__unsafe {
+			desc = __unsafe_forge_single(struct ext4_group_desc *,
+				__unsafe_forge_bidi_indexable(__u8 *,
+					bh_p->b_data, sb->s_blocksize) +
+				desc_off);
+		}
+	}
 	if (bh)
 		*bh = bh_p;
 	return desc;
@@ -324,22 +360,62 @@ static ext4_fsblk_t ext4_valid_block_bitmap_padding(struct super_block *sb,
 	return (next_zero_bit < bitmap_size ? next_zero_bit : 0);
 }
 
+static __always_inline bool safec_ext4_has_group_info(struct super_block *sb)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		struct ext4_group_info **__rcu *__safec_nullable gi =
+			EXT4_SB(sb)->s_group_info;
+
+		return gi != NULL;
+	}
+#else
+	return EXT4_SB(sb)->s_group_info != NULL;
+#endif
+}
+
 struct ext4_group_info *ext4_get_group_info(struct super_block *sb,
 					    ext4_group_t group)
 {
-	struct ext4_group_info **grp_info;
 	long indexv, indexh;
 
 	if (unlikely(group >= ext4_get_groups_count(sb)))
-		return NULL;
-	if (unlikely(!EXT4_SB(sb)->s_group_info))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
+	if (unlikely(!safec_ext4_has_group_info(sb)))
+		__unsafe {
+			return NULL;
+		}
 	indexv = group >> (EXT4_DESC_PER_BLOCK_BITS(sb));
 	indexh = group & ((EXT4_DESC_PER_BLOCK(sb)) - 1);
-	grp_info = sbi_array_rcu_deref(EXT4_SB(sb), s_group_info, indexv);
-	if (unlikely(!grp_info))
-		return NULL;
-	return grp_info[indexh];
+	{
+		struct ext4_group_info **__safec_nullable *__bidi_indexable gi;
+		struct ext4_group_info *__safec_nullable *__bidi_indexable row;
+		struct ext4_group_info **__safec_nullable raw_row;
+
+		rcu_read_lock();
+		__unsafe {
+			gi = __unsafe_forge_bidi_indexable(
+				struct ext4_group_info **__safec_nullable *,
+				rcu_dereference(EXT4_SB(sb)->s_group_info),
+				(size_t)(indexv + 1) * sizeof(*gi));
+		}
+		raw_row = gi[indexv];
+		rcu_read_unlock();
+		if (unlikely(!raw_row)) {
+			__unsafe {
+				return NULL;
+			}
+		}
+		__unsafe {
+			row = __unsafe_forge_bidi_indexable(
+				struct ext4_group_info *__safec_nullable *,
+				raw_row,
+				(size_t)(indexh + 1) * sizeof(*row));
+			return row[indexh];
+		}
+	}
 }
 
 /*
@@ -373,7 +449,7 @@ static ext4_fsblk_t ext4_valid_block_bitmap(struct super_block *sb,
 	blk = ext4_block_bitmap(sb, desc);
 	offset = blk - group_first_block;
 	if (offset < 0 || EXT4_B2C(sbi, offset) >= max_bit ||
-	    !ext4_test_bit(EXT4_B2C(sbi, offset), bh->b_data))
+	    !ext4_test_bit(EXT4_B2C(sbi, offset), safec_bh_data(bh)))
 		/* bad block bitmap */
 		return blk;
 
@@ -381,7 +457,7 @@ static ext4_fsblk_t ext4_valid_block_bitmap(struct super_block *sb,
 	blk = ext4_inode_bitmap(sb, desc);
 	offset = blk - group_first_block;
 	if (offset < 0 || EXT4_B2C(sbi, offset) >= max_bit ||
-	    !ext4_test_bit(EXT4_B2C(sbi, offset), bh->b_data))
+	    !ext4_test_bit(EXT4_B2C(sbi, offset), safec_bh_data(bh)))
 		/* bad block bitmap */
 		return blk;
 
@@ -407,7 +483,7 @@ static int ext4_validate_block_bitmap(struct super_block *sb,
 				      struct buffer_head *bh)
 {
 	ext4_fsblk_t	blk;
-	struct ext4_group_info *grp;
+	struct ext4_group_info *__safec_nullable grp;
 
 	if (EXT4_SB(sb)->s_mount_state & EXT4_FC_REPLAY)
 		return 0;
@@ -480,7 +556,10 @@ ext4_read_block_bitmap_nowait(struct super_block *sb, ext4_group_t block_group,
 
 	desc = ext4_get_group_desc(sb, block_group, NULL);
 	if (!desc)
-		return ERR_PTR(-EFSCORRUPTED);
+		__unsafe {
+			return __unsafe_forge_single(struct buffer_head *,
+						     ERR_PTR(-EFSCORRUPTED));
+		}
 	bitmap_blk = ext4_block_bitmap(sb, desc);
 	if ((bitmap_blk <= le32_to_cpu(sbi->s_es->s_first_data_block)) ||
 	    (bitmap_blk >= ext4_blocks_count(sbi->s_es))) {
@@ -488,20 +567,28 @@ ext4_read_block_bitmap_nowait(struct super_block *sb, ext4_group_t block_group,
 			   "block_group %u", bitmap_blk, block_group);
 		ext4_mark_group_bitmap_corrupted(sb, block_group,
 					EXT4_GROUP_INFO_BBITMAP_CORRUPT);
-		return ERR_PTR(-EFSCORRUPTED);
+		__unsafe {
+			return __unsafe_forge_single(struct buffer_head *,
+						     ERR_PTR(-EFSCORRUPTED));
+		}
 	}
 	bh = ext4_sb_getblk(sb, bitmap_blk);
 	if (unlikely(!bh)) {
 		ext4_warning(sb, "Cannot get buffer for block bitmap - "
 			     "block_group = %u, block_bitmap = %llu",
 			     block_group, bitmap_blk);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return __unsafe_forge_single(struct buffer_head *,
+						     ERR_PTR(-ENOMEM));
+		}
 	}
 
 	if (ignore_locked && buffer_locked(bh)) {
 		/* buffer under IO already, return if called for prefetching */
 		put_bh(bh);
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 
 	if (bitmap_uptodate(bh))
@@ -565,7 +652,10 @@ verify:
 	return bh;
 out:
 	put_bh(bh);
-	return ERR_PTR(err);
+	__unsafe {
+		return __unsafe_forge_single(struct buffer_head *,
+					     ERR_PTR(err));
+	}
 }
 
 /* Returns 0 on success, -errno on error */
@@ -608,7 +698,10 @@ ext4_read_block_bitmap(struct super_block *sb, ext4_group_t block_group)
 	err = ext4_wait_block_bitmap(sb, block_group, bh);
 	if (err) {
 		put_bh(bh);
-		return ERR_PTR(err);
+		__unsafe {
+			return __unsafe_forge_single(struct buffer_head *,
+						     ERR_PTR(err));
+		}
 	}
 	return bh;
 }
@@ -723,7 +816,9 @@ int ext4_should_retry_alloc(struct super_block *sb, int *retries)
 	 * it's possible we've just missed a transaction commit here,
 	 * so ignore the returned status
 	 */
-	ext4_debug("%s: retrying operation after ENOSPC\n", sb->s_id);
+	__unsafe {
+		ext4_debug("%s: retrying operation after ENOSPC\n", sb->s_id);
+	}
 	(void) jbd2_journal_force_commit_nested(sbi->s_journal);
 	return 1;
 }
@@ -782,7 +877,7 @@ ext4_fsblk_t ext4_count_free_clusters(struct super_block *sb)
 	struct ext4_group_desc *gdp;
 	ext4_group_t i;
 	ext4_group_t ngroups = ext4_get_groups_count(sb);
-	struct ext4_group_info *grp;
+	struct ext4_group_info *__safec_nullable grp;
 #ifdef EXT4FS_DEBUG
 	struct ext4_super_block *es;
 	ext4_fsblk_t bitmap_count;
@@ -799,7 +894,7 @@ ext4_fsblk_t ext4_count_free_clusters(struct super_block *sb)
 		if (!gdp)
 			continue;
 		grp = NULL;
-		if (EXT4_SB(sb)->s_group_info)
+		if (safec_ext4_has_group_info(sb))
 			grp = ext4_get_group_info(sb, i);
 		if (!grp || !EXT4_MB_GRP_BBITMAP_CORRUPT(grp))
 			desc_count += ext4_free_group_clusters(sb, gdp);
@@ -810,7 +905,7 @@ ext4_fsblk_t ext4_count_free_clusters(struct super_block *sb)
 			continue;
 		}
 
-		x = ext4_count_free(bitmap_bh->b_data,
+		x = ext4_count_free(safec_bh_data(bitmap_bh),
 				    EXT4_CLUSTERS_PER_GROUP(sb) / 8);
 		printk(KERN_DEBUG "group %u: stored = %d, counted = %u\n",
 			i, ext4_free_group_clusters(sb, gdp), x);
@@ -829,7 +924,7 @@ ext4_fsblk_t ext4_count_free_clusters(struct super_block *sb)
 		if (!gdp)
 			continue;
 		grp = NULL;
-		if (EXT4_SB(sb)->s_group_info)
+		if (safec_ext4_has_group_info(sb))
 			grp = ext4_get_group_info(sb, i);
 		if (!grp || !EXT4_MB_GRP_BBITMAP_CORRUPT(grp))
 			desc_count += ext4_free_group_clusters(sb, gdp);

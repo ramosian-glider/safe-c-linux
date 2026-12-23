@@ -112,6 +112,17 @@ static void blk_flush_restore_request(struct request *rq)
 	 * complete the bio again.  @rq->biotail is guaranteed to equal the
 	 * original @rq->bio.  Restore it.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable bio = rq->biotail;
+
+		rq->bio = bio;
+		if (bio)
+			rq->__sector = bio->bi_iter.bi_sector;
+		rq->rq_flags &= ~RQF_FLUSH_SEQ;
+		rq->end_io = rq->flush.saved_end_io;
+	}
+#else
 	rq->bio = rq->biotail;
 	if (rq->bio)
 		rq->__sector = rq->bio->bi_iter.bi_sector;
@@ -119,6 +130,7 @@ static void blk_flush_restore_request(struct request *rq)
 	/* make @rq a normal request */
 	rq->rq_flags &= ~RQF_FLUSH_SEQ;
 	rq->end_io = rq->flush.saved_end_io;
+#endif
 }
 
 static void blk_account_io_flush(struct request *rq)
@@ -168,13 +180,13 @@ static void blk_flush_complete_seq(struct request *rq,
 		/* queue for flush */
 		if (list_empty(pending))
 			fq->flush_pending_since = jiffies;
-		list_add_tail(&rq->queuelist, pending);
+		__unsafe { list_add_tail(&rq->queuelist, pending); }
 		break;
 
 	case REQ_FSEQ_DATA:
 		fq->flush_data_in_flight++;
 		spin_lock(&q->requeue_lock);
-		list_move(&rq->queuelist, &q->requeue_list);
+		__unsafe { list_move(&rq->queuelist, &q->requeue_list); }
 		spin_unlock(&q->requeue_lock);
 		blk_mq_kick_requeue_list(q);
 		break;
@@ -186,7 +198,7 @@ static void blk_flush_complete_seq(struct request *rq,
 		 * flush data request completion path.  Restore @rq for
 		 * normal completion and end it.
 		 */
-		list_del_init(&rq->queuelist);
+		__unsafe { list_del_init(&rq->queuelist); }
 		blk_flush_restore_request(rq);
 		blk_mq_end_request(rq, error);
 		break;
@@ -249,12 +261,14 @@ static enum rq_end_io_ret flush_end_io(struct request *flush_rq,
 	fq->flush_running_idx ^= 1;
 
 	/* and push the waiting requests to the next stage */
-	list_for_each_entry_safe(rq, n, running, queuelist) {
-		unsigned int seq = blk_flush_cur_seq(rq);
+	__unsafe {
+		list_for_each_entry_safe(rq, n, running, queuelist) {
+			unsigned int seq = blk_flush_cur_seq(rq);
 
-		BUG_ON(seq != REQ_FSEQ_PREFLUSH && seq != REQ_FSEQ_POSTFLUSH);
-		list_del_init(&rq->queuelist);
-		blk_flush_complete_seq(rq, fq, seq, error);
+			BUG_ON(seq != REQ_FSEQ_PREFLUSH && seq != REQ_FSEQ_POSTFLUSH);
+			list_del_init(&rq->queuelist);
+			blk_flush_complete_seq(rq, fq, seq, error);
+		}
 	}
 
 	spin_unlock_irqrestore(&fq->mq_flush_lock, flags);
@@ -263,7 +277,15 @@ static enum rq_end_io_ret flush_end_io(struct request *flush_rq,
 
 bool is_flush_rq(struct request *rq)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		rq_end_io_fn *__safec_nullable end_io = rq->end_io;
+
+		return end_io == flush_end_io;
+	}
+#else
 	return rq->end_io == flush_end_io;
+#endif
 }
 
 /**
@@ -283,9 +305,12 @@ static void blk_kick_flush(struct request_queue *q, struct blk_flush_queue *fq,
 			   blk_opf_t flags)
 {
 	struct list_head *pending = &fq->flush_queue[fq->flush_pending_idx];
-	struct request *first_rq =
-		list_first_entry(pending, struct request, queuelist);
+	struct request *first_rq;
 	struct request *flush_rq = fq->flush_rq;
+
+	__unsafe {
+		first_rq = list_first_entry(pending, struct request, queuelist);
+	}
 
 	/* C1 described at the top of this file */
 	if (fq->flush_pending_idx != fq->flush_running_idx || list_empty(pending))
@@ -335,7 +360,7 @@ static void blk_kick_flush(struct request_queue *q, struct blk_flush_queue *fq,
 	req_ref_set(flush_rq, 1);
 
 	spin_lock(&q->requeue_lock);
-	list_add_tail(&flush_rq->queuelist, &q->flush_list);
+	__unsafe { list_add_tail(&flush_rq->queuelist, &q->flush_list); }
 	spin_unlock(&q->requeue_lock);
 
 	blk_mq_kick_requeue_list(q);
@@ -366,7 +391,7 @@ static enum rq_end_io_ret mq_flush_data_end_io(struct request *rq,
 	 * May have been corrupted by rq->rq_next reuse, we need to
 	 * re-initialize rq->queuelist before reusing it here.
 	 */
-	INIT_LIST_HEAD(&rq->queuelist);
+	__unsafe { INIT_LIST_HEAD(&rq->queuelist); }
 	blk_flush_complete_seq(rq, fq, REQ_FSEQ_DATA, error);
 	spin_unlock_irqrestore(&fq->mq_flush_lock, flags);
 
@@ -378,7 +403,15 @@ static void blk_rq_init_flush(struct request *rq)
 {
 	rq->flush.seq = 0;
 	rq->rq_flags |= RQF_FLUSH_SEQ;
+#ifdef __SAFE_C__
+	__unsafe {
+		rq_end_io_fn *__safec_nullable saved = rq->end_io;
+
+		rq->flush.saved_end_io = saved; /* Usually NULL */
+	}
+#else
 	rq->flush.saved_end_io = rq->end_io; /* Usually NULL */
+#endif
 	rq->end_io = mq_flush_data_end_io;
 }
 
@@ -395,7 +428,16 @@ bool blk_insert_flush(struct request *rq)
 	unsigned int policy = 0;
 
 	/* FLUSH/FUA request must never be merged */
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable b = rq->bio;
+		struct bio *__safec_nullable bt = rq->biotail;
+
+		WARN_ON_ONCE(b != bt);
+	}
+#else
 	WARN_ON_ONCE(rq->bio != rq->biotail);
+#endif
 
 	if (blk_rq_sectors(rq))
 		policy |= REQ_FSEQ_DATA;
@@ -477,12 +519,12 @@ int blkdev_issue_flush(struct block_device *bdev)
 {
 	struct bio bio;
 
-	bio_init(&bio, bdev, NULL, 0, REQ_OP_WRITE | REQ_PREFLUSH);
+	__unsafe { bio_init(&bio, bdev, NULL, 0, REQ_OP_WRITE | REQ_PREFLUSH); }
 	return submit_bio_wait(&bio);
 }
 EXPORT_SYMBOL(blkdev_issue_flush);
 
-struct blk_flush_queue *blk_alloc_flush_queue(int node, int cmd_size,
+struct blk_flush_queue *__safec_nullable blk_alloc_flush_queue(int node, int cmd_size,
 					      gfp_t flags)
 {
 	struct blk_flush_queue *fq;

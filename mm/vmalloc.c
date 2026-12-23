@@ -701,6 +701,15 @@ static inline void __vm_clear_purge_work_func(struct work_struct *work)
 	}
 }
 
+static inline bool __vm_purge_work_has_func(struct work_struct *work)
+{
+	__unsafe {
+		work_func_t __safec_nullable fn = work->func;
+
+		return fn != NULL;
+	}
+}
+
 __unsafe static inline unsigned int *_Static __safec_nullable
 __vm_alloc_counters(unsigned int nr)
 {
@@ -923,6 +932,7 @@ struct __vm_va_link {
 #define __vm_vfree_llist_add(addr, head) llist_add((struct llist_node *)(addr), (head))
 #define __vm_uint_bidi(p, nr) (p)
 #define __vm_clear_purge_work_func(work) ((work)->func = NULL)
+#define __vm_purge_work_has_func(work) ((work)->func != NULL)
 #define __vm_alloc_counters(nr) kmalloc_objs(unsigned int, (nr))
 #define __vm_free_counters(counters) kfree(counters)
 #define __vm_work_to_vn(work) container_of((work), struct vmap_node, purge_work)
@@ -3581,7 +3591,7 @@ static bool __purge_vmap_area_lazy(unsigned long start, unsigned long end,
 		for_each_cpu(i, &purge_nodes) {
 			vn = __vm_node_box_at(i, &vn_box);
 
-			if (vn->purge_work.func) {
+			if (__vm_purge_work_has_func(&vn->purge_work)) {
 				flush_work(&vn->purge_work);
 				nr_purged_areas += vn->nr_purged;
 			}
@@ -6404,7 +6414,36 @@ void free_vm_area(struct vm_struct *area)
 EXPORT_SYMBOL_GPL(free_vm_area);
 
 #ifdef CONFIG_SMP
-static struct vmap_area *node_to_va(struct rb_node *n)
+#ifdef __SAFE_C__
+__unsafe static __always_inline const unsigned long *__bidi_indexable
+__vm_ul_bidi(const unsigned long *p, int n)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned long *, p,
+		(size_t)n * sizeof(*p));
+}
+
+__unsafe static __always_inline const size_t *__bidi_indexable
+__vm_sz_bidi(const size_t *p, int n)
+{
+	return __unsafe_forge_bidi_indexable(const size_t *, p,
+		(size_t)n * sizeof(*p));
+}
+
+__unsafe static __always_inline struct vm_struct *__single *__bidi_indexable
+__vm_vms_bidi(struct vm_struct **p, int n)
+{
+	return __unsafe_forge_bidi_indexable(struct vm_struct *__single *, p,
+		(size_t)n * sizeof(*p));
+}
+#define __VM_SINGLE __single
+#else
+#define __vm_ul_bidi(p, n) (p)
+#define __vm_sz_bidi(p, n) (p)
+#define __vm_vms_bidi(p, n) (p)
+#define __VM_SINGLE
+#endif
+
+static struct vmap_area *__safec_nullable node_to_va(struct rb_node *__safec_nullable n)
 {
 	return __vm_rb_entry_safe(n);
 }
@@ -6418,11 +6457,11 @@ static struct vmap_area *node_to_va(struct rb_node *n)
  *   i.e. va->va_start < addr && va->va_end < addr or NULL
  *   if there are no any areas before @addr.
  */
-static struct vmap_area *
+static struct vmap_area *__safec_nullable
 pvm_find_va_enclose_addr(unsigned long addr)
 {
-	struct vmap_area *va, *tmp;
-	struct rb_node *n;
+	struct vmap_area *__safec_nullable va, *tmp;
+	struct rb_node *__safec_nullable n;
 
 	n = __vm_rb_root_node(&free_vmap_area_root);
 	va = NULL;
@@ -6453,19 +6492,25 @@ pvm_find_va_enclose_addr(unsigned long addr)
  *
  * Returns: determined end address within vmap_area
  */
-static unsigned long
-pvm_determine_end_from_reverse(struct vmap_area **va, unsigned long align)
+__unsafe static unsigned long
+pvm_determine_end_from_reverse(struct vmap_area *__VM_SINGLE __safec_nullable *va,
+			       unsigned long align)
 {
 	unsigned long vmalloc_end = VMALLOC_END & ~(align - 1);
 	unsigned long addr;
 
-	if (likely(*va)) {
-		list_for_each_entry_from_reverse((*va),
+	struct vmap_area *cur = *va;
+
+	if (likely(cur)) {
+		list_for_each_entry_from_reverse(cur,
 				&free_vmap_area_list, list) {
-			addr = min((*va)->va_end & ~(align - 1), vmalloc_end);
-			if ((*va)->va_start < addr)
+			addr = min(cur->va_end & ~(align - 1), vmalloc_end);
+			if (cur->va_start < addr) {
+				*va = cur;
 				return addr;
+			}
 		}
+		*va = cur;
 	}
 
 	return 0;
@@ -6496,14 +6541,16 @@ pvm_determine_end_from_reverse(struct vmap_area **va, unsigned long align)
  * all the areas fit and then all necessary data structures are inserted
  * and the result is returned.
  */
-struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
+__unsafe struct vm_struct **__safec_nullable pcpu_get_vm_areas(const unsigned long *offsets,
 				     const size_t *sizes, int nr_vms,
 				     size_t align, gfp_t gfp)
 {
+	const unsigned long *__safec_bidi_indexable offsets_b = __vm_ul_bidi(offsets, nr_vms);
+	const size_t *__safec_bidi_indexable sizes_b = __vm_sz_bidi(sizes, nr_vms);
 	const unsigned long vmalloc_start = ALIGN(VMALLOC_START, align);
 	const unsigned long vmalloc_end = VMALLOC_END & ~(align - 1);
 	struct __vm_va_box *vas;
-	struct vmap_area *__safec_nullable va;
+	struct vmap_area *__VM_SINGLE __safec_nullable va;
 	struct vm_struct **vms;
 	int area, area2, last_area, term_area;
 	unsigned long base, start, size, end, last_end, orig_start, orig_end;
@@ -6512,25 +6559,25 @@ struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
 	/* verify parameters and allocate data structures */
 	__vm_bug_on(offset_in_page(align) || !is_power_of_2(align));
 	for (last_area = 0, area = 0; area < nr_vms; area++) {
-		start = offsets[area];
-		end = start + sizes[area];
+		start = offsets_b[area];
+		end = start + sizes_b[area];
 
 		/* is everything aligned properly? */
-		__vm_bug_on(!IS_ALIGNED(offsets[area], align));
-		__vm_bug_on(!IS_ALIGNED(sizes[area], align));
+		__vm_bug_on(!IS_ALIGNED(offsets_b[area], align));
+		__vm_bug_on(!IS_ALIGNED(sizes_b[area], align));
 
 		/* detect the area with the highest address */
-		if (start > offsets[last_area])
+		if (start > offsets_b[last_area])
 			last_area = area;
 
 		for (area2 = area + 1; area2 < nr_vms; area2++) {
-			unsigned long start2 = offsets[area2];
-			unsigned long end2 = start2 + sizes[area2];
+			unsigned long start2 = offsets_b[area2];
+			unsigned long end2 = start2 + sizes_b[area2];
 
 			__vm_bug_on(start2 < end && start < end2);
 		}
 	}
-	last_end = offsets[last_area] + sizes[last_area];
+	last_end = offsets_b[last_area] + sizes_b[last_area];
 
 	if (vmalloc_end - vmalloc_start < last_end) {
 		WARN_ON(true);
@@ -6553,8 +6600,8 @@ retry:
 
 	/* start scanning - we scan from the top, begin with the last area */
 	area = term_area = last_area;
-	start = offsets[area];
-	end = start + sizes[area];
+	start = offsets_b[area];
+	end = start + sizes_b[area];
 
 	va = pvm_find_va_enclose_addr(vmalloc_end);
 	base = pvm_determine_end_from_reverse(&va, align) - end;
@@ -6601,8 +6648,8 @@ retry:
 		if (area == term_area)
 			break;
 
-		start = offsets[area];
-		end = start + sizes[area];
+		start = offsets_b[area];
+		end = start + sizes_b[area];
 		va = pvm_find_va_enclose_addr(base + end);
 	}
 
@@ -6610,8 +6657,8 @@ retry:
 	for (area = 0; area < nr_vms; area++) {
 		int ret;
 
-		start = base + offsets[area];
-		size = sizes[area];
+		start = base + offsets_b[area];
+		size = sizes_b[area];
 
 		va = pvm_find_va_enclose_addr(start);
 		if (WARN_ON_ONCE(va == NULL))
@@ -6642,7 +6689,7 @@ retry:
 	/* populate the kasan shadow space */
 	for (area = 0; area < nr_vms; area++) {
 		va = __vm_box_va(&vas[area]);
-		if (!va || kasan_populate_vmalloc(va->va_start, sizes[area], gfp))
+		if (!va || kasan_populate_vmalloc(va->va_start, sizes_b[area], gfp))
 			goto err_free_shadow;
 	}
 
@@ -6765,12 +6812,13 @@ err_free_shadow:
  *
  * Free vm_structs and the array allocated by pcpu_get_vm_areas().
  */
-void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms)
+__unsafe void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms)
 {
+	struct vm_struct *__VM_SINGLE *__safec_bidi_indexable vms_b = __vm_vms_bidi(vms, nr_vms);
 	int i;
 
 	for (i = 0; i < nr_vms; i++)
-		free_vm_area(vms[i]);
+		free_vm_area(vms_b[i]);
 	kfree(vms);
 }
 #endif	/* CONFIG_SMP */

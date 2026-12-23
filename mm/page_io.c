@@ -128,31 +128,48 @@ bad_bmap:
 static bool is_folio_zero_filled(struct folio *folio)
 {
 	unsigned int pos, last_pos;
-	unsigned long *data;
+	unsigned long *__unsafe_indexable data;
 	unsigned int i;
 
-	last_pos = PAGE_SIZE / sizeof(*data) - 1;
-	for (i = 0; i < folio_nr_pages(folio); i++) {
-		data = kmap_local_folio(folio, i * PAGE_SIZE);
-		/*
-		 * Check last word first, in case the page is zero-filled at
-		 * the start and has non-zero data at the end, which is common
-		 * in real-world workloads.
-		 */
-		if (data[last_pos]) {
-			kunmap_local(data);
-			return false;
-		}
-		for (pos = 0; pos < last_pos; pos++) {
-			if (data[pos]) {
-				kunmap_local(data);
+	__unsafe {
+		last_pos = PAGE_SIZE / sizeof(*data) - 1;
+		for (i = 0; i < folio_nr_pages(folio); i++) {
+			data = kmap_local_folio(folio, i * PAGE_SIZE);
+			/*
+			 * Check last word first, in case the page is zero-filled at
+			 * the start and has non-zero data at the end, which is common
+			 * in real-world workloads.
+			 */
+			if (data[last_pos]) {
+				kunmap_local(__unsafe_forge_single(const void *, data));
 				return false;
 			}
+			for (pos = 0; pos < last_pos; pos++) {
+				if (data[pos]) {
+					kunmap_local(__unsafe_forge_single(const void *, data));
+					return false;
+				}
+			}
+			kunmap_local(__unsafe_forge_single(const void *, data));
 		}
-		kunmap_local(data);
 	}
 
 	return true;
+}
+
+__unsafe static inline swp_entry_t __pio_folio_swap(struct folio *folio)
+{
+	return folio->swap;
+}
+
+__unsafe static inline struct bio *__pio_sio_bio(struct swap_iocb *sio)
+{
+	return &sio->bio;
+}
+
+__unsafe static inline struct kiocb *__pio_sio_iocb(struct swap_iocb *sio)
+{
+	return &sio->iocb;
 }
 
 static void swap_zeromap_folio_set(struct folio *folio)
@@ -160,7 +177,7 @@ static void swap_zeromap_folio_set(struct folio *folio)
 	struct obj_cgroup *objcg = get_obj_cgroup_from_folio(folio);
 	int nr_pages = folio_nr_pages(folio);
 	struct swap_cluster_info *ci;
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry = __pio_folio_swap(folio);
 	unsigned int i;
 
 	VM_WARN_ON_ONCE_FOLIO(!folio_test_swapcache(folio), folio);
@@ -183,7 +200,7 @@ static void swap_zeromap_folio_set(struct folio *folio)
 static void swap_zeromap_folio_clear(struct folio *folio)
 {
 	struct swap_cluster_info *ci;
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry = __pio_folio_swap(folio);
 	unsigned int i;
 
 	VM_WARN_ON_ONCE_FOLIO(!folio_test_swapcache(folio), folio);
@@ -241,10 +258,12 @@ int swap_writeout(struct swap_io_ctx *ctx, struct folio *folio)
 	}
 
 	rcu_read_lock();
-	if (!mem_cgroup_zswap_writeback_enabled(folio_memcg(folio))) {
-		rcu_read_unlock();
-		folio_mark_dirty(folio);
-		return AOP_WRITEPAGE_ACTIVATE;
+	__unsafe {
+		if (!mem_cgroup_zswap_writeback_enabled(folio_memcg(folio))) {
+			rcu_read_unlock();
+			folio_mark_dirty(folio);
+			return AOP_WRITEPAGE_ACTIVATE;
+		}
 	}
 	rcu_read_unlock();
 
@@ -307,15 +326,22 @@ static void bio_associate_blkg_from_folio(struct bio *bio,
 }
 #endif /* CONFIG_MEMCG && CONFIG_BLK_CGROUP */
 
-static mempool_t *sio_pool;
+static mempool_t *__safec_nullable sio_pool;
 
 int sio_pool_init(void)
 {
 	if (!sio_pool) {
-		mempool_t *pool = mempool_create_kmalloc_pool(
-			SWAP_CLUSTER_MAX, sizeof(struct swap_iocb));
-		if (cmpxchg(&sio_pool, NULL, pool))
-			mempool_destroy(pool);
+		mempool_t *__single pool;
+		mempool_t *__single expected = NULL;
+
+		__unsafe {
+			pool = mempool_create(SWAP_CLUSTER_MAX,
+					      mempool_kmalloc, mempool_kfree,
+					      __unsafe_forge_single(void *,
+						(unsigned long)sizeof(struct swap_iocb)));
+			if (cmpxchg(&sio_pool, expected, pool))
+				mempool_destroy(pool);
+		}
 	}
 	if (!sio_pool)
 		return -ENOMEM;
@@ -325,20 +351,24 @@ int sio_pool_init(void)
 static bool swap_can_merge(struct swap_io_ctx *ctx, struct folio *folio,
 		int rw)
 {
-	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
-	struct bio_vec *last_bv = &ctx->sio->bvecs[ctx->sio->nr_bvecs - 1];
-	struct folio *prev_folio = bvec_folio(last_bv);
-	size_t prev_folio_size = folio_size(prev_folio);
+	struct swap_info_struct *sis = __swap_entry_to_info(__pio_folio_swap(folio));
+	struct swap_iocb *__single sio = ctx->sio;
+	struct bio_vec *last_bv;
+	struct folio *prev_folio;
+	size_t prev_folio_size;
 
-	if (ctx->sis != sis)
+	if (!sio || ctx->sis != sis)
 		return false;
+	last_bv = &sio->bvecs[sio->nr_bvecs - 1];
+	prev_folio = bvec_folio(last_bv);
+	prev_folio_size = folio_size(prev_folio);
 	return sis->ops->can_merge(folio, prev_folio, prev_folio_size, rw);
 }
 
 static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 {
-	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
-	struct swap_iocb *sio = ctx->sio;
+	struct swap_info_struct *sis = __swap_entry_to_info(__pio_folio_swap(folio));
+	struct swap_iocb *__single sio = ctx->sio;
 
 	if (sio && !swap_can_merge(ctx, folio, rw)) {
 		if (rw == WRITE)
@@ -350,7 +380,10 @@ static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 
 	if (!sio) {
 		ctx->sis = sis;
-		ctx->sio = sio = mempool_alloc(sio_pool, GFP_NOIO);
+		__unsafe { sio = mempool_alloc(sio_pool, GFP_NOIO); }
+		ctx->sio = sio;
+		if (!sio)
+			return;
 		sio->nr_bvecs = 0;
 		sio->len = 0;
 	}
@@ -436,7 +469,7 @@ static bool swap_read_folio_zeromap(struct folio *folio)
 	 * that an IO error is emitted (e.g. do_swap_page() will sigbus).
 	 * Folio lock stabilizes the cluster and map, so the check is safe.
 	 */
-	if (WARN_ON_ONCE(swap_zeromap_batch(folio->swap, nr_pages,
+	if (WARN_ON_ONCE(swap_zeromap_batch(__pio_folio_swap(folio), nr_pages,
 			 &is_zeromap) != nr_pages))
 		return true;
 
@@ -457,7 +490,7 @@ static bool swap_read_folio_zeromap(struct folio *folio)
 
 void swap_read_folio(struct swap_io_ctx *ctx, struct folio *folio)
 {
-	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
+	struct swap_info_struct *sis = __swap_entry_to_info(__pio_folio_swap(folio));
 	bool synchronous = sis->flags & SWP_SYNCHRONOUS_IO;
 	bool workingset = folio_test_workingset(folio);
 	unsigned long pflags;
@@ -511,13 +544,16 @@ static void swap_write_end(struct swap_iocb *sio, bool failed)
 		}
 		folio_end_writeback(folio);
 	}
-	mempool_free(sio, sio_pool);
+	__unsafe { mempool_free(sio, sio_pool); }
 }
 
 static void swap_fs_write_complete(struct kiocb *iocb, long ret)
 {
-	struct swap_iocb *sio = container_of(iocb, struct swap_iocb, iocb);
-	bool failed = ret != sio->len;
+	struct swap_iocb *sio;
+	bool failed;
+
+	__unsafe { sio = container_of(iocb, struct swap_iocb, iocb); }
+	failed = ret != sio->len;
 
 	if (failed) {
 		struct folio *folio = bvec_folio(&sio->bvecs[0]);
@@ -529,7 +565,7 @@ static void swap_fs_write_complete(struct kiocb *iocb, long ret)
 		 * folio_rotate_reclaimable but rate-limit the messages.
 		 */
 		pr_err_ratelimited("Write error %ld on dio swapfile (%llu)\n",
-				   ret, swap_dev_pos(folio->swap));
+				   ret, swap_dev_pos(__pio_folio_swap(folio)));
 	}
 
 	swap_write_end(sio, failed);
@@ -537,8 +573,10 @@ static void swap_fs_write_complete(struct kiocb *iocb, long ret)
 
 static void end_swap_bio_write(struct bio *bio)
 {
-	struct swap_iocb *sio = container_of(bio, struct swap_iocb, bio);
+	struct swap_iocb *sio;
 	bool failed = !!bio->bi_status;
+
+	__unsafe { sio = container_of(bio, struct swap_iocb, bio); }
 
 	if (failed)
 		pr_alert_ratelimited("Write-error on swap-device (%u:%u:%llu)\n",
@@ -567,13 +605,16 @@ static void swap_read_end(struct swap_iocb *sio, bool failed)
 	if (!failed)
 		count_vm_events(PSWPIN, sio->len >> PAGE_SHIFT);
 
-	mempool_free(sio, sio_pool);
+	__unsafe { mempool_free(sio, sio_pool); }
 }
 
 static void swap_fs_read_complete(struct kiocb *iocb, long ret)
 {
-	struct swap_iocb *sio = container_of(iocb, struct swap_iocb, iocb);
-	bool failed = ret != sio->len;
+	struct swap_iocb *sio;
+	bool failed;
+
+	__unsafe { sio = container_of(iocb, struct swap_iocb, iocb); }
+	failed = ret != sio->len;
 
 	if (failed)
 		pr_alert_ratelimited("Read-error on swap-device\n");
@@ -582,8 +623,10 @@ static void swap_fs_read_complete(struct kiocb *iocb, long ret)
 
 static void swap_bio_read_end_io(struct bio *bio)
 {
-	struct swap_iocb *sio = container_of(bio, struct swap_iocb, bio);
+	struct swap_iocb *sio;
 	bool failed = !!bio->bi_status;
+
+	__unsafe { sio = container_of(bio, struct swap_iocb, bio); }
 
 	if (failed)
 		pr_alert_ratelimited("Read-error on swap-device (%u:%u:%llu)\n",
@@ -595,16 +638,20 @@ static void swap_bio_read_end_io(struct bio *bio)
 
 static void swap_bdev_submit_write(struct swap_io_ctx *ctx)
 {
-	struct swap_iocb *sio = ctx->sio;
-	struct bio *bio = &sio->bio;
+	struct swap_info_struct *sis = ctx->sis;
+	struct swap_iocb *__single sio = ctx->sio;
+	struct bio *bio;
 
-	bio_init(bio, ctx->sis->bdev, sio->bvecs, ARRAY_SIZE(sio->bvecs),
+	if (!sio || !sis)
+		return;
+	bio = __pio_sio_bio(sio);
+	bio_init(bio, sis->bdev, sio->bvecs, ARRAY_SIZE(sio->bvecs),
 			REQ_OP_WRITE | REQ_SWAP);
 	bio->bi_iter.bi_size = sio->len;
 	bio->bi_iter.bi_sector = swap_folio_sector(bio_first_folio_all(bio));
 	bio_associate_blkg_from_folio(bio, bio_first_folio_all(bio));
 
-	if (ctx->sis->flags & SWP_SYNCHRONOUS_IO) {
+	if (sis->flags & SWP_SYNCHRONOUS_IO) {
 		submit_bio_wait(bio);
 		end_swap_bio_write(bio);
 	} else {
@@ -624,15 +671,19 @@ static void swap_bdev_submit_write(struct swap_io_ctx *ctx)
 
 static void swap_bdev_submit_read(struct swap_io_ctx *ctx)
 {
-	struct swap_iocb *sio = ctx->sio;
-	struct bio *bio = &sio->bio;
+	struct swap_info_struct *sis = ctx->sis;
+	struct swap_iocb *__single sio = ctx->sio;
+	struct bio *bio;
 
-	bio_init(bio, ctx->sis->bdev, sio->bvecs, ARRAY_SIZE(sio->bvecs),
+	if (!sio || !sis)
+		return;
+	bio = __pio_sio_bio(sio);
+	bio_init(bio, sis->bdev, sio->bvecs, ARRAY_SIZE(sio->bvecs),
 			REQ_OP_READ);
 	bio->bi_iter.bi_size = sio->len;
 	bio->bi_iter.bi_sector = swap_folio_sector(bio_first_folio_all(bio));
 
-	if (ctx->sis->flags & SWP_SYNCHRONOUS_IO) {
+	if (sis->flags & SWP_SYNCHRONOUS_IO) {
 		/*
 		 * Keep this task valid during swap readpage because the oom
 		 * killer may attempt to access it in the page fault retry
@@ -667,14 +718,19 @@ const struct swap_ops swap_bdev_ops = {
 
 void swap_fs_prepare_rw(struct swap_io_ctx *ctx, int rw, struct iov_iter *iter)
 {
-	struct swap_iocb *sio = ctx->sio;
+	struct swap_info_struct *sis = ctx->sis;
+	struct swap_iocb *__single sio = ctx->sio;
+	struct kiocb *iocb;
 
-	init_sync_kiocb(&sio->iocb, ctx->sis->swap_file);
-	sio->iocb.ki_pos = swap_dev_pos(bvec_folio(&sio->bvecs[0])->swap);
+	if (!sio || !sis)
+		return;
+	iocb = __pio_sio_iocb(sio);
+	init_sync_kiocb(iocb, sis->swap_file);
+	iocb->ki_pos = swap_dev_pos(__pio_folio_swap(bvec_folio(&sio->bvecs[0])));
 	if (rw == WRITE)
-		sio->iocb.ki_complete = swap_fs_write_complete;
+		iocb->ki_complete = swap_fs_write_complete;
 	else
-		sio->iocb.ki_complete = swap_fs_read_complete;
+		iocb->ki_complete = swap_fs_read_complete;
 
 	iov_iter_bvec(iter, rw == WRITE ? ITER_SOURCE : ITER_DEST,
 			sio->bvecs, sio->nr_bvecs, sio->len);
@@ -684,8 +740,8 @@ EXPORT_SYMBOL_GPL(swap_fs_prepare_rw);
 bool swap_fs_can_merge(struct folio *folio, struct folio *prev_folio,
 		size_t prev_folio_size, int rw)
 {
-	return swap_dev_pos(folio->swap) ==
-		swap_dev_pos(prev_folio->swap) + prev_folio_size;
+	return swap_dev_pos(__pio_folio_swap(folio)) ==
+		swap_dev_pos(__pio_folio_swap(prev_folio)) + prev_folio_size;
 }
 EXPORT_SYMBOL_GPL(swap_fs_can_merge);
 
@@ -698,20 +754,24 @@ EXPORT_SYMBOL_GPL(swap_fs_activate);
 
 void swap_write_submit(struct swap_io_ctx *ctx)
 {
-	if (!ctx->sio)
+	struct swap_info_struct *sis = ctx->sis;
+
+	if (!ctx->sio || !sis)
 		return;
 	count_vm_events(NRSWPOUT, 1);
-	ctx->sis->ops->submit_write(ctx);
+	sis->ops->submit_write(ctx);
 	ctx->sio = NULL;
 	ctx->sis = NULL;
 }
 
 void swap_read_submit(struct swap_io_ctx *ctx)
 {
-	if (!ctx->sio)
+	struct swap_info_struct *sis = ctx->sis;
+
+	if (!ctx->sio || !sis)
 		return;
 	count_vm_events(NRSWPIN, 1);
-	ctx->sis->ops->submit_read(ctx);
+	sis->ops->submit_read(ctx);
 	ctx->sio = NULL;
 	ctx->sis = NULL;
 }

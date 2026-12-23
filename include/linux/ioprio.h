@@ -54,10 +54,12 @@ static inline int task_nice_ioclass(struct task_struct *task)
  * Expected to be called for current task or with task_lock() held to keep
  * io_context stable.
  */
-static inline int __get_task_ioprio(struct task_struct *p)
+__unsafe static inline int __get_task_ioprio(struct task_struct *p)
 {
-	struct io_context *__safec_nullable ioc = p->io_context;
+	struct io_context *__safec_nullable ioc;
 	int prio;
+
+	ioc = p->io_context;
 
 	if (!ioc)
 		return IOPRIO_PRIO_VALUE(task_nice_ioclass(p),

@@ -155,11 +155,19 @@ static int coalesce_put_profile(struct sk_buff *skb, u16 attr_type,
 				const struct dim_cq_moder *profile,
 				u8 coal_flags)
 {
+	const struct dim_cq_moder *__bidi_indexable p;
 	struct nlattr *profile_attr, *moder_attr;
 	int i, ret;
 
 	if (!profile || !coal_flags)
 		return 0;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(const struct dim_cq_moder *,
+						  profile,
+						  NET_DIM_PARAMS_NUM_PROFILES *
+						  sizeof(*p));
+	}
 
 	profile_attr = nla_nest_start(skb, attr_type);
 	if (!profile_attr)
@@ -175,21 +183,21 @@ static int coalesce_put_profile(struct sk_buff *skb, u16 attr_type,
 
 		if (coal_flags & DIM_COALESCE_USEC) {
 			ret = nla_put_u32(skb, ETHTOOL_A_IRQ_MODERATION_USEC,
-					  profile[i].usec);
+					  p[i].usec);
 			if (ret)
 				goto cancel_moder;
 		}
 
 		if (coal_flags & DIM_COALESCE_PKTS) {
 			ret = nla_put_u32(skb, ETHTOOL_A_IRQ_MODERATION_PKTS,
-					  profile[i].pkts);
+					  p[i].pkts);
 			if (ret)
 				goto cancel_moder;
 		}
 
 		if (coal_flags & DIM_COALESCE_COMPS) {
 			ret = nla_put_u32(skb, ETHTOOL_A_IRQ_MODERATION_COMPS,
-					  profile[i].comps);
+					  p[i].comps);
 			if (ret)
 				goto cancel_moder;
 		}
@@ -359,9 +367,16 @@ ethnl_set_coalesce_validate(struct ethnl_req_info *req_info,
 {
 	const struct ethtool_ops *ops = req_info->dev->ethtool_ops;
 	struct dim_irq_moder *irq_moder = req_info->dev->irq_moder;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	u32 supported_params;
 	u16 a;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_coalesce_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!ops->get_coalesce || !ops->set_coalesce)
 		return -EOPNOTSUPP;
@@ -402,21 +417,29 @@ static int ethnl_update_irq_moder(struct dim_irq_moder *irq_moder,
 				  u8 coal_bit, bool *mod,
 				  struct netlink_ext_ack *extack)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	int ret = 0;
 	u32 val;
 
-	if (!tb[attr_type])
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(coalesce_irq_moderation_policy) *
+						      sizeof(struct nlattr *));
+	}
+
+	if (!attrs[attr_type])
 		return 0;
 
 	if (irq_moder->coal_flags & coal_bit) {
-		val = nla_get_u32(tb[attr_type]);
+		val = nla_get_u32(attrs[attr_type]);
 		if (*irq_field == val)
 			return 0;
 
 		*irq_field = val;
 		*mod = true;
 	} else {
-		NL_SET_BAD_ATTR(extack, tb[attr_type]);
+		NL_SET_BAD_ATTR(extack, attrs[attr_type]);
 		ret = -EOPNOTSUPP;
 	}
 
@@ -456,7 +479,7 @@ static int ethnl_update_profile(struct net_device *dev,
 	struct dim_irq_moder *irq_moder = dev->irq_moder;
 	struct dim_cq_moder *new_profile, *old_profile;
 	int ret, rem, i = 0, len;
-	struct nlattr *nest;
+	struct nlattr *__single nest;
 
 	if (!nests)
 		return 0;
@@ -470,42 +493,47 @@ static int ethnl_update_profile(struct net_device *dev,
 	if (!new_profile)
 		return -ENOMEM;
 
-	nla_for_each_nested_type(nest, ETHTOOL_A_PROFILE_IRQ_MODERATION,
-				 nests, rem) {
-		if (i >= NET_DIM_PARAMS_NUM_PROFILES) {
-			NL_SET_BAD_ATTR(extack, nest);
-			ret = -E2BIG;
-			goto err_out;
+	__unsafe {
+		nla_for_each_nested_type(nest, ETHTOOL_A_PROFILE_IRQ_MODERATION,
+					 nests, rem) {
+			if (i >= NET_DIM_PARAMS_NUM_PROFILES) {
+				NL_SET_BAD_ATTR(extack, nest);
+				ret = -E2BIG;
+				goto err_out;
+			}
+
+			ret = nla_parse_nested(tb, len_irq_moder - 1, nest,
+					       coalesce_irq_moderation_policy,
+					       extack);
+			if (ret)
+				goto err_out;
+
+			ret = ethnl_update_irq_moder(irq_moder,
+						     &new_profile[i].usec,
+						     ETHTOOL_A_IRQ_MODERATION_USEC,
+						     tb, DIM_COALESCE_USEC,
+						     mod, extack);
+			if (ret)
+				goto err_out;
+
+			ret = ethnl_update_irq_moder(irq_moder,
+						     &new_profile[i].pkts,
+						     ETHTOOL_A_IRQ_MODERATION_PKTS,
+						     tb, DIM_COALESCE_PKTS,
+						     mod, extack);
+			if (ret)
+				goto err_out;
+
+			ret = ethnl_update_irq_moder(irq_moder,
+						     &new_profile[i].comps,
+						     ETHTOOL_A_IRQ_MODERATION_COMPS,
+						     tb, DIM_COALESCE_COMPS,
+						     mod, extack);
+			if (ret)
+				goto err_out;
+
+			i++;
 		}
-
-		ret = nla_parse_nested(tb, len_irq_moder - 1, nest,
-				       coalesce_irq_moderation_policy,
-				       extack);
-		if (ret)
-			goto err_out;
-
-		ret = ethnl_update_irq_moder(irq_moder, &new_profile[i].usec,
-					     ETHTOOL_A_IRQ_MODERATION_USEC,
-					     tb, DIM_COALESCE_USEC,
-					     mod, extack);
-		if (ret)
-			goto err_out;
-
-		ret = ethnl_update_irq_moder(irq_moder, &new_profile[i].pkts,
-					     ETHTOOL_A_IRQ_MODERATION_PKTS,
-					     tb, DIM_COALESCE_PKTS,
-					     mod, extack);
-		if (ret)
-			goto err_out;
-
-		ret = ethnl_update_irq_moder(irq_moder, &new_profile[i].comps,
-					     ETHTOOL_A_IRQ_MODERATION_COMPS,
-					     tb, DIM_COALESCE_COMPS,
-					     mod, extack);
-		if (ret)
-			goto err_out;
-
-		i++;
 	}
 
 	/* After the profile is modified, dim itself is a dynamic
@@ -513,7 +541,9 @@ static int ethnl_update_profile(struct net_device *dev,
 	 * coalescing parameters according to the new profile.
 	 */
 	rcu_assign_pointer(*dst, new_profile);
-	kfree_rcu(old_profile, rcu);
+	__unsafe {
+		kfree_rcu(old_profile, rcu);
+	}
 
 	return 0;
 
@@ -530,8 +560,15 @@ __ethnl_set_coalesce(struct ethnl_req_info *req_info, struct genl_info *info,
 	struct net_device *dev = req_info->dev;
 	struct ethtool_coalesce coalesce = {};
 	bool mod_mode = false, mod = false;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_coalesce_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = dev->ethtool_ops->get_coalesce(dev, &coalesce, &kernel_coalesce,
 					     info->extack);

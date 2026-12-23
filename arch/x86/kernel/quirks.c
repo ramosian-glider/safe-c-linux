@@ -35,12 +35,13 @@ static void quirk_intel_irqbalance(struct pci_dev *dev)
 	 * read xTPR register.  We may not have a pci_dev for device 8
 	 * because it might be hidden until the above write.
 	 */
-	pci_bus_read_config_word(dev->bus, PCI_DEVFN(8, 0), 0x4c, &word);
+	__unsafe { pci_bus_read_config_word(dev->bus, PCI_DEVFN(8, 0), 0x4c, &word); }
 
 	if (!(word & (1 << 13))) {
 		dev_info(&dev->dev, "Intel E7520/7320/7525 detected; "
 			"disabling irq balancing and affinity\n");
-		noirqdebug_setup("");
+		char empty_opt[] = "";
+		noirqdebug_setup(empty_opt);
 #ifdef CONFIG_PROC_FS
 		no_irq_affinity = 1;
 #endif

@@ -159,9 +159,11 @@ static inline void ip6tunnel_xmit(struct sock *sk, struct sk_buff *skb,
 
 	if (unlikely(dev_recursion_level() > IP_TUNNEL_RECURSION_LIMIT)) {
 		if (dev) {
-			net_crit_ratelimited("Dead loop on virtual device %s, fix it urgently!\n",
-					     dev->name);
-			DEV_STATS_INC(dev, tx_errors);
+			__unsafe {
+				net_crit_ratelimited("Dead loop on virtual device %s, fix it urgently!\n",
+						     dev->name);
+				DEV_STATS_INC(dev, tx_errors);
+			}
 		}
 		kfree_skb_reason(skb, SKB_DROP_REASON_RECURSION_LIMIT);
 		return;

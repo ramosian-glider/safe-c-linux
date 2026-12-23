@@ -11,8 +11,8 @@ enum cpuhp_smt_control {
 };
 
 #if defined(CONFIG_SMP) && defined(CONFIG_HOTPLUG_SMT)
-extern enum cpuhp_smt_control cpu_smt_control;
-extern unsigned int cpu_smt_num_threads;
+extern enum cpuhp_smt_control cpu_smt_control __unsafe;
+extern unsigned int cpu_smt_num_threads __unsafe;
 extern void cpu_smt_disable(bool force);
 extern void cpu_smt_set_num_threads(unsigned int num_threads,
 				    unsigned int max_threads);

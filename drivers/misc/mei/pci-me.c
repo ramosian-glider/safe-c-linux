@@ -185,7 +185,13 @@ static bool mei_me_quirk_probe(struct pci_dev *pdev,
  *
  * Return: 0 on success, <0 on failure.
  */
-static int mei_me_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
+#ifdef __SAFE_C__
+#define __MEI_SINGLE __single
+#else
+#define __MEI_SINGLE
+#endif
+
+__unsafe static int mei_me_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
 {
 	const struct mei_cfg *cfg;
 	struct mei_device *dev;
@@ -309,9 +315,9 @@ end:
  * it's a simplified version of remove so we go down
  * faster.
  */
-static void mei_me_shutdown(struct pci_dev *pdev)
+__unsafe static void mei_me_shutdown(struct pci_dev *pdev)
 {
-	struct mei_device *dev = pci_get_drvdata(pdev);
+	struct mei_device *__MEI_SINGLE dev = pci_get_drvdata(pdev);
 
 	dev_dbg(&pdev->dev, "shutdown\n");
 	mei_stop(dev);
@@ -330,9 +336,9 @@ static void mei_me_shutdown(struct pci_dev *pdev)
  * mei_me_remove is called by the PCI subsystem to alert the driver
  * that it should release a PCI device.
  */
-static void mei_me_remove(struct pci_dev *pdev)
+__unsafe static void mei_me_remove(struct pci_dev *pdev)
 {
-	struct mei_device *dev = pci_get_drvdata(pdev);
+	struct mei_device *__MEI_SINGLE dev = pci_get_drvdata(pdev);
 
 	if (mei_pg_is_enabled(dev))
 		pm_runtime_get_noresume(&pdev->dev);

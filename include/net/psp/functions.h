@@ -31,7 +31,7 @@ void psp_twsk_init(struct inet_timewait_sock *tw, const struct sock *sk);
 void psp_twsk_assoc_free(struct inet_timewait_sock *tw);
 void psp_reply_set_decrypted(const struct sock *sk, struct sk_buff *skb);
 
-static inline struct psp_assoc *psp_sk_assoc(const struct sock *sk)
+static inline struct psp_assoc *__safec_nullable psp_sk_assoc(const struct sock *sk)
 {
 	return rcu_dereference_check(sk->psp_assoc, lockdep_sock_is_held(sk));
 }
@@ -134,7 +134,7 @@ static inline struct psp_assoc *psp_sk_get_assoc_rcu(const struct sock *sk)
 	return pas;
 }
 
-static inline struct psp_assoc *psp_skb_get_assoc_rcu(struct sk_buff *skb)
+static inline struct psp_assoc *__safec_nullable psp_skb_get_assoc_rcu(struct sk_buff *skb)
 {
 	if (!skb->decrypted || !skb->sk)
 		return NULL;
@@ -157,7 +157,7 @@ static inline void psp_twsk_assoc_free(struct inet_timewait_sock *tw) { }
 static inline void
 psp_reply_set_decrypted(const struct sock *sk, struct sk_buff *skb) { }
 
-static inline struct psp_assoc *psp_sk_assoc(const struct sock *sk)
+static inline struct psp_assoc *__safec_nullable psp_sk_assoc(const struct sock *sk)
 {
 	return NULL;
 }
@@ -184,7 +184,7 @@ psp_twsk_rx_policy_check(struct inet_timewait_sock *tw, struct sk_buff *skb)
 	return 0;
 }
 
-static inline struct psp_assoc *psp_skb_get_assoc_rcu(struct sk_buff *skb)
+static inline struct psp_assoc *__safec_nullable psp_skb_get_assoc_rcu(struct sk_buff *skb)
 {
 	return NULL;
 }

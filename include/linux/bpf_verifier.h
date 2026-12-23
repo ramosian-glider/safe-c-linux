@@ -580,12 +580,13 @@ static inline u32 bpf_stack_nr_slots(const struct bpf_func_state *frame)
  * Stack slot @spi of @frame, covering bytes [fp - (spi + 1) * 8, fp - spi * 8).
  * The caller must ensure spi < bpf_stack_nr_slots(frame), see bpf_grow_stack_state().
  */
-static inline struct bpf_stack_state *bpf_stack_slot(const struct bpf_func_state *frame, u32 spi)
+__unsafe static inline struct bpf_stack_state *bpf_stack_slot(const struct bpf_func_state *frame, u32 spi)
 {
-	return &frame->stack[spi];
+	return __unsafe_forge_single(struct bpf_stack_state *,
+		&((struct bpf_stack_state *__unsafe_indexable)frame->stack)[spi]);
 }
 
-static inline struct bpf_reg_state *
+static inline struct bpf_reg_state *__safec_nullable
 bpf_get_spilled_reg(int slot, struct bpf_func_state *frame, u32 mask)
 {
 	struct bpf_stack_state *ss;
@@ -598,12 +599,15 @@ bpf_get_spilled_reg(int slot, struct bpf_func_state *frame, u32 mask)
 	return NULL;
 }
 
-static inline struct bpf_reg_state *
+__unsafe static inline struct bpf_reg_state *__safec_nullable
 bpf_get_spilled_stack_arg(int slot, struct bpf_func_state *frame)
 {
+	struct bpf_reg_state *__unsafe_indexable regs =
+		(struct bpf_reg_state *__unsafe_indexable)frame->stack_arg_regs;
+
 	if (slot < frame->out_stack_arg_cnt &&
-	    frame->stack_arg_regs[slot].type != NOT_INIT)
-		return &frame->stack_arg_regs[slot];
+	    regs[slot].type != NOT_INIT)
+		return __unsafe_forge_single(struct bpf_reg_state *, &regs[slot]);
 	return NULL;
 }
 
@@ -1229,9 +1233,10 @@ struct bpf_verifier_env {
 	struct scev *scev;
 };
 
-static inline struct bpf_func_info_aux *subprog_aux(struct bpf_verifier_env *env, int subprog)
+__unsafe static inline struct bpf_func_info_aux *subprog_aux(struct bpf_verifier_env *env, int subprog)
 {
-	return &env->prog->aux->func_info_aux[subprog];
+	return __unsafe_forge_single(struct bpf_func_info_aux *,
+		&((struct bpf_func_info_aux *__unsafe_indexable)env->prog->aux->func_info_aux)[subprog]);
 }
 
 static inline struct bpf_subprog_info *subprog_info(struct bpf_verifier_env *env, int subprog)
@@ -1304,24 +1309,24 @@ void bpf_verbose_snum32(struct bpf_verifier_env *env, s32 num);
 		bpf_log(&env->log, "verifier bug: " fmt "\n", ##args);				\
 	})
 
-static inline void mark_prune_point(struct bpf_verifier_env *env, int idx)
+__unsafe static inline void mark_prune_point(struct bpf_verifier_env *env, int idx)
 {
-	env->insn_aux_data[idx].prune_point = true;
+	((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[idx].prune_point = true;
 }
 
-static inline bool bpf_is_prune_point(struct bpf_verifier_env *env, int insn_idx)
+__unsafe static inline bool bpf_is_prune_point(struct bpf_verifier_env *env, int insn_idx)
 {
-	return env->insn_aux_data[insn_idx].prune_point;
+	return ((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[insn_idx].prune_point;
 }
 
-static inline void mark_force_checkpoint(struct bpf_verifier_env *env, int idx)
+__unsafe static inline void mark_force_checkpoint(struct bpf_verifier_env *env, int idx)
 {
-	env->insn_aux_data[idx].force_checkpoint = true;
+	((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[idx].force_checkpoint = true;
 }
 
-static inline bool bpf_is_force_checkpoint(struct bpf_verifier_env *env, int insn_idx)
+__unsafe static inline bool bpf_is_force_checkpoint(struct bpf_verifier_env *env, int insn_idx)
 {
-	return env->insn_aux_data[insn_idx].force_checkpoint;
+	return ((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[insn_idx].force_checkpoint;
 }
 
 static inline void clear_scalar_id(struct bpf_reg_state *reg)
@@ -1330,29 +1335,29 @@ static inline void clear_scalar_id(struct bpf_reg_state *reg)
 	reg->delta = 0;
 }
 
-static inline void mark_calls_callback(struct bpf_verifier_env *env, int idx)
+__unsafe static inline void mark_calls_callback(struct bpf_verifier_env *env, int idx)
 {
-	env->insn_aux_data[idx].calls_callback = true;
+	((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[idx].calls_callback = true;
 }
 
-static inline bool bpf_calls_callback(struct bpf_verifier_env *env, int insn_idx)
+__unsafe static inline bool bpf_calls_callback(struct bpf_verifier_env *env, int insn_idx)
 {
-	return env->insn_aux_data[insn_idx].calls_callback;
+	return ((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[insn_idx].calls_callback;
 }
 
-static inline void mark_jmp_point(struct bpf_verifier_env *env, int idx)
+__unsafe static inline void mark_jmp_point(struct bpf_verifier_env *env, int idx)
 {
-	env->insn_aux_data[idx].jmp_point = true;
+	((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[idx].jmp_point = true;
 }
 
-static inline void mark_jump_target(struct bpf_verifier_env *env, int idx)
+__unsafe static inline void mark_jump_target(struct bpf_verifier_env *env, int idx)
 {
-	env->insn_aux_data[idx].jump_target = true;
+	((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[idx].jump_target = true;
 }
 
-static inline bool bpf_is_jump_target(struct bpf_verifier_env *env, int insn_idx)
+__unsafe static inline bool bpf_is_jump_target(struct bpf_verifier_env *env, int insn_idx)
 {
-	return env->insn_aux_data[insn_idx].jump_target;
+	return ((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[insn_idx].jump_target;
 }
 
 static inline struct bpf_func_state *cur_func(struct bpf_verifier_env *env)
@@ -1468,8 +1473,8 @@ static inline u32 bpf_prog_stack_limit(const struct bpf_prog *prog)
  * shares storage with other pointer metadata, so return NULL for any
  * other register type instead of indexing frame[] with aliased bytes.
  */
-static inline struct bpf_func_state *bpf_func(struct bpf_verifier_env *env,
-					      const struct bpf_reg_state *reg)
+__unsafe static inline struct bpf_func_state *bpf_func(struct bpf_verifier_env *env,
+						      const struct bpf_reg_state *reg)
 {
 	struct bpf_verifier_state *cur = env->cur_state;
 
@@ -1486,9 +1491,9 @@ static inline u32 bpf_frame_insn_idx(struct bpf_verifier_state *st, u32 frame)
 	       : st->frame[frame + 1]->callsite;
 }
 
-static inline bool bpf_is_jmp_point(struct bpf_verifier_env *env, int insn_idx)
+__unsafe static inline bool bpf_is_jmp_point(struct bpf_verifier_env *env, int insn_idx)
 {
-	return env->insn_aux_data[insn_idx].jmp_point;
+	return ((struct bpf_insn_aux_data *__unsafe_indexable)env->insn_aux_data)[insn_idx].jmp_point;
 }
 
 static inline bool bpf_is_spilled_reg(const struct bpf_stack_state *stack)
@@ -1586,12 +1591,12 @@ static inline bool bpf_may_fault_on_deref(enum bpf_reg_type type)
 	return type == PTR_TO_BTF_ID || (type_flag(type) & PTR_UNTRUSTED);
 }
 
-static inline bool bpf_prog_has_arena_ctx_arg(const struct bpf_prog *prog)
+__unsafe static inline bool bpf_prog_has_arena_ctx_arg(const struct bpf_prog *prog)
 {
 	int i;
 
 	for (i = 0; i < prog->aux->ctx_arg_info_size; i++)
-		if (base_type(prog->aux->ctx_arg_info[i].reg_type) == PTR_TO_ARENA)
+		if (base_type(((struct bpf_ctx_arg_aux *__unsafe_indexable)prog->aux->ctx_arg_info)[i].reg_type) == PTR_TO_ARENA)
 			return true;
 	return false;
 }
@@ -1931,12 +1936,12 @@ int bpf_compute_live_registers(struct bpf_verifier_env *env);
 #define BPF_MAP_KEY_POISON	(1ULL << 63)
 #define BPF_MAP_KEY_SEEN	(1ULL << 62)
 
-static inline bool bpf_map_ptr_poisoned(const struct bpf_insn_aux_data *aux)
+__unsafe static inline bool bpf_map_ptr_poisoned(const struct bpf_insn_aux_data *aux)
 {
 	return aux->map_ptr_state.poison;
 }
 
-static inline bool bpf_map_ptr_unpriv(const struct bpf_insn_aux_data *aux)
+__unsafe static inline bool bpf_map_ptr_unpriv(const struct bpf_insn_aux_data *aux)
 {
 	return aux->map_ptr_state.unpriv;
 }

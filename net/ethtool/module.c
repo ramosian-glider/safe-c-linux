@@ -115,7 +115,14 @@ ethnl_set_module_validate(struct ethnl_req_info *req_info,
 			  struct genl_info *info)
 {
 	const struct ethtool_ops *ops = req_info->dev->ethtool_ops;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_module_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!tb[ETHTOOL_A_MODULE_POWER_MODE_POLICY])
 		return 0;
@@ -137,8 +144,15 @@ ethnl_set_module(struct ethnl_req_info *req_info, struct genl_info *info)
 	struct ethtool_module_power_mode_params power_new;
 	const struct ethtool_ops *ops;
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_module_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ops = dev->ethtool_ops;
 
@@ -360,21 +374,36 @@ static int module_flash_fw(struct net_device *dev, struct nlattr **tb,
 			   struct sk_buff *skb, struct genl_info *info)
 {
 	struct ethtool_module_fw_flash_params params = {};
-	const char *file_name;
+	struct nlattr *__single *__bidi_indexable attrs;
+	const char *__single file_name;
 	struct nlattr *attr;
+
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_module_fw_flash_act_policy) *
+						      sizeof(struct nlattr *));
+	}
 
 	if (GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_MODULE_FW_FLASH_FILE_NAME))
 		return -EINVAL;
 
-	file_name = nla_data(tb[ETHTOOL_A_MODULE_FW_FLASH_FILE_NAME]);
+	__unsafe {
+		file_name = nla_data(attrs[ETHTOOL_A_MODULE_FW_FLASH_FILE_NAME]);
+	}
 
-	attr = tb[ETHTOOL_A_MODULE_FW_FLASH_PASSWORD];
+	attr = attrs[ETHTOOL_A_MODULE_FW_FLASH_PASSWORD];
 	if (attr) {
 		params.password = cpu_to_be32(nla_get_u32(attr));
 		params.password_valid = true;
 	}
 
-	return module_flash_fw_schedule(dev, file_name, &params, skb, info);
+	__unsafe {
+		return module_flash_fw_schedule(dev,
+						__unsafe_forge_null_terminated(const char *,
+									       file_name),
+						&params, skb, info);
+	}
 }
 
 static int ethnl_module_fw_flash_validate(struct net_device *dev,
@@ -417,9 +446,16 @@ static int ethnl_module_fw_flash_validate(struct net_device *dev,
 int ethnl_act_module_fw_flash(struct sk_buff *skb, struct genl_info *info)
 {
 	struct ethnl_req_info req_info = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct net_device *dev;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_module_fw_flash_act_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = ethnl_parse_header_dev_get(&req_info,
 					 tb[ETHTOOL_A_MODULE_FW_FLASH_HEADER],
@@ -452,8 +488,9 @@ out_unlock:
 /* MODULE_FW_FLASH_NTF */
 
 static int
-ethnl_module_fw_flash_ntf_put_err(struct sk_buff *skb, char *err_msg,
-				  char *sub_err_msg)
+ethnl_module_fw_flash_ntf_put_err(struct sk_buff *skb,
+				  const char *__safec_nullable err_msg,
+				  const char *__safec_nullable sub_err_msg)
 {
 	int err_msg_len, sub_err_msg_len, total_len;
 	struct nlattr *attr;
@@ -461,11 +498,15 @@ ethnl_module_fw_flash_ntf_put_err(struct sk_buff *skb, char *err_msg,
 	if (!err_msg)
 		return 0;
 
-	err_msg_len = strlen(err_msg);
+	__unsafe {
+		err_msg_len = strlen(__unsafe_forge_null_terminated(const char *, err_msg));
+	}
 	total_len = err_msg_len + 2; /* For period and NUL. */
 
 	if (sub_err_msg) {
-		sub_err_msg_len = strlen(sub_err_msg);
+		__unsafe {
+			sub_err_msg_len = strlen(__unsafe_forge_null_terminated(const char *, sub_err_msg));
+		}
 		total_len += sub_err_msg_len + 2; /* For ", ". */
 	}
 
@@ -474,10 +515,15 @@ ethnl_module_fw_flash_ntf_put_err(struct sk_buff *skb, char *err_msg,
 	if (!attr)
 		return -ENOMEM;
 
-	if (sub_err_msg)
-		sprintf(nla_data(attr), "%s, %s.", err_msg, sub_err_msg);
-	else
-		sprintf(nla_data(attr), "%s.", err_msg);
+	__unsafe {
+		if (sub_err_msg)
+			sprintf(nla_data(attr), "%s, %s.",
+				__unsafe_forge_null_terminated(const char *, err_msg),
+				__unsafe_forge_null_terminated(const char *, sub_err_msg));
+		else
+			sprintf(nla_data(attr), "%s.",
+				__unsafe_forge_null_terminated(const char *, err_msg));
+	}
 
 	return 0;
 }
@@ -486,11 +532,12 @@ static void
 ethnl_module_fw_flash_ntf(struct net_device *dev,
 			  enum ethtool_module_fw_flash_status status,
 			  struct ethnl_module_fw_flash_ntf_params *ntf_params,
-			  char *err_msg, char *sub_err_msg,
+			  const char *__safec_nullable err_msg,
+			  const char *__safec_nullable sub_err_msg,
 			  u64 done, u64 total)
 {
 	struct sk_buff *skb;
-	void *hdr;
+	void *__single hdr;
 	int ret;
 
 	if (ntf_params->closed_sock)
@@ -535,8 +582,16 @@ void ethnl_module_fw_flash_ntf_err(struct net_device *dev,
 				   struct ethnl_module_fw_flash_ntf_params *params,
 				   char *err_msg, char *sub_err_msg)
 {
-	ethnl_module_fw_flash_ntf(dev, ETHTOOL_MODULE_FW_FLASH_STATUS_ERROR,
-				  params, err_msg, sub_err_msg, 0, 0);
+	__unsafe {
+		ethnl_module_fw_flash_ntf(dev,
+					  ETHTOOL_MODULE_FW_FLASH_STATUS_ERROR,
+					  params,
+					  __unsafe_forge_null_terminated(const char *,
+									 err_msg),
+					  __unsafe_forge_null_terminated(const char *,
+									 sub_err_msg),
+					  0, 0);
+	}
 }
 
 void

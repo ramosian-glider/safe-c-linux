@@ -36,12 +36,12 @@ struct scm_stat {
 struct unix_sock {
 	/* WARNING: sk has to be the first member */
 	struct sock		sk;
-	struct unix_address	*addr;
+	struct unix_address	*__safec_nullable addr;
 	struct path		path;
 	struct mutex		iolock, bindlock;
-	struct sock		*peer;
-	struct sock		*listener;
-	struct unix_vertex	*vertex;
+	struct sock		*__safec_nullable peer;
+	struct sock		*__safec_nullable listener;
+	struct unix_vertex	*__safec_nullable vertex;
 	spinlock_t		lock;
 	struct socket_wq	peer_wq;
 #define peer_wait		peer_wq.wait
@@ -51,7 +51,7 @@ struct unix_sock {
 	bool			recvmsg_inq;
 	bool			scm_rights_notrunc;
 #if IS_ENABLED(CONFIG_AF_UNIX_OOB)
-	struct sk_buff		*oob_skb;
+	struct sk_buff		*__safec_nullable oob_skb;
 #endif
 };
 

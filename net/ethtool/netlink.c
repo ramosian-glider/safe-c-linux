@@ -67,9 +67,12 @@ const struct nla_policy ethnl_header_policy_phy_stats[] = {
 int ethnl_sock_priv_set(struct sk_buff *skb, struct net *net, u32 portid,
 			enum ethnl_sock_type type)
 {
-	struct ethnl_sock_priv *sk_priv;
+	struct ethnl_sock_priv *__single sk_priv;
 
-	sk_priv = genl_sk_priv_get(&ethtool_genl_family, NETLINK_CB(skb).sk);
+	__unsafe {
+		sk_priv = genl_sk_priv_get(&ethtool_genl_family,
+					   NETLINK_CB(skb).sk);
+	}
 	if (IS_ERR(sk_priv))
 		return PTR_ERR(sk_priv);
 
@@ -82,7 +85,11 @@ int ethnl_sock_priv_set(struct sk_buff *skb, struct net *net, u32 portid,
 
 static void ethnl_sock_priv_destroy(void *priv)
 {
-	struct ethnl_sock_priv *sk_priv = priv;
+	struct ethnl_sock_priv *__single sk_priv;
+
+	__unsafe {
+		sk_priv = priv;
+	}
 
 	switch (sk_priv->type) {
 	case ETHTOOL_SOCK_TYPE_MODULE_FW_FLASH:
@@ -189,16 +196,27 @@ int ethnl_parse_header_dev_get(struct ethnl_req_info *req_info,
 			return -ENODEV;
 		}
 		/* if both ifindex and ifname are passed, they must match */
-		if (devname_attr &&
-		    strncmp(dev->name, nla_data(devname_attr), IFNAMSIZ)) {
-			netdev_put(dev, &req_info->dev_tracker);
-			NL_SET_ERR_MSG_ATTR(extack, header,
-					    "ifindex and name do not match");
-			return -ENODEV;
+		if (devname_attr) {
+			__unsafe {
+				if (strncmp(dev->name,
+					    __unsafe_forge_null_terminated(const char *,
+									   nla_data(devname_attr)),
+					    IFNAMSIZ)) {
+					netdev_put(dev, &req_info->dev_tracker);
+					NL_SET_ERR_MSG_ATTR(extack, header,
+							    "ifindex and name do not match");
+					return -ENODEV;
+				}
+			}
 		}
 	} else if (devname_attr) {
-		dev = netdev_get_by_name(net, nla_data(devname_attr),
-					 &req_info->dev_tracker, GFP_KERNEL);
+		__unsafe {
+			dev = netdev_get_by_name(net,
+						 __unsafe_forge_null_terminated(const char *,
+										nla_data(devname_attr)),
+						 &req_info->dev_tracker,
+						 GFP_KERNEL);
+		}
 		if (!dev) {
 			NL_SET_ERR_MSG_ATTR(extack, devname_attr,
 					    "no device matches name");
@@ -220,7 +238,9 @@ int ethnl_parse_header_dev_get(struct ethnl_req_info *req_info,
 		}
 	}
 
-	req_info->dev = dev;
+	__unsafe {
+		req_info->dev = dev;
+	}
 	req_info->flags = flags;
 	return 0;
 }
@@ -232,7 +252,9 @@ struct phy_device *ethnl_req_get_phydev(const struct ethnl_req_info *req_info,
 	struct phy_device *phydev;
 
 	if (!req_info->dev)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	/* If there is no PHY in sight there's no need for assert locking */
 	if (!phy_link_topo_empty(req_info->dev))
@@ -243,12 +265,24 @@ struct phy_device *ethnl_req_get_phydev(const struct ethnl_req_info *req_info,
 
 	phydev = phy_link_topo_get_phy(req_info->dev, req_info->phy_index);
 	if (!phydev && tb) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[header],
+		struct nlattr *__single *__bidi_indexable attrs;
+
+		__unsafe {
+			attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+							      tb,
+							      (header + 1) *
+							      sizeof(struct nlattr *));
+		}
+		NL_SET_ERR_MSG_ATTR(extack, attrs[header],
 				    "no phy matching phyindex");
-		return ERR_PTR(-ENODEV);
+		__unsafe {
+			return ERR_PTR(-ENODEV);
+		}
 	}
 
-	return phydev;
+	__unsafe {
+		return phydev;
+	}
 }
 
 /**
@@ -272,9 +306,14 @@ int ethnl_fill_reply_header(struct sk_buff *skb, struct net_device *dev,
 	if (!nest)
 		return -EMSGSIZE;
 
-	if (nla_put_u32(skb, ETHTOOL_A_HEADER_DEV_INDEX, (u32)dev->ifindex) ||
-	    nla_put_string(skb, ETHTOOL_A_HEADER_DEV_NAME, dev->name))
-		goto nla_put_failure;
+	__unsafe {
+		if (nla_put_u32(skb, ETHTOOL_A_HEADER_DEV_INDEX,
+				(u32)dev->ifindex) ||
+		    nla_put_string(skb, ETHTOOL_A_HEADER_DEV_NAME,
+				   __unsafe_forge_null_terminated(const char *,
+								  dev->name)))
+			goto nla_put_failure;
+	}
 	/* If more attributes are put into reply header, ethnl_header_size()
 	 * must be updated to account for them.
 	 */
@@ -325,7 +364,9 @@ err_free:
 err:
 	if (info)
 		GENL_SET_ERR_MSG(info, "failed to setup reply message");
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 void *ethnl_dump_put(struct sk_buff *skb, struct netlink_callback *cb, u8 cmd)
@@ -440,13 +481,17 @@ ethnl_default_requests[__ETHTOOL_MSG_USER_CNT] = {
 
 static struct ethnl_dump_ctx *ethnl_dump_context(struct netlink_callback *cb)
 {
-	return (struct ethnl_dump_ctx *)cb->ctx;
+	__unsafe {
+		return (struct ethnl_dump_ctx *)cb->ctx;
+	}
 }
 
 static struct ethnl_perphy_dump_ctx *
 ethnl_perphy_dump_context(struct netlink_callback *cb)
 {
-	return (struct ethnl_perphy_dump_ctx *)cb->ctx;
+	__unsafe {
+		return (struct ethnl_perphy_dump_ctx *)cb->ctx;
+	}
 }
 
 /**
@@ -466,9 +511,15 @@ static int ethnl_default_parse(struct ethnl_req_info *req_info,
 			       const struct ethnl_request_ops *request_ops,
 			       bool require_dev)
 {
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	int ret;
 
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   (request_ops->hdr_attr + 1) *
+						   sizeof(struct nlattr *));
+	}
 	ret = ethnl_parse_header_dev_get(req_info, tb[request_ops->hdr_attr],
 					 genl_info_net(info), info->extack,
 					 require_dev);
@@ -476,7 +527,7 @@ static int ethnl_default_parse(struct ethnl_req_info *req_info,
 		return ret;
 
 	if (request_ops->parse_request) {
-		ret = request_ops->parse_request(req_info, info, tb,
+		ret = request_ops->parse_request(req_info, info, info->attrs,
 						 info->extack);
 		if (ret < 0)
 			goto err_dev;
@@ -486,7 +537,9 @@ static int ethnl_default_parse(struct ethnl_req_info *req_info,
 
 err_dev:
 	netdev_put(req_info->dev, &req_info->dev_tracker);
-	req_info->dev = NULL;
+	__unsafe {
+		req_info->dev = NULL;
+	}
 	return ret;
 }
 
@@ -504,7 +557,9 @@ static void ethnl_init_reply_data(struct ethnl_reply_data *reply_data,
 				  const struct ethnl_request_ops *ops,
 				  struct net_device *dev)
 {
-	memset(reply_data, 0, ops->reply_data_size);
+	__unsafe {
+		memset(reply_data, 0, ops->reply_data_size);
+	}
 	reply_data->dev = dev;
 }
 
@@ -518,7 +573,7 @@ static int ethnl_default_doit(struct sk_buff *skb, struct genl_info *info)
 	bool need_rtnl = false;
 	int hdr_len, reply_len;
 	struct sk_buff *rskb;
-	void *reply_payload;
+	void *__single reply_payload;
 	int ret;
 
 	ops = ethnl_default_requests[cmd];
@@ -601,7 +656,7 @@ static int ethnl_default_dump_one(struct sk_buff *skb, struct net_device *dev,
 				  const struct genl_info *info)
 {
 	bool need_rtnl;
-	void *ehdr;
+	void *__single ehdr;
 	int ret;
 
 	ehdr = genlmsg_put(skb, info->snd_portid, info->snd_seq,
@@ -631,7 +686,9 @@ out:
 	if (ctx->ops->cleanup_data)
 		ctx->ops->cleanup_data(ctx->reply_data);
 out_cancel:
-	ctx->reply_data->dev = NULL;
+	__unsafe {
+		ctx->reply_data->dev = NULL;
+	}
 	if (ret < 0)
 		genlmsg_cancel(skb, ehdr);
 	else
@@ -646,25 +703,28 @@ static int ethnl_default_dumpit(struct sk_buff *skb,
 	struct ethnl_dump_ctx *ctx = ethnl_dump_context(cb);
 	struct net *net = sock_net(skb->sk);
 	netdevice_tracker dev_tracker;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int ret = 0;
 
 	rcu_read_lock();
-	for_each_netdev_dump(net, dev, ctx->pos_ifindex) {
-		netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
-		rcu_read_unlock();
+	__unsafe {
+		for_each_netdev_dump(net, dev, ctx->pos_ifindex) {
+			netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
+			rcu_read_unlock();
 
-		ret = ethnl_default_dump_one(skb, dev, ctx, genl_info_dump(cb));
+			ret = ethnl_default_dump_one(skb, dev, ctx,
+						     genl_info_dump(cb));
 
-		rcu_read_lock();
-		netdev_put(dev, &dev_tracker);
+			rcu_read_lock();
+			netdev_put(dev, &dev_tracker);
 
-		if (ret < 0 && ret != -EOPNOTSUPP) {
-			if (likely(skb->len))
-				ret = skb->len;
-			break;
+			if (ret < 0 && ret != -EOPNOTSUPP) {
+				if (likely(skb->len))
+					ret = skb->len;
+				break;
+			}
+			ret = 0;
 		}
-		ret = 0;
 	}
 	rcu_read_unlock();
 
@@ -679,12 +739,14 @@ static int ethnl_default_start(struct netlink_callback *cb)
 	struct ethnl_reply_data *reply_data;
 	const struct ethnl_request_ops *ops;
 	struct ethnl_req_info *req_info;
-	struct genlmsghdr *ghdr;
+	struct genlmsghdr *__single ghdr;
 	int ret;
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 
-	ghdr = nlmsg_data(cb->nlh);
+	__unsafe {
+		ghdr = nlmsg_data(cb->nlh);
+	}
 	ops = ethnl_default_requests[ghdr->cmd];
 	if (WARN_ONCE(!ops, "cmd %u has no ethnl_request_ops\n", ghdr->cmd))
 		return -EOPNOTSUPP;
@@ -706,7 +768,9 @@ static int ethnl_default_start(struct netlink_callback *cb)
 		 * would take reference to the device if it finds one
 		 */
 		netdev_put(req_info->dev, &req_info->dev_tracker);
-		req_info->dev = NULL;
+		__unsafe {
+			req_info->dev = NULL;
+		}
 	}
 
 	ctx->ops = ops;
@@ -733,12 +797,14 @@ static int ethnl_perphy_start(struct netlink_callback *cb)
 	struct ethnl_reply_data *reply_data;
 	const struct ethnl_request_ops *ops;
 	struct ethnl_req_info *req_info;
-	struct genlmsghdr *ghdr;
+	struct genlmsghdr *__single ghdr;
 	int ret;
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 
-	ghdr = nlmsg_data(cb->nlh);
+	__unsafe {
+		ghdr = nlmsg_data(cb->nlh);
+	}
 	ops = ethnl_default_requests[ghdr->cmd];
 	if (WARN_ONCE(!ops, "cmd %u has no ethnl_request_ops\n", ghdr->cmd))
 		return -EOPNOTSUPP;
@@ -761,7 +827,9 @@ static int ethnl_perphy_start(struct netlink_callback *cb)
 	if (req_info->dev) {
 		phy_ctx->ifindex = req_info->dev->ifindex;
 		netdev_put(req_info->dev, &req_info->dev_tracker);
-		req_info->dev = NULL;
+		__unsafe {
+			req_info->dev = NULL;
+		}
 	}
 
 	ctx->ops = ops;
@@ -785,23 +853,25 @@ static int ethnl_perphy_dump_one_dev(struct sk_buff *skb,
 {
 	struct ethnl_dump_ctx *ethnl_ctx = &ctx->ethnl_ctx;
 	struct net_device *dev = ethnl_ctx->req_info->dev;
-	struct phy_device_node *pdn;
+	struct phy_device_node *__single pdn;
 	int ret;
 
 	if (!dev->link_topo)
 		return 0;
 
-	xa_for_each_start(&dev->link_topo->phys, ctx->pos_phyindex, pdn,
-			  ctx->pos_phyindex) {
-		ethnl_ctx->req_info->phy_index = ctx->pos_phyindex;
+	__unsafe {
+		xa_for_each_start(&dev->link_topo->phys, ctx->pos_phyindex, pdn,
+				  ctx->pos_phyindex) {
+			ethnl_ctx->req_info->phy_index = ctx->pos_phyindex;
 
-		/* We can re-use the original dump_one as ->prepare_data in
-		 * commands use ethnl_req_get_phydev(), which gets the PHY from
-		 * the req_info->phy_index
-		 */
-		ret = ethnl_default_dump_one(skb, dev, ethnl_ctx, info);
-		if (ret)
-			return ret;
+			/* We can re-use the original dump_one as ->prepare_data in
+			 * commands use ethnl_req_get_phydev(), which gets the PHY from
+			 * the req_info->phy_index
+			 */
+			ret = ethnl_default_dump_one(skb, dev, ethnl_ctx, info);
+			if (ret)
+				return ret;
+		}
 	}
 
 	ctx->pos_phyindex = 0;
@@ -816,30 +886,32 @@ static int ethnl_perphy_dump_all_dev(struct sk_buff *skb,
 	struct ethnl_dump_ctx *ethnl_ctx = &ctx->ethnl_ctx;
 	struct net *net = sock_net(skb->sk);
 	netdevice_tracker dev_tracker;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int ret = 0;
 
 	rcu_read_lock();
-	for_each_netdev_dump(net, dev, ethnl_ctx->pos_ifindex) {
-		netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
-		rcu_read_unlock();
+	__unsafe {
+		for_each_netdev_dump(net, dev, ethnl_ctx->pos_ifindex) {
+			netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
+			rcu_read_unlock();
 
-		/* per-PHY commands use ethnl_req_get_phydev(), which needs the
-		 * net_device in the req_info
-		 */
-		ethnl_ctx->req_info->dev = dev;
-		ret = ethnl_perphy_dump_one_dev(skb, ctx, info);
+			/* per-PHY commands use ethnl_req_get_phydev(), which needs the
+			 * net_device in the req_info
+			 */
+			ethnl_ctx->req_info->dev = dev;
+			ret = ethnl_perphy_dump_one_dev(skb, ctx, info);
 
-		rcu_read_lock();
-		netdev_put(dev, &dev_tracker);
-		ethnl_ctx->req_info->dev = NULL;
+			rcu_read_lock();
+			netdev_put(dev, &dev_tracker);
+			ethnl_ctx->req_info->dev = NULL;
 
-		if (ret < 0 && ret != -EOPNOTSUPP) {
-			if (likely(skb->len))
-				ret = skb->len;
-			break;
+			if (ret < 0 && ret != -EOPNOTSUPP) {
+				if (likely(skb->len))
+					ret = skb->len;
+				break;
+			}
+			ret = 0;
 		}
-		ret = 0;
 	}
 	rcu_read_unlock();
 
@@ -1003,7 +1075,7 @@ static void ethnl_default_notify(struct net_device *dev, unsigned int cmd,
 	struct ethnl_req_info *req_info;
 	struct genl_info info;
 	struct sk_buff *skb;
-	void *reply_payload;
+	void *__single reply_payload;
 	int reply_len;
 	int ret;
 
@@ -1027,8 +1099,19 @@ static void ethnl_default_notify(struct net_device *dev, unsigned int cmd,
 	req_info->flags |= ETHTOOL_FLAG_COMPACT_BITSETS;
 	if (orig_req_info) {
 		req_info->phy_index = orig_req_info->phy_index;
-		memcpy(&req_info[1], &orig_req_info[1],
-		       ops->req_info_size - sizeof(*req_info));
+		__unsafe {
+			size_t extra = ops->req_info_size - sizeof(*req_info);
+
+			memcpy(__unsafe_forge_bidi_indexable(void *,
+							     (u8 *__unsafe_indexable)req_info +
+							     sizeof(*req_info),
+							     extra),
+			       __unsafe_forge_bidi_indexable(const void *,
+							     (const u8 *__unsafe_indexable)orig_req_info +
+							     sizeof(*req_info),
+							     extra),
+			       extra);
+		}
 	}
 
 	netdev_assert_locked_ops_compat(dev);
@@ -1079,8 +1162,9 @@ err_rep:
 
 /* notifications */
 
-typedef void (*ethnl_notify_handler_t)(struct net_device *dev, unsigned int cmd,
-				       const struct ethnl_req_info *req_info);
+typedef void (*__safec_nullable ethnl_notify_handler_t)(struct net_device *dev,
+							unsigned int cmd,
+							const struct ethnl_req_info *req_info);
 
 static const ethnl_notify_handler_t ethnl_notify_handlers[] = {
 	[ETHTOOL_MSG_LINKINFO_NTF]	= ethnl_default_notify,
@@ -1105,13 +1189,16 @@ static const ethnl_notify_handler_t ethnl_notify_handlers[] = {
 void ethnl_notify(struct net_device *dev, unsigned int cmd,
 		  const struct ethnl_req_info *req_info)
 {
+	ethnl_notify_handler_t handler = NULL;
+
 	if (unlikely(!ethnl_ok))
 		return;
 	netdev_assert_locked_ops_compat(dev);
 
-	if (likely(cmd < ARRAY_SIZE(ethnl_notify_handlers) &&
-		   ethnl_notify_handlers[cmd]))
-		ethnl_notify_handlers[cmd](dev, cmd, req_info);
+	if (likely(cmd < ARRAY_SIZE(ethnl_notify_handlers)))
+		handler = ethnl_notify_handlers[cmd];
+	if (likely(handler))
+		handler(dev, cmd, req_info);
 	else
 		WARN_ONCE(1, "notification %u not implemented (dev=%s)\n",
 			  cmd, netdev_name(dev));
@@ -1119,7 +1206,9 @@ void ethnl_notify(struct net_device *dev, unsigned int cmd,
 
 void ethtool_notify(struct net_device *dev, unsigned int cmd)
 {
-	ethnl_notify(dev, cmd, NULL);
+	__unsafe {
+		ethnl_notify(dev, cmd, NULL);
+	}
 }
 EXPORT_SYMBOL(ethtool_notify);
 
@@ -1133,16 +1222,22 @@ static void ethnl_notify_features(struct netdev_notifier_info *info)
 static int ethnl_netdev_event(struct notifier_block *this, unsigned long event,
 			      void *ptr)
 {
-	struct netdev_notifier_info *info = ptr;
+	struct netdev_notifier_info *__single info;
 	struct netlink_ext_ack *extack;
 	struct net_device *dev;
+
+	__unsafe {
+		info = ptr;
+	}
 
 	dev = netdev_notifier_info_to_dev(info);
 	extack = netdev_notifier_info_to_extack(info);
 
 	switch (event) {
 	case NETDEV_FEAT_CHANGE:
-		ethnl_notify_features(ptr);
+		__unsafe {
+			ethnl_notify_features(ptr);
+		}
 		break;
 	case NETDEV_PRE_UP:
 		if (dev->ethtool->module_fw_flash_in_progress) {
@@ -1607,12 +1702,17 @@ static struct genl_family ethtool_genl_family __ro_after_init = {
 
 static void __init ethnl_phy_names_populate(void)
 {
-	const char *name;
+	const char *__null_terminated name;
 	int i;
 
 	for (i = 0; i < PHY_INTERFACE_MODE_MAX; i++) {
 		name = phy_modes(i);
-		strscpy(phy_interface_names[i], name, ETH_GSTRING_LEN);
+		__unsafe {
+			strscpy(phy_interface_names[i],
+				__unsafe_forge_null_terminated(const char *,
+							       name),
+				ETH_GSTRING_LEN);
+		}
 	}
 }
 

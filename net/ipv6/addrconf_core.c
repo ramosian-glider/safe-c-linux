@@ -13,7 +13,7 @@
  * sockets to relookup their nodes - this is fairly expensive, be
  * careful
  */
-void (*__fib6_flush_trees)(struct net *);
+void (*__safec_nullable __fib6_flush_trees)(struct net *);
 EXPORT_SYMBOL(__fib6_flush_trees);
 
 #define IPV6_ADDR_SCOPE_TYPE(scope)	((scope) << 16)

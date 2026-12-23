@@ -1072,6 +1072,7 @@ ssize_t splice_to_socket(struct pipe_inode_info *pipe, struct file *out,
 					ret = 0;
 				break;
 			}
+			buf = __safec_pipe_buf(pipe, tail);
 
 			__safec_bvec_set_page(&bvec[bc++],
 					      __safec_pipe_buf_page(buf),

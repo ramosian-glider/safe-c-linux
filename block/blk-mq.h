@@ -46,14 +46,14 @@ void blk_mq_submit_bio(struct bio *bio);
 int blk_mq_poll(struct request_queue *q, blk_qc_t cookie, struct io_comp_batch *iob,
 		unsigned int flags);
 void blk_mq_exit_queue(struct request_queue *q);
-struct elevator_tags *blk_mq_update_nr_requests(struct request_queue *q,
+struct elevator_tags *__safec_nullable blk_mq_update_nr_requests(struct request_queue *q,
 						struct elevator_tags *tags,
 						unsigned int nr);
 void blk_mq_wake_waiters(struct request_queue *q);
 bool blk_mq_dispatch_rq_list(struct blk_mq_hw_ctx *hctx, struct list_head *,
 			     bool);
 void blk_mq_flush_busy_ctxs(struct blk_mq_hw_ctx *hctx, struct list_head *list);
-struct request *blk_mq_dequeue_from_ctx(struct blk_mq_hw_ctx *hctx,
+struct request *__safec_nullable blk_mq_dequeue_from_ctx(struct blk_mq_hw_ctx *hctx,
 					struct blk_mq_ctx *start);
 void blk_mq_put_rq_ref(struct request *rq);
 
@@ -63,7 +63,7 @@ void blk_mq_put_rq_ref(struct request *rq);
 void blk_mq_free_rqs(struct blk_mq_tag_set *set, struct blk_mq_tags *tags,
 		     unsigned int hctx_idx);
 void blk_mq_free_rq_map(struct blk_mq_tags *tags);
-struct blk_mq_tags *blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
+struct blk_mq_tags *__safec_nullable blk_mq_alloc_map_and_rqs(struct blk_mq_tag_set *set,
 				unsigned int hctx_idx, unsigned int depth);
 void blk_mq_free_map_and_rqs(struct blk_mq_tag_set *set,
 			     struct blk_mq_tags *tags,
@@ -80,11 +80,16 @@ extern int blk_mq_hw_queue_to_node(struct blk_mq_queue_map *qmap, unsigned int);
  * @type: the hctx type index
  * @cpu: CPU
  */
-static inline struct blk_mq_hw_ctx *blk_mq_map_queue_type(struct request_queue *q,
+__unsafe static inline struct blk_mq_hw_ctx *blk_mq_map_queue_type(struct request_queue *q,
 							  enum hctx_type type,
 							  unsigned int cpu)
 {
-	return queue_hctx((q), (q->tag_set->map[type].mq_map[cpu]));
+	unsigned int *__single __m = __unsafe_forge_single(
+		unsigned int *,
+		(unsigned long)q->tag_set->map[type].mq_map +
+			cpu * sizeof(unsigned int));
+
+	return queue_hctx((q), (*__m));
 }
 
 static inline enum hctx_type blk_mq_get_hctx_type(blk_opf_t opf)
@@ -174,7 +179,7 @@ struct blk_mq_alloc_data {
 	struct blk_mq_hw_ctx *hctx;
 };
 
-struct blk_mq_tags *blk_mq_init_tags(unsigned int nr_tags,
+struct blk_mq_tags *__safec_nullable blk_mq_init_tags(unsigned int nr_tags,
 		unsigned int reserved_tags, unsigned int flags, int node);
 void blk_mq_free_tags(struct blk_mq_tags *tags);
 
@@ -197,7 +202,7 @@ void blk_mq_queue_tag_busy_iter(struct request_queue *q, busy_tag_iter_fn *fn,
 void blk_mq_all_tag_iter(struct blk_mq_tags *tags, busy_tag_iter_fn *fn,
 		void *priv);
 
-static inline struct sbq_wait_state *bt_wait_ptr(struct sbitmap_queue *bt,
+__unsafe static inline struct sbq_wait_state *bt_wait_ptr(struct sbitmap_queue *bt,
 						 struct blk_mq_hw_ctx *hctx)
 {
 	if (!hctx)
@@ -379,16 +384,21 @@ static inline bool blk_mq_get_driver_tag(struct request *rq)
 	return true;
 }
 
-static inline void blk_mq_clear_mq_map(struct blk_mq_queue_map *qmap)
+__unsafe static inline void blk_mq_clear_mq_map(struct blk_mq_queue_map *qmap)
 {
 	int cpu;
 
-	for_each_possible_cpu(cpu)
-		qmap->mq_map[cpu] = 0;
+	for_each_possible_cpu(cpu) {
+		unsigned int *__single __m = __unsafe_forge_single(
+			unsigned int *,
+			(unsigned long)qmap->mq_map +
+				cpu * sizeof(unsigned int));
+		*__m = 0;
+	}
 }
 
 /* Free all requests on the list */
-static inline void blk_mq_free_requests(struct list_head *list)
+__unsafe static inline void blk_mq_free_requests(struct list_head *list)
 {
 	while (!list_empty(list)) {
 		struct request *rq = list_entry_rq(list->next);

@@ -3164,7 +3164,7 @@ static inline bool bpf_map_is_percpu_map(enum bpf_map_type map_type)
 #endif
 
 extern struct kobject *btf_kobj;
-extern struct workqueue_struct *bpf_prog_free_wq __ro_after_init;
+extern struct workqueue_struct *__safec_nullable bpf_prog_free_wq __ro_after_init;
 
 struct bpf_iter_seq_info {
 	const struct seq_operations *seq_ops;

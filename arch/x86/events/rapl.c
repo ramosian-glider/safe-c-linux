@@ -162,10 +162,10 @@ struct rapl_model {
  /* 1/2^hw_unit Joule */
 static int rapl_pkg_hw_unit[NR_RAPL_PKG_DOMAINS] __read_mostly;
 static int rapl_core_hw_unit __read_mostly;
-static struct rapl_pmus *rapl_pmus_pkg;
-static struct rapl_pmus *rapl_pmus_core;
+static struct rapl_pmus *__safec_nullable rapl_pmus_pkg;
+static struct rapl_pmus *__safec_nullable rapl_pmus_core;
 static u64 rapl_timer_ms;
-static struct rapl_model *rapl_model;
+static struct rapl_model *__safec_nullable rapl_model;
 
 /*
  * Helper function to get the correct topology id according to the
@@ -295,9 +295,15 @@ static void __rapl_pmu_event_start(struct rapl_pmu *rapl_pmu,
 		rapl_start_hrtimer(rapl_pmu);
 }
 
-static void rapl_pmu_event_start(struct perf_event *event, int mode)
+#ifdef __SAFE_C__
+#define __RAPL_SINGLE __single
+#else
+#define __RAPL_SINGLE
+#endif
+
+__unsafe static void rapl_pmu_event_start(struct perf_event *event, int mode)
 {
-	struct rapl_pmu *rapl_pmu = event->pmu_private;
+	struct rapl_pmu *__RAPL_SINGLE rapl_pmu = event->pmu_private;
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&rapl_pmu->lock, flags);
@@ -305,9 +311,9 @@ static void rapl_pmu_event_start(struct perf_event *event, int mode)
 	raw_spin_unlock_irqrestore(&rapl_pmu->lock, flags);
 }
 
-static void rapl_pmu_event_stop(struct perf_event *event, int mode)
+__unsafe static void rapl_pmu_event_stop(struct perf_event *event, int mode)
 {
-	struct rapl_pmu *rapl_pmu = event->pmu_private;
+	struct rapl_pmu *__RAPL_SINGLE rapl_pmu = event->pmu_private;
 	struct hw_perf_event *hwc = &event->hw;
 	unsigned long flags;
 
@@ -339,9 +345,9 @@ static void rapl_pmu_event_stop(struct perf_event *event, int mode)
 	raw_spin_unlock_irqrestore(&rapl_pmu->lock, flags);
 }
 
-static int rapl_pmu_event_add(struct perf_event *event, int mode)
+__unsafe static int rapl_pmu_event_add(struct perf_event *event, int mode)
 {
-	struct rapl_pmu *rapl_pmu = event->pmu_private;
+	struct rapl_pmu *__RAPL_SINGLE rapl_pmu = event->pmu_private;
 	struct hw_perf_event *hwc = &event->hw;
 	unsigned long flags;
 
@@ -362,7 +368,7 @@ static void rapl_pmu_event_del(struct perf_event *event, int flags)
 	rapl_pmu_event_stop(event, PERF_EF_UPDATE);
 }
 
-static int rapl_pmu_event_init(struct perf_event *event)
+__unsafe static int rapl_pmu_event_init(struct perf_event *event)
 {
 	u64 cfg = event->attr.config & RAPL_EVENT_MASK;
 	int bit, rapl_pmus_scope, ret = 0;
@@ -390,20 +396,30 @@ static int rapl_pmu_event_init(struct perf_event *event)
 		return -EINVAL;
 	rapl_pmus_scope = rapl_pmus->pmu.scope;
 
+#ifdef __SAFE_C__
+#define __RAPL_UNSAFE_IDX __unsafe_indexable
+#else
+#define __RAPL_UNSAFE_IDX
+#endif
+
 	if (rapl_pmus_scope == PERF_PMU_SCOPE_PKG || rapl_pmus_scope == PERF_PMU_SCOPE_DIE) {
+		struct perf_msr *__RAPL_UNSAFE_IDX msrs = rapl_model->rapl_pkg_msrs;
+
 		cfg = array_index_nospec((long)cfg, NR_RAPL_PKG_DOMAINS + 1);
 		if (!cfg || cfg >= NR_RAPL_PKG_DOMAINS + 1)
 			return -EINVAL;
 
 		bit = cfg - 1;
-		event->hw.event_base = rapl_model->rapl_pkg_msrs[bit].msr;
+		event->hw.event_base = msrs[bit].msr;
 	} else if (rapl_pmus_scope == PERF_PMU_SCOPE_CORE) {
+		struct perf_msr *__RAPL_UNSAFE_IDX msrs = rapl_model->rapl_core_msrs;
+
 		cfg = array_index_nospec((long)cfg, NR_RAPL_CORE_DOMAINS + 1);
 		if (!cfg || cfg >= NR_RAPL_PKG_DOMAINS + 1)
 			return -EINVAL;
 
 		bit = cfg - 1;
-		event->hw.event_base = rapl_model->rapl_core_msrs[bit].msr;
+		event->hw.event_base = msrs[bit].msr;
 	} else
 		return -EINVAL;
 
@@ -460,7 +476,7 @@ RAPL_EVENT_ATTR_STR(energy-core.scale,   rapl_core_scale, "2.3283064365386962890
  * "events" group (with empty attrs) before updating
  * it with detected events.
  */
-static struct attribute *attrs_empty[] = {
+static struct attribute *__safec_nullable attrs_empty[] = {
 	NULL,
 };
 
@@ -470,7 +486,7 @@ static struct attribute_group rapl_pmu_events_group = {
 };
 
 PMU_FORMAT_ATTR(event, "config:0-7");
-static struct attribute *rapl_formats_attr[] = {
+static struct attribute *__safec_nullable rapl_formats_attr[] = {
 	&format_attr_event.attr,
 	NULL,
 };
@@ -480,19 +496,19 @@ static struct attribute_group rapl_pmu_format_group = {
 	.attrs = rapl_formats_attr,
 };
 
-static const struct attribute_group *rapl_attr_groups[] = {
+static const struct attribute_group *__safec_nullable rapl_attr_groups[] = {
 	&rapl_pmu_format_group,
 	&rapl_pmu_events_group,
 	NULL,
 };
 
-static const struct attribute_group *rapl_core_attr_groups[] = {
+static const struct attribute_group *__safec_nullable rapl_core_attr_groups[] = {
 	&rapl_pmu_format_group,
 	&rapl_pmu_events_group,
 	NULL,
 };
 
-static struct attribute *rapl_events_cores[] = {
+static struct attribute *__safec_nullable rapl_events_cores[] = {
 	EVENT_PTR(rapl_cores),
 	EVENT_PTR(rapl_cores_unit),
 	EVENT_PTR(rapl_cores_scale),
@@ -504,7 +520,7 @@ static struct attribute_group rapl_events_cores_group = {
 	.attrs = rapl_events_cores,
 };
 
-static struct attribute *rapl_events_pkg[] = {
+static struct attribute *__safec_nullable rapl_events_pkg[] = {
 	EVENT_PTR(rapl_pkg),
 	EVENT_PTR(rapl_pkg_unit),
 	EVENT_PTR(rapl_pkg_scale),
@@ -516,7 +532,7 @@ static struct attribute_group rapl_events_pkg_group = {
 	.attrs = rapl_events_pkg,
 };
 
-static struct attribute *rapl_events_ram[] = {
+static struct attribute *__safec_nullable rapl_events_ram[] = {
 	EVENT_PTR(rapl_ram),
 	EVENT_PTR(rapl_ram_unit),
 	EVENT_PTR(rapl_ram_scale),
@@ -528,7 +544,7 @@ static struct attribute_group rapl_events_ram_group = {
 	.attrs = rapl_events_ram,
 };
 
-static struct attribute *rapl_events_gpu[] = {
+static struct attribute *__safec_nullable rapl_events_gpu[] = {
 	EVENT_PTR(rapl_gpu),
 	EVENT_PTR(rapl_gpu_unit),
 	EVENT_PTR(rapl_gpu_scale),
@@ -540,7 +556,7 @@ static struct attribute_group rapl_events_gpu_group = {
 	.attrs = rapl_events_gpu,
 };
 
-static struct attribute *rapl_events_psys[] = {
+static struct attribute *__safec_nullable rapl_events_psys[] = {
 	EVENT_PTR(rapl_psys),
 	EVENT_PTR(rapl_psys_unit),
 	EVENT_PTR(rapl_psys_scale),
@@ -552,7 +568,7 @@ static struct attribute_group rapl_events_psys_group = {
 	.attrs = rapl_events_psys,
 };
 
-static struct attribute *rapl_events_core[] = {
+static struct attribute *__safec_nullable rapl_events_core[] = {
 	EVENT_PTR(rapl_core),
 	EVENT_PTR(rapl_core_unit),
 	EVENT_PTR(rapl_core_scale),
@@ -564,7 +580,7 @@ static struct attribute_group rapl_events_core_group = {
 	.attrs = rapl_events_core,
 };
 
-static bool test_msr(int idx, void *data)
+__unsafe static bool test_msr(int idx, void *data)
 {
 	return test_bit(idx, (unsigned long *) data);
 }
@@ -606,7 +622,7 @@ static struct perf_msr amd_rapl_core_msrs[] = {
 				 test_msr, false, RAPL_MSR_MASK },
 };
 
-static int rapl_check_hw_unit(void)
+__unsafe static int rapl_check_hw_unit(void)
 {
 	u64 msr_rapl_power_unit_bits;
 	int i;
@@ -652,7 +668,7 @@ static int rapl_check_hw_unit(void)
 	return 0;
 }
 
-static void __init rapl_advertise(void)
+__unsafe static __always_inline void __rapl_advertise_body(void)
 {
 	int i;
 	int num_counters = hweight32(rapl_pmus_pkg->cntr_mask);
@@ -675,6 +691,11 @@ static void __init rapl_advertise(void)
 			rapl_core_domain_name, rapl_core_hw_unit);
 }
 
+static void __init rapl_advertise(void)
+{
+	__rapl_advertise_body();
+}
+
 static void cleanup_rapl_pmus(struct rapl_pmus *rapl_pmus)
 {
 	int i;
@@ -684,7 +705,7 @@ static void cleanup_rapl_pmus(struct rapl_pmus *rapl_pmus)
 	kfree(rapl_pmus);
 }
 
-static const struct attribute_group *rapl_attr_update[] = {
+static const struct attribute_group *__safec_nullable rapl_attr_update[] = {
 	&rapl_events_cores_group,
 	&rapl_events_pkg_group,
 	&rapl_events_ram_group,
@@ -693,7 +714,7 @@ static const struct attribute_group *rapl_attr_update[] = {
 	NULL,
 };
 
-static const struct attribute_group *rapl_core_attr_update[] = {
+static const struct attribute_group *__safec_nullable rapl_core_attr_update[] = {
 	&rapl_events_core_group,
 	NULL,
 };
@@ -890,7 +911,7 @@ static const struct x86_cpu_id rapl_model_match[] __initconst = {
 };
 MODULE_DEVICE_TABLE(x86cpu, rapl_model_match);
 
-static int __init rapl_pmu_init(void)
+__unsafe static __always_inline int __rapl_pmu_init_body(void)
 {
 	const struct x86_cpu_id *id;
 	int rapl_pkg_pmu_scope = PERF_PMU_SCOPE_DIE;
@@ -903,7 +924,11 @@ static int __init rapl_pmu_init(void)
 	if (!id)
 		return -ENODEV;
 
+#ifdef __SAFE_C__
+	rapl_model = __unsafe_forge_single(struct rapl_model *__safec_nullable, id->driver_data);
+#else
 	rapl_model = (struct rapl_model *) id->driver_data;
+#endif
 
 	ret = rapl_check_hw_unit();
 	if (ret)
@@ -914,9 +939,16 @@ static int __init rapl_pmu_init(void)
 	if (ret)
 		return ret;
 
+#ifdef __SAFE_C__
+	rapl_pmus_pkg->cntr_mask = perf_msr_probe(
+		__unsafe_forge_bidi_indexable(struct perf_msr *, rapl_model->rapl_pkg_msrs,
+					      PERF_RAPL_PKG_EVENTS_MAX * sizeof(struct perf_msr)),
+		PERF_RAPL_PKG_EVENTS_MAX, false, (void *) &rapl_model->pkg_events);
+#else
 	rapl_pmus_pkg->cntr_mask = perf_msr_probe(rapl_model->rapl_pkg_msrs,
 						  PERF_RAPL_PKG_EVENTS_MAX, false,
 						  (void *) &rapl_model->pkg_events);
+#endif
 
 	ret = perf_pmu_register(&rapl_pmus_pkg->pmu, "power", -1);
 	if (ret)
@@ -931,9 +963,16 @@ static int __init rapl_pmu_init(void)
 			goto core_init_failed;
 		}
 
+#ifdef __SAFE_C__
+		rapl_pmus_core->cntr_mask = perf_msr_probe(
+			__unsafe_forge_bidi_indexable(struct perf_msr *, rapl_model->rapl_core_msrs,
+						      PERF_RAPL_CORE_EVENTS_MAX * sizeof(struct perf_msr)),
+			PERF_RAPL_CORE_EVENTS_MAX, false, (void *) &rapl_model->core_events);
+#else
 		rapl_pmus_core->cntr_mask = perf_msr_probe(rapl_model->rapl_core_msrs,
 						     PERF_RAPL_CORE_EVENTS_MAX, false,
 						     (void *) &rapl_model->core_events);
+#endif
 
 		ret = perf_pmu_register(&rapl_pmus_core->pmu, "power_core", -1);
 		if (ret) {
@@ -943,7 +982,7 @@ static int __init rapl_pmu_init(void)
 	}
 
 core_init_failed:
-	rapl_advertise();
+	__rapl_advertise_body();
 	return 0;
 
 out:
@@ -951,9 +990,14 @@ out:
 	cleanup_rapl_pmus(rapl_pmus_pkg);
 	return ret;
 }
+
+static int __init rapl_pmu_init(void)
+{
+	return __rapl_pmu_init_body();
+}
 module_init(rapl_pmu_init);
 
-static void __exit intel_rapl_exit(void)
+__unsafe static __always_inline void __intel_rapl_exit_body(void)
 {
 	if (rapl_pmus_core) {
 		perf_pmu_unregister(&rapl_pmus_core->pmu);
@@ -961,5 +1005,10 @@ static void __exit intel_rapl_exit(void)
 	}
 	perf_pmu_unregister(&rapl_pmus_pkg->pmu);
 	cleanup_rapl_pmus(rapl_pmus_pkg);
+}
+
+static void __exit intel_rapl_exit(void)
+{
+	__intel_rapl_exit_body();
 }
 module_exit(intel_rapl_exit);

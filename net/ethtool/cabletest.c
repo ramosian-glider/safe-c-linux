@@ -22,7 +22,7 @@ static int ethnl_cable_test_started(struct phy_device *phydev, u8 cmd)
 {
 	struct sk_buff *skb;
 	int err = -ENOMEM;
-	void *ehdr;
+	void *__single ehdr;
 
 	skb = genlmsg_new(NLMSG_GOODSIZE, GFP_KERNEL);
 	if (!skb)
@@ -59,10 +59,17 @@ int ethnl_act_cable_test(struct sk_buff *skb, struct genl_info *info)
 {
 	struct ethnl_req_info req_info = {};
 	const struct ethtool_phy_ops *ops;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct phy_device *phydev;
 	struct net_device *dev;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_cable_test_act_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = ethnl_parse_header_dev_get(&req_info,
 					 tb[ETHTOOL_A_CABLE_TEST_HEADER],
@@ -74,7 +81,7 @@ int ethnl_act_cable_test(struct sk_buff *skb, struct genl_info *info)
 	dev = req_info.dev;
 
 	netdev_lock_ops_compat(dev);
-	phydev = ethnl_req_get_phydev(&req_info, tb,
+	phydev = ethnl_req_get_phydev(&req_info, info->attrs,
 				      ETHTOOL_A_CABLE_TEST_HEADER,
 				      info->extack);
 	if (IS_ERR_OR_NULL(phydev)) {
@@ -132,8 +139,10 @@ int ethnl_cable_test_alloc(struct phy_device *phydev, u8 cmd)
 	if (err)
 		goto out;
 
-	phydev->nest = nla_nest_start(phydev->skb,
-				      ETHTOOL_A_CABLE_TEST_NTF_NEST);
+	__unsafe {
+		phydev->nest = nla_nest_start(phydev->skb,
+					      ETHTOOL_A_CABLE_TEST_NTF_NEST);
+	}
 	if (!phydev->nest) {
 		err = -EMSGSIZE;
 		goto out;
@@ -143,7 +152,9 @@ int ethnl_cable_test_alloc(struct phy_device *phydev, u8 cmd)
 
 out:
 	nlmsg_free(phydev->skb);
-	phydev->skb = NULL;
+	__unsafe {
+		phydev->skb = NULL;
+	}
 	return err;
 }
 EXPORT_SYMBOL_GPL(ethnl_cable_test_alloc);
@@ -151,7 +162,9 @@ EXPORT_SYMBOL_GPL(ethnl_cable_test_alloc);
 void ethnl_cable_test_free(struct phy_device *phydev)
 {
 	nlmsg_free(phydev->skb);
-	phydev->skb = NULL;
+	__unsafe {
+		phydev->skb = NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(ethnl_cable_test_free);
 
@@ -320,11 +333,18 @@ int ethnl_act_cable_test_tdr(struct sk_buff *skb, struct genl_info *info)
 {
 	struct ethnl_req_info req_info = {};
 	const struct ethtool_phy_ops *ops;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct phy_device *phydev;
 	struct phy_tdr_config cfg;
 	struct net_device *dev;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_cable_test_tdr_act_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = ethnl_parse_header_dev_get(&req_info,
 					 tb[ETHTOOL_A_CABLE_TEST_TDR_HEADER],
@@ -341,7 +361,7 @@ int ethnl_act_cable_test_tdr(struct sk_buff *skb, struct genl_info *info)
 		goto out_dev_put;
 
 	netdev_lock_ops_compat(dev);
-	phydev = ethnl_req_get_phydev(&req_info, tb,
+	phydev = ethnl_req_get_phydev(&req_info, info->attrs,
 				      ETHTOOL_A_CABLE_TEST_TDR_HEADER,
 				      info->extack);
 	if (IS_ERR_OR_NULL(phydev)) {

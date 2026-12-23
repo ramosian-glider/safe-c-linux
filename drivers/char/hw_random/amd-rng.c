@@ -54,15 +54,26 @@ static const struct pci_device_id pci_tbl[] = {
 MODULE_DEVICE_TABLE(pci, pci_tbl);
 
 struct amd768_priv {
-	void __iomem *iobase;
+	void __iomem *__safec_nullable iobase;
 	struct pci_dev *pcidev;
 	u32 pmbase;
 };
 
-static int amd_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
+#ifdef __SAFE_C__
+#define __AMD_SINGLE __single
+__unsafe static __always_inline void __iomem *__single __amd_io_add(void __iomem *base, unsigned long off)
 {
-	u32 *data = buf;
-	struct amd768_priv *priv = (struct amd768_priv *)rng->priv;
+	return __unsafe_forge_single(void __iomem *, (unsigned long)base + off);
+}
+#else
+#define __AMD_SINGLE
+#define __amd_io_add(base, off) ((base) + (off))
+#endif
+
+__unsafe static int amd_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
+{
+	u32 *__bidi_indexable data = __unsafe_forge_bidi_indexable(u32 *, buf, max);
+	struct amd768_priv *__AMD_SINGLE priv = __unsafe_forge_single(struct amd768_priv *, rng->priv);
 	size_t read = 0;
 	/* We will wait at maximum one time per read */
 	int timeout = max / 4 + 1;
@@ -73,7 +84,7 @@ static int amd_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
 	 * after RNGDATA is read
 	 */
 	while (read < max) {
-		if (ioread32(priv->iobase + RNGDONE) == 0) {
+		if (ioread32(__amd_io_add(priv->iobase, RNGDONE)) == 0) {
 			if (wait) {
 				/* Delay given by datasheet */
 				usleep_range(128, 196);
@@ -83,7 +94,7 @@ static int amd_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
 				return read;
 			}
 		} else {
-			*data = ioread32(priv->iobase + RNGDATA);
+			*data = ioread32(__amd_io_add(priv->iobase, RNGDATA));
 			data++;
 			read += 4;
 		}
@@ -92,9 +103,9 @@ static int amd_rng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
 	return read;
 }
 
-static int amd_rng_init(struct hwrng *rng)
+__unsafe static int amd_rng_init(struct hwrng *rng)
 {
-	struct amd768_priv *priv = (struct amd768_priv *)rng->priv;
+	struct amd768_priv *__AMD_SINGLE priv = __unsafe_forge_single(struct amd768_priv *, rng->priv);
 	u8 rnen;
 
 	pci_read_config_byte(priv->pcidev, 0x40, &rnen);
@@ -108,9 +119,9 @@ static int amd_rng_init(struct hwrng *rng)
 	return 0;
 }
 
-static void amd_rng_cleanup(struct hwrng *rng)
+__unsafe static void amd_rng_cleanup(struct hwrng *rng)
 {
-	struct amd768_priv *priv = (struct amd768_priv *)rng->priv;
+	struct amd768_priv *__AMD_SINGLE priv = __unsafe_forge_single(struct amd768_priv *, rng->priv);
 	u8 rnen;
 
 	pci_read_config_byte(priv->pcidev, 0x40, &rnen);
@@ -192,11 +203,11 @@ put_dev:
 	return err;
 }
 
-static void __exit amd_rng_mod_exit(void)
+__unsafe static __always_inline void __amd_rng_mod_exit_body(void)
 {
-	struct amd768_priv *priv;
+	struct amd768_priv *__AMD_SINGLE priv;
 
-	priv = (struct amd768_priv *)amd_rng.priv;
+	priv = __unsafe_forge_single(struct amd768_priv *, amd_rng.priv);
 
 	hwrng_unregister(&amd_rng);
 
@@ -207,6 +218,11 @@ static void __exit amd_rng_mod_exit(void)
 	pci_dev_put(priv->pcidev);
 
 	kfree(priv);
+}
+
+static void __exit amd_rng_mod_exit(void)
+{
+	__amd_rng_mod_exit_body();
 }
 
 module_init(amd_rng_mod_init);

@@ -59,7 +59,9 @@ static void sch_frag_prepare_frag(struct sk_buff *skb,
 	struct sch_frag_data *data;
 
 	data = this_cpu_ptr(&sch_frag_data_storage);
-	data->dst = skb->_skb_refdst;
+	__unsafe {
+		data->dst = skb->_skb_refdst;
+	}
 	data->cb = *qdisc_skb_cb(skb);
 	data->xmit = xmit;
 	data->inner_protocol = skb->inner_protocol;
@@ -102,11 +104,13 @@ static int sch_fragment(struct net *net, struct sk_buff *skb,
 
 		local_lock_nested_bh(&sch_frag_data_storage.bh_lock);
 		sch_frag_prepare_frag(skb, xmit);
-		dst_init(&sch_frag_rt.dst, &sch_frag_dst_ops, NULL,
-			 DST_OBSOLETE_NONE, DST_NOCOUNT);
-		sch_frag_rt.dst.dev = skb->dev;
+		__unsafe {
+			dst_init(&sch_frag_rt.dst, &sch_frag_dst_ops, NULL,
+				 DST_OBSOLETE_NONE, DST_NOCOUNT);
+			sch_frag_rt.dst.dev = skb->dev;
 
-		orig_dst = skb->_skb_refdst;
+			orig_dst = skb->_skb_refdst;
+		}
 		skb_dst_set_noref(skb, &sch_frag_rt.dst);
 		IPCB(skb)->frag_max_size = mru;
 
@@ -120,11 +124,13 @@ static int sch_fragment(struct net *net, struct sk_buff *skb,
 		local_lock_nested_bh(&sch_frag_data_storage.bh_lock);
 		sch_frag_prepare_frag(skb, xmit);
 		memset(&sch_frag_rt, 0, sizeof(sch_frag_rt));
-		dst_init(&sch_frag_rt.dst, &sch_frag_dst_ops, NULL,
-			 DST_OBSOLETE_NONE, DST_NOCOUNT);
-		sch_frag_rt.dst.dev = skb->dev;
+		__unsafe {
+			dst_init(&sch_frag_rt.dst, &sch_frag_dst_ops, NULL,
+				 DST_OBSOLETE_NONE, DST_NOCOUNT);
+			sch_frag_rt.dst.dev = skb->dev;
 
-		orig_dst = skb->_skb_refdst;
+			orig_dst = skb->_skb_refdst;
+		}
 		skb_dst_set_noref(skb, &sch_frag_rt.dst);
 		IP6CB(skb)->frag_max_size = mru;
 
@@ -132,10 +138,12 @@ static int sch_fragment(struct net *net, struct sk_buff *skb,
 		local_unlock_nested_bh(&sch_frag_data_storage.bh_lock);
 		refdst_drop(orig_dst);
 	} else {
-		net_warn_ratelimited("Fail frag %s: eth=%x, MRU=%d, MTU=%d\n",
-				     netdev_name(skb->dev),
-				     ntohs(skb_protocol(skb, true)), mru,
-				     skb->dev->mtu);
+		__unsafe {
+			net_warn_ratelimited("Fail frag %s: eth=%x, MRU=%d, MTU=%d\n",
+					     netdev_name(skb->dev),
+					     ntohs(skb_protocol(skb, true)), mru,
+					     skb->dev->mtu);
+		}
 		goto err;
 	}
 
@@ -150,10 +158,12 @@ int sch_frag_xmit_hook(struct sk_buff *skb, int (*xmit)(struct sk_buff *skb))
 	u16 mru = tc_skb_cb(skb)->mru;
 	int err;
 
-	if (mru && skb->len > mru + skb->dev->hard_header_len)
-		err = sch_fragment(dev_net(skb->dev), skb, mru, xmit);
-	else
-		err = xmit(skb);
+	__unsafe {
+		if (mru && skb->len > mru + skb->dev->hard_header_len)
+			err = sch_fragment(dev_net(skb->dev), skb, mru, xmit);
+		else
+			err = xmit(skb);
+	}
 
 	return err;
 }

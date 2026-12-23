@@ -560,7 +560,11 @@ static const struct pci_device_id intel_early_ids[] __initconst = {
 	INTEL_RPLP_IDS(INTEL_VGA_DEVICE, &gen11_early_ops),
 };
 
-struct resource intel_graphics_stolen_res __ro_after_init = DEFINE_RES_MEM(0, 0);
+struct resource intel_graphics_stolen_res __ro_after_init = {
+	.start = 0,
+	.end = 0,
+	.flags = IORESOURCE_MEM,
+};
 EXPORT_SYMBOL(intel_graphics_stolen_res);
 
 static void __init
@@ -586,7 +590,7 @@ intel_graphics_stolen(int num, int slot, int func,
 
 	/* Mark this space as reserved */
 	e820__range_add(base, size, E820_TYPE_RESERVED);
-	e820__update_table(e820_table);
+	__unsafe { e820__update_table(e820_table); }
 }
 
 static void __init intel_graphics_quirks(int num, int slot, int func)
@@ -610,7 +614,7 @@ static void __init intel_graphics_quirks(int num, int slot, int func)
 		if (intel_early_ids[i].device != device)
 			continue;
 
-		early_ops = (typeof(early_ops))driver_data;
+		__unsafe { early_ops = __unsafe_forge_single(typeof(early_ops), driver_data); }
 
 		intel_graphics_stolen(num, slot, func, early_ops);
 
@@ -633,7 +637,7 @@ static void __init force_disable_hpet(int num, int slot, int func)
 
 static void __init apple_airport_reset(int bus, int slot, int func)
 {
-	void __iomem *mmio;
+	void __iomem *__bidi_indexable mmio;
 	u16 pmcsr;
 	u64 addr;
 	int i;
@@ -661,7 +665,11 @@ static void __init apple_airport_reset(int bus, int slot, int func)
 	addr |= (u64)read_pci_config(bus, slot, func, PCI_BASE_ADDRESS_1) << 32;
 	addr &= PCI_BASE_ADDRESS_MEM_MASK;
 
-	mmio = early_ioremap(addr, BCM4331_MMIO_SIZE);
+	__unsafe {
+		mmio = __unsafe_forge_bidi_indexable(void __iomem *,
+						     early_ioremap(addr, BCM4331_MMIO_SIZE),
+						     BCM4331_MMIO_SIZE);
+	}
 	if (!mmio) {
 		pr_err("pci 0000:%02x:%02x.%d: Cannot iomap Apple AirPort card\n",
 		       bus, slot, func);
@@ -693,7 +701,7 @@ struct chipset {
 	u32 class;
 	u32 class_mask;
 	u32 flags;
-	void (*f)(int num, int slot, int func);
+	void (*__safec_nullable f)(int num, int slot, int func);
 };
 
 static struct chipset early_qrk[] __initdata = {
@@ -762,6 +770,10 @@ static int __init check_dev_quirk(int num, int slot, int func)
 	device = read_pci_config_16(num, slot, func, PCI_DEVICE_ID);
 
 	for (i = 0; early_qrk[i].f != NULL; i++) {
+		void (*__safec_nullable fn)(int num, int slot, int func) = early_qrk[i].f;
+
+		if (!fn)
+			break;
 		if (((early_qrk[i].vendor == PCI_ANY_ID) ||
 			(early_qrk[i].vendor == vendor)) &&
 			((early_qrk[i].device == PCI_ANY_ID) ||
@@ -770,7 +782,7 @@ static int __init check_dev_quirk(int num, int slot, int func)
 			    early_qrk[i].class_mask))) {
 				if ((early_qrk[i].flags &
 				     QFLAG_DONE) != QFLAG_DONE)
-					early_qrk[i].f(num, slot, func);
+					fn(num, slot, func);
 				early_qrk[i].flags |= QFLAG_APPLIED;
 			}
 	}

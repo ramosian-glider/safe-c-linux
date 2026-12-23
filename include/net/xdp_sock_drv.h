@@ -117,7 +117,7 @@ static inline dma_addr_t xsk_buff_xdp_get_frame_dma(struct xdp_buff *xdp)
 	return xp_get_frame_dma(xskb);
 }
 
-static inline struct xdp_buff *xsk_buff_alloc(struct xsk_buff_pool *pool)
+static inline struct xdp_buff *__safec_nullable xsk_buff_alloc(struct xsk_buff_pool *pool)
 {
 	return xp_alloc(pool);
 }
@@ -178,7 +178,7 @@ static inline bool xsk_buff_add_frag(struct xdp_buff *head,
 	return true;
 }
 
-static inline struct xdp_buff *xsk_buff_get_frag(const struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_frag(const struct xdp_buff *first)
 {
 	struct xdp_buff_xsk *xskb = container_of(first, struct xdp_buff_xsk, xdp);
 	struct xdp_buff *ret = NULL;
@@ -201,7 +201,7 @@ static inline void xsk_buff_del_frag(struct xdp_buff *xdp)
 	list_del_init(&xskb->list_node);
 }
 
-static inline struct xdp_buff *xsk_buff_get_head(struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_head(struct xdp_buff *first)
 {
 	struct xdp_buff_xsk *xskb = container_of(first, struct xdp_buff_xsk, xdp);
 	struct xdp_buff_xsk *frag;
@@ -211,7 +211,7 @@ static inline struct xdp_buff *xsk_buff_get_head(struct xdp_buff *first)
 	return &frag->xdp;
 }
 
-static inline struct xdp_buff *xsk_buff_get_tail(struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_tail(struct xdp_buff *first)
 {
 	struct xdp_buff_xsk *xskb = container_of(first, struct xdp_buff_xsk, xdp);
 	struct xdp_buff_xsk *frag;
@@ -236,7 +236,7 @@ static inline dma_addr_t xsk_buff_raw_get_dma(struct xsk_buff_pool *pool,
 	return xp_raw_get_dma(pool, addr);
 }
 
-static inline void *xsk_buff_raw_get_data(struct xsk_buff_pool *pool, u64 addr)
+static inline void *__safec_nullable xsk_buff_raw_get_data(struct xsk_buff_pool *pool, u64 addr)
 {
 	return xp_raw_get_data(pool, addr);
 }
@@ -375,7 +375,7 @@ static inline void xsk_tx_release(struct xsk_buff_pool *pool)
 {
 }
 
-static inline struct xsk_buff_pool *
+static inline struct xsk_buff_pool *__safec_nullable
 xsk_get_pool_from_qid(struct net_device *dev, u16 queue_id)
 {
 	return NULL;
@@ -453,7 +453,7 @@ static inline dma_addr_t xsk_buff_xdp_get_frame_dma(struct xdp_buff *xdp)
 	return 0;
 }
 
-static inline struct xdp_buff *xsk_buff_alloc(struct xsk_buff_pool *pool)
+static inline struct xdp_buff *__safec_nullable xsk_buff_alloc(struct xsk_buff_pool *pool)
 {
 	return NULL;
 }
@@ -483,7 +483,7 @@ static inline bool xsk_buff_add_frag(struct xdp_buff *head,
 	return false;
 }
 
-static inline struct xdp_buff *xsk_buff_get_frag(const struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_frag(const struct xdp_buff *first)
 {
 	return NULL;
 }
@@ -492,12 +492,12 @@ static inline void xsk_buff_del_frag(struct xdp_buff *xdp)
 {
 }
 
-static inline struct xdp_buff *xsk_buff_get_head(struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_head(struct xdp_buff *first)
 {
 	return NULL;
 }
 
-static inline struct xdp_buff *xsk_buff_get_tail(struct xdp_buff *first)
+static inline struct xdp_buff *__safec_nullable xsk_buff_get_tail(struct xdp_buff *first)
 {
 	return NULL;
 }
@@ -512,7 +512,7 @@ static inline dma_addr_t xsk_buff_raw_get_dma(struct xsk_buff_pool *pool,
 	return 0;
 }
 
-static inline void *xsk_buff_raw_get_data(struct xsk_buff_pool *pool, u64 addr)
+static inline void *__safec_nullable xsk_buff_raw_get_data(struct xsk_buff_pool *pool, u64 addr)
 {
 	return NULL;
 }
@@ -537,14 +537,14 @@ xsk_tx_metadata_request(const struct xsk_buff_pool *pool,
 {
 }
 
-static inline struct xsk_tx_metadata *
+static inline struct xsk_tx_metadata *__safec_nullable
 __xsk_buff_get_metadata(const struct xsk_buff_pool *pool, void *data,
 			unsigned int options)
 {
 	return NULL;
 }
 
-static inline struct xsk_tx_metadata *
+static inline struct xsk_tx_metadata *__safec_nullable
 xsk_buff_get_metadata(struct xsk_buff_pool *pool, u64 addr, u32 options)
 {
 	return NULL;

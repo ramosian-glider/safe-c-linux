@@ -44,17 +44,23 @@ static int phy_reply_size(const struct ethnl_req_info *req_info,
 
 	/* ETHTOOL_A_DRVNAME */
 	if (rep_data->drvname)
-		size += nla_total_size(strlen(rep_data->drvname) + 1);
+		__unsafe {
+			size += nla_total_size(strlen(__unsafe_forge_null_terminated(const char *, rep_data->drvname)) + 1);
+		}
 
 	/* ETHTOOL_A_NAME */
-	size += nla_total_size(strlen(rep_data->name) + 1);
+	__unsafe {
+		size += nla_total_size(strlen(__unsafe_forge_null_terminated(const char *, rep_data->name)) + 1);
+	}
 
 	/* ETHTOOL_A_PHY_UPSTREAM_TYPE */
 	size += nla_total_size(sizeof(u32));
 
 	/* ETHTOOL_A_PHY_UPSTREAM_SFP_NAME */
 	if (rep_data->upstream_sfp_name)
-		size += nla_total_size(strlen(rep_data->upstream_sfp_name) + 1);
+		__unsafe {
+			size += nla_total_size(strlen(__unsafe_forge_null_terminated(const char *, rep_data->upstream_sfp_name)) + 1);
+		}
 
 	/* ETHTOOL_A_PHY_UPSTREAM_INDEX */
 	if (rep_data->upstream_index)
@@ -62,7 +68,9 @@ static int phy_reply_size(const struct ethnl_req_info *req_info,
 
 	/* ETHTOOL_A_PHY_DOWNSTREAM_SFP_NAME */
 	if (rep_data->downstream_sfp_name)
-		size += nla_total_size(strlen(rep_data->downstream_sfp_name) + 1);
+		__unsafe {
+			size += nla_total_size(strlen(__unsafe_forge_null_terminated(const char *, rep_data->downstream_sfp_name)) + 1);
+		}
 
 	return size;
 }
@@ -74,7 +82,7 @@ static int phy_prepare_data(const struct ethnl_req_info *req_info,
 	struct phy_link_topology *topo = reply_data->dev->link_topo;
 	struct phy_reply_data *rep_data = PHY_REPDATA(reply_data);
 	struct nlattr **tb = info->attrs;
-	struct phy_device_node *pdn;
+	struct phy_device_node *__single pdn;
 	struct phy_device *phydev;
 	int ret;
 
@@ -83,7 +91,9 @@ static int phy_prepare_data(const struct ethnl_req_info *req_info,
 	if (IS_ERR_OR_NULL(phydev))
 		return -EOPNOTSUPP;
 
-	pdn = xa_load(&topo->phys, phydev->phyindex);
+	__unsafe {
+		pdn = xa_load(&topo->phys, phydev->phyindex);
+	}
 	if (!pdn)
 		return -EOPNOTSUPP;
 
@@ -94,7 +104,10 @@ static int phy_prepare_data(const struct ethnl_req_info *req_info,
 		return -ENOMEM;
 
 	if (phydev->drv) {
-		rep_data->drvname = kstrdup(phydev->drv->name, GFP_KERNEL);
+		__unsafe {
+			rep_data->drvname = kstrdup(__unsafe_forge_null_terminated(const char *, phydev->drv->name),
+						    GFP_KERNEL);
+		}
 		if (!rep_data->drvname) {
 			ret = -ENOMEM;
 			goto err_free_name;
@@ -104,25 +117,35 @@ static int phy_prepare_data(const struct ethnl_req_info *req_info,
 	rep_data->upstream_type = pdn->upstream_type;
 
 	if (pdn->upstream_type == PHY_UPSTREAM_PHY) {
-		struct phy_device *upstream = pdn->upstream.phydev;
+		struct phy_device *upstream;
+
+		__unsafe {
+			upstream = pdn->upstream.phydev;
+		}
 		rep_data->upstream_index = upstream->phyindex;
 	}
 
 	if (pdn->parent_sfp_bus) {
-		rep_data->upstream_sfp_name = kstrdup(sfp_get_name(pdn->parent_sfp_bus),
-						      GFP_KERNEL);
-		if (!rep_data->upstream_sfp_name) {
-			ret = -ENOMEM;
-			goto err_free_drvname;
+		const char *sfp_name = sfp_get_name(pdn->parent_sfp_bus);
+
+		if (sfp_name) {
+			rep_data->upstream_sfp_name = kstrdup(sfp_name, GFP_KERNEL);
+			if (!rep_data->upstream_sfp_name) {
+				ret = -ENOMEM;
+				goto err_free_drvname;
+			}
 		}
 	}
 
 	if (phydev->sfp_bus) {
-		rep_data->downstream_sfp_name = kstrdup(sfp_get_name(phydev->sfp_bus),
-							GFP_KERNEL);
-		if (!rep_data->downstream_sfp_name) {
-			ret = -ENOMEM;
-			goto err_free_upstream_sfp;
+		const char *sfp_name = sfp_get_name(phydev->sfp_bus);
+
+		if (sfp_name) {
+			rep_data->downstream_sfp_name = kstrdup(sfp_name, GFP_KERNEL);
+			if (!rep_data->downstream_sfp_name) {
+				ret = -ENOMEM;
+				goto err_free_upstream_sfp;
+			}
 		}
 	}
 
@@ -143,29 +166,33 @@ static int phy_fill_reply(struct sk_buff *skb,
 {
 	struct phy_reply_data *rep_data = PHY_REPDATA(reply_data);
 
-	if (nla_put_u32(skb, ETHTOOL_A_PHY_INDEX, rep_data->phyindex) ||
-	    nla_put_string(skb, ETHTOOL_A_PHY_NAME, rep_data->name) ||
-	    nla_put_u32(skb, ETHTOOL_A_PHY_UPSTREAM_TYPE, rep_data->upstream_type))
-		return -EMSGSIZE;
+	__unsafe {
+		if (nla_put_u32(skb, ETHTOOL_A_PHY_INDEX, rep_data->phyindex) ||
+		    nla_put_string(skb, ETHTOOL_A_PHY_NAME,
+				   __unsafe_forge_null_terminated(const char *, rep_data->name)) ||
+		    nla_put_u32(skb, ETHTOOL_A_PHY_UPSTREAM_TYPE, rep_data->upstream_type))
+			return -EMSGSIZE;
 
-	if (rep_data->drvname &&
-	    nla_put_string(skb, ETHTOOL_A_PHY_DRVNAME, rep_data->drvname))
-		return -EMSGSIZE;
+		if (rep_data->drvname &&
+		    nla_put_string(skb, ETHTOOL_A_PHY_DRVNAME,
+				   __unsafe_forge_null_terminated(const char *, rep_data->drvname)))
+			return -EMSGSIZE;
 
-	if (rep_data->upstream_index &&
-	    nla_put_u32(skb, ETHTOOL_A_PHY_UPSTREAM_INDEX,
-			rep_data->upstream_index))
-		return -EMSGSIZE;
+		if (rep_data->upstream_index &&
+		    nla_put_u32(skb, ETHTOOL_A_PHY_UPSTREAM_INDEX,
+				rep_data->upstream_index))
+			return -EMSGSIZE;
 
-	if (rep_data->upstream_sfp_name &&
-	    nla_put_string(skb, ETHTOOL_A_PHY_UPSTREAM_SFP_NAME,
-			   rep_data->upstream_sfp_name))
-		return -EMSGSIZE;
+		if (rep_data->upstream_sfp_name &&
+		    nla_put_string(skb, ETHTOOL_A_PHY_UPSTREAM_SFP_NAME,
+				   __unsafe_forge_null_terminated(const char *, rep_data->upstream_sfp_name)))
+			return -EMSGSIZE;
 
-	if (rep_data->downstream_sfp_name &&
-	    nla_put_string(skb, ETHTOOL_A_PHY_DOWNSTREAM_SFP_NAME,
-			   rep_data->downstream_sfp_name))
-		return -EMSGSIZE;
+		if (rep_data->downstream_sfp_name &&
+		    nla_put_string(skb, ETHTOOL_A_PHY_DOWNSTREAM_SFP_NAME,
+				   __unsafe_forge_null_terminated(const char *, rep_data->downstream_sfp_name)))
+			return -EMSGSIZE;
+	}
 
 	return 0;
 }

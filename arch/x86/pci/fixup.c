@@ -219,6 +219,8 @@ static int quirk_pcie_aspm_write(struct pci_bus *bus, unsigned int devfn, int wh
 {
 	u8 offset;
 
+	if (!bus->self)
+		return 0;
 	offset = quirk_aspm_offset[GET_INDEX(bus->self->device, devfn)];
 
 	if ((offset) && (where == offset))
@@ -269,7 +271,8 @@ static void pcie_rootport_aspm_quirk(struct pci_dev *pdev)
 		for (i = GET_INDEX(pdev->device, 0); i <= GET_INDEX(pdev->device, 7); ++i)
 			quirk_aspm_offset[i] = 0;
 
-		pci_bus_set_ops(pbus, pbus->parent->ops);
+		if (pbus->parent)
+			pci_bus_set_ops(pbus, pbus->parent->ops);
 	} else {
 		/*
 		 * If devices are attached to the root port at power-up or
@@ -734,7 +737,7 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, 0x19e1, quirk_intel_th_dnv);
  */
 static void pci_amd_enable_64bit_bar(struct pci_dev *dev)
 {
-	static const char *name = "PCI Bus 0000:00";
+	static const char *const name = "PCI Bus 0000:00";
 	struct resource *res, *conflict;
 	u32 base, limit, high;
 	struct pci_dev *other;
@@ -748,7 +751,8 @@ static void pci_amd_enable_64bit_bar(struct pci_dev *dev)
 	if (other != dev ||
 	    (other = pci_get_device(dev->vendor, dev->device, other))) {
 		/* This is a multi-socket system, don't touch it for now */
-		pci_dev_put(other);
+		if (other)
+			pci_dev_put(other);
 		return;
 	}
 
@@ -841,7 +845,9 @@ DECLARE_PCI_FIXUP_RESUME(PCI_VENDOR_ID_AMD, 0x1601, pci_amd_enable_64bit_bar);
 static void rs690_fix_64bit_dma(struct pci_dev *pdev)
 {
 	u32 val = 0;
-	phys_addr_t top_of_dram = __pa(high_memory - 1) + 1;
+	phys_addr_t top_of_dram;
+
+	__unsafe { top_of_dram = __pa((char *__unsafe_indexable)high_memory - 1) + 1; }
 
 	if (top_of_dram <= (1ULL << 32))
 		return;
@@ -925,7 +931,7 @@ static const u32 nbio_7_11_pcie_smn_addrs[] = {
 };
 
 static void quirk_amd_nbio_enhanced_atomic(struct pci_dev *host_bridge,
-					   const u32 *smn_addrs,
+					   const u32 *__safec_counted_by(nr_smn_addrs) smn_addrs,
 					   size_t nr_smn_addrs)
 {
 	bool changed = false;

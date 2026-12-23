@@ -103,11 +103,19 @@ struct ip_tunnel_encap {
 	GENMASK((sizeof_field(struct ip_tunnel_info,		\
 			      options_len) * BITS_PER_BYTE) - 1, 0)
 
+#ifdef __SAFE_C__
+#define ip_tunnel_info_opts(info)				\
+	_Generic((typeof(*(info)) *__single)0,			\
+		 const struct ip_tunnel_info * : ((const void *)(info)->options),\
+		 struct ip_tunnel_info * : ((void *)(info)->options)\
+	)
+#else
 #define ip_tunnel_info_opts(info)				\
 	_Generic(info,						\
 		 const struct ip_tunnel_info * : ((const void *)(info)->options),\
 		 struct ip_tunnel_info * : ((void *)(info)->options)\
 	)
+#endif
 
 struct ip_tunnel_info {
 	struct ip_tunnel_key	key;
@@ -291,7 +299,7 @@ static inline __be16 ip_tunnel_flags_to_be16(const unsigned long *flags)
 	return ret;
 }
 
-static inline void ip_tunnel_key_init(struct ip_tunnel_key *key,
+__unsafe static inline void ip_tunnel_key_init(struct ip_tunnel_key *key,
 				      __be32 saddr, __be32 daddr,
 				      u8 tos, u8 ttl, __be32 label,
 				      __be16 tp_src, __be16 tp_dst,
@@ -301,7 +309,9 @@ static inline void ip_tunnel_key_init(struct ip_tunnel_key *key,
 	key->tun_id = tun_id;
 	key->u.ipv4.src = saddr;
 	key->u.ipv4.dst = daddr;
-	memset((unsigned char *)key + IP_TUNNEL_KEY_IPV4_PAD,
+	memset(__unsafe_forge_bidi_indexable(void *,
+					     (uintptr_t)key + IP_TUNNEL_KEY_IPV4_PAD,
+					     IP_TUNNEL_KEY_IPV4_PAD_LEN),
 	       0, IP_TUNNEL_KEY_IPV4_PAD_LEN);
 	key->tos = tos;
 	key->ttl = ttl;
@@ -317,7 +327,9 @@ static inline void ip_tunnel_key_init(struct ip_tunnel_key *key,
 
 	/* Clear struct padding. */
 	if (sizeof(*key) != IP_TUNNEL_KEY_SIZE)
-		memset((unsigned char *)key + IP_TUNNEL_KEY_SIZE,
+		memset(__unsafe_forge_bidi_indexable(void *,
+						     (uintptr_t)key + IP_TUNNEL_KEY_SIZE,
+						     sizeof(*key) - IP_TUNNEL_KEY_SIZE),
 		       0, sizeof(*key) - IP_TUNNEL_KEY_SIZE);
 }
 
@@ -426,17 +438,17 @@ void ip_tunnel_md_udp_encap(struct sk_buff *skb, struct ip_tunnel_info *info);
 int ip_tunnel_rcv(struct ip_tunnel *tunnel, struct sk_buff *skb,
 		  const struct tnl_ptk_info *tpi, struct metadata_dst *tun_dst,
 		  bool log_ecn_error);
-int ip_tunnel_changelink(struct net_device *dev, struct nlattr *tb[],
+int ip_tunnel_changelink(struct net_device *dev, struct nlattr **tb,
 			 struct ip_tunnel_parm_kern *p, __u32 fwmark);
 int ip_tunnel_newlink(struct net *net, struct net_device *dev,
-		      struct nlattr *tb[], struct ip_tunnel_parm_kern *p,
+		      struct nlattr **tb, struct ip_tunnel_parm_kern *p,
 		      __u32 fwmark);
 void ip_tunnel_setup(struct net_device *dev, unsigned int net_id);
 
-bool ip_tunnel_netlink_encap_parms(struct nlattr *data[],
+bool ip_tunnel_netlink_encap_parms(struct nlattr **data,
 				   struct ip_tunnel_encap *encap);
 
-void ip_tunnel_netlink_parms(struct nlattr *data[],
+void ip_tunnel_netlink_parms(struct nlattr **data,
 			     struct ip_tunnel_parm_kern *parms);
 
 extern const struct header_ops ip_tunnel_header_ops;
@@ -568,7 +580,7 @@ static inline int ip_tunnel_encap(struct sk_buff *skb,
 }
 
 /* Extract dsfield from inner protocol */
-static inline u8 ip_tunnel_get_dsfield(const struct iphdr *iph,
+__unsafe static inline u8 ip_tunnel_get_dsfield(const struct iphdr *iph,
 				       const struct sk_buff *skb)
 {
 	__be16 payload_protocol = skb_protocol(skb, true);
@@ -581,7 +593,7 @@ static inline u8 ip_tunnel_get_dsfield(const struct iphdr *iph,
 		return 0;
 }
 
-static inline __be32 ip_tunnel_get_flowlabel(const struct iphdr *iph,
+__unsafe static inline __be32 ip_tunnel_get_flowlabel(const struct iphdr *iph,
 					     const struct sk_buff *skb)
 {
 	__be16 payload_protocol = skb_protocol(skb, true);
@@ -592,7 +604,7 @@ static inline __be32 ip_tunnel_get_flowlabel(const struct iphdr *iph,
 		return 0;
 }
 
-static inline u8 ip_tunnel_get_ttl(const struct iphdr *iph,
+__unsafe static inline u8 ip_tunnel_get_ttl(const struct iphdr *iph,
 				       const struct sk_buff *skb)
 {
 	__be16 payload_protocol = skb_protocol(skb, true);
@@ -673,7 +685,7 @@ static inline int iptunnel_pull_offloads(struct sk_buff *skb)
 	return 0;
 }
 
-static inline void iptunnel_xmit_stats(struct net_device *dev, int pkt_len)
+__unsafe static inline void iptunnel_xmit_stats(struct net_device *dev, int pkt_len)
 {
 	if (pkt_len > 0) {
 		if (dev->pcpu_stat_type == NETDEV_PCPU_STAT_DSTATS) {
@@ -710,27 +722,34 @@ static inline void iptunnel_xmit_stats(struct net_device *dev, int pkt_len)
 	}
 }
 
-static inline void ip_tunnel_info_opts_get(void *to,
+__unsafe static inline void ip_tunnel_info_opts_get(void *to,
 					   const struct ip_tunnel_info *info)
 {
-	memcpy(to, ip_tunnel_info_opts(info), info->options_len);
+	memcpy(__unsafe_forge_bidi_indexable(void *, to, info->options_len),
+	       ip_tunnel_info_opts(info), info->options_len);
 }
 
-static inline void ip_tunnel_info_opts_set(struct ip_tunnel_info *info,
+__unsafe static inline void ip_tunnel_info_opts_set(struct ip_tunnel_info *info,
 					   const void *from, int len,
 					   const unsigned long *flags)
 {
-	info->options_len = len;
+	struct ip_tunnel_info *__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(struct ip_tunnel_info *, info,
+					      sizeof(*info) + (len > 0 ? len : 0));
+
+	p->options_len = len;
 	if (len > 0) {
-		memcpy(ip_tunnel_info_opts(info), from, len);
-		ip_tunnel_flags_or(info->key.tun_flags, info->key.tun_flags,
-				   flags);
+		memcpy(ip_tunnel_info_opts(p),
+		       __unsafe_forge_bidi_indexable(const void *, from, len),
+		       len);
+		ip_tunnel_flags_or(p->key.tun_flags, p->key.tun_flags, flags);
 	}
 }
 
-static inline struct ip_tunnel_info *lwt_tun_info(struct lwtunnel_state *lwtstate)
+__unsafe static inline struct ip_tunnel_info *lwt_tun_info(struct lwtunnel_state *lwtstate)
 {
-	return (struct ip_tunnel_info *)lwtstate->data;
+	return __unsafe_forge_single(struct ip_tunnel_info *,
+				     (uintptr_t)lwtstate + offsetof(struct lwtunnel_state, data));
 }
 
 DECLARE_STATIC_KEY_FALSE(ip_tunnel_metadata_cnt);

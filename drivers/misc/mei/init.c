@@ -58,19 +58,25 @@ ssize_t mei_fw_status2str(struct mei_fw_status *fw_status,
 			  char *buf, size_t len)
 {
 	ssize_t cnt = 0;
+#ifdef __SAFE_C__
+	char *__bidi_indexable out;
+	__unsafe { out = __unsafe_forge_bidi_indexable(char *, buf, len); }
+#else
+	char *out = buf;
+#endif
 	int i;
 
-	buf[0] = '\0';
+	out[0] = '\0';
 
 	if (len < MEI_FW_STATUS_STR_SZ)
 		return -EINVAL;
 
 	for (i = 0; i < fw_status->count; i++)
-		cnt += scnprintf(buf + cnt, len - cnt, "%08X ",
+		cnt += scnprintf(out + cnt, len - cnt, "%08X ",
 				fw_status->status[i]);
 
 	/* drop last space */
-	buf[cnt] = '\0';
+	out[cnt] = '\0';
 	return cnt;
 }
 EXPORT_SYMBOL_GPL(mei_fw_status2str);
@@ -405,9 +411,9 @@ void mei_device_init(struct mei_device *dev,
 	INIT_LIST_HEAD(&dev->file_list);
 	INIT_LIST_HEAD(&dev->device_list);
 	INIT_LIST_HEAD(&dev->me_clients);
-	mutex_init(&dev->device_lock);
+	__unsafe { mutex_init(&dev->device_lock); }
 	init_rwsem(&dev->me_clients_rwsem);
-	mutex_init(&dev->cl_bus_lock);
+	__unsafe { mutex_init(&dev->cl_bus_lock); }
 	init_waitqueue_head(&dev->wait_hw_ready);
 	init_waitqueue_head(&dev->wait_pg);
 	init_waitqueue_head(&dev->wait_hbm_start);

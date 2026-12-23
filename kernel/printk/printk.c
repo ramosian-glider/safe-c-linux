@@ -151,8 +151,19 @@ __unsafe static DEFINE_SEMAPHORE(console_sem, 1);
 HLIST_HEAD(console_list);
 EXPORT_SYMBOL_GPL(console_list);
 #if defined(__SAFE_C__) && !defined(CONFIG_TINY_SRCU)
-/* Tree SRCU expands to multiple static variables; handled per-var if needed. */
-DEFINE_STATIC_SRCU(console_srcu);
+static void safec_console_srcu_noop_work(struct work_struct *w) {}
+static DEFINE_PER_CPU(struct srcu_data, console_srcu_srcu_data);
+__unsafe static struct srcu_usage console_srcu_srcu_usage = {
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(console_srcu_srcu_usage.lock),
+	.srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL,
+	.srcu_gp_seq_needed = SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE,
+	.srcu_gp_seq_needed_exp = SRCU_GP_SEQ_INITIAL_VAL,
+	.work = __DELAYED_WORK_INITIALIZER(console_srcu_srcu_usage.work,
+					   safec_console_srcu_noop_work, 0),
+};
+__unsafe static struct srcu_struct console_srcu =
+	__SRCU_STRUCT_INIT(console_srcu, console_srcu_srcu_usage,
+			   console_srcu_srcu_data, 0);
 #else
 __unsafe DEFINE_STATIC_SRCU(console_srcu);
 #endif
@@ -3449,11 +3460,16 @@ void console_resume_all(void)
  * This function is called when a new CPU comes online (or fails to come
  * up) or goes offline.
  */
+__unsafe static __always_inline bool safec_printk_cpuhp_tasks_frozen(void)
+{
+	return cpuhp_tasks_frozen;
+}
+
 static int console_cpu_notify(unsigned int cpu)
 {
 	struct console_flush_type ft;
 
-	if (!cpuhp_tasks_frozen) {
+	if (!safec_printk_cpuhp_tasks_frozen()) {
 		printk_get_console_flush_type(&ft);
 		if (ft.nbcon_atomic)
 			nbcon_atomic_flush_pending();
@@ -5814,8 +5830,8 @@ void console_try_replay_all(void)
 #endif
 
 #ifdef CONFIG_SMP
-static atomic_t printk_cpu_sync_owner = ATOMIC_INIT(-1);
-static atomic_t printk_cpu_sync_nested = ATOMIC_INIT(0);
+__unsafe static atomic_t printk_cpu_sync_owner = ATOMIC_INIT(-1);
+__unsafe static atomic_t printk_cpu_sync_nested = ATOMIC_INIT(0);
 
 bool is_printk_cpu_sync_owner(void)
 {

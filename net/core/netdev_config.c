@@ -115,7 +115,9 @@ static int __netdev_queue_config(struct net_device *dev, int rxq_idx,
 void netdev_queue_config(struct net_device *dev, int rxq_idx,
 			 struct netdev_queue_config *qcfg)
 {
-	__netdev_queue_config(dev, rxq_idx, qcfg, NULL, false);
+	__unsafe {
+		__netdev_queue_config(dev, rxq_idx, qcfg, NULL, false);
+	}
 }
 EXPORT_SYMBOL(netdev_queue_config);
 

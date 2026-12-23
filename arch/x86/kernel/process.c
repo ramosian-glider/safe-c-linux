@@ -620,7 +620,7 @@ static inline void switch_to_bitmap(unsigned long tifp) { }
 #ifdef CONFIG_SMP
 
 struct ssb_state {
-	struct ssb_state	*shared_state;
+	struct ssb_state	*__safec_nullable _Unchecked shared_state;
 	raw_spinlock_t		lock;
 	unsigned int		disable_state;
 	unsigned long		local_state;
@@ -630,12 +630,17 @@ struct ssb_state {
 
 static DEFINE_PER_CPU(struct ssb_state, ssb_state);
 
-void speculative_store_bypass_ht_init(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe void speculative_store_bypass_ht_init(void)
 {
-	struct ssb_state *st = this_cpu_ptr(&ssb_state);
+	struct ssb_state *st;
 	unsigned int this_cpu = smp_processor_id();
 	unsigned int cpu;
 
+	__unsafe { st = this_cpu_ptr(&ssb_state); }
 	st->local_state = 0;
 
 	/*
@@ -652,14 +657,17 @@ void speculative_store_bypass_ht_init(void)
 	 * shared state pointer already.
 	 */
 	for_each_cpu(cpu, topology_sibling_cpumask(this_cpu)) {
+		struct ssb_state *sib;
+
 		if (cpu == this_cpu)
 			continue;
 
-		if (!per_cpu(ssb_state, cpu).shared_state)
+		__unsafe { sib = per_cpu_ptr(&ssb_state, cpu); }
+		if (!sib->shared_state)
 			continue;
 
 		/* Link it to the state of the sibling: */
-		st->shared_state = per_cpu(ssb_state, cpu).shared_state;
+		st->shared_state = sib->shared_state;
 		return;
 	}
 
@@ -679,10 +687,12 @@ void speculative_store_bypass_ht_init(void)
  *
  *  CORE_SPEC_CTRL = THREAD0_SPEC_CTRL | THREAD1_SPEC_CTRL
  */
-static __always_inline void amd_set_core_ssb_state(unsigned long tifn)
+__unsafe static __always_inline void amd_set_core_ssb_state(unsigned long tifn)
 {
-	struct ssb_state *st = this_cpu_ptr(&ssb_state);
+	struct ssb_state *st;
 	u64 msr = x86_amd_ls_cfg_base;
+
+	__unsafe { st = this_cpu_ptr(&ssb_state); }
 
 	if (!cpu_feature_enabled(X86_FEATURE_ZEN)) {
 		msr |= ssbd_tif_to_amd_ls_cfg(tifn);
@@ -691,6 +701,10 @@ static __always_inline void amd_set_core_ssb_state(unsigned long tifn)
 	}
 
 	if (tifn & _TIF_SSBD) {
+		struct ssb_state *shared = st->shared_state;
+
+		if (!shared)
+			return;
 		/*
 		 * Since this can race with prctl(), block reentry on the
 		 * same CPU.
@@ -700,23 +714,30 @@ static __always_inline void amd_set_core_ssb_state(unsigned long tifn)
 
 		msr |= x86_amd_ls_cfg_ssbd_mask;
 
-		raw_spin_lock(&st->shared_state->lock);
+		raw_spin_lock(&shared->lock);
 		/* First sibling enables SSBD: */
-		if (!st->shared_state->disable_state)
+		if (!shared->disable_state)
 			wrmsrq(MSR_AMD64_LS_CFG, msr);
-		st->shared_state->disable_state++;
-		raw_spin_unlock(&st->shared_state->lock);
+		shared->disable_state++;
+		raw_spin_unlock(&shared->lock);
 	} else {
+		struct ssb_state *shared = st->shared_state;
+
+		if (!shared)
+			return;
 		if (!__test_and_clear_bit(LSTATE_SSB, &st->local_state))
 			return;
 
-		raw_spin_lock(&st->shared_state->lock);
-		st->shared_state->disable_state--;
-		if (!st->shared_state->disable_state)
+		raw_spin_lock(&shared->lock);
+		shared->disable_state--;
+		if (!shared->disable_state)
 			wrmsrq(MSR_AMD64_LS_CFG, msr);
-		raw_spin_unlock(&st->shared_state->lock);
+		raw_spin_unlock(&shared->lock);
 	}
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #else
 static __always_inline void amd_set_core_ssb_state(unsigned long tifn)
 {
@@ -945,6 +966,21 @@ __unsafe static inline bool proc_cache_state_incoherent(void)
 	return this_cpu_read(cache_state_incoherent);
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __safec_stop_bug(void)
+{
+	BUG();
+}
+#pragma clang diagnostic pop
+#else
+static inline void __safec_stop_bug(void)
+{
+	BUG();
+}
+#endif
+
 void __noreturn stop_this_cpu(void *dummy)
 {
 	unsigned int cpu = smp_processor_id();
@@ -977,7 +1013,7 @@ void __noreturn stop_this_cpu(void *dummy)
 #ifdef CONFIG_SMP
 	if (smp_ops.stop_this_cpu) {
 		smp_ops.stop_this_cpu();
-		BUG();
+		__safec_stop_bug();
 	}
 #endif
 

@@ -50,7 +50,7 @@ typedef enum {
 } attr_ptr_t;
 
 static const char proc_dirname[] = "fs/ext4";
-static struct proc_dir_entry *ext4_proc_root;
+static struct proc_dir_entry *__safec_nullable ext4_proc_root;
 
 struct ext4_attr {
 	struct attribute attr;
@@ -88,7 +88,9 @@ static ssize_t inode_readahead_blks_store(struct ext4_sb_info *sbi,
 	unsigned long t;
 	int ret;
 
-	ret = kstrtoul(skip_spaces(buf), 0, &t);
+	__unsafe {
+		ret = kstrtoul(skip_spaces(buf), 0, &t);
+	}
 	if (ret)
 		return ret;
 
@@ -107,7 +109,9 @@ static ssize_t reserved_clusters_store(struct ext4_sb_info *sbi,
 				 sbi->s_cluster_bits);
 	int ret;
 
-	ret = kstrtoull(skip_spaces(buf), 0, &val);
+	__unsafe {
+		ret = kstrtoull(skip_spaces(buf), 0, &val);
+	}
 	if (ret || val >= clusters || (s64)val < 0)
 		return -EINVAL;
 
@@ -115,15 +119,17 @@ static ssize_t reserved_clusters_store(struct ext4_sb_info *sbi,
 	return count;
 }
 
-static ssize_t trigger_test_error(struct ext4_sb_info *sbi,
+__unsafe static ssize_t trigger_test_error(struct ext4_sb_info *sbi,
 				  const char *buf, size_t count)
 {
+	const char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(const char *, buf, count);
 	int len = count;
 
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	if (len && buf[len-1] == '\n')
+	if (len && b[len-1] == '\n')
 		len--;
 
 	if (len)
@@ -137,7 +143,9 @@ static ssize_t err_report_sec_store(struct ext4_sb_info *sbi,
 	unsigned long t;
 	int ret;
 
-	ret = kstrtoul(skip_spaces(buf), 0, &t);
+	__unsafe {
+		ret = kstrtoul(skip_spaces(buf), 0, &t);
+	}
 	if (ret)
 		return ret;
 
@@ -292,7 +300,7 @@ EXT4_RW_ATTR_SBI_UI(sb_update_kb, s_sb_update_kb);
 static unsigned int old_bump_val = 128;
 EXT4_ATTR_PTR(max_writeback_mb_bump, 0444, pointer_ui, &old_bump_val);
 
-static struct attribute *ext4_attrs[] = {
+__unsafe static struct attribute *__safec_nullable ext4_attrs[] = {
 	ATTR_LIST(delayed_allocation_blocks),
 	ATTR_LIST(session_write_kbytes),
 	ATTR_LIST(lifetime_write_kbytes),
@@ -344,7 +352,11 @@ static struct attribute *ext4_attrs[] = {
 	ATTR_LIST(err_report_sec),
 	NULL,
 };
-ATTRIBUTE_GROUPS(ext4);
+__unsafe static struct attribute_group ext4_group;
+__unsafe static const struct attribute_group *__safec_nullable ext4_groups[] = {
+	&ext4_group,
+	NULL,
+};
 
 /* Features this copy of ext4 supports */
 EXT4_ATTR_FEATURE(lazy_itable_init);
@@ -369,7 +381,7 @@ EXT4_ATTR_FEATURE(encrypted_casefold);
 EXT4_ATTR_FEATURE(blocksize_gt_pagesize);
 #endif
 
-static struct attribute *ext4_feat_attrs[] = {
+__unsafe static struct attribute *__safec_nullable ext4_feat_attrs[] = {
 	ATTR_LIST(lazy_itable_init),
 	ATTR_LIST(batched_discard),
 	ATTR_LIST(meta_bg_resize),
@@ -393,17 +405,23 @@ static struct attribute *ext4_feat_attrs[] = {
 #endif
 	NULL,
 };
-ATTRIBUTE_GROUPS(ext4_feat);
+__unsafe static struct attribute_group ext4_feat_group;
+__unsafe static const struct attribute_group *__safec_nullable ext4_feat_groups[] = {
+	&ext4_feat_group,
+	NULL,
+};
 
-static void *calc_ptr(struct ext4_attr *a, struct ext4_sb_info *sbi)
+__unsafe static void *calc_ptr(struct ext4_attr *a, struct ext4_sb_info *sbi)
 {
 	switch (a->attr_ptr) {
 	case ptr_explicit:
 		return a->u.explicit_ptr;
 	case ptr_ext4_sb_info_offset:
-		return (void *) (((char *) sbi) + a->u.offset);
+		return __unsafe_forge_single(void *,
+			(char *__unsafe_indexable)sbi + a->u.offset);
 	case ptr_ext4_super_block_offset:
-		return (void *) (((char *) sbi->s_es) + a->u.offset);
+		return __unsafe_forge_single(void *,
+			(char *__unsafe_indexable)sbi->s_es + a->u.offset);
 	}
 	return NULL;
 }
@@ -417,10 +435,10 @@ static ssize_t __print_tstamp(char *buf, __le32 lo, __u8 hi)
 #define print_tstamp(buf, es, tstamp) \
 	__print_tstamp(buf, (es)->tstamp, (es)->tstamp ## _hi)
 
-static ssize_t ext4_generic_attr_show(struct ext4_attr *a,
+__unsafe static ssize_t ext4_generic_attr_show(struct ext4_attr *a,
 				      struct ext4_sb_info *sbi, char *buf)
 {
-	void *ptr = calc_ptr(a, sbi);
+	void *__single ptr = calc_ptr(a, sbi);
 
 	if (!ptr)
 		return 0;
@@ -488,14 +506,14 @@ static ssize_t ext4_attr_show(struct kobject *kobj,
 	}
 }
 
-static ssize_t ext4_generic_attr_store(struct ext4_attr *a,
+__unsafe static ssize_t ext4_generic_attr_store(struct ext4_attr *a,
 				       struct ext4_sb_info *sbi,
 				       const char *buf, size_t len)
 {
 	int ret;
 	unsigned int t;
 	unsigned long lt;
-	void *ptr = calc_ptr(a, sbi);
+	void *__single ptr = calc_ptr(a, sbi);
 
 	if (!ptr)
 		return 0;
@@ -598,17 +616,20 @@ static const struct kobj_type ext4_feat_ktype = {
 void ext4_notify_error_sysfs(struct ext4_sb_info *sbi)
 {
 	mutex_lock(&sbi->s_error_notify_mutex);
-	if (sbi->s_kobj.state_in_sysfs)
-		sysfs_notify(&sbi->s_kobj, NULL, "errors_count");
+	if (sbi->s_kobj.state_in_sysfs) {
+		__unsafe {
+			sysfs_notify(&sbi->s_kobj, NULL, "errors_count");
+		}
+	}
 	mutex_unlock(&sbi->s_error_notify_mutex);
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_notify_error_sysfs);
 
-static struct kobject *ext4_root;
+static struct kobject *__safec_nullable ext4_root;
 
-static struct kobject *ext4_feat;
+static struct kobject *__safec_nullable ext4_feat;
 
-int ext4_register_sysfs(struct super_block *sb)
+__unsafe int ext4_register_sysfs(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	int err;
@@ -649,8 +670,11 @@ void ext4_unregister_sysfs(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 
-	if (sbi->s_proc)
-		remove_proc_subtree(sb->s_id, ext4_proc_root);
+	if (sbi->s_proc) {
+		__unsafe {
+			remove_proc_subtree(sb->s_id, ext4_proc_root);
+		}
+	}
 
 	mutex_lock(&sbi->s_error_notify_mutex);
 	kobject_del(&sbi->s_kobj);
@@ -658,9 +682,15 @@ void ext4_unregister_sysfs(struct super_block *sb)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_unregister_sysfs);
 
-int __init ext4_init_sysfs(void)
+__unsafe int __init ext4_init_sysfs(void)
 {
 	int ret;
+
+	ext4_group.attrs = __unsafe_forge_bidi_indexable(struct attribute **,
+							 ext4_attrs,
+							 sizeof(ext4_attrs));
+	ext4_feat_group.attrs = __unsafe_forge_bidi_indexable(
+		struct attribute **, ext4_feat_attrs, sizeof(ext4_feat_attrs));
 
 	ext4_root = kobject_create_and_add("ext4", fs_kobj);
 	if (!ext4_root)
@@ -689,7 +719,7 @@ root_err:
 	return ret;
 }
 
-void ext4_exit_sysfs(void)
+__unsafe void ext4_exit_sysfs(void)
 {
 	kobject_put(ext4_feat);
 	ext4_feat = NULL;

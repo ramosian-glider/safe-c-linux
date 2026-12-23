@@ -196,7 +196,7 @@ __mmap_file_get_unmapped_area(struct file *file, unsigned long addr,
 		return file->f_op->get_unmapped_area(file, addr, len, pgoff, flags);
 	}
 	*handled = false;
-	return 0;
+	return addr;
 }
 
 __unsafe static __always_inline bool __mmap_is_topdown(void)

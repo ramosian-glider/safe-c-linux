@@ -19,10 +19,14 @@
 static void amd_calc_l3_indices(struct amd_northbridge *nb)
 {
 	struct amd_l3_cache *l3 = &nb->l3_cache;
+	struct pci_dev *misc = nb->misc;
 	unsigned int sc0, sc1, sc2, sc3;
 	u32 val = 0;
 
-	pci_read_config_dword(nb->misc, 0x1C4, &val);
+	if (!misc)
+		return;
+
+	pci_read_config_dword(misc, 0x1C4, &val);
 
 	/* calculate subcache sizes */
 	l3->subcaches[0] = sc0 = !(val & BIT(0));
@@ -48,9 +52,13 @@ static void amd_calc_l3_indices(struct amd_northbridge *nb)
  */
 static int amd_get_l3_disable_slot(struct amd_northbridge *nb, unsigned int slot)
 {
+	struct pci_dev *misc = nb->misc;
 	unsigned int reg = 0;
 
-	pci_read_config_dword(nb->misc, 0x1BC + slot * 4, &reg);
+	if (!misc)
+		return -1;
+
+	pci_read_config_dword(misc, 0x1BC + slot * 4, &reg);
 
 	/* check whether this slot is activated already */
 	if (reg & (3UL << 30))
@@ -62,7 +70,11 @@ static int amd_get_l3_disable_slot(struct amd_northbridge *nb, unsigned int slot
 static ssize_t show_cache_disable(struct cacheinfo *ci, char *buf, unsigned int slot)
 {
 	int index;
-	struct amd_northbridge *nb = ci->priv;
+	struct amd_northbridge *__single nb;
+
+	__unsafe { nb = (struct amd_northbridge *__single)ci->priv; }
+	if (!nb)
+		return -ENODEV;
 
 	index = amd_get_l3_disable_slot(nb, slot);
 	if (index >= 0)
@@ -76,7 +88,8 @@ static ssize_t								\
 cache_disable_##slot##_show(struct device *dev,				\
 			    struct device_attribute *attr, char *buf)	\
 {									\
-	struct cacheinfo *ci = dev_get_drvdata(dev);			\
+	struct cacheinfo *__single ci;					\
+	__unsafe { ci = (struct cacheinfo *__single)dev_get_drvdata(dev); } \
 	return show_cache_disable(ci, buf, slot);			\
 }
 
@@ -86,7 +99,11 @@ SHOW_CACHE_DISABLE(1)
 static void amd_l3_disable_index(struct amd_northbridge *nb, int cpu,
 				 unsigned int slot, unsigned long idx)
 {
+	struct pci_dev *misc = nb->misc;
 	int i;
+
+	if (!misc)
+		return;
 
 	idx |= BIT(30);
 
@@ -99,7 +116,7 @@ static void amd_l3_disable_index(struct amd_northbridge *nb, int cpu,
 		if (!nb->l3_cache.subcaches[i])
 			continue;
 
-		pci_write_config_dword(nb->misc, 0x1BC + slot * 4, reg);
+		pci_write_config_dword(misc, 0x1BC + slot * 4, reg);
 
 		/*
 		 * We need to WBINVD on a core on the node containing the L3
@@ -109,7 +126,7 @@ static void amd_l3_disable_index(struct amd_northbridge *nb, int cpu,
 		wbinvd_on_cpu(cpu);
 
 		reg |= BIT(31);
-		pci_write_config_dword(nb->misc, 0x1BC + slot * 4, reg);
+		pci_write_config_dword(misc, 0x1BC + slot * 4, reg);
 	}
 }
 
@@ -148,9 +165,13 @@ static int amd_set_l3_disable_slot(struct amd_northbridge *nb, int cpu,
 static ssize_t store_cache_disable(struct cacheinfo *ci, const char *buf,
 				   size_t count, unsigned int slot)
 {
-	struct amd_northbridge *nb = ci->priv;
+	struct amd_northbridge *__single nb;
 	unsigned long val = 0;
 	int cpu, err = 0;
+
+	__unsafe { nb = (struct amd_northbridge *__single)ci->priv; }
+	if (!nb)
+		return -ENODEV;
 
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
@@ -176,7 +197,8 @@ cache_disable_##slot##_store(struct device *dev,			\
 			     struct device_attribute *attr,		\
 			     const char *buf, size_t count)		\
 {									\
-	struct cacheinfo *ci = dev_get_drvdata(dev);			\
+	struct cacheinfo *__single ci;					\
+	__unsafe { ci = (struct cacheinfo *__single)dev_get_drvdata(dev); } \
 	return store_cache_disable(ci, buf, count, slot);		\
 }
 
@@ -186,8 +208,11 @@ STORE_CACHE_DISABLE(1)
 static ssize_t subcaches_show(struct device *dev, struct device_attribute *attr,
 			      char *buf)
 {
-	struct cacheinfo *ci = dev_get_drvdata(dev);
-	int cpu = cpumask_first(&ci->shared_cpu_map);
+	struct cacheinfo *__single ci;
+	int cpu;
+
+	__unsafe { ci = (struct cacheinfo *__single)dev_get_drvdata(dev); }
+	cpu = cpumask_first(&ci->shared_cpu_map);
 
 	return sysfs_emit(buf, "%x\n", amd_get_subcaches(cpu));
 }
@@ -196,9 +221,12 @@ static ssize_t subcaches_store(struct device *dev,
 			       struct device_attribute *attr,
 			       const char *buf, size_t count)
 {
-	struct cacheinfo *ci = dev_get_drvdata(dev);
-	int cpu = cpumask_first(&ci->shared_cpu_map);
+	struct cacheinfo *__single ci;
+	int cpu;
 	unsigned long val;
+
+	__unsafe { ci = (struct cacheinfo *__single)dev_get_drvdata(dev); }
+	cpu = cpumask_first(&ci->shared_cpu_map);
 
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
@@ -220,8 +248,10 @@ static umode_t cache_private_attrs_is_visible(struct kobject *kobj,
 					      struct attribute *attr, int unused)
 {
 	struct device *dev = kobj_to_dev(kobj);
-	struct cacheinfo *ci = dev_get_drvdata(dev);
+	struct cacheinfo *__single ci;
 	umode_t mode = attr->mode;
+
+	__unsafe { ci = (struct cacheinfo *__single)dev_get_drvdata(dev); }
 
 	if (!ci->priv)
 		return 0;
@@ -244,7 +274,8 @@ static struct attribute_group cache_private_group = {
 
 static void init_amd_l3_attrs(void)
 {
-	static struct attribute **amd_l3_attrs;
+	__unsafe static struct attribute *__safec_nullable *__safec_nullable amd_l3_attrs;
+	struct attribute *__safec_nullable *__bidi_indexable attrs;
 	int n = 1;
 
 	if (amd_l3_attrs) /* already initialized */
@@ -255,24 +286,27 @@ static void init_amd_l3_attrs(void)
 	if (amd_nb_has_feature(AMD_NB_L3_PARTITIONING))
 		n += 1;
 
-	amd_l3_attrs = kzalloc_objs(*amd_l3_attrs, n);
-	if (!amd_l3_attrs)
+	attrs = kzalloc_objs(*attrs, n);
+	amd_l3_attrs = attrs;
+	if (!attrs)
 		return;
 
 	n = 0;
 	if (amd_nb_has_feature(AMD_NB_L3_INDEX_DISABLE)) {
-		amd_l3_attrs[n++] = &dev_attr_cache_disable_0.attr;
-		amd_l3_attrs[n++] = &dev_attr_cache_disable_1.attr;
+		attrs[n++] = &dev_attr_cache_disable_0.attr;
+		attrs[n++] = &dev_attr_cache_disable_1.attr;
 	}
 	if (amd_nb_has_feature(AMD_NB_L3_PARTITIONING))
-		amd_l3_attrs[n++] = &dev_attr_subcaches.attr;
+		attrs[n++] = &dev_attr_subcaches.attr;
 
-	cache_private_group.attrs = amd_l3_attrs;
+	__unsafe { cache_private_group.attrs = (struct attribute **)attrs; }
 }
 
 const struct attribute_group *__safec_nullable cache_get_priv_group(struct cacheinfo *ci)
 {
-	struct amd_northbridge *nb = ci->priv;
+	struct amd_northbridge *__single nb;
+
+	__unsafe { nb = (struct amd_northbridge *__single)ci->priv; }
 
 	if (ci->level < 3 || !nb)
 		return NULL;

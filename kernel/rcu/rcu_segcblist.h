@@ -25,7 +25,7 @@ void rcu_cblist_enqueue(struct rcu_cblist *rclp, struct rcu_head *rhp);
 void rcu_cblist_flush_enqueue(struct rcu_cblist *drclp,
 			      struct rcu_cblist *srclp,
 			      struct rcu_head *rhp);
-struct rcu_head *rcu_cblist_dequeue(struct rcu_cblist *rclp);
+struct rcu_head *__safec_nullable rcu_cblist_dequeue(struct rcu_cblist *rclp);
 
 /*
  * Is the specified rcu_segcblist structure empty?
@@ -122,8 +122,8 @@ void rcu_segcblist_init(struct rcu_segcblist *rsclp);
 void rcu_segcblist_disable(struct rcu_segcblist *rsclp);
 bool rcu_segcblist_ready_cbs(struct rcu_segcblist *rsclp);
 bool rcu_segcblist_pend_cbs(struct rcu_segcblist *rsclp);
-struct rcu_head *rcu_segcblist_first_cb(struct rcu_segcblist *rsclp);
-struct rcu_head *rcu_segcblist_first_pend_cb(struct rcu_segcblist *rsclp);
+struct rcu_head *__safec_nullable rcu_segcblist_first_cb(struct rcu_segcblist *rsclp);
+struct rcu_head *__safec_nullable rcu_segcblist_first_pend_cb(struct rcu_segcblist *rsclp);
 bool rcu_segcblist_nextgp(struct rcu_segcblist *rsclp, struct rcu_gp_seq *gsp);
 void rcu_segcblist_enqueue(struct rcu_segcblist *rsclp,
 			   struct rcu_head *rhp);

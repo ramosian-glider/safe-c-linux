@@ -19,12 +19,14 @@
 int __ip4_datagram_connect(struct sock *sk, struct sockaddr_unsized *uaddr, int addr_len)
 {
 	struct inet_sock *inet = inet_sk(sk);
-	struct sockaddr_in *usin = (struct sockaddr_in *) uaddr;
+	struct sockaddr_in *usin;
 	struct flowi4 *fl4;
 	struct rtable *rt;
 	__be32 saddr;
 	int oif;
 	int err;
+
+	__unsafe { usin = (struct sockaddr_in *)uaddr; }
 
 
 	if (addr_len < sizeof(*usin))
@@ -45,7 +47,7 @@ int __ip4_datagram_connect(struct sock *sk, struct sockaddr_unsized *uaddr, int 
 	} else if (!oif) {
 		oif = READ_ONCE(inet->uc_index);
 	}
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 	rt = ip_route_connect(fl4, usin->sin_addr.s_addr, saddr, oif,
 			      sk->sk_protocol, inet->inet_sport,
 			      usin->sin_port, sk);
@@ -63,12 +65,12 @@ int __ip4_datagram_connect(struct sock *sk, struct sockaddr_unsized *uaddr, int 
 	}
 
 	/* Update addresses before rehashing */
-	WRITE_ONCE(inet->inet_daddr, fl4->daddr);
+	__unsafe { WRITE_ONCE(inet->inet_daddr, fl4->daddr); }
 	inet->inet_dport = usin->sin_port;
 	if (!inet->inet_saddr)
 		inet->inet_saddr = fl4->saddr;
 	if (!inet->inet_rcv_saddr) {
-		WRITE_ONCE(inet->inet_rcv_saddr, fl4->saddr);
+		__unsafe { WRITE_ONCE(inet->inet_rcv_saddr, fl4->saddr); }
 		if (sk->sk_prot->rehash)
 			sk->sk_prot->rehash(sk);
 	}

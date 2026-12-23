@@ -76,8 +76,13 @@ static void ip_cmsg_recv_opts(struct msghdr *msg, struct sk_buff *skb)
 	if (IPCB(skb)->opt.optlen == 0)
 		return;
 
-	put_cmsg(msg, SOL_IP, IP_RECVOPTS, IPCB(skb)->opt.optlen,
-		 ip_hdr(skb) + 1);
+	__unsafe {
+		struct iphdr *iph = __unsafe_forge_bidi_indexable(struct iphdr *,
+								ip_hdr(skb),
+								sizeof(*ip_hdr(skb)) + IPCB(skb)->opt.optlen);
+		put_cmsg(msg, SOL_IP, IP_RECVOPTS, IPCB(skb)->opt.optlen,
+			 iph + 1);
+	}
 }
 
 
@@ -85,7 +90,9 @@ static void ip_cmsg_recv_retopts(struct net *net, struct msghdr *msg,
 				 struct sk_buff *skb)
 {
 	unsigned char optbuf[sizeof(struct ip_options) + 40];
-	struct ip_options *opt = (struct ip_options *)optbuf;
+	struct ip_options *opt;
+
+	__unsafe { opt = (struct ip_options *)optbuf; }
 
 	if (IPCB(skb)->opt.optlen == 0)
 		return;
@@ -96,7 +103,10 @@ static void ip_cmsg_recv_retopts(struct net *net, struct msghdr *msg,
 	}
 	ip_options_undo(opt);
 
-	put_cmsg(msg, SOL_IP, IP_RETOPTS, opt->optlen, opt->__data);
+	__unsafe {
+		put_cmsg(msg, SOL_IP, IP_RETOPTS, opt->optlen,
+			 __unsafe_forge_bidi_indexable(unsigned char *, opt->__data, opt->optlen));
+	}
 }
 
 static void ip_cmsg_recv_fragsize(struct msghdr *msg, struct sk_buff *skb)
@@ -132,7 +142,7 @@ static void ip_cmsg_recv_security(struct msghdr *msg, struct sk_buff *skb)
 	u32 secid;
 	int err;
 
-	err = security_socket_getpeersec_dgram(NULL, skb, &secid);
+	__unsafe { err = security_socket_getpeersec_dgram(NULL, skb, &secid); }
 	if (err)
 		return;
 
@@ -146,21 +156,27 @@ static void ip_cmsg_recv_security(struct msghdr *msg, struct sk_buff *skb)
 
 static void ip_cmsg_recv_dstaddr(struct msghdr *msg, struct sk_buff *skb)
 {
-	__be16 _ports[2], *ports;
+	__be16 _ports[2], *__single ports;
 	struct sockaddr_in sin;
 
 	/* All current transport protocols have the port numbers in the
 	 * first four bytes of the transport header and this function is
 	 * written with this assumption in mind.
 	 */
-	ports = skb_header_pointer(skb, skb_transport_offset(skb),
-				   sizeof(_ports), &_ports);
+	__unsafe {
+		ports = skb_header_pointer(skb, skb_transport_offset(skb),
+					   sizeof(_ports), &_ports);
+	}
 	if (!ports)
 		return;
 
 	sin.sin_family = AF_INET;
 	sin.sin_addr.s_addr = ip_hdr(skb)->daddr;
-	sin.sin_port = ports[1];
+	__unsafe {
+		__be16 *p = __unsafe_forge_bidi_indexable(__be16 *, ports, sizeof(_ports));
+
+		sin.sin_port = p[1];
+	}
 	memset(sin.sin_zero, 0, sizeof(sin.sin_zero));
 
 	put_cmsg(msg, SOL_IP, IP_ORIGDSTADDR, sizeof(sin), &sin);
@@ -243,90 +259,92 @@ int ip_cmsg_send(struct sock *sk, struct msghdr *msg, struct ipcm_cookie *ipc,
 		 bool allow_ipv6)
 {
 	int err, val;
-	struct cmsghdr *cmsg;
+	struct cmsghdr *__unsafe_indexable cmsg;
 	struct net *net = sock_net(sk);
 
-	for_each_cmsghdr(cmsg, msg) {
-		if (!CMSG_OK(msg, cmsg))
-			return -EINVAL;
+	__unsafe {
+		for_each_cmsghdr(cmsg, msg) {
+			if (!CMSG_OK(msg, cmsg))
+				return -EINVAL;
 #if IS_ENABLED(CONFIG_IPV6)
-		if (allow_ipv6 &&
-		    cmsg->cmsg_level == SOL_IPV6 &&
-		    cmsg->cmsg_type == IPV6_PKTINFO) {
-			struct in6_pktinfo *src_info;
+			if (allow_ipv6 &&
+			    cmsg->cmsg_level == SOL_IPV6 &&
+			    cmsg->cmsg_type == IPV6_PKTINFO) {
+				struct in6_pktinfo *src_info;
 
-			if (cmsg->cmsg_len < CMSG_LEN(sizeof(*src_info)))
-				return -EINVAL;
-			src_info = (struct in6_pktinfo *)CMSG_DATA(cmsg);
-			if (!ipv6_addr_v4mapped(&src_info->ipi6_addr))
-				return -EINVAL;
-			if (src_info->ipi6_ifindex)
-				ipc->oif = src_info->ipi6_ifindex;
-			ipc->addr = src_info->ipi6_addr.s6_addr32[3];
-			continue;
-		}
+				if (cmsg->cmsg_len < CMSG_LEN(sizeof(*src_info)))
+					return -EINVAL;
+				src_info = __unsafe_forge_single(struct in6_pktinfo *, CMSG_DATA(cmsg));
+				if (!ipv6_addr_v4mapped(&src_info->ipi6_addr))
+					return -EINVAL;
+				if (src_info->ipi6_ifindex)
+					ipc->oif = src_info->ipi6_ifindex;
+				ipc->addr = src_info->ipi6_addr.s6_addr32[3];
+				continue;
+			}
 #endif
-		if (cmsg->cmsg_level == SOL_SOCKET) {
-			err = __sock_cmsg_send(sk, cmsg, &ipc->sockc);
-			if (err)
-				return err;
-			continue;
-		}
+			if (cmsg->cmsg_level == SOL_SOCKET) {
+				err = __sock_cmsg_send(sk, __unsafe_forge_single(struct cmsghdr *, cmsg), &ipc->sockc);
+				if (err)
+					return err;
+				continue;
+			}
 
-		if (cmsg->cmsg_level != SOL_IP)
-			continue;
-		switch (cmsg->cmsg_type) {
-		case IP_RETOPTS:
-			err = cmsg->cmsg_len - sizeof(struct cmsghdr);
+			if (cmsg->cmsg_level != SOL_IP)
+				continue;
+			switch (cmsg->cmsg_type) {
+			case IP_RETOPTS:
+				err = cmsg->cmsg_len - sizeof(struct cmsghdr);
 
-			/* Our caller is responsible for freeing ipc->opt */
-			err = ip_options_get(net, &ipc->opt,
-					     KERNEL_SOCKPTR(CMSG_DATA(cmsg)),
-					     err < 40 ? err : 40);
-			if (err)
-				return err;
-			break;
-		case IP_PKTINFO:
-		{
-			struct in_pktinfo *info;
-			if (cmsg->cmsg_len != CMSG_LEN(sizeof(struct in_pktinfo)))
-				return -EINVAL;
-			info = (struct in_pktinfo *)CMSG_DATA(cmsg);
-			if (info->ipi_ifindex)
-				ipc->oif = info->ipi_ifindex;
-			ipc->addr = info->ipi_spec_dst.s_addr;
-			break;
-		}
-		case IP_TTL:
-			if (cmsg->cmsg_len != CMSG_LEN(sizeof(int)))
-				return -EINVAL;
-			val = *(int *)CMSG_DATA(cmsg);
-			if (val < 1 || val > 255)
-				return -EINVAL;
-			ipc->ttl = val;
-			break;
-		case IP_TOS:
-			if (cmsg->cmsg_len == CMSG_LEN(sizeof(int)))
+				/* Our caller is responsible for freeing ipc->opt */
+				err = ip_options_get(net, &ipc->opt,
+						     KERNEL_SOCKPTR(CMSG_DATA(cmsg)),
+						     err < 40 ? err : 40);
+				if (err)
+					return err;
+				break;
+			case IP_PKTINFO:
+			{
+				struct in_pktinfo *info;
+				if (cmsg->cmsg_len != CMSG_LEN(sizeof(struct in_pktinfo)))
+					return -EINVAL;
+				info = __unsafe_forge_single(struct in_pktinfo *, CMSG_DATA(cmsg));
+				if (info->ipi_ifindex)
+					ipc->oif = info->ipi_ifindex;
+				ipc->addr = info->ipi_spec_dst.s_addr;
+				break;
+			}
+			case IP_TTL:
+				if (cmsg->cmsg_len != CMSG_LEN(sizeof(int)))
+					return -EINVAL;
 				val = *(int *)CMSG_DATA(cmsg);
-			else if (cmsg->cmsg_len == CMSG_LEN(sizeof(u8)))
-				val = *(u8 *)CMSG_DATA(cmsg);
-			else
+				if (val < 1 || val > 255)
+					return -EINVAL;
+				ipc->ttl = val;
+				break;
+			case IP_TOS:
+				if (cmsg->cmsg_len == CMSG_LEN(sizeof(int)))
+					val = *(int *)CMSG_DATA(cmsg);
+				else if (cmsg->cmsg_len == CMSG_LEN(sizeof(u8)))
+					val = *(u8 *)CMSG_DATA(cmsg);
+				else
+					return -EINVAL;
+				if (val < 0 || val > 255)
+					return -EINVAL;
+				ipc->tos = val;
+				ipc->sockc.priority = rt_tos2priority(ipc->tos);
+				break;
+			case IP_PROTOCOL:
+				if (cmsg->cmsg_len != CMSG_LEN(sizeof(int)))
+					return -EINVAL;
+				val = *(int *)CMSG_DATA(cmsg);
+				if (val < 1 || val > 255)
+					return -EINVAL;
+				ipc->protocol = val;
+				break;
+			default:
 				return -EINVAL;
-			if (val < 0 || val > 255)
-				return -EINVAL;
-			ipc->tos = val;
-			ipc->sockc.priority = rt_tos2priority(ipc->tos);
-			break;
-		case IP_PROTOCOL:
-			if (cmsg->cmsg_len != CMSG_LEN(sizeof(int)))
-				return -EINVAL;
-			val = *(int *)CMSG_DATA(cmsg);
-			if (val < 1 || val > 255)
-				return -EINVAL;
-			ipc->protocol = val;
-			break;
-		default:
-			return -EINVAL;
+			}
 		}
 	}
 	return 0;
@@ -336,7 +354,7 @@ static void ip_ra_destroy_rcu(struct rcu_head *head)
 {
 	struct ip_ra_chain *ra = container_of(head, struct ip_ra_chain, rcu);
 
-	sock_put(ra->saved_sk);
+	__unsafe { sock_put(ra->saved_sk); }
 	kfree(ra);
 }
 
@@ -366,19 +384,21 @@ int ip_ra_control(struct sock *sk, unsigned char on,
 				return -EADDRINUSE;
 			}
 			/* dont let ip_call_ra_chain() use sk again */
-			ra->sk = NULL;
-			RCU_INIT_POINTER(*rap, ra->next);
-			mutex_unlock(&net->ipv4.ra_mutex);
+			__unsafe {
+				ra->sk = NULL;
+				RCU_INIT_POINTER(*rap, ra->next);
+				mutex_unlock(&net->ipv4.ra_mutex);
 
-			if (ra->destructor)
-				ra->destructor(sk);
-			/*
-			 * Delay sock_put(sk) and kfree(ra) after one rcu grace
-			 * period. This guarantee ip_call_ra_chain() dont need
-			 * to mess with socket refcounts.
-			 */
-			ra->saved_sk = sk;
-			call_rcu(&ra->rcu, ip_ra_destroy_rcu);
+				if (ra->destructor)
+					ra->destructor(sk);
+				/*
+				 * Delay sock_put(sk) and kfree(ra) after one rcu grace
+				 * period. This guarantee ip_call_ra_chain() dont need
+				 * to mess with socket refcounts.
+				 */
+				ra->saved_sk = sk;
+				call_rcu(&ra->rcu, ip_ra_destroy_rcu);
+			}
 			return 0;
 		}
 	}
@@ -387,7 +407,7 @@ int ip_ra_control(struct sock *sk, unsigned char on,
 		return -ENOBUFS;
 	}
 	new_ra->sk = sk;
-	new_ra->destructor = destructor;
+	__unsafe { new_ra->destructor = destructor; }
 
 	RCU_INIT_POINTER(new_ra->next, ra);
 	rcu_assign_pointer(*rap, new_ra);
@@ -418,21 +438,28 @@ void ip_icmp_error(struct sock *sk, struct sk_buff *skb, int err,
 	if (!skb)
 		return;
 
-	serr = SKB_EXT_ERR(skb);
-	serr->ee.ee_errno = err;
-	serr->ee.ee_origin = SO_EE_ORIGIN_ICMP;
-	serr->ee.ee_type = icmp_hdr(skb)->type;
-	serr->ee.ee_code = icmp_hdr(skb)->code;
-	serr->ee.ee_pad = 0;
-	serr->ee.ee_info = info;
-	serr->ee.ee_data = 0;
-	serr->addr_offset = (u8 *)&(((struct iphdr *)(icmp_hdr(skb) + 1))->daddr) -
-				   skb_network_header(skb);
-	serr->port = port;
+	__unsafe {
+		serr = SKB_EXT_ERR(skb);
+		serr->ee.ee_errno = err;
+		serr->ee.ee_origin = SO_EE_ORIGIN_ICMP;
+		serr->ee.ee_type = icmp_hdr(skb)->type;
+		serr->ee.ee_code = icmp_hdr(skb)->code;
+		serr->ee.ee_pad = 0;
+		serr->ee.ee_info = info;
+		serr->ee.ee_data = 0;
+		{
+			const unsigned char *ih = __unsafe_forge_bidi_indexable(const unsigned char *,
+										icmp_hdr(skb),
+										sizeof(*icmp_hdr(skb)) + sizeof(struct iphdr));
+			serr->addr_offset = (const u8 *)&(((const struct iphdr *)(ih + sizeof(struct icmphdr)))->daddr) -
+					    skb_network_header(skb);
+		}
+		serr->port = port;
 
-	if (skb_pull(skb, payload - skb->data)) {
-		if (inet_test_bit(RECVERR_RFC4884, sk))
-			ipv4_icmp_error_rfc4884(skb, &serr->ee.ee_rfc4884);
+		if (skb_pull(skb, payload - skb->data)) {
+			if (inet_test_bit(RECVERR_RFC4884, sk))
+				ipv4_icmp_error_rfc4884(skb, &serr->ee.ee_rfc4884);
+		}
 
 		skb_reset_transport_header(skb);
 		if (sock_queue_err_skb(sk, skb) == 0)
@@ -460,16 +487,18 @@ void ip_local_error(struct sock *sk, int err, __be32 daddr, __be16 port, u32 inf
 	iph = ip_hdr(skb);
 	iph->daddr = daddr;
 
-	serr = SKB_EXT_ERR(skb);
-	serr->ee.ee_errno = err;
-	serr->ee.ee_origin = SO_EE_ORIGIN_LOCAL;
-	serr->ee.ee_type = 0;
-	serr->ee.ee_code = 0;
-	serr->ee.ee_pad = 0;
-	serr->ee.ee_info = info;
-	serr->ee.ee_data = 0;
-	serr->addr_offset = (u8 *)&iph->daddr - skb_network_header(skb);
-	serr->port = port;
+	__unsafe {
+		serr = SKB_EXT_ERR(skb);
+		serr->ee.ee_errno = err;
+		serr->ee.ee_origin = SO_EE_ORIGIN_LOCAL;
+		serr->ee.ee_type = 0;
+		serr->ee.ee_code = 0;
+		serr->ee.ee_pad = 0;
+		serr->ee.ee_info = info;
+		serr->ee.ee_data = 0;
+		serr->addr_offset = (u8 *)&iph->daddr - skb_network_header(skb);
+		serr->port = port;
+	}
 
 	__skb_pull(skb, skb_tail_pointer(skb) - skb->data);
 	skb_reset_transport_header(skb);
@@ -524,13 +553,15 @@ int ip_recv_error(struct sock *sk, struct msghdr *msg, int len)
 {
 	struct sock_exterr_skb *serr;
 	struct sk_buff *skb;
-	DECLARE_SOCKADDR(struct sockaddr_in *, sin, msg->msg_name);
+	struct sockaddr_in *__safec_nullable sin;
 	struct {
 		struct sock_extended_err ee;
 		struct sockaddr_in	 offender;
 	} errhdr;
 	int err;
 	int copied;
+
+	__unsafe { sin = (struct sockaddr_in *)msg->msg_name; }
 
 	err = -EAGAIN;
 	skb = sock_dequeue_err_skb(sk);
@@ -549,12 +580,16 @@ int ip_recv_error(struct sock *sk, struct msghdr *msg, int len)
 	}
 	sock_recv_timestamp(msg, sk, skb);
 
-	serr = SKB_EXT_ERR(skb);
+	__unsafe { serr = SKB_EXT_ERR(skb); }
 
 	if (sin && ipv4_datagram_support_addr(serr)) {
 		sin->sin_family = AF_INET;
-		sin->sin_addr.s_addr = *(__be32 *)(skb_network_header(skb) +
-						   serr->addr_offset);
+		__unsafe {
+			unsigned char *nh = __unsafe_forge_bidi_indexable(unsigned char *,
+									  skb_network_header(skb),
+									  skb_end_pointer(skb) - skb_network_header(skb));
+			sin->sin_addr.s_addr = *(__be32 *)(nh + serr->addr_offset);
+		}
 		sin->sin_port = serr->port;
 		memset(&sin->sin_zero, 0, sizeof(sin->sin_zero));
 		msg->msg_namelen = sizeof(*sin);
@@ -672,19 +707,29 @@ static int set_mcast_msfilter(struct sock *sk, int ifindex,
 	if (!msf)
 		return -ENOBUFS;
 
-	psin = (struct sockaddr_in *)group;
-	if (psin->sin_family != AF_INET)
-		goto Eaddrnotavail;
-	msf->imsf_multiaddr = psin->sin_addr.s_addr;
-	msf->imsf_interface = 0;
-	msf->imsf_fmode = fmode;
-	msf->imsf_numsrc = numsrc;
-	for (i = 0; i < numsrc; ++i) {
-		psin = (struct sockaddr_in *)&list[i];
-
+	__unsafe {
+		psin = (struct sockaddr_in *)group;
 		if (psin->sin_family != AF_INET)
 			goto Eaddrnotavail;
-		msf->imsf_slist_flex[i] = psin->sin_addr.s_addr;
+		msf->imsf_multiaddr = psin->sin_addr.s_addr;
+		msf->imsf_interface = 0;
+		msf->imsf_fmode = fmode;
+		msf->imsf_numsrc = numsrc;
+		{
+			struct sockaddr_storage *src_list = __unsafe_forge_bidi_indexable(struct sockaddr_storage *,
+											  list,
+											  (size_t)numsrc * sizeof(*list));
+			__be32 *dst = __unsafe_forge_bidi_indexable(__be32 *,
+								    msf->imsf_slist_flex,
+								    (size_t)numsrc * sizeof(__be32));
+			for (i = 0; i < numsrc; ++i) {
+				psin = (struct sockaddr_in *)&src_list[i];
+
+				if (psin->sin_family != AF_INET)
+					goto Eaddrnotavail;
+				dst[i] = psin->sin_addr.s_addr;
+			}
+		}
 	}
 	err = ip_mc_msfilter(sk, msf, ifindex);
 	kfree(msf);
@@ -703,16 +748,20 @@ static int copy_group_source_from_sockptr(struct group_source_req *greqs,
 
 		if (optlen != sizeof(gr32))
 			return -EINVAL;
-		if (copy_from_sockptr(&gr32, optval, sizeof(gr32)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_from_sockptr(&gr32, optval, sizeof(gr32)))
+				return -EFAULT;
+		}
 		greqs->gsr_interface = gr32.gsr_interface;
 		greqs->gsr_group = gr32.gsr_group;
 		greqs->gsr_source = gr32.gsr_source;
 	} else {
 		if (optlen != sizeof(*greqs))
 			return -EINVAL;
-		if (copy_from_sockptr(greqs, optval, sizeof(*greqs)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_from_sockptr(greqs, optval, sizeof(*greqs)))
+				return -EFAULT;
+		}
 	}
 
 	return 0;
@@ -734,10 +783,12 @@ static int do_mcast_group_source(struct sock *sk, int optname,
 	    greqs.gsr_source.ss_family != AF_INET)
 		return -EADDRNOTAVAIL;
 
-	psin = (struct sockaddr_in *)&greqs.gsr_group;
-	mreqs.imr_multiaddr = psin->sin_addr.s_addr;
-	psin = (struct sockaddr_in *)&greqs.gsr_source;
-	mreqs.imr_sourceaddr = psin->sin_addr.s_addr;
+	__unsafe {
+		psin = (struct sockaddr_in *)&greqs.gsr_group;
+		mreqs.imr_multiaddr = psin->sin_addr.s_addr;
+		psin = (struct sockaddr_in *)&greqs.gsr_source;
+		mreqs.imr_sourceaddr = psin->sin_addr.s_addr;
+	}
 	mreqs.imr_interface = 0; /* use index for mc_source */
 
 	if (optname == MCAST_BLOCK_SOURCE) {
@@ -749,7 +800,7 @@ static int do_mcast_group_source(struct sock *sk, int optname,
 	} else if (optname == MCAST_JOIN_SOURCE_GROUP) {
 		struct ip_mreqn mreq;
 
-		psin = (struct sockaddr_in *)&greqs.gsr_group;
+		__unsafe { psin = (struct sockaddr_in *)&greqs.gsr_group; }
 		mreq.imr_multiaddr = psin->sin_addr;
 		mreq.imr_address.s_addr = 0;
 		mreq.imr_ifindex = greqs.gsr_interface;
@@ -768,7 +819,7 @@ static int do_mcast_group_source(struct sock *sk, int optname,
 
 static int ip_set_mcast_msfilter(struct sock *sk, sockptr_t optval, int optlen)
 {
-	struct group_filter *gsf = NULL;
+	struct group_filter *__single gsf = NULL;
 	int err;
 
 	if (optlen < GROUP_FILTER_SIZE(0))
@@ -776,23 +827,25 @@ static int ip_set_mcast_msfilter(struct sock *sk, sockptr_t optval, int optlen)
 	if (optlen > READ_ONCE(sock_net(sk)->core.sysctl_optmem_max))
 		return -ENOBUFS;
 
-	gsf = memdup_sockptr(optval, optlen);
+	__unsafe { gsf = memdup_sockptr(optval, optlen); }
 	if (IS_ERR(gsf))
 		return PTR_ERR(gsf);
 
 	/* numsrc >= (4G-140)/128 overflow in 32 bits */
 	err = -ENOBUFS;
-	if (gsf->gf_numsrc >= 0x1ffffff ||
-	    gsf->gf_numsrc > READ_ONCE(sock_net(sk)->ipv4.sysctl_igmp_max_msf))
-		goto out_free_gsf;
+	__unsafe {
+		if (gsf->gf_numsrc >= 0x1ffffff ||
+		    gsf->gf_numsrc > READ_ONCE(sock_net(sk)->ipv4.sysctl_igmp_max_msf))
+			goto out_free_gsf;
 
-	err = -EINVAL;
-	if (GROUP_FILTER_SIZE(gsf->gf_numsrc) > optlen)
-		goto out_free_gsf;
+		err = -EINVAL;
+		if (GROUP_FILTER_SIZE(gsf->gf_numsrc) > optlen)
+			goto out_free_gsf;
 
-	err = set_mcast_msfilter(sk, gsf->gf_interface, gsf->gf_numsrc,
-				 gsf->gf_fmode, &gsf->gf_group,
-				 gsf->gf_slist_flex);
+		err = set_mcast_msfilter(sk, gsf->gf_interface, gsf->gf_numsrc,
+					 gsf->gf_fmode, &gsf->gf_group,
+					 gsf->gf_slist_flex);
+	}
 out_free_gsf:
 	kfree(gsf);
 	return err;
@@ -815,28 +868,32 @@ static int compat_ip_set_mcast_msfilter(struct sock *sk, sockptr_t optval,
 	p = kmalloc(optlen + 4, GFP_KERNEL);
 	if (!p)
 		return -ENOMEM;
-	gf32 = p + 4; /* we want ->gf_group and ->gf_slist_flex aligned */
+	__unsafe {
+		gf32 = (struct compat_group_filter *)((u8 *)__unsafe_forge_bidi_indexable(u8 *, p, optlen + 4) + 4);
+	}
 
 	err = -EFAULT;
-	if (copy_from_sockptr(gf32, optval, optlen))
-		goto out_free_gsf;
+	__unsafe {
+		if (copy_from_sockptr(gf32, optval, optlen))
+			goto out_free_gsf;
 
-	/* numsrc >= (4G-140)/128 overflow in 32 bits */
-	n = gf32->gf_numsrc;
-	err = -ENOBUFS;
-	if (n >= 0x1ffffff)
-		goto out_free_gsf;
+		/* numsrc >= (4G-140)/128 overflow in 32 bits */
+		n = gf32->gf_numsrc;
+		err = -ENOBUFS;
+		if (n >= 0x1ffffff)
+			goto out_free_gsf;
 
-	err = -EINVAL;
-	if (offsetof(struct compat_group_filter, gf_slist_flex[n]) > optlen)
-		goto out_free_gsf;
+		err = -EINVAL;
+		if (offsetof(struct compat_group_filter, gf_slist_flex[n]) > optlen)
+			goto out_free_gsf;
 
-	/* numsrc >= (4G-140)/128 overflow in 32 bits */
-	err = -ENOBUFS;
-	if (n > READ_ONCE(sock_net(sk)->ipv4.sysctl_igmp_max_msf))
-		goto out_free_gsf;
-	err = set_mcast_msfilter(sk, gf32->gf_interface, n, gf32->gf_fmode,
-				 &gf32->gf_group, gf32->gf_slist_flex);
+		/* numsrc >= (4G-140)/128 overflow in 32 bits */
+		err = -ENOBUFS;
+		if (n > READ_ONCE(sock_net(sk)->ipv4.sysctl_igmp_max_msf))
+			goto out_free_gsf;
+		err = set_mcast_msfilter(sk, gf32->gf_interface, n, gf32->gf_fmode,
+					 &gf32->gf_group, gf32->gf_slist_flex);
+	}
 out_free_gsf:
 	kfree(p);
 	return err;
@@ -851,10 +908,12 @@ static int ip_mcast_join_leave(struct sock *sk, int optname,
 
 	if (optlen < sizeof(struct group_req))
 		return -EINVAL;
-	if (copy_from_sockptr(&greq, optval, sizeof(greq)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_sockptr(&greq, optval, sizeof(greq)))
+			return -EFAULT;
 
-	psin = (struct sockaddr_in *)&greq.gr_group;
+		psin = (struct sockaddr_in *)&greq.gr_group;
+	}
 	if (psin->sin_family != AF_INET)
 		return -EINVAL;
 	mreq.imr_multiaddr = psin->sin_addr;
@@ -873,10 +932,12 @@ static int compat_ip_mcast_join_leave(struct sock *sk, int optname,
 
 	if (optlen < sizeof(struct compat_group_req))
 		return -EINVAL;
-	if (copy_from_sockptr(&greq, optval, sizeof(greq)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_sockptr(&greq, optval, sizeof(greq)))
+			return -EFAULT;
 
-	psin = (struct sockaddr_in *)&greq.gr_group;
+		psin = (struct sockaddr_in *)&greq.gr_group;
+	}
 	if (psin->sin_family != AF_INET)
 		return -EINVAL;
 	mreq.imr_multiaddr = psin->sin_addr;
@@ -939,7 +1000,7 @@ int do_ip_setsockopt(struct sock *sk, int level, int optname,
 	/* If optlen==0, it is equivalent to val == 0 */
 
 	if (optname == IP_ROUTER_ALERT) {
-		retv = ip_ra_control(sk, val ? 1 : 0, NULL);
+		__unsafe { retv = ip_ra_control(sk, val ? 1 : 0, NULL); }
 		if (retv == 0)
 			inet_assign_bit(RTALERT, sk, val);
 		return retv;
@@ -1080,11 +1141,11 @@ int do_ip_setsockopt(struct sock *sk, int level, int optname,
 	switch (optname) {
 	case IP_OPTIONS:
 	{
-		struct ip_options_rcu *old, *opt = NULL;
+		struct ip_options_rcu *old, *__single opt = NULL;
 
 		if (optlen > 40)
 			goto e_inval;
-		err = ip_options_get(sock_net(sk), &opt, optval, optlen);
+		__unsafe { err = ip_options_get(sock_net(sk), &opt, optval, optlen); }
 		if (err)
 			break;
 		old = rcu_dereference_protected(inet->inet_opt,
@@ -1108,7 +1169,7 @@ int do_ip_setsockopt(struct sock *sk, int level, int optname,
 		}
 		rcu_assign_pointer(inet->inet_opt, opt);
 		if (old)
-			kfree_rcu(old, rcu);
+			__unsafe { kfree_rcu(old, rcu); }
 		break;
 	}
 	case IP_CHECKSUM:
@@ -1252,7 +1313,7 @@ int do_ip_setsockopt(struct sock *sk, int level, int optname,
 	}
 	case IP_MSFILTER:
 	{
-		struct ip_msfilter *msf;
+		struct ip_msfilter *__single msf;
 
 		if (optlen < IP_MSFILTER_SIZE(0))
 			goto e_inval;
@@ -1260,7 +1321,7 @@ int do_ip_setsockopt(struct sock *sk, int level, int optname,
 			err = -ENOBUFS;
 			break;
 		}
-		msf = memdup_sockptr(optval, optlen);
+		__unsafe { msf = memdup_sockptr(optval, optlen); }
 		if (IS_ERR(msf)) {
 			err = PTR_ERR(msf);
 			break;
@@ -1452,20 +1513,22 @@ static int ip_get_mcast_msfilter(struct sock *sk, sockptr_t optval,
 
 	if (len < size0)
 		return -EINVAL;
-	if (copy_from_sockptr(&gsf, optval, size0))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_sockptr(&gsf, optval, size0))
+			return -EFAULT;
 
-	num = gsf.gf_numsrc;
-	err = ip_mc_gsfget(sk, &gsf, optval,
-			   offsetof(struct group_filter, gf_slist_flex));
-	if (err)
-		return err;
-	if (gsf.gf_numsrc < num)
 		num = gsf.gf_numsrc;
-	gsf_size = GROUP_FILTER_SIZE(num);
-	if (copy_to_sockptr(optlen, &gsf_size, sizeof(int)) ||
-	    copy_to_sockptr(optval, &gsf, size0))
-		return -EFAULT;
+		err = ip_mc_gsfget(sk, &gsf, optval,
+				   offsetof(struct group_filter, gf_slist_flex));
+		if (err)
+			return err;
+		if (gsf.gf_numsrc < num)
+			num = gsf.gf_numsrc;
+		gsf_size = GROUP_FILTER_SIZE(num);
+		if (copy_to_sockptr(optlen, &gsf_size, sizeof(int)) ||
+		    copy_to_sockptr(optval, &gsf, size0))
+			return -EFAULT;
+	}
 	return 0;
 }
 
@@ -1480,27 +1543,29 @@ static int compat_ip_get_mcast_msfilter(struct sock *sk, sockptr_t optval,
 
 	if (len < size0)
 		return -EINVAL;
-	if (copy_from_sockptr(&gf32, optval, size0))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_sockptr(&gf32, optval, size0))
+			return -EFAULT;
 
-	gf.gf_interface = gf32.gf_interface;
-	gf.gf_fmode = gf32.gf_fmode;
-	num = gf.gf_numsrc = gf32.gf_numsrc;
-	gf.gf_group = gf32.gf_group;
+		gf.gf_interface = gf32.gf_interface;
+		gf.gf_fmode = gf32.gf_fmode;
+		num = gf.gf_numsrc = gf32.gf_numsrc;
+		gf.gf_group = gf32.gf_group;
 
-	err = ip_mc_gsfget(sk, &gf, optval,
-			   offsetof(struct compat_group_filter, gf_slist_flex));
-	if (err)
-		return err;
-	if (gf.gf_numsrc < num)
-		num = gf.gf_numsrc;
-	len = GROUP_FILTER_SIZE(num) - (sizeof(gf) - sizeof(gf32));
-	if (copy_to_sockptr(optlen, &len, sizeof(int)) ||
-	    copy_to_sockptr_offset(optval, offsetof(struct compat_group_filter, gf_fmode),
-				   &gf.gf_fmode, sizeof(gf.gf_fmode)) ||
-	    copy_to_sockptr_offset(optval, offsetof(struct compat_group_filter, gf_numsrc),
-				   &gf.gf_numsrc, sizeof(gf.gf_numsrc)))
-		return -EFAULT;
+		err = ip_mc_gsfget(sk, &gf, optval,
+				   offsetof(struct compat_group_filter, gf_slist_flex));
+		if (err)
+			return err;
+		if (gf.gf_numsrc < num)
+			num = gf.gf_numsrc;
+		len = GROUP_FILTER_SIZE(num) - (sizeof(gf) - sizeof(gf32));
+		if (copy_to_sockptr(optlen, &len, sizeof(int)) ||
+		    copy_to_sockptr_offset(optval, offsetof(struct compat_group_filter, gf_fmode),
+					   &gf.gf_fmode, sizeof(gf.gf_fmode)) ||
+		    copy_to_sockptr_offset(optval, offsetof(struct compat_group_filter, gf_numsrc),
+					   &gf.gf_numsrc, sizeof(gf.gf_numsrc)))
+			return -EFAULT;
+	}
 	return 0;
 }
 
@@ -1602,8 +1667,10 @@ int do_ip_getsockopt(struct sock *sk, int level, int optname,
 	case IP_OPTIONS:
 	{
 		unsigned char optbuf[sizeof(struct ip_options)+40];
-		struct ip_options *opt = (struct ip_options *)optbuf;
+		struct ip_options *opt;
 		struct ip_options_rcu *inet_opt;
+
+		__unsafe { opt = (struct ip_options *)optbuf; }
 
 		rcu_read_lock();
 		inet_opt = rcu_dereference(inet->inet_opt);
@@ -1624,8 +1691,12 @@ int do_ip_getsockopt(struct sock *sk, int level, int optname,
 		len = min_t(unsigned int, len, opt->optlen);
 		if (copy_to_sockptr(optlen, &len, sizeof(int)))
 			return -EFAULT;
-		if (copy_to_sockptr(optval, opt->__data, len))
-			return -EFAULT;
+		__unsafe {
+			if (copy_to_sockptr(optval,
+					    __unsafe_forge_bidi_indexable(const unsigned char *, opt->__data, len),
+					    len))
+				return -EFAULT;
+		}
 		return 0;
 	}
 	case IP_MTU:
@@ -1661,8 +1732,10 @@ int do_ip_getsockopt(struct sock *sk, int level, int optname,
 		if (inet_test_bit(PKTINFO, sk)) {
 			struct in_pktinfo info;
 
-			info.ipi_addr.s_addr = READ_ONCE(inet->inet_rcv_saddr);
-			info.ipi_spec_dst.s_addr = READ_ONCE(inet->inet_rcv_saddr);
+			__unsafe {
+				info.ipi_addr.s_addr = READ_ONCE(inet->inet_rcv_saddr);
+				info.ipi_spec_dst.s_addr = READ_ONCE(inet->inet_rcv_saddr);
+			}
 			info.ipi_ifindex = READ_ONCE(inet->mc_index);
 			put_cmsg(&msg, SOL_IP, IP_PKTINFO, sizeof(info), &info);
 		}

@@ -280,7 +280,7 @@ struct irq_affinity_desc {
 
 #if defined(CONFIG_SMP)
 
-extern cpumask_var_t irq_default_affinity;
+extern cpumask_var_t irq_default_affinity __unsafe;
 
 extern int irq_set_affinity(unsigned int irq, const struct cpumask *cpumask);
 extern int irq_force_affinity(unsigned int irq, const struct cpumask *cpumask);
@@ -288,7 +288,7 @@ extern int irq_force_affinity(unsigned int irq, const struct cpumask *cpumask);
 extern int irq_can_set_affinity(unsigned int irq);
 extern int irq_select_affinity(unsigned int irq);
 
-extern int __irq_apply_affinity_hint(unsigned int irq, const struct cpumask *m,
+extern int __irq_apply_affinity_hint(unsigned int irq, const struct cpumask *__safec_nullable m,
 				     bool setaffinity);
 
 /**
@@ -299,7 +299,7 @@ extern int __irq_apply_affinity_hint(unsigned int irq, const struct cpumask *m,
  * Updates the affinity hint, but does not change the affinity of the interrupt.
  */
 static inline int
-irq_update_affinity_hint(unsigned int irq, const struct cpumask *m)
+irq_update_affinity_hint(unsigned int irq, const struct cpumask *__safec_nullable m)
 {
 	return __irq_apply_affinity_hint(irq, m, false);
 }
@@ -360,7 +360,7 @@ static inline int irq_can_set_affinity(unsigned int irq)
 static inline int irq_select_affinity(unsigned int irq)  { return 0; }
 
 static inline int irq_update_affinity_hint(unsigned int irq,
-					   const struct cpumask *m)
+					   const struct cpumask *__safec_nullable m)
 {
 	return -EINVAL;
 }

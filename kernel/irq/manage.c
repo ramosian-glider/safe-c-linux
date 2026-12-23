@@ -228,6 +228,9 @@ bool irq_can_set_affinity_usr(unsigned int irq)
  * we hold desc->lock and this code can be called from hard interrupt
  * context.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void irq_set_thread_affinity(struct irq_desc *desc)
 {
 	struct irqaction *action;
@@ -248,13 +251,16 @@ static void irq_set_thread_affinity(struct irq_desc *desc)
 }
 
 #ifdef CONFIG_GENERIC_IRQ_EFFECTIVE_AFF_MASK
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void irq_validate_effective_affinity(struct irq_data *data)
 {
 	const struct cpumask *m = irq_data_get_effective_affinity_mask(data);
-	struct irq_chip *chip = irq_data_get_irq_chip(data);
 
 	if (!cpumask_empty(m))
 		return;
+	struct irq_chip *chip = irq_data_get_irq_chip(data);
 	pr_warn_once("irq_chip %s did not update eff. affinity mask of irq %u\n",
 		     chip->name, data->irq);
 }
@@ -322,6 +328,9 @@ __irq_do_set_affinity_program(struct irq_chip *chip, struct irq_data *data,
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int irq_do_set_affinity(struct irq_data *data, const struct cpumask *mask, bool force)
 {
 	struct irq_chip *chip = irq_data_get_irq_chip(data);
@@ -347,6 +356,9 @@ int irq_do_set_affinity(struct irq_data *data, const struct cpumask *mask, bool 
 }
 
 #ifdef CONFIG_GENERIC_PENDING_IRQ
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int irq_set_affinity_pending(struct irq_data *data,
 					   const struct cpumask *dest)
 {
@@ -357,6 +369,9 @@ static inline int irq_set_affinity_pending(struct irq_data *data,
 	return 0;
 }
 #else
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int irq_set_affinity_pending(struct irq_data *data,
 					   const struct cpumask *dest)
 {
@@ -379,6 +394,9 @@ static int irq_try_set_affinity(struct irq_data *data,
 	return ret;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool irq_set_affinity_deactivated(struct irq_data *data,
 					 const struct cpumask *mask)
 {
@@ -577,7 +595,7 @@ int irq_force_affinity(unsigned int irq, const struct cpumask *cpumask)
 EXPORT_SYMBOL_GPL(irq_force_affinity);
 
 __unsafe static __always_inline int
-__irq_apply_affinity_hint_lock(unsigned int irq, const struct cpumask *m)
+__irq_apply_affinity_hint_lock(unsigned int irq, const struct cpumask *__safec_nullable m)
 {
 	struct irq_desc *__safec_nullable desc;
 	unsigned long flags;
@@ -1165,6 +1183,9 @@ static irqreturn_t irq_forced_secondary_handler(int irq, void *dev_id)
 /*
  * Check whether we need to change the affinity of the interrupt thread.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void irq_thread_check_affinity(struct irq_desc *desc, struct irqaction *action)
 {
 	cpumask_var_t mask;

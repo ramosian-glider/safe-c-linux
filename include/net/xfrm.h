@@ -476,7 +476,7 @@ struct xfrm_type_offload {
 int xfrm_register_type_offload(const struct xfrm_type_offload *type, unsigned short family);
 void xfrm_unregister_type_offload(const struct xfrm_type_offload *type, unsigned short family);
 void xfrm_set_type_offload(struct xfrm_state *x, bool try_load);
-static inline void xfrm_unset_type_offload(struct xfrm_state *x)
+__unsafe static inline void xfrm_unset_type_offload(struct xfrm_state *x)
 {
 	if (!x->type_offload)
 		return;
@@ -922,11 +922,14 @@ static inline void xfrm_pol_put(struct xfrm_policy *policy)
 		xfrm_policy_destroy(policy);
 }
 
-static inline void xfrm_pols_put(struct xfrm_policy **pols, int npols)
+__unsafe static inline void xfrm_pols_put(struct xfrm_policy **pols, int npols)
 {
+	struct xfrm_policy **__bidi_indexable p =
+		__unsafe_forge_bidi_indexable(struct xfrm_policy **, pols,
+					      (size_t)(npols > 0 ? npols : 0) * sizeof(*pols));
 	int i;
 	for (i = npols - 1; i >= 0; --i)
-		xfrm_pol_put(pols[i]);
+		xfrm_pol_put(p[i]);
 }
 
 void __xfrm_state_destroy(struct xfrm_state *);
@@ -947,11 +950,13 @@ static inline void xfrm_state_hold(struct xfrm_state *x)
 	refcount_inc(&x->refcnt);
 }
 
-static inline bool addr_match(const void *token1, const void *token2,
+__unsafe static inline bool addr_match(const void *token1, const void *token2,
 			      unsigned int prefixlen)
 {
-	const __be32 *a1 = token1;
-	const __be32 *a2 = token2;
+	const __be32 *__bidi_indexable a1 =
+		__unsafe_forge_bidi_indexable(const __be32 *, token1, 16);
+	const __be32 *__bidi_indexable a2 =
+		__unsafe_forge_bidi_indexable(const __be32 *, token2, 16);
 	unsigned int pdw;
 	unsigned int pbi;
 
@@ -1092,7 +1097,7 @@ struct xfrm_dst {
 	u32 path_cookie;
 };
 
-static inline struct dst_entry *xfrm_dst_path(const struct dst_entry *dst)
+__unsafe static inline struct dst_entry *xfrm_dst_path(const struct dst_entry *dst)
 {
 #ifdef CONFIG_XFRM
 	if (dst->xfrm || (dst->flags & DST_XFRM_QUEUE)) {
@@ -1104,7 +1109,7 @@ static inline struct dst_entry *xfrm_dst_path(const struct dst_entry *dst)
 	return (struct dst_entry *) dst;
 }
 
-static inline struct dst_entry *xfrm_dst_child(const struct dst_entry *dst)
+__unsafe static inline struct dst_entry *xfrm_dst_child(const struct dst_entry *dst)
 {
 #ifdef CONFIG_XFRM
 	if (dst->xfrm || (dst->flags & DST_XFRM_QUEUE)) {
@@ -1218,7 +1223,7 @@ secpath_equal(const struct sk_buff *skb1, const struct sk_buff *skb2)
 	return true;
 }
 
-static inline int
+__unsafe static inline int
 xfrm_addr_any(const xfrm_address_t *addr, unsigned short family)
 {
 	switch (family) {
@@ -1237,7 +1242,7 @@ __xfrm4_state_addr_cmp(const struct xfrm_tmpl *tmpl, const struct xfrm_state *x)
 		 tmpl->saddr.a4 != x->props.saddr.a4);
 }
 
-static inline int
+__unsafe static inline int
 __xfrm6_state_addr_cmp(const struct xfrm_tmpl *tmpl, const struct xfrm_state *x)
 {
 	return	(!ipv6_addr_any((struct in6_addr*)&tmpl->saddr) &&
@@ -1265,7 +1270,7 @@ static inline struct xfrm_state *xfrm_input_state(struct sk_buff *skb)
 }
 #endif
 
-static inline struct xfrm_offload *xfrm_offload(struct sk_buff *skb)
+__unsafe static inline struct xfrm_offload *xfrm_offload(struct sk_buff *skb)
 {
 #ifdef CONFIG_XFRM
 	struct sec_path *sp = skb_sec_path(skb);
@@ -1472,7 +1477,7 @@ static inline int xfrm6_policy_check_reverse(struct sock *sk, int dir,
 }
 #endif
 
-static __inline__
+__unsafe static __inline__
 xfrm_address_t *xfrm_flowi_daddr(const struct flowi *fl, unsigned short family)
 {
 	switch (family){
@@ -1484,7 +1489,7 @@ xfrm_address_t *xfrm_flowi_daddr(const struct flowi *fl, unsigned short family)
 	return NULL;
 }
 
-static __inline__
+__unsafe static __inline__
 xfrm_address_t *xfrm_flowi_saddr(const struct flowi *fl, unsigned short family)
 {
 	switch (family){
@@ -1523,7 +1528,7 @@ __xfrm4_state_addr_check(const struct xfrm_state *x,
 	return 0;
 }
 
-static __inline__ int
+__unsafe static __inline__ int
 __xfrm6_state_addr_check(const struct xfrm_state *x,
 			 const xfrm_address_t *daddr, const xfrm_address_t *saddr)
 {
@@ -1549,7 +1554,7 @@ xfrm_state_addr_check(const struct xfrm_state *x,
 	return 0;
 }
 
-static __inline__ int
+__unsafe static __inline__ int
 xfrm_state_addr_flow_check(const struct xfrm_state *x, const struct flowi *fl,
 			   unsigned short family)
 {
@@ -1849,7 +1854,7 @@ int xfrm4_rcv_encap(struct sk_buff *skb, int nexthdr, __be32 spi,
 int xfrm4_transport_finish(struct sk_buff *skb, int async);
 int xfrm4_rcv(struct sk_buff *skb);
 
-static inline int xfrm4_rcv_spi(struct sk_buff *skb, int nexthdr, __be32 spi)
+__unsafe static inline int xfrm4_rcv_spi(struct sk_buff *skb, int nexthdr, __be32 spi)
 {
 	XFRM_TUNNEL_SKB_CB(skb)->tunnel.ip4 = NULL;
 	XFRM_SPI_SKB_CB(skb)->family = AF_INET;
@@ -2262,10 +2267,18 @@ static inline bool xfrm_dst_offload_ok(struct dst_entry *dst)
 }
 #endif
 
-static inline int xfrm_mark_get(struct nlattr **attrs, struct xfrm_mark *m)
+__unsafe static inline int xfrm_mark_get(struct nlattr **attrs, struct xfrm_mark *m)
 {
-	if (attrs[XFRMA_MARK])
-		memcpy(m, nla_data(attrs[XFRMA_MARK]), sizeof(struct xfrm_mark));
+	struct nlattr **__bidi_indexable a =
+		__unsafe_forge_bidi_indexable(struct nlattr **, attrs,
+					      (XFRMA_MARK + 1) * sizeof(*attrs));
+
+	if (a[XFRMA_MARK])
+		memcpy(m,
+		       __unsafe_forge_bidi_indexable(const void *,
+						     nla_data(a[XFRMA_MARK]),
+						     sizeof(struct xfrm_mark)),
+		       sizeof(struct xfrm_mark));
 	else
 		m->v = m->m = 0;
 
@@ -2297,7 +2310,7 @@ static inline int xfrm_if_id_put(struct sk_buff *skb, __u32 if_id)
 	return ret;
 }
 
-static inline int xfrm_tunnel_check(struct sk_buff *skb, struct xfrm_state *x,
+__unsafe static inline int xfrm_tunnel_check(struct sk_buff *skb, struct xfrm_state *x,
 				    unsigned int family)
 {
 	bool tunnel = false;
@@ -2342,7 +2355,7 @@ extern int xfrm_unregister_translator(struct xfrm_translator *xtr);
 extern struct xfrm_translator *xfrm_get_translator(void);
 extern void xfrm_put_translator(struct xfrm_translator *xtr);
 #else
-static inline struct xfrm_translator *xfrm_get_translator(void)
+__unsafe static inline struct xfrm_translator *xfrm_get_translator(void)
 {
 	return NULL;
 }

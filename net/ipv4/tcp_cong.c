@@ -32,17 +32,23 @@ struct tcp_congestion_ops *tcp_ca_find(const char *name)
 			return e;
 	}
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 void tcp_set_ca_state(struct sock *sk, const u8 ca_state)
 {
 	struct inet_connection_sock *icsk = inet_csk(sk);
+	void (*__safec_nullable set_state_fn)(struct sock *sk, u8 new_state);
 
 	trace_tcp_cong_state_set(sk, ca_state);
 
-	if (icsk->icsk_ca_ops->set_state)
-		icsk->icsk_ca_ops->set_state(sk, ca_state);
+#ifdef __SAFE_C__
+	__unsafe { set_state_fn = icsk->icsk_ca_ops->set_state; }
+#else
+	set_state_fn = icsk->icsk_ca_ops->set_state;
+#endif
+	if (set_state_fn)
+		set_state_fn(sk, ca_state);
 	icsk->icsk_ca_state = ca_state;
 }
 
@@ -72,7 +78,7 @@ struct tcp_congestion_ops *tcp_ca_find_key(u32 key)
 			return e;
 	}
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 int tcp_validate_congestion_control(struct tcp_congestion_ops *ca)
@@ -80,7 +86,9 @@ int tcp_validate_congestion_control(struct tcp_congestion_ops *ca)
 	/* all algorithms must implement these */
 	if (!ca->ssthresh || !ca->undo_cwnd ||
 	    !(ca->cong_avoid || ca->cong_control)) {
-		pr_err("%s does not implement required ops\n", ca->name);
+		__unsafe {
+			pr_err("%s does not implement required ops\n", ca->name);
+		}
 		return -EINVAL;
 	}
 
@@ -98,16 +106,20 @@ int tcp_register_congestion_control(struct tcp_congestion_ops *ca)
 	if (ret)
 		return ret;
 
-	ca->key = jhash(ca->name, sizeof(ca->name), strlen(ca->name));
+	__unsafe {
+		ca->key = jhash(ca->name, sizeof(ca->name), strlen(ca->name));
+	}
 
 	spin_lock(&tcp_cong_list_lock);
 	if (ca->key == TCP_CA_UNSPEC || tcp_ca_find_key(ca->key)) {
-		pr_notice("%s already registered or non-unique key\n",
-			  ca->name);
+		__unsafe {
+			pr_notice("%s already registered or non-unique key\n",
+				  ca->name);
+		}
 		ret = -EEXIST;
 	} else {
 		list_add_tail_rcu(&ca->list, &tcp_cong_list);
-		pr_debug("%s registered\n", ca->name);
+		__unsafe { pr_debug("%s registered\n", ca->name); }
 	}
 	spin_unlock(&tcp_cong_list_lock);
 
@@ -148,13 +160,17 @@ int tcp_update_congestion_control(struct tcp_congestion_ops *ca, struct tcp_cong
 	struct tcp_congestion_ops *existing;
 	int ret = 0;
 
-	ca->key = jhash(ca->name, sizeof(ca->name), strlen(ca->name));
+	__unsafe {
+		ca->key = jhash(ca->name, sizeof(ca->name), strlen(ca->name));
+	}
 
 	spin_lock(&tcp_cong_list_lock);
 	existing = tcp_ca_find_key(old_ca->key);
 	if (ca->key == TCP_CA_UNSPEC || !existing || strcmp(existing->name, ca->name)) {
-		pr_notice("%s not registered or non-unique key\n",
-			  ca->name);
+		__unsafe {
+			pr_notice("%s not registered or non-unique key\n",
+				  ca->name);
+		}
 		ret = -EINVAL;
 	} else if (existing != old_ca) {
 		pr_notice("invalid old congestion control algorithm to replace\n");
@@ -165,7 +181,7 @@ int tcp_update_congestion_control(struct tcp_congestion_ops *ca, struct tcp_cong
 		 */
 		list_add_tail_rcu(&ca->list, &tcp_cong_list);
 		list_del_rcu(&existing->list);
-		pr_debug("%s updated\n", ca->name);
+		__unsafe { pr_debug("%s updated\n", ca->name); }
 	}
 	spin_unlock(&tcp_cong_list_lock);
 
@@ -204,12 +220,40 @@ char *tcp_ca_get_name_by_key(u32 key, char *buffer)
 	rcu_read_lock();
 	ca = tcp_ca_find_key(key);
 	if (ca) {
-		strscpy(buffer, ca->name, TCP_CA_NAME_MAX);
+		__unsafe { strscpy(buffer, ca->name, TCP_CA_NAME_MAX); }
 		ret = buffer;
 	}
 	rcu_read_unlock();
 
-	return ret;
+	__unsafe { return ret; }
+}
+
+static __always_inline bool safec_ca_try_get(const struct tcp_congestion_ops *ca)
+{
+#ifdef __SAFE_C__
+	struct module *__safec_nullable owner;
+
+	__unsafe {
+		owner = ca->owner;
+		return bpf_try_module_get(ca, owner);
+	}
+#else
+	return bpf_try_module_get(ca, ca->owner);
+#endif
+}
+
+static __always_inline void safec_ca_put(const struct tcp_congestion_ops *ca)
+{
+#ifdef __SAFE_C__
+	struct module *__safec_nullable owner;
+
+	__unsafe {
+		owner = ca->owner;
+		bpf_module_put(ca, owner);
+	}
+#else
+	bpf_module_put(ca, ca->owner);
+#endif
 }
 
 /* Assign choice of congestion control. */
@@ -221,7 +265,7 @@ void tcp_assign_congestion_control(struct sock *sk)
 
 	rcu_read_lock();
 	ca = rcu_dereference(net->ipv4.tcp_congestion_control);
-	if (unlikely(!bpf_try_module_get(ca, ca->owner)))
+	if (unlikely(!safec_ca_try_get(ca)))
 		ca = &tcp_reno;
 	WRITE_ONCE(icsk->icsk_ca_ops, ca);
 	rcu_read_unlock();
@@ -236,10 +280,16 @@ void tcp_assign_congestion_control(struct sock *sk)
 void tcp_init_congestion_control(struct sock *sk)
 {
 	struct inet_connection_sock *icsk = inet_csk(sk);
+	void (*__safec_nullable init_fn)(struct sock *sk);
 
 	tcp_sk(sk)->prior_ssthresh = 0;
-	if (icsk->icsk_ca_ops->init)
-		icsk->icsk_ca_ops->init(sk);
+#ifdef __SAFE_C__
+	__unsafe { init_fn = icsk->icsk_ca_ops->init; }
+#else
+	init_fn = icsk->icsk_ca_ops->init;
+#endif
+	if (init_fn)
+		init_fn(sk);
 	if (tcp_ca_needs_ecn(sk))
 		INET_ECN_xmit(sk);
 	else
@@ -270,18 +320,24 @@ static void tcp_reinit_congestion_control(struct sock *sk,
 void tcp_cleanup_congestion_control(struct sock *sk)
 {
 	struct inet_connection_sock *icsk = inet_csk(sk);
+	void (*__safec_nullable rel_fn)(struct sock *sk);
 
-	if (icsk->icsk_ca_initialized && icsk->icsk_ca_ops->release)
-		icsk->icsk_ca_ops->release(sk);
+#ifdef __SAFE_C__
+	__unsafe { rel_fn = icsk->icsk_ca_ops->release; }
+#else
+	rel_fn = icsk->icsk_ca_ops->release;
+#endif
+	if (icsk->icsk_ca_initialized && rel_fn)
+		rel_fn(sk);
 	icsk->icsk_ca_initialized = 0;
-	bpf_module_put(icsk->icsk_ca_ops, icsk->icsk_ca_ops->owner);
+	safec_ca_put(icsk->icsk_ca_ops);
 }
 
 /* Used by sysctl to change default congestion control */
 int tcp_set_default_congestion_control(struct net *net, const char *name)
 {
 	struct tcp_congestion_ops *ca;
-	const struct tcp_congestion_ops *prev;
+	const struct tcp_congestion_ops *__safec_nullable prev;
 	int ret;
 
 	rcu_read_lock();
@@ -292,12 +348,12 @@ int tcp_set_default_congestion_control(struct net *net, const char *name)
 			!(ca->flags & TCP_CONG_NON_RESTRICTED)) {
 		/* Only init netns can set default to a restricted algorithm */
 		ret = -EPERM;
-	} else if (!bpf_try_module_get(ca, ca->owner)) {
+	} else if (!safec_ca_try_get(ca)) {
 		ret = -EBUSY;
 	} else {
 		prev = xchg(&net->ipv4.tcp_congestion_control, ca);
 		if (prev)
-			bpf_module_put(prev, prev->owner);
+			safec_ca_put(prev);
 
 		ca->flags |= TCP_CONG_NON_RESTRICTED;
 		ret = 0;
@@ -318,14 +374,18 @@ late_initcall(tcp_congestion_default);
 /* Build string with list of available congestion control values */
 void tcp_get_available_congestion_control(char *buf, size_t maxlen)
 {
+	char *p;
 	struct tcp_congestion_ops *ca;
 	size_t offs = 0;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, maxlen); }
 	rcu_read_lock();
 	list_for_each_entry_rcu(ca, &tcp_cong_list, list) {
-		offs += snprintf(buf + offs, maxlen - offs,
-				 "%s%s",
-				 offs == 0 ? "" : " ", ca->name);
+		__unsafe {
+			offs += snprintf(p + offs, maxlen - offs,
+					 "%s%s",
+					 offs == 0 ? "" : " ", ca->name);
+		}
 
 		if (WARN_ON_ONCE(offs >= maxlen))
 			break;
@@ -340,24 +400,28 @@ void tcp_get_default_congestion_control(struct net *net, char *name)
 
 	rcu_read_lock();
 	ca = rcu_dereference(net->ipv4.tcp_congestion_control);
-	strscpy(name, ca->name, TCP_CA_NAME_MAX);
+	__unsafe { strscpy(name, ca->name, TCP_CA_NAME_MAX); }
 	rcu_read_unlock();
 }
 
 /* Built list of non-restricted congestion control values */
 void tcp_get_allowed_congestion_control(char *buf, size_t maxlen)
 {
+	char *p;
 	struct tcp_congestion_ops *ca;
 	size_t offs = 0;
 
+	__unsafe { p = __unsafe_forge_bidi_indexable(char *, buf, maxlen); }
 	*buf = '\0';
 	rcu_read_lock();
 	list_for_each_entry_rcu(ca, &tcp_cong_list, list) {
 		if (!(ca->flags & TCP_CONG_NON_RESTRICTED))
 			continue;
-		offs += snprintf(buf + offs, maxlen - offs,
-				 "%s%s",
-				 offs == 0 ? "" : " ", ca->name);
+		__unsafe {
+			offs += snprintf(p + offs, maxlen - offs,
+					 "%s%s",
+					 offs == 0 ? "" : " ", ca->name);
+		}
 
 		if (WARN_ON_ONCE(offs >= maxlen))
 			break;
@@ -369,20 +433,25 @@ void tcp_get_allowed_congestion_control(char *buf, size_t maxlen)
 int tcp_set_allowed_congestion_control(char *val)
 {
 	struct tcp_congestion_ops *ca;
-	char *saved_clone, *clone, *name;
+	char *saved_clone, *__single clone, *name;
 	int ret = 0;
 
-	saved_clone = clone = kstrdup(val, GFP_USER);
+	__unsafe {
+		saved_clone = clone = kstrdup(__unsafe_forge_null_terminated(const char *, val),
+					      GFP_USER);
+	}
 	if (!clone)
 		return -ENOMEM;
 
 	spin_lock(&tcp_cong_list_lock);
 	/* pass 1 check for bad entries */
-	while ((name = strsep(&clone, " ")) && *name) {
-		ca = tcp_ca_find(name);
-		if (!ca) {
-			ret = -ENOENT;
-			goto out;
+	__unsafe {
+		while ((name = strsep(&clone, " ")) && *name) {
+			ca = tcp_ca_find(name);
+			if (!ca) {
+				ret = -ENOENT;
+				goto out;
+			}
 		}
 	}
 
@@ -391,11 +460,13 @@ int tcp_set_allowed_congestion_control(char *val)
 		ca->flags &= ~TCP_CONG_NON_RESTRICTED;
 
 	/* pass 3 mark as allowed */
-	while ((name = strsep(&val, " ")) && *name) {
-		ca = tcp_ca_find(name);
-		WARN_ON(!ca);
-		if (ca)
-			ca->flags |= TCP_CONG_NON_RESTRICTED;
+	__unsafe {
+		while ((name = strsep(&val, " ")) && *name) {
+			ca = tcp_ca_find(name);
+			WARN_ON(!ca);
+			if (ca)
+				ca->flags |= TCP_CONG_NON_RESTRICTED;
+		}
 	}
 out:
 	spin_unlock(&tcp_cong_list_lock);
@@ -435,7 +506,7 @@ int tcp_set_congestion_control(struct sock *sk, const char *name, bool load,
 		err = -ENOENT;
 	else if (!((ca->flags & TCP_CONG_NON_RESTRICTED) || cap_net_admin))
 		err = -EPERM;
-	else if (!bpf_try_module_get(ca, ca->owner))
+	else if (!safec_ca_try_get(ca))
 		err = -EBUSY;
 	else
 		tcp_reinit_congestion_control(sk, ca);

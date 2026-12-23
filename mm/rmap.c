@@ -3996,8 +3996,11 @@ static struct anon_vma *__safec_nullable rmap_walk_anon_lock(struct folio *folio
 {
 	struct anon_vma *__safec_nullable anon_vma;
 
-	if (rwc->anon_lock)
-		return rwc->anon_lock(folio, rwc);
+	struct anon_vma *__safec_nullable (*__safec_nullable anon_lock)(const struct folio *folio,
+									struct rmap_walk_control *rwc) = rwc->anon_lock;
+
+	if (anon_lock)
+		return anon_lock(folio, rwc);
 
 	/*
 	 * Note: remove_migration_ptes() cannot use folio_lock_anon_vma_read()
@@ -4075,8 +4078,12 @@ __rmap_walk_anon_loop(struct folio *folio, pgoff_t pgoff_start,
 
 		if (!__rmap_call_rmap_one(rwc, folio, avc->vma, address))
 			break;
-		if (rwc->done && rwc->done(folio))
-			break;
+		{
+			int (*__safec_nullable done)(struct folio *) = rwc->done;
+
+			if (done && done(folio))
+				break;
+		}
 	}
 	if (!locked)
 		anon_vma_unlock_read(anon_vma);
@@ -4137,8 +4144,12 @@ static void rmap_walk_anon(struct folio *folio,
 			if (!cont)
 				break;
 		}
-		if (rwc->done && rwc->done(folio))
-			break;
+		{
+			int (*__safec_nullable done)(struct folio *) = rwc->done;
+
+			if (done && done(folio))
+				break;
+		}
 	}
 
 	if (!locked)
@@ -4201,8 +4212,12 @@ lookup:
 
 		if (!__rmap_call_rmap_one(rwc, folio, vma, address))
 			goto done;
-		if (rwc->done && rwc->done(folio))
-			goto done;
+		{
+			int (*__safec_nullable done)(struct folio *) = rwc->done;
+
+			if (done && done(folio))
+				goto done;
+		}
 	}
 done:
 	if (!locked)

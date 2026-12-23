@@ -11,13 +11,18 @@
 #include "internal.h"
 #include "vmalloc.h"
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct page *pcpu_chunk_page(struct pcpu_chunk *chunk,
 				    unsigned int cpu, int page_idx)
 {
 	/* must not be used on pre-mapped chunk */
 	WARN_ON(chunk->immutable);
 
-	return vmalloc_to_page((void *)pcpu_chunk_addr(chunk, cpu, page_idx));
+	__unsafe {
+		return vmalloc_to_page(__unsafe_forge_single(void *, pcpu_chunk_addr(chunk, cpu, page_idx)));
+	}
 }
 
 /**
@@ -32,9 +37,9 @@ static struct page *pcpu_chunk_page(struct pcpu_chunk *chunk,
  * RETURNS:
  * Pointer to temp pages array on success.
  */
-static struct page **pcpu_get_pages(gfp_t gfp)
+__unsafe static struct page *__single *__unsafe_indexable pcpu_get_pages(gfp_t gfp)
 {
-	static struct page **pages;
+	static struct page *__single *__unsafe_indexable pages;
 	size_t pages_size = pcpu_nr_units * pcpu_unit_pages * sizeof(pages[0]);
 
 	lockdep_assert_held(&pcpu_alloc_mutex);
@@ -44,7 +49,10 @@ static struct page **pcpu_get_pages(gfp_t gfp)
 	return pages;
 }
 
-static struct page **pcpu_get_pages_cached(void)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static struct page *__single *__unsafe_indexable pcpu_get_pages_cached(void)
 {
 	return pcpu_get_pages(0);
 }
@@ -59,8 +67,11 @@ static struct page **pcpu_get_pages_cached(void)
  * Free pages [@page_start and @page_end) in @pages for all units.
  * The pages were allocated for @chunk.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void pcpu_free_pages(struct pcpu_chunk *chunk,
-			    struct page **pages, int page_start, int page_end)
+			    struct page *__single *__unsafe_indexable pages, int page_start, int page_end)
 {
 	unsigned int cpu;
 	int i;
@@ -87,8 +98,11 @@ static void pcpu_free_pages(struct pcpu_chunk *chunk,
  * The allocation is for @chunk.  Percpu core doesn't care about the
  * content of @pages and will pass it verbatim to pcpu_map_pages().
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int pcpu_alloc_pages(struct pcpu_chunk *chunk,
-			    struct page **pages, int page_start, int page_end,
+			    struct page *__single *__unsafe_indexable pages, int page_start, int page_end,
 			    gfp_t gfp)
 {
 	unsigned int cpu, tcpu;
@@ -98,10 +112,11 @@ static int pcpu_alloc_pages(struct pcpu_chunk *chunk,
 
 	for_each_possible_cpu(cpu) {
 		for (i = page_start; i < page_end; i++) {
-			struct page **pagep = &pages[pcpu_page_idx(cpu, i)];
+			struct page *__safec_nullable p =
+				alloc_pages_node(cpu_to_node(cpu), gfp, 0);
 
-			*pagep = alloc_pages_node(cpu_to_node(cpu), gfp, 0);
-			if (!*pagep)
+			pages[pcpu_page_idx(cpu, i)] = p;
+			if (!p)
 				goto err;
 		}
 	}
@@ -158,8 +173,11 @@ static void __pcpu_unmap_pages(unsigned long addr, int nr_pages)
  * called after all unmaps are finished.  The caller should call
  * proper pre/post flush functions.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void pcpu_unmap_pages(struct pcpu_chunk *chunk,
-			     struct page **pages, int page_start, int page_end)
+			     struct page *__single *__unsafe_indexable pages, int page_start, int page_end)
 {
 	unsigned int cpu;
 	int i;
@@ -170,7 +188,7 @@ static void pcpu_unmap_pages(struct pcpu_chunk *chunk,
 
 			page = pcpu_chunk_page(chunk, cpu, i);
 			WARN_ON(!page);
-			pages[pcpu_page_idx(cpu, i)] = page;
+			__unsafe { ((struct page *__single *__unsafe_indexable)pages)[pcpu_page_idx(cpu, i)] = page; }
 		}
 		__pcpu_unmap_pages(pcpu_chunk_addr(chunk, cpu, page_start),
 				   page_end - page_start);
@@ -198,6 +216,9 @@ static void pcpu_post_unmap_tlb_flush(struct pcpu_chunk *chunk,
 		pcpu_chunk_addr(chunk, pcpu_high_unit_cpu, page_end));
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int __pcpu_map_pages(unsigned long addr, struct page **pages,
 			    int nr_pages, gfp_t gfp)
 {
@@ -232,22 +253,27 @@ static int __pcpu_map_pages(unsigned long addr, struct page **pages,
  * This function is responsible for setting up whatever is necessary for
  * reverse lookup (addr -> chunk).
  */
-static int pcpu_map_pages(struct pcpu_chunk *chunk, struct page **pages,
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static int pcpu_map_pages(struct pcpu_chunk *chunk,
+			  struct page *__single *__unsafe_indexable pages,
 			  int page_start, int page_end, gfp_t gfp)
 {
 	unsigned int cpu, tcpu;
 	int i, err;
 
 	for_each_possible_cpu(cpu) {
-		err = __pcpu_map_pages(pcpu_chunk_addr(chunk, cpu, page_start),
-				       &pages[pcpu_page_idx(cpu, page_start)],
-				       page_end - page_start, gfp);
+		__unsafe {
+			err = __pcpu_map_pages(pcpu_chunk_addr(chunk, cpu, page_start),
+					       __unsafe_forge_single(struct page **, &pages[pcpu_page_idx(cpu, page_start)]),
+					       page_end - page_start, gfp);
+		}
 		if (err < 0)
 			goto err;
 
 		for (i = page_start; i < page_end; i++)
-			pcpu_set_page_chunk(pages[pcpu_page_idx(cpu, i)],
-					    chunk);
+			__unsafe { pcpu_set_page_chunk(((struct page *__single *__unsafe_indexable)pages)[pcpu_page_idx(cpu, i)], chunk); }
 	}
 	return 0;
 err:
@@ -294,10 +320,13 @@ static void pcpu_post_map_flush(struct pcpu_chunk *chunk,
  * CONTEXT:
  * pcpu_alloc_mutex, does @gfp allocation.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int pcpu_populate_chunk(struct pcpu_chunk *chunk,
 			       int page_start, int page_end, gfp_t gfp)
 {
-	struct page **pages;
+	struct page *__single *__unsafe_indexable pages;
 
 	pages = pcpu_get_pages(gfp);
 	if (!pages)
@@ -330,10 +359,13 @@ static int pcpu_populate_chunk(struct pcpu_chunk *chunk,
  * CONTEXT:
  * pcpu_alloc_mutex.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
 				  int page_start, int page_end)
 {
-	struct page **pages;
+	struct page *__single *__unsafe_indexable pages;
 
 	/*
 	 * If control reaches here, there must have been at least one
@@ -367,8 +399,10 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
 		return NULL;
 	}
 
-	chunk->data = vms;
-	chunk->base_addr = vms[0]->addr - pcpu_group_offsets[0];
+	__unsafe {
+		chunk->data = vms;
+		chunk->base_addr = __unsafe_forge_single(void *, (char *__unsafe_indexable)vms[0]->addr - pcpu_group_offsets[0]);
+	}
 
 	pcpu_stats_chunk_alloc();
 	trace_percpu_create_chunk(chunk->base_addr);
@@ -385,11 +419,14 @@ static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
 	trace_percpu_destroy_chunk(chunk->base_addr);
 
 	if (chunk->data)
-		pcpu_free_vm_areas(chunk->data, pcpu_nr_groups);
+		__unsafe { pcpu_free_vm_areas(chunk->data, pcpu_nr_groups); }
 	pcpu_free_chunk(chunk);
 }
 
-static struct page *pcpu_addr_to_page(void *addr)
+#ifdef __SAFE_C__
+__unsafe
+#endif
+static struct page *__safec_nullable pcpu_addr_to_page(void *addr)
 {
 	return vmalloc_to_page(addr);
 }
@@ -412,11 +449,16 @@ static int __init pcpu_verify_alloc_info(const struct pcpu_alloc_info *ai)
  * list which enables them to be pulled back in for allocation if no other chunk
  * can suffice the allocation.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool pcpu_should_reclaim_chunk(struct pcpu_chunk *chunk)
 {
 	/* do not reclaim either the first chunk or reserved chunk */
-	if (chunk == pcpu_first_chunk || chunk == pcpu_reserved_chunk)
-		return false;
+	__unsafe {
+		if (chunk == pcpu_first_chunk || chunk == pcpu_reserved_chunk)
+			return false;
+	}
 
 	/*
 	 * If it is isolated, it may be on the sidelined list so move it back to

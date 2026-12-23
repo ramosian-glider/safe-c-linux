@@ -126,16 +126,17 @@ void xp_clear_dev_all(struct net_device *dev);
 /* AF_XDP, and XDP core. */
 void xp_free(struct xdp_buff_xsk *xskb);
 
-static inline void xp_init_xskb_addr(struct xdp_buff_xsk *xskb, struct xsk_buff_pool *pool,
+__unsafe static inline void xp_init_xskb_addr(struct xdp_buff_xsk *xskb, struct xsk_buff_pool *pool,
 				     u64 addr)
 {
-	xskb->xdp.data_hard_start = pool->addrs + addr + pool->headroom;
+	xskb->xdp.data_hard_start = __unsafe_forge_single(void *,
+		(unsigned long)pool->addrs + addr + pool->headroom);
 }
 
-static inline void xp_init_xskb_dma(struct xdp_buff_xsk *xskb, struct xsk_buff_pool *pool,
+__unsafe static inline void xp_init_xskb_dma(struct xdp_buff_xsk *xskb, struct xsk_buff_pool *pool,
 				    dma_addr_t *dma_pages, u64 addr)
 {
-	xskb->frame_dma = (dma_pages[addr >> PAGE_SHIFT] & ~XSK_NEXT_PG_CONTIG_MASK) +
+	xskb->frame_dma = (((dma_addr_t *__unsafe_indexable)dma_pages)[addr >> PAGE_SHIFT] & ~XSK_NEXT_PG_CONTIG_MASK) +
 		(addr & ~PAGE_MASK);
 	xskb->dma = xskb->frame_dma + pool->headroom + XDP_PACKET_HEADROOM;
 }
@@ -183,7 +184,7 @@ static inline void xp_dma_sync_for_device(struct xsk_buff_pool *pool,
 	dma_sync_single_for_device(pool->dev, dma, size, DMA_BIDIRECTIONAL);
 }
 
-static inline bool xp_desc_crosses_non_contig_pg(struct xsk_buff_pool *pool,
+__unsafe static inline bool xp_desc_crosses_non_contig_pg(struct xsk_buff_pool *pool,
 						 u64 addr, u32 len)
 {
 	bool cross_pg = (addr & (PAGE_SIZE - 1)) + len > PAGE_SIZE;
@@ -192,7 +193,7 @@ static inline bool xp_desc_crosses_non_contig_pg(struct xsk_buff_pool *pool,
 		return false;
 
 	return pool->dma_pages &&
-	       !(pool->dma_pages[addr >> PAGE_SHIFT] & XSK_NEXT_PG_CONTIG_MASK);
+	       !(((dma_addr_t *__unsafe_indexable)pool->dma_pages)[addr >> PAGE_SHIFT] & XSK_NEXT_PG_CONTIG_MASK);
 }
 
 static inline bool xp_mb_desc(const struct xdp_desc *desc)
@@ -226,10 +227,15 @@ static inline u32 xp_aligned_extract_idx(struct xsk_buff_pool *pool, u64 addr)
 	return xp_aligned_extract_addr(pool, addr) >> pool->chunk_shift;
 }
 
-static inline void xp_release(struct xdp_buff_xsk *xskb)
+__unsafe static inline void xp_release(struct xdp_buff_xsk *xskb)
 {
-	if (xskb->pool->unaligned)
-		xskb->pool->free_heads[xskb->pool->free_heads_cnt++] = xskb;
+	if (xskb->pool->unaligned) {
+		struct xdp_buff_xsk **__unsafe_indexable fh =
+			__unsafe_forge_single(struct xdp_buff_xsk **,
+				(unsigned long)xskb->pool +
+				offsetof(struct xsk_buff_pool, free_heads));
+		fh[xskb->pool->free_heads_cnt++] = xskb;
+	}
 }
 
 static inline u64 xp_get_handle(struct xdp_buff_xsk *xskb,

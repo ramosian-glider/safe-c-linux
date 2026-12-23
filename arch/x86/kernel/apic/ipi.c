@@ -12,11 +12,19 @@
 DEFINE_STATIC_KEY_FALSE(apic_use_ipi_shorthand);
 
 #ifdef CONFIG_SMP
-static int apic_ipi_shorthand_off __ro_after_init;
+__unsafe static int apic_ipi_shorthand_off __ro_after_init;
+
+__unsafe static inline void __safec_set_ipi_shorthand_off(char *p)
+{
+	int val = 0;
+
+	get_option(&p, &val);
+	apic_ipi_shorthand_off = val;
+}
 
 static __init int apic_ipi_shorthand(char *str)
 {
-	get_option(&str, &apic_ipi_shorthand_off);
+	__safec_set_ipi_shorthand_off(str);
 	return 1;
 }
 __setup("no_ipi_broadcast=", apic_ipi_shorthand);
@@ -79,7 +87,7 @@ void native_send_call_func_single_ipi(int cpu)
 	__apic_send_IPI(cpu, CALL_FUNCTION_SINGLE_VECTOR);
 }
 
-void native_send_call_func_ipi(const struct cpumask *mask)
+__unsafe void native_send_call_func_ipi(const struct cpumask *mask)
 {
 	if (static_branch_likely(&apic_use_ipi_shorthand)) {
 		unsigned int cpu = smp_processor_id();
@@ -98,13 +106,20 @@ sendmask:
 	__apic_send_IPI_mask(mask, CALL_FUNCTION_VECTOR);
 }
 
-void apic_send_nmi_to_offline_cpu(unsigned int cpu)
+__unsafe void apic_send_nmi_to_offline_cpu(unsigned int cpu)
 {
-	if (WARN_ON_ONCE(!apic->nmi_to_offline_cpu))
+	bool nmi_offline;
+
+	__unsafe {
+		nmi_offline = apic->nmi_to_offline_cpu;
+	}
+	if (WARN_ON_ONCE(!nmi_offline))
 		return;
 	if (WARN_ON_ONCE(!cpumask_test_cpu(cpu, &cpus_booted_once_mask)))
 		return;
-	apic->send_IPI(cpu, NMI_VECTOR);
+	__unsafe {
+		apic->send_IPI(cpu, NMI_VECTOR);
+	}
 }
 #endif /* CONFIG_SMP */
 

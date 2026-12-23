@@ -26,7 +26,9 @@ static void vp_get_features(struct virtio_device *vdev, u64 *features)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 
-	vp_modern_get_extended_features(&vp_dev->mdev, features);
+	__unsafe {
+		vp_modern_get_extended_features(&vp_dev->mdev, features);
+	}
 }
 
 static int vp_avq_index(struct virtio_device *vdev, u16 *index, u16 *num)
@@ -37,10 +39,14 @@ static int vp_avq_index(struct virtio_device *vdev, u16 *index, u16 *num)
 	if (!virtio_has_feature(vdev, VIRTIO_F_ADMIN_VQ))
 		return 0;
 
-	*num = vp_modern_avq_num(&vp_dev->mdev);
+	__unsafe {
+		*num = vp_modern_avq_num(&vp_dev->mdev);
+	}
 	if (!(*num))
 		return -EINVAL;
-	*index = vp_modern_avq_index(&vp_dev->mdev);
+	__unsafe {
+		*index = vp_modern_avq_index(&vp_dev->mdev);
+	}
 	return 0;
 }
 
@@ -49,14 +55,21 @@ void vp_modern_avq_done(struct virtqueue *vq)
 	struct virtio_pci_device *vp_dev = to_vp_device(vq->vdev);
 	struct virtio_pci_admin_vq *admin_vq = &vp_dev->admin_vq;
 	unsigned int status_size = sizeof(struct virtio_admin_cmd_status);
-	struct virtio_admin_cmd *cmd;
+	struct virtio_admin_cmd *__single cmd;
 	unsigned long flags;
 	unsigned int len;
 
 	spin_lock_irqsave(&admin_vq->lock, flags);
 	do {
 		virtqueue_disable_cb(vq);
-		while ((cmd = virtqueue_get_buf(vq, &len))) {
+		for (;;) {
+			void *__single __safec_nullable raw =
+				virtqueue_get_buf(vq, &len);
+			if (!raw)
+				break;
+			__unsafe {
+				cmd = (struct virtio_admin_cmd *)raw;
+			}
 			/* If the number of bytes written by the device is less
 			 * than the size of struct virtio_admin_cmd_status, the
 			 * remaining status bytes will remain zero-initialized,
@@ -101,7 +114,9 @@ again:
 		return -EIO;
 
 	spin_lock_irqsave(&admin_vq->lock, flags);
-	ret = virtqueue_add_sgs(vq, sgs, out_num, in_num, cmd, GFP_KERNEL);
+	__unsafe {
+		ret = virtqueue_add_sgs(vq, sgs, out_num, in_num, cmd, GFP_KERNEL);
+	}
 	if (ret < 0) {
 		if (ret == -ENOSPC) {
 			spin_unlock_irqrestore(&admin_vq->lock, flags);
@@ -281,7 +296,13 @@ virtio_pci_admin_cmd_dev_parts_objects_enable(struct virtio_device *virtio_dev)
 				     result->set_parts_resource_objects_limit);
 	result->get_parts_resource_objects_limit = resource_objects_limit;
 	result->set_parts_resource_objects_limit = resource_objects_limit;
-	memcpy(set_data->cap_specific_data, result, sizeof(*result));
+	u8 *__bidi_indexable cap_data;
+
+	__unsafe {
+		cap_data = __unsafe_forge_bidi_indexable(
+			u8 *, set_data->cap_specific_data, sizeof(*result));
+	}
+	memcpy(cap_data, result, sizeof(*result));
 	sg_init_one(&data_sg, set_data, set_data_size);
 	cmd.data_sg = &data_sg;
 	cmd.result_sg = NULL;
@@ -348,7 +369,7 @@ static void vp_modern_avq_activate(struct virtio_device *vdev)
 static void vp_modern_avq_cleanup(struct virtio_device *vdev)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
-	struct virtio_admin_cmd *cmd;
+	struct virtio_admin_cmd *__single cmd;
 	struct virtqueue *vq;
 
 	if (!virtio_has_feature(vdev, VIRTIO_F_ADMIN_VQ))
@@ -358,7 +379,14 @@ static void vp_modern_avq_cleanup(struct virtio_device *vdev)
 	if (!vq)
 		return;
 
-	while ((cmd = virtqueue_detach_unused_buf(vq))) {
+	for (;;) {
+		void *__single __safec_nullable raw =
+			virtqueue_detach_unused_buf(vq);
+		if (!raw)
+			break;
+		__unsafe {
+			cmd = (struct virtio_admin_cmd *)raw;
+		}
 		cmd->ret = -EIO;
 		complete(&cmd->completion);
 	}
@@ -394,12 +422,14 @@ static int __vp_check_common_size_one_feature(struct virtio_device *vdev, u32 fb
 	if (!__virtio_test_bit(vdev, fbit))
 		return 0;
 
-	if (likely(vp_dev->mdev.common_len >= offset))
-		return 0;
+	__unsafe {
+		if (likely(vp_dev->mdev.common_len >= offset))
+			return 0;
 
-	dev_err(&vdev->dev,
-		"virtio: common cfg size(%zu) does not match the feature %s\n",
-		vp_dev->mdev.common_len, fname);
+		dev_err(&vdev->dev,
+			"virtio: common cfg size(%zu) does not match the feature %s\n",
+			vp_dev->mdev.common_len, fname);
+	}
 
 	return -EINVAL;
 }
@@ -443,7 +473,9 @@ static int vp_finalize_features(struct virtio_device *vdev)
 	if (vp_check_common_size(vdev))
 		return -EINVAL;
 
-	vp_modern_set_extended_features(&vp_dev->mdev, vdev->features_array);
+	__unsafe {
+		vp_modern_set_extended_features(&vp_dev->mdev, vdev->features_array);
+	}
 
 	return 0;
 }
@@ -453,32 +485,42 @@ static void vp_get(struct virtio_device *vdev, unsigned int offset,
 		   void *buf, unsigned int len)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
-	void __iomem *device = mdev->device;
+	struct virtio_pci_modern_device *mdev;
+	u8 __iomem *__bidi_indexable device;
+	u8 *__bidi_indexable dst;
 	u8 b;
 	__le16 w;
 	__le32 l;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	BUG_ON(offset + len > mdev->device_len);
+	__unsafe {
+		device = __unsafe_forge_bidi_indexable(u8 __iomem *,
+						       mdev->device,
+						       mdev->device_len);
+		dst = __unsafe_forge_bidi_indexable(u8 *, buf, len);
+	}
 
 	switch (len) {
 	case 1:
 		b = ioread8(device + offset);
-		memcpy(buf, &b, sizeof b);
+		memcpy(dst, &b, sizeof b);
 		break;
 	case 2:
 		w = cpu_to_le16(ioread16(device + offset));
-		memcpy(buf, &w, sizeof w);
+		memcpy(dst, &w, sizeof w);
 		break;
 	case 4:
 		l = cpu_to_le32(ioread32(device + offset));
-		memcpy(buf, &l, sizeof l);
+		memcpy(dst, &l, sizeof l);
 		break;
 	case 8:
 		l = cpu_to_le32(ioread32(device + offset));
-		memcpy(buf, &l, sizeof l);
+		memcpy(dst, &l, sizeof l);
 		l = cpu_to_le32(ioread32(device + offset + sizeof l));
-		memcpy(buf + sizeof l, &l, sizeof l);
+		memcpy(dst + sizeof l, &l, sizeof l);
 		break;
 	default:
 		BUG();
@@ -491,31 +533,41 @@ static void vp_set(struct virtio_device *vdev, unsigned int offset,
 		   const void *buf, unsigned int len)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
-	void __iomem *device = mdev->device;
+	struct virtio_pci_modern_device *mdev;
+	u8 __iomem *__bidi_indexable device;
+	const u8 *__bidi_indexable src;
 	u8 b;
 	__le16 w;
 	__le32 l;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	BUG_ON(offset + len > mdev->device_len);
+	__unsafe {
+		device = __unsafe_forge_bidi_indexable(u8 __iomem *,
+						       mdev->device,
+						       mdev->device_len);
+		src = __unsafe_forge_bidi_indexable(const u8 *, buf, len);
+	}
 
 	switch (len) {
 	case 1:
-		memcpy(&b, buf, sizeof b);
+		memcpy(&b, src, sizeof b);
 		iowrite8(b, device + offset);
 		break;
 	case 2:
-		memcpy(&w, buf, sizeof w);
+		memcpy(&w, src, sizeof w);
 		iowrite16(le16_to_cpu(w), device + offset);
 		break;
 	case 4:
-		memcpy(&l, buf, sizeof l);
+		memcpy(&l, src, sizeof l);
 		iowrite32(le32_to_cpu(l), device + offset);
 		break;
 	case 8:
-		memcpy(&l, buf, sizeof l);
+		memcpy(&l, src, sizeof l);
 		iowrite32(le32_to_cpu(l), device + offset);
-		memcpy(&l, buf + sizeof l, sizeof l);
+		memcpy(&l, src + sizeof l, sizeof l);
 		iowrite32(le32_to_cpu(l), device + offset + sizeof l);
 		break;
 	default:
@@ -527,7 +579,9 @@ static u32 vp_generation(struct virtio_device *vdev)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 
-	return vp_modern_generation(&vp_dev->mdev);
+	__unsafe {
+		return vp_modern_generation(&vp_dev->mdev);
+	}
 }
 
 /* config->{get,set}_status() implementations */
@@ -535,7 +589,9 @@ static u8 vp_get_status(struct virtio_device *vdev)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 
-	return vp_modern_get_status(&vp_dev->mdev);
+	__unsafe {
+		return vp_modern_get_status(&vp_dev->mdev);
+	}
 }
 
 static void vp_set_status(struct virtio_device *vdev, u8 status)
@@ -544,7 +600,9 @@ static void vp_set_status(struct virtio_device *vdev, u8 status)
 
 	/* We should never be setting status to 0. */
 	BUG_ON(status == 0);
-	vp_modern_set_status(&vp_dev->mdev, status);
+	__unsafe {
+		vp_modern_set_status(&vp_dev->mdev, status);
+	}
 	if (status & VIRTIO_CONFIG_S_DRIVER_OK)
 		vp_modern_avq_activate(vdev);
 }
@@ -552,8 +610,11 @@ static void vp_set_status(struct virtio_device *vdev, u8 status)
 static void vp_reset(struct virtio_device *vdev)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	/* 0 status means a reset. */
 	vp_modern_set_status(mdev, 0);
 	/* After writing 0 to device_status, the driver MUST wait for a read of
@@ -568,9 +629,12 @@ static void vp_reset(struct virtio_device *vdev)
 static int vp_active_vq(struct virtqueue *vq, u16 msix_vec)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vq->vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
 	unsigned long index;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	index = vq->index;
 
 	/* activate the queue */
@@ -591,16 +655,25 @@ static int vp_active_vq(struct virtqueue *vq, u16 msix_vec)
 static int vp_modern_disable_vq_and_reset(struct virtqueue *vq)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vq->vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
+	struct virtio_pci_vq_info **__bidi_indexable vqs;
 	struct virtio_pci_vq_info *info;
 	unsigned long flags;
 
 	if (!virtio_has_feature(vq->vdev, VIRTIO_F_RING_RESET))
 		return -ENOENT;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	vp_modern_set_queue_reset(mdev, vq->index);
 
-	info = vp_dev->vqs[vq->index];
+	__unsafe {
+		vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			(vq->index + 1) * sizeof(*vqs));
+	}
+	info = vqs[vq->index];
 
 	/* delete vq from irq handler */
 	spin_lock_irqsave(&vp_dev->lock, flags);
@@ -630,7 +703,8 @@ static int vp_modern_disable_vq_and_reset(struct virtqueue *vq)
 static int vp_modern_enable_vq_after_reset(struct virtqueue *vq)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vq->vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
+	struct virtio_pci_vq_info **__bidi_indexable vqs;
 	struct virtio_pci_vq_info *info;
 	unsigned long flags, index;
 	int err;
@@ -638,8 +712,16 @@ static int vp_modern_enable_vq_after_reset(struct virtqueue *vq)
 	if (!vq->reset)
 		return -EBUSY;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	index = vq->index;
-	info = vp_dev->vqs[index];
+	__unsafe {
+		vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			(index + 1) * sizeof(*vqs));
+	}
+	info = vqs[index];
 
 	if (vp_modern_get_queue_reset(mdev, index))
 		return -EBUSY;
@@ -663,7 +745,7 @@ static int vp_modern_enable_vq_after_reset(struct virtqueue *vq)
 	__virtqueue_unbreak(vq);
 #endif
 
-	vp_modern_set_queue_enable(&vp_dev->mdev, index, true);
+	vp_modern_set_queue_enable(mdev, index, true);
 	vq->reset = false;
 
 	return 0;
@@ -671,7 +753,9 @@ static int vp_modern_enable_vq_after_reset(struct virtqueue *vq)
 
 static u16 vp_config_vector(struct virtio_pci_device *vp_dev, u16 vector)
 {
-	return vp_modern_config_vector(&vp_dev->mdev, vector);
+	__unsafe {
+		return vp_modern_config_vector(&vp_dev->mdev, vector);
+	}
 }
 
 static bool vp_notify_with_data(struct virtqueue *vq)
@@ -686,32 +770,42 @@ static bool vp_notify_with_data(struct virtqueue *vq)
 static struct virtqueue *setup_vq(struct virtio_pci_device *vp_dev,
 				  struct virtio_pci_vq_info *info,
 				  unsigned int index,
-				  void (*callback)(struct virtqueue *vq),
+				  void (*__safec_nullable callback)(struct virtqueue *vq),
 				  const char *name,
 				  bool ctx,
 				  u16 msix_vec)
 {
 
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
 	bool (*notify)(struct virtqueue *vq);
 	struct virtqueue *vq;
+	resource_size_t pa;
 	bool is_avq;
 	u16 num;
 	int err;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	if (__virtio_test_bit(&vp_dev->vdev, VIRTIO_F_NOTIFICATION_DATA))
 		notify = vp_notify_with_data;
 	else
 		notify = vp_notify;
 
 	is_avq = vp_is_avq(&vp_dev->vdev, index);
-	if (index >= vp_modern_get_num_queues(mdev) && !is_avq)
-		return ERR_PTR(-EINVAL);
+	if (index >= vp_modern_get_num_queues(mdev) && !is_avq) {
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
+	}
 
 	num = vp_modern_get_queue_size(mdev, index);
 	/* Check if queue is either not available or already active. */
-	if (!num || vp_modern_get_queue_enable(mdev, index))
-		return ERR_PTR(-ENOENT);
+	if (!num || vp_modern_get_queue_enable(mdev, index)) {
+		__unsafe {
+			return ERR_PTR(-ENOENT);
+		}
+	}
 
 	info->msix_vector = msix_vec;
 
@@ -720,8 +814,11 @@ static struct virtqueue *setup_vq(struct virtio_pci_device *vp_dev,
 				    SMP_CACHE_BYTES, &vp_dev->vdev,
 				    true, true, ctx,
 				    notify, callback, name);
-	if (!vq)
-		return ERR_PTR(-ENOMEM);
+	if (!vq) {
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
+	}
 
 	vq->num_max = num;
 
@@ -729,22 +826,29 @@ static struct virtqueue *setup_vq(struct virtio_pci_device *vp_dev,
 	if (err)
 		goto err;
 
-	vq->priv = (void __force *)vp_modern_map_vq_notify(mdev, index, NULL);
-	if (!vq->priv) {
-		err = -ENOMEM;
-		goto err;
+	{
+		void __iomem *__single __safec_nullable notify_addr;
+
+		notify_addr = vp_modern_map_vq_notify(mdev, index, &pa);
+		if (!notify_addr) {
+			err = -ENOMEM;
+			goto err;
+		}
+		vq->priv = (void __force *)notify_addr;
 	}
 
 	return vq;
 
 err:
 	vring_del_virtqueue(vq);
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 static int vp_modern_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
-			      struct virtqueue *vqs[],
-			      struct virtqueue_info vqs_info[],
+			      struct virtqueue **vqs,
+			      struct virtqueue_info *vqs_info,
 			      struct irq_affinity *desc)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
@@ -757,8 +861,11 @@ static int vp_modern_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
 	/* Select and activate all queues. Has to be done last: once we do
 	 * this, there's no way to go back except reset.
 	 */
-	list_for_each_entry(vq, &vdev->vqs, list)
-		vp_modern_set_queue_enable(&vp_dev->mdev, vq->index, true);
+	list_for_each_entry(vq, &vdev->vqs, list) {
+		__unsafe {
+			vp_modern_set_queue_enable(&vp_dev->mdev, vq->index, true);
+		}
+	}
 
 	return 0;
 }
@@ -767,7 +874,11 @@ static void del_vq(struct virtio_pci_vq_info *info)
 {
 	struct virtqueue *vq = info->vq;
 	struct virtio_pci_device *vp_dev = to_vp_device(vq->vdev);
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
+
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 
 	if (vp_dev->msix_enabled)
 		vp_modern_queue_vector(mdev, vq->index,
@@ -963,7 +1074,7 @@ int virtio_pci_admin_obj_create(struct pci_dev *pdev, u16 obj_type, u8 operation
 {
 	struct virtio_device *virtio_dev = virtio_pci_vf_get_pf_dev(pdev);
 	u16 data_size = sizeof(struct virtio_admin_cmd_resource_obj_create_data);
-	struct virtio_admin_cmd_resource_obj_create_data *obj_create_data;
+	struct virtio_admin_cmd_resource_obj_create_data *__single obj_create_data;
 	struct virtio_resource_obj_dev_parts obj_dev_parts = {};
 	struct virtio_pci_admin_vq *avq;
 	struct virtio_admin_cmd cmd = {};
@@ -1004,12 +1115,20 @@ int virtio_pci_admin_obj_create(struct pci_dev *pdev, u16 obj_type, u8 operation
 		goto end;
 	}
 
-	obj_create_data = data;
+	u8 *__bidi_indexable obj_data;
+
+	__unsafe {
+		obj_create_data = (struct virtio_admin_cmd_resource_obj_create_data *)data;
+	}
 	obj_create_data->hdr.type = cpu_to_le16(obj_type);
 	obj_create_data->hdr.id = cpu_to_le32(*obj_id);
 	obj_dev_parts.type = operation_type;
-	memcpy(obj_create_data->resource_obj_specific_data, &obj_dev_parts,
-	       sizeof(obj_dev_parts));
+	__unsafe {
+		obj_data = __unsafe_forge_bidi_indexable(
+			u8 *, obj_create_data->resource_obj_specific_data,
+			sizeof(obj_dev_parts));
+	}
+	memcpy(obj_data, &obj_dev_parts, sizeof(obj_dev_parts));
 	sg_init_one(&data_sg, data, data_size);
 	cmd.opcode = cpu_to_le16(VIRTIO_ADMIN_CMD_RESOURCE_OBJ_CREATE);
 	cmd.group_type = cpu_to_le16(VIRTIO_ADMIN_GROUP_TYPE_SRIOV);
@@ -1268,10 +1387,13 @@ static const struct virtio_config_ops virtio_pci_config_ops = {
 /* the PCI probing function */
 int virtio_pci_modern_probe(struct virtio_pci_device *vp_dev)
 {
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
 	struct pci_dev *pci_dev = vp_dev->pci_dev;
 	int err;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	mdev->pci_dev = pci_dev;
 
 	err = vp_modern_probe(mdev);
@@ -1296,7 +1418,10 @@ int virtio_pci_modern_probe(struct virtio_pci_device *vp_dev)
 
 void virtio_pci_modern_remove(struct virtio_pci_device *vp_dev)
 {
-	struct virtio_pci_modern_device *mdev = &vp_dev->mdev;
+	struct virtio_pci_modern_device *mdev;
 
+	__unsafe {
+		mdev = &vp_dev->mdev;
+	}
 	vp_modern_remove(mdev);
 }

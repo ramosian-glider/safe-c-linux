@@ -82,17 +82,17 @@ struct virtio_pci_device {
 	/* Array of all virtqueues reported in the
 	 * PCI common config num_queues field
 	 */
-	struct virtio_pci_vq_info **vqs;
+	struct virtio_pci_vq_info **__safec_nullable vqs;
 
 	struct virtio_pci_admin_vq admin_vq;
 
 	/* MSI-X support */
 	int msix_enabled;
 	int intx_enabled;
-	cpumask_var_t *msix_affinity_masks;
+	cpumask_var_t *__safec_nullable msix_affinity_masks;
 	/* Name strings for interrupts. This size should be enough,
 	 * and I'm too lazy to allocate each name separately. */
-	char (*msix_names)[256];
+	char (*__safec_nullable msix_names)[256];
 	/* Number of available vectors */
 	unsigned int msix_vectors;
 	/* Vectors allocated, excluding per-vq vectors if any */
@@ -104,7 +104,7 @@ struct virtio_pci_device {
 	struct virtqueue *(*setup_vq)(struct virtio_pci_device *vp_dev,
 				      struct virtio_pci_vq_info *info,
 				      unsigned int idx,
-				      void (*callback)(struct virtqueue *vq),
+				      void (*__safec_nullable callback)(struct virtqueue *vq),
 				      const char *name,
 				      bool ctx,
 				      u16 msix_vec);
@@ -136,8 +136,8 @@ bool vp_notify(struct virtqueue *vq);
 void vp_del_vqs(struct virtio_device *vdev);
 /* the config->find_vqs() implementation */
 int vp_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
-		struct virtqueue *vqs[], struct virtqueue_info vqs_info[],
-		struct irq_affinity *desc);
+		struct virtqueue **vqs, struct virtqueue_info *vqs_info,
+		struct irq_affinity *__safec_nullable desc);
 const char *vp_bus_name(struct virtio_device *vdev);
 
 /* Setup the affinity for a virtqueue:
@@ -147,7 +147,7 @@ const char *vp_bus_name(struct virtio_device *vdev);
  */
 int vp_set_vq_affinity(struct virtqueue *vq, const struct cpumask *cpu_mask);
 
-const struct cpumask *vp_get_vq_affinity(struct virtio_device *vdev, int index);
+const struct cpumask *__safec_nullable vp_get_vq_affinity(struct virtio_device *vdev, int index);
 
 #if IS_ENABLED(CONFIG_VIRTIO_PCI_LEGACY)
 int virtio_pci_legacy_probe(struct virtio_pci_device *);
@@ -164,7 +164,7 @@ static inline void virtio_pci_legacy_remove(struct virtio_pci_device *vp_dev)
 int virtio_pci_modern_probe(struct virtio_pci_device *);
 void virtio_pci_modern_remove(struct virtio_pci_device *);
 
-struct virtio_device *virtio_pci_vf_get_pf_dev(struct pci_dev *pdev);
+struct virtio_device *__safec_nullable virtio_pci_vf_get_pf_dev(struct pci_dev *pdev);
 
 #define VIRTIO_LEGACY_ADMIN_CMD_BITMAP \
 	(BIT_ULL(VIRTIO_ADMIN_CMD_LEGACY_COMMON_CFG_WRITE) | \

@@ -330,7 +330,7 @@ static inline struct buffer_head *jh2bh(struct journal_head *jh)
 	return jh->b_bh;
 }
 
-static inline struct journal_head *bh2jh(struct buffer_head *bh)
+__unsafe static inline struct journal_head *bh2jh(struct buffer_head *bh)
 {
 	return bh->b_private;
 }
@@ -398,7 +398,7 @@ struct jbd2_inode {
 	 * Which transaction does this inode belong to? Either the running
 	 * transaction or the committing one. [j_list_lock]
 	 */
-	transaction_t *i_transaction;
+	transaction_t *__safec_nullable i_transaction;
 
 	/**
 	 * @i_next_transaction:
@@ -406,7 +406,7 @@ struct jbd2_inode {
 	 * Pointer to the running transaction modifying inode's data in case
 	 * there is already a committing transaction touching it. [j_list_lock]
 	 */
-	transaction_t *i_next_transaction;
+	transaction_t *__safec_nullable i_next_transaction;
 
 	/**
 	 * @i_list: List of inodes in the i_transaction [j_list_lock]
@@ -613,26 +613,26 @@ struct transaction_s
 	 * modified by this transaction [j_list_lock, no locks needed fo
 	 * jbd2 thread]
 	 */
-	struct journal_head	*t_reserved_list;
+	struct journal_head	*__safec_nullable t_reserved_list;
 
 	/*
 	 * Doubly-linked circular list of all metadata buffers owned by this
 	 * transaction [j_list_lock, no locks needed for jbd2 thread]
 	 */
-	struct journal_head	*t_buffers;
+	struct journal_head	*__safec_nullable t_buffers;
 
 	/*
 	 * Doubly-linked circular list of all forget buffers (superseded
 	 * buffers which we can un-checkpoint once this transaction commits)
 	 * [j_list_lock]
 	 */
-	struct journal_head	*t_forget;
+	struct journal_head	*__safec_nullable t_forget;
 
 	/*
 	 * Doubly-linked circular list of all buffers still to be flushed before
 	 * this transaction can be checkpointed. [j_list_lock]
 	 */
-	struct journal_head	*t_checkpoint_list;
+	struct journal_head	*__safec_nullable t_checkpoint_list;
 
 	/*
 	 * Doubly-linked circular list of metadata buffers being
@@ -641,7 +641,7 @@ struct transaction_s
 	 * one at all times. [j_list_lock, no locks needed for jbd2
 	 * thread]
 	 */
-	struct journal_head	*t_shadow_list;
+	struct journal_head	*__safec_nullable t_shadow_list;
 
 	/*
 	 * List of inodes associated with the transaction; e.g., ext4 uses
@@ -818,7 +818,7 @@ struct journal_s
 	 * [j_state_lock, no lock for quick racy checks] [caller holding
 	 * open handle]
 	 */
-	transaction_t		*j_running_transaction;
+	transaction_t		*__safec_nullable j_running_transaction;
 
 	/**
 	 * @j_committing_transaction:
@@ -826,7 +826,7 @@ struct journal_s
 	 * the transaction we are pushing to disk
 	 * [j_state_lock] [caller holding open handle]
 	 */
-	transaction_t		*j_committing_transaction;
+	transaction_t		*__safec_nullable j_committing_transaction;
 
 	/**
 	 * @j_checkpoint_transactions:
@@ -834,7 +834,7 @@ struct journal_s
 	 * ... and a linked circular list of all transactions waiting for
 	 * checkpointing. [j_list_lock]
 	 */
-	transaction_t		*j_checkpoint_transactions;
+	transaction_t		*__safec_nullable j_checkpoint_transactions;
 
 	/**
 	 * @j_wait_transaction_locked:
@@ -911,7 +911,7 @@ struct journal_s
 	 * Record next transaction will shrink on the checkpoint list.
 	 * [j_list_lock]
 	 */
-	transaction_t		*j_shrink_transaction;
+	transaction_t		*__safec_nullable j_shrink_transaction;
 
 	/**
 	 * @j_head:
@@ -1486,9 +1486,9 @@ struct jbd2_buffer_trigger_type {
 
 extern void jbd2_buffer_frozen_trigger(struct journal_head *jh,
 				       void *mapped_data,
-				       struct jbd2_buffer_trigger_type *triggers);
+				       struct jbd2_buffer_trigger_type *__safec_nullable triggers);
 extern void jbd2_buffer_abort_trigger(struct journal_head *jh,
-				      struct jbd2_buffer_trigger_type *triggers);
+				      struct jbd2_buffer_trigger_type *__safec_nullable triggers);
 
 /* Buffer IO */
 extern int jbd2_journal_write_metadata_buffer(transaction_t *transaction,
@@ -1512,7 +1512,7 @@ extern void jbd2_journal_free_transaction(transaction_t *);
  * journal structures from interrupts.
  */
 
-static inline handle_t *journal_current_handle(void)
+__unsafe static inline handle_t *__safec_nullable journal_current_handle(void)
 {
 	return current->journal_info;
 }
@@ -1613,7 +1613,7 @@ extern struct kmem_cache *jbd2_handle_cache;
 #define jbd2_alloc_handle(_gfp_flags)	\
 		((handle_t *)kmem_cache_zalloc(jbd2_handle_cache, _gfp_flags))
 
-static inline void jbd2_free_handle(handle_t *handle)
+__unsafe static inline void jbd2_free_handle(handle_t *handle)
 {
 	kmem_cache_free(jbd2_handle_cache, handle);
 }
@@ -1632,7 +1632,7 @@ extern struct kmem_cache *jbd2_inode_cache;
 #define jbd2_alloc_inode(_gfp_flags)	\
 		((struct jbd2_inode *)kmem_cache_alloc(jbd2_inode_cache, _gfp_flags))
 
-static inline void jbd2_free_inode(struct jbd2_inode *jinode)
+__unsafe static inline void jbd2_free_inode(struct jbd2_inode *jinode)
 {
 	kmem_cache_free(jbd2_inode_cache, jinode);
 }
@@ -1704,7 +1704,7 @@ static inline int is_journal_aborted(journal_t *journal)
 	return journal->j_flags & JBD2_ABORT;
 }
 
-static inline int is_handle_aborted(handle_t *handle)
+__unsafe static inline int is_handle_aborted(handle_t *handle)
 {
 	if (handle->h_aborted || !handle->h_transaction)
 		return 1;
@@ -1807,8 +1807,12 @@ static inline tid_t  jbd2_get_latest_transaction(journal_t *journal)
 
 	read_lock(&journal->j_state_lock);
 	tid = journal->j_commit_request;
-	if (journal->j_running_transaction)
-		tid = journal->j_running_transaction->t_tid;
+	{
+		transaction_t *__safec_nullable t = journal->j_running_transaction;
+
+		if (t)
+			tid = t->t_tid;
+	}
 	read_unlock(&journal->j_state_lock);
 	return tid;
 }
@@ -1817,10 +1821,12 @@ static inline int jbd2_handle_buffer_credits(handle_t *handle)
 {
 	journal_t *journal;
 
-	if (!handle->h_reserved)
-		journal = handle->h_transaction->t_journal;
-	else
-		journal = handle->h_journal;
+	__unsafe {
+		if (!handle->h_reserved)
+			journal = handle->h_transaction->t_journal;
+		else
+			journal = handle->h_journal;
+	}
 
 	return handle->h_total_credits -
 		DIV_ROUND_UP(handle->h_revoke_credits_requested,

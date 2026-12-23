@@ -6,7 +6,10 @@
 
 static inline struct dccp_hdr_ext *dccp_hdrx(const struct dccp_hdr *dh)
 {
-	return (struct dccp_hdr_ext *)((unsigned char *)dh + sizeof(*dh));
+	__unsafe {
+		return __unsafe_forge_single(struct dccp_hdr_ext *,
+					     (unsigned long)dh + sizeof(*dh));
+	}
 }
 
 static inline unsigned int __dccp_basic_hdr_len(const struct dccp_hdr *dh)

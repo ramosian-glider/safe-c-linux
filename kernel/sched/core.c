@@ -1209,6 +1209,11 @@ void wake_up_q(struct wake_q_head *head)
  * might also involve a cross-CPU call to trigger the scheduler on
  * the target CPU.
  */
+__unsafe static __always_inline void safec_smp_send_reschedule(int cpu)
+{
+	smp_send_reschedule(cpu);
+}
+
 static void __resched_curr(struct rq *rq, int tif)
 {
 	struct task_struct *curr = safec_rq_curr(rq);
@@ -1247,7 +1252,7 @@ static void __resched_curr(struct rq *rq, int tif)
 	trace_sched_set_need_resched_tp(curr, cpu, tif);
 	if (need_ipi) {
 		if (tif == TIF_NEED_RESCHED)
-			smp_send_reschedule(cpu);
+			safec_smp_send_reschedule(cpu);
 	} else {
 		trace_sched_wake_idle_without_ipi(cpu);
 	}
@@ -3689,6 +3694,12 @@ void relax_compatible_cpus_allowed_ptr(struct task_struct *p)
 
 #ifdef CONFIG_SMP
 
+__unsafe static __always_inline void safec_migrate_task_rq(struct task_struct *p, int new_cpu)
+{
+	if (p->sched_class->migrate_task_rq)
+		p->sched_class->migrate_task_rq(p, new_cpu);
+}
+
 void set_task_cpu(struct task_struct *p, unsigned int new_cpu)
 {
 	unsigned int state = READ_ONCE(p->__state);
@@ -3739,8 +3750,7 @@ void set_task_cpu(struct task_struct *p, unsigned int new_cpu)
 	trace_sched_migrate_task(p, new_cpu);
 
 	if (task_cpu(p) != new_cpu) {
-		if (p->sched_class->migrate_task_rq)
-			p->sched_class->migrate_task_rq(p, new_cpu);
+		safec_migrate_task_rq(p, new_cpu);
 		p->se.nr_migrations++;
 		perf_event_task_migrate(p);
 	}
@@ -3876,7 +3886,7 @@ void kick_process(struct task_struct *p)
 	cpu = task_cpu(p);
 
 	if ((cpu != smp_processor_id()) && task_curr(p))
-		smp_send_reschedule(cpu);
+		safec_smp_send_reschedule(cpu);
 	safec_preempt_enable();
 }
 EXPORT_SYMBOL_GPL(kick_process);
@@ -5651,7 +5661,7 @@ static void do_balance_callbacks(struct rq *rq, struct balance_callback *__safec
 	}
 }
 
-static void balance_push(struct rq *rq);
+__unsafe static void balance_push(struct rq *rq);
 
 /*
  * balance_push_callback is a right abuse of the callback interface and plays
@@ -6758,7 +6768,7 @@ __pick_next_task(struct rq *rq, struct rq_flags *rf)
 	__must_hold(__rq_lockp(rq))
 {
 	const struct sched_class *class;
-	struct task_struct *p;
+	struct task_struct *__single __safec_nullable p;
 	int cpu = cpu_of(rq);
 
 	rq->dl_server = NULL;
@@ -6831,7 +6841,7 @@ static inline bool cookie_match(struct task_struct *a, struct task_struct *b)
 static inline struct task_struct *pick_task(struct rq *rq, struct rq_flags *rf)
 {
 	const struct sched_class *class;
-	struct task_struct *p;
+	struct task_struct *__single __safec_nullable p;
 	int cpu = cpu_of(rq);
 
 	rq->dl_server = NULL;
@@ -8339,7 +8349,7 @@ const struct sched_class *__setscheduler_class(int policy, int prio)
  */
 #define fetch_and_set(x, v) ({ int _x = (x); (x) = (v); _x; })
 
-void rt_mutex_pre_schedule(void)
+__unsafe void rt_mutex_pre_schedule(void)
 {
 	lockdep_assert(!fetch_and_set(current->sched_rt_mutex, 1));
 	sched_submit_work(current);
@@ -8362,7 +8372,7 @@ void rt_mutex_schedule(void)
 	__schedule_loop(SM_NONE);
 }
 
-void rt_mutex_post_schedule(void)
+__unsafe void rt_mutex_post_schedule(void)
 {
 	sched_update_worker(current);
 	lockdep_assert(fetch_and_set(current->sched_rt_mutex, 0));
@@ -8384,7 +8394,7 @@ void rt_mutex_futex_post_schedule(void)
  * Used by the rt_mutex code to implement priority inheritance
  * logic. Call site only calls if the priority of the task changed.
  */
-void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
+__unsafe void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
 {
 	int prio, oldprio, queue_flag =
 		DEQUEUE_SAVE | DEQUEUE_MOVE | DEQUEUE_NOCLOCK;
@@ -9048,7 +9058,7 @@ void sched_setnuma(struct task_struct *p, int nid)
  *
  * The reference count on init_mm is dropped in finish_cpu().
  */
-static void sched_force_init_mm(void)
+__unsafe static void sched_force_init_mm(void)
 {
 	struct mm_struct *mm = __safec_require_mm(current->active_mm);
 
@@ -9065,9 +9075,21 @@ static void sched_force_init_mm(void)
 	/* finish_cpu(), as ran on the BP, will clean up the active_mm state */
 }
 
-static int __balance_push_cpu_stop(void *arg)
+__unsafe static __always_inline void *
+safec_task_to_void(struct task_struct *p)
 {
-	struct task_struct *p = arg;
+	return p;
+}
+
+__unsafe static __always_inline struct task_struct *
+safec_void_to_task(void *p)
+{
+	return p;
+}
+
+__unsafe static int __balance_push_cpu_stop(void *arg)
+{
+	struct task_struct *p = safec_void_to_task(arg);
 	struct rq *rq = this_rq();
 	struct rq_flags rf;
 	int cpu;
@@ -9101,10 +9123,16 @@ static DEFINE_PER_CPU(struct cpu_stop_work, push_work);
  * This is enabled below SCHED_AP_ACTIVE; when !cpu_active(), but only
  * effective when the hotplug motion is down.
  */
-static void balance_push(struct rq *rq)
+__unsafe static __always_inline struct cpu_stop_work *
+safec_this_push_work(void)
+{
+	return this_cpu_ptr(&push_work);
+}
+
+__unsafe static void balance_push(struct rq *rq)
 	__must_hold(__rq_lockp(rq))
 {
-	struct task_struct *push_task = rq->curr;
+	struct task_struct *push_task = safec_rq_curr(rq);
 
 	lockdep_assert_rq_held(rq);
 
@@ -9154,8 +9182,9 @@ static void balance_push(struct rq *rq)
 	 */
 	preempt_disable();
 	raw_spin_rq_unlock(rq);
-	stop_one_cpu_nowait(rq->cpu, __balance_push_cpu_stop, push_task,
-			    this_cpu_ptr(&push_work));
+	stop_one_cpu_nowait(rq->cpu, __balance_push_cpu_stop,
+			    safec_task_to_void(push_task),
+			    safec_this_push_work());
 	preempt_enable();
 	/*
 	 * At this point need_resched() is true and we'll take the loop in
@@ -9165,7 +9194,7 @@ static void balance_push(struct rq *rq)
 	raw_spin_rq_lock(rq);
 }
 
-static void balance_push_set(int cpu, bool on)
+__unsafe static void balance_push_set(int cpu, bool on)
 {
 	struct rq *rq = cpu_rq(cpu);
 	struct rq_flags rf;
@@ -9288,9 +9317,14 @@ static _Atomic int num_cpus_frozen;
  * If we come here as part of a suspend/resume, don't touch cpusets because we
  * want to restore it back to its original state upon resume anyway.
  */
+__unsafe static __always_inline bool safec_sched_cpuhp_tasks_frozen(void)
+{
+	return cpuhp_tasks_frozen;
+}
+
 static void cpuset_cpu_active(void)
 {
-	if (cpuhp_tasks_frozen) {
+	if (safec_sched_cpuhp_tasks_frozen()) {
 		/*
 		 * num_cpus_frozen tracks how many CPUs are involved in suspend
 		 * resume sequence. As long as this is not the last online
@@ -9312,7 +9346,7 @@ static void cpuset_cpu_active(void)
 
 static void cpuset_cpu_inactive(unsigned int cpu)
 {
-	if (!cpuhp_tasks_frozen) {
+	if (!safec_sched_cpuhp_tasks_frozen()) {
 		cpuset_update_active_cpus();
 	} else {
 		num_cpus_frozen++;
@@ -9490,7 +9524,7 @@ static void calc_load_migrate(struct rq *rq)
 		atomic_long_add(delta, &calc_load_tasks);
 }
 
-static void dump_rq_tasks(struct rq *rq, const char *loglvl)
+__unsafe static void dump_rq_tasks(struct rq *rq, const char *loglvl)
 {
 	struct task_struct *g, *p;
 	int cpu = cpu_of(rq);
@@ -9505,7 +9539,9 @@ static void dump_rq_tasks(struct rq *rq, const char *loglvl)
 		if (!task_on_rq_queued(p))
 			continue;
 
-		printk("%s\tpid: %d, name: %s\n", loglvl, p->pid, p->comm);
+		__unsafe {
+			printk("%s\tpid: %d, name: %s\n", loglvl, p->pid, p->comm);
+		}
 	}
 }
 
@@ -12112,7 +12148,7 @@ static int sched_non_preferred_cpu_push_stop(void *arg)
  */
 void sched_push_current_non_preferred_cpu(struct rq *rq)
 {
-	struct task_struct *push_task = rq->curr;
+	struct task_struct *push_task = safec_rq_curr(rq);
 
 	scoped_guard(rq_lock, rq) {
 		/* Push the task if its explicit affinity allows */

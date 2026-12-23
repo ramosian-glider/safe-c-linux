@@ -156,7 +156,7 @@ struct kyber_queue_data {
 	 */
 	struct sbitmap_queue domain_tokens[KYBER_NUM_DOMAINS];
 
-	struct kyber_cpu_latency __percpu *cpu_latency;
+	struct kyber_cpu_latency __percpu *__safec_nullable cpu_latency;
 
 	/* Timer for stats aggregation and adjusting domain tokens. */
 	struct timer_list timer;
@@ -176,7 +176,8 @@ struct kyber_hctx_data {
 	struct list_head rqs[KYBER_NUM_DOMAINS];
 	unsigned int cur_domain;
 	unsigned int batching;
-	struct kyber_ctx_queue *kcqs;
+	unsigned int nr_kcqs;
+	struct kyber_ctx_queue *__safec_nullable __safec_counted_by(nr_kcqs) kcqs;
 	struct sbitmap kcq_map[KYBER_NUM_DOMAINS];
 	struct sbq_wait domain_wait[KYBER_NUM_DOMAINS];
 	struct sbq_wait_state *domain_ws[KYBER_NUM_DOMAINS];
@@ -392,7 +393,7 @@ err_buckets:
 err_kqd:
 	kfree(kqd);
 err:
-	return ERR_PTR(ret);
+	__unsafe { return ERR_PTR(ret); }
 }
 
 static void kyber_depth_updated(struct request_queue *q)
@@ -413,7 +414,7 @@ static int kyber_init_sched(struct request_queue *q, struct elevator_queue *eq)
 	return 0;
 }
 
-static void *kyber_alloc_sched_data(struct request_queue *q)
+static void *__safec_nullable kyber_alloc_sched_data(struct request_queue *q)
 {
 	struct kyber_queue_data *kqd;
 
@@ -421,12 +422,14 @@ static void *kyber_alloc_sched_data(struct request_queue *q)
 	if (IS_ERR(kqd))
 		return NULL;
 
-	return kqd;
+	__unsafe { return kqd; }
 }
 
 static void kyber_exit_sched(struct elevator_queue *e)
 {
-	struct kyber_queue_data *kqd = e->elevator_data;
+	struct kyber_queue_data *__single kqd;
+
+	__unsafe { kqd = e->elevator_data; }
 
 	timer_shutdown_sync(&kqd->timer);
 	blk_stat_disable_accounting(kqd->q);
@@ -434,8 +437,10 @@ static void kyber_exit_sched(struct elevator_queue *e)
 
 static void kyber_free_sched_data(void *elv_data)
 {
-	struct kyber_queue_data *kqd = elv_data;
+	struct kyber_queue_data *__single kqd;
 	int i;
+
+	__unsafe { kqd = elv_data; }
 
 	if (!kqd)
 		return;
@@ -464,9 +469,15 @@ static int kyber_init_hctx(struct blk_mq_hw_ctx *hctx, unsigned int hctx_idx)
 	if (!khd)
 		return -ENOMEM;
 
-	khd->kcqs = kmalloc_array_node(hctx->nr_ctx,
-				       sizeof(struct kyber_ctx_queue),
-				       GFP_KERNEL, hctx->numa_node);
+	struct kyber_ctx_queue *__single __safec_nullable kcqs;
+
+	__unsafe {
+		kcqs = kmalloc_array_node(hctx->nr_ctx,
+					  sizeof(struct kyber_ctx_queue),
+					  GFP_KERNEL, hctx->numa_node);
+	}
+	khd->nr_kcqs = hctx->nr_ctx;
+	khd->kcqs = kcqs;
 	if (!khd->kcqs)
 		goto err_khd;
 
@@ -487,10 +498,10 @@ static int kyber_init_hctx(struct blk_mq_hw_ctx *hctx, unsigned int hctx_idx)
 
 	for (i = 0; i < KYBER_NUM_DOMAINS; i++) {
 		INIT_LIST_HEAD(&khd->rqs[i]);
-		khd->domain_wait[i].sbq = NULL;
+	__unsafe { khd->domain_wait[i].sbq = NULL; }
 		init_waitqueue_func_entry(&khd->domain_wait[i].wait,
 					  kyber_domain_wake);
-		khd->domain_wait[i].wait.private = hctx;
+		__unsafe { khd->domain_wait[i].wait.private = hctx; }
 		INIT_LIST_HEAD(&khd->domain_wait[i].wait.entry);
 		atomic_set(&khd->wait_index[i], 0);
 	}
@@ -498,7 +509,7 @@ static int kyber_init_hctx(struct blk_mq_hw_ctx *hctx, unsigned int hctx_idx)
 	khd->cur_domain = 0;
 	khd->batching = 0;
 
-	hctx->sched_data = khd;
+	__unsafe { hctx->sched_data = khd; }
 
 	return 0;
 
@@ -511,8 +522,10 @@ err_khd:
 
 static void kyber_exit_hctx(struct blk_mq_hw_ctx *hctx, unsigned int hctx_idx)
 {
-	struct kyber_hctx_data *khd = hctx->sched_data;
+	struct kyber_hctx_data *__single khd;
 	int i;
+
+	__unsafe { khd = hctx->sched_data; }
 
 	for (i = 0; i < KYBER_NUM_DOMAINS; i++)
 		sbitmap_free(&khd->kcq_map[i]);
@@ -527,7 +540,7 @@ static int rq_get_domain_token(struct request *rq)
 
 static void rq_set_domain_token(struct request *rq, int token)
 {
-	rq->elv.priv[0] = (void *)(long)token;
+	__unsafe { rq->elv.priv[0] = __unsafe_forge_single(void *, (long)token); }
 }
 
 static void rq_clear_domain_token(struct kyber_queue_data *kqd,
@@ -555,11 +568,17 @@ static bool kyber_bio_merge(struct request_queue *q, struct bio *bio,
 {
 	struct blk_mq_ctx *ctx = blk_mq_get_ctx(q);
 	struct blk_mq_hw_ctx *hctx = blk_mq_map_queue(bio->bi_opf, ctx);
-	struct kyber_hctx_data *khd = hctx->sched_data;
-	struct kyber_ctx_queue *kcq = &khd->kcqs[ctx->index_hw[hctx->type]];
+	struct kyber_hctx_data *__single khd;
+	struct kyber_ctx_queue *kcq;
 	unsigned int sched_domain = kyber_sched_domain(bio->bi_opf);
-	struct list_head *rq_list = &kcq->rq_list[sched_domain];
+	struct list_head *rq_list;
 	bool merged;
+
+	__unsafe { khd = hctx->sched_data; }
+	if (unlikely(!khd->kcqs))
+		return false;
+	kcq = &khd->kcqs[ctx->index_hw[hctx->type]];
+	rq_list = &kcq->rq_list[sched_domain];
 
 	spin_lock(&kcq->lock);
 	merged = blk_bio_list_merge(hctx->queue, rq_list, bio, nr_segs);
@@ -577,29 +596,34 @@ static void kyber_insert_requests(struct blk_mq_hw_ctx *hctx,
 				  struct list_head *rq_list,
 				  blk_insert_t flags)
 {
-	struct kyber_hctx_data *khd = hctx->sched_data;
+	struct kyber_hctx_data *__single khd;
 	struct request *rq, *next;
 
-	list_for_each_entry_safe(rq, next, rq_list, queuelist) {
-		unsigned int sched_domain = kyber_sched_domain(rq->cmd_flags);
-		struct kyber_ctx_queue *kcq = &khd->kcqs[rq->mq_ctx->index_hw[hctx->type]];
-		struct list_head *head = &kcq->rq_list[sched_domain];
+	__unsafe {
+		khd = hctx->sched_data;
+		list_for_each_entry_safe(rq, next, rq_list, queuelist) {
+			unsigned int sched_domain = kyber_sched_domain(rq->cmd_flags);
+			struct kyber_ctx_queue *kcq = &khd->kcqs[rq->mq_ctx->index_hw[hctx->type]];
+			struct list_head *head = &kcq->rq_list[sched_domain];
 
-		spin_lock(&kcq->lock);
-		trace_block_rq_insert(rq);
-		if (flags & BLK_MQ_INSERT_AT_HEAD)
-			list_move(&rq->queuelist, head);
-		else
-			list_move_tail(&rq->queuelist, head);
-		sbitmap_set_bit(&khd->kcq_map[sched_domain],
-				rq->mq_ctx->index_hw[hctx->type]);
-		spin_unlock(&kcq->lock);
+			spin_lock(&kcq->lock);
+			trace_block_rq_insert(rq);
+			if (flags & BLK_MQ_INSERT_AT_HEAD)
+				list_move(&rq->queuelist, head);
+			else
+				list_move_tail(&rq->queuelist, head);
+			sbitmap_set_bit(&khd->kcq_map[sched_domain],
+					rq->mq_ctx->index_hw[hctx->type]);
+			spin_unlock(&kcq->lock);
+		}
 	}
 }
 
 static void kyber_finish_request(struct request *rq)
 {
-	struct kyber_queue_data *kqd = rq->q->elevator->elevator_data;
+	struct kyber_queue_data *__single kqd;
+
+	__unsafe { kqd = rq->q->elevator->elevator_data; }
 
 	rq_clear_domain_token(kqd, rq);
 }
@@ -624,10 +648,12 @@ static void add_latency_sample(struct kyber_cpu_latency *cpu_latency,
 
 static void kyber_completed_request(struct request *rq, u64 now)
 {
-	struct kyber_queue_data *kqd = rq->q->elevator->elevator_data;
+	struct kyber_queue_data *__single kqd;
 	struct kyber_cpu_latency *cpu_latency;
 	unsigned int sched_domain;
 	u64 target;
+
+	__unsafe { kqd = rq->q->elevator->elevator_data; }
 
 	sched_domain = kyber_sched_domain(rq->cmd_flags);
 	if (sched_domain == KYBER_OTHER)
@@ -652,8 +678,13 @@ struct flush_kcq_data {
 
 static bool flush_busy_kcq(struct sbitmap *sb, unsigned int bitnr, void *data)
 {
-	struct flush_kcq_data *flush_data = data;
-	struct kyber_ctx_queue *kcq = &flush_data->khd->kcqs[bitnr];
+	struct flush_kcq_data *__single flush_data;
+	struct kyber_ctx_queue *kcq;
+
+	__unsafe { flush_data = data; }
+	if (unlikely(!flush_data->khd->kcqs))
+		return false;
+	kcq = &flush_data->khd->kcqs[bitnr];
 
 	spin_lock(&kcq->lock);
 	list_splice_tail_init(&kcq->rq_list[flush_data->sched_domain],
@@ -674,18 +705,23 @@ static void kyber_flush_busy_kcqs(struct kyber_hctx_data *khd,
 		.list = list,
 	};
 
-	sbitmap_for_each_set(&khd->kcq_map[sched_domain],
-			     flush_busy_kcq, &data);
+	__unsafe {
+		sbitmap_for_each_set(&khd->kcq_map[sched_domain],
+				     flush_busy_kcq, &data);
+	}
 }
 
 static int kyber_domain_wake(wait_queue_entry_t *wqe, unsigned mode, int flags,
 			     void *key)
 {
-	struct blk_mq_hw_ctx *hctx = READ_ONCE(wqe->private);
+	struct blk_mq_hw_ctx *__single hctx;
 	struct sbq_wait *wait = container_of(wqe, struct sbq_wait, wait);
 
+	__unsafe { hctx = READ_ONCE(wqe->private); }
+
 	sbitmap_del_wait_queue(wait);
-	blk_mq_run_hw_queue(hctx, true);
+	if (hctx)
+		blk_mq_run_hw_queue(hctx, true);
 	return 1;
 }
 
@@ -736,7 +772,7 @@ static int kyber_get_domain_token(struct kyber_queue_data *kqd,
 	return nr;
 }
 
-static struct request *
+static struct request *__safec_nullable
 kyber_dispatch_cur_domain(struct kyber_queue_data *kqd,
 			  struct kyber_hctx_data *khd,
 			  struct blk_mq_hw_ctx *hctx)
@@ -755,13 +791,15 @@ kyber_dispatch_cur_domain(struct kyber_queue_data *kqd,
 	 * khd->lock serializes the flushes, so if we observed any bit set in
 	 * the kcq_map, we will always get a request.
 	 */
-	rq = list_first_entry_or_null(rqs, struct request, queuelist);
+	__unsafe {
+		rq = list_first_entry_or_null(rqs, struct request, queuelist);
+	}
 	if (rq) {
 		nr = kyber_get_domain_token(kqd, khd, hctx);
 		if (nr >= 0) {
 			khd->batching++;
 			rq_set_domain_token(rq, nr);
-			list_del_init(&rq->queuelist);
+			__unsafe { list_del_init(&rq->queuelist); }
 			return rq;
 		} else {
 			trace_kyber_throttled(kqd->dev,
@@ -771,10 +809,13 @@ kyber_dispatch_cur_domain(struct kyber_queue_data *kqd,
 		nr = kyber_get_domain_token(kqd, khd, hctx);
 		if (nr >= 0) {
 			kyber_flush_busy_kcqs(khd, khd->cur_domain, rqs);
-			rq = list_first_entry(rqs, struct request, queuelist);
-			khd->batching++;
-			rq_set_domain_token(rq, nr);
-			list_del_init(&rq->queuelist);
+			__unsafe {
+				rq = list_first_entry(rqs, struct request,
+						      queuelist);
+				khd->batching++;
+				rq_set_domain_token(rq, nr);
+				list_del_init(&rq->queuelist);
+			}
 			return rq;
 		} else {
 			trace_kyber_throttled(kqd->dev,
@@ -786,12 +827,17 @@ kyber_dispatch_cur_domain(struct kyber_queue_data *kqd,
 	return NULL;
 }
 
-static struct request *kyber_dispatch_request(struct blk_mq_hw_ctx *hctx)
+static struct request *__safec_nullable kyber_dispatch_request(struct blk_mq_hw_ctx *hctx)
 {
-	struct kyber_queue_data *kqd = hctx->queue->elevator->elevator_data;
-	struct kyber_hctx_data *khd = hctx->sched_data;
+	struct kyber_queue_data *__single kqd;
+	struct kyber_hctx_data *__single khd;
 	struct request *rq;
 	int i;
+
+	__unsafe {
+		kqd = hctx->queue->elevator->elevator_data;
+		khd = hctx->sched_data;
+	}
 
 	spin_lock(&khd->lock);
 
@@ -834,8 +880,10 @@ out:
 
 static bool kyber_has_work(struct blk_mq_hw_ctx *hctx)
 {
-	struct kyber_hctx_data *khd = hctx->sched_data;
+	struct kyber_hctx_data *__single khd;
 	int i;
+
+	__unsafe { khd = hctx->sched_data; }
 
 	for (i = 0; i < KYBER_NUM_DOMAINS; i++) {
 		if (!list_empty_careful(&khd->rqs[i]) ||
@@ -850,7 +898,9 @@ static bool kyber_has_work(struct blk_mq_hw_ctx *hctx)
 static ssize_t kyber_##name##_lat_show(struct elevator_queue *e,	\
 				       char *page)			\
 {									\
-	struct kyber_queue_data *kqd = e->elevator_data;		\
+	struct kyber_queue_data *__single kqd;				\
+									\
+	__unsafe { kqd = e->elevator_data; }				\
 									\
 	return sprintf(page, "%llu\n", kqd->latency_targets[domain]);	\
 }									\
@@ -858,9 +908,11 @@ static ssize_t kyber_##name##_lat_show(struct elevator_queue *e,	\
 static ssize_t kyber_##name##_lat_store(struct elevator_queue *e,	\
 					const char *page, size_t count)	\
 {									\
-	struct kyber_queue_data *kqd = e->elevator_data;		\
+	struct kyber_queue_data *__single kqd;				\
 	unsigned long long nsec;					\
 	int ret;							\
+									\
+	__unsafe { kqd = e->elevator_data; }				\
 									\
 	ret = kstrtoull(page, 10, &nsec);				\
 	if (ret)							\
@@ -878,7 +930,7 @@ KYBER_LAT_SHOW_STORE(KYBER_WRITE, write);
 static const struct elv_fs_entry kyber_sched_attrs[] = {
 	KYBER_LAT_ATTR(read),
 	KYBER_LAT_ATTR(write),
-	__ATTR_NULL
+	{}
 };
 #undef KYBER_LAT_ATTR
 

@@ -33,7 +33,7 @@ struct module;
  */
 struct virtqueue {
 	struct list_head list;
-	void (*callback)(struct virtqueue *vq);
+	void (*__safec_nullable callback)(struct virtqueue *vq);
 	const char *name;
 	struct virtio_device *vdev;
 	unsigned int index;
@@ -53,22 +53,22 @@ union virtio_map {
 };
 
 int virtqueue_add_outbuf(struct virtqueue *vq,
-			 struct scatterlist sg[], unsigned int num,
+			 struct scatterlist *sg, unsigned int num,
 			 void *data,
 			 gfp_t gfp);
 
 int virtqueue_add_inbuf(struct virtqueue *vq,
-			struct scatterlist sg[], unsigned int num,
+			struct scatterlist *sg, unsigned int num,
 			void *data,
 			gfp_t gfp);
 
 int virtqueue_add_inbuf_cache_clean(struct virtqueue *vq,
-				    struct scatterlist sg[], unsigned int num,
+				    struct scatterlist *sg, unsigned int num,
 				    void *data,
 				    gfp_t gfp);
 
 int virtqueue_add_inbuf_ctx(struct virtqueue *vq,
-			    struct scatterlist sg[], unsigned int num,
+			    struct scatterlist *sg, unsigned int num,
 			    void *data,
 			    void *ctx,
 			    gfp_t gfp);
@@ -85,13 +85,13 @@ int virtqueue_add_outbuf_premapped(struct virtqueue *vq,
 				   gfp_t gfp);
 
 int virtqueue_add_sgs(struct virtqueue *vq,
-		      struct scatterlist *sgs[],
+		      struct scatterlist **sgs,
 		      unsigned int out_sgs,
 		      unsigned int in_sgs,
 		      void *data,
 		      gfp_t gfp);
 
-struct device *virtqueue_dma_dev(struct virtqueue *vq);
+struct device *__safec_nullable virtqueue_dma_dev(struct virtqueue *vq);
 
 bool virtqueue_kick(struct virtqueue *vq);
 
@@ -99,10 +99,10 @@ bool virtqueue_kick_prepare(struct virtqueue *vq);
 
 bool virtqueue_notify(struct virtqueue *vq);
 
-void *virtqueue_get_buf(struct virtqueue *vq, unsigned int *len);
+void *__safec_nullable virtqueue_get_buf(struct virtqueue *vq, unsigned int *len);
 
-void *virtqueue_get_buf_ctx(struct virtqueue *vq, unsigned int *len,
-			    void **ctx);
+void *__safec_nullable virtqueue_get_buf_ctx(struct virtqueue *vq, unsigned int *len,
+			    void **__safec_nullable ctx);
 
 void virtqueue_disable_cb(struct virtqueue *vq);
 
@@ -114,7 +114,7 @@ bool virtqueue_poll(struct virtqueue *vq, unsigned);
 
 bool virtqueue_enable_cb_delayed(struct virtqueue *vq);
 
-void *virtqueue_detach_unused_buf(struct virtqueue *vq);
+void *__safec_nullable virtqueue_detach_unused_buf(struct virtqueue *vq);
 
 unsigned int virtqueue_get_vring_size(const struct virtqueue *vq);
 
@@ -127,17 +127,17 @@ dma_addr_t virtqueue_get_used_addr(const struct virtqueue *vq);
 
 int virtqueue_resize(struct virtqueue *vq, u32 num,
 		     void (*recycle)(struct virtqueue *vq, void *buf),
-		     void (*recycle_done)(struct virtqueue *vq));
+		     void (*__safec_nullable recycle_done)(struct virtqueue *vq));
 int virtqueue_reset(struct virtqueue *vq,
 		    void (*recycle)(struct virtqueue *vq, void *buf),
-		    void (*recycle_done)(struct virtqueue *vq));
+		    void (*__safec_nullable recycle_done)(struct virtqueue *vq));
 
 struct virtio_admin_cmd {
 	__le16 opcode;
 	__le16 group_type;
 	__le64 group_member_id;
 	struct scatterlist *data_sg;
-	struct scatterlist *result_sg;
+	struct scatterlist *__safec_nullable result_sg;
 	struct completion completion;
 	u32 result_sg_size;
 	int ret;
@@ -252,18 +252,18 @@ struct virtio_driver {
 	const struct virtio_device_id *id_table;
 	const unsigned int *feature_table;
 	unsigned int feature_table_size;
-	const unsigned int *feature_table_legacy;
+	const unsigned int *__safec_nullable feature_table_legacy;
 	unsigned int feature_table_size_legacy;
-	int (*validate)(struct virtio_device *dev);
+	int (*__safec_nullable validate)(struct virtio_device *dev);
 	int (*probe)(struct virtio_device *dev);
-	void (*scan)(struct virtio_device *dev);
+	void (*__safec_nullable scan)(struct virtio_device *dev);
 	void (*remove)(struct virtio_device *dev);
-	void (*config_changed)(struct virtio_device *dev);
-	int (*freeze)(struct virtio_device *dev);
-	int (*restore)(struct virtio_device *dev);
-	int (*reset_prepare)(struct virtio_device *dev);
-	int (*reset_done)(struct virtio_device *dev);
-	void (*shutdown)(struct virtio_device *dev);
+	void (*__safec_nullable config_changed)(struct virtio_device *dev);
+	int (*__safec_nullable freeze)(struct virtio_device *dev);
+	int (*__safec_nullable restore)(struct virtio_device *dev);
+	int (*__safec_nullable reset_prepare)(struct virtio_device *dev);
+	int (*__safec_nullable reset_done)(struct virtio_device *dev);
+	void (*__safec_nullable shutdown)(struct virtio_device *dev);
 };
 
 #define drv_to_virtio(__drv)	container_of_const(__drv, struct virtio_driver, driver)
@@ -271,7 +271,7 @@ struct virtio_driver {
 /* use a macro to avoid include chaining to get THIS_MODULE */
 #define register_virtio_driver(drv) \
 	__register_virtio_driver(drv, THIS_MODULE)
-int __register_virtio_driver(struct virtio_driver *drv, struct module *owner);
+int __register_virtio_driver(struct virtio_driver *drv, struct module *__safec_nullable owner);
 void unregister_virtio_driver(struct virtio_driver *drv);
 
 /* module_virtio_driver() - Helper macro for drivers that don't do

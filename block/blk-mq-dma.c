@@ -8,18 +8,30 @@
 
 static bool __blk_map_iter_next(struct blk_map_iter *iter)
 {
+	struct bio *__safec_nullable bio = iter->bio;
+	struct bio *__safec_nullable next_bio;
+
 	if (iter->iter.bi_size)
 		return true;
-	if (!iter->bio || !iter->bio->bi_next)
+	if (!bio)
+		return false;
+	next_bio = bio->bi_next;
+	if (!next_bio)
 		return false;
 
-	iter->bio = iter->bio->bi_next;
+	iter->bio = next_bio;
 	if (iter->is_integrity) {
-		iter->iter = bio_integrity(iter->bio)->bip_iter;
-		iter->bvecs = bio_integrity(iter->bio)->bip_vec;
+		struct bio_integrity_payload *bip = bio_integrity(next_bio);
+
+		if (!bip)
+			return false;
+		iter->iter = bip->bip_iter;
+		iter->bvecs = bip->bip_vec;
 	} else {
-		iter->iter = iter->bio->bi_iter;
-		iter->bvecs = iter->bio->bi_io_vec;
+		iter->iter = next_bio->bi_iter;
+		__unsafe {
+			iter->bvecs = next_bio->bi_io_vec;
+		}
 	}
 	return true;
 }
@@ -30,14 +42,16 @@ static bool blk_map_iter_next(struct request *req, struct blk_map_iter *iter,
 	unsigned int max_size;
 	struct bio_vec bv;
 
-	if (!iter->iter.bi_size)
+	struct bio_vec *__safec_nullable bvecs = iter->bvecs;
+
+	if (!iter->iter.bi_size || !bvecs)
 		return false;
 
-	bv = mp_bvec_iter_bvec(iter->bvecs, iter->iter);
+	bv = mp_bvec_iter_bvec(bvecs, iter->iter);
 	vec->paddr = bvec_phys(&bv);
 	max_size = get_max_segment_size(&req->q->limits, vec->paddr, UINT_MAX);
 	bv.bv_len = min(bv.bv_len, max_size);
-	bvec_iter_advance_single(iter->bvecs, &iter->iter, bv.bv_len);
+	bvec_iter_advance_single(bvecs, &iter->iter, bv.bv_len);
 
 	/*
 	 * If we are entirely done with this bi_io_vec entry, check if the next
@@ -46,17 +60,21 @@ static bool blk_map_iter_next(struct request *req, struct blk_map_iter *iter,
 	 */
 	while (!iter->iter.bi_size || !iter->iter.bi_offset) {
 		struct bio_vec next;
+		struct bio_vec *__safec_nullable nbvecs;
 
 		if (!__blk_map_iter_next(iter))
 			break;
+		nbvecs = iter->bvecs;
+		if (!nbvecs)
+			break;
 
-		next = mp_bvec_iter_bvec(iter->bvecs, iter->iter);
+		next = mp_bvec_iter_bvec(nbvecs, iter->iter);
 		if (bv.bv_len + next.bv_len > max_size ||
 		    !biovec_phys_mergeable(req->q, &bv, &next))
 			break;
 
 		bv.bv_len += next.bv_len;
-		bvec_iter_advance_single(iter->bvecs, &iter->iter, next.bv_len);
+		bvec_iter_advance_single(nbvecs, &iter->iter, next.bv_len);
 	}
 
 	vec->len = bv.bv_len;
@@ -143,18 +161,22 @@ static inline void blk_rq_map_iter_init(struct request *rq,
 	struct bio *bio = rq->bio;
 
 	if (rq->rq_flags & RQF_SPECIAL_PAYLOAD) {
-		*iter = (struct blk_map_iter) {
-			.bvecs = &rq->special_vec,
-			.iter = {
-				.bi_size = rq->special_vec.bv_len,
-			}
-		};
+		__unsafe {
+			*iter = (struct blk_map_iter) {
+				.bvecs = &rq->special_vec,
+				.iter = {
+					.bi_size = rq->special_vec.bv_len,
+				}
+			};
+		}
 	} else if (bio) {
-		*iter = (struct blk_map_iter) {
-			.bio = bio,
-			.bvecs = bio->bi_io_vec,
-			.iter = bio->bi_iter,
-		};
+		__unsafe {
+			*iter = (struct blk_map_iter) {
+				.bio = bio,
+				.bvecs = bio->bi_io_vec,
+				.iter = bio->bi_iter,
+			};
+		}
 	} else {
 		/* the internal flush request may not have bio attached */
 		*iter = (struct blk_map_iter) {};
@@ -265,7 +287,7 @@ bool blk_rq_dma_map_iter_next(struct request *req, struct device *dma_dev,
 }
 EXPORT_SYMBOL_GPL(blk_rq_dma_map_iter_next);
 
-static inline struct scatterlist *
+static inline struct scatterlist *__safec_nullable
 blk_next_sg(struct scatterlist **sg, struct scatterlist *sglist)
 {
 	if (!*sg)
@@ -295,7 +317,11 @@ int __blk_rq_map_sg(struct request *rq, struct scatterlist *sglist,
 
 	blk_rq_map_iter_init(rq, &iter);
 	while (blk_map_iter_next(rq, &iter, &vec)) {
-		*last_sg = blk_next_sg(last_sg, sglist);
+		struct scatterlist *sg = blk_next_sg(last_sg, sglist);
+
+		if (WARN_ON_ONCE(!sg))
+			break;
+		*last_sg = sg;
 
 		WARN_ON_ONCE(overflows_type(vec.len, unsigned int));
 		sg_set_page(*last_sg, phys_to_page(vec.paddr), vec.len,

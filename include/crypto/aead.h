@@ -215,7 +215,9 @@ static inline struct crypto_tfm *crypto_sync_aead_tfm(struct crypto_sync_aead *t
  */
 static inline void crypto_free_aead(struct crypto_aead *tfm)
 {
-	crypto_destroy_tfm(tfm, crypto_aead_tfm(tfm));
+	__unsafe {
+		crypto_destroy_tfm(tfm, crypto_aead_tfm(tfm));
+	}
 }
 
 static inline void crypto_free_sync_aead(struct crypto_sync_aead *tfm)

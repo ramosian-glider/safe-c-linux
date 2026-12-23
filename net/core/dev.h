@@ -34,7 +34,7 @@ struct net_device *dev_get_by_napi_id(unsigned int napi_id);
 struct net_device *netdev_put_lock(struct net_device *dev, struct net *net,
 				   netdevice_tracker *tracker);
 
-static inline struct net_device *
+__unsafe static inline struct net_device *
 __netdev_put_lock(struct net_device *dev, struct net *net)
 {
 	return netdev_put_lock(dev, net, NULL);
@@ -281,6 +281,7 @@ static inline void netdev_set_defer_hard_irqs(struct net_device *netdev,
 {
 	unsigned int count = max(netdev->num_rx_queues,
 				 netdev->num_tx_queues);
+	struct napi_config *__bidi_indexable cfg;
 	struct napi_struct *napi;
 	int i;
 
@@ -288,8 +289,13 @@ static inline void netdev_set_defer_hard_irqs(struct net_device *netdev,
 	list_for_each_entry(napi, &netdev->napi_list, dev_list)
 		napi_set_defer_hard_irqs(napi, defer);
 
+	__unsafe {
+		cfg = __unsafe_forge_bidi_indexable(struct napi_config *,
+						    netdev->napi_config,
+						    (size_t)netdev->num_napi_configs * sizeof(*cfg));
+	}
 	for (i = 0; i < count; i++)
-		netdev->napi_config[i].defer_hard_irqs = defer;
+		cfg[i].defer_hard_irqs = defer;
 }
 
 /**
@@ -327,6 +333,7 @@ static inline void netdev_set_gro_flush_timeout(struct net_device *netdev,
 {
 	unsigned int count = max(netdev->num_rx_queues,
 				 netdev->num_tx_queues);
+	struct napi_config *__bidi_indexable cfg;
 	struct napi_struct *napi;
 	int i;
 
@@ -334,8 +341,13 @@ static inline void netdev_set_gro_flush_timeout(struct net_device *netdev,
 	list_for_each_entry(napi, &netdev->napi_list, dev_list)
 		napi_set_gro_flush_timeout(napi, timeout);
 
+	__unsafe {
+		cfg = __unsafe_forge_bidi_indexable(struct napi_config *,
+						    netdev->napi_config,
+						    (size_t)netdev->num_napi_configs * sizeof(*cfg));
+	}
 	for (i = 0; i < count; i++)
-		netdev->napi_config[i].gro_flush_timeout = timeout;
+		cfg[i].gro_flush_timeout = timeout;
 }
 
 /**
@@ -377,8 +389,15 @@ static inline enum netdev_napi_threaded napi_get_threaded(struct napi_struct *n)
 static inline enum netdev_napi_threaded
 napi_get_threaded_config(struct net_device *dev, struct napi_struct *n)
 {
-	if (n->config)
-		return n->config->threaded;
+	struct napi_config *__safec_nullable cfg;
+
+#ifdef __SAFE_C__
+	__unsafe { cfg = n->config; }
+#else
+	cfg = n->config;
+#endif
+	if (cfg)
+		return cfg->threaded;
 	return dev->threaded;
 }
 

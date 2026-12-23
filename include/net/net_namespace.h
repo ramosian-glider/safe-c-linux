@@ -114,7 +114,7 @@ struct net {
 #endif
 
 	struct sock 		*_Unchecked rtnl;			/* rtnetlink socket */
-	struct sock		*_Unchecked genl_sock;
+	struct sock		*_Unchecked __safec_nullable genl_sock;
 
 	struct uevent_sock	*_Unchecked uevent_sock;		/* uevent socket */
 
@@ -479,14 +479,14 @@ struct pernet_operations {
 	 * be used, since a synchronize_rcu() is guaranteed between
 	 * the calls.
 	 */
-	int (*init)(struct net *net);
-	void (*pre_exit)(struct net *net);
-	void (*exit)(struct net *net);
-	void (*exit_batch)(struct list_head *net_exit_list);
+	int (*__safec_nullable init)(struct net *net);
+	void (*__safec_nullable pre_exit)(struct net *net);
+	void (*__safec_nullable exit)(struct net *net);
+	void (*__safec_nullable exit_batch)(struct list_head *net_exit_list);
 	/* Following method is called with RTNL held. */
-	void (*exit_rtnl)(struct net *net,
+	void (*__safec_nullable exit_rtnl)(struct net *net,
 			  struct list_head *dev_kill_list);
-	unsigned int *_Unchecked const id;
+	unsigned int *_Unchecked __safec_nullable const id;
 	const size_t size;
 };
 
@@ -667,7 +667,7 @@ static inline void put_net_track(struct net *net, netns_tracker *tracker)
 extern struct task_struct *cleanup_net_task;
 #endif
 
-extern void (*__fib6_flush_trees)(struct net *net);
+extern void (*__safec_nullable __fib6_flush_trees)(struct net *net);
 static inline void rt_genid_bump_ipv6(struct net *net)
 {
 	if (__fib6_flush_trees)

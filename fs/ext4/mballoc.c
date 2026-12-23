@@ -405,15 +405,15 @@
  *    group
  *    cr_power2_aligned/cr_goal_len_fast
  */
-static struct kmem_cache *ext4_pspace_cachep;
-static struct kmem_cache *ext4_ac_cachep;
-static struct kmem_cache *ext4_free_data_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_pspace_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_ac_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_free_data_cachep;
 
 /* We create slab caches for groupinfo data structures based on the
  * superblock block size.  There will be one per mounted filesystem for
  * each unique s_blocksize_bits */
 #define NR_GRPINFO_CACHES 8
-static struct kmem_cache *ext4_groupinfo_caches[NR_GRPINFO_CACHES];
+__unsafe static struct kmem_cache *__safec_nullable ext4_groupinfo_caches[NR_GRPINFO_CACHES];
 
 static const char * const ext4_groupinfo_slab_names[NR_GRPINFO_CACHES] = {
 	"ext4_groupinfo_1k", "ext4_groupinfo_2k", "ext4_groupinfo_4k",
@@ -461,18 +461,46 @@ static inline u64 ext4_get_discard_pa_seq_sum(void)
 	return __seq;
 }
 
-static inline void *mb_correct_addr_and_bit(int *bit, void *addr)
+__unsafe static inline void *mb_correct_addr_and_bit(int *bit, void *addr)
 {
 #if BITS_PER_LONG == 64
 	*bit += ((unsigned long) addr & 7UL) << 3;
-	addr = (void *) ((unsigned long) addr & ~7UL);
+	addr = __unsafe_forge_single(void *, (unsigned long) addr & ~7UL);
 #elif BITS_PER_LONG == 32
 	*bit += ((unsigned long) addr & 3UL) << 3;
-	addr = (void *) ((unsigned long) addr & ~3UL);
+	addr = __unsafe_forge_single(void *, (unsigned long) addr & ~3UL);
 #else
 #error "how many bits you are?!"
 #endif
 	return addr;
+}
+
+static __always_inline ext4_grpblk_t *__safec_bidi_indexable
+safec_grp_bb_counters(struct ext4_group_info *grp, unsigned int norders)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			ext4_grpblk_t *,
+			(unsigned long)grp + offsetof(struct ext4_group_info, bb_counters),
+			(size_t)norders * sizeof(ext4_grpblk_t));
+	}
+#else
+	return grp->bb_counters;
+#endif
+}
+
+static inline void *__safec_bidi_indexable
+safec_mb_bits_ptr(void *addr, unsigned long nbits)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			void *, addr, (BIT_WORD(nbits) + 1) * sizeof(unsigned long));
+	}
+#else
+	return addr;
+#endif
 }
 
 static inline int mb_test_bit(int bit, void *addr)
@@ -482,25 +510,25 @@ static inline int mb_test_bit(int bit, void *addr)
 	 * needs unsigned long aligned address
 	 */
 	addr = mb_correct_addr_and_bit(&bit, addr);
-	return ext4_test_bit(bit, addr);
+	return ext4_test_bit(bit, safec_mb_bits_ptr(addr, bit));
 }
 
 static inline void mb_set_bit(int bit, void *addr)
 {
 	addr = mb_correct_addr_and_bit(&bit, addr);
-	ext4_set_bit(bit, addr);
+	ext4_set_bit(bit, safec_mb_bits_ptr(addr, bit));
 }
 
 static inline void mb_clear_bit(int bit, void *addr)
 {
 	addr = mb_correct_addr_and_bit(&bit, addr);
-	ext4_clear_bit(bit, addr);
+	ext4_clear_bit(bit, safec_mb_bits_ptr(addr, bit));
 }
 
 static inline int mb_test_and_clear_bit(int bit, void *addr)
 {
 	addr = mb_correct_addr_and_bit(&bit, addr);
-	return ext4_test_and_clear_bit(bit, addr);
+	return ext4_test_and_clear_bit(bit, safec_mb_bits_ptr(addr, bit));
 }
 
 static inline int mb_find_next_zero_bit(void *addr, int max, int start)
@@ -510,7 +538,7 @@ static inline int mb_find_next_zero_bit(void *addr, int max, int start)
 	tmpmax = max + fix;
 	start += fix;
 
-	ret = ext4_find_next_zero_bit(addr, tmpmax, start) - fix;
+	ret = ext4_find_next_zero_bit(safec_mb_bits_ptr(addr, tmpmax), tmpmax, start) - fix;
 	if (ret > max)
 		return max;
 	return ret;
@@ -523,14 +551,15 @@ static inline int mb_find_next_bit(void *addr, int max, int start)
 	tmpmax = max + fix;
 	start += fix;
 
-	ret = ext4_find_next_bit(addr, tmpmax, start) - fix;
+	ret = ext4_find_next_bit(safec_mb_bits_ptr(addr, tmpmax), tmpmax, start) - fix;
 	if (ret > max)
 		return max;
 	return ret;
 }
 
-static void *mb_find_buddy(struct ext4_buddy *e4b, int order, int *max)
+__unsafe static void *mb_find_buddy(struct ext4_buddy *e4b, int order, int *max)
 {
+	struct ext4_sb_info *sbi = EXT4_SB(e4b->bd_sb);
 	char *bb;
 
 	BUG_ON(e4b->bd_bitmap == e4b->bd_buddy);
@@ -547,8 +576,14 @@ static void *mb_find_buddy(struct ext4_buddy *e4b, int order, int *max)
 		return e4b->bd_bitmap;
 	}
 
-	bb = e4b->bd_buddy + EXT4_SB(e4b->bd_sb)->s_mb_offsets[order];
-	*max = EXT4_SB(e4b->bd_sb)->s_mb_maxs[order];
+	bb = __unsafe_forge_bidi_indexable(char *, e4b->bd_buddy,
+			e4b->bd_sb->s_blocksize) +
+		__unsafe_forge_bidi_indexable(unsigned short *,
+			sbi->s_mb_offsets, (size_t)(order + 1) *
+			sizeof(*sbi->s_mb_offsets))[order];
+	*max = __unsafe_forge_bidi_indexable(unsigned int *,
+			sbi->s_mb_maxs, (size_t)(order + 1) *
+			sizeof(*sbi->s_mb_maxs))[order];
 
 	return bb;
 }
@@ -743,7 +778,8 @@ static void __mb_check_buddy(struct ext4_buddy *e4b, char *file,
 
 			count++;
 		}
-		MB_CHECK_ASSERT(e4b->bd_info->bb_counters[order] == count);
+		MB_CHECK_ASSERT(safec_grp_bb_counters(e4b->bd_info,
+				MB_NUM_ORDERS(e4b->bd_sb))[order] == count);
 		order--;
 	}
 
@@ -781,7 +817,7 @@ static void __mb_check_buddy(struct ext4_buddy *e4b, char *file,
 		return;
 	list_for_each(cur, &grp->bb_prealloc_list) {
 		ext4_group_t groupnr;
-		struct ext4_prealloc_space *pa;
+		struct ext4_prealloc_space *__single pa;
 		pa = list_entry(cur, struct ext4_prealloc_space, pa_group_list);
 		if (!pa->pa_len)
 			continue;
@@ -804,7 +840,7 @@ static void __mb_check_buddy(struct ext4_buddy *e4b, char *file,
  * Clear the bits in bitmap which the blocks of the chunk(s) covered,
  * then increase bb_counters[] for corresponded chunk size.
  */
-static void ext4_mb_mark_free_simple(struct super_block *sb,
+__unsafe static void ext4_mb_mark_free_simple(struct super_block *sb,
 				void *buddy, ext4_grpblk_t first, ext4_grpblk_t len,
 					struct ext4_group_info *grp)
 {
@@ -830,10 +866,18 @@ static void ext4_mb_mark_free_simple(struct super_block *sb,
 		chunk = 1 << min;
 
 		/* mark multiblock chunks only */
-		grp->bb_counters[min]++;
-		if (min > 0)
+		safec_grp_bb_counters(grp, MB_NUM_ORDERS(sb))[min]++;
+		if (min > 0) {
+			unsigned short *__bidi_indexable offsets =
+				__unsafe_forge_bidi_indexable(unsigned short *,
+					sbi->s_mb_offsets,
+					MB_NUM_ORDERS(sb) * sizeof(*offsets));
+			unsigned char *__unsafe_indexable bud = buddy;
+
 			mb_clear_bit(first >> min,
-				     buddy + sbi->s_mb_offsets[min]);
+				     __unsafe_forge_single(void *,
+							   bud + offsets[min]));
+		}
 
 		len -= chunk;
 		first += chunk;
@@ -859,7 +903,7 @@ static int mb_avg_fragment_size_order(struct super_block *sb, ext4_grpblk_t len)
 }
 
 /* Move group to appropriate avg_fragment_size list */
-static void
+__unsafe static void
 mb_update_avg_fragment_size(struct super_block *sb, struct ext4_group_info *grp)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -874,8 +918,13 @@ mb_update_avg_fragment_size(struct super_block *sb, struct ext4_group_info *grp)
 	if (new == old)
 		return;
 
-	if (old >= 0)
-		xa_erase(&sbi->s_mb_avg_fragment_size[old], grp->bb_group);
+	if (old >= 0) {
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_avg_fragment_size,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		xa_erase(&xas[old], grp->bb_group);
+	}
 
 	grp->bb_avg_fragment_size_order = new;
 	if (new >= 0) {
@@ -884,7 +933,11 @@ mb_update_avg_fragment_size(struct super_block *sb, struct ext4_group_info *grp)
 		 * Although allocation for insertion may fails, it's not fatal
 		 * as we have linear traversal to fall back on.
 		 */
-		int err = xa_insert(&sbi->s_mb_avg_fragment_size[new],
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_avg_fragment_size,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		int err = xa_insert(&xas[new],
 				    grp->bb_group, grp, GFP_ATOMIC);
 		if (err)
 			mb_debug(sb, "insert group: %u to s_mb_avg_fragment_size[%d] failed, err %d",
@@ -905,7 +958,7 @@ static ext4_group_t ext4_get_allocation_groups_count(
 	return ngroups;
 }
 
-static int ext4_mb_scan_groups_xa_range(struct ext4_allocation_context *ac,
+__unsafe static int ext4_mb_scan_groups_xa_range(struct ext4_allocation_context *ac,
 					struct xarray *xa,
 					ext4_group_t start, ext4_group_t end)
 {
@@ -914,7 +967,7 @@ static int ext4_mb_scan_groups_xa_range(struct ext4_allocation_context *ac,
 	enum criteria cr = ac->ac_criteria;
 	ext4_group_t ngroups = ext4_get_allocation_groups_count(ac);
 	unsigned long group = start;
-	struct ext4_group_info *grp;
+	struct ext4_group_info *__single grp;
 
 	if (WARN_ON_ONCE(end > ngroups || start >= end))
 		return 0;
@@ -938,12 +991,16 @@ static int ext4_mb_scan_groups_xa_range(struct ext4_allocation_context *ac,
 /*
  * Find a suitable group of given order from the largest free orders xarray.
  */
-static inline int
+__unsafe static inline int
 ext4_mb_scan_groups_largest_free_order_range(struct ext4_allocation_context *ac,
 					     int order, ext4_group_t start,
 					     ext4_group_t end)
 {
-	struct xarray *xa = &EXT4_SB(ac->ac_sb)->s_mb_largest_free_orders[order];
+	struct xarray *__bidi_indexable xas =
+		__unsafe_forge_bidi_indexable(struct xarray *,
+			EXT4_SB(ac->ac_sb)->s_mb_largest_free_orders,
+			MB_NUM_ORDERS(ac->ac_sb) * sizeof(*xas));
+	struct xarray *xa = &xas[order];
 
 	if (xa_empty(xa))
 		return 0;
@@ -989,12 +1046,16 @@ wrap_around:
 /*
  * Find a suitable group of given order from the average fragments xarray.
  */
-static int
+__unsafe static int
 ext4_mb_scan_groups_avg_frag_order_range(struct ext4_allocation_context *ac,
 					 int order, ext4_group_t start,
 					 ext4_group_t end)
 {
-	struct xarray *xa = &EXT4_SB(ac->ac_sb)->s_mb_avg_fragment_size[order];
+	struct xarray *__bidi_indexable xas =
+		__unsafe_forge_bidi_indexable(struct xarray *,
+			EXT4_SB(ac->ac_sb)->s_mb_avg_fragment_size,
+			MB_NUM_ORDERS(ac->ac_sb) * sizeof(*xas));
+	struct xarray *xa = &xas[order];
 
 	if (xa_empty(xa))
 		return 0;
@@ -1239,14 +1300,14 @@ static int ext4_mb_scan_groups(struct ext4_allocation_context *ac)
  * Cache the order of the largest free extent we have available in this block
  * group.
  */
-static void
+__unsafe static void
 mb_set_largest_free_order(struct super_block *sb, struct ext4_group_info *grp)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	int new, old = grp->bb_largest_free_order;
 
 	for (new = MB_NUM_ORDERS(sb) - 1; new >= 0; new--)
-		if (grp->bb_counters[new] > 0)
+		if (safec_grp_bb_counters(grp, MB_NUM_ORDERS(sb))[new] > 0)
 			break;
 
 	/* No need to move between order lists? */
@@ -1254,7 +1315,11 @@ mb_set_largest_free_order(struct super_block *sb, struct ext4_group_info *grp)
 		return;
 
 	if (old >= 0) {
-		struct xarray *xa = &sbi->s_mb_largest_free_orders[old];
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_largest_free_orders,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		struct xarray *xa = &xas[old];
 
 		if (!xa_empty(xa) && xa_load(xa, grp->bb_group))
 			xa_erase(xa, grp->bb_group);
@@ -1267,7 +1332,11 @@ mb_set_largest_free_order(struct super_block *sb, struct ext4_group_info *grp)
 		 * Although allocation for insertion may fails, it's not fatal
 		 * as we have linear traversal to fall back on.
 		 */
-		int err = xa_insert(&sbi->s_mb_largest_free_orders[new],
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_largest_free_orders,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		int err = xa_insert(&xas[new],
 				    grp->bb_group, grp, GFP_ATOMIC);
 		if (err)
 			mb_debug(sb, "insert group: %u to s_mb_largest_free_orders[%d] failed, err %d",
@@ -1275,7 +1344,7 @@ mb_set_largest_free_order(struct super_block *sb, struct ext4_group_info *grp)
 	}
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 void ext4_mb_generate_buddy(struct super_block *sb,
 			    void *buddy, void *bitmap, ext4_group_t group,
 			    struct ext4_group_info *grp)
@@ -1302,7 +1371,7 @@ void ext4_mb_generate_buddy(struct super_block *sb,
 		if (len > 1)
 			ext4_mb_mark_free_simple(sb, buddy, first, len, grp);
 		else
-			grp->bb_counters[0]++;
+			safec_grp_bb_counters(grp, MB_NUM_ORDERS(sb))[0]++;
 		if (i < max)
 			i = mb_find_next_zero_bit(bitmap, max, i);
 	}
@@ -1331,17 +1400,18 @@ void ext4_mb_generate_buddy(struct super_block *sb,
 	atomic64_add(period, &sbi->s_mb_generation_time);
 }
 
-static void mb_regenerate_buddy(struct ext4_buddy *e4b)
+__unsafe static void mb_regenerate_buddy(struct ext4_buddy *e4b)
 {
 	int count;
 	int order = 1;
-	void *buddy;
+	void *__single buddy;
 
 	while ((buddy = mb_find_buddy(e4b, order++, &count)))
 		mb_set_bits(buddy, 0, count);
 
 	e4b->bd_info->bb_fragments = 0;
-	memset(e4b->bd_info->bb_counters, 0,
+	memset(safec_grp_bb_counters(e4b->bd_info,
+				     e4b->bd_sb->s_blocksize_bits + 2), 0,
 		sizeof(*e4b->bd_info->bb_counters) *
 		(e4b->bd_sb->s_blocksize_bits + 2));
 
@@ -1368,7 +1438,7 @@ static void mb_regenerate_buddy(struct ext4_buddy *e4b)
  * Locking note:  This routine takes the block group lock of all groups
  * for this folio; do not hold this lock when calling this routine!
  */
-static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
+__unsafe static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
 {
 	ext4_group_t ngroups;
 	unsigned int blocksize;
@@ -1379,8 +1449,8 @@ static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
 	ext4_group_t first_group, group;
 	int first_block;
 	struct super_block *sb;
-	struct buffer_head *bhs;
-	struct buffer_head **bh = NULL;
+	struct buffer_head *__single bhs;
+	struct buffer_head *__single *bh = NULL;
 	struct inode *inode;
 	char *data;
 	char *bitmap;
@@ -1466,8 +1536,16 @@ static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
 		 * above
 		 *
 		 */
-		data = folio_address(folio) + (i * blocksize);
+		data = __unsafe_forge_bidi_indexable(char *,
+				folio_address(folio), folio_size(folio)) +
+		       (i * blocksize);
+#ifdef __SAFE_C__
+		bitmap = __unsafe_forge_bidi_indexable(char *,
+				bh[group - first_group]->b_data,
+				bh[group - first_group]->b_size);
+#else
 		bitmap = bh[group - first_group]->b_data;
+#endif
 
 		/*
 		 * We place the buddy block and bitmap block
@@ -1485,7 +1563,7 @@ static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
 				group, folio->index, i * blocksize);
 			trace_ext4_mb_buddy_bitmap_load(sb, group);
 			grinfo->bb_fragments = 0;
-			memset(grinfo->bb_counters, 0,
+			memset(safec_grp_bb_counters(grinfo, MB_NUM_ORDERS(sb)), 0,
 			       sizeof(*grinfo->bb_counters) *
 			       (MB_NUM_ORDERS(sb)));
 			/*
@@ -1537,7 +1615,7 @@ out:
  * Return locked buddy and bitmap folios on e4b struct. If buddy and bitmap
  * are on the same folio e4b->bd_buddy_folio is NULL and return value is 0.
  */
-static int ext4_mb_get_buddy_folio_lock(struct super_block *sb,
+__unsafe static int ext4_mb_get_buddy_folio_lock(struct super_block *sb,
 		ext4_group_t group, struct ext4_buddy *e4b, gfp_t gfp)
 {
 	struct inode *inode = EXT4_SB(sb)->s_buddy_cache;
@@ -1561,7 +1639,8 @@ static int ext4_mb_get_buddy_folio_lock(struct super_block *sb,
 	BUG_ON(folio->mapping != inode->i_mapping);
 	WARN_ON_ONCE(folio_size(folio) < sb->s_blocksize);
 	e4b->bd_bitmap_folio = folio;
-	e4b->bd_bitmap = folio_address(folio) +
+	e4b->bd_bitmap = __unsafe_forge_bidi_indexable(char *,
+				folio_address(folio), folio_size(folio)) +
 			 offset_in_folio(folio, EXT4_LBLK_TO_B(inode, block));
 
 	block++;
@@ -1584,13 +1663,16 @@ static int ext4_mb_get_buddy_folio_lock(struct super_block *sb,
 
 static void ext4_mb_put_buddy_folio_lock(struct ext4_buddy *e4b)
 {
-	if (e4b->bd_bitmap_folio) {
-		folio_unlock(e4b->bd_bitmap_folio);
-		folio_put(e4b->bd_bitmap_folio);
+	struct folio *__safec_nullable bitmap_folio = e4b->bd_bitmap_folio;
+	struct folio *__safec_nullable buddy_folio = e4b->bd_buddy_folio;
+
+	if (bitmap_folio) {
+		folio_unlock(bitmap_folio);
+		folio_put(bitmap_folio);
 	}
-	if (e4b->bd_buddy_folio) {
-		folio_unlock(e4b->bd_buddy_folio);
-		folio_put(e4b->bd_buddy_folio);
+	if (buddy_folio) {
+		folio_unlock(buddy_folio);
+		folio_put(buddy_folio);
 	}
 }
 
@@ -1599,7 +1681,7 @@ static void ext4_mb_put_buddy_folio_lock(struct ext4_buddy *e4b)
  * block group lock of all groups for this folio; do not hold the BG lock when
  * calling this routine!
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 int ext4_mb_init_group(struct super_block *sb, ext4_group_t group, gfp_t gfp)
 {
 
@@ -1632,7 +1714,15 @@ int ext4_mb_init_group(struct super_block *sb, ext4_group_t group, gfp_t gfp)
 		goto err;
 	}
 
-	folio = e4b.bd_bitmap_folio;
+	{
+		struct folio *__safec_nullable bf = e4b.bd_bitmap_folio;
+
+		if (!bf) {
+			ret = -EIO;
+			goto err;
+		}
+		folio = bf;
+	}
 	ret = ext4_mb_init_cache(folio, NULL, gfp);
 	if (ret)
 		goto err;
@@ -1651,7 +1741,15 @@ int ext4_mb_init_group(struct super_block *sb, ext4_group_t group, gfp_t gfp)
 		goto err;
 	}
 	/* init buddy cache */
-	folio = e4b.bd_buddy_folio;
+	{
+		struct folio *__safec_nullable buf = e4b.bd_buddy_folio;
+
+		if (!buf) {
+			ret = 0;
+			goto err;
+		}
+		folio = buf;
+	}
 	ret = ext4_mb_init_cache(folio, e4b.bd_bitmap, gfp);
 	if (ret)
 		goto err;
@@ -1669,7 +1767,7 @@ err:
  * block group lock of all groups for this folio; do not hold the BG lock when
  * calling this routine!
  */
-static noinline_for_stack int
+__unsafe static noinline_for_stack int
 ext4_mb_load_buddy_gfp(struct super_block *sb, ext4_group_t group,
 		       struct ext4_buddy *e4b, gfp_t gfp)
 {
@@ -1743,7 +1841,10 @@ ext4_mb_load_buddy_gfp(struct super_block *sb, ext4_group_t group,
 					folio_unlock(folio);
 					goto err;
 				}
-				mb_cmp_bitmaps(e4b, folio_address(folio) +
+				mb_cmp_bitmaps(e4b,
+					__unsafe_forge_bidi_indexable(char *,
+						folio_address(folio),
+						folio_size(folio)) +
 					offset_in_folio(folio,
 						EXT4_LBLK_TO_B(inode, block)));
 			}
@@ -1761,7 +1862,8 @@ ext4_mb_load_buddy_gfp(struct super_block *sb, ext4_group_t group,
 
 	/* Folios marked accessed already */
 	e4b->bd_bitmap_folio = folio;
-	e4b->bd_bitmap = folio_address(folio) +
+	e4b->bd_bitmap = __unsafe_forge_bidi_indexable(char *,
+				folio_address(folio), folio_size(folio)) +
 			 offset_in_folio(folio, EXT4_LBLK_TO_B(inode, block));
 
 	block++;
@@ -1810,7 +1912,8 @@ ext4_mb_load_buddy_gfp(struct super_block *sb, ext4_group_t group,
 update_buddy:
 	/* Folios marked accessed already */
 	e4b->bd_buddy_folio = folio;
-	e4b->bd_buddy = folio_address(folio) +
+	e4b->bd_buddy = __unsafe_forge_bidi_indexable(char *,
+				folio_address(folio), folio_size(folio)) +
 			offset_in_folio(folio, EXT4_LBLK_TO_B(inode, block));
 
 	return 0;
@@ -1834,17 +1937,20 @@ static int ext4_mb_load_buddy(struct super_block *sb, ext4_group_t group,
 
 static void ext4_mb_unload_buddy(struct ext4_buddy *e4b)
 {
-	if (e4b->bd_bitmap_folio)
-		folio_put(e4b->bd_bitmap_folio);
-	if (e4b->bd_buddy_folio)
-		folio_put(e4b->bd_buddy_folio);
+	struct folio *__safec_nullable bitmap_folio = e4b->bd_bitmap_folio;
+	struct folio *__safec_nullable buddy_folio = e4b->bd_buddy_folio;
+
+	if (bitmap_folio)
+		folio_put(bitmap_folio);
+	if (buddy_folio)
+		folio_put(buddy_folio);
 }
 
 
-static int mb_find_order_for_block(struct ext4_buddy *e4b, int block)
+__unsafe static int mb_find_order_for_block(struct ext4_buddy *e4b, int block)
 {
 	int order = 1, max;
-	void *bb;
+	void *__single bb;
 
 	BUG_ON(e4b->bd_bitmap == e4b->bd_buddy);
 	BUG_ON(block >= (1 << (e4b->bd_blkbits + 3)));
@@ -1860,15 +1966,18 @@ static int mb_find_order_for_block(struct ext4_buddy *e4b, int block)
 	return 0;
 }
 
-static void mb_clear_bits(void *bm, int cur, int len)
+__unsafe static void mb_clear_bits(void *bm, int cur, int len)
 {
 	__u32 *addr;
+	u8 *__bidi_indexable bmp;
 
 	len = cur + len;
+	bmp = __unsafe_forge_bidi_indexable(u8 *, bm, ((len + 7) >> 3));
 	while (cur < len) {
 		if ((cur & 31) == 0 && (len - cur) >= 32) {
 			/* fast path: clear whole word at once */
-			addr = bm + (cur >> 3);
+			addr = __unsafe_forge_bidi_indexable(__u32 *,
+					bmp + (cur >> 3), sizeof(*addr));
 			*addr = 0;
 			cur += 32;
 			continue;
@@ -1881,16 +1990,19 @@ static void mb_clear_bits(void *bm, int cur, int len)
 /* clear bits in given range
  * will return first found zero bit if any, -1 otherwise
  */
-static int mb_test_and_clear_bits(void *bm, int cur, int len)
+__unsafe static int mb_test_and_clear_bits(void *bm, int cur, int len)
 {
 	__u32 *addr;
+	u8 *__bidi_indexable bmp;
 	int zero_bit = -1;
 
 	len = cur + len;
+	bmp = __unsafe_forge_bidi_indexable(u8 *, bm, ((len + 7) >> 3));
 	while (cur < len) {
 		if ((cur & 31) == 0 && (len - cur) >= 32) {
 			/* fast path: clear whole word at once */
-			addr = bm + (cur >> 3);
+			addr = __unsafe_forge_bidi_indexable(__u32 *,
+					bmp + (cur >> 3), sizeof(*addr));
 			if (*addr != (__u32)(-1) && zero_bit == -1)
 				zero_bit = cur + mb_find_next_zero_bit(addr, 32, 0);
 			*addr = 0;
@@ -1905,15 +2017,18 @@ static int mb_test_and_clear_bits(void *bm, int cur, int len)
 	return zero_bit;
 }
 
-void mb_set_bits(void *bm, int cur, int len)
+__unsafe void mb_set_bits(void *bm, int cur, int len)
 {
 	__u32 *addr;
+	u8 *__bidi_indexable bmp;
 
 	len = cur + len;
+	bmp = __unsafe_forge_bidi_indexable(u8 *, bm, ((len + 7) >> 3));
 	while (cur < len) {
 		if ((cur & 31) == 0 && (len - cur) >= 32) {
 			/* fast path: set whole word at once */
-			addr = bm + (cur >> 3);
+			addr = __unsafe_forge_bidi_indexable(__u32 *,
+					bmp + (cur >> 3), sizeof(*addr));
 			*addr = 0xffffffff;
 			cur += 32;
 			continue;
@@ -1937,14 +2052,14 @@ static inline int mb_buddy_adjust_border(int* bit, void* bitmap, int side)
 	}
 }
 
-static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
+__unsafe static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
 {
 	int max;
 	int order = 1;
-	void *buddy = mb_find_buddy(e4b, order, &max);
+	void *__single buddy = mb_find_buddy(e4b, order, &max);
 
 	while (buddy) {
-		void *buddy2;
+		void *__single buddy2;
 
 		/* Bits in range [first; last] are known to be set since
 		 * corresponding blocks were allocated. Bits in range
@@ -1976,9 +2091,9 @@ static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
 
 
 		if (first & 1)
-			e4b->bd_info->bb_counters[order] += mb_buddy_adjust_border(&first, buddy, -1);
+			safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[order] += mb_buddy_adjust_border(&first, buddy, -1);
 		if (!(last & 1))
-			e4b->bd_info->bb_counters[order] += mb_buddy_adjust_border(&last, buddy, 1);
+			safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[order] += mb_buddy_adjust_border(&last, buddy, 1);
 		if (first > last)
 			break;
 		order++;
@@ -1986,7 +2101,7 @@ static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
 		buddy2 = mb_find_buddy(e4b, order, &max);
 		if (!buddy2) {
 			mb_clear_bits(buddy, first, last - first + 1);
-			e4b->bd_info->bb_counters[order - 1] += last - first + 1;
+			safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[order - 1] += last - first + 1;
 			break;
 		}
 		first >>= 1;
@@ -1995,7 +2110,7 @@ static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
 	}
 }
 
-static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
+__unsafe static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
 			   int first, int count)
 {
 	int left_is_free = 0;
@@ -2067,11 +2182,11 @@ static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
 	 */
 	if (first & 1) {
 		first += !left_is_free;
-		e4b->bd_info->bb_counters[0] += left_is_free ? -1 : 1;
+		safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[0] += left_is_free ? -1 : 1;
 	}
 	if (!(last & 1)) {
 		last -= !right_is_free;
-		e4b->bd_info->bb_counters[0] += right_is_free ? -1 : 1;
+		safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[0] += right_is_free ? -1 : 1;
 	}
 
 	if (first <= last)
@@ -2083,11 +2198,11 @@ check:
 	mb_check_buddy(e4b);
 }
 
-static int mb_find_extent(struct ext4_buddy *e4b, int block,
+__unsafe static int mb_find_extent(struct ext4_buddy *e4b, int block,
 				int needed, struct ext4_free_extent *ex)
 {
 	int max, order, next;
-	void *buddy;
+	void *__single buddy;
 
 	assert_spin_locked(ext4_group_lock_ptr(e4b->bd_sb, e4b->bd_group));
 	BUG_ON(ex == NULL);
@@ -2142,7 +2257,7 @@ static int mb_find_extent(struct ext4_buddy *e4b, int block,
 	return ex->fe_len;
 }
 
-static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
+__unsafe static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 {
 	int ord;
 	int mlen = 0;
@@ -2151,7 +2266,7 @@ static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 	int len = ex->fe_len;
 	unsigned ret = 0;
 	int len0 = len;
-	void *buddy;
+	void *__single buddy;
 	int ord_start, ord_end;
 
 	BUG_ON(start + len > (e4b->bd_sb->s_blocksize << 3));
@@ -2185,7 +2300,7 @@ static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 			buddy = mb_find_buddy(e4b, ord, &max);
 			BUG_ON((start >> ord) >= max);
 			mb_set_bit(start >> ord, buddy);
-			e4b->bd_info->bb_counters[ord]--;
+			safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[ord]--;
 			start += mlen;
 			len -= mlen;
 			BUG_ON(len < 0);
@@ -2199,7 +2314,7 @@ static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 		BUG_ON(ord <= 0);
 		buddy = mb_find_buddy(e4b, ord, &max);
 		mb_set_bit(start >> ord, buddy);
-		e4b->bd_info->bb_counters[ord]--;
+		safec_grp_bb_counters(e4b->bd_info, MB_NUM_ORDERS(e4b->bd_sb))[ord]--;
 
 		ord_start = (start >> ord) << ord;
 		ord_end = ord_start + (1 << ord);
@@ -2232,7 +2347,7 @@ static int mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 /*
  * Must be called under group lock!
  */
-static void ext4_mb_use_best_found(struct ext4_allocation_context *ac,
+__unsafe static void ext4_mb_use_best_found(struct ext4_allocation_context *ac,
 					struct ext4_buddy *e4b)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(ac->ac_sb);
@@ -2267,8 +2382,12 @@ static void ext4_mb_use_best_found(struct ext4_allocation_context *ac,
 	/* store last allocated for subsequent stream allocation */
 	if (ac->ac_flags & EXT4_MB_STREAM_ALLOC) {
 		int hash = (unsigned int)ac->ac_inode->i_ino % sbi->s_mb_nr_global_goals;
+		ext4_group_t *__bidi_indexable last_groups =
+			__unsafe_forge_bidi_indexable(ext4_group_t *,
+				sbi->s_mb_last_groups,
+				sbi->s_mb_nr_global_goals * sizeof(*last_groups));
 
-		WRITE_ONCE(sbi->s_mb_last_groups[hash], ac->ac_f_ex.fe_group);
+		WRITE_ONCE(last_groups[hash], ac->ac_f_ex.fe_group);
 	}
 
 	/*
@@ -2497,20 +2616,20 @@ out:
  * The routine scans buddy structures (not bitmap!) from given order
  * to max order and tries to find big enough chunk to satisfy the req
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 void ext4_mb_simple_scan_group(struct ext4_allocation_context *ac,
 					struct ext4_buddy *e4b)
 {
 	struct super_block *sb = ac->ac_sb;
 	struct ext4_group_info *grp = e4b->bd_info;
-	void *buddy;
+	void *__single buddy;
 	int i;
 	int k;
 	int max;
 
 	BUG_ON(ac->ac_2order <= 0);
 	for (i = ac->ac_2order; i < MB_NUM_ORDERS(sb); i++) {
-		if (grp->bb_counters[i] == 0)
+		if (safec_grp_bb_counters(grp, MB_NUM_ORDERS(sb))[i] == 0)
 			continue;
 
 		buddy = mb_find_buddy(e4b, i, &max);
@@ -2525,7 +2644,7 @@ void ext4_mb_simple_scan_group(struct ext4_allocation_context *ac,
 					EXT4_GROUP_INFO_BBITMAP_CORRUPT);
 			ext4_grp_locked_error(ac->ac_sb, e4b->bd_group, 0, 0,
 				"%d free clusters of order %d. But found 0",
-				grp->bb_counters[i], i);
+				safec_grp_bb_counters(grp, MB_NUM_ORDERS(sb))[i], i);
 			break;
 		}
 		ac->ac_found++;
@@ -2551,12 +2670,12 @@ void ext4_mb_simple_scan_group(struct ext4_allocation_context *ac,
  * In order to optimize scanning, caller must pass number of
  * free blocks in the group, so the routine can know upper limit.
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 void ext4_mb_complex_scan_group(struct ext4_allocation_context *ac,
 					struct ext4_buddy *e4b)
 {
 	struct super_block *sb = ac->ac_sb;
-	void *bitmap = e4b->bd_bitmap;
+	void *__single bitmap = e4b->bd_bitmap;
 	struct ext4_free_extent ex;
 	int i, j, freelen;
 	int free;
@@ -2634,13 +2753,13 @@ void ext4_mb_complex_scan_group(struct ext4_allocation_context *ac,
  * This is a special case for storages like raid5
  * we try to find stripe-aligned chunks for stripe-size-multiple requests
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 void ext4_mb_scan_aligned(struct ext4_allocation_context *ac,
 				 struct ext4_buddy *e4b)
 {
 	struct super_block *sb = ac->ac_sb;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
-	void *bitmap = e4b->bd_bitmap;
+	void *__single bitmap = e4b->bd_bitmap;
 	struct ext4_free_extent ex;
 	ext4_fsblk_t first_group_block;
 	ext4_fsblk_t a;
@@ -2772,7 +2891,7 @@ static bool ext4_mb_good_group(struct ext4_allocation_context *ac,
  * super careful before messing with the error path handling via "goto
  * out"!
  */
-static int ext4_mb_good_group_nolock(struct ext4_allocation_context *ac,
+__unsafe static int ext4_mb_good_group_nolock(struct ext4_allocation_context *ac,
 				     ext4_group_t group, enum criteria cr)
 {
 	struct ext4_group_info *grp = ext4_get_group_info(ac->ac_sb, group);
@@ -2850,7 +2969,7 @@ out:
  * Start prefetching @nr block bitmaps starting at @group.
  * Return the next group which needs to be prefetched.
  */
-ext4_group_t ext4_mb_prefetch(struct super_block *sb, ext4_group_t group,
+__unsafe ext4_group_t ext4_mb_prefetch(struct super_block *sb, ext4_group_t group,
 			      unsigned int nr, int *cnt)
 {
 	ext4_group_t ngroups = ext4_get_groups_count(sb);
@@ -2931,7 +3050,7 @@ static void ext4_mb_might_prefetch(struct ext4_allocation_context *ac,
  * waiting for the block allocation bitmap read to finish when
  * ext4_mb_prefetch_fini is called from ext4_mb_regular_allocator().
  */
-void ext4_mb_prefetch_fini(struct super_block *sb, ext4_group_t group,
+__unsafe void ext4_mb_prefetch_fini(struct super_block *sb, ext4_group_t group,
 			   unsigned int nr)
 {
 	struct ext4_group_desc *gdp;
@@ -2996,7 +3115,7 @@ out_unload:
 	return ret;
 }
 
-static noinline_for_stack int
+__unsafe static noinline_for_stack int
 ext4_mb_regular_allocator(struct ext4_allocation_context *ac)
 {
 	ext4_group_t i;
@@ -3038,8 +3157,12 @@ ext4_mb_regular_allocator(struct ext4_allocation_context *ac)
 	/* if stream allocation is enabled, use global goal */
 	if (ac->ac_flags & EXT4_MB_STREAM_ALLOC) {
 		int hash = (unsigned int)ac->ac_inode->i_ino % sbi->s_mb_nr_global_goals;
+		ext4_group_t *__bidi_indexable last_groups =
+			__unsafe_forge_bidi_indexable(ext4_group_t *,
+				sbi->s_mb_last_groups,
+				sbi->s_mb_nr_global_goals * sizeof(*last_groups));
 
-		ac->ac_g_ex.fe_group = READ_ONCE(sbi->s_mb_last_groups[hash]);
+		ac->ac_g_ex.fe_group = READ_ONCE(last_groups[hash]);
 		ac->ac_g_ex.fe_start = -1;
 		ac->ac_flags &= ~EXT4_MB_HINT_TRY_GOAL;
 	}
@@ -3116,32 +3239,32 @@ out:
 	return err;
 }
 
-static void *ext4_mb_seq_groups_start(struct seq_file *seq, loff_t *pos)
+__unsafe static void *ext4_mb_seq_groups_start(struct seq_file *seq, loff_t *pos)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	ext4_group_t group;
 
 	if (*pos < 0 || *pos >= ext4_get_groups_count(sb))
 		return NULL;
 	group = *pos + 1;
-	return (void *) ((unsigned long) group);
+	return __unsafe_forge_single(void *, (unsigned long) group);
 }
 
-static void *ext4_mb_seq_groups_next(struct seq_file *seq, void *v, loff_t *pos)
+__unsafe static void *ext4_mb_seq_groups_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	ext4_group_t group;
 
 	++*pos;
 	if (*pos < 0 || *pos >= ext4_get_groups_count(sb))
 		return NULL;
 	group = *pos + 1;
-	return (void *) ((unsigned long) group);
+	return __unsafe_forge_single(void *, (unsigned long) group);
 }
 
-static int ext4_mb_seq_groups_show(struct seq_file *seq, void *v)
+__unsafe static int ext4_mb_seq_groups_show(struct seq_file *seq, void *v)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	ext4_group_t group = (ext4_group_t) ((unsigned long) v);
 	int i, err;
 	char nbuf[16];
@@ -3184,7 +3307,7 @@ static int ext4_mb_seq_groups_show(struct seq_file *seq, void *v)
 			sg->bb_fragments, sg->bb_first_free);
 	for (i = 0; i <= 13; i++)
 		seq_printf(seq, " %-5u", i <= blocksize_bits + 1 ?
-				sg->bb_counters[i] : 0);
+				safec_grp_bb_counters(sg, blocksize_bits + 2)[i] : 0);
 	seq_puts(seq, " ]");
 	if (EXT4_MB_GRP_BBITMAP_CORRUPT(sg))
 		seq_puts(seq, " Block bitmap corrupted!");
@@ -3203,9 +3326,9 @@ const struct seq_operations ext4_mb_seq_groups_ops = {
 	.show   = ext4_mb_seq_groups_show,
 };
 
-int ext4_seq_mb_stats_show(struct seq_file *seq, void *offset)
+__unsafe int ext4_seq_mb_stats_show(struct seq_file *seq, void *offset)
 {
-	struct super_block *sb = seq->private;
+	struct super_block *__single sb = seq->private;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 
 	seq_puts(seq, "mballoc:\n");
@@ -3306,35 +3429,35 @@ int ext4_seq_mb_stats_show(struct seq_file *seq, void *offset)
 	return 0;
 }
 
-static void *ext4_mb_seq_structs_summary_start(struct seq_file *seq, loff_t *pos)
+__unsafe static void *ext4_mb_seq_structs_summary_start(struct seq_file *seq, loff_t *pos)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	unsigned long position;
 
 	if (*pos < 0 || *pos >= 2*MB_NUM_ORDERS(sb))
 		return NULL;
 	position = *pos + 1;
-	return (void *) ((unsigned long) position);
+	return __unsafe_forge_single(void *, position);
 }
 
-static void *ext4_mb_seq_structs_summary_next(struct seq_file *seq, void *v, loff_t *pos)
+__unsafe static void *ext4_mb_seq_structs_summary_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	unsigned long position;
 
 	++*pos;
 	if (*pos < 0 || *pos >= 2*MB_NUM_ORDERS(sb))
 		return NULL;
 	position = *pos + 1;
-	return (void *) ((unsigned long) position);
+	return __unsafe_forge_single(void *, position);
 }
 
-static int ext4_mb_seq_structs_summary_show(struct seq_file *seq, void *v)
+__unsafe static int ext4_mb_seq_structs_summary_show(struct seq_file *seq, void *v)
 {
-	struct super_block *sb = pde_data(file_inode(seq->file));
+	struct super_block *__single sb = pde_data(file_inode(seq->file));
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	unsigned long position = ((unsigned long) v);
-	struct ext4_group_info *grp;
+	struct ext4_group_info *__single grp;
 	unsigned int count;
 	unsigned long idx;
 
@@ -3345,7 +3468,11 @@ static int ext4_mb_seq_structs_summary_show(struct seq_file *seq, void *v)
 			seq_puts(seq, "avg_fragment_size_lists:\n");
 
 		count = 0;
-		xa_for_each(&sbi->s_mb_avg_fragment_size[position], idx, grp)
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_avg_fragment_size,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		xa_for_each(&xas[position], idx, grp)
 			count++;
 		seq_printf(seq, "\tlist_order_%u_groups: %u\n",
 					(unsigned int)position, count);
@@ -3358,8 +3485,14 @@ static int ext4_mb_seq_structs_summary_show(struct seq_file *seq, void *v)
 		seq_puts(seq, "max_free_order_lists:\n");
 	}
 	count = 0;
-	xa_for_each(&sbi->s_mb_largest_free_orders[position], idx, grp)
-		count++;
+	{
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_largest_free_orders,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		xa_for_each(&xas[position], idx, grp)
+			count++;
+	}
 	seq_printf(seq, "\tlist_order_%u_groups: %u\n",
 		   (unsigned int)position, count);
 
@@ -3390,7 +3523,7 @@ static struct kmem_cache *get_groupinfo_cache(int blocksize_bits)
  * Allocate the top-level s_group_info array for the specified number
  * of groups
  */
-int ext4_mb_alloc_groupinfo(struct super_block *sb, ext4_group_t ngroups)
+__unsafe int ext4_mb_alloc_groupinfo(struct super_block *sb, ext4_group_t ngroups)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	unsigned size;
@@ -3423,14 +3556,14 @@ int ext4_mb_alloc_groupinfo(struct super_block *sb, ext4_group_t ngroups)
 }
 
 /* Create and initialize ext4_group_info data for the given group. */
-int ext4_mb_add_groupinfo(struct super_block *sb, ext4_group_t group,
+__unsafe int ext4_mb_add_groupinfo(struct super_block *sb, ext4_group_t group,
 			  struct ext4_group_desc *desc)
 {
 	int i;
 	int metalen = 0;
 	int idx = group >> EXT4_DESC_PER_BLOCK_BITS(sb);
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
-	struct ext4_group_info **meta_group_info;
+	struct ext4_group_info *__single *__safec_bidi_indexable meta_group_info;
 	struct kmem_cache *cachep = get_groupinfo_cache(sb->s_blocksize_bits);
 
 	/*
@@ -3439,20 +3572,40 @@ int ext4_mb_add_groupinfo(struct super_block *sb, ext4_group_t group,
 	 * to ext4_group_info structures
 	 */
 	if (group % EXT4_DESC_PER_BLOCK(sb) == 0) {
+		void *__safec_nullable raw_meta;
+
 		metalen = sizeof(*meta_group_info) <<
 			EXT4_DESC_PER_BLOCK_BITS(sb);
-		meta_group_info = kmalloc(metalen, GFP_NOFS);
-		if (meta_group_info == NULL) {
+		raw_meta = kmalloc(metalen, GFP_NOFS);
+		if (raw_meta == NULL) {
 			ext4_msg(sb, KERN_ERR, "can't allocate mem "
 				 "for a buddy group");
 			return -ENOMEM;
 		}
 		rcu_read_lock();
-		rcu_dereference(sbi->s_group_info)[idx] = meta_group_info;
+		{
+			struct ext4_group_info ***__bidi_indexable gi =
+				__unsafe_forge_bidi_indexable(
+					struct ext4_group_info ***,
+					rcu_dereference(sbi->s_group_info),
+					(size_t)sbi->s_group_info_size *
+						sizeof(*gi));
+			gi[idx] = raw_meta;
+		}
 		rcu_read_unlock();
 	}
 
-	meta_group_info = sbi_array_rcu_deref(sbi, s_group_info, idx);
+	rcu_read_lock();
+	meta_group_info = __unsafe_forge_bidi_indexable(
+		struct ext4_group_info *__single *,
+		__unsafe_forge_bidi_indexable(
+			struct ext4_group_info ***,
+			rcu_dereference(sbi->s_group_info),
+			(size_t)sbi->s_group_info_size *
+				sizeof(struct ext4_group_info **))[idx],
+		(size_t)EXT4_DESC_PER_BLOCK(sb) *
+			sizeof(struct ext4_group_info *__single));
+	rcu_read_unlock();
 	i = group & (EXT4_DESC_PER_BLOCK(sb) - 1);
 
 	meta_group_info[i] = kmem_cache_zalloc(cachep, GFP_NOFS);
@@ -3500,7 +3653,7 @@ exit_group_info:
 	return -ENOMEM;
 } /* ext4_mb_add_groupinfo */
 
-static int ext4_mb_init_backend(struct super_block *sb)
+__unsafe static int ext4_mb_init_backend(struct super_block *sb)
 {
 	ext4_group_t ngroups = ext4_get_groups_count(sb);
 	ext4_group_t i;
@@ -3589,7 +3742,7 @@ err_freesgi:
 	return -ENOMEM;
 }
 
-static void ext4_groupinfo_destroy_slabs(void)
+__unsafe static void ext4_groupinfo_destroy_slabs(void)
 {
 	int i;
 
@@ -3599,9 +3752,9 @@ static void ext4_groupinfo_destroy_slabs(void)
 	}
 }
 
-static int ext4_groupinfo_create_slab(size_t size)
+__unsafe static int ext4_groupinfo_create_slab(size_t size)
 {
-	static DEFINE_MUTEX(ext4_grpinfo_slab_create_mutex);
+	__unsafe static DEFINE_MUTEX(ext4_grpinfo_slab_create_mutex);
 	int slab_size;
 	int blocksize_bits = order_base_2(size);
 	int cache_index = blocksize_bits - EXT4_MIN_BLOCK_LOG_SIZE;
@@ -3638,7 +3791,7 @@ static int ext4_groupinfo_create_slab(size_t size)
 	return 0;
 }
 
-static void ext4_discard_work(struct work_struct *work)
+__unsafe static void ext4_discard_work(struct work_struct *work)
 {
 	struct ext4_sb_info *sbi = container_of(work,
 			struct ext4_sb_info, s_discard_work);
@@ -3688,31 +3841,43 @@ static void ext4_discard_work(struct work_struct *work)
 		ext4_mb_unload_buddy(&e4b);
 }
 
-static inline void ext4_mb_avg_fragment_size_destroy(struct ext4_sb_info *sbi)
+__unsafe static inline void ext4_mb_avg_fragment_size_destroy(struct ext4_sb_info *sbi)
 {
 	if (!sbi->s_mb_avg_fragment_size)
 		return;
 
-	for (int i = 0; i < MB_NUM_ORDERS(sbi->s_sb); i++)
-		xa_destroy(&sbi->s_mb_avg_fragment_size[i]);
+	{
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_avg_fragment_size,
+				MB_NUM_ORDERS(sbi->s_sb) * sizeof(*xas));
+		for (int i = 0; i < MB_NUM_ORDERS(sbi->s_sb); i++)
+			xa_destroy(&xas[i]);
+	}
 
 	kfree(sbi->s_mb_avg_fragment_size);
 	sbi->s_mb_avg_fragment_size = NULL;
 }
 
-static inline void ext4_mb_largest_free_orders_destroy(struct ext4_sb_info *sbi)
+__unsafe static inline void ext4_mb_largest_free_orders_destroy(struct ext4_sb_info *sbi)
 {
 	if (!sbi->s_mb_largest_free_orders)
 		return;
 
-	for (int i = 0; i < MB_NUM_ORDERS(sbi->s_sb); i++)
-		xa_destroy(&sbi->s_mb_largest_free_orders[i]);
+	{
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_largest_free_orders,
+				MB_NUM_ORDERS(sbi->s_sb) * sizeof(*xas));
+		for (int i = 0; i < MB_NUM_ORDERS(sbi->s_sb); i++)
+			xa_destroy(&xas[i]);
+	}
 
 	kfree(sbi->s_mb_largest_free_orders);
 	sbi->s_mb_largest_free_orders = NULL;
 }
 
-int ext4_mb_init(struct super_block *sb)
+__unsafe int ext4_mb_init(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	unsigned i, j;
@@ -3747,14 +3912,24 @@ int ext4_mb_init(struct super_block *sb)
 	offset = 0;
 	offset_incr = 1 << (sb->s_blocksize_bits - 1);
 	max = sb->s_blocksize << 2;
-	do {
-		sbi->s_mb_offsets[i] = offset;
-		sbi->s_mb_maxs[i] = max;
-		offset += offset_incr;
-		offset_incr = offset_incr >> 1;
-		max = max >> 1;
-		i++;
-	} while (i < MB_NUM_ORDERS(sb));
+	{
+		unsigned short *__bidi_indexable offsets =
+			__unsafe_forge_bidi_indexable(unsigned short *,
+				sbi->s_mb_offsets,
+				MB_NUM_ORDERS(sb) * sizeof(*offsets));
+		unsigned int *__bidi_indexable maxs =
+			__unsafe_forge_bidi_indexable(unsigned int *,
+				sbi->s_mb_maxs,
+				MB_NUM_ORDERS(sb) * sizeof(*maxs));
+		do {
+			offsets[i] = offset;
+			maxs[i] = max;
+			offset += offset_incr;
+			offset_incr = offset_incr >> 1;
+			max = max >> 1;
+			i++;
+		} while (i < MB_NUM_ORDERS(sb));
+	}
 
 	sbi->s_mb_avg_fragment_size =
 		kmalloc_objs(struct xarray, MB_NUM_ORDERS(sb));
@@ -3762,8 +3937,14 @@ int ext4_mb_init(struct super_block *sb)
 		ret = -ENOMEM;
 		goto out;
 	}
-	for (i = 0; i < MB_NUM_ORDERS(sb); i++)
-		xa_init(&sbi->s_mb_avg_fragment_size[i]);
+	{
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_avg_fragment_size,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		for (i = 0; i < MB_NUM_ORDERS(sb); i++)
+			xa_init(&xas[i]);
+	}
 
 	sbi->s_mb_largest_free_orders =
 		kmalloc_objs(struct xarray, MB_NUM_ORDERS(sb));
@@ -3771,8 +3952,14 @@ int ext4_mb_init(struct super_block *sb)
 		ret = -ENOMEM;
 		goto out;
 	}
-	for (i = 0; i < MB_NUM_ORDERS(sb); i++)
-		xa_init(&sbi->s_mb_largest_free_orders[i]);
+	{
+		struct xarray *__bidi_indexable xas =
+			__unsafe_forge_bidi_indexable(struct xarray *,
+				sbi->s_mb_largest_free_orders,
+				MB_NUM_ORDERS(sb) * sizeof(*xas));
+		for (i = 0; i < MB_NUM_ORDERS(sb); i++)
+			xa_init(&xas[i]);
+	}
 
 	spin_lock_init(&sbi->s_md_lock);
 	atomic_set(&sbi->s_mb_free_pending, 0);
@@ -3867,9 +4054,9 @@ out:
 }
 
 /* need to called with the ext4 group lock held */
-static int ext4_mb_cleanup_pa(struct ext4_group_info *grp)
+__unsafe static int ext4_mb_cleanup_pa(struct ext4_group_info *grp)
 {
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 	struct list_head *cur, *tmp;
 	int count = 0;
 
@@ -3882,7 +4069,7 @@ static int ext4_mb_cleanup_pa(struct ext4_group_info *grp)
 	return count;
 }
 
-void ext4_mb_release(struct super_block *sb)
+__unsafe void ext4_mb_release(struct super_block *sb)
 {
 	ext4_group_t ngroups = ext4_get_groups_count(sb);
 	ext4_group_t i;
@@ -4004,11 +4191,16 @@ static void ext4_free_data_in_buddy(struct super_block *sb,
 	EXT4_MB_GRP_CLEAR_TRIMMED(db);
 
 	if (!db->bb_free_root.rb_node) {
+		struct folio *__safec_nullable buddy_folio = e4b.bd_buddy_folio;
+		struct folio *__safec_nullable bitmap_folio = e4b.bd_bitmap_folio;
+
 		/* No more items in the per group rb tree
 		 * balance refcounts from ext4_mb_free_metadata()
 		 */
-		folio_put(e4b.bd_buddy_folio);
-		folio_put(e4b.bd_bitmap_folio);
+		if (buddy_folio)
+			folio_put(buddy_folio);
+		if (bitmap_folio)
+			folio_put(bitmap_folio);
 	}
 	ext4_unlock_group(sb, entry->efd_group);
 	ext4_mb_unload_buddy(&e4b);
@@ -4020,7 +4212,7 @@ static void ext4_free_data_in_buddy(struct super_block *sb,
  * This function is called by the jbd2 layer once the commit has finished,
  * so we know we can free the blocks that were released with that commit.
  */
-void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid)
+__unsafe void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_free_data *entry, *tmp;
@@ -4080,15 +4272,18 @@ void ext4_exit_mballoc(void)
 	 * before destroying the slab cache.
 	 */
 	rcu_barrier();
-	kmem_cache_destroy(ext4_pspace_cachep);
-	kmem_cache_destroy(ext4_ac_cachep);
-	kmem_cache_destroy(ext4_free_data_cachep);
+	if (ext4_pspace_cachep)
+		kmem_cache_destroy(ext4_pspace_cachep);
+	if (ext4_ac_cachep)
+		kmem_cache_destroy(ext4_ac_cachep);
+	if (ext4_free_data_cachep)
+		kmem_cache_destroy(ext4_free_data_cachep);
 	ext4_groupinfo_destroy_slabs();
 }
 
 #define EXT4_MB_BITMAP_MARKED_CHECK 0x0001
 #define EXT4_MB_SYNC_UPDATE 0x0002
-int
+__unsafe int
 ext4_mb_mark_context(handle_t *handle, struct super_block *sb, bool state,
 		     ext4_group_t group, ext4_grpblk_t blkoff,
 		     ext4_grpblk_t len, int flags, ext4_grpblk_t *ret_changed)
@@ -4096,7 +4291,7 @@ ext4_mb_mark_context(handle_t *handle, struct super_block *sb, bool state,
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct buffer_head *bitmap_bh = NULL;
 	struct ext4_group_desc *gdp;
-	struct buffer_head *gdp_bh;
+	struct buffer_head *__single gdp_bh;
 	int err;
 	unsigned int i, already, changed = len;
 
@@ -4166,8 +4361,15 @@ ext4_mb_mark_context(handle_t *handle, struct super_block *sb, bool state,
 
 	if (sbi->s_log_groups_per_flex) {
 		ext4_group_t flex_group = ext4_flex_group(sbi, group);
-		struct flex_groups *fg = sbi_array_rcu_deref(sbi,
-					   s_flex_groups, flex_group);
+		struct flex_groups *fg;
+
+		rcu_read_lock();
+		fg = __unsafe_forge_bidi_indexable(
+				struct flex_groups *__single *,
+				rcu_dereference(sbi->s_flex_groups),
+				(size_t)sbi->s_flex_groups_allocated *
+					sizeof(struct flex_groups *__single))[flex_group];
+		rcu_read_unlock();
 
 		if (state)
 			atomic64_sub(changed, &fg->free_clusters);
@@ -4196,7 +4398,7 @@ out_err:
  * Check quota and mark chosen space (ac->ac_b_ex) non-free in bitmaps
  * Returns 0 if success or error code
  */
-static noinline_for_stack int
+__unsafe static noinline_for_stack int
 ext4_mb_mark_diskspace_used(struct ext4_allocation_context *ac, handle_t *handle)
 {
 	struct ext4_group_desc *gdp;
@@ -4260,7 +4462,7 @@ ext4_mb_mark_diskspace_used(struct ext4_allocation_context *ac, handle_t *handle
  * Idempotent helper for Ext4 fast commit replay path to set the state of
  * blocks in bitmaps and update counters.
  */
-void ext4_mb_mark_bb(struct super_block *sb, ext4_fsblk_t block,
+__unsafe void ext4_mb_mark_bb(struct super_block *sb, ext4_fsblk_t block,
 		     int len, bool state)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -4318,7 +4520,7 @@ void ext4_mb_mark_bb(struct super_block *sb, ext4_fsblk_t block,
 static void ext4_mb_normalize_group_request(struct ext4_allocation_context *ac)
 {
 	struct super_block *sb = ac->ac_sb;
-	struct ext4_locality_group *lg = ac->ac_lg;
+	struct ext4_locality_group *__safec_nullable lg = ac->ac_lg;
 
 	BUG_ON(lg == NULL);
 	ac->ac_g_ex.fe_len = EXT4_SB(sb)->s_mb_group_prealloc;
@@ -4334,7 +4536,7 @@ static void ext4_mb_normalize_group_request(struct ext4_allocation_context *ac)
  * cur_start	The existing start that we are comparing against
  * node	The node of the rb_tree
  */
-static inline struct rb_node*
+__unsafe static inline struct rb_node*
 ext4_mb_pa_rb_next_iter(ext4_lblk_t new_start, ext4_lblk_t cur_start, struct rb_node *node)
 {
 	if (new_start < cur_start)
@@ -4343,7 +4545,7 @@ ext4_mb_pa_rb_next_iter(ext4_lblk_t new_start, ext4_lblk_t cur_start, struct rb_
 		return node->rb_right;
 }
 
-static inline void
+__unsafe static inline void
 ext4_mb_pa_assert_overlap(struct ext4_allocation_context *ac,
 			  ext4_lblk_t start, loff_t end)
 {
@@ -4380,7 +4582,7 @@ ext4_mb_pa_assert_overlap(struct ext4_allocation_context *ac,
  *	start			start of the new range
  *	end			end of the new range
  */
-static inline void
+__unsafe static inline void
 ext4_mb_pa_adjust_overlap(struct ext4_allocation_context *ac,
 			  ext4_lblk_t *start, loff_t *end)
 {
@@ -4727,7 +4929,7 @@ static void ext4_mb_collect_stats(struct ext4_allocation_context *ac)
  * pa_free in ext4_mb_release_context(), but on failure, we've already
  * zeroed out ac->ac_b_ex.fe_len, so group_pa->pa_free is not changed.
  */
-static void ext4_discard_allocated_blocks(struct ext4_allocation_context *ac)
+__unsafe static void ext4_discard_allocated_blocks(struct ext4_allocation_context *ac)
 {
 	struct ext4_prealloc_space *pa = ac->ac_pa;
 	struct ext4_buddy e4b;
@@ -4878,7 +5080,7 @@ ext4_mb_pa_goal_check(struct ext4_allocation_context *ac,
 /*
  * search goal blocks in preallocated space
  */
-static noinline_for_stack bool
+__unsafe static noinline_for_stack bool
 ext4_mb_use_preallocated(struct ext4_allocation_context *ac)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(ac->ac_sb);
@@ -5088,7 +5290,7 @@ void ext4_mb_generate_from_pa(struct super_block *sb, void *bitmap,
 					ext4_group_t group)
 {
 	struct ext4_group_info *grp = ext4_get_group_info(sb, group);
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 	struct list_head *cur;
 	ext4_group_t groupnr;
 	ext4_grpblk_t start;
@@ -5142,7 +5344,7 @@ static void ext4_mb_mark_pa_deleted(struct super_block *sb,
 	}
 }
 
-static inline void ext4_mb_pa_free(struct ext4_prealloc_space *pa)
+__unsafe static inline void ext4_mb_pa_free(struct ext4_prealloc_space *pa)
 {
 	BUG_ON(!pa);
 	BUG_ON(atomic_read(&pa->pa_count));
@@ -5150,9 +5352,9 @@ static inline void ext4_mb_pa_free(struct ext4_prealloc_space *pa)
 	kmem_cache_free(ext4_pspace_cachep, pa);
 }
 
-static void ext4_mb_pa_callback(struct rcu_head *head)
+__unsafe static void ext4_mb_pa_callback(struct rcu_head *head)
 {
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 
 	pa = container_of(head, struct ext4_prealloc_space, u.pa_rcu);
 	ext4_mb_pa_free(pa);
@@ -5162,7 +5364,7 @@ static void ext4_mb_pa_callback(struct rcu_head *head)
  * drops a reference to preallocated space descriptor
  * if this was the last reference and the space is consumed
  */
-static void ext4_mb_put_pa(struct ext4_allocation_context *ac,
+__unsafe static void ext4_mb_put_pa(struct ext4_allocation_context *ac,
 			struct super_block *sb, struct ext4_prealloc_space *pa)
 {
 	ext4_group_t grp;
@@ -5225,7 +5427,7 @@ static void ext4_mb_put_pa(struct ext4_allocation_context *ac,
 	}
 }
 
-static void ext4_mb_pa_rb_insert(struct rb_root *root, struct rb_node *new)
+__unsafe static void ext4_mb_pa_rb_insert(struct rb_root *root, struct rb_node *new)
 {
 	struct rb_node **iter = &root->rb_node, *parent = NULL;
 	struct ext4_prealloc_space *iter_pa, *new_pa;
@@ -5253,12 +5455,12 @@ static void ext4_mb_pa_rb_insert(struct rb_root *root, struct rb_node *new)
 /*
  * creates new preallocated space for given inode
  */
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_new_inode_pa(struct ext4_allocation_context *ac)
 {
 	struct super_block *sb = ac->ac_sb;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 	struct ext4_group_info *grp;
 	struct ext4_inode_info *ei;
 
@@ -5353,12 +5555,12 @@ adjust_bex:
 /*
  * creates new preallocated space for locality group inodes belongs to
  */
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_new_group_pa(struct ext4_allocation_context *ac)
 {
 	struct super_block *sb = ac->ac_sb;
 	struct ext4_locality_group *lg;
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 	struct ext4_group_info *grp;
 
 	/* preallocate only when found space is larger then requested */
@@ -5419,7 +5621,7 @@ static void ext4_mb_new_preallocation(struct ext4_allocation_context *ac)
  * the caller MUST hold group/inode locks.
  * TODO: optimize the case when there are no in-core structures yet
  */
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_release_inode_pa(struct ext4_buddy *e4b, struct buffer_head *bitmap_bh,
 			struct ext4_prealloc_space *pa)
 {
@@ -5471,7 +5673,7 @@ ext4_mb_release_inode_pa(struct ext4_buddy *e4b, struct buffer_head *bitmap_bh,
 	atomic_add(free, &sbi->s_mb_discarded);
 }
 
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_release_group_pa(struct ext4_buddy *e4b,
 				struct ext4_prealloc_space *pa)
 {
@@ -5501,7 +5703,7 @@ ext4_mb_release_group_pa(struct ext4_buddy *e4b,
  * - how many do we discard
  *   1) how many requested
  */
-static noinline_for_stack int
+__unsafe static noinline_for_stack int
 ext4_mb_discard_group_preallocations(struct super_block *sb,
 				     ext4_group_t group, int *busy)
 {
@@ -5610,7 +5812,7 @@ out_dbg:
  *
  * FIXME!! Make sure it is valid at all the call sites
  */
-void ext4_discard_preallocations(struct inode *inode)
+__unsafe void ext4_discard_preallocations(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct super_block *sb = inode->i_sb;
@@ -5718,9 +5920,9 @@ repeat:
 	}
 }
 
-static int ext4_mb_pa_alloc(struct ext4_allocation_context *ac)
+__unsafe static int ext4_mb_pa_alloc(struct ext4_allocation_context *ac)
 {
-	struct ext4_prealloc_space *pa;
+	struct ext4_prealloc_space *__single pa;
 
 	BUG_ON(ext4_pspace_cachep == NULL);
 	pa = kmem_cache_zalloc(ext4_pspace_cachep, GFP_NOFS);
@@ -5731,7 +5933,7 @@ static int ext4_mb_pa_alloc(struct ext4_allocation_context *ac)
 	return 0;
 }
 
-static void ext4_mb_pa_put_free(struct ext4_allocation_context *ac)
+__unsafe static void ext4_mb_pa_put_free(struct ext4_allocation_context *ac)
 {
 	struct ext4_prealloc_space *pa = ac->ac_pa;
 
@@ -5759,7 +5961,7 @@ static inline void ext4_mb_show_pa(struct super_block *sb)
 	mb_debug(sb, "groups: ");
 	for (i = 0; i < ngroups; i++) {
 		struct ext4_group_info *grp = ext4_get_group_info(sb, i);
-		struct ext4_prealloc_space *pa;
+		struct ext4_prealloc_space *__single pa;
 		ext4_grpblk_t start;
 		struct list_head *cur;
 
@@ -5876,16 +6078,21 @@ static void ext4_mb_group_or_file(struct ext4_allocation_context *ac)
 	 * per cpu locality group is to reduce the contention between block
 	 * request from multiple CPUs.
 	 */
-	ac->ac_lg = raw_cpu_ptr(sbi->s_locality_groups);
+	{
+		struct ext4_locality_group *__safec_nullable lg =
+			raw_cpu_ptr(sbi->s_locality_groups);
 
-	/* we're going to use group allocation */
-	ac->ac_flags |= EXT4_MB_HINT_GROUP_ALLOC;
+		ac->ac_lg = lg;
+		/* we're going to use group allocation */
+		ac->ac_flags |= EXT4_MB_HINT_GROUP_ALLOC;
 
-	/* serialize all allocations in the group */
-	mutex_lock(&ac->ac_lg->lg_mutex);
+		/* serialize all allocations in the group */
+		if (lg)
+			mutex_lock(&lg->lg_mutex);
+	}
 }
 
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_initialize_context(struct ext4_allocation_context *ac,
 				struct ext4_allocation_request *ar)
 {
@@ -5937,7 +6144,7 @@ ext4_mb_initialize_context(struct ext4_allocation_context *ac,
 			inode_is_open_for_write(ar->inode) ? "" : "non-");
 }
 
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_discard_lg_preallocations(struct super_block *sb,
 					struct ext4_locality_group *lg,
 					int order, int total_entries)
@@ -6021,13 +6228,14 @@ ext4_mb_discard_lg_preallocations(struct super_block *sb,
  * which can cause the lg_prealloc_list to be updated.
  */
 
-static void ext4_mb_add_n_trim(struct ext4_allocation_context *ac)
+__unsafe static void ext4_mb_add_n_trim(struct ext4_allocation_context *ac)
 {
 	int order, added = 0, lg_prealloc_count = 1;
 	struct super_block *sb = ac->ac_sb;
-	struct ext4_locality_group *lg = ac->ac_lg;
+	struct ext4_locality_group *__safec_nullable lg = ac->ac_lg;
 	struct ext4_prealloc_space *tmp_pa, *pa = ac->ac_pa;
 
+	BUG_ON(!lg);
 	order = fls(pa->pa_free) - 1;
 	if (order > PREALLOC_TB_SIZE - 1)
 		/* The max size of hash table is PREALLOC_TB_SIZE */
@@ -6069,7 +6277,7 @@ static void ext4_mb_add_n_trim(struct ext4_allocation_context *ac)
 /*
  * release all resource we used in allocation
  */
-static void ext4_mb_release_context(struct ext4_allocation_context *ac)
+__unsafe static void ext4_mb_release_context(struct ext4_allocation_context *ac)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(ac->ac_sb);
 	struct ext4_prealloc_space *pa = ac->ac_pa;
@@ -6103,8 +6311,12 @@ static void ext4_mb_release_context(struct ext4_allocation_context *ac)
 		folio_put(ac->ac_bitmap_folio);
 	if (ac->ac_buddy_folio)
 		folio_put(ac->ac_buddy_folio);
-	if (ac->ac_flags & EXT4_MB_HINT_GROUP_ALLOC)
-		mutex_unlock(&ac->ac_lg->lg_mutex);
+	if (ac->ac_flags & EXT4_MB_HINT_GROUP_ALLOC) {
+		struct ext4_locality_group *__safec_nullable lg = ac->ac_lg;
+
+		if (lg)
+			mutex_unlock(&lg->lg_mutex);
+	}
 	ext4_mb_collect_stats(ac);
 }
 
@@ -6232,10 +6444,10 @@ ext4_mb_new_blocks_simple(struct ext4_allocation_request *ar, int *errp)
  * it tries to use preallocation first, then falls back
  * to usual allocation
  */
-ext4_fsblk_t ext4_mb_new_blocks(handle_t *handle,
+__unsafe ext4_fsblk_t ext4_mb_new_blocks(handle_t *handle,
 				struct ext4_allocation_request *ar, int *errp)
 {
-	struct ext4_allocation_context *ac = NULL;
+	struct ext4_allocation_context *__single ac = NULL;
 	struct ext4_sb_info *sbi;
 	struct super_block *sb;
 	ext4_fsblk_t block = 0;
@@ -6392,7 +6604,7 @@ ext4_freed_extents_can_be_merged(struct ext4_free_data *entry1,
 	return true;
 }
 
-static inline void
+__unsafe static inline void
 ext4_merge_freed_extents(struct ext4_sb_info *sbi, struct rb_root *root,
 			 struct ext4_free_data *entry1,
 			 struct ext4_free_data *entry2)
@@ -6437,7 +6649,7 @@ ext4_try_merge_freed_extent_next(struct ext4_sb_info *sbi, struct rb_root *root,
 		ext4_merge_freed_extents(sbi, root, entry, next);
 }
 
-static noinline_for_stack void
+__unsafe static noinline_for_stack void
 ext4_mb_free_metadata(handle_t *handle, struct ext4_buddy *e4b,
 		      struct ext4_free_data *new_entry)
 {
@@ -6535,7 +6747,7 @@ static void ext4_free_blocks_simple(struct inode *inode, ext4_fsblk_t block,
  * @count:		number of blocks to be freed
  * @flags:		flags used by ext4_free_blocks
  */
-static void ext4_mb_clear_bb(handle_t *handle, struct inode *inode,
+__unsafe static void ext4_mb_clear_bb(handle_t *handle, struct inode *inode,
 			       ext4_fsblk_t block, unsigned long count,
 			       int flags)
 {
@@ -6621,7 +6833,7 @@ do_more:
 	if (ext4_handle_valid(handle) &&
 	    ((flags & EXT4_FREE_BLOCKS_METADATA) ||
 	     !ext4_should_writeback_data(inode))) {
-		struct ext4_free_data *new_entry;
+		struct ext4_free_data *__single new_entry;
 		/*
 		 * We use __GFP_NOFAIL because ext4_free_blocks() is not allowed
 		 * to fail.
@@ -6802,7 +7014,7 @@ void ext4_free_blocks(handle_t *handle, struct inode *inode,
  *
  * This marks the blocks as free in the bitmap and buddy.
  */
-int ext4_group_add_blocks(handle_t *handle, struct super_block *sb,
+__unsafe int ext4_group_add_blocks(handle_t *handle, struct super_block *sb,
 			 ext4_fsblk_t block, unsigned long count)
 {
 	ext4_group_t block_group;
@@ -6934,7 +7146,7 @@ __releases(ext4_group_lock_ptr(sb, e4b->bd_group))
 {
 	ext4_grpblk_t next, count, free_count, last, origin_start;
 	bool set_trimmed = false;
-	void *bitmap;
+	void *__single bitmap;
 
 	if (unlikely(EXT4_MB_GRP_BBITMAP_CORRUPT(e4b->bd_info)))
 		return 0;
@@ -7136,7 +7348,7 @@ out:
 }
 
 /* Iterate all the free extents in the group. */
-int
+__unsafe int
 ext4_mballoc_query_range(
 	struct super_block		*sb,
 	ext4_group_t			group,
@@ -7146,7 +7358,7 @@ ext4_mballoc_query_range(
 	ext4_mballoc_query_range_fn	formatter,
 	void				*priv)
 {
-	void				*bitmap;
+	void				*__single bitmap;
 	ext4_grpblk_t			start, next;
 	struct ext4_buddy		e4b;
 	int				error;

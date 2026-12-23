@@ -13,7 +13,7 @@ static int init_alloc_hint(struct sbitmap *sb, gfp_t flags)
 {
 	unsigned depth = sb->depth;
 
-	sb->alloc_hint = alloc_percpu_gfp(unsigned int, flags);
+	__unsafe { sb->alloc_hint = alloc_percpu_gfp(unsigned int, flags); }
 	if (!sb->alloc_hint)
 		return -ENOMEM;
 
@@ -93,7 +93,7 @@ static inline bool sbitmap_deferred_clear(struct sbitmap_word *map,
 	/*
 	 * Now clear the masked bits in our free word
 	 */
-	atomic_long_andnot(mask, (atomic_long_t *)&map->word);
+	__unsafe { atomic_long_andnot(mask, (atomic_long_t *)&map->word); }
 	BUILD_BUG_ON(sizeof(atomic_long_t) != sizeof(map->word));
 	return true;
 }
@@ -126,13 +126,16 @@ int sbitmap_init_node(struct sbitmap *sb, unsigned int depth, int shift,
 			if (init_alloc_hint(sb, flags))
 				return -ENOMEM;
 		} else {
-			sb->alloc_hint = NULL;
+			__unsafe { sb->alloc_hint = NULL; }
 		}
-		{
+		__unsafe {
 			struct sbitmap_word *__bidi_indexable map =
 				kvzalloc_node(new_nr * sizeof(*sb->map), flags, node);
+			unsigned int __map_nr = map ? new_nr : 0;
 
-			__safec_set(sb->map, sb->map_nr, map, map ? new_nr : 0);
+			sb->map = __unsafe_forge_bidi_indexable(struct sbitmap_word *, map,
+								__map_nr * sizeof(*sb->map));
+			sb->map_nr = __map_nr;
 		}
 		if (!sb->map) {
 			free_percpu(sb->alloc_hint);
@@ -174,6 +177,8 @@ void sbitmap_resize(struct sbitmap *sb, unsigned int depth)
 	unsigned int bits_per_word = 1U << sb->shift;
 	unsigned int i;
 
+	if (!sb->map)
+		return;
 	for (i = 0; i < sb->map_nr; i++)
 		sbitmap_deferred_clear(&sb->map[i], 0, 0, 0);
 
@@ -265,6 +270,8 @@ static int sbitmap_find_bit(struct sbitmap *sb,
 	unsigned int i;
 	int nr = -1;
 
+	if (!sb->map)
+		return -1;
 	for (i = 0; i < sb->map_nr; i++) {
 		unsigned int depth = __map_depth_with_shallow(sb, index,
 							      shallow_depth);
@@ -370,6 +377,8 @@ bool sbitmap_any_bit_set(const struct sbitmap *sb)
 {
 	unsigned int i;
 
+	if (!sb->map)
+		return false;
 	for (i = 0; i < sb->map_nr; i++) {
 		if (sb->map[i].word & ~sb->map[i].cleared)
 			return true;
@@ -382,6 +391,8 @@ static unsigned int __sbitmap_weight(const struct sbitmap *sb, bool set)
 {
 	unsigned int i, weight = 0;
 
+	if (!sb->map)
+		return 0;
 	for (i = 0; i < sb->map_nr; i++) {
 		const struct sbitmap_word *word = &sb->map[i];
 		unsigned int word_depth = __map_depth(sb, i);
@@ -434,6 +445,8 @@ void sbitmap_bitmap_show(struct sbitmap *sb, struct seq_file *m)
 	unsigned int offset = 0;
 	int i;
 
+	if (!sb->map)
+		return;
 	for (i = 0; i < sb->map_nr; i++) {
 		unsigned long word = READ_ONCE(sb->map[i].word);
 		unsigned long cleared = READ_ONCE(sb->map[i].cleared);
@@ -491,7 +504,7 @@ int sbitmap_queue_init_node(struct sbitmap_queue *sbq, unsigned int depth,
 	atomic_set(&sbq->completion_cnt, 0);
 	atomic_set(&sbq->wakeup_cnt, 0);
 
-	sbq->ws = kzalloc_node(SBQ_WAIT_QUEUES * sizeof(*sbq->ws), flags, node);
+	__unsafe { sbq->ws = kzalloc_node(SBQ_WAIT_QUEUES * sizeof(*sbq->ws), flags, node); }
 	if (!sbq->ws) {
 		sbitmap_free(&sbq->sb);
 		return -ENOMEM;
@@ -556,6 +569,8 @@ unsigned long __sbitmap_queue_get_batch(struct sbitmap_queue *sbq, int nr_tags,
 
 	index = SB_NR_TO_INDEX(sb, hint);
 
+	if (!sb->map)
+		return -1;
 	for (i = 0; i < sb->map_nr; i++) {
 		struct sbitmap_word *map = &sb->map[index];
 		unsigned long get_mask;
@@ -569,12 +584,14 @@ unsigned long __sbitmap_queue_get_batch(struct sbitmap_queue *sbq, int nr_tags,
 
 		nr = find_first_zero_bit(&val, map_depth);
 		if (nr + nr_tags <= map_depth) {
-			atomic_long_t *ptr = (atomic_long_t *) &map->word;
+			__unsafe {
+				atomic_long_t *ptr = (atomic_long_t *) &map->word;
 
-			get_mask = ((1UL << nr_tags) - 1) << nr;
-			while (!atomic_long_try_cmpxchg(ptr, &val,
-							  get_mask | val))
-				;
+				get_mask = ((1UL << nr_tags) - 1) << nr;
+				while (!atomic_long_try_cmpxchg(ptr, &val,
+								  get_mask | val))
+					;
+			}
 			get_mask = (get_mask & ~val) >> nr;
 			if (get_mask) {
 				*offset = nr + (index << sb->shift);
@@ -613,7 +630,7 @@ static void __sbitmap_queue_wake_up(struct sbitmap_queue *sbq, int nr)
 {
 	int i, wake_index, woken;
 
-	if (!atomic_read(&sbq->ws_active))
+	if (!atomic_read(&sbq->ws_active) || !sbq->ws)
 		return;
 
 	wake_index = atomic_read(&sbq->wake_index);
@@ -645,7 +662,7 @@ void sbitmap_queue_wake_up(struct sbitmap_queue *sbq, int nr)
 	unsigned int wake_batch = READ_ONCE(sbq->wake_batch);
 	unsigned int wakeups;
 
-	if (!atomic_read(&sbq->ws_active))
+	if (!atomic_read(&sbq->ws_active) || !sbq->ws)
 		return;
 
 	atomic_add(nr, &sbq->completion_cnt);
@@ -675,30 +692,34 @@ void sbitmap_queue_clear_batch(struct sbitmap_queue *sbq, int offset,
 	unsigned long mask = 0;
 	int i;
 
-	smp_mb__before_atomic();
-	for (i = 0; i < nr_tags; i++) {
-		const int tag = tags[i] - offset;
-		unsigned long *this_addr;
+	__unsafe {
+		const unsigned int *__unsafe_indexable tags_u = tags;
 
-		/* since we're clearing a batch, skip the deferred map */
-		this_addr = &sb->map[SB_NR_TO_INDEX(sb, tag)].word;
-		if (!addr) {
-			addr = this_addr;
-		} else if (addr != this_addr) {
-			atomic_long_andnot(mask, (atomic_long_t *) addr);
-			mask = 0;
-			addr = this_addr;
+		smp_mb__before_atomic();
+		for (i = 0; i < nr_tags; i++) {
+			const int tag = tags_u[i] - offset;
+			unsigned long *this_addr;
+
+			/* since we're clearing a batch, skip the deferred map */
+			this_addr = &sb->map[SB_NR_TO_INDEX(sb, tag)].word;
+			if (!addr) {
+				addr = this_addr;
+			} else if (addr != this_addr) {
+				atomic_long_andnot(mask, (atomic_long_t *) addr);
+				mask = 0;
+				addr = this_addr;
+			}
+			mask |= (1UL << SB_NR_TO_BIT(sb, tag));
 		}
-		mask |= (1UL << SB_NR_TO_BIT(sb, tag));
+
+		if (mask)
+			atomic_long_andnot(mask, (atomic_long_t *) addr);
+
+		smp_mb__after_atomic();
+		sbitmap_queue_wake_up(sbq, nr_tags);
+		sbitmap_update_cpu_hint(&sbq->sb, raw_smp_processor_id(),
+						tags_u[nr_tags - 1] - offset);
 	}
-
-	if (mask)
-		atomic_long_andnot(mask, (atomic_long_t *) addr);
-
-	smp_mb__after_atomic();
-	sbitmap_queue_wake_up(sbq, nr_tags);
-	sbitmap_update_cpu_hint(&sbq->sb, raw_smp_processor_id(),
-					tags[nr_tags - 1] - offset);
 }
 
 void sbitmap_queue_clear(struct sbitmap_queue *sbq, unsigned int nr,
@@ -738,6 +759,8 @@ void sbitmap_queue_wake_all(struct sbitmap_queue *sbq)
 	 * sbitmap_queue_wake_up().
 	 */
 	smp_mb();
+	if (!sbq->ws)
+		return;
 	wake_index = atomic_read(&sbq->wake_index);
 	for (i = 0; i < SBQ_WAIT_QUEUES; i++) {
 		struct sbq_wait_state *ws = &sbq->ws[wake_index];
@@ -772,10 +795,14 @@ void sbitmap_queue_show(struct sbitmap_queue *sbq, struct seq_file *m)
 	seq_printf(m, "ws_active=%d\n", atomic_read(&sbq->ws_active));
 
 	seq_puts(m, "ws={\n");
-	for (i = 0; i < SBQ_WAIT_QUEUES; i++) {
-		struct sbq_wait_state *ws = &sbq->ws[i];
-		seq_printf(m, "\t{.wait=%s},\n",
-			   waitqueue_active(&ws->wait) ? "active" : "inactive");
+	if (sbq->ws) {
+		for (i = 0; i < SBQ_WAIT_QUEUES; i++) {
+			struct sbq_wait_state *ws = &sbq->ws[i];
+			__unsafe {
+				seq_printf(m, "\t{.wait=%s},\n",
+					   waitqueue_active(&ws->wait) ? "active" : "inactive");
+			}
+		}
 	}
 	seq_puts(m, "}\n");
 
@@ -801,7 +828,7 @@ void sbitmap_del_wait_queue(struct sbq_wait *sbq_wait)
 	list_del_init(&sbq_wait->wait.entry);
 	if (sbq_wait->sbq) {
 		atomic_dec(&sbq_wait->sbq->ws_active);
-		sbq_wait->sbq = NULL;
+		__unsafe { sbq_wait->sbq = NULL; }
 	}
 }
 EXPORT_SYMBOL_GPL(sbitmap_del_wait_queue);
@@ -824,7 +851,7 @@ void sbitmap_finish_wait(struct sbitmap_queue *sbq, struct sbq_wait_state *ws,
 	finish_wait(&ws->wait, &sbq_wait->wait);
 	if (sbq_wait->sbq) {
 		atomic_dec(&sbq->ws_active);
-		sbq_wait->sbq = NULL;
+		__unsafe { sbq_wait->sbq = NULL; }
 	}
 }
 EXPORT_SYMBOL_GPL(sbitmap_finish_wait);

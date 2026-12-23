@@ -450,7 +450,7 @@ struct nla_policy;
  * @skip_notify_kernel: Skip selected in-kernel notifications
  */
 struct nl_info {
-	struct nlmsghdr		*_Unchecked nlh;
+	struct nlmsghdr		*_Unchecked __safec_nullable nlh;
 	struct net		*_Unchecked nl_net;
 	u32			portid;
 	u8			skip_notify:1,
@@ -813,7 +813,7 @@ static inline int nlmsg_validate_deprecated(const struct nlmsghdr *nlh,
  *
  * Returns: 1 if a report back to the application is requested.
  */
-static inline int nlmsg_report(const struct nlmsghdr *nlh)
+static inline int nlmsg_report(const struct nlmsghdr *__safec_nullable nlh)
 {
 	return nlh ? !!(nlh->nlmsg_flags & NLM_F_ECHO) : 0;
 }

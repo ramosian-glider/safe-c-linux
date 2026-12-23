@@ -41,12 +41,18 @@ extern int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
 
 static inline u16 cpu_rmap_lookup_index(struct cpu_rmap *rmap, unsigned int cpu)
 {
-	return rmap->near[cpu].index;
+	__unsafe {
+		return rmap->near[cpu].index;
+	}
 }
 
 static inline void *cpu_rmap_lookup_obj(struct cpu_rmap *rmap, unsigned int cpu)
 {
-	return rmap->obj[rmap->near[cpu].index];
+	__unsafe {
+		void *__single *__unsafe_indexable obj = rmap->obj;
+
+		return obj[rmap->near[cpu].index];
+	}
 }
 
 /**

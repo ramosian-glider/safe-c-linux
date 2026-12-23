@@ -26,7 +26,7 @@ static void tcp_gso_tstamp(struct sk_buff *skb, struct sk_buff *gso_skb,
 			return;
 		}
 
-		skb = skb->next;
+		__unsafe { skb = skb->next; }
 		seq += mss;
 	}
 }
@@ -60,26 +60,28 @@ static struct sk_buff *__tcpv4_gso_segment_list_csum(struct sk_buff *segs)
 	struct tcphdr *th2;
 	struct iphdr *iph2;
 
-	seg = segs;
-	th = tcp_hdr(seg);
-	iph = ip_hdr(seg);
-	th2 = tcp_hdr(seg->next);
-	iph2 = ip_hdr(seg->next);
+	__unsafe {
+		seg = segs;
+		th = tcp_hdr(seg);
+		iph = ip_hdr(seg);
+		th2 = tcp_hdr(seg->next);
+		iph2 = ip_hdr(seg->next);
 
-	if (!(*(const u32 *)&th->source ^ *(const u32 *)&th2->source) &&
-	    iph->daddr == iph2->daddr && iph->saddr == iph2->saddr)
-		return segs;
+		if (!(*(const u32 *)&th->source ^ *(const u32 *)&th2->source) &&
+		    iph->daddr == iph2->daddr && iph->saddr == iph2->saddr)
+			return segs;
 
-	while ((seg = seg->next)) {
-		th2 = tcp_hdr(seg);
-		iph2 = ip_hdr(seg);
+		while ((seg = seg->next)) {
+			th2 = tcp_hdr(seg);
+			iph2 = ip_hdr(seg);
 
-		__tcpv4_gso_segment_csum(seg,
-					 &iph2->saddr, iph->saddr,
-					 &th2->source, th->source);
-		__tcpv4_gso_segment_csum(seg,
-					 &iph2->daddr, iph->daddr,
-					 &th2->dest, th->dest);
+			__tcpv4_gso_segment_csum(seg,
+						 &iph2->saddr, iph->saddr,
+						 &th2->source, th->source);
+			__tcpv4_gso_segment_csum(seg,
+						 &iph2->daddr, iph->daddr,
+						 &th2->dest, th->dest);
+		}
 	}
 
 	return segs;
@@ -99,10 +101,10 @@ static struct sk_buff *tcp4_gso_segment(struct sk_buff *skb,
 					netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_TCPV4))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (!pskb_may_pull(skb, sizeof(struct tcphdr)))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST) {
 		int err;
@@ -113,7 +115,7 @@ static struct sk_buff *tcp4_gso_segment(struct sk_buff *skb,
 
 		err = skb_cow_head(skb, 0);
 		if (err < 0)
-			return ERR_PTR(err);
+			__unsafe { return ERR_PTR(err); }
 
 		skb->ip_summed = CHECKSUM_NONE;
 	}
@@ -137,7 +139,9 @@ static struct sk_buff *tcp4_gso_segment(struct sk_buff *skb,
 struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 				netdev_features_t features)
 {
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 	unsigned int sum_truesize = 0;
 	struct tcphdr *th;
 	unsigned int thlen;
@@ -177,7 +181,7 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 		goto out;
 	}
 
-	copy_destructor = gso_skb->destructor == tcp_wfree;
+	__unsafe { copy_destructor = gso_skb->destructor == tcp_wfree; }
 	ooo_okay = gso_skb->ooo_okay;
 	/* All segments but the first should have ooo_okay cleared */
 	skb->ooo_okay = 0;
@@ -193,8 +197,10 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	 * the frame into an MSS multiple and possibly a remainder, both
 	 * cases return a GSO skb. So update the mss now.
 	 */
-	if (skb_is_gso(segs))
-		mss *= skb_shinfo(segs)->gso_segs;
+	__unsafe {
+		if (skb_is_gso(segs))
+			mss *= skb_shinfo(segs)->gso_segs;
+	}
 
 	delta = (__force __wsum)htonl(oldlen + thlen + mss);
 
@@ -209,27 +215,29 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 
 	ecn_cwr_mask = !!(skb_shinfo(gso_skb)->gso_type & SKB_GSO_TCP_ACCECN);
 
-	while (skb->next) {
-		th->fin = th->psh = 0;
-		th->check = newcheck;
+	__unsafe {
+		while (skb->next) {
+			th->fin = th->psh = 0;
+			th->check = newcheck;
 
-		if (skb->ip_summed == CHECKSUM_PARTIAL)
-			gso_reset_checksum(skb, ~th->check);
-		else
-			th->check = gso_make_checksum(skb, ~th->check);
+			if (skb->ip_summed == CHECKSUM_PARTIAL)
+				gso_reset_checksum(skb, ~th->check);
+			else
+				th->check = gso_make_checksum(skb, ~th->check);
 
-		seq += mss;
-		if (copy_destructor) {
-			skb->destructor = gso_skb->destructor;
-			skb->sk = gso_skb->sk;
-			sum_truesize += skb->truesize;
+			seq += mss;
+			if (copy_destructor) {
+				skb->destructor = gso_skb->destructor;
+				skb->sk = gso_skb->sk;
+				sum_truesize += skb->truesize;
+			}
+			skb = skb->next;
+			th = tcp_hdr(skb);
+
+			th->seq = htonl(seq);
+
+			th->cwr &= ecn_cwr_mask;
 		}
-		skb = skb->next;
-		th = tcp_hdr(skb);
-
-		th->seq = htonl(seq);
-
-		th->cwr &= ecn_cwr_mask;
 	}
 
 	/* Following permits TCP Small Queues to work well with GSO :
@@ -240,8 +248,10 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	if (copy_destructor) {
 		int delta;
 
-		swap(gso_skb->sk, skb->sk);
-		swap(gso_skb->destructor, skb->destructor);
+		__unsafe {
+			swap(gso_skb->sk, skb->sk);
+			swap(gso_skb->destructor, skb->destructor);
+		}
 		sum_truesize += skb->truesize;
 		delta = sum_truesize - gso_skb->truesize;
 		/* In some pathological cases, delta can be negative.
@@ -263,7 +273,7 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	else
 		th->check = gso_make_checksum(skb, ~th->check);
 out:
-	return segs;
+	__unsafe { return segs; }
 }
 
 struct sk_buff *tcp_gro_lookup(struct list_head *head, struct tcphdr *th)
@@ -271,20 +281,22 @@ struct sk_buff *tcp_gro_lookup(struct list_head *head, struct tcphdr *th)
 	struct tcphdr *th2;
 	struct sk_buff *p;
 
-	list_for_each_entry(p, head, list) {
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+	__unsafe {
+		list_for_each_entry(p, head, list) {
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		th2 = tcp_hdr(p);
-		if (*(u32 *)&th->source ^ *(u32 *)&th2->source) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
+			th2 = tcp_hdr(p);
+			if (*(u32 *)&th->source ^ *(u32 *)&th2->source) {
+				NAPI_GRO_CB(p)->same_flow = 0;
+				continue;
+			}
+
+			return p;
 		}
-
-		return p;
 	}
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb,
@@ -301,19 +313,21 @@ struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb,
 	int i;
 
 	len = skb_gro_len(skb);
-	flags = tcp_flag_word(th);
+	__unsafe { flags = tcp_flag_word(th); }
 
 	p = tcp_gro_lookup(head, th);
 	if (!p)
 		goto out_check_final;
 
 	th2 = tcp_hdr(p);
-	flush = (__force int)((flags ^ tcp_flag_word(th2)) &
-		  ~(TCP_FLAG_FIN | TCP_FLAG_PSH));
-	flush |= (__force int)(th->ack_seq ^ th2->ack_seq);
-	for (i = sizeof(*th); i < thlen; i += 4)
-		flush |= *(u32 *)((u8 *)th + i) ^
-			 *(u32 *)((u8 *)th2 + i);
+	__unsafe {
+		flush = (__force int)((flags ^ tcp_flag_word(th2)) &
+			  ~(TCP_FLAG_FIN | TCP_FLAG_PSH));
+		flush |= (__force int)(th->ack_seq ^ th2->ack_seq);
+		for (i = sizeof(*th); i < thlen; i += 4)
+			flush |= *(u32 *)((u8 *__unsafe_indexable)th + i) ^
+				 *(u32 *)((u8 *__unsafe_indexable)th2 + i);
+	}
 
 	flush |= gro_receive_network_flush(th, th2, p);
 
@@ -326,7 +340,9 @@ struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb,
 	 * is bigger than our mss.
 	 */
 	if (unlikely(skb_is_gso(skb))) {
-		unsigned int segs = NAPI_GRO_CB(skb)->count;
+		unsigned int segs;
+
+		__unsafe { segs = NAPI_GRO_CB(skb)->count; }
 
 		flush |= (mss != skb_shinfo(skb)->gso_size);
 		flush |= len <= (segs - 1) * mss || len > segs * mss;
@@ -337,18 +353,20 @@ struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb,
 	flush |= (ntohl(th2->seq) + skb_gro_len(p)) ^ ntohl(th->seq);
 	flush |= skb_cmp_decrypted(p, skb);
 
-	if (unlikely(NAPI_GRO_CB(p)->is_flist)) {
-		flush |= (__force int)(flags ^ tcp_flag_word(th2));
-		flush |= skb->ip_summed != p->ip_summed;
-		flush |= skb->csum_level != p->csum_level;
-		flush |= NAPI_GRO_CB(p)->count >= 64;
-		flush |= NAPI_GRO_CB(p)->is_flist != NAPI_GRO_CB(skb)->is_flist;
-		skb_set_network_header(skb, skb_gro_receive_network_offset(skb));
+	__unsafe {
+		if (unlikely(NAPI_GRO_CB(p)->is_flist)) {
+			flush |= (__force int)(flags ^ tcp_flag_word(th2));
+			flush |= skb->ip_summed != p->ip_summed;
+			flush |= skb->csum_level != p->csum_level;
+			flush |= NAPI_GRO_CB(p)->count >= 64;
+			flush |= NAPI_GRO_CB(p)->is_flist != NAPI_GRO_CB(skb)->is_flist;
+			skb_set_network_header(skb, skb_gro_receive_network_offset(skb));
 
-		if (flush || skb_gro_receive_list(p, skb))
-			mss = 1;
+			if (flush || skb_gro_receive_list(p, skb))
+				mss = 1;
 
-		goto out_check_final;
+			goto out_check_final;
+		}
 	}
 
 	if (flush || skb_gro_receive(p, skb)) {
@@ -356,12 +374,12 @@ struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb,
 		goto out_check_final;
 	}
 
-	tcp_flag_word(th2) |= flags & (TCP_FLAG_FIN | TCP_FLAG_PSH);
+	__unsafe { tcp_flag_word(th2) |= flags & (TCP_FLAG_FIN | TCP_FLAG_PSH); }
 
 out_check_final:
 	/* Force a flush if last segment is smaller than mss. */
 	if (unlikely(skb_is_gso(skb)))
-		flush = len != NAPI_GRO_CB(skb)->count * skb_shinfo(skb)->gso_size;
+		__unsafe { flush = len != NAPI_GRO_CB(skb)->count * skb_shinfo(skb)->gso_size; }
 	else
 		flush = len < mss;
 
@@ -369,12 +387,14 @@ out_check_final:
 					TCP_FLAG_RST | TCP_FLAG_SYN |
 					TCP_FLAG_FIN));
 
-	if (p && (!NAPI_GRO_CB(skb)->same_flow || flush))
-		pp = p;
+	__unsafe {
+		if (p && (!NAPI_GRO_CB(skb)->same_flow || flush))
+			pp = p;
 
-	NAPI_GRO_CB(skb)->flush |= (flush != 0);
+		NAPI_GRO_CB(skb)->flush |= (flush != 0);
 
-	return pp;
+		return pp;
+	}
 }
 
 void tcp_gro_complete(struct sk_buff *skb)
@@ -390,7 +410,7 @@ void tcp_gro_complete(struct sk_buff *skb)
 	skb->ip_summed = CHECKSUM_PARTIAL;
 
 	shinfo = skb_shinfo(skb);
-	shinfo->gso_segs = NAPI_GRO_CB(skb)->count;
+	__unsafe { shinfo->gso_segs = NAPI_GRO_CB(skb)->count; }
 
 	if (th->cwr)
 		shinfo->gso_type |= SKB_GSO_TCP_ACCECN;
@@ -400,7 +420,7 @@ EXPORT_SYMBOL(tcp_gro_complete);
 static void tcp4_check_fraglist_gro(struct list_head *head, struct sk_buff *skb,
 				    struct tcphdr *th)
 {
-	const struct iphdr *iph;
+	const struct iphdr *__single iph;
 	struct sk_buff *p;
 	struct sock *sk;
 	struct net *net;
@@ -408,28 +428,32 @@ static void tcp4_check_fraglist_gro(struct list_head *head, struct sk_buff *skb,
 
 	p = tcp_gro_lookup(head, th);
 	if (p) {
-		/* flist GRO applies to consecutive non-GSO skbs */
-		if (!skb_is_gso(skb) || !NAPI_GRO_CB(p)->is_flist) {
-			NAPI_GRO_CB(skb)->is_flist = NAPI_GRO_CB(p)->is_flist;
-			return;
+		__unsafe {
+			/* flist GRO applies to consecutive non-GSO skbs */
+			if (!skb_is_gso(skb) || !NAPI_GRO_CB(p)->is_flist) {
+				NAPI_GRO_CB(skb)->is_flist = NAPI_GRO_CB(p)->is_flist;
+				return;
+			}
+
+			/* Fall back to the regular GRO path */
+			if (NAPI_GRO_CB(p)->count == 1)
+				NAPI_GRO_CB(p)->is_flist = 0;
+
+			NAPI_GRO_CB(skb)->is_flist = 0;
 		}
-
-		/* Fall back to the regular GRO path */
-		if (NAPI_GRO_CB(p)->count == 1)
-			NAPI_GRO_CB(p)->is_flist = 0;
-
-		NAPI_GRO_CB(skb)->is_flist = 0;
 
 		return;
 	}
 
 	inet_get_iif_sdif(skb, &iif, &sdif);
-	iph = skb_gro_network_header(skb);
-	net = dev_net_rcu(skb->dev);
+	__unsafe {
+		iph = skb_gro_network_header(skb);
+		net = dev_net_rcu(skb->dev);
+	}
 	sk = __inet_lookup_established(net, iph->saddr, th->source,
 				       iph->daddr, ntohs(th->dest),
 				       iif, sdif);
-	NAPI_GRO_CB(skb)->is_flist = !sk && !skb_is_gso(skb);
+	__unsafe { NAPI_GRO_CB(skb)->is_flist = !sk && !skb_is_gso(skb); }
 	if (sk)
 		sock_gen_put(sk);
 }
@@ -440,34 +464,48 @@ struct sk_buff *tcp4_gro_receive(struct list_head *head, struct sk_buff *skb)
 	struct tcphdr *th;
 
 	/* Don't bother verifying checksum if we're going to flush anyway. */
-	if (!NAPI_GRO_CB(skb)->flush &&
-	    skb_gro_checksum_validate(skb, IPPROTO_TCP,
-				      inet_gro_compute_pseudo))
-		goto flush;
+	__unsafe {
+		if (!NAPI_GRO_CB(skb)->flush &&
+		    skb_gro_checksum_validate(skb, IPPROTO_TCP,
+					      inet_gro_compute_pseudo))
+			goto flush;
+	}
 
 	th = tcp_gro_pull_header(skb);
 	if (!th)
 		goto flush;
 
-	if (unlikely(skb->dev->features & NETIF_F_GRO_FRAGLIST))
-		tcp4_check_fraglist_gro(head, skb, th);
+	__unsafe {
+		if (unlikely(skb->dev->features & NETIF_F_GRO_FRAGLIST))
+			tcp4_check_fraglist_gro(head, skb, th);
+	}
 
 	return tcp_gro_receive(head, skb, th);
 
 flush:
-	NAPI_GRO_CB(skb)->flush = 1;
-	return NULL;
+	__unsafe {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return NULL;
+	}
 }
 
 INDIRECT_CALLABLE_SCOPE int tcp4_gro_complete(struct sk_buff *skb, int thoff)
 {
-	const u16 offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
-	const struct iphdr *iph = (struct iphdr *)(skb->data + offset);
+	u16 offset;
+	const struct iphdr *__single iph;
 	struct tcphdr *th = tcp_hdr(skb);
+	bool is_flist;
 
-	if (unlikely(NAPI_GRO_CB(skb)->is_flist)) {
+	__unsafe {
+		offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
+		iph = __unsafe_forge_single(const struct iphdr *,
+					    (unsigned char *__unsafe_indexable)skb->data + offset);
+		is_flist = unlikely(NAPI_GRO_CB(skb)->is_flist);
+	}
+
+	if (is_flist) {
 		skb_shinfo(skb)->gso_type |= SKB_GSO_FRAGLIST | SKB_GSO_TCPV4;
-		skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count;
+		__unsafe { skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count; }
 
 		__skb_incr_checksum_unnecessary(skb);
 
@@ -478,8 +516,10 @@ INDIRECT_CALLABLE_SCOPE int tcp4_gro_complete(struct sk_buff *skb, int thoff)
 				  iph->daddr, 0);
 
 	BUILD_BUG_ON(SKB_GSO_TCP_FIXEDID << 1 != SKB_GSO_TCP_FIXEDID_INNER);
-	skb_shinfo(skb)->gso_type |= SKB_GSO_TCPV4 |
-			(NAPI_GRO_CB(skb)->ip_fixedid * SKB_GSO_TCP_FIXEDID);
+	__unsafe {
+		skb_shinfo(skb)->gso_type |= SKB_GSO_TCPV4 |
+				(NAPI_GRO_CB(skb)->ip_fixedid * SKB_GSO_TCP_FIXEDID);
+	}
 
 	tcp_gro_complete(skb);
 	return 0;

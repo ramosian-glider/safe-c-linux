@@ -55,8 +55,8 @@ u8					hpet_blockid; /* OS timer block num */
 bool					hpet_msi_disable;
 
 #if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_GENERIC_MSI_IRQ)
-static DEFINE_PER_CPU(struct hpet_channel *, cpu_hpet_channel);
-static struct irq_domain		*hpet_domain;
+static DEFINE_PER_CPU(struct hpet_channel *__safec_nullable, cpu_hpet_channel);
+__unsafe static struct irq_domain		*__safec_nullable hpet_domain;
 #endif
 
 #ifdef __SAFE_C__
@@ -610,9 +610,9 @@ static void __init hpet_legacy_clockevent_register(struct hpet_channel *hc)
  * HPET MSI Support
  */
 #if defined(CONFIG_X86_LOCAL_APIC) && defined(CONFIG_GENERIC_MSI_IRQ)
-static void hpet_msi_unmask(struct irq_data *data)
+__unsafe static void hpet_msi_unmask(struct irq_data *data)
 {
-	struct hpet_channel *hc = irq_data_get_irq_handler_data(data);
+	struct hpet_channel *__single hc = irq_data_get_irq_handler_data(data);
 	unsigned int cfg;
 
 	cfg = hpet_readl(HPET_Tn_CFG(hc->num));
@@ -620,9 +620,9 @@ static void hpet_msi_unmask(struct irq_data *data)
 	hpet_writel(cfg, HPET_Tn_CFG(hc->num));
 }
 
-static void hpet_msi_mask(struct irq_data *data)
+__unsafe static void hpet_msi_mask(struct irq_data *data)
 {
-	struct hpet_channel *hc = irq_data_get_irq_handler_data(data);
+	struct hpet_channel *__single hc = irq_data_get_irq_handler_data(data);
 	unsigned int cfg;
 
 	cfg = hpet_readl(HPET_Tn_CFG(hc->num));
@@ -636,12 +636,12 @@ static void hpet_msi_write(struct hpet_channel *hc, struct msi_msg *msg)
 	hpet_writel(msg->address_lo, HPET_Tn_ROUTE(hc->num) + 4);
 }
 
-static void hpet_msi_write_msg(struct irq_data *data, struct msi_msg *msg)
+__unsafe static void hpet_msi_write_msg(struct irq_data *data, struct msi_msg *msg)
 {
 	hpet_msi_write(irq_data_get_irq_handler_data(data), msg);
 }
 
-static struct irq_chip hpet_msi_controller __ro_after_init = {
+__unsafe static struct irq_chip hpet_msi_controller __ro_after_init = {
 	.name = "HPET-MSI",
 	.irq_unmask = hpet_msi_unmask,
 	.irq_mask = hpet_msi_mask,
@@ -652,27 +652,29 @@ static struct irq_chip hpet_msi_controller __ro_after_init = {
 	.flags = IRQCHIP_SKIP_SET_WAKE | IRQCHIP_AFFINITY_PRE_STARTUP,
 };
 
-static int hpet_msi_init(struct irq_domain *domain,
+__unsafe static int hpet_msi_init(struct irq_domain *domain,
 			 struct msi_domain_info *info, unsigned int virq,
 			 irq_hw_number_t hwirq, msi_alloc_info_t *arg)
 {
+	if (!info->chip)
+		return -EINVAL;
 	irq_domain_set_info(domain, virq, arg->hwirq, info->chip, NULL,
 			    handle_edge_irq, arg->data, "edge");
 
 	return 0;
 }
 
-static struct msi_domain_ops hpet_msi_domain_ops = {
+__unsafe static struct msi_domain_ops hpet_msi_domain_ops = {
 	.msi_init	= hpet_msi_init,
 };
 
-static struct msi_domain_info hpet_msi_domain_info = {
+__unsafe static struct msi_domain_info hpet_msi_domain_info = {
 	.ops		= &hpet_msi_domain_ops,
 	.chip		= &hpet_msi_controller,
 	.flags		= MSI_FLAG_USE_DEF_DOM_OPS,
 };
 
-static struct irq_domain *hpet_create_irq_domain(int hpet_id)
+__unsafe static struct irq_domain *__safec_nullable hpet_create_irq_domain(int hpet_id)
 {
 	struct msi_domain_info *domain_info;
 	struct irq_domain *parent, *d;
@@ -687,7 +689,11 @@ static struct irq_domain *hpet_create_irq_domain(int hpet_id)
 		return NULL;
 
 	*domain_info = hpet_msi_domain_info;
+#ifdef __SAFE_C__
+	domain_info->data = __unsafe_forge_single(void *, (long)hpet_id);
+#else
 	domain_info->data = (void *)(long)hpet_id;
+#endif
 
 	fn = irq_domain_alloc_named_id_fwnode(hpet_msi_controller.name,
 					      hpet_id);
@@ -724,7 +730,7 @@ static inline int hpet_dev_id(struct irq_domain *domain)
 	return (int)(long)info->data;
 }
 
-static int hpet_assign_irq(struct irq_domain *domain, struct hpet_channel *hc,
+__unsafe static int hpet_assign_irq(struct irq_domain *domain, struct hpet_channel *hc,
 			   int dev_num)
 {
 	struct irq_alloc_info info;
@@ -738,7 +744,7 @@ static int hpet_assign_irq(struct irq_domain *domain, struct hpet_channel *hc,
 	return irq_domain_alloc_irqs(domain, 1, NUMA_NO_NODE, &info);
 }
 
-static int hpet_clkevt_msi_resume(struct clock_event_device *evt)
+__unsafe static int hpet_clkevt_msi_resume(struct clock_event_device *evt)
 {
 	struct hpet_channel *hc = clockevent_to_channel(evt);
 	struct irq_data *__safec_nullable data = irq_get_irq_data(hc->irq);
@@ -754,9 +760,9 @@ static int hpet_clkevt_msi_resume(struct clock_event_device *evt)
 	return 0;
 }
 
-static irqreturn_t hpet_msi_interrupt_handler(int irq, void *data)
+__unsafe static irqreturn_t hpet_msi_interrupt_handler(int irq, void *data)
 {
-	struct hpet_channel *hc = data;
+	struct hpet_channel *__single hc = data;
 	struct clock_event_device *evt = &hc->evt;
 
 	if (!evt->event_handler) {
@@ -768,7 +774,7 @@ static irqreturn_t hpet_msi_interrupt_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static int hpet_setup_msi_irq(struct hpet_channel *hc)
+__unsafe static int hpet_setup_msi_irq(struct hpet_channel *hc)
 {
 	if (request_irq(hc->irq, hpet_msi_interrupt_handler,
 			IRQF_TIMER | IRQF_NOBALANCING,
@@ -785,7 +791,7 @@ static int hpet_setup_msi_irq(struct hpet_channel *hc)
 }
 
 /* Invoked from the hotplug callback on @cpu */
-static void init_one_hpet_msi_clockevent(struct hpet_channel *hc, int cpu)
+__unsafe static void init_one_hpet_msi_clockevent(struct hpet_channel *hc, int cpu)
 {
 	struct clock_event_device *evt = &hc->evt;
 
@@ -800,7 +806,7 @@ static void init_one_hpet_msi_clockevent(struct hpet_channel *hc, int cpu)
 					0x7FFFFFFF);
 }
 
-static struct hpet_channel *hpet_get_unused_clockevent(void)
+__unsafe static struct hpet_channel *__safec_nullable hpet_get_unused_clockevent(void)
 {
 	int i;
 
@@ -815,7 +821,7 @@ static struct hpet_channel *hpet_get_unused_clockevent(void)
 	return NULL;
 }
 
-static int hpet_cpuhp_online(unsigned int cpu)
+__unsafe static int hpet_cpuhp_online(unsigned int cpu)
 {
 	struct hpet_channel *hc = hpet_get_unused_clockevent();
 
@@ -824,9 +830,16 @@ static int hpet_cpuhp_online(unsigned int cpu)
 	return 0;
 }
 
-static int hpet_cpuhp_dead(unsigned int cpu)
+__unsafe static struct hpet_channel *__safec_nullable
+__hpet_get_cpu_ch(unsigned int cpu)
 {
-	struct hpet_channel *hc = per_cpu(cpu_hpet_channel, cpu);
+	return __unsafe_forge_single(struct hpet_channel *__safec_nullable,
+				     per_cpu(cpu_hpet_channel, cpu));
+}
+
+__unsafe static int hpet_cpuhp_dead(unsigned int cpu)
+{
+	struct hpet_channel *__single __safec_nullable hc = __hpet_get_cpu_ch(cpu);
 
 	if (!hc)
 		return 0;
@@ -836,7 +849,7 @@ static int hpet_cpuhp_dead(unsigned int cpu)
 	return 0;
 }
 
-static void __init hpet_select_clockevents(void)
+__unsafe static __always_inline void __hpet_select_clockevents_body(void)
 {
 	unsigned int i;
 
@@ -878,6 +891,11 @@ static void __init hpet_select_clockevents(void)
 
 	pr_info("%d channels of %d reserved for per-cpu timers\n",
 		hpet_base.nr_channels, hpet_base.nr_clockevents);
+}
+
+static void __init hpet_select_clockevents(void)
+{
+	__hpet_select_clockevents_body();
 }
 
 #else
@@ -922,11 +940,11 @@ union hpet_lock {
 	u64 lockval;
 };
 
-static union hpet_lock hpet __cacheline_aligned = {
+__unsafe static union hpet_lock hpet __cacheline_aligned = {
 	{ .lock = __ARCH_SPIN_LOCK_UNLOCKED, },
 };
 
-static u64 read_hpet(struct clocksource *cs)
+__unsafe static u64 read_hpet(struct clocksource *cs)
 {
 	unsigned long flags;
 	union hpet_lock old, new;
@@ -984,7 +1002,7 @@ contended:
 /*
  * For UP or 32-bit.
  */
-static u64 read_hpet(struct clocksource *cs)
+__unsafe static u64 read_hpet(struct clocksource *cs)
 {
 	return (u64)hpet_readl(HPET_COUNTER);
 }

@@ -160,9 +160,21 @@ void __init setup_per_cpu_areas(void)
 		panic("cannot initialize percpu area (err=%d)", rc);
 
 	/* alrighty, percpu areas up and running */
-	delta = (unsigned long)pcpu_base_addr - (unsigned long)__per_cpu_start;
+	__unsafe {
+		delta = (unsigned long)pcpu_base_addr - (unsigned long)__per_cpu_start;
+	}
 	for_each_possible_cpu(cpu) {
-		per_cpu_offset(cpu) = delta + pcpu_unit_offsets[cpu];
+		__unsafe {
+			unsigned long *__bidi_indexable unit_offs =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					(void *)pcpu_unit_offsets,
+					sizeof(*pcpu_unit_offsets) * (cpu + 1));
+			unsigned long *__bidi_indexable cpu_offs =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					__per_cpu_offset,
+					sizeof(*__per_cpu_offset) * (cpu + 1));
+			cpu_offs[cpu] = delta + unit_offs[cpu];
+		}
 		per_cpu(this_cpu_off, cpu) = per_cpu_offset(cpu);
 		per_cpu(cpu_number, cpu) = cpu;
 		setup_percpu_segment(cpu);
@@ -174,10 +186,12 @@ void __init setup_per_cpu_areas(void)
 		 * gone.
 		 */
 #ifdef CONFIG_X86_LOCAL_APIC
-		per_cpu(x86_cpu_to_apicid, cpu) =
-			early_per_cpu_map(x86_cpu_to_apicid, cpu);
-		per_cpu(x86_cpu_to_acpiid, cpu) =
-			early_per_cpu_map(x86_cpu_to_acpiid, cpu);
+		__unsafe {
+			per_cpu(x86_cpu_to_apicid, cpu) =
+				early_per_cpu_map(x86_cpu_to_apicid, cpu);
+			per_cpu(x86_cpu_to_acpiid, cpu) =
+				early_per_cpu_map(x86_cpu_to_acpiid, cpu);
+		}
 #endif
 #ifdef CONFIG_NUMA
 		per_cpu(x86_cpu_to_node_map, cpu) =
@@ -202,8 +216,10 @@ void __init setup_per_cpu_areas(void)
 
 	/* indicate the early static arrays will soon be gone */
 #ifdef CONFIG_X86_LOCAL_APIC
-	early_per_cpu_ptr(x86_cpu_to_apicid) = NULL;
-	early_per_cpu_ptr(x86_cpu_to_acpiid) = NULL;
+	__unsafe {
+		early_per_cpu_ptr(x86_cpu_to_apicid) = NULL;
+		early_per_cpu_ptr(x86_cpu_to_acpiid) = NULL;
+	}
 #endif
 #ifdef CONFIG_NUMA
 	early_per_cpu_ptr(x86_cpu_to_node_map) = NULL;

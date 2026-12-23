@@ -141,7 +141,8 @@ struct tnode {
 #define tn_bits kv[0].bits
 };
 
-#define TNODE_SIZE(n)	offsetof(struct tnode, kv[0].tnode[n])
+#define TNODE_SIZE(n)	(offsetof(struct tnode, kv[0].tnode) + \
+			 (n) * sizeof(struct key_vector *))
 #define LEAF_SIZE	TNODE_SIZE(1)
 
 #ifdef CONFIG_IP_FIB_TRIE_STATS
@@ -184,24 +185,52 @@ unsigned int sysctl_fib_sync_mem = 512 * 1024;
 unsigned int sysctl_fib_sync_mem_min = 64 * 1024;
 unsigned int sysctl_fib_sync_mem_max = 64 * 1024 * 1024;
 
-static struct kmem_cache *fn_alias_kmem __ro_after_init;
-static struct kmem_cache *trie_leaf_kmem __ro_after_init;
+static struct kmem_cache *__safec_nullable fn_alias_kmem __ro_after_init;
+static struct kmem_cache *__safec_nullable trie_leaf_kmem __ro_after_init;
 
 static inline struct tnode *tn_info(struct key_vector *kv)
 {
 	return container_of(kv, struct tnode, kv[0]);
 }
 
+#ifdef __SAFE_C__
+static inline struct key_vector __rcu *__safec_nullable __single *__safec_bidi_indexable
+safec_tnode_arr(struct key_vector *tn)
+{
+	__unsafe {
+		size_t n = 1UL << tn->bits;
+
+		return __unsafe_forge_bidi_indexable(
+			struct key_vector __rcu *__safec_nullable __single *,
+			(unsigned long)tn + offsetof(struct key_vector, tnode),
+			n * sizeof(struct key_vector *));
+	}
+}
+#else
+static inline struct key_vector __rcu **safec_tnode_arr(struct key_vector *tn)
+{
+	return tn->tnode;
+}
+#endif
+
 /* caller must hold RTNL */
 #define node_parent(tn) rtnl_dereference(tn_info(tn)->parent)
-#define get_child(tn, i) rtnl_dereference((tn)->tnode[i])
+#define get_child(tn, i) ({ \
+	struct key_vector *__safec_nullable __c; \
+	__unsafe { __c = rtnl_dereference(safec_tnode_arr(tn)[i]); } \
+	__c; \
+})
 
 /* caller must hold RCU read lock or RTNL */
 #define node_parent_rcu(tn) rcu_dereference_rtnl(tn_info(tn)->parent)
-#define get_child_rcu(tn, i) rcu_dereference_rtnl((tn)->tnode[i])
+#define get_child_rcu(tn, i) ({ \
+	struct key_vector *__safec_nullable __c; \
+	__unsafe { __c = rcu_dereference_rtnl(safec_tnode_arr(tn)[i]); } \
+	__c; \
+})
 
 /* wrapper for rcu_assign_pointer */
-static inline void node_set_parent(struct key_vector *n, struct key_vector *tp)
+static inline void node_set_parent(struct key_vector *__safec_nullable n, struct key_vector *tp)
 {
 	if (n)
 		rcu_assign_pointer(tn_info(n)->parent, tp);
@@ -295,7 +324,9 @@ static const int inflate_threshold_root = 30;
 
 static inline void alias_free_mem_rcu(struct fib_alias *fa)
 {
-	kfree_rcu(fa, rcu);
+	__unsafe {
+		kfree_rcu(fa, rcu);
+	}
 }
 
 #define TNODE_VMALLOC_MAX \
@@ -306,14 +337,16 @@ static void __node_free_rcu(struct rcu_head *head)
 	struct tnode *n = container_of(head, struct tnode, rcu);
 
 	if (!n->tn_bits)
-		kmem_cache_free(trie_leaf_kmem, n);
+		__unsafe {
+			kmem_cache_free(trie_leaf_kmem, n);
+		}
 	else
 		kvfree(n);
 }
 
 #define node_free(n) call_rcu(&tn_info(n)->rcu, __node_free_rcu)
 
-static struct tnode *tnode_alloc(int bits)
+static struct tnode *__safec_nullable tnode_alloc(int bits)
 {
 	size_t size;
 
@@ -346,12 +379,14 @@ static inline void empty_child_dec(struct key_vector *n)
 	tn_info(n)->empty_children--;
 }
 
-static struct key_vector *leaf_new(t_key key, struct fib_alias *fa)
+static struct key_vector *__safec_nullable leaf_new(t_key key, struct fib_alias *fa)
 {
 	struct key_vector *l;
-	struct tnode *kv;
+	struct tnode *__single kv;
 
-	kv = kmem_cache_alloc(trie_leaf_kmem, GFP_KERNEL);
+	__unsafe {
+		kv = kmem_cache_alloc(trie_leaf_kmem, GFP_KERNEL);
+	}
 	if (!kv)
 		return NULL;
 
@@ -363,13 +398,15 @@ static struct key_vector *leaf_new(t_key key, struct fib_alias *fa)
 	l->slen = fa->fa_slen;
 
 	/* link leaf to fib alias */
-	INIT_HLIST_HEAD(&l->leaf);
-	hlist_add_head(&fa->fa_list, &l->leaf);
+	__unsafe {
+		INIT_HLIST_HEAD(&l->leaf);
+		hlist_add_head(&fa->fa_list, &l->leaf);
+	}
 
 	return l;
 }
 
-static struct key_vector *tnode_new(t_key key, int pos, int bits)
+static struct key_vector *__safec_nullable tnode_new(t_key key, int pos, int bits)
 {
 	unsigned int shift = pos + bits;
 	struct key_vector *tn;
@@ -402,7 +439,7 @@ static struct key_vector *tnode_new(t_key key, int pos, int bits)
 /* Check whether a tnode 'n' is "full", i.e. it is an internal node
  * and no bits are skipped. See discussion in dyntree paper p. 6
  */
-static inline int tnode_full(struct key_vector *tn, struct key_vector *n)
+static inline int tnode_full(struct key_vector *tn, struct key_vector *__safec_nullable n)
 {
 	return n && ((n->pos + n->bits) == tn->pos) && IS_TNODE(n);
 }
@@ -411,7 +448,7 @@ static inline int tnode_full(struct key_vector *tn, struct key_vector *n)
  * Update the value of full_children and empty_children.
  */
 static void put_child(struct key_vector *tn, unsigned long i,
-		      struct key_vector *n)
+		      struct key_vector *__safec_nullable n)
 {
 	struct key_vector *chi = get_child(tn, i);
 	int isfull, wasfull;
@@ -436,7 +473,9 @@ static void put_child(struct key_vector *tn, unsigned long i,
 	if (n && (tn->slen < n->slen))
 		tn->slen = n->slen;
 
-	rcu_assign_pointer(tn->tnode[i], n);
+	__unsafe {
+		rcu_assign_pointer(safec_tnode_arr(tn)[i], n);
+	}
 }
 
 static void update_children(struct key_vector *tn)
@@ -462,10 +501,12 @@ static void update_children(struct key_vector *tn)
 }
 
 static inline void put_child_root(struct key_vector *tp, t_key key,
-				  struct key_vector *n)
+				  struct key_vector *__safec_nullable n)
 {
 	if (IS_TRIE(tp))
-		rcu_assign_pointer(tp->tnode[0], n);
+		__unsafe {
+			rcu_assign_pointer(safec_tnode_arr(tp)[0], n);
+		}
 	else
 		put_child(tp, get_index(key, tp), n);
 }
@@ -484,14 +525,15 @@ static inline void tnode_free_append(struct key_vector *tn,
 
 static void tnode_free(struct key_vector *tn)
 {
-	struct callback_head *head = &tn_info(tn)->rcu;
+	struct callback_head *__safec_nullable head = &tn_info(tn)->rcu;
 
 	while (head) {
 		head = head->next;
 		tnode_free_size += TNODE_SIZE(1ul << tn->bits);
 		node_free(tn);
 
-		tn = container_of(head, struct tnode, rcu)->kv;
+		if (head)
+			tn = container_of(head, struct tnode, rcu)->kv;
 	}
 
 	if (tnode_free_size >= READ_ONCE(sysctl_fib_sync_mem)) {
@@ -522,14 +564,14 @@ static struct key_vector *replace(struct trie *t,
 		struct key_vector *inode = get_child(tn, --i);
 
 		/* resize child node */
-		if (tnode_full(tn, inode))
+		if (inode && tnode_full(tn, inode))
 			tn = resize(t, inode);
 	}
 
 	return tp;
 }
 
-static struct key_vector *inflate(struct trie *t,
+static struct key_vector *__safec_nullable inflate(struct trie *t,
 				  struct key_vector *oldtnode)
 {
 	struct key_vector *tn;
@@ -625,7 +667,7 @@ notnode:
 	return NULL;
 }
 
-static struct key_vector *halve(struct trie *t,
+static struct key_vector *__safec_nullable halve(struct trie *t,
 				struct key_vector *oldtnode)
 {
 	struct key_vector *tn;
@@ -872,6 +914,8 @@ static struct key_vector *resize(struct trie *t, struct key_vector *tn)
 
 		max_work--;
 		tn = get_child(tp, cindex);
+		if (unlikely(!tn))
+			return tp;
 	}
 
 	/* update parent in case inflate failed */
@@ -895,6 +939,8 @@ static struct key_vector *resize(struct trie *t, struct key_vector *tn)
 
 		max_work--;
 		tn = get_child(tp, cindex);
+		if (unlikely(!tn))
+			return tp;
 	}
 
 	/* Only one child remains */
@@ -928,8 +974,8 @@ static void node_push_suffix(struct key_vector *tn, unsigned char slen)
 }
 
 /* rcu_read_lock needs to be hold by caller from readside */
-static struct key_vector *fib_find_node(struct trie *t,
-					struct key_vector **tp, u32 key)
+static struct key_vector *__safec_nullable fib_find_node(struct trie *t,
+					struct key_vector *__single *tp, u32 key)
 {
 	struct key_vector *pn, *n = t->kv;
 	unsigned long index = 0;
@@ -977,7 +1023,7 @@ static struct key_vector *fib_find_node(struct trie *t,
  * If 'find_first' is set, return the first matching
  * fib alias, regardless of DSCP and priority.
  */
-static struct fib_alias *fib_find_alias(struct hlist_head *fah, u8 slen,
+static struct fib_alias *__safec_nullable fib_find_alias(struct hlist_head *__safec_nullable fah, u8 slen,
 					dscp_t dscp, u32 prio, u32 tb_id,
 					bool find_first)
 {
@@ -1010,11 +1056,12 @@ static struct fib_alias *fib_find_alias(struct hlist_head *fah, u8 slen,
 	return NULL;
 }
 
-static struct fib_alias *
+static struct fib_alias *__safec_nullable
 fib_find_matching_alias(struct net *net, const struct fib_rt_info *fri)
 {
 	u8 slen = KEYLENGTH - fri->dst_len;
-	struct key_vector *l, *tp;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	struct fib_table *tb;
 	struct fib_alias *fa;
 	struct trie *t;
@@ -1023,16 +1070,20 @@ fib_find_matching_alias(struct net *net, const struct fib_rt_info *fri)
 	if (!tb)
 		return NULL;
 
-	t = (struct trie *)tb->tb_data;
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
 	l = fib_find_node(t, &tp, be32_to_cpu(fri->dst));
 	if (!l)
 		return NULL;
 
-	hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
-		if (fa->fa_slen == slen && fa->tb_id == fri->tb_id &&
-		    fa->fa_dscp == fri->dscp && fa->fa_info == fri->fi &&
-		    fa->fa_type == fri->type)
-			return fa;
+	__unsafe {
+		hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
+			if (fa->fa_slen == slen && fa->tb_id == fri->tb_id &&
+			    fa->fa_dscp == fri->dscp && fa->fa_info == fri->fi &&
+			    fa->fa_type == fri->type)
+				return fa;
+		}
 	}
 
 	return NULL;
@@ -1086,7 +1137,9 @@ void fib_alias_hw_flags_set(struct net *net, const struct fib_rt_info *fri)
 		goto errout;
 	}
 
-	rtnl_notify(skb, net, 0, RTNLGRP_IPV4_ROUTE, NULL, GFP_ATOMIC);
+	__unsafe {
+		rtnl_notify(skb, net, 0, RTNLGRP_IPV4_ROUTE, NULL, GFP_ATOMIC);
+	}
 	goto out;
 
 errout:
@@ -1159,24 +1212,26 @@ static int fib_insert_alias(struct trie *t, struct key_vector *tp,
 	if (!l)
 		return fib_insert_node(t, tp, new, key);
 
-	if (fa) {
-		hlist_add_before_rcu(&new->fa_list, &fa->fa_list);
-	} else {
-		struct fib_alias *last;
+	__unsafe {
+		if (fa) {
+			hlist_add_before_rcu(&new->fa_list, &fa->fa_list);
+		} else {
+			struct fib_alias *last;
 
-		hlist_for_each_entry(last, &l->leaf, fa_list) {
-			if (new->fa_slen < last->fa_slen)
-				break;
-			if ((new->fa_slen == last->fa_slen) &&
-			    (new->tb_id > last->tb_id))
-				break;
-			fa = last;
+			hlist_for_each_entry(last, &l->leaf, fa_list) {
+				if (new->fa_slen < last->fa_slen)
+					break;
+				if ((new->fa_slen == last->fa_slen) &&
+				    (new->tb_id > last->tb_id))
+					break;
+				fa = last;
+			}
+
+			if (fa)
+				hlist_add_behind_rcu(&new->fa_list, &fa->fa_list);
+			else
+				hlist_add_head_rcu(&new->fa_list, &l->leaf);
 		}
-
-		if (fa)
-			hlist_add_behind_rcu(&new->fa_list, &fa->fa_list);
-		else
-			hlist_add_head_rcu(&new->fa_list, &l->leaf);
 	}
 
 	/* if we added to the tail node then we need to update slen */
@@ -1195,9 +1250,11 @@ static void fib_remove_alias(struct trie *t, struct key_vector *tp,
 int fib_table_insert(struct net *net, struct fib_table *tb,
 		     struct fib_config *cfg, struct netlink_ext_ack *extack)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct fib_alias *fa, *new_fa;
-	struct key_vector *l, *tp;
+	struct trie *t;
+	struct fib_alias *fa;
+	struct fib_alias *__single new_fa;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	u16 nlflags = NLM_F_EXCL;
 	struct fib_info *fi;
 	u8 plen = cfg->fc_dst_len;
@@ -1205,6 +1262,10 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 	dscp_t dscp;
 	u32 key;
 	int err;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
 
 	key = ntohl(cfg->fc_dst);
 
@@ -1218,8 +1279,10 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 
 	dscp = cfg->fc_dscp;
 	l = fib_find_node(t, &tp, key);
-	fa = l ? fib_find_alias(&l->leaf, slen, dscp, fi->fib_priority,
-				tb->tb_id, false) : NULL;
+	__unsafe {
+		fa = l ? fib_find_alias(&l->leaf, slen, dscp, fi->fib_priority,
+					tb->tb_id, false) : NULL;
+	}
 
 	/* Now fa, if non-NULL, points to the first fib alias
 	 * with the same keys [prefix,dscp,priority], if such key already
@@ -1273,7 +1336,9 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 				goto out;
 			}
 			err = -ENOBUFS;
-			new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
+			__unsafe {
+				new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
+			}
 			if (!new_fa)
 				goto out;
 
@@ -1292,18 +1357,20 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 
 			hlist_replace_rcu(&fa->fa_list, &new_fa->fa_list);
 
-			if (fib_find_alias(&l->leaf, fa->fa_slen, 0, 0,
-					   tb->tb_id, true) == new_fa) {
-				enum fib_event_type fib_event;
+			__unsafe {
+				if (fib_find_alias(&l->leaf, fa->fa_slen, 0, 0,
+						   tb->tb_id, true) == new_fa) {
+					enum fib_event_type fib_event;
 
-				fib_event = FIB_EVENT_ENTRY_REPLACE;
-				err = call_fib_entry_notifiers(net, fib_event,
-							       key, plen,
-							       new_fa, extack);
-				if (err) {
-					hlist_replace_rcu(&new_fa->fa_list,
-							  &fa->fa_list);
-					goto out_free_new_fa;
+					fib_event = FIB_EVENT_ENTRY_REPLACE;
+					err = call_fib_entry_notifiers(net, fib_event,
+								       key, plen,
+								       new_fa, extack);
+					if (err) {
+						hlist_replace_rcu(&new_fa->fa_list,
+								  &fa->fa_list);
+						goto out_free_new_fa;
+					}
 				}
 			}
 
@@ -1336,7 +1403,9 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 
 	nlflags |= NLM_F_CREATE;
 	err = -ENOBUFS;
-	new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
+	__unsafe {
+		new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
+	}
 	if (!new_fa)
 		goto out;
 
@@ -1363,15 +1432,17 @@ int fib_table_insert(struct net *net, struct fib_table *tb,
 		goto out_free_new_fa;
 	}
 
-	if (fib_find_alias(&l->leaf, new_fa->fa_slen, 0, 0, tb->tb_id, true) ==
-	    new_fa) {
-		enum fib_event_type fib_event;
+	__unsafe {
+		if (fib_find_alias(&l->leaf, new_fa->fa_slen, 0, 0, tb->tb_id, true) ==
+		    new_fa) {
+			enum fib_event_type fib_event;
 
-		fib_event = FIB_EVENT_ENTRY_REPLACE;
-		err = call_fib_entry_notifiers(net, fib_event, key, plen,
-					       new_fa, extack);
-		if (err)
-			goto out_remove_new_fa;
+			fib_event = FIB_EVENT_ENTRY_REPLACE;
+			err = call_fib_entry_notifiers(net, fib_event, key, plen,
+						       new_fa, extack);
+			if (err)
+				goto out_remove_new_fa;
+		}
 	}
 
 	if (!plen)
@@ -1421,9 +1492,9 @@ bool fib_lookup_good_nhc(const struct fib_nh_common *nhc, int fib_flags,
 int fib_table_lookup(struct fib_table *tb, const struct flowi4 *flp,
 		     struct fib_result *res, int fib_flags)
 {
-	struct trie *t = (struct trie *) tb->tb_data;
+	struct trie *t;
 #ifdef CONFIG_IP_FIB_TRIE_STATS
-	struct trie_use_stats __percpu *stats = t->stats;
+	struct trie_use_stats __percpu *stats;
 #endif
 	const t_key key = ntohl(flp->daddr);
 	struct key_vector *n, *pn;
@@ -1431,13 +1502,22 @@ int fib_table_lookup(struct fib_table *tb, const struct flowi4 *flp,
 	unsigned long index;
 	t_key cindex;
 
+	__unsafe {
+		t = (struct trie *) tb->tb_data;
+	}
+#ifdef CONFIG_IP_FIB_TRIE_STATS
+	stats = t->stats;
+#endif
+
 	pn = t->kv;
 	cindex = 0;
 
 	n = get_child_rcu(pn, cindex);
 	if (!n) {
-		trace_fib_table_lookup(tb->tb_id, flp, NULL, -EAGAIN,
-				       tb->tb_net);
+		__unsafe {
+			trace_fib_table_lookup(tb->tb_id, flp, NULL, -EAGAIN,
+					       tb->tb_net);
+		}
 		return -EAGAIN;
 	}
 
@@ -1488,7 +1568,16 @@ int fib_table_lookup(struct fib_table *tb, const struct flowi4 *flp,
 	/* Step 2: Sort out leaves and begin backtracing for longest prefix */
 	for (;;) {
 		/* record the pointer where our next node pointer is stored */
-		struct key_vector __rcu **cptr = n->tnode;
+		struct key_vector __rcu *__single *__single cptr;
+
+		__unsafe {
+#ifdef __SAFE_C__
+			cptr = __unsafe_forge_single(struct key_vector __rcu *__single *,
+						     &safec_tnode_arr(n)[0]);
+#else
+			cptr = (struct key_vector __rcu *__single *)n->tnode;
+#endif
+		}
 
 		/* This test verifies that none of the bits that differ
 		 * between the key and the prefix exist in the region of
@@ -1525,9 +1614,11 @@ backtrace:
 				 * further nodes to parse.
 				 */
 				if (IS_TRIE(pn)) {
-					trace_fib_table_lookup(tb->tb_id, flp,
-							       NULL, -EAGAIN,
-							       tb->tb_net);
+					__unsafe {
+						trace_fib_table_lookup(tb->tb_id, flp,
+								       NULL, -EAGAIN,
+								       tb->tb_net);
+					}
 					return -EAGAIN;
 				}
 #ifdef CONFIG_IP_FIB_TRIE_STATS
@@ -1542,7 +1633,14 @@ backtrace:
 			cindex &= cindex - 1;
 
 			/* grab pointer for next child node */
-			cptr = &pn->tnode[cindex];
+			__unsafe {
+#ifdef __SAFE_C__
+				cptr = __unsafe_forge_single(struct key_vector __rcu *__single *,
+							     &safec_tnode_arr(pn)[cindex]);
+#else
+				cptr = &pn->tnode[cindex];
+#endif
+			}
 		}
 	}
 
@@ -1551,75 +1649,77 @@ found:
 	index = key ^ n->key;
 
 	/* Step 3: Process the leaf, if that fails fall back to backtracing */
-	hlist_for_each_entry_rcu(fa, &n->leaf, fa_list) {
-		struct fib_info *fi = fa->fa_info;
-		struct fib_nh_common *nhc;
-		int nhsel, err;
+	__unsafe {
+		hlist_for_each_entry_rcu(fa, &n->leaf, fa_list) {
+			struct fib_info *fi = fa->fa_info;
+			struct fib_nh_common *nhc;
+			int nhsel, err;
 
-		if ((BITS_PER_LONG > KEYLENGTH) || (fa->fa_slen < KEYLENGTH)) {
-			if (index >= (1ul << fa->fa_slen))
+			if ((BITS_PER_LONG > KEYLENGTH) || (fa->fa_slen < KEYLENGTH)) {
+				if (index >= (1ul << fa->fa_slen))
+					continue;
+			}
+			if (fa->fa_dscp && !fib_dscp_masked_match(fa->fa_dscp, flp))
 				continue;
-		}
-		if (fa->fa_dscp && !fib_dscp_masked_match(fa->fa_dscp, flp))
-			continue;
-		/* Paired with WRITE_ONCE() in fib_release_info() */
-		if (READ_ONCE(fi->fib_dead))
-			continue;
-		if (fa->fa_info->fib_scope < flp->flowi4_scope)
-			continue;
-		fib_alias_accessed(fa);
-		err = fib_props[fa->fa_type].error;
-		if (unlikely(err < 0)) {
+			/* Paired with WRITE_ONCE() in fib_release_info() */
+			if (READ_ONCE(fi->fib_dead))
+				continue;
+			if (fa->fa_info->fib_scope < flp->flowi4_scope)
+				continue;
+			fib_alias_accessed(fa);
+			err = fib_props[fa->fa_type].error;
+			if (unlikely(err < 0)) {
 out_reject:
 #ifdef CONFIG_IP_FIB_TRIE_STATS
-			this_cpu_inc(stats->semantic_match_passed);
+				this_cpu_inc(stats->semantic_match_passed);
 #endif
-			trace_fib_table_lookup(tb->tb_id, flp, NULL, err,
-					       tb->tb_net);
-			return err;
-		}
-		if (fi->fib_flags & RTNH_F_DEAD)
-			continue;
+				trace_fib_table_lookup(tb->tb_id, flp, NULL, err,
+						       tb->tb_net);
+				return err;
+			}
+			if (fi->fib_flags & RTNH_F_DEAD)
+				continue;
 
-		if (unlikely(fi->nh)) {
-			if (nexthop_is_blackhole(fi->nh)) {
-				err = fib_props[RTN_BLACKHOLE].error;
-				goto out_reject;
+			if (unlikely(fi->nh)) {
+				if (nexthop_is_blackhole(fi->nh)) {
+					err = fib_props[RTN_BLACKHOLE].error;
+					goto out_reject;
+				}
+
+				nhc = nexthop_get_nhc_lookup(fi->nh, fib_flags, flp,
+							     &nhsel);
+				if (nhc)
+					goto set_result;
+				goto miss;
 			}
 
-			nhc = nexthop_get_nhc_lookup(fi->nh, fib_flags, flp,
-						     &nhsel);
-			if (nhc)
-				goto set_result;
-			goto miss;
-		}
+			for (nhsel = 0; nhsel < fib_info_num_path(fi); nhsel++) {
+				nhc = fib_info_nhc(fi, nhsel);
 
-		for (nhsel = 0; nhsel < fib_info_num_path(fi); nhsel++) {
-			nhc = fib_info_nhc(fi, nhsel);
-
-			if (!fib_lookup_good_nhc(nhc, fib_flags, flp))
-				continue;
+				if (!fib_lookup_good_nhc(nhc, fib_flags, flp))
+					continue;
 set_result:
-			if (!(fib_flags & FIB_LOOKUP_NOREF))
-				refcount_inc(&fi->fib_clntref);
+				if (!(fib_flags & FIB_LOOKUP_NOREF))
+					refcount_inc(&fi->fib_clntref);
 
-			res->prefix = htonl(n->key);
-			res->prefixlen = KEYLENGTH - fa->fa_slen;
-			res->nh_sel = nhsel;
-			res->nhc = nhc;
-			res->type = fa->fa_type;
-			res->scope = fi->fib_scope;
-			res->dscp = fa->fa_dscp;
-			res->fi = fi;
-			res->table = tb;
-			res->fa_head = &n->leaf;
+				res->prefix = htonl(n->key);
+				res->prefixlen = KEYLENGTH - fa->fa_slen;
+				res->nh_sel = nhsel;
+				res->nhc = nhc;
+				res->type = fa->fa_type;
+				res->scope = fi->fib_scope;
+				res->dscp = fa->fa_dscp;
+				res->fi = fi;
+				res->table = tb;
+				res->fa_head = &n->leaf;
 #ifdef CONFIG_IP_FIB_TRIE_STATS
-			this_cpu_inc(stats->semantic_match_passed);
+				this_cpu_inc(stats->semantic_match_passed);
 #endif
-			trace_fib_table_lookup(tb->tb_id, flp, nhc, err,
-					       tb->tb_net);
+				trace_fib_table_lookup(tb->tb_id, flp, nhc, err,
+						       tb->tb_net);
 
-			return err;
+				return err;
+			}
 		}
 	}
 miss:
@@ -1634,8 +1734,13 @@ static void fib_remove_alias(struct trie *t, struct key_vector *tp,
 			     struct key_vector *l, struct fib_alias *old)
 {
 	/* record the location of the previous list_info entry */
-	struct hlist_node **pprev = old->fa_list.pprev;
-	struct fib_alias *fa = hlist_entry(pprev, typeof(*fa), fa_list.next);
+	struct hlist_node *__single *__single pprev;
+	struct fib_alias *fa;
+
+	__unsafe {
+		pprev = old->fa_list.pprev;
+		fa = hlist_entry(pprev, typeof(*fa), fa_list.next);
+	}
 
 	/* remove the fib_alias from the list */
 	hlist_del_rcu(&old->fa_list);
@@ -1643,18 +1748,22 @@ static void fib_remove_alias(struct trie *t, struct key_vector *tp,
 	/* if we emptied the list this leaf will be freed and we can sort
 	 * out parent suffix lengths as a part of trie_rebalance
 	 */
-	if (hlist_empty(&l->leaf)) {
-		if (tp->slen == l->slen)
-			node_pull_suffix(tp, tp->pos);
-		put_child_root(tp, l->key, NULL);
-		node_free(l);
-		trie_rebalance(t, tp);
-		return;
+	__unsafe {
+		if (hlist_empty(&l->leaf)) {
+			if (tp->slen == l->slen)
+				node_pull_suffix(tp, tp->pos);
+			put_child_root(tp, l->key, NULL);
+			node_free(l);
+			trie_rebalance(t, tp);
+			return;
+		}
 	}
 
 	/* only access fa if it is pointing at the last valid hlist_node */
-	if (*pprev)
-		return;
+	__unsafe {
+		if (*pprev)
+			return;
+	}
 
 	/* update the trie with the latest suffix length */
 	l->slen = fa->fa_slen;
@@ -1695,13 +1804,18 @@ static void fib_notify_alias_delete(struct net *net, u32 key,
 int fib_table_delete(struct net *net, struct fib_table *tb,
 		     struct fib_config *cfg, struct netlink_ext_ack *extack)
 {
-	struct trie *t = (struct trie *) tb->tb_data;
+	struct trie *t;
 	struct fib_alias *fa, *fa_to_delete;
-	struct key_vector *l, *tp;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	u8 plen = cfg->fc_dst_len;
 	u8 slen = KEYLENGTH - plen;
 	dscp_t dscp;
 	u32 key;
+
+	__unsafe {
+		t = (struct trie *) tb->tb_data;
+	}
 
 	key = ntohl(cfg->fc_dst);
 
@@ -1710,7 +1824,9 @@ int fib_table_delete(struct net *net, struct fib_table *tb,
 		return -ESRCH;
 
 	dscp = cfg->fc_dscp;
-	fa = fib_find_alias(&l->leaf, slen, dscp, 0, tb->tb_id, false);
+	__unsafe {
+		fa = fib_find_alias(&l->leaf, slen, dscp, 0, tb->tb_id, false);
+	}
 	if (!fa)
 		return -ESRCH;
 
@@ -1743,7 +1859,9 @@ int fib_table_delete(struct net *net, struct fib_table *tb,
 	if (!fa_to_delete)
 		return -ESRCH;
 
-	fib_notify_alias_delete(net, key, &l->leaf, fa_to_delete, extack);
+	__unsafe {
+		fib_notify_alias_delete(net, key, &l->leaf, fa_to_delete, extack);
+	}
 	rtmsg_fib(RTM_DELROUTE, htonl(key), fa_to_delete, plen, tb->tb_id,
 		  &cfg->fc_nlinfo, 0);
 
@@ -1761,7 +1879,7 @@ int fib_table_delete(struct net *net, struct fib_table *tb,
 }
 
 /* Scan for the next leaf starting at the provided key value */
-static struct key_vector *leaf_walk_rcu(struct key_vector **tn, t_key key)
+static struct key_vector *__safec_nullable leaf_walk_rcu(struct key_vector *__single *tn, t_key key)
 {
 	struct key_vector *pn, *n = *tn;
 	unsigned long cindex;
@@ -1824,11 +1942,16 @@ found:
 
 static void fib_trie_free(struct fib_table *tb)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct key_vector *pn = t->kv;
+	struct trie *t;
+	struct key_vector *pn;
 	unsigned long cindex = 1;
 	struct hlist_node *tmp;
 	struct fib_alias *fa;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	pn = t->kv;
 
 	/* walk trie in reverse order and free everything */
 	for (;;) {
@@ -1865,9 +1988,11 @@ static void fib_trie_free(struct fib_table *tb)
 			continue;
 		}
 
-		hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
-			hlist_del_rcu(&fa->fa_list);
-			alias_free_mem_rcu(fa);
+		__unsafe {
+			hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
+				hlist_del_rcu(&fa->fa_list);
+				alias_free_mem_rcu(fa);
+			}
 		}
 
 		put_child_root(pn, n->key, NULL);
@@ -1882,46 +2007,61 @@ static void fib_trie_free(struct fib_table *tb)
 
 struct fib_table *fib_trie_unmerge(struct fib_table *oldtb)
 {
-	struct trie *ot = (struct trie *)oldtb->tb_data;
-	struct key_vector *l, *tp = ot->kv;
+	struct trie *ot;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	struct fib_table *local_tb;
 	struct fib_alias *fa;
 	struct trie *lt;
 	t_key key = 0;
 
-	if (oldtb->tb_data == oldtb->__data)
-		return oldtb;
+	__unsafe {
+		ot = (struct trie *)oldtb->tb_data;
+	}
+	tp = ot->kv;
+
+	__unsafe {
+		if (oldtb->tb_data == oldtb->__data)
+			return oldtb;
+	}
 
 	local_tb = fib_trie_table(oldtb->tb_net, RT_TABLE_LOCAL, NULL);
 	if (!local_tb)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
-	lt = (struct trie *)local_tb->tb_data;
+	__unsafe {
+		lt = (struct trie *)local_tb->tb_data;
+	}
 
 	while ((l = leaf_walk_rcu(&tp, key)) != NULL) {
-		struct key_vector *local_l = NULL, *local_tp;
+		struct key_vector *local_l = NULL;
+		struct key_vector *__single local_tp = NULL;
 
-		hlist_for_each_entry(fa, &l->leaf, fa_list) {
-			struct fib_alias *new_fa;
+		__unsafe {
+			hlist_for_each_entry(fa, &l->leaf, fa_list) {
+				struct fib_alias *__single new_fa;
 
-			if (local_tb->tb_id != fa->tb_id)
-				continue;
+				if (local_tb->tb_id != fa->tb_id)
+					continue;
 
-			/* clone fa for new local table */
-			new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
-			if (!new_fa)
-				goto out;
+				/* clone fa for new local table */
+				new_fa = kmem_cache_alloc(fn_alias_kmem, GFP_KERNEL);
+				if (!new_fa)
+					goto out;
 
-			memcpy(new_fa, fa, sizeof(*fa));
+				memcpy(new_fa, fa, sizeof(*fa));
 
-			/* insert clone into table */
-			if (!local_l)
-				local_l = fib_find_node(lt, &local_tp, l->key);
+				/* insert clone into table */
+				if (!local_l)
+					local_l = fib_find_node(lt, &local_tp, l->key);
 
-			if (fib_insert_alias(lt, local_tp, local_l, new_fa,
-					     NULL, l->key)) {
-				kmem_cache_free(fn_alias_kmem, new_fa);
-				goto out;
+				if (fib_insert_alias(lt, local_tp, local_l, new_fa,
+						     NULL, l->key)) {
+					kmem_cache_free(fn_alias_kmem, new_fa);
+					goto out;
+				}
 			}
 		}
 
@@ -1935,17 +2075,24 @@ struct fib_table *fib_trie_unmerge(struct fib_table *oldtb)
 out:
 	fib_trie_free(local_tb);
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /* Caller must hold RTNL */
 void fib_table_flush_external(struct fib_table *tb)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct key_vector *pn = t->kv;
+	struct trie *t;
+	struct key_vector *pn;
 	unsigned long cindex = 1;
 	struct hlist_node *tmp;
 	struct fib_alias *fa;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	pn = t->kv;
 
 	/* walk trie in reverse order */
 	for (;;) {
@@ -1983,26 +2130,28 @@ void fib_table_flush_external(struct fib_table *tb)
 			continue;
 		}
 
-		hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
-			/* if alias was cloned to local then we just
-			 * need to remove the local copy from main
-			 */
-			if (tb->tb_id != fa->tb_id) {
-				hlist_del_rcu(&fa->fa_list);
-				alias_free_mem_rcu(fa);
-				continue;
+		__unsafe {
+			hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
+				/* if alias was cloned to local then we just
+				 * need to remove the local copy from main
+				 */
+				if (tb->tb_id != fa->tb_id) {
+					hlist_del_rcu(&fa->fa_list);
+					alias_free_mem_rcu(fa);
+					continue;
+				}
+
+				/* record local slen */
+				slen = fa->fa_slen;
 			}
 
-			/* record local slen */
-			slen = fa->fa_slen;
-		}
+			/* update leaf slen */
+			n->slen = slen;
 
-		/* update leaf slen */
-		n->slen = slen;
-
-		if (hlist_empty(&n->leaf)) {
-			put_child_root(pn, n->key, NULL);
-			node_free(n);
+			if (hlist_empty(&n->leaf)) {
+				put_child_root(pn, n->key, NULL);
+				node_free(n);
+			}
 		}
 	}
 }
@@ -2010,13 +2159,18 @@ void fib_table_flush_external(struct fib_table *tb)
 /* Caller must hold RTNL. */
 int fib_table_flush(struct net *net, struct fib_table *tb, bool flush_all)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
+	struct trie *t;
 	struct nl_info info = { .nl_net = net };
-	struct key_vector *pn = t->kv;
+	struct key_vector *pn;
 	unsigned long cindex = 1;
 	struct hlist_node *tmp;
 	struct fib_alias *fa;
 	int found = 0;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	pn = t->kv;
 
 	/* walk trie in reverse order */
 	for (;;) {
@@ -2054,36 +2208,38 @@ int fib_table_flush(struct net *net, struct fib_table *tb, bool flush_all)
 			continue;
 		}
 
-		hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
-			struct fib_info *fi = fa->fa_info;
+		__unsafe {
+			hlist_for_each_entry_safe(fa, tmp, &n->leaf, fa_list) {
+				struct fib_info *fi = fa->fa_info;
 
-			if (!fi || tb->tb_id != fa->tb_id) {
-				slen = fa->fa_slen;
-				continue;
+				if (!fi || tb->tb_id != fa->tb_id) {
+					slen = fa->fa_slen;
+					continue;
+				}
+
+				if (!flush_all && !(fi->fib_flags & RTNH_F_DEAD)) {
+					slen = fa->fa_slen;
+					continue;
+				}
+
+				fib_notify_alias_delete(net, n->key, &n->leaf, fa,
+							NULL);
+				if (fi->pfsrc_removed)
+					rtmsg_fib(RTM_DELROUTE, htonl(n->key), fa,
+						  KEYLENGTH - fa->fa_slen, tb->tb_id, &info, 0);
+				hlist_del_rcu(&fa->fa_list);
+				fib_release_info(fa->fa_info);
+				alias_free_mem_rcu(fa);
+				found++;
 			}
 
-			if (!flush_all && !(fi->fib_flags & RTNH_F_DEAD)) {
-				slen = fa->fa_slen;
-				continue;
+			/* update leaf slen */
+			n->slen = slen;
+
+			if (hlist_empty(&n->leaf)) {
+				put_child_root(pn, n->key, NULL);
+				node_free(n);
 			}
-
-			fib_notify_alias_delete(net, n->key, &n->leaf, fa,
-						NULL);
-			if (fi->pfsrc_removed)
-				rtmsg_fib(RTM_DELROUTE, htonl(n->key), fa,
-					  KEYLENGTH - fa->fa_slen, tb->tb_id, &info, 0);
-			hlist_del_rcu(&fa->fa_list);
-			fib_release_info(fa->fa_info);
-			alias_free_mem_rcu(fa);
-			found++;
-		}
-
-		/* update leaf slen */
-		n->slen = slen;
-
-		if (hlist_empty(&n->leaf)) {
-			put_child_root(pn, n->key, NULL);
-			node_free(n);
 		}
 	}
 
@@ -2095,10 +2251,15 @@ int fib_table_flush(struct net *net, struct fib_table *tb, bool flush_all)
 static void __fib_info_notify_update(struct net *net, struct fib_table *tb,
 				     struct nl_info *info)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct key_vector *pn = t->kv;
+	struct trie *t;
+	struct key_vector *pn;
 	unsigned long cindex = 1;
 	struct fib_alias *fa;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	pn = t->kv;
 
 	for (;;) {
 		struct key_vector *n;
@@ -2127,15 +2288,17 @@ static void __fib_info_notify_update(struct net *net, struct fib_table *tb,
 			continue;
 		}
 
-		hlist_for_each_entry(fa, &n->leaf, fa_list) {
-			struct fib_info *fi = fa->fa_info;
+		__unsafe {
+			hlist_for_each_entry(fa, &n->leaf, fa_list) {
+				struct fib_info *fi = fa->fa_info;
 
-			if (!fi || !fi->nh_updated || fa->tb_id != tb->tb_id)
-				continue;
+				if (!fi || !fi->nh_updated || fa->tb_id != tb->tb_id)
+					continue;
 
-			rtmsg_fib(RTM_NEWROUTE, htonl(n->key), fa,
-				  KEYLENGTH - fa->fa_slen, tb->tb_id,
-				  info, NLM_F_REPLACE);
+				rtmsg_fib(RTM_NEWROUTE, htonl(n->key), fa,
+					  KEYLENGTH - fa->fa_slen, tb->tb_id,
+					  info, NLM_F_REPLACE);
+			}
 		}
 	}
 }
@@ -2145,8 +2308,16 @@ void fib_info_notify_update(struct net *net, struct nl_info *info)
 	unsigned int h;
 
 	for (h = 0; h < FIB_TABLE_HASHSZ; h++) {
-		struct hlist_head *head = &net->ipv4.fib_table_hash[h];
+		struct hlist_head *__bidi_indexable hash;
+		struct hlist_head *head;
 		struct fib_table *tb;
+
+		__unsafe {
+			hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							     net->ipv4.fib_table_hash,
+							     FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+		}
+		head = &hash[h];
 
 		hlist_for_each_entry_rcu(tb, head, tb_hlist, true)
 			__fib_info_notify_update(net, tb, info);
@@ -2161,31 +2332,33 @@ static int fib_leaf_notify(struct key_vector *l, struct fib_table *tb,
 	int last_slen = -1;
 	int err;
 
-	hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
-		struct fib_info *fi = fa->fa_info;
+	__unsafe {
+		hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
+			struct fib_info *fi = fa->fa_info;
 
-		if (!fi)
-			continue;
+			if (!fi)
+				continue;
 
-		/* local and main table can share the same trie,
-		 * so don't notify twice for the same entry.
-		 */
-		if (tb->tb_id != fa->tb_id)
-			continue;
+			/* local and main table can share the same trie,
+			 * so don't notify twice for the same entry.
+			 */
+			if (tb->tb_id != fa->tb_id)
+				continue;
 
-		if (fa->fa_slen == last_slen)
-			continue;
+			if (fa->fa_slen == last_slen)
+				continue;
 
-		if (!fib_info_hold_safe(fa->fa_info))
-			continue;
+			if (!fib_info_hold_safe(fa->fa_info))
+				continue;
 
-		last_slen = fa->fa_slen;
-		err = call_fib_entry_notifier(nb, FIB_EVENT_ENTRY_REPLACE,
-					      l->key, KEYLENGTH - fa->fa_slen,
-					      fa, extack);
-		fib_info_put(fa->fa_info);
-		if (err)
-			return err;
+			last_slen = fa->fa_slen;
+			err = call_fib_entry_notifier(nb, FIB_EVENT_ENTRY_REPLACE,
+						      l->key, KEYLENGTH - fa->fa_slen,
+						      fa, extack);
+			fib_info_put(fa->fa_info);
+			if (err)
+				return err;
+		}
 	}
 	return 0;
 }
@@ -2193,10 +2366,16 @@ static int fib_leaf_notify(struct key_vector *l, struct fib_table *tb,
 static int fib_table_notify(struct fib_table *tb, struct notifier_block *nb,
 			    struct netlink_ext_ack *extack)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct key_vector *l, *tp = t->kv;
+	struct trie *t;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	t_key key = 0;
 	int err;
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	tp = t->kv;
 
 	while ((l = leaf_walk_rcu(&tp, key)) != NULL) {
 		err = fib_leaf_notify(l, tb, nb, extack);
@@ -2218,8 +2397,16 @@ int fib_notify(struct net *net, struct notifier_block *nb,
 	int err;
 
 	for (h = 0; h < FIB_TABLE_HASHSZ; h++) {
-		struct hlist_head *head = &net->ipv4.fib_table_hash[h];
+		struct hlist_head *__bidi_indexable hash;
+		struct hlist_head *head;
 		struct fib_table *tb;
+
+		__unsafe {
+			hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							     net->ipv4.fib_table_hash,
+							     FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+		}
+		head = &hash[h];
 
 		hlist_for_each_entry_rcu(tb, head, tb_hlist) {
 			err = fib_table_notify(tb, nb, extack);
@@ -2265,63 +2452,65 @@ static int fn_trie_dump_leaf(struct key_vector *l, struct fib_table *tb,
 	i = 0;
 
 	/* rcu_read_lock is hold by caller */
-	hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
-		struct fib_info *fi = fa->fa_info;
+	__unsafe {
+		hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
+			struct fib_info *fi = fa->fa_info;
 
-		if (i < s_i)
-			goto next;
-
-		i_fa = 0;
-
-		if (tb->tb_id != fa->tb_id)
-			goto next;
-
-		if (filter->filter_set) {
-			if (filter->rt_type && fa->fa_type != filter->rt_type)
+			if (i < s_i)
 				goto next;
 
-			if ((filter->protocol &&
-			     fi->fib_protocol != filter->protocol))
+			i_fa = 0;
+
+			if (tb->tb_id != fa->tb_id)
 				goto next;
 
-			if (filter->dev &&
-			    !fib_info_nh_uses_dev(fi, filter->dev))
-				goto next;
-		}
+			if (filter->filter_set) {
+				if (filter->rt_type && fa->fa_type != filter->rt_type)
+					goto next;
 
-		if (filter->dump_routes) {
-			if (!s_fa) {
-				struct fib_rt_info fri;
+				if ((filter->protocol &&
+				     fi->fib_protocol != filter->protocol))
+					goto next;
 
-				fri.fi = fi;
-				fri.tb_id = tb->tb_id;
-				fri.dst = xkey;
-				fri.dst_len = KEYLENGTH - fa->fa_slen;
-				fri.dscp = fa->fa_dscp;
-				fri.type = fa->fa_type;
-				fri.offload = READ_ONCE(fa->offload);
-				fri.trap = READ_ONCE(fa->trap);
-				fri.offload_failed = READ_ONCE(fa->offload_failed);
-				err = fib_dump_info(skb,
-						    NETLINK_CB(cb->skb).portid,
-						    cb->nlh->nlmsg_seq,
-						    RTM_NEWROUTE, &fri, flags);
+				if (filter->dev &&
+				    !fib_info_nh_uses_dev(fi, filter->dev))
+					goto next;
+			}
+
+			if (filter->dump_routes) {
+				if (!s_fa) {
+					struct fib_rt_info fri;
+
+					fri.fi = fi;
+					fri.tb_id = tb->tb_id;
+					fri.dst = xkey;
+					fri.dst_len = KEYLENGTH - fa->fa_slen;
+					fri.dscp = fa->fa_dscp;
+					fri.type = fa->fa_type;
+					fri.offload = READ_ONCE(fa->offload);
+					fri.trap = READ_ONCE(fa->trap);
+					fri.offload_failed = READ_ONCE(fa->offload_failed);
+					err = fib_dump_info(skb,
+							    NETLINK_CB(cb->skb).portid,
+							    cb->nlh->nlmsg_seq,
+							    RTM_NEWROUTE, &fri, flags);
+					if (err < 0)
+						goto stop;
+				}
+
+				i_fa++;
+			}
+
+			if (filter->dump_exceptions) {
+				err = fib_dump_info_fnhe(skb, cb, tb->tb_id, fi,
+							 &i_fa, s_fa, flags);
 				if (err < 0)
 					goto stop;
 			}
 
-			i_fa++;
-		}
-
-		if (filter->dump_exceptions) {
-			err = fib_dump_info_fnhe(skb, cb, tb->tb_id, fi,
-						 &i_fa, s_fa, flags);
-			if (err < 0)
-				goto stop;
-		}
-
 next:
-		i++;
+			i++;
+		}
 	}
 
 	cb->args[4] = i;
@@ -2337,13 +2526,19 @@ stop:
 int fib_table_dump(struct fib_table *tb, struct sk_buff *skb,
 		   struct netlink_callback *cb, struct fib_dump_filter *filter)
 {
-	struct trie *t = (struct trie *)tb->tb_data;
-	struct key_vector *l, *tp = t->kv;
+	struct trie *t;
+	struct key_vector *l;
+	struct key_vector *__single tp;
 	/* Dump starting at last key.
 	 * Note: 0.0.0.0/0 (ie default) is first key.
 	 */
 	int count = cb->args[2];
 	t_key key = cb->args[3];
+
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
+	tp = t->kv;
 
 	/* First time here, count and key are both always 0. Count > 0
 	 * and key == 0 means the dump has wrapped around and we are done.
@@ -2401,17 +2596,23 @@ struct fib_table *fib_trie_table(struct net *net, u32 id,
 
 	tb = kzalloc(sz, GFP_KERNEL);
 	if (!tb)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	tb->tb_net = net;
 	tb->tb_id = id;
 	tb->tb_num_default = 0;
-	tb->tb_data = (alias ? alias->__data : tb->__data);
+	__unsafe {
+		tb->tb_data = (alias ? alias->__data : tb->__data);
+	}
 
 	if (alias)
 		return tb;
 
-	t = (struct trie *) tb->tb_data;
+	__unsafe {
+		t = (struct trie *) tb->tb_data;
+	}
 	t->kv[0].pos = KEYLENGTH;
 	t->kv[0].slen = KEYLENGTH;
 #ifdef CONFIG_IP_FIB_TRIE_STATS
@@ -2435,7 +2636,7 @@ struct fib_trie_iter {
 	unsigned int depth;
 };
 
-static struct key_vector *fib_trie_get_next(struct fib_trie_iter *iter)
+static struct key_vector *__safec_nullable fib_trie_get_next(struct fib_trie_iter *iter)
 {
 	unsigned long cindex = iter->index;
 	struct key_vector *pn = iter->tnode;
@@ -2481,8 +2682,8 @@ static struct key_vector *fib_trie_get_next(struct fib_trie_iter *iter)
 	return NULL;
 }
 
-static struct key_vector *fib_trie_get_first(struct fib_trie_iter *iter,
-					     struct trie *t)
+static struct key_vector *__safec_nullable fib_trie_get_first(struct fib_trie_iter *iter,
+					     struct trie *__safec_nullable t)
 {
 	struct key_vector *n, *pn;
 
@@ -2490,7 +2691,9 @@ static struct key_vector *fib_trie_get_first(struct fib_trie_iter *iter,
 		return NULL;
 
 	pn = t->kv;
-	n = rcu_dereference(pn->tnode[0]);
+	__unsafe {
+		n = rcu_dereference(safec_tnode_arr(pn)[0]);
+	}
 	if (!n)
 		return NULL;
 
@@ -2524,8 +2727,10 @@ static void trie_collect_stats(struct trie *t, struct trie_stat *s)
 			if (iter.depth > s->maxdepth)
 				s->maxdepth = iter.depth;
 
-			hlist_for_each_entry_rcu(fa, &n->leaf, fa_list)
-				++s->prefixes;
+			__unsafe {
+				hlist_for_each_entry_rcu(fa, &n->leaf, fa_list)
+					++s->prefixes;
+			}
 		} else {
 			s->tnodes++;
 			if (n->bits < MAX_STAT_DEPTH)
@@ -2622,8 +2827,12 @@ static void fib_table_print(struct seq_file *seq, struct fib_table *tb)
 
 static int fib_triestat_seq_show(struct seq_file *seq, void *v)
 {
-	struct net *net = seq->private;
+	struct net *__single net;
 	unsigned int h;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	seq_printf(seq,
 		   "Basic info: size of leaf:"
@@ -2632,23 +2841,33 @@ static int fib_triestat_seq_show(struct seq_file *seq, void *v)
 
 	rcu_read_lock();
 	for (h = 0; h < FIB_TABLE_HASHSZ; h++) {
-		struct hlist_head *head = &net->ipv4.fib_table_hash[h];
+		struct hlist_head *__bidi_indexable hash;
+		struct hlist_head *head;
 		struct fib_table *tb;
 
-		hlist_for_each_entry_rcu(tb, head, tb_hlist) {
-			struct trie *t = (struct trie *) tb->tb_data;
-			struct trie_stat stat;
+		__unsafe {
+			hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							     net->ipv4.fib_table_hash,
+							     FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+		}
+		head = &hash[h];
 
-			if (!t)
-				continue;
+		__unsafe {
+			hlist_for_each_entry_rcu(tb, head, tb_hlist) {
+				struct trie *t = (struct trie *) tb->tb_data;
+				struct trie_stat stat;
 
-			fib_table_print(seq, tb);
+				if (!t)
+					continue;
 
-			trie_collect_stats(t, &stat);
-			trie_show_stats(seq, &stat);
+				fib_table_print(seq, tb);
+
+				trie_collect_stats(t, &stat);
+				trie_show_stats(seq, &stat);
 #ifdef CONFIG_IP_FIB_TRIE_STATS
-			trie_show_usage(seq, t->stats);
+				trie_show_usage(seq, t->stats);
 #endif
+			}
 		}
 		cond_resched_rcu();
 	}
@@ -2657,22 +2876,37 @@ static int fib_triestat_seq_show(struct seq_file *seq, void *v)
 	return 0;
 }
 
-static struct key_vector *fib_trie_get_idx(struct seq_file *seq, loff_t pos)
+static struct key_vector *__safec_nullable fib_trie_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct fib_trie_iter *iter = seq->private;
+	struct fib_trie_iter *__single iter;
 	struct net *net = seq_file_net(seq);
 	loff_t idx = 0;
 	unsigned int h;
 
+	__unsafe {
+		iter = seq->private;
+	}
+
 	for (h = 0; h < FIB_TABLE_HASHSZ; h++) {
-		struct hlist_head *head = &net->ipv4.fib_table_hash[h];
+		struct hlist_head *__bidi_indexable hash;
+		struct hlist_head *head;
 		struct fib_table *tb;
+
+		__unsafe {
+			hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							     net->ipv4.fib_table_hash,
+							     FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+		}
+		head = &hash[h];
 
 		hlist_for_each_entry_rcu(tb, head, tb_hlist) {
 			struct key_vector *n;
+			struct trie *t;
 
-			for (n = fib_trie_get_first(iter,
-						    (struct trie *) tb->tb_data);
+			__unsafe {
+				t = (struct trie *) tb->tb_data;
+			}
+			for (n = fib_trie_get_first(iter, t);
 			     n; n = fib_trie_get_next(iter))
 				if (pos == idx++) {
 					iter->tb = tb;
@@ -2684,51 +2918,77 @@ static struct key_vector *fib_trie_get_idx(struct seq_file *seq, loff_t pos)
 	return NULL;
 }
 
-static void *fib_trie_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable fib_trie_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(RCU)
 {
 	rcu_read_lock();
-	return fib_trie_get_idx(seq, *pos);
+	__unsafe {
+		return fib_trie_get_idx(seq, *pos);
+	}
 }
 
-static void *fib_trie_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable fib_trie_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct fib_trie_iter *iter = seq->private;
+	struct fib_trie_iter *__single iter;
 	struct net *net = seq_file_net(seq);
-	struct fib_table *tb = iter->tb;
+	struct fib_table *tb;
 	struct hlist_node *tb_node;
 	unsigned int h;
 	struct key_vector *n;
+
+	__unsafe {
+		iter = seq->private;
+	}
+	tb = iter->tb;
 
 	++*pos;
 	/* next node in same table */
 	n = fib_trie_get_next(iter);
 	if (n)
-		return n;
+		__unsafe {
+			return n;
+		}
 
 	/* walk rest of this hash chain */
 	h = tb->tb_id & (FIB_TABLE_HASHSZ - 1);
 	while ((tb_node = rcu_dereference(hlist_next_rcu(&tb->tb_hlist)))) {
+		struct trie *t;
+
 		tb = hlist_entry(tb_node, struct fib_table, tb_hlist);
-		n = fib_trie_get_first(iter, (struct trie *) tb->tb_data);
+		__unsafe {
+			t = (struct trie *) tb->tb_data;
+		}
+		n = fib_trie_get_first(iter, t);
 		if (n)
 			goto found;
 	}
 
 	/* new hash chain */
 	while (++h < FIB_TABLE_HASHSZ) {
-		struct hlist_head *head = &net->ipv4.fib_table_hash[h];
-		hlist_for_each_entry_rcu(tb, head, tb_hlist) {
-			n = fib_trie_get_first(iter, (struct trie *) tb->tb_data);
-			if (n)
-				goto found;
+		struct hlist_head *__bidi_indexable hash;
+		struct hlist_head *head;
+
+		__unsafe {
+			hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							     net->ipv4.fib_table_hash,
+							     FIB_TABLE_HASHSZ * sizeof(struct hlist_head));
+		}
+		head = &hash[h];
+		__unsafe {
+			hlist_for_each_entry_rcu(tb, head, tb_hlist) {
+				n = fib_trie_get_first(iter, (struct trie *) tb->tb_data);
+				if (n)
+					goto found;
+			}
 		}
 	}
 	return NULL;
 
 found:
 	iter->tb = tb;
-	return n;
+	__unsafe {
+		return n;
+	}
 }
 
 static void fib_trie_seq_stop(struct seq_file *seq, void *v)
@@ -2753,7 +3013,9 @@ static inline const char *rtn_scope(char *buf, size_t len, enum rt_scope_t s)
 	case RT_SCOPE_NOWHERE:	return "nowhere";
 	default:
 		snprintf(buf, len, "scope=%d", s);
-		return buf;
+		__unsafe {
+			return __unsafe_forge_null_terminated(const char *, buf);
+		}
 	}
 }
 
@@ -2777,47 +3039,53 @@ static inline const char *rtn_type(char *buf, size_t len, unsigned int t)
 	if (t < __RTN_MAX && rtn_type_names[t])
 		return rtn_type_names[t];
 	snprintf(buf, len, "type %u", t);
-	return buf;
+	__unsafe {
+		return __unsafe_forge_null_terminated(const char *, buf);
+	}
 }
 
 /* Pretty print the trie */
 static int fib_trie_seq_show(struct seq_file *seq, void *v)
 {
-	const struct fib_trie_iter *iter = seq->private;
-	struct key_vector *n = v;
+	const struct fib_trie_iter *__single iter;
+	struct key_vector *__single n;
 
-	if (IS_TRIE(node_parent_rcu(n)))
-		fib_table_print(seq, iter->tb);
+	__unsafe {
+		iter = seq->private;
+		n = v;
+		if (IS_TRIE(node_parent_rcu(n)))
+			fib_table_print(seq, iter->tb);
 
-	if (IS_TNODE(n)) {
-		__be32 prf = htonl(n->key);
+		if (IS_TNODE(n)) {
+			__be32 prf = htonl(n->key);
 
-		seq_indent(seq, iter->depth-1);
-		seq_printf(seq, "  +-- %pI4/%zu %u %u %u\n",
-			   &prf, KEYLENGTH - n->pos - n->bits, n->bits,
-			   tn_info(n)->full_children,
-			   tn_info(n)->empty_children);
-	} else {
-		__be32 val = htonl(n->key);
-		struct fib_alias *fa;
+			seq_indent(seq, iter->depth-1);
+			seq_printf(seq, "  +-- %pI4/%zu %u %u %u\n",
+				   &prf, KEYLENGTH - n->pos - n->bits, n->bits,
+				   tn_info(n)->full_children,
+				   tn_info(n)->empty_children);
+		} else {
+			__be32 val = htonl(n->key);
+			struct fib_alias *fa;
 
-		seq_indent(seq, iter->depth);
-		seq_printf(seq, "  |-- %pI4\n", &val);
+			seq_indent(seq, iter->depth);
+			seq_printf(seq, "  |-- %pI4\n", &val);
 
-		hlist_for_each_entry_rcu(fa, &n->leaf, fa_list) {
-			char buf1[32], buf2[32];
+			hlist_for_each_entry_rcu(fa, &n->leaf, fa_list) {
+				char buf1[32], buf2[32];
 
-			seq_indent(seq, iter->depth + 1);
-			seq_printf(seq, "  /%zu %s %s",
-				   KEYLENGTH - fa->fa_slen,
-				   rtn_scope(buf1, sizeof(buf1),
-					     fa->fa_info->fib_scope),
-				   rtn_type(buf2, sizeof(buf2),
-					    fa->fa_type));
-			if (fa->fa_dscp)
-				seq_printf(seq, " tos=%d",
-					   inet_dscp_to_dsfield(fa->fa_dscp));
-			seq_putc(seq, '\n');
+				seq_indent(seq, iter->depth + 1);
+				seq_printf(seq, "  /%zu %s %s",
+					   KEYLENGTH - fa->fa_slen,
+					   rtn_scope(buf1, sizeof(buf1),
+						     fa->fa_info->fib_scope),
+					   rtn_type(buf2, sizeof(buf2),
+						    fa->fa_type));
+				if (fa->fa_dscp)
+					seq_printf(seq, " tos=%d",
+						   inet_dscp_to_dsfield(fa->fa_dscp));
+				seq_putc(seq, '\n');
+			}
 		}
 	}
 
@@ -2834,15 +3102,16 @@ static const struct seq_operations fib_trie_seq_ops = {
 struct fib_route_iter {
 	struct seq_net_private p;
 	struct fib_table *main_tb;
-	struct key_vector *tnode;
+	struct key_vector *__single tnode;
 	loff_t	pos;
 	t_key	key;
 };
 
-static struct key_vector *fib_route_get_idx(struct fib_route_iter *iter,
+static struct key_vector *__safec_nullable fib_route_get_idx(struct fib_route_iter *iter,
 					    loff_t pos)
 {
-	struct key_vector *l, **tp = &iter->tnode;
+	struct key_vector *l;
+	struct key_vector *__single *tp = &iter->tnode;
 	t_key key;
 
 	/* use cached location of previously found key */
@@ -2873,12 +3142,16 @@ static struct key_vector *fib_route_get_idx(struct fib_route_iter *iter,
 	return l;
 }
 
-static void *fib_route_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable fib_route_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(RCU)
 {
-	struct fib_route_iter *iter = seq->private;
+	struct fib_route_iter *__single iter;
 	struct fib_table *tb;
 	struct trie *t;
+
+	__unsafe {
+		iter = seq->private;
+	}
 
 	rcu_read_lock();
 
@@ -2887,23 +3160,34 @@ static void *fib_route_seq_start(struct seq_file *seq, loff_t *pos)
 		return NULL;
 
 	iter->main_tb = tb;
-	t = (struct trie *)tb->tb_data;
+	__unsafe {
+		t = (struct trie *)tb->tb_data;
+	}
 	iter->tnode = t->kv;
 
 	if (*pos != 0)
-		return fib_route_get_idx(iter, *pos);
+		__unsafe {
+			return fib_route_get_idx(iter, *pos);
+		}
 
 	iter->pos = 0;
 	iter->key = KEY_MAX;
 
-	return SEQ_START_TOKEN;
+	__unsafe {
+		return __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
-static void *fib_route_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable fib_route_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct fib_route_iter *iter = seq->private;
-	struct key_vector *l = NULL;
-	t_key key = iter->key + 1;
+	struct fib_route_iter *__single iter;
+	struct key_vector *__safec_nullable l = NULL;
+	t_key key;
+
+	__unsafe {
+		iter = seq->private;
+	}
+	key = iter->key + 1;
 
 	++*pos;
 
@@ -2918,7 +3202,9 @@ static void *fib_route_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 		iter->pos = 0;
 	}
 
-	return l;
+	__unsafe {
+		return l;
+	}
 }
 
 static void fib_route_seq_stop(struct seq_file *seq, void *v)
@@ -2953,11 +3239,17 @@ static unsigned int fib_flag_trans(int type, __be32 mask, struct fib_info *fi)
  */
 static int fib_route_seq_show(struct seq_file *seq, void *v)
 {
-	struct fib_route_iter *iter = seq->private;
-	struct fib_table *tb = iter->main_tb;
+	struct fib_route_iter *__single iter;
+	struct fib_table *tb;
 	struct fib_alias *fa;
-	struct key_vector *l = v;
+	struct key_vector *__single l;
 	__be32 prefix;
+
+	__unsafe {
+		iter = seq->private;
+		l = v;
+	}
+	tb = iter->main_tb;
 
 	if (v == SEQ_START_TOKEN) {
 		seq_printf(seq, "%-127s\n", "Iface\tDestination\tGateway "
@@ -2968,46 +3260,48 @@ static int fib_route_seq_show(struct seq_file *seq, void *v)
 
 	prefix = htonl(l->key);
 
-	hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
-		struct fib_info *fi = fa->fa_info;
-		__be32 mask = inet_make_mask(KEYLENGTH - fa->fa_slen);
-		unsigned int flags = fib_flag_trans(fa->fa_type, mask, fi);
+	__unsafe {
+		hlist_for_each_entry_rcu(fa, &l->leaf, fa_list) {
+			struct fib_info *fi = fa->fa_info;
+			__be32 mask = inet_make_mask(KEYLENGTH - fa->fa_slen);
+			unsigned int flags = fib_flag_trans(fa->fa_type, mask, fi);
 
-		if ((fa->fa_type == RTN_BROADCAST) ||
-		    (fa->fa_type == RTN_MULTICAST))
-			continue;
+			if ((fa->fa_type == RTN_BROADCAST) ||
+			    (fa->fa_type == RTN_MULTICAST))
+				continue;
 
-		if (fa->tb_id != tb->tb_id)
-			continue;
+			if (fa->tb_id != tb->tb_id)
+				continue;
 
-		seq_setwidth(seq, 127);
+			seq_setwidth(seq, 127);
 
-		if (fi) {
-			struct fib_nh_common *nhc = fib_info_nhc(fi, 0);
-			__be32 gw = 0;
+			if (fi) {
+				struct fib_nh_common *nhc = fib_info_nhc(fi, 0);
+				__be32 gw = 0;
 
-			if (nhc->nhc_gw_family == AF_INET)
-				gw = nhc->nhc_gw.ipv4;
+				if (nhc->nhc_gw_family == AF_INET)
+					gw = nhc->nhc_gw.ipv4;
 
-			seq_printf(seq,
-				   "%s\t%08X\t%08X\t%04X\t%d\t%u\t"
-				   "%u\t%08X\t%d\t%u\t%u",
-				   nhc->nhc_dev ? nhc->nhc_dev->name : "*",
-				   prefix, gw, flags, 0, 0,
-				   fi->fib_priority,
-				   mask,
-				   (fi->fib_advmss ?
-				    fi->fib_advmss + 40 : 0),
-				   fi->fib_window,
-				   fi->fib_rtt >> 3);
-		} else {
-			seq_printf(seq,
-				   "*\t%08X\t%08X\t%04X\t%d\t%u\t"
-				   "%u\t%08X\t%d\t%u\t%u",
-				   prefix, 0, flags, 0, 0, 0,
-				   mask, 0, 0, 0);
+				seq_printf(seq,
+					   "%s\t%08X\t%08X\t%04X\t%d\t%u\t"
+					   "%u\t%08X\t%d\t%u\t%u",
+					   nhc->nhc_dev ? nhc->nhc_dev->name : "*",
+					   prefix, gw, flags, 0, 0,
+					   fi->fib_priority,
+					   mask,
+					   (fi->fib_advmss ?
+					    fi->fib_advmss + 40 : 0),
+					   fi->fib_window,
+					   fi->fib_rtt >> 3);
+			} else {
+				seq_printf(seq,
+					   "*\t%08X\t%08X\t%04X\t%d\t%u\t"
+					   "%u\t%08X\t%d\t%u\t%u",
+					   prefix, 0, flags, 0, 0, 0,
+					   mask, 0, 0, 0);
+			}
+			seq_pad(seq, '\n');
 		}
-		seq_pad(seq, '\n');
 	}
 
 	return 0;
@@ -3022,17 +3316,19 @@ static const struct seq_operations fib_route_seq_ops = {
 
 int __net_init fib_proc_init(struct net *net)
 {
-	if (!proc_create_net("fib_trie", 0444, net->proc_net, &fib_trie_seq_ops,
-			sizeof(struct fib_trie_iter)))
-		goto out1;
+	__unsafe {
+		if (!proc_create_net("fib_trie", 0444, net->proc_net, &fib_trie_seq_ops,
+				sizeof(struct fib_trie_iter)))
+			goto out1;
 
-	if (!proc_create_net_single("fib_triestat", 0444, net->proc_net,
-			fib_triestat_seq_show, NULL))
-		goto out2;
+		if (!proc_create_net_single("fib_triestat", 0444, net->proc_net,
+				fib_triestat_seq_show, NULL))
+			goto out2;
 
-	if (!proc_create_net("route", 0444, net->proc_net, &fib_route_seq_ops,
-			sizeof(struct fib_route_iter)))
-		goto out3;
+		if (!proc_create_net("route", 0444, net->proc_net, &fib_route_seq_ops,
+				sizeof(struct fib_route_iter)))
+			goto out3;
+	}
 
 	return 0;
 

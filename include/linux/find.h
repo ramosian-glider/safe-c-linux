@@ -507,19 +507,19 @@ extern unsigned long find_next_clump8(unsigned long *clump,
 static __always_inline
 unsigned long find_next_zero_bit_le(const void *addr, unsigned long size, unsigned long offset)
 {
-	return find_next_zero_bit(addr, size, offset);
+	__unsafe { return find_next_zero_bit(addr, size, offset); }
 }
 
 static __always_inline
 unsigned long find_next_bit_le(const void *addr, unsigned long size, unsigned long offset)
 {
-	return find_next_bit(addr, size, offset);
+	__unsafe { return find_next_bit(addr, size, offset); }
 }
 
 static __always_inline
 unsigned long find_first_zero_bit_le(const void *addr, unsigned long size)
 {
-	return find_first_zero_bit(addr, size);
+	__unsafe { return find_first_zero_bit(addr, size); }
 }
 
 #elif defined(__BIG_ENDIAN)

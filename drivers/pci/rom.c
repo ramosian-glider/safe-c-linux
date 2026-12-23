@@ -168,7 +168,13 @@ static bool pci_rom_data_struct_valid(struct pci_dev *pdev, void __iomem *pds,
 		return false;
 	}
 
-	data_len = readw(pds + PCI_ROM_DATA_STRUCT_LEN);
+	u8 __iomem *__bidi_indexable pds_b;
+
+	__unsafe {
+		pds_b = __unsafe_forge_bidi_indexable(u8 __iomem *, pds,
+						      PCI_ROM_DATA_STRUCT_LEN + sizeof(u16));
+	}
+	data_len = readw(pds_b + PCI_ROM_DATA_STRUCT_LEN);
 	if (data_len < PCI_ROM_DATA_STRUCT_MIN_LEN || data_len == U16_MAX)
 		return false;
 
@@ -195,11 +201,15 @@ static bool pci_rom_data_struct_valid(struct pci_dev *pdev, void __iomem *pds,
 static size_t pci_get_rom_size(struct pci_dev *pdev, void __iomem *rom,
 			       size_t size)
 {
-	void __iomem *image;
+	u8 __iomem *__bidi_indexable image;
+	u8 __iomem *__bidi_indexable base;
 	unsigned int length;
 	bool last_image;
 
-	image = rom;
+	__unsafe {
+		base = __unsafe_forge_bidi_indexable(u8 __iomem *, rom, size);
+	}
+	image = base;
 	do {
 		void __iomem *pds;
 		if (!pci_rom_header_valid(pdev, image, rom, size, true))
@@ -210,9 +220,11 @@ static size_t pci_get_rom_size(struct pci_dev *pdev, void __iomem *rom,
 		if (!pci_rom_data_struct_valid(pdev, pds, rom, size))
 			break;
 
-		last_image = readb(pds + PCI_ROM_LAST_IMAGE_INDICATOR) &
+	__unsafe {
+		last_image = readb((u8 __iomem *)pds + PCI_ROM_LAST_IMAGE_INDICATOR) &
 				   PCI_ROM_LAST_IMAGE_INDICATOR_BIT;
-		length = readw(pds + PCI_ROM_IMAGE_LEN);
+		length = readw((u8 __iomem *)pds + PCI_ROM_IMAGE_LEN);
+	}
 		image += length * PCI_ROM_IMAGE_SECTOR_SIZE;
 
 		if (!last_image &&
@@ -222,7 +234,7 @@ static size_t pci_get_rom_size(struct pci_dev *pdev, void __iomem *rom,
 
 	/* never return a size larger than the PCI resource window */
 	/* there are known ROMs that get the size wrong */
-	return min((size_t)(image - rom), size);
+	return min((size_t)(image - base), size);
 }
 
 /**
@@ -236,11 +248,11 @@ static size_t pci_get_rom_size(struct pci_dev *pdev, void __iomem *rom,
  * the shadow BIOS copy will be returned instead of the
  * actual ROM.
  */
-void __iomem *pci_map_rom(struct pci_dev *pdev, size_t *size)
+void __iomem __must_check *pci_map_rom(struct pci_dev *pdev, size_t *size)
 {
 	struct resource *res = &pdev->resource[PCI_ROM_RESOURCE];
 	loff_t start;
-	void __iomem *rom;
+	void __iomem *__single rom;
 
 	/* assign the ROM an address if it doesn't have one */
 	if (res->parent == NULL && pci_assign_resource(pdev, PCI_ROM_RESOURCE))

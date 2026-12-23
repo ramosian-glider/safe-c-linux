@@ -53,8 +53,40 @@
 /* for_nexthops and change_nexthops only used when nexthop object
  * is not set in a fib_info. The logic within can reference fib_nh.
  */
+#ifdef __SAFE_C__
+static __always_inline struct fib_nh *__safec_fi_nh_single(struct fib_info *fi)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
+						     (size_t)fi->fib_nhs * sizeof(struct fib_nh));
+	}
+}
+
+static __always_inline struct fib_nh *__bidi_indexable
+__safec_fi_nh(struct fib_info *fi)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
+						     (size_t)fi->fib_nhs * sizeof(struct fib_nh));
+	}
+}
+#endif
+
 #ifdef CONFIG_IP_ROUTE_MULTIPATH
 
+#ifdef __SAFE_C__
+#define for_nexthops(fi) {						\
+	int nhsel; const struct fib_nh *__bidi_indexable nh;		\
+	for (nhsel = 0, nh = __safec_fi_nh((struct fib_info *)(fi));	\
+	     nhsel < fib_info_num_path((fi));				\
+	     nh++, nhsel++)
+
+#define change_nexthops(fi) {						\
+	int nhsel; struct fib_nh *__bidi_indexable nexthop_nh;		\
+	for (nhsel = 0, nexthop_nh = __safec_fi_nh((fi));		\
+	     nhsel < fib_info_num_path((fi));				\
+	     nexthop_nh++, nhsel++)
+#else
 #define for_nexthops(fi) {						\
 	int nhsel; const struct fib_nh *nh;				\
 	for (nhsel = 0, nh = (fi)->fib_nh;				\
@@ -66,11 +98,23 @@
 	for (nhsel = 0,	nexthop_nh = (struct fib_nh *)((fi)->fib_nh);	\
 	     nhsel < fib_info_num_path((fi));				\
 	     nexthop_nh++, nhsel++)
+#endif
 
 #else /* CONFIG_IP_ROUTE_MULTIPATH */
 
 /* Hope, that gcc will optimize it to get rid of dummy loop */
 
+#ifdef __SAFE_C__
+#define for_nexthops(fi) {						\
+	int nhsel; const struct fib_nh *nh =				\
+		__safec_fi_nh_single((struct fib_info *)(fi));		\
+	for (nhsel = 0; nhsel < 1; nhsel++)
+
+#define change_nexthops(fi) {						\
+	int nhsel;							\
+	struct fib_nh *nexthop_nh = __safec_fi_nh_single((fi));		\
+	for (nhsel = 0; nhsel < 1; nhsel++)
+#else
 #define for_nexthops(fi) {						\
 	int nhsel; const struct fib_nh *nh = (fi)->fib_nh;		\
 	for (nhsel = 0; nhsel < 1; nhsel++)
@@ -79,6 +123,7 @@
 	int nhsel;							\
 	struct fib_nh *nexthop_nh = (struct fib_nh *)((fi)->fib_nh);	\
 	for (nhsel = 0; nhsel < 1; nhsel++)
+#endif
 
 #endif /* CONFIG_IP_ROUTE_MULTIPATH */
 
@@ -196,7 +241,9 @@ static void rt_fibinfo_free_cpus(struct rtable __rcu * __percpu *rtp)
 			dst_release_immediate(&rt->dst);
 		}
 	}
-	free_percpu(rtp);
+	__unsafe {
+		free_percpu(rtp);
+	}
 }
 
 void fib_nh_common_release(struct fib_nh_common *nhc)
@@ -300,9 +347,11 @@ static inline int nh_comp(struct fib_info *fi, struct fib_info *ofi)
 		    nh->fib_nh_gw4 != onh->fib_nh_gw4)
 			return -1;
 
-		if (nh->fib_nh_gw_family == AF_INET6 &&
-		    ipv6_addr_cmp(&nh->fib_nh_gw6, &onh->fib_nh_gw6))
-			return -1;
+		__unsafe {
+			if (nh->fib_nh_gw_family == AF_INET6 &&
+			    ipv6_addr_cmp(&nh->fib_nh_gw6, &onh->fib_nh_gw6))
+				return -1;
+		}
 	} endfor_nexthops(fi);
 	return 0;
 }
@@ -347,7 +396,14 @@ static struct hlist_head *fib_info_hash_bucket(struct fib_info *fi)
 		} endfor_nexthops(fi)
 	}
 
-	return &net->ipv4.fib_info_hash[fib_info_hashfn_result(net, val)];
+	__unsafe {
+		struct hlist_head *__bidi_indexable hash =
+			__unsafe_forge_bidi_indexable(struct hlist_head *,
+						      net->ipv4.fib_info_hash,
+						      ((1U << net->ipv4.fib_info_hash_bits) * 2) * sizeof(struct hlist_head));
+
+		return &hash[fib_info_hashfn_result(net, val)];
+	}
 }
 
 static struct hlist_head *fib_info_laddrhash_bucket(const struct net *net,
@@ -358,7 +414,14 @@ static struct hlist_head *fib_info_laddrhash_bucket(const struct net *net,
 
 	slot = hash_32(net_hash_mix(net) ^ (__force u32)val, hash_bits);
 
-	return &net->ipv4.fib_info_hash[(1 << hash_bits) + slot];
+	__unsafe {
+		struct hlist_head *__bidi_indexable hash =
+			__unsafe_forge_bidi_indexable(struct hlist_head *,
+						      net->ipv4.fib_info_hash,
+						      ((1U << hash_bits) * 2) * sizeof(struct hlist_head));
+
+		return &hash[(1 << hash_bits) + slot];
+	}
 }
 
 static struct hlist_head *fib_info_hash_alloc(unsigned int hash_bits)
@@ -375,7 +438,8 @@ static void fib_info_hash_free(struct hlist_head *head)
 static void fib_info_hash_grow(struct net *net)
 {
 	unsigned int old_size = 1 << net->ipv4.fib_info_hash_bits;
-	struct hlist_head *new_info_hash, *old_info_hash;
+	struct hlist_head *new_info_hash;
+	struct hlist_head *__bidi_indexable old_info_hash;
 	unsigned int i;
 
 	if (net->ipv4.fib_info_cnt < old_size)
@@ -385,7 +449,11 @@ static void fib_info_hash_grow(struct net *net)
 	if (!new_info_hash)
 		return;
 
-	old_info_hash = net->ipv4.fib_info_hash;
+	__unsafe {
+		old_info_hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							      net->ipv4.fib_info_hash,
+							      old_size * 2 * sizeof(struct hlist_head));
+	}
 	net->ipv4.fib_info_hash = new_info_hash;
 	net->ipv4.fib_info_hash_bits += 1;
 
@@ -413,9 +481,10 @@ static void fib_info_hash_grow(struct net *net)
 }
 
 /* no metrics, only nexthop id */
-static struct fib_info *fib_find_info_nh(struct net *net,
+static struct fib_info *__safec_nullable fib_find_info_nh(struct net *net,
 					 const struct fib_config *cfg)
 {
+	struct hlist_head *__bidi_indexable info_hash;
 	struct hlist_head *head;
 	struct fib_info *fi;
 	unsigned int hash;
@@ -425,7 +494,12 @@ static struct fib_info *fib_find_info_nh(struct net *net,
 				 (__force u32)cfg->fc_prefsrc,
 				 cfg->fc_priority);
 	hash = fib_info_hashfn_result(net, hash);
-	head = &net->ipv4.fib_info_hash[hash];
+	__unsafe {
+		info_hash = __unsafe_forge_bidi_indexable(struct hlist_head *,
+							  net->ipv4.fib_info_hash,
+							  ((1U << net->ipv4.fib_info_hash_bits) * 2) * sizeof(struct hlist_head));
+	}
+	head = &info_hash[hash];
 
 	hlist_for_each_entry(fi, head, fib_hash) {
 		if (!fi->nh || fi->nh->id != cfg->fc_nh_id)
@@ -444,7 +518,7 @@ static struct fib_info *fib_find_info_nh(struct net *net,
 	return NULL;
 }
 
-static struct fib_info *fib_find_info(struct fib_info *nfi)
+static struct fib_info *__safec_nullable fib_find_info(struct fib_info *nfi)
 {
 	struct hlist_head *head = fib_info_hash_bucket(nfi);
 	struct fib_info *fi;
@@ -616,12 +690,14 @@ static int fib_detect_death(struct fib_info *fi, int order,
 	int state = NUD_NONE;
 	struct neighbour *n;
 
-	if (likely(nhc->nhc_gw_family == AF_INET))
-		n = ipv4_neigh_lookup(nhc->nhc_dev, &nhc->nhc_gw.ipv4);
-	else if (IS_ENABLED(CONFIG_IPV6) && nhc->nhc_gw_family == AF_INET6)
-		n = ipv6_neigh_lookup(nhc->nhc_dev, &nhc->nhc_gw.ipv6);
-	else
-		n = NULL;
+	__unsafe {
+		if (likely(nhc->nhc_gw_family == AF_INET))
+			n = ipv4_neigh_lookup(nhc->nhc_dev, &nhc->nhc_gw.ipv4);
+		else if (IS_ENABLED(CONFIG_IPV6) && nhc->nhc_gw_family == AF_INET6)
+			n = ipv6_neigh_lookup(nhc->nhc_dev, &nhc->nhc_gw.ipv6);
+		else
+			n = NULL;
+	}
 
 	if (n) {
 		state = READ_ONCE(n->nud_state);
@@ -642,7 +718,7 @@ static int fib_detect_death(struct fib_info *fi, int order,
 }
 
 int fib_nh_common_init(struct net *net, struct fib_nh_common *nhc,
-		       struct nlattr *encap, u16 encap_type,
+		       struct nlattr *__safec_nullable encap, u16 encap_type,
 		       void *cfg, gfp_t gfp_flags,
 		       struct netlink_ext_ack *extack)
 {
@@ -654,11 +730,13 @@ int fib_nh_common_init(struct net *net, struct fib_nh_common *nhc,
 		return -ENOMEM;
 
 	if (encap) {
-		struct lwtunnel_state *lwtstate;
+		struct lwtunnel_state *__single lwtstate;
 
-		err = lwtunnel_build_state(net, encap_type, encap,
-					   nhc->nhc_family, cfg, &lwtstate,
-					   extack);
+		__unsafe {
+			err = lwtunnel_build_state(net, encap_type, encap,
+						   nhc->nhc_family, cfg,
+						   &lwtstate, extack);
+		}
 		if (err)
 			goto lwt_failure;
 
@@ -681,8 +759,11 @@ int fib_nh_init(struct net *net, struct fib_nh *nh,
 
 	nh->fib_nh_family = AF_INET;
 
-	err = fib_nh_common_init(net, &nh->nh_common, cfg->fc_encap,
-				 cfg->fc_encap_type, cfg, GFP_KERNEL, extack);
+	__unsafe {
+		err = fib_nh_common_init(net, &nh->nh_common, cfg->fc_encap,
+					 cfg->fc_encap_type, cfg, GFP_KERNEL,
+					 extack);
+	}
 	if (err)
 		return err;
 
@@ -912,14 +993,16 @@ static int fib_encap_match(struct net *net, u16 encap_type,
 			   const struct fib_config *cfg,
 			   struct netlink_ext_ack *extack)
 {
-	struct lwtunnel_state *lwtstate;
+	struct lwtunnel_state *__single lwtstate;
 	int ret, result = 0;
 
 	if (encap_type == LWTUNNEL_ENCAP_NONE)
 		return 0;
 
-	ret = lwtunnel_build_state(net, encap_type, encap, AF_INET,
-				   cfg, &lwtstate, extack);
+	__unsafe {
+		ret = lwtunnel_build_state(net, encap_type, encap, AF_INET,
+					   cfg, &lwtstate, extack);
+	}
 	if (!ret) {
 		result = lwtunnel_cmp_encap(lwtstate, nh->fib_nh_lws);
 		lwtstate_free(lwtstate);
@@ -974,9 +1057,11 @@ int fib_nh_match(struct net *net, struct fib_config *cfg, struct fib_info *fi,
 		    cfg->fc_gw4 != nh->fib_nh_gw4)
 			return 1;
 
-		if (cfg->fc_gw_family == AF_INET6 &&
-		    ipv6_addr_cmp(&cfg->fc_gw6, &nh->fib_nh_gw6))
-			return 1;
+		__unsafe {
+			if (cfg->fc_gw_family == AF_INET6 &&
+			    ipv6_addr_cmp(&cfg->fc_gw6, &nh->fib_nh_gw6))
+				return 1;
+		}
 
 		return 0;
 	}
@@ -1084,7 +1169,9 @@ bool fib_metrics_match(struct fib_config *cfg, struct fib_info *fi)
 			bool ecn_ca = false;
 
 			nla_strscpy(tmp, nla, sizeof(tmp));
-			val = tcp_ca_get_key_by_name(tmp, &ecn_ca);
+			__unsafe {
+				val = tcp_ca_get_key_by_name(tmp, &ecn_ca);
+			}
 		} else {
 			if (nla_len(nla) != sizeof(u32))
 				return false;
@@ -1174,7 +1261,7 @@ static int fib_check_nh_v6_gw(struct net *net, struct fib_nh *nh,
 static int fib_check_nh_v4_gw(struct net *net, struct fib_nh *nh, u32 table,
 			      u8 scope, struct netlink_ext_ack *extack)
 {
-	struct net_device *dev;
+	struct net_device *dev = NULL;
 	struct fib_result res;
 	int err = 0;
 
@@ -1429,7 +1516,13 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 
 	fib_info_hash_grow(net);
 
+#ifdef __SAFE_C__
+	fi = kzalloc(size_add(sizeof(*fi),
+			      size_mul((size_t)nhs, sizeof(struct fib_nh))),
+		     GFP_KERNEL);
+#else
 	fi = kzalloc_flex(*fi, fib_nh, nhs);
+#endif
 	if (!fi) {
 		err = -ENOBUFS;
 		goto failure;
@@ -1439,7 +1532,9 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 	if (IS_ERR(fi->fib_metrics)) {
 		err = PTR_ERR(fi->fib_metrics);
 		kfree(fi);
-		return ERR_PTR(err);
+		__unsafe {
+			return ERR_PTR(err);
+		}
 	}
 
 	fi->fib_net = net;
@@ -1469,7 +1564,11 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 			err = fib_get_nhs(fi, cfg->fc_mp, cfg->fc_mp_len, cfg,
 					  extack);
 		else
+#ifdef __SAFE_C__
+			err = fib_nh_init(net, __safec_fi_nh_single(fi), cfg, 1, extack);
+#else
 			err = fib_nh_init(net, fi->fib_nh, cfg, 1, extack);
+#endif
 	}
 
 	if (err != 0)
@@ -1506,7 +1605,11 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 		if (err)
 			goto failure;
 	} else if (cfg->fc_scope == RT_SCOPE_HOST) {
+#ifdef __SAFE_C__
+		struct fib_nh *nh = __safec_fi_nh_single(fi);
+#else
 		struct fib_nh *nh = fi->fib_nh;
+#endif
 
 		/* Local address is added. */
 		if (nhs != 1) {
@@ -1581,7 +1684,9 @@ link_it:
 		hlist_add_head(&fi->fib_lhash, head);
 	}
 	if (fi->nh) {
-		list_add(&fi->nh_list, &nh->fi_list);
+		__unsafe {
+			list_add(&fi->nh_list, &nh->fi_list);
+		}
 	} else {
 		change_nexthops(fi) {
 			struct hlist_head *head;
@@ -1604,7 +1709,9 @@ failure:
 		free_fib_info(fi);
 	}
 
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 int fib_nexthop_info(struct sk_buff *skb, const struct fib_nh_common *nhc,
@@ -1642,18 +1749,25 @@ int fib_nexthop_info(struct sk_buff *skb, const struct fib_nh_common *nhc,
 		if (rt_family != nhc->nhc_gw_family) {
 			int alen = sizeof(struct in6_addr);
 			struct nlattr *nla;
-			struct rtvia *via;
+			struct rtvia *__single via;
 
 			nla = nla_reserve(skb, RTA_VIA, alen + 2);
 			if (!nla)
 				goto nla_put_failure;
 
-			via = nla_data(nla);
+			__unsafe {
+		via = nla_data(nla);
+	}
 			via->rtvia_family = AF_INET6;
-			memcpy(via->rtvia_addr, &nhc->nhc_gw.ipv6, alen);
-		} else if (nla_put_in6_addr(skb, RTA_GATEWAY,
-					    &nhc->nhc_gw.ipv6) < 0) {
-			goto nla_put_failure;
+			__unsafe {
+				memcpy(via->rtvia_addr, &nhc->nhc_gw.ipv6, alen);
+			}
+		} else {
+			__unsafe {
+				if (nla_put_in6_addr(skb, RTA_GATEWAY,
+						     &nhc->nhc_gw.ipv6) < 0)
+					goto nla_put_failure;
+			}
 		}
 		break;
 	}
@@ -1755,13 +1869,15 @@ int fib_dump_info(struct sk_buff *skb, u32 portid, u32 seq, int event,
 	struct fib_info *fi = fri->fi;
 	u32 tb_id = fri->tb_id;
 	struct nlmsghdr *nlh;
-	struct rtmsg *rtm;
+	struct rtmsg *__single rtm;
 
 	nlh = nlmsg_put(skb, portid, seq, event, sizeof(*rtm), flags);
 	if (!nlh)
 		return -EMSGSIZE;
 
-	rtm = nlmsg_data(nlh);
+	__unsafe {
+		rtm = nlmsg_data(nlh);
+	}
 	rtm->rtm_family = AF_INET;
 	rtm->rtm_dst_len = fri->dst_len;
 	rtm->rtm_src_len = 0;
@@ -2012,12 +2128,14 @@ int fib_sync_down_dev(struct net_device *dev, unsigned long event, bool force)
 /* Must be invoked inside of an RCU protected region.  */
 static void fib_select_default(const struct flowi4 *flp, struct fib_result *res)
 {
-	struct fib_info *fi = NULL, *last_resort = NULL;
+	struct fib_info *fi = NULL;
+	struct fib_info *__single __safec_nullable last_resort = NULL;
 	struct hlist_head *fa_head = res->fa_head;
 	struct fib_table *tb = res->table;
 	u8 slen = 32 - res->prefixlen;
 	int order = -1, last_idx = -1;
-	struct fib_alias *fa, *fa1 = NULL;
+	struct fib_alias *fa;
+	struct fib_alias *__safec_nullable fa1 = NULL;
 	u32 last_prio = res->fi->fib_priority;
 	dscp_t last_dscp = 0;
 
@@ -2056,11 +2174,20 @@ static void fib_select_default(const struct flowi4 *flp, struct fib_result *res)
 			if (next_fi != res->fi)
 				break;
 			fa1 = fa;
-		} else if (!fib_detect_death(fi, order, &last_resort,
-					     &last_idx, fa1->fa_default)) {
-			fib_result_assign(res, fi);
-			fa1->fa_default = order;
-			goto out;
+		} else {
+			int dflt;
+
+			__unsafe {
+				dflt = fa1->fa_default;
+			}
+			if (!fib_detect_death(fi, order, &last_resort,
+					      &last_idx, dflt)) {
+				fib_result_assign(res, fi);
+				__unsafe {
+					fa1->fa_default = order;
+				}
+				goto out;
+			}
 		}
 		fi = next_fi;
 		order++;
@@ -2072,16 +2199,28 @@ static void fib_select_default(const struct flowi4 *flp, struct fib_result *res)
 		goto out;
 	}
 
-	if (!fib_detect_death(fi, order, &last_resort, &last_idx,
-			      fa1->fa_default)) {
-		fib_result_assign(res, fi);
-		fa1->fa_default = order;
-		goto out;
+	{
+		int dflt;
+
+		__unsafe {
+			dflt = fa1->fa_default;
+		}
+		if (!fib_detect_death(fi, order, &last_resort, &last_idx, dflt)) {
+			fib_result_assign(res, fi);
+			__unsafe {
+				fa1->fa_default = order;
+			}
+			goto out;
+		}
 	}
 
 	if (last_idx >= 0)
-		fib_result_assign(res, last_resort);
-	fa1->fa_default = last_idx;
+		__unsafe {
+			fib_result_assign(res, last_resort);
+		}
+	__unsafe {
+		fa1->fa_default = last_idx;
+	}
 out:
 	return;
 }

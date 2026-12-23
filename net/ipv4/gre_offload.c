@@ -18,11 +18,13 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 {
 	int tnl_hlen = skb_inner_mac_header(skb) - skb_transport_header(skb);
 	bool need_csum, offload_csum, gso_partial, need_ipsec;
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
 	u16 mac_offset = skb->mac_header;
 	__be16 protocol = skb->protocol;
 	u16 mac_len = skb->mac_len;
 	int gre_offset, outer_hlen;
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 
 	if (!skb->encapsulation)
 		goto out;
@@ -35,7 +37,7 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 
 	/* setup inner skb. */
 	skb->encapsulation = 0;
-	SKB_GSO_CB(skb)->encap_level = 0;
+	__unsafe { SKB_GSO_CB(skb)->encap_level = 0; }
 	__skb_pull(skb, tnl_hlen);
 	skb_reset_mac_header(skb);
 	skb_set_network_header(skb, skb_inner_network_offset(skb));
@@ -45,24 +47,26 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 	need_csum = !!(skb_shinfo(skb)->gso_type & SKB_GSO_GRE_CSUM);
 	skb->encap_hdr_csum = need_csum;
 
-	features &= skb->dev->hw_enc_features;
+	__unsafe { features &= skb->dev->hw_enc_features; }
 	if (need_csum)
 		features &= ~NETIF_F_SCTP_CRC;
 
 	need_ipsec = skb_dst(skb) && dst_xfrm(skb_dst(skb));
 	/* Try to offload checksum if possible */
-	offload_csum = !!(need_csum && !need_ipsec &&
-			  (skb->dev->features & NETIF_F_HW_CSUM));
+	__unsafe {
+		offload_csum = !!(need_csum && !need_ipsec &&
+				  (skb->dev->features & NETIF_F_HW_CSUM));
+	}
 
 	/* segment inner packet. */
-	segs = skb_mac_gso_segment(skb, features);
+	__unsafe { segs = skb_mac_gso_segment(skb, features); }
 	if (IS_ERR_OR_NULL(segs)) {
 		skb_gso_error_unwind(skb, protocol, tnl_hlen, mac_offset,
 				     mac_len);
 		goto out;
 	}
 
-	gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL);
+	__unsafe { gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL); }
 
 	outer_hlen = skb_tnl_header_len(skb);
 	gre_offset = outer_hlen - tnl_hlen;
@@ -88,8 +92,10 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 		if (!need_csum)
 			continue;
 
-		greh = (struct gre_base_hdr *)skb_transport_header(skb);
-		pcsum = (__sum16 *)(greh + 1);
+		__unsafe {
+			greh = (struct gre_base_hdr *)skb_transport_header(skb);
+			pcsum = (__sum16 *)(greh + 1);
+		}
 
 		if (gso_partial && skb_is_gso(skb)) {
 			unsigned int partial_adj;
@@ -98,9 +104,11 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 			 * the partial checksum is based on actual size
 			 * whereas headers should be based on MSS size.
 			 */
-			partial_adj = skb->len + skb_headroom(skb) -
-				      SKB_GSO_CB(skb)->data_offset -
-				      skb_shinfo(skb)->gso_size;
+			__unsafe {
+				partial_adj = skb->len + skb_headroom(skb) -
+					      SKB_GSO_CB(skb)->data_offset -
+					      skb_shinfo(skb)->gso_size;
+			}
 			*pcsum = ~csum_fold((__force __wsum)htonl(partial_adj));
 		} else {
 			*pcsum = 0;
@@ -114,7 +122,7 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 			skb->csum_start = skb_transport_header(skb) - skb->head;
 			skb->csum_offset = sizeof(*greh);
 		}
-	} while ((skb = skb->next));
+	} while (({ __unsafe { skb = skb->next; } skb; }));
 out:
 	return segs;
 }
@@ -124,21 +132,23 @@ static struct sk_buff *gre_gro_receive(struct list_head *head,
 {
 	struct sk_buff *pp = NULL;
 	struct sk_buff *p;
-	const struct gre_base_hdr *greh;
+	const struct gre_base_hdr *__single greh;
 	unsigned int hlen, grehlen;
 	unsigned int off;
 	int flush = 1;
 	struct packet_offload *ptype;
 	__be16 type;
 
-	if (NAPI_GRO_CB(skb)->encap_mark)
-		goto out;
+	__unsafe {
+		if (NAPI_GRO_CB(skb)->encap_mark)
+			goto out;
 
-	NAPI_GRO_CB(skb)->encap_mark = 1;
+		NAPI_GRO_CB(skb)->encap_mark = 1;
+	}
 
 	off = skb_gro_offset(skb);
 	hlen = off + sizeof(*greh);
-	greh = skb_gro_header(skb, hlen, off);
+	__unsafe { greh = skb_gro_header(skb, hlen, off); }
 	if (unlikely(!greh))
 		goto out;
 
@@ -156,8 +166,10 @@ static struct sk_buff *gre_gro_receive(struct list_head *head,
 	 * outer UDP header displaces the GRE header leaving us in a state
 	 * of limbo.
 	 */
-	if ((greh->flags & GRE_CSUM) && NAPI_GRO_CB(skb)->is_fou)
-		goto out;
+	__unsafe {
+		if ((greh->flags & GRE_CSUM) && NAPI_GRO_CB(skb)->is_fou)
+			goto out;
+	}
 
 	type = greh->protocol;
 
@@ -175,46 +187,65 @@ static struct sk_buff *gre_gro_receive(struct list_head *head,
 
 	hlen = off + grehlen;
 	if (!skb_gro_may_pull(skb, hlen)) {
-		greh = skb_gro_header_slow(skb, hlen, off);
+		__unsafe { greh = skb_gro_header_slow(skb, hlen, off); }
 		if (unlikely(!greh))
 			goto out;
 	}
 
 	/* Don't bother verifying checksum if we're going to flush anyway. */
-	if ((greh->flags & GRE_CSUM) && !NAPI_GRO_CB(skb)->flush) {
-		if (skb_gro_checksum_simple_validate(skb))
-			goto out;
+	__unsafe {
+		if ((greh->flags & GRE_CSUM) && !NAPI_GRO_CB(skb)->flush) {
+			if (skb_gro_checksum_simple_validate(skb))
+				goto out;
 
-		skb_gro_checksum_try_convert(skb, IPPROTO_GRE,
-					     null_compute_pseudo);
+			skb_gro_checksum_try_convert(skb, IPPROTO_GRE,
+						     null_compute_pseudo);
+		}
 	}
 
-	list_for_each_entry(p, head, list) {
-		const struct gre_base_hdr *greh2;
+	__unsafe {
+		list_for_each_entry(p, head, list) {
+			const struct gre_base_hdr *greh2;
 
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		/* The following checks are needed to ensure only pkts
-		 * from the same tunnel are considered for aggregation.
-		 * The criteria for "the same tunnel" includes:
-		 * 1) same version (we only support version 0 here)
-		 * 2) same protocol (we only support ETH_P_IP for now)
-		 * 3) same set of flags
-		 * 4) same key if the key field is present.
-		 */
-		greh2 = (struct gre_base_hdr *)(p->data + off);
+			/* The following checks are needed to ensure only pkts
+			 * from the same tunnel are considered for aggregation.
+			 * The criteria for "the same tunnel" includes:
+			 * 1) same version (we only support version 0 here)
+			 * 2) same protocol (we only support ETH_P_IP for now)
+			 * 3) same set of flags
+			 * 4) same key if the key field is present.
+			 */
+			__unsafe {
+				unsigned char *pd = __unsafe_forge_bidi_indexable(unsigned char *,
+										  p->data,
+										  skb_end_pointer(p) - p->data);
+				greh2 = (struct gre_base_hdr *)(pd + off);
+			}
 
-		if (greh2->flags != greh->flags ||
-		    greh2->protocol != greh->protocol) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
-		}
-		if (greh->flags & GRE_KEY) {
-			/* compare keys */
-			if (*(__be32 *)(greh2+1) != *(__be32 *)(greh+1)) {
+			if (greh2->flags != greh->flags ||
+			    greh2->protocol != greh->protocol) {
 				NAPI_GRO_CB(p)->same_flow = 0;
 				continue;
+			}
+			if (greh->flags & GRE_KEY) {
+				/* compare keys */
+				const __be32 *k2, *k1;
+
+				__unsafe {
+					const unsigned char *g1 = __unsafe_forge_bidi_indexable(const unsigned char *,
+												greh,
+												sizeof(*greh) + sizeof(__be32));
+					k2 = __unsafe_forge_single(const __be32 *, greh2 + 1);
+					k1 = __unsafe_forge_single(const __be32 *,
+								   g1 + sizeof(*greh));
+				}
+				if (*k2 != *k1) {
+					NAPI_GRO_CB(p)->same_flow = 0;
+					continue;
+				}
 			}
 		}
 	}
@@ -228,18 +259,26 @@ static struct sk_buff *gre_gro_receive(struct list_head *head,
 	flush = 0;
 
 out:
-	skb_gro_flush_final(skb, pp, flush);
-
-	return pp;
+	__unsafe {
+		skb_gro_flush_final(skb, pp, flush);
+		return pp;
+	}
 }
 
 static int gre_gro_complete(struct sk_buff *skb, int nhoff)
 {
-	struct gre_base_hdr *greh = (struct gre_base_hdr *)(skb->data + nhoff);
+	struct gre_base_hdr *greh;
 	struct packet_offload *ptype;
 	unsigned int grehlen = sizeof(*greh);
 	int err = -ENOENT;
 	__be16 type;
+
+	__unsafe {
+		unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+								 skb->data,
+								 skb_end_pointer(skb) - skb->data);
+		greh = (struct gre_base_hdr *)(d + nhoff);
+	}
 
 	skb->encapsulation = 1;
 	skb_shinfo(skb)->gso_type |= SKB_GSO_GRE;

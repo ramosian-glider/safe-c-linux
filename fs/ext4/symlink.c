@@ -23,14 +23,14 @@
 #include "ext4.h"
 #include "xattr.h"
 
-static const char *ext4_encrypted_get_link(struct dentry *dentry,
+__unsafe static const char *ext4_encrypted_get_link(struct dentry *dentry,
 					   struct inode *inode,
 					   struct delayed_call *done)
 {
 	struct buffer_head *bh = NULL;
-	const void *caddr;
+	const void *__single caddr;
 	unsigned int max_size;
-	const char *paddr;
+	const char *__null_terminated paddr;
 
 	if (!dentry)
 		return ERR_PTR(-ECHILD);
@@ -65,16 +65,17 @@ static int ext4_encrypted_symlink_getattr(const struct mnt_idmap *idmap,
 	return fscrypt_symlink_getattr(path, stat);
 }
 
-static void ext4_free_link(void *bh)
+__unsafe static void ext4_free_link(void *bh)
 {
 	brelse(bh);
 }
 
-static const char *ext4_get_link(struct dentry *dentry, struct inode *inode,
+__unsafe static const char *ext4_get_link(struct dentry *dentry,
+				 struct inode *inode,
 				 struct delayed_call *callback)
 {
 	struct buffer_head *bh;
-	char *inline_link;
+	char *__single inline_link;
 
 	/*
 	 * Create a new inlined symlink is not supported, just provide a

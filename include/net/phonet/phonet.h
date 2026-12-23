@@ -33,7 +33,9 @@ struct pn_sock {
 
 static inline struct pn_sock *pn_sk(struct sock *sk)
 {
-	return (struct pn_sock *)sk;
+	__unsafe {
+		return (struct pn_sock *)sk;
+	}
 }
 
 extern const struct proto_ops phonet_dgram_ops;
@@ -56,12 +58,16 @@ int pn_skb_send(struct sock *sk, struct sk_buff *skb,
 
 static inline struct phonethdr *pn_hdr(struct sk_buff *skb)
 {
-	return (struct phonethdr *)skb_network_header(skb);
+	__unsafe {
+		return (struct phonethdr *)skb_network_header(skb);
+	}
 }
 
 static inline struct phonetmsg *pn_msg(struct sk_buff *skb)
 {
-	return (struct phonetmsg *)skb_transport_header(skb);
+	__unsafe {
+		return (struct phonetmsg *)skb_transport_header(skb);
+	}
 }
 
 /*

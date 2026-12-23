@@ -17,7 +17,11 @@ struct parsed_partitions {
 		int flags;
 		bool has_info;
 		struct partition_meta_info info;
-	} *parts;
+	} *
+#ifdef __SAFE_C__
+		__safec_counted_by(limit)
+#endif
+		parts;
 	int next;
 	int limit;
 	bool access_beyond_eod;
@@ -25,22 +29,29 @@ struct parsed_partitions {
 };
 
 typedef struct {
-	struct folio *v;
+	struct folio *__safec_nullable v;
 } Sector;
 
-void *read_part_sector(struct parsed_partitions *state, sector_t n, Sector *p);
+void *__safec_nullable read_part_sector(struct parsed_partitions *state, sector_t n, Sector *p);
 static inline void put_dev_sector(Sector p)
 {
-	folio_put(p.v);
+	if (p.v)
+		folio_put(p.v);
 }
 
 static inline void
 put_partition(struct parsed_partitions *p, int n, sector_t from, sector_t size)
 {
 	if (n < p->limit) {
-		p->parts[n].from = from;
-		p->parts[n].size = size;
-		seq_buf_printf(&p->pp_buf, " %s%d", p->name, n);
+		__unsafe {
+			typeof(*p->parts) *__parts =
+				__unsafe_forge_bidi_indexable(
+					typeof(*p->parts) *, p->parts,
+					(size_t)p->limit * sizeof(*p->parts));
+			__parts[n].from = from;
+			__parts[n].size = size;
+			seq_buf_printf(&p->pp_buf, " %s%d", p->name, n);
+		}
 	}
 }
 

@@ -52,7 +52,7 @@
  *		daddr: unchangeable
  */
 
-static struct kmem_cache *peer_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable peer_cachep __ro_after_init;
 static siphash_aligned_key_t inetpeer_hash_key __read_mostly;
 
 static u64 inetpeer_addr_hash(const struct inetpeer_addr *a)
@@ -84,7 +84,7 @@ static int inetpeer_entry_cmp(u64 dhash,
 
 void inet_peer_base_init(struct inet_peer_base *bp)
 {
-	bp->rb_root = RB_ROOT;
+	__unsafe { bp->rb_root = RB_ROOT; }
 	seqlock_init(&bp->lock);
 	bp->total = 0;
 }
@@ -112,14 +112,15 @@ void __init inet_initpeers(void)
 }
 
 /* Called with rcu_read_lock() or base->lock held */
-static struct inet_peer *lookup(const struct inetpeer_addr *daddr,
+static struct inet_peer *__safec_nullable lookup(const struct inetpeer_addr *daddr,
 				u64 dhash,
 				struct inet_peer_base *base,
 				unsigned int seq,
-				struct inet_peer *gc_stack[],
+				struct inet_peer *__safec_nullable *__safec_counted_by(gc_cap) gc_stack,
+				unsigned int gc_cap,
 				unsigned int *gc_cnt,
-				struct rb_node **parent_p,
-				struct rb_node ***pp_p)
+				struct rb_node *__safec_nullable *parent_p,
+				struct rb_node *__single *__single *pp_p)
 {
 	struct rb_node **pp, *parent, *next;
 	struct inet_peer *p;
@@ -142,8 +143,8 @@ static struct inet_peer *lookup(const struct inetpeer_addr *daddr,
 				WRITE_ONCE(p->dtime, now);
 			return p;
 		}
-		if (gc_stack) {
-			if (*gc_cnt < PEER_MAX_GC)
+		if (gc_cap) {
+			if (*gc_cnt < gc_cap)
 				gc_stack[(*gc_cnt)++] = p;
 		} else if (unlikely(read_seqretry(&base->lock, seq))) {
 			break;
@@ -160,11 +161,11 @@ static struct inet_peer *lookup(const struct inetpeer_addr *daddr,
 
 /* perform garbage collect on all items stacked during a lookup */
 static void inet_peer_gc(struct inet_peer_base *base,
-			 struct inet_peer *gc_stack[],
+			 struct inet_peer *__safec_nullable *__safec_counted_by(gc_cnt) gc_stack,
 			 unsigned int gc_cnt)
 {
 	int peer_threshold, peer_maxttl, peer_minttl;
-	struct inet_peer *p;
+	struct inet_peer *__safec_nullable p;
 	__u32 delta, ttl;
 	int i;
 
@@ -179,6 +180,8 @@ static void inet_peer_gc(struct inet_peer_base *base,
 			base->total / peer_threshold * HZ;
 	for (i = 0; i < gc_cnt; i++) {
 		p = gc_stack[i];
+		if (!p)
+			continue;
 
 		delta = (__u32)jiffies - READ_ONCE(p->dtime);
 
@@ -190,7 +193,7 @@ static void inet_peer_gc(struct inet_peer_base *base,
 		if (p) {
 			rb_erase(&p->rb_node, &base->rb_root);
 			base->total--;
-			kfree_rcu(p, rcu);
+			__unsafe { kfree_rcu(p, rcu); }
 		}
 	}
 }
@@ -199,16 +202,18 @@ static void inet_peer_gc(struct inet_peer_base *base,
 struct inet_peer *inet_getpeer(struct inet_peer_base *base,
 			       const struct inetpeer_addr *daddr)
 {
-	struct inet_peer *p, *gc_stack[PEER_MAX_GC];
+	struct inet_peer *__safec_nullable __single p;
+	struct inet_peer *__safec_nullable gc_stack[PEER_MAX_GC];
 	u64 dhash = inetpeer_addr_hash(daddr);
-	struct rb_node **pp, *parent;
+	struct rb_node *__single *__single pp;
+	struct rb_node *__safec_nullable __single parent;
 	unsigned int gc_cnt, seq;
 
 	/* Attempt a lockless lookup first.
 	 * Because of a concurrent writer, we might not find an existing entry.
 	 */
 	seq = read_seqbegin(&base->lock);
-	p = lookup(daddr, dhash, base, seq, NULL, &gc_cnt, &parent, &pp);
+	p = lookup(daddr, dhash, base, seq, gc_stack, 0, &gc_cnt, &parent, &pp);
 
 	/* Make sure tree was not modified during our lookup. */
 	if (p && !read_seqretry(&base->lock, seq))
@@ -221,16 +226,16 @@ struct inet_peer *inet_getpeer(struct inet_peer_base *base,
 	write_seqlock_bh(&base->lock);
 
 	gc_cnt = 0;
-	p = lookup(daddr, dhash, base, seq, gc_stack, &gc_cnt, &parent, &pp);
+	p = lookup(daddr, dhash, base, seq, gc_stack, PEER_MAX_GC, &gc_cnt, &parent, &pp);
 	if (!p) {
-		p = kmem_cache_alloc(peer_cachep, GFP_ATOMIC);
+		__unsafe { p = kmem_cache_alloc(peer_cachep, GFP_ATOMIC); }
 		if (p) {
 			p->daddr = *daddr;
 			p->hash = dhash;
 			p->dtime = (__u32)jiffies;
 			refcount_set(&p->refcnt, 1);
-			atomic_set(&p->rid, 0);
-			p->metrics[RTAX_LOCK-1] = INETPEER_METRICS_NEW;
+			__unsafe { atomic_set(&p->rid, 0); }
+			__unsafe { p->metrics[RTAX_LOCK-1] = INETPEER_METRICS_NEW; }
 			p->rate_tokens = 0;
 			p->n_redirects = 0;
 			/* 60*HZ is arbitrary, but chosen enough high so that the first
@@ -247,13 +252,13 @@ struct inet_peer *inet_getpeer(struct inet_peer_base *base,
 		inet_peer_gc(base, gc_stack, gc_cnt);
 	write_sequnlock_bh(&base->lock);
 
-	return p;
+	__unsafe { return p; }
 }
 
 void inet_putpeer(struct inet_peer *p)
 {
 	if (refcount_dec_and_test(&p->refcnt))
-		kfree_rcu(p, rcu);
+		__unsafe { kfree_rcu(p, rcu); }
 }
 
 /*

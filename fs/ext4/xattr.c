@@ -63,6 +63,38 @@
 #include "xattr.h"
 #include "acl.h"
 
+/* Local Safe C spatial overrides for xattr.h pointer-arithmetic macros. */
+#ifdef __SAFE_C__
+#undef BHDR
+#define BHDR(bh) \
+	__unsafe_forge_bidi_indexable(struct ext4_xattr_header *, \
+				      (bh)->b_data, (bh)->b_size)
+#undef BFIRST
+#define BFIRST(bh) \
+	ENTRY(__unsafe_forge_bidi_indexable(struct ext4_xattr_header *, \
+					    (bh)->b_data, (bh)->b_size) + 1)
+#undef EXT4_XATTR_NEXT
+#define EXT4_XATTR_NEXT(entry) \
+	__unsafe_forge_single(struct ext4_xattr_entry *, \
+		(unsigned long)(entry) + EXT4_XATTR_LEN((entry)->e_name_len))
+#undef IHDR
+#define IHDR(inode, raw_inode) \
+	__unsafe_forge_bidi_indexable(struct ext4_xattr_ibody_header *, \
+		(unsigned long)(raw_inode) + EXT4_GOOD_OLD_INODE_SIZE + \
+		EXT4_I(inode)->i_extra_isize, \
+		EXT4_SB((inode)->i_sb)->s_inode_size - \
+		EXT4_GOOD_OLD_INODE_SIZE - EXT4_I(inode)->i_extra_isize)
+#undef ITAIL
+#define ITAIL(inode, raw_inode) \
+	(__unsafe_forge_bidi_indexable(char *, (raw_inode), \
+		EXT4_SB((inode)->i_sb)->s_inode_size) + \
+	 EXT4_SB((inode)->i_sb)->s_inode_size)
+#undef IFIRST
+#define IFIRST(hdr) \
+	__unsafe_forge_single(struct ext4_xattr_entry *, \
+		(unsigned long)((hdr) + 1))
+#endif
+
 #ifdef EXT4_XATTR_DEBUG
 # define ea_idebug(inode, fmt, ...)					\
 	printk(KERN_DEBUG "inode %s:%llu: " fmt "\n",			\
@@ -86,7 +118,7 @@ static __le32 ext4_xattr_hash_entry_signed(char *name, size_t name_len, __le32 *
 				    size_t value_count);
 static void ext4_xattr_rehash(struct ext4_xattr_header *);
 
-static const struct xattr_handler * const ext4_xattr_handler_map[] = {
+static const struct xattr_handler *__safec_nullable const ext4_xattr_handler_map[] = {
 	[EXT4_XATTR_INDEX_USER]		     = &ext4_xattr_user_handler,
 #ifdef CONFIG_EXT4_FS_POSIX_ACL
 	[EXT4_XATTR_INDEX_POSIX_ACL_ACCESS]  = &nop_posix_acl_access,
@@ -99,7 +131,7 @@ static const struct xattr_handler * const ext4_xattr_handler_map[] = {
 	[EXT4_XATTR_INDEX_HURD]		     = &ext4_xattr_hurd_handler,
 };
 
-const struct xattr_handler * const ext4_xattr_handlers[] = {
+__unsafe const struct xattr_handler *__safec_nullable const ext4_xattr_handlers[] = {
 	&ext4_xattr_user_handler,
 	&ext4_xattr_trusted_handler,
 #ifdef CONFIG_EXT4_FS_SECURITY
@@ -127,7 +159,7 @@ void ext4_xattr_inode_set_class(struct inode *ea_inode)
 }
 #endif
 
-static __le32 ext4_xattr_block_csum(struct inode *inode,
+__unsafe static __le32 ext4_xattr_block_csum(struct inode *inode,
 				    sector_t block_nr,
 				    struct ext4_xattr_header *hdr)
 {
@@ -136,19 +168,22 @@ static __le32 ext4_xattr_block_csum(struct inode *inode,
 	__le64 dsk_block_nr = cpu_to_le64(block_nr);
 	__u32 dummy_csum = 0;
 	int offset = offsetof(struct ext4_xattr_header, h_checksum);
+	const __u8 *__bidi_indexable hdrb =
+		__unsafe_forge_bidi_indexable(const __u8 *, hdr,
+					      EXT4_BLOCK_SIZE(inode->i_sb));
 
 	csum = ext4_chksum(sbi->s_csum_seed, (__u8 *)&dsk_block_nr,
 			   sizeof(dsk_block_nr));
-	csum = ext4_chksum(csum, (__u8 *)hdr, offset);
+	csum = ext4_chksum(csum, hdrb, offset);
 	csum = ext4_chksum(csum, (__u8 *)&dummy_csum, sizeof(dummy_csum));
 	offset += sizeof(dummy_csum);
-	csum = ext4_chksum(csum, (__u8 *)hdr + offset,
+	csum = ext4_chksum(csum, hdrb + offset,
 			   EXT4_BLOCK_SIZE(inode->i_sb) - offset);
 
 	return cpu_to_le32(csum);
 }
 
-static int ext4_xattr_block_csum_verify(struct inode *inode,
+__unsafe static int ext4_xattr_block_csum_verify(struct inode *inode,
 					struct buffer_head *bh)
 {
 	struct ext4_xattr_header *hdr = BHDR(bh);
@@ -163,7 +198,7 @@ static int ext4_xattr_block_csum_verify(struct inode *inode,
 	return ret;
 }
 
-static void ext4_xattr_block_csum_set(struct inode *inode,
+__unsafe static void ext4_xattr_block_csum_set(struct inode *inode,
 				      struct buffer_head *bh)
 {
 	if (ext4_has_feature_metadata_csum(inode->i_sb))
@@ -179,7 +214,7 @@ struct buffer_head *ext4_xattr_getblk(struct super_block *sb,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_getblk);
 
-static inline const char *ext4_xattr_prefix(int name_index,
+__unsafe static inline const char *ext4_xattr_prefix(int name_index,
 					    struct dentry *dentry)
 {
 	const struct xattr_handler *handler = NULL;
@@ -193,14 +228,14 @@ static inline const char *ext4_xattr_prefix(int name_index,
 	return xattr_prefix(handler);
 }
 
-static int
+__unsafe static int
 check_xattrs(struct inode *inode, struct buffer_head *bh,
 	     struct ext4_xattr_entry *entry, void *end, void *value_start,
 	     const char *function, unsigned int line)
 {
 	struct ext4_xattr_entry *e = entry;
 	int err = -EFSCORRUPTED;
-	char *err_str;
+	const char *err_str;
 
 	if (bh) {
 		if (BHDR(bh)->h_magic != cpu_to_le32(EXT4_XATTR_MAGIC) ||
@@ -216,9 +251,10 @@ check_xattrs(struct inode *inode, struct buffer_head *bh,
 			goto errout;
 		}
 	} else {
-		struct ext4_xattr_ibody_header *header = value_start;
-
-		header -= 1;
+		struct ext4_xattr_ibody_header *header =
+			__unsafe_forge_single(struct ext4_xattr_ibody_header *,
+					      (unsigned long)value_start -
+						      sizeof(*header));
 		if (end - (void *)header < sizeof(*header) + sizeof(u32)) {
 			err_str = "in-inode xattr block too small";
 			goto errout;
@@ -280,7 +316,8 @@ check_xattrs(struct inode *inode, struct buffer_head *bh,
 				err_str = "e_value out of bounds";
 				goto errout;
 			}
-			value = value_start + offs;
+			value = __unsafe_forge_bidi_indexable(char *, value_start,
+					(char *)end - (char *)value_start) + offs;
 			if (value < (void *)e + sizeof(u32) ||
 			    size > end - value ||
 			    EXT4_XATTR_SIZE(size) > end - value) {
@@ -306,28 +343,36 @@ errout:
 	return err;
 }
 
-static inline int
+__unsafe static inline int
 __ext4_xattr_check_block(struct inode *inode, struct buffer_head *bh,
 			 const char *function, unsigned int line)
 {
-	return check_xattrs(inode, bh, BFIRST(bh), bh->b_data + bh->b_size,
-			    bh->b_data, function, line);
+	char *__bidi_indexable bdata =
+		__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size);
+	return check_xattrs(inode, bh, BFIRST(bh), bdata + bh->b_size,
+			    bdata, function, line);
 }
 
 #define ext4_xattr_check_block(inode, bh) \
 	__ext4_xattr_check_block((inode), (bh),  __func__, __LINE__)
 
 
-int
+__unsafe int
 __xattr_check_inode(struct inode *inode, struct ext4_xattr_ibody_header *header,
 			 void *end, const char *function, unsigned int line)
 {
-	return check_xattrs(inode, NULL, IFIRST(header), end, IFIRST(header),
+	struct ext4_xattr_ibody_header *__bidi_indexable hdr =
+		__unsafe_forge_bidi_indexable(struct ext4_xattr_ibody_header *,
+			header,
+			(unsigned long)end > (unsigned long)header ?
+				(unsigned long)end - (unsigned long)header : 0);
+
+	return check_xattrs(inode, NULL, IFIRST(hdr), end, IFIRST(hdr),
 			    function, line);
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(__xattr_check_inode);
 
-static int
+__unsafe static int
 xattr_find_entry(struct inode *inode, struct ext4_xattr_entry **pentry,
 		 void *end, int name_index, const char *name, int sorted)
 {
@@ -348,7 +393,10 @@ xattr_find_entry(struct inode *inode, struct ext4_xattr_entry **pentry,
 		if (!cmp)
 			cmp = name_len - entry->e_name_len;
 		if (!cmp)
-			cmp = memcmp(name, entry->e_name, name_len);
+			cmp = memcmp(__unsafe_null_terminated_to_indexable(name),
+				__unsafe_forge_bidi_indexable(const char *,
+					entry->e_name, entry->e_name_len),
+				name_len);
 		if (!cmp || (cmp < 0 && sorted))
 			break;
 	}
@@ -387,7 +435,7 @@ static void ext4_xattr_inode_set_hash(struct inode *ea_inode, u32 hash)
 /*
  * Read the EA value from an inode.
  */
-static int ext4_xattr_inode_read(struct inode *ea_inode, void *buf, size_t size)
+__unsafe static int ext4_xattr_inode_read(struct inode *ea_inode, void *buf, size_t size)
 {
 	int blocksize = 1 << ea_inode->i_blkbits;
 	int bh_count = (size + blocksize - 1) >> ea_inode->i_blkbits;
@@ -413,7 +461,8 @@ static int ext4_xattr_inode_read(struct inode *ea_inode, void *buf, size_t size)
 			ret = -EFSCORRUPTED;
 			goto put_bhs;
 		}
-		memcpy((char *)buf + blocksize * i, bhs[i]->b_data,
+		memcpy(__unsafe_forge_bidi_indexable(char *, buf, size) +
+		       blocksize * i, bhs[i]->b_data,
 		       i < bh_count - 1 ? blocksize : tail_size);
 	}
 	ret = 0;
@@ -491,7 +540,7 @@ static int ext4_xattr_inode_iget(struct inode *parent, unsigned long ea_ino,
 }
 
 /* Remove entry from mbcache when EA inode is getting evicted */
-void ext4_evict_ea_inode(struct inode *inode)
+__unsafe void ext4_evict_ea_inode(struct inode *inode)
 {
 	struct mb_cache_entry *oe;
 
@@ -506,7 +555,7 @@ void ext4_evict_ea_inode(struct inode *inode)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_evict_ea_inode);
 
-static int
+__unsafe static int
 ext4_xattr_inode_verify_hashes(struct inode *ea_inode,
 			       struct ext4_xattr_entry *entry, void *buffer,
 			       size_t size)
@@ -548,12 +597,12 @@ ext4_xattr_inode_verify_hashes(struct inode *ea_inode,
 /*
  * Read xattr value from the EA inode.
  */
-static int
+__unsafe static int
 ext4_xattr_inode_get(struct inode *inode, struct ext4_xattr_entry *entry,
 		     void *buffer, size_t size)
 {
 	struct mb_cache *ea_inode_cache = EA_INODE_CACHE(inode);
-	struct inode *ea_inode;
+	struct inode *__single ea_inode;
 	int err;
 
 	err = ext4_xattr_inode_iget(inode, le32_to_cpu(entry->e_value_inum),
@@ -594,12 +643,12 @@ out:
 	return err;
 }
 
-static int
+__unsafe static int
 ext4_xattr_block_get(struct inode *inode, int name_index, const char *name,
 		     void *buffer, size_t buffer_size)
 {
 	struct buffer_head *bh = NULL;
-	struct ext4_xattr_entry *entry;
+	struct ext4_xattr_entry *__single entry;
 	size_t size;
 	void *end;
 	int error;
@@ -621,8 +670,10 @@ ext4_xattr_block_get(struct inode *inode, int name_index, const char *name,
 	if (error)
 		goto cleanup;
 	ext4_xattr_block_cache_insert(ea_block_cache, bh);
+	char *__bidi_indexable bdata =
+		__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size);
 	entry = BFIRST(bh);
-	end = bh->b_data + bh->b_size;
+	end = bdata + bh->b_size;
 	error = xattr_find_entry(inode, &entry, end, name_index, name, 1);
 	if (error)
 		goto cleanup;
@@ -640,7 +691,7 @@ ext4_xattr_block_get(struct inode *inode, int name_index, const char *name,
 				goto cleanup;
 		} else {
 			u16 offset = le16_to_cpu(entry->e_value_offs);
-			void *p = bh->b_data + offset;
+			void *p = bdata + offset;
 
 			if (unlikely(p + size > end))
 				goto cleanup;
@@ -654,12 +705,12 @@ cleanup:
 	return error;
 }
 
-int
+__unsafe int
 ext4_xattr_ibody_get(struct inode *inode, int name_index, const char *name,
 		     void *buffer, size_t buffer_size)
 {
 	struct ext4_xattr_ibody_header *header;
-	struct ext4_xattr_entry *entry;
+	struct ext4_xattr_entry *__single entry;
 	struct ext4_inode *raw_inode;
 	struct ext4_iloc iloc;
 	size_t size;
@@ -692,11 +743,17 @@ ext4_xattr_ibody_get(struct inode *inode, int name_index, const char *name,
 				goto cleanup;
 		} else {
 			u16 offset = le16_to_cpu(entry->e_value_offs);
-			void *p = (void *)IFIRST(header) + offset;
+			void *__unsafe_indexable p =
+				(char *__unsafe_indexable)IFIRST(header) +
+				offset;
 
-			if (unlikely(p + size > end))
+			if (unlikely((unsigned long)p + size >
+				     (unsigned long)end))
 				goto cleanup;
-			memcpy(buffer, p, size);
+			memcpy(buffer,
+			       __unsafe_forge_bidi_indexable(const void *, p,
+							     size),
+			       size);
 		}
 	}
 	error = size;
@@ -717,7 +774,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_ibody_get);
  * Returns a negative error number on failure, or the number of bytes
  * used / required on success.
  */
-int
+__unsafe int
 ext4_xattr_get(struct inode *inode, int name_index, const char *name,
 	       void *buffer, size_t buffer_size)
 {
@@ -740,28 +797,32 @@ ext4_xattr_get(struct inode *inode, int name_index, const char *name,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_get);
 
-static int
+__unsafe static int
 ext4_xattr_list_entries(struct dentry *dentry, struct ext4_xattr_entry *entry,
 			char *buffer, size_t buffer_size)
 {
 	size_t rest = buffer_size;
+	char *__bidi_indexable buf =
+		buffer ? __unsafe_forge_bidi_indexable(char *, buffer, buffer_size) : NULL;
 
 	for (; !IS_LAST_ENTRY(entry); entry = EXT4_XATTR_NEXT(entry)) {
-		const char *prefix;
+		const char *__null_terminated prefix;
 
 		prefix = ext4_xattr_prefix(entry->e_name_index, dentry);
 		if (prefix) {
 			size_t prefix_len = strlen(prefix);
 			size_t size = prefix_len + entry->e_name_len + 1;
 
-			if (buffer) {
+			if (buf) {
 				if (size > rest)
 					return -ERANGE;
-				memcpy(buffer, prefix, prefix_len);
-				buffer += prefix_len;
-				memcpy(buffer, entry->e_name, entry->e_name_len);
-				buffer += entry->e_name_len;
-				*buffer++ = 0;
+				memcpy(buf,
+				       __unsafe_null_terminated_to_indexable(prefix),
+				       prefix_len);
+				buf += prefix_len;
+				memcpy(buf, entry->e_name, entry->e_name_len);
+				buf += entry->e_name_len;
+				*buf++ = 0;
 			}
 			rest -= size;
 		}
@@ -769,7 +830,7 @@ ext4_xattr_list_entries(struct dentry *dentry, struct ext4_xattr_entry *entry,
 	return buffer_size - rest;  /* total size */
 }
 
-static int
+__unsafe static int
 ext4_xattr_block_list(struct dentry *dentry, char *buffer, size_t buffer_size)
 {
 	struct inode *inode = d_inode(dentry);
@@ -799,7 +860,7 @@ cleanup:
 	return error;
 }
 
-static int
+__unsafe static int
 ext4_xattr_ibody_list(struct dentry *dentry, char *buffer, size_t buffer_size)
 {
 	struct inode *inode = d_inode(dentry);
@@ -834,7 +895,7 @@ ext4_xattr_ibody_list(struct dentry *dentry, char *buffer, size_t buffer_size)
  * Returns a negative error number on failure, or the number of bytes
  * used / required on success.
  */
-ssize_t
+__unsafe ssize_t
 ext4_listxattr(struct dentry *dentry, char *buffer, size_t buffer_size)
 {
 	int ret, ret2;
@@ -844,7 +905,8 @@ ext4_listxattr(struct dentry *dentry, char *buffer, size_t buffer_size)
 	if (ret < 0)
 		goto errout;
 	if (buffer) {
-		buffer += ret;
+		buffer = __unsafe_forge_bidi_indexable(char *, buffer,
+						       buffer_size) + ret;
 		buffer_size -= ret;
 	}
 	ret = ext4_xattr_block_list(dentry, buffer, buffer_size);
@@ -861,7 +923,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_listxattr);
  * If the EXT4_FEATURE_COMPAT_EXT_ATTR feature of this file system is
  * not set, set it.
  */
-static void ext4_xattr_update_super_block(handle_t *handle,
+__unsafe static void ext4_xattr_update_super_block(handle_t *handle,
 					  struct super_block *sb)
 {
 	if (ext4_has_feature_xattr(sb))
@@ -878,13 +940,13 @@ static void ext4_xattr_update_super_block(handle_t *handle,
 	}
 }
 
-int ext4_get_inode_usage(struct inode *inode, qsize_t *usage)
+__unsafe int ext4_get_inode_usage(struct inode *inode, qsize_t *usage)
 {
 	struct ext4_iloc iloc = { .bh = NULL };
 	struct buffer_head *bh = NULL;
 	struct ext4_inode *raw_inode;
 	struct ext4_xattr_ibody_header *header;
-	struct ext4_xattr_entry *entry;
+	struct ext4_xattr_entry *__single entry;
 	qsize_t ea_inode_refs = 0;
 	int ret;
 
@@ -963,7 +1025,7 @@ static void ext4_xattr_inode_free_quota(struct inode *parent,
 	dquot_free_inode(parent);
 }
 
-int __ext4_xattr_set_credits(struct super_block *sb, struct inode *inode,
+__unsafe int __ext4_xattr_set_credits(struct super_block *sb, struct inode *inode,
 			     struct buffer_head *block_bh, size_t value_len,
 			     bool is_create)
 {
@@ -1110,11 +1172,11 @@ static int ext4_xattr_inode_dec_ref(handle_t *handle, struct inode *ea_inode)
 	return ext4_xattr_inode_update_ref(handle, ea_inode, -1);
 }
 
-static int ext4_xattr_inode_inc_ref_all(handle_t *handle, struct inode *parent,
+__unsafe static int ext4_xattr_inode_inc_ref_all(handle_t *handle, struct inode *parent,
 					struct ext4_xattr_entry *first)
 {
-	struct inode *ea_inode;
-	struct ext4_xattr_entry *entry;
+	struct inode *__single ea_inode;
+	struct ext4_xattr_entry *__single entry;
 	struct ext4_xattr_entry *failed_entry;
 	unsigned int ea_ino;
 	int err, saved_err;
@@ -1166,7 +1228,7 @@ cleanup:
 	return saved_err;
 }
 
-static int ext4_xattr_restart_fn(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_xattr_restart_fn(handle_t *handle, struct inode *inode,
 			struct buffer_head *bh, bool block_csum, bool dirty)
 {
 	int error;
@@ -1184,14 +1246,14 @@ static int ext4_xattr_restart_fn(handle_t *handle, struct inode *inode,
 	return 0;
 }
 
-static void
+__unsafe static void
 ext4_xattr_inode_dec_ref_all(handle_t *handle, struct inode *parent,
 			     struct buffer_head *bh,
 			     struct ext4_xattr_entry *first, bool block_csum,
 			     int extra_credits, bool skip_quota)
 {
-	struct inode *ea_inode;
-	struct ext4_xattr_entry *entry;
+	struct inode *__single ea_inode;
+	struct ext4_xattr_entry *__single entry;
 	struct ext4_iloc iloc = { .bh = NULL };
 	bool dirty = false;
 	unsigned int ea_ino;
@@ -1200,14 +1262,18 @@ ext4_xattr_inode_dec_ref_all(handle_t *handle, struct inode *parent,
 	void *end;
 
 	if (block_csum)
-		end = (void *)bh->b_data + bh->b_size;
+		end = __unsafe_forge_bidi_indexable(char *, bh->b_data,
+						    bh->b_size) + bh->b_size;
 	else {
 		err = ext4_get_inode_loc(parent, &iloc);
 		if (err) {
 			EXT4_ERROR_INODE(parent, "parent inode loc (error %d)", err);
 			return;
 		}
-		end = (void *)ext4_raw_inode(&iloc) + EXT4_SB(parent->i_sb)->s_inode_size;
+		end = __unsafe_forge_bidi_indexable(char *,
+				ext4_raw_inode(&iloc),
+				EXT4_SB(parent->i_sb)->s_inode_size) +
+		      EXT4_SB(parent->i_sb)->s_inode_size;
 	}
 
 	/* One credit for dec ref on ea_inode, one for orphan list addition, */
@@ -1291,7 +1357,7 @@ ext4_xattr_inode_dec_ref_all(handle_t *handle, struct inode *parent,
  * Release the xattr block BH: If the reference count is > 1, decrement it;
  * otherwise free the block.
  */
-static void
+__unsafe static void
 ext4_xattr_release_block(handle_t *handle, struct inode *inode,
 			 struct buffer_head *bh,
 			 int extra_credits)
@@ -1387,7 +1453,7 @@ out:
  * Find the available free space for EAs. This also returns the total number of
  * bytes used by EA entries.
  */
-static size_t ext4_xattr_free_space(struct ext4_xattr_entry *last,
+__unsafe static size_t ext4_xattr_free_space(struct ext4_xattr_entry *last,
 				    size_t *min_offs, void *base, int *total)
 {
 	for (; !IS_LAST_ENTRY(last); last = EXT4_XATTR_NEXT(last)) {
@@ -1405,7 +1471,7 @@ static size_t ext4_xattr_free_space(struct ext4_xattr_entry *last,
 /*
  * Write the value of the EA in an inode.
  */
-static int ext4_xattr_inode_write(handle_t *handle, struct inode *ea_inode,
+__unsafe static int ext4_xattr_inode_write(handle_t *handle, struct inode *ea_inode,
 				  const void *buf, int bufsize)
 {
 	struct buffer_head *bh = NULL;
@@ -1463,11 +1529,14 @@ retry:
 		 * to disk.
 		 */
 		if (csize < blocksize)
-			memset(bh->b_data + csize, 0, blocksize - csize);
+			memset(__unsafe_forge_bidi_indexable(char *,
+					bh->b_data, bh->b_size) + csize,
+			       0, blocksize - csize);
 		set_buffer_uptodate(bh);
 		ext4_handle_dirty_metadata(handle, ea_inode, bh);
 
-		buf += csize;
+		buf = __unsafe_forge_bidi_indexable(const char *, buf,
+						    csize + blocksize) + csize;
 		wsize += csize;
 		block += 1;
 	}
@@ -1490,7 +1559,7 @@ out:
 /*
  * Create an inode to store the value of a large EA.
  */
-static struct inode *ext4_xattr_inode_create(handle_t *handle,
+__unsafe static struct inode *ext4_xattr_inode_create(handle_t *handle,
 					     struct inode *inode, u32 hash)
 {
 	struct inode *ea_inode = NULL;
@@ -1544,7 +1613,7 @@ static struct inode *ext4_xattr_inode_create(handle_t *handle,
 	return ea_inode;
 }
 
-static struct inode *
+__unsafe static struct inode *
 ext4_xattr_inode_cache_find(struct inode *inode, const void *value,
 			    size_t value_len, u32 hash)
 {
@@ -1596,7 +1665,7 @@ ext4_xattr_inode_cache_find(struct inode *inode, const void *value,
 /*
  * Add value of the EA in an inode.
  */
-static struct inode *ext4_xattr_inode_lookup_create(handle_t *handle,
+__unsafe static struct inode *ext4_xattr_inode_lookup_create(handle_t *handle,
 		struct inode *inode, const void *value, size_t value_len)
 {
 	struct inode *ea_inode;
@@ -1647,7 +1716,7 @@ out_err:
  */
 #define EXT4_XATTR_BLOCK_RESERVE(inode)	min(i_blocksize(inode)/8, 1024U)
 
-static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
+__unsafe static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 				struct ext4_xattr_search *s,
 				handle_t *handle, struct inode *inode,
 				struct inode *new_ea_inode,
@@ -1657,7 +1726,7 @@ static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 	struct ext4_xattr_entry *here = s->here;
 	size_t min_offs = s->end - s->base, name_len = strlen(i->name);
 	int in_inode = i->in_inode;
-	struct inode *old_ea_inode = NULL;
+	struct inode *__single old_ea_inode = NULL;
 	size_t old_size, new_size;
 	int ret;
 
@@ -1672,7 +1741,9 @@ static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 	 */
 	if (new_size && new_size == old_size) {
 		size_t offs = le16_to_cpu(here->e_value_offs);
-		void *val = s->base + offs;
+		void *val = __unsafe_forge_bidi_indexable(char *,
+				(char *__unsafe_indexable)s->base + offs,
+				new_size);
 
 		here->e_value_size = cpu_to_le32(i->value_len);
 		if (i->value == EXT4_ZERO_XATTR_VALUE) {
@@ -1768,9 +1839,18 @@ static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 
 	if (!s->not_found && here->e_value_size && !here->e_value_inum) {
 		/* Remove the old value. */
-		void *first_val = s->base + min_offs;
+		char *__bidi_indexable first_val =
+			__unsafe_forge_bidi_indexable(char *,
+				(char *__unsafe_indexable)s->base + min_offs,
+				(unsigned long)s->end >
+					(unsigned long)((char *__unsafe_indexable)s->base + min_offs) ?
+				(unsigned long)s->end -
+					(unsigned long)((char *__unsafe_indexable)s->base + min_offs) : 0);
 		size_t offs = le16_to_cpu(here->e_value_offs);
-		void *val = s->base + offs;
+		char *__bidi_indexable val =
+			__unsafe_forge_bidi_indexable(char *,
+				(char *__unsafe_indexable)s->base + offs,
+				old_size);
 
 		memmove(first_val + old_size, first_val, val - first_val);
 		memset(first_val, 0, old_size);
@@ -1819,7 +1899,9 @@ static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 		memset(here, 0, size);
 		here->e_name_index = i->name_index;
 		here->e_name_len = name_len;
-		memcpy(here->e_name, i->name, name_len);
+		memcpy(here->e_name,
+		       __unsafe_null_terminated_to_indexable(i->name),
+		       name_len);
 	} else {
 		/* This is an update, reset value info. */
 		here->e_value_inum = 0;
@@ -1832,7 +1914,10 @@ static int ext4_xattr_set_entry(struct ext4_xattr_info *i,
 		if (in_inode) {
 			here->e_value_inum = cpu_to_le32(new_ea_inode->i_ino);
 		} else if (i->value_len) {
-			void *val = s->base + min_offs - new_size;
+			void *val = __unsafe_forge_bidi_indexable(char *,
+				(char *__unsafe_indexable)s->base +
+					min_offs - new_size,
+				new_size);
 
 			here->e_value_offs = cpu_to_le16(min_offs - new_size);
 			if (i->value == EXT4_ZERO_XATTR_VALUE) {
@@ -1866,8 +1951,10 @@ update_hash:
 						     here->e_name_len,
 						     &crc32c_hash, 1);
 		} else if (is_block) {
-			__le32 *value = s->base + le16_to_cpu(
-							here->e_value_offs);
+			__le32 *value = __unsafe_forge_bidi_indexable(__le32 *,
+				(char *__unsafe_indexable)s->base +
+					le16_to_cpu(here->e_value_offs),
+				new_size);
 
 			hash = ext4_xattr_hash_entry(here->e_name,
 						     here->e_name_len, value,
@@ -1890,7 +1977,7 @@ struct ext4_xattr_block_find {
 	struct buffer_head *bh;
 };
 
-static int
+__unsafe static int
 ext4_xattr_block_find(struct inode *inode, struct ext4_xattr_info *i,
 		      struct ext4_xattr_block_find *bs)
 {
@@ -1917,7 +2004,9 @@ ext4_xattr_block_find(struct inode *inode, struct ext4_xattr_info *i,
 		/* Find the named attribute. */
 		bs->s.base = BHDR(bs->bh);
 		bs->s.first = BFIRST(bs->bh);
-		bs->s.end = bs->bh->b_data + bs->bh->b_size;
+		bs->s.end = __unsafe_forge_bidi_indexable(char *,
+				bs->bh->b_data, bs->bh->b_size) +
+			    bs->bh->b_size;
 		bs->s.here = bs->s.first;
 		error = xattr_find_entry(inode, &bs->s.here, bs->s.end,
 					 i->name_index, i->name, 1);
@@ -1928,7 +2017,7 @@ ext4_xattr_block_find(struct inode *inode, struct ext4_xattr_info *i,
 	return 0;
 }
 
-static int
+__unsafe static int
 ext4_xattr_block_set(handle_t *handle, struct inode *inode,
 		     struct ext4_xattr_info *i,
 		     struct ext4_xattr_block_find *bs)
@@ -1937,10 +2026,10 @@ ext4_xattr_block_set(handle_t *handle, struct inode *inode,
 	struct buffer_head *new_bh = NULL;
 	struct ext4_xattr_search s_copy = bs->s;
 	struct ext4_xattr_search *s = &s_copy;
-	struct mb_cache_entry *ce = NULL;
+	struct mb_cache_entry *__single ce = NULL;
 	int error = 0;
 	struct mb_cache *ea_block_cache = EA_BLOCK_CACHE(inode);
-	struct inode *ea_inode = NULL, *tmp_inode;
+	struct inode *ea_inode = NULL, *__single tmp_inode;
 	size_t old_ea_inode_quota = 0;
 	unsigned int ea_ino;
 
@@ -2014,10 +2103,13 @@ clone_block:
 		error = -ENOMEM;
 		if (s->base == NULL)
 			goto cleanup;
-		s->first = ENTRY(header(s->base)+1);
+		s->first = __unsafe_forge_single(struct ext4_xattr_entry *,
+				(struct ext4_xattr_header *__unsafe_indexable)s->base + 1);
 		header(s->base)->h_refcount = cpu_to_le32(1);
-		s->here = ENTRY(s->base + offset);
-		s->end = s->base + bs->bh->b_size;
+		s->here = __unsafe_forge_single(struct ext4_xattr_entry *,
+				(char *__unsafe_indexable)s->base + offset);
+		s->end = __unsafe_forge_single(void *,
+				(char *__unsafe_indexable)s->base + bs->bh->b_size);
 
 		/*
 		 * If existing entry points to an xattr inode, we need
@@ -2057,9 +2149,12 @@ clone_block:
 		header(s->base)->h_magic = cpu_to_le32(EXT4_XATTR_MAGIC);
 		header(s->base)->h_blocks = cpu_to_le32(1);
 		header(s->base)->h_refcount = cpu_to_le32(1);
-		s->first = ENTRY(header(s->base)+1);
-		s->here = ENTRY(header(s->base)+1);
-		s->end = s->base + sb->s_blocksize;
+		s->first = __unsafe_forge_single(struct ext4_xattr_entry *,
+				(struct ext4_xattr_header *__unsafe_indexable)s->base + 1);
+		s->here = __unsafe_forge_single(struct ext4_xattr_entry *,
+				(struct ext4_xattr_header *__unsafe_indexable)s->base + 1);
+		s->end = __unsafe_forge_single(void *,
+				(char *__unsafe_indexable)s->base + sb->s_blocksize);
 	}
 
 	error = ext4_xattr_set_entry(i, s, handle, inode, ea_inode,
@@ -2192,7 +2287,8 @@ getblk_failed:
 				goto cleanup;
 			}
 			error = ext4_xattr_inode_inc_ref_all(handle, inode,
-						      ENTRY(header(s->base)+1));
+				__unsafe_forge_single(struct ext4_xattr_entry *,
+					(struct ext4_xattr_header *__unsafe_indexable)s->base + 1));
 			if (error)
 				goto getblk_failed;
 			if (ea_inode) {
@@ -2274,7 +2370,7 @@ bad_block:
 #undef header
 }
 
-int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
+__unsafe int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
 			  struct ext4_xattr_ibody_find *is)
 {
 	struct ext4_xattr_ibody_header *header;
@@ -2301,7 +2397,7 @@ int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_ibody_find);
 
-int ext4_xattr_ibody_set(handle_t *handle, struct inode *inode,
+__unsafe int ext4_xattr_ibody_set(handle_t *handle, struct inode *inode,
 				struct ext4_xattr_info *i,
 				struct ext4_xattr_ibody_find *is)
 {
@@ -2360,7 +2456,7 @@ int ext4_xattr_ibody_set(handle_t *handle, struct inode *inode,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_ibody_set);
 
-static int ext4_xattr_value_same(struct ext4_xattr_search *s,
+__unsafe static int ext4_xattr_value_same(struct ext4_xattr_search *s,
 				 struct ext4_xattr_info *i)
 {
 	void *value;
@@ -2370,11 +2466,14 @@ static int ext4_xattr_value_same(struct ext4_xattr_search *s,
 		return 0;
 	if (le32_to_cpu(s->here->e_value_size) != i->value_len)
 		return 0;
-	value = ((void *)s->base) + le16_to_cpu(s->here->e_value_offs);
+	value = __unsafe_forge_bidi_indexable(char *,
+			(char *__unsafe_indexable)s->base +
+				le16_to_cpu(s->here->e_value_offs),
+			i->value_len);
 	return !memcmp(value, i->value, i->value_len);
 }
 
-static struct buffer_head *ext4_xattr_get_block(struct inode *inode)
+__unsafe static struct buffer_head *ext4_xattr_get_block(struct inode *inode)
 {
 	struct buffer_head *bh;
 	int error;
@@ -2404,7 +2503,7 @@ static struct buffer_head *ext4_xattr_get_block(struct inode *inode)
  *
  * Returns 0, or a negative error number on failure.
  */
-int
+__unsafe int
 ext4_xattr_set_handle(handle_t *handle, struct inode *inode, int name_index,
 		      const char *name, const void *value, size_t value_len,
 		      int flags)
@@ -2558,7 +2657,7 @@ cleanup:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_set_handle);
 
-int ext4_xattr_set_credits(struct inode *inode, size_t value_len,
+__unsafe int ext4_xattr_set_credits(struct inode *inode, size_t value_len,
 			   bool is_create, int *credits)
 {
 	struct buffer_head *bh;
@@ -2639,7 +2738,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_set);
  * Shift the EA entries in the inode to create space for the increased
  * i_extra_isize.
  */
-static void ext4_xattr_shift_entries(struct ext4_xattr_entry *entry,
+__unsafe static void ext4_xattr_shift_entries(struct ext4_xattr_entry *entry,
 				     int value_offs_shift, void *to,
 				     void *from, size_t n)
 {
@@ -2664,7 +2763,7 @@ static void ext4_xattr_shift_entries(struct ext4_xattr_entry *entry,
 /*
  * Move xattr pointed to by 'entry' from inode into external xattr block
  */
-static int ext4_xattr_move_to_block(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_xattr_move_to_block(handle_t *handle, struct inode *inode,
 				    struct ext4_inode *raw_inode,
 				    struct ext4_xattr_entry *entry)
 {
@@ -2708,7 +2807,10 @@ static int ext4_xattr_move_to_block(handle_t *handle, struct inode *inode,
 			goto out;
 	} else {
 		size_t value_offs = le16_to_cpu(entry->e_value_offs);
-		buffer = (void *)IFIRST(header) + value_offs;
+		buffer = __unsafe_forge_bidi_indexable(char *,
+				(char *__unsafe_indexable)IFIRST(header) +
+					value_offs,
+				value_size);
 	}
 
 	memcpy(b_entry_name, entry->e_name, entry->e_name_len);
@@ -2753,14 +2855,14 @@ out:
 	return error;
 }
 
-static int ext4_xattr_make_inode_space(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_xattr_make_inode_space(handle_t *handle, struct inode *inode,
 				       struct ext4_inode *raw_inode,
 				       int isize_diff, size_t ifree,
 				       size_t bfree, int *total_ino)
 {
 	struct ext4_xattr_ibody_header *header = IHDR(inode, raw_inode);
 	struct ext4_xattr_entry *small_entry;
-	struct ext4_xattr_entry *entry;
+	struct ext4_xattr_entry *__single entry;
 	struct ext4_xattr_entry *last;
 	unsigned int entry_size;	/* EA entry size */
 	unsigned int total_size;	/* EA entry size + value size */
@@ -2822,7 +2924,7 @@ static int ext4_xattr_make_inode_space(handle_t *handle, struct inode *inode,
  * Expand an inode by new_extra_isize bytes when EAs are present.
  * Returns 0 on success or negative error number on failure.
  */
-int ext4_expand_extra_isize_ea(struct inode *inode, int new_extra_isize,
+__unsafe int ext4_expand_extra_isize_ea(struct inode *inode, int new_extra_isize,
 			       struct ext4_inode *raw_inode, handle_t *handle)
 {
 	struct ext4_xattr_ibody_header *header;
@@ -2831,7 +2933,7 @@ int ext4_expand_extra_isize_ea(struct inode *inode, int new_extra_isize,
 	size_t min_offs;
 	size_t ifree, bfree;
 	int total_ino;
-	void *base, *end;
+	void *__unsafe_indexable base, *__unsafe_indexable end;
 	int error = 0, tried_min_extra_isize = 0;
 	int s_min_extra_isize = le16_to_cpu(sbi->s_es->s_min_extra_isize);
 	int isize_diff;	/* How much do we need to grow i_extra_isize */
@@ -2850,10 +2952,16 @@ retry:
 
 	base = IFIRST(header);
 	end = ITAIL(inode, raw_inode);
-	min_offs = end - base;
+	min_offs = (uintptr_t)end - (uintptr_t)base;
 	total_ino = sizeof(struct ext4_xattr_ibody_header) + sizeof(u32);
 
-	ifree = ext4_xattr_free_space(base, &min_offs, base, &total_ino);
+	ifree = ext4_xattr_free_space(IFIRST(header), &min_offs,
+#ifdef __SAFE_C__
+				      __unsafe_forge_single(void *, base),
+#else
+				      base,
+#endif
+				      &total_ino);
 	if (ifree >= isize_diff)
 		goto shift;
 
@@ -2875,9 +2983,15 @@ retry:
 			goto cleanup;
 		}
 		base = BHDR(bh);
-		end = bh->b_data + bh->b_size;
-		min_offs = end - base;
-		bfree = ext4_xattr_free_space(BFIRST(bh), &min_offs, base,
+		end = __unsafe_forge_bidi_indexable(char *, bh->b_data,
+						    bh->b_size) + bh->b_size;
+		min_offs = (uintptr_t)end - (uintptr_t)base;
+		bfree = ext4_xattr_free_space(BFIRST(bh), &min_offs,
+#ifdef __SAFE_C__
+					      __unsafe_forge_single(void *, base),
+#else
+					      base,
+#endif
 					      NULL);
 		brelse(bh);
 		if (bfree + ifree < isize_diff) {
@@ -2909,8 +3023,11 @@ retry:
 shift:
 	/* Adjust the offsets and shift the remaining entries ahead */
 	ext4_xattr_shift_entries(IFIRST(header), EXT4_I(inode)->i_extra_isize
-			- new_extra_isize, (void *)raw_inode +
-			EXT4_GOOD_OLD_INODE_SIZE + new_extra_isize,
+			- new_extra_isize,
+			__unsafe_forge_single(void *,
+				(char *__unsafe_indexable)raw_inode +
+					EXT4_GOOD_OLD_INODE_SIZE +
+					new_extra_isize),
 			(void *)header, total_ino);
 	EXT4_I(inode)->i_extra_isize = new_extra_isize;
 
@@ -2936,14 +3053,14 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_expand_extra_isize_ea);
  * access to the inode. If an orphan inode is deleted it will also release its
  * references on xattr block and xattr inodes.
  */
-int ext4_xattr_delete_inode(handle_t *handle, struct inode *inode,
+__unsafe int ext4_xattr_delete_inode(handle_t *handle, struct inode *inode,
 			    int extra_credits)
 {
 	struct buffer_head *bh = NULL;
 	struct ext4_xattr_ibody_header *header;
 	struct ext4_iloc iloc = { .bh = NULL };
-	struct ext4_xattr_entry *entry;
-	struct inode *ea_inode;
+	struct ext4_xattr_entry *__single entry;
+	struct inode *__single ea_inode;
 	int error;
 
 	error = ext4_journal_ensure_credits(handle, extra_credits,
@@ -3040,7 +3157,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_xattr_delete_inode);
  * Worker function for deferred EA inode iput.  Processes all inodes queued
  * on s_ea_inode_to_free in a context free of xattr_sem/jbd2 handle locks.
  */
-static void ext4_ea_inode_work(struct work_struct *work)
+__unsafe static void ext4_ea_inode_work(struct work_struct *work)
 {
 	struct ext4_sb_info *sbi = container_of(to_delayed_work(work),
 						struct ext4_sb_info,
@@ -3073,7 +3190,7 @@ static void ext4_ea_inode_work(struct work_struct *work)
  * Nobody will add the inode a second time until ext4_ea_inode_work()
  * drops that reference via iput().
  */
-void ext4_put_ea_inode(struct inode *inode)
+__unsafe void ext4_put_ea_inode(struct inode *inode)
 {
 	if (!inode)
 		return;
@@ -3103,7 +3220,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_init_ea_inode_work);
  * Create a new entry in the extended attribute block cache, and insert
  * it unless such an entry is already in the cache.
  */
-static void
+__unsafe static void
 ext4_xattr_block_cache_insert(struct mb_cache *ea_block_cache,
 			      struct buffer_head *bh)
 {
@@ -3131,14 +3248,22 @@ ext4_xattr_block_cache_insert(struct mb_cache *ea_block_cache,
  *
  * Returns 0 if the blocks are equal, 1 if they differ.
  */
-static int
+__unsafe static int
 ext4_xattr_cmp(struct ext4_xattr_header *header1,
 	       struct ext4_xattr_header *header2)
 {
 	struct ext4_xattr_entry *entry1, *entry2;
+	char *__bidi_indexable h1 =
+		__unsafe_forge_bidi_indexable(char *, header1,
+					      sizeof(*header1));
+	char *__bidi_indexable h2 =
+		__unsafe_forge_bidi_indexable(char *, header2,
+					      sizeof(*header2));
 
-	entry1 = ENTRY(header1+1);
-	entry2 = ENTRY(header2+1);
+	entry1 = __unsafe_forge_single(struct ext4_xattr_entry *,
+			(struct ext4_xattr_header *__unsafe_indexable)header1 + 1);
+	entry2 = __unsafe_forge_single(struct ext4_xattr_entry *,
+			(struct ext4_xattr_header *__unsafe_indexable)header2 + 1);
 	while (!IS_LAST_ENTRY(entry1)) {
 		if (IS_LAST_ENTRY(entry2))
 			return 1;
@@ -3150,8 +3275,8 @@ ext4_xattr_cmp(struct ext4_xattr_header *header1,
 		    memcmp(entry1->e_name, entry2->e_name, entry1->e_name_len))
 			return 1;
 		if (!entry1->e_value_inum &&
-		    memcmp((char *)header1 + le16_to_cpu(entry1->e_value_offs),
-			   (char *)header2 + le16_to_cpu(entry2->e_value_offs),
+		    memcmp(h1 + le16_to_cpu(entry1->e_value_offs),
+			   h2 + le16_to_cpu(entry2->e_value_offs),
 			   le32_to_cpu(entry1->e_value_size)))
 			return 1;
 
@@ -3171,7 +3296,7 @@ ext4_xattr_cmp(struct ext4_xattr_header *header1,
  * Returns a pointer to the block found, or NULL if such a block was not
  * found, or an error pointer if an error occurred while reading ea block.
  */
-static struct buffer_head *
+__unsafe static struct buffer_head *
 ext4_xattr_block_cache_find(struct inode *inode,
 			    struct ext4_xattr_header *header,
 			    struct mb_cache_entry **pce)
@@ -3214,20 +3339,25 @@ ext4_xattr_block_cache_find(struct inode *inode,
  *
  * Compute the hash of an extended attribute.
  */
-static __le32 ext4_xattr_hash_entry(char *name, size_t name_len, __le32 *value,
+__unsafe static __le32 ext4_xattr_hash_entry(char *name, size_t name_len, __le32 *value,
 				    size_t value_count)
 {
+	char *__bidi_indexable n =
+		__unsafe_forge_bidi_indexable(char *, name, name_len);
+	__le32 *__bidi_indexable v =
+		__unsafe_forge_bidi_indexable(__le32 *, value,
+					      value_count * sizeof(*v));
 	__u32 hash = 0;
 
 	while (name_len--) {
 		hash = (hash << NAME_HASH_SHIFT) ^
 		       (hash >> (8*sizeof(hash) - NAME_HASH_SHIFT)) ^
-		       (unsigned char)*name++;
+		       (unsigned char)*n++;
 	}
 	while (value_count--) {
 		hash = (hash << VALUE_HASH_SHIFT) ^
 		       (hash >> (8*sizeof(hash) - VALUE_HASH_SHIFT)) ^
-		       le32_to_cpu(*value++);
+		       le32_to_cpu(*v++);
 	}
 	return cpu_to_le32(hash);
 }
@@ -3237,19 +3367,24 @@ static __le32 ext4_xattr_hash_entry(char *name, size_t name_len, __le32 *value,
  *
  * Compute the hash of an extended attribute incorrectly.
  */
-static __le32 ext4_xattr_hash_entry_signed(char *name, size_t name_len, __le32 *value, size_t value_count)
+__unsafe static __le32 ext4_xattr_hash_entry_signed(char *name, size_t name_len, __le32 *value, size_t value_count)
 {
+	char *__bidi_indexable n =
+		__unsafe_forge_bidi_indexable(char *, name, name_len);
+	__le32 *__bidi_indexable v =
+		__unsafe_forge_bidi_indexable(__le32 *, value,
+					      value_count * sizeof(*v));
 	__u32 hash = 0;
 
 	while (name_len--) {
 		hash = (hash << NAME_HASH_SHIFT) ^
 		       (hash >> (8*sizeof(hash) - NAME_HASH_SHIFT)) ^
-		       (signed char)*name++;
+		       (signed char)*n++;
 	}
 	while (value_count--) {
 		hash = (hash << VALUE_HASH_SHIFT) ^
 		       (hash >> (8*sizeof(hash) - VALUE_HASH_SHIFT)) ^
-		       le32_to_cpu(*value++);
+		       le32_to_cpu(*v++);
 	}
 	return cpu_to_le32(hash);
 }
@@ -3264,12 +3399,13 @@ static __le32 ext4_xattr_hash_entry_signed(char *name, size_t name_len, __le32 *
  *
  * Re-compute the extended attribute hash value after an entry has changed.
  */
-static void ext4_xattr_rehash(struct ext4_xattr_header *header)
+__unsafe static void ext4_xattr_rehash(struct ext4_xattr_header *header)
 {
 	struct ext4_xattr_entry *here;
 	__u32 hash = 0;
 
-	here = ENTRY(header+1);
+	here = __unsafe_forge_single(struct ext4_xattr_entry *,
+			(struct ext4_xattr_header *__unsafe_indexable)header + 1);
 	while (!IS_LAST_ENTRY(here)) {
 		if (!here->e_hash) {
 			/* Block is not shared if an entry's hash value == 0 */
@@ -3288,7 +3424,7 @@ static void ext4_xattr_rehash(struct ext4_xattr_header *header)
 
 #define	HASH_BUCKET_BITS	10
 
-struct mb_cache *
+struct mb_cache *__safec_nullable
 ext4_xattr_create_cache(void)
 {
 	return mb_cache_create(HASH_BUCKET_BITS);

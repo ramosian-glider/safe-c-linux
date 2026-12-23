@@ -7194,6 +7194,8 @@ __unsafe void *_Owned __kmalloc_node_noprof(DECL_KMALLOC_PARAMS(size, b, token),
 				PASS_TOKEN_PARAM(token), &ac);
 	if (unlikely(!ret))
 		return NULL;
+	if (unlikely(!size))
+		return __unsafe_forge_single(void *, ret);
 	return __unsafe_forge_bidi_indexable(void *, ret, size);
 }
 #else
@@ -7222,6 +7224,8 @@ __unsafe void *_Owned __kmalloc_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t fla
 				PASS_TOKEN_PARAM(token), &ac);
 	if (unlikely(!ret))
 		return NULL;
+	if (unlikely(!size))
+		return __unsafe_forge_single(void *, ret);
 	return __unsafe_forge_bidi_indexable(void *, ret, size);
 }
 #else

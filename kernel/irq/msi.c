@@ -36,6 +36,14 @@ struct msi_device_data {
 	unsigned long			__iter_idx;
 };
 
+static inline struct msi_device_data *__safec_msi_data(struct device *dev)
+{
+	struct msi_device_data *__safec_nullable md = dev->msi.data;
+
+	BUG_ON(!md);
+	return md;
+}
+
 /**
  * struct msi_ctrl - MSI internal management control structure
  * @domid:	ID of the domain on which management operations should be done
@@ -73,8 +81,22 @@ static int msi_domain_prepare_irqs(struct irq_domain *domain, struct device *dev
  *
  * Return: pointer to allocated &msi_desc on success or %NULL on failure
  */
-static struct msi_desc *msi_alloc_desc(struct device *dev, int nvec,
-				       const struct irq_affinity_desc *affinity)
+static struct irq_domain *__safec_nullable msi_get_device_domain(struct device *dev, unsigned int domid);
+
+__unsafe static __always_inline struct msi_domain_info *
+__safec_msi_info(struct irq_domain *domain)
+{
+	return (struct msi_domain_info *)domain->host_data;
+}
+
+__unsafe static __always_inline struct msi_desc *__safec_nullable
+__safec_msi_xa_load(struct xarray *xa, unsigned long idx)
+{
+	return xa_load(xa, idx);
+}
+
+static struct msi_desc *__safec_nullable msi_alloc_desc(struct device *dev, int nvec,
+							const struct irq_affinity_desc *__safec_nullable affinity)
 {
 	struct msi_desc *desc = kzalloc_obj(*desc);
 
@@ -102,7 +124,7 @@ static void msi_free_desc(struct msi_desc *desc)
 static int msi_insert_desc(struct device *dev, struct msi_desc *desc,
 			   unsigned int domid, unsigned int index)
 {
-	struct msi_device_data *md = dev->msi.data;
+	struct msi_device_data *md = __safec_msi_data(dev);
 	struct xarray *xa = &md->__domains[domid].store;
 	unsigned int hwsize;
 	int ret;
@@ -114,7 +136,7 @@ static int msi_insert_desc(struct device *dev, struct msi_desc *desc,
 		unsigned int index;
 
 		/* Let the xarray allocate a free index within the limit */
-		ret = xa_alloc(xa, &index, desc, limit, GFP_KERNEL);
+		__unsafe { ret = xa_alloc(xa, &index, desc, limit, GFP_KERNEL); }
 		if (ret)
 			goto fail;
 
@@ -127,7 +149,7 @@ static int msi_insert_desc(struct device *dev, struct msi_desc *desc,
 		}
 
 		desc->msi_index = index;
-		ret = xa_insert(xa, index, desc, GFP_KERNEL);
+		__unsafe { ret = xa_insert(xa, index, desc, GFP_KERNEL); }
 		if (ret)
 			goto fail;
 		return 0;
@@ -150,7 +172,7 @@ fail:
 int msi_domain_insert_msi_desc(struct device *dev, unsigned int domid,
 			       struct msi_desc *init_desc)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 
 	lockdep_assert_held(&dev->msi.data->mutex);
 
@@ -159,7 +181,7 @@ int msi_domain_insert_msi_desc(struct device *dev, unsigned int domid,
 		return -ENOMEM;
 
 	/* Copy type specific data to the new descriptor. */
-	desc->pci = init_desc->pci;
+	__unsafe { desc->pci = init_desc->pci; }
 
 	return msi_insert_desc(dev, desc, domid, init_desc->msi_index);
 }
@@ -184,7 +206,7 @@ static bool msi_ctrl_valid(struct device *dev, struct msi_ctrl *ctrl)
 
 	if (WARN_ON_ONCE(ctrl->domid >= MSI_MAX_DEVICE_IRQDOMAINS ||
 			 (dev->msi.domain &&
-			  !dev->msi.data->__domains[ctrl->domid].domain)))
+			  !__safec_msi_data(dev)->__domains[ctrl->domid].domain)))
 		return false;
 
 	hwsize = msi_domain_get_hwsize(dev, ctrl->domid);
@@ -197,7 +219,7 @@ static bool msi_ctrl_valid(struct device *dev, struct msi_ctrl *ctrl)
 
 static void msi_domain_free_descs(struct device *dev, struct msi_ctrl *ctrl)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	struct xarray *xa;
 	unsigned long idx;
 
@@ -206,14 +228,16 @@ static void msi_domain_free_descs(struct device *dev, struct msi_ctrl *ctrl)
 	if (!msi_ctrl_valid(dev, ctrl))
 		return;
 
-	xa = &dev->msi.data->__domains[ctrl->domid].store;
-	xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
-		xa_erase(xa, idx);
+	xa = &__safec_msi_data(dev)->__domains[ctrl->domid].store;
+	__unsafe {
+		xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
+			xa_erase(xa, idx);
 
-		/* Leak the descriptor when it is still referenced */
-		if (WARN_ON_ONCE(msi_desc_match(desc, MSI_DESC_ASSOCIATED)))
-			continue;
-		msi_free_desc(desc);
+			/* Leak the descriptor when it is still referenced */
+			if (WARN_ON_ONCE(msi_desc_match(desc, MSI_DESC_ASSOCIATED)))
+				continue;
+			msi_free_desc(desc);
+		}
 	}
 }
 
@@ -245,7 +269,7 @@ void msi_domain_free_msi_descs_range(struct device *dev, unsigned int domid,
  */
 static int msi_domain_add_simple_msi_descs(struct device *dev, struct msi_ctrl *ctrl)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	unsigned int idx;
 	int ret;
 
@@ -280,13 +304,16 @@ void get_cached_msi_msg(unsigned int irq, struct msi_msg *msg)
 {
 	struct msi_desc *entry = irq_get_msi_desc(irq);
 
-	__get_cached_msi_msg(entry, msg);
+	if (entry)
+		__get_cached_msi_msg(entry, msg);
 }
 EXPORT_SYMBOL_GPL(get_cached_msi_msg);
 
 static void msi_device_data_release(struct device *dev, void *res)
 {
-	struct msi_device_data *md = res;
+	struct msi_device_data *__single md;
+
+	__unsafe { md = res; }
 	int i;
 
 	for (i = 0; i < MSI_MAX_DEVICE_IRQDOMAINS; i++) {
@@ -294,7 +321,7 @@ static void msi_device_data_release(struct device *dev, void *res)
 		WARN_ON_ONCE(!xa_empty(&md->__domains[i].store));
 		xa_destroy(&md->__domains[i].store);
 	}
-	dev->msi.data = NULL;
+	__unsafe { dev->msi.data = NULL; }
 }
 
 /**
@@ -309,19 +336,19 @@ static void msi_device_data_release(struct device *dev, void *res)
  */
 int msi_setup_device_data(struct device *dev)
 {
-	struct msi_device_data *md;
+	struct msi_device_data *__single md;
 	int ret, i;
 
 	if (dev->msi.data)
 		return 0;
 
-	md = devres_alloc(msi_device_data_release, sizeof(*md), GFP_KERNEL);
+	__unsafe { md = devres_alloc(msi_device_data_release, sizeof(*md), GFP_KERNEL); }
 	if (!md)
 		return -ENOMEM;
 
 	ret = msi_sysfs_create_group(dev);
 	if (ret) {
-		devres_free(md);
+		__unsafe { devres_free(md); }
 		return ret;
 	}
 
@@ -337,9 +364,9 @@ int msi_setup_device_data(struct device *dev)
 	if (dev->msi.domain && !irq_domain_is_msi_parent(dev->msi.domain))
 		md->__domains[MSI_DEFAULT_DOMAIN].domain = dev->msi.domain;
 
-	mutex_init(&md->mutex);
+	__unsafe { mutex_init(&md->mutex); }
 	dev->msi.data = md;
-	devres_add(dev, md);
+	__unsafe { devres_add(dev, md); }
 	return 0;
 }
 
@@ -351,7 +378,7 @@ int msi_setup_device_data(struct device *dev)
  */
 void __msi_lock_descs(struct device *dev)
 {
-	mutex_lock(&dev->msi.data->mutex);
+	mutex_lock(&__safec_msi_data(dev)->mutex);
 }
 EXPORT_SYMBOL_GPL(__msi_lock_descs);
 
@@ -364,20 +391,22 @@ EXPORT_SYMBOL_GPL(__msi_lock_descs);
 void __msi_unlock_descs(struct device *dev)
 {
 	/* Invalidate the index which was cached by the iterator */
-	dev->msi.data->__iter_idx = MSI_XA_MAX_INDEX;
-	mutex_unlock(&dev->msi.data->mutex);
+	__safec_msi_data(dev)->__iter_idx = MSI_XA_MAX_INDEX;
+	mutex_unlock(&__safec_msi_data(dev)->mutex);
 }
 EXPORT_SYMBOL_GPL(__msi_unlock_descs);
 
-static struct msi_desc *msi_find_desc(struct msi_device_data *md, unsigned int domid,
+static struct msi_desc *__safec_nullable msi_find_desc(struct msi_device_data *md, unsigned int domid,
 				      enum msi_desc_filter filter)
 {
 	struct xarray *xa = &md->__domains[domid].store;
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 
-	xa_for_each_start(xa, md->__iter_idx, desc, md->__iter_idx) {
-		if (msi_desc_match(desc, filter))
-			return desc;
+	__unsafe {
+		xa_for_each_start(xa, md->__iter_idx, desc, md->__iter_idx) {
+			if (msi_desc_match(desc, filter))
+				return desc;
+		}
 	}
 	md->__iter_idx = MSI_XA_MAX_INDEX;
 	return NULL;
@@ -398,7 +427,7 @@ static struct msi_desc *msi_find_desc(struct msi_device_data *md, unsigned int d
 struct msi_desc *msi_domain_first_desc(struct device *dev, unsigned int domid,
 				       enum msi_desc_filter filter)
 {
-	struct msi_device_data *md = dev->msi.data;
+	struct msi_device_data *md = __safec_msi_data(dev);
 
 	if (WARN_ON_ONCE(!md || domid >= MSI_MAX_DEVICE_IRQDOMAINS))
 		return NULL;
@@ -427,7 +456,7 @@ EXPORT_SYMBOL_GPL(msi_domain_first_desc);
 struct msi_desc *msi_next_desc(struct device *dev, unsigned int domid,
 			       enum msi_desc_filter filter)
 {
-	struct msi_device_data *md = dev->msi.data;
+	struct msi_device_data *md = __safec_msi_data(dev);
 
 	if (WARN_ON_ONCE(!md || domid >= MSI_MAX_DEVICE_IRQDOMAINS))
 		return NULL;
@@ -452,7 +481,7 @@ EXPORT_SYMBOL_GPL(msi_next_desc);
  */
 unsigned int msi_domain_get_virq(struct device *dev, unsigned int domid, unsigned int index)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	bool pcimsi = false;
 	struct xarray *xa;
 
@@ -468,7 +497,7 @@ unsigned int msi_domain_get_virq(struct device *dev, unsigned int domid, unsigne
 
 	guard(msi_descs_lock)(dev);
 	xa = &dev->msi.data->__domains[domid].store;
-	desc = xa_load(xa, pcimsi ? 0 : index);
+	desc = __safec_msi_xa_load(xa, pcimsi ? 0 : index);
 	if (desc && desc->irq) {
 		/*
 		 * PCI-MSI has only one descriptor for multiple interrupts.
@@ -485,7 +514,7 @@ unsigned int msi_domain_get_virq(struct device *dev, unsigned int domid, unsigne
 EXPORT_SYMBOL_GPL(msi_domain_get_virq);
 
 #ifdef CONFIG_SYSFS
-static struct attribute *msi_dev_attrs[] = {
+static struct attribute *__safec_nullable msi_dev_attrs[] = {
 	NULL
 };
 
@@ -505,24 +534,26 @@ static ssize_t msi_mode_show(struct device *dev, struct device_attribute *attr,
 	/* MSI vs. MSIX is per device not per interrupt */
 	bool is_msix = dev_is_pci(dev) ? to_pci_dev(dev)->msix_enabled : false;
 
-	return sysfs_emit(buf, "%s\n", is_msix ? "msix" : "msi");
+	__unsafe { return sysfs_emit(buf, "%s\n", is_msix ? "msix" : "msi"); }
 }
 
 static void msi_sysfs_remove_desc(struct device *dev, struct msi_desc *desc)
 {
-	struct device_attribute *attrs = desc->sysfs_attrs;
+	struct device_attribute *__unsafe_indexable attrs = desc->sysfs_attrs;
 	int i;
 
 	if (!attrs)
 		return;
 
 	desc->sysfs_attrs = NULL;
-	for (i = 0; i < desc->nvec_used; i++) {
-		if (attrs[i].show)
-			sysfs_remove_file_from_group(&dev->kobj, &attrs[i].attr, msi_irqs_group.name);
-		kfree(attrs[i].attr.name);
+	__unsafe {
+		for (i = 0; i < desc->nvec_used; i++) {
+			if (attrs[i].show)
+				sysfs_remove_file_from_group(&dev->kobj, &attrs[i].attr, msi_irqs_group.name);
+			kfree(__unsafe_null_terminated_to_indexable(attrs[i].attr.name));
+		}
+		kfree(__unsafe_forge_single(const void *, attrs));
 	}
-	kfree(attrs);
 }
 
 static int msi_sysfs_populate_desc(struct device *dev, struct msi_desc *desc)
@@ -537,7 +568,7 @@ static int msi_sysfs_populate_desc(struct device *dev, struct msi_desc *desc)
 	desc->sysfs_attrs = attrs;
 	for (i = 0; i < desc->nvec_used; i++) {
 		sysfs_attr_init(&attrs[i].attr);
-		attrs[i].attr.name = kasprintf(GFP_KERNEL, "%d", desc->irq + i);
+		__unsafe { attrs[i].attr.name = kasprintf(GFP_KERNEL, "%d", desc->irq + i); }
 		if (!attrs[i].attr.name) {
 			ret = -ENOMEM;
 			goto fail;
@@ -566,7 +597,7 @@ fail:
  */
 int msi_device_populate_sysfs(struct device *dev)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	int ret;
 
 	msi_for_each_desc(desc, dev, MSI_DESC_ASSOCIATED) {
@@ -586,7 +617,7 @@ int msi_device_populate_sysfs(struct device *dev)
  */
 void msi_device_destroy_sysfs(struct device *dev)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 
 	msi_for_each_desc(desc, dev, MSI_DESC_ALL)
 		msi_sysfs_remove_desc(dev, desc);
@@ -598,7 +629,7 @@ static inline int msi_sysfs_populate_desc(struct device *dev, struct msi_desc *d
 static inline void msi_sysfs_remove_desc(struct device *dev, struct msi_desc *desc) { }
 #endif /* !CONFIG_SYSFS */
 
-static struct irq_domain *msi_get_device_domain(struct device *dev, unsigned int domid)
+static struct irq_domain *__safec_nullable msi_get_device_domain(struct device *dev, unsigned int domid)
 {
 	struct irq_domain *domain;
 
@@ -607,7 +638,7 @@ static struct irq_domain *msi_get_device_domain(struct device *dev, unsigned int
 	if (WARN_ON_ONCE(domid >= MSI_MAX_DEVICE_IRQDOMAINS))
 		return NULL;
 
-	domain = dev->msi.data->__domains[domid].domain;
+	domain = __safec_msi_data(dev)->__domains[domid].domain;
 	if (!domain)
 		return NULL;
 
@@ -619,12 +650,12 @@ static struct irq_domain *msi_get_device_domain(struct device *dev, unsigned int
 
 static unsigned int msi_domain_get_hwsize(struct device *dev, unsigned int domid)
 {
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct irq_domain *domain;
 
 	domain = msi_get_device_domain(dev, domid);
 	if (domain) {
-		info = domain->host_data;
+		info = __safec_msi_info(domain);
 		return info->hwsize;
 	}
 	/* No domain, default to MSI_XA_DOMAIN_SIZE */
@@ -634,20 +665,25 @@ static unsigned int msi_domain_get_hwsize(struct device *dev, unsigned int domid
 static inline void irq_chip_write_msi_msg(struct irq_data *data,
 					  struct msi_msg *msg)
 {
-	data->chip->irq_write_msi_msg(data, msg);
+	__unsafe { data->chip->irq_write_msi_msg(data, msg); }
 }
 
-static void msi_check_level(struct irq_domain *domain, struct msi_msg *msg)
+static void msi_check_level(struct irq_domain *__safec_nullable domain,
+			    struct msi_msg *__safec_bidi_indexable msg)
 {
-	struct msi_domain_info *info = domain->host_data;
+	if (!domain)
+		return;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 
 	/*
 	 * If the MSI provider has messed with the second message and
 	 * not advertized that it is level-capable, signal the breakage.
 	 */
-	WARN_ON(!((info->flags & MSI_FLAG_LEVEL_CAPABLE) &&
-		  (info->chip->flags & IRQCHIP_SUPPORTS_LEVEL_MSI)) &&
-		(msg[1].address_lo || msg[1].address_hi || msg[1].data));
+	__unsafe {
+		WARN_ON(!((info->flags & MSI_FLAG_LEVEL_CAPABLE) &&
+			  (info->chip->flags & IRQCHIP_SUPPORTS_LEVEL_MSI)) &&
+			(msg[1].address_lo || msg[1].address_hi || msg[1].data));
+	}
 }
 
 /**
@@ -668,7 +704,7 @@ int msi_domain_set_affinity(struct irq_data *irq_data,
 	struct msi_msg msg[2] = { [1] = { }, };
 	int ret;
 
-	ret = parent->chip->irq_set_affinity(parent, mask, force);
+	__unsafe { ret = parent->chip->irq_set_affinity(parent, mask, force); }
 	if (ret >= 0 && ret != IRQ_SET_MASK_OK_DONE) {
 		BUG_ON(irq_chip_compose_msi_msg(irq_data, msg));
 		msi_check_level(irq_data->domain, msg);
@@ -701,10 +737,12 @@ static void msi_domain_deactivate(struct irq_domain *domain,
 static int msi_domain_alloc(struct irq_domain *domain, unsigned int virq,
 			    unsigned int nr_irqs, void *arg)
 {
-	struct msi_domain_info *info = domain->host_data;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 	struct msi_domain_ops *ops = info->ops;
-	irq_hw_number_t hwirq = ops->get_hwirq(info, arg);
+	irq_hw_number_t hwirq;
 	int i, ret;
+
+	__unsafe { hwirq = ops->get_hwirq(info, arg); }
 
 	if (irq_resolve_mapping(domain, hwirq))
 		return -EEXIST;
@@ -716,7 +754,7 @@ static int msi_domain_alloc(struct irq_domain *domain, unsigned int virq,
 	}
 
 	for (i = 0; i < nr_irqs; i++) {
-		ret = ops->msi_init(domain, info, virq + i, hwirq + i, arg);
+		__unsafe { ret = ops->msi_init(domain, info, virq + i, hwirq + i, arg); }
 		if (ret < 0) {
 			if (ops->msi_free) {
 				for (i--; i >= 0; i--)
@@ -733,7 +771,9 @@ static int msi_domain_alloc(struct irq_domain *domain, unsigned int virq,
 static void msi_domain_free(struct irq_domain *domain, unsigned int virq,
 			    unsigned int nr_irqs)
 {
-	struct msi_domain_info *info = domain->host_data;
+	if (!domain)
+		return;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 	int i;
 
 	if (info->ops->msi_free) {
@@ -746,7 +786,7 @@ static void msi_domain_free(struct irq_domain *domain, unsigned int virq,
 static int msi_domain_translate(struct irq_domain *domain, struct irq_fwspec *fwspec,
 				irq_hw_number_t *hwirq, unsigned int *type)
 {
-	struct msi_domain_info *info = domain->host_data;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 
 	/*
 	 * This will catch allocations through the regular irqdomain path except
@@ -811,8 +851,10 @@ static int msi_domain_ops_init(struct irq_domain *domain,
 			       unsigned int virq, irq_hw_number_t hwirq,
 			       msi_alloc_info_t *arg)
 {
-	irq_domain_set_hwirq_and_chip(domain, virq, hwirq, info->chip,
-				      info->chip_data);
+	__unsafe {
+		irq_domain_set_hwirq_and_chip(domain, virq, hwirq, info->chip,
+					      info->chip_data);
+	}
 	if (info->handler && info->handler_name) {
 		__irq_set_handler(virq, info->handler, 0, info->handler_name);
 		if (info->handler_data)
@@ -862,7 +904,7 @@ static void msi_domain_update_chip_ops(struct msi_domain_info *info)
 		chip->irq_set_affinity = msi_domain_set_affinity;
 }
 
-static struct irq_domain *__msi_create_irq_domain(struct fwnode_handle *fwnode,
+static struct irq_domain *__safec_nullable __msi_create_irq_domain(struct fwnode_handle *fwnode,
 						  struct msi_domain_info *info,
 						  unsigned int flags,
 						  struct irq_domain *parent)
@@ -884,8 +926,10 @@ static struct irq_domain *__msi_create_irq_domain(struct fwnode_handle *fwnode,
 	if (info->flags & MSI_FLAG_USE_DEF_CHIP_OPS)
 		msi_domain_update_chip_ops(info);
 
-	domain = irq_domain_create_hierarchy(parent, flags | IRQ_DOMAIN_FLAG_MSI, 0,
-					     fwnode, &msi_domain_ops, info);
+	__unsafe {
+		domain = irq_domain_create_hierarchy(parent, flags | IRQ_DOMAIN_FLAG_MSI, 0,
+						     fwnode, &msi_domain_ops, info);
+	}
 
 	if (domain) {
 		irq_domain_update_bus_token(domain, info->bus_token);
@@ -931,7 +975,7 @@ struct irq_domain *msi_create_parent_irq_domain(struct irq_domain_info *info,
 
 	d = irq_domain_instantiate(info);
 	if (IS_ERR(d))
-		return NULL;
+		__unsafe { return NULL; }
 
 	d->msi_parent_ops = msi_parent_ops;
 	return d;
@@ -1028,13 +1072,17 @@ bool msi_parent_init_dev_msi_info(struct device *dev, struct irq_domain *domain,
  */
 bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 				  const struct msi_domain_template *template,
-				  unsigned int hwsize, void *domain_data,
-				  void *chip_data)
+				  unsigned int hwsize, void *__safec_nullable domain_data,
+				  void *__safec_nullable chip_data)
 {
-	struct irq_domain *domain, *parent = dev->msi.domain;
+	struct irq_domain *domain, *parent;
+	struct irq_domain *__safec_nullable parent_opt = dev->msi.domain;
 	const struct msi_parent_ops *pops;
 	struct fwnode_handle *fwnode;
 
+	if (!parent_opt)
+		return false;
+	parent = parent_opt;
 	if (!irq_domain_is_msi_parent(parent))
 		return false;
 
@@ -1055,9 +1103,11 @@ bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 	bundle->info.dev = dev;
 
 	pops = parent->msi_parent_ops;
-	snprintf(bundle->name, sizeof(bundle->name), "%s%s-%s",
-		 pops->prefix ? : "", bundle->chip.name, dev_name(dev));
-	bundle->chip.name = bundle->name;
+	__unsafe {
+		snprintf(bundle->name, sizeof(bundle->name), "%s%s-%s",
+			 pops->prefix ? : "", bundle->chip.name, dev_name(dev));
+		bundle->chip.name = bundle->name;
+	}
 
 	/*
 	 * Using the device firmware node is required for wire to MSI
@@ -1070,7 +1120,7 @@ bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 	struct fwnode_handle *fwnode_alloced __free(irq_domain_free_fwnode) = NULL;
 
 	if (!(bundle->info.flags & MSI_FLAG_USE_DEV_FWNODE))
-		fwnode = fwnode_alloced = irq_domain_alloc_named_fwnode(bundle->name);
+		__unsafe { fwnode = fwnode_alloced = irq_domain_alloc_named_fwnode(bundle->name); }
 	else
 		fwnode = dev->fwnode;
 
@@ -1084,17 +1134,19 @@ bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 	if (WARN_ON_ONCE(msi_get_device_domain(dev, domid)))
 		return false;
 
-	if (!pops->init_dev_msi_info(dev, parent, parent, &bundle->info))
-		return false;
+	__unsafe {
+		if (!pops->init_dev_msi_info(dev, parent, parent, &bundle->info))
+			return false;
+	}
 
 	domain = __msi_create_irq_domain(fwnode, &bundle->info, IRQ_DOMAIN_FLAG_MSI_DEVICE, parent);
 	if (!domain)
 		return false;
 
-	dev->msi.data->__domains[domid].domain = domain;
+	__safec_msi_data(dev)->__domains[domid].domain = domain;
 
 	if (msi_domain_prepare_irqs(domain, dev, hwsize, &bundle->alloc_info)) {
-		dev->msi.data->__domains[domid].domain = NULL;
+		__safec_msi_data(dev)->__domains[domid].domain = NULL;
 		irq_domain_remove(domain);
 		return false;
 	}
@@ -1113,7 +1165,7 @@ bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 void msi_remove_device_irq_domain(struct device *dev, unsigned int domid)
 {
 	struct fwnode_handle *fwnode = NULL;
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct irq_domain *domain;
 
 	guard(msi_descs_lock)(dev);
@@ -1121,10 +1173,10 @@ void msi_remove_device_irq_domain(struct device *dev, unsigned int domid)
 	if (!domain || !irq_domain_is_msi_device(domain))
 		return;
 
-	dev->msi.data->__domains[domid].domain = NULL;
-	info = domain->host_data;
+	__safec_msi_data(dev)->__domains[domid].domain = NULL;
+	__unsafe { info = domain->host_data; }
 
-	info->ops->msi_teardown(domain, info->alloc_data);
+	__unsafe { info->ops->msi_teardown(domain, info->alloc_data); }
 
 	if (irq_domain_is_msi_device(domain))
 		fwnode = domain->fwnode;
@@ -1144,13 +1196,13 @@ void msi_remove_device_irq_domain(struct device *dev, unsigned int domid)
 bool msi_match_device_irq_domain(struct device *dev, unsigned int domid,
 				 enum irq_domain_bus_token bus_token)
 {
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct irq_domain *domain;
 
 	guard(msi_descs_lock)(dev);
 	domain = msi_get_device_domain(dev, domid);
 	if (domain && irq_domain_is_msi_device(domain)) {
-		info = domain->host_data;
+		info = __safec_msi_info(domain);
 		return info->bus_token == bus_token;
 	}
 	return false;
@@ -1159,9 +1211,11 @@ bool msi_match_device_irq_domain(struct device *dev, unsigned int domid,
 static int msi_domain_prepare_irqs(struct irq_domain *domain, struct device *dev,
 				   int nvec, msi_alloc_info_t *arg)
 {
-	struct msi_domain_info *info = domain->host_data;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 	struct msi_domain_ops *ops = info->ops;
 
+	if (!ops->msi_prepare)
+		return -EINVAL;
 	return ops->msi_prepare(domain, dev, nvec, arg);
 }
 
@@ -1180,7 +1234,7 @@ static bool msi_check_reservation_mode(struct irq_domain *domain,
 				       struct msi_domain_info *info,
 				       struct device *dev)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 
 	switch(domain->bus_token) {
 	case DOMAIN_BUS_PCI_MSI:
@@ -1203,7 +1257,9 @@ static bool msi_check_reservation_mode(struct irq_domain *domain,
 	 * masking and MSI does so when the can_mask attribute is set.
 	 */
 	desc = msi_first_desc(dev, MSI_DESC_ALL);
-	return desc->pci.msi_attrib.is_msix || desc->pci.msi_attrib.can_mask;
+	if (!desc)
+		return false;
+	__unsafe { return desc->pci.msi_attrib.is_msix || desc->pci.msi_attrib.can_mask; }
 }
 
 static int msi_handle_pci_fail(struct irq_domain *domain, struct msi_desc *desc,
@@ -1237,6 +1293,8 @@ static int msi_init_virq(struct irq_domain *domain, int virq, unsigned int vflag
 	struct irq_data *irqd = irq_domain_get_irq_data(domain, virq);
 	int ret;
 
+	if (!irqd)
+		return -EINVAL;
 	if (!(vflags & VIRQ_CAN_RESERVE)) {
 		irqd_clr_can_reserve(irqd);
 
@@ -1274,7 +1332,7 @@ static int msi_init_virq(struct irq_domain *domain, int virq, unsigned int vflag
 static int populate_alloc_info(struct irq_domain *domain, struct device *dev,
 			       unsigned int nirqs, msi_alloc_info_t *arg)
 {
-	struct msi_domain_info *info = domain->host_data;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 
 	/*
 	 * If the caller has provided a template alloc info, use that. Once
@@ -1292,12 +1350,12 @@ static int populate_alloc_info(struct irq_domain *domain, struct device *dev,
 static int __msi_domain_alloc_irqs(struct device *dev, struct irq_domain *domain,
 				   struct msi_ctrl *ctrl)
 {
-	struct xarray *xa = &dev->msi.data->__domains[ctrl->domid].store;
-	struct msi_domain_info *info = domain->host_data;
+	struct xarray *xa = &__safec_msi_data(dev)->__domains[ctrl->domid].store;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 	struct msi_domain_ops *ops = info->ops;
 	unsigned int vflags = 0, allocated = 0;
 	msi_alloc_info_t arg = { };
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	unsigned long idx;
 	int i, ret, virq;
 
@@ -1320,38 +1378,41 @@ static int __msi_domain_alloc_irqs(struct device *dev, struct irq_domain *domain
 	if (msi_check_reservation_mode(domain, info, dev))
 		vflags |= VIRQ_CAN_RESERVE;
 
-	xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
-		if (!msi_desc_match(desc, MSI_DESC_NOTASSOCIATED))
-			continue;
+	__unsafe {
+		xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
+			if (!msi_desc_match(desc, MSI_DESC_NOTASSOCIATED))
+				continue;
 
-		/* This should return -ECONFUSED... */
-		if (WARN_ON_ONCE(allocated >= ctrl->nirqs))
-			return -EINVAL;
+			/* This should return -ECONFUSED... */
+			if (WARN_ON_ONCE(allocated >= ctrl->nirqs))
+				return -EINVAL;
 
-		if (ops->prepare_desc)
-			ops->prepare_desc(domain, &arg, desc);
+			if (ops->prepare_desc)
+				ops->prepare_desc(domain, &arg, desc);
 
-		ops->set_desc(&arg, desc);
+			if (ops->set_desc)
+				ops->set_desc(&arg, desc);
 
-		virq = __irq_domain_alloc_irqs(domain, -1, desc->nvec_used,
-					       dev_to_node(dev), &arg, false,
-					       desc->affinity);
-		if (virq < 0)
-			return msi_handle_pci_fail(domain, desc, allocated);
+			virq = __irq_domain_alloc_irqs(domain, -1, desc->nvec_used,
+						       dev_to_node(dev), &arg, false,
+						       desc->affinity);
+			if (virq < 0)
+				return msi_handle_pci_fail(domain, desc, allocated);
 
-		for (i = 0; i < desc->nvec_used; i++) {
-			irq_set_msi_desc_off(virq, i, desc);
-			irq_debugfs_copy_devname(virq + i, dev);
-			ret = msi_init_virq(domain, virq + i, vflags);
-			if (ret)
-				return ret;
+			for (i = 0; i < desc->nvec_used; i++) {
+				irq_set_msi_desc_off(virq, i, desc);
+				irq_debugfs_copy_devname(virq + i, dev);
+				ret = msi_init_virq(domain, virq + i, vflags);
+				if (ret)
+					return ret;
+			}
+			if (info->flags & MSI_FLAG_DEV_SYSFS) {
+				ret = msi_sysfs_populate_desc(dev, desc);
+				if (ret)
+					return ret;
+			}
+			allocated++;
 		}
-		if (info->flags & MSI_FLAG_DEV_SYSFS) {
-			ret = msi_sysfs_populate_desc(dev, desc);
-			if (ret)
-				return ret;
-		}
-		allocated++;
 	}
 	return 0;
 }
@@ -1368,7 +1429,7 @@ static int msi_domain_alloc_simple_msi_descs(struct device *dev,
 
 static int __msi_domain_alloc_locked(struct device *dev, struct msi_ctrl *ctrl)
 {
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct msi_domain_ops *ops;
 	struct irq_domain *domain;
 	int ret;
@@ -1380,7 +1441,7 @@ static int __msi_domain_alloc_locked(struct device *dev, struct msi_ctrl *ctrl)
 	if (!domain)
 		return -ENODEV;
 
-	info = domain->host_data;
+	info = __safec_msi_info(domain);
 
 	ret = msi_domain_alloc_simple_msi_descs(dev, info, ctrl);
 	if (ret)
@@ -1482,7 +1543,7 @@ static struct msi_map __msi_domain_alloc_irq_at(struct device *dev, unsigned int
 	struct msi_ctrl ctrl = { .domid	= domid, .nirqs = 1, };
 	struct irq_domain *domain;
 	struct msi_map map = { };
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	int ret;
 
 	domain = msi_get_device_domain(dev, domid);
@@ -1498,7 +1559,7 @@ static struct msi_map __msi_domain_alloc_irq_at(struct device *dev, unsigned int
 	}
 
 	if (icookie)
-		desc->data.icookie = *icookie;
+		__unsafe { desc->data.icookie = *icookie; }
 
 	ret = msi_insert_desc(dev, desc, domid, index);
 	if (ret) {
@@ -1590,42 +1651,44 @@ int msi_device_domain_alloc_wired(struct irq_domain *domain, unsigned int hwirq,
 	if (WARN_ON_ONCE(msi_get_device_domain(dev, domid) != domain))
 		map.index = -EINVAL;
 	else
-		map = __msi_domain_alloc_irq_at(dev, domid, MSI_ANY_INDEX, NULL, &icookie);
+		__unsafe { map = __msi_domain_alloc_irq_at(dev, domid, MSI_ANY_INDEX, NULL, &icookie); }
 	return map.index >= 0 ? map.virq : map.index;
 }
 
 static void __msi_domain_free_irqs(struct device *dev, struct irq_domain *domain,
 				   struct msi_ctrl *ctrl)
 {
-	struct xarray *xa = &dev->msi.data->__domains[ctrl->domid].store;
-	struct msi_domain_info *info = domain->host_data;
+	struct xarray *xa = &__safec_msi_data(dev)->__domains[ctrl->domid].store;
+	struct msi_domain_info *__single info = __safec_msi_info(domain);
 	struct irq_data *irqd;
-	struct msi_desc *desc;
+	struct msi_desc *__single desc;
 	unsigned long idx;
 	int i;
 
-	xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
-		/* Only handle MSI entries which have an interrupt associated */
-		if (!msi_desc_match(desc, MSI_DESC_ASSOCIATED))
-			continue;
+	__unsafe {
+		xa_for_each_range(xa, idx, desc, ctrl->first, ctrl->last) {
+			/* Only handle MSI entries which have an interrupt associated */
+			if (!msi_desc_match(desc, MSI_DESC_ASSOCIATED))
+				continue;
 
-		/* Make sure all interrupts are deactivated */
-		for (i = 0; i < desc->nvec_used; i++) {
-			irqd = irq_domain_get_irq_data(domain, desc->irq + i);
-			if (irqd && irqd_is_activated(irqd))
-				irq_domain_deactivate_irq(irqd);
+			/* Make sure all interrupts are deactivated */
+			for (i = 0; i < desc->nvec_used; i++) {
+				irqd = irq_domain_get_irq_data(domain, desc->irq + i);
+				if (irqd && irqd_is_activated(irqd))
+					irq_domain_deactivate_irq(irqd);
+			}
+
+			irq_domain_free_irqs(desc->irq, desc->nvec_used);
+			if (info->flags & MSI_FLAG_DEV_SYSFS)
+				msi_sysfs_remove_desc(dev, desc);
+			desc->irq = 0;
 		}
-
-		irq_domain_free_irqs(desc->irq, desc->nvec_used);
-		if (info->flags & MSI_FLAG_DEV_SYSFS)
-			msi_sysfs_remove_desc(dev, desc);
-		desc->irq = 0;
 	}
 }
 
 static void msi_domain_free_locked(struct device *dev, struct msi_ctrl *ctrl)
 {
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct msi_domain_ops *ops;
 	struct irq_domain *domain;
 
@@ -1636,7 +1699,7 @@ static void msi_domain_free_locked(struct device *dev, struct msi_ctrl *ctrl)
 	if (!domain)
 		return;
 
-	info = domain->host_data;
+	info = __safec_msi_info(domain);
 	ops = info->ops;
 
 	if (ops->domain_free_irqs)
@@ -1746,7 +1809,7 @@ void msi_device_domain_free_wired(struct irq_domain *domain, unsigned int virq)
  */
 struct msi_domain_info *msi_get_domain_info(struct irq_domain *domain)
 {
-	return (struct msi_domain_info *)domain->host_data;
+	__unsafe { return (struct msi_domain_info *)domain->host_data; }
 }
 
 /**

@@ -67,14 +67,17 @@ struct tcp_ao_key {
 	u8			traffic_keys[];
 };
 
-static inline u8 *rcv_other_key(struct tcp_ao_key *key)
+__unsafe static inline u8 *rcv_other_key(struct tcp_ao_key *key)
 {
-	return key->traffic_keys;
+	return __unsafe_forge_single(u8 *,
+				     (uintptr_t)key + offsetof(struct tcp_ao_key, traffic_keys));
 }
 
-static inline u8 *snd_other_key(struct tcp_ao_key *key)
+__unsafe static inline u8 *snd_other_key(struct tcp_ao_key *key)
 {
-	return key->traffic_keys + key->digest_size;
+	return __unsafe_forge_single(u8 *,
+				     (uintptr_t)key + offsetof(struct tcp_ao_key, traffic_keys) +
+				     key->digest_size);
 }
 
 static inline int tcp_ao_maclen(const struct tcp_ao_key *key)
@@ -307,7 +310,7 @@ static inline enum skb_drop_reason tcp_inbound_ao_hash(struct sock *sk,
 	return SKB_DROP_REASON_TCP_AOUNEXPECTED;
 }
 
-static inline struct tcp_ao_key *tcp_ao_do_lookup(const struct sock *sk,
+__unsafe static inline struct tcp_ao_key *tcp_ao_do_lookup(const struct sock *sk,
 		int l3index, const union tcp_ao_addr *addr,
 		int family, int sndid, int rcvid)
 {
@@ -362,7 +365,7 @@ static inline int tcp_ao_set_repair(struct sock *sk,
 int tcp_do_parse_auth_options(const struct tcphdr *th,
 			      const u8 **md5_hash, const u8 **ao_hash);
 #else
-static inline int tcp_do_parse_auth_options(const struct tcphdr *th,
+__unsafe static inline int tcp_do_parse_auth_options(const struct tcphdr *th,
 		const u8 **md5_hash, const u8 **ao_hash)
 {
 	*md5_hash = NULL;

@@ -71,7 +71,9 @@ static void iomap_dio_submit_bio(const struct iomap_iter *iter,
 	/* Sync dio can't be polled reliably */
 	if ((iocb->ki_flags & IOCB_HIPRI) && !is_sync_kiocb(iocb)) {
 		bio->bi_opf |= REQ_POLLED;
-		WRITE_ONCE(iocb->private, bio);
+		__unsafe {
+			WRITE_ONCE(iocb->private, bio);
+		}
 	}
 
 	if (dio->dops && dio->dops->submit_io) {
@@ -171,7 +173,11 @@ EXPORT_SYMBOL_GPL(iomap_dio_complete);
 
 static void iomap_dio_complete_work(struct work_struct *work)
 {
-	struct iomap_dio *dio = container_of(work, struct iomap_dio, aio.work);
+	struct iomap_dio *dio;
+
+	__unsafe {
+		dio = container_of(work, struct iomap_dio, aio.work);
+	}
 	struct kiocb *iocb = dio->iocb;
 
 	iocb->ki_complete(iocb, iomap_dio_complete(dio));
@@ -199,9 +205,12 @@ static void iomap_dio_done(struct iomap_dio *dio)
 		 * Synchronous I/O, task itself will handle any completion work
 		 * that needs after IO. All we need to do is wake the task.
 		 */
-		struct task_struct *waiter = dio->submit.waiter;
+		struct task_struct *waiter;
 
-		WRITE_ONCE(dio->submit.waiter, NULL);
+		__unsafe {
+			waiter = dio->submit.waiter;
+			WRITE_ONCE(dio->submit.waiter, NULL);
+		}
 		blk_wake_io_task(waiter);
 		return;
 	}
@@ -238,18 +247,27 @@ static void iomap_dio_done(struct iomap_dio *dio)
 		 * the operation may require more IO to be issued to finalise
 		 * filesystem metadata changes or guarantee data integrity.
 		 */
-		INIT_WORK(&dio->aio.work, iomap_dio_complete_work);
-		queue_work(inode->i_sb->s_dio_done_wq, &dio->aio.work);
+		__unsafe {
+			INIT_WORK(&dio->aio.work, iomap_dio_complete_work);
+			queue_work(inode->i_sb->s_dio_done_wq, &dio->aio.work);
+		}
 		return;
 	}
 
-	WRITE_ONCE(iocb->private, NULL);
-	iomap_dio_complete_work(&dio->aio.work);
+	__unsafe {
+		WRITE_ONCE(iocb->private, NULL);
+		iomap_dio_complete_work(&dio->aio.work);
+	}
 }
 
 static void __iomap_dio_bio_end_io(struct bio *bio, bool inline_completion)
 {
-	struct iomap_dio *dio = bio->bi_private;
+	struct iomap_dio *dio;
+
+	__unsafe {
+		dio = __unsafe_forge_single(struct iomap_dio *,
+					    bio->bi_private);
+	}
 
 	if (bio_integrity(bio))
 		fs_bio_integrity_free(bio);
@@ -279,7 +297,12 @@ static void __iomap_dio_bio_end_io(struct bio *bio, bool inline_completion)
 
 void iomap_dio_bio_end_io(struct bio *bio)
 {
-	struct iomap_dio *dio = bio->bi_private;
+	struct iomap_dio *dio;
+
+	__unsafe {
+		dio = __unsafe_forge_single(struct iomap_dio *,
+					    bio->bi_private);
+	}
 
 	if (bio->bi_status)
 		iomap_dio_set_error(dio, blk_status_to_errno(bio->bi_status));
@@ -289,7 +312,12 @@ EXPORT_SYMBOL_GPL(iomap_dio_bio_end_io);
 
 u32 iomap_finish_ioend_direct(struct iomap_ioend *ioend)
 {
-	struct iomap_dio *dio = ioend->io_bio.bi_private;
+	struct iomap_dio *dio;
+
+	__unsafe {
+		dio = __unsafe_forge_single(struct iomap_dio *,
+					    ioend->io_bio.bi_private);
+	}
 	u32 vec_count = ioend->io_bio.bi_vcnt;
 
 	if (ioend->io_error)
@@ -326,7 +354,9 @@ static void iomap_dio_zero(const struct iomap_iter *iter, struct iomap_dio *dio,
 				  REQ_OP_WRITE | REQ_SYNC | REQ_IDLE);
 	fscrypt_set_bio_crypt_ctx(bio, inode, pos, GFP_KERNEL);
 	bio->bi_iter.bi_sector = iomap_sector(&iter->iomap, pos);
-	bio->bi_private = dio;
+	__unsafe {
+		bio->bi_private = dio;
+	}
 	bio->bi_end_io = iomap_dio_bio_end_io;
 
 	while (len > 0) {
@@ -347,25 +377,34 @@ static ssize_t iomap_dio_bio_iter_one(struct iomap_iter *iter,
 	struct bio *bio;
 	ssize_t ret;
 
-	if (dio->flags & IOMAP_DIO_BOUNCE)
-		nr_vecs = bio_iov_bounce_nr_vecs(dio->submit.iter, op);
-	else
-		nr_vecs = bio_iov_vecs_to_alloc(dio->submit.iter, BIO_MAX_VECS);
+	__unsafe {
+		if (dio->flags & IOMAP_DIO_BOUNCE)
+			nr_vecs = bio_iov_bounce_nr_vecs(dio->submit.iter, op);
+		else
+			nr_vecs = bio_iov_vecs_to_alloc(dio->submit.iter,
+							BIO_MAX_VECS);
+	}
 
 	bio = iomap_dio_alloc_bio(iter, dio, nr_vecs, op);
 	fscrypt_set_bio_crypt_ctx(bio, iter->inode, pos, GFP_KERNEL);
 	bio->bi_iter.bi_sector = iomap_sector(&iter->iomap, pos);
 	bio->bi_write_hint = iter->inode->i_write_hint;
 	bio->bi_ioprio = dio->iocb->ki_ioprio;
-	bio->bi_private = dio;
+	__unsafe {
+		bio->bi_private = dio;
+	}
 	bio->bi_end_io = iomap_dio_bio_end_io;
 
-	if (dio->flags & IOMAP_DIO_BOUNCE)
-		ret = bio_iov_iter_bounce_write(bio, dio->submit.iter, maxsize,
-				alignment);
-	else
-		ret = bio_iov_iter_get_pages(bio, dio->submit.iter, maxsize,
-				bdev_dma_alignment(bio->bi_bdev), alignment - 1);
+	__unsafe {
+		if (dio->flags & IOMAP_DIO_BOUNCE)
+			ret = bio_iov_iter_bounce_write(bio, dio->submit.iter,
+							maxsize, alignment);
+		else
+			ret = bio_iov_iter_get_pages(bio, dio->submit.iter,
+					maxsize,
+					bdev_dma_alignment(bio->bi_bdev),
+					alignment - 1);
+	}
 	if (unlikely(ret))
 		goto out_put_bio;
 	ret = bio->bi_iter.bi_size;
@@ -388,8 +427,10 @@ static ssize_t iomap_dio_bio_iter_one(struct iomap_iter *iter,
 	/*
 	 * We can only poll for single bio I/Os.
 	 */
-	if (iov_iter_count(dio->submit.iter))
-		dio->iocb->ki_flags &= ~IOCB_HIPRI;
+	__unsafe {
+		if (iov_iter_count(dio->submit.iter))
+			dio->iocb->ki_flags &= ~IOCB_HIPRI;
+	}
 	iomap_dio_submit_bio(iter, dio, bio, pos);
 	return ret;
 
@@ -522,11 +563,13 @@ static int iomap_dio_bio_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 	 * are operating on right now.  The iter will be re-expanded once
 	 * we are done.
 	 */
-	orig_count = iov_iter_count(dio->submit.iter);
-	iov_iter_truncate(dio->submit.iter, length);
+	__unsafe {
+		orig_count = iov_iter_count(dio->submit.iter);
+		iov_iter_truncate(dio->submit.iter, length);
 
-	if (!iov_iter_count(dio->submit.iter))
-		goto out;
+		if (!iov_iter_count(dio->submit.iter))
+			goto out;
+	}
 
 	/*
 	 * The rules for polled IO completions follow the guidelines as the
@@ -564,7 +607,11 @@ static int iomap_dio_bio_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 		copied += ret;
 		pos += ret;
 		ret = 0;
-	} while (iov_iter_count(dio->submit.iter));
+	} while (({
+		size_t __c;
+		__unsafe { __c = iov_iter_count(dio->submit.iter); }
+		__c;
+	}));
 
 	/*
 	 * We need to zeroout the tail of a sub-block write if the extent type
@@ -581,7 +628,9 @@ static int iomap_dio_bio_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 	}
 out:
 	/* Undo iter limitation to current extent */
-	iov_iter_reexpand(dio->submit.iter, orig_count - copied);
+	__unsafe {
+		iov_iter_reexpand(dio->submit.iter, orig_count - copied);
+	}
 	if (copied)
 		return iomap_iter_advance(iter, copied);
 	return ret;
@@ -589,7 +638,11 @@ out:
 
 static int iomap_dio_hole_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 {
-	loff_t copied = iov_iter_zero(iomap_length(iter), dio->submit.iter);
+	loff_t copied;
+
+	__unsafe {
+		copied = iov_iter_zero(iomap_length(iter), dio->submit.iter);
+	}
 
 	if (dio->flags & IOMAP_DIO_FSBLOCK_ALIGNED) {
 		loff_t aligned_copied = round_down(copied,
@@ -601,7 +654,10 @@ static int iomap_dio_hole_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 		 * can cause @copied to be page aligned but not fs block
 		 * aligned.
 		 */
-		iov_iter_revert(dio->submit.iter, copied - aligned_copied);
+		__unsafe {
+			iov_iter_revert(dio->submit.iter,
+					copied - aligned_copied);
+		}
 		copied = aligned_copied;
 	}
 	dio->size += copied;
@@ -613,8 +669,14 @@ static int iomap_dio_hole_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 static int iomap_dio_inline_iter(struct iomap_iter *iomi, struct iomap_dio *dio)
 {
 	const struct iomap *iomap = &iomi->iomap;
-	struct iov_iter *iter = dio->submit.iter;
-	void *inline_data = iomap_inline_data(iomap, iomi->pos);
+	struct iov_iter *iter;
+	void *__single inline_data;
+
+	__unsafe {
+		iter = dio->submit.iter;
+		inline_data = __unsafe_forge_single(void *,
+				iomap_inline_data(iomap, iomi->pos));
+	}
 	loff_t length = iomap_length(iomi);
 	loff_t pos = iomi->pos;
 	u64 copied;
@@ -664,8 +726,10 @@ static int iomap_dio_iter(struct iomap_iter *iter, struct iomap_dio *dio)
 		 * iomap_iter() call in the DIO path, then it will see the
 		 * DELALLOC block that the page-mkwrite allocated.
 		 */
-		pr_warn_ratelimited("Direct I/O collision with buffered writes! File: %pD4 Comm: %.20s\n",
-				    dio->iocb->ki_filp, current->comm);
+		__unsafe {
+			pr_warn_ratelimited("Direct I/O collision with buffered writes! File: %pD4 Comm: %.20s\n",
+					    dio->iocb->ki_filp, current->comm);
+		}
 		return -EIO;
 	default:
 		WARN_ON_ONCE(1);
@@ -714,12 +778,18 @@ __iomap_dio_rw(struct kiocb *iocb, struct iov_iter *iter,
 
 	trace_iomap_dio_rw_begin(iocb, iter, dio_flags, done_before);
 
-	if (!iomi.len)
-		return NULL;
+	if (!iomi.len) {
+		__unsafe {
+			return NULL;
+		}
+	}
 
 	dio = kmalloc_obj(*dio);
 	if (!dio)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return __unsafe_forge_single(struct iomap_dio *,
+						     ERR_PTR(-ENOMEM));
+		}
 
 	dio->iocb = iocb;
 	atomic_set(&dio->ref, 1);
@@ -730,8 +800,10 @@ __iomap_dio_rw(struct kiocb *iocb, struct iov_iter *iter,
 	dio->flags = dio_flags & (IOMAP_DIO_FSBLOCK_ALIGNED | IOMAP_DIO_BOUNCE);
 	dio->done_before = done_before;
 
-	dio->submit.iter = iter;
-	dio->submit.waiter = current;
+	__unsafe {
+		dio->submit.iter = iter;
+		dio->submit.waiter = current;
+	}
 
 	if (iocb->ki_flags & IOCB_NOWAIT)
 		iomi.flags |= IOMAP_NOWAIT;
@@ -884,12 +956,20 @@ __iomap_dio_rw(struct kiocb *iocb, struct iov_iter *iter,
 	if (!atomic_dec_and_test(&dio->ref)) {
 		if (!wait_for_completion) {
 			trace_iomap_dio_rw_queued(inode, iomi.pos, iomi.len);
-			return ERR_PTR(-EIOCBQUEUED);
+			__unsafe {
+				return __unsafe_forge_single(struct iomap_dio *,
+							     ERR_PTR(-EIOCBQUEUED));
+			}
 		}
 
 		for (;;) {
+			struct task_struct *__safec_nullable w;
+
 			set_current_state(TASK_UNINTERRUPTIBLE);
-			if (!READ_ONCE(dio->submit.waiter))
+			__unsafe {
+				w = READ_ONCE(dio->submit.waiter);
+			}
+			if (!w)
 				break;
 
 			blk_io_schedule();
@@ -902,8 +982,13 @@ __iomap_dio_rw(struct kiocb *iocb, struct iov_iter *iter,
 out_free_dio:
 	kfree(dio);
 	if (ret)
-		return ERR_PTR(ret);
-	return NULL;
+		__unsafe {
+			return __unsafe_forge_single(struct iomap_dio *,
+						     ERR_PTR(ret));
+		}
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(__iomap_dio_rw);
 
@@ -975,7 +1060,9 @@ static void iomap_dio_simple_end_io(struct bio *bio)
 
 	if (unlikely(bio->bi_status) && bio_complete_in_task(bio))
 		return;
-	WRITE_ONCE(iocb->private, NULL);
+	__unsafe {
+		WRITE_ONCE(iocb->private, NULL);
+	}
 	iocb->ki_complete(iocb, iomap_dio_simple_complete(sr));
 }
 
@@ -1052,7 +1139,9 @@ ssize_t __iomap_dio_read_simple(struct kiocb *iocb, struct iov_iter *iter,
 
 	if ((iocb->ki_flags & IOCB_HIPRI)) {
 		bio->bi_opf |= REQ_POLLED;
-		WRITE_ONCE(iocb->private, bio);
+		__unsafe {
+			WRITE_ONCE(iocb->private, bio);
+		}
 	}
 	bio->bi_end_io = iomap_dio_simple_end_io;
 	submit_bio(bio);

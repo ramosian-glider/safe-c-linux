@@ -259,12 +259,16 @@ static const struct genl_multicast_group netdev_nl_mcgrps[] = {
 
 static void __netdev_nl_sock_priv_init(void *priv)
 {
-	netdev_nl_sock_priv_init(priv);
+	__unsafe {
+		netdev_nl_sock_priv_init(priv);
+	}
 }
 
 static void __netdev_nl_sock_priv_destroy(void *priv)
 {
-	netdev_nl_sock_priv_destroy(priv);
+	__unsafe {
+		netdev_nl_sock_priv_destroy(priv);
+	}
 }
 
 struct genl_family netdev_nl_family __ro_after_init = {

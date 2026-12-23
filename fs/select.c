@@ -694,7 +694,7 @@ __unsafe static inline __poll_t select_poll_one(int fd, poll_table *wait, unsign
 
 static inline void poll_table_clear_qproc(poll_table *pt)
 {
-	__unsafe { pt->_qproc = NULL; }
+	pt->_qproc = NULL;
 }
 
 static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec64 *__safec_nullable end_time)
@@ -1240,10 +1240,11 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 #define N_STACK_PPS ((sizeof(stack_pps) - sizeof(struct poll_list))  / \
 			sizeof(struct pollfd))
 
-__unsafe static __always_inline struct poll_list *
+__unsafe static __always_inline struct poll_list *__safec_bidi_indexable
 select_stack_poll_head(long *stack_pps)
 {
-	return __unsafe_forge_single(struct poll_list *, stack_pps);
+	return __unsafe_forge_bidi_indexable(struct poll_list *, stack_pps,
+					     POLL_STACK_ALLOC);
 }
 
 __unsafe static __always_inline unsigned long

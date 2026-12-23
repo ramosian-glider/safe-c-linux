@@ -59,7 +59,7 @@ static inline int is_extended_partition(struct msdos_partition *p)
 #define MSDOS_LABEL_MAGIC2	0xAA
 
 static inline int
-msdos_magic_present(unsigned char *p)
+msdos_magic_present(unsigned char *__bidi_indexable p)
 {
 	return (p[0] == MSDOS_LABEL_MAGIC1 && p[1] == MSDOS_LABEL_MAGIC2);
 }
@@ -69,11 +69,13 @@ msdos_magic_present(unsigned char *p)
 #define AIX_LABEL_MAGIC2	0xC2
 #define AIX_LABEL_MAGIC3	0xD4
 #define AIX_LABEL_MAGIC4	0xC1
-static int aix_magic_present(struct parsed_partitions *state, unsigned char *p)
+static int aix_magic_present(struct parsed_partitions *state,
+			     unsigned char *__bidi_indexable p)
 {
-	struct msdos_partition *pt = (struct msdos_partition *) (p + 0x1be);
+	struct msdos_partition pts[4];
 	Sector sect;
-	unsigned char *d;
+	unsigned char *__bidi_indexable d;
+	void *__single raw;
 	int slot, ret = 0;
 
 	if (!(p[0] == AIX_LABEL_MAGIC1 &&
@@ -88,7 +90,10 @@ static int aix_magic_present(struct parsed_partitions *state, unsigned char *p)
 	 * Linux swap partitions, so we consider that a Linux partition as
 	 * well.
 	 */
-	for (slot = 1; slot <= 4; slot++, pt++) {
+	memcpy(pts, p + 0x1be, sizeof(pts));
+	for (slot = 0; slot < 4; slot++) {
+		struct msdos_partition *pt = &pts[slot];
+
 		if (pt->sys_ind == SOLARIS_X86_PARTITION ||
 		    pt->sys_ind == LINUX_RAID_PARTITION ||
 		    pt->sys_ind == LINUX_DATA_PARTITION ||
@@ -96,8 +101,12 @@ static int aix_magic_present(struct parsed_partitions *state, unsigned char *p)
 		    is_extended_partition(pt))
 			return 0;
 	}
-	d = read_part_sector(state, 7, &sect);
-	if (d) {
+	raw = read_part_sector(state, 7, &sect);
+	if (raw) {
+		__unsafe {
+			d = __unsafe_forge_bidi_indexable(unsigned char *, raw,
+							  SECTOR_SIZE);
+		}
 		if (d[0] == '_' && d[1] == 'L' && d[2] == 'V' && d[3] == 'M')
 			ret = 1;
 		put_dev_sector(sect);
@@ -131,9 +140,11 @@ static void parse_extended(struct parsed_partitions *state,
 			   sector_t first_sector, sector_t first_size,
 			   u32 disksig)
 {
-	struct msdos_partition *p;
+	struct msdos_partition pts[4];
+	struct msdos_partition *p = &pts[0];
 	Sector sect;
-	unsigned char *data;
+	unsigned char *__bidi_indexable data;
+	void *__single raw;
 	sector_t this_sector, this_size;
 	sector_t sector_size;
 	int loopct = 0;		/* number of links followed
@@ -149,14 +160,18 @@ static void parse_extended(struct parsed_partitions *state,
 			return;
 		if (state->next == state->limit)
 			return;
-		data = read_part_sector(state, this_sector, &sect);
-		if (!data)
+		raw = read_part_sector(state, this_sector, &sect);
+		if (!raw)
 			return;
+		__unsafe {
+			data = __unsafe_forge_bidi_indexable(unsigned char *,
+							     raw, SECTOR_SIZE);
+		}
 
 		if (!msdos_magic_present(data + 510))
 			goto done;
 
-		p = (struct msdos_partition *) (data + 0x1be);
+		memcpy(pts, data + 0x1be, sizeof(pts));
 
 		/*
 		 * Usually, the first entry is the real data partition,
@@ -170,9 +185,10 @@ static void parse_extended(struct parsed_partitions *state,
 		/*
 		 * First process the data partition(s)
 		 */
-		for (i = 0; i < 4; i++, p++) {
+		for (i = 0; i < 4; i++) {
 			sector_t offs, size, next;
 
+			p = &pts[i];
 			if (!nr_sects(p) || is_extended_partition(p))
 				continue;
 
@@ -205,10 +221,11 @@ static void parse_extended(struct parsed_partitions *state,
 		 *  of extended partitions.)
 		 * It should be a link to the next logical partition.
 		 */
-		p -= 4;
-		for (i = 0; i < 4; i++, p++)
+		for (i = 0; i < 4; i++) {
+			p = &pts[i];
 			if (nr_sects(p) && is_extended_partition(p))
 				break;
+		}
 		if (i == 4)
 			goto done;	 /* nothing left to do */
 
@@ -514,7 +531,7 @@ static void parse_minix(struct parsed_partitions *state,
 #ifdef CONFIG_MINIX_SUBPARTITION
 	Sector sect;
 	unsigned char *data;
-	struct msdos_partition *p;
+	struct msdos_partition *p = &pts[0];
 	int i;
 
 	data = read_part_sector(state, offset, &sect);
@@ -545,7 +562,8 @@ static void parse_minix(struct parsed_partitions *state,
 
 static struct {
 	unsigned char id;
-	void (*parse)(struct parsed_partitions *, sector_t, sector_t, int);
+	void (*__safec_nullable parse)(struct parsed_partitions *, sector_t,
+				       sector_t, int);
 } subtypes[] = {
 	{FREEBSD_PARTITION, parse_freebsd},
 	{NETBSD_PARTITION, parse_netbsd},
@@ -561,16 +579,23 @@ int msdos_partition(struct parsed_partitions *state)
 {
 	sector_t sector_size;
 	Sector sect;
-	unsigned char *data;
-	struct msdos_partition *p;
-	struct fat_boot_sector *fb;
+	unsigned char *__bidi_indexable data;
+	void *__single raw;
+	struct msdos_partition pts[4];
+	struct msdos_partition *p = &pts[0];
+	struct fat_boot_sector fb;
+	__le32 le_sig;
 	int slot;
 	u32 disksig;
 
 	sector_size = queue_logical_block_size(state->disk->queue) / 512;
-	data = read_part_sector(state, 0, &sect);
-	if (!data)
+	raw = read_part_sector(state, 0, &sect);
+	if (!raw)
 		return -1;
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(unsigned char *, raw,
+						     SECTOR_SIZE);
+	}
 
 	/*
 	 * Note order! (some AIX disks, e.g. unbootable kind,
@@ -597,17 +622,18 @@ int msdos_partition(struct parsed_partitions *state)
 	 * partition table. Reject this in case the boot indicator
 	 * is not 0 or 0x80.
 	 */
-	p = (struct msdos_partition *) (data + 0x1be);
-	for (slot = 1; slot <= 4; slot++, p++) {
+	memcpy(pts, data + 0x1be, sizeof(pts));
+	for (slot = 1; slot <= 4; slot++) {
+		p = &pts[slot - 1];
 		if (p->boot_ind != 0 && p->boot_ind != 0x80) {
 			/*
 			 * Even without a valid boot indicator value
 			 * its still possible this is valid FAT filesystem
 			 * without a partition table.
 			 */
-			fb = (struct fat_boot_sector *) data;
-			if (slot == 1 && fb->reserved && fb->fats
-				&& fat_valid_media(fb->media)) {
+			memcpy(&fb, data, sizeof(fb));
+			if (slot == 1 && fb.reserved && fb.fats
+				&& fat_valid_media(fb.media)) {
 				seq_buf_puts(&state->pp_buf, "\n");
 				put_dev_sector(sect);
 				return 1;
@@ -619,8 +645,8 @@ int msdos_partition(struct parsed_partitions *state)
 	}
 
 #ifdef CONFIG_EFI_PARTITION
-	p = (struct msdos_partition *) (data + 0x1be);
-	for (slot = 1 ; slot <= 4 ; slot++, p++) {
+	for (slot = 1 ; slot <= 4 ; slot++) {
+		p = &pts[slot - 1];
 		/* If this is an EFI GPT disk, msdos should ignore it. */
 		if (p->sys_ind == EFI_PMBR_OSTYPE_EFI_GPT) {
 			put_dev_sector(sect);
@@ -628,9 +654,9 @@ int msdos_partition(struct parsed_partitions *state)
 		}
 	}
 #endif
-	p = (struct msdos_partition *) (data + 0x1be);
 
-	disksig = le32_to_cpup((__le32 *)(data + 0x1b8));
+	memcpy(&le_sig, data + 0x1b8, sizeof(le_sig));
+	disksig = le32_to_cpu(le_sig);
 
 	/*
 	 * Look for partitions in two passes:
@@ -639,9 +665,13 @@ int msdos_partition(struct parsed_partitions *state)
 	 */
 
 	state->next = 5;
-	for (slot = 1 ; slot <= 4 ; slot++, p++) {
-		sector_t start = start_sect(p)*sector_size;
-		sector_t size = nr_sects(p)*sector_size;
+	for (slot = 1 ; slot <= 4 ; slot++) {
+		sector_t start;
+		sector_t size;
+
+		p = &pts[slot - 1];
+		start = start_sect(p)*sector_size;
+		size = nr_sects(p)*sector_size;
 
 		if (!size)
 			continue;
@@ -675,10 +705,12 @@ int msdos_partition(struct parsed_partitions *state)
 	seq_buf_puts(&state->pp_buf, "\n");
 
 	/* second pass - output for each on a separate line */
-	p = (struct msdos_partition *) (0x1be + data);
-	for (slot = 1 ; slot <= 4 ; slot++, p++) {
-		unsigned char id = p->sys_ind;
+	for (slot = 1 ; slot <= 4 ; slot++) {
+		unsigned char id;
 		int n;
+
+		p = &pts[slot - 1];
+		id = p->sys_ind;
 
 		if (!nr_sects(p))
 			continue;

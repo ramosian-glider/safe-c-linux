@@ -50,14 +50,15 @@ static inline bool rt_mutex_base_is_locked(struct rt_mutex_base *lock)
 #ifdef CONFIG_RT_MUTEXES
 #define RT_MUTEX_HAS_WAITERS	1UL
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline struct task_struct *__safec_nullable rt_mutex_owner(struct rt_mutex_base *lock)
 {
 	unsigned long owner = (unsigned long) data_race(READ_ONCE(lock->owner));
 
-	__unsafe {
-		return __unsafe_forge_single(struct task_struct *__safec_nullable,
-					     owner & ~RT_MUTEX_HAS_WAITERS);
-	}
+	return __unsafe_forge_single(struct task_struct *__safec_nullable,
+				     owner & ~RT_MUTEX_HAS_WAITERS);
 }
 #endif
 extern void rt_mutex_base_init(struct rt_mutex_base *rtb);

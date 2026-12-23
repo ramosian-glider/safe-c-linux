@@ -5,10 +5,15 @@ links, and boots to userspace `/init` under QEMU with the
 [Safe C](https://safe-c-project.github.io/) compiler (`-fsafe-c`), alongside
 plain Clang with the same minimal configuration.
 
-> **Scope:** Only the `x86_64` kernel subset enabled by
+> **Scope:** Two `x86_64` kernel configurations are annotated and tested:
 > [kernel/configs/safe-c-minboot.config](kernel/configs/safe-c-minboot.config)
-> (`tinyconfig` + serial console, initramfs, procfs/sysfs/devtmpfs/tmpfs) has
-> been annotated and tested so far.
+> (`tinyconfig` + serial console, initramfs, procfs/sysfs/devtmpfs/tmpfs; `621`
+> `-fsafe-c` C TUs at `ownership=true`, `35`-test syscall stress suite) and the
+> SMP VM-guest configuration (`kernel/configs/safe-c-vm.config`: SMP, PCI,
+> `virtio-{pci,blk,net,rng}`, block, `ext4`/`jbd2`, `AF_INET` TCP/UDP/`UNIX`/`PACKET`,
+> `futex`/`epoll`; `995` `-fsafe-c` C TUs = `619` `ownership=true` + `376`
+> `ownership=false`, `17`-test SMP/`ext4`/`virtio-net` guest workload plus
+> `vm_bench=1` in both TCG and KVM).
 
 ## Prerequisites
 
@@ -353,11 +358,124 @@ reboot: machine restart
     lines (`17,471` total lines mentioning `__unsafe`); `111`
     `-Wunused-unsafe` pragmas across `57` files; and `8,290` `__SAFE_C__` lines
     across `1,073` files.
-- **Tracked upstream & compiler issues:** `16` open and `24` closed issues
-  (`#1`–`#40`) in
+- **Tracked upstream & compiler issues:** `30` open and `24` closed issues
+  (`#1`–`#54`) in
   [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues),
-  including `v0.5.27` findings `#36` (`CGExpr.cpp:306` legacy inline
-  flex-array crash), `#37` (`[SC0013]`/`[SC0014]` fn-ptr struct catch-22),
-  `#38` (`[SC0038]` ignoring `-fno-strict-aliasing`), `#39` (`[SC0005]`
-  call-return borrow on `const char *`), and `#40` (`[SC0001]` short-circuit
-  `&&` invalidation on `else if`).
+  including Safe C `v0.5.27` findings `#36` (with root-cause comment and
+  standalone `CGExpr.cpp:306` reproducer), `#37`–`#40`, and `#41`–`#50`
+  (`ExprConstant.cpp:23059`, `CGExpr.cpp:7968`, flex-array tail-padding trap,
+  `__unsafe extern T arr[]` `ub = base + 0`, macro `__unsafe { ... }` ownership,
+  `[SC0043]` `__sync_*`, `[SC0045]` in C mode, `void *tmp = <T *__single>`,
+  `strnlen()` `__counted_by`, and `kmalloc(0)` `__alloc_size(1)`), plus upstream
+  Linux `v7.4-rc5` bugs `#51` (`ext4_ext_rm_leaf()` OOB read), `#52`
+  (ConnectX-4 `ioremap(4)`/8-byte read), `#53` (`rq_list_for_each_safe()` null
+  deref), and `#54` (`show_cpuinfo()` `vmx_capability[5]` element-type/bounds
+  mismatch).
+
+## SMP VM-Guest Milestone (`safe-c-vm.config`, Safe C `v0.5.27`)
+
+In addition to `safe-c-minboot.config` (which continues to build across all `4`
+modes and pass the `35`-test syscall stress suite, `STRESS_OK pass=35 fail=0`),
+the `x86_64` SMP VM-guest configuration (`769` `=y`, `0` `=m`; `995` kernel
+`-fsafe-c` C TUs = `619` `ownership=true` + `376` `ownership=false`) builds and
+passes a `17`-test guest workload (`VM_WORKLOAD_OK pass=17 fail=0`, `0` Safe C
+traps, panics, or Oopses) across all `4` modes, plus `9/9` TCG and `9/9` KVM
+`vm_bench=1` runs:
+
+```sh
+make O=build-vm-safec-own LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
+  tinyconfig safe-c-minboot.config safe-c-vm.config
+
+make O=build-vm-safec-own LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
+  KCFLAGS="-fsafe-c -mllvm -safe-c-ownership=false" \
+  -j"$(nproc)" bzImage
+
+qemu-system-x86_64 \
+  -kernel build-vm-safec-own/arch/x86/boot/bzImage \
+  -drive file=rootfs.ext4,format=raw,if=virtio,snapshot=on \
+  -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+  -device virtio-rng-pci \
+  -machine pc -smp 2,sockets=2,cores=1 -m 512M -nographic -no-reboot \
+  -append "console=ttyS0 earlyprintk=serial,ttyS0,115200,keep root=/dev/vda rw init=/init panic=-1 oops=panic"
+```
+
+Pass `-smp 2,sockets=2,cores=1` when ACPI is disabled so MP-table v1.4
+enumerates both CPUs (`Processors: 2`, `smp: Brought up 1 node, 2 CPUs`).
+
+### Key VM-Porting Infrastructure Additions
+
+- **`__weak` moved to `include/linux/compiler_section_legacy.h`**, and the stale
+  `#ifdef __SAFE_C__` `__weak`-stripping guard removed from `__COND_SYSCALL` in
+  `arch/x86/include/asm/syscall_wrapper.h` (eliminating `45/45` `kernel/sys_ni.o`
+  link duplicates and all `drivers/pci/`/`kernel/`/`mm/` `__weak` `[SC0048]`
+  errors).
+- **`MODULE_DEVICE_TABLE` guarded empty under `defined(__SAFE_C__) && !defined(MODULE)`**
+  in `include/linux/module.h` (clearing raw `alias` `[SC0048]` errors with
+  loadable modules disabled).
+- **`kernel/bpf/empty_prog_array.S`** (wired in `kernel/bpf/Makefile` when
+  `-fsafe-c` is active) provides the zero-initialized `40`-byte, `8`-byte-aligned
+  `bpf_empty_prog_array` symbol outside C (guarded by `static_assert`s in
+  `kernel/bpf/core.c`).
+- **Non-union `struct lockref` under `__SAFE_C__`** (`include/linux/lockref.h`,
+  `USE_CMPXCHG_LOCKREF=0` under `__SAFE_C__`, clearing `fs/dcache.c` and
+  `lib/lockref.c`).
+- **SMP `ownership=true` wrappers** in `arch/x86/include/asm/smp.h`
+  (`raw_smp_processor_id`, `__smp_processor_id`) and `include/linux/spinlock.h`
+  (`assert_spin_locked`).
+- **Fixed `minboot` / VM runtime bugs**, including `mm/mmap.c`
+  `__mmap_file_get_unmapped_area()` returning `0` instead of `addr` (Safe C
+  refactor bug), `fs/ext4/` `s_flex_groups` double-indirection,
+  `net/core/flow_dissector.c` `key->` vs `k->` typo,
+  `fs/ext4/extents.c` `ext4_ext_rm_leaf()` OOB read (`#51`), and
+  `arch/x86/kernel/cpu/proc.c` `show_cpuinfo()` `vmx_capability[5]` mismatch
+  (`#54`).
+
+### 4-Mode VM Matrix & Binary Size Breakdown
+
+| Mode | `vmlinux` (bytes) | `bzImage` (bytes) | `.tmp_safec_stubs.S` | Workload (`17` tests) |
+| :--- | ---: | ---: | ---: | :--- |
+| `build-vm-clang24` (plain Clang 24) | `13,559,632` | `2,339,840` | n/a | `17/17 PASS` |
+| `build-vm-clang` (plain Clang 21.1.8) | `13,558,960` | `2,298,880` | n/a | `17/17 PASS` |
+| `build-vm-safec` (`SAFEC_OWNERSHIP=n`) | `62,875,872` | `4,805,632` | `14,853` (`13,407` td, `1,446` tagof) | `17/17 PASS` |
+| `build-vm-safec-own` (`619` `own=true`) | `62,875,872` | `4,809,728` | `14,853` (`13,407` td, `1,446` tagof) | `17/17 PASS` |
+
+`76%` (`35.8 MiB` of `+47.0 MiB`) of `vmlinux` growth is unstripped `.symtab`
+(`10.03 MiB`, `13.44x`) and `.strtab` (`25.78 MiB`, `44.45x`) cross-TU metadata;
+`.text` grows `2.18x` (`4.17 -> 9.12 MiB`) and `.rodata` grows `14.20x`
+(`0.67 -> 9.45 MiB`). `build-safec-own` (`minboot`) now emits `8,269` `.weak`
+stubs (`7,656` `type_differs`, `613` `tagof`; `vmlinux` `32,070,584` B,
+`bzImage` `2,352,128` B).
+
+### True Checked-Function Coverage (`build-vm-safec-own`, `995` Kernel `-fsafe-c` C TUs)
+
+| Subset | Unique Funcs | Clean Checked | Block `__unsafe { }` | `__unsafe __section` | Total Checked | `unsafe_trusted` | `legacy` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `own=true` (`619` TUs) | `30,238` | `14,468` (`47.8%`) | `3,434` (`11.4%`) | `38` (`0.1%`) | `17,940` (`59.3%`) | `12,298` (`40.7%`) | `0` |
+| `own=false` (`376` TUs) | `13,830` | `7,048` (`51.0%`) | `4,871` (`35.2%`) | `21` (`0.2%`) | `11,940` (`86.3%`) | `1,890` (`13.7%`) | `0` |
+| **Combined (`995` TUs)** | **`44,068`** | **`21,516` (`48.8%`)** | **`8,305` (`18.8%`)** | **`59` (`0.1%`)** | **`29,880` (`67.8%`)** | **`14,188` (`32.2%`)** | **`0`** |
+| Header `static inline` | `23,907` | `17,942` (`75.0%`) | `1,009` (`4.2%`) | `0` | `18,951` (`79.3%`) | `2,791` (`11.7%`) | `2,165` (`9.1%`) |
+
+Linked `build-vm-safec-own/vmlinux` (and `build-vm-safec/vmlinux`) contains
+`20,147` calls to `__safec_panic_at` across `25,220` `[tT]` symbols (`0` in
+plain Clang; `10,231` across `13,831` `[tT]` symbols in `minboot`).
+
+### Runtime Overhead (`vm_bench=1`, `3x` Interleaved Medians)
+
+All `9/9` TCG runs and `9/9` KVM runs passed `VM_WORKLOAD_OK pass=17 fail=0`
+with `0` traps, panics, or Oopses:
+
+| Metric | TCG `clang24` | TCG `safec` | TCG `safec-own` | KVM `clang24` | KVM `safec` | KVM `safec-own` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Boot to `/init` (ms) | `1948.5` | `3409.9` (`1.75x`) | `3312.8` (`1.70x`) | `1496.2` | `1767.5` (`1.18x`) | `1704.9` (`1.14x`) |
+| `getpid_200k` (`ns/op`) | `440` | `460` (`1.05x`) | `480` (`1.09x`) | `60` | `60` (`1.00x`) | `60` (`1.00x`) |
+| `pipe_pingpong_20k` (`ns/rt`) | `49,203` | `63,003` (`1.28x`) | `58,603` (`1.19x`) | `118,807`* | `39,802`* | `54,203`* |
+| `ext4_seq_16m` write (`MiB/s`) | `210.5` | `148.1` (`0.70x`) | `160.0` (`0.76x`) | `1999.9`* | `1999.9`* | `999.9`* |
+| `ext4_seq_16m` fsync (`ms`) | `32.0` | `36.0` (`1.12x`) | `40.0` (`1.25x`) | `12.0`* | `8.0`* | `8.0`* |
+| `tcp_loopback_32m` (`MiB/s`) | `117.6` | `89.9` (`0.76x`) | `89.9` (`0.76x`) | `222.2` | `222.2` (`1.00x`) | `222.2` (`1.00x`) |
+
+\*Without HPET/PMTIMER/kvm-clock in `safe-c-vm.config`, TSC calibration is
+unavailable and `CLOCK_MONOTONIC` quantizes to `4.0 ms` (`250` Hz jiffies);
+sub-tick KVM `ext4_seq_16m` read/write/fsync and `pipe_pingpong_20k` show high
+tick/scheduling variance (`ext4_seq_16m` read under KVM often reports `0` ns
+and is omitted above; TCG reads were `1999.9` / `1999.9` / `999.9` MiB/s across
+`8`–`16 ms`).

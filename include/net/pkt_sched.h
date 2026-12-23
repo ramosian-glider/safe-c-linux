@@ -115,7 +115,7 @@ bool sch_direct_xmit(struct sk_buff *skb, struct Qdisc *q,
 
 void __qdisc_run(struct Qdisc *q);
 
-static inline struct sk_buff *qdisc_run(struct Qdisc *q)
+static inline struct sk_buff *__safec_nullable qdisc_run(struct Qdisc *q)
 {
 	if (qdisc_run_begin(q)) {
 		__qdisc_run(q);
@@ -251,7 +251,7 @@ void taprio_offload_free(struct tc_taprio_qopt_offload *offload);
 #else
 
 /* Reference counting */
-static inline struct tc_taprio_qopt_offload *
+static inline struct tc_taprio_qopt_offload *__safec_nullable
 taprio_offload_get(struct tc_taprio_qopt_offload *offload)
 {
 	return NULL;
@@ -285,7 +285,7 @@ static inline bool tc_qdisc_stats_dump(struct Qdisc *sch,
 	return true;
 }
 
-static inline void qdisc_warn_nonwc(const char *txt, struct Qdisc *qdisc)
+__unsafe static inline void qdisc_warn_nonwc(const char *txt, struct Qdisc *qdisc)
 {
 	if (!(qdisc->flags & TCQ_F_WARN_NONWC)) {
 		pr_warn("%s: %s qdisc %X: is non-work-conserving?\n",
@@ -309,8 +309,8 @@ static inline unsigned int qdisc_peek_len(struct Qdisc *sch)
 	return len;
 }
 
-static inline void qdisc_lock_init(struct Qdisc *sch,
-				   const struct Qdisc_ops *ops)
+__unsafe static inline void qdisc_lock_init(struct Qdisc *sch,
+					   const struct Qdisc_ops *ops)
 {
 	spin_lock_init(&sch->q.lock);
 
@@ -323,8 +323,8 @@ static inline void qdisc_lock_init(struct Qdisc *sch,
 	lockdep_set_class(&sch->q.lock, &sch->root_lock_key);
 }
 
-static inline void qdisc_lock_uninit(struct Qdisc *sch,
-				     const struct Qdisc_ops *ops)
+__unsafe static inline void qdisc_lock_uninit(struct Qdisc *sch,
+					     const struct Qdisc_ops *ops)
 {
 	if (ops->static_flags & TCQ_F_INGRESS ||
 	    ops == &noqueue_qdisc_ops)

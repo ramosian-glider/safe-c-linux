@@ -23,7 +23,11 @@ __unsafe static __always_inline void proc_seq_printf_d(struct seq_file *m,
 	seq_printf(m, fmt, val);
 }
 
-static void show_cpuinfo_core(struct seq_file *m, struct cpuinfo_x86 *c,
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static void show_cpuinfo_core(struct seq_file *m, struct cpuinfo_x86 *c,
 			      unsigned int cpu)
 {
 #ifdef CONFIG_SMP
@@ -36,6 +40,9 @@ static void show_cpuinfo_core(struct seq_file *m, struct cpuinfo_x86 *c,
 	proc_seq_printf_d(m, "initial apicid\t: %d\n", c->topo.initial_apicid);
 #endif
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 
 #ifdef CONFIG_X86_32
 __unsafe static void show_cpuinfo_misc(struct seq_file *m, struct cpuinfo_x86 *c)
@@ -183,15 +190,9 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 		seq_puts(m, "\nvmx flags\t:");
 		for (i = 0; i < 32*NVMXINTS; i++) {
 			const char *__safec_nullable vflag = x86_vmx_flags[i];
-#ifdef __SAFE_C__
-			bool has_vmx_cap;
 
-			__unsafe { has_vmx_cap = test_bit(i, (unsigned long *)c->vmx_capability); }
-			if (has_vmx_cap && vflag != NULL)
-#else
-			if (test_bit(i, (unsigned long *)c->vmx_capability) &&
+			if ((c->vmx_capability[i >> 5] & (1U << (i & 31))) &&
 			    vflag != NULL)
-#endif
 				proc_seq_printf_flag(m, vflag);
 		}
 	}

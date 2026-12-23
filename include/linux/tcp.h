@@ -214,7 +214,7 @@ struct tcp_sock {
 	u32	notsent_lowat;	/* TCP_NOTSENT_LOWAT */
 	u16	gso_segs;	/* Max number of segs per GSO packet	*/
 	/* from STCP, retrans queue hinting */
-	struct sk_buff *_Unchecked retransmit_skb_hint;
+	struct sk_buff *_Unchecked __safec_nullable retransmit_skb_hint;
 #if defined(CONFIG_TLS_DEVICE)
 	void (*tcp_clean_acked)(struct sock *sk, u32 acked_seq);
 #endif
@@ -296,7 +296,7 @@ struct tcp_sock {
 	u64	tcp_wstamp_ns;	/* departure time for next sent data packet */
 	u64	accecn_opt_tstamp;	/* Last AccECN option sent timestamp */
 	struct list_head tsorted_sent_queue; /* time-sorted sent but un-SACKed skbs */
-	struct sk_buff *_Unchecked highest_sack;   /* skb just after the highest
+	struct sk_buff *_Unchecked __safec_nullable highest_sack;   /* skb just after the highest
 					 * skb with SACKed bit set
 					 * (validity guaranteed only if
 					 * sacked_out > 0)
@@ -538,7 +538,7 @@ struct tcp_sock {
 #endif
 
 /* TCP fastopen related information */
-	struct tcp_fastopen_request *_Unchecked fastopen_req;
+	struct tcp_fastopen_request *_Unchecked __safec_nullable fastopen_req;
 	/* fastopen_rsk points to request_sock that resulted in this big
 	 * socket. Used to retransmit SYNACKs etc.
 	 */

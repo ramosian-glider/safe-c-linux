@@ -28,10 +28,10 @@ struct in_device {
 
 	refcount_t		refcnt;
 	int			dead;
-	struct in_ifaddr	__rcu *ifa_list;/* IP ifaddr chain		*/
+	struct in_ifaddr	__rcu *__safec_nullable ifa_list;/* IP ifaddr chain		*/
 
-	struct ip_mc_list __rcu	*mc_list;	/* IP multicast filter chain    */
-	struct ip_mc_list __rcu	* __rcu *mc_hash;
+	struct ip_mc_list __rcu	*__safec_nullable mc_list;	/* IP multicast filter chain    */
+	struct ip_mc_list __rcu	* __rcu *__safec_nullable mc_hash;
 
 	int			mc_count;	/* Number of installed mcasts	*/
 	spinlock_t		mc_tomb_lock;
@@ -142,7 +142,7 @@ static inline void ipv4_devconf_setall(struct in_device *in_dev)
 
 struct in_ifaddr {
 	struct hlist_node	addr_lst;
-	struct in_ifaddr	__rcu *ifa_next;
+	struct in_ifaddr	__rcu *__safec_nullable ifa_next;
 	struct in_device	*ifa_dev;
 	struct rcu_head		rcu_head;
 	__be32			ifa_local;
@@ -275,7 +275,7 @@ static inline bool ip_ignore_linkdown(const struct net_device *dev)
 	return rc;
 }
 
-static inline struct neigh_parms *__in_dev_arp_parms_get_rcu(const struct net_device *dev)
+static inline struct neigh_parms *__safec_nullable __in_dev_arp_parms_get_rcu(const struct net_device *dev)
 {
 	struct in_device *in_dev = __in_dev_get_rcu(dev);
 

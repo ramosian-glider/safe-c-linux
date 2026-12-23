@@ -250,7 +250,7 @@ void requeue_pi_wake_futex(struct futex_q *q, union futex_key *key,
 	 * futex_q::lock_ptr.
 	 */
 	if (futex_key_is_private(key))
-		q->drop_fph = futex_private_hash(key->private.mm);
+		__unsafe { q->drop_fph = futex_private_hash(key->private.mm); }
 	q->lock_ptr = &hb->lock;
 	task = READ_ONCE(q->task);
 
@@ -327,10 +327,12 @@ futex_proxy_trylock_atomic(u32 __user *pifutex, struct futex_hash_bucket *hb1,
 		return -EINVAL;
 
 	/* Ensure that this does not race against an early wakeup */
-	if (!futex_requeue_pi_prepare(top_waiter, NULL)) {
-		plist_del(&top_waiter->list, &hb1->chain);
-		futex_hb_waiters_dec(hb1);
-		return -EAGAIN;
+	__unsafe {
+		if (!futex_requeue_pi_prepare(top_waiter, NULL)) {
+			plist_del(&top_waiter->list, &hb1->chain);
+			futex_hb_waiters_dec(hb1);
+			return -EAGAIN;
+		}
 	}
 
 	/*
@@ -450,6 +452,8 @@ int futex_requeue(u32 __user *uaddr1, unsigned int flags1,
 	}
 
 retry:
+	if (!uaddr2)
+		return -EFAULT;
 	ret = get_futex_key(uaddr1, flags1, &key1, FUTEX_READ);
 	if (unlikely(ret != 0))
 		return ret;
@@ -510,9 +514,11 @@ retry_private:
 			 *
 			 * Updates topwaiter::requeue_state if a top waiter exists.
 			 */
-			ret = futex_proxy_trylock_atomic(uaddr2, hb1, hb2, &key1,
-							 &key2, &pi_state,
-							 &exiting, nr_requeue);
+			__unsafe {
+				ret = futex_proxy_trylock_atomic(uaddr2, hb1, hb2, &key1,
+								 &key2, (struct futex_pi_state *__single *__single)&pi_state,
+								 (struct task_struct *__single *__single)&exiting, nr_requeue);
+			}
 
 			/*
 			 * At this point the top_waiter has either taken uaddr2 or
@@ -620,7 +626,7 @@ retry_private:
 			/* Plain futexes just wake or requeue and are done */
 			if (!requeue_pi) {
 				if (++task_count <= nr_wake)
-					this->wake(&wake_q, this);
+					__unsafe { this->wake(&wake_q, this); }
 				else
 					requeue_futex(this, hb1, hb2, &key2);
 				continue;
@@ -640,6 +646,10 @@ retry_private:
 			 * on the pi_state and store the pointer in the futex_q
 			 * object of the waiter.
 			 */
+			if (!pi_state) {
+				ret = -EINVAL;
+				break;
+			}
 			get_pi_state(pi_state);
 
 			/* Don't requeue when the waiter is already on the way out. */
@@ -653,9 +663,11 @@ retry_private:
 				continue;
 			}
 
-			ret = rt_mutex_start_proxy_lock(&pi_state->pi_mutex,
-							this->rt_waiter,
-							this->task);
+			__unsafe {
+				ret = rt_mutex_start_proxy_lock(&pi_state->pi_mutex,
+								this->rt_waiter,
+								this->task);
+			}
 
 			if (ret == 1) {
 				/*
@@ -696,7 +708,8 @@ retry_private:
 		 * We took an extra initial reference to the pi_state in
 		 * futex_proxy_trylock_atomic(). We need to drop it here again.
 		 */
-		put_pi_state(pi_state);
+		if (pi_state)
+			put_pi_state(pi_state);
 
 out_unlock:
 		futex_hb_waiters_dec(hb2);
@@ -792,15 +805,17 @@ int handle_early_requeue_pi_wakeup(struct futex_hash_bucket *hb,
  *  - <0 - On error
  */
 int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags,
-			  u32 val, ktime_t *abs_time, u32 bitset,
-			  u32 __user *uaddr2)
+			  u32 val, ktime_t *__safec_nullable abs_time, u32 bitset,
+			  u32 __user *__safec_nullable uaddr2)
 {
 	struct hrtimer_sleeper timeout, *to;
 	struct rt_mutex_waiter rt_waiter;
 	union futex_key key2 = FUTEX_KEY_INIT;
-	struct futex_q q = futex_q_init;
+	struct futex_q q;
 	struct rt_mutex_base *pi_mutex;
 	int res, ret;
+
+	__unsafe { q = futex_q_init; }
 
 	if (!IS_ENABLED(CONFIG_FUTEX_PI))
 		return -ENOSYS;
@@ -820,6 +835,8 @@ int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags,
 	 */
 	rt_mutex_init_waiter(&rt_waiter);
 
+	if (!uaddr2)
+		return -EFAULT;
 	ret = get_futex_key(uaddr2, flags, &key2, FUTEX_WRITE);
 	if (unlikely(ret != 0))
 		goto out;
@@ -861,7 +878,7 @@ int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags,
 			 * requeue_pi() code acquired for us.
 			 */
 			put_pi_state(q.pi_state);
-			spin_unlock(q.lock_ptr);
+			__unsafe { spin_unlock(q.lock_ptr); }
 			/*
 			 * Adjust the return value. It's either -EFAULT or
 			 * success (1) but the caller expects 0 for success.
@@ -872,6 +889,10 @@ int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags,
 
 	case Q_REQUEUE_PI_DONE:
 		/* Requeue completed. Current is 'pi_blocked_on' the rtmutex */
+		if (WARN_ON_ONCE(!q.pi_state)) {
+			ret = -EINVAL;
+			break;
+		}
 		pi_mutex = &q.pi_state->pi_mutex;
 		ret = rt_mutex_wait_proxy_lock(pi_mutex, to, &rt_waiter);
 
@@ -896,7 +917,7 @@ int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags,
 			ret = (res < 0) ? res : 0;
 
 		futex_unqueue_pi(&q);
-		spin_unlock(q.lock_ptr);
+		__unsafe { spin_unlock(q.lock_ptr); }
 
 		if (ret == -EINTR) {
 			/*

@@ -21,17 +21,22 @@
 #include <net/sch_generic.h>
 
 static inline int
-gnet_stats_copy(struct gnet_dump *d, int type, void *buf, int size, int padattr)
+gnet_stats_copy(struct gnet_dump *d, int type, void *__safec_nullable buf,
+		int size, int padattr)
 {
-	if (nla_put_64bit(d->skb, type, size, buf, padattr))
-		goto nla_put_failure;
+	__unsafe {
+		if (nla_put_64bit(d->skb, type, size, buf, padattr))
+			goto nla_put_failure;
+	}
 	return 0;
 
 nla_put_failure:
 	if (d->lock)
 		spin_unlock_bh(d->lock);
 	kfree(d->xstats);
-	d->xstats = NULL;
+	__unsafe {
+		d->xstats = NULL;
+	}
 	d->xstats_len = 0;
 	return -1;
 }
@@ -55,7 +60,7 @@ nla_put_failure:
  *
  * Returns 0 on success or -1 if the room in the socket buffer was not sufficient.
  */
-int
+__unsafe int
 gnet_stats_start_copy_compat(struct sk_buff *skb, int type, int tc_stats_type,
 			     int xstats_type, spinlock_t *lock,
 			     struct gnet_dump *d, int padattr)
@@ -64,7 +69,9 @@ gnet_stats_start_copy_compat(struct sk_buff *skb, int type, int tc_stats_type,
 	memset(d, 0, sizeof(*d));
 
 	if (type)
-		d->tail = (struct nlattr *)skb_tail_pointer(skb);
+		__unsafe {
+			d->tail = (struct nlattr *)skb_tail_pointer(skb);
+		}
 	d->skb = skb;
 	d->compat_tc_stats = tc_stats_type;
 	d->compat_xstats = xstats_type;
@@ -83,8 +90,12 @@ gnet_stats_start_copy_compat(struct sk_buff *skb, int type, int tc_stats_type,
 		 * the right attribute.
 		 */
 		if (ret == 0 && d->tail->nla_type == padattr)
-			d->tail = (struct nlattr *)((char *)d->tail +
-						    NLA_ALIGN(d->tail->nla_len));
+			__unsafe {
+				char *__unsafe_indexable p = (char *__unsafe_indexable)d->tail;
+
+				d->tail = __unsafe_forge_single(struct nlattr *,
+								p + NLA_ALIGN(d->tail->nla_len));
+			}
 		return ret;
 	}
 
@@ -150,7 +161,7 @@ void gnet_stats_add_basic(struct gnet_stats_basic_sync *bstats,
 			  const struct gnet_stats_basic_sync __percpu *cpu,
 			  const struct gnet_stats_basic_sync *b, bool running)
 {
-	unsigned int start;
+	unsigned int start = 0;
 	u64 bytes = 0;
 	u64 packets = 0;
 
@@ -175,7 +186,7 @@ static void gnet_stats_read_basic(u64 *ret_bytes, u64 *ret_packets,
 				  const struct gnet_stats_basic_sync __percpu *cpu,
 				  const struct gnet_stats_basic_sync *b, bool running)
 {
-	unsigned int start;
+	unsigned int start = 0;
 
 	if (cpu) {
 		u64 t_bytes = 0, t_packets = 0;
@@ -477,7 +488,9 @@ gnet_stats_finish_copy(struct gnet_dump *d)
 	if (d->lock)
 		spin_unlock_bh(d->lock);
 	kfree(d->xstats);
-	d->xstats = NULL;
+	__unsafe {
+		d->xstats = NULL;
+	}
 	d->xstats_len = 0;
 	return 0;
 }

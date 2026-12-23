@@ -47,8 +47,11 @@ static int debug_reply_size(const struct ethnl_req_info *req_base,
 	const struct debug_reply_data *data = DEBUG_REPDATA(reply_base);
 	bool compact = req_base->flags & ETHTOOL_FLAG_COMPACT_BITSETS;
 
-	return ethnl_bitset32_size(&data->msg_mask, NULL, NETIF_MSG_CLASS_COUNT,
-				   netif_msg_class_names, compact);
+	__unsafe {
+		return ethnl_bitset32_size(&data->msg_mask, NULL,
+					   NETIF_MSG_CLASS_COUNT,
+					   netif_msg_class_names, compact);
+	}
 }
 
 static int debug_fill_reply(struct sk_buff *skb,
@@ -58,9 +61,12 @@ static int debug_fill_reply(struct sk_buff *skb,
 	const struct debug_reply_data *data = DEBUG_REPDATA(reply_base);
 	bool compact = req_base->flags & ETHTOOL_FLAG_COMPACT_BITSETS;
 
-	return ethnl_put_bitset32(skb, ETHTOOL_A_DEBUG_MSGMASK, &data->msg_mask,
-				  NULL, NETIF_MSG_CLASS_COUNT,
-				  netif_msg_class_names, compact);
+	__unsafe {
+		return ethnl_put_bitset32(skb, ETHTOOL_A_DEBUG_MSGMASK,
+					  &data->msg_mask, NULL,
+					  NETIF_MSG_CLASS_COUNT,
+					  netif_msg_class_names, compact);
+	}
 }
 
 /* DEBUG_SET */
@@ -84,15 +90,19 @@ static int
 ethnl_set_debug(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__unsafe_indexable tb =
+		(struct nlattr *__single *__unsafe_indexable)info->attrs;
 	bool mod = false;
 	u32 msg_mask;
 	int ret;
 
 	msg_mask = dev->ethtool_ops->get_msglevel(dev);
-	ret = ethnl_update_bitset32(&msg_mask, NETIF_MSG_CLASS_COUNT,
-				    tb[ETHTOOL_A_DEBUG_MSGMASK],
-				    netif_msg_class_names, info->extack, &mod);
+	__unsafe {
+		ret = ethnl_update_bitset32(&msg_mask, NETIF_MSG_CLASS_COUNT,
+					    tb[ETHTOOL_A_DEBUG_MSGMASK],
+					    netif_msg_class_names, info->extack,
+					    &mod);
+	}
 	if (ret < 0 || !mod)
 		return ret;
 

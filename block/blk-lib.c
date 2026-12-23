@@ -35,7 +35,7 @@ static sector_t bio_discard_limit(struct block_device *bdev, sector_t sector)
 		unaligned_sectors;
 }
 
-struct bio *blk_alloc_discard_bio(struct block_device *bdev,
+struct bio *__safec_nullable blk_alloc_discard_bio(struct block_device *bdev,
 		sector_t *sector, sector_t *nr_sects, gfp_t gfp_mask)
 {
 	sector_t bio_sects = min(*nr_sects, bio_discard_limit(bdev, *sector));
@@ -84,12 +84,14 @@ EXPORT_SYMBOL(__blkdev_issue_discard);
 int blkdev_issue_discard(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp_mask)
 {
-	struct bio *bio = NULL;
+	struct bio *__single __safec_nullable bio = NULL;
 	struct blk_plug plug;
 	int ret = 0;
 
 	blk_start_plug(&plug);
-	__blkdev_issue_discard(bdev, sector, nr_sects, gfp_mask, &bio);
+	__unsafe {
+		__blkdev_issue_discard(bdev, sector, nr_sects, gfp_mask, &bio);
+	}
 	if (bio) {
 		ret = submit_bio_wait(bio);
 		if (ret == -EOPNOTSUPP)
@@ -147,13 +149,15 @@ static int blkdev_issue_write_zeroes(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp, unsigned flags)
 {
 	sector_t limit = bio_write_zeroes_limit(bdev);
-	struct bio *bio = NULL;
+	struct bio *__single __safec_nullable bio = NULL;
 	struct blk_plug plug;
 	int ret = 0;
 
 	blk_start_plug(&plug);
-	__blkdev_issue_write_zeroes(bdev, sector, nr_sects, gfp, &bio,
-			flags, limit);
+	__unsafe {
+		__blkdev_issue_write_zeroes(bdev, sector, nr_sects, gfp, &bio,
+					    flags, limit);
+	}
 	if (bio) {
 		ret = bio_submit_or_kill(bio, flags);
 		bio_put(bio);
@@ -220,7 +224,7 @@ static void __blkdev_issue_zero_pages(struct block_device *bdev,
 static int blkdev_issue_zero_pages(struct block_device *bdev, sector_t sector,
 		sector_t nr_sects, gfp_t gfp, unsigned flags)
 {
-	struct bio *bio = NULL;
+	struct bio *__single __safec_nullable bio = NULL;
 	struct blk_plug plug;
 	int ret = 0;
 
@@ -228,7 +232,9 @@ static int blkdev_issue_zero_pages(struct block_device *bdev, sector_t sector,
 		return -EOPNOTSUPP;
 
 	blk_start_plug(&plug);
-	__blkdev_issue_zero_pages(bdev, sector, nr_sects, gfp, &bio, flags);
+	__unsafe {
+		__blkdev_issue_zero_pages(bdev, sector, nr_sects, gfp, &bio, flags);
+	}
 	if (bio) {
 		ret = bio_submit_or_kill(bio, flags);
 		bio_put(bio);
@@ -318,7 +324,7 @@ int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
 {
 	sector_t bs_mask = (bdev_logical_block_size(bdev) >> 9) - 1;
 	unsigned int max_sectors = bdev_max_secure_erase_sectors(bdev);
-	struct bio *bio = NULL;
+	struct bio *__single __safec_nullable bio = NULL;
 	struct blk_plug plug;
 	int ret = 0;
 
@@ -338,7 +344,11 @@ int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
 	while (nr_sects) {
 		unsigned int len = min_t(sector_t, nr_sects, max_sectors);
 
-		bio = blk_next_bio(bio, bdev, 0, REQ_OP_SECURE_ERASE, gfp);
+		__unsafe {
+			bio = blk_next_bio(bio, bdev, 0, REQ_OP_SECURE_ERASE, gfp);
+		}
+		if (!bio)
+			break;
 		bio->bi_iter.bi_sector = sector;
 		bio->bi_iter.bi_size = len << SECTOR_SHIFT;
 

@@ -409,7 +409,7 @@ static bool rcu_nocb_do_flush_bypass(struct rcu_data *rdp, struct rcu_head *rhp_
  *
  * Note that this function always returns true if rhp is NULL.
  */
-static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *rhp,
+static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *__safec_nullable rhp,
 				  unsigned long j, bool lazy)
 {
 	if (!rcu_rdp_is_offloaded(rdp))
@@ -1714,7 +1714,7 @@ static void rcu_nocb_gp_cleanup(struct swait_queue_head *sq)
 
 static struct swait_queue_head *rcu_nocb_gp_get(struct rcu_node *rnp)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 static void rcu_init_one_nocb(struct rcu_node *rnp)
@@ -1730,7 +1730,7 @@ static bool wake_nocb_gp(struct rcu_data *rdp)
 	return false;
 }
 
-static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *rhp,
+static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *__safec_nullable rhp,
 				  unsigned long j, bool lazy)
 {
 	return true;

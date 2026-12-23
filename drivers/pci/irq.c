@@ -51,8 +51,10 @@ int pci_request_irq(struct pci_dev *dev, unsigned int nr, irq_handler_t handler,
 	if (!devname)
 		return -ENOMEM;
 
-	ret = request_threaded_irq(pci_irq_vector(dev, nr), handler, thread_fn,
-				   irqflags, devname, dev_id);
+	__unsafe {
+		ret = request_threaded_irq(pci_irq_vector(dev, nr), handler,
+					   thread_fn, irqflags, devname, dev_id);
+	}
 	if (ret)
 		kfree(devname);
 	return ret;
@@ -111,8 +113,12 @@ int pci_get_interrupt_pin(struct pci_dev *dev, struct pci_dev **bridge)
 		return -1;
 
 	while (!pci_is_root_bus(dev->bus)) {
+		struct pci_dev *__safec_nullable self = dev->bus->self;
+
+		if (!self)
+			break;
 		pin = pci_swizzle_interrupt_pin(dev, pin);
-		dev = dev->bus->self;
+		dev = self;
 	}
 	*bridge = dev;
 	return pin;
@@ -131,8 +137,12 @@ u8 pci_common_swizzle(struct pci_dev *dev, u8 *pinp)
 	u8 pin = *pinp;
 
 	while (!pci_is_root_bus(dev->bus)) {
+		struct pci_dev *__safec_nullable self = dev->bus->self;
+
+		if (!self)
+			break;
 		pin = pci_swizzle_interrupt_pin(dev, pin);
-		dev = dev->bus->self;
+		dev = self;
 	}
 	*pinp = pin;
 	return PCI_SLOT(dev->devfn);
@@ -145,8 +155,19 @@ void pci_assign_irq(struct pci_dev *dev)
 	u8 slot = -1;
 	int irq = 0;
 	struct pci_host_bridge *hbrg = pci_find_host_bridge(dev->bus);
+	int (*__safec_nullable map_irq)(const struct pci_dev *dev, u8 slot, u8 pin);
+	u8 (*__safec_nullable swizzle_irq)(struct pci_dev *dev, u8 *pin);
 
-	if (!(hbrg->map_irq)) {
+#ifdef __SAFE_C__
+	__unsafe {
+		map_irq = hbrg->map_irq;
+		swizzle_irq = hbrg->swizzle_irq;
+	}
+#else
+	map_irq = hbrg->map_irq;
+	swizzle_irq = hbrg->swizzle_irq;
+#endif
+	if (!map_irq) {
 		pci_dbg(dev, "runtime IRQ mapping not provided by arch\n");
 		return;
 	}
@@ -165,14 +186,14 @@ void pci_assign_irq(struct pci_dev *dev)
 
 	if (pin) {
 		/* Follow the chain of bridges, swizzling as we go. */
-		if (hbrg->swizzle_irq)
-			slot = (*(hbrg->swizzle_irq))(dev, &pin);
+		if (swizzle_irq)
+			slot = (*swizzle_irq)(dev, &pin);
 
 		/*
 		 * If a swizzling function is not used, map_irq() must
 		 * ignore slot.
 		 */
-		irq = (*(hbrg->map_irq))(dev, slot, pin);
+		irq = (*map_irq)(dev, slot, pin);
 		if (irq == -1)
 			irq = 0;
 	}

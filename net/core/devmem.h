@@ -99,7 +99,7 @@ int net_devmem_bind_dmabuf_to_queue(struct net_device *dev, u32 rxq_idx,
 				    struct net_devmem_dmabuf_binding *binding,
 				    struct netlink_ext_ack *extack);
 
-static inline struct net_devmem_dmabuf_binding *
+__unsafe static inline struct net_devmem_dmabuf_binding *
 net_devmem_iov_binding(const struct net_iov *niov)
 {
 	return container_of(net_iov_owner(niov),
@@ -159,7 +159,7 @@ static inline void net_devmem_net_iov_dec_ref(struct net_iov *niov)
 {
 }
 
-static inline struct net_devmem_dmabuf_binding *
+__unsafe static inline struct net_devmem_dmabuf_binding *
 net_devmem_bind_dmabuf(struct net_device *dev, void *vdev,
 		       struct device *dma_dev,
 		       enum dma_data_direction direction,
@@ -172,7 +172,8 @@ net_devmem_bind_dmabuf(struct net_device *dev, void *vdev,
 	return ERR_PTR(-EOPNOTSUPP);
 }
 
-static inline struct net_devmem_dmabuf_binding *net_devmem_lookup_dmabuf(u32 id)
+static inline struct net_devmem_dmabuf_binding *__safec_nullable
+net_devmem_lookup_dmabuf(u32 id)
 {
 	return NULL;
 }
@@ -205,20 +206,20 @@ static inline u32 net_devmem_iov_binding_id(const struct net_iov *niov)
 	return 0;
 }
 
-static inline struct net_devmem_dmabuf_binding *
+__unsafe static inline struct net_devmem_dmabuf_binding *
 net_devmem_get_binding(struct sock *sk, unsigned int dmabuf_id)
 {
 	return ERR_PTR(-EOPNOTSUPP);
 }
 
-static inline struct net_iov *
+static inline struct net_iov *__safec_nullable
 net_devmem_get_niov_at(struct net_devmem_dmabuf_binding *binding, size_t addr,
 		       size_t *off, size_t *size)
 {
 	return NULL;
 }
 
-static inline struct net_devmem_dmabuf_binding *
+__unsafe static inline struct net_devmem_dmabuf_binding *
 net_devmem_iov_binding(const struct net_iov *niov)
 {
 	return NULL;

@@ -51,8 +51,13 @@ EXPORT_SYMBOL(inet6_offloads);
 
 int inet6_add_offload(const struct net_offload *prot, unsigned char protocol)
 {
-	return !cmpxchg((const struct net_offload **)&inet6_offloads[protocol],
-			NULL, prot) ? 0 : -1;
+	int ret;
+
+	__unsafe {
+		ret = !cmpxchg((const struct net_offload **)&inet6_offloads[protocol],
+			       NULL, prot) ? 0 : -1;
+	}
+	return ret;
 }
 EXPORT_SYMBOL(inet6_add_offload);
 
@@ -60,8 +65,10 @@ int inet6_del_offload(const struct net_offload *prot, unsigned char protocol)
 {
 	int ret;
 
-	ret = (cmpxchg((const struct net_offload **)&inet6_offloads[protocol],
-		       prot, NULL) == prot) ? 0 : -1;
+	__unsafe {
+		ret = (cmpxchg((const struct net_offload **)&inet6_offloads[protocol],
+			       prot, NULL) == prot) ? 0 : -1;
+	}
 
 	synchronize_net();
 

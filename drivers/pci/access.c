@@ -88,9 +88,12 @@ EXPORT_SYMBOL(pci_bus_write_config_dword);
 int pci_generic_config_read(struct pci_bus *bus, unsigned int devfn,
 			    int where, int size, u32 *val)
 {
-	void __iomem *addr;
+	void __iomem *__single __safec_nullable addr;
+	void __iomem *__safec_nullable (*__safec_nullable map_bus)(struct pci_bus *, unsigned int, int) = bus->ops->map_bus;
 
-	addr = bus->ops->map_bus(bus, devfn, where);
+	if (!map_bus)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	addr = map_bus(bus, devfn, where);
 	if (!addr)
 		return PCIBIOS_DEVICE_NOT_FOUND;
 
@@ -108,9 +111,12 @@ EXPORT_SYMBOL_GPL(pci_generic_config_read);
 int pci_generic_config_write(struct pci_bus *bus, unsigned int devfn,
 			     int where, int size, u32 val)
 {
-	void __iomem *addr;
+	void __iomem *__single __safec_nullable addr;
+	void __iomem *__safec_nullable (*__safec_nullable map_bus)(struct pci_bus *, unsigned int, int) = bus->ops->map_bus;
 
-	addr = bus->ops->map_bus(bus, devfn, where);
+	if (!map_bus)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	addr = map_bus(bus, devfn, where);
 	if (!addr)
 		return PCIBIOS_DEVICE_NOT_FOUND;
 
@@ -128,9 +134,12 @@ EXPORT_SYMBOL_GPL(pci_generic_config_write);
 int pci_generic_config_read32(struct pci_bus *bus, unsigned int devfn,
 			      int where, int size, u32 *val)
 {
-	void __iomem *addr;
+	void __iomem *__single __safec_nullable addr;
+	void __iomem *__safec_nullable (*__safec_nullable map_bus)(struct pci_bus *, unsigned int, int) = bus->ops->map_bus;
 
-	addr = bus->ops->map_bus(bus, devfn, where & ~0x3);
+	if (!map_bus)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	addr = map_bus(bus, devfn, where & ~0x3);
 	if (!addr)
 		return PCIBIOS_DEVICE_NOT_FOUND;
 
@@ -146,10 +155,13 @@ EXPORT_SYMBOL_GPL(pci_generic_config_read32);
 int pci_generic_config_write32(struct pci_bus *bus, unsigned int devfn,
 			       int where, int size, u32 val)
 {
-	void __iomem *addr;
+	void __iomem *__single __safec_nullable addr;
+	void __iomem *__safec_nullable (*__safec_nullable map_bus)(struct pci_bus *, unsigned int, int) = bus->ops->map_bus;
 	u32 mask, tmp;
 
-	addr = bus->ops->map_bus(bus, devfn, where & ~0x3);
+	if (!map_bus)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	addr = map_bus(bus, devfn, where & ~0x3);
 	if (!addr)
 		return PCIBIOS_DEVICE_NOT_FOUND;
 

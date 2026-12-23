@@ -29,7 +29,11 @@
  */
 int pci_enable_msi(struct pci_dev *dev)
 {
-	int rc = __pci_enable_msi_range(dev, 1, 1, NULL);
+	int rc;
+
+	__unsafe {
+		rc = __pci_enable_msi_range(dev, 1, 1, NULL);
+	}
 	if (rc < 0)
 		return rc;
 	return 0;
@@ -107,7 +111,12 @@ EXPORT_SYMBOL(pci_msix_vec_count);
 int pci_enable_msix_range(struct pci_dev *dev, struct msix_entry *entries,
 			  int minvec, int maxvec)
 {
-	return __pci_enable_msix_range(dev, entries, minvec, maxvec, NULL, 0);
+	int rc;
+
+	__unsafe {
+		rc = __pci_enable_msix_range(dev, entries, minvec, maxvec, NULL, 0);
+	}
+	return rc;
 }
 EXPORT_SYMBOL(pci_enable_msix_range);
 
@@ -156,7 +165,9 @@ struct msi_map pci_msix_alloc_irq_at(struct pci_dev *dev, unsigned int index,
 	if (!pci_msix_can_alloc_dyn(dev))
 		return map;
 
-	return msi_domain_alloc_irq_at(&dev->dev, MSI_DEFAULT_DOMAIN, index, affdesc, NULL);
+	__unsafe {
+		return msi_domain_alloc_irq_at(&dev->dev, MSI_DEFAULT_DOMAIN, index, affdesc, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(pci_msix_alloc_irq_at);
 
@@ -265,14 +276,18 @@ int pci_alloc_irq_vectors_affinity(struct pci_dev *dev, unsigned int min_vecs,
 	}
 
 	if (flags & PCI_IRQ_MSIX) {
-		nvecs = __pci_enable_msix_range(dev, NULL, min_vecs, max_vecs,
-						affd, flags);
+		__unsafe {
+			nvecs = __pci_enable_msix_range(dev, NULL, min_vecs,
+							max_vecs, affd, flags);
+		}
 		if (nvecs > 0)
 			return nvecs;
 	}
 
 	if (flags & PCI_IRQ_MSI) {
-		nvecs = __pci_enable_msi_range(dev, min_vecs, max_vecs, affd);
+		__unsafe {
+			nvecs = __pci_enable_msi_range(dev, min_vecs, max_vecs, affd);
+		}
 		if (nvecs > 0)
 			return nvecs;
 	}
@@ -337,9 +352,10 @@ EXPORT_SYMBOL(pci_irq_vector);
  * generic set of CPU IDs representing all possible CPUs available
  * during system boot if the device is in legacy INTx mode.
  */
-const struct cpumask *pci_irq_get_affinity(struct pci_dev *dev, int nr)
+const struct cpumask *__safec_nullable pci_irq_get_affinity(struct pci_dev *dev, int nr)
 {
 	int idx, irq = pci_irq_vector(dev, nr);
+	struct irq_affinity_desc *__bidi_indexable affinity;
 	struct msi_desc *desc;
 
 	if (WARN_ON_ONCE(irq <= 0))
@@ -359,7 +375,12 @@ const struct cpumask *pci_irq_get_affinity(struct pci_dev *dev, int nr)
 	 * MSI-X has a single mask.
 	 */
 	idx = dev->msi_enabled ? nr : 0;
-	return &desc->affinity[idx].mask;
+	__unsafe {
+		affinity = __unsafe_forge_bidi_indexable(struct irq_affinity_desc *,
+							 desc->affinity,
+							 (idx + 1) * sizeof(*desc->affinity));
+	}
+	return &affinity[idx].mask;
 }
 EXPORT_SYMBOL(pci_irq_get_affinity);
 

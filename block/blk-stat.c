@@ -67,7 +67,14 @@ void blk_stat_add(struct request *rq, u64 now)
 		if (bucket < 0)
 			continue;
 
-		stat = &per_cpu_ptr(cb->cpu_stat, cpu)[bucket];
+		struct blk_rq_stat *__bidi_indexable cpu_stat;
+
+		__unsafe {
+			cpu_stat = __unsafe_forge_bidi_indexable(struct blk_rq_stat *,
+								 per_cpu_ptr(cb->cpu_stat, cpu),
+								 cb->buckets * sizeof(*cpu_stat));
+		}
+		stat = &cpu_stat[bucket];
 		blk_rq_stat_add(stat, value);
 	}
 	put_cpu();
@@ -77,18 +84,28 @@ void blk_stat_add(struct request *rq, u64 now)
 static void blk_stat_timer_fn(struct timer_list *t)
 {
 	struct blk_stat_callback *cb = timer_container_of(cb, t, timer);
+	struct blk_rq_stat *__bidi_indexable cb_stat;
 	unsigned int bucket;
 	int cpu;
 
+	__unsafe {
+		cb_stat = __unsafe_forge_bidi_indexable(struct blk_rq_stat *,
+							cb->stat,
+							cb->buckets * sizeof(*cb->stat));
+	}
 	for (bucket = 0; bucket < cb->buckets; bucket++)
-		blk_rq_stat_init(&cb->stat[bucket]);
+		blk_rq_stat_init(&cb_stat[bucket]);
 
 	for_each_possible_cpu(cpu) {
-		struct blk_rq_stat *cpu_stat;
+		struct blk_rq_stat *__bidi_indexable cpu_stat;
 
-		cpu_stat = per_cpu_ptr(cb->cpu_stat, cpu);
+		__unsafe {
+			cpu_stat = __unsafe_forge_bidi_indexable(struct blk_rq_stat *,
+								 per_cpu_ptr(cb->cpu_stat, cpu),
+								 cb->buckets * sizeof(*cpu_stat));
+		}
 		for (bucket = 0; bucket < cb->buckets; bucket++) {
-			blk_rq_stat_sum(&cb->stat[bucket], &cpu_stat[bucket]);
+			blk_rq_stat_sum(&cb_stat[bucket], &cpu_stat[bucket]);
 			blk_rq_stat_init(&cpu_stat[bucket]);
 		}
 	}
@@ -96,7 +113,7 @@ static void blk_stat_timer_fn(struct timer_list *t)
 	cb->timer_fn(cb);
 }
 
-struct blk_stat_callback *
+struct blk_stat_callback *__safec_nullable
 blk_stat_alloc_callback(void (*timer_fn)(struct blk_stat_callback *),
 			int (*bucket_fn)(const struct request *),
 			unsigned int buckets, void *data)
@@ -107,17 +124,30 @@ blk_stat_alloc_callback(void (*timer_fn)(struct blk_stat_callback *),
 	if (!cb)
 		return NULL;
 
-	cb->stat = kmalloc_objs(struct blk_rq_stat, buckets);
+	struct blk_rq_stat *__safec_nullable stat;
+
+	__unsafe {
+		stat = kmalloc_objs(struct blk_rq_stat, buckets);
+	}
+	if (!stat) {
+		kfree(cb);
+		return NULL;
+	}
+	cb->stat = stat;
 	if (!cb->stat) {
 		kfree(cb);
 		return NULL;
 	}
-	cb->cpu_stat = __alloc_percpu(buckets * sizeof(struct blk_rq_stat),
-				      __alignof__(struct blk_rq_stat));
-	if (!cb->cpu_stat) {
+	void __percpu *__safec_nullable cpu_stat =
+		__alloc_percpu(buckets * sizeof(struct blk_rq_stat),
+			       __alignof__(struct blk_rq_stat));
+	if (!cpu_stat) {
 		kfree(cb->stat);
 		kfree(cb);
 		return NULL;
+	}
+	__unsafe {
+		cb->cpu_stat = cpu_stat;
 	}
 
 	cb->timer_fn = timer_fn;
@@ -202,7 +232,7 @@ void blk_stat_enable_accounting(struct request_queue *q)
 }
 EXPORT_SYMBOL_GPL(blk_stat_enable_accounting);
 
-struct blk_queue_stats *blk_alloc_queue_stats(void)
+struct blk_queue_stats *__safec_nullable blk_alloc_queue_stats(void)
 {
 	struct blk_queue_stats *stats;
 

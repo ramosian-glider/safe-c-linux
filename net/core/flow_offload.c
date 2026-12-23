@@ -12,16 +12,22 @@ struct flow_rule *flow_rule_alloc(unsigned int num_actions)
 	struct flow_rule *rule;
 	int i;
 
-	rule = kzalloc_flex(*rule, action.entries, num_actions);
+	__unsafe {
+		rule = kzalloc_flex(*rule, action.entries, num_actions);
+	}
 	if (!rule)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	rule->action.num_entries = num_actions;
 	/* Pre-fill each action hw_stats with DONT_CARE.
 	 * Caller can override this if it wants stats for a given action.
 	 */
-	for (i = 0; i < num_actions; i++)
-		rule->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+	__unsafe {
+		for (i = 0; i < num_actions; i++)
+			rule->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+	}
 
 	return rule;
 }
@@ -32,16 +38,22 @@ struct flow_offload_action *offload_action_alloc(unsigned int num_actions)
 	struct flow_offload_action *fl_action;
 	int i;
 
-	fl_action = kzalloc_flex(*fl_action, action.entries, num_actions);
+	__unsafe {
+		fl_action = kzalloc_flex(*fl_action, action.entries, num_actions);
+	}
 	if (!fl_action)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	fl_action->action.num_entries = num_actions;
 	/* Pre-fill each action hw_stats with DONT_CARE.
 	 * Caller can override this if it wants stats for a given action.
 	 */
-	for (i = 0; i < num_actions; i++)
-		fl_action->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+	__unsafe {
+		for (i = 0; i < num_actions; i++)
+			fl_action->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+	}
 
 	return fl_action;
 }
@@ -50,8 +62,10 @@ struct flow_offload_action *offload_action_alloc(unsigned int num_actions)
 	const struct flow_match *__m = &(__rule)->match;			\
 	struct flow_dissector *__d = (__m)->dissector;				\
 										\
-	(__out)->key = skb_flow_dissector_target(__d, __type, (__m)->key);	\
-	(__out)->mask = skb_flow_dissector_target(__d, __type, (__m)->mask);	\
+	__unsafe {								\
+		(__out)->key = skb_flow_dissector_target(__d, __type, (__m)->key);	\
+		(__out)->mask = skb_flow_dissector_target(__d, __type, (__m)->mask);	\
+	}
 
 void flow_rule_match_meta(const struct flow_rule *rule,
 			  struct flow_match_meta *out)
@@ -222,9 +236,13 @@ struct flow_action_cookie *flow_action_cookie_create(void *data,
 
 	cookie = kmalloc(sizeof(*cookie) + len, gfp);
 	if (!cookie)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	cookie->cookie_len = len;
-	memcpy(cookie->cookie, data, len);
+	__unsafe {
+		memcpy(cookie->cookie, data, len);
+	}
 	return cookie;
 }
 EXPORT_SYMBOL(flow_action_cookie_create);
@@ -264,7 +282,9 @@ struct flow_block_cb *flow_block_cb_alloc(flow_setup_cb_t *cb,
 
 	block_cb = kzalloc_obj(*block_cb);
 	if (!block_cb)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	block_cb->cb = cb;
 	block_cb->cb_ident = cb_ident;
@@ -295,7 +315,9 @@ struct flow_block_cb *flow_block_cb_lookup(struct flow_block *block,
 			return block_cb;
 	}
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(flow_block_cb_lookup);
 
@@ -351,7 +373,9 @@ int flow_block_cb_setup_simple(struct flow_block_offload *f,
 		if (flow_block_cb_is_busy(cb, cb_ident, driver_block_list))
 			return -EBUSY;
 
-		block_cb = flow_block_cb_alloc(cb, cb_ident, cb_priv, NULL);
+		__unsafe {
+			block_cb = flow_block_cb_alloc(cb, cb_ident, cb_priv, NULL);
+		}
 		if (IS_ERR(block_cb))
 			return PTR_ERR(block_cb);
 
@@ -391,7 +415,9 @@ static struct flow_indr_dev *flow_indr_dev_alloc(flow_indr_block_bind_cb_t *cb,
 
 	indr_dev = kmalloc_obj(*indr_dev);
 	if (!indr_dev)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	indr_dev->cb		= cb;
 	indr_dev->cb_priv	= cb_priv;
@@ -422,7 +448,9 @@ static void existing_qdiscs_register(flow_indr_block_bind_cb_t *cb, void *cb_pri
 		bo.command = cur->command;
 		bo.binder_type = cur->binder_type;
 		INIT_LIST_HEAD(&bo.cb_list);
-		cb(cur->dev, cur->sch, cb_priv, cur->type, &bo, cur->data, cur->cleanup);
+		__unsafe {
+			cb(cur->dev, cur->sch, cb_priv, cur->type, &bo, cur->data, cur->cleanup);
+		}
 		list_splice(&bo.cb_list, cur->cb_list);
 	}
 }
@@ -548,7 +576,7 @@ out:
 }
 EXPORT_SYMBOL(flow_indr_block_cb_alloc);
 
-static struct flow_indir_dev_info *find_indir_dev(void *data)
+static struct flow_indir_dev_info *__safec_nullable find_indir_dev(void *data)
 {
 	struct flow_indir_dev_info *cur;
 
@@ -618,7 +646,9 @@ int flow_indr_dev_setup_offload(struct net_device *dev,	struct Qdisc *sch,
 	}
 
 	list_for_each_entry(this, &flow_block_indr_dev_list, list) {
-		err = this->cb(dev, sch, this->cb_priv, type, bo, data, cleanup);
+		__unsafe {
+			err = this->cb(dev, sch, this->cb_priv, type, bo, data, cleanup);
+		}
 		if (!err)
 			count++;
 	}

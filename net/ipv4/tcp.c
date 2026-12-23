@@ -424,8 +424,10 @@ void tcp_init_sock(struct sock *sk)
 	struct tcp_sock *tp = tcp_sk(sk);
 	int rto_min_us, rto_max_ms;
 
-	tp->out_of_order_queue = RB_ROOT;
-	sk->tcp_rtx_queue = RB_ROOT;
+	__unsafe {
+		tp->out_of_order_queue = RB_ROOT;
+		sk->tcp_rtx_queue = RB_ROOT;
+	}
 	tcp_init_xmit_timers(sk);
 	INIT_LIST_HEAD(&tp->tsq_node);
 	INIT_LIST_HEAD(&tp->tsorted_sent_queue);
@@ -485,17 +487,19 @@ static void tcp_tx_timestamp(struct sock *sk, struct sockcm_cookie *sockc)
 	u32 tsflags = sockc->tsflags;
 
 	if (unlikely(!skb))
-		skb = skb_rb_last(&sk->tcp_rtx_queue);
+		__unsafe { skb = skb_rb_last(&sk->tcp_rtx_queue); }
 
 	if (tsflags && skb) {
 		struct skb_shared_info *shinfo = skb_shinfo(skb);
-		struct tcp_skb_cb *tcb = TCP_SKB_CB(skb);
+		struct tcp_skb_cb *tcb;
+
+		__unsafe { tcb = TCP_SKB_CB(skb); }
 
 		sock_tx_timestamp(sk, sockc, &shinfo->tx_flags);
 		if (tsflags & SOF_TIMESTAMPING_TX_ACK)
 			tcb->txstamp_ack |= TSTAMP_ACK_SK;
 		if (tsflags & SOF_TIMESTAMPING_TX_RECORD_MASK)
-			shinfo->tskey = TCP_SKB_CB(skb)->seq + skb->len - 1;
+			__unsafe { shinfo->tskey = TCP_SKB_CB(skb)->seq + skb->len - 1; }
 	}
 
 	if (cgroup_bpf_enabled(CGROUP_SOCK_OPS) &&
@@ -688,7 +692,9 @@ int tcp_ioctl(struct sock *sk, int cmd, int *karg)
 
 void tcp_mark_push(struct tcp_sock *tp, struct sk_buff *skb)
 {
-	TCP_SKB_CB(skb)->tcp_flags |= TCPHDR_PSH;
+	__unsafe {
+		TCP_SKB_CB(skb)->tcp_flags |= TCPHDR_PSH;
+	}
 	tp->pushed_seq = tp->write_seq;
 }
 
@@ -700,7 +706,9 @@ static inline bool forced_push(const struct tcp_sock *tp)
 void tcp_skb_entail(struct sock *sk, struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	struct tcp_skb_cb *tcb = TCP_SKB_CB(skb);
+	struct tcp_skb_cb *tcb;
+
+	__unsafe { tcb = TCP_SKB_CB(skb); }
 
 	tcb->seq     = tcb->end_seq = tp->write_seq;
 	tcb->tcp_flags = TCPHDR_ACK;
@@ -779,7 +787,9 @@ void tcp_push(struct sock *sk, int flags, int mss_now,
 int tcp_splice_data_recv(read_descriptor_t *rd_desc, struct sk_buff *skb,
 			 unsigned int offset, size_t len)
 {
-	struct tcp_splice_state *tss = rd_desc->arg.data;
+	struct tcp_splice_state *__single tss;
+
+	__unsafe { tss = rd_desc->arg.data; }
 	int ret;
 
 	ret = skb_splice_bits(skb, skb->sk, offset, tss->pipe,
@@ -792,10 +802,14 @@ int tcp_splice_data_recv(read_descriptor_t *rd_desc, struct sk_buff *skb,
 static int __tcp_splice_read(struct sock *sk, struct tcp_splice_state *tss)
 {
 	/* Store TCP splice context information in read_descriptor_t. */
-	read_descriptor_t rd_desc = {
-		.arg.data = tss,
-		.count	  = tss->len,
-	};
+	read_descriptor_t rd_desc;
+
+	__unsafe {
+		rd_desc = (read_descriptor_t) {
+			.arg.data = tss,
+			.count	  = tss->len,
+		};
+	}
 
 	return tcp_read_sock(sk, &rd_desc, tcp_splice_data_recv);
 }
@@ -870,7 +884,9 @@ ssize_t tcp_splice_read(struct socket *sock, loff_t *ppos,
 			 */
 			if (!skb_queue_empty(&sk->sk_receive_queue))
 				break;
-			ret = sk_wait_data(sk, &timeo, NULL);
+			__unsafe {
+				ret = sk_wait_data(sk, &timeo, NULL);
+			}
 			if (ret < 0)
 				break;
 			if (signal_pending(current)) {
@@ -945,7 +961,9 @@ struct sk_buff *tcp_stream_alloc_skb(struct sock *sk, gfp_t gfp,
 		if (likely(mem_scheduled)) {
 			skb_reserve(skb, MAX_TCP_HEADER);
 			skb->ip_summed = CHECKSUM_PARTIAL;
-			INIT_LIST_HEAD(&skb->tcp_tsorted_anchor);
+			__unsafe {
+				INIT_LIST_HEAD(&skb->tcp_tsorted_anchor);
+			}
 			return skb;
 		}
 		__kfree_skb(skb);
@@ -954,7 +972,9 @@ struct sk_buff *tcp_stream_alloc_skb(struct sock *sk, gfp_t gfp,
 			tcp_enter_memory_pressure(sk);
 		sk_stream_moderate_sndbuf(sk);
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 static unsigned int tcp_xmit_size_goal(struct sock *sk, u32 mss_now,
@@ -1001,11 +1021,13 @@ void tcp_remove_empty_skb(struct sock *sk)
 {
 	struct sk_buff *skb = tcp_write_queue_tail(sk);
 
-	if (skb && TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq) {
-		tcp_unlink_write_queue(skb, sk);
-		if (tcp_write_queue_empty(sk))
-			tcp_chrono_stop(sk, TCP_CHRONO_BUSY);
-		tcp_wmem_free_skb(sk, skb);
+	__unsafe {
+		if (skb && TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq) {
+			tcp_unlink_write_queue(skb, sk);
+			if (tcp_write_queue_empty(sk))
+				tcp_chrono_stop(sk, TCP_CHRONO_BUSY);
+			tcp_wmem_free_skb(sk, skb);
+		}
 	}
 }
 
@@ -1047,7 +1069,9 @@ void tcp_free_fastopen_req(struct tcp_sock *tp)
 {
 	if (tp->fastopen_req) {
 		kfree(tp->fastopen_req);
-		tp->fastopen_req = NULL;
+		__unsafe {
+			tp->fastopen_req = NULL;
+		}
 	}
 }
 
@@ -1056,7 +1080,9 @@ int tcp_sendmsg_fastopen(struct sock *sk, struct msghdr *msg, int *copied,
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 	struct inet_sock *inet = inet_sk(sk);
-	struct sockaddr *uaddr = msg->msg_name;
+	struct sockaddr *__single uaddr;
+
+	__unsafe { uaddr = msg->msg_name; }
 	bool defer_connect = false;
 	int err, flags;
 
@@ -1089,8 +1115,10 @@ int tcp_sendmsg_fastopen(struct sock *sk, struct msghdr *msg, int *copied,
 		}
 	}
 	flags = (msg->msg_flags & MSG_DONTWAIT) ? O_NONBLOCK : 0;
-	err = __inet_stream_connect(sk->sk_socket, (struct sockaddr_unsized *)uaddr,
-				    msg->msg_namelen, flags, defer_connect);
+	__unsafe {
+		err = __inet_stream_connect(sk->sk_socket, (struct sockaddr_unsized *)uaddr,
+					    msg->msg_namelen, flags, defer_connect);
+	}
 	/* fastopen_req could already be freed in __inet_stream_connect
 	 * if the connection times out or gets rst
 	 */
@@ -1150,8 +1178,10 @@ int tcp_sendmsg_locked(struct sock *sk, struct msghdr *msg, size_t size)
 				zc = MSG_ZEROCOPY;
 		} else if (sock_flag(sk, SOCK_ZEROCOPY)) {
 			skb = tcp_write_queue_tail(sk);
-			uarg = msg_zerocopy_realloc(sk, size, skb_zcopy(skb),
-						    !sockc_err && sockc.dmabuf_id);
+			__unsafe {
+				uarg = msg_zerocopy_realloc(sk, size, skb_zcopy(skb),
+							    !sockc_err && sockc.dmabuf_id);
+			}
 			if (!uarg) {
 				err = -ENOBUFS;
 				goto out_err;
@@ -1187,7 +1217,9 @@ int tcp_sendmsg_locked(struct sock *sk, struct msghdr *msg, size_t size)
 			err = -EINVAL;
 			goto out_err;
 		}
-		err = tcp_sendmsg_fastopen(sk, msg, &copied_syn, size, uarg);
+		__unsafe {
+			err = tcp_sendmsg_fastopen(sk, msg, &copied_syn, size, uarg);
+		}
 		if (err == -EINPROGRESS && copied_syn > 0)
 			goto out;
 		else if (err)
@@ -1285,7 +1317,9 @@ new_segment:
 			 * avoid wrong rtt estimation.
 			 */
 			if (tp->repair)
-				TCP_SKB_CB(skb)->sacked |= TCPCB_REPAIRED;
+				__unsafe {
+					TCP_SKB_CB(skb)->sacked |= TCPCB_REPAIRED;
+				}
 		}
 
 		/* Try to append data to the end of skb. */
@@ -1334,7 +1368,9 @@ new_segment:
 			} else {
 				skb_fill_page_desc(skb, i, pfrag->page,
 						   pfrag->offset, copy);
-				page_ref_inc(pfrag->page);
+				__unsafe {
+					page_ref_inc(pfrag->page);
+				}
 			}
 			pfrag->offset += copy;
 		} else if (zc == MSG_ZEROCOPY)  {
@@ -1350,8 +1386,10 @@ new_segment:
 					goto wait_for_space;
 			}
 
-			err = skb_zerocopy_iter_stream(sk, skb, msg, copy, uarg,
-						       binding);
+			__unsafe {
+				err = skb_zerocopy_iter_stream(sk, skb, msg, copy, uarg,
+							       binding);
+			}
 			if (!skb_zcopy_pure(skb))
 				sk_forced_mem_schedule(sk, 0);
 			if (err == -EMSGSIZE || err == -EEXIST) {
@@ -1387,16 +1425,22 @@ new_segment:
 		}
 
 		if (!copied)
-			TCP_SKB_CB(skb)->tcp_flags &= ~TCPHDR_PSH;
+			__unsafe {
+				TCP_SKB_CB(skb)->tcp_flags &= ~TCPHDR_PSH;
+			}
 
 		WRITE_ONCE(tp->write_seq, tp->write_seq + copy);
-		TCP_SKB_CB(skb)->end_seq += copy;
+		__unsafe {
+			TCP_SKB_CB(skb)->end_seq += copy;
+		}
 		tcp_skb_pcount_set(skb, 0);
 
 		copied += copy;
 		if (!msg_data_left(msg)) {
 			if (unlikely(flags & MSG_EOR))
-				TCP_SKB_CB(skb)->eor = 1;
+				__unsafe {
+					TCP_SKB_CB(skb)->eor = 1;
+				}
 			goto out;
 		}
 
@@ -1427,7 +1471,9 @@ wait_for_space:
 out:
 	if (copied) {
 		tcp_tx_timestamp(sk, &sockc);
-		tcp_push(sk, flags, mss_now, tp->nonagle, size_goal);
+		__unsafe {
+			tcp_push(sk, flags, mss_now, tp->nonagle, size_goal);
+		}
 	}
 out_nopush:
 	/* msg->msg_ubuf is pinned by the caller so we don't take extra refs */
@@ -1540,11 +1586,13 @@ static int tcp_peek_sndq(struct sock *sk, struct msghdr *msg, int len)
 	struct sk_buff *skb;
 	int copied = 0, err = 0;
 
-	skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
-		err = skb_copy_datagram_msg(skb, 0, msg, skb->len);
-		if (err)
-			return err;
-		copied += skb->len;
+	__unsafe {
+		skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
+			err = skb_copy_datagram_msg(skb, 0, msg, skb->len);
+			if (err)
+				return err;
+			copied += skb->len;
+		}
 	}
 
 	skb_queue_walk(&sk->sk_write_queue, skb) {
@@ -1621,9 +1669,11 @@ void tcp_cleanup_rbuf(struct sock *sk, int copied)
 	struct sk_buff *skb = skb_peek(&sk->sk_receive_queue);
 	struct tcp_sock *tp = tcp_sk(sk);
 
-	WARN(skb && !before(tp->copied_seq, TCP_SKB_CB(skb)->end_seq),
-	     "cleanup rbuf bug: copied %X seq %X rcvnxt %X\n",
-	     tp->copied_seq, TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt);
+	__unsafe {
+		WARN(skb && !before(tp->copied_seq, TCP_SKB_CB(skb)->end_seq),
+		     "cleanup rbuf bug: copied %X seq %X rcvnxt %X\n",
+		     tp->copied_seq, TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt);
+	}
 	__tcp_cleanup_rbuf(sk, copied);
 
 	bpf_tcp_ops_call_flag(dequeue_rcvq, RCVQ, sk);
@@ -1632,11 +1682,13 @@ void tcp_cleanup_rbuf(struct sock *sk, int copied)
 static void tcp_eat_recv_skb(struct sock *sk, struct sk_buff *skb)
 {
 	__skb_unlink(skb, &sk->sk_receive_queue);
-	if (likely(skb->destructor == sock_rfree)) {
-		sock_rfree(skb);
-		skb->destructor = NULL;
-		skb->sk = NULL;
-		return skb_attempt_defer_free(skb);
+	__unsafe {
+		if (likely(skb->destructor == sock_rfree)) {
+			sock_rfree(skb);
+			skb->destructor = NULL;
+			skb->sk = NULL;
+			return skb_attempt_defer_free(skb);
+		}
 	}
 	__kfree_skb(skb);
 }
@@ -1647,14 +1699,16 @@ struct sk_buff *tcp_recv_skb(struct sock *sk, u32 seq, u32 *off)
 	u32 offset;
 
 	while ((skb = skb_peek(&sk->sk_receive_queue)) != NULL) {
-		offset = seq - TCP_SKB_CB(skb)->seq;
-		if (unlikely(TCP_SKB_CB(skb)->tcp_flags & TCPHDR_SYN)) {
-			pr_err_once("%s: found a SYN, please report !\n", __func__);
-			offset--;
-		}
-		if (offset < skb->len || (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)) {
-			*off = offset;
-			return skb;
+		__unsafe {
+			offset = seq - TCP_SKB_CB(skb)->seq;
+			if (unlikely(TCP_SKB_CB(skb)->tcp_flags & TCPHDR_SYN)) {
+				pr_err_once("%s: found a SYN, please report !\n", __func__);
+				offset--;
+			}
+			if (offset < skb->len || (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)) {
+				*off = offset;
+				return skb;
+			}
 		}
 		/* This looks weird, but this can happen if TCP collapsing
 		 * splitted a fat GRO packet, while we released socket lock
@@ -1662,7 +1716,9 @@ struct sk_buff *tcp_recv_skb(struct sock *sk, u32 seq, u32 *off)
 		 */
 		tcp_eat_recv_skb(sk, skb);
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(tcp_recv_skb);
 
@@ -1729,10 +1785,12 @@ static int __tcp_read_sock(struct sock *sk, read_descriptor_t *desc,
 			if (offset + 1 != skb->len)
 				continue;
 		}
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
-			tcp_eat_recv_skb(sk, skb);
-			++seq;
-			break;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
+				tcp_eat_recv_skb(sk, skb);
+				++seq;
+				break;
+			}
 		}
 		tcp_eat_recv_skb(sk, skb);
 		if (!desc->count)
@@ -1784,7 +1842,9 @@ int tcp_read_skb(struct sock *sk, skb_read_actor_t recv_actor)
 
 		__skb_unlink(skb, &sk->sk_receive_queue);
 		WARN_ON_ONCE(!skb_set_owner_sk_safe(skb, sk));
-		tcp_flags = TCP_SKB_CB(skb)->tcp_flags;
+		__unsafe {
+			tcp_flags = TCP_SKB_CB(skb)->tcp_flags;
+		}
 		used = recv_actor(sk, skb);
 		if (used < 0) {
 			if (!copied)
@@ -1821,10 +1881,12 @@ void tcp_read_done(struct sock *sk, size_t len)
 		if (skb->len > offset + used)
 			break;
 
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
-			tcp_eat_recv_skb(sk, skb);
-			++seq;
-			break;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
+				tcp_eat_recv_skb(sk, skb);
+				++seq;
+				break;
+			}
 		}
 		tcp_eat_recv_skb(sk, skb);
 	}
@@ -1901,7 +1963,7 @@ int tcp_mmap(struct file *file, struct socket *sock,
 	return 0;
 }
 
-static skb_frag_t *skb_advance_to_frag(struct sk_buff *skb, u32 offset_skb,
+static skb_frag_t *__safec_nullable skb_advance_to_frag(struct sk_buff *skb, u32 offset_skb,
 				       u32 *offset_frag)
 {
 	skb_frag_t *frag;
@@ -1937,8 +1999,10 @@ static bool can_map_frag(const skb_frag_t *frag)
 
 	page = skb_frag_page(frag);
 
-	if (PageCompound(page) || page->mapping)
-		return false;
+	__unsafe {
+		if (PageCompound(page) || page->mapping)
+			return false;
+	}
 
 	return true;
 }
@@ -1946,14 +2010,18 @@ static bool can_map_frag(const skb_frag_t *frag)
 static int find_next_mappable_frag(const skb_frag_t *frag,
 				   int remaining_in_skb)
 {
+	const skb_frag_t *__unsafe_indexable f = frag;
 	int offset = 0;
 
 	if (likely(can_map_frag(frag)))
 		return 0;
 
-	while (offset < remaining_in_skb && !can_map_frag(frag)) {
-		offset += skb_frag_size(frag);
-		++frag;
+	__unsafe {
+		while (offset < remaining_in_skb &&
+		       !can_map_frag(__unsafe_forge_single(const skb_frag_t *, f))) {
+			offset += skb_frag_size(__unsafe_forge_single(const skb_frag_t *, f));
+			++f;
+		}
 	}
 	return offset;
 }
@@ -1984,7 +2052,10 @@ static void tcp_zerocopy_set_hint_for_skb(struct sock *sk,
 		/* Else, we must at least read the remainder in this frag. */
 		partial_frag_remainder = skb_frag_size(frag) - frag_offset;
 		zc->recv_skip_hint -= partial_frag_remainder;
-		++frag;
+		__unsafe {
+			frag = __unsafe_forge_single(skb_frag_t *,
+						     (skb_frag_t *__unsafe_indexable)frag + 1);
+		}
 	}
 
 	/* partial_frag_remainder: If part way through a frag, must read rest.
@@ -2012,8 +2083,11 @@ static int receive_fallback_to_copy(struct sock *sk,
 	if (copy_address != zc->copybuf_address)
 		return -EINVAL;
 
-	err = import_ubuf(ITER_DEST, (void __user *)copy_address, inq,
-			  &msg.msg_iter);
+	__unsafe {
+		err = import_ubuf(ITER_DEST,
+				  __unsafe_forge_single(void __user *, (void __user *)copy_address),
+				  inq, &msg.msg_iter);
+	}
 	if (err)
 		return err;
 
@@ -2045,8 +2119,11 @@ static int tcp_copy_straggler_data(struct tcp_zerocopy_receive *zc,
 	if (copy_address != zc->copybuf_address)
 		return -EINVAL;
 
-	err = import_ubuf(ITER_DEST, (void __user *)copy_address, copylen,
-			  &msg.msg_iter);
+	__unsafe {
+		err = import_ubuf(ITER_DEST,
+				  __unsafe_forge_single(void __user *, (void __user *)copy_address),
+				  copylen, &msg.msg_iter);
+	}
 	if (err)
 		return err;
 	err = skb_copy_datagram_msg(skb, *offset, &msg, copylen);
@@ -2070,13 +2147,15 @@ static int tcp_zc_handle_leftover(struct tcp_zerocopy_receive *zc,
 	if (!copylen)
 		return 0;
 	/* skb is null if inq < PAGE_SIZE. */
-	if (skb) {
-		offset = *seq - TCP_SKB_CB(skb)->seq;
-	} else {
-		skb = tcp_recv_skb(sk, *seq, &offset);
-		if (TCP_SKB_CB(skb)->has_rxtstamp) {
-			tcp_update_recv_tstamps(skb, tss);
-			zc->msg_flags |= TCP_CMSG_TS;
+	__unsafe {
+		if (skb) {
+			offset = *seq - TCP_SKB_CB(skb)->seq;
+		} else {
+			skb = tcp_recv_skb(sk, *seq, &offset);
+			if (TCP_SKB_CB(skb)->has_rxtstamp) {
+				tcp_update_recv_tstamps(skb, tss);
+				zc->msg_flags |= TCP_CMSG_TS;
+			}
 		}
 	}
 
@@ -2160,9 +2239,14 @@ static int tcp_zerocopy_vm_insert_batch(struct vm_area_struct *vma,
 		return 0;
 
 	/* Error: maybe zap and retry + rollback state for failed inserts. */
-	return tcp_zerocopy_vm_insert_batch_error(vma, pages + pages_mapped,
-		pages_remaining, address, length, seq, zc, total_bytes_to_map,
-		err);
+	__unsafe {
+		return tcp_zerocopy_vm_insert_batch_error(
+			vma,
+			__unsafe_forge_single(struct page **,
+					      (struct page *__single *__unsafe_indexable)pages + pages_mapped),
+			pages_remaining, address, length, seq, zc, total_bytes_to_map,
+			err);
+	}
 }
 
 #define TCP_VALID_ZC_MSG_FLAGS   (TCP_CMSG_TS)
@@ -2174,7 +2258,10 @@ static void tcp_zc_finalize_rx_tstamp(struct sock *sk,
 	struct msghdr cmsg_dummy;
 
 	msg_control_addr = (unsigned long)zc->msg_control;
-	cmsg_dummy.msg_control_user = (void __user *)msg_control_addr;
+	__unsafe {
+		cmsg_dummy.msg_control_user = __unsafe_forge_single(void __user *,
+								    (void __user *)msg_control_addr);
+	}
 	cmsg_dummy.msg_controllen =
 		(__kernel_size_t)zc->msg_controllen;
 	cmsg_dummy.msg_flags = in_compat_syscall()
@@ -2192,7 +2279,7 @@ static void tcp_zc_finalize_rx_tstamp(struct sock *sk,
 	}
 }
 
-static struct vm_area_struct *find_tcp_vma(struct mm_struct *mm,
+static struct vm_area_struct *__safec_nullable find_tcp_vma(struct mm_struct *mm,
 					   unsigned long address)
 {
 	struct vm_area_struct *vma = vma_start_read_unlocked(mm, address);
@@ -2249,7 +2336,9 @@ static int tcp_zerocopy_receive(struct sock *sk,
 		return 0;
 	}
 
-	vma = find_tcp_vma(current->mm, address);
+	__unsafe {
+		vma = find_tcp_vma(current->mm, address);
+	}
 	if (!vma)
 		return -EINVAL;
 
@@ -2273,35 +2362,41 @@ static int tcp_zerocopy_receive(struct sock *sk,
 		if (zc->recv_skip_hint < PAGE_SIZE) {
 			u32 offset_frag;
 
-			if (skb) {
-				if (zc->recv_skip_hint > 0)
+			__unsafe {
+				if (skb) {
+					if (zc->recv_skip_hint > 0)
+						break;
+					skb = skb->next;
+					offset = seq - TCP_SKB_CB(skb)->seq;
+				} else {
+					skb = tcp_recv_skb(sk, seq, &offset);
+				}
+
+				if (!skb_frags_readable(skb))
 					break;
-				skb = skb->next;
-				offset = seq - TCP_SKB_CB(skb)->seq;
-			} else {
-				skb = tcp_recv_skb(sk, seq, &offset);
-			}
 
-			if (!skb_frags_readable(skb))
-				break;
-
-			if (TCP_SKB_CB(skb)->has_rxtstamp) {
-				tcp_update_recv_tstamps(skb, tss);
-				zc->msg_flags |= TCP_CMSG_TS;
+				if (TCP_SKB_CB(skb)->has_rxtstamp) {
+					tcp_update_recv_tstamps(skb, tss);
+					zc->msg_flags |= TCP_CMSG_TS;
+				}
+				zc->recv_skip_hint = skb->len - offset;
+				frags = skb_advance_to_frag(skb, offset, &offset_frag);
+				if (!frags || offset_frag)
+					break;
 			}
-			zc->recv_skip_hint = skb->len - offset;
-			frags = skb_advance_to_frag(skb, offset, &offset_frag);
-			if (!frags || offset_frag)
-				break;
 		}
 
-		mappable_offset = find_next_mappable_frag(frags,
-							  zc->recv_skip_hint);
+		__unsafe {
+			mappable_offset = find_next_mappable_frag(frags,
+								  zc->recv_skip_hint);
+		}
 		if (mappable_offset) {
 			zc->recv_skip_hint = mappable_offset;
 			break;
 		}
-		page = skb_frag_page(frags);
+		__unsafe {
+			page = skb_frag_page(frags);
+		}
 		if (WARN_ON_ONCE(!page))
 			break;
 
@@ -2309,7 +2404,10 @@ static int tcp_zerocopy_receive(struct sock *sk,
 		pages[pages_to_map++] = page;
 		length += PAGE_SIZE;
 		zc->recv_skip_hint -= PAGE_SIZE;
-		frags++;
+		__unsafe {
+			frags = __unsafe_forge_single(const skb_frag_t *,
+						      (const skb_frag_t *__unsafe_indexable)frags + 1);
+		}
 		if (pages_to_map == TCP_ZEROCOPY_PAGE_BATCH_SIZE ||
 		    zc->recv_skip_hint < PAGE_SIZE) {
 			/* Either full batch, or we're about to go to next skb
@@ -2458,8 +2556,11 @@ static void tcp_xa_pool_commit_locked(struct sock *sk, struct tcp_xa_pool *p)
 
 	/* Commit part that has been copied to user space. */
 	for (i = 0; i < p->idx; i++)
-		__xa_cmpxchg(&sk->sk_user_frags, p->tokens[i], XA_ZERO_ENTRY,
-			     (__force void *)p->netmems[i], GFP_KERNEL);
+		__unsafe {
+			__xa_cmpxchg(&sk->sk_user_frags, p->tokens[i], XA_ZERO_ENTRY,
+				     __unsafe_forge_single(void *, (__force void *)p->netmems[i]),
+				     GFP_KERNEL);
+		}
 	/* Rollback what has been pre-allocated and is no longer needed. */
 	for (; i < p->max; i++)
 		__xa_erase(&sk->sk_user_frags, p->tokens[i]);
@@ -2503,7 +2604,9 @@ static int tcp_xa_pool_refill(struct sock *sk, struct tcp_xa_pool *p,
 
 	p->max = k;
 	p->idx = 0;
-	return k ? 0 : err;
+	__unsafe {
+		return k ? 0 : err;
+	}
 }
 
 /* On error, returns the -errno. On success, returns number of bytes sent to the
@@ -2535,8 +2638,11 @@ static int tcp_recvmsg_dmabuf(struct sock *sk, const struct sk_buff *skb,
 		if (copy > 0) {
 			copy = min(copy, remaining_len);
 
-			n = copy_to_iter(skb->data + offset, copy,
-					 &msg->msg_iter);
+			__unsafe {
+				n = copy_to_iter(__unsafe_forge_single(const void *,
+								       (unsigned char *__unsafe_indexable)skb->data + offset),
+						 copy, &msg->msg_iter);
+			}
 			if (n != copy) {
 				err = -EFAULT;
 				goto out;
@@ -2586,10 +2692,12 @@ static int tcp_recvmsg_dmabuf(struct sock *sk, const struct sk_buff *skb,
 				goto out;
 			}
 
-			niov = skb_frag_net_iov(frag);
-			if (!net_is_devmem_iov(niov)) {
-				err = -ENODEV;
-				goto out;
+			__unsafe {
+				niov = skb_frag_net_iov(frag);
+				if (!net_is_devmem_iov(niov)) {
+					err = -ENODEV;
+					goto out;
+				}
 			}
 
 			end = start + skb_frag_size(frag);
@@ -2598,9 +2706,11 @@ static int tcp_recvmsg_dmabuf(struct sock *sk, const struct sk_buff *skb,
 			if (copy > 0) {
 				copy = min(copy, remaining_len);
 
-				frag_offset = net_iov_virtual_addr(niov) +
-					      skb_frag_off(frag) + offset -
-					      start;
+				__unsafe {
+					frag_offset = net_iov_virtual_addr(niov) +
+						      skb_frag_off(frag) + offset -
+						      start;
+				}
 				dmabuf_cmsg.frag_offset = frag_offset;
 				dmabuf_cmsg.frag_size = copy;
 				err = tcp_xa_pool_refill(sk, &tcp_xa_pool,
@@ -2610,7 +2720,9 @@ static int tcp_recvmsg_dmabuf(struct sock *sk, const struct sk_buff *skb,
 
 				/* Will perform the exchange later */
 				dmabuf_cmsg.frag_token = tcp_xa_pool.tokens[tcp_xa_pool.idx];
-				dmabuf_cmsg.dmabuf_id = net_devmem_iov_binding_id(niov);
+				__unsafe {
+					dmabuf_cmsg.dmabuf_id = net_devmem_iov_binding_id(niov);
+				}
 
 				offset += copy;
 				remaining_len -= copy;
@@ -2640,7 +2752,9 @@ static int tcp_recvmsg_dmabuf(struct sock *sk, const struct sk_buff *skb,
 		/* if remaining_len is not satisfied yet, we need to go to the
 		 * next frag in the frag_list to satisfy remaining_len.
 		 */
-		skb = skb_shinfo(skb)->frag_list ?: skb->next;
+		__unsafe {
+			skb = skb_shinfo(skb)->frag_list ?: skb->next;
+		}
 
 		offset = offset - start;
 	} while (skb);
@@ -2740,24 +2854,26 @@ static int tcp_recvmsg_locked(struct sock *sk, struct msghdr *msg, size_t len,
 			/* Now that we have two receive queues this
 			 * shouldn't happen.
 			 */
-			if (WARN(before(*seq, TCP_SKB_CB(skb)->seq),
-				 "TCP recvmsg seq # bug: copied %X, seq %X, rcvnxt %X, fl %X\n",
-				 *seq, TCP_SKB_CB(skb)->seq, tp->rcv_nxt,
-				 flags))
-				break;
+			__unsafe {
+				if (WARN(before(*seq, TCP_SKB_CB(skb)->seq),
+					 "TCP recvmsg seq # bug: copied %X, seq %X, rcvnxt %X, fl %X\n",
+					 *seq, TCP_SKB_CB(skb)->seq, tp->rcv_nxt,
+					 flags))
+					break;
 
-			offset = *seq - TCP_SKB_CB(skb)->seq;
-			if (unlikely(TCP_SKB_CB(skb)->tcp_flags & TCPHDR_SYN)) {
-				pr_err_once("%s: found a SYN, please report !\n", __func__);
-				offset--;
+				offset = *seq - TCP_SKB_CB(skb)->seq;
+				if (unlikely(TCP_SKB_CB(skb)->tcp_flags & TCPHDR_SYN)) {
+					pr_err_once("%s: found a SYN, please report !\n", __func__);
+					offset--;
+				}
+				if (offset < skb->len)
+					goto found_ok_skb;
+				if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+					goto found_fin_ok;
+				WARN(!(flags & MSG_PEEK),
+				     "TCP recvmsg seq # bug 2: copied %X, seq %X, rcvnxt %X, fl %X\n",
+				     *seq, TCP_SKB_CB(skb)->seq, tp->rcv_nxt, flags);
 			}
-			if (offset < skb->len)
-				goto found_ok_skb;
-			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-				goto found_fin_ok;
-			WARN(!(flags & MSG_PEEK),
-			     "TCP recvmsg seq # bug 2: copied %X, seq %X, rcvnxt %X, fl %X\n",
-			     *seq, TCP_SKB_CB(skb)->seq, tp->rcv_nxt, flags);
 		}
 
 		/* Well, if we have backlog, try to process it now yet. */
@@ -2804,19 +2920,23 @@ static int tcp_recvmsg_locked(struct sock *sk, struct msghdr *msg, size_t len,
 			__sk_flush_backlog(sk);
 		} else {
 			tcp_cleanup_rbuf(sk, copied);
-			err = sk_wait_data(sk, &timeo, last);
+			__unsafe {
+				err = sk_wait_data(sk, &timeo, last);
+			}
 			if (err < 0) {
 				err = copied ? : err;
 				goto out;
 			}
 		}
 
-		if ((flags & MSG_PEEK) &&
-		    (peek_seq - peek_offset - copied - urg_hole != tp->copied_seq)) {
-			net_dbg_ratelimited("TCP(%s:%d): Application bug, race in MSG_PEEK\n",
-					    current->comm,
-					    task_pid_nr(current));
-			peek_seq = tp->copied_seq + peek_offset;
+		__unsafe {
+			if ((flags & MSG_PEEK) &&
+			    (peek_seq - peek_offset - copied - urg_hole != tp->copied_seq)) {
+				net_dbg_ratelimited("TCP(%s:%d): Application bug, race in MSG_PEEK\n",
+						    current->comm,
+						    task_pid_nr(current));
+				peek_seq = tp->copied_seq + peek_offset;
+			}
 		}
 		continue;
 
@@ -2898,16 +3018,20 @@ skip_copy:
 			tcp_fast_path_check(sk);
 		}
 
-		if (TCP_SKB_CB(skb)->has_rxtstamp) {
-			tcp_update_recv_tstamps(skb, tss);
-			*cmsg_flags |= TCP_CMSG_TS;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->has_rxtstamp) {
+				tcp_update_recv_tstamps(skb, tss);
+				*cmsg_flags |= TCP_CMSG_TS;
+			}
 		}
 
 		if (used + offset < skb->len)
 			continue;
 
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-			goto found_fin_ok;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+				goto found_fin_ok;
+		}
 		if (!(flags & MSG_PEEK))
 			tcp_eat_recv_skb(sk, skb);
 		continue;
@@ -3168,10 +3292,13 @@ void __tcp_close(struct sock *sk, long timeout)
 	 *  reader process may not have drained the data yet!
 	 */
 	while ((skb = skb_peek(&sk->sk_receive_queue)) != NULL) {
-		u32 end_seq = TCP_SKB_CB(skb)->end_seq;
+		u32 end_seq;
 
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-			end_seq--;
+		__unsafe {
+			end_seq = TCP_SKB_CB(skb)->end_seq;
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+				end_seq--;
+		}
 		if (after(end_seq, tcp_sk(sk)->copied_seq))
 			data_was_unread = true;
 		tcp_eat_recv_skb(sk, skb);
@@ -3240,7 +3367,9 @@ adjudge_to_death:
 	sock_orphan(sk);
 
 	local_bh_disable();
-	bh_lock_sock(sk);
+	__unsafe {
+		bh_lock_sock(sk);
+	}
 	/* remove backlog if any, without releasing ownership. */
 	__release_sock(sk);
 
@@ -3313,7 +3442,9 @@ adjudge_to_death:
 	/* Otherwise, socket is reprieved until protocol close. */
 
 out:
-	bh_unlock_sock(sk);
+	__unsafe {
+		bh_unlock_sock(sk);
+	}
 	local_bh_enable();
 }
 
@@ -3339,18 +3470,20 @@ static inline bool tcp_need_reset(int state)
 
 static void tcp_rtx_queue_purge(struct sock *sk)
 {
-	struct rb_node *p = rb_first(&sk->tcp_rtx_queue);
+	__unsafe {
+		struct rb_node *p = rb_first(&sk->tcp_rtx_queue);
 
-	tcp_sk(sk)->highest_sack = NULL;
-	while (p) {
-		struct sk_buff *skb = rb_to_skb(p);
+		tcp_sk(sk)->highest_sack = NULL;
+		while (p) {
+			struct sk_buff *skb = rb_to_skb(p);
 
-		p = rb_next(p);
-		/* Since we are deleting whole queue, no need to
-		 * list_del(&skb->tcp_tsorted_anchor)
-		 */
-		tcp_rtx_queue_unlink(skb, sk);
-		tcp_wmem_free_skb(sk, skb);
+			p = rb_next(p);
+			/* Since we are deleting whole queue, no need to
+			 * list_del(&skb->tcp_tsorted_anchor)
+			 */
+			tcp_rtx_queue_unlink(skb, sk);
+			tcp_wmem_free_skb(sk, skb);
+		}
 	}
 }
 
@@ -3445,8 +3578,17 @@ int tcp_disconnect(struct sock *sk, int flags)
 	tp->prev_ecnfield = 0;
 	tp->accecn_opt_tstamp = 0;
 	tp->pkts_acked_ewma = 0;
-	if (icsk->icsk_ca_initialized && icsk->icsk_ca_ops->release)
-		icsk->icsk_ca_ops->release(sk);
+	{
+		void (*__safec_nullable rel_fn)(struct sock *sk);
+
+#ifdef __SAFE_C__
+		__unsafe { rel_fn = icsk->icsk_ca_ops->release; }
+#else
+		rel_fn = icsk->icsk_ca_ops->release;
+#endif
+		if (icsk->icsk_ca_initialized && rel_fn)
+			rel_fn(sk);
+	}
 	memset(icsk->icsk_ca_priv, 0, sizeof(icsk->icsk_ca_priv));
 	icsk->icsk_ca_initialized = 0;
 	tcp_set_ca_state(sk, TCP_CA_Open);
@@ -3615,7 +3757,7 @@ static void tcp_enable_tx_delay(struct sock *sk, int val)
 	s32 delta = (val - tp->tcp_tx_delay) << 3;
 
 	if (val && !static_branch_unlikely(&tcp_tx_delay_enabled)) {
-		static int __tcp_tx_delay_enabled = 0;
+		__unsafe static int __tcp_tx_delay_enabled = 0;
 
 		if (cmpxchg(&__tcp_tx_delay_enabled, 0, 1) == 0) {
 			static_branch_enable(&tcp_tx_delay_enabled);
@@ -3871,9 +4013,11 @@ int do_tcp_setsockopt(struct sock *sk, int level, int optname,
 		name[val] = 0;
 
 		sockopt_lock_sock(sk);
-		err = tcp_set_congestion_control(sk, name, !has_current_bpf_ctx(),
-						 sockopt_ns_capable(sock_net(sk)->user_ns,
-								    CAP_NET_ADMIN));
+		__unsafe {
+			err = tcp_set_congestion_control(sk, name, !has_current_bpf_ctx(),
+							 sockopt_ns_capable(sock_net(sk)->user_ns,
+									    CAP_NET_ADMIN));
+		}
 		sockopt_release_sock(sk);
 		return err;
 	}
@@ -3891,7 +4035,9 @@ int do_tcp_setsockopt(struct sock *sk, int level, int optname,
 		name[val] = 0;
 
 		sockopt_lock_sock(sk);
-		err = tcp_set_ulp(sk, name);
+		__unsafe {
+			err = tcp_set_ulp(sk, name);
+		}
 		sockopt_release_sock(sk);
 		return err;
 	}
@@ -3912,7 +4058,9 @@ int do_tcp_setsockopt(struct sock *sk, int level, int optname,
 		if (optlen == TCP_FASTOPEN_KEY_BUF_LENGTH)
 			backup_key = key + TCP_FASTOPEN_KEY_LENGTH;
 
-		return tcp_fastopen_reset_cipher(net, sk, key, backup_key);
+		__unsafe {
+			return tcp_fastopen_reset_cipher(net, sk, key, backup_key);
+		}
 	}
 	default:
 		/* fallthru */
@@ -4431,7 +4579,9 @@ struct sk_buff *tcp_get_timestamping_opt_stats(const struct sock *sk,
 
 	stats = alloc_skb(tcp_opt_stats_get_size(), GFP_ATOMIC);
 	if (!stats)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	tcp_get_info_chrono_stats(tp, &info);
 	nla_put_u64_64bit(stats, TCP_NLA_BUSY,
@@ -4576,8 +4726,18 @@ int do_tcp_getsockopt(struct sock *sk, int level,
 
 		rcu_read_lock();
 		ca_ops = READ_ONCE(icsk->icsk_ca_ops);
-		if (ca_ops && ca_ops->get_info)
-			sz = ca_ops->get_info(sk, ~0U, &attr, &info);
+		if (ca_ops) {
+			size_t (*__safec_nullable get_info_fn)(struct sock *sk, u32 ext, int *attr,
+							       union tcp_cc_info *info);
+
+#ifdef __SAFE_C__
+			__unsafe { get_info_fn = ca_ops->get_info; }
+#else
+			get_info_fn = ca_ops->get_info;
+#endif
+			if (get_info_fn)
+				sz = get_info_fn(sk, ~0U, &attr, &info);
+		}
 		rcu_read_unlock();
 
 		len = min_t(unsigned int, len, sz);
@@ -4747,9 +4907,11 @@ int do_tcp_getsockopt(struct sock *sk, int level,
 				sockopt_release_sock(sk);
 				return -EFAULT;
 			}
-			if (copy_to_sockptr(optval, tp->saved_syn->data, len)) {
-				sockopt_release_sock(sk);
-				return -EFAULT;
+			__unsafe {
+				if (copy_to_sockptr(optval, tp->saved_syn->data, len)) {
+					sockopt_release_sock(sk);
+					return -EFAULT;
+				}
 			}
 			tcp_saved_syn_free(tp);
 			sockopt_release_sock(sk);
@@ -5041,8 +5203,8 @@ tcp_inbound_hash(struct sock *sk, const struct request_sock *req,
 		 int family, int dif, int sdif)
 {
 	const struct tcphdr *th = tcp_hdr(skb);
-	const struct tcp_ao_hdr *aoh;
-	const __u8 *md5_location;
+	const struct tcp_ao_hdr *__single aoh;
+	const __u8 *__single md5_location;
 	int l3index;
 
 	/* Invalid option or two times meet any of auth options */
@@ -5085,10 +5247,12 @@ tcp_inbound_hash(struct sock *sk, const struct request_sock *req,
 			trace_tcp_hash_ao_required(sk, skb);
 			return SKB_DROP_REASON_TCP_AONOTFOUND;
 		}
-		if (unlikely(tcp_md5_do_lookup(sk, l3index, saddr, family))) {
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMD5NOTFOUND);
-			trace_tcp_hash_md5_required(sk, skb);
-			return SKB_DROP_REASON_TCP_MD5NOTFOUND;
+		__unsafe {
+			if (unlikely(tcp_md5_do_lookup(sk, l3index, saddr, family))) {
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMD5NOTFOUND);
+				trace_tcp_hash_md5_required(sk, skb);
+				return SKB_DROP_REASON_TCP_MD5NOTFOUND;
+			}
 		}
 		return SKB_NOT_DROPPED_YET;
 	}
@@ -5136,7 +5300,9 @@ int tcp_abort(struct sock *sk, int err)
 		struct request_sock *req = inet_reqsk(sk);
 
 		local_bh_disable();
-		inet_csk_reqsk_queue_drop(req->rsk_listener, req);
+		__unsafe {
+			inet_csk_reqsk_queue_drop(req->rsk_listener, req);
+		}
 		local_bh_enable();
 		return 0;
 	}
@@ -5172,7 +5338,9 @@ int tcp_abort(struct sock *sk, int err)
 
 	/* Don't race with BH socket closes such as inet_csk_listen_stop. */
 	local_bh_disable();
-	bh_lock_sock(sk);
+	__unsafe {
+		bh_lock_sock(sk);
+	}
 
 	/* An unaccepted child might have been closed by
 	 * inet_csk_listen_stop() while we were not holding its BH lock.
@@ -5187,7 +5355,9 @@ int tcp_abort(struct sock *sk, int err)
 	tcp_done_with_error(sk, err);
 
 out:
-	bh_unlock_sock(sk);
+	__unsafe {
+		bh_unlock_sock(sk);
+	}
 	local_bh_enable();
 	if (!has_current_bpf_ctx())
 		release_sock(sk);
@@ -5205,7 +5375,10 @@ static int __init set_thash_entries(char *str)
 	if (!str)
 		return 0;
 
-	ret = kstrtoul(str, 0, &thash_entries);
+	__unsafe {
+		ret = kstrtoul(__unsafe_forge_null_terminated(const char *, str),
+			       0, &thash_entries);
+	}
 	if (ret)
 		return 0;
 
@@ -5360,38 +5533,47 @@ void __init tcp_init(void)
 	 *
 	 * The methodology is similar to that of the buffer cache.
 	 */
-	tcp_hashinfo.ehash =
-		alloc_large_system_hash("TCP established",
-					sizeof(struct inet_ehash_bucket),
-					thash_entries,
-					17, /* one slot per 128 KB of memory */
-					0,
-					NULL,
-					&tcp_hashinfo.ehash_mask,
-					0,
-					thash_entries ? 0 : 512 * 1024);
-	for (i = 0; i <= tcp_hashinfo.ehash_mask; i++)
-		INIT_HLIST_NULLS_HEAD(&tcp_hashinfo.ehash[i].chain, i);
+	__unsafe {
+		struct inet_ehash_bucket *__unsafe_indexable ehash;
+		struct inet_bind_hashbucket *__unsafe_indexable bhash;
+		struct inet_bind_hashbucket *__unsafe_indexable bhash2;
 
-	if (inet_ehash_locks_alloc(&tcp_hashinfo))
-		panic("TCP: failed to alloc ehash_locks");
-	tcp_hashinfo.bhash =
-		alloc_large_system_hash("TCP bind",
-					2 * sizeof(struct inet_bind_hashbucket),
-					tcp_hashinfo.ehash_mask + 1,
-					17, /* one slot per 128 KB of memory */
-					0,
-					&tcp_hashinfo.bhash_size,
-					NULL,
-					0,
-					64 * 1024);
-	tcp_hashinfo.bhash_size = 1U << tcp_hashinfo.bhash_size;
-	tcp_hashinfo.bhash2 = tcp_hashinfo.bhash + tcp_hashinfo.bhash_size;
-	for (i = 0; i < tcp_hashinfo.bhash_size; i++) {
-		spin_lock_init(&tcp_hashinfo.bhash[i].lock);
-		INIT_HLIST_HEAD(&tcp_hashinfo.bhash[i].chain);
-		spin_lock_init(&tcp_hashinfo.bhash2[i].lock);
-		INIT_HLIST_HEAD(&tcp_hashinfo.bhash2[i].chain);
+		tcp_hashinfo.ehash =
+			alloc_large_system_hash("TCP established",
+						sizeof(struct inet_ehash_bucket),
+						thash_entries,
+						17, /* one slot per 128 KB of memory */
+						0,
+						NULL,
+						&tcp_hashinfo.ehash_mask,
+						0,
+						thash_entries ? 0 : 512 * 1024);
+		ehash = tcp_hashinfo.ehash;
+		for (i = 0; i <= tcp_hashinfo.ehash_mask; i++)
+			INIT_HLIST_NULLS_HEAD(&ehash[i].chain, i);
+
+		if (inet_ehash_locks_alloc(&tcp_hashinfo))
+			panic("TCP: failed to alloc ehash_locks");
+		tcp_hashinfo.bhash =
+			alloc_large_system_hash("TCP bind",
+						2 * sizeof(struct inet_bind_hashbucket),
+						tcp_hashinfo.ehash_mask + 1,
+						17, /* one slot per 128 KB of memory */
+						0,
+						&tcp_hashinfo.bhash_size,
+						NULL,
+						0,
+						64 * 1024);
+		tcp_hashinfo.bhash_size = 1U << tcp_hashinfo.bhash_size;
+		bhash = tcp_hashinfo.bhash;
+		bhash2 = bhash + tcp_hashinfo.bhash_size;
+		tcp_hashinfo.bhash2 = __unsafe_forge_single(struct inet_bind_hashbucket *, bhash2);
+		for (i = 0; i < tcp_hashinfo.bhash_size; i++) {
+			spin_lock_init(&bhash[i].lock);
+			INIT_HLIST_HEAD(&bhash[i].chain);
+			spin_lock_init(&bhash2[i].lock);
+			INIT_HLIST_HEAD(&bhash2[i].chain);
+		}
 	}
 
 	tcp_hashinfo.pernet = false;

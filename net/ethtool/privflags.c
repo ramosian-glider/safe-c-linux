@@ -10,7 +10,7 @@ struct privflags_req_info {
 
 struct privflags_reply_data {
 	struct ethnl_reply_data		base;
-	const char			(*priv_flag_names)[ETH_GSTRING_LEN];
+	const char			(*__safec_nullable priv_flag_names)[ETH_GSTRING_LEN];
 	unsigned int			n_priv_flags;
 	u32				priv_flags;
 };
@@ -25,7 +25,7 @@ const struct nla_policy ethnl_privflags_get_policy[] = {
 
 static int ethnl_get_priv_flags_info(struct net_device *dev,
 				     unsigned int *count,
-				     const char (**names)[ETH_GSTRING_LEN])
+				     const char (*__single __safec_nullable *__safec_nullable names)[ETH_GSTRING_LEN])
 {
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	int nflags;
@@ -35,10 +35,17 @@ static int ethnl_get_priv_flags_info(struct net_device *dev,
 		return nflags;
 
 	if (names) {
-		*names = kcalloc(nflags, ETH_GSTRING_LEN, GFP_KERNEL);
-		if (!*names)
+		char (*__single raw)[ETH_GSTRING_LEN];
+
+		__unsafe {
+			raw = kcalloc(nflags, ETH_GSTRING_LEN, GFP_KERNEL);
+		}
+		if (!raw)
 			return -ENOMEM;
-		ops->get_strings(dev, ETH_SS_PRIV_FLAGS, (u8 *)*names);
+		__unsafe {
+			ops->get_strings(dev, ETH_SS_PRIV_FLAGS, (u8 *)raw);
+		}
+		*names = raw;
 	}
 
 	/* We can pass more than 32 private flags to userspace via netlink but
@@ -61,7 +68,7 @@ static int privflags_prepare_data(const struct ethnl_req_info *req_base,
 {
 	struct privflags_reply_data *data = PRIVFLAGS_REPDATA(reply_base);
 	struct net_device *dev = reply_base->dev;
-	const char (*names)[ETH_GSTRING_LEN];
+	const char (*__single names)[ETH_GSTRING_LEN];
 	const struct ethtool_ops *ops;
 	unsigned int nflags;
 	int ret;
@@ -92,9 +99,11 @@ static int privflags_reply_size(const struct ethnl_req_info *req_base,
 	bool compact = req_base->flags & ETHTOOL_FLAG_COMPACT_BITSETS;
 	const u32 all_flags = ~(u32)0 >> (32 - data->n_priv_flags);
 
-	return ethnl_bitset32_size(&data->priv_flags, &all_flags,
-				   data->n_priv_flags,
-				   data->priv_flag_names, compact);
+	__unsafe {
+		return ethnl_bitset32_size(&data->priv_flags, &all_flags,
+					   data->n_priv_flags,
+					   data->priv_flag_names, compact);
+	}
 }
 
 static int privflags_fill_reply(struct sk_buff *skb,
@@ -105,10 +114,12 @@ static int privflags_fill_reply(struct sk_buff *skb,
 	bool compact = req_base->flags & ETHTOOL_FLAG_COMPACT_BITSETS;
 	const u32 all_flags = ~(u32)0 >> (32 - data->n_priv_flags);
 
-	return ethnl_put_bitset32(skb, ETHTOOL_A_PRIVFLAGS_FLAGS,
-				  &data->priv_flags, &all_flags,
-				  data->n_priv_flags, data->priv_flag_names,
-				  compact);
+	__unsafe {
+		return ethnl_put_bitset32(skb, ETHTOOL_A_PRIVFLAGS_FLAGS,
+					  &data->priv_flags, &all_flags,
+					  data->n_priv_flags,
+					  data->priv_flag_names, compact);
+	}
 }
 
 static void privflags_cleanup_data(struct ethnl_reply_data *reply_data)
@@ -131,8 +142,15 @@ ethnl_set_privflags_validate(struct ethnl_req_info *req_info,
 			     struct genl_info *info)
 {
 	const struct ethtool_ops *ops = req_info->dev->ethtool_ops;
+	struct nlattr *__single *__bidi_indexable tb;
 
-	if (!info->attrs[ETHTOOL_A_PRIVFLAGS_FLAGS])
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_privflags_set_policy) *
+						   sizeof(struct nlattr *));
+	}
+	if (!tb[ETHTOOL_A_PRIVFLAGS_FLAGS])
 		return -EINVAL;
 
 	if (!ops->get_priv_flags || !ops->set_priv_flags ||
@@ -144,14 +162,21 @@ ethnl_set_privflags_validate(struct ethnl_req_info *req_info,
 static int
 ethnl_set_privflags(struct ethnl_req_info *req_info, struct genl_info *info)
 {
-	const char (*names)[ETH_GSTRING_LEN] = NULL;
+	const char (*__single __safec_nullable names)[ETH_GSTRING_LEN] = NULL;
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	unsigned int nflags;
 	bool mod = false;
 	bool compact;
 	u32 flags;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_privflags_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = ethnl_bitset_is_compact(tb[ETHTOOL_A_PRIVFLAGS_FLAGS], &compact);
 	if (ret < 0)
@@ -162,9 +187,11 @@ ethnl_set_privflags(struct ethnl_req_info *req_info, struct genl_info *info)
 		return ret;
 	flags = dev->ethtool_ops->get_priv_flags(dev);
 
-	ret = ethnl_update_bitset32(&flags, nflags,
-				    tb[ETHTOOL_A_PRIVFLAGS_FLAGS], names,
-				    info->extack, &mod);
+	__unsafe {
+		ret = ethnl_update_bitset32(&flags, nflags,
+					    tb[ETHTOOL_A_PRIVFLAGS_FLAGS],
+					    names, info->extack, &mod);
+	}
 	if (ret < 0 || !mod)
 		goto out_free;
 	ret = dev->ethtool_ops->set_priv_flags(dev, flags);

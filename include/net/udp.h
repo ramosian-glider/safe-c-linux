@@ -102,21 +102,25 @@ struct udp_table {
 };
 extern struct udp_table udp_table;
 
-static inline struct udp_hslot *udp_hashslot(struct udp_table *table,
+__unsafe static inline struct udp_hslot *udp_hashslot(struct udp_table *table,
 					     const struct net *net,
 					     unsigned int num)
 {
-	return &table->hash[udp_hashfn(net, num, table->mask)];
+	return __unsafe_forge_single(struct udp_hslot *,
+				     (uintptr_t)table->hash +
+				     (size_t)udp_hashfn(net, num, table->mask) * sizeof(*table->hash));
 }
 
 /*
  * For secondary hash, net_hash_mix() is performed before calling
  * udp_hashslot2(), this explains difference with udp_hashslot()
  */
-static inline struct udp_hslot *udp_hashslot2(struct udp_table *table,
+__unsafe static inline struct udp_hslot *udp_hashslot2(struct udp_table *table,
 					      unsigned int hash)
 {
-	return &table->hash2[hash & table->mask].hslot;
+	return __unsafe_forge_single(struct udp_hslot *,
+				     (uintptr_t)table->hash2 +
+				     (size_t)(hash & table->mask) * sizeof(*table->hash2));
 }
 
 #if IS_ENABLED(CONFIG_BASE_SMALL)
@@ -156,22 +160,33 @@ static inline void udp_hash4_dec(struct udp_hslot *hslot2)
 #else /* !CONFIG_BASE_SMALL */
 
 /* Must be called with table->hash2 initialized */
-static inline void udp_table_hash4_init(struct udp_table *table)
+__unsafe static inline void udp_table_hash4_init(struct udp_table *table)
 {
-	table->hash4 = (void *)(table->hash2 + (table->mask + 1));
-	for (int i = 0; i <= table->mask; i++) {
-		table->hash2[i].hash4_cnt = 0;
+	size_t n = (size_t)table->mask + 1;
+	struct udp_hslot_main *__bidi_indexable h2 =
+		__unsafe_forge_bidi_indexable(struct udp_hslot_main *,
+					      table->hash2, n * sizeof(*table->hash2));
+	struct udp_hslot *__bidi_indexable h4 =
+		__unsafe_forge_bidi_indexable(struct udp_hslot *,
+					      (uintptr_t)table->hash2 + n * sizeof(*table->hash2),
+					      n * sizeof(*table->hash4));
 
-		INIT_HLIST_NULLS_HEAD(&table->hash4[i].nulls_head, i);
-		table->hash4[i].count = 0;
-		spin_lock_init(&table->hash4[i].lock);
+	table->hash4 = __unsafe_forge_single(struct udp_hslot *, h4);
+	for (int i = 0; i <= table->mask; i++) {
+		h2[i].hash4_cnt = 0;
+
+		INIT_HLIST_NULLS_HEAD(&h4[i].nulls_head, i);
+		h4[i].count = 0;
+		spin_lock_init(&h4[i].lock);
 	}
 }
 
-static inline struct udp_hslot *udp_hashslot4(struct udp_table *table,
+__unsafe static inline struct udp_hslot *udp_hashslot4(struct udp_table *table,
 					      unsigned int hash)
 {
-	return &table->hash4[hash & table->mask];
+	return __unsafe_forge_single(struct udp_hslot *,
+				     (uintptr_t)table->hash4 +
+				     (size_t)(hash & table->mask) * sizeof(*table->hash4));
 }
 
 static inline bool udp_hashed4(const struct sock *sk)
@@ -184,17 +199,17 @@ static inline unsigned int udp_hash4_slot_size(void)
 	return sizeof(struct udp_hslot);
 }
 
-static inline bool udp_has_hash4(const struct udp_hslot *hslot2)
+__unsafe static inline bool udp_has_hash4(const struct udp_hslot *hslot2)
 {
 	return UDP_HSLOT_MAIN(hslot2)->hash4_cnt;
 }
 
-static inline void udp_hash4_inc(struct udp_hslot *hslot2)
+__unsafe static inline void udp_hash4_inc(struct udp_hslot *hslot2)
 {
 	UDP_HSLOT_MAIN(hslot2)->hash4_cnt++;
 }
 
-static inline void udp_hash4_dec(struct udp_hslot *hslot2)
+__unsafe static inline void udp_hash4_dec(struct udp_hslot *hslot2)
 {
 	UDP_HSLOT_MAIN(hslot2)->hash4_cnt--;
 }
@@ -241,7 +256,7 @@ static inline __wsum udp_csum_outgoing(struct sock *sk, struct sk_buff *skb)
 	return csum;
 }
 
-static inline __wsum udp_csum(struct sk_buff *skb)
+__unsafe static inline __wsum udp_csum(struct sk_buff *skb)
 {
 	__wsum csum = csum_partial(skb_transport_header(skb),
 				   sizeof(struct udphdr), skb->csum);
@@ -282,7 +297,7 @@ INDIRECT_CALLABLE_DECLARE(int udpv6_recvmsg(struct sock *sk, struct msghdr *msg,
 struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 				  netdev_features_t features, bool is_ipv6);
 
-static inline int udp_lib_init_sock(struct sock *sk)
+__unsafe static inline int udp_lib_init_sock(struct sock *sk)
 {
 	struct udp_sock *up = udp_sk(sk);
 
@@ -295,8 +310,15 @@ static inline int udp_lib_init_sock(struct sock *sk)
 	up->udp_prod_queue = kzalloc_objs(*up->udp_prod_queue, nr_node_ids);
 	if (!up->udp_prod_queue)
 		return -ENOMEM;
-	for (int i = 0; i < nr_node_ids; i++)
-		init_llist_head(&up->udp_prod_queue[i].ll_root);
+	{
+		struct udp_prod_queue *__bidi_indexable q =
+			__unsafe_forge_bidi_indexable(struct udp_prod_queue *,
+						      up->udp_prod_queue,
+						      (size_t)nr_node_ids * sizeof(*up->udp_prod_queue));
+
+		for (int i = 0; i < nr_node_ids; i++)
+			init_llist_head(&q[i].ll_root);
+	}
 	return 0;
 }
 
@@ -475,7 +497,7 @@ struct udp_dev_scratch {
 #endif
 };
 
-static inline struct udp_dev_scratch *udp_skb_scratch(struct sk_buff *skb)
+__unsafe static inline struct udp_dev_scratch *udp_skb_scratch(struct sk_buff *skb)
 {
 	return (struct udp_dev_scratch *)&skb->dev_scratch;
 }
@@ -513,10 +535,13 @@ static inline bool udp_skb_is_linear(struct sk_buff *skb)
 }
 #endif
 
-static inline int copy_linear_skb(struct sk_buff *skb, int len, int off,
+__unsafe static inline int copy_linear_skb(struct sk_buff *skb, int len, int off,
 				  struct iov_iter *to)
 {
-	return copy_to_iter_full(skb->data + off, len, to) ? 0 : -EFAULT;
+	return copy_to_iter_full(__unsafe_forge_bidi_indexable(void *,
+							       (uintptr_t)skb->data + off,
+							       len),
+				 len, to) ? 0 : -EFAULT;
 }
 
 /*
@@ -577,7 +602,7 @@ DECLARE_STATIC_KEY_FALSE(udpv6_encap_needed_key);
 void udpv6_encap_enable(void);
 #endif
 
-static inline struct sk_buff *udp_rcv_segment(struct sock *sk,
+__unsafe static inline struct sk_buff *udp_rcv_segment(struct sock *sk,
 					      struct sk_buff *skb, bool ipv4)
 {
 	netdev_features_t features = NETIF_F_SG;

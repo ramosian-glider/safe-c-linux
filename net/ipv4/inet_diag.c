@@ -29,7 +29,7 @@
 #include <linux/inet_diag.h>
 #include <linux/sock_diag.h>
 
-static const struct inet_diag_handler __rcu **inet_diag_table;
+static const struct inet_diag_handler __rcu *__safec_nullable *__safec_nullable inet_diag_table;
 
 struct inet_diag_entry {
 	const __be32 *saddr;
@@ -45,18 +45,24 @@ struct inet_diag_entry {
 #endif
 };
 
-static const struct inet_diag_handler *inet_diag_lock_handler(int proto)
+static const struct inet_diag_handler *__safec_nullable inet_diag_lock_handler(int proto)
 {
-	const struct inet_diag_handler *handler;
+	const struct inet_diag_handler *__safec_nullable handler;
 
 	if (proto < 0 || proto >= IPPROTO_MAX)
 		return NULL;
 
-	if (!READ_ONCE(inet_diag_table[proto]))
-		sock_load_diag_module(AF_INET, proto);
+	__unsafe {
+		const struct inet_diag_handler __rcu *__safec_nullable *tbl =
+			__unsafe_forge_bidi_indexable(const struct inet_diag_handler __rcu *__safec_nullable *,
+						      inet_diag_table,
+						      IPPROTO_MAX * sizeof(*inet_diag_table));
+		if (!READ_ONCE(tbl[proto]))
+			sock_load_diag_module(AF_INET, proto);
 
-	rcu_read_lock();
-	handler = rcu_dereference(inet_diag_table[proto]);
+		rcu_read_lock();
+		handler = rcu_dereference(tbl[proto]);
+	}
 	if (handler && !try_module_get(handler->owner))
 		handler = NULL;
 	rcu_read_unlock();
@@ -73,8 +79,10 @@ void inet_diag_msg_common_fill(struct inet_diag_msg *r, struct sock *sk)
 {
 	r->idiag_family = READ_ONCE(sk->sk_family);
 
-	r->id.idiag_sport = htons(READ_ONCE(sk->sk_num));
-	r->id.idiag_dport = READ_ONCE(sk->sk_dport);
+	__unsafe {
+		r->id.idiag_sport = htons(READ_ONCE(sk->sk_num));
+		r->id.idiag_dport = READ_ONCE(sk->sk_dport);
+	}
 	r->id.idiag_if = READ_ONCE(sk->sk_bound_dev_if);
 	sock_diag_save_cookie(sk, r->id.idiag_cookie);
 
@@ -88,8 +96,10 @@ void inet_diag_msg_common_fill(struct inet_diag_msg *r, struct sock *sk)
 	memset(&r->id.idiag_src, 0, sizeof(r->id.idiag_src));
 	memset(&r->id.idiag_dst, 0, sizeof(r->id.idiag_dst));
 
-	r->id.idiag_src[0] = READ_ONCE(sk->sk_rcv_saddr);
-	r->id.idiag_dst[0] = READ_ONCE(sk->sk_daddr);
+	__unsafe {
+		r->id.idiag_src[0] = READ_ONCE(sk->sk_rcv_saddr);
+		r->id.idiag_dst[0] = READ_ONCE(sk->sk_daddr);
+	}
 	}
 }
 EXPORT_SYMBOL_GPL(inet_diag_msg_common_fill);
@@ -181,7 +191,7 @@ EXPORT_SYMBOL_GPL(inet_diag_msg_attrs_fill);
 static int inet_diag_parse_attrs(const struct nlmsghdr *nlh, int hdrlen,
 				 struct nlattr **req_nlas)
 {
-	struct nlattr *nla;
+	struct nlattr *__single nla;
 	int remaining;
 
 	nlmsg_for_each_attr(nla, nlh, hdrlen, remaining) {
@@ -190,8 +200,14 @@ static int inet_diag_parse_attrs(const struct nlmsghdr *nlh, int hdrlen,
 		if (type == INET_DIAG_REQ_PROTOCOL && nla_len(nla) != sizeof(u32))
 			return -EINVAL;
 
-		if (type < __INET_DIAG_REQ_MAX)
-			req_nlas[type] = nla;
+		if (type < __INET_DIAG_REQ_MAX) {
+			__unsafe {
+				struct nlattr **arr = __unsafe_forge_bidi_indexable(struct nlattr **,
+										    req_nlas,
+										    __INET_DIAG_REQ_MAX * sizeof(*req_nlas));
+				arr[type] = nla;
+			}
+		}
 	}
 	return 0;
 }
@@ -212,21 +228,27 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 		      u16 nlmsg_flags, bool net_admin)
 {
 	const struct tcp_congestion_ops *ca_ops;
-	const struct inet_diag_handler *handler;
-	struct inet_diag_dump_data *cb_data;
+	const struct inet_diag_handler *__safec_nullable handler;
+	struct inet_diag_dump_data *__single cb_data;
 	int ext = req->idiag_ext;
-	struct inet_diag_msg *r;
+	struct inet_diag_msg *__single r;
 	struct nlmsghdr  *nlh;
-	struct nlattr *attr;
-	void *info = NULL;
+	struct nlattr *attr = NULL;
+	void *__single __safec_nullable info = NULL;
 	u8 icsk_pending;
 	int protocol;
 
-	cb_data = cb->data;
+	__unsafe { cb_data = cb->data; }
 	protocol = inet_diag_get_protocol(req, cb_data);
 
 	/* inet_diag_lock_handler() made sure inet_diag_table[] is stable. */
-	handler = rcu_dereference_protected(inet_diag_table[protocol], 1);
+	__unsafe {
+		const struct inet_diag_handler __rcu *__safec_nullable *tbl =
+			__unsafe_forge_bidi_indexable(const struct inet_diag_handler __rcu *__safec_nullable *,
+						      inet_diag_table,
+						      IPPROTO_MAX * sizeof(*inet_diag_table));
+		handler = rcu_dereference_protected(tbl[protocol], 1);
+	}
 	DEBUG_NET_WARN_ON_ONCE(!handler);
 	if (!handler)
 		return -ENXIO;
@@ -236,7 +258,7 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	r = nlmsg_data(nlh);
+	__unsafe { r = nlmsg_data(nlh); }
 	BUG_ON(!sk_fullsock(sk));
 
 	inet_diag_msg_common_fill(r, sk);
@@ -276,7 +298,7 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 	}
 
 	if (!icsk) {
-		handler->idiag_get_info(sk, r, NULL);
+		__unsafe { handler->idiag_get_info(sk, r, NULL); }
 		goto out;
 	}
 
@@ -312,7 +334,7 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 		if (!attr)
 			goto errout;
 
-		info = nla_data(attr);
+		__unsafe { info = nla_data(attr); }
 	}
 
 	if (ext & (1 << (INET_DIAG_CONG - 1))) {
@@ -321,13 +343,13 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 		rcu_read_lock();
 		ca_ops = READ_ONCE(icsk->icsk_ca_ops);
 		if (ca_ops)
-			err = nla_put_string(skb, INET_DIAG_CONG, ca_ops->name);
+			__unsafe { err = nla_put_string(skb, INET_DIAG_CONG, ca_ops->name); }
 		rcu_read_unlock();
 		if (err < 0)
 			goto errout;
 	}
 
-	handler->idiag_get_info(sk, r, info);
+	__unsafe { handler->idiag_get_info(sk, r, info); }
 
 	if (ext & (1 << (INET_DIAG_INFO - 1)) && handler->idiag_get_aux)
 		if (handler->idiag_get_aux(sk, net_admin, skb) < 0)
@@ -336,7 +358,7 @@ int inet_sk_diag_fill(struct sock *sk, struct inet_connection_sock *icsk,
 	if (sk->sk_state < TCP_TIME_WAIT) {
 		union tcp_cc_info info;
 		size_t sz = 0;
-		int attr;
+		int attr = 0;
 
 		rcu_read_lock();
 		ca_ops = READ_ONCE(icsk->icsk_ca_ops);
@@ -423,8 +445,8 @@ static int inet_diag_cmd_exact(int cmd, struct sk_buff *in_skb,
 		struct netlink_callback cb = {
 			.nlh = nlh,
 			.skb = in_skb,
-			.data = &dump_data,
 		};
+		__unsafe { cb.data = &dump_data; }
 		err = handler->dump_one(&cb, req);
 	} else if (cmd == SOCK_DESTROY && handler->destroy) {
 		err = handler->destroy(in_skb, req);
@@ -450,8 +472,12 @@ static int bitstring_match(const __be32 *a1, const __be32 *a2, int bits)
 		__be32 w1, w2;
 		__be32 mask;
 
-		w1 = a1[words];
-		w2 = a2[words];
+		__unsafe {
+			const __be32 *p1 = __unsafe_forge_bidi_indexable(const __be32 *, a1, (words + 1) * sizeof(__be32));
+			const __be32 *p2 = __unsafe_forge_bidi_indexable(const __be32 *, a2, (words + 1) * sizeof(__be32));
+			w1 = p1[words];
+			w2 = p2[words];
+		}
 
 		mask = htonl((0xffffffff) << (32 - bits));
 
@@ -465,12 +491,20 @@ static int bitstring_match(const __be32 *a1, const __be32 *a2, int bits)
 static int inet_diag_bc_run(const struct nlattr *_bc,
 			    const struct inet_diag_entry *entry)
 {
-	const void *bc = nla_data(_bc);
 	int len = nla_len(_bc);
+	const unsigned char *bc;
+
+	__unsafe {
+		bc = __unsafe_forge_bidi_indexable(const unsigned char *,
+						   nla_data(_bc),
+						   len);
+	}
 
 	while (len > 0) {
 		int yes = 1;
-		const struct inet_diag_bc_op *op = bc;
+		const struct inet_diag_bc_op *op;
+
+		__unsafe { op = (const struct inet_diag_bc_op *)bc; }
 
 		switch (op->code) {
 		case INET_DIAG_BC_NOP:
@@ -504,7 +538,7 @@ static int inet_diag_bc_run(const struct nlattr *_bc,
 			const struct inet_diag_hostcond *cond;
 			const __be32 *addr;
 
-			cond = (const struct inet_diag_hostcond *)(op + 1);
+			__unsafe { cond = (const struct inet_diag_hostcond *)(op + 1); }
 			if (cond->port != -1 &&
 			    cond->port != (op->code == INET_DIAG_BC_S_COND ?
 					     entry->sport : entry->dport)) {
@@ -521,12 +555,15 @@ static int inet_diag_bc_run(const struct nlattr *_bc,
 			    cond->family != entry->family) {
 				if (entry->family == AF_INET6 &&
 				    cond->family == AF_INET) {
-					if (addr[0] == 0 && addr[1] == 0 &&
-					    addr[2] == htonl(0xffff) &&
-					    bitstring_match(addr + 3,
-							    cond->addr,
-							    cond->prefix_len))
-						break;
+					__unsafe {
+						const __be32 *ap = __unsafe_forge_bidi_indexable(const __be32 *, addr, 4 * sizeof(__be32));
+						const __be32 *ca = __unsafe_forge_bidi_indexable(const __be32 *, cond->addr, (cond->prefix_len + 7) / 8);
+						if (ap[0] == 0 && ap[1] == 0 &&
+						    ap[2] == htonl(0xffff) &&
+						    bitstring_match(ap + 3, ca,
+								    cond->prefix_len))
+							break;
+					}
 				}
 				yes = 0;
 				break;
@@ -534,24 +571,26 @@ static int inet_diag_bc_run(const struct nlattr *_bc,
 
 			if (cond->prefix_len == 0)
 				break;
-			if (bitstring_match(addr, cond->addr,
-					    cond->prefix_len))
-				break;
+			__unsafe {
+				const __be32 *ca = __unsafe_forge_bidi_indexable(const __be32 *, cond->addr, (cond->prefix_len + 7) / 8);
+				if (bitstring_match(addr, ca, cond->prefix_len))
+					break;
+			}
 			yes = 0;
 			break;
 		}
 		case INET_DIAG_BC_DEV_COND: {
 			u32 ifindex;
 
-			ifindex = *((const u32 *)(op + 1));
+			__unsafe { ifindex = *((const u32 *)(op + 1)); }
 			if (ifindex != entry->ifindex)
 				yes = 0;
 			break;
 		}
 		case INET_DIAG_BC_MARK_COND: {
-			struct inet_diag_markcond *cond;
+			const struct inet_diag_markcond *cond;
 
-			cond = (struct inet_diag_markcond *)(op + 1);
+			__unsafe { cond = (const struct inet_diag_markcond *)(op + 1); }
 			if ((entry->mark & cond->mask) != cond->mark)
 				yes = 0;
 			break;
@@ -591,8 +630,10 @@ static void entry_fill_addrs(struct inet_diag_entry *entry,
 	} else
 #endif
 	{
-		entry->saddr = &sk->sk_rcv_saddr;
-		entry->daddr = &sk->sk_daddr;
+		__unsafe {
+			entry->saddr = &sk->sk_rcv_saddr;
+			entry->daddr = &sk->sk_daddr;
+		}
 	}
 }
 
@@ -607,8 +648,10 @@ int inet_diag_bc_sk(const struct inet_diag_dump_data *cb_data, struct sock *sk)
 
 	entry.family = READ_ONCE(sk->sk_family);
 	entry_fill_addrs(&entry, sk);
-	entry.sport = READ_ONCE(inet->inet_num);
-	entry.dport = ntohs(READ_ONCE(inet->inet_dport));
+	__unsafe {
+		entry.sport = READ_ONCE(inet->inet_num);
+		entry.dport = ntohs(READ_ONCE(inet->inet_dport));
+	}
 	entry.ifindex = READ_ONCE(sk->sk_bound_dev_if);
 	if (cb_data->userlocks_needed)
 		entry.userlocks = sk_fullsock(sk) ? READ_ONCE(sk->sk_userlocks) : 0;
@@ -632,10 +675,16 @@ int inet_diag_bc_sk(const struct inet_diag_dump_data *cb_data, struct sock *sk)
 }
 EXPORT_SYMBOL_GPL(inet_diag_bc_sk);
 
-static int valid_cc(const void *bc, int len, int cc)
+static int valid_cc(const void *bc_ptr, int len, int cc)
 {
+	const unsigned char *bc;
+
+	__unsafe { bc = __unsafe_forge_bidi_indexable(const unsigned char *, bc_ptr, len); }
+
 	while (len >= 0) {
-		const struct inet_diag_bc_op *op = bc;
+		const struct inet_diag_bc_op *op;
+
+		__unsafe { op = (const struct inet_diag_bc_op *)bc; }
 
 		if (cc > len)
 			return 0;
@@ -671,7 +720,10 @@ static bool valid_hostcond(const struct inet_diag_bc_op *op, int len,
 	*min_len += sizeof(struct inet_diag_hostcond);
 	if (len < *min_len)
 		return false;
-	cond = (struct inet_diag_hostcond *)(op + 1);
+	__unsafe {
+		const unsigned char *p = __unsafe_forge_bidi_indexable(const unsigned char *, op, len);
+		cond = (struct inet_diag_hostcond *)(p + sizeof(*op));
+	}
 
 	/* Check address family and address length. */
 	switch (cond->family) {
@@ -729,7 +781,8 @@ static int inet_diag_bc_audit(struct inet_diag_dump_data *cb_data,
 			      const struct sk_buff *skb)
 {
 	const struct nlattr *attr = cb_data->inet_diag_nla_bc;
-	const void *bytecode, *bc;
+	const void *__single bytecode;
+	const unsigned char *bc;
 	int bytecode_len, len;
 	bool net_admin;
 
@@ -740,22 +793,31 @@ static int inet_diag_bc_audit(struct inet_diag_dump_data *cb_data,
 		return -EINVAL;
 
 	net_admin = netlink_net_capable(skb, CAP_NET_ADMIN);
-	bytecode = bc = nla_data(attr);
 	len = bytecode_len = nla_len(attr);
+	__unsafe {
+		bytecode = nla_data(attr);
+		bc = __unsafe_forge_bidi_indexable(const unsigned char *, bytecode, len);
+	}
 
 	while (len > 0) {
 		int min_len = sizeof(struct inet_diag_bc_op);
-		const struct inet_diag_bc_op *op = bc;
+		const struct inet_diag_bc_op *op;
+
+		__unsafe { op = (const struct inet_diag_bc_op *)bc; }
 
 		switch (op->code) {
 		case INET_DIAG_BC_S_COND:
 		case INET_DIAG_BC_D_COND:
-			if (!valid_hostcond(bc, len, &min_len))
-				return -EINVAL;
+			__unsafe {
+				if (!valid_hostcond(op, len, &min_len))
+					return -EINVAL;
+			}
 			break;
 		case INET_DIAG_BC_DEV_COND:
-			if (!valid_devcond(bc, len, &min_len))
-				return -EINVAL;
+			__unsafe {
+				if (!valid_devcond(op, len, &min_len))
+					return -EINVAL;
+			}
 			break;
 		case INET_DIAG_BC_S_EQ:
 		case INET_DIAG_BC_S_GE:
@@ -763,14 +825,18 @@ static int inet_diag_bc_audit(struct inet_diag_dump_data *cb_data,
 		case INET_DIAG_BC_D_EQ:
 		case INET_DIAG_BC_D_GE:
 		case INET_DIAG_BC_D_LE:
-			if (!valid_port_comparison(bc, len, &min_len))
-				return -EINVAL;
+			__unsafe {
+				if (!valid_port_comparison(op, len, &min_len))
+					return -EINVAL;
+			}
 			break;
 		case INET_DIAG_BC_MARK_COND:
 			if (!net_admin)
 				return -EPERM;
-			if (!valid_markcond(bc, len, &min_len))
-				return -EINVAL;
+			__unsafe {
+				if (!valid_markcond(op, len, &min_len))
+					return -EINVAL;
+			}
 			cb_data->mark_needed = true;
 			break;
 #ifdef CONFIG_SOCK_CGROUP_DATA
@@ -809,7 +875,9 @@ static int inet_diag_bc_audit(struct inet_diag_dump_data *cb_data,
 static int __inet_diag_dump(struct sk_buff *skb, struct netlink_callback *cb,
 			    const struct inet_diag_req_v2 *r)
 {
-	struct inet_diag_dump_data *cb_data = cb->data;
+	struct inet_diag_dump_data *__single cb_data;
+
+	__unsafe { cb_data = cb->data; }
 	const struct inet_diag_handler *handler;
 	u32 prev_min_dump_alloc;
 	int protocol, err = 0;
@@ -839,7 +907,7 @@ again:
 
 static int inet_diag_dump(struct sk_buff *skb, struct netlink_callback *cb)
 {
-	return __inet_diag_dump(skb, cb, nlmsg_data(cb->nlh));
+	__unsafe { return __inet_diag_dump(skb, cb, nlmsg_data(cb->nlh)); }
 }
 
 static int __inet_diag_dump_start(struct netlink_callback *cb, int hdrlen)
@@ -874,10 +942,10 @@ static int __inet_diag_dump_start(struct netlink_callback *cb, int hdrlen)
 			kfree(cb_data);
 			return PTR_ERR(bpf_stg_diag);
 		}
-		cb_data->bpf_stg_diag = bpf_stg_diag;
+		__unsafe { cb_data->bpf_stg_diag = bpf_stg_diag; }
 	}
 
-	cb->data = cb_data;
+	__unsafe { cb->data = cb_data; }
 	return 0;
 }
 
@@ -893,7 +961,9 @@ static int inet_diag_dump_start_compat(struct netlink_callback *cb)
 
 static int inet_diag_dump_done(struct netlink_callback *cb)
 {
-	struct inet_diag_dump_data *cb_data = cb->data;
+	struct inet_diag_dump_data *__single cb_data;
+
+	__unsafe { cb_data = cb->data; }
 
 	bpf_sk_storage_diag_free(cb_data->bpf_stg_diag);
 	kfree(cb->data);
@@ -914,8 +984,10 @@ static int inet_diag_type2proto(int type)
 static int inet_diag_dump_compat(struct sk_buff *skb,
 				 struct netlink_callback *cb)
 {
-	struct inet_diag_req *rc = nlmsg_data(cb->nlh);
+	struct inet_diag_req *__single rc;
 	struct inet_diag_req_v2 req;
+
+	__unsafe { rc = nlmsg_data(cb->nlh); }
 
 	req.sdiag_family = AF_UNSPEC; /* compatibility */
 	req.sdiag_protocol = inet_diag_type2proto(cb->nlh->nlmsg_type);
@@ -930,8 +1002,10 @@ static int inet_diag_dump_compat(struct sk_buff *skb,
 static int inet_diag_get_exact_compat(struct sk_buff *in_skb,
 				      const struct nlmsghdr *nlh)
 {
-	struct inet_diag_req *rc = nlmsg_data(nlh);
+	struct inet_diag_req *__single rc;
 	struct inet_diag_req_v2 req;
+
+	__unsafe { rc = nlmsg_data(nlh); }
 
 	req.sdiag_family = rc->idiag_family;
 	req.sdiag_protocol = inet_diag_type2proto(nlh->nlmsg_type);
@@ -983,8 +1057,10 @@ static int inet_diag_handler_cmd(struct sk_buff *skb, struct nlmsghdr *h)
 		return netlink_dump_start(net->diag_nlsk, skb, h, &c);
 	}
 
-	return inet_diag_cmd_exact(h->nlmsg_type, skb, h, hdrlen,
-				   nlmsg_data(h));
+	__unsafe {
+		return inet_diag_cmd_exact(h->nlmsg_type, skb, h, hdrlen,
+					   nlmsg_data(h));
+	}
 }
 
 static
@@ -993,15 +1069,15 @@ int inet_diag_handler_get_info(struct sk_buff *skb, struct sock *sk)
 	const struct inet_diag_handler *handler;
 	struct nlmsghdr *nlh;
 	struct nlattr *attr;
-	struct inet_diag_msg *r;
-	void *info = NULL;
+	struct inet_diag_msg *__single r;
+	void *__single __safec_nullable info = NULL;
 	int err = 0;
 
 	nlh = nlmsg_put(skb, 0, 0, SOCK_DIAG_BY_FAMILY, sizeof(*r), 0);
 	if (!nlh)
 		return -ENOMEM;
 
-	r = nlmsg_data(nlh);
+	__unsafe { r = nlmsg_data(nlh); }
 	memset(r, 0, sizeof(*r));
 	inet_diag_msg_common_fill(r, sk);
 	if (sk->sk_type == SOCK_DGRAM || sk->sk_type == SOCK_STREAM)
@@ -1025,9 +1101,9 @@ int inet_diag_handler_get_info(struct sk_buff *skb, struct sock *sk)
 				    INET_DIAG_PAD)
 		: NULL;
 	if (attr)
-		info = nla_data(attr);
+		__unsafe { info = nla_data(attr); }
 
-	handler->idiag_get_info(sk, r, info);
+	__unsafe { handler->idiag_get_info(sk, r, info); }
 	inet_diag_unlock_handler(handler);
 
 	nlmsg_end(skb, nlh);
@@ -1057,8 +1133,14 @@ int inet_diag_register(const struct inet_diag_handler *h)
 	if (type >= IPPROTO_MAX)
 		return -EINVAL;
 
-	return !cmpxchg((const struct inet_diag_handler **)&inet_diag_table[type],
-			NULL, h) ? 0 : -EEXIST;
+	__unsafe {
+		const struct inet_diag_handler __rcu *__safec_nullable *tbl =
+			__unsafe_forge_bidi_indexable(const struct inet_diag_handler __rcu *__safec_nullable *,
+						      inet_diag_table,
+						      IPPROTO_MAX * sizeof(*inet_diag_table));
+		return !cmpxchg((const struct inet_diag_handler **)&tbl[type],
+				NULL, h) ? 0 : -EEXIST;
+	}
 }
 EXPORT_SYMBOL_GPL(inet_diag_register);
 
@@ -1069,8 +1151,14 @@ void inet_diag_unregister(const struct inet_diag_handler *h)
 	if (type >= IPPROTO_MAX)
 		return;
 
-	xchg((const struct inet_diag_handler **)&inet_diag_table[type],
-	     NULL);
+	__unsafe {
+		const struct inet_diag_handler __rcu *__safec_nullable *tbl =
+			__unsafe_forge_bidi_indexable(const struct inet_diag_handler __rcu *__safec_nullable *,
+						      inet_diag_table,
+						      IPPROTO_MAX * sizeof(*inet_diag_table));
+		xchg((const struct inet_diag_handler **)&tbl[type],
+		     NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(inet_diag_unregister);
 

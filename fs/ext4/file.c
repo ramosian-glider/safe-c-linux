@@ -92,8 +92,12 @@ static ssize_t ext4_dio_read_iter(struct kiocb *iocb, struct iov_iter *to)
 	}
 
 	ret = iomap_dio_read_simple(iocb, to, ext4_iomap_begin);
-	if (ret == -ENOTBLK)
-		ret = iomap_dio_rw(iocb, to, ext4_iomap_next, NULL, 0, NULL, 0);
+	if (ret == -ENOTBLK) {
+		__unsafe {
+			ret = iomap_dio_rw(iocb, to, ext4_iomap_next, NULL, 0,
+					   NULL, 0);
+		}
+	}
 	inode_unlock_shared(inode);
 
 	file_accessed(iocb->ki_filp);
@@ -179,8 +183,12 @@ static int ext4_release_file(struct inode *inode, struct file *filp)
 		ext4_discard_preallocations(inode);
 		up_write(&EXT4_I(inode)->i_data_sem);
 	}
-	if (is_dx(inode) && filp->private_data)
-		ext4_htree_free_dir_info(filp->private_data);
+	if (is_dx(inode) && filp->private_data) {
+		__unsafe {
+			ext4_htree_free_dir_info(__unsafe_forge_single(
+				struct dir_private_info *, filp->private_data));
+		}
+	}
 
 	return 0;
 }
@@ -251,7 +259,9 @@ static bool ext4_dio_needs_zeroing(struct inode *inode, loff_t pos, loff_t len)
 	if (head_partial) {
 		map.m_lblk = head_lblk;
 		map.m_len = tail_lblk - head_lblk + 1;
-		err = ext4_map_blocks(NULL, inode, &map, 0);
+		__unsafe {
+			err = ext4_map_blocks(NULL, inode, &map, 0);
+		}
 		if (err <= 0 || !(map.m_flags & EXT4_MAP_MAPPED))
 			return true;
 		/* If this mapping already covers the tail block, we're done. */
@@ -263,7 +273,9 @@ static bool ext4_dio_needs_zeroing(struct inode *inode, loff_t pos, loff_t len)
 	if (tail_partial) {
 		map.m_lblk = tail_lblk;
 		map.m_len = 1;
-		err = ext4_map_blocks(NULL, inode, &map, 0);
+		__unsafe {
+			err = ext4_map_blocks(NULL, inode, &map, 0);
+		}
 		if (err <= 0 || !(map.m_flags & EXT4_MAP_MAPPED))
 			return true;
 	}
@@ -341,8 +353,10 @@ static ssize_t ext4_iomap_buffered_write(struct kiocb *iocb,
 	else
 		next = ext4_iomap_buffered_write_next;
 
-	return iomap_file_buffered_write(iocb, from, next,
-					 &ext4_iomap_write_ops, NULL);
+	__unsafe {
+		return iomap_file_buffered_write(iocb, from, next,
+						 &ext4_iomap_write_ops, NULL);
+	}
 }
 
 static ssize_t ext4_buffered_write_iter(struct kiocb *iocb,
@@ -425,8 +439,11 @@ static void ext4_inode_extension_cleanup(struct inode *inode, bool need_trunc)
 		 * still be on the orphan list. In that case, we need to try
 		 * remove the inode from the in-memory linked list.
 		 */
-		if (inode->i_nlink)
-			ext4_orphan_del(NULL, inode);
+		if (inode->i_nlink) {
+			__unsafe {
+				ext4_orphan_del(NULL, inode);
+			}
+		}
 		return;
 	}
 	/*
@@ -444,7 +461,9 @@ static void ext4_inode_extension_cleanup(struct inode *inode, bool need_trunc)
 			 * do with the error here so just cleanup the orphan
 			 * list and hope for the best.
 			 */
-			ext4_orphan_del(NULL, inode);
+			__unsafe {
+				ext4_orphan_del(NULL, inode);
+			}
 			return;
 		}
 		ext4_orphan_del(handle, inode);
@@ -460,12 +479,17 @@ static int ext4_dio_write_end_io(struct kiocb *iocb, ssize_t size,
 
 
 	if (!error && size && (flags & IOMAP_DIO_UNWRITTEN) &&
-			(iocb->ki_flags & IOCB_ATOMIC))
-		error = ext4_convert_unwritten_extents_atomic(NULL, inode, pos,
-							      size);
-	else if (!error && size && flags & IOMAP_DIO_UNWRITTEN)
-		error = ext4_convert_unwritten_extents(NULL, inode, pos, size,
-						       NULL);
+			(iocb->ki_flags & IOCB_ATOMIC)) {
+		__unsafe {
+			error = ext4_convert_unwritten_extents_atomic(NULL,
+					inode, pos, size);
+		}
+	} else if (!error && size && flags & IOMAP_DIO_UNWRITTEN) {
+		__unsafe {
+			error = ext4_convert_unwritten_extents(NULL, inode, pos,
+							       size, NULL);
+		}
+	}
 	if (error)
 		return error;
 	/*
@@ -671,8 +695,10 @@ static ssize_t ext4_dio_write_iter(struct kiocb *iocb, struct iov_iter *from)
 			goto out;
 	}
 
-	ret = iomap_dio_rw(iocb, from, ext4_iomap_next, &ext4_dio_write_ops,
-			   dio_flags, NULL, 0);
+	__unsafe {
+		ret = iomap_dio_rw(iocb, from, ext4_iomap_next,
+				   &ext4_dio_write_ops, dio_flags, NULL, 0);
+	}
 	if (ret == -ENOTBLK)
 		ret = 0;
 	if (extend) {
@@ -909,7 +935,7 @@ static int ext4_file_mmap_prepare(struct vm_area_desc *desc)
 	int ret;
 	struct file *file = desc->file;
 	struct inode *inode = file->f_mapping->host;
-	struct dax_device *dax_dev = EXT4_SB(inode->i_sb)->s_daxdev;
+	struct dax_device *__safec_nullable dax_dev = EXT4_SB(inode->i_sb)->s_daxdev;
 
 	if (file->f_mode & FMODE_WRITE)
 		ret = ext4_emergency_state(inode->i_sb);
@@ -922,8 +948,15 @@ static int ext4_file_mmap_prepare(struct vm_area_desc *desc)
 	 * We don't support synchronous mappings for non-DAX files and
 	 * for DAX files if underneath dax_device is not synchronous.
 	 */
+#ifdef __SAFE_C__
+	__unsafe {
+		if (!daxdev_mapping_supported(desc, file_inode(file), dax_dev))
+			return -EOPNOTSUPP;
+	}
+#else
 	if (!daxdev_mapping_supported(desc, file_inode(file), dax_dev))
 		return -EOPNOTSUPP;
+#endif
 
 	file_accessed(file);
 	if (IS_DAX(file_inode(file))) {
@@ -965,7 +998,9 @@ static int ext4_sample_last_mounted(struct super_block *sb,
 	if (IS_ERR(cp))
 		goto out;
 
-	handle = ext4_journal_start_sb(sb, EXT4_HT_MISC, 1);
+	__unsafe {
+		handle = ext4_journal_start_sb(sb, EXT4_HT_MISC, 1);
+	}
 	err = PTR_ERR(handle);
 	if (IS_ERR(handle))
 		goto out;
@@ -975,10 +1010,26 @@ static int ext4_sample_last_mounted(struct super_block *sb,
 	if (err)
 		goto out_journal;
 	lock_buffer(sbi->s_sbh);
+#ifdef __SAFE_C__
+	__unsafe {
+		size_t cp_off = (unsigned long)cp - (unsigned long)buf;
+		size_t cp_len = cp_off < sizeof(buf) ? sizeof(buf) - cp_off : 0;
+		char *__safec_bidi_indexable cp_bi =
+			__unsafe_forge_bidi_indexable(char *, cp, cp_len);
+		size_t dst_len = sizeof(sbi->s_es->s_last_mounted);
+		size_t max_len = cp_len < dst_len ? cp_len : dst_len;
+
+		memcpy_and_pad(sbi->s_es->s_last_mounted, dst_len, cp_bi,
+			       strnlen(cp_bi, max_len), 0);
+	}
+#else
 	strtomem_pad(sbi->s_es->s_last_mounted, cp, 0);
+#endif
 	ext4_superblock_csum_set(sb);
 	unlock_buffer(sbi->s_sbh);
-	ext4_handle_dirty_metadata(handle, NULL, sbi->s_sbh);
+	__unsafe {
+		ext4_handle_dirty_metadata(handle, NULL, sbi->s_sbh);
+	}
 out_journal:
 	ext4_journal_stop(handle);
 out:
@@ -997,7 +1048,9 @@ static int ext4_file_open(struct inode *inode, struct file *filp)
 	if (unlikely(ret))
 		return ret;
 
-	ret = ext4_sample_last_mounted(inode->i_sb, filp->f_path.mnt);
+	__unsafe {
+		ret = ext4_sample_last_mounted(inode->i_sb, filp->f_path.mnt);
+	}
 	if (ret)
 		return ret;
 

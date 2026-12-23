@@ -237,7 +237,7 @@ static void __swap_cache_do_add_folio(struct swap_cluster_info *ci,
 
 	folio_ref_add(folio, nr_pages);
 	folio_set_swapcache(folio);
-	folio->swap = entry;
+	__unsafe { folio->swap = entry; }
 }
 
 /**
@@ -297,7 +297,7 @@ static void __swap_cache_do_del_folio(struct swap_cluster_info *ci,
 				 __swp_tb_get_flags(old_tb)));
 	} while (++ci_off < ci_end);
 
-	folio->swap.val = 0;
+	__unsafe { folio->swap.val = 0; }
 	folio_clear_swapcache(folio);
 
 	if (!folio_swapped) {
@@ -355,7 +355,9 @@ void __swap_cache_del_folio(struct swap_cluster_info *ci, struct folio *folio,
 void swap_cache_del_folio(struct folio *folio)
 {
 	struct swap_cluster_info *ci;
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry;
+
+	__unsafe { entry = folio->swap; }
 
 	ci = swap_cluster_lock(__swap_entry_to_info(entry), swp_offset(entry));
 	__swap_cache_del_folio(ci, folio, entry, NULL, false);
@@ -381,12 +383,18 @@ void swap_cache_del_folio(struct folio *folio)
 void __swap_cache_replace_folio(struct swap_cluster_info *ci,
 				struct folio *old, struct folio *new)
 {
-	swp_entry_t entry = new->swap;
-	unsigned long nr_pages = folio_nr_pages(new);
-	unsigned int ci_off = swp_cluster_offset(entry);
-	unsigned int ci_end = ci_off + nr_pages;
-	unsigned long pfn = folio_pfn(new);
+	swp_entry_t entry;
+	unsigned long nr_pages;
+	unsigned int ci_off;
+	unsigned int ci_end;
+	unsigned long pfn;
 	unsigned long old_tb;
+
+	__unsafe { entry = new->swap; }
+	nr_pages = folio_nr_pages(new);
+	ci_off = swp_cluster_offset(entry);
+	ci_end = ci_off + nr_pages;
+	pfn = folio_pfn(new);
 
 	VM_WARN_ON_ONCE(!folio_test_swapcache(old) || !folio_test_swapcache(new));
 	VM_WARN_ON_ONCE(!folio_test_locked(old) || !folio_test_locked(new));
@@ -406,7 +414,7 @@ void __swap_cache_replace_folio(struct swap_cluster_info *ci,
 	 */
 	if (IS_ENABLED(CONFIG_DEBUG_VM) &&
 	    folio_order(old) != folio_order(new)) {
-		ci_off = swp_cluster_offset(old->swap);
+		__unsafe { ci_off = swp_cluster_offset(old->swap); }
 		ci_end = ci_off + folio_nr_pages(old);
 		do {
 			WARN_ON_ONCE(swp_tb_to_folio(__swap_table_get(ci, ci_off)) != old);
@@ -434,7 +442,7 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 	int err;
 	swp_entry_t entry;
 	struct folio *folio;
-	void *shadow = NULL;
+	void *__single shadow = NULL;
 	unsigned short memcg_id;
 	unsigned long address, nr_pages = 1UL << order;
 	struct vm_area_struct *vma = vmf ? vmf->vma : NULL;
@@ -447,7 +455,7 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 	err = __swap_cache_add_check(ci, targ_entry, nr_pages, NULL, NULL);
 	spin_unlock(&ci->lock);
 	if (unlikely(err))
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 
 	/*
 	 * Limit THP gfp. The limitation is a no-op for typical
@@ -463,15 +471,15 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 		folio = vma_alloc_folio(gfp, order, vmf->vma, address);
 	}
 	if (unlikely(!folio))
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	/* Double check the range is still not in conflict */
 	spin_lock(&ci->lock);
-	err = __swap_cache_add_check(ci, targ_entry, nr_pages, &shadow, &memcg_id);
+	__unsafe { err = __swap_cache_add_check(ci, targ_entry, nr_pages, &shadow, &memcg_id); }
 	if (unlikely(err)) {
 		spin_unlock(&ci->lock);
 		folio_put(folio);
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 	}
 
 	__folio_set_locked(folio);
@@ -479,8 +487,9 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 	__swap_cache_do_add_folio(ci, folio, entry);
 	spin_unlock(&ci->lock);
 
-	if (mem_cgroup_swapin_charge_folio(folio, memcg_id,
-					   vmf ? vmf->vma->vm_mm : NULL, gfp)) {
+	__unsafe { err = mem_cgroup_swapin_charge_folio(folio, memcg_id,
+					   vmf ? vmf->vma->vm_mm : NULL, gfp); }
+	if (err) {
 		spin_lock(&ci->lock);
 		__swap_cache_do_del_folio(ci, folio, entry, shadow);
 		spin_unlock(&ci->lock);
@@ -488,7 +497,7 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 		/* nr_pages refs from swap cache, 1 from allocation */
 		folio_put_refs(folio, nr_pages + 1);
 		count_mthp_stat(order, MTHP_STAT_SWPIN_FALLBACK_CHARGE);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	if (order > 1 && folio_memcg_alloc_deferred(folio)) {
@@ -498,7 +507,7 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 		folio_unlock(folio);
 		/* nr_pages refs from swap cache, 1 from allocation */
 		folio_put_refs(folio, nr_pages + 1);
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	/* memsw uncharges swap when folio is added to swap cache */
@@ -546,7 +555,7 @@ struct folio *__swap_cache_alloc_folio(swp_entry_t targ_entry, gfp_t gfp,
 
 	/* orders must be non-zero, and must not exceed cluster size. */
 	if (WARN_ON_ONCE(!orders || (1UL << order) > SWAPFILE_CLUSTER))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	do {
 		ret = __swap_cache_alloc(ci, targ_entry, gfp, order,
@@ -581,7 +590,7 @@ void swap_writeback_dropbehind_folio(struct folio *folio)
 
 	rcu_read_lock();
 	memcg = folio_memcg(folio);
-	if (!mem_cgroup_tryget(memcg))
+	if (!memcg || !mem_cgroup_tryget(memcg))
 		memcg = NULL;
 	rcu_read_unlock();
 
@@ -591,15 +600,17 @@ void swap_writeback_dropbehind_folio(struct folio *folio)
 	 * folio from the cache, and it must not run on a non-swapcache folio (it
 	 * would trip __remove_mapping()'s mapping == folio_mapping() check).
 	 */
-	if (!folio_test_swapcache(folio) || folio_test_writeback(folio) ||
-	    !remove_mapping_set_shadow(swap_address_space(folio->swap), folio,
-				       memcg)) {
-		/* Raced: the folio is now owned by the swapin; put it back. */
-		folio_clear_dropbehind(folio);
-		folio_add_lru(folio);
-	}
+	__unsafe {
+		if (!folio_test_swapcache(folio) || folio_test_writeback(folio) ||
+		    !remove_mapping_set_shadow(swap_address_space(folio->swap), folio,
+					       memcg)) {
+			/* Raced: the folio is now owned by the swapin; put it back. */
+			folio_clear_dropbehind(folio);
+			folio_add_lru(folio);
+		}
 
-	mem_cgroup_put(memcg);
+		mem_cgroup_put(memcg);
+	}
 
 	folio_unlock(folio);
 	folio_put(folio);
@@ -644,13 +655,17 @@ void free_pages_and_swap_cache(struct encoded_page **pages, int nr)
 
 	folio_batch_init(&folios);
 	for (int i = 0; i < nr; i++) {
-		struct folio *folio = page_folio(encoded_page_ptr(pages[i]));
+		struct folio *folio;
+
+		__unsafe { folio = page_folio(encoded_page_ptr(((struct encoded_page *__single *__unsafe_indexable)pages)[i])); }
 
 		free_swap_cache(folio);
 		refs[folios.nr] = 1;
-		if (unlikely(encoded_page_flags(pages[i]) &
-			     ENCODED_PAGE_BIT_NR_PAGES_NEXT))
-			refs[folios.nr] = encoded_nr_pages(pages[++i]);
+		__unsafe {
+			if (unlikely(encoded_page_flags(((struct encoded_page *__single *__unsafe_indexable)pages)[i]) &
+				     ENCODED_PAGE_BIT_NR_PAGES_NEXT))
+				refs[folios.nr] = encoded_nr_pages(((struct encoded_page *__single *__unsafe_indexable)pages)[++i]);
+		}
 
 		if (folio_batch_add(&folios, folio) == 0)
 			folios_put_refs(&folios, refs);
@@ -670,7 +685,8 @@ static inline bool swap_use_vma_readahead(void)
  * @vma: the VMA that should be updated, could be NULL for global update.
  * @addr: the addr that triggered the swapin, ignored if @vma is NULL.
  */
-void swap_update_readahead(struct folio *folio, struct vm_area_struct *vma,
+void swap_update_readahead(struct folio *folio,
+			   struct vm_area_struct *__safec_nullable vma,
 			   unsigned long addr)
 {
 	bool readahead, vma_ra = swap_use_vma_readahead();
@@ -713,11 +729,11 @@ static struct folio *swap_cache_read_folio(struct swap_io_ctx *ctx,
 		folio = swap_cache_get_folio(entry);
 		if (folio)
 			return folio;
-		folio = __swap_cache_alloc_folio(entry, gfp, BIT(0), NULL, mpol, ilx);
+		__unsafe { folio = __swap_cache_alloc_folio(entry, gfp, BIT(0), NULL, mpol, ilx); }
 	} while (PTR_ERR(folio) == -EEXIST);
 
 	if (IS_ERR_OR_NULL(folio))
-		return NULL;
+		__unsafe { return NULL; }
 
 	folio_add_lru(folio);
 	swap_read_folio(ctx, folio);
@@ -755,7 +771,7 @@ struct folio *swapin_sync(swp_entry_t entry, gfp_t gfp, unsigned long orders,
 		folio = swap_cache_get_folio(entry);
 		if (folio)
 			return folio;
-		folio = __swap_cache_alloc_folio(entry, gfp, orders, vmf, mpol, ilx);
+		__unsafe { folio = __swap_cache_alloc_folio(entry, gfp, orders, vmf, mpol, ilx); }
 	} while (PTR_ERR(folio) == -EEXIST);
 
 	if (IS_ERR(folio))
@@ -783,10 +799,10 @@ struct folio *read_swap_cache_async(struct swap_io_ctx *ctx, swp_entry_t entry,
 
 	si = get_swap_device(entry);
 	if (IS_ERR_OR_NULL(si))
-		return NULL;
+		__unsafe { return NULL; }
 
 	mpol = get_vma_policy(vma, addr, 0, &ilx);
-	folio = swap_cache_read_folio(ctx, entry, gfp_mask, mpol, ilx, false);
+	__unsafe { folio = swap_cache_read_folio(ctx, entry, gfp_mask, mpol, ilx, false); }
 	mpol_cond_put(mpol);
 
 	put_swap_device(si);
@@ -844,7 +860,7 @@ static unsigned int __swapin_nr_pages(unsigned long prev_offset,
 	return pages;
 }
 
-static unsigned long swapin_nr_pages(unsigned long offset)
+__unsafe static unsigned long swapin_nr_pages(unsigned long offset)
 {
 	static unsigned long prev_offset;
 	unsigned int hits, pages, max_pages;
@@ -1000,17 +1016,21 @@ static struct folio *swap_vma_readahead(swp_entry_t targ_entry, gfp_t gfp_mask,
 		struct swap_info_struct *si = NULL;
 		softleaf_t entry;
 
-		if (!pte++) {
+		if (!pte) {
+			if (!vmf->pmd)
+				break;
 			pte = pte_offset_map(vmf->pmd, addr);
 			if (!pte)
 				break;
+		} else {
+			__unsafe { pte = __unsafe_forge_single(pte_t *, (pte_t *__unsafe_indexable)pte + 1); }
 		}
-		pentry = ptep_get_lockless(pte);
+		__unsafe { pentry = ptep_get_lockless(pte); }
 		entry = softleaf_from_pte(pentry);
 
 		if (!softleaf_is_swap(entry))
 			continue;
-		pte_unmap(pte);
+		__unsafe { pte_unmap(pte); }
 		pte = NULL;
 		/*
 		 * Readahead entry may come from a device that we are not
@@ -1058,13 +1078,18 @@ struct folio *swapin_readahead(swp_entry_t entry, gfp_t gfp_mask,
 	struct folio *folio;
 
 	mpol = get_vma_policy(vmf->vma, vmf->address, 0, &ilx);
-	folio = swap_use_vma_readahead() ?
-		swap_vma_readahead(entry, gfp_mask, mpol, ilx, vmf) :
-		swap_cluster_readahead(entry, gfp_mask, mpol, ilx);
+	__unsafe {
+		folio = swap_use_vma_readahead() ?
+			swap_vma_readahead(entry, gfp_mask, mpol, ilx, vmf) :
+			swap_cluster_readahead(entry, gfp_mask, mpol, ilx);
+	}
 	mpol_cond_put(mpol);
 
 	return folio;
 }
+
+static int __swap_cluster_min;
+static int __swap_cluster_max;
 
 static const struct ctl_table swap_readahead_sysctl_table[] = {
 	{
@@ -1073,8 +1098,8 @@ static const struct ctl_table swap_readahead_sysctl_table[] = {
 		.maxlen		= sizeof(int),
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= (void *)&page_cluster_max,
+		.extra1		= &__swap_cluster_min,
+		.extra2		= &__swap_cluster_max,
 	}
 };
 
@@ -1092,7 +1117,10 @@ static void __init swap_readahead_setup(void)
 	 * _really_ don't want to cluster much more
 	 */
 
-	register_sysctl_init("vm", swap_readahead_sysctl_table);
+	__swap_cluster_max = page_cluster_max;
+	__register_sysctl_init("vm", swap_readahead_sysctl_table,
+			       "swap_readahead_sysctl_table",
+			       ARRAY_SIZE(swap_readahead_sysctl_table));
 }
 
 #ifdef CONFIG_SYSFS
@@ -1115,7 +1143,7 @@ static ssize_t vma_ra_enabled_store(struct kobject *kobj,
 }
 static struct kobj_attribute vma_ra_enabled_attr = __ATTR_RW(vma_ra_enabled);
 
-static struct attribute *swap_attrs[] = {
+static struct attribute *__safec_nullable swap_attrs[] = {
 	&vma_ra_enabled_attr.attr,
 	NULL,
 };
@@ -1129,7 +1157,7 @@ static int __init swap_sysfs_init(void)
 	int err;
 	struct kobject *swap_kobj;
 
-	swap_kobj = kobject_create_and_add("swap", mm_kobj);
+	__unsafe { swap_kobj = kobject_create_and_add("swap", mm_kobj); }
 	if (!swap_kobj) {
 		pr_err("failed to create swap kobject\n");
 		return -ENOMEM;

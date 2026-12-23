@@ -59,8 +59,13 @@ static char default_governor[CPUFREQ_NAME_LEN];
  * level driver of CPUFreq support, and its spinlock. This lock
  * also protects the cpufreq_cpu_data array.
  */
-static struct cpufreq_driver *cpufreq_driver;
-static DEFINE_PER_CPU(struct cpufreq_policy *, cpufreq_cpu_data);
+static struct cpufreq_driver *__safec_nullable cpufreq_driver;
+static DEFINE_PER_CPU(struct cpufreq_policy *__safec_nullable, cpufreq_cpu_data);
+
+__unsafe static inline struct cpufreq_policy *__safec_nullable cpufreq_cpu_data_get(unsigned int cpu)
+{
+	return __unsafe_forge_single(struct cpufreq_policy *, per_cpu(cpufreq_cpu_data, cpu));
+}
 static DEFINE_RWLOCK(cpufreq_driver_lock);
 
 static DEFINE_STATIC_KEY_FALSE(cpufreq_freq_invariance);
@@ -74,12 +79,16 @@ static bool cpufreq_suspended;
 
 static inline bool has_target(void)
 {
-	return cpufreq_driver->target_index || cpufreq_driver->target;
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && (drv->target_index || drv->target);
 }
 
 bool has_target_index(void)
 {
-	return !!cpufreq_driver->target_index;
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && !!drv->target_index;
 }
 
 /* internal prototypes */
@@ -118,13 +127,15 @@ static DEFINE_MUTEX(cpufreq_governor_mutex);
 
 bool have_governor_per_policy(void)
 {
-	return !!(cpufreq_driver->flags & CPUFREQ_HAVE_GOVERNOR_PER_POLICY);
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && !!(drv->flags & CPUFREQ_HAVE_GOVERNOR_PER_POLICY);
 }
 EXPORT_SYMBOL_GPL(have_governor_per_policy);
 
-static struct kobject *cpufreq_global_kobject;
+static struct kobject *__safec_nullable cpufreq_global_kobject;
 
-struct kobject *get_governor_parent_kobj(struct cpufreq_policy *policy)
+__unsafe struct kobject *get_governor_parent_kobj(struct cpufreq_policy *policy)
 {
 	if (have_governor_per_policy())
 		return &policy->kobj;
@@ -135,7 +146,7 @@ EXPORT_SYMBOL_GPL(get_governor_parent_kobj);
 
 u64 get_cpu_idle_time(unsigned int cpu, u64 *wall, int io_busy)
 {
-	u64 idle_time = get_cpu_idle_time_us(cpu, io_busy ? wall : NULL);
+	u64 idle_time; __unsafe { idle_time = get_cpu_idle_time_us(cpu, io_busy ? wall : NULL); }
 
 	if (!io_busy)
 		idle_time += get_cpu_iowait_time_us(cpu, wall);
@@ -166,17 +177,17 @@ void cpufreq_generic_init(struct cpufreq_policy *policy,
 }
 EXPORT_SYMBOL_GPL(cpufreq_generic_init);
 
-struct cpufreq_policy *cpufreq_cpu_get_raw(unsigned int cpu)
+__unsafe struct cpufreq_policy *cpufreq_cpu_get_raw(unsigned int cpu)
 {
-	struct cpufreq_policy *policy = per_cpu(cpufreq_cpu_data, cpu);
+	struct cpufreq_policy *__safec_nullable policy = cpufreq_cpu_data_get(cpu);
 
 	return policy && cpumask_test_cpu(cpu, policy->cpus) ? policy : NULL;
 }
 EXPORT_SYMBOL_GPL(cpufreq_cpu_get_raw);
 
-struct cpufreq_policy *cpufreq_cpu_policy(unsigned int cpu)
+__unsafe struct cpufreq_policy *cpufreq_cpu_policy(unsigned int cpu)
 {
-	return per_cpu(cpufreq_cpu_data, cpu);
+	return cpufreq_cpu_data_get(cpu);
 }
 EXPORT_SYMBOL_GPL(cpufreq_cpu_policy);
 
@@ -185,8 +196,7 @@ unsigned int cpufreq_generic_get(unsigned int cpu)
 	struct cpufreq_policy *policy = cpufreq_cpu_get_raw(cpu);
 
 	if (!policy || IS_ERR(policy->clk)) {
-		pr_err("%s: No %s associated to cpu: %d\n",
-		       __func__, policy ? "clk" : "policy", cpu);
+		__unsafe { pr_err("%s: No %s associated to cpu: %d\n", __func__, policy ? "clk" : "policy", cpu); }
 		return 0;
 	}
 
@@ -299,7 +309,7 @@ static void cpufreq_notify_transition(struct cpufreq_policy *policy,
 		return;
 
 	freqs->policy = policy;
-	freqs->flags = cpufreq_driver->flags;
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (drv) freqs->flags = drv->flags; }
 	pr_debug("notification %u of frequency transition to %u kHz\n",
 		 state, freqs->new);
 
@@ -316,8 +326,7 @@ static void cpufreq_notify_transition(struct cpufreq_policy *policy,
 			freqs->old = policy->cur;
 		}
 
-		srcu_notifier_call_chain(&cpufreq_transition_notifier_list,
-					 CPUFREQ_PRECHANGE, freqs);
+		__unsafe { srcu_notifier_call_chain(&cpufreq_transition_notifier_list, CPUFREQ_PRECHANGE, freqs); }
 
 		adjust_jiffies(CPUFREQ_PRECHANGE, freqs);
 		break;
@@ -330,8 +339,7 @@ static void cpufreq_notify_transition(struct cpufreq_policy *policy,
 		for_each_cpu(cpu, policy->cpus)
 			trace_cpu_frequency(freqs->new, cpu);
 
-		srcu_notifier_call_chain(&cpufreq_transition_notifier_list,
-					 CPUFREQ_POSTCHANGE, freqs);
+		__unsafe { srcu_notifier_call_chain(&cpufreq_transition_notifier_list, CPUFREQ_POSTCHANGE, freqs); }
 
 		cpufreq_stats_record_transition(policy, freqs->new);
 		policy->cur = freqs->new;
@@ -363,7 +371,7 @@ void cpufreq_freq_transition_begin(struct cpufreq_policy *policy,
 	 * where these checks can emit false-positive warnings in these
 	 * drivers; so we avoid that by skipping them altogether.
 	 */
-	WARN_ON(!(cpufreq_driver->flags & CPUFREQ_ASYNC_NOTIFICATION)
+	WARN_ON(!(cpufreq_driver && (cpufreq_driver->flags & CPUFREQ_ASYNC_NOTIFICATION))
 				&& current == policy->transition_task);
 
 wait:
@@ -399,7 +407,7 @@ void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 
 	spin_lock(&policy->transition_lock);
 	policy->transition_ongoing = false;
-	policy->transition_task = NULL;
+	__unsafe { policy->transition_task = NULL; }
 	spin_unlock(&policy->transition_lock);
 
 	wake_up(&policy->transition_wait);
@@ -490,7 +498,7 @@ static unsigned int __resolve_freq(struct cpufreq_policy *policy,
 	if (idx_p)
 		*idx_p = idx;
 
-	return policy->freq_table[idx].frequency;
+	__unsafe { return __unsafe_forge_single(struct cpufreq_frequency_table *, (struct cpufreq_frequency_table *__unsafe_indexable)policy->freq_table + idx)->frequency; }
 }
 
 /**
@@ -550,7 +558,7 @@ EXPORT_SYMBOL_GPL(cpufreq_policy_transition_delay_us);
 static ssize_t show_boost(struct kobject *kobj,
 			  struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%d\n", cpufreq_driver->boost_enabled);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv) return -ENODEV; return sysfs_emit(buf, "%d\n", drv->boost_enabled); }
 }
 
 static ssize_t store_boost(struct kobject *kobj, struct kobj_attribute *attr,
@@ -590,7 +598,7 @@ static int policy_set_boost(struct cpufreq_policy *policy, bool enable)
 
 	policy->boost_enabled = enable;
 
-	ret = cpufreq_driver->set_boost(policy, enable);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv || !drv->set_boost) return -EINVAL; ret = drv->set_boost(policy, enable); }
 	if (ret) {
 		policy->boost_enabled = !policy->boost_enabled;
 		return ret;
@@ -599,7 +607,7 @@ static int policy_set_boost(struct cpufreq_policy *policy, bool enable)
 	ret = freq_qos_update_request(&policy->boost_freq_req, policy->cpuinfo.max_freq);
 	if (ret < 0) {
 		policy->boost_enabled = !policy->boost_enabled;
-		cpufreq_driver->set_boost(policy, policy->boost_enabled);
+		{ struct cpufreq_driver *drv = cpufreq_driver; if (drv && drv->set_boost) drv->set_boost(policy, policy->boost_enabled); }
 		return ret;
 	}
 
@@ -615,7 +623,7 @@ static ssize_t store_local_boost(struct cpufreq_policy *policy,
 	if (kstrtobool(buf, &enable))
 		return -EINVAL;
 
-	if (!cpufreq_driver->boost_enabled)
+	if (!cpufreq_driver || !cpufreq_driver->boost_enabled)
 		return -EINVAL;
 
 	if (!policy->boost_supported)
@@ -630,7 +638,7 @@ static ssize_t store_local_boost(struct cpufreq_policy *policy,
 
 static struct freq_attr local_boost = __ATTR(boost, 0644, show_local_boost, store_local_boost);
 
-static struct cpufreq_governor *find_governor(const char *str_governor)
+static struct cpufreq_governor *__safec_nullable find_governor(const char *str_governor)
 {
 	struct cpufreq_governor *t;
 
@@ -641,7 +649,7 @@ static struct cpufreq_governor *find_governor(const char *str_governor)
 	return NULL;
 }
 
-static struct cpufreq_governor *get_governor(const char *str_governor)
+static struct cpufreq_governor *__safec_nullable get_governor(const char *str_governor)
 {
 	struct cpufreq_governor *t;
 
@@ -674,9 +682,9 @@ static unsigned int cpufreq_parse_policy(char *str_governor)
  * cpufreq_parse_governor - parse a governor string only for has_target()
  * @str_governor: Governor name.
  */
-static struct cpufreq_governor *cpufreq_parse_governor(char *str_governor)
+__unsafe static struct cpufreq_governor *__safec_nullable cpufreq_parse_governor(char *str_governor)
 {
-	struct cpufreq_governor *t;
+	struct cpufreq_governor *__safec_nullable t;
 
 	t = get_governor(str_governor);
 	if (t)
@@ -692,7 +700,7 @@ static struct cpufreq_governor *cpufreq_parse_governor(char *str_governor)
  * cpufreq_per_cpu_attr_read() / show_##file_name() -
  * print out cpufreq information
  *
- * Write out information from cpufreq_driver->policy[cpu]; object must be
+ * Write out information from drv->policy[cpu]; object must be
  * "unsigned int".
  */
 
@@ -730,8 +738,7 @@ static ssize_t show_scaling_cur_freq(struct cpufreq_policy *policy, char *buf)
 
 	if (freq > 0)
 		ret = sysfs_emit(buf, "%u\n", freq);
-	else if (cpufreq_driver->setpolicy && cpufreq_driver->get)
-		ret = sysfs_emit(buf, "%u\n", cpufreq_driver->get(policy->cpu));
+	else if (cpufreq_driver) { struct cpufreq_driver *drv = cpufreq_driver; ret = (drv->setpolicy && drv->get) ? sysfs_emit(buf, "%u\n", drv->get(policy->cpu)) : -ENODEV; }
 	else
 		ret = sysfs_emit(buf, "%u\n", policy->cur);
 	return ret;
@@ -795,7 +802,7 @@ static ssize_t show_scaling_governor(struct cpufreq_policy *policy, char *buf)
 	else if (policy->policy == CPUFREQ_POLICY_PERFORMANCE)
 		return sysfs_emit(buf, "performance\n");
 	else if (policy->governor)
-		return sysfs_emit(buf, "%s\n", policy->governor->name);
+		__unsafe { return sysfs_emit(buf, "%s\n", policy->governor->name); }
 	return -EINVAL;
 }
 
@@ -812,14 +819,14 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
 	if (ret != 1)
 		return -EINVAL;
 
-	if (cpufreq_driver->setpolicy) {
+	if (cpufreq_driver && cpufreq_driver->setpolicy) {
 		unsigned int new_pol;
 
 		new_pol = cpufreq_parse_policy(str_governor);
 		if (!new_pol)
 			return -EINVAL;
 
-		ret = cpufreq_set_policy(policy, NULL, new_pol);
+		__unsafe { ret = cpufreq_set_policy(policy, NULL, new_pol); }
 	} else {
 		struct cpufreq_governor *new_gov;
 
@@ -841,7 +848,7 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
  */
 static ssize_t show_scaling_driver(struct cpufreq_policy *policy, char *buf)
 {
-	return scnprintf(buf, CPUFREQ_NAME_PLEN, "%s\n", cpufreq_driver->name);
+	__unsafe { struct cpufreq_driver *drv = cpufreq_driver; if (!drv) return -ENODEV; return scnprintf(buf, CPUFREQ_NAME_PLEN, "%s\n", drv->name); }
 }
 
 /*
@@ -863,7 +870,7 @@ static ssize_t show_scaling_available_governors(struct cpufreq_policy *policy,
 		if (i >= (ssize_t) ((PAGE_SIZE / sizeof(char))
 		    - (CPUFREQ_NAME_LEN + 2)))
 			break;
-		i += sysfs_emit_at(buf, i, "%s ", t->name);
+		__unsafe { i += sysfs_emit_at(buf, i, "%s ", t->name); }
 	}
 	mutex_unlock(&cpufreq_governor_mutex);
 out:
@@ -938,14 +945,28 @@ static ssize_t show_scaling_setspeed(struct cpufreq_policy *policy, char *buf)
  */
 static ssize_t show_bios_limit(struct cpufreq_policy *policy, char *buf)
 {
-	unsigned int limit;
+	unsigned int limit = 0;
 	int ret;
-	ret = cpufreq_driver->bios_limit(policy->cpu, &limit);
+	{ struct cpufreq_driver *drv = cpufreq_driver; ret = (drv && drv->bios_limit) ? drv->bios_limit(policy->cpu, &limit) : -ENODEV; }
 	if (!ret)
 		return sysfs_emit(buf, "%u\n", limit);
 	return sysfs_emit(buf, "%u\n", policy->cpuinfo.max_freq);
 }
 
+#ifdef __SAFE_C__
+#undef cpufreq_freq_attr_ro
+#define cpufreq_freq_attr_ro(_name) \
+static struct freq_attr _name = { \
+	.attr = { .name = __stringify(_name), .mode = VERIFY_OCTAL_PERMISSIONS(0444) }, \
+	.show = show_##_name, \
+}
+#undef cpufreq_freq_attr_ro_perm
+#define cpufreq_freq_attr_ro_perm(_name, _perm) \
+static struct freq_attr _name = { \
+	.attr = { .name = __stringify(_name), .mode = VERIFY_OCTAL_PERMISSIONS(_perm) }, \
+	.show = show_##_name, \
+}
+#endif
 cpufreq_freq_attr_ro_perm(cpuinfo_cur_freq, 0400);
 cpufreq_freq_attr_ro(cpuinfo_avg_freq);
 cpufreq_freq_attr_ro(cpuinfo_min_freq);
@@ -962,7 +983,7 @@ cpufreq_freq_attr_rw(scaling_max_freq);
 cpufreq_freq_attr_rw(scaling_governor);
 cpufreq_freq_attr_rw(scaling_setspeed);
 
-static struct attribute *cpufreq_attrs[] = {
+static struct attribute *__safec_nullable cpufreq_attrs[] = {
 	&cpuinfo_min_freq.attr,
 	&cpuinfo_max_freq.attr,
 	&cpuinfo_transition_latency.attr,
@@ -977,7 +998,13 @@ static struct attribute *cpufreq_attrs[] = {
 	&scaling_setspeed.attr,
 	NULL
 };
-ATTRIBUTE_GROUPS(cpufreq);
+__unsafe static const struct attribute_group cpufreq_group = {
+	.attrs = cpufreq_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable cpufreq_groups[] = {
+	&cpufreq_group,
+	NULL,
+};
 
 #define to_policy(k) container_of(k, struct cpufreq_policy, kobj)
 #define to_attr(a) container_of(a, struct freq_attr, attr)
@@ -1057,33 +1084,36 @@ static void remove_cpu_dev_symlink(struct cpufreq_policy *policy, int cpu,
 
 static int cpufreq_add_dev_interface(struct cpufreq_policy *policy)
 {
+	struct cpufreq_driver *drv = cpufreq_driver;
+	if (!drv) return -ENODEV;
 	struct freq_attr **drv_attr;
 	int ret = 0;
 
 	/* Attributes that need freq_table */
 	if (policy->freq_table) {
-		ret = sysfs_create_file(&policy->kobj,
-				&cpufreq_freq_attr_scaling_available_freqs.attr);
+		__unsafe { ret = sysfs_create_file(&policy->kobj, &cpufreq_freq_attr_scaling_available_freqs.attr); }
 		if (ret)
 			return ret;
 
 		if (cpufreq_boost_supported()) {
-			ret = sysfs_create_file(&policy->kobj,
-				&cpufreq_freq_attr_scaling_boost_freqs.attr);
+			__unsafe { ret = sysfs_create_file(&policy->kobj, &cpufreq_freq_attr_scaling_boost_freqs.attr); }
 			if (ret)
 				return ret;
 		}
 	}
 
 	/* set up files for this cpu device */
-	drv_attr = cpufreq_driver->attr;
-	while (drv_attr && *drv_attr) {
-		ret = sysfs_create_file(&policy->kobj, &((*drv_attr)->attr));
-		if (ret)
-			return ret;
-		drv_attr++;
+	__unsafe {
+		struct cpufreq_driver *__drv = cpufreq_driver;
+		struct freq_attr *__single *__unsafe_indexable __da = __drv ? __drv->attr : NULL;
+		while (__da && *__da) {
+			ret = sysfs_create_file(&policy->kobj, &((*__da)->attr));
+			if (ret)
+				return ret;
+			__da++;
+		}
 	}
-	if (cpufreq_driver->get) {
+	if (cpufreq_driver && drv->get) {
 		ret = sysfs_create_file(&policy->kobj, &cpuinfo_cur_freq.attr);
 		if (ret)
 			return ret;
@@ -1095,7 +1125,7 @@ static int cpufreq_add_dev_interface(struct cpufreq_policy *policy)
 			return ret;
 	}
 
-	if (cpufreq_driver->bios_limit) {
+	if (drv->bios_limit) {
 		ret = sysfs_create_file(&policy->kobj, &bios_limit.attr);
 		if (ret)
 			return ret;
@@ -1119,12 +1149,14 @@ static int cpufreq_init_policy(struct cpufreq_policy *policy)
 	if (has_target()) {
 		/* Update policy governor to the one used before hotplug. */
 		if (policy->last_governor[0] != '\0')
-			gov = get_governor(policy->last_governor);
+			__unsafe { gov = get_governor(policy->last_governor); }
 		if (gov) {
-			pr_debug("Restoring governor %s for cpu %d\n",
-				 gov->name, policy->cpu);
+			__unsafe {
+				pr_debug("Restoring governor %s for cpu %d\n",
+					 gov->name, policy->cpu);
+			}
 		} else {
-			gov = get_governor(default_governor);
+			__unsafe { gov = get_governor(default_governor); }
 		}
 
 		if (!gov) {
@@ -1152,7 +1184,7 @@ static int cpufreq_init_policy(struct cpufreq_policy *policy)
 			return -ENODATA;
 	}
 
-	ret = cpufreq_set_policy(policy, gov, pol);
+	__unsafe { ret = cpufreq_set_policy(policy, gov, pol); }
 	if (gov)
 		module_put(gov->owner);
 
@@ -1245,7 +1277,7 @@ static void cpufreq_policy_put_kobj(struct cpufreq_policy *policy)
 	pr_debug("wait complete\n");
 }
 
-static struct cpufreq_policy *cpufreq_policy_alloc(unsigned int cpu)
+static struct cpufreq_policy *__safec_nullable cpufreq_policy_alloc(unsigned int cpu)
 {
 	struct cpufreq_policy *policy;
 	struct device *dev = get_cpu_device(cpu);
@@ -1338,14 +1370,14 @@ static void cpufreq_policy_free(struct cpufreq_policy *policy)
 	 * races with show()/store() callbacks.
 	 */
 	if (unlikely(!policy_is_inactive(policy)))
-		pr_warn("%s: Freeing active policy\n", __func__);
+		__unsafe { pr_warn("%s: Freeing active policy\n", __func__); }
 
 	/* Remove policy from list */
 	write_lock_irqsave(&cpufreq_driver_lock, flags);
 	list_del(&policy->policy_list);
 
 	for_each_cpu(cpu, policy->related_cpus)
-		per_cpu(cpufreq_cpu_data, cpu) = NULL;
+		__unsafe { per_cpu(cpufreq_cpu_data, cpu) = NULL; }
 	write_unlock_irqrestore(&cpufreq_driver_lock, flags);
 
 	freq_qos_remove_notifier(&policy->constraints, FREQ_QOS_MAX,
@@ -1362,8 +1394,7 @@ static void cpufreq_policy_free(struct cpufreq_policy *policy)
 		 * notification, since CPUFREQ_CREATE_POLICY notification was
 		 * sent after adding max_freq_req earlier.
 		 */
-		blocking_notifier_call_chain(&cpufreq_policy_notifier_list,
-					     CPUFREQ_REMOVE_POLICY, policy);
+		__unsafe { blocking_notifier_call_chain(&cpufreq_policy_notifier_list, CPUFREQ_REMOVE_POLICY, policy); }
 		freq_qos_remove_request(&policy->max_freq_req);
 	}
 
@@ -1416,20 +1447,24 @@ static int cpufreq_policy_init_qos(struct cpufreq_policy *policy)
 static int cpufreq_policy_online(struct cpufreq_policy *policy,
 				 unsigned int cpu, bool new_policy)
 {
+	struct cpufreq_driver *drv = cpufreq_driver;
 	unsigned long flags;
 	unsigned int j;
 	int ret;
 
+	if (!drv)
+		return -ENODEV;
+
 	guard(cpufreq_policy_write)(policy);
 
 	policy->cpu = cpu;
-	policy->governor = NULL;
+	__unsafe { policy->governor = NULL; }
 
-	if (!new_policy && cpufreq_driver->online) {
+	if (!new_policy && drv->online) {
 		/* Recover policy->cpus using related_cpus */
 		cpumask_copy(policy->cpus, policy->related_cpus);
 
-		ret = cpufreq_driver->online(policy);
+		ret = drv->online(policy);
 		if (ret) {
 			pr_debug("%s: %d: initialization failed\n", __func__,
 				 __LINE__);
@@ -1442,7 +1477,7 @@ static int cpufreq_policy_online(struct cpufreq_policy *policy,
 		 * Call driver. From then on the cpufreq must be able
 		 * to accept all calls to ->verify and ->setpolicy for this CPU.
 		 */
-		ret = cpufreq_driver->init(policy);
+		ret = drv->init(policy);
 		if (ret) {
 			pr_debug("%s: %d: initialization failed\n", __func__,
 				 __LINE__);
@@ -1487,12 +1522,11 @@ static int cpufreq_policy_online(struct cpufreq_policy *policy,
 			add_cpu_dev_symlink(policy, j, get_cpu_device(j));
 		}
 
-		blocking_notifier_call_chain(&cpufreq_policy_notifier_list,
-				CPUFREQ_CREATE_POLICY, policy);
+		__unsafe { blocking_notifier_call_chain(&cpufreq_policy_notifier_list, CPUFREQ_CREATE_POLICY, policy); }
 	}
 
-	if (cpufreq_driver->get && has_target()) {
-		policy->cur = cpufreq_driver->get(policy->cpu);
+	if (drv->get && has_target()) {
+		policy->cur = drv->get(policy->cpu);
 		if (!policy->cur) {
 			ret = -EIO;
 			pr_err("%s: ->get() failed\n", __func__);
@@ -1518,7 +1552,7 @@ static int cpufreq_policy_online(struct cpufreq_policy *policy,
 	 * __cpufreq_driver_target() would simply fail, as policy->cur will be
 	 * equal to target-freq.
 	 */
-	if ((cpufreq_driver->flags & CPUFREQ_NEED_INITIAL_FREQ_CHECK)
+	if ((drv->flags & CPUFREQ_NEED_INITIAL_FREQ_CHECK)
 	    && has_target()) {
 		unsigned int old_freq = policy->cur;
 
@@ -1560,8 +1594,8 @@ static int cpufreq_policy_online(struct cpufreq_policy *policy,
 		 * Also, this should be called before the policy is registered
 		 * with cooling framework.
 		 */
-		if (cpufreq_driver->register_em)
-			cpufreq_driver->register_em(policy);
+		if (drv->register_em)
+			drv->register_em(policy);
 	}
 
 	ret = cpufreq_init_policy(policy);
@@ -1575,15 +1609,14 @@ static int cpufreq_policy_online(struct cpufreq_policy *policy,
 
 out_destroy_policy:
 	for_each_cpu(j, policy->real_cpus)
-		remove_cpu_dev_symlink(policy, j, get_cpu_device(j));
+		{ struct device *__d = get_cpu_device(j); if (__d) remove_cpu_dev_symlink(policy, j, __d); }
 
 out_offline_policy:
-	if (cpufreq_driver->offline)
-		cpufreq_driver->offline(policy);
+	if (drv->offline)
+		drv->offline(policy);
 
 out_exit_policy:
-	if (cpufreq_driver->exit)
-		cpufreq_driver->exit(policy);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (drv && drv->exit) drv->exit(policy); }
 
 out_clear_policy:
 	cpumask_clear(policy->cpus);
@@ -1593,14 +1626,18 @@ out_clear_policy:
 
 static int cpufreq_online(unsigned int cpu)
 {
+	struct cpufreq_driver *drv = cpufreq_driver;
 	struct cpufreq_policy *policy;
 	bool new_policy;
 	int ret;
 
+	if (!drv)
+		return -ENODEV;
+
 	pr_debug("%s: bringing CPU%u online\n", __func__, cpu);
 
 	/* Check if this CPU already has a policy to manage it */
-	policy = per_cpu(cpufreq_cpu_data, cpu);
+	policy = cpufreq_cpu_data_get(cpu);
 	if (policy) {
 		WARN_ON(!cpumask_test_cpu(cpu, policy->related_cpus));
 		if (!policy_is_inactive(policy))
@@ -1624,8 +1661,8 @@ static int cpufreq_online(unsigned int cpu)
 	kobject_uevent(&policy->kobj, KOBJ_ADD);
 
 	/* Callback for handling stuff after policy is ready */
-	if (cpufreq_driver->ready)
-		cpufreq_driver->ready(policy);
+	if (drv->ready)
+		drv->ready(policy);
 
 	/* Register cpufreq cooling only for a new policy */
 	if (new_policy && cpufreq_thermal_control_enabled(cpufreq_driver))
@@ -1636,7 +1673,7 @@ static int cpufreq_online(unsigned int cpu)
 	 * initialization for a new policy. For an existing policy, maintain the
 	 * previous boost value unless global boost is disabled.
 	 */
-	if (cpufreq_driver->set_boost && policy->boost_supported &&
+	if (drv->set_boost && policy->boost_supported &&
 	    (new_policy || !cpufreq_boost_enabled())) {
 		guard(cpufreq_policy_write)(policy);
 
@@ -1673,7 +1710,7 @@ static int cpufreq_add_dev(struct device *dev, struct subsys_interface *sif)
 	}
 
 	/* Create sysfs link on CPU registration */
-	policy = per_cpu(cpufreq_cpu_data, cpu);
+	policy = cpufreq_cpu_data_get(cpu);
 	if (policy)
 		add_cpu_dev_symlink(policy, cpu, dev);
 
@@ -1705,8 +1742,7 @@ static void __cpufreq_offline(unsigned int cpu, struct cpufreq_policy *policy)
 	}
 
 	if (has_target()) {
-		strscpy(policy->last_governor, policy->governor->name,
-			CPUFREQ_NAME_LEN);
+		__unsafe { strscpy(policy->last_governor, policy->governor->name, CPUFREQ_NAME_LEN); }
 		cpufreq_exit_governor(policy);
 	} else {
 		policy->last_policy = policy->policy;
@@ -1716,15 +1752,16 @@ static void __cpufreq_offline(unsigned int cpu, struct cpufreq_policy *policy)
 	 * Perform the ->offline() during light-weight tear-down, as
 	 * that allows fast recovery when the CPU comes back.
 	 */
-	if (cpufreq_driver->offline) {
-		cpufreq_driver->offline(policy);
+	if (cpufreq_driver && cpufreq_driver->offline) {
+		struct cpufreq_driver *drv = cpufreq_driver;
+
+		drv->offline(policy);
 		return;
 	}
 
-	if (cpufreq_driver->exit)
-		cpufreq_driver->exit(policy);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (drv && drv->exit) drv->exit(policy); }
 
-	policy->freq_table = NULL;
+	__unsafe { policy->freq_table = NULL; }
 }
 
 static int cpufreq_offline(unsigned int cpu)
@@ -1751,10 +1788,10 @@ static int cpufreq_offline(unsigned int cpu)
  *
  * Removes the cpufreq interface for a CPU device.
  */
-static void cpufreq_remove_dev(struct device *dev, struct subsys_interface *sif)
+__unsafe static void cpufreq_remove_dev(struct device *dev, struct subsys_interface *sif)
 {
 	unsigned int cpu = dev->id;
-	struct cpufreq_policy *policy = per_cpu(cpufreq_cpu_data, cpu);
+	struct cpufreq_policy *__safec_nullable policy = cpufreq_cpu_data_get(cpu);
 
 	if (!policy)
 		return;
@@ -1774,12 +1811,11 @@ static void cpufreq_remove_dev(struct device *dev, struct subsys_interface *sif)
 		 */
 		if (cpufreq_thermal_control_enabled(cpufreq_driver)) {
 			cpufreq_cooling_unregister(policy->cdev);
-			policy->cdev = NULL;
+			__unsafe { policy->cdev = NULL; }
 		}
 
 		/* We did light-weight exit earlier, do full tear down now */
-		if (cpufreq_driver->offline && cpufreq_driver->exit)
-			cpufreq_driver->exit(policy);
+		{ struct cpufreq_driver *drv = cpufreq_driver; if (drv && drv->offline && drv->exit) drv->exit(policy); }
 	}
 
 	cpufreq_policy_free(policy);
@@ -1812,10 +1848,10 @@ static unsigned int cpufreq_verify_current_freq(struct cpufreq_policy *policy, b
 {
 	unsigned int new_freq;
 
-	if (!cpufreq_driver->get)
+	if (!cpufreq_driver || !cpufreq_driver->get)
 		return 0;
 
-	new_freq = cpufreq_driver->get(policy->cpu);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv || !drv->get) return policy->cur; new_freq = drv->get(policy->cpu); }
 	if (!new_freq)
 		return 0;
 
@@ -2000,9 +2036,15 @@ void cpufreq_suspend(void)
 		if (has_target())
 			cpufreq_suspend_policy(policy);
 
-		if (cpufreq_driver->suspend && cpufreq_driver->suspend(policy))
-			pr_err("%s: Failed to suspend driver: %s\n", __func__,
-				cpufreq_driver->name);
+		{
+			struct cpufreq_driver *drv = cpufreq_driver;
+
+			if (drv && drv->suspend && drv->suspend(policy))
+				__unsafe {
+					pr_err("%s: Failed to suspend driver: %s\n", __func__,
+					       drv->name);
+				}
+		}
 	}
 
 suspend:
@@ -2037,7 +2079,7 @@ static void cpufreq_resume_policy(struct cpufreq_policy *policy, bool start)
 	 * become stale while suspended, but do it only for drivers without a
 	 * .get() callback for which cpufreq_verify_current_freq() is a NOP.
 	 */
-	if (cpufreq_driver->target && !cpufreq_driver->get)
+	if (cpufreq_driver && cpufreq_driver->target && !cpufreq_driver->get)
 		policy->force_target = true;
 
 	if (cpufreq_start_governor(policy))
@@ -2073,11 +2115,17 @@ void cpufreq_resume(void)
 	for_each_policy(policy) {
 		int ret = 0;
 
-		if (cpufreq_driver->resume && !policy_is_inactive(policy)) {
-			ret = cpufreq_driver->resume(policy);
-			if (ret)
-				pr_err("%s: Failed to resume driver: %s\n", __func__,
-				       cpufreq_driver->name);
+		{
+			struct cpufreq_driver *drv = cpufreq_driver;
+
+			if (drv && drv->resume && !policy_is_inactive(policy)) {
+				ret = drv->resume(policy);
+				if (ret)
+					__unsafe {
+						pr_err("%s: Failed to resume driver: %s\n", __func__,
+						       drv->name);
+					}
+			}
 		}
 
 		if (has_target())
@@ -2094,7 +2142,9 @@ void cpufreq_resume(void)
  */
 bool cpufreq_driver_test_flags(u16 flags)
 {
-	return !!(cpufreq_driver->flags & flags);
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && !!(drv->flags & flags);
 }
 
 /**
@@ -2105,10 +2155,7 @@ bool cpufreq_driver_test_flags(u16 flags)
  */
 const char *cpufreq_get_current_driver(void)
 {
-	if (cpufreq_driver)
-		return cpufreq_driver->name;
-
-	return NULL;
+	__unsafe { if (cpufreq_driver) return cpufreq_driver->name; return NULL; }
 }
 EXPORT_SYMBOL_GPL(cpufreq_get_current_driver);
 
@@ -2120,10 +2167,7 @@ EXPORT_SYMBOL_GPL(cpufreq_get_current_driver);
  */
 void *cpufreq_get_driver_data(void)
 {
-	if (cpufreq_driver)
-		return cpufreq_driver->driver_data;
-
-	return NULL;
+	__unsafe { if (cpufreq_driver) return cpufreq_driver->driver_data; return NULL; }
 }
 EXPORT_SYMBOL_GPL(cpufreq_get_driver_data);
 
@@ -2252,7 +2296,7 @@ unsigned int cpufreq_driver_fast_switch(struct cpufreq_policy *policy,
 	int cpu;
 
 	target_freq = clamp_val(target_freq, policy->min, policy->max);
-	freq = cpufreq_driver->fast_switch(policy, target_freq);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv || !drv->fast_switch) return CPUFREQ_ENTRY_INVALID; freq = drv->fast_switch(policy, target_freq); }
 
 	if (!freq)
 		return 0;
@@ -2301,7 +2345,7 @@ void cpufreq_driver_adjust_perf(struct cpufreq_policy *policy,
 				 unsigned long max_perf,
 				 unsigned long capacity)
 {
-	cpufreq_driver->adjust_perf(policy, min_perf, target_perf, max_perf, capacity);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (drv && drv->adjust_perf) drv->adjust_perf(policy, min_perf, target_perf, max_perf, capacity); }
 }
 
 /**
@@ -2312,7 +2356,9 @@ void cpufreq_driver_adjust_perf(struct cpufreq_policy *policy,
  */
 bool cpufreq_driver_has_adjust_perf(void)
 {
-	return !!cpufreq_driver->adjust_perf;
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && !!drv->adjust_perf;
 }
 
 /* Must set freqs->new to intermediate frequency */
@@ -2321,7 +2367,7 @@ static int __target_intermediate(struct cpufreq_policy *policy,
 {
 	int ret;
 
-	freqs->new = cpufreq_driver->get_intermediate(policy, index);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv || !drv->get_intermediate) return -ENODEV; freqs->new = drv->get_intermediate(policy, index); }
 
 	/* We don't need to switch to intermediate freq */
 	if (!freqs->new)
@@ -2331,7 +2377,7 @@ static int __target_intermediate(struct cpufreq_policy *policy,
 		 __func__, policy->cpu, freqs->old, freqs->new);
 
 	cpufreq_freq_transition_begin(policy, freqs);
-	ret = cpufreq_driver->target_intermediate(policy, index);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!drv || !drv->target_intermediate) return -ENODEV; ret = drv->target_intermediate(policy, index); }
 	cpufreq_freq_transition_end(policy, freqs, ret);
 
 	if (ret)
@@ -2343,11 +2389,15 @@ static int __target_intermediate(struct cpufreq_policy *policy,
 
 static int __target_index(struct cpufreq_policy *policy, int index)
 {
+	struct cpufreq_driver *drv = cpufreq_driver;
 	struct cpufreq_freqs freqs = {.old = policy->cur, .flags = 0};
 	unsigned int restore_freq, intermediate_freq = 0;
-	unsigned int newfreq = policy->freq_table[index].frequency;
+	unsigned int newfreq; __unsafe { newfreq = __unsafe_forge_single(struct cpufreq_frequency_table *, (struct cpufreq_frequency_table *__unsafe_indexable)policy->freq_table + index)->frequency; }
 	int retval = -EINVAL;
 	bool notify;
+
+	if (!drv)
+		return -ENODEV;
 
 	if (newfreq == policy->cur)
 		return 0;
@@ -2355,10 +2405,10 @@ static int __target_index(struct cpufreq_policy *policy, int index)
 	/* Save last value to restore later on errors */
 	restore_freq = policy->cur;
 
-	notify = !(cpufreq_driver->flags & CPUFREQ_ASYNC_NOTIFICATION);
+	notify = !(drv->flags & CPUFREQ_ASYNC_NOTIFICATION);
 	if (notify) {
 		/* Handle switching to intermediate frequency */
-		if (cpufreq_driver->get_intermediate) {
+		if (drv->get_intermediate) {
 			retval = __target_intermediate(policy, &freqs, index);
 			if (retval)
 				return retval;
@@ -2376,7 +2426,7 @@ static int __target_index(struct cpufreq_policy *policy, int index)
 		cpufreq_freq_transition_begin(policy, &freqs);
 	}
 
-	retval = cpufreq_driver->target_index(policy, index);
+	retval = drv->target_index(policy, index);
 	if (retval)
 		pr_err("%s: Failed to change cpu frequency: %d\n", __func__,
 		       retval);
@@ -2405,10 +2455,11 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 			    unsigned int target_freq,
 			    unsigned int relation)
 {
+	struct cpufreq_driver *drv = cpufreq_driver;
 	unsigned int old_target_freq = target_freq;
 	unsigned int idx = 0;
 
-	if (cpufreq_disabled())
+	if (cpufreq_disabled() || !drv)
 		return -ENODEV;
 
 	target_freq = __resolve_freq(policy, target_freq, policy->min,
@@ -2428,7 +2479,7 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 		return 0;
 	}
 
-	if (cpufreq_driver->target) {
+	if (drv->target) {
 		/*
 		 * If the driver hasn't setup a single inefficient frequency,
 		 * it's unlikely it knows how to decode CPUFREQ_RELATION_E.
@@ -2436,10 +2487,10 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 		if (!policy->efficiencies_available)
 			relation &= ~CPUFREQ_RELATION_E;
 
-		return cpufreq_driver->target(policy, target_freq, relation);
+		return drv->target(policy, target_freq, relation);
 	}
 
-	if (!cpufreq_driver->target_index)
+	if (!drv->target_index)
 		return -EINVAL;
 
 	return __target_index(policy, idx);
@@ -2464,7 +2515,7 @@ int cpufreq_driver_target(struct cpufreq_policy *policy,
 }
 EXPORT_SYMBOL_GPL(cpufreq_driver_target);
 
-__weak struct cpufreq_governor *cpufreq_fallback_governor(void)
+__unsafe __weak struct cpufreq_governor *cpufreq_fallback_governor(void)
 {
 	return NULL;
 }
@@ -2489,13 +2540,16 @@ static int cpufreq_init_governor(struct cpufreq_policy *policy)
 		return -EINVAL;
 
 	/* Platform doesn't want dynamic frequency switching ? */
-	if (policy->governor->flags & CPUFREQ_GOV_DYNAMIC_SWITCHING &&
+	if (cpufreq_driver &&
+	    policy->governor->flags & CPUFREQ_GOV_DYNAMIC_SWITCHING &&
 	    cpufreq_driver->flags & CPUFREQ_NO_AUTO_DYNAMIC_SWITCHING) {
 		struct cpufreq_governor *gov = cpufreq_fallback_governor();
 
 		if (gov) {
-			pr_warn("Can't use %s governor as dynamic switching is disallowed. Fallback to %s governor\n",
-				policy->governor->name, gov->name);
+			__unsafe {
+				pr_warn("Can't use %s governor as dynamic switching is disallowed. Fallback to %s governor\n",
+					policy->governor->name, gov->name);
+			}
 			policy->governor = gov;
 		} else {
 			return -EINVAL;
@@ -2594,7 +2648,7 @@ int cpufreq_register_governor(struct cpufreq_governor *governor)
 	mutex_lock(&cpufreq_governor_mutex);
 
 	err = -EBUSY;
-	if (!find_governor(governor->name)) {
+	bool __fg; __unsafe { __fg = !!find_governor(governor->name); } if (!__fg) {
 		err = 0;
 		list_add(&governor->governor_list, &cpufreq_governor_list);
 	}
@@ -2619,7 +2673,7 @@ void cpufreq_unregister_governor(struct cpufreq_governor *governor)
 	read_lock_irqsave(&cpufreq_driver_lock, flags);
 	for_each_inactive_policy(policy) {
 		if (!strcmp(policy->last_governor, governor->name)) {
-			policy->governor = NULL;
+			__unsafe { policy->governor = NULL; }
 			policy->last_governor[0] = '\0';
 		}
 	}
@@ -2652,8 +2706,7 @@ static void cpufreq_update_pressure(struct cpufreq_policy *policy)
 
 	cpu = cpumask_first(policy->related_cpus);
 	max_freq = arch_scale_freq_ref(cpu);
-	if (!max_freq && cpufreq_driver->scale_freq_ref)
-		max_freq = cpufreq_driver->scale_freq_ref(policy);
+	{ struct cpufreq_driver *drv = cpufreq_driver; if (!max_freq && drv && drv->scale_freq_ref) max_freq = drv->scale_freq_ref(policy); }
 
 	capped_freq = policy->max;
 
@@ -2692,11 +2745,16 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 			      struct cpufreq_governor *new_gov,
 			      unsigned int new_pol)
 {
-	bool need_update_limits = cpufreq_driver->flags & CPUFREQ_NEED_UPDATE_LIMITS;
+	struct cpufreq_driver *drv = cpufreq_driver;
+	bool need_update_limits;
 	struct cpufreq_policy_data new_data;
 	struct cpufreq_governor *old_gov;
 	unsigned int freq;
 	int ret;
+
+	if (!drv)
+		return -ENODEV;
+	need_update_limits = drv->flags & CPUFREQ_NEED_UPDATE_LIMITS;
 
 	memcpy(&new_data.cpuinfo, &policy->cpuinfo, sizeof(policy->cpuinfo));
 	new_data.freq_table = policy->freq_table;
@@ -2715,7 +2773,7 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	 * Verify that the CPU speed can be set within these limits and make sure
 	 * that min <= max.
 	 */
-	ret = cpufreq_driver->verify(&new_data);
+	ret = drv->verify(&new_data);
 	if (ret)
 		return ret;
 
@@ -2752,10 +2810,10 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	pr_debug("new min and max freqs are %u - %u kHz\n",
 		 policy->min, policy->max);
 
-	if (cpufreq_driver->setpolicy) {
+	if (cpufreq_driver && drv->setpolicy) {
 		policy->policy = new_pol;
 		pr_debug("setting range\n");
-		return cpufreq_driver->setpolicy(policy);
+		return drv->setpolicy(policy);
 	}
 
 	if (new_gov == policy->governor) {
@@ -2793,14 +2851,14 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	}
 
 	/* new governor failed, so re-start old one */
-	pr_debug("starting governor %s failed\n", policy->governor->name);
+	__unsafe { pr_debug("starting governor %s failed\n", policy->governor->name); }
 	if (old_gov) {
 		policy->governor = old_gov;
 		if (cpufreq_init_governor(policy)) {
-			policy->governor = NULL;
+			__unsafe { policy->governor = NULL; }
 		} else if (cpufreq_start_governor(policy)) {
 			cpufreq_exit_governor(policy);
-			policy->governor = NULL;
+			__unsafe { policy->governor = NULL; }
 		}
 	}
 
@@ -2815,7 +2873,7 @@ static void cpufreq_policy_refresh(struct cpufreq_policy *policy)
 	 * BIOS might change freq behind our back
 	 * -> ask driver for current freq and notify governors about a change
 	 */
-	if (cpufreq_driver->get && has_target() &&
+	if (cpufreq_driver && cpufreq_driver->get && has_target() &&
 	    (cpufreq_is_suspended(policy) ||
 	     WARN_ON(!cpufreq_verify_current_freq(policy, false))))
 		return;
@@ -2855,7 +2913,7 @@ void cpufreq_update_limits(unsigned int cpu)
 	if (!policy)
 		return;
 
-	if (cpufreq_driver->update_limits)
+	if (cpufreq_driver && cpufreq_driver->update_limits)
 		cpufreq_driver->update_limits(policy);
 	else
 		cpufreq_policy_refresh(policy);
@@ -2884,6 +2942,7 @@ static DEFINE_MUTEX(cpufreq_boost_mutex);
 
 static int cpufreq_boost_trigger_state(int state)
 {
+	struct cpufreq_driver *drv;
 	struct cpufreq_policy *policy;
 	unsigned long flags;
 	bool boost_enabled;
@@ -2891,14 +2950,18 @@ static int cpufreq_boost_trigger_state(int state)
 
 	guard(mutex)(&cpufreq_boost_mutex);
 
+	drv = cpufreq_driver;
+	if (!drv)
+		return -ENODEV;
+
 	/*
 	 * Don't compare 'cpufreq_driver->boost_enabled' with 'state' here to
 	 * make sure all policies are in sync with global boost flag.
 	 */
 
 	write_lock_irqsave(&cpufreq_driver_lock, flags);
-	boost_enabled = cpufreq_driver->boost_enabled;
-	cpufreq_driver->boost_enabled = state;
+	boost_enabled = drv->boost_enabled;
+	drv->boost_enabled = state;
 	write_unlock_irqrestore(&cpufreq_driver_lock, flags);
 
 	cpus_read_lock();
@@ -2919,7 +2982,7 @@ static int cpufreq_boost_trigger_state(int state)
 		return 0;
 
 	write_lock_irqsave(&cpufreq_driver_lock, flags);
-	cpufreq_driver->boost_enabled = boost_enabled;
+	drv->boost_enabled = boost_enabled;
 	write_unlock_irqrestore(&cpufreq_driver_lock, flags);
 
 	pr_err("%s: Cannot %s BOOST\n",
@@ -2930,13 +2993,16 @@ static int cpufreq_boost_trigger_state(int state)
 
 static bool cpufreq_boost_supported(void)
 {
-	return cpufreq_driver->set_boost;
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && drv->set_boost;
 }
 
 static int create_boost_sysfs_file(void)
 {
 	int ret;
 
+	if (!cpufreq_global_kobject) return -ENODEV;
 	ret = sysfs_create_file(cpufreq_global_kobject, &boost.attr);
 	if (ret)
 		pr_err("%s: cannot register global BOOST sysfs file\n",
@@ -2947,13 +3013,15 @@ static int create_boost_sysfs_file(void)
 
 static void remove_boost_sysfs_file(void)
 {
-	if (cpufreq_boost_supported())
+	if (cpufreq_boost_supported() && cpufreq_global_kobject)
 		sysfs_remove_file(cpufreq_global_kobject, &boost.attr);
 }
 
 bool cpufreq_boost_enabled(void)
 {
-	return cpufreq_driver->boost_enabled;
+	struct cpufreq_driver *drv = cpufreq_driver;
+
+	return drv && drv->boost_enabled;
 }
 EXPORT_SYMBOL_GPL(cpufreq_boost_enabled);
 
@@ -3009,7 +3077,7 @@ int cpufreq_register_driver(struct cpufreq_driver *driver_data)
 		 (driver_data->adjust_perf && !driver_data->fast_switch))
 		return -EINVAL;
 
-	pr_debug("trying to register driver %s\n", driver_data->name);
+	__unsafe { pr_debug("trying to register driver %s\n", driver_data->name); }
 
 	/* Protect against concurrent CPU online/offline. */
 	cpus_read_lock();
@@ -3048,8 +3116,10 @@ int cpufreq_register_driver(struct cpufreq_driver *driver_data)
 	if (unlikely(list_empty(&cpufreq_policy_list))) {
 		/* if all ->init() calls failed, unregister */
 		ret = -ENODEV;
-		pr_debug("%s: No CPU initialized for driver %s\n", __func__,
-			 driver_data->name);
+		__unsafe {
+			pr_debug("%s: No CPU initialized for driver %s\n", __func__,
+				 driver_data->name);
+		}
 		goto err_if_unreg;
 	}
 
@@ -3062,7 +3132,7 @@ int cpufreq_register_driver(struct cpufreq_driver *driver_data)
 	hp_online = ret;
 	ret = 0;
 
-	pr_debug("driver %s up and running\n", driver_data->name);
+	__unsafe { pr_debug("driver %s up and running\n", driver_data->name); }
 	goto out;
 
 err_if_unreg:
@@ -3096,7 +3166,7 @@ void cpufreq_unregister_driver(struct cpufreq_driver *driver)
 	if (WARN_ON(!cpufreq_driver || (driver != cpufreq_driver)))
 		return;
 
-	pr_debug("unregistering driver %s\n", driver->name);
+	__unsafe { pr_debug("unregistering driver %s\n", driver->name); }
 
 	/* Protect against concurrent cpu hotplug */
 	cpus_read_lock();
@@ -3130,7 +3200,7 @@ static int __init cpufreq_core_init(void)
 	BUG_ON(!cpufreq_global_kobject);
 
 	if (!strlen(default_governor))
-		strscpy(default_governor, gov->name, CPUFREQ_NAME_LEN);
+		__unsafe { strscpy(default_governor, gov->name, CPUFREQ_NAME_LEN); }
 
 	return 0;
 }

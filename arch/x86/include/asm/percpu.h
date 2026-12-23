@@ -59,6 +59,20 @@
  * sizeof(this_cpu_off) becames 4.
  */
 #ifndef BUILD_VDSO32_64
+#ifdef __SAFE_C__
+#define arch_raw_cpu_ptr(_ptr)						\
+({									\
+	unsigned long tcp_ptr__ = raw_cpu_read_long(this_cpu_off);	\
+	TYPEOF_UNQUAL(*(_ptr)) *__single __safec_pcpu;			\
+									\
+	tcp_ptr__ += (__force unsigned long)(_ptr);			\
+	__unsafe {							\
+		__safec_pcpu = __unsafe_forge_single(			\
+			TYPEOF_UNQUAL(*(_ptr)) *, tcp_ptr__);		\
+	}								\
+	__safec_pcpu;							\
+})
+#else
 #define arch_raw_cpu_ptr(_ptr)						\
 ({									\
 	unsigned long tcp_ptr__ = raw_cpu_read_long(this_cpu_off);	\
@@ -66,6 +80,7 @@
 	tcp_ptr__ += (__force unsigned long)(_ptr);			\
 	(TYPEOF_UNQUAL(*(_ptr)) __force __kernel *)tcp_ptr__;		\
 })
+#endif
 #else
 #define arch_raw_cpu_ptr(_ptr)						\
 ({									\

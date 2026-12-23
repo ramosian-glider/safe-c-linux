@@ -61,7 +61,7 @@ void dma_buf_io_ctx_release(struct dma_buf_io_ctx *ctx);
 struct dma_buf_io_map *dma_buf_io_create_map(struct dma_buf_io_ctx *ctx);
 
 /* Internal helper, see dma_buf_io_get_map() */
-static inline struct dma_buf_io_map *
+static inline struct dma_buf_io_map *__safec_nullable
 __dma_buf_io_get_map(struct dma_buf_io_ctx *ctx)
 {
 	struct dma_buf_io_map *map;
@@ -97,8 +97,12 @@ dma_buf_io_get_map(struct dma_buf_io_ctx *ctx, bool nowait)
 	if (likely(map))
 		return map;
 
-	if (nowait)
-		return ERR_PTR(-EAGAIN);
+	if (nowait) {
+		__unsafe {
+			return __unsafe_forge_single(struct dma_buf_io_map *,
+						     ERR_PTR(-EAGAIN));
+		}
+	}
 	return dma_buf_io_create_map(ctx);
 }
 

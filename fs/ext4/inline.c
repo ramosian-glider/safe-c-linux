@@ -22,7 +22,7 @@
 #define EXT4_INLINE_DOTDOT_SIZE		4
 
 
-static int ext4_da_convert_inline_data_to_extent(struct address_space *mapping,
+__unsafe static int ext4_da_convert_inline_data_to_extent(struct address_space *mapping,
 						 struct inode *inode);
 
 static int ext4_get_inline_size(struct inode *inode)
@@ -33,7 +33,7 @@ static int ext4_get_inline_size(struct inode *inode)
 	return 0;
 }
 
-static int get_max_inline_xattr_value_size(struct inode *inode,
+__unsafe static int get_max_inline_xattr_value_size(struct inode *inode,
 					   struct ext4_iloc *iloc)
 {
 	struct ext4_xattr_ibody_header *header;
@@ -108,7 +108,7 @@ out:
  * If we can't find the space for a xattr entry, don't use the space
  * of the extents since we have no space to indicate the inline data.
  */
-int ext4_get_max_inline_size(struct inode *inode)
+__unsafe int ext4_get_max_inline_size(struct inode *inode)
 {
 	int error, max_inline_size;
 	struct ext4_iloc iloc;
@@ -180,7 +180,7 @@ out:
 	return error;
 }
 
-static int ext4_read_inline_data(struct inode *inode, void *buffer,
+__unsafe static int ext4_read_inline_data(struct inode *inode, void *buffer,
 				 unsigned int len,
 				 struct ext4_iloc *iloc)
 {
@@ -188,7 +188,9 @@ static int ext4_read_inline_data(struct inode *inode, void *buffer,
 	struct ext4_xattr_ibody_header *header;
 	int cp_len = 0;
 	struct ext4_inode *raw_inode;
-	void *end, *p;
+	void *__bidi_indexable end;
+	void *__bidi_indexable p;
+	u8 *__bidi_indexable buf = __unsafe_forge_bidi_indexable(u8 *, buffer, len);
 	u16 offset;
 
 	if (!len)
@@ -199,10 +201,10 @@ static int ext4_read_inline_data(struct inode *inode, void *buffer,
 	cp_len = min_t(unsigned int, len, EXT4_MIN_INLINE_DATA_SIZE);
 
 	raw_inode = ext4_raw_inode(iloc);
-	memcpy(buffer, (void *)(raw_inode->i_block), cp_len);
+	memcpy(buf, (void *)(raw_inode->i_block), cp_len);
 
 	len -= cp_len;
-	buffer += cp_len;
+	buf += cp_len;
 
 	if (!len)
 		goto out;
@@ -222,7 +224,7 @@ static int ext4_read_inline_data(struct inode *inode, void *buffer,
 		return -EFSCORRUPTED;
 	}
 
-	memcpy(buffer, p, len);
+	memcpy(buf, p, len);
 	cp_len += len;
 
 out:
@@ -235,12 +237,14 @@ out:
  * value since it is already handled by ext4_xattr_ibody_set.
  * That saves us one memcpy.
  */
-static void ext4_write_inline_data(struct inode *inode, struct ext4_iloc *iloc,
+__unsafe static void ext4_write_inline_data(struct inode *inode, struct ext4_iloc *iloc,
 				   void *buffer, loff_t pos, unsigned int len)
 {
 	struct ext4_xattr_entry *entry;
 	struct ext4_xattr_ibody_header *header;
 	struct ext4_inode *raw_inode;
+	u8 *__bidi_indexable buf =
+		__unsafe_forge_bidi_indexable(u8 *, buffer, pos + len);
 	int cp_len = 0;
 
 	if (unlikely(ext4_emergency_state(inode->i_sb)))
@@ -250,15 +254,15 @@ static void ext4_write_inline_data(struct inode *inode, struct ext4_iloc *iloc,
 	BUG_ON(pos + len > EXT4_I(inode)->i_inline_size);
 
 	raw_inode = ext4_raw_inode(iloc);
-	buffer += pos;
+	buf += pos;
 
 	if (pos < EXT4_MIN_INLINE_DATA_SIZE) {
 		cp_len = pos + len > EXT4_MIN_INLINE_DATA_SIZE ?
 			 EXT4_MIN_INLINE_DATA_SIZE - pos : len;
-		memcpy((void *)raw_inode->i_block + pos, buffer, cp_len);
+		memcpy((void *)raw_inode->i_block + pos, buf, cp_len);
 
 		len -= cp_len;
-		buffer += cp_len;
+		buf += cp_len;
 		pos += cp_len;
 	}
 
@@ -271,14 +275,14 @@ static void ext4_write_inline_data(struct inode *inode, struct ext4_iloc *iloc,
 					    EXT4_I(inode)->i_inline_off);
 
 	memcpy((void *)IFIRST(header) + le16_to_cpu(entry->e_value_offs) + pos,
-	       buffer, len);
+	       buf, len);
 }
 
-static int ext4_create_inline_data(handle_t *handle,
+__unsafe static int ext4_create_inline_data(handle_t *handle,
 				   struct inode *inode, unsigned len)
 {
 	int error;
-	void *value = NULL;
+	void *__single value = NULL;
 	struct ext4_xattr_ibody_find is = {
 		.s = { .not_found = -ENODATA, },
 	};
@@ -298,10 +302,10 @@ static int ext4_create_inline_data(handle_t *handle,
 		goto out;
 
 	if (len > EXT4_MIN_INLINE_DATA_SIZE) {
-		value = EXT4_ZERO_XATTR_VALUE;
+		value = __unsafe_forge_single(void *, EXT4_ZERO_XATTR_VALUE);
 		len -= EXT4_MIN_INLINE_DATA_SIZE;
 	} else {
-		value = "";
+		value = __unsafe_forge_single(void *, "");
 		len = 0;
 	}
 
@@ -443,7 +447,7 @@ static int ext4_prepare_inline_data(handle_t *handle, struct inode *inode,
 	return ret;
 }
 
-static int ext4_destroy_inline_data_nolock(handle_t *handle,
+__unsafe static int ext4_destroy_inline_data_nolock(handle_t *handle,
 					   struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
@@ -516,9 +520,9 @@ out:
 	return error;
 }
 
-static int ext4_read_inline_folio(struct inode *inode, struct folio *folio)
+__unsafe static int ext4_read_inline_folio(struct inode *inode, struct folio *folio)
 {
-	void *kaddr;
+	void *__bidi_indexable kaddr;
 	int ret = 0;
 	size_t len;
 	struct ext4_iloc iloc;
@@ -547,9 +551,12 @@ static int ext4_read_inline_folio(struct inode *inode, struct folio *folio)
 		goto out;
 	}
 
-	kaddr = kmap_local_folio(folio, 0);
+	kaddr = __unsafe_forge_bidi_indexable(void *,
+			kmap_local_folio(folio, 0), folio_size(folio));
 	ret = ext4_read_inline_data(inode, kaddr, len, &iloc);
-	kaddr = folio_zero_tail(folio, len, kaddr + len);
+	kaddr = __unsafe_forge_bidi_indexable(void *,
+			folio_zero_tail(folio, len, (u8 *)kaddr + len),
+			folio_size(folio));
 	kunmap_local(kaddr);
 	folio_mark_uptodate(folio);
 	brelse(iloc.bh);
@@ -558,7 +565,7 @@ out:
 	return ret;
 }
 
-int ext4_readpage_inline(struct inode *inode, struct folio *folio)
+__unsafe int ext4_readpage_inline(struct inode *inode, struct folio *folio)
 {
 	int ret = 0;
 
@@ -585,7 +592,7 @@ int ext4_readpage_inline(struct inode *inode, struct folio *folio)
 	return ret >= 0 ? 0 : ret;
 }
 
-static int ext4_convert_inline_data_to_extent(struct address_space *mapping,
+__unsafe static int ext4_convert_inline_data_to_extent(struct address_space *mapping,
 					      struct inode *inode)
 {
 	int ret, needed_blocks, no_expand;
@@ -709,7 +716,7 @@ out_nofolio:
  * handle in writepages(the i_disksize update is left to the
  * normal ext4_da_write_end).
  */
-int ext4_generic_write_inline_data(struct address_space *mapping,
+__unsafe int ext4_generic_write_inline_data(struct address_space *mapping,
 					  struct inode *inode,
 					  loff_t pos, unsigned len,
 					  struct folio **foliop,
@@ -807,12 +814,11 @@ int ext4_try_to_write_inline_data(struct address_space *mapping,
 					      foliop, false);
 }
 
-int ext4_write_inline_data_end(struct inode *inode, loff_t pos, unsigned len,
+__unsafe int ext4_write_inline_data_end(struct inode *inode, loff_t pos, unsigned len,
 			       unsigned copied, struct folio *folio)
 {
 	handle_t *handle = ext4_journal_current_handle();
 	int no_expand;
-	void *kaddr;
 	struct ext4_iloc iloc;
 	int ret = 0, ret2;
 
@@ -849,9 +855,9 @@ int ext4_write_inline_data_end(struct inode *inode, loff_t pos, unsigned len,
 		 */
 		(void) ext4_find_inline_data_nolock(inode);
 
-		kaddr = kmap_local_folio(folio, 0);
-		ext4_write_inline_data(inode, &iloc, kaddr, pos, copied);
-		kunmap_local(kaddr);
+		void *__single lkaddr = kmap_local_folio(folio, 0);
+		ext4_write_inline_data(inode, &iloc, lkaddr, pos, copied);
+		kunmap_local(lkaddr);
 		folio_mark_uptodate(folio);
 		/* clear dirty flag so that writepages wouldn't work for us. */
 		folio_clear_dirty(folio);
@@ -910,7 +916,7 @@ out:
  *    update and dirty so that ext4_da_writepages can handle it. We don't
  *    need to start the journal since the file's metadata isn't changed now.
  */
-static int ext4_da_convert_inline_data_to_extent(struct address_space *mapping,
+__unsafe static int ext4_da_convert_inline_data_to_extent(struct address_space *mapping,
 						 struct inode *inode)
 {
 	int ret = 0, inline_size;
@@ -992,7 +998,7 @@ void ext4_show_inline_dir(struct inode *dir, struct buffer_head *bh,
  * It will return -ENOSPC if no space is available, and -EIO
  * and -EEXIST if directory entry already exists.
  */
-static int ext4_add_dirent_to_inline(handle_t *handle,
+__unsafe static int ext4_add_dirent_to_inline(handle_t *handle,
 				     struct ext4_filename *fname,
 				     struct inode *dir,
 				     struct inode *inode,
@@ -1000,7 +1006,7 @@ static int ext4_add_dirent_to_inline(handle_t *handle,
 				     void *inline_start, int inline_size)
 {
 	int		err;
-	struct ext4_dir_entry_2 *de;
+	struct ext4_dir_entry_2 *__single de;
 
 	err = ext4_find_dest_de(dir, iloc->bh, inline_start,
 				inline_size, fname, &de);
@@ -1033,37 +1039,44 @@ static int ext4_add_dirent_to_inline(handle_t *handle,
 	return 1;
 }
 
-static void *ext4_get_inline_xattr_pos(struct inode *inode,
+__unsafe static void *ext4_get_inline_xattr_pos(struct inode *inode,
 				       struct ext4_iloc *iloc)
 {
 	struct ext4_xattr_entry *entry;
 	struct ext4_xattr_ibody_header *header;
+	char *__bidi_indexable raw_bytes;
 
 	BUG_ON(!EXT4_I(inode)->i_inline_off);
 
-	header = IHDR(inode, ext4_raw_inode(iloc));
-	entry = (struct ext4_xattr_entry *)((void *)ext4_raw_inode(iloc) +
+	raw_bytes = __unsafe_forge_bidi_indexable(char *, ext4_raw_inode(iloc),
+			EXT4_SB(inode->i_sb)->s_inode_size);
+	header = IHDR(inode, (struct ext4_inode *)raw_bytes);
+	entry = (struct ext4_xattr_entry *)(raw_bytes +
 					    EXT4_I(inode)->i_inline_off);
 
 	return (void *)IFIRST(header) + le16_to_cpu(entry->e_value_offs);
 }
 
 /* Set the final de to cover the whole block. */
-void ext4_update_final_de(void *de_buf, int old_size, int new_size)
+__unsafe void ext4_update_final_de(void *de_buf, int old_size, int new_size)
 {
-	struct ext4_dir_entry_2 *de, *prev_de;
-	void *limit;
+	struct ext4_dir_entry_2 *__single de;
+	struct ext4_dir_entry_2 *__single prev_de;
+	u8 *__bidi_indexable buf =
+		__unsafe_forge_bidi_indexable(u8 *, de_buf,
+					      old_size ? old_size : new_size);
+	u8 *__bidi_indexable limit;
 	int de_len;
 
-	de = de_buf;
+	de = (struct ext4_dir_entry_2 *)buf;
 	if (old_size) {
-		limit = de_buf + old_size;
+		limit = buf + old_size;
 		do {
 			prev_de = de;
 			de_len = ext4_rec_len_from_disk(de->rec_len, old_size);
-			de_buf += de_len;
-			de = de_buf;
-		} while (de_buf < limit);
+			buf += de_len;
+			de = (struct ext4_dir_entry_2 *)buf;
+		} while (buf < limit);
 
 		prev_de->rec_len = ext4_rec_len_to_disk(de_len + new_size -
 							old_size, new_size);
@@ -1120,7 +1133,7 @@ struct buffer_head *ext4_inline_getblk(struct super_block *sb,
 	return sb_getblk(sb, block);
 }
 
-static int ext4_convert_inline_data_nolock(handle_t *handle,
+__unsafe static int ext4_convert_inline_data_nolock(handle_t *handle,
 					   struct inode *inode,
 					   struct ext4_iloc *iloc)
 {
@@ -1182,7 +1195,15 @@ static int ext4_convert_inline_data_nolock(handle_t *handle,
 		error = -EIO;
 		goto out_restore;
 	}
+#ifdef __SAFE_C__
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(char *, data_bh->b_data,
+						     inode->i_sb->s_blocksize),
+		       0, inode->i_sb->s_blocksize);
+	}
+#else
 	memset(data_bh->b_data, 0, inode->i_sb->s_blocksize);
+#endif
 
 	if (!S_ISDIR(inode->i_mode)) {
 		memcpy(data_bh->b_data, buf, inline_size);
@@ -1219,11 +1240,11 @@ out:
  * If succeeds, return 0. If not, extended the inline dir and copied data to
  * the new created block.
  */
-int ext4_try_add_inline_entry(handle_t *handle, struct ext4_filename *fname,
+__unsafe int ext4_try_add_inline_entry(handle_t *handle, struct ext4_filename *fname,
 			      struct inode *dir, struct inode *inode)
 {
 	int ret, ret2, inline_size, no_expand;
-	void *inline_start;
+	void *__single inline_start;
 	struct ext4_iloc iloc;
 
 	ret = ext4_get_inode_loc(dir, &iloc);
@@ -1288,7 +1309,7 @@ out:
  * inlined dir.  It returns the number directory entries loaded
  * into the tree.  If there is an error it is returned in err.
  */
-int ext4_inlinedir_to_tree(struct file *dir_file,
+__unsafe int ext4_inlinedir_to_tree(struct file *dir_file,
 			   struct inode *dir, ext4_lblk_t block,
 			   struct dx_hash_info *hinfo,
 			   __u32 start_hash, __u32 start_minor_hash,
@@ -1409,7 +1430,7 @@ out:
  * offset as if '.' and '..' really take place.
  *
  */
-int ext4_read_inline_dir(struct file *file,
+__unsafe int ext4_read_inline_dir(struct file *file,
 			 struct dir_context *ctx,
 			 int *has_inline_data)
 {
@@ -1422,7 +1443,7 @@ int ext4_read_inline_dir(struct file *file,
 	struct ext4_iloc iloc;
 	void *dir_buf = NULL;
 	int dotdot_offset, dotdot_size, extra_offset, extra_size;
-	struct dir_private_info *info = file->private_data;
+	struct dir_private_info *__single info = file->private_data;
 
 	ret = ext4_get_inode_loc(inode, &iloc);
 	if (ret)
@@ -1549,11 +1570,11 @@ out:
 	return ret;
 }
 
-void *ext4_read_inline_link(struct inode *inode)
+__unsafe void *ext4_read_inline_link(struct inode *inode)
 {
 	struct ext4_iloc iloc;
 	int ret, inline_size;
-	void *link;
+	void *__single link;
 
 	ret = ext4_get_inode_loc(inode, &iloc);
 	if (ret)
@@ -1573,12 +1594,12 @@ void *ext4_read_inline_link(struct inode *inode)
 	nd_terminate_link(link, inode->i_size, ret);
 out:
 	if (ret < 0)
-		link = ERR_PTR(ret);
+		link = __unsafe_forge_single(void *, ERR_PTR(ret));
 	brelse(iloc.bh);
 	return link;
 }
 
-struct buffer_head *ext4_get_first_inline_block(struct inode *inode,
+__unsafe struct buffer_head *ext4_get_first_inline_block(struct inode *inode,
 					struct ext4_dir_entry_2 **parent_de,
 					int *retval)
 {
@@ -1598,7 +1619,7 @@ struct buffer_head *ext4_get_first_inline_block(struct inode *inode,
  * If it succeeds, return 0, otherwise return the error.
  * In case of ENOSPC, the caller should create the normal disk layout dir.
  */
-int ext4_try_create_inline_dir(handle_t *handle, struct inode *parent,
+__unsafe int ext4_try_create_inline_dir(handle_t *handle, struct inode *parent,
 			       struct inode *inode)
 {
 	int ret, inline_size = EXT4_MIN_INLINE_DATA_SIZE;
@@ -1631,7 +1652,7 @@ out:
 	return ret;
 }
 
-struct buffer_head *ext4_find_inline_entry(struct inode *dir,
+__unsafe struct buffer_head *ext4_find_inline_entry(struct inode *dir,
 					struct ext4_filename *fname,
 					struct ext4_dir_entry_2 **res_dir,
 					int *has_inline_data)
@@ -1644,7 +1665,7 @@ struct buffer_head *ext4_find_inline_entry(struct inode *dir,
 		.name = EXT4_XATTR_SYSTEM_DATA,
 	};
 	int ret;
-	void *inline_start;
+	void *__single inline_start;
 	int inline_size;
 
 	ret = ext4_get_inode_loc(dir, &is.iloc);
@@ -1694,7 +1715,7 @@ out_find:
 	return is.iloc.bh;
 }
 
-int ext4_delete_inline_entry(handle_t *handle,
+__unsafe int ext4_delete_inline_entry(handle_t *handle,
 			     struct inode *dir,
 			     struct ext4_dir_entry_2 *de_del,
 			     struct buffer_head *bh,
@@ -1702,7 +1723,7 @@ int ext4_delete_inline_entry(handle_t *handle,
 {
 	int err, inline_size, no_expand;
 	struct ext4_iloc iloc;
-	void *inline_start;
+	void *__single inline_start;
 
 	err = ext4_get_inode_loc(dir, &iloc);
 	if (err)
@@ -1751,25 +1772,29 @@ out:
 /*
  * Get the inline dentry at offset.
  */
-static inline struct ext4_dir_entry_2 *
+__unsafe static inline struct ext4_dir_entry_2 *
 ext4_get_inline_entry(struct inode *inode,
 		      struct ext4_iloc *iloc,
 		      unsigned int offset,
-		      void **inline_start,
+		      void *__single *inline_start,
 		      int *inline_size)
 {
-	void *inline_pos;
+	u8 *__bidi_indexable inline_pos;
 
 	BUG_ON(offset > ext4_get_inline_size(inode));
 
 	if (offset < EXT4_MIN_INLINE_DATA_SIZE) {
-		inline_pos = (void *)ext4_raw_inode(iloc)->i_block;
+		inline_pos = __unsafe_forge_bidi_indexable(u8 *,
+				ext4_raw_inode(iloc)->i_block,
+				EXT4_MIN_INLINE_DATA_SIZE);
 		*inline_size = EXT4_MIN_INLINE_DATA_SIZE;
 	} else {
-		inline_pos = ext4_get_inline_xattr_pos(inode, iloc);
-		offset -= EXT4_MIN_INLINE_DATA_SIZE;
 		*inline_size = ext4_get_inline_size(inode) -
 				EXT4_MIN_INLINE_DATA_SIZE;
+		inline_pos = __unsafe_forge_bidi_indexable(u8 *,
+				ext4_get_inline_xattr_pos(inode, iloc),
+				*inline_size);
+		offset -= EXT4_MIN_INLINE_DATA_SIZE;
 	}
 
 	if (inline_start)
@@ -1777,12 +1802,12 @@ ext4_get_inline_entry(struct inode *inode,
 	return (struct ext4_dir_entry_2 *)(inline_pos + offset);
 }
 
-bool empty_inline_dir(struct inode *dir, int *has_inline_data)
+__unsafe bool empty_inline_dir(struct inode *dir, int *has_inline_data)
 {
 	int err, inline_size;
 	struct ext4_iloc iloc;
 	size_t inline_len;
-	void *inline_pos;
+	void *__single inline_pos;
 	unsigned int offset;
 	struct ext4_dir_entry_2 *de;
 	bool ret = false;
@@ -1851,7 +1876,7 @@ int ext4_destroy_inline_data(handle_t *handle, struct inode *inode)
 	return ret;
 }
 
-int ext4_inline_data_iomap(struct inode *inode, struct iomap *iomap)
+__unsafe int ext4_inline_data_iomap(struct inode *inode, struct iomap *iomap)
 {
 	__u64 addr;
 	int error = -EAGAIN;
@@ -1999,7 +2024,7 @@ out:
 	return err;
 }
 
-int ext4_convert_inline_data(struct inode *inode)
+__unsafe int ext4_convert_inline_data(struct inode *inode)
 {
 	int error, needed_blocks, no_expand;
 	handle_t *handle;

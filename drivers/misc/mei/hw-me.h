@@ -63,7 +63,12 @@ struct mei_me_hw {
 	bool is_active;
 };
 
-#define to_me_hw(dev) (struct mei_me_hw *)((dev)->hw)
+__unsafe static inline struct mei_me_hw *__safec_to_me_hw(const struct mei_device *dev)
+{
+	return __unsafe_forge_single(struct mei_me_hw *, dev->hw);
+}
+
+#define to_me_hw(dev) __safec_to_me_hw(dev)
 
 static inline bool mei_me_hw_use_polling(const struct mei_me_hw *hw)
 {
@@ -131,9 +136,9 @@ enum mei_cfg_idx {
 	MEI_ME_NUM_CFG
 };
 
-const struct mei_cfg *mei_me_get_cfg(kernel_ulong_t idx);
+const struct mei_cfg *__safec_nullable mei_me_get_cfg(kernel_ulong_t idx);
 
-struct mei_device *mei_me_dev_init(struct device *parent,
+struct mei_device *__safec_nullable mei_me_dev_init(struct device *parent,
 				   const struct mei_cfg *cfg, bool slow_fw);
 
 int mei_me_pg_enter_sync(struct mei_device *dev);

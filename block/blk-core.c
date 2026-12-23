@@ -53,7 +53,7 @@
 #include "blk-ioprio.h"
 #include "error-injection.h"
 
-struct dentry *blk_debugfs_root;
+struct dentry *__safec_nullable blk_debugfs_root;
 
 EXPORT_TRACEPOINT_SYMBOL_GPL(block_bio_remap);
 EXPORT_TRACEPOINT_SYMBOL_GPL(block_rq_remap);
@@ -67,12 +67,12 @@ static DEFINE_IDA(blk_queue_ida);
 /*
  * For queue allocation
  */
-static struct kmem_cache *blk_requestq_cachep;
+static struct kmem_cache *__safec_nullable blk_requestq_cachep;
 
 /*
  * Controlling structure to kblockd
  */
-static struct workqueue_struct *kblockd_workqueue;
+static struct workqueue_struct *__safec_nullable kblockd_workqueue;
 
 /**
  * blk_queue_flag_set - atomically set a queue flag
@@ -97,7 +97,7 @@ void blk_queue_flag_clear(unsigned int flag, struct request_queue *q)
 EXPORT_SYMBOL(blk_queue_flag_clear);
 
 #define REQ_OP_NAME(name) [REQ_OP_##name] = #name
-static const char *const blk_op_name[] = {
+static const char *__safec_nullable const blk_op_name[] = {
 	REQ_OP_NAME(READ),
 	REQ_OP_NAME(WRITE),
 	REQ_OP_NAME(FLUSH),
@@ -125,10 +125,14 @@ static const char *const blk_op_name[] = {
  */
 inline const char *blk_op_str(enum req_op op)
 {
-	const char *op_str = "UNKNOWN";
+	const char *__single __null_terminated op_str = "UNKNOWN";
 
-	if (op < ARRAY_SIZE(blk_op_name) && blk_op_name[op])
-		op_str = blk_op_name[op];
+	if (op < ARRAY_SIZE(blk_op_name)) {
+		const char *__safec_nullable name = blk_op_name[op];
+
+		if (name)
+			op_str = name;
+	}
 
 	return op_str;
 }
@@ -138,9 +142,12 @@ enum req_op str_to_blk_op(const char *op)
 {
 	int i;
 
-	for (i = 0; i < ARRAY_SIZE(blk_op_name); i++)
-		if (blk_op_name[i] && !strcmp(blk_op_name[i], op))
+	for (i = 0; i < ARRAY_SIZE(blk_op_name); i++) {
+		const char *__safec_nullable name = blk_op_name[i];
+
+		if (name && !strcmp(name, op))
 			return (enum req_op)i;
+	}
 	return REQ_OP_LAST;
 }
 
@@ -293,7 +300,7 @@ static void blk_free_queue_rcu(struct rcu_head *rcu_head)
 			struct request_queue, rcu_head);
 
 	percpu_ref_exit(&q->q_usage_counter);
-	kmem_cache_free(blk_requestq_cachep, q);
+	__unsafe { kmem_cache_free(blk_requestq_cachep, q); }
 }
 
 static void blk_free_queue(struct request_queue *q)
@@ -434,13 +441,15 @@ static void blk_timeout_work(struct work_struct *work)
 
 struct request_queue *blk_alloc_queue(struct queue_limits *lim, int node_id)
 {
-	struct request_queue *q;
+	struct request_queue *__single q;
 	int error;
 
-	q = kmem_cache_alloc_node(blk_requestq_cachep, GFP_KERNEL | __GFP_ZERO,
-				  node_id);
+	__unsafe {
+		q = kmem_cache_alloc_node(blk_requestq_cachep,
+					  GFP_KERNEL | __GFP_ZERO, node_id);
+	}
 	if (!q)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	q->last_merge = NULL;
 
@@ -470,15 +479,17 @@ struct request_queue *blk_alloc_queue(struct queue_limits *lim, int node_id)
 	INIT_LIST_HEAD(&q->icq_list);
 
 	refcount_set(&q->refs, 1);
-	mutex_init(&q->debugfs_mutex);
-	mutex_init(&q->elevator_lock);
-	mutex_init(&q->sysfs_lock);
-	mutex_init(&q->limits_lock);
-	mutex_init(&q->rq_qos_mutex);
-	spin_lock_init(&q->queue_lock);
+	__unsafe {
+		mutex_init(&q->debugfs_mutex);
+		mutex_init(&q->elevator_lock);
+		mutex_init(&q->sysfs_lock);
+		mutex_init(&q->limits_lock);
+		mutex_init(&q->rq_qos_mutex);
+		spin_lock_init(&q->queue_lock);
 
-	init_waitqueue_head(&q->mq_freeze_wq);
-	mutex_init(&q->mq_freeze_lock);
+		init_waitqueue_head(&q->mq_freeze_wq);
+		mutex_init(&q->mq_freeze_lock);
+	}
 
 	blkg_init_queue(q);
 
@@ -514,8 +525,10 @@ fail_stats:
 fail_id:
 	ida_free(&blk_queue_ida, q->id);
 fail_q:
-	kmem_cache_free(blk_requestq_cachep, q);
-	return ERR_PTR(error);
+	__unsafe {
+		kmem_cache_free(blk_requestq_cachep, q);
+		return ERR_PTR(error);
+	}
 }
 
 /**
@@ -605,10 +618,13 @@ static inline int bio_check_eod(struct bio *bio)
 	     bio->bi_iter.bi_sector > maxsector - nr_sectors)) {
 		if (!maxsector)
 			return -EIO;
-		pr_info_ratelimited("%s: attempt to access beyond end of device\n"
-				    "%pg: rw=%d, sector=%llu, nr_sectors = %u limit=%llu\n",
-				    current->comm, bio->bi_bdev, bio->bi_opf,
-				    bio->bi_iter.bi_sector, nr_sectors, maxsector);
+		__unsafe {
+			pr_info_ratelimited("%s: attempt to access beyond end of device\n"
+					    "%pg: rw=%d, sector=%llu, nr_sectors = %u limit=%llu\n",
+					    current->comm, bio->bi_bdev,
+					    bio->bi_opf, bio->bi_iter.bi_sector,
+					    nr_sectors, maxsector);
+		}
 		return -EIO;
 	}
 	return 0;
@@ -676,8 +692,15 @@ static void __submit_bio(struct bio *bio)
 		if ((bio->bi_opf & REQ_POLLED) &&
 		    !(disk->queue->limits.features & BLK_FEAT_POLL))
 			bio_endio_status(bio, BLK_STS_NOTSUPP);
-		else
-			disk->fops->submit_bio(bio);
+		else {
+			void (*__safec_nullable submit_fn)(struct bio *) =
+				disk->fops->submit_bio;
+
+			if (submit_fn)
+				submit_fn(bio);
+			else
+				bio_endio_status(bio, BLK_STS_NOTSUPP);
+		}
 		blk_queue_exit(disk->queue);
 	}
 }
@@ -708,7 +731,7 @@ static void __submit_bio_noacct(struct bio *bio)
 	BUG_ON(bio->bi_next);
 
 	bio_list_init(&bio_list_on_stack[0]);
-	current->bio_list = bio_list_on_stack;
+	__unsafe { current->bio_list = bio_list_on_stack; }
 
 	do {
 		struct request_queue *q = bdev_get_queue(bio->bi_bdev);
@@ -749,7 +772,7 @@ static void __submit_bio_noacct_mq(struct bio *bio)
 {
 	struct bio_list bio_list[2] = { };
 
-	current->bio_list = bio_list;
+	__unsafe { current->bio_list = bio_list; }
 
 	do {
 		__submit_bio(bio);
@@ -780,15 +803,24 @@ void submit_bio_noacct_nocheck(struct bio *bio, bool split)
 	 * to collect a list of requests submitted by a ->submit_bio method
 	 * while it is active, and then process them after it returned.
 	 */
-	if (current->bio_list) {
-		if (split)
-			bio_list_add_head(&current->bio_list[0], bio);
-		else
-			bio_list_add(&current->bio_list[0], bio);
-	} else if (!bdev_test_flag(bio->bi_bdev, BD_HAS_SUBMIT_BIO)) {
-		__submit_bio_noacct_mq(bio);
-	} else {
-		__submit_bio_noacct(bio);
+	{
+		struct bio_list *__safec_nullable cur_bl;
+
+#ifdef __SAFE_C__
+		__unsafe { cur_bl = current->bio_list; }
+#else
+		cur_bl = current->bio_list;
+#endif
+		if (cur_bl) {
+			if (split)
+				bio_list_add_head(&cur_bl[0], bio);
+			else
+				bio_list_add(&cur_bl[0], bio);
+		} else if (!bdev_test_flag(bio->bi_bdev, BD_HAS_SUBMIT_BIO)) {
+			__submit_bio_noacct_mq(bio);
+		} else {
+			__submit_bio_noacct(bio);
+		}
 	}
 }
 
@@ -1030,7 +1062,7 @@ EXPORT_SYMBOL_GPL(bio_poll);
 int iocb_bio_iopoll(struct kiocb *kiocb, struct io_comp_batch *iob,
 		    unsigned int flags)
 {
-	struct bio *bio;
+	struct bio *__single bio;
 	int ret = 0;
 
 	/*
@@ -1054,7 +1086,7 @@ int iocb_bio_iopoll(struct kiocb *kiocb, struct io_comp_batch *iob,
 	 * are still valid as well.
 	 */
 	rcu_read_lock();
-	bio = READ_ONCE(kiocb->private);
+	__unsafe { bio = READ_ONCE(kiocb->private); }
 	if (bio)
 		ret = bio_poll(bio, iob, flags);
 	rcu_read_unlock();
@@ -1157,6 +1189,8 @@ EXPORT_SYMBOL_GPL(blk_lld_busy);
 
 int kblockd_schedule_work(struct work_struct *work)
 {
+	if (unlikely(!kblockd_workqueue))
+		return 0;
 	return queue_work(kblockd_workqueue, work);
 }
 EXPORT_SYMBOL(kblockd_schedule_work);
@@ -1164,6 +1198,8 @@ EXPORT_SYMBOL(kblockd_schedule_work);
 int kblockd_mod_delayed_work_on(int cpu, struct delayed_work *dwork,
 				unsigned long delay)
 {
+	if (unlikely(!kblockd_workqueue))
+		return 0;
 	return mod_delayed_work_on(cpu, kblockd_workqueue, dwork, delay);
 }
 EXPORT_SYMBOL(kblockd_mod_delayed_work_on);
@@ -1246,8 +1282,9 @@ struct blk_plug_cb *blk_check_plugged(blk_plug_cb_fn unplug, void *data,
 	struct blk_plug *plug = current->plug;
 	struct blk_plug_cb *cb;
 
-	if (!plug)
-		return NULL;
+	if (!plug) {
+		__unsafe { return NULL; }
+	}
 
 	list_for_each_entry(cb, &plug->cb_list, list)
 		if (cb->callback == unplug && cb->data == data)

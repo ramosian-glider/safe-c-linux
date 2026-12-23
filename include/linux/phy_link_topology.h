@@ -114,13 +114,13 @@ static inline void phy_link_topo_del_port(struct net_device *dev,
 {
 }
 
-static inline struct phy_device *
+static inline struct phy_device *__safec_nullable
 phy_link_topo_get_phy(struct net_device *dev, u32 phyindex)
 {
 	return NULL;
 }
 
-static inline struct phy_port *
+static inline struct phy_port *__safec_nullable
 phy_link_topo_get_port(struct net_device *dev, u32 port_id)
 {
 	return NULL;

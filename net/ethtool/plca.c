@@ -31,7 +31,16 @@ const struct nla_policy ethnl_plca_get_cfg_policy[] = {
 static void plca_update_sint(int *dst, struct nlattr **tb, u32 attrid,
 			     bool *mod)
 {
-	const struct nlattr *attr = tb[attrid];
+	struct nlattr *__single *__bidi_indexable attrs;
+	const struct nlattr *attr;
+
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_plca_set_cfg_policy) *
+						      sizeof(struct nlattr *));
+	}
+	attr = attrs[attrid];
 
 	if (!attr ||
 	    WARN_ON_ONCE(attrid >= ARRAY_SIZE(ethnl_plca_set_cfg_policy)))
@@ -230,8 +239,10 @@ static int plca_get_status_prepare_data(const struct ethnl_req_info *req_base,
 	if (ret < 0)
 		goto out;
 
-	memset(&data->plca_st, 0xff,
-	       sizeof_field(struct plca_reply_data, plca_st));
+	__unsafe {
+		memset(&data->plca_st, 0xff,
+		       sizeof_field(struct plca_reply_data, plca_st));
+	}
 
 	ret = ops->get_plca_status(phydev, &data->plca_st);
 	ethnl_ops_complete(dev);

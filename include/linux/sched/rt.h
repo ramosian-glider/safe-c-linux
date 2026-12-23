@@ -60,7 +60,7 @@ extern void rt_mutex_futex_post_schedule(void);
 /*
  * Must hold either p->pi_lock or task_rq(p)->lock.
  */
-static inline struct task_struct *__safec_nullable rt_mutex_get_top_task(struct task_struct *p)
+__unsafe static inline struct task_struct *__safec_nullable rt_mutex_get_top_task(struct task_struct *p)
 {
 	return p->pi_top_task;
 }

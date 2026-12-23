@@ -24,16 +24,21 @@ static DEFINE_MUTEX(pci_proc_lock);
 
 static loff_t proc_bus_pci_lseek(struct file *file, loff_t off, int whence)
 {
-	struct pci_dev *dev = pde_data(file_inode(file));
+	struct pci_dev *__single dev;
+
+	__unsafe { dev = pde_data(file_inode(file)); }
 	return fixed_size_llseek(file, off, whence, dev->cfg_size);
 }
 
 static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 				 size_t nbytes, loff_t *ppos)
 {
-	struct pci_dev *dev = pde_data(file_inode(file));
+	struct pci_dev *__single dev;
+	char __user *__bidi_indexable ubuf;
 	unsigned int pos = *ppos;
 	unsigned int cnt, size;
+
+	__unsafe { dev = pde_data(file_inode(file)); }
 
 	/*
 	 * Normal users can read only the standardized portion of the
@@ -59,7 +64,8 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 		nbytes = size - pos;
 	cnt = nbytes;
 
-	if (!access_ok(buf, cnt))
+	__unsafe { ubuf = __unsafe_forge_bidi_indexable(char __user *, buf, cnt); }
+	if (!access_ok(ubuf, cnt))
 		return -EINVAL;
 
 	pci_config_pm_runtime_get(dev);
@@ -67,8 +73,8 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 	if ((pos & 1) && cnt) {
 		unsigned char val;
 		pci_user_read_config_byte(dev, pos, &val);
-		put_user(val, buf);
-		buf++;
+		put_user(val, ubuf);
+		ubuf++;
 		pos++;
 		cnt--;
 	}
@@ -76,8 +82,8 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 	if ((pos & 3) && cnt > 2) {
 		unsigned short val;
 		pci_user_read_config_word(dev, pos, &val);
-		put_user(cpu_to_le16(val), (__le16 __user *) buf);
-		buf += 2;
+		put_user(cpu_to_le16(val), (__le16 __user *) ubuf);
+		ubuf += 2;
 		pos += 2;
 		cnt -= 2;
 	}
@@ -85,8 +91,8 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 	while (cnt >= 4) {
 		unsigned int val;
 		pci_user_read_config_dword(dev, pos, &val);
-		put_user(cpu_to_le32(val), (__le32 __user *) buf);
-		buf += 4;
+		put_user(cpu_to_le32(val), (__le32 __user *) ubuf);
+		ubuf += 4;
 		pos += 4;
 		cnt -= 4;
 		cond_resched();
@@ -95,8 +101,8 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 	if (cnt >= 2) {
 		unsigned short val;
 		pci_user_read_config_word(dev, pos, &val);
-		put_user(cpu_to_le16(val), (__le16 __user *) buf);
-		buf += 2;
+		put_user(cpu_to_le16(val), (__le16 __user *) ubuf);
+		ubuf += 2;
 		pos += 2;
 		cnt -= 2;
 	}
@@ -104,7 +110,7 @@ static ssize_t proc_bus_pci_read(struct file *file, char __user *buf,
 	if (cnt) {
 		unsigned char val;
 		pci_user_read_config_byte(dev, pos, &val);
-		put_user(val, buf);
+		put_user(val, ubuf);
 		pos++;
 	}
 
@@ -118,10 +124,14 @@ static ssize_t proc_bus_pci_write(struct file *file, const char __user *buf,
 				  size_t nbytes, loff_t *ppos)
 {
 	struct inode *ino = file_inode(file);
-	struct pci_dev *dev = pde_data(ino);
+	struct pci_dev *__single dev;
+	const char __user *__bidi_indexable ubuf;
 	int pos = *ppos;
-	int size = dev->cfg_size;
+	int size;
 	int cnt, ret;
+
+	__unsafe { dev = pde_data(ino); }
+	size = dev->cfg_size;
 
 	ret = security_locked_down(LOCKDOWN_PCI_ACCESS);
 	if (ret)
@@ -131,8 +141,11 @@ static ssize_t proc_bus_pci_write(struct file *file, const char __user *buf,
 		return 0;
 
 	if (resource_is_exclusive(&dev->driver_exclusive_resource, pos, nbytes)) {
+		const char *__null_terminated comm;
+
+		__unsafe { comm = __unsafe_forge_null_terminated(const char *, current->comm); }
 		pci_warn_once(dev, "%s: Unexpected write to kernel-exclusive config offset %x",
-			      current->comm, pos);
+			      comm, pos);
 		add_taint(TAINT_USER, LOCKDEP_STILL_OK);
 	}
 
@@ -144,50 +157,51 @@ static ssize_t proc_bus_pci_write(struct file *file, const char __user *buf,
 		nbytes = size - pos;
 	cnt = nbytes;
 
-	if (!access_ok(buf, cnt))
+	__unsafe { ubuf = __unsafe_forge_bidi_indexable(const char __user *, buf, cnt); }
+	if (!access_ok(ubuf, cnt))
 		return -EINVAL;
 
 	pci_config_pm_runtime_get(dev);
 
 	if ((pos & 1) && cnt) {
 		unsigned char val;
-		get_user(val, buf);
+		get_user(val, ubuf);
 		pci_user_write_config_byte(dev, pos, val);
-		buf++;
+		ubuf++;
 		pos++;
 		cnt--;
 	}
 
 	if ((pos & 3) && cnt > 2) {
 		__le16 val;
-		get_user(val, (__le16 __user *) buf);
+		get_user(val, (__le16 __user *) ubuf);
 		pci_user_write_config_word(dev, pos, le16_to_cpu(val));
-		buf += 2;
+		ubuf += 2;
 		pos += 2;
 		cnt -= 2;
 	}
 
 	while (cnt >= 4) {
 		__le32 val;
-		get_user(val, (__le32 __user *) buf);
+		get_user(val, (__le32 __user *) ubuf);
 		pci_user_write_config_dword(dev, pos, le32_to_cpu(val));
-		buf += 4;
+		ubuf += 4;
 		pos += 4;
 		cnt -= 4;
 	}
 
 	if (cnt >= 2) {
 		__le16 val;
-		get_user(val, (__le16 __user *) buf);
+		get_user(val, (__le16 __user *) ubuf);
 		pci_user_write_config_word(dev, pos, le16_to_cpu(val));
-		buf += 2;
+		ubuf += 2;
 		pos += 2;
 		cnt -= 2;
 	}
 
 	if (cnt) {
 		unsigned char val;
-		get_user(val, buf);
+		get_user(val, ubuf);
 		pci_user_write_config_byte(dev, pos, val);
 		pos++;
 	}
@@ -209,11 +223,18 @@ struct pci_filp_private {
 static long proc_bus_pci_ioctl(struct file *file, unsigned int cmd,
 			       unsigned long arg)
 {
-	struct pci_dev *dev = pde_data(file_inode(file));
+	struct pci_dev *__single dev;
 #ifdef HAVE_PCI_MMAP
-	struct pci_filp_private *fpriv = file->private_data;
+	struct pci_filp_private *__single fpriv;
 #endif /* HAVE_PCI_MMAP */
 	int ret = 0;
+
+	__unsafe {
+		dev = pde_data(file_inode(file));
+#ifdef HAVE_PCI_MMAP
+		fpriv = file->private_data;
+#endif /* HAVE_PCI_MMAP */
+	}
 
 	ret = security_locked_down(LOCKDOWN_PCI_ACCESS);
 	if (ret)
@@ -257,10 +278,15 @@ static long proc_bus_pci_ioctl(struct file *file, unsigned int cmd,
 #ifdef HAVE_PCI_MMAP
 static int proc_bus_pci_mmap(struct file *file, struct vm_area_struct *vma)
 {
-	struct pci_dev *dev = pde_data(file_inode(file));
-	struct pci_filp_private *fpriv = file->private_data;
+	struct pci_dev *__single dev;
+	struct pci_filp_private *__single fpriv;
 	resource_size_t start, end;
 	int i, ret, write_combine = 0, res_bit = IORESOURCE_MEM;
+
+	__unsafe {
+		dev = pde_data(file_inode(file));
+		fpriv = file->private_data;
+	}
 
 	if (!capable(CAP_SYS_RAWIO) ||
 	    security_locked_down(LOCKDOWN_PCI_ACCESS))
@@ -359,35 +385,49 @@ static void *pci_seq_start(struct seq_file *m, loff_t *pos)
 	struct pci_dev *dev = NULL;
 	loff_t n = *pos;
 
+	void *__single __safec_nullable res;
+
 	for_each_pci_dev(dev) {
 		if (!n--)
 			break;
 	}
-	return dev;
+	__unsafe {
+		res = dev;
+		return res;
+	}
 }
 
 static void *pci_seq_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	struct pci_dev *dev = v;
+	struct pci_dev *__single dev;
+	void *__single __safec_nullable res;
 
+	__unsafe { dev = v; }
 	(*pos)++;
 	dev = pci_get_device(PCI_ANY_ID, PCI_ANY_ID, dev);
-	return dev;
+	__unsafe {
+		res = dev;
+		return res;
+	}
 }
 
 static void pci_seq_stop(struct seq_file *m, void *v)
 {
 	if (v) {
-		struct pci_dev *dev = v;
+		struct pci_dev *__single dev;
+
+		__unsafe { dev = v; }
 		pci_dev_put(dev);
 	}
 }
 
 static int show_device(struct seq_file *m, void *v)
 {
-	const struct pci_dev *dev = v;
+	const struct pci_dev *__single dev;
 	const struct pci_driver *drv;
 	int i;
+
+	__unsafe { dev = v; }
 
 	if (dev == NULL)
 		return 0;
@@ -429,11 +469,12 @@ static const struct seq_operations proc_bus_pci_devices_op = {
 	.show	= show_device
 };
 
-static struct proc_dir_entry *proc_bus_pci_dir;
+static struct proc_dir_entry *__safec_nullable proc_bus_pci_dir;
 
 static int __pci_proc_attach_bus(struct pci_bus *bus)
 {
 	struct proc_dir_entry *dir;
+	const char *__null_terminated dir_name;
 	char name[16];
 
 	lockdep_assert_held(&pci_proc_lock);
@@ -449,7 +490,8 @@ static int __pci_proc_attach_bus(struct pci_bus *bus)
 	else
 		sprintf(name, "%02x", bus->number);
 
-	dir = proc_mkdir(name, proc_bus_pci_dir);
+	__unsafe { dir_name = __unsafe_forge_null_terminated(const char *, name); }
+	dir = proc_mkdir(dir_name, proc_bus_pci_dir);
 	if (!dir)
 		return -ENOMEM;
 
@@ -462,7 +504,9 @@ int pci_proc_attach_device(struct pci_dev *dev)
 {
 	struct pci_bus *bus = dev->bus;
 	struct proc_dir_entry *entry;
+	const char *__null_terminated entry_name;
 	char name[16];
+	void *__single data;
 	int ret;
 
 	guard(mutex)(&pci_proc_lock);
@@ -475,8 +519,12 @@ int pci_proc_attach_device(struct pci_dev *dev)
 		return ret;
 
 	sprintf(name, "%02x.%x", PCI_SLOT(dev->devfn), PCI_FUNC(dev->devfn));
-	entry = proc_create_data(name, S_IFREG | S_IRUGO | S_IWUSR,
-				 bus->procdir, &proc_bus_pci_ops, dev);
+	__unsafe {
+		entry_name = __unsafe_forge_null_terminated(const char *, name);
+		data = dev;
+	}
+	entry = proc_create_data(entry_name, S_IFREG | S_IRUGO | S_IWUSR,
+				 bus->procdir, &proc_bus_pci_ops, data);
 	if (!entry)
 		return -ENOMEM;
 
@@ -489,16 +537,20 @@ int pci_proc_attach_device(struct pci_dev *dev)
 int pci_proc_detach_device(struct pci_dev *dev)
 {
 	guard(mutex)(&pci_proc_lock);
-	proc_remove(dev->procent);
-	dev->procent = NULL;
+	if (dev->procent) {
+		proc_remove(dev->procent);
+		dev->procent = NULL;
+	}
 	return 0;
 }
 
 int pci_proc_detach_bus(struct pci_bus *bus)
 {
 	guard(mutex)(&pci_proc_lock);
-	proc_remove(bus->procdir);
-	bus->procdir = NULL;
+	if (bus->procdir) {
+		proc_remove(bus->procdir);
+		bus->procdir = NULL;
+	}
 	return 0;
 }
 

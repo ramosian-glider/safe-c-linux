@@ -104,7 +104,7 @@ static void pci_dev_res_remove_from_list(struct list_head *head,
 	}
 }
 
-static struct pci_dev_resource *res_to_dev_res(struct list_head *head,
+static struct pci_dev_resource *__safec_nullable res_to_dev_res(struct list_head *head,
 					       struct resource *res)
 {
 	struct pci_dev_resource *dev_res;
@@ -154,7 +154,7 @@ static void pci_dev_res_restore(struct pci_dev_resource *dev_res)
  * Returning an assigned resource of the correct type allows the caller to
  * distinguish between already assigned and no resource of the correct type.
  */
-static struct resource *find_bus_resource_of_type(struct pci_bus *bus,
+static struct resource *__safec_nullable find_bus_resource_of_type(struct pci_bus *bus,
 						  unsigned long type_mask,
 						  unsigned long type)
 {
@@ -197,7 +197,7 @@ static struct resource *find_bus_resource_of_type(struct pci_bus *bus,
  *
  * Return: the bridge window resource or NULL if no bridge window is found.
  */
-static struct resource *pbus_select_window_for_type(struct pci_bus *bus,
+static struct resource *__safec_nullable pbus_select_window_for_type(struct pci_bus *bus,
 						    unsigned long type)
 {
 	int iores_type = type & IORESOURCE_TYPE_BITS;	/* w/o 64bit & pref */
@@ -425,7 +425,7 @@ static void reassign_resources_sorted(struct list_head *realloc_head,
 	struct pci_dev_resource *add_res, *tmp;
 	struct pci_dev *dev;
 	struct resource *res;
-	const char *res_name;
+	const char *__null_terminated res_name;
 	resource_size_t add_size, align;
 	int idx;
 
@@ -538,11 +538,13 @@ static bool pci_need_to_release(unsigned long mask, struct resource *res)
 
 	/* Check pref at first */
 	if (res->flags & IORESOURCE_PREFETCH) {
+		struct resource *__safec_nullable parent = res->parent;
+
 		if (mask & IORESOURCE_PREFETCH)
 			return true;
 		/* Count pref if its parent is non-pref */
-		else if ((mask & IORESOURCE_MEM) &&
-			 !(res->parent->flags & IORESOURCE_PREFETCH))
+		else if ((mask & IORESOURCE_MEM) && parent &&
+			 !(parent->flags & IORESOURCE_PREFETCH))
 			return true;
 		else
 			return false;
@@ -767,8 +769,8 @@ static void pdev_assign_resources_sorted(struct pci_dev *dev,
 }
 
 static void pbus_assign_resources_sorted(const struct pci_bus *bus,
-					 struct list_head *realloc_head,
-					 struct list_head *fail_head)
+					 struct list_head *__safec_nullable realloc_head,
+					 struct list_head *__safec_nullable fail_head)
 {
 	struct pci_dev *dev;
 	LIST_HEAD(head);
@@ -795,7 +797,7 @@ static void pbus_assign_resources_sorted(const struct pci_bus *bus,
 static void pci_setup_bridge_io(struct pci_dev *bridge)
 {
 	struct resource *res;
-	const char *res_name;
+	const char *__null_terminated res_name;
 	struct pci_bus_region region;
 	unsigned long io_mask;
 	u8 io_base_lo, io_limit_lo;
@@ -834,7 +836,7 @@ static void pci_setup_bridge_io(struct pci_dev *bridge)
 static void pci_setup_bridge_mmio(struct pci_dev *bridge)
 {
 	struct resource *res;
-	const char *res_name;
+	const char *__null_terminated res_name;
 	struct pci_bus_region region;
 	u32 l;
 
@@ -855,7 +857,7 @@ static void pci_setup_bridge_mmio(struct pci_dev *bridge)
 static void pci_setup_bridge_mmio_pref(struct pci_dev *bridge)
 {
 	struct resource *res;
-	const char *res_name;
+	const char *__null_terminated res_name;
 	struct pci_bus_region region;
 	u32 l, bu, lu;
 
@@ -891,7 +893,11 @@ static void pci_setup_bridge_mmio_pref(struct pci_dev *bridge)
 
 static void __pci_setup_bridge(struct pci_bus *bus, unsigned long type)
 {
-	struct pci_dev *bridge = bus->self;
+	struct pci_dev *bridge;
+
+	if (!bus->self)
+		return;
+	bridge = bus->self;
 
 	pci_info(bridge, "PCI bridge to %pR\n", &bus->busn_res);
 
@@ -970,9 +976,12 @@ int pci_claim_bridge_resource(struct pci_dev *bridge, int i)
  */
 static void pci_bridge_check_ranges(struct pci_bus *bus)
 {
-	struct pci_dev *bridge = bus->self;
+	struct pci_dev *bridge;
 	struct resource *b_res;
 
+	if (!bus->self)
+		return;
+	bridge = bus->self;
 	b_res = &bridge->resource[PCI_BRIDGE_MEM_WINDOW];
 	b_res->flags |= IORESOURCE_MEM;
 
@@ -1149,9 +1158,15 @@ static void pbus_size_io(struct pci_bus *bus, resource_size_t add_size,
 static inline resource_size_t calculate_mem_align(resource_size_t *aligns,
 						  int max_order)
 {
+	resource_size_t *__bidi_indexable a;
 	resource_size_t align = 0;
 	resource_size_t min_align = 0;
 	int order;
+
+	__unsafe {
+		a = __unsafe_forge_bidi_indexable(resource_size_t *, aligns,
+			(max_order >= 0 ? (size_t)(max_order + 1) : 0) * sizeof(*a));
+	}
 
 	for (order = 0; order <= max_order; order++) {
 		resource_size_t align1 = 1;
@@ -1162,7 +1177,7 @@ static inline resource_size_t calculate_mem_align(resource_size_t *aligns,
 			min_align = align1;
 		else if (ALIGN(align + min_align, min_align) < align1)
 			min_align = align1 >> 1;
-		align += aligns[order];
+		align += a[order];
 	}
 
 	return min_align;
@@ -1175,9 +1190,15 @@ static inline resource_size_t calculate_mem_align(resource_size_t *aligns,
 static resource_size_t calculate_head_align(resource_size_t *aligns,
 					    int max_order)
 {
+	resource_size_t *__bidi_indexable a;
 	resource_size_t head_align = 1;
 	resource_size_t remainder = 0;
 	int order;
+
+	__unsafe {
+		a = __unsafe_forge_bidi_indexable(resource_size_t *, aligns,
+			(max_order >= 0 ? (size_t)(max_order + 1) : 0) * sizeof(*a));
+	}
 
 	/* Take the largest alignment as the starting point. */
 	head_align <<= max_order + __ffs(SZ_1M);
@@ -1192,7 +1213,7 @@ static resource_size_t calculate_head_align(resource_size_t *aligns,
 		 * could be used to fill head room if alignment less than
 		 * max_order is used.
 		 */
-		remainder += aligns[order];
+		remainder += a[order];
 
 		/*
 		 * Test if head fill is enough to satisfy the alignment of
@@ -1385,7 +1406,7 @@ static void pbus_size_mem(struct pci_bus *bus, struct resource *b_res,
 	}
 }
 
-void __pci_bus_size_bridges(struct pci_bus *bus, struct list_head *realloc_head)
+void __pci_bus_size_bridges(struct pci_bus *bus, struct list_head *__safec_nullable realloc_head)
 {
 	struct pci_dev *dev;
 	resource_size_t additional_io_size = 0, additional_mmio_size = 0,
@@ -1419,6 +1440,8 @@ void __pci_bus_size_bridges(struct pci_bus *bus, struct list_head *realloc_head)
 			return;
 		hdr_type = -1;	/* Intentionally invalid - not a PCI device. */
 	} else {
+		if (!bus->self)
+			return;
 		hdr_type = bus->self->hdr_type;
 	}
 
@@ -1429,7 +1452,7 @@ void __pci_bus_size_bridges(struct pci_bus *bus, struct list_head *realloc_head)
 
 	case PCI_HEADER_TYPE_BRIDGE:
 		pci_bridge_check_ranges(bus);
-		if (bus->self->is_hotplug_bridge) {
+		if (bus->self && bus->self->is_hotplug_bridge) {
 			additional_io_size  = pci_hotplug_io_size;
 			additional_mmio_size = pci_hotplug_mmio_size;
 			additional_mmio_pref_size = pci_hotplug_mmio_pref_size;
@@ -1502,8 +1525,8 @@ static void pdev_assign_fixed_resources(struct pci_dev *dev)
 }
 
 static void __pci_bus_assign_resources_one(const struct pci_bus *bus,
-					   struct list_head *add_list,
-					   struct list_head *fail_head)
+					   struct list_head *__safec_nullable add_list,
+					   struct list_head *__safec_nullable fail_head)
 {
 	struct pci_bus *b;
 	struct pci_dev *dev;
@@ -1538,8 +1561,8 @@ static void __pci_bus_assign_resources_one(const struct pci_bus *bus,
 }
 
 void __pci_bus_assign_resources(const struct pci_bus *bus,
-				struct list_head *add_list,
-				struct list_head *fail_head)
+				struct list_head *__safec_nullable add_list,
+				struct list_head *__safec_nullable fail_head)
 {
 	__pci_bus_assign_resources_one(bus, add_list, fail_head);
 
@@ -1656,13 +1679,14 @@ static void __pci_bridge_assign_resources(struct pci_dev *bridge,
 }
 
 static void pci_bridge_release_resources(struct pci_bus *bus,
-					 struct resource *b_win)
+					 struct resource *__safec_nullable b_win)
 {
-	struct pci_dev *dev = bus->self;
+	struct pci_dev *dev;
 	int idx, ret;
 
-	if (!resource_assigned(b_win))
+	if (!bus->self || !b_win || !resource_assigned(b_win))
 		return;
+	dev = bus->self;
 
 	idx = pci_resource_num(dev, b_win);
 
@@ -1686,7 +1710,7 @@ enum release_type {
  * a larger window later.
  */
 static void pci_bus_release_bridge_resources(struct pci_bus *bus,
-					     struct resource *b_win,
+					     struct resource *__safec_nullable b_win,
 					     enum release_type rel_type)
 {
 	struct pci_dev *dev;
@@ -1708,14 +1732,14 @@ static void pci_bus_release_bridge_resources(struct pci_bus *bus,
 			continue;
 
 		pci_bus_for_each_resource(b, res) {
-			if (res->parent != b_win)
+			if (!res || res->parent != b_win)
 				continue;
 
 			pci_bus_release_bridge_resources(b, res, rel_type);
 		}
 	}
 
-	if (pci_is_root_bus(bus))
+	if (pci_is_root_bus(bus) || !bus->self)
 		return;
 
 	if ((bus->self->class >> 8) != PCI_CLASS_BRIDGE_PCI)
@@ -1789,9 +1813,12 @@ enum enable_type {
 static enum enable_type pci_realloc_enable = undefined;
 void __init pci_realloc_get_opt(char *str)
 {
-	if (!strncmp(str, "off", 3))
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	if (!strncmp(s, "off", 3))
 		pci_realloc_enable = user_disabled;
-	else if (!strncmp(str, "on", 2))
+	else if (!strncmp(s, "on", 2))
 		pci_realloc_enable = user_enabled;
 }
 static bool pci_realloc_enabled(enum enable_type enable)
@@ -1897,6 +1924,8 @@ static void adjust_bridge_window(struct pci_dev *bridge, struct resource *res,
 		}
 
 		dev_res = res_to_dev_res(add_list, res);
+		if (!dev_res)
+			return;
 		add_size = size - new_size;
 		if (add_size < dev_res->add_size) {
 			dev_res->add_size -= add_size;
@@ -1943,7 +1972,7 @@ static void remove_dev_resources(struct pci_dev *dev,
 
 	pci_dev_for_each_resource(dev, res) {
 		b_win = pbus_select_window(dev->bus, res);
-		if (!b_win)
+		if (!b_win || !dev->bus->self)
 			continue;
 
 		idx = pci_resource_num(dev->bus->self, b_win);
@@ -1963,21 +1992,25 @@ static void remove_dev_resources(struct pci_dev *dev,
  * shared with the bridges.
  */
 static void pci_bus_distribute_available_resources(struct pci_bus *bus,
-		    struct list_head *add_list,
+		    struct list_head *__safec_nullable add_list,
 		    struct resource available_in[PCI_P2P_BRIDGE_RESOURCE_NUM])
 {
 	struct resource available[PCI_P2P_BRIDGE_RESOURCE_NUM];
 	unsigned int normal_bridges = 0, hotplug_bridges = 0;
-	struct pci_dev *dev, *bridge = bus->self;
+	struct pci_dev *dev, *bridge;
 	resource_size_t per_bridge[PCI_P2P_BRIDGE_RESOURCE_NUM];
 	resource_size_t align;
 	int i;
+
+	if (!bus->self)
+		return;
+	bridge = bus->self;
 
 	for (i = 0; i < PCI_P2P_BRIDGE_RESOURCE_NUM; i++) {
 		struct resource *res =
 			pci_resource_n(bridge, PCI_BRIDGE_RESOURCES + i);
 
-		available[i] = available_in[i];
+		__unsafe { available[i] = available_in[i]; }
 
 		/*
 		 * The alignment of this bridge is yet to be considered,
@@ -2078,7 +2111,7 @@ static void pci_bus_distribute_available_resources(struct pci_bus *bus,
 }
 
 static void pci_bridge_distribute_available_resources(struct pci_dev *bridge,
-						      struct list_head *add_list)
+						      struct list_head *__safec_nullable add_list)
 {
 	struct resource *res, available[PCI_P2P_BRIDGE_RESOURCE_NUM];
 	unsigned int i;
@@ -2091,11 +2124,12 @@ static void pci_bridge_distribute_available_resources(struct pci_dev *bridge,
 	/* Take the initial extra resources from the hotplug port */
 	for (i = 0; i < PCI_P2P_BRIDGE_RESOURCE_NUM; i++) {
 		res = pci_resource_n(bridge, PCI_BRIDGE_RESOURCES + i);
-		available[i] = *res;
+		__unsafe { available[i] = *res; }
 	}
 
-	pci_bus_distribute_available_resources(bridge->subordinate,
-					       add_list, available);
+	if (bridge->subordinate)
+		pci_bus_distribute_available_resources(bridge->subordinate,
+						       add_list, available);
 }
 
 static bool pci_bridge_resources_not_assigned(struct pci_dev *dev)
@@ -2123,7 +2157,7 @@ static bool pci_bridge_resources_not_assigned(struct pci_dev *dev)
 
 static void
 pci_root_bus_distribute_available_resources(struct pci_bus *bus,
-					    struct list_head *add_list)
+					    struct list_head *__safec_nullable add_list)
 {
 	struct pci_dev *dev, *bridge = bus->self;
 
@@ -2260,12 +2294,17 @@ void pci_assign_unassigned_resources(void)
 
 void pci_assign_unassigned_bridge_resources(struct pci_dev *bridge)
 {
-	struct pci_bus *parent = bridge->subordinate;
+	struct pci_bus *__safec_nullable parent_opt = bridge->subordinate;
+	struct pci_bus *parent;
 	/* List of resources that want additional resources */
 	LIST_HEAD(add_list);
 	int tried_times = 0;
 	LIST_HEAD(fail_head);
 	int ret;
+
+	if (!parent_opt)
+		return;
+	parent = parent_opt;
 
 	while (1) {
 		__pci_bus_size_bridges(parent, &add_list);
@@ -2316,9 +2355,15 @@ static int pbus_reassign_bridge_resources(struct pci_bus *bus, struct resource *
 	unsigned int i;
 	int ret = 0;
 
-	while (!pci_is_root_bus(bus)) {
-		bridge = bus->self;
-		res = pbus_select_window(bus, res);
+	struct pci_bus *__safec_nullable cur = bus;
+
+	while (cur && !pci_is_root_bus(cur)) {
+		struct pci_dev *__safec_nullable cur_self = cur->self;
+
+		if (!cur_self)
+			break;
+		bridge = cur_self;
+		res = pbus_select_window(cur, res);
 		if (!res)
 			break;
 
@@ -2339,10 +2384,10 @@ static int pbus_reassign_bridge_resources(struct pci_bus *bus, struct resource *
 				 res_name, res);
 		}
 
-		bus = bus->parent;
+		cur = cur->parent;
 	}
 
-	if (!bridge)
+	if (!bridge || !bridge->subordinate)
 		return -ENOENT;
 
 	__pci_bus_size_bridges(bridge->subordinate, &add_list);
@@ -2486,7 +2531,7 @@ void pci_assign_unassigned_bus_resources(struct pci_bus *bus)
 
 	down_read(&pci_bus_sem);
 	for_each_pci_bridge(dev, bus)
-		if (pci_has_subordinate(dev))
+		if (pci_has_subordinate(dev) && dev->subordinate)
 			__pci_bus_size_bridges(dev->subordinate, &add_list);
 	up_read(&pci_bus_sem);
 	__pci_bus_assign_resources(bus, &add_list, NULL);

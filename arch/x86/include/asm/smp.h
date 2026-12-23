@@ -16,8 +16,17 @@ DECLARE_PER_CPU_READ_MOSTLY(cpumask_var_t, cpu_die_map);
 DECLARE_PER_CPU_READ_MOSTLY(cpumask_var_t, cpu_llc_shared_map);
 DECLARE_PER_CPU_READ_MOSTLY(cpumask_var_t, cpu_l2c_shared_map);
 
+#if defined(__SAFE_C__) && defined(CONFIG_SMP)
+DECLARE_PER_CPU_READ_MOSTLY(u32, x86_cpu_to_apicid);
+__unsafe extern u32 *x86_cpu_to_apicid_early_ptr;
+__unsafe extern u32 x86_cpu_to_apicid_early_map[NR_CPUS];
+DECLARE_PER_CPU_READ_MOSTLY(u32, x86_cpu_to_acpiid);
+__unsafe extern u32 *x86_cpu_to_acpiid_early_ptr;
+__unsafe extern u32 x86_cpu_to_acpiid_early_map[NR_CPUS];
+#else
 DECLARE_EARLY_PER_CPU_READ_MOSTLY(u32, x86_cpu_to_apicid);
 DECLARE_EARLY_PER_CPU_READ_MOSTLY(u32, x86_cpu_to_acpiid);
+#endif
 
 struct task_struct;
 
@@ -135,15 +144,31 @@ __visible void smp_call_function_single_interrupt(struct pt_regs *r);
  * This function is needed by all SMP systems. It must _always_ be valid
  * from the initial startup.
  */
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline int __safec_raw_smp_processor_id(void)
+{
+	return this_cpu_read(cpu_number);
+}
+__unsafe static __always_inline int __safec_smp_processor_id(void)
+{
+	return __this_cpu_read(cpu_number);
+}
+#pragma clang diagnostic pop
+#define raw_smp_processor_id()  __safec_raw_smp_processor_id()
+#define __smp_processor_id()    __safec_smp_processor_id()
+#else
 #define raw_smp_processor_id()  this_cpu_read(cpu_number)
 #define __smp_processor_id() __this_cpu_read(cpu_number)
+#endif
 
-static inline struct cpumask *cpu_llc_shared_mask(int cpu)
+__unsafe static inline struct cpumask *cpu_llc_shared_mask(int cpu)
 {
 	return per_cpu(cpu_llc_shared_map, cpu);
 }
 
-static inline struct cpumask *cpu_l2c_shared_mask(int cpu)
+__unsafe static inline struct cpumask *cpu_l2c_shared_mask(int cpu)
 {
 	return per_cpu(cpu_l2c_shared_map, cpu);
 }

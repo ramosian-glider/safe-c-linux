@@ -220,13 +220,19 @@ EXPORT_SYMBOL_GPL(eeprom_93cx6_read);
 void eeprom_93cx6_multiread(struct eeprom_93cx6 *eeprom, const u8 word,
 	__le16 *data, const u16 words)
 {
+#ifdef __SAFE_C__
+	__le16 *__bidi_indexable out;
+	__unsafe { out = __unsafe_forge_bidi_indexable(__le16 *, data, words * sizeof(*data)); }
+#else
+	__le16 *out = data;
+#endif
 	unsigned int i;
 	u16 tmp;
 
 	for (i = 0; i < words; i++) {
 		tmp = 0;
 		eeprom_93cx6_read(eeprom, word + i, &tmp);
-		data[i] = cpu_to_le16(tmp);
+		out[i] = cpu_to_le16(tmp);
 	}
 }
 EXPORT_SYMBOL_GPL(eeprom_93cx6_multiread);
@@ -289,10 +295,16 @@ EXPORT_SYMBOL_GPL(eeprom_93cx6_readb);
 void eeprom_93cx6_multireadb(struct eeprom_93cx6 *eeprom, const u8 byte,
 	u8 *data, const u16 bytes)
 {
+#ifdef __SAFE_C__
+	u8 *__bidi_indexable out;
+	__unsafe { out = __unsafe_forge_bidi_indexable(u8 *, data, bytes); }
+#else
+	u8 *out = data;
+#endif
 	unsigned int i;
 
 	for (i = 0; i < bytes; i++)
-		eeprom_93cx6_readb(eeprom, byte + i, &data[i]);
+		eeprom_93cx6_readb(eeprom, byte + i, &out[i]);
 }
 EXPORT_SYMBOL_GPL(eeprom_93cx6_multireadb);
 

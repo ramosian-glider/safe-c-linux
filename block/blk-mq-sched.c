@@ -47,26 +47,35 @@ void __blk_mq_sched_restart(struct blk_mq_hw_ctx *hctx)
 static int sched_rq_cmp(void *priv, const struct list_head *a,
 			const struct list_head *b)
 {
-	struct request *rqa = container_of(a, struct request, queuelist);
-	struct request *rqb = container_of(b, struct request, queuelist);
+	struct request *rqa;
+	struct request *rqb;
+
+	__unsafe {
+		rqa = container_of(a, struct request, queuelist);
+		rqb = container_of(b, struct request, queuelist);
+	}
 
 	return rqa->mq_hctx > rqb->mq_hctx;
 }
 
 static bool blk_mq_dispatch_hctx_list(struct list_head *rq_list)
 {
-	struct blk_mq_hw_ctx *hctx =
-		list_first_entry(rq_list, struct request, queuelist)->mq_hctx;
+	struct blk_mq_hw_ctx *hctx;
 	struct request *rq;
 	LIST_HEAD(hctx_list);
 
-	list_for_each_entry(rq, rq_list, queuelist) {
-		if (rq->mq_hctx != hctx) {
-			list_cut_before(&hctx_list, rq_list, &rq->queuelist);
-			goto dispatch;
+	__unsafe {
+		hctx = list_first_entry(rq_list, struct request,
+					queuelist)->mq_hctx;
+		list_for_each_entry(rq, rq_list, queuelist) {
+			if (rq->mq_hctx != hctx) {
+				list_cut_before(&hctx_list, rq_list,
+						&rq->queuelist);
+				goto dispatch;
+			}
 		}
+		list_splice_tail_init(rq_list, &hctx_list);
 	}
-	list_splice_tail_init(rq_list, &hctx_list);
 
 dispatch:
 	return blk_mq_dispatch_rq_list(hctx, &hctx_list, false);
@@ -134,7 +143,7 @@ static int __blk_mq_do_dispatch_sched(struct blk_mq_hw_ctx *hctx)
 		 * if this rq won't be queued to driver via .queue_rq()
 		 * in blk_mq_dispatch_rq_list().
 		 */
-		list_add_tail(&rq->queuelist, &rq_list);
+		__unsafe { list_add_tail(&rq->queuelist, &rq_list); }
 		count++;
 		if (rq->mq_hctx != hctx)
 			multi_hctxs = true;
@@ -160,7 +169,7 @@ static int __blk_mq_do_dispatch_sched(struct blk_mq_hw_ctx *hctx)
 		 * Sort the requests in the list according to their hctx,
 		 * dispatch batching requests from same hctx at a time.
 		 */
-		list_sort(NULL, &rq_list, sched_rq_cmp);
+		__unsafe { list_sort(NULL, &rq_list, sched_rq_cmp); }
 		do {
 			dispatched |= blk_mq_dispatch_hctx_list(&rq_list);
 		} while (!list_empty(&rq_list));
@@ -199,7 +208,11 @@ static struct blk_mq_ctx *blk_mq_next_ctx(struct blk_mq_hw_ctx *hctx,
 	if (++idx == hctx->nr_ctx)
 		idx = 0;
 
-	return hctx->ctxs[idx];
+	__unsafe {
+		struct blk_mq_ctx *__single *__unsafe_indexable ctxs =
+			(struct blk_mq_ctx *__single *__unsafe_indexable)hctx->ctxs;
+		return ctxs[idx];
+	}
 }
 
 /*
@@ -254,7 +267,7 @@ static int blk_mq_do_dispatch_ctx(struct blk_mq_hw_ctx *hctx)
 		 * if this rq won't be queued to driver via .queue_rq()
 		 * in blk_mq_dispatch_rq_list().
 		 */
-		list_add(&rq->queuelist, &rq_list);
+		__unsafe { list_add(&rq->queuelist, &rq_list); }
 
 		/* round robin for fair dispatch */
 		ctx = blk_mq_next_ctx(hctx, rq->mq_ctx);
@@ -381,7 +394,7 @@ static void blk_mq_sched_tags_teardown(struct request_queue *q, unsigned int fla
 	unsigned long i;
 
 	queue_for_each_hw_ctx(q, hctx, i)
-		hctx->sched_tags = NULL;
+		__unsafe { hctx->sched_tags = NULL; }
 
 	if (blk_mq_is_shared_tags(flags))
 		q->sched_shared_tags = NULL;
@@ -450,7 +463,7 @@ void blk_mq_free_sched_res_batch(struct xarray *elv_tbl,
 		struct blk_mq_tag_set *set)
 {
 	struct request_queue *q;
-	struct elv_change_ctx *ctx;
+	struct elv_change_ctx *__single ctx;
 
 	lockdep_assert_held_write(&set->update_nr_hwq_lock);
 
@@ -463,7 +476,7 @@ void blk_mq_free_sched_res_batch(struct xarray *elv_tbl,
 		 * concurrently.
 		 */
 		if (q->elevator) {
-			ctx = xa_load(elv_tbl, q->id);
+			__unsafe { ctx = xa_load(elv_tbl, q->id); }
 			if (!ctx) {
 				WARN_ON_ONCE(1);
 				continue;
@@ -476,11 +489,13 @@ void blk_mq_free_sched_res_batch(struct xarray *elv_tbl,
 void blk_mq_free_sched_ctx_batch(struct xarray *elv_tbl)
 {
 	unsigned long i;
-	struct elv_change_ctx *ctx;
+	struct elv_change_ctx *__single ctx;
 
-	xa_for_each(elv_tbl, i, ctx) {
-		xa_erase(elv_tbl, i);
-		kfree(ctx);
+	__unsafe {
+		xa_for_each(elv_tbl, i, ctx) {
+			xa_erase(elv_tbl, i);
+			kfree(ctx);
+		}
 	}
 }
 
@@ -497,15 +512,17 @@ int blk_mq_alloc_sched_ctx_batch(struct xarray *elv_tbl,
 		if (!ctx)
 			return -ENOMEM;
 
-		if (xa_insert(elv_tbl, q->id, ctx, GFP_KERNEL)) {
-			kfree(ctx);
-			return -ENOMEM;
+		__unsafe {
+			if (xa_insert(elv_tbl, q->id, ctx, GFP_KERNEL)) {
+				kfree(ctx);
+				return -ENOMEM;
+			}
 		}
 	}
 	return 0;
 }
 
-struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+struct elevator_tags *__safec_nullable blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
 		unsigned int nr_hw_queues, unsigned int nr_requests)
 {
 	unsigned int nr_tags;
@@ -522,21 +539,30 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
 	if (!et)
 		return NULL;
 
+#ifdef __SAFE_C__
+	et->nr_tags = nr_tags;
+#endif
 	et->nr_requests = nr_requests;
 	et->nr_hw_queues = nr_hw_queues;
 
 	if (blk_mq_is_shared_tags(set->flags)) {
+		struct blk_mq_tags *__safec_nullable tags;
+
 		/* Shared tags are stored at index 0 in @tags. */
-		et->tags[0] = blk_mq_alloc_map_and_rqs(set, BLK_MQ_NO_HCTX_IDX,
-					MAX_SCHED_RQ);
-		if (!et->tags[0])
+		tags = blk_mq_alloc_map_and_rqs(set, BLK_MQ_NO_HCTX_IDX,
+						MAX_SCHED_RQ);
+		if (!tags)
 			goto out;
+		et->tags[0] = tags;
 	} else {
 		for (i = 0; i < et->nr_hw_queues; i++) {
-			et->tags[i] = blk_mq_alloc_map_and_rqs(set, i,
-					et->nr_requests);
-			if (!et->tags[i])
+			struct blk_mq_tags *__safec_nullable tags;
+
+			tags = blk_mq_alloc_map_and_rqs(set, i,
+							et->nr_requests);
+			if (!tags)
 				goto out_unwind;
+			et->tags[i] = tags;
 		}
 	}
 
@@ -573,7 +599,7 @@ int blk_mq_alloc_sched_res(struct request_queue *q,
 int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
 		struct blk_mq_tag_set *set, unsigned int nr_hw_queues)
 {
-	struct elv_change_ctx *ctx;
+	struct elv_change_ctx *__single ctx;
 	struct request_queue *q;
 	int ret = -ENOMEM;
 
@@ -588,7 +614,7 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
 		 * concurrently.
 		 */
 		if (q->elevator) {
-			ctx = xa_load(elv_tbl, q->id);
+			__unsafe { ctx = xa_load(elv_tbl, q->id); }
 			if (WARN_ON_ONCE(!ctx)) {
 				ret = -ENOENT;
 				goto out_unwind;
@@ -605,7 +631,7 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
 out_unwind:
 	list_for_each_entry_continue_reverse(q, &set->tag_list, tag_set_list) {
 		if (q->elevator) {
-			ctx = xa_load(elv_tbl, q->id);
+			__unsafe { ctx = xa_load(elv_tbl, q->id); }
 			if (ctx)
 				blk_mq_free_sched_res(&ctx->res,
 						ctx->type, set);
@@ -628,6 +654,11 @@ int blk_mq_init_sched(struct request_queue *q, struct elevator_type *e,
 	eq = elevator_alloc(q, e, res);
 	if (!eq)
 		return -ENOMEM;
+
+	if (WARN_ON_ONCE(!et)) {
+		kobject_put(&eq->kobj);
+		return -EINVAL;
+	}
 
 	q->nr_requests = et->nr_requests;
 
@@ -697,7 +728,7 @@ void blk_mq_exit_sched(struct request_queue *q, struct elevator_queue *e)
 	queue_for_each_hw_ctx(q, hctx, i) {
 		if (e->type->ops.exit_hctx && hctx->sched_data) {
 			e->type->ops.exit_hctx(hctx, i);
-			hctx->sched_data = NULL;
+			__unsafe { hctx->sched_data = NULL; }
 		}
 		flags = hctx->flags;
 	}

@@ -36,8 +36,10 @@ static inline int nf_inet_addr_cmp(const union nf_inet_addr *a1,
 				   const union nf_inet_addr *a2)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
-	const unsigned long *ul1 = (const unsigned long *)a1;
-	const unsigned long *ul2 = (const unsigned long *)a2;
+	unsigned long ul1[2], ul2[2];
+
+	memcpy(ul1, a1, sizeof(ul1));
+	memcpy(ul2, a2, sizeof(ul2));
 
 	return ((ul1[0] ^ ul2[0]) | (ul1[1] ^ ul2[1])) == 0UL;
 #else
@@ -53,12 +55,13 @@ static inline void nf_inet_addr_mask(const union nf_inet_addr *a1,
 				     const union nf_inet_addr *mask)
 {
 #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS) && BITS_PER_LONG == 64
-	const unsigned long *ua = (const unsigned long *)a1;
-	unsigned long *ur = (unsigned long *)result;
-	const unsigned long *um = (const unsigned long *)mask;
+	unsigned long ua[2], um[2], ur[2];
 
+	memcpy(ua, a1, sizeof(ua));
+	memcpy(um, mask, sizeof(um));
 	ur[0] = ua[0] & um[0];
 	ur[1] = ua[1] & um[1];
+	memcpy(result, ur, sizeof(ur));
 #else
 	result->all[0] = a1->all[0] & mask->all[0];
 	result->all[1] = a1->all[1] & mask->all[1];

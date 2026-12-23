@@ -79,8 +79,10 @@ struct sk_skb_cb {
 
 static inline struct strp_msg *strp_msg(struct sk_buff *skb)
 {
-	return (struct strp_msg *)((void *)skb->cb +
-		offsetof(struct sk_skb_cb, strp));
+	__unsafe {
+		return (struct strp_msg *)((void *)skb->cb +
+			offsetof(struct sk_skb_cb, strp));
+	}
 }
 
 /* Structure for an attached lower socket */

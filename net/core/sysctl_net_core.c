@@ -104,22 +104,31 @@ DEFINE_MUTEX(rps_default_mask_mutex);
 static int rps_default_mask_sysctl(const struct ctl_table *table, int write,
 				   void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct net *net = (struct net *)table->data;
+	struct net *net;
 	struct cpumask *mask;
 	int err = 0;
 
+	__unsafe {
+		net = table->data ? (struct net *)table->data : &init_net;
+	}
 	mutex_lock(&rps_default_mask_mutex);
-	mask = net->core.rps_default_mask;
+	__unsafe {
+		mask = net->core.rps_default_mask;
+	}
 	if (write) {
 		if (!mask) {
 			mask = kzalloc(cpumask_size(), GFP_KERNEL);
-			net->core.rps_default_mask = mask;
+			__unsafe {
+				net->core.rps_default_mask = mask;
+			}
 		}
 		err = -ENOMEM;
 		if (!mask)
 			goto done;
 
-		err = cpumask_parse(buffer, mask);
+		__unsafe {
+			err = cpumask_parse(buffer, mask);
+		}
 		if (err)
 			goto done;
 
@@ -127,8 +136,10 @@ static int rps_default_mask_sysctl(const struct ctl_table *table, int write,
 		if (err)
 			goto done;
 	} else {
-		err = dump_cpumask(buffer, lenp, ppos,
-				   mask ?: cpu_none_mask);
+		__unsafe {
+			err = dump_cpumask(buffer, lenp, ppos,
+					   mask ?: cpu_none_mask);
+		}
 	}
 
 done:
@@ -139,8 +150,8 @@ done:
 static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 				void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct rps_sock_flow_table *o_sock_table, *sock_table;
-	static DEFINE_MUTEX(sock_flow_mutex);
+	struct rps_sock_flow_table *__single o_sock_table, *__single sock_table;
+	__unsafe static DEFINE_MUTEX(sock_flow_mutex);
 	rps_tag_ptr o_tag_ptr, tag_ptr;
 	unsigned int orig_size, size;
 	struct ctl_table tmp = {
@@ -148,7 +159,7 @@ static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 		.maxlen = sizeof(size),
 		.mode = table->mode
 	};
-	void *tofree = NULL;
+	void *__single __safec_nullable tofree = NULL;
 	int ret, i;
 	u8 log;
 
@@ -157,7 +168,9 @@ static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 	o_tag_ptr = tag_ptr = net_hotdata.rps_sock_flow_table;
 
 	size = o_tag_ptr ? rps_tag_to_mask(o_tag_ptr) + 1 : 0;
-	o_sock_table = rps_tag_to_table(o_tag_ptr);
+	__unsafe {
+		o_sock_table = rps_tag_to_table(o_tag_ptr);
+	}
 	orig_size = size;
 
 	ret = proc_dointvec(&tmp, write, buffer, lenp, ppos);
@@ -174,8 +187,10 @@ static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 		sock_table = o_sock_table;
 		size = roundup_pow_of_two(size);
 		if (size != orig_size) {
-			sock_table = vmalloc_huge(size * sizeof(*sock_table),
-						  GFP_KERNEL);
+			__unsafe {
+				sock_table = vmalloc_huge(size * sizeof(*sock_table),
+							  GFP_KERNEL);
+			}
 			if (!sock_table) {
 				mutex_unlock(&sock_flow_mutex);
 				return -ENOMEM;
@@ -186,8 +201,13 @@ static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 			tag_ptr = (rps_tag_ptr)sock_table | log;
 		}
 
-		for (i = 0; i < size; i++)
-			sock_table[i].ent = RPS_NO_CPU;
+		__unsafe {
+			struct rps_sock_flow_table *__unsafe_indexable st =
+				(struct rps_sock_flow_table *__unsafe_indexable)sock_table;
+
+			for (i = 0; i < size; i++)
+				st[i].ent = RPS_NO_CPU;
+		}
 	} else {
 		sock_table = NULL;
 		tag_ptr = 0UL;
@@ -208,7 +228,9 @@ static int rps_sock_flow_sysctl(const struct ctl_table *table, int write,
 unlock:
 	mutex_unlock(&sock_flow_mutex);
 
-	kvfree_rcu_mightsleep(tofree);
+	__unsafe {
+		kvfree_rcu_mightsleep(tofree);
+	}
 	return ret;
 }
 #endif /* CONFIG_RPS */
@@ -228,19 +250,25 @@ static int flow_limit_cpu_sysctl(const struct ctl_table *table, int write,
 		return -ENOMEM;
 
 	if (write) {
-		ret = cpumask_parse(buffer, mask);
+		__unsafe {
+			ret = cpumask_parse(buffer, mask);
+		}
 		if (ret)
 			goto done;
 
 		mutex_lock(&flow_limit_update_mutex);
 		len = sizeof(*cur) + netdev_flow_limit_table_len;
 		for_each_possible_cpu(i) {
-			sd = &per_cpu(softnet_data, i);
+			__unsafe {
+				sd = &per_cpu(softnet_data, i);
+			}
 			cur = rcu_dereference_protected(sd->flow_limit,
 				     lockdep_is_held(&flow_limit_update_mutex));
 			if (cur && !cpumask_test_cpu(i, mask)) {
-				RCU_INIT_POINTER(sd->flow_limit, NULL);
-				kfree_rcu(cur, rcu);
+				__unsafe {
+					RCU_INIT_POINTER(sd->flow_limit, NULL);
+					kfree_rcu(cur, rcu);
+				}
 			} else if (!cur && cpumask_test_cpu(i, mask)) {
 				cur = kzalloc_node(len, GFP_KERNEL,
 						   cpu_to_node(i));
@@ -259,7 +287,9 @@ write_unlock:
 		cpumask_clear(mask);
 		rcu_read_lock();
 		for_each_possible_cpu(i) {
-			sd = &per_cpu(softnet_data, i);
+			__unsafe {
+				sd = &per_cpu(softnet_data, i);
+			}
 			if (rcu_dereference(sd->flow_limit))
 				cpumask_set_cpu(i, mask);
 		}
@@ -276,17 +306,19 @@ done:
 static int flow_limit_table_len_sysctl(const struct ctl_table *table, int write,
 				       void *buffer, size_t *lenp, loff_t *ppos)
 {
-	unsigned int old, *ptr;
+	unsigned int old, *__single ptr;
 	int ret;
 
 	mutex_lock(&flow_limit_update_mutex);
 
-	ptr = table->data;
-	old = *ptr;
-	ret = proc_dointvec(table, write, buffer, lenp, ppos);
-	if (!ret && write && !is_power_of_2(*ptr)) {
-		*ptr = old;
-		ret = -EINVAL;
+	__unsafe {
+		ptr = table->data;
+		old = *ptr;
+		ret = proc_dointvec(table, write, buffer, lenp, ppos);
+		if (!ret && write && !is_power_of_2(*ptr)) {
+			*ptr = old;
+			ret = -EINVAL;
+		}
 	}
 
 	mutex_unlock(&flow_limit_update_mutex);
@@ -317,7 +349,7 @@ static int set_default_qdisc(const struct ctl_table *table, int write,
 static int proc_do_dev_weight(const struct ctl_table *table, int write,
 			   void *buffer, size_t *lenp, loff_t *ppos)
 {
-	static DEFINE_MUTEX(dev_weight_mutex);
+	__unsafe static DEFINE_MUTEX(dev_weight_mutex);
 	int ret, weight;
 
 	mutex_lock(&dev_weight_mutex);
@@ -358,7 +390,7 @@ static int proc_do_rss_key(const struct ctl_table *table, int write,
 static int proc_do_skb_defer_max(const struct ctl_table *table, int write,
 		 void *buffer, size_t *lenp, loff_t *ppos)
 {
-	static DEFINE_MUTEX(skb_defer_max_mutex);
+	__unsafe static DEFINE_MUTEX(skb_defer_max_mutex);
 	int ret, oval, nval;
 
 	mutex_lock(&skb_defer_max_mutex);
@@ -697,7 +729,7 @@ static const struct ctl_table netns_core_table[] = {
 #if IS_ENABLED(CONFIG_RPS)
 	{
 		.procname	= "rps_default_mask",
-		.data		= &init_net,
+		.data		= NULL,
 		.mode		= 0644,
 		.proc_handler	= rps_default_mask_sysctl
 	},
@@ -791,18 +823,20 @@ static const struct ctl_table netns_core_table[] = {
 
 static int __init fb_tunnels_only_for_init_net_sysctl_setup(char *str)
 {
-	/* fallback tunnels for initns only */
-	if (!strncmp(str, "initns", 6))
-		sysctl_fb_tunnels_only_for_init_net = 1;
-	/* no fallback tunnels anywhere */
-	else if (!strncmp(str, "none", 4))
-		sysctl_fb_tunnels_only_for_init_net = 2;
+	__unsafe {
+		/* fallback tunnels for initns only */
+		if (!strncmp(str, "initns", 6))
+			sysctl_fb_tunnels_only_for_init_net = 1;
+		/* no fallback tunnels anywhere */
+		else if (!strncmp(str, "none", 4))
+			sysctl_fb_tunnels_only_for_init_net = 2;
+	}
 
 	return 1;
 }
 __setup("fb_tunnels=", fb_tunnels_only_for_init_net_sysctl_setup);
 
-static const struct ctl_table *netns_core_table_dup(struct net *net)
+static const struct ctl_table *__safec_nullable netns_core_table_dup(struct net *net)
 {
 	size_t table_size = ARRAY_SIZE(netns_core_table);
 	struct ctl_table *tbl;
@@ -816,7 +850,15 @@ static const struct ctl_table *netns_core_table_dup(struct net *net)
 		if (tbl[i].data == &sysctl_wmem_max)
 			break;
 
-		tbl[i].data += (char *)net - (char *)&init_net;
+		__unsafe {
+			if (!tbl[i].data) {
+				tbl[i].data = net;
+			} else {
+				char *__unsafe_indexable d = (char *__unsafe_indexable)tbl[i].data;
+
+				tbl[i].data = __unsafe_forge_single(void *, d + ((char *)net - (char *)&init_net));
+			}
+		}
 	}
 	for (; i < table_size; ++i)
 		tbl[i].mode &= ~0222;

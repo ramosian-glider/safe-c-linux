@@ -13,7 +13,8 @@
  */
 
 struct optimistic_spin_node {
-	struct optimistic_spin_node *next, *prev;
+	struct optimistic_spin_node *__safec_nullable next;
+	struct optimistic_spin_node *prev;
 	int locked; /* 1 if lock acquired */
 	int cpu; /* encoded CPU # + 1 value */
 };
@@ -50,7 +51,7 @@ static inline struct optimistic_spin_node *decode_cpu(int encoded_cpu_val)
  * For osq_unlock() there is never a previous node and old_cpu is
  * set to OSQ_UNLOCKED_VAL.
  */
-static inline struct optimistic_spin_node *
+static inline struct optimistic_spin_node *__safec_nullable
 osq_wait_next(struct optimistic_spin_queue *lock,
 	      struct optimistic_spin_node *node,
 	      int old_cpu)
@@ -79,7 +80,7 @@ osq_wait_next(struct optimistic_spin_queue *lock,
 		 * wait for a new @node->next from its Step-C.
 		 */
 		if (node->next) {
-			struct optimistic_spin_node *next;
+			struct optimistic_spin_node *__safec_nullable next;
 
 			next = xchg(&node->next, NULL);
 			if (next)
@@ -136,7 +137,8 @@ static inline void osq_link_next(struct optimistic_spin_node *prev,
 bool osq_lock(struct optimistic_spin_queue *lock)
 {
 	struct optimistic_spin_node *node = this_cpu_ptr(&osq_node);
-	struct optimistic_spin_node *prev, *next;
+	struct optimistic_spin_node *prev;
+	struct optimistic_spin_node *__safec_nullable next;
 	int curr = encode_cpu(smp_processor_id());
 	int old;
 
@@ -239,7 +241,8 @@ bool osq_lock(struct optimistic_spin_queue *lock)
 
 void osq_unlock(struct optimistic_spin_queue *lock)
 {
-	struct optimistic_spin_node *node, *next;
+	struct optimistic_spin_node *node;
+	struct optimistic_spin_node *__safec_nullable next;
 	int curr = encode_cpu(smp_processor_id());
 
 	/*

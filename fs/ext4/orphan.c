@@ -12,16 +12,28 @@
 
 #define EXT4_MAX_ORPHAN_FILE_BLOCKS 512
 
+__unsafe static inline struct ext4_orphan_block *__bidi_indexable
+orphan_binfo(struct ext4_orphan_info *oi)
+{
+	return __unsafe_forge_bidi_indexable(struct ext4_orphan_block *,
+			oi->of_binfo,
+			(size_t)oi->of_blocks * sizeof(*oi->of_binfo));
+}
+
 static int ext4_orphan_file_add(handle_t *handle, struct inode *inode)
 {
 	int i, j, start;
 	struct ext4_orphan_info *oi = &EXT4_SB(inode->i_sb)->s_orphan_info;
+	struct ext4_orphan_block *__bidi_indexable binfo;
 	int ret = 0;
 	bool found = false;
-	__le32 *bdata;
+	__le32 *__bidi_indexable bdata;
 	int inodes_per_ob = ext4_inodes_per_orphan_block(inode->i_sb);
 	int looped = 0;
 
+	__unsafe {
+		binfo = orphan_binfo(oi);
+	}
 	/*
 	 * Find block with free orphan entry. Use CPU number for a naive hash
 	 * for a search start in the orphan file
@@ -29,7 +41,7 @@ static int ext4_orphan_file_add(handle_t *handle, struct inode *inode)
 	start = raw_smp_processor_id()*13 % oi->of_blocks;
 	i = start;
 	do {
-		if (atomic_dec_if_positive(&oi->of_binfo[i].ob_free_entries)
+		if (atomic_dec_if_positive(&binfo[i].ob_free_entries)
 		    >= 0) {
 			found = true;
 			break;
@@ -49,13 +61,17 @@ static int ext4_orphan_file_add(handle_t *handle, struct inode *inode)
 	}
 
 	ret = ext4_journal_get_write_access(handle, inode->i_sb,
-				oi->of_binfo[i].ob_bh, EXT4_JTR_ORPHAN_FILE);
+				binfo[i].ob_bh, EXT4_JTR_ORPHAN_FILE);
 	if (ret) {
-		atomic_inc(&oi->of_binfo[i].ob_free_entries);
+		atomic_inc(&binfo[i].ob_free_entries);
 		return ret;
 	}
 
-	bdata = (__le32 *)(oi->of_binfo[i].ob_bh->b_data);
+	__unsafe {
+		bdata = __unsafe_forge_bidi_indexable(__le32 *,
+				binfo[i].ob_bh->b_data,
+				(size_t)inodes_per_ob * sizeof(__le32));
+	}
 	/* Find empty slot in a block */
 	j = 0;
 	do {
@@ -68,7 +84,7 @@ static int ext4_orphan_file_add(handle_t *handle, struct inode *inode)
 			 * and bail. We'll use orphan list instead.
 			 */
 			if (looped > 3) {
-				atomic_inc(&oi->of_binfo[i].ob_free_entries);
+				atomic_inc(&binfo[i].ob_free_entries);
 				return -ENOSPC;
 			}
 			cond_resched();
@@ -85,7 +101,10 @@ static int ext4_orphan_file_add(handle_t *handle, struct inode *inode)
 	EXT4_I(inode)->i_orphan_idx = i * inodes_per_ob + j;
 	ext4_set_inode_state(inode, EXT4_STATE_ORPHAN_FILE);
 
-	return ext4_handle_dirty_metadata(handle, NULL, oi->of_binfo[i].ob_bh);
+	__unsafe {
+		return ext4_handle_dirty_metadata(handle, NULL,
+						  binfo[i].ob_bh);
+	}
 }
 
 /*
@@ -162,11 +181,16 @@ int ext4_orphan_add(handle_t *handle, struct inode *inode)
 		unlock_buffer(sbi->s_sbh);
 		dirty = true;
 	}
-	list_add(&EXT4_I(inode)->i_orphan, &sbi->s_orphan);
+	__unsafe {
+		list_add(&EXT4_I(inode)->i_orphan, &sbi->s_orphan);
+	}
 	mutex_unlock(&sbi->s_orphan_lock);
 
 	if (dirty) {
-		err = ext4_handle_dirty_metadata(handle, NULL, sbi->s_sbh);
+		__unsafe {
+			err = ext4_handle_dirty_metadata(handle, NULL,
+							 sbi->s_sbh);
+		}
 		rc = ext4_mark_iloc_dirty(handle, inode, &iloc);
 		if (!err)
 			err = rc;
@@ -177,7 +201,9 @@ int ext4_orphan_add(handle_t *handle, struct inode *inode)
 			 * list entries can cause panics at unmount time.
 			 */
 			mutex_lock(&sbi->s_orphan_lock);
-			list_del_init(&EXT4_I(inode)->i_orphan);
+			__unsafe {
+				list_del_init(&EXT4_I(inode)->i_orphan);
+			}
 			mutex_unlock(&sbi->s_orphan_lock);
 		}
 	} else
@@ -195,7 +221,8 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_orphan_add);
 static int ext4_orphan_file_del(handle_t *handle, struct inode *inode)
 {
 	struct ext4_orphan_info *oi = &EXT4_SB(inode->i_sb)->s_orphan_info;
-	__le32 *bdata;
+	struct ext4_orphan_block *__bidi_indexable binfo;
+	__le32 *__bidi_indexable bdata;
 	int blk, off;
 	int inodes_per_ob = ext4_inodes_per_orphan_block(inode->i_sb);
 	int ret = 0;
@@ -207,18 +234,30 @@ static int ext4_orphan_file_del(handle_t *handle, struct inode *inode)
 	if (WARN_ON_ONCE(blk >= oi->of_blocks))
 		goto out;
 
+	__unsafe {
+		binfo = orphan_binfo(oi);
+	}
 	ret = ext4_journal_get_write_access(handle, inode->i_sb,
-				oi->of_binfo[blk].ob_bh, EXT4_JTR_ORPHAN_FILE);
+				binfo[blk].ob_bh, EXT4_JTR_ORPHAN_FILE);
 	if (ret)
 		goto out;
 
-	bdata = (__le32 *)(oi->of_binfo[blk].ob_bh->b_data);
+	__unsafe {
+		bdata = __unsafe_forge_bidi_indexable(__le32 *,
+				binfo[blk].ob_bh->b_data,
+				(size_t)inodes_per_ob * sizeof(__le32));
+	}
 	bdata[off] = 0;
-	atomic_inc(&oi->of_binfo[blk].ob_free_entries);
-	ret = ext4_handle_dirty_metadata(handle, NULL, oi->of_binfo[blk].ob_bh);
+	atomic_inc(&binfo[blk].ob_free_entries);
+	__unsafe {
+		ret = ext4_handle_dirty_metadata(handle, NULL,
+						 binfo[blk].ob_bh);
+	}
 out:
 	ext4_clear_inode_state(inode, EXT4_STATE_ORPHAN_FILE);
-	INIT_LIST_HEAD(&EXT4_I(inode)->i_orphan);
+	__unsafe {
+		INIT_LIST_HEAD(&EXT4_I(inode)->i_orphan);
+	}
 
 	return ret;
 }
@@ -247,8 +286,10 @@ int ext4_orphan_del(handle_t *handle, struct inode *inode)
 		return ext4_orphan_file_del(handle, inode);
 
 	/* Do this quick check before taking global s_orphan_lock. */
-	if (list_empty(&ei->i_orphan))
-		return 0;
+	__unsafe {
+		if (list_empty(&ei->i_orphan))
+			return 0;
+	}
 
 	if (handle) {
 		/* Grab inode buffer early before taking global s_orphan_lock */
@@ -258,8 +299,10 @@ int ext4_orphan_del(handle_t *handle, struct inode *inode)
 	mutex_lock(&sbi->s_orphan_lock);
 	ext4_debug("remove inode %llu from orphan list\n", inode->i_ino);
 
-	prev = ei->i_orphan.prev;
-	list_del_init(&ei->i_orphan);
+	__unsafe {
+		prev = ei->i_orphan.prev;
+		list_del_init(&ei->i_orphan);
+	}
 
 	/* If we're on an error path, we may not have a valid
 	 * transaction handle with which to update the orphan list on
@@ -285,11 +328,18 @@ int ext4_orphan_del(handle_t *handle, struct inode *inode)
 		ext4_superblock_csum_set(inode->i_sb);
 		unlock_buffer(sbi->s_sbh);
 		mutex_unlock(&sbi->s_orphan_lock);
-		err = ext4_handle_dirty_metadata(handle, NULL, sbi->s_sbh);
+		__unsafe {
+			err = ext4_handle_dirty_metadata(handle, NULL,
+							 sbi->s_sbh);
+		}
 	} else {
 		struct ext4_iloc iloc2;
-		struct inode *i_prev =
-			&list_entry(prev, struct ext4_inode_info, i_orphan)->vfs_inode;
+		struct inode *i_prev;
+
+		__unsafe {
+			i_prev = &list_entry(prev, struct ext4_inode_info,
+					     i_orphan)->vfs_inode;
+		}
 
 		ext4_debug("orphan inode %llu will point to %u\n",
 			  i_prev->i_ino, ino_next);
@@ -392,7 +442,6 @@ void ext4_orphan_cleanup(struct super_block *sb, struct ext4_super_block *es)
 #ifdef CONFIG_QUOTA
 	int quota_update = 0;
 #endif
-	__le32 *bdata;
 	struct ext4_orphan_info *oi = &EXT4_SB(sb)->s_orphan_info;
 	int inodes_per_ob = ext4_inodes_per_orphan_block(sb);
 
@@ -476,21 +525,41 @@ void ext4_orphan_cleanup(struct super_block *sb, struct ext4_super_block *es)
 			break;
 		}
 
-		list_add(&EXT4_I(inode)->i_orphan, &EXT4_SB(sb)->s_orphan);
+		__unsafe {
+			list_add(&EXT4_I(inode)->i_orphan,
+				 &EXT4_SB(sb)->s_orphan);
+		}
 		ext4_process_orphan(inode, &nr_truncates, &nr_orphans);
 	}
 
-	for (i = 0; i < oi->of_blocks; i++) {
-		bdata = (__le32 *)(oi->of_binfo[i].ob_bh->b_data);
-		for (j = 0; j < inodes_per_ob; j++) {
-			if (!bdata[j])
-				continue;
-			inode = ext4_orphan_get(sb, le32_to_cpu(bdata[j]));
-			if (IS_ERR(inode))
-				continue;
-			ext4_set_inode_state(inode, EXT4_STATE_ORPHAN_FILE);
-			EXT4_I(inode)->i_orphan_idx = i * inodes_per_ob + j;
-			ext4_process_orphan(inode, &nr_truncates, &nr_orphans);
+	if (oi->of_blocks) {
+		struct ext4_orphan_block *__bidi_indexable binfo;
+
+		__unsafe {
+			binfo = orphan_binfo(oi);
+		}
+		for (i = 0; i < oi->of_blocks; i++) {
+			__le32 *__bidi_indexable bdata;
+
+			__unsafe {
+				bdata = __unsafe_forge_bidi_indexable(__le32 *,
+					binfo[i].ob_bh->b_data,
+					(size_t)inodes_per_ob * sizeof(__le32));
+			}
+			for (j = 0; j < inodes_per_ob; j++) {
+				if (!bdata[j])
+					continue;
+				inode = ext4_orphan_get(sb,
+						le32_to_cpu(bdata[j]));
+				if (IS_ERR(inode))
+					continue;
+				ext4_set_inode_state(inode,
+						     EXT4_STATE_ORPHAN_FILE);
+				EXT4_I(inode)->i_orphan_idx =
+					i * inodes_per_ob + j;
+				ext4_process_orphan(inode, &nr_truncates,
+						    &nr_orphans);
+			}
 		}
 	}
 
@@ -517,11 +586,15 @@ void ext4_release_orphan_info(struct super_block *sb)
 {
 	int i;
 	struct ext4_orphan_info *oi = &EXT4_SB(sb)->s_orphan_info;
+	struct ext4_orphan_block *__bidi_indexable binfo;
 
 	if (!oi->of_blocks)
 		return;
+	__unsafe {
+		binfo = orphan_binfo(oi);
+	}
 	for (i = 0; i < oi->of_blocks; i++)
-		brelse(oi->of_binfo[i].ob_bh);
+		brelse(binfo[i].ob_bh);
 	kvfree(oi->of_binfo);
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_release_orphan_info);
@@ -530,8 +603,13 @@ static struct ext4_orphan_block_tail *ext4_orphan_block_tail(
 						struct super_block *sb,
 						struct buffer_head *bh)
 {
-	return (struct ext4_orphan_block_tail *)(bh->b_data + sb->s_blocksize -
-				sizeof(struct ext4_orphan_block_tail));
+	__unsafe {
+		return __unsafe_forge_single(struct ext4_orphan_block_tail *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      sb->s_blocksize) +
+			sb->s_blocksize -
+			sizeof(struct ext4_orphan_block_tail));
+	}
 }
 
 static int ext4_orphan_file_block_csum_verify(struct super_block *sb,
@@ -568,13 +646,16 @@ void ext4_orphan_file_block_trigger(struct jbd2_buffer_trigger_type *triggers,
 
 	csum = ext4_chksum(oi->of_csum_seed, (__u8 *)&dsk_block_nr,
 			   sizeof(dsk_block_nr));
-	csum = ext4_chksum(csum, (__u8 *)data, inodes_per_ob * sizeof(__u32));
+	__unsafe {
+		csum = ext4_chksum(csum, __unsafe_forge_single(__u8 *, data),
+				   inodes_per_ob * sizeof(__u32));
+	}
 	ot = ext4_orphan_block_tail(sb, bh);
 	ot->ob_checksum = cpu_to_le32(csum);
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_orphan_file_block_trigger);
 
-int ext4_init_orphan_info(struct super_block *sb)
+__unsafe int ext4_init_orphan_info(struct super_block *sb)
 {
 	struct ext4_orphan_info *oi = &EXT4_SB(sb)->s_orphan_info;
 	struct inode *inode;
@@ -582,7 +663,8 @@ int ext4_init_orphan_info(struct super_block *sb)
 	int ret;
 	int free;
 	int loaded = 0;
-	__le32 *bdata;
+	struct ext4_orphan_block *__bidi_indexable binfo;
+	__le32 *__bidi_indexable bdata;
 	int inodes_per_ob = ext4_inodes_per_orphan_block(sb);
 	struct ext4_orphan_block_tail *ot;
 	ino_t orphan_ino = le32_to_cpu(EXT4_SB(sb)->s_es->s_orphan_file_inum);
@@ -619,42 +701,45 @@ int ext4_init_orphan_info(struct super_block *sb)
 		ret = -ENOMEM;
 		goto out_put;
 	}
+	binfo = orphan_binfo(oi);
 	for (i = 0; i < oi->of_blocks; i++) {
-		oi->of_binfo[i].ob_bh = ext4_bread(NULL, inode, i, 0);
-		if (IS_ERR(oi->of_binfo[i].ob_bh)) {
-			ret = PTR_ERR(oi->of_binfo[i].ob_bh);
+		binfo[i].ob_bh = ext4_bread(NULL, inode, i, 0);
+		if (IS_ERR(binfo[i].ob_bh)) {
+			ret = PTR_ERR(binfo[i].ob_bh);
 			goto out_free;
 		}
-		if (!oi->of_binfo[i].ob_bh) {
+		if (!binfo[i].ob_bh) {
 			ret = -EIO;
 			goto out_free;
 		}
 		loaded++;
-		ot = ext4_orphan_block_tail(sb, oi->of_binfo[i].ob_bh);
+		ot = ext4_orphan_block_tail(sb, binfo[i].ob_bh);
 		if (le32_to_cpu(ot->ob_magic) != EXT4_ORPHAN_BLOCK_MAGIC) {
 			ext4_error(sb, "orphan file block %d: bad magic", i);
 			ret = -EIO;
 			goto out_free;
 		}
 		if (!ext4_orphan_file_block_csum_verify(sb,
-						oi->of_binfo[i].ob_bh)) {
+						binfo[i].ob_bh)) {
 			ext4_error(sb, "orphan file block %d: bad checksum", i);
 			ret = -EIO;
 			goto out_free;
 		}
-		bdata = (__le32 *)(oi->of_binfo[i].ob_bh->b_data);
+		bdata = __unsafe_forge_bidi_indexable(__le32 *,
+				binfo[i].ob_bh->b_data,
+				(size_t)inodes_per_ob * sizeof(__le32));
 		free = 0;
 		for (j = 0; j < inodes_per_ob; j++)
 			if (bdata[j] == 0)
 				free++;
-		atomic_set(&oi->of_binfo[i].ob_free_entries, free);
+		atomic_set(&binfo[i].ob_free_entries, free);
 	}
 	iput(inode);
 	return 0;
 out_free:
 	while (loaded > 0) {
 		loaded--;
-		brelse(oi->of_binfo[loaded].ob_bh);
+		brelse(binfo[loaded].ob_bh);
 	}
 	kvfree(oi->of_binfo);
 out_put:
@@ -666,13 +751,17 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_init_orphan_info);
 int ext4_orphan_file_empty(struct super_block *sb)
 {
 	struct ext4_orphan_info *oi = &EXT4_SB(sb)->s_orphan_info;
+	struct ext4_orphan_block *__bidi_indexable binfo;
 	int i;
 	int inodes_per_ob = ext4_inodes_per_orphan_block(sb);
 
 	if (!ext4_has_feature_orphan_file(sb))
 		return 1;
+	__unsafe {
+		binfo = orphan_binfo(oi);
+	}
 	for (i = 0; i < oi->of_blocks; i++)
-		if (atomic_read(&oi->of_binfo[i].ob_free_entries) !=
+		if (atomic_read(&binfo[i].ob_free_entries) !=
 		    inodes_per_ob)
 			return 0;
 	return 1;

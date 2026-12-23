@@ -36,7 +36,7 @@ struct cpu_stop_done {
 
 /* the actual stopper, one per every possible cpu, enabled on online cpus */
 struct cpu_stopper {
-	struct task_struct	*thread;
+	struct task_struct	*__safec_nullable thread;
 
 	raw_spinlock_t		lock;
 	bool			enabled;	/* is this stopper enabled? */
@@ -44,7 +44,7 @@ struct cpu_stopper {
 
 	struct cpu_stop_work	stop_work;	/* for stop_cpus */
 	unsigned long		caller;
-	cpu_stop_fn_t		fn;
+	cpu_stop_fn_t		__safec_nullable fn;
 };
 
 static DEFINE_PER_CPU(struct cpu_stopper, cpu_stopper);
@@ -100,11 +100,15 @@ static bool cpu_stop_queue_work(unsigned int cpu, struct cpu_stop_work *work)
 	enabled = stopper->enabled;
 	if (enabled)
 		__cpu_stop_queue_work(stopper, work);
-	else if (work->done)
-		cpu_stop_signal_done(work->done);
+	else {
+		struct cpu_stop_done *__safec_nullable done = work->done;
+
+		if (done)
+			cpu_stop_signal_done(done);
+	}
 	raw_spin_unlock_irqrestore(&stopper->lock, flags);
 
-	if (enabled)
+	if (enabled && stopper->thread)
 		wake_up_process(stopper->thread);
 	preempt_enable();
 
@@ -167,11 +171,11 @@ enum multi_stop_state {
 };
 
 struct multi_stop_data {
-	cpu_stop_fn_t		fn;
+	cpu_stop_fn_t		__safec_nullable fn;
 	void			*data;
 	/* Like num_online_cpus(), but hotplug cpu uses us, so we need this. */
 	unsigned int		num_threads;
-	const struct cpumask	*active_cpus;
+	const struct cpumask	*__safec_nullable active_cpus;
 
 	enum multi_stop_state	state;
 	atomic_t		thread_ack;
@@ -198,10 +202,22 @@ notrace void __weak stop_machine_yield(const struct cpumask *cpumask)
 	cpu_relax();
 }
 
+__unsafe static __always_inline void *
+safec_msdata_to_void(struct multi_stop_data *msdata)
+{
+	return msdata;
+}
+
+__unsafe static __always_inline struct multi_stop_data *
+safec_void_to_msdata(void *data)
+{
+	return data;
+}
+
 /* This is the cpu_stop function which stops the CPU. */
 static int multi_cpu_stop(void *data)
 {
-	struct multi_stop_data *msdata = data;
+	struct multi_stop_data *msdata = safec_void_to_msdata(data);
 	enum multi_stop_state newstate, curstate = MULTI_STOP_NONE;
 	int cpu = smp_processor_id(), err = 0;
 	const struct cpumask *cpumask;
@@ -214,11 +230,13 @@ static int multi_cpu_stop(void *data)
 	 */
 	local_save_flags(flags);
 
-	if (!msdata->active_cpus) {
+	const struct cpumask *__safec_nullable active_opt = msdata->active_cpus;
+
+	if (!active_opt) {
 		cpumask = cpu_online_mask;
 		is_active = cpu == cpumask_first(cpumask);
 	} else {
-		cpumask = msdata->active_cpus;
+		cpumask = active_opt;
 		is_active = cpumask_test_cpu(cpu, cpumask);
 	}
 
@@ -226,7 +244,9 @@ static int multi_cpu_stop(void *data)
 	do {
 		/* Chill out and ensure we re-read multi_stop_state. */
 		stop_machine_yield(cpumask);
-		newstate = READ_ONCE(msdata->state);
+		__unsafe {
+			newstate = *(volatile enum multi_stop_state *)&msdata->state;
+		}
 		if (newstate != curstate) {
 			curstate = newstate;
 			switch (curstate) {
@@ -235,7 +255,7 @@ static int multi_cpu_stop(void *data)
 				hard_irq_disable();
 				break;
 			case MULTI_STOP_RUN:
-				if (is_active)
+				if (is_active && msdata->fn)
 					err = msdata->fn(msdata->data);
 				break;
 			default:
@@ -315,8 +335,10 @@ unlock:
 	}
 
 	if (!err) {
-		wake_up_process(stopper1->thread);
-		wake_up_process(stopper2->thread);
+		if (stopper1->thread)
+			wake_up_process(stopper1->thread);
+		if (stopper2->thread)
+			wake_up_process(stopper2->thread);
 	}
 	preempt_enable();
 
@@ -346,12 +368,14 @@ int stop_two_cpus(unsigned int cpu1, unsigned int cpu2, cpu_stop_fn_t fn, void *
 		.active_cpus = cpumask_of(cpu1),
 	};
 
-	work1 = work2 = (struct cpu_stop_work){
-		.fn = multi_cpu_stop,
-		.arg = &msdata,
-		.done = &done,
-		.caller = _RET_IP_,
-	};
+	work1.fn = multi_cpu_stop;
+	work1.arg = safec_msdata_to_void(&msdata);
+	work1.done = &done;
+	work1.caller = _RET_IP_;
+	work2.fn = multi_cpu_stop;
+	work2.arg = safec_msdata_to_void(&msdata);
+	work2.done = &done;
+	work2.caller = _RET_IP_;
 
 	cpu_stop_init_done(&done, 2);
 	set_state(&msdata, MULTI_STOP_PREPARE);
@@ -383,7 +407,12 @@ int stop_two_cpus(unsigned int cpu1, unsigned int cpu2, cpu_stop_fn_t fn, void *
 void stop_one_cpu_nowait(unsigned int cpu, cpu_stop_fn_t fn, void *arg,
 			 struct cpu_stop_work *work_buf)
 {
-	*work_buf = (struct cpu_stop_work){ .fn = fn, .arg = arg, .caller = _RET_IP_, };
+	work_buf->fn = fn;
+	work_buf->arg = arg;
+	__unsafe {
+		work_buf->done = NULL;
+	}
+	work_buf->caller = _RET_IP_;
 	WARN_ON_ONCE(!cpu_stop_queue_work(cpu, work_buf));
 }
 
@@ -499,8 +528,8 @@ repeat:
 
 	if (work) {
 		cpu_stop_fn_t fn = work->fn;
-		void *arg = work->arg;
-		struct cpu_stop_done *done = work->done;
+		void *__single arg = work->arg;
+		struct cpu_stop_done *__safec_nullable done = work->done;
 		int ret;
 
 		/* cpu stop callbacks must not sleep, make in_atomic() == T */
@@ -531,7 +560,8 @@ void stop_machine_park(int cpu)
 	 * the new works.
 	 */
 	stopper->enabled = false;
-	kthread_park(stopper->thread);
+	if (stopper->thread)
+		kthread_park(stopper->thread);
 }
 
 static void cpu_stop_create(unsigned int cpu)
@@ -551,7 +581,8 @@ void stop_machine_unpark(int cpu)
 	struct cpu_stopper *stopper = &per_cpu(cpu_stopper, cpu);
 
 	stopper->enabled = true;
-	kthread_unpark(stopper->thread);
+	if (stopper->thread)
+		kthread_unpark(stopper->thread);
 }
 
 static struct smp_hotplug_thread cpu_stop_threads = {
@@ -615,7 +646,7 @@ int stop_machine_cpuslocked(cpu_stop_fn_t fn, void *data,
 
 	/* Set the initial state and stop all online cpus. */
 	set_state(&msdata, MULTI_STOP_PREPARE);
-	return stop_cpus(cpu_online_mask, multi_cpu_stop, &msdata);
+	return stop_cpus(cpu_online_mask, multi_cpu_stop, safec_msdata_to_void(&msdata));
 }
 
 int stop_machine(cpu_stop_fn_t fn, void *data, const struct cpumask *cpus)
@@ -651,7 +682,7 @@ int stop_core_cpuslocked(unsigned int cpu, cpu_stop_fn_t fn, void *data)
 
 	/* Set the initial state and stop all online cpus. */
 	set_state(&msdata, MULTI_STOP_PREPARE);
-	return stop_cpus(smt_mask, multi_cpu_stop, &msdata);
+	return stop_cpus(smt_mask, multi_cpu_stop, safec_msdata_to_void(&msdata));
 }
 EXPORT_SYMBOL_GPL(stop_core_cpuslocked);
 #endif
@@ -697,9 +728,9 @@ int stop_machine_from_inactive_cpu(cpu_stop_fn_t fn, void *data,
 	/* Schedule work on other CPUs and execute directly for local CPU */
 	set_state(&msdata, MULTI_STOP_PREPARE);
 	cpu_stop_init_done(&done, num_active_cpus());
-	queue_stop_cpus_work(cpu_active_mask, multi_cpu_stop, &msdata,
-			     &done);
-	ret = multi_cpu_stop(&msdata);
+	queue_stop_cpus_work(cpu_active_mask, multi_cpu_stop,
+			     safec_msdata_to_void(&msdata), &done);
+	ret = multi_cpu_stop(safec_msdata_to_void(&msdata));
 
 	/* Busy wait for completion. */
 	while (!completion_done(&done.completion))

@@ -57,7 +57,11 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mmp_submit_write);
 static int write_mmp_block_thawed(struct super_block *sb,
 				  struct buffer_head *bh)
 {
-	struct mmp_struct *mmp = (struct mmp_struct *)(bh->b_data);
+	struct mmp_struct *mmp;
+
+	__unsafe {
+		mmp = __unsafe_forge_single(struct mmp_struct *, bh->b_data);
+	}
 
 	ext4_mmp_csum_set(sb, mmp);
 	return ext4_mmp_submit_write(bh);
@@ -90,7 +94,9 @@ int ext4_mmp_load_bh(struct super_block *sb, struct buffer_head **bh,
 	}
 
 	lock_buffer(*bh);
-	return ext4_read_bh(*bh, REQ_META | REQ_PRIO, NULL, false);
+	__unsafe {
+		return ext4_read_bh(*bh, REQ_META | REQ_PRIO, NULL, false);
+	}
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mmp_load_bh);
 
@@ -119,7 +125,9 @@ static int read_mmp_block(struct super_block *sb, struct buffer_head **bh,
 	if (ret)
 		goto warn_exit;
 
-	mmp = (struct mmp_struct *)((*bh)->b_data);
+	__unsafe {
+		mmp = __unsafe_forge_single(struct mmp_struct *, (*bh)->b_data);
+	}
 	if (le32_to_cpu(mmp->mmp_magic) != EXT4_MMP_MAGIC) {
 		ret = -EFSCORRUPTED;
 		goto warn_exit;
@@ -131,7 +139,9 @@ static int read_mmp_block(struct super_block *sb, struct buffer_head **bh,
 	return 0;
 warn_exit:
 	brelse(*bh);
-	*bh = NULL;
+	__unsafe {
+		*bh = NULL;
+	}
 	ext4_warning(sb, "Error %d while reading MMP block %llu",
 		     ret, mmp_block);
 	return ret;
@@ -144,19 +154,23 @@ void __dump_mmp_msg(struct super_block *sb, struct mmp_struct *mmp,
 		    const char *function, unsigned int line, const char *msg)
 {
 	__ext4_warning(sb, function, line, "%s", msg);
-	__ext4_warning(sb, function, line,
-		       "MMP failure info: last update time: %llu, last update node: %.*s, last update device: %.*s",
-		       (unsigned long long)le64_to_cpu(mmp->mmp_time),
-		       (int)sizeof(mmp->mmp_nodename), mmp->mmp_nodename,
-		       (int)sizeof(mmp->mmp_bdevname), mmp->mmp_bdevname);
+	__unsafe {
+		__ext4_warning(sb, function, line,
+			       "MMP failure info: last update time: %llu, last update node: %.*s, last update device: %.*s",
+			       (unsigned long long)le64_to_cpu(mmp->mmp_time),
+			       (int)sizeof(mmp->mmp_nodename),
+			       mmp->mmp_nodename,
+			       (int)sizeof(mmp->mmp_bdevname),
+			       mmp->mmp_bdevname);
+	}
 }
 
 /*
  * kmmpd will update the MMP sequence every s_mmp_update_interval seconds
  */
-static int kmmpd(void *data)
+__unsafe static int kmmpd(void *data)
 {
-	struct super_block *sb = data;
+	struct super_block *sb = __unsafe_forge_single(struct super_block *, data);
 	struct ext4_super_block *es = EXT4_SB(sb)->s_es;
 	struct buffer_head *bh = EXT4_SB(sb)->s_mmp_bh;
 	struct mmp_struct *mmp;
@@ -170,7 +184,7 @@ static int kmmpd(void *data)
 	int retval = 0;
 
 	mmp_block = le64_to_cpu(es->s_mmp_block);
-	mmp = (struct mmp_struct *)(bh->b_data);
+	mmp = __unsafe_forge_single(struct mmp_struct *, bh->b_data);
 	mmp->mmp_time = cpu_to_le64(ktime_get_real_seconds());
 	/*
 	 * Start with the higher mmp_check_interval and reduce it if
@@ -220,7 +234,7 @@ static int kmmpd(void *data)
 		 */
 		diff = jiffies - last_update_time;
 		if (diff > mmp_check_interval * HZ) {
-			struct buffer_head *bh_check = NULL;
+			struct buffer_head *__single bh_check = NULL;
 			struct mmp_struct *mmp_check;
 
 			retval = read_mmp_block(sb, &bh_check, mmp_block);
@@ -231,7 +245,8 @@ static int kmmpd(void *data)
 				goto wait_to_exit;
 			}
 
-			mmp_check = (struct mmp_struct *)(bh_check->b_data);
+			mmp_check = __unsafe_forge_single(struct mmp_struct *,
+							  bh_check->b_data);
 			if (mmp->mmp_seq != mmp_check->mmp_seq ||
 			    memcmp(mmp->mmp_nodename, mmp_check->mmp_nodename,
 				   sizeof(mmp->mmp_nodename))) {
@@ -281,7 +296,10 @@ struct task_struct *ext4_mmp_run_thread(struct super_block *sb,
 	KUNIT_STATIC_STUB_REDIRECT(ext4_mmp_run_thread, sb, bdevname,
 				   bdevname_len);
 
-	return kthread_run(kmmpd, sb, "kmmpd-%.*s", bdevname_len, bdevname);
+	__unsafe {
+		return kthread_run(kmmpd, sb, "kmmpd-%.*s", bdevname_len,
+				   bdevname);
+	}
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mmp_run_thread);
 
@@ -290,7 +308,9 @@ void ext4_stop_mmpd(struct ext4_sb_info *sbi)
 	if (sbi->s_mmp_tsk) {
 		kthread_stop(sbi->s_mmp_tsk);
 		brelse(sbi->s_mmp_bh);
-		sbi->s_mmp_tsk = NULL;
+		__unsafe {
+			sbi->s_mmp_tsk = NULL;
+		}
 	}
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_stop_mmpd);
@@ -307,11 +327,11 @@ static unsigned int mmp_new_seq(void)
 /*
  * Protect the filesystem from being mounted more than once.
  */
-int ext4_multi_mount_protect(struct super_block *sb,
+__unsafe int ext4_multi_mount_protect(struct super_block *sb,
 				    ext4_fsblk_t mmp_block)
 {
 	struct ext4_super_block *es = EXT4_SB(sb)->s_es;
-	struct buffer_head *bh = NULL;
+	struct buffer_head *__single bh = NULL;
 	struct mmp_struct *mmp = NULL;
 	u32 seq;
 	unsigned int mmp_check_interval = le16_to_cpu(es->s_mmp_update_interval);

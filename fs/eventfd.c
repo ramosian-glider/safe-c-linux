@@ -53,6 +53,24 @@ struct eventfd_ctx {
  * value, and we signal this as overflow condition by returning a EPOLLERR
  * to poll(2).
  */
+#ifdef __SAFE_C__
+#define __EFD_SINGLE __single
+#define __efd_poll_key(m) __unsafe_forge_single(void *, poll_to_key(m))
+#else
+#define __EFD_SINGLE
+#define __efd_poll_key(m) poll_to_key(m)
+#endif
+
+__unsafe static __always_inline void __efd_wake_locked(wait_queue_head_t *wqh, __poll_t mask)
+{
+	__wake_up_locked_key(wqh, TASK_NORMAL, __efd_poll_key(mask));
+}
+
+__unsafe static __always_inline void __efd_wake_poll(wait_queue_head_t *wqh, __poll_t mask)
+{
+	__wake_up(wqh, TASK_NORMAL, 1, __efd_poll_key(mask));
+}
+
 void eventfd_signal_mask(struct eventfd_ctx *ctx, __poll_t mask)
 {
 	unsigned long flags;
@@ -73,7 +91,7 @@ void eventfd_signal_mask(struct eventfd_ctx *ctx, __poll_t mask)
 	if (ctx->count < ULLONG_MAX)
 		ctx->count++;
 	if (waitqueue_active(&ctx->wqh))
-		wake_up_locked_poll(&ctx->wqh, EPOLLIN | mask);
+		__efd_wake_locked(&ctx->wqh, EPOLLIN | mask);
 	current->in_eventfd = 0;
 	spin_unlock_irqrestore(&ctx->wqh.lock, flags);
 }
@@ -106,18 +124,18 @@ void eventfd_ctx_put(struct eventfd_ctx *ctx)
 }
 EXPORT_SYMBOL_GPL(eventfd_ctx_put);
 
-static int eventfd_release(struct inode *inode, struct file *file)
+__unsafe static int eventfd_release(struct inode *inode, struct file *file)
 {
-	struct eventfd_ctx *ctx = file->private_data;
+	struct eventfd_ctx *__EFD_SINGLE ctx = file->private_data;
 
-	wake_up_poll(&ctx->wqh, EPOLLHUP);
+	__efd_wake_poll(&ctx->wqh, EPOLLHUP);
 	eventfd_ctx_put(ctx);
 	return 0;
 }
 
-static __poll_t eventfd_poll(struct file *file, poll_table *wait)
+__unsafe static __poll_t eventfd_poll(struct file *file, poll_table *wait)
 {
-	struct eventfd_ctx *ctx = file->private_data;
+	struct eventfd_ctx *__EFD_SINGLE ctx = file->private_data;
 	__poll_t events = 0;
 	u64 count;
 
@@ -204,17 +222,17 @@ int eventfd_ctx_remove_wait_queue(struct eventfd_ctx *ctx, wait_queue_entry_t *w
 	eventfd_ctx_do_read(ctx, cnt);
 	__remove_wait_queue(&ctx->wqh, wait);
 	if (*cnt != 0 && waitqueue_active(&ctx->wqh))
-		wake_up_locked_poll(&ctx->wqh, EPOLLOUT);
+		__efd_wake_locked(&ctx->wqh, EPOLLOUT);
 	spin_unlock_irqrestore(&ctx->wqh.lock, flags);
 
 	return *cnt != 0 ? 0 : -EAGAIN;
 }
 EXPORT_SYMBOL_GPL(eventfd_ctx_remove_wait_queue);
 
-static ssize_t eventfd_read(struct kiocb *iocb, struct iov_iter *to)
+__unsafe static ssize_t eventfd_read(struct kiocb *iocb, struct iov_iter *to)
 {
 	struct file *file = iocb->ki_filp;
-	struct eventfd_ctx *ctx = file->private_data;
+	struct eventfd_ctx *__EFD_SINGLE ctx = file->private_data;
 	__u64 ucnt = 0;
 
 	if (iov_iter_count(to) < sizeof(ucnt))
@@ -235,7 +253,7 @@ static ssize_t eventfd_read(struct kiocb *iocb, struct iov_iter *to)
 	eventfd_ctx_do_read(ctx, &ucnt);
 	current->in_eventfd = 1;
 	if (waitqueue_active(&ctx->wqh))
-		wake_up_locked_poll(&ctx->wqh, EPOLLOUT);
+		__efd_wake_locked(&ctx->wqh, EPOLLOUT);
 	current->in_eventfd = 0;
 	spin_unlock_irq(&ctx->wqh.lock);
 	if (unlikely(copy_to_iter(&ucnt, sizeof(ucnt), to) != sizeof(ucnt)))
@@ -244,17 +262,19 @@ static ssize_t eventfd_read(struct kiocb *iocb, struct iov_iter *to)
 	return sizeof(ucnt);
 }
 
-static ssize_t eventfd_write(struct file *file, const char __user *buf, size_t count,
+__unsafe static ssize_t eventfd_write(struct file *file, const char __user *buf, size_t count,
 			     loff_t *ppos)
 {
-	struct eventfd_ctx *ctx = file->private_data;
+	struct eventfd_ctx *__EFD_SINGLE ctx = file->private_data;
 	ssize_t res;
 	__u64 ucnt;
 
 	if (count != sizeof(ucnt))
 		return -EINVAL;
-	if (copy_from_user(&ucnt, buf, sizeof(ucnt)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&ucnt, (const void __user *)buf, sizeof(ucnt)))
+			return -EFAULT;
+	}
 	if (ucnt == ULLONG_MAX)
 		return -EINVAL;
 	spin_lock_irq(&ctx->wqh.lock);
@@ -271,7 +291,7 @@ static ssize_t eventfd_write(struct file *file, const char __user *buf, size_t c
 		ctx->count += ucnt;
 		current->in_eventfd = 1;
 		if (waitqueue_active(&ctx->wqh))
-			wake_up_locked_poll(&ctx->wqh, EPOLLIN);
+			__efd_wake_locked(&ctx->wqh, EPOLLIN);
 		current->in_eventfd = 0;
 	}
 	spin_unlock_irq(&ctx->wqh.lock);
@@ -280,9 +300,9 @@ static ssize_t eventfd_write(struct file *file, const char __user *buf, size_t c
 }
 
 #ifdef CONFIG_PROC_FS
-static void eventfd_show_fdinfo(struct seq_file *m, struct file *f)
+__unsafe static void eventfd_show_fdinfo(struct seq_file *m, struct file *f)
 {
-	struct eventfd_ctx *ctx = f->private_data;
+	struct eventfd_ctx *__EFD_SINGLE ctx = f->private_data;
 	__u64 cnt;
 
 	spin_lock_irq(&ctx->wqh.lock);
@@ -320,7 +340,7 @@ static const struct file_operations eventfd_fops = {
  * -EBADF    : Invalid @fd file descriptor.
  * -EINVAL   : The @fd file descriptor is not an eventfd file.
  */
-struct file *eventfd_fget(int fd)
+__unsafe struct file *eventfd_fget(int fd)
 {
 	struct file *file;
 
@@ -345,7 +365,7 @@ EXPORT_SYMBOL_GPL(eventfd_fget);
  *
  * eventfd_fget
  */
-struct eventfd_ctx *eventfd_ctx_fdget(int fd)
+__unsafe struct eventfd_ctx *eventfd_ctx_fdget(int fd)
 {
 	CLASS(fd, f)(fd);
 	if (fd_empty(f))
@@ -363,9 +383,9 @@ EXPORT_SYMBOL_GPL(eventfd_ctx_fdget);
  *
  * -EINVAL   : The @fd file descriptor is not an eventfd file.
  */
-struct eventfd_ctx *eventfd_ctx_fileget(struct file *file)
+__unsafe struct eventfd_ctx *eventfd_ctx_fileget(struct file *file)
 {
-	struct eventfd_ctx *ctx;
+	struct eventfd_ctx *__EFD_SINGLE ctx;
 
 	if (file->f_op != &eventfd_fops)
 		return ERR_PTR(-EINVAL);
@@ -376,7 +396,7 @@ struct eventfd_ctx *eventfd_ctx_fileget(struct file *file)
 }
 EXPORT_SYMBOL_GPL(eventfd_ctx_fileget);
 
-static int do_eventfd(unsigned int count, int flags)
+__unsafe static int do_eventfd(unsigned int count, int flags)
 {
 	struct eventfd_ctx *ctx __free(kfree) = NULL;
 

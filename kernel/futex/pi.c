@@ -33,7 +33,7 @@ int refill_pi_state_cache(void)
 	return 0;
 }
 
-static struct futex_pi_state *alloc_pi_state(void)
+static struct futex_pi_state *__safec_nullable alloc_pi_state(void)
 {
 	struct futex_pi_state *pi_state = current->futex.pi_state_cache;
 
@@ -427,7 +427,10 @@ static void __attach_to_pi_owner(struct task_struct *p, union futex_key *key,
 	 * This creates pi_state, we have hb->lock held, this means nothing can
 	 * observe this state, wait_lock is irrelevant.
 	 */
-	struct futex_pi_state *pi_state = alloc_pi_state();
+	struct futex_pi_state *__single pi_state = alloc_pi_state();
+
+	if (WARN_ON_ONCE(!pi_state))
+		return;
 
 	/*
 	 * Initialize the pi_mutex in locked state and make @p
@@ -523,10 +526,12 @@ static int attach_to_pi_owner(u32 __user *uaddr, u32 uval, union futex_key *key,
 		 * owner's exit cleanup could access the private hash after the
 		 * key's mm is freed.
 		 */
-		if (unlikely(p->mm != key->private.mm)) {
-			raw_spin_unlock_irq(&p->pi_lock);
-			put_task_struct(p);
-			return -EPERM;
+		__unsafe {
+			if (unlikely(p->mm != key->private.mm)) {
+				raw_spin_unlock_irq(&p->pi_lock);
+				put_task_struct(p);
+				return -EPERM;
+			}
 		}
 	}
 
@@ -580,9 +585,9 @@ static int lock_pi_update_atomic(u32 __user *uaddr, u32 uval, u32 newval)
  */
 int futex_lock_pi_atomic(u32 __user *uaddr, struct futex_hash_bucket *hb,
 			 union futex_key *key,
-			 struct futex_pi_state **ps,
+			 struct futex_pi_state *__safec_nullable *ps,
 			 struct task_struct *task,
-			 struct task_struct **exiting,
+			 struct task_struct *__safec_nullable *exiting,
 			 int set_waiters)
 {
 	u32 uval, newval, vpid = task_pid_vnr(task);
@@ -741,11 +746,13 @@ static int __fixup_pi_state_owner(u32 __user *uaddr, struct futex_q *q,
 	__must_hold(&q->pi_state->pi_mutex.wait_lock)
 	__must_hold(q->lock_ptr)
 {
-	struct futex_pi_state *pi_state = q->pi_state;
+	struct futex_pi_state *__single pi_state = q->pi_state;
 	struct task_struct *oldowner, *newowner;
 	u32 uval, curval, newval, newtid;
 	int err = 0;
 
+	if (WARN_ON_ONCE(!pi_state))
+		return -EINVAL;
 	oldowner = pi_state->owner;
 
 	/*
@@ -859,7 +866,7 @@ retry:
 	 */
 handle_err:
 	raw_spin_unlock_irq(&pi_state->pi_mutex.wait_lock);
-	spin_unlock(q->lock_ptr);
+	__unsafe { spin_unlock(q->lock_ptr); }
 
 	switch (err) {
 	case -EFAULT:
@@ -913,10 +920,12 @@ handle_err:
 static int fixup_pi_state_owner(u32 __user *uaddr, struct futex_q *q,
 				struct task_struct *argowner)
 {
-	struct futex_pi_state *pi_state = q->pi_state;
+	struct futex_pi_state *__single pi_state = q->pi_state;
 	int ret;
 
 	lockdep_assert_held(q->lock_ptr);
+	if (WARN_ON_ONCE(!pi_state))
+		return -EINVAL;
 
 	raw_spin_lock_irq(&pi_state->pi_mutex.wait_lock);
 	ret = __fixup_pi_state_owner(uaddr, q, argowner);
@@ -950,7 +959,9 @@ int fixup_pi_owner(u32 __user *uaddr, struct futex_q *q, int locked)
 		 * since we own the lock pi_state->owner == current is the
 		 * stable state, anything else needs more attention.
 		 */
-		if (q->pi_state->owner != current)
+		if (!q->pi_state)
+		return -EINVAL;
+	if (q->pi_state->owner != current)
 			return fixup_pi_state_owner(uaddr, q, current);
 		return 1;
 	}
@@ -963,15 +974,17 @@ int fixup_pi_owner(u32 __user *uaddr, struct futex_q *q, int locked)
 	 * Another speculative read; pi_state->owner == current is unstable
 	 * but needs our attention.
 	 */
-	if (q->pi_state->owner == current)
-		return fixup_pi_state_owner(uaddr, q, NULL);
+	__unsafe {
+		if (q->pi_state->owner == current)
+			return fixup_pi_state_owner(uaddr, q, NULL);
 
-	/*
-	 * Paranoia check. If we did not take the lock, then we should not be
-	 * the owner of the rt_mutex. Warn and establish consistent state.
-	 */
-	if (WARN_ON_ONCE(rt_mutex_owner(&q->pi_state->pi_mutex) == current))
-		return fixup_pi_state_owner(uaddr, q, current);
+		/*
+		 * Paranoia check. If we did not take the lock, then we should not be
+		 * the owner of the rt_mutex. Warn and establish consistent state.
+		 */
+		if (WARN_ON_ONCE(rt_mutex_owner(&q->pi_state->pi_mutex) == current))
+			return fixup_pi_state_owner(uaddr, q, current);
+	}
 
 	return 0;
 }
@@ -985,14 +998,16 @@ int fixup_pi_owner(u32 __user *uaddr, struct futex_q *q, int locked)
  *
  * Also serves as futex trylock_pi()'ing, and due semantics.
  */
-int futex_lock_pi(u32 __user *uaddr, unsigned int flags, ktime_t *time, int trylock)
+int futex_lock_pi(u32 __user *uaddr, unsigned int flags, ktime_t *__safec_nullable time, int trylock)
 {
 	struct hrtimer_sleeper timeout, *to;
-	struct task_struct *exiting;
+	struct task_struct *__single exiting;
 	struct rt_mutex_waiter rt_waiter;
-	struct futex_q q = futex_q_init;
+	struct futex_q q;
 	DEFINE_WAKE_Q(wake_q);
 	int res, ret;
+
+	__unsafe { q = futex_q_init; }
 
 	if (!IS_ENABLED(CONFIG_FUTEX_PI))
 		return -ENOSYS;
@@ -1060,7 +1075,7 @@ retry_private:
 		__futex_queue(&q, hb, current);
 
 		if (trylock) {
-			ret = rt_mutex_futex_trylock(&q.pi_state->pi_mutex);
+			__unsafe { ret = rt_mutex_futex_trylock(&q.pi_state->pi_mutex); }
 			/* Fixup the trylock return value: */
 			ret = ret ? 0 : -EWOULDBLOCK;
 			goto no_block;
@@ -1091,15 +1106,17 @@ retry_private:
 		 * handoff -- such that the latter can observe the futex_q::pi_state
 		 * before __rt_mutex_start_proxy_lock() is done.
 		 */
-		raw_spin_lock_irq(&q.pi_state->pi_mutex.wait_lock);
-		spin_unlock(q.lock_ptr);
-		/*
-		 * __rt_mutex_start_proxy_lock() unconditionally enqueues the @rt_waiter
-		 * such that futex_unlock_pi() is guaranteed to observe the waiter when
-		 * it sees the futex_q::pi_state.
-		 */
-		ret = __rt_mutex_start_proxy_lock(&q.pi_state->pi_mutex, &rt_waiter, current, &wake_q);
-		raw_spin_unlock_irq_wake(&q.pi_state->pi_mutex.wait_lock, &wake_q);
+		__unsafe {
+			raw_spin_lock_irq(&q.pi_state->pi_mutex.wait_lock);
+			spin_unlock(q.lock_ptr);
+			/*
+			 * __rt_mutex_start_proxy_lock() unconditionally enqueues the @rt_waiter
+			 * such that futex_unlock_pi() is guaranteed to observe the waiter when
+			 * it sees the futex_q::pi_state.
+			 */
+			ret = __rt_mutex_start_proxy_lock(&q.pi_state->pi_mutex, &rt_waiter, current, &wake_q);
+			raw_spin_unlock_irq_wake(&q.pi_state->pi_mutex.wait_lock, &wake_q);
+		}
 
 		if (ret) {
 			if (ret == 1)
@@ -1110,7 +1127,7 @@ retry_private:
 		if (unlikely(to))
 			hrtimer_sleeper_start_expires(to, HRTIMER_MODE_ABS);
 
-		ret = rt_mutex_wait_proxy_lock(&q.pi_state->pi_mutex, to, &rt_waiter);
+		__unsafe { ret = rt_mutex_wait_proxy_lock(&q.pi_state->pi_mutex, to, &rt_waiter); }
 
 cleanup:
 		/*
@@ -1131,8 +1148,10 @@ cleanup:
 		 *
 		 * What could possibly go wrong...
 		 */
-		if (ret && !rt_mutex_cleanup_proxy_lock(&q.pi_state->pi_mutex, &rt_waiter))
-			ret = 0;
+		__unsafe {
+			if (ret && !rt_mutex_cleanup_proxy_lock(&q.pi_state->pi_mutex, &rt_waiter))
+				ret = 0;
+		}
 
 		/*
 		 * Now that the rt_waiter has been dequeued, it is safe to use
@@ -1155,7 +1174,7 @@ no_block:
 
 		__release(&hb->lock);
 		futex_unqueue_pi(&q);
-		spin_unlock(q.lock_ptr);
+		__unsafe { spin_unlock(q.lock_ptr); }
 
 		/* Additional reference from futex_unlock_pi() */
 		futex_private_hash_put(q.drop_fph);
@@ -1274,7 +1293,7 @@ retry_hb:
 			 * valid futex_q::lock_ptr.
 			 */
 			if (futex_key_is_private(&key))
-				top_waiter->drop_fph = futex_private_hash(key.private.mm);
+				__unsafe { top_waiter->drop_fph = futex_private_hash(key.private.mm); }
 
 			__futex_unqueue(top_waiter);
 			raw_spin_unlock_irq(&pi_state->pi_mutex.wait_lock);

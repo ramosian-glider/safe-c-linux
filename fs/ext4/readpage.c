@@ -49,8 +49,8 @@
 
 #define NUM_VERITY_WORKS 128
 
-static struct kmem_cache *ext4_verity_work_cache;
-static mempool_t *ext4_verity_work_pool;
+static struct kmem_cache *__safec_nullable ext4_verity_work_cache;
+static mempool_t *__safec_nullable ext4_verity_work_pool;
 
 struct ext4_verity_work {
 	struct bio *bio;
@@ -64,8 +64,11 @@ static void __read_end_io(struct bio *bio)
 
 	bio_for_each_folio_all(fi, bio)
 		folio_end_read(fi.folio, bio->bi_status == 0);
-	if (bio->bi_private)
-		mempool_free(bio->bi_private, ext4_verity_work_pool);
+	if (bio->bi_private) {
+		__unsafe {
+			mempool_free(bio->bi_private, ext4_verity_work_pool);
+		}
+	}
 	bio_put(bio);
 }
 
@@ -80,8 +83,10 @@ static void verity_work(struct work_struct *work)
 	 * Free the ext4_verity_work right away, since it's no longer needed.
 	 * This relieves the pressure on the mempool as much as possible.
 	 */
-	mempool_free(ctx, ext4_verity_work_pool);
-	bio->bi_private = NULL;
+	__unsafe {
+		mempool_free(ctx, ext4_verity_work_pool);
+		bio->bi_private = NULL;
+	}
 
 	fsverity_verify_bio(vi, bio);
 
@@ -104,7 +109,12 @@ static void mpage_end_io(struct bio *bio)
 {
 	if (IS_ENABLED(CONFIG_FS_VERITY) && bio->bi_private &&
 	    !bio->bi_status) {
-		struct ext4_verity_work *ctx = bio->bi_private;
+		struct ext4_verity_work *ctx;
+
+		__unsafe {
+			ctx = __unsafe_forge_single(struct ext4_verity_work *,
+						    bio->bi_private);
+		}
 
 		INIT_WORK(&ctx->work, verity_work);
 		fsverity_enqueue_verify_work(&ctx->work);
@@ -117,12 +127,18 @@ static void ext4_set_verity_work(struct bio *bio, struct fsverity_info *vi)
 {
 	if (vi) {
 		/* Due to the mempool, this never fails. */
-		struct ext4_verity_work *ctx =
-			mempool_alloc(ext4_verity_work_pool, GFP_NOFS);
+		struct ext4_verity_work *ctx;
+
+		__unsafe {
+			ctx = __unsafe_forge_single(struct ext4_verity_work *,
+				mempool_alloc(ext4_verity_work_pool, GFP_NOFS));
+		}
 
 		ctx->bio = bio;
 		ctx->vi = vi;
-		bio->bi_private = ctx;
+		__unsafe {
+			bio->bi_private = ctx;
+		}
 	}
 }
 
@@ -135,7 +151,8 @@ static inline loff_t ext4_readpage_limit(struct inode *inode)
 }
 
 static int ext4_mpage_readpages(struct inode *inode, struct fsverity_info *vi,
-		struct readahead_control *rac, struct folio *folio)
+		struct readahead_control *rac,
+		struct folio *__safec_nullable folio_arg)
 {
 	struct bio *bio = NULL;
 	sector_t last_block_in_bio = 0;
@@ -144,7 +161,7 @@ static int ext4_mpage_readpages(struct inode *inode, struct fsverity_info *vi,
 	sector_t block_in_file;
 	sector_t last_block;
 	sector_t last_block_in_file;
-	sector_t first_block;
+	sector_t first_block = 0;
 	loff_t pos;
 	unsigned page_block;
 	struct block_device *bdev = inode->i_sb->s_bdev;
@@ -158,17 +175,36 @@ static int ext4_mpage_readpages(struct inode *inode, struct fsverity_info *vi,
 	map.m_len = 0;
 	map.m_flags = 0;
 
-	nr_pages = rac ? readahead_count(rac) : folio_nr_pages(folio);
+	if (rac) {
+		nr_pages = readahead_count(rac);
+	} else {
+		if (unlikely(!folio_arg))
+			return 0;
+		nr_pages = folio_nr_pages(folio_arg);
+	}
 	for (; nr_pages; nr_pages -= folio_pages) {
+		struct folio *folio;
 		int fully_mapped = 1;
 		unsigned int first_hole;
 		unsigned int blocks_per_folio;
+		pgoff_t fidx;
 
-		if (rac)
-			folio = readahead_folio(rac);
+		if (rac) {
+			struct folio *__safec_nullable rf = readahead_folio(rac);
+
+			if (unlikely(!rf))
+				break;
+			folio = rf;
+		} else {
+			if (unlikely(!folio_arg))
+				break;
+			folio = folio_arg;
+		}
 
 		folio_pages = folio_nr_pages(folio);
-		prefetchw(&folio->flags);
+		__unsafe {
+			prefetchw(&folio->flags);
+		}
 
 		if (folio_buffers(folio))
 			goto confused;
@@ -177,7 +213,10 @@ static int ext4_mpage_readpages(struct inode *inode, struct fsverity_info *vi,
 		first_hole = blocks_per_folio;
 		pos = folio_pos(folio);
 		block_in_file = pos >> blkbits;
-		last_block = EXT4_PG_TO_LBLK(inode, folio->index + nr_pages);
+		__unsafe {
+			fidx = folio->index;
+		}
+		last_block = EXT4_PG_TO_LBLK(inode, fidx + nr_pages);
 		last_block_in_file = (ext4_readpage_limit(inode) +
 				      blocksize - 1) >> blkbits;
 		if (last_block > last_block_in_file)
@@ -216,7 +255,13 @@ static int ext4_mpage_readpages(struct inode *inode, struct fsverity_info *vi,
 				map.m_lblk = block_in_file;
 				map.m_len = last_block - block_in_file;
 
-				if (ext4_map_blocks(NULL, inode, &map, 0) < 0) {
+				int mapped;
+
+				__unsafe {
+					mapped = ext4_map_blocks(NULL, inode,
+								 &map, 0);
+				}
+				if (mapped < 0) {
 				set_error_page:
 					folio_zero_segment(folio, 0,
 							  folio_size(folio));
@@ -320,9 +365,14 @@ next_page:
 
 int ext4_read_folio(struct file *file, struct folio *folio)
 {
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	struct fsverity_info *vi = NULL;
+	pgoff_t fidx;
 	int ret;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
 
 	trace_ext4_read_folio(inode, folio);
 
@@ -332,10 +382,13 @@ int ext4_read_folio(struct file *file, struct folio *folio)
 			return ret;
 	}
 
-	if (folio->index < DIV_ROUND_UP(inode->i_size, PAGE_SIZE))
+	__unsafe {
+		fidx = folio->index;
+	}
+	if (fidx < DIV_ROUND_UP(inode->i_size, PAGE_SIZE))
 		vi = fsverity_get_info(inode);
 	if (vi)
-		fsverity_readahead(vi, folio->index, folio_nr_pages(folio));
+		fsverity_readahead(vi, fidx, folio_nr_pages(folio));
 	return ext4_mpage_readpages(inode, vi, NULL, folio);
 }
 
@@ -353,7 +406,9 @@ void ext4_readahead(struct readahead_control *rac)
 	if (vi)
 		fsverity_readahead(vi, readahead_index(rac),
 				   readahead_count(rac));
-	ext4_mpage_readpages(inode, vi, rac, NULL);
+	__unsafe {
+		ext4_mpage_readpages(inode, vi, rac, NULL);
+	}
 }
 
 int __init ext4_init_verity_caches(void)

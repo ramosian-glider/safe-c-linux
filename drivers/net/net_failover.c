@@ -34,9 +34,11 @@ static bool net_failover_xmit_ready(struct net_device *dev)
 
 static int net_failover_open(struct net_device *dev)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *primary_dev, *standby_dev;
 	int err;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	if (primary_dev) {
@@ -70,8 +72,10 @@ err_primary_open:
 
 static int net_failover_close(struct net_device *dev)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *slave_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	netif_tx_disable(dev);
 
@@ -97,8 +101,10 @@ static netdev_tx_t net_failover_drop_xmit(struct sk_buff *skb,
 static netdev_tx_t net_failover_start_xmit(struct sk_buff *skb,
 					   struct net_device *dev)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *xmit_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	/* Try xmit via primary netdev followed by standby netdev */
 	xmit_dev = rcu_dereference_bh(nfo_info->primary_dev);
@@ -108,7 +114,7 @@ static netdev_tx_t net_failover_start_xmit(struct sk_buff *skb,
 			return net_failover_drop_xmit(skb, dev);
 	}
 
-	skb->dev = xmit_dev;
+	__unsafe { skb->dev = xmit_dev; }
 	skb->queue_mapping = qdisc_skb_cb(skb)->slave_dev_queue_mapping;
 
 	return dev_queue_xmit(skb);
@@ -118,9 +124,11 @@ static u16 net_failover_select_queue(struct net_device *dev,
 				     struct sk_buff *skb,
 				     struct net_device *sb_dev)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *primary_dev;
 	u16 txq;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	primary_dev = rcu_dereference(nfo_info->primary_dev);
 	if (primary_dev) {
@@ -153,10 +161,18 @@ static void net_failover_fold_stats(struct rtnl_link_stats64 *_res,
 				    const struct rtnl_link_stats64 *_new,
 				    const struct rtnl_link_stats64 *_old)
 {
-	const u64 *new = (const u64 *)_new;
-	const u64 *old = (const u64 *)_old;
-	u64 *res = (u64 *)_res;
+	const u64 *__bidi_indexable new;
+	const u64 *__bidi_indexable old;
+	u64 *__bidi_indexable res;
 	int i;
+
+	__unsafe {
+		new = __unsafe_forge_bidi_indexable(const u64 *, _new,
+						    sizeof(*_new));
+		old = __unsafe_forge_bidi_indexable(const u64 *, _old,
+						    sizeof(*_old));
+		res = __unsafe_forge_bidi_indexable(u64 *, _res, sizeof(*_res));
+	}
 
 	for (i = 0; i < sizeof(*_res) / sizeof(u64); i++) {
 		u64 nv = new[i];
@@ -178,10 +194,12 @@ static void net_failover_fold_stats(struct rtnl_link_stats64 *_res,
 static void net_failover_get_stats(struct net_device *dev,
 				   struct rtnl_link_stats64 *stats)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	const struct rtnl_link_stats64 *new;
 	struct rtnl_link_stats64 temp;
 	struct net_device *slave_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	spin_lock(&nfo_info->stats_lock);
 	memcpy(stats, &nfo_info->failover_stats, sizeof(*stats));
@@ -210,9 +228,11 @@ static void net_failover_get_stats(struct net_device *dev,
 
 static int net_failover_change_mtu(struct net_device *dev, int new_mtu)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *primary_dev, *standby_dev;
 	int ret = 0;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	if (primary_dev) {
@@ -238,8 +258,10 @@ static int net_failover_change_mtu(struct net_device *dev, int new_mtu)
 
 static void net_failover_set_rx_mode(struct net_device *dev)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *slave_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	rcu_read_lock();
 
@@ -261,9 +283,11 @@ static void net_failover_set_rx_mode(struct net_device *dev)
 static int net_failover_vlan_rx_add_vid(struct net_device *dev, __be16 proto,
 					u16 vid)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *primary_dev, *standby_dev;
 	int ret = 0;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	primary_dev = rcu_dereference(nfo_info->primary_dev);
 	if (primary_dev) {
@@ -286,8 +310,10 @@ static int net_failover_vlan_rx_add_vid(struct net_device *dev, __be16 proto,
 static int net_failover_vlan_rx_kill_vid(struct net_device *dev, __be16 proto,
 					 u16 vid)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *slave_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	slave_dev = rcu_dereference(nfo_info->primary_dev);
 	if (slave_dev)
@@ -327,8 +353,10 @@ static void nfo_ethtool_get_drvinfo(struct net_device *dev,
 static int nfo_ethtool_get_link_ksettings(struct net_device *dev,
 					  struct ethtool_link_ksettings *cmd)
 {
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *slave_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	slave_dev = rtnl_dereference(nfo_info->primary_dev);
 	if (!slave_dev || !net_failover_xmit_ready(slave_dev)) {
@@ -358,17 +386,23 @@ static const struct ethtool_ops failover_ethtool_ops = {
 static rx_handler_result_t net_failover_handle_frame(struct sk_buff **pskb)
 {
 	struct sk_buff *skb = *pskb;
-	struct net_device *dev = rcu_dereference(skb->dev->rx_handler_data);
-	struct net_failover_info *nfo_info = netdev_priv(dev);
-	struct net_device *primary_dev, *standby_dev;
+	struct net_device *__single dev;
+	struct net_failover_info *__single nfo_info;
+	struct net_device *primary_dev, *standby_dev, *skb_dev;
+
+	__unsafe {
+		skb_dev = skb->dev;
+		dev = rcu_dereference(skb_dev->rx_handler_data);
+		nfo_info = netdev_priv(dev);
+	}
 
 	primary_dev = rcu_dereference(nfo_info->primary_dev);
 	standby_dev = rcu_dereference(nfo_info->standby_dev);
 
-	if (primary_dev && skb->dev == standby_dev)
+	if (primary_dev && skb_dev == standby_dev)
 		return RX_HANDLER_EXACT;
 
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 
 	return RX_HANDLER_ANOTHER;
 }
@@ -381,8 +415,10 @@ static void net_failover_compute_features(struct net_device *dev)
 	unsigned short max_hard_header_len = ETH_HLEN;
 	unsigned int dst_release_flag = IFF_XMIT_DST_RELEASE |
 					IFF_XMIT_DST_RELEASE_PERM;
-	struct net_failover_info *nfo_info = netdev_priv(dev);
+	struct net_failover_info *__single nfo_info;
 	struct net_device *primary_dev, *standby_dev;
+
+	__unsafe { nfo_info = netdev_priv(dev); }
 
 	primary_dev = rcu_dereference(nfo_info->primary_dev);
 	if (primary_dev) {
@@ -459,17 +495,19 @@ static int net_failover_slave_pre_register(struct net_device *slave_dev,
 					   struct net_device *failover_dev)
 {
 	struct net_device *standby_dev, *primary_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 	bool slave_is_standby;
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	slave_is_standby = slave_dev->dev.parent == failover_dev->dev.parent;
 	if (slave_is_standby ? standby_dev : primary_dev) {
-		netdev_err(failover_dev, "%s attempting to register as slave dev when %s already present\n",
-			   slave_dev->name,
-			   slave_is_standby ? "standby" : "primary");
+		__unsafe {
+			netdev_err(failover_dev, "%s attempting to register as slave dev when %s already present\n",
+				   slave_dev->name,
+				   slave_is_standby ? "standby" : "primary");
+		}
 		return -EINVAL;
 	}
 
@@ -483,8 +521,10 @@ static int net_failover_slave_pre_register(struct net_device *slave_dev,
 
 	if (failover_dev->features & NETIF_F_VLAN_CHALLENGED &&
 	    vlan_uses_dev(failover_dev)) {
-		netdev_err(failover_dev, "Device %s is VLAN challenged and failover device has VLAN set up\n",
-			   failover_dev->name);
+		__unsafe {
+			netdev_err(failover_dev, "Device %s is VLAN challenged and failover device has VLAN set up\n",
+				   failover_dev->name);
+		}
 		return -EINVAL;
 	}
 
@@ -495,7 +535,7 @@ static int net_failover_slave_register(struct net_device *slave_dev,
 				       struct net_device *failover_dev)
 {
 	struct net_device *standby_dev, *primary_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 	bool slave_is_standby;
 	u32 orig_mtu;
 	int err;
@@ -504,8 +544,10 @@ static int net_failover_slave_register(struct net_device *slave_dev,
 	orig_mtu = slave_dev->mtu;
 	err = netif_set_mtu(slave_dev, failover_dev->mtu);
 	if (err) {
-		netdev_err(failover_dev, "unable to change mtu of %s to %u register failed\n",
-			   slave_dev->name, failover_dev->mtu);
+		__unsafe {
+			netdev_err(failover_dev, "unable to change mtu of %s to %u register failed\n",
+				   slave_dev->name, failover_dev->mtu);
+		}
 		goto done;
 	}
 
@@ -514,8 +556,10 @@ static int net_failover_slave_register(struct net_device *slave_dev,
 	if (netif_running(failover_dev)) {
 		err = netif_open(slave_dev, NULL);
 		if (err && (err != -EBUSY)) {
-			netdev_err(failover_dev, "Opening slave %s failed err:%d\n",
-				   slave_dev->name, err);
+			__unsafe {
+				netdev_err(failover_dev, "Opening slave %s failed err:%d\n",
+					   slave_dev->name, err);
+			}
 			goto err_netif_open;
 		}
 	}
@@ -527,12 +571,14 @@ static int net_failover_slave_register(struct net_device *slave_dev,
 
 	err = vlan_vids_add_by_dev(slave_dev, failover_dev);
 	if (err) {
-		netdev_err(failover_dev, "Failed to add vlan ids to device %s err:%d\n",
-			   slave_dev->name, err);
+		__unsafe {
+			netdev_err(failover_dev, "Failed to add vlan ids to device %s err:%d\n",
+				   slave_dev->name, err);
+		}
 		goto err_vlan_add;
 	}
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	slave_is_standby = slave_dev->dev.parent == failover_dev->dev.parent;
@@ -554,8 +600,11 @@ static int net_failover_slave_register(struct net_device *slave_dev,
 
 	call_netdevice_notifiers(NETDEV_JOIN, slave_dev);
 
-	netdev_info(failover_dev, "failover %s slave:%s registered\n",
-		    slave_is_standby ? "standby" : "primary", slave_dev->name);
+	__unsafe {
+		netdev_info(failover_dev, "failover %s slave:%s registered\n",
+			    slave_is_standby ? "standby" : "primary",
+			    slave_dev->name);
+	}
 
 	return 0;
 
@@ -574,9 +623,9 @@ static int net_failover_slave_pre_unregister(struct net_device *slave_dev,
 					     struct net_device *failover_dev)
 {
 	struct net_device *standby_dev, *primary_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
 
@@ -590,10 +639,10 @@ static int net_failover_slave_unregister(struct net_device *slave_dev,
 					 struct net_device *failover_dev)
 {
 	struct net_device *standby_dev, *primary_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 	bool slave_is_standby;
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
 
@@ -605,14 +654,14 @@ static int net_failover_slave_unregister(struct net_device *slave_dev,
 	dev_mc_unsync(slave_dev, failover_dev);
 	dev_close(slave_dev);
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 	dev_get_stats(failover_dev, &nfo_info->failover_stats);
 
 	slave_is_standby = slave_dev->dev.parent == failover_dev->dev.parent;
 	if (slave_is_standby) {
-		RCU_INIT_POINTER(nfo_info->standby_dev, NULL);
+		__unsafe { RCU_INIT_POINTER(nfo_info->standby_dev, NULL); }
 	} else {
-		RCU_INIT_POINTER(nfo_info->primary_dev, NULL);
+		__unsafe { RCU_INIT_POINTER(nfo_info->primary_dev, NULL); }
 		if (standby_dev) {
 			failover_dev->min_mtu = standby_dev->min_mtu;
 			failover_dev->max_mtu = standby_dev->max_mtu;
@@ -623,8 +672,11 @@ static int net_failover_slave_unregister(struct net_device *slave_dev,
 
 	net_failover_compute_features(failover_dev);
 
-	netdev_info(failover_dev, "failover %s slave:%s unregistered\n",
-		    slave_is_standby ? "standby" : "primary", slave_dev->name);
+	__unsafe {
+		netdev_info(failover_dev, "failover %s slave:%s unregistered\n",
+			    slave_is_standby ? "standby" : "primary",
+			    slave_dev->name);
+	}
 
 	return 0;
 }
@@ -633,9 +685,9 @@ static int net_failover_slave_link_change(struct net_device *slave_dev,
 					  struct net_device *failover_dev)
 {
 	struct net_device *primary_dev, *standby_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
@@ -662,9 +714,9 @@ static int net_failover_slave_name_change(struct net_device *slave_dev,
 					  struct net_device *failover_dev)
 {
 	struct net_device *primary_dev, *standby_dev;
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 
 	primary_dev = rtnl_dereference(nfo_info->primary_dev);
 	standby_dev = rtnl_dereference(nfo_info->standby_dev);
@@ -715,8 +767,8 @@ struct failover *net_failover_create(struct net_device *standby_dev)
 	 */
 	failover_dev = alloc_etherdev_mq(sizeof(struct net_failover_info), 16);
 	if (!failover_dev) {
-		dev_err(dev, "Unable to allocate failover_netdev!\n");
-		return ERR_PTR(-ENOMEM);
+		__unsafe { dev_err(dev, "Unable to allocate failover_netdev!\n"); }
+		__unsafe { return ERR_PTR(-ENOMEM); }
 	}
 
 	dev_net_set(failover_dev, dev_net(standby_dev));
@@ -751,7 +803,7 @@ struct failover *net_failover_create(struct net_device *standby_dev)
 
 	err = register_netdev(failover_dev);
 	if (err) {
-		dev_err(dev, "Unable to register failover_dev!\n");
+		__unsafe { dev_err(dev, "Unable to register failover_dev!\n"); }
 		goto err_register_netdev;
 	}
 
@@ -770,7 +822,7 @@ err_failover_register:
 err_register_netdev:
 	free_netdev(failover_dev);
 
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 EXPORT_SYMBOL_GPL(net_failover_create);
 
@@ -787,7 +839,7 @@ EXPORT_SYMBOL_GPL(net_failover_create);
  */
 void net_failover_destroy(struct failover *failover)
 {
-	struct net_failover_info *nfo_info;
+	struct net_failover_info *__single nfo_info;
 	struct net_device *failover_dev;
 	struct net_device *slave_dev;
 
@@ -795,7 +847,7 @@ void net_failover_destroy(struct failover *failover)
 		return;
 
 	failover_dev = rcu_dereference(failover->failover_dev);
-	nfo_info = netdev_priv(failover_dev);
+	__unsafe { nfo_info = netdev_priv(failover_dev); }
 
 	netif_device_detach(failover_dev);
 

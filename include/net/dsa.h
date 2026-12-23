@@ -182,7 +182,7 @@ struct dsa_switch_tree {
 /* LAG IDs are one-based, the dst->lags array is zero-based */
 #define dsa_lags_foreach_id(_id, _dst)				\
 	for ((_id) = 1; (_id) <= (_dst)->lags_len; (_id)++)	\
-		if ((_dst)->lags[(_id) - 1])
+		if (((struct dsa_lag *__single *__unsafe_indexable)(_dst)->lags)[(_id) - 1])
 
 #define dsa_lag_foreach_port(_dp, _dst, _lag)			\
 	list_for_each_entry((_dp), &(_dst)->ports, list)	\
@@ -192,14 +192,14 @@ struct dsa_switch_tree {
 	list_for_each_entry((_dp), &(_ds)->dst->ports, list)	\
 		if ((_dp)->ds == (_ds) && (_dp)->hsr_dev == (_hsr))
 
-static inline struct dsa_lag *dsa_lag_by_id(struct dsa_switch_tree *dst,
+__unsafe static inline struct dsa_lag *dsa_lag_by_id(struct dsa_switch_tree *dst,
 					    unsigned int id)
 {
 	/* DSA LAG IDs are one-based, dst->lags is zero-based */
-	return dst->lags[id - 1];
+	return ((struct dsa_lag *__single *__unsafe_indexable)dst->lags)[id - 1];
 }
 
-static inline int dsa_lag_id(struct dsa_switch_tree *dst,
+__unsafe static inline int dsa_lag_id(struct dsa_switch_tree *dst,
 			     struct net_device *lag_dev)
 {
 	unsigned int id;
@@ -518,7 +518,7 @@ struct dsa_switch {
 	unsigned int		num_ports;
 };
 
-static inline struct dsa_port *dsa_to_port(struct dsa_switch *ds, int p)
+__unsafe static inline struct dsa_port *dsa_to_port(struct dsa_switch *ds, int p)
 {
 	struct dsa_switch_tree *dst = ds->dst;
 	struct dsa_port *dp;
@@ -736,7 +736,7 @@ static inline unsigned int dsa_port_lag_id_get(struct dsa_port *dp)
 	return dp->lag ? dp->lag->id : 0;
 }
 
-static inline struct net_device *dsa_port_lag_dev_get(struct dsa_port *dp)
+static inline struct net_device *__safec_nullable dsa_port_lag_dev_get(struct dsa_port *dp)
 {
 	return dp->lag ? dp->lag->dev : NULL;
 }
@@ -747,7 +747,7 @@ static inline bool dsa_port_offloads_lag(struct dsa_port *dp,
 	return dsa_port_lag_dev_get(dp) == lag->dev;
 }
 
-static inline struct net_device *dsa_port_to_conduit(const struct dsa_port *dp)
+static inline struct net_device *__safec_nullable dsa_port_to_conduit(const struct dsa_port *dp)
 {
 	if (dp->cpu_port_in_lag)
 		return dsa_port_lag_dev_get(dp->cpu_dp);
@@ -756,7 +756,7 @@ static inline struct net_device *dsa_port_to_conduit(const struct dsa_port *dp)
 }
 
 static inline
-struct net_device *dsa_port_to_bridge_port(const struct dsa_port *dp)
+struct net_device *__safec_nullable dsa_port_to_bridge_port(const struct dsa_port *dp)
 {
 	if (!dp->bridge)
 		return NULL;
@@ -769,7 +769,7 @@ struct net_device *dsa_port_to_bridge_port(const struct dsa_port *dp)
 	return dp->user;
 }
 
-static inline struct net_device *
+static inline struct net_device *__safec_nullable
 dsa_port_bridge_dev_get(const struct dsa_port *dp)
 {
 	return dp->bridge ? dp->bridge->dev : NULL;
@@ -1316,18 +1316,18 @@ struct dsa_devlink_priv {
 	struct dsa_switch *ds;
 };
 
-static inline struct dsa_switch *dsa_devlink_to_ds(struct devlink *dl)
+__unsafe static inline struct dsa_switch *dsa_devlink_to_ds(struct devlink *dl)
 {
-	struct dsa_devlink_priv *dl_priv = devlink_priv(dl);
+	struct dsa_devlink_priv *__single dl_priv = devlink_priv(dl);
 
 	return dl_priv->ds;
 }
 
-static inline
+__unsafe static inline
 struct dsa_switch *dsa_devlink_port_to_ds(struct devlink_port *port)
 {
 	struct devlink *dl = port->devlink;
-	struct dsa_devlink_priv *dl_priv = devlink_priv(dl);
+	struct dsa_devlink_priv *__single dl_priv = devlink_priv(dl);
 
 	return dl_priv->ds;
 }

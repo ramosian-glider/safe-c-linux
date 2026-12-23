@@ -40,6 +40,9 @@ enum {
 	FUTEX_STATE_DEAD,
 };
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline void futex_init_task(struct task_struct *tsk)
 {
 	memset(&tsk->futex, 0, sizeof(tsk->futex));

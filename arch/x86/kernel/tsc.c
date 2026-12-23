@@ -1079,14 +1079,16 @@ void tsc_restore_sched_clock_state(void)
  * first tick after the change will be slightly wrong.
  */
 
-static unsigned int  ref_freq;
-static unsigned long loops_per_jiffy_ref;
-static unsigned long tsc_khz_ref;
+__unsafe static unsigned int  ref_freq;
+__unsafe static unsigned long loops_per_jiffy_ref;
+__unsafe static unsigned long tsc_khz_ref;
 
-static int time_cpufreq_notifier(struct notifier_block *nb, unsigned long val,
+__unsafe static int time_cpufreq_notifier(struct notifier_block *nb, unsigned long val,
 				void *data)
 {
-	struct cpufreq_freqs *freq = data;
+	struct cpufreq_freqs *__single freq;
+
+	__unsafe { freq = (struct cpufreq_freqs *__single)data; }
 
 	if (num_online_cpus() > 1) {
 		mark_tsc_unstable("cpufreq changes on SMP");
@@ -1114,7 +1116,7 @@ static int time_cpufreq_notifier(struct notifier_block *nb, unsigned long val,
 	return 0;
 }
 
-static struct notifier_block time_cpufreq_notifier_block = {
+__unsafe static struct notifier_block time_cpufreq_notifier_block = {
 	.notifier_call  = time_cpufreq_notifier
 };
 
@@ -1671,7 +1673,7 @@ void __init tsc_init(void)
 /*
  * Check whether existing calibration data can be reused.
  */
-unsigned long calibrate_delay_is_known(void)
+__unsafe unsigned long calibrate_delay_is_known(void)
 {
 	int sibling, cpu = smp_processor_id();
 	int constant_tsc = cpu_has(&cpu_data(cpu), X86_FEATURE_CONSTANT_TSC);

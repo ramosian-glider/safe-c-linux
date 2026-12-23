@@ -21,9 +21,9 @@
 #include <net/tcp.h>
 #include <net/genetlink.h>
 
-static struct tcp_metrics_block *__tcp_get_metrics(const struct inetpeer_addr *saddr,
-						   const struct inetpeer_addr *daddr,
-						   struct net *net, unsigned int hash);
+static struct tcp_metrics_block *__safec_nullable __tcp_get_metrics(const struct inetpeer_addr *saddr,
+								    const struct inetpeer_addr *daddr,
+								    struct net *net, unsigned int hash);
 
 struct tcp_fastopen_metrics {
 	u16	mss;
@@ -39,7 +39,7 @@ struct tcp_fastopen_metrics {
 #define TCP_METRIC_MAX_KERNEL (TCP_METRIC_MAX - 2)
 
 struct tcp_metrics_block {
-	struct tcp_metrics_block __rcu	*tcpm_next;
+	struct tcp_metrics_block __rcu	*__safec_nullable tcpm_next;
 	struct net			*tcpm_net;
 	struct inetpeer_addr		tcpm_saddr;
 	struct inetpeer_addr		tcpm_daddr;
@@ -86,11 +86,19 @@ static bool addr_same(const struct inetpeer_addr *a,
 }
 
 struct tcpm_hash_bucket {
-	struct tcp_metrics_block __rcu	*chain;
+	struct tcp_metrics_block __rcu	*__safec_nullable chain;
 };
 
-static struct tcpm_hash_bucket	*tcp_metrics_hash __read_mostly;
+static struct tcpm_hash_bucket	*__unsafe_indexable __safec_nullable tcp_metrics_hash __read_mostly;
 static unsigned int		tcp_metrics_hash_log __read_mostly;
+
+static inline struct tcpm_hash_bucket *tcpm_hash_bucket(unsigned int hash)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct tcpm_hash_bucket *,
+					     &tcp_metrics_hash[hash]);
+	}
+}
 
 static DEFINE_SPINLOCK(tcp_metrics_lock);
 static DEFINE_SEQLOCK(fastopen_seqlock);
@@ -160,11 +168,11 @@ static void tcpm_check_stamp(struct tcp_metrics_block *tm,
 #define deref_locked(p)	\
 	rcu_dereference_protected(p, lockdep_is_held(&tcp_metrics_lock))
 
-static struct tcp_metrics_block *tcpm_new(struct dst_entry *dst,
-					  struct net *net,
-					  struct inetpeer_addr *saddr,
-					  struct inetpeer_addr *daddr,
-					  unsigned int hash)
+static struct tcp_metrics_block *__safec_nullable tcpm_new(struct dst_entry *dst,
+							   struct net *net,
+							   struct inetpeer_addr *saddr,
+							   struct inetpeer_addr *daddr,
+							   unsigned int hash)
 {
 	struct tcp_metrics_block *tm;
 	bool reclaim = false;
@@ -186,9 +194,11 @@ static struct tcp_metrics_block *tcpm_new(struct dst_entry *dst,
 	 * with this entry and so we have to check again.
 	 */
 	tm = __tcp_get_metrics(saddr, daddr, net, hash);
-	if (tm == TCP_METRICS_RECLAIM_PTR) {
-		reclaim = true;
-		tm = NULL;
+	__unsafe {
+		if (tm == TCP_METRICS_RECLAIM_PTR) {
+			reclaim = true;
+			tm = NULL;
+		}
 	}
 	if (tm) {
 		tcpm_check_stamp(tm, dst);
@@ -196,9 +206,11 @@ static struct tcp_metrics_block *tcpm_new(struct dst_entry *dst,
 	}
 
 	if (unlikely(reclaim)) {
-		struct tcp_metrics_block *oldest;
+		struct tcp_metrics_block *__safec_nullable oldest;
 
-		oldest = deref_locked(tcp_metrics_hash[hash].chain);
+		oldest = deref_locked(tcpm_hash_bucket(hash)->chain);
+		if (!oldest)
+			goto out_unlock;
 		for (tm = deref_locked(oldest->tcpm_next); tm;
 		     tm = deref_locked(tm->tcpm_next)) {
 			if (time_before(READ_ONCE(tm->tcpm_stamp),
@@ -220,8 +232,8 @@ static struct tcp_metrics_block *tcpm_new(struct dst_entry *dst,
 	tcpm_suck_dst(tm, dst, reclaim);
 
 	if (likely(!reclaim)) {
-		tm->tcpm_next = tcp_metrics_hash[hash].chain;
-		rcu_assign_pointer(tcp_metrics_hash[hash].chain, tm);
+		tm->tcpm_next = tcpm_hash_bucket(hash)->chain;
+		rcu_assign_pointer(tcpm_hash_bucket(hash)->chain, tm);
 	}
 
 out_unlock:
@@ -229,23 +241,26 @@ out_unlock:
 	return tm;
 }
 
-static struct tcp_metrics_block *tcp_get_encode(struct tcp_metrics_block *tm, int depth)
+static struct tcp_metrics_block *__safec_nullable tcp_get_encode(struct tcp_metrics_block *__safec_nullable tm, int depth)
 {
 	if (tm)
 		return tm;
 	if (depth > TCP_METRICS_RECLAIM_DEPTH)
-		return TCP_METRICS_RECLAIM_PTR;
+		__unsafe {
+			return __unsafe_forge_single(struct tcp_metrics_block *,
+						     TCP_METRICS_RECLAIM_PTR);
+		}
 	return NULL;
 }
 
-static struct tcp_metrics_block *__tcp_get_metrics(const struct inetpeer_addr *saddr,
-						   const struct inetpeer_addr *daddr,
-						   struct net *net, unsigned int hash)
+static struct tcp_metrics_block *__safec_nullable __tcp_get_metrics(const struct inetpeer_addr *saddr,
+								    const struct inetpeer_addr *daddr,
+								    struct net *net, unsigned int hash)
 {
 	struct tcp_metrics_block *tm;
 	int depth = 0;
 
-	for (tm = rcu_dereference(tcp_metrics_hash[hash].chain); tm;
+	for (tm = rcu_dereference(tcpm_hash_bucket(hash)->chain); tm;
 	     tm = rcu_dereference(tm->tcpm_next)) {
 		if (addr_same(&tm->tcpm_saddr, saddr) &&
 		    addr_same(&tm->tcpm_daddr, daddr) &&
@@ -256,8 +271,8 @@ static struct tcp_metrics_block *__tcp_get_metrics(const struct inetpeer_addr *s
 	return tcp_get_encode(tm, depth);
 }
 
-static struct tcp_metrics_block *__tcp_get_metrics_req(struct request_sock *req,
-						       struct dst_entry *dst)
+static struct tcp_metrics_block *__safec_nullable __tcp_get_metrics_req(struct request_sock *req,
+									struct dst_entry *dst)
 {
 	struct tcp_metrics_block *tm;
 	struct inetpeer_addr saddr, daddr;
@@ -287,7 +302,7 @@ static struct tcp_metrics_block *__tcp_get_metrics_req(struct request_sock *req,
 	hash ^= net_hash_mix(net);
 	hash = hash_32(hash, tcp_metrics_hash_log);
 
-	for (tm = rcu_dereference(tcp_metrics_hash[hash].chain); tm;
+	for (tm = rcu_dereference(tcpm_hash_bucket(hash)->chain); tm;
 	     tm = rcu_dereference(tm->tcpm_next)) {
 		if (addr_same(&tm->tcpm_saddr, &saddr) &&
 		    addr_same(&tm->tcpm_daddr, &daddr) &&
@@ -298,9 +313,9 @@ static struct tcp_metrics_block *__tcp_get_metrics_req(struct request_sock *req,
 	return tm;
 }
 
-static struct tcp_metrics_block *tcp_get_metrics(struct sock *sk,
-						 struct dst_entry *dst,
-						 bool create)
+static struct tcp_metrics_block *__safec_nullable tcp_get_metrics(struct sock *sk,
+								  struct dst_entry *dst,
+								  bool create)
 {
 	struct tcp_metrics_block *tm;
 	struct inetpeer_addr saddr, daddr;
@@ -333,8 +348,10 @@ static struct tcp_metrics_block *tcp_get_metrics(struct sock *sk,
 	hash = hash_32(hash, tcp_metrics_hash_log);
 
 	tm = __tcp_get_metrics(&saddr, &daddr, net, hash);
-	if (tm == TCP_METRICS_RECLAIM_PTR)
-		tm = NULL;
+	__unsafe {
+		if (tm == TCP_METRICS_RECLAIM_PTR)
+			tm = NULL;
+	}
 	if (!tm && create)
 		tm = tcpm_new(dst, net, &saddr, &daddr, hash);
 	else
@@ -756,7 +773,7 @@ static int tcp_metrics_dump_info(struct sk_buff *skb,
 				 struct netlink_callback *cb,
 				 struct tcp_metrics_block *tm)
 {
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq,
 			  &tcp_metrics_nl_family, NLM_F_MULTI,
@@ -786,7 +803,7 @@ static int tcp_metrics_nl_dump(struct sk_buff *skb,
 
 	for (row = s_row; row < max_rows; row++, s_col = 0) {
 		struct tcp_metrics_block *tm;
-		struct tcpm_hash_bucket *hb = tcp_metrics_hash + row;
+		struct tcpm_hash_bucket *hb = tcpm_hash_bucket(row);
 
 		rcu_read_lock();
 		for (col = 0, tm = rcu_dereference(hb->chain); tm;
@@ -813,16 +830,17 @@ done:
 static int __parse_nl_addr(struct genl_info *info, struct inetpeer_addr *addr,
 			   unsigned int *hash, int optional, int v4, int v6)
 {
+	struct nlattr **__unsafe_indexable attrs = info->attrs;
 	struct nlattr *a;
 
-	a = info->attrs[v4];
+	__unsafe { a = attrs[v4]; }
 	if (a) {
 		inetpeer_set_addr_v4(addr, nla_get_in_addr(a));
 		if (hash)
 			*hash = ipv4_addr_hash(inetpeer_get_addr_v4(addr));
 		return 0;
 	}
-	a = info->attrs[v6];
+	__unsafe { a = attrs[v6]; }
 	if (a) {
 		struct in6_addr in6;
 
@@ -857,7 +875,7 @@ static int tcp_metrics_nl_cmd_get(struct sk_buff *skb, struct genl_info *info)
 	unsigned int hash;
 	struct sk_buff *msg;
 	struct net *net = genl_info_net(info);
-	void *reply;
+	void *__single reply;
 	int ret;
 	bool src = true;
 
@@ -882,7 +900,7 @@ static int tcp_metrics_nl_cmd_get(struct sk_buff *skb, struct genl_info *info)
 	hash = hash_32(hash, tcp_metrics_hash_log);
 	ret = -ESRCH;
 	rcu_read_lock();
-	for (tm = rcu_dereference(tcp_metrics_hash[hash].chain); tm;
+	for (tm = rcu_dereference(tcpm_hash_bucket(hash)->chain); tm;
 	     tm = rcu_dereference(tm->tcpm_next)) {
 		if (addr_same(&tm->tcpm_daddr, &daddr) &&
 		    (!src || addr_same(&tm->tcpm_saddr, &saddr)) &&
@@ -909,13 +927,16 @@ out_free:
 static void tcp_metrics_flush_all(struct net *net)
 {
 	unsigned int max_rows = 1U << tcp_metrics_hash_log;
-	struct tcpm_hash_bucket *hb = tcp_metrics_hash;
+	struct tcpm_hash_bucket *hb;
 	struct tcp_metrics_block *tm;
 	unsigned int row;
 
-	for (row = 0; row < max_rows; row++, hb++) {
-		struct tcp_metrics_block __rcu **pp = &hb->chain;
+	for (row = 0; row < max_rows; row++) {
+		struct tcp_metrics_block __rcu *__safec_nullable *pp;
 		bool match;
+
+		hb = tcpm_hash_bucket(row);
+		pp = &hb->chain;
 
 		if (!rcu_access_pointer(*pp))
 			continue;
@@ -926,7 +947,7 @@ static void tcp_metrics_flush_all(struct net *net)
 				!check_net(tm_net(tm));
 			if (match) {
 				rcu_assign_pointer(*pp, tm->tcpm_next);
-				kfree_rcu(tm, rcu_head);
+				__unsafe { kfree_rcu(tm, rcu_head); }
 			} else {
 				pp = &tm->tcpm_next;
 			}
@@ -940,7 +961,7 @@ static int tcp_metrics_nl_cmd_del(struct sk_buff *skb, struct genl_info *info)
 {
 	struct tcpm_hash_bucket *hb;
 	struct tcp_metrics_block *tm;
-	struct tcp_metrics_block __rcu **pp;
+	struct tcp_metrics_block __rcu *__safec_nullable *pp;
 	struct inetpeer_addr saddr, daddr;
 	unsigned int hash;
 	struct net *net = genl_info_net(info);
@@ -960,7 +981,7 @@ static int tcp_metrics_nl_cmd_del(struct sk_buff *skb, struct genl_info *info)
 
 	hash ^= net_hash_mix(net);
 	hash = hash_32(hash, tcp_metrics_hash_log);
-	hb = tcp_metrics_hash + hash;
+	hb = tcpm_hash_bucket(hash);
 	pp = &hb->chain;
 	spin_lock_bh(&tcp_metrics_lock);
 	for (tm = deref_locked(*pp); tm; tm = deref_locked(*pp)) {
@@ -968,7 +989,7 @@ static int tcp_metrics_nl_cmd_del(struct sk_buff *skb, struct genl_info *info)
 		    (!src || addr_same(&tm->tcpm_saddr, &saddr)) &&
 		    net_eq(tm_net(tm), net)) {
 			rcu_assign_pointer(*pp, tm->tcpm_next);
-			kfree_rcu(tm, rcu_head);
+			__unsafe { kfree_rcu(tm, rcu_head); }
 			found = true;
 		} else {
 			pp = &tm->tcpm_next;
@@ -1017,7 +1038,10 @@ static int __init set_tcpmhash_entries(char *str)
 	if (!str)
 		return 0;
 
-	ret = kstrtouint(str, 0, &tcpmhash_entries);
+	__unsafe {
+		ret = kstrtouint(__unsafe_forge_null_terminated(const char *, str),
+				 0, &tcpmhash_entries);
+	}
 	if (ret)
 		return 0;
 

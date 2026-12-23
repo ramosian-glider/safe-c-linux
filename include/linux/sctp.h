@@ -51,7 +51,9 @@ struct sctphdr {
 
 static inline struct sctphdr *sctp_hdr(const struct sk_buff *skb)
 {
-	return (struct sctphdr *)skb_transport_header(skb);
+	__unsafe {
+		return (struct sctphdr *)skb_transport_header(skb);
+	}
 }
 
 /* Section 3.2.  Chunk Field Descriptions. */

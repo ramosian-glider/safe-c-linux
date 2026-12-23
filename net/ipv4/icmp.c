@@ -200,29 +200,35 @@ struct icmp_control {
 
 static const struct icmp_control icmp_pointers[NR_ICMP_TYPES+1];
 
-static DEFINE_PER_CPU(struct sock *, ipv4_icmp_sk);
+static DEFINE_PER_CPU(struct sock *__safec_nullable, ipv4_icmp_sk);
 
 /* Called with BH disabled */
-static inline struct sock *icmp_xmit_lock(struct net *net)
+static inline struct sock *__safec_nullable icmp_xmit_lock(struct net *net)
 {
-	struct sock *sk;
+	struct sock *__safec_nullable sk;
 
 	sk = this_cpu_read(ipv4_icmp_sk);
-
-	if (unlikely(!spin_trylock(&sk->sk_lock.slock))) {
-		/* This can happen if the output path signals a
-		 * dst_link_failure() for an outgoing ICMP packet.
-		 */
+	if (unlikely(!sk))
 		return NULL;
+
+	__unsafe {
+		if (unlikely(!spin_trylock(&sk->sk_lock.slock))) {
+			/* This can happen if the output path signals a
+			 * dst_link_failure() for an outgoing ICMP packet.
+			 */
+			return NULL;
+		}
+		sock_net_set(sk, net);
 	}
-	sock_net_set(sk, net);
 	return sk;
 }
 
 static inline void icmp_xmit_unlock(struct sock *sk)
 {
-	sock_net_set(sk, &init_net);
-	spin_unlock(&sk->sk_lock.slock);
+	__unsafe {
+		sock_net_set(sk, &init_net);
+		spin_unlock(&sk->sk_lock.slock);
+	}
 }
 
 /**
@@ -361,11 +367,12 @@ void icmp_out_count(struct net *net, unsigned char type)
 static int icmp_glue_bits(void *from, char *to, int offset, int len, int odd,
 			  struct sk_buff *skb)
 {
-	DEFINE_RAW_FLEX(struct icmp_bxm, icmp_param, replyopts.opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	struct icmp_bxm *__single icmp_param;
 	__wsum csum;
 
-	icmp_param = from;
+	__unsafe {
+		icmp_param = from;
+	}
 
 	csum = skb_copy_and_csum_bits(icmp_param->skb,
 				      icmp_param->offset + offset,
@@ -386,26 +393,28 @@ static void icmp_push_reply(struct sock *sk,
 {
 	struct sk_buff *skb;
 
-	if (ip_append_data(sk, fl4, icmp_glue_bits, icmp_param,
-			   icmp_param->data_len+icmp_param->head_len,
-			   icmp_param->head_len,
-			   ipc, rt, MSG_DONTWAIT) < 0) {
-		__ICMP_INC_STATS(sock_net(sk), ICMP_MIB_OUTERRORS);
-		ip_flush_pending_frames(sk);
-	} else if ((skb = skb_peek(&sk->sk_write_queue)) != NULL) {
-		struct icmphdr *icmph = icmp_hdr(skb);
-		__wsum csum;
-		struct sk_buff *skb1;
+	__unsafe {
+		if (ip_append_data(sk, fl4, icmp_glue_bits, icmp_param,
+				   icmp_param->data_len+icmp_param->head_len,
+				   icmp_param->head_len,
+				   ipc, rt, MSG_DONTWAIT) < 0) {
+			__ICMP_INC_STATS(sock_net(sk), ICMP_MIB_OUTERRORS);
+			ip_flush_pending_frames(sk);
+		} else if ((skb = skb_peek(&sk->sk_write_queue)) != NULL) {
+			struct icmphdr *icmph = icmp_hdr(skb);
+			__wsum csum;
+			struct sk_buff *skb1;
 
-		csum = csum_partial_copy_nocheck((void *)&icmp_param->data,
-						 (char *)icmph,
-						 icmp_param->head_len);
-		skb_queue_walk(&sk->sk_write_queue, skb1) {
-			csum = csum_add(csum, skb1->csum);
+			csum = csum_partial_copy_nocheck((void *)&icmp_param->data,
+							 (char *)icmph,
+							 icmp_param->head_len);
+			skb_queue_walk(&sk->sk_write_queue, skb1) {
+				csum = csum_add(csum, skb1->csum);
+			}
+			icmph->checksum = csum_fold(csum);
+			skb->ip_summed = CHECKSUM_NONE;
+			ip_push_pending_frames(sk, fl4);
 		}
-		icmph->checksum = csum_fold(csum);
-		skb->ip_summed = CHECKSUM_NONE;
-		ip_push_pending_frames(sk, fl4);
 	}
 }
 
@@ -415,7 +424,7 @@ static void icmp_push_reply(struct sock *sk,
 
 static void icmp_reply(struct icmp_bxm *icmp_param, struct sk_buff *skb)
 {
-	struct rtable *rt = skb_rtable(skb);
+	struct rtable *__single rt = skb_rtable(skb);
 	struct net *net = dev_net_rcu(rt->dst.dev);
 	bool apply_ratelimit = false;
 	struct ipcm_cookie ipc;
@@ -460,7 +469,9 @@ static void icmp_reply(struct icmp_bxm *icmp_param, struct sk_buff *skb)
 	fl4.flowi4_uid = sock_net_uid(net, NULL);
 	fl4.flowi4_dscp = ip4h_dscp(ip_hdr(skb));
 	fl4.flowi4_proto = IPPROTO_ICMP;
-	fl4.flowi4_oif = l3mdev_master_ifindex(skb->dev);
+	__unsafe {
+		fl4.flowi4_oif = l3mdev_master_ifindex(skb->dev);
+	}
 	security_skb_classify_flow(skb, flowi4_to_flowi_common(&fl4));
 	rt = ip_route_output_key(net, &fl4);
 	if (IS_ERR(rt))
@@ -480,11 +491,14 @@ out_bh_enable:
  * icmp error can be sent to the source host, else lookup using the routing
  * table of the destination device, else use the main routing table (index 0).
  */
-static struct net_device *icmp_get_route_lookup_dev(struct sk_buff *skb)
+static struct net_device *__safec_nullable icmp_get_route_lookup_dev(struct sk_buff *skb)
 {
-	struct net_device *dev = skb->dev;
+	struct net_device *dev;
 	const struct dst_entry *dst;
 
+	__unsafe {
+		dev = skb->dev;
+	}
 	if (dev)
 		return dev;
 	dst = skb_dst(skb);
@@ -514,7 +528,7 @@ static struct rtable *icmp_route_lookup(struct net *net, struct flowi4 *fl4,
 	fl4->fl4_icmp_type = type;
 	fl4->fl4_icmp_code = code;
 	route_lookup_dev = icmp_get_route_lookup_dev(skb_in);
-	fl4->flowi4_oif = l3mdev_master_ifindex(route_lookup_dev);
+	__unsafe { fl4->flowi4_oif = l3mdev_master_ifindex(route_lookup_dev); }
 
 	security_skb_classify_flow(skb_in, flowi4_to_flowi_common(fl4));
 	rt = ip_route_output_key_hash(net, fl4, skb_in);
@@ -524,8 +538,10 @@ static struct rtable *icmp_route_lookup(struct net *net, struct flowi4 *fl4,
 	/* No need to clone since we're just using its address. */
 	rt2 = rt;
 
-	dst = xfrm_lookup(net, &rt->dst,
-			  flowi4_to_flowi(fl4), NULL, 0);
+	__unsafe {
+		dst = xfrm_lookup(net, &rt->dst,
+				  flowi4_to_flowi(fl4), NULL, 0);
+	}
 	rt = dst_rtable(dst);
 	if (!IS_ERR(dst)) {
 		if (rt != rt2)
@@ -561,7 +577,7 @@ static struct rtable *icmp_route_lookup(struct net *net, struct flowi4 *fl4,
 			break;
 		}
 
-		fl4_2.flowi4_oif = l3mdev_master_ifindex(route_lookup_dev);
+		__unsafe { fl4_2.flowi4_oif = l3mdev_master_ifindex(route_lookup_dev); }
 		fl4_2.flowi4_flags |= FLOWI_FLAG_ANYSRC;
 
 		rt2 = __ip_route_output_key(net, &fl4_2);
@@ -602,11 +618,15 @@ static struct rtable *icmp_route_lookup(struct net *net, struct flowi4 *fl4,
 	if (err)
 		goto relookup_failed;
 
-	dst2 = xfrm_lookup(net, &rt2->dst, flowi4_to_flowi(&fl4_dec), NULL,
-			   XFRM_LOOKUP_ICMP);
+	__unsafe {
+		dst2 = xfrm_lookup(net, &rt2->dst, flowi4_to_flowi(&fl4_dec), NULL,
+				   XFRM_LOOKUP_ICMP);
+	}
 	rt2 = dst_rtable(dst2);
 	if (!IS_ERR(dst2)) {
-		dst_release(&rt->dst);
+		__unsafe {
+			dst_release(&rt->dst);
+		}
 		rt = rt2;
 	} else if (PTR_ERR(dst2) == -EPERM) {
 		if (rt)
@@ -621,7 +641,9 @@ static struct rtable *icmp_route_lookup(struct net *net, struct flowi4 *fl4,
 relookup_failed:
 	if (rt)
 		return rt;
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 struct icmp_ext_iio_addr4_subobj {
@@ -684,8 +706,8 @@ static __be32 icmp_ext_iio_addr4_find(const struct net_device *dev)
 static void icmp_ext_iio_iif_append(struct net *net, struct sk_buff *skb,
 				    int iif)
 {
-	struct icmp_ext_iio_name_subobj *name_subobj;
-	struct icmp_extobj_hdr *objh;
+	struct icmp_ext_iio_name_subobj *__single name_subobj;
+	struct icmp_extobj_hdr *__single objh;
 	struct net_device *dev;
 	__be32 data;
 
@@ -693,7 +715,9 @@ static void icmp_ext_iio_iif_append(struct net *net, struct sk_buff *skb,
 		return;
 
 	/* Add the fields in the order specified by RFC 5837. */
-	objh = skb_put(skb, sizeof(*objh));
+	__unsafe {
+		objh = skb_put(skb, sizeof(*objh));
+	}
 	objh->class_num = ICMP_EXT_OBJ_CLASS_IIO;
 	objh->class_type = ICMP_EXT_CTYPE_IIO_ROLE(ICMP_EXT_CTYPE_IIO_ROLE_IIF);
 
@@ -709,15 +733,19 @@ static void icmp_ext_iio_iif_append(struct net *net, struct sk_buff *skb,
 
 	data = icmp_ext_iio_addr4_find(dev);
 	if (data) {
-		struct icmp_ext_iio_addr4_subobj *addr4_subobj;
+		struct icmp_ext_iio_addr4_subobj *__single addr4_subobj;
 
-		addr4_subobj = skb_put_zero(skb, sizeof(*addr4_subobj));
+		__unsafe {
+			addr4_subobj = skb_put_zero(skb, sizeof(*addr4_subobj));
+		}
 		addr4_subobj->afi = htons(ICMP_AFI_IP);
 		addr4_subobj->addr4 = data;
 		objh->class_type |= ICMP_EXT_CTYPE_IIO_IPADDR;
 	}
 
-	name_subobj = skb_put_zero(skb, ALIGN(sizeof(*name_subobj), 4));
+	__unsafe {
+		name_subobj = skb_put_zero(skb, ALIGN(sizeof(*name_subobj), 4));
+	}
 	name_subobj->len = ALIGN(sizeof(*name_subobj), 4);
 	netdev_copy_name(dev, name_subobj->name);
 	objh->class_type |= ICMP_EXT_CTYPE_IIO_NAME;
@@ -738,12 +766,12 @@ static void icmp_ext_objs_append(struct net *net, struct sk_buff *skb,
 		icmp_ext_iio_iif_append(net, skb, iif);
 }
 
-static struct sk_buff *
+static struct sk_buff *__safec_nullable
 icmp_ext_append(struct net *net, struct sk_buff *skb_in, struct icmphdr *icmph,
 		unsigned int room, int iif)
 {
 	unsigned int payload_len, ext_max_len, ext_len;
-	struct icmp_ext_hdr *ext_hdr;
+	struct icmp_ext_hdr *__single ext_hdr;
 	struct sk_buff *skb;
 	u8 ext_objs;
 	int nhoff;
@@ -782,7 +810,9 @@ icmp_ext_append(struct net *net, struct sk_buff *skb_in, struct icmphdr *icmph,
 	if (pskb_expand_head(skb, 0, ext_max_len, GFP_ATOMIC))
 		goto free_skb;
 
-	ext_hdr = skb_put_zero(skb, sizeof(*ext_hdr));
+	__unsafe {
+		ext_hdr = skb_put_zero(skb, sizeof(*ext_hdr));
+	}
 	ext_hdr->version = ICMP_EXT_VERSION_2;
 
 	icmp_ext_objs_append(net, skb, ext_objs, iif);
@@ -817,11 +847,13 @@ free_skb:
 void __icmp_send(struct sk_buff *skb_in, int type, int code, __be32 info,
 		 const struct inet_skb_parm *parm)
 {
-	DEFINE_RAW_FLEX(struct icmp_bxm, icmp_param, replyopts.opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	unsigned char icmp_param_buf[sizeof(struct icmp_bxm) +
+				     IP_OPTIONS_DATA_FIXED_SIZE]
+		__aligned(__alignof(struct icmp_bxm)) = {};
+	struct icmp_bxm *__single icmp_param;
 	struct iphdr *iph;
 	int room;
-	struct rtable *rt = skb_rtable(skb_in);
+	struct rtable *__single rt = skb_rtable(skb_in);
 	bool apply_ratelimit = false;
 	struct sk_buff *ext_skb;
 	struct ipcm_cookie ipc;
@@ -832,17 +864,24 @@ void __icmp_send(struct sk_buff *skb_in, int type, int code, __be32 info,
 	struct net *net;
 	struct sock *sk;
 
+	__unsafe {
+		icmp_param = __unsafe_forge_single(struct icmp_bxm *,
+						   icmp_param_buf);
+	}
+
 	if (!rt)
 		return;
 
 	rcu_read_lock();
 
-	if (rt->dst.dev)
-		net = dev_net_rcu(rt->dst.dev);
-	else if (skb_in->dev)
-		net = dev_net_rcu(skb_in->dev);
-	else
-		goto out;
+	__unsafe {
+		if (rt->dst.dev)
+			net = dev_net_rcu(rt->dst.dev);
+		else if (skb_in->dev)
+			net = dev_net_rcu(skb_in->dev);
+		else
+			goto out;
+	}
 
 	/*
 	 *	Find the original header. It is expected to be valid, of course.
@@ -851,10 +890,12 @@ void __icmp_send(struct sk_buff *skb_in, int type, int code, __be32 info,
 	 */
 	iph = ip_hdr(skb_in);
 
-	if ((u8 *)iph < skb_in->head ||
-	    (skb_network_header(skb_in) + sizeof(*iph)) >
-	    skb_tail_pointer(skb_in))
-		goto out;
+	__unsafe {
+		if ((uintptr_t)iph < (uintptr_t)skb_in->head ||
+		    ((uintptr_t)skb_network_header(skb_in) + sizeof(*iph)) >
+		    (uintptr_t)skb_tail_pointer(skb_in))
+			goto out;
+	}
 
 	/*
 	 *	No replies to physical multicast/broadcast
@@ -884,16 +925,19 @@ void __icmp_send(struct sk_buff *skb_in, int type, int code, __be32 info,
 		 *	ICMP error
 		 */
 		if (iph->protocol == IPPROTO_ICMP) {
-			u8 _inner_type, *itp;
+			u8 _inner_type;
+			u8 *__single itp;
 
-			itp = skb_header_pointer(skb_in,
-						 skb_network_header(skb_in) +
-						 (iph->ihl << 2) +
-						 offsetof(struct icmphdr,
-							  type) -
-						 skb_in->data,
-						 sizeof(_inner_type),
-						 &_inner_type);
+			__unsafe {
+				itp = skb_header_pointer(skb_in,
+							 (uintptr_t)skb_network_header(skb_in) +
+							 (iph->ihl << 2) +
+							 offsetof(struct icmphdr,
+								  type) -
+							 (uintptr_t)skb_in->data,
+							 sizeof(_inner_type),
+							 &_inner_type);
+			}
 			if (!itp)
 				goto out;
 
@@ -914,9 +958,11 @@ void __icmp_send(struct sk_buff *skb_in, int type, int code, __be32 info,
 	 * incoming dev is loopback.  If outgoing dev change to not be
 	 * loopback, then peer ratelimit still work (in icmpv4_xrlim_allow)
 	 */
-	if (!(skb_in->dev && (skb_in->dev->flags&IFF_LOOPBACK)) &&
-	      !icmpv4_global_allow(net, type, code, &apply_ratelimit))
-		goto out_bh_enable;
+	__unsafe {
+		if (!(skb_in->dev && (skb_in->dev->flags&IFF_LOOPBACK)) &&
+		      !icmpv4_global_allow(net, type, code, &apply_ratelimit))
+			goto out_bh_enable;
+	}
 
 	sk = icmp_xmit_lock(net);
 	if (!sk)
@@ -1070,9 +1116,14 @@ EXPORT_SYMBOL(icmp_ndo_send);
 
 static void icmp_socket_deliver(struct sk_buff *skb, u32 info)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	const struct net_protocol *ipprot;
-	int protocol = iph->protocol;
+	int protocol;
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+	}
+	protocol = iph->protocol;
 
 	/* Checkin full IP header plus 8 bytes of protocol to
 	 * avoid additional coding at protocol handlers.
@@ -1092,7 +1143,9 @@ static void icmp_socket_deliver(struct sk_buff *skb, u32 info)
 	return;
 
 out:
-	__ICMP_INC_STATS(dev_net_rcu(skb->dev), ICMP_MIB_INERRORS);
+	__unsafe {
+		__ICMP_INC_STATS(dev_net_rcu(skb->dev), ICMP_MIB_INERRORS);
+	}
 }
 
 static bool icmp_tag_validation(int proto)
@@ -1132,7 +1185,9 @@ static enum skb_drop_reason icmp_unreach(struct sk_buff *skb)
 		goto out_err;
 
 	icmph = icmp_hdr(skb);
-	iph   = (const struct iphdr *)skb->data;
+	__unsafe {
+		iph   = (const struct iphdr *)skb->data;
+	}
 
 	if (iph->ihl < 5)  { /* Mangled header, drop. */
 		reason = SKB_DROP_REASON_IP_INHDR;
@@ -1154,8 +1209,10 @@ static enum skb_drop_reason icmp_unreach(struct sk_buff *skb)
 			 */
 			switch (READ_ONCE(net->ipv4.sysctl_ip_no_pmtu_disc)) {
 			default:
-				net_dbg_ratelimited("%pI4: fragmentation needed and DF set\n",
-						    &iph->daddr);
+				__unsafe {
+					net_dbg_ratelimited("%pI4: fragmentation needed and DF set\n",
+							    &iph->daddr);
+				}
 				break;
 			case 2:
 				goto out;
@@ -1168,8 +1225,10 @@ static enum skb_drop_reason icmp_unreach(struct sk_buff *skb)
 			}
 			break;
 		case ICMP_SR_FAILED:
-			net_dbg_ratelimited("%pI4: Source Route Failed\n",
-					    &iph->daddr);
+			__unsafe {
+				net_dbg_ratelimited("%pI4: Source Route Failed\n",
+						    &iph->daddr);
+			}
 			break;
 		default:
 			break;
@@ -1205,13 +1264,15 @@ static enum skb_drop_reason icmp_unreach(struct sk_buff *skb)
 	 *	get the other vendor to fix their kit.
 	 */
 
-	if (!READ_ONCE(net->ipv4.sysctl_icmp_ignore_bogus_error_responses) &&
-	    inet_addr_type_dev_table(net, skb->dev, iph->daddr) == RTN_BROADCAST) {
-		net_warn_ratelimited("%pI4 sent an invalid ICMP type %u, code %u error to a broadcast: %pI4 on %s\n",
-				     &ip_hdr(skb)->saddr,
-				     icmph->type, icmph->code,
-				     &iph->daddr, skb->dev->name);
-		goto out;
+	__unsafe {
+		if (!READ_ONCE(net->ipv4.sysctl_icmp_ignore_bogus_error_responses) &&
+		    inet_addr_type_dev_table(net, skb->dev, iph->daddr) == RTN_BROADCAST) {
+			net_warn_ratelimited("%pI4 sent an invalid ICMP type %u, code %u error to a broadcast: %pI4 on %s\n",
+					     &ip_hdr(skb)->saddr,
+					     icmph->type, icmph->code,
+					     &iph->daddr, skb->dev->name);
+			goto out;
+		}
 	}
 
 	icmp_socket_deliver(skb, info);
@@ -1231,7 +1292,9 @@ out_err:
 static enum skb_drop_reason icmp_redirect(struct sk_buff *skb)
 {
 	if (skb->len < sizeof(struct iphdr)) {
-		__ICMP_INC_STATS(dev_net_rcu(skb->dev), ICMP_MIB_INERRORS);
+		__unsafe {
+			__ICMP_INC_STATS(dev_net_rcu(skb->dev), ICMP_MIB_INERRORS);
+		}
 		return SKB_DROP_REASON_PKT_TOO_SMALL;
 	}
 
@@ -1260,9 +1323,16 @@ static enum skb_drop_reason icmp_redirect(struct sk_buff *skb)
 
 static enum skb_drop_reason icmp_echo(struct sk_buff *skb)
 {
-	DEFINE_RAW_FLEX(struct icmp_bxm, icmp_param, replyopts.opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	unsigned char icmp_param_buf[sizeof(struct icmp_bxm) +
+				     IP_OPTIONS_DATA_FIXED_SIZE]
+		__aligned(__alignof(struct icmp_bxm)) = {};
+	struct icmp_bxm *__single icmp_param;
 	struct net *net;
+
+	__unsafe {
+		icmp_param = __unsafe_forge_single(struct icmp_bxm *,
+						   icmp_param_buf);
+	}
 
 	net = skb_dst_dev_net_rcu(skb);
 	/* should there be an ICMP stat for ignored echos? */
@@ -1293,15 +1363,21 @@ static enum skb_drop_reason icmp_echo(struct sk_buff *skb)
 
 bool icmp_build_probe(struct sk_buff *skb, struct icmphdr *icmphdr)
 {
-	struct net *net = dev_net_rcu(skb->dev);
-	struct icmp_ext_hdr *ext_hdr, _ext_hdr;
-	struct icmp_ext_echo_iio *iio, _iio;
+	struct net *net;
+	struct icmp_ext_hdr *__single ext_hdr;
+	struct icmp_ext_hdr _ext_hdr;
+	struct icmp_ext_echo_iio *__single iio;
+	struct icmp_ext_echo_iio _iio;
 	struct inet6_dev *in6_dev;
 	struct in_device *in_dev;
 	struct net_device *dev;
 	char buff[IFNAMSIZ];
 	u16 ident_len;
 	u8 status;
+
+	__unsafe {
+		net = dev_net_rcu(skb->dev);
+	}
 
 	if (!READ_ONCE(net->ipv4.sysctl_icmp_echo_enable_probe))
 		return false;
@@ -1317,19 +1393,25 @@ bool icmp_build_probe(struct sk_buff *skb, struct icmphdr *icmphdr)
 		icmphdr->type = ICMP_EXT_ECHOREPLY;
 	else
 		icmphdr->type = ICMPV6_EXT_ECHO_REPLY;
-	ext_hdr = skb_header_pointer(skb, 0, sizeof(_ext_hdr), &_ext_hdr);
+	__unsafe {
+		ext_hdr = skb_header_pointer(skb, 0, sizeof(_ext_hdr), &_ext_hdr);
+	}
 	/* Size of iio is class_type dependent.
 	 * Only check header here and assign length based on ctype in the switch statement
 	 */
-	iio = skb_header_pointer(skb, sizeof(_ext_hdr), sizeof(iio->extobj_hdr), &_iio);
+	__unsafe {
+		iio = skb_header_pointer(skb, sizeof(_ext_hdr), sizeof(iio->extobj_hdr), &_iio);
+	}
 	if (!ext_hdr || !iio)
 		goto send_mal_query;
 	if (ntohs(iio->extobj_hdr.length) <= sizeof(iio->extobj_hdr) ||
 	    ntohs(iio->extobj_hdr.length) > sizeof(_iio))
 		goto send_mal_query;
 	ident_len = ntohs(iio->extobj_hdr.length) - sizeof(iio->extobj_hdr);
-	iio = skb_header_pointer(skb, sizeof(_ext_hdr),
-				 sizeof(iio->extobj_hdr) + ident_len, &_iio);
+	__unsafe {
+		iio = skb_header_pointer(skb, sizeof(_ext_hdr),
+					 sizeof(iio->extobj_hdr) + ident_len, &_iio);
+	}
 	if (!iio)
 		goto send_mal_query;
 
@@ -1341,7 +1423,9 @@ bool icmp_build_probe(struct sk_buff *skb, struct icmphdr *icmphdr)
 			goto send_mal_query;
 		memset(buff, 0, sizeof(buff));
 		memcpy(buff, &iio->ident.name, ident_len);
-		dev = dev_get_by_name(net, buff);
+		__unsafe {
+			dev = dev_get_by_name(net, buff);
+		}
 		break;
 	case ICMP_EXT_ECHO_CTYPE_INDEX:
 		if (ident_len != sizeof(iio->ident.ifindex))
@@ -1407,8 +1491,15 @@ send_mal_query:
  */
 static enum skb_drop_reason icmp_timestamp(struct sk_buff *skb)
 {
-	DEFINE_RAW_FLEX(struct icmp_bxm, icmp_param, replyopts.opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	unsigned char icmp_param_buf[sizeof(struct icmp_bxm) +
+				     IP_OPTIONS_DATA_FIXED_SIZE]
+		__aligned(__alignof(struct icmp_bxm)) = {};
+	struct icmp_bxm *__single icmp_param;
+
+	__unsafe {
+		icmp_param = __unsafe_forge_single(struct icmp_bxm *,
+						   icmp_param_buf);
+	}
 	/*
 	 *	Too short.
 	 */
@@ -1450,33 +1541,35 @@ static enum skb_drop_reason icmp_discard(struct sk_buff *skb)
 int icmp_rcv(struct sk_buff *skb)
 {
 	enum skb_drop_reason reason = SKB_DROP_REASON_NOT_SPECIFIED;
-	struct rtable *rt = skb_rtable(skb);
+	struct rtable *__single rt = skb_rtable(skb);
 	struct net *net = dev_net_rcu(rt->dst.dev);
 	struct icmphdr *icmph;
 
-	if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
-		struct sec_path *sp = skb_sec_path(skb);
-		int nh;
+	__unsafe {
+		if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
+			struct sec_path *sp = skb_sec_path(skb);
+			int nh;
 
-		if (!(sp && sp->xvec[sp->len - 1]->props.flags &
-				 XFRM_STATE_ICMP)) {
-			reason = SKB_DROP_REASON_XFRM_POLICY;
-			goto drop;
+			if (!(sp && sp->xvec[sp->len - 1]->props.flags &
+					 XFRM_STATE_ICMP)) {
+				reason = SKB_DROP_REASON_XFRM_POLICY;
+				goto drop;
+			}
+
+			if (!pskb_may_pull(skb, sizeof(*icmph) + sizeof(struct iphdr)))
+				goto drop;
+
+			nh = skb_network_offset(skb);
+			skb_set_network_header(skb, sizeof(*icmph));
+
+			if (!xfrm4_policy_check_reverse(NULL, XFRM_POLICY_IN,
+							skb)) {
+				reason = SKB_DROP_REASON_XFRM_POLICY;
+				goto drop;
+			}
+
+			skb_set_network_header(skb, nh);
 		}
-
-		if (!pskb_may_pull(skb, sizeof(*icmph) + sizeof(struct iphdr)))
-			goto drop;
-
-		nh = skb_network_offset(skb);
-		skb_set_network_header(skb, sizeof(*icmph));
-
-		if (!xfrm4_policy_check_reverse(NULL, XFRM_POLICY_IN,
-						skb)) {
-			reason = SKB_DROP_REASON_XFRM_POLICY;
-			goto drop;
-		}
-
-		skb_set_network_header(skb, nh);
 	}
 
 	__ICMP_INC_STATS(net, ICMP_MIB_INMSGS);
@@ -1563,11 +1656,15 @@ error:
 
 static bool ip_icmp_error_rfc4884_validate(const struct sk_buff *skb, int off)
 {
-	struct icmp_extobj_hdr *objh, _objh;
-	struct icmp_ext_hdr *exth, _exth;
+	struct icmp_extobj_hdr *__single objh;
+	struct icmp_extobj_hdr _objh;
+	struct icmp_ext_hdr *__single exth;
+	struct icmp_ext_hdr _exth;
 	u16 olen;
 
-	exth = skb_header_pointer(skb, off, sizeof(_exth), &_exth);
+	__unsafe {
+		exth = skb_header_pointer(skb, off, sizeof(_exth), &_exth);
+	}
 	if (!exth)
 		return false;
 	if (exth->version != 2)
@@ -1579,7 +1676,9 @@ static bool ip_icmp_error_rfc4884_validate(const struct sk_buff *skb, int off)
 
 	off += sizeof(_exth);
 	while (off < skb->len) {
-		objh = skb_header_pointer(skb, off, sizeof(_objh), &_objh);
+		__unsafe {
+			objh = skb_header_pointer(skb, off, sizeof(_objh), &_objh);
+		}
 		if (!objh)
 			return false;
 
@@ -1621,12 +1720,23 @@ void ip_icmp_error_rfc4884(const struct sk_buff *skb,
 
 int icmp_err(struct sk_buff *skb, u32 info)
 {
-	struct iphdr *iph = (struct iphdr *)skb->data;
-	int offset = iph->ihl<<2;
-	struct icmphdr *icmph = (struct icmphdr *)(skb->data + offset);
-	struct net *net = dev_net_rcu(skb->dev);
+	struct iphdr *__single iph;
+	int offset;
+	struct icmphdr *__single icmph;
+	struct net *net;
 	int type = icmp_hdr(skb)->type;
 	int code = icmp_hdr(skb)->code;
+
+	__unsafe {
+		iph = (struct iphdr *)skb->data;
+		offset = iph->ihl<<2;
+		icmph = __unsafe_forge_single(struct icmphdr *,
+					      __unsafe_forge_bidi_indexable(unsigned char *,
+									    skb->data,
+									    offset + sizeof(*icmph)) +
+					      offset);
+		net = dev_net_rcu(skb->dev);
+	}
 
 	/*
 	 * Use ping_err to handle all icmp errors except those
@@ -1760,7 +1870,7 @@ int __init icmp_init(void)
 	int err, i;
 
 	for_each_possible_cpu(i) {
-		struct sock *sk;
+		struct sock *__single sk;
 
 		err = inet_ctl_sock_create(&sk, PF_INET,
 					   SOCK_RAW, IPPROTO_ICMP, &init_net);

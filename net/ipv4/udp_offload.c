@@ -20,11 +20,11 @@
  * Dummy GRO tunnel callback, exists mainly to avoid dangling/NULL
  * values for the udp tunnel static call.
  */
-static struct sk_buff *dummy_gro_rcv(struct sock *sk,
+static struct sk_buff *__safec_nullable dummy_gro_rcv(struct sock *sk,
 				     struct list_head *head,
 				     struct sk_buff *skb)
 {
-	NAPI_GRO_CB(skb)->flush = 1;
+	__unsafe { NAPI_GRO_CB(skb)->flush = 1; }
 	return NULL;
 }
 
@@ -144,13 +144,13 @@ out:
 }
 EXPORT_SYMBOL_GPL(udp_tunnel_update_gro_rcv);
 
-static struct sk_buff *udp_tunnel_gro_rcv(struct sock *sk,
+static struct sk_buff *__safec_nullable udp_tunnel_gro_rcv(struct sock *sk,
 					  struct list_head *head,
 					  struct sk_buff *skb)
 {
 	if (static_branch_likely(&udp_tunnel_static_call)) {
 		if (unlikely(gro_recursion_inc_test(skb))) {
-			NAPI_GRO_CB(skb)->flush |= 1;
+			__unsafe { NAPI_GRO_CB(skb)->flush |= 1; }
 			return NULL;
 		}
 		return static_call(udp_tunnel_gro_rcv)(sk, head, skb);
@@ -160,7 +160,7 @@ static struct sk_buff *udp_tunnel_gro_rcv(struct sock *sk,
 
 #else
 
-static struct sk_buff *udp_tunnel_gro_rcv(struct sock *sk,
+static struct sk_buff *__safec_nullable udp_tunnel_gro_rcv(struct sock *sk,
 					  struct list_head *head,
 					  struct sk_buff *skb)
 {
@@ -169,7 +169,7 @@ static struct sk_buff *udp_tunnel_gro_rcv(struct sock *sk,
 
 #endif
 
-static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
+static struct sk_buff *__safec_nullable __skb_udp_tunnel_segment(struct sk_buff *skb,
 	netdev_features_t features,
 	struct sk_buff *(*gso_inner_segment)(struct sk_buff *skb,
 					     netdev_features_t features),
@@ -177,7 +177,7 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 {
 	int tnl_hlen = skb_inner_mac_header(skb) - skb_transport_header(skb);
 	bool remcsum, need_csum, offload_csum, gso_partial;
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
 	u16 mac_offset = skb->mac_header;
 	__be16 protocol = skb->protocol;
 	u16 mac_len = skb->mac_len;
@@ -185,6 +185,8 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 	struct udphdr *uh;
 	__wsum partial;
 	bool need_ipsec;
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 
 	if (unlikely(!pskb_may_pull(skb, tnl_hlen)))
 		goto out;
@@ -205,7 +207,7 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 
 	/* setup inner skb. */
 	skb->encapsulation = 0;
-	SKB_GSO_CB(skb)->encap_level = 0;
+	__unsafe { SKB_GSO_CB(skb)->encap_level = 0; }
 	__skb_pull(skb, tnl_hlen);
 	skb_reset_mac_header(skb);
 	skb_set_network_header(skb, skb_inner_network_offset(skb));
@@ -221,13 +223,15 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 
 	need_ipsec = (skb_dst(skb) && dst_xfrm(skb_dst(skb))) || skb_sec_path(skb);
 	/* Try to offload checksum if possible */
-	offload_csum = !!(need_csum &&
-			  !need_ipsec &&
-			  (skb->dev->features &
-			   (is_ipv6 ? (NETIF_F_HW_CSUM | NETIF_F_IPV6_CSUM) :
-				      (NETIF_F_HW_CSUM | NETIF_F_IP_CSUM))));
+	__unsafe {
+		offload_csum = !!(need_csum &&
+				  !need_ipsec &&
+				  (skb->dev->features &
+				   (is_ipv6 ? (NETIF_F_HW_CSUM | NETIF_F_IPV6_CSUM) :
+					      (NETIF_F_HW_CSUM | NETIF_F_IP_CSUM))));
 
-	features &= skb->dev->hw_enc_features;
+		features &= skb->dev->hw_enc_features;
+	}
 	if (need_csum)
 		features &= ~NETIF_F_SCTP_CRC;
 
@@ -242,14 +246,14 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 	}
 
 	/* segment inner packet. */
-	segs = gso_inner_segment(skb, features);
+	__unsafe { segs = gso_inner_segment(skb, features); }
 	if (IS_ERR_OR_NULL(segs)) {
 		skb_gso_error_unwind(skb, protocol, tnl_hlen, mac_offset,
 				     mac_len);
 		goto out;
 	}
 
-	gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL);
+	__unsafe { gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL); }
 
 	outer_hlen = skb_tnl_header_len(skb);
 	udp_offset = outer_hlen - tnl_hlen;
@@ -281,9 +285,13 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 		 * segment instead of the entire frame.
 		 */
 		if (gso_partial && skb_is_gso(skb)) {
-			udp_set_len_short(uh, skb_shinfo(skb)->gso_size +
-					  SKB_GSO_CB(skb)->data_offset +
-					  skb->head - (unsigned char *)uh);
+			__unsafe {
+				unsigned char *head = __unsafe_forge_bidi_indexable(unsigned char *,
+										    skb->head,
+										    skb_end_offset(skb));
+				udp_set_len_short(uh, skb_shinfo(skb)->gso_size +
+						  (head + SKB_GSO_CB(skb)->data_offset - (unsigned char *)uh));
+			}
 		} else {
 			udp_set_len_short(uh, len);
 		}
@@ -303,9 +311,9 @@ static struct sk_buff *__skb_udp_tunnel_segment(struct sk_buff *skb,
 			skb->csum_start = skb_transport_header(skb) - skb->head;
 			skb->csum_offset = offsetof(struct udphdr, check);
 		}
-	} while ((skb = skb->next));
+	} while (({ __unsafe { skb = skb->next; } skb; }));
 out:
-	return segs;
+	__unsafe { return segs; }
 }
 
 struct sk_buff *skb_udp_tunnel_segment(struct sk_buff *skb,
@@ -315,9 +323,11 @@ struct sk_buff *skb_udp_tunnel_segment(struct sk_buff *skb,
 	const struct net_offload __rcu **offloads;
 	__be16 protocol = skb->protocol;
 	const struct net_offload *ops;
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
 	struct sk_buff *(*gso_inner_segment)(struct sk_buff *skb,
 					     netdev_features_t features);
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 
 	rcu_read_lock();
 
@@ -343,7 +353,7 @@ struct sk_buff *skb_udp_tunnel_segment(struct sk_buff *skb,
 out_unlock:
 	rcu_read_unlock();
 
-	return segs;
+	__unsafe { return segs; }
 }
 
 static void __udpv4_gso_segment_csum(struct sk_buff *seg,
@@ -383,22 +393,26 @@ static struct sk_buff *__udpv4_gso_segment_list_csum(struct sk_buff *segs)
 	uh = udp_hdr(seg);
 	iph = ip_hdr(seg);
 
-	if ((udp_hdr(seg)->dest == udp_hdr(seg->next)->dest) &&
-	    (udp_hdr(seg)->source == udp_hdr(seg->next)->source) &&
-	    (ip_hdr(seg)->daddr == ip_hdr(seg->next)->daddr) &&
-	    (ip_hdr(seg)->saddr == ip_hdr(seg->next)->saddr))
-		return segs;
+	__unsafe {
+		if ((udp_hdr(seg)->dest == udp_hdr(seg->next)->dest) &&
+		    (udp_hdr(seg)->source == udp_hdr(seg->next)->source) &&
+		    (ip_hdr(seg)->daddr == ip_hdr(seg->next)->daddr) &&
+		    (ip_hdr(seg)->saddr == ip_hdr(seg->next)->saddr))
+			return segs;
+	}
 
-	while ((seg = seg->next)) {
+	while (({ __unsafe { seg = seg->next; } seg; })) {
 		uh2 = udp_hdr(seg);
 		iph2 = ip_hdr(seg);
 
-		__udpv4_gso_segment_csum(seg,
-					 &iph2->saddr, &iph->saddr,
-					 &uh2->source, &uh->source);
-		__udpv4_gso_segment_csum(seg,
-					 &iph2->daddr, &iph->daddr,
-					 &uh2->dest, &uh->dest);
+		__unsafe {
+			__udpv4_gso_segment_csum(seg,
+						 &iph2->saddr, &iph->saddr,
+						 &uh2->source, &uh->source);
+			__udpv4_gso_segment_csum(seg,
+						 &iph2->daddr, &iph->daddr,
+						 &uh2->dest, &uh->dest);
+		}
 	}
 
 	return segs;
@@ -415,8 +429,10 @@ static void __udpv6_gso_segment_csum(struct sk_buff *seg,
 		return;
 
 	if (uh->check) {
-		inet_proto_csum_replace16(&uh->check, seg, oldip->s6_addr32,
-					  newip->s6_addr32, true);
+		__unsafe {
+			inet_proto_csum_replace16(&uh->check, seg, oldip->s6_addr32,
+						  newip->s6_addr32, true);
+		}
 
 		inet_proto_csum_replace2(&uh->check, seg, *oldport, newport,
 					 false);
@@ -439,22 +455,26 @@ static struct sk_buff *__udpv6_gso_segment_list_csum(struct sk_buff *segs)
 	seg = segs;
 	uh = udp_hdr(seg);
 	iph = ipv6_hdr(seg);
-	uh2 = udp_hdr(seg->next);
-	iph2 = ipv6_hdr(seg->next);
+	__unsafe {
+		uh2 = udp_hdr(seg->next);
+		iph2 = ipv6_hdr(seg->next);
 
-	if (!(*(const u32 *)&uh->source ^ *(const u32 *)&uh2->source) &&
-	    ipv6_addr_equal(&iph->saddr, &iph2->saddr) &&
-	    ipv6_addr_equal(&iph->daddr, &iph2->daddr))
-		return segs;
+		if (!(*(const u32 *)&uh->source ^ *(const u32 *)&uh2->source) &&
+		    ipv6_addr_equal(&iph->saddr, &iph2->saddr) &&
+		    ipv6_addr_equal(&iph->daddr, &iph2->daddr))
+			return segs;
+	}
 
-	while ((seg = seg->next)) {
+	while (({ __unsafe { seg = seg->next; } seg; })) {
 		uh2 = udp_hdr(seg);
 		iph2 = ipv6_hdr(seg);
 
-		__udpv6_gso_segment_csum(seg, &iph2->saddr, &iph->saddr,
-					 &uh2->source, uh->source);
-		__udpv6_gso_segment_csum(seg, &iph2->daddr, &iph->daddr,
-					 &uh2->dest, uh->dest);
+		__unsafe {
+			__udpv6_gso_segment_csum(seg, &iph2->saddr, &iph->saddr,
+						 &uh2->source, uh->source);
+			__udpv6_gso_segment_csum(seg, &iph2->daddr, &iph->daddr,
+						 &uh2->dest, uh->dest);
+		}
 	}
 
 	return segs;
@@ -493,12 +513,12 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 
 	mss = skb_shinfo(gso_skb)->gso_size;
 	if (gso_skb->len <= sizeof(*uh) + mss)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	if (unlikely(skb_checksum_start(gso_skb) !=
 		     skb_transport_header(gso_skb) &&
 		     !(skb_shinfo(gso_skb)->gso_type & SKB_GSO_FRAGLIST)))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	/* We don't know if egress device can segment and checksum the packet
 	 * when IPv6 extension headers are present. Fall back to software GSO.
@@ -510,7 +530,7 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 		/* Packet is from an untrusted source, reset gso_segs. */
 		skb_shinfo(gso_skb)->gso_segs = DIV_ROUND_UP(gso_skb->len - sizeof(*uh),
 							     mss);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	if (skb_shinfo(gso_skb)->gso_type & SKB_GSO_FRAGLIST) {
@@ -519,15 +539,20 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 		 * the frag_list skbs still have the IP family we segment for,
 		 * as their network headers are not rebuilt.
 		 */
-		if (skb_gso_fraglist_ok(gso_skb, features, sizeof(*uh),
-					is_ipv6 ? htons(ETH_P_IPV6) :
-						  htons(ETH_P_IP)) &&
-		    ip_hdr(skb_shinfo(gso_skb)->frag_list)->version == (is_ipv6 ? 6 : 4))
+		int ok;
+
+		__unsafe {
+			ok = skb_gso_fraglist_ok(gso_skb, features, sizeof(*uh),
+						 is_ipv6 ? htons(ETH_P_IPV6) :
+							   htons(ETH_P_IP)) &&
+			     ip_hdr(skb_shinfo(gso_skb)->frag_list)->version == (is_ipv6 ? 6 : 4);
+		}
+		if (ok)
 			return __udp_gso_segment_list(gso_skb, features, is_ipv6);
 
 		ret = __skb_linearize(gso_skb);
 		if (ret)
-			return ERR_PTR(ret);
+			__unsafe { return ERR_PTR(ret); }
 
 		 /* Setup csum, as fraglist skips this in udp4_gro_receive. */
 		gso_skb->csum_start = skb_transport_header(gso_skb) - gso_skb->head;
@@ -536,9 +561,11 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 
 		uh = udp_hdr(gso_skb);
 		if (is_ipv6)
-			uh->check = ~udp_v6_check(gso_skb->len,
-						  &ipv6_hdr(gso_skb)->saddr,
-						  &ipv6_hdr(gso_skb)->daddr, 0);
+			__unsafe {
+				uh->check = ~udp_v6_check(gso_skb->len,
+							  &ipv6_hdr(gso_skb)->saddr,
+							  &ipv6_hdr(gso_skb)->daddr, 0);
+			}
 		else
 			uh->check = ~udp_v4_check(gso_skb->len,
 						  ip_hdr(gso_skb)->saddr,
@@ -548,16 +575,16 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 	skb_pull(gso_skb, sizeof(*uh));
 
 	/* clear destructor to avoid skb_segment assigning it to tail */
-	copy_dtor = gso_skb->destructor == sock_wfree;
+	__unsafe { copy_dtor = gso_skb->destructor == sock_wfree; }
 	if (copy_dtor) {
-		gso_skb->destructor = NULL;
+		__unsafe { gso_skb->destructor = NULL; }
 		gso_skb->sk = NULL;
 	}
 
 	segs = skb_segment(gso_skb, features);
 	if (IS_ERR_OR_NULL(segs)) {
 		if (copy_dtor) {
-			gso_skb->destructor = sock_wfree;
+			__unsafe { gso_skb->destructor = sock_wfree; }
 			gso_skb->sk = sk;
 		}
 		return segs;
@@ -577,13 +604,15 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 
 	for (;;) {
 		if (copy_dtor) {
-			seg->destructor = sock_wfree;
+			__unsafe { seg->destructor = sock_wfree; }
 			seg->sk = sk;
 			sum_truesize += seg->truesize;
 		}
 
-		if (!seg->next)
-			break;
+		__unsafe {
+			if (!seg->next)
+				break;
+		}
 
 		udp_set_len_short(uh, newlen);
 		uh->check = check;
@@ -594,7 +623,7 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 			uh->check = gso_make_checksum(seg, ~check) ? :
 				    CSUM_MANGLED_0;
 
-		seg = seg->next;
+		__unsafe { seg = seg->next; }
 		uh = udp_hdr(seg);
 	}
 
@@ -636,14 +665,16 @@ struct sk_buff *__udp_gso_segment(struct sk_buff *gso_skb,
 	return segs;
 }
 
-static struct sk_buff *udp4_ufo_fragment(struct sk_buff *skb,
+static struct sk_buff *__safec_nullable udp4_ufo_fragment(struct sk_buff *skb,
 					 netdev_features_t features)
 {
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
 	unsigned int mss;
 	__wsum csum;
 	struct udphdr *uh;
 	struct iphdr *iph;
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 
 	if (skb->encapsulation &&
 	    (skb_shinfo(skb)->gso_type &
@@ -693,16 +724,16 @@ static struct sk_buff *udp4_ufo_fragment(struct sk_buff *skb,
 	 */
 	segs = skb_segment(skb, features);
 out:
-	return segs;
+	__unsafe { return segs; }
 }
 
 
 #define UDP_GRO_CNT_MAX 64
-static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
+static struct sk_buff *__safec_nullable udp_gro_receive_segment(struct list_head *head,
 					       struct sk_buff *skb)
 {
 	struct udphdr *uh = udp_gro_udphdr(skb);
-	struct sk_buff *pp = NULL;
+	struct sk_buff *__safec_nullable pp = NULL;
 	struct udphdr *uh2;
 	struct sk_buff *p;
 	unsigned int ulen;
@@ -711,7 +742,7 @@ static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
 
 	/* requires non zero csum, for symmetry with GSO */
 	if (!uh->check) {
-		NAPI_GRO_CB(skb)->flush = 1;
+		__unsafe { NAPI_GRO_CB(skb)->flush = 1; }
 		return NULL;
 	}
 
@@ -720,60 +751,62 @@ static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
 	/* pull encapsulating udp header */
 	skb_gro_pull(skb, sizeof(struct udphdr));
 
-	list_for_each_entry(p, head, list) {
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+	__unsafe {
+		list_for_each_entry(p, head, list) {
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		uh2 = udp_hdr(p);
+			uh2 = udp_hdr(p);
 
-		/* Match ports only, as csum is always non zero */
-		if ((*(u32 *)&uh->source != *(u32 *)&uh2->source)) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
-		}
-
-		if (NAPI_GRO_CB(skb)->is_flist != NAPI_GRO_CB(p)->is_flist) {
-			NAPI_GRO_CB(skb)->flush = 1;
-			return p;
-		}
-
-		flush = gro_receive_network_flush(uh, uh2, p);
-
-		/* Terminate the flow on len mismatch or if it grow "too much".
-		 * Under small packet flood GRO count could elsewhere grow a lot
-		 * leading to excessive truesize values.
-		 * On len mismatch merge the first packet shorter than gso_size,
-		 * otherwise complete the GRO packet.
-		 */
-		if (ulen > udp_get_len_short(uh2) || flush) {
-			pp = p;
-		} else {
-			if (NAPI_GRO_CB(skb)->is_flist) {
-				skb_gro_frag0_invalidate(skb);
-				if (!pskb_may_pull(skb, skb_gro_offset(skb))) {
-					NAPI_GRO_CB(skb)->flush = 1;
-					return NULL;
-				}
-				if ((skb->ip_summed != p->ip_summed) ||
-				    (skb->csum_level != p->csum_level)) {
-					NAPI_GRO_CB(skb)->flush = 1;
-					return NULL;
-				}
-				skb_set_network_header(skb, skb_gro_receive_network_offset(skb));
-				ret = skb_gro_receive_list(p, skb);
-			} else {
-				skb_gro_postpull_rcsum(skb, uh,
-						       sizeof(struct udphdr));
-
-				ret = skb_gro_receive(p, skb);
+			/* Match ports only, as csum is always non zero */
+			if ((*(u32 *)&uh->source != *(u32 *)&uh2->source)) {
+				NAPI_GRO_CB(p)->same_flow = 0;
+				continue;
 			}
+
+			if (NAPI_GRO_CB(skb)->is_flist != NAPI_GRO_CB(p)->is_flist) {
+				NAPI_GRO_CB(skb)->flush = 1;
+				return p;
+			}
+
+			flush = gro_receive_network_flush(uh, uh2, p);
+
+			/* Terminate the flow on len mismatch or if it grow "too much".
+			 * Under small packet flood GRO count could elsewhere grow a lot
+			 * leading to excessive truesize values.
+			 * On len mismatch merge the first packet shorter than gso_size,
+			 * otherwise complete the GRO packet.
+			 */
+			if (ulen > udp_get_len_short(uh2) || flush) {
+				pp = p;
+			} else {
+				if (NAPI_GRO_CB(skb)->is_flist) {
+					skb_gro_frag0_invalidate(skb);
+					if (!pskb_may_pull(skb, skb_gro_offset(skb))) {
+						NAPI_GRO_CB(skb)->flush = 1;
+						return NULL;
+					}
+					if ((skb->ip_summed != p->ip_summed) ||
+					    (skb->csum_level != p->csum_level)) {
+						NAPI_GRO_CB(skb)->flush = 1;
+						return NULL;
+					}
+					skb_set_network_header(skb, skb_gro_receive_network_offset(skb));
+					ret = skb_gro_receive_list(p, skb);
+				} else {
+					skb_gro_postpull_rcsum(skb, uh,
+							       sizeof(struct udphdr));
+
+					ret = skb_gro_receive(p, skb);
+				}
+			}
+
+			if (ret || ulen != udp_get_len_short(uh2) ||
+			    NAPI_GRO_CB(p)->count >= UDP_GRO_CNT_MAX)
+				pp = p;
+
+			return pp;
 		}
-
-		if (ret || ulen != udp_get_len_short(uh2) ||
-		    NAPI_GRO_CB(p)->count >= UDP_GRO_CNT_MAX)
-			pp = p;
-
-		return pp;
 	}
 
 	/* mismatch, but we never need to flush */
@@ -783,7 +816,7 @@ static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
 struct sk_buff *udp_gro_receive(struct list_head *head, struct sk_buff *skb,
 				struct udphdr *uh, struct sock *sk)
 {
-	struct sk_buff *pp = NULL;
+	struct sk_buff *__safec_nullable pp = NULL;
 	struct sk_buff *p;
 	struct udphdr *uh2;
 	unsigned int off = skb_gro_offset(skb);
@@ -800,7 +833,7 @@ struct sk_buff *udp_gro_receive(struct list_head *head, struct sk_buff *skb,
 	 * cannot be foolproof and the aggregation might still happen in some
 	 * cases. Such packets should be caught in udp_unexpected_gso later.
 	 */
-	NAPI_GRO_CB(skb)->is_flist = 0;
+	__unsafe { NAPI_GRO_CB(skb)->is_flist = 0; }
 	if (!sk || !udp_sk(sk)->gro_receive) {
 		/* If the packet was locally encapsulated in a UDP tunnel that
 		 * wasn't detected above, do not GRO.
@@ -808,41 +841,52 @@ struct sk_buff *udp_gro_receive(struct list_head *head, struct sk_buff *skb,
 		if (skb->encapsulation)
 			goto out;
 
-		if (skb->dev->features & NETIF_F_GRO_FRAGLIST)
-			NAPI_GRO_CB(skb)->is_flist = sk ? !udp_test_bit(GRO_ENABLED, sk) : 1;
+		__unsafe {
+			if (skb->dev->features & NETIF_F_GRO_FRAGLIST)
+				NAPI_GRO_CB(skb)->is_flist = sk ? !udp_test_bit(GRO_ENABLED, sk) : 1;
 
-		if ((!sk && (skb->dev->features & NETIF_F_GRO_UDP_FWD)) ||
-		    (sk && udp_test_bit(GRO_ENABLED, sk)) || NAPI_GRO_CB(skb)->is_flist)
-			return call_gro_receive(udp_gro_receive_segment, head, skb);
+			if ((!sk && (skb->dev->features & NETIF_F_GRO_UDP_FWD)) ||
+			    (sk && udp_test_bit(GRO_ENABLED, sk)) || NAPI_GRO_CB(skb)->is_flist)
+				return call_gro_receive(udp_gro_receive_segment, head, skb);
+		}
 
 		/* no GRO, be sure flush the current packet */
 		goto out;
 	}
 
-	if (NAPI_GRO_CB(skb)->encap_mark ||
-	    (uh->check && skb->ip_summed != CHECKSUM_PARTIAL &&
-	     NAPI_GRO_CB(skb)->csum_cnt == 0 &&
-	     !NAPI_GRO_CB(skb)->csum_valid))
-		goto out;
+	__unsafe {
+		if (NAPI_GRO_CB(skb)->encap_mark ||
+		    (uh->check && skb->ip_summed != CHECKSUM_PARTIAL &&
+		     NAPI_GRO_CB(skb)->csum_cnt == 0 &&
+		     !NAPI_GRO_CB(skb)->csum_valid))
+			goto out;
 
-	/* mark that this skb passed once through the tunnel gro layer */
-	NAPI_GRO_CB(skb)->encap_mark = 1;
+		/* mark that this skb passed once through the tunnel gro layer */
+		NAPI_GRO_CB(skb)->encap_mark = 1;
+	}
 
 	flush = 0;
 
-	list_for_each_entry(p, head, list) {
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+	__unsafe {
+		list_for_each_entry(p, head, list) {
+			unsigned char *pdata;
 
-		uh2 = (struct udphdr   *)(p->data + off);
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		/* Match ports and either checksums are either both zero
-		 * or nonzero.
-		 */
-		if ((*(u32 *)&uh->source != *(u32 *)&uh2->source) ||
-		    (!uh->check ^ !uh2->check)) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
+			pdata = __unsafe_forge_bidi_indexable(unsigned char *,
+							      p->data,
+							      skb_end_pointer(p) - p->data);
+			uh2 = (struct udphdr *)(pdata + off);
+
+			/* Match ports and either checksums are either both zero
+			 * or nonzero.
+			 */
+			if ((*(u32 *)&uh->source != *(u32 *)&uh2->source) ||
+			    (!uh->check ^ !uh2->check)) {
+				NAPI_GRO_CB(p)->same_flow = 0;
+				continue;
+			}
 		}
 	}
 
@@ -851,41 +895,51 @@ struct sk_buff *udp_gro_receive(struct list_head *head, struct sk_buff *skb,
 	pp = udp_tunnel_gro_rcv(sk, head, skb);
 
 out:
-	skb_gro_flush_final(skb, pp, flush);
-	return pp;
+	__unsafe {
+		skb_gro_flush_final(skb, pp, flush);
+		return pp;
+	}
 }
 
-static struct sock *udp4_gro_lookup_skb(struct sk_buff *skb, __be16 sport,
+static struct sock *__safec_nullable udp4_gro_lookup_skb(struct sk_buff *skb, __be16 sport,
 					__be16 dport)
 {
-	const struct iphdr *iph = skb_gro_network_header(skb);
-	struct net *net = dev_net_rcu(skb->dev);
+	const struct iphdr *__single iph;
+	struct net *net;
 	struct sock *sk;
 	int iif, sdif;
 
+	__unsafe {
+		iph = skb_gro_network_header(skb);
+		net = dev_net_rcu(skb->dev);
+	}
 	sk = udp_tunnel_sk(net, false);
 	if (sk && dport == htons(sk->sk_num))
 		return sk;
 
 	inet_get_iif_sdif(skb, &iif, &sdif);
 
-	return __udp4_lib_lookup(net, iph->saddr, sport,
-				 iph->daddr, dport, iif, sdif, NULL);
+	__unsafe {
+		return __udp4_lib_lookup(net, iph->saddr, sport,
+					 iph->daddr, dport, iif, sdif, NULL);
+	}
 }
 
 INDIRECT_CALLABLE_SCOPE
 struct sk_buff *udp4_gro_receive(struct list_head *head, struct sk_buff *skb)
 {
 	struct udphdr *uh = udp_gro_udphdr(skb);
-	struct sock *sk = NULL;
-	struct sk_buff *pp;
+	struct sock *__safec_nullable sk = NULL;
+	struct sk_buff *__safec_nullable pp;
 
 	if (unlikely(!uh))
 		goto flush;
 
 	/* Don't bother verifying checksum if we're going to flush anyway. */
-	if (NAPI_GRO_CB(skb)->flush)
-		goto skip;
+	__unsafe {
+		if (NAPI_GRO_CB(skb)->flush)
+			goto skip;
+	}
 
 	if (skb_gro_checksum_validate_zero_check(skb, IPPROTO_UDP, uh->check,
 						 inet_gro_compute_pseudo))
@@ -897,12 +951,14 @@ skip:
 	if (static_branch_unlikely(&udp_encap_needed_key))
 		sk = udp4_gro_lookup_skb(skb, uh->source, uh->dest);
 
-	pp = udp_gro_receive(head, skb, uh, sk);
-	return pp;
+	__unsafe { pp = udp_gro_receive(head, skb, uh, sk); }
+	__unsafe { return pp; }
 
 flush:
-	NAPI_GRO_CB(skb)->flush = 1;
-	return NULL;
+	__unsafe {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return NULL;
+	}
 }
 
 static int udp_gro_complete_segment(struct sk_buff *skb)
@@ -913,7 +969,7 @@ static int udp_gro_complete_segment(struct sk_buff *skb)
 	skb->csum_offset = offsetof(struct udphdr, check);
 	skb->ip_summed = CHECKSUM_PARTIAL;
 
-	skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count;
+	__unsafe { skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count; }
 	skb_shinfo(skb)->gso_type |= SKB_GSO_UDP_L4;
 
 	if (skb->encapsulation)
@@ -925,10 +981,17 @@ static int udp_gro_complete_segment(struct sk_buff *skb)
 int udp_gro_complete(struct sk_buff *skb, int nhoff,
 		     udp_lookup_t lookup)
 {
-	struct udphdr *uh = (struct udphdr *)(skb->data + nhoff);
+	struct udphdr *uh;
 	unsigned int newlen = skb->len - nhoff;
 	struct sock *sk;
 	int err;
+
+	__unsafe {
+		unsigned char *data = __unsafe_forge_bidi_indexable(unsigned char *,
+								    skb->data,
+								    skb_end_pointer(skb) - skb->data);
+		uh = (struct udphdr *)(data + nhoff);
+	}
 
 	udp_set_len(uh, newlen);
 
@@ -941,7 +1004,7 @@ int udp_gro_complete(struct sk_buff *skb, int nhoff,
 		/* clear the encap mark, so that inner frag_list gro_complete
 		 * can take place
 		 */
-		NAPI_GRO_CB(skb)->encap_mark = 0;
+		__unsafe { NAPI_GRO_CB(skb)->encap_mark = 0; }
 
 		/* Set encapsulation before calling into inner gro_complete()
 		 * functions to make them set up the inner offsets.
@@ -961,16 +1024,27 @@ int udp_gro_complete(struct sk_buff *skb, int nhoff,
 
 INDIRECT_CALLABLE_SCOPE int udp4_gro_complete(struct sk_buff *skb, int nhoff)
 {
-	const u16 offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
-	const struct iphdr *iph = (struct iphdr *)(skb->data + offset);
-	struct udphdr *uh = (struct udphdr *)(skb->data + nhoff);
+	u16 offset;
+	const struct iphdr *iph;
+	struct udphdr *uh;
+	bool is_flist;
+
+	__unsafe {
+		unsigned char *data = __unsafe_forge_bidi_indexable(unsigned char *,
+								    skb->data,
+								    skb_end_pointer(skb) - skb->data);
+		offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
+		iph = (struct iphdr *)(data + offset);
+		uh = (struct udphdr *)(data + nhoff);
+		is_flist = NAPI_GRO_CB(skb)->is_flist && !NAPI_GRO_CB(skb)->encap_mark;
+	}
 
 	/* do fraglist only if there is no outer UDP encap (or we already processed it) */
-	if (NAPI_GRO_CB(skb)->is_flist && !NAPI_GRO_CB(skb)->encap_mark) {
+	if (is_flist) {
 		udp_set_len(uh, skb->len - nhoff);
 
 		skb_shinfo(skb)->gso_type |= (SKB_GSO_FRAGLIST|SKB_GSO_UDP_L4);
-		skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count;
+		__unsafe { skb_shinfo(skb)->gso_segs = NAPI_GRO_CB(skb)->count; }
 
 		__skb_incr_checksum_unnecessary(skb);
 

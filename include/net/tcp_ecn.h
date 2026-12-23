@@ -45,7 +45,7 @@ static inline void tcp_ecn_queue_cwr(struct tcp_sock *tp)
 		tp->ecn_flags |= TCP_ECN_QUEUE_CWR;
 }
 
-static inline void tcp_ecn_accept_cwr(struct sock *sk,
+__unsafe static inline void tcp_ecn_accept_cwr(struct sock *sk,
 				      const struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
@@ -156,7 +156,7 @@ static inline void tcp_accecn_saw_opt_fail_recv(struct tcp_sock *tp,
 }
 
 /* Validate the 3rd ACK based on the ACE field, see Table 4 of AccECN spec */
-static inline void tcp_accecn_third_ack(struct sock *sk,
+__unsafe static inline void tcp_accecn_third_ack(struct sock *sk,
 					const struct sk_buff *skb, u8 sent_ect)
 {
 	u8 ace = tcp_accecn_ace(tcp_hdr(skb));
@@ -255,11 +255,12 @@ static inline unsigned int tcp_accecn_optfield_to_ecnfield(unsigned int option,
  * the u32 value in tcp_sock. As we're processing TCP options, it is
  * safe to access from - 1.
  */
-static inline s32 tcp_update_ecn_bytes(u32 *cnt, const char *from,
+__unsafe static inline s32 tcp_update_ecn_bytes(u32 *cnt, const char *from,
 				       u32 init_offset)
 {
-	u32 truncated = (get_unaligned_be32(from - 1) - init_offset) &
-			0xFFFFFFU;
+	u32 truncated = (get_unaligned_be32(__unsafe_forge_single(const char *,
+								  (uintptr_t)from - 1)) -
+			 init_offset) & 0xFFFFFFU;
 	u32 delta = (truncated - *cnt) & 0xFFFFFFU;
 
 	/* If delta has the highest bit set (24th bit) indicating
@@ -272,7 +273,7 @@ static inline s32 tcp_update_ecn_bytes(u32 *cnt, const char *from,
 }
 
 /* Updates Accurate ECN received counters from the received IP ECN field */
-static inline void tcp_ecn_received_counters(struct sock *sk,
+__unsafe static inline void tcp_ecn_received_counters(struct sock *sk,
 					     const struct sk_buff *skb, u32 len)
 {
 	u8 ecnfield = TCP_SKB_CB(skb)->ip_dsfield & INET_ECN_MASK;
@@ -333,7 +334,7 @@ static inline void tcp_ecn_received_counters(struct sock *sk,
  * initialized at the start of	the half-connection. [...] These byte counters
  * reflect only the TCP payload length, excluding TCP header and TCP options.
  */
-static inline void tcp_ecn_received_counters_payload(struct sock *sk,
+__unsafe static inline void tcp_ecn_received_counters_payload(struct sock *sk,
 						     const struct sk_buff *skb)
 {
 	const struct tcphdr *th = (const struct tcphdr *)skb->data;
@@ -379,15 +380,19 @@ static inline bool tcp_accecn_syn_requested(const struct tcphdr *th)
 	return ace && ace != 0x3;
 }
 
-static inline void __tcp_accecn_init_bytes_counters(int *counter_array)
+__unsafe static inline void __tcp_accecn_init_bytes_counters(int *counter_array)
 {
+	int *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(int *, counter_array,
+					      3 * sizeof(*counter_array));
+
 	BUILD_BUG_ON(INET_ECN_ECT_1 != 0x1);
 	BUILD_BUG_ON(INET_ECN_ECT_0 != 0x2);
 	BUILD_BUG_ON(INET_ECN_CE != 0x3);
 
-	counter_array[INET_ECN_ECT_1 - 1] = 0;
-	counter_array[INET_ECN_ECT_0 - 1] = 0;
-	counter_array[INET_ECN_CE - 1] = 0;
+	arr[INET_ECN_ECT_1 - 1] = 0;
+	arr[INET_ECN_ECT_0 - 1] = 0;
+	arr[INET_ECN_CE - 1] = 0;
 }
 
 static inline void tcp_accecn_init_counters(struct tcp_sock *tp)
@@ -422,7 +427,7 @@ static inline void tcp_accecn_echo_syn_ect(struct tcphdr *th, u8 ect)
 	th->ece = ect == INET_ECN_ECT_1;
 }
 
-static inline void tcp_accecn_set_ace(struct tcp_sock *tp, struct sk_buff *skb,
+__unsafe static inline void tcp_accecn_set_ace(struct tcp_sock *tp, struct sk_buff *skb,
 				      struct tcphdr *th)
 {
 	u32 wire_ace;
@@ -440,10 +445,13 @@ static inline void tcp_accecn_set_ace(struct tcp_sock *tp, struct sk_buff *skb,
 	}
 }
 
-static inline u8 tcp_accecn_option_init(const struct sk_buff *skb,
+__unsafe static inline u8 tcp_accecn_option_init(const struct sk_buff *skb,
 					u8 opt_offset)
 {
-	u8 *ptr = skb_transport_header(skb) + opt_offset;
+	u8 *__bidi_indexable ptr =
+		__unsafe_forge_bidi_indexable(u8 *,
+					      (uintptr_t)skb_transport_header(skb) + opt_offset,
+					      2 + TCPOLEN_ACCECN_PERFIELD * 3);
 	unsigned int optlen = ptr[1] - 2;
 
 	if (WARN_ON_ONCE(ptr[0] != TCPOPT_ACCECN0 && ptr[0] != TCPOPT_ACCECN1))
@@ -544,7 +552,7 @@ static inline void tcp_ecn_rcv_synack(struct sock *sk, const struct sk_buff *skb
 	}
 }
 
-static inline void tcp_ecn_rcv_syn(struct sock *sk, const struct tcphdr *th,
+__unsafe static inline void tcp_ecn_rcv_syn(struct sock *sk, const struct tcphdr *th,
 				   const struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
@@ -574,7 +582,7 @@ static inline bool tcp_ecn_rcv_ecn_echo(const struct tcp_sock *tp,
 }
 
 /* Packet ECN state for a SYN-ACK */
-static inline void tcp_ecn_send_synack(struct sock *sk, struct sk_buff *skb)
+__unsafe static inline void tcp_ecn_send_synack(struct sock *sk, struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 
@@ -594,7 +602,7 @@ static inline void tcp_ecn_send_synack(struct sock *sk, struct sk_buff *skb)
 }
 
 /* Packet ECN state for a SYN.  */
-static inline void tcp_ecn_send_syn(struct sock *sk, struct sk_buff *skb)
+__unsafe static inline void tcp_ecn_send_syn(struct sock *sk, struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 	bool bpf_needs_ecn = tcp_bpf_ca_needs_ecn(sk);
@@ -631,7 +639,7 @@ static inline void tcp_ecn_send_syn(struct sock *sk, struct sk_buff *skb)
 	}
 }
 
-static inline void tcp_ecn_clear_syn(struct sock *sk, struct sk_buff *skb)
+__unsafe static inline void tcp_ecn_clear_syn(struct sock *sk, struct sk_buff *skb)
 {
 	if (READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_ecn_fallback)) {
 		/* tp->ecn_flags are cleared at a later point in time when

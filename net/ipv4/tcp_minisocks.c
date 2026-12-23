@@ -39,7 +39,13 @@ static enum tcp_tw_status
 tcp_timewait_check_oow_rate_limit(struct inet_timewait_sock *tw,
 				  const struct sk_buff *skb, int mib_idx)
 {
-	struct tcp_timewait_sock *tcptw = tcp_twsk((struct sock *)tw);
+	struct tcp_timewait_sock *tcptw;
+
+#ifdef __SAFE_C__
+	__unsafe { tcptw = __unsafe_forge_single(struct tcp_timewait_sock *, tw); }
+#else
+	tcptw = tcp_twsk((struct sock *)tw);
+#endif
 
 	if (!tcp_oow_rate_limited(twsk_net(tw), skb, mib_idx,
 				  &tcptw->tw_last_oow_ack_time)) {
@@ -102,8 +108,15 @@ tcp_timewait_state_process(struct inet_timewait_sock *tw, struct sk_buff *skb,
 			   const struct tcphdr *th, u32 *tw_isn,
 			   enum skb_drop_reason *drop_reason)
 {
-	struct tcp_timewait_sock *tcptw = tcp_twsk((struct sock *)tw);
-	u32 rcv_nxt = READ_ONCE(tcptw->tw_rcv_nxt);
+	struct tcp_timewait_sock *tcptw;
+	u32 rcv_nxt;
+
+#ifdef __SAFE_C__
+	__unsafe { tcptw = __unsafe_forge_single(struct tcp_timewait_sock *, tw); }
+#else
+	tcptw = tcp_twsk((struct sock *)tw);
+#endif
+	rcv_nxt = READ_ONCE(tcptw->tw_rcv_nxt);
 	struct tcp_options_received tmp_opt;
 	enum skb_drop_reason psp_drop;
 	bool paws_reject = false;
@@ -118,7 +131,7 @@ tcp_timewait_state_process(struct inet_timewait_sock *tw, struct sk_buff *skb,
 	tmp_opt.saw_tstamp = 0;
 	ts_recent_stamp = READ_ONCE(tcptw->tw_ts_recent_stamp);
 	if (th->doff > (sizeof(*th) >> 2) && ts_recent_stamp) {
-		tcp_parse_options(twsk_net(tw), skb, &tmp_opt, 0, NULL);
+		__unsafe { tcp_parse_options(twsk_net(tw), skb, &tmp_opt, 0, NULL); }
 
 		if (tmp_opt.saw_tstamp) {
 			if (tmp_opt.rcv_tsecr)
@@ -136,38 +149,42 @@ tcp_timewait_state_process(struct inet_timewait_sock *tw, struct sk_buff *skb,
 			goto out_put;
 
 		/* Out of window, send ACK */
-		if (paws_reject ||
-		    !tcp_in_window(TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq,
-				   rcv_nxt,
-				   rcv_nxt + tcptw->tw_rcv_wnd))
-			return tcp_timewait_check_oow_rate_limit(
-				tw, skb, LINUX_MIB_TCPACKSKIPPEDFINWAIT2);
+		__unsafe {
+			if (paws_reject ||
+			    !tcp_in_window(TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq,
+					   rcv_nxt,
+					   rcv_nxt + tcptw->tw_rcv_wnd))
+				return tcp_timewait_check_oow_rate_limit(
+					tw, skb, LINUX_MIB_TCPACKSKIPPEDFINWAIT2);
+		}
 
 		if (th->rst)
 			goto kill;
 
-		if (th->syn && !before(TCP_SKB_CB(skb)->seq, rcv_nxt))
-			return TCP_TW_RST;
+		__unsafe {
+			if (th->syn && !before(TCP_SKB_CB(skb)->seq, rcv_nxt))
+				return TCP_TW_RST;
 
-		/* Dup ACK? */
-		if (!th->ack ||
-		    !after(TCP_SKB_CB(skb)->end_seq, rcv_nxt) ||
-		    TCP_SKB_CB(skb)->end_seq == TCP_SKB_CB(skb)->seq) {
-			inet_twsk_put(tw);
-			return TCP_TW_SUCCESS;
+			/* Dup ACK? */
+			if (!th->ack ||
+			    !after(TCP_SKB_CB(skb)->end_seq, rcv_nxt) ||
+			    TCP_SKB_CB(skb)->end_seq == TCP_SKB_CB(skb)->seq) {
+				inet_twsk_put(tw);
+				return TCP_TW_SUCCESS;
+			}
+
+			/* New data or FIN. If new data arrive after half-duplex close,
+			 * reset.
+			 */
+			if (!th->fin ||
+			    TCP_SKB_CB(skb)->end_seq != rcv_nxt + 1)
+				return TCP_TW_RST;
+
+			/* FIN arrived, enter true time-wait state. */
+			WRITE_ONCE(tw->tw_substate, TCP_TIME_WAIT);
+			twsk_rcv_nxt_update(tcptw, TCP_SKB_CB(skb)->end_seq,
+					    rcv_nxt);
 		}
-
-		/* New data or FIN. If new data arrive after half-duplex close,
-		 * reset.
-		 */
-		if (!th->fin ||
-		    TCP_SKB_CB(skb)->end_seq != rcv_nxt + 1)
-			return TCP_TW_RST;
-
-		/* FIN arrived, enter true time-wait state. */
-		WRITE_ONCE(tw->tw_substate, TCP_TIME_WAIT);
-		twsk_rcv_nxt_update(tcptw, TCP_SKB_CB(skb)->end_seq,
-				    rcv_nxt);
 
 		if (tmp_opt.saw_tstamp) {
 			u64 ts = tcp_clock_ms();
@@ -200,37 +217,39 @@ tcp_timewait_state_process(struct inet_timewait_sock *tw, struct sk_buff *skb,
 	 *	to be an old duplicate".
 	 */
 
-	if (!paws_reject &&
-	    (TCP_SKB_CB(skb)->seq == rcv_nxt &&
-	     (TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq || th->rst))) {
-		/* In window segment, it may be only reset or bare ack. */
+	__unsafe {
+		if (!paws_reject &&
+		    (TCP_SKB_CB(skb)->seq == rcv_nxt &&
+		     (TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq || th->rst))) {
+			/* In window segment, it may be only reset or bare ack. */
 
-		if (psp_drop)
-			goto out_put;
+			if (psp_drop)
+				goto out_put;
 
-		if (th->rst) {
-			/* This is TIME_WAIT assassination, in two flavors.
-			 * Oh well... nobody has a sufficient solution to this
-			 * protocol bug yet.
-			 */
-			if (!READ_ONCE(twsk_net(tw)->ipv4.sysctl_tcp_rfc1337)) {
+			if (th->rst) {
+				/* This is TIME_WAIT assassination, in two flavors.
+				 * Oh well... nobody has a sufficient solution to this
+				 * protocol bug yet.
+				 */
+				if (!READ_ONCE(twsk_net(tw)->ipv4.sysctl_tcp_rfc1337)) {
 kill:
-				inet_twsk_deschedule_put(tw);
-				return TCP_TW_SUCCESS;
+					inet_twsk_deschedule_put(tw);
+					return TCP_TW_SUCCESS;
+				}
+			} else {
+				inet_twsk_reschedule(tw, TCP_TIMEWAIT_LEN);
 			}
-		} else {
-			inet_twsk_reschedule(tw, TCP_TIMEWAIT_LEN);
-		}
 
-		if (tmp_opt.saw_tstamp) {
-			WRITE_ONCE(tcptw->tw_ts_recent,
-				   tmp_opt.rcv_tsval);
-			WRITE_ONCE(tcptw->tw_ts_recent_stamp,
-				   ktime_get_seconds());
-		}
+			if (tmp_opt.saw_tstamp) {
+				WRITE_ONCE(tcptw->tw_ts_recent,
+					   tmp_opt.rcv_tsval);
+				WRITE_ONCE(tcptw->tw_ts_recent_stamp,
+					   ktime_get_seconds());
+			}
 
-		inet_twsk_put(tw);
-		return TCP_TW_SUCCESS;
+			inet_twsk_put(tw);
+			return TCP_TW_SUCCESS;
+		}
 	}
 
 	/* Out of window segment.
@@ -250,15 +269,17 @@ kill:
 	   but not fatal yet.
 	 */
 
-	if (th->syn && !th->rst && !th->ack && !paws_reject &&
-	    (after(TCP_SKB_CB(skb)->seq, rcv_nxt) ||
-	     (tmp_opt.saw_tstamp &&
-	      (s32)(READ_ONCE(tcptw->tw_ts_recent) - tmp_opt.rcv_tsval) < 0))) {
-		u32 isn = tcptw->tw_snd_nxt + 65535 + 2;
-		if (isn == 0)
-			isn++;
-		*tw_isn = isn;
-		return TCP_TW_SYN;
+	__unsafe {
+		if (th->syn && !th->rst && !th->ack && !paws_reject &&
+		    (after(TCP_SKB_CB(skb)->seq, rcv_nxt) ||
+		     (tmp_opt.saw_tstamp &&
+		      (s32)(READ_ONCE(tcptw->tw_ts_recent) - tmp_opt.rcv_tsval) < 0))) {
+			u32 isn = tcptw->tw_snd_nxt + 65535 + 2;
+			if (isn == 0)
+				isn++;
+			*tw_isn = isn;
+			return TCP_TW_SYN;
+		}
 	}
 
 	if (psp_drop)
@@ -333,8 +354,14 @@ void tcp_time_wait(struct sock *sk, int state, int timeo)
 	tw = inet_twsk_alloc(sk, &net->ipv4.tcp_death_row, state);
 
 	if (tw) {
-		struct tcp_timewait_sock *tcptw = tcp_twsk((struct sock *)tw);
+		struct tcp_timewait_sock *tcptw;
 		const int rto = (icsk->icsk_rto << 2) - (icsk->icsk_rto >> 1);
+
+#ifdef __SAFE_C__
+		__unsafe { tcptw = __unsafe_forge_single(struct tcp_timewait_sock *, tw); }
+#else
+		tcptw = tcp_twsk((struct sock *)tw);
+#endif
 
 		tw->tw_mark		= sk->sk_mark;
 		tw->tw_priority		= READ_ONCE(sk->sk_priority);
@@ -450,7 +477,7 @@ void tcp_openreq_init_rwin(struct request_sock *req,
 	    (req->rsk_window_clamp > full_space || req->rsk_window_clamp == 0))
 		req->rsk_window_clamp = full_space;
 
-	rcv_wnd = tcp_rwnd_init_bpf((struct sock *)req);
+	__unsafe { rcv_wnd = tcp_rwnd_init_bpf((struct sock *)req); }
 	if (rcv_wnd == 0)
 		rcv_wnd = dst_metric(dst, RTAX_INITRWND);
 	else if (full_space < (u64)rcv_wnd * mss)
@@ -556,7 +583,7 @@ struct sock *tcp_create_openreq_child(const struct sock *sk,
 	u32 seq;
 
 	if (!newsk)
-		return NULL;
+		__unsafe { return NULL; }
 
 	newicsk = inet_csk(newsk);
 	newtp = tcp_sk(newsk);
@@ -657,7 +684,7 @@ struct sock *tcp_create_openreq_child(const struct sock *sk,
 		newicsk->icsk_ack.last_seg_size = skb->len - newtp->tcp_header_len;
 	newtp->rx_opt.mss_clamp = req->mss;
 	tcp_ecn_openreq_child(newsk, req, skb);
-	newtp->fastopen_req = NULL;
+	__unsafe { newtp->fastopen_req = NULL; }
 	RCU_INIT_POINTER(newtp->fastopen_rsk, NULL);
 
 	newtp->bpf_chg_cc_inprogress = 0;
@@ -692,15 +719,18 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 	struct tcp_options_received tmp_opt;
 	struct sock *child;
 	const struct tcphdr *th = tcp_hdr(skb);
-	__be32 flg = tcp_flag_word(th) & (TCP_FLAG_RST|TCP_FLAG_SYN|TCP_FLAG_ACK);
+	__be32 flg;
 	bool tsecr_reject = false;
 	bool paws_reject = false;
 	bool own_req;
 
+	__unsafe {
+		flg = tcp_flag_word(th) & (TCP_FLAG_RST|TCP_FLAG_SYN|TCP_FLAG_ACK);
+	}
 	tmp_opt.saw_tstamp = 0;
 	tmp_opt.accecn = 0;
 	if (th->doff > (sizeof(struct tcphdr)>>2)) {
-		tcp_parse_options(sock_net(sk), skb, &tmp_opt, 0, NULL);
+		__unsafe { tcp_parse_options(sock_net(sk), skb, &tmp_opt, 0, NULL); }
 
 		if (tmp_opt.saw_tstamp) {
 			tmp_opt.ts_recent = req->ts_recent;
@@ -722,58 +752,60 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 	}
 
 	/* Check for pure retransmitted SYN. */
-	if (TCP_SKB_CB(skb)->seq == tcp_rsk(req)->rcv_isn &&
-	    flg == TCP_FLAG_SYN &&
-	    !paws_reject) {
-		/*
-		 * RFC793 draws (Incorrectly! It was fixed in RFC1122)
-		 * this case on figure 6 and figure 8, but formal
-		 * protocol description says NOTHING.
-		 * To be more exact, it says that we should send ACK,
-		 * because this segment (at least, if it has no data)
-		 * is out of window.
-		 *
-		 *  CONCLUSION: RFC793 (even with RFC1122) DOES NOT
-		 *  describe SYN-RECV state. All the description
-		 *  is wrong, we cannot believe to it and should
-		 *  rely only on common sense and implementation
-		 *  experience.
-		 *
-		 * Enforce "SYN-ACK" according to figure 8, figure 6
-		 * of RFC793, fixed by RFC1122.
-		 *
-		 * Note that even if there is new data in the SYN packet
-		 * they will be thrown away too.
-		 *
-		 * Reset timer after retransmitting SYNACK, similar to
-		 * the idea of fast retransmit in recovery.
-		 */
-		if (!tcp_oow_rate_limited(sock_net(sk), skb,
-					  LINUX_MIB_TCPACKSKIPPEDSYNRECV,
-					  &tcp_rsk(req)->last_oow_ack_time)) {
-			if (tcp_rsk(req)->accecn_ok) {
-				u8 ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
-					     INET_ECN_MASK;
+	__unsafe {
+		if (TCP_SKB_CB(skb)->seq == tcp_rsk(req)->rcv_isn &&
+		    flg == TCP_FLAG_SYN &&
+		    !paws_reject) {
+			/*
+			 * RFC793 draws (Incorrectly! It was fixed in RFC1122)
+			 * this case on figure 6 and figure 8, but formal
+			 * protocol description says NOTHING.
+			 * To be more exact, it says that we should send ACK,
+			 * because this segment (at least, if it has no data)
+			 * is out of window.
+			 *
+			 *  CONCLUSION: RFC793 (even with RFC1122) DOES NOT
+			 *  describe SYN-RECV state. All the description
+			 *  is wrong, we cannot believe to it and should
+			 *  rely only on common sense and implementation
+			 *  experience.
+			 *
+			 * Enforce "SYN-ACK" according to figure 8, figure 6
+			 * of RFC793, fixed by RFC1122.
+			 *
+			 * Note that even if there is new data in the SYN packet
+			 * they will be thrown away too.
+			 *
+			 * Reset timer after retransmitting SYNACK, similar to
+			 * the idea of fast retransmit in recovery.
+			 */
+			if (!tcp_oow_rate_limited(sock_net(sk), skb,
+						  LINUX_MIB_TCPACKSKIPPEDSYNRECV,
+						  &tcp_rsk(req)->last_oow_ack_time)) {
+				if (tcp_rsk(req)->accecn_ok) {
+					u8 ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
+						     INET_ECN_MASK;
 
-				tcp_rsk(req)->syn_ect_rcv = ect_rcv;
-				if (tcp_accecn_ace(tcp_hdr(skb)) == 0x0)
-					tcp_rsk(req)->accecn_fail_mode |= TCP_ACCECN_ACE_FAIL_RECV;
+					tcp_rsk(req)->syn_ect_rcv = ect_rcv;
+					if (tcp_accecn_ace(tcp_hdr(skb)) == 0x0)
+						tcp_rsk(req)->accecn_fail_mode |= TCP_ACCECN_ACE_FAIL_RECV;
+				}
+				if (!tcp_rtx_synack(sk, req)) {
+					unsigned long expires = jiffies;
+
+					if (req->num_retrans > 1 && tcp_rsk(req)->accecn_ok)
+						tcp_rsk(req)->accecn_fail_mode |= TCP_ACCECN_ACE_FAIL_SEND;
+
+					expires += tcp_reqsk_timeout(req);
+					if (!fastopen)
+						mod_timer_pending(&req->rsk_timer,
+								  expires);
+					else
+						req->rsk_timer.expires = expires;
+				}
 			}
-			if (!tcp_rtx_synack(sk, req)) {
-				unsigned long expires = jiffies;
-
-				if (req->num_retrans > 1 && tcp_rsk(req)->accecn_ok)
-					tcp_rsk(req)->accecn_fail_mode |= TCP_ACCECN_ACE_FAIL_SEND;
-
-				expires += tcp_reqsk_timeout(req);
-				if (!fastopen)
-					mod_timer_pending(&req->rsk_timer,
-							  expires);
-				else
-					req->rsk_timer.expires = expires;
-			}
+			return NULL;
 		}
-		return NULL;
 	}
 
 	/* Further reproduces section "SEGMENT ARRIVES"
@@ -833,53 +865,55 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 	 * elsewhere and is checked directly against the child socket rather
 	 * than req because user data may have been sent out.
 	 */
-	if ((flg & TCP_FLAG_ACK) && !(flg & TCP_FLAG_RST) && !fastopen &&
-	    (TCP_SKB_CB(skb)->ack_seq !=
-	     tcp_rsk(req)->snt_isn + 1))
-		return sk;
+	__unsafe {
+		if ((flg & TCP_FLAG_ACK) && !(flg & TCP_FLAG_RST) && !fastopen &&
+		    (TCP_SKB_CB(skb)->ack_seq !=
+		     tcp_rsk(req)->snt_isn + 1))
+			return sk;
 
-	/* RFC793: "first check sequence number". */
+		/* RFC793: "first check sequence number". */
 
-	if (paws_reject || tsecr_reject ||
-	    !tcp_in_window(TCP_SKB_CB(skb)->seq,
-			   TCP_SKB_CB(skb)->end_seq,
-			   tcp_rsk(req)->rcv_nxt,
-			   tcp_rsk(req)->rcv_nxt +
-			   tcp_synack_window(req))) {
-		/* Out of window: send ACK and drop. */
-		if (!(flg & TCP_FLAG_RST) &&
-		    !tcp_oow_rate_limited(sock_net(sk), skb,
-					  LINUX_MIB_TCPACKSKIPPEDSYNRECV,
-					  &tcp_rsk(req)->last_oow_ack_time))
-			req->rsk_ops->send_ack(sk, skb, req);
-		if (paws_reject) {
-			SKB_DR_SET(*drop_reason, TCP_RFC7323_PAWS);
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_PAWSESTABREJECTED);
-		} else if (tsecr_reject) {
-			SKB_DR_SET(*drop_reason, TCP_RFC7323_TSECR);
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TSECRREJECTED);
-		} else {
-			SKB_DR_SET(*drop_reason, TCP_OVERWINDOW);
+		if (paws_reject || tsecr_reject ||
+		    !tcp_in_window(TCP_SKB_CB(skb)->seq,
+				   TCP_SKB_CB(skb)->end_seq,
+				   tcp_rsk(req)->rcv_nxt,
+				   tcp_rsk(req)->rcv_nxt +
+				   tcp_synack_window(req))) {
+			/* Out of window: send ACK and drop. */
+			if (!(flg & TCP_FLAG_RST) &&
+			    !tcp_oow_rate_limited(sock_net(sk), skb,
+						  LINUX_MIB_TCPACKSKIPPEDSYNRECV,
+						  &tcp_rsk(req)->last_oow_ack_time))
+				req->rsk_ops->send_ack(sk, skb, req);
+			if (paws_reject) {
+				SKB_DR_SET(*drop_reason, TCP_RFC7323_PAWS);
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_PAWSESTABREJECTED);
+			} else if (tsecr_reject) {
+				SKB_DR_SET(*drop_reason, TCP_RFC7323_TSECR);
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TSECRREJECTED);
+			} else {
+				SKB_DR_SET(*drop_reason, TCP_OVERWINDOW);
+			}
+			return NULL;
 		}
-		return NULL;
-	}
 
-	/* In sequence, PAWS is OK. */
+		/* In sequence, PAWS is OK. */
 
-	if (TCP_SKB_CB(skb)->seq == tcp_rsk(req)->rcv_isn) {
-		/* Truncate SYN, it is out of window starting
-		   at tcp_rsk(req)->rcv_isn + 1. */
-		flg &= ~TCP_FLAG_SYN;
-	}
+		if (TCP_SKB_CB(skb)->seq == tcp_rsk(req)->rcv_isn) {
+			/* Truncate SYN, it is out of window starting
+			   at tcp_rsk(req)->rcv_isn + 1. */
+			flg &= ~TCP_FLAG_SYN;
+		}
 
-	/* RFC 5961 section 3.2, as clarified by RFC 9293 section
-	 * 3.10.7.4, requires a challenge ACK for a non-exact
-	 * in-window RST in SYN-RECEIVED.
-	 */
-	if ((flg & TCP_FLAG_RST) &&
-	    TCP_SKB_CB(skb)->seq != tcp_rsk(req)->rcv_nxt) {
-		tcp_reqsk_send_challenge_ack(sk, skb, req);
-		return NULL;
+		/* RFC 5961 section 3.2, as clarified by RFC 9293 section
+		 * 3.10.7.4, requires a challenge ACK for a non-exact
+		 * in-window RST in SYN-RECEIVED.
+		 */
+		if ((flg & TCP_FLAG_RST) &&
+		    TCP_SKB_CB(skb)->seq != tcp_rsk(req)->rcv_nxt) {
+			tcp_reqsk_send_challenge_ack(sk, skb, req);
+			return NULL;
+		}
 	}
 
 	/* RFC793: "second check the RST bit" and
@@ -897,7 +931,7 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 	 * following check needs to be removed.
 	 */
 	if (!(flg & TCP_FLAG_ACK))
-		return NULL;
+		__unsafe { return NULL; }
 
 	if (tcp_rsk(req)->accecn_ok && tmp_opt.accecn &&
 	    tcp_rsk(req)->saw_accecn_opt < TCP_ACCECN_OPT_COUNTER_SEEN) {
@@ -918,32 +952,34 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 		return sk;
 
 	/* While TCP_DEFER_ACCEPT is active, drop bare ACK. */
-	if (req->num_timeout < READ_ONCE(inet_csk(sk)->icsk_accept_queue.rskq_defer_accept) &&
-	    TCP_SKB_CB(skb)->end_seq == tcp_rsk(req)->rcv_isn + 1) {
-		inet_rsk(req)->acked = 1;
-		__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDEFERACCEPTDROP);
-		return NULL;
-	}
+	__unsafe {
+		if (req->num_timeout < READ_ONCE(inet_csk(sk)->icsk_accept_queue.rskq_defer_accept) &&
+		    TCP_SKB_CB(skb)->end_seq == tcp_rsk(req)->rcv_isn + 1) {
+			inet_rsk(req)->acked = 1;
+			__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDEFERACCEPTDROP);
+			return NULL;
+		}
 
-	/* OK, ACK is valid, create big socket and
-	 * feed this segment to it. It will repeat all
-	 * the tests. THIS SEGMENT MUST MOVE SOCKET TO
-	 * ESTABLISHED STATE. If it will be dropped after
-	 * socket is created, wait for troubles.
-	 */
-	child = inet_csk(sk)->icsk_af_ops->syn_recv_sock(sk, skb, req, NULL,
-							 req, &own_req, NULL);
-	if (!child)
-		goto listen_overflow;
+		/* OK, ACK is valid, create big socket and
+		 * feed this segment to it. It will repeat all
+		 * the tests. THIS SEGMENT MUST MOVE SOCKET TO
+		 * ESTABLISHED STATE. If it will be dropped after
+		 * socket is created, wait for troubles.
+		 */
+		child = inet_csk(sk)->icsk_af_ops->syn_recv_sock(sk, skb, req, NULL,
+								 req, &own_req, NULL);
+		if (!child)
+			goto listen_overflow;
 
-	if (own_req && tmp_opt.saw_tstamp &&
-	    !after(TCP_SKB_CB(skb)->seq, tcp_rsk(req)->rcv_nxt))
-		tcp_sk(child)->rx_opt.ts_recent = tmp_opt.rcv_tsval;
+		if (own_req && tmp_opt.saw_tstamp &&
+		    !after(TCP_SKB_CB(skb)->seq, tcp_rsk(req)->rcv_nxt))
+			tcp_sk(child)->rx_opt.ts_recent = tmp_opt.rcv_tsval;
 
-	if (own_req && rsk_drop_req(req)) {
-		reqsk_queue_removed(&inet_csk(req->rsk_listener)->icsk_accept_queue, req);
-		inet_csk_reqsk_queue_drop_and_put(req->rsk_listener, req);
-		return child;
+		if (own_req && rsk_drop_req(req)) {
+			reqsk_queue_removed(&inet_csk(req->rsk_listener)->icsk_accept_queue, req);
+			inet_csk_reqsk_queue_drop_and_put(req->rsk_listener, req);
+			return child;
+		}
 	}
 
 	sock_rps_save_rxhash(child, skb);
@@ -953,12 +989,14 @@ struct sock *tcp_check_req(struct sock *sk, struct sk_buff *skb,
 
 listen_overflow:
 	SKB_DR_SET(*drop_reason, TCP_LISTEN_OVERFLOW);
-	if (sk != req->rsk_listener)
-		__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);
+	__unsafe {
+		if (sk != req->rsk_listener)
+			__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);
+	}
 
 	if (!READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_abort_on_overflow)) {
 		inet_rsk(req)->acked = 1;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 embryonic_reset:
@@ -974,13 +1012,15 @@ embryonic_reset:
 		tcp_reset(sk, skb);
 	}
 	if (!fastopen) {
-		bool unlinked = inet_csk_reqsk_queue_drop(req->rsk_listener, req);
+		bool unlinked;
+
+		__unsafe { unlinked = inet_csk_reqsk_queue_drop(req->rsk_listener, req); }
 
 		if (unlinked)
 			__NET_INC_STATS(sock_net(sk), LINUX_MIB_EMBRYONICRSTS);
 		*req_stolen = !unlinked;
 	}
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -1019,7 +1059,7 @@ enum skb_drop_reason tcp_child_process(struct sock *parent, struct sock *child,
 		__sk_add_backlog(child, skb);
 	}
 
-	bh_unlock_sock(child);
+	__unsafe { bh_unlock_sock(child); }
 
 	return reason;
 }

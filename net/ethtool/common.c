@@ -657,7 +657,9 @@ static int ethtool_get_rxnfc_rule_count(struct net_device *dev)
 	};
 	int err;
 
-	err = ops->get_rxnfc(dev, &info, NULL);
+	__unsafe {
+		err = ops->get_rxnfc(dev, &info, NULL);
+	}
 	if (err)
 		return err;
 
@@ -692,23 +694,29 @@ static int ethtool_get_max_rxnfc_channel(struct net_device *dev, u64 *max)
 	if (rule_cnt <= 0)
 		return -EINVAL;
 
-	info = kvzalloc_flex(*info, rule_locs, rule_cnt);
+	__unsafe {
+		info = kvzalloc_flex(*info, rule_locs, rule_cnt);
+	}
 	if (!info)
 		return -ENOMEM;
 
 	info->cmd = ETHTOOL_GRXCLSRLALL;
 	info->rule_cnt = rule_cnt;
-	err = ops->get_rxnfc(dev, info, info->rule_locs);
+	__unsafe {
+		err = ops->get_rxnfc(dev, info, info->rule_locs);
+	}
 	if (err)
 		goto err_free_info;
 
 	for (i = 0; i < rule_cnt; i++) {
 		struct ethtool_rxnfc rule_info = {
 			.cmd = ETHTOOL_GRXCLSRULE,
-			.fs.location = info->rule_locs[i],
 		};
 
-		err = ops->get_rxnfc(dev, &rule_info, NULL);
+		__unsafe {
+			rule_info.fs.location = info->rule_locs[i];
+			err = ops->get_rxnfc(dev, &rule_info, NULL);
+		}
 		if (err)
 			goto err_free_info;
 
@@ -718,10 +726,12 @@ static int ethtool_get_max_rxnfc_channel(struct net_device *dev, u64 *max)
 			u64 ring = rule_info.fs.ring_cookie;
 
 			if (rule_info.flow_type & FLOW_RSS) {
-				struct ethtool_rxfh_context *ctx;
+				struct ethtool_rxfh_context *__single ctx;
 
-				ctx = xa_load(&dev->ethtool->rss_ctx,
-					      rule_info.rss_context);
+				__unsafe {
+					ctx = xa_load(&dev->ethtool->rss_ctx,
+						      rule_info.rss_context);
+				}
 				ring += ethtool_get_rss_ctx_max_channel(ctx);
 			}
 			max_ring = max_t(u64, max_ring, ring);
@@ -740,13 +750,16 @@ err_free_info:
 /* Max offset across all of a device's RSS contexts */
 static u32 ethtool_get_max_rss_ctx_channel(struct net_device *dev)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	unsigned long context;
 	u32 max_ring = 0;
 
 	mutex_lock(&dev->ethtool->rss_lock);
-	xa_for_each(&dev->ethtool->rss_ctx, context, ctx)
-		max_ring = max(max_ring, ethtool_get_rss_ctx_max_channel(ctx));
+	__unsafe {
+		xa_for_each(&dev->ethtool->rss_ctx, context, ctx)
+			max_ring = max(max_ring,
+				       ethtool_get_rss_ctx_max_channel(ctx));
+	}
 	mutex_unlock(&dev->ethtool->rss_lock);
 
 	return max_ring;
@@ -787,8 +800,17 @@ static u32 ethtool_get_max_rxfh_channel(struct net_device *dev)
 		goto out_free;
 	}
 
-	while (dev_size--)
-		current_max = max(current_max, rxfh.indir[dev_size]);
+	{
+		u32 *__bidi_indexable indir;
+
+		__unsafe {
+			indir = __unsafe_forge_bidi_indexable(u32 *, rxfh.indir,
+							      dev_size *
+							      sizeof(u32));
+		}
+		while (dev_size--)
+			current_max = max(current_max, indir[dev_size]);
+	}
 
 out_free:
 	kfree(rxfh.indir);
@@ -846,23 +868,29 @@ int ethtool_check_rss_ctx_busy(struct net_device *dev, u32 rss_context)
 	if (rule_cnt < 0)
 		return -EINVAL;
 
-	info = kvzalloc_flex(*info, rule_locs, rule_cnt);
+	__unsafe {
+		info = kvzalloc_flex(*info, rule_locs, rule_cnt);
+	}
 	if (!info)
 		return -ENOMEM;
 
 	info->cmd = ETHTOOL_GRXCLSRLALL;
 	info->rule_cnt = rule_cnt;
-	rc = ops->get_rxnfc(dev, info, info->rule_locs);
+	__unsafe {
+		rc = ops->get_rxnfc(dev, info, info->rule_locs);
+	}
 	if (rc)
 		goto out_free;
 
 	for (i = 0; i < rule_cnt; i++) {
 		struct ethtool_rxnfc rule_info = {
 			.cmd = ETHTOOL_GRXCLSRULE,
-			.fs.location = info->rule_locs[i],
 		};
 
-		rc = ops->get_rxnfc(dev, &rule_info, NULL);
+		__unsafe {
+			rule_info.fs.location = info->rule_locs[i];
+			rc = ops->get_rxnfc(dev, &rule_info, NULL);
+		}
 		if (rc)
 			goto out_free;
 
@@ -895,11 +923,16 @@ ethtool_rxfh_ctx_alloc(const struct ethtool_ops *ops,
 
 	key_off = size_add(priv_bytes, indir_bytes);
 	flex_len = size_add(key_off, key_max);
-	size = struct_size_t(struct ethtool_rxfh_context, data, flex_len);
+	__unsafe {
+		size = struct_size_t(struct ethtool_rxfh_context, data,
+				     flex_len);
+	}
 
 	ctx = kzalloc(size, GFP_KERNEL_ACCOUNT);
 	if (!ctx)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	ctx->indir_size = indir_size;
 	ctx->key_size = key_size;
@@ -1007,26 +1040,32 @@ ethtool_phy_get_ts_info_by_phc(struct net_device *dev,
 
 	/* Only precise qualifier is supported in phydev */
 	if (hwprov_desc->qualifier != HWTSTAMP_PROVIDER_QUALIFIER_PRECISE)
-		return ERR_PTR(-ENODEV);
+		__unsafe {
+			return ERR_PTR(-ENODEV);
+		}
 
 	/* Look in the phy topology */
 	if (dev->link_topo) {
-		struct phy_device_node *pdn;
+		struct phy_device_node *__single pdn;
 		unsigned long phy_index;
 
-		xa_for_each(&dev->link_topo->phys, phy_index, pdn) {
-			if (!phy_has_tsinfo(pdn->phy))
-				continue;
+		__unsafe {
+			xa_for_each(&dev->link_topo->phys, phy_index, pdn) {
+				if (!phy_has_tsinfo(pdn->phy))
+					continue;
 
-			ethtool_init_tsinfo(info);
-			err = phy_ts_info(pdn->phy, info);
-			if (err)
-				return ERR_PTR(err);
+				ethtool_init_tsinfo(info);
+				err = phy_ts_info(pdn->phy, info);
+				if (err)
+					return ERR_PTR(err);
 
-			if (info->phc_index == hwprov_desc->index)
-				return pdn->phy;
+				if (info->phc_index == hwprov_desc->index)
+					return pdn->phy;
+			}
 		}
-		return ERR_PTR(-ENODEV);
+		__unsafe {
+			return ERR_PTR(-ENODEV);
+		}
 	}
 
 	/* Look on the dev->phydev */
@@ -1034,13 +1073,17 @@ ethtool_phy_get_ts_info_by_phc(struct net_device *dev,
 		ethtool_init_tsinfo(info);
 		err = phy_ts_info(dev->phydev, info);
 		if (err)
-			return ERR_PTR(err);
+			__unsafe {
+				return ERR_PTR(err);
+			}
 
 		if (info->phc_index == hwprov_desc->index)
 			return dev->phydev;
 	}
 
-	return ERR_PTR(-ENODEV);
+	__unsafe {
+		return ERR_PTR(-ENODEV);
+	}
 }
 
 int ethtool_get_ts_info_by_phc(struct net_device *dev,
@@ -1156,7 +1199,7 @@ int ethtool_get_ts_info_by_layer(struct net_device *dev, struct kernel_ethtool_t
 }
 EXPORT_SYMBOL(ethtool_get_ts_info_by_layer);
 
-const struct ethtool_phy_ops *ethtool_phy_ops;
+__unsafe const struct ethtool_phy_ops *__safec_nullable ethtool_phy_ops;
 
 void ethtool_set_ethtool_phy_ops(const struct ethtool_phy_ops *ops)
 {
@@ -1192,11 +1235,19 @@ EXPORT_SYMBOL_GPL(ethtool_params_from_link_mode);
 void
 ethtool_forced_speed_maps_init(struct ethtool_forced_speed_map *maps, u32 size)
 {
+	struct ethtool_forced_speed_map *__bidi_indexable m;
+
+	__unsafe {
+		m = __unsafe_forge_bidi_indexable(struct ethtool_forced_speed_map *,
+						  maps, size * sizeof(*m));
+	}
 	for (u32 i = 0; i < size; i++) {
-		struct ethtool_forced_speed_map *map = &maps[i];
+		struct ethtool_forced_speed_map *map = &m[i];
 
 		linkmode_set_bit_array(map->cap_arr, map->arr_size, map->caps);
-		map->cap_arr = NULL;
+		__unsafe {
+			map->cap_arr = NULL;
+		}
 		map->arr_size = 0;
 	}
 }
@@ -1204,14 +1255,16 @@ EXPORT_SYMBOL_GPL(ethtool_forced_speed_maps_init);
 
 void ethtool_rxfh_context_lost(struct net_device *dev, u32 context_id)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 
 	WARN_ONCE(!rtnl_is_locked() &&
 		  !lockdep_is_held_type(&dev->ethtool->rss_lock, -1),
 		  "RSS context lock assertion failed\n");
 
 	netdev_err(dev, "device error, RSS context %d lost\n", context_id);
-	ctx = xa_erase(&dev->ethtool->rss_ctx, context_id);
+	__unsafe {
+		ctx = xa_erase(&dev->ethtool->rss_ctx, context_id);
+	}
 	kfree(ctx);
 	ethtool_rss_notify(dev, ETHTOOL_MSG_RSS_DELETE_NTF, context_id);
 }
@@ -1247,10 +1300,15 @@ EXPORT_SYMBOL(ethtool_rxfh_indir_lost);
 
 static bool ethtool_rxfh_is_periodic(const u32 *tbl, u32 old_size, u32 new_size)
 {
+	const u32 *__bidi_indexable t;
 	u32 i;
 
+	__unsafe {
+		t = __unsafe_forge_bidi_indexable(const u32 *, tbl,
+						  old_size * sizeof(u32));
+	}
 	for (i = new_size; i < old_size; i++)
-		if (tbl[i] != tbl[i % new_size])
+		if (t[i] != t[i % new_size])
 			return false;
 	return true;
 }
@@ -1282,11 +1340,17 @@ static bool ethtool_rxfh_can_resize(const u32 *tbl, u32 old_size, u32 new_size,
 /* Resize without validation; caller must have called can_resize first */
 static void ethtool_rxfh_resize(u32 *tbl, u32 old_size, u32 new_size)
 {
+	u32 *__bidi_indexable t;
 	u32 i;
 
+	__unsafe {
+		t = __unsafe_forge_bidi_indexable(u32 *, tbl,
+						  max(old_size, new_size) *
+						  sizeof(u32));
+	}
 	/* Grow: replicate existing pattern; shrink is a no-op on the data */
 	for (i = old_size; i < new_size; i++)
-		tbl[i] = tbl[i % old_size];
+		t[i] = t[i % old_size];
 }
 
 /**
@@ -1344,7 +1408,7 @@ EXPORT_SYMBOL(ethtool_rxfh_indir_resize);
  */
 int ethtool_rxfh_ctxs_can_resize(struct net_device *dev, u32 new_indir_size)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	unsigned long context;
 	int ret = 0;
 
@@ -1353,14 +1417,16 @@ int ethtool_rxfh_ctxs_can_resize(struct net_device *dev, u32 new_indir_size)
 		return -EINVAL;
 
 	mutex_lock(&dev->ethtool->rss_lock);
-	xa_for_each(&dev->ethtool->rss_ctx, context, ctx) {
-		u32 *indir = ethtool_rxfh_context_indir(ctx);
+	__unsafe {
+		xa_for_each(&dev->ethtool->rss_ctx, context, ctx) {
+			u32 *indir = ethtool_rxfh_context_indir(ctx);
 
-		if (!ethtool_rxfh_can_resize(indir, ctx->indir_size,
-					     new_indir_size,
-					     ctx->indir_user_size)) {
-			ret = -EINVAL;
-			goto unlock;
+			if (!ethtool_rxfh_can_resize(indir, ctx->indir_size,
+						     new_indir_size,
+						     ctx->indir_user_size)) {
+				ret = -EINVAL;
+				goto unlock;
+			}
 		}
 	}
 unlock:
@@ -1384,19 +1450,23 @@ EXPORT_SYMBOL(ethtool_rxfh_ctxs_can_resize);
  */
 void ethtool_rxfh_ctxs_resize(struct net_device *dev, u32 new_indir_size)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	unsigned long context;
 
 	mutex_lock(&dev->ethtool->rss_lock);
-	xa_for_each(&dev->ethtool->rss_ctx, context, ctx) {
-		ethtool_rxfh_resize(ethtool_rxfh_context_indir(ctx),
-				    ctx->indir_size, new_indir_size);
-		ctx->indir_size = new_indir_size;
+	__unsafe {
+		xa_for_each(&dev->ethtool->rss_ctx, context, ctx) {
+			ethtool_rxfh_resize(ethtool_rxfh_context_indir(ctx),
+					    ctx->indir_size, new_indir_size);
+			ctx->indir_size = new_indir_size;
+		}
 	}
 	mutex_unlock(&dev->ethtool->rss_lock);
 
-	xa_for_each(&dev->ethtool->rss_ctx, context, ctx)
-		ethtool_rss_notify(dev, ETHTOOL_MSG_RSS_NTF, context);
+	__unsafe {
+		xa_for_each(&dev->ethtool->rss_ctx, context, ctx)
+			ethtool_rss_notify(dev, ETHTOOL_MSG_RSS_NTF, context);
+	}
 }
 EXPORT_SYMBOL(ethtool_rxfh_ctxs_resize);
 
@@ -1446,17 +1516,28 @@ bool netdev_rss_key_initialized __read_mostly;
 
 static bool netdev_rss_key_bit(const u8 *key, unsigned int bit)
 {
-	return key[bit / BITS_PER_BYTE] & (0x80 >> (bit % BITS_PER_BYTE));
+	const u8 *__bidi_indexable k;
+
+	__unsafe {
+		k = __unsafe_forge_bidi_indexable(const u8 *, key,
+						  bit / BITS_PER_BYTE + 1);
+	}
+	return k[bit / BITS_PER_BYTE] & (0x80 >> (bit % BITS_PER_BYTE));
 }
 
 static void netdev_rss_key_assign_bit(u8 *key, unsigned int bit, bool value)
 {
 	u8 mask = 0x80 >> (bit % BITS_PER_BYTE);
+	u8 *__bidi_indexable k;
 
+	__unsafe {
+		k = __unsafe_forge_bidi_indexable(u8 *, key,
+						  bit / BITS_PER_BYTE + 1);
+	}
 	if (value)
-		key[bit / BITS_PER_BYTE] |= mask;
+		k[bit / BITS_PER_BYTE] |= mask;
 	else
-		key[bit / BITS_PER_BYTE] &= ~mask;
+		k[bit / BITS_PER_BYTE] &= ~mask;
 }
 
 /* Writing d[t] for key bit (@lsb + 31 - t), the matrices of all the q values
@@ -1497,11 +1578,18 @@ static u32 netdev_rss_key_window(const u8 *key, unsigned int bit)
 {
 	unsigned int byte = bit / BITS_PER_BYTE;
 	unsigned int shift = bit % BITS_PER_BYTE;
-	u32 window = get_unaligned_be32(key + byte);
+	const u8 *__bidi_indexable k;
+	u32 window;
+
+	__unsafe {
+		k = __unsafe_forge_bidi_indexable(const u8 *, key,
+						  byte + (shift ? 5 : 4));
+	}
+	window = get_unaligned_be32(k + byte);
 
 	if (shift)
 		window = (window << shift) |
-			 (key[byte + 4] >> (BITS_PER_BYTE - shift));
+			 (k[byte + 4] >> (BITS_PER_BYTE - shift));
 
 	return window;
 }

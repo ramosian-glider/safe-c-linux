@@ -23,7 +23,32 @@
  * flush queues. The callbacks touch neither the tag set nor driver code, so
  * one global instance is enough and freeing a tag set needn't wait for them.
  */
-DEFINE_SRCU(blk_mq_tags_srcu);
+#ifdef __SAFE_C__
+static DEFINE_PER_CPU(struct srcu_data, blk_mq_tags_srcu_srcu_data);
+static struct srcu_usage blk_mq_tags_srcu_srcu_usage = {
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(blk_mq_tags_srcu_srcu_usage.lock),
+	.srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL,
+	.srcu_gp_seq_needed = SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE,
+	.srcu_gp_seq_needed_exp = SRCU_GP_SEQ_INITIAL_VAL,
+	.work = {
+		.work = {
+			.data = WORK_DATA_STATIC_INIT(),
+			.entry = {
+				&blk_mq_tags_srcu_srcu_usage.work.work.entry,
+				&blk_mq_tags_srcu_srcu_usage.work.work.entry,
+			},
+			__WORK_INIT_LOCKDEP_MAP("blk_mq_tags_srcu_srcu_usage.work.work",
+						&blk_mq_tags_srcu_srcu_usage.work.work)
+		},
+		.timer = __TIMER_INITIALIZER(delayed_work_timer_fn, TIMER_IRQSAFE),
+	},
+};
+__unsafe struct srcu_struct blk_mq_tags_srcu =
+	__SRCU_STRUCT_INIT(blk_mq_tags_srcu, blk_mq_tags_srcu_srcu_usage,
+			   blk_mq_tags_srcu_srcu_data, 0);
+#else
+__unsafe DEFINE_SRCU(blk_mq_tags_srcu);
+#endif
 
 /*
  * Recalculate wakeup batch when tag is shared by hctx.
@@ -147,7 +172,7 @@ unsigned int blk_mq_get_tag(struct blk_mq_alloc_data *data)
 	struct blk_mq_tags *tags = blk_mq_tags_from_data(data);
 	struct sbitmap_queue *bt;
 	struct sbq_wait_state *ws;
-	DEFINE_SBQ_WAIT(wait);
+	__unsafe DEFINE_SBQ_WAIT(wait);
 	unsigned int tag_offset;
 	int tag;
 
@@ -265,12 +290,16 @@ struct bt_iter_data {
 	bool reserved;
 };
 
-static struct request *blk_mq_find_and_get_req(struct blk_mq_tags *tags,
+static struct request *__safec_nullable blk_mq_find_and_get_req(struct blk_mq_tags *tags,
 		unsigned int bitnr)
 {
 	struct request *rq;
 
-	rq = tags->rqs[bitnr];
+	__unsafe {
+		struct request *__single *__unsafe_indexable rqs =
+			(struct request *__single *__unsafe_indexable)tags->rqs;
+		rq = rqs[bitnr];
+	}
 	if (!rq || rq->tag != bitnr || !req_ref_inc_not_zero(rq))
 		rq = NULL;
 	return rq;
@@ -278,13 +307,18 @@ static struct request *blk_mq_find_and_get_req(struct blk_mq_tags *tags,
 
 static bool bt_iter(struct sbitmap *bitmap, unsigned int bitnr, void *data)
 {
-	struct bt_iter_data *iter_data = data;
-	struct blk_mq_hw_ctx *hctx = iter_data->hctx;
-	struct request_queue *q = iter_data->q;
-	struct blk_mq_tag_set *set = q->tag_set;
+	struct bt_iter_data *__single iter_data;
+	struct blk_mq_hw_ctx *hctx;
+	struct request_queue *q;
+	struct blk_mq_tag_set *set;
 	struct blk_mq_tags *tags;
 	struct request *rq;
 	bool ret = true;
+
+	__unsafe { iter_data = data; }
+	hctx = iter_data->hctx;
+	q = iter_data->q;
+	set = q->tag_set;
 
 	if (blk_mq_is_shared_tags(set->flags))
 		tags = set->shared_tags;
@@ -322,7 +356,8 @@ static bool bt_iter(struct sbitmap *bitmap, unsigned int bitnr, void *data)
  * @reserved:	Indicates whether @bt is the breserved_tags member or the
  *		bitmap_tags member of struct blk_mq_tags.
  */
-static void bt_for_each(struct blk_mq_hw_ctx *hctx, struct request_queue *q,
+static void bt_for_each(struct blk_mq_hw_ctx *__safec_nullable hctx,
+			struct request_queue *q,
 			struct sbitmap_queue *bt, busy_tag_iter_fn *fn,
 			void *data, bool reserved)
 {
@@ -334,7 +369,7 @@ static void bt_for_each(struct blk_mq_hw_ctx *hctx, struct request_queue *q,
 		.q = q,
 	};
 
-	sbitmap_for_each_set(&bt->sb, bt_iter, &iter_data);
+	__unsafe { sbitmap_for_each_set(&bt->sb, bt_iter, &iter_data); }
 }
 
 struct bt_tags_iter_data {
@@ -350,11 +385,15 @@ struct bt_tags_iter_data {
 
 static bool bt_tags_iter(struct sbitmap *bitmap, unsigned int bitnr, void *data)
 {
-	struct bt_tags_iter_data *iter_data = data;
-	struct blk_mq_tags *tags = iter_data->tags;
+	struct bt_tags_iter_data *__single iter_data;
+	struct blk_mq_tags *tags;
 	struct request *rq;
 	bool ret = true;
-	bool iter_static_rqs = !!(iter_data->flags & BT_TAG_ITER_STATIC_RQS);
+	bool iter_static_rqs;
+
+	__unsafe { iter_data = data; }
+	tags = iter_data->tags;
+	iter_static_rqs = !!(iter_data->flags & BT_TAG_ITER_STATIC_RQS);
 
 	if (!(iter_data->flags & BT_TAG_ITER_RESERVED))
 		bitnr += tags->nr_reserved_tags;
@@ -363,8 +402,13 @@ static bool bt_tags_iter(struct sbitmap *bitmap, unsigned int bitnr, void *data)
 	 * We can hit rq == NULL here, because the tagging functions
 	 * test and set the bit before assigning ->rqs[].
 	 */
-	if (iter_static_rqs)
-		rq = tags->static_rqs[bitnr];
+	if (iter_static_rqs) {
+		__unsafe {
+			struct request *__single *__unsafe_indexable srqs =
+				(struct request *__single *__unsafe_indexable)tags->static_rqs;
+			rq = srqs[bitnr];
+		}
+	}
 	else
 		rq = blk_mq_find_and_get_req(tags, bitnr);
 	if (!rq)
@@ -401,7 +445,9 @@ static void bt_tags_for_each(struct blk_mq_tags *tags, struct sbitmap_queue *bt,
 	};
 
 	if (tags->rqs)
-		sbitmap_for_each_set(&bt->sb, bt_tags_iter, &iter_data);
+		__unsafe {
+			sbitmap_for_each_set(&bt->sb, bt_tags_iter, &iter_data);
+		}
 }
 
 static void __blk_mq_all_tag_iter(struct blk_mq_tags *tags,
@@ -455,9 +501,13 @@ void blk_mq_tagset_busy_iter(struct blk_mq_tag_set *tagset,
 	nr_tags = blk_mq_is_shared_tags(flags) ? 1 : tagset->nr_hw_queues;
 
 	for (i = 0; i < nr_tags; i++) {
-		if (tagset->tags && tagset->tags[i])
-			__blk_mq_all_tag_iter(tagset->tags[i], fn, priv,
-					      BT_TAG_ITER_STARTED);
+		__unsafe {
+			struct blk_mq_tags *__single *__unsafe_indexable tarr =
+				(struct blk_mq_tags *__single *__unsafe_indexable)tagset->tags;
+			if (tagset->tags && tarr[i])
+				__blk_mq_all_tag_iter(tarr[i], fn, priv,
+						      BT_TAG_ITER_STARTED);
+		}
 	}
 	srcu_read_unlock(&blk_mq_tags_srcu, srcu_idx);
 }
@@ -465,7 +515,9 @@ EXPORT_SYMBOL(blk_mq_tagset_busy_iter);
 
 static bool blk_mq_tagset_count_completed_rqs(struct request *rq, void *data)
 {
-	unsigned *count = data;
+	unsigned *__single count;
+
+	__unsafe { count = data; }
 
 	if (blk_mq_request_completed(rq))
 		(*count)++;
@@ -560,7 +612,7 @@ static int bt_alloc(struct sbitmap_queue *bt, unsigned int depth,
 				       node);
 }
 
-struct blk_mq_tags *blk_mq_init_tags(unsigned int total_tags,
+struct blk_mq_tags *__safec_nullable blk_mq_init_tags(unsigned int total_tags,
 		unsigned int reserved_tags, unsigned int flags, int node)
 {
 	unsigned int depth = total_tags - reserved_tags;
@@ -602,14 +654,17 @@ static void blk_mq_free_tags_callback(struct rcu_head *head)
 	struct page *page;
 
 	while (!list_empty(&tags->page_list)) {
-		page = list_first_entry(&tags->page_list, struct page, lru);
-		list_del_init(&page->lru);
+		__unsafe {
+			page = list_first_entry(&tags->page_list, struct page,
+						lru);
+			list_del_init(&page->lru);
+		}
 		/*
 		 * Remove kmemleak object previously allocated in
 		 * blk_mq_alloc_rqs().
 		 */
 		kmemleak_free(page_address(page));
-		__free_pages(page, page->private);
+		__unsafe { __free_pages(page, page->private); }
 	}
 	/* An iterator may walk the bitmaps for as long as it may see the tags */
 	sbitmap_queue_free(&tags->bitmap_tags);

@@ -29,8 +29,8 @@
 #define ALLOC_CACHE_MAX		256
 
 struct bio_alloc_cache {
-	struct bio		*free_list;
-	struct bio		*free_list_irq;
+	struct bio		*__safec_nullable free_list;
+	struct bio		*__safec_nullable free_list_irq;
 	unsigned int		nr;
 	unsigned int		nr_irq;
 };
@@ -39,7 +39,7 @@ struct bio_alloc_cache {
 
 static struct biovec_slab {
 	int nr_vecs;
-	char *name;
+	const char *name;
 	struct kmem_cache *slab;
 } bvec_slabs[] __read_mostly = {
 	{ .nr_vecs = 16, .name = "biovec-16" },
@@ -85,7 +85,7 @@ struct bio_slab {
 static DEFINE_MUTEX(bio_slab_lock);
 static DEFINE_XARRAY(bio_slabs);
 
-static struct bio_slab *create_bio_slab(unsigned int size)
+static struct bio_slab *__safec_nullable create_bio_slab(unsigned int size)
 {
 	struct bio_slab *bslab = kzalloc_obj(*bslab);
 
@@ -93,17 +93,22 @@ static struct bio_slab *create_bio_slab(unsigned int size)
 		return NULL;
 
 	snprintf(bslab->name, sizeof(bslab->name), "bio-%d", size);
-	bslab->slab = kmem_cache_create(bslab->name, size,
-			ARCH_KMALLOC_MINALIGN,
-			SLAB_HWCACHE_ALIGN | SLAB_TYPESAFE_BY_RCU, NULL);
+	__unsafe {
+		bslab->slab = kmem_cache_create(bslab->name, size,
+				ARCH_KMALLOC_MINALIGN,
+				SLAB_HWCACHE_ALIGN | SLAB_TYPESAFE_BY_RCU,
+				NULL);
+	}
 	if (!bslab->slab)
 		goto fail_alloc_slab;
 
 	bslab->slab_ref = 1;
 	bslab->slab_size = size;
 
-	if (!xa_err(xa_store(&bio_slabs, size, bslab, GFP_KERNEL)))
-		return bslab;
+	__unsafe {
+		if (!xa_err(xa_store(&bio_slabs, size, bslab, GFP_KERNEL)))
+			return bslab;
+	}
 
 	kmem_cache_destroy(bslab->slab);
 
@@ -119,16 +124,19 @@ static inline unsigned int bs_bio_slab_size(struct bio_set *bs)
 
 static inline void *bio_slab_addr(struct bio *bio)
 {
-	return (void *)bio - bio->bi_pool->front_pad;
+	__unsafe {
+		return __unsafe_forge_single(void *,
+				(unsigned long)bio - bio->bi_pool->front_pad);
+	}
 }
 
-static struct kmem_cache *bio_find_or_create_slab(struct bio_set *bs)
+static struct kmem_cache *__safec_nullable bio_find_or_create_slab(struct bio_set *bs)
 {
 	unsigned int size = bs_bio_slab_size(bs);
-	struct bio_slab *bslab;
+	struct bio_slab *__single bslab;
 
 	mutex_lock(&bio_slab_lock);
-	bslab = xa_load(&bio_slabs, size);
+	__unsafe { bslab = xa_load(&bio_slabs, size); }
 	if (bslab)
 		bslab->slab_ref++;
 	else
@@ -142,12 +150,12 @@ static struct kmem_cache *bio_find_or_create_slab(struct bio_set *bs)
 
 static void bio_put_slab(struct bio_set *bs)
 {
-	struct bio_slab *bslab = NULL;
+	struct bio_slab *__single bslab = NULL;
 	unsigned int slab_size = bs_bio_slab_size(bs);
 
 	mutex_lock(&bio_slab_lock);
 
-	bslab = xa_load(&bio_slabs, slab_size);
+	__unsafe { bslab = xa_load(&bio_slabs, slab_size); }
 	if (WARN(!bslab, KERN_ERR "bio: unable to find slab!\n"))
 		goto out;
 
@@ -195,18 +203,21 @@ EXPORT_SYMBOL(bio_uninit);
 static void bio_free(struct bio *bio)
 {
 	struct bio_set *bs = bio->bi_pool;
-	void *p = bio;
 
 	WARN_ON_ONCE(!bs);
 	WARN_ON_ONCE(bio->bi_max_vecs > BIO_MAX_VECS);
 
 	bio_uninit(bio);
-	if (bio->bi_max_vecs == BIO_MAX_VECS)
-		mempool_free(bio->bi_io_vec, &bs->bvec_pool);
-	else if (bio->bi_max_vecs > BIO_INLINE_VECS)
-		kmem_cache_free(biovec_slab(bio->bi_max_vecs)->slab,
-				bio->bi_io_vec);
-	mempool_free(p - bs->front_pad, &bs->bio_pool);
+	__unsafe {
+		if (bio->bi_max_vecs == BIO_MAX_VECS)
+			mempool_free(bio->bi_io_vec, &bs->bvec_pool);
+		else if (bio->bi_max_vecs > BIO_INLINE_VECS)
+			kmem_cache_free(biovec_slab(bio->bi_max_vecs)->slab,
+					bio->bi_io_vec);
+		mempool_free(__unsafe_forge_single(void *,
+				(unsigned long)bio - bs->front_pad),
+			     &bs->bio_pool);
+	}
 }
 
 /*
@@ -254,7 +265,7 @@ void bio_init(struct bio *bio, struct block_device *bdev, struct bio_vec *table,
 	bio->bi_cookie = BLK_QC_T_NONE;
 
 	bio->bi_max_vecs = max_vecs;
-	bio->bi_io_vec = table;
+	__unsafe { bio->bi_io_vec = table; }
 	bio->bi_pool = NULL;
 }
 EXPORT_SYMBOL(bio_init);
@@ -273,12 +284,15 @@ EXPORT_SYMBOL(bio_init);
  */
 void bio_reset(struct bio *bio, struct block_device *bdev, blk_opf_t opf)
 {
-	struct bio_vec          *bv = bio->bi_io_vec;
+	struct bio_vec          *bv;
 
+	__unsafe { bv = bio->bi_io_vec; }
 	bio_uninit(bio);
-	memset(bio, 0, BIO_RESET_BYTES);
-	atomic_set(&bio->__bi_remaining, 1);
-	bio->bi_io_vec = bv;
+	__unsafe {
+		memset(bio, 0, BIO_RESET_BYTES);
+		atomic_set(&bio->__bi_remaining, 1);
+		bio->bi_io_vec = bv;
+	}
 	bio->bi_bdev = bdev;
 	if (bio->bi_bdev)
 		bio_associate_blkg(bio);
@@ -305,15 +319,21 @@ void bio_reuse(struct bio *bio, blk_opf_t opf)
 {
 	unsigned short vcnt = bio->bi_vcnt, i;
 	bio_end_io_t *end_io = bio->bi_end_io;
-	void *private = bio->bi_private;
+	void *__single private = bio->bi_private;
 
 	WARN_ON_ONCE(bio_flagged(bio, BIO_CLONED));
 	WARN_ON_ONCE(bio_integrity(bio));
 	WARN_ON_ONCE(bio_has_crypt_ctx(bio));
 
 	bio_reset(bio, bio->bi_bdev, opf);
-	for (i = 0; i < vcnt; i++)
-		bio->bi_iter.bi_size += bio->bi_io_vec[i].bv_len;
+	__unsafe {
+		struct bio_vec *__bidi_indexable vecs =
+			__unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_max_vecs * sizeof(struct bio_vec));
+		for (i = 0; i < vcnt; i++)
+			bio->bi_iter.bi_size += vecs[i].bv_len;
+	}
 	bio->bi_vcnt = vcnt;
 	bio->bi_private = private;
 	bio->bi_end_io = end_io;
@@ -342,7 +362,9 @@ EXPORT_SYMBOL_GPL(bio_prepare_reissue);
 
 static struct bio *__bio_chain_endio(struct bio *bio)
 {
-	struct bio *parent = bio->bi_private;
+	struct bio *__single parent;
+
+	__unsafe { parent = bio->bi_private; }
 
 	if (bio->bi_status && !parent->bi_status)
 		parent->bi_status = bio->bi_status;
@@ -374,7 +396,7 @@ void bio_chain(struct bio *bio, struct bio *parent)
 {
 	BUG_ON(bio->bi_private || bio->bi_end_io);
 
-	bio->bi_private = parent;
+	__unsafe { bio->bi_private = parent; }
 	bio->bi_end_io	= bio_chain_endio;
 	bio_inc_remaining(parent);
 }
@@ -439,13 +461,22 @@ static void bio_alloc_rescue(struct work_struct *work)
 static void punt_bios_to_rescuer(struct bio_set *bs)
 {
 	struct bio_list punt, nopunt;
+	struct bio_list *__unsafe_indexable bl;
+	struct bio_list *__safec_nullable cur_bl;
 	struct bio *bio;
 
-	if (!current->bio_list || !bs->rescue_workqueue)
+#ifdef __SAFE_C__
+	__unsafe { cur_bl = current->bio_list; }
+#else
+	cur_bl = current->bio_list;
+#endif
+	if (!cur_bl || !bs->rescue_workqueue)
 		return;
-	if (bio_list_empty(&current->bio_list[0]) &&
-	    bio_list_empty(&current->bio_list[1]))
-		return;
+	__unsafe {
+		bl = (struct bio_list *__unsafe_indexable)cur_bl;
+		if (bio_list_empty(&bl[0]) && bio_list_empty(&bl[1]))
+			return;
+	}
 
 	/*
 	 * In order to guarantee forward progress we must punt only bios that
@@ -461,14 +492,16 @@ static void punt_bios_to_rescuer(struct bio_set *bs)
 	bio_list_init(&punt);
 	bio_list_init(&nopunt);
 
-	while ((bio = bio_list_pop(&current->bio_list[0])))
-		bio_list_add(bio->bi_pool == bs ? &punt : &nopunt, bio);
-	current->bio_list[0] = nopunt;
+	__unsafe {
+		while ((bio = bio_list_pop(&bl[0])))
+			bio_list_add(bio->bi_pool == bs ? &punt : &nopunt, bio);
+		bl[0] = nopunt;
 
-	bio_list_init(&nopunt);
-	while ((bio = bio_list_pop(&current->bio_list[1])))
-		bio_list_add(bio->bi_pool == bs ? &punt : &nopunt, bio);
-	current->bio_list[1] = nopunt;
+		bio_list_init(&nopunt);
+		while ((bio = bio_list_pop(&bl[1])))
+			bio_list_add(bio->bi_pool == bs ? &punt : &nopunt, bio);
+		bl[1] = nopunt;
+	}
 
 	spin_lock(&bs->rescue_lock);
 	bio_list_merge(&bs->rescue_list, &punt);
@@ -493,7 +526,7 @@ static void bio_alloc_irq_cache_splice(struct bio_alloc_cache *cache)
 	local_irq_restore(flags);
 }
 
-static struct bio *bio_alloc_percpu_cache(struct bio_set *bs)
+static struct bio *__safec_nullable bio_alloc_percpu_cache(struct bio_set *bs)
 {
 	struct bio_alloc_cache *cache;
 	struct bio *bio;
@@ -555,14 +588,15 @@ static struct bio *bio_alloc_percpu_cache(struct bio_set *bs)
 struct bio *bio_alloc_bioset(struct block_device *bdev, unsigned short nr_vecs,
 			     blk_opf_t opf, gfp_t gfp, struct bio_set *bs)
 {
-	struct bio_vec *bvecs = NULL;
+	struct bio_vec *__single bvecs = NULL;
 	struct bio *bio = NULL;
 	gfp_t saved_gfp = gfp;
-	void *p;
+	void *__single p = NULL;
 
 	/* should not use nobvec bioset for nr_vecs > 0 */
-	if (WARN_ON_ONCE(!mempool_initialized(&bs->bvec_pool) && nr_vecs > 0))
-		return NULL;
+	if (WARN_ON_ONCE(!mempool_initialized(&bs->bvec_pool) && nr_vecs > 0)) {
+		__unsafe { return NULL; }
+	}
 
 	if (saved_gfp & __GFP_DIRECT_RECLAIM)
 		gfp = try_alloc_gfp(gfp);
@@ -585,7 +619,10 @@ struct bio *bio_alloc_bioset(struct block_device *bdev, unsigned short nr_vecs,
 	if (!bio) {
 		p = kmem_cache_alloc(bs->bio_slab, gfp);
 		if (p)
-			bio = p + bs->front_pad;
+			__unsafe {
+				bio = __unsafe_forge_single(struct bio *,
+						(unsigned long)p + bs->front_pad);
+			}
 	}
 
 	if (bio && nr_vecs > BIO_INLINE_VECS) {
@@ -596,9 +633,10 @@ struct bio *bio_alloc_bioset(struct block_device *bdev, unsigned short nr_vecs,
 		 * We also rely on this in bio_free().
 		 */
 		nr_vecs = bvs->nr_vecs;
-		bvecs = kmem_cache_alloc(bvs->slab, gfp);
+		__unsafe { bvecs = kmem_cache_alloc(bvs->slab, gfp); }
 		if (unlikely(!bvecs)) {
-			kmem_cache_free(bs->bio_slab, p);
+			if (p)
+				kmem_cache_free(bs->bio_slab, p);
 			bio = NULL;
 		}
 	}
@@ -608,8 +646,9 @@ struct bio *bio_alloc_bioset(struct block_device *bdev, unsigned short nr_vecs,
 		 * Give up if we are not allow to sleep as non-blocking mempool
 		 * allocations just go back to the slab allocation.
 		 */
-		if (!(saved_gfp & __GFP_DIRECT_RECLAIM))
-			return NULL;
+		if (!(saved_gfp & __GFP_DIRECT_RECLAIM)) {
+			__unsafe { return NULL; }
+		}
 
 		punt_bios_to_rescuer(bs);
 
@@ -620,17 +659,20 @@ struct bio *bio_alloc_bioset(struct block_device *bdev, unsigned short nr_vecs,
 		opf &= ~REQ_ALLOC_CACHE;
 
 		p = mempool_alloc(&bs->bio_pool, saved_gfp);
-		bio = p + bs->front_pad;
+		__unsafe {
+			bio = __unsafe_forge_single(struct bio *,
+					(unsigned long)p + bs->front_pad);
+		}
 		if (nr_vecs > BIO_INLINE_VECS) {
 			nr_vecs = BIO_MAX_VECS;
-			bvecs = mempool_alloc(&bs->bvec_pool, saved_gfp);
+			__unsafe { bvecs = mempool_alloc(&bs->bvec_pool, saved_gfp); }
 		}
 	}
 
 	if (nr_vecs && nr_vecs <= BIO_INLINE_VECS)
 		bio_init_inline(bio, bdev, nr_vecs, opf);
 	else
-		bio_init(bio, bdev, bvecs, nr_vecs, opf);
+		__unsafe { bio_init(bio, bdev, bvecs, nr_vecs, opf); }
 	bio->bi_pool = bs;
 	return bio;
 }
@@ -656,8 +698,9 @@ struct bio *bio_kmalloc(unsigned short nr_vecs, gfp_t gfp_mask)
 {
 	struct bio *bio;
 
-	if (nr_vecs > BIO_MAX_INLINE_VECS)
-		return NULL;
+	if (nr_vecs > BIO_MAX_INLINE_VECS) {
+		__unsafe { return NULL; }
+	}
 	return kmalloc(sizeof(*bio) + nr_vecs * sizeof(struct bio_vec),
 			gfp_mask);
 }
@@ -813,7 +856,7 @@ static void bio_alloc_cache_destroy(struct bio_set *bs)
 		cache = per_cpu_ptr(bs->cache, cpu);
 		bio_alloc_cache_prune(cache, -1U);
 	}
-	free_percpu(bs->cache);
+	__unsafe { free_percpu(bs->cache); }
 	bs->cache = NULL;
 }
 
@@ -882,10 +925,12 @@ static int __bio_clone(struct bio *bio, struct bio *bio_src, gfp_t gfp)
 	bio->bi_bvec_gap_bit = bio_src->bi_bvec_gap_bit;
 	bio->bi_iter = bio_src->bi_iter;
 
-	if (op_is_dmabuf(bio->bi_opf))
-		bio->bi_dmabuf_map = bio_src->bi_dmabuf_map;
-	else
-		bio->bi_io_vec = bio_src->bi_io_vec;
+	__unsafe {
+		if (op_is_dmabuf(bio->bi_opf))
+			bio->bi_dmabuf_map = bio_src->bi_dmabuf_map;
+		else
+			bio->bi_io_vec = bio_src->bi_io_vec;
+	}
 
 	if (bio->bi_bdev) {
 		if (bio->bi_bdev == bio_src->bi_bdev &&
@@ -921,12 +966,13 @@ struct bio *bio_alloc_clone(struct block_device *bdev, struct bio *bio_src,
 	struct bio *bio;
 
 	bio = bio_alloc_bioset(bdev, 0, bio_src->bi_opf, gfp, bs);
-	if (!bio)
-		return NULL;
+	if (!bio) {
+		__unsafe { return NULL; }
+	}
 
 	if (__bio_clone(bio, bio_src, gfp) < 0) {
 		bio_put(bio);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 	return bio;
 }
@@ -947,7 +993,7 @@ int bio_init_clone(struct block_device *bdev, struct bio *bio,
 {
 	int ret;
 
-	bio_init(bio, bdev, NULL, 0, bio_src->bi_opf);
+	__unsafe { bio_init(bio, bdev, NULL, 0, bio_src->bi_opf); }
 	ret = __bio_clone(bio, bio_src, gfp);
 	if (ret)
 		bio_uninit(bio);
@@ -987,7 +1033,10 @@ static bool bvec_try_merge_page(struct bio_vec *bv, struct page *page,
 	if ((vec_end_addr & PAGE_MASK) != ((page_addr + off) & PAGE_MASK)) {
 		if (IS_ENABLED(CONFIG_KMSAN))
 			return false;
-		if (bv->bv_page + bv_end / PAGE_SIZE != page + off / PAGE_SIZE)
+		if ((unsigned long)bv->bv_page +
+		    (bv_end / PAGE_SIZE) * sizeof(struct page) !=
+		    (unsigned long)page +
+		    (off / PAGE_SIZE) * sizeof(struct page))
 			return false;
 	}
 
@@ -1036,7 +1085,13 @@ void __bio_add_page(struct bio *bio, struct page *page,
 	if (is_pci_p2pdma_page(page))
 		bio->bi_opf |= REQ_NOMERGE;
 
-	bvec_set_page(&bio->bi_io_vec[bio->bi_vcnt], page, len, off);
+	__unsafe {
+		struct bio_vec *__bidi_indexable vecs =
+			__unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_max_vecs * sizeof(struct bio_vec));
+		bvec_set_page(&vecs[bio->bi_vcnt], page, len, off);
+	}
 	bio->bi_iter.bi_size += len;
 	bio->bi_vcnt++;
 }
@@ -1079,7 +1134,15 @@ int bio_add_page(struct bio *bio, struct page *page,
 		return 0;
 
 	if (bio->bi_vcnt > 0) {
-		struct bio_vec *bv = &bio->bi_io_vec[bio->bi_vcnt - 1];
+		struct bio_vec *bv;
+
+		__unsafe {
+			struct bio_vec *__bidi_indexable vecs =
+				__unsafe_forge_bidi_indexable(struct bio_vec *,
+					bio->bi_io_vec,
+					(size_t)bio->bi_max_vecs * sizeof(struct bio_vec));
+			bv = &vecs[bio->bi_vcnt - 1];
+		}
 
 		if (!zone_device_pages_compatible(bv->bv_page, page))
 			return 0;
@@ -1150,8 +1213,11 @@ unsigned int bio_add_vmalloc_chunk(struct bio *bio, void *vaddr, unsigned len)
 {
 	unsigned int offset = offset_in_page(vaddr);
 
+	struct page *page;
+
 	len = min(len, PAGE_SIZE - offset);
-	if (bio_add_page(bio, vmalloc_to_page(vaddr), len, offset) < len)
+	page = vmalloc_to_page(vaddr);
+	if (!page || bio_add_page(bio, page, len, offset) < len)
 		return 0;
 	if (op_is_write(bio_op(bio)))
 		flush_kernel_vmap_range(vaddr, len);
@@ -1174,12 +1240,17 @@ EXPORT_SYMBOL_GPL(bio_add_vmalloc_chunk);
  */
 bool bio_add_vmalloc(struct bio *bio, void *vaddr, unsigned int len)
 {
+	unsigned char *__bidi_indexable p;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(unsigned char *, vaddr, len);
+	}
 	do {
-		unsigned int added = bio_add_vmalloc_chunk(bio, vaddr, len);
+		unsigned int added = bio_add_vmalloc_chunk(bio, p, len);
 
 		if (!added)
 			return false;
-		vaddr += added;
+		p += added;
 		len -= added;
 	} while (len);
 
@@ -1218,7 +1289,7 @@ bool bio_iov_iter_set(struct bio *bio, const struct iov_iter *iter)
 	static_assert(offsetof(struct iov_iter, bvec) ==
 		      offsetof(struct iov_iter, dmabuf_map));
 
-	bio->bi_io_vec = (struct bio_vec *)iter->bvec;
+	__unsafe { bio->bi_io_vec = (struct bio_vec *)iter->bvec; }
 	bio->bi_iter.bi_idx = 0;
 	bio->bi_iter.bi_offset = iter->iov_offset;
 	bio->bi_iter.bi_size = iov_iter_count(iter);
@@ -1251,12 +1322,20 @@ static void bvec_unpin(struct bio_vec *bv, bool mark_dirty)
 static int bio_iov_iter_align_down(struct bio *bio, struct iov_iter *iter,
 				   unsigned len_align_mask)
 {
-	struct bio_vec *bv = &bio->bi_io_vec[bio->bi_vcnt - 1];
+	struct bio_vec *__bidi_indexable bv;
+	struct bio_vec *__bidi_indexable vecs;
 	size_t nbytes = bio->bi_iter.bi_size & len_align_mask;
 	unsigned int npages;
 
 	if (!nbytes)
 		return 0;
+
+	__unsafe {
+		vecs = __unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_max_vecs * sizeof(struct bio_vec));
+	}
+	bv = &vecs[bio->bi_vcnt - 1];
 
 	iov_iter_revert(iter, nbytes);
 	bio->bi_iter.bi_size -= nbytes;
@@ -1294,9 +1373,11 @@ static inline bool bio_iov_bvec_aligned(const struct bio *bio,
 	 * Correct callers never break the alignment requirements, so this
 	 * exhaustive check is only paid for in debug builds.
 	 */
-	for_each_mp_bvec(bv, bio->bi_io_vec, iter, bio->bi_iter)
-		if ((bv.bv_offset | bv.bv_len) & mem_align_mask)
-			return false;
+	__unsafe {
+		for_each_mp_bvec(bv, bio->bi_io_vec, iter, bio->bi_iter)
+			if ((bv.bv_offset | bv.bv_len) & mem_align_mask)
+				return false;
+	}
 	return true;
 }
 #else
@@ -1311,8 +1392,10 @@ static inline bool bio_iov_bvec_aligned(const struct bio *bio,
 	 * (the rest is virtually contiguous), so checking only that one is
 	 * sufficient to know if the entire vector is valid.
 	 */
-	return !(mp_bvec_iter_offset(bio->bi_io_vec, bio->bi_iter) &
+	__unsafe {
+		return !(mp_bvec_iter_offset(bio->bi_io_vec, bio->bi_iter) &
 							mem_align_mask);
+	}
 }
 #endif
 
@@ -1367,14 +1450,16 @@ int bio_iov_iter_get_pages(struct bio *bio, struct iov_iter *iter,
 	if (bio->bi_bdev && blk_queue_pci_p2pdma(bio->bi_bdev->bd_disk->queue))
 		flags |= ITER_ALLOW_P2PDMA;
 
-	saved_iter = *iter;
+	__unsafe { saved_iter = *iter; }
 	do {
 		ssize_t size;
 
-		size = iov_iter_extract_bvecs(iter, bio->bi_io_vec,
-				maxlen - bio->bi_iter.bi_size,
-				&bio->bi_vcnt, bio->bi_max_vecs,
-				mem_align_mask, flags);
+		__unsafe {
+			size = iov_iter_extract_bvecs(iter, bio->bi_io_vec,
+					maxlen - bio->bi_iter.bi_size,
+					&bio->bi_vcnt, bio->bi_max_vecs,
+					mem_align_mask, flags);
+		}
 		if (size <= 0) {
 			/* A misaligned vector fails the whole I/O */
 			if (size == -EINVAL)
@@ -1386,8 +1471,10 @@ int bio_iov_iter_get_pages(struct bio *bio, struct iov_iter *iter,
 		bio->bi_iter.bi_size += size;
 	} while (iov_iter_count(iter) && !bio_full(bio, 0));
 
-	if (is_pci_p2pdma_page(bio->bi_io_vec->bv_page))
-		bio->bi_opf |= REQ_NOMERGE;
+	__unsafe {
+		if (is_pci_p2pdma_page(bio->bi_io_vec->bv_page))
+			bio->bi_opf |= REQ_NOMERGE;
+	}
 	ret = bio_iov_iter_align_down(bio, iter, len_align_mask);
 	if (ret)
 		return ret;
@@ -1408,11 +1495,11 @@ out_release_pages:
 	bio_release_pages(bio, false);
 	bio_clear_flag(bio, BIO_PAGE_PINNED);
 	bio->bi_vcnt = 0;
-	*iter = saved_iter;
+	__unsafe { *iter = saved_iter; }
 	return -EINVAL;
 }
 
-static struct folio *folio_alloc_greedy(gfp_t gfp, size_t *size,
+static struct folio *__safec_nullable folio_alloc_greedy(gfp_t gfp, size_t *size,
 		size_t minsize)
 {
 	struct folio *folio;
@@ -1430,12 +1517,20 @@ static struct folio *folio_alloc_greedy(gfp_t gfp, size_t *size,
 
 void bio_free_folios(struct bio *bio)
 {
+	struct bio_vec *__bidi_indexable vecs;
 	struct bio_vec *bv;
 	int i;
 
-	bio_for_each_bvec_all(bv, bio, i) {
-		struct folio *folio = bvec_folio(bv);
+	__unsafe {
+		vecs = __unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_vcnt * sizeof(struct bio_vec));
+	}
+	for (i = 0; i < bio->bi_vcnt; i++) {
+		struct folio *folio;
 
+		bv = &vecs[i];
+		folio = bvec_folio(bv);
 		if (!is_zero_folio(folio) && !is_huge_zero_folio(folio))
 			folio_put(folio);
 	}
@@ -1498,6 +1593,7 @@ int bio_iov_iter_bounce_write(struct bio *bio, struct iov_iter *iter,
 {
 	size_t total_len = min(maxlen, iov_iter_count(iter));
 	size_t total_copied = 0;
+	struct bio_vec *__bidi_indexable vecs;
 	struct bio_vec *bv;
 	int i, error;
 
@@ -1505,9 +1601,17 @@ int bio_iov_iter_bounce_write(struct bio *bio, struct iov_iter *iter,
 	if (error)
 		return error;
 
-	bio_for_each_bvec_all(bv, bio, i) {
-		struct folio *folio = page_folio(bv->bv_page);
+	__unsafe {
+		vecs = __unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_vcnt * sizeof(struct bio_vec));
+	}
+	for (i = 0; i < bio->bi_vcnt; i++) {
+		struct folio *folio;
 		size_t copied;
+
+		bv = &vecs[i];
+		folio = page_folio(bv->bv_page);
 
 		if (iter->nofault)
 			copied = copy_folio_from_iter_atomic(folio, 0,
@@ -1529,7 +1633,7 @@ EXPORT_SYMBOL_GPL(bio_iov_iter_bounce_write);
 
 static void bio_wait_end_io(struct bio *bio)
 {
-	complete(bio->bi_private);
+	__unsafe { complete(bio->bi_private); }
 }
 
 /**
@@ -1551,7 +1655,7 @@ void bio_await(struct bio *bio, void *priv,
 	DECLARE_COMPLETION_ONSTACK_MAP(done,
 			bio->bi_bdev->bd_disk->lockdep_map);
 
-	bio->bi_private = &done;
+	__unsafe { bio->bi_private = &done; }
 	bio->bi_end_io = bio_wait_end_io;
 	bio->bi_opf |= REQ_SYNC;
 	if (submit)
@@ -1575,7 +1679,7 @@ EXPORT_SYMBOL_GPL(bio_await);
  */
 int submit_bio_wait(struct bio *bio)
 {
-	bio_await(bio, NULL, NULL);
+	__unsafe { bio_await(bio, NULL, NULL); }
 	return blk_status_to_errno(bio->bi_status);
 }
 EXPORT_SYMBOL(submit_bio_wait);
@@ -1592,7 +1696,7 @@ static void bio_endio_cb(struct bio *bio, void *priv)
 int bio_submit_or_kill(struct bio *bio, unsigned int flags)
 {
 	if ((flags & BLKDEV_ZERO_KILLABLE) && fatal_signal_pending(current)) {
-		bio_await(bio, NULL, bio_endio_cb);
+		__unsafe { bio_await(bio, NULL, bio_endio_cb); }
 		return -EINTR;
 	}
 
@@ -1657,8 +1761,8 @@ void bio_copy_data(struct bio *dst, struct bio *src)
 		struct bio_vec src_bv = bio_iter_iovec(src, src_iter);
 		struct bio_vec dst_bv = bio_iter_iovec(dst, dst_iter);
 		unsigned int bytes = min(src_bv.bv_len, dst_bv.bv_len);
-		void *src_buf = bvec_kmap_local(&src_bv);
-		void *dst_buf = bvec_kmap_local(&dst_bv);
+		void *__single src_buf = bvec_kmap_local(&src_bv);
+		void *__single dst_buf = bvec_kmap_local(&dst_bv);
 
 		memcpy(dst_buf, src_buf, bytes);
 
@@ -1730,14 +1834,14 @@ static void bio_dirty_fn(struct work_struct *work);
 
 static DECLARE_WORK(bio_dirty_work, bio_dirty_fn);
 static DEFINE_SPINLOCK(bio_dirty_lock);
-static struct bio *bio_dirty_list;
+static struct bio *__safec_nullable bio_dirty_list;
 
 /*
  * This runs in process context
  */
 static void bio_dirty_fn(struct work_struct *work)
 {
-	struct bio *bio, *next;
+	struct bio *__single bio, *__single next;
 
 	spin_lock_irq(&bio_dirty_lock);
 	next = bio_dirty_list;
@@ -1745,7 +1849,7 @@ static void bio_dirty_fn(struct work_struct *work)
 	spin_unlock_irq(&bio_dirty_lock);
 
 	while ((bio = next) != NULL) {
-		next = bio->bi_private;
+		__unsafe { next = bio->bi_private; }
 
 		bio_release_pages(bio, true);
 		bio_put(bio);
@@ -1767,7 +1871,7 @@ void bio_check_pages_dirty(struct bio *bio)
 	return;
 defer:
 	spin_lock_irqsave(&bio_dirty_lock, flags);
-	bio->bi_private = bio_dirty_list;
+	__unsafe { bio->bi_private = bio_dirty_list; }
 	bio_dirty_list = bio;
 	spin_unlock_irqrestore(&bio_dirty_lock, flags);
 	schedule_work(&bio_dirty_work);
@@ -1787,7 +1891,7 @@ struct bio_complete_batch {
 };
 
 static DEFINE_PER_CPU(struct bio_complete_batch, bio_complete_batch);
-static struct workqueue_struct *bio_complete_wq;
+static struct workqueue_struct *__safec_nullable bio_complete_wq;
 
 static void bio_complete_work_fn(struct work_struct *w)
 {
@@ -1823,7 +1927,7 @@ void __bio_complete_in_task(struct bio *bio)
 	bio_list_add(&batch->list, bio);
 	local_irq_restore(flags);
 
-	if (was_empty)
+	if (was_empty && likely(bio_complete_wq))
 		queue_work_on(batch->cpu, bio_complete_wq, &batch->work);
 }
 EXPORT_SYMBOL_GPL(__bio_complete_in_task);
@@ -1929,21 +2033,21 @@ struct bio *bio_split(struct bio *bio, int sectors,
 	struct bio *split;
 
 	if (WARN_ON_ONCE(sectors <= 0))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 	if (WARN_ON_ONCE(sectors >= bio_sectors(bio)))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	/* Zone append commands cannot be split */
 	if (WARN_ON_ONCE(bio_op(bio) == REQ_OP_ZONE_APPEND))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	/* atomic writes cannot be split */
 	if (bio->bi_opf & REQ_ATOMIC)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	split = bio_alloc_clone(bio->bi_bdev, bio, gfp, bs);
 	if (!split)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	split->bi_iter.bi_size = sectors << 9;
 
@@ -2103,7 +2207,7 @@ static int bio_complete_batch_cpu_online(unsigned int cpu)
 	struct bio_complete_batch *batch = &per_cpu(bio_complete_batch, cpu);
 
 	enable_work(&batch->work);
-	if (!bio_list_empty(&batch->list))
+	if (!bio_list_empty(&batch->list) && likely(bio_complete_wq))
 		queue_work_on(cpu, bio_complete_wq, &batch->work);
 	return 0;
 }
@@ -2156,9 +2260,11 @@ static int __init init_bio(void)
 	for (i = 0; i < ARRAY_SIZE(bvec_slabs); i++) {
 		struct biovec_slab *bvs = bvec_slabs + i;
 
-		bvs->slab = kmem_cache_create(bvs->name,
-				bvs->nr_vecs * sizeof(struct bio_vec), 0,
-				SLAB_HWCACHE_ALIGN | SLAB_PANIC, NULL);
+		__unsafe {
+			bvs->slab = kmem_cache_create(bvs->name,
+					bvs->nr_vecs * sizeof(struct bio_vec), 0,
+					SLAB_HWCACHE_ALIGN | SLAB_PANIC, NULL);
+		}
 	}
 
 	for_each_possible_cpu(i)

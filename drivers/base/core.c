@@ -407,6 +407,20 @@ __unsafe static struct srcu_struct device_links_srcu = {
 		      .func = srcu_defer_drain },
 	__SRCU_DEP_MAP_INIT(device_links_srcu)
 };
+#elif defined(__SAFE_C__) && !defined(CONFIG_TINY_SRCU) && !defined(CONFIG_PREEMPT_RT)
+static void safec_device_links_srcu_noop_work(struct work_struct *w) {}
+static DEFINE_PER_CPU(struct srcu_data, device_links_srcu_srcu_data);
+__unsafe static struct srcu_usage device_links_srcu_srcu_usage = {
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(device_links_srcu_srcu_usage.lock),
+	.srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL,
+	.srcu_gp_seq_needed = SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE,
+	.srcu_gp_seq_needed_exp = SRCU_GP_SEQ_INITIAL_VAL,
+	.work = __DELAYED_WORK_INITIALIZER(device_links_srcu_srcu_usage.work,
+					   safec_device_links_srcu_noop_work, 0),
+};
+__unsafe static struct srcu_struct device_links_srcu =
+	__SRCU_STRUCT_INIT(device_links_srcu, device_links_srcu_srcu_usage,
+			   device_links_srcu_srcu_data, 0);
 #else
 __unsafe DEFINE_STATIC_SRCU(device_links_srcu);
 #endif
@@ -2852,6 +2866,9 @@ int lock_device_hotplug_sysfs(void)
 }
 
 #ifdef CONFIG_BLOCK
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline int device_is_not_partition(struct device *dev)
 {
 	return !(dev->type == &part_type);

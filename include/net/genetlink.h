@@ -153,9 +153,10 @@ static inline void genl_info_net_set(struct genl_info *info, struct net *net)
 	write_pnet(&info->_net, net);
 }
 
-static inline void *genl_info_userhdr(const struct genl_info *info)
+__unsafe static inline void *genl_info_userhdr(const struct genl_info *info)
 {
-	return (u8 *)info->genlhdr + GENL_HDRLEN;
+	return __unsafe_forge_single(void *,
+				     (uintptr_t)info->genlhdr + GENL_HDRLEN);
 }
 
 #define GENL_SET_ERR_MSG(info, msg) NL_SET_ERR_MSG((info)->extack, msg)
@@ -288,7 +289,7 @@ struct genl_dumpit_info {
 	struct genl_info info;
 };
 
-static inline const struct genl_dumpit_info *
+__unsafe static inline const struct genl_dumpit_info *
 genl_dumpit_info(struct netlink_callback *cb)
 {
 	return cb->data;
@@ -309,7 +310,7 @@ genl_info_dump(struct netlink_callback *cb)
  * Initialize a locally declared struct genl_info to pass to various APIs.
  * Intended to be used when creating notifications.
  */
-static inline void
+__unsafe static inline void
 genl_info_init_ntf(struct genl_info *info, const struct genl_family *family,
 		   u8 cmd)
 {
@@ -368,11 +369,11 @@ genlmsg_iput(struct sk_buff *skb, const struct genl_info *info)
  *
  * Returns: pointer to netlink header.
  */
-static inline struct nlmsghdr *genlmsg_nlhdr(void *user_hdr)
+__unsafe static inline struct nlmsghdr *genlmsg_nlhdr(void *user_hdr)
 {
-	return (struct nlmsghdr *)((char *)user_hdr -
-				   GENL_HDRLEN -
-				   NLMSG_HDRLEN);
+	return __unsafe_forge_single(struct nlmsghdr *,
+				     (uintptr_t)user_hdr - GENL_HDRLEN -
+				     NLMSG_HDRLEN);
 }
 
 /**
@@ -384,9 +385,9 @@ static inline struct nlmsghdr *genlmsg_nlhdr(void *user_hdr)
  * @policy: validation policy
  * @extack: extended ACK report struct
  */
-static inline int genlmsg_parse_deprecated(const struct nlmsghdr *nlh,
+__unsafe static inline int genlmsg_parse_deprecated(const struct nlmsghdr *nlh,
 					   const struct genl_family *family,
-					   struct nlattr *tb[], int maxtype,
+					   struct nlattr **tb, int maxtype,
 					   const struct nla_policy *policy,
 					   struct netlink_ext_ack *extack)
 {
@@ -403,9 +404,9 @@ static inline int genlmsg_parse_deprecated(const struct nlmsghdr *nlh,
  * @policy: validation policy
  * @extack: extended ACK report struct
  */
-static inline int genlmsg_parse(const struct nlmsghdr *nlh,
+__unsafe static inline int genlmsg_parse(const struct nlmsghdr *nlh,
 				const struct genl_family *family,
-				struct nlattr *tb[], int maxtype,
+				struct nlattr **tb, int maxtype,
 				const struct nla_policy *policy,
 				struct netlink_ext_ack *extack)
 {
@@ -451,9 +452,11 @@ static inline void *genlmsg_put_reply(struct sk_buff *skb,
  * @skb: socket buffer the message is stored in
  * @hdr: user specific header
  */
-static inline void genlmsg_end(struct sk_buff *skb, void *hdr)
+__unsafe static inline void genlmsg_end(struct sk_buff *skb, void *hdr)
 {
-	nlmsg_end(skb, hdr - GENL_HDRLEN - NLMSG_HDRLEN);
+	nlmsg_end(skb, __unsafe_forge_single(struct nlmsghdr *,
+					     (uintptr_t)hdr - GENL_HDRLEN -
+					     NLMSG_HDRLEN));
 }
 
 /**
@@ -461,10 +464,12 @@ static inline void genlmsg_end(struct sk_buff *skb, void *hdr)
  * @skb: socket buffer the message is stored in
  * @hdr: generic netlink message header
  */
-static inline void genlmsg_cancel(struct sk_buff *skb, void *hdr)
+__unsafe static inline void genlmsg_cancel(struct sk_buff *skb, void *hdr)
 {
 	if (hdr)
-		nlmsg_cancel(skb, hdr - GENL_HDRLEN - NLMSG_HDRLEN);
+		nlmsg_cancel(skb, __unsafe_forge_single(struct nlmsghdr *,
+							(uintptr_t)hdr - GENL_HDRLEN -
+							NLMSG_HDRLEN));
 }
 
 /**
@@ -489,12 +494,14 @@ genlmsg_multicast_netns_filtered(const struct genl_family *family,
 				 netlink_filter_fn filter,
 				 void *filter_data)
 {
-	if (WARN_ON_ONCE(group >= family->n_mcgrps)) {
+	struct sock *__safec_nullable sk = net->genl_sock;
+
+	if (!sk || WARN_ON_ONCE(group >= family->n_mcgrps)) {
 		nlmsg_free(skb);
 		return -EINVAL;
 	}
 	group = family->mcgrp_offset + group;
-	return nlmsg_multicast_filtered(net->genl_sock, skb, portid, group,
+	return nlmsg_multicast_filtered(sk, skb, portid, group,
 					flags, filter, filter_data);
 }
 
@@ -507,7 +514,7 @@ genlmsg_multicast_netns_filtered(const struct genl_family *family,
  * @group: offset of multicast group in groups array
  * @flags: allocation flags
  */
-static inline int genlmsg_multicast_netns(const struct genl_family *family,
+__unsafe static inline int genlmsg_multicast_netns(const struct genl_family *family,
 					  struct net *net, struct sk_buff *skb,
 					  u32 portid, unsigned int group, gfp_t flags)
 {
@@ -552,7 +559,13 @@ int genlmsg_multicast_allns(const struct genl_family *family,
  */
 static inline int genlmsg_unicast(struct net *net, struct sk_buff *skb, u32 portid)
 {
-	return nlmsg_unicast(net->genl_sock, skb, portid);
+	struct sock *__safec_nullable sk = net->genl_sock;
+
+	if (!sk) {
+		nlmsg_free(skb);
+		return -EINVAL;
+	}
+	return nlmsg_unicast(sk, skb, portid);
 }
 
 /**
@@ -569,19 +582,19 @@ static inline int genlmsg_reply(struct sk_buff *skb, struct genl_info *info)
  * genlmsg_data - head of message payload
  * @gnlh: genetlink message header
  */
-static inline void *genlmsg_data(const struct genlmsghdr *gnlh)
+__unsafe static inline void *genlmsg_data(const struct genlmsghdr *gnlh)
 {
-	return ((unsigned char *) gnlh + GENL_HDRLEN);
+	return __unsafe_forge_single(void *, (uintptr_t)gnlh + GENL_HDRLEN);
 }
 
 /**
  * genlmsg_len - length of message payload
  * @gnlh: genetlink message header
  */
-static inline int genlmsg_len(const struct genlmsghdr *gnlh)
+__unsafe static inline int genlmsg_len(const struct genlmsghdr *gnlh)
 {
-	struct nlmsghdr *nlh = (struct nlmsghdr *)((unsigned char *)gnlh -
-							NLMSG_HDRLEN);
+	struct nlmsghdr *nlh = __unsafe_forge_single(struct nlmsghdr *,
+						     (uintptr_t)gnlh - NLMSG_HDRLEN);
 	return (nlh->nlmsg_len - GENL_HDRLEN - NLMSG_HDRLEN);
 }
 
@@ -608,7 +621,7 @@ static inline int genlmsg_total_size(int payload)
  * @payload: size of the message payload
  * @flags: the type of memory to allocate.
  */
-static inline struct sk_buff *genlmsg_new(size_t payload, gfp_t flags)
+__unsafe static inline struct sk_buff *genlmsg_new(size_t payload, gfp_t flags)
 {
 	return nlmsg_new(genlmsg_total_size(payload), flags);
 }
@@ -629,18 +642,24 @@ static inline int genl_set_err(const struct genl_family *family,
 			       struct net *net, u32 portid,
 			       u32 group, int code)
 {
-	if (WARN_ON_ONCE(group >= family->n_mcgrps))
+	struct sock *__safec_nullable sk = net->genl_sock;
+
+	if (!sk || WARN_ON_ONCE(group >= family->n_mcgrps))
 		return -EINVAL;
 	group = family->mcgrp_offset + group;
-	return netlink_set_err(net->genl_sock, portid, group, code);
+	return netlink_set_err(sk, portid, group, code);
 }
 
 static inline int genl_has_listeners(const struct genl_family *family,
 				     struct net *net, unsigned int group)
 {
+	struct sock *__safec_nullable sk = net->genl_sock;
+
 	if (WARN_ON_ONCE(group >= family->n_mcgrps))
 		return -EINVAL;
+	if (!sk)
+		return 0;
 	group = family->mcgrp_offset + group;
-	return netlink_has_listeners(net->genl_sock, group);
+	return netlink_has_listeners(sk, group);
 }
 #endif	/* __NET_GENERIC_NETLINK_H */

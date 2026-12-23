@@ -60,7 +60,7 @@ void mcs_spin_lock(struct mcs_spinlock **lock, struct mcs_spinlock *node)
 
 	/* Init node */
 	node->locked = 0;
-	node->next   = NULL;
+	__unsafe { node->next = NULL; }
 
 	/*
 	 * We rely on the full barrier with global transitivity implied by the

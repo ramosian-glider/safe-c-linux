@@ -70,15 +70,27 @@ static inline struct lpss8250 *to_lpss8250(struct dw8250_port_data *data)
 	return container_of(data, struct lpss8250, data);
 }
 
-static void byt_set_termios(struct uart_port *p, struct ktermios *termios,
+__unsafe static inline void __iomem *__single lpss_reg(void __iomem *__safec_nullable __single base,
+						       unsigned int off)
+{
+	return __unsafe_forge_single(void __iomem *,
+				     (unsigned char __iomem *__unsafe_indexable)base + off);
+}
+
+__unsafe static void byt_set_termios(struct uart_port *p, struct ktermios *termios,
 			    const struct ktermios *old)
 {
 	unsigned int baud = tty_termios_baud_rate(termios);
-	struct lpss8250 *lpss = to_lpss8250(p->private_data);
-	unsigned long fref = lpss->board->freq, fuart = baud * 16;
+	struct lpss8250 *lpss;
+	unsigned long fref, fuart = baud * 16;
 	unsigned long w = BIT(15) - 1;
 	unsigned long m, n;
 	u32 reg;
+
+	if (!p->private_data)
+		return;
+	lpss = to_lpss8250(p->private_data);
+	fref = lpss->board->freq;
 
 	/* Gracefully handle the B0 case: fall back to B9600 */
 	fuart = fuart ? fuart : 9600 * 16;
@@ -100,9 +112,9 @@ static void byt_set_termios(struct uart_port *p, struct ktermios *termios,
 
 	/* Reset the clock */
 	reg = (m << BYT_PRV_CLK_M_VAL_SHIFT) | (n << BYT_PRV_CLK_N_VAL_SHIFT);
-	writel(reg, p->membase + BYT_PRV_CLK);
+	writel(reg, lpss_reg(p->membase, BYT_PRV_CLK));
 	reg |= BYT_PRV_CLK_EN | BYT_PRV_CLK_UPDATE;
-	writel(reg, p->membase + BYT_PRV_CLK);
+	writel(reg, lpss_reg(p->membase, BYT_PRV_CLK));
 
 	dw8250_do_set_termios(p, termios, old);
 }
@@ -120,8 +132,12 @@ static unsigned int byt_get_mctrl(struct uart_port *port)
 static int byt_serial_setup(struct lpss8250 *lpss, struct uart_port *port)
 {
 	struct dw_dma_slave *param = &lpss->dma_param;
-	struct pci_dev *pdev = to_pci_dev(port->dev);
+	struct pci_dev *pdev;
 	struct pci_dev *dma_dev;
+
+	if (!port->dev)
+		return -ENODEV;
+	pdev = to_pci_dev(port->dev);
 
 	switch (pdev->device) {
 	case PCI_DEVICE_ID_INTEL_BYT_UART1:
@@ -141,6 +157,8 @@ static int byt_serial_setup(struct lpss8250 *lpss, struct uart_port *port)
 	}
 
 	dma_dev = pci_get_slot(pdev->bus, PCI_DEVFN(PCI_SLOT(pdev->devfn), 0));
+	if (!dma_dev)
+		return -ENODEV;
 
 	param->dma_dev = &dma_dev->dev;
 	param->m_master = 0;
@@ -152,7 +170,7 @@ static int byt_serial_setup(struct lpss8250 *lpss, struct uart_port *port)
 	port->get_mctrl = byt_get_mctrl;
 
 	/* Disable TX counter interrupts */
-	writel(BYT_TX_OVF_INT_MASK, port->membase + BYT_TX_OVF_INT);
+	writel(BYT_TX_OVF_INT_MASK, lpss_reg(port->membase, BYT_TX_OVF_INT));
 
 	return 0;
 }
@@ -265,9 +283,9 @@ static void qrk_serial_exit(struct lpss8250 *lpss)
 	qrk_serial_exit_dma(lpss);
 }
 
-static bool lpss8250_dma_filter(struct dma_chan *chan, void *param)
+__unsafe static bool lpss8250_dma_filter(struct dma_chan *chan, void *param)
 {
-	struct dw_dma_slave *dws = param;
+	struct dw_dma_slave *__single dws = param;
 
 	if (dws->dma_dev != chan->device->dev)
 		return false;
@@ -276,7 +294,7 @@ static bool lpss8250_dma_filter(struct dma_chan *chan, void *param)
 	return true;
 }
 
-static int lpss8250_dma_setup(struct lpss8250 *lpss, struct uart_8250_port *port)
+__unsafe static int lpss8250_dma_setup(struct lpss8250 *lpss, struct uart_8250_port *port)
 {
 	struct uart_8250_dma *dma = &lpss->data.dma;
 	struct dw_dma_slave *rx_param, *tx_param;
@@ -289,6 +307,8 @@ static int lpss8250_dma_setup(struct lpss8250 *lpss, struct uart_8250_port *port
 
 		return 0;
 	}
+	if (!dev)
+		return -ENODEV;
 
 	rx_param = devm_kmemdup(dev, &lpss->dma_param, sizeof(*rx_param), GFP_KERNEL);
 	if (!rx_param)
@@ -311,7 +331,7 @@ out_configuration_only:
 	return 0;
 }
 
-static int lpss8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+__unsafe static int lpss8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct uart_8250_port uart;
 	struct lpss8250 *lpss;
@@ -331,7 +351,7 @@ static int lpss8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret < 0)
 		return ret;
 
-	lpss->board = (struct lpss8250_board *)id->driver_data;
+	lpss->board = __unsafe_forge_single(struct lpss8250_board *, id->driver_data);
 
 	memset(&uart, 0, sizeof(struct uart_8250_port));
 
@@ -375,9 +395,9 @@ err_exit:
 	return ret;
 }
 
-static void lpss8250_remove(struct pci_dev *pdev)
+__unsafe static void lpss8250_remove(struct pci_dev *pdev)
 {
-	struct lpss8250 *lpss = pci_get_drvdata(pdev);
+	struct lpss8250 *__single lpss = pci_get_drvdata(pdev);
 
 	serial8250_unregister_port(lpss->data.uport);
 

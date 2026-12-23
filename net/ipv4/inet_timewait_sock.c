@@ -36,31 +36,60 @@ void inet_twsk_bind_unhash(struct inet_timewait_sock *tw,
 	if (!tb)
 		return;
 
-	__sk_del_bind_node((struct sock *)tw);
-	tw->tw_tb = NULL;
-	tw->tw_tb2 = NULL;
+	__unsafe {
+#ifdef __SAFE_C__
+		__sk_del_bind_node(__unsafe_forge_single(struct sock *, tw));
+#else
+		__sk_del_bind_node((struct sock *)tw);
+#endif
+		tw->tw_tb = NULL;
+		tw->tw_tb2 = NULL;
+	}
 	inet_bind2_bucket_destroy(hashinfo->bind2_bucket_cachep, tb2);
 	inet_bind_bucket_destroy(tb);
 
+#ifdef __SAFE_C__
+	__unsafe { __sock_put(__unsafe_forge_single(struct sock *, tw)); }
+#else
 	__sock_put((struct sock *)tw);
+#endif
 }
 
 /* Must be called with locally disabled BHs. */
 static void inet_twsk_kill(struct inet_timewait_sock *tw)
 {
-	struct inet_hashinfo *hashinfo = tw->tw_dr->hashinfo;
-	spinlock_t *lock = inet_ehash_lockp(hashinfo, tw->tw_hash);
-	struct inet_bind_hashbucket *bhead, *bhead2;
+	struct inet_hashinfo *hashinfo;
+	spinlock_t *lock;
+	struct inet_bind_hashbucket *bhash, *bhead, *bhead2;
+
+	__unsafe { hashinfo = tw->tw_dr->hashinfo; }
+	lock = inet_ehash_lockp(hashinfo, tw->tw_hash);
 
 	spin_lock(lock);
+#ifdef __SAFE_C__
+	__unsafe { sk_nulls_del_node_init_rcu(__unsafe_forge_single(struct sock *, tw)); }
+#else
 	sk_nulls_del_node_init_rcu((struct sock *)tw);
+#endif
 	spin_unlock(lock);
 
 	/* Disassociate with bind bucket. */
-	bhead = &hashinfo->bhash[inet_bhashfn(twsk_net(tw), tw->tw_num,
-			hashinfo->bhash_size)];
-	bhead2 = inet_bhashfn_portaddr(hashinfo, (struct sock *)tw,
-				       twsk_net(tw), tw->tw_num);
+	__unsafe {
+		bhash = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+						      hashinfo->bhash,
+						      hashinfo->bhash_size * sizeof(*hashinfo->bhash));
+	}
+	bhead = &bhash[inet_bhashfn(twsk_net(tw), tw->tw_num,
+				    hashinfo->bhash_size)];
+	__unsafe {
+#ifdef __SAFE_C__
+		bhead2 = inet_bhashfn_portaddr(hashinfo, __unsafe_forge_single(struct sock *, tw),
+					       twsk_net(tw), tw->tw_num);
+#else
+		bhead2 = inet_bhashfn_portaddr(hashinfo, (struct sock *)tw,
+					       twsk_net(tw), tw->tw_num);
+#endif
+	}
 
 	spin_lock(&bhead->lock);
 	spin_lock(&bhead2->lock);
@@ -68,7 +97,7 @@ static void inet_twsk_kill(struct inet_timewait_sock *tw)
 	spin_unlock(&bhead2->lock);
 	spin_unlock(&bhead->lock);
 
-	refcount_dec(&tw->tw_dr->tw_refcount);
+	__unsafe { refcount_dec(&tw->tw_dr->tw_refcount); }
 	inet_twsk_put(tw);
 }
 
@@ -76,8 +105,14 @@ void inet_twsk_free(struct inet_timewait_sock *tw)
 {
 	struct module *owner = tw->tw_prot->owner;
 
-	tcp_twsk_destructor((struct sock *)tw);
-	kmem_cache_free(tw->tw_prot->twsk_prot->twsk_slab, tw);
+	__unsafe {
+#ifdef __SAFE_C__
+		tcp_twsk_destructor(__unsafe_forge_single(struct sock *, tw));
+#else
+		tcp_twsk_destructor((struct sock *)tw);
+#endif
+		kmem_cache_free(tw->tw_prot->twsk_prot->twsk_slab, tw);
+	}
 	module_put(owner);
 }
 
@@ -107,7 +142,7 @@ void inet_twsk_hashdance_schedule(struct inet_timewait_sock *tw,
 {
 	spinlock_t *lock = inet_ehash_lockp(hashinfo, sk->sk_hash);
 	struct inet_connection_sock *icsk = inet_csk(sk);
-	struct inet_bind_hashbucket *bhead, *bhead2;
+	struct inet_bind_hashbucket *bhash, *bhead, *bhead2;
 	const struct inet_sock *inet = inet_sk(sk);
 
 	icsk->unhashed_state = sk->sk_state;
@@ -116,8 +151,13 @@ void inet_twsk_hashdance_schedule(struct inet_timewait_sock *tw,
 	 * Note, that any socket with inet->num != 0 MUST be bound in
 	 * binding cache, even if it is closed.
 	 */
-	bhead = &hashinfo->bhash[inet_bhashfn(twsk_net(tw), inet->inet_num,
-			hashinfo->bhash_size)];
+	__unsafe {
+		bhash = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+						      hashinfo->bhash,
+						      hashinfo->bhash_size * sizeof(*hashinfo->bhash));
+	}
+	bhead = &bhash[inet_bhashfn(twsk_net(tw), inet->inet_num,
+				    hashinfo->bhash_size)];
 	bhead2 = inet_bhashfn_portaddr(hashinfo, sk, twsk_net(tw), inet->inet_num);
 
 	local_bh_disable();
@@ -129,7 +169,11 @@ void inet_twsk_hashdance_schedule(struct inet_timewait_sock *tw,
 
 	tw->tw_tb2 = icsk->icsk_bind2_hash;
 	WARN_ON(!icsk->icsk_bind2_hash);
+#ifdef __SAFE_C__
+	__unsafe { sk_add_bind_node(__unsafe_forge_single(struct sock *, tw), &tw->tw_tb2->owners); }
+#else
 	sk_add_bind_node((struct sock *)tw, &tw->tw_tb2->owners);
+#endif
 
 	spin_unlock(&bhead2->lock);
 	spin_unlock(&bhead->lock);
@@ -151,7 +195,7 @@ void inet_twsk_hashdance_schedule(struct inet_timewait_sock *tw,
 	 */
 	smp_wmb();
 
-	hlist_nulls_replace_init_rcu(&sk->sk_nulls_node, &tw->tw_node);
+	__unsafe { hlist_nulls_replace_init_rcu(&sk->sk_nulls_node, &tw->tw_node); }
 	sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
 
 	inet_twsk_schedule(tw, timeo);
@@ -171,18 +215,20 @@ struct inet_timewait_sock *inet_twsk_alloc(const struct sock *sk,
 					   struct inet_timewait_death_row *dr,
 					   const int state)
 {
-	struct inet_timewait_sock *tw;
+	struct inet_timewait_sock *__single tw;
 
 	if (refcount_read(&dr->tw_refcount) - 1 >=
 	    READ_ONCE(dr->sysctl_max_tw_buckets))
-		return NULL;
+		__unsafe { return NULL; }
 
-	tw = kmem_cache_alloc(sk->sk_prot_creator->twsk_prot->twsk_slab,
-			      GFP_ATOMIC);
+	__unsafe {
+		tw = kmem_cache_alloc(sk->sk_prot_creator->twsk_prot->twsk_slab,
+				      GFP_ATOMIC);
+	}
 	if (tw) {
 		const struct inet_sock *inet = inet_sk(sk);
 
-		tw->tw_dr	    = dr;
+		__unsafe { tw->tw_dr = dr; }
 		/* Give us an identity. */
 		tw->tw_daddr	    = inet->inet_daddr;
 		tw->tw_rcv_saddr    = inet->inet_rcv_saddr;
@@ -231,8 +277,11 @@ struct inet_timewait_sock *inet_twsk_alloc(const struct sock *sk,
  */
 void inet_twsk_deschedule_put(struct inet_timewait_sock *tw)
 {
-	struct inet_hashinfo *hashinfo = tw->tw_dr->hashinfo;
-	spinlock_t *lock = inet_ehash_lockp(hashinfo, tw->tw_hash);
+	struct inet_hashinfo *hashinfo;
+	spinlock_t *lock;
+
+	__unsafe { hashinfo = tw->tw_dr->hashinfo; }
+	lock = inet_ehash_lockp(hashinfo, tw->tw_hash);
 
 	/* inet_twsk_purge() walks over all sockets, including tw ones,
 	 * and removes them via inet_twsk_deschedule_put() after a
@@ -297,7 +346,7 @@ void __inet_twsk_schedule(struct inet_timewait_sock *tw, int timeo, bool rearm)
 		__NET_INC_STATS(twsk_net(tw), kill ? LINUX_MIB_TIMEWAITKILLED :
 						     LINUX_MIB_TIMEWAITED);
 		BUG_ON(mod_timer(&tw->tw_timer, jiffies + timeo));
-		refcount_inc(&tw->tw_dr->tw_refcount);
+		__unsafe { refcount_inc(&tw->tw_dr->tw_refcount); }
 	} else {
 		mod_timer_pending(&tw->tw_timer, jiffies + timeo);
 	}
@@ -320,36 +369,38 @@ restart_rcu:
 		cond_resched();
 		rcu_read_lock();
 restart:
-		sk_nulls_for_each_rcu(sk, node, &head->chain) {
-			int state = inet_sk_state_load(sk);
+		__unsafe {
+			sk_nulls_for_each_rcu(sk, node, &head->chain) {
+				int state = inet_sk_state_load(sk);
 
-			if ((1 << state) & ~(TCPF_TIME_WAIT |
-					     TCPF_NEW_SYN_RECV))
-				continue;
+				if ((1 << state) & ~(TCPF_TIME_WAIT |
+						     TCPF_NEW_SYN_RECV))
+					continue;
 
-			if (check_net(sock_net(sk)))
-				continue;
+				if (check_net(sock_net(sk)))
+					continue;
 
-			if (unlikely(!refcount_inc_not_zero_acquire(&sk->sk_refcnt)))
-				continue;
+				if (unlikely(!refcount_inc_not_zero_acquire(&sk->sk_refcnt)))
+					continue;
 
-			if (check_net(sock_net(sk))) {
-				sock_gen_put(sk);
-				goto restart;
+				if (check_net(sock_net(sk))) {
+					sock_gen_put(sk);
+					goto restart;
+				}
+
+				rcu_read_unlock();
+				local_bh_disable();
+				if (state == TCP_TIME_WAIT) {
+					inet_twsk_deschedule_put(inet_twsk(sk));
+				} else {
+					struct request_sock *req = inet_reqsk(sk);
+
+					inet_csk_reqsk_queue_drop_and_put(req->rsk_listener,
+									  req);
+				}
+				local_bh_enable();
+				goto restart_rcu;
 			}
-
-			rcu_read_unlock();
-			local_bh_disable();
-			if (state == TCP_TIME_WAIT) {
-				inet_twsk_deschedule_put(inet_twsk(sk));
-			} else {
-				struct request_sock *req = inet_reqsk(sk);
-
-				inet_csk_reqsk_queue_drop_and_put(req->rsk_listener,
-								  req);
-			}
-			local_bh_enable();
-			goto restart_rcu;
 		}
 		/* If the nulls value we got at the end of this lookup is
 		 * not the expected one, we must restart lookup.

@@ -371,7 +371,9 @@ bool pse_has_c33(struct pse_control *psec);
 static inline struct pse_control *of_pse_control_get(struct device_node *node,
 						     struct phy_device *phydev)
 {
-	return ERR_PTR(-ENOENT);
+	__unsafe {
+		return ERR_PTR(-ENOENT);
+	}
 }
 
 static inline void pse_control_put(struct pse_control *psec)

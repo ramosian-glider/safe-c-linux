@@ -9,7 +9,7 @@
 #define UNIX_HASH_SIZE	(256 * 2)
 #define UNIX_HASH_BITS	8
 
-struct sock *unix_peer_get(struct sock *sk);
+struct sock *__safec_nullable unix_peer_get(struct sock *sk);
 
 struct unix_skb_parms {
 	DECLARE_PIDS(pid, PIDTYPE_TGID);	/* skb credentials by pid type */

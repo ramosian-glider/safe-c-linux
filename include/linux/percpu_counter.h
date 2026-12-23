@@ -25,10 +25,10 @@ struct percpu_counter {
 #ifdef CONFIG_HOTPLUG_CPU
 	struct list_head list;	/* All percpu_counters are on a list */
 #endif
-	s32 __percpu *counters;
+	s32 __percpu *_Unchecked counters;
 };
 
-extern int percpu_counter_batch;
+extern int percpu_counter_batch __unsafe;
 
 int __percpu_counter_init_many(struct percpu_counter *fbc, s64 amount,
 			       gfp_t gfp, u32 nr_counters,
@@ -137,7 +137,15 @@ static inline s64 percpu_counter_read_positive(struct percpu_counter *fbc)
 
 static inline bool percpu_counter_initialized(struct percpu_counter *fbc)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		s32 __percpu *_Unchecked __safec_nullable c = fbc->counters;
+
+		return c != NULL;
+	}
+#else
 	return (fbc->counters != NULL);
+#endif
 }
 
 #else /* !CONFIG_SMP */

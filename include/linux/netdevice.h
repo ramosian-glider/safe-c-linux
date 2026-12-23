@@ -761,7 +761,7 @@ struct xps_dev_maps {
 	struct rcu_head rcu;
 	unsigned int nr_ids;
 	s16 num_tc;
-	struct xps_map __rcu *attr_map[]; /* Either CPUs map or RXQs map */
+	struct xps_map __rcu *_Unchecked attr_map[]; /* Either CPUs map or RXQs map */
 };
 
 #define XPS_CPU_DEV_MAPS_SIZE(_tcs) (sizeof(struct xps_dev_maps) +	\
@@ -1827,7 +1827,7 @@ int netdev_set_sb_channel(struct net_device *dev, u16 channel);
 
 
 u16 netdev_pick_tx(struct net_device *dev, struct sk_buff *skb,
-		     struct net_device *sb_dev);
+		     struct net_device *__safec_nullable sb_dev);
 struct netdev_queue *netdev_core_pick_tx(struct net_device *dev,
 					 struct sk_buff *skb,
 					 struct net_device *sb_dev);
@@ -1875,7 +1875,7 @@ __unsafe
 
 void netif_queue_set_napi(struct net_device *dev, unsigned int queue_index,
 			  enum netdev_queue_type type,
-			  struct napi_struct *napi);
+			  struct napi_struct *__safec_nullable napi);
 
 
 /* Additional netdev_lock()-related helpers are in net/netdev_lock.h */
@@ -2292,8 +2292,8 @@ struct net_device *dev_get_by_name_rcu(struct net *net, const char *name);
 struct net_device *__dev_get_by_name(struct net *net, const char *name);
 bool netdev_name_in_use(struct net *net, const char *name);
 int dev_alloc_name(struct net_device *dev, const char *name);
-int netif_open(struct net_device *dev, struct netlink_ext_ack *extack);
-int dev_open(struct net_device *dev, struct netlink_ext_ack *extack);
+int netif_open(struct net_device *dev, struct netlink_ext_ack *__safec_nullable extack);
+int dev_open(struct net_device *dev, struct netlink_ext_ack *__safec_nullable extack);
 void netif_close(struct net_device *dev);
 void dev_close(struct net_device *dev);
 void netif_close_many(struct list_head *head, bool unlink);
@@ -4754,7 +4754,10 @@ struct net_device {
 	struct hwtstamp_provider __rcu	*hwprov;
 
 	u8			priv[] ____cacheline_aligned
-				       __counted_by(priv_len);
+#ifndef __SAFE_C__
+				       __counted_by(priv_len)
+#endif
+				       ;
 } ____cacheline_aligned;
 
 static inline bool netif_elide_gro(const struct net_device *dev)
@@ -6050,6 +6053,6 @@ static inline const char *netdev_reg_state(const struct net_device *dev)
 
 extern struct list_head ptype_base[PTYPE_HASH_SIZE] __read_mostly;
 
-extern struct net_device *blackhole_netdev;
+extern struct net_device *__safec_nullable blackhole_netdev;
 
 #endif	/* _LINUX_NETDEVICE_H */

@@ -24,7 +24,9 @@ static inline bool eth_p_mpls(__be16 eth_type)
 
 static inline struct mpls_shim_hdr *mpls_hdr(const struct sk_buff *skb)
 {
-	return (struct mpls_shim_hdr *)skb_network_header(skb);
+	__unsafe {
+		return (struct mpls_shim_hdr *)skb_network_header(skb);
+	}
 }
 
 static inline struct mpls_shim_hdr mpls_entry_encode(u32 label,

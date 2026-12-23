@@ -39,7 +39,7 @@ subsys_initcall(init_rtmutex_sysctl);
  */
 static __always_inline int __rt_mutex_lock_common(struct rt_mutex *lock,
 						  unsigned int state,
-						  struct lockdep_map *nest_lock,
+						  struct lockdep_map *__safec_nullable nest_lock,
 						  unsigned int subclass)
 	__cond_acquires(0, lock)
 {
@@ -278,7 +278,7 @@ EXPORT_SYMBOL_GPL(__rt_mutex_init);
 void __sched rt_mutex_init_proxy_locked(struct rt_mutex_base *lock,
 					struct task_struct *proxy_owner)
 {
-	static struct lock_class_key pi_futex_key;
+	__unsafe static struct lock_class_key pi_futex_key;
 
 	__rt_mutex_base_init(lock);
 	/*
@@ -418,7 +418,7 @@ int __sched rt_mutex_start_proxy_lock(struct rt_mutex_base *lock,
  * Special API call for PI-futex support
  */
 int __sched rt_mutex_wait_proxy_lock(struct rt_mutex_base *lock,
-				     struct hrtimer_sleeper *to,
+				     struct hrtimer_sleeper *__safec_nullable to,
 				     struct rt_mutex_waiter *waiter)
 {
 	int ret;
@@ -514,7 +514,7 @@ void __sched rt_mutex_adjust_pi(struct task_struct *task)
 		raw_spin_unlock_irqrestore(&task->pi_lock, flags);
 		return;
 	}
-	next_lock = waiter->lock;
+	__unsafe { next_lock = waiter->lock; }
 	raw_spin_unlock_irqrestore(&task->pi_lock, flags);
 
 	/* gets dropped in rt_mutex_adjust_prio_chain()! */

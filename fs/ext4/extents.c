@@ -36,6 +36,32 @@
 
 #include <trace/events/ext4.h>
 
+/* Local Safe C spatial overrides for ext4_extents.h macros. */
+#ifdef __SAFE_C__
+#undef EXT_FIRST_EXTENT
+#define EXT_FIRST_EXTENT(__hdr__) \
+	__unsafe_forge_bidi_indexable(struct ext4_extent *, \
+		(unsigned long)(__hdr__) + sizeof(struct ext4_extent_header), \
+		(size_t)le16_to_cpu((__hdr__)->eh_max) * \
+		sizeof(struct ext4_extent))
+#undef EXT_FIRST_INDEX
+#define EXT_FIRST_INDEX(__hdr__) \
+	__unsafe_forge_bidi_indexable(struct ext4_extent_idx *, \
+		(unsigned long)(__hdr__) + sizeof(struct ext4_extent_header), \
+		(size_t)le16_to_cpu((__hdr__)->eh_max) * \
+		sizeof(struct ext4_extent_idx))
+#define SAFEC_EXT4_PATH_AT(__path__, __idx__) \
+	(__unsafe_forge_bidi_indexable(struct ext4_ext_path *, (__path__), \
+		((size_t)(__path__)[0].p_maxdepth + 1) * \
+		sizeof(struct ext4_ext_path))[(__idx__)])
+#define SAFEC_EXT4_EXT_PREV(__ex__) \
+	__unsafe_forge_single(struct ext4_extent *, \
+		(unsigned long)(__ex__) - sizeof(struct ext4_extent))
+#else
+#define SAFEC_EXT4_PATH_AT(__path__, __idx__) ((__path__)[(__idx__)])
+#define SAFEC_EXT4_EXT_PREV(__ex__) ((__ex__) - 1)
+#endif
+
 /*
  * used by extent splitting.
  */
@@ -43,7 +69,8 @@
 					due to ENOSPC */
 static struct ext4_ext_path *ext4_split_convert_extents(
 	handle_t *handle, struct inode *inode, struct ext4_map_blocks *map,
-	struct ext4_ext_path *path, int flags, unsigned int *allocated);
+	struct ext4_ext_path *__unsafe_indexable path, int flags,
+	unsigned int *allocated);
 
 static __le32 ext4_extent_block_csum(struct inode *inode,
 				     struct ext4_extent_header *eh)
@@ -82,9 +109,9 @@ static void ext4_extent_block_csum_set(struct inode *inode,
 	et->et_checksum = ext4_extent_block_csum(inode, eh);
 }
 
-static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
+__unsafe static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
 						  struct inode *inode,
-						  struct ext4_ext_path *path,
+						  struct ext4_ext_path *__unsafe_indexable path,
 						  ext4_lblk_t split, int flags);
 
 static int ext4_ext_trunc_restart_fn(struct inode *inode, int *dropped)
@@ -102,13 +129,13 @@ static int ext4_ext_trunc_restart_fn(struct inode *inode, int *dropped)
 	return 0;
 }
 
-static inline void ext4_ext_path_brelse(struct ext4_ext_path *path)
+__unsafe static inline void ext4_ext_path_brelse(struct ext4_ext_path *__unsafe_indexable path)
 {
 	brelse(path->p_bh);
 	path->p_bh = NULL;
 }
 
-static void ext4_ext_drop_refs(struct ext4_ext_path *path)
+__unsafe static void ext4_ext_drop_refs(struct ext4_ext_path *__unsafe_indexable path)
 {
 	int depth, i;
 
@@ -119,7 +146,7 @@ static void ext4_ext_drop_refs(struct ext4_ext_path *path)
 		ext4_ext_path_brelse(path);
 }
 
-void ext4_free_ext_path(struct ext4_ext_path *path)
+__unsafe void ext4_free_ext_path(struct ext4_ext_path *path)
 {
 	if (IS_ERR_OR_NULL(path))
 		return;
@@ -158,8 +185,8 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_datasem_ensure_credits);
  *  - EROFS
  *  - ENOMEM
  */
-static int ext4_ext_get_access(handle_t *handle, struct inode *inode,
-				struct ext4_ext_path *path)
+__unsafe static int ext4_ext_get_access(handle_t *handle, struct inode *inode,
+				struct ext4_ext_path *__unsafe_indexable path)
 {
 	int err = 0;
 
@@ -197,15 +224,22 @@ int __ext4_ext_dirty(const char *where, unsigned int line,
 	KUNIT_STATIC_STUB_REDIRECT(__ext4_ext_dirty, where, line, handle, inode,
 				   path);
 
+	struct buffer_head *__safec_nullable bh;
+
 	WARN_ON(!rwsem_is_locked(&EXT4_I(inode)->i_data_sem));
-	if (path->p_bh) {
-		ext4_extent_block_csum_set(inode, ext_block_hdr(path->p_bh));
+#ifdef __SAFE_C__
+	__unsafe { bh = path->p_bh; }
+#else
+	bh = path->p_bh;
+#endif
+	if (bh) {
+		ext4_extent_block_csum_set(inode, ext_block_hdr(bh));
 		/* path points to block */
 		err = __ext4_handle_dirty_metadata(where, line, handle,
-						   inode, path->p_bh);
+						   inode, bh);
 		/* Extents updating done, re-set verified flag */
 		if (!err)
-			set_buffer_verified(path->p_bh);
+			set_buffer_verified(bh);
 	} else {
 		/* path points to leaf/index in inode body */
 		err = ext4_mark_inode_dirty(handle, inode);
@@ -216,8 +250,8 @@ int __ext4_ext_dirty(const char *where, unsigned int line,
 #define ext4_ext_dirty(handle, inode, path) \
 		__ext4_ext_dirty(__func__, __LINE__, (handle), (inode), (path))
 
-static ext4_fsblk_t ext4_ext_find_goal(struct inode *inode,
-			      struct ext4_ext_path *path,
+__unsafe static ext4_fsblk_t ext4_ext_find_goal(struct inode *inode,
+			      struct ext4_ext_path *__unsafe_indexable path,
 			      ext4_lblk_t block)
 {
 	if (path) {
@@ -265,7 +299,7 @@ static ext4_fsblk_t ext4_ext_find_goal(struct inode *inode,
 /*
  * Allocation for a meta data block
  */
-static ext4_fsblk_t
+__unsafe static ext4_fsblk_t
 ext4_ext_new_meta_block(handle_t *handle, struct inode *inode,
 			struct ext4_ext_path *path,
 			struct ext4_extent *ex, int *err, unsigned int flags)
@@ -332,7 +366,7 @@ static inline int ext4_ext_space_root_idx(struct inode *inode, int check)
 	return size;
 }
 
-static inline struct ext4_ext_path *
+__unsafe static inline struct ext4_ext_path *
 ext4_force_split_extent_at(handle_t *handle, struct inode *inode,
 			   struct ext4_ext_path *path, ext4_lblk_t lblk,
 			   int nofail)
@@ -389,7 +423,7 @@ static int ext4_valid_extent_idx(struct inode *inode,
 	return ext4_inode_block_valid(inode, block, 1);
 }
 
-static int ext4_valid_extent_entries(struct inode *inode,
+__unsafe static int ext4_valid_extent_entries(struct inode *inode,
 				     struct ext4_extent_header *eh,
 				     ext4_lblk_t lblk, ext4_fsblk_t *pblk,
 				     int depth)
@@ -525,7 +559,7 @@ int ext4_ext_check_inode(struct inode *inode)
 	return ext4_ext_check(inode, ext_inode_hdr(inode), ext_depth(inode), 0);
 }
 
-static void ext4_cache_extents(struct inode *inode,
+__unsafe static void ext4_cache_extents(struct inode *inode,
 			       struct ext4_extent_header *eh)
 {
 	struct ext4_extent *ex = EXT_FIRST_EXTENT(eh);
@@ -558,7 +592,7 @@ struct buffer_head *ext4_ext_getblk(struct inode *inode, ext4_fsblk_t pblk,
 	return sb_getblk_gfp(inode->i_sb, pblk, gfp_flags);
 }
 
-static struct buffer_head *
+__unsafe static struct buffer_head *
 __read_extent_tree_block(const char *function, unsigned int line,
 			 struct inode *inode, struct ext4_extent_idx *idx,
 			 int depth, int flags)
@@ -611,7 +645,7 @@ errout:
  * This function is called to cache a file's extent information in the
  * extent status tree
  */
-int ext4_ext_precache(struct inode *inode)
+__unsafe int ext4_ext_precache(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct ext4_ext_path *path = NULL;
@@ -654,9 +688,13 @@ int ext4_ext_precache(struct inode *inode)
 			i--;
 			continue;
 		}
-		bh = read_extent_tree_block(inode, path[i].p_idx++,
-					    depth - i - 1,
-					    EXT4_EX_FORCE_CACHE);
+		bh = read_extent_tree_block(inode,
+				__unsafe_forge_single(struct ext4_extent_idx *,
+					(struct ext4_extent_idx *__unsafe_indexable)path[i].p_idx),
+				depth - i - 1,
+				EXT4_EX_FORCE_CACHE);
+		path[i].p_idx = __unsafe_forge_single(struct ext4_extent_idx *,
+				(struct ext4_extent_idx *__unsafe_indexable)path[i].p_idx + 1);
 		if (IS_ERR(bh)) {
 			ret = PTR_ERR(bh);
 			break;
@@ -669,7 +707,7 @@ int ext4_ext_precache(struct inode *inode)
 	ext4_set_inode_state(inode, EXT4_STATE_EXT_PRECACHED);
 out:
 	up_read(&ei->i_data_sem);
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ret;
 }
 
@@ -761,9 +799,9 @@ static void ext4_ext_show_move(struct inode *inode, struct ext4_ext_path *path,
  * binary search for the closest index of the given block
  * the header must be checked before calling this
  */
-static void
+__unsafe static void
 ext4_ext_binsearch_idx(struct inode *inode,
-			struct ext4_ext_path *path, ext4_lblk_t block)
+			struct ext4_ext_path *__unsafe_indexable path, ext4_lblk_t block)
 {
 	struct ext4_extent_header *eh = path->p_hdr;
 	struct ext4_extent_idx *r, *l, *m;
@@ -822,9 +860,9 @@ ext4_ext_binsearch_idx(struct inode *inode,
  * binary search for closest extent of the given block
  * the header must be checked before calling this
  */
-static void
+__unsafe static void
 ext4_ext_binsearch(struct inode *inode,
-		struct ext4_ext_path *path, ext4_lblk_t block)
+		struct ext4_ext_path *__unsafe_indexable path, ext4_lblk_t block)
 {
 	struct ext4_extent_header *eh = path->p_hdr;
 	struct ext4_extent *r, *l, *m;
@@ -902,7 +940,7 @@ void ext4_ext_tree_init(handle_t *handle, struct inode *inode)
 	ext4_mark_inode_dirty(handle, inode);
 }
 
-struct ext4_ext_path *
+__unsafe struct ext4_ext_path *
 ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 		 struct ext4_ext_path *path, int flags)
 {
@@ -946,44 +984,48 @@ ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 	i = depth;
 	if (!(flags & EXT4_EX_NOCACHE) && depth == 0)
 		ext4_cache_extents(inode, eh);
-	/* walk through the tree */
-	while (i) {
-		ext_debug(inode, "depth %d: num %d, max %d\n",
-			  ppos, le16_to_cpu(eh->eh_entries), le16_to_cpu(eh->eh_max));
+	{
+		struct ext4_ext_path *__unsafe_indexable p = path;
 
-		ext4_ext_binsearch_idx(inode, path + ppos, block);
-		path[ppos].p_block = ext4_idx_pblock(path[ppos].p_idx);
-		path[ppos].p_depth = i;
-		path[ppos].p_ext = NULL;
+		/* walk through the tree */
+		while (i) {
+			ext_debug(inode, "depth %d: num %d, max %d\n",
+				  ppos, le16_to_cpu(eh->eh_entries), le16_to_cpu(eh->eh_max));
 
-		bh = read_extent_tree_block(inode, path[ppos].p_idx, --i, flags);
-		if (IS_ERR(bh)) {
-			ret = PTR_ERR(bh);
-			goto err;
+			ext4_ext_binsearch_idx(inode, p + ppos, block);
+			p[ppos].p_block = ext4_idx_pblock(p[ppos].p_idx);
+			p[ppos].p_depth = i;
+			p[ppos].p_ext = NULL;
+
+			bh = read_extent_tree_block(inode, p[ppos].p_idx, --i, flags);
+			if (IS_ERR(bh)) {
+				ret = PTR_ERR(bh);
+				goto err;
+			}
+
+			eh = ext_block_hdr(bh);
+			ppos++;
+			p[ppos].p_bh = bh;
+			p[ppos].p_hdr = eh;
 		}
 
-		eh = ext_block_hdr(bh);
-		ppos++;
-		path[ppos].p_bh = bh;
-		path[ppos].p_hdr = eh;
+		p[ppos].p_depth = i;
+		p[ppos].p_ext = NULL;
+		p[ppos].p_idx = NULL;
+
+		/* find extent */
+		ext4_ext_binsearch(inode, p + ppos, block);
+		/* if not an empty leaf */
+		if (p[ppos].p_ext)
+			p[ppos].p_block = ext4_ext_pblock(p[ppos].p_ext);
 	}
-
-	path[ppos].p_depth = i;
-	path[ppos].p_ext = NULL;
-	path[ppos].p_idx = NULL;
-
-	/* find extent */
-	ext4_ext_binsearch(inode, path + ppos, block);
-	/* if not an empty leaf */
-	if (path[ppos].p_ext)
-		path[ppos].p_block = ext4_ext_pblock(path[ppos].p_ext);
 
 	ext4_ext_show_path(inode, path);
 
 	return path;
 
 err:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ERR_PTR(ret);
 }
 
@@ -992,7 +1034,7 @@ err:
  * insert new index [@logical;@ptr] into the block at @curp;
  * check where to insert: before @curp or after @curp
  */
-static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
 				 struct ext4_ext_path *curp,
 				 int logical, ext4_fsblk_t ptr)
 {
@@ -1023,7 +1065,8 @@ static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
 		/* insert after */
 		ext_debug(inode, "insert new index %d after: %llu\n",
 			  logical, ptr);
-		ix = curp->p_idx + 1;
+		ix = __unsafe_forge_single(struct ext4_extent_idx *,
+			(struct ext4_extent_idx *__unsafe_indexable)curp->p_idx + 1);
 	} else {
 		/* insert before */
 		ext_debug(inode, "insert new index %d before: %llu\n",
@@ -1070,9 +1113,9 @@ static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
  *   into the newly allocated blocks
  * - initializes subtree
  */
-static int ext4_ext_split(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_ext_split(handle_t *handle, struct inode *inode,
 			  unsigned int flags,
-			  struct ext4_ext_path *path,
+			  struct ext4_ext_path *__unsafe_indexable path,
 			  struct ext4_extent *newext, int at)
 {
 	struct buffer_head *bh = NULL;
@@ -1100,7 +1143,7 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 		return -EFSCORRUPTED;
 	}
 	if (path[depth].p_ext != EXT_MAX_EXTENT(path[depth].p_hdr)) {
-		border = path[depth].p_ext[1].ee_block;
+		border = ((struct ext4_extent *__unsafe_indexable)path[depth].p_ext)[1].ee_block;
 		ext_debug(inode, "leaf will be split."
 				" next leaf starts at %d\n",
 				  le32_to_cpu(border));
@@ -1130,7 +1173,8 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	/* allocate all needed blocks */
 	ext_debug(inode, "allocate %d blocks for indexes/leaf\n", depth - at);
 	for (a = 0; a < depth - at; a++) {
-		newblock = ext4_ext_new_meta_block(handle, inode, path,
+		newblock = ext4_ext_new_meta_block(handle, inode,
+					__unsafe_forge_single(struct ext4_ext_path *, path),
 						   newext, &err, flags);
 		if (newblock == 0)
 			goto cleanup;
@@ -1173,19 +1217,30 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 		goto cleanup;
 	}
 	/* start copy from next extent */
-	m = EXT_MAX_EXTENT(path[depth].p_hdr) - path[depth].p_ext++;
+	m = EXT_MAX_EXTENT(path[depth].p_hdr) - path[depth].p_ext;
+	path[depth].p_ext = __unsafe_forge_single(struct ext4_extent *,
+		(struct ext4_extent *__unsafe_indexable)path[depth].p_ext + 1);
 	ext4_ext_show_move(inode, path, newblock, depth);
 	if (m) {
 		struct ext4_extent *ex;
 		ex = EXT_FIRST_EXTENT(neh);
+#ifdef __SAFE_C__
+		memmove(__unsafe_forge_bidi_indexable(void *, ex,
+						      sizeof(struct ext4_extent) * m),
+			__unsafe_forge_bidi_indexable(const void *, path[depth].p_ext,
+						      sizeof(struct ext4_extent) * m),
+			sizeof(struct ext4_extent) * m);
+#else
 		memmove(ex, path[depth].p_ext, sizeof(struct ext4_extent) * m);
+#endif
 		le16_add_cpu(&neh->eh_entries, m);
 	}
 
 	/* zero out unused area in the extent block */
 	ext_size = sizeof(struct ext4_extent_header) +
 		sizeof(struct ext4_extent) * le16_to_cpu(neh->eh_entries);
-	memset(bh->b_data + ext_size, 0, inode->i_sb->s_blocksize - ext_size);
+	memset(__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size) + ext_size,
+	       0, inode->i_sb->s_blocksize - ext_size);
 	ext4_extent_block_csum_set(inode, neh);
 	set_buffer_uptodate(bh);
 	unlock_buffer(bh);
@@ -1202,7 +1257,8 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 		if (err)
 			goto cleanup;
 		le16_add_cpu(&path[depth].p_hdr->eh_entries, -m);
-		err = ext4_ext_dirty(handle, inode, path + depth);
+		err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 		if (err)
 			goto cleanup;
 
@@ -1258,20 +1314,31 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 			goto cleanup;
 		}
 		/* start copy indexes */
-		m = EXT_MAX_INDEX(path[i].p_hdr) - path[i].p_idx++;
+		m = EXT_MAX_INDEX(path[i].p_hdr) - path[i].p_idx;
+		path[i].p_idx = __unsafe_forge_single(struct ext4_extent_idx *,
+			(struct ext4_extent_idx *__unsafe_indexable)path[i].p_idx + 1);
 		ext_debug(inode, "cur 0x%p, last 0x%p\n", path[i].p_idx,
 				EXT_MAX_INDEX(path[i].p_hdr));
 		ext4_ext_show_move(inode, path, newblock, i);
 		if (m) {
-			memmove(++fidx, path[i].p_idx,
+			++fidx;
+#ifdef __SAFE_C__
+			memmove(__unsafe_forge_bidi_indexable(void *, fidx,
+							      sizeof(struct ext4_extent_idx) * m),
+				__unsafe_forge_bidi_indexable(const void *, path[i].p_idx,
+							      sizeof(struct ext4_extent_idx) * m),
 				sizeof(struct ext4_extent_idx) * m);
+#else
+			memmove(fidx, path[i].p_idx,
+				sizeof(struct ext4_extent_idx) * m);
+#endif
 			le16_add_cpu(&neh->eh_entries, m);
 		}
 		/* zero out unused area in the extent block */
 		ext_size = sizeof(struct ext4_extent_header) +
 		   (sizeof(struct ext4_extent) * le16_to_cpu(neh->eh_entries));
-		memset(bh->b_data + ext_size, 0,
-			inode->i_sb->s_blocksize - ext_size);
+		memset(__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size) + ext_size,
+			0, inode->i_sb->s_blocksize - ext_size);
 		ext4_extent_block_csum_set(inode, neh);
 		set_buffer_uptodate(bh);
 		unlock_buffer(bh);
@@ -1288,7 +1355,8 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 			if (err)
 				goto cleanup;
 			le16_add_cpu(&path[i].p_hdr->eh_entries, -m);
-			err = ext4_ext_dirty(handle, inode, path + i);
+			err = ext4_ext_dirty(handle, inode,
+				__unsafe_forge_single(struct ext4_ext_path *, path + i));
 			if (err)
 				goto cleanup;
 		}
@@ -1297,7 +1365,8 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	}
 
 	/* insert new index */
-	err = ext4_ext_insert_index(handle, inode, path + at,
+	err = ext4_ext_insert_index(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + at),
 				    le32_to_cpu(border), newblock);
 
 cleanup:
@@ -1329,7 +1398,7 @@ cleanup:
  * - initializes new top-level, creating index that points to the
  *   just created block
  */
-static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 				 unsigned int flags)
 {
 	struct ext4_extent_header *neh;
@@ -1366,9 +1435,15 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 
 	ext_size = sizeof(EXT4_I(inode)->i_data);
 	/* move top-level index/leaf into new block */
+#ifdef __SAFE_C__
+	memmove(__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size),
+		EXT4_I(inode)->i_data, ext_size);
+#else
 	memmove(bh->b_data, EXT4_I(inode)->i_data, ext_size);
+#endif
 	/* zero out unused area in the extent block */
-	memset(bh->b_data + ext_size, 0, inode->i_sb->s_blocksize - ext_size);
+	memset(__unsafe_forge_bidi_indexable(char *, bh->b_data, bh->b_size) + ext_size,
+	       0, inode->i_sb->s_blocksize - ext_size);
 
 	/* set size of new block */
 	neh = ext_block_hdr(bh);
@@ -1416,13 +1491,13 @@ out:
  * finds empty index and adds new leaf.
  * if no free index is found, then it requests in-depth growing.
  */
-static struct ext4_ext_path *
+__unsafe static struct ext4_ext_path *
 ext4_ext_create_new_leaf(handle_t *handle, struct inode *inode,
 			 unsigned int mb_flags, unsigned int gb_flags,
-			 struct ext4_ext_path *path,
+			 struct ext4_ext_path *__unsafe_indexable path,
 			 struct ext4_extent *newext)
 {
-	struct ext4_ext_path *curp;
+	struct ext4_ext_path *__unsafe_indexable curp;
 	int depth, i, err = 0;
 	ext4_lblk_t ee_block = le32_to_cpu(newext->ee_block);
 
@@ -1446,8 +1521,10 @@ repeat:
 			goto errout;
 
 		/* refill path */
-		path = ext4_find_extent(inode, ee_block, path, gb_flags);
-		return path;
+		path = ext4_find_extent(inode, ee_block,
+				__unsafe_forge_single(struct ext4_ext_path *, path),
+				gb_flags);
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 	}
 
 	/* tree is full, time to grow in depth */
@@ -1456,9 +1533,11 @@ repeat:
 		goto errout;
 
 	/* refill path */
-	path = ext4_find_extent(inode, ee_block, path, gb_flags);
+	path = ext4_find_extent(inode, ee_block,
+			__unsafe_forge_single(struct ext4_ext_path *, path),
+			gb_flags);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 	/*
 	 * only first (depth 0 -> 1) produces free space;
@@ -1470,10 +1549,10 @@ repeat:
 		goto repeat;
 	}
 
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 errout:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ERR_PTR(err);
 }
 
@@ -1484,8 +1563,8 @@ errout:
  * returns 0 at @phys
  * return value contains 0 (success) or error code
  */
-static int ext4_ext_search_left(struct inode *inode,
-				struct ext4_ext_path *path,
+__unsafe static int ext4_ext_search_left(struct inode *inode,
+				struct ext4_ext_path *__unsafe_indexable path,
 				ext4_lblk_t *logical, ext4_fsblk_t *phys)
 {
 	struct ext4_extent_idx *ix;
@@ -1548,8 +1627,8 @@ static int ext4_ext_search_left(struct inode *inode,
  * 1 which means we found an allocated block and ret_ex is valid.
  * Or return a (< 0) error code.
  */
-static int ext4_ext_search_right(struct inode *inode,
-				 struct ext4_ext_path *path,
+__unsafe static int ext4_ext_search_right(struct inode *inode,
+				 struct ext4_ext_path *__unsafe_indexable path,
 				 ext4_lblk_t *logical, ext4_fsblk_t *phys,
 				 struct ext4_extent *ret_ex, int flags)
 {
@@ -1656,7 +1735,7 @@ found_extent:
  * allocated block. Thus, index entries have to be consistent
  * with leaves.
  */
-ext4_lblk_t
+__unsafe ext4_lblk_t
 ext4_ext_next_allocated_block(struct ext4_ext_path *path)
 {
 	int depth;
@@ -1668,16 +1747,17 @@ ext4_ext_next_allocated_block(struct ext4_ext_path *path)
 		return EXT_MAX_BLOCKS;
 
 	while (depth >= 0) {
-		struct ext4_ext_path *p = &path[depth];
+		struct ext4_ext_path *p = __unsafe_forge_single(struct ext4_ext_path *,
+			&((struct ext4_ext_path *__unsafe_indexable)path)[depth]);
 
 		if (depth == path->p_depth) {
 			/* leaf */
 			if (p->p_ext && p->p_ext != EXT_LAST_EXTENT(p->p_hdr))
-				return le32_to_cpu(p->p_ext[1].ee_block);
+				return le32_to_cpu(((struct ext4_extent *__unsafe_indexable)p->p_ext)[1].ee_block);
 		} else {
 			/* index */
 			if (p->p_idx != EXT_LAST_INDEX(p->p_hdr))
-				return le32_to_cpu(p->p_idx[1].ei_block);
+				return le32_to_cpu(((struct ext4_extent_idx *__unsafe_indexable)p->p_idx)[1].ei_block);
 		}
 		depth--;
 	}
@@ -1689,7 +1769,7 @@ ext4_ext_next_allocated_block(struct ext4_ext_path *path)
  * ext4_ext_next_leaf_block:
  * returns first allocated block from next leaf or EXT_MAX_BLOCKS
  */
-static ext4_lblk_t ext4_ext_next_leaf_block(struct ext4_ext_path *path)
+__unsafe static ext4_lblk_t ext4_ext_next_leaf_block(struct ext4_ext_path *__unsafe_indexable path)
 {
 	int depth;
 
@@ -1707,7 +1787,7 @@ static ext4_lblk_t ext4_ext_next_leaf_block(struct ext4_ext_path *path)
 		if (path[depth].p_idx !=
 				EXT_LAST_INDEX(path[depth].p_hdr))
 			return (ext4_lblk_t)
-				le32_to_cpu(path[depth].p_idx[1].ei_block);
+				le32_to_cpu(((struct ext4_extent_idx *__unsafe_indexable)path[depth].p_idx)[1].ei_block);
 		depth--;
 	}
 
@@ -1720,8 +1800,8 @@ static ext4_lblk_t ext4_ext_next_leaf_block(struct ext4_ext_path *path)
  * then we have to correct all indexes above.
  * TODO: do we need to correct tree in all cases?
  */
-static int ext4_ext_correct_indexes(handle_t *handle, struct inode *inode,
-				struct ext4_ext_path *path)
+__unsafe static int ext4_ext_correct_indexes(handle_t *handle, struct inode *inode,
+				struct ext4_ext_path *__unsafe_indexable path)
 {
 	struct ext4_extent_header *eh;
 	int depth = ext_depth(inode);
@@ -1764,7 +1844,8 @@ static int ext4_ext_correct_indexes(handle_t *handle, struct inode *inode,
 		return -EFSCORRUPTED;
 	}
 	path[k].p_idx->ei_block = border;
-	err = ext4_ext_dirty(handle, inode, path + k);
+	err = ext4_ext_dirty(handle, inode,
+		__unsafe_forge_single(struct ext4_ext_path *, path + k));
 	if (err)
 		return err;
 
@@ -1784,7 +1865,8 @@ static int ext4_ext_correct_indexes(handle_t *handle, struct inode *inode,
 			goto clean;
 		}
 		path[k].p_idx->ei_block = border;
-		err = ext4_ext_dirty(handle, inode, path + k);
+		err = ext4_ext_dirty(handle, inode,
+		__unsafe_forge_single(struct ext4_ext_path *, path + k));
 		if (err)
 			goto clean;
 	}
@@ -1842,9 +1924,9 @@ static int ext4_can_extents_be_merged(struct inode *inode,
  * Returns 0 if the extents (ex and ex+1) were _not_ merged and returns
  * 1 if they got merged.
  */
-static int ext4_ext_try_to_merge_right(struct inode *inode,
-				 struct ext4_ext_path *path,
-				 struct ext4_extent *ex)
+__unsafe static int ext4_ext_try_to_merge_right(struct inode *inode,
+				 struct ext4_ext_path *__unsafe_indexable path,
+				 struct ext4_extent *__unsafe_indexable ex)
 {
 	struct ext4_extent_header *eh;
 	unsigned int depth, len;
@@ -1855,19 +1937,26 @@ static int ext4_ext_try_to_merge_right(struct inode *inode,
 	eh = path[depth].p_hdr;
 
 	while (ex < EXT_LAST_EXTENT(eh)) {
-		if (!ext4_can_extents_be_merged(inode, ex, ex + 1))
+		struct ext4_extent *e =
+			__unsafe_forge_single(struct ext4_extent *, ex);
+		struct ext4_extent *e_next =
+			__unsafe_forge_single(struct ext4_extent *, ex + 1);
+
+		if (!ext4_can_extents_be_merged(inode, e, e_next))
 			break;
 		/* merge with next extent! */
-		unwritten = ext4_ext_is_unwritten(ex);
-		ex->ee_len = cpu_to_le16(ext4_ext_get_actual_len(ex)
-				+ ext4_ext_get_actual_len(ex + 1));
+		unwritten = ext4_ext_is_unwritten(e);
+		e->ee_len = cpu_to_le16(ext4_ext_get_actual_len(e)
+				+ ext4_ext_get_actual_len(e_next));
 		if (unwritten)
-			ext4_ext_mark_unwritten(ex);
+			ext4_ext_mark_unwritten(e);
 
 		if (ex + 1 < EXT_LAST_EXTENT(eh)) {
 			len = (EXT_LAST_EXTENT(eh) - ex - 1)
 				* sizeof(struct ext4_extent);
-			memmove(ex + 1, ex + 2, len);
+			memmove(__unsafe_forge_bidi_indexable(void *, ex + 1, len),
+				__unsafe_forge_bidi_indexable(const void *, ex + 2, len),
+				len);
 		}
 		le16_add_cpu(&eh->eh_entries, -1);
 		merge_done = 1;
@@ -1883,9 +1972,9 @@ static int ext4_ext_try_to_merge_right(struct inode *inode,
  * This function does a very simple check to see if we can collapse
  * an extent tree with a single extent tree leaf block into the inode.
  */
-static void ext4_ext_try_to_merge_up(handle_t *handle,
+__unsafe static void ext4_ext_try_to_merge_up(handle_t *handle,
 				     struct inode *inode,
-				     struct ext4_ext_path *path)
+				     struct ext4_ext_path *__unsafe_indexable path)
 {
 	size_t s;
 	unsigned max_root = ext4_ext_space_root(inode, 0);
@@ -1914,10 +2003,21 @@ static void ext4_ext_try_to_merge_up(handle_t *handle,
 	s += sizeof(struct ext4_extent_header);
 
 	path[1].p_maxdepth = path[0].p_maxdepth;
+#ifdef __SAFE_C__
+	memcpy(__unsafe_forge_bidi_indexable(void *, path[0].p_hdr, s),
+	       __unsafe_forge_bidi_indexable(const void *, path[1].p_hdr, s),
+	       s);
+	path[0].p_depth = 0;
+	path[0].p_ext = __unsafe_forge_single(struct ext4_extent *,
+		(struct ext4_extent *__unsafe_indexable)EXT_FIRST_EXTENT(path[0].p_hdr) +
+		((struct ext4_extent *__unsafe_indexable)path[1].p_ext -
+		 (struct ext4_extent *__unsafe_indexable)EXT_FIRST_EXTENT(path[1].p_hdr)));
+#else
 	memcpy(path[0].p_hdr, path[1].p_hdr, s);
 	path[0].p_depth = 0;
 	path[0].p_ext = EXT_FIRST_EXTENT(path[0].p_hdr) +
 		(path[1].p_ext - EXT_FIRST_EXTENT(path[1].p_hdr));
+#endif
 	path[0].p_hdr->eh_max = cpu_to_le16(max_root);
 
 	ext4_ext_path_brelse(path + 1);
@@ -1929,10 +2029,10 @@ static void ext4_ext_try_to_merge_up(handle_t *handle,
  * This function tries to merge the @ex extent to neighbours in the tree, then
  * tries to collapse the extent tree into the inode.
  */
-static void ext4_ext_try_to_merge(handle_t *handle,
+__unsafe static void ext4_ext_try_to_merge(handle_t *handle,
 				  struct inode *inode,
-				  struct ext4_ext_path *path,
-				  struct ext4_extent *ex)
+				  struct ext4_ext_path *__unsafe_indexable path,
+				  struct ext4_extent *__unsafe_indexable ex)
 {
 	struct ext4_extent_header *eh;
 	unsigned int depth;
@@ -1959,10 +2059,10 @@ static void ext4_ext_try_to_merge(handle_t *handle,
  * such that there will be no overlap, and then returns 1.
  * If there is no overlap found, it returns 0.
  */
-static unsigned int ext4_ext_check_overlap(struct ext4_sb_info *sbi,
+__unsafe static unsigned int ext4_ext_check_overlap(struct ext4_sb_info *sbi,
 					   struct inode *inode,
 					   struct ext4_extent *newext,
-					   struct ext4_ext_path *path)
+					   struct ext4_ext_path *__unsafe_indexable path)
 {
 	ext4_lblk_t b1, b2;
 	unsigned int depth, len1;
@@ -1980,7 +2080,8 @@ static unsigned int ext4_ext_check_overlap(struct ext4_sb_info *sbi,
 	 * is before the requested block(s)
 	 */
 	if (b2 < b1) {
-		b2 = ext4_ext_next_allocated_block(path);
+		b2 = ext4_ext_next_allocated_block(
+			__unsafe_forge_single(struct ext4_ext_path *, path));
 		if (b2 == EXT_MAX_BLOCKS)
 			goto out;
 		b2 = EXT4_LBLK_CMASK(sbi, b2);
@@ -2008,14 +2109,17 @@ out:
  * inserts requested extent as new one into the tree,
  * creating new leaf in the no-space case.
  */
-struct ext4_ext_path *
+__unsafe struct ext4_ext_path *
 ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 		       struct ext4_ext_path *path,
 		       struct ext4_extent *newext, int gb_flags)
 {
 	struct ext4_extent_header *eh;
-	struct ext4_extent *ex, *fex;
-	struct ext4_extent *nearex; /* nearest extent */
+	struct ext4_extent *__unsafe_indexable ex;
+	struct ext4_extent *__single ex_s;
+	struct ext4_extent *fex;
+	struct ext4_extent *__unsafe_indexable nearex; /* nearest extent */
+	struct ext4_extent *__single nearex_s;
 	int depth, len, err = 0;
 	ext4_lblk_t next;
 	int mb_flags = 0, unwritten;
@@ -2031,9 +2135,9 @@ ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 		goto errout;
 	}
 	depth = ext_depth(inode);
-	ex = path[depth].p_ext;
-	eh = path[depth].p_hdr;
-	if (unlikely(path[depth].p_hdr == NULL)) {
+	ex = ((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_ext;
+	eh = ((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_hdr;
+	if (unlikely(((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_hdr == NULL)) {
 		EXT4_ERROR_INODE(inode, "path[%d].p_hdr == NULL", depth);
 		err = -EFSCORRUPTED;
 		goto errout;
@@ -2049,72 +2153,78 @@ ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 		 * left, or on the right from the searched position. This
 		 * will make merging more effective.
 		 */
-		if (ex < EXT_LAST_EXTENT(eh) &&
-		    (le32_to_cpu(ex->ee_block) +
-		    ext4_ext_get_actual_len(ex) <
+		ex_s = __unsafe_forge_single(struct ext4_extent *, ex);
+		if (ex_s < EXT_LAST_EXTENT(eh) &&
+		    (le32_to_cpu(ex_s->ee_block) +
+		    ext4_ext_get_actual_len(ex_s) <
 		    le32_to_cpu(newext->ee_block))) {
 			ex += 1;
+			ex_s = __unsafe_forge_single(struct ext4_extent *, ex);
 			goto prepend;
-		} else if ((ex > EXT_FIRST_EXTENT(eh)) &&
+		} else if ((ex_s > EXT_FIRST_EXTENT(eh)) &&
 			   (le32_to_cpu(newext->ee_block) +
 			   ext4_ext_get_actual_len(newext) <
-			   le32_to_cpu(ex->ee_block)))
+			   le32_to_cpu(ex_s->ee_block))) {
 			ex -= 1;
+			ex_s = __unsafe_forge_single(struct ext4_extent *, ex);
+		}
 
 		/* Try to append newex to the ex */
-		if (ext4_can_extents_be_merged(inode, ex, newext)) {
+		if (ext4_can_extents_be_merged(inode, ex_s, newext)) {
 			ext_debug(inode, "append [%d]%d block to %u:[%d]%d"
 				  "(from %llu)\n",
 				  ext4_ext_is_unwritten(newext),
 				  ext4_ext_get_actual_len(newext),
-				  le32_to_cpu(ex->ee_block),
-				  ext4_ext_is_unwritten(ex),
-				  ext4_ext_get_actual_len(ex),
-				  ext4_ext_pblock(ex));
+				  le32_to_cpu(ex_s->ee_block),
+				  ext4_ext_is_unwritten(ex_s),
+				  ext4_ext_get_actual_len(ex_s),
+				  ext4_ext_pblock(ex_s));
 			err = ext4_ext_get_access(handle, inode,
-						  path + depth);
+						  __unsafe_forge_single(struct ext4_ext_path *,
+							(struct ext4_ext_path *__unsafe_indexable)path + depth));
 			if (err)
 				goto errout;
-			unwritten = ext4_ext_is_unwritten(ex);
-			ex->ee_len = cpu_to_le16(ext4_ext_get_actual_len(ex)
+			unwritten = ext4_ext_is_unwritten(ex_s);
+			ex_s->ee_len = cpu_to_le16(ext4_ext_get_actual_len(ex_s)
 					+ ext4_ext_get_actual_len(newext));
 			if (unwritten)
-				ext4_ext_mark_unwritten(ex);
+				ext4_ext_mark_unwritten(ex_s);
 			nearex = ex;
 			goto merge;
 		}
 
 prepend:
 		/* Try to prepend newex to the ex */
-		if (ext4_can_extents_be_merged(inode, newext, ex)) {
+		if (ext4_can_extents_be_merged(inode, newext, ex_s)) {
 			ext_debug(inode, "prepend %u[%d]%d block to %u:[%d]%d"
 				  "(from %llu)\n",
 				  le32_to_cpu(newext->ee_block),
 				  ext4_ext_is_unwritten(newext),
 				  ext4_ext_get_actual_len(newext),
-				  le32_to_cpu(ex->ee_block),
-				  ext4_ext_is_unwritten(ex),
-				  ext4_ext_get_actual_len(ex),
-				  ext4_ext_pblock(ex));
+				  le32_to_cpu(ex_s->ee_block),
+				  ext4_ext_is_unwritten(ex_s),
+				  ext4_ext_get_actual_len(ex_s),
+				  ext4_ext_pblock(ex_s));
 			err = ext4_ext_get_access(handle, inode,
-						  path + depth);
+						  __unsafe_forge_single(struct ext4_ext_path *,
+							(struct ext4_ext_path *__unsafe_indexable)path + depth));
 			if (err)
 				goto errout;
 
-			unwritten = ext4_ext_is_unwritten(ex);
-			ex->ee_block = newext->ee_block;
-			ext4_ext_store_pblock(ex, ext4_ext_pblock(newext));
-			ex->ee_len = cpu_to_le16(ext4_ext_get_actual_len(ex)
+			unwritten = ext4_ext_is_unwritten(ex_s);
+			ex_s->ee_block = newext->ee_block;
+			ext4_ext_store_pblock(ex_s, ext4_ext_pblock(newext));
+			ex_s->ee_len = cpu_to_le16(ext4_ext_get_actual_len(ex_s)
 					+ ext4_ext_get_actual_len(newext));
 			if (unwritten)
-				ext4_ext_mark_unwritten(ex);
+				ext4_ext_mark_unwritten(ex_s);
 			nearex = ex;
 			goto merge;
 		}
 	}
 
 	depth = ext_depth(inode);
-	eh = path[depth].p_hdr;
+	eh = ((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_hdr;
 	if (le16_to_cpu(eh->eh_entries) < le16_to_cpu(eh->eh_max))
 		goto has_space;
 
@@ -2133,11 +2243,11 @@ prepend:
 			goto errout;
 		}
 		BUG_ON(npath->p_depth != path->p_depth);
-		eh = npath[depth].p_hdr;
+		eh = ((struct ext4_ext_path *__unsafe_indexable)npath)[depth].p_hdr;
 		if (le16_to_cpu(eh->eh_entries) < le16_to_cpu(eh->eh_max)) {
 			ext_debug(inode, "next leaf isn't full(%d)\n",
 				  le16_to_cpu(eh->eh_entries));
-			ext4_free_ext_path(path);
+			ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 			path = npath;
 			goto has_space;
 		}
@@ -2157,12 +2267,13 @@ prepend:
 	if (IS_ERR(path))
 		return path;
 	depth = ext_depth(inode);
-	eh = path[depth].p_hdr;
+	eh = ((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_hdr;
 
 has_space:
-	nearex = path[depth].p_ext;
+	nearex = ((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_ext;
 
-	err = ext4_ext_get_access(handle, inode, path + depth);
+	err = ext4_ext_get_access(handle, inode,
+			(struct ext4_ext_path *__unsafe_indexable)path + depth);
 	if (err)
 		goto errout;
 
@@ -2206,39 +2317,46 @@ has_space:
 					ext4_ext_is_unwritten(newext),
 					ext4_ext_get_actual_len(newext),
 					len, nearex, nearex + 1);
-			memmove(nearex + 1, nearex,
+			memmove(__unsafe_forge_bidi_indexable(struct ext4_extent *,
+					nearex + 1, len * sizeof(struct ext4_extent)),
+				__unsafe_forge_bidi_indexable(struct ext4_extent *,
+					nearex, len * sizeof(struct ext4_extent)),
 				len * sizeof(struct ext4_extent));
 		}
 	}
 
 	le16_add_cpu(&eh->eh_entries, 1);
-	path[depth].p_ext = nearex;
-	nearex->ee_block = newext->ee_block;
-	ext4_ext_store_pblock(nearex, ext4_ext_pblock(newext));
-	nearex->ee_len = newext->ee_len;
+	nearex_s = __unsafe_forge_single(struct ext4_extent *, nearex);
+	((struct ext4_ext_path *__unsafe_indexable)path)[depth].p_ext = nearex_s;
+	nearex_s->ee_block = newext->ee_block;
+	ext4_ext_store_pblock(nearex_s, ext4_ext_pblock(newext));
+	nearex_s->ee_len = newext->ee_len;
 
 merge:
 	/* try to merge extents */
 	if (!(gb_flags & EXT4_GET_BLOCKS_SPLIT_NOMERGE))
-		ext4_ext_try_to_merge(handle, inode, path, nearex);
+		ext4_ext_try_to_merge(handle, inode, path,
+			__unsafe_forge_single(struct ext4_extent *, nearex));
 
 	/* time to correct all indexes above */
 	err = ext4_ext_correct_indexes(handle, inode, path);
 	if (err)
 		goto errout;
 
-	err = ext4_ext_dirty(handle, inode, path + path->p_depth);
+	err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *,
+				(struct ext4_ext_path *__unsafe_indexable)path + path->p_depth));
 	if (err)
 		goto errout;
 
 	return path;
 
 errout:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ERR_PTR(err);
 }
 
-static int ext4_fill_es_cache_info(struct inode *inode,
+__unsafe static int ext4_fill_es_cache_info(struct inode *inode,
 				   ext4_lblk_t block, ext4_lblk_t num,
 				   struct fiemap_extent_info *fieinfo)
 {
@@ -2297,8 +2415,8 @@ static int ext4_fill_es_cache_info(struct inode *inode,
  * The function returns the length of a hole starting at @lblk. We update @lblk
  * to the beginning of the hole if we managed to find it.
  */
-static ext4_lblk_t ext4_ext_find_hole(struct inode *inode,
-				      struct ext4_ext_path *path,
+__unsafe static ext4_lblk_t ext4_ext_find_hole(struct inode *inode,
+				      struct ext4_ext_path *__unsafe_indexable path,
 				      ext4_lblk_t *lblk)
 {
 	int depth = ext_depth(inode);
@@ -2317,7 +2435,8 @@ static ext4_lblk_t ext4_ext_find_hole(struct inode *inode,
 		ext4_lblk_t next;
 
 		*lblk = le32_to_cpu(ex->ee_block) + ext4_ext_get_actual_len(ex);
-		next = ext4_ext_next_allocated_block(path);
+		next = ext4_ext_next_allocated_block(
+			__unsafe_forge_single(struct ext4_ext_path *, path));
 		BUG_ON(next == *lblk);
 		len = next - *lblk;
 	} else {
@@ -2330,8 +2449,8 @@ static ext4_lblk_t ext4_ext_find_hole(struct inode *inode,
  * ext4_ext_rm_idx:
  * removes index from the index block.
  */
-static int ext4_ext_rm_idx(handle_t *handle, struct inode *inode,
-			struct ext4_ext_path *path, int depth)
+__unsafe static int ext4_ext_rm_idx(handle_t *handle, struct inode *inode,
+			struct ext4_ext_path *__unsafe_indexable path, int depth)
 {
 	int err;
 	ext4_fsblk_t leaf;
@@ -2350,11 +2469,16 @@ static int ext4_ext_rm_idx(handle_t *handle, struct inode *inode,
 	if (path[k].p_idx != EXT_LAST_INDEX(path[k].p_hdr)) {
 		int len = EXT_LAST_INDEX(path[k].p_hdr) - path[k].p_idx;
 		len *= sizeof(struct ext4_extent_idx);
-		memmove(path[k].p_idx, path[k].p_idx + 1, len);
+		memmove(path[k].p_idx,
+			__unsafe_forge_bidi_indexable(const void *,
+				(struct ext4_extent_idx *__unsafe_indexable)path[k].p_idx + 1,
+				len),
+			len);
 	}
 
 	le16_add_cpu(&path[k].p_hdr->eh_entries, -1);
-	err = ext4_ext_dirty(handle, inode, path + k);
+	err = ext4_ext_dirty(handle, inode,
+		__unsafe_forge_single(struct ext4_ext_path *, path + k));
 	if (err)
 		return err;
 	ext_debug(inode, "index is empty, remove it, free block %llu\n", leaf);
@@ -2370,7 +2494,8 @@ static int ext4_ext_rm_idx(handle_t *handle, struct inode *inode,
 		if (err)
 			goto clean;
 		path[k].p_idx->ei_block = path[k + 1].p_idx->ei_block;
-		err = ext4_ext_dirty(handle, inode, path + k);
+		err = ext4_ext_dirty(handle, inode,
+		__unsafe_forge_single(struct ext4_ext_path *, path + k));
 		if (err)
 			goto clean;
 	}
@@ -2396,16 +2521,18 @@ clean:
  * When pass the actual path, the caller should calculate credits
  * under i_data_sem.
  */
-int ext4_ext_calc_credits_for_single_extent(struct inode *inode, int nrblocks,
+__unsafe int ext4_ext_calc_credits_for_single_extent(struct inode *inode, int nrblocks,
 						struct ext4_ext_path *path)
 {
 	if (path) {
 		int depth = ext_depth(inode);
 		int ret = 0;
 
+		struct ext4_ext_path *__unsafe_indexable p = path;
+
 		/* probably there is space in leaf? */
-		if (le16_to_cpu(path[depth].p_hdr->eh_entries)
-				< le16_to_cpu(path[depth].p_hdr->eh_max)) {
+		if (le16_to_cpu(p[depth].p_hdr->eh_entries)
+				< le16_to_cpu(p[depth].p_hdr->eh_max)) {
 
 			/*
 			 *  There are some space in the leaf tree, no
@@ -2503,7 +2630,7 @@ static void ext4_rereserve_cluster(struct inode *inode, ext4_lblk_t lblk)
 	ext4_remove_pending(inode, lblk);
 }
 
-static int ext4_remove_blocks(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_remove_blocks(handle_t *handle, struct inode *inode,
 			      struct ext4_extent *ex,
 			      struct partial_cluster *partial,
 			      ext4_lblk_t from, ext4_lblk_t to)
@@ -2638,9 +2765,9 @@ static int ext4_remove_blocks(handle_t *handle, struct inode *inode,
  * @start:  The first block to remove
  * @end:   The last block to remove
  */
-static int
+__unsafe static int
 ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
-		 struct ext4_ext_path *path,
+		 struct ext4_ext_path *__unsafe_indexable path,
 		 struct partial_cluster *partial,
 		 ext4_lblk_t start, ext4_lblk_t end)
 {
@@ -2654,6 +2781,8 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 	unsigned short ex_ee_len;
 	unsigned unwritten = 0;
 	struct ext4_extent *ex;
+	struct ext4_extent *__safec_bidi_indexable first_ex;
+	bool ex_done = false;
 	ext4_fsblk_t pblk;
 
 	/* the header must be checked already in ext4_ext_remove_space() */
@@ -2666,16 +2795,20 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 		return -EFSCORRUPTED;
 	}
 	/* find where to start removing */
+	first_ex = EXT_FIRST_EXTENT(eh);
 	ex = path[depth].p_ext;
-	if (!ex)
+	if (!ex) {
+		if (!eh->eh_entries)
+			return 0;
 		ex = EXT_LAST_EXTENT(eh);
+	}
 
 	ex_ee_block = le32_to_cpu(ex->ee_block);
 	ex_ee_len = ext4_ext_get_actual_len(ex);
 
 	trace_ext4_ext_rm_leaf(inode, start, ex, partial);
 
-	while (ex >= EXT_FIRST_EXTENT(eh) &&
+	while ((unsigned long)ex >= (unsigned long)first_ex &&
 			ex_ee_block + ex_ee_len > start) {
 
 		if (ext4_ext_is_unwritten(ex))
@@ -2706,7 +2839,11 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 				partial->pclu = EXT4_B2C(sbi, pblk);
 				partial->state = nofree;
 			}
-			ex--;
+			if ((unsigned long)ex <= (unsigned long)first_ex) {
+				ex_done = true;
+				break;
+			}
+			ex = SAFEC_EXT4_EXT_PREV(ex);
 			ex_ee_block = le32_to_cpu(ex->ee_block);
 			ex_ee_len = ext4_ext_get_actual_len(ex);
 			continue;
@@ -2785,8 +2922,16 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 				 * extents up when an extent is removed so that
 				 * we dont have blank extents in the middle
 				 */
-				memmove(ex, ex+1, (EXT_LAST_EXTENT(eh) - ex) *
-					sizeof(struct ext4_extent));
+				size_t mv = (EXT_LAST_EXTENT(eh) - ex) *
+					sizeof(struct ext4_extent);
+#ifdef __SAFE_C__
+				char *__bidi_indexable mv_dst =
+					__unsafe_forge_bidi_indexable(char *, ex,
+						mv + sizeof(struct ext4_extent));
+				memmove(mv_dst, mv_dst + sizeof(struct ext4_extent), mv);
+#else
+				memmove(ex, ex + 1, mv);
+#endif
 
 				/* Now get rid of the one at the end */
 				memset(EXT_LAST_EXTENT(eh), 0,
@@ -2795,13 +2940,18 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 			le16_add_cpu(&eh->eh_entries, -1);
 		}
 
-		err = ext4_ext_dirty(handle, inode, path + depth);
+		err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 		if (err)
 			goto out;
 
 		ext_debug(inode, "new extent: %u:%u:%llu\n", ex_ee_block, num,
 				ext4_ext_pblock(ex));
-		ex--;
+		if ((unsigned long)ex <= (unsigned long)first_ex) {
+			ex_done = true;
+			break;
+		}
+		ex = SAFEC_EXT4_EXT_PREV(ex);
 		ex_ee_block = le32_to_cpu(ex->ee_block);
 		ex_ee_len = ext4_ext_get_actual_len(ex);
 	}
@@ -2816,7 +2966,8 @@ ext4_ext_rm_leaf(handle_t *handle, struct inode *inode,
 	 * we reset the partial cluster because we've reached the start of the
 	 * truncated/punched region and we're done removing blocks.
 	 */
-	if (partial->state == tofree && ex >= EXT_FIRST_EXTENT(eh)) {
+	if (partial->state == tofree && !ex_done &&
+	    (unsigned long)ex >= (unsigned long)first_ex) {
 		pblk = ext4_ext_pblock(ex) + ex_ee_len - 1;
 		if (partial->pclu != EXT4_B2C(sbi, pblk)) {
 			int flags = get_default_free_blocks_flags(inode);
@@ -2845,7 +2996,7 @@ out:
  * ext4_ext_more_to_rm:
  * returns 1 if current index has to be freed (even partial)
  */
-static int
+__unsafe static int
 ext4_ext_more_to_rm(struct ext4_ext_path *path)
 {
 	BUG_ON(path->p_idx == NULL);
@@ -2862,7 +3013,7 @@ ext4_ext_more_to_rm(struct ext4_ext_path *path)
 	return 1;
 }
 
-int ext4_ext_remove_space(struct inode *inode, ext4_lblk_t start,
+__unsafe int ext4_ext_remove_space(struct inode *inode, ext4_lblk_t start,
 			  ext4_lblk_t end)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(inode->i_sb);
@@ -3027,7 +3178,8 @@ again:
 				  le16_to_cpu(path[i].p_hdr->eh_entries));
 		} else {
 			/* we were already here, see at next index */
-			path[i].p_idx--;
+			path[i].p_idx = __unsafe_forge_single(struct ext4_extent_idx *,
+				(struct ext4_extent_idx *__unsafe_indexable)path[i].p_idx - 1);
 		}
 
 		ext_debug(inode, "level %d - index, first 0x%p, cur 0x%p\n",
@@ -3109,7 +3261,7 @@ again:
 		}
 	}
 out:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	path = NULL;
 	if (err == -EAGAIN)
 		goto again;
@@ -3217,9 +3369,9 @@ int ext4_ext_zeroout(handle_t *handle, struct inode *inode,
  * Return an extent path pointer on success, or an error pointer on failure. On
  * failure, the extent is restored to original state.
  */
-static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
+__unsafe static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
 						  struct inode *inode,
-						  struct ext4_ext_path *path,
+						  struct ext4_ext_path *__unsafe_indexable path,
 						  ext4_lblk_t split,
 						  int flags)
 {
@@ -3266,7 +3418,9 @@ static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
 	 * path may lead to new leaf, not to original leaf any more
 	 * after ext4_ext_insert_extent() returns,
 	 */
-	err = ext4_ext_dirty(handle, inode, path + depth);
+	err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *,
+					      path + depth));
 	if (err)
 		goto fix_extent_len;
 
@@ -3277,9 +3431,11 @@ static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
 	if (is_unwrit)
 		ext4_ext_mark_unwritten(ex2);
 
-	path = ext4_ext_insert_extent(handle, inode, path, &newex, flags);
+	path = ext4_ext_insert_extent(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path),
+			&newex, flags);
 	if (!IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 	insert_err = PTR_ERR(path);
 	err = 0;
@@ -3318,10 +3474,12 @@ static struct ext4_ext_path *ext4_split_extent_at(handle_t *handle,
 
 fix_extent_len:
 	ex->ee_len = orig_ex.ee_len;
-	err = ext4_ext_dirty(handle, inode, path + path->p_depth);
+	err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *,
+				(struct ext4_ext_path *__unsafe_indexable)path + path->p_depth));
 out:
 	if (err || insert_err) {
-		ext4_free_ext_path(path);
+		ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 		path = err ? ERR_PTR(err) : ERR_PTR(insert_err);
 	}
 out_path:
@@ -3329,11 +3487,11 @@ out_path:
 		/* Remove all remaining potentially stale extents. */
 		ext4_es_remove_extent(inode, ee_block, ee_len);
 	ext4_ext_show_leaf(inode, path);
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 }
 
-static int ext4_split_extent_zeroout(handle_t *handle, struct inode *inode,
-				     struct ext4_ext_path *path,
+__unsafe static int ext4_split_extent_zeroout(handle_t *handle, struct inode *inode,
+				     struct ext4_ext_path *__unsafe_indexable path,
 				     struct ext4_map_blocks *map, int flags)
 {
 	struct ext4_extent *ex;
@@ -3419,7 +3577,9 @@ static int ext4_split_extent_zeroout(handle_t *handle, struct inode *inode,
 
 	ext4_ext_mark_initialized(ex);
 
-	err = ext4_ext_dirty(handle, inode, path + depth);
+	err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *,
+					      path + depth));
 	if (err)
 		return err;
 
@@ -3437,9 +3597,9 @@ static int ext4_split_extent_zeroout(handle_t *handle, struct inode *inode,
  *   c> Splits in three extents: Somone is splitting in middle of the extent
  *
  */
-static struct ext4_ext_path *ext4_split_extent(handle_t *handle,
+__unsafe static struct ext4_ext_path *ext4_split_extent(handle_t *handle,
 					       struct inode *inode,
-					       struct ext4_ext_path *path,
+					       struct ext4_ext_path *__unsafe_indexable path,
 					       struct ext4_map_blocks *map,
 					       int split_flag, int flags,
 					       unsigned int *allocated, bool *did_zeroout)
@@ -3473,7 +3633,9 @@ static struct ext4_ext_path *ext4_split_extent(handle_t *handle,
 		 * Update path is required because previous ext4_split_extent_at
 		 * may result in split of original leaf or extent zeroout.
 		 */
-		path = ext4_find_extent(inode, map->m_lblk, path, flags);
+		path = ext4_find_extent(inode, map->m_lblk,
+				__unsafe_forge_single(struct ext4_ext_path *, path),
+				flags);
 		if (IS_ERR(path))
 			goto try_zeroout;
 
@@ -3482,7 +3644,7 @@ static struct ext4_ext_path *ext4_split_extent(handle_t *handle,
 		if (!ex) {
 			EXT4_ERROR_INODE(inode, "unexpected hole at %lu",
 					(unsigned long) map->m_lblk);
-			ext4_free_ext_path(path);
+			ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 			return ERR_PTR(-EFSCORRUPTED);
 		}
 
@@ -3555,10 +3717,10 @@ success:
 			*allocated = map->m_len;
 	}
 	ext4_ext_show_leaf(inode, path);
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 out_free_path:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 out_orig_err:
 	return ERR_PTR(orig_err);
 
@@ -3584,9 +3746,10 @@ out_orig_err:
  *    that are allocated and initialized.
  *    It is guaranteed to be >= map->m_len.
  */
-static struct ext4_ext_path *
+__unsafe static struct ext4_ext_path *
 ext4_ext_convert_to_initialized(handle_t *handle, struct inode *inode,
-			struct ext4_map_blocks *map, struct ext4_ext_path *path,
+			struct ext4_map_blocks *map,
+			struct ext4_ext_path *__unsafe_indexable path,
 			int flags, unsigned int *allocated)
 {
 	struct ext4_sb_info *sbi;
@@ -3733,7 +3896,8 @@ ext4_ext_convert_to_initialized(handle_t *handle, struct inode *inode,
 	}
 	if (*allocated) {
 		/* Mark the block containing both extents as dirty */
-		err = ext4_ext_dirty(handle, inode, path + depth);
+		err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 
 		/* Update path to point to the right extent */
 		path[depth].p_ext = abut_ex;
@@ -3810,15 +3974,15 @@ fallback:
 	path = ext4_split_convert_extents(handle, inode, &split_map, path,
 					  flags | EXT4_GET_BLOCKS_CONVERT, NULL);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 out:
 	/* If we have gotten a failure, don't zero out status tree */
 	ext4_zeroout_es(inode, &zero_ex1);
 	ext4_zeroout_es(inode, &zero_ex2);
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 errout:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ERR_PTR(err);
 }
 
@@ -3848,10 +4012,10 @@ errout:
  * allocated pointer. Return an extent path pointer on success, or an error
  * pointer on failure.
  */
-static struct ext4_ext_path *ext4_split_convert_extents(handle_t *handle,
+__unsafe static struct ext4_ext_path *ext4_split_convert_extents(handle_t *handle,
 					struct inode *inode,
 					struct ext4_map_blocks *map,
-					struct ext4_ext_path *path,
+					struct ext4_ext_path *__unsafe_indexable path,
 					int flags, unsigned int *allocated)
 {
 	ext4_lblk_t eof_block;
@@ -3892,12 +4056,14 @@ static struct ext4_ext_path *ext4_split_convert_extents(handle_t *handle,
 				 flags | EXT4_GET_BLOCKS_SPLIT_NOMERGE,
 				 allocated, &did_zeroout);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 convert:
-	path = ext4_find_extent(inode, map->m_lblk, path, flags);
+	path = ext4_find_extent(inode, map->m_lblk,
+			__unsafe_forge_single(struct ext4_ext_path *, path),
+			flags);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 	depth = ext_depth(inode);
 	ex = path[depth].p_ext;
@@ -3925,7 +4091,8 @@ convert:
 			*/
 			ext4_ext_try_to_merge(handle, inode, path, ex);
 
-		err = ext4_ext_dirty(handle, inode, path + depth);
+		err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 		if (err)
 			goto err;
 		ex = &converted_ex;
@@ -3943,17 +4110,17 @@ convert:
 
 err:
 	if (err) {
-		ext4_free_ext_path(path);
+		ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 		return ERR_PTR(err);
 	}
 
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 }
 
-static struct ext4_ext_path *
+__unsafe static struct ext4_ext_path *
 ext4_convert_unwritten_extents_endio(handle_t *handle, struct inode *inode,
 				     struct ext4_map_blocks *map,
-				     struct ext4_ext_path *path, int flags)
+				     struct ext4_ext_path *__unsafe_indexable path, int flags)
 {
 	struct ext4_extent *ex;
 	ext4_lblk_t ee_block;
@@ -3972,10 +4139,10 @@ ext4_convert_unwritten_extents_endio(handle_t *handle, struct inode *inode,
 					  NULL);
 }
 
-static struct ext4_ext_path *
+__unsafe static struct ext4_ext_path *
 convert_initialized_extent(handle_t *handle, struct inode *inode,
 			   struct ext4_map_blocks *map,
-			   struct ext4_ext_path *path,
+			   struct ext4_ext_path *__unsafe_indexable path,
 			   int flags,
 			   unsigned int *allocated)
 {
@@ -4002,7 +4169,7 @@ convert_initialized_extent(handle_t *handle, struct inode *inode,
 	path = ext4_split_convert_extents(handle, inode, map, path, flags,
 					  NULL);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 	ext4_ext_show_leaf(inode, path);
 
@@ -4011,9 +4178,11 @@ convert_initialized_extent(handle_t *handle, struct inode *inode,
 	/*
 	 * The extent might be initialized in case of zeroout.
 	 */
-	path = ext4_find_extent(inode, map->m_lblk, path, flags);
+	path = ext4_find_extent(inode, map->m_lblk,
+			__unsafe_forge_single(struct ext4_ext_path *, path),
+			flags);
 	if (IS_ERR(path))
-		return path;
+		return __unsafe_forge_single(struct ext4_ext_path *, path);
 
 	depth = ext_depth(inode);
 	ex = path[depth].p_ext;
@@ -4025,10 +4194,10 @@ convert_initialized_extent(handle_t *handle, struct inode *inode,
 	if (*allocated > map->m_len)
 		*allocated = map->m_len;
 	map->m_len = *allocated;
-	return path;
+	return __unsafe_forge_single(struct ext4_ext_path *, path);
 }
 
-static struct ext4_ext_path *
+__unsafe static struct ext4_ext_path *
 ext4_ext_handle_unwritten_extents(handle_t *handle, struct inode *inode,
 			struct ext4_map_blocks *map,
 			struct ext4_ext_path *path, int flags,
@@ -4115,7 +4284,7 @@ out1:
 	return path;
 
 errout:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ERR_PTR(err);
 }
 
@@ -4304,7 +4473,7 @@ insert_hole:
  *
  * return < 0, error case.
  */
-int ext4_ext_map_blocks(handle_t *handle, struct inode *inode,
+__unsafe int ext4_ext_map_blocks(handle_t *handle, struct inode *inode,
 			struct ext4_map_blocks *map, int flags)
 {
 	struct ext4_ext_path *path = NULL;
@@ -4334,16 +4503,16 @@ int ext4_ext_map_blocks(handle_t *handle, struct inode *inode,
 	 * this situation is possible, though, _during_ tree modification;
 	 * this is why assert can't be put in ext4_find_extent()
 	 */
-	if (unlikely(path[depth].p_ext == NULL && depth != 0)) {
+	if (unlikely(SAFEC_EXT4_PATH_AT(path, depth).p_ext == NULL && depth != 0)) {
 		EXT4_ERROR_INODE(inode, "bad extent address "
 				 "lblock: %lu, depth: %d pblock %lld",
 				 (unsigned long) map->m_lblk, depth,
-				 path[depth].p_block);
+				 SAFEC_EXT4_PATH_AT(path, depth).p_block);
 		err = -EFSCORRUPTED;
 		goto out;
 	}
 
-	ex = path[depth].p_ext;
+	ex = SAFEC_EXT4_PATH_AT(path, depth).p_ext;
 	if (ex) {
 		ext4_lblk_t ee_block = le32_to_cpu(ex->ee_block);
 		ext4_fsblk_t ee_start = ext4_ext_pblock(ex);
@@ -4569,11 +4738,11 @@ out:
 	 */
 	if (flags & EXT4_GET_BLOCKS_QUERY_LAST_IN_LEAF) {
 		WARN_ON_ONCE(flags & EXT4_GET_BLOCKS_CREATE);
-		if (!err && ex && (ex == EXT_LAST_EXTENT(path[depth].p_hdr)))
+		if (!err && ex && (ex == EXT_LAST_EXTENT(SAFEC_EXT4_PATH_AT(path, depth).p_hdr)))
 			map->m_flags |= EXT4_MAP_QUERY_LAST_IN_LEAF;
 	}
 
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 
 	trace_ext4_ext_map_blocks_exit(inode, flags, map,
 				       err ? err : allocated);
@@ -4627,7 +4796,7 @@ retry_remove_space:
  * Return 0 on success, or a negative error code on failure or partial
  * failure.
  */
-static int ext4_alloc_file_blocks(struct file *file, loff_t offset, loff_t len,
+__unsafe static int ext4_alloc_file_blocks(struct file *file, loff_t offset, loff_t len,
 				  loff_t new_size, int flags)
 {
 	struct inode *inode = file_inode(file);
@@ -4837,7 +5006,7 @@ out:
 
 static int ext4_collapse_range(struct file *file, loff_t offset, loff_t len);
 
-static int ext4_insert_range(struct file *file, loff_t offset, loff_t len);
+__unsafe static int ext4_insert_range(struct file *file, loff_t offset, loff_t len);
 
 static long ext4_zero_range(struct file *file, loff_t offset,
 			    loff_t len, int mode)
@@ -4971,7 +5140,7 @@ out_handle:
 	return ret;
 }
 
-static long ext4_do_fallocate(struct file *file, loff_t offset,
+__unsafe static long ext4_do_fallocate(struct file *file, loff_t offset,
 			      loff_t len, int mode)
 {
 	struct inode *inode = file_inode(file);
@@ -5222,7 +5391,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_convert_unwritten_extents_atomic);
  * success or failure. The number of blocks converted is returned via
  * @converted.
  */
-int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
+int ext4_convert_unwritten_extents(handle_t *__safec_nullable handle, struct inode *inode,
 				   loff_t offset, ssize_t len,
 				   ext4_lblk_t *converted)
 {
@@ -5232,6 +5401,7 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 	unsigned int blkbits = inode->i_blkbits;
 	unsigned int credits;
 	bool internal_handle = !handle;
+	handle_t *active_handle;
 
 	map.m_lblk = offset >> blkbits;
 	map.m_len = max_blocks = EXT4_MAX_BLOCKS(len, offset, blkbits);
@@ -5246,6 +5416,11 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 			goto out;
 		}
 	}
+	if (WARN_ON_ONCE(!handle)) {
+		ret = -EINVAL;
+		goto out;
+	}
+	active_handle = handle;
 
 	while (max_blocks) {
 		/*
@@ -5256,7 +5431,7 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 		 * enough credits for the conversion, so it is not restarted
 		 * here.
 		 */
-		ret = ext4_journal_ensure_credits(handle, credits, 0);
+		ret = ext4_journal_ensure_credits(active_handle, credits, 0);
 		if (ret < 0)
 			break;
 
@@ -5265,7 +5440,7 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 		 * i_rwsem or invalidate_lock, which could corrupt the extent
 		 * status tree.
 		 */
-		ret = ext4_map_blocks(handle, inode, &map,
+		ret = ext4_map_blocks(active_handle, inode, &map,
 				      EXT4_GET_BLOCKS_IO_CONVERT_EXT |
 				      EXT4_EX_NOCACHE);
 		if (ret <= 0) {
@@ -5278,7 +5453,7 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 			conv_blocks += map.m_len;
 		}
 
-		ret2 = ext4_mark_inode_dirty(handle, inode);
+		ret2 = ext4_mark_inode_dirty(active_handle, inode);
 		ret = ret < 0 ? ret : ret2;
 		if (ret)
 			break;
@@ -5288,7 +5463,7 @@ int ext4_convert_unwritten_extents(handle_t *handle, struct inode *inode,
 	}
 
 	if (internal_handle) {
-		ret3 = ext4_journal_stop(handle);
+		ret3 = ext4_journal_stop(active_handle);
 		if (!ret)
 			ret = ret3;
 	}
@@ -5301,7 +5476,7 @@ out:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_convert_unwritten_extents);
 
-int ext4_convert_unwritten_io_end_vec(handle_t *handle, ext4_io_end_t *io_end)
+int ext4_convert_unwritten_io_end_vec(handle_t *__safec_nullable handle, ext4_io_end_t *io_end)
 {
 	int ret = 0, err = 0;
 	struct ext4_io_end_vec *io_end_vec;
@@ -5442,7 +5617,7 @@ unlock:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_fiemap);
 
-int ext4_get_es_cache(struct inode *inode, struct fiemap_extent_info *fieinfo,
+__unsafe int ext4_get_es_cache(struct inode *inode, struct fiemap_extent_info *fieinfo,
 		      __u64 start, __u64 len)
 {
 	ext4_lblk_t start_blk, len_blks;
@@ -5496,8 +5671,8 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_get_es_cache);
  * and EXT_LAST_EXTENT(path[depth].p_hdr), by @shift blocks. @SHIFT tells
  * if it is right shift or left shift operation.
  */
-static int
-ext4_ext_shift_path_extents(struct ext4_ext_path *path, ext4_lblk_t shift,
+__unsafe static int
+ext4_ext_shift_path_extents(struct ext4_ext_path *__unsafe_indexable path, ext4_lblk_t shift,
 			    struct inode *inode, handle_t *handle,
 			    enum SHIFT_DIRECTION SHIFT)
 {
@@ -5555,7 +5730,8 @@ ext4_ext_shift_path_extents(struct ext4_ext_path *path, ext4_lblk_t shift,
 					ex_last--;
 				}
 			}
-			err = ext4_ext_dirty(handle, inode, path + depth);
+			err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 			if (err)
 				goto out;
 
@@ -5572,7 +5748,8 @@ ext4_ext_shift_path_extents(struct ext4_ext_path *path, ext4_lblk_t shift,
 			le32_add_cpu(&path[depth].p_idx->ei_block, -shift);
 		else
 			le32_add_cpu(&path[depth].p_idx->ei_block, shift);
-		err = ext4_ext_dirty(handle, inode, path + depth);
+		err = ext4_ext_dirty(handle, inode,
+			__unsafe_forge_single(struct ext4_ext_path *, path + depth));
 		if (err)
 			goto out;
 
@@ -5594,7 +5771,7 @@ out:
  * upon @SHIFT) by @shift blocks.
  * On success, 0 is returned, error otherwise.
  */
-static int
+__unsafe static int
 ext4_ext_shift_extents(struct inode *inode, handle_t *handle,
 		       ext4_lblk_t start, ext4_lblk_t shift,
 		       enum SHIFT_DIRECTION SHIFT)
@@ -5689,7 +5866,8 @@ again:
 		    le32_to_cpu(extent->ee_block)) {
 			/* Hole, move to the next extent */
 			if (extent < EXT_LAST_EXTENT(path[depth].p_hdr)) {
-				path[depth].p_ext++;
+				path[depth].p_ext = __unsafe_forge_single(struct ext4_extent *,
+					(struct ext4_extent *__unsafe_indexable)path[depth].p_ext + 1);
 			} else {
 				*iterator = ext4_ext_next_allocated_block(path);
 				continue;
@@ -5729,7 +5907,7 @@ again:
 			break;
 	}
 out:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ret;
 }
 
@@ -5847,7 +6025,7 @@ out_handle:
  * by len bytes.
  * Returns 0 on success, error otherwise.
  */
-static int ext4_insert_range(struct file *file, loff_t offset, loff_t len)
+__unsafe static int ext4_insert_range(struct file *file, loff_t offset, loff_t len)
 {
 	struct inode *inode = file_inode(file);
 	struct super_block *sb = inode->i_sb;
@@ -5948,7 +6126,7 @@ static int ext4_insert_range(struct file *file, loff_t offset, loff_t len)
 		}
 	}
 
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	ext4_es_remove_extent(inode, start_lblk, EXT_MAX_BLOCKS - start_lblk);
 
 	/*
@@ -5990,7 +6168,7 @@ out_handle:
  * Assumptions:
  *		All pages from requested range are locked for both inodes
  */
-int
+__unsafe int
 ext4_swap_extents(handle_t *handle, struct inode *inode1,
 		  struct inode *inode2, ext4_lblk_t lblk1, ext4_lblk_t lblk2,
 		  ext4_lblk_t count, int unwritten, int *erp)
@@ -6176,7 +6354,7 @@ errout:
  * returns 0.  Can also return negative error codes.  Derived from
  * ext4_ext_map_blocks().
  */
-int ext4_clu_mapped(struct inode *inode, ext4_lblk_t lclu)
+__unsafe int ext4_clu_mapped(struct inode *inode, ext4_lblk_t lclu)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(inode->i_sb);
 	struct ext4_ext_path *path;
@@ -6243,7 +6421,7 @@ int ext4_clu_mapped(struct inode *inode, ext4_lblk_t lclu)
 	}
 
 out:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 
 	return err ? err : mapped;
 }
@@ -6255,7 +6433,7 @@ out:
  * extent like this.  This function is called in the fast commit
  * replay path.  Returns 0 on success and error on failure.
  */
-int ext4_ext_replay_update_ex(struct inode *inode, ext4_lblk_t start,
+__unsafe int ext4_ext_replay_update_ex(struct inode *inode, ext4_lblk_t start,
 			      int len, int unwritten, ext4_fsblk_t pblk)
 {
 	struct ext4_ext_path *path;
@@ -6314,13 +6492,13 @@ int ext4_ext_replay_update_ex(struct inode *inode, ext4_lblk_t start,
 	ret = ext4_ext_dirty(NULL, inode, &path[path->p_depth]);
 	up_write(&EXT4_I(inode)->i_data_sem);
 out:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	ext4_mark_inode_dirty(NULL, inode);
 	return ret;
 }
 
 /* Try to shrink the extent tree */
-void ext4_ext_replay_shrink_inode(struct inode *inode, ext4_lblk_t end)
+__unsafe void ext4_ext_replay_shrink_inode(struct inode *inode, ext4_lblk_t end)
 {
 	struct ext4_ext_path *path = NULL;
 	struct ext4_extent *ex;
@@ -6332,7 +6510,7 @@ void ext4_ext_replay_shrink_inode(struct inode *inode, ext4_lblk_t end)
 			return;
 		ex = path[path->p_depth].p_ext;
 		if (!ex) {
-			ext4_free_ext_path(path);
+			ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 			ext4_mark_inode_dirty(NULL, inode);
 			return;
 		}
@@ -6347,12 +6525,12 @@ void ext4_ext_replay_shrink_inode(struct inode *inode, ext4_lblk_t end)
 		ext4_ext_dirty(NULL, inode, &path[path->p_depth]);
 		up_write(&EXT4_I(inode)->i_data_sem);
 		ext4_mark_inode_dirty(NULL, inode);
-		ext4_free_ext_path(path);
+		ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	}
 }
 
 /* Check if *cur is a hole and if it is, skip it */
-static int skip_hole(struct inode *inode, ext4_lblk_t *cur)
+__unsafe static int skip_hole(struct inode *inode, ext4_lblk_t *cur)
 {
 	int ret;
 	struct ext4_map_blocks map;
@@ -6370,7 +6548,7 @@ static int skip_hole(struct inode *inode, ext4_lblk_t *cur)
 }
 
 /* Count number of blocks used by this inode and update i_blocks */
-int ext4_ext_replay_set_iblocks(struct inode *inode)
+__unsafe int ext4_ext_replay_set_iblocks(struct inode *inode)
 {
 	struct ext4_ext_path *path = NULL, *path2 = NULL;
 	struct ext4_extent *ex;
@@ -6458,12 +6636,12 @@ out:
 	inode->i_blocks = numblks << (inode->i_sb->s_blocksize_bits - 9);
 	ext4_mark_inode_dirty(NULL, inode);
 cleanup:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	ext4_free_ext_path(path2);
 	return ret;
 }
 
-int ext4_ext_clear_bb(struct inode *inode)
+__unsafe int ext4_ext_clear_bb(struct inode *inode)
 {
 	struct ext4_ext_path *path = NULL;
 	struct ext4_extent *ex;
@@ -6516,7 +6694,7 @@ int ext4_ext_clear_bb(struct inode *inode)
 	}
 
 out:
-	ext4_free_ext_path(path);
+	ext4_free_ext_path(__unsafe_forge_single(struct ext4_ext_path *, path));
 	return ret < 0 ? ret : 0;
 }
 

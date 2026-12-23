@@ -99,7 +99,10 @@ int ip_forward(struct sk_buff *skb)
 	if (skb_warn_if_lro(skb))
 		goto drop;
 
-	if (!xfrm4_policy_check(NULL, XFRM_POLICY_FWD, skb)) {
+	bool policy_ok;
+
+	__unsafe { policy_ok = xfrm4_policy_check(NULL, XFRM_POLICY_FWD, skb); }
+	if (!policy_ok) {
 		SKB_DR_SET(reason, XFRM_POLICY);
 		goto drop;
 	}
@@ -108,7 +111,7 @@ int ip_forward(struct sk_buff *skb)
 		return NET_RX_SUCCESS;
 
 	skb_forward_csum(skb);
-	net = dev_net(skb->dev);
+	__unsafe { net = dev_net(skb->dev); }
 
 	/*
 	 *	According to the RFC, we must first decrease the TTL field. If
@@ -159,9 +162,11 @@ int ip_forward(struct sk_buff *skb)
 	if (READ_ONCE(net->ipv4.sysctl_ip_fwd_update_priority))
 		skb->priority = rt_tos2priority(iph->tos);
 
-	return NF_HOOK(NFPROTO_IPV4, NF_INET_FORWARD,
-		       net, NULL, skb, skb->dev, rt->dst.dev,
-		       ip_forward_finish);
+	__unsafe {
+		return NF_HOOK(NFPROTO_IPV4, NF_INET_FORWARD,
+			       net, NULL, skb, skb->dev, rt->dst.dev,
+			       ip_forward_finish);
+	}
 
 sr_failed:
 	/*

@@ -60,6 +60,8 @@ static int ext4_sync_parent(struct inode *inode)
 		dput(dentry);
 		dentry = next;
 		inode = dentry->d_inode;
+		if (unlikely(!inode))
+			break;
 
 		/*
 		 * The directory inode may have gone through rmdir by now. But
@@ -97,7 +99,7 @@ static int ext4_fsync_journal(struct inode *inode, bool datasync,
 			     bool *needs_barrier)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
-	journal_t *journal = EXT4_SB(inode->i_sb)->s_journal;
+	journal_t *__safec_nullable journal = EXT4_SB(inode->i_sb)->s_journal;
 	tid_t commit_tid = datasync ? ei->i_datasync_tid : ei->i_sync_tid;
 
 	/*
@@ -106,6 +108,9 @@ static int ext4_fsync_journal(struct inode *inode, bool datasync,
 	 */
 	if (!S_ISREG(inode->i_mode))
 		return ext4_force_commit(inode->i_sb);
+
+	if (unlikely(!journal))
+		return 0;
 
 	if (journal->j_flags & JBD2_BARRIER &&
 	    !jbd2_trans_will_send_data_barrier(journal, commit_tid))

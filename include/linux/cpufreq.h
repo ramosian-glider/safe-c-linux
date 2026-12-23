@@ -264,7 +264,7 @@ void cpufreq_disable_fast_switch(struct cpufreq_policy *policy);
 bool has_target_index(void);
 
 DECLARE_PER_CPU(unsigned long, cpufreq_pressure);
-static inline unsigned long cpufreq_get_pressure(int cpu)
+__unsafe static inline unsigned long cpufreq_get_pressure(int cpu)
 {
 	return READ_ONCE(per_cpu(cpufreq_pressure, cpu));
 }
@@ -725,7 +725,7 @@ bool cpufreq_boost_enabled(void);
 int cpufreq_boost_set_sw(struct cpufreq_policy *policy, int state);
 
 /* Find lowest freq at or above target in a table in ascending order */
-static inline int cpufreq_table_find_index_al(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_al(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -747,7 +747,7 @@ static inline int cpufreq_table_find_index_al(struct cpufreq_policy *policy,
 }
 
 /* Find lowest freq at or above target in a table in descending order */
-static inline int cpufreq_table_find_index_dl(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_dl(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -801,7 +801,7 @@ static inline int cpufreq_table_find_index_l(struct cpufreq_policy *policy,
 }
 
 /* Find highest freq at or below target in a table in ascending order */
-static inline int cpufreq_table_find_index_ah(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_ah(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -832,7 +832,7 @@ static inline int cpufreq_table_find_index_ah(struct cpufreq_policy *policy,
 }
 
 /* Find highest freq at or below target in a table in descending order */
-static inline int cpufreq_table_find_index_dh(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_dh(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -877,7 +877,7 @@ static inline int cpufreq_table_find_index_h(struct cpufreq_policy *policy,
 }
 
 /* Find closest freq to target in a table in ascending order */
-static inline int cpufreq_table_find_index_ac(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_ac(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -912,7 +912,7 @@ static inline int cpufreq_table_find_index_ac(struct cpufreq_policy *policy,
 }
 
 /* Find closest freq to target in a table in descending order */
-static inline int cpufreq_table_find_index_dc(struct cpufreq_policy *policy,
+__unsafe static inline int cpufreq_table_find_index_dc(struct cpufreq_policy *policy,
 					      unsigned int target_freq,
 					      bool efficiencies)
 {
@@ -969,16 +969,18 @@ static inline int cpufreq_table_find_index_c(struct cpufreq_policy *policy,
 	return find_index_c(policy, target_freq, policy->min, policy->max, efficiencies);
 }
 
-static inline bool cpufreq_is_in_limits(struct cpufreq_policy *policy,
+__unsafe static inline bool cpufreq_is_in_limits(struct cpufreq_policy *policy,
 					unsigned int min, unsigned int max,
 					int idx)
 {
+	struct cpufreq_frequency_table *__unsafe_indexable table;
 	unsigned int freq;
 
 	if (idx < 0)
 		return false;
 
-	freq = policy->freq_table[idx].frequency;
+	table = policy->freq_table;
+	freq = table[idx].frequency;
 
 	return freq == clamp_val(freq, min, max);
 }
@@ -1024,7 +1026,7 @@ retry:
 	return idx;
 }
 
-static inline int cpufreq_table_count_valid_entries(const struct cpufreq_policy *policy)
+__unsafe static inline int cpufreq_table_count_valid_entries(const struct cpufreq_policy *policy)
 {
 	struct cpufreq_frequency_table *pos;
 	int count = 0;
@@ -1048,7 +1050,7 @@ static inline int cpufreq_table_count_valid_entries(const struct cpufreq_policy 
  * Return:	%0 on success or a negative errno code
  */
 
-static inline int
+__unsafe static inline int
 cpufreq_table_set_inefficient(struct cpufreq_policy *policy,
 			      unsigned int frequency)
 {
@@ -1069,7 +1071,7 @@ cpufreq_table_set_inefficient(struct cpufreq_policy *policy,
 	return -EINVAL;
 }
 
-static inline int parse_perf_domain(int cpu, const char *list_name,
+__unsafe static inline int parse_perf_domain(int cpu, const char *list_name,
 				    const char *cell_name,
 				    struct of_phandle_args *args)
 {
@@ -1086,7 +1088,7 @@ static inline int parse_perf_domain(int cpu, const char *list_name,
 	return 0;
 }
 
-static inline int of_perf_domain_get_sharing_cpumask(int pcpu, const char *list_name,
+__unsafe static inline int of_perf_domain_get_sharing_cpumask(int pcpu, const char *list_name,
 						     const char *cell_name, struct cpumask *cpumask,
 						     struct of_phandle_args *pargs)
 {

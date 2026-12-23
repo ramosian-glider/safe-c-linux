@@ -161,9 +161,12 @@ static bool pci_bridge_d3_force;
 
 static int __init pcie_port_pm_setup(char *str)
 {
-	if (!strcmp(str, "off"))
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	if (!strcmp(s, "off"))
 		pci_bridge_d3_disable = true;
-	else if (!strcmp(str, "force"))
+	else if (!strcmp(s, "force"))
 		pci_bridge_d3_force = true;
 	return 1;
 }
@@ -215,7 +218,7 @@ int pci_status_get_and_clear_errors(struct pci_dev *pdev)
 EXPORT_SYMBOL_GPL(pci_status_get_and_clear_errors);
 
 #ifdef CONFIG_HAS_IOMEM
-static void __iomem *__pci_ioremap_resource(struct pci_dev *pdev, int bar,
+static void __iomem *__safec_nullable __pci_ioremap_resource(struct pci_dev *pdev, int bar,
 					    bool write_combine)
 {
 	struct resource *res = &pdev->resource[bar];
@@ -268,25 +271,32 @@ EXPORT_SYMBOL_GPL(pci_ioremap_wc_bar);
  * Returns 1 if the string matches the device, 0 if it does not and
  * a negative error code if it fails to parse the string.
  */
-static int pci_dev_str_match_path(struct pci_dev *dev, const char *path,
-				  const char **endptr)
+static int pci_dev_str_match_path(struct pci_dev *dev,
+				  const char *__null_terminated path,
+				  const char *__null_terminated *__single endptr)
 {
 	int ret;
 	unsigned int seg, bus, slot, func;
-	char *wpath, *p;
+	char *__single wpath_raw;
+	char *__null_terminated wpath;
+	char *__null_terminated __safec_nullable p;
 	char end;
 
-	*endptr = strchrnul(path, ';');
+	__unsafe {
+		*endptr = __unsafe_forge_null_terminated(const char *,
+							 strchrnul(path, ';'));
+	}
 
-	wpath = kmemdup_nul(path, *endptr - path, GFP_ATOMIC);
-	if (!wpath)
+	wpath_raw = kmemdup_nul(path, *endptr - path, GFP_ATOMIC);
+	if (!wpath_raw)
 		return -ENOMEM;
+	__unsafe { wpath = __unsafe_forge_null_terminated(char *, wpath_raw); }
 
 	while (1) {
-		p = strrchr(wpath, '/');
+		__unsafe { p = strrchr(wpath, '/'); }
 		if (!p)
 			break;
-		ret = sscanf(p, "/%x.%x%c", &slot, &func, &end);
+		__unsafe { ret = sscanf(p, "/%x.%x%c", &slot, &func, &end); }
 		if (ret != 2) {
 			ret = -EINVAL;
 			goto free_and_exit;
@@ -312,11 +322,15 @@ static int pci_dev_str_match_path(struct pci_dev *dev, const char *path,
 		*p = 0;
 	}
 
-	ret = sscanf(wpath, "%x:%x:%x.%x%c", &seg, &bus, &slot,
-		     &func, &end);
+	__unsafe {
+		ret = sscanf(wpath, "%x:%x:%x.%x%c", &seg, &bus, &slot,
+			     &func, &end);
+	}
 	if (ret != 4) {
 		seg = 0;
-		ret = sscanf(wpath, "%x:%x.%x%c", &bus, &slot, &func, &end);
+		__unsafe {
+			ret = sscanf(wpath, "%x:%x.%x%c", &bus, &slot, &func, &end);
+		}
 		if (ret != 3) {
 			ret = -EINVAL;
 			goto free_and_exit;
@@ -328,7 +342,7 @@ static int pci_dev_str_match_path(struct pci_dev *dev, const char *path,
 	       dev->devfn == PCI_DEVFN(slot, func));
 
 free_and_exit:
-	kfree(wpath);
+	__unsafe { kfree((void *)wpath); }
 	return ret;
 }
 
@@ -362,8 +376,9 @@ free_and_exit:
  * Returns 1 if the string matches the device, 0 if it does not and
  * a negative error code if the string cannot be parsed.
  */
-static int pci_dev_str_match(struct pci_dev *dev, const char *p,
-			     const char **endptr)
+static int pci_dev_str_match(struct pci_dev *dev,
+			     const char *__null_terminated p,
+			     const char *__null_terminated *__single endptr)
 {
 	int ret;
 	int count;
@@ -371,7 +386,10 @@ static int pci_dev_str_match(struct pci_dev *dev, const char *p,
 
 	if (strncmp(p, "pci:", 4) == 0) {
 		/* PCI vendor/device (subvendor/subdevice) IDs are specified */
-		p += 4;
+		__unsafe {
+			p = __unsafe_forge_null_terminated(const char *,
+							   (uintptr_t)p + 4);
+		}
 		ret = sscanf(p, "%hx:%hx:%hx:%hx%n", &vendor, &device,
 			     &subsystem_vendor, &subsystem_device, &count);
 		if (ret != 4) {
@@ -383,7 +401,10 @@ static int pci_dev_str_match(struct pci_dev *dev, const char *p,
 			subsystem_device = 0;
 		}
 
-		p += count;
+		__unsafe {
+			p = __unsafe_forge_null_terminated(const char *,
+							   (uintptr_t)p + count);
+		}
 
 		if ((!vendor || vendor == dev->vendor) &&
 		    (!device || device == dev->device) &&
@@ -714,7 +735,7 @@ u16 pci_find_dvsec_capability(struct pci_dev *dev, u16 vendor, u16 dvsec)
 }
 EXPORT_SYMBOL_GPL(pci_find_dvsec_capability);
 
-static bool pci_dev_config_accessible(struct pci_dev *dev, char *msg)
+static bool pci_dev_config_accessible(struct pci_dev *dev, const char *msg)
 {
 	u32 val;
 
@@ -899,8 +920,8 @@ void pci_request_acs(void)
 	pci_acs_enable = 1;
 }
 
-static const char *disable_acs_redir_param;
-static const char *config_acs_param;
+static const char *__null_terminated __safec_nullable disable_acs_redir_param;
+static const char *__null_terminated __safec_nullable config_acs_param;
 
 struct pci_acs {
 	u16 ctrl;
@@ -908,11 +929,12 @@ struct pci_acs {
 };
 
 static void __pci_config_acs(struct pci_dev *dev, struct pci_acs *caps,
-			     const char *p, const u16 acs_mask, const u16 acs_flags)
+			     const char *__null_terminated __safec_nullable p,
+			     const u16 acs_mask, const u16 acs_flags)
 {
 	u16 flags = acs_flags;
 	u16 mask = acs_mask;
-	char *delimit;
+	const char *__null_terminated __safec_nullable delimit;
 	int ret = 0;
 
 	if (!p)
@@ -923,24 +945,30 @@ static void __pci_config_acs(struct pci_dev *dev, struct pci_acs *caps,
 			/* Check for ACS flags */
 			delimit = strstr(p, "@");
 			if (delimit) {
+				const char *__bidi_indexable pb;
 				int end;
 				u32 shift = 0;
 
+				__unsafe {
+					pb = __unsafe_forge_bidi_indexable(
+						const char *, p,
+						delimit > p ? (size_t)(delimit - p) : 0);
+				}
 				end = delimit - p - 1;
 				mask = 0;
 				flags = 0;
 
 				while (end > -1) {
-					if (*(p + end) == '0') {
+					if (pb[end] == '0') {
 						mask |= 1 << shift;
 						shift++;
 						end--;
-					} else if (*(p + end) == '1') {
+					} else if (pb[end] == '1') {
 						mask |= 1 << shift;
 						flags |= 1 << shift;
 						shift++;
 						end--;
-					} else if ((*(p + end) == 'x') || (*(p + end) == 'X')) {
+					} else if ((pb[end] == 'x') || (pb[end] == 'X')) {
 						shift++;
 						end--;
 					} else {
@@ -1225,11 +1253,12 @@ void pci_resume_bus(struct pci_bus *bus)
 		pci_walk_bus(bus, pci_resume_one, NULL);
 }
 
-static int pci_dev_wait(struct pci_dev *dev, char *reset_type, int timeout)
+static int pci_dev_wait(struct pci_dev *dev, const char *reset_type, int timeout)
 {
 	int delay = 1;
 	bool retrain = false;
-	struct pci_dev *root, *bridge;
+	struct pci_dev *root;
+	struct pci_dev *__safec_nullable bridge = NULL;
 
 	root = pcie_find_root_port(dev);
 
@@ -1290,7 +1319,7 @@ static int pci_dev_wait(struct pci_dev *dev, char *reset_type, int timeout)
 		}
 
 		if (delay > PCI_RESET_WAIT) {
-			if (retrain) {
+			if (retrain && bridge) {
 				retrain = false;
 				if (pcie_failed_link_retrain(bridge) == 0) {
 					delay = 1;
@@ -1466,7 +1495,11 @@ static int pci_set_full_power_state(struct pci_dev *dev, bool locked)
  */
 static int __pci_dev_set_current_state(struct pci_dev *dev, void *data)
 {
-	pci_power_t state = *(pci_power_t *)data;
+	pci_power_t *__single sp;
+	pci_power_t state;
+
+	__unsafe { sp = data; }
+	state = *sp;
 
 	dev->current_state = state;
 	return 0;
@@ -1657,7 +1690,7 @@ EXPORT_SYMBOL(pci_set_power_state_locked);
 
 #define PCI_EXP_SAVE_REGS	7
 
-static struct pci_cap_saved_state *_pci_find_saved_cap(struct pci_dev *pci_dev,
+static struct pci_cap_saved_state *__safec_nullable _pci_find_saved_cap(struct pci_dev *pci_dev,
 						       u16 cap, bool extended)
 {
 	struct pci_cap_saved_state *tmp;
@@ -1683,7 +1716,7 @@ static int pci_save_pcie_state(struct pci_dev *dev)
 {
 	int i = 0;
 	struct pci_cap_saved_state *save_state;
-	u16 *cap;
+	u16 *__bidi_indexable cap;
 
 	if (!pci_is_pcie(dev))
 		return 0;
@@ -1694,7 +1727,10 @@ static int pci_save_pcie_state(struct pci_dev *dev)
 		return -ENOMEM;
 	}
 
-	cap = (u16 *)&save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(
+			u16 *, save_state->cap.data, save_state->cap.size);
+	}
 	pcie_capability_read_word(dev, PCI_EXP_DEVCTL, &cap[i++]);
 	pcie_capability_read_word(dev, PCI_EXP_LNKCTL, &cap[i++]);
 	pcie_capability_read_word(dev, PCI_EXP_SLTCTL, &cap[i++]);
@@ -1713,7 +1749,7 @@ static void pci_restore_pcie_state(struct pci_dev *dev)
 {
 	int i = 0;
 	struct pci_cap_saved_state *save_state;
-	u16 *cap;
+	u16 *__bidi_indexable cap;
 
 	/*
 	 * Restore max latencies (in the LTR capability) before enabling
@@ -1733,7 +1769,10 @@ static void pci_restore_pcie_state(struct pci_dev *dev)
 	 */
 	pci_bridge_reconfigure_ltr(dev);
 
-	cap = (u16 *)&save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(
+			u16 *, save_state->cap.data, save_state->cap.size);
+	}
 	pcie_capability_write_word(dev, PCI_EXP_DEVCTL, cap[i++]);
 	pcie_capability_write_word(dev, PCI_EXP_LNKCTL, cap[i++]);
 	pcie_capability_write_word(dev, PCI_EXP_SLTCTL, cap[i++]);
@@ -1751,13 +1790,16 @@ static void pci_restore_pcie_state(struct pci_dev *dev)
 static void pcie_update_saved_devctl(struct pci_dev *dev, u16 clear, u16 set)
 {
 	struct pci_cap_saved_state *save_state;
-	u16 *devctl;
+	u16 *__bidi_indexable devctl;
 
 	save_state = pci_find_saved_cap(dev, PCI_CAP_ID_EXP);
 	if (!save_state)
 		return;
 
-	devctl = (u16 *)&save_state->cap.data[0];
+	__unsafe {
+		devctl = __unsafe_forge_bidi_indexable(
+			u16 *, save_state->cap.data, save_state->cap.size);
+	}
 	*devctl = (*devctl & ~clear) | set;
 }
 
@@ -1765,6 +1807,7 @@ static int pci_save_pcix_state(struct pci_dev *dev)
 {
 	int pos;
 	struct pci_cap_saved_state *save_state;
+	u16 *__bidi_indexable cap;
 
 	pos = pci_find_capability(dev, PCI_CAP_ID_PCIX);
 	if (!pos)
@@ -1776,8 +1819,11 @@ static int pci_save_pcix_state(struct pci_dev *dev)
 		return -ENOMEM;
 	}
 
-	pci_read_config_word(dev, pos + PCI_X_CMD,
-			     (u16 *)save_state->cap.data);
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(
+			u16 *, save_state->cap.data, save_state->cap.size);
+	}
+	pci_read_config_word(dev, pos + PCI_X_CMD, cap);
 
 	return 0;
 }
@@ -1786,13 +1832,16 @@ static void pci_restore_pcix_state(struct pci_dev *dev)
 {
 	int i = 0, pos;
 	struct pci_cap_saved_state *save_state;
-	u16 *cap;
+	u16 *__bidi_indexable cap;
 
 	save_state = pci_find_saved_cap(dev, PCI_CAP_ID_PCIX);
 	pos = pci_find_capability(dev, PCI_CAP_ID_PCIX);
 	if (!save_state || !pos)
 		return;
-	cap = (u16 *)&save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(
+			u16 *, save_state->cap.data, save_state->cap.size);
+	}
 
 	pci_write_config_word(dev, pos + PCI_X_CMD, cap[i++]);
 }
@@ -1925,7 +1974,7 @@ struct pci_saved_state *pci_store_saved_state(struct pci_dev *dev)
 {
 	struct pci_saved_state *state;
 	struct pci_cap_saved_state *tmp;
-	struct pci_cap_saved_data *cap;
+	u8 *__bidi_indexable cap;
 	size_t size;
 
 	if (!dev->state_saved)
@@ -1943,11 +1992,14 @@ struct pci_saved_state *pci_store_saved_state(struct pci_dev *dev)
 	memcpy(state->config_space, dev->saved_config_space,
 	       sizeof(state->config_space));
 
-	cap = state->cap;
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(
+			u8 *, state->cap, size - sizeof(*state));
+	}
 	hlist_for_each_entry(tmp, &dev->saved_cap_space, next) {
 		size_t len = sizeof(struct pci_cap_saved_data) + tmp->cap.size;
-		memcpy(cap, &tmp->cap, len);
-		cap = (struct pci_cap_saved_data *)((u8 *)cap + len);
+		__unsafe { memcpy(cap, &tmp->cap, len); }
+		cap += len;
 	}
 	/* Empty cap_save terminates list */
 
@@ -1963,7 +2015,7 @@ EXPORT_SYMBOL_GPL(pci_store_saved_state);
 int pci_load_saved_state(struct pci_dev *dev,
 			 struct pci_saved_state *state)
 {
-	struct pci_cap_saved_data *cap;
+	struct pci_cap_saved_data *__single cap;
 
 	dev->state_saved = false;
 
@@ -1973,7 +2025,10 @@ int pci_load_saved_state(struct pci_dev *dev,
 	memcpy(dev->saved_config_space, state->config_space,
 	       sizeof(state->config_space));
 
-	cap = state->cap;
+	__unsafe {
+		cap = __unsafe_forge_single(struct pci_cap_saved_data *,
+					    state->cap);
+	}
 	while (cap->size) {
 		struct pci_cap_saved_state *tmp;
 
@@ -1981,9 +2036,13 @@ int pci_load_saved_state(struct pci_dev *dev,
 		if (!tmp || tmp->cap.size != cap->size)
 			return -EINVAL;
 
-		memcpy(tmp->cap.data, cap->data, tmp->cap.size);
-		cap = (struct pci_cap_saved_data *)((u8 *)cap +
-		       sizeof(struct pci_cap_saved_data) + cap->size);
+		__unsafe {
+			memcpy(tmp->cap.data, cap->data, tmp->cap.size);
+			cap = __unsafe_forge_single(
+				struct pci_cap_saved_data *,
+				(uintptr_t)cap +
+				sizeof(struct pci_cap_saved_data) + cap->size);
+		}
 	}
 
 	dev->state_saved = true;
@@ -2002,7 +2061,7 @@ int pci_load_and_free_saved_state(struct pci_dev *dev,
 {
 	int ret = pci_load_saved_state(dev, *state);
 	kfree(*state);
-	*state = NULL;
+	__unsafe { *state = NULL; }
 	return ret;
 }
 EXPORT_SYMBOL_GPL(pci_load_and_free_saved_state);
@@ -2015,10 +2074,18 @@ int __weak pcibios_enable_device(struct pci_dev *dev, int bars)
 static int pci_host_bridge_enable_device(struct pci_dev *dev)
 {
 	struct pci_host_bridge *host_bridge = pci_find_host_bridge(dev->bus);
+	int (*__safec_nullable enable_fn)(struct pci_host_bridge *, struct pci_dev *) = NULL;
 	int err;
 
-	if (host_bridge && host_bridge->enable_device) {
-		err = host_bridge->enable_device(host_bridge, dev);
+	if (host_bridge) {
+#ifdef __SAFE_C__
+		__unsafe { enable_fn = host_bridge->enable_device; }
+#else
+		enable_fn = host_bridge->enable_device;
+#endif
+	}
+	if (enable_fn) {
+		err = enable_fn(host_bridge, dev);
 		if (err)
 			return err;
 	}
@@ -2029,9 +2096,17 @@ static int pci_host_bridge_enable_device(struct pci_dev *dev)
 static void pci_host_bridge_disable_device(struct pci_dev *dev)
 {
 	struct pci_host_bridge *host_bridge = pci_find_host_bridge(dev->bus);
+	void (*__safec_nullable disable_fn)(struct pci_host_bridge *, struct pci_dev *) = NULL;
 
-	if (host_bridge && host_bridge->disable_device)
-		host_bridge->disable_device(host_bridge, dev);
+	if (host_bridge) {
+#ifdef __SAFE_C__
+		__unsafe { disable_fn = host_bridge->disable_device; }
+#else
+		disable_fn = host_bridge->disable_device;
+#endif
+	}
+	if (disable_fn)
+		disable_fn(host_bridge, dev);
 }
 
 static int do_pci_enable_device(struct pci_dev *dev, int bars)
@@ -2373,8 +2448,12 @@ static int pci_pme_wakeup(struct pci_dev *dev, void *pme_poll_reset)
  */
 void pci_pme_wakeup_bus(struct pci_bus *bus)
 {
-	if (bus)
-		pci_walk_bus(bus, pci_pme_wakeup, (void *)true);
+	if (bus) {
+		void *__single arg;
+
+		__unsafe { arg = __unsafe_forge_single(void *, (unsigned long)true); }
+		pci_walk_bus(bus, pci_pme_wakeup, arg);
+	}
 }
 
 
@@ -2431,16 +2510,21 @@ static void pci_pme_list_scan(struct work_struct *work)
 				pci_pme_wakeup(pdev, NULL);
 
 put_bridge:
-			if (bref > 0)
+			if (bdev && bref > 0)
 				pm_runtime_put(bdev);
 		} else {
 			list_del(&pme_dev->list);
 			kfree(pme_dev);
 		}
 	}
-	if (!list_empty(&pci_pme_list))
-		queue_delayed_work(system_freezable_wq, &pci_pme_work,
-				   msecs_to_jiffies(PME_TIMEOUT));
+	if (!list_empty(&pci_pme_list)) {
+		struct workqueue_struct *__safec_nullable wq;
+
+		__unsafe { wq = system_freezable_wq; }
+		if (wq)
+			queue_delayed_work(wq, &pci_pme_work,
+					   msecs_to_jiffies(PME_TIMEOUT));
+	}
 	mutex_unlock(&pci_pme_list_mutex);
 }
 
@@ -2525,10 +2609,14 @@ void pci_pme_active(struct pci_dev *dev, bool enable)
 			pme_dev->dev = dev;
 			mutex_lock(&pci_pme_list_mutex);
 			list_add(&pme_dev->list, &pci_pme_list);
-			if (list_is_singular(&pci_pme_list))
-				queue_delayed_work(system_freezable_wq,
-						   &pci_pme_work,
-						   msecs_to_jiffies(PME_TIMEOUT));
+			if (list_is_singular(&pci_pme_list)) {
+				struct workqueue_struct *__safec_nullable wq;
+
+				__unsafe { wq = system_freezable_wq; }
+				if (wq)
+					queue_delayed_work(wq, &pci_pme_work,
+							   msecs_to_jiffies(PME_TIMEOUT));
+			}
 			mutex_unlock(&pci_pme_list_mutex);
 		} else {
 			mutex_lock(&pci_pme_list_mutex);
@@ -2543,7 +2631,11 @@ void pci_pme_active(struct pci_dev *dev, bool enable)
 		}
 	}
 
-	pci_dbg(dev, "PME# %s\n", enable ? "enabled" : "disabled");
+	{
+		const char *__null_terminated state = enable ? "enabled" : "disabled";
+
+		pci_dbg(dev, "PME# %s\n", state);
+	}
 }
 EXPORT_SYMBOL(pci_pme_active);
 
@@ -2815,8 +2907,10 @@ bool pci_dev_run_wake(struct pci_dev *dev)
 		return true;
 
 	while (bus->parent) {
-		struct pci_dev *bridge = bus->self;
+		struct pci_dev *__safec_nullable bridge = bus->self;
 
+		if (!bridge)
+			break;
 		if (device_can_wakeup(&bridge->dev))
 			return true;
 
@@ -3102,7 +3196,9 @@ bool pci_bridge_d3_possible(struct pci_dev *bridge)
 
 static int pci_dev_check_d3cold(struct pci_dev *dev, void *data)
 {
-	bool *d3cold_ok = data;
+	bool *__single d3cold_ok;
+
+	__unsafe { d3cold_ok = data; }
 
 	if (/* The device needs to be allowed to go D3cold ... */
 	    dev->no_d3cold || !dev->d3cold_allowed ||
@@ -3152,8 +3248,12 @@ void pci_bridge_d3_update(struct pci_dev *dev)
 	 * If D3 is currently not allowed for the bridge, checking the device
 	 * first may allow us to skip checking its siblings.
 	 */
-	if (!remove)
-		pci_dev_check_d3cold(dev, &d3cold_ok);
+	if (!remove) {
+		void *arg;
+
+		__unsafe { arg = &d3cold_ok; }
+		pci_dev_check_d3cold(dev, arg);
+	}
 
 	/*
 	 * If D3 is currently not allowed for the bridge, this may be caused
@@ -3161,9 +3261,13 @@ void pci_bridge_d3_update(struct pci_dev *dev)
 	 * so we need to go through all children to find out if one of them
 	 * continues to block D3.
 	 */
-	if (d3cold_ok && !bridge->bridge_d3)
-		pci_walk_bus(bridge->subordinate, pci_dev_check_d3cold,
-			     &d3cold_ok);
+	if (d3cold_ok && !bridge->bridge_d3) {
+		void *arg;
+
+		__unsafe { arg = &d3cold_ok; }
+		if (bridge->subordinate)
+			pci_walk_bus(bridge->subordinate, pci_dev_check_d3cold, arg);
+	}
 
 	if (bridge->bridge_d3 != d3cold_ok) {
 		bridge->bridge_d3 = d3cold_ok;
@@ -3254,20 +3358,24 @@ void pci_pm_init(struct pci_dev *dev)
 		if (pmc & PCI_PM_CAP_D2)
 			dev->d2_support = true;
 
-		if (dev->d1_support || dev->d2_support)
-			pci_info(dev, "supports%s%s\n",
-				   dev->d1_support ? " D1" : "",
-				   dev->d2_support ? " D2" : "");
+		if (dev->d1_support || dev->d2_support) {
+			const char *__null_terminated d1 = dev->d1_support ? " D1" : "";
+			const char *__null_terminated d2 = dev->d2_support ? " D2" : "";
+
+			pci_info(dev, "supports%s%s\n", d1, d2);
+		}
 	}
 
 	pmc &= PCI_PM_CAP_PME_MASK;
 	if (pmc) {
+		const char *__null_terminated d0 = (pmc & PCI_PM_CAP_PME_D0) ? " D0" : "";
+		const char *__null_terminated d1 = (pmc & PCI_PM_CAP_PME_D1) ? " D1" : "";
+		const char *__null_terminated d2 = (pmc & PCI_PM_CAP_PME_D2) ? " D2" : "";
+		const char *__null_terminated d3h = (pmc & PCI_PM_CAP_PME_D3hot) ? " D3hot" : "";
+		const char *__null_terminated d3c = (pmc & PCI_PM_CAP_PME_D3cold) ? " D3cold" : "";
+
 		pci_info(dev, "PME# supported from%s%s%s%s%s\n",
-			 (pmc & PCI_PM_CAP_PME_D0) ? " D0" : "",
-			 (pmc & PCI_PM_CAP_PME_D1) ? " D1" : "",
-			 (pmc & PCI_PM_CAP_PME_D2) ? " D2" : "",
-			 (pmc & PCI_PM_CAP_PME_D3hot) ? " D3hot" : "",
-			 (pmc & PCI_PM_CAP_PME_D3cold) ? " D3cold" : "");
+			 d0, d1, d2, d3h, d3c);
 		dev->pme_support = FIELD_GET(PCI_PM_CAP_PME_MASK, pmc);
 		dev->pme_poll = true;
 		/*
@@ -3323,7 +3431,7 @@ static unsigned long pci_ea_flags(struct pci_dev *dev, u8 prop)
 	return flags;
 }
 
-static struct resource *pci_ea_get_resource(struct pci_dev *dev, u8 bei,
+static struct resource *__safec_nullable pci_ea_get_resource(struct pci_dev *dev, u8 bei,
 					    u8 prop)
 {
 	if (bei <= PCI_EA_BEI_BAR5 && prop <= PCI_EA_P_IO)
@@ -3344,7 +3452,7 @@ static struct resource *pci_ea_get_resource(struct pci_dev *dev, u8 bei,
 static int pci_ea_read(struct pci_dev *dev, int offset)
 {
 	struct resource *res;
-	const char *res_name;
+	const char *__null_terminated res_name;
 	int ent_size, ent_offset = offset;
 	resource_size_t start, end;
 	unsigned long flags;
@@ -3734,6 +3842,8 @@ bool pci_acs_path_enabled(struct pci_dev *start,
 		if (pci_is_root_bus(pdev->bus))
 			return (end == NULL);
 
+		if (!pdev->bus->self)
+			return false;
 		parent = pdev->bus->self;
 	} while (pdev != end);
 
@@ -3823,7 +3933,7 @@ int pci_enable_atomic_ops_to_root(struct pci_dev *dev, u32 cap_mask)
 		return -EINVAL;
 
 	bridge = pci_upstream_bridge(dev);
-	while (bridge != root) {
+	while (bridge && bridge != root) {
 		switch (pci_pcie_type(bridge)) {
 		case PCI_EXP_TYPE_UPSTREAM:
 			/* Upstream ports must not block AtomicOps on egress */
@@ -4195,8 +4305,9 @@ static void __pci_set_master(struct pci_dev *dev, bool enable)
 	else
 		cmd = old_cmd & ~PCI_COMMAND_MASTER;
 	if (cmd != old_cmd) {
-		pci_dbg(dev, "%s bus mastering\n",
-			enable ? "enabling" : "disabling");
+		const char *__null_terminated verb = enable ? "enabling" : "disabling";
+
+		pci_dbg(dev, "%s bus mastering\n", verb);
 		pci_write_config_word(dev, PCI_COMMAND, cmd);
 	}
 	dev->is_busmaster = enable;
@@ -4867,12 +4978,14 @@ int pci_bridge_wait_for_secondary_bus(struct pci_dev *dev, char *reset_type)
 		return 0;
 
 	if (pcie_get_speed_cap(dev) <= PCIE_SPEED_5_0GT) {
+		const char *__null_terminated rtype;
 		u16 status;
 
+		__unsafe { rtype = __unsafe_forge_null_terminated(const char *, reset_type); }
 		pci_dbg(dev, "waiting %d ms for downstream link\n", delay);
 		msleep(delay);
 
-		if (!pci_dev_wait(child, reset_type, PCI_RESET_WAIT - delay))
+		if (!pci_dev_wait(child, rtype, PCI_RESET_WAIT - delay))
 			return 0;
 
 		/*
@@ -4887,7 +5000,7 @@ int pci_bridge_wait_for_secondary_bus(struct pci_dev *dev, char *reset_type)
 		if (!(status & PCI_EXP_LNKSTA_DLLLA))
 			return -ENOTTY;
 
-		return pci_dev_wait(child, reset_type,
+		return pci_dev_wait(child, rtype,
 				    PCIE_RESET_READY_POLL_MS - PCI_RESET_WAIT);
 	}
 
@@ -4899,8 +5012,13 @@ int pci_bridge_wait_for_secondary_bus(struct pci_dev *dev, char *reset_type)
 		return -ENOTTY;
 	}
 
-	return pci_dev_wait(child, reset_type,
-			    PCIE_RESET_READY_POLL_MS - delay);
+	{
+		const char *__null_terminated rtype;
+
+		__unsafe { rtype = __unsafe_forge_null_terminated(const char *, reset_type); }
+		return pci_dev_wait(child, rtype,
+				    PCIE_RESET_READY_POLL_MS - delay);
+	}
 }
 
 void pci_reset_secondary_bus(struct pci_dev *dev)
@@ -4953,7 +5071,9 @@ int pci_bridge_secondary_bus_reset(struct pci_dev *dev)
 			      __builtin_return_address(0));
 	pcibios_reset_secondary_bus(dev);
 
-	return pci_bridge_wait_for_secondary_bus(dev, "bus reset");
+	__unsafe {
+		return pci_bridge_wait_for_secondary_bus(dev, (char *)"bus reset");
+	}
 }
 EXPORT_SYMBOL_GPL(pci_bridge_secondary_bus_reset);
 
@@ -5242,12 +5362,20 @@ int __pci_reset_function_locked(struct pci_dev *dev)
 			return -ENOTTY;
 
 		method = &pci_reset_fn_methods[m];
-		pci_dbg(dev, "reset via %s\n", method->name);
-		rc = method->reset_fn(dev, PCI_RESET_DO_RESET);
-		if (!rc)
-			return 0;
+		{
+			const char *__null_terminated mname;
 
-		pci_dbg(dev, "%s failed with %d\n", method->name, rc);
+			__unsafe {
+				mname = __unsafe_forge_null_terminated(
+					const char *, method->name);
+			}
+			pci_dbg(dev, "reset via %s\n", mname);
+			rc = method->reset_fn(dev, PCI_RESET_DO_RESET);
+			if (!rc)
+				return 0;
+
+			pci_dbg(dev, "%s failed with %d\n", mname, rc);
+		}
 		if (rc != -ENOTTY)
 			return rc;
 	}
@@ -5572,7 +5700,9 @@ static void pci_bus_restore_locked(struct pci_bus *bus)
 	list_for_each_entry(dev, &bus->devices, bus_list) {
 		pci_dev_restore(dev);
 		if (dev->subordinate) {
-			pci_bridge_wait_for_secondary_bus(dev, "bus reset");
+			__unsafe {
+				pci_bridge_wait_for_secondary_bus(dev, (char *)"bus reset");
+			}
 			pci_bus_restore_locked(dev->subordinate);
 		}
 	}
@@ -5609,7 +5739,9 @@ static void pci_slot_restore_locked(struct pci_slot *slot)
 			continue;
 		pci_dev_restore(dev);
 		if (dev->subordinate) {
-			pci_bridge_wait_for_secondary_bus(dev, "slot reset");
+			__unsafe {
+				pci_bridge_wait_for_secondary_bus(dev, (char *)"slot reset");
+			}
 			pci_bus_restore_locked(dev->subordinate);
 		}
 	}
@@ -5720,7 +5852,10 @@ static int pci_try_reset_bus(struct pci_bus *bus)
 	if (pci_bus_trylock(bus)) {
 		pci_bus_save_and_disable_locked(bus);
 		might_sleep();
-		rc = pci_bridge_secondary_bus_reset(bus->self);
+		if (bus->self)
+			rc = pci_bridge_secondary_bus_reset(bus->self);
+		else
+			rc = -ENOTTY;
 		pci_bus_restore_locked(bus);
 		pci_bus_unlock(bus);
 	} else
@@ -5813,8 +5948,10 @@ EXPORT_SYMBOL_GPL(pci_probe_reset_bus);
  */
 int pci_reset_bus(struct pci_dev *pdev)
 {
-	return (!pci_probe_reset_slot(pdev->slot)) ?
-	    pci_try_reset_slot(pdev->slot) : pci_try_reset_bus(pdev->bus);
+	struct pci_slot *slot = pdev->slot;
+
+	return (slot && !pci_probe_reset_slot(slot)) ?
+	    pci_try_reset_slot(slot) : pci_try_reset_bus(pdev->bus);
 }
 EXPORT_SYMBOL_GPL(pci_reset_bus);
 
@@ -6233,9 +6370,9 @@ void __pcie_print_link_status(struct pci_dev *dev, bool verbose)
 {
 	enum pcie_link_width width, width_cap;
 	enum pci_bus_speed speed, speed_cap;
-	struct pci_dev *limiting_dev = NULL;
+	struct pci_dev *__single __safec_nullable limiting_dev = NULL;
 	u32 bw_avail, bw_cap;
-	char *flit_mode = "";
+	const char *__null_terminated flit_mode = "";
 
 	bw_cap = pcie_bandwidth_capable(dev, &speed_cap, &width_cap);
 	bw_avail = pcie_bandwidth_available(dev, &limiting_dev, &speed, &width);
@@ -6286,7 +6423,7 @@ int pci_select_bars(struct pci_dev *dev, unsigned long flags)
 EXPORT_SYMBOL(pci_select_bars);
 
 /* Some architectures require additional programming to enable VGA */
-static arch_set_vga_state_t arch_set_vga_state;
+static arch_set_vga_state_t __safec_nullable arch_set_vga_state;
 
 void __init pci_register_set_vga_state(arch_set_vga_state_t func)
 {
@@ -6496,7 +6633,7 @@ void __weak pci_resource_to_user(const struct pci_dev *dev, int bar,
 	*end = rsrc->end;
 }
 
-static char *resource_alignment_param;
+static char *__null_terminated __safec_nullable resource_alignment_param;
 static DEFINE_SPINLOCK(resource_alignment_lock);
 
 /**
@@ -6512,13 +6649,15 @@ static resource_size_t pci_specified_resource_alignment(struct pci_dev *dev,
 {
 	int align_order, count;
 	resource_size_t align = pcibios_default_alignment();
-	const char *p;
+	const char *__null_terminated __safec_nullable p_opt;
+	const char *__null_terminated p;
 	int ret;
 
 	spin_lock(&resource_alignment_lock);
-	p = resource_alignment_param;
-	if (!p || !*p)
+	p_opt = resource_alignment_param;
+	if (!p_opt || !*p_opt)
 		goto out;
+	p = p_opt;
 	if (pci_has_flag(PCI_PROBE_ONLY)) {
 		align = 0;
 		pr_info_once("PCI: Ignoring requested alignments (PCI_PROBE_ONLY)\n");
@@ -6527,12 +6666,25 @@ static resource_size_t pci_specified_resource_alignment(struct pci_dev *dev,
 
 	while (*p) {
 		count = 0;
-		if (sscanf(p, "%d%n", &align_order, &count) == 1 &&
-		    p[count] == '@') {
-			p += count + 1;
-			if (align_order > 63) {
-				pr_err("PCI: Invalid requested alignment (order %d)\n",
-				       align_order);
+		if (sscanf(p, "%d%n", &align_order, &count) == 1 && count >= 0) {
+			const char *__bidi_indexable pb;
+
+			__unsafe {
+				pb = __unsafe_forge_bidi_indexable(
+					const char *, p, (size_t)count + 1);
+			}
+			if (pb[count] == '@') {
+				__unsafe {
+					p = __unsafe_forge_null_terminated(
+						const char *,
+						(uintptr_t)p + count + 1);
+				}
+				if (align_order > 63) {
+					pr_err("PCI: Invalid requested alignment (order %d)\n",
+					       align_order);
+					align_order = PAGE_SHIFT;
+				}
+			} else {
 				align_order = PAGE_SHIFT;
 			}
 		} else {
@@ -6698,14 +6850,18 @@ static ssize_t resource_alignment_show(const struct bus_type *bus, char *buf)
 static ssize_t resource_alignment_store(const struct bus_type *bus,
 					const char *buf, size_t count)
 {
-	char *param, *old, *end;
+	char *__single param_raw;
+	char *__null_terminated param;
+	char *__null_terminated __safec_nullable old;
+	char *__null_terminated __safec_nullable end;
 
 	if (count >= (PAGE_SIZE - 1))
 		return -EINVAL;
 
-	param = kstrndup(buf, count, GFP_KERNEL);
-	if (!param)
+	param_raw = kstrndup(buf, count, GFP_KERNEL);
+	if (!param_raw)
 		return -ENOMEM;
+	__unsafe { param = __unsafe_forge_null_terminated(char *, param_raw); }
 
 	end = strchr(param, '\n');
 	if (end)
@@ -6716,12 +6872,12 @@ static ssize_t resource_alignment_store(const struct bus_type *bus,
 	if (strlen(param)) {
 		resource_alignment_param = param;
 	} else {
-		kfree(param);
+		__unsafe { kfree((void *)param); }
 		resource_alignment_param = NULL;
 	}
 	spin_unlock(&resource_alignment_lock);
 
-	kfree(old);
+	__unsafe { kfree((void *)old); }
 
 	return count;
 }
@@ -6857,14 +7013,32 @@ int __weak pci_ext_cfg_avail(void)
 	return 1;
 }
 
-static int __init pci_setup(char *str)
+static int __init pci_setup(char *str_raw)
 {
+	char *__null_terminated __safec_nullable str;
+
+	__unsafe { str = __unsafe_forge_null_terminated(char *, str_raw); }
 	while (str) {
-		char *k = strchr(str, ',');
+		char *__null_terminated __safec_nullable k = strchr(str, ',');
 		if (k)
 			*k++ = 0;
-		if (*str && (str = pcibios_setup(str)) && *str) {
-			if (!pci_setup_cardbus(str)) {
+		if (*str) {
+			char *__single next_raw;
+
+			__unsafe {
+				next_raw = pcibios_setup(
+					__unsafe_forge_single(char *, str));
+				str = __unsafe_forge_null_terminated(char *, next_raw);
+			}
+		}
+		if (str && *str) {
+			int cardbus_ret;
+
+			__unsafe {
+				cardbus_ret = pci_setup_cardbus(
+					__unsafe_forge_single(char *, str));
+			}
+			if (!cardbus_ret) {
 				/* Function handled the parameters */
 			} else if (!strcmp(str, "nomsi")) {
 				pci_no_msi();
@@ -6876,9 +7050,13 @@ static int __init pci_setup(char *str)
 			} else if (!strcmp(str, "earlydump")) {
 				pci_early_dump = true;
 			} else if (!strncmp(str, "realloc=", 8)) {
-				pci_realloc_get_opt(str + 8);
+				__unsafe {
+					pci_realloc_get_opt(
+						__unsafe_forge_single(
+							char *, (uintptr_t)str + 8));
+				}
 			} else if (!strncmp(str, "realloc", 7)) {
-				pci_realloc_get_opt("on");
+				__unsafe { pci_realloc_get_opt((char *)"on"); }
 			} else if (!strcmp(str, "nodomains")) {
 				pci_no_domains();
 			} else if (!strncmp(str, "noari", 5)) {
@@ -6886,21 +7064,68 @@ static int __init pci_setup(char *str)
 			} else if (!strncmp(str, "notph", 5)) {
 				pci_no_tph();
 			} else if (!strncmp(str, "resource_alignment=", 19)) {
-				resource_alignment_param = str + 19;
+				__unsafe {
+					resource_alignment_param =
+						__unsafe_forge_null_terminated(
+							char *, (uintptr_t)str + 19);
+				}
 			} else if (!strncmp(str, "ecrc=", 5)) {
-				pcie_ecrc_get_policy(str + 5);
+				__unsafe {
+					pcie_ecrc_get_policy(
+						__unsafe_forge_single(
+							char *, (uintptr_t)str + 5));
+				}
 			} else if (!strncmp(str, "hpiosize=", 9)) {
-				pci_hotplug_io_size = memparse(str + 9, &str);
+				char *__single endp;
+
+				__unsafe {
+					pci_hotplug_io_size = memparse(
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 9),
+						&endp);
+					str = __unsafe_forge_null_terminated(char *, endp);
+				}
 			} else if (!strncmp(str, "hpmmiosize=", 11)) {
-				pci_hotplug_mmio_size = memparse(str + 11, &str);
+				char *__single endp;
+
+				__unsafe {
+					pci_hotplug_mmio_size = memparse(
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 11),
+						&endp);
+					str = __unsafe_forge_null_terminated(char *, endp);
+				}
 			} else if (!strncmp(str, "hpmmioprefsize=", 15)) {
-				pci_hotplug_mmio_pref_size = memparse(str + 15, &str);
+				char *__single endp;
+
+				__unsafe {
+					pci_hotplug_mmio_pref_size = memparse(
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 15),
+						&endp);
+					str = __unsafe_forge_null_terminated(char *, endp);
+				}
 			} else if (!strncmp(str, "hpmemsize=", 10)) {
-				pci_hotplug_mmio_size = memparse(str + 10, &str);
+				char *__single endp;
+
+				__unsafe {
+					pci_hotplug_mmio_size = memparse(
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 10),
+						&endp);
+					str = __unsafe_forge_null_terminated(char *, endp);
+				}
 				pci_hotplug_mmio_pref_size = pci_hotplug_mmio_size;
 			} else if (!strncmp(str, "hpbussize=", 10)) {
-				pci_hotplug_bus_size =
-					simple_strtoul(str + 10, &str, 0);
+				char *__single endp;
+
+				__unsafe {
+					pci_hotplug_bus_size = simple_strtoul(
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 10),
+						&endp, 0);
+					str = __unsafe_forge_null_terminated(char *, endp);
+				}
 				if (pci_hotplug_bus_size > 0xff)
 					pci_hotplug_bus_size = DEFAULT_HOTPLUG_BUS_SIZE;
 			} else if (!strncmp(str, "pcie_bus_tune_off", 17)) {
@@ -6914,9 +7139,17 @@ static int __init pci_setup(char *str)
 			} else if (!strncmp(str, "pcie_scan_all", 13)) {
 				pci_add_flags(PCI_SCAN_ALL_PCIE_DEVS);
 			} else if (!strncmp(str, "disable_acs_redir=", 18)) {
-				disable_acs_redir_param = str + 18;
+				__unsafe {
+					disable_acs_redir_param =
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 18);
+				}
 			} else if (!strncmp(str, "config_acs=", 11)) {
-				config_acs_param = str + 11;
+				__unsafe {
+					config_acs_param =
+						__unsafe_forge_null_terminated(
+							const char *, (uintptr_t)str + 11);
+				}
 			} else {
 				pr_err("PCI: Unknown option `%s'\n", str);
 			}
@@ -6938,10 +7171,14 @@ early_param("pci", pci_setup);
  */
 static int __init pci_realloc_setup_params(void)
 {
-	resource_alignment_param = kstrdup(resource_alignment_param,
-					   GFP_KERNEL);
-	disable_acs_redir_param = kstrdup(disable_acs_redir_param, GFP_KERNEL);
-	config_acs_param = kstrdup(config_acs_param, GFP_KERNEL);
+	__unsafe {
+		resource_alignment_param = __unsafe_forge_null_terminated(
+			char *, kstrdup(resource_alignment_param, GFP_KERNEL));
+		disable_acs_redir_param = __unsafe_forge_null_terminated(
+			const char *, kstrdup(disable_acs_redir_param, GFP_KERNEL));
+		config_acs_param = __unsafe_forge_null_terminated(
+			const char *, kstrdup(config_acs_param, GFP_KERNEL));
+	}
 
 	return 0;
 }

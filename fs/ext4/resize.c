@@ -130,7 +130,28 @@ static ext4_grpblk_t ext4_group_overhead_blocks(struct super_block *sb,
 #define outside(b, first, last)	((b) < (first) || (b) >= (last))
 #define inside(b, first, last)	((b) >= (first) && (b) < (last))
 
-static int verify_group_input(struct super_block *sb,
+__unsafe static inline struct buffer_head *
+ext4_gdb_rcu(struct ext4_sb_info *sbi, unsigned long idx)
+{
+	struct buffer_head *__single *__bidi_indexable gdt;
+	struct buffer_head *bh;
+
+	rcu_read_lock();
+	gdt = __unsafe_forge_bidi_indexable(struct buffer_head *__single *,
+			rcu_dereference(sbi->s_group_desc),
+			(size_t)(idx + 1) * sizeof(*gdt));
+	bh = gdt[idx];
+	rcu_read_unlock();
+	return bh;
+}
+
+__unsafe static inline __le32 *__bidi_indexable
+ext4_resize_bh_le32(struct buffer_head *bh)
+{
+	return __unsafe_forge_bidi_indexable(__le32 *, bh->b_data, bh->b_size);
+}
+
+__unsafe static int verify_group_input(struct super_block *sb,
 			      struct ext4_new_group_data *input)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -233,7 +254,7 @@ static int verify_group_input(struct super_block *sb,
  *
  * Returns NULL on failure otherwise address of the allocated structure.
  */
-static struct ext4_new_flex_group_data *alloc_flex_gd(unsigned int flexbg_size,
+__unsafe static struct ext4_new_flex_group_data *alloc_flex_gd(unsigned int flexbg_size,
 				ext4_group_t o_group, ext4_group_t n_group)
 {
 	ext4_group_t last_group;
@@ -297,11 +318,12 @@ static void free_flex_gd(struct ext4_new_flex_group_data *flex_gd)
  * Returns 0 on a successful allocation of the metadata blocks in the
  * block group.
  */
-static int ext4_alloc_group_tables(struct super_block *sb,
+__unsafe static int ext4_alloc_group_tables(struct super_block *sb,
 				struct ext4_new_flex_group_data *flex_gd,
 				unsigned int flexbg_size)
 {
-	struct ext4_new_group_data *group_data = flex_gd->groups;
+	struct ext4_new_group_data *__bidi_indexable group_data;
+	__u16 *__bidi_indexable bg_flags;
 	ext4_fsblk_t start_blk;
 	ext4_fsblk_t last_blk;
 	ext4_group_t src_group;
@@ -314,7 +336,13 @@ static int ext4_alloc_group_tables(struct super_block *sb,
 	__u16 uninit_mask = (flexbg_size > 1) ? ~EXT4_BG_BLOCK_UNINIT : ~0;
 	int i;
 
-	BUG_ON(flex_gd->count == 0 || group_data == NULL);
+	BUG_ON(flex_gd->count == 0 || flex_gd->groups == NULL);
+	group_data = __unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+			flex_gd->groups,
+			(size_t)flex_gd->count * sizeof(*group_data));
+	bg_flags = __unsafe_forge_bidi_indexable(__u16 *,
+			flex_gd->bg_flags,
+			(size_t)flex_gd->count * sizeof(*bg_flags));
 
 	src_group = group_data[0].group;
 	last_group  = src_group + flex_gd->count - 1;
@@ -350,7 +378,7 @@ next_group:
 		group = ext4_get_group_number(sb, start_blk - 1);
 		group -= group_data[0].group;
 		group_data[group].mdata_blocks++;
-		flex_gd->bg_flags[group] &= uninit_mask;
+		bg_flags[group] &= uninit_mask;
 	}
 
 	/* Allocate inode bitmaps */
@@ -361,7 +389,7 @@ next_group:
 		group = ext4_get_group_number(sb, start_blk - 1);
 		group -= group_data[0].group;
 		group_data[group].mdata_blocks++;
-		flex_gd->bg_flags[group] &= uninit_mask;
+		bg_flags[group] &= uninit_mask;
 	}
 
 	/* Allocate inode tables */
@@ -377,14 +405,14 @@ next_group:
 		group -= group_data[0].group;
 
 		if (start_blk + itb > next_group_start) {
-			flex_gd->bg_flags[group + 1] &= uninit_mask;
+			bg_flags[group + 1] &= uninit_mask;
 			overhead = start_blk + itb - next_group_start;
 			group_data[group + 1].mdata_blocks += overhead;
 			itb -= overhead;
 		}
 
 		group_data[group].mdata_blocks += itb;
-		flex_gd->bg_flags[group] &= uninit_mask;
+		bg_flags[group] &= uninit_mask;
 		start_blk += EXT4_SB(sb)->s_itb_per_group;
 	}
 
@@ -416,10 +444,10 @@ next_group:
 	return 0;
 }
 
-static struct buffer_head *bclean(handle_t *handle, struct super_block *sb,
+__unsafe static struct buffer_head *bclean(handle_t *handle, struct super_block *sb,
 				  ext4_fsblk_t blk)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	int err;
 
 	bh = ext4_sb_getblk(sb, blk);
@@ -431,7 +459,15 @@ static struct buffer_head *bclean(handle_t *handle, struct super_block *sb,
 		brelse(bh);
 		bh = ERR_PTR(err);
 	} else {
+#ifdef __SAFE_C__
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(char *, bh->b_data,
+							     sb->s_blocksize),
+			       0, sb->s_blocksize);
+		}
+#else
 		memset(bh->b_data, 0, sb->s_blocksize);
+#endif
 		set_buffer_uptodate(bh);
 	}
 
@@ -453,11 +489,18 @@ static int ext4_resize_ensure_credits_batch(handle_t *handle, int credits)
  * @handle: journal handle
  * @flex_gd: flex group data
  */
-static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
+__unsafe static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
 			struct ext4_new_flex_group_data *flex_gd,
 			ext4_fsblk_t first_cluster, ext4_fsblk_t last_cluster)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
+	struct ext4_new_group_data *__bidi_indexable groups =
+		__unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+				flex_gd->groups,
+				(size_t)flex_gd->count * sizeof(*groups));
+	__u16 *__bidi_indexable bg_flags =
+		__unsafe_forge_bidi_indexable(__u16 *, flex_gd->bg_flags,
+				(size_t)flex_gd->count * sizeof(*bg_flags));
 	ext4_group_t count = last_cluster - first_cluster + 1;
 	ext4_group_t count2;
 
@@ -471,13 +514,13 @@ static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
 
 		group = ext4_get_group_number(sb, EXT4_C2B(sbi, first_cluster));
 		start = EXT4_B2C(sbi, ext4_group_first_block_no(sb, group));
-		group -= flex_gd->groups[0].group;
+		group -= groups[0].group;
 
 		count2 = EXT4_CLUSTERS_PER_GROUP(sb) - (first_cluster - start);
 		if (count2 > count)
 			count2 = count;
 
-		if (flex_gd->bg_flags[group] & EXT4_BG_BLOCK_UNINIT) {
+		if (bg_flags[group] & EXT4_BG_BLOCK_UNINIT) {
 			BUG_ON(flex_gd->count > 1);
 			continue;
 		}
@@ -486,7 +529,7 @@ static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
 		if (err < 0)
 			return err;
 
-		bh = ext4_sb_getblk(sb, flex_gd->groups[group].block_bitmap);
+		bh = ext4_sb_getblk(sb, groups[group].block_bitmap);
 		if (unlikely(!bh))
 			return -ENOMEM;
 
@@ -499,7 +542,15 @@ static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
 		}
 		ext4_debug("mark block bitmap %#04llx (+%llu/%u)\n",
 			   first_cluster, first_cluster - start, count2);
+#ifdef __SAFE_C__
+		__unsafe {
+			mb_set_bits(__unsafe_forge_bidi_indexable(char *, bh->b_data,
+								  bh->b_size),
+				    first_cluster - start, count2);
+		}
+#else
 		mb_set_bits(bh->b_data, first_cluster - start, count2);
+#endif
 
 		err = ext4_handle_dirty_metadata(handle, NULL, bh);
 		brelse(bh);
@@ -524,7 +575,7 @@ static int set_flexbg_block_bitmap(struct super_block *sb, handle_t *handle,
  *  2. allocate group tables in block bitmaps, that is, set bits in block
  *     bitmap for blocks taken by group tables.
  */
-static int setup_new_flex_group_blocks(struct super_block *sb,
+__unsafe static int setup_new_flex_group_blocks(struct super_block *sb,
 				struct ext4_new_flex_group_data *flex_gd)
 {
 	int group_table_count[] = {1, 1, EXT4_SB(sb)->s_itb_per_group};
@@ -532,16 +583,21 @@ static int setup_new_flex_group_blocks(struct super_block *sb,
 	ext4_fsblk_t block;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_super_block *es = sbi->s_es;
-	struct ext4_new_group_data *group_data = flex_gd->groups;
-	__u16 *bg_flags = flex_gd->bg_flags;
+	struct ext4_new_group_data *__bidi_indexable group_data;
+	__u16 *__bidi_indexable bg_flags;
 	handle_t *handle;
 	ext4_group_t group, count;
 	struct buffer_head *bh = NULL;
 	int reserved_gdb, i, j, err = 0, err2;
 	int meta_bg;
 
-	BUG_ON(!flex_gd->count || !group_data ||
-	       group_data[0].group != sbi->s_groups_count);
+	BUG_ON(!flex_gd->count || !flex_gd->groups ||
+	       flex_gd->groups[0].group != sbi->s_groups_count);
+	group_data = __unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+			flex_gd->groups,
+			(size_t)flex_gd->count * sizeof(*group_data));
+	bg_flags = __unsafe_forge_bidi_indexable(__u16 *, flex_gd->bg_flags,
+			(size_t)flex_gd->count * sizeof(*bg_flags));
 
 	reserved_gdb = le16_to_cpu(es->s_reserved_gdt_blocks);
 	meta_bg = ext4_has_feature_meta_bg(sb);
@@ -588,8 +644,19 @@ static int setup_new_flex_group_blocks(struct super_block *sb,
 				brelse(gdb);
 				goto out;
 			}
-			memcpy(gdb->b_data, sbi_array_rcu_deref(sbi,
-				s_group_desc, j)->b_data, gdb->b_size);
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(__unsafe_forge_bidi_indexable(char *, gdb->b_data,
+								     gdb->b_size),
+				       __unsafe_forge_bidi_indexable(char *,
+								     ext4_gdb_rcu(sbi, j)->b_data,
+								     gdb->b_size),
+				       gdb->b_size);
+			}
+#else
+			memcpy(gdb->b_data, ext4_gdb_rcu(sbi, j)->b_data,
+			       gdb->b_size);
+#endif
 			set_buffer_uptodate(gdb);
 
 			err = ext4_handle_dirty_metadata(handle, NULL, gdb);
@@ -643,8 +710,16 @@ handle_bb:
 		if (overhead != 0) {
 			ext4_debug("mark backup superblock %#04llx (+0)\n",
 				   start);
+#ifdef __SAFE_C__
+			__unsafe {
+				mb_set_bits(__unsafe_forge_bidi_indexable(char *, bh->b_data,
+									  bh->b_size),
+					    0, EXT4_NUM_B2C(sbi, overhead));
+			}
+#else
 			mb_set_bits(bh->b_data, 0,
 				      EXT4_NUM_B2C(sbi, overhead));
+#endif
 		}
 		ext4_mark_bitmap_end(EXT4_B2C(sbi, group_data[i].blocks_count),
 				     sb->s_blocksize * 8, bh->b_data);
@@ -771,7 +846,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_list_backups);
  * It is assumed that they are stored in group order.  Returns the number of
  * groups in current filesystem that have BACKUPS, or -ve error code.
  */
-static int verify_reserved_gdb(struct super_block *sb,
+__unsafe static int verify_reserved_gdb(struct super_block *sb,
 			       ext4_group_t end,
 			       struct buffer_head *primary)
 {
@@ -780,7 +855,7 @@ static int verify_reserved_gdb(struct super_block *sb,
 	unsigned five = 5;
 	unsigned seven = 7;
 	unsigned grp;
-	__le32 *p = (__le32 *)primary->b_data;
+	__le32 *__bidi_indexable p = ext4_resize_bh_le32(primary);
 	int gdbackups = 0;
 
 	while ((grp = ext4_list_backups(sb, &three, &five, &seven)) < end) {
@@ -814,7 +889,7 @@ static int verify_reserved_gdb(struct super_block *sb,
  * We get all of the error cases out of the way, so that we are sure to not
  * fail once we start modifying the data on disk, because JBD has no rollback.
  */
-static int add_new_gdb(handle_t *handle, struct inode *inode,
+__unsafe static int add_new_gdb(handle_t *handle, struct inode *inode,
 		       ext4_group_t group)
 {
 	struct super_block *sb = inode->i_sb;
@@ -852,7 +927,7 @@ static int add_new_gdb(handle_t *handle, struct inode *inode,
 		goto errout;
 	}
 
-	data = (__le32 *)dind->b_data;
+	data = ext4_resize_bh_le32(dind);
 	if (le32_to_cpu(data[gdb_num % EXT4_ADDR_PER_BLOCK(sb)]) != gdblock) {
 		ext4_warning(sb, "new group %u GDT block %llu not reserved",
 			     group, gdblock);
@@ -910,7 +985,15 @@ static int add_new_gdb(handle_t *handle, struct inode *inode,
 	inode->i_blocks -= (gdbackups + 1) * sb->s_blocksize >>
 			   (9 - EXT4_SB(sb)->s_cluster_bits);
 	ext4_mark_iloc_dirty(handle, inode, &iloc);
+#ifdef __SAFE_C__
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(char *, gdb_bh->b_data,
+						     sb->s_blocksize),
+		       0, sb->s_blocksize);
+	}
+#else
 	memset(gdb_bh->b_data, 0, sb->s_blocksize);
+#endif
 	err = ext4_handle_dirty_metadata(handle, NULL, gdb_bh);
 	if (unlikely(err)) {
 		ext4_std_error(sb, err);
@@ -956,7 +1039,7 @@ errout:
  * This function will be called when first group of meta_bg is added to bring
  * new group descriptors block of new added meta_bg.
  */
-static int add_new_gdb_meta_bg(struct super_block *sb,
+__unsafe static int add_new_gdb_meta_bg(struct super_block *sb,
 			       handle_t *handle, ext4_group_t group) {
 	ext4_fsblk_t gdblock;
 	struct buffer_head *gdb_bh;
@@ -1013,7 +1096,7 @@ static int add_new_gdb_meta_bg(struct super_block *sb,
  * GDT blocks so we don't overwrite a data block by accident.  The reserved
  * backup GDT blocks are stored in their reserved primary GDT block.
  */
-static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
+__unsafe static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
 			      ext4_group_t group)
 {
 	struct super_block *sb = inode->i_sb;
@@ -1041,9 +1124,9 @@ static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
 	}
 
 	blk = EXT4_SB(sb)->s_sbh->b_blocknr + 1 + EXT4_SB(sb)->s_gdb_count;
-	data = (__le32 *)dind->b_data + (EXT4_SB(sb)->s_gdb_count %
-					 EXT4_ADDR_PER_BLOCK(sb));
-	end = (__le32 *)dind->b_data + EXT4_ADDR_PER_BLOCK(sb);
+	data = ext4_resize_bh_le32(dind) + (EXT4_SB(sb)->s_gdb_count %
+					    EXT4_ADDR_PER_BLOCK(sb));
+	end = ext4_resize_bh_le32(dind) + EXT4_ADDR_PER_BLOCK(sb);
 
 	/* Get each reserved primary GDT block and verify it holds backups */
 	for (res = 0; res < reserved_gdb; res++, blk++) {
@@ -1051,7 +1134,7 @@ static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
 			ext4_warning(sb, "reserved block %llu"
 				     " not at offset %ld",
 				     blk,
-				     (long)(data - (__le32 *)dind->b_data));
+				     (long)(data - ext4_resize_bh_le32(dind)));
 			err = -EINVAL;
 			goto exit_bh;
 		}
@@ -1068,7 +1151,7 @@ static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
 			goto exit_bh;
 		}
 		if (++data >= end)
-			data = (__le32 *)dind->b_data;
+			data = ext4_resize_bh_le32(dind);
 	}
 
 	for (i = 0; i < reserved_gdb; i++) {
@@ -1088,7 +1171,7 @@ static int reserve_backup_gdb(handle_t *handle, struct inode *inode,
 	blk = group * EXT4_BLOCKS_PER_GROUP(sb);
 	for (i = 0; i < reserved_gdb; i++) {
 		int err2;
-		data = (__le32 *)primary[i]->b_data;
+		data = ext4_resize_bh_le32(primary[i]);
 		data[gdbackups] = cpu_to_le32(blk + primary[i]->b_blocknr);
 		err2 = ext4_handle_dirty_metadata(handle, NULL, primary[i]);
 		if (!err)
@@ -1109,10 +1192,11 @@ exit_free:
 	return err;
 }
 
-static inline void ext4_set_block_group_nr(struct super_block *sb, char *data,
+__unsafe static inline void ext4_set_block_group_nr(struct super_block *sb, char *data,
 					   ext4_group_t group)
 {
-	struct ext4_super_block *es = (struct ext4_super_block *) data;
+	struct ext4_super_block *es =
+		__unsafe_forge_single(struct ext4_super_block *, data);
 
 	es->s_block_group_nr = cpu_to_le16(group);
 	if (ext4_has_feature_metadata_csum(sb))
@@ -1135,7 +1219,7 @@ static inline void ext4_set_block_group_nr(struct super_block *sb, char *data,
  * do not copy the full number of backups at this time.  The resize
  * which changed s_groups_count will backup again.
  */
-static void update_backups(struct super_block *sb, sector_t blk_off, char *data,
+__unsafe static void update_backups(struct super_block *sb, sector_t blk_off, char *data,
 			   int size, int meta_bg)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -1197,7 +1281,9 @@ static void update_backups(struct super_block *sb, sector_t blk_off, char *data,
 		lock_buffer(bh);
 		memcpy(bh->b_data, data, size);
 		if (rest)
-			memset(bh->b_data + size, 0, rest);
+			memset(__unsafe_forge_bidi_indexable(char *,
+					bh->b_data, bh->b_size) + size,
+			       0, rest);
 		if (has_super && (backup_block == first_block))
 			ext4_set_block_group_nr(sb, bh->b_data, group);
 		set_buffer_uptodate(bh);
@@ -1247,7 +1333,7 @@ exit_err:
  * @resize_inode: the resize inode
  * @count: number of group descriptors to be added
  */
-static int ext4_add_new_descs(handle_t *handle, struct super_block *sb,
+__unsafe static int ext4_add_new_descs(handle_t *handle, struct super_block *sb,
 			      ext4_group_t group, struct inode *resize_inode,
 			      ext4_group_t count)
 {
@@ -1272,8 +1358,7 @@ static int ext4_add_new_descs(handle_t *handle, struct super_block *sb,
 		 * use non-sparse filesystems anymore.  This is already checked above.
 		 */
 		if (gdb_off) {
-			gdb_bh = sbi_array_rcu_deref(sbi, s_group_desc,
-						     gdb_num);
+			gdb_bh = ext4_gdb_rcu(sbi, gdb_num);
 			BUFFER_TRACE(gdb_bh, "get_write_access");
 			err = ext4_journal_get_write_access(handle, sb, gdb_bh,
 							    EXT4_JTR_NONE);
@@ -1291,7 +1376,7 @@ static int ext4_add_new_descs(handle_t *handle, struct super_block *sb,
 	return err;
 }
 
-static struct buffer_head *ext4_get_bitmap(struct super_block *sb, __u64 block)
+__unsafe static struct buffer_head *ext4_get_bitmap(struct super_block *sb, __u64 block)
 {
 	struct buffer_head *bh = ext4_sb_getblk(sb, block);
 	if (unlikely(!bh))
@@ -1333,15 +1418,20 @@ static int ext4_set_bitmap_checksums(struct super_block *sb,
 /*
  * ext4_setup_new_descs() will set up the group descriptor descriptors of a flex bg
  */
-static int ext4_setup_new_descs(handle_t *handle, struct super_block *sb,
+__unsafe static int ext4_setup_new_descs(handle_t *handle, struct super_block *sb,
 				struct ext4_new_flex_group_data *flex_gd)
 {
-	struct ext4_new_group_data	*group_data = flex_gd->groups;
+	struct ext4_new_group_data *__bidi_indexable group_data =
+		__unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+				flex_gd->groups,
+				(size_t)flex_gd->count * sizeof(*group_data));
 	struct ext4_group_desc		*gdp;
 	struct ext4_sb_info		*sbi = EXT4_SB(sb);
 	struct buffer_head		*gdb_bh;
 	ext4_group_t			group;
-	__u16				*bg_flags = flex_gd->bg_flags;
+	__u16 *__bidi_indexable bg_flags =
+		__unsafe_forge_bidi_indexable(__u16 *, flex_gd->bg_flags,
+				(size_t)flex_gd->count * sizeof(*bg_flags));
 	int				i, gdb_off, gdb_num, err = 0;
 
 
@@ -1354,10 +1444,13 @@ static int ext4_setup_new_descs(handle_t *handle, struct super_block *sb,
 		/*
 		 * get_write_access() has been called on gdb_bh by ext4_add_new_desc().
 		 */
-		gdb_bh = sbi_array_rcu_deref(sbi, s_group_desc, gdb_num);
+		gdb_bh = ext4_gdb_rcu(sbi, gdb_num);
 		/* Update group descriptor block for new group */
-		gdp = (struct ext4_group_desc *)(gdb_bh->b_data +
-						 gdb_off * EXT4_DESC_SIZE(sb));
+		gdp = __unsafe_forge_bidi_indexable(struct ext4_group_desc *,
+				__unsafe_forge_bidi_indexable(char *,
+					gdb_bh->b_data, gdb_bh->b_size) +
+				gdb_off * EXT4_DESC_SIZE(sb),
+				EXT4_DESC_SIZE(sb));
 
 		memset(gdp, 0, EXT4_DESC_SIZE(sb));
 		ext4_block_bitmap_set(sb, gdp, group_data->block_bitmap);
@@ -1413,18 +1506,21 @@ static void ext4_add_overhead(struct super_block *sb,
  * @sb: super block
  * @flex_gd: new added groups
  */
-static void ext4_update_super(struct super_block *sb,
+__unsafe static void ext4_update_super(struct super_block *sb,
 			     struct ext4_new_flex_group_data *flex_gd)
 {
 	ext4_fsblk_t blocks_count = 0;
 	ext4_fsblk_t free_blocks = 0;
 	ext4_fsblk_t reserved_blocks = 0;
-	struct ext4_new_group_data *group_data = flex_gd->groups;
+	struct ext4_new_group_data *__bidi_indexable group_data;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_super_block *es = sbi->s_es;
 	int i;
 
-	BUG_ON(flex_gd->count == 0 || group_data == NULL);
+	BUG_ON(flex_gd->count == 0 || flex_gd->groups == NULL);
+	group_data = __unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+			flex_gd->groups,
+			(size_t)flex_gd->count * sizeof(*group_data));
 	/*
 	 * Make the new blocks and inodes valid next.  We do this before
 	 * increasing the group count so that once the group is enabled,
@@ -1500,11 +1596,17 @@ static void ext4_update_super(struct super_block *sb,
 		struct flex_groups *fg;
 
 		flex_group = ext4_flex_group(sbi, group_data[0].group);
-		fg = sbi_array_rcu_deref(sbi, s_flex_groups, flex_group);
+		rcu_read_lock();
+		fg = __unsafe_forge_bidi_indexable(
+				struct flex_groups *__single *,
+				rcu_dereference(sbi->s_flex_groups),
+				(size_t)(flex_group + 1) *
+					sizeof(struct flex_groups *__single))[flex_group];
 		atomic64_add(EXT4_NUM_B2C(sbi, free_blocks),
 			     &fg->free_clusters);
 		atomic_add(EXT4_INODES_PER_GROUP(sb) * flex_gd->count,
 			   &fg->free_inodes);
+		rcu_read_unlock();
 	}
 
 	/*
@@ -1533,7 +1635,7 @@ static void ext4_update_super(struct super_block *sb,
  * _before_ we start modifying the filesystem, because we cannot abort the
  * transaction and not have it write the data to disk.
  */
-static int ext4_flex_group_add(struct super_block *sb,
+__unsafe static int ext4_flex_group_add(struct super_block *sb,
 			       struct inode *resize_inode,
 			       struct ext4_new_flex_group_data *flex_gd)
 {
@@ -1613,8 +1715,7 @@ exit_journal:
 		for (; gdb_num <= gdb_num_end; gdb_num++) {
 			struct buffer_head *gdb_bh;
 
-			gdb_bh = sbi_array_rcu_deref(sbi, s_group_desc,
-						     gdb_num);
+			gdb_bh = ext4_gdb_rcu(sbi, gdb_num);
 			update_backups(sb, gdb_bh->b_blocknr - padding_blocks,
 				       gdb_bh->b_data, gdb_bh->b_size, meta_bg);
 		}
@@ -1623,13 +1724,14 @@ exit:
 	return err;
 }
 
-static int ext4_setup_next_flex_gd(struct super_block *sb,
+__unsafe static int ext4_setup_next_flex_gd(struct super_block *sb,
 				    struct ext4_new_flex_group_data *flex_gd,
 				    ext4_fsblk_t n_blocks_count)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_super_block *es = sbi->s_es;
-	struct ext4_new_group_data *group_data = flex_gd->groups;
+	struct ext4_new_group_data *__bidi_indexable group_data;
+	__u16 *__bidi_indexable bg_flags;
 	ext4_fsblk_t o_blocks_count;
 	ext4_group_t n_group;
 	ext4_group_t group;
@@ -1654,6 +1756,11 @@ static int ext4_setup_next_flex_gd(struct super_block *sb,
 		last_group = n_group;
 
 	flex_gd->count = last_group - group + 1;
+	group_data = __unsafe_forge_bidi_indexable(struct ext4_new_group_data *,
+			flex_gd->groups,
+			(size_t)flex_gd->count * sizeof(*group_data));
+	bg_flags = __unsafe_forge_bidi_indexable(__u16 *, flex_gd->bg_flags,
+			(size_t)flex_gd->count * sizeof(*bg_flags));
 
 	for (i = 0; i < flex_gd->count; i++) {
 		int overhead;
@@ -1664,17 +1771,17 @@ static int ext4_setup_next_flex_gd(struct super_block *sb,
 		group_data[i].mdata_blocks = overhead;
 		group_data[i].free_clusters_count = EXT4_CLUSTERS_PER_GROUP(sb);
 		if (ext4_has_group_desc_csum(sb)) {
-			flex_gd->bg_flags[i] = EXT4_BG_BLOCK_UNINIT |
-					       EXT4_BG_INODE_UNINIT;
+			bg_flags[i] = EXT4_BG_BLOCK_UNINIT |
+				      EXT4_BG_INODE_UNINIT;
 			if (!test_opt(sb, INIT_INODE_TABLE))
-				flex_gd->bg_flags[i] |= EXT4_BG_INODE_ZEROED;
+				bg_flags[i] |= EXT4_BG_INODE_ZEROED;
 		} else
-			flex_gd->bg_flags[i] = EXT4_BG_INODE_ZEROED;
+			bg_flags[i] = EXT4_BG_INODE_ZEROED;
 	}
 
 	if (last_group == n_group && ext4_has_group_desc_csum(sb))
 		/* We need to initialize block bitmap of last group. */
-		flex_gd->bg_flags[i - 1] &= ~EXT4_BG_BLOCK_UNINIT;
+		bg_flags[i - 1] &= ~EXT4_BG_BLOCK_UNINIT;
 
 	if ((last_group == n_group) && (last != clusters_per_group - 1)) {
 		group_data[i - 1].blocks_count = EXT4_C2B(sbi, last + 1);
@@ -1698,7 +1805,7 @@ static int ext4_setup_next_flex_gd(struct super_block *sb,
  * not really "added" the group at all.  We re-check that we are still
  * adding in the last group in case things have changed since verifying.
  */
-int ext4_group_add(struct super_block *sb, struct ext4_new_group_data *input)
+__unsafe int ext4_group_add(struct super_block *sb, struct ext4_new_group_data *input)
 {
 	struct ext4_new_flex_group_data flex_gd;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -1769,7 +1876,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_group_add);
 /*
  * extend a group without checking assuming that checking has been done.
  */
-static int ext4_group_extend_no_check(struct super_block *sb,
+__unsafe static int ext4_group_extend_no_check(struct super_block *sb,
 				      ext4_fsblk_t o_blocks_count, ext4_grpblk_t add)
 {
 	struct ext4_super_block *es = EXT4_SB(sb)->s_es;
@@ -1909,7 +2016,7 @@ static int num_desc_blocks(struct super_block *sb, ext4_group_t groups)
  * are no more reserved gdt blocks, and then convert the file system
  * to enable meta_bg
  */
-static int ext4_convert_meta_bg(struct super_block *sb, struct inode *inode)
+__unsafe static int ext4_convert_meta_bg(struct super_block *sb, struct inode *inode)
 {
 	handle_t *handle;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -1996,7 +2103,7 @@ invalid_resize_inode:
  * @sb: super block of the fs to be resized
  * @n_blocks_count: the number of blocks resides in the resized fs
  */
-int ext4_resize_fs(struct super_block *sb, ext4_fsblk_t n_blocks_count)
+__unsafe int ext4_resize_fs(struct super_block *sb, ext4_fsblk_t n_blocks_count)
 {
 	struct ext4_new_flex_group_data *flex_gd = NULL;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);

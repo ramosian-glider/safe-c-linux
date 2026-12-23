@@ -819,16 +819,16 @@ __unsafe static DEFINE_MUTEX(pcp_batch_high_lock);
 #define pcp_spin_unlock_nopin(ptr)			\
 		spin_unlock(&(ptr)->lock)
 
-static __always_inline struct per_cpu_pages *__safec_nullable
+__unsafe static __always_inline struct per_cpu_pages *__safec_nullable
 __pa_pcp_spin_trylock(struct zone *zone)
 {
-	__unsafe { return pcp_spin_trylock(zone->per_cpu_pageset); }
+	return pcp_spin_trylock(zone->per_cpu_pageset);
 }
 
-static __always_inline struct per_cpu_pages *_Unchecked __safec_nullable
+__unsafe static __always_inline struct per_cpu_pages *_Unchecked __safec_nullable
 __pa_pcp_spin_trylock_u(struct zone *zone)
 {
-	__unsafe { return pcp_spin_trylock(zone->per_cpu_pageset); }
+	return pcp_spin_trylock(zone->per_cpu_pageset);
 }
 
 static __always_inline struct list_head *_Unchecked
@@ -3790,6 +3790,9 @@ static int nr_pcp_high(struct per_cpu_pages *pcp, struct zone *zone,
  * May return a freed pcp, if during page freeing the pcp spinlock cannot be
  * reacquired. Return true if pcp is locked, false otherwise.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool free_frozen_page_commit(struct zone *zone,
 		struct per_cpu_pages *pcp, struct page *page, int migratetype,
 		unsigned int order, fpi_t fpi_flags)
@@ -3852,9 +3855,10 @@ static bool free_frozen_page_commit(struct zone *zone,
 		if (to_free == 0 || pcp->count == 0)
 			break;
 
-		pcp_spin_unlock(pcp);
-
-		pcp = pcp_spin_trylock(zone->per_cpu_pageset);
+		__unsafe {
+			pcp_spin_unlock(pcp);
+		}
+		pcp = __pa_pcp_spin_trylock(zone);
 		if (!pcp) {
 			ret = false;
 			break;
@@ -3866,7 +3870,7 @@ static bool free_frozen_page_commit(struct zone *zone,
 		 * returned in an unlocked state.
 		 */
 		if (smp_processor_id() != cpu) {
-			pcp_spin_unlock(pcp);
+			__unsafe { pcp_spin_unlock(pcp); }
 			ret = false;
 			break;
 		}
@@ -4429,6 +4433,9 @@ __pa_rmqueue_pcplist(struct zone *zone, unsigned int order, int migratetype,
 }
 
 /* Lock and remove page from the per-cpu list */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static struct page *__safec_nullable rmqueue_pcplist(struct zone *preferred_zone,
 			struct zone *zone, unsigned int order,
 			int migratetype, unsigned int alloc_flags)
@@ -4451,7 +4458,7 @@ static struct page *__safec_nullable rmqueue_pcplist(struct zone *preferred_zone
 	list = &pcp->lists[order_to_pindex(migratetype, order)];
 	page = __pa_rmqueue_pcplist(zone, order, migratetype, alloc_flags, pcp,
 				    list);
-	pcp_spin_unlock(pcp);
+	__unsafe { pcp_spin_unlock(pcp); }
 	if (page)
 		return __pa_account_alloc_page(preferred_zone, zone, page,
 					       order);

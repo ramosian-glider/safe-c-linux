@@ -22,15 +22,31 @@
 
 #define TOPOLOGY_REGISTER_OFFSET 0x10
 
-#ifdef CONFIG_PCI
-static void __init set_vsmp_ctl(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline void __iomem *__bidi_indexable __safec_nullable _Static
+__safec_early_ioremap_bidi(resource_size_t phys_addr, unsigned long size)
 {
-	void __iomem *address;
+	void __iomem *__single p = early_ioremap(phys_addr, size);
+
+	return __unsafe_forge_bidi_indexable(void __iomem *, p, size);
+}
+#pragma clang diagnostic pop
+#endif
+#ifdef CONFIG_PCI
+__unsafe static void __init set_vsmp_ctl(void)
+{
+	void __iomem *__bidi_indexable address;
 	unsigned int cap, ctl, cfg;
 
 	/* set vSMP magic bits to indicate vSMP capable kernel */
 	cfg = read_pci_config(0, 0x1f, 0, PCI_BASE_ADDRESS_0);
+#ifdef __SAFE_C__
+	address = __safec_early_ioremap_bidi(cfg, 8);
+#else
 	address = early_ioremap(cfg, 8);
+#endif
 	cap = readl(address);
 	ctl = readl(address + 4);
 	printk(KERN_INFO "vSMP CTL: capabilities:0x%08x  control:0x%08x\n",
@@ -54,7 +70,7 @@ static void __init set_vsmp_ctl(void)
 
 	early_iounmap(address, 8);
 }
-static int is_vsmp = -1;
+__unsafe static int is_vsmp = -1;
 
 static void __init detect_vsmp_box(void)
 {
@@ -87,15 +103,15 @@ static int is_vsmp_box(void)
 {
 	return 0;
 }
-static void __init set_vsmp_ctl(void)
+__unsafe static void __init set_vsmp_ctl(void)
 {
 }
 #endif
 
-static void __init vsmp_cap_cpus(void)
+__unsafe static void __init vsmp_cap_cpus(void)
 {
 #if !defined(CONFIG_X86_VSMP) && defined(CONFIG_SMP) && defined(CONFIG_PCI)
-	void __iomem *address;
+	void __iomem *__single address;
 	unsigned int cfg, topology, node_shift, maxcpus;
 
 	/*
@@ -108,7 +124,11 @@ static void __init vsmp_cap_cpus(void)
 
 	/* Read the vSMP Foundation topology register */
 	cfg = read_pci_config(0, 0x1f, 0, PCI_BASE_ADDRESS_0);
+#ifdef __SAFE_C__
+	address = __safec_early_ioremap_bidi(cfg + TOPOLOGY_REGISTER_OFFSET, 4);
+#else
 	address = early_ioremap(cfg + TOPOLOGY_REGISTER_OFFSET, 4);
+#endif
 	if (WARN_ON(!address))
 		return;
 

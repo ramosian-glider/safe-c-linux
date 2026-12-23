@@ -90,8 +90,11 @@ struct dx_tail {
 static inline struct ext4_dir_entry_2 *
 ext4_next_entry(struct ext4_dir_entry_2 *p, unsigned long blocksize)
 {
-	return (struct ext4_dir_entry_2 *)((char *)p +
-		ext4_rec_len_from_disk(p->rec_len, blocksize));
+	__unsafe {
+		return __unsafe_forge_single(struct ext4_dir_entry_2 *,
+			(char *__unsafe_indexable)p +
+			ext4_rec_len_from_disk(p->rec_len, blocksize));
+	}
 }
 
 /*
@@ -120,22 +123,36 @@ static inline void dx_set_hash(struct dx_entry *entry, unsigned int value)
 
 static inline unsigned int dx_get_count(struct dx_entry *entries)
 {
-	return le16_to_cpu(((struct dx_countlimit *)entries)->count);
+	struct dx_countlimit cl;
+
+	memcpy(&cl, entries, sizeof(cl));
+	return le16_to_cpu(cl.count);
 }
 
 static inline unsigned int dx_get_limit(struct dx_entry *entries)
 {
-	return le16_to_cpu(((struct dx_countlimit *)entries)->limit);
+	struct dx_countlimit cl;
+
+	memcpy(&cl, entries, sizeof(cl));
+	return le16_to_cpu(cl.limit);
 }
 
 static inline void dx_set_count(struct dx_entry *entries, unsigned int value)
 {
-	((struct dx_countlimit *)entries)->count = cpu_to_le16(value);
+	struct dx_countlimit cl;
+
+	memcpy(&cl, entries, sizeof(cl));
+	cl.count = cpu_to_le16(value);
+	memcpy(entries, &cl, sizeof(cl));
 }
 
 static inline void dx_set_limit(struct dx_entry *entries, unsigned int value)
 {
-	((struct dx_countlimit *)entries)->limit = cpu_to_le16(value);
+	struct dx_countlimit cl;
+
+	memcpy(&cl, entries, sizeof(cl));
+	cl.limit = cpu_to_le16(value);
+	memcpy(entries, &cl, sizeof(cl));
 }
 
 static inline unsigned int dx_root_limit(struct inode *dir, unsigned int infosize)

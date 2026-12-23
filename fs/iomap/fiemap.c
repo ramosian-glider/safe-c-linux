@@ -45,7 +45,9 @@ static int iomap_fiemap_iter(struct iomap_iter *iter,
 		goto advance;
 
 	ret = iomap_to_fiemap(fi, prev, 0);
-	*prev = iter->iomap;
+	__unsafe {
+		*prev = iter->iomap;
+	}
 	if (ret < 0)
 		return ret;
 	if (ret == 1)	/* extent array full */

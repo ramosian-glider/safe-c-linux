@@ -68,13 +68,13 @@ struct kimage;
 /* The native architecture */
 # define KEXEC_ARCH KEXEC_ARCH_X86_64
 
-extern unsigned long kexec_va_control_page;
-extern unsigned long kexec_pa_table_page;
-extern unsigned long kexec_pa_swap_page;
-extern gate_desc kexec_debug_idt[];
-extern unsigned char kexec_debug_exc_vectors[];
-extern uint16_t kexec_debug_8250_port;
-extern unsigned long kexec_debug_8250_mmio32;
+__unsafe extern unsigned long kexec_va_control_page;
+__unsafe extern unsigned long kexec_pa_table_page;
+__unsafe extern unsigned long kexec_pa_swap_page;
+__unsafe extern gate_desc kexec_debug_idt[];
+__unsafe extern unsigned char kexec_debug_exc_vectors[];
+__unsafe extern uint16_t kexec_debug_8250_port;
+__unsafe extern unsigned long kexec_debug_8250_mmio32;
 #endif
 
 /*
@@ -88,32 +88,34 @@ static inline void crash_setup_regs(struct pt_regs *newregs,
 	if (oldregs) {
 		memcpy(newregs, oldregs, sizeof(*newregs));
 	} else {
-		asm volatile("mov %%" _ASM_BX ",%0" : "=m"(newregs->bx));
-		asm volatile("mov %%" _ASM_CX ",%0" : "=m"(newregs->cx));
-		asm volatile("mov %%" _ASM_DX ",%0" : "=m"(newregs->dx));
-		asm volatile("mov %%" _ASM_SI ",%0" : "=m"(newregs->si));
-		asm volatile("mov %%" _ASM_DI ",%0" : "=m"(newregs->di));
-		asm volatile("mov %%" _ASM_BP ",%0" : "=m"(newregs->bp));
-		asm volatile("mov %%" _ASM_AX ",%0" : "=m"(newregs->ax));
-		asm volatile("mov %%" _ASM_SP ",%0" : "=m"(newregs->sp));
+		__unsafe {
+			asm volatile("mov %%" _ASM_BX ",%0" : "=m"(newregs->bx));
+			asm volatile("mov %%" _ASM_CX ",%0" : "=m"(newregs->cx));
+			asm volatile("mov %%" _ASM_DX ",%0" : "=m"(newregs->dx));
+			asm volatile("mov %%" _ASM_SI ",%0" : "=m"(newregs->si));
+			asm volatile("mov %%" _ASM_DI ",%0" : "=m"(newregs->di));
+			asm volatile("mov %%" _ASM_BP ",%0" : "=m"(newregs->bp));
+			asm volatile("mov %%" _ASM_AX ",%0" : "=m"(newregs->ax));
+			asm volatile("mov %%" _ASM_SP ",%0" : "=m"(newregs->sp));
 #ifdef CONFIG_X86_64
-		asm volatile("mov %%r8,%0" : "=m"(newregs->r8));
-		asm volatile("mov %%r9,%0" : "=m"(newregs->r9));
-		asm volatile("mov %%r10,%0" : "=m"(newregs->r10));
-		asm volatile("mov %%r11,%0" : "=m"(newregs->r11));
-		asm volatile("mov %%r12,%0" : "=m"(newregs->r12));
-		asm volatile("mov %%r13,%0" : "=m"(newregs->r13));
-		asm volatile("mov %%r14,%0" : "=m"(newregs->r14));
-		asm volatile("mov %%r15,%0" : "=m"(newregs->r15));
+			asm volatile("mov %%r8,%0" : "=m"(newregs->r8));
+			asm volatile("mov %%r9,%0" : "=m"(newregs->r9));
+			asm volatile("mov %%r10,%0" : "=m"(newregs->r10));
+			asm volatile("mov %%r11,%0" : "=m"(newregs->r11));
+			asm volatile("mov %%r12,%0" : "=m"(newregs->r12));
+			asm volatile("mov %%r13,%0" : "=m"(newregs->r13));
+			asm volatile("mov %%r14,%0" : "=m"(newregs->r14));
+			asm volatile("mov %%r15,%0" : "=m"(newregs->r15));
 #endif
-		asm volatile("mov %%ss,%k0" : "=a"(newregs->ss));
-		asm volatile("mov %%cs,%k0" : "=a"(newregs->cs));
+			asm volatile("mov %%ss,%k0" : "=a"(newregs->ss));
+			asm volatile("mov %%cs,%k0" : "=a"(newregs->cs));
 #ifdef CONFIG_X86_32
-		asm volatile("mov %%ds,%k0" : "=a"(newregs->ds));
-		asm volatile("mov %%es,%k0" : "=a"(newregs->es));
+			asm volatile("mov %%ds,%k0" : "=a"(newregs->ds));
+			asm volatile("mov %%es,%k0" : "=a"(newregs->es));
 #endif
-		asm volatile("pushf\n\t"
-			     "pop %0" : "=m"(newregs->flags));
+			asm volatile("pushf\n\t"
+				     "pop %0" : "=m"(newregs->flags));
+		}
 		newregs->ip = _THIS_IP_;
 	}
 }
@@ -151,7 +153,7 @@ struct kimage_arch {
 	 * This is a kimage control page, as it must not overlap with either
 	 * source or destination address ranges.
 	 */
-	pgd_t *pgd;
+	pgd_t *_Unchecked pgd;
 	/*
 	 * The virtual mapping of the control code page itself is used only
 	 * during the transition, while the current kernel's pages are all
@@ -160,10 +162,10 @@ struct kimage_arch {
 	 * with get_zeroed_page(). And have to be tracked (below) so that
 	 * they can be freed.
 	 */
-	p4d_t *p4d;
-	pud_t *pud;
-	pmd_t *pmd;
-	pte_t *pte;
+	p4d_t *_Unchecked p4d;
+	pud_t *_Unchecked pud;
+	pmd_t *_Unchecked pmd;
+	pte_t *_Unchecked pte;
 };
 #endif /* CONFIG_X86_32 */
 

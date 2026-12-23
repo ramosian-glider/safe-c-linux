@@ -34,8 +34,8 @@ int noioapicreroute = 1;
 #endif
 int pcibios_last_bus = -1;
 unsigned long pirq_table_addr;
-const struct pci_raw_ops *__read_mostly raw_pci_ops;
-const struct pci_raw_ops *__read_mostly raw_pci_ext_ops;
+const struct pci_raw_ops *__safec_nullable __read_mostly raw_pci_ops;
+const struct pci_raw_ops *__safec_nullable __read_mostly raw_pci_ext_ops;
 
 int raw_pci_read(unsigned int domain, unsigned int bus, unsigned int devfn,
 						int reg, int len, u32 *val)
@@ -197,17 +197,25 @@ static int __init set_bf_sort(const struct dmi_system_id *d)
 static void __init read_dmi_type_b1(const struct dmi_header *dm,
 				    void *private_data)
 {
-	u8 *data = (u8 *)dm + 4;
+	u32 val;
 
 	if (dm->type != 0xB1)
 		return;
-	if ((((*(u32 *)data) >> 9) & 0x03) == 0x01)
-		set_bf_sort((const struct dmi_system_id *)private_data);
+	__unsafe {
+		const u8 *__unsafe_indexable data = (const u8 *__unsafe_indexable)dm + 4;
+
+		memcpy(&val,
+		       __unsafe_forge_bidi_indexable(const void *, data,
+						     sizeof(val)),
+		       sizeof(val));
+		if (((val >> 9) & 0x03) == 0x01)
+			set_bf_sort((const struct dmi_system_id *)private_data);
+	}
 }
 
 static int __init find_sort_method(const struct dmi_system_id *d)
 {
-	dmi_walk(read_dmi_type_b1, (void *)d);
+	__unsafe { dmi_walk(read_dmi_type_b1, (void *)d); }
 	return 0;
 }
 
@@ -469,7 +477,9 @@ void pcibios_scan_root(int busnum)
 	sd->node = x86_pci_root_bus_node(busnum);
 	x86_pci_root_bus_resources(busnum, &resources);
 	printk(KERN_DEBUG "PCI: Probing PCI hardware (bus %02x)\n", busnum);
-	bus = pci_scan_root_bus(NULL, busnum, &pci_root_ops, sd, &resources);
+	__unsafe {
+		bus = pci_scan_root_bus(NULL, busnum, &pci_root_ops, sd, &resources);
+	}
 	if (!bus) {
 		pci_free_resource_list(&resources);
 		kfree(sd);
@@ -488,13 +498,15 @@ void __init pcibios_set_cache_line_size(void)
 	 * It's also good for 386/486s (which actually have 16)
 	 * as quite a few PCI devices do not support smaller values.
 	 */
-	if (c->x86_clflush_size > 0) {
-		pci_dfl_cache_line_size = c->x86_clflush_size >> 2;
-		printk(KERN_DEBUG "PCI: pci_cache_line_size set to %d bytes\n",
-			pci_dfl_cache_line_size << 2);
-	} else {
- 		pci_dfl_cache_line_size = 32 >> 2;
-		printk(KERN_DEBUG "PCI: Unknown cacheline size. Setting to 32 bytes\n");
+	__unsafe {
+		if (c->x86_clflush_size > 0) {
+			pci_dfl_cache_line_size = c->x86_clflush_size >> 2;
+			printk(KERN_DEBUG "PCI: pci_cache_line_size set to %d bytes\n",
+				pci_dfl_cache_line_size << 2);
+		} else {
+			pci_dfl_cache_line_size = 32 >> 2;
+			printk(KERN_DEBUG "PCI: Unknown cacheline size. Setting to 32 bytes\n");
+		}
 	}
 }
 
@@ -515,116 +527,134 @@ int __init pcibios_init(void)
 
 char *__init pcibios_setup(char *str)
 {
-	if (!strcmp(str, "off")) {
+	const char *__safec_null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	if (!strcmp(s, "off")) {
 		pci_probe = 0;
-		return NULL;
-	} else if (!strcmp(str, "bfsort")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "bfsort")) {
 		pci_bf_sort = pci_force_bf;
-		return NULL;
-	} else if (!strcmp(str, "nobfsort")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "nobfsort")) {
 		pci_bf_sort = pci_force_nobf;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 #ifdef CONFIG_PCI_BIOS
-	else if (!strcmp(str, "bios")) {
+	else if (!strcmp(s, "bios")) {
 		pci_probe = PCI_PROBE_BIOS;
-		return NULL;
-	} else if (!strcmp(str, "nobios")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "nobios")) {
 		pci_probe &= ~PCI_PROBE_BIOS;
-		return NULL;
-	} else if (!strcmp(str, "biosirq")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "biosirq")) {
 		pci_probe |= PCI_BIOS_IRQ_SCAN;
-		return NULL;
-	} else if (!strncmp(str, "pirqaddr=", 9)) {
-		pirq_table_addr = simple_strtoul(str+9, NULL, 0);
-		return NULL;
+		__unsafe { return NULL; }
+	} else if (!strncmp(s, "pirqaddr=", 9)) {
+		__unsafe {
+			pirq_table_addr = simple_strtoul(
+				__unsafe_forge_null_terminated(const char *,
+					(const char *__unsafe_indexable)s + 9),
+				NULL, 0);
+			return NULL;
+		}
 	}
 #endif
 #ifdef CONFIG_PCI_DIRECT
-	else if (!strcmp(str, "conf1")) {
+	else if (!strcmp(s, "conf1")) {
 		pci_probe = PCI_PROBE_CONF1 | PCI_NO_CHECKS;
-		return NULL;
+		__unsafe { return NULL; }
 	}
-	else if (!strcmp(str, "conf2")) {
+	else if (!strcmp(s, "conf2")) {
 		pci_probe = PCI_PROBE_CONF2 | PCI_NO_CHECKS;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 #endif
 #ifdef CONFIG_PCI_MMCONFIG
-	else if (!strcmp(str, "nommconf")) {
+	else if (!strcmp(s, "nommconf")) {
 		pci_probe &= ~PCI_PROBE_MMCONF;
-		return NULL;
+		__unsafe { return NULL; }
 	}
-	else if (!strcmp(str, "check_enable_amd_mmconf")) {
+	else if (!strcmp(s, "check_enable_amd_mmconf")) {
 		pci_probe |= PCI_CHECK_ENABLE_AMD_MMCONF;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 #endif
-	else if (!strcmp(str, "noacpi")) {
+	else if (!strcmp(s, "noacpi")) {
 		acpi_noirq_set();
-		return NULL;
+		__unsafe { return NULL; }
 	}
-	else if (!strcmp(str, "noearly")) {
+	else if (!strcmp(s, "noearly")) {
 		pci_probe |= PCI_PROBE_NOEARLY;
-		return NULL;
+		__unsafe { return NULL; }
 	}
-	else if (!strcmp(str, "usepirqmask")) {
+	else if (!strcmp(s, "usepirqmask")) {
 		pci_probe |= PCI_USE_PIRQ_MASK;
-		return NULL;
-	} else if (!strncmp(str, "irqmask=", 8)) {
-		pcibios_irq_mask = simple_strtol(str+8, NULL, 0);
-		return NULL;
-	} else if (!strncmp(str, "lastbus=", 8)) {
-		pcibios_last_bus = simple_strtol(str+8, NULL, 0);
-		return NULL;
-	} else if (!strcmp(str, "rom")) {
+		__unsafe { return NULL; }
+	} else if (!strncmp(s, "irqmask=", 8)) {
+		__unsafe {
+			pcibios_irq_mask = simple_strtol(
+				__unsafe_forge_null_terminated(const char *,
+					(const char *__unsafe_indexable)s + 8),
+				NULL, 0);
+			return NULL;
+		}
+	} else if (!strncmp(s, "lastbus=", 8)) {
+		__unsafe {
+			pcibios_last_bus = simple_strtol(
+				__unsafe_forge_null_terminated(const char *,
+					(const char *__unsafe_indexable)s + 8),
+				NULL, 0);
+			return NULL;
+		}
+	} else if (!strcmp(s, "rom")) {
 		pci_probe |= PCI_ASSIGN_ROMS;
-		return NULL;
-	} else if (!strcmp(str, "norom")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "norom")) {
 		pci_probe |= PCI_NOASSIGN_ROMS;
-		return NULL;
-	} else if (!strcmp(str, "nobar")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "nobar")) {
 		pci_probe |= PCI_NOASSIGN_BARS;
-		return NULL;
-	} else if (!strcmp(str, "assign-busses")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "assign-busses")) {
 		pci_probe |= PCI_ASSIGN_ALL_BUSSES;
-		return NULL;
-	} else if (!strcmp(str, "use_crs")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "use_crs")) {
 		pci_probe |= PCI_USE__CRS;
-		return NULL;
-	} else if (!strcmp(str, "nocrs")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "nocrs")) {
 		pci_probe |= PCI_ROOT_NO_CRS;
-		return NULL;
-	} else if (!strcmp(str, "use_e820")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "use_e820")) {
 		pci_probe |= PCI_USE_E820;
 		add_taint(TAINT_FIRMWARE_WORKAROUND, LOCKDEP_STILL_OK);
-		return NULL;
-	} else if (!strcmp(str, "no_e820")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "no_e820")) {
 		pci_probe |= PCI_NO_E820;
 		add_taint(TAINT_FIRMWARE_WORKAROUND, LOCKDEP_STILL_OK);
-		return NULL;
+		__unsafe { return NULL; }
 #ifdef CONFIG_PHYS_ADDR_T_64BIT
-	} else if (!strcmp(str, "big_root_window")) {
+	} else if (!strcmp(s, "big_root_window")) {
 		pci_probe |= PCI_BIG_ROOT_WINDOW;
-		return NULL;
+		__unsafe { return NULL; }
 #endif
-	} else if (!strcmp(str, "routeirq")) {
+	} else if (!strcmp(s, "routeirq")) {
 		pci_routeirq = 1;
-		return NULL;
-	} else if (!strcmp(str, "skip_isa_align")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "skip_isa_align")) {
 		pci_probe |= PCI_CAN_SKIP_ISA_ALIGN;
-		return NULL;
-	} else if (!strcmp(str, "noioapicquirk")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "noioapicquirk")) {
 		noioapicquirk = 1;
-		return NULL;
-	} else if (!strcmp(str, "ioapicreroute")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "ioapicreroute")) {
 		if (noioapicreroute != -1)
 			noioapicreroute = 0;
-		return NULL;
-	} else if (!strcmp(str, "noioapicreroute")) {
+		__unsafe { return NULL; }
+	} else if (!strcmp(s, "noioapicreroute")) {
 		if (noioapicreroute != -1)
 			noioapicreroute = 1;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 	return str;
 }
@@ -644,17 +674,21 @@ int pcibios_device_add(struct pci_dev *dev)
 {
 	struct pci_setup_rom *rom;
 	struct irq_domain *msidom;
-	struct setup_data *data;
+	struct setup_data *__single data;
 	u64 pa_data;
 
 	pa_data = boot_params.hdr.setup_data;
 	while (pa_data) {
-		data = memremap(pa_data, sizeof(*rom), MEMREMAP_WB);
+		__unsafe {
+			data = (struct setup_data *)memremap(pa_data,
+							     sizeof(*rom),
+							     MEMREMAP_WB);
+		}
 		if (!data)
 			return -ENOMEM;
 
 		if (data->type == SETUP_PCI) {
-			rom = (struct pci_setup_rom *)data;
+			__unsafe { rom = (struct pci_setup_rom *)data; }
 
 			if ((pci_domain_nr(dev->bus) == rom->segment) &&
 			    (dev->bus->number == rom->bus) &&
@@ -683,7 +717,7 @@ int pcibios_device_add(struct pci_dev *dev)
 	 */
 	msidom = dev_get_msi_domain(&dev->bus->dev);
 	if (!msidom)
-		msidom = x86_pci_msi_default_domain;
+		__unsafe { msidom = x86_pci_msi_default_domain; }
 	dev_set_msi_domain(&dev->dev, msidom);
 	return 0;
 }
@@ -696,14 +730,16 @@ int pcibios_enable_device(struct pci_dev *dev, int mask)
 		return err;
 
 	if (!pci_dev_msi_enabled(dev))
-		return pcibios_enable_irq(dev);
+		__unsafe { return pcibios_enable_irq(dev); }
 	return 0;
 }
 
 void pcibios_disable_device (struct pci_dev *dev)
 {
-	if (!pci_dev_msi_enabled(dev) && pcibios_disable_irq)
-		pcibios_disable_irq(dev);
+	__unsafe {
+		if (!pci_dev_msi_enabled(dev) && pcibios_disable_irq)
+			pcibios_disable_irq(dev);
+	}
 }
 
 #ifdef CONFIG_ACPI_HOTPLUG_IOAPIC

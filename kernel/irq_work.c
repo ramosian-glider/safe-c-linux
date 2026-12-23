@@ -81,8 +81,11 @@ static void irq_work_wake(struct irq_work *entry)
 	wake_irq_workd();
 }
 
-static DEFINE_PER_CPU(struct irq_work, irq_work_wakeup) =
-	IRQ_WORK_INIT_HARD(irq_work_wake);
+static DEFINE_PER_CPU(struct irq_work, irq_work_wakeup) = {
+	.node = { .u_flags = IRQ_WORK_HARD_IRQ },
+	.func = irq_work_wake,
+	.irqwait = __RCUWAIT_INITIALIZER(irq_work_wakeup.irqwait),
+};
 #endif
 
 static int irq_workd_should_run(unsigned int cpu)
@@ -191,6 +194,22 @@ bool irq_work_queue(struct irq_work *work)
 }
 EXPORT_SYMBOL_GPL(irq_work_queue);
 
+#ifdef CONFIG_SMP
+__unsafe static __always_inline struct irq_work *
+safec_irq_work_queue_rt_prepare(struct irq_work *work, int cpu)
+{
+	if (!llist_add(&work->node.llist, &per_cpu(lazy_list, cpu)))
+		return NULL;
+	return &per_cpu(irq_work_wakeup, cpu);
+}
+#endif
+
+__unsafe static __always_inline void
+safec_kasan_record_aux_stack_work(struct irq_work *work)
+{
+	kasan_record_aux_stack(work);
+}
+
 /*
  * Enqueue the irq_work @work on @cpu unless it's already pending
  * somewhere.
@@ -210,7 +229,7 @@ bool irq_work_queue_on(struct irq_work *work, int cpu)
 	if (!irq_work_claim(work))
 		return false;
 
-	kasan_record_aux_stack(work);
+	safec_kasan_record_aux_stack_work(work);
 
 	preempt_disable();
 	if (cpu != smp_processor_id()) {
@@ -224,12 +243,8 @@ bool irq_work_queue_on(struct irq_work *work, int cpu)
 		 */
 		if (IS_ENABLED(CONFIG_PREEMPT_RT) &&
 		    !(atomic_read(&work->node.a_flags) & IRQ_WORK_HARD_IRQ)) {
-
-			if (!llist_add(&work->node.llist, &per_cpu(lazy_list, cpu)))
-				goto out;
-
-			work = &per_cpu(irq_work_wakeup, cpu);
-			if (!irq_work_claim(work))
+			work = safec_irq_work_queue_rt_prepare(work, cpu);
+			if (!work || !irq_work_claim(work))
 				goto out;
 		}
 

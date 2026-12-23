@@ -120,9 +120,15 @@ static __init int topo_get_cpunr(u32 apic_id)
 __unsafe static inline void
 __safec_set_early_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 {
-#if defined(CONFIG_SMP) || defined(CONFIG_X86_64)
-	early_per_cpu(x86_cpu_to_apicid, cpu) = apic_id;
-	early_per_cpu(x86_cpu_to_acpiid, cpu) = acpi_id;
+#ifdef CONFIG_SMP
+	__unsafe_forge_bidi_indexable(typeof(*x86_cpu_to_apicid_early_ptr) *,
+				      x86_cpu_to_apicid_early_ptr,
+				      sizeof(*x86_cpu_to_apicid_early_ptr) *
+				      (cpu + 1))[cpu] = apic_id;
+	__unsafe_forge_bidi_indexable(typeof(*x86_cpu_to_acpiid_early_ptr) *,
+				      x86_cpu_to_acpiid_early_ptr,
+				      sizeof(*x86_cpu_to_acpiid_early_ptr) *
+				      (cpu + 1))[cpu] = acpi_id;
 #endif
 }
 
@@ -151,9 +157,9 @@ static void topo_set_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 #ifdef __SAFE_C__
 	__safec_set_early_cpuids(cpu, apic_id, acpi_id);
 #else
-#if defined(CONFIG_SMP) || defined(CONFIG_X86_64)
-	early_per_cpu(x86_cpu_to_apicid, cpu) = apic_id;
-	early_per_cpu(x86_cpu_to_acpiid, cpu) = acpi_id;
+#ifdef CONFIG_SMP
+	early_per_cpu_ptr(x86_cpu_to_apicid)[cpu] = apic_id;
+	early_per_cpu_ptr(x86_cpu_to_acpiid)[cpu] = acpi_id;
 #endif
 #endif
 	set_cpu_present(cpu, true);

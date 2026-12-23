@@ -38,9 +38,11 @@ static __init int pci_arch_init(void)
 	 */
 	pci_direct_init(type);
 
-	if (!raw_pci_ops && !raw_pci_ext_ops)
-		printk(KERN_ERR
-		"PCI: Fatal: No config space access function found\n");
+	__unsafe {
+		if (!raw_pci_ops && !raw_pci_ext_ops)
+			printk(KERN_ERR
+			"PCI: Fatal: No config space access function found\n");
+	}
 
 	dmi_check_pciprobe();
 

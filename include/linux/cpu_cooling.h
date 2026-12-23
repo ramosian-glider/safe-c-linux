@@ -43,7 +43,7 @@ of_cpufreq_cooling_register(struct cpufreq_policy *policy);
 static inline struct thermal_cooling_device *
 cpufreq_cooling_register(struct cpufreq_policy *policy)
 {
-	return ERR_PTR(-ENOSYS);
+	__unsafe { return ERR_PTR(-ENOSYS); }
 }
 
 static inline
@@ -55,7 +55,7 @@ void cpufreq_cooling_unregister(struct thermal_cooling_device *cdev)
 static inline struct thermal_cooling_device *
 of_cpufreq_cooling_register(struct cpufreq_policy *policy)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 #endif /* CONFIG_CPU_FREQ_THERMAL */
 

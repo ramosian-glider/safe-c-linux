@@ -55,7 +55,11 @@ static int virtio_pci_admin_legacy_io_write(struct pci_dev *pdev, u16 opcode,
 		return -ENOMEM;
 
 	data->offset = offset;
-	memcpy(data->registers, buf, size);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(u8 *, data->registers, size),
+		       __unsafe_forge_bidi_indexable(const u8 *, buf, size),
+		       size);
+	}
 	sg_init_one(&data_sg, data, sizeof(*data) + size);
 	cmd.opcode = cpu_to_le16(opcode);
 	cmd.group_type = cpu_to_le16(VIRTIO_ADMIN_GROUP_TYPE_SRIOV);

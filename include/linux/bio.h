@@ -431,7 +431,7 @@ struct bio *blk_next_bio(struct bio *bio, struct block_device *bdev,
 		unsigned int nr_pages, blk_opf_t opf, gfp_t gfp);
 struct bio *bio_chain_and_submit(struct bio *prev, struct bio *new);
 
-struct bio *blk_alloc_discard_bio(struct block_device *bdev,
+struct bio *__safec_nullable blk_alloc_discard_bio(struct block_device *bdev,
 		sector_t *sector, sector_t *nr_sects, gfp_t gfp_mask);
 
 #ifdef __SAFE_C__
@@ -654,6 +654,20 @@ struct folio_iter {
 	int _i;
 };
 
+#ifdef __SAFE_C__
+static inline struct folio *safec_folio_next(struct folio *folio)
+{
+	__unsafe {
+		return __unsafe_forge_single(struct folio *,
+			(unsigned long)&folio->page +
+			(unsigned long)folio_nr_pages(folio) *
+			sizeof(struct page));
+	}
+}
+#else
+#define safec_folio_next(folio) folio_next(folio)
+#endif
+
 static inline void bio_first_folio(struct folio_iter *fi, struct bio *bio,
 				   int i)
 {
@@ -684,7 +698,7 @@ static inline void bio_first_folio(struct folio_iter *fi, struct bio *bio,
 			PAGE_SIZE * folio_page_idx(folio, bvec->bv_page);
 	fi->_seg_count = bvec->bv_len;
 	fi->length = min(folio_size(folio) - fi->offset, fi->_seg_count);
-	fi->_next = folio_next(folio);
+	fi->_next = safec_folio_next(folio);
 	fi->_i = i;
 }
 
@@ -697,7 +711,7 @@ static inline void bio_next_folio(struct folio_iter *fi, struct bio *bio)
 		fi->folio = folio;
 		fi->offset = 0;
 		fi->length = min(folio_size(folio), fi->_seg_count);
-		fi->_next = folio_next(folio);
+		fi->_next = safec_folio_next(folio);
 	} else {
 		bio_first_folio(fi, bio, fi->_i + 1);
 	}

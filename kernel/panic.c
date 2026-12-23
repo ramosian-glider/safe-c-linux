@@ -50,7 +50,7 @@
  * Should we dump all CPUs backtraces in an oops event?
  * Defaults to 0, can be changed via sysctl.
  */
-static unsigned int __read_mostly sysctl_oops_all_cpu_backtrace;
+__unsafe static unsigned int __read_mostly sysctl_oops_all_cpu_backtrace;
 #else
 #define sysctl_oops_all_cpu_backtrace 0
 #endif /* CONFIG_SMP */

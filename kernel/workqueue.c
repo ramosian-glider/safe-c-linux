@@ -3142,6 +3142,9 @@ static bool kick_pool_pick(struct worker_pool *pool, struct wq_wake_task *wakep)
 		p = task;
 	}
 
+	/* Track the last idle worker woken, used for stall diagnostics. */
+	pool->last_woken_worker = worker;
+
 #ifdef CONFIG_SMP
 	/*
 	 * Idle @worker is about to execute @work and waking up provides an
@@ -3180,9 +3183,6 @@ static bool kick_pool_pick(struct worker_pool *pool, struct wq_wake_task *wakep)
 		}
 	}
 #endif
-	/* Track the last idle worker woken, used for stall diagnostics. */
-	pool->last_woken_worker = worker;
-
 	wakep->task = p;
 	return true;
 }
@@ -9420,6 +9420,12 @@ void wq_worker_comm(char *buf, size_t size, struct task_struct *task)
 
 #ifdef CONFIG_SMP
 
+__unsafe static __always_inline const struct cpumask *
+safec_wq_pool_allowed_cpus(struct worker_pool *pool)
+{
+	return pool_allowed_cpus(pool);
+}
+
 /*
  * CPU hotplug.
  *
@@ -9490,7 +9496,7 @@ static void unbind_workers(int cpu)
  *
  * @pool->cpu is coming online.  Rebind all workers to the CPU.
  */
-static void rebind_workers(struct worker_pool *pool)
+__unsafe static void rebind_workers(struct worker_pool *pool)
 {
 	struct worker *worker;
 
@@ -9510,7 +9516,7 @@ static void rebind_workers(struct worker_pool *pool)
 			continue;
 		kthread_set_per_cpu(task, pool->cpu);
 		WARN_ON_ONCE(set_cpus_allowed_ptr(task,
-						  pool_allowed_cpus(pool)) < 0);
+						  safec_wq_pool_allowed_cpus(pool)) < 0);
 	}
 
 	raw_spin_lock_irq(&pool->lock);
@@ -9556,7 +9562,7 @@ static void rebind_workers(struct worker_pool *pool)
  */
 static void restore_unbound_workers_cpumask(struct worker_pool *pool, int cpu)
 {
-	static cpumask_t cpumask;
+	__unsafe static cpumask_t cpumask;
 	struct worker *worker;
 	struct workqueue_attrs *attrs = wq_pool_attrs(pool);
 
@@ -9684,7 +9690,7 @@ int workqueue_offline_cpu(unsigned int cpu)
 struct work_for_cpu {
 	struct work_struct work;
 	long (*fn)(void *);
-	void *arg;
+	void *_Unchecked arg;
 	long ret;
 };
 
@@ -9701,7 +9707,9 @@ static void work_for_cpu_fn(struct work_struct *work)
 {
 	struct work_for_cpu *wfc = wq_work_to_wfc(work);
 
-	wfc->ret = wfc->fn(wfc->arg);
+	__unsafe {
+		wfc->ret = wfc->fn(wfc->arg);
+	}
 }
 
 /**
@@ -9719,7 +9727,11 @@ static void work_for_cpu_fn(struct work_struct *work)
 long work_on_cpu_key(int cpu, long (*fn)(void *),
 		     void *arg, struct lock_class_key *key)
 {
-	struct work_for_cpu wfc = { .fn = fn, .arg = arg };
+	struct work_for_cpu wfc = { .fn = fn };
+
+	__unsafe {
+		wfc.arg = arg;
+	}
 
 	INIT_WORK_ONSTACK_KEY(&wfc.work, work_for_cpu_fn, key);
 	schedule_work_on(cpu, &wfc.work);
@@ -10889,7 +10901,7 @@ static void __init restrict_unbound_cpumask(const char *name, const struct cpuma
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline void wq_restrict_unbound_hk(void)
+__unsafe static __always_inline void wq_restrict_unbound_hk(void)
 {
 	restrict_unbound_cpumask("HK_TYPE_DOMAIN", housekeeping_cpumask(HK_TYPE_DOMAIN));
 }

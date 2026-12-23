@@ -28,7 +28,9 @@ static int mq_offload(struct Qdisc *sch, enum tc_mq_command cmd)
 	if (!tc_can_offload(dev) || !dev->netdev_ops->ndo_setup_tc)
 		return -EOPNOTSUPP;
 
-	return dev->netdev_ops->ndo_setup_tc(dev, TC_SETUP_QDISC_MQ, &opt);
+	__unsafe {
+		return dev->netdev_ops->ndo_setup_tc(dev, TC_SETUP_QDISC_MQ, &opt);
+	}
 }
 
 static int mq_offload_stats(struct Qdisc *sch)
@@ -42,19 +44,26 @@ static int mq_offload_stats(struct Qdisc *sch)
 		},
 	};
 
-	return qdisc_offload_dump_helper(sch, TC_SETUP_QDISC_MQ, &opt);
+	__unsafe {
+		return qdisc_offload_dump_helper(sch, TC_SETUP_QDISC_MQ, &opt);
+	}
 }
 
-void mq_destroy_common(struct Qdisc *sch)
+__unsafe void mq_destroy_common(struct Qdisc *sch)
 {
 	struct net_device *dev = qdisc_dev(sch);
-	struct mq_sched *priv = qdisc_priv(sch);
+	struct mq_sched *__single priv = qdisc_priv(sch);
 	unsigned int ntx;
 
 	if (!priv->qdiscs)
 		return;
-	for (ntx = 0; ntx < dev->num_tx_queues && priv->qdiscs[ntx]; ntx++)
-		qdisc_put(priv->qdiscs[ntx]);
+	__unsafe {
+		struct Qdisc *__single *__unsafe_indexable qdiscs =
+			(struct Qdisc *__single *__unsafe_indexable)priv->qdiscs;
+
+		for (ntx = 0; ntx < dev->num_tx_queues && qdiscs[ntx]; ntx++)
+			qdisc_put(qdiscs[ntx]);
+	}
 	kfree(priv->qdiscs);
 }
 EXPORT_SYMBOL_NS_GPL(mq_destroy_common, "NET_SCHED_INTERNAL");
@@ -65,12 +74,12 @@ static void mq_destroy(struct Qdisc *sch)
 	mq_destroy_common(sch);
 }
 
-int mq_init_common(struct Qdisc *sch, struct nlattr *opt,
+__unsafe int mq_init_common(struct Qdisc *sch, struct nlattr *opt,
 		   struct netlink_ext_ack *extack,
 		   const struct Qdisc_ops *qdisc_ops)
 {
 	struct net_device *dev = qdisc_dev(sch);
-	struct mq_sched *priv = qdisc_priv(sch);
+	struct mq_sched *__single priv = qdisc_priv(sch);
 	struct netdev_queue *dev_queue;
 	struct Qdisc *qdisc;
 	unsigned int ntx;
@@ -82,7 +91,9 @@ int mq_init_common(struct Qdisc *sch, struct nlattr *opt,
 		return -EOPNOTSUPP;
 
 	/* pre-allocate qdiscs, attachment can't fail */
-	priv->qdiscs = kzalloc_objs(priv->qdiscs[0], dev->num_tx_queues);
+	__unsafe {
+		priv->qdiscs = kzalloc_objs(priv->qdiscs[0], dev->num_tx_queues);
+	}
 	if (!priv->qdiscs)
 		return -ENOMEM;
 
@@ -95,7 +106,12 @@ int mq_init_common(struct Qdisc *sch, struct nlattr *opt,
 					  extack);
 		if (!qdisc)
 			return -ENOMEM;
-		priv->qdiscs[ntx] = qdisc;
+		__unsafe {
+			struct Qdisc *__single *__unsafe_indexable qdiscs =
+				(struct Qdisc *__single *__unsafe_indexable)priv->qdiscs;
+
+			qdiscs[ntx] = qdisc;
+		}
 		qdisc->flags |= TCQ_F_ONETXQUEUE | TCQ_F_NOPARENT;
 	}
 
@@ -109,7 +125,9 @@ static int mq_init(struct Qdisc *sch, struct nlattr *opt,
 {
 	int ret;
 
-	ret = mq_init_common(sch, opt, extack, NULL);
+	__unsafe {
+		ret = mq_init_common(sch, opt, extack, NULL);
+	}
 	if (ret)
 		return ret;
 
@@ -117,15 +135,20 @@ static int mq_init(struct Qdisc *sch, struct nlattr *opt,
 	return 0;
 }
 
-void mq_attach(struct Qdisc *sch)
+__unsafe void mq_attach(struct Qdisc *sch)
 {
 	struct net_device *dev = qdisc_dev(sch);
-	struct mq_sched *priv = qdisc_priv(sch);
+	struct mq_sched *__single priv = qdisc_priv(sch);
 	struct Qdisc *qdisc, *old;
 	unsigned int ntx;
 
 	for (ntx = 0; ntx < dev->num_tx_queues; ntx++) {
-		qdisc = priv->qdiscs[ntx];
+		__unsafe {
+			struct Qdisc *__single *__unsafe_indexable qdiscs =
+				(struct Qdisc *__single *__unsafe_indexable)priv->qdiscs;
+
+			qdisc = qdiscs[ntx];
+		}
 		old = dev_graft_qdisc(qdisc->dev_queue, qdisc);
 		if (old)
 			qdisc_put(old);
@@ -136,7 +159,9 @@ void mq_attach(struct Qdisc *sch)
 
 	}
 	kfree(priv->qdiscs);
-	priv->qdiscs = NULL;
+	__unsafe {
+		priv->qdiscs = NULL;
+	}
 }
 EXPORT_SYMBOL_NS_GPL(mq_attach, "NET_SCHED_INTERNAL");
 
@@ -189,7 +214,7 @@ static int mq_dump(struct Qdisc *sch, struct sk_buff *skb)
 	return mq_offload_stats(sch);
 }
 
-static struct netdev_queue *mq_queue_get(struct Qdisc *sch, unsigned long cl)
+static struct netdev_queue *__safec_nullable mq_queue_get(struct Qdisc *sch, unsigned long cl)
 {
 	struct net_device *dev = qdisc_dev(sch);
 	unsigned long ntx = cl - 1;
@@ -202,7 +227,9 @@ static struct netdev_queue *mq_queue_get(struct Qdisc *sch, unsigned long cl)
 struct netdev_queue *mq_select_queue(struct Qdisc *sch,
 				     struct tcmsg *tcm)
 {
-	return mq_queue_get(sch, TC_H_MIN(tcm->tcm_parent));
+	__unsafe {
+		return mq_queue_get(sch, TC_H_MIN(tcm->tcm_parent));
+	}
 }
 EXPORT_SYMBOL_NS_GPL(mq_select_queue, "NET_SCHED_INTERNAL");
 
@@ -212,6 +239,9 @@ static int mq_graft(struct Qdisc *sch, unsigned long cl, struct Qdisc *new,
 	struct netdev_queue *dev_queue = mq_queue_get(sch, cl);
 	struct tc_mq_qopt_offload graft_offload;
 	struct net_device *dev = qdisc_dev(sch);
+
+	if (!dev_queue)
+		return -EINVAL;
 
 	if (dev->flags & IFF_UP)
 		dev_deactivate(dev, false);
@@ -227,8 +257,10 @@ static int mq_graft(struct Qdisc *sch, unsigned long cl, struct Qdisc *new,
 	graft_offload.graft_params.child_handle = new ? new->handle : 0;
 	graft_offload.command = TC_MQ_GRAFT;
 
-	qdisc_offload_graft_helper(qdisc_dev(sch), sch, new, *old,
-				   TC_SETUP_QDISC_MQ, &graft_offload, extack);
+	__unsafe {
+		qdisc_offload_graft_helper(qdisc_dev(sch), sch, new, *old,
+					   TC_SETUP_QDISC_MQ, &graft_offload, extack);
+	}
 	return 0;
 }
 
@@ -236,6 +268,10 @@ struct Qdisc *mq_leaf(struct Qdisc *sch, unsigned long cl)
 {
 	struct netdev_queue *dev_queue = mq_queue_get(sch, cl);
 
+	if (!dev_queue)
+		__unsafe {
+			return NULL;
+		}
 	return rtnl_dereference(dev_queue->qdisc_sleeping);
 }
 EXPORT_SYMBOL_NS_GPL(mq_leaf, "NET_SCHED_INTERNAL");
@@ -255,6 +291,8 @@ int mq_dump_class(struct Qdisc *sch, unsigned long cl,
 {
 	struct netdev_queue *dev_queue = mq_queue_get(sch, cl);
 
+	if (!dev_queue)
+		return -EINVAL;
 	tcm->tcm_parent = TC_H_ROOT;
 	tcm->tcm_handle |= TC_H_MIN(cl);
 	tcm->tcm_info = rtnl_dereference(dev_queue->qdisc_sleeping)->handle;
@@ -267,6 +305,8 @@ int mq_dump_class_stats(struct Qdisc *sch, unsigned long cl,
 {
 	struct netdev_queue *dev_queue = mq_queue_get(sch, cl);
 
+	if (!dev_queue)
+		return -EINVAL;
 	sch = rtnl_dereference(dev_queue->qdisc_sleeping);
 	if (gnet_stats_copy_basic(d, sch->cpu_bstats, &sch->bstats, true) < 0 ||
 	    qdisc_qstats_copy(d, sch) < 0)

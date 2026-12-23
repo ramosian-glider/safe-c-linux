@@ -21,7 +21,9 @@
 static void tcp_diag_get_info(struct sock *sk, struct inet_diag_msg *r,
 			      void *_info)
 {
-	struct tcp_info *info = _info;
+	struct tcp_info *__single info;
+
+	__unsafe { info = _info; }
 
 	if (inet_sk_state_load(sk) == TCP_LISTEN) {
 		r->idiag_rqueue = READ_ONCE(sk->sk_ack_backlog);
@@ -95,7 +97,9 @@ static int tcp_diag_put_ulp(struct sk_buff *skb, struct sock *sk,
 	if (!nest)
 		return -EMSGSIZE;
 
-	err = nla_put_string(skb, INET_ULP_INFO_NAME, ulp_ops->name);
+	__unsafe {
+		err = nla_put_string(skb, INET_ULP_INFO_NAME, ulp_ops->name);
+	}
 	if (err)
 		goto nla_failure;
 
@@ -195,7 +199,7 @@ static int tcp_twsk_diag_fill(struct sock *sk,
 			      u16 nlmsg_flags, bool net_admin)
 {
 	struct inet_timewait_sock *tw = inet_twsk(sk);
-	struct inet_diag_msg *r;
+	struct inet_diag_msg *__single r;
 	struct nlmsghdr *nlh;
 	long tmo;
 
@@ -205,7 +209,7 @@ static int tcp_twsk_diag_fill(struct sock *sk,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	r = nlmsg_data(nlh);
+	__unsafe { r = nlmsg_data(nlh); }
 	DEBUG_NET_WARN_ON_ONCE(tw->tw_state != TCP_TIME_WAIT);
 
 	inet_diag_msg_common_fill(r, sk);
@@ -235,7 +239,7 @@ static int tcp_req_diag_fill(struct sock *sk, struct sk_buff *skb,
 			     u16 nlmsg_flags, bool net_admin)
 {
 	struct request_sock *reqsk = inet_reqsk(sk);
-	struct inet_diag_msg *r;
+	struct inet_diag_msg *__single r;
 	struct nlmsghdr *nlh;
 	long tmo;
 
@@ -244,7 +248,7 @@ static int tcp_req_diag_fill(struct sock *sk, struct sk_buff *skb,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	r = nlmsg_data(nlh);
+	__unsafe { r = nlmsg_data(nlh); }
 	inet_diag_msg_common_fill(r, sk);
 	r->idiag_state = TCP_SYN_RECV;
 	r->idiag_timer = IDIAG_TIMER_ON;
@@ -315,7 +319,9 @@ static void tcp_diag_dump(struct sk_buff *skb, struct netlink_callback *cb,
 			  const struct inet_diag_req_v2 *r)
 {
 	bool net_admin = netlink_net_capable(cb->skb, CAP_NET_ADMIN);
-	struct inet_diag_dump_data *cb_data = cb->data;
+	struct inet_diag_dump_data *__single cb_data;
+
+	__unsafe { cb_data = cb->data; }
 	struct net *net = sock_net(skb->sk);
 	u32 idiag_states = r->idiag_states;
 	struct inet_hashinfo *hashinfo;
@@ -333,48 +339,51 @@ static void tcp_diag_dump(struct sk_buff *skb, struct netlink_callback *cb,
 			goto skip_listen_ht;
 
 		for (i = s_i; i <= hashinfo->lhash2_mask; i++) {
+			struct inet_listen_hashbucket *__unsafe_indexable lhash2 = hashinfo->lhash2;
 			struct inet_listen_hashbucket *ilb;
-			struct hlist_nulls_node *node;
+			struct hlist_nulls_node *__safec_nullable node;
 
 			num = 0;
-			ilb = &hashinfo->lhash2[i];
+			__unsafe { ilb = __unsafe_forge_single(struct inet_listen_hashbucket *, &lhash2[i]); }
 
 			if (hlist_nulls_empty(&ilb->nulls_head)) {
 				s_num = 0;
 				continue;
 			}
 			spin_lock(&ilb->lock);
-			sk_nulls_for_each(sk, node, &ilb->nulls_head) {
-				struct inet_sock *inet = inet_sk(sk);
+			__unsafe {
+				sk_nulls_for_each(sk, node, &ilb->nulls_head) {
+					struct inet_sock *inet = inet_sk(sk);
 
-				if (!net_eq(sock_net(sk), net))
-					continue;
+					if (!net_eq(sock_net(sk), net))
+						continue;
 
-				if (num < s_num) {
-					num++;
-					continue;
-				}
+					if (num < s_num) {
+						num++;
+						continue;
+					}
 
-				if (r->sdiag_family != AF_UNSPEC &&
-				    sk->sk_family != r->sdiag_family)
-					goto next_listen;
+					if (r->sdiag_family != AF_UNSPEC &&
+					    sk->sk_family != r->sdiag_family)
+						goto next_listen;
 
-				if (r->id.idiag_sport != inet->inet_sport &&
-				    r->id.idiag_sport)
-					goto next_listen;
+					if (r->id.idiag_sport != inet->inet_sport &&
+					    r->id.idiag_sport)
+						goto next_listen;
 
-				if (!inet_diag_bc_sk(cb_data, sk))
-					goto next_listen;
+					if (!inet_diag_bc_sk(cb_data, sk))
+						goto next_listen;
 
-				if (inet_sk_diag_fill(sk, inet_csk(sk), skb,
-						      cb, r, NLM_F_MULTI,
-						      net_admin) < 0) {
-					spin_unlock(&ilb->lock);
-					goto done;
-				}
+					if (inet_sk_diag_fill(sk, inet_csk(sk), skb,
+							      cb, r, NLM_F_MULTI,
+							      net_admin) < 0) {
+						spin_unlock(&ilb->lock);
+						goto done;
+					}
 
 next_listen:
-				++num;
+					++num;
+				}
 			}
 			spin_unlock(&ilb->lock);
 
@@ -405,7 +414,8 @@ skip_listen_ht:
 resume_bind_walk:
 			num = 0;
 			accum = 0;
-			ibb = &hashinfo->bhash2[i];
+			struct inet_bind_hashbucket *__unsafe_indexable bhash2 = hashinfo->bhash2;
+			__unsafe { ibb = __unsafe_forge_single(struct inet_bind_hashbucket *, &bhash2[i]); }
 
 			if (hlist_empty(&ibb->chain)) {
 				s_num = 0;
@@ -448,10 +458,12 @@ pause_bind_walk:
 			res = 0;
 			for (idx = 0; idx < accum; idx++) {
 				if (res >= 0) {
-					res = inet_sk_diag_fill(sk_arr[idx],
-								NULL, skb, cb,
-								r, NLM_F_MULTI,
-								net_admin);
+					__unsafe {
+						res = inet_sk_diag_fill(sk_arr[idx],
+									NULL, skb, cb,
+									r, NLM_F_MULTI,
+									net_admin);
+					}
 					if (res < 0)
 						num = num_arr[idx];
 				}
@@ -478,9 +490,12 @@ skip_bind_ht:
 		goto out;
 
 	for (i = s_i; i <= hashinfo->ehash_mask; i++) {
-		struct inet_ehash_bucket *head = &hashinfo->ehash[i];
+		struct inet_ehash_bucket *__unsafe_indexable ehash = hashinfo->ehash;
+		struct inet_ehash_bucket *head;
+
+		__unsafe { head = __unsafe_forge_single(struct inet_ehash_bucket *, &ehash[i]); }
 		spinlock_t *lock = inet_ehash_lockp(hashinfo, i);
-		struct hlist_nulls_node *node;
+		struct hlist_nulls_node *__safec_nullable node;
 		struct sock *sk_arr[SKARR_SZ];
 		int num_arr[SKARR_SZ];
 		int idx, accum, res;
@@ -495,40 +510,42 @@ next_chunk:
 		num = 0;
 		accum = 0;
 		spin_lock_bh(lock);
-		sk_nulls_for_each(sk, node, &head->chain) {
-			int state;
+		__unsafe {
+			sk_nulls_for_each(sk, node, &head->chain) {
+				int state;
 
-			if (!net_eq(sock_net(sk), net))
-				continue;
-			if (num < s_num)
-				goto next_normal;
-			state = (sk->sk_state == TCP_TIME_WAIT) ?
-				READ_ONCE(inet_twsk(sk)->tw_substate) : sk->sk_state;
-			if (!(idiag_states & (1 << state)))
-				goto next_normal;
-			if (r->sdiag_family != AF_UNSPEC &&
-			    sk->sk_family != r->sdiag_family)
-				goto next_normal;
-			if (r->id.idiag_sport != htons(READ_ONCE(sk->sk_num)) &&
-			    r->id.idiag_sport)
-				goto next_normal;
-			if (r->id.idiag_dport != sk->sk_dport &&
-			    r->id.idiag_dport)
-				goto next_normal;
-			twsk_build_assert();
+				if (!net_eq(sock_net(sk), net))
+					continue;
+				if (num < s_num)
+					goto next_normal;
+				state = (sk->sk_state == TCP_TIME_WAIT) ?
+					READ_ONCE(inet_twsk(sk)->tw_substate) : sk->sk_state;
+				if (!(idiag_states & (1 << state)))
+					goto next_normal;
+				if (r->sdiag_family != AF_UNSPEC &&
+				    sk->sk_family != r->sdiag_family)
+					goto next_normal;
+				if (r->id.idiag_sport != htons(READ_ONCE(sk->sk_num)) &&
+				    r->id.idiag_sport)
+					goto next_normal;
+				if (r->id.idiag_dport != sk->sk_dport &&
+				    r->id.idiag_dport)
+					goto next_normal;
+				twsk_build_assert();
 
-			if (!inet_diag_bc_sk(cb_data, sk))
-				goto next_normal;
+				if (!inet_diag_bc_sk(cb_data, sk))
+					goto next_normal;
 
-			if (!refcount_inc_not_zero(&sk->sk_refcnt))
-				goto next_normal;
+				if (!refcount_inc_not_zero(&sk->sk_refcnt))
+					goto next_normal;
 
-			num_arr[accum] = num;
-			sk_arr[accum] = sk;
-			if (++accum == SKARR_SZ)
-				break;
+				num_arr[accum] = num;
+				sk_arr[accum] = sk;
+				if (++accum == SKARR_SZ)
+					break;
 next_normal:
-			++num;
+				++num;
+			}
 		}
 		spin_unlock_bh(lock);
 
@@ -567,9 +584,11 @@ static struct sock *tcp_diag_find_one_icsk(struct net *net,
 
 	rcu_read_lock();
 	if (req->sdiag_family == AF_INET) {
-		sk = inet_lookup(net, NULL, 0, req->id.idiag_dst[0],
-				 req->id.idiag_dport, req->id.idiag_src[0],
-				 req->id.idiag_sport, req->id.idiag_if);
+		__unsafe {
+			sk = inet_lookup(net, NULL, 0, req->id.idiag_dst[0],
+					 req->id.idiag_dport, req->id.idiag_src[0],
+					 req->id.idiag_sport, req->id.idiag_if);
+		}
 #if IS_ENABLED(CONFIG_IPV6)
 	} else if (req->sdiag_family == AF_INET6) {
 		if (ipv6_addr_v4mapped((struct in6_addr *)req->id.idiag_dst) &&
@@ -587,15 +606,15 @@ static struct sock *tcp_diag_find_one_icsk(struct net *net,
 #endif
 	} else {
 		rcu_read_unlock();
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 	}
 	rcu_read_unlock();
 	if (!sk)
-		return ERR_PTR(-ENOENT);
+		__unsafe { return ERR_PTR(-ENOENT); }
 
 	if (sock_diag_check_cookie(sk, req->id.idiag_cookie)) {
 		sock_gen_put(sk);
-		return ERR_PTR(-ENOENT);
+		__unsafe { return ERR_PTR(-ENOENT); }
 	}
 
 	return sk;

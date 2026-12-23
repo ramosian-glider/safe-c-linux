@@ -214,7 +214,7 @@ struct ext4_allocation_context {
 	struct folio *ac_bitmap_folio;
 	struct folio *ac_buddy_folio;
 	struct ext4_prealloc_space *ac_pa;
-	struct ext4_locality_group *ac_lg;
+	struct ext4_locality_group *__safec_nullable ac_lg;
 };
 
 #define AC_STATUS_CONTINUE	1
@@ -222,9 +222,9 @@ struct ext4_allocation_context {
 #define AC_STATUS_BREAK		3
 
 struct ext4_buddy {
-	struct folio *bd_buddy_folio;
+	struct folio *__safec_nullable bd_buddy_folio;
 	void *bd_buddy;
-	struct folio *bd_bitmap_folio;
+	struct folio *__safec_nullable bd_bitmap_folio;
 	void *bd_bitmap;
 	struct ext4_group_info *bd_info;
 	struct super_block *bd_sb;

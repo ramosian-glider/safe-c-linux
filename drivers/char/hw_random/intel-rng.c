@@ -152,25 +152,36 @@ MODULE_PARM_DESC(no_fwh_detect, "Skip FWH detection:\n"
                                 " positive value - skip if FWH space locked read-only\n"
                                 " negative value - skip always");
 
+#ifdef __SAFE_C__
+#define __IRNG_SINGLE __single
+__unsafe static __always_inline void __iomem *__single __irng_io_add(void __iomem *base, unsigned long off)
+{
+	return __unsafe_forge_single(void __iomem *, (unsigned long)base + off);
+}
+#else
+#define __IRNG_SINGLE
+#define __irng_io_add(base, off) ((base) + (off))
+#endif
+
 static inline u8 hwstatus_get(void __iomem *mem)
 {
-	return readb(mem + INTEL_RNG_HW_STATUS);
+	return readb(__irng_io_add(mem, INTEL_RNG_HW_STATUS));
 }
 
 static inline u8 hwstatus_set(void __iomem *mem,
 			      u8 hw_status)
 {
-	writeb(hw_status, mem + INTEL_RNG_HW_STATUS);
+	writeb(hw_status, __irng_io_add(mem, INTEL_RNG_HW_STATUS));
 	return hwstatus_get(mem);
 }
 
-static int intel_rng_data_present(struct hwrng *rng, int wait)
+__unsafe static int intel_rng_data_present(struct hwrng *rng, int wait)
 {
-	void __iomem *mem = (void __iomem *)rng->priv;
-	int data, i;
+	void __iomem *__IRNG_SINGLE mem = __unsafe_forge_single(void __iomem *, rng->priv);
+	int data = 0, i;
 
 	for (i = 0; i < 20; i++) {
-		data = !!(readb(mem + INTEL_RNG_STATUS) &
+		data = !!(readb(__irng_io_add(mem, INTEL_RNG_STATUS)) &
 			  INTEL_RNG_DATA_PRESENT);
 		if (data || !wait)
 			break;
@@ -179,18 +190,18 @@ static int intel_rng_data_present(struct hwrng *rng, int wait)
 	return data;
 }
 
-static int intel_rng_data_read(struct hwrng *rng, u32 *data)
+__unsafe static int intel_rng_data_read(struct hwrng *rng, u32 *data)
 {
-	void __iomem *mem = (void __iomem *)rng->priv;
+	void __iomem *__IRNG_SINGLE mem = __unsafe_forge_single(void __iomem *, rng->priv);
 
-	*data = readb(mem + INTEL_RNG_DATA);
+	*data = readb(__irng_io_add(mem, INTEL_RNG_DATA));
 
 	return 1;
 }
 
-static int intel_rng_init(struct hwrng *rng)
+__unsafe static int intel_rng_init(struct hwrng *rng)
 {
-	void __iomem *mem = (void __iomem *)rng->priv;
+	void __iomem *__IRNG_SINGLE mem = __unsafe_forge_single(void __iomem *, rng->priv);
 	u8 hw_status;
 	int err = -EIO;
 
@@ -207,9 +218,9 @@ out:
 	return err;
 }
 
-static void intel_rng_cleanup(struct hwrng *rng)
+__unsafe static void intel_rng_cleanup(struct hwrng *rng)
 {
-	void __iomem *mem = (void __iomem *)rng->priv;
+	void __iomem *__IRNG_SINGLE mem = __unsafe_forge_single(void __iomem *, rng->priv);
 	u8 hw_status;
 
 	hw_status = hwstatus_get(mem);
@@ -230,17 +241,20 @@ static struct hwrng intel_rng = {
 
 struct intel_rng_hw {
 	struct pci_dev *dev;
-	void __iomem *mem;
+	void __iomem *__safec_nullable mem;
 	u8 bios_cntl_off;
 	u8 bios_cntl_val;
 	u8 fwh_dec_en1_off;
 	u8 fwh_dec_en1_val;
 };
 
-static int __init intel_rng_hw_init(void *_intel_rng_hw)
+__unsafe static __always_inline int __intel_rng_hw_init_body(void *_intel_rng_hw)
 {
-	struct intel_rng_hw *intel_rng_hw = _intel_rng_hw;
+	struct intel_rng_hw *__IRNG_SINGLE intel_rng_hw = _intel_rng_hw;
 	u8 mfc, dvc;
+
+	if (!intel_rng_hw->mem)
+		return -ENODEV;
 
 	/* interrupts disabled in stop_machine call */
 
@@ -257,8 +271,8 @@ static int __init intel_rng_hw_init(void *_intel_rng_hw)
 
 	writeb(INTEL_FWH_RESET_CMD, intel_rng_hw->mem);
 	writeb(INTEL_FWH_READ_ID_CMD, intel_rng_hw->mem);
-	mfc = readb(intel_rng_hw->mem + INTEL_FWH_MANUFACTURER_CODE_ADDRESS);
-	dvc = readb(intel_rng_hw->mem + INTEL_FWH_DEVICE_CODE_ADDRESS);
+	mfc = readb(__irng_io_add(intel_rng_hw->mem, INTEL_FWH_MANUFACTURER_CODE_ADDRESS));
+	dvc = readb(__irng_io_add(intel_rng_hw->mem, INTEL_FWH_DEVICE_CODE_ADDRESS));
 	writeb(INTEL_FWH_RESET_CMD, intel_rng_hw->mem);
 
 	if (!(intel_rng_hw->bios_cntl_val &
@@ -279,6 +293,11 @@ static int __init intel_rng_hw_init(void *_intel_rng_hw)
 	}
 
 	return 0;
+}
+
+static int __init intel_rng_hw_init(void *_intel_rng_hw)
+{
+	return __intel_rng_hw_init_body(_intel_rng_hw);
 }
 
 static int __init intel_init_hw_struct(struct intel_rng_hw *intel_rng_hw,
@@ -313,7 +332,7 @@ static int __init intel_init_hw_struct(struct intel_rng_hw *intel_rng_hw,
 
 		if (no_fwh_detect)
 			return -ENODEV;
-		pr_warn("%s", warning);
+		__unsafe { pr_warn("%s", warning); }
 		return -EBUSY;
 	}
 
@@ -330,7 +349,7 @@ static int __init intel_rng_mod_init(void)
 	int err;
 	int i;
 	struct pci_dev *dev = NULL;
-	void __iomem *mem;
+	void __iomem *__IRNG_SINGLE __safec_nullable mem;
 	u8 hw_status;
 	struct intel_rng_hw *intel_rng_hw;
 
@@ -369,15 +388,16 @@ static int __init intel_rng_mod_init(void)
 	 * Use stop_machine because IPIs can be blocked by disabling
 	 * interrupts.
 	 */
-	err = stop_machine(intel_rng_hw_init, intel_rng_hw, NULL);
+	__unsafe { err = stop_machine(intel_rng_hw_init, intel_rng_hw, NULL); }
 	pci_dev_put(dev);
-	iounmap(intel_rng_hw->mem);
+	if (intel_rng_hw->mem)
+		iounmap(intel_rng_hw->mem);
 	kfree(intel_rng_hw);
 	if (err)
 		return err;
 
 fwh_done:
-	mem = ioremap(INTEL_RNG_ADDR, INTEL_RNG_ADDR_LEN);
+	__unsafe { mem = ioremap(INTEL_RNG_ADDR, INTEL_RNG_ADDR_LEN); }
 	if (!mem)
 		return -ENOMEM;
 	intel_rng.priv = (unsigned long)mem;
@@ -401,12 +421,17 @@ fwh_done:
 	return 0;
 }
 
-static void __exit intel_rng_mod_exit(void)
+__unsafe static __always_inline void __intel_rng_mod_exit_body(void)
 {
-	void __iomem *mem = (void __iomem *)intel_rng.priv;
+	void __iomem *__IRNG_SINGLE mem = __unsafe_forge_single(void __iomem *, intel_rng.priv);
 
 	hwrng_unregister(&intel_rng);
 	iounmap(mem);
+}
+
+static void __exit intel_rng_mod_exit(void)
+{
+	__intel_rng_mod_exit_body();
 }
 
 module_init(intel_rng_mod_init);

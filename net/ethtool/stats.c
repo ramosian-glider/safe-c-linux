@@ -104,12 +104,20 @@ static int stats_parse_request(struct ethnl_req_info *req_base,
 			       struct netlink_ext_ack *extack)
 {
 	enum ethtool_mac_stats_src src = ETHTOOL_MAC_STATS_SRC_AGGREGATE;
+	struct nlattr *__single *__bidi_indexable attrs;
 	struct stats_req_info *req_info = STATS_REQINFO(req_base);
 	bool mod = false;
 	int err;
 
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_stats_get_policy) *
+						      sizeof(struct nlattr *));
+	}
+
 	err = ethnl_update_bitset(req_info->stat_mask, __ETHTOOL_STATS_CNT,
-				  tb[ETHTOOL_A_STATS_GROUPS], stats_std_names,
+				  attrs[ETHTOOL_A_STATS_GROUPS], stats_std_names,
 				  extack, &mod);
 	if (err)
 		return err;
@@ -119,8 +127,8 @@ static int stats_parse_request(struct ethnl_req_info *req_base,
 		return -EINVAL;
 	}
 
-	if (tb[ETHTOOL_A_STATS_SRC])
-		src = nla_get_u32(tb[ETHTOOL_A_STATS_SRC]);
+	if (attrs[ETHTOOL_A_STATS_SRC])
+		src = nla_get_u32(attrs[ETHTOOL_A_STATS_SRC]);
 
 	req_info->src = src;
 
@@ -171,23 +179,31 @@ static int stats_prepare_data(const struct ethnl_req_info *req_base,
 	     test_bit(ETHTOOL_STATS_ETH_PHY, req_info->stat_mask)) &&
 	    src == ETHTOOL_MAC_STATS_SRC_AGGREGATE) {
 		if (phydev)
-			phy_ethtool_get_phy_stats(phydev, &data->phy_stats,
-						  &data->phydev_stats);
+			__unsafe {
+				phy_ethtool_get_phy_stats(phydev,
+							  &data->phy_stats,
+							  &data->phydev_stats);
+			}
 	}
 
-	if (test_bit(ETHTOOL_STATS_ETH_PHY, req_info->stat_mask) &&
-	    dev->ethtool_ops->get_eth_phy_stats)
-		dev->ethtool_ops->get_eth_phy_stats(dev, &data->phy_stats);
-	if (test_bit(ETHTOOL_STATS_ETH_MAC, req_info->stat_mask) &&
-	    dev->ethtool_ops->get_eth_mac_stats)
-		dev->ethtool_ops->get_eth_mac_stats(dev, &data->mac_stats);
-	if (test_bit(ETHTOOL_STATS_ETH_CTRL, req_info->stat_mask) &&
-	    dev->ethtool_ops->get_eth_ctrl_stats)
-		dev->ethtool_ops->get_eth_ctrl_stats(dev, &data->ctrl_stats);
-	if (test_bit(ETHTOOL_STATS_RMON, req_info->stat_mask) &&
-	    dev->ethtool_ops->get_rmon_stats)
-		dev->ethtool_ops->get_rmon_stats(dev, &data->rmon_stats,
-						 &data->rmon_ranges);
+	__unsafe {
+		if (test_bit(ETHTOOL_STATS_ETH_PHY, req_info->stat_mask) &&
+		    dev->ethtool_ops->get_eth_phy_stats)
+			dev->ethtool_ops->get_eth_phy_stats(dev,
+							    &data->phy_stats);
+		if (test_bit(ETHTOOL_STATS_ETH_MAC, req_info->stat_mask) &&
+		    dev->ethtool_ops->get_eth_mac_stats)
+			dev->ethtool_ops->get_eth_mac_stats(dev,
+							    &data->mac_stats);
+		if (test_bit(ETHTOOL_STATS_ETH_CTRL, req_info->stat_mask) &&
+		    dev->ethtool_ops->get_eth_ctrl_stats)
+			dev->ethtool_ops->get_eth_ctrl_stats(dev,
+							     &data->ctrl_stats);
+		if (test_bit(ETHTOOL_STATS_RMON, req_info->stat_mask) &&
+		    dev->ethtool_ops->get_rmon_stats)
+			dev->ethtool_ops->get_rmon_stats(dev, &data->rmon_stats,
+							 &data->rmon_ranges);
+	}
 
 	ethnl_ops_complete(dev);
 	return 0;
@@ -367,16 +383,28 @@ static int stats_put_ctrl_stats(struct sk_buff *skb,
 static int stats_put_rmon_hist(struct sk_buff *skb, u32 attr, const u64 *hist,
 			       const struct ethtool_rmon_hist_range *ranges)
 {
+	const struct ethtool_rmon_hist_range *__bidi_indexable r;
+	const u64 *__bidi_indexable h;
 	struct nlattr *nest;
 	int i;
 
 	if (!ranges)
 		return 0;
 
+	__unsafe {
+		r = __unsafe_forge_bidi_indexable(const struct ethtool_rmon_hist_range *,
+						  ranges,
+						  ETHTOOL_RMON_HIST_MAX *
+						  sizeof(*r));
+		h = __unsafe_forge_bidi_indexable(const u64 *, hist,
+						  ETHTOOL_RMON_HIST_MAX *
+						  sizeof(*h));
+	}
+
 	for (i = 0; i <	ETHTOOL_RMON_HIST_MAX; i++) {
-		if (!ranges[i].low && !ranges[i].high)
+		if (!r[i].low && !r[i].high)
 			break;
-		if (hist[i] == ETHTOOL_STAT_NOT_SET)
+		if (h[i] == ETHTOOL_STAT_NOT_SET)
 			continue;
 
 		nest = nla_nest_start(skb, attr);
@@ -384,11 +412,11 @@ static int stats_put_rmon_hist(struct sk_buff *skb, u32 attr, const u64 *hist,
 			return -EMSGSIZE;
 
 		if (nla_put_u32(skb, ETHTOOL_A_STATS_GRP_HIST_BKT_LOW,
-				ranges[i].low) ||
+				r[i].low) ||
 		    nla_put_u32(skb, ETHTOOL_A_STATS_GRP_HIST_BKT_HI,
-				ranges[i].high) ||
+				r[i].high) ||
 		    nla_put_u64_64bit(skb, ETHTOOL_A_STATS_GRP_HIST_VAL,
-				      hist[i], ETHTOOL_A_STATS_GRP_PAD))
+				      h[i], ETHTOOL_A_STATS_GRP_PAD))
 			goto err_cancel_hist;
 
 		nla_nest_end(skb, nest);
@@ -404,11 +432,15 @@ err_cancel_hist:
 static int stats_put_rmon_stats(struct sk_buff *skb,
 				const struct stats_reply_data *data)
 {
-	if (stats_put_rmon_hist(skb, ETHTOOL_A_STATS_GRP_HIST_RX,
-				data->rmon_stats.hist, data->rmon_ranges) ||
-	    stats_put_rmon_hist(skb, ETHTOOL_A_STATS_GRP_HIST_TX,
-				data->rmon_stats.hist_tx, data->rmon_ranges))
-		return -EMSGSIZE;
+	__unsafe {
+		if (stats_put_rmon_hist(skb, ETHTOOL_A_STATS_GRP_HIST_RX,
+					data->rmon_stats.hist,
+					data->rmon_ranges) ||
+		    stats_put_rmon_hist(skb, ETHTOOL_A_STATS_GRP_HIST_TX,
+					data->rmon_stats.hist_tx,
+					data->rmon_ranges))
+			return -EMSGSIZE;
+	}
 
 	if (stat_put(skb, ETHTOOL_A_STATS_RMON_UNDERSIZE,
 		     data->rmon_stats.undersize_pkts) ||
@@ -513,10 +545,25 @@ static void ethtool_aggregate_stats(void *aggr_stats, const void *emac_stats,
 				    size_t stats_offset)
 {
 	size_t num_stats = stats_size / sizeof(u64);
-	const u64 *s1 = emac_stats + stats_offset;
-	const u64 *s2 = pmac_stats + stats_offset;
-	u64 *s = aggr_stats + stats_offset;
+	const u64 *__bidi_indexable s1;
+	const u64 *__bidi_indexable s2;
+	u64 *__bidi_indexable s;
 	int i;
+
+	__unsafe {
+		s1 = __unsafe_forge_bidi_indexable(const u64 *,
+						   (const u8 *__unsafe_indexable)emac_stats +
+						   stats_offset,
+						   stats_size);
+		s2 = __unsafe_forge_bidi_indexable(const u64 *,
+						   (const u8 *__unsafe_indexable)pmac_stats +
+						   stats_offset,
+						   stats_size);
+		s = __unsafe_forge_bidi_indexable(u64 *,
+						  (u8 *__unsafe_indexable)aggr_stats +
+						  stats_offset,
+						  stats_size);
+	}
 
 	for (i = 0; i < num_stats; i++)
 		s[i] = ethtool_stats_sum(s1[i], s2[i]);
@@ -606,7 +653,7 @@ void ethtool_aggregate_rmon_stats(struct net_device *dev,
 				  struct ethtool_rmon_stats *rmon_stats)
 {
 	const struct ethtool_ops *ops = dev->ethtool_ops;
-	const struct ethtool_rmon_hist_range *dummy;
+	const struct ethtool_rmon_hist_range *__single dummy;
 	struct ethtool_rmon_stats pmac, emac;
 
 	memset(&emac, 0xff, sizeof(emac));

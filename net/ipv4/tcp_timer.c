@@ -373,7 +373,7 @@ static void tcp_delack_timer(struct timer_list *t)
 	    !READ_ONCE(tcp_sk(sk)->compressed_ack))
 		goto out;
 
-	bh_lock_sock(sk);
+	__unsafe { bh_lock_sock(sk); }
 	if (!sock_owned_by_user(sk)) {
 		tcp_delack_timer_handler(sk);
 	} else {
@@ -382,7 +382,7 @@ static void tcp_delack_timer(struct timer_list *t)
 		if (!test_and_set_bit(TCP_DELACK_TIMER_DEFERRED, &sk->sk_tsq_flags))
 			sock_hold(sk);
 	}
-	bh_unlock_sock(sk);
+	__unsafe { bh_unlock_sock(sk); }
 out:
 	sock_put(sk);
 }
@@ -577,11 +577,13 @@ void tcp_retransmit_timer(struct sock *sk)
 			rtx_delta /= USEC_PER_MSEC;
 
 		if (sk->sk_family == AF_INET) {
-			net_dbg_ratelimited("Probing zero-window on %pI4:%u/%u, seq=%u:%u, recv %ums ago, lasting %ums\n",
-				&inet->inet_daddr, ntohs(inet->inet_dport),
-				inet->inet_num, tp->snd_una, tp->snd_nxt,
-				jiffies_to_msecs(jiffies - tp->rcv_tstamp),
-				rtx_delta);
+			__unsafe {
+				net_dbg_ratelimited("Probing zero-window on %pI4:%u/%u, seq=%u:%u, recv %ums ago, lasting %ums\n",
+					&inet->inet_daddr, ntohs(inet->inet_dport),
+					inet->inet_num, tp->snd_una, tp->snd_nxt,
+					jiffies_to_msecs(jiffies - tp->rcv_tstamp),
+					rtx_delta);
+			}
 		}
 #if IS_ENABLED(CONFIG_IPV6)
 		else if (sk->sk_family == AF_INET6) {
@@ -737,7 +739,7 @@ static void tcp_write_timer(struct timer_list *t)
 	if (!smp_load_acquire(&inet_csk(sk)->icsk_pending))
 		goto out;
 
-	bh_lock_sock(sk);
+	__unsafe { bh_lock_sock(sk); }
 	if (!sock_owned_by_user(sk)) {
 		tcp_write_timer_handler(sk);
 	} else {
@@ -745,7 +747,7 @@ static void tcp_write_timer(struct timer_list *t)
 		if (!test_and_set_bit(TCP_WRITE_TIMER_DEFERRED, &sk->sk_tsq_flags))
 			sock_hold(sk);
 	}
-	bh_unlock_sock(sk);
+	__unsafe { bh_unlock_sock(sk); }
 out:
 	sock_put(sk);
 }
@@ -787,7 +789,7 @@ static void tcp_keepalive_timer(struct timer_list *t)
 	u32 elapsed;
 
 	/* Only process if socket is not in use. */
-	bh_lock_sock(sk);
+	__unsafe { bh_lock_sock(sk); }
 	if (sock_owned_by_user(sk)) {
 		/* Try again later. */
 		tcp_reset_keepalive_timer(sk, HZ/20);
@@ -863,16 +865,18 @@ death:
 	tcp_done(sk);
 
 out:
-	bh_unlock_sock(sk);
+	__unsafe { bh_unlock_sock(sk); }
 	sock_put(sk);
 }
 
 static enum hrtimer_restart tcp_compressed_ack_kick(struct hrtimer *timer)
 {
 	struct tcp_sock *tp = container_of(timer, struct tcp_sock, compressed_ack_timer);
-	struct sock *sk = (struct sock *)tp;
+	struct sock *sk;
 
-	bh_lock_sock(sk);
+	__unsafe { sk = (struct sock *)tp; }
+
+	__unsafe { bh_lock_sock(sk); }
 	if (!sock_owned_by_user(sk)) {
 		if (tp->compressed_ack) {
 			/* Since we have to send one ack finally,
@@ -888,7 +892,7 @@ static enum hrtimer_restart tcp_compressed_ack_kick(struct hrtimer *timer)
 				      &sk->sk_tsq_flags))
 			sock_hold(sk);
 	}
-	bh_unlock_sock(sk);
+	__unsafe { bh_unlock_sock(sk); }
 
 	sock_put(sk);
 

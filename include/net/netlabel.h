@@ -677,7 +677,7 @@ static inline int netlbl_cache_add(const struct sk_buff *skb, u16 family,
 {
 	return 0;
 }
-static inline struct audit_buffer *netlbl_audit_start(int type,
+static inline struct audit_buffer *__safec_nullable netlbl_audit_start(int type,
 						struct netlbl_audit *audit_info)
 {
 	return NULL;

@@ -26,7 +26,7 @@ static const char *disk_events_strs[] = {
 	[ilog2(DISK_EVENT_EJECT_REQUEST)]	= "eject_request",
 };
 
-static char *disk_uevents[] = {
+static const char *disk_uevents[] = {
 	[ilog2(DISK_EVENT_MEDIA_CHANGE)]	= "DISK_MEDIA_CHANGE=1",
 	[ilog2(DISK_EVENT_EJECT_REQUEST)]	= "DISK_EJECT_REQUEST=1",
 };
@@ -38,10 +38,22 @@ static LIST_HEAD(disk_events);
 /* disable in-kernel polling by default */
 static unsigned long disk_events_dfl_poll_msecs;
 
+static inline struct disk_events *__safec_nullable safec_disk_ev(struct gendisk *disk)
+{
+#ifdef __SAFE_C__
+	__unsafe { return disk->ev; }
+#else
+	return disk->ev;
+#endif
+}
+
 static unsigned long disk_events_poll_jiffies(struct gendisk *disk)
 {
-	struct disk_events *ev = disk->ev;
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 	long intv_msecs = 0;
+
+	if (!ev)
+		return 0;
 
 	/*
 	 * If device-specific poll interval is set, always use it.  If
@@ -72,7 +84,7 @@ static unsigned long disk_events_poll_jiffies(struct gendisk *disk)
  */
 void disk_block_events(struct gendisk *disk)
 {
-	struct disk_events *ev = disk->ev;
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 	unsigned long flags;
 	bool cancel;
 
@@ -90,16 +102,19 @@ void disk_block_events(struct gendisk *disk)
 	spin_unlock_irqrestore(&ev->lock, flags);
 
 	if (cancel)
-		cancel_delayed_work_sync(&disk->ev->dwork);
+		cancel_delayed_work_sync(&ev->dwork);
 
 	mutex_unlock(&ev->block_mutex);
 }
 
 static void __disk_unblock_events(struct gendisk *disk, bool check_now)
 {
-	struct disk_events *ev = disk->ev;
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 	unsigned long intv;
 	unsigned long flags;
+
+	if (!ev)
+		return;
 
 	spin_lock_irqsave(&ev->lock, flags);
 
@@ -110,12 +125,17 @@ static void __disk_unblock_events(struct gendisk *disk, bool check_now)
 		goto out_unlock;
 
 	intv = disk_events_poll_jiffies(disk);
-	if (check_now)
-		queue_delayed_work(system_freezable_power_efficient_wq,
-				&ev->dwork, 0);
-	else if (intv)
-		queue_delayed_work(system_freezable_power_efficient_wq,
-				&ev->dwork, intv);
+	if (check_now) {
+		__unsafe {
+			queue_delayed_work(system_freezable_power_efficient_wq,
+					   &ev->dwork, 0);
+		}
+	} else if (intv) {
+		__unsafe {
+			queue_delayed_work(system_freezable_power_efficient_wq,
+					   &ev->dwork, intv);
+		}
+	}
 out_unlock:
 	spin_unlock_irqrestore(&ev->lock, flags);
 }
@@ -132,7 +152,7 @@ out_unlock:
  */
 void disk_unblock_events(struct gendisk *disk)
 {
-	if (disk->ev)
+	if (safec_disk_ev(disk))
 		__disk_unblock_events(disk, false);
 }
 
@@ -150,16 +170,19 @@ void disk_unblock_events(struct gendisk *disk)
  */
 void disk_flush_events(struct gendisk *disk, unsigned int mask)
 {
-	struct disk_events *ev = disk->ev;
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 
 	if (!ev)
 		return;
 
 	spin_lock_irq(&ev->lock);
 	ev->clearing |= mask;
-	if (!ev->block)
-		mod_delayed_work(system_freezable_power_efficient_wq,
-				&ev->dwork, 0);
+	if (!ev->block) {
+		__unsafe {
+			mod_delayed_work(system_freezable_power_efficient_wq,
+					 &ev->dwork, 0);
+		}
+	}
 	spin_unlock_irq(&ev->lock);
 }
 
@@ -170,15 +193,19 @@ void disk_flush_events(struct gendisk *disk, unsigned int mask)
  */
 static void disk_event_uevent(struct gendisk *disk, unsigned int events)
 {
-	char *envp[ARRAY_SIZE(disk_uevents) + 1] = { };
+	const char *envp[ARRAY_SIZE(disk_uevents) + 1] = { };
 	int nr_events = 0, i;
 
 	for (i = 0; i < ARRAY_SIZE(disk_uevents); i++)
 		if (events & disk->events & (1 << i))
 			envp[nr_events++] = disk_uevents[i];
 
-	if (nr_events)
-		kobject_uevent_env(&disk_to_dev(disk)->kobj, KOBJ_CHANGE, envp);
+	if (nr_events) {
+		__unsafe {
+			kobject_uevent_env(&disk_to_dev(disk)->kobj, KOBJ_CHANGE,
+					   (char **)(void *)envp);
+		}
+	}
 }
 
 static void disk_check_events(struct disk_events *ev,
@@ -190,7 +217,12 @@ static void disk_check_events(struct disk_events *ev,
 	unsigned long intv;
 
 	/* check events */
-	events = disk->fops->check_events(disk, clearing);
+	{
+		unsigned int (*__safec_nullable check_fn)(struct gendisk *, unsigned int) =
+			disk->fops->check_events;
+
+		events = check_fn ? check_fn(disk, clearing) : 0;
+	}
 
 	/* accumulate pending events and schedule next poll if necessary */
 	spin_lock_irq(&ev->lock);
@@ -200,9 +232,12 @@ static void disk_check_events(struct disk_events *ev,
 	*clearing_ptr &= ~clearing;
 
 	intv = disk_events_poll_jiffies(disk);
-	if (!ev->block && intv)
-		queue_delayed_work(system_freezable_power_efficient_wq,
-				&ev->dwork, intv);
+	if (!ev->block && intv) {
+		__unsafe {
+			queue_delayed_work(system_freezable_power_efficient_wq,
+					   &ev->dwork, intv);
+		}
+	}
 
 	spin_unlock_irq(&ev->lock);
 
@@ -226,7 +261,7 @@ static void disk_check_events(struct disk_events *ev,
  */
 static unsigned int disk_clear_events(struct gendisk *disk, unsigned int mask)
 {
-	struct disk_events *ev = disk->ev;
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 	unsigned int pending;
 	unsigned int clearing = mask;
 
@@ -324,18 +359,24 @@ static void disk_events_workfn(struct work_struct *work)
  */
 static ssize_t __disk_events_show(unsigned int events, char *buf)
 {
+	char *__bidi_indexable b;
 	const char *delim = "";
 	ssize_t pos = 0;
 	int i;
 
-	for (i = 0; i < ARRAY_SIZE(disk_events_strs); i++)
-		if (events & (1 << i)) {
-			pos += sprintf(buf + pos, "%s%s",
-				       delim, disk_events_strs[i]);
-			delim = " ";
-		}
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE);
+	}
+	__unsafe {
+		for (i = 0; i < ARRAY_SIZE(disk_events_strs); i++)
+			if (events & (1 << i)) {
+				pos += sprintf(b + pos, "%s%s",
+					       delim, disk_events_strs[i]);
+				delim = " ";
+			}
+	}
 	if (pos)
-		pos += sprintf(buf + pos, "\n");
+		pos += sprintf(b + pos, "\n");
 	return pos;
 }
 
@@ -360,10 +401,11 @@ static ssize_t disk_events_poll_msecs_show(struct device *dev,
 					   char *buf)
 {
 	struct gendisk *disk = dev_to_disk(dev);
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 
-	if (!disk->ev)
+	if (!ev)
 		return sprintf(buf, "-1\n");
-	return sprintf(buf, "%ld\n", disk->ev->poll_msecs);
+	return sprintf(buf, "%ld\n", ev->poll_msecs);
 }
 
 static ssize_t disk_events_poll_msecs_store(struct device *dev,
@@ -371,6 +413,7 @@ static ssize_t disk_events_poll_msecs_store(struct device *dev,
 					    const char *buf, size_t count)
 {
 	struct gendisk *disk = dev_to_disk(dev);
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
 	long intv;
 
 	if (!count || !sscanf(buf, "%ld", &intv))
@@ -379,11 +422,11 @@ static ssize_t disk_events_poll_msecs_store(struct device *dev,
 	if (intv < 0 && intv != -1)
 		return -EINVAL;
 
-	if (!disk->ev)
+	if (!ev)
 		return -ENODEV;
 
 	disk_block_events(disk);
-	disk->ev->poll_msecs = intv;
+	ev->poll_msecs = intv;
 	__disk_unblock_events(disk, true);
 	return count;
 }
@@ -439,17 +482,25 @@ int disk_alloc_events(struct gendisk *disk)
 
 	ev = kzalloc_obj(*ev);
 	if (!ev) {
-		pr_warn("%s: failed to initialize events\n", disk->disk_name);
+		__unsafe {
+			pr_warn("%s: failed to initialize events\n", disk->disk_name);
+		}
 		return -ENOMEM;
 	}
 
 	INIT_LIST_HEAD(&ev->node);
 	ev->disk = disk;
-	spin_lock_init(&ev->lock);
-	mutex_init(&ev->block_mutex);
+	__unsafe {
+		spin_lock_init(&ev->lock);
+	}
+	__unsafe {
+		mutex_init(&ev->block_mutex);
+	}
 	ev->block = 1;
 	ev->poll_msecs = -1;
-	INIT_DELAYED_WORK(&ev->dwork, disk_events_workfn);
+	__unsafe {
+		INIT_DELAYED_WORK(&ev->dwork, disk_events_workfn);
+	}
 
 	disk->ev = ev;
 	return 0;
@@ -457,11 +508,13 @@ int disk_alloc_events(struct gendisk *disk)
 
 void disk_add_events(struct gendisk *disk)
 {
-	if (!disk->ev)
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
+
+	if (!ev)
 		return;
 
 	mutex_lock(&disk_events_mutex);
-	list_add_tail(&disk->ev->node, &disk_events);
+	list_add_tail(&ev->node, &disk_events);
 	mutex_unlock(&disk_events_mutex);
 
 	/*
@@ -473,18 +526,22 @@ void disk_add_events(struct gendisk *disk)
 
 void disk_del_events(struct gendisk *disk)
 {
-	if (disk->ev) {
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
+
+	if (ev) {
 		disk_block_events(disk);
 
 		mutex_lock(&disk_events_mutex);
-		list_del_init(&disk->ev->node);
+		list_del_init(&ev->node);
 		mutex_unlock(&disk_events_mutex);
 	}
 }
 
 void disk_release_events(struct gendisk *disk)
 {
+	struct disk_events *__safec_nullable ev = safec_disk_ev(disk);
+
 	/* the block count should be 1 from disk_del_events() */
-	WARN_ON_ONCE(disk->ev && disk->ev->block != 1);
-	kfree(disk->ev);
+	WARN_ON_ONCE(ev && ev->block != 1);
+	kfree(ev);
 }

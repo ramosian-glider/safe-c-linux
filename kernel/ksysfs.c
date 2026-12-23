@@ -164,7 +164,7 @@ KERNEL_ATTR_RO(fscaps);
 
 #ifndef CONFIG_TINY_RCU
 int rcu_expedited;
-static ssize_t rcu_expedited_show(struct kobject *kobj,
+__unsafe static ssize_t rcu_expedited_show(struct kobject *kobj,
 				  struct kobj_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", READ_ONCE(rcu_expedited));
@@ -181,7 +181,7 @@ static ssize_t rcu_expedited_store(struct kobject *kobj,
 KERNEL_ATTR_RW(rcu_expedited);
 
 int rcu_normal;
-static ssize_t rcu_normal_show(struct kobject *kobj,
+__unsafe static ssize_t rcu_normal_show(struct kobject *kobj,
 			       struct kobj_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", READ_ONCE(rcu_normal));

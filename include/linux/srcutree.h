@@ -48,11 +48,11 @@ struct srcu_data {
 	struct rcu_head srcu_barrier_head;	/* For srcu_barrier() use. */
 	struct rcu_head srcu_ec_head;		/* For srcu_expedite_current() use. */
 	int srcu_ec_state;			/*  State for srcu_expedite_current(). */
-	struct srcu_node *mynode;		/* Leaf srcu_node. */
+	struct srcu_node *_Unchecked mynode;		/* Leaf srcu_node. */
 	unsigned long grpmask;			/* Mask for leaf srcu_node */
 						/*  ->srcu_data_have_cbs[]. */
 	int cpu;
-	struct srcu_struct *ssp;
+	struct srcu_struct *_Unchecked ssp;
 };
 
 /*
@@ -64,7 +64,7 @@ struct srcu_node {
 						/*  if greater than ->srcu_gp_seq. */
 	unsigned long srcu_data_have_cbs[4];	/* Which srcu_data structs have CBs for given GP? */
 	unsigned long srcu_gp_seq_needed_exp;	/* Furthest future exp GP. */
-	struct srcu_node *srcu_parent;		/* Next up in tree. */
+	struct srcu_node *_Unchecked srcu_parent;		/* Next up in tree. */
 	int grplo;				/* Least CPU for node. */
 	int grphi;				/* Biggest CPU for node. */
 };
@@ -73,8 +73,8 @@ struct srcu_node {
  * Per-SRCU-domain structure, update-side data linked from srcu_struct.
  */
 struct srcu_usage {
-	struct srcu_node *node;			/* Combining tree. */
-	struct srcu_node *level[RCU_NUM_LVLS + 1];
+	struct srcu_node *_Unchecked node;			/* Combining tree. */
+	struct srcu_node *_Unchecked level[RCU_NUM_LVLS + 1];
 						/* First node at each level. */
 	int srcu_size_state;			/* Small-to-big transition state. */
 	struct mutex srcu_cb_mutex;		/* Serialize CB preparation. */
@@ -101,18 +101,18 @@ struct srcu_usage {
 	unsigned long reschedule_count;
 	struct delayed_work work;
 	struct irq_work irq_work;
-	struct srcu_struct *srcu_ssp;
+	struct srcu_struct *_Unchecked srcu_ssp;
 };
 
 /*
  * Per-SRCU-domain structure, similar in function to rcu_state.
  */
 struct srcu_struct {
-	struct srcu_ctr __percpu *srcu_ctrp;
-	struct srcu_data __percpu *sda;		/* Per-CPU srcu_data array. */
+	struct srcu_ctr __percpu *_Unchecked srcu_ctrp;
+	struct srcu_data __percpu *_Unchecked sda;		/* Per-CPU srcu_data array. */
 	u8 srcu_reader_flavor;
 	struct lockdep_map dep_map;
-	struct srcu_usage *srcu_sup;		/* Update-side data. */
+	struct srcu_usage *_Unchecked srcu_sup;		/* Update-side data. */
 };
 
 // Values for size state variable (->srcu_size_state).  Once the state
@@ -160,13 +160,26 @@ struct srcu_struct {
 #define SRCU_GP_SEQ_INITIAL_VAL ((0UL - 100UL) << RCU_SEQ_CTR_SHIFT)
 #define SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE (SRCU_GP_SEQ_INITIAL_VAL - 1)
 
+#ifdef __SAFE_C__
+#define __SRCU_WORK_INITIALIZER(n) {								\
+	.work = {										\
+		.data = WORK_DATA_STATIC_INIT(),						\
+		.entry = { &(n).work.entry, &(n).work.entry },					\
+		__WORK_INIT_LOCKDEP_MAP(#n ".work", &(n).work)					\
+	},											\
+	.timer = __TIMER_INITIALIZER(delayed_work_timer_fn, TIMER_IRQSAFE),			\
+}
+#else
+#define __SRCU_WORK_INITIALIZER(n) __DELAYED_WORK_INITIALIZER(n, NULL, 0)
+#endif
+
 #define __SRCU_USAGE_INIT(name)									\
 {												\
 	.lock = __RAW_SPIN_LOCK_INITIALIZER(name.lock),						\
 	.srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL,							\
 	.srcu_gp_seq_needed = SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE,				\
 	.srcu_gp_seq_needed_exp = SRCU_GP_SEQ_INITIAL_VAL,					\
-	.work = __DELAYED_WORK_INITIALIZER(name.work, NULL, 0),					\
+	.work = __SRCU_WORK_INITIALIZER(name.work),						\
 }
 
 #define __SRCU_STRUCT_INIT_COMMON(name, usage_name, fast)					\
@@ -255,14 +268,14 @@ void srcu_torture_stats_print(struct srcu_struct *ssp, char *tt, char *tf);
 
 // Converts a per-CPU pointer to an ->srcu_ctrs[] array element to that
 // element's index.
-static inline bool __srcu_ptr_to_ctr(struct srcu_struct *ssp, struct srcu_ctr __percpu *scpp)
+__unsafe static inline bool __srcu_ptr_to_ctr(struct srcu_struct *ssp, struct srcu_ctr __percpu *scpp)
 {
 	return scpp - &ssp->sda->srcu_ctrs[0];
 }
 
 // Converts an integer to a per-CPU pointer to the corresponding
 // ->srcu_ctrs[] array element.
-static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ssp, int idx)
+__unsafe static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ssp, int idx)
 {
 	return &ssp->sda->srcu_ctrs[idx];
 }
@@ -299,7 +312,7 @@ static inline struct srcu_ctr __percpu *__srcu_ctr_to_ptr(struct srcu_struct *ss
  * on architectures that support NMIs but do not supply NMI-safe
  * implementations of this_cpu_inc().
  */
-static inline struct srcu_ctr __percpu notrace *__srcu_read_lock_fast(struct srcu_struct *ssp)
+__unsafe static inline struct srcu_ctr __percpu notrace *__srcu_read_lock_fast(struct srcu_struct *ssp)
 	__acquires_shared(ssp)
 {
 	struct srcu_ctr __percpu *scp = READ_ONCE(ssp->srcu_ctrp);
@@ -322,7 +335,7 @@ static inline struct srcu_ctr __percpu notrace *__srcu_read_lock_fast(struct src
  * Please see the __srcu_read_lock_fast() function's header comment for
  * information on implicit RCU readers and NMI safety.
  */
-static inline void notrace
+__unsafe static inline void notrace
 __srcu_read_unlock_fast(struct srcu_struct *ssp, struct srcu_ctr __percpu *scp)
 	__releases_shared(ssp)
 {
@@ -342,7 +355,7 @@ __srcu_read_unlock_fast(struct srcu_struct *ssp, struct srcu_ctr __percpu *scp)
  *
  * See the __srcu_read_lock_fast() comment for more details.
  */
-static inline
+__unsafe static inline
 struct srcu_ctr __percpu notrace *__srcu_read_lock_fast_updown(struct srcu_struct *ssp)
 	__acquires_shared(ssp)
 {
@@ -366,7 +379,7 @@ struct srcu_ctr __percpu notrace *__srcu_read_lock_fast_updown(struct srcu_struc
  * Please see the __srcu_read_lock_fast() function's header comment for
  * information on implicit RCU readers and NMI safety.
  */
-static inline void notrace
+__unsafe static inline void notrace
 __srcu_read_unlock_fast_updown(struct srcu_struct *ssp, struct srcu_ctr __percpu *scp)
 	__releases_shared(ssp)
 {
@@ -395,7 +408,7 @@ static inline void srcu_check_read_flavor(struct srcu_struct *ssp, int read_flav
  * severe errors when invoked on an active srcu_struct. That said, it
  * can be useful as an error check at cleanup time.
  */
-static inline bool srcu_readers_active(struct srcu_struct *ssp)
+__unsafe static inline bool srcu_readers_active(struct srcu_struct *ssp)
 {
 	int cpu;
 	unsigned long sum = 0;

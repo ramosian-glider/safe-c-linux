@@ -168,7 +168,7 @@ static inline netmem_ref page_pool_dev_alloc_netmems(struct page_pool *pool)
 	return page_pool_alloc_netmems(pool, gfp);
 }
 
-static inline struct page *page_pool_alloc(struct page_pool *pool,
+static inline struct page *__safec_nullable page_pool_alloc(struct page_pool *pool,
 					   unsigned int *offset,
 					   unsigned int *size, gfp_t gfp)
 {
@@ -187,7 +187,7 @@ static inline struct page *page_pool_alloc(struct page_pool *pool,
  *
  * Return: allocated page or page fragment, otherwise return NULL.
  */
-static inline struct page *page_pool_dev_alloc(struct page_pool *pool,
+static inline struct page *__safec_nullable page_pool_dev_alloc(struct page_pool *pool,
 					       unsigned int *offset,
 					       unsigned int *size)
 {
@@ -196,7 +196,7 @@ static inline struct page *page_pool_dev_alloc(struct page_pool *pool,
 	return page_pool_alloc(pool, offset, size, gfp);
 }
 
-static inline void *page_pool_alloc_va(struct page_pool *pool,
+__unsafe static inline void *__safec_nullable page_pool_alloc_va(struct page_pool *pool,
 				       unsigned int *size, gfp_t gfp)
 {
 	unsigned int offset;
@@ -207,7 +207,7 @@ static inline void *page_pool_alloc_va(struct page_pool *pool,
 	if (unlikely(!page))
 		return NULL;
 
-	return page_address(page) + offset;
+	return __unsafe_forge_single(void *, (unsigned long)page_address(page) + offset);
 }
 
 /**
@@ -221,7 +221,7 @@ static inline void *page_pool_alloc_va(struct page_pool *pool,
  *
  * Return: the va for the allocated page or page fragment, otherwise return NULL.
  */
-static inline void *page_pool_dev_alloc_va(struct page_pool *pool,
+static inline void *__safec_nullable page_pool_dev_alloc_va(struct page_pool *pool,
 					   unsigned int *size)
 {
 	gfp_t gfp = (GFP_ATOMIC | __GFP_NOWARN);

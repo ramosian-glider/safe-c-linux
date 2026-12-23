@@ -42,7 +42,7 @@ static inline void io_uring_cmd_private_sz_check(size_t cmd_sz)
 	((pdu_type *)&(cmd)->pdu) \
 )
 
-static inline void io_uring_cmd_set_res(struct io_uring_cmd *cmd, s32 ret)
+__unsafe static inline void io_uring_cmd_set_res(struct io_uring_cmd *cmd, s32 ret)
 {
 	struct io_kiocb *req = cmd_to_io_kiocb(cmd);
 
@@ -51,7 +51,7 @@ static inline void io_uring_cmd_set_res(struct io_uring_cmd *cmd, s32 ret)
 	io_req_set_res(req, ret, 0);
 }
 
-static inline void io_uring_cmd_set_res32(struct io_uring_cmd *cmd, s32 ret, u64 res2)
+__unsafe static inline void io_uring_cmd_set_res32(struct io_uring_cmd *cmd, s32 ret, u64 res2)
 {
 	struct io_kiocb *req = cmd_to_io_kiocb(cmd);
 
@@ -151,7 +151,7 @@ static inline void io_uring_cmd_mark_cancelable(struct io_uring_cmd *cmd,
 static inline void io_uring_cmd_issue_blocking(struct io_uring_cmd *ioucmd)
 {
 }
-static inline struct io_br_sel
+__unsafe static inline struct io_br_sel
 io_uring_cmd_buffer_select(struct io_uring_cmd *ioucmd, unsigned buf_group,
 			   size_t *len, unsigned int issue_flags)
 {
@@ -187,7 +187,7 @@ static inline int io_buffer_unregister(struct io_uring_cmd *cmd,
 }
 #endif
 
-static inline struct io_uring_cmd *io_uring_cmd_from_tw(struct io_tw_req tw_req)
+__unsafe static inline struct io_uring_cmd *io_uring_cmd_from_tw(struct io_tw_req tw_req)
 {
 	return io_kiocb_to_cmd(tw_req.req, struct io_uring_cmd);
 }
@@ -208,7 +208,7 @@ static inline void io_uring_cmd_complete_in_task(struct io_uring_cmd *ioucmd,
 	__io_uring_cmd_do_in_task(ioucmd, task_work_cb, 0);
 }
 
-static inline struct task_struct *io_uring_cmd_get_task(struct io_uring_cmd *cmd)
+__unsafe static inline struct task_struct *io_uring_cmd_get_task(struct io_uring_cmd *cmd)
 {
 	return cmd_to_io_kiocb(cmd)->tctx->task;
 }
@@ -217,7 +217,7 @@ static inline struct task_struct *io_uring_cmd_get_task(struct io_uring_cmd *cmd
  * Return uring_cmd's context reference as its context handle for driver to
  * track per-context resource, such as registered kernel IO buffer
  */
-static inline void *io_uring_cmd_ctx_handle(struct io_uring_cmd *cmd)
+__unsafe static inline void *io_uring_cmd_ctx_handle(struct io_uring_cmd *cmd)
 {
 	return cmd_to_io_kiocb(cmd)->ctx;
 }

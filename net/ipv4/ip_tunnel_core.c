@@ -54,15 +54,19 @@ void iptunnel_xmit(struct sock *sk, struct rtable *rt, struct sk_buff *skb,
 {
 	int pkt_len = skb->len - skb_inner_network_offset(skb);
 	struct net *net = dev_net(rt->dst.dev);
-	struct net_device *dev = skb->dev;
+	struct net_device *dev;
 	struct iphdr *iph;
 	int err;
 
+	__unsafe { dev = skb->dev; }
+
 	if (unlikely(dev_recursion_level() > IP_TUNNEL_RECURSION_LIMIT)) {
 		if (dev) {
-			net_crit_ratelimited("Dead loop on virtual device %s (net %llu), fix it urgently!\n",
-					     dev->name, dev_net(dev)->net_cookie);
-			DEV_STATS_INC(dev, tx_errors);
+			__unsafe {
+				net_crit_ratelimited("Dead loop on virtual device %s (net %llu), fix it urgently!\n",
+						     dev->name, dev_net(dev)->net_cookie);
+				DEV_STATS_INC(dev, tx_errors);
+			}
 		}
 		ip_rt_put(rt);
 		kfree_skb_reason(skb, SKB_DROP_REASON_RECURSION_LIMIT);
@@ -125,7 +129,7 @@ __iptunnel_pull_header(struct sk_buff *skb, int hdr_len,
 		if (unlikely(reason))
 			return reason;
 
-		eh = (struct ethhdr *)skb->data;
+		__unsafe { eh = (struct ethhdr *)skb->data; }
 		if (likely(eth_proto_is_802_3(eh->h_proto)))
 			skb->protocol = eh->h_proto;
 		else
@@ -154,16 +158,19 @@ struct metadata_dst *iptunnel_metadata_reply(struct metadata_dst *md,
 	struct metadata_dst *res;
 	struct ip_tunnel_info *dst, *src;
 
-	if (!md || md->type != METADATA_IP_TUNNEL ||
-	    md->u.tun_info.mode & IP_TUNNEL_INFO_TX)
-		return NULL;
+	if (!md || md->type != METADATA_IP_TUNNEL)
+		__unsafe { return NULL; }
+	__unsafe {
+		if (md->u.tun_info.mode & IP_TUNNEL_INFO_TX)
+			return NULL;
 
-	src = &md->u.tun_info;
+		src = &md->u.tun_info;
+	}
 	res = metadata_dst_alloc(src->options_len, METADATA_IP_TUNNEL, flags);
 	if (!res)
-		return NULL;
+		__unsafe { return NULL; }
 
-	dst = &res->u.tun_info;
+	__unsafe { dst = &res->u.tun_info; }
 	dst->key.tun_id = src->key.tun_id;
 	if (src->mode & IP_TUNNEL_INFO_IPV6)
 		memcpy(&dst->key.u.ipv6.dst, &src->key.u.ipv6.src,
@@ -221,8 +228,8 @@ EXPORT_SYMBOL_GPL(iptunnel_handle_offloads);
 static int iptunnel_pmtud_build_icmp(struct sk_buff *skb, int mtu)
 {
 	const struct iphdr *iph;
-	struct icmphdr *icmph;
-	struct iphdr *niph;
+	struct icmphdr *__single icmph;
+	struct iphdr *__single niph;
 	struct ethhdr eh;
 	int len, err;
 
@@ -244,7 +251,7 @@ static int iptunnel_pmtud_build_icmp(struct sk_buff *skb, int mtu)
 	if (err)
 		return err;
 	iph = ip_hdr(skb);
-	icmph = skb_push(skb, sizeof(*icmph));
+	__unsafe { icmph = skb_push(skb, sizeof(*icmph)); }
 	*icmph = (struct icmphdr) {
 		.type			= ICMP_DEST_UNREACH,
 		.code			= ICMP_FRAG_NEEDED,
@@ -255,7 +262,7 @@ static int iptunnel_pmtud_build_icmp(struct sk_buff *skb, int mtu)
 	icmph->checksum = csum_fold(skb_checksum(skb, 0, len, 0));
 	skb_reset_transport_header(skb);
 
-	niph = skb_push(skb, sizeof(*niph));
+	__unsafe { niph = skb_push(skb, sizeof(*niph)); }
 	*niph = (struct iphdr) {
 		.ihl			= sizeof(*niph) / 4u,
 		.version 		= 4,
@@ -273,7 +280,9 @@ static int iptunnel_pmtud_build_icmp(struct sk_buff *skb, int mtu)
 
 	skb->ip_summed = CHECKSUM_NONE;
 
-	eth_header(skb, skb->dev, ntohs(eh.h_proto), eh.h_source, eh.h_dest, 0);
+	__unsafe {
+		eth_header(skb, skb->dev, ntohs(eh.h_proto), eh.h_source, eh.h_dest, 0);
+	}
 	skb_reset_mac_header(skb);
 
 	if (skb_valid_dst(skb))
@@ -308,7 +317,12 @@ static int iptunnel_pmtud_check_icmp(struct sk_buff *skb, int mtu)
 						offsetofend(struct icmphdr, type)))
 			return 0;
 		iph = ip_hdr(skb);
-		icmph = (void *)iph + iph->ihl * 4;
+		__unsafe {
+			unsigned char *nh = __unsafe_forge_bidi_indexable(unsigned char *,
+									  iph,
+									  skb_end_pointer(skb) - (unsigned char *)iph);
+			icmph = (const struct icmphdr *)(nh + iph->ihl * 4);
+		}
 		if (icmp_is_err(icmph->type))
 			return 0;
 	}
@@ -379,7 +393,9 @@ static int iptunnel_pmtud_build_icmpv6(struct sk_buff *skb, int mtu)
 
 	skb->ip_summed = CHECKSUM_NONE;
 
-	eth_header(skb, skb->dev, ntohs(eh.h_proto), eh.h_source, eh.h_dest, 0);
+	__unsafe {
+		eth_header(skb, skb->dev, ntohs(eh.h_proto), eh.h_source, eh.h_dest, 0);
+	}
 	skb_reset_mac_header(skb);
 
 	if (skb_valid_dst(skb))
@@ -533,9 +549,15 @@ static int ip_tun_parse_opts_geneve(struct nlattr *attr,
 		return -EINVAL;
 
 	if (info) {
-		struct geneve_opt *opt = ip_tunnel_info_opts(info) + opts_len;
+		struct geneve_opt *opt;
 
-		memcpy(opt->opt_data, nla_data(attr), data_len);
+		__unsafe {
+			unsigned char *opts = __unsafe_forge_bidi_indexable(unsigned char *,
+									    ip_tunnel_info_opts(info),
+									    info->options_len);
+			opt = (struct geneve_opt *)(opts + opts_len);
+			memcpy(opt->opt_data, nla_data(attr), data_len);
+		}
 		opt->length = data_len / 4;
 		attr = tb[LWTUNNEL_IP_OPT_GENEVE_CLASS];
 		opt->opt_class = nla_get_be16(attr);
@@ -563,8 +585,14 @@ static int ip_tun_parse_opts_vxlan(struct nlattr *attr,
 		return -EINVAL;
 
 	if (info) {
-		struct vxlan_metadata *md =
-			ip_tunnel_info_opts(info) + opts_len;
+		struct vxlan_metadata *md;
+
+		__unsafe {
+			unsigned char *opts = __unsafe_forge_bidi_indexable(unsigned char *,
+									    ip_tunnel_info_opts(info),
+									    info->options_len);
+			md = (struct vxlan_metadata *)(opts + opts_len);
+		}
 
 		attr = tb[LWTUNNEL_IP_OPT_VXLAN_GBP];
 		md->gbp = nla_get_u32(attr);
@@ -604,8 +632,14 @@ static int ip_tun_parse_opts_erspan(struct nlattr *attr,
 	}
 
 	if (info) {
-		struct erspan_metadata *md =
-			ip_tunnel_info_opts(info) + opts_len;
+		struct erspan_metadata *md;
+
+		__unsafe {
+			unsigned char *opts = __unsafe_forge_bidi_indexable(unsigned char *,
+									    ip_tunnel_info_opts(info),
+									    info->options_len);
+			md = (struct erspan_metadata *)(opts + opts_len);
+		}
 
 		md->version = ver;
 		if (ver == 1) {
@@ -615,7 +649,7 @@ static int ip_tun_parse_opts_erspan(struct nlattr *attr,
 			attr = tb[LWTUNNEL_IP_OPT_ERSPAN_DIR];
 			md->u.md2.dir = nla_get_u8(attr);
 			attr = tb[LWTUNNEL_IP_OPT_ERSPAN_HWID];
-			set_hwid(&md->u.md2, nla_get_u8(attr));
+			__unsafe { set_hwid(&md->u.md2, nla_get_u8(attr)); }
 		}
 
 		__set_bit(IP_TUNNEL_ERSPAN_OPT_BIT, info->key.tun_flags);
@@ -628,53 +662,57 @@ static int ip_tun_parse_opts(struct nlattr *attr, struct ip_tunnel_info *info,
 			     struct netlink_ext_ack *extack)
 {
 	int err, rem, opt_len, opts_len = 0;
-	struct nlattr *nla;
+	struct nlattr *__single nla;
 	u32 type = 0;
 
 	if (!attr)
 		return 0;
 
-	err = nla_validate(nla_data(attr), nla_len(attr), LWTUNNEL_IP_OPTS_MAX,
-			   ip_opts_policy, extack);
+	__unsafe {
+		err = nla_validate(nla_data(attr), nla_len(attr), LWTUNNEL_IP_OPTS_MAX,
+				   ip_opts_policy, extack);
+	}
 	if (err)
 		return err;
 
-	nla_for_each_attr(nla, nla_data(attr), nla_len(attr), rem) {
-		switch (nla_type(nla)) {
-		case LWTUNNEL_IP_OPTS_GENEVE:
-			if (type && type != IP_TUNNEL_GENEVE_OPT_BIT)
+	__unsafe {
+		nla_for_each_attr(nla, nla_data(attr), nla_len(attr), rem) {
+			switch (nla_type(nla)) {
+			case LWTUNNEL_IP_OPTS_GENEVE:
+				if (type && type != IP_TUNNEL_GENEVE_OPT_BIT)
+					return -EINVAL;
+				opt_len = ip_tun_parse_opts_geneve(nla, info, opts_len,
+								   extack);
+				if (opt_len < 0)
+					return opt_len;
+				opts_len += opt_len;
+				if (opts_len > IP_TUNNEL_OPTS_MAX)
+					return -EINVAL;
+				type = IP_TUNNEL_GENEVE_OPT_BIT;
+				break;
+			case LWTUNNEL_IP_OPTS_VXLAN:
+				if (type)
+					return -EINVAL;
+				opt_len = ip_tun_parse_opts_vxlan(nla, info, opts_len,
+								  extack);
+				if (opt_len < 0)
+					return opt_len;
+				opts_len += opt_len;
+				type = IP_TUNNEL_VXLAN_OPT_BIT;
+				break;
+			case LWTUNNEL_IP_OPTS_ERSPAN:
+				if (type)
+					return -EINVAL;
+				opt_len = ip_tun_parse_opts_erspan(nla, info, opts_len,
+								   extack);
+				if (opt_len < 0)
+					return opt_len;
+				opts_len += opt_len;
+				type = IP_TUNNEL_ERSPAN_OPT_BIT;
+				break;
+			default:
 				return -EINVAL;
-			opt_len = ip_tun_parse_opts_geneve(nla, info, opts_len,
-							   extack);
-			if (opt_len < 0)
-				return opt_len;
-			opts_len += opt_len;
-			if (opts_len > IP_TUNNEL_OPTS_MAX)
-				return -EINVAL;
-			type = IP_TUNNEL_GENEVE_OPT_BIT;
-			break;
-		case LWTUNNEL_IP_OPTS_VXLAN:
-			if (type)
-				return -EINVAL;
-			opt_len = ip_tun_parse_opts_vxlan(nla, info, opts_len,
-							  extack);
-			if (opt_len < 0)
-				return opt_len;
-			opts_len += opt_len;
-			type = IP_TUNNEL_VXLAN_OPT_BIT;
-			break;
-		case LWTUNNEL_IP_OPTS_ERSPAN:
-			if (type)
-				return -EINVAL;
-			opt_len = ip_tun_parse_opts_erspan(nla, info, opts_len,
-							   extack);
-			if (opt_len < 0)
-				return opt_len;
-			opts_len += opt_len;
-			type = IP_TUNNEL_ERSPAN_OPT_BIT;
-			break;
-		default:
-			return -EINVAL;
+			}
 		}
 	}
 
@@ -684,7 +722,7 @@ static int ip_tun_parse_opts(struct nlattr *attr, struct ip_tunnel_info *info,
 static int ip_tun_get_optlen(struct nlattr *attr,
 			     struct netlink_ext_ack *extack)
 {
-	return ip_tun_parse_opts(attr, NULL, extack);
+	__unsafe { return ip_tun_parse_opts(attr, NULL, extack); }
 }
 
 static int ip_tun_set_opts(struct nlattr *attr, struct ip_tunnel_info *info,
@@ -694,7 +732,13 @@ static int ip_tun_set_opts(struct nlattr *attr, struct ip_tunnel_info *info,
 	 * flexible array, it must be initialized before parsing writes
 	 * into it.
 	 */
-	info->options_len = opts_len;
+	__unsafe {
+		struct ip_tunnel_info *w = __unsafe_forge_bidi_indexable(struct ip_tunnel_info *,
+									 info,
+									 sizeof(*info) + opts_len);
+		w->options_len = opts_len;
+		info = w;
+	}
 
 	return ip_tun_parse_opts(attr, info, extack);
 }
@@ -795,14 +839,19 @@ static int ip_tun_fill_encap_opts_geneve(struct sk_buff *skb,
 		return -ENOMEM;
 
 	while (tun_info->options_len > offset) {
-		opt = ip_tunnel_info_opts(tun_info) + offset;
-		if (nla_put_be16(skb, LWTUNNEL_IP_OPT_GENEVE_CLASS,
-				 opt->opt_class) ||
-		    nla_put_u8(skb, LWTUNNEL_IP_OPT_GENEVE_TYPE, opt->type) ||
-		    nla_put(skb, LWTUNNEL_IP_OPT_GENEVE_DATA, opt->length * 4,
-			    opt->opt_data)) {
-			nla_nest_cancel(skb, nest);
-			return -ENOMEM;
+		__unsafe {
+			unsigned char *opts = __unsafe_forge_bidi_indexable(unsigned char *,
+									    ip_tunnel_info_opts(tun_info),
+									    tun_info->options_len);
+			opt = (struct geneve_opt *)(opts + offset);
+			if (nla_put_be16(skb, LWTUNNEL_IP_OPT_GENEVE_CLASS,
+					 opt->opt_class) ||
+			    nla_put_u8(skb, LWTUNNEL_IP_OPT_GENEVE_TYPE, opt->type) ||
+			    nla_put(skb, LWTUNNEL_IP_OPT_GENEVE_DATA, opt->length * 4,
+				    opt->opt_data)) {
+				nla_nest_cancel(skb, nest);
+				return -ENOMEM;
+			}
 		}
 		offset += sizeof(*opt) + opt->length * 4;
 	}
@@ -821,7 +870,7 @@ static int ip_tun_fill_encap_opts_vxlan(struct sk_buff *skb,
 	if (!nest)
 		return -ENOMEM;
 
-	md = ip_tunnel_info_opts(tun_info);
+	__unsafe { md = ip_tunnel_info_opts(tun_info); }
 	if (nla_put_u32(skb, LWTUNNEL_IP_OPT_VXLAN_GBP, md->gbp)) {
 		nla_nest_cancel(skb, nest);
 		return -ENOMEM;
@@ -841,7 +890,7 @@ static int ip_tun_fill_encap_opts_erspan(struct sk_buff *skb,
 	if (!nest)
 		return -ENOMEM;
 
-	md = ip_tunnel_info_opts(tun_info);
+	__unsafe { md = ip_tunnel_info_opts(tun_info); }
 	if (nla_put_u8(skb, LWTUNNEL_IP_OPT_ERSPAN_VER, md->version))
 		goto err;
 
@@ -849,11 +898,14 @@ static int ip_tun_fill_encap_opts_erspan(struct sk_buff *skb,
 	    nla_put_be32(skb, LWTUNNEL_IP_OPT_ERSPAN_INDEX, md->u.index))
 		goto err;
 
-	if (md->version == 2 &&
-	    (nla_put_u8(skb, LWTUNNEL_IP_OPT_ERSPAN_DIR, md->u.md2.dir) ||
-	     nla_put_u8(skb, LWTUNNEL_IP_OPT_ERSPAN_HWID,
-			get_hwid(&md->u.md2))))
-		goto err;
+	if (md->version == 2) {
+		u8 hwid;
+
+		__unsafe { hwid = get_hwid(&md->u.md2); }
+		if (nla_put_u8(skb, LWTUNNEL_IP_OPT_ERSPAN_DIR, md->u.md2.dir) ||
+		    nla_put_u8(skb, LWTUNNEL_IP_OPT_ERSPAN_HWID, hwid))
+			goto err;
+	}
 
 	nla_nest_end(skb, nest);
 	return 0;
@@ -924,7 +976,12 @@ static int ip_tun_opts_nlsize(struct ip_tunnel_info *info)
 
 		opt_len += nla_total_size(0);	/* LWTUNNEL_IP_OPTS_GENEVE */
 		while (info->options_len > offset) {
-			opt = ip_tunnel_info_opts(info) + offset;
+			__unsafe {
+				unsigned char *opts = __unsafe_forge_bidi_indexable(unsigned char *,
+										    ip_tunnel_info_opts(info),
+										    info->options_len);
+				opt = (struct geneve_opt *)(opts + offset);
+			}
 			opt_len += nla_total_size(2)	/* OPT_GENEVE_CLASS */
 				   + nla_total_size(1)	/* OPT_GENEVE_TYPE */
 				   + nla_total_size(opt->length * 4);
@@ -935,7 +992,9 @@ static int ip_tun_opts_nlsize(struct ip_tunnel_info *info)
 		opt_len += nla_total_size(0)	/* LWTUNNEL_IP_OPTS_VXLAN */
 			   + nla_total_size(4);	/* OPT_VXLAN_GBP */
 	} else if (test_bit(IP_TUNNEL_ERSPAN_OPT_BIT, info->key.tun_flags)) {
-		struct erspan_metadata *md = ip_tunnel_info_opts(info);
+		struct erspan_metadata *md;
+
+		__unsafe { md = ip_tunnel_info_opts(info); }
 
 		opt_len += nla_total_size(0)	/* LWTUNNEL_IP_OPTS_ERSPAN */
 			   + nla_total_size(1)	/* OPT_ERSPAN_VER */
@@ -1067,10 +1126,14 @@ static int ip6_tun_fill_encap_info(struct sk_buff *skb,
 	struct ip_tunnel_info *tun_info = lwt_tun_info(lwtstate);
 
 	if (nla_put_be64(skb, LWTUNNEL_IP6_ID, tun_info->key.tun_id,
-			 LWTUNNEL_IP6_PAD) ||
-	    nla_put_in6_addr(skb, LWTUNNEL_IP6_DST, &tun_info->key.u.ipv6.dst) ||
-	    nla_put_in6_addr(skb, LWTUNNEL_IP6_SRC, &tun_info->key.u.ipv6.src) ||
-	    nla_put_u8(skb, LWTUNNEL_IP6_TC, tun_info->key.tos) ||
+			 LWTUNNEL_IP6_PAD))
+		return -ENOMEM;
+	__unsafe {
+		if (nla_put_in6_addr(skb, LWTUNNEL_IP6_DST, &tun_info->key.u.ipv6.dst) ||
+		    nla_put_in6_addr(skb, LWTUNNEL_IP6_SRC, &tun_info->key.u.ipv6.src))
+			return -ENOMEM;
+	}
+	if (nla_put_u8(skb, LWTUNNEL_IP6_TC, tun_info->key.tos) ||
 	    nla_put_u8(skb, LWTUNNEL_IP6_HOPLIMIT, tun_info->key.ttl) ||
 	    nla_put_be16(skb, LWTUNNEL_IP6_FLAGS,
 			 ip_tunnel_flags_to_be16(tun_info->key.tun_flags)) ||
@@ -1130,14 +1193,21 @@ EXPORT_SYMBOL_GPL(ip_tunnel_unneed_metadata);
 /* Returns either the correct skb->protocol value, or 0 if invalid. */
 __be16 ip_tunnel_parse_protocol(const struct sk_buff *skb)
 {
-	if (skb_network_header(skb) >= skb->head &&
-	    (skb_network_header(skb) + sizeof(struct iphdr)) <= skb_tail_pointer(skb) &&
-	    ip_hdr(skb)->version == 4)
-		return htons(ETH_P_IP);
-	if (skb_network_header(skb) >= skb->head &&
-	    (skb_network_header(skb) + sizeof(struct ipv6hdr)) <= skb_tail_pointer(skb) &&
-	    ipv6_hdr(skb)->version == 6)
-		return htons(ETH_P_IPV6);
+	const unsigned char *nh;
+
+	__unsafe {
+		nh = __unsafe_forge_bidi_indexable(const unsigned char *,
+						   skb_network_header(skb),
+						   skb_end_pointer(skb) - skb_network_header(skb));
+		if (nh >= skb->head &&
+		    (nh + sizeof(struct iphdr)) <= skb_tail_pointer(skb) &&
+		    ip_hdr(skb)->version == 4)
+			return htons(ETH_P_IP);
+		if (nh >= skb->head &&
+		    (nh + sizeof(struct ipv6hdr)) <= skb_tail_pointer(skb) &&
+		    ipv6_hdr(skb)->version == 6)
+			return htons(ETH_P_IPV6);
+	}
 	return 0;
 }
 EXPORT_SYMBOL(ip_tunnel_parse_protocol);
@@ -1146,7 +1216,7 @@ const struct header_ops ip_tunnel_header_ops = { .parse_protocol = ip_tunnel_par
 EXPORT_SYMBOL(ip_tunnel_header_ops);
 
 /* This function returns true when ENCAP attributes are present in the nl msg */
-bool ip_tunnel_netlink_encap_parms(struct nlattr *data[],
+bool ip_tunnel_netlink_encap_parms(struct nlattr **data,
 				   struct ip_tunnel_encap *encap)
 {
 	bool ret = false;
@@ -1156,62 +1226,72 @@ bool ip_tunnel_netlink_encap_parms(struct nlattr *data[],
 	if (!data)
 		return ret;
 
-	if (data[IFLA_IPTUN_ENCAP_TYPE]) {
-		ret = true;
-		encap->type = nla_get_u16(data[IFLA_IPTUN_ENCAP_TYPE]);
-	}
+	__unsafe {
+		struct nlattr *__single *arr = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+									     data,
+									     (IFLA_IPTUN_MAX + 1) * sizeof(*data));
+		if (arr[IFLA_IPTUN_ENCAP_TYPE]) {
+			ret = true;
+			encap->type = nla_get_u16(arr[IFLA_IPTUN_ENCAP_TYPE]);
+		}
 
-	if (data[IFLA_IPTUN_ENCAP_FLAGS]) {
-		ret = true;
-		encap->flags = nla_get_u16(data[IFLA_IPTUN_ENCAP_FLAGS]);
-	}
+		if (arr[IFLA_IPTUN_ENCAP_FLAGS]) {
+			ret = true;
+			encap->flags = nla_get_u16(arr[IFLA_IPTUN_ENCAP_FLAGS]);
+		}
 
-	if (data[IFLA_IPTUN_ENCAP_SPORT]) {
-		ret = true;
-		encap->sport = nla_get_be16(data[IFLA_IPTUN_ENCAP_SPORT]);
-	}
+		if (arr[IFLA_IPTUN_ENCAP_SPORT]) {
+			ret = true;
+			encap->sport = nla_get_be16(arr[IFLA_IPTUN_ENCAP_SPORT]);
+		}
 
-	if (data[IFLA_IPTUN_ENCAP_DPORT]) {
-		ret = true;
-		encap->dport = nla_get_be16(data[IFLA_IPTUN_ENCAP_DPORT]);
+		if (arr[IFLA_IPTUN_ENCAP_DPORT]) {
+			ret = true;
+			encap->dport = nla_get_be16(arr[IFLA_IPTUN_ENCAP_DPORT]);
+		}
 	}
 
 	return ret;
 }
 EXPORT_SYMBOL_GPL(ip_tunnel_netlink_encap_parms);
 
-void ip_tunnel_netlink_parms(struct nlattr *data[],
+void ip_tunnel_netlink_parms(struct nlattr **data,
 			     struct ip_tunnel_parm_kern *parms)
 {
-	if (data[IFLA_IPTUN_LINK])
-		parms->link = nla_get_u32(data[IFLA_IPTUN_LINK]);
+	__unsafe {
+		struct nlattr *__single *arr = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+									     data,
+									     (IFLA_IPTUN_MAX + 1) * sizeof(*data));
+		if (arr[IFLA_IPTUN_LINK])
+			parms->link = nla_get_u32(arr[IFLA_IPTUN_LINK]);
 
-	if (data[IFLA_IPTUN_LOCAL])
-		parms->iph.saddr = nla_get_be32(data[IFLA_IPTUN_LOCAL]);
+		if (arr[IFLA_IPTUN_LOCAL])
+			parms->iph.saddr = nla_get_be32(arr[IFLA_IPTUN_LOCAL]);
 
-	if (data[IFLA_IPTUN_REMOTE])
-		parms->iph.daddr = nla_get_be32(data[IFLA_IPTUN_REMOTE]);
+		if (arr[IFLA_IPTUN_REMOTE])
+			parms->iph.daddr = nla_get_be32(arr[IFLA_IPTUN_REMOTE]);
 
-	if (data[IFLA_IPTUN_TTL]) {
-		parms->iph.ttl = nla_get_u8(data[IFLA_IPTUN_TTL]);
-		if (parms->iph.ttl)
+		if (arr[IFLA_IPTUN_TTL]) {
+			parms->iph.ttl = nla_get_u8(arr[IFLA_IPTUN_TTL]);
+			if (parms->iph.ttl)
+				parms->iph.frag_off = htons(IP_DF);
+		}
+
+		if (arr[IFLA_IPTUN_TOS])
+			parms->iph.tos = nla_get_u8(arr[IFLA_IPTUN_TOS]);
+
+		if (!arr[IFLA_IPTUN_PMTUDISC] || nla_get_u8(arr[IFLA_IPTUN_PMTUDISC]))
 			parms->iph.frag_off = htons(IP_DF);
+
+		if (arr[IFLA_IPTUN_FLAGS]) {
+			__be16 flags;
+
+			flags = nla_get_be16(arr[IFLA_IPTUN_FLAGS]);
+			ip_tunnel_flags_from_be16(parms->i_flags, flags);
+		}
+
+		if (arr[IFLA_IPTUN_PROTO])
+			parms->iph.protocol = nla_get_u8(arr[IFLA_IPTUN_PROTO]);
 	}
-
-	if (data[IFLA_IPTUN_TOS])
-		parms->iph.tos = nla_get_u8(data[IFLA_IPTUN_TOS]);
-
-	if (!data[IFLA_IPTUN_PMTUDISC] || nla_get_u8(data[IFLA_IPTUN_PMTUDISC]))
-		parms->iph.frag_off = htons(IP_DF);
-
-	if (data[IFLA_IPTUN_FLAGS]) {
-		__be16 flags;
-
-		flags = nla_get_be16(data[IFLA_IPTUN_FLAGS]);
-		ip_tunnel_flags_from_be16(parms->i_flags, flags);
-	}
-
-	if (data[IFLA_IPTUN_PROTO])
-		parms->iph.protocol = nla_get_u8(data[IFLA_IPTUN_PROTO]);
 }
 EXPORT_SYMBOL_GPL(ip_tunnel_netlink_parms);

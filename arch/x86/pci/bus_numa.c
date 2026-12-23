@@ -7,7 +7,7 @@
 
 LIST_HEAD(pci_root_infos);
 
-static struct pci_root_info *x86_find_pci_root_info(int bus)
+static struct pci_root_info *__safec_nullable x86_find_pci_root_info(int bus)
 {
 	struct pci_root_info *info;
 
@@ -80,7 +80,7 @@ struct pci_root_info __init *alloc_pci_root_info(int bus_min, int bus_max,
 	sprintf(info->name, "PCI Bus #%02x", bus_min);
 
 	INIT_LIST_HEAD(&info->resources);
-	info->busn.name  = info->name;
+	__unsafe { info->busn.name = __unsafe_null_terminated_from_indexable(info->name); }
 	info->busn.start = bus_min;
 	info->busn.end   = bus_max;
 	info->busn.flags = IORESOURCE_BUS;
@@ -137,7 +137,7 @@ addit:
 		return;
 
 	res = &root_res->res;
-	res->name = info->name;
+	__unsafe { res->name = __unsafe_null_terminated_from_indexable(info->name); }
 	res->flags = flags;
 	res->start = start;
 	res->end = end;

@@ -29,10 +29,14 @@
  *
  * Return: register value (u32)
  */
-static inline u32 mei_me_reg_read(const struct mei_me_hw *hw,
+__unsafe static inline u32 mei_me_reg_read(const struct mei_me_hw *hw,
 			       unsigned long offset)
 {
-	return ioread32(hw->mem_addr + offset);
+	void __iomem *__single addr = __unsafe_forge_single(
+		void __iomem *,
+		(unsigned char __iomem *__unsafe_indexable)hw->mem_addr + offset);
+
+	return ioread32(addr);
 }
 
 
@@ -43,10 +47,14 @@ static inline u32 mei_me_reg_read(const struct mei_me_hw *hw,
  * @offset: offset from which to write the data
  * @value: register value to write (u32)
  */
-static inline void mei_me_reg_write(const struct mei_me_hw *hw,
+__unsafe static inline void mei_me_reg_write(const struct mei_me_hw *hw,
 				 unsigned long offset, u32 value)
 {
-	iowrite32(value, hw->mem_addr + offset);
+	void __iomem *__single addr = __unsafe_forge_single(
+		void __iomem *,
+		(unsigned char __iomem *__unsafe_indexable)hw->mem_addr + offset);
+
+	iowrite32(value, addr);
 }
 
 /**
@@ -601,7 +609,7 @@ static u32 mei_me_hbuf_depth(const struct mei_device *dev)
  */
 static int mei_me_hbuf_write(struct mei_device *dev,
 			     const void *hdr, size_t hdr_len,
-			     const void *data, size_t data_len)
+			     const void *__safec_nullable data, size_t data_len)
 {
 	unsigned long rem;
 	unsigned long i;
@@ -617,7 +625,9 @@ static int mei_me_hbuf_write(struct mei_device *dev,
 		return -EINVAL;
 	}
 
-	dev_dbg(&dev->dev, MEI_HDR_FMT, MEI_HDR_PRM((struct mei_msg_hdr *)hdr));
+	__unsafe {
+		dev_dbg(&dev->dev, MEI_HDR_FMT, MEI_HDR_PRM((const struct mei_msg_hdr *)hdr));
+	}
 
 	empty_slots = mei_hbuf_empty_slots(dev);
 	dev_dbg(&dev->dev, "empty slots = %d.\n", empty_slots);
@@ -629,20 +639,28 @@ static int mei_me_hbuf_write(struct mei_device *dev,
 	if (dw_cnt > (u32)empty_slots)
 		return -EMSGSIZE;
 
-	reg_buf = hdr;
-	for (i = 0; i < hdr_len / MEI_SLOT_SIZE; i++)
-		mei_me_hcbww_write(dev, reg_buf[i]);
+	__unsafe {
+		const u32 *__unsafe_indexable rbuf = hdr;
 
-	reg_buf = data;
-	for (i = 0; i < data_len / MEI_SLOT_SIZE; i++)
-		mei_me_hcbww_write(dev, reg_buf[i]);
+		for (i = 0; i < hdr_len / MEI_SLOT_SIZE; i++)
+			mei_me_hcbww_write(dev, rbuf[i]);
 
-	rem = data_len & 0x3;
-	if (rem > 0) {
-		u32 reg = 0;
+		rbuf = data;
+		for (i = 0; i < data_len / MEI_SLOT_SIZE; i++)
+			mei_me_hcbww_write(dev, rbuf[i]);
 
-		memcpy(&reg, (const u8 *)data + data_len - rem, rem);
-		mei_me_hcbww_write(dev, reg);
+		rem = data_len & 0x3;
+		if (rem > 0) {
+			u32 reg = 0;
+
+			memcpy(&reg,
+			       __unsafe_forge_bidi_indexable(
+				       const void *,
+				       (const u8 *__unsafe_indexable)data + data_len - rem,
+				       rem),
+			       rem);
+			mei_me_hcbww_write(dev, reg);
+		}
 	}
 
 	mei_hcsr_set_hig(dev);
@@ -688,10 +706,10 @@ static int mei_me_count_full_read_slots(struct mei_device *dev)
  *
  * Return: always 0
  */
-static int mei_me_read_slots(struct mei_device *dev, unsigned char *buffer,
+__unsafe static int mei_me_read_slots(struct mei_device *dev, unsigned char *buffer,
 			     unsigned long buffer_length)
 {
-	u32 *reg_buf = (u32 *)buffer;
+	u32 *__unsafe_indexable reg_buf = (u32 *)buffer;
 
 	for (; buffer_length >= MEI_SLOT_SIZE; buffer_length -= MEI_SLOT_SIZE)
 		*reg_buf++ = mei_me_mecbrw_read(dev);
@@ -699,7 +717,8 @@ static int mei_me_read_slots(struct mei_device *dev, unsigned char *buffer,
 	if (buffer_length > 0) {
 		u32 reg = mei_me_mecbrw_read(dev);
 
-		memcpy(reg_buf, &reg, buffer_length);
+		memcpy(__unsafe_forge_bidi_indexable(void *, reg_buf, buffer_length),
+		       &reg, buffer_length);
 	}
 
 	mei_hcsr_set_hig(dev);
@@ -1274,7 +1293,7 @@ static int mei_me_hw_reset(struct mei_device *dev, bool intr_enable)
  *
  * Return: irqreturn_t
  */
-irqreturn_t mei_me_irq_quick_handler(int irq, void *dev_id)
+__unsafe irqreturn_t mei_me_irq_quick_handler(int irq, void *dev_id)
 {
 	struct mei_device *dev = (struct mei_device *)dev_id;
 	u32 hcsr;
@@ -1407,7 +1426,7 @@ end:
  * Return: irqreturn_t
  *
  */
-irqreturn_t mei_me_irq_thread_handler(int irq, void *dev_id)
+__unsafe irqreturn_t mei_me_irq_thread_handler(int irq, void *dev_id)
 {
 	struct mei_device *dev = (struct mei_device *) dev_id;
 
@@ -1438,9 +1457,9 @@ EXPORT_SYMBOL_GPL(mei_me_irq_thread_handler);
  *
  * Return: always 0
  */
-int mei_me_polling_thread(void *_dev)
+__unsafe int mei_me_polling_thread(void *_dev)
 {
-	struct mei_device *dev = _dev;
+	struct mei_device *__single dev = _dev;
 	long polling_timeout = MEI_POLL_ACTIVE_MS;
 	bool have_interrupt;
 
@@ -1830,7 +1849,7 @@ static const struct mei_cfg mei_me_pch22_ioe_cfg = {
  * mei_cfg_list - A list of platform platform specific configurations.
  * Note: has to be synchronized with  enum mei_cfg_idx.
  */
-static const struct mei_cfg *const mei_cfg_list[] = {
+static const struct mei_cfg *__safec_nullable const mei_cfg_list[] = {
 	[MEI_ME_UNDEF_CFG] = NULL,
 	[MEI_ME_ICH_CFG] = &mei_me_ich_cfg,
 	[MEI_ME_ICH10_CFG] = &mei_me_ich10_cfg,
@@ -1852,7 +1871,7 @@ static const struct mei_cfg *const mei_cfg_list[] = {
 	[MEI_ME_PCH22_IOE_CFG] = &mei_me_pch22_ioe_cfg,
 };
 
-const struct mei_cfg *mei_me_get_cfg(kernel_ulong_t idx)
+const struct mei_cfg *__safec_nullable mei_me_get_cfg(kernel_ulong_t idx)
 {
 	BUILD_BUG_ON(ARRAY_SIZE(mei_cfg_list) != MEI_ME_NUM_CFG);
 
@@ -1872,14 +1891,16 @@ EXPORT_SYMBOL_GPL(mei_me_get_cfg);
  *
  * Return: The mei_device pointer on success, NULL on failure.
  */
-struct mei_device *mei_me_dev_init(struct device *parent,
+struct mei_device *__safec_nullable mei_me_dev_init(struct device *parent,
 				   const struct mei_cfg *cfg, bool slow_fw)
 {
 	struct mei_device *dev;
 	struct mei_me_hw *hw;
 	int i;
 
-	dev = kzalloc(sizeof(*dev) + sizeof(*hw), GFP_KERNEL);
+	__unsafe {
+		dev = kzalloc(sizeof(*dev) + sizeof(*hw), GFP_KERNEL);
+	}
 	if (!dev)
 		return NULL;
 

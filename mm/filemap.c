@@ -1419,28 +1419,30 @@ void __filemap_remove_folio(struct folio *folio, void *__safec_nullable shadow)
  * verified to be in the page cache.  It will never put the folio into
  * the free list because the caller has a reference on the page.
  */
-void filemap_remove_folio(struct folio *folio)
+__unsafe static __always_inline void
+__filemap_remove_folio_locked(struct folio *folio)
 {
 	struct address_space *mapping =
 		__filemap_require_mapping(__filemap_folio_mapping(folio));
 	unsigned long free_cb;
 	struct inode *host = __filemap_mapping_host(mapping);
 
-	__filemap_bug_on(!folio_test_locked(folio));
 	spin_lock(&host->i_lock);
 	xa_lock_irq(&mapping->i_pages);
 	__filemap_remove_folio(folio, NULL);
-	mapping = __filemap_require_mapping(__filemap_folio_mapping(folio));
 	xa_unlock_irq(&mapping->i_pages);
-	if (mapping_shrinkable(mapping)) {
-		host = __filemap_mapping_host(mapping);
+	if (mapping_shrinkable(mapping))
 		inode_lru_list_add(host);
-	}
 	free_cb = __filemap_get_free_folio_cb(mapping);
-	host = __filemap_mapping_host(mapping);
 	spin_unlock(&host->i_lock);
 
 	__filemap_call_free_folio_cb(free_cb, folio);
+}
+
+void filemap_remove_folio(struct folio *folio)
+{
+	__filemap_bug_on(!folio_test_locked(folio));
+	__filemap_remove_folio_locked(folio);
 	folio_put_refs(folio, folio_nr_pages(folio));
 }
 

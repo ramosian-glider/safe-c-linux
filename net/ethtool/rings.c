@@ -152,7 +152,14 @@ ethnl_set_rings_validate(struct ethnl_req_info *req_info,
 			 struct genl_info *info)
 {
 	const struct ethtool_ops *ops = req_info->dev->ethtool_ops;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rings_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (tb[ETHTOOL_A_RINGS_RX_BUF_LEN] &&
 	    !(ops->supported_ring_params & ETHTOOL_RING_USE_RX_BUF_LEN)) {
@@ -219,10 +226,17 @@ ethnl_set_rings(struct ethnl_req_info *req_info, struct genl_info *info)
 	struct kernel_ethtool_ringparam kernel_ringparam;
 	struct net_device *dev = req_info->dev;
 	struct ethtool_ringparam ringparam;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	const struct nlattr *err_attr;
 	bool mod = false;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rings_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ethtool_ringparam_get_cfg(dev, &ringparam, &kernel_ringparam,
 				  info->extack);

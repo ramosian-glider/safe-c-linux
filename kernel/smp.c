@@ -39,7 +39,7 @@
 #define CSD_TYPE(_csd)	((_csd)->node.u_flags & CSD_FLAG_TYPE_MASK)
 
 struct call_function_data {
-	call_single_data_t	__percpu *csd;
+	call_single_data_t	__percpu *__safec_nullable csd;
 	cpumask_var_t		cpumask;
 	cpumask_var_t		cpumask_ipi;
 };
@@ -137,8 +137,9 @@ send_call_function_ipi_mask(struct cpumask *mask)
 	arch_send_call_function_ipi_mask(mask);
 }
 
-static __always_inline void
-csd_do_func(smp_call_func_t func, void *info, call_single_data_t *csd)
+__unsafe static __always_inline void
+csd_do_func(smp_call_func_t func, void *__safec_nullable info,
+	    call_single_data_t *__safec_nullable csd)
 {
 	trace_csd_function_entry(func, csd);
 	func(info);
@@ -187,7 +188,7 @@ module_param(panic_on_ipistall, int, 0644);
 static atomic_t csd_bug_count = ATOMIC_INIT(0);
 
 /* Record current CSD work for current CPU, NULL to erase. */
-static void __csd_lock_record(call_single_data_t *csd)
+static void __csd_lock_record(call_single_data_t *__safec_nullable csd)
 {
 	if (!csd) {
 		/*
@@ -208,7 +209,7 @@ static void __csd_lock_record(call_single_data_t *csd)
 	smp_store_release(this_cpu_ptr(&cur_csd), csd);
 }
 
-static __always_inline void csd_lock_record(call_single_data_t *csd)
+static __always_inline void csd_lock_record(call_single_data_t *__safec_nullable csd)
 {
 	if (static_branch_unlikely(&csdlock_debug_enabled))
 		__csd_lock_record(csd);
@@ -393,7 +394,7 @@ static __always_inline void __csd_lock_wait(call_single_data_t *csd)
 {
 }
 
-static void csd_lock_record(call_single_data_t *csd)
+static void csd_lock_record(call_single_data_t *__safec_nullable csd)
 {
 }
 
@@ -507,7 +508,7 @@ static int generic_exec_single(int cpu, call_single_data_t *csd)
 	 */
 	if (cpu == smp_processor_id()) {
 		smp_call_func_t func = csd->func;
-		void *info = csd->info;
+		void *__single info = csd->info;
 		unsigned long flags;
 
 		/*
@@ -560,10 +561,11 @@ void generic_smp_call_function_single_interrupt(void)
  */
 static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 {
-	call_single_data_t *csd, *csd_next;
-	struct llist_node *entry, *prev;
+	call_single_data_t *csd;
+	struct llist_node *__safec_nullable entry, *__safec_nullable prev;
+	struct llist_node *__safec_nullable cur, *__safec_nullable next_node;
 	struct llist_head *head;
-	static bool warned;
+	__unsafe static bool warned;
 	atomic_t *tbt;
 
 	lockdep_assert_irqs_disabled();
@@ -574,7 +576,8 @@ static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 
 	head = this_cpu_ptr(&call_single_queue);
 	entry = llist_del_all(head);
-	entry = llist_reverse_order(entry);
+	if (entry)
+		entry = llist_reverse_order(entry);
 
 	/* There shouldn't be any pending callbacks on an offline CPU. */
 	if (unlikely(warn_cpu_offline && !cpu_online(smp_processor_id()) &&
@@ -586,7 +589,8 @@ static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 		 * We don't have to use the _safe() variant here
 		 * because we are not invoking the IPI handlers yet.
 		 */
-		llist_for_each_entry(csd, entry, node.llist) {
+		for (cur = entry; cur; cur = cur->next) {
+			csd = llist_entry(cur, typeof(*csd), node.llist);
 			switch (CSD_TYPE(csd)) {
 			case CSD_TYPE_ASYNC:
 			case CSD_TYPE_SYNC:
@@ -611,16 +615,18 @@ static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 	 * First; run all SYNC callbacks, people are waiting for us.
 	 */
 	prev = NULL;
-	llist_for_each_entry_safe(csd, csd_next, entry, node.llist) {
+	for (cur = entry; cur; cur = next_node) {
+		csd = llist_entry(cur, typeof(*csd), node.llist);
+		next_node = cur->next;
 		/* Do we wait until *after* callback? */
 		if (CSD_TYPE(csd) == CSD_TYPE_SYNC) {
 			smp_call_func_t func = csd->func;
-			void *info = csd->info;
+			void *__single info = csd->info;
 
 			if (prev) {
-				prev->next = &csd_next->node.llist;
+				prev->next = next_node;
 			} else {
-				entry = &csd_next->node.llist;
+				entry = next_node;
 			}
 
 			csd_lock_record(csd);
@@ -639,26 +645,32 @@ static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 	 * Second; run all !SYNC callbacks.
 	 */
 	prev = NULL;
-	llist_for_each_entry_safe(csd, csd_next, entry, node.llist) {
-		int type = CSD_TYPE(csd);
+	for (cur = entry; cur; cur = next_node) {
+		int type;
+
+		csd = llist_entry(cur, typeof(*csd), node.llist);
+		next_node = cur->next;
+		type = CSD_TYPE(csd);
 
 		if (type != CSD_TYPE_TTWU) {
 			if (prev) {
-				prev->next = &csd_next->node.llist;
+				prev->next = next_node;
 			} else {
-				entry = &csd_next->node.llist;
+				entry = next_node;
 			}
 
 			if (type == CSD_TYPE_ASYNC) {
 				smp_call_func_t func = csd->func;
-				void *info = csd->info;
+				void *__single info = csd->info;
 
 				csd_lock_record(csd);
 				csd_unlock(csd);
 				csd_do_func(func, info, csd);
 				csd_lock_record(NULL);
 			} else if (type == CSD_TYPE_IRQ_WORK) {
-				irq_work_single(csd);
+				__unsafe {
+					irq_work_single(csd);
+				}
 			}
 
 		} else {
@@ -671,7 +683,9 @@ static void __flush_smp_call_function_queue(bool warn_cpu_offline)
 	 */
 	if (entry) {
 		csd = llist_entry(entry, typeof(*csd), node.llist);
-		csd_do_func(sched_ttwu_pending, entry, csd);
+		__unsafe {
+			csd_do_func(sched_ttwu_pending, entry, csd);
+		}
 	}
 }
 
@@ -707,7 +721,8 @@ void flush_smp_call_function_queue(void)
 }
 
 static int __smp_call_function_single(int cpu, smp_call_func_t func,
-				      void *info, const struct cpumask *mask,
+				      void *__safec_nullable info,
+				      const struct cpumask *__safec_nullable mask,
 				      bool wait)
 {
 	call_single_data_t *csd;
@@ -868,9 +883,9 @@ int smp_task_ipi_mask_alloc(struct task_struct *task)
 	if (static_branch_unlikely(&ipi_mask_inlined))
 		return 0;
 
-	ACCESS_PRIVATE(task, ipi_mask).ipi_mask_ptr =
-		kmalloc(cpumask_size(), GFP_KERNEL);
-	if (!ACCESS_PRIVATE(task, ipi_mask).ipi_mask_ptr)
+	ACCESS_PRIVATE(task, ipi_mask).ipi_mask_val =
+		(unsigned long)kmalloc(cpumask_size(), GFP_KERNEL);
+	if (!ACCESS_PRIVATE(task, ipi_mask).ipi_mask_val)
 		return -ENOMEM;
 
 	return 0;
@@ -881,7 +896,9 @@ void smp_task_ipi_mask_free(struct task_struct *task)
 	if (static_branch_unlikely(&ipi_mask_inlined))
 		return;
 
-	kfree(ACCESS_PRIVATE(task, ipi_mask).ipi_mask_ptr);
+	__unsafe {
+		kfree(__unsafe_forge_single(void *, ACCESS_PRIVATE(task, ipi_mask).ipi_mask_val));
+	}
 }
 
 static cpumask_t *smp_task_ipi_mask(struct task_struct *cur)
@@ -892,9 +909,15 @@ static cpumask_t *smp_task_ipi_mask(struct task_struct *cur)
 	 * avoid extra memory allocations.
 	 */
 	if (static_branch_unlikely(&ipi_mask_inlined))
-		return (cpumask_t *)&ACCESS_PRIVATE(cur, ipi_mask).ipi_mask_val;
+		__unsafe {
+			return __unsafe_forge_single(cpumask_t *,
+				&ACCESS_PRIVATE(cur, ipi_mask).ipi_mask_val);
+		}
 
-	return ACCESS_PRIVATE(cur, ipi_mask).ipi_mask_ptr;
+	__unsafe {
+		return __unsafe_forge_single(cpumask_t *,
+			ACCESS_PRIVATE(cur, ipi_mask).ipi_mask_val);
+	}
 }
 #else
 static cpumask_t *smp_task_ipi_mask(struct task_struct *cur)
@@ -913,14 +936,15 @@ static cpumask_t *smp_task_ipi_mask(struct task_struct *cur)
 #define SCF_RUN_LOCAL	(1U << 1)
 
 static void smp_call_function_many_cond(const struct cpumask *mask,
-					smp_call_func_t func, void *info,
+					smp_call_func_t func,
+					void *__safec_nullable info,
 					unsigned int scf_flags,
-					smp_cond_func_t cond_func)
+					smp_cond_func_t __safec_nullable cond_func)
 {
 	struct cpumask *cpumask, *task_mask;
 	bool wait = scf_flags & SCF_WAIT;
 	struct call_function_data *cfd;
-	int cpu, last_cpu, this_cpu;
+	int cpu, last_cpu = 0, this_cpu;
 	bool run_remote = false;
 	int nr_cpus = 0;
 
@@ -959,9 +983,16 @@ static void smp_call_function_many_cond(const struct cpumask *mask,
 		for_each_cpu(cpu, cpumask) {
 			call_single_data_t *csd = per_cpu_ptr(cfd->csd, cpu);
 
-			if (cond_func && !cond_func(cpu, info)) {
-				__cpumask_clear_cpu(cpu, cpumask);
-				continue;
+			if (cond_func) {
+				bool run;
+
+				__unsafe {
+					run = cond_func(cpu, info);
+				}
+				if (!run) {
+					__cpumask_clear_cpu(cpu, cpumask);
+					continue;
+				}
 			}
 
 			/* Work is enqueued on a remote CPU. */
@@ -1001,13 +1032,20 @@ static void smp_call_function_many_cond(const struct cpumask *mask,
 	}
 
 	/* Check if we need local execution. */
-	if ((scf_flags & SCF_RUN_LOCAL) && cpumask_test_cpu(this_cpu, mask) &&
-	    (!cond_func || cond_func(this_cpu, info))) {
-		unsigned long flags;
+	if ((scf_flags & SCF_RUN_LOCAL) && cpumask_test_cpu(this_cpu, mask)) {
+		bool run = true;
 
-		local_irq_save(flags);
-		csd_do_func(func, info, NULL);
-		local_irq_restore(flags);
+		if (cond_func)
+			__unsafe {
+				run = cond_func(this_cpu, info);
+			}
+		if (run) {
+			unsigned long flags;
+
+			local_irq_save(flags);
+			csd_do_func(func, info, NULL);
+			local_irq_restore(flags);
+		}
 	}
 
 	/*
@@ -1322,7 +1360,9 @@ int smp_call_on_cpu(unsigned int cpu, int (*func)(void *), void *par, bool phys)
 	if (cpu >= nr_cpu_ids || !cpu_online(cpu))
 		return -ENXIO;
 
-	queue_work_on(cpu, system_percpu_wq, &sscs.work);
+	__unsafe {
+		queue_work_on(cpu, system_percpu_wq, &sscs.work);
+	}
 	wait_for_completion(&sscs.done);
 	destroy_work_on_stack(&sscs.work);
 

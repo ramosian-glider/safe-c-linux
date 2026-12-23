@@ -39,9 +39,15 @@ struct virtrng_info {
 	__dma_from_device_group_end();
 };
 
-static void random_recv_done(struct virtqueue *vq)
+#ifdef __SAFE_C__
+#define __VR_SINGLE __single
+#else
+#define __VR_SINGLE
+#endif
+
+__unsafe static void random_recv_done(struct virtqueue *vq)
 {
-	struct virtrng_info *vi = vq->vdev->priv;
+	struct virtrng_info *__VR_SINGLE vi = vq->vdev->priv;
 	unsigned int len;
 
 	/* We can get spurious callbacks, e.g. shared IRQs + virtio_pci. */
@@ -89,7 +95,15 @@ static unsigned int copy_data(struct virtrng_info *vi, void *buf,
 	}
 	size = min(size, avail - vi->data_idx);
 	idx = array_index_nospec(vi->data_idx, sizeof(vi->data));
+#ifdef __SAFE_C__
+	__unsafe {
+		void *__bidi_indexable dst = __unsafe_forge_bidi_indexable(void *, buf, size);
+
+		memcpy(dst, vi->data + idx, size);
+	}
+#else
 	memcpy(buf, vi->data + idx, size);
+#endif
 	vi->data_idx += size;
 	vi->data_avail -= size;
 	if (vi->data_avail == 0)
@@ -97,10 +111,10 @@ static unsigned int copy_data(struct virtrng_info *vi, void *buf,
 	return size;
 }
 
-static int virtio_read(struct hwrng *rng, void *buf, size_t size, bool wait)
+__unsafe static int virtio_read(struct hwrng *rng, void *buf, size_t size, bool wait)
 {
 	int ret;
-	struct virtrng_info *vi = (struct virtrng_info *)rng->priv;
+	struct virtrng_info *__VR_SINGLE vi = __unsafe_forge_single(struct virtrng_info *, rng->priv);
 	unsigned int chunk;
 	size_t read;
 
@@ -133,7 +147,11 @@ static int virtio_read(struct hwrng *rng, void *buf, size_t size, bool wait)
 		if (vi->data_avail == 0)
 			return read;
 
+#ifdef __SAFE_C__
+		chunk = copy_data(vi, __unsafe_forge_single(void *, (unsigned long)buf + read), size);
+#else
 		chunk = copy_data(vi, buf + read, size);
+#endif
 		size -= chunk;
 		read += chunk;
 	}
@@ -141,14 +159,14 @@ static int virtio_read(struct hwrng *rng, void *buf, size_t size, bool wait)
 	return read;
 }
 
-static void virtio_cleanup(struct hwrng *rng)
+__unsafe static void virtio_cleanup(struct hwrng *rng)
 {
-	struct virtrng_info *vi = (struct virtrng_info *)rng->priv;
+	struct virtrng_info *__VR_SINGLE vi = __unsafe_forge_single(struct virtrng_info *, rng->priv);
 
 	complete(&vi->have_data);
 }
 
-static int probe_common(struct virtio_device *vdev)
+__unsafe static int probe_common(struct virtio_device *vdev)
 {
 	int err, index;
 	struct virtrng_info *vi = NULL;
@@ -195,9 +213,9 @@ err_ida:
 	return err;
 }
 
-static void remove_common(struct virtio_device *vdev)
+__unsafe static void remove_common(struct virtio_device *vdev)
 {
-	struct virtrng_info *vi = vdev->priv;
+	struct virtrng_info *__VR_SINGLE vi = vdev->priv;
 
 	if (!vi) {
 		virtio_reset_device(vdev);
@@ -227,9 +245,9 @@ static void virtrng_remove(struct virtio_device *vdev)
 	remove_common(vdev);
 }
 
-static void virtrng_scan(struct virtio_device *vdev)
+__unsafe static void virtrng_scan(struct virtio_device *vdev)
 {
-	struct virtrng_info *vi = vdev->priv;
+	struct virtrng_info *__VR_SINGLE vi = vdev->priv;
 	int err;
 
 	err = hwrng_register(&vi->hwrng);
@@ -243,13 +261,13 @@ static int virtrng_freeze(struct virtio_device *vdev)
 	return 0;
 }
 
-static int virtrng_restore(struct virtio_device *vdev)
+__unsafe static int virtrng_restore(struct virtio_device *vdev)
 {
 	int err;
 
 	err = probe_common(vdev);
 	if (!err) {
-		struct virtrng_info *vi = vdev->priv;
+		struct virtrng_info *__VR_SINGLE vi = vdev->priv;
 
 		/*
 		 * Set hwrng_removed to ensure that virtio_read()

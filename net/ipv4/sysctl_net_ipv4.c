@@ -73,7 +73,7 @@ static void set_local_port_range(struct net *net, unsigned int low, unsigned int
 static int ipv4_local_port_range(const struct ctl_table *table, int write,
 				 void *buffer, size_t *lenp, loff_t *ppos)
 {
-	struct net *net = table->data;
+	struct net *__single net;
 	int ret;
 	int range[2];
 	struct ctl_table tmp = {
@@ -83,6 +83,13 @@ static int ipv4_local_port_range(const struct ctl_table *table, int write,
 		.extra1 = &ip_local_port_range_min,
 		.extra2 = &ip_local_port_range_max,
 	};
+
+	__unsafe {
+		net = table->data;
+	}
+
+	if (unlikely(!net))
+		return -EINVAL;
 
 	inet_get_local_port_range(net, &range[0], &range[1]);
 
@@ -125,7 +132,10 @@ static int ipv4_privileged_ports(const struct ctl_table *table, int write,
 	ret = proc_dointvec_minmax(&tmp, write, buffer, lenp, ppos);
 
 	if (write && ret == 0) {
-		inet_get_local_port_range(net, &range[0], &range[1]);
+		if (unlikely(!net))
+		return -EINVAL;
+
+	inet_get_local_port_range(net, &range[0], &range[1]);
 		/* Ensure that the local port range doesn't overlap with the
 		 * privileged port range.
 		 */
@@ -141,10 +151,15 @@ static int ipv4_privileged_ports(const struct ctl_table *table, int write,
 static void inet_get_ping_group_range_table(const struct ctl_table *table,
 					    kgid_t *low, kgid_t *high)
 {
-	kgid_t *data = table->data;
+	kgid_t *__bidi_indexable data;
 	struct net *net =
 		container_of(table->data, struct net, ipv4.ping_group_range.range);
 	unsigned int seq;
+
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(kgid_t *, table->data,
+						     2 * sizeof(kgid_t));
+	}
 	do {
 		seq = read_seqbegin(&net->ipv4.ping_group_range.lock);
 
@@ -157,9 +172,14 @@ static void inet_get_ping_group_range_table(const struct ctl_table *table,
 static void set_ping_group_range(const struct ctl_table *table,
 				 kgid_t low, kgid_t high)
 {
-	kgid_t *data = table->data;
+	kgid_t *__bidi_indexable data;
 	struct net *net =
 		container_of(table->data, struct net, ipv4.ping_group_range.range);
+
+	__unsafe {
+		data = __unsafe_forge_bidi_indexable(kgid_t *, table->data,
+						     2 * sizeof(kgid_t));
+	}
 	write_seqlock(&net->ipv4.ping_group_range.lock);
 	data[0] = low;
 	data[1] = high;
@@ -212,8 +232,10 @@ static int ipv4_fwd_update_priority(const struct ctl_table *table, int write,
 			   ipv4.sysctl_ip_fwd_update_priority);
 	ret = proc_dou8vec_minmax(table, write, buffer, lenp, ppos);
 	if (write && ret == 0)
-		call_netevent_notifiers(NETEVENT_IPV4_FWD_UPDATE_PRIORITY_UPDATE,
-					net);
+		__unsafe {
+			call_netevent_notifiers(NETEVENT_IPV4_FWD_UPDATE_PRIORITY_UPDATE,
+						net);
+		}
 
 	return ret;
 }
@@ -234,7 +256,9 @@ static int proc_tcp_congestion_control(const struct ctl_table *ctl, int write,
 
 	ret = proc_dostring(&tbl, write, buffer, lenp, ppos);
 	if (write && ret == 0)
-		ret = tcp_set_default_congestion_control(net, val);
+		__unsafe {
+			ret = tcp_set_default_congestion_control(net, val);
+		}
 	return ret;
 }
 
@@ -248,7 +272,9 @@ static int proc_tcp_available_congestion_control(const struct ctl_table *ctl,
 	tbl.data = kmalloc(tbl.maxlen, GFP_USER);
 	if (!tbl.data)
 		return -ENOMEM;
-	tcp_get_available_congestion_control(tbl.data, TCP_CA_BUF_MAX);
+	__unsafe {
+		tcp_get_available_congestion_control(tbl.data, TCP_CA_BUF_MAX);
+	}
 	ret = proc_dostring(&tbl, write, buffer, lenp, ppos);
 	kfree(tbl.data);
 	return ret;
@@ -265,28 +291,35 @@ static int proc_allowed_congestion_control(const struct ctl_table *ctl,
 	if (!tbl.data)
 		return -ENOMEM;
 
-	tcp_get_allowed_congestion_control(tbl.data, tbl.maxlen);
+	__unsafe {
+		tcp_get_allowed_congestion_control(tbl.data, tbl.maxlen);
+	}
 	ret = proc_dostring(&tbl, write, buffer, lenp, ppos);
 	if (write && ret == 0)
-		ret = tcp_set_allowed_congestion_control(tbl.data);
+		__unsafe {
+			ret = tcp_set_allowed_congestion_control(tbl.data);
+		}
 	kfree(tbl.data);
 	return ret;
 }
 
-static int sscanf_key(char *buf, __le32 *key)
+static int sscanf_key(char *__unsafe_indexable buf, __le32 *__bidi_indexable key)
 {
 	u32 user_key[4];
 	int i, ret = 0;
 
-	if (sscanf(buf, "%x-%x-%x-%x", user_key, user_key + 1,
-		   user_key + 2, user_key + 3) != 4) {
-		ret = -EINVAL;
-	} else {
-		for (i = 0; i < ARRAY_SIZE(user_key); i++)
-			key[i] = cpu_to_le32(user_key[i]);
+	__unsafe {
+		if (sscanf(buf, "%x-%x-%x-%x", user_key, user_key + 1,
+			   user_key + 2, user_key + 3) != 4) {
+			ret = -EINVAL;
+		} else {
+			for (i = 0; i < ARRAY_SIZE(user_key); i++)
+				key[i] = cpu_to_le32(user_key[i]);
+		}
+		pr_debug("proc TFO key set 0x%x-%x-%x-%x <- 0x%s: %u\n",
+			 user_key[0], user_key[1], user_key[2], user_key[3],
+			 buf, ret);
 	}
-	pr_debug("proc TFO key set 0x%x-%x-%x-%x <- 0x%s: %u\n",
-		 user_key[0], user_key[1], user_key[2], user_key[3], buf, ret);
 
 	return ret;
 }
@@ -304,14 +337,18 @@ static int proc_tcp_fastopen_key(const struct ctl_table *table, int write,
 					    (TCP_FASTOPEN_KEY_MAX * 5)) };
 	u32 user_key[TCP_FASTOPEN_KEY_BUF_LENGTH / sizeof(u32)];
 	__le32 key[TCP_FASTOPEN_KEY_BUF_LENGTH / sizeof(__le32)];
-	char *backup_data;
+	char *__safec_nullable __unsafe_indexable backup_data;
+	char *__bidi_indexable buf;
 	int ret, i = 0, off = 0, n_keys;
 
-	tbl.data = kmalloc(tbl.maxlen, GFP_KERNEL);
-	if (!tbl.data)
+	buf = kmalloc(tbl.maxlen, GFP_KERNEL);
+	if (!buf)
 		return -ENOMEM;
+	tbl.data = buf;
 
-	n_keys = tcp_fastopen_get_cipher(net, NULL, (u64 *)key);
+	__unsafe {
+		n_keys = tcp_fastopen_get_cipher(net, NULL, (u64 *)key);
+	}
 	if (!n_keys) {
 		memset(&key[0], 0, TCP_FASTOPEN_KEY_LENGTH);
 		n_keys = 1;
@@ -321,7 +358,7 @@ static int proc_tcp_fastopen_key(const struct ctl_table *table, int write,
 		user_key[i] = le32_to_cpu(key[i]);
 
 	for (i = 0; i < n_keys; i++) {
-		off += snprintf(tbl.data + off, tbl.maxlen - off,
+		off += snprintf(buf + off, tbl.maxlen - off,
 				"%08x-%08x-%08x-%08x",
 				user_key[i * 4],
 				user_key[i * 4 + 1],
@@ -332,20 +369,26 @@ static int proc_tcp_fastopen_key(const struct ctl_table *table, int write,
 			break;
 
 		if (i + 1 < n_keys)
-			off += snprintf(tbl.data + off, tbl.maxlen - off, ",");
+			off += snprintf(buf + off, tbl.maxlen - off, ",");
 	}
 
 	ret = proc_dostring(&tbl, write, buffer, lenp, ppos);
 
 	if (write && ret == 0) {
-		backup_data = strchr(tbl.data, ',');
-		if (backup_data) {
-			*backup_data = '\0';
-			backup_data++;
+		__unsafe {
+			backup_data = strchr(buf, ',');
 		}
-		if (sscanf_key(tbl.data, key)) {
-			ret = -EINVAL;
-			goto bad_key;
+		if (backup_data) {
+			__unsafe {
+				*backup_data = '\0';
+				backup_data++;
+			}
+		}
+		__unsafe {
+			if (sscanf_key(buf, key)) {
+				ret = -EINVAL;
+				goto bad_key;
+			}
 		}
 		if (backup_data) {
 			if (sscanf_key(backup_data, key + 4)) {
@@ -353,12 +396,14 @@ static int proc_tcp_fastopen_key(const struct ctl_table *table, int write,
 				goto bad_key;
 			}
 		}
-		tcp_fastopen_reset_cipher(net, NULL, key,
-					  backup_data ? key + 4 : NULL);
+		__unsafe {
+			tcp_fastopen_reset_cipher(net, NULL, key,
+						  backup_data ? key + 4 : NULL);
+		}
 	}
 
 bad_key:
-	kfree(tbl.data);
+	kfree(buf);
 	return ret;
 }
 
@@ -387,7 +432,9 @@ static int proc_tcp_available_ulp(const struct ctl_table *ctl,
 	tbl.data = kmalloc(tbl.maxlen, GFP_USER);
 	if (!tbl.data)
 		return -ENOMEM;
-	tcp_get_available_ulp(tbl.data, TCP_ULP_BUF_MAX);
+	__unsafe {
+		tcp_get_available_ulp(tbl.data, TCP_ULP_BUF_MAX);
+	}
 	ret = proc_dostring(&tbl, write, buffer, lenp, ppos);
 	kfree(tbl.data);
 
@@ -627,7 +674,7 @@ static struct ctl_table ipv4_table[] = {
 	},
 };
 
-static const struct ctl_table ipv4_net_table[] = {
+static struct ctl_table ipv4_net_table[] = {
 	{
 		.procname	= "tcp_max_tw_buckets",
 		.data		= &init_net.ipv4.tcp_death_row.sysctl_max_tw_buckets,
@@ -822,7 +869,6 @@ static const struct ctl_table ipv4_net_table[] = {
 	{
 		.procname	= "ip_local_port_range",
 		.maxlen		= 0,
-		.data		= &init_net,
 		.mode		= 0644,
 		.proc_handler	= ipv4_local_port_range,
 	},
@@ -835,7 +881,6 @@ static const struct ctl_table ipv4_net_table[] = {
 	},
 	{
 		.procname	= "ip_local_reserved_ports",
-		.data		= &init_net.ipv4.sysctl_local_reserved_ports,
 		.maxlen		= 65536,
 		.mode		= 0644,
 		.proc_handler	= proc_do_large_bitmap,
@@ -984,7 +1029,6 @@ static const struct ctl_table ipv4_net_table[] = {
 #endif
 	{
 		.procname	= "tcp_congestion_control",
-		.data		= &init_net.ipv4.tcp_congestion_control,
 		.mode		= 0644,
 		.maxlen		= TCP_CA_NAME_MAX,
 		.proc_handler	= proc_tcp_congestion_control,
@@ -1658,7 +1702,7 @@ static const struct ctl_table ipv4_net_table[] = {
 	},
 };
 
-static const struct ctl_table *ipv4_net_table_dup(struct net *net)
+static const struct ctl_table *__safec_nullable ipv4_net_table_dup(struct net *net)
 {
 	size_t table_size = ARRAY_SIZE(ipv4_net_table);
 	struct ctl_table *table;
@@ -1673,7 +1717,13 @@ static const struct ctl_table *ipv4_net_table_dup(struct net *net)
 			/* Update the variables to point into
 			 * the current struct net
 			 */
-			table[i].data += (void *)net - (void *)&init_net;
+			__unsafe {
+				char *__unsafe_indexable p =
+					__unsafe_forge_bidi_indexable(char *, table[i].data, 0);
+				ptrdiff_t delta = (char *)net - (char *)&init_net;
+
+				table[i].data = __unsafe_forge_single(void *, p + delta);
+			}
 		} else {
 			/* Entries without data pointer are global;
 			 * Make them read-only in non-init_net ns
@@ -1681,8 +1731,15 @@ static const struct ctl_table *ipv4_net_table_dup(struct net *net)
 			table[i].mode &= ~0222;
 		}
 		if (table[i].extra2 >= (void *)&init_net.ipv4 &&
-		    table[i].extra2 < (void *)(&init_net.ipv4 + 1))
-			table[i].extra2 += (void *)net - (void *)&init_net;
+		    table[i].extra2 < (void *)(&init_net.ipv4 + 1)) {
+			__unsafe {
+				char *__unsafe_indexable p =
+					__unsafe_forge_bidi_indexable(char *, table[i].extra2, 0);
+				ptrdiff_t delta = (char *)net - (char *)&init_net;
+
+				table[i].extra2 = __unsafe_forge_single(void *, p + delta);
+			}
+		}
 	}
 	return table;
 }
@@ -1739,6 +1796,26 @@ static __net_initdata struct pernet_operations ipv4_sysctl_ops = {
 static __init int sysctl_ipv4_init(void)
 {
 	struct ctl_table_header *hdr;
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(ipv4_net_table); i++) {
+		if (!strcmp(ipv4_net_table[i].procname, "ip_local_port_range"))
+			__unsafe {
+				ipv4_net_table[i].data = &init_net;
+			}
+		else if (!strcmp(ipv4_net_table[i].procname,
+				 "ip_local_reserved_ports"))
+			__unsafe {
+				ipv4_net_table[i].data =
+					&init_net.ipv4.sysctl_local_reserved_ports;
+			}
+		else if (!strcmp(ipv4_net_table[i].procname,
+				 "tcp_congestion_control"))
+			__unsafe {
+				ipv4_net_table[i].data =
+					&init_net.ipv4.tcp_congestion_control;
+			}
+	}
 
 	hdr = register_net_sysctl(&init_net, "net/ipv4", ipv4_table);
 	if (!hdr)

@@ -15,11 +15,11 @@
 #include <linux/inet_diag.h>
 #include <linux/sock_diag.h>
 
-static const struct sock_diag_handler __rcu *sock_diag_handlers[AF_MAX];
+static const struct sock_diag_handler __rcu *__safec_nullable sock_diag_handlers[AF_MAX];
 
-static const struct sock_diag_inet_compat __rcu *inet_rcv_compat;
+static const struct sock_diag_inet_compat __rcu *__safec_nullable inet_rcv_compat;
 
-static struct workqueue_struct *broadcast_wq;
+static struct workqueue_struct *__safec_nullable broadcast_wq;
 
 DEFINE_COOKIE(sock_cookie);
 
@@ -38,27 +38,37 @@ u64 __sock_gen_cookie(struct sock *sk)
 	return res;
 }
 
-int sock_diag_check_cookie(struct sock *sk, const __u32 *cookie)
+__unsafe int sock_diag_check_cookie(struct sock *sk, const __u32 *cookie)
 {
 	u64 res;
 
-	if (cookie[0] == INET_DIAG_NOCOOKIE && cookie[1] == INET_DIAG_NOCOOKIE)
-		return 0;
+	__unsafe {
+		const __u32 *__bidi_indexable c =
+			__unsafe_forge_bidi_indexable(const __u32 *, cookie, 2 * sizeof(*cookie));
 
-	res = sock_gen_cookie(sk);
-	if ((u32)res != cookie[0] || (u32)(res >> 32) != cookie[1])
-		return -ESTALE;
+		if (c[0] == INET_DIAG_NOCOOKIE && c[1] == INET_DIAG_NOCOOKIE)
+			return 0;
+
+		res = sock_gen_cookie(sk);
+		if ((u32)res != c[0] || (u32)(res >> 32) != c[1])
+			return -ESTALE;
+	}
 
 	return 0;
 }
 EXPORT_SYMBOL_GPL(sock_diag_check_cookie);
 
-void sock_diag_save_cookie(struct sock *sk, __u32 *cookie)
+__unsafe void sock_diag_save_cookie(struct sock *sk, __u32 *cookie)
 {
 	u64 res = sock_gen_cookie(sk);
 
-	cookie[0] = (u32)res;
-	cookie[1] = (u32)(res >> 32);
+	__unsafe {
+		__u32 *__bidi_indexable c =
+			__unsafe_forge_bidi_indexable(__u32 *, cookie, 2 * sizeof(*cookie));
+
+		c[0] = (u32)res;
+		c[1] = (u32)(res >> 32);
+	}
 }
 EXPORT_SYMBOL_GPL(sock_diag_save_cookie);
 
@@ -122,7 +132,7 @@ static size_t sock_diag_nlmsg_size(void)
 	       + nla_total_size_64bit(sizeof(struct tcp_info))); /* INET_DIAG_INFO */
 }
 
-static const struct sock_diag_handler *sock_diag_lock_handler(int family)
+static const struct sock_diag_handler *__safec_nullable sock_diag_lock_handler(int family)
 {
 	const struct sock_diag_handler *handler;
 
@@ -181,7 +191,8 @@ void sock_diag_broadcast_destroy(struct sock *sk)
 		return sk_destruct(sk);
 	bsk->sk = sk;
 	INIT_WORK(&bsk->work, sock_diag_broadcast_destroy_work);
-	queue_work(broadcast_wq, &bsk->work);
+	if (broadcast_wq)
+		queue_work(broadcast_wq, &bsk->work);
 }
 
 void sock_diag_register_inet_compat(const struct sock_diag_inet_compat *ptr)
@@ -206,9 +217,11 @@ int sock_diag_register(const struct sock_diag_handler *hndl)
 	if (family >= AF_MAX)
 		return -EINVAL;
 
-	return !cmpxchg((const struct sock_diag_handler **)
-				&sock_diag_handlers[family],
-			NULL, hndl) ? 0 : -EBUSY;
+	__unsafe {
+		return !cmpxchg((const struct sock_diag_handler **)
+					&sock_diag_handlers[family],
+				NULL, hndl) ? 0 : -EBUSY;
+	}
 }
 EXPORT_SYMBOL_GPL(sock_diag_register);
 
@@ -219,15 +232,17 @@ void sock_diag_unregister(const struct sock_diag_handler *hndl)
 	if (family >= AF_MAX)
 		return;
 
-	xchg((const struct sock_diag_handler **)&sock_diag_handlers[family],
-	     NULL);
+	__unsafe {
+		xchg((const struct sock_diag_handler **)&sock_diag_handlers[family],
+		     NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(sock_diag_unregister);
 
-static int __sock_diag_cmd(struct sk_buff *skb, struct nlmsghdr *nlh)
+__unsafe static int __sock_diag_cmd(struct sk_buff *skb, struct nlmsghdr *nlh)
 {
 	int err;
-	struct sock_diag_req *req = nlmsg_data(nlh);
+	struct sock_diag_req *__single req = nlmsg_data(nlh);
 	const struct sock_diag_handler *hndl;
 
 	if (nlmsg_len(nlh) < sizeof(*req))
@@ -235,7 +250,9 @@ static int __sock_diag_cmd(struct sk_buff *skb, struct nlmsghdr *nlh)
 
 	if (req->sdiag_family >= AF_MAX)
 		return -EINVAL;
-	req->sdiag_family = array_index_nospec(req->sdiag_family, AF_MAX);
+	__unsafe {
+		req->sdiag_family = array_index_nospec(req->sdiag_family, AF_MAX);
+	}
 
 	if (!rcu_access_pointer(sock_diag_handlers[req->sdiag_family]))
 		sock_load_diag_module(req->sdiag_family, 0);
@@ -337,7 +354,9 @@ static int __net_init diag_net_init(struct net *net)
 static void __net_exit diag_net_exit(struct net *net)
 {
 	netlink_kernel_release(net->diag_nlsk);
-	net->diag_nlsk = NULL;
+	__unsafe {
+		net->diag_nlsk = NULL;
+	}
 }
 
 static struct pernet_operations diag_net_ops = {

@@ -39,21 +39,34 @@ int ext4_inode_journal_mode(struct inode *inode)
 /* Just increment the non-pointer handle value */
 static handle_t *ext4_get_nojournal(void)
 {
-	handle_t *handle = current->journal_info;
+	handle_t *__safec_nullable handle;
+
+	__unsafe {
+		handle = __unsafe_forge_single(handle_t *,
+					       current->journal_info);
+	}
 
 	BUG_ON(handle && !handle->h_invalid);
 
 	if (!handle) {
-		handle = jbd2_alloc_handle(GFP_NOFS);
+		__unsafe {
+			handle = __unsafe_forge_single(handle_t *,
+						       jbd2_alloc_handle(GFP_NOFS));
+		}
 		if (!handle)
-			return ERR_PTR(-ENOMEM);
+			__unsafe {
+				return __unsafe_forge_single(handle_t *,
+							     ERR_PTR(-ENOMEM));
+			}
 		handle->h_invalid = 1;
 		/*
 		 * This is done by start_this_handle() if journalling
 		 * is enabled.
 		 */
 		handle->saved_alloc_context = memalloc_nofs_save();
-		current->journal_info = handle;
+		__unsafe {
+			current->journal_info = handle;
+		}
 	}
 	handle->h_ref++;
 	return handle;
@@ -121,7 +134,9 @@ handle_t *__ext4_journal_start_sb(struct inode *inode,
 					_RET_IP_);
 	err = ext4_journal_check_start(sb);
 	if (err < 0)
-		return ERR_PTR(err);
+		__unsafe {
+			return __unsafe_forge_single(handle_t *, ERR_PTR(err));
+		}
 
 	journal = EXT4_SB(sb)->s_journal;
 	if (!journal || (EXT4_SB(sb)->s_mount_state & EXT4_FC_REPLAY))
@@ -143,12 +158,15 @@ int __ext4_journal_stop(const char *where, unsigned int line, handle_t *handle)
 	}
 
 	err = handle->h_err;
-	if (!handle->h_transaction) {
-		rc = jbd2_journal_stop(handle);
-		return err ? err : rc;
-	}
+	__unsafe {
+		if (!handle->h_transaction) {
+			rc = jbd2_journal_stop(handle);
+			return err ? err : rc;
+		}
 
-	sb = handle->h_transaction->t_journal->j_private;
+		sb = __unsafe_forge_single(struct super_block *,
+				handle->h_transaction->t_journal->j_private);
+	}
 	rc = jbd2_journal_stop(handle);
 
 	if (!err)
@@ -168,18 +186,25 @@ handle_t *__ext4_journal_start_reserved(handle_t *handle, unsigned int line,
 	if (!ext4_handle_valid(handle))
 		return ext4_get_nojournal();
 
-	sb = handle->h_journal->j_private;
+	__unsafe {
+		sb = __unsafe_forge_single(struct super_block *,
+					   handle->h_journal->j_private);
+	}
 	trace_ext4_journal_start_reserved(sb,
 				jbd2_handle_buffer_credits(handle), _RET_IP_);
 	err = ext4_journal_check_start(sb);
 	if (err < 0) {
 		jbd2_journal_free_reserved(handle);
-		return ERR_PTR(err);
+		__unsafe {
+			return __unsafe_forge_single(handle_t *, ERR_PTR(err));
+		}
 	}
 
 	err = jbd2_journal_start_reserved(handle, type, line);
 	if (err < 0)
-		return ERR_PTR(err);
+		__unsafe {
+			return __unsafe_forge_single(handle_t *, ERR_PTR(err));
+		}
 	return handle;
 }
 
@@ -208,7 +233,11 @@ static void ext4_journal_abort_handle(const char *caller, unsigned int line,
 				      handle_t *handle, int err)
 {
 	char nbuf[16];
-	const char *errstr = ext4_decode_error(NULL, err, nbuf);
+	const char *__null_terminated errstr;
+
+	__unsafe {
+		errstr = ext4_decode_error(NULL, err, nbuf);
+	}
 
 	BUG_ON(!ext4_handle_valid(handle));
 

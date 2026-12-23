@@ -62,18 +62,18 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/ext4.h>
 
-static struct ext4_lazy_init *ext4_li_info;
+__unsafe static struct ext4_lazy_init *__safec_nullable ext4_li_info;
 static DEFINE_MUTEX(ext4_li_mtx);
 static struct ratelimit_state ext4_mount_msg_ratelimit;
 
 static int ext4_load_journal(struct super_block *, struct ext4_super_block *,
 			     unsigned long journal_devnum);
 static int ext4_show_options(struct seq_file *seq, struct dentry *root);
-static void ext4_update_super(struct super_block *sb);
+__unsafe static void ext4_update_super(struct super_block *sb);
 static int ext4_commit_super(struct super_block *sb);
-static int ext4_mark_recovery_complete(struct super_block *sb,
+__unsafe static int ext4_mark_recovery_complete(struct super_block *sb,
 					struct ext4_super_block *es);
-static int ext4_clear_journal_err(struct super_block *sb,
+__unsafe static int ext4_clear_journal_err(struct super_block *sb,
 				  struct ext4_super_block *es);
 static int ext4_sync_fs(struct super_block *sb, int wait);
 static int ext4_statfs(struct dentry *dentry, struct kstatfs *buf);
@@ -81,9 +81,9 @@ static int ext4_unfreeze(struct super_block *sb);
 static int ext4_freeze(struct super_block *sb);
 static inline int ext2_feature_set_ok(struct super_block *sb);
 static inline int ext3_feature_set_ok(struct super_block *sb);
-static void ext4_unregister_li_request(struct super_block *sb);
-static void ext4_clear_request_list(void);
-static struct inode *ext4_get_journal_inode(struct super_block *sb,
+__unsafe static void ext4_unregister_li_request(struct super_block *sb);
+__unsafe static void ext4_clear_request_list(void);
+__unsafe static struct inode *ext4_get_journal_inode(struct super_block *sb,
 					    unsigned int journal_inum);
 static int ext4_validate_options(struct fs_context *fc);
 static int ext4_check_opt_consistency(struct fs_context *fc,
@@ -91,9 +91,9 @@ static int ext4_check_opt_consistency(struct fs_context *fc,
 static void ext4_apply_options(struct fs_context *fc, struct super_block *sb);
 static int ext4_parse_param(struct fs_context *fc, struct fs_parameter *param);
 static int ext4_get_tree(struct fs_context *fc);
-static int ext4_reconfigure(struct fs_context *fc);
+__unsafe static int ext4_reconfigure(struct fs_context *fc);
 static void ext4_fc_free(struct fs_context *fc);
-static int ext4_init_fs_context(struct fs_context *fc);
+__unsafe static int ext4_init_fs_context(struct fs_context *fc);
 static void ext4_kill_sb(struct super_block *sb);
 static const struct fs_parameter_spec ext4_param_specs[];
 
@@ -147,7 +147,6 @@ static struct file_system_type ext2_fs_type = {
 	.owner			= THIS_MODULE,
 	.name			= "ext2",
 	.init_fs_context	= ext4_init_fs_context,
-	.parameters		= ext4_param_specs,
 	.kill_sb		= ext4_kill_sb,
 	.fs_flags		= FS_REQUIRES_DEV,
 };
@@ -163,7 +162,6 @@ static struct file_system_type ext3_fs_type = {
 	.owner			= THIS_MODULE,
 	.name			= "ext3",
 	.init_fs_context	= ext4_init_fs_context,
-	.parameters		= ext4_param_specs,
 	.kill_sb		= ext4_kill_sb,
 	.fs_flags		= FS_REQUIRES_DEV,
 };
@@ -231,7 +229,7 @@ int ext4_read_bh(struct buffer_head *bh, blk_opf_t op_flags,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_read_bh);
 
-int ext4_read_bh_lock(struct buffer_head *bh, blk_opf_t op_flags, bool wait)
+__unsafe int ext4_read_bh_lock(struct buffer_head *bh, blk_opf_t op_flags, bool wait)
 {
 	KUNIT_STATIC_STUB_REDIRECT(ext4_read_bh_lock, bh, op_flags, wait);
 
@@ -250,7 +248,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_read_bh_lock);
  * between ENOMEM and EIO situations (since both result in a NULL
  * return.
  */
-static struct buffer_head *__ext4_sb_bread_gfp(struct super_block *sb,
+__unsafe static struct buffer_head *__ext4_sb_bread_gfp(struct super_block *sb,
 					       sector_t block,
 					       blk_opf_t op_flags, gfp_t gfp)
 {
@@ -307,7 +305,7 @@ struct buffer_head *ext4_sb_bread_nofail(struct super_block *sb,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_sb_bread_nofail);
 
-void ext4_sb_breadahead_unmovable(struct super_block *sb, sector_t block)
+__unsafe void ext4_sb_breadahead_unmovable(struct super_block *sb, sector_t block)
 {
 	struct buffer_head *bh;
 
@@ -558,9 +556,9 @@ static void ext4_maybe_update_superblock(struct super_block *sb)
 		schedule_work(&EXT4_SB(sb)->s_sb_upd_work);
 }
 
-static void ext4_journal_commit_callback(journal_t *journal, transaction_t *txn)
+__unsafe static void ext4_journal_commit_callback(journal_t *journal, transaction_t *txn)
 {
-	struct super_block		*sb = journal->j_private;
+	struct super_block		*__single sb = journal->j_private;
 
 	BUG_ON(txn->t_state == T_FINISHED);
 
@@ -568,10 +566,11 @@ static void ext4_journal_commit_callback(journal_t *journal, transaction_t *txn)
 	ext4_maybe_update_superblock(sb);
 }
 
-static bool ext4_journalled_writepage_needs_redirty(struct jbd2_inode *jinode,
+__unsafe static bool ext4_journalled_writepage_needs_redirty(struct jbd2_inode *jinode,
 		struct folio *folio)
 {
-	struct buffer_head *bh, *head;
+	struct buffer_head *__single bh;
+	struct buffer_head *__single head;
 	struct journal_head *jh;
 	transaction_t *trans = READ_ONCE(jinode->i_transaction);
 
@@ -745,7 +744,7 @@ static void save_error_info(struct super_block *sb, int error,
  * used to deal with unrecoverable failures such as journal IO errors or ENOMEM
  * at a critical moment in log management.
  */
-static void ext4_handle_error(struct super_block *sb, bool force_ro, int error,
+__unsafe static void ext4_handle_error(struct super_block *sb, bool force_ro, int error,
 			      __u32 ino, __u64 block,
 			      const char *func, unsigned int line)
 {
@@ -863,7 +862,7 @@ write_directly:
 		___ratelimit(&(EXT4_SB(sb)->s_err_ratelimit_state),	\
 			     "EXT4-fs error")
 
-void __ext4_error(struct super_block *sb, const char *function,
+__unsafe void __ext4_error(struct super_block *sb, const char *function,
 		  unsigned int line, bool force_ro, int error, __u64 block,
 		  const char *fmt, ...)
 {
@@ -889,7 +888,7 @@ void __ext4_error(struct super_block *sb, const char *function,
 	ext4_handle_error(sb, force_ro, error, 0, block, function, line);
 }
 
-void __ext4_error_inode(struct inode *inode, const char *function,
+__unsafe void __ext4_error_inode(struct inode *inode, const char *function,
 			unsigned int line, ext4_fsblk_t block, int error,
 			const char *fmt, ...)
 {
@@ -924,7 +923,7 @@ void __ext4_error_inode(struct inode *inode, const char *function,
 			  function, line);
 }
 
-void __ext4_error_file(struct file *file, const char *function,
+__unsafe void __ext4_error_file(struct file *file, const char *function,
 		       unsigned int line, ext4_fsblk_t block,
 		       const char *fmt, ...)
 {
@@ -964,10 +963,10 @@ void __ext4_error_file(struct file *file, const char *function,
 			  function, line);
 }
 
-const char *ext4_decode_error(struct super_block *sb, int errno,
+__unsafe const char *ext4_decode_error(struct super_block *sb, int errno,
 			      char nbuf[16])
 {
-	char *errstr = NULL;
+	const char *errstr = NULL;
 
 	switch (errno) {
 	case -EFSCORRUPTED:
@@ -1007,11 +1006,10 @@ const char *ext4_decode_error(struct super_block *sb, int errno,
 /* __ext4_std_error decodes expected errors from journaling functions
  * automatically and invokes the appropriate error response.  */
 
-void __ext4_std_error(struct super_block *sb, const char *function,
+__unsafe void __ext4_std_error(struct super_block *sb, const char *function,
 		      unsigned int line, int errno)
 {
 	char nbuf[16];
-	const char *errstr;
 
 	if (unlikely(ext4_emergency_state(sb)))
 		return;
@@ -1023,9 +1021,10 @@ void __ext4_std_error(struct super_block *sb, const char *function,
 		return;
 
 	if (ext4_error_ratelimit(sb)) {
-		errstr = ext4_decode_error(sb, errno, nbuf);
+		const char *__null_terminated es_str =
+			ext4_decode_error(sb, errno, nbuf);
 		printk(KERN_CRIT "EXT4-fs error (device %s) in %s:%d: %s\n",
-		       sb->s_id, function, line, errstr);
+		       sb->s_id, function, line, es_str);
 	}
 	fserror_report_metadata(sb, errno ? -abs(errno) : -EFSCORRUPTED,
 				GFP_ATOMIC);
@@ -1033,7 +1032,7 @@ void __ext4_std_error(struct super_block *sb, const char *function,
 	ext4_handle_error(sb, false, -errno, 0, 0, function, line);
 }
 
-void __ext4_msg(struct super_block *sb,
+__unsafe void __ext4_msg(struct super_block *sb,
 		const char *prefix, const char *fmt, ...)
 {
 	struct va_format vaf;
@@ -1063,7 +1062,7 @@ static int ext4_warning_ratelimit(struct super_block *sb)
 			    "EXT4-fs warning");
 }
 
-void __ext4_warning(struct super_block *sb, const char *function,
+__unsafe void __ext4_warning(struct super_block *sb, const char *function,
 		    unsigned int line, const char *fmt, ...)
 {
 	struct va_format vaf;
@@ -1080,7 +1079,7 @@ void __ext4_warning(struct super_block *sb, const char *function,
 	va_end(args);
 }
 
-void __ext4_warning_inode(const struct inode *inode, const char *function,
+__unsafe void __ext4_warning_inode(const struct inode *inode, const char *function,
 			  unsigned int line, const char *fmt, ...)
 {
 	struct va_format vaf;
@@ -1098,7 +1097,7 @@ void __ext4_warning_inode(const struct inode *inode, const char *function,
 	va_end(args);
 }
 
-void __ext4_grp_locked_error(const char *function, unsigned int line,
+__unsafe void __ext4_grp_locked_error(const char *function, unsigned int line,
 			     struct super_block *sb, ext4_group_t grp,
 			     u64 ino, ext4_fsblk_t block,
 			     const char *fmt, ...)
@@ -1155,7 +1154,7 @@ __acquires(bitlock)
 	return;
 }
 
-void ext4_mark_group_bitmap_corrupted(struct super_block *sb,
+__unsafe void ext4_mark_group_bitmap_corrupted(struct super_block *sb,
 				     ext4_group_t group,
 				     unsigned int flags)
 {
@@ -1214,12 +1213,12 @@ void ext4_update_dynamic_rev(struct super_block *sb)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_update_dynamic_rev);
 
-static inline struct inode *orphan_list_entry(struct list_head *l)
+__unsafe static inline struct inode *orphan_list_entry(struct list_head *l)
 {
 	return &list_entry(l, struct ext4_inode_info, i_orphan)->vfs_inode;
 }
 
-static void dump_orphan_list(struct super_block *sb, struct ext4_sb_info *sbi)
+__unsafe static void dump_orphan_list(struct super_block *sb, struct ext4_sb_info *sbi)
 {
 	struct list_head *l;
 
@@ -1341,7 +1340,7 @@ static void ext4_put_sbi_rcu(struct rcu_head *head)
 	kfree(sbi);
 }
 
-static void ext4_put_super(struct super_block *sb)
+__unsafe static void ext4_put_super(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_super_block *es = sbi->s_es;
@@ -1417,14 +1416,18 @@ static void ext4_put_super(struct super_block *sb)
 
 	sync_blockdev(sb->s_bdev);
 	invalidate_bdev(sb->s_bdev);
-	if (sbi->s_journal_bdev_file) {
-		/*
-		 * Invalidate the journal device's buffers.  We don't want them
-		 * floating about in memory - the physical journal device may
-		 * hotswapped, and it breaks the `ro-after' testing code.
-		 */
-		sync_blockdev(file_bdev(sbi->s_journal_bdev_file));
-		invalidate_bdev(file_bdev(sbi->s_journal_bdev_file));
+	{
+		struct file *__safec_nullable jfile = sbi->s_journal_bdev_file;
+
+		if (jfile) {
+			/*
+			 * Invalidate the journal device's buffers.  We don't want them
+			 * floating about in memory - the physical journal device may
+			 * hotswapped, and it breaks the `ro-after' testing code.
+			 */
+			sync_blockdev(file_bdev(jfile));
+			invalidate_bdev(file_bdev(jfile));
+		}
 	}
 
 	ext4_xattr_destroy_cache(sbi->s_ea_inode_cache);
@@ -1452,14 +1455,14 @@ static void ext4_put_super(struct super_block *sb)
 	call_rcu(&sbi->s_rcu, ext4_put_sbi_rcu);
 }
 
-static struct kmem_cache *ext4_inode_cachep;
+__unsafe static struct kmem_cache *__safec_nullable ext4_inode_cachep;
 
 /*
  * Called inside transaction, so use GFP_NOFS
  */
-static struct inode *ext4_alloc_inode(struct super_block *sb)
+__unsafe static struct inode *ext4_alloc_inode(struct super_block *sb)
 {
-	struct ext4_inode_info *ei;
+	struct ext4_inode_info *__single ei;
 
 	ei = alloc_inode_sb(sb, ext4_inode_cachep, GFP_NOFS);
 	if (!ei)
@@ -1519,7 +1522,7 @@ static int ext4_drop_inode(struct inode *inode)
 	return drop;
 }
 
-static void ext4_free_in_core_inode(struct inode *inode)
+__unsafe static void ext4_free_in_core_inode(struct inode *inode)
 {
 	fscrypt_free_inode(inode);
 	kfree(ext4_i_metadata_bhs(inode));
@@ -1563,9 +1566,9 @@ static void ext4_shutdown(struct super_block *sb)
        ext4_force_shutdown(sb, EXT4_GOING_FLAGS_NOLOGFLUSH);
 }
 
-static void init_once(void *foo)
+__unsafe static void init_once(void *foo)
 {
-	struct ext4_inode_info *ei = foo;
+	struct ext4_inode_info *__single ei = foo;
 
 	INIT_LIST_HEAD(&ei->i_orphan);
 	init_rwsem(&ei->i_data_sem);
@@ -1586,7 +1589,7 @@ static int __init init_inodecache(void)
 		.ctor = init_once,
 	};
 
-	ext4_inode_cachep = kmem_cache_create("ext4_inode_cache",
+	ext4_inode_cachep = __kmem_cache_create_args("ext4_inode_cache",
 				sizeof(struct ext4_inode_info),
 				&args,
 				SLAB_RECLAIM_ACCOUNT | SLAB_ACCOUNT);
@@ -1596,7 +1599,7 @@ static int __init init_inodecache(void)
 	return 0;
 }
 
-static void destroy_inodecache(void)
+__unsafe static void destroy_inodecache(void)
 {
 	/*
 	 * Make sure all delayed rcu free inodes are flushed before we
@@ -1606,7 +1609,7 @@ static void destroy_inodecache(void)
 	kmem_cache_destroy(ext4_inode_cachep);
 }
 
-void ext4_clear_inode(struct inode *inode)
+__unsafe void ext4_clear_inode(struct inode *inode)
 {
 	struct mapping_metadata_bhs *mmb = ext4_i_metadata_bhs(inode);
 
@@ -1648,7 +1651,7 @@ void ext4_clear_inode(struct inode *inode)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_clear_inode);
 
-static struct inode *ext4_nfs_get_inode(struct super_block *sb,
+__unsafe static struct inode *ext4_nfs_get_inode(struct super_block *sb,
 					u64 ino, u32 generation)
 {
 	struct inode *inode;
@@ -2119,9 +2122,9 @@ struct ext4_fs_context {
 	ext4_fsblk_t	s_sb_block;
 };
 
-static void ext4_fc_free(struct fs_context *fc)
+__unsafe static void ext4_fc_free(struct fs_context *fc)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
 	int i;
 
 	if (!ctx)
@@ -2134,7 +2137,7 @@ static void ext4_fc_free(struct fs_context *fc)
 	kfree(ctx);
 }
 
-int ext4_init_fs_context(struct fs_context *fc)
+__unsafe int ext4_init_fs_context(struct fs_context *fc)
 {
 	struct ext4_fs_context *ctx;
 
@@ -2262,9 +2265,9 @@ EXT4_SET_CTX(mount_opt2);
 EXT4_CLEAR_CTX(mount_opt2);
 EXT4_TEST_CTX(mount_opt2);
 
-static int ext4_parse_param(struct fs_context *fc, struct fs_parameter *param)
+__unsafe static int ext4_parse_param(struct fs_context *fc, struct fs_parameter *param)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
 	struct fs_parse_result result;
 	const struct mount_opts *m;
 	int is_remount;
@@ -2556,7 +2559,7 @@ static int ext4_parse_param(struct fs_context *fc, struct fs_parameter *param)
 	return 0;
 }
 
-static int parse_options(struct fs_context *fc, char *options)
+__unsafe static int parse_options(struct fs_context *fc, char *options)
 {
 	struct fs_parameter param;
 	int ret;
@@ -2603,7 +2606,7 @@ static int parse_options(struct fs_context *fc, char *options)
 	return 0;
 }
 
-static int parse_apply_sb_mount_options(struct super_block *sb,
+__unsafe static int parse_apply_sb_mount_options(struct super_block *sb,
 					struct ext4_fs_context *m_ctx)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -2812,10 +2815,10 @@ err_jquota_specified:
 #endif
 }
 
-static int ext4_check_test_dummy_encryption(const struct fs_context *fc,
+__unsafe static int ext4_check_test_dummy_encryption(const struct fs_context *fc,
 					    struct super_block *sb)
 {
-	const struct ext4_fs_context *ctx = fc->fs_private;
+	const struct ext4_fs_context *__single ctx = fc->fs_private;
 	const struct ext4_sb_info *sbi = EXT4_SB(sb);
 
 	if (!fscrypt_is_dummy_policy_set(&ctx->dummy_enc_policy))
@@ -2864,11 +2867,11 @@ static void ext4_apply_test_dummy_encryption(struct ext4_fs_context *ctx,
 	ext4_msg(sb, KERN_WARNING, "Test dummy encryption mode enabled");
 }
 
-static int ext4_check_opt_consistency(struct fs_context *fc,
+__unsafe static int ext4_check_opt_consistency(struct fs_context *fc,
 				      struct super_block *sb)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
-	struct ext4_sb_info *sbi = fc->s_fs_info;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
+	struct ext4_sb_info *__single sbi = fc->s_fs_info;
 	int is_remount = fc->purpose == FS_CONTEXT_FOR_RECONFIGURE;
 	int err;
 
@@ -2954,10 +2957,10 @@ fail_dax_change_remount:
 	return ext4_check_quota_consistency(fc, sb);
 }
 
-static void ext4_apply_options(struct fs_context *fc, struct super_block *sb)
+__unsafe static void ext4_apply_options(struct fs_context *fc, struct super_block *sb)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
-	struct ext4_sb_info *sbi = fc->s_fs_info;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
+	struct ext4_sb_info *__single sbi = fc->s_fs_info;
 
 	sbi->s_mount_opt &= ~ctx->mask_s_mount_opt;
 	sbi->s_mount_opt |= ctx->vals_s_mount_opt;
@@ -3049,7 +3052,7 @@ static inline void ext4_show_quota_options(struct seq_file *seq,
 #endif
 }
 
-static const char *token2str(int token)
+__unsafe static const char *token2str(int token)
 {
 	const struct fs_parameter_spec *spec;
 
@@ -3195,9 +3198,9 @@ static int ext4_show_options(struct seq_file *seq, struct dentry *root)
 	return _ext4_show_options(seq, root->d_sb, 0);
 }
 
-int ext4_seq_options_show(struct seq_file *seq, void *offset)
+__unsafe int ext4_seq_options_show(struct seq_file *seq, void *offset)
 {
-	struct super_block *sb = seq->private;
+	struct super_block *__single sb = seq->private;
 	int rc;
 
 	seq_puts(seq, sb_rdonly(sb) ? "ro" : "rw");
@@ -3265,7 +3268,7 @@ done:
 	return err;
 }
 
-int ext4_alloc_flex_bg_array(struct super_block *sb, ext4_group_t ngroup)
+__unsafe int ext4_alloc_flex_bg_array(struct super_block *sb, ext4_group_t ngroup)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct flex_groups **old_groups, **new_groups;
@@ -3313,7 +3316,7 @@ int ext4_alloc_flex_bg_array(struct super_block *sb, ext4_group_t ngroup)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_alloc_flex_bg_array);
 
-static int ext4_fill_flex_info(struct super_block *sb)
+__unsafe static int ext4_fill_flex_info(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_group_desc *gdp = NULL;
@@ -3335,11 +3338,17 @@ static int ext4_fill_flex_info(struct super_block *sb)
 		gdp = ext4_get_group_desc(sb, i, NULL);
 
 		flex_group = ext4_flex_group(sbi, i);
-		fg = sbi_array_rcu_deref(sbi, s_flex_groups, flex_group);
+		rcu_read_lock();
+		fg = __unsafe_forge_bidi_indexable(
+				struct flex_groups *__single *,
+				rcu_dereference(sbi->s_flex_groups),
+				(size_t)(flex_group + 1) *
+					sizeof(struct flex_groups *__single))[flex_group];
 		atomic_add(ext4_free_inodes_count(sb, gdp), &fg->free_inodes);
 		atomic64_add(ext4_free_group_clusters(sb, gdp),
 			     &fg->free_clusters);
 		atomic_add(ext4_used_dirs_count(sb, gdp), &fg->used_dirs);
+		rcu_read_unlock();
 	}
 
 	return 1;
@@ -3347,7 +3356,7 @@ failed:
 	return 0;
 }
 
-static __le16 ext4_group_desc_csum(struct super_block *sb, __u32 block_group,
+__unsafe static __le16 ext4_group_desc_csum(struct super_block *sb, __u32 block_group,
 				   struct ext4_group_desc *gdp)
 {
 	int offset = offsetof(struct ext4_group_desc, bg_checksum);
@@ -3367,8 +3376,10 @@ static __le16 ext4_group_desc_csum(struct super_block *sb, __u32 block_group,
 				     sizeof(dummy_csum));
 		offset += sizeof(dummy_csum);
 		if (offset < sbi->s_desc_size)
-			csum32 = ext4_chksum(csum32, (__u8 *)gdp + offset,
-					     sbi->s_desc_size - offset);
+			csum32 = ext4_chksum(csum32,
+				__unsafe_forge_bidi_indexable(__u8 *, gdp,
+					sbi->s_desc_size) + offset,
+				sbi->s_desc_size - offset);
 
 		crc = csum32 & 0xFFFF;
 		goto out;
@@ -3384,8 +3395,10 @@ static __le16 ext4_group_desc_csum(struct super_block *sb, __u32 block_group,
 	offset += sizeof(gdp->bg_checksum); /* skip checksum */
 	/* for checksum of struct ext4_group_desc do the rest...*/
 	if (ext4_has_feature_64bit(sb) && offset < sbi->s_desc_size)
-		crc = crc16(crc, (__u8 *)gdp + offset,
-			    sbi->s_desc_size - offset);
+		crc = crc16(crc,
+			__unsafe_forge_bidi_indexable(__u8 *, gdp,
+				sbi->s_desc_size) + offset,
+			sbi->s_desc_size - offset);
 
 out:
 	return cpu_to_le16(crc);
@@ -3412,7 +3425,7 @@ void ext4_group_desc_csum_set(struct super_block *sb, __u32 block_group,
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_group_desc_csum_set);
 
 /* Called at mount-time, super-block is locked */
-static int ext4_check_descriptors(struct super_block *sb,
+__unsafe static int ext4_check_descriptors(struct super_block *sb,
 				  ext4_fsblk_t sb_block,
 				  ext4_group_t *first_not_zeroed)
 {
@@ -3793,7 +3806,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_feature_set_ok);
  * Use the err_report_sec sysfs attribute to disable or adjust its call
  * freequency.
  */
-void print_daily_error_info(struct timer_list *t)
+__unsafe void print_daily_error_info(struct timer_list *t)
 {
 	struct ext4_sb_info *sbi = timer_container_of(sbi, t, s_err_report);
 	struct super_block *sb = sbi->s_sb;
@@ -3839,7 +3852,7 @@ void print_daily_error_info(struct timer_list *t)
 }
 
 /* Find next suitable group and run ext4_init_inode_table */
-static int ext4_run_li_request(struct ext4_li_request *elr)
+__unsafe static int ext4_run_li_request(struct ext4_li_request *elr)
 {
 	struct ext4_group_desc *gdp = NULL;
 	struct super_block *sb = elr->lr_super;
@@ -3911,7 +3924,7 @@ static void ext4_remove_li_request(struct ext4_li_request *elr)
 	kfree(elr);
 }
 
-static void ext4_unregister_li_request(struct super_block *sb)
+__unsafe static void ext4_unregister_li_request(struct super_block *sb)
 {
 	mutex_lock(&ext4_li_mtx);
 	if (!ext4_li_info) {
@@ -3925,7 +3938,7 @@ static void ext4_unregister_li_request(struct super_block *sb)
 	mutex_unlock(&ext4_li_mtx);
 }
 
-static struct task_struct *ext4_lazyinit_task;
+__unsafe static struct task_struct *__safec_nullable ext4_lazyinit_task;
 
 /*
  * This is the function where ext4lazyinit thread lives. It walks
@@ -3936,9 +3949,9 @@ static struct task_struct *ext4_lazyinit_task;
  * the request. When walking through the list is complete, compute
  * next waking time and put itself into sleep.
  */
-static int ext4_lazyinit_thread(void *arg)
+__unsafe static int ext4_lazyinit_thread(void *arg)
 {
-	struct ext4_lazy_init *eli = arg;
+	struct ext4_lazy_init *__single eli = arg;
 	struct list_head *pos, *n;
 	struct ext4_li_request *elr;
 	unsigned long next_wakeup, cur;
@@ -4043,7 +4056,7 @@ exit_thread:
 	return 0;
 }
 
-static void ext4_clear_request_list(void)
+__unsafe static void ext4_clear_request_list(void)
 {
 	struct list_head *pos, *n;
 	struct ext4_li_request *elr;
@@ -4057,7 +4070,7 @@ static void ext4_clear_request_list(void)
 	mutex_unlock(&ext4_li_info->li_list_mtx);
 }
 
-static int ext4_run_lazyinit_thread(void)
+__unsafe static int ext4_run_lazyinit_thread(void)
 {
 	ext4_lazyinit_task = kthread_run(ext4_lazyinit_thread,
 					 ext4_li_info, "ext4lazyinit");
@@ -4081,7 +4094,7 @@ static int ext4_run_lazyinit_thread(void)
  * corresponding group number, else the loop goes through all
  * groups and return total number of groups.
  */
-static ext4_group_t ext4_has_uninit_itable(struct super_block *sb)
+__unsafe static ext4_group_t ext4_has_uninit_itable(struct super_block *sb)
 {
 	ext4_group_t group, ngroups = EXT4_SB(sb)->s_groups_count;
 	struct ext4_group_desc *gdp = NULL;
@@ -4101,7 +4114,7 @@ static ext4_group_t ext4_has_uninit_itable(struct super_block *sb)
 	return group;
 }
 
-static int ext4_li_info_new(void)
+__unsafe static int ext4_li_info_new(void)
 {
 	struct ext4_lazy_init *eli = NULL;
 
@@ -4119,7 +4132,7 @@ static int ext4_li_info_new(void)
 	return 0;
 }
 
-static struct ext4_li_request *ext4_li_request_new(struct super_block *sb,
+__unsafe static struct ext4_li_request *ext4_li_request_new(struct super_block *sb,
 					    ext4_group_t start)
 {
 	struct ext4_li_request *elr;
@@ -4146,7 +4159,7 @@ static struct ext4_li_request *ext4_li_request_new(struct super_block *sb,
 	return elr;
 }
 
-int ext4_register_li_request(struct super_block *sb,
+__unsafe int ext4_register_li_request(struct super_block *sb,
 			     ext4_group_t first_not_zeroed)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -4221,7 +4234,7 @@ static void ext4_destroy_lazyinit_thread(void)
 	kthread_stop(ext4_lazyinit_task);
 }
 
-static int set_journal_csum_feature_set(struct super_block *sb)
+__unsafe static int set_journal_csum_feature_set(struct super_block *sb)
 {
 	int ret = 1;
 	int compat, incompat;
@@ -4275,7 +4288,7 @@ static int set_journal_csum_feature_set(struct super_block *sb)
  * time, and store it in the superblock.  If the superblock value is
  * present (even for non-bigalloc file systems), we will use it.
  */
-static int count_overhead(struct super_block *sb, ext4_group_t grp,
+__unsafe static int count_overhead(struct super_block *sb, ext4_group_t grp,
 			  char *buf)
 {
 	struct ext4_sb_info	*sbi = EXT4_SB(sb);
@@ -4458,7 +4471,7 @@ static void ext4_setup_csum_trigger(struct super_block *sb,
 	sbi->s_journal_triggers[type].tr_triggers.t_frozen = trigger;
 }
 
-static void ext4_free_sbi(struct ext4_sb_info *sbi)
+__unsafe static void ext4_free_sbi(struct ext4_sb_info *sbi)
 {
 	if (!sbi)
 		return;
@@ -4468,7 +4481,7 @@ static void ext4_free_sbi(struct ext4_sb_info *sbi)
 	kfree(sbi);
 }
 
-static struct ext4_sb_info *ext4_alloc_sbi(struct super_block *sb)
+__unsafe static struct ext4_sb_info *ext4_alloc_sbi(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi;
 
@@ -4639,7 +4652,7 @@ static void ext4_atomic_write_init(struct super_block *sb)
 	}
 }
 
-static void ext4_fast_commit_init(struct super_block *sb)
+__unsafe static void ext4_fast_commit_init(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 
@@ -5003,7 +5016,7 @@ static int ext4_check_geometry(struct super_block *sb,
 	return 0;
 }
 
-static int ext4_group_desc_init(struct super_block *sb,
+__unsafe static int ext4_group_desc_init(struct super_block *sb,
 				struct ext4_super_block *es,
 				ext4_fsblk_t logical_sb_block,
 				ext4_group_t *first_not_zeroed)
@@ -5051,7 +5064,9 @@ static int ext4_group_desc_init(struct super_block *sb,
 			return PTR_ERR(bh);
 		}
 		rcu_read_lock();
-		rcu_dereference(sbi->s_group_desc)[i] = bh;
+		__unsafe_forge_bidi_indexable(struct buffer_head *__single *,
+				rcu_dereference(sbi->s_group_desc),
+				(size_t)(i + 1) * sizeof(struct buffer_head *))[i] = bh;
 		rcu_read_unlock();
 	}
 	sbi->s_gdb_count = db_count;
@@ -5063,7 +5078,7 @@ static int ext4_group_desc_init(struct super_block *sb,
 	return 0;
 }
 
-static int ext4_load_and_init_journal(struct super_block *sb,
+__unsafe static int ext4_load_and_init_journal(struct super_block *sb,
 				      struct ext4_super_block *es,
 				      struct ext4_fs_context *ctx)
 {
@@ -5181,7 +5196,7 @@ static int ext4_check_journal_data_mode(struct super_block *sb)
 	return 0;
 }
 
-static const char *ext4_has_journal_option(struct super_block *sb)
+__unsafe static const char *ext4_has_journal_option(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 
@@ -5234,7 +5249,7 @@ static int ext4_check_large_folio(struct super_block *sb)
 	return 0;
 }
 
-static int ext4_load_super(struct super_block *sb, ext4_fsblk_t *lsb,
+__unsafe static int ext4_load_super(struct super_block *sb, ext4_fsblk_t *lsb,
 			   int silent)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -5271,7 +5286,10 @@ static int ext4_load_super(struct super_block *sb, ext4_fsblk_t *lsb,
 	 * Note: s_es must be initialized as soon as possible because
 	 *       some ext4 macro-instructions depend on its value
 	 */
-	es = (struct ext4_super_block *) (bh->b_data + offset);
+	es = __unsafe_forge_bidi_indexable(struct ext4_super_block *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      bh->b_size) + offset,
+			sizeof(*es));
 	sbi->s_es = es;
 	sb->s_magic = le16_to_cpu(es->s_magic);
 	if (sb->s_magic != EXT4_SUPER_MAGIC) {
@@ -5327,7 +5345,10 @@ static int ext4_load_super(struct super_block *sb, ext4_fsblk_t *lsb,
 		bh = NULL;
 		goto out;
 	}
-	es = (struct ext4_super_block *)(bh->b_data + offset);
+	es = __unsafe_forge_bidi_indexable(struct ext4_super_block *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      bh->b_size) + offset,
+			sizeof(*es));
 	sbi->s_es = es;
 	if (es->s_magic != cpu_to_le16(EXT4_SUPER_MAGIC)) {
 		ext4_msg(sb, KERN_ERR, "Magic mismatch, very weird!");
@@ -5448,7 +5469,7 @@ static bool ext4_is_stripe_incompatible(struct super_block *sb, unsigned long st
 		stripe % sbi->s_cluster_ratio != 0);
 }
 
-static int __ext4_fill_super(struct fs_context *fc, struct super_block *sb)
+__unsafe static int __ext4_fill_super(struct fs_context *fc, struct super_block *sb)
 {
 	struct ext4_super_block *es = NULL;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -5457,7 +5478,7 @@ static int __ext4_fill_super(struct fs_context *fc, struct super_block *sb)
 	int needs_recovery;
 	int err;
 	ext4_group_t first_not_zeroed;
-	struct ext4_fs_context *ctx = fc->fs_private;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
 	int silent = fc->sb_flags & SB_SILENT;
 
 	/* Set defaults for the variables that will be set during parsing */
@@ -5635,7 +5656,7 @@ static int __ext4_fill_super(struct fs_context *fc, struct super_block *sb)
 		       "suppressed and not mounted read-only");
 		goto failed_mount3a;
 	} else {
-		const char *journal_option;
+		const char *__null_terminated journal_option;
 
 		/* Nojournal mode, all journal mount options are illegal */
 		journal_option = ext4_has_journal_option(sb);
@@ -5924,9 +5945,13 @@ failed_mount:
 #endif
 	fscrypt_free_dummy_policy(&sbi->s_dummy_enc_policy);
 	brelse(sbi->s_sbh);
-	if (sbi->s_journal_bdev_file) {
-		invalidate_bdev(file_bdev(sbi->s_journal_bdev_file));
-		fs_bdev_file_release(sbi->s_journal_bdev_file, sb);
+	{
+		struct file *__safec_nullable jfile = sbi->s_journal_bdev_file;
+
+		if (jfile) {
+			invalidate_bdev(file_bdev(jfile));
+			fs_bdev_file_release(jfile, sb);
+		}
 	}
 out_fail:
 	invalidate_bdev(sb->s_bdev);
@@ -5934,9 +5959,9 @@ out_fail:
 	return err;
 }
 
-static int ext4_fill_super(struct super_block *sb, struct fs_context *fc)
+__unsafe static int ext4_fill_super(struct super_block *sb, struct fs_context *fc)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
 	struct ext4_sb_info *sbi;
 	const char *descr;
 	int ret;
@@ -6016,7 +6041,7 @@ static void ext4_init_journal_params(struct super_block *sb, journal_t *journal)
 	write_unlock(&journal->j_state_lock);
 }
 
-static struct inode *ext4_get_journal_inode(struct super_block *sb,
+__unsafe static struct inode *ext4_get_journal_inode(struct super_block *sb,
 					     unsigned int journal_inum)
 {
 	struct inode *journal_inode;
@@ -6053,7 +6078,7 @@ static struct inode *ext4_get_journal_inode(struct super_block *sb,
 	return journal_inode;
 }
 
-static int ext4_journal_bmap(journal_t *journal, sector_t *block)
+__unsafe static int ext4_journal_bmap(journal_t *journal, sector_t *block)
 {
 	struct ext4_map_blocks map;
 	int ret;
@@ -6077,7 +6102,7 @@ static int ext4_journal_bmap(journal_t *journal, sector_t *block)
 	return 0;
 }
 
-static journal_t *ext4_open_inode_journal(struct super_block *sb,
+__unsafe static journal_t *ext4_open_inode_journal(struct super_block *sb,
 					  unsigned int journal_inum)
 {
 	struct inode *journal_inode;
@@ -6099,7 +6124,7 @@ static journal_t *ext4_open_inode_journal(struct super_block *sb,
 	return journal;
 }
 
-static struct file *ext4_get_journal_blkdev(struct super_block *sb,
+__unsafe static struct file *ext4_get_journal_blkdev(struct super_block *sb,
 					dev_t j_dev, ext4_fsblk_t *j_start,
 					ext4_fsblk_t *j_len)
 {
@@ -6143,7 +6168,10 @@ static struct file *ext4_get_journal_blkdev(struct super_block *sb,
 		goto out_bdev;
 	}
 
-	es = (struct ext4_super_block *) (bh->b_data + offset);
+	es = __unsafe_forge_bidi_indexable(struct ext4_super_block *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      bh->b_size) + offset,
+			sizeof(*es));
 	if ((le16_to_cpu(es->s_magic) != EXT4_SUPER_MAGIC) ||
 	    !(le32_to_cpu(es->s_feature_incompat) &
 	      EXT4_FEATURE_INCOMPAT_JOURNAL_DEV)) {
@@ -6178,7 +6206,7 @@ out_bdev:
 	return ERR_PTR(errno);
 }
 
-static journal_t *ext4_open_dev_journal(struct super_block *sb,
+__unsafe static journal_t *ext4_open_dev_journal(struct super_block *sb,
 					dev_t j_dev)
 {
 	journal_t *journal;
@@ -6217,7 +6245,7 @@ out_bdev:
 	return ERR_PTR(errno);
 }
 
-static int ext4_load_journal(struct super_block *sb,
+__unsafe static int ext4_load_journal(struct super_block *sb,
 			     struct ext4_super_block *es,
 			     unsigned long journal_devnum)
 {
@@ -6299,8 +6327,10 @@ static int ext4_load_journal(struct super_block *sb,
 		bool changed = false;
 
 		if (save)
-			memcpy(save, ((char *) es) +
-			       EXT4_S_ERR_START, EXT4_S_ERR_LEN);
+			memcpy(save,
+			       __unsafe_forge_bidi_indexable(char *, es,
+					sizeof(*es)) + EXT4_S_ERR_START,
+			       EXT4_S_ERR_LEN);
 		/*
 		 * Fast commit replay performs regular ext4 metadata updates
 		 * (see ext4_fc_replay()) which refuse to run on a read-only
@@ -6314,9 +6344,11 @@ static int ext4_load_journal(struct super_block *sb,
 		err = jbd2_journal_load(journal);
 		if (enable_write)
 			sb->s_flags |= SB_RDONLY;
-		if (save && memcmp(((char *) es) + EXT4_S_ERR_START,
+		if (save && memcmp(__unsafe_forge_bidi_indexable(char *, es,
+					sizeof(*es)) + EXT4_S_ERR_START,
 				   save, EXT4_S_ERR_LEN)) {
-			memcpy(((char *) es) + EXT4_S_ERR_START,
+			memcpy(__unsafe_forge_bidi_indexable(char *, es,
+					sizeof(*es)) + EXT4_S_ERR_START,
 			       save, EXT4_S_ERR_LEN);
 			changed = true;
 		}
@@ -6365,7 +6397,7 @@ err_out:
 }
 
 /* Copy state of EXT4_SB(sb) into buffer for on-disk superblock */
-static void ext4_update_super(struct super_block *sb)
+__unsafe static void ext4_update_super(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_super_block *es = sbi->s_es;
@@ -6405,7 +6437,7 @@ static void ext4_update_super(struct super_block *sb)
 					     &es->s_first_error_time_hi,
 					     sbi->s_first_error_time);
 			strtomem_pad(es->s_first_error_func,
-				     sbi->s_first_error_func, 0);
+				     __unsafe_null_terminated_to_indexable(sbi->s_first_error_func), 0);
 			es->s_first_error_line =
 				cpu_to_le32(sbi->s_first_error_line);
 			es->s_first_error_ino =
@@ -6418,7 +6450,8 @@ static void ext4_update_super(struct super_block *sb)
 		__ext4_update_tstamp(&es->s_last_error_time,
 				     &es->s_last_error_time_hi,
 				     sbi->s_last_error_time);
-		strtomem_pad(es->s_last_error_func, sbi->s_last_error_func, 0);
+		strtomem_pad(es->s_last_error_func,
+			     __unsafe_null_terminated_to_indexable(sbi->s_last_error_func), 0);
 		es->s_last_error_line = cpu_to_le32(sbi->s_last_error_line);
 		es->s_last_error_ino = cpu_to_le32(sbi->s_last_error_ino);
 		es->s_last_error_block = cpu_to_le64(sbi->s_last_error_block);
@@ -6490,7 +6523,7 @@ static int ext4_commit_super(struct super_block *sb)
  * remounting) the filesystem readonly, then we will end up with a
  * consistent fs on disk.  Record that fact.
  */
-static int ext4_mark_recovery_complete(struct super_block *sb,
+__unsafe static int ext4_mark_recovery_complete(struct super_block *sb,
 				       struct ext4_super_block *es)
 {
 	int err;
@@ -6530,12 +6563,11 @@ out:
  * has recorded an error from a previous lifetime, move that error to the
  * main filesystem now.
  */
-static int ext4_clear_journal_err(struct super_block *sb,
+__unsafe static int ext4_clear_journal_err(struct super_block *sb,
 				   struct ext4_super_block *es)
 {
 	journal_t *journal;
 	int j_errno;
-	const char *errstr;
 
 	if (!ext4_has_feature_journal(sb)) {
 		ext4_error(sb, "Journal got removed while the fs was mounted!");
@@ -6553,9 +6585,10 @@ static int ext4_clear_journal_err(struct super_block *sb,
 	if (j_errno) {
 		char nbuf[16];
 
-		errstr = ext4_decode_error(sb, j_errno, nbuf);
+		const char *__null_terminated j_errstr =
+			ext4_decode_error(sb, j_errno, nbuf);
 		ext4_warning(sb, "Filesystem error recorded "
-			     "from previous mount: %s", errstr);
+			     "from previous mount: %s", j_errstr);
 
 		EXT4_SB(sb)->s_mount_state |= EXT4_ERROR_FS;
 		es->s_state |= cpu_to_le16(EXT4_ERROR_FS);
@@ -6701,9 +6734,9 @@ struct ext4_mount_options {
 #endif
 };
 
-static int __ext4_remount(struct fs_context *fc, struct super_block *sb)
+__unsafe static int __ext4_remount(struct fs_context *fc, struct super_block *sb)
 {
-	struct ext4_fs_context *ctx = fc->fs_private;
+	struct ext4_fs_context *__single ctx = fc->fs_private;
 	struct ext4_super_block *es;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	unsigned long old_sb_flags;
@@ -7021,7 +7054,7 @@ restore_opts:
 	return err;
 }
 
-static int ext4_reconfigure(struct fs_context *fc)
+__unsafe static int ext4_reconfigure(struct fs_context *fc)
 {
 	struct super_block *sb = fc->root->d_sb;
 	int ret;
@@ -7633,7 +7666,7 @@ static inline int ext3_feature_set_ok(struct super_block *sb)
 static void ext4_kill_sb(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
-	struct file *bdev_file = sbi ? sbi->s_journal_bdev_file : NULL;
+	struct file *__safec_nullable bdev_file = sbi ? sbi->s_journal_bdev_file : NULL;
 
 	kill_block_super(sb);
 
@@ -7652,9 +7685,14 @@ static struct file_system_type ext4_fs_type = {
 };
 MODULE_ALIAS_FS("ext4");
 
-static int __init ext4_init_fs(void)
+__unsafe static int __init ext4_init_fs(void)
 {
 	int err;
+
+#if !defined(CONFIG_EXT2_FS) && !defined(CONFIG_EXT2_FS_MODULE) && defined(CONFIG_EXT4_USE_FOR_EXT2)
+	ext2_fs_type.parameters = ext4_param_specs;
+#endif
+	ext3_fs_type.parameters = ext4_param_specs;
 
 	ratelimit_state_init(&ext4_mount_msg_ratelimit, 30 * HZ, 64);
 	ext4_li_info = NULL;

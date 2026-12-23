@@ -40,7 +40,7 @@ static int dev_ifname(struct net *net, struct ifreq *ifr)
 int dev_ifconf(struct net *net, struct ifconf __user *uifc)
 {
 	struct net_device *dev;
-	void __user *pos;
+	void __user *__single pos;
 	size_t size;
 	int len, total = 0, done;
 
@@ -51,16 +51,20 @@ int dev_ifconf(struct net *net, struct ifconf __user *uifc)
 		if (copy_from_user(&ifc32, uifc, sizeof(struct compat_ifconf)))
 			return -EFAULT;
 
-		pos = compat_ptr(ifc32.ifcbuf);
+		__unsafe {
+			pos = compat_ptr(ifc32.ifcbuf);
+		}
 		len = ifc32.ifc_len;
 		size = sizeof(struct compat_ifreq);
 	} else {
 		struct ifconf ifc;
 
-		if (copy_from_user(&ifc, uifc, sizeof(struct ifconf)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_from_user(&ifc, uifc, sizeof(struct ifconf)))
+				return -EFAULT;
 
-		pos = ifc.ifc_buf;
+			pos = ifc.ifc_buf;
+		}
 		len = ifc.ifc_len;
 		size = sizeof(struct ifreq);
 	}
@@ -69,10 +73,17 @@ int dev_ifconf(struct net *net, struct ifconf __user *uifc)
 	rtnl_net_lock(net);
 	for_each_netdev(net, dev) {
 		if (!pos)
-			done = inet_gifconf(dev, NULL, 0, size);
+			__unsafe {
+				done = inet_gifconf(dev, NULL, 0, size);
+			}
 		else
-			done = inet_gifconf(dev, pos + total,
-					    len - total, size);
+			__unsafe {
+				char __user *__unsafe_indexable p =
+					(char __user *__unsafe_indexable)pos;
+
+				done = inet_gifconf(dev, __unsafe_forge_single(char __user *, p + total),
+						    len - total, size);
+			}
 		if (done < 0) {
 			rtnl_net_unlock(net);
 			return -EFAULT;
@@ -86,52 +97,56 @@ int dev_ifconf(struct net *net, struct ifconf __user *uifc)
 
 static int dev_getifmap(struct net_device *dev, struct ifreq *ifr)
 {
-	struct ifmap *ifmap = &ifr->ifr_map;
+	__unsafe {
+		struct ifmap *ifmap = &ifr->ifr_map;
 
-	if (in_compat_syscall()) {
-		struct compat_ifmap *cifmap = (struct compat_ifmap *)ifmap;
+		if (in_compat_syscall()) {
+			struct compat_ifmap *cifmap = (struct compat_ifmap *)ifmap;
 
-		cifmap->mem_start = dev->mem_start;
-		cifmap->mem_end   = dev->mem_end;
-		cifmap->base_addr = dev->base_addr;
-		cifmap->irq       = dev->irq;
-		cifmap->dma       = dev->dma;
-		cifmap->port      = dev->if_port;
+			cifmap->mem_start = dev->mem_start;
+			cifmap->mem_end   = dev->mem_end;
+			cifmap->base_addr = dev->base_addr;
+			cifmap->irq       = dev->irq;
+			cifmap->dma       = dev->dma;
+			cifmap->port      = dev->if_port;
 
-		return 0;
+			return 0;
+		}
+
+		ifmap->mem_start  = dev->mem_start;
+		ifmap->mem_end    = dev->mem_end;
+		ifmap->base_addr  = dev->base_addr;
+		ifmap->irq        = dev->irq;
+		ifmap->dma        = dev->dma;
+		ifmap->port       = dev->if_port;
 	}
-
-	ifmap->mem_start  = dev->mem_start;
-	ifmap->mem_end    = dev->mem_end;
-	ifmap->base_addr  = dev->base_addr;
-	ifmap->irq        = dev->irq;
-	ifmap->dma        = dev->dma;
-	ifmap->port       = dev->if_port;
 
 	return 0;
 }
 
 static int netif_setifmap(struct net_device *dev, struct ifreq *ifr)
 {
-	struct compat_ifmap *cifmap = (struct compat_ifmap *)&ifr->ifr_map;
+	__unsafe {
+		struct compat_ifmap *cifmap = (struct compat_ifmap *)&ifr->ifr_map;
 
-	if (!dev->netdev_ops->ndo_set_config)
-		return -EOPNOTSUPP;
+		if (!dev->netdev_ops->ndo_set_config)
+			return -EOPNOTSUPP;
 
-	if (in_compat_syscall()) {
-		struct ifmap ifmap = {
-			.mem_start  = cifmap->mem_start,
-			.mem_end    = cifmap->mem_end,
-			.base_addr  = cifmap->base_addr,
-			.irq        = cifmap->irq,
-			.dma        = cifmap->dma,
-			.port       = cifmap->port,
-		};
+		if (in_compat_syscall()) {
+			struct ifmap ifmap = {
+				.mem_start  = cifmap->mem_start,
+				.mem_end    = cifmap->mem_end,
+				.base_addr  = cifmap->base_addr,
+				.irq        = cifmap->irq,
+				.dma        = cifmap->dma,
+				.port       = cifmap->port,
+			};
 
-		return dev->netdev_ops->ndo_set_config(dev, &ifmap);
+			return dev->netdev_ops->ndo_set_config(dev, &ifmap);
+		}
+
+		return dev->netdev_ops->ndo_set_config(dev, &ifr->ifr_map);
 	}
-
-	return dev->netdev_ops->ndo_set_config(dev, &ifr->ifr_map);
 }
 
 /*
@@ -140,7 +155,11 @@ static int netif_setifmap(struct net_device *dev, struct ifreq *ifr)
 static int dev_ifsioc_locked(struct net *net, struct ifreq *ifr, unsigned int cmd)
 {
 	int err;
-	struct net_device *dev = dev_get_by_name_rcu(net, ifr->ifr_name);
+	struct net_device *dev;
+
+	__unsafe {
+		dev = dev_get_by_name_rcu(net, ifr->ifr_name);
+	}
 
 	if (!dev)
 		return -ENODEV;
@@ -305,8 +324,10 @@ static int dev_get_hwtstamp(struct net_device *dev, struct ifreq *ifr)
 	if (!kernel_cfg.copied_to_user) {
 		hwtstamp_config_from_kernel(&cfg, &kernel_cfg);
 
-		if (copy_to_user(ifr->ifr_data, &cfg, sizeof(cfg)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_to_user(ifr->ifr_data, &cfg, sizeof(cfg)))
+				return -EFAULT;
+		}
 	}
 
 	return 0;
@@ -332,7 +353,7 @@ int dev_set_hwtstamp_phylib(struct net_device *dev,
 	const struct net_device_ops *ops = dev->netdev_ops;
 	struct kernel_hwtstamp_config old_cfg = {};
 	struct hwtstamp_provider *hwprov;
-	struct phy_device *phydev;
+	struct phy_device *phydev = NULL;
 	bool changed = false;
 	bool phy_ts;
 	int err;
@@ -382,11 +403,13 @@ int dev_set_hwtstamp_phylib(struct net_device *dev,
 	if (phy_ts && dev->see_all_hwtstamp_requests)
 		changed = kernel_hwtstamp_config_changed(&old_cfg, cfg);
 
-	if (phy_ts) {
+	if (phy_ts && phydev) {
 		err = phy_hwtstamp_set(phydev, cfg, extack);
 		if (err) {
 			if (changed)
-				ops->ndo_hwtstamp_set(dev, &old_cfg, NULL);
+				__unsafe {
+					ops->ndo_hwtstamp_set(dev, &old_cfg, NULL);
+				}
 			return err;
 		}
 	}
@@ -401,8 +424,10 @@ static int dev_set_hwtstamp(struct net_device *dev, struct ifreq *ifr)
 	struct hwtstamp_config cfg;
 	int err;
 
-	if (copy_from_user(&cfg, ifr->ifr_data, sizeof(cfg)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&cfg, ifr->ifr_data, sizeof(cfg)))
+			return -EFAULT;
+	}
 
 	hwtstamp_config_to_kernel(&kernel_cfg, &cfg);
 	kernel_cfg.ifr = ifr;
@@ -433,8 +458,10 @@ static int dev_set_hwtstamp(struct net_device *dev, struct ifreq *ifr)
 	if (!kernel_cfg.copied_to_user) {
 		hwtstamp_config_from_kernel(&cfg, &kernel_cfg);
 
-		if (copy_to_user(ifr->ifr_data, &cfg, sizeof(cfg)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_to_user(ifr->ifr_data, &cfg, sizeof(cfg)))
+				return -EFAULT;
+		}
 	}
 
 	return 0;
@@ -536,8 +563,12 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 		      unsigned int cmd)
 {
 	int err;
-	struct net_device *dev = __dev_get_by_name(net, ifr->ifr_name);
+	struct net_device *dev;
 	const struct net_device_ops *ops;
+
+	__unsafe {
+		dev = __dev_get_by_name(net, ifr->ifr_name);
+	}
 
 	if (!dev)
 		return -ENODEV;
@@ -546,7 +577,9 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 
 	switch (cmd) {
 	case SIOCSIFFLAGS:	/* Set interface flags */
-		return dev_change_flags(dev, ifr->ifr_flags, NULL);
+		__unsafe {
+			return dev_change_flags(dev, ifr->ifr_flags, NULL);
+		}
 
 	case SIOCSIFMETRIC:	/* Set the metric on the interface
 				   (currently unused) */
@@ -558,9 +591,11 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 	case SIOCSIFHWADDR:
 		if (dev->addr_len > sizeof(ifr->ifr_hwaddr))
 			return -EINVAL;
-		return dev_set_mac_address_user(dev,
-						(struct sockaddr_storage *)&ifr->ifr_hwaddr,
-						NULL);
+		__unsafe {
+			return dev_set_mac_address_user(dev,
+							(struct sockaddr_storage *)&ifr->ifr_hwaddr,
+							NULL);
+		}
 
 	case SIOCSIFHWBROADCAST:
 		if (ifr->ifr_hwaddr.sa_family != dev->type)
@@ -586,7 +621,9 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 		if (!netif_device_present(dev))
 			return -ENODEV;
 		netdev_lock_ops(dev);
-		err = dev_mc_add_global(dev, ifr->ifr_hwaddr.sa_data);
+		__unsafe {
+			err = dev_mc_add_global(dev, ifr->ifr_hwaddr.sa_data);
+		}
 		netif_rx_mode_sync(dev);
 		netdev_unlock_ops(dev);
 		return err;
@@ -598,7 +635,9 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 		if (!netif_device_present(dev))
 			return -ENODEV;
 		netdev_lock_ops(dev);
-		err = dev_mc_del_global(dev, ifr->ifr_hwaddr.sa_data);
+		__unsafe {
+			err = dev_mc_del_global(dev, ifr->ifr_hwaddr.sa_data);
+		}
 		netif_rx_mode_sync(dev);
 		netdev_unlock_ops(dev);
 		return err;
@@ -610,10 +649,14 @@ static int dev_ifsioc(struct net *net, struct ifreq *ifr, void __user *data,
 
 	case SIOCSIFNAME:
 		ifr->ifr_newname[IFNAMSIZ-1] = '\0';
-		return dev_change_name(dev, ifr->ifr_newname);
+		__unsafe {
+			return dev_change_name(dev, ifr->ifr_newname);
+		}
 
 	case SIOCWANDEV:
-		return dev_siocwandev(dev, &ifr->ifr_settings);
+		__unsafe {
+			return dev_siocwandev(dev, &ifr->ifr_settings);
+		}
 
 	case SIOCDEVPRIVATE ... SIOCDEVPRIVATE + 15:
 		return dev_siocdevprivate(dev, ifr, data, cmd);
@@ -703,7 +746,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 
 	ifr->ifr_name[IFNAMSIZ-1] = 0;
 
-	colon = strchr(ifr->ifr_name, ':');
+	__unsafe {
+		colon = __unsafe_forge_single(char *, strchr(ifr->ifr_name, ':'));
+	}
 	if (colon)
 		*colon = 0;
 
@@ -713,9 +758,11 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 
 	switch (cmd) {
 	case SIOCGIFHWADDR:
-		dev_load(net, ifr->ifr_name);
-		ret = netif_get_mac_address(&ifr->ifr_hwaddr, net,
-					    ifr->ifr_name);
+		__unsafe {
+			dev_load(net, ifr->ifr_name);
+			ret = netif_get_mac_address(&ifr->ifr_hwaddr, net,
+						    ifr->ifr_name);
+		}
 		if (colon)
 			*colon = ':';
 		return ret;
@@ -732,7 +779,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 	case SIOCGIFMAP:
 	case SIOCGIFINDEX:
 	case SIOCGIFTXQLEN:
-		dev_load(net, ifr->ifr_name);
+		__unsafe {
+			dev_load(net, ifr->ifr_name);
+		}
 		rcu_read_lock();
 		ret = dev_ifsioc_locked(net, ifr, cmd);
 		rcu_read_unlock();
@@ -741,7 +790,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 		return ret;
 
 	case SIOCETHTOOL:
-		dev_load(net, ifr->ifr_name);
+		__unsafe {
+			dev_load(net, ifr->ifr_name);
+		}
 		ret = dev_ethtool(net, ifr, data);
 		if (colon)
 			*colon = ':';
@@ -756,7 +807,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 	case SIOCGMIIPHY:
 	case SIOCGMIIREG:
 	case SIOCSIFNAME:
-		dev_load(net, ifr->ifr_name);
+		__unsafe {
+			dev_load(net, ifr->ifr_name);
+		}
 		if (!ns_capable(net->user_ns, CAP_NET_ADMIN))
 			return -EPERM;
 
@@ -804,7 +857,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 		fallthrough;
 	case SIOCBONDSLAVEINFOQUERY:
 	case SIOCBONDINFOQUERY:
-		dev_load(net, ifr->ifr_name);
+		__unsafe {
+			dev_load(net, ifr->ifr_name);
+		}
 
 		rtnl_net_lock(net);
 		ret = dev_ifsioc(net, ifr, data, cmd);
@@ -831,7 +886,9 @@ int dev_ioctl(struct net *net, unsigned int cmd, struct ifreq *ifr,
 		    cmd == SIOCGHWTSTAMP ||
 		    (cmd >= SIOCDEVPRIVATE &&
 		     cmd <= SIOCDEVPRIVATE + 15)) {
-			dev_load(net, ifr->ifr_name);
+			__unsafe {
+				dev_load(net, ifr->ifr_name);
+			}
 
 			rtnl_net_lock(net);
 			ret = dev_ifsioc(net, ifr, data, cmd);

@@ -42,7 +42,7 @@ static inline bool net_busy_loop_on(void)
 	return READ_ONCE(sysctl_net_busy_poll);
 }
 
-static inline bool sk_can_busy_loop(const struct sock *sk)
+__unsafe static inline bool sk_can_busy_loop(const struct sock *sk)
 {
 	return READ_ONCE(sk->sk_ll_usec) && !signal_pending(current);
 }
@@ -114,7 +114,7 @@ static inline bool sk_busy_loop_timeout(struct sock *sk,
 	return true;
 }
 
-static inline void sk_busy_loop(struct sock *sk, int nonblock)
+__unsafe static inline void sk_busy_loop(struct sock *sk, int nonblock)
 {
 #ifdef CONFIG_NET_RX_BUSY_POLL
 	unsigned int napi_id = READ_ONCE(sk->sk_napi_id);

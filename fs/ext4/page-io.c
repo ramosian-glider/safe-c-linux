@@ -33,8 +33,8 @@
 
 #include <trace/events/ext4.h>
 
-static struct kmem_cache *io_end_cachep;
-static struct kmem_cache *io_end_vec_cachep;
+static struct kmem_cache *__safec_nullable io_end_cachep;
+static struct kmem_cache *__safec_nullable io_end_vec_cachep;
 
 int __init ext4_init_pageio(void)
 {
@@ -52,17 +52,23 @@ int __init ext4_init_pageio(void)
 
 void ext4_exit_pageio(void)
 {
-	kmem_cache_destroy(io_end_cachep);
-	kmem_cache_destroy(io_end_vec_cachep);
+	if (io_end_cachep)
+		kmem_cache_destroy(io_end_cachep);
+	if (io_end_vec_cachep)
+		kmem_cache_destroy(io_end_vec_cachep);
 }
 
 struct ext4_io_end_vec *ext4_alloc_io_end_vec(ext4_io_end_t *io_end)
 {
 	struct ext4_io_end_vec *io_end_vec;
 
-	io_end_vec = kmem_cache_zalloc(io_end_vec_cachep, GFP_NOFS);
-	if (!io_end_vec)
-		return ERR_PTR(-ENOMEM);
+	__unsafe {
+		io_end_vec = __unsafe_forge_single(struct ext4_io_end_vec *,
+			kmem_cache_zalloc(io_end_vec_cachep, GFP_NOFS));
+		if (!io_end_vec)
+			return __unsafe_forge_single(struct ext4_io_end_vec *,
+						     ERR_PTR(-ENOMEM));
+	}
 	INIT_LIST_HEAD(&io_end_vec->list);
 	list_add_tail(&io_end_vec->list, &io_end->list_vec);
 	return io_end_vec;
@@ -76,7 +82,9 @@ static void ext4_free_io_end_vec(ext4_io_end_t *io_end)
 		return;
 	list_for_each_entry_safe(io_end_vec, tmp, &io_end->list_vec, list) {
 		list_del(&io_end_vec->list);
-		kmem_cache_free(io_end_vec_cachep, io_end_vec);
+		__unsafe {
+			kmem_cache_free(io_end_vec_cachep, io_end_vec);
+		}
 	}
 }
 
@@ -114,9 +122,15 @@ static void ext4_finish_bio(struct bio *bio)
 
 		if (bio->bi_status) {
 			int err = blk_status_to_errno(bio->bi_status);
-			mapping_set_error(folio->mapping, err);
+
+			__unsafe {
+				mapping_set_error(folio->mapping, err);
+			}
 		}
-		bh = head = folio_buffers(folio);
+		__unsafe {
+			bh = head = __unsafe_forge_single(struct buffer_head *,
+							  folio_buffers(folio));
+		}
 		/*
 		 * We check all buffers in the folio under b_uptodate_lock
 		 * to avoid races with other end io clearing async_write flags
@@ -141,21 +155,55 @@ static void ext4_finish_bio(struct bio *bio)
 	}
 }
 
+static __always_inline handle_t *__safec_nullable
+safec_io_end_handle(ext4_io_end_t *io_end)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		handle_t *__safec_nullable h = io_end->handle;
+
+		return h;
+	}
+#else
+	return io_end->handle;
+#endif
+}
+
+static __always_inline struct bio *__safec_nullable
+safec_io_end_bio(ext4_io_end_t *io_end)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable b = io_end->bio;
+
+		return b;
+	}
+#else
+	return io_end->bio;
+#endif
+}
+
 static void ext4_release_io_end(ext4_io_end_t *io_end)
 {
-	struct bio *bio, *next_bio;
+	struct bio *__safec_nullable bio;
+	struct bio *__safec_nullable next_bio;
 
 	BUG_ON(!list_empty(&io_end->list));
 	BUG_ON(io_end->flag & EXT4_IO_END_UNWRITTEN);
-	WARN_ON(io_end->handle);
+	WARN_ON(safec_io_end_handle(io_end));
 
-	for (bio = io_end->bio; bio; bio = next_bio) {
-		next_bio = bio->bi_private;
+	for (bio = safec_io_end_bio(io_end); bio; bio = next_bio) {
+		__unsafe {
+			next_bio = __unsafe_forge_single(struct bio *,
+							 bio->bi_private);
+		}
 		ext4_finish_bio(bio);
 		bio_put(bio);
 	}
 	ext4_free_io_end_vec(io_end);
-	kmem_cache_free(io_end_cachep, io_end);
+	__unsafe {
+		kmem_cache_free(io_end_cachep, io_end);
+	}
 }
 
 /*
@@ -170,7 +218,7 @@ static void ext4_release_io_end(ext4_io_end_t *io_end)
 static int ext4_end_io_end(ext4_io_end_t *io_end)
 {
 	struct inode *inode = io_end->inode;
-	handle_t *handle = io_end->handle;
+	handle_t *__safec_nullable handle = safec_io_end_handle(io_end);
 	struct super_block *sb = inode->i_sb;
 	int ret = 0;
 
@@ -182,14 +230,21 @@ static int ext4_end_io_end(ext4_io_end_t *io_end)
 	 * Do not convert the unwritten extents if data writeback fails,
 	 * or stale data may be exposed.
 	 */
-	io_end->handle = NULL;  /* Following call will use up the handle */
+	__unsafe {
+		io_end->handle = NULL;  /* Following call will use up the handle */
+	}
 	if (unlikely(io_end->flag & EXT4_IO_END_FAILED)) {
 		ret = -EIO;
 		if (handle)
 			jbd2_journal_free_reserved(handle);
 
-		if (test_opt(sb, DATA_ERR_ABORT))
-			jbd2_journal_abort(EXT4_SB(sb)->s_journal, ret);
+		if (test_opt(sb, DATA_ERR_ABORT)) {
+			journal_t *__safec_nullable journal =
+				EXT4_SB(sb)->s_journal;
+
+			if (journal)
+				jbd2_journal_abort(journal, ret);
+		}
 	} else {
 		ret = ext4_convert_unwritten_io_end_vec(handle, io_end);
 		if (ret < 0)
@@ -254,8 +309,8 @@ static void ext4_add_complete_io(ext4_io_end_t *io_end)
 	/* Only reserved conversions or pending IO errors will enter here. */
 	WARN_ON(!(io_end->flag & EXT4_IO_END_DEFER_COMPLETION));
 	WARN_ON(io_end->flag & EXT4_IO_END_UNWRITTEN &&
-		!io_end->handle && sbi->s_journal);
-	WARN_ON(!io_end->bio);
+		!safec_io_end_handle(io_end) && sbi->s_journal);
+	WARN_ON(!safec_io_end_bio(io_end));
 
 	spin_lock_irqsave(&ei->i_completed_io_lock, flags);
 	wq = sbi->rsv_conversion_wq;
@@ -305,7 +360,12 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_end_io_rsv_work);
 
 ext4_io_end_t *ext4_init_io_end(struct inode *inode, gfp_t flags)
 {
-	ext4_io_end_t *io_end = kmem_cache_zalloc(io_end_cachep, flags);
+	ext4_io_end_t *__safec_nullable io_end;
+
+	__unsafe {
+		io_end = __unsafe_forge_single(ext4_io_end_t *,
+				kmem_cache_zalloc(io_end_cachep, flags));
+	}
 
 	if (io_end) {
 		io_end->inode = inode;
@@ -313,7 +373,9 @@ ext4_io_end_t *ext4_init_io_end(struct inode *inode, gfp_t flags)
 		INIT_LIST_HEAD(&io_end->list_vec);
 		refcount_set(&io_end->count, 1);
 	}
-	return io_end;
+	__unsafe {
+		return io_end;
+	}
 }
 
 void ext4_put_io_end_defer(ext4_io_end_t *io_end)
@@ -346,14 +408,19 @@ ext4_io_end_t *ext4_get_io_end(ext4_io_end_t *io_end)
 /* BIO completion function for page writeback */
 static void ext4_end_bio(struct bio *bio)
 {
-	ext4_io_end_t *io_end = bio->bi_private;
+	ext4_io_end_t *__safec_nullable io_end;
 	sector_t bi_sector = bio->bi_iter.bi_sector;
 
-	if (WARN_ONCE(!io_end, "io_end is NULL: %pg: sector %Lu len %u err %d\n",
-		      bio->bi_bdev,
-		      (long long) bio->bi_iter.bi_sector,
-		      (unsigned) bio_sectors(bio),
-		      bio->bi_status)) {
+	__unsafe {
+		io_end = __unsafe_forge_single(ext4_io_end_t *,
+					       bio->bi_private);
+	}
+	if (unlikely(!io_end)) {
+		WARN_ONCE(1, "io_end is NULL: %pg: sector %Lu len %u err %d\n",
+			  bio->bi_bdev,
+			  (long long) bio->bi_iter.bi_sector,
+			  (unsigned) bio_sectors(bio),
+			  bio->bi_status);
 		ext4_finish_bio(bio);
 		bio_put(bio);
 		return;
@@ -379,7 +446,9 @@ static void ext4_end_bio(struct bio *bio)
 		 * atomically as bio completions can be racing against each
 		 * other.
 		 */
-		bio->bi_private = xchg(&io_end->bio, bio);
+		__unsafe {
+			bio->bi_private = xchg(&io_end->bio, bio);
+		}
 		ext4_put_io_end_defer(io_end);
 	} else {
 		/*
@@ -392,24 +461,42 @@ static void ext4_end_bio(struct bio *bio)
 	}
 }
 
+static __always_inline struct bio *__safec_nullable
+safec_io_bio(struct ext4_io_submit *io)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable b = io->io_bio;
+
+		return b;
+	}
+#else
+	return io->io_bio;
+#endif
+}
+
 void ext4_io_submit(struct ext4_io_submit *io)
 {
-	struct bio *bio = io->io_bio;
+	struct bio *__safec_nullable bio = safec_io_bio(io);
 
 	if (bio) {
 		if (io->io_wbc->sync_mode == WB_SYNC_ALL)
-			io->io_bio->bi_opf |= REQ_SYNC;
-		blk_crypto_submit_bio(io->io_bio);
+			bio->bi_opf |= REQ_SYNC;
+		blk_crypto_submit_bio(bio);
 	}
-	io->io_bio = NULL;
+	__unsafe {
+		io->io_bio = NULL;
+	}
 }
 
 void ext4_io_submit_init(struct ext4_io_submit *io,
 			 struct writeback_control *wbc)
 {
 	io->io_wbc = wbc;
-	io->io_bio = NULL;
-	io->io_end = NULL;
+	__unsafe {
+		io->io_bio = NULL;
+		io->io_end = NULL;
+	}
 }
 
 static void io_submit_init_bio(struct ext4_io_submit *io,
@@ -428,7 +515,9 @@ static void io_submit_init_bio(struct ext4_io_submit *io,
 				  GFP_NOIO);
 	bio->bi_iter.bi_sector = bh->b_blocknr * (bh->b_size >> 9);
 	bio->bi_end_io = ext4_end_bio;
-	bio->bi_private = ext4_get_io_end(io->io_end);
+	__unsafe {
+		bio->bi_private = ext4_get_io_end(io->io_end);
+	}
 	bio->bi_write_hint = inode->i_write_hint;
 	io->io_bio = bio;
 	io->io_next_block = bh->b_blocknr;
@@ -453,13 +542,18 @@ static void io_submit_add_bh(struct ext4_io_submit *io,
 			     struct folio *folio,
 			     struct buffer_head *bh)
 {
-	if (io->io_bio && io_submit_need_new_bio(io, inode, folio, bh)) {
+	struct bio *__safec_nullable bio = safec_io_bio(io);
+
+	if (bio && io_submit_need_new_bio(io, inode, folio, bh)) {
 submit_and_retry:
 		ext4_io_submit(io);
+		bio = NULL;
 	}
-	if (io->io_bio == NULL)
+	if (bio == NULL) {
 		io_submit_init_bio(io, inode, folio, bh);
-	if (!bio_add_folio(io->io_bio, folio, bh->b_size, bh_offset(bh)))
+		bio = safec_io_bio(io);
+	}
+	if (!bio || !bio_add_folio(bio, folio, bh->b_size, bh_offset(bh)))
 		goto submit_and_retry;
 
 	/*
@@ -469,7 +563,7 @@ submit_and_retry:
 	 */
 	if (folio_test_dropbehind(folio) &&
 	    !(io->io_end->flag & EXT4_IO_END_UNWRITTEN))
-		bio_set_flag(io->io_bio, BIO_COMPLETE_IN_TASK);
+		bio_set_flag(bio, BIO_COMPLETE_IN_TASK);
 
 	wbc_account_cgroup_owner(io->io_wbc, folio, bh->b_size);
 	io->io_next_block++;
@@ -478,12 +572,16 @@ submit_and_retry:
 void ext4_bio_write_folio(struct ext4_io_submit *io, struct folio *folio,
 		size_t len)
 {
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	unsigned block_start;
 	struct buffer_head *bh, *head;
 	int nr_to_submit = 0;
 	struct writeback_control *wbc = io->io_wbc;
 	bool keep_towrite = false;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
 
 	BUG_ON(!folio_test_locked(folio));
 	BUG_ON(folio_test_writeback(folio));
@@ -506,7 +604,10 @@ void ext4_bio_write_folio(struct ext4_io_submit *io, struct folio *folio,
 	 * on the first buffer finishes and we are still working on submitting
 	 * the second buffer.
 	 */
-	bh = head = folio_buffers(folio);
+	__unsafe {
+		bh = head = __unsafe_forge_single(struct buffer_head *,
+						  folio_buffers(folio));
+	}
 	do {
 		block_start = bh_offset(bh);
 		if (block_start >= len) {
@@ -552,7 +653,10 @@ void ext4_bio_write_folio(struct ext4_io_submit *io, struct folio *folio,
 		return;
 	}
 
-	bh = head = folio_buffers(folio);
+	__unsafe {
+		bh = head = __unsafe_forge_single(struct buffer_head *,
+						  folio_buffers(folio));
+	}
 
 	__folio_start_writeback(folio, keep_towrite);
 
@@ -664,8 +768,13 @@ static void ext4_iomap_finish_ioend(struct iomap_ioend *ioend)
 		trace_ext4_iomap_wb_disksize_pending_complete(ioend->io_inode,
 				ioend->io_offset, ioend->io_size, ret);
 	if (unlikely(ret)) {
-		if (test_opt(sb, DATA_ERR_ABORT) && !ext4_emergency_state(sb))
-			jbd2_journal_abort(EXT4_SB(sb)->s_journal, ret);
+		if (test_opt(sb, DATA_ERR_ABORT) && !ext4_emergency_state(sb)) {
+			journal_t *__safec_nullable journal =
+				EXT4_SB(sb)->s_journal;
+
+			if (journal)
+				jbd2_journal_abort(journal, ret);
+		}
 		goto out;
 	}
 
@@ -696,9 +805,12 @@ static void ext4_iomap_finish_ioend(struct iomap_ioend *ioend)
 			goto out_journal;
 	}
 
-	if (ioend->io_flags & IOMAP_IOEND_UNWRITTEN)
-		ret = ext4_convert_unwritten_extents(handle, inode, pos,
-						     size, NULL);
+	if (ioend->io_flags & IOMAP_IOEND_UNWRITTEN) {
+		__unsafe {
+			ret = ext4_convert_unwritten_extents(handle, inode, pos,
+							     size, NULL);
+		}
+	}
 
 out_journal:
 	err = ext4_journal_stop(handle);

@@ -22,7 +22,9 @@ int call_fib_notifier(struct notifier_block *nb,
 {
 	int err;
 
-	err = nb->notifier_call(nb, event_type, info);
+	__unsafe {
+		err = nb->notifier_call(nb, event_type, info);
+	}
 	return notifier_to_errno(err);
 }
 EXPORT_SYMBOL(call_fib_notifier);
@@ -30,19 +32,26 @@ EXPORT_SYMBOL(call_fib_notifier);
 int call_fib_notifiers(struct net *net, enum fib_event_type event_type,
 		       struct fib_notifier_info *info)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
 	int err;
 
-	err = atomic_notifier_call_chain(&fn_net->fib_chain, event_type, info);
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+		err = atomic_notifier_call_chain(&fn_net->fib_chain, event_type, info);
+	}
 	return notifier_to_errno(err);
 }
 EXPORT_SYMBOL(call_fib_notifiers);
 
 static unsigned int fib_seq_sum(struct net *net)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
 	struct fib_notifier_ops *ops;
 	unsigned int fib_seq = 0;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(ops, &fn_net->fib_notifier_ops, list) {
@@ -59,9 +68,13 @@ static unsigned int fib_seq_sum(struct net *net)
 static int fib_net_dump(struct net *net, struct notifier_block *nb,
 			struct netlink_ext_ack *extack)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
 	struct fib_notifier_ops *ops;
 	int err = 0;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(ops, &fn_net->fib_notifier_ops, list) {
@@ -83,7 +96,11 @@ static bool fib_dump_is_consistent(struct net *net, struct notifier_block *nb,
 				   void (*cb)(struct notifier_block *nb),
 				   unsigned int fib_seq)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	atomic_notifier_chain_register(&fn_net->fib_chain, nb);
 	if (fib_seq == fib_seq_sum(net))
@@ -119,7 +136,11 @@ EXPORT_SYMBOL(register_fib_notifier);
 
 int unregister_fib_notifier(struct net *net, struct notifier_block *nb)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	return atomic_notifier_chain_unregister(&fn_net->fib_chain, nb);
 }
@@ -128,8 +149,12 @@ EXPORT_SYMBOL(unregister_fib_notifier);
 static int __fib_notifier_ops_register(struct fib_notifier_ops *ops,
 				       struct net *net)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
 	struct fib_notifier_ops *o;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	list_for_each_entry(o, &fn_net->fib_notifier_ops, list)
 		if (ops->family == o->family)
@@ -146,7 +171,9 @@ fib_notifier_ops_register(const struct fib_notifier_ops *tmpl, struct net *net)
 
 	ops = kmemdup(tmpl, sizeof(*ops), GFP_KERNEL);
 	if (!ops)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	err = __fib_notifier_ops_register(ops, net);
 	if (err)
@@ -156,20 +183,28 @@ fib_notifier_ops_register(const struct fib_notifier_ops *tmpl, struct net *net)
 
 err_register:
 	kfree(ops);
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 EXPORT_SYMBOL(fib_notifier_ops_register);
 
 void fib_notifier_ops_unregister(struct fib_notifier_ops *ops)
 {
 	list_del_rcu(&ops->list);
-	kfree_rcu(ops, rcu);
+	__unsafe {
+		kfree_rcu(ops, rcu);
+	}
 }
 EXPORT_SYMBOL(fib_notifier_ops_unregister);
 
 static int __net_init fib_notifier_net_init(struct net *net)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	INIT_LIST_HEAD(&fn_net->fib_notifier_ops);
 	ATOMIC_INIT_NOTIFIER_HEAD(&fn_net->fib_chain);
@@ -178,7 +213,11 @@ static int __net_init fib_notifier_net_init(struct net *net)
 
 static void __net_exit fib_notifier_net_exit(struct net *net)
 {
-	struct fib_notifier_net *fn_net = net_generic(net, fib_notifier_net_id);
+	struct fib_notifier_net *__single fn_net;
+
+	__unsafe {
+		fn_net = net_generic(net, fib_notifier_net_id);
+	}
 
 	WARN_ON_ONCE(!list_empty(&fn_net->fib_notifier_ops));
 }

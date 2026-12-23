@@ -161,13 +161,13 @@ struct mr_mfc {
 	void (*free)(struct rcu_head *head);
 };
 
-static inline void mr_cache_put(struct mr_mfc *c)
+__unsafe static inline void mr_cache_put(struct mr_mfc *c)
 {
 	if (refcount_dec_and_test(&c->mfc_un.res.refcount))
 		call_rcu(&c->rcu, c->free);
 }
 
-static inline void mr_cache_hold(struct mr_mfc *c)
+__unsafe static inline void mr_cache_hold(struct mr_mfc *c)
 {
 	refcount_inc(&c->mfc_un.res.refcount);
 }
@@ -289,10 +289,11 @@ mr_table_alloc(struct net *net, u32 id,
 /* These actually return 'struct mr_mfc *', but to avoid need for explicit
  * castings they simply return void.
  */
-void *mr_mfc_find_parent(struct mr_table *mrt,
-			 void *hasharg, int parent);
-void *mr_mfc_find_any_parent(struct mr_table *mrt, int vifi);
-void *mr_mfc_find_any(struct mr_table *mrt, int vifi, void *hasharg);
+void *__safec_nullable mr_mfc_find_parent(struct mr_table *mrt,
+					  void *hasharg, int parent);
+void *__safec_nullable mr_mfc_find_any_parent(struct mr_table *mrt, int vifi);
+void *__safec_nullable mr_mfc_find_any(struct mr_table *mrt, int vifi,
+				       void *hasharg);
 
 int mr_fill_mroute(struct mr_table *mrt, struct sk_buff *skb,
 		   struct mr_mfc *c, struct rtmsg *rtm);
@@ -328,20 +329,20 @@ static inline void vif_device_init(struct vif_device *v,
 {
 }
 
-static inline void *mr_mfc_find_parent(struct mr_table *mrt,
-				       void *hasharg, int parent)
+static inline void *__safec_nullable mr_mfc_find_parent(struct mr_table *mrt,
+							void *hasharg, int parent)
 {
 	return NULL;
 }
 
-static inline void *mr_mfc_find_any_parent(struct mr_table *mrt,
-					   int vifi)
+static inline void *__safec_nullable mr_mfc_find_any_parent(struct mr_table *mrt,
+							    int vifi)
 {
 	return NULL;
 }
 
-static inline struct mr_mfc *mr_mfc_find_any(struct mr_table *mrt,
-					     int vifi, void *hasharg)
+static inline struct mr_mfc *__safec_nullable mr_mfc_find_any(struct mr_table *mrt,
+							      int vifi, void *hasharg)
 {
 	return NULL;
 }
@@ -378,7 +379,7 @@ static inline int mr_dump(struct net *net, struct notifier_block *nb,
 }
 #endif
 
-static inline void *mr_mfc_find(struct mr_table *mrt, void *hasharg)
+static inline void *__safec_nullable mr_mfc_find(struct mr_table *mrt, void *hasharg)
 {
 	return mr_mfc_find_parent(mrt, hasharg, -1);
 }
@@ -443,37 +444,37 @@ static inline void mr_mfc_seq_stop(struct seq_file *seq, void *v)
 		rcu_read_unlock();
 }
 #else
-static inline void *mr_vif_seq_idx(struct net *net, struct mr_vif_iter *iter,
-				   loff_t pos)
+static inline void *__safec_nullable mr_vif_seq_idx(struct net *net, struct mr_vif_iter *iter,
+						    loff_t pos)
 {
 	return NULL;
 }
 
-static inline void *mr_vif_seq_next(struct seq_file *seq,
-				    void *v, loff_t *pos)
+static inline void *__safec_nullable mr_vif_seq_next(struct seq_file *seq,
+						     void *v, loff_t *pos)
 {
 	return NULL;
 }
 
-static inline void *mr_vif_seq_start(struct seq_file *seq, loff_t *pos)
+static inline void *__safec_nullable mr_vif_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	return NULL;
 }
 
-static inline void *mr_mfc_seq_idx(struct net *net,
-				   struct mr_mfc_iter *it, loff_t pos)
+static inline void *__safec_nullable mr_mfc_seq_idx(struct net *net,
+						    struct mr_mfc_iter *it, loff_t pos)
 {
 	return NULL;
 }
 
-static inline void *mr_mfc_seq_next(struct seq_file *seq, void *v,
-				    loff_t *pos)
+static inline void *__safec_nullable mr_mfc_seq_next(struct seq_file *seq, void *v,
+						     loff_t *pos)
 {
 	return NULL;
 }
 
-static inline void *mr_mfc_seq_start(struct seq_file *seq, loff_t *pos,
-				     struct mr_table *mrt, spinlock_t *lock)
+static inline void *__safec_nullable mr_mfc_seq_start(struct seq_file *seq, loff_t *pos,
+						      struct mr_table *mrt, spinlock_t *lock)
 {
 	return NULL;
 }

@@ -15,11 +15,13 @@
 #define unsafe_atomic_op1(insn, oval, uaddr, oparg, label)	\
 do {								\
 	int oldval = 0, ret;					\
-	asm volatile("1:\t" insn "\n"				\
-		     "2:\n"					\
-		     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, %1) \
-		     : "=r" (oldval), "=r" (ret), "+m" (*uaddr)	\
-		     : "0" (oparg), "1" (0));	\
+	__unsafe {						\
+		asm volatile("1:\t" insn "\n"			\
+			     "2:\n"				\
+			     _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, %1) \
+			     : "=r" (oldval), "=r" (ret), "+m" (*uaddr)	\
+			     : "0" (oparg), "1" (0));		\
+	}							\
 	if (ret)						\
 		goto label;					\
 	*oval = oldval;						\
@@ -29,17 +31,19 @@ do {								\
 #define unsafe_atomic_op2(insn, oval, uaddr, oparg, label)	\
 do {								\
 	int oldval = 0, ret, tem;				\
-	asm volatile("1:\tmovl	%2, %0\n"			\
-		     "2:\tmovl\t%0, %3\n"			\
-		     "\t" insn "\n"				\
-		     "3:\t" LOCK_PREFIX "cmpxchgl %3, %2\n"	\
-		     "\tjnz\t2b\n"				\
-		     "4:\n"					\
-		     _ASM_EXTABLE_TYPE_REG(1b, 4b, EX_TYPE_EFAULT_REG, %1) \
-		     _ASM_EXTABLE_TYPE_REG(3b, 4b, EX_TYPE_EFAULT_REG, %1) \
-		     : "=&a" (oldval), "=&r" (ret),		\
-		       "+m" (*uaddr), "=&r" (tem)		\
-		     : "r" (oparg), "1" (0));			\
+	__unsafe {						\
+		asm volatile("1:\tmovl	%2, %0\n"		\
+			     "2:\tmovl\t%0, %3\n"		\
+			     "\t" insn "\n"			\
+			     "3:\t" LOCK_PREFIX "cmpxchgl %3, %2\n"	\
+			     "\tjnz\t2b\n"			\
+			     "4:\n"				\
+			     _ASM_EXTABLE_TYPE_REG(1b, 4b, EX_TYPE_EFAULT_REG, %1) \
+			     _ASM_EXTABLE_TYPE_REG(3b, 4b, EX_TYPE_EFAULT_REG, %1) \
+			     : "=&a" (oldval), "=&r" (ret),	\
+			       "+m" (*uaddr), "=&r" (tem)	\
+			     : "r" (oparg), "1" (0));		\
+	}							\
 	if (ret)						\
 		goto label;					\
 	*oval = oldval;						\
@@ -80,13 +84,15 @@ static inline int futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
 	int ret = 0;
 
 	scoped_user_rw_access(uaddr, Efault) {
-		asm_inline volatile("\n"
-				    "1:\t" LOCK_PREFIX "cmpxchgl %3, %2\n"
-				    "2:\n"
-				    _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, %0)
-				    : "+r" (ret), "=a" (oldval), "+m" (*uaddr)
-				    : "r" (newval), "1" (oldval)
-				    : "memory");
+		__unsafe {
+			asm_inline volatile("\n"
+					    "1:\t" LOCK_PREFIX "cmpxchgl %3, %2\n"
+					    "2:\n"
+					    _ASM_EXTABLE_TYPE_REG(1b, 2b, EX_TYPE_EFAULT_REG, %0)
+					    : "+r" (ret), "=a" (oldval), "+m" (*uaddr)
+					    : "r" (newval), "1" (oldval)
+					    : "memory");
+		}
 		*uval = oldval;
 	}
 	return ret;

@@ -37,7 +37,7 @@ void mei_me_cl_init(struct mei_me_client *me_cl)
  *
  * Return: me client or NULL
  */
-struct mei_me_client *mei_me_cl_get(struct mei_me_client *me_cl)
+struct mei_me_client *__safec_nullable mei_me_cl_get(struct mei_me_client *__safec_nullable me_cl)
 {
 	if (me_cl && kref_get_unless_zero(&me_cl->refcnt))
 		return me_cl;
@@ -129,7 +129,7 @@ void mei_me_cl_add(struct mei_device *dev, struct mei_me_client *me_cl)
  *
  * Locking: dev->me_clients_rwsem
  */
-static struct mei_me_client *__mei_me_cl_by_uuid(struct mei_device *dev,
+static struct mei_me_client *__safec_nullable __mei_me_cl_by_uuid(struct mei_device *dev,
 					const uuid_le *uuid)
 {
 	struct mei_me_client *me_cl;
@@ -157,7 +157,7 @@ static struct mei_me_client *__mei_me_cl_by_uuid(struct mei_device *dev,
  *
  * Locking: dev->me_clients_rwsem
  */
-struct mei_me_client *mei_me_cl_by_uuid(struct mei_device *dev,
+struct mei_me_client *__safec_nullable mei_me_cl_by_uuid(struct mei_device *dev,
 					const uuid_le *uuid)
 {
 	struct mei_me_client *me_cl;
@@ -180,7 +180,7 @@ struct mei_me_client *mei_me_cl_by_uuid(struct mei_device *dev,
  *
  * Locking: dev->me_clients_rwsem
  */
-struct mei_me_client *mei_me_cl_by_id(struct mei_device *dev, u8 client_id)
+struct mei_me_client *__safec_nullable mei_me_cl_by_id(struct mei_device *dev, u8 client_id)
 {
 
 	struct mei_me_client *__me_cl, *me_cl = NULL;
@@ -209,7 +209,7 @@ struct mei_me_client *mei_me_cl_by_id(struct mei_device *dev, u8 client_id)
  *
  * Locking: dev->me_clients_rwsem
  */
-static struct mei_me_client *__mei_me_cl_by_uuid_id(struct mei_device *dev,
+static struct mei_me_client *__safec_nullable __mei_me_cl_by_uuid_id(struct mei_device *dev,
 					   const uuid_le *uuid, u8 client_id)
 {
 	struct mei_me_client *me_cl;
@@ -238,7 +238,7 @@ static struct mei_me_client *__mei_me_cl_by_uuid_id(struct mei_device *dev,
  *
  * Return: me client or null if not found
  */
-struct mei_me_client *mei_me_cl_by_uuid_id(struct mei_device *dev,
+struct mei_me_client *__safec_nullable mei_me_cl_by_uuid_id(struct mei_device *dev,
 					   const uuid_le *uuid, u8 client_id)
 {
 	struct mei_me_client *me_cl;
@@ -364,9 +364,9 @@ static void mei_cl_set_read_by_fp(const struct mei_cl *cl,
  *
  * Return: mei_cl_cb pointer or NULL;
  */
-static struct mei_cl_cb *mei_io_cb_init(struct mei_cl *cl,
+static struct mei_cl_cb *__safec_nullable mei_io_cb_init(struct mei_cl *cl,
 					enum mei_cb_file_ops type,
-					const struct file *fp)
+					const struct file *__safec_nullable fp)
 {
 	struct mei_cl_cb *cb;
 
@@ -468,9 +468,9 @@ static void mei_cl_free_pending(struct mei_cl *cl)
  *
  * Return: cb on success and NULL on failure
  */
-struct mei_cl_cb *mei_cl_alloc_cb(struct mei_cl *cl, size_t length,
+struct mei_cl_cb *__safec_nullable mei_cl_alloc_cb(struct mei_cl *cl, size_t length,
 				  enum mei_cb_file_ops fop_type,
-				  const struct file *fp)
+				  const struct file *__safec_nullable fp)
 {
 	struct mei_cl_cb *cb;
 
@@ -503,9 +503,9 @@ struct mei_cl_cb *mei_cl_alloc_cb(struct mei_cl *cl, size_t length,
  * Return: cb on success and NULL on failure
  * Locking: called under "dev->device_lock" lock
  */
-struct mei_cl_cb *mei_cl_enqueue_ctrl_wr_cb(struct mei_cl *cl, size_t length,
+struct mei_cl_cb *__safec_nullable mei_cl_enqueue_ctrl_wr_cb(struct mei_cl *cl, size_t length,
 					    enum mei_cb_file_ops fop_type,
-					    const struct file *fp)
+					    const struct file *__safec_nullable fp)
 {
 	struct mei_cl_cb *cb;
 
@@ -530,7 +530,7 @@ struct mei_cl_cb *mei_cl_enqueue_ctrl_wr_cb(struct mei_cl *cl, size_t length,
  *
  * Return: cb on success, NULL if cb is not found
  */
-struct mei_cl_cb *mei_cl_read_cb(struct mei_cl *cl, const struct file *fp)
+struct mei_cl_cb *__safec_nullable mei_cl_read_cb(struct mei_cl *cl, const struct file *__safec_nullable fp)
 {
 	struct mei_cl_cb *cb;
 	struct mei_cl_cb *ret_cb = NULL;
@@ -825,7 +825,7 @@ static int mei_cl_set_connecting(struct mei_cl *cl, struct mei_me_client *me_cl)
 
 	cl->me_cl = me_cl;
 	cl->state = MEI_FILE_CONNECTING;
-	cl->me_cl->connect_count++;
+	me_cl->connect_count++;
 
 	return 0;
 }
@@ -1187,7 +1187,7 @@ nortpm:
  *
  * Return: cl on success ERR_PTR on failure
  */
-struct mei_cl *mei_cl_alloc_linked(struct mei_device *dev)
+__unsafe struct mei_cl *mei_cl_alloc_linked(struct mei_device *dev)
 {
 	struct mei_cl *cl;
 	int ret;
@@ -1273,7 +1273,7 @@ static int mei_cl_tx_flow_ctrl_creds_reduce(struct mei_cl *cl)
  * * Pointer to allocated struct - on success
  * * ERR_PTR(-ENOMEM) on memory allocation failure
  */
-struct mei_cl_vtag *mei_cl_vtag_alloc(struct file *fp, u8 vtag)
+__unsafe struct mei_cl_vtag *mei_cl_vtag_alloc(struct file *__safec_nullable fp, u8 vtag)
 {
 	struct mei_cl_vtag *cl_vtag;
 
@@ -1298,7 +1298,7 @@ struct mei_cl_vtag *mei_cl_vtag_alloc(struct file *fp, u8 vtag)
  * * A file pointer - on success
  * * ERR_PTR(-ENOENT) if vtag is not found in the client vtag list
  */
-const struct file *mei_cl_fp_by_vtag(const struct mei_cl *cl, u8 vtag)
+__unsafe const struct file *mei_cl_fp_by_vtag(const struct mei_cl *cl, u8 vtag)
 {
 	struct mei_cl_vtag *vtag_l;
 
@@ -1664,7 +1664,7 @@ int mei_cl_read_start(struct mei_cl *cl, size_t length, const struct file *fp)
 	if (!mei_cl_is_connected(cl))
 		return -ENODEV;
 
-	if (!mei_me_cl_is_active(cl->me_cl)) {
+	if (!cl->me_cl || !mei_me_cl_is_active(cl->me_cl)) {
 		cl_err(dev, cl, "no such me client\n");
 		return  -ENOTTY;
 	}
@@ -1674,7 +1674,8 @@ int mei_cl_read_start(struct mei_cl *cl, size_t length, const struct file *fp)
 
 	/* HW currently supports only one pending read */
 	if (cl->rx_flow_ctrl_creds) {
-		mei_cl_set_read_by_fp(cl, fp);
+		if (fp)
+			mei_cl_set_read_by_fp(cl, fp);
 		return -EBUSY;
 	}
 
@@ -1682,7 +1683,8 @@ int mei_cl_read_start(struct mei_cl *cl, size_t length, const struct file *fp)
 	if (!cb)
 		return -ENOMEM;
 
-	mei_cl_set_read_by_fp(cl, fp);
+	if (fp)
+		mei_cl_set_read_by_fp(cl, fp);
 
 	rets = pm_runtime_get(dev->parent);
 	if (rets < 0 && rets != -EINPROGRESS) {
@@ -1711,9 +1713,9 @@ nortpm:
 	return rets;
 }
 
-static inline u8 mei_ext_hdr_set_vtag(void *ext, u8 vtag)
+__unsafe static inline u8 mei_ext_hdr_set_vtag(void *ext, u8 vtag)
 {
-	struct mei_ext_hdr_vtag *vtag_hdr = ext;
+	struct mei_ext_hdr_vtag *__single vtag_hdr = ext;
 
 	vtag_hdr->hdr.type = MEI_EXT_HDR_VTAG;
 	vtag_hdr->hdr.length = mei_data2slots(sizeof(*vtag_hdr));
@@ -1740,11 +1742,11 @@ static inline u8 mei_ext_hdr_set_gsc(struct mei_ext_hdr *ext, struct mei_ext_hdr
  *
  * Return: a pointer to initialized header or ERR_PTR on failure
  */
-static struct mei_msg_hdr *mei_msg_hdr_init(const struct mei_cl_cb *cb)
+__unsafe static struct mei_msg_hdr *mei_msg_hdr_init(const struct mei_cl_cb *cb)
 {
 	size_t hdr_len;
 	struct mei_ext_meta_hdr *meta;
-	struct mei_msg_hdr *mei_hdr;
+	struct mei_msg_hdr *__single mei_hdr;
 	bool is_ext, is_hbm, is_gsc, is_vtag;
 	struct mei_ext_hdr *next_ext;
 
@@ -1828,7 +1830,7 @@ int mei_cl_irq_write(struct mei_cl *cl, struct mei_cl_cb *cb,
 	u32 dma_len;
 	int rets;
 	bool first_chunk;
-	const void *data = NULL;
+	const void *__single __safec_nullable data = NULL;
 
 	if (WARN_ON(!cl || !cl->dev))
 		return -ENODEV;
@@ -1850,7 +1852,11 @@ int mei_cl_irq_write(struct mei_cl *cl, struct mei_cl_cb *cb,
 
 	if (buf->data) {
 		buf_len = buf->size - cb->buf_idx;
-		data = buf->data + cb->buf_idx;
+		__unsafe {
+			data = __unsafe_forge_single(
+				unsigned char *,
+				(unsigned char *__unsafe_indexable)buf->data + cb->buf_idx);
+		}
 	}
 	hbuf_slots = mei_hbuf_empty_slots(dev);
 	if (hbuf_slots < 0) {
@@ -1897,8 +1903,16 @@ int mei_cl_irq_write(struct mei_cl *cl, struct mei_cl_cb *cb,
 	}
 	mei_hdr->length += data_len;
 
-	if (mei_hdr->dma_ring && buf->data)
-		mei_dma_ring_write(dev, buf->data + cb->buf_idx, buf_len);
+	if (mei_hdr->dma_ring && buf->data) {
+		__unsafe {
+			mei_dma_ring_write(
+				dev,
+				__unsafe_forge_single(
+					unsigned char *,
+					(unsigned char *__unsafe_indexable)buf->data + cb->buf_idx),
+				buf_len);
+		}
+	}
 	rets = mei_write_message(dev, mei_hdr, hdr_len, data, data_len);
 
 	if (rets)
@@ -1954,7 +1968,7 @@ ssize_t mei_cl_write(struct mei_cl *cl, struct mei_cl_cb *cb, unsigned long time
 	u32 dma_len;
 	ssize_t rets;
 	bool blocking;
-	const void *data;
+	const void *__single __safec_nullable data;
 
 	if (WARN_ON(!cl || !cl->dev))
 		return -ENODEV;
@@ -2039,7 +2053,7 @@ ssize_t mei_cl_write(struct mei_cl *cl, struct mei_cl_cb *cb, unsigned long time
 	mei_hdr->length += data_len;
 
 	if (mei_hdr->dma_ring && buf->data)
-		mei_dma_ring_write(dev, buf->data, buf_len);
+		__unsafe { mei_dma_ring_write(dev, buf->data, buf_len); }
 	rets = mei_write_message(dev, mei_hdr, hdr_len, data, data_len);
 
 	if (rets)
@@ -2164,7 +2178,7 @@ void mei_cl_all_disconnect(struct mei_device *dev)
 }
 EXPORT_SYMBOL_GPL(mei_cl_all_disconnect);
 
-static struct mei_cl *mei_cl_dma_map_find(struct mei_device *dev, u8 buffer_id)
+static struct mei_cl *__safec_nullable mei_cl_dma_map_find(struct mei_device *dev, u8 buffer_id)
 {
 	struct mei_cl *cl;
 
@@ -2262,8 +2276,9 @@ static int mei_cl_dma_alloc(struct mei_cl *cl, u8 buf_id, size_t size)
 static void mei_cl_dma_free(struct mei_cl *cl)
 {
 	cl->dma.buffer_id = 0;
-	dmam_free_coherent(&cl->dev->dev,
-			   cl->dma.size, cl->dma.vaddr, cl->dma.daddr);
+	if (cl->dma.vaddr)
+		dmam_free_coherent(&cl->dev->dev,
+				   cl->dma.size, cl->dma.vaddr, cl->dma.daddr);
 	cl->dma.size = 0;
 	cl->dma.vaddr = NULL;
 	cl->dma.daddr = 0;
@@ -2286,7 +2301,7 @@ static void mei_cl_dma_free(struct mei_cl *cl)
  * * -EPROTO
  * * -ENOMEM;
  */
-int mei_cl_dma_alloc_and_map(struct mei_cl *cl, const struct file *fp,
+int mei_cl_dma_alloc_and_map(struct mei_cl *cl, const struct file *__safec_nullable fp,
 			     u8 buffer_id, size_t size)
 {
 	struct mei_device *dev;
@@ -2379,7 +2394,7 @@ out:
  *
  * Return: 0 on such and error otherwise.
  */
-int mei_cl_dma_unmap(struct mei_cl *cl, const struct file *fp)
+int mei_cl_dma_unmap(struct mei_cl *cl, const struct file *__safec_nullable fp)
 {
 	struct mei_device *dev;
 	struct mei_cl_cb *cb;

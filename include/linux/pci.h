@@ -349,11 +349,11 @@ struct rcec_ea;
 struct pci_dev {
 	struct list_head bus_list;	/* Node in per-bus list */
 	struct pci_bus	*_Unchecked bus;		/* Bus this device is on */
-	struct pci_bus	*_Unchecked subordinate;	/* Bus this device bridges to */
+	struct pci_bus	*_Unchecked __safec_nullable subordinate;	/* Bus this device bridges to */
 
 	void		*_Unchecked sysdata;	/* Hook for sys-specific extension */
-	struct proc_dir_entry *_Unchecked procent;	/* Device entry in /proc/bus/pci */
-	struct pci_slot	*_Unchecked slot;		/* Physical slot this device is in */
+	struct proc_dir_entry *_Unchecked __safec_nullable procent;	/* Device entry in /proc/bus/pci */
+	struct pci_slot	*_Unchecked __safec_nullable slot;		/* Physical slot this device is in */
 
 	unsigned int	devfn;		/* Encoded device & function index */
 	/* Bridge secondary bus number at FW/OS handoff */
@@ -384,7 +384,7 @@ struct pci_dev {
 	u16		pcie_flags_reg;	/* Cached PCIe Capabilities Register */
 	unsigned long	*_Unchecked dma_alias_mask;/* Mask of enabled devfn aliases */
 
-	struct pci_driver *_Unchecked driver;	/* Driver bound to this device */
+	struct pci_driver *_Unchecked __safec_nullable driver;	/* Driver bound to this device */
 	u64		dma_mask;	/* Mask of the bits of bus address this
 					   device implements.  Normally this is
 					   0xffffffff.  You only need to change
@@ -432,7 +432,7 @@ struct pci_dev {
 
 	u16		l1ss;		/* L1SS Capability pointer */
 #ifdef CONFIG_PCIEASPM
-	struct pcie_link_state	*link_state;	/* ASPM link state */
+	struct pcie_link_state	*_Unchecked __safec_nullable link_state;	/* ASPM link state */
 	unsigned int	aspm_l0s_support:1;	/* ASPM L0s support */
 	unsigned int	aspm_l1_support:1;	/* ASPM L1 support */
 	unsigned int	ltr_path:1;	/* Latency Tolerance Reporting
@@ -529,7 +529,7 @@ struct pci_dev {
 	u8		ptm_granularity;
 #endif
 #ifdef CONFIG_PCI_MSI
-	void __iomem	*msix_base;
+	void __iomem	*_Unchecked __safec_nullable msix_base;
 	raw_spinlock_t	msi_lock;
 #endif
 	struct pci_vpd	vpd;
@@ -605,7 +605,7 @@ static inline struct pci_dev *pci_physfn(struct pci_dev *dev)
 	return dev;
 }
 
-struct pci_dev *pci_alloc_dev(struct pci_bus *bus);
+struct pci_dev *__safec_nullable pci_alloc_dev(struct pci_bus *bus);
 
 __unsafe static inline struct pci_dev *to_pci_dev(const struct device *dev)
 {
@@ -696,8 +696,8 @@ __unsafe static inline struct pci_host_bridge *pci_host_bridge_from_priv(void *p
 	return container_of(priv, struct pci_host_bridge, private);
 }
 
-struct pci_host_bridge *pci_alloc_host_bridge(size_t priv);
-struct pci_host_bridge *devm_pci_alloc_host_bridge(struct device *dev,
+struct pci_host_bridge *__safec_nullable pci_alloc_host_bridge(size_t priv);
+struct pci_host_bridge *__safec_nullable devm_pci_alloc_host_bridge(struct device *dev,
 						   size_t priv);
 void pci_free_host_bridge(struct pci_host_bridge *bridge);
 struct device *pci_get_host_bridge_device(struct pci_dev *dev);
@@ -713,19 +713,19 @@ int pcibios_root_bridge_prepare(struct pci_host_bridge *bridge);
 
 struct pci_bus {
 	struct list_head node;		/* Node in list of buses */
-	struct pci_bus	*_Unchecked parent;	/* Parent bus this bridge is on */
+	struct pci_bus	*_Unchecked __safec_nullable parent;	/* Parent bus this bridge is on */
 	struct list_head children;	/* List of child buses */
 	struct list_head devices;	/* List of devices on this bus */
-	struct pci_dev	*_Unchecked self;		/* Bridge device as seen by parent */
+	struct pci_dev	*_Unchecked __safec_nullable self;		/* Bridge device as seen by parent */
 	struct list_head slots;		/* List of slots on this bus;
 					   protected by pci_slot_mutex */
-	struct resource *_Unchecked resource[PCI_BRIDGE_RESOURCE_NUM];
+	struct resource *_Unchecked __safec_nullable resource[PCI_BRIDGE_RESOURCE_NUM];
 	struct list_head resources;	/* Address space routed to this bus */
 	struct resource busn_res;	/* Bus numbers routed to this bus */
 
 	struct pci_ops	*_Unchecked ops;		/* Configuration access functions */
 	void		*_Unchecked sysdata;	/* Hook for sys-specific extension */
-	struct proc_dir_entry *_Unchecked procdir;	/* Directory entry in /proc/bus/pci */
+	struct proc_dir_entry *_Unchecked __safec_nullable procdir;	/* Directory entry in /proc/bus/pci */
 
 	unsigned char	number;		/* Bus number */
 	unsigned char	primary;	/* Number of primary bridge */
@@ -886,9 +886,9 @@ static inline int pcibios_err_to_errno(int err)
 /* Low-level architecture-dependent routines */
 
 struct pci_ops {
-	int (*add_bus)(struct pci_bus *bus);
-	void (*remove_bus)(struct pci_bus *bus);
-	void __iomem *(*map_bus)(struct pci_bus *bus, unsigned int devfn, int where);
+	int (*__safec_nullable add_bus)(struct pci_bus *bus);
+	void (*__safec_nullable remove_bus)(struct pci_bus *bus);
+	void __iomem *__safec_nullable (*__safec_nullable map_bus)(struct pci_bus *bus, unsigned int devfn, int where);
 	int (*read)(struct pci_bus *bus, unsigned int devfn, int where, int size, u32 *val);
 	int (*write)(struct pci_bus *bus, unsigned int devfn, int where, int size, u32 val);
 };
@@ -1175,7 +1175,7 @@ enum {
 #define PCI_LEGACY_IO_SIZE	(SZ_64K - 1)
 #define PCI_LEGACY_MEM_SIZE	SZ_1M
 
-extern unsigned int pci_flags;
+__unsafe extern unsigned int pci_flags;
 
 static inline void pci_set_flags(int flags) { pci_flags = flags; }
 static inline void pci_add_flags(int flags) { pci_flags |= flags; }
@@ -1192,13 +1192,13 @@ enum pcie_bus_config_types {
 	PCIE_BUS_PEER2PEER,	/* Set MPS = 128 for all devices */
 };
 
-extern enum pcie_bus_config_types pcie_bus_config;
+__unsafe extern enum pcie_bus_config_types pcie_bus_config;
 
 extern const struct bus_type pci_bus_type;
 
 /* Do NOT directly access these two variables, unless you are arch-specific PCI
  * code, or PCI core code. */
-extern struct list_head pci_root_buses;	/* List of all known PCI buses */
+__unsafe extern struct list_head pci_root_buses;	/* List of all known PCI buses */
 
 void pcibios_resource_survey_bus(struct pci_bus *bus);
 void pcibios_bus_add_device(struct pci_dev *pdev);
@@ -1227,10 +1227,10 @@ void pcibios_resource_to_bus(struct pci_bus *bus, struct pci_bus_region *region,
 void pcibios_bus_to_resource(struct pci_bus *bus, struct resource *res,
 			     struct pci_bus_region *region);
 void pcibios_scan_specific_bus(int busn);
-struct pci_bus *pci_find_bus(int domain, int busnr);
+struct pci_bus *__safec_nullable pci_find_bus(int domain, int busnr);
 void pci_bus_add_devices(const struct pci_bus *bus);
 struct pci_bus *pci_scan_bus(int bus, struct pci_ops *ops, void *sysdata);
-struct pci_bus *pci_create_root_bus(struct device *parent, int bus,
+struct pci_bus *__safec_nullable pci_create_root_bus(struct device *__safec_nullable parent, int bus,
 				    struct pci_ops *ops, void *sysdata,
 				    struct list_head *resources);
 int pci_host_probe(struct pci_host_bridge *bridge);
@@ -1238,11 +1238,11 @@ void pci_probe_flush_workqueue(void);
 int pci_bus_insert_busn_res(struct pci_bus *b, int bus, int busmax);
 int pci_bus_update_busn_res_end(struct pci_bus *b, int busmax);
 void pci_bus_release_busn_res(struct pci_bus *b);
-struct pci_bus *pci_scan_root_bus(struct device *parent, int bus,
+struct pci_bus *__safec_nullable pci_scan_root_bus(struct device *__safec_nullable parent, int bus,
 				  struct pci_ops *ops, void *sysdata,
 				  struct list_head *resources);
 int pci_scan_root_bus_bridge(struct pci_host_bridge *bridge);
-struct pci_bus *pci_add_new_bus(struct pci_bus *parent, struct pci_dev *dev,
+struct pci_bus *__safec_nullable pci_add_new_bus(struct pci_bus *parent, struct pci_dev *dev,
 				int busnr);
 struct pci_slot *pci_create_slot(struct pci_bus *parent, int slot_nr,
 				 const char *name,
@@ -1254,15 +1254,15 @@ void pci_dev_assign_slot(struct pci_dev *dev);
 static inline void pci_dev_assign_slot(struct pci_dev *dev) { }
 #endif
 int pci_scan_slot(struct pci_bus *bus, int devfn);
-struct pci_dev *pci_scan_single_device(struct pci_bus *bus, int devfn);
+struct pci_dev *__safec_nullable pci_scan_single_device(struct pci_bus *bus, int devfn);
 void pci_device_add(struct pci_dev *dev, struct pci_bus *bus);
 unsigned int pci_scan_child_bus(struct pci_bus *bus);
 void pci_bus_add_device(struct pci_dev *dev);
 void pci_read_bridge_bases(struct pci_bus *child);
-struct resource *pci_find_parent_resource(const struct pci_dev *dev,
+struct resource *__safec_nullable pci_find_parent_resource(const struct pci_dev *dev,
 					  struct resource *res);
 u8 pci_swizzle_interrupt_pin(const struct pci_dev *dev, u8 pin);
-int pci_get_interrupt_pin(struct pci_dev *dev, struct pci_dev **bridge);
+__unsafe int pci_get_interrupt_pin(struct pci_dev *dev, struct pci_dev **bridge);
 u8 pci_common_swizzle(struct pci_dev *dev, u8 *pinp);
 struct pci_dev *pci_dev_get(struct pci_dev *dev);
 void pci_dev_put(struct pci_dev *dev);
@@ -1291,7 +1291,7 @@ u8 pci_find_ht_capability(struct pci_dev *dev, int ht_cap);
 u8 pci_find_next_ht_capability(struct pci_dev *dev, u8 pos, int ht_cap);
 u16 pci_find_ext_capability(struct pci_dev *dev, int cap);
 u16 pci_find_next_ext_capability(struct pci_dev *dev, u16 pos, int cap);
-struct pci_bus *pci_find_next_bus(const struct pci_bus *from);
+struct pci_bus *__safec_nullable pci_find_next_bus(const struct pci_bus *__safec_nullable from);
 u16 pci_find_vsec_capability(struct pci_dev *dev, u16 vendor, int cap);
 u16 pci_find_dvsec_capability(struct pci_dev *dev, u16 vendor, u16 dvsec);
 
@@ -1443,7 +1443,7 @@ static inline int pci_is_managed(struct pci_dev *pdev)
 
 void pci_disable_device(struct pci_dev *dev);
 
-extern unsigned int pcibios_max_latency;
+__unsafe extern unsigned int pcibios_max_latency;
 void pci_set_master(struct pci_dev *dev);
 void pci_clear_master(struct pci_dev *dev);
 
@@ -1466,9 +1466,9 @@ int pcie_get_readrq(struct pci_dev *dev);
 int pcie_set_readrq(struct pci_dev *dev, int rq);
 int pcie_get_mps(struct pci_dev *dev);
 int pcie_set_mps(struct pci_dev *dev, int mps);
-u32 pcie_bandwidth_available(struct pci_dev *dev, struct pci_dev **limiting_dev,
-			     enum pci_bus_speed *speed,
-			     enum pcie_link_width *width);
+__unsafe u32 pcie_bandwidth_available(struct pci_dev *dev, struct pci_dev *__safec_nullable *limiting_dev,
+				      enum pci_bus_speed *speed,
+				      enum pcie_link_width *width);
 int pcie_link_bandwidth_mbps(struct pci_dev *pdev);
 void pcie_print_link_status(struct pci_dev *dev);
 int pcie_reset_flr(struct pci_dev *dev, bool probe);
@@ -1509,17 +1509,17 @@ void pci_free_irq(struct pci_dev *dev, unsigned int nr, void *dev_id);
 /* ROM control related routines */
 int pci_enable_rom(struct pci_dev *pdev);
 void pci_disable_rom(struct pci_dev *pdev);
-void __iomem __must_check *pci_map_rom(struct pci_dev *pdev, size_t *size);
+void __iomem __must_check *__safec_nullable pci_map_rom(struct pci_dev *pdev, size_t *size);
 void pci_unmap_rom(struct pci_dev *pdev, void __iomem *rom);
 
 /* Power management related routines */
 int pci_save_state(struct pci_dev *dev);
 void pci_restore_state(struct pci_dev *dev);
-struct pci_saved_state *pci_store_saved_state(struct pci_dev *dev);
+struct pci_saved_state *__safec_nullable pci_store_saved_state(struct pci_dev *dev);
 int pci_load_saved_state(struct pci_dev *dev,
 			 struct pci_saved_state *state);
-int pci_load_and_free_saved_state(struct pci_dev *dev,
-				  struct pci_saved_state **state);
+__unsafe int pci_load_and_free_saved_state(struct pci_dev *dev,
+					   struct pci_saved_state **state);
 int pci_platform_power_transition(struct pci_dev *dev, pci_power_t state);
 int pci_set_power_state(struct pci_dev *dev, pci_power_t state);
 int pci_set_power_state_locked(struct pci_dev *dev, pci_power_t state);
@@ -1565,7 +1565,7 @@ void pci_assign_unassigned_bus_resources(struct pci_bus *bus);
 void pci_assign_unassigned_root_bus_resources(struct pci_bus *bus);
 int pci_enable_resources(struct pci_dev *, int mask);
 void pci_assign_irq(struct pci_dev *dev);
-struct resource *pci_find_resource(struct pci_dev *dev, struct resource *res);
+struct resource *__safec_nullable pci_find_resource(struct pci_dev *dev, struct resource *res);
 #define HAVE_PCI_REQ_REGIONS	2
 int __must_check pci_request_regions(struct pci_dev *, const char *);
 int __must_check pci_request_regions_exclusive(struct pci_dev *, const char *);
@@ -1576,7 +1576,7 @@ int pci_request_selected_regions(struct pci_dev *, int, const char *);
 int pci_request_selected_regions_exclusive(struct pci_dev *, int, const char *);
 void pci_release_selected_regions(struct pci_dev *, int);
 
-static inline __must_check struct resource *
+static inline __must_check struct resource *__safec_nullable
 pci_request_config_region_exclusive(struct pci_dev *pdev, unsigned int offset,
 				    unsigned int len, const char *name)
 {
@@ -1597,7 +1597,7 @@ void pci_add_resource_offset(struct list_head *resources, struct resource *res,
 			     resource_size_t offset);
 void pci_free_resource_list(struct list_head *resources);
 void pci_bus_add_resource(struct pci_bus *bus, struct resource *res);
-struct resource *pci_bus_resource_n(const struct pci_bus *bus, int n);
+struct resource *__safec_nullable pci_bus_resource_n(const struct pci_bus *bus, int n);
 void pci_bus_remove_resources(struct pci_bus *bus);
 void pci_bus_remove_resource(struct pci_bus *bus, struct resource *res);
 int devm_request_pci_bus_resources(struct device *dev,
@@ -1661,13 +1661,13 @@ int pci_remap_iospace(const struct resource *res, phys_addr_t phys_addr);
 int devm_pci_remap_iospace(struct device *dev, const struct resource *res,
 			   phys_addr_t phys_addr);
 void pci_unmap_iospace(struct resource *res);
-void __iomem *devm_pci_remap_cfgspace(struct device *dev,
+void __iomem *__safec_nullable devm_pci_remap_cfgspace(struct device *dev,
 				      resource_size_t offset,
 				      resource_size_t size);
 void __iomem *devm_pci_remap_cfg_resource(struct device *dev,
 					  struct resource *res);
 
-static inline pci_bus_addr_t pci_bus_address(struct pci_dev *pdev, int bar)
+__unsafe static inline pci_bus_addr_t pci_bus_address(struct pci_dev *pdev, int bar)
 {
 	struct pci_bus_region region;
 
@@ -1676,7 +1676,7 @@ static inline pci_bus_addr_t pci_bus_address(struct pci_dev *pdev, int bar)
 }
 
 /* Proper probing supporting hot-pluggable devices */
-int __must_check __pci_register_driver(struct pci_driver *, struct module *,
+int __must_check __pci_register_driver(struct pci_driver *, struct module *__safec_nullable,
 				       const char *mod_name);
 
 /* pci_register_driver() must be a macro so KBUILD_MODNAME can be expanded */
@@ -1707,19 +1707,19 @@ void pci_unregister_driver(struct pci_driver *dev);
 #define builtin_pci_driver(__pci_driver) \
 	builtin_driver(__pci_driver, pci_register_driver)
 
-struct pci_driver *pci_dev_driver(const struct pci_dev *dev);
+struct pci_driver *__safec_nullable pci_dev_driver(const struct pci_dev *dev);
 int pci_add_dynid(struct pci_driver *drv,
 		  unsigned int vendor, unsigned int device,
 		  unsigned int subvendor, unsigned int subdevice,
 		  unsigned int class, unsigned int class_mask,
 		  unsigned long driver_data);
-const struct pci_device_id *pci_match_id(const struct pci_device_id *ids,
+const struct pci_device_id *__safec_nullable pci_match_id(const struct pci_device_id *ids,
 					 struct pci_dev *dev);
 int pci_scan_bridge(struct pci_bus *bus, struct pci_dev *dev, int max,
 		    int pass);
 
-void pci_walk_bus(struct pci_bus *top, int (*cb)(struct pci_dev *, void *),
-		  void *userdata);
+void pci_walk_bus(struct pci_bus *top, int (*cb)(struct pci_dev *, void *__safec_nullable),
+		  void *__safec_nullable userdata);
 void pci_walk_bus_reverse(struct pci_bus *top,
 			  int (*cb)(struct pci_dev *, void *), void *userdata);
 int pci_cfg_space_size(struct pci_dev *dev);
@@ -1772,7 +1772,7 @@ int pci_alloc_irq_vectors(struct pci_dev *dev, unsigned int min_vecs,
 			  unsigned int max_vecs, unsigned int flags);
 int pci_alloc_irq_vectors_affinity(struct pci_dev *dev, unsigned int min_vecs,
 				   unsigned int max_vecs, unsigned int flags,
-				   struct irq_affinity *affd);
+				   struct irq_affinity *__safec_nullable affd);
 
 bool pci_msix_can_alloc_dyn(struct pci_dev *dev);
 struct msi_map pci_msix_alloc_irq_at(struct pci_dev *dev, unsigned int index,
@@ -1781,7 +1781,7 @@ void pci_msix_free_irq(struct pci_dev *pdev, struct msi_map map);
 
 void pci_free_irq_vectors(struct pci_dev *dev);
 int pci_irq_vector(struct pci_dev *dev, unsigned int nr);
-const struct cpumask *pci_irq_get_affinity(struct pci_dev *pdev, int vec);
+const struct cpumask *__safec_nullable pci_irq_get_affinity(struct pci_dev *pdev, int vec);
 
 /**
  * pci_irq_type - Get the interrupt type of a PCI device
@@ -1822,7 +1822,7 @@ static inline int pci_enable_msix_exact(struct pci_dev *dev,
 static inline int
 pci_alloc_irq_vectors_affinity(struct pci_dev *dev, unsigned int min_vecs,
 			       unsigned int max_vecs, unsigned int flags,
-			       struct irq_affinity *aff_desc)
+			       struct irq_affinity *__safec_nullable aff_desc)
 {
 	if ((flags & PCI_IRQ_INTX) && min_vecs == 1 && dev->irq)
 		return 1;
@@ -1860,7 +1860,7 @@ static inline int pci_irq_vector(struct pci_dev *dev, unsigned int nr)
 		return -EINVAL;
 	return dev->irq;
 }
-static inline const struct cpumask *pci_irq_get_affinity(struct pci_dev *pdev,
+static inline const struct cpumask *__safec_nullable pci_irq_get_affinity(struct pci_dev *pdev,
 		int vec)
 {
 	return cpu_possible_mask;
@@ -2005,10 +2005,10 @@ struct pcie_ptm_ops {
 };
 
 struct pci_ptm_debugfs {
-	struct dentry *debugfs;
-	const struct pcie_ptm_ops *ops;
+	struct dentry *_Unchecked debugfs;
+	const struct pcie_ptm_ops *_Unchecked ops;
 	struct mutex lock;
-	void *pdata;
+	void *_Unchecked pdata;
 };
 
 #ifdef CONFIG_PCIE_PTM
@@ -2028,8 +2028,8 @@ struct pci_ptm_debugfs *pcie_ptm_create_debugfs(struct device *dev, void *pdata,
 						const struct pcie_ptm_ops *ops);
 void pcie_ptm_destroy_debugfs(struct pci_ptm_debugfs *ptm_debugfs);
 #else
-static inline struct pci_ptm_debugfs
-*pcie_ptm_create_debugfs(struct device *dev, void *pdata,
+static inline struct pci_ptm_debugfs *__safec_nullable
+pcie_ptm_create_debugfs(struct device *dev, void *pdata,
 			 const struct pcie_ptm_ops *ops) { return NULL; }
 static inline void
 pcie_ptm_destroy_debugfs(struct pci_ptm_debugfs *ptm_debugfs) { }
@@ -2050,7 +2050,7 @@ DEFINE_GUARD(pci_dev, struct pci_dev *, pci_dev_lock(_T), pci_dev_unlock(_T))
  * configuration space.
  */
 #ifdef CONFIG_PCI_DOMAINS
-extern int pci_domains_supported;
+__unsafe extern int pci_domains_supported;
 int pci_bus_find_emul_domain_nr(u32 hint, u32 min, u32 max);
 void pci_bus_release_emul_domain_nr(int domain_nr);
 #else
@@ -2157,15 +2157,15 @@ static inline struct pci_dev *__safec_nullable pci_get_subsys(unsigned int vendo
 					     unsigned int device,
 					     unsigned int ss_vendor,
 					     unsigned int ss_device,
-					     struct pci_dev *from)
+					     struct pci_dev *__safec_nullable from)
 { return NULL; }
 
 static inline struct pci_dev *__safec_nullable pci_get_class(unsigned int class,
-					    struct pci_dev *from)
+					    struct pci_dev *__safec_nullable from)
 { return NULL; }
 
 static inline struct pci_dev *__safec_nullable pci_get_base_class(unsigned int class,
-						 struct pci_dev *from)
+						 struct pci_dev *__safec_nullable from)
 { return NULL; }
 
 static inline int pci_dev_present(const struct pci_device_id *ids)
@@ -2181,7 +2181,7 @@ static inline int pcim_enable_device(struct pci_dev *pdev) { return -EIO; }
 static inline int pci_assign_resource(struct pci_dev *dev, int i)
 { return -EBUSY; }
 static inline int __must_check __pci_register_driver(struct pci_driver *drv,
-						     struct module *owner,
+						     struct module *__safec_nullable owner,
 						     const char *mod_name)
 { return 0; }
 static inline int pci_register_driver(struct pci_driver *drv)
@@ -2226,7 +2226,7 @@ static inline int pci_register_io_range(const struct fwnode_handle *fwnode,
 
 static inline unsigned long pci_address_to_pio(phys_addr_t addr) { return -1; }
 
-static inline struct pci_bus *__safec_nullable pci_find_next_bus(const struct pci_bus *from)
+static inline struct pci_bus *__safec_nullable pci_find_next_bus(const struct pci_bus *__safec_nullable from)
 { return NULL; }
 static inline struct pci_dev *__safec_nullable pci_get_slot(struct pci_bus *bus,
 						unsigned int devfn)
@@ -2263,7 +2263,7 @@ static inline int pci_irq_vector(struct pci_dev *dev, unsigned int nr)
 static inline int
 pci_alloc_irq_vectors_affinity(struct pci_dev *dev, unsigned int min_vecs,
 			       unsigned int max_vecs, unsigned int flags,
-			       struct irq_affinity *aff_desc)
+			       struct irq_affinity *__safec_nullable aff_desc)
 {
 	return -ENOSPC;
 }
@@ -2535,7 +2535,7 @@ static inline void pci_fixup_device(enum pci_fixup_pass pass,
 
 int pcim_intx(struct pci_dev *pdev, int enabled);
 int pcim_request_all_regions(struct pci_dev *pdev, const char *name);
-void __iomem *pcim_iomap(struct pci_dev *pdev, int bar, unsigned long maxlen);
+void __iomem *__safec_nullable pcim_iomap(struct pci_dev *pdev, int bar, unsigned long maxlen);
 void __iomem *pcim_iomap_region(struct pci_dev *pdev, int bar,
 				const char *name);
 void pcim_iounmap_region(struct pci_dev *pdev, int bar);
@@ -2579,8 +2579,8 @@ static inline void pci_mmcfg_late_init(void) { }
 
 int pci_ext_cfg_avail(void);
 
-void __iomem *pci_ioremap_bar(struct pci_dev *pdev, int bar);
-void __iomem *pci_ioremap_wc_bar(struct pci_dev *pdev, int bar);
+void __iomem *__safec_nullable pci_ioremap_bar(struct pci_dev *pdev, int bar);
+void __iomem *__safec_nullable pci_ioremap_wc_bar(struct pci_dev *pdev, int bar);
 
 #ifdef CONFIG_PCI_IOV
 int pci_iov_virtfn_bus(struct pci_dev *dev, int id);
@@ -2971,7 +2971,7 @@ static inline const char *pci_power_name(pci_power_t state)
 	return pci_power_names[1 + (__force int) state];
 }
 
-void __iomem * const *pcim_iomap_table(struct pci_dev *pdev);
+void __iomem * const *__safec_nullable pcim_iomap_table(struct pci_dev *pdev);
 extern int pci_pci_problems;
 extern u8 pci_dfl_cache_line_size;
 extern u8 pci_cache_line_size;

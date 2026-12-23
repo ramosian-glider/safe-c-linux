@@ -100,13 +100,13 @@ struct napi_gro_cb {
 #define NAPI_GRO_CB(skb) ((struct napi_gro_cb *)(skb)->cb)
 
 #define GRO_RECURSION_LIMIT 15
-static inline int gro_recursion_inc_test(struct sk_buff *skb)
+__unsafe static inline int gro_recursion_inc_test(struct sk_buff *skb)
 {
 	return ++NAPI_GRO_CB(skb)->recursion_counter == GRO_RECURSION_LIMIT;
 }
 
 typedef struct sk_buff *(*gro_receive_t)(struct list_head *, struct sk_buff *);
-static inline struct sk_buff *call_gro_receive(gro_receive_t cb,
+__unsafe static inline struct sk_buff *call_gro_receive(gro_receive_t cb,
 					       struct list_head *head,
 					       struct sk_buff *skb)
 {
@@ -120,7 +120,7 @@ static inline struct sk_buff *call_gro_receive(gro_receive_t cb,
 
 typedef struct sk_buff *(*gro_receive_sk_t)(struct sock *, struct list_head *,
 					    struct sk_buff *);
-static inline struct sk_buff *call_gro_receive_sk(gro_receive_sk_t cb,
+__unsafe static inline struct sk_buff *call_gro_receive_sk(gro_receive_sk_t cb,
 						  struct sock *sk,
 						  struct list_head *head,
 						  struct sk_buff *skb)
@@ -133,28 +133,29 @@ static inline struct sk_buff *call_gro_receive_sk(gro_receive_sk_t cb,
 	return cb(sk, head, skb);
 }
 
-static inline unsigned int skb_gro_offset(const struct sk_buff *skb)
+__unsafe static inline unsigned int skb_gro_offset(const struct sk_buff *skb)
 {
 	return NAPI_GRO_CB(skb)->data_offset;
 }
 
-static inline unsigned int skb_gro_len(const struct sk_buff *skb)
+__unsafe static inline unsigned int skb_gro_len(const struct sk_buff *skb)
 {
 	return skb->len - NAPI_GRO_CB(skb)->data_offset;
 }
 
-static inline void skb_gro_pull(struct sk_buff *skb, unsigned int len)
+__unsafe static inline void skb_gro_pull(struct sk_buff *skb, unsigned int len)
 {
 	NAPI_GRO_CB(skb)->data_offset += len;
 }
 
-static inline void *skb_gro_header_fast(const struct sk_buff *skb,
+__unsafe static inline void *skb_gro_header_fast(const struct sk_buff *skb,
 					unsigned int offset)
 {
-	return NAPI_GRO_CB(skb)->frag0 + offset;
+	return __unsafe_forge_single(void *,
+				     (uintptr_t)NAPI_GRO_CB(skb)->frag0 + offset);
 }
 
-static inline bool skb_gro_may_pull(const struct sk_buff *skb,
+__unsafe static inline bool skb_gro_may_pull(const struct sk_buff *skb,
 				    unsigned int hlen)
 {
 	return likely(hlen <= NAPI_GRO_CB(skb)->frag0_len);
@@ -164,25 +165,25 @@ static inline bool skb_gro_may_pull(const struct sk_buff *skb,
  * skb->head, even if it fails. Call this before the pull, to make sure later
  * skb_gro_header() and skb_gro_network_header() calls no longer use frag0.
  */
-static inline void skb_gro_frag0_invalidate(struct sk_buff *skb)
+__unsafe static inline void skb_gro_frag0_invalidate(struct sk_buff *skb)
 {
 	NAPI_GRO_CB(skb)->frag0_len = 0;
 }
 
-static inline void *skb_gro_header_slow(struct sk_buff *skb, unsigned int hlen,
+__unsafe static inline void *skb_gro_header_slow(struct sk_buff *skb, unsigned int hlen,
 					unsigned int offset)
 {
 	skb_gro_frag0_invalidate(skb);
 	if (!pskb_may_pull(skb, hlen))
 		return NULL;
 
-	return skb->data + offset;
+	return __unsafe_forge_single(void *, (uintptr_t)skb->data + offset);
 }
 
-static inline void *skb_gro_header(struct sk_buff *skb, unsigned int hlen,
+__unsafe static inline void *skb_gro_header(struct sk_buff *skb, unsigned int hlen,
 				   unsigned int offset)
 {
-	void *ptr;
+	void *__single ptr;
 
 	ptr = skb_gro_header_fast(skb, offset);
 	if (!skb_gro_may_pull(skb, hlen))
@@ -190,29 +191,30 @@ static inline void *skb_gro_header(struct sk_buff *skb, unsigned int hlen,
 	return ptr;
 }
 
-static inline int skb_gro_receive_network_offset(const struct sk_buff *skb)
+__unsafe static inline int skb_gro_receive_network_offset(const struct sk_buff *skb)
 {
 	return NAPI_GRO_CB(skb)->network_offsets[NAPI_GRO_CB(skb)->encap_mark];
 }
 
-static inline void *skb_gro_network_header(const struct sk_buff *skb)
+__unsafe static inline void *skb_gro_network_header(const struct sk_buff *skb)
 {
 	if (skb_gro_may_pull(skb, skb_gro_offset(skb)))
 		return skb_gro_header_fast(skb, skb_gro_receive_network_offset(skb));
 
-	return skb->data + skb_gro_receive_network_offset(skb);
+	return __unsafe_forge_single(void *,
+				     (uintptr_t)skb->data + skb_gro_receive_network_offset(skb));
 }
 
-static inline __wsum inet_gro_compute_pseudo(const struct sk_buff *skb,
+__unsafe static inline __wsum inet_gro_compute_pseudo(const struct sk_buff *skb,
 					     int proto)
 {
-	const struct iphdr *iph = skb_gro_network_header(skb);
+	const struct iphdr *__single iph = skb_gro_network_header(skb);
 
 	return csum_tcpudp_nofold(iph->saddr, iph->daddr,
 				  skb_gro_len(skb), proto, 0);
 }
 
-static inline void skb_gro_postpull_rcsum(struct sk_buff *skb,
+__unsafe static inline void skb_gro_postpull_rcsum(struct sk_buff *skb,
 					const void *start, unsigned int len)
 {
 	if (NAPI_GRO_CB(skb)->csum_valid)
@@ -227,12 +229,12 @@ static inline void skb_gro_postpull_rcsum(struct sk_buff *skb,
 
 __sum16 __skb_gro_checksum_complete(struct sk_buff *skb);
 
-static inline bool skb_at_gro_remcsum_start(struct sk_buff *skb)
+__unsafe static inline bool skb_at_gro_remcsum_start(struct sk_buff *skb)
 {
 	return (NAPI_GRO_CB(skb)->gro_remcsum_start == skb_gro_offset(skb));
 }
 
-static inline bool __skb_gro_checksum_validate_needed(struct sk_buff *skb,
+__unsafe static inline bool __skb_gro_checksum_validate_needed(struct sk_buff *skb,
 						      bool zero_okay,
 						      __sum16 check)
 {
@@ -244,7 +246,7 @@ static inline bool __skb_gro_checksum_validate_needed(struct sk_buff *skb,
 		(!zero_okay || check));
 }
 
-static inline __sum16 __skb_gro_checksum_validate_complete(struct sk_buff *skb,
+__unsafe static inline __sum16 __skb_gro_checksum_validate_complete(struct sk_buff *skb,
 							   __wsum psum)
 {
 	if (NAPI_GRO_CB(skb)->csum_valid &&
@@ -256,7 +258,7 @@ static inline __sum16 __skb_gro_checksum_validate_complete(struct sk_buff *skb,
 	return __skb_gro_checksum_complete(skb);
 }
 
-static inline void skb_gro_incr_csum_unnecessary(struct sk_buff *skb)
+__unsafe static inline void skb_gro_incr_csum_unnecessary(struct sk_buff *skb)
 {
 	if (NAPI_GRO_CB(skb)->csum_cnt > 0) {
 		/* Consume a checksum from CHECKSUM_UNNECESSARY */
@@ -292,13 +294,13 @@ static inline void skb_gro_incr_csum_unnecessary(struct sk_buff *skb)
 #define skb_gro_checksum_simple_validate(skb)				\
 	__skb_gro_checksum_validate(skb, 0, false, 0, null_compute_pseudo)
 
-static inline bool __skb_gro_checksum_convert_check(struct sk_buff *skb)
+__unsafe static inline bool __skb_gro_checksum_convert_check(struct sk_buff *skb)
 {
 	return (NAPI_GRO_CB(skb)->csum_cnt == 0 &&
 		!NAPI_GRO_CB(skb)->csum_valid);
 }
 
-static inline void __skb_gro_checksum_convert(struct sk_buff *skb,
+__unsafe static inline void __skb_gro_checksum_convert(struct sk_buff *skb,
 					      __wsum pseudo)
 {
 	NAPI_GRO_CB(skb)->csum = ~pseudo;
@@ -323,7 +325,7 @@ static inline void skb_gro_remcsum_init(struct gro_remcsum *grc)
 	grc->delta = 0;
 }
 
-static inline void *skb_gro_remcsum_process(struct sk_buff *skb, void *ptr,
+__unsafe static inline void *skb_gro_remcsum_process(struct sk_buff *skb, void *ptr,
 					    unsigned int off, size_t hdrlen,
 					    int start, int offset,
 					    struct gro_remcsum *grc,
@@ -343,8 +345,8 @@ static inline void *skb_gro_remcsum_process(struct sk_buff *skb, void *ptr,
 	if (!ptr)
 		return NULL;
 
-	delta = remcsum_adjust(ptr + hdrlen, NAPI_GRO_CB(skb)->csum,
-			       start, offset);
+	delta = remcsum_adjust(__unsafe_forge_single(void *, (uintptr_t)ptr + hdrlen),
+			       NAPI_GRO_CB(skb)->csum, start, offset);
 
 	/* Adjust skb->csum since we changed the packet */
 	NAPI_GRO_CB(skb)->csum = csum_add(NAPI_GRO_CB(skb)->csum, delta);
@@ -355,10 +357,10 @@ static inline void *skb_gro_remcsum_process(struct sk_buff *skb, void *ptr,
 	return ptr;
 }
 
-static inline void skb_gro_remcsum_cleanup(struct sk_buff *skb,
+__unsafe static inline void skb_gro_remcsum_cleanup(struct sk_buff *skb,
 					   struct gro_remcsum *grc)
 {
-	void *ptr;
+	void *__single ptr;
 	size_t plen = grc->offset + sizeof(u16);
 
 	/* Once merged, grc->offset can not be trusted: the frags or head
@@ -378,12 +380,12 @@ static inline void skb_gro_remcsum_cleanup(struct sk_buff *skb,
 }
 
 #ifdef CONFIG_XFRM_OFFLOAD
-static inline void skb_gro_flush_final(struct sk_buff *skb, struct sk_buff *pp, int flush)
+__unsafe static inline void skb_gro_flush_final(struct sk_buff *skb, struct sk_buff *pp, int flush)
 {
 	if (PTR_ERR(pp) != -EINPROGRESS)
 		NAPI_GRO_CB(skb)->flush |= flush;
 }
-static inline void skb_gro_flush_final_remcsum(struct sk_buff *skb,
+__unsafe static inline void skb_gro_flush_final_remcsum(struct sk_buff *skb,
 					       struct sk_buff *pp,
 					       int flush,
 					       struct gro_remcsum *grc)
@@ -395,11 +397,11 @@ static inline void skb_gro_flush_final_remcsum(struct sk_buff *skb,
 	}
 }
 #else
-static inline void skb_gro_flush_final(struct sk_buff *skb, struct sk_buff *pp, int flush)
+__unsafe static inline void skb_gro_flush_final(struct sk_buff *skb, struct sk_buff *pp, int flush)
 {
 	NAPI_GRO_CB(skb)->flush |= flush;
 }
-static inline void skb_gro_flush_final_remcsum(struct sk_buff *skb,
+__unsafe static inline void skb_gro_flush_final_remcsum(struct sk_buff *skb,
 					       struct sk_buff *pp,
 					       int flush,
 					       struct gro_remcsum *grc)
@@ -435,9 +437,9 @@ struct sk_buff *udp_gro_receive(struct list_head *head, struct sk_buff *skb,
 				struct udphdr *uh, struct sock *sk);
 int udp_gro_complete(struct sk_buff *skb, int nhoff, udp_lookup_t lookup);
 
-static inline struct udphdr *udp_gro_udphdr(struct sk_buff *skb)
+__unsafe static inline struct udphdr *udp_gro_udphdr(struct sk_buff *skb)
 {
-	struct udphdr *uh;
+	struct udphdr *__single uh;
 	unsigned int hlen, off;
 
 	off  = skb_gro_offset(skb);
@@ -447,16 +449,16 @@ static inline struct udphdr *udp_gro_udphdr(struct sk_buff *skb)
 	return uh;
 }
 
-static inline __wsum ip6_gro_compute_pseudo(const struct sk_buff *skb,
+__unsafe static inline __wsum ip6_gro_compute_pseudo(const struct sk_buff *skb,
 					    int proto)
 {
-	const struct ipv6hdr *iph = skb_gro_network_header(skb);
+	const struct ipv6hdr *__single iph = skb_gro_network_header(skb);
 
 	return ~csum_unfold(csum_ipv6_magic(&iph->saddr, &iph->daddr,
 					    skb_gro_len(skb), proto, 0));
 }
 
-static inline int inet_gro_flush(const struct iphdr *iph, const struct iphdr *iph2,
+__unsafe static inline int inet_gro_flush(const struct iphdr *iph, const struct iphdr *iph2,
 				 struct sk_buff *p, bool inner)
 {
 	const u32 id = ntohl(*(__be32 *)&iph->id);
@@ -478,7 +480,7 @@ static inline int inet_gro_flush(const struct iphdr *iph, const struct iphdr *ip
 	return ipid_offset ^ (count * !(NAPI_GRO_CB(p)->ip_fixedid & (1 << inner)));
 }
 
-static inline int ipv6_gro_flush(const struct ipv6hdr *iph, const struct ipv6hdr *iph2)
+__unsafe static inline int ipv6_gro_flush(const struct ipv6hdr *iph, const struct ipv6hdr *iph2)
 {
 	/* <Version:4><Traffic_Class:8><Flow_Label:20> */
 	__be32 first_word = *(__be32 *)iph ^ *(__be32 *)iph2;
@@ -488,12 +490,12 @@ static inline int ipv6_gro_flush(const struct ipv6hdr *iph, const struct ipv6hdr
 		(__force __be32)(iph->hop_limit ^ iph2->hop_limit));
 }
 
-static inline int __gro_receive_network_flush(const void *th, const void *th2,
+__unsafe static inline int __gro_receive_network_flush(const void *th, const void *th2,
 					      struct sk_buff *p, const u16 diff,
 					      bool inner)
 {
-	const void *nh = th - diff;
-	const void *nh2 = th2 - diff;
+	const void *__single nh = __unsafe_forge_single(const void *, (uintptr_t)th - diff);
+	const void *__single nh2 = __unsafe_forge_single(const void *, (uintptr_t)th2 - diff);
 
 	if (((struct iphdr *)nh)->version == 6)
 		return ipv6_gro_flush(nh, nh2);
@@ -501,7 +503,7 @@ static inline int __gro_receive_network_flush(const void *th, const void *th2,
 		return inet_gro_flush(nh, nh2, p, inner);
 }
 
-static inline int gro_receive_network_flush(const void *th, const void *th2,
+__unsafe static inline int gro_receive_network_flush(const void *th, const void *th2,
 					    struct sk_buff *p)
 {
 	int off = skb_transport_offset(p);
@@ -550,7 +552,7 @@ static inline void gro_flush_normal(struct gro_node *gro, bool flush_old)
 /* Queue one GRO_NORMAL SKB up for list processing. If batch size exceeded,
  * pass the whole batch up to the stack.
  */
-static inline void gro_normal_one(struct gro_node *gro, struct sk_buff *skb,
+__unsafe static inline void gro_normal_one(struct gro_node *gro, struct sk_buff *skb,
 				  int segs)
 {
 	list_add_tail(&skb->list, &gro->rx_list);
@@ -568,7 +570,7 @@ void gro_cleanup(struct gro_node *gro);
  * The caller must verify skb_valid_dst(skb) is false and skb->dev is initialized.
  * The caller must hold the RCU read lock.
  */
-static inline void inet_get_iif_sdif(const struct sk_buff *skb, int *iif, int *sdif)
+__unsafe static inline void inet_get_iif_sdif(const struct sk_buff *skb, int *iif, int *sdif)
 {
 	*iif = inet_iif(skb) ?: skb->dev->ifindex;
 	*sdif = 0;
@@ -589,7 +591,7 @@ static inline void inet_get_iif_sdif(const struct sk_buff *skb, int *iif, int *s
  * The caller must verify skb_valid_dst(skb) is false and skb->dev is initialized.
  * The caller must hold the RCU read lock.
  */
-static inline void inet6_get_iif_sdif(const struct sk_buff *skb, int *iif, int *sdif)
+__unsafe static inline void inet6_get_iif_sdif(const struct sk_buff *skb, int *iif, int *sdif)
 {
 	/* using skb->dev->ifindex because skb_dst(skb) is not initialized */
 	*iif = skb->dev->ifindex;
@@ -608,10 +610,10 @@ static inline void inet6_get_iif_sdif(const struct sk_buff *skb, int *iif, int *
 struct packet_offload *gro_find_receive_by_type(__be16 type);
 struct packet_offload *gro_find_complete_by_type(__be16 type);
 
-static inline struct tcphdr *tcp_gro_pull_header(struct sk_buff *skb)
+__unsafe static inline struct tcphdr *tcp_gro_pull_header(struct sk_buff *skb)
 {
 	unsigned int thlen, hlen, off;
-	struct tcphdr *th;
+	struct tcphdr *__single th;
 
 	off = skb_gro_offset(skb);
 	hlen = off + sizeof(*th);

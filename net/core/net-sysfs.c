@@ -31,11 +31,11 @@
 #include "net-sysfs.h"
 
 #ifdef CONFIG_SYSFS
-static const char fmt_hex[] = "%#x\n";
-static const char fmt_dec[] = "%d\n";
-static const char fmt_uint[] = "%u\n";
-static const char fmt_ulong[] = "%lu\n";
-static const char fmt_u64[] = "%llu\n";
+#define fmt_hex "%#x\n"
+#define fmt_dec "%d\n"
+#define fmt_uint "%u\n"
+#define fmt_ulong "%lu\n"
+#define fmt_u64 "%llu\n"
 
 /* There is a possible ABBA deadlock between rtnl_lock and kernfs_node->active,
  * when unregistering a net device and accessing associated sysfs files. The
@@ -409,7 +409,9 @@ static ssize_t duplex_show(struct device *dev,
 		break;
 	}
 
-	return sysfs_emit(buf, "%s\n", duplex);
+	__unsafe {
+		return sysfs_emit(buf, "%s\n", duplex);
+	}
 }
 static DEVICE_ATTR_RO(duplex);
 
@@ -512,7 +514,9 @@ NETDEVICE_SHOW_RW(mtu, fmt_dec);
 
 static int change_flags(struct net_device *dev, unsigned long new_flags)
 {
-	return dev_change_flags(dev, (unsigned int)new_flags, NULL);
+	__unsafe {
+		return dev_change_flags(dev, (unsigned int)new_flags, NULL);
+	}
 }
 
 static ssize_t flags_store(struct device *dev, struct device_attribute *attr,
@@ -583,8 +587,12 @@ static ssize_t ifalias_store(struct device *dev, struct device_attribute *attr,
 		return -EPERM;
 
 	/* ignore trailing newline */
-	if (len >  0 && buf[len - 1] == '\n')
-		--count;
+	__unsafe {
+		const char *__unsafe_indexable b = (const char *__unsafe_indexable)buf;
+
+		if (len >  0 && b[len - 1] == '\n')
+			--count;
+	}
 
 	ret = sysfs_rtnl_lock(&dev->kobj, &attr->attr, netdev);
 	if (ret)
@@ -705,7 +713,7 @@ static ssize_t phys_switch_id_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(phys_switch_id);
 
-static struct attribute *netdev_phys_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable netdev_phys_attrs[] __ro_after_init = {
 	&dev_attr_phys_port_id.attr,
 	&dev_attr_phys_port_name.attr,
 	&dev_attr_phys_switch_id.attr,
@@ -786,7 +794,7 @@ static ssize_t threaded_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(threaded);
 
-static struct attribute *net_class_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable net_class_attrs[] __ro_after_init = {
 	&dev_attr_netdev_group.attr,
 	&dev_attr_type.attr,
 	&dev_attr_dev_id.attr,
@@ -818,7 +826,13 @@ static struct attribute *net_class_attrs[] __ro_after_init = {
 	&dev_attr_threaded.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(net_class);
+__unsafe static const struct attribute_group net_class_group = {
+	.attrs = net_class_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable net_class_groups[] = {
+	&net_class_group,
+	NULL,
+};
 
 /* Show a given an attribute in the statistics group */
 static ssize_t netstat_show(const struct device *d,
@@ -836,7 +850,9 @@ static ssize_t netstat_show(const struct device *d,
 		struct rtnl_link_stats64 temp;
 		const struct rtnl_link_stats64 *stats = dev_get_stats(dev, &temp);
 
-		ret = sysfs_emit(buf, fmt_u64, *(u64 *)(((u8 *)stats) + offset));
+		__unsafe {
+			ret = sysfs_emit(buf, fmt_u64, *(u64 *)(((u8 *)stats) + offset));
+		}
 	}
 	rcu_read_unlock();
 	return ret;
@@ -877,7 +893,7 @@ NETSTAT_ENTRY(rx_compressed);
 NETSTAT_ENTRY(tx_compressed);
 NETSTAT_ENTRY(rx_nohandler);
 
-static struct attribute *netstat_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable netstat_attrs[] __ro_after_init = {
 	&dev_attr_rx_packets.attr,
 	&dev_attr_tx_packets.attr,
 	&dev_attr_rx_bytes.attr,
@@ -910,7 +926,7 @@ static const struct attribute_group netstat_group = {
 	.attrs  = netstat_attrs,
 };
 
-static struct attribute *wireless_attrs[] = {
+static struct attribute *__safec_nullable wireless_attrs[] = {
 	NULL
 };
 
@@ -983,9 +999,11 @@ static ssize_t show_rps_map(struct netdev_rx_queue *queue, char *buf)
 
 	rcu_read_lock();
 	map = rcu_dereference(queue->rps_map);
-	if (map)
-		for (i = 0; i < map->len; i++)
-			cpumask_set_cpu(map->cpus[i], mask);
+	__unsafe {
+		if (map)
+			for (i = 0; i < map->len; i++)
+				cpumask_set_cpu(map->cpus[i], mask);
+	}
 
 	len = sysfs_emit(buf, "%*pb\n", cpumask_pr_args(mask));
 	rcu_read_unlock();
@@ -997,7 +1015,7 @@ static ssize_t show_rps_map(struct netdev_rx_queue *queue, char *buf)
 static int netdev_rx_queue_set_rps_mask(struct netdev_rx_queue *queue,
 					cpumask_var_t mask)
 {
-	static DEFINE_MUTEX(rps_map_mutex);
+	__unsafe static DEFINE_MUTEX(rps_map_mutex);
 	struct rps_map *old_map, *map;
 	int cpu, i;
 
@@ -1008,8 +1026,10 @@ static int netdev_rx_queue_set_rps_mask(struct netdev_rx_queue *queue,
 		return -ENOMEM;
 
 	i = 0;
-	for_each_cpu_and(cpu, mask, cpu_online_mask)
-		map->cpus[i++] = cpu;
+	__unsafe {
+		for_each_cpu_and(cpu, mask, cpu_online_mask)
+			map->cpus[i++] = cpu;
+	}
 
 	if (i) {
 		map->len = i;
@@ -1031,7 +1051,9 @@ static int netdev_rx_queue_set_rps_mask(struct netdev_rx_queue *queue,
 	mutex_unlock(&rps_map_mutex);
 
 	if (old_map)
-		kfree_rcu(old_map, rcu);
+		__unsafe {
+			kfree_rcu(old_map, rcu);
+		}
 	return 0;
 }
 
@@ -1145,7 +1167,9 @@ static ssize_t store_rps_dev_flow_table_cnt(struct netdev_rx_queue *queue,
 
 	otag = xchg(&queue->rps_flow_table, tag_ptr);
 	if (otag)
-		kvfree_rcu_mightsleep(rps_tag_to_table(otag));
+		__unsafe {
+			kvfree_rcu_mightsleep(rps_tag_to_table(otag));
+		}
 
 	return len;
 }
@@ -1158,14 +1182,20 @@ static struct rx_queue_attribute rps_dev_flow_table_cnt_attribute __ro_after_ini
 		 show_rps_dev_flow_table_cnt, store_rps_dev_flow_table_cnt);
 #endif /* CONFIG_RPS */
 
-static struct attribute *rx_queue_default_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable rx_queue_default_attrs[] __ro_after_init = {
 #ifdef CONFIG_RPS
 	&rps_cpus_attribute.attr,
 	&rps_dev_flow_table_cnt_attribute.attr,
 #endif
 	NULL
 };
-ATTRIBUTE_GROUPS(rx_queue_default);
+__unsafe static const struct attribute_group rx_queue_default_group = {
+	.attrs = rx_queue_default_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable rx_queue_default_groups[] = {
+	&rx_queue_default_group,
+	NULL,
+};
 
 static void rx_queue_release(struct kobject *kobj)
 {
@@ -1176,13 +1206,17 @@ static void rx_queue_release(struct kobject *kobj)
 
 	map = rcu_dereference_protected(queue->rps_map, 1);
 	if (map) {
-		RCU_INIT_POINTER(queue->rps_map, NULL);
-		kfree_rcu(map, rcu);
+		__unsafe {
+			RCU_INIT_POINTER(queue->rps_map, NULL);
+			kfree_rcu(map, rcu);
+		}
 	}
 
 	tag_ptr = xchg(&queue->rps_flow_table, 0UL);
 	if (tag_ptr)
-		kvfree_rcu_mightsleep(rps_tag_to_table(tag_ptr));
+		__unsafe {
+			kvfree_rcu_mightsleep(rps_tag_to_table(tag_ptr));
+		}
 #endif
 
 	netdev_tracker_free(queue->dev, &queue->dev_tracker);
@@ -1211,8 +1245,10 @@ static void rx_queue_get_ownership(const struct kobject *kobj,
 {
 	const struct ns_common *__safec_nullable ns = rx_queue_namespace(kobj);
 
-	net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
-			     uid, gid);
+	__unsafe {
+		net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
+				     uid, gid);
+	}
 }
 
 static const struct kobj_type rx_queue_ktype = {
@@ -1226,12 +1262,16 @@ static int rx_queue_default_mask(struct net_device *dev,
 				 struct netdev_rx_queue *queue)
 {
 #if IS_ENABLED(CONFIG_RPS) && IS_ENABLED(CONFIG_SYSCTL)
-	struct cpumask *rps_default_mask;
+	struct cpumask *__safec_nullable rps_default_mask;
 	int res = 0;
 
 	mutex_lock(&rps_default_mask_mutex);
 
+#ifdef __SAFE_C__
+	__unsafe { rps_default_mask = dev_net(dev)->core.rps_default_mask; }
+#else
 	rps_default_mask = dev_net(dev)->core.rps_default_mask;
+#endif
 	if (rps_default_mask && !cpumask_empty(rps_default_mask))
 		res = netdev_rx_queue_set_rps_mask(queue, rps_default_mask);
 
@@ -1245,9 +1285,17 @@ static int rx_queue_default_mask(struct net_device *dev,
 
 static int rx_queue_add_kobject(struct net_device *dev, int index)
 {
-	struct netdev_rx_queue *queue = dev->_rx + index;
-	struct kobject *kobj = &queue->kobj;
+	struct netdev_rx_queue *queue;
+	struct kobject *kobj;
 	int error = 0;
+
+	__unsafe {
+		struct netdev_rx_queue *__unsafe_indexable rx =
+			(struct netdev_rx_queue *__unsafe_indexable)dev->_rx;
+
+		queue = __unsafe_forge_single(struct netdev_rx_queue *, rx + index);
+		kobj = &queue->kobj;
+	}
 
 	/* Rx queues are cleared in rx_queue_release to allow later
 	 * re-registration. This is triggered when their kobj refcount is
@@ -1261,7 +1309,9 @@ static int rx_queue_add_kobject(struct net_device *dev, int index)
 	 * return to allow the removal operation to complete.
 	 */
 	if (unlikely(kobj->state_initialized)) {
-		netdev_warn_once(dev, "Cannot re-add rx queues before their removal completed");
+		__unsafe {
+			netdev_warn_once(dev, "Cannot re-add rx queues before their removal completed");
+		}
 		return -EAGAIN;
 	}
 
@@ -1308,9 +1358,17 @@ err:
 static int rx_queue_change_owner(struct net_device *dev, int index, kuid_t kuid,
 				 kgid_t kgid)
 {
-	struct netdev_rx_queue *queue = dev->_rx + index;
-	struct kobject *kobj = &queue->kobj;
+	struct netdev_rx_queue *queue;
+	struct kobject *kobj;
 	int error;
+
+	__unsafe {
+		struct netdev_rx_queue *__unsafe_indexable rx =
+			(struct netdev_rx_queue *__unsafe_indexable)dev->_rx;
+
+		queue = __unsafe_forge_single(struct netdev_rx_queue *, rx + index);
+		kobj = &queue->kobj;
+	}
 
 	error = sysfs_change_owner(kobj, kuid, kgid);
 	if (error)
@@ -1344,8 +1402,16 @@ net_rx_queue_update_kobjects(struct net_device *dev, int old_num, int new_num)
 	}
 
 	while (--i >= new_num) {
-		struct netdev_rx_queue *queue = &dev->_rx[i];
-		struct kobject *kobj = &queue->kobj;
+		struct netdev_rx_queue *queue;
+		struct kobject *kobj;
+
+		__unsafe {
+			struct netdev_rx_queue *__unsafe_indexable rx =
+				(struct netdev_rx_queue *__unsafe_indexable)dev->_rx;
+
+			queue = __unsafe_forge_single(struct netdev_rx_queue *, &rx[i]);
+			kobj = &queue->kobj;
+		}
 
 		if (!check_net(dev_net(dev)))
 			kobj->uevent_suppress = 1;
@@ -1392,7 +1458,7 @@ struct netdev_queue_attribute {
 	struct attribute attr;
 	ssize_t (*show)(struct kobject *kobj, struct attribute *attr,
 			struct netdev_queue *queue, char *buf);
-	ssize_t (*store)(struct kobject *kobj, struct attribute *attr,
+	ssize_t (*__safec_nullable store)(struct kobject *kobj, struct attribute *attr,
 			 struct netdev_queue *queue, const char *buf,
 			 size_t len);
 };
@@ -1667,7 +1733,7 @@ static ssize_t bql_show_stall_cnt(struct kobject *kobj, struct attribute *attr,
 	return sysfs_emit(buf, "%lu\n", dql->stall_cnt);
 }
 
-static struct netdev_queue_attribute bql_stall_cnt_attribute __ro_after_init =
+__unsafe static struct netdev_queue_attribute bql_stall_cnt_attribute __ro_after_init =
 	__ATTR(stall_cnt, 0444, bql_show_stall_cnt, NULL);
 
 static ssize_t bql_show_inflight(struct kobject *kobj, struct attribute *attr,
@@ -1678,7 +1744,7 @@ static ssize_t bql_show_inflight(struct kobject *kobj, struct attribute *attr,
 	return sysfs_emit(buf, "%u\n", dql->num_queued - dql->num_completed);
 }
 
-static struct netdev_queue_attribute bql_inflight_attribute __ro_after_init =
+__unsafe static struct netdev_queue_attribute bql_inflight_attribute __ro_after_init =
 	__ATTR(inflight, 0444, bql_show_inflight, NULL);
 
 #define BQL_ATTR(NAME, FIELD)						\
@@ -1705,7 +1771,7 @@ BQL_ATTR(limit, limit);
 BQL_ATTR(limit_max, max_limit);
 BQL_ATTR(limit_min, min_limit);
 
-static struct attribute *dql_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable dql_attrs[] __ro_after_init = {
 	&bql_limit_attribute.attr,
 	&bql_limit_max_attribute.attr,
 	&bql_limit_min_attribute.attr,
@@ -1757,14 +1823,18 @@ static ssize_t xps_queue_show(struct net_device *dev, unsigned int index,
 		int i, tci = j * dev_maps->num_tc + tc;
 		struct xps_map *map;
 
-		map = rcu_dereference(dev_maps->attr_map[tci]);
+		__unsafe {
+			map = rcu_dereference(dev_maps->attr_map[tci]);
+		}
 		if (!map)
 			continue;
 
-		for (i = map->len; i--;) {
-			if (map->queues[i] == index) {
-				__set_bit(j, mask);
-				break;
+		__unsafe {
+			for (i = map->len; i--;) {
+				if (map->queues[i] == index) {
+					__set_bit(j, mask);
+					break;
+				}
 			}
 		}
 	}
@@ -1928,7 +1998,7 @@ static struct netdev_queue_attribute xps_rxqs_attribute __ro_after_init
 	= __ATTR_RW(xps_rxqs);
 #endif /* CONFIG_XPS */
 
-static struct attribute *netdev_queue_default_attrs[] __ro_after_init = {
+static struct attribute *__safec_nullable netdev_queue_default_attrs[] __ro_after_init = {
 	&queue_trans_timeout.attr,
 	&queue_traffic_class.attr,
 #ifdef CONFIG_XPS
@@ -1938,7 +2008,13 @@ static struct attribute *netdev_queue_default_attrs[] __ro_after_init = {
 #endif
 	NULL
 };
-ATTRIBUTE_GROUPS(netdev_queue_default);
+__unsafe static const struct attribute_group netdev_queue_default_group = {
+	.attrs = netdev_queue_default_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable netdev_queue_default_groups[] = {
+	&netdev_queue_default_group,
+	NULL,
+};
 
 static void netdev_queue_release(struct kobject *kobj)
 {
@@ -1970,8 +2046,10 @@ static void netdev_queue_get_ownership(const struct kobject *kobj,
 {
 	const struct ns_common *__safec_nullable ns = netdev_queue_namespace(kobj);
 
-	net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
-			     uid, gid);
+	__unsafe {
+		net_ns_get_ownership(ns ? container_of(ns, struct net, ns) : NULL,
+				     uid, gid);
+	}
 }
 
 static const struct kobj_type netdev_queue_ktype = {
@@ -1991,9 +2069,17 @@ static bool netdev_uses_bql(const struct net_device *dev)
 
 static int netdev_queue_add_kobject(struct net_device *dev, int index)
 {
-	struct netdev_queue *queue = dev->_tx + index;
-	struct kobject *kobj = &queue->kobj;
+	struct netdev_queue *queue;
+	struct kobject *kobj;
 	int error = 0;
+
+	__unsafe {
+		struct netdev_queue *__unsafe_indexable tx =
+			(struct netdev_queue *__unsafe_indexable)dev->_tx;
+
+		queue = __unsafe_forge_single(struct netdev_queue *, tx + index);
+		kobj = &queue->kobj;
+	}
 
 	/* Tx queues are cleared in netdev_queue_release to allow later
 	 * re-registration. This is triggered when their kobj refcount is
@@ -2007,7 +2093,9 @@ static int netdev_queue_add_kobject(struct net_device *dev, int index)
 	 * return to allow the removal operation to complete.
 	 */
 	if (unlikely(kobj->state_initialized)) {
-		netdev_warn_once(dev, "Cannot re-add tx queues before their removal completed");
+		__unsafe {
+			netdev_warn_once(dev, "Cannot re-add tx queues before their removal completed");
+		}
 		return -EAGAIN;
 	}
 
@@ -2049,9 +2137,17 @@ err:
 static int tx_queue_change_owner(struct net_device *ndev, int index,
 				 kuid_t kuid, kgid_t kgid)
 {
-	struct netdev_queue *queue = ndev->_tx + index;
-	struct kobject *kobj = &queue->kobj;
+	struct netdev_queue *queue;
+	struct kobject *kobj;
 	int error;
+
+	__unsafe {
+		struct netdev_queue *__unsafe_indexable tx =
+			(struct netdev_queue *__unsafe_indexable)ndev->_tx;
+
+		queue = __unsafe_forge_single(struct netdev_queue *, tx + index);
+		kobj = &queue->kobj;
+	}
 
 	error = sysfs_change_owner(kobj, kuid, kgid);
 	if (error)
@@ -2087,7 +2183,14 @@ netdev_queue_update_kobjects(struct net_device *dev, int old_num, int new_num)
 	}
 
 	while (--i >= new_num) {
-		struct netdev_queue *queue = dev->_tx + i;
+		struct netdev_queue *queue;
+
+		__unsafe {
+			struct netdev_queue *__unsafe_indexable tx =
+				(struct netdev_queue *__unsafe_indexable)dev->_tx;
+
+			queue = __unsafe_forge_single(struct netdev_queue *, tx + i);
+		}
 
 		if (!check_net(dev_net(dev)))
 			queue->kobj.uevent_suppress = 1;
@@ -2211,7 +2314,7 @@ static bool net_current_may_mount(void)
 	return ns_capable(net->user_ns, CAP_SYS_ADMIN);
 }
 
-static struct ns_common *net_grab_current_ns(void)
+static struct ns_common *__safec_nullable net_grab_current_ns(void)
 {
 	struct net *net = current->nsproxy->net_ns;
 #ifdef CONFIG_NET_NS
@@ -2231,13 +2334,23 @@ static const struct ns_common *net_netlink_ns(struct sock *sk)
 	return to_ns_common(sock_net(sk));
 }
 
-const struct kobj_ns_type_operations net_ns_type_operations = {
+#ifndef CONFIG_NET_NS
+static void net_drop_ns_noop(struct ns_common *ns)
+{
+}
+#endif
+
+__unsafe const struct kobj_ns_type_operations net_ns_type_operations = {
 	.type = KOBJ_NS_TYPE_NET,
 	.current_may_mount = net_current_may_mount,
 	.grab_current_ns = net_grab_current_ns,
 	.netlink_ns = net_netlink_ns,
 	.initial_ns = net_initial_ns,
+#ifdef CONFIG_NET_NS
 	.drop_ns = net_drop_ns,
+#else
+	.drop_ns = net_drop_ns_noop,
+#endif
 };
 EXPORT_SYMBOL_GPL(net_ns_type_operations);
 
@@ -2247,7 +2360,9 @@ static int netdev_uevent(const struct device *d, struct kobj_uevent_env *env)
 	int retval;
 
 	/* pass interface to uevent. */
-	retval = add_uevent_var(env, "INTERFACE=%s", dev->name);
+	__unsafe {
+		retval = add_uevent_var(env, "INTERFACE=%s", dev->name);
+	}
 	if (retval)
 		goto exit;
 
@@ -2364,10 +2479,12 @@ int netdev_register_kobject(struct net_device *ndev)
 
 	device_initialize(dev);
 	dev->class = &net_class;
-	dev->platform_data = ndev;
-	dev->groups = groups;
+	__unsafe {
+		dev->platform_data = ndev;
+		dev->groups = groups;
 
-	dev_set_name(dev, "%s", ndev->name);
+		dev_set_name(dev, "%s", ndev->name);
+	}
 
 #ifdef CONFIG_SYSFS
 	/* Allow for a device specific group */

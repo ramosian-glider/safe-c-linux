@@ -48,9 +48,11 @@ struct ipfrag_skb_cb {
 
 static void fragcb_clear(struct sk_buff *skb)
 {
-	RB_CLEAR_NODE(&skb->rbnode);
-	FRAG_CB(skb)->next_frag = NULL;
-	FRAG_CB(skb)->frag_run_len = skb->len;
+	__unsafe {
+		RB_CLEAR_NODE(&skb->rbnode);
+		FRAG_CB(skb)->next_frag = NULL;
+		FRAG_CB(skb)->frag_run_len = skb->len;
+	}
 }
 
 /* Append skb to the last "run". */
@@ -59,8 +61,10 @@ static void fragrun_append_to_last(struct inet_frag_queue *q,
 {
 	fragcb_clear(skb);
 
-	FRAG_CB(q->last_run_head)->frag_run_len += skb->len;
-	FRAG_CB(q->fragments_tail)->next_frag = skb;
+	__unsafe {
+		FRAG_CB(q->last_run_head)->frag_run_len += skb->len;
+		FRAG_CB(q->fragments_tail)->next_frag = skb;
+	}
 	q->fragments_tail = skb;
 }
 
@@ -70,12 +74,14 @@ static void fragrun_create(struct inet_frag_queue *q, struct sk_buff *skb)
 	BUILD_BUG_ON(sizeof(struct ipfrag_skb_cb) > sizeof(skb->cb));
 	fragcb_clear(skb);
 
-	if (q->last_run_head)
-		rb_link_node(&skb->rbnode, &q->last_run_head->rbnode,
-			     &q->last_run_head->rbnode.rb_right);
-	else
-		rb_link_node(&skb->rbnode, NULL, &q->rb_fragments.rb_node);
-	rb_insert_color(&skb->rbnode, &q->rb_fragments);
+	__unsafe {
+		if (q->last_run_head)
+			rb_link_node(&skb->rbnode, &q->last_run_head->rbnode,
+				     &q->last_run_head->rbnode.rb_right);
+		else
+			rb_link_node(&skb->rbnode, NULL, &q->rb_fragments.rb_node);
+		rb_insert_color(&skb->rbnode, &q->rb_fragments);
+	}
 
 	q->fragments_tail = skb;
 	q->last_run_head = skb;
@@ -123,14 +129,16 @@ void inet_frags_fini(struct inet_frags *f)
 	wait_for_completion(&f->completion);
 
 	kmem_cache_destroy(f->frags_cachep);
-	f->frags_cachep = NULL;
+	__unsafe { f->frags_cachep = NULL; }
 }
 EXPORT_SYMBOL(inet_frags_fini);
 
 /* called from rhashtable_free_and_destroy() at netns_frags dismantle */
 static void inet_frags_free_cb(void *ptr, void *arg)
 {
-	struct inet_frag_queue *fq = ptr;
+	struct inet_frag_queue *__single fq;
+
+	__unsafe { fq = ptr; }
 	int count;
 
 	count = timer_delete_sync(&fq->timer) ? 1 : 0;
@@ -183,19 +191,20 @@ static void fqdir_work_fn(struct work_struct *work)
 	rhashtable_free_and_destroy(&fqdir->rhashtable, inet_frags_free_cb, NULL);
 
 	if (llist_add(&fqdir->free_list, &fqdir_free_list))
-		queue_delayed_work(system_percpu_wq, &fqdir_free_work, HZ);
+		__unsafe { queue_delayed_work(system_percpu_wq, &fqdir_free_work, HZ); }
 }
 
 int fqdir_init(struct fqdir **fqdirp, struct inet_frags *f, struct net *net)
 {
-	struct fqdir *fqdir = kzalloc_obj(*fqdir);
+	struct fqdir *fqdir;
 	int res;
 
+	__unsafe { fqdir = kzalloc_obj(*fqdir); }
 	if (!fqdir)
 		return -ENOMEM;
 	fqdir->f = f;
 	fqdir->net = net;
-	res = rhashtable_init(&fqdir->rhashtable, &fqdir->f->rhash_params);
+	__unsafe { res = rhashtable_init(&fqdir->rhashtable, &fqdir->f->rhash_params); }
 	if (res < 0) {
 		kfree(fqdir);
 		return res;
@@ -206,7 +215,7 @@ int fqdir_init(struct fqdir **fqdirp, struct inet_frags *f, struct net *net)
 }
 EXPORT_SYMBOL(fqdir_init);
 
-static struct workqueue_struct *inet_frag_wq;
+static struct workqueue_struct *__safec_nullable inet_frag_wq;
 
 static int __init inet_frag_wq_init(void)
 {
@@ -220,7 +229,7 @@ pure_initcall(inet_frag_wq_init);
 
 void fqdir_pre_exit(struct fqdir *fqdir)
 {
-	struct inet_frag_queue *fq;
+	struct inet_frag_queue *__single fq;
 	struct rhashtable_iter hti;
 
 	/* Prevent creation of new frags.
@@ -236,7 +245,7 @@ void fqdir_pre_exit(struct fqdir *fqdir)
 	rhashtable_walk_enter(&fqdir->rhashtable, &hti);
 	rhashtable_walk_start(&hti);
 
-	while ((fq = rhashtable_walk_next(&hti))) {
+	while (({ __unsafe { fq = rhashtable_walk_next(&hti); } fq; })) {
 		int refs = 0;
 
 		if (IS_ERR(fq)) {
@@ -262,7 +271,7 @@ EXPORT_SYMBOL(fqdir_pre_exit);
 void fqdir_exit(struct fqdir *fqdir)
 {
 	INIT_WORK(&fqdir->destroy_work, fqdir_work_fn);
-	queue_work(inet_frag_wq, &fqdir->destroy_work);
+	__unsafe { queue_work(inet_frag_wq, &fqdir->destroy_work); }
 }
 EXPORT_SYMBOL(fqdir_exit);
 
@@ -301,7 +310,7 @@ static void inet_frag_destroy_rcu(struct rcu_head *head)
 
 	if (f->destructor)
 		f->destructor(q);
-	kmem_cache_free(f->frags_cachep, q);
+	__unsafe { kmem_cache_free(f->frags_cachep, q); }
 }
 
 static unsigned int
@@ -311,12 +320,16 @@ inet_frag_rbtree_purge(struct rb_root *root, enum skb_drop_reason reason)
 	unsigned int sum = 0;
 
 	while (p) {
-		struct sk_buff *skb = rb_entry(p, struct sk_buff, rbnode);
+		struct sk_buff *skb;
+
+		__unsafe { skb = rb_entry(p, struct sk_buff, rbnode); }
 
 		p = rb_next(p);
-		rb_erase(&skb->rbnode, root);
+		__unsafe { rb_erase(&skb->rbnode, root); }
 		while (skb) {
-			struct sk_buff *next = FRAG_CB(skb)->next_frag;
+			struct sk_buff *next;
+
+			__unsafe { next = FRAG_CB(skb)->next_frag; }
 
 			sum += skb->truesize;
 			kfree_skb_reason(skb, reason);
@@ -334,9 +347,11 @@ void inet_frag_queue_flush(struct inet_frag_queue *q,
 	reason = reason ?: SKB_DROP_REASON_FRAG_REASM_TIMEOUT;
 	sum = inet_frag_rbtree_purge(&q->rb_fragments, reason);
 	sub_frag_mem_limit(q->fqdir, sum);
-	q->rb_fragments = RB_ROOT;
-	q->fragments_tail = NULL;
-	q->last_run_head = NULL;
+	__unsafe {
+		q->rb_fragments = RB_ROOT;
+		q->fragments_tail = NULL;
+		q->last_run_head = NULL;
+	}
 	q->truesize = 0;
 }
 EXPORT_SYMBOL(inet_frag_queue_flush);
@@ -366,13 +381,13 @@ void inet_frag_destroy(struct inet_frag_queue *q)
 }
 EXPORT_SYMBOL(inet_frag_destroy);
 
-static struct inet_frag_queue *inet_frag_alloc(struct fqdir *fqdir,
+static struct inet_frag_queue *__safec_nullable inet_frag_alloc(struct fqdir *fqdir,
 					       struct inet_frags *f,
 					       void *arg)
 {
-	struct inet_frag_queue *q;
+	struct inet_frag_queue *__single q;
 
-	q = kmem_cache_zalloc(f->frags_cachep, GFP_ATOMIC);
+	__unsafe { q = kmem_cache_zalloc(f->frags_cachep, GFP_ATOMIC); }
 	if (!q)
 		return NULL;
 
@@ -390,22 +405,24 @@ static struct inet_frag_queue *inet_frag_alloc(struct fqdir *fqdir,
 	return q;
 }
 
-static struct inet_frag_queue *inet_frag_create(struct fqdir *fqdir,
+static struct inet_frag_queue *__safec_nullable inet_frag_create(struct fqdir *fqdir,
 						void *arg,
-						struct inet_frag_queue **prev)
+						struct inet_frag_queue *__single __safec_nullable *prev)
 {
 	struct inet_frags *f = fqdir->f;
-	struct inet_frag_queue *q;
+	struct inet_frag_queue *__single __safec_nullable q;
 
 	q = inet_frag_alloc(fqdir, f, arg);
 	if (!q) {
-		*prev = ERR_PTR(-ENOMEM);
+		__unsafe { *prev = ERR_PTR(-ENOMEM); }
 		return NULL;
 	}
 
 	spin_lock_bh(&q->lock);
-	*prev = rhashtable_lookup_get_insert_key(&fqdir->rhashtable, &q->key,
-						 &q->node, f->rhash_params);
+	__unsafe {
+		*prev = rhashtable_lookup_get_insert_key(&fqdir->rhashtable, &q->key,
+							 &q->node, f->rhash_params);
+	}
 	if (*prev) {
 		/* We could not insert in the hash table,
 		 * we need to cancel what inet_frag_alloc()
@@ -425,17 +442,17 @@ struct inet_frag_queue *inet_frag_find(struct fqdir *fqdir, void *key)
 {
 	/* This pairs with WRITE_ONCE() in fqdir_pre_exit(). */
 	long high_thresh = READ_ONCE(fqdir->high_thresh);
-	struct inet_frag_queue *fq = NULL, *prev;
+	struct inet_frag_queue *__single __safec_nullable fq = NULL, *__single __safec_nullable prev;
 
 	if (!high_thresh || frag_mem_limit(fqdir) > high_thresh)
-		return NULL;
+		__unsafe { return NULL; }
 
-	prev = rhashtable_lookup(&fqdir->rhashtable, key, fqdir->f->rhash_params);
+	__unsafe { prev = rhashtable_lookup(&fqdir->rhashtable, key, fqdir->f->rhash_params); }
 	if (!prev)
 		fq = inet_frag_create(fqdir, key, &prev);
 	if (!IS_ERR_OR_NULL(prev))
 		fq = prev;
-	return fq;
+	__unsafe { return fq; }
 }
 EXPORT_SYMBOL(inet_frag_find);
 
@@ -467,51 +484,60 @@ int inet_frag_queue_insert(struct inet_frag_queue *q, struct sk_buff *skb,
 	 * Duplicates, however, should be ignored (i.e. skb dropped, but the
 	 * queue/fragments kept for later reassembly).
 	 */
-	if (!last)
+	if (!last) {
 		fragrun_create(q, skb);  /* First fragment. */
-	else if (FRAG_CB(last)->ip_defrag_offset + last->len < end) {
-		/* This is the common case: skb goes to the end. */
-		/* Detect and discard overlaps. */
-		if (offset < FRAG_CB(last)->ip_defrag_offset + last->len)
-			return IPFRAG_OVERLAP;
-		if (offset == FRAG_CB(last)->ip_defrag_offset + last->len)
-			fragrun_append_to_last(q, skb);
-		else
-			fragrun_create(q, skb);
 	} else {
-		/* Binary search. Note that skb can become the first fragment,
-		 * but not the last (covered above).
-		 */
-		struct rb_node **rbn, *parent;
+		int last_end;
 
-		rbn = &q->rb_fragments.rb_node;
-		do {
-			struct sk_buff *curr;
-			int curr_run_end;
-
-			parent = *rbn;
-			curr = rb_to_skb(parent);
-			curr_run_end = FRAG_CB(curr)->ip_defrag_offset +
-					FRAG_CB(curr)->frag_run_len;
-			if (end <= FRAG_CB(curr)->ip_defrag_offset)
-				rbn = &parent->rb_left;
-			else if (offset >= curr_run_end)
-				rbn = &parent->rb_right;
-			else if (offset >= FRAG_CB(curr)->ip_defrag_offset &&
-				 end <= curr_run_end)
-				return IPFRAG_DUP;
-			else
+		__unsafe { last_end = FRAG_CB(last)->ip_defrag_offset + last->len; }
+		if (last_end < end) {
+			/* This is the common case: skb goes to the end. */
+			/* Detect and discard overlaps. */
+			if (offset < last_end)
 				return IPFRAG_OVERLAP;
-		} while (*rbn);
-		/* Here we have parent properly set, and rbn pointing to
-		 * one of its NULL left/right children. Insert skb.
-		 */
-		fragcb_clear(skb);
-		rb_link_node(&skb->rbnode, parent, rbn);
-		rb_insert_color(&skb->rbnode, &q->rb_fragments);
+			if (offset == last_end)
+				fragrun_append_to_last(q, skb);
+			else
+				fragrun_create(q, skb);
+		} else {
+			/* Binary search. Note that skb can become the first fragment,
+			 * but not the last (covered above).
+			 */
+			struct rb_node **rbn, *parent;
+
+			rbn = &q->rb_fragments.rb_node;
+			do {
+				struct sk_buff *curr;
+				int curr_off, curr_run_end;
+
+				parent = *rbn;
+				__unsafe {
+					curr = rb_to_skb(parent);
+					curr_off = FRAG_CB(curr)->ip_defrag_offset;
+					curr_run_end = curr_off + FRAG_CB(curr)->frag_run_len;
+				}
+				if (end <= curr_off)
+					rbn = &parent->rb_left;
+				else if (offset >= curr_run_end)
+					rbn = &parent->rb_right;
+				else if (offset >= curr_off &&
+					 end <= curr_run_end)
+					return IPFRAG_DUP;
+				else
+					return IPFRAG_OVERLAP;
+			} while (*rbn);
+			/* Here we have parent properly set, and rbn pointing to
+			 * one of its NULL left/right children. Insert skb.
+			 */
+			fragcb_clear(skb);
+			__unsafe {
+				rb_link_node(&skb->rbnode, parent, rbn);
+				rb_insert_color(&skb->rbnode, &q->rb_fragments);
+			}
+		}
 	}
 
-	FRAG_CB(skb)->ip_defrag_offset = offset;
+	__unsafe { FRAG_CB(skb)->ip_defrag_offset = offset; }
 	if (offset)
 		nf_reset_ct(skb);
 
@@ -560,26 +586,27 @@ static void inet_frag_wmem_adjust(struct sock *sk, int delta)
 void *inet_frag_reasm_prepare(struct inet_frag_queue *q, struct sk_buff *skb,
 			      struct sk_buff *parent)
 {
-	struct sk_buff *fp, *head = skb_rb_first(&q->rb_fragments);
-	void (*destructor)(struct sk_buff *);
+	struct sk_buff *fp, *head;
+	void (*destructor)(struct sk_buff *) = NULL;
 	unsigned int orig_truesize = 0;
-	struct sk_buff **nextp = NULL;
+	struct sk_buff *__single *__single __safec_nullable nextp = NULL;
 	struct sock *sk = skb->sk;
 	int delta;
 
+	__unsafe { head = skb_rb_first(&q->rb_fragments); }
 	if (sk && is_skb_wmem(skb)) {
 		/* skb->truesize is already charged to sk, and is part of
 		 * q->truesize. inet_frag_reasm_finish() settles the charge.
 		 */
 		if (!inet_frag_wmem_reserve(sk, q->truesize - skb->truesize))
-			return NULL;
+			__unsafe { return NULL; }
 		/* TX: skb->sk might have been passed as argument to
 		 * dst->output and must remain valid until tx completes.
 		 *
 		 * Move sk to reassembled skb and fix up wmem accounting.
 		 */
 		orig_truesize = skb->truesize;
-		destructor = skb->destructor;
+		__unsafe { destructor = skb->destructor; }
 	}
 
 	if (head != skb) {
@@ -588,26 +615,30 @@ void *inet_frag_reasm_prepare(struct inet_frag_queue *q, struct sk_buff *skb,
 			head = skb;
 			goto out_restore_sk;
 		}
-		if (RB_EMPTY_NODE(&skb->rbnode))
-			FRAG_CB(parent)->next_frag = fp;
-		else
-			rb_replace_node(&skb->rbnode, &fp->rbnode,
-					&q->rb_fragments);
+		__unsafe {
+			if (RB_EMPTY_NODE(&skb->rbnode))
+				FRAG_CB(parent)->next_frag = fp;
+			else
+				rb_replace_node(&skb->rbnode, &fp->rbnode,
+						&q->rb_fragments);
+		}
 		if (q->fragments_tail == skb)
 			q->fragments_tail = fp;
 
 		if (orig_truesize) {
 			/* prevent skb_morph from releasing sk */
 			skb->sk = NULL;
-			skb->destructor = NULL;
+			__unsafe { skb->destructor = NULL; }
 		}
 		skb_morph(skb, head);
-		rb_replace_node(&head->rbnode, &skb->rbnode,
-				&q->rb_fragments);
+		__unsafe {
+			rb_replace_node(&head->rbnode, &skb->rbnode,
+					&q->rb_fragments);
+		}
 		consume_skb(head);
 		head = skb;
 	}
-	WARN_ON(FRAG_CB(head)->ip_defrag_offset != 0);
+	__unsafe { WARN_ON(FRAG_CB(head)->ip_defrag_offset != 0); }
 
 	delta = -head->truesize;
 
@@ -641,7 +672,7 @@ void *inet_frag_reasm_prepare(struct inet_frag_queue *q, struct sk_buff *skb,
 		clone->ip_summed = head->ip_summed;
 		add_frag_mem_limit(q->fqdir, clone->truesize);
 		skb_shinfo(head)->frag_list = clone;
-		nextp = &clone->next;
+		__unsafe { nextp = &clone->next; }
 	} else {
 		nextp = &skb_shinfo(head)->frag_list;
 	}
@@ -653,7 +684,7 @@ out_restore_sk:
 		 * and each frag skb will be released via sock_wfree.
 		 */
 		head->sk = sk;
-		head->destructor = destructor;
+		__unsafe { head->destructor = destructor; }
 		/* On failure, head stays in the queue and will be freed
 		 * with the queue: only charge its truesize.
 		 */
@@ -662,7 +693,7 @@ out_restore_sk:
 						  (int)q->truesize);
 	}
 
-	return nextp;
+	__unsafe { return nextp; }
 }
 EXPORT_SYMBOL(inet_frag_reasm_prepare);
 
@@ -670,17 +701,20 @@ void inet_frag_reasm_finish(struct inet_frag_queue *q, struct sk_buff *head,
 			    void *reasm_data, bool try_coalesce)
 {
 	struct sock *sk = is_skb_wmem(head) ? head->sk : NULL;
-	struct sk_buff **nextp = reasm_data;
+	struct sk_buff *__single *__single nextp;
 	struct rb_node *rbn;
 	struct sk_buff *fp;
 	int sum_truesize;
 
+	__unsafe { nextp = reasm_data; }
 	skb_push(head, head->data - skb_network_header(head));
 
 	/* Traverse the tree in order, to build frag_list. */
-	fp = FRAG_CB(head)->next_frag;
-	rbn = rb_next(&head->rbnode);
-	rb_erase(&head->rbnode, &q->rb_fragments);
+	__unsafe {
+		fp = FRAG_CB(head)->next_frag;
+		rbn = rb_next(&head->rbnode);
+		rb_erase(&head->rbnode, &q->rb_fragments);
+	}
 
 	sum_truesize = head->truesize;
 	while (rbn || fp) {
@@ -689,9 +723,11 @@ void inet_frag_reasm_finish(struct inet_frag_queue *q, struct sk_buff *head,
 		 */
 		/* Go through the current run. */
 		while (fp) {
-			struct sk_buff *next_frag = FRAG_CB(fp)->next_frag;
+			struct sk_buff *next_frag;
 			bool stolen;
 			int delta;
+
+			__unsafe { next_frag = FRAG_CB(fp)->next_frag; }
 
 			sum_truesize += fp->truesize;
 			if (head->ip_summed != fp->ip_summed)
@@ -703,16 +739,18 @@ void inet_frag_reasm_finish(struct inet_frag_queue *q, struct sk_buff *head,
 							     &delta)) {
 				kfree_skb_partial(fp, stolen);
 			} else {
-				fp->prev = NULL;
-				memset(&fp->rbnode, 0, sizeof(fp->rbnode));
-				fp->sk = NULL;
+				__unsafe {
+					fp->prev = NULL;
+					memset(&fp->rbnode, 0, sizeof(fp->rbnode));
+					fp->sk = NULL;
+				}
 
 				head->data_len += fp->len;
 				head->len += fp->len;
 				head->truesize += fp->truesize;
 
 				*nextp = fp;
-				nextp = &fp->next;
+				__unsafe { nextp = &fp->next; }
 			}
 
 			fp = next_frag;
@@ -721,16 +759,18 @@ void inet_frag_reasm_finish(struct inet_frag_queue *q, struct sk_buff *head,
 		if (rbn) {
 			struct rb_node *rbnext = rb_next(rbn);
 
-			fp = rb_to_skb(rbn);
+			__unsafe { fp = rb_to_skb(rbn); }
 			rb_erase(rbn, &q->rb_fragments);
 			rbn = rbnext;
 		}
 	}
 	sub_frag_mem_limit(q->fqdir, sum_truesize);
 
-	*nextp = NULL;
-	skb_mark_not_on_list(head);
-	head->prev = NULL;
+	__unsafe {
+		*nextp = NULL;
+		skb_mark_not_on_list(head);
+		head->prev = NULL;
+	}
 	head->tstamp = q->stamp;
 	head->tstamp_type = q->tstamp_type;
 
@@ -747,20 +787,22 @@ struct sk_buff *inet_frag_pull_head(struct inet_frag_queue *q)
 {
 	struct sk_buff *head, *skb;
 
-	head = skb_rb_first(&q->rb_fragments);
+	__unsafe { head = skb_rb_first(&q->rb_fragments); }
 	if (!head)
-		return NULL;
-	skb = FRAG_CB(head)->next_frag;
-	if (skb)
-		rb_replace_node(&head->rbnode, &skb->rbnode,
-				&q->rb_fragments);
-	else
-		rb_erase(&head->rbnode, &q->rb_fragments);
-	memset(&head->rbnode, 0, sizeof(head->rbnode));
+		__unsafe { return NULL; }
+	__unsafe {
+		skb = FRAG_CB(head)->next_frag;
+		if (skb)
+			rb_replace_node(&head->rbnode, &skb->rbnode,
+					&q->rb_fragments);
+		else
+			rb_erase(&head->rbnode, &q->rb_fragments);
+		memset(&head->rbnode, 0, sizeof(head->rbnode));
+	}
 	barrier();
 
 	if (head == q->fragments_tail)
-		q->fragments_tail = NULL;
+		__unsafe { q->fragments_tail = NULL; }
 
 	sub_frag_mem_limit(q->fqdir, head->truesize);
 

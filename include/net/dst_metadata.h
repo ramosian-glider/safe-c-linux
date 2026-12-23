@@ -30,6 +30,10 @@ struct xfrm_md_info {
 	struct dst_entry *dst_orig;
 };
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 struct metadata_dst {
 	struct dst_entry		dst;
 	enum metadata_type		type;
@@ -167,7 +171,8 @@ static inline struct metadata_dst *tun_dst_unclone(struct sk_buff *skb)
 		return ERR_PTR(-ENOMEM);
 
 	/* Copy in two stages to keep the __counted_by happy. */
-	new_md->u.tun_info = md_dst->u.tun_info;
+	memcpy(&new_md->u.tun_info, &md_dst->u.tun_info,
+	       sizeof(new_md->u.tun_info));
 	memcpy(ip_tunnel_info_opts(&new_md->u.tun_info),
 	       ip_tunnel_info_opts(&md_dst->u.tun_info), md_size);
 

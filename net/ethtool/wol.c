@@ -52,8 +52,11 @@ static int wol_reply_size(const struct ethnl_req_info *req_base,
 	const struct wol_reply_data *data = WOL_REPDATA(reply_base);
 	int len;
 
-	len = ethnl_bitset32_size(&data->wol.wolopts, &data->wol.supported,
-				  WOL_MODE_COUNT, wol_mode_names, compact);
+	__unsafe {
+		len = ethnl_bitset32_size(&data->wol.wolopts,
+					  &data->wol.supported, WOL_MODE_COUNT,
+					  wol_mode_names, compact);
+	}
 	if (len < 0)
 		return len;
 	if (data->show_sopass)
@@ -70,9 +73,12 @@ static int wol_fill_reply(struct sk_buff *skb,
 	const struct wol_reply_data *data = WOL_REPDATA(reply_base);
 	int ret;
 
-	ret = ethnl_put_bitset32(skb, ETHTOOL_A_WOL_MODES, &data->wol.wolopts,
-				 &data->wol.supported, WOL_MODE_COUNT,
-				 wol_mode_names, compact);
+	__unsafe {
+		ret = ethnl_put_bitset32(skb, ETHTOOL_A_WOL_MODES,
+					 &data->wol.wolopts,
+					 &data->wol.supported, WOL_MODE_COUNT,
+					 wol_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 	if (data->show_sopass &&
@@ -106,14 +112,23 @@ ethnl_set_wol(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	struct ethtool_wolinfo wol = { .cmd = ETHTOOL_GWOL };
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	bool mod = false;
 	int ret;
 
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_wol_set_policy) *
+						   sizeof(struct nlattr *));
+	}
+
 	dev->ethtool_ops->get_wol(dev, &wol);
-	ret = ethnl_update_bitset32(&wol.wolopts, WOL_MODE_COUNT,
-				    tb[ETHTOOL_A_WOL_MODES], wol_mode_names,
-				    info->extack, &mod);
+	__unsafe {
+		ret = ethnl_update_bitset32(&wol.wolopts, WOL_MODE_COUNT,
+					    tb[ETHTOOL_A_WOL_MODES],
+					    wol_mode_names, info->extack, &mod);
+	}
 	if (ret < 0)
 		return ret;
 	if (wol.wolopts & ~wol.supported) {

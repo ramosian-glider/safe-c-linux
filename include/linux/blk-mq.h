@@ -201,7 +201,7 @@ struct request {
 	 */
 	struct {
 		struct io_cq		*icq;
-		void			*priv[2];
+		void			*__safec_nullable priv[2];
 	} elv;
 
 	struct {
@@ -238,8 +238,17 @@ static inline bool blk_rq_is_passthrough(struct request *rq)
 
 static inline unsigned short req_get_ioprio(struct request *req)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable bio = req->bio;
+
+		if (bio)
+			return bio->bi_ioprio;
+	}
+#else
 	if (req->bio)
 		return req->bio->bi_ioprio;
+#endif
 	return 0;
 }
 
@@ -253,13 +262,13 @@ static inline int rq_list_empty(const struct rq_list *rl)
 	return rl->head == NULL;
 }
 
-static inline void rq_list_init(struct rq_list *rl)
+__unsafe static inline void rq_list_init(struct rq_list *rl)
 {
 	rl->head = NULL;
 	rl->tail = NULL;
 }
 
-static inline void rq_list_add_tail(struct rq_list *rl, struct request *rq)
+__unsafe static inline void rq_list_add_tail(struct rq_list *rl, struct request *rq)
 {
 	rq->rq_next = NULL;
 	if (rl->tail)
@@ -269,7 +278,7 @@ static inline void rq_list_add_tail(struct rq_list *rl, struct request *rq)
 	rl->tail = rq;
 }
 
-static inline void rq_list_add_head(struct rq_list *rl, struct request *rq)
+__unsafe static inline void rq_list_add_head(struct rq_list *rl, struct request *rq)
 {
 	rq->rq_next = rl->head;
 	rl->head = rq;
@@ -277,7 +286,7 @@ static inline void rq_list_add_head(struct rq_list *rl, struct request *rq)
 		rl->tail = rq;
 }
 
-static inline struct request *rq_list_pop(struct rq_list *rl)
+__unsafe static inline struct request *rq_list_pop(struct rq_list *rl)
 {
 	struct request *rq = rl->head;
 
@@ -291,7 +300,7 @@ static inline struct request *rq_list_pop(struct rq_list *rl)
 	return rq;
 }
 
-static inline struct request *rq_list_peek(struct rq_list *rl)
+static inline struct request *__safec_nullable rq_list_peek(struct rq_list *rl)
 {
 	return rl->head;
 }
@@ -300,7 +309,7 @@ static inline struct request *rq_list_peek(struct rq_list *rl)
 	for (pos = rq_list_peek((rl)); (pos); pos = pos->rq_next)
 
 #define rq_list_for_each_safe(rl, pos, nxt)				\
-	for (pos = rq_list_peek((rl)), nxt = pos->rq_next;		\
+	for (pos = rq_list_peek((rl)), nxt = pos ? pos->rq_next : NULL;	\
 		pos; pos = nxt, nxt = pos ? pos->rq_next : NULL)
 
 /**
@@ -581,7 +590,7 @@ struct blk_mq_ops {
 	/**
 	 * @queue_rq: Queue a new request from block IO.
 	 */
-	blk_status_t (*queue_rq)(struct blk_mq_hw_ctx *,
+	blk_status_t (*__safec_nullable queue_rq)(struct blk_mq_hw_ctx *,
 				 const struct blk_mq_queue_data *);
 
 	/**
@@ -591,7 +600,7 @@ struct blk_mq_ops {
 	 * purpose of kicking the hardware (which the last request otherwise
 	 * would have done).
 	 */
-	void (*commit_rqs)(struct blk_mq_hw_ctx *);
+	void (*__safec_nullable commit_rqs)(struct blk_mq_hw_ctx *);
 
 	/**
 	 * @queue_rqs: Queue a list of new requests. Driver is guaranteed
@@ -599,7 +608,7 @@ struct blk_mq_ops {
 	 * empty the @rqlist completely, then the rest will be queued
 	 * individually by the block layer upon return.
 	 */
-	void (*queue_rqs)(struct rq_list *rqlist);
+	void (*__safec_nullable queue_rqs)(struct rq_list *rqlist);
 
 	/**
 	 * @get_budget: Reserve budget before queue request, once .queue_rq is
@@ -607,47 +616,47 @@ struct blk_mq_ops {
 	 * reserved budget. Also we have to handle failure case
 	 * of .get_budget for avoiding I/O deadlock.
 	 */
-	int (*get_budget)(struct request_queue *);
+	int (*__safec_nullable get_budget)(struct request_queue *);
 
 	/**
 	 * @put_budget: Release the reserved budget.
 	 */
-	void (*put_budget)(struct request_queue *, int);
+	void (*__safec_nullable put_budget)(struct request_queue *, int);
 
 	/**
 	 * @set_rq_budget_token: store rq's budget token
 	 */
-	void (*set_rq_budget_token)(struct request *, int);
+	void (*__safec_nullable set_rq_budget_token)(struct request *, int);
 	/**
 	 * @get_rq_budget_token: retrieve rq's budget token
 	 */
-	int (*get_rq_budget_token)(struct request *);
+	int (*__safec_nullable get_rq_budget_token)(struct request *);
 
 	/**
 	 * @timeout: Called on request timeout.
 	 */
-	enum blk_eh_timer_return (*timeout)(struct request *);
+	enum blk_eh_timer_return (*__safec_nullable timeout)(struct request *);
 
 	/**
 	 * @poll: Called to poll for completion of a specific tag.
 	 */
-	int (*poll)(struct blk_mq_hw_ctx *, struct io_comp_batch *);
+	int (*__safec_nullable poll)(struct blk_mq_hw_ctx *, struct io_comp_batch *);
 
 	/**
 	 * @complete: Mark the request as complete.
 	 */
-	void (*complete)(struct request *);
+	void (*__safec_nullable complete)(struct request *);
 
 	/**
 	 * @init_hctx: Called when the block layer side of a hardware queue has
 	 * been set up, allowing the driver to allocate/init matching
 	 * structures.
 	 */
-	int (*init_hctx)(struct blk_mq_hw_ctx *, void *, unsigned int);
+	int (*__safec_nullable init_hctx)(struct blk_mq_hw_ctx *, void *, unsigned int);
 	/**
 	 * @exit_hctx: Ditto for exit/teardown.
 	 */
-	void (*exit_hctx)(struct blk_mq_hw_ctx *, unsigned int);
+	void (*__safec_nullable exit_hctx)(struct blk_mq_hw_ctx *, unsigned int);
 
 	/**
 	 * @init_request: Called for every command allocated by the block layer
@@ -656,37 +665,37 @@ struct blk_mq_ops {
 	 * Tag greater than or equal to queue_depth is for setting up
 	 * flush request.
 	 */
-	int (*init_request)(struct blk_mq_tag_set *set, struct request *,
+	int (*__safec_nullable init_request)(struct blk_mq_tag_set *set, struct request *,
 			    unsigned int, int);
 	/**
 	 * @exit_request: Ditto for exit/teardown.
 	 */
-	void (*exit_request)(struct blk_mq_tag_set *set, struct request *,
+	void (*__safec_nullable exit_request)(struct blk_mq_tag_set *set, struct request *,
 			     unsigned int);
 
 	/**
 	 * @cleanup_rq: Called before freeing one request which isn't completed
 	 * yet, and usually for freeing the driver private data.
 	 */
-	void (*cleanup_rq)(struct request *);
+	void (*__safec_nullable cleanup_rq)(struct request *);
 
 	/**
 	 * @busy: If set, returns whether or not this queue currently is busy.
 	 */
-	bool (*busy)(struct request_queue *);
+	bool (*__safec_nullable busy)(struct request_queue *);
 
 	/**
 	 * @map_queues: This allows drivers specify their own queue mapping by
 	 * overriding the setup-time function that builds the mq_map.
 	 */
-	void (*map_queues)(struct blk_mq_tag_set *set);
+	void (*__safec_nullable map_queues)(struct blk_mq_tag_set *set);
 
 #ifdef CONFIG_BLK_DEBUG_FS
 	/**
 	 * @show_rq: Used by the debugfs implementation to show driver-specific
 	 * information about a request.
 	 */
-	void (*show_rq)(struct seq_file *m, struct request *rq);
+	void (*__safec_nullable show_rq)(struct seq_file *m, struct request *rq);
 #endif
 };
 
@@ -795,12 +804,16 @@ struct blk_mq_tags {
 	struct rcu_head rcu_head;
 };
 
-static inline struct request *blk_mq_tag_to_rq(struct blk_mq_tags *tags,
-					       unsigned int tag)
+__unsafe static inline struct request *__safec_nullable
+blk_mq_tag_to_rq(struct blk_mq_tags *tags, unsigned int tag)
 {
 	if (tag < tags->nr_tags) {
-		prefetch(tags->rqs[tag]);
-		return tags->rqs[tag];
+		struct request **rqs = __unsafe_forge_bidi_indexable(
+			struct request **, tags->rqs,
+			(size_t)tags->nr_tags * sizeof(*rqs));
+
+		prefetch(rqs[tag]);
+		return rqs[tag];
 	}
 
 	return NULL;
@@ -912,8 +925,17 @@ static inline bool blk_mq_add_to_batch(struct request *req,
 	if (req->rq_flags & RQF_SCHED_TAGS)
 		return false;
 	if (!blk_rq_is_passthrough(req)) {
+#ifdef __SAFE_C__
+		__unsafe {
+			rq_end_io_fn *__safec_nullable end_io = req->end_io;
+
+			if (end_io)
+				return false;
+		}
+#else
 		if (req->end_io)
 			return false;
+#endif
 		if (is_error)
 			return false;
 	}
@@ -1002,9 +1024,10 @@ static inline bool blk_should_fake_timeout(struct request_queue *q)
  * Driver command data is immediately after the request. So subtract request
  * size to get back to the original request.
  */
-static inline struct request *blk_mq_rq_from_pdu(void *pdu)
+__unsafe static inline struct request *blk_mq_rq_from_pdu(void *pdu)
 {
-	return pdu - sizeof(struct request);
+	return __unsafe_forge_single(struct request *,
+				     (unsigned long)pdu - sizeof(struct request));
 }
 
 /**
@@ -1016,24 +1039,45 @@ static inline struct request *blk_mq_rq_from_pdu(void *pdu)
  * Driver command data is immediately after the request. So add request to get
  * the PDU.
  */
-static inline void *blk_mq_rq_to_pdu(struct request *rq)
+__unsafe static inline void *blk_mq_rq_to_pdu(struct request *rq)
 {
-	return rq + 1;
+	return __unsafe_forge_single(void *,
+				     (unsigned long)rq + sizeof(*rq));
 }
 
 static inline bool blk_mq_rq_is_dmabuf(struct request *rq)
 {
 	if (!IS_ENABLED(CONFIG_DMA_SHARED_BUFFER))
 		return false;
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable bio = rq->bio;
+
+		return bio && op_is_dmabuf(bio->bi_opf);
+	}
+#else
 	return rq->bio && op_is_dmabuf(rq->bio->bi_opf);
+#endif
 }
 
-static inline struct blk_mq_hw_ctx *queue_hctx(struct request_queue *q, int id)
+__unsafe static inline struct blk_mq_hw_ctx *queue_hctx(struct request_queue *q, int id)
 {
 	struct blk_mq_hw_ctx *hctx;
 
 	rcu_read_lock();
+#if defined(__SAFE_C__) || (defined(__clang__) && __clang_major__ >= 24)
+	{
+		unsigned long __raw =
+			READ_ONCE(*(const unsigned long *)&q->queue_hw_ctx);
+		struct blk_mq_hw_ctx **__hwc =
+			__unsafe_forge_bidi_indexable(
+				struct blk_mq_hw_ctx **, __raw,
+				(size_t)q->nr_hw_queues * sizeof(*__hwc));
+		hctx = __hwc[id];
+	}
+#else
 	hctx = rcu_dereference(q->queue_hw_ctx)[id];
+#endif
 	rcu_read_unlock();
 
 	return hctx;
@@ -1141,11 +1185,23 @@ static inline bool blk_rq_has_data(const struct request *rq)
 
 static inline int blk_rq_cur_bytes(const struct request *rq)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		struct bio *__safec_nullable bio = rq->bio;
+
+		if (!bio)
+			return 0;
+		if (!bio_has_data(bio))	/* dataless requests such as discard */
+			return bio->bi_iter.bi_size;
+		return bio_iovec(bio).bv_len;
+	}
+#else
 	if (!rq->bio)
 		return 0;
 	if (!bio_has_data(rq->bio))	/* dataless requests such as discard */
 		return rq->bio->bi_iter.bi_size;
 	return bio_iovec(rq->bio).bv_len;
+#endif
 }
 
 static inline unsigned int blk_rq_sectors(const struct request *rq)
@@ -1171,8 +1227,9 @@ static inline unsigned int blk_rq_stats_sectors(const struct request *rq)
  */
 static inline unsigned int blk_rq_payload_bytes(struct request *rq)
 {
-	if (rq->rq_flags & RQF_SPECIAL_PAYLOAD)
-		return rq->special_vec.bv_len;
+	if (rq->rq_flags & RQF_SPECIAL_PAYLOAD) {
+		__unsafe { return rq->special_vec.bv_len; }
+	}
 	return blk_rq_bytes(rq);
 }
 
@@ -1182,9 +1239,12 @@ static inline unsigned int blk_rq_payload_bytes(struct request *rq)
  */
 static inline struct bio_vec req_bvec(struct request *rq)
 {
-	if (rq->rq_flags & RQF_SPECIAL_PAYLOAD)
-		return rq->special_vec;
-	return mp_bvec_iter_bvec(rq->bio->bi_io_vec, rq->bio->bi_iter);
+	if (rq->rq_flags & RQF_SPECIAL_PAYLOAD) {
+		__unsafe { return rq->special_vec; }
+	}
+	__unsafe {
+		return mp_bvec_iter_bvec(rq->bio->bi_io_vec, rq->bio->bi_iter);
+	}
 }
 
 static inline unsigned int blk_rq_count_bios(struct request *rq)
@@ -1255,9 +1315,9 @@ static inline unsigned int blk_rq_nr_bvec(struct request *rq)
 
 int __blk_rq_map_sg(struct request *rq, struct scatterlist *sglist,
 		struct scatterlist **last_sg);
-static inline int blk_rq_map_sg(struct request *rq, struct scatterlist *sglist)
+__unsafe static inline int blk_rq_map_sg(struct request *rq, struct scatterlist *sglist)
 {
-	struct scatterlist *last_sg = NULL;
+	struct scatterlist *__single last_sg = NULL;
 
 	return __blk_rq_map_sg(rq, sglist, &last_sg);
 }
@@ -1276,7 +1336,13 @@ void blk_dump_rq_flags(struct request *, char *);
 static inline bool blk_rq_passthrough_stats(struct request *rq,
 					    struct request_queue *q)
 {
+#ifdef __SAFE_C__
+	struct bio *__safec_nullable bio;
+
+	__unsafe { bio = rq->bio; }
+#else
 	struct bio *bio = rq->bio;
+#endif
 
 	if (!blk_queue_passthrough_stat(q))
 		return false;

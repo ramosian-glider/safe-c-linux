@@ -254,37 +254,45 @@ struct exar8250_board {
 
 struct exar8250 {
 	unsigned int		nr;
+	unsigned int		nr_alloc;
 	unsigned int		osc_freq;
 	struct exar8250_board	*board;
 	struct eeprom_93cx6	eeprom;
-	void __iomem		*virt;
-	struct platform_device	*gpio;
-	struct uart_8250_port	*uport[];
+	void __iomem		*__safec_nullable virt;
+	struct platform_device	*__safec_nullable gpio;
+	struct uart_8250_port	*uport[] __safec_counted_by(nr_alloc);
 };
+
+__unsafe static inline void __iomem *__single exar_reg(void __iomem *__safec_nullable __single base,
+						       unsigned int off)
+{
+	return __unsafe_forge_single(void __iomem *,
+				     (unsigned char __iomem *__unsafe_indexable)base + off);
+}
 
 static inline void exar_write_reg(struct exar8250 *priv,
 				unsigned int reg, u8 value)
 {
-	writeb(value, priv->virt + reg);
+	writeb(value, exar_reg(priv->virt, reg));
 }
 
 static inline u8 exar_read_reg(struct exar8250 *priv, unsigned int reg)
 {
-	return readb(priv->virt + reg);
+	return readb(exar_reg(priv->virt, reg));
 }
 
-static void exar_eeprom_93cx6_reg_read(struct eeprom_93cx6 *eeprom)
+__unsafe static void exar_eeprom_93cx6_reg_read(struct eeprom_93cx6 *eeprom)
 {
-	struct exar8250 *priv = eeprom->data;
+	struct exar8250 *__single priv = eeprom->data;
 	u8 regb = exar_read_reg(priv, UART_EXAR_REGB);
 
 	/* EECK and EECS always read 0 from REGB so only set EEDO */
 	eeprom->reg_data_out = regb & UART_EXAR_REGB_EEDO;
 }
 
-static void exar_eeprom_93cx6_reg_write(struct eeprom_93cx6 *eeprom)
+__unsafe static void exar_eeprom_93cx6_reg_write(struct eeprom_93cx6 *eeprom)
 {
-	struct exar8250 *priv = eeprom->data;
+	struct exar8250 *__single priv = eeprom->data;
 	u8 regb = 0;
 
 	if (eeprom->reg_data_in)
@@ -297,7 +305,7 @@ static void exar_eeprom_93cx6_reg_write(struct eeprom_93cx6 *eeprom)
 	exar_write_reg(priv, UART_EXAR_REGB, regb);
 }
 
-static void exar_eeprom_init(struct exar8250 *priv)
+__unsafe static void exar_eeprom_init(struct exar8250 *priv)
 {
 	priv->eeprom.data = priv;
 	priv->eeprom.register_read = exar_eeprom_93cx6_reg_read;
@@ -404,16 +412,16 @@ static int generic_rs485_config(struct uart_port *port, struct ktermios *termios
 	u8 __iomem *p = port->membase;
 	u8 value;
 
-	value = readb(p + UART_EXAR_FCTR);
+	value = readb(exar_reg(p, UART_EXAR_FCTR));
 	if (is_rs485)
 		value |= UART_FCTR_EXAR_485;
 	else
 		value &= ~UART_FCTR_EXAR_485;
 
-	writeb(value, p + UART_EXAR_FCTR);
+	writeb(value, exar_reg(p, UART_EXAR_FCTR));
 
 	if (is_rs485)
-		writeb(UART_EXAR_RS485_DLY(4), p + UART_MSR);
+		writeb(UART_EXAR_RS485_DLY(4), exar_reg(p, UART_MSR));
 
 	return 0;
 }
@@ -508,6 +516,8 @@ static int default_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 	unsigned char status;
 	int err;
 
+	if (!priv->virt)
+		return -ENODEV;
 	err = serial8250_pci_setup_port(pcidev, port, 0, offset, board->reg_shift, priv->virt);
 	if (err)
 		return err;
@@ -519,7 +529,7 @@ static int default_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 	 * at offset 0x09. Instead check the Deice ID (DVID) register
 	 * for a 2, 4 or 8 port UART.
 	 */
-	status = readb(port->port.membase + UART_EXAR_DVID);
+	status = readb(exar_reg(port->port.membase, UART_EXAR_DVID));
 	if (status == 0x82 || status == 0x84 || status == 0x88) {
 		port->port.type = PORT_XR17V35X;
 
@@ -554,10 +564,10 @@ pci_fastcom335_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 
 	p = port->port.membase;
 
-	writeb(0x00, p + UART_EXAR_8XMODE);
-	writeb(UART_FCTR_EXAR_TRGD, p + UART_EXAR_FCTR);
-	writeb(32, p + UART_EXAR_TXTRG);
-	writeb(32, p + UART_EXAR_RXTRG);
+	writeb(0x00, exar_reg(p, UART_EXAR_8XMODE));
+	writeb(UART_FCTR_EXAR_TRGD, exar_reg(p, UART_EXAR_FCTR));
+	writeb(32, exar_reg(p, UART_EXAR_TXTRG));
+	writeb(32, exar_reg(p, UART_EXAR_RXTRG));
 
 	/* Skip the initial (per device) setup */
 	if (idx)
@@ -569,22 +579,22 @@ pci_fastcom335_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 	switch (pcidev->device) {
 	case PCI_DEVICE_ID_COMMTECH_4222PCI335:
 	case PCI_DEVICE_ID_COMMTECH_4224PCI335:
-		writeb(0x78, p + UART_EXAR_MPIOLVL_7_0);
-		writeb(0x00, p + UART_EXAR_MPIOINV_7_0);
-		writeb(0x00, p + UART_EXAR_MPIOSEL_7_0);
+		writeb(0x78, exar_reg(p, UART_EXAR_MPIOLVL_7_0));
+		writeb(0x00, exar_reg(p, UART_EXAR_MPIOINV_7_0));
+		writeb(0x00, exar_reg(p, UART_EXAR_MPIOSEL_7_0));
 		break;
 	case PCI_DEVICE_ID_COMMTECH_2324PCI335:
 	case PCI_DEVICE_ID_COMMTECH_2328PCI335:
-		writeb(0x00, p + UART_EXAR_MPIOLVL_7_0);
-		writeb(0xc0, p + UART_EXAR_MPIOINV_7_0);
-		writeb(0xc0, p + UART_EXAR_MPIOSEL_7_0);
+		writeb(0x00, exar_reg(p, UART_EXAR_MPIOLVL_7_0));
+		writeb(0xc0, exar_reg(p, UART_EXAR_MPIOINV_7_0));
+		writeb(0xc0, exar_reg(p, UART_EXAR_MPIOSEL_7_0));
 		break;
 	default:
 		break;
 	}
-	writeb(0x00, p + UART_EXAR_MPIOINT_7_0);
-	writeb(0x00, p + UART_EXAR_MPIO3T_7_0);
-	writeb(0x00, p + UART_EXAR_MPIOOD_7_0);
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOINT_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIO3T_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOOD_7_0));
 
 	return 0;
 }
@@ -798,11 +808,11 @@ static enum cti_port_type cti_get_port_type_xr17v35x(struct exar8250 *priv,
 	return CTI_PORT_TYPE_RS232_422_485_HW;
 }
 
-static int cti_rs485_config_mpio_tristate(struct uart_port *port,
+__unsafe static int cti_rs485_config_mpio_tristate(struct uart_port *port,
 					struct ktermios *termios,
 					struct serial_rs485 *rs485)
 {
-	struct exar8250 *priv = port->private_data;
+	struct exar8250 *__single priv = port->private_data;
 	int ret;
 
 	ret = generic_rs485_config(port, termios, rs485);
@@ -826,7 +836,7 @@ static void cti_board_init_osc_freq(struct exar8250 *priv, struct pci_dev *pcide
 	priv->osc_freq = osc_freq;
 }
 
-static int cti_port_setup_common(struct exar8250 *priv,
+__unsafe static int cti_port_setup_common(struct exar8250 *priv,
 				struct pci_dev *pcidev,
 				int idx, unsigned int offset,
 				struct uart_8250_port *port)
@@ -1126,18 +1136,18 @@ static void setup_gpio(struct pci_dev *pcidev, u8 __iomem *p)
 		dir = 0x00;
 	}
 
-	writeb(0x00, p + UART_EXAR_MPIOINT_7_0);
-	writeb(0x00, p + UART_EXAR_MPIOLVL_7_0);
-	writeb(0x00, p + UART_EXAR_MPIO3T_7_0);
-	writeb(0x00, p + UART_EXAR_MPIOINV_7_0);
-	writeb(dir,  p + UART_EXAR_MPIOSEL_7_0);
-	writeb(0x00, p + UART_EXAR_MPIOOD_7_0);
-	writeb(0x00, p + UART_EXAR_MPIOINT_15_8);
-	writeb(0x00, p + UART_EXAR_MPIOLVL_15_8);
-	writeb(0x00, p + UART_EXAR_MPIO3T_15_8);
-	writeb(0x00, p + UART_EXAR_MPIOINV_15_8);
-	writeb(dir,  p + UART_EXAR_MPIOSEL_15_8);
-	writeb(0x00, p + UART_EXAR_MPIOOD_15_8);
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOINT_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOLVL_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIO3T_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOINV_7_0));
+	writeb(dir,  exar_reg(p, UART_EXAR_MPIOSEL_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOOD_7_0));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOINT_15_8));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOLVL_15_8));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIO3T_15_8));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOINV_15_8));
+	writeb(dir,  exar_reg(p, UART_EXAR_MPIOSEL_15_8));
+	writeb(0x00, exar_reg(p, UART_EXAR_MPIOOD_15_8));
 }
 
 static struct platform_device *__xr17v35x_register_gpio(struct pci_dev *pcidev,
@@ -1147,7 +1157,7 @@ static struct platform_device *__xr17v35x_register_gpio(struct pci_dev *pcidev,
 		.name = "gpio_exar",
 		.id = PLATFORM_DEVID_AUTO,
 		.parent = &pcidev->dev,
-		.fwnode = dev_fwnode(&pcidev->dev),
+		.fwnode = dev_fwnode((struct device *__single)&pcidev->dev),
 		.swnode = node,
 	};
 
@@ -1160,11 +1170,7 @@ static void __xr17v35x_unregister_gpio(struct platform_device *pdev)
 	platform_device_unregister(pdev);
 }
 
-static const struct property_entry exar_gpio_properties[] = {
-	PROPERTY_ENTRY_U32("exar,first-pin", 0),
-	PROPERTY_ENTRY_U32("ngpios", 16),
-	{ }
-};
+static struct property_entry exar_gpio_properties[3];
 
 static const struct software_node exar_gpio_node = {
 	.properties = exar_gpio_properties,
@@ -1173,6 +1179,10 @@ static const struct software_node exar_gpio_node = {
 static int xr17v35x_register_gpio(struct exar8250 *priv, struct pci_dev *pcidev,
 				  struct uart_8250_port *port)
 {
+	__unsafe {
+		exar_gpio_properties[0] = PROPERTY_ENTRY_U32("exar,first-pin", 0);
+		exar_gpio_properties[1] = PROPERTY_ENTRY_U32("ngpios", 16);
+	}
 	if (pcidev->vendor == PCI_VENDOR_ID_EXAR)
 		priv->gpio = __xr17v35x_register_gpio(pcidev, &exar_gpio_node);
 
@@ -1181,8 +1191,10 @@ static int xr17v35x_register_gpio(struct exar8250 *priv, struct pci_dev *pcidev,
 
 static void xr17v35x_unregister_gpio(struct exar8250 *priv)
 {
-	if (!IS_ERR_OR_NULL(priv->gpio)) {
-		__xr17v35x_unregister_gpio(priv->gpio);
+	struct platform_device *gpio = priv->gpio;
+
+	if (gpio && !IS_ERR(gpio)) {
+		__xr17v35x_unregister_gpio(gpio);
 		priv->gpio = NULL;
 	}
 }
@@ -1203,25 +1215,25 @@ static int sealevel_rs485_config(struct uart_port *port, struct ktermios *termio
 	if (!(rs485->flags & SER_RS485_ENABLED))
 		return 0;
 
-	old_lcr = readb(p + UART_LCR);
+	old_lcr = readb(exar_reg(p, UART_LCR));
 
 	/* Set EFR[4]=1 to enable enhanced feature registers */
-	efr = readb(p + UART_XR_EFR);
+	efr = readb(exar_reg(p, UART_XR_EFR));
 	efr |= UART_EFR_ECB;
-	writeb(efr, p + UART_XR_EFR);
+	writeb(efr, exar_reg(p, UART_XR_EFR));
 
 	/* Set MCR to use DTR as Auto-RS485 Enable signal */
-	writeb(UART_MCR_OUT1, p + UART_MCR);
+	writeb(UART_MCR_OUT1, exar_reg(p, UART_MCR));
 
 	/* Set LCR[7]=1 to enable access to DLD register */
-	writeb(old_lcr | UART_LCR_DLAB, p + UART_LCR);
+	writeb(old_lcr | UART_LCR_DLAB, exar_reg(p, UART_LCR));
 
 	/* Set DLD[7]=1 for inverted RS485 Enable logic */
-	dld = readb(p + UART_EXAR_DLD);
+	dld = readb(exar_reg(p, UART_EXAR_DLD));
 	dld |= UART_EXAR_DLD_485_POLARITY;
-	writeb(dld, p + UART_EXAR_DLD);
+	writeb(dld, exar_reg(p, UART_EXAR_DLD));
 
-	writeb(old_lcr, p + UART_LCR);
+	writeb(old_lcr, exar_reg(p, UART_LCR));
 
 	return 0;
 }
@@ -1258,10 +1270,10 @@ static int iot2040_rs485_config(struct uart_port *port, struct ktermios *termios
 		mode <<= IOT2040_UART2_SHIFT;
 	}
 
-	value = readb(p + UART_EXAR_MPIOLVL_7_0);
+	value = readb(exar_reg(p, UART_EXAR_MPIOLVL_7_0));
 	value &= ~mask;
 	value |= mode;
-	writeb(value, p + UART_EXAR_MPIOLVL_7_0);
+	writeb(value, exar_reg(p, UART_EXAR_MPIOLVL_7_0));
 
 	return generic_rs485_config(port, termios, rs485);
 }
@@ -1271,11 +1283,7 @@ static const struct serial_rs485 iot2040_rs485_supported = {
 		 SER_RS485_RX_DURING_TX | SER_RS485_TERMINATE_BUS,
 };
 
-static const struct property_entry iot2040_gpio_properties[] = {
-	PROPERTY_ENTRY_U32("exar,first-pin", 10),
-	PROPERTY_ENTRY_U32("ngpios", 1),
-	{ }
-};
+static struct property_entry iot2040_gpio_properties[3];
 
 static const struct software_node iot2040_gpio_node = {
 	.properties = iot2040_gpio_properties,
@@ -1287,10 +1295,15 @@ static int iot2040_register_gpio(struct exar8250 *priv,
 {
 	u8 __iomem *p = port->port.membase;
 
-	writeb(IOT2040_UARTS_DEFAULT_MODE, p + UART_EXAR_MPIOLVL_7_0);
-	writeb(IOT2040_UARTS_GPIO_LO_MODE, p + UART_EXAR_MPIOSEL_7_0);
-	writeb(IOT2040_UARTS_ENABLE, p + UART_EXAR_MPIOLVL_15_8);
-	writeb(IOT2040_UARTS_GPIO_HI_MODE, p + UART_EXAR_MPIOSEL_15_8);
+	__unsafe {
+		iot2040_gpio_properties[0] = PROPERTY_ENTRY_U32("exar,first-pin", 10);
+		iot2040_gpio_properties[1] = PROPERTY_ENTRY_U32("ngpios", 1);
+	}
+
+	writeb(IOT2040_UARTS_DEFAULT_MODE, exar_reg(p, UART_EXAR_MPIOLVL_7_0));
+	writeb(IOT2040_UARTS_GPIO_LO_MODE, exar_reg(p, UART_EXAR_MPIOSEL_7_0));
+	writeb(IOT2040_UARTS_ENABLE, exar_reg(p, UART_EXAR_MPIOLVL_15_8));
+	writeb(IOT2040_UARTS_GPIO_HI_MODE, exar_reg(p, UART_EXAR_MPIOSEL_15_8));
 
 	priv->gpio = __xr17v35x_register_gpio(pcidev, &iot2040_gpio_node);
 
@@ -1314,18 +1327,17 @@ static const struct dmi_system_id exar_platforms[] = {
 		.matches = {
 			DMI_EXACT_MATCH(DMI_BOARD_NAME, "SIMATIC IOT2000"),
 		},
-		.driver_data = (void *)&iot2040_platform,
 	},
 	{}
 };
 
-static const struct exar8250_platform *exar_get_platform(void)
+__unsafe static const struct exar8250_platform *exar_get_platform(void)
 {
 	const struct dmi_system_id *dmi_match;
 
 	dmi_match = dmi_first_match(exar_platforms);
 	if (dmi_match)
-		return dmi_match->driver_data;
+		return &iot2040_platform;
 
 	return &exar8250_default_platform;
 }
@@ -1360,14 +1372,14 @@ pci_xr17v35x_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 
 	p = port->port.membase;
 
-	writeb(0x00, p + UART_EXAR_8XMODE);
-	writeb(UART_FCTR_EXAR_TRGD, p + UART_EXAR_FCTR);
-	writeb(128, p + UART_EXAR_TXTRG);
-	writeb(128, p + UART_EXAR_RXTRG);
+	writeb(0x00, exar_reg(p, UART_EXAR_8XMODE));
+	writeb(UART_FCTR_EXAR_TRGD, exar_reg(p, UART_EXAR_FCTR));
+	writeb(128, exar_reg(p, UART_EXAR_TXTRG));
+	writeb(128, exar_reg(p, UART_EXAR_RXTRG));
 
 	if (idx == 0) {
 		/* Setup Multipurpose Input/Output pins. */
-		setup_gpio(pcidev, p);
+		if (p) setup_gpio(pcidev, p);
 
 		ret = platform->register_gpio(priv, pcidev, port);
 	}
@@ -1375,10 +1387,10 @@ pci_xr17v35x_setup(struct exar8250 *priv, struct pci_dev *pcidev,
 	return ret;
 }
 
-static void pci_xr17v35x_exit(struct pci_dev *pcidev)
+__unsafe static void pci_xr17v35x_exit(struct pci_dev *pcidev)
 {
 	const struct exar8250_platform *platform = exar_get_platform();
-	struct exar8250 *priv = pci_get_drvdata(pcidev);
+	struct exar8250 *__single priv = pci_get_drvdata(pcidev);
 
 	platform->unregister_gpio(priv);
 }
@@ -1386,23 +1398,14 @@ static void pci_xr17v35x_exit(struct pci_dev *pcidev)
 static inline void exar_misc_clear(struct exar8250 *priv)
 {
 	/* Clear all PCI interrupts by reading INT0. No effect on IIR */
-	readb(priv->virt + UART_EXAR_INT0);
+	readb(exar_reg(priv->virt, UART_EXAR_INT0));
 
 	/* Clear INT0 for Expansion Interface slave ports, too */
 	if (priv->board->num_ports > 8)
-		readb(priv->virt + 0x2000 + UART_EXAR_INT0);
+		readb(exar_reg(priv->virt, 0x2000 + UART_EXAR_INT0));
 }
 
-/*
- * These Exar UARTs have an extra interrupt indicator that could fire for a
- * few interrupts that are not presented/cleared through IIR.  One of which is
- * a wakeup interrupt when coming out of sleep.  These interrupts are only
- * cleared by reading global INT0 or INT1 registers as interrupts are
- * associated with channel 0. The INT[3:0] registers _are_ accessible from each
- * channel's address space, but for the sake of bus efficiency we register a
- * dedicated handler at the PCI device level to handle them.
- */
-static irqreturn_t exar_misc_handler(int irq, void *data)
+__unsafe static irqreturn_t exar_misc_handler(int irq, void *data)
 {
 	exar_misc_clear(data);
 
@@ -1438,16 +1441,16 @@ static unsigned int exar_get_nr_ports(struct exar8250_board *board, struct pci_d
 	return 0;
 }
 
-static int
+__unsafe static int
 exar_pci_probe(struct pci_dev *pcidev, const struct pci_device_id *ent)
 {
 	unsigned int nr_ports, i, bar = 0, maxnr;
 	struct exar8250_board *board;
 	struct uart_8250_port uart;
-	struct exar8250 *priv;
+	struct exar8250 *__single priv;
 	int rc;
 
-	board = (struct exar8250_board *)ent->driver_data;
+	board = __unsafe_forge_single(struct exar8250_board *, ent->driver_data);
 	if (!board)
 		return -EINVAL;
 
@@ -1461,9 +1464,17 @@ exar_pci_probe(struct pci_dev *pcidev, const struct pci_device_id *ent)
 	if (nr_ports == 0)
 		return dev_err_probe(&pcidev->dev, -ENODEV, "failed to get number of ports\n");
 
-	priv = devm_kzalloc_flex(&pcidev->dev, *priv, uport, nr_ports);
-	if (!priv)
-		return -ENOMEM;
+	{
+		void *__single raw = devm_kzalloc(&pcidev->dev,
+					 struct_size(priv, uport, nr_ports),
+					 GFP_KERNEL);
+		if (!raw)
+			return -ENOMEM;
+		priv = __unsafe_forge_bidi_indexable(
+			struct exar8250 *, raw,
+			struct_size(priv, uport, nr_ports));
+		priv->nr_alloc = nr_ports;
+	}
 
 	priv->board = board;
 	priv->virt = pcim_iomap(pcidev, bar, 0);
@@ -1514,9 +1525,9 @@ exar_pci_probe(struct pci_dev *pcidev, const struct pci_device_id *ent)
 	return 0;
 }
 
-static void exar_pci_remove(struct pci_dev *pcidev)
+__unsafe static void exar_pci_remove(struct pci_dev *pcidev)
 {
-	struct exar8250 *priv = pci_get_drvdata(pcidev);
+	struct exar8250 *__single priv = pci_get_drvdata(pcidev);
 	unsigned int i;
 
 	for (i = 0; i < priv->nr; i++)
@@ -1527,9 +1538,9 @@ static void exar_pci_remove(struct pci_dev *pcidev)
 		priv->board->exit(pcidev);
 }
 
-static int exar_suspend(struct device *dev)
+__unsafe static int exar_suspend(struct device *dev)
 {
-	struct exar8250 *priv = dev_get_drvdata(dev);
+	struct exar8250 *__single priv = dev_get_drvdata(dev);
 	unsigned int i;
 
 	for (i = 0; i < priv->nr; i++)
@@ -1538,9 +1549,9 @@ static int exar_suspend(struct device *dev)
 	return 0;
 }
 
-static int exar_resume(struct device *dev)
+__unsafe static int exar_resume(struct device *dev)
 {
-	struct exar8250 *priv = dev_get_drvdata(dev);
+	struct exar8250 *__single priv = dev_get_drvdata(dev);
 	unsigned int i;
 
 	exar_misc_clear(priv);
@@ -1551,7 +1562,9 @@ static int exar_resume(struct device *dev)
 	return 0;
 }
 
-static DEFINE_SIMPLE_DEV_PM_OPS(exar_pci_pm, exar_suspend, exar_resume);
+static const struct dev_pm_ops exar_pci_pm = {
+	SYSTEM_SLEEP_PM_OPS(exar_suspend, exar_resume)
+};
 
 static const struct exar8250_board pbn_fastcom335_2 = {
 	.num_ports	= 2,

@@ -267,17 +267,19 @@ void __init pci_direct_init(int type)
 	printk(KERN_INFO "PCI: Using configuration type %d for base access\n",
 		 type);
 	if (type == 1) {
-		raw_pci_ops = &pci_direct_conf1;
-		if (raw_pci_ext_ops)
-			return;
+		__unsafe {
+			raw_pci_ops = &pci_direct_conf1;
+			if (raw_pci_ext_ops)
+				return;
+		}
 		if (!(pci_probe & PCI_HAS_IO_ECS))
 			return;
 		printk(KERN_INFO "PCI: Using configuration type 1 "
 		       "for extended access\n");
-		raw_pci_ext_ops = &pci_direct_conf1;
+		__unsafe { raw_pci_ext_ops = &pci_direct_conf1; }
 		return;
 	}
-	raw_pci_ops = &pci_direct_conf2;
+	__unsafe { raw_pci_ops = &pci_direct_conf2; }
 }
 
 int __init pci_direct_probe(void)
@@ -288,7 +290,7 @@ int __init pci_direct_probe(void)
 		goto type2;
 
 	if (pci_check_type1()) {
-		raw_pci_ops = &pci_direct_conf1;
+		__unsafe { raw_pci_ops = &pci_direct_conf1; }
 		port_cf9_safe = true;
 		return 1;
 	}
@@ -303,7 +305,7 @@ int __init pci_direct_probe(void)
 		goto fail2;
 
 	if (pci_check_type2()) {
-		raw_pci_ops = &pci_direct_conf2;
+		__unsafe { raw_pci_ops = &pci_direct_conf2; }
 		port_cf9_safe = true;
 		return 2;
 	}

@@ -17,7 +17,9 @@ static void blk_mq_sysfs_release(struct kobject *kobj)
 {
 	struct blk_mq_ctxs *ctxs = container_of(kobj, struct blk_mq_ctxs, kobj);
 
-	free_percpu(ctxs->queue_ctx);
+	__unsafe {
+		free_percpu(ctxs->queue_ctx);
+	}
 	kfree(ctxs);
 }
 
@@ -81,14 +83,18 @@ static ssize_t blk_mq_hw_sysfs_nr_reserved_tags_show(struct blk_mq_hw_ctx *hctx,
 static ssize_t blk_mq_hw_sysfs_cpus_show(struct blk_mq_hw_ctx *hctx, char *page)
 {
 	const size_t size = PAGE_SIZE - 1;
+	char *__bidi_indexable buf;
 	unsigned int i, first = 1;
 	int ret = 0, pos = 0;
 
+	__unsafe {
+		buf = __unsafe_forge_bidi_indexable(char *, page, PAGE_SIZE);
+	}
 	for_each_cpu(i, hctx->cpumask) {
 		if (first)
-			ret = snprintf(pos + page, size - pos, "%u", i);
+			ret = snprintf(pos + buf, size - pos, "%u", i);
 		else
-			ret = snprintf(pos + page, size - pos, ", %u", i);
+			ret = snprintf(pos + buf, size - pos, ", %u", i);
 
 		if (ret >= size - pos)
 			break;
@@ -97,7 +103,7 @@ static ssize_t blk_mq_hw_sysfs_cpus_show(struct blk_mq_hw_ctx *hctx, char *page)
 		pos += ret;
 	}
 
-	ret = snprintf(pos + page, size + 1 - pos, "\n");
+	ret = snprintf(pos + buf, size + 1 - pos, "\n");
 	return pos + ret;
 }
 
@@ -114,13 +120,19 @@ static const struct blk_mq_hw_ctx_sysfs_entry blk_mq_hw_sysfs_cpus = {
 	.show = blk_mq_hw_sysfs_cpus_show,
 };
 
-static const struct attribute *const default_hw_ctx_attrs[] = {
+__unsafe static const struct attribute *__safec_nullable default_hw_ctx_attrs[] = {
 	&blk_mq_hw_sysfs_nr_tags.attr,
 	&blk_mq_hw_sysfs_nr_reserved_tags.attr,
 	&blk_mq_hw_sysfs_cpus.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(default_hw_ctx);
+__unsafe static const struct attribute_group default_hw_ctx_group = {
+	.attrs_const = default_hw_ctx_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable default_hw_ctx_groups[] = {
+	&default_hw_ctx_group,
+	NULL,
+};
 
 static const struct sysfs_ops blk_mq_hw_sysfs_ops = {
 	.show	= blk_mq_hw_sysfs_show,
@@ -143,14 +155,22 @@ static const struct kobj_type blk_mq_hw_ktype = {
 static void blk_mq_unregister_hctx(struct blk_mq_hw_ctx *hctx)
 {
 	struct blk_mq_ctx *ctx;
+	struct blk_mq_ctx *__single __safec_nullable *__bidi_indexable ctxs;
 	int i;
 
 	if (!hctx->nr_ctx)
 		return;
 
-	hctx_for_each_ctx(hctx, ctx, i)
-		if (ctx->kobj.state_in_sysfs)
+	__unsafe {
+		ctxs = __unsafe_forge_bidi_indexable(struct blk_mq_ctx *__single __safec_nullable *,
+						     hctx->ctxs,
+						     hctx->nr_ctx * sizeof(*hctx->ctxs));
+	}
+	for (i = 0; i < hctx->nr_ctx; i++) {
+		ctx = ctxs[i];
+		if (ctx && ctx->kobj.state_in_sysfs)
 			kobject_del(&ctx->kobj);
+	}
 
 	if (hctx->kobj.state_in_sysfs)
 		kobject_del(&hctx->kobj);
@@ -160,6 +180,7 @@ static int blk_mq_register_hctx(struct blk_mq_hw_ctx *hctx)
 {
 	struct request_queue *q = hctx->queue;
 	struct blk_mq_ctx *ctx;
+	struct blk_mq_ctx *__single __safec_nullable *__bidi_indexable ctxs;
 	int i, j, ret;
 
 	if (!hctx->nr_ctx)
@@ -169,7 +190,15 @@ static int blk_mq_register_hctx(struct blk_mq_hw_ctx *hctx)
 	if (ret)
 		return ret;
 
-	hctx_for_each_ctx(hctx, ctx, i) {
+	__unsafe {
+		ctxs = __unsafe_forge_bidi_indexable(struct blk_mq_ctx *__single __safec_nullable *,
+						     hctx->ctxs,
+						     hctx->nr_ctx * sizeof(*hctx->ctxs));
+	}
+	for (i = 0; i < hctx->nr_ctx; i++) {
+		ctx = ctxs[i];
+		if (!ctx)
+			continue;
 		ret = kobject_add(&ctx->kobj, &hctx->kobj, "cpu%u", ctx->cpu);
 		if (ret)
 			goto out;
@@ -177,8 +206,9 @@ static int blk_mq_register_hctx(struct blk_mq_hw_ctx *hctx)
 
 	return 0;
 out:
-	hctx_for_each_ctx(hctx, ctx, j) {
-		if (j < i)
+	for (j = 0; j < i; j++) {
+		ctx = ctxs[j];
+		if (ctx)
 			kobject_del(&ctx->kobj);
 	}
 	kobject_del(&hctx->kobj);

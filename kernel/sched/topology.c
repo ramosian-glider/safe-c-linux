@@ -68,11 +68,16 @@ static int __init sched_debug_setup(char *str)
 early_param("sched_verbose", sched_debug_setup);
 
 #ifdef CONFIG_SCHED_SMT
-static bool sched_smt_asym_packing __read_mostly;
+__unsafe static bool sched_smt_asym_packing __read_mostly;
 
 static int __init setup_sched_smt_asym_packing(char *str)
 {
-	if (strcmp(str, "on"))
+	int is_on;
+
+	__unsafe {
+		is_on = !strcmp(str, "on");
+	}
+	if (!is_on)
 		return 0;
 
 	sched_smt_asym_packing = true;
@@ -931,7 +936,8 @@ static int init_rootdomain(struct root_domain *rd)
 #ifdef HAVE_RT_PUSH_IPI
 	rd->rto_cpu = -1;
 	raw_spin_lock_init(&rd->rto_lock);
-	rd->rto_push_work = IRQ_WORK_INIT_HARD(rto_push_irq_work_func);
+	init_irq_work(&rd->rto_push_work, rto_push_irq_work_func);
+	rd->rto_push_work.node.u_flags = IRQ_WORK_HARD_IRQ;
 #endif
 
 	rd->visit_cookie = 0;
@@ -1027,7 +1033,7 @@ __unsafe static inline void safec_kfree_sd(struct sched_domain *sd)
 	kfree(sd);
 }
 
-static void destroy_sched_domain(struct sched_domain *sd)
+__unsafe static void destroy_sched_domain(struct sched_domain *sd)
 {
 	/*
 	 * A normal sched domain may have multiple group references, an
@@ -1483,7 +1489,7 @@ int sysctl_sched_cache_user = 1;
  * to fill in the bottom domain's llc_bytes once the cache attributes
  * are available.
  */
-static unsigned long get_effective_llc_bytes(int cpu,
+__unsafe static unsigned long get_effective_llc_bytes(int cpu,
 					     struct sched_domain *sd)
 {
 	struct cacheinfo *ci;
@@ -1500,7 +1506,21 @@ static unsigned long get_effective_llc_bytes(int cpu,
 	return div_u64((u64)ci->size * sd->span_weight, hw_weight);
 }
 
-static bool alloc_sd_llc(const struct cpumask *cpu_map,
+__unsafe static __always_inline void
+safec_assign_llc_counts(struct sched_domain *sd, unsigned int *p, int max_cnt)
+{
+	sd->llc_max = max_cnt;
+	sd->llc_counts = __unsafe_forge_bidi_indexable(unsigned int *, p,
+						       max_cnt * sizeof(unsigned int));
+}
+
+__unsafe static __always_inline unsigned int *__safec_nullable
+safec_kcalloc_uint_node(size_t n, gfp_t flags, int node)
+{
+	return kcalloc_node(n, sizeof(unsigned int), flags, node);
+}
+
+__unsafe static bool alloc_sd_llc(const struct cpumask *cpu_map,
 			 struct s_data *d)
 {
 	struct sched_domain *sd, *top_llc, *parent;
@@ -1512,8 +1532,7 @@ static bool alloc_sd_llc(const struct cpumask *cpu_map,
 		if (!sd)
 			goto err;
 
-		p = kcalloc_node(max_lid + 1, sizeof(unsigned int),
-				 GFP_KERNEL, cpu_to_node(i));
+		p = safec_kcalloc_uint_node(max_lid + 1, GFP_KERNEL, cpu_to_node(i));
 		if (!p)
 			goto err;
 
@@ -1528,8 +1547,7 @@ static bool alloc_sd_llc(const struct cpumask *cpu_map,
 			top_llc = parent;
 
 		if (top_llc->flags & SD_SHARE_LLC) {
-			sd->llc_max = max_lid + 1;
-			sd->llc_counts = p;
+			safec_assign_llc_counts(sd, p, max_lid + 1);
 			sd->llc_bytes = get_effective_llc_bytes(i, top_llc);
 		} else {
 			/* avoid memory leak */
@@ -1608,7 +1626,7 @@ void sched_cache_active_set(void)
  * and does not populates the per-CPU struct cpu_cacheinfo array
  * that get_cpu_cacheinfo_llc() reads.
  */
-void sched_update_llc_bytes(const struct cpumask *cpus)
+__unsafe void sched_update_llc_bytes(const struct cpumask *cpus)
 {
 	struct sched_domain *sd, *sdp;
 	unsigned int i;
@@ -1655,7 +1673,7 @@ static void sched_cache_set(bool has_multi_llcs)
 	_sched_cache_active_set();
 }
 #else
-static bool alloc_sd_llc(const struct cpumask *cpu_map,
+__unsafe static bool alloc_sd_llc(const struct cpumask *cpu_map,
 			 struct s_data *d)
 {
 	return false;
@@ -2789,7 +2807,7 @@ int cpu_cluster_flags(void)
 	return SD_CLUSTER | SD_SHARE_LLC;
 }
 
-const struct cpumask *tl_cls_mask(struct sched_domain_topology_level *tl, int cpu)
+__unsafe const struct cpumask *tl_cls_mask(struct sched_domain_topology_level *tl, int cpu)
 {
 	return cpu_clustergroup_mask(cpu);
 }
@@ -2801,7 +2819,7 @@ int cpu_core_flags(void)
 	return SD_SHARE_LLC;
 }
 
-const struct cpumask *tl_mc_mask(struct sched_domain_topology_level *tl, int cpu)
+__unsafe const struct cpumask *tl_mc_mask(struct sched_domain_topology_level *tl, int cpu)
 {
 	return cpu_coregroup_mask(cpu);
 }

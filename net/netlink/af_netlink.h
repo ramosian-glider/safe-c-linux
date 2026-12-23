@@ -73,7 +73,7 @@ struct netlink_table {
 	int			registered;
 };
 
-extern struct netlink_table *nl_table;
+extern struct netlink_table *__safec_nullable nl_table;
 extern rwlock_t nl_table_lock;
 
 #endif

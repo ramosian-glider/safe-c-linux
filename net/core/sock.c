@@ -361,7 +361,7 @@ void sk_error_report(struct sock *sk)
 }
 EXPORT_SYMBOL(sk_error_report);
 
-int sock_get_timeout(long timeo, void *optval, bool old_timeval)
+__unsafe int sock_get_timeout(long timeo, void *optval, bool old_timeval)
 {
 	struct __kernel_sock_timeval tv;
 
@@ -425,7 +425,7 @@ int sock_copy_user_timeval(struct __kernel_sock_timeval *tv,
 }
 EXPORT_SYMBOL(sock_copy_user_timeval);
 
-static int sock_set_timeout(long *timeo_p, sockptr_t optval, int optlen,
+__unsafe static int sock_set_timeout(long *timeo_p, sockptr_t optval, int optlen,
 			    bool old_timeval)
 {
 	struct __kernel_sock_timeval tv;
@@ -487,7 +487,7 @@ static void sock_disable_timestamp(struct sock *sk, unsigned long flags)
 }
 
 
-int __sock_queue_rcv_skb(struct sock *sk, struct sk_buff *skb)
+__unsafe int __sock_queue_rcv_skb(struct sock *sk, struct sk_buff *skb)
 {
 	unsigned long flags;
 	struct sk_buff_head *list = &sk->sk_receive_queue;
@@ -543,7 +543,7 @@ sock_queue_rcv_skb_reason(struct sock *sk, struct sk_buff *skb)
 }
 EXPORT_SYMBOL(sock_queue_rcv_skb_reason);
 
-int __sk_receive_skb(struct sock *sk, struct sk_buff *skb,
+__unsafe int __sk_receive_skb(struct sock *sk, struct sk_buff *skb,
 		     const int nested, unsigned int trim_cap, bool refcounted)
 {
 	enum skb_drop_reason reason;
@@ -599,7 +599,7 @@ INDIRECT_CALLABLE_DECLARE(struct dst_entry *ip6_dst_check(struct dst_entry *,
 							  u32));
 INDIRECT_CALLABLE_DECLARE(struct dst_entry *ipv4_dst_check(struct dst_entry *,
 							   u32));
-struct dst_entry *__sk_dst_check(struct sock *sk, u32 cookie)
+__unsafe struct dst_entry *__sk_dst_check(struct sock *sk, u32 cookie)
 {
 	struct dst_entry *dst = __sk_dst_get(sk);
 
@@ -617,7 +617,7 @@ struct dst_entry *__sk_dst_check(struct sock *sk, u32 cookie)
 }
 EXPORT_SYMBOL(__sk_dst_check);
 
-struct dst_entry *sk_dst_check(struct sock *sk, u32 cookie)
+__unsafe struct dst_entry *sk_dst_check(struct sock *sk, u32 cookie)
 {
 	struct dst_entry *dst = sk_dst_get(sk);
 
@@ -677,7 +677,7 @@ int sock_bindtoindex(struct sock *sk, int ifindex, bool lock_sk)
 }
 EXPORT_SYMBOL(sock_bindtoindex);
 
-static int sock_setbindtodevice(struct sock *sk, sockptr_t optval, int optlen)
+__unsafe static int sock_setbindtodevice(struct sock *sk, sockptr_t optval, int optlen)
 {
 	int ret = -ENOPROTOOPT;
 #ifdef CONFIG_NETDEVICES
@@ -859,7 +859,7 @@ static int sock_timestamping_bind_phc(struct sock *sk, int phc_index)
 	struct net *net = sock_net(sk);
 	struct net_device *dev = NULL;
 	bool match = false;
-	int *vclock_index;
+	int *__single vclock_index;
 	int i, num;
 
 	if (sk->sk_bound_dev_if)
@@ -874,9 +874,11 @@ static int sock_timestamping_bind_phc(struct sock *sk, int phc_index)
 	dev_put(dev);
 
 	for (i = 0; i < num; i++) {
-		if (*(vclock_index + i) == phc_index) {
-			match = true;
-			break;
+		__unsafe {
+			if (*((int *__unsafe_indexable)vclock_index + i) == phc_index) {
+				match = true;
+				break;
+			}
 		}
 	}
 
@@ -1738,10 +1740,10 @@ static int groups_to_user(sockptr_t dst, const struct group_info *src)
 }
 
 /* Hand out a pidfd for @type of the socket's peer via SO_PEERPIDFD*. */
-static int sk_getsockopt_peerpidfd(struct sock *sk, enum pid_type type,
+__unsafe static int sk_getsockopt_peerpidfd(struct sock *sk, enum pid_type type,
 				   sockptr_t optval, sockptr_t optlen, int len)
 {
-	struct file *pidfd_file = NULL;
+	struct file *__single pidfd_file = NULL;
 	unsigned int flags = 0;
 	struct pid *peer_pid;
 	int pidfd;
@@ -1783,7 +1785,7 @@ static int sk_getsockopt_peerpidfd(struct sock *sk, enum pid_type type,
 	return 0;
 }
 
-int sk_getsockopt(struct sock *sk, int level, int optname,
+__unsafe int sk_getsockopt(struct sock *sk, int level, int optname,
 		  sockptr_t optval, sockptr_t optlen)
 {
 	struct socket *sock = sk->sk_socket;
@@ -2213,7 +2215,7 @@ lenout:
  *
  * (We also register the sk_lock with the lock validator.)
  */
-static inline void sock_lock_init(struct sock *sk)
+__unsafe static inline void sock_lock_init(struct sock *sk)
 {
 	sk_owner_clear(sk);
 
@@ -2238,7 +2240,7 @@ static inline void sock_lock_init(struct sock *sk)
  * even temporarily, because of RCU lookups. sk_node should also be left as is.
  * We must not copy fields between sk_dontcopy_begin and sk_dontcopy_end
  */
-static void sock_copy(struct sock *nsk, const struct sock *osk)
+__unsafe static void sock_copy(struct sock *nsk, const struct sock *osk)
 {
 	const struct proto *prot = READ_ONCE(osk->sk_prot);
 #ifdef CONFIG_SECURITY_NETWORK
@@ -2256,9 +2258,21 @@ static void sock_copy(struct sock *nsk, const struct sock *osk)
 
 	memcpy(nsk, osk, offsetof(struct sock, sk_dontcopy_begin));
 
-	unsafe_memcpy(&nsk->sk_dontcopy_end, &osk->sk_dontcopy_end,
-		      prot->obj_size - offsetof(struct sock, sk_dontcopy_end),
-		      /* alloc is larger than struct, see sk_prot_alloc() */);
+	{
+		size_t tail_len = prot->obj_size - offsetof(struct sock, sk_dontcopy_end);
+#ifdef __SAFE_C__
+		void *__bidi_indexable dst = __unsafe_forge_bidi_indexable(
+			void *, &nsk->sk_dontcopy_end, tail_len);
+		const void *__bidi_indexable src = __unsafe_forge_bidi_indexable(
+			const void *, &osk->sk_dontcopy_end, tail_len);
+
+		memcpy(dst, src, tail_len);
+#else
+		unsafe_memcpy(&nsk->sk_dontcopy_end, &osk->sk_dontcopy_end,
+			      tail_len,
+			      /* alloc is larger than struct, see sk_prot_alloc() */);
+#endif
+	}
 
 #ifdef CONFIG_SECURITY_NETWORK
 	nsk->sk_security = sptr;
@@ -2266,10 +2280,10 @@ static void sock_copy(struct sock *nsk, const struct sock *osk)
 #endif
 }
 
-static struct sock *sk_prot_alloc(struct proto *prot, gfp_t priority,
+__unsafe static struct sock *__safec_nullable sk_prot_alloc(struct proto *prot, gfp_t priority,
 		int family)
 {
-	struct sock *sk;
+	struct sock *__single sk;
 	struct kmem_cache *slab;
 
 	slab = prot->slab;
@@ -2302,7 +2316,7 @@ out_free:
 	return NULL;
 }
 
-static void sk_prot_free(struct proto *prot, struct sock *sk)
+__unsafe static void sk_prot_free(struct proto *prot, struct sock *sk)
 {
 	struct kmem_cache *slab;
 	struct module *owner;
@@ -2331,7 +2345,7 @@ static void sk_prot_free(struct proto *prot, struct sock *sk)
  *	@prot: struct proto associated with this new sock instance
  *	@kern: is this to be a kernel socket?
  */
-struct sock *sk_alloc(struct net *net, int family, gfp_t priority,
+__unsafe struct sock *sk_alloc(struct net *net, int family, gfp_t priority,
 		      struct proto *prot, int kern)
 {
 	struct sock *sk;
@@ -2378,7 +2392,7 @@ EXPORT_SYMBOL(sk_alloc);
 /* Sockets having SOCK_RCU_FREE will call this function after one RCU
  * grace period. This is the case for UDP sockets and TCP listeners.
  */
-static void __sk_destruct(struct rcu_head *head)
+__unsafe static void __sk_destruct(struct rcu_head *head)
 {
 	struct sock *sk = container_of(head, struct sock, sk_rcu);
 	struct net *net = sock_net(sk);
@@ -2435,7 +2449,7 @@ void sk_net_refcnt_upgrade(struct sock *sk)
 }
 EXPORT_SYMBOL_GPL(sk_net_refcnt_upgrade);
 
-void sk_destruct(struct sock *sk)
+__unsafe void sk_destruct(struct sock *sk)
 {
 	bool use_call_rcu = sock_flag(sk, SOCK_RCU_FREE);
 
@@ -2508,7 +2522,7 @@ static void sk_init_common(struct sock *sk)
  * If @lock is true, the clone is locked by bh_lock_sock(), and
  * caller must unlock socket even in error path by bh_unlock_sock().
  */
-struct sock *sk_clone(const struct sock *sk, const gfp_t priority,
+__unsafe struct sock *sk_clone(const struct sock *sk, const gfp_t priority,
 		      bool lock)
 {
 	struct proto *prot = READ_ONCE(sk->sk_prot);
@@ -2772,7 +2786,7 @@ void __sock_wfree(struct sk_buff *skb)
 EXPORT_SYMBOL_GPL(__sock_wfree);
 #endif
 
-void skb_set_owner_w(struct sk_buff *skb, struct sock *sk)
+__unsafe void skb_set_owner_w(struct sk_buff *skb, struct sock *sk)
 {
 	int old_wmem;
 
@@ -2801,7 +2815,7 @@ void skb_set_owner_w(struct sk_buff *skb, struct sock *sk)
 }
 EXPORT_SYMBOL(skb_set_owner_w);
 
-static bool can_skb_orphan_partial(const struct sk_buff *skb)
+__unsafe static bool can_skb_orphan_partial(const struct sk_buff *skb)
 {
 	/* Drivers depend on in-order delivery for crypto offload,
 	 * partial orphan breaks out-of-order-OK logic.
@@ -2858,7 +2872,7 @@ EXPORT_SYMBOL(sock_efree);
  * not be held, e.g. for listen sockets.
  */
 #ifdef CONFIG_INET
-void sock_pfree(struct sk_buff *skb)
+__unsafe void sock_pfree(struct sk_buff *skb)
 {
 	struct sock *sk = skb->sk;
 
@@ -2879,7 +2893,7 @@ EXPORT_SYMBOL(sock_pfree);
 /*
  * Allocate a skb from the socket's send buffer.
  */
-struct sk_buff *sock_wmalloc(struct sock *sk, unsigned long size, int force,
+__unsafe struct sk_buff *sock_wmalloc(struct sock *sk, unsigned long size, int force,
 			     gfp_t priority)
 {
 	if (force ||
@@ -2902,7 +2916,7 @@ static void sock_ofree(struct sk_buff *skb)
 	atomic_sub(skb->truesize, &sk->sk_omem_alloc);
 }
 
-struct sk_buff *sock_omalloc(struct sock *sk, unsigned long size,
+__unsafe struct sk_buff *sock_omalloc(struct sock *sk, unsigned long size,
 			     gfp_t priority)
 {
 	struct sk_buff *skb;
@@ -2925,7 +2939,7 @@ struct sk_buff *sock_omalloc(struct sock *sk, unsigned long size,
 /*
  * Allocate a memory block from the socket's option memory buffer.
  */
-void *sock_kmalloc(struct sock *sk, int size, gfp_t priority)
+__unsafe void *sock_kmalloc(struct sock *sk, int size, gfp_t priority)
 {
 	int optmem_max = READ_ONCE(sock_net(sk)->core.sysctl_optmem_max);
 
@@ -2952,7 +2966,7 @@ EXPORT_SYMBOL(sock_kmalloc);
 void *sock_kmemdup(struct sock *sk, const void *src,
 		   int size, gfp_t priority)
 {
-	void *mem;
+	void *__single mem;
 
 	mem = sock_kmalloc(sk, size, priority);
 	if (mem)
@@ -3063,7 +3077,7 @@ static long sock_wait_for_wmem(struct sock *sk, long timeo)
  *	Generic send/receive buffer handlers
  */
 
-struct sk_buff *sock_alloc_send_pskb(struct sock *sk, unsigned long header_len,
+__unsafe struct sk_buff *sock_alloc_send_pskb(struct sock *sk, unsigned long header_len,
 				     unsigned long data_len, int noblock,
 				     int *errcode, int max_page_order)
 {
@@ -3107,7 +3121,7 @@ failure:
 }
 EXPORT_SYMBOL(sock_alloc_send_pskb);
 
-int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
+__unsafe int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 		     struct sockcm_cookie *sockc)
 {
 	u32 tsflags;
@@ -3121,14 +3135,14 @@ int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 			return -EPERM;
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u32)))
 			return -EINVAL;
-		sockc->mark = *(u32 *)CMSG_DATA(cmsg);
+		sockc->mark = *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)));
 		break;
 	case SO_TIMESTAMPING_OLD:
 	case SO_TIMESTAMPING_NEW:
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u32)))
 			return -EINVAL;
 
-		tsflags = *(u32 *)CMSG_DATA(cmsg);
+		tsflags = *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)));
 		if (tsflags & ~SOF_TIMESTAMPING_TX_RECORD_MASK)
 			return -EINVAL;
 
@@ -3145,7 +3159,7 @@ int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u64)))
 			return -EINVAL;
 
-		txtime = get_unaligned((u64 *)CMSG_DATA(cmsg));
+		txtime = get_unaligned((u64 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr))));
 
 		/* Allow sending without a delivery time: zero special case */
 		if (!txtime) {
@@ -3180,7 +3194,7 @@ int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 			return -EINVAL;
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u32)))
 			return -EINVAL;
-		sockc->ts_opt_id = *(u32 *)CMSG_DATA(cmsg);
+		sockc->ts_opt_id = *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)));
 		sockc->tsflags |= SOCKCM_FLAG_TS_OPT_ID;
 		break;
 	/* SCM_RIGHTS and SCM_CREDENTIALS are semantically in SOL_UNIX. */
@@ -3190,14 +3204,14 @@ int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 	case SO_PRIORITY:
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u32)))
 			return -EINVAL;
-		if (!sk_set_prio_allowed(sk, *(u32 *)CMSG_DATA(cmsg)))
+		if (!sk_set_prio_allowed(sk, *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)))))
 			return -EPERM;
-		sockc->priority = *(u32 *)CMSG_DATA(cmsg);
+		sockc->priority = *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)));
 		break;
 	case SCM_DEVMEM_DMABUF:
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(u32)))
 			return -EINVAL;
-		sockc->dmabuf_id = *(u32 *)CMSG_DATA(cmsg);
+		sockc->dmabuf_id = *(u32 *)((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)));
 		break;
 	default:
 		return -EINVAL;
@@ -3206,13 +3220,15 @@ int __sock_cmsg_send(struct sock *sk, struct cmsghdr *cmsg,
 }
 EXPORT_SYMBOL(__sock_cmsg_send);
 
-int sock_cmsg_send(struct sock *sk, struct msghdr *msg,
+__unsafe int sock_cmsg_send(struct sock *sk, struct msghdr *msg,
 		   struct sockcm_cookie *sockc)
 {
-	struct cmsghdr *cmsg;
+	struct cmsghdr *__single cmsg;
 	int ret;
 
-	for_each_cmsghdr(cmsg, msg) {
+	for (cmsg = __unsafe_forge_single(struct cmsghdr *, CMSG_FIRSTHDR(msg));
+	     cmsg;
+	     cmsg = __unsafe_forge_single(struct cmsghdr *, CMSG_NXTHDR(msg, cmsg))) {
 		if (!CMSG_OK(msg, cmsg))
 			return -EINVAL;
 		if (cmsg->cmsg_level != SOL_SOCKET)
@@ -3306,7 +3322,7 @@ bool sk_page_frag_refill(struct sock *sk, struct page_frag *pfrag)
 }
 EXPORT_SYMBOL(sk_page_frag_refill);
 
-static void __lock_sock(struct sock *sk)
+__unsafe static void __lock_sock(struct sock *sk)
 	__releases(&sk->sk_lock.slock)
 	__acquires(&sk->sk_lock.slock)
 {
@@ -3324,7 +3340,7 @@ static void __lock_sock(struct sock *sk)
 	finish_wait(&sk->sk_lock.wq, &wait);
 }
 
-void __release_sock(struct sock *sk)
+__unsafe void __release_sock(struct sock *sk)
 	__releases(&sk->sk_lock.slock)
 	__acquires(&sk->sk_lock.slock)
 {
@@ -3359,7 +3375,7 @@ void __release_sock(struct sock *sk)
 	sk->sk_backlog.len = 0;
 }
 
-void __sk_flush_backlog(struct sock *sk)
+__unsafe void __sk_flush_backlog(struct sock *sk)
 {
 	spin_lock_bh(&sk->sk_lock.slock);
 	__release_sock(sk);
@@ -3577,7 +3593,7 @@ void __sk_mem_reclaim(struct sock *sk, int amount)
 }
 EXPORT_SYMBOL(__sk_mem_reclaim);
 
-void __sk_charge(struct sock *sk, gfp_t gfp)
+__unsafe void __sk_charge(struct sock *sk, gfp_t gfp)
 {
 	int amt;
 
@@ -3723,7 +3739,10 @@ static void sock_def_error_report(struct sock *sk)
 	rcu_read_lock();
 	wq = rcu_dereference(sk->sk_wq);
 	if (skwq_has_sleeper(wq))
-		wake_up_interruptible_poll(&wq->wait, EPOLLERR);
+		__unsafe {
+			__wake_up(&wq->wait, TASK_INTERRUPTIBLE, 1,
+				  __unsafe_forge_single(void *, poll_to_key(EPOLLERR)));
+		}
 	sk_wake_async_rcu(sk, SOCK_WAKE_IO, POLL_ERR);
 	rcu_read_unlock();
 }
@@ -3737,8 +3756,12 @@ void sock_def_readable(struct sock *sk)
 	rcu_read_lock();
 	wq = rcu_dereference(sk->sk_wq);
 	if (skwq_has_sleeper(wq))
-		wake_up_interruptible_sync_poll(&wq->wait, EPOLLIN | EPOLLPRI |
-						EPOLLRDNORM | EPOLLRDBAND);
+		__unsafe {
+			__wake_up_sync_key(&wq->wait, TASK_INTERRUPTIBLE,
+					   __unsafe_forge_single(void *,
+						poll_to_key(EPOLLIN | EPOLLPRI |
+							    EPOLLRDNORM | EPOLLRDBAND)));
+		}
 	sk_wake_async_rcu(sk, SOCK_WAKE_WAITD, POLL_IN);
 	rcu_read_unlock();
 }
@@ -3755,8 +3778,12 @@ static void sock_def_write_space(struct sock *sk)
 	if (sock_writeable(sk)) {
 		wq = rcu_dereference(sk->sk_wq);
 		if (skwq_has_sleeper(wq))
-			wake_up_interruptible_sync_poll(&wq->wait, EPOLLOUT |
-						EPOLLWRNORM | EPOLLWRBAND);
+			__unsafe {
+				__wake_up_sync_key(&wq->wait, TASK_INTERRUPTIBLE,
+						   __unsafe_forge_single(void *,
+							poll_to_key(EPOLLOUT |
+								    EPOLLWRNORM | EPOLLWRBAND)));
+			}
 
 		/* Should agree with poll, otherwise some programs break */
 		sk_wake_async_rcu(sk, SOCK_WAKE_SPACE, POLL_OUT);
@@ -3780,8 +3807,12 @@ static void sock_def_write_space_wfree(struct sock *sk, int wmem_alloc)
 		/* rely on refcount_sub from sock_wfree() */
 		smp_mb__after_atomic();
 		if (wq && waitqueue_active(&wq->wait))
-			wake_up_interruptible_sync_poll(&wq->wait, EPOLLOUT |
-						EPOLLWRNORM | EPOLLWRBAND);
+			__unsafe {
+				__wake_up_sync_key(&wq->wait, TASK_INTERRUPTIBLE,
+						   __unsafe_forge_single(void *,
+							poll_to_key(EPOLLOUT |
+								    EPOLLWRNORM | EPOLLWRBAND)));
+			}
 
 		/* Should agree with poll, otherwise some programs break */
 		sk_wake_async_rcu(sk, SOCK_WAKE_SPACE, POLL_OUT);
@@ -3822,7 +3853,7 @@ void sk_stop_timer_sync(struct sock *sk, struct timer_list *timer)
 }
 EXPORT_SYMBOL(sk_stop_timer_sync);
 
-void sock_init_data_uid(struct socket *sock, struct sock *sk, kuid_t uid)
+__unsafe void sock_init_data_uid(struct socket *sock, struct sock *sk, kuid_t uid)
 {
 	sk_init_common(sk);
 	sk->sk_send_head	=	NULL;
@@ -3903,7 +3934,7 @@ void sock_init_data(struct socket *sock, struct sock *sk)
 }
 EXPORT_SYMBOL(sock_init_data);
 
-void noinline lock_sock_nested(struct sock *sk, int subclass)
+__unsafe void noinline lock_sock_nested(struct sock *sk, int subclass)
 {
 	/* The sk_lock has mutex_lock() semantics here. */
 	mutex_acquire(&sk->sk_lock.dep_map, subclass, 0, _RET_IP_);
@@ -3933,7 +3964,7 @@ void noinline lock_sock_nested(struct sock *sk, int subclass)
 }
 EXPORT_SYMBOL(lock_sock_nested);
 
-void release_sock(struct sock *sk)
+__unsafe void release_sock(struct sock *sk)
 {
 	spin_lock_bh(&sk->sk_lock.slock);
 
@@ -3952,7 +3983,7 @@ void release_sock(struct sock *sk)
 }
 EXPORT_SYMBOL(release_sock);
 
-bool __lock_sock_fast(struct sock *sk) __acquires(&sk->sk_lock.slock)
+__unsafe bool __lock_sock_fast(struct sock *sk) __acquires(&sk->sk_lock.slock)
 {
 	might_sleep();
 	spin_lock_bh(&sk->sk_lock.slock);
@@ -3984,7 +4015,7 @@ bool __lock_sock_fast(struct sock *sk) __acquires(&sk->sk_lock.slock)
 }
 EXPORT_SYMBOL(__lock_sock_fast);
 
-int sock_gettstamp(struct socket *sock, void __user *userstamp,
+__unsafe int sock_gettstamp(struct socket *sock, void __user *userstamp,
 		   bool timeval, bool time32)
 {
 	struct sock *sk = sock->sk;
@@ -4047,7 +4078,7 @@ void sock_enable_timestamp(struct sock *sk, enum sock_flags flag)
 	}
 }
 
-int sock_recv_errqueue(struct sock *sk, struct msghdr *msg, int len,
+__unsafe int sock_recv_errqueue(struct sock *sk, struct msghdr *msg, int len,
 		       int level, int type)
 {
 	struct sock_extended_err ee;
@@ -4156,19 +4187,22 @@ void sk_common_release(struct sock *sk)
 }
 EXPORT_SYMBOL(sk_common_release);
 
-void sk_get_meminfo(const struct sock *sk, u32 *mem)
+__unsafe void sk_get_meminfo(const struct sock *sk, u32 *mem)
 {
-	memset(mem, 0, sizeof(*mem) * SK_MEMINFO_VARS);
+	u32 *__unsafe_indexable m = (u32 *__unsafe_indexable)mem;
 
-	mem[SK_MEMINFO_RMEM_ALLOC] = sk_rmem_alloc_get(sk);
-	mem[SK_MEMINFO_RCVBUF] = READ_ONCE(sk->sk_rcvbuf);
-	mem[SK_MEMINFO_WMEM_ALLOC] = sk_wmem_alloc_get(sk);
-	mem[SK_MEMINFO_SNDBUF] = READ_ONCE(sk->sk_sndbuf);
-	mem[SK_MEMINFO_FWD_ALLOC] = READ_ONCE(sk->sk_forward_alloc);
-	mem[SK_MEMINFO_WMEM_QUEUED] = READ_ONCE(sk->sk_wmem_queued);
-	mem[SK_MEMINFO_OPTMEM] = atomic_read(&sk->sk_omem_alloc);
-	mem[SK_MEMINFO_BACKLOG] = READ_ONCE(sk->sk_backlog.len);
-	mem[SK_MEMINFO_DROPS] = sk_drops_read(sk);
+	memset(__unsafe_forge_bidi_indexable(void *, m, sizeof(*m) * SK_MEMINFO_VARS),
+	       0, sizeof(*m) * SK_MEMINFO_VARS);
+
+	m[SK_MEMINFO_RMEM_ALLOC] = sk_rmem_alloc_get(sk);
+	m[SK_MEMINFO_RCVBUF] = READ_ONCE(sk->sk_rcvbuf);
+	m[SK_MEMINFO_WMEM_ALLOC] = sk_wmem_alloc_get(sk);
+	m[SK_MEMINFO_SNDBUF] = READ_ONCE(sk->sk_sndbuf);
+	m[SK_MEMINFO_FWD_ALLOC] = READ_ONCE(sk->sk_forward_alloc);
+	m[SK_MEMINFO_WMEM_QUEUED] = READ_ONCE(sk->sk_wmem_queued);
+	m[SK_MEMINFO_OPTMEM] = atomic_read(&sk->sk_omem_alloc);
+	m[SK_MEMINFO_BACKLOG] = READ_ONCE(sk->sk_backlog.len);
+	m[SK_MEMINFO_DROPS] = sk_drops_read(sk);
 }
 
 #ifdef CONFIG_PROC_FS
@@ -4198,7 +4232,7 @@ int sock_inuse_get(struct net *net)
 
 EXPORT_SYMBOL_GPL(sock_inuse_get);
 
-static int __net_init sock_inuse_init_net(struct net *net)
+__unsafe static int __net_init sock_inuse_init_net(struct net *net)
 {
 	net->core.prot_inuse = alloc_percpu(struct prot_inuse);
 	if (net->core.prot_inuse == NULL)
@@ -4256,7 +4290,7 @@ static inline void release_proto_idx(struct proto *prot)
 
 #endif
 
-static void tw_prot_cleanup(struct timewait_sock_ops *twsk_prot)
+__unsafe static void tw_prot_cleanup(struct timewait_sock_ops *twsk_prot)
 {
 	if (!twsk_prot)
 		return;
@@ -4266,7 +4300,7 @@ static void tw_prot_cleanup(struct timewait_sock_ops *twsk_prot)
 	twsk_prot->twsk_slab = NULL;
 }
 
-static int tw_prot_init(const struct proto *prot)
+__unsafe static int tw_prot_init(const struct proto *prot)
 {
 	struct timewait_sock_ops *twsk_prot = prot->twsk_prot;
 
@@ -4292,7 +4326,7 @@ static int tw_prot_init(const struct proto *prot)
 	return 0;
 }
 
-static void req_prot_cleanup(struct request_sock_ops *rsk_prot)
+__unsafe static void req_prot_cleanup(struct request_sock_ops *rsk_prot)
 {
 	if (!rsk_prot)
 		return;
@@ -4302,7 +4336,7 @@ static void req_prot_cleanup(struct request_sock_ops *rsk_prot)
 	rsk_prot->slab = NULL;
 }
 
-static int req_prot_init(const struct proto *prot)
+__unsafe static int req_prot_init(const struct proto *prot)
 {
 	struct request_sock_ops *rsk_prot = prot->rsk_prot;
 
@@ -4327,7 +4361,7 @@ static int req_prot_init(const struct proto *prot)
 	return 0;
 }
 
-int proto_register(struct proto *prot, int alloc_slab)
+__unsafe int proto_register(struct proto *prot, int alloc_slab)
 {
 	int ret = -ENOBUFS;
 
@@ -4347,7 +4381,7 @@ int proto_register(struct proto *prot, int alloc_slab)
 			.use_freeptr_offset = !!prot->freeptr_offset,
 		};
 
-		prot->slab = kmem_cache_create(prot->name, prot->obj_size,
+		prot->slab = __kmem_cache_create_args(prot->name, prot->obj_size,
 					&args,
 					SLAB_HWCACHE_ALIGN | SLAB_ACCOUNT |
 					prot->slab_flags);
@@ -4428,14 +4462,14 @@ int sock_load_diag_module(int family, int protocol)
 EXPORT_SYMBOL(sock_load_diag_module);
 
 #ifdef CONFIG_PROC_FS
-static void *proto_seq_start(struct seq_file *seq, loff_t *pos)
+__unsafe static void *proto_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(proto_list_mutex)
 {
 	mutex_lock(&proto_list_mutex);
 	return seq_list_start_head(&proto_list, *pos);
 }
 
-static void *proto_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+__unsafe static void *proto_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	return seq_list_next(v, &proto_list, pos);
 }
@@ -4455,13 +4489,13 @@ static long sock_prot_memory_allocated(struct proto *proto)
 	return proto->memory_allocated != NULL ? proto_memory_allocated(proto) : -1L;
 }
 
-static const char *sock_prot_memory_pressure(struct proto *proto)
+__unsafe static const char *sock_prot_memory_pressure(struct proto *proto)
 {
 	return proto->memory_pressure != NULL ?
 	proto_memory_pressure(proto) ? "yes" : "no" : "NI";
 }
 
-static void proto_seq_printf(struct seq_file *seq, struct proto *proto)
+__unsafe static void proto_seq_printf(struct seq_file *seq, struct proto *proto)
 {
 
 	seq_printf(seq, "%-9s %4u %6d  %6ld   %-3s %6u   %-3s  %-10s "
@@ -4519,7 +4553,7 @@ static const struct seq_operations proto_seq_ops = {
 	.show   = proto_seq_show,
 };
 
-static __net_init int proto_init_net(struct net *net)
+__unsafe static __net_init int proto_init_net(struct net *net)
 {
 	if (!proc_create_net("protocols", 0444, net->proc_net, &proto_seq_ops,
 			sizeof(struct seq_net_private)))
@@ -4549,9 +4583,9 @@ subsys_initcall(proto_init);
 #endif /* PROC_FS */
 
 #ifdef CONFIG_NET_RX_BUSY_POLL
-bool sk_busy_loop_end(void *p, unsigned long start_time)
+__unsafe bool sk_busy_loop_end(void *p, unsigned long start_time)
 {
-	struct sock *sk = p;
+	struct sock *__single sk = p;
 
 	if (!skb_queue_empty_lockless(&sk->sk_receive_queue))
 		return true;
@@ -4574,7 +4608,7 @@ int sock_bind_add(struct sock *sk, struct sockaddr_unsized *addr, int addr_len)
 EXPORT_SYMBOL(sock_bind_add);
 
 /* Copy 'size' bytes from userspace and return `size` back to userspace */
-int sock_ioctl_inout(struct sock *sk, unsigned int cmd,
+__unsafe int sock_ioctl_inout(struct sock *sk, unsigned int cmd,
 		     void __user *arg, void *karg, size_t size)
 {
 	int ret;
@@ -4633,7 +4667,7 @@ int sk_ioctl(struct sock *sk, unsigned int cmd, void __user *arg)
 }
 EXPORT_SYMBOL(sk_ioctl);
 
-static int __init sock_struct_check(void)
+__unsafe static int __init sock_struct_check(void)
 {
 	CACHELINE_ASSERT_GROUP_MEMBER(struct sock, sock_write_rx, sk_drops);
 	CACHELINE_ASSERT_GROUP_MEMBER(struct sock, sock_write_rx, sk_peek_off);

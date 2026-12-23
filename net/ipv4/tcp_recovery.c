@@ -63,31 +63,33 @@ static void tcp_rack_detect_loss(struct sock *sk, u32 *reo_timeout)
 
 	*reo_timeout = 0;
 	reo_wnd = tcp_rack_reo_wnd(sk);
-	list_for_each_entry_safe(skb, n, &tp->tsorted_sent_queue,
-				 tcp_tsorted_anchor) {
-		struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
-		s32 remaining;
+	__unsafe {
+		list_for_each_entry_safe(skb, n, &tp->tsorted_sent_queue,
+					 tcp_tsorted_anchor) {
+			struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
+			s32 remaining;
 
-		/* Skip ones marked lost but not yet retransmitted */
-		if ((scb->sacked & TCPCB_LOST) &&
-		    !(scb->sacked & TCPCB_SACKED_RETRANS))
-			continue;
+			/* Skip ones marked lost but not yet retransmitted */
+			if ((scb->sacked & TCPCB_LOST) &&
+			    !(scb->sacked & TCPCB_SACKED_RETRANS))
+				continue;
 
-		if (!tcp_skb_sent_after(tp->rack.mstamp,
-					tcp_skb_timestamp_us(skb),
-					tp->rack.end_seq, scb->end_seq))
-			break;
+			if (!tcp_skb_sent_after(tp->rack.mstamp,
+						tcp_skb_timestamp_us(skb),
+						tp->rack.end_seq, scb->end_seq))
+				break;
 
-		/* A packet is lost if it has not been s/acked beyond
-		 * the recent RTT plus the reordering window.
-		 */
-		remaining = tcp_rack_skb_timeout(tp, skb, reo_wnd);
-		if (remaining <= 0) {
-			tcp_mark_skb_lost(sk, skb);
-			list_del_init(&skb->tcp_tsorted_anchor);
-		} else {
-			/* Record maximum wait time */
-			*reo_timeout = max_t(u32, *reo_timeout, remaining);
+			/* A packet is lost if it has not been s/acked beyond
+			 * the recent RTT plus the reordering window.
+			 */
+			remaining = tcp_rack_skb_timeout(tp, skb, reo_wnd);
+			if (remaining <= 0) {
+				tcp_mark_skb_lost(sk, skb);
+				list_del_init(&skb->tcp_tsorted_anchor);
+			} else {
+				/* Record maximum wait time */
+				*reo_timeout = max_t(u32, *reo_timeout, remaining);
+			}
 		}
 	}
 }
@@ -124,8 +126,17 @@ void tcp_rack_reo_timeout(struct sock *sk)
 	tcp_rack_detect_loss(sk, &timeout);
 	if (prior_inflight != tcp_packets_in_flight(tp)) {
 		if (inet_csk(sk)->icsk_ca_state != TCP_CA_Recovery) {
+			void (*__safec_nullable cc_fn)(struct sock *sk, u32 ack,
+						       int flag,
+						       const struct rate_sample *rs);
+
 			tcp_enter_recovery(sk, false);
-			if (!inet_csk(sk)->icsk_ca_ops->cong_control)
+#ifdef __SAFE_C__
+			__unsafe { cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control; }
+#else
+			cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control;
+#endif
+			if (!cc_fn)
 				tcp_cwnd_reduction(sk, 1, tp->lost - lost, 0);
 		}
 		tcp_xmit_retransmit_queue(sk);
@@ -149,8 +160,10 @@ void tcp_newreno_mark_lost(struct sock *sk, bool snd_una_advanced)
 		struct sk_buff *skb = tcp_rtx_queue_head(sk);
 		u32 mss;
 
-		if (TCP_SKB_CB(skb)->sacked & TCPCB_LOST)
-			return;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->sacked & TCPCB_LOST)
+				return;
+		}
 
 		mss = tcp_skb_mss(skb);
 		if (tcp_skb_pcount(skb) > 1 && skb->len > mss)

@@ -11,19 +11,19 @@ static bool uncore_no_discover;
 module_param(uncore_no_discover, bool, 0);
 MODULE_PARM_DESC(uncore_no_discover, "Don't enable the Intel uncore PerfMon discovery mechanism "
 				     "(default: enable the discovery mechanism).");
-struct intel_uncore_type *empty_uncore[] = { NULL, };
+struct intel_uncore_type *__safec_nullable empty_uncore[] = { NULL, };
 struct intel_uncore_type **uncore_msr_uncores = empty_uncore;
 struct intel_uncore_type **uncore_pci_uncores = empty_uncore;
 struct intel_uncore_type **uncore_mmio_uncores = empty_uncore;
 
 static bool pcidrv_registered;
-struct pci_driver *uncore_pci_driver;
+struct pci_driver *__safec_nullable uncore_pci_driver;
 /* The PCI driver for the device which the uncore doesn't own. */
-struct pci_driver *uncore_pci_sub_driver;
+struct pci_driver *__safec_nullable uncore_pci_sub_driver;
 /* pci bus to socket mapping */
 DEFINE_RAW_SPINLOCK(pci2phy_map_lock);
 struct list_head pci2phy_map_head = LIST_HEAD_INIT(pci2phy_map_head);
-struct pci_extra_dev *uncore_extra_pci_dev;
+struct pci_extra_dev *__safec_nullable uncore_extra_pci_dev;
 int __uncore_max_dies;
 
 /* mask of cpus that collect uncore events */
@@ -112,7 +112,7 @@ static void uncore_free_pcibus_map(void)
 	}
 }
 
-struct pci2phy_map *__find_pci2phy_map(int segment)
+struct pci2phy_map *__safec_nullable __find_pci2phy_map(int segment)
 {
 	struct pci2phy_map *map, *alloc = NULL;
 	int i;
@@ -156,7 +156,7 @@ ssize_t uncore_event_show(struct device *dev,
 	return sprintf(buf, "%s", event->config);
 }
 
-struct intel_uncore_box *uncore_pmu_to_box(struct intel_uncore_pmu *pmu, int cpu)
+struct intel_uncore_box *__safec_nullable uncore_pmu_to_box(struct intel_uncore_pmu *pmu, int cpu)
 {
 	unsigned int dieid = topology_logical_die_id(cpu);
 
@@ -164,7 +164,12 @@ struct intel_uncore_box *uncore_pmu_to_box(struct intel_uncore_pmu *pmu, int cpu
 	 * The unsigned check also catches the '-1' return value for non
 	 * existent mappings in the topology map.
 	 */
-	return dieid < uncore_max_dies() ? pmu->boxes[dieid] : NULL;
+	if (dieid >= uncore_max_dies() || !pmu->boxes)
+		return NULL;
+	__unsafe {
+		return __unsafe_forge_single(struct intel_uncore_box *,
+			((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[dieid]);
+	}
 }
 
 u64 uncore_msr_read_counter(struct intel_uncore_box *box, struct perf_event *event)
@@ -191,18 +196,18 @@ u64 uncore_mmio_read_counter(struct intel_uncore_box *box,
 	if (!uncore_mmio_is_valid_offset(box, event->hw.event_base))
 		return 0;
 
-	return readq(box->io_addr + event->hw.event_base);
+	return readq(uncore_io_ptr(box->io_addr, event->hw.event_base));
 }
 
 /*
  * generic get constraint function for shared match/mask registers.
  */
-struct event_constraint *
+struct event_constraint *__safec_nullable
 uncore_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct intel_uncore_extra_reg *er;
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct hw_perf_event_extra *reg2 = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(&event->hw);
 	unsigned long flags;
 	bool ok = false;
 
@@ -215,7 +220,7 @@ uncore_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 	    (!uncore_box_is_fake(box) && reg1->alloc))
 		return NULL;
 
-	er = &box->shared_regs[reg1->idx];
+	er = uncore_shared_reg(box, reg1->idx);
 	raw_spin_lock_irqsave(&er->lock, flags);
 	if (!atomic_read(&er->ref) ||
 	    (er->config1 == reg1->config && er->config2 == reg2->config)) {
@@ -238,7 +243,7 @@ uncore_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 void uncore_put_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct intel_uncore_extra_reg *er;
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 
 	/*
 	 * Only put constraint if extra reg was actually allocated. Also
@@ -251,7 +256,7 @@ void uncore_put_constraint(struct intel_uncore_box *box, struct perf_event *even
 	if (uncore_box_is_fake(box) || !reg1->alloc)
 		return;
 
-	er = &box->shared_regs[reg1->idx];
+	er = uncore_shared_reg(box, reg1->idx);
 	atomic_dec(&er->ref);
 	reg1->alloc = 0;
 }
@@ -262,7 +267,7 @@ u64 uncore_shared_reg_config(struct intel_uncore_box *box, int idx)
 	unsigned long flags;
 	u64 config;
 
-	er = &box->shared_regs[idx];
+	er = uncore_shared_reg(box, idx);
 
 	raw_spin_lock_irqsave(&er->lock, flags);
 	config = er->config;
@@ -363,7 +368,7 @@ static void uncore_pmu_init_hrtimer(struct intel_uncore_box *box)
 	hrtimer_setup(&box->hrtimer, uncore_pmu_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_HARD);
 }
 
-static struct intel_uncore_box *uncore_alloc_box(struct intel_uncore_type *type,
+static struct intel_uncore_box *__safec_nullable uncore_alloc_box(struct intel_uncore_type *type,
 						 int node)
 {
 	int i, size, numshared = type->num_shared_regs ;
@@ -376,7 +381,7 @@ static struct intel_uncore_box *uncore_alloc_box(struct intel_uncore_type *type,
 		return NULL;
 
 	for (i = 0; i < numshared; i++)
-		raw_spin_lock_init(&box->shared_regs[i].lock);
+		raw_spin_lock_init(&uncore_shared_reg(box, i)->lock);
 
 	uncore_pmu_init_hrtimer(box);
 	box->cpu = -1;
@@ -471,7 +476,7 @@ static void uncore_put_event_constraint(struct intel_uncore_box *box,
 		box->pmu->type->ops->put_constraint(box, event);
 }
 
-static int uncore_assign_events(struct intel_uncore_box *box, int assign[], int n)
+static int uncore_assign_events(struct intel_uncore_box *box, int *__safec_nullable assign, int n)
 {
 	unsigned long used_mask[BITS_TO_LONGS(UNCORE_PMC_IDX_MAX)];
 	struct event_constraint *c;
@@ -497,8 +502,10 @@ static int uncore_assign_events(struct intel_uncore_box *box, int assign[], int 
 			break;
 
 		/* constraint still honored */
-		if (!test_bit(hwc->idx, c->idxmsk))
-			break;
+		__unsafe {
+			if (!test_bit(hwc->idx, c->idxmsk))
+				break;
+		}
 
 		/* not already used */
 		if (test_bit(hwc->idx, used_mask))
@@ -506,12 +513,14 @@ static int uncore_assign_events(struct intel_uncore_box *box, int assign[], int 
 
 		__set_bit(hwc->idx, used_mask);
 		if (assign)
-			assign[i] = hwc->idx;
+			__unsafe { ((int *__unsafe_indexable)assign)[i] = hwc->idx; }
 	}
 	/* slow path */
 	if (i != n)
-		ret = perf_assign_events(box->event_constraint, n,
-					 wmin, wmax, n, assign);
+		__unsafe {
+			ret = perf_assign_events(box->event_constraint, n,
+						 wmin, wmax, n, assign);
+		}
 
 	if (!assign || ret) {
 		for (i = 0; i < n; i++)
@@ -575,7 +584,7 @@ void uncore_pmu_event_stop(struct perf_event *event, int flags)
 	if (__test_and_clear_bit(hwc->idx, box->active_mask)) {
 		uncore_disable_event(box, event);
 		box->n_active--;
-		box->events[hwc->idx] = NULL;
+		__unsafe { box->events[hwc->idx] = NULL; }
 		WARN_ON_ONCE(hwc->state & PERF_HES_STOPPED);
 		hwc->state |= PERF_HES_STOPPED;
 
@@ -774,7 +783,7 @@ static int uncore_pmu_event_init(struct perf_event *event)
 	if (!box || box->cpu < 0)
 		return -EINVAL;
 	event->cpu = box->cpu;
-	event->pmu_private = box;
+	__unsafe { event->pmu_private = box; }
 
 	event->event_caps |= PERF_EV_CAP_READ_ACTIVE_PKG;
 
@@ -866,7 +875,7 @@ static ssize_t uncore_get_attr_cpumask(struct device *dev,
 
 static DEVICE_ATTR(cpumask, S_IRUGO, uncore_get_attr_cpumask, NULL);
 
-static struct attribute *uncore_pmu_attrs[] = {
+static struct attribute *__safec_nullable uncore_pmu_attrs[] = {
 	&dev_attr_cpumask.attr,
 	NULL,
 };
@@ -928,30 +937,36 @@ static int uncore_pmu_register(struct intel_uncore_pmu *pmu)
 	int ret;
 
 	if (!pmu->type->pmu) {
-		pmu->pmu = (struct pmu) {
-			.attr_groups	= pmu->type->attr_groups,
-			.task_ctx_nr	= perf_invalid_context,
-			.pmu_enable	= uncore_pmu_enable,
-			.pmu_disable	= uncore_pmu_disable,
-			.event_init	= uncore_pmu_event_init,
-			.add		= uncore_pmu_event_add,
-			.del		= uncore_pmu_event_del,
-			.start		= uncore_pmu_event_start,
-			.stop		= uncore_pmu_event_stop,
-			.read		= uncore_pmu_event_read,
-			.module		= THIS_MODULE,
-			.capabilities	= PERF_PMU_CAP_NO_EXCLUDE,
-			.attr_update	= pmu->type->attr_update,
-		};
+		__unsafe {
+			pmu->pmu = (struct pmu) {
+				.attr_groups	= pmu->type->attr_groups,
+				.task_ctx_nr	= perf_invalid_context,
+				.pmu_enable	= uncore_pmu_enable,
+				.pmu_disable	= uncore_pmu_disable,
+				.event_init	= uncore_pmu_event_init,
+				.add		= uncore_pmu_event_add,
+				.del		= uncore_pmu_event_del,
+				.start		= uncore_pmu_event_start,
+				.stop		= uncore_pmu_event_stop,
+				.read		= uncore_pmu_event_read,
+				.module		= THIS_MODULE,
+				.capabilities	= PERF_PMU_CAP_NO_EXCLUDE,
+				.attr_update	= pmu->type->attr_update,
+			};
+		}
 	} else {
-		pmu->pmu = *pmu->type->pmu;
+		__unsafe { pmu->pmu = *pmu->type->pmu; }
 		pmu->pmu.attr_groups = pmu->type->attr_groups;
 		pmu->pmu.attr_update = pmu->type->attr_update;
 	}
 
 	uncore_get_pmu_name(pmu);
 
-	ret = perf_pmu_register(&pmu->pmu, pmu->name, -1);
+	__unsafe {
+		ret = perf_pmu_register(&pmu->pmu,
+					__unsafe_null_terminated_from_indexable(pmu->name),
+					-1);
+	}
 	if (!ret)
 		uncore_pmu_set_registered(pmu);
 	return ret;
@@ -971,9 +986,11 @@ static void uncore_free_boxes(struct intel_uncore_pmu *pmu)
 {
 	int die;
 
-	for (die = 0; die < uncore_max_dies(); die++)
-		kfree(pmu->boxes[die]);
-	kfree(pmu->boxes);
+	if (pmu->boxes) {
+		for (die = 0; die < uncore_max_dies(); die++)
+			__unsafe { kfree(((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die]); }
+		kfree(pmu->boxes);
+	}
 }
 
 static void uncore_type_exit(struct intel_uncore_type *type)
@@ -988,9 +1005,15 @@ static void uncore_type_exit(struct intel_uncore_type *type)
 		type->cleanup_extra_boxes(type);
 
 	if (pmu) {
-		for (i = 0; i < type->num_boxes; i++, pmu++) {
-			uncore_pmu_unregister(pmu);
-			uncore_free_boxes(pmu);
+		for (i = 0; i < type->num_boxes; i++) {
+			struct intel_uncore_pmu *p;
+
+			__unsafe {
+				p = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)pmu)[i]);
+			}
+			uncore_pmu_unregister(p);
+			uncore_free_boxes(p);
 		}
 		kfree(type->pmus);
 		type->pmus = NULL;
@@ -1000,10 +1023,16 @@ static void uncore_type_exit(struct intel_uncore_type *type)
 	type->events_group = NULL;
 }
 
-static void uncore_types_exit(struct intel_uncore_type **types)
+static void uncore_types_exit(struct intel_uncore_type *__safec_nullable *__safec_nullable types)
 {
-	for (; *types; types++)
-		uncore_type_exit(*types);
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
+
+	if (!types)
+		return;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++)
+			uncore_type_exit(*t);
+	}
 }
 
 static int __init uncore_type_init(struct intel_uncore_type *type)
@@ -1034,19 +1063,29 @@ static int __init uncore_type_init(struct intel_uncore_type *type)
 	if (type->event_descs) {
 		struct {
 			struct attribute_group group;
-			struct attribute *attrs[];
+			struct attribute *__safec_nullable attrs[];
 		} *attr_group;
-		for (i = 0; type->event_descs[i].attr.attr.name; i++);
+		struct uncore_event_desc *__unsafe_indexable descs;
+		struct attribute *__safec_nullable *__bidi_indexable attrs;
 
-		attr_group = kzalloc_flex(*attr_group, attrs, i + 1);
+		__unsafe {
+			descs = (struct uncore_event_desc *__unsafe_indexable)type->event_descs;
+			for (i = 0; descs[i].attr.attr.name; i++);
+		}
+
+		attr_group = kzalloc(sizeof(*attr_group) + (i + 1) * sizeof(struct attribute *), GFP_KERNEL);
 		if (!attr_group)
 			goto err;
 
 		attr_group->group.name = "events";
-		attr_group->group.attrs = attr_group->attrs;
-
-		for (j = 0; j < i; j++)
-			attr_group->attrs[j] = &type->event_descs[j].attr.attr;
+		__unsafe {
+			attrs = __unsafe_forge_bidi_indexable(struct attribute *__safec_nullable *,
+							      attr_group->attrs,
+							      (i + 1) * sizeof(*attrs));
+			attr_group->group.attrs = (struct attribute **)attrs;
+			for (j = 0; j < i; j++)
+				attrs[j] = &descs[j].attr.attr;
+		}
 
 		type->events_group = &attr_group->group;
 	}
@@ -1067,14 +1106,19 @@ err:
 }
 
 static int __init
-uncore_types_init(struct intel_uncore_type **types)
+uncore_types_init(struct intel_uncore_type *__safec_nullable *__safec_nullable types)
 {
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
 	int ret;
 
-	for (; *types; types++) {
-		ret = uncore_type_init(*types);
-		if (ret)
-			return ret;
+	if (!types)
+		return 0;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++) {
+			ret = uncore_type_init(*t);
+			if (ret)
+				return ret;
+		}
 	}
 	return 0;
 }
@@ -1093,23 +1137,31 @@ static int uncore_pci_get_dev_die_info(struct pci_dev *pdev, int *die)
 	return 0;
 }
 
-static struct intel_uncore_pmu *
+static struct intel_uncore_pmu *__safec_nullable
 uncore_pci_find_dev_pmu_from_types(struct pci_dev *pdev)
 {
-	struct intel_uncore_type **types = uncore_pci_uncores;
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable types;
 	struct intel_uncore_discovery_unit *unit;
 	struct intel_uncore_type *type;
 	struct rb_node *node;
 
-	for (; *types; types++) {
-		type = *types;
+	if (!uncore_pci_uncores)
+		return NULL;
+	__unsafe {
+		types = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_pci_uncores;
+		for (; *types; types++) {
+			type = *types;
+			if (!type->boxes || !type->pmus)
+				continue;
 
-		for (node = rb_first(type->boxes); node; node = rb_next(node)) {
-			unit = rb_entry(node, struct intel_uncore_discovery_unit, node);
-			if (pdev->devfn == UNCORE_DISCOVERY_PCI_DEVFN(unit->addr) &&
-			    pdev->bus->number == UNCORE_DISCOVERY_PCI_BUS(unit->addr) &&
-			    pci_domain_nr(pdev->bus) == UNCORE_DISCOVERY_PCI_DOMAIN(unit->addr))
-				return &type->pmus[unit->pmu_idx];
+			for (node = rb_first(type->boxes); node; node = rb_next(node)) {
+				unit = rb_entry(node, struct intel_uncore_discovery_unit, node);
+				if (pdev->devfn == UNCORE_DISCOVERY_PCI_DEVFN(unit->addr) &&
+				    pdev->bus->number == UNCORE_DISCOVERY_PCI_BUS(unit->addr) &&
+				    pci_domain_nr(pdev->bus) == UNCORE_DISCOVERY_PCI_DOMAIN(unit->addr))
+					return __unsafe_forge_single(struct intel_uncore_pmu *,
+						&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[unit->pmu_idx]);
+			}
 		}
 	}
 
@@ -1122,30 +1174,35 @@ uncore_pci_find_dev_pmu_from_types(struct pci_dev *pdev)
  * @ids: The ID table of the available PCI devices with a PMU.
  *       If NULL, search the whole uncore_pci_uncores.
  */
-static struct intel_uncore_pmu *
-uncore_pci_find_dev_pmu(struct pci_dev *pdev, const struct pci_device_id *ids)
+static struct intel_uncore_pmu *__safec_nullable
+uncore_pci_find_dev_pmu(struct pci_dev *pdev, const struct pci_device_id *__safec_nullable ids)
 {
 	struct intel_uncore_pmu *pmu = NULL;
 	struct intel_uncore_type *type;
+	const struct pci_device_id *__unsafe_indexable idp;
 	kernel_ulong_t data;
 	unsigned int devfn;
 
 	if (!ids)
 		return uncore_pci_find_dev_pmu_from_types(pdev);
 
-	while (ids && ids->vendor) {
-		if ((ids->vendor == pdev->vendor) &&
-		    (ids->device == pdev->device)) {
-			data = ids->driver_data;
-			devfn = PCI_DEVFN(UNCORE_PCI_DEV_DEV(data),
-					  UNCORE_PCI_DEV_FUNC(data));
-			if (devfn == pdev->devfn) {
-				type = uncore_pci_uncores[UNCORE_PCI_DEV_TYPE(data)];
-				pmu = &type->pmus[UNCORE_PCI_DEV_IDX(data)];
-				break;
+	__unsafe {
+		idp = (const struct pci_device_id *__unsafe_indexable)ids;
+		while (idp && idp->vendor) {
+			if ((idp->vendor == pdev->vendor) &&
+			    (idp->device == pdev->device)) {
+				data = idp->driver_data;
+				devfn = PCI_DEVFN(UNCORE_PCI_DEV_DEV(data),
+						  UNCORE_PCI_DEV_FUNC(data));
+				if (devfn == pdev->devfn) {
+					type = ((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_pci_uncores)[UNCORE_PCI_DEV_TYPE(data)];
+					pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+						&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[UNCORE_PCI_DEV_IDX(data)]);
+					break;
+				}
 			}
+			idp++;
 		}
-		ids++;
 	}
 	return pmu;
 }
@@ -1203,8 +1260,12 @@ static int uncore_pci_pmu_register(struct pci_dev *pdev,
 	struct intel_uncore_box *box;
 	int ret;
 
-	if (WARN_ON_ONCE(pmu->boxes[die] != NULL))
+	if (!pmu->boxes)
 		return -EINVAL;
+	__unsafe {
+		if (WARN_ON_ONCE(((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die] != NULL))
+			return -EINVAL;
+	}
 
 	box = uncore_alloc_box(type, NUMA_NO_NODE);
 	if (!box) {
@@ -1219,7 +1280,7 @@ static int uncore_pci_pmu_register(struct pci_dev *pdev,
 
 	ret = uncore_box_setup(pmu, box);
 	if (!ret)
-		pmu->boxes[die] = box;
+		__unsafe { ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die] = box; }
 	else
 		kfree(box);
 
@@ -1242,12 +1303,19 @@ static int uncore_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id
 	if (UNCORE_PCI_DEV_TYPE(id->driver_data) == UNCORE_EXTRA_PCI_DEV) {
 		int idx = UNCORE_PCI_DEV_IDX(id->driver_data);
 
-		uncore_extra_pci_dev[die].dev[idx] = pdev;
-		pci_set_drvdata(pdev, NULL);
-		return 0;
+	if (uncore_extra_pci_dev)
+		__unsafe { ((struct pci_extra_dev *__unsafe_indexable)uncore_extra_pci_dev)[die].dev[idx] = pdev; }
+	__unsafe { pci_set_drvdata(pdev, NULL); }
+	return 0;
 	}
 
-	type = uncore_pci_uncores[UNCORE_PCI_DEV_TYPE(id->driver_data)];
+	if (!uncore_pci_uncores)
+		return -ENODEV;
+	__unsafe {
+		type = ((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_pci_uncores)[UNCORE_PCI_DEV_TYPE(id->driver_data)];
+	}
+	if (!type)
+		return -ENODEV;
 
 	/*
 	 * Some platforms, e.g.  Knights Landing, use a common PCI device ID
@@ -1257,7 +1325,7 @@ static int uncore_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id
 	if (id->driver_data & ~0xffff) {
 		struct pci_driver *pci_drv = to_pci_driver(pdev->dev.driver);
 
-		pmu = uncore_pci_find_dev_pmu(pdev, pci_drv->id_table);
+		pmu = uncore_pci_find_dev_pmu(pdev, pci_drv ? pci_drv->id_table : NULL);
 		if (pmu == NULL)
 			return -ENODEV;
 	} else {
@@ -1265,12 +1333,22 @@ static int uncore_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id
 		 * for performance monitoring unit with multiple boxes,
 		 * each box has a different function id.
 		 */
-		pmu = &type->pmus[UNCORE_PCI_DEV_IDX(id->driver_data)];
+		__unsafe {
+			pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+				&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[UNCORE_PCI_DEV_IDX(id->driver_data)]);
+		}
 	}
 
 	ret = uncore_pci_pmu_register(pdev, type, pmu, die);
 
-	pci_set_drvdata(pdev, pmu->boxes[die]);
+	if (pmu->boxes) {
+		struct intel_uncore_box *b;
+
+		__unsafe {
+			b = ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die];
+			pci_set_drvdata(pdev, b);
+		}
+	}
 
 	return ret;
 }
@@ -1282,12 +1360,20 @@ static int uncore_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id
  */
 static void uncore_pci_pmu_unregister(struct intel_uncore_pmu *pmu, int die)
 {
-	struct intel_uncore_box *box = pmu->boxes[die];
+	struct intel_uncore_box *box;
+
+	if (!pmu->boxes)
+		return;
+	__unsafe {
+		box = ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die];
+	}
 
 	if (!box)
 		return;
 
-	pmu->boxes[die] = NULL;
+	__unsafe {
+		((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die] = NULL;
+	}
 	if (atomic_dec_return(&pmu->activeboxes) == 0)
 		uncore_pmu_unregister(pmu);
 	if (atomic_dec_return(&box->refcnt) == 0) {
@@ -1305,12 +1391,16 @@ static void uncore_pci_remove(struct pci_dev *pdev)
 	if (uncore_pci_get_dev_die_info(pdev, &die))
 		return;
 
-	box = pci_get_drvdata(pdev);
+	__unsafe { box = (struct intel_uncore_box *__single)pci_get_drvdata(pdev); }
 	if (!box) {
-		for (i = 0; i < UNCORE_EXTRA_PCI_DEV_MAX; i++) {
-			if (uncore_extra_pci_dev[die].dev[i] == pdev) {
-				uncore_extra_pci_dev[die].dev[i] = NULL;
-				break;
+		if (uncore_extra_pci_dev) {
+			for (i = 0; i < UNCORE_EXTRA_PCI_DEV_MAX; i++) {
+				__unsafe {
+					if (((struct pci_extra_dev *__unsafe_indexable)uncore_extra_pci_dev)[die].dev[i] == pdev) {
+						((struct pci_extra_dev *__unsafe_indexable)uncore_extra_pci_dev)[die].dev[i] = NULL;
+						break;
+					}
+				}
 			}
 		}
 		return;
@@ -1318,16 +1408,18 @@ static void uncore_pci_remove(struct pci_dev *pdev)
 
 	pmu = box->pmu;
 
-	pci_set_drvdata(pdev, NULL);
+	__unsafe { pci_set_drvdata(pdev, NULL); }
 
 	uncore_pci_pmu_unregister(pmu, die);
 }
 
 static int uncore_bus_notify(struct notifier_block *nb,
 			     unsigned long action, void *data,
-			     const struct pci_device_id *ids)
+			     const struct pci_device_id *__safec_nullable ids)
 {
-	struct device *dev = data;
+	struct device *__single dev;
+
+	__unsafe { dev = (struct device *__single)data; }
 	struct pci_dev *pdev = to_pci_dev(dev);
 	struct intel_uncore_pmu *pmu;
 	int die;
@@ -1352,7 +1444,7 @@ static int uncore_pci_sub_bus_notify(struct notifier_block *nb,
 				     unsigned long action, void *data)
 {
 	return uncore_bus_notify(nb, action, data,
-				 uncore_pci_sub_driver->id_table);
+				 uncore_pci_sub_driver ? uncore_pci_sub_driver->id_table : NULL);
 }
 
 static struct notifier_block uncore_pci_sub_notifier = {
@@ -1361,7 +1453,8 @@ static struct notifier_block uncore_pci_sub_notifier = {
 
 static void uncore_pci_sub_driver_init(void)
 {
-	const struct pci_device_id *ids = uncore_pci_sub_driver->id_table;
+	const struct pci_device_id *__unsafe_indexable ids =
+		uncore_pci_sub_driver ? (const struct pci_device_id *__unsafe_indexable)uncore_pci_sub_driver->id_table : NULL;
 	struct intel_uncore_type *type;
 	struct intel_uncore_pmu *pmu;
 	struct pci_dev *pci_sub_dev;
@@ -1369,30 +1462,33 @@ static void uncore_pci_sub_driver_init(void)
 	unsigned int devfn;
 	int die;
 
-	while (ids && ids->vendor) {
-		pci_sub_dev = NULL;
-		type = uncore_pci_uncores[UNCORE_PCI_DEV_TYPE(ids->driver_data)];
-		/*
-		 * Search the available device, and register the
-		 * corresponding PMU.
-		 */
-		while ((pci_sub_dev = pci_get_device(PCI_VENDOR_ID_INTEL,
-						     ids->device, pci_sub_dev))) {
-			devfn = PCI_DEVFN(UNCORE_PCI_DEV_DEV(ids->driver_data),
-					  UNCORE_PCI_DEV_FUNC(ids->driver_data));
-			if (devfn != pci_sub_dev->devfn)
-				continue;
+	if (!ids)
+		return;
+	__unsafe {
+		const struct pci_device_id *__unsafe_indexable idp =
+			(const struct pci_device_id *__unsafe_indexable)ids;
+		while (idp && idp->vendor) {
+			pci_sub_dev = NULL;
+			type = ((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_pci_uncores)[UNCORE_PCI_DEV_TYPE(idp->driver_data)];
+			while ((pci_sub_dev = pci_get_device(PCI_VENDOR_ID_INTEL,
+							     idp->device, pci_sub_dev))) {
+				devfn = PCI_DEVFN(UNCORE_PCI_DEV_DEV(idp->driver_data),
+						  UNCORE_PCI_DEV_FUNC(idp->driver_data));
+				if (devfn != pci_sub_dev->devfn)
+					continue;
 
-			pmu = &type->pmus[UNCORE_PCI_DEV_IDX(ids->driver_data)];
+				pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[UNCORE_PCI_DEV_IDX(idp->driver_data)]);
 
-			if (uncore_pci_get_dev_die_info(pci_sub_dev, &die))
-				continue;
+				if (uncore_pci_get_dev_die_info(pci_sub_dev, &die))
+					continue;
 
-			if (!uncore_pci_pmu_register(pci_sub_dev, type, pmu,
-						     die))
-				notify = true;
+				if (!uncore_pci_pmu_register(pci_sub_dev, type, pmu,
+							     die))
+					notify = true;
+			}
+			idp++;
 		}
-		ids++;
 	}
 
 	if (notify && bus_register_notifier(&pci_bus_type, &uncore_pci_sub_notifier))
@@ -1415,26 +1511,34 @@ static struct notifier_block uncore_pci_notifier = {
 
 static void uncore_pci_pmus_register(void)
 {
-	struct intel_uncore_type **types = uncore_pci_uncores;
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable types;
 	struct intel_uncore_discovery_unit *unit;
 	struct intel_uncore_type *type;
 	struct intel_uncore_pmu *pmu;
 	struct rb_node *node;
 	struct pci_dev *pdev;
 
-	for (; *types; types++) {
-		type = *types;
-
-		for (node = rb_first(type->boxes); node; node = rb_next(node)) {
-			unit = rb_entry(node, struct intel_uncore_discovery_unit, node);
-			pdev = pci_get_domain_bus_and_slot(UNCORE_DISCOVERY_PCI_DOMAIN(unit->addr),
-							   UNCORE_DISCOVERY_PCI_BUS(unit->addr),
-							   UNCORE_DISCOVERY_PCI_DEVFN(unit->addr));
-
-			if (!pdev)
+	if (!uncore_pci_uncores)
+		return;
+	__unsafe {
+		types = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_pci_uncores;
+		for (; *types; types++) {
+			type = *types;
+			if (!type->boxes || !type->pmus)
 				continue;
-			pmu = &type->pmus[unit->pmu_idx];
-			uncore_pci_pmu_register(pdev, type, pmu, unit->die);
+
+			for (node = rb_first(type->boxes); node; node = rb_next(node)) {
+				unit = rb_entry(node, struct intel_uncore_discovery_unit, node);
+				pdev = pci_get_domain_bus_and_slot(UNCORE_DISCOVERY_PCI_DOMAIN(unit->addr),
+								   UNCORE_DISCOVERY_PCI_BUS(unit->addr),
+								   UNCORE_DISCOVERY_PCI_DEVFN(unit->addr));
+
+				if (!pdev)
+					continue;
+				pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[unit->pmu_idx]);
+				uncore_pci_pmu_register(pdev, type, pmu, unit->die);
+			}
 		}
 	}
 
@@ -1514,13 +1618,23 @@ static bool uncore_die_has_box(struct intel_uncore_type *type,
 static void uncore_change_type_ctx(struct intel_uncore_type *type, int old_cpu,
 				   int new_cpu)
 {
-	struct intel_uncore_pmu *pmu = type->pmus;
+	struct intel_uncore_pmu *__unsafe_indexable pmus;
 	struct intel_uncore_box *box;
 	int i, die;
 
+	if (!type->pmus)
+		return;
 	die = topology_logical_die_id(old_cpu < 0 ? new_cpu : old_cpu);
-	for (i = 0; i < type->num_boxes; i++, pmu++) {
-		box = pmu->boxes[die];
+	__unsafe { pmus = (struct intel_uncore_pmu *__unsafe_indexable)type->pmus; }
+	for (i = 0; i < type->num_boxes; i++) {
+		struct intel_uncore_pmu *pmu;
+
+		__unsafe {
+			pmu = __unsafe_forge_single(struct intel_uncore_pmu *, &pmus[i]);
+			if (!pmu->boxes)
+				continue;
+			box = ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die];
+		}
 		if (!box)
 			continue;
 
@@ -1551,31 +1665,47 @@ static void uncore_change_type_ctx(struct intel_uncore_type *type, int old_cpu,
 	}
 }
 
-static void uncore_change_context(struct intel_uncore_type **uncores,
+static void uncore_change_context(struct intel_uncore_type *__safec_nullable *__safec_nullable uncores,
 				  int old_cpu, int new_cpu)
 {
-	for (; *uncores; uncores++)
-		uncore_change_type_ctx(*uncores, old_cpu, new_cpu);
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
+
+	if (!uncores)
+		return;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncores; *t; t++)
+			uncore_change_type_ctx(*t, old_cpu, new_cpu);
+	}
 }
 
-static void uncore_box_unref(struct intel_uncore_type **types, int die)
+static void uncore_box_unref(struct intel_uncore_type *__safec_nullable *__safec_nullable types, int die)
 {
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
 	struct intel_uncore_type *type;
 	struct intel_uncore_pmu *pmu;
 	struct intel_uncore_box *box;
 	int i;
 
-	for (; *types; types++) {
-		type = *types;
-		pmu = type->pmus;
-		for (i = 0; i < type->num_boxes; i++, pmu++) {
-			box = pmu->boxes[die];
-			if (box && box->cpu >= 0 &&
-			    atomic_dec_return(&box->refcnt) == 0) {
-				if (uncore_box_active(box) &&
-				    atomic_dec_return(&pmu->activeboxes) == 0)
-					uncore_pmu_unregister(pmu);
-				uncore_box_exit(box);
+	if (!types)
+		return;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++) {
+			type = *t;
+			if (!type->pmus)
+				continue;
+			for (i = 0; i < type->num_boxes; i++) {
+				pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[i]);
+				if (!pmu->boxes)
+					continue;
+				box = ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die];
+				if (box && box->cpu >= 0 &&
+				    atomic_dec_return(&box->refcnt) == 0) {
+					if (uncore_box_active(box) &&
+					    atomic_dec_return(&pmu->activeboxes) == 0)
+						uncore_pmu_unregister(pmu);
+					uncore_box_exit(box);
+				}
 			}
 		}
 	}
@@ -1609,36 +1739,48 @@ static int uncore_event_cpu_offline(unsigned int cpu)
 	return 0;
 }
 
-static void allocate_boxes(struct intel_uncore_type **types,
+static void allocate_boxes(struct intel_uncore_type *__safec_nullable *__safec_nullable types,
 			 unsigned int die, unsigned int cpu)
 {
 	struct intel_uncore_box *box, *tmp;
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
 	struct intel_uncore_type *type;
 	struct intel_uncore_pmu *pmu;
 	LIST_HEAD(allocated);
 	int i;
 
+	if (!types)
+		return;
 	/* Try to allocate all required boxes */
-	for (; *types; types++) {
-		type = *types;
-		pmu = type->pmus;
-		for (i = 0; i < type->num_boxes; i++, pmu++) {
-			if (pmu->boxes[die] || uncore_pmu_broken(pmu))
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++) {
+			type = *t;
+			if (!type->pmus)
 				continue;
-			box = uncore_alloc_box(type, cpu_to_node(cpu));
-			if (!box) {
-				uncore_pmu_set_broken(pmu);
-				goto cleanup;
+			for (i = 0; i < type->num_boxes; i++) {
+				pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[i]);
+				if (!pmu->boxes ||
+				    ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die] ||
+				    uncore_pmu_broken(pmu))
+					continue;
+				box = uncore_alloc_box(type, cpu_to_node(cpu));
+				if (!box) {
+					uncore_pmu_set_broken(pmu);
+					goto cleanup;
+				}
+				box->pmu = pmu;
+				box->dieid = die;
+				list_add(&box->active_list, &allocated);
 			}
-			box->pmu = pmu;
-			box->dieid = die;
-			list_add(&box->active_list, &allocated);
 		}
 	}
 	/* Install them in the pmus */
 	list_for_each_entry_safe(box, tmp, &allocated, active_list) {
 		list_del_init(&box->active_list);
-		box->pmu->boxes[die] = box;
+		__unsafe {
+			((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)box->pmu->boxes)[die] = box;
+		}
 	}
 	return;
 
@@ -1649,21 +1791,31 @@ cleanup:
 	}
 }
 
-static int uncore_box_ref(struct intel_uncore_type **types,
+static int uncore_box_ref(struct intel_uncore_type *__safec_nullable *__safec_nullable types,
 			  int die, unsigned int cpu)
 {
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
 	struct intel_uncore_type *type;
 	struct intel_uncore_pmu *pmu;
 	struct intel_uncore_box *box;
 	int i;
 
-	for (; *types; types++) {
-		type = *types;
-		pmu = type->pmus;
-		for (i = 0; i < type->num_boxes; i++, pmu++) {
-			box = pmu->boxes[die];
-			if (box && box->cpu >= 0 && atomic_inc_return(&box->refcnt) == 1)
-				uncore_box_setup(pmu, box);
+	if (!types)
+		return 0;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++) {
+			type = *t;
+			if (!type->pmus)
+				continue;
+			for (i = 0; i < type->num_boxes; i++) {
+				pmu = __unsafe_forge_single(struct intel_uncore_pmu *,
+					&((struct intel_uncore_pmu *__unsafe_indexable)type->pmus)[i]);
+				if (!pmu->boxes)
+					continue;
+				box = ((struct intel_uncore_box *__safec_nullable *__unsafe_indexable)pmu->boxes)[die];
+				if (box && box->cpu >= 0 && atomic_inc_return(&box->refcnt) == 1)
+					uncore_box_setup(pmu, box);
+			}
 		}
 	}
 	return 0;
@@ -1705,7 +1857,7 @@ static int __init uncore_pmu_types_init(struct intel_uncore_type **types)
 
 static int uncore_mmio_global_init(int die, u64 ctl)
 {
-	void __iomem *io_addr;
+	void __iomem *__single io_addr;
 
 	io_addr = ioremap(ctl, sizeof(ctl));
 	if (!io_addr)
@@ -1852,7 +2004,7 @@ static const struct uncore_plat_init snr_uncore_init __initconst = {
 	.mmio_init = snr_uncore_mmio_init,
 };
 
-static const struct uncore_plat_init spr_uncore_init __initconst = {
+__unsafe static const struct uncore_plat_init spr_uncore_init __initconst = {
 	.cpu_init = spr_uncore_cpu_init,
 	.pci_init = spr_uncore_pci_init,
 	.mmio_init = spr_uncore_mmio_init,
@@ -1861,7 +2013,7 @@ static const struct uncore_plat_init spr_uncore_init __initconst = {
 	.domain[0].units_ignore = spr_uncore_units_ignore,
 };
 
-static const struct uncore_plat_init gnr_uncore_init __initconst = {
+__unsafe static const struct uncore_plat_init gnr_uncore_init __initconst = {
 	.cpu_init = gnr_uncore_cpu_init,
 	.pci_init = gnr_uncore_pci_init,
 	.mmio_init = gnr_uncore_mmio_init,
@@ -1871,7 +2023,7 @@ static const struct uncore_plat_init gnr_uncore_init __initconst = {
 	.domain[0].global_init = uncore_msr_global_init,
 };
 
-static const struct uncore_plat_init dmr_uncore_init __initconst = {
+__unsafe static const struct uncore_plat_init dmr_uncore_init __initconst = {
 	.pci_init = dmr_uncore_pci_init,
 	.mmio_init = dmr_uncore_mmio_init,
 	.domain[0].base_is_pci = true,
@@ -1980,11 +2132,13 @@ static int __init intel_uncore_init(void)
 
 	id = x86_match_cpu(intel_uncore_match);
 	if (!id) {
-		uncore_init = (struct uncore_plat_init *)&generic_uncore_init;
+		__unsafe { uncore_init = (struct uncore_plat_init *)&generic_uncore_init; }
 		if (uncore_no_discover || !uncore_discovery(uncore_init))
 			return -ENODEV;
 	} else {
-		uncore_init = (struct uncore_plat_init *)id->driver_data;
+		__unsafe {
+			uncore_init = __unsafe_forge_single(struct uncore_plat_init *, id->driver_data);
+		}
 		if (uncore_no_discover && uncore_use_discovery(uncore_init))
 			return -ENODEV;
 		if (uncore_use_discovery(uncore_init) &&

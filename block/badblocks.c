@@ -454,10 +454,20 @@
  * starts from index 'hint' and stops at index 'hint_end' from the bad
  * table.
  */
+static __always_inline u64 *__bidi_indexable bb_page_ptr(struct badblocks *bb)
+{
+	u64 *__bidi_indexable p;
+
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(u64 *, bb->page, PAGE_SIZE);
+	}
+	return p;
+}
+
 static int prev_by_hint(struct badblocks *bb, sector_t s, int hint)
 {
 	int hint_end = hint + 2;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int ret = -1;
 
 	while ((hint < hint_end) && ((hint + 1) <= bb->count) &&
@@ -484,7 +494,7 @@ static int prev_badblocks(struct badblocks *bb, struct badblocks_context *bad,
 	sector_t s = bad->start;
 	int ret = -1;
 	int lo, hi;
-	u64 *p;
+	u64 *__bidi_indexable p;
 
 	if (!bb->count)
 		goto out;
@@ -497,7 +507,7 @@ static int prev_badblocks(struct badblocks *bb, struct badblocks_context *bad,
 
 	lo = 0;
 	hi = bb->count;
-	p = bb->page;
+	p = bb_page_ptr(bb);
 
 	/* The following bisect search might be unnecessary */
 	if (BB_OFFSET(p[lo]) > s)
@@ -535,7 +545,7 @@ static bool can_merge_front(struct badblocks *bb, int prev,
 			    struct badblocks_context *bad)
 {
 	sector_t s = bad->start;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	if (BB_ACK(p[prev]) == bad->ack &&
 	    (s < BB_END(p[prev]) ||
@@ -553,7 +563,7 @@ static int front_merge(struct badblocks *bb, int prev, struct badblocks_context 
 {
 	sector_t sectors = bad->len;
 	sector_t s = bad->start;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int merged = 0;
 
 	WARN_ON(s > BB_END(p[prev]));
@@ -588,7 +598,7 @@ static int front_merge(struct badblocks *bb, int prev, struct badblocks_context 
 static bool can_combine_front(struct badblocks *bb, int prev,
 			      struct badblocks_context *bad)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	if ((prev > 0) &&
 	    (BB_OFFSET(p[prev]) == bad->start) &&
@@ -608,7 +618,7 @@ static bool can_combine_front(struct badblocks *bb, int prev,
  */
 static void front_combine(struct badblocks *bb, int prev)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	p[prev - 1] = BB_MAKE(BB_OFFSET(p[prev - 1]),
 			      BB_LEN(p[prev - 1]) + BB_LEN(p[prev]),
@@ -626,7 +636,7 @@ static void front_combine(struct badblocks *bb, int prev)
 static bool overlap_front(struct badblocks *bb, int front,
 			  struct badblocks_context *bad)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	if (bad->start >= BB_OFFSET(p[front]) &&
 	    bad->start < BB_END(p[front]))
@@ -641,7 +651,7 @@ static bool overlap_front(struct badblocks *bb, int front,
 static bool overlap_behind(struct badblocks *bb, struct badblocks_context *bad,
 			   int behind)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	if (bad->start < BB_OFFSET(p[behind]) &&
 	    (bad->start + bad->len) > BB_OFFSET(p[behind]))
@@ -673,7 +683,7 @@ static bool overlap_behind(struct badblocks *bb, struct badblocks_context *bad,
 static bool can_front_overwrite(struct badblocks *bb, int prev,
 				struct badblocks_context *bad, int *extra)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int len;
 
 	WARN_ON(!overlap_front(bb, prev, bad));
@@ -716,7 +726,7 @@ static bool can_front_overwrite(struct badblocks *bb, int prev,
 static int front_overwrite(struct badblocks *bb, int prev,
 			   struct badblocks_context *bad, int extra)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	sector_t orig_end = BB_END(p[prev]);
 	int orig_ack = BB_ACK(p[prev]);
 
@@ -777,7 +787,7 @@ static int front_overwrite(struct badblocks *bb, int prev,
  */
 static int insert_at(struct badblocks *bb, int at, struct badblocks_context *bad)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int len;
 
 	WARN_ON(badblocks_full(bb));
@@ -793,7 +803,7 @@ static int insert_at(struct badblocks *bb, int at, struct badblocks_context *bad
 static void badblocks_update_acked(struct badblocks *bb)
 {
 	bool unacked = false;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int i;
 
 	if (!bb->unacked_exist)
@@ -816,7 +826,7 @@ static void badblocks_update_acked(struct badblocks *bb)
  */
 static bool try_adjacent_combine(struct badblocks *bb, int prev)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 
 	if (prev >= 0 && (prev + 1) < bb->count &&
 	    BB_END(p[prev]) == BB_OFFSET(p[prev + 1]) &&
@@ -843,7 +853,7 @@ static bool _badblocks_set(struct badblocks *bb, sector_t s, sector_t sectors,
 	struct badblocks_context bad;
 	int prev = -1, hint = -1;
 	unsigned long flags;
-	u64 *p;
+	u64 *__bidi_indexable p;
 
 	if (bb->shift < 0)
 		/* badblocks are disabled */
@@ -865,7 +875,7 @@ static bool _badblocks_set(struct badblocks *bb, sector_t s, sector_t sectors,
 	write_seqlock_irqsave(&bb->lock, flags);
 
 	bad.ack = acknowledged;
-	p = bb->page;
+	p = bb_page_ptr(bb);
 
 re_insert:
 	bad.start = s;
@@ -990,7 +1000,7 @@ static int front_clear(struct badblocks *bb, int prev,
 {
 	sector_t sectors = bad->len;
 	sector_t s = bad->start;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int cleared = 0;
 
 	*deleted = 0;
@@ -1031,7 +1041,7 @@ static int front_clear(struct badblocks *bb, int prev,
 static int front_splitting_clear(struct badblocks *bb, int prev,
 				  struct badblocks_context *bad)
 {
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	u64 end = BB_END(p[prev]);
 	int ack = BB_ACK(p[prev]);
 	sector_t sectors = bad->len;
@@ -1051,7 +1061,7 @@ static bool _badblocks_clear(struct badblocks *bb, sector_t s, sector_t sectors)
 	struct badblocks_context bad;
 	int prev = -1, hint = -1;
 	int len = 0, cleared = 0;
-	u64 *p;
+	u64 *__bidi_indexable p;
 
 	if (bb->shift < 0)
 		/* badblocks are disabled */
@@ -1079,7 +1089,7 @@ static bool _badblocks_clear(struct badblocks *bb, sector_t s, sector_t sectors)
 	write_seqlock_irq(&bb->lock);
 
 	bad.ack = true;
-	p = bb->page;
+	p = bb_page_ptr(bb);
 
 re_clear:
 	bad.start = s;
@@ -1190,7 +1200,7 @@ static int _badblocks_check(struct badblocks *bb, sector_t s, sector_t sectors,
 	struct badblocks_context bad;
 	int unacked_badblocks = 0;
 	int acked_badblocks = 0;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	int len, rv;
 
 re_check:
@@ -1380,7 +1390,7 @@ void ack_all_badblocks(struct badblocks *bb)
 	write_seqlock_irq(&bb->lock);
 
 	if (bb->changed == 0 && bb->unacked_exist) {
-		u64 *p = bb->page;
+		u64 *__bidi_indexable p = bb_page_ptr(bb);
 		int i;
 
 		for (i = 0; i < bb->count ; i++) {
@@ -1415,7 +1425,7 @@ ssize_t badblocks_show(struct badblocks *bb, char *page, int unack)
 {
 	size_t len;
 	int i;
-	u64 *p = bb->page;
+	u64 *__bidi_indexable p = bb_page_ptr(bb);
 	unsigned seq;
 
 	if (bb->shift < 0)
@@ -1437,9 +1447,14 @@ retry:
 		if (unack && ack)
 			continue;
 
-		len += snprintf(page+len, PAGE_SIZE-len, "%llu %u\n",
-				(unsigned long long)s << bb->shift,
-				length << bb->shift);
+		__unsafe {
+			char *__bidi_indexable buf =
+				__unsafe_forge_bidi_indexable(char *, page,
+							      PAGE_SIZE);
+			len += snprintf(buf + len, PAGE_SIZE - len, "%llu %u\n",
+					(unsigned long long)s << bb->shift,
+					length << bb->shift);
+		}
 	}
 	if (unack && len == 0)
 		bb->unacked_exist = 0;
@@ -1498,9 +1513,9 @@ static int __badblocks_init(struct device *dev, struct badblocks *bb,
 	else
 		bb->shift = -1;
 	if (dev)
-		bb->page = devm_kzalloc(dev, PAGE_SIZE, GFP_KERNEL);
+		__unsafe { bb->page = devm_kzalloc(dev, PAGE_SIZE, GFP_KERNEL); }
 	else
-		bb->page = kzalloc(PAGE_SIZE, GFP_KERNEL);
+		__unsafe { bb->page = kzalloc(PAGE_SIZE, GFP_KERNEL); }
 	if (!bb->page) {
 		bb->shift = -1;
 		return -ENOMEM;
@@ -1545,6 +1560,6 @@ void badblocks_exit(struct badblocks *bb)
 		devm_kfree(bb->dev, bb->page);
 	else
 		kfree(bb->page);
-	bb->page = NULL;
+	__unsafe { bb->page = NULL; }
 }
 EXPORT_SYMBOL_GPL(badblocks_exit);

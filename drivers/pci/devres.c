@@ -23,7 +23,7 @@
  * Legacy struct storing addresses to whole mapped BARs.
  */
 struct pcim_iomap_devres {
-	void __iomem *table[PCI_NUM_RESOURCES];
+	void __iomem *__safec_nullable table[PCI_NUM_RESOURCES];
 };
 
 /* Used to restore the old INTx state on driver detach. */
@@ -58,7 +58,7 @@ enum pcim_addr_devres_type {
  */
 struct pcim_addr_devres {
 	enum pcim_addr_devres_type type;
-	void __iomem *baseaddr;
+	void __iomem *__safec_nullable baseaddr;
 	unsigned long offset;
 	unsigned long len;
 	int bar;
@@ -73,18 +73,22 @@ static inline void pcim_addr_devres_clear(struct pcim_addr_devres *res)
 static void pcim_addr_resource_release(struct device *dev, void *resource_raw)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcim_addr_devres *res = resource_raw;
+	struct pcim_addr_devres *__single res;
+
+	__unsafe { res = resource_raw; }
 
 	switch (res->type) {
 	case PCIM_ADDR_DEVRES_TYPE_REGION:
 		pci_release_region(pdev, res->bar);
 		break;
 	case PCIM_ADDR_DEVRES_TYPE_REGION_MAPPING:
-		pci_iounmap(pdev, res->baseaddr);
+		if (res->baseaddr)
+			pci_iounmap(pdev, res->baseaddr);
 		pci_release_region(pdev, res->bar);
 		break;
 	case PCIM_ADDR_DEVRES_TYPE_MAPPING:
-		pci_iounmap(pdev, res->baseaddr);
+		if (res->baseaddr)
+			pci_iounmap(pdev, res->baseaddr);
 		break;
 	default:
 		break;
@@ -93,10 +97,12 @@ static void pcim_addr_resource_release(struct device *dev, void *resource_raw)
 
 static struct pcim_addr_devres *pcim_addr_devres_alloc(struct pci_dev *pdev)
 {
-	struct pcim_addr_devres *res;
+	struct pcim_addr_devres *__single res;
 
-	res = devres_alloc_node(pcim_addr_resource_release, sizeof(*res),
-				GFP_KERNEL, dev_to_node(&pdev->dev));
+	__unsafe {
+		res = devres_alloc_node(pcim_addr_resource_release, sizeof(*res),
+					GFP_KERNEL, dev_to_node(&pdev->dev));
+	}
 	if (res)
 		pcim_addr_devres_clear(res);
 	return res;
@@ -105,7 +111,7 @@ static struct pcim_addr_devres *pcim_addr_devres_alloc(struct pci_dev *pdev)
 /* Just for consistency and readability. */
 static inline void pcim_addr_devres_free(struct pcim_addr_devres *res)
 {
-	devres_free(res);
+	__unsafe { devres_free(res); }
 }
 
 /*
@@ -114,10 +120,12 @@ static inline void pcim_addr_devres_free(struct pcim_addr_devres *res)
 static int pcim_addr_resources_match(struct device *dev,
 				     void *a_raw, void *b_raw)
 {
-	struct pcim_addr_devres *a, *b;
+	struct pcim_addr_devres *__single a, *__single b;
 
-	a = a_raw;
-	b = b_raw;
+	__unsafe {
+		a = a_raw;
+		b = b_raw;
+	}
 
 	if (a->type != b->type)
 		return 0;
@@ -135,7 +143,9 @@ static int pcim_addr_resources_match(struct device *dev,
 
 static void devm_pci_unmap_iospace(struct device *dev, void *ptr)
 {
-	struct resource **res = ptr;
+	struct resource *__single *__single res;
+
+	__unsafe { res = ptr; }
 
 	pci_unmap_iospace(*res);
 }
@@ -152,19 +162,21 @@ static void devm_pci_unmap_iospace(struct device *dev, void *ptr)
 int devm_pci_remap_iospace(struct device *dev, const struct resource *res,
 			   phys_addr_t phys_addr)
 {
-	const struct resource **ptr;
+	const struct resource *__single *__single ptr;
 	int error;
 
-	ptr = devres_alloc(devm_pci_unmap_iospace, sizeof(*ptr), GFP_KERNEL);
+	__unsafe {
+		ptr = devres_alloc(devm_pci_unmap_iospace, sizeof(*ptr), GFP_KERNEL);
+	}
 	if (!ptr)
 		return -ENOMEM;
 
 	error = pci_remap_iospace(res, phys_addr);
 	if (error) {
-		devres_free(ptr);
+		__unsafe { devres_free(ptr); }
 	} else	{
 		*ptr = res;
-		devres_add(dev, ptr);
+		__unsafe { devres_add(dev, ptr); }
 	}
 
 	return error;
@@ -184,18 +196,22 @@ void __iomem *devm_pci_remap_cfgspace(struct device *dev,
 				      resource_size_t offset,
 				      resource_size_t size)
 {
-	void __iomem **ptr, *addr;
+	void __iomem *__single __safec_nullable *__single ptr;
+	void __iomem *__single __safec_nullable addr;
 
-	ptr = devres_alloc(devm_ioremap_release, sizeof(*ptr), GFP_KERNEL);
+	__unsafe {
+		ptr = devres_alloc(devm_ioremap_release, sizeof(*ptr), GFP_KERNEL);
+	}
 	if (!ptr)
 		return NULL;
 
 	addr = pci_remap_cfgspace(offset, size);
 	if (addr) {
 		*ptr = addr;
-		devres_add(dev, ptr);
-	} else
-		devres_free(ptr);
+		__unsafe { devres_add(dev, ptr); }
+	} else {
+		__unsafe { devres_free(ptr); }
+	}
 
 	return addr;
 }
@@ -224,8 +240,8 @@ void __iomem *devm_pci_remap_cfg_resource(struct device *dev,
 					  struct resource *res)
 {
 	resource_size_t size;
-	const char *name;
-	void __iomem *dest_ptr;
+	const char *__null_terminated name;
+	void __iomem *__single dest_ptr;
 
 	BUG_ON(!dev);
 
@@ -236,24 +252,27 @@ void __iomem *devm_pci_remap_cfg_resource(struct device *dev,
 
 	size = resource_size(res);
 
+	char *__safec_nullable name_raw;
+
 	if (res->name)
-		name = devm_kasprintf(dev, GFP_KERNEL, "%s %s", dev_name(dev),
-				      res->name);
+		name_raw = devm_kasprintf(dev, GFP_KERNEL, "%s %s", dev_name(dev),
+					  res->name);
 	else
-		name = devm_kstrdup(dev, dev_name(dev), GFP_KERNEL);
-	if (!name)
+		name_raw = devm_kstrdup(dev, dev_name(dev), GFP_KERNEL);
+	if (!name_raw)
 		return IOMEM_ERR_PTR(-ENOMEM);
+	__unsafe { name = __unsafe_forge_null_terminated(const char *, name_raw); }
 
 	if (!devm_request_mem_region(dev, res->start, size, name)) {
 		dev_err(dev, "can't request region for resource %pR\n", res);
 		return IOMEM_ERR_PTR(-EBUSY);
 	}
 
-	dest_ptr = devm_pci_remap_cfgspace(dev, res->start, size);
+	__unsafe { dest_ptr = devm_pci_remap_cfgspace(dev, res->start, size); }
 	if (!dest_ptr) {
 		dev_err(dev, "ioremap failed for resource %pR\n", res);
 		devm_release_mem_region(dev, res->start, size);
-		dest_ptr = IOMEM_ERR_PTR(-ENOMEM);
+		__unsafe { dest_ptr = IOMEM_ERR_PTR(-ENOMEM); }
 	}
 
 	return dest_ptr;
@@ -262,7 +281,9 @@ EXPORT_SYMBOL(devm_pci_remap_cfg_resource);
 
 static void __pcim_clear_mwi(void *pdev_raw)
 {
-	struct pci_dev *pdev = pdev_raw;
+	struct pci_dev *__single pdev;
+
+	__unsafe { pdev = pdev_raw; }
 
 	pci_clear_mwi(pdev);
 }
@@ -279,13 +300,14 @@ int pcim_set_mwi(struct pci_dev *pdev)
 {
 	int ret;
 
-	ret = devm_add_action(&pdev->dev, __pcim_clear_mwi, pdev);
+	__unsafe { ret = devm_add_action(&pdev->dev, __pcim_clear_mwi, pdev); }
 	if (ret != 0)
 		return ret;
 
 	ret = pci_set_mwi(pdev);
-	if (ret != 0)
-		devm_remove_action(&pdev->dev, __pcim_clear_mwi, pdev);
+	if (ret != 0) {
+		__unsafe { devm_remove_action(&pdev->dev, __pcim_clear_mwi, pdev); }
+	}
 
 	return ret;
 }
@@ -299,7 +321,9 @@ static inline bool mask_contains_bar(int mask, int bar)
 static void pcim_intx_restore(struct device *dev, void *data)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcim_intx_devres *res = data;
+	struct pcim_intx_devres *__single res;
+
+	__unsafe { res = data; }
 
 	pci_intx(pdev, res->orig_intx);
 }
@@ -324,7 +348,7 @@ static void save_orig_intx(struct pci_dev *pdev, struct pcim_intx_devres *res)
  */
 int pcim_intx(struct pci_dev *pdev, int enable)
 {
-	struct pcim_intx_devres *res;
+	struct pcim_intx_devres *__single res;
 	struct device *dev = &pdev->dev;
 
 	/*
@@ -332,9 +356,9 @@ int pcim_intx(struct pci_dev *pdev, int enable)
 	 * driver was loaded, i.e., before it called pcim_intx() for the
 	 * first time.
 	 */
-	res = devres_find(dev, pcim_intx_restore, NULL, NULL);
+	__unsafe { res = devres_find(dev, pcim_intx_restore, NULL, NULL); }
 	if (!res) {
-		res = devres_alloc(pcim_intx_restore, sizeof(*res), GFP_KERNEL);
+		__unsafe { res = devres_alloc(pcim_intx_restore, sizeof(*res), GFP_KERNEL); }
 		if (!res)
 			return -ENOMEM;
 
@@ -350,7 +374,9 @@ EXPORT_SYMBOL_GPL(pcim_intx);
 
 static void pcim_disable_device(void *pdev_raw)
 {
-	struct pci_dev *pdev = pdev_raw;
+	struct pci_dev *__single pdev;
+
+	__unsafe { pdev = pdev_raw; }
 
 	if (!pdev->pinned)
 		pci_disable_device(pdev);
@@ -371,7 +397,7 @@ int pcim_enable_device(struct pci_dev *pdev)
 {
 	int ret;
 
-	ret = devm_add_action(&pdev->dev, pcim_disable_device, pdev);
+	__unsafe { ret = devm_add_action(&pdev->dev, pcim_disable_device, pdev); }
 	if (ret != 0)
 		return ret;
 
@@ -382,7 +408,7 @@ int pcim_enable_device(struct pci_dev *pdev)
 	 */
 	ret = pci_enable_device(pdev);
 	if (ret != 0) {
-		devm_remove_action(&pdev->dev, pcim_disable_device, pdev);
+		__unsafe { devm_remove_action(&pdev->dev, pcim_disable_device, pdev); }
 		return ret;
 	}
 
@@ -436,19 +462,21 @@ static void pcim_iomap_release(struct device *gendev, void *res)
  * example:
  * void __iomem \*mappy = pcim_iomap(pdev, bar, length);
  */
-void __iomem * const *pcim_iomap_table(struct pci_dev *pdev)
+void __iomem * const *__safec_nullable pcim_iomap_table(struct pci_dev *pdev)
 {
-	struct pcim_iomap_devres *dr, *new_dr;
+	struct pcim_iomap_devres *__single dr, *__single new_dr;
 
-	dr = devres_find(&pdev->dev, pcim_iomap_release, NULL, NULL);
+	__unsafe { dr = devres_find(&pdev->dev, pcim_iomap_release, NULL, NULL); }
 	if (dr)
 		return dr->table;
 
-	new_dr = devres_alloc_node(pcim_iomap_release, sizeof(*new_dr), GFP_KERNEL,
-				   dev_to_node(&pdev->dev));
+	__unsafe {
+		new_dr = devres_alloc_node(pcim_iomap_release, sizeof(*new_dr),
+					   GFP_KERNEL, dev_to_node(&pdev->dev));
+	}
 	if (!new_dr)
 		return NULL;
-	dr = devres_get(&pdev->dev, new_dr, NULL, NULL);
+	__unsafe { dr = devres_get(&pdev->dev, new_dr, NULL, NULL); }
 	return dr->table;
 }
 EXPORT_SYMBOL(pcim_iomap_table);
@@ -460,15 +488,22 @@ EXPORT_SYMBOL(pcim_iomap_table);
 static int pcim_add_mapping_to_legacy_table(struct pci_dev *pdev,
 					    void __iomem *mapping, int bar)
 {
-	void __iomem **legacy_iomap_table;
+	void __iomem *__single const *__safec_nullable raw;
+	void __iomem *__single __safec_nullable *__bidi_indexable legacy_iomap_table;
 
 	if (!pci_bar_index_is_valid(bar))
 		return -EINVAL;
 
-	legacy_iomap_table = (void __iomem **)pcim_iomap_table(pdev);
-	if (!legacy_iomap_table)
+	raw = pcim_iomap_table(pdev);
+	if (!raw)
 		return -ENOMEM;
 
+	__unsafe {
+		legacy_iomap_table = __unsafe_forge_bidi_indexable(
+			void __iomem *__single __safec_nullable *,
+			(void __iomem *__single __safec_nullable *)raw,
+			PCI_NUM_RESOURCES * sizeof(*legacy_iomap_table));
+	}
 	legacy_iomap_table[bar] = mapping;
 
 	return 0;
@@ -482,12 +517,19 @@ static void pcim_remove_mapping_from_legacy_table(struct pci_dev *pdev,
 						  void __iomem *addr)
 {
 	int bar;
-	void __iomem **legacy_iomap_table;
+	void __iomem *__single const *__safec_nullable raw;
+	void __iomem *__single __safec_nullable *__bidi_indexable legacy_iomap_table;
 
-	legacy_iomap_table = (void __iomem **)pcim_iomap_table(pdev);
-	if (!legacy_iomap_table)
+	raw = pcim_iomap_table(pdev);
+	if (!raw)
 		return;
 
+	__unsafe {
+		legacy_iomap_table = __unsafe_forge_bidi_indexable(
+			void __iomem *__single __safec_nullable *,
+			(void __iomem *__single __safec_nullable *)raw,
+			PCI_NUM_RESOURCES * sizeof(*legacy_iomap_table));
+	}
 	for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
 		if (legacy_iomap_table[bar] == addr) {
 			legacy_iomap_table[bar] = NULL;
@@ -502,15 +544,22 @@ static void pcim_remove_mapping_from_legacy_table(struct pci_dev *pdev,
  */
 static void pcim_remove_bar_from_legacy_table(struct pci_dev *pdev, int bar)
 {
-	void __iomem **legacy_iomap_table;
+	void __iomem *__single const *__safec_nullable raw;
+	void __iomem *__single __safec_nullable *__bidi_indexable legacy_iomap_table;
 
 	if (!pci_bar_index_is_valid(bar))
 		return;
 
-	legacy_iomap_table = (void __iomem **)pcim_iomap_table(pdev);
-	if (!legacy_iomap_table)
+	raw = pcim_iomap_table(pdev);
+	if (!raw)
 		return;
 
+	__unsafe {
+		legacy_iomap_table = __unsafe_forge_bidi_indexable(
+			void __iomem *__single __safec_nullable *,
+			(void __iomem *__single __safec_nullable *)raw,
+			PCI_NUM_RESOURCES * sizeof(*legacy_iomap_table));
+	}
 	legacy_iomap_table[bar] = NULL;
 }
 
@@ -534,7 +583,7 @@ static void pcim_remove_bar_from_legacy_table(struct pci_dev *pdev, int bar)
  */
 void __iomem *pcim_iomap(struct pci_dev *pdev, int bar, unsigned long maxlen)
 {
-	void __iomem *mapping;
+	void __iomem *__single __safec_nullable mapping;
 	struct pcim_addr_devres *res;
 
 	if (!pci_bar_index_is_valid(bar))
@@ -553,7 +602,7 @@ void __iomem *pcim_iomap(struct pci_dev *pdev, int bar, unsigned long maxlen)
 	if (pcim_add_mapping_to_legacy_table(pdev, mapping, bar) != 0)
 		goto err_table;
 
-	devres_add(&pdev->dev, res);
+	__unsafe { devres_add(&pdev->dev, res); }
 	return mapping;
 
 err_table:
@@ -580,8 +629,13 @@ void pcim_iounmap(struct pci_dev *pdev, void __iomem *addr)
 	res_searched.type = PCIM_ADDR_DEVRES_TYPE_MAPPING;
 	res_searched.baseaddr = addr;
 
-	if (devres_release(&pdev->dev, pcim_addr_resource_release,
-			pcim_addr_resources_match, &res_searched) != 0) {
+	int ret;
+
+	__unsafe {
+		ret = devres_release(&pdev->dev, pcim_addr_resource_release,
+				     pcim_addr_resources_match, &res_searched);
+	}
+	if (ret != 0) {
 		/* Doesn't exist. User passed nonsense. */
 		return;
 	}
@@ -627,7 +681,7 @@ void __iomem *pcim_iomap_region(struct pci_dev *pdev, int bar,
 		goto err_iomap;
 	}
 
-	devres_add(&pdev->dev, res);
+	__unsafe { devres_add(&pdev->dev, res); }
 	return res->baseaddr;
 
 err_iomap:
@@ -655,8 +709,10 @@ void pcim_iounmap_region(struct pci_dev *pdev, int bar)
 	res_searched.type = PCIM_ADDR_DEVRES_TYPE_REGION_MAPPING;
 	res_searched.bar = bar;
 
-	devres_release(&pdev->dev, pcim_addr_resource_release,
-			pcim_addr_resources_match, &res_searched);
+	__unsafe {
+		devres_release(&pdev->dev, pcim_addr_resource_release,
+			       pcim_addr_resources_match, &res_searched);
+	}
 }
 EXPORT_SYMBOL(pcim_iounmap_region);
 
@@ -677,7 +733,7 @@ int pcim_iomap_regions(struct pci_dev *pdev, int mask, const char *name)
 {
 	int ret;
 	int bar;
-	void __iomem *mapping;
+	void __iomem *__single mapping;
 
 	for (bar = 0; bar < DEVICE_COUNT_RESOURCE; bar++) {
 		if (!mask_contains_bar(mask, bar))
@@ -738,7 +794,7 @@ int pcim_request_region(struct pci_dev *pdev, int bar, const char *name)
 		return ret;
 	}
 
-	devres_add(&pdev->dev, res);
+	__unsafe { devres_add(&pdev->dev, res); }
 	return 0;
 }
 EXPORT_SYMBOL(pcim_request_region);
@@ -759,8 +815,10 @@ static void pcim_release_region(struct pci_dev *pdev, int bar)
 	res_searched.type = PCIM_ADDR_DEVRES_TYPE_REGION;
 	res_searched.bar = bar;
 
-	devres_release(&pdev->dev, pcim_addr_resource_release,
-			pcim_addr_resources_match, &res_searched);
+	__unsafe {
+		devres_release(&pdev->dev, pcim_addr_resource_release,
+			       pcim_addr_resources_match, &res_searched);
+	}
 }
 
 
@@ -831,7 +889,7 @@ EXPORT_SYMBOL(pcim_request_all_regions);
 void __iomem *pcim_iomap_range(struct pci_dev *pdev, int bar,
 		unsigned long offset, unsigned long len)
 {
-	void __iomem *mapping;
+	void __iomem *__single __safec_nullable mapping;
 	struct pcim_addr_devres *res;
 
 	if (!pci_bar_index_is_valid(bar))
@@ -855,7 +913,7 @@ void __iomem *pcim_iomap_range(struct pci_dev *pdev, int bar,
 	 * only ever keeps track of whole BARs.
 	 */
 
-	devres_add(&pdev->dev, res);
+	__unsafe { devres_add(&pdev->dev, res); }
 	return mapping;
 }
 EXPORT_SYMBOL(pcim_iomap_range);

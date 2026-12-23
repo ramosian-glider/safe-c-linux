@@ -44,17 +44,28 @@ struct mid8250_board {
 struct mid8250 {
 	struct uart_8250_port *uport;
 	int dma_index;
-	struct pci_dev *dma_dev;
+	struct pci_dev *__safec_nullable dma_dev;
 	struct uart_8250_dma dma;
 	struct mid8250_board *board;
 	struct hsu_dma_chip dma_chip;
 };
 
+__unsafe static inline void __iomem *__single mid_reg(void __iomem *__single base,
+						      unsigned int off)
+{
+	return __unsafe_forge_single(void __iomem *,
+				     (unsigned char __iomem *__unsafe_indexable)base + off);
+}
+
 /*****************************************************************************/
 
 static int pnw_setup(struct mid8250 *mid, struct uart_port *p)
 {
-	struct pci_dev *pdev = to_pci_dev(p->dev);
+	struct pci_dev *pdev;
+
+	if (!p->dev)
+		return -ENODEV;
+	pdev = to_pci_dev(p->dev);
 
 	switch (pdev->device) {
 	case PCI_DEVICE_ID_INTEL_PNW_UART1:
@@ -77,14 +88,15 @@ static int pnw_setup(struct mid8250 *mid, struct uart_port *p)
 
 static void pnw_exit(struct mid8250 *mid)
 {
-	pci_dev_put(mid->dma_dev);
+	if (mid->dma_dev)
+		pci_dev_put(mid->dma_dev);
 }
 
-static int tng_handle_irq(struct uart_port *p)
+__unsafe static int tng_handle_irq(struct uart_port *p)
 {
-	struct mid8250 *mid = p->private_data;
+	struct mid8250 *__single mid = p->private_data;
 	struct uart_8250_port *up = up_to_u8250p(p);
-	struct hsu_dma_chip *chip;
+	struct hsu_dma_chip *__single chip;
 	u32 status;
 	int ret = 0;
 	int err;
@@ -113,8 +125,13 @@ static int tng_handle_irq(struct uart_port *p)
 
 static int tng_setup(struct mid8250 *mid, struct uart_port *p)
 {
-	struct pci_dev *pdev = to_pci_dev(p->dev);
-	int index = PCI_FUNC(pdev->devfn);
+	struct pci_dev *pdev;
+	int index;
+
+	if (!p->dev)
+		return -ENODEV;
+	pdev = to_pci_dev(p->dev);
+	index = PCI_FUNC(pdev->devfn);
 
 	/*
 	 * Device 0000:00:04.0 is not a real HSU port. It provides a global
@@ -133,12 +150,13 @@ static int tng_setup(struct mid8250 *mid, struct uart_port *p)
 
 static void tng_exit(struct mid8250 *mid)
 {
-	pci_dev_put(mid->dma_dev);
+	if (mid->dma_dev)
+		pci_dev_put(mid->dma_dev);
 }
 
-static int dnv_handle_irq(struct uart_port *p)
+__unsafe static int dnv_handle_irq(struct uart_port *p)
 {
-	struct mid8250 *mid = p->private_data;
+	struct mid8250 *__single mid = p->private_data;
 	struct uart_8250_port *up = up_to_u8250p(p);
 	unsigned int fisr = serial_port_in(p, INTEL_MID_UART_FISR);
 	u32 status;
@@ -170,8 +188,12 @@ static int dnv_handle_irq(struct uart_port *p)
 static int dnv_setup(struct mid8250 *mid, struct uart_port *p)
 {
 	struct hsu_dma_chip *chip = &mid->dma_chip;
-	struct pci_dev *pdev = to_pci_dev(p->dev);
+	struct pci_dev *pdev;
 	int ret;
+
+	if (!p->dev)
+		return -ENODEV;
+	pdev = to_pci_dev(p->dev);
 
 	pci_set_master(pdev);
 
@@ -183,6 +205,8 @@ static int dnv_setup(struct mid8250 *mid, struct uart_port *p)
 
 	chip->dev = &pdev->dev;
 	chip->irq = pci_irq_vector(pdev, 0);
+	if (!p->membase)
+		return -ENOMEM;
 	chip->regs = p->membase;
 	chip->length = pci_resource_len(pdev, mid->board->bar);
 	chip->offset = DNV_DMA_CHAN_OFFSET;
@@ -207,12 +231,12 @@ static void dnv_exit(struct mid8250 *mid)
 
 /*****************************************************************************/
 
-static void mid8250_set_termios(struct uart_port *p, struct ktermios *termios,
+__unsafe static void mid8250_set_termios(struct uart_port *p, struct ktermios *termios,
 				const struct ktermios *old)
 {
 	unsigned int baud = tty_termios_baud_rate(termios);
 	struct uart_8250_port *up = up_to_u8250p(p);
-	struct mid8250 *mid = p->private_data;
+	struct mid8250 *__single mid = p->private_data;
 	unsigned short ps = 16;
 	unsigned long fuart = baud * ps;
 	unsigned long w = BIT(24) - 1;
@@ -240,17 +264,17 @@ static void mid8250_set_termios(struct uart_port *p, struct ktermios *termios,
 
 		serial8250_wait_for_xmitr(up, UART_LSR_BOTH_EMPTY);
 
-		writel(ps, p->membase + INTEL_MID_UART_PS);	/* set PS */
-		writel(mul, p->membase + INTEL_MID_UART_MUL);	/* set MUL */
-		writel(div, p->membase + INTEL_MID_UART_DIV);
+		writel(ps, mid_reg(p->membase, INTEL_MID_UART_PS));	/* set PS */
+		writel(mul, mid_reg(p->membase, INTEL_MID_UART_MUL));	/* set MUL */
+		writel(div, mid_reg(p->membase, INTEL_MID_UART_DIV));	/* set DIV */
 	}
 
 	serial8250_do_set_termios(p, termios, old);
 }
 
-static bool mid8250_dma_filter(struct dma_chan *chan, void *param)
+__unsafe static bool mid8250_dma_filter(struct dma_chan *chan, void *param)
 {
-	struct hsu_dma_slave *s = param;
+	struct hsu_dma_slave *__single s = param;
 
 	if (s->dma_dev != chan->device->dev || s->chan_id != chan->chan_id)
 		return false;
@@ -259,14 +283,14 @@ static bool mid8250_dma_filter(struct dma_chan *chan, void *param)
 	return true;
 }
 
-static int mid8250_dma_setup(struct mid8250 *mid, struct uart_8250_port *port)
+__unsafe static int mid8250_dma_setup(struct mid8250 *mid, struct uart_8250_port *port)
 {
 	struct uart_8250_dma *dma = &mid->dma;
 	struct device *dev = port->port.dev;
 	struct hsu_dma_slave *rx_param;
 	struct hsu_dma_slave *tx_param;
 
-	if (!mid->dma_dev)
+	if (!mid->dma_dev || !dev)
 		return 0;
 
 	rx_param = devm_kzalloc_obj(dev, *rx_param);
@@ -294,7 +318,7 @@ static int mid8250_dma_setup(struct mid8250 *mid, struct uart_8250_port *port)
 	return 0;
 }
 
-static int mid8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+__unsafe static int mid8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct uart_8250_port uart;
 	struct mid8250 *mid;
@@ -308,7 +332,7 @@ static int mid8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (!mid)
 		return -ENOMEM;
 
-	mid->board = (struct mid8250_board *)id->driver_data;
+	mid->board = __unsafe_forge_single(struct mid8250_board *, id->driver_data);
 
 	memset(&uart, 0, sizeof(struct uart_8250_port));
 
@@ -351,9 +375,9 @@ err:
 	return ret;
 }
 
-static void mid8250_remove(struct pci_dev *pdev)
+__unsafe static void mid8250_remove(struct pci_dev *pdev)
 {
-	struct mid8250 *mid = pci_get_drvdata(pdev);
+	struct mid8250 *__single mid = pci_get_drvdata(pdev);
 
 	serial8250_unregister_port(mid->uport);
 

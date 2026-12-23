@@ -17,8 +17,8 @@ static inline u32 rps_tag_to_mask(rps_tag_ptr tag_ptr)
 	return (1U << rps_tag_to_log(tag_ptr)) - 1;
 }
 
-static inline void *rps_tag_to_table(rps_tag_ptr tag_ptr)
+__unsafe static inline void *rps_tag_to_table(rps_tag_ptr tag_ptr)
 {
-	return (void *)(tag_ptr & ~31UL);
+	return __unsafe_forge_single(void *, tag_ptr & ~31UL);
 }
 #endif /* _NET_RPS_TYPES_H */

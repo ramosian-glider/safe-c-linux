@@ -65,31 +65,39 @@ cmis_fw_update_fw_mng_features_get(struct ethtool_cmis_cdb *cdb,
 				   struct ethnl_module_fw_flash_ntf_params *ntf_params)
 {
 	struct ethtool_cmis_cdb_cmd_args args = {};
-	struct cmis_cdb_fw_mng_features_rpl *rpl;
+	struct cmis_cdb_fw_mng_features_rpl rpl;
 	u8 flags = CDB_F_STATUS_VALID;
 	int err;
 
 	ethtool_cmis_cdb_check_completion_flag(cdb->cmis_rev, &flags);
-	ethtool_cmis_cdb_compose_args(&args,
-				      ETHTOOL_CMIS_CDB_CMD_FW_MANAGMENT_FEATURES,
-				      NULL, 0, NULL, 0,
-				      cdb->max_completion_time,
-				      cdb->read_write_len_ext, 1000,
-				      sizeof(*rpl), flags);
+	__unsafe {
+		ethtool_cmis_cdb_compose_args(&args,
+					      ETHTOOL_CMIS_CDB_CMD_FW_MANAGMENT_FEATURES,
+					      NULL, 0, NULL, 0,
+					      cdb->max_completion_time,
+					      cdb->read_write_len_ext, 1000,
+					      sizeof(rpl), flags);
+	}
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "FW Management Features command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "FW Management Features command failed",
+						      args.err_msg);
+		}
 		return err;
 	}
 
-	rpl = (struct cmis_cdb_fw_mng_features_rpl *)args.req.payload;
-	if (rpl->write_mechanism == CMIS_CDB_FW_WRITE_MECHANISM_NONE) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "CDB write mechanism is not supported",
-					      NULL);
+	__unsafe {
+		memcpy(&rpl, args.req.payload, sizeof(rpl));
+	}
+	if (rpl.write_mechanism == CMIS_CDB_FW_WRITE_MECHANISM_NONE) {
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "CDB write mechanism is not supported",
+						      NULL);
+		}
 		return  -EOPNOTSUPP;
 	}
 
@@ -98,23 +106,25 @@ cmis_fw_update_fw_mng_features_get(struct ethtool_cmis_cdb *cdb,
 	 * features query, which is specific for Firmware Management Commands
 	 * (IDs 0100h-01FFh).
 	 */
-	cdb->read_write_len_ext = rpl->read_write_len_ext;
-	fw_mng->start_cmd_payload_size = rpl->start_cmd_payload_size;
+	cdb->read_write_len_ext = rpl.read_write_len_ext;
+	fw_mng->start_cmd_payload_size = rpl.start_cmd_payload_size;
 	if (fw_mng->start_cmd_payload_size >
 	    sizeof_field(struct cmis_cdb_start_fw_download_pl, vendor_data)) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Start cmd payload size exceeds max LPL payload",
-					      NULL);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Start cmd payload size exceeds max LPL payload",
+						      NULL);
+		}
 		return -EINVAL;
 	}
 
 	fw_mng->write_mechanism =
-		rpl->write_mechanism == CMIS_CDB_FW_WRITE_MECHANISM_LPL ?
+		rpl.write_mechanism == CMIS_CDB_FW_WRITE_MECHANISM_LPL ?
 		CMIS_CDB_FW_WRITE_MECHANISM_LPL :
 		CMIS_CDB_FW_WRITE_MECHANISM_EPL;
-	fw_mng->max_duration_start = be16_to_cpu(rpl->max_duration_start);
-	fw_mng->max_duration_write = be16_to_cpu(rpl->max_duration_write);
-	fw_mng->max_duration_complete = be16_to_cpu(rpl->max_duration_complete);
+	fw_mng->max_duration_start = be16_to_cpu(rpl.max_duration_start);
+	fw_mng->max_duration_write = be16_to_cpu(rpl.max_duration_write);
+	fw_mng->max_duration_complete = be16_to_cpu(rpl.max_duration_complete);
 
 	return 0;
 }
@@ -131,32 +141,38 @@ cmis_fw_update_start_download(struct ethtool_cmis_cdb *cdb,
 	int err;
 
 	if (fw_update->fw->size < vendor_data_size) {
-		ethnl_module_fw_flash_ntf_err(fw_update->dev,
-					      &fw_update->ntf_params,
-					      "Firmware image too small for module's start payload",
-					      NULL);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(fw_update->dev,
+						      &fw_update->ntf_params,
+						      "Firmware image too small for module's start payload",
+						      NULL);
+		}
 		return -EINVAL;
 	}
 
 	pl.image_size = cpu_to_be32(fw_update->fw->size);
 	memcpy(pl.vendor_data, fw_update->fw->data, vendor_data_size);
 
-	lpl_len = offsetof(struct cmis_cdb_start_fw_download_pl,
-			   vendor_data[vendor_data_size]);
+	lpl_len = offsetof(struct cmis_cdb_start_fw_download_pl, vendor_data) +
+		vendor_data_size;
 
-	ethtool_cmis_cdb_compose_args(&args,
-				      ETHTOOL_CMIS_CDB_CMD_START_FW_DOWNLOAD,
-				      (u8 *)&pl, lpl_len, NULL, 0,
-				      fw_mng->max_duration_start,
-				      cdb->read_write_len_ext, 1000, 0,
-				      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	__unsafe {
+		ethtool_cmis_cdb_compose_args(&args,
+					      ETHTOOL_CMIS_CDB_CMD_START_FW_DOWNLOAD,
+					      (u8 *)&pl, lpl_len, NULL, 0,
+					      fw_mng->max_duration_start,
+					      cdb->read_write_len_ext, 1000, 0,
+					      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	}
 
 	err = ethtool_cmis_cdb_execute_cmd(fw_update->dev, &args);
 	if (err < 0)
-		ethnl_module_fw_flash_ntf_err(fw_update->dev,
-					      &fw_update->ntf_params,
-					      "Start FW download command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(fw_update->dev,
+						      &fw_update->ntf_params,
+						      "Start FW download command failed",
+						      args.err_msg);
+		}
 
 	return err;
 }
@@ -177,10 +193,16 @@ cmis_fw_update_write_image_lpl(struct ethtool_cmis_cdb *cdb,
 			       struct cmis_fw_update_fw_mng_features *fw_mng)
 {
 	u8 start = fw_mng->start_cmd_payload_size;
+	const u8 *__bidi_indexable fw_data;
 	u32 offset, max_block_size, max_lpl_len;
 	u32 image_size = fw_update->fw->size;
 	int err;
 
+	__unsafe {
+		fw_data = __unsafe_forge_bidi_indexable(const u8 *,
+							fw_update->fw->data,
+							fw_update->fw->size);
+	}
 	max_lpl_len = min_t(u32,
 			    ethtool_cmis_get_max_lpl_size(cdb->read_write_len_ext),
 			    ETHTOOL_CMIS_CDB_LPL_MAX_PL_LENGTH);
@@ -200,24 +222,30 @@ cmis_fw_update_write_image_lpl(struct ethtool_cmis_cdb *cdb,
 						      offset - start,
 						      image_size);
 		block_size = min_t(u32, max_block_size, image_size - offset);
-		memcpy(pl.fw_block, &fw_update->fw->data[offset], block_size);
+		memcpy(pl.fw_block, &fw_data[offset], block_size);
 		lpl_len = block_size +
 			sizeof_field(struct cmis_cdb_write_fw_block_lpl_pl,
 				     block_address);
 
-		ethtool_cmis_cdb_compose_args(&args,
-					      ETHTOOL_CMIS_CDB_CMD_WRITE_FW_BLOCK_LPL,
-					      (u8 *)&pl, lpl_len, NULL, 0,
-					      fw_mng->max_duration_write,
-					      cdb->read_write_len_ext, 1, 0,
-					      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+		__unsafe {
+			ethtool_cmis_cdb_compose_args(&args,
+						      ETHTOOL_CMIS_CDB_CMD_WRITE_FW_BLOCK_LPL,
+						      (u8 *)&pl, lpl_len, NULL,
+						      0,
+						      fw_mng->max_duration_write,
+						      cdb->read_write_len_ext,
+						      1, 0,
+						      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+		}
 
 		err = ethtool_cmis_cdb_execute_cmd(fw_update->dev, &args);
 		if (err < 0) {
-			ethnl_module_fw_flash_ntf_err(fw_update->dev,
-						      &fw_update->ntf_params,
-						      "Write FW block LPL command failed",
-						      args.err_msg);
+			__unsafe {
+				ethnl_module_fw_flash_ntf_err(fw_update->dev,
+							      &fw_update->ntf_params,
+							      "Write FW block LPL command failed",
+							      args.err_msg);
+			}
 			return err;
 		}
 	}
@@ -235,10 +263,16 @@ cmis_fw_update_write_image_epl(struct ethtool_cmis_cdb *cdb,
 			       struct cmis_fw_update_fw_mng_features *fw_mng)
 {
 	u8 start = fw_mng->start_cmd_payload_size;
+	const u8 *__bidi_indexable fw_data;
 	u32 image_size = fw_update->fw->size;
 	u32 offset, lpl_len;
 	int err;
 
+	__unsafe {
+		fw_data = __unsafe_forge_bidi_indexable(const u8 *,
+							fw_update->fw->data,
+							fw_update->fw->size);
+	}
 	lpl_len = sizeof_field(struct cmis_cdb_write_fw_block_lpl_pl,
 			       block_address);
 
@@ -247,7 +281,7 @@ cmis_fw_update_write_image_epl(struct ethtool_cmis_cdb *cdb,
 		struct cmis_cdb_write_fw_block_lpl_pl lpl = {
 			.block_address = cpu_to_be32(offset - start),
 		};
-		struct cmis_cdb_write_fw_block_epl_pl *epl;
+		struct cmis_cdb_write_fw_block_epl_pl *__single epl;
 		struct ethtool_cmis_cdb_cmd_args args = {};
 		u32 epl_len;
 
@@ -258,11 +292,13 @@ cmis_fw_update_write_image_epl(struct ethtool_cmis_cdb *cdb,
 
 		epl_len = min_t(u32, ETHTOOL_CMIS_CDB_EPL_MAX_PL_LENGTH,
 				image_size - offset);
-		epl = kmalloc_array(epl_len, sizeof(u8), GFP_KERNEL);
+		__unsafe {
+			epl = kmalloc_array(epl_len, sizeof(u8), GFP_KERNEL);
+		}
 		if (!epl)
 			return -ENOMEM;
 
-		memcpy(epl->fw_block, &fw_update->fw->data[offset], epl_len);
+		memcpy(epl->fw_block, &fw_data[offset], epl_len);
 
 		ethtool_cmis_cdb_compose_args(&args,
 					      ETHTOOL_CMIS_CDB_CMD_WRITE_FW_BLOCK_EPL,
@@ -275,10 +311,12 @@ cmis_fw_update_write_image_epl(struct ethtool_cmis_cdb *cdb,
 		err = ethtool_cmis_cdb_execute_cmd(fw_update->dev, &args);
 		kfree(epl);
 		if (err < 0) {
-			ethnl_module_fw_flash_ntf_err(fw_update->dev,
-						      &fw_update->ntf_params,
-						      "Write FW block EPL command failed",
-						      args.err_msg);
+			__unsafe {
+				ethnl_module_fw_flash_ntf_err(fw_update->dev,
+							      &fw_update->ntf_params,
+							      "Write FW block EPL command failed",
+							      args.err_msg);
+			}
 			return err;
 		}
 	}
@@ -295,18 +333,22 @@ cmis_fw_update_complete_download(struct ethtool_cmis_cdb *cdb,
 	struct ethtool_cmis_cdb_cmd_args args = {};
 	int err;
 
-	ethtool_cmis_cdb_compose_args(&args,
-				      ETHTOOL_CMIS_CDB_CMD_COMPLETE_FW_DOWNLOAD,
-				      NULL, 0, NULL, 0,
-				      fw_mng->max_duration_complete,
-				      cdb->read_write_len_ext, 1000, 0,
-				      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	__unsafe {
+		ethtool_cmis_cdb_compose_args(&args,
+					      ETHTOOL_CMIS_CDB_CMD_COMPLETE_FW_DOWNLOAD,
+					      NULL, 0, NULL, 0,
+					      fw_mng->max_duration_complete,
+					      cdb->read_write_len_ext, 1000, 0,
+					      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	}
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0)
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Complete FW download command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Complete FW download command failed",
+						      args.err_msg);
+		}
 
 	return err;
 }
@@ -360,10 +402,14 @@ cmis_fw_update_wait_for_module_state(struct net_device *dev, u8 flags)
 {
 	u8 state;
 
-	return ethtool_cmis_wait_for_cond(dev, flags, CDB_F_MODULE_STATE_VALID,
-					  CMIS_MODULE_READY_MAX_DURATION_MSEC,
-					  CMIS_MODULE_STATE_OFFSET,
-					  module_is_ready, NULL, &state);
+	__unsafe {
+		return ethtool_cmis_wait_for_cond(dev, flags,
+						  CDB_F_MODULE_STATE_VALID,
+						  CMIS_MODULE_READY_MAX_DURATION_MSEC,
+						  CMIS_MODULE_STATE_OFFSET,
+						  module_is_ready, NULL,
+						  &state);
+	}
 }
 
 /* See section 9.7.10 "CMD 0109h: Run Firmware Image" in CMIS standard
@@ -385,25 +431,32 @@ cmis_fw_update_run_image(struct ethtool_cmis_cdb *cdb, struct net_device *dev,
 	struct cmis_cdb_run_fw_image_pl pl = {0};
 	int err;
 
-	ethtool_cmis_cdb_compose_args(&args, ETHTOOL_CMIS_CDB_CMD_RUN_FW_IMAGE,
-				      (u8 *)&pl, sizeof(pl), NULL, 0,
-				      cdb->max_completion_time,
-				      cdb->read_write_len_ext, 1000, 0,
-				      CDB_F_MODULE_STATE_VALID);
+	__unsafe {
+		ethtool_cmis_cdb_compose_args(&args,
+					      ETHTOOL_CMIS_CDB_CMD_RUN_FW_IMAGE,
+					      (u8 *)&pl, sizeof(pl), NULL, 0,
+					      cdb->max_completion_time,
+					      cdb->read_write_len_ext, 1000, 0,
+					      CDB_F_MODULE_STATE_VALID);
+	}
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Run image command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Run image command failed",
+						      args.err_msg);
+		}
 		return err;
 	}
 
 	err = cmis_fw_update_wait_for_module_state(dev, args.flags);
 	if (err < 0)
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Module is not ready on time after reset",
-					      NULL);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Module is not ready on time after reset",
+						      NULL);
+		}
 
 	return err;
 }
@@ -416,18 +469,22 @@ cmis_fw_update_commit_image(struct ethtool_cmis_cdb *cdb,
 	struct ethtool_cmis_cdb_cmd_args args = {};
 	int err;
 
-	ethtool_cmis_cdb_compose_args(&args,
-				      ETHTOOL_CMIS_CDB_CMD_COMMIT_FW_IMAGE,
-				      NULL, 0, NULL, 0,
-				      cdb->max_completion_time,
-				      cdb->read_write_len_ext, 1000, 0,
-				      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	__unsafe {
+		ethtool_cmis_cdb_compose_args(&args,
+					      ETHTOOL_CMIS_CDB_CMD_COMMIT_FW_IMAGE,
+					      NULL, 0, NULL, 0,
+					      cdb->max_completion_time,
+					      cdb->read_write_len_ext, 1000, 0,
+					      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
+	}
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0)
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Commit image command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Commit image command failed",
+						      args.err_msg);
+		}
 
 	return err;
 }
@@ -493,5 +550,7 @@ ethtool_cmis_fw_update(struct ethtool_cmis_fw_update_params *fw_update)
 err_cdb_fini:
 	ethtool_cmis_cdb_fini(cdb);
 err_send_ntf:
-	ethnl_module_fw_flash_ntf_err(dev, ntf_params, NULL, NULL);
+	__unsafe {
+		ethnl_module_fw_flash_ntf_err(dev, ntf_params, NULL, NULL);
+	}
 }

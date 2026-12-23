@@ -186,7 +186,7 @@ static inline int p4_ht_active(void)
 	return 0;
 }
 
-static inline int p4_ht_thread(int cpu)
+__unsafe static inline int p4_ht_thread(int cpu)
 {
 #ifdef CONFIG_SMP
 	if (__max_threads_per_core == 2)

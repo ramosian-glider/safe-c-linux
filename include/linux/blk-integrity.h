@@ -46,14 +46,15 @@ blk_integrity_queue_supports_integrity(struct request_queue *q)
 	return q->limits.integrity.metadata_size;
 }
 
-static inline struct blk_integrity *blk_get_integrity(struct gendisk *disk)
+static inline struct blk_integrity *__safec_nullable
+blk_get_integrity(struct gendisk *disk)
 {
 	if (!blk_integrity_queue_supports_integrity(disk->queue))
 		return NULL;
 	return &disk->queue->limits.integrity;
 }
 
-static inline struct blk_integrity *
+static inline struct blk_integrity *__safec_nullable
 bdev_get_integrity(struct block_device *bdev)
 {
 	return blk_get_integrity(bdev->bd_disk);
@@ -134,11 +135,13 @@ static inline bool blk_rq_integrity_dma_map_iter_next(struct request *req,
 {
 	return false;
 }
-static inline struct blk_integrity *bdev_get_integrity(struct block_device *b)
+static inline struct blk_integrity *__safec_nullable
+bdev_get_integrity(struct block_device *b)
 {
 	return NULL;
 }
-static inline struct blk_integrity *blk_get_integrity(struct gendisk *disk)
+static inline struct blk_integrity *__safec_nullable
+blk_get_integrity(struct gendisk *disk)
 {
 	return NULL;
 }

@@ -91,10 +91,10 @@ static struct pernet_operations sysctl_pernet_ops = {
 	.exit = sysctl_net_exit,
 };
 
-static struct ctl_table_header *net_header;
+static struct ctl_table_header *__safec_nullable net_header;
 __init int net_sysctl_init(void)
 {
-	static struct ctl_table empty[1];
+	__unsafe static struct ctl_table empty[1];
 	int ret = -ENOMEM;
 	/* Avoid limitations in the sysctl implementation by
 	 * registering "/proc/sys/net" as an empty directory not in a
@@ -124,10 +124,14 @@ static int ensure_safe_net_sysctl(struct net *net, const char *path,
 				  const struct ctl_table *table,
 				  size_t table_size)
 {
-	const struct ctl_table *ent;
+	const struct ctl_table *__bidi_indexable ent;
 
 	pr_debug("Registering net sysctl (net %p): %s\n", net, path);
-	ent = table;
+	__unsafe {
+		ent = __unsafe_forge_bidi_indexable(const struct ctl_table *,
+						    table,
+						    table_size * sizeof(*table));
+	}
 	for (size_t i = 0; i < table_size; ent++, i++) {
 		unsigned long addr;
 		const char *where;
@@ -165,11 +169,24 @@ struct ctl_table_header *register_net_sysctl_sz(struct net *net,
 						const struct ctl_table *table,
 						size_t table_size)
 {
+#ifdef __SAFE_C__
+	const struct ctl_table *__bidi_indexable tbl;
+#else
+	const struct ctl_table *tbl = table;
+#endif
+
 	if (!net_eq(net, &init_net))
 		if (ensure_safe_net_sysctl(net, path, table, table_size))
-			return NULL;
+			__unsafe { return NULL; }
 
-	return __register_sysctl_table(&net->sysctls, path, table, table_size);
+#ifdef __SAFE_C__
+	__unsafe {
+		tbl = __unsafe_forge_bidi_indexable(const struct ctl_table *,
+						    table,
+						    table_size * sizeof(*table));
+	}
+#endif
+	return __register_sysctl_table(&net->sysctls, path, tbl, table_size);
 }
 EXPORT_SYMBOL_GPL(register_net_sysctl_sz);
 

@@ -43,7 +43,7 @@ EXPORT_SYMBOL_GPL(governor_sysfs_ops);
 void gov_attr_set_init(struct gov_attr_set *attr_set, struct list_head *list_node)
 {
 	INIT_LIST_HEAD(&attr_set->policy_list);
-	mutex_init(&attr_set->update_lock);
+	__unsafe { mutex_init(&attr_set->update_lock); }
 	attr_set->usage_count = 1;
 	list_add(list_node, &attr_set->policy_list);
 }

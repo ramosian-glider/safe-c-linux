@@ -598,14 +598,17 @@ static inline bool __shmem_si_is_synchronous(const struct __shmem_si_box *sbox)
 {
 	__unsafe { return sbox->si && data_race(sbox->si->flags & SWP_SYNCHRONOUS_IO); }
 }
-static inline void __shmem_put_swap_device(struct __shmem_si_box *sbox)
+__unsafe static inline void __shmem_put_swap_device(struct __shmem_si_box *sbox)
 {
-	__unsafe {
-		if (sbox->si) {
-			put_swap_device(sbox->si);
-			sbox->si = NULL;
-		}
+	if (sbox->si) {
+		put_swap_device(sbox->si);
+		sbox->si = NULL;
 	}
+}
+__unsafe static inline pgoff_t __shmem_fallocend(struct inode *inode,
+						 pgoff_t end)
+{
+	return shmem_fallocend(inode, end);
 }
 __unsafe static inline bool __shmem_xa_is_value_folio(const struct folio *f)
 {
@@ -984,6 +987,7 @@ struct __shmem_si_box {
 #define __shmem_inode_set_mtime_ctime_now(i)	inode_set_mtime_to_ts((i), inode_set_ctime_current(i))
 #define __shmem_inode_set_mtime_ctime(i)	inode_set_mtime_to_ts((i), inode_get_ctime(i))
 #define __shmem_has_falloc(i)			(READ_ONCE((i)->i_private) != NULL)
+#define __shmem_fallocend(i, e)			shmem_fallocend((i), (e))
 #define __shmem_bug_on(c)			BUG_ON(c)
 #define __shmem_init_wait_func(w, fn)		init_wait_func((w), (fn))
 #define __shmem_task_size()			TASK_SIZE
@@ -3298,6 +3302,11 @@ start_over:
  *
  * Move the folio from the page cache to the swap cache.
  */
+#if defined(__SAFE_C__) && defined(CONFIG_SWAP)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe
+#endif
 int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 		struct list_head *__safec_nullable folio_list)
 {
@@ -3333,7 +3342,7 @@ int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 	 * (unless fallocate has been used to preallocate beyond EOF).
 	 */
 	if (folio_test_large(folio)) {
-		index = shmem_fallocend(inode,
+		index = __shmem_fallocend(inode,
 			DIV_ROUND_UP(__shmem_i_size_read(inode), PAGE_SIZE));
 		if ((index > __shmem_folio_index(folio) &&
 		     index < folio_next_index(folio)) ||
@@ -3348,8 +3357,10 @@ try_split:
 		order = folio_order(folio);
 		/* Ensure the subpages are still dirty */
 		folio_test_set_dirty(folio);
-		if (split_folio_to_list(folio, folio_list))
-			goto redirty;
+		__unsafe {
+			if (split_folio_to_list(folio, folio_list))
+				goto redirty;
+		}
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 		if (order >= HPAGE_PMD_ORDER) {
@@ -3466,6 +3477,9 @@ redirty:
 	folio_mark_dirty(folio);
 	return AOP_WRITEPAGE_ACTIVATE;	/* Return with folio locked */
 }
+#if defined(__SAFE_C__) && defined(CONFIG_SWAP)
+#pragma clang diagnostic pop
+#endif
 
 int shmem_write_folio(struct folio *folio)
 {

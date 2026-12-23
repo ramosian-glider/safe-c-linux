@@ -92,8 +92,8 @@ static inline int __ww_mutex_check_kill(struct rt_mutex *lock,
  * set this bit before looking at the lock.
  */
 
-static __always_inline struct task_struct *
-rt_mutex_owner_encode(struct rt_mutex_base *lock, struct task_struct *owner)
+__unsafe static __always_inline struct task_struct *__safec_nullable
+rt_mutex_owner_encode(struct rt_mutex_base *lock, struct task_struct *__safec_nullable owner)
 	__must_hold(&lock->wait_lock)
 {
 	unsigned long val = (unsigned long)owner;
@@ -101,7 +101,7 @@ rt_mutex_owner_encode(struct rt_mutex_base *lock, struct task_struct *owner)
 	if (rt_mutex_has_waiters(lock))
 		val |= RT_MUTEX_HAS_WAITERS;
 
-	return (struct task_struct *)val;
+	return __unsafe_forge_single(struct task_struct *__safec_nullable, val);
 }
 
 static __always_inline void
@@ -122,14 +122,14 @@ static __always_inline void rt_mutex_clear_owner(struct rt_mutex_base *lock)
 	WRITE_ONCE(lock->owner, rt_mutex_owner_encode(lock, NULL));
 }
 
-static __always_inline void clear_rt_mutex_waiters(struct rt_mutex_base *lock)
+__unsafe static __always_inline void clear_rt_mutex_waiters(struct rt_mutex_base *lock)
 	__must_hold(&lock->wait_lock)
 {
-	lock->owner = (struct task_struct *)
-			((unsigned long)lock->owner & ~RT_MUTEX_HAS_WAITERS);
+	lock->owner = __unsafe_forge_single(struct task_struct *__safec_nullable,
+					    (unsigned long)lock->owner & ~RT_MUTEX_HAS_WAITERS);
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 fixup_rt_mutex_waiters(struct rt_mutex_base *lock, bool acquire_lock)
 	__must_hold(&lock->wait_lock)
 {
@@ -219,9 +219,9 @@ fixup_rt_mutex_waiters(struct rt_mutex_base *lock, bool acquire_lock)
  * set up.
  */
 #ifndef CONFIG_DEBUG_RT_MUTEXES
-static __always_inline bool rt_mutex_cmpxchg_acquire(struct rt_mutex_base *lock,
-						     struct task_struct *old,
-						     struct task_struct *new)
+__unsafe static __always_inline bool rt_mutex_cmpxchg_acquire(struct rt_mutex_base *lock,
+							      struct task_struct *__safec_nullable old,
+							      struct task_struct *__safec_nullable new)
 {
 	return try_cmpxchg_acquire(&lock->owner, &old, new);
 }
@@ -231,9 +231,9 @@ static __always_inline bool rt_mutex_try_acquire(struct rt_mutex_base *lock)
 	return rt_mutex_cmpxchg_acquire(lock, NULL, current);
 }
 
-static __always_inline bool rt_mutex_cmpxchg_release(struct rt_mutex_base *lock,
-						     struct task_struct *old,
-						     struct task_struct *new)
+__unsafe static __always_inline bool rt_mutex_cmpxchg_release(struct rt_mutex_base *lock,
+							      struct task_struct *__safec_nullable old,
+							      struct task_struct *__safec_nullable new)
 {
 	return try_cmpxchg_release(&lock->owner, &old, new);
 }
@@ -243,7 +243,7 @@ static __always_inline bool rt_mutex_cmpxchg_release(struct rt_mutex_base *lock,
  * all future threads that attempt to [Rmw] the lock to the slowpath. As such
  * relaxed semantics suffice.
  */
-static __always_inline void mark_rt_mutex_waiters(struct rt_mutex_base *lock)
+__unsafe static __always_inline void mark_rt_mutex_waiters(struct rt_mutex_base *lock)
 {
 	unsigned long *p = (unsigned long *) &lock->owner;
 	unsigned long owner, new;
@@ -544,7 +544,7 @@ static __always_inline void rt_mutex_adjust_prio(struct rt_mutex_base *lock,
 	if (task_has_pi_waiters(p))
 		pi_task = task_top_pi_waiter(p)->task;
 
-	rt_mutex_setprio(p, pi_task);
+	__unsafe { rt_mutex_setprio(p, pi_task); }
 }
 
 /* RT mutex specific wake_q wrappers */
@@ -605,7 +605,7 @@ rt_mutex_cond_detect_deadlock(struct rt_mutex_waiter *waiter,
 	return chwalk == RT_MUTEX_FULL_CHAINWALK;
 }
 
-static __always_inline struct rt_mutex_base *task_blocked_on_lock(struct task_struct *p)
+static __always_inline struct rt_mutex_base *__safec_nullable task_blocked_on_lock(struct task_struct *p)
 {
 	return p->pi_blocked_on ? p->pi_blocked_on->lock : NULL;
 }
@@ -685,9 +685,9 @@ static __always_inline struct rt_mutex_base *task_blocked_on_lock(struct task_st
  */
 static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 					      enum rtmutex_chainwalk chwalk,
-					      struct rt_mutex_base *orig_lock,
+					      struct rt_mutex_base *__safec_nullable orig_lock,
 					      struct rt_mutex_base *next_lock,
-					      struct rt_mutex_waiter *orig_waiter,
+					      struct rt_mutex_waiter *__safec_nullable orig_waiter,
 					      struct task_struct *top_task)
 {
 	struct rt_mutex_waiter *waiter, *top_waiter = orig_waiter;
@@ -710,7 +710,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 	 * We limit the lock chain length for each invocation.
 	 */
 	if (++depth > max_lock_depth) {
-		static int prev_max;
+		__unsafe static int prev_max;
 
 		/*
 		 * Print this only once. If the admin changes the limit,
@@ -718,9 +718,11 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 		 */
 		if (prev_max != max_lock_depth) {
 			prev_max = max_lock_depth;
-			printk(KERN_WARNING "Maximum lock depth %d reached "
-			       "task: %s (%d)\n", max_lock_depth,
-			       top_task->comm, task_pid_nr(top_task));
+			__unsafe {
+				printk(KERN_WARNING "Maximum lock depth %d reached "
+				       "task: %s (%d)\n", max_lock_depth,
+				       top_task->comm, task_pid_nr(top_task));
+			}
 		}
 		put_task_struct(task);
 
@@ -760,7 +762,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 	 * Check the orig_waiter state. After we dropped the locks,
 	 * the previous owner of the lock might have released the lock.
 	 */
-	if (orig_waiter && !rt_mutex_owner(orig_lock))
+	if (orig_waiter && orig_lock && !rt_mutex_owner(orig_lock))
 		goto out_unlock_pi;
 
 	/*
@@ -907,7 +909,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 		}
 
 		/* [10] Grab the next task, i.e. owner of @lock */
-		task = get_task_struct(rt_mutex_owner(lock));
+		__unsafe { task = get_task_struct(rt_mutex_owner(lock)); }
 		raw_spin_lock(&task->pi_lock);
 
 		/*
@@ -981,7 +983,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 		 * to get the lock.
 		 */
 		top_waiter = rt_mutex_top_waiter(lock);
-		if (prerequeue_top_waiter != top_waiter)
+		if (prerequeue_top_waiter != top_waiter && top_waiter)
 			wake_up_state(top_waiter->task, top_waiter->wake_state);
 		raw_spin_unlock_irq(&lock->wait_lock);
 		return 0;
@@ -993,7 +995,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 	 * Per holding lock->wait_lock and checking for !owner above, there
 	 * must be an owner and it cannot go away.
 	 */
-	task = get_task_struct(rt_mutex_owner(lock));
+	__unsafe { task = get_task_struct(rt_mutex_owner(lock)); }
 	raw_spin_lock(&task->pi_lock);
 
 	/* [11] requeue the pi waiters if necessary */
@@ -1004,7 +1006,7 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 		 * in the owner tasks pi waiters tree with this waiter
 		 * and adjust the priority of the owner.
 		 */
-		rt_mutex_dequeue_pi(task, prerequeue_top_waiter);
+		__unsafe { rt_mutex_dequeue_pi(task, prerequeue_top_waiter); }
 		waiter_clone_prio(waiter, task);
 		rt_mutex_enqueue_pi(task, waiter);
 		rt_mutex_adjust_prio(lock, task);
@@ -1021,9 +1023,11 @@ static int __sched rt_mutex_adjust_prio_chain(struct task_struct *task,
 		 * we continue to deboost the rest of the chain.
 		 */
 		rt_mutex_dequeue_pi(task, waiter);
-		waiter = rt_mutex_top_waiter(lock);
-		waiter_clone_prio(waiter, task);
-		rt_mutex_enqueue_pi(task, waiter);
+		__unsafe {
+			waiter = rt_mutex_top_waiter(lock);
+			waiter_clone_prio(waiter, task);
+			rt_mutex_enqueue_pi(task, waiter);
+		}
 		rt_mutex_adjust_prio(lock, task);
 	} else {
 		/*
@@ -1135,7 +1139,7 @@ try_to_take_rt_mutex(struct rt_mutex_base *lock, struct task_struct *task,
 		 * If waiter is the highest priority waiter of @lock,
 		 * or allowed to steal it, take it over.
 		 */
-		if (waiter == top_waiter || rt_mutex_steal(waiter, top_waiter)) {
+		if (waiter == top_waiter || (top_waiter && rt_mutex_steal(waiter, top_waiter))) {
 			/*
 			 * We can acquire the lock. Remove the waiter from the
 			 * lock waiters tree.
@@ -1155,9 +1159,11 @@ try_to_take_rt_mutex(struct rt_mutex_base *lock, struct task_struct *task,
 		 */
 		if (rt_mutex_has_waiters(lock)) {
 			/* Check whether the trylock can steal it. */
-			if (!rt_mutex_steal(task_to_waiter(task),
-					    rt_mutex_top_waiter(lock)))
-				return 0;
+			__unsafe {
+				if (!rt_mutex_steal(task_to_waiter(task),
+						    rt_mutex_top_waiter(lock)))
+					return 0;
+			}
 
 			/*
 			 * The current top waiter stays enqueued. We
@@ -1189,7 +1195,7 @@ try_to_take_rt_mutex(struct rt_mutex_base *lock, struct task_struct *task,
 	 * waiter into @task->pi_waiters tree.
 	 */
 	if (rt_mutex_has_waiters(lock))
-		rt_mutex_enqueue_pi(task, rt_mutex_top_waiter(lock));
+		__unsafe { rt_mutex_enqueue_pi(task, rt_mutex_top_waiter(lock)); }
 	raw_spin_unlock(&task->pi_lock);
 
 takeit:
@@ -1275,7 +1281,7 @@ static int __sched task_blocks_on_rt_mutex(struct rt_mutex_base *lock,
 
 	raw_spin_lock(&owner->pi_lock);
 	if (waiter == rt_mutex_top_waiter(lock)) {
-		rt_mutex_dequeue_pi(owner, top_waiter);
+		__unsafe { rt_mutex_dequeue_pi(owner, top_waiter); }
 		rt_mutex_enqueue_pi(owner, waiter);
 
 		rt_mutex_adjust_prio(lock, owner);
@@ -1339,7 +1345,7 @@ static void __sched mark_wakeup_next_waiter(struct rt_wake_q_head *wqh,
 	 * rt_mutex_setprio() to update p->pi_top_task before the
 	 * task unblocks.
 	 */
-	rt_mutex_dequeue_pi(current, waiter);
+	__unsafe { rt_mutex_dequeue_pi(current, waiter); }
 	rt_mutex_adjust_prio(lock, current);
 
 	/*
@@ -1350,7 +1356,10 @@ static void __sched mark_wakeup_next_waiter(struct rt_wake_q_head *wqh,
 	 * slow path making sure no task of lower priority than
 	 * the top waiter can steal this lock.
 	 */
-	lock->owner = (void *) RT_MUTEX_HAS_WAITERS;
+	__unsafe {
+		lock->owner = __unsafe_forge_single(struct task_struct *__safec_nullable,
+						    RT_MUTEX_HAS_WAITERS);
+	}
 
 	/*
 	 * We deboosted before waking the top waiter task such that we don't
@@ -1363,7 +1372,7 @@ static void __sched mark_wakeup_next_waiter(struct rt_wake_q_head *wqh,
 	 * Pairs with preempt_enable() in rt_mutex_wake_up_q();
 	 */
 	preempt_disable();
-	rt_mutex_wake_q_add(wqh, waiter);
+	__unsafe { rt_mutex_wake_q_add(wqh, waiter); }
 	raw_spin_unlock(&current->pi_lock);
 }
 
@@ -1583,7 +1592,7 @@ static void __sched remove_waiter(struct rt_mutex_base *lock,
 	rt_mutex_dequeue_pi(owner, waiter);
 
 	if (rt_mutex_has_waiters(lock))
-		rt_mutex_enqueue_pi(owner, rt_mutex_top_waiter(lock));
+		__unsafe { rt_mutex_enqueue_pi(owner, rt_mutex_top_waiter(lock)); }
 
 	rt_mutex_adjust_prio(lock, owner);
 
@@ -1623,11 +1632,11 @@ static void __sched remove_waiter(struct rt_mutex_base *lock,
  * Must be called with lock->wait_lock held and interrupts disabled
  */
 static int __sched rt_mutex_slowlock_block(struct rt_mutex_base *lock,
-					   struct ww_acquire_ctx *ww_ctx,
+					   struct ww_acquire_ctx *__safec_nullable ww_ctx,
 					   unsigned int state,
-					   struct hrtimer_sleeper *timeout,
+					   struct hrtimer_sleeper *__safec_nullable timeout,
 					   struct rt_mutex_waiter *waiter,
-					   struct wake_q_head *wake_q)
+					   struct wake_q_head *__safec_nullable wake_q)
 	__releases(&lock->wait_lock) __acquires(&lock->wait_lock)
 {
 	struct rt_mutex *rtm = container_of(lock, struct rt_mutex, rtmutex);
@@ -1713,7 +1722,7 @@ static void __sched rt_mutex_handle_deadlock(int res, int detect_deadlock,
  * @wake_q:	The wake_q to wake tasks after we release the wait_lock
  */
 static int __sched __rt_mutex_slowlock(struct rt_mutex_base *lock,
-				       struct ww_acquire_ctx *ww_ctx,
+				       struct ww_acquire_ctx *__safec_nullable ww_ctx,
 				       unsigned int state,
 				       enum rtmutex_chainwalk chwalk,
 				       struct rt_mutex_waiter *waiter,
@@ -1773,7 +1782,7 @@ static int __sched __rt_mutex_slowlock(struct rt_mutex_base *lock,
 }
 
 static inline int __rt_mutex_slowlock_locked(struct rt_mutex_base *lock,
-					     struct ww_acquire_ctx *ww_ctx,
+					     struct ww_acquire_ctx *__safec_nullable ww_ctx,
 					     unsigned int state,
 					     struct wake_q_head *wake_q)
 	__must_hold(&lock->wait_lock)
@@ -1782,7 +1791,7 @@ static inline int __rt_mutex_slowlock_locked(struct rt_mutex_base *lock,
 	int ret;
 
 	rt_mutex_init_waiter(&waiter);
-	waiter.ww_ctx = ww_ctx;
+	__unsafe { waiter.ww_ctx = ww_ctx; }
 
 	ret = __rt_mutex_slowlock(lock, ww_ctx, state, RT_MUTEX_MIN_CHAINWALK,
 				  &waiter, wake_q);
@@ -1799,7 +1808,7 @@ static inline int __rt_mutex_slowlock_locked(struct rt_mutex_base *lock,
  * @state:	The task state for sleeping
  */
 static int __sched rt_mutex_slowlock(struct rt_mutex_base *lock,
-				     struct ww_acquire_ctx *ww_ctx,
+				     struct ww_acquire_ctx *__safec_nullable ww_ctx,
 				     unsigned int state)
 {
 	DEFINE_WAKE_Q(wake_q);

@@ -7,8 +7,10 @@
 
 static void __rdmsr_on_cpu(void *info)
 {
-	struct msr_info *rv = info;
+	struct msr_info *__single rv;
 	struct msr *reg;
+
+	__unsafe { rv = (struct msr_info *__single)info; }
 
 	if (rv->msrs)
 		reg = this_cpu_ptr(rv->msrs);
@@ -20,8 +22,10 @@ static void __rdmsr_on_cpu(void *info)
 
 static void __wrmsr_on_cpu(void *info)
 {
-	struct msr_info *rv = info;
+	struct msr_info *__single rv;
 	struct msr *reg;
+
+	__unsafe { rv = (struct msr_info *__single)info; }
 
 	if (rv->msrs)
 		reg = this_cpu_ptr(rv->msrs);
@@ -39,7 +43,7 @@ int rdmsrq_on_cpu(unsigned int cpu, u32 msr_no, u64 *q)
 	memset(&rv, 0, sizeof(rv));
 
 	rv.msr_no = msr_no;
-	err = smp_call_function_single(cpu, __rdmsr_on_cpu, &rv, 1);
+	__unsafe { err = smp_call_function_single(cpu, __rdmsr_on_cpu, &rv, 1); }
 	*q = rv.reg.q;
 
 	return err;
@@ -56,7 +60,7 @@ int wrmsrq_on_cpu(unsigned int cpu, u32 msr_no, u64 q)
 	rv.msr_no = msr_no;
 	rv.reg.q = q;
 
-	err = smp_call_function_single(cpu, __wrmsr_on_cpu, &rv, 1);
+	__unsafe { err = smp_call_function_single(cpu, __wrmsr_on_cpu, &rv, 1); }
 
 	return err;
 }
@@ -77,9 +81,9 @@ static void __rwmsr_on_cpus(const struct cpumask *mask, u32 msr_no,
 	this_cpu = get_cpu();
 
 	if (cpumask_test_cpu(this_cpu, mask))
-		msr_func(&rv);
+		__unsafe { msr_func(&rv); }
 
-	smp_call_function_many(mask, msr_func, &rv, 1);
+	__unsafe { smp_call_function_many(mask, msr_func, &rv, 1); }
 	put_cpu();
 }
 
@@ -119,15 +123,19 @@ struct msr_info_completion {
    may not actually exist. */
 static void __rdmsr_safe_on_cpu(void *info)
 {
-	struct msr_info_completion *rv = info;
+	struct msr_info_completion *__single rv;
 
-	rv->msr.err = rdmsrq_safe(rv->msr.msr_no, &rv->msr.reg.q);
+	__unsafe { rv = (struct msr_info_completion *__single)info; }
+
+	__unsafe { rv->msr.err = rdmsrq_safe(rv->msr.msr_no, &rv->msr.reg.q); }
 	complete(&rv->done);
 }
 
 static void __wrmsr_safe_on_cpu(void *info)
 {
-	struct msr_info *rv = info;
+	struct msr_info *__single rv;
+
+	__unsafe { rv = (struct msr_info *__single)info; }
 
 	rv->err = wrmsrq_safe(rv->msr_no, rv->reg.q);
 }
@@ -142,7 +150,7 @@ int wrmsrq_safe_on_cpu(unsigned int cpu, u32 msr_no, u64 q)
 	rv.msr_no = msr_no;
 	rv.reg.q = q;
 
-	err = smp_call_function_single(cpu, __wrmsr_safe_on_cpu, &rv, 1);
+	__unsafe { err = smp_call_function_single(cpu, __wrmsr_safe_on_cpu, &rv, 1); }
 
 	return err ? err : rv.err;
 }
@@ -154,7 +162,7 @@ int rdmsrq_safe_on_cpu(unsigned int cpu, u32 msr_no, u64 *q)
 	call_single_data_t csd;
 	int err;
 
-	INIT_CSD(&csd, __rdmsr_safe_on_cpu, &rv);
+	__unsafe { INIT_CSD(&csd, __rdmsr_safe_on_cpu, &rv); }
 
 	memset(&rv, 0, sizeof(rv));
 	init_completion(&rv.done);
@@ -177,16 +185,22 @@ EXPORT_SYMBOL(rdmsrq_safe_on_cpu);
  */
 static void __rdmsr_safe_regs_on_cpu(void *info)
 {
-	struct msr_regs_info *rv = info;
+	struct msr_regs_info *__single rv;
 
-	rv->err = rdmsr_safe_regs(rv->regs);
+	__unsafe {
+		rv = (struct msr_regs_info *__single)info;
+		rv->err = rdmsr_safe_regs(__unsafe_forge_bidi_indexable(u32 *, rv->regs, 8 * sizeof(u32)));
+	}
 }
 
 static void __wrmsr_safe_regs_on_cpu(void *info)
 {
-	struct msr_regs_info *rv = info;
+	struct msr_regs_info *__single rv;
 
-	rv->err = wrmsr_safe_regs(rv->regs);
+	__unsafe {
+		rv = (struct msr_regs_info *__single)info;
+		rv->err = wrmsr_safe_regs(__unsafe_forge_bidi_indexable(u32 *, rv->regs, 8 * sizeof(u32)));
+	}
 }
 
 int rdmsr_safe_regs_on_cpu(unsigned int cpu, u32 regs[8])
@@ -196,7 +210,7 @@ int rdmsr_safe_regs_on_cpu(unsigned int cpu, u32 regs[8])
 
 	rv.regs   = regs;
 	rv.err    = -EIO;
-	err = smp_call_function_single(cpu, __rdmsr_safe_regs_on_cpu, &rv, 1);
+	__unsafe { err = smp_call_function_single(cpu, __rdmsr_safe_regs_on_cpu, &rv, 1); }
 
 	return err ? err : rv.err;
 }
@@ -209,7 +223,7 @@ int wrmsr_safe_regs_on_cpu(unsigned int cpu, u32 regs[8])
 
 	rv.regs = regs;
 	rv.err  = -EIO;
-	err = smp_call_function_single(cpu, __wrmsr_safe_regs_on_cpu, &rv, 1);
+	__unsafe { err = smp_call_function_single(cpu, __wrmsr_safe_regs_on_cpu, &rv, 1); }
 
 	return err ? err : rv.err;
 }

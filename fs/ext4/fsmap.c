@@ -66,8 +66,13 @@ struct ext4_getfsmap_dev {
 /* Compare two getfsmap device handlers. */
 static int ext4_getfsmap_dev_compare(const void *p1, const void *p2)
 {
-	const struct ext4_getfsmap_dev *d1 = p1;
-	const struct ext4_getfsmap_dev *d2 = p2;
+	const struct ext4_getfsmap_dev *d1;
+	const struct ext4_getfsmap_dev *d2;
+
+	__unsafe {
+		d1 = __unsafe_forge_single(const struct ext4_getfsmap_dev *, p1);
+		d2 = __unsafe_forge_single(const struct ext4_getfsmap_dev *, p2);
+	}
 
 	return d1->gfd_dev - d2->gfd_dev;
 }
@@ -192,12 +197,16 @@ static int ext4_getfsmap_meta_helper(struct super_block *sb,
 				     ext4_group_t agno, ext4_grpblk_t start,
 				     ext4_grpblk_t len, void *priv)
 {
-	struct ext4_getfsmap_info *info = priv;
+	struct ext4_getfsmap_info *info;
 	struct ext4_fsmap *p;
 	struct ext4_fsmap *tmp;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	ext4_fsblk_t fsb, fs_start, fs_end;
 	int error;
+
+	__unsafe {
+		info = __unsafe_forge_single(struct ext4_getfsmap_info *, priv);
+	}
 
 	fs_start = fsb = (EXT4_C2B(sbi, start) +
 			  ext4_group_first_block_no(sb, agno));
@@ -247,13 +256,17 @@ static int ext4_getfsmap_datadev_helper(struct super_block *sb,
 					ext4_grpblk_t len, void *priv)
 {
 	struct ext4_fsmap irec;
-	struct ext4_getfsmap_info *info = priv;
+	struct ext4_getfsmap_info *info;
 	struct ext4_fsmap *p;
 	struct ext4_fsmap *tmp;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	ext4_fsblk_t fsb;
 	ext4_fsblk_t fslen;
 	int error;
+
+	__unsafe {
+		info = __unsafe_forge_single(struct ext4_getfsmap_info *, priv);
+	}
 
 	fsb = (EXT4_C2B(sbi, start) + ext4_group_first_block_no(sb, agno));
 	fslen = EXT4_C2B(sbi, len);
@@ -300,7 +313,9 @@ static int ext4_getfsmap_datadev_helper(struct super_block *sb,
 	/* If this is a free extent at the end of a bg, buffer it. */
 	if (ext4_fsmap_next_pblk(&irec) ==
 			ext4_group_first_block_no(sb, agno + 1)) {
-		info->gfi_lastfree = irec;
+		__unsafe {
+			info->gfi_lastfree = irec;
+		}
 		return 0;
 	}
 
@@ -312,14 +327,21 @@ static int ext4_getfsmap_datadev_helper(struct super_block *sb,
 static int ext4_getfsmap_logdev(struct super_block *sb, struct ext4_fsmap *keys,
 				struct ext4_getfsmap_info *info)
 {
-	journal_t *journal = EXT4_SB(sb)->s_journal;
+	journal_t *__safec_nullable journal = EXT4_SB(sb)->s_journal;
 	struct ext4_fsmap irec;
 
+	if (unlikely(!journal))
+		return 0;
+
 	/* Set up search keys */
-	info->gfi_low = keys[0];
+	__unsafe {
+		info->gfi_low = keys[0];
+	}
 	info->gfi_low.fmr_length = 0;
 
-	memset(&info->gfi_high, 0xFF, sizeof(info->gfi_high));
+	__unsafe {
+		memset(&info->gfi_high, 0xFF, sizeof(info->gfi_high));
+	}
 
 	trace_ext4_fsmap_low_key(sb, info->gfi_dev, 0,
 			info->gfi_low.fmr_physical,
@@ -480,7 +502,9 @@ static int ext4_getfsmap_find_fixed_metadata(struct super_block *sb,
 
 	/* Collect everything. */
 	for (agno = 0; agno < EXT4_SB(sb)->s_groups_count; agno++) {
-		gdp = ext4_get_group_desc(sb, agno, NULL);
+		__unsafe {
+			gdp = ext4_get_group_desc(sb, agno, NULL);
+		}
 		if (!gdp) {
 			error = -EFSCORRUPTED;
 			goto err;
@@ -515,7 +539,9 @@ static int ext4_getfsmap_find_fixed_metadata(struct super_block *sb,
 	}
 
 	/* Sort the list */
-	list_sort(NULL, meta_list, ext4_getfsmap_compare);
+	__unsafe {
+		list_sort(NULL, meta_list, ext4_getfsmap_compare);
+	}
 
 	/* Merge adjacent extents */
 	ext4_getfsmap_merge_fixed_metadata(meta_list);
@@ -541,20 +567,27 @@ static int ext4_getfsmap_datadev(struct super_block *sb,
 	ext4_grpblk_t first_cluster;
 	ext4_grpblk_t last_cluster;
 	struct ext4_fsmap irec;
+	struct ext4_fsmap *__bidi_indexable keys_b;
 	int error = 0;
+
+	__unsafe {
+		keys_b = __unsafe_forge_bidi_indexable(struct ext4_fsmap *,
+						       keys,
+						       2 * sizeof(*keys));
+	}
 
 	bofs = le32_to_cpu(sbi->s_es->s_first_data_block);
 	eofs = ext4_blocks_count(sbi->s_es);
-	if (keys[0].fmr_physical >= eofs)
+	if (keys_b[0].fmr_physical >= eofs)
 		return 0;
-	else if (keys[0].fmr_physical < bofs)
-		keys[0].fmr_physical = bofs;
-	if (keys[1].fmr_physical >= eofs)
-		keys[1].fmr_physical = eofs - 1;
-	if (keys[1].fmr_physical < keys[0].fmr_physical)
+	else if (keys_b[0].fmr_physical < bofs)
+		keys_b[0].fmr_physical = bofs;
+	if (keys_b[1].fmr_physical >= eofs)
+		keys_b[1].fmr_physical = eofs - 1;
+	if (keys_b[1].fmr_physical < keys_b[0].fmr_physical)
 		return 0;
-	start_fsb = keys[0].fmr_physical;
-	end_fsb = keys[1].fmr_physical;
+	start_fsb = keys_b[0].fmr_physical;
+	end_fsb = keys_b[1].fmr_physical;
 
 	/* Determine first and last group to examine based on start and end */
 	ext4_get_group_no_and_offset(sb, start_fsb, &start_ag, &first_cluster);
@@ -565,11 +598,15 @@ static int ext4_getfsmap_datadev(struct super_block *sb,
 	 * low to the fsmap low key and max out the high key to the end
 	 * of the bg.
 	 */
-	info->gfi_low = keys[0];
+	__unsafe {
+		info->gfi_low = keys_b[0];
+	}
 	info->gfi_low.fmr_physical = EXT4_C2B(sbi, first_cluster);
 	info->gfi_low.fmr_length = 0;
 
-	memset(&info->gfi_high, 0xFF, sizeof(info->gfi_high));
+	__unsafe {
+		memset(&info->gfi_high, 0xFF, sizeof(info->gfi_high));
+	}
 
 	/* Assemble a list of all the fixed-location metadata. */
 	error = ext4_getfsmap_find_fixed_metadata(sb, &info->gfi_meta_list);
@@ -585,7 +622,9 @@ static int ext4_getfsmap_datadev(struct super_block *sb,
 		 * is the last bg that we're querying.
 		 */
 		if (info->gfi_agno == end_ag) {
-			info->gfi_high = keys[1];
+			__unsafe {
+				info->gfi_high = keys_b[1];
+			}
 			info->gfi_high.fmr_physical = EXT4_C2B(sbi,
 					last_cluster);
 			info->gfi_high.fmr_length = 0;
@@ -601,11 +640,15 @@ static int ext4_getfsmap_datadev(struct super_block *sb,
 				info->gfi_high.fmr_length,
 				info->gfi_high.fmr_owner);
 
-		error = ext4_mballoc_query_range(sb, info->gfi_agno,
-				EXT4_B2C(sbi, info->gfi_low.fmr_physical),
-				EXT4_B2C(sbi, info->gfi_high.fmr_physical),
-				ext4_getfsmap_meta_helper,
-				ext4_getfsmap_datadev_helper, info);
+		__unsafe {
+			error = ext4_mballoc_query_range(sb, info->gfi_agno,
+					EXT4_B2C(sbi,
+						 info->gfi_low.fmr_physical),
+					EXT4_B2C(sbi,
+						 info->gfi_high.fmr_physical),
+					ext4_getfsmap_meta_helper,
+					ext4_getfsmap_datadev_helper, info);
+		}
 		if (error)
 			goto err;
 
@@ -651,10 +694,13 @@ static bool ext4_getfsmap_is_valid_device(struct super_block *sb,
 	if (fm->fmr_device == 0 || fm->fmr_device == UINT_MAX ||
 	    fm->fmr_device == new_encode_dev(sb->s_bdev->bd_dev))
 		return true;
-	if (EXT4_SB(sb)->s_journal_bdev_file &&
-	    fm->fmr_device ==
-	    new_encode_dev(file_bdev(EXT4_SB(sb)->s_journal_bdev_file)->bd_dev))
-		return true;
+	{
+		struct file *__safec_nullable jfile = EXT4_SB(sb)->s_journal_bdev_file;
+
+		if (jfile &&
+		    fm->fmr_device == new_encode_dev(file_bdev(jfile)->bd_dev))
+			return true;
+	}
 	return false;
 }
 
@@ -707,9 +753,13 @@ int ext4_getfsmap(struct super_block *sb, struct ext4_fsmap_head *head,
 {
 	struct ext4_fsmap dkeys[2];	/* per-dev keys */
 	struct ext4_getfsmap_dev handlers[EXT4_GETFSMAP_DEVS];
-	struct ext4_getfsmap_info info = { NULL };
+	struct ext4_getfsmap_info info;
 	int i;
 	int error = 0;
+
+	__unsafe {
+		memset(&info, 0, sizeof(info));
+	}
 
 	if (head->fmh_iflags & ~FMH_IF_VALID)
 		return -EINVAL;
@@ -723,14 +773,20 @@ int ext4_getfsmap(struct super_block *sb, struct ext4_fsmap_head *head,
 	memset(handlers, 0, sizeof(handlers));
 	handlers[0].gfd_dev = new_encode_dev(sb->s_bdev->bd_dev);
 	handlers[0].gfd_fn = ext4_getfsmap_datadev;
-	if (EXT4_SB(sb)->s_journal_bdev_file) {
-		handlers[1].gfd_dev = new_encode_dev(
-			file_bdev(EXT4_SB(sb)->s_journal_bdev_file)->bd_dev);
-		handlers[1].gfd_fn = ext4_getfsmap_logdev;
+	{
+		struct file *__safec_nullable jfile = EXT4_SB(sb)->s_journal_bdev_file;
+
+		if (jfile) {
+			handlers[1].gfd_dev = new_encode_dev(file_bdev(jfile)->bd_dev);
+			handlers[1].gfd_fn = ext4_getfsmap_logdev;
+		}
 	}
 
-	sort(handlers, EXT4_GETFSMAP_DEVS, sizeof(struct ext4_getfsmap_dev),
-			ext4_getfsmap_dev_compare, NULL);
+	__unsafe {
+		sort(handlers, EXT4_GETFSMAP_DEVS,
+		     sizeof(struct ext4_getfsmap_dev),
+		     ext4_getfsmap_dev_compare, NULL);
+	}
 
 	/*
 	 * To continue where we left off, we allow userspace to use the
@@ -743,11 +799,15 @@ int ext4_getfsmap(struct super_block *sb, struct ext4_fsmap_head *head,
 	 * Bump the physical offset as there can be no other mapping for
 	 * the same physical block range.
 	 */
-	dkeys[0] = head->fmh_keys[0];
+	__unsafe {
+		dkeys[0] = head->fmh_keys[0];
+	}
 	dkeys[0].fmr_physical += dkeys[0].fmr_length;
 	dkeys[0].fmr_owner = 0;
 	dkeys[0].fmr_length = 0;
-	memset(&dkeys[1], 0xFF, sizeof(struct ext4_fsmap));
+	__unsafe {
+		memset(&dkeys[1], 0xFF, sizeof(struct ext4_fsmap));
+	}
 
 	if (!ext4_getfsmap_check_keys(dkeys, &head->fmh_keys[1]))
 		return -EINVAL;
@@ -776,7 +836,9 @@ int ext4_getfsmap(struct super_block *sb, struct ext4_fsmap_head *head,
 		 * everything from the beginning.
 		 */
 		if (handlers[i].gfd_dev == head->fmh_keys[1].fmr_device)
-			dkeys[1] = head->fmh_keys[1];
+			__unsafe {
+				dkeys[1] = head->fmh_keys[1];
+			}
 		if (handlers[i].gfd_dev > head->fmh_keys[0].fmr_device)
 			memset(&dkeys[0], 0, sizeof(struct ext4_fsmap));
 

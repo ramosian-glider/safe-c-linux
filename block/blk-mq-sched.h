@@ -8,7 +8,7 @@
 #define MAX_SCHED_RQ (16 * BLKDEV_DEFAULT_RQ)
 
 bool blk_mq_sched_try_merge(struct request_queue *q, struct bio *bio,
-		unsigned int nr_segs, struct request **merged_request);
+		unsigned int nr_segs, struct request *__safec_nullable *merged_request);
 bool blk_mq_sched_bio_merge(struct request_queue *q, struct bio *bio,
 		unsigned int nr_segs);
 bool blk_mq_sched_try_insert_merge(struct request_queue *q, struct request *rq,
@@ -23,7 +23,7 @@ int blk_mq_init_sched(struct request_queue *q, struct elevator_type *e,
 void blk_mq_exit_sched(struct request_queue *q, struct elevator_queue *e);
 void blk_mq_sched_free_rqs(struct request_queue *q);
 
-struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+struct elevator_tags *__safec_nullable blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
 		unsigned int nr_hw_queues, unsigned int nr_requests);
 int blk_mq_alloc_sched_res(struct request_queue *q,
 		struct elevator_type *type,
@@ -48,10 +48,10 @@ void blk_mq_free_sched_res_batch(struct xarray *et_table,
  *         - NULL if no allocation needed
  *         - ERR_PTR(-ENOMEM) in case of failure
  */
-static inline void *blk_mq_alloc_sched_data(struct request_queue *q,
+static inline void *__safec_nullable blk_mq_alloc_sched_data(struct request_queue *q,
 		struct elevator_type *e)
 {
-	void *sched_data;
+	void *__single __safec_nullable sched_data;
 
 	if (!e || !e->ops.alloc_sched_data)
 		return NULL;

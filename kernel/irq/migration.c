@@ -67,7 +67,7 @@ void irq_move_masked_irq(struct irq_data *idata)
 	if (unlikely(cpumask_empty(desc->pending_mask)))
 		return;
 
-	if (!chip->irq_set_affinity)
+	if (!chip || !chip->irq_set_affinity)
 		return;
 
 	assert_raw_spin_locked(&desc->lock);
@@ -121,10 +121,10 @@ void __irq_move_irq(struct irq_data *idata)
 	 * interrupt storm.
 	 */
 	masked = irqd_irq_masked(idata);
-	if (!masked)
+	if (!masked && idata->chip && idata->chip->irq_mask)
 		idata->chip->irq_mask(idata);
 	irq_move_masked_irq(idata);
-	if (!masked)
+	if (!masked && idata->chip && idata->chip->irq_unmask)
 		idata->chip->irq_unmask(idata);
 }
 

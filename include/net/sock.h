@@ -1167,11 +1167,11 @@ void __sock_tx_timestamp(__u32 tsflags, __u8 *tx_flags);
  * locked so that the sk_buff queue operation is ok.
 */
 
-static inline bool
+__unsafe static inline bool
 skb_sk_is_prefetched(struct sk_buff *skb)
 {
 #ifdef CONFIG_INET
-	__unsafe { return skb->destructor == sock_pfree; }
+	return skb->destructor == sock_pfree;
 #else
 	return false;
 #endif /* CONFIG_INET */
@@ -2766,7 +2766,16 @@ static inline void sock_orphan(struct sock *sk)
 
 static inline void sock_graft(struct sock *sk, struct socket *parent)
 {
+#ifdef __SAFE_C__
+	{
+		struct sock *__safec_nullable psk;
+
+		__unsafe { psk = parent->sk; }
+		WARN_ON(psk);
+	}
+#else
 	WARN_ON(parent->sk);
+#endif
 	write_lock_bh(&sk->sk_callback_lock);
 	rcu_assign_pointer(sk->sk_wq, &parent->wq);
 	parent->sk = sk;

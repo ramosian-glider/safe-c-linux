@@ -45,10 +45,14 @@ static int scan_revoke_records(journal_t *, enum passtype, struct buffer_head *,
 #ifdef __KERNEL__
 
 /* Release readahead buffers after use */
-static void journal_brelse_array(struct buffer_head *b[], int n)
+__unsafe static void journal_brelse_array(struct buffer_head **b, int n)
 {
+	struct buffer_head **__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct buffer_head **, b,
+					      (size_t)n * sizeof(*b));
+
 	while (--n >= 0)
-		brelse (b[n]);
+		brelse(arr[n]);
 }
 
 
@@ -69,7 +73,7 @@ static void do_readahead(journal_t *journal, unsigned int start)
 {
 	unsigned int max, nbufs, next;
 	unsigned long long blocknr;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 
 	struct buffer_head * bufs[MAXBUF];
 
@@ -127,9 +131,11 @@ static int jread(struct buffer_head **bhp, journal_t *journal,
 {
 	int err;
 	unsigned long long blocknr;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 
-	*bhp = NULL;
+	__unsafe {
+		*bhp = NULL;
+	}
 
 	if (offset >= journal->j_total_len) {
 		printk(KERN_ERR "JBD2: corrupted journal superblock\n");
@@ -181,8 +187,13 @@ static int jbd2_descriptor_block_csum_verify(journal_t *j, void *buf)
 	if (!jbd2_journal_has_csum_v2or3(j))
 		return 1;
 
-	tail = (struct jbd2_journal_block_tail *)((char *)buf +
-		j->j_blocksize - sizeof(struct jbd2_journal_block_tail));
+	__unsafe {
+		tail = __unsafe_forge_single(struct jbd2_journal_block_tail *,
+			__unsafe_forge_bidi_indexable(char *, buf,
+						      j->j_blocksize) +
+			j->j_blocksize -
+			sizeof(struct jbd2_journal_block_tail));
+	}
 	provided = tail->t_checksum;
 	tail->t_checksum = 0;
 	calculated = jbd2_chksum(j->j_csum_seed, buf, j->j_blocksize);
@@ -195,9 +206,10 @@ static int jbd2_descriptor_block_csum_verify(journal_t *j, void *buf)
  * Count the number of in-use tags in a journal descriptor block.
  */
 
-static int count_tags(journal_t *journal, struct buffer_head *bh)
+__unsafe static int count_tags(journal_t *journal, struct buffer_head *bh)
 {
-	char *			tagp;
+	char *__bidi_indexable	base;
+	char *__bidi_indexable	tagp;
 	journal_block_tag_t	tag;
 	int			nr = 0, size = journal->j_blocksize;
 	int			tag_bytes = journal_tag_bytes(journal);
@@ -205,9 +217,11 @@ static int count_tags(journal_t *journal, struct buffer_head *bh)
 	if (jbd2_journal_has_csum_v2or3(journal))
 		size -= sizeof(struct jbd2_journal_block_tail);
 
-	tagp = &bh->b_data[sizeof(journal_header_t)];
+	base = __unsafe_forge_bidi_indexable(char *, bh->b_data,
+					     journal->j_blocksize);
+	tagp = base + sizeof(journal_header_t);
 
-	while ((tagp - bh->b_data + tag_bytes) <= size) {
+	while ((tagp - base + tag_bytes) <= size) {
 		memcpy(&tag, tagp, sizeof(tag));
 
 		nr++;
@@ -235,7 +249,7 @@ static int fc_do_one_pass(journal_t *journal,
 {
 	unsigned int expected_commit_id = info->end_transaction;
 	unsigned long next_fc_block;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	int err = 0;
 
 	next_fc_block = journal->j_fc_first;
@@ -405,7 +419,7 @@ static int calc_chksums(journal_t *journal, struct buffer_head *bh,
 {
 	int i, num_blks, err;
 	unsigned long io_block;
-	struct buffer_head *obh;
+	struct buffer_head *__single obh;
 
 	num_blks = count_tags(journal, bh);
 	/* Calculate checksum of the descriptor block. */
@@ -437,7 +451,9 @@ static int jbd2_commit_block_csum_verify(journal_t *j, void *buf)
 	if (!jbd2_journal_has_csum_v2or3(j))
 		return 1;
 
-	h = buf;
+	__unsafe {
+		h = __unsafe_forge_single(struct commit_header *, buf);
+	}
 	provided = h->h_chksum[0];
 	h->h_chksum[0] = 0;
 	calculated = jbd2_chksum(j->j_csum_seed, buf, j->j_blocksize);
@@ -457,8 +473,13 @@ static bool jbd2_commit_block_csum_verify_partial(journal_t *j, void *buf)
 	if (!tmpbuf)
 		return false;
 
-	memcpy(tmpbuf, buf, sizeof(struct commit_header));
-	h = tmpbuf;
+	__unsafe {
+		memcpy(tmpbuf,
+		       __unsafe_forge_bidi_indexable(const char *, buf,
+						     sizeof(struct commit_header)),
+		       sizeof(struct commit_header));
+		h = __unsafe_forge_single(struct commit_header *, tmpbuf);
+	}
 	provided = h->h_chksum[0];
 	h->h_chksum[0] = 0;
 	calculated = jbd2_chksum(j->j_csum_seed, tmpbuf, j->j_blocksize);
@@ -487,27 +508,30 @@ static int jbd2_block_tag_csum_verify(journal_t *j, journal_block_tag_t *tag,
 		return tag->t_checksum == cpu_to_be16(csum32);
 }
 
-static __always_inline int jbd2_do_replay(journal_t *journal,
+__unsafe static __always_inline int jbd2_do_replay(journal_t *journal,
 					  struct recovery_info *info,
 					  struct buffer_head *bh,
 					  unsigned long *next_log_block,
 					  unsigned int next_commit_ID)
 {
-	char *tagp;
+	char *__bidi_indexable base;
+	char *__bidi_indexable tagp;
 	int flags;
 	int ret = 0;
 	int tag_bytes = journal_tag_bytes(journal);
 	int descr_csum_size = 0;
 	unsigned long io_block;
 	journal_block_tag_t tag;
-	struct buffer_head *obh;
+	struct buffer_head *__single obh;
 	struct buffer_head *nbh;
 
 	if (jbd2_journal_has_csum_v2or3(journal))
 		descr_csum_size = sizeof(struct jbd2_journal_block_tail);
 
-	tagp = &bh->b_data[sizeof(journal_header_t)];
-	while (tagp - bh->b_data + tag_bytes <=
+	base = __unsafe_forge_bidi_indexable(char *, bh->b_data,
+					     journal->j_blocksize);
+	tagp = base + sizeof(journal_header_t);
+	while (tagp - base + tag_bytes <=
 	       journal->j_blocksize - descr_csum_size) {
 		int err;
 
@@ -557,7 +581,17 @@ static __always_inline int jbd2_do_replay(journal_t *journal,
 			}
 
 			lock_buffer(nbh);
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(__unsafe_forge_bidi_indexable(char *, nbh->b_data,
+								     journal->j_blocksize),
+				       __unsafe_forge_bidi_indexable(char *, obh->b_data,
+								     journal->j_blocksize),
+				       journal->j_blocksize);
+			}
+#else
 			memcpy(nbh->b_data, obh->b_data, journal->j_blocksize);
+#endif
 			if (flags & JBD2_FLAG_ESCAPE) {
 				*((__be32 *)nbh->b_data) =
 				cpu_to_be32(JBD2_MAGIC_NUMBER);
@@ -585,7 +619,7 @@ skip_write:
 	return ret;
 }
 
-static int do_one_pass(journal_t *journal,
+__unsafe static int do_one_pass(journal_t *journal,
 			struct recovery_info *info, enum passtype pass)
 {
 	unsigned int		first_commit_ID, next_commit_ID;
@@ -593,7 +627,7 @@ static int do_one_pass(journal_t *journal,
 	int			err, success = 0;
 	journal_superblock_t *	sb;
 	journal_header_t *	tmp;
-	struct buffer_head	*bh = NULL;
+	struct buffer_head	*__single bh = NULL;
 	unsigned int		sequence;
 	int			blocktype;
 	__u32			crc32_sum = ~0; /* Transactional Checksums */
@@ -951,17 +985,20 @@ chksum_ok:
 
 /* Scan a revoke record, marking all blocks mentioned as revoked. */
 
-static int scan_revoke_records(journal_t *journal, enum passtype pass,
+__unsafe static int scan_revoke_records(journal_t *journal, enum passtype pass,
 			       struct buffer_head *bh, tid_t sequence,
 			       struct recovery_info *info)
 {
 	jbd2_journal_revoke_header_t *header;
+	char *__bidi_indexable data;
 	int offset, max;
 	unsigned csum_size = 0;
 	__u32 rcount;
 	int record_len = 4;
 
-	header = (jbd2_journal_revoke_header_t *) bh->b_data;
+	data = __unsafe_forge_bidi_indexable(char *, bh->b_data,
+					     journal->j_blocksize);
+	header = __unsafe_forge_single(jbd2_journal_revoke_header_t *, data);
 	offset = sizeof(jbd2_journal_revoke_header_t);
 	rcount = be32_to_cpu(header->r_count);
 
@@ -984,9 +1021,11 @@ static int scan_revoke_records(journal_t *journal, enum passtype pass,
 		int err;
 
 		if (record_len == 4)
-			blocknr = be32_to_cpu(* ((__be32 *) (bh->b_data+offset)));
+			blocknr = be32_to_cpu(*__unsafe_forge_single(__be32 *,
+							data + offset));
 		else
-			blocknr = be64_to_cpu(* ((__be64 *) (bh->b_data+offset)));
+			blocknr = be64_to_cpu(*__unsafe_forge_single(__be64 *,
+							data + offset));
 		offset += record_len;
 		err = jbd2_journal_set_revoke(journal, blocknr, sequence);
 		if (err)

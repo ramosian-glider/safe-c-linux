@@ -107,16 +107,20 @@ struct unix_sock *unix_get_socket(struct file *filp)
 			return unix_sk(sk);
 	}
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
-static struct unix_vertex *unix_edge_successor(struct unix_edge *edge)
+static struct unix_vertex *__safec_nullable unix_edge_successor(struct unix_edge *edge)
 {
 	/* If an embryo socket has a fd,
 	 * the listener indirectly holds the fd's refcnt.
 	 */
-	if (edge->successor->listener)
-		return unix_sk(edge->successor->listener)->vertex;
+	struct sock *__safec_nullable listener = edge->successor->listener;
+
+	if (listener)
+		return unix_sk(listener)->vertex;
 
 	return edge->successor->vertex;
 }
@@ -175,10 +179,16 @@ static void unix_add_edge(struct scm_fp_list *fpl, struct unix_edge *edge)
 
 static void unix_del_edge(struct scm_fp_list *fpl, struct unix_edge *edge)
 {
-	struct unix_vertex *vertex = edge->predecessor->vertex;
+	struct unix_vertex *__safec_nullable vertex = edge->predecessor->vertex;
+	struct unix_vertex *__safec_nullable succ;
 
-	if (!fpl->dead)
-		unix_update_graph(unix_edge_successor(edge));
+	if (!vertex)
+		return;
+	if (!fpl->dead) {
+		succ = unix_edge_successor(edge);
+		if (succ)
+			unix_update_graph(succ);
+	}
 
 	list_del(&edge->vertex_entry);
 	vertex->out_degree--;
@@ -202,7 +212,7 @@ static void unix_free_vertices(struct scm_fp_list *fpl)
 
 static __cacheline_aligned_in_smp DEFINE_SPINLOCK(unix_gc_lock);
 
-void unix_add_edges(struct scm_fp_list *fpl, struct unix_sock *receiver)
+__unsafe void unix_add_edges(struct scm_fp_list *fpl, struct unix_sock *receiver)
 {
 	int i = 0, j = 0;
 
@@ -213,12 +223,17 @@ void unix_add_edges(struct scm_fp_list *fpl, struct unix_sock *receiver)
 
 	do {
 		struct unix_sock *inflight = unix_get_socket(fpl->fp[j++]);
+		struct unix_edge *__bidi_indexable edges;
 		struct unix_edge *edge;
 
 		if (!inflight)
 			continue;
 
-		edge = fpl->edges + i++;
+		__unsafe {
+			edges = __unsafe_forge_bidi_indexable(struct unix_edge *,
+				fpl->edges, (size_t)fpl->count_unix * sizeof(*fpl->edges));
+			edge = __unsafe_forge_single(struct unix_edge *, &edges[i++]);
+		}
 		edge->predecessor = inflight;
 		edge->successor = receiver;
 
@@ -236,7 +251,7 @@ out:
 	unix_free_vertices(fpl);
 }
 
-void unix_del_edges(struct scm_fp_list *fpl)
+__unsafe void unix_del_edges(struct scm_fp_list *fpl)
 {
 	struct unix_sock *receiver;
 	int i = 0;
@@ -247,7 +262,14 @@ void unix_del_edges(struct scm_fp_list *fpl)
 		goto out;
 
 	do {
-		struct unix_edge *edge = fpl->edges + i++;
+		struct unix_edge *__bidi_indexable edges;
+		struct unix_edge *edge;
+
+		__unsafe {
+			edges = __unsafe_forge_bidi_indexable(struct unix_edge *,
+				fpl->edges, (size_t)fpl->count_unix * sizeof(*fpl->edges));
+			edge = __unsafe_forge_single(struct unix_edge *, &edges[i++]);
+		}
 
 		unix_del_edge(fpl, edge);
 	} while (i < fpl->count_unix);
@@ -271,11 +293,15 @@ void unix_update_edges(struct unix_sock *receiver)
 	 * inflight graph, and GC will not see it, so no lock needed.
 	 */
 	if (!receiver->scm_stat.nr_unix_fds) {
-		receiver->listener = NULL;
+		__unsafe {
+			receiver->listener = NULL;
+		}
 	} else {
 		spin_lock(&unix_gc_lock);
 		unix_update_graph(unix_sk(receiver->listener)->vertex);
-		receiver->listener = NULL;
+		__unsafe {
+			receiver->listener = NULL;
+		}
 		spin_unlock(&unix_gc_lock);
 	}
 }
@@ -324,7 +350,7 @@ static seqcount_t unix_peek_seq = SEQCNT_ZERO(unix_peek_seq);
 
 void unix_peek_fpl(struct scm_fp_list *fpl)
 {
-	static DEFINE_SPINLOCK(unix_peek_lock);
+	__unsafe static DEFINE_SPINLOCK(unix_peek_lock);
 
 	if (!fpl || !fpl->count_unix)
 		return;
@@ -469,7 +495,7 @@ next_vertex:
 
 	/* Explore neighbour vertices (receivers of the current vertex's fd). */
 	list_for_each_entry(edge, &vertex->edges, vertex_entry) {
-		struct unix_vertex *next_vertex = unix_edge_successor(edge);
+		struct unix_vertex *__safec_nullable next_vertex = unix_edge_successor(edge);
 
 		if (!next_vertex)
 			continue;
@@ -493,13 +519,21 @@ prev_vertex:
 			list_del_init(&edge->stack_entry);
 
 			next_vertex = vertex;
-			vertex = edge->predecessor->vertex;
+			{
+				struct unix_vertex *__safec_nullable pv =
+					edge->predecessor->vertex;
+				struct unix_vertex *__safec_nullable nv =
+					next_vertex;
 
-			/* If the successor has a smaller scc_index, two vertices
-			 * are in the same SCC, so propagate the smaller scc_index
-			 * to skip SCC finalisation.
-			 */
-			vertex->scc_index = min(vertex->scc_index, next_vertex->scc_index);
+				if (!pv || !nv)
+					break;
+				vertex = pv;
+				/* If the successor has a smaller scc_index, two vertices
+				 * are in the same SCC, so propagate the smaller scc_index
+				 * to skip SCC finalisation.
+				 */
+				vertex->scc_index = min(vertex->scc_index, nv->scc_index);
+			}
 		} else if (next_vertex->index != unix_vertex_grouped_index) {
 			/* Loop detected by a back/cross edge.
 			 *
@@ -627,8 +661,10 @@ static void unix_gc(struct work_struct *work)
 	spin_unlock(&unix_gc_lock);
 
 	skb_queue_walk(&hitlist, skb) {
-		if (UNIXCB(skb).fp)
-			UNIXCB(skb).fp->dead = true;
+		__unsafe {
+			if (UNIXCB(skb).fp)
+				UNIXCB(skb).fp->dead = true;
+		}
 	}
 
 	__skb_queue_purge_reason(&hitlist, SKB_DROP_REASON_SOCKET_CLOSE);
@@ -653,7 +689,9 @@ void unix_schedule_gc(struct user_struct *user)
 		return;
 
 	if (!READ_ONCE(gc_in_progress))
-		queue_work(system_dfl_wq, &unix_gc_work);
+		__unsafe {
+			queue_work(system_dfl_wq, &unix_gc_work);
+		}
 
 	if (user && READ_ONCE(unix_graph_cyclic_sccs))
 		flush_work(&unix_gc_work);

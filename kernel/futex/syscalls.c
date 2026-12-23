@@ -35,19 +35,19 @@ SYSCALL_DEFINE2(set_robust_list, struct robust_list_head __user *, head, size_t,
 	return 0;
 }
 
-static inline void __user *futex_task_robust_list(struct task_struct *p, bool compat)
+static inline void __user *__safec_nullable futex_task_robust_list(struct task_struct *p, bool compat)
 {
 #ifdef CONFIG_COMPAT
 	if (compat)
 		return p->futex.compat_robust_list;
 #endif
-	return p->futex.robust_list;
+	__unsafe { return p->futex.robust_list; }
 }
 
 static void __user *futex_get_robust_list_common(int pid, bool compat)
 {
 	struct task_struct *p = current;
-	void __user *head;
+	void __user *__single head;
 	int ret;
 
 	scoped_guard(rcu) {
@@ -76,7 +76,7 @@ static void __user *futex_get_robust_list_common(int pid, bool compat)
 	up_read(&p->signal->exec_update_lock);
 	put_task_struct(p);
 
-	return head;
+	__unsafe { return __unsafe_forge_single(void __user *, head); }
 
 err_unlock:
 	up_read(&p->signal->exec_update_lock);
@@ -95,7 +95,9 @@ SYSCALL_DEFINE3(get_robust_list, int, pid,
 		struct robust_list_head __user * __user *, head_ptr,
 		size_t __user *, len_ptr)
 {
-	struct robust_list_head __user *head = futex_get_robust_list_common(pid, false);
+	struct robust_list_head __user *__single head;
+
+	__unsafe { head = (struct robust_list_head __user *__single)futex_get_robust_list_common(pid, false); }
 
 	if (IS_ERR(head))
 		return PTR_ERR(head);
@@ -220,10 +222,10 @@ SYSCALL_DEFINE6(futex, u32 __user *, uaddr, int, op, u32, val,
  *
  * Return: Error code on failure, 0 on success
  */
-int futex_parse_waitv(struct futex_vector *futexv,
-		      struct futex_waitv __user *uwaitv,
+int futex_parse_waitv(struct futex_vector *__safec_counted_by(nr_futexes) futexv,
+		      struct futex_waitv __user *__safec_counted_by(nr_futexes) uwaitv,
 		      unsigned int nr_futexes, futex_wake_fn *wake,
-		      void *wake_data)
+		      void *__safec_nullable wake_data)
 {
 	struct futex_waitv aux;
 	unsigned int i;
@@ -247,7 +249,7 @@ int futex_parse_waitv(struct futex_vector *futexv,
 		futexv[i].w.flags = flags;
 		futexv[i].w.val = aux.val;
 		futexv[i].w.uaddr = aux.uaddr;
-		futexv[i].q = futex_q_init;
+		__unsafe { futexv[i].q = futex_q_init; }
 		futexv[i].q.wake = wake;
 		futexv[i].q.wake_data = wake_data;
 	}
@@ -382,7 +384,7 @@ SYSCALL_DEFINE4(futex_wake,
 	if (!futex_validate_input(flags, mask))
 		return -EINVAL;
 
-	return futex_wake(uaddr, FLAGS_STRICT | flags, NULL, nr, mask);
+	__unsafe { return futex_wake(uaddr, FLAGS_STRICT | flags, NULL, nr, mask); }
 }
 
 /*
@@ -423,7 +425,7 @@ SYSCALL_DEFINE6(futex_wait,
 	if (timeout && (ret = futex2_setup_timeout(timeout, clockid, &to)))
 		return ret;
 
-	ret = __futex_wait(uaddr, flags, val, timeout ? &to : NULL, mask);
+	__unsafe { ret = __futex_wait(uaddr, flags, val, timeout ? &to : NULL, mask); }
 
 	if (timeout)
 		futex2_destroy_timeout(&to);
@@ -458,7 +460,11 @@ SYSCALL_DEFINE4(futex_requeue,
 	if (!waiters)
 		return -EINVAL;
 
-	ret = futex_parse_waitv(futexes, waiters, 2, futex_wake_mark, NULL);
+	__unsafe {
+		ret = futex_parse_waitv(futexes,
+					__unsafe_forge_bidi_indexable(struct futex_waitv __user *, waiters, 2 * sizeof(*waiters)),
+					2, futex_wake_mark, NULL);
+	}
 	if (ret)
 		return ret;
 
@@ -472,9 +478,11 @@ SYSCALL_DEFINE4(futex_requeue,
 
 	cmpval = futexes[0].w.val;
 
-	return futex_requeue(u64_to_user_ptr(futexes[0].w.uaddr), futexes[0].w.flags,
-			     u64_to_user_ptr(futexes[1].w.uaddr), futexes[1].w.flags,
-			     nr_wake, nr_requeue, &cmpval, 0);
+	__unsafe {
+		return futex_requeue(__unsafe_forge_single(u32 __user *, (unsigned long)u64_to_user_ptr(futexes[0].w.uaddr)), futexes[0].w.flags,
+				     __unsafe_forge_single(u32 __user *, (unsigned long)u64_to_user_ptr(futexes[1].w.uaddr)), futexes[1].w.flags,
+				     nr_wake, nr_requeue, &cmpval, 0);
+	}
 }
 
 #ifdef CONFIG_COMPAT

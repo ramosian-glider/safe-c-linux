@@ -12,6 +12,17 @@
 #include "netlink.h"
 #include "ts.h"
 
+#ifdef __SAFE_C__
+#undef for_each_netdev_lock_ops_compat_scoped
+#define for_each_netdev_lock_ops_compat_scoped(net, var_name, ifindex)	\
+	for (struct net_device *var_name __free(netdev_unlock_ops_compat) = NULL; \
+	     (var_name = __extension__({				\
+		struct net_device *__safec_nullable __d;		\
+		__unsafe { __d = netdev_xa_find_lock_ops_compat(net, var_name, &ifindex); } \
+		__d; }));						\
+	     ifindex++)
+#endif
+
 struct tsinfo_req_info {
 	struct ethnl_req_info		base;
 	struct hwtstamp_provider_desc	hwprov_desc;
@@ -76,12 +87,20 @@ tsinfo_parse_request(struct ethnl_req_info *req_base,
 		     struct nlattr **tb,
 		     struct netlink_ext_ack *extack)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	struct tsinfo_req_info *req = TSINFO_REQINFO(req_base);
 	bool mod = false;
 
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_tsinfo_get_policy) *
+						      sizeof(struct nlattr *));
+	}
+
 	req->hwprov_desc.index = -1;
 
-	if (!tb[ETHTOOL_A_TSINFO_HWTSTAMP_PROVIDER])
+	if (!attrs[ETHTOOL_A_TSINFO_HWTSTAMP_PROVIDER])
 		return 0;
 
 	if (req_base->flags & ETHTOOL_FLAG_STATS) {
@@ -89,7 +108,7 @@ tsinfo_parse_request(struct ethnl_req_info *req_base,
 		return -EOPNOTSUPP;
 	}
 
-	return ts_parse_hwtst_provider(tb[ETHTOOL_A_TSINFO_HWTSTAMP_PROVIDER],
+	return ts_parse_hwtst_provider(attrs[ETHTOOL_A_TSINFO_HWTSTAMP_PROVIDER],
 				       &req->hwprov_desc, extack, &mod);
 }
 
@@ -114,8 +133,10 @@ static int tsinfo_prepare_data(const struct ethnl_req_info *req_base,
 	}
 
 	if (req_base->flags & ETHTOOL_FLAG_STATS) {
-		ethtool_stats_init((u64 *)&data->stats,
-				   sizeof(data->stats) / sizeof(u64));
+		__unsafe {
+			ethtool_stats_init((u64 *)&data->stats,
+					   sizeof(data->stats) / sizeof(u64));
+		}
 		if (dev->ethtool_ops->get_ts_stats)
 			dev->ethtool_ops->get_ts_stats(dev, &data->stats);
 	}
@@ -140,25 +161,32 @@ static int tsinfo_reply_size(const struct ethnl_req_info *req_base,
 	BUILD_BUG_ON(__HWTSTAMP_FILTER_CNT > 32);
 
 	if (ts_info->so_timestamping) {
-		ret = ethnl_bitset32_size(&ts_info->so_timestamping, NULL,
-					  __SOF_TIMESTAMPING_CNT,
-					  sof_timestamping_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&ts_info->so_timestamping,
+						  NULL, __SOF_TIMESTAMPING_CNT,
+						  sof_timestamping_names,
+						  compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSINFO_TIMESTAMPING */
 	}
 	if (ts_info->tx_types) {
-		ret = ethnl_bitset32_size(&ts_info->tx_types, NULL,
-					  __HWTSTAMP_TX_CNT,
-					  ts_tx_type_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&ts_info->tx_types, NULL,
+						  __HWTSTAMP_TX_CNT,
+						  ts_tx_type_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSINFO_TX_TYPES */
 	}
 	if (ts_info->rx_filters) {
-		ret = ethnl_bitset32_size(&ts_info->rx_filters, NULL,
-					  __HWTSTAMP_FILTER_CNT,
-					  ts_rx_filter_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&ts_info->rx_filters, NULL,
+						  __HWTSTAMP_FILTER_CNT,
+						  ts_rx_filter_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSINFO_RX_FILTERS */
@@ -227,26 +255,35 @@ static int tsinfo_fill_reply(struct sk_buff *skb,
 	int ret;
 
 	if (ts_info->so_timestamping) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSINFO_TIMESTAMPING,
-					 &ts_info->so_timestamping, NULL,
-					 __SOF_TIMESTAMPING_CNT,
-					 sof_timestamping_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb,
+						 ETHTOOL_A_TSINFO_TIMESTAMPING,
+						 &ts_info->so_timestamping,
+						 NULL, __SOF_TIMESTAMPING_CNT,
+						 sof_timestamping_names,
+						 compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
 	if (ts_info->tx_types) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSINFO_TX_TYPES,
-					 &ts_info->tx_types, NULL,
-					 __HWTSTAMP_TX_CNT,
-					 ts_tx_type_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSINFO_TX_TYPES,
+						 &ts_info->tx_types, NULL,
+						 __HWTSTAMP_TX_CNT,
+						 ts_tx_type_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
 	if (ts_info->rx_filters) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSINFO_RX_FILTERS,
-					 &ts_info->rx_filters, NULL,
-					 __HWTSTAMP_FILTER_CNT,
-					 ts_rx_filter_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb,
+						 ETHTOOL_A_TSINFO_RX_FILTERS,
+						 &ts_info->rx_filters, NULL,
+						 __HWTSTAMP_FILTER_CNT,
+						 ts_rx_filter_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
@@ -304,8 +341,12 @@ static void *ethnl_tsinfo_prepare_dump(struct sk_buff *skb,
 				       struct tsinfo_reply_data *reply_data,
 				       struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
-	void *ehdr = NULL;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
+	void *__single ehdr;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
 
 	ehdr = ethnl_dump_put(skb, cb,
 			      ETHTOOL_MSG_TSINFO_GET_REPLY);
@@ -340,7 +381,9 @@ static int ethnl_tsinfo_end_dump(struct sk_buff *skb,
 	if (ret < 0)
 		return ret;
 
-	reply_data->base.dev = NULL;
+	__unsafe {
+		reply_data->base.dev = NULL;
+	}
 	genlmsg_end(skb, ehdr);
 
 	return ret;
@@ -351,11 +394,15 @@ static int ethnl_tsinfo_dump_one_phydev(struct sk_buff *skb,
 					struct phy_device *phydev,
 					struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
 	struct tsinfo_reply_data *reply_data;
 	struct tsinfo_req_info *req_info;
-	void *ehdr = NULL;
+	void *__single ehdr;
 	int ret = 0;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
 
 	if (!phy_has_tsinfo(phydev))
 		return -EOPNOTSUPP;
@@ -389,12 +436,16 @@ static int ethnl_tsinfo_dump_one_netdev(struct sk_buff *skb,
 					struct net_device *dev,
 					struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	struct tsinfo_reply_data *reply_data;
 	struct tsinfo_req_info *req_info;
-	void *ehdr = NULL;
+	void *__single ehdr;
 	int ret = 0;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
 
 	if (!ops->get_ts_info)
 		return -EOPNOTSUPP;
@@ -435,9 +486,13 @@ static int ethnl_tsinfo_dump_one_net_topo(struct sk_buff *skb,
 					  struct net_device *dev,
 					  struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
-	struct phy_device_node *pdn;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
+	struct phy_device_node *__single pdn;
 	int ret = 0;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
 
 	if (!ctx->netdev_dump_done) {
 		ret = ethnl_tsinfo_dump_one_netdev(skb, dev, cb);
@@ -457,13 +512,16 @@ static int ethnl_tsinfo_dump_one_net_topo(struct sk_buff *skb,
 		return 0;
 	}
 
-	xa_for_each_start(&dev->link_topo->phys, ctx->pos_phyindex, pdn,
-			  ctx->pos_phyindex) {
-		if (phy_has_tsinfo(pdn->phy)) {
-			ret = ethnl_tsinfo_dump_one_phydev(skb, dev,
-							   pdn->phy, cb);
-			if (ret < 0 && ret != -EOPNOTSUPP)
-				return ret;
+	__unsafe {
+		xa_for_each_start(&dev->link_topo->phys, ctx->pos_phyindex, pdn,
+				  ctx->pos_phyindex) {
+			if (phy_has_tsinfo(pdn->phy)) {
+				ret = ethnl_tsinfo_dump_one_phydev(skb, dev,
+								   pdn->phy,
+								   cb);
+				if (ret < 0 && ret != -EOPNOTSUPP)
+					return ret;
+			}
 		}
 	}
 
@@ -472,9 +530,13 @@ static int ethnl_tsinfo_dump_one_net_topo(struct sk_buff *skb,
 
 int ethnl_tsinfo_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
 	struct net *net = sock_net(skb->sk);
 	int ret = 0;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
 
 	if (ctx->req_info->base.dev) {
 		struct net_device *dev = ctx->req_info->base.dev;
@@ -500,11 +562,19 @@ int ethnl_tsinfo_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 int ethnl_tsinfo_start(struct netlink_callback *cb)
 {
 	const struct genl_dumpit_info *info = genl_dumpit_info(cb);
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
-	struct nlattr **tb = info->info.attrs;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct tsinfo_reply_data *reply_data;
 	struct tsinfo_req_info *req_info;
 	int ret;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->info.attrs,
+						   ARRAY_SIZE(ethnl_tsinfo_get_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 
@@ -517,10 +587,12 @@ int ethnl_tsinfo_start(struct netlink_callback *cb)
 		goto free_req_info;
 	}
 
-	ret = ethnl_parse_header_dev_get(&req_info->base,
-					 tb[ETHTOOL_A_TSINFO_HEADER],
-					 sock_net(cb->skb->sk), cb->extack,
-					 false);
+	__unsafe {
+		ret = ethnl_parse_header_dev_get(&req_info->base,
+						 tb[ETHTOOL_A_TSINFO_HEADER],
+						 sock_net(cb->skb->sk),
+						 cb->extack, false);
+	}
 	if (ret < 0)
 		goto free_reply_data;
 
@@ -551,8 +623,13 @@ free_req_info:
 
 int ethnl_tsinfo_done(struct netlink_callback *cb)
 {
-	struct ethnl_tsinfo_dump_ctx *ctx = (void *)cb->ctx;
-	struct tsinfo_req_info *req_info = ctx->req_info;
+	struct ethnl_tsinfo_dump_ctx *__single ctx;
+	struct tsinfo_req_info *req_info;
+
+	__unsafe {
+		ctx = (struct ethnl_tsinfo_dump_ctx *)cb->ctx;
+	}
+	req_info = ctx->req_info;
 
 	ethnl_parse_header_dev_put(&req_info->base);
 	kfree(ctx->reply_data);

@@ -43,7 +43,7 @@ struct bio_integrity_payload {
 	for_each_bio(_bio)						\
 		bip_for_each_vec(_bvl, _bio->bi_integrity, _iter)
 
-static inline struct bio_integrity_payload *bio_integrity(struct bio *bio)
+static inline struct bio_integrity_payload *__safec_nullable bio_integrity(struct bio *bio)
 {
 	if (bio->bi_opf & REQ_INTEGRITY)
 		return bio->bi_integrity;
@@ -88,7 +88,7 @@ int bio_integrity_clone(struct bio *bio, struct bio *bio_src, gfp_t gfp_mask);
 
 #else /* CONFIG_BLK_DEV_INTEGRITY */
 
-static inline struct bio_integrity_payload *bio_integrity(struct bio *bio)
+static inline struct bio_integrity_payload *__safec_nullable bio_integrity(struct bio *bio)
 {
 	return NULL;
 }
@@ -131,10 +131,11 @@ static inline bool bio_integrity_flagged(struct bio *bio, enum bip_flags flag)
 	return false;
 }
 
-static inline struct bio_integrity_payload *
+__unsafe static inline struct bio_integrity_payload *
 bio_integrity_alloc(struct bio *bio, gfp_t gfp, unsigned int nr)
 {
-	return ERR_PTR(-EINVAL);
+	return __unsafe_forge_single(struct bio_integrity_payload *,
+				     (unsigned long)-EINVAL);
 }
 
 static inline int bio_integrity_add_page(struct bio *bio, struct page *page,

@@ -59,30 +59,33 @@ static void ext4_journalled_zero_new_buffers(handle_t *handle,
 					    unsigned from, unsigned to);
 static void ext4_wait_for_tail_page_commit(struct inode *inode);
 
-static __u32 ext4_inode_csum(struct inode *inode, struct ext4_inode *raw,
+__unsafe static __u32 ext4_inode_csum(struct inode *inode, struct ext4_inode *raw,
 			      struct ext4_inode_info *ei)
 {
 	__u32 csum;
 	__u16 dummy_csum = 0;
 	int offset = offsetof(struct ext4_inode, i_checksum_lo);
 	unsigned int csum_size = sizeof(dummy_csum);
+	const __u8 *__bidi_indexable rawb =
+		__unsafe_forge_bidi_indexable(const __u8 *, raw,
+					      EXT4_INODE_SIZE(inode->i_sb));
 
-	csum = ext4_chksum(ei->i_csum_seed, (__u8 *)raw, offset);
+	csum = ext4_chksum(ei->i_csum_seed, rawb, offset);
 	csum = ext4_chksum(csum, (__u8 *)&dummy_csum, csum_size);
 	offset += csum_size;
-	csum = ext4_chksum(csum, (__u8 *)raw + offset,
+	csum = ext4_chksum(csum, rawb + offset,
 			   EXT4_GOOD_OLD_INODE_SIZE - offset);
 
 	if (EXT4_INODE_SIZE(inode->i_sb) > EXT4_GOOD_OLD_INODE_SIZE) {
 		offset = offsetof(struct ext4_inode, i_checksum_hi);
-		csum = ext4_chksum(csum, (__u8 *)raw + EXT4_GOOD_OLD_INODE_SIZE,
+		csum = ext4_chksum(csum, rawb + EXT4_GOOD_OLD_INODE_SIZE,
 				   offset - EXT4_GOOD_OLD_INODE_SIZE);
 		if (EXT4_FITS_IN_INODE(raw, ei, i_checksum_hi)) {
 			csum = ext4_chksum(csum, (__u8 *)&dummy_csum,
 					   csum_size);
 			offset += csum_size;
 		}
-		csum = ext4_chksum(csum, (__u8 *)raw + offset,
+		csum = ext4_chksum(csum, rawb + offset,
 				   EXT4_INODE_SIZE(inode->i_sb) - offset);
 	}
 
@@ -192,7 +195,7 @@ unsigned int ext4_iomap_get_disksize_pending_range(struct inode *inode,
 	return blocksize - (disksize & (blocksize - 1));
 }
 
-static inline int ext4_begin_ordered_truncate(struct inode *inode,
+__unsafe static inline int ext4_begin_ordered_truncate(struct inode *inode,
 					      loff_t new_size)
 {
 	struct jbd2_inode *jinode = READ_ONCE(EXT4_I(inode)->jinode);
@@ -234,7 +237,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_inode_is_fast_symlink);
 /*
  * Called at the last iput() if i_nlink is zero.
  */
-void ext4_evict_inode(struct inode *inode)
+__unsafe void ext4_evict_inode(struct inode *inode)
 {
 	handle_t *handle;
 	int err;
@@ -780,7 +783,7 @@ int ext4_map_create_blocks(handle_t *handle, struct inode *inode,
  *
  * It returns the error in case of allocation failure.
  */
-int ext4_map_blocks(handle_t *handle, struct inode *inode,
+__unsafe int ext4_map_blocks(handle_t *handle, struct inode *inode,
 		    struct ext4_map_blocks *map, int flags)
 {
 	struct extent_status es;
@@ -1146,7 +1149,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_sb_getblk_unmovable);
 /*
  * `handle' can be NULL if create is zero
  */
-struct buffer_head *ext4_getblk(handle_t *handle, struct inode *inode,
+__unsafe struct buffer_head *ext4_getblk(handle_t *handle, struct inode *inode,
 				ext4_lblk_t block, int map_flags)
 {
 	struct ext4_map_blocks map;
@@ -1204,7 +1207,14 @@ struct buffer_head *ext4_getblk(handle_t *handle, struct inode *inode,
 			goto errout;
 		}
 		if (!buffer_uptodate(bh)) {
+#ifdef __SAFE_C__
+			__unsafe {
+				memset(__unsafe_forge_bidi_indexable(void *, bh->b_data, bh->b_size),
+				       0, inode->i_sb->s_blocksize);
+			}
+#else
 			memset(bh->b_data, 0, inode->i_sb->s_blocksize);
+#endif
 			set_buffer_uptodate(bh);
 		}
 		unlock_buffer(bh);
@@ -1221,7 +1231,7 @@ errout:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_getblk);
 
-struct buffer_head *ext4_bread(handle_t *handle, struct inode *inode,
+__unsafe struct buffer_head *ext4_bread(handle_t *handle, struct inode *inode,
 			       ext4_lblk_t block, int map_flags)
 {
 	struct buffer_head *bh;
@@ -1243,15 +1253,18 @@ struct buffer_head *ext4_bread(handle_t *handle, struct inode *inode,
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_bread);
 
 /* Read a contiguous batch of blocks. */
-int ext4_bread_batch(struct inode *inode, ext4_lblk_t block, int bh_count,
+__unsafe int ext4_bread_batch(struct inode *inode, ext4_lblk_t block, int bh_count,
 		     bool wait, struct buffer_head **bhs)
 {
+	struct buffer_head *__single *__bidi_indexable bh_arr =
+		__unsafe_forge_bidi_indexable(struct buffer_head *__single *,
+				bhs, (size_t)bh_count * sizeof(*bh_arr));
 	int i, err;
 
 	for (i = 0; i < bh_count; i++) {
-		bhs[i] = ext4_getblk(NULL, inode, block + i, 0 /* map_flags */);
-		if (IS_ERR(bhs[i])) {
-			err = PTR_ERR(bhs[i]);
+		bh_arr[i] = ext4_getblk(NULL, inode, block + i, 0 /* map_flags */);
+		if (IS_ERR(bh_arr[i])) {
+			err = PTR_ERR(bh_arr[i]);
 			bh_count = i;
 			goto out_brelse;
 		}
@@ -1259,18 +1272,18 @@ int ext4_bread_batch(struct inode *inode, ext4_lblk_t block, int bh_count,
 
 	for (i = 0; i < bh_count; i++)
 		/* Note that NULL bhs[i] is valid because of holes. */
-		if (bhs[i] && !ext4_buffer_uptodate(bhs[i]))
-			ext4_read_bh_lock(bhs[i], REQ_META | REQ_PRIO, false);
+		if (bh_arr[i] && !ext4_buffer_uptodate(bh_arr[i]))
+			ext4_read_bh_lock(bh_arr[i], REQ_META | REQ_PRIO, false);
 
 	if (!wait)
 		return 0;
 
 	for (i = 0; i < bh_count; i++)
-		if (bhs[i])
-			wait_on_buffer(bhs[i]);
+		if (bh_arr[i])
+			wait_on_buffer(bh_arr[i]);
 
 	for (i = 0; i < bh_count; i++) {
-		if (bhs[i] && !buffer_uptodate(bhs[i])) {
+		if (bh_arr[i] && !buffer_uptodate(bh_arr[i])) {
 			err = -EIO;
 			goto out_brelse;
 		}
@@ -1279,8 +1292,8 @@ int ext4_bread_batch(struct inode *inode, ext4_lblk_t block, int bh_count,
 
 out_brelse:
 	for (i = 0; i < bh_count; i++) {
-		brelse(bhs[i]);
-		bhs[i] = NULL;
+		brelse(bh_arr[i]);
+		bh_arr[i] = NULL;
 	}
 	return err;
 }
@@ -1324,7 +1337,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_walk_page_buffers);
  * dirty data. ext4_writepages() then commits appropriate transaction to
  * make data stable.
  */
-static int ext4_dirty_journalled_data(handle_t *handle, struct buffer_head *bh)
+__unsafe static int ext4_dirty_journalled_data(handle_t *handle, struct buffer_head *bh)
 {
 	struct folio *folio = bh->b_folio;
 	struct inode *inode = folio->mapping->host;
@@ -1345,7 +1358,7 @@ int do_journal_get_write_access(handle_t *handle, struct inode *inode,
 					    EXT4_JTR_NONE);
 }
 
-int ext4_block_write_begin(handle_t *handle, struct folio *folio,
+__unsafe int ext4_block_write_begin(handle_t *handle, struct folio *folio,
 			   loff_t pos, unsigned len,
 			   get_block_t *get_block)
 {
@@ -1356,7 +1369,9 @@ int ext4_block_write_begin(handle_t *handle, struct folio *folio,
 	sector_t block;
 	int err = 0;
 	unsigned int blocksize = i_blocksize(inode);
-	struct buffer_head *bh, *head, *wait[2];
+	struct buffer_head *__single bh;
+	struct buffer_head *__single head;
+	struct buffer_head *wait[2];
 	int nr_wait = 0;
 	int i;
 	bool should_journal_data = ext4_should_journal_data(inode);
@@ -1453,7 +1468,7 @@ int ext4_block_write_begin(handle_t *handle, struct folio *folio,
  * and the ext4_write_end().  So doing the jbd2_journal_start at the start of
  * ext4_write_begin() is the right place.
  */
-static int ext4_write_begin(const struct kiocb *iocb,
+__unsafe static int ext4_write_begin(const struct kiocb *iocb,
 			    struct address_space *mapping,
 			    loff_t pos, unsigned len,
 			    struct folio **foliop, void **fsdata)
@@ -1470,7 +1485,8 @@ static int ext4_write_begin(const struct kiocb *iocb,
 	if (unlikely(ret))
 		return ret;
 
-	*fsdata = (void *)((unsigned long)*fsdata & ~EXT4_WRITE_DATA_INLINE);
+	*fsdata = __unsafe_forge_single(void *,
+			(unsigned long)*fsdata & ~EXT4_WRITE_DATA_INLINE);
 
 	trace_ext4_write_begin(inode, pos, len);
 	/*
@@ -1487,7 +1503,8 @@ static int ext4_write_begin(const struct kiocb *iocb,
 		if (ret < 0)
 			return ret;
 		if (ret == 1) {
-			*fsdata = (void *)((unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
+			*fsdata = __unsafe_forge_single(void *,
+					(unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
 			return 0;
 		}
 	}
@@ -1608,7 +1625,7 @@ static int write_end_fn(handle_t *handle, struct inode *inode,
  * We need to pick up the new inode size which generic_commit_write gave us
  * `iocb` can be NULL - eg, when called from page_symlink().
  */
-static int ext4_write_end(const struct kiocb *iocb,
+__unsafe static int ext4_write_end(const struct kiocb *iocb,
 			  struct address_space *mapping,
 			  loff_t pos, unsigned len, unsigned copied,
 			  struct folio *folio, void *fsdata)
@@ -1684,13 +1701,14 @@ static int ext4_write_end(const struct kiocb *iocb,
  * set the buffer to be dirty, since in data=journalled mode we need
  * to call ext4_dirty_journalled_data() instead.
  */
-static void ext4_journalled_zero_new_buffers(handle_t *handle,
+__unsafe static void ext4_journalled_zero_new_buffers(handle_t *handle,
 					    struct inode *inode,
 					    struct folio *folio,
 					    unsigned from, unsigned to)
 {
 	unsigned int block_start = 0, block_end;
-	struct buffer_head *head, *bh;
+	struct buffer_head *__single head;
+	struct buffer_head *__single bh;
 
 	bh = head = folio_buffers(folio);
 	do {
@@ -1714,7 +1732,7 @@ static void ext4_journalled_zero_new_buffers(handle_t *handle,
 	} while (bh != head);
 }
 
-static int ext4_journalled_write_end(const struct kiocb *iocb,
+__unsafe static int ext4_journalled_write_end(const struct kiocb *iocb,
 				     struct address_space *mapping,
 				     loff_t pos, unsigned len, unsigned copied,
 				     struct folio *folio, void *fsdata)
@@ -1888,7 +1906,7 @@ struct mpage_da_data {
 	unsigned int journalled_more_data:1;
 };
 
-static void mpage_release_unused_pages(struct mpage_da_data *mpd,
+__unsafe static void mpage_release_unused_pages(struct mpage_da_data *mpd,
 				       bool invalidate)
 {
 	unsigned nr, i;
@@ -2089,7 +2107,7 @@ static int ext4_insert_delayed_blocks(struct inode *inode, ext4_lblk_t lblk,
  * delalloc extent entry if it still couldn't find any extent. Pass out
  * the mapped extent through @map and return 0 on success.
  */
-static int ext4_da_map_blocks(struct inode *inode, struct ext4_map_blocks *map)
+__unsafe static int ext4_da_map_blocks(struct inode *inode, struct ext4_map_blocks *map)
 {
 	struct extent_status es;
 	int retval;
@@ -2413,11 +2431,12 @@ static int mpage_process_page_bufs(struct mpage_da_data *mpd,
  * If the given folio is not fully mapped, we update @mpd to the next extent in
  * the given folio that needs mapping & return @map_bh as true.
  */
-static int mpage_process_folio(struct mpage_da_data *mpd, struct folio *folio,
+__unsafe static int mpage_process_folio(struct mpage_da_data *mpd, struct folio *folio,
 			      ext4_lblk_t *m_lblk, ext4_fsblk_t *m_pblk,
 			      bool *map_bh)
 {
-	struct buffer_head *head, *bh;
+	struct buffer_head *__single head;
+	struct buffer_head *__single bh;
 	ext4_io_end_t *io_end = mpd->io_submit.io_end;
 	ext4_lblk_t lblk = *m_lblk;
 	ext4_fsblk_t pblock = *m_pblk;
@@ -2483,7 +2502,7 @@ out:
  * mapped, we update @map to the next extent in the last page that needs
  * mapping. Otherwise we submit the page for IO.
  */
-static int mpage_map_and_submit_buffers(struct mpage_da_data *mpd)
+__unsafe static int mpage_map_and_submit_buffers(struct mpage_da_data *mpd)
 {
 	struct folio_batch fbatch;
 	unsigned nr, i;
@@ -2531,7 +2550,7 @@ out:
 	return err;
 }
 
-static int mpage_map_one_extent(handle_t *handle, struct mpage_da_data *mpd)
+__unsafe static int mpage_map_one_extent(handle_t *handle, struct mpage_da_data *mpd)
 {
 	struct inode *inode = mpd->inode;
 	struct ext4_map_blocks *map = &mpd->map;
@@ -2753,10 +2772,10 @@ update_disksize:
 	return err;
 }
 
-static int ext4_journal_folio_buffers(handle_t *handle, struct folio *folio,
+__unsafe static int ext4_journal_folio_buffers(handle_t *handle, struct folio *folio,
 				     size_t len)
 {
-	struct buffer_head *page_bufs = folio_buffers(folio);
+	struct buffer_head *__single page_bufs = folio_buffers(folio);
 	struct inode *inode = folio->mapping->host;
 	int ret, err;
 
@@ -2812,7 +2831,7 @@ static int mpage_journal_page_buffers(handle_t *handle,
  * unnecessary complication, it is actually inevitable in blocksize < pagesize
  * case as we need to track IO to all buffers underlying a page in one io_end.
  */
-static int mpage_prepare_extent_to_map(struct mpage_da_data *mpd)
+__unsafe static int mpage_prepare_extent_to_map(struct mpage_da_data *mpd)
 {
 	struct address_space *mapping = mpd->inode->i_mapping;
 	struct folio_batch fbatch;
@@ -2822,7 +2841,6 @@ static int mpage_prepare_extent_to_map(struct mpage_da_data *mpd)
 	xa_mark_t tag;
 	int i, err = 0;
 	ext4_lblk_t lblk;
-	struct buffer_head *head;
 	handle_t *handle = NULL;
 	int bpp = ext4_journal_blocks_per_folio(mpd->inode);
 
@@ -2946,8 +2964,8 @@ static int mpage_prepare_extent_to_map(struct mpage_da_data *mpd)
 			} else {
 				/* Add all dirty buffers to mpd */
 				lblk = EXT4_PG_TO_LBLK(mpd->inode, folio->index);
-				head = folio_buffers(folio);
-				err = mpage_process_page_bufs(mpd, head, head,
+				struct buffer_head *__single h = folio_buffers(folio);
+				err = mpage_process_page_bufs(mpd, h, h,
 						lblk);
 				if (err <= 0)
 					goto out;
@@ -2968,7 +2986,7 @@ out:
 	return err;
 }
 
-static int ext4_do_writepages(struct mpage_da_data *mpd)
+__unsafe static int ext4_do_writepages(struct mpage_da_data *mpd)
 {
 	struct writeback_control *wbc = mpd->wbc;
 	pgoff_t	writeback_index = 0;
@@ -3294,8 +3312,15 @@ static int ext4_dax_writepages(struct address_space *mapping,
 	alloc_ctx = ext4_writepages_down_read(inode->i_sb);
 	trace_ext4_writepages(inode, wbc);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ret = dax_writeback_mapping_range(mapping,
+						  EXT4_SB(inode->i_sb)->s_daxdev, wbc);
+	}
+#else
 	ret = dax_writeback_mapping_range(mapping,
 					  EXT4_SB(inode->i_sb)->s_daxdev, wbc);
+#endif
 	trace_ext4_writepages_result(inode, wbc, ret,
 				     nr_to_write - wbc->nr_to_write);
 	ext4_writepages_up_read(inode->i_sb, alloc_ctx);
@@ -3336,7 +3361,7 @@ int ext4_nonda_switch(struct super_block *sb)
 	return 0;
 }
 
-static int ext4_da_write_begin(const struct kiocb *iocb,
+__unsafe static int ext4_da_write_begin(const struct kiocb *iocb,
 			       struct address_space *mapping,
 			       loff_t pos, unsigned len,
 			       struct folio **foliop, void **fsdata)
@@ -3353,7 +3378,7 @@ static int ext4_da_write_begin(const struct kiocb *iocb,
 	index = pos >> PAGE_SHIFT;
 
 	if (ext4_nonda_switch(inode->i_sb) || ext4_verity_in_progress(inode)) {
-		*fsdata = (void *)FALL_BACK_TO_NONDELALLOC;
+		*fsdata = __unsafe_forge_single(void *, FALL_BACK_TO_NONDELALLOC);
 		return ext4_write_begin(iocb, mapping, pos,
 					len, foliop, fsdata);
 	}
@@ -3366,7 +3391,8 @@ static int ext4_da_write_begin(const struct kiocb *iocb,
 		if (ret < 0)
 			return ret;
 		if (ret == 1) {
-			*fsdata = (void *)((unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
+			*fsdata = __unsafe_forge_single(void *,
+					(unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
 			return 0;
 		}
 	}
@@ -3406,10 +3432,10 @@ retry:
  * Check if we should update i_disksize
  * when write to the end of file but not require block allocation
  */
-static int ext4_da_should_update_i_disksize(struct folio *folio,
+__unsafe static int ext4_da_should_update_i_disksize(struct folio *folio,
 					    unsigned long offset)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	struct inode *inode = folio->mapping->host;
 	unsigned int idx;
 	int i;
@@ -3624,7 +3650,7 @@ out:
 	return ret;
 }
 
-static void ext4_invalidate_folio(struct folio *folio, size_t offset,
+__unsafe static void ext4_invalidate_folio(struct folio *folio, size_t offset,
 				size_t length)
 {
 	trace_ext4_invalidate_folio(folio, offset, length);
@@ -3635,7 +3661,7 @@ static void ext4_invalidate_folio(struct folio *folio, size_t offset,
 	block_invalidate_folio(folio, offset, length);
 }
 
-static int __ext4_journalled_invalidate_folio(struct folio *folio,
+__unsafe static int __ext4_journalled_invalidate_folio(struct folio *folio,
 					    size_t offset, size_t length)
 {
 	journal_t *journal = EXT4_JOURNAL(folio->mapping->host);
@@ -3659,7 +3685,7 @@ static void ext4_journalled_invalidate_folio(struct folio *folio,
 	WARN_ON(__ext4_journalled_invalidate_folio(folio, offset, length) < 0);
 }
 
-static bool ext4_release_folio(struct folio *folio, gfp_t wait)
+__unsafe static bool ext4_release_folio(struct folio *folio, gfp_t wait)
 {
 	struct inode *inode = folio->mapping->host;
 	journal_t *journal = EXT4_JOURNAL(inode);
@@ -4445,7 +4471,7 @@ retry:
 	return 0;
 }
 
-static void ext4_iomap_discard_folio(struct folio *folio, loff_t pos)
+__unsafe static void ext4_iomap_discard_folio(struct folio *folio, loff_t pos)
 {
 	struct inode *inode = folio->mapping->host;
 	loff_t length = folio_pos(folio) + folio_size(folio) - pos;
@@ -4476,10 +4502,10 @@ static ssize_t ext4_iomap_writeback_range(struct iomap_writepage_ctx *wpc,
 	return ret;
 }
 
-static int ext4_iomap_writeback_submit(struct iomap_writepage_ctx *wpc,
+__unsafe static int ext4_iomap_writeback_submit(struct iomap_writepage_ctx *wpc,
 				       int error)
 {
-	struct iomap_ioend *ioend = wpc->wb_ctx;
+	struct iomap_ioend *__single ioend = wpc->wb_ctx;
 	struct inode *inode = ioend->io_inode;
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	unsigned int blocksize = i_blocksize(inode);
@@ -4510,7 +4536,8 @@ static int ext4_iomap_writeback_submit(struct iomap_writepage_ctx *wpc,
 		trace_ext4_iomap_wb_disksize_pending_submit(inode,
 				ioend->io_offset, ioend->io_size);
 		ioend->io_bio.bi_end_io = ext4_iomap_end_bio;
-		ioend->io_private = (void *)EXT4_IOMAP_IOEND_DISKSIZE_GROW_IO;
+		ioend->io_private = __unsafe_forge_single(void *,
+			EXT4_IOMAP_IOEND_DISKSIZE_GROW_IO);
 	}
 
 	/*
@@ -4743,12 +4770,12 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_set_aops);
  * unwritten, or delalloc state. Return NULL if it's clean (i.e., a hole or
  * a clean unwritten block).
  */
-static struct buffer_head *ext4_load_tail_bh(struct inode *inode, loff_t from)
+__unsafe static struct buffer_head *ext4_load_tail_bh(struct inode *inode, loff_t from)
 {
 	unsigned int offset, blocksize, pos;
 	ext4_lblk_t iblock;
 	struct address_space *mapping = inode->i_mapping;
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	struct folio *folio;
 	int err = 0;
 
@@ -4880,7 +4907,7 @@ out_handle:
 	return err;
 }
 
-static int ext4_block_iomap_zero_range(struct inode *inode, loff_t from,
+__unsafe static int ext4_block_iomap_zero_range(struct inode *inode, loff_t from,
 				       loff_t length, bool *did_zero,
 				       bool *zero_written)
 {
@@ -5152,7 +5179,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_block_zero_eof);
  * needs zeroing.  When the head and tail land in the same block, both
  * bits are set together on a successful zeroing.
  */
-int ext4_zero_partial_blocks(struct inode *inode, loff_t lstart, loff_t length,
+__unsafe int ext4_zero_partial_blocks(struct inode *inode, loff_t lstart, loff_t length,
 			     unsigned int *partial_zeroed)
 {
 	struct super_block *sb = inode->i_sb;
@@ -5466,7 +5493,7 @@ out_handle:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_punch_hole);
 
-int ext4_inode_attach_jinode(struct inode *inode)
+__unsafe int ext4_inode_attach_jinode(struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	struct jbd2_inode *jinode;
@@ -5787,7 +5814,7 @@ static int ext4_fill_raw_inode(struct inode *inode, struct ext4_inode *raw_inode
  * have in-inode xattr, we have all inode data in memory that is needed
  * to recreate the on-disk version of this inode.
  */
-static int __ext4_get_inode_loc(struct super_block *sb, unsigned long ino,
+__unsafe static int __ext4_get_inode_loc(struct super_block *sb, unsigned long ino,
 				struct inode *inode, struct ext4_iloc *iloc,
 				ext4_fsblk_t *ret_block)
 {
@@ -5870,16 +5897,40 @@ static int __ext4_get_inode_loc(struct super_block *sb, unsigned long ino,
 		for (i = start; i < start + inodes_per_block; i++) {
 			if (i == inode_offset)
 				continue;
+#ifdef __SAFE_C__
+			{
+				void *__bidi_indexable bm;
+
+				__unsafe {
+					bm = __unsafe_forge_bidi_indexable(void *,
+						bitmap_bh->b_data, bitmap_bh->b_size);
+				}
+				if (ext4_test_bit(i, bm))
+					break;
+			}
+#else
 			if (ext4_test_bit(i, bitmap_bh->b_data))
 				break;
+#endif
 		}
 		brelse(bitmap_bh);
 		if (i == start + inodes_per_block) {
 			struct ext4_inode *raw_inode =
-				(struct ext4_inode *) (bh->b_data + iloc->offset);
+				__unsafe_forge_bidi_indexable(struct ext4_inode *,
+					__unsafe_forge_bidi_indexable(char *,
+						bh->b_data, bh->b_size) +
+					iloc->offset,
+					EXT4_INODE_SIZE(sb));
 
 			/* all other inodes are free, so skip I/O */
+#ifdef __SAFE_C__
+			__unsafe {
+				memset(__unsafe_forge_bidi_indexable(void *, bh->b_data, bh->b_size),
+				       0, bh->b_size);
+			}
+#else
 			memset(bh->b_data, 0, bh->b_size);
+#endif
 			if (!ext4_test_inode_state(inode, EXT4_STATE_NEW))
 				ext4_fill_raw_inode(inode, raw_inode);
 			set_buffer_uptodate(bh);
@@ -5976,7 +6027,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_get_inode_loc);
  * the block is not present or not uptodate, without starting any I/O. It may
  * sleep on the folio lock of the block.
  */
-int ext4_get_inode_loc_noio(struct inode *inode, struct ext4_iloc *iloc)
+__unsafe int ext4_get_inode_loc_noio(struct inode *inode, struct ext4_iloc *iloc)
 {
 	struct super_block *sb = inode->i_sb;
 	struct ext4_group_desc *gdp;
@@ -6115,19 +6166,23 @@ static blkcnt_t ext4_inode_blocks(struct ext4_inode *raw_inode,
 	}
 }
 
-static inline int ext4_iget_extra_inode(struct inode *inode,
+__unsafe static inline int ext4_iget_extra_inode(struct inode *inode,
 					 struct ext4_inode *raw_inode,
 					 struct ext4_inode_info *ei)
 {
-	__le32 *magic = (void *)raw_inode +
-			EXT4_GOOD_OLD_INODE_SIZE + ei->i_extra_isize;
+	char *__bidi_indexable raw_bytes =
+		__unsafe_forge_bidi_indexable(char *, raw_inode,
+					      EXT4_INODE_SIZE(inode->i_sb));
+	__le32 *magic = (__le32 *)(raw_bytes +
+			EXT4_GOOD_OLD_INODE_SIZE + ei->i_extra_isize);
 
 	if (EXT4_INODE_HAS_XATTR_SPACE(inode)  &&
 	    *magic == cpu_to_le32(EXT4_XATTR_MAGIC)) {
 		int err;
 
-		err = xattr_check_inode(inode, IHDR(inode, raw_inode),
-					ITAIL(inode, raw_inode));
+		err = xattr_check_inode(inode,
+					IHDR(inode, (struct ext4_inode *)raw_bytes),
+					ITAIL(inode, (struct ext4_inode *)raw_bytes));
 		if (err)
 			return err;
 
@@ -6317,7 +6372,7 @@ static int ext4_iget_match(struct inode *inode, u64 ino, void *data)
 	return 1;
 }
 
-struct inode *__ext4_iget(struct super_block *sb, unsigned long ino,
+__unsafe struct inode *__ext4_iget(struct super_block *sb, unsigned long ino,
 			  ext4_iget_flags flags, const char *function,
 			  unsigned int line)
 {
@@ -6750,12 +6805,15 @@ static void __ext4_update_other_inode_time(struct super_block *sb,
  * Opportunistically update the other time fields for other inodes in
  * the same inode table block.
  */
-static void ext4_update_other_inodes_time(struct super_block *sb,
+__unsafe static void ext4_update_other_inodes_time(struct super_block *sb,
 					  unsigned long orig_ino, char *buf)
 {
 	unsigned long ino;
 	int i, inodes_per_block = EXT4_SB(sb)->s_inodes_per_block;
 	int inode_size = EXT4_INODE_SIZE(sb);
+	char *__bidi_indexable b =
+		__unsafe_forge_bidi_indexable(char *, buf,
+				(size_t)inodes_per_block * inode_size);
 
 	/*
 	 * Calculate the first inode in the inode table block.  Inode
@@ -6764,11 +6822,11 @@ static void ext4_update_other_inodes_time(struct super_block *sb,
 	 */
 	ino = ((orig_ino - 1) & ~(inodes_per_block - 1)) + 1;
 	rcu_read_lock();
-	for (i = 0; i < inodes_per_block; i++, ino++, buf += inode_size) {
+	for (i = 0; i < inodes_per_block; i++, ino++, b += inode_size) {
 		if (ino == orig_ino)
 			continue;
 		__ext4_update_other_inode_time(sb, orig_ino, ino,
-					       (struct ext4_inode *)buf);
+					       (struct ext4_inode *)b);
 	}
 	rcu_read_unlock();
 }
@@ -6780,7 +6838,7 @@ static void ext4_update_other_inodes_time(struct super_block *sb,
  *
  * The caller must have write access to iloc->bh.
  */
-static int ext4_do_update_inode(handle_t *handle,
+__unsafe static int ext4_do_update_inode(handle_t *handle,
 				struct inode *inode,
 				struct ext4_iloc *iloc)
 {
@@ -6798,7 +6856,9 @@ static int ext4_do_update_inode(handle_t *handle,
 	 * to zero for new inodes.
 	 */
 	if (ext4_test_inode_state(inode, EXT4_STATE_NEW))
-		memset(raw_inode, 0, EXT4_SB(inode->i_sb)->s_inode_size);
+		memset(__unsafe_forge_bidi_indexable(void *, raw_inode,
+				EXT4_SB(inode->i_sb)->s_inode_size),
+		       0, EXT4_SB(inode->i_sb)->s_inode_size);
 
 	if (READ_ONCE(ei->i_disksize) != ext4_isize(inode->i_sb, raw_inode))
 		need_datasync = 1;
@@ -6885,7 +6945,7 @@ out_brelse:
  * and the new i_size will be lost.  Plus the inode will no longer be on the
  * superblock's dirty inode list.
  */
-int ext4_write_inode(struct inode *inode, struct writeback_control *wbc)
+__unsafe int ext4_write_inode(struct inode *inode, struct writeback_control *wbc)
 {
 	int err;
 
@@ -6956,11 +7016,11 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_sync_inode_metadata);
  * buffers that are attached to a folio straddling i_size and are undergoing
  * commit. In that case we have to wait for commit to finish and try again.
  */
-static void ext4_wait_for_tail_page_commit(struct inode *inode)
+__unsafe static void ext4_wait_for_tail_page_commit(struct inode *inode)
 {
 	unsigned offset;
 	journal_t *journal = EXT4_SB(inode->i_sb)->s_journal;
-	tid_t commit_tid;
+	tid_t commit_tid = 0;
 	int ret;
 	bool has_transaction;
 
@@ -7142,7 +7202,7 @@ truncate:
  *
  * Called with inode->i_rwsem down.
  */
-int ext4_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+__unsafe int ext4_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		 struct iattr *attr)
 {
 	struct inode *inode = d_inode(dentry);
@@ -7509,7 +7569,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_chunk_trans_blocks);
  * The caller must have previously called ext4_reserve_inode_write().
  * Give this, we know that the caller already has write access to iloc->bh.
  */
-int ext4_mark_iloc_dirty(handle_t *handle,
+__unsafe int ext4_mark_iloc_dirty(handle_t *handle,
 			 struct inode *inode, struct ext4_iloc *iloc)
 {
 	struct super_block *sb = inode->i_sb;
@@ -7557,7 +7617,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mark_iloc_dirty);
  * iloc->bh.  This _must_ be cleaned up later.
  */
 
-int
+__unsafe int
 ext4_reserve_inode_write(handle_t *handle, struct inode *inode,
 			 struct ext4_iloc *iloc)
 {
@@ -7583,7 +7643,7 @@ ext4_reserve_inode_write(handle_t *handle, struct inode *inode,
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_reserve_inode_write);
 
-static int __ext4_expand_extra_isize(struct inode *inode,
+__unsafe static int __ext4_expand_extra_isize(struct inode *inode,
 				     unsigned int new_extra_isize,
 				     struct ext4_iloc *iloc,
 				     handle_t *handle, int *no_expand)
@@ -7607,7 +7667,8 @@ static int __ext4_expand_extra_isize(struct inode *inode,
 	    (new_extra_isize > inode_size - EXT4_GOOD_OLD_INODE_SIZE))
 		return -EINVAL;	/* Should never happen */
 
-	raw_inode = ext4_raw_inode(iloc);
+	raw_inode = __unsafe_forge_bidi_indexable(struct ext4_inode *,
+			ext4_raw_inode(iloc), inode_size);
 
 	header = IHDR(inode, raw_inode);
 
@@ -7905,7 +7966,7 @@ static int ext4_bh_unmapped(handle_t *handle, struct inode *inode,
 	return !buffer_mapped(bh);
 }
 
-static int ext4_block_page_mkwrite(struct inode *inode, struct folio *folio,
+__unsafe static int ext4_block_page_mkwrite(struct inode *inode, struct folio *folio,
 				   get_block_t get_block)
 {
 	handle_t *handle;
@@ -7954,7 +8015,7 @@ out_error:
 	return ret;
 }
 
-static vm_fault_t ext4_iomap_page_mkwrite(struct vm_fault *vmf)
+__unsafe static vm_fault_t ext4_iomap_page_mkwrite(struct vm_fault *vmf)
 {
 	struct inode *inode = file_inode(vmf->vma->vm_file);
 	iomap_iter_next_fn next;
@@ -7971,7 +8032,7 @@ static vm_fault_t ext4_iomap_page_mkwrite(struct vm_fault *vmf)
 	return iomap_page_mkwrite(vmf, next, NULL);
 }
 
-vm_fault_t ext4_page_mkwrite(struct vm_fault *vmf)
+__unsafe vm_fault_t ext4_page_mkwrite(struct vm_fault *vmf)
 {
 	struct vm_area_struct *vma = vmf->vma;
 	struct folio *folio = page_folio(vmf->page);

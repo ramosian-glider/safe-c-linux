@@ -147,9 +147,13 @@ static struct bio_set blkdev_dio_pool;
 
 static void blkdev_bio_end_io(struct bio *bio)
 {
-	struct blkdev_dio *dio = bio->bi_private;
-	bool should_dirty = dio->flags & DIO_SHOULD_DIRTY;
-	bool is_sync = dio->flags & DIO_IS_SYNC;
+	struct blkdev_dio *__single dio;
+	bool should_dirty;
+	bool is_sync;
+
+	__unsafe { dio = bio->bi_private; }
+	should_dirty = dio->flags & DIO_SHOULD_DIRTY;
+	is_sync = dio->flags & DIO_IS_SYNC;
 
 	if (bio->bi_status && !dio->bio.bi_status)
 		dio->bio.bi_status = bio->bi_status;
@@ -159,10 +163,12 @@ static void blkdev_bio_end_io(struct bio *bio)
 
 	if (atomic_dec_and_test(&dio->ref)) {
 		if (!is_sync) {
-			struct kiocb *iocb = dio->iocb;
+			struct kiocb *iocb;
 			ssize_t ret;
 
-			WRITE_ONCE(iocb->private, NULL);
+			__unsafe { iocb = dio->iocb; }
+
+			__unsafe { WRITE_ONCE(iocb->private, NULL); }
 
 			if (likely(!dio->bio.bi_status)) {
 				ret = dio->size;
@@ -171,12 +177,15 @@ static void blkdev_bio_end_io(struct bio *bio)
 				ret = blk_status_to_errno(dio->bio.bi_status);
 			}
 
-			dio->iocb->ki_complete(iocb, ret);
+			__unsafe { dio->iocb->ki_complete(iocb, ret); }
 			bio_put(&dio->bio);
 		} else {
-			struct task_struct *waiter = dio->waiter;
+			struct task_struct *waiter;
 
-			WRITE_ONCE(dio->waiter, NULL);
+			__unsafe {
+				waiter = dio->waiter;
+				WRITE_ONCE(dio->waiter, NULL);
+			}
 			blk_wake_io_task(waiter);
 		}
 	}
@@ -213,10 +222,10 @@ static ssize_t __blkdev_direct_IO(struct kiocb *iocb, struct iov_iter *iter,
 	is_sync = is_sync_kiocb(iocb);
 	if (is_sync) {
 		dio->flags = DIO_IS_SYNC;
-		dio->waiter = current;
+		__unsafe { dio->waiter = current; }
 	} else {
 		dio->flags = 0;
-		dio->iocb = iocb;
+		__unsafe { dio->iocb = iocb; }
 	}
 
 	dio->size = 0;
@@ -229,7 +238,7 @@ static ssize_t __blkdev_direct_IO(struct kiocb *iocb, struct iov_iter *iter,
 		bio->bi_iter.bi_sector = pos >> SECTOR_SHIFT;
 		bio->bi_write_hint = file_inode(iocb->ki_filp)->i_write_hint;
 		bio->bi_write_stream = iocb->ki_write_stream;
-		bio->bi_private = dio;
+		__unsafe { bio->bi_private = dio; }
 		bio->bi_end_io = blkdev_bio_end_io;
 		bio->bi_ioprio = iocb->ki_ioprio;
 
@@ -254,7 +263,9 @@ static ssize_t __blkdev_direct_IO(struct kiocb *iocb, struct iov_iter *iter,
 			bio->bi_opf |= REQ_NOWAIT;
 		}
 		if (iocb->ki_flags & IOCB_HAS_METADATA) {
-			ret = bio_integrity_map_iter(bio, iocb->private);
+			__unsafe {
+				ret = bio_integrity_map_iter(bio, iocb->private);
+			}
 			if (unlikely(ret)) {
 				bio_endio_status(bio, errno_to_blk_status(ret));
 				break;
@@ -286,8 +297,11 @@ static ssize_t __blkdev_direct_IO(struct kiocb *iocb, struct iov_iter *iter,
 		return -EIOCBQUEUED;
 
 	for (;;) {
+		struct task_struct *waiter;
+
 		set_current_state(TASK_UNINTERRUPTIBLE);
-		if (!READ_ONCE(dio->waiter))
+		__unsafe { waiter = READ_ONCE(dio->waiter); }
+		if (!waiter)
 			break;
 		blk_io_schedule();
 	}
@@ -311,10 +325,12 @@ fail:
 static void blkdev_bio_end_io_async(struct bio *bio)
 {
 	struct blkdev_dio *dio = container_of(bio, struct blkdev_dio, bio);
-	struct kiocb *iocb = dio->iocb;
+	struct kiocb *iocb;
 	ssize_t ret;
 
-	WRITE_ONCE(iocb->private, NULL);
+	__unsafe { iocb = dio->iocb; }
+
+	__unsafe { WRITE_ONCE(iocb->private, NULL); }
 
 	if (likely(!bio->bi_status)) {
 		ret = dio->size;
@@ -349,7 +365,7 @@ static ssize_t __blkdev_direct_IO_async(struct kiocb *iocb,
 			       &blkdev_dio_pool);
 	dio = container_of(bio, struct blkdev_dio, bio);
 	dio->flags = 0;
-	dio->iocb = iocb;
+	__unsafe { dio->iocb = iocb; }
 	bio->bi_iter.bi_sector = pos >> SECTOR_SHIFT;
 	bio->bi_write_hint = file_inode(iocb->ki_filp)->i_write_hint;
 	bio->bi_write_stream = iocb->ki_write_stream;
@@ -387,7 +403,7 @@ static ssize_t __blkdev_direct_IO_async(struct kiocb *iocb,
 	if (iocb->ki_flags & IOCB_HIPRI) {
 		bio->bi_opf |= REQ_POLLED;
 		submit_bio(bio);
-		WRITE_ONCE(iocb->private, bio);
+		__unsafe { WRITE_ONCE(iocb->private, bio); }
 	} else {
 		submit_bio(bio);
 	}
@@ -665,7 +681,7 @@ static int blkdev_open(struct inode *inode, struct file *filp)
 	mode = file_to_blk_mode(filp);
 	/* Use the file as the holder. */
 	if (mode & BLK_OPEN_EXCL)
-		filp->private_data = filp;
+		__unsafe { filp->private_data = filp; }
 	ret = bdev_permission(inode->i_rdev, mode, filp->private_data);
 	if (ret)
 		return ret;
@@ -679,7 +695,7 @@ static int blkdev_open(struct inode *inode, struct file *filp)
 	if (blk_get_integrity(bdev->bd_disk))
 		filp->f_mode |= FMODE_HAS_METADATA;
 
-	ret = bdev_open(bdev, mode, filp->private_data, NULL, filp);
+	__unsafe { ret = bdev_open(bdev, mode, filp->private_data, NULL, filp); }
 	if (ret)
 		blkdev_put_no_open(bdev);
 	return ret;
@@ -732,8 +748,10 @@ static ssize_t blkdev_buffered_write(struct kiocb *iocb, struct iov_iter *from)
 	 * i_blkbits/folio order and truncating the page cache.
 	 */
 	inode_lock_shared(inode);
-	ret = iomap_file_buffered_write(iocb, from, blkdev_iomap_next, NULL,
-					NULL);
+	__unsafe {
+		ret = iomap_file_buffered_write(iocb, from, blkdev_iomap_next,
+						NULL, NULL);
+	}
 	inode_unlock_shared(inode);
 	return ret;
 }

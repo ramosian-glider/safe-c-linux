@@ -11,7 +11,13 @@
 
 #ifdef CONFIG_SMP
 
-static void grp_spread_init_one(struct cpumask *irqmsk, struct cpumask *nmsk,
+#ifdef __SAFE_C__
+#define __GC_SINGLE __single
+#else
+#define __GC_SINGLE
+#endif
+
+__unsafe static void grp_spread_init_one(struct cpumask *irqmsk, struct cpumask *nmsk,
 				unsigned int cpus_per_grp)
 {
 	const struct cpumask *siblmsk;
@@ -42,7 +48,7 @@ static void grp_spread_init_one(struct cpumask *irqmsk, struct cpumask *nmsk,
 	}
 }
 
-static cpumask_var_t *alloc_node_to_cpumask(void)
+__unsafe static cpumask_var_t *__safec_nullable __safec_bidi_indexable alloc_node_to_cpumask(void)
 {
 	cpumask_var_t *masks;
 	int node;
@@ -65,7 +71,7 @@ out_unwind:
 	return NULL;
 }
 
-static void free_node_to_cpumask(cpumask_var_t *masks)
+static void free_node_to_cpumask(cpumask_var_t *__safec_bidi_indexable masks)
 {
 	int node;
 
@@ -74,7 +80,7 @@ static void free_node_to_cpumask(cpumask_var_t *masks)
 	kfree(masks);
 }
 
-static void build_node_to_cpumask(cpumask_var_t *masks)
+static void build_node_to_cpumask(cpumask_var_t *__safec_bidi_indexable masks)
 {
 	int cpu;
 
@@ -82,7 +88,7 @@ static void build_node_to_cpumask(cpumask_var_t *masks)
 		cpumask_set_cpu(cpu, masks[cpu_to_node(cpu)]);
 }
 
-static int get_nodes_in_cpumask(cpumask_var_t *node_to_cpumask,
+static int get_nodes_in_cpumask(cpumask_var_t *__safec_bidi_indexable node_to_cpumask,
 				const struct cpumask *mask, nodemask_t *nodemsk)
 {
 	int n, nodes = 0;
@@ -106,17 +112,17 @@ struct node_groups {
 	};
 };
 
-static int ncpus_cmp_func(const void *l, const void *r)
+__unsafe static int ncpus_cmp_func(const void *l, const void *r)
 {
-	const struct node_groups *ln = l;
-	const struct node_groups *rn = r;
+	const struct node_groups *__single ln = l;
+	const struct node_groups *__single rn = r;
 
 	return ln->ncpus - rn->ncpus;
 }
 
 static void alloc_groups_to_nodes(unsigned int numgrps,
 				  unsigned int numcpus,
-				  struct node_groups *node_groups,
+				  struct node_groups *__safec_bidi_indexable node_groups,
 				  unsigned int num_nodes)
 {
 	unsigned int n, remaining_ncpus = numcpus;
@@ -226,11 +232,11 @@ static void alloc_groups_to_nodes(unsigned int numgrps,
  * for each node.
  */
 static void alloc_nodes_groups(unsigned int numgrps,
-			       cpumask_var_t *node_to_cpumask,
+			       cpumask_var_t *__safec_bidi_indexable node_to_cpumask,
 			       const struct cpumask *cpu_mask,
 			       const nodemask_t nodemsk,
 			       struct cpumask *nmsk,
-			       struct node_groups *node_groups)
+			       struct node_groups *__safec_bidi_indexable node_groups)
 {
 	unsigned int n, numcpus = 0;
 
@@ -258,7 +264,7 @@ static void alloc_nodes_groups(unsigned int numgrps,
 static void assign_cpus_to_groups(unsigned int ncpus,
 				  struct cpumask *nmsk,
 				  struct node_groups *nv,
-				  struct cpumask *masks,
+				  struct cpumask *__safec_bidi_indexable masks,
 				  unsigned int *curgrp,
 				  unsigned int last_grp)
 {
@@ -286,18 +292,18 @@ static void assign_cpus_to_groups(unsigned int ncpus,
 	}
 }
 
-static int alloc_cluster_groups(unsigned int ncpus,
+__unsafe static int alloc_cluster_groups(unsigned int ncpus,
 				unsigned int ngroups,
 				struct cpumask *node_cpumask,
 				cpumask_var_t msk,
-				const struct cpumask ***clusters_ptr,
-				struct node_groups **cluster_groups_ptr)
+				const struct cpumask *__GC_SINGLE *__safec_bidi_indexable *clusters_ptr,
+				struct node_groups *__safec_bidi_indexable *cluster_groups_ptr)
 {
 	unsigned int ncluster = 0;
 	unsigned int cpu, nc, n;
 	const struct cpumask *cluster_mask;
-	const struct cpumask **clusters;
-	struct node_groups *cluster_groups;
+	const struct cpumask *__GC_SINGLE *__safec_bidi_indexable clusters;
+	struct node_groups *__safec_bidi_indexable cluster_groups;
 
 	cpumask_copy(msk, node_cpumask);
 
@@ -356,15 +362,15 @@ static int alloc_cluster_groups(unsigned int ncpus,
  *
  * Return: true if success, false otherwise.
  */
-static bool __try_group_cluster_cpus(unsigned int ncpus,
+__unsafe static bool __try_group_cluster_cpus(unsigned int ncpus,
 				     unsigned int ngroups,
 				     struct cpumask *node_cpumask,
-				     struct cpumask *masks,
+				     struct cpumask *__safec_bidi_indexable masks,
 				     unsigned int *curgrp,
 				     unsigned int last_grp)
 {
-	struct node_groups *cluster_groups;
-	const struct cpumask **clusters;
+	struct node_groups *__safec_bidi_indexable cluster_groups;
+	const struct cpumask *__GC_SINGLE *__safec_bidi_indexable clusters;
 	unsigned int ncluster;
 	bool ret = false;
 	cpumask_var_t nmsk;
@@ -401,10 +407,11 @@ static bool __try_group_cluster_cpus(unsigned int ncpus,
 	return ret;
 }
 
-static int __group_cpus_evenly(unsigned int startgrp, unsigned int numgrps,
-			       cpumask_var_t *node_to_cpumask,
+__unsafe static int __group_cpus_evenly(unsigned int startgrp, unsigned int numgrps,
+			       cpumask_var_t *__safec_bidi_indexable node_to_cpumask,
 			       const struct cpumask *cpu_mask,
-			       struct cpumask *nmsk, struct cpumask *masks)
+			       struct cpumask *nmsk,
+			       struct cpumask *__safec_bidi_indexable masks)
 {
 	unsigned int i, n, nodes, done = 0;
 	unsigned int last_grp = numgrps;

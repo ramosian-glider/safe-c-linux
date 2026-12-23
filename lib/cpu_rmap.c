@@ -22,7 +22,7 @@
  * @size: Number of objects to be mapped
  * @flags: Allocation flags e.g. %GFP_KERNEL
  */
-struct cpu_rmap *alloc_cpu_rmap(unsigned int size, gfp_t flags)
+__unsafe struct cpu_rmap *alloc_cpu_rmap(unsigned int size, gfp_t flags)
 {
 	struct cpu_rmap *rmap;
 	unsigned int cpu;
@@ -91,7 +91,7 @@ EXPORT_SYMBOL(cpu_rmap_put);
 /* Reevaluate nearest object for given CPU, comparing with the given
  * neighbours at the given distance.
  */
-static bool cpu_rmap_copy_neigh(struct cpu_rmap *rmap, unsigned int cpu,
+__unsafe static bool cpu_rmap_copy_neigh(struct cpu_rmap *rmap, unsigned int cpu,
 				const struct cpumask *mask, u16 dist)
 {
 	int neigh;
@@ -128,12 +128,12 @@ debug_print_rmap(const struct cpu_rmap *rmap, const char *prefix)
 }
 #endif
 
-static int get_free_index(struct cpu_rmap *rmap)
+__unsafe static int get_free_index(struct cpu_rmap *rmap)
 {
 	int i;
 
 	for (i = 0; i < rmap->size; i++)
-		if (!rmap->obj[i])
+		if (!((void *__single *__unsafe_indexable)rmap->obj)[i])
 			return i;
 
 	return -ENOSPC;
@@ -146,14 +146,14 @@ static int get_free_index(struct cpu_rmap *rmap)
  *
  * Return index of object or -ENOSPC if no free entry was found
  */
-int cpu_rmap_add(struct cpu_rmap *rmap, void *obj)
+__unsafe int cpu_rmap_add(struct cpu_rmap *rmap, void *obj)
 {
 	int index = get_free_index(rmap);
 
 	if (index < 0)
 		return index;
 
-	rmap->obj[index] = obj;
+	((void *__single *__unsafe_indexable)rmap->obj)[index] = obj;
 	return index;
 }
 EXPORT_SYMBOL(cpu_rmap_add);
@@ -164,7 +164,7 @@ EXPORT_SYMBOL(cpu_rmap_add);
  * @index: Index of object whose affinity changed
  * @affinity: New CPU affinity of object
  */
-int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
+__unsafe int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
 		    const struct cpumask *affinity)
 {
 	cpumask_var_t update_mask;
@@ -234,16 +234,16 @@ struct irq_glue {
  *
  * Must be called in process context, before freeing the IRQs.
  */
-void free_irq_cpu_rmap(struct cpu_rmap *rmap)
+__unsafe void free_irq_cpu_rmap(struct cpu_rmap *rmap)
 {
-	struct irq_glue *glue;
+	struct irq_glue *__single glue;
 	u16 index;
 
 	if (!rmap)
 		return;
 
 	for (index = 0; index < rmap->size; index++) {
-		glue = rmap->obj[index];
+		glue = ((void *__single *__unsafe_indexable)rmap->obj)[index];
 		if (glue)
 			irq_set_affinity_notifier(glue->notify.irq, NULL);
 	}
@@ -275,12 +275,12 @@ irq_cpu_rmap_notify(struct irq_affinity_notify *notify, const cpumask_t *mask)
  * irq_cpu_rmap_release - reclaiming callback for IRQ subsystem
  * @ref: kref to struct irq_affinity_notify passed by irq/manage.c
  */
-static void irq_cpu_rmap_release(struct kref *ref)
+__unsafe static void irq_cpu_rmap_release(struct kref *ref)
 {
 	struct irq_glue *glue =
 		container_of(ref, struct irq_glue, notify.kref);
 
-	glue->rmap->obj[glue->index] = NULL;
+	((void *__single *__unsafe_indexable)glue->rmap->obj)[glue->index] = NULL;
 	cpu_rmap_put(glue->rmap);
 	kfree(glue);
 }
@@ -290,7 +290,7 @@ static void irq_cpu_rmap_release(struct kref *ref)
  * @rmap: The reverse-map
  * @irq: The IRQ number
  */
-int irq_cpu_rmap_remove(struct cpu_rmap *rmap, int irq)
+__unsafe int irq_cpu_rmap_remove(struct cpu_rmap *rmap, int irq)
 {
 	return irq_set_affinity_notifier(irq, NULL);
 }
@@ -307,7 +307,7 @@ EXPORT_SYMBOL(irq_cpu_rmap_remove);
  * Must be called in process context, after the IRQ is allocated but
  * before it is bound with request_irq().
  */
-int irq_cpu_rmap_add(struct cpu_rmap *rmap, int irq)
+__unsafe int irq_cpu_rmap_add(struct cpu_rmap *rmap, int irq)
 {
 	struct irq_glue *glue = kzalloc_obj(*glue);
 	int rc;
@@ -330,7 +330,7 @@ int irq_cpu_rmap_add(struct cpu_rmap *rmap, int irq)
 	return rc;
 
 err_set:
-	rmap->obj[glue->index] = NULL;
+	((void *__single *__unsafe_indexable)rmap->obj)[glue->index] = NULL;
 err_add:
 	cpu_rmap_put(glue->rmap);
 	kfree(glue);

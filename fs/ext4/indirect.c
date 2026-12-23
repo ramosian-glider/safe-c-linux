@@ -29,14 +29,23 @@
 #include <trace/events/ext4.h>
 
 typedef struct {
-	__le32	*p;
+	__le32	*__unsafe_indexable p;
 	__le32	key;
-	struct buffer_head *bh;
+	struct buffer_head *__safec_nullable bh;
 } Indirect;
 
-static inline void add_chain(Indirect *p, struct buffer_head *bh, __le32 *v)
+__unsafe static inline __le32 *__bidi_indexable
+ext4_ind_bh_data(struct buffer_head *bh)
 {
-	p->key = *(p->p = v);
+	return __unsafe_forge_bidi_indexable(__le32 *, bh->b_data, bh->b_size);
+}
+
+__unsafe static inline void add_chain(Indirect *__unsafe_indexable p,
+				      struct buffer_head *__safec_nullable bh,
+				      __le32 *__unsafe_indexable v)
+{
+	p->p = v;
+	p->key = *v;
 	p->bh = bh;
 }
 
@@ -141,12 +150,12 @@ static int ext4_block_to_path(struct inode *inode,
  *      Need to be called with
  *      down_read(&EXT4_I(inode)->i_data_sem)
  */
-static Indirect *ext4_get_branch(struct inode *inode, int depth,
-				 ext4_lblk_t  *offsets,
-				 Indirect chain[4], int *err)
+__unsafe static Indirect *__unsafe_indexable __safec_nullable ext4_get_branch(struct inode *inode, int depth,
+				 ext4_lblk_t *__unsafe_indexable offsets,
+				 Indirect *__unsafe_indexable chain, int *err)
 {
 	struct super_block *sb = inode->i_sb;
-	Indirect *p = chain;
+	Indirect *__unsafe_indexable p = chain;
 	struct buffer_head *bh;
 	unsigned int key;
 	int ret = -EIO;
@@ -181,7 +190,7 @@ static Indirect *ext4_get_branch(struct inode *inode, int depth,
 			}
 		}
 
-		add_chain(++p, bh, (__le32 *)bh->b_data + *++offsets);
+		add_chain(++p, bh, ext4_ind_bh_data(bh) + *++offsets);
 		/* Reader: end */
 		if (!p->key)
 			goto no_block;
@@ -214,11 +223,12 @@ no_block:
  *
  *	Caller must make sure that @ind is valid and will stay that way.
  */
-static ext4_fsblk_t ext4_find_near(struct inode *inode, Indirect *ind)
+__unsafe static ext4_fsblk_t ext4_find_near(struct inode *inode,
+					    Indirect *__unsafe_indexable ind)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
-	__le32 *start = ind->bh ? (__le32 *) ind->bh->b_data : ei->i_data;
-	__le32 *p;
+	__le32 *__unsafe_indexable start = ind->bh ? ext4_ind_bh_data(ind->bh) : ei->i_data;
+	__le32 *__unsafe_indexable p;
 
 	/* Try to find previous block */
 	for (p = ind->p - 1; p >= start; p--) {
@@ -248,8 +258,8 @@ static ext4_fsblk_t ext4_find_near(struct inode *inode, Indirect *ind)
  *	Because this is only used for non-extent files, we limit the block nr
  *	to 32 bits.
  */
-static ext4_fsblk_t ext4_find_goal(struct inode *inode, ext4_lblk_t block,
-				   Indirect *partial)
+__unsafe static ext4_fsblk_t ext4_find_goal(struct inode *inode, ext4_lblk_t block,
+				   Indirect *__unsafe_indexable partial)
 {
 	ext4_fsblk_t goal;
 
@@ -274,8 +284,9 @@ static ext4_fsblk_t ext4_find_goal(struct inode *inode, ext4_lblk_t block,
  *	return the total number of blocks to be allocate, including the
  *	direct and indirect blocks.
  */
-static int ext4_blks_to_allocate(Indirect *branch, int k, unsigned int blks,
-				 int blocks_to_boundary)
+__unsafe static int ext4_blks_to_allocate(Indirect *__unsafe_indexable branch,
+					 int k, unsigned int blks,
+					 int blocks_to_boundary)
 {
 	unsigned int count = 0;
 
@@ -325,14 +336,14 @@ static int ext4_blks_to_allocate(Indirect *branch, int k, unsigned int blks,
  *	ext4_alloc_block() (normally -ENOSPC). Otherwise we set the chain
  *	as described above and return 0.
  */
-static int ext4_alloc_branch(handle_t *handle,
+__unsafe static int ext4_alloc_branch(handle_t *handle,
 			     struct ext4_allocation_request *ar,
-			     int indirect_blks, ext4_lblk_t *offsets,
-			     Indirect *branch)
+			     int indirect_blks, ext4_lblk_t *__unsafe_indexable offsets,
+			     Indirect *__unsafe_indexable branch)
 {
 	struct buffer_head *		bh;
 	ext4_fsblk_t			b, new_blocks[4];
-	__le32				*p;
+	__le32				*__unsafe_indexable p;
 	int				i, j, err, len = 1;
 
 	for (i = 0; i <= indirect_blks; i++) {
@@ -369,8 +380,16 @@ static int ext4_alloc_branch(handle_t *handle,
 			goto failed;
 		}
 
+#ifdef __SAFE_C__
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(char *, bh->b_data,
+							     bh->b_size),
+			       0, bh->b_size);
+		}
+#else
 		memset(bh->b_data, 0, bh->b_size);
-		p = branch[i].p = (__le32 *) bh->b_data + offsets[i];
+#endif
+		p = branch[i].p = ext4_ind_bh_data(bh) + offsets[i];
 		b = new_blocks[i];
 
 		if (i == indirect_blks)
@@ -423,9 +442,9 @@ failed:
  * inode (->i_blocks, etc.). In case of success we end up with the full
  * chain to new block and return 0.
  */
-static int ext4_splice_branch(handle_t *handle,
+__unsafe static int ext4_splice_branch(handle_t *handle,
 			      struct ext4_allocation_request *ar,
-			      Indirect *where, int num)
+			      Indirect *__unsafe_indexable where, int num)
 {
 	int i;
 	int err = 0;
@@ -528,7 +547,7 @@ err_out:
  * down_read(&EXT4_I(inode)->i_data_sem) if not allocating file system
  * blocks.
  */
-int ext4_ind_map_blocks(handle_t *handle, struct inode *inode,
+__unsafe int ext4_ind_map_blocks(handle_t *handle, struct inode *inode,
 			struct ext4_map_blocks *map,
 			int flags)
 {
@@ -536,7 +555,7 @@ int ext4_ind_map_blocks(handle_t *handle, struct inode *inode,
 	int err = -EIO;
 	ext4_lblk_t offsets[4];
 	Indirect chain[4];
-	Indirect *partial;
+	Indirect *__unsafe_indexable partial;
 	int indirect_blks;
 	int blocks_to_boundary = 0;
 	int depth;
@@ -771,7 +790,8 @@ static int ext4_ind_truncate_ensure_credits(handle_t *handle,
  * or memcmp with zero_page, whatever is better for particular architecture.
  * Linus?
  */
-static inline int all_zeroes(__le32 *p, __le32 *q)
+__unsafe static inline int all_zeroes(__le32 *__unsafe_indexable p,
+				      __le32 *__unsafe_indexable q)
 {
 	while (p < q)
 		if (*p++)
@@ -814,11 +834,13 @@ static inline int all_zeroes(__le32 *p, __le32 *q)
  *		c) free the subtrees growing from the inode past the @chain[0].
  *			(no partially truncated stuff there).  */
 
-static Indirect *ext4_find_shared(struct inode *inode, int depth,
-				  ext4_lblk_t offsets[4], Indirect chain[4],
+__unsafe static Indirect *__unsafe_indexable ext4_find_shared(struct inode *inode, int depth,
+				  ext4_lblk_t *__unsafe_indexable offsets,
+				  Indirect *__unsafe_indexable chain,
 				  __le32 *top)
 {
-	Indirect *partial, *p;
+	Indirect *__unsafe_indexable partial;
+	Indirect *__unsafe_indexable p;
 	int k, err;
 
 	*top = 0;
@@ -836,7 +858,7 @@ static Indirect *ext4_find_shared(struct inode *inode, int depth,
 	if (!partial->key && *partial->p)
 		/* Writer: end */
 		goto no_top;
-	for (p = partial; (p > chain) && all_zeroes((__le32 *) p->bh->b_data, p->p); p--)
+	for (p = partial; (p > chain) && all_zeroes(ext4_ind_bh_data(p->bh), p->p); p--)
 		;
 	/*
 	 * OK, we've found the last block that must survive. The rest of our
@@ -874,13 +896,13 @@ no_top:
  * Return 0 on success, 1 on invalid block range
  * and < 0 on fatal error.
  */
-static int ext4_clear_blocks(handle_t *handle, struct inode *inode,
+__unsafe static int ext4_clear_blocks(handle_t *handle, struct inode *inode,
 			     struct buffer_head *bh,
 			     ext4_fsblk_t block_to_free,
-			     unsigned long count, __le32 *first,
-			     __le32 *last)
+			     unsigned long count, __le32 *__unsafe_indexable first,
+			     __le32 *__unsafe_indexable last)
 {
-	__le32 *p;
+	__le32 *__unsafe_indexable p;
 	int	flags = EXT4_FREE_BLOCKS_VALIDATED;
 	int	err;
 
@@ -931,17 +953,18 @@ out_err:
  * @this_bh will be %NULL if @first and @last point into the inode's direct
  * block pointers.
  */
-static void ext4_free_data(handle_t *handle, struct inode *inode,
+__unsafe static void ext4_free_data(handle_t *handle, struct inode *inode,
 			   struct buffer_head *this_bh,
-			   __le32 *first, __le32 *last)
+			   __le32 *__unsafe_indexable first,
+			   __le32 *__unsafe_indexable last)
 {
 	ext4_fsblk_t block_to_free = 0;    /* Starting block # of a run */
 	unsigned long count = 0;	    /* Number of blocks in the run */
-	__le32 *block_to_free_p = NULL;	    /* Pointer into inode/ind
+	__le32 *__unsafe_indexable block_to_free_p = NULL;	    /* Pointer into inode/ind
 					       corresponding to
 					       block_to_free */
 	ext4_fsblk_t nr;		    /* Current block # */
-	__le32 *p;			    /* Pointer into inode/ind
+	__le32 *__unsafe_indexable p;			    /* Pointer into inode/ind
 					       for current block */
 	int err = 0;
 
@@ -1017,12 +1040,13 @@ static void ext4_free_data(handle_t *handle, struct inode *inode,
  *	stored as little-endian 32-bit) and updating @inode->i_blocks
  *	appropriately.
  */
-static void ext4_free_branches(handle_t *handle, struct inode *inode,
+__unsafe static void ext4_free_branches(handle_t *handle, struct inode *inode,
 			       struct buffer_head *parent_bh,
-			       __le32 *first, __le32 *last, int depth)
+			       __le32 *__unsafe_indexable first,
+			       __le32 *__unsafe_indexable last, int depth)
 {
 	ext4_fsblk_t nr;
-	__le32 *p;
+	__le32 *__unsafe_indexable p;
 
 	if (ext4_handle_is_aborted(handle))
 		return;
@@ -1060,8 +1084,8 @@ static void ext4_free_branches(handle_t *handle, struct inode *inode,
 			/* This zaps the entire block.  Bottom up. */
 			BUFFER_TRACE(bh, "free child branches");
 			ext4_free_branches(handle, inode, bh,
-					(__le32 *) bh->b_data,
-					(__le32 *) bh->b_data + addr_per_block,
+					ext4_ind_bh_data(bh),
+					ext4_ind_bh_data(bh) + addr_per_block,
 					depth);
 			brelse(bh);
 
@@ -1129,14 +1153,14 @@ static void ext4_free_branches(handle_t *handle, struct inode *inode,
 	}
 }
 
-void ext4_ind_truncate(handle_t *handle, struct inode *inode)
+__unsafe void ext4_ind_truncate(handle_t *handle, struct inode *inode)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
 	__le32 *i_data = ei->i_data;
 	int addr_per_block = EXT4_ADDR_PER_BLOCK(inode->i_sb);
 	ext4_lblk_t offsets[4];
 	Indirect chain[4];
-	Indirect *partial;
+	Indirect *__unsafe_indexable partial;
 	__le32 nr = 0;
 	int n = 0;
 	ext4_lblk_t last_block, max_block;
@@ -1199,7 +1223,7 @@ void ext4_ind_truncate(handle_t *handle, struct inode *inode)
 	/* Clear the ends of indirect blocks on the shared branch */
 	while (partial > chain) {
 		ext4_free_branches(handle, inode, partial->bh, partial->p + 1,
-				   (__le32*)partial->bh->b_data+addr_per_block,
+				   ext4_ind_bh_data(partial->bh) + addr_per_block,
 				   (chain+n-1) - partial);
 		BUFFER_TRACE(partial->bh, "call brelse");
 		brelse(partial->bh);
@@ -1245,7 +1269,7 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_ind_truncate);
  *	Free the blocks in the defined range (end is exclusive endpoint of
  *	range). This is used by ext4_punch_hole().
  */
-int ext4_ind_remove_space(handle_t *handle, struct inode *inode,
+__unsafe int ext4_ind_remove_space(handle_t *handle, struct inode *inode,
 			  ext4_lblk_t start, ext4_lblk_t end)
 {
 	struct ext4_inode_info *ei = EXT4_I(inode);
@@ -1253,8 +1277,10 @@ int ext4_ind_remove_space(handle_t *handle, struct inode *inode,
 	int addr_per_block = EXT4_ADDR_PER_BLOCK(inode->i_sb);
 	ext4_lblk_t offsets[4], offsets2[4];
 	Indirect chain[4], chain2[4];
-	Indirect *partial, *partial2;
-	Indirect *p = NULL, *p2 = NULL;
+	Indirect *__unsafe_indexable partial;
+	Indirect *__unsafe_indexable partial2;
+	Indirect *__unsafe_indexable p = NULL;
+	Indirect *__unsafe_indexable p2 = NULL;
 	ext4_lblk_t max_block;
 	__le32 nr = 0, nr2 = 0;
 	int n = 0, n2 = 0;
@@ -1319,7 +1345,7 @@ int ext4_ind_remove_space(handle_t *handle, struct inode *inode,
 		while (partial > chain) {
 			ext4_free_branches(handle, inode, partial->bh,
 				partial->p + 1,
-				(__le32 *)partial->bh->b_data+addr_per_block,
+				ext4_ind_bh_data(partial->bh) + addr_per_block,
 				(chain+n-1) - partial);
 			partial--;
 		}
@@ -1352,7 +1378,7 @@ end_range:
 		 */
 		while (partial2 > chain2) {
 			ext4_free_branches(handle, inode, partial2->bh,
-					   (__le32 *)partial2->bh->b_data,
+					   ext4_ind_bh_data(partial2->bh),
 					   partial2->p,
 					   (chain2+n2-1) - partial2);
 			partial2--;
@@ -1432,13 +1458,13 @@ end_range:
 		if (partial > chain && depth <= depth2) {
 			ext4_free_branches(handle, inode, partial->bh,
 					   partial->p + 1,
-					   (__le32 *)partial->bh->b_data+addr_per_block,
+					   ext4_ind_bh_data(partial->bh) + addr_per_block,
 					   (chain+n-1) - partial);
 			partial--;
 		}
 		if (partial2 > chain2 && depth2 <= depth) {
 			ext4_free_branches(handle, inode, partial2->bh,
-					   (__le32 *)partial2->bh->b_data,
+					   ext4_ind_bh_data(partial2->bh),
 					   partial2->p,
 					   (chain2+n2-1) - partial2);
 			partial2--;

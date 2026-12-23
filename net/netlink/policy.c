@@ -19,7 +19,7 @@ struct netlink_policy_dump_state {
 	unsigned int attr_idx;
 	unsigned int n_alloc;
 	struct {
-		const struct nla_policy *policy;
+		const struct nla_policy *__unsafe_indexable __safec_nullable policy;
 		unsigned int maxtype;
 	} policies[] __counted_by(n_alloc);
 };
@@ -54,8 +54,10 @@ static int add_policy(struct netlink_policy_dump_state **statep,
 
 	old_n_alloc = state->n_alloc;
 	state->n_alloc = n_alloc;
-	memset(&state->policies[old_n_alloc], 0,
-	       flex_array_size(state, policies, n_alloc - old_n_alloc));
+	for (i = old_n_alloc; i < n_alloc; i++) {
+		state->policies[i].policy = NULL;
+		state->policies[i].maxtype = 0;
+	}
 
 	state->policies[old_n_alloc].policy = policy;
 	state->policies[old_n_alloc].maxtype = maxtype;
@@ -104,7 +106,9 @@ static struct netlink_policy_dump_state *alloc_state(void)
 
 	state = kzalloc_flex(*state, policies, INITIAL_POLICIES_ALLOC);
 	if (!state)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 	state->n_alloc = INITIAL_POLICIES_ALLOC;
 
 	return state;
@@ -123,11 +127,11 @@ static struct netlink_policy_dump_state *alloc_state(void)
  *
  * Note: on failures, any previously allocated state is freed.
  */
-int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
+__unsafe int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
 				   const struct nla_policy *policy,
 				   unsigned int maxtype)
 {
-	struct netlink_policy_dump_state *state = *pstate;
+	struct netlink_policy_dump_state *__single state = *pstate;
 	unsigned int policy_idx;
 	int err;
 
@@ -149,7 +153,7 @@ int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
 	for (policy_idx = 0;
 	     policy_idx < state->n_alloc && state->policies[policy_idx].policy;
 	     policy_idx++) {
-		const struct nla_policy *policy;
+		const struct nla_policy *__unsafe_indexable policy;
 		unsigned int type;
 
 		policy = state->policies[policy_idx].policy;
@@ -160,9 +164,11 @@ int netlink_policy_dump_add_policy(struct netlink_policy_dump_state **pstate,
 			switch (policy[type].type) {
 			case NLA_NESTED:
 			case NLA_NESTED_ARRAY:
-				err = add_policy(&state,
-						 policy[type].nested_policy,
-						 policy[type].len);
+				__unsafe {
+					err = add_policy(&state,
+							 policy[type].nested_policy,
+							 policy[type].len);
+				}
 				if (err)
 					goto err_try_undo;
 				break;
@@ -261,7 +267,7 @@ __netlink_policy_dump_write_attr(struct netlink_policy_dump_state *state,
 				 int nestattr)
 {
 	int estimate = netlink_policy_dump_attr_size_estimate(pt);
-	enum netlink_attribute_type type;
+	enum netlink_attribute_type type = 0;
 	struct nlattr *attr;
 
 	attr = nla_nest_start(skb, nestattr);
@@ -281,14 +287,16 @@ __netlink_policy_dump_write_attr(struct netlink_policy_dump_state *state,
 	case NLA_NESTED_ARRAY:
 		if (pt->type == NLA_NESTED_ARRAY)
 			type = NL_ATTR_TYPE_NESTED_ARRAY;
-		if (state && pt->nested_policy && pt->len &&
-		    (nla_put_u32(skb, NL_POLICY_TYPE_ATTR_POLICY_IDX,
-				 netlink_policy_dump_get_policy_idx(state,
-								    pt->nested_policy,
-								    pt->len)) ||
-		     nla_put_u32(skb, NL_POLICY_TYPE_ATTR_POLICY_MAXTYPE,
-				 pt->len)))
-			goto nla_put_failure;
+		__unsafe {
+			if (state && pt->nested_policy && pt->len &&
+			    (nla_put_u32(skb, NL_POLICY_TYPE_ATTR_POLICY_IDX,
+					 netlink_policy_dump_get_policy_idx(state,
+									    pt->nested_policy,
+									    pt->len)) ||
+			     nla_put_u32(skb, NL_POLICY_TYPE_ATTR_POLICY_MAXTYPE,
+					 pt->len)))
+				goto nla_put_failure;
+		}
 		break;
 	case NLA_U8:
 	case NLA_U16:
@@ -443,7 +451,7 @@ int netlink_policy_dump_write_attr(struct sk_buff *skb,
  *
  * Returns: 0 on success, an error code otherwise
  */
-int netlink_policy_dump_write(struct sk_buff *skb,
+__unsafe int netlink_policy_dump_write(struct sk_buff *skb,
 			      struct netlink_policy_dump_state *state)
 {
 	const struct nla_policy *pt;
@@ -454,7 +462,10 @@ int netlink_policy_dump_write(struct sk_buff *skb,
 send_attribute:
 	again = false;
 
-	pt = &state->policies[state->policy_idx].policy[state->attr_idx];
+	__unsafe {
+		pt = __unsafe_forge_single(const struct nla_policy *,
+					   &state->policies[state->policy_idx].policy[state->attr_idx]);
+	}
 
 	policy = nla_nest_start(skb, state->policy_idx);
 	if (!policy)

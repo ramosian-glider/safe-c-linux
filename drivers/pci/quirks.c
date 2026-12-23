@@ -157,12 +157,16 @@ static void fixup_debug_report(struct pci_dev *dev, ktime_t calltime,
 		pci_info(dev, "%pS took %lld usecs\n", fn, duration);
 }
 
-static void pci_do_fixups(struct pci_dev *dev, struct pci_fixup *f,
-			  struct pci_fixup *end)
+static void pci_do_fixups(struct pci_dev *dev, uintptr_t start,
+			  uintptr_t end)
 {
 	ktime_t calltime;
+	uintptr_t cur;
 
-	for (; f < end; f++)
+	for (cur = start; cur < end; cur += sizeof(struct pci_fixup)) {
+		struct pci_fixup *__single f;
+
+		__unsafe { f = __unsafe_forge_single(struct pci_fixup *, cur); }
 		if ((f->class == (u32) (dev->class >> f->class_shift) ||
 		     f->class == (u32) PCI_ANY_ID) &&
 		    (f->vendor == dev->vendor ||
@@ -171,7 +175,7 @@ static void pci_do_fixups(struct pci_dev *dev, struct pci_fixup *f,
 		     f->device == (u16) PCI_ANY_ID)) {
 			void (*hook)(struct pci_dev *dev);
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
-			hook = offset_to_ptr(&f->hook_offset);
+			__unsafe { hook = offset_to_ptr(&f->hook_offset); }
 #else
 			hook = f->hook;
 #endif
@@ -179,6 +183,7 @@ static void pci_do_fixups(struct pci_dev *dev, struct pci_fixup *f,
 			hook(dev);
 			fixup_debug_report(dev, calltime, hook);
 		}
+	}
 }
 
 extern struct pci_fixup __start_pci_fixups_early[];
@@ -202,49 +207,49 @@ static bool pci_apply_fixup_final_quirks;
 
 void pci_fixup_device(enum pci_fixup_pass pass, struct pci_dev *dev)
 {
-	struct pci_fixup *start, *end;
+	uintptr_t start, end;
 
 	switch (pass) {
 	case pci_fixup_early:
-		start = __start_pci_fixups_early;
-		end = __end_pci_fixups_early;
+		start = (uintptr_t)&__start_pci_fixups_early;
+		end = (uintptr_t)&__end_pci_fixups_early;
 		break;
 
 	case pci_fixup_header:
-		start = __start_pci_fixups_header;
-		end = __end_pci_fixups_header;
+		start = (uintptr_t)&__start_pci_fixups_header;
+		end = (uintptr_t)&__end_pci_fixups_header;
 		break;
 
 	case pci_fixup_final:
 		if (!pci_apply_fixup_final_quirks)
 			return;
-		start = __start_pci_fixups_final;
-		end = __end_pci_fixups_final;
+		start = (uintptr_t)&__start_pci_fixups_final;
+		end = (uintptr_t)&__end_pci_fixups_final;
 		break;
 
 	case pci_fixup_enable:
-		start = __start_pci_fixups_enable;
-		end = __end_pci_fixups_enable;
+		start = (uintptr_t)&__start_pci_fixups_enable;
+		end = (uintptr_t)&__end_pci_fixups_enable;
 		break;
 
 	case pci_fixup_resume:
-		start = __start_pci_fixups_resume;
-		end = __end_pci_fixups_resume;
+		start = (uintptr_t)&__start_pci_fixups_resume;
+		end = (uintptr_t)&__end_pci_fixups_resume;
 		break;
 
 	case pci_fixup_resume_early:
-		start = __start_pci_fixups_resume_early;
-		end = __end_pci_fixups_resume_early;
+		start = (uintptr_t)&__start_pci_fixups_resume_early;
+		end = (uintptr_t)&__end_pci_fixups_resume_early;
 		break;
 
 	case pci_fixup_suspend:
-		start = __start_pci_fixups_suspend;
-		end = __end_pci_fixups_suspend;
+		start = (uintptr_t)&__start_pci_fixups_suspend;
+		end = (uintptr_t)&__end_pci_fixups_suspend;
 		break;
 
 	case pci_fixup_suspend_late:
-		start = __start_pci_fixups_suspend_late;
-		end = __end_pci_fixups_suspend_late;
+		start = (uintptr_t)&__start_pci_fixups_suspend_late;
+		end = (uintptr_t)&__end_pci_fixups_suspend_late;
 		break;
 
 	default:
@@ -261,8 +266,10 @@ static int __init pci_apply_final_quirks(void)
 	u8 cls = 0;
 	u8 tmp;
 
-	if (pci_cache_line_size)
-		pr_info("PCI: CLS %u bytes\n", pci_cache_line_size << 2);
+	__unsafe {
+		if (pci_cache_line_size)
+			pr_info("PCI: CLS %u bytes\n", pci_cache_line_size << 2);
+	}
 
 	pci_apply_fixup_final_quirks = true;
 	for_each_pci_dev(dev) {
@@ -272,24 +279,28 @@ static int __init pci_apply_final_quirks(void)
 		 * value shared by all PCI devices.  If there's a
 		 * mismatch, fall back to the default value.
 		 */
-		if (!pci_cache_line_size) {
-			pci_read_config_byte(dev, PCI_CACHE_LINE_SIZE, &tmp);
-			if (!cls)
-				cls = tmp;
-			if (!tmp || cls == tmp)
-				continue;
+		__unsafe {
+			if (!pci_cache_line_size) {
+				pci_read_config_byte(dev, PCI_CACHE_LINE_SIZE, &tmp);
+				if (!cls)
+					cls = tmp;
+				if (!tmp || cls == tmp)
+					continue;
 
-			pci_info(dev, "CLS mismatch (%u != %u), using %u bytes\n",
-			         cls << 2, tmp << 2,
-				 pci_dfl_cache_line_size << 2);
-			pci_cache_line_size = pci_dfl_cache_line_size;
+				pci_info(dev, "CLS mismatch (%u != %u), using %u bytes\n",
+					 cls << 2, tmp << 2,
+					 pci_dfl_cache_line_size << 2);
+				pci_cache_line_size = pci_dfl_cache_line_size;
+			}
 		}
 	}
 
-	if (!pci_cache_line_size) {
-		pr_info("PCI: CLS %u bytes, default %u\n", cls << 2,
-			pci_dfl_cache_line_size << 2);
-		pci_cache_line_size = cls ? cls : pci_dfl_cache_line_size;
+	__unsafe {
+		if (!pci_cache_line_size) {
+			pr_info("PCI: CLS %u bytes, default %u\n", cls << 2,
+				pci_dfl_cache_line_size << 2);
+			pci_cache_line_size = cls ? cls : pci_dfl_cache_line_size;
+		}
 	}
 
 	return 0;
@@ -395,9 +406,11 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, PCI_DEVICE_ID_INTEL_TGP_LPC, quirk
 /* Chipsets where PCI->PCI transfers vanish or hang */
 static void quirk_nopcipci(struct pci_dev *dev)
 {
-	if ((pci_pci_problems & PCIPCI_FAIL) == 0) {
-		pci_info(dev, "Disabling direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_FAIL;
+	__unsafe {
+		if ((pci_pci_problems & PCIPCI_FAIL) == 0) {
+			pci_info(dev, "Disabling direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_FAIL;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_SI,	PCI_DEVICE_ID_SI_5597,		quirk_nopcipci);
@@ -410,7 +423,7 @@ static void quirk_nopciamd(struct pci_dev *dev)
 	if (rev == 0x13) {
 		/* Erratum 24 */
 		pci_info(dev, "Chipset erratum: Disabling direct PCI/AGP transfers\n");
-		pci_pci_problems |= PCIAGP_FAIL;
+		__unsafe { pci_pci_problems |= PCIAGP_FAIL; }
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_AMD,	PCI_DEVICE_ID_AMD_8151_0,	quirk_nopciamd);
@@ -418,9 +431,11 @@ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_AMD,	PCI_DEVICE_ID_AMD_8151_0,	quirk_nopci
 /* Triton requires workarounds to be used by the drivers */
 static void quirk_triton(struct pci_dev *dev)
 {
-	if ((pci_pci_problems&PCIPCI_TRITON) == 0) {
-		pci_info(dev, "Limiting direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_TRITON;
+	__unsafe {
+		if ((pci_pci_problems&PCIPCI_TRITON) == 0) {
+			pci_info(dev, "Limiting direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_TRITON;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_INTEL,	PCI_DEVICE_ID_INTEL_82437,	quirk_triton);
@@ -490,7 +505,8 @@ static void quirk_vialatency(struct pci_dev *dev)
 	pci_write_config_byte(dev, 0x76, busarb);
 	pci_info(dev, "Applying VIA southbridge workaround\n");
 exit:
-	pci_dev_put(p);
+	if (p)
+		pci_dev_put(p);
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_8363_0,	quirk_vialatency);
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_8371_1,	quirk_vialatency);
@@ -503,18 +519,22 @@ DECLARE_PCI_FIXUP_RESUME(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_8361,		quirk_viala
 /* VIA Apollo VP3 needs ETBF on BT848/878 */
 static void quirk_viaetbf(struct pci_dev *dev)
 {
-	if ((pci_pci_problems&PCIPCI_VIAETBF) == 0) {
-		pci_info(dev, "Limiting direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_VIAETBF;
+	__unsafe {
+		if ((pci_pci_problems&PCIPCI_VIAETBF) == 0) {
+			pci_info(dev, "Limiting direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_VIAETBF;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_82C597_0,	quirk_viaetbf);
 
 static void quirk_vsfx(struct pci_dev *dev)
 {
-	if ((pci_pci_problems&PCIPCI_VSFX) == 0) {
-		pci_info(dev, "Limiting direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_VSFX;
+	__unsafe {
+		if ((pci_pci_problems&PCIPCI_VSFX) == 0) {
+			pci_info(dev, "Limiting direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_VSFX;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_82C576,	quirk_vsfx);
@@ -526,9 +546,11 @@ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_VIA,	PCI_DEVICE_ID_VIA_82C576,	quirk_vsfx)
  */
 static void quirk_alimagik(struct pci_dev *dev)
 {
-	if ((pci_pci_problems&PCIPCI_ALIMAGIK) == 0) {
-		pci_info(dev, "Limiting direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_ALIMAGIK|PCIPCI_TRITON;
+	__unsafe {
+		if ((pci_pci_problems&PCIPCI_ALIMAGIK) == 0) {
+			pci_info(dev, "Limiting direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_ALIMAGIK|PCIPCI_TRITON;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_AL,	PCI_DEVICE_ID_AL_M1647,		quirk_alimagik);
@@ -537,9 +559,11 @@ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_AL,	PCI_DEVICE_ID_AL_M1651,		quirk_alimagi
 /* Natoma has some interesting boundary conditions with Zoran stuff at least */
 static void quirk_natoma(struct pci_dev *dev)
 {
-	if ((pci_pci_problems&PCIPCI_NATOMA) == 0) {
-		pci_info(dev, "Limiting direct PCI/PCI transfers\n");
-		pci_pci_problems |= PCIPCI_NATOMA;
+	__unsafe {
+		if ((pci_pci_problems&PCIPCI_NATOMA) == 0) {
+			pci_info(dev, "Limiting direct PCI/PCI transfers\n");
+			pci_pci_problems |= PCIPCI_NATOMA;
+		}
 	}
 }
 DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_INTEL,	PCI_DEVICE_ID_INTEL_82441,	quirk_natoma);
@@ -645,7 +669,7 @@ static void quirk_io(struct pci_dev *dev, int pos, unsigned int size,
  */
 static void quirk_cs5536_vsa(struct pci_dev *dev)
 {
-	static char *name = "CS5536 ISA bridge";
+	static const char *const name = "CS5536 ISA bridge";
 
 	if (pci_resource_len(dev, 0) != 8) {
 		quirk_io(dev, 0,   8, name);	/* SMB */
@@ -1068,6 +1092,8 @@ static void quirk_xio2000a(struct pci_dev *dev)
 	u16 command;
 
 	pci_warn(dev, "TI XIO2000a quirk detected; secondary bus fast back-to-back transfers disabled\n");
+	if (!dev->subordinate)
+		return;
 	list_for_each_entry(pdev, &dev->subordinate->devices, bus_list) {
 		pci_read_config_word(pdev, PCI_COMMAND, &command);
 		if (command & PCI_COMMAND_FAST_BACK)
@@ -1097,8 +1123,11 @@ static void quirk_via_ioapic(struct pci_dev *dev)
 	else
 		tmp = 0x1f; /* all known bits (4-0) routed to external APIC */
 
-	pci_info(dev, "%s VIA external APIC routing\n",
-		 tmp ? "Enabling" : "Disabling");
+	{
+		const char *__null_terminated state = tmp ? "Enabling" : "Disabling";
+
+		pci_info(dev, "%s VIA external APIC routing\n", state);
+	}
 
 	/* Offset 0x58: External APIC IRQ output control */
 	pci_write_config_byte(dev, 0x58, tmp);
@@ -1680,10 +1709,11 @@ DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_INTEL,	PCI_DEVICE_ID_INTEL_82801DB_
 DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_INTEL,	PCI_DEVICE_ID_INTEL_82801EB_0,	asus_hides_smbus_lpc);
 
 /* It appears we just have one such device. If not, we have a warning */
-static void __iomem *asus_rcba_base;
+static u8 __iomem *__bidi_indexable __safec_nullable asus_rcba_base;
 static void asus_hides_smbus_lpc_ich6_suspend(struct pci_dev *dev)
 {
 	u32 rcba;
+	void __iomem *__single __safec_nullable raw;
 
 	if (likely(!asus_hides_smbus))
 		return;
@@ -1691,9 +1721,13 @@ static void asus_hides_smbus_lpc_ich6_suspend(struct pci_dev *dev)
 
 	pci_read_config_dword(dev, 0xF0, &rcba);
 	/* use bits 31:14, 16 kB aligned */
-	asus_rcba_base = ioremap(rcba & 0xFFFFC000, 0x4000);
-	if (asus_rcba_base == NULL)
+	raw = ioremap(rcba & 0xFFFFC000, 0x4000);
+	if (raw == NULL)
 		return;
+	__unsafe {
+		asus_rcba_base = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw, 0x4000);
+	}
 }
 
 static void asus_hides_smbus_lpc_ich6_resume_early(struct pci_dev *dev)
@@ -1987,9 +2021,17 @@ static void quirk_huawei_pcie_sva(struct pci_dev *pdev)
 	 * Set the dma-can-stall property on ACPI platforms. Device tree
 	 * can set it directly.
 	 */
-	if (!pdev->dev.of_node &&
-	    device_create_managed_software_node(&pdev->dev, properties, NULL))
-		pci_warn(pdev, "could not add stall property");
+	if (!pdev->dev.of_node) {
+		int ret;
+
+		__unsafe {
+			ret = device_create_managed_software_node(&pdev->dev,
+								  properties,
+								  NULL);
+		}
+		if (ret)
+			pci_warn(pdev, "could not add stall property");
+	}
 }
 DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_HUAWEI, 0xa250, quirk_huawei_pcie_sva);
 DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_HUAWEI, 0xa251, quirk_huawei_pcie_sva);
@@ -2446,7 +2488,8 @@ DECLARE_PCI_FIXUP_CLASS_HEADER(PCI_VENDOR_ID_NETMOS, PCI_ANY_ID,
 static void quirk_e100_interrupt(struct pci_dev *dev)
 {
 	u16 command, pmcsr;
-	u8 __iomem *csr;
+	void __iomem *__single __safec_nullable raw_csr;
+	u8 __iomem *__bidi_indexable csr;
 	u8 cmd_hi;
 
 	switch (dev->device) {
@@ -2492,11 +2535,12 @@ static void quirk_e100_interrupt(struct pci_dev *dev)
 	}
 
 	/* Convert from PCI bus to resource space.  */
-	csr = ioremap(pci_resource_start(dev, 0), 8);
-	if (!csr) {
+	raw_csr = ioremap(pci_resource_start(dev, 0), 8);
+	if (!raw_csr) {
 		pci_warn(dev, "Can't map e100 registers\n");
 		return;
 	}
+	__unsafe { csr = __unsafe_forge_bidi_indexable(u8 __iomem *, raw_csr, 8); }
 
 	cmd_hi = readb(csr + 3);
 	if (cmd_hi == 0) {
@@ -2790,9 +2834,10 @@ static int msi_ht_cap_enabled(struct pci_dev *dev)
 
 		if (pci_read_config_byte(dev, pos + HT_MSI_FLAGS,
 					 &flags) == 0) {
-			pci_info(dev, "Found %s HT MSI Mapping\n",
-				flags & HT_MSI_FLAGS_ENABLE ?
-				"enabled" : "disabled");
+			const char *__null_terminated state =
+				flags & HT_MSI_FLAGS_ENABLE ? "enabled" : "disabled";
+
+			pci_info(dev, "Found %s HT MSI Mapping\n", state);
 			return (flags & HT_MSI_FLAGS_ENABLE) != 0;
 		}
 
@@ -3061,7 +3106,7 @@ out:
 
 static void nv_ht_enable_msi_mapping(struct pci_dev *dev)
 {
-	struct pci_dev *host_bridge;
+	struct pci_dev *__safec_nullable host_bridge = NULL;
 	int pos;
 	int i, dev_no;
 	int found = 0;
@@ -3080,7 +3125,7 @@ static void nv_ht_enable_msi_mapping(struct pci_dev *dev)
 		pci_dev_put(host_bridge);
 	}
 
-	if (!found)
+	if (!found || !host_bridge)
 		return;
 
 	/* don't enable end_device/host_bridge with leaf directly here */
@@ -3584,10 +3629,16 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_INTEL, 0x0e0d, quirk_intel_ntb);
 #define I915_DEIER_REG 0x4400c
 static void disable_igfx_irq(struct pci_dev *dev)
 {
-	void __iomem *regs = pci_iomap(dev, 0, 0);
-	if (regs == NULL) {
+	void __iomem *__single __safec_nullable raw_regs = pci_iomap(dev, 0, 0);
+	u8 __iomem *__bidi_indexable regs;
+
+	if (raw_regs == NULL) {
 		pci_warn(dev, "igfx quirk: Can't iomap PCI device\n");
 		return;
+	}
+	__unsafe {
+		regs = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_regs, pci_resource_len(dev, 0));
 	}
 
 	/* Check if any interrupt line is still enabled */
@@ -3718,7 +3769,8 @@ static u16 mellanox_broken_intx_devs[] = {
  */
 static void mellanox_check_broken_intx_masking(struct pci_dev *pdev)
 {
-	__be32 __iomem *fw_ver;
+	void __iomem *__single __safec_nullable raw_fw_ver;
+	__be32 __iomem *__bidi_indexable fw_ver;
 	u16 fw_major;
 	u16 fw_minor;
 	u16 fw_subminor;
@@ -3750,10 +3802,14 @@ static void mellanox_check_broken_intx_masking(struct pci_dev *pdev)
 		return;
 	}
 
-	fw_ver = ioremap(pci_resource_start(pdev, 0), 4);
-	if (!fw_ver) {
+	raw_fw_ver = ioremap(pci_resource_start(pdev, 0), 4);
+	if (!raw_fw_ver) {
 		pci_warn(pdev, "Can't map ConnectX-4 initialization segment\n");
 		goto out;
+	}
+	__unsafe {
+		fw_ver = __unsafe_forge_bidi_indexable(
+			__be32 __iomem *, raw_fw_ver, 2 * sizeof(__be32));
 	}
 
 	/* Reading from resource space should be 32b aligned */
@@ -4000,16 +4056,21 @@ static int reset_intel_82599_sfp_virtfn(struct pci_dev *dev, bool probe)
 
 static int reset_ivb_igd(struct pci_dev *dev, bool probe)
 {
-	void __iomem *mmio_base;
+	void __iomem *__single __safec_nullable raw_mmio;
+	u8 __iomem *__bidi_indexable mmio_base;
 	unsigned long timeout;
 	u32 val;
 
 	if (probe)
 		return 0;
 
-	mmio_base = pci_iomap(dev, 0, 0);
-	if (!mmio_base)
+	raw_mmio = pci_iomap(dev, 0, 0);
+	if (!raw_mmio)
 		return -ENOMEM;
+	__unsafe {
+		mmio_base = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_mmio, pci_resource_len(dev, 0));
+	}
 
 	iowrite32(0x00000002, mmio_base + MSG_CTL);
 
@@ -4121,7 +4182,8 @@ static int reset_chelsio_generic_dev(struct pci_dev *dev, bool probe)
  */
 static int nvme_disable_and_flr(struct pci_dev *dev, bool probe)
 {
-	void __iomem *bar;
+	void __iomem *__single __safec_nullable raw_bar;
+	u8 __iomem *__bidi_indexable bar;
 	u16 cmd;
 	u32 cfg;
 
@@ -4132,9 +4194,13 @@ static int nvme_disable_and_flr(struct pci_dev *dev, bool probe)
 	if (probe)
 		return 0;
 
-	bar = pci_iomap(dev, 0, NVME_REG_CSTS + sizeof(u32));
-	if (!bar)
+	raw_bar = pci_iomap(dev, 0, NVME_REG_CSTS + sizeof(u32));
+	if (!raw_bar)
 		return -ENOTTY;
+	__unsafe {
+		bar = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_bar, NVME_REG_CSTS + sizeof(u32));
+	}
 
 	pci_read_config_word(dev, PCI_COMMAND, &cmd);
 	pci_write_config_word(dev, PCI_COMMAND, cmd | PCI_COMMAND_MEMORY);
@@ -4217,15 +4283,20 @@ static int delay_250ms_after_flr(struct pci_dev *dev, bool probe)
 static int reset_hinic_vf_dev(struct pci_dev *pdev, bool probe)
 {
 	unsigned long timeout;
-	void __iomem *bar;
+	void __iomem *__single __safec_nullable raw_bar;
+	u8 __iomem *__bidi_indexable bar;
 	u32 val;
 
 	if (probe)
 		return 0;
 
-	bar = pci_iomap(pdev, 0, 0);
-	if (!bar)
+	raw_bar = pci_iomap(pdev, 0, 0);
+	if (!raw_bar)
 		return -ENOTTY;
+	__unsafe {
+		bar = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_bar, pci_resource_len(pdev, 0));
+	}
 
 	/* Get and check firmware capabilities */
 	val = ioread32be(bar + HINIC_VF_FLR_TYPE);
@@ -4280,7 +4351,8 @@ reset_complete:
  */
 static int reset_qualcomm_wlan(struct pci_dev *pdev, bool probe)
 {
-	void __iomem *bar;
+	void __iomem *__single __safec_nullable raw_bar;
+	u8 __iomem *__bidi_indexable bar;
 	u32 val;
 	u16 cmd;
 	int ret;
@@ -4294,10 +4366,14 @@ static int reset_qualcomm_wlan(struct pci_dev *pdev, bool probe)
 	pci_read_config_word(pdev, PCI_COMMAND, &cmd);
 	pci_write_config_word(pdev, PCI_COMMAND, cmd | PCI_COMMAND_MEMORY);
 
-	bar = pci_iomap(pdev, 0, 0);
-	if (!bar) {
+	raw_bar = pci_iomap(pdev, 0, 0);
+	if (!raw_bar) {
 		pci_write_config_word(pdev, PCI_COMMAND, cmd);
 		return -ENODEV;
+	}
+	__unsafe {
+		bar = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_bar, pci_resource_len(pdev, 0));
 	}
 
 	val = ioread32(bar + QUALCOMM_WLAN_PCIE_SOC_GLOBAL_RESET);
@@ -4350,7 +4426,8 @@ out_restore:
  */
 static int reset_qualcomm_modem(struct pci_dev *pdev, bool probe)
 {
-	void __iomem *bar;
+	void __iomem *__single __safec_nullable raw_bar;
+	u8 __iomem *__bidi_indexable bar;
 	u16 cmd;
 
 	if (probe)
@@ -4362,10 +4439,14 @@ static int reset_qualcomm_modem(struct pci_dev *pdev, bool probe)
 	pci_read_config_word(pdev, PCI_COMMAND, &cmd);
 	pci_write_config_word(pdev, PCI_COMMAND, cmd | PCI_COMMAND_MEMORY);
 
-	bar = pci_iomap(pdev, 0, 0);
-	if (!bar) {
+	raw_bar = pci_iomap(pdev, 0, 0);
+	if (!raw_bar) {
 		pci_write_config_word(pdev, PCI_COMMAND, cmd);
 		return -ENODEV;
+	}
+	__unsafe {
+		bar = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_bar, pci_resource_len(pdev, 0));
 	}
 
 	iowrite32(MHI_SOC_RESET_REQ, bar + MHI_SOC_RESET_REQ_OFFSET);
@@ -4404,15 +4485,18 @@ static const struct pci_dev_reset_methods pci_dev_reset_methods[] = {
 static int __pci_dev_specific_reset(struct pci_dev *dev, bool probe,
 				    const struct pci_dev_reset_methods *i)
 {
+	int (*__safec_nullable reset_fn)(struct pci_dev *dev, bool probe) = i->reset;
 	int ret;
 
+	if (!reset_fn)
+		return -ENOTTY;
 	ret = pci_dev_reset_iommu_prepare(dev);
 	if (ret) {
 		pci_err(dev, "failed to stop IOMMU for a PCI reset: %d\n", ret);
 		return ret;
 	}
 
-	ret = i->reset(dev, probe);
+	ret = reset_fn(dev, probe);
 	pci_dev_reset_iommu_done(dev);
 	return ret;
 }
@@ -4566,7 +4650,7 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_ADAPTEC2, 0x0285, quirk_fixed_dma_alias);
  */
 static void quirk_use_pcie_bridge_dma_alias(struct pci_dev *pdev)
 {
-	if (!pci_is_root_bus(pdev->bus) &&
+	if (!pci_is_root_bus(pdev->bus) && pdev->bus->self &&
 	    pdev->hdr_type == PCI_HEADER_TYPE_BRIDGE &&
 	    !pci_is_pcie(pdev) && pci_is_pcie(pdev->bus->self) &&
 	    pci_pcie_type(pdev->bus->self) != PCI_EXP_TYPE_PCI_BRIDGE)
@@ -5459,7 +5543,8 @@ int pci_dev_specific_acs_enabled(struct pci_dev *dev, u16 acs_flags)
 static int pci_quirk_enable_intel_lpc_acs(struct pci_dev *dev)
 {
 	u32 rcba, bspr, updcr;
-	void __iomem *rcba_mem;
+	void __iomem *__single __safec_nullable raw_rcba;
+	u8 __iomem *__bidi_indexable rcba_mem;
 
 	/*
 	 * Read the RCBA register from the LPC (D31:F0).  PCH root ports
@@ -5471,10 +5556,14 @@ static int pci_quirk_enable_intel_lpc_acs(struct pci_dev *dev)
 	if (!(rcba & INTEL_LPC_RCBA_ENABLE))
 		return -EINVAL;
 
-	rcba_mem = ioremap(rcba & INTEL_LPC_RCBA_MASK,
-				   PAGE_ALIGN(INTEL_UPDCR_REG));
-	if (!rcba_mem)
+	raw_rcba = ioremap(rcba & INTEL_LPC_RCBA_MASK,
+			   PAGE_ALIGN(INTEL_UPDCR_REG));
+	if (!raw_rcba)
 		return -ENOMEM;
+	__unsafe {
+		rcba_mem = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_rcba, PAGE_ALIGN(INTEL_UPDCR_REG));
+	}
 
 	/*
 	 * The BSPR can disallow peer cycles, but it's set by soft strap and
@@ -5728,7 +5817,10 @@ static void quirk_intel_qat_vf_cap(struct pci_dev *pdev)
 		state->cap.cap_nr = PCI_CAP_ID_EXP;
 		state->cap.cap_extended = 0;
 		state->cap.size = size;
-		cap = (u16 *)&state->cap.data[0];
+		__unsafe {
+			cap = __unsafe_forge_bidi_indexable(
+				u16 *, state->cap.data, size);
+		}
 		pcie_capability_read_word(pdev, PCI_EXP_DEVCTL, &cap[i++]);
 		pcie_capability_read_word(pdev, PCI_EXP_LNKCTL, &cap[i++]);
 		pcie_capability_read_word(pdev, PCI_EXP_SLTCTL, &cap[i++]);
@@ -5951,7 +6043,8 @@ static void pci_create_device_link(struct pci_dev *pdev, unsigned int consumer,
 				pdev->bus->number,
 				PCI_DEVFN(PCI_SLOT(pdev->devfn), supplier));
 	if (!supplier_pdev || (supplier_pdev->class >> class_shift) != class) {
-		pci_dev_put(supplier_pdev);
+		if (supplier_pdev)
+			pci_dev_put(supplier_pdev);
 		return;
 	}
 
@@ -6083,9 +6176,10 @@ void pci_disable_broken_acs_cap(struct pci_dev *pdev)
  */
 static void quirk_switchtec_ntb_dma_alias(struct pci_dev *pdev)
 {
-	void __iomem *mmio;
+	void __iomem *__single __safec_nullable raw_mmio;
+	u8 __iomem *__bidi_indexable mmio;
 	struct ntb_info_regs __iomem *mmio_ntb;
-	struct ntb_ctrl_regs __iomem *mmio_ctrl;
+	struct ntb_ctrl_regs __iomem *__bidi_indexable mmio_ctrl;
 	u64 partition_map;
 	u8 partition;
 	int pp;
@@ -6095,22 +6189,30 @@ static void quirk_switchtec_ntb_dma_alias(struct pci_dev *pdev)
 		return;
 	}
 
-	mmio = pci_iomap(pdev, 0, 0);
-	if (mmio == NULL) {
+	raw_mmio = pci_iomap(pdev, 0, 0);
+	if (raw_mmio == NULL) {
 		pci_disable_device(pdev);
 		pci_err(pdev, "Cannot iomap Switchtec device\n");
 		return;
 	}
+	__unsafe {
+		mmio = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_mmio, pci_resource_len(pdev, 0));
+	}
 
 	pci_info(pdev, "Setting Switchtec proxy ID aliases\n");
 
-	mmio_ntb = mmio + SWITCHTEC_GAS_NTB_OFFSET;
-	mmio_ctrl = (void __iomem *) mmio_ntb + SWITCHTEC_NTB_REG_CTRL_OFFSET;
+	__unsafe {
+		mmio_ntb = (struct ntb_info_regs __iomem *)
+			(mmio + SWITCHTEC_GAS_NTB_OFFSET);
+		mmio_ctrl = (struct ntb_ctrl_regs __iomem *)
+			((u8 __iomem *)mmio_ntb + SWITCHTEC_NTB_REG_CTRL_OFFSET);
 
-	partition = ioread8(&mmio_ntb->partition_id);
+		partition = ioread8(&mmio_ntb->partition_id);
 
-	partition_map = ioread32(&mmio_ntb->ep_map);
-	partition_map |= ((u64) ioread32(&mmio_ntb->ep_map + 4)) << 32;
+		partition_map = ioread32(&mmio_ntb->ep_map);
+		partition_map |= ((u64) ioread32(&mmio_ntb->ep_map + 4)) << 32;
+	}
 	partition_map &= ~(1ULL << partition);
 
 	for (pp = 0; pp < (sizeof(partition_map) * 8); pp++) {
@@ -6142,7 +6244,9 @@ static void quirk_switchtec_ntb_dma_alias(struct pci_dev *pdev)
 			u32 rid_entry;
 			u8 devfn;
 
-			rid_entry = ioread32(&mmio_peer_ctrl->req_id_table[te]);
+			__unsafe {
+				rid_entry = ioread32(&mmio_peer_ctrl->req_id_table[te]);
+			}
 			devfn = (rid_entry >> 1) & 0xFF;
 			pci_dbg(pdev,
 				"Aliasing Partition %d Proxy ID %02x.%d\n",
@@ -6297,7 +6401,8 @@ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_PLX, 0x87b1, quirk_plx_ntb_dma_alias);
  */
 static void quirk_reset_lenovo_thinkpad_p50_nvgpu(struct pci_dev *pdev)
 {
-	void __iomem *map;
+	void __iomem *__single __safec_nullable raw_map;
+	u8 __iomem *__bidi_indexable map;
 	int ret;
 
 	if (pdev->subsystem_vendor != PCI_VENDOR_ID_LENOVO ||
@@ -6312,10 +6417,14 @@ static void quirk_reset_lenovo_thinkpad_p50_nvgpu(struct pci_dev *pdev)
 	 * Based on nvkm_device_ctor() in
 	 * drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
 	 */
-	map = pci_iomap(pdev, 0, 0x23000);
-	if (!map) {
+	raw_map = pci_iomap(pdev, 0, 0x23000);
+	if (!raw_map) {
 		pci_err(pdev, "Can't map MMIO space\n");
 		goto out_disable;
+	}
+	__unsafe {
+		map = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_map, 0x23000);
 	}
 
 	/*

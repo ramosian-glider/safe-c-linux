@@ -36,7 +36,7 @@ struct swap_io_ctx;
 #define swap_entry_order(order)	0
 #endif
 
-/* swap_info moved below under safe_c legacy mode. */
+__unsafe extern struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
 /*
  * We use this to track usage of a cluster. A cluster is a block of swap disk
@@ -105,7 +105,7 @@ static inline unsigned int swp_cluster_offset(swp_entry_t entry)
  * Callers of all helpers below must ensure the entry, type, or offset is
  * valid, and protect the swap device with reference count or locks.
  */
-static inline struct swap_info_struct *__swap_type_to_info(int type)
+__unsafe static inline struct swap_info_struct *__swap_type_to_info(int type)
 {
 	struct swap_info_struct *si;
 
@@ -114,12 +114,12 @@ static inline struct swap_info_struct *__swap_type_to_info(int type)
 	return si;
 }
 
-static inline struct swap_info_struct *__swap_entry_to_info(swp_entry_t entry)
+__unsafe static inline struct swap_info_struct *__swap_entry_to_info(swp_entry_t entry)
 {
 	return __swap_type_to_info(swp_type(entry));
 }
 
-static inline struct swap_cluster_info *__swap_offset_to_cluster(
+__unsafe static inline struct swap_cluster_info *__swap_offset_to_cluster(
 		struct swap_info_struct *si, pgoff_t offset)
 {
 	VM_WARN_ON_ONCE(percpu_ref_is_zero(&si->users)); /* race with swapoff */
@@ -140,7 +140,7 @@ static inline struct swap_cluster_info *__swap_offset_to_cluster(
 #endif
 }
 
-static inline struct swap_cluster_info *__swap_entry_to_cluster(swp_entry_t entry)
+__unsafe static inline struct swap_cluster_info *__swap_entry_to_cluster(swp_entry_t entry)
 {
 	return __swap_offset_to_cluster(__swap_entry_to_info(entry),
 					swp_offset(entry));
@@ -183,7 +183,7 @@ static inline struct swap_cluster_info *swap_cluster_lock(
 	return __swap_cluster_lock(si, offset, false);
 }
 
-static inline struct swap_cluster_info *__swap_cluster_get_and_lock(
+__unsafe static inline struct swap_cluster_info *__swap_cluster_get_and_lock(
 		const struct folio *folio, bool irq)
 {
 #ifdef __SAFE_C__
@@ -267,7 +267,7 @@ extern int swap_retry_table_alloc(swp_entry_t entry, gfp_t gfp);
  * folio_put_swap(): does the opposite thing of folio_dup_swap().
  */
 int folio_alloc_swap(struct folio *folio);
-int folio_dup_swap(struct folio *folio, struct page *page);
+int folio_dup_swap(struct folio *folio, struct page *__safec_nullable page);
 void folio_put_swap(struct folio *folio, struct page *__safec_nullable page);
 
 /* For internal use */
@@ -284,7 +284,7 @@ int swap_writeout(struct swap_io_ctx *ctx, struct folio *folio);
 void __swap_writeout(struct swap_io_ctx *ctx, struct folio *folio);
 
 /* linux/mm/swap_state.c */
-extern struct address_space swap_space __read_mostly;
+__unsafe extern struct address_space swap_space __read_mostly;
 static inline struct address_space *swap_address_space(swp_entry_t entry)
 {
 	return &swap_space;
@@ -363,8 +363,9 @@ struct folio *__safec_nullable swap_cluster_readahead(swp_entry_t entry, gfp_t f
 struct folio *__safec_nullable swapin_readahead(swp_entry_t entry, gfp_t flag,
 		struct vm_fault *vmf);
 struct folio *__safec_nullable swapin_sync(swp_entry_t entry, gfp_t flag, unsigned long orders,
-			   struct vm_fault *vmf, struct mempolicy *mpol, pgoff_t ilx);
-void swap_update_readahead(struct folio *folio, struct vm_area_struct *vma,
+			   struct vm_fault *__safec_nullable vmf,
+			   struct mempolicy *__safec_nullable mpol, pgoff_t ilx);
+void swap_update_readahead(struct folio *folio, struct vm_area_struct *__safec_nullable vma,
 			   unsigned long addr);
 
 #else /* CONFIG_SWAP */
@@ -399,7 +400,7 @@ static inline int folio_alloc_swap(struct folio *folio)
 	return -EINVAL;
 }
 
-static inline int folio_dup_swap(struct folio *folio, struct page *page)
+static inline int folio_dup_swap(struct folio *folio, struct page *__safec_nullable page)
 {
 	return -EINVAL;
 }
@@ -502,10 +503,5 @@ extern const struct swap_ops swap_bdev_ops;
 
 int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 		struct list_head *__safec_nullable folio_list);
-
-#ifdef __SAFE_C__
-#pragma clang safe_c legacy
-#endif
-extern struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
 #endif /* _MM_SWAP_H */

@@ -173,8 +173,8 @@
  *   -- Extent-level locking
  */
 
-static struct kmem_cache *ext4_es_cachep;
-static struct kmem_cache *ext4_pending_cachep;
+static struct kmem_cache *__safec_nullable ext4_es_cachep;
+static struct kmem_cache *__safec_nullable ext4_pending_cachep;
 
 static int __es_insert_extent(struct inode *inode, struct extent_status *newes,
 			      struct extent_status *prealloc);
@@ -199,13 +199,16 @@ int __init ext4_init_es(void)
 
 void ext4_exit_es(void)
 {
-	kmem_cache_destroy(ext4_es_cachep);
+	if (ext4_es_cachep)
+		kmem_cache_destroy(ext4_es_cachep);
 }
 
 void ext4_es_init_tree(struct ext4_es_tree *tree)
 {
-	tree->root = RB_ROOT;
-	tree->cache_es = NULL;
+	__unsafe {
+		tree->root = RB_ROOT;
+		tree->cache_es = NULL;
+	}
 }
 
 #ifdef ES_DEBUG__
@@ -284,11 +287,15 @@ static struct extent_status *__es_tree_search(struct rb_root *root,
 
 	if (es && lblk > ext4_es_end(es)) {
 		node = rb_next(&es->rb_node);
-		return node ? rb_entry(node, struct extent_status, rb_node) :
-			      NULL;
+		__unsafe {
+			return node ? rb_entry(node, struct extent_status,
+					       rb_node) : NULL;
+		}
 	}
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /*
@@ -506,15 +513,19 @@ static void ext4_es_list_del(struct inode *inode)
 	spin_unlock(&sbi->s_es_lock);
 }
 
-static inline struct pending_reservation *__alloc_pending(bool nofail)
+__unsafe static inline struct pending_reservation *__alloc_pending(bool nofail)
 {
 	if (!nofail)
-		return kmem_cache_alloc(ext4_pending_cachep, GFP_ATOMIC);
+		return __unsafe_forge_single(struct pending_reservation *,
+				kmem_cache_alloc(ext4_pending_cachep,
+						 GFP_ATOMIC));
 
-	return kmem_cache_zalloc(ext4_pending_cachep, GFP_KERNEL | __GFP_NOFAIL);
+	return __unsafe_forge_single(struct pending_reservation *,
+			kmem_cache_zalloc(ext4_pending_cachep,
+					  GFP_KERNEL | __GFP_NOFAIL));
 }
 
-static inline void __free_pending(struct pending_reservation *pr)
+__unsafe static inline void __free_pending(struct pending_reservation *pr)
 {
 	kmem_cache_free(ext4_pending_cachep, pr);
 }
@@ -532,12 +543,15 @@ static inline bool ext4_es_must_keep(struct extent_status *es)
 	return false;
 }
 
-static inline struct extent_status *__es_alloc_extent(bool nofail)
+__unsafe static inline struct extent_status *__es_alloc_extent(bool nofail)
 {
 	if (!nofail)
-		return kmem_cache_alloc(ext4_es_cachep, GFP_ATOMIC);
+		return __unsafe_forge_single(struct extent_status *,
+				kmem_cache_alloc(ext4_es_cachep, GFP_ATOMIC));
 
-	return kmem_cache_zalloc(ext4_es_cachep, GFP_KERNEL | __GFP_NOFAIL);
+	return __unsafe_forge_single(struct extent_status *,
+			kmem_cache_zalloc(ext4_es_cachep,
+					  GFP_KERNEL | __GFP_NOFAIL));
 }
 
 static void ext4_es_init_extent(struct inode *inode, struct extent_status *es,
@@ -559,7 +573,7 @@ static void ext4_es_init_extent(struct inode *inode, struct extent_status *es,
 	percpu_counter_inc(&EXT4_SB(inode->i_sb)->s_es_stats.es_stats_all_cnt);
 }
 
-static inline void __es_free_extent(struct extent_status *es)
+__unsafe static inline void __es_free_extent(struct extent_status *es)
 {
 	kmem_cache_free(ext4_es_cachep, es);
 }
@@ -947,7 +961,10 @@ retry:
 		pr = __alloc_pending(true);
 	write_lock(&EXT4_I(inode)->i_es_lock);
 
-	err1 = __es_remove_extent(inode, lblk, end, 0, &resv_used, NULL, es1);
+	__unsafe {
+		err1 = __es_remove_extent(inode, lblk, end, 0, &resv_used, NULL,
+					  es1);
+	}
 	if (err1 != 0)
 		goto error;
 	/* Free preallocated extent if it didn't get used. */
@@ -970,7 +987,12 @@ retry:
 	}
 
 	if (revise_pending) {
-		err3 = __revise_pending(inode, lblk, len, &pr);
+		__unsafe {
+			struct pending_reservation *__single raw_pr = pr;
+
+			err3 = __revise_pending(inode, lblk, len, &raw_pr);
+			pr = raw_pr;
+		}
 		if (err3 < 0)
 			goto error;
 		if (pr) {
@@ -1053,8 +1075,10 @@ void ext4_es_cache_extent(struct inode *inode, ext4_lblk_t lblk,
 			goto unlock;
 		}
 		/* Check and remove all extents in range. */
-		err = __es_remove_extent(inode, lblk, end, status, NULL,
-					 &chkes, NULL);
+		__unsafe {
+			err = __es_remove_extent(inode, lblk, end, status, NULL,
+						 &chkes, NULL);
+		}
 		if (err) {
 			if (err == -EINVAL)
 				conflict = true;
@@ -1206,9 +1230,11 @@ static void init_rsvd(struct inode *inode, ext4_lblk_t lblk,
 			rc->left_es = es;
 		} else {
 			node = rb_prev(&es->rb_node);
-			rc->left_es = node ? rb_entry(node,
-						      struct extent_status,
-						      rb_node) : NULL;
+			__unsafe {
+				rc->left_es = node ? rb_entry(node,
+							struct extent_status,
+							rb_node) : NULL;
+			}
 		}
 		rc->partial = false;
 	}
@@ -1328,10 +1354,14 @@ static struct pending_reservation *__pr_tree_search(struct rb_root *root,
 		return pr;
 	if (pr && lclu > pr->lclu) {
 		node = rb_next(&pr->rb_node);
-		return node ? rb_entry(node, struct pending_reservation,
-				       rb_node) : NULL;
+		__unsafe {
+			return node ? rb_entry(node, struct pending_reservation,
+					       rb_node) : NULL;
+		}
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /*
@@ -1512,7 +1542,9 @@ static int __es_remove_extent(struct inode *inode, ext4_lblk_t lblk,
 		return err;
 
 	/* Simply invalidate cache_es. */
-	tree->cache_es = NULL;
+	__unsafe {
+		tree->cache_es = NULL;
+	}
 	if (count_reserved)
 		init_rsvd(inode, lblk, es, &rc);
 
@@ -1652,7 +1684,10 @@ retry:
 	 * is reclaimed.
 	 */
 	write_lock(&EXT4_I(inode)->i_es_lock);
-	err = __es_remove_extent(inode, lblk, end, 0, &reserved, NULL, es);
+	__unsafe {
+		err = __es_remove_extent(inode, lblk, end, 0, &reserved, NULL,
+					 es);
+	}
 	if (err)
 		goto error;
 	/* Free preallocated extent if it didn't get used. */
@@ -1766,7 +1801,10 @@ static unsigned long ext4_es_count(struct shrinker *shrink,
 	unsigned long nr;
 	struct ext4_sb_info *sbi;
 
-	sbi = shrink->private_data;
+	__unsafe {
+		sbi = __unsafe_forge_single(struct ext4_sb_info *,
+					    shrink->private_data);
+	}
 	nr = percpu_counter_read_positive(&sbi->s_es_stats.es_stats_shk_cnt);
 	trace_ext4_es_shrink_count(sbi->s_sb, sc->nr_to_scan, nr);
 	return nr;
@@ -1775,7 +1813,12 @@ static unsigned long ext4_es_count(struct shrinker *shrink,
 static unsigned long ext4_es_scan(struct shrinker *shrink,
 				  struct shrink_control *sc)
 {
-	struct ext4_sb_info *sbi = shrink->private_data;
+	struct ext4_sb_info *sbi;
+
+	__unsafe {
+		sbi = __unsafe_forge_single(struct ext4_sb_info *,
+					    shrink->private_data);
+	}
 	int nr_to_scan = sc->nr_to_scan;
 	int ret, nr_shrunk, nr_scanned;
 
@@ -1812,10 +1855,17 @@ static unsigned long ext4_es_scan(struct shrinker *shrink,
 
 int ext4_seq_es_shrinker_info_show(struct seq_file *seq, void *v)
 {
-	struct ext4_sb_info *sbi = EXT4_SB((struct super_block *) seq->private);
-	struct ext4_es_stats *es_stats = &sbi->s_es_stats;
-	struct ext4_inode_info *ei, *max = NULL;
+	struct ext4_sb_info *sbi;
+	struct ext4_es_stats *es_stats;
+	struct ext4_inode_info *ei;
+	struct ext4_inode_info *__safec_nullable max = NULL;
 	unsigned int inode_cnt = 0;
+
+	__unsafe {
+		sbi = EXT4_SB(__unsafe_forge_single(struct super_block *,
+						    seq->private));
+	}
+	es_stats = &sbi->s_es_stats;
 
 	if (v != SEQ_START_TOKEN)
 		return 0;
@@ -1843,7 +1893,7 @@ int ext4_seq_es_shrinker_info_show(struct seq_file *seq, void *v)
 	seq_printf(seq, "average:\n  %llu us scan time\n",
 	    div_u64(es_stats->es_stats_scan_time, 1000));
 	seq_printf(seq, "  %lu shrunk objects\n", es_stats->es_stats_shrunk);
-	if (inode_cnt)
+	if (inode_cnt && max)
 		seq_printf(seq,
 		    "maximum:\n  %llu inode (%u objects, %u reclaimable)\n"
 		    "  %llu us max scan time\n",
@@ -1880,7 +1930,10 @@ int ext4_es_register_shrinker(struct ext4_sb_info *sbi)
 	if (err)
 		goto err3;
 
-	sbi->s_es_shrinker = shrinker_alloc(0, "ext4-es:%s", sbi->s_sb->s_id);
+	__unsafe {
+		sbi->s_es_shrinker = shrinker_alloc(0, "ext4-es:%s",
+						    sbi->s_sb->s_id);
+	}
 	if (!sbi->s_es_shrinker) {
 		err = -ENOMEM;
 		goto err4;
@@ -1888,7 +1941,9 @@ int ext4_es_register_shrinker(struct ext4_sb_info *sbi)
 
 	sbi->s_es_shrinker->scan_objects = ext4_es_scan;
 	sbi->s_es_shrinker->count_objects = ext4_es_count;
-	sbi->s_es_shrinker->private_data = sbi;
+	__unsafe {
+		sbi->s_es_shrinker->private_data = sbi;
+	}
 
 	shrinker_register(sbi->s_es_shrinker);
 
@@ -1974,8 +2029,8 @@ static int es_reclaim_extents(struct ext4_inode_info *ei, int *nr_to_scan)
 	struct inode *inode = &ei->vfs_inode;
 	int nr_shrunk = 0;
 	ext4_lblk_t start = ei->i_es_shrink_lblk;
-	static DEFINE_RATELIMIT_STATE(_rs, DEFAULT_RATELIMIT_INTERVAL,
-				      DEFAULT_RATELIMIT_BURST);
+	__unsafe static DEFINE_RATELIMIT_STATE(_rs, DEFAULT_RATELIMIT_INTERVAL,
+					       DEFAULT_RATELIMIT_BURST);
 
 	if (ei->i_es_shk_nr == 0)
 		return 0;
@@ -1988,7 +2043,9 @@ static int es_reclaim_extents(struct ext4_inode_info *ei, int *nr_to_scan)
 	    start != 0)
 		es_do_reclaim_extents(ei, start - 1, nr_to_scan, &nr_shrunk);
 
-	ei->i_es_tree.cache_es = NULL;
+	__unsafe {
+		ei->i_es_tree.cache_es = NULL;
+	}
 	return nr_shrunk;
 }
 
@@ -2006,7 +2063,9 @@ void ext4_clear_inode_es(struct inode *inode)
 
 	write_lock(&ei->i_es_lock);
 	tree = &EXT4_I(inode)->i_es_tree;
-	tree->cache_es = NULL;
+	__unsafe {
+		tree->cache_es = NULL;
+	}
 	node = rb_first(&tree->root);
 	while (node) {
 		es = rb_entry(node, struct extent_status, rb_node);
@@ -2051,12 +2110,15 @@ int __init ext4_init_pending(void)
 
 void ext4_exit_pending(void)
 {
-	kmem_cache_destroy(ext4_pending_cachep);
+	if (ext4_pending_cachep)
+		kmem_cache_destroy(ext4_pending_cachep);
 }
 
 void ext4_init_pending_tree(struct ext4_pending_tree *tree)
 {
-	tree->root = RB_ROOT;
+	__unsafe {
+		tree->root = RB_ROOT;
+	}
 }
 
 /*
@@ -2087,7 +2149,9 @@ static struct pending_reservation *__get_pending(struct inode *inode,
 		else if (lclu == pr->lclu)
 			return pr;
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /*
@@ -2136,7 +2200,9 @@ static int __insert_pending(struct inode *inode, ext4_lblk_t lblk,
 		}
 	} else {
 		pr = *prealloc;
-		*prealloc = NULL;
+		__unsafe {
+			*prealloc = NULL;
+		}
 	}
 	pr->lclu = lclu;
 
@@ -2270,7 +2336,9 @@ retry:
 	}
 	write_lock(&EXT4_I(inode)->i_es_lock);
 
-	err1 = __es_remove_extent(inode, lblk, end, 0, NULL, NULL, es1);
+	__unsafe {
+		err1 = __es_remove_extent(inode, lblk, end, 0, NULL, NULL, es1);
+	}
 	if (err1 != 0)
 		goto error;
 	/* Free preallocated extent if it didn't get used. */
@@ -2291,7 +2359,12 @@ retry:
 	}
 
 	if (lclu_allocated) {
-		err3 = __insert_pending(inode, lblk, &pr1);
+		__unsafe {
+			struct pending_reservation *__single raw_pr1 = pr1;
+
+			err3 = __insert_pending(inode, lblk, &raw_pr1);
+			pr1 = raw_pr1;
+		}
 		if (err3 < 0)
 			goto error;
 		if (pr1) {
@@ -2300,7 +2373,12 @@ retry:
 		}
 	}
 	if (end_allocated) {
-		err3 = __insert_pending(inode, end, &pr2);
+		__unsafe {
+			struct pending_reservation *__single raw_pr2 = pr2;
+
+			err3 = __insert_pending(inode, end, &raw_pr2);
+			pr2 = raw_pr2;
+		}
 		if (err3 < 0)
 			goto error;
 		if (pr2) {

@@ -171,7 +171,10 @@ nf_ct_get(const struct sk_buff *skb, enum ip_conntrack_info *ctinfo)
 	unsigned long nfct = skb_get_nfct(skb);
 
 	*ctinfo = nfct & NFCT_INFOMASK;
-	return (struct nf_conn *)(nfct & NFCT_PTRMASK);
+	__unsafe {
+		return __unsafe_forge_single(struct nf_conn *,
+					     (struct nf_conn *)(nfct & NFCT_PTRMASK));
+	}
 }
 
 void nf_ct_destroy(struct nf_conntrack *nfct);
@@ -279,7 +282,9 @@ static inline int nf_ct_is_dying(const struct nf_conn *ct)
 /* Packet is received from loopback */
 static inline bool nf_is_loopback_packet(const struct sk_buff *skb)
 {
-	return skb->dev && skb->skb_iif && skb->dev->flags & IFF_LOOPBACK;
+	__unsafe {
+		return skb->dev && skb->skb_iif && skb->dev->flags & IFF_LOOPBACK;
+	}
 }
 
 static inline void nf_conntrack_alter_reply(struct nf_conn *ct,
@@ -372,7 +377,9 @@ extern unsigned int nf_conntrack_net_id;
 
 static inline struct nf_conntrack_net *nf_ct_pernet(const struct net *net)
 {
-	return net_generic(net, nf_conntrack_net_id);
+	__unsafe {
+		return net_generic(net, nf_conntrack_net_id);
+	}
 }
 
 int nf_ct_skb_network_trim(struct sk_buff *skb, int family);

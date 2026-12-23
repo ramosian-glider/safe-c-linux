@@ -9,7 +9,7 @@
 
 struct sg_pool {
 	size_t		size;
-	char		*name;
+	const char	*name;
 	struct kmem_cache	*slab;
 	mempool_t	*pool;
 };
@@ -59,7 +59,7 @@ static void sg_pool_free(struct scatterlist *sgl, unsigned int nents)
 	mempool_free(sgl, sgp->pool);
 }
 
-static struct scatterlist *sg_pool_alloc(unsigned int nents, gfp_t gfp_mask)
+__unsafe static struct scatterlist *sg_pool_alloc(unsigned int nents, gfp_t gfp_mask)
 {
 	struct sg_pool *sgp;
 
@@ -130,16 +130,18 @@ int sg_alloc_table_chained(struct sg_table *table, int nents,
 		nents_first_chunk = 0;
 	}
 
-	ret = __sg_alloc_table(table, nents, SG_CHUNK_SIZE,
-			       first_chunk, nents_first_chunk,
-			       GFP_ATOMIC, sg_pool_alloc);
+	__unsafe {
+		ret = __sg_alloc_table(table, nents, SG_CHUNK_SIZE,
+				       first_chunk, nents_first_chunk,
+				       GFP_ATOMIC, sg_pool_alloc);
+	}
 	if (unlikely(ret))
 		sg_free_table_chained(table, nents_first_chunk);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(sg_alloc_table_chained);
 
-static __init int sg_pool_init(void)
+__unsafe static __always_inline int __sg_pool_init_body(void)
 {
 	int i;
 
@@ -175,6 +177,11 @@ cleanup_sdb:
 	}
 
 	return -ENOMEM;
+}
+
+static __init int sg_pool_init(void)
+{
+	return __sg_pool_init_body();
 }
 
 subsys_initcall(sg_pool_init);

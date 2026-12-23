@@ -34,6 +34,7 @@ KNOWN_OPAQUE_FWD_SYMS = {
     "__x64_sys_exit_group",
     "cpu_hw_events",
     "dfont_unitable",
+    "dummy_con",
     "emptyconstraint",
     "init_files",
     "init_fs",
@@ -42,6 +43,7 @@ KNOWN_OPAQUE_FWD_SYMS = {
     "invalid_mnt_idmap",
     "nop_mnt_idmap",
     "unconstrained",
+    "vga_con",
     "x86_pmu",
 }
 

@@ -184,29 +184,35 @@ static inline struct inet_hashinfo *tcp_get_hashinfo(const struct sock *sk)
 	return sock_net(sk)->ipv4.tcp_death_row.hashinfo;
 }
 
-static inline struct inet_listen_hashbucket *
+__unsafe static inline struct inet_listen_hashbucket *
 inet_lhash2_bucket(struct inet_hashinfo *h, u32 hash)
 {
-	return &h->lhash2[hash & h->lhash2_mask];
+	return __unsafe_forge_single(struct inet_listen_hashbucket *,
+				     (uintptr_t)h->lhash2 +
+				     (size_t)(hash & h->lhash2_mask) * sizeof(*h->lhash2));
 }
 
-static inline struct inet_ehash_bucket *inet_ehash_bucket(
+__unsafe static inline struct inet_ehash_bucket *inet_ehash_bucket(
 	struct inet_hashinfo *hashinfo,
 	unsigned int hash)
 {
-	return &hashinfo->ehash[hash & hashinfo->ehash_mask];
+	return __unsafe_forge_single(struct inet_ehash_bucket *,
+				     (uintptr_t)hashinfo->ehash +
+				     (size_t)(hash & hashinfo->ehash_mask) * sizeof(*hashinfo->ehash));
 }
 
-static inline spinlock_t *inet_ehash_lockp(
+__unsafe static inline spinlock_t *inet_ehash_lockp(
 	struct inet_hashinfo *hashinfo,
 	unsigned int hash)
 {
-	return &hashinfo->ehash_locks[hash & hashinfo->ehash_locks_mask];
+	return __unsafe_forge_single(spinlock_t *,
+				     (uintptr_t)hashinfo->ehash_locks +
+				     (size_t)(hash & hashinfo->ehash_locks_mask) * sizeof(*hashinfo->ehash_locks));
 }
 
 int inet_ehash_locks_alloc(struct inet_hashinfo *hashinfo);
 
-static inline void inet_ehash_locks_free(struct inet_hashinfo *hashinfo)
+__unsafe static inline void inet_ehash_locks_free(struct inet_hashinfo *hashinfo)
 {
 	kvfree(hashinfo->ehash_locks);
 	hashinfo->ehash_locks = NULL;
@@ -251,7 +257,7 @@ static inline u32 inet_bhashfn(const struct net *net, const __u16 lport,
 	return (lport + net_hash_mix(net)) & (bhash_size - 1);
 }
 
-static inline struct inet_bind_hashbucket *
+__unsafe static inline struct inet_bind_hashbucket *
 inet_bhashfn_portaddr(const struct inet_hashinfo *hinfo, const struct sock *sk,
 		      const struct net *net, unsigned short port)
 {
@@ -263,7 +269,9 @@ inet_bhashfn_portaddr(const struct inet_hashinfo *hinfo, const struct sock *sk,
 	else
 #endif
 		hash = ipv4_portaddr_hash(net, sk->sk_rcv_saddr, port);
-	return &hinfo->bhash2[hash & (hinfo->bhash_size - 1)];
+	return __unsafe_forge_single(struct inet_bind_hashbucket *,
+				     (uintptr_t)hinfo->bhash2 +
+				     (size_t)(hash & (hinfo->bhash_size - 1)) * sizeof(*hinfo->bhash2));
 }
 
 static inline bool inet_use_hash2_on_bind(const struct sock *sk)
@@ -316,7 +324,7 @@ struct sock *__inet_lookup_listener(const struct net *net,
 				    const unsigned short hnum,
 				    const int dif, const int sdif);
 
-static inline struct sock *inet_lookup_listener(struct net *net,
+__unsafe static inline struct sock *inet_lookup_listener(struct net *net,
 						struct sk_buff *skb, int doff,
 						__be32 saddr, __be16 sport,
 						__be32 daddr, __be16 dport,
@@ -355,7 +363,7 @@ static inline struct sock *inet_lookup_listener(struct net *net,
 				   ((__force __u64)(__be32)(__saddr)))
 #endif /* __BIG_ENDIAN */
 
-static inline bool inet_match(const struct net *net, const struct sock *sk,
+__unsafe static inline bool inet_match(const struct net *net, const struct sock *sk,
 			      const __addrpair cookie, const __portpair ports,
 			      int dif, int sdif)
 {
@@ -398,7 +406,7 @@ struct sock *inet_lookup_run_sk_lookup(const struct net *net,
 				       __be32 daddr, u16 hnum, const int dif,
 				       inet_ehashfn_t *ehashfn);
 
-static inline struct sock *inet_lookup_established(struct net *net,
+__unsafe static inline struct sock *inet_lookup_established(struct net *net,
 						   const __be32 saddr, const __be16 sport,
 						   const __be32 daddr, const __be16 dport,
 						   const int dif)
@@ -427,7 +435,7 @@ static inline struct sock *__inet_lookup(struct net *net,
 				      sport, daddr, hnum, dif, sdif);
 }
 
-static inline struct sock *inet_lookup(struct net *net,
+__unsafe static inline struct sock *inet_lookup(struct net *net,
 				       struct sk_buff *skb, int doff,
 				       const __be32 saddr, const __be16 sport,
 				       const __be32 daddr, const __be16 dport,
@@ -444,7 +452,7 @@ static inline struct sock *inet_lookup(struct net *net,
 	return sk;
 }
 
-static inline
+__unsafe static inline
 struct sock *inet_steal_sock(struct net *net, struct sk_buff *skb, int doff,
 			     const __be32 saddr, const __be16 sport,
 			     const __be32 daddr, const __be16 dport,
@@ -484,7 +492,7 @@ struct sock *inet_steal_sock(struct net *net, struct sk_buff *skb, int doff,
 	return reuse_sk;
 }
 
-static inline struct sock *__inet_lookup_skb(struct sk_buff *skb,
+__unsafe static inline struct sock *__inet_lookup_skb(struct sk_buff *skb,
 					     int doff,
 					     const __be16 sport,
 					     const __be16 dport,

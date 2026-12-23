@@ -51,7 +51,9 @@
 void reqsk_fastopen_remove(struct sock *sk, struct request_sock *req,
 			   bool reset)
 {
-	struct sock *lsk = req->rsk_listener;
+	struct sock *lsk;
+
+	__unsafe { lsk = req->rsk_listener; }
 	struct fastopen_queue *fastopenq;
 
 	fastopenq = &inet_csk(lsk)->icsk_accept_queue.fastopenq;
@@ -111,7 +113,7 @@ void tcp_fastopen_init_key_once(struct net *net)
 	 * for a valid cookie, so this is an acceptable risk.
 	 */
 	get_random_bytes(key, sizeof(key));
-	tcp_fastopen_reset_cipher(net, NULL, key, NULL);
+	__unsafe { tcp_fastopen_reset_cipher(net, NULL, key, NULL); }
 }
 
 static void tcp_fastopen_ctx_free(struct rcu_head *head)
@@ -124,19 +126,32 @@ static void tcp_fastopen_ctx_free(struct rcu_head *head)
 
 void tcp_fastopen_destroy_cipher(struct sock *sk)
 {
-	struct tcp_fastopen_context *ctx;
+	struct tcp_fastopen_context *__safec_nullable ctx;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ctx = rcu_dereference_protected(
+				inet_csk(sk)->icsk_accept_queue.fastopenq.ctx, 1);
+	}
+#else
 	ctx = rcu_dereference_protected(
 			inet_csk(sk)->icsk_accept_queue.fastopenq.ctx, 1);
+#endif
 	if (ctx)
 		call_rcu(&ctx->rcu, tcp_fastopen_ctx_free);
 }
 
 void tcp_fastopen_ctx_destroy(struct net *net)
 {
-	struct tcp_fastopen_context *ctxt;
+	struct tcp_fastopen_context *__safec_nullable ctxt;
 
+#ifdef __SAFE_C__
+	__unsafe {
+		ctxt = unrcu_pointer(xchg(&net->ipv4.tcp_fastopen_ctx, NULL));
+	}
+#else
 	ctxt = unrcu_pointer(xchg(&net->ipv4.tcp_fastopen_ctx, NULL));
+#endif
 
 	if (ctxt)
 		call_rcu(&ctxt->rcu, tcp_fastopen_ctx_free);
@@ -145,9 +160,20 @@ void tcp_fastopen_ctx_destroy(struct net *net)
 int tcp_fastopen_reset_cipher(struct net *net, struct sock *sk,
 			      void *primary_key, void *backup_key)
 {
+	u8 *pkey;
+	u8 *bkey;
 	struct tcp_fastopen_context *ctx, *octx;
 	struct fastopen_queue *q;
 	int err = 0;
+
+	__unsafe {
+		pkey = __unsafe_forge_bidi_indexable(u8 *, primary_key,
+						     TCP_FASTOPEN_KEY_LENGTH);
+		bkey = backup_key ?
+			__unsafe_forge_bidi_indexable(u8 *, backup_key,
+						      TCP_FASTOPEN_KEY_LENGTH) :
+			NULL;
+	}
 
 	ctx = kmalloc_obj(*ctx);
 	if (!ctx) {
@@ -155,11 +181,11 @@ int tcp_fastopen_reset_cipher(struct net *net, struct sock *sk,
 		goto out;
 	}
 
-	ctx->key[0].key[0] = get_unaligned_le64(primary_key);
-	ctx->key[0].key[1] = get_unaligned_le64(primary_key + 8);
-	if (backup_key) {
-		ctx->key[1].key[0] = get_unaligned_le64(backup_key);
-		ctx->key[1].key[1] = get_unaligned_le64(backup_key + 8);
+	ctx->key[0].key[0] = get_unaligned_le64(pkey);
+	ctx->key[0].key[1] = get_unaligned_le64(pkey + 8);
+	if (bkey) {
+		ctx->key[1].key[0] = get_unaligned_le64(bkey);
+		ctx->key[1].key[1] = get_unaligned_le64(bkey + 8);
 		ctx->num = 2;
 	} else {
 		ctx->num = 1;
@@ -191,10 +217,16 @@ int tcp_fastopen_get_cipher(struct net *net, struct inet_connection_sock *icsk,
 	else
 		ctx = rcu_dereference(net->ipv4.tcp_fastopen_ctx);
 	if (ctx) {
+		u64 *keyp;
+
 		n_keys = tcp_fastopen_context_len(ctx);
+		__unsafe {
+			keyp = __unsafe_forge_bidi_indexable(u64 *, key,
+							     n_keys * 2 * sizeof(u64));
+		}
 		for (i = 0; i < n_keys; i++) {
-			put_unaligned_le64(ctx->key[i].key[0], key + (i * 2));
-			put_unaligned_le64(ctx->key[i].key[1], key + (i * 2) + 1);
+			put_unaligned_le64(ctx->key[i].key[0], keyp + (i * 2));
+			put_unaligned_le64(ctx->key[i].key[1], keyp + (i * 2) + 1);
 		}
 	}
 	rcu_read_unlock();
@@ -212,10 +244,12 @@ static bool __tcp_fastopen_cookie_gen_cipher(struct request_sock *req,
 	if (req->rsk_ops->family == AF_INET) {
 		const struct iphdr *iph = ip_hdr(syn);
 
-		foc->val[0] = cpu_to_le64(siphash(&iph->saddr,
-					  sizeof(iph->saddr) +
-					  sizeof(iph->daddr),
-					  key));
+		__unsafe {
+			foc->val[0] = cpu_to_le64(siphash(&iph->saddr,
+						  sizeof(iph->saddr) +
+						  sizeof(iph->daddr),
+						  key));
+		}
 		foc->len = TCP_FASTOPEN_COOKIE_SIZE;
 		return true;
 	}
@@ -258,8 +292,10 @@ void tcp_fastopen_add_skb(struct sock *sk, struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 
-	if (TCP_SKB_CB(skb)->end_seq == tp->rcv_nxt)
-		return;
+	__unsafe {
+		if (TCP_SKB_CB(skb)->end_seq == tp->rcv_nxt)
+			return;
+	}
 
 	skb = skb_clone(skb, GFP_ATOMIC);
 	if (!skb)
@@ -278,12 +314,14 @@ void tcp_fastopen_add_skb(struct sock *sk, struct sk_buff *skb)
 	sk_forced_mem_schedule(sk, skb->truesize);
 	skb_set_owner_r(skb, sk);
 
-	TCP_SKB_CB(skb)->seq++;
-	TCP_SKB_CB(skb)->tcp_flags &= ~TCPHDR_SYN;
+	__unsafe {
+		TCP_SKB_CB(skb)->seq++;
+		TCP_SKB_CB(skb)->tcp_flags &= ~TCPHDR_SYN;
+	}
 
 	bpf_tcp_ops_call_flag(enqueue_rcvq, RCVQ, sk, skb);
 
-	tp->rcv_nxt = TCP_SKB_CB(skb)->end_seq;
+	__unsafe { tp->rcv_nxt = TCP_SKB_CB(skb)->end_seq; }
 	tcp_add_receive_queue(sk, skb);
 	tp->syn_data_acked = 1;
 
@@ -292,8 +330,10 @@ void tcp_fastopen_add_skb(struct sock *sk, struct sk_buff *skb)
 	 */
 	tp->bytes_received = skb->len;
 
-	if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-		tcp_fin(sk);
+	__unsafe {
+		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+			tcp_fin(sk);
+	}
 }
 
 /* returns 0 - no key match, 1 for primary, 2 for backup */
@@ -325,17 +365,19 @@ out:
 	return ret;
 }
 
-static struct sock *tcp_fastopen_create_child(struct sock *sk,
-					      struct sk_buff *skb,
-					      struct request_sock *req)
+static struct sock *__safec_nullable tcp_fastopen_create_child(struct sock *sk,
+						      struct sk_buff *skb,
+						      struct request_sock *req)
 {
 	struct tcp_sock *tp;
 	struct request_sock_queue *queue = &inet_csk(sk)->icsk_accept_queue;
 	struct sock *child;
 	bool own_req;
 
-	child = inet_csk(sk)->icsk_af_ops->syn_recv_sock(sk, skb, req, NULL,
-							 NULL, &own_req, NULL);
+	__unsafe {
+		child = inet_csk(sk)->icsk_af_ops->syn_recv_sock(sk, skb, req, NULL,
+								 NULL, &own_req, NULL);
+	}
 	if (!child)
 		return NULL;
 
@@ -373,7 +415,7 @@ static struct sock *tcp_fastopen_create_child(struct sock *sk,
 	/* Now finish processing the fastopen child socket. */
 	tcp_init_transfer(child, BPF_SOCK_OPS_PASSIVE_ESTABLISHED_CB, skb);
 
-	tp->rcv_nxt = TCP_SKB_CB(skb)->seq + 1;
+	__unsafe { tp->rcv_nxt = TCP_SKB_CB(skb)->seq + 1; }
 
 	tcp_fastopen_add_skb(child, skb);
 
@@ -416,7 +458,7 @@ static bool tcp_fastopen_queue_check(struct sock *sk)
 			spin_unlock(&fastopenq->lock);
 			return false;
 		}
-		fastopenq->rskq_rst_head = req1->dl_next;
+		__unsafe { fastopenq->rskq_rst_head = req1->dl_next; }
 		fastopenq->qlen--;
 		spin_unlock(&fastopenq->lock);
 		reqsk_put(req1);
@@ -442,11 +484,15 @@ struct sock *tcp_try_fastopen(struct sock *sk, struct sk_buff *skb,
 			      struct tcp_fastopen_cookie *foc,
 			      const struct dst_entry *dst)
 {
-	bool syn_data = TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq + 1;
+	bool syn_data;
 	int tcp_fastopen = READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_fastopen);
 	struct tcp_fastopen_cookie valid_foc = { .len = -1 };
 	struct sock *child;
 	int ret = 0;
+
+	__unsafe {
+		syn_data = TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq + 1;
+	}
 
 	if (foc->len == 0) /* Client requests a cookie */
 		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPFASTOPENCOOKIEREQD);
@@ -455,7 +501,7 @@ struct sock *tcp_try_fastopen(struct sock *sk, struct sk_buff *skb,
 	      (syn_data || foc->len >= 0) &&
 	      tcp_fastopen_queue_check(sk))) {
 		foc->len = -1;
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	if (tcp_fastopen_no_cookie(sk, dst, TFO_SERVER_COOKIE_NOT_REQD))
@@ -502,7 +548,7 @@ fastopen:
 	}
 	valid_foc.exp = foc->exp;
 	*foc = valid_foc;
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 bool tcp_fastopen_cookie_check(struct sock *sk, u16 *mss,
@@ -657,11 +703,13 @@ void tcp_fastopen_active_disable_ofo_check(struct sock *sk)
 		return;
 
 	if (!tp->data_segs_in) {
-		skb = skb_rb_first(&tp->out_of_order_queue);
-		if (skb && !skb_rb_next(skb)) {
-			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
-				tcp_fastopen_active_disable(sk);
-				return;
+		__unsafe {
+			skb = skb_rb_first(&tp->out_of_order_queue);
+			if (skb && !skb_rb_next(skb)) {
+				if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN) {
+					tcp_fastopen_active_disable(sk);
+					return;
+				}
 			}
 		}
 	} else if (tp->syn_fastopen_ch &&

@@ -21,12 +21,12 @@ struct robust_list_head;
  * @state:		Futex handling state to handle exit races correctly
  */
 struct futex_sched_data {
-	struct robust_list_head __user		*robust_list;
+	struct robust_list_head __user		*_Unchecked __safec_nullable robust_list;
 #ifdef CONFIG_COMPAT
 	struct compat_robust_list_head __user	*compat_robust_list;
 #endif
 	struct list_head			pi_state_list;
-	struct futex_pi_state			*pi_state_cache;
+	struct futex_pi_state			*_Unchecked __safec_nullable pi_state_cache;
 	struct mutex				exit_mutex;
 	unsigned int				state;
 };
@@ -44,12 +44,12 @@ struct futex_sched_data {
  */
 struct futex_mm_phash {
 	struct mutex			lock;
-	struct futex_private_hash	__rcu *hash;
-	struct futex_private_hash	*hash_new;
+	struct futex_private_hash	__rcu *_Unchecked __safec_nullable hash;
+	struct futex_private_hash	*_Unchecked __safec_nullable hash_new;
 	unsigned long			batches;
 	struct rcu_head			rcu;
 	atomic_long_t			atomic;
-	unsigned int			__percpu *ref;
+	unsigned int			__percpu *_Unchecked __safec_nullable ref;
 };
 #else  /* CONFIG_FUTEX_ROBUST_UNLOCK */
 struct futex_mm_phash { };

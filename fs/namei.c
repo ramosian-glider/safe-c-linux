@@ -410,11 +410,16 @@ namei_inode_rwsem_down_write_killable_nested(struct inode *inode, unsigned int s
 	return down_write_killable_nested(&inode->i_rwsem, subclass);
 }
 
+#ifdef __SAFE_C__
 __unsafe static __always_inline struct dentry *_Static
-namei_dentry_static(const struct dentry *d)
+__namei_dentry_static(unsigned long d)
 {
-	return (struct dentry *)d;
+	return __unsafe_forge_single(struct dentry *, d);
 }
+#define namei_dentry_static(d) __namei_dentry_static((unsigned long)(d))
+#else
+#define namei_dentry_static(d) ((struct dentry *)(d))
+#endif
 
 __unsafe static __always_inline struct dentry *__safec_nullable _Static
 namei_dentry_nullable_static(struct dentry *__safec_nullable d)
@@ -422,11 +427,16 @@ namei_dentry_nullable_static(struct dentry *__safec_nullable d)
 	return d;
 }
 
+#ifdef __SAFE_C__
 __unsafe static __always_inline struct file *_Static
-namei_file_static(const struct file *f)
+__namei_file_static(unsigned long f)
 {
-	return (struct file *)f;
+	return __unsafe_forge_single(struct file *, f);
 }
+#define namei_file_static(f) __namei_file_static((unsigned long)(f))
+#else
+#define namei_file_static(f) ((struct file *)(f))
+#endif
 
 __unsafe static __always_inline struct file *_Static
 namei_fd_file(struct fd f)
@@ -608,10 +618,14 @@ namei_lookup_pts(struct dentry *parent)
 __unsafe static __always_inline int
 namei_lookup_noperm_hash_and_check(struct qstr *qname, struct dentry *base)
 {
-	const char *name = qname->name;
 	u32 len = qname->len;
+	const char *__safec_bidi_indexable name =
+		__unsafe_forge_bidi_indexable(const char *, qname->name, len);
 
-	qname->hash = full_name_hash(base, name, len);
+	qname->hash = full_name_hash(base,
+				     __unsafe_forge_null_terminated(const char *,
+								    qname->name),
+				     len);
 	if (!len)
 		return -EACCES;
 
@@ -7214,7 +7228,7 @@ struct file *do_file_open(int dfd, struct filename *pathname,
 {
 	struct nameidata nd;
 	int flags = op->lookup_flags;
-	struct file *filp;
+	struct file *__single filp;
 
 	if (namei_filename_is_err(pathname))
 		return namei_filename_to_file_err(pathname);
@@ -7233,7 +7247,7 @@ struct file *do_file_open_root(const struct path *root,
 {
 	struct nameidata nd;
 	struct filename *filename;
-	struct file *file;
+	struct file *__single file;
 	struct dentry *__safec_nullable dentry = namei_path_dentry(root);
 	int flags = op->lookup_flags;
 
@@ -7423,7 +7437,7 @@ namei_dentry_create_finish(const struct path *path,
 struct file *dentry_create(struct path *path, int flags, umode_t mode,
 			   const struct cred *cred)
 {
-	struct file *file;
+	struct file *__single file;
 	struct dentry *__safec_nullable dentry = namei_path_dentry(path);
 	struct vfsmount *__safec_nullable mnt = namei_path_mnt(path);
 	struct dentry *orig_dentry;

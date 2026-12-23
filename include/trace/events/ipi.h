@@ -11,7 +11,7 @@
 
 TRACE_EVENT(ipi_send_cpu,
 
-	TP_PROTO(const unsigned int cpu, unsigned long callsite, void *callback),
+	TP_PROTO(const unsigned int cpu, unsigned long callsite, void *__safec_nullable callback),
 
 	TP_ARGS(cpu, callsite, callback),
 
@@ -33,7 +33,7 @@ TRACE_EVENT(ipi_send_cpu,
 
 TRACE_EVENT(ipi_send_cpumask,
 
-	TP_PROTO(const struct cpumask *cpumask, unsigned long callsite, void *callback),
+	TP_PROTO(const struct cpumask *cpumask, unsigned long callsite, void *__safec_nullable callback),
 
 	TP_ARGS(cpumask, callsite, callback),
 

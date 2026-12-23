@@ -7,14 +7,16 @@
 
 #include "dev.h"
 
-static void *dev_seq_from_index(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable dev_seq_from_index(struct seq_file *seq, loff_t *pos)
 {
 	unsigned long ifindex = *pos;
-	struct net_device *dev;
+	struct net_device *__single dev;
 
-	for_each_netdev_dump(seq_file_net(seq), dev, ifindex) {
-		*pos = dev->ifindex;
-		return dev;
+	__unsafe {
+		for_each_netdev_dump(seq_file_net(seq), dev, ifindex) {
+			*pos = dev->ifindex;
+			return dev;
+		}
 	}
 	return NULL;
 }
@@ -24,15 +26,21 @@ static void *dev_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	rcu_read_lock();
 	if (!*pos)
-		return SEQ_START_TOKEN;
+		__unsafe {
+			return __unsafe_forge_single(void *, SEQ_START_TOKEN);
+		}
 
-	return dev_seq_from_index(seq, pos);
+	__unsafe {
+		return dev_seq_from_index(seq, pos);
+	}
 }
 
 static void *dev_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	++*pos;
-	return dev_seq_from_index(seq, pos);
+	__unsafe {
+		return dev_seq_from_index(seq, pos);
+	}
 }
 
 static void dev_seq_stop(struct seq_file *seq, void *v)
@@ -46,23 +54,25 @@ static void dev_seq_printf_stats(struct seq_file *seq, struct net_device *dev)
 	struct rtnl_link_stats64 temp;
 	const struct rtnl_link_stats64 *stats = dev_get_stats(dev, &temp);
 
-	seq_printf(seq, "%6s: %7llu %7llu %4llu %4llu %4llu %5llu %10llu %9llu "
-		   "%8llu %7llu %4llu %4llu %4llu %5llu %7llu %10llu\n",
-		   dev->name, stats->rx_bytes, stats->rx_packets,
-		   stats->rx_errors,
-		   stats->rx_dropped + stats->rx_missed_errors,
-		   stats->rx_fifo_errors,
-		   stats->rx_length_errors + stats->rx_over_errors +
-		    stats->rx_crc_errors + stats->rx_frame_errors,
-		   stats->rx_compressed, stats->multicast,
-		   stats->tx_bytes, stats->tx_packets,
-		   stats->tx_errors, stats->tx_dropped,
-		   stats->tx_fifo_errors, stats->collisions,
-		   stats->tx_carrier_errors +
-		    stats->tx_aborted_errors +
-		    stats->tx_window_errors +
-		    stats->tx_heartbeat_errors,
-		   stats->tx_compressed);
+	__unsafe {
+		seq_printf(seq, "%6s: %7llu %7llu %4llu %4llu %4llu %5llu %10llu %9llu "
+			   "%8llu %7llu %4llu %4llu %4llu %5llu %7llu %10llu\n",
+			   dev->name, stats->rx_bytes, stats->rx_packets,
+			   stats->rx_errors,
+			   stats->rx_dropped + stats->rx_missed_errors,
+			   stats->rx_fifo_errors,
+			   stats->rx_length_errors + stats->rx_over_errors +
+			    stats->rx_crc_errors + stats->rx_frame_errors,
+			   stats->rx_compressed, stats->multicast,
+			   stats->tx_bytes, stats->tx_packets,
+			   stats->tx_errors, stats->tx_dropped,
+			   stats->tx_fifo_errors, stats->collisions,
+			   stats->tx_carrier_errors +
+			    stats->tx_aborted_errors +
+			    stats->tx_window_errors +
+			    stats->tx_heartbeat_errors,
+			   stats->tx_compressed);
+	}
 }
 
 /*
@@ -78,7 +88,9 @@ static int dev_seq_show(struct seq_file *seq, void *v)
 			      "compressed multicast|bytes    packets errs "
 			      "drop fifo colls carrier compressed\n");
 	else
-		dev_seq_printf_stats(seq, v);
+		__unsafe {
+			dev_seq_printf_stats(seq, v);
+		}
 	return 0;
 }
 
@@ -92,13 +104,15 @@ static u32 softnet_process_queue_len(struct softnet_data *sd)
 	return skb_queue_len_lockless(&sd->process_queue);
 }
 
-static struct softnet_data *softnet_get_online(loff_t *pos)
+static struct softnet_data *__safec_nullable softnet_get_online(loff_t *pos)
 {
 	struct softnet_data *sd = NULL;
 
 	while (*pos < nr_cpu_ids)
 		if (cpu_online(*pos)) {
-			sd = &per_cpu(softnet_data, *pos);
+			__unsafe {
+				sd = &per_cpu(softnet_data, *pos);
+			}
 			break;
 		} else
 			++*pos;
@@ -107,13 +121,17 @@ static struct softnet_data *softnet_get_online(loff_t *pos)
 
 static void *softnet_seq_start(struct seq_file *seq, loff_t *pos)
 {
-	return softnet_get_online(pos);
+	__unsafe {
+		return softnet_get_online(pos);
+	}
 }
 
 static void *softnet_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	++*pos;
-	return softnet_get_online(pos);
+	__unsafe {
+		return softnet_get_online(pos);
+	}
 }
 
 static void softnet_seq_stop(struct seq_file *seq, void *v)
@@ -122,7 +140,11 @@ static void softnet_seq_stop(struct seq_file *seq, void *v)
 
 static int softnet_seq_show(struct seq_file *seq, void *v)
 {
-	struct softnet_data *sd = v;
+	struct softnet_data *__single sd;
+
+	__unsafe {
+		sd = v;
+	}
 	u32 input_qlen = softnet_input_pkt_queue_len(sd);
 	u32 process_qlen = softnet_process_queue_len(sd);
 	unsigned int flow_limit_count = 0;
@@ -175,12 +197,16 @@ struct ptype_iter_state {
 	struct net_device	*dev;
 };
 
-static void *ptype_get_idx(struct seq_file *seq, loff_t pos)
+static void *__safec_nullable ptype_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct ptype_iter_state *iter = seq->private;
+	struct ptype_iter_state *__single iter;
 	struct list_head *ptype_list = NULL;
 	struct packet_type *pt = NULL;
 	struct net_device *dev;
+
+	__unsafe {
+		iter = seq->private;
+	}
 	loff_t i = 0;
 	int t;
 
@@ -189,31 +215,41 @@ static void *ptype_get_idx(struct seq_file *seq, loff_t pos)
 		list_for_each_entry_rcu(pt, ptype_list, list) {
 			if (i == pos) {
 				iter->dev = dev;
-				return pt;
+				__unsafe {
+					return pt;
+				}
 			}
 			++i;
 		}
 	}
 
-	iter->dev = NULL;
+	__unsafe {
+		iter->dev = NULL;
+	}
 
 	list_for_each_entry_rcu(pt, &seq_file_net(seq)->ptype_all, list) {
 		if (i == pos)
-			return pt;
+			__unsafe {
+				return pt;
+			}
 		++i;
 	}
 
 	list_for_each_entry_rcu(pt, &seq_file_net(seq)->ptype_specific, list) {
 		if (i == pos)
-			return pt;
+			__unsafe {
+				return pt;
+			}
 		++i;
 	}
 
 	for (t = 0; t < PTYPE_HASH_SIZE; t++) {
-		list_for_each_entry_rcu(pt, &ptype_base[t], list) {
-			if (i == pos)
-				return pt;
-			++i;
+		__unsafe {
+			list_for_each_entry_rcu(pt, &ptype_base[t], list) {
+				if (i == pos)
+					return pt;
+				++i;
+			}
 		}
 	}
 	return NULL;
@@ -223,23 +259,32 @@ static void *ptype_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(RCU)
 {
 	rcu_read_lock();
-	return *pos ? ptype_get_idx(seq, *pos - 1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? ptype_get_idx(seq, *pos - 1) : __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
 static void *ptype_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct ptype_iter_state *iter = seq->private;
+	struct ptype_iter_state *__single iter;
 	struct net *net = seq_file_net(seq);
 	struct net_device *dev;
 	struct packet_type *pt;
 	struct list_head *nxt;
 	int hash;
 
+	__unsafe {
+		iter = seq->private;
+	}
 	++*pos;
 	if (v == SEQ_START_TOKEN)
-		return ptype_get_idx(seq, 0);
+		__unsafe {
+			return ptype_get_idx(seq, 0);
+		}
 
-	pt = v;
+	__unsafe {
+		pt = __unsafe_forge_single(struct packet_type *, v);
+	}
 	nxt = READ_ONCE(pt->list.next);
 	dev = iter->dev;
 	if (dev) {
@@ -253,7 +298,9 @@ static void *ptype_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 				goto found;
 			}
 		}
-		iter->dev = NULL;
+		__unsafe {
+			iter->dev = NULL;
+		}
 		nxt = READ_ONCE(net->ptype_all.next);
 		goto net_ptype_all;
 	}
@@ -271,17 +318,23 @@ net_ptype_all:
 		}
 
 		hash = 0;
-		nxt = READ_ONCE(ptype_base[0].next);
+		__unsafe {
+			nxt = READ_ONCE(ptype_base[0].next);
+		}
 	} else
 		hash = ntohs(pt->type) & PTYPE_HASH_MASK;
 
-	while (nxt == &ptype_base[hash]) {
-		if (++hash >= PTYPE_HASH_SIZE)
-			return NULL;
-		nxt = READ_ONCE(ptype_base[hash].next);
+	__unsafe {
+		while (nxt == &ptype_base[hash]) {
+			if (++hash >= PTYPE_HASH_SIZE)
+				return NULL;
+			nxt = READ_ONCE(ptype_base[hash].next);
+		}
 	}
 found:
-	return list_entry(nxt, struct packet_type, list);
+	__unsafe {
+		return list_entry(nxt, struct packet_type, list);
+	}
 }
 
 static void ptype_seq_stop(struct seq_file *seq, void *v)
@@ -292,8 +345,13 @@ static void ptype_seq_stop(struct seq_file *seq, void *v)
 
 static int ptype_seq_show(struct seq_file *seq, void *v)
 {
-	struct ptype_iter_state *iter = seq->private;
-	struct packet_type *pt = v;
+	struct ptype_iter_state *__single iter;
+	struct packet_type *__single pt;
+
+	__unsafe {
+		iter = seq->private;
+		pt = v;
+	}
 	struct net_device *dev;
 
 	if (v == SEQ_START_TOKEN) {
@@ -308,8 +366,10 @@ static int ptype_seq_show(struct seq_file *seq, void *v)
 		else
 			seq_printf(seq, "%04x", ntohs(pt->type));
 
-		seq_printf(seq, " %-8s %ps\n",
-			   dev ? dev->name : "", pt->func);
+		__unsafe {
+			seq_printf(seq, " %-8s %ps\n",
+				   dev ? dev->name : "", pt->func);
+		}
 	}
 
 	return 0;
@@ -326,15 +386,19 @@ static int __net_init dev_proc_net_init(struct net *net)
 {
 	int rc = -ENOMEM;
 
-	if (!proc_create_net("dev", 0444, net->proc_net, &dev_seq_ops,
-			sizeof(struct seq_net_private)))
-		goto out;
+	__unsafe {
+		if (!proc_create_net("dev", 0444, net->proc_net, &dev_seq_ops,
+				sizeof(struct seq_net_private)))
+			goto out;
+	}
 	if (!proc_create_seq("softnet_stat", 0444, net->proc_net,
 			 &softnet_seq_ops))
 		goto out_dev;
-	if (!proc_create_net("ptype", 0444, net->proc_net, &ptype_seq_ops,
-			sizeof(struct ptype_iter_state)))
-		goto out_softnet;
+	__unsafe {
+		if (!proc_create_net("ptype", 0444, net->proc_net, &ptype_seq_ops,
+				sizeof(struct ptype_iter_state)))
+			goto out_softnet;
+	}
 
 	if (wext_proc_init(net))
 		goto out_ptype;
@@ -367,17 +431,23 @@ static struct pernet_operations __net_initdata dev_proc_ops = {
 static int dev_mc_seq_show(struct seq_file *seq, void *v)
 {
 	struct netdev_hw_addr *ha;
-	struct net_device *dev = v;
+	struct net_device *__single dev;
+
+	__unsafe {
+		dev = v;
+	}
 
 	if (v == SEQ_START_TOKEN)
 		return 0;
 
 	netif_addr_lock_bh(dev);
 	netdev_for_each_mc_addr(ha, dev) {
-		seq_printf(seq, "%-4d %-15s %-5d %-5d %*phN\n",
-			   dev->ifindex, dev->name,
-			   ha->refcount, ha->global_use,
-			   (int)dev->addr_len, ha->addr);
+		__unsafe {
+			seq_printf(seq, "%-4d %-15s %-5d %-5d %*phN\n",
+				   dev->ifindex, dev->name,
+				   ha->refcount, ha->global_use,
+				   (int)dev->addr_len, ha->addr);
+		}
 	}
 	netif_addr_unlock_bh(dev);
 	return 0;
@@ -392,9 +462,11 @@ static const struct seq_operations dev_mc_seq_ops = {
 
 static int __net_init dev_mc_net_init(struct net *net)
 {
-	if (!proc_create_net("dev_mcast", 0, net->proc_net, &dev_mc_seq_ops,
-			sizeof(struct seq_net_private)))
-		return -ENOMEM;
+	__unsafe {
+		if (!proc_create_net("dev_mcast", 0, net->proc_net, &dev_mc_seq_ops,
+				sizeof(struct seq_net_private)))
+			return -ENOMEM;
+	}
 	return 0;
 }
 

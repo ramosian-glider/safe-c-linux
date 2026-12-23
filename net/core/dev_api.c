@@ -119,7 +119,9 @@ EXPORT_SYMBOL(dev_set_mac_address_user);
 int dev_change_net_namespace(struct net_device *dev, struct net *net,
 			     const char *pat)
 {
-	return __dev_change_net_namespace(dev, net, pat, 0, NULL);
+	__unsafe {
+		return __dev_change_net_namespace(dev, net, pat, 0, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(dev_change_net_namespace);
 
@@ -194,7 +196,7 @@ int dev_change_proto_down(struct net_device *dev, bool proto_down)
  *
  * Return: 0 on success, -errno on failure.
  */
-int dev_open(struct net_device *dev, struct netlink_ext_ack *extack)
+int dev_open(struct net_device *dev, struct netlink_ext_ack *__safec_nullable extack)
 {
 	int ret;
 

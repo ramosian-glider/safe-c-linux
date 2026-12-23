@@ -178,13 +178,16 @@ static void sf_markstate(struct ip_mc_list *pmc);
 #endif
 static void ip_mc_clear_src(struct ip_mc_list *pmc);
 static int ip_mc_add_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
-			 int sfcount, __be32 *psfsrc, int delta);
+			 int sfcount, __be32 *__safec_nullable __bidi_indexable psfsrc,
+			 int delta);
 
 static void ip_ma_put(struct ip_mc_list *im)
 {
 	if (refcount_dec_and_test(&im->refcnt)) {
 		in_dev_put(im->interface);
-		kfree_rcu(im, rcu);
+		__unsafe {
+			kfree_rcu(im, rcu);
+		}
 	}
 }
 
@@ -223,7 +226,9 @@ static void ip_sf_list_clear_all(struct ip_sf_list *psf)
 
 	while (psf) {
 		next = rcu_dereference_protected(psf->sf_next, 1);
-		kfree_rcu(psf, rcu);
+		__unsafe {
+			kfree_rcu(psf, rcu);
+		}
 		psf = next;
 	}
 }
@@ -1454,7 +1459,7 @@ static u32 ip_mc_hash(const struct ip_mc_list *im)
 static void ip_mc_hash_add(struct in_device *in_dev,
 			   struct ip_mc_list *im)
 {
-	struct ip_mc_list __rcu **mc_hash;
+	struct ip_mc_list __rcu **__safec_nullable mc_hash;
 	u32 hash;
 
 	mc_hash = rtnl_dereference(in_dev->mc_hash);
@@ -1486,7 +1491,7 @@ static void ip_mc_hash_add(struct in_device *in_dev,
 static void ip_mc_hash_remove(struct in_device *in_dev,
 			      struct ip_mc_list *im)
 {
-	struct ip_mc_list __rcu **mc_hash = rtnl_dereference(in_dev->mc_hash);
+	struct ip_mc_list __rcu **__safec_nullable mc_hash = rtnl_dereference(in_dev->mc_hash);
 	struct ip_mc_list *aux;
 
 	if (!mc_hash)
@@ -1494,7 +1499,11 @@ static void ip_mc_hash_remove(struct in_device *in_dev,
 	mc_hash += ip_mc_hash(im);
 	while ((aux = rtnl_dereference(*mc_hash)) != im)
 		mc_hash = &aux->next_hash;
+#ifdef __SAFE_C__
+	__unsafe { *mc_hash = im->next_hash; }
+#else
 	*mc_hash = im->next_hash;
+#endif
 }
 
 int inet_fill_ifmcaddr(struct sk_buff *skb, struct net_device *dev,
@@ -1502,7 +1511,7 @@ int inet_fill_ifmcaddr(struct sk_buff *skb, struct net_device *dev,
 		       struct inet_fill_args *args)
 {
 	struct ifa_cacheinfo ci;
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	struct nlmsghdr *nlh;
 
 	nlh = nlmsg_put(skb, args->portid, args->seq, args->event,
@@ -1510,7 +1519,9 @@ int inet_fill_ifmcaddr(struct sk_buff *skb, struct net_device *dev,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	ifm = nlmsg_data(nlh);
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 	ifm->ifa_family = AF_INET;
 	ifm->ifa_prefixlen = 32;
 	ifm->ifa_flags = IFA_F_PERMANENT;
@@ -1558,7 +1569,9 @@ static void inet_ifmcaddr_notify(struct net_device *dev,
 		goto error;
 	}
 
-	rtnl_notify(skb, net, 0, RTNLGRP_IPV4_MCADDR, NULL, GFP_KERNEL);
+	__unsafe {
+		rtnl_notify(skb, net, 0, RTNLGRP_IPV4_MCADDR, NULL, GFP_KERNEL);
+	}
 	return;
 error:
 	rtnl_set_sk_err(net, RTNLGRP_IPV4_MCADDR, err);
@@ -1570,7 +1583,7 @@ error:
 static void ____ip_mc_inc_group(struct in_device *in_dev, __be32 addr,
 				unsigned int mode, gfp_t gfp)
 {
-	struct ip_mc_list __rcu **mc_hash;
+	struct ip_mc_list __rcu **__safec_nullable mc_hash;
 	struct ip_mc_list *im;
 
 	ASSERT_RTNL();
@@ -1667,8 +1680,15 @@ static int ip_mc_check_iphdr(struct sk_buff *skb)
 
 	iph = ip_hdr(skb);
 
-	if (unlikely(ip_fast_csum((u8 *)iph, iph->ihl)))
-		return -EINVAL;
+	{
+		__sum16 csum;
+
+		__unsafe {
+			csum = ip_fast_csum((u8 *)iph, iph->ihl);
+		}
+		if (unlikely(csum))
+			return -EINVAL;
+	}
 
 	len = skb_network_offset(skb) + ntohs(iph->tot_len);
 	if (skb->len < len || len < offset)
@@ -1841,7 +1861,11 @@ void __ip_mc_dec_group(struct in_device *in_dev, __be32 addr, gfp_t gfp)
 			WRITE_ONCE(i->users, new_users);
 			if (new_users == 0) {
 				ip_mc_hash_remove(in_dev, i);
+#ifdef __SAFE_C__
+				__unsafe { *ip = i->next_rcu; }
+#else
 				*ip = i->next_rcu;
+#endif
 				WRITE_ONCE(in_dev->mc_count,
 					   in_dev->mc_count - 1);
 				__igmp_group_dropped(i, gfp);
@@ -1983,7 +2007,7 @@ void ip_mc_destroy_dev(struct in_device *in_dev)
 }
 
 /* RTNL is locked */
-static struct in_device *ip_mc_find_dev(struct net *net, struct ip_mreqn *imr)
+static struct in_device *__safec_nullable ip_mc_find_dev(struct net *net, struct ip_mreqn *imr)
 {
 	struct net_device *dev = NULL;
 	struct in_device *idev = NULL;
@@ -2068,7 +2092,9 @@ static int ip_mc_del1_src(struct ip_mc_list *pmc, int sfmode,
 			}
 		}
 #endif
-		kfree_rcu(psf, rcu);
+		__unsafe {
+			kfree_rcu(psf, rcu);
+		}
 	}
 	return rv;
 }
@@ -2078,7 +2104,8 @@ static int ip_mc_del1_src(struct ip_mc_list *pmc, int sfmode,
 #endif
 
 static int ip_mc_del_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
-			 int sfcount, __be32 *psfsrc, int delta)
+			 int sfcount, __be32 *__safec_nullable __bidi_indexable psfsrc,
+			 int delta)
 {
 	struct ip_mc_list *pmc;
 	int	changerec = 0;
@@ -2109,7 +2136,11 @@ static int ip_mc_del_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
 	}
 	err = 0;
 	for (i = 0; i < sfcount; i++) {
-		int rv = ip_mc_del1_src(pmc, sfmode, &psfsrc[i]);
+		int rv;
+
+		__unsafe {
+			rv = ip_mc_del1_src(pmc, sfmode, &psfsrc[i]);
+		}
 
 		changerec |= rv > 0;
 		if (!err && rv < 0)
@@ -2258,7 +2289,8 @@ static int sf_setstate(struct ip_mc_list *pmc)
  * Add multicast source filter list to the interface list
  */
 static int ip_mc_add_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
-			 int sfcount, __be32 *psfsrc, int delta)
+			 int sfcount, __be32 *__safec_nullable __bidi_indexable psfsrc,
+			 int delta)
 {
 	struct ip_mc_list *pmc;
 	int	isexclude;
@@ -2287,7 +2319,9 @@ static int ip_mc_add_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
 		WRITE_ONCE(pmc->sfcount[sfmode], pmc->sfcount[sfmode] + 1);
 	err = 0;
 	for (i = 0; i < sfcount; i++) {
-		err = ip_mc_add1_src(pmc, sfmode, &psfsrc[i]);
+		__unsafe {
+			err = ip_mc_add1_src(pmc, sfmode, &psfsrc[i]);
+		}
 		if (err)
 			break;
 	}
@@ -2297,7 +2331,9 @@ static int ip_mc_add_src(struct in_device *in_dev, __be32 *pmca, int sfmode,
 		if (!delta)
 			WRITE_ONCE(pmc->sfcount[sfmode], pmc->sfcount[sfmode] - 1);
 		for (j = 0; j < i; j++)
-			(void) ip_mc_del1_src(pmc, sfmode, &psfsrc[j]);
+			__unsafe {
+				(void) ip_mc_del1_src(pmc, sfmode, &psfsrc[j]);
+			}
 	} else if (isexclude != (pmc->sfcount[MCAST_EXCLUDE] != 0)) {
 #ifdef CONFIG_IP_MULTICAST
 		struct ip_sf_list *psf;
@@ -2331,10 +2367,12 @@ static void ip_mc_clear_src(struct ip_mc_list *pmc)
 	struct ip_sf_list *tomb, *sources;
 
 	spin_lock_bh(&pmc->lock);
-	tomb = pmc_dereference(pmc->tomb, pmc);
-	RCU_INIT_POINTER(pmc->tomb, NULL);
-	sources = pmc_dereference(pmc->sources, pmc);
-	RCU_INIT_POINTER(pmc->sources, NULL);
+	__unsafe {
+		tomb = pmc_dereference(pmc->tomb, pmc);
+		RCU_INIT_POINTER(pmc->tomb, NULL);
+		sources = pmc_dereference(pmc->sources, pmc);
+		RCU_INIT_POINTER(pmc->sources, NULL);
+	}
 	pmc->sfmode = MCAST_EXCLUDE;
 	WRITE_ONCE(pmc->sfcount[MCAST_INCLUDE], 0);
 	WRITE_ONCE(pmc->sfcount[MCAST_EXCLUDE], 1);
@@ -2350,7 +2388,8 @@ static int __ip_mc_join_group(struct sock *sk, struct ip_mreqn *imr,
 			      unsigned int mode)
 {
 	__be32 addr = imr->imr_multiaddr.s_addr;
-	struct ip_mc_socklist *iml, *i;
+	struct ip_mc_socklist *__single iml;
+	struct ip_mc_socklist *i;
 	struct in_device *in_dev;
 	struct inet_sock *inet = inet_sk(sk);
 	struct net *net = sock_net(sk);
@@ -2381,13 +2420,17 @@ static int __ip_mc_join_group(struct sock *sk, struct ip_mreqn *imr,
 	err = -ENOBUFS;
 	if (count >= READ_ONCE(net->ipv4.sysctl_igmp_max_memberships))
 		goto done;
-	iml = sock_kmalloc(sk, sizeof(*iml), GFP_KERNEL);
+	__unsafe {
+		iml = sock_kmalloc(sk, sizeof(*iml), GFP_KERNEL);
+	}
 	if (!iml)
 		goto done;
 
 	memcpy(&iml->multi, imr, sizeof(*imr));
 	iml->next_rcu = inet->mc_list;
-	iml->sflist = NULL;
+	__unsafe {
+		iml->sflist = NULL;
+	}
 	iml->sfmode = mode;
 	rcu_assign_pointer(inet->mc_list, iml);
 	____ip_mc_inc_group(in_dev, addr, mode, GFP_KERNEL);
@@ -2425,10 +2468,14 @@ static int ip_mc_leave_src(struct sock *sk, struct ip_mc_socklist *iml,
 	}
 	err = ip_mc_del_src(in_dev, &iml->multi.imr_multiaddr.s_addr,
 			iml->sfmode, psf->sl_count, psf->sl_addr, 0);
-	RCU_INIT_POINTER(iml->sflist, NULL);
+	__unsafe {
+		RCU_INIT_POINTER(iml->sflist, NULL);
+	}
 	/* decrease mem now to avoid the memleak warning */
 	atomic_sub(struct_size(psf, sl_addr, psf->sl_max), &sk->sk_omem_alloc);
-	kfree_rcu(psf, rcu);
+	__unsafe {
+		kfree_rcu(psf, rcu);
+	}
 	return err;
 }
 
@@ -2474,7 +2521,9 @@ int ip_mc_leave_group(struct sock *sk, struct ip_mreqn *imr)
 
 		/* decrease mem now to avoid the memleak warning */
 		atomic_sub(sizeof(*iml), &sk->sk_omem_alloc);
-		kfree_rcu(iml, rcu);
+		__unsafe {
+			kfree_rcu(iml, rcu);
+		}
 		return 0;
 	}
 out:
@@ -2573,16 +2622,24 @@ int ip_mc_source(int add, int omode, struct sock *sk, struct
 		goto done;
 	}
 	if (!psl || psl->sl_count == psl->sl_max) {
-		struct ip_sf_socklist *newpsl;
+		struct ip_sf_socklist *__bidi_indexable newpsl;
+		void *__single __safec_nullable raw;
 		int count = IP_SFBLOCK;
+		size_t sz;
 
 		if (psl)
 			count += psl->sl_max;
-		newpsl = sock_kmalloc(sk, struct_size(newpsl, sl_addr, count),
-				      GFP_KERNEL);
-		if (!newpsl) {
+		sz = struct_size(newpsl, sl_addr, count);
+		__unsafe {
+			raw = sock_kmalloc(sk, sz, GFP_KERNEL);
+		}
+		if (!raw) {
 			err = -ENOBUFS;
 			goto done;
+		}
+		__unsafe {
+			newpsl = __unsafe_forge_bidi_indexable(struct ip_sf_socklist *,
+							       raw, sz);
 		}
 		newpsl->sl_max = count;
 		newpsl->sl_count = count - IP_SFBLOCK;
@@ -2595,7 +2652,9 @@ int ip_mc_source(int add, int omode, struct sock *sk, struct
 		}
 		rcu_assign_pointer(pmc->sflist, newpsl);
 		if (psl)
-			kfree_rcu(psl, rcu);
+			__unsafe {
+				kfree_rcu(psl, rcu);
+			}
 		psl = newpsl;
 	}
 	rv = 1;	/* > 0 for insert logic below if sl_count is 0 */
@@ -2629,7 +2688,8 @@ int ip_mc_msfilter(struct sock *sk, struct ip_msfilter *msf, int ifindex)
 	struct ip_mc_socklist *pmc;
 	struct in_device *in_dev;
 	struct inet_sock *inet = inet_sk(sk);
-	struct ip_sf_socklist *newpsl, *psl;
+	struct ip_sf_socklist *__bidi_indexable __safec_nullable newpsl;
+	struct ip_sf_socklist *psl;
 	struct net *net = sock_net(sk);
 	int leavegroup = 0;
 
@@ -2667,22 +2727,37 @@ int ip_mc_msfilter(struct sock *sk, struct ip_msfilter *msf, int ifindex)
 		goto done;
 	}
 	if (msf->imsf_numsrc) {
-		newpsl = sock_kmalloc(sk, struct_size(newpsl, sl_addr,
-						      msf->imsf_numsrc),
-				      GFP_KERNEL);
-		if (!newpsl) {
+		size_t sz = struct_size(newpsl, sl_addr, msf->imsf_numsrc);
+		void *__single __safec_nullable raw;
+
+		__unsafe {
+			raw = sock_kmalloc(sk, sz, GFP_KERNEL);
+		}
+		if (!raw) {
 			err = -ENOBUFS;
 			goto done;
 		}
-		newpsl->sl_max = newpsl->sl_count = msf->imsf_numsrc;
-		memcpy(newpsl->sl_addr, msf->imsf_slist_flex,
-		       flex_array_size(msf, imsf_slist_flex, msf->imsf_numsrc));
-		err = ip_mc_add_src(in_dev, &msf->imsf_multiaddr,
-			msf->imsf_fmode, newpsl->sl_count, newpsl->sl_addr, 0);
+		__unsafe {
+			newpsl = __unsafe_forge_bidi_indexable(struct ip_sf_socklist *,
+							       raw, sz);
+		}
+		__unsafe {
+			newpsl->sl_max = newpsl->sl_count = msf->imsf_numsrc;
+		}
+		__unsafe {
+			memcpy(newpsl->sl_addr, msf->imsf_slist_flex,
+			       flex_array_size(msf, imsf_slist_flex, msf->imsf_numsrc));
+		}
+		__unsafe {
+			err = ip_mc_add_src(in_dev, &msf->imsf_multiaddr,
+				msf->imsf_fmode, newpsl->sl_count, newpsl->sl_addr, 0);
+		}
 		if (err) {
-			sock_kfree_s(sk, newpsl,
-				     struct_size(newpsl, sl_addr,
-						 newpsl->sl_max));
+			__unsafe {
+				sock_kfree_s(sk, newpsl,
+					     struct_size(newpsl, sl_addr,
+							 newpsl->sl_max));
+			}
 			goto done;
 		}
 	} else {
@@ -2703,7 +2778,9 @@ int ip_mc_msfilter(struct sock *sk, struct ip_msfilter *msf, int ifindex)
 	}
 	rcu_assign_pointer(pmc->sflist, newpsl);
 	if (psl)
-		kfree_rcu(psl, rcu);
+		__unsafe {
+			kfree_rcu(psl, rcu);
+		}
 	pmc->sfmode = msf->imsf_fmode;
 	err = 0;
 done:
@@ -2788,36 +2865,38 @@ int ip_mc_gsfget(struct sock *sk, struct group_filter *gsf,
 
 	ASSERT_RTNL();
 
-	psin = (struct sockaddr_in *)&gsf->gf_group;
-	if (psin->sin_family != AF_INET)
-		return -EINVAL;
-	addr = psin->sin_addr.s_addr;
-	if (!ipv4_is_multicast(addr))
-		return -EINVAL;
+	__unsafe {
+		psin = (struct sockaddr_in *)&gsf->gf_group;
+		if (psin->sin_family != AF_INET)
+			return -EINVAL;
+		addr = psin->sin_addr.s_addr;
+		if (!ipv4_is_multicast(addr))
+			return -EINVAL;
 
-	for_each_pmc_rtnl(inet, pmc) {
-		if (pmc->multi.imr_multiaddr.s_addr == addr &&
-		    pmc->multi.imr_ifindex == gsf->gf_interface)
-			break;
-	}
-	if (!pmc)		/* must have a prior join */
-		return -EADDRNOTAVAIL;
-	gsf->gf_fmode = pmc->sfmode;
-	psl = rtnl_dereference(pmc->sflist);
-	count = psl ? psl->sl_count : 0;
-	copycount = count < gsf->gf_numsrc ? count : gsf->gf_numsrc;
-	gsf->gf_numsrc = count;
-	for (i = 0; i < copycount; i++) {
-		struct sockaddr_storage ss;
+		for_each_pmc_rtnl(inet, pmc) {
+			if (pmc->multi.imr_multiaddr.s_addr == addr &&
+			    pmc->multi.imr_ifindex == gsf->gf_interface)
+				break;
+		}
+		if (!pmc)		/* must have a prior join */
+			return -EADDRNOTAVAIL;
+		gsf->gf_fmode = pmc->sfmode;
+		psl = rtnl_dereference(pmc->sflist);
+		count = psl ? psl->sl_count : 0;
+		copycount = count < gsf->gf_numsrc ? count : gsf->gf_numsrc;
+		gsf->gf_numsrc = count;
+		for (i = 0; i < copycount; i++) {
+			struct sockaddr_storage ss;
 
-		psin = (struct sockaddr_in *)&ss;
-		memset(&ss, 0, sizeof(ss));
-		psin->sin_family = AF_INET;
-		psin->sin_addr.s_addr = psl->sl_addr[i];
-		if (copy_to_sockptr_offset(optval, ss_offset,
-					   &ss, sizeof(ss)))
-			return -EFAULT;
-		ss_offset += sizeof(ss);
+			psin = (struct sockaddr_in *)&ss;
+			memset(&ss, 0, sizeof(ss));
+			psin->sin_family = AF_INET;
+			psin->sin_addr.s_addr = psl->sl_addr[i];
+			if (copy_to_sockptr_offset(optval, ss_offset,
+						   &ss, sizeof(ss)))
+				return -EFAULT;
+			ss_offset += sizeof(ss);
+		}
 	}
 	return 0;
 }
@@ -2876,24 +2955,40 @@ out:
 void ip_mc_drop_socket(struct sock *sk)
 {
 	struct inet_sock *inet = inet_sk(sk);
-	struct ip_mc_socklist *iml;
+	struct ip_mc_socklist *__safec_nullable iml;
 	struct net *net = sock_net(sk);
 
+#ifdef __SAFE_C__
+	__unsafe { iml = inet->mc_list; }
+	if (!iml)
+		return;
+#else
 	if (!inet->mc_list)
 		return;
+#endif
 
 	rtnl_lock();
-	while ((iml = rtnl_dereference(inet->mc_list)) != NULL) {
+	while ((iml = ({
+		struct ip_mc_socklist *__safec_nullable __iml;
+#ifdef __SAFE_C__
+		__unsafe { __iml = rtnl_dereference(inet->mc_list); }
+#else
+		__iml = rtnl_dereference(inet->mc_list);
+#endif
+		__iml;
+	})) != NULL) {
 		struct in_device *in_dev;
 
-		inet->mc_list = iml->next_rcu;
+		__unsafe { inet->mc_list = iml->next_rcu; }
 		in_dev = inetdev_by_index(net, iml->multi.imr_ifindex);
 		(void) ip_mc_leave_src(sk, iml, in_dev);
 		if (in_dev)
 			ip_mc_dec_group(in_dev, iml->multi.imr_multiaddr.s_addr);
 		/* decrease mem now to avoid the memleak warning */
 		atomic_sub(sizeof(*iml), &sk->sk_omem_alloc);
-		kfree_rcu(iml, rcu);
+		__unsafe {
+			kfree_rcu(iml, rcu);
+		}
 	}
 	rtnl_unlock();
 }
@@ -2902,7 +2997,7 @@ void ip_mc_drop_socket(struct sock *sk)
 int ip_check_mc_rcu(struct in_device *in_dev, __be32 mc_addr, __be32 src_addr, u8 proto)
 {
 	struct ip_mc_list *im;
-	struct ip_mc_list __rcu **mc_hash;
+	struct ip_mc_list __rcu **__safec_nullable mc_hash;
 	struct ip_sf_list *psf;
 	int rv = 0;
 
@@ -2946,35 +3041,41 @@ int ip_check_mc_rcu(struct in_device *in_dev, __be32 mc_addr, __be32 src_addr, u
 #if defined(CONFIG_PROC_FS)
 struct igmp_mc_iter_state {
 	struct seq_net_private p;
-	struct net_device *dev;
-	struct in_device *in_dev;
+	struct net_device *__safec_nullable dev;
+	struct in_device *__safec_nullable in_dev;
 };
 
-#define	igmp_mc_seq_private(seq)	((struct igmp_mc_iter_state *)(seq)->private)
+__unsafe static inline struct igmp_mc_iter_state *__single
+igmp_mc_seq_private(struct seq_file *seq)
+{
+	return seq->private;
+}
 
-static inline struct ip_mc_list *igmp_mc_get_first(struct seq_file *seq)
+static inline struct ip_mc_list *__safec_nullable igmp_mc_get_first(struct seq_file *seq)
 {
 	struct net *net = seq_file_net(seq);
-	struct ip_mc_list *im = NULL;
+	struct ip_mc_list *__safec_nullable im = NULL;
 	struct igmp_mc_iter_state *state = igmp_mc_seq_private(seq);
 
 	state->in_dev = NULL;
-	for_each_netdev_rcu(net, state->dev) {
-		struct in_device *in_dev;
+	__unsafe {
+		for_each_netdev_rcu(net, state->dev) {
+			struct in_device *in_dev;
 
-		in_dev = __in_dev_get_rcu(state->dev);
-		if (!in_dev)
-			continue;
-		im = rcu_dereference(in_dev->mc_list);
-		if (im) {
-			state->in_dev = in_dev;
-			break;
+			in_dev = __in_dev_get_rcu(state->dev);
+			if (!in_dev)
+				continue;
+			im = rcu_dereference(in_dev->mc_list);
+			if (im) {
+				state->in_dev = in_dev;
+				break;
+			}
 		}
 	}
 	return im;
 }
 
-static struct ip_mc_list *igmp_mc_get_next(struct seq_file *seq, struct ip_mc_list *im)
+static struct ip_mc_list *__safec_nullable igmp_mc_get_next(struct seq_file *seq, struct ip_mc_list *im)
 {
 	struct igmp_mc_iter_state *state = igmp_mc_seq_private(seq);
 
@@ -2993,31 +3094,38 @@ static struct ip_mc_list *igmp_mc_get_next(struct seq_file *seq, struct ip_mc_li
 	return im;
 }
 
-static struct ip_mc_list *igmp_mc_get_idx(struct seq_file *seq, loff_t pos)
+static struct ip_mc_list *__safec_nullable igmp_mc_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct ip_mc_list *im = igmp_mc_get_first(seq);
+	struct ip_mc_list *__safec_nullable im = igmp_mc_get_first(seq);
 	if (im)
 		while (pos && (im = igmp_mc_get_next(seq, im)) != NULL)
 			--pos;
 	return pos ? NULL : im;
 }
 
-static void *igmp_mc_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable igmp_mc_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(rcu)
 {
 	rcu_read_lock();
-	return *pos ? igmp_mc_get_idx(seq, *pos - 1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? igmp_mc_get_idx(seq, *pos - 1) :
+			      __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
-static void *igmp_mc_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable igmp_mc_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct ip_mc_list *im;
+	struct ip_mc_list *__safec_nullable im;
 	if (v == SEQ_START_TOKEN)
 		im = igmp_mc_get_first(seq);
 	else
-		im = igmp_mc_get_next(seq, v);
+		__unsafe {
+			im = igmp_mc_get_next(seq, v);
+		}
 	++*pos;
-	return im;
+	__unsafe {
+		return im;
+	}
 }
 
 static void igmp_mc_seq_stop(struct seq_file *seq, void *v)
@@ -3036,11 +3144,15 @@ static int igmp_mc_seq_show(struct seq_file *seq, void *v)
 		seq_puts(seq,
 			 "Idx\tDevice    : Count Querier\tGroup    Users Timer\tReporter\n");
 	else {
-		struct ip_mc_list *im = v;
+		struct ip_mc_list *__single im;
 		struct igmp_mc_iter_state *state = igmp_mc_seq_private(seq);
-		char   *querier;
+		const char *querier;
 		int tm_running;
 		long delta;
+
+		__unsafe {
+			im = v;
+		}
 
 #ifdef CONFIG_IP_MULTICAST
 		querier = IGMP_V1_SEEN(state->in_dev) ? "V1" :
@@ -3051,10 +3163,12 @@ static int igmp_mc_seq_show(struct seq_file *seq, void *v)
 #endif
 
 		if (rcu_access_pointer(state->in_dev->mc_list) == im) {
-			seq_printf(seq, "%d\t%-10s: %5d %7s\n",
-				   state->dev->ifindex, state->dev->name,
-				   READ_ONCE(state->in_dev->mc_count),
-				   querier);
+			__unsafe {
+				seq_printf(seq, "%d\t%-10s: %5d %7s\n",
+					   state->dev->ifindex, state->dev->name,
+					   READ_ONCE(state->in_dev->mc_count),
+					   querier);
+			}
 		}
 
 		tm_running = READ_ONCE(im->tm_running);
@@ -3078,50 +3192,59 @@ static const struct seq_operations igmp_mc_seq_ops = {
 
 struct igmp_mcf_iter_state {
 	struct seq_net_private p;
-	struct net_device *dev;
-	struct in_device *idev;
-	struct ip_mc_list *im;
+	struct net_device *__safec_nullable dev;
+	struct in_device *__safec_nullable idev;
+	struct ip_mc_list *__safec_nullable im;
 };
 
-#define igmp_mcf_seq_private(seq)	((struct igmp_mcf_iter_state *)(seq)->private)
+__unsafe static inline struct igmp_mcf_iter_state *__single
+igmp_mcf_seq_private(struct seq_file *seq)
+{
+	return seq->private;
+}
 
-static inline struct ip_sf_list *igmp_mcf_get_first(struct seq_file *seq)
+static inline struct ip_sf_list *__safec_nullable igmp_mcf_get_first(struct seq_file *seq)
 {
 	struct net *net = seq_file_net(seq);
-	struct ip_sf_list *psf = NULL;
-	struct ip_mc_list *im = NULL;
+	struct ip_sf_list *__safec_nullable psf = NULL;
+	struct ip_mc_list *__safec_nullable im = NULL;
 	struct igmp_mcf_iter_state *state = igmp_mcf_seq_private(seq);
 
 	state->idev = NULL;
 	state->im = NULL;
-	for_each_netdev_rcu(net, state->dev) {
-		struct in_device *idev;
-		idev = __in_dev_get_rcu(state->dev);
-		if (unlikely(!idev))
-			continue;
-		im = rcu_dereference(idev->mc_list);
-		if (likely(im)) {
-			spin_lock_bh(&im->lock);
-			psf = pmc_dereference(im->sources, im);
-			if (likely(psf)) {
-				state->im = im;
-				state->idev = idev;
-				break;
+	__unsafe {
+		for_each_netdev_rcu(net, state->dev) {
+			struct in_device *idev;
+
+			idev = __in_dev_get_rcu(state->dev);
+			if (unlikely(!idev))
+				continue;
+			im = rcu_dereference(idev->mc_list);
+			if (likely(im)) {
+				spin_lock_bh(&im->lock);
+				psf = pmc_dereference(im->sources, im);
+				if (likely(psf)) {
+					state->im = im;
+					state->idev = idev;
+					break;
+				}
+				spin_unlock_bh(&im->lock);
 			}
-			spin_unlock_bh(&im->lock);
 		}
 	}
 	return psf;
 }
 
-static struct ip_sf_list *igmp_mcf_get_next(struct seq_file *seq, struct ip_sf_list *psf)
+static struct ip_sf_list *__safec_nullable igmp_mcf_get_next(struct seq_file *seq, struct ip_sf_list *psf)
 {
 	struct igmp_mcf_iter_state *state = igmp_mcf_seq_private(seq);
 
 	psf = pmc_dereference(psf->sf_next, state->im);
 	while (!psf) {
-		spin_unlock_bh(&state->im->lock);
-		state->im = state->im->next;
+		__unsafe {
+			spin_unlock_bh(&state->im->lock);
+			state->im = state->im->next;
+		}
 		while (!state->im) {
 			state->dev = next_net_device_rcu(state->dev);
 			if (!state->dev) {
@@ -3133,38 +3256,47 @@ static struct ip_sf_list *igmp_mcf_get_next(struct seq_file *seq, struct ip_sf_l
 				continue;
 			state->im = rcu_dereference(state->idev->mc_list);
 		}
-		spin_lock_bh(&state->im->lock);
-		psf = pmc_dereference(state->im->sources, state->im);
+		__unsafe {
+			spin_lock_bh(&state->im->lock);
+			psf = pmc_dereference(state->im->sources, state->im);
+		}
 	}
 out:
 	return psf;
 }
 
-static struct ip_sf_list *igmp_mcf_get_idx(struct seq_file *seq, loff_t pos)
+static struct ip_sf_list *__safec_nullable igmp_mcf_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct ip_sf_list *psf = igmp_mcf_get_first(seq);
+	struct ip_sf_list *__safec_nullable psf = igmp_mcf_get_first(seq);
 	if (psf)
 		while (pos && (psf = igmp_mcf_get_next(seq, psf)) != NULL)
 			--pos;
 	return pos ? NULL : psf;
 }
 
-static void *igmp_mcf_seq_start(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable igmp_mcf_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(rcu)
 {
 	rcu_read_lock();
-	return *pos ? igmp_mcf_get_idx(seq, *pos - 1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? igmp_mcf_get_idx(seq, *pos - 1) :
+			      __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
-static void *igmp_mcf_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable igmp_mcf_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct ip_sf_list *psf;
+	struct ip_sf_list *__safec_nullable psf;
 	if (v == SEQ_START_TOKEN)
 		psf = igmp_mcf_get_first(seq);
 	else
-		psf = igmp_mcf_get_next(seq, v);
+		__unsafe {
+			psf = igmp_mcf_get_next(seq, v);
+		}
 	++*pos;
-	return psf;
+	__unsafe {
+		return psf;
+	}
 }
 
 static void igmp_mcf_seq_stop(struct seq_file *seq, void *v)
@@ -3182,20 +3314,25 @@ static void igmp_mcf_seq_stop(struct seq_file *seq, void *v)
 
 static int igmp_mcf_seq_show(struct seq_file *seq, void *v)
 {
-	struct ip_sf_list *psf = v;
+	struct ip_sf_list *__single psf;
 	struct igmp_mcf_iter_state *state = igmp_mcf_seq_private(seq);
 
+	__unsafe {
+		psf = v;
+	}
 	if (v == SEQ_START_TOKEN) {
 		seq_puts(seq, "Idx Device        MCA        SRC    INC    EXC\n");
 	} else {
-		seq_printf(seq,
-			   "%3d %6.6s 0x%08x "
-			   "0x%08x %6lu %6lu\n",
-			   state->dev->ifindex, state->dev->name,
-			   ntohl(state->im->multiaddr),
-			   ntohl(psf->sf_inaddr),
-			   psf->sf_count[MCAST_INCLUDE],
-			   psf->sf_count[MCAST_EXCLUDE]);
+		__unsafe {
+			seq_printf(seq,
+				   "%3d %6.6s 0x%08x "
+				   "0x%08x %6lu %6lu\n",
+				   state->dev->ifindex, state->dev->name,
+				   ntohl(state->im->multiaddr),
+				   ntohl(psf->sf_inaddr),
+				   psf->sf_count[MCAST_INCLUDE],
+				   psf->sf_count[MCAST_EXCLUDE]);
+		}
 	}
 	return 0;
 }
@@ -3212,14 +3349,16 @@ static int __net_init igmp_net_init(struct net *net)
 	struct proc_dir_entry *pde;
 	int err;
 
-	pde = proc_create_net("igmp", 0444, net->proc_net, &igmp_mc_seq_ops,
-			sizeof(struct igmp_mc_iter_state));
-	if (!pde)
-		goto out_igmp;
-	pde = proc_create_net("mcfilter", 0444, net->proc_net,
-			&igmp_mcf_seq_ops, sizeof(struct igmp_mcf_iter_state));
-	if (!pde)
-		goto out_mcfilter;
+	__unsafe {
+		pde = proc_create_net("igmp", 0444, net->proc_net, &igmp_mc_seq_ops,
+				sizeof(struct igmp_mc_iter_state));
+		if (!pde)
+			goto out_igmp;
+		pde = proc_create_net("mcfilter", 0444, net->proc_net,
+				&igmp_mcf_seq_ops, sizeof(struct igmp_mcf_iter_state));
+		if (!pde)
+			goto out_mcfilter;
+	}
 	err = inet_ctl_sock_create(&net->ipv4.mc_autojoin_sk, AF_INET,
 				   SOCK_DGRAM, 0, net);
 	if (err < 0) {
@@ -3254,8 +3393,12 @@ static struct pernet_operations igmp_net_ops = {
 static int igmp_netdev_event(struct notifier_block *this,
 			     unsigned long event, void *ptr)
 {
-	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+	struct net_device *dev;
 	struct in_device *in_dev;
+
+	__unsafe {
+		dev = netdev_notifier_info_to_dev(ptr);
+	}
 
 	switch (event) {
 	case NETDEV_RESEND_IGMP:

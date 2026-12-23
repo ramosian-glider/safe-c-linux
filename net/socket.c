@@ -137,9 +137,9 @@ static ssize_t sock_splice_read(struct file *file, loff_t *ppos,
 static void sock_splice_eof(struct file *file);
 
 #ifdef CONFIG_PROC_FS
-static void sock_show_fdinfo(struct seq_file *m, struct file *f)
+__unsafe static void sock_show_fdinfo(struct seq_file *m, struct file *f)
 {
-	struct socket *sock = f->private_data;
+	struct socket *__single sock = f->private_data;
 	const struct proto_ops *ops = READ_ONCE(sock->ops);
 
 	if (ops->show_fdinfo)
@@ -227,7 +227,7 @@ static const char * const pf_family_names[] = {
  */
 
 static DEFINE_SPINLOCK(net_family_lock);
-static const struct net_proto_family __rcu *net_families[NPROTO] __read_mostly;
+static const struct net_proto_family __rcu *__safec_nullable net_families[NPROTO] __read_mostly;
 
 /*
  * Support routines.
@@ -246,7 +246,7 @@ static const struct net_proto_family __rcu *net_families[NPROTO] __read_mostly;
  *	invalid addresses -EFAULT is returned. On a success 0 is returned.
  */
 
-int move_addr_to_kernel(void __user *uaddr, int ulen, struct sockaddr_storage *kaddr)
+__unsafe int move_addr_to_kernel(void __user *uaddr, int ulen, struct sockaddr_storage *kaddr)
 {
 	if (ulen < 0 || ulen > sizeof(struct sockaddr_storage))
 		return -EINVAL;
@@ -274,7 +274,7 @@ int move_addr_to_kernel(void __user *uaddr, int ulen, struct sockaddr_storage *k
  *	specified. Zero is returned for a success.
  */
 
-static int move_addr_to_user(struct sockaddr_storage *kaddr, int klen,
+__unsafe static int move_addr_to_user(struct sockaddr_storage *kaddr, int klen,
 			     void __user *uaddr, int __user *ulen)
 {
 	int len;
@@ -308,7 +308,7 @@ efault_end:
 	return -EFAULT;
 }
 
-static struct kmem_cache *sock_inode_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable sock_inode_cachep __ro_after_init;
 
 static struct simple_xattr_cache sockfs_xa_cache;
 
@@ -323,9 +323,9 @@ static struct sockfs_inode *SOCKFS_I(struct inode *inode)
 	return container_of(inode, struct sockfs_inode, vfs_inode);
 }
 
-static struct inode *sock_alloc_inode(struct super_block *sb)
+__unsafe static struct inode *__safec_nullable sock_alloc_inode(struct super_block *sb)
 {
-	struct sockfs_inode *si;
+	struct sockfs_inode *__single si;
 
 	si = alloc_inode_sb(sb, sock_inode_cachep, GFP_KERNEL);
 	if (!si)
@@ -354,14 +354,14 @@ static void sock_evict_inode(struct inode *inode)
 	clear_inode(inode);
 }
 
-static void sock_free_inode(struct inode *inode)
+__unsafe static void sock_free_inode(struct inode *inode)
 {
 	struct sockfs_inode *si = SOCKFS_I(inode);
 
 	kmem_cache_free(sock_inode_cachep, si);
 }
 
-static void init_once(void *foo)
+__unsafe static void init_once(void *foo)
 {
 	struct sockfs_inode *si = (struct sockfs_inode *)foo;
 
@@ -400,7 +400,7 @@ static const struct dentry_operations sockfs_dentry_operations = {
 	.d_dname  = sockfs_dname,
 };
 
-static int sockfs_xattr_get(const struct xattr_handler *handler,
+__unsafe static int sockfs_xattr_get(const struct xattr_handler *handler,
 			    struct dentry *dentry, struct inode *inode,
 			    const char *suffix, void *value, size_t size)
 {
@@ -478,7 +478,7 @@ static const struct xattr_handler sockfs_user_xattr_handler = {
  *
  * Return: length of the value on success, a negative errno on error.
  */
-int sock_read_xattr(struct socket *sock, const char *name, void *value, size_t size)
+__unsafe int sock_read_xattr(struct socket *sock, const char *name, void *value, size_t size)
 {
 	struct file *file = sock->file;
 	struct sockfs_inode *si;
@@ -490,14 +490,14 @@ int sock_read_xattr(struct socket *sock, const char *name, void *value, size_t s
 	return simple_xattr_get(&sockfs_xa_cache, &si->xattrs, name, value, size);
 }
 
-static const struct xattr_handler * const sockfs_xattr_handlers[] = {
+static const struct xattr_handler *__safec_nullable const sockfs_xattr_handlers[] = {
 	&sockfs_xattr_handler,
 	&sockfs_security_xattr_handler,
 	&sockfs_user_xattr_handler,
 	NULL
 };
 
-static int sockfs_init_fs_context(struct fs_context *fc)
+__unsafe static int sockfs_init_fs_context(struct fs_context *fc)
 {
 	struct pseudo_fs_context *ctx = init_pseudo(fc, SOCKFS_MAGIC);
 	if (!ctx)
@@ -508,7 +508,7 @@ static int sockfs_init_fs_context(struct fs_context *fc)
 	return 0;
 }
 
-static struct vfsmount *sock_mnt __read_mostly;
+static struct vfsmount *__safec_nullable sock_mnt __read_mostly;
 
 static struct file_system_type sock_fs_type = {
 	.name =		"sockfs",
@@ -547,7 +547,7 @@ static struct file_system_type sock_fs_type = {
  *	This function uses GFP_KERNEL internally.
  */
 
-struct file *sock_alloc_file(struct socket *sock, int flags, const char *dname)
+__unsafe struct file *sock_alloc_file(struct socket *sock, int flags, const char *dname)
 {
 	struct file *file;
 
@@ -601,7 +601,7 @@ static int sock_map_fd(struct socket *sock, int flags)
  *	On failure returns %NULL.
  */
 
-struct socket *sock_from_file(struct file *file)
+__unsafe struct socket *sock_from_file(struct file *file)
 {
 	if (likely(file->f_op == &socket_file_ops))
 		return file->private_data;	/* set in sock_alloc_file */
@@ -623,10 +623,10 @@ EXPORT_SYMBOL(sock_from_file);
  *	On a success the socket object pointer is returned.
  */
 
-struct socket *sockfd_lookup(int fd, int *err)
+__unsafe struct socket *sockfd_lookup(int fd, int *err)
 {
 	struct file *file;
-	struct socket *sock;
+	struct socket *__single sock;
 
 	file = fget(fd);
 	if (!file) {
@@ -655,7 +655,10 @@ static ssize_t sockfs_listxattr(struct dentry *dentry, char *buffer,
 
 	used = len;
 	if (buffer) {
-		buffer += len;
+		__unsafe {
+			buffer = __unsafe_forge_single(char *,
+						       (char *__unsafe_indexable)buffer + len);
+		}
 		size -= len;
 	}
 
@@ -702,10 +705,10 @@ static const struct inode_operations sockfs_inode_ops = {
  *	NULL is returned. This functions uses GFP_KERNEL internally.
  */
 
-struct socket *sock_alloc(void)
+__unsafe struct socket *sock_alloc(void)
 {
 	struct inode *inode;
-	struct socket *sock;
+	struct socket *__single sock;
 
 	inode = new_inode_pseudo(sock_mnt->mnt_sb);
 	if (!inode)
@@ -723,7 +726,7 @@ struct socket *sock_alloc(void)
 }
 EXPORT_SYMBOL(sock_alloc);
 
-static void __sock_release(struct socket *sock, struct inode *inode)
+__unsafe static void __sock_release(struct socket *sock, struct inode *inode)
 {
 	const struct proto_ops *ops = READ_ONCE(sock->ops);
 
@@ -826,7 +829,7 @@ static int __sock_sendmsg(struct socket *sock, struct msghdr *msg)
  *	Sends @msg through @sock, passing through LSM.
  *	Returns the number of bytes sent, or an error code.
  */
-int sock_sendmsg(struct socket *sock, struct msghdr *msg)
+__unsafe int sock_sendmsg(struct socket *sock, struct msghdr *msg)
 {
 	struct sockaddr_storage *save_addr = (struct sockaddr_storage *)msg->msg_name;
 	struct sockaddr_storage address;
@@ -866,7 +869,7 @@ int kernel_sendmsg(struct socket *sock, struct msghdr *msg,
 }
 EXPORT_SYMBOL(kernel_sendmsg);
 
-static bool skb_is_err_queue(const struct sk_buff *skb)
+__unsafe static bool skb_is_err_queue(const struct sk_buff *skb)
 {
 	/* Error-queue skbs are marked as PACKET_OUTGOING in
 	 * skb_set_err_queue() and use the destructor installed by
@@ -935,7 +938,7 @@ static void put_ts_pktinfo(struct msghdr *msg, struct sk_buff *skb,
 		 sizeof(ts_pktinfo), &ts_pktinfo);
 }
 
-bool skb_has_tx_timestamp(struct sk_buff *skb, const struct sock *sk)
+__unsafe bool skb_has_tx_timestamp(struct sk_buff *skb, const struct sock *sk)
 {
 	const struct sock_exterr_skb *serr = SKB_EXT_ERR(skb);
 	u32 tsflags = READ_ONCE(sk->sk_tsflags);
@@ -984,7 +987,7 @@ int skb_get_tx_timestamp(struct sk_buff *skb, struct sock *sk,
 /*
  * called from sock_recv_timestamp() if sock_flag(sk, SOCK_RCVTSTAMP)
  */
-void __sock_recv_timestamp(struct msghdr *msg, struct sock *sk,
+__unsafe void __sock_recv_timestamp(struct msghdr *msg, struct sock *sk,
 	struct sk_buff *skb)
 {
 	int need_software_tstamp = sock_flag(sk, SOCK_RCVTSTAMP);
@@ -1202,11 +1205,11 @@ int kernel_recvmsg(struct socket *sock, struct msghdr *msg,
 }
 EXPORT_SYMBOL(kernel_recvmsg);
 
-static ssize_t sock_splice_read(struct file *file, loff_t *ppos,
+__unsafe static ssize_t sock_splice_read(struct file *file, loff_t *ppos,
 				struct pipe_inode_info *pipe, size_t len,
 				unsigned int flags)
 {
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 	const struct proto_ops *ops;
 
 	ops = READ_ONCE(sock->ops);
@@ -1216,9 +1219,9 @@ static ssize_t sock_splice_read(struct file *file, loff_t *ppos,
 	return ops->splice_read(sock, ppos, pipe, len, flags);
 }
 
-static void sock_splice_eof(struct file *file)
+__unsafe static void sock_splice_eof(struct file *file)
 {
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 	const struct proto_ops *ops;
 
 	ops = READ_ONCE(sock->ops);
@@ -1226,10 +1229,10 @@ static void sock_splice_eof(struct file *file)
 		ops->splice_eof(sock);
 }
 
-static ssize_t sock_read_iter(struct kiocb *iocb, struct iov_iter *to)
+__unsafe static ssize_t sock_read_iter(struct kiocb *iocb, struct iov_iter *to)
 {
 	struct file *file = iocb->ki_filp;
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 	struct msghdr msg = {.msg_iter = *to};
 	ssize_t res;
 
@@ -1247,10 +1250,10 @@ static ssize_t sock_read_iter(struct kiocb *iocb, struct iov_iter *to)
 	return res;
 }
 
-static ssize_t sock_write_iter(struct kiocb *iocb, struct iov_iter *from)
+__unsafe static ssize_t sock_write_iter(struct kiocb *iocb, struct iov_iter *from)
 {
 	struct file *file = iocb->ki_filp;
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 	struct msghdr msg = {.msg_iter = *from};
 	ssize_t res;
 
@@ -1277,7 +1280,7 @@ static ssize_t sock_write_iter(struct kiocb *iocb, struct iov_iter *from)
  */
 
 static DEFINE_MUTEX(br_ioctl_mutex);
-static int (*br_ioctl_hook)(struct net *net, unsigned int cmd,
+static int (*__safec_nullable br_ioctl_hook)(struct net *net, unsigned int cmd,
 			    void __user *uarg);
 
 void brioctl_set(int (*hook)(struct net *net, unsigned int cmd,
@@ -1289,7 +1292,7 @@ void brioctl_set(int (*hook)(struct net *net, unsigned int cmd,
 }
 EXPORT_SYMBOL(brioctl_set);
 
-int br_ioctl_call(struct net *net, unsigned int cmd, void __user *uarg)
+__unsafe int br_ioctl_call(struct net *net, unsigned int cmd, void __user *uarg)
 {
 	int err = -ENOPKG;
 
@@ -1305,7 +1308,7 @@ int br_ioctl_call(struct net *net, unsigned int cmd, void __user *uarg)
 }
 
 static DEFINE_MUTEX(vlan_ioctl_mutex);
-static int (*vlan_ioctl_hook) (struct net *, void __user *arg);
+static int (*__safec_nullable vlan_ioctl_hook) (struct net *, void __user *arg);
 
 void vlan_ioctl_set(int (*hook) (struct net *, void __user *))
 {
@@ -1322,8 +1325,10 @@ static long sock_do_ioctl(struct net *net, struct socket *sock,
 	struct ifreq ifr;
 	bool need_copyout;
 	int err;
-	void __user *argp = (void __user *)arg;
-	void __user *data;
+	void __user *__single argp;
+	void __user *__single data;
+
+	__unsafe { argp = __unsafe_forge_single(void __user *, arg); }
 
 	err = ops->ioctl(sock, cmd, arg);
 
@@ -1352,12 +1357,12 @@ static long sock_do_ioctl(struct net *net, struct socket *sock,
  *	what to do with it - that's up to the protocol still.
  */
 
-static long sock_ioctl(struct file *file, unsigned cmd, unsigned long arg)
+__unsafe static long sock_ioctl(struct file *file, unsigned cmd, unsigned long arg)
 {
 	const struct proto_ops  *ops;
-	struct socket *sock;
+	struct socket *__single sock;
 	struct sock *sk;
-	void __user *argp = (void __user *)arg;
+	void __user *__single argp = __unsafe_forge_single(void __user *, arg);
 	int pid, err;
 	struct net *net;
 
@@ -1367,7 +1372,7 @@ static long sock_ioctl(struct file *file, unsigned cmd, unsigned long arg)
 	net = sock_net(sk);
 	if (unlikely(cmd >= SIOCDEVPRIVATE && cmd <= (SIOCDEVPRIVATE + 15))) {
 		struct ifreq ifr;
-		void __user *data;
+		void __user *__single data;
 		bool need_copyout;
 		if (get_user_ifreq(&ifr, &data, argp))
 			return -EFAULT;
@@ -1465,7 +1470,7 @@ static long sock_ioctl(struct file *file, unsigned cmd, unsigned long arg)
  *	This function internally uses GFP_KERNEL.
  */
 
-int sock_create_lite(int family, int type, int protocol, struct socket **res)
+__unsafe int sock_create_lite(int family, int type, int protocol, struct socket **res)
 {
 	int err;
 	struct socket *sock = NULL;
@@ -1496,9 +1501,9 @@ out_release:
 EXPORT_SYMBOL(sock_create_lite);
 
 /* No kernel lock held - perfect */
-static __poll_t sock_poll(struct file *file, poll_table *wait)
+__unsafe static __poll_t sock_poll(struct file *file, poll_table *wait)
 {
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 	const struct proto_ops *ops = READ_ONCE(sock->ops);
 	__poll_t events = poll_requested_events(wait), flag = 0;
 
@@ -1517,9 +1522,9 @@ static __poll_t sock_poll(struct file *file, poll_table *wait)
 	return ops->poll(file, sock, wait) | flag;
 }
 
-static int sock_mmap(struct file *file, struct vm_area_struct *vma)
+__unsafe static int sock_mmap(struct file *file, struct vm_area_struct *vma)
 {
-	struct socket *sock = file->private_data;
+	struct socket *__single sock = file->private_data;
 
 	return READ_ONCE(sock->ops)->mmap(file, sock, vma);
 }
@@ -1541,9 +1546,9 @@ static int sock_close(struct inode *inode, struct file *filp)
  *	   or under socket lock
  */
 
-static int sock_fasync(int fd, struct file *filp, int on)
+__unsafe static int sock_fasync(int fd, struct file *filp, int on)
 {
-	struct socket *sock = filp->private_data;
+	struct socket *__single sock = filp->private_data;
 	struct sock *sk = sock->sk;
 	struct socket_wq *wq = &sock->wq;
 
@@ -1605,12 +1610,12 @@ EXPORT_SYMBOL(sock_wake_async);
  *	This function internally uses GFP_KERNEL.
  */
 
-int __sock_create(struct net *net, int family, int type, int protocol,
+__unsafe int __sock_create(struct net *net, int family, int type, int protocol,
 			 struct socket **res, int kern)
 {
 	int err;
-	struct socket *sock;
-	const struct net_proto_family *pf;
+	struct socket *__single sock;
+	const struct net_proto_family *__safec_nullable pf;
 
 	/*
 	 *      Check protocol is in range
@@ -1756,9 +1761,9 @@ int sock_create_kern(struct net *net, int family, int type, int protocol, struct
 }
 EXPORT_SYMBOL(sock_create_kern);
 
-static struct socket *__sys_socket_create(int family, int type, int protocol)
+__unsafe static struct socket *__sys_socket_create(int family, int type, int protocol)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	int retval;
 
 	/* Check the SOCK_* constants for consistency.  */
@@ -1778,9 +1783,9 @@ static struct socket *__sys_socket_create(int family, int type, int protocol)
 	return sock;
 }
 
-struct file *__sys_socket_file(int family, int type, int protocol)
+__unsafe struct file *__sys_socket_file(int family, int type, int protocol)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	int flags;
 
 	sock = __sys_socket_create(family, type, protocol);
@@ -1804,6 +1809,13 @@ struct file *__sys_socket_file(int family, int type, int protocol)
  *	function might eventually be.
  */
 
+#ifdef __SAFE_C__
+#undef __bpf_hook_start
+#define __bpf_hook_start()
+#undef __bpf_hook_end
+#define __bpf_hook_end()
+#endif
+
 __bpf_hook_start();
 
 __weak noinline int update_socket_protocol(int family, int type, int protocol)
@@ -1815,7 +1827,7 @@ __bpf_hook_end();
 
 int __sys_socket(int family, int type, int protocol)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	int flags;
 
 	sock = __sys_socket_create(family, type,
@@ -1839,9 +1851,9 @@ SYSCALL_DEFINE3(socket, int, family, int, type, int, protocol)
  *	Create a pair of connected sockets.
  */
 
-int __sys_socketpair(int family, int type, int protocol, int __user *usockvec)
+__unsafe int __sys_socketpair(int family, int type, int protocol, int __user *usockvec)
 {
-	struct socket *sock1, *sock2;
+	struct socket *__single sock1, *__single sock2;
 	int fd1, fd2, err;
 	struct file *newfile1, *newfile2;
 	int flags;
@@ -1909,9 +1921,13 @@ int __sys_socketpair(int family, int type, int protocol, int __user *usockvec)
 	}
 
 	/* Publish the descriptors now that it shouldn't fail. */
-	err = put_user(fd1, &usockvec[0]);
-	if (!err)
-		err = put_user(fd2, &usockvec[1]);
+	{
+		int __user *__unsafe_indexable uv =
+			(int __user *__unsafe_indexable)usockvec;
+		err = put_user(fd1, &uv[0]);
+		if (!err)
+			err = put_user(fd2, &uv[1]);
+	}
 	if (err) {
 		fput(newfile2);
 		fput(newfile1);
@@ -1936,7 +1952,7 @@ SYSCALL_DEFINE4(socketpair, int, family, int, type, int, protocol,
 	return __sys_socketpair(family, type, protocol, usockvec);
 }
 
-int __sys_bind_socket(struct socket *sock, struct sockaddr_storage *address,
+__unsafe int __sys_bind_socket(struct socket *sock, struct sockaddr_storage *address,
 		      int addrlen)
 {
 	int err;
@@ -1960,7 +1976,7 @@ int __sys_bind_socket(struct socket *sock, struct sockaddr_storage *address,
 
 int __sys_bind(int fd, struct sockaddr __user *umyaddr, int addrlen)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	struct sockaddr_storage address;
 	CLASS(fd, f)(fd);
 	int err;
@@ -2005,7 +2021,7 @@ int __sys_listen_socket(struct socket *sock, int backlog)
 int __sys_listen(int fd, int backlog)
 {
 	CLASS(fd, f)(fd);
-	struct socket *sock;
+	struct socket *__single sock;
 
 	if (fd_empty(f))
 		return -EBADF;
@@ -2021,7 +2037,7 @@ SYSCALL_DEFINE2(listen, int, fd, int, backlog)
 	return __sys_listen(fd, backlog);
 }
 
-struct file *do_accept(struct file *file, struct proto_accept_arg *arg,
+__unsafe struct file *do_accept(struct file *file, struct proto_accept_arg *arg,
 		       struct sockaddr __user *upeer_sockaddr,
 		       int __user *upeer_addrlen, int flags)
 {
@@ -2130,7 +2146,7 @@ SYSCALL_DEFINE3(accept, int, fd, struct sockaddr __user *, upeer_sockaddr,
 	return __sys_accept4(fd, upeer_sockaddr, upeer_addrlen, 0);
 }
 
-int connect_socket(struct socket *sock, struct sockaddr_storage *address,
+__unsafe int connect_socket(struct socket *sock, struct sockaddr_storage *address,
 		   int addrlen, int flags)
 {
 	int err;
@@ -2159,7 +2175,7 @@ int connect_socket(struct socket *sock, struct sockaddr_storage *address,
 int __sys_connect_file(struct file *file, struct sockaddr_storage *address,
 		       int addrlen, int file_flags)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 
 	sock = sock_from_file(file);
 	if (!sock)
@@ -2191,7 +2207,7 @@ SYSCALL_DEFINE3(connect, int, fd, struct sockaddr __user *, uservaddr,
 	return __sys_connect(fd, uservaddr, addrlen);
 }
 
-int do_getsockname(struct socket *sock, int peer,
+__unsafe int do_getsockname(struct socket *sock, int peer,
 		   struct sockaddr __user *usockaddr, int __user *usockaddr_len)
 {
 	struct sockaddr_storage address;
@@ -2217,7 +2233,7 @@ int do_getsockname(struct socket *sock, int peer,
 int __sys_getsockname(int fd, struct sockaddr __user *usockaddr,
 		      int __user *usockaddr_len, int peer)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	CLASS(fd, f)(fd);
 
 	if (fd_empty(f))
@@ -2245,10 +2261,10 @@ SYSCALL_DEFINE3(getpeername, int, fd, struct sockaddr __user *, usockaddr,
  *	space and check the user space data area is readable before invoking
  *	the protocol.
  */
-int __sys_sendto(int fd, void __user *buff, size_t len, unsigned int flags,
+__unsafe int __sys_sendto(int fd, void __user *buff, size_t len, unsigned int flags,
 		 struct sockaddr __user *addr,  int addr_len)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	struct sockaddr_storage address;
 	int err;
 	struct msghdr msg;
@@ -2305,7 +2321,7 @@ SYSCALL_DEFINE4(send, int, fd, void __user *, buff, size_t, len,
  *	sender. We verify the buffers are writable and if needed move the
  *	sender address from kernel to user space.
  */
-int __sys_recvfrom(int fd, void __user *ubuf, size_t size, unsigned int flags,
+__unsafe int __sys_recvfrom(int fd, void __user *ubuf, size_t size, unsigned int flags,
 		   struct sockaddr __user *addr, int __user *addr_len)
 {
 	struct sockaddr_storage address;
@@ -2313,7 +2329,7 @@ int __sys_recvfrom(int fd, void __user *ubuf, size_t size, unsigned int flags,
 		/* Save some cycles and don't copy the address if not needed */
 		.msg_name = addr ? (struct sockaddr *)&address : NULL,
 	};
-	struct socket *sock;
+	struct socket *__single sock;
 	int err, err2;
 
 	err = import_ubuf(ITER_DEST, ubuf, size, &msg.msg_iter);
@@ -2412,7 +2428,7 @@ int __sys_setsockopt(int fd, int level, int optname, char __user *user_optval,
 {
 	sockptr_t optval = USER_SOCKPTR(user_optval);
 	bool compat = in_compat_syscall();
-	struct socket *sock;
+	struct socket *__single sock;
 	CLASS(fd, f)(fd);
 
 	if (fd_empty(f))
@@ -2465,7 +2481,7 @@ int sockptr_to_sockopt(sockopt_t *opt, sockptr_t optval,
 	return 0;
 }
 
-int do_sock_getsockopt(struct socket *sock, bool compat, int level,
+__unsafe int do_sock_getsockopt(struct socket *sock, bool compat, int level,
 		       int optname, sockptr_t optval, sockptr_t optlen)
 {
 	int max_optlen __maybe_unused = 0;
@@ -2524,7 +2540,7 @@ EXPORT_SYMBOL(do_sock_getsockopt);
 int __sys_getsockopt(int fd, int level, int optname, char __user *optval,
 		int __user *optlen)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	CLASS(fd, f)(fd);
 
 	if (fd_empty(f))
@@ -2560,7 +2576,7 @@ int __sys_shutdown_sock(struct socket *sock, int how)
 
 int __sys_shutdown(int fd, int how)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	CLASS(fd, f)(fd);
 
 	if (fd_empty(f))
@@ -2589,7 +2605,7 @@ struct used_address {
 	unsigned int name_len;
 };
 
-int __copy_msghdr(struct msghdr *kmsg,
+__unsafe int __copy_msghdr(struct msghdr *kmsg,
 		  struct user_msghdr *msg,
 		  struct sockaddr __user **save_addr)
 {
@@ -2634,7 +2650,7 @@ int __copy_msghdr(struct msghdr *kmsg,
 	return 0;
 }
 
-static int copy_msghdr_from_user(struct msghdr *kmsg,
+__unsafe static int copy_msghdr_from_user(struct msghdr *kmsg,
 				 struct user_msghdr __user *umsg,
 				 struct sockaddr __user **save_addr,
 				 struct iovec **iov)
@@ -2655,14 +2671,14 @@ static int copy_msghdr_from_user(struct msghdr *kmsg,
 	return err < 0 ? err : 0;
 }
 
-static int ____sys_sendmsg(struct socket *sock, struct msghdr *msg_sys,
+__unsafe static int ____sys_sendmsg(struct socket *sock, struct msghdr *msg_sys,
 			   unsigned int flags, struct used_address *used_address,
 			   unsigned int allowed_msghdr_flags)
 {
 	unsigned char ctl[sizeof(struct cmsghdr) + 20]
 				__aligned(sizeof(__kernel_size_t));
 	/* 20 is size of ipv6_pktinfo */
-	unsigned char *ctl_buf = ctl;
+	unsigned char *__single ctl_buf = ctl;
 	int ctl_len;
 	ssize_t err;
 
@@ -2729,7 +2745,7 @@ out:
 	return err;
 }
 
-static int sendmsg_copy_msghdr(struct msghdr *msg,
+__unsafe static int sendmsg_copy_msghdr(struct msghdr *msg,
 			       struct user_msghdr __user *umsg, unsigned flags,
 			       struct iovec **iov)
 {
@@ -2749,13 +2765,13 @@ static int sendmsg_copy_msghdr(struct msghdr *msg,
 	return 0;
 }
 
-static int ___sys_sendmsg(struct socket *sock, struct user_msghdr __user *msg,
+__unsafe static int ___sys_sendmsg(struct socket *sock, struct user_msghdr __user *msg,
 			 struct msghdr *msg_sys, unsigned int flags,
 			 struct used_address *used_address,
 			 unsigned int allowed_msghdr_flags)
 {
 	struct sockaddr_storage address;
-	struct iovec iovstack[UIO_FASTIOV], *iov = iovstack;
+	struct iovec iovstack[UIO_FASTIOV], *__single iov = iovstack;
 	ssize_t err;
 
 	msg_sys->msg_name = &address;
@@ -2782,11 +2798,11 @@ long __sys_sendmsg_sock(struct socket *sock, struct msghdr *msg,
 	return ____sys_sendmsg(sock, msg, flags, NULL, 0);
 }
 
-long __sys_sendmsg(int fd, struct user_msghdr __user *msg, unsigned int flags,
+__unsafe long __sys_sendmsg(int fd, struct user_msghdr __user *msg, unsigned int flags,
 		   bool forbid_cmsg_compat)
 {
 	struct msghdr msg_sys;
-	struct socket *sock;
+	struct socket *__single sock;
 
 	if (forbid_cmsg_compat && (flags & MSG_CMSG_COMPAT))
 		return -EINVAL;
@@ -2811,11 +2827,11 @@ SYSCALL_DEFINE3(sendmsg, int, fd, struct user_msghdr __user *, msg, unsigned int
  *	Linux sendmmsg interface
  */
 
-int __sys_sendmmsg(int fd, struct mmsghdr __user *mmsg, unsigned int vlen,
+__unsafe int __sys_sendmmsg(int fd, struct mmsghdr __user *mmsg, unsigned int vlen,
 		   unsigned int flags, bool forbid_cmsg_compat)
 {
 	int err, datagrams;
-	struct socket *sock;
+	struct socket *__single sock;
 	struct mmsghdr __user *entry;
 	struct compat_mmsghdr __user *compat_entry;
 	struct msghdr msg_sys;
@@ -2886,7 +2902,7 @@ SYSCALL_DEFINE4(sendmmsg, int, fd, struct mmsghdr __user *, mmsg,
 	return __sys_sendmmsg(fd, mmsg, vlen, flags, true);
 }
 
-static int recvmsg_copy_msghdr(struct msghdr *msg,
+__unsafe static int recvmsg_copy_msghdr(struct msghdr *msg,
 			       struct user_msghdr __user *umsg, unsigned flags,
 			       struct sockaddr __user **uaddr,
 			       struct iovec **iov)
@@ -2907,7 +2923,7 @@ static int recvmsg_copy_msghdr(struct msghdr *msg,
 	return 0;
 }
 
-static int ____sys_recvmsg(struct socket *sock, struct msghdr *msg_sys,
+__unsafe static int ____sys_recvmsg(struct socket *sock, struct msghdr *msg_sys,
 			   struct user_msghdr __user *msg,
 			   struct sockaddr __user *uaddr,
 			   unsigned int flags, int nosec)
@@ -2960,12 +2976,12 @@ out:
 	return err;
 }
 
-static int ___sys_recvmsg(struct socket *sock, struct user_msghdr __user *msg,
+__unsafe static int ___sys_recvmsg(struct socket *sock, struct user_msghdr __user *msg,
 			 struct msghdr *msg_sys, unsigned int flags, int nosec)
 {
-	struct iovec iovstack[UIO_FASTIOV], *iov = iovstack;
+	struct iovec iovstack[UIO_FASTIOV], *__single iov = iovstack;
 	/* user mode address pointers */
-	struct sockaddr __user *uaddr;
+	struct sockaddr __user *__single uaddr;
 	ssize_t err;
 
 	if (sock->file->f_flags & O_NONBLOCK)
@@ -2995,7 +3011,7 @@ long __sys_recvmsg(int fd, struct user_msghdr __user *msg, unsigned int flags,
 		   bool forbid_cmsg_compat)
 {
 	struct msghdr msg_sys;
-	struct socket *sock;
+	struct socket *__single sock;
 
 	if (forbid_cmsg_compat && (flags & MSG_CMSG_COMPAT))
 		return -EINVAL;
@@ -3021,12 +3037,12 @@ SYSCALL_DEFINE3(recvmsg, int, fd, struct user_msghdr __user *, msg,
  *     Linux recvmmsg interface
  */
 
-static int do_recvmmsg(int fd, struct mmsghdr __user *mmsg,
+__unsafe static int do_recvmmsg(int fd, struct mmsghdr __user *mmsg,
 			  unsigned int vlen, unsigned int flags,
 			  struct timespec64 *timeout)
 {
 	int err = 0, datagrams;
-	struct socket *sock;
+	struct socket *__single sock;
 	struct mmsghdr __user *entry;
 	struct compat_mmsghdr __user *compat_entry;
 	struct msghdr msg_sys;
@@ -3228,95 +3244,97 @@ SYSCALL_DEFINE2(socketcall, int, call, unsigned long __user *, args)
 	a0 = a[0];
 	a1 = a[1];
 
+	__unsafe {
 	switch (call) {
 	case SYS_SOCKET:
 		err = __sys_socket(a0, a1, a[2]);
 		break;
 	case SYS_BIND:
-		err = __sys_bind(a0, (struct sockaddr __user *)a1, a[2]);
+		err = __sys_bind(a0, __unsafe_forge_single(struct sockaddr __user *, a1), a[2]);
 		break;
 	case SYS_CONNECT:
-		err = __sys_connect(a0, (struct sockaddr __user *)a1, a[2]);
+		err = __sys_connect(a0, __unsafe_forge_single(struct sockaddr __user *, a1), a[2]);
 		break;
 	case SYS_LISTEN:
 		err = __sys_listen(a0, a1);
 		break;
 	case SYS_ACCEPT:
-		err = __sys_accept4(a0, (struct sockaddr __user *)a1,
-				    (int __user *)a[2], 0);
+		err = __sys_accept4(a0, __unsafe_forge_single(struct sockaddr __user *, a1),
+				    __unsafe_forge_single(int __user *, a[2]), 0);
 		break;
 	case SYS_GETSOCKNAME:
 		err =
-		    __sys_getsockname(a0, (struct sockaddr __user *)a1,
-				      (int __user *)a[2], 0);
+		    __sys_getsockname(a0, __unsafe_forge_single(struct sockaddr __user *, a1),
+				      __unsafe_forge_single(int __user *, a[2]), 0);
 		break;
 	case SYS_GETPEERNAME:
 		err =
-		    __sys_getsockname(a0, (struct sockaddr __user *)a1,
-				      (int __user *)a[2], 1);
+		    __sys_getsockname(a0, __unsafe_forge_single(struct sockaddr __user *, a1),
+				      __unsafe_forge_single(int __user *, a[2]), 1);
 		break;
 	case SYS_SOCKETPAIR:
-		err = __sys_socketpair(a0, a1, a[2], (int __user *)a[3]);
+		err = __sys_socketpair(a0, a1, a[2], __unsafe_forge_single(int __user *, a[3]));
 		break;
 	case SYS_SEND:
-		err = __sys_sendto(a0, (void __user *)a1, a[2], a[3],
+		err = __sys_sendto(a0, __unsafe_forge_single(void __user *, a1), a[2], a[3],
 				   NULL, 0);
 		break;
 	case SYS_SENDTO:
-		err = __sys_sendto(a0, (void __user *)a1, a[2], a[3],
-				   (struct sockaddr __user *)a[4], a[5]);
+		err = __sys_sendto(a0, __unsafe_forge_single(void __user *, a1), a[2], a[3],
+				   __unsafe_forge_single(struct sockaddr __user *, a[4]), a[5]);
 		break;
 	case SYS_RECV:
-		err = __sys_recvfrom(a0, (void __user *)a1, a[2], a[3],
+		err = __sys_recvfrom(a0, __unsafe_forge_single(void __user *, a1), a[2], a[3],
 				     NULL, NULL);
 		break;
 	case SYS_RECVFROM:
-		err = __sys_recvfrom(a0, (void __user *)a1, a[2], a[3],
-				     (struct sockaddr __user *)a[4],
-				     (int __user *)a[5]);
+		err = __sys_recvfrom(a0, __unsafe_forge_single(void __user *, a1), a[2], a[3],
+				     __unsafe_forge_single(struct sockaddr __user *, a[4]),
+				     __unsafe_forge_single(int __user *, a[5]));
 		break;
 	case SYS_SHUTDOWN:
 		err = __sys_shutdown(a0, a1);
 		break;
 	case SYS_SETSOCKOPT:
-		err = __sys_setsockopt(a0, a1, a[2], (char __user *)a[3],
+		err = __sys_setsockopt(a0, a1, a[2], __unsafe_forge_single(char __user *, a[3]),
 				       a[4]);
 		break;
 	case SYS_GETSOCKOPT:
 		err =
-		    __sys_getsockopt(a0, a1, a[2], (char __user *)a[3],
-				     (int __user *)a[4]);
+		    __sys_getsockopt(a0, a1, a[2], __unsafe_forge_single(char __user *, a[3]),
+				     __unsafe_forge_single(int __user *, a[4]));
 		break;
 	case SYS_SENDMSG:
-		err = __sys_sendmsg(a0, (struct user_msghdr __user *)a1,
+		err = __sys_sendmsg(a0, __unsafe_forge_single(struct user_msghdr __user *, a1),
 				    a[2], true);
 		break;
 	case SYS_SENDMMSG:
-		err = __sys_sendmmsg(a0, (struct mmsghdr __user *)a1, a[2],
+		err = __sys_sendmmsg(a0, __unsafe_forge_single(struct mmsghdr __user *, a1), a[2],
 				     a[3], true);
 		break;
 	case SYS_RECVMSG:
-		err = __sys_recvmsg(a0, (struct user_msghdr __user *)a1,
+		err = __sys_recvmsg(a0, __unsafe_forge_single(struct user_msghdr __user *, a1),
 				    a[2], true);
 		break;
 	case SYS_RECVMMSG:
 		if (IS_ENABLED(CONFIG_64BIT))
-			err = __sys_recvmmsg(a0, (struct mmsghdr __user *)a1,
+			err = __sys_recvmmsg(a0, __unsafe_forge_single(struct mmsghdr __user *, a1),
 					     a[2], a[3],
-					     (struct __kernel_timespec __user *)a[4],
+					     __unsafe_forge_single(struct __kernel_timespec __user *, a[4]),
 					     NULL);
 		else
-			err = __sys_recvmmsg(a0, (struct mmsghdr __user *)a1,
+			err = __sys_recvmmsg(a0, __unsafe_forge_single(struct mmsghdr __user *, a1),
 					     a[2], a[3], NULL,
-					     (struct old_timespec32 __user *)a[4]);
+					     __unsafe_forge_single(struct old_timespec32 __user *, a[4]));
 		break;
 	case SYS_ACCEPT4:
-		err = __sys_accept4(a0, (struct sockaddr __user *)a1,
-				    (int __user *)a[2], a[3]);
+		err = __sys_accept4(a0, __unsafe_forge_single(struct sockaddr __user *, a1),
+				    __unsafe_forge_single(int __user *, a[2]), a[3]);
 		break;
 	default:
 		err = -EINVAL;
 		break;
+	}
 	}
 	return err;
 }
@@ -3369,7 +3387,7 @@ EXPORT_SYMBOL(sock_register);
  *	a module then it needs to provide its own protection in
  *	the ops->create routine.
  */
-void sock_unregister(int family)
+__unsafe void sock_unregister(int family)
 {
 	BUG_ON(family < 0 || family >= NPROTO);
 
@@ -3440,7 +3458,7 @@ out_mount:
 core_initcall(sock_init);	/* early initcall */
 
 #ifdef CONFIG_PROC_FS
-void socket_seq_show(struct seq_file *seq)
+__unsafe void socket_seq_show(struct seq_file *seq)
 {
 	seq_printf(seq, "sockets: used %d\n",
 		   sock_inuse_get(seq->private));
@@ -3456,7 +3474,7 @@ void socket_seq_show(struct seq_file *seq)
  * the next page isn't readable/writable, we get a fault. To prevent
  * that, copy back and forth to the full size.
  */
-int get_user_ifreq(struct ifreq *ifr, void __user **ifrdata, void __user *arg)
+__unsafe int get_user_ifreq(struct ifreq *ifr, void __user **ifrdata, void __user *arg)
 {
 	if (in_compat_syscall()) {
 		struct compat_ifreq *ifr32 = (struct compat_ifreq *)ifr;
@@ -3669,7 +3687,7 @@ static long compat_sock_ioctl(struct file *file, unsigned int cmd,
  *	Returns 0 or an error.
  */
 
-int kernel_bind(struct socket *sock, struct sockaddr_unsized *addr, int addrlen)
+__unsafe int kernel_bind(struct socket *sock, struct sockaddr_unsized *addr, int addrlen)
 {
 	struct sockaddr_storage address;
 
@@ -3705,7 +3723,7 @@ EXPORT_SYMBOL(kernel_listen);
  *	Returns 0 or an error.
  */
 
-int kernel_accept(struct socket *sock, struct socket **newsock, int flags)
+__unsafe int kernel_accept(struct socket *sock, struct socket **newsock, int flags)
 {
 	struct sock *sk = sock->sk;
 	const struct proto_ops *ops = READ_ONCE(sock->ops);
@@ -3748,7 +3766,7 @@ EXPORT_SYMBOL(kernel_accept);
  *	Returns 0 or an error code.
  */
 
-int kernel_connect(struct socket *sock, struct sockaddr_unsized *addr, int addrlen,
+__unsafe int kernel_connect(struct socket *sock, struct sockaddr_unsized *addr, int addrlen,
 		   int flags)
 {
 	struct sockaddr_storage address;

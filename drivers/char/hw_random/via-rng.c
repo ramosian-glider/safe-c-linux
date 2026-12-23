@@ -74,7 +74,7 @@ enum {
  * kernel doesn't use CR0.TS, so this doesn't matter.
  */
 
-static inline u32 xstore(u32 *addr, u32 edx_in)
+__unsafe static inline u32 xstore(u32 *addr, u32 edx_in)
 {
 	u32 eax_out;
 
@@ -86,10 +86,8 @@ static inline u32 xstore(u32 *addr, u32 edx_in)
 
 static int via_rng_data_present(struct hwrng *rng, int wait)
 {
-	char buf[16 + PADLOCK_ALIGNMENT - STACK_ALIGN] __attribute__
-		((aligned(STACK_ALIGN)));
-	u32 *via_rng_datum = (u32 *)PTR_ALIGN(&buf[0], PADLOCK_ALIGNMENT);
-	u32 bytes_out;
+	u32 via_rng_datum __aligned(PADLOCK_ALIGNMENT) = 0;
+	u32 bytes_out = 0;
 	int i;
 
 	/* We choose the recommended 1-byte-per-instruction RNG rate,
@@ -106,14 +104,14 @@ static int via_rng_data_present(struct hwrng *rng, int wait)
 	 */
 
 	for (i = 0; i < 20; i++) {
-		*via_rng_datum = 0; /* paranoia, not really necessary */
-		bytes_out = xstore(via_rng_datum, VIA_RNG_CHUNK_1);
+		via_rng_datum = 0; /* paranoia, not really necessary */
+		bytes_out = xstore(&via_rng_datum, VIA_RNG_CHUNK_1);
 		bytes_out &= VIA_XSTORE_CNT_MASK;
 		if (bytes_out || !wait)
 			break;
 		udelay(10);
 	}
-	rng->priv = *via_rng_datum;
+	rng->priv = via_rng_datum;
 	return bytes_out ? 1 : 0;
 }
 

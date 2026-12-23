@@ -2238,10 +2238,11 @@ EXPORT_SYMBOL(iget5_locked);
  */
 __unsafe static __always_inline struct inode *__safec_nullable
 safec_iget_locked_insert(struct super_block *sb, unsigned long h,
-			 unsigned long ino, bool *isnew)
+			 unsigned long ino, bool *isnew, bool *created)
 {
 	struct inode *__safec_nullable inode = alloc_inode(sb);
 
+	*created = false;
 	if (inode) {
 		struct inode *__safec_nullable old;
 
@@ -2255,6 +2256,7 @@ safec_iget_locked_insert(struct super_block *sb, unsigned long h,
 			spin_unlock(&inode->i_lock);
 			spin_unlock(&inode_hash_lock);
 			inode_sb_list_add(inode);
+			*created = true;
 			return inode;
 		}
 		spin_unlock(&inode_hash_lock);
@@ -2339,16 +2341,21 @@ again:
 		return inode;
 	}
 
-	inode = safec_iget_locked_insert(sb, h, ino, &isnew);
-	if (!inode) {
-		__unsafe { return NULL; }
+	{
+		bool created = false;
+
+		inode = safec_iget_locked_insert(sb, h, ino, &isnew, &created);
+		if (!inode) {
+			__unsafe { return NULL; }
+		}
+		if (created)
+			return inode;
+		if (IS_ERR(inode)) {
+			__unsafe { return NULL; }
+		}
+		if (unlikely(isnew))
+			wait_on_new_inode(inode);
 	}
-	if (isnew)
-		return inode;
-	if (IS_ERR(inode)) {
-		__unsafe { return NULL; }
-	}
-	wait_on_new_inode(inode);
 	{
 		bool unhashed;
 
@@ -3033,11 +3040,14 @@ EXPORT_SYMBOL(iput_not_last);
  *	Returns -EINVAL in case of error, 0 otherwise. If mapping falls into a
  *	hole, returns 0 and ``*block`` is also set to 0.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int bmap(struct inode *inode, sector_t *block)
 {
 	struct address_space *mapping;
 
-	__unsafe { mapping = safec_inode_mapping(inode); }
+	mapping = safec_inode_mapping(inode);
 	if (!mapping->a_ops->bmap)
 		return -EINVAL;
 

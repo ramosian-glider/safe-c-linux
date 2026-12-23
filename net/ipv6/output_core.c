@@ -32,10 +32,14 @@ __be32 ipv6_proxy_select_ident(struct net *net, struct sk_buff *skb)
 	struct in6_addr *addrs;
 	u32 id;
 
-	addrs = skb_header_pointer(skb,
-				   skb_network_offset(skb) +
-				   offsetof(struct ipv6hdr, saddr),
-				   sizeof(buf), buf);
+	__unsafe {
+		void *__single p = skb_header_pointer(skb,
+						      skb_network_offset(skb) +
+						      offsetof(struct ipv6hdr, saddr),
+						      sizeof(buf), buf);
+		addrs = __unsafe_forge_bidi_indexable(struct in6_addr *, p,
+						      sizeof(buf));
+	}
 	if (!addrs)
 		return 0;
 
@@ -87,8 +91,11 @@ int ip6_find_1stfragopt(struct sk_buff *skb, u8 **nexthdr)
 		if (offset + sizeof(struct ipv6_opt_hdr) > packet_len)
 			return -EINVAL;
 
-		exthdr = (struct ipv6_opt_hdr *)(skb_network_header(skb) +
-						 offset);
+		__unsafe {
+			unsigned char *__unsafe_indexable nh = skb_network_header(skb);
+
+			exthdr = __unsafe_forge_single(struct ipv6_opt_hdr *, nh + offset);
+		}
 		offset += ipv6_optlen(exthdr);
 		if (offset > IPV6_MAXPLEN)
 			return -EINVAL;
@@ -113,9 +120,11 @@ int __ip6_local_out(struct net *net, struct sock *sk, struct sk_buff *skb)
 
 	skb->protocol = htons(ETH_P_IPV6);
 
-	return nf_hook(NFPROTO_IPV6, NF_INET_LOCAL_OUT,
-		       net, sk, skb, NULL, skb_dst_dev(skb),
-		       dst_output);
+	__unsafe {
+		return nf_hook(NFPROTO_IPV6, NF_INET_LOCAL_OUT,
+			       net, sk, skb, NULL, skb_dst_dev(skb),
+			       dst_output);
+	}
 }
 EXPORT_SYMBOL_GPL(__ip6_local_out);
 

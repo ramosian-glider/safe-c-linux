@@ -44,11 +44,20 @@ static int get_snapshot_if_supported(struct phy_device *phydev,
 	int ret;
 
 	if (data->capability.supported_caps & cap_bit) {
+		struct mse_snapshot_entry *__bidi_indexable snaps;
+
+		__unsafe {
+			snaps = __unsafe_forge_bidi_indexable(struct mse_snapshot_entry *,
+							      data->snapshots,
+							      PHY_MSE_CHANNEL_COUNT *
+							      sizeof(*snaps));
+		}
+
 		ret = phydev->drv->get_mse_snapshot(phydev, channel,
-					&data->snapshots[*idx].snapshot);
+					&snaps[*idx].snapshot);
 		if (ret)
 			return ret;
-		data->snapshots[*idx].channel = channel;
+		snaps[*idx].channel = channel;
 		(*idx)++;
 	}
 
@@ -272,8 +281,17 @@ static int mse_fill_reply(struct sk_buff *skb,
 	nla_nest_end(skb, nest);
 
 	for (i = 0; i < data->num_snapshots; i++) {
-		const struct mse_snapshot_entry *s = &data->snapshots[i];
+		const struct mse_snapshot_entry *__bidi_indexable snaps;
+		const struct mse_snapshot_entry *s;
 		int chan_attr;
+
+		__unsafe {
+			snaps = __unsafe_forge_bidi_indexable(const struct mse_snapshot_entry *,
+							      data->snapshots,
+							      data->num_snapshots *
+							      sizeof(*snaps));
+		}
+		s = &snaps[i];
 
 		chan_attr = mse_channel_to_attr(s->channel);
 		if (chan_attr < 0)

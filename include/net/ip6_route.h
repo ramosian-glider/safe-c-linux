@@ -70,11 +70,15 @@ static inline bool rt6_need_strict(const struct in6_addr *daddr)
 /* fib entries using a nexthop object can not be coalesced into
  * a multipath route
  */
-static inline bool rt6_qualify_for_ecmp(const struct fib6_info *f6i)
+__unsafe static inline bool rt6_qualify_for_ecmp(const struct fib6_info *f6i)
 {
+	const struct fib6_nh *__single nh;
+
+	nh = __unsafe_forge_single(const struct fib6_nh *,
+				   (uintptr_t)f6i + offsetof(struct fib6_info, fib6_nh));
 	/* the RTF_ADDRCONF flag filters out RA's */
 	return !(f6i->fib6_flags & RTF_ADDRCONF) && !f6i->nh &&
-		f6i->fib6_nh->fib_nh_gw_family;
+		nh->fib_nh_gw_family;
 }
 
 #if IS_ENABLED(CONFIG_IPV6)
@@ -148,7 +152,7 @@ static inline int ip6_route_get_saddr(struct net *net, struct fib6_info *f6i,
 				      struct in6_addr *saddr)
 {
 	struct net_device *l3mdev;
-	struct net_device *dev;
+	struct net_device *dev = NULL;
 	bool same_vrf;
 	int err = 0;
 
@@ -161,7 +165,7 @@ static inline int ip6_route_get_saddr(struct net *net, struct fib6_info *f6i,
 	if (f6i && f6i->fib6_prefsrc.plen && same_vrf)
 		*saddr = f6i->fib6_prefsrc.addr;
 	else
-		err = ipv6_dev_get_saddr(net, same_vrf ? dev : l3mdev, daddr, prefs, saddr);
+		__unsafe { err = ipv6_dev_get_saddr(net, same_vrf ? dev : l3mdev, daddr, prefs, saddr); }
 
 	rcu_read_unlock();
 
@@ -239,7 +243,7 @@ static inline void rt6_uncached_list_flush_dev(struct net_device *dev)
 }
 #endif
 
-static inline const struct rt6_info *skb_rt6_info(const struct sk_buff *skb)
+static inline const struct rt6_info *__safec_nullable skb_rt6_info(const struct sk_buff *skb)
 {
 	const struct dst_entry *dst = skb_dst(skb);
 
@@ -256,14 +260,17 @@ static inline void ip6_dst_store(struct sock *sk, struct dst_entry *dst,
 				 bool daddr_set,
 				 bool saddr_set)
 {
-	struct ipv6_pinfo *np = inet6_sk(sk);
+	struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
 
-	np->dst_cookie = rt6_get_cookie(dst_rt6_info(dst));
+	if (np)
+		np->dst_cookie = rt6_get_cookie(dst_rt6_info(dst));
 	sk_setup_caps(sk, dst);
-	np->daddr_cache = daddr_set;
+	if (np) {
+		np->daddr_cache = daddr_set;
 #ifdef CONFIG_IPV6_SUBTREES
-	np->saddr_cache = saddr_set;
+		np->saddr_cache = saddr_set;
 #endif
+	}
 }
 
 void ip6_sk_dst_store_flow(struct sock *sk, struct dst_entry *dst,
@@ -332,7 +339,8 @@ static inline unsigned int ip6_skb_dst_mtu(const struct sk_buff *skb)
 
 static inline bool ip6_sk_accept_pmtu(const struct sock *sk)
 {
-	u8 pmtudisc = READ_ONCE(inet6_sk(sk)->pmtudisc);
+	const struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
+	u8 pmtudisc = np ? READ_ONCE(np->pmtudisc) : IPV6_PMTUDISC_DONT;
 
 	return pmtudisc != IPV6_PMTUDISC_INTERFACE &&
 	       pmtudisc != IPV6_PMTUDISC_OMIT;
@@ -340,7 +348,8 @@ static inline bool ip6_sk_accept_pmtu(const struct sock *sk)
 
 static inline bool ip6_sk_ignore_df(const struct sock *sk)
 {
-	u8 pmtudisc = READ_ONCE(inet6_sk(sk)->pmtudisc);
+	const struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
+	u8 pmtudisc = np ? READ_ONCE(np->pmtudisc) : IPV6_PMTUDISC_DONT;
 
 	return pmtudisc < IPV6_PMTUDISC_DO ||
 	       pmtudisc == IPV6_PMTUDISC_OMIT;
@@ -357,17 +366,22 @@ static inline const struct in6_addr *rt6_nexthop(const struct rt6_info *rt,
 		return daddr;
 }
 
-static inline bool rt6_duplicate_nexthop(struct fib6_info *a, struct fib6_info *b)
+__unsafe static inline bool rt6_duplicate_nexthop(struct fib6_info *a, struct fib6_info *b)
 {
-	struct fib6_nh *nha, *nhb;
+	struct fib6_nh *__single nha, *__single nhb;
+	struct in6_addr gwa, gwb;
 
 	if (a->nh || b->nh)
 		return nexthop_cmp(a->nh, b->nh);
 
-	nha = a->fib6_nh;
-	nhb = b->fib6_nh;
+	nha = __unsafe_forge_single(struct fib6_nh *,
+				    (uintptr_t)a + offsetof(struct fib6_info, fib6_nh));
+	nhb = __unsafe_forge_single(struct fib6_nh *,
+				    (uintptr_t)b + offsetof(struct fib6_info, fib6_nh));
+	gwa = nha->fib_nh_gw6;
+	gwb = nhb->fib_nh_gw6;
 	return nha->fib_nh_dev == nhb->fib_nh_dev &&
-	       ipv6_addr_equal(&nha->fib_nh_gw6, &nhb->fib_nh_gw6) &&
+	       ipv6_addr_equal(&gwa, &gwb) &&
 	       !lwtunnel_cmp_encap(nha->fib_nh_lws, nhb->fib_nh_lws);
 }
 

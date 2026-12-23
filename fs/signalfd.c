@@ -62,7 +62,9 @@ static void refine_sigmask(struct signalfd_ctx *ctx, sigset_t *sigmask)
 
 static __poll_t signalfd_poll(struct file *file, poll_table *wait)
 {
-	struct signalfd_ctx *ctx = file->private_data;
+	struct signalfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 	__poll_t events = 0;
 	sigset_t sigmask;
 
@@ -81,7 +83,7 @@ static __poll_t signalfd_poll(struct file *file, poll_table *wait)
 /*
  * Copied from copy_siginfo_to_user() in kernel/signal.c
  */
-static int signalfd_copyinfo(struct iov_iter *to, kernel_siginfo_t const *kinfo)
+__unsafe static int signalfd_copyinfo(struct iov_iter *to, kernel_siginfo_t const *kinfo)
 {
 	struct signalfd_siginfo new;
 
@@ -168,45 +170,47 @@ static ssize_t signalfd_dequeue(struct signalfd_ctx *ctx, kernel_siginfo_t *info
 				int nonblock)
 {
 	enum pid_type type;
-	DECLARE_WAITQUEUE(wait, current);
-	sigset_t sigmask;
-	ssize_t ret;
+	__unsafe {
+		DECLARE_WAITQUEUE(wait, current);
+		sigset_t sigmask;
+		ssize_t ret;
 
-	spin_lock_irq(&current->sighand->siglock);
-	refine_sigmask(ctx, &sigmask);
-	ret = dequeue_signal(&sigmask, info, &type);
-	switch (ret) {
-	case 0:
-		if (!nonblock)
-			break;
-		ret = -EAGAIN;
-		fallthrough;
-	default:
-		spin_unlock_irq(&current->sighand->siglock);
-		return ret;
-	}
-
-	add_wait_queue(&current->sighand->signalfd_wqh, &wait);
-	for (;;) {
-		set_current_state(TASK_INTERRUPTIBLE);
-		ret = dequeue_signal(&sigmask, info, &type);
-		if (ret != 0)
-			break;
-		if (signal_pending(current)) {
-			ret = -ERESTARTSYS;
-			break;
-		}
-		spin_unlock_irq(&current->sighand->siglock);
-		schedule();
 		spin_lock_irq(&current->sighand->siglock);
 		refine_sigmask(ctx, &sigmask);
+		ret = dequeue_signal(&sigmask, info, &type);
+		switch (ret) {
+		case 0:
+			if (!nonblock)
+				break;
+			ret = -EAGAIN;
+			fallthrough;
+		default:
+			spin_unlock_irq(&current->sighand->siglock);
+			return ret;
+		}
+
+		add_wait_queue(&current->sighand->signalfd_wqh, &wait);
+		for (;;) {
+			set_current_state(TASK_INTERRUPTIBLE);
+			ret = dequeue_signal(&sigmask, info, &type);
+			if (ret != 0)
+				break;
+			if (signal_pending(current)) {
+				ret = -ERESTARTSYS;
+				break;
+			}
+			spin_unlock_irq(&current->sighand->siglock);
+			schedule();
+			spin_lock_irq(&current->sighand->siglock);
+			refine_sigmask(ctx, &sigmask);
+		}
+		spin_unlock_irq(&current->sighand->siglock);
+
+		remove_wait_queue(&current->sighand->signalfd_wqh, &wait);
+		__set_current_state(TASK_RUNNING);
+
+		return ret;
 	}
-	spin_unlock_irq(&current->sighand->siglock);
-
-	remove_wait_queue(&current->sighand->signalfd_wqh, &wait);
-	__set_current_state(TASK_RUNNING);
-
-	return ret;
 }
 
 /*
@@ -217,7 +221,9 @@ static ssize_t signalfd_dequeue(struct signalfd_ctx *ctx, kernel_siginfo_t *info
 static ssize_t signalfd_read_iter(struct kiocb *iocb, struct iov_iter *to)
 {
 	struct file *file = iocb->ki_filp;
-	struct signalfd_ctx *ctx = file->private_data;
+	struct signalfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 	size_t count = iov_iter_count(to);
 	ssize_t ret, total = 0;
 	kernel_siginfo_t info;
@@ -245,7 +251,9 @@ static ssize_t signalfd_read_iter(struct kiocb *iocb, struct iov_iter *to)
 #ifdef CONFIG_PROC_FS
 static void signalfd_show_fdinfo(struct seq_file *m, struct file *f)
 {
-	struct signalfd_ctx *ctx = f->private_data;
+	struct signalfd_ctx *__single ctx;
+
+	__unsafe { ctx = f->private_data; }
 	sigset_t sigmask;
 
 	sigmask = ctx->sigmask;
@@ -294,12 +302,12 @@ static int do_signalfd4(int ufd, sigset_t *mask, int flags)
 			retain_and_null_ptr(ctx);
 		return fd;
 	} else {
-		struct signalfd_ctx *ctx;
+		struct signalfd_ctx *__single ctx;
 
 		CLASS(fd, f)(ufd);
 		if (fd_empty(f))
 			return -EBADF;
-		ctx = fd_file(f)->private_data;
+		__unsafe { ctx = fd_file(f)->private_data; }
 		if (fd_file(f)->f_op != &signalfd_fops)
 			return -EINVAL;
 		spin_lock_irq(&current->sighand->siglock);

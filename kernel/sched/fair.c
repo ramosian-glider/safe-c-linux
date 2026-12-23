@@ -1883,7 +1883,7 @@ void post_init_entity_util_avg(struct task_struct *p)
 	se->avg.runnable_avg = se->avg.util_avg;
 }
 
-static inline void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec);
+__unsafe static inline void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec);
 
 __unsafe static __always_inline void
 safec_account_mm_sched_curr(struct rq *rq, s64 delta_exec)
@@ -1946,7 +1946,7 @@ __read_mostly unsigned int llc_epoch_affinity_timeout = EPOCH_LLC_AFFINITY_TIMEO
 __read_mostly unsigned int llc_imb_pct		= 20;
 __read_mostly unsigned int llc_overaggr_pct	= 50;
 
-static int llc_id(int cpu)
+__unsafe static int llc_id(int cpu)
 {
 	if (cpu < 0)
 		return -1;
@@ -2021,7 +2021,7 @@ static inline bool fits_llc_nr(u64 nr_threads, unsigned int nr_cpus)
 	return nr_threads * 5 < (u64)nr_cpus * 4;
 }
 
-static bool invalid_llc_nr(struct sched_cache_group *grp, struct task_struct *p,
+__unsafe static bool invalid_llc_nr(struct sched_cache_group *grp, struct task_struct *p,
 			   int cpu)
 {
 	int scale;
@@ -2063,7 +2063,7 @@ static void pref_llc_running_dec(struct rq *rq, struct task_struct *p)
 		rq->nr_pref_llc_running--;
 }
 
-static void account_llc_enqueue(struct rq *rq, struct task_struct *p)
+__unsafe static void account_llc_enqueue(struct rq *rq, struct task_struct *p)
 {
 	int pref_llc, pref_llc_queued;
 	struct sched_domain *sd;
@@ -2099,7 +2099,7 @@ static void account_llc_enqueue(struct rq *rq, struct task_struct *p)
 		sd->llc_counts[pref_llc]++;
 }
 
-static void account_llc_dequeue(struct rq *rq, struct task_struct *p)
+__unsafe static void account_llc_dequeue(struct rq *rq, struct task_struct *p)
 {
 	struct sched_domain *sd;
 	int pref_llc;
@@ -2143,17 +2143,21 @@ static void account_llc_dequeue(struct rq *rq, struct task_struct *p)
 	}
 }
 
-int mm_init_sched(struct mm_struct *mm,
+__unsafe int mm_init_sched(struct mm_struct *mm,
 		  struct sched_cache_time __percpu *_pcpu_sched)
 {
 	struct sched_cache_group *grp;
 	unsigned long epoch = 0;
 	int i;
 
-	grp = kzalloc_obj(*grp);
+	__unsafe {
+		grp = kzalloc_obj(*grp);
+	}
 	if (!grp) {
 		free_percpu(_pcpu_sched);
-		mm->sched_cache_grp = NULL;
+		__unsafe {
+			mm->sched_cache_grp = NULL;
+		}
 		return -ENOMEM;
 	}
 
@@ -2191,7 +2195,7 @@ int mm_init_sched(struct mm_struct *mm,
 	return 0;
 }
 
-static void sched_cache_group_free_rcu(struct rcu_head *rcu)
+__unsafe static void sched_cache_group_free_rcu(struct rcu_head *rcu)
 {
 	struct sched_cache_group *grp =
 		container_of(rcu, struct sched_cache_group, rcu);
@@ -2214,7 +2218,7 @@ DEFINE_FREE(sched_cache_group_put, struct sched_cache_group *,
 #define rcu_deref_sched_cache_grp(tsk) \
 	rcu_dereference_check((tsk)->sched_cache_grp, (tsk) == current)
 
-static struct sched_cache_group *sched_cache_replace_grp(struct task_struct *p,
+__unsafe static struct sched_cache_group *sched_cache_replace_grp(struct task_struct *p,
 							 struct sched_cache_group *new)
 {
 	struct sched_cache_group *old;
@@ -2222,10 +2226,12 @@ static struct sched_cache_group *sched_cache_replace_grp(struct task_struct *p,
 	old = rcu_deref_sched_cache_grp(p);
 	rcu_assign_pointer(p->sched_cache_grp, new);
 
-	return old;
+	__unsafe {
+		return old;
+	}
 }
 
-struct sched_cache_group *sched_cache_group_get(struct sched_cache_group *grp)
+__unsafe struct sched_cache_group *sched_cache_group_get(struct sched_cache_group *grp)
 {
 	/*
 	 * refcount_inc_not_zero() is the acquire primitive for lockless
@@ -2235,27 +2241,31 @@ struct sched_cache_group *sched_cache_group_get(struct sched_cache_group *grp)
 	if (grp && !refcount_inc_not_zero(&grp->refcnt))
 		grp = NULL;
 
-	return grp;
+	__unsafe {
+		return grp;
+	}
 }
 
-struct sched_cache_group *task_cache_group_get(struct task_struct *p)
+__unsafe struct sched_cache_group *task_cache_group_get(struct task_struct *p)
 {
 	guard(rcu)();
 	return sched_cache_group_get(rcu_dereference(p->sched_cache_grp));
 }
 
-void sched_cache_fork(struct task_struct *p)
+__unsafe void sched_cache_fork(struct task_struct *p)
 {
 	/*
 	 * The child takes its own reference on the mm's cache group, separate
 	 * from the reference held by the mm. @p is not yet visible to readers,
 	 * so a plain initializing store is enough.
 	 */
-	RCU_INIT_POINTER(p->sched_cache_grp,
-			 sched_cache_group_get(p->mm->sched_cache_grp));
+	__unsafe {
+		RCU_INIT_POINTER(p->sched_cache_grp,
+				 sched_cache_group_get(p->mm->sched_cache_grp));
+	}
 }
 
-void sched_cache_fork_cleanup(struct task_struct *p)
+__unsafe void sched_cache_fork_cleanup(struct task_struct *p)
 {
 	/*
 	 * A fork that fails after sched_cache_fork() never reaches exit_mm(),
@@ -2266,7 +2276,7 @@ void sched_cache_fork_cleanup(struct task_struct *p)
 	RCU_INIT_POINTER(p->sched_cache_grp, NULL);
 }
 
-void sched_cache_exec_mmap(struct task_struct *p, struct mm_struct *mm)
+__unsafe void sched_cache_exec_mmap(struct task_struct *p, struct mm_struct *mm)
 {
 	struct sched_cache_group *old;
 
@@ -2278,9 +2288,13 @@ void sched_cache_exec_mmap(struct task_struct *p, struct mm_struct *mm)
 	sched_cache_group_put(old);
 }
 
-void sched_cache_exit_mm(struct task_struct *p)
+__unsafe void sched_cache_exit_mm(struct task_struct *p)
 {
-	struct sched_cache_group *grp = sched_cache_replace_grp(p, NULL);
+	struct sched_cache_group *grp;
+
+	__unsafe {
+		grp = sched_cache_replace_grp(p, NULL);
+	}
 
 #ifdef CONFIG_NUMA_BALANCING
 	/*
@@ -2298,10 +2312,12 @@ void sched_cache_exit_mm(struct task_struct *p)
 	sched_cache_group_put(grp);
 }
 
-void mm_destroy_sched(struct mm_struct *mm)
+__unsafe void mm_destroy_sched(struct mm_struct *mm)
 {
 	sched_cache_group_put(mm->sched_cache_grp);
-	mm->sched_cache_grp = NULL;
+	__unsafe {
+		mm->sched_cache_grp = NULL;
+	}
 }
 
 /* because why would C be fully specified */
@@ -2337,7 +2353,7 @@ static inline void __update_mm_sched(struct rq *rq,
 	}
 }
 
-static unsigned long fraction_mm_sched(struct rq *rq,
+__unsafe static unsigned long fraction_mm_sched(struct rq *rq,
 				       struct sched_cache_time *pcpu_sched)
 {
 	guard(raw_spinlock_irqsave)(&rq->cpu_epoch_lock);
@@ -2386,8 +2402,7 @@ static int get_pref_llc(struct task_struct *p, struct sched_cache_group *grp)
 
 static unsigned int task_running_on_cpu(int cpu, struct task_struct *p);
 
-static inline
-void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec)
+__unsafe static inline void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec)
 {
 	struct sched_cache_group *grp = rcu_dereference_all(p->sched_cache_grp);
 	struct sched_cache_time *pcpu_sched;
@@ -2443,7 +2458,7 @@ void account_mm_sched(struct rq *rq, struct task_struct *p, s64 delta_exec)
 	}
 }
 
-static void task_tick_cache(struct rq *rq, struct task_struct *p)
+__unsafe static void task_tick_cache(struct rq *rq, struct task_struct *p)
 {
 	struct sched_cache_group *grp = rcu_dereference_all(p->sched_cache_grp);
 	struct callback_head *work = &p->cache_work;
@@ -2515,7 +2530,7 @@ out:
 	cpumask_copy(cpus, cpu_online_mask);
 }
 
-static inline void update_avg_scale(u64 *avg, u64 sample)
+__unsafe static inline void update_avg_scale(u64 *avg, u64 sample)
 {
 	int factor = per_cpu(sd_llc_size, raw_smp_processor_id());
 	s64 diff = sample - *avg;
@@ -2533,7 +2548,7 @@ static inline void update_avg_scale(u64 *avg, u64 sample)
 	*avg += div64_s64(diff, divisor);
 }
 
-static void task_cache_work(struct callback_head *work)
+__unsafe static void task_cache_work(struct callback_head *work)
 {
 	struct sched_cache_group *grp __free(sched_cache_group_put) = NULL;
 	cpumask_var_t cpus __free(free_cpumask_var) = CPUMASK_VAR_NULL;
@@ -2658,7 +2673,7 @@ static void task_cache_work(struct callback_head *work)
 	update_avg_scale(&grp->nr_running_avg, nr_running);
 }
 
-void init_sched_mm(struct task_struct *p)
+__unsafe void init_sched_mm(struct task_struct *p)
 {
 	struct callback_head *work = &p->cache_work;
 
@@ -2684,9 +2699,9 @@ void init_sched_mm(struct task_struct *p)
 static inline void account_mm_sched(struct rq *rq, struct task_struct *p,
 				    s64 delta_exec) { }
 
-void init_sched_mm(struct task_struct *p) { }
+__unsafe void init_sched_mm(struct task_struct *p) { }
 
-static void task_tick_cache(struct rq *rq, struct task_struct *p) { }
+__unsafe static void task_tick_cache(struct rq *rq, struct task_struct *p) { }
 
 static inline int get_pref_llc(struct task_struct *p,
 			       struct sched_cache_group *grp)
@@ -2694,9 +2709,9 @@ static inline int get_pref_llc(struct task_struct *p,
 	return -1;
 }
 
-static void account_llc_enqueue(struct rq *rq, struct task_struct *p) {}
+__unsafe static void account_llc_enqueue(struct rq *rq, struct task_struct *p) {}
 
-static void account_llc_dequeue(struct rq *rq, struct task_struct *p) {}
+__unsafe static void account_llc_dequeue(struct rq *rq, struct task_struct *p) {}
 
 static void pref_llc_running_inc(struct rq *rq, struct task_struct *p) {}
 
@@ -11579,7 +11594,7 @@ static bool fits_llc_capacity(unsigned long util, unsigned long max)
 #define util_greater(util1, util2) \
 	((util1) * 100 > (util2) * (100 + llc_imb_pct))
 
-static __maybe_unused bool get_llc_stats(int cpu, unsigned long *util,
+__unsafe static __maybe_unused bool get_llc_stats(int cpu, unsigned long *util,
 					 unsigned long *cap)
 {
 	struct sched_domain_shared *sd_share;
@@ -11698,7 +11713,7 @@ static enum llc_mig can_migrate_llc(int src_cpu, int dst_cpu,
 	return mig_llc;
 }
 
-static inline bool task_misfits_asym_cpu(struct lb_env *env, struct task_struct *p)
+__unsafe static inline bool task_misfits_asym_cpu(struct lb_env *env, struct task_struct *p)
 {
 	/*
 	 * On asymmetric CPU capacity domains, do not let cache-aware
@@ -11722,7 +11737,7 @@ static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
  * Check if task p can migrate from source LLC to
  * destination LLC in terms of cache aware load balance.
  */
-static enum llc_mig can_migrate_llc_task(struct lb_env *env,
+__unsafe static enum llc_mig can_migrate_llc_task(struct lb_env *env,
 					 struct task_struct *p)
 {
 	struct sched_cache_group *grp;
@@ -11773,7 +11788,7 @@ static enum llc_mig can_migrate_llc_task(struct lb_env *env,
  * LLC locality outweighs the power efficiency gained from
  * migrating the only runnable task away.
  */
-static inline bool
+__unsafe static inline bool
 alb_break_llc(struct lb_env *env)
 {
 	if (!sched_cache_enabled())
@@ -11844,7 +11859,7 @@ migrate_llc_task_wrong_dst(struct task_struct *p, struct lb_env *env)
  * Check if migrating task p from env->src_cpu to
  * env->dst_cpu breaks LLC localiy.
  */
-static bool migrate_degrades_llc(struct task_struct *p, struct lb_env *env)
+__unsafe static bool migrate_degrades_llc(struct task_struct *p, struct lb_env *env)
 {
 	if (!sched_cache_enabled())
 		return false;
@@ -11884,7 +11899,7 @@ static inline bool get_llc_stats(int cpu, unsigned long *util,
 	return false;
 }
 
-static inline bool
+__unsafe static inline bool
 alb_break_llc(struct lb_env *env)
 {
 	return false;
@@ -12531,8 +12546,8 @@ struct sg_lb_stats {
  * sd_lb_stats - stats of a sched_domain required for load-balancing:
  */
 struct sd_lb_stats {
-	struct sched_group *_Unchecked busiest;	/* Busiest group in this sd */
-	struct sched_group *_Unchecked local;	/* Local group in this sd */
+	struct sched_group *_Unchecked __safec_nullable busiest;	/* Busiest group in this sd */
+	struct sched_group *_Unchecked __safec_nullable local;	/* Local group in this sd */
 	unsigned long total_load;		/* Total load of all groups in sd */
 	unsigned long total_capacity;		/* Total capacity of all groups in sd */
 	unsigned long avg_load;			/* Average load across all groups in sd */
@@ -12973,7 +12988,7 @@ sched_reduced_capacity(struct rq *rq, struct sched_domain *sd)
  * use. These values guide load balancing on aggregating tasks
  * to a LLC.
  */
-static void record_sg_llc_stats(struct lb_env *env,
+__unsafe static void record_sg_llc_stats(struct lb_env *env,
 				struct sg_lb_stats *sgs,
 				struct sched_group *group)
 {
@@ -13020,7 +13035,7 @@ static void record_sg_llc_stats(struct lb_env *env,
  * Do LLC balance on sched group that contains LLC, and have tasks preferring
  * to run on LLC in idle dst_cpu.
  */
-static inline bool llc_balance(struct lb_env *env, struct sg_lb_stats *sgs,
+__unsafe static inline bool llc_balance(struct lb_env *env, struct sg_lb_stats *sgs,
 			       struct sched_group *group)
 {
 	if (!sched_cache_enabled())
@@ -13077,7 +13092,7 @@ static inline void record_sg_llc_stats(struct lb_env *env, struct sg_lb_stats *s
 {
 }
 
-static inline bool llc_balance(struct lb_env *env, struct sg_lb_stats *sgs,
+__unsafe static inline bool llc_balance(struct lb_env *env, struct sg_lb_stats *sgs,
 			       struct sched_group *group)
 {
 	return false;
@@ -13120,6 +13135,18 @@ safec_cpumask_next_and_env(int n, const struct cpumask *mask, struct lb_env *env
 	     (cpu) < nr_cpu_ids; \
 	     (cpu) = safec_cpumask_next_and_env((cpu), (mask), (env)))
 
+#ifdef CONFIG_SCHED_CACHE
+__unsafe static __always_inline unsigned int
+safec_rq_llc_count(struct rq *rq, int dst_llc)
+{
+	struct sched_domain *sd_tmp = safec_rq_sd(rq);
+
+	if (sd_tmp && (unsigned int)dst_llc < sd_tmp->llc_max)
+		return sd_tmp->llc_counts[dst_llc];
+	return 0;
+}
+#endif
+
 static inline void update_sg_lb_stats(struct lb_env *env,
 				      struct sd_lb_stats *sds,
 				      struct sched_group *group,
@@ -13159,11 +13186,8 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 			int dst_llc;
 
 			dst_llc = llc_id(env->dst_cpu);
-			if (llc_id(i) != dst_llc) {
-				sd_tmp = rcu_dereference_all(rq->sd);
-				if (sd_tmp && (unsigned int)dst_llc < sd_tmp->llc_max)
-					sgs->nr_pref_dst_llc += sd_tmp->llc_counts[dst_llc];
-			}
+			if (llc_id(i) != dst_llc)
+				sgs->nr_pref_dst_llc += safec_rq_llc_count(rq, dst_llc);
 		}
 #endif
 
@@ -14607,12 +14631,9 @@ static struct rq *__safec_nullable sched_balance_find_src_rq(struct lb_env *env,
 
 		case migrate_llc_task:
 #ifdef CONFIG_SCHED_CACHE
-			sd_tmp = rcu_dereference_all(rq->sd);
 			dst_llc = llc_id(env->dst_cpu);
-
-			if (sd_tmp && (unsigned)dst_llc < sd_tmp->llc_max) {
-				unsigned int this_pref_llc =
-					sd_tmp->llc_counts[dst_llc];
+			{
+				unsigned int this_pref_llc = safec_rq_llc_count(rq, dst_llc);
 
 				if (busiest_pref_llc < this_pref_llc) {
 					busiest_pref_llc = this_pref_llc;

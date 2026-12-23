@@ -14,7 +14,7 @@
 #include <linux/raid/detect.h>
 #include "check.h"
 
-static int (*const check_part[])(struct parsed_partitions *) = {
+static int (*__safec_nullable const check_part[])(struct parsed_partitions *) = {
 	/*
 	 * Probe partition formats with tables at disk address 0
 	 * that also have an ADFS boot block at 0xdc0.
@@ -90,22 +90,29 @@ static int (*const check_part[])(struct parsed_partitions *) = {
 	NULL
 };
 
-static struct parsed_partitions *allocate_partitions(struct gendisk *hd)
+static struct parsed_partitions *__safec_nullable allocate_partitions(struct gendisk *hd)
 {
 	struct parsed_partitions *state;
+	typeof(*state->parts) *__bidi_indexable parts;
 	int nr = DISK_MAX_PARTS;
 
 	state = kzalloc_obj(*state);
 	if (!state)
 		return NULL;
 
-	state->parts = vzalloc(array_size(nr, sizeof(state->parts[0])));
-	if (!state->parts) {
-		kfree(state);
-		return NULL;
+	__unsafe {
+		void *__safec_nullable raw =
+			vzalloc(array_size(nr, sizeof(state->parts[0])));
+		if (!raw) {
+			kfree(state);
+			return NULL;
+		}
+		parts = __unsafe_forge_bidi_indexable(
+			typeof(*state->parts) *, raw,
+			(size_t)nr * sizeof(state->parts[0]));
 	}
-
 	state->limit = nr;
+	state->parts = parts;
 
 	return state;
 }
@@ -116,7 +123,7 @@ static void free_partitions(struct parsed_partitions *state)
 	kfree(state);
 }
 
-static struct parsed_partitions *check_partition(struct gendisk *hd)
+static struct parsed_partitions *__safec_nullable check_partition(struct gendisk *hd)
 {
 	struct parsed_partitions *state;
 	int i, res, err;
@@ -132,15 +139,21 @@ static struct parsed_partitions *check_partition(struct gendisk *hd)
 	seq_buf_init(&state->pp_buf, state->pp_buf.buffer, PAGE_SIZE);
 
 	state->disk = hd;
-	strscpy(state->name, hd->disk_name);
-	seq_buf_printf(&state->pp_buf, " %s:", state->name);
+	__unsafe {
+		strscpy(state->name, hd->disk_name);
+		seq_buf_printf(&state->pp_buf, " %s:", state->name);
+	}
 	if (isdigit(state->name[strlen(state->name)-1]))
 		sprintf(state->name, "p");
 
 	i = res = err = 0;
 	while (!res && check_part[i]) {
+		int (*fn)(struct parsed_partitions *) = check_part[i++];
+
 		memset(state->parts, 0, state->limit * sizeof(state->parts[0]));
-		res = check_part[i++](state);
+		if (!fn)
+			break;
+		res = fn(state);
 		if (res < 0) {
 			/*
 			 * We have hit an I/O error which we don't report now.
@@ -172,7 +185,7 @@ static struct parsed_partitions *check_partition(struct gendisk *hd)
 
 	kfree(state->pp_buf.buffer);
 	free_partitions(state);
-	return ERR_PTR(res);
+	__unsafe { return ERR_PTR(res); }
 }
 
 static ssize_t part_partition_show(struct device *dev,
@@ -218,7 +231,7 @@ static struct device_attribute dev_attr_fail =
 	__ATTR(make-it-fail, 0644, part_fail_show, part_fail_store);
 #endif
 
-static struct attribute *part_attrs[] = {
+static struct attribute *__safec_nullable part_attrs[] = {
 	&dev_attr_partition.attr,
 	&dev_attr_start.attr,
 	&dev_attr_size.attr,
@@ -237,7 +250,7 @@ static const struct attribute_group part_attr_group = {
 	.attrs = part_attrs,
 };
 
-static const struct attribute_group *part_attr_groups[] = {
+static const struct attribute_group *__safec_nullable part_attr_groups[] = {
 	&part_attr_group,
 #ifdef CONFIG_BLK_DEV_IO_TRACE
 	&blk_trace_attr_group,
@@ -256,10 +269,14 @@ static int part_uevent(const struct device *dev, struct kobj_uevent_env *env)
 	const struct block_device *part = dev_to_bdev(dev);
 
 	add_uevent_var(env, "PARTN=%u", bdev_partno(part));
-	if (part->bd_meta_info && part->bd_meta_info->volname[0])
-		add_uevent_var(env, "PARTNAME=%s", part->bd_meta_info->volname);
-	if (part->bd_meta_info && part->bd_meta_info->uuid[0])
-		add_uevent_var(env, "PARTUUID=%s", part->bd_meta_info->uuid);
+	__unsafe {
+		if (part->bd_meta_info && part->bd_meta_info->volname[0])
+			add_uevent_var(env, "PARTNAME=%s",
+				       part->bd_meta_info->volname);
+		if (part->bd_meta_info && part->bd_meta_info->uuid[0])
+			add_uevent_var(env, "PARTUUID=%s",
+				       part->bd_meta_info->uuid);
+	}
 	return 0;
 }
 
@@ -300,26 +317,29 @@ static struct block_device *add_partition(struct gendisk *disk, int partno,
 	struct device *ddev = disk_to_dev(disk);
 	struct device *pdev;
 	struct block_device *bdev;
-	const char *dname;
+	const char *__single __null_terminated dname;
+	const char *__bidi_indexable dname_idx;
 	int err;
 
 	lockdep_assert_held(&disk->open_mutex);
 
 	if (partno >= DISK_MAX_PARTS)
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	/*
 	 * Partitions are not supported on zoned block devices that are used as
 	 * such.
 	 */
 	if (bdev_is_zoned(disk->part0)) {
-		pr_warn("%s: partitions not supported on host managed zoned block device\n",
-			disk->disk_name);
-		return ERR_PTR(-ENXIO);
+		__unsafe {
+			pr_warn("%s: partitions not supported on host managed zoned block device\n",
+				disk->disk_name);
+		}
+		__unsafe { return ERR_PTR(-ENXIO); }
 	}
 
 	if (xa_load(&disk->part_tbl, partno))
-		return ERR_PTR(-EBUSY);
+		__unsafe { return ERR_PTR(-EBUSY); }
 
 	/* ensure we always have a reference to the whole disk */
 	get_device(disk_to_dev(disk));
@@ -334,7 +354,8 @@ static struct block_device *add_partition(struct gendisk *disk, int partno,
 
 	pdev = &bdev->bd_device;
 	dname = dev_name(ddev);
-	if (isdigit(dname[strlen(dname) - 1]))
+	dname_idx = __null_terminated_to_indexable(dname);
+	if (isdigit(dname_idx[strlen(dname) - 1]))
 		dev_set_name(pdev, "%sp%d", dname, partno);
 	else
 		dev_set_name(pdev, "%s%d", dname, partno);
@@ -384,7 +405,9 @@ static struct block_device *add_partition(struct gendisk *disk, int partno,
 		bdev_set_flag(bdev, BD_READ_ONLY);
 
 	/* everything is up and running, commence */
-	err = xa_insert(&disk->part_tbl, partno, bdev, GFP_KERNEL);
+	__unsafe {
+		err = xa_insert(&disk->part_tbl, partno, bdev, GFP_KERNEL);
+	}
 	if (err)
 		goto out_del;
 	bdev_add(bdev, devt);
@@ -399,26 +422,28 @@ out_del:
 	device_del(pdev);
 out_put:
 	put_device(pdev);
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 out_put_disk:
 	put_disk(disk);
-	return ERR_PTR(err);
+	__unsafe { return ERR_PTR(err); }
 }
 
 static bool partition_overlaps(struct gendisk *disk, sector_t start,
 		sector_t length, int skip_partno)
 {
-	struct block_device *part;
+	struct block_device *__single part;
 	bool overlap = false;
 	unsigned long idx;
 
 	rcu_read_lock();
-	xa_for_each_start(&disk->part_tbl, idx, part, 1) {
-		if (bdev_partno(part) != skip_partno &&
-		    start < part->bd_start_sect + bdev_nr_sectors(part) &&
-		    start + length > part->bd_start_sect) {
-			overlap = true;
-			break;
+	__unsafe {
+		xa_for_each_start(&disk->part_tbl, idx, part, 1) {
+			if (bdev_partno(part) != skip_partno &&
+			    start < part->bd_start_sect + bdev_nr_sectors(part) &&
+			    start + length > part->bd_start_sect) {
+				overlap = true;
+				break;
+			}
 		}
 	}
 	rcu_read_unlock();
@@ -458,11 +483,11 @@ out:
 
 int bdev_del_partition(struct gendisk *disk, int partno)
 {
-	struct block_device *part = NULL;
+	struct block_device *__single part = NULL;
 	int ret = -ENXIO;
 
 	mutex_lock(&disk->open_mutex);
-	part = xa_load(&disk->part_tbl, partno);
+	__unsafe { part = xa_load(&disk->part_tbl, partno); }
 	if (!part)
 		goto out_unlock;
 
@@ -491,11 +516,11 @@ out_unlock:
 int bdev_resize_partition(struct gendisk *disk, int partno, sector_t start,
 		sector_t length)
 {
-	struct block_device *part = NULL;
+	struct block_device *__single part = NULL;
 	int ret = -ENXIO;
 
 	mutex_lock(&disk->open_mutex);
-	part = xa_load(&disk->part_tbl, partno);
+	__unsafe { part = xa_load(&disk->part_tbl, partno); }
 	if (!part)
 		goto out_unlock;
 
@@ -539,18 +564,22 @@ static bool blk_add_partition(struct gendisk *disk,
 		return true;
 
 	if (from >= get_capacity(disk)) {
-		printk(KERN_WARNING
-		       "%s: p%d start %llu is beyond EOD, ",
-		       disk->disk_name, p, (unsigned long long) from);
+		__unsafe {
+			printk(KERN_WARNING
+			       "%s: p%d start %llu is beyond EOD, ",
+			       disk->disk_name, p, (unsigned long long) from);
+		}
 		if (disk_unlock_native_capacity(disk))
 			return false;
 		return true;
 	}
 
 	if (from + size > get_capacity(disk)) {
-		printk(KERN_WARNING
-		       "%s: p%d size %llu extends beyond EOD, ",
-		       disk->disk_name, p, (unsigned long long) size);
+		__unsafe {
+			printk(KERN_WARNING
+			       "%s: p%d size %llu extends beyond EOD, ",
+			       disk->disk_name, p, (unsigned long long) size);
+		}
 
 		if (disk_unlock_native_capacity(disk))
 			return false;
@@ -567,8 +596,10 @@ static bool blk_add_partition(struct gendisk *disk,
 			     &state->parts[p].info);
 	if (IS_ERR(part)) {
 		if (PTR_ERR(part) != -ENXIO) {
-			printk(KERN_ERR " %s: p%d could not be added: %pe\n",
-			       disk->disk_name, p, part);
+			__unsafe {
+				printk(KERN_ERR " %s: p%d could not be added: %pe\n",
+				       disk->disk_name, p, part);
+			}
 		}
 		return true;
 	}
@@ -597,8 +628,10 @@ static int blk_add_partitions(struct gendisk *disk)
 		 * beyond EOD, retry after unlocking the native capacity.
 		 */
 		if (PTR_ERR(state) == -ENOSPC) {
-			printk(KERN_WARNING "%s: partition table beyond EOD, ",
-			       disk->disk_name);
+			__unsafe {
+				printk(KERN_WARNING "%s: partition table beyond EOD, ",
+				       disk->disk_name);
+			}
 			if (disk_unlock_native_capacity(disk))
 				return -EAGAIN;
 		}
@@ -609,8 +642,10 @@ static int blk_add_partitions(struct gendisk *disk)
 	 * Partitions are not supported on host managed zoned block devices.
 	 */
 	if (bdev_is_zoned(disk->part0)) {
-		pr_warn("%s: ignoring partition table on host managed zoned block device\n",
-			disk->disk_name);
+		__unsafe {
+			pr_warn("%s: ignoring partition table on host managed zoned block device\n",
+				disk->disk_name);
+		}
 		ret = 0;
 		goto out_free_state;
 	}
@@ -621,9 +656,11 @@ static int blk_add_partitions(struct gendisk *disk)
 	 * partitions.
 	 */
 	if (state->access_beyond_eod) {
-		printk(KERN_WARNING
-		       "%s: partition table partially beyond EOD, ",
-		       disk->disk_name);
+		__unsafe {
+			printk(KERN_WARNING
+			       "%s: partition table partially beyond EOD, ",
+			       disk->disk_name);
+		}
 		if (disk_unlock_native_capacity(disk))
 			goto out_free_state;
 	}
@@ -643,7 +680,7 @@ out_free_state:
 
 int bdev_disk_changed(struct gendisk *disk, bool invalidate)
 {
-	struct block_device *part;
+	struct block_device *__single part;
 	unsigned long idx;
 	int ret = 0;
 
@@ -658,22 +695,24 @@ rescan:
 	sync_blockdev(disk->part0);
 	invalidate_bdev(disk->part0);
 
-	xa_for_each_start(&disk->part_tbl, idx, part, 1) {
-		/*
-		 * Remove the block device from the inode hash, so that
-		 * it cannot be looked up any more even when openers
-		 * still hold references.
-		 */
-		bdev_unhash(part);
+	__unsafe {
+		xa_for_each_start(&disk->part_tbl, idx, part, 1) {
+			/*
+			 * Remove the block device from the inode hash, so that
+			 * it cannot be looked up any more even when openers
+			 * still hold references.
+			 */
+			bdev_unhash(part);
 
-		/*
-		 * If @disk->open_partitions isn't elevated but there's
-		 * still an active holder of that block device things
-		 * are broken.
-		 */
-		WARN_ON_ONCE(atomic_read(&part->bd_openers));
-		invalidate_bdev(part);
-		drop_partition(part);
+			/*
+			 * If @disk->open_partitions isn't elevated but there's
+			 * still an active holder of that block device things
+			 * are broken.
+			 */
+			WARN_ON_ONCE(atomic_read(&part->bd_openers));
+			invalidate_bdev(part);
+			drop_partition(part);
+		}
 	}
 	clear_bit(GD_NEED_PART_SCAN, &disk->state);
 
@@ -711,7 +750,7 @@ rescan:
  */
 EXPORT_SYMBOL_GPL(bdev_disk_changed);
 
-void *read_part_sector(struct parsed_partitions *state, sector_t n, Sector *p)
+void *__safec_nullable read_part_sector(struct parsed_partitions *state, sector_t n, Sector *p)
 {
 	struct address_space *mapping = state->disk->part0->bd_mapping;
 	struct folio *folio;
@@ -726,7 +765,13 @@ void *read_part_sector(struct parsed_partitions *state, sector_t n, Sector *p)
 		goto out;
 
 	p->v = folio;
-	return folio_address(folio) + offset_in_folio(folio, n * SECTOR_SIZE);
+	__unsafe {
+		u8 *__bidi_indexable base =
+			__unsafe_forge_bidi_indexable(u8 *,
+						      folio_address(folio),
+						      folio_size(folio));
+		return base + offset_in_folio(folio, n * SECTOR_SIZE);
+	}
 out:
 	p->v = NULL;
 	return NULL;

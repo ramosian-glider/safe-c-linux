@@ -738,6 +738,11 @@ int sch_frag_xmit_hook(struct sk_buff *skb, int (*xmit)(struct sk_buff *skb));
 /* Make sure qdisc is no longer in SCHED state. */
 
 
+struct Qdisc;
+struct Qdisc_ops;
+__unsafe extern struct Qdisc noop_qdisc;
+__unsafe extern struct Qdisc_ops pfifo_fast_ops;
+
 #ifdef __SAFE_C__
 #pragma clang safe_c legacy
 #endif
@@ -1158,9 +1163,7 @@ static inline void sch_tree_unlock(struct Qdisc *q)
 		spin_unlock_bh(qdisc_root_sleeping_lock(q));
 }
 
-extern struct Qdisc noop_qdisc;
 extern struct Qdisc_ops noop_qdisc_ops;
-extern struct Qdisc_ops pfifo_fast_ops;
 extern struct Qdisc_ops mq_qdisc_ops;
 extern struct Qdisc_ops noqueue_qdisc_ops;
 extern const struct Qdisc_ops *default_qdisc_ops;

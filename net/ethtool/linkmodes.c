@@ -72,17 +72,22 @@ static int linkmodes_reply_size(const struct ethnl_req_info *req_base,
 		+ nla_total_size(sizeof(u8)) /* LINKMODES_DUPLEX */
 		+ nla_total_size(sizeof(u8)) /* LINKMODES_RATE_MATCHING */
 		+ 0;
-	ret = ethnl_bitset_size(ksettings->link_modes.advertising,
-				ksettings->link_modes.supported,
-				__ETHTOOL_LINK_MODE_MASK_NBITS,
-				link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_bitset_size(ksettings->link_modes.advertising,
+					ksettings->link_modes.supported,
+					__ETHTOOL_LINK_MODE_MASK_NBITS,
+					link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
 	if (!data->peer_empty) {
-		ret = ethnl_bitset_size(ksettings->link_modes.lp_advertising,
-					NULL, __ETHTOOL_LINK_MODE_MASK_NBITS,
-					link_mode_names, compact);
+		__unsafe {
+			ret = ethnl_bitset_size(ksettings->link_modes.lp_advertising,
+						NULL,
+						__ETHTOOL_LINK_MODE_MASK_NBITS,
+						link_mode_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;
@@ -110,18 +115,23 @@ static int linkmodes_fill_reply(struct sk_buff *skb,
 	if (nla_put_u8(skb, ETHTOOL_A_LINKMODES_AUTONEG, lsettings->autoneg))
 		return -EMSGSIZE;
 
-	ret = ethnl_put_bitset(skb, ETHTOOL_A_LINKMODES_OURS,
-			       ksettings->link_modes.advertising,
-			       ksettings->link_modes.supported,
-			       __ETHTOOL_LINK_MODE_MASK_NBITS, link_mode_names,
-			       compact);
+	__unsafe {
+		ret = ethnl_put_bitset(skb, ETHTOOL_A_LINKMODES_OURS,
+				       ksettings->link_modes.advertising,
+				       ksettings->link_modes.supported,
+				       __ETHTOOL_LINK_MODE_MASK_NBITS,
+				       link_mode_names, compact);
+	}
 	if (ret < 0)
 		return -EMSGSIZE;
 	if (!data->peer_empty) {
-		ret = ethnl_put_bitset(skb, ETHTOOL_A_LINKMODES_PEER,
-				       ksettings->link_modes.lp_advertising,
-				       NULL, __ETHTOOL_LINK_MODE_MASK_NBITS,
-				       link_mode_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset(skb, ETHTOOL_A_LINKMODES_PEER,
+					       ksettings->link_modes.lp_advertising,
+					       NULL,
+					       __ETHTOOL_LINK_MODE_MASK_NBITS,
+					       link_mode_names, compact);
+		}
 		if (ret < 0)
 			return -EMSGSIZE;
 	}
@@ -213,9 +223,16 @@ static bool ethnl_validate_master_slave_cfg(u8 cfg)
 
 static int ethnl_check_linkmodes(struct genl_info *info, struct nlattr **tb)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	const struct nlattr *master_slave_cfg, *lanes_cfg;
 
-	master_slave_cfg = tb[ETHTOOL_A_LINKMODES_MASTER_SLAVE_CFG];
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_linkmodes_set_policy) *
+						      sizeof(struct nlattr *));
+	}
+	master_slave_cfg = attrs[ETHTOOL_A_LINKMODES_MASTER_SLAVE_CFG];
 	if (master_slave_cfg &&
 	    !ethnl_validate_master_slave_cfg(nla_get_u8(master_slave_cfg))) {
 		NL_SET_ERR_MSG_ATTR(info->extack, master_slave_cfg,
@@ -223,7 +240,7 @@ static int ethnl_check_linkmodes(struct genl_info *info, struct nlattr **tb)
 		return -EOPNOTSUPP;
 	}
 
-	lanes_cfg = tb[ETHTOOL_A_LINKMODES_LANES];
+	lanes_cfg = attrs[ETHTOOL_A_LINKMODES_LANES];
 	if (lanes_cfg && !is_power_of_2(nla_get_u32(lanes_cfg))) {
 		NL_SET_ERR_MSG_ATTR(info->extack, lanes_cfg,
 				    "lanes value is invalid");
@@ -238,11 +255,18 @@ static int ethnl_update_linkmodes(struct genl_info *info, struct nlattr **tb,
 				  bool *mod, const struct net_device *dev)
 {
 	struct ethtool_link_settings *lsettings = &ksettings->base;
+	struct nlattr *__single *__bidi_indexable attrs;
 	bool req_speed, req_lanes, req_duplex;
 	const struct nlattr *master_slave_cfg, *lanes_cfg;
 	int ret;
 
-	master_slave_cfg = tb[ETHTOOL_A_LINKMODES_MASTER_SLAVE_CFG];
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_linkmodes_set_policy) *
+						      sizeof(struct nlattr *));
+	}
+	master_slave_cfg = attrs[ETHTOOL_A_LINKMODES_MASTER_SLAVE_CFG];
 	if (master_slave_cfg) {
 		if (lsettings->master_slave_cfg == MASTER_SLAVE_CFG_UNSUPPORTED) {
 			NL_SET_ERR_MSG_ATTR(info->extack, master_slave_cfg,
@@ -252,14 +276,14 @@ static int ethnl_update_linkmodes(struct genl_info *info, struct nlattr **tb,
 	}
 
 	*mod = false;
-	req_speed = tb[ETHTOOL_A_LINKMODES_SPEED];
-	req_lanes = tb[ETHTOOL_A_LINKMODES_LANES];
-	req_duplex = tb[ETHTOOL_A_LINKMODES_DUPLEX];
+	req_speed = attrs[ETHTOOL_A_LINKMODES_SPEED];
+	req_lanes = attrs[ETHTOOL_A_LINKMODES_LANES];
+	req_duplex = attrs[ETHTOOL_A_LINKMODES_DUPLEX];
 
-	ethnl_update_u8(&lsettings->autoneg, tb[ETHTOOL_A_LINKMODES_AUTONEG],
+	ethnl_update_u8(&lsettings->autoneg, attrs[ETHTOOL_A_LINKMODES_AUTONEG],
 			mod);
 
-	lanes_cfg = tb[ETHTOOL_A_LINKMODES_LANES];
+	lanes_cfg = attrs[ETHTOOL_A_LINKMODES_LANES];
 	if (lanes_cfg) {
 		/* If autoneg is off and lanes parameter is not supported by the
 		 * driver, return an error.
@@ -278,20 +302,22 @@ static int ethnl_update_linkmodes(struct genl_info *info, struct nlattr **tb,
 		*mod = true;
 	}
 
-	ret = ethnl_update_bitset(ksettings->link_modes.advertising,
-				  __ETHTOOL_LINK_MODE_MASK_NBITS,
-				  tb[ETHTOOL_A_LINKMODES_OURS], link_mode_names,
-				  info->extack, mod);
+	__unsafe {
+		ret = ethnl_update_bitset(ksettings->link_modes.advertising,
+					  __ETHTOOL_LINK_MODE_MASK_NBITS,
+					  attrs[ETHTOOL_A_LINKMODES_OURS],
+					  link_mode_names, info->extack, mod);
+	}
 	if (ret < 0)
 		return ret;
-	ethnl_update_u32(&lsettings->speed, tb[ETHTOOL_A_LINKMODES_SPEED],
+	ethnl_update_u32(&lsettings->speed, attrs[ETHTOOL_A_LINKMODES_SPEED],
 			 mod);
 	ethnl_update_u32(&ksettings->lanes, lanes_cfg, mod);
-	ethnl_update_u8(&lsettings->duplex, tb[ETHTOOL_A_LINKMODES_DUPLEX],
+	ethnl_update_u8(&lsettings->duplex, attrs[ETHTOOL_A_LINKMODES_DUPLEX],
 			mod);
 	ethnl_update_u8(&lsettings->master_slave_cfg, master_slave_cfg, mod);
 
-	if (!tb[ETHTOOL_A_LINKMODES_OURS] && lsettings->autoneg &&
+	if (!attrs[ETHTOOL_A_LINKMODES_OURS] && lsettings->autoneg &&
 	    (req_speed || req_lanes || req_duplex) &&
 	    ethnl_auto_linkmodes(ksettings, req_speed, req_lanes, req_duplex))
 		*mod = true;

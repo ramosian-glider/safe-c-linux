@@ -171,8 +171,10 @@ void __lockfunc queued_spin_lock_slowpath(struct qspinlock *lock, u32 val)
 	 */
 	if (val == _Q_PENDING_VAL) {
 		int cnt = _Q_PENDING_LOOPS;
-		val = atomic_cond_read_relaxed(&lock->val,
-					       (VAL != _Q_PENDING_VAL) || !cnt--);
+		__unsafe {
+			val = atomic_cond_read_relaxed(&lock->val,
+						       (VAL != _Q_PENDING_VAL) || !cnt--);
+		}
 	}
 
 	/*
@@ -271,7 +273,7 @@ pv_queue:
 	barrier();
 
 	node->locked = 0;
-	node->next = NULL;
+	__unsafe { node->next = NULL; }
 	pv_init_node(node);
 
 	/*
@@ -347,7 +349,7 @@ pv_queue:
 	if ((val = pv_wait_head_or_lock(lock, node)))
 		goto locked;
 
-	val = atomic_cond_read_acquire(&lock->val, !(VAL & _Q_LOCKED_PENDING_MASK));
+	__unsafe { val = atomic_cond_read_acquire(&lock->val, !(VAL & _Q_LOCKED_PENDING_MASK)); }
 
 locked:
 	/*
@@ -372,7 +374,12 @@ locked:
 	 *       PENDING will make the uncontended transition fail.
 	 */
 	if ((val & _Q_TAIL_MASK) == tail) {
-		if (atomic_try_cmpxchg_relaxed(&lock->val, &val, _Q_LOCKED_VAL))
+		bool acquired;
+
+		__unsafe {
+			acquired = atomic_try_cmpxchg_relaxed(&lock->val, &val, _Q_LOCKED_VAL);
+		}
+		if (acquired)
 			goto release; /* No contention */
 	}
 

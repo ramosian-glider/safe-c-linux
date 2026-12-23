@@ -35,7 +35,7 @@ int epoll_sendevents(struct file *file, struct epoll_event __user *events,
  * correctly files that are closed without being removed from the eventpoll
  * interface.
  */
-static inline void eventpoll_release(struct file *file)
+__unsafe static inline void eventpoll_release(struct file *file)
 {
 
 	/*
@@ -80,7 +80,7 @@ static inline int ep_op_has_event(int op)
 
 #else
 
-static inline void eventpoll_release(struct file *file) {}
+__unsafe static inline void eventpoll_release(struct file *file) {}
 
 #endif
 

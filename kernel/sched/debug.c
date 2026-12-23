@@ -280,7 +280,7 @@ sched_cache_enable_write(struct file *filp, const char __user *ubuf,
 	return cnt;
 }
 
-static int sched_cache_enable_show(struct seq_file *m, void *v)
+__unsafe static int sched_cache_enable_show(struct seq_file *m, void *v)
 {
 	seq_printf(m, "%d\n", sysctl_sched_cache_user);
 	return 0;

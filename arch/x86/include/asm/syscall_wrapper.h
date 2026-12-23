@@ -106,21 +106,12 @@ extern long __ia32_sys_ni_syscall(const struct pt_regs *regs);
 		return __se_##name(__VA_ARGS__);			\
 	}
 
-#ifdef __SAFE_C__
-#define __COND_SYSCALL(abi, name)					\
-	long __##abi##_##name(const struct pt_regs *__unused);		\
-	long __##abi##_##name(const struct pt_regs *__unused)		\
-	{								\
-		return sys_ni_syscall();				\
-	}
-#else
 #define __COND_SYSCALL(abi, name)					\
 	__weak long __##abi##_##name(const struct pt_regs *__unused);	\
 	__weak long __##abi##_##name(const struct pt_regs *__unused)	\
 	{								\
 		return sys_ni_syscall();				\
 	}
-#endif
 
 #ifdef CONFIG_X86_64
 #define __X64_SYS_STUB0(name)						\

@@ -20,13 +20,35 @@
 
 #include "dev.h"
 
+#ifdef __SAFE_C__
+__unsafe static inline const unsigned char *__safec_bidi_indexable
+safec_addr_bytes(const void *addr, size_t len)
+{
+	return __unsafe_forge_bidi_indexable(const unsigned char *, addr, len);
+}
+#else
+static inline const unsigned char *
+safec_addr_bytes(const void *addr, size_t len)
+{
+	return addr;
+}
+#endif
+
 /* RTM_GETMULTICAST dumps use the netns generation counter to detect
  * changes of dev->mc between dump rounds.
  */
 static void __hw_addr_changed(struct netdev_hw_addr_list *list)
 {
+#ifdef __SAFE_C__
+	struct net_device *__safec_nullable mc_dev;
+
+	__unsafe { mc_dev = list->mc_dev; }
+	if (mc_dev)
+		atomic_inc(&dev_net(mc_dev)->dev_mc_genid);
+#else
 	if (list->mc_dev)
 		atomic_inc(&dev_net(list->mc_dev)->dev_mc_genid);
+#endif
 }
 
 static void __hw_addr_count_add(struct netdev_hw_addr_list *list, int value)
@@ -86,7 +108,7 @@ static int __hw_addr_insert(struct netdev_hw_addr_list *list,
 	return 0;
 }
 
-static struct netdev_hw_addr*
+static struct netdev_hw_addr *__safec_nullable
 __hw_addr_create(const unsigned char *addr, int addr_len,
 		 unsigned char addr_type, bool global, bool sync)
 {
@@ -99,7 +121,7 @@ __hw_addr_create(const unsigned char *addr, int addr_len,
 	ha = kmalloc(alloc_size, GFP_ATOMIC);
 	if (!ha)
 		return NULL;
-	memcpy(ha->addr, addr, addr_len);
+	memcpy(ha->addr, safec_addr_bytes(addr, addr_len), addr_len);
 	ha->type = addr_type;
 	ha->refcount = 1;
 	ha->global_use = global;
@@ -124,7 +146,7 @@ static int __hw_addr_add_ex(struct netdev_hw_addr_list *list,
 		int diff;
 
 		ha = rb_entry(*ins_point, struct netdev_hw_addr, node);
-		diff = memcmp(addr, ha->addr, addr_len);
+		diff = memcmp(safec_addr_bytes(addr, addr_len), ha->addr, addr_len);
 		if (diff == 0)
 			diff = memcmp(&addr_type, &ha->type, sizeof(addr_type));
 
@@ -197,12 +219,14 @@ static int __hw_addr_del_entry(struct netdev_hw_addr_list *list,
 	rb_erase(&ha->node, &list->tree);
 
 	list_del_rcu(&ha->list);
-	kfree_rcu(ha, rcu_head);
+	__unsafe {
+		kfree_rcu(ha, rcu_head);
+	}
 	__hw_addr_count_dec(list);
 	return 0;
 }
 
-static struct netdev_hw_addr *__hw_addr_lookup(struct netdev_hw_addr_list *list,
+static struct netdev_hw_addr *__safec_nullable __hw_addr_lookup(struct netdev_hw_addr_list *list,
 					       const unsigned char *addr, int addr_len,
 					       unsigned char addr_type)
 {
@@ -212,7 +236,7 @@ static struct netdev_hw_addr *__hw_addr_lookup(struct netdev_hw_addr_list *list,
 
 	while (node) {
 		struct netdev_hw_addr *ha = rb_entry(node, struct netdev_hw_addr, node);
-		int diff = memcmp(addr, ha->addr, addr_len);
+		int diff = memcmp(safec_addr_bytes(addr, addr_len), ha->addr, addr_len);
 
 		if (diff == 0 && addr_type)
 			diff = memcmp(&addr_type, &ha->type, sizeof(addr_type));
@@ -524,10 +548,12 @@ void __hw_addr_flush(struct netdev_hw_addr_list *list)
 {
 	struct netdev_hw_addr *ha, *tmp;
 
-	list->tree = RB_ROOT;
-	list_for_each_entry_safe(ha, tmp, &list->list, list) {
-		list_del_rcu(&ha->list);
-		kfree_rcu(ha, rcu_head);
+	__unsafe {
+		list->tree = RB_ROOT;
+		list_for_each_entry_safe(ha, tmp, &list->list, list) {
+			list_del_rcu(&ha->list);
+			kfree_rcu(ha, rcu_head);
+		}
 	}
 	__hw_addr_count_reset(list);
 }
@@ -537,15 +563,19 @@ void __hw_addr_init(struct netdev_hw_addr_list *list)
 {
 	INIT_LIST_HEAD(&list->list);
 	list->_count = 0;
-	list->tree = RB_ROOT;
-	list->mc_dev = NULL;
+	__unsafe {
+		list->tree = RB_ROOT;
+		list->mc_dev = NULL;
+	}
 }
 EXPORT_SYMBOL(__hw_addr_init);
 
 static void __hw_addr_splice(struct netdev_hw_addr_list *dst,
 			     struct netdev_hw_addr_list *src)
 {
-	src->tree = RB_ROOT;
+	__unsafe {
+		src->tree = RB_ROOT;
+	}
 	list_splice_init(&src->list, &dst->list);
 	__hw_addr_count_add(dst, netdev_hw_addr_list_count(src));
 	__hw_addr_count_reset(src);
@@ -659,7 +689,9 @@ void __hw_addr_list_reconcile(struct netdev_hw_addr_list *real_list,
 		if (!real_ha->refcount) {
 			rb_erase(&real_ha->node, &real_list->tree);
 			list_del_rcu(&real_ha->list);
-			kfree_rcu(real_ha, rcu_head);
+			__unsafe {
+				kfree_rcu(real_ha, rcu_head);
+			}
 			__hw_addr_count_dec(real_list);
 		}
 	}
@@ -679,8 +711,11 @@ EXPORT_SYMBOL_IF_KUNIT(__hw_addr_list_reconcile);
  */
 void dev_addr_check(struct net_device *dev)
 {
-	if (!memcmp(dev->dev_addr, dev->dev_addr_shadow, MAX_ADDR_LEN))
-		return;
+	__unsafe {
+		if (!memcmp(__unsafe_forge_bidi_indexable(const void *, dev->dev_addr, MAX_ADDR_LEN),
+			    dev->dev_addr_shadow, MAX_ADDR_LEN))
+			return;
+	}
 
 	netdev_warn(dev, "Current addr:  %*ph\n", MAX_ADDR_LEN, dev->dev_addr);
 	netdev_warn(dev, "Expected addr: %*ph\n",
@@ -747,8 +782,8 @@ void dev_addr_mod(struct net_device *dev, unsigned int offset,
 
 	ha = container_of(dev->dev_addr, struct netdev_hw_addr, addr[0]);
 	rb_erase(&ha->node, &dev->dev_addrs.tree);
-	memcpy(&ha->addr[offset], addr, len);
-	memcpy(&dev->dev_addr_shadow[offset], addr, len);
+	memcpy(&ha->addr[offset], safec_addr_bytes(addr, len), len);
+	memcpy(&dev->dev_addr_shadow[offset], safec_addr_bytes(addr, len), len);
 	WARN_ON(__hw_addr_insert(&dev->dev_addrs, ha, dev->addr_len));
 }
 EXPORT_SYMBOL(dev_addr_mod);
@@ -771,7 +806,9 @@ int dev_addr_add(struct net_device *dev, const unsigned char *addr,
 
 	ASSERT_RTNL();
 
-	err = netif_pre_changeaddr_notify(dev, addr, NULL);
+	__unsafe {
+		err = netif_pre_changeaddr_notify(dev, addr, NULL);
+	}
 	if (err)
 		return err;
 	err = __hw_addr_add(&dev->dev_addrs, addr, dev->addr_len, addr_type);
@@ -806,7 +843,7 @@ int dev_addr_del(struct net_device *dev, const unsigned char *addr,
 	 */
 	ha = list_first_entry(&dev->dev_addrs.list,
 			      struct netdev_hw_addr, list);
-	if (!memcmp(ha->addr, addr, dev->addr_len) &&
+	if (!memcmp(ha->addr, safec_addr_bytes(addr, dev->addr_len), dev->addr_len) &&
 	    ha->type == addr_type && ha->refcount == 1)
 		return -ENOENT;
 
@@ -1223,7 +1260,7 @@ static int dev_mc_fill_addr(struct sk_buff *skb, const struct net_device *dev,
 			    const struct netdev_hw_addr *ha, u32 portid,
 			    u32 seq, unsigned int flags, int netnsid)
 {
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	struct nlmsghdr *nlh;
 
 	nlh = nlmsg_put(skb, portid, seq, RTM_GETMULTICAST, sizeof(*ifm),
@@ -1231,7 +1268,9 @@ static int dev_mc_fill_addr(struct sk_buff *skb, const struct net_device *dev,
 	if (!nlh)
 		return -EMSGSIZE;
 
-	ifm = nlmsg_data(nlh);
+	__unsafe {
+		ifm = nlmsg_data(nlh);
+	}
 	ifm->ifa_family = AF_PACKET;
 	ifm->ifa_prefixlen = 0;
 	ifm->ifa_flags = 0;
@@ -1308,10 +1347,12 @@ static int dev_mc_valid_dump_req(const struct nlmsghdr *nlh, struct sock *sk,
 				 struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[IFA_MAX + 1];
-	struct ifaddrmsg *ifm;
+	struct ifaddrmsg *__single ifm;
 	int err;
 
-	ifm = nlmsg_payload(nlh, sizeof(*ifm));
+	__unsafe {
+		ifm = nlmsg_payload(nlh, sizeof(*ifm));
+	}
 	if (!ifm) {
 		NL_SET_ERR_MSG(extack,
 			       "Invalid header for multicast dump request");
@@ -1348,7 +1389,7 @@ static int dev_mc_valid_dump_req(const struct nlmsghdr *nlh, struct sock *sk,
 	return 0;
 }
 
-int dev_mc_dump(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe int dev_mc_dump(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct dev_mc_dump_filter filter = {
 		.tgt_net = sock_net(skb->sk),
@@ -1358,12 +1399,15 @@ int dev_mc_dump(struct sk_buff *skb, struct netlink_callback *cb)
 	struct {
 		unsigned long ifindex;
 		int addr_idx;
-	} *ctx = (void *)cb->ctx;
+	} *ctx;
 	unsigned long s_ifindex;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int err;
 
-	err = dev_mc_valid_dump_req(cb->nlh, skb->sk, &filter, cb->extack);
+	__unsafe {
+		ctx = (void *)cb->ctx;
+		err = dev_mc_valid_dump_req(cb->nlh, skb->sk, &filter, cb->extack);
+	}
 	if (err < 0)
 		return err;
 

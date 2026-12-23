@@ -68,7 +68,9 @@ static int pci_msi_supported(struct pci_dev *dev, int nvec)
 
 static void pcim_msi_release(void *pcidev)
 {
-	struct pci_dev *dev = pcidev;
+	struct pci_dev *__single dev;
+
+	__unsafe { dev = pcidev; }
 
 	dev->is_msi_managed = false;
 	pci_free_irq_vectors(dev);
@@ -95,7 +97,7 @@ static int pcim_setup_msi_release(struct pci_dev *dev)
 	if (!pci_is_managed(dev) || dev->is_msi_managed)
 		return 0;
 
-	ret = devm_add_action(&dev->dev, pcim_msi_release, dev);
+	__unsafe { ret = devm_add_action(&dev->dev, pcim_msi_release, dev); }
 	if (ret)
 		return ret;
 
@@ -127,16 +129,19 @@ void pci_msi_update_mask(struct msi_desc *desc, u32 clear, u32 set)
 	raw_spinlock_t *lock = &dev->msi_lock;
 	unsigned long flags;
 
-	if (!desc->pci.msi_attrib.can_mask)
-		return;
+	__unsafe {
+		if (!desc->pci.msi_attrib.can_mask)
+			return;
 
-	raw_spin_lock_irqsave(lock, flags);
-	desc->pci.msi_mask &= ~clear;
-	desc->pci.msi_mask |= set;
-	/* Cached either way, for __pci_restore_msi_state() to replay */
-	if (!pci_channel_offline(dev))
-		pci_write_config_dword(dev, desc->pci.mask_pos, desc->pci.msi_mask);
-	raw_spin_unlock_irqrestore(lock, flags);
+		raw_spin_lock_irqsave(lock, flags);
+		desc->pci.msi_mask &= ~clear;
+		desc->pci.msi_mask |= set;
+		/* Cached either way, for __pci_restore_msi_state() to replay */
+		if (!pci_channel_offline(dev))
+			pci_write_config_dword(dev, desc->pci.mask_pos,
+					       desc->pci.msi_mask);
+		raw_spin_unlock_irqrestore(lock, flags);
+	}
 }
 
 /**
@@ -167,30 +172,45 @@ void __pci_read_msi_msg(struct msi_desc *entry, struct msi_msg *msg)
 {
 	struct pci_dev *dev = msi_desc_to_pci_dev(entry);
 
+	bool is_msix, is_virtual, is_64;
+
 	BUG_ON(dev->current_state != PCI_D0);
 
-	if (entry->pci.msi_attrib.is_msix) {
-		void __iomem *base = pci_msix_desc_addr(entry);
+	__unsafe {
+		is_msix = entry->pci.msi_attrib.is_msix;
+		is_virtual = entry->pci.msi_attrib.is_virtual;
+		is_64 = entry->pci.msi_attrib.is_64;
+	}
+	if (is_msix) {
+		void __iomem *__single raw_base = pci_msix_desc_addr(entry);
+		u8 __iomem *__bidi_indexable base;
 
-		if (WARN_ON_ONCE(entry->pci.msi_attrib.is_virtual))
+		if (WARN_ON_ONCE(is_virtual))
 			return;
 
+		__unsafe {
+			base = __unsafe_forge_bidi_indexable(
+				u8 __iomem *, raw_base, PCI_MSIX_ENTRY_SIZE);
+		}
 		msg->address_lo = readl(base + PCI_MSIX_ENTRY_LOWER_ADDR);
 		msg->address_hi = readl(base + PCI_MSIX_ENTRY_UPPER_ADDR);
 		msg->data = readl(base + PCI_MSIX_ENTRY_DATA);
 	} else {
 		int pos = dev->msi_cap;
+		u32 addr_lo, addr_hi = 0;
 		u16 data;
 
-		pci_read_config_dword(dev, pos + PCI_MSI_ADDRESS_LO,
-				      &msg->address_lo);
-		if (entry->pci.msi_attrib.is_64) {
+		pci_read_config_dword(dev, pos + PCI_MSI_ADDRESS_LO, &addr_lo);
+		if (is_64) {
 			pci_read_config_dword(dev, pos + PCI_MSI_ADDRESS_HI,
-					      &msg->address_hi);
+					      &addr_hi);
 			pci_read_config_word(dev, pos + PCI_MSI_DATA_64, &data);
 		} else {
-			msg->address_hi = 0;
 			pci_read_config_word(dev, pos + PCI_MSI_DATA_32, &data);
+		}
+		__unsafe {
+			msg->address_lo = addr_lo;
+			msg->address_hi = addr_hi;
 		}
 		msg->data = data;
 	}
@@ -201,13 +221,20 @@ static inline void pci_write_msg_msi(struct pci_dev *dev, struct msi_desc *desc,
 {
 	int pos = dev->msi_cap;
 	u16 msgctl;
+	u8 multiple;
+	bool is_64;
+
+	__unsafe {
+		multiple = desc->pci.msi_attrib.multiple;
+		is_64 = desc->pci.msi_attrib.is_64;
+	}
 
 	pci_read_config_word(dev, pos + PCI_MSI_FLAGS, &msgctl);
-	FIELD_MODIFY(PCI_MSI_FLAGS_QSIZE, &msgctl, desc->pci.msi_attrib.multiple);
+	FIELD_MODIFY(PCI_MSI_FLAGS_QSIZE, &msgctl, multiple);
 	pci_write_config_word(dev, pos + PCI_MSI_FLAGS, msgctl);
 
 	pci_write_config_dword(dev, pos + PCI_MSI_ADDRESS_LO, msg->address_lo);
-	if (desc->pci.msi_attrib.is_64) {
+	if (is_64) {
 		pci_write_config_dword(dev, pos + PCI_MSI_ADDRESS_HI,  msg->address_hi);
 		pci_write_config_word(dev, pos + PCI_MSI_DATA_64, msg->data);
 	} else {
@@ -219,12 +246,23 @@ static inline void pci_write_msg_msi(struct pci_dev *dev, struct msi_desc *desc,
 
 static inline void pci_write_msg_msix(struct msi_desc *desc, struct msi_msg *msg)
 {
-	void __iomem *base = pci_msix_desc_addr(desc);
-	u32 ctrl = desc->pci.msix_ctrl;
-	bool unmasked = !(ctrl & PCI_MSIX_ENTRY_CTRL_MASKBIT);
+	void __iomem *__single raw_base = pci_msix_desc_addr(desc);
+	u8 __iomem *__bidi_indexable base;
+	u32 ctrl;
+	bool is_virtual, unmasked;
 
-	if (desc->pci.msi_attrib.is_virtual)
+	__unsafe {
+		ctrl = desc->pci.msix_ctrl;
+		is_virtual = desc->pci.msi_attrib.is_virtual;
+	}
+	unmasked = !(ctrl & PCI_MSIX_ENTRY_CTRL_MASKBIT);
+
+	if (is_virtual)
 		return;
+	__unsafe {
+		base = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, raw_base, PCI_MSIX_ENTRY_SIZE);
+	}
 	/*
 	 * The specification mandates that the entry is masked
 	 * when the message is modified:
@@ -250,10 +288,12 @@ static inline void pci_write_msg_msix(struct msi_desc *desc, struct msi_msg *msg
 void __pci_write_msi_msg(struct msi_desc *entry, struct msi_msg *msg)
 {
 	struct pci_dev *dev = msi_desc_to_pci_dev(entry);
+	bool is_msix;
 
+	__unsafe { is_msix = entry->pci.msi_attrib.is_msix; }
 	if (dev->current_state != PCI_D0 || pci_channel_offline(dev)) {
 		/* Don't touch the hardware now */
-	} else if (entry->pci.msi_attrib.is_msix) {
+	} else if (is_msix) {
 		pci_write_msg_msix(entry, msg);
 	} else {
 		pci_write_msg_msi(dev, entry, msg);
@@ -267,8 +307,10 @@ void __pci_write_msi_msg(struct msi_desc *entry, struct msi_msg *msg)
 
 void pci_write_msi_msg(unsigned int irq, struct msi_msg *msg)
 {
-	struct msi_desc *entry = irq_get_msi_desc(irq);
+	struct msi_desc *__safec_nullable entry = irq_get_msi_desc(irq);
 
+	if (!entry)
+		return;
 	__pci_write_msi_msg(entry, msg);
 }
 EXPORT_SYMBOL_GPL(pci_write_msi_msg);
@@ -294,7 +336,7 @@ static void pci_msi_set_enable(struct pci_dev *dev, int enable)
 }
 
 static int msi_setup_msi_desc(struct pci_dev *dev, int nvec,
-			      struct irq_affinity_desc *masks)
+			      struct irq_affinity_desc *__safec_nullable masks)
 {
 	struct msi_desc desc;
 	u16 control;
@@ -310,21 +352,24 @@ static int msi_setup_msi_desc(struct pci_dev *dev, int nvec,
 		control &= ~PCI_MSI_FLAGS_MASKBIT;
 
 	desc.nvec_used			= nvec;
-	desc.pci.msi_attrib.is_64	= !!(control & PCI_MSI_FLAGS_64BIT);
-	desc.pci.msi_attrib.can_mask	= !!(control & PCI_MSI_FLAGS_MASKBIT);
-	desc.pci.msi_attrib.default_irq	= dev->irq;
-	desc.pci.msi_attrib.multi_cap	= FIELD_GET(PCI_MSI_FLAGS_QMASK, control);
-	desc.pci.msi_attrib.multiple	= ilog2(__roundup_pow_of_two(nvec));
 	desc.affinity			= masks;
+	__unsafe {
+		desc.pci.msi_attrib.is_64	= !!(control & PCI_MSI_FLAGS_64BIT);
+		desc.pci.msi_attrib.can_mask	= !!(control & PCI_MSI_FLAGS_MASKBIT);
+		desc.pci.msi_attrib.default_irq	= dev->irq;
+		desc.pci.msi_attrib.multi_cap	= FIELD_GET(PCI_MSI_FLAGS_QMASK, control);
+		desc.pci.msi_attrib.multiple	= ilog2(__roundup_pow_of_two(nvec));
 
-	if (control & PCI_MSI_FLAGS_64BIT)
-		desc.pci.mask_pos = dev->msi_cap + PCI_MSI_MASK_64;
-	else
-		desc.pci.mask_pos = dev->msi_cap + PCI_MSI_MASK_32;
+		if (control & PCI_MSI_FLAGS_64BIT)
+			desc.pci.mask_pos = dev->msi_cap + PCI_MSI_MASK_64;
+		else
+			desc.pci.mask_pos = dev->msi_cap + PCI_MSI_MASK_32;
 
-	/* Save the initial mask status */
-	if (desc.pci.msi_attrib.can_mask)
-		pci_read_config_dword(dev, desc.pci.mask_pos, &desc.pci.msi_mask);
+		/* Save the initial mask status */
+		if (desc.pci.msi_attrib.can_mask)
+			pci_read_config_dword(dev, desc.pci.mask_pos,
+					      &desc.pci.msi_mask);
+	}
 
 	return msi_insert_msi_desc(&dev->dev, &desc);
 }
@@ -348,16 +393,22 @@ static int msi_verify_entries(struct pci_dev *dev)
 	return !entry ? 0 : -EIO;
 }
 
-static int __msi_capability_init(struct pci_dev *dev, int nvec, struct irq_affinity_desc *masks)
+static int __msi_capability_init(struct pci_dev *dev, int nvec,
+				 struct irq_affinity_desc *__safec_nullable masks)
 {
 	int ret = msi_setup_msi_desc(dev, nvec, masks);
-	struct msi_desc *entry, desc;
+	struct msi_desc *__safec_nullable entry;
+	struct msi_desc desc;
 
 	if (ret)
 		return ret;
 
 	/* All MSIs are unmasked by default; mask them all */
 	entry = msi_first_desc(&dev->dev, MSI_DESC_ALL);
+	if (WARN_ON_ONCE(!entry)) {
+		pci_free_msi_irqs(dev);
+		return -EINVAL;
+	}
 	pci_msi_mask(entry, msi_multi_mask(entry));
 	/*
 	 * Copy the MSI descriptor for the error path because
@@ -518,13 +569,16 @@ bool __weak arch_restore_msi_irqs(struct pci_dev *dev)
 
 void __pci_restore_msi_state(struct pci_dev *dev)
 {
-	struct msi_desc *entry;
+	struct msi_desc *__safec_nullable entry;
 	u16 control;
+	u8 multiple;
 
 	if (!dev->msi_enabled)
 		return;
 
 	entry = irq_get_msi_desc(dev->irq);
+	if (!entry)
+		return;
 
 	pci_intx_for_msi(dev, 0);
 	pci_msi_set_enable(dev, 0);
@@ -533,14 +587,15 @@ void __pci_restore_msi_state(struct pci_dev *dev)
 
 	pci_read_config_word(dev, dev->msi_cap + PCI_MSI_FLAGS, &control);
 	pci_msi_update_mask(entry, 0, 0);
-	FIELD_MODIFY(PCI_MSI_FLAGS_QSIZE, &control, entry->pci.msi_attrib.multiple);
+	__unsafe { multiple = entry->pci.msi_attrib.multiple; }
+	FIELD_MODIFY(PCI_MSI_FLAGS_QSIZE, &control, multiple);
 	control |= PCI_MSI_FLAGS_ENABLE;
 	pci_write_config_word(dev, dev->msi_cap + PCI_MSI_FLAGS, control);
 }
 
 void pci_msi_shutdown(struct pci_dev *dev)
 {
-	struct msi_desc *desc;
+	struct msi_desc *__safec_nullable desc;
 
 	if (!pci_msi_enable || !dev || !dev->msi_enabled)
 		return;
@@ -551,11 +606,12 @@ void pci_msi_shutdown(struct pci_dev *dev)
 
 	/* Return the device with MSI unmasked as initial states */
 	desc = msi_first_desc(&dev->dev, MSI_DESC_ALL);
-	if (!WARN_ON_ONCE(!desc))
-		pci_msi_unmask(desc, msi_multi_mask(desc));
+	if (WARN_ON_ONCE(!desc))
+		return;
+	pci_msi_unmask(desc, msi_multi_mask(desc));
 
 	/* Restore dev->irq to its default pin-assertion IRQ */
-	dev->irq = desc->pci.msi_attrib.default_irq;
+	__unsafe { dev->irq = desc->pci.msi_attrib.default_irq; }
 	pcibios_alloc_irq(dev);
 }
 
@@ -571,7 +627,7 @@ static void pci_msix_clear_and_set_ctrl(struct pci_dev *dev, u16 clear, u16 set)
 	pci_write_config_word(dev, dev->msix_cap + PCI_MSIX_FLAGS, ctrl);
 }
 
-static void __iomem *msix_map_region(struct pci_dev *dev,
+static void __iomem *__safec_nullable msix_map_region(struct pci_dev *dev,
 				     unsigned int nr_entries)
 {
 	resource_size_t phys_addr;
@@ -612,38 +668,69 @@ static void __iomem *msix_map_region(struct pci_dev *dev,
  */
 void msix_prepare_msi_desc(struct pci_dev *dev, struct msi_desc *desc)
 {
-	desc->nvec_used				= 1;
-	desc->pci.msi_attrib.is_msix		= 1;
-	desc->pci.msi_attrib.is_64		= 1;
-	desc->pci.msi_attrib.default_irq	= dev->irq;
-	desc->pci.mask_base			= dev->msix_base;
+	bool is_virtual;
 
+	desc->nvec_used = 1;
+	__unsafe {
+		desc->pci.msi_attrib.is_msix		= 1;
+		desc->pci.msi_attrib.is_64		= 1;
+		desc->pci.msi_attrib.default_irq	= dev->irq;
+		desc->pci.mask_base			= dev->msix_base;
+		is_virtual = desc->pci.msi_attrib.is_virtual;
+	}
 
 	if (!pci_msi_domain_supports(dev, MSI_FLAG_NO_MASK, DENY_LEGACY) &&
-	    !desc->pci.msi_attrib.is_virtual) {
-		void __iomem *addr = pci_msix_desc_addr(desc);
+	    !is_virtual) {
+		void __iomem *__single raw_addr = pci_msix_desc_addr(desc);
+		u8 __iomem *__bidi_indexable addr;
 
-		desc->pci.msi_attrib.can_mask = 1;
+		__unsafe {
+			addr = __unsafe_forge_bidi_indexable(
+				u8 __iomem *, raw_addr, PCI_MSIX_ENTRY_SIZE);
+			desc->pci.msi_attrib.can_mask = 1;
+		}
 		/* Workaround for SUN NIU insanity, which requires write before read */
 		if (dev->dev_flags & PCI_DEV_FLAGS_MSIX_TOUCH_ENTRY_DATA_FIRST)
 			writel(0, addr + PCI_MSIX_ENTRY_DATA);
-		desc->pci.msix_ctrl = readl(addr + PCI_MSIX_ENTRY_VECTOR_CTRL);
+		__unsafe {
+			desc->pci.msix_ctrl = readl(addr + PCI_MSIX_ENTRY_VECTOR_CTRL);
+		}
 	}
 }
 
 static int msix_setup_msi_descs(struct pci_dev *dev, struct msix_entry *entries,
-				int nvec, struct irq_affinity_desc *masks)
+				int nvec, struct irq_affinity_desc *__safec_nullable masks)
 {
 	int ret = 0, i, vec_count = pci_msix_vec_count(dev);
-	struct irq_affinity_desc *curmsk;
+	struct irq_affinity_desc *__bidi_indexable __safec_nullable curmsk = NULL;
+	struct msix_entry *__bidi_indexable __safec_nullable ents = NULL;
 	struct msi_desc desc;
 
 	memset(&desc, 0, sizeof(desc));
 
-	for (i = 0, curmsk = masks; i < nvec; i++, curmsk++) {
-		desc.msi_index = entries ? entries[i].entry : i;
-		desc.affinity = masks ? curmsk : NULL;
-		desc.pci.msi_attrib.is_virtual = desc.msi_index >= vec_count;
+	if (masks && nvec > 0) {
+		__unsafe {
+			curmsk = __unsafe_forge_bidi_indexable(
+				struct irq_affinity_desc *, masks,
+				(size_t)nvec * sizeof(*curmsk));
+		}
+	}
+	if (entries && nvec > 0) {
+		__unsafe {
+			ents = __unsafe_forge_bidi_indexable(
+				struct msix_entry *, entries,
+				(size_t)nvec * sizeof(*ents));
+		}
+	}
+
+	for (i = 0; i < nvec; i++) {
+		desc.msi_index = ents ? ents[i].entry : i;
+		desc.affinity = curmsk ? curmsk : NULL;
+		__unsafe {
+			desc.pci.msi_attrib.is_virtual = desc.msi_index >= vec_count;
+		}
+		if (curmsk)
+			curmsk++;
 
 		msix_prepare_msi_desc(dev, &desc);
 
@@ -654,14 +741,24 @@ static int msix_setup_msi_descs(struct pci_dev *dev, struct msix_entry *entries,
 	return ret;
 }
 
-static void msix_update_entries(struct pci_dev *dev, struct msix_entry *entries)
+static void msix_update_entries(struct pci_dev *dev, struct msix_entry *entries,
+				int nvec)
 {
 	struct msi_desc *desc;
 
-	if (entries) {
+	if (entries && nvec > 0) {
+		struct msix_entry *__bidi_indexable ents;
+		int i = 0;
+
+		__unsafe {
+			ents = __unsafe_forge_bidi_indexable(
+				struct msix_entry *, entries,
+				(size_t)nvec * sizeof(*ents));
+		}
 		msi_for_each_desc(desc, &dev->dev, MSI_DESC_ALL) {
-			entries->vector = desc->irq;
-			entries++;
+			if (i >= nvec)
+				break;
+			ents[i++].vector = desc->irq;
 		}
 	}
 }
@@ -669,16 +766,22 @@ static void msix_update_entries(struct pci_dev *dev, struct msix_entry *entries)
 static void msix_mask_all(void __iomem *base, int tsize)
 {
 	u32 ctrl = PCI_MSIX_ENTRY_CTRL_MASKBIT;
+	u8 __iomem *__bidi_indexable b;
 	int i;
 
-	for (i = 0; i < tsize; i++, base += PCI_MSIX_ENTRY_SIZE)
-		writel(ctrl, base + PCI_MSIX_ENTRY_VECTOR_CTRL);
+	__unsafe {
+		b = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, base,
+			(tsize > 0 ? (size_t)tsize : 0) * PCI_MSIX_ENTRY_SIZE);
+	}
+	for (i = 0; i < tsize; i++, b += PCI_MSIX_ENTRY_SIZE)
+		writel(ctrl, b + PCI_MSIX_ENTRY_VECTOR_CTRL);
 }
 
 DEFINE_FREE(free_msi_irqs, struct pci_dev *, if (_T) pci_free_msi_irqs(_T));
 
 static int __msix_setup_interrupts(struct pci_dev *__dev, struct msix_entry *entries,
-				   int nvec, struct irq_affinity_desc *masks)
+				   int nvec, struct irq_affinity_desc *__safec_nullable masks)
 {
 	struct pci_dev *dev __free(free_msi_irqs) = __dev;
 
@@ -695,7 +798,7 @@ static int __msix_setup_interrupts(struct pci_dev *__dev, struct msix_entry *ent
 	if (ret)
 		return ret;
 
-	msix_update_entries(dev, entries);
+	msix_update_entries(dev, entries, nvec);
 	retain_and_null_ptr(dev);
 	return 0;
 }
@@ -779,22 +882,29 @@ out_disable:
 
 static bool pci_msix_validate_entries(struct pci_dev *dev, struct msix_entry *entries, int nvec)
 {
+	struct msix_entry *__bidi_indexable ents;
 	bool nogap;
 	int i, j;
 
-	if (!entries)
+	if (!entries || nvec <= 0)
 		return true;
+
+	__unsafe {
+		ents = __unsafe_forge_bidi_indexable(
+			struct msix_entry *, entries,
+			(size_t)nvec * sizeof(*ents));
+	}
 
 	nogap = pci_msi_domain_supports(dev, MSI_FLAG_MSIX_CONTIGUOUS, DENY_LEGACY);
 
 	for (i = 0; i < nvec; i++) {
 		/* Check for duplicate entries */
 		for (j = i + 1; j < nvec; j++) {
-			if (entries[i].entry == entries[j].entry)
+			if (ents[i].entry == ents[j].entry)
 				return false;
 		}
 		/* Check for unsupported gaps */
-		if (nogap && entries[i].entry != i)
+		if (nogap && ents[i].entry != i)
 			return false;
 	}
 	return true;
@@ -896,7 +1006,10 @@ void __pci_restore_msix_state(struct pci_dev *dev)
 		msi_for_each_desc(entry, &dev->dev, MSI_DESC_ALL) {
 			if (write_msg)
 				__pci_write_msi_msg(entry, &entry->msg);
-			pci_msix_write_vector_ctrl(entry, entry->pci.msix_ctrl);
+			__unsafe {
+				pci_msix_write_vector_ctrl(entry,
+							   entry->pci.msix_ctrl);
+			}
 		}
 	}
 

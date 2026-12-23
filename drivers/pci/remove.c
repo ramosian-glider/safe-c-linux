@@ -105,7 +105,9 @@ static void pci_remove_bus_device(struct pci_dev *dev)
 			pci_remove_bus_device(child);
 
 		pci_remove_bus(bus);
-		dev->subordinate = NULL;
+		__unsafe {
+			dev->subordinate = NULL;
+		}
 	}
 
 	pci_destroy_dev(dev);
@@ -179,7 +181,9 @@ void pci_remove_root_bus(struct pci_bus *bus)
 #endif
 
 	pci_remove_bus(bus);
-	host_bridge->bus = NULL;
+	__unsafe {
+		host_bridge->bus = NULL;
+	}
 
 	/* remove the host bridge */
 	device_del(&host_bridge->dev);

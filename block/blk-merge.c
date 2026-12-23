@@ -20,7 +20,7 @@
 
 static inline void bio_get_first_bvec(struct bio *bio, struct bio_vec *bv)
 {
-	*bv = mp_bvec_iter_bvec(bio->bi_io_vec, bio->bi_iter);
+	__unsafe { *bv = mp_bvec_iter_bvec(bio->bi_io_vec, bio->bi_iter); }
 }
 
 static inline void bio_get_last_bvec(struct bio *bio, struct bio_vec *bv)
@@ -39,7 +39,13 @@ static inline void bio_get_last_bvec(struct bio *bio, struct bio_vec *bv)
 	else	/* in the middle of bvec */
 		idx = iter.bi_idx;
 
-	*bv = bio->bi_io_vec[idx];
+	__unsafe {
+		struct bio_vec *__bidi_indexable vecs =
+			__unsafe_forge_bidi_indexable(struct bio_vec *,
+				bio->bi_io_vec,
+				(size_t)bio->bi_max_vecs * sizeof(struct bio_vec));
+		*bv = vecs[idx];
+	}
 
 	/*
 	 * iter.bi_offset records actual length of the last bvec
@@ -124,7 +130,7 @@ struct bio *bio_submit_split_bioset(struct bio *bio, unsigned int split_sectors,
 
 	if (IS_ERR(split)) {
 		bio_endio_status(bio, errno_to_blk_status(PTR_ERR(split)));
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	bio_chain(split, bio);
@@ -140,7 +146,7 @@ struct bio *bio_submit_split_bioset(struct bio *bio, unsigned int split_sectors,
 }
 EXPORT_SYMBOL_GPL(bio_submit_split_bioset);
 
-static struct bio *bio_submit_split(struct bio *bio, int split_sectors)
+static struct bio *__safec_nullable bio_submit_split(struct bio *bio, int split_sectors)
 {
 	if (unlikely(split_sectors < 0)) {
 		bio_endio_status(bio, errno_to_blk_status(split_sectors));
@@ -190,7 +196,7 @@ static struct bio *__bio_split_discard(struct bio *bio,
 	if (split_sectors > tmp)
 		split_sectors -= tmp;
 
-	return bio_submit_split(bio, split_sectors);
+	__unsafe { return bio_submit_split(bio, split_sectors); }
 }
 
 struct bio *bio_split_discard(struct bio *bio, const struct queue_limits *lim,
@@ -326,9 +332,12 @@ static inline int bio_split_io_at_dmabuf(struct bio *bio,
 		unsigned start_align_mask)
 {
 	unsigned bytes = min(bio->bi_iter.bi_size, max_bytes);
-	unsigned seg_shift = bio->bi_dmabuf_map->min_seg_shift;
-	unsigned offset = bio->bi_iter.bi_offset & ((1U << seg_shift) - 1);
+	unsigned seg_shift;
+	unsigned offset;
 	u64 max_segs_bytes;
+
+	__unsafe { seg_shift = bio->bi_dmabuf_map->min_seg_shift; }
+	offset = bio->bi_iter.bi_offset & ((1U << seg_shift) - 1);
 
 	/*
 	 * dma-buf maps don't expose the underlying segmentation, but they're
@@ -471,9 +480,11 @@ EXPORT_SYMBOL_GPL(bio_split_io_at);
 struct bio *bio_split_rw(struct bio *bio, const struct queue_limits *lim,
 		unsigned *nr_segs)
 {
-	return bio_submit_split(bio,
-		bio_split_rw_at(bio, lim, nr_segs,
-			get_max_io_size(bio, lim) << SECTOR_SHIFT));
+	__unsafe {
+		return bio_submit_split(bio,
+			bio_split_rw_at(bio, lim, nr_segs,
+				get_max_io_size(bio, lim) << SECTOR_SHIFT));
+	}
 }
 
 /*
@@ -492,7 +503,7 @@ struct bio *bio_split_zone_append(struct bio *bio,
 			lim->max_zone_append_sectors << SECTOR_SHIFT);
 	if (WARN_ON_ONCE(split_sectors > 0))
 		split_sectors = -EINVAL;
-	return bio_submit_split(bio, split_sectors);
+	__unsafe { return bio_submit_split(bio, split_sectors); }
 }
 
 struct bio *bio_split_write_zeroes(struct bio *bio,
@@ -512,7 +523,7 @@ struct bio *bio_split_write_zeroes(struct bio *bio,
 		return bio;
 	if (bio_sectors(bio) <= max_sectors)
 		return bio;
-	return bio_submit_split(bio, max_sectors);
+	__unsafe { return bio_submit_split(bio, max_sectors); }
 }
 
 /**
@@ -823,7 +834,7 @@ u8 bio_seg_gap(struct request_queue *q, struct bio *prev, struct bio *next,
  * For non-mq, this has to be called with the request spinlock acquired.
  * For mq with scheduling, the appropriate queue wide lock should be held.
  */
-static struct request *attempt_merge(struct request_queue *q,
+static struct request *__safec_nullable attempt_merge(struct request_queue *q,
 				     struct request *req, struct request *next)
 {
 	if (!rq_mergeable(req) || !rq_mergeable(next))
@@ -907,11 +918,11 @@ static struct request *attempt_merge(struct request_queue *q,
 	 * ownership of bio passed from next to req, return 'next' for
 	 * the caller to free
 	 */
-	next->bio = NULL;
+	__unsafe { next->bio = NULL; }
 	return next;
 }
 
-static struct request *attempt_back_merge(struct request_queue *q,
+static struct request *__safec_nullable attempt_back_merge(struct request_queue *q,
 		struct request *rq)
 {
 	struct request *next = elv_latter_request(q, rq);
@@ -922,7 +933,7 @@ static struct request *attempt_back_merge(struct request_queue *q,
 	return NULL;
 }
 
-static struct request *attempt_front_merge(struct request_queue *q,
+static struct request *__safec_nullable attempt_front_merge(struct request_queue *q,
 		struct request *rq)
 {
 	struct request *prev = elv_former_request(q, rq);
@@ -1135,25 +1146,29 @@ bool blk_attempt_plug_merge(struct request_queue *q, struct bio *bio,
 		unsigned int nr_segs)
 {
 	struct blk_plug *plug = current->plug;
-	struct request *rq;
+	struct request *__single rq;
 
 	if (!plug || rq_list_empty(&plug->mq_list))
 		return false;
 
 	rq = plug->mq_list.tail;
+	if (!rq)
+		return false;
 	if (rq->q == q)
 		return blk_attempt_bio_merge(q, rq, bio, nr_segs, false) ==
 			BIO_MERGE_OK;
 	else if (!plug->multiple_queues)
 		return false;
 
-	rq_list_for_each(&plug->mq_list, rq) {
-		if (rq->q != q)
-			continue;
-		if (blk_attempt_bio_merge(q, rq, bio, nr_segs, false) ==
-		    BIO_MERGE_OK)
-			return true;
-		break;
+	__unsafe {
+		rq_list_for_each(&plug->mq_list, rq) {
+			if (rq->q != q)
+				continue;
+			if (blk_attempt_bio_merge(q, rq, bio, nr_segs, false) ==
+			    BIO_MERGE_OK)
+				return true;
+			break;
+		}
 	}
 	return false;
 }
@@ -1165,22 +1180,23 @@ bool blk_attempt_plug_merge(struct request_queue *q, struct bio *bio,
 bool blk_bio_list_merge(struct request_queue *q, struct list_head *list,
 			struct bio *bio, unsigned int nr_segs)
 {
-	struct request *rq;
+	struct request *__single rq;
 	int checked = 8;
 
-	list_for_each_entry_reverse(rq, list, queuelist) {
-		if (!checked--)
-			break;
+	__unsafe {
+		list_for_each_entry_reverse(rq, list, queuelist) {
+			if (!checked--)
+				break;
 
-		switch (blk_attempt_bio_merge(q, rq, bio, nr_segs, true)) {
-		case BIO_MERGE_NONE:
-			continue;
-		case BIO_MERGE_OK:
-			return true;
-		case BIO_MERGE_FAILED:
-			return false;
+			switch (blk_attempt_bio_merge(q, rq, bio, nr_segs, true)) {
+			case BIO_MERGE_NONE:
+				continue;
+			case BIO_MERGE_OK:
+				return true;
+			case BIO_MERGE_FAILED:
+				return false;
+			}
 		}
-
 	}
 
 	return false;
@@ -1188,9 +1204,9 @@ bool blk_bio_list_merge(struct request_queue *q, struct list_head *list,
 EXPORT_SYMBOL_GPL(blk_bio_list_merge);
 
 bool blk_mq_sched_try_merge(struct request_queue *q, struct bio *bio,
-		unsigned int nr_segs, struct request **merged_request)
+		unsigned int nr_segs, struct request *__safec_nullable *merged_request)
 {
-	struct request *rq;
+	struct request *__single rq;
 
 	switch (elv_merge(q, &rq, bio)) {
 	case ELEVATOR_BACK_MERGE:

@@ -6,11 +6,13 @@
 #include "common.h"
 #include "netlink.h"
 
+typedef const char ethnl_gstring_t[ETH_GSTRING_LEN];
+
 struct strset_info {
 	bool per_dev;
 	bool free_strings;
 	unsigned int count;
-	const char (*strings)[ETH_GSTRING_LEN];
+	const char (*__safec_nullable strings)[ETH_GSTRING_LEN];
 };
 
 static const struct strset_info info_template[] = {
@@ -49,42 +51,34 @@ static const struct strset_info info_template[] = {
 	[ETH_SS_LINK_MODES] = {
 		.per_dev	= false,
 		.count		= __ETHTOOL_LINK_MODE_MASK_NBITS,
-		.strings	= link_mode_names,
 	},
 	[ETH_SS_MSG_CLASSES] = {
 		.per_dev	= false,
 		.count		= NETIF_MSG_CLASS_COUNT,
-		.strings	= netif_msg_class_names,
 	},
 	[ETH_SS_WOL_MODES] = {
 		.per_dev	= false,
 		.count		= WOL_MODE_COUNT,
-		.strings	= wol_mode_names,
 	},
 	[ETH_SS_SOF_TIMESTAMPING] = {
 		.per_dev	= false,
 		.count		= __SOF_TIMESTAMPING_CNT,
-		.strings	= sof_timestamping_names,
 	},
 	[ETH_SS_TS_TX_TYPES] = {
 		.per_dev	= false,
 		.count		= __HWTSTAMP_TX_CNT,
-		.strings	= ts_tx_type_names,
 	},
 	[ETH_SS_TS_RX_FILTERS] = {
 		.per_dev	= false,
 		.count		= __HWTSTAMP_FILTER_CNT,
-		.strings	= ts_rx_filter_names,
 	},
 	[ETH_SS_TS_FLAGS] = {
 		.per_dev	= false,
 		.count		= __HWTSTAMP_FLAG_CNT,
-		.strings	= ts_flags_names,
 	},
 	[ETH_SS_UDP_TUNNEL_TYPES] = {
 		.per_dev	= false,
 		.count		= __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
-		.strings	= udp_tunnel_type_names,
 	},
 	[ETH_SS_STATS_STD] = {
 		.per_dev	= false,
@@ -200,10 +194,18 @@ static int strset_parse_request(struct ethnl_req_info *req_base,
 				struct netlink_ext_ack *extack)
 {
 	struct strset_req_info *req_info = STRSET_REQINFO(req_base);
-	struct nlattr *nest = tb[ETHTOOL_A_STRSET_STRINGSETS];
-	struct nlattr *attr;
+	struct nlattr *__single *__bidi_indexable attrs;
+	struct nlattr *__single attr;
+	struct nlattr *nest;
 	int rem, ret;
 
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_strset_get_policy) *
+						      sizeof(struct nlattr *));
+	}
+	nest = attrs[ETHTOOL_A_STRSET_STRINGSETS];
 	if (!nest)
 		return 0;
 	ret = nla_validate_nested(nest,
@@ -212,25 +214,27 @@ static int strset_parse_request(struct ethnl_req_info *req_base,
 	if (ret < 0)
 		return ret;
 
-	req_info->counts_only = tb[ETHTOOL_A_STRSET_COUNTS_ONLY];
-	nla_for_each_nested(attr, nest, rem) {
-		u32 id;
+	req_info->counts_only = attrs[ETHTOOL_A_STRSET_COUNTS_ONLY];
+	__unsafe {
+		nla_for_each_nested(attr, nest, rem) {
+			u32 id;
 
-		if (WARN_ONCE(nla_type(attr) != ETHTOOL_A_STRINGSETS_STRINGSET,
-			      "unexpected attrtype %u in ETHTOOL_A_STRSET_STRINGSETS\n",
-			      nla_type(attr)))
-			return -EINVAL;
+			if (WARN_ONCE(nla_type(attr) != ETHTOOL_A_STRINGSETS_STRINGSET,
+				      "unexpected attrtype %u in ETHTOOL_A_STRSET_STRINGSETS\n",
+				      nla_type(attr)))
+				return -EINVAL;
 
-		ret = strset_get_id(attr, &id, extack);
-		if (ret < 0)
-			return ret;
-		if (id >= ETH_SS_COUNT) {
-			NL_SET_ERR_MSG_ATTR(extack, attr,
-					    "unknown string set id");
-			return -EOPNOTSUPP;
+			ret = strset_get_id(attr, &id, extack);
+			if (ret < 0)
+				return ret;
+			if (id >= ETH_SS_COUNT) {
+				NL_SET_ERR_MSG_ATTR(extack, attr,
+						    "unknown string set id");
+				return -EOPNOTSUPP;
+			}
+
+			req_info->req_ids |= (1U << id);
 		}
-
-		req_info->req_ids |= (1U << id);
 	}
 
 	return 0;
@@ -255,7 +259,7 @@ static int strset_prepare_set(struct strset_info *info, struct net_device *dev,
 {
 	const struct ethtool_phy_ops *phy_ops = ethtool_phy_ops;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
-	void *strings;
+	void *__single strings;
 	int count, ret;
 
 	if (id == ETH_SS_PHY_STATS && phydev &&
@@ -276,13 +280,15 @@ static int strset_prepare_set(struct strset_info *info, struct net_device *dev,
 		strings = kcalloc(count, ETH_GSTRING_LEN, GFP_KERNEL);
 		if (!strings)
 			return -ENOMEM;
-		if (id == ETH_SS_PHY_STATS && phydev &&
-		    !ops->get_ethtool_phy_stats && phy_ops &&
-		    phy_ops->get_strings)
-			phy_ops->get_strings(phydev, strings);
-		else
-			ops->get_strings(dev, id, strings);
-		info->strings = strings;
+		__unsafe {
+			if (id == ETH_SS_PHY_STATS && phydev &&
+			    !ops->get_ethtool_phy_stats && phy_ops &&
+			    phy_ops->get_strings)
+				phy_ops->get_strings(phydev, strings);
+			else
+				ops->get_strings(dev, id, strings);
+			info->strings = strings;
+		}
 		info->free_strings = true;
 	}
 	info->count = count;
@@ -304,6 +310,33 @@ static int strset_prepare_data(const struct ethnl_req_info *req_base,
 
 	BUILD_BUG_ON(ARRAY_SIZE(info_template) != ETH_SS_COUNT);
 	memcpy(&data->sets, &info_template, sizeof(data->sets));
+	__unsafe {
+		/* These tables are declared without outer bounds in common.h. */
+		data->sets[ETH_SS_LINK_MODES].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      link_mode_names);
+		data->sets[ETH_SS_MSG_CLASSES].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      netif_msg_class_names);
+		data->sets[ETH_SS_WOL_MODES].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      wol_mode_names);
+		data->sets[ETH_SS_SOF_TIMESTAMPING].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      sof_timestamping_names);
+		data->sets[ETH_SS_TS_TX_TYPES].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      ts_tx_type_names);
+		data->sets[ETH_SS_TS_RX_FILTERS].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      ts_rx_filter_names);
+		data->sets[ETH_SS_TS_FLAGS].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      ts_flags_names);
+		data->sets[ETH_SS_UDP_TUNNEL_TYPES].strings =
+			__unsafe_forge_single(ethnl_gstring_t *,
+					      udp_tunnel_type_names);
+	}
 
 	if (!dev) {
 		for (i = 0; i < ETH_SS_COUNT; i++) {
@@ -349,6 +382,7 @@ err_strset:
 /* calculate size of ETHTOOL_A_STRSET_STRINGSET nest for one string set */
 static int strset_set_size(const struct strset_info *info, bool counts_only)
 {
+	const char (*__bidi_indexable strings)[ETH_GSTRING_LEN];
 	unsigned int len = 0;
 	unsigned int i;
 
@@ -357,12 +391,20 @@ static int strset_set_size(const struct strset_info *info, bool counts_only)
 	if (counts_only)
 		return nla_total_size(2 * nla_total_size(sizeof(u32)));
 
+	__unsafe {
+		strings = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+							info->strings,
+							info->count *
+							ETH_GSTRING_LEN);
+	}
 	for (i = 0; i < info->count; i++) {
-		const char *str = info->strings[i];
+		const char *str = strings[i];
 
 		/* ETHTOOL_A_STRING_INDEX, ETHTOOL_A_STRING_VALUE, nest */
-		len += nla_total_size(nla_total_size(sizeof(u32)) +
-				      ethnl_strz_size(str));
+		__unsafe {
+			len += nla_total_size(nla_total_size(sizeof(u32)) +
+					      ethnl_strz_size(str));
+		}
 	}
 	/* ETHTOOL_A_STRINGSET_ID, ETHTOOL_A_STRINGSET_COUNT */
 	len = 2 * nla_total_size(sizeof(u32)) + nla_total_size(len);
@@ -400,17 +442,26 @@ static int strset_reply_size(const struct ethnl_req_info *req_base,
 static int strset_fill_string(struct sk_buff *skb,
 			      const struct strset_info *set_info, u32 idx)
 {
+	const char (*__bidi_indexable strings)[ETH_GSTRING_LEN];
 	struct nlattr *string_attr;
 	const char *value;
 
-	value = set_info->strings[idx];
+	__unsafe {
+		strings = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+							set_info->strings,
+							set_info->count *
+							ETH_GSTRING_LEN);
+	}
+	value = strings[idx];
 
 	string_attr = nla_nest_start(skb, ETHTOOL_A_STRINGS_STRING);
 	if (!string_attr)
 		return -EMSGSIZE;
-	if (nla_put_u32(skb, ETHTOOL_A_STRING_INDEX, idx) ||
-	    ethnl_put_strz(skb, ETHTOOL_A_STRING_VALUE, value))
-		goto nla_put_failure;
+	__unsafe {
+		if (nla_put_u32(skb, ETHTOOL_A_STRING_INDEX, idx) ||
+		    ethnl_put_strz(skb, ETHTOOL_A_STRING_VALUE, value))
+			goto nla_put_failure;
+	}
 	nla_nest_end(skb, string_attr);
 
 	return 0;

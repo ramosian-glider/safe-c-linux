@@ -44,7 +44,7 @@ MODULE_PARM_DESC(poll_queues, "The number of dedicated virtqueues for polling I/
 static int major;
 static DEFINE_IDA(vd_index_ida);
 
-static struct workqueue_struct *virtblk_wq;
+static struct workqueue_struct *__safec_nullable virtblk_wq;
 
 struct virtio_blk_vq {
 	struct virtqueue *vq;
@@ -62,10 +62,10 @@ struct virtio_blk {
 	 * to hold this mutex.
 	 */
 	struct mutex vdev_mutex;
-	struct virtio_device *vdev;
+	struct virtio_device *__safec_nullable vdev;
 
 	/* The disk structure for the kernel. */
-	struct gendisk *disk;
+	struct gendisk *__safec_nullable disk;
 
 	/* Block layer tags. */
 	struct blk_mq_tag_set tag_set;
@@ -79,7 +79,7 @@ struct virtio_blk {
 	/* num of vqs */
 	int num_vqs;
 	int io_queues[HCTX_MAX_TYPES];
-	struct virtio_blk_vq *vqs;
+	struct virtio_blk_vq *__safec_counted_by(num_vqs) __safec_nullable vqs;
 
 	/* For zoned device */
 	unsigned int zone_sectors;
@@ -128,12 +128,17 @@ static inline blk_status_t virtblk_result(u8 status)
 	}
 }
 
-static inline struct virtio_blk_vq *get_virtio_blk_vq(struct blk_mq_hw_ctx *hctx)
+static inline struct virtio_blk_vq *__safec_nullable
+get_virtio_blk_vq(struct blk_mq_hw_ctx *hctx)
 {
-	struct virtio_blk *vblk = hctx->queue->queuedata;
-	struct virtio_blk_vq *vq = &vblk->vqs[hctx->queue_num];
+	struct virtio_blk *__single vblk;
+	struct virtio_blk_vq *__bidi_indexable vqs;
 
-	return vq;
+	__unsafe { vblk = hctx->queue->queuedata; }
+	vqs = vblk->vqs;
+	if (unlikely(!vqs))
+		return NULL;
+	return &vqs[hctx->queue_num];
 }
 
 static int virtblk_add_req(struct virtqueue *vq, struct virtblk_req *vbr)
@@ -154,7 +159,10 @@ static int virtblk_add_req(struct virtqueue *vq, struct virtblk_req *vbr)
 	sg_init_one(&in_hdr, &vbr->in_hdr.status, vbr->in_hdr_len);
 	sgs[num_out + num_in++] = &in_hdr;
 
-	return virtqueue_add_sgs(vq, sgs, num_out, num_in, vbr, GFP_ATOMIC);
+	__unsafe {
+		return virtqueue_add_sgs(vq, sgs, num_out, num_in, vbr,
+					 GFP_ATOMIC);
+	}
 }
 
 static int virtblk_setup_discard_write_zeroes_erase(struct request *req, bool unmap)
@@ -197,7 +205,10 @@ static int virtblk_setup_discard_write_zeroes_erase(struct request *req, bool un
 
 	WARN_ON_ONCE(n != segments);
 
-	bvec_set_virt(&req->special_vec, range, sizeof(*range) * segments);
+	__unsafe {
+		bvec_set_virt(&req->special_vec, range,
+			      sizeof(*range) * segments);
+	}
 	req->rq_flags |= RQF_SPECIAL_PAYLOAD;
 
 	return 0;
@@ -218,7 +229,10 @@ static int virtblk_map_data(struct blk_mq_hw_ctx *hctx, struct request *req,
 	if (!blk_rq_nr_phys_segments(req))
 		return 0;
 
-	vbr->sg_table.sgl = vbr->sg;
+	__unsafe {
+		vbr->sg_table.sgl =
+			__unsafe_forge_single(struct scatterlist *, vbr->sg);
+	}
 	err = sg_alloc_table_chained(&vbr->sg_table,
 				     blk_rq_nr_phys_segments(req),
 				     vbr->sg_table.sgl,
@@ -232,7 +246,7 @@ static int virtblk_map_data(struct blk_mq_hw_ctx *hctx, struct request *req,
 static void virtblk_cleanup_cmd(struct request *req)
 {
 	if (req->rq_flags & RQF_SPECIAL_PAYLOAD)
-		kfree(bvec_virt(&req->special_vec));
+		__unsafe { kfree(bvec_virt(&req->special_vec)); }
 }
 
 static blk_status_t virtblk_setup_cmd(struct virtio_device *vdev,
@@ -334,16 +348,23 @@ static inline u8 virtblk_vbr_status(struct virtblk_req *vbr)
 static inline void virtblk_update_zone_append_sector(struct request *req,
 						     struct virtblk_req *vbr)
 {
-	struct virtio_blk *vblk = req->mq_hctx->queue->queuedata;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
 
-	if (req_op(req) == REQ_OP_ZONE_APPEND)
-		req->__sector = virtio64_to_cpu(vblk->vdev,
-						vbr->in_hdr.zone_append.sector);
+	if (req_op(req) != REQ_OP_ZONE_APPEND)
+		return;
+	__unsafe { vblk = req->mq_hctx->queue->queuedata; }
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return;
+	req->__sector = virtio64_to_cpu(vdev, vbr->in_hdr.zone_append.sector);
 }
 
 static inline void virtblk_request_done(struct request *req)
 {
-	struct virtblk_req *vbr = blk_mq_rq_to_pdu(req);
+	struct virtblk_req *__single vbr;
+
+	__unsafe { vbr = blk_mq_rq_to_pdu(req); }
 	blk_status_t status = virtblk_result(virtblk_vbr_status(vbr));
 
 	virtblk_unmap_data(req, vbr);
@@ -356,18 +377,30 @@ static inline void virtblk_request_done(struct request *req)
 
 static void virtblk_done(struct virtqueue *vq)
 {
-	struct virtio_blk *vblk = vq->vdev->priv;
+	struct virtio_blk *__single vblk;
+	struct virtio_blk_vq *__bidi_indexable vqs;
+	struct gendisk *disk;
 	bool req_done = false;
 	int qid = vq->index;
-	struct virtblk_req *vbr;
+	struct virtblk_req *__single vbr;
 	unsigned long flags;
 	unsigned int len;
 
-	spin_lock_irqsave(&vblk->vqs[qid].lock, flags);
+	__unsafe { vblk = vq->vdev->priv; }
+	vqs = vblk->vqs;
+	if (unlikely(!vqs))
+		return;
+
+	spin_lock_irqsave(&vqs[qid].lock, flags);
 	do {
 		virtqueue_disable_cb(vq);
-		while ((vbr = virtqueue_get_buf(vblk->vqs[qid].vq, &len)) != NULL) {
-			struct request *req = blk_mq_rq_from_pdu(vbr);
+		for (;;) {
+			__unsafe { vbr = virtqueue_get_buf(vqs[qid].vq, &len); }
+			if (!vbr)
+				break;
+			struct request *req;
+
+			__unsafe { req = blk_mq_rq_from_pdu(vbr); }
 
 			if (likely(!blk_should_fake_timeout(req->q)))
 				blk_mq_complete_request(req);
@@ -376,16 +409,24 @@ static void virtblk_done(struct virtqueue *vq)
 	} while (!virtqueue_enable_cb(vq));
 
 	/* In case queue is stopped waiting for more buffers. */
-	if (req_done)
-		blk_mq_start_stopped_hw_queues(vblk->disk->queue, true);
-	spin_unlock_irqrestore(&vblk->vqs[qid].lock, flags);
+	disk = vblk->disk;
+	if (req_done && likely(disk))
+		blk_mq_start_stopped_hw_queues(disk->queue, true);
+	spin_unlock_irqrestore(&vqs[qid].lock, flags);
 }
 
 static void virtio_commit_rqs(struct blk_mq_hw_ctx *hctx)
 {
-	struct virtio_blk *vblk = hctx->queue->queuedata;
-	struct virtio_blk_vq *vq = &vblk->vqs[hctx->queue_num];
+	struct virtio_blk *__single vblk;
+	struct virtio_blk_vq *__bidi_indexable vqs;
+	struct virtio_blk_vq *vq;
 	bool kick;
+
+	__unsafe { vblk = hctx->queue->queuedata; }
+	vqs = vblk->vqs;
+	if (unlikely(!vqs))
+		return;
+	vq = &vqs[hctx->queue_num];
 
 	spin_lock_irq(&vq->lock);
 	kick = virtqueue_kick_prepare(vq->vq);
@@ -413,10 +454,13 @@ static blk_status_t virtblk_prep_rq(struct blk_mq_hw_ctx *hctx,
 					struct request *req,
 					struct virtblk_req *vbr)
 {
+	struct virtio_device *vdev = vblk->vdev;
 	blk_status_t status;
 	int num;
 
-	status = virtblk_setup_cmd(vblk->vdev, req, vbr);
+	if (unlikely(!vdev))
+		return BLK_STS_IOERR;
+	status = virtblk_setup_cmd(vdev, req, vbr);
 	if (unlikely(status))
 		return status;
 
@@ -433,46 +477,60 @@ static blk_status_t virtblk_prep_rq(struct blk_mq_hw_ctx *hctx,
 static blk_status_t virtio_queue_rq(struct blk_mq_hw_ctx *hctx,
 			   const struct blk_mq_queue_data *bd)
 {
-	struct virtio_blk *vblk = hctx->queue->queuedata;
+	struct virtio_blk *__single vblk;
+	struct virtio_blk_vq *__bidi_indexable vqs;
 	struct request *req = bd->rq;
-	struct virtblk_req *vbr = blk_mq_rq_to_pdu(req);
+	struct virtblk_req *__single vbr;
 	unsigned long flags;
 	int qid = hctx->queue_num;
 	bool notify = false;
 	blk_status_t status;
 	int err;
 
+	__unsafe {
+		vblk = hctx->queue->queuedata;
+		vbr = blk_mq_rq_to_pdu(req);
+	}
+	vqs = vblk->vqs;
+	if (unlikely(!vqs))
+		return BLK_STS_IOERR;
+
 	status = virtblk_prep_rq(hctx, vblk, req, vbr);
 	if (unlikely(status))
 		return status;
 
-	spin_lock_irqsave(&vblk->vqs[qid].lock, flags);
-	err = virtblk_add_req(vblk->vqs[qid].vq, vbr);
+	spin_lock_irqsave(&vqs[qid].lock, flags);
+	err = virtblk_add_req(vqs[qid].vq, vbr);
 	if (err) {
-		virtqueue_kick(vblk->vqs[qid].vq);
+		virtqueue_kick(vqs[qid].vq);
 		/* Don't stop the queue if -ENOMEM: we may have failed to
 		 * bounce the buffer due to global resource outage.
 		 */
 		if (err == -ENOSPC)
 			blk_mq_stop_hw_queue(hctx);
-		spin_unlock_irqrestore(&vblk->vqs[qid].lock, flags);
+		spin_unlock_irqrestore(&vqs[qid].lock, flags);
 		virtblk_unmap_data(req, vbr);
 		return virtblk_fail_to_queue(req, err);
 	}
 
-	if (bd->last && virtqueue_kick_prepare(vblk->vqs[qid].vq))
+	if (bd->last && virtqueue_kick_prepare(vqs[qid].vq))
 		notify = true;
-	spin_unlock_irqrestore(&vblk->vqs[qid].lock, flags);
+	spin_unlock_irqrestore(&vqs[qid].lock, flags);
 
 	if (notify)
-		virtqueue_notify(vblk->vqs[qid].vq);
+		virtqueue_notify(vqs[qid].vq);
 	return BLK_STS_OK;
 }
 
 static bool virtblk_prep_rq_batch(struct request *req)
 {
-	struct virtio_blk *vblk = req->mq_hctx->queue->queuedata;
-	struct virtblk_req *vbr = blk_mq_rq_to_pdu(req);
+	struct virtio_blk *__single vblk;
+	struct virtblk_req *__single vbr;
+
+	__unsafe {
+		vblk = req->mq_hctx->queue->queuedata;
+		vbr = blk_mq_rq_to_pdu(req);
+	}
 
 	return virtblk_prep_rq(req->mq_hctx, vblk, req, vbr) == BLK_STS_OK;
 }
@@ -487,8 +545,10 @@ static void virtblk_add_req_batch(struct virtio_blk_vq *vq,
 	spin_lock_irqsave(&vq->lock, flags);
 
 	while ((req = rq_list_pop(rqlist))) {
-		struct virtblk_req *vbr = blk_mq_rq_to_pdu(req);
+		struct virtblk_req *__single vbr;
 		int err;
+
+		__unsafe { vbr = blk_mq_rq_to_pdu(req); }
 
 		err = virtblk_add_req(vq->vq, vbr);
 		if (err) {
@@ -515,6 +575,10 @@ static void virtio_queue_rqs(struct rq_list *rqlist)
 	while ((req = rq_list_pop(rqlist))) {
 		struct virtio_blk_vq *this_vq = get_virtio_blk_vq(req->mq_hctx);
 
+		if (unlikely(!this_vq)) {
+			rq_list_add_tail(&requeue_list, req);
+			continue;
+		}
 		if (vq && vq != this_vq)
 			virtblk_add_req_batch(vq, &submit_list);
 		vq = this_vq;
@@ -527,7 +591,7 @@ static void virtio_queue_rqs(struct rq_list *rqlist)
 
 	if (vq)
 		virtblk_add_req_batch(vq, &submit_list);
-	*rqlist = requeue_list;
+	__unsafe { *rqlist = requeue_list; }
 }
 
 #ifdef CONFIG_BLK_DEV_ZONED
@@ -772,7 +836,7 @@ static int virtblk_read_zoned_limits(struct virtio_blk *vblk,
 	dev_dbg(&vdev->dev, "zone sectors = %u\n", vblk->zone_sectors);
 
 	if (virtio_has_feature(vdev, VIRTIO_BLK_F_DISCARD)) {
-		dev_warn(&vblk->vdev->dev,
+		dev_warn(&vdev->dev,
 			 "ignoring negotiated F_DISCARD for zoned device\n");
 		lim->max_hw_discard_sectors = 0;
 	}
@@ -803,8 +867,11 @@ static int virtblk_read_zoned_limits(struct virtio_blk *vblk,
 static inline int virtblk_read_zoned_limits(struct virtio_blk *vblk,
 		struct queue_limits *lim)
 {
-	dev_err(&vblk->vdev->dev,
-		"virtio_blk: zoned devices are not supported");
+	struct virtio_device *vdev = vblk->vdev;
+
+	if (vdev)
+		dev_err(&vdev->dev,
+			"virtio_blk: zoned devices are not supported");
 	return -EOPNOTSUPP;
 }
 #endif /* CONFIG_BLK_DEV_ZONED */
@@ -813,19 +880,28 @@ static inline int virtblk_read_zoned_limits(struct virtio_blk *vblk,
  */
 static int virtblk_get_id(struct gendisk *disk, char *id_str)
 {
-	struct virtio_blk *vblk = disk->private_data;
-	struct request_queue *q = vblk->disk->queue;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
+	struct request_queue *q;
 	struct request *req;
-	struct virtblk_req *vbr;
+	struct virtblk_req *__single vbr;
 	int err;
+
+	__unsafe { vblk = disk->private_data; }
+	if (unlikely(!vblk->disk))
+		return -ENXIO;
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return -ENXIO;
+	q = vblk->disk->queue;
 
 	req = blk_mq_alloc_request(q, REQ_OP_DRV_IN, 0);
 	if (IS_ERR(req))
 		return PTR_ERR(req);
 
-	vbr = blk_mq_rq_to_pdu(req);
+	__unsafe { vbr = blk_mq_rq_to_pdu(req); }
 	vbr->in_hdr_len = sizeof(vbr->in_hdr.status);
-	vbr->out_hdr.type = cpu_to_virtio32(vblk->vdev, VIRTIO_BLK_T_GET_ID);
+	vbr->out_hdr.type = cpu_to_virtio32(vdev, VIRTIO_BLK_T_GET_ID);
 	vbr->out_hdr.sector = 0;
 
 	err = blk_rq_map_kern(req, id_str, VIRTIO_BLK_ID_BYTES, GFP_KERNEL);
@@ -842,24 +918,29 @@ out:
 /* We provide getgeo only to please some old bootloader/partitioning tools */
 static int virtblk_getgeo(struct gendisk *disk, struct hd_geometry *geo)
 {
-	struct virtio_blk *vblk = disk->private_data;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
 	int ret = 0;
 
+	__unsafe { vblk = disk->private_data; }
 	mutex_lock(&vblk->vdev_mutex);
 
-	if (!vblk->vdev) {
+	vdev = vblk->vdev;
+	if (!vdev) {
 		ret = -ENXIO;
 		goto out;
 	}
 
 	/* see if the host passed in geometry config */
-	if (virtio_has_feature(vblk->vdev, VIRTIO_BLK_F_GEOMETRY)) {
-		virtio_cread(vblk->vdev, struct virtio_blk_config,
-			     geometry.cylinders, &geo->cylinders);
-		virtio_cread(vblk->vdev, struct virtio_blk_config,
-			     geometry.heads, &geo->heads);
-		virtio_cread(vblk->vdev, struct virtio_blk_config,
-			     geometry.sectors, &geo->sectors);
+	if (virtio_has_feature(vdev, VIRTIO_BLK_F_GEOMETRY)) {
+		__unsafe {
+			virtio_cread(vdev, struct virtio_blk_config,
+				     geometry.cylinders, &geo->cylinders);
+			virtio_cread(vdev, struct virtio_blk_config,
+				     geometry.heads, &geo->heads);
+			virtio_cread(vdev, struct virtio_blk_config,
+				     geometry.sectors, &geo->sectors);
+		}
 	} else {
 		/* some standard values, similar to sd */
 		geo->heads = 1 << 6;
@@ -873,7 +954,9 @@ out:
 
 static void virtblk_free_disk(struct gendisk *disk)
 {
-	struct virtio_blk *vblk = disk->private_data;
+	struct virtio_blk *__single vblk;
+
+	__unsafe { vblk = disk->private_data; }
 
 	ida_free(&vd_index_ida, vblk->index);
 	mutex_destroy(&vblk->vdev_mutex);
@@ -901,15 +984,17 @@ static ssize_t serial_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
 {
 	struct gendisk *disk = dev_to_disk(dev);
+	char *__bidi_indexable b;
 	int err;
 
 	/* sysfs gives us a PAGE_SIZE buffer */
 	BUILD_BUG_ON(PAGE_SIZE < VIRTIO_BLK_ID_BYTES);
 
-	buf[VIRTIO_BLK_ID_BYTES] = '\0';
+	__unsafe { b = __unsafe_forge_bidi_indexable(char *, buf, PAGE_SIZE); }
+	b[VIRTIO_BLK_ID_BYTES] = '\0';
 	err = virtblk_get_id(disk, buf);
 	if (!err)
-		return strlen(buf);
+		__unsafe { return strlen(buf); }
 
 	if (err == -EIO) /* Unsupported? Make it empty. */
 		return 0;
@@ -923,10 +1008,15 @@ static DEVICE_ATTR_RO(serial);
 static void virtblk_update_capacity(struct virtio_blk *vblk, bool resize)
 {
 	struct virtio_device *vdev = vblk->vdev;
-	struct request_queue *q = vblk->disk->queue;
+	struct gendisk *disk = vblk->disk;
+	struct request_queue *q;
 	char cap_str_2[10], cap_str_10[10];
 	unsigned long long nblocks;
 	u64 capacity;
+
+	if (unlikely(!vdev || !disk))
+		return;
+	q = disk->queue;
 
 	/* Host must always specify the capacity. */
 	virtio_cread(vdev, struct virtio_blk_config, capacity, &capacity);
@@ -938,16 +1028,18 @@ static void virtblk_update_capacity(struct virtio_blk *vblk, bool resize)
 	string_get_size(nblocks, queue_logical_block_size(q),
 			STRING_UNITS_10, cap_str_10, sizeof(cap_str_10));
 
-	dev_notice(&vdev->dev,
-		   "[%s] %s%llu %d-byte logical blocks (%s/%s)\n",
-		   vblk->disk->disk_name,
-		   resize ? "new size: " : "",
-		   nblocks,
-		   queue_logical_block_size(q),
-		   cap_str_10,
-		   cap_str_2);
+	__unsafe {
+		dev_notice(&vdev->dev,
+			   "[%s] %s%llu %d-byte logical blocks (%s/%s)\n",
+			   disk->disk_name,
+			   resize ? "new size: " : "",
+			   nblocks,
+			   queue_logical_block_size(q),
+			   cap_str_10,
+			   cap_str_2);
+	}
 
-	set_capacity_and_notify(vblk->disk, capacity);
+	set_capacity_and_notify(disk, capacity);
 }
 
 static void virtblk_config_changed_work(struct work_struct *work)
@@ -960,18 +1052,24 @@ static void virtblk_config_changed_work(struct work_struct *work)
 
 static void virtblk_config_changed(struct virtio_device *vdev)
 {
-	struct virtio_blk *vblk = vdev->priv;
+	struct virtio_blk *__single vblk;
+	struct workqueue_struct *wq = virtblk_wq;
 
-	queue_work(virtblk_wq, &vblk->config_work);
+	__unsafe { vblk = vdev->priv; }
+	if (likely(wq))
+		queue_work(wq, &vblk->config_work);
 }
 
 /* Keep the queue layout unchanged for the lifetime of the tag set. */
 static int virtblk_init_queue_layout(struct virtio_blk *vblk)
 {
 	struct virtio_device *vdev = vblk->vdev;
-	unsigned short num_vqs;
+	unsigned short num_vqs = 0;
 	unsigned short num_poll_vqs;
 	int err;
+
+	if (unlikely(!vdev))
+		return -ENXIO;
 
 	err = virtio_cread_feature(vdev, VIRTIO_BLK_F_MQ,
 				   struct virtio_blk_config, num_queues,
@@ -989,7 +1087,7 @@ static int virtblk_init_queue_layout(struct virtio_blk *vblk)
 
 	num_poll_vqs = min_t(unsigned int, poll_queues, num_vqs - 1);
 
-	vblk->num_vqs = num_vqs;
+	__safec_set(vblk->vqs, vblk->num_vqs, NULL, num_vqs);
 	vblk->io_queues[HCTX_TYPE_DEFAULT] = num_vqs - num_poll_vqs;
 	vblk->io_queues[HCTX_TYPE_READ] = 0;
 	vblk->io_queues[HCTX_TYPE_POLL] = num_poll_vqs;
@@ -1006,16 +1104,26 @@ static int init_vq(struct virtio_blk *vblk)
 {
 	int err;
 	unsigned short i;
+	struct virtio_blk_vq *__bidi_indexable blk_vqs;
 	struct virtqueue_info *vqs_info;
 	struct virtqueue **vqs;
+	void *raw_vqs;
 	unsigned short num_vqs = vblk->num_vqs;
 	unsigned short num_poll_vqs = vblk->io_queues[HCTX_TYPE_POLL];
 	struct virtio_device *vdev = vblk->vdev;
 	struct irq_affinity desc = { 0, };
 
-	vblk->vqs = kmalloc_objs(*vblk->vqs, num_vqs);
-	if (!vblk->vqs)
+	if (unlikely(!vdev))
+		return -ENXIO;
+
+	__unsafe { raw_vqs = kmalloc_objs(*blk_vqs, num_vqs); }
+	if (!raw_vqs)
 		return -ENOMEM;
+	__unsafe {
+		blk_vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_blk_vq *, raw_vqs,
+			(size_t)num_vqs * sizeof(*blk_vqs));
+	}
 
 	vqs_info = kzalloc_objs(*vqs_info, num_vqs);
 	vqs = kmalloc_objs(*vqs, num_vqs);
@@ -1026,13 +1134,19 @@ static int init_vq(struct virtio_blk *vblk)
 
 	for (i = 0; i < num_vqs - num_poll_vqs; i++) {
 		vqs_info[i].callback = virtblk_done;
-		snprintf(vblk->vqs[i].name, VQ_NAME_LEN, "req.%u", i);
-		vqs_info[i].name = vblk->vqs[i].name;
+		snprintf(blk_vqs[i].name, VQ_NAME_LEN, "req.%u", i);
+		__unsafe {
+			vqs_info[i].name = __unsafe_null_terminated_from_indexable(
+				blk_vqs[i].name);
+		}
 	}
 
 	for (; i < num_vqs; i++) {
-		snprintf(vblk->vqs[i].name, VQ_NAME_LEN, "req_poll.%u", i);
-		vqs_info[i].name = vblk->vqs[i].name;
+		snprintf(blk_vqs[i].name, VQ_NAME_LEN, "req_poll.%u", i);
+		__unsafe {
+			vqs_info[i].name = __unsafe_null_terminated_from_indexable(
+				blk_vqs[i].name);
+		}
 	}
 
 	/* Discover virtqueues and write information to configuration.  */
@@ -1065,19 +1179,21 @@ static int init_vq(struct virtio_blk *vblk)
 			goto out;
 		}
 
-		spin_lock_init(&vblk->vqs[i].lock);
-		vblk->vqs[i].vq = vqs[i];
+		spin_lock_init(&blk_vqs[i].lock);
+		blk_vqs[i].vq = vqs[i];
 	}
 
 out:
 	kfree(vqs);
 	kfree(vqs_info);
 	if (err) {
-		kfree(vblk->vqs);
+		kfree(raw_vqs);
 		/*
 		 * Set to NULL to prevent freeing vqs again during freezing.
 		 */
-		vblk->vqs = NULL;
+		__safec_set(vblk->vqs, vblk->num_vqs, NULL, num_vqs);
+	} else {
+		__safec_set(vblk->vqs, vblk->num_vqs, blk_vqs, num_vqs);
 	}
 	return err;
 }
@@ -1086,13 +1202,20 @@ out:
  * Legacy naming scheme used for virtio devices.  We are stuck with it for
  * virtio blk but don't ever use it for any new driver.
  */
-static int virtblk_name_format(char *prefix, int index, char *buf, int buflen)
+static int virtblk_name_format(const char *__safec_null_terminated prefix,
+			       int index, char *buf, int buflen)
 {
 	const int base = 'z' - 'a' + 1;
-	char *begin = buf + strlen(prefix);
-	char *end = buf + buflen;
-	char *p;
+	size_t prefix_len = strlen(prefix);
+	char *__bidi_indexable b;
+	char *__bidi_indexable begin;
+	char *__bidi_indexable end;
+	char *__bidi_indexable p;
 	int unit;
+
+	__unsafe { b = __unsafe_forge_bidi_indexable(char *, buf, buflen); }
+	begin = b + prefix_len;
+	end = b + buflen;
 
 	p = end - 1;
 	*p = '\0';
@@ -1105,14 +1228,14 @@ static int virtblk_name_format(char *prefix, int index, char *buf, int buflen)
 	} while (index >= 0);
 
 	memmove(begin, p, end - p);
-	memcpy(buf, prefix, strlen(prefix));
+	memcpy(b, __null_terminated_to_indexable(prefix), prefix_len);
 
 	return 0;
 }
 
 static int virtblk_get_cache_mode(struct virtio_device *vdev)
 {
-	u8 writeback;
+	u8 writeback = 0;
 	int err;
 
 	err = virtio_cread_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE,
@@ -1138,12 +1261,17 @@ cache_type_store(struct device *dev, struct device_attribute *attr,
 		 const char *buf, size_t count)
 {
 	struct gendisk *disk = dev_to_disk(dev);
-	struct virtio_blk *vblk = disk->private_data;
-	struct virtio_device *vdev = vblk->vdev;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
 	struct queue_limits lim;
 	int i;
 
-	BUG_ON(!virtio_has_feature(vblk->vdev, VIRTIO_BLK_F_CONFIG_WCE));
+	__unsafe { vblk = disk->private_data; }
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return -ENXIO;
+
+	BUG_ON(!virtio_has_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE));
 	i = sysfs_match_string(virtblk_cache_types, buf);
 	if (i < 0)
 		return i;
@@ -1165,8 +1293,15 @@ static ssize_t
 cache_type_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct gendisk *disk = dev_to_disk(dev);
-	struct virtio_blk *vblk = disk->private_data;
-	u8 writeback = virtblk_get_cache_mode(vblk->vdev);
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
+	u8 writeback;
+
+	__unsafe { vblk = disk->private_data; }
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return -ENXIO;
+	writeback = virtblk_get_cache_mode(vdev);
 
 	BUG_ON(writeback >= ARRAY_SIZE(virtblk_cache_types));
 	return sysfs_emit(buf, "%s\n", virtblk_cache_types[writeback]);
@@ -1174,7 +1309,7 @@ cache_type_show(struct device *dev, struct device_attribute *attr, char *buf)
 
 static DEVICE_ATTR_RW(cache_type);
 
-static struct attribute *virtblk_attrs[] = {
+static struct attribute *__safec_nullable virtblk_attrs[] = {
 	&dev_attr_serial.attr,
 	&dev_attr_cache_type.attr,
 	NULL,
@@ -1185,8 +1320,13 @@ static umode_t virtblk_attrs_are_visible(struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct gendisk *disk = dev_to_disk(dev);
-	struct virtio_blk *vblk = disk->private_data;
-	struct virtio_device *vdev = vblk->vdev;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
+
+	__unsafe { vblk = disk->private_data; }
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return 0;
 
 	if (a == &dev_attr_cache_type.attr &&
 	    !virtio_has_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE))
@@ -1200,15 +1340,21 @@ static const struct attribute_group virtblk_attr_group = {
 	.is_visible = virtblk_attrs_are_visible,
 };
 
-static const struct attribute_group *virtblk_attr_groups[] = {
+static const struct attribute_group *__safec_nullable virtblk_attr_groups[] = {
 	&virtblk_attr_group,
 	NULL,
 };
 
 static void virtblk_map_queues(struct blk_mq_tag_set *set)
 {
-	struct virtio_blk *vblk = set->driver_data;
+	struct virtio_blk *__single vblk;
+	struct virtio_device *vdev;
 	int i, qoff;
+
+	__unsafe { vblk = set->driver_data; }
+	vdev = vblk->vdev;
+	if (unlikely(!vdev))
+		return;
 
 	for (i = 0, qoff = 0; i < set->nr_maps; i++) {
 		struct blk_mq_queue_map *map = &set->map[i];
@@ -1229,7 +1375,7 @@ static void virtblk_map_queues(struct blk_mq_tag_set *set)
 			blk_mq_map_queues(&set->map[i]);
 		else
 			blk_mq_map_hw_queues(&set->map[i],
-					     &vblk->vdev->dev, 0);
+					     &vdev->dev, 0);
 	}
 }
 
@@ -1237,30 +1383,42 @@ static void virtblk_complete_batch(struct io_comp_batch *iob)
 {
 	struct request *req;
 
-	rq_list_for_each(&iob->req_list, req) {
-		struct virtblk_req *vbr = blk_mq_rq_to_pdu(req);
+	__unsafe {
+		rq_list_for_each(&iob->req_list, req) {
+			struct virtblk_req *__single vbr = blk_mq_rq_to_pdu(req);
 
-		virtblk_unmap_data(req, vbr);
-		virtblk_cleanup_cmd(req);
-		virtblk_update_zone_append_sector(req, vbr);
+			virtblk_unmap_data(req, vbr);
+			virtblk_cleanup_cmd(req);
+			virtblk_update_zone_append_sector(req, vbr);
+		}
 	}
 	blk_mq_end_request_batch(iob);
 }
 
 static int virtblk_poll(struct blk_mq_hw_ctx *hctx, struct io_comp_batch *iob)
 {
-	struct virtio_blk *vblk = hctx->queue->queuedata;
+	struct virtio_blk *__single vblk;
 	struct virtio_blk_vq *vq = get_virtio_blk_vq(hctx);
-	struct virtblk_req *vbr;
+	struct virtblk_req *__single vbr;
 	unsigned long flags;
 	unsigned int len;
 	int found = 0;
 
+	if (unlikely(!vq))
+		return 0;
+	__unsafe { vblk = hctx->queue->queuedata; }
+
 	spin_lock_irqsave(&vq->lock, flags);
 
-	while ((vbr = virtqueue_get_buf(vq->vq, &len)) != NULL) {
-		struct request *req = blk_mq_rq_from_pdu(vbr);
-		u8 status = virtblk_vbr_status(vbr);
+	for (;;) {
+		struct request *req;
+		u8 status;
+
+		__unsafe { vbr = virtqueue_get_buf(vq->vq, &len); }
+		if (!vbr)
+			break;
+		status = virtblk_vbr_status(vbr);
+		__unsafe { req = blk_mq_rq_from_pdu(vbr); }
 
 		found++;
 		if (!blk_mq_complete_request_remote(req) &&
@@ -1269,7 +1427,7 @@ static int virtblk_poll(struct blk_mq_hw_ctx *hctx, struct io_comp_batch *iob)
 			virtblk_request_done(req);
 	}
 
-	if (found)
+	if (found && likely(vblk->disk))
 		blk_mq_start_stopped_hw_queues(vblk->disk->queue, true);
 
 	spin_unlock_irqrestore(&vq->lock, flags);
@@ -1293,13 +1451,20 @@ static int virtblk_read_limits(struct virtio_blk *vblk,
 		struct queue_limits *lim)
 {
 	struct virtio_device *vdev = vblk->vdev;
-	u32 v, max_size, sg_elems, opt_io_size;
+	u32 v = 0, max_size, sg_elems = 0, opt_io_size = 0;
 	u32 max_discard_segs = 0;
 	u32 discard_granularity = 0;
-	u16 min_io_size;
-	u8 physical_block_exp, alignment_offset;
+	u16 min_io_size = 0;
+	u8 physical_block_exp = 0, alignment_offset = 0;
 	size_t max_dma_size;
+	struct virtio_blk_vq *__bidi_indexable vqs;
 	int err, i;
+
+	if (unlikely(!vdev))
+		return -ENXIO;
+	vqs = vblk->vqs;
+	if (unlikely(!vqs))
+		return -ENXIO;
 
 	/* We need to know how many segments before we allocate. */
 	err = virtio_cread_feature(vdev, VIRTIO_BLK_F_SEG_MAX,
@@ -1325,7 +1490,7 @@ static int virtblk_read_limits(struct virtio_blk *vblk,
 	 * that a request never exceeds the ring size of any queue.
 	 */
 	for (i = 0; i < vblk->num_vqs; i++) {
-		u32 ring_size = virtqueue_get_vring_size(vblk->vqs[i].vq);
+		u32 ring_size = virtqueue_get_vring_size(vqs[i].vq);
 
 		sg_elems = min_t(u32, sg_elems, ring_size - 2);
 	}
@@ -1501,6 +1666,8 @@ static int virtblk_read_limits(struct virtio_blk *vblk,
 static int virtblk_probe(struct virtio_device *vdev)
 {
 	struct virtio_blk *vblk;
+	struct virtio_blk_vq *__bidi_indexable vqs;
+	struct gendisk *disk;
 	struct queue_limits lim = {
 		.features		= BLK_FEAT_ROTATIONAL,
 		.logical_block_size	= SECTOR_SIZE,
@@ -1520,13 +1687,14 @@ static int virtblk_probe(struct virtio_device *vdev)
 		goto out;
 	index = err;
 
-	vdev->priv = vblk = kmalloc_obj(*vblk);
+	vblk = kmalloc_obj(*vblk);
 	if (!vblk) {
 		err = -ENOMEM;
 		goto out_free_index;
 	}
+	__unsafe { vdev->priv = vblk; }
 
-	mutex_init(&vblk->vdev_mutex);
+	__unsafe { mutex_init(&vblk->vdev_mutex); }
 
 	vblk->vdev = vdev;
 	vblk->disk = NULL;
@@ -1543,7 +1711,12 @@ static int virtblk_probe(struct virtio_device *vdev)
 
 	/* Default queue sizing is to fill the ring. */
 	if (!virtblk_queue_depth) {
-		queue_depth = vblk->vqs[0].vq->num_free;
+		vqs = vblk->vqs;
+		if (unlikely(!vqs)) {
+			err = -ENXIO;
+			goto out_free_vq;
+		}
+		queue_depth = vqs[0].vq->num_free;
 		/* ... but without indirect descs, we use 2 descs per req */
 		if (!virtio_has_feature(vdev, VIRTIO_RING_F_INDIRECT_DESC))
 			queue_depth /= 2;
@@ -1558,7 +1731,7 @@ static int virtblk_probe(struct virtio_device *vdev)
 	vblk->tag_set.cmd_size =
 		sizeof(struct virtblk_req) +
 		sizeof(struct scatterlist) * VIRTIO_BLK_INLINE_SG_CNT;
-	vblk->tag_set.driver_data = vblk;
+	__unsafe { vblk->tag_set.driver_data = vblk; }
 	vblk->tag_set.nr_hw_queues = vblk->num_vqs;
 	vblk->tag_set.nr_maps = 1;
 	if (vblk->io_queues[HCTX_TYPE_POLL])
@@ -1575,24 +1748,27 @@ static int virtblk_probe(struct virtio_device *vdev)
 	if (virtblk_get_cache_mode(vdev))
 		lim.features |= BLK_FEAT_WRITE_CACHE;
 
-	vblk->disk = blk_mq_alloc_disk(&vblk->tag_set, &lim, vblk);
-	if (IS_ERR(vblk->disk)) {
-		err = PTR_ERR(vblk->disk);
+	__unsafe {
+		disk = blk_mq_alloc_disk(&vblk->tag_set, &lim, vblk);
+	}
+	if (IS_ERR(disk)) {
+		err = PTR_ERR(disk);
 		goto out_free_tags;
 	}
+	vblk->disk = disk;
 
-	virtblk_name_format("vd", index, vblk->disk->disk_name, DISK_NAME_LEN);
+	virtblk_name_format("vd", index, disk->disk_name, DISK_NAME_LEN);
 
-	vblk->disk->major = major;
-	vblk->disk->first_minor = index_to_minor(index);
-	vblk->disk->minors = 1 << PART_BITS;
-	vblk->disk->private_data = vblk;
-	vblk->disk->fops = &virtblk_fops;
+	disk->major = major;
+	disk->first_minor = index_to_minor(index);
+	disk->minors = 1 << PART_BITS;
+	__unsafe { disk->private_data = vblk; }
+	disk->fops = &virtblk_fops;
 	vblk->index = index;
 
 	/* If disk is read-only in the host, the guest should obey */
 	if (virtio_has_feature(vdev, VIRTIO_BLK_F_RO))
-		set_disk_ro(vblk->disk, 1);
+		set_disk_ro(disk, 1);
 
 	virtblk_update_capacity(vblk, false);
 	virtio_device_ready(vdev);
@@ -1603,12 +1779,12 @@ static int virtblk_probe(struct virtio_device *vdev)
 	 */
 	if (IS_ENABLED(CONFIG_BLK_DEV_ZONED) &&
 	    (lim.features & BLK_FEAT_ZONED)) {
-		err = blk_revalidate_disk_zones(vblk->disk);
+		err = blk_revalidate_disk_zones(disk);
 		if (err)
 			goto out_cleanup_disk;
 	}
 
-	err = device_add_disk(&vdev->dev, vblk->disk, virtblk_attr_groups);
+	err = device_add_disk(&vdev->dev, disk, virtblk_attr_groups);
 	if (err)
 		goto out_cleanup_disk;
 
@@ -1616,7 +1792,7 @@ static int virtblk_probe(struct virtio_device *vdev)
 
 out_cleanup_disk:
 	virtio_reset_device(vdev);
-	put_disk(vblk->disk);
+	put_disk(disk);
 out_free_tags:
 	blk_mq_free_tag_set(&vblk->tag_set);
 out_free_vq:
@@ -1632,12 +1808,17 @@ out:
 
 static void virtblk_remove(struct virtio_device *vdev)
 {
-	struct virtio_blk *vblk = vdev->priv;
+	struct virtio_blk *__single vblk;
+	struct gendisk *disk;
+
+	__unsafe { vblk = vdev->priv; }
+	disk = vblk->disk;
 
 	/* Make sure no work handler is accessing the device. */
 	flush_work(&vblk->config_work);
 
-	del_gendisk(vblk->disk);
+	if (likely(disk))
+		del_gendisk(disk);
 	blk_mq_free_tag_set(&vblk->tag_set);
 
 	mutex_lock(&vblk->vdev_mutex);
@@ -1653,14 +1834,22 @@ static void virtblk_remove(struct virtio_device *vdev)
 
 	mutex_unlock(&vblk->vdev_mutex);
 
-	put_disk(vblk->disk);
+	if (likely(disk))
+		put_disk(disk);
 }
 
 static int virtblk_freeze_priv(struct virtio_device *vdev)
 {
-	struct virtio_blk *vblk = vdev->priv;
-	struct request_queue *q = vblk->disk->queue;
+	struct virtio_blk *__single vblk;
+	struct gendisk *disk;
+	struct request_queue *q;
 	unsigned int memflags;
+
+	__unsafe { vblk = vdev->priv; }
+	disk = vblk->disk;
+	if (unlikely(!disk))
+		return -ENXIO;
+	q = disk->queue;
 
 	/* Ensure no requests in virtqueues before deleting vqs. */
 	memflags = blk_mq_freeze_queue(q);
@@ -1680,22 +1869,26 @@ static int virtblk_freeze_priv(struct virtio_device *vdev)
 	 * allocation during resume. Note that kfree() already handles NULL
 	 * pointers safely.
 	 */
-	vblk->vqs = NULL;
+	__safec_set(vblk->vqs, vblk->num_vqs, NULL, vblk->num_vqs);
 
 	return 0;
 }
 
 static int virtblk_restore_priv(struct virtio_device *vdev)
 {
-	struct virtio_blk *vblk = vdev->priv;
+	struct virtio_blk *__single vblk;
+	struct gendisk *disk;
 	int ret;
 
-	ret = init_vq(vdev->priv);
+	__unsafe { vblk = vdev->priv; }
+	ret = init_vq(vblk);
 	if (ret)
 		return ret;
 
 	virtio_device_ready(vdev);
-	blk_mq_unquiesce_queue(vblk->disk->queue);
+	disk = vblk->disk;
+	if (likely(disk))
+		blk_mq_unquiesce_queue(disk->queue);
 
 	return 0;
 }
@@ -1791,7 +1984,8 @@ static void __exit virtio_blk_fini(void)
 {
 	unregister_virtio_driver(&virtio_blk);
 	unregister_blkdev(major, "virtblk");
-	destroy_workqueue(virtblk_wq);
+	if (virtblk_wq)
+		destroy_workqueue(virtblk_wq);
 }
 module_init(virtio_blk_init);
 module_exit(virtio_blk_fini);

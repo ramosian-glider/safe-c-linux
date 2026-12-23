@@ -17,7 +17,7 @@
 #include <asm/amd/nb.h>
 #include <asm/cpuid/api.h>
 
-static u32 *flush_words;
+static u32 *__safec_nullable flush_words;
 
 static const struct pci_device_id amd_nb_misc_ids[] = {
 	{ PCI_DEVICE(PCI_VENDOR_ID_AMD, PCI_DEVICE_ID_AMD_K8_NB_MISC) },
@@ -52,9 +52,12 @@ bool amd_nb_has_feature(unsigned int feature)
 }
 EXPORT_SYMBOL_GPL(amd_nb_has_feature);
 
-struct amd_northbridge *node_to_amd_nb(int node)
+__unsafe struct amd_northbridge *node_to_amd_nb(int node)
 {
-	return (node < amd_northbridges.num) ? &amd_northbridges.nb[node] : NULL;
+	if (node < 0 || node >= amd_northbridges.num || !amd_northbridges.nb)
+		return NULL;
+	return __unsafe_forge_single(struct amd_northbridge *,
+		&((struct amd_northbridge *__unsafe_indexable)amd_northbridges.nb)[node]);
 }
 EXPORT_SYMBOL_GPL(node_to_amd_nb);
 
@@ -139,7 +142,7 @@ bool __init early_is_amd_nb(u32 device)
 	return false;
 }
 
-struct resource *amd_get_mmconfig_range(struct resource *res)
+__unsafe struct resource *amd_get_mmconfig_range(struct resource *res)
 {
 	u64 base, msr;
 	unsigned int segn_busn_bits;
@@ -170,10 +173,15 @@ struct resource *amd_get_mmconfig_range(struct resource *res)
 
 int amd_get_subcaches(int cpu)
 {
-	struct pci_dev *link = node_to_amd_nb(topology_amd_node_id(cpu))->link;
+	struct amd_northbridge *nb = node_to_amd_nb(topology_amd_node_id(cpu));
+	struct pci_dev *link;
 	unsigned int mask;
 
 	if (!amd_nb_has_feature(AMD_NB_L3_PARTITIONING))
+		return 0;
+
+	link = nb ? nb->link : NULL;
+	if (!link)
 		return 0;
 
 	pci_read_config_dword(link, 0x1d4, &mask);
@@ -183,39 +191,45 @@ int amd_get_subcaches(int cpu)
 
 int amd_set_subcaches(int cpu, unsigned long mask)
 {
-	static unsigned int reset, ban;
+	__unsafe static unsigned int reset, ban;
 	struct amd_northbridge *nb = node_to_amd_nb(topology_amd_node_id(cpu));
+	struct pci_dev *link, *misc;
 	unsigned int reg;
 	int cuid;
 
 	if (!amd_nb_has_feature(AMD_NB_L3_PARTITIONING) || mask > 0xf)
 		return -EINVAL;
 
+	link = nb ? nb->link : NULL;
+	misc = nb ? nb->misc : NULL;
+	if (!link || !misc)
+		return -ENODEV;
+
 	/* if necessary, collect reset state of L3 partitioning and BAN mode */
 	if (reset == 0) {
-		pci_read_config_dword(nb->link, 0x1d4, &reset);
-		pci_read_config_dword(nb->misc, 0x1b8, &ban);
+		pci_read_config_dword(link, 0x1d4, &reset);
+		pci_read_config_dword(misc, 0x1b8, &ban);
 		ban &= 0x180000;
 	}
 
 	/* deactivate BAN mode if any subcaches are to be disabled */
 	if (mask != 0xf) {
-		pci_read_config_dword(nb->misc, 0x1b8, &reg);
-		pci_write_config_dword(nb->misc, 0x1b8, reg & ~0x180000);
+		pci_read_config_dword(misc, 0x1b8, &reg);
+		pci_write_config_dword(misc, 0x1b8, reg & ~0x180000);
 	}
 
 	cuid = cpu_data(cpu).topo.core_id;
 	mask <<= 4 * cuid;
 	mask |= (0xf ^ (1 << cuid)) << 26;
 
-	pci_write_config_dword(nb->link, 0x1d4, mask);
+	pci_write_config_dword(link, 0x1d4, mask);
 
 	/* reset BAN mode if L3 partitioning returned to reset state */
-	pci_read_config_dword(nb->link, 0x1d4, &reg);
+	pci_read_config_dword(link, 0x1d4, &reg);
 	if (reg == reset) {
-		pci_read_config_dword(nb->misc, 0x1b8, &reg);
+		pci_read_config_dword(misc, 0x1b8, &reg);
 		reg &= ~0x180000;
-		pci_write_config_dword(nb->misc, 0x1b8, reg | ban);
+		pci_write_config_dword(misc, 0x1b8, reg | ban);
 	}
 
 	return 0;
@@ -223,30 +237,45 @@ int amd_set_subcaches(int cpu, unsigned long mask)
 
 static void amd_cache_gart(void)
 {
+	u32 *__bidi_indexable fw;
 	u16 i;
 
 	if (!amd_nb_has_feature(AMD_NB_GART))
 		return;
 
-	flush_words = kmalloc_objs(u32, amd_northbridges.num);
-	if (!flush_words) {
+	fw = kmalloc_objs(u32, amd_northbridges.num);
+	flush_words = fw;
+	if (!fw) {
 		amd_northbridges.flags &= ~AMD_NB_GART;
 		pr_notice("Cannot initialize GART flush words, GART support disabled\n");
 		return;
 	}
 
-	for (i = 0; i != amd_northbridges.num; i++)
-		pci_read_config_dword(node_to_amd_nb(i)->misc, 0x9c, &flush_words[i]);
+	for (i = 0; i != amd_northbridges.num; i++) {
+		struct pci_dev *misc = node_to_amd_nb(i)->misc;
+
+		if (misc)
+			pci_read_config_dword(misc, 0x9c, &fw[i]);
+	}
 }
 
 void amd_flush_garts(void)
 {
+	u32 *__bidi_indexable fw;
 	int flushed, i;
 	unsigned long flags;
-	static DEFINE_SPINLOCK(gart_lock);
+	__unsafe static DEFINE_SPINLOCK(gart_lock);
 
 	if (!amd_nb_has_feature(AMD_NB_GART))
 		return;
+
+	if (!flush_words)
+		return;
+
+	__unsafe {
+		fw = __unsafe_forge_bidi_indexable(u32 *, flush_words,
+						   sizeof(*fw) * amd_northbridges.num);
+	}
 
 	/*
 	 * Avoid races between AGP and IOMMU. In theory it's not needed
@@ -257,16 +286,21 @@ void amd_flush_garts(void)
 	spin_lock_irqsave(&gart_lock, flags);
 	flushed = 0;
 	for (i = 0; i < amd_northbridges.num; i++) {
-		pci_write_config_dword(node_to_amd_nb(i)->misc, 0x9c,
-				       flush_words[i] | 1);
+		struct pci_dev *misc = node_to_amd_nb(i)->misc;
+
+		if (misc)
+			pci_write_config_dword(misc, 0x9c, fw[i] | 1);
 		flushed++;
 	}
 	for (i = 0; i < amd_northbridges.num; i++) {
+		struct pci_dev *misc = node_to_amd_nb(i)->misc;
 		u32 w;
+
+		if (!misc)
+			continue;
 		/* Make sure the hardware actually executed the flush*/
 		for (;;) {
-			pci_read_config_dword(node_to_amd_nb(i)->misc,
-					      0x9c, &w);
+			pci_read_config_dword(misc, 0x9c, &w);
 			if (!(w & 1))
 				break;
 			cpu_relax();

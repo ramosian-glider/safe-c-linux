@@ -34,7 +34,7 @@ struct fwnode_handle *iort_iwb_handle_fwnode(u32 iwb_id);
 u32 iort_msi_map_id(struct device *dev, u32 id);
 u32 iort_msi_xlate(struct device *dev, u32 id, struct fwnode_handle **node);
 int iort_its_translate_pa(struct fwnode_handle *node, phys_addr_t *base);
-struct irq_domain *iort_get_device_domain(struct device *dev, u32 id,
+struct irq_domain *__safec_nullable iort_get_device_domain(struct device *dev, u32 id,
 					  enum irq_domain_bus_token bus_token);
 int iort_pmsi_get_msi_info(struct device *dev, u32 *dev_id, phys_addr_t *pa);
 void acpi_configure_pmsi_domain(struct device *dev);
@@ -54,7 +54,7 @@ static inline u32 iort_msi_xlate(struct device *dev, u32 id, struct fwnode_handl
 { return id; }
 static inline int iort_its_translate_pa(struct fwnode_handle *node, phys_addr_t *base)
 { return -ENODEV; }
-static inline struct irq_domain *iort_get_device_domain(
+static inline struct irq_domain *__safec_nullable iort_get_device_domain(
 	struct device *dev, u32 id, enum irq_domain_bus_token bus_token)
 { return NULL; }
 static inline int iort_pmsi_get_msi_info(struct device *dev, u32 *dev_id, phys_addr_t *pa)

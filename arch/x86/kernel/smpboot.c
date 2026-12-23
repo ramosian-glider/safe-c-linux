@@ -143,8 +143,10 @@ static inline void smpboot_setup_warm_reset_vector(unsigned long start_eip)
 	spin_lock_irqsave(&rtc_lock, flags);
 	if (!smpboot_warm_reset_vector_count++) {
 		CMOS_WRITE(0xa, 0xf);
-		*((volatile unsigned short *)phys_to_virt(TRAMPOLINE_PHYS_HIGH)) = start_eip >> 4;
-		*((volatile unsigned short *)phys_to_virt(TRAMPOLINE_PHYS_LOW)) = start_eip & 0xf;
+		__unsafe {
+			*((volatile unsigned short *)phys_to_virt(TRAMPOLINE_PHYS_HIGH)) = start_eip >> 4;
+			*((volatile unsigned short *)phys_to_virt(TRAMPOLINE_PHYS_LOW)) = start_eip & 0xf;
+		}
 	}
 	spin_unlock_irqrestore(&rtc_lock, flags);
 }
@@ -160,7 +162,9 @@ static inline void smpboot_restore_warm_reset_vector(void)
 	spin_lock_irqsave(&rtc_lock, flags);
 	if (!--smpboot_warm_reset_vector_count) {
 		CMOS_WRITE(0, 0xf);
-		*((volatile u32 *)phys_to_virt(TRAMPOLINE_PHYS_LOW)) = 0;
+		__unsafe {
+			*((volatile u32 *)phys_to_virt(TRAMPOLINE_PHYS_LOW)) = 0;
+		}
 	}
 	spin_unlock_irqrestore(&rtc_lock, flags);
 
@@ -953,8 +957,8 @@ static int wakeup_secondary_cpu_via_init(u32 phys_apicid, unsigned long start_ei
 /* reduce the number of lines printed when booting a large cpu count system */
 static void announce_cpu(int cpu, int apicid)
 {
-	static int width, node_width, first = 1;
-	static int current_node = NUMA_NO_NODE;
+	__unsafe static int width, node_width, first = 1;
+	__unsafe static int current_node = NUMA_NO_NODE;
 	int node = early_cpu_to_node(cpu);
 
 	if (!width)
@@ -991,7 +995,7 @@ int common_cpu_up(unsigned int cpu, struct task_struct *idle)
 {
 	int ret;
 
-	per_cpu(current_task, cpu) = idle;
+	__unsafe { per_cpu(current_task, cpu) = idle; }
 	cpu_init_stack_canary(cpu, idle);
 
 	/* Initialize the interrupt stack(s) */
@@ -1014,13 +1018,17 @@ int common_cpu_up(unsigned int cpu, struct task_struct *idle)
  */
 static int do_boot_cpu(u32 apicid, unsigned int cpu, struct task_struct *idle)
 {
-	unsigned long start_ip = real_mode_header->trampoline_start;
+	unsigned long start_ip;
 	int ret;
+
+	__unsafe { start_ip = real_mode_header->trampoline_start; }
 
 #ifdef CONFIG_X86_64
 	/* If 64-bit wakeup method exists, use the 64-bit mode trampoline IP */
-	if (apic->wakeup_secondary_cpu_64)
-		start_ip = real_mode_header->trampoline_start64;
+	__unsafe {
+		if (apic->wakeup_secondary_cpu_64)
+			start_ip = real_mode_header->trampoline_start64;
+	}
 #endif
 	idle->thread.sp = (unsigned long)task_pt_regs(idle);
 	initial_code = (unsigned long)start_secondary;
@@ -1065,12 +1073,14 @@ static int do_boot_cpu(u32 apicid, unsigned int cpu, struct task_struct *idle)
 	 * Otherwise,
 	 * - Use an INIT boot APIC message
 	 */
-	if (apic->wakeup_secondary_cpu_64)
-		ret = apic->wakeup_secondary_cpu_64(apicid, start_ip, cpu);
-	else if (apic->wakeup_secondary_cpu)
-		ret = apic->wakeup_secondary_cpu(apicid, start_ip, cpu);
-	else
-		ret = wakeup_secondary_cpu_via_init(apicid, start_ip, cpu);
+	__unsafe {
+		if (apic->wakeup_secondary_cpu_64)
+			ret = apic->wakeup_secondary_cpu_64(apicid, start_ip, cpu);
+		else if (apic->wakeup_secondary_cpu)
+			ret = apic->wakeup_secondary_cpu(apicid, start_ip, cpu);
+		else
+			ret = wakeup_secondary_cpu_via_init(apicid, start_ip, cpu);
+	}
 
 	/* If the wakeup mechanism failed, cleanup the warm reset vector */
 	if (ret)
@@ -1080,8 +1090,10 @@ static int do_boot_cpu(u32 apicid, unsigned int cpu, struct task_struct *idle)
 
 int native_kick_ap(unsigned int cpu, struct task_struct *tidle)
 {
-	u32 apicid = apic->cpu_present_to_apicid(cpu);
+	u32 apicid;
 	int err;
+
+	__unsafe { apicid = apic->cpu_present_to_apicid(cpu); }
 
 	lockdep_assert_irqs_enabled();
 
@@ -1104,7 +1116,7 @@ int native_kick_ap(unsigned int cpu, struct task_struct *tidle)
 	mtrr_save_state();
 
 	/* the FPU context is blank, nobody can own it */
-	per_cpu(fpu_fpregs_owner_ctx, cpu) = NULL;
+	__unsafe { per_cpu(fpu_fpregs_owner_ctx, cpu) = NULL; }
 
 	err = common_cpu_up(cpu, tidle);
 	if (err)

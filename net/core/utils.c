@@ -116,11 +116,11 @@ static inline int xdigit2bin(char c, int delim)
  * and @end will point to the end of the parsed string.
  *
  */
-int in4_pton(const char *src, int srclen,
+__unsafe int in4_pton(const char *src, int srclen,
 	     u8 *dst,
 	     int delim, const char **end)
 {
-	const char *s;
+	const char *__unsafe_indexable s;
 	u8 *d;
 	u8 dbuf[4];
 	int ret = 0;
@@ -162,10 +162,15 @@ cont:
 		srclen--;
 	}
 	ret = 1;
-	memcpy(dst, dbuf, sizeof(dbuf));
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst, sizeof(dbuf)),
+		       dbuf, sizeof(dbuf));
+	}
 out:
 	if (end)
-		*end = s;
+		__unsafe {
+			*end = __unsafe_forge_single(const char *, s);
+		}
 	return ret;
 }
 EXPORT_SYMBOL(in4_pton);
@@ -182,11 +187,11 @@ EXPORT_SYMBOL(in4_pton);
  * and @end will point to the end of the parsed string.
  *
  */
-int in6_pton(const char *src, int srclen,
+__unsafe int in6_pton(const char *src, int srclen,
 	     u8 *dst,
 	     int delim, const char **end)
 {
-	const char *s, *tok = NULL;
+	const char *__unsafe_indexable s, *__unsafe_indexable tok = NULL;
 	u8 *d, *dc = NULL;
 	u8 dbuf[16];
 	int ret = 0;
@@ -247,7 +252,11 @@ int in6_pton(const char *src, int srclen,
 		}
 
 		if (c & IN6PTON_DOT) {
-			ret = in4_pton(tok ? tok : s, srclen + (int)(s - tok), d, delim, &s);
+			__unsafe {
+				ret = in4_pton(__unsafe_forge_single(const char *, tok ? tok : s),
+					       srclen + (int)(s - tok), d, delim,
+					       (const char **)&s);
+			}
 			if (ret > 0) {
 				d += 4;
 				break;
@@ -281,20 +290,27 @@ cont:
 
 	i = 15; d--;
 
-	if (dc) {
-		while (d >= dc)
-			dst[i--] = *d--;
-		while (i >= dc - dbuf)
-			dst[i--] = 0;
-		while (i >= 0)
-			dst[i--] = *d--;
-	} else
-		memcpy(dst, dbuf, sizeof(dbuf));
+	__unsafe {
+		u8 *__unsafe_indexable dp = (u8 *__unsafe_indexable)dst;
+
+		if (dc) {
+			while (d >= dc)
+				dp[i--] = *d--;
+			while (i >= dc - dbuf)
+				dp[i--] = 0;
+			while (i >= 0)
+				dp[i--] = *d--;
+		} else
+			memcpy(__unsafe_forge_bidi_indexable(void *, dst, sizeof(dbuf)),
+			       dbuf, sizeof(dbuf));
+	}
 
 	ret = 1;
 out:
 	if (end)
-		*end = s;
+		__unsafe {
+			*end = __unsafe_forge_single(const char *, s);
+		}
 	return ret;
 }
 EXPORT_SYMBOL(in6_pton);
@@ -302,7 +318,11 @@ EXPORT_SYMBOL(in6_pton);
 static int inet4_pton(const char *src, u16 port_num,
 		struct sockaddr_storage *addr)
 {
-	struct sockaddr_in *addr4 = (struct sockaddr_in *)addr;
+	struct sockaddr_in *addr4;
+
+	__unsafe {
+		addr4 = (struct sockaddr_in *)addr;
+	}
 	size_t srclen = strlen(src);
 
 	if (srclen > INET_ADDRSTRLEN)
@@ -321,33 +341,42 @@ static int inet4_pton(const char *src, u16 port_num,
 static int inet6_pton(struct net *net, const char *src, u16 port_num,
 		struct sockaddr_storage *addr)
 {
-	struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)addr;
-	const char *scope_delim;
+	struct sockaddr_in6 *addr6;
+	const char *__unsafe_indexable scope_delim;
 	size_t srclen = strlen(src);
+
+	__unsafe {
+		addr6 = (struct sockaddr_in6 *)addr;
+	}
 
 	if (srclen > INET6_ADDRSTRLEN)
 		return -EINVAL;
 
-	if (in6_pton(src, srclen, (u8 *)&addr6->sin6_addr.s6_addr,
-		     '%', &scope_delim) == 0)
-		return -EINVAL;
-
-	if (ipv6_addr_type(&addr6->sin6_addr) & IPV6_ADDR_LINKLOCAL &&
-	    src + srclen != scope_delim && *scope_delim == '%') {
-		struct net_device *dev;
-		char scope_id[16];
-		size_t scope_len = min_t(size_t, sizeof(scope_id) - 1,
-					 src + srclen - scope_delim - 1);
-
-		memcpy(scope_id, scope_delim + 1, scope_len);
-		scope_id[scope_len] = '\0';
-
-		dev = dev_get_by_name(net, scope_id);
-		if (dev) {
-			addr6->sin6_scope_id = dev->ifindex;
-			dev_put(dev);
-		} else if (kstrtouint(scope_id, 0, &addr6->sin6_scope_id)) {
+	__unsafe {
+		if (in6_pton(src, srclen, (u8 *)&addr6->sin6_addr.s6_addr,
+			     '%', (const char **)&scope_delim) == 0)
 			return -EINVAL;
+
+		if (ipv6_addr_type(&addr6->sin6_addr) & IPV6_ADDR_LINKLOCAL &&
+		    (const char *__unsafe_indexable)src + srclen != scope_delim &&
+		    *scope_delim == '%') {
+			struct net_device *dev;
+			char scope_id[16];
+			size_t scope_len = min_t(size_t, sizeof(scope_id) - 1,
+						 (const char *__unsafe_indexable)src + srclen - scope_delim - 1);
+
+			memcpy(scope_id,
+			       __unsafe_forge_bidi_indexable(const void *, scope_delim + 1, scope_len),
+			       scope_len);
+			scope_id[scope_len] = '\0';
+
+			dev = dev_get_by_name(net, scope_id);
+			if (dev) {
+				addr6->sin6_scope_id = dev->ifindex;
+				dev_put(dev);
+			} else if (kstrtouint(scope_id, 0, &addr6->sin6_scope_id)) {
+				return -EINVAL;
+			}
 		}
 	}
 
@@ -403,15 +432,23 @@ EXPORT_SYMBOL(inet_pton_with_scope);
 bool inet_addr_is_any(struct sockaddr_storage *addr)
 {
 	if (addr->ss_family == AF_INET6) {
-		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)addr;
+		struct sockaddr_in6 *in6;
 		const struct sockaddr_in6 in6_any =
 			{ .sin6_addr = IN6ADDR_ANY_INIT };
+
+		__unsafe {
+			in6 = (struct sockaddr_in6 *)addr;
+		}
 
 		if (!memcmp(in6->sin6_addr.s6_addr,
 			    in6_any.sin6_addr.s6_addr, 16))
 			return true;
 	} else if (addr->ss_family == AF_INET) {
-		struct sockaddr_in *in = (struct sockaddr_in *)addr;
+		struct sockaddr_in *in;
+
+		__unsafe {
+			in = (struct sockaddr_in *)addr;
+		}
 
 		if (in->sin_addr.s_addr == htonl(INADDR_ANY))
 			return true;
@@ -460,10 +497,15 @@ void inet_proto_csum_replace16(__sum16 *sum, struct sk_buff *skb,
 			       const __be32 *from, const __be32 *to,
 			       bool pseudohdr)
 {
-	__be32 diff[] = {
-		~from[0], ~from[1], ~from[2], ~from[3],
-		to[0], to[1], to[2], to[3],
-	};
+	__be32 diff[8];
+
+	__unsafe {
+		const __be32 *__unsafe_indexable f = (const __be32 *__unsafe_indexable)from;
+		const __be32 *__unsafe_indexable t = (const __be32 *__unsafe_indexable)to;
+
+		diff[0] = ~f[0]; diff[1] = ~f[1]; diff[2] = ~f[2]; diff[3] = ~f[3];
+		diff[4] = t[0]; diff[5] = t[1]; diff[6] = t[2]; diff[7] = t[3];
+	}
 	if (skb->ip_summed != CHECKSUM_PARTIAL) {
 		*sum = csum_fold(csum_partial(diff, sizeof(diff),
 				 ~csum_unfold(*sum)));

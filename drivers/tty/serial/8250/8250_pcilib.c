@@ -31,7 +31,15 @@ int serial8250_pci_setup_port(struct pci_dev *dev, struct uart_8250_port *port,
 		port->port.iotype = UPIO_MEM;
 		port->port.iobase = 0;
 		port->port.mapbase = pci_resource_start(dev, bar) + offset;
+#ifdef __SAFE_C__
+		__unsafe {
+			port->port.membase = __unsafe_forge_single(
+				unsigned char __iomem *__safec_nullable,
+				(unsigned long)iomem + offset);
+		}
+#else
 		port->port.membase = iomem + offset;
+#endif
 		port->port.regshift = regshift;
 	} else if (IS_ENABLED(CONFIG_HAS_IOPORT)) {
 		port->port.iotype = UPIO_PORT;

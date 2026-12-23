@@ -18,12 +18,18 @@ static inline struct rtnexthop *rtnh_next(const struct rtnexthop *rtnh,
 	int totlen = NLA_ALIGN(rtnh->rtnh_len);
 
 	*remaining -= totlen;
-	return (struct rtnexthop *) ((char *) rtnh + totlen);
+	__unsafe {
+		return __unsafe_forge_single(struct rtnexthop *,
+					     (const char *__unsafe_indexable)rtnh + totlen);
+	}
 }
 
 static inline struct nlattr *rtnh_attrs(const struct rtnexthop *rtnh)
 {
-	return (struct nlattr *) ((char *) rtnh + NLA_ALIGN(sizeof(*rtnh)));
+	__unsafe {
+		return __unsafe_forge_single(struct nlattr *,
+					     (const char *__unsafe_indexable)rtnh + NLA_ALIGN(sizeof(*rtnh)));
+	}
 }
 
 static inline int rtnh_attrlen(const struct rtnexthop *rtnh)

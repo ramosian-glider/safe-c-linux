@@ -207,13 +207,10 @@ __unsafe static inline pgd_t *__safec_bidi_indexable pgd_offset_pgd(pgd_t *pgd, 
  * of a process's
  */
 #ifdef __SAFE_C__
-static inline pgd_t *__safec_bidi_indexable _Static
+__unsafe static inline pgd_t *__safec_bidi_indexable _Static
 pgd_offset_k(unsigned long address)
 {
-	pgd_t *__bidi_indexable __ret;
-
-	__unsafe { __ret = pgd_offset_pgd(init_mm.pgd, address); }
-	return __ret;
+	return pgd_offset_pgd(init_mm.pgd, address);
 }
 #else
 #define pgd_offset_k(address)		pgd_offset(&init_mm, (address))

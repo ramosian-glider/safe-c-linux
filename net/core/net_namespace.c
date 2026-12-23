@@ -71,13 +71,31 @@ static struct net_generic *net_alloc_generic(void)
 	unsigned int generic_size;
 	struct net_generic *ng;
 
-	generic_size = offsetof(struct net_generic, ptr[gen_ptrs]);
+	__unsafe {
+		generic_size = offsetof(struct net_generic, ptr[gen_ptrs]);
+	}
 
 	ng = kzalloc(generic_size, GFP_KERNEL);
 	if (ng)
-		ng->s.len = gen_ptrs;
+		__unsafe {
+			ng->s.len = gen_ptrs;
+		}
 
 	return ng;
+}
+
+static inline void *__safec_nullable *__safec_bidi_indexable
+safec_net_generic_ptrs(struct net_generic *ng)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *__single __safec_nullable *,
+			(uintptr_t)ng + offsetof(struct net_generic, ptr),
+			(size_t)ng->s.len * sizeof(void *__single));
+	}
+#else
+	return ng->ptr;
+#endif
 }
 
 static int net_assign_generic(struct net *net, unsigned int id, void *data)
@@ -88,9 +106,13 @@ static int net_assign_generic(struct net *net, unsigned int id, void *data)
 
 	old_ng = rcu_dereference_protected(net->gen,
 					   lockdep_is_held(&pernet_ops_rwsem));
-	if (old_ng->s.len > id) {
-		old_ng->ptr[id] = data;
-		return 0;
+	__unsafe {
+		if (old_ng->s.len > id) {
+			void *__safec_nullable *__safec_bidi_indexable old_ptr =
+				safec_net_generic_ptrs(old_ng);
+			old_ptr[id] = data;
+			return 0;
+		}
 	}
 
 	ng = net_alloc_generic();
@@ -108,12 +130,20 @@ static int net_assign_generic(struct net *net, unsigned int id, void *data)
 	 * the old copy for kfree after a grace period.
 	 */
 
-	memcpy(&ng->ptr[MIN_PERNET_OPS_ID], &old_ng->ptr[MIN_PERNET_OPS_ID],
-	       (old_ng->s.len - MIN_PERNET_OPS_ID) * sizeof(void *));
-	ng->ptr[id] = data;
+	__unsafe {
+		void *__safec_nullable *__safec_bidi_indexable new_ptr =
+			safec_net_generic_ptrs(ng);
+		void *__safec_nullable *__safec_bidi_indexable old_ptr =
+			safec_net_generic_ptrs(old_ng);
+		if (old_ng->s.len > MIN_PERNET_OPS_ID)
+			memcpy(&new_ptr[MIN_PERNET_OPS_ID],
+			       &old_ptr[MIN_PERNET_OPS_ID],
+			       (old_ng->s.len - MIN_PERNET_OPS_ID) * sizeof(void *));
+		new_ptr[id] = data;
 
-	rcu_assign_pointer(net->gen, ng);
-	kfree_rcu(old_ng, s.rcu);
+		rcu_assign_pointer(net->gen, ng);
+		kfree_rcu(old_ng, s.rcu);
+	}
 	return 0;
 }
 
@@ -141,7 +171,11 @@ static int ops_init(const struct pernet_operations *ops, struct net *net)
 	if (ops->id) {
 		ng = rcu_dereference_protected(net->gen,
 					       lockdep_is_held(&pernet_ops_rwsem));
-		ng->ptr[*ops->id] = NULL;
+		__unsafe {
+			void *__safec_nullable *__safec_bidi_indexable ptr =
+				safec_net_generic_ptrs(ng);
+			ptr[*ops->id] = NULL;
+		}
 	}
 
 cleanup:
@@ -275,14 +309,18 @@ static int alloc_netid(struct net *net, struct net *peer, int reqid)
 
 	if (reqid >= 0) {
 		id = reqid;
-		ret = idr_alloc_u32(&net->netns_ids, peer, &id, id,
-				    GFP_ATOMIC);
+		__unsafe {
+			ret = idr_alloc_u32(&net->netns_ids, peer, &id, id,
+					    GFP_ATOMIC);
+		}
 		if (ret)
 			return ret;
 		return id;
 	}
 
-	return idr_alloc(&net->netns_ids, peer, 0, 0, GFP_ATOMIC);
+	__unsafe {
+		return idr_alloc(&net->netns_ids, peer, 0, 0, GFP_ATOMIC);
+	}
 }
 
 /* This function is used by idr_for_each(). If net is equal to peer, the
@@ -293,15 +331,21 @@ static int alloc_netid(struct net *net, struct net *peer, int reqid)
 #define NET_ID_ZERO -1
 static int net_eq_idr(int id, void *net, void *peer)
 {
-	if (net_eq(net, peer))
-		return id ? : NET_ID_ZERO;
+	__unsafe {
+		if (net_eq(net, peer))
+			return id ? : NET_ID_ZERO;
+	}
 	return 0;
 }
 
 /* Must be called from RCU-critical section or with nsid_lock held */
 static int __peernet2id(const struct net *net, struct net *peer)
 {
-	int id = idr_for_each(&net->netns_ids, net_eq_idr, peer);
+	int id;
+
+	__unsafe {
+		id = idr_for_each(&net->netns_ids, net_eq_idr, peer);
+	}
 
 	/* Magic value for id 0. */
 	if (id == NET_ID_ZERO)
@@ -377,13 +421,17 @@ bool peernet_has_id(const struct net *net, struct net *peer)
 
 struct net *get_net_ns_by_id(const struct net *net, int id)
 {
-	struct net *peer;
+	struct net *__single peer;
 
 	if (id < 0)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	rcu_read_lock();
-	peer = idr_find(&net->netns_ids, id);
+	__unsafe {
+		peer = idr_find(&net->netns_ids, id);
+	}
 	if (peer)
 		peer = maybe_get_net(peer);
 	rcu_read_unlock();
@@ -417,7 +465,9 @@ static __net_init void preinit_net(struct net *net, struct user_namespace *user_
 
 	idr_init(&net->netns_ids);
 	spin_lock_init(&net->nsid_lock);
-	mutex_init(&net->ipv4.ra_mutex);
+	__unsafe {
+		mutex_init(&net->ipv4.ra_mutex);
+	}
 
 #ifdef CONFIG_DEBUG_NET_SMALL_RTNL
 	mutex_init(&net->rtnl_mutex);
@@ -800,10 +850,12 @@ EXPORT_SYMBOL_GPL(get_net_ns_by_fd);
 struct net *get_net_ns_by_pid(pid_t pid)
 {
 	struct task_struct *tsk;
-	struct net *net;
+	struct net *__single net;
 
 	/* Lookup the network namespace */
-	net = ERR_PTR(-ESRCH);
+	__unsafe {
+		net = ERR_PTR(-ESRCH);
+	}
 	rcu_read_lock();
 	tsk = find_task_by_vpid(pid);
 	if (tsk) {
@@ -866,7 +918,7 @@ static int rtnl_net_newid(struct sk_buff *skb, struct nlmsghdr *nlh,
 	struct net *net = sock_net(skb->sk);
 	struct nlattr *tb[NETNSA_MAX + 1];
 	struct nlattr *nla;
-	struct net *peer;
+	struct net *__single peer;
 	int nsid, err;
 
 	err = nlmsg_parse_deprecated(nlh, sizeof(struct rtgenmsg), tb,
@@ -942,14 +994,16 @@ struct net_fill_args {
 static int rtnl_net_fill(struct sk_buff *skb, struct net_fill_args *args)
 {
 	struct nlmsghdr *nlh;
-	struct rtgenmsg *rth;
+	struct rtgenmsg *__single rth;
 
 	nlh = nlmsg_put(skb, args->portid, args->seq, args->cmd, sizeof(*rth),
 			args->flags);
 	if (!nlh)
 		return -EMSGSIZE;
 
-	rth = nlmsg_data(nlh);
+	__unsafe {
+		rth = nlmsg_data(nlh);
+	}
 	rth->rtgen_family = AF_UNSPEC;
 
 	if (nla_put_s32(skb, NETNSA_NSID, args->nsid))
@@ -985,19 +1039,24 @@ static int rtnl_net_valid_getid_req(struct sk_buff *skb,
 	if (err)
 		return err;
 
-	for (i = 0; i <= NETNSA_MAX; i++) {
-		if (!tb[i])
-			continue;
+	__unsafe {
+		struct nlattr *__single *__unsafe_indexable t =
+			(struct nlattr *__single *__unsafe_indexable)tb;
 
-		switch (i) {
-		case NETNSA_PID:
-		case NETNSA_FD:
-		case NETNSA_NSID:
-		case NETNSA_TARGET_NSID:
-			break;
-		default:
-			NL_SET_ERR_MSG(extack, "Unsupported attribute in peer netns getid request");
-			return -EINVAL;
+		for (i = 0; i <= NETNSA_MAX; i++) {
+			if (!t[i])
+				continue;
+
+			switch (i) {
+			case NETNSA_PID:
+			case NETNSA_FD:
+			case NETNSA_NSID:
+			case NETNSA_TARGET_NSID:
+				break;
+			default:
+				NL_SET_ERR_MSG(extack, "Unsupported attribute in peer netns getid request");
+				return -EINVAL;
+			}
 		}
 	}
 
@@ -1014,7 +1073,7 @@ static int rtnl_net_getid(struct sk_buff *skb, struct nlmsghdr *nlh,
 		.seq = nlh->nlmsg_seq,
 		.cmd = RTM_NEWNSID,
 	};
-	struct net *peer, *target = net;
+	struct net *__single peer, *target = net;
 	struct nlattr *nla;
 	struct sk_buff *msg;
 	int err;
@@ -1031,7 +1090,9 @@ static int rtnl_net_getid(struct sk_buff *skb, struct nlmsghdr *nlh,
 	} else if (tb[NETNSA_NSID]) {
 		peer = get_net_ns_by_id(net, nla_get_s32(tb[NETNSA_NSID]));
 		if (!peer)
-			peer = ERR_PTR(-ENOENT);
+			__unsafe {
+				peer = ERR_PTR(-ENOENT);
+			}
 		nla = tb[NETNSA_NSID];
 	} else {
 		NL_SET_ERR_MSG(extack, "Peer netns reference is missing");
@@ -1094,15 +1155,21 @@ struct rtnl_net_dump_cb {
 /* Runs in RCU-critical section. */
 static int rtnl_net_dumpid_one(int id, void *peer, void *data)
 {
-	struct rtnl_net_dump_cb *net_cb = (struct rtnl_net_dump_cb *)data;
+	struct rtnl_net_dump_cb *net_cb;
 	int ret;
+
+	__unsafe {
+		net_cb = (struct rtnl_net_dump_cb *)data;
+	}
 
 	if (net_cb->idx < net_cb->s_idx)
 		goto cont;
 
 	net_cb->fillargs.nsid = id;
 	if (net_cb->fillargs.add_ref)
-		net_cb->fillargs.ref_nsid = __peernet2id(net_cb->ref_net, peer);
+		__unsafe {
+			net_cb->fillargs.ref_nsid = __peernet2id(net_cb->ref_net, peer);
+		}
 	ret = rtnl_net_fill(net_cb->skb, &net_cb->fillargs);
 	if (ret < 0)
 		return ret;
@@ -1177,7 +1244,9 @@ static int rtnl_net_dumpid(struct sk_buff *skb, struct netlink_callback *cb)
 	}
 
 	rcu_read_lock();
-	idr_for_each(&net_cb.tgt_net->netns_ids, rtnl_net_dumpid_one, &net_cb);
+	__unsafe {
+		idr_for_each(&net_cb.tgt_net->netns_ids, rtnl_net_dumpid_one, &net_cb);
+	}
 	rcu_read_unlock();
 
 	cb->args[0] = net_cb.idx;
@@ -1297,8 +1366,10 @@ void __init net_ns_init(void)
 	 * has a static inode number.
 	 */
 	preinit_net(&init_net, &init_user_ns);
-	if (ns_common_init(&init_net))
-		panic("Could not preinitialize the initial network namespace");
+	__unsafe {
+		if (ns_common_init(&init_net))
+			panic("Could not preinitialize the initial network namespace");
+	}
 
 	down_write(&pernet_ops_rwsem);
 	if (setup_net(&init_net))

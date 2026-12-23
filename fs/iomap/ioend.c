@@ -22,7 +22,9 @@ struct iomap_ioend *iomap_init_ioend(struct inode *inode,
 
 	atomic_set(&ioend->io_remaining, 1);
 	ioend->io_error = 0;
-	ioend->io_parent = NULL;
+	__unsafe {
+		ioend->io_parent = NULL;
+	}
 	INIT_LIST_HEAD(&ioend->io_list);
 	ioend->io_flags = ioend_flags;
 	ioend->io_bvec_offset = bio->bi_iter.bi_offset;
@@ -30,8 +32,10 @@ struct iomap_ioend *iomap_init_ioend(struct inode *inode,
 	ioend->io_offset = file_offset;
 	ioend->io_size = bio->bi_iter.bi_size;
 	ioend->io_sector = bio->bi_iter.bi_sector;
-	ioend->io_vi = NULL;
-	ioend->io_private = NULL;
+	__unsafe {
+		ioend->io_vi = NULL;
+		ioend->io_private = NULL;
+	}
 	return ioend;
 }
 EXPORT_SYMBOL_GPL(iomap_init_ioend);
@@ -51,10 +55,12 @@ static u32 iomap_finish_ioend_buffered_write(struct iomap_ioend *ioend)
 	if (ioend->io_error) {
 		mapping_set_error(inode->i_mapping, ioend->io_error);
 		if (!bio_flagged(bio, BIO_QUIET)) {
-			pr_err_ratelimited(
+			__unsafe {
+				pr_err_ratelimited(
 "%s: writeback error on inode %llu, offset %lld, sector %llu",
-				inode->i_sb->s_id, inode->i_ino,
-				ioend->io_offset, ioend->io_sector);
+					inode->i_sb->s_id, inode->i_ino,
+					ioend->io_offset, ioend->io_sector);
+			}
 		}
 	}
 
@@ -92,7 +98,12 @@ static void ioend_writeback_end_bio(struct bio *bio)
  */
 int iomap_ioend_writeback_submit(struct iomap_writepage_ctx *wpc, int error)
 {
-	struct iomap_ioend *ioend = wpc->wb_ctx;
+	struct iomap_ioend *ioend;
+
+	__unsafe {
+		ioend = __unsafe_forge_single(struct iomap_ioend *,
+					      wpc->wb_ctx);
+	}
 
 	if (!ioend->io_bio.bi_end_io)
 		ioend->io_bio.bi_end_io = ioend_writeback_end_bio;
@@ -131,7 +142,12 @@ static struct iomap_ioend *iomap_alloc_ioend(struct iomap_writepage_ctx *wpc,
 static bool iomap_can_add_to_ioend(struct iomap_writepage_ctx *wpc, loff_t pos,
 		unsigned int map_len, u16 ioend_flags)
 {
-	struct iomap_ioend *ioend = wpc->wb_ctx;
+	struct iomap_ioend *ioend;
+
+	__unsafe {
+		ioend = __unsafe_forge_single(struct iomap_ioend *,
+					      wpc->wb_ctx);
+	}
 
 	if (!iomap_bio_has_room(&wpc->iomap, &ioend->io_bio, map_len))
 		return false;
@@ -169,16 +185,24 @@ static bool iomap_can_add_to_ioend(struct iomap_writepage_ctx *wpc, loff_t pos,
 ssize_t iomap_add_to_ioend(struct iomap_writepage_ctx *wpc, struct folio *folio,
 		loff_t pos, loff_t end_pos, unsigned int dirty_len)
 {
-	struct iomap_ioend *ioend = wpc->wb_ctx;
+	struct iomap_ioend *__safec_nullable old_ioend;
+	struct iomap_ioend *ioend = NULL;
 	size_t poff = offset_in_folio(folio, pos);
 	unsigned int ioend_flags = iomap_ioend_flags(&wpc->iomap);
 	unsigned int map_len = min_t(u64, dirty_len,
 		wpc->iomap.offset + wpc->iomap.length - pos);
 	int error;
 
+	__unsafe {
+		old_ioend = __unsafe_forge_single(struct iomap_ioend *,
+						  wpc->wb_ctx);
+	}
+
 	trace_iomap_add_to_ioend(wpc->inode, pos, dirty_len, &wpc->iomap);
 
-	WARN_ON_ONCE(!folio->private && map_len < dirty_len);
+	__unsafe {
+		WARN_ON_ONCE(!folio->private && map_len < dirty_len);
+	}
 
 	switch (wpc->iomap.type) {
 	case IOMAP_HOLE:
@@ -194,9 +218,9 @@ ssize_t iomap_add_to_ioend(struct iomap_writepage_ctx *wpc, struct folio *folio,
 	if (pos == wpc->iomap.offset && (wpc->iomap.flags & IOMAP_F_BOUNDARY))
 		ioend_flags |= IOMAP_IOEND_BOUNDARY;
 
-	if (!ioend || !iomap_can_add_to_ioend(wpc, pos, map_len, ioend_flags)) {
+	if (!old_ioend || !iomap_can_add_to_ioend(wpc, pos, map_len, ioend_flags)) {
 new_ioend:
-		if (ioend) {
+		if (old_ioend) {
 			error = wpc->ops->writeback_submit(wpc, 0);
 			if (error) {
 				/*
@@ -205,15 +229,24 @@ new_ioend:
 				 * iomap_writepages() would otherwise submit
 				 * it a second time.
 				 */
-				wpc->wb_ctx = NULL;
+				__unsafe {
+					wpc->wb_ctx = NULL;
+				}
 				return error;
 			}
 		}
-		wpc->wb_ctx = ioend = iomap_alloc_ioend(wpc, pos, ioend_flags);
+		ioend = iomap_alloc_ioend(wpc, pos, ioend_flags);
+		__unsafe {
+			wpc->wb_ctx = ioend;
+		}
+	} else {
+		ioend = old_ioend;
 	}
 
-	if (!bio_add_folio(&ioend->io_bio, folio, map_len, poff))
+	if (!bio_add_folio(&ioend->io_bio, folio, map_len, poff)) {
+		old_ioend = ioend;
 		goto new_ioend;
+	}
 
 	if (folio_test_dropbehind(folio))
 		bio_set_flag(&ioend->io_bio, BIO_COMPLETE_IN_TASK);
@@ -407,7 +440,9 @@ static int iomap_ioend_compare(void *priv, const struct list_head *a,
 
 void iomap_sort_ioends(struct list_head *ioend_list)
 {
-	list_sort(NULL, ioend_list, iomap_ioend_compare);
+	__unsafe {
+		list_sort(NULL, ioend_list, iomap_ioend_compare);
+	}
 }
 EXPORT_SYMBOL_GPL(iomap_sort_ioends);
 
@@ -440,12 +475,21 @@ struct iomap_ioend *iomap_split_ioend(struct iomap_ioend *ioend,
 
 		sector_offset = bio_split_rw_at(bio, lim, &nr_segs, max_len);
 		if (unlikely(sector_offset < 0))
-			return ERR_PTR(sector_offset);
-		if (!sector_offset)
-			return NULL;
+			__unsafe {
+				return __unsafe_forge_single(struct iomap_ioend *,
+							     ERR_PTR(sector_offset));
+			}
+		if (!sector_offset) {
+			__unsafe {
+				return NULL;
+			}
+		}
 	} else {
-		if (bio->bi_iter.bi_size <= max_len)
-			return NULL;
+		if (bio->bi_iter.bi_size <= max_len) {
+			__unsafe {
+				return NULL;
+			}
+		}
 		sector_offset = max_len >> SECTOR_SHIFT;
 	}
 
@@ -456,7 +500,10 @@ struct iomap_ioend *iomap_split_ioend(struct iomap_ioend *ioend,
 	split = bio_split(bio, sector_offset, GFP_NOFS,
 			&iomap_ioend_split_bioset);
 	if (IS_ERR(split))
-		return ERR_CAST(split);
+		__unsafe {
+			return __unsafe_forge_single(struct iomap_ioend *,
+						     ERR_CAST(split));
+		}
 	split->bi_private = bio->bi_private;
 	split->bi_end_io = bio->bi_end_io;
 
@@ -516,7 +563,9 @@ void iomap_bounce_read(struct iomap_ioend *orig_ioend, unsigned int minsize,
 		file_offset += bio->bi_iter.bi_size;
 		sector += (bio->bi_iter.bi_size >> SECTOR_SHIFT);
 
-		bio->bi_private = orig_bio;
+		__unsafe {
+			bio->bi_private = orig_bio;
+		}
 		bio_inc_remaining(orig_bio);
 		submit_ioend(ioend);
 	} while (total_len > 0);
@@ -530,11 +579,13 @@ static void iomap_ioend_unbounce(struct iomap_ioend *orig_ioend,
 {
 	struct bio *orig_bio = &orig_ioend->io_bio;
 	struct iov_iter to;
-	struct bio_vec *bv;
+	struct bio_vec *__unsafe_indexable bv;
 	int i;
 
-	iov_iter_bvec(&to, ITER_DEST, orig_bio->bi_io_vec, orig_bio->bi_vcnt,
-			orig_ioend->io_size);
+	__unsafe {
+		iov_iter_bvec(&to, ITER_DEST, orig_bio->bi_io_vec,
+			      orig_bio->bi_vcnt, orig_ioend->io_size);
+	}
 	to.iov_offset = orig_ioend->io_bvec_offset;
 
 	if (ioend->io_offset != orig_ioend->io_offset) {
@@ -543,9 +594,11 @@ static void iomap_ioend_unbounce(struct iomap_ioend *orig_ioend,
 	}
 
 	/* copying to pinned pages should always work */
-	bio_for_each_bvec_all(bv, &ioend->io_bio, i)
-		WARN_ON_ONCE(copy_to_iter(bvec_virt(bv), bv->bv_len, &to) !=
-				bv->bv_len);
+	__unsafe {
+		bio_for_each_bvec_all(bv, &ioend->io_bio, i)
+			WARN_ON_ONCE(copy_to_iter(bvec_virt(bv), bv->bv_len,
+						  &to) != bv->bv_len);
+	}
 }
 
 void iomap_bounce_read_end_io(struct iomap_ioend *ioend, struct bio *orig_bio,

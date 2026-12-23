@@ -149,6 +149,8 @@ static const struct neigh_ops arp_direct_ops = {
 	.connected_output =	neigh_direct_output,
 };
 
+static char arp_tbl_id[] = "arp_cache";
+
 static struct neigh_table arp_tbl = {
 	.family		= AF_INET,
 	.key_len	= 4,
@@ -158,7 +160,7 @@ static struct neigh_table arp_tbl = {
 	.constructor	= arp_constructor,
 	.proxy_redo	= parp_redo,
 	.is_multicast	= arp_is_multicast,
-	.id		= "arp_cache",
+	.id		= arp_tbl_id,
 	.parms		= {
 		.tbl			= &arp_tbl,
 		.reachable_time		= 30 * HZ,
@@ -232,9 +234,22 @@ static int arp_constructor(struct neighbour *neigh)
 	tbl = arp_table(net);
 
 	if (dev->flags & (IFF_LOOPBACK | IFF_POINTOPOINT))
+#ifdef __SAFE_C__
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, neigh->primary_key, tbl->key_len),
+			       &inaddr_any, tbl->key_len);
+		}
+#else
 		memcpy(neigh->primary_key, &inaddr_any, tbl->key_len);
+#endif
 
+#ifdef __SAFE_C__
+	__unsafe {
+		addr = *__unsafe_forge_single(const __be32 *, neigh->primary_key);
+	}
+#else
 	addr = *(__be32 *)neigh->primary_key;
+#endif
 	rcu_read_lock();
 	in_dev = __in_dev_get_rcu(dev);
 	if (!in_dev) {
@@ -274,11 +289,27 @@ static int arp_constructor(struct neighbour *neigh)
 			arp_mc_map(addr, neigh->ha, dev, 1);
 		} else if (dev->flags & (IFF_NOARP | IFF_LOOPBACK)) {
 			neigh->nud_state = NUD_NOARP;
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(neigh->ha,
+				       __unsafe_forge_bidi_indexable(const void *, dev->dev_addr, dev->addr_len),
+				       dev->addr_len);
+			}
+#else
 			memcpy(neigh->ha, dev->dev_addr, dev->addr_len);
+#endif
 		} else if (neigh->type == RTN_BROADCAST ||
 			   (dev->flags & IFF_POINTOPOINT)) {
 			neigh->nud_state = NUD_NOARP;
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(neigh->ha,
+				       __unsafe_forge_bidi_indexable(const void *, dev->broadcast, dev->addr_len),
+				       dev->addr_len);
+			}
+#else
 			memcpy(neigh->ha, dev->broadcast, dev->addr_len);
+#endif
 		}
 
 		if (dev->header_ops->cache)
@@ -303,10 +334,10 @@ static void arp_error_report(struct neighbour *neigh, struct sk_buff *skb)
 /* Create and send an arp packet. */
 static void arp_send_dst(int type, int ptype, __be32 dest_ip,
 			 struct net_device *dev, __be32 src_ip,
-			 const unsigned char *dest_hw,
+			 const unsigned char *__safec_nullable dest_hw,
 			 const unsigned char *src_hw,
-			 const unsigned char *target_hw,
-			 struct dst_entry *dst)
+			 const unsigned char *__safec_nullable target_hw,
+			 struct dst_entry *__safec_nullable dst)
 {
 	struct sk_buff *skb;
 
@@ -314,12 +345,16 @@ static void arp_send_dst(int type, int ptype, __be32 dest_ip,
 	if (dev->flags & IFF_NOARP)
 		return;
 
-	skb = arp_create(type, ptype, dest_ip, dev, src_ip,
-			 dest_hw, src_hw, target_hw);
+	__unsafe {
+		skb = arp_create(type, ptype, dest_ip, dev, src_ip,
+				 dest_hw, src_hw, target_hw);
+	}
 	if (!skb)
 		return;
 
-	skb_dst_set(skb, dst_clone(dst));
+	__unsafe {
+		skb_dst_set(skb, dst_clone(dst));
+	}
 	arp_xmit(skb);
 }
 
@@ -336,12 +371,21 @@ EXPORT_SYMBOL(arp_send);
 static void arp_solicit(struct neighbour *neigh, struct sk_buff *skb)
 {
 	__be32 saddr = 0;
-	u8 dst_ha[MAX_ADDR_LEN], *dst_hw = NULL;
+	u8 dst_ha[MAX_ADDR_LEN];
+	u8 *__safec_nullable dst_hw = NULL;
 	struct net_device *dev = neigh->dev;
-	__be32 target = *(__be32 *)neigh->primary_key;
+	__be32 target;
 	int probes = atomic_read(&neigh->probes);
 	struct in_device *in_dev;
-	struct dst_entry *dst = NULL;
+	struct dst_entry *__safec_nullable dst = NULL;
+
+#ifdef __SAFE_C__
+	__unsafe {
+		target = *__unsafe_forge_single(const __be32 *, neigh->primary_key);
+	}
+#else
+	target = *(__be32 *)neigh->primary_key;
+#endif
 
 	rcu_read_lock();
 	in_dev = __in_dev_get_rcu(dev);
@@ -399,6 +443,7 @@ static void arp_solicit(struct neighbour *neigh, struct sk_buff *skb)
 static int arp_ignore(struct in_device *in_dev, __be32 sip, __be32 tip)
 {
 	struct net *net = dev_net(in_dev->dev);
+	struct in_device *__safec_nullable confirm_dev = in_dev;
 	int scope;
 
 	switch (IN_DEV_ARP_IGNORE(in_dev)) {
@@ -417,7 +462,7 @@ static int arp_ignore(struct in_device *in_dev, __be32 sip, __be32 tip)
 	case 3:	/* Do not reply for scope host addresses */
 		sip = 0;
 		scope = RT_SCOPE_LINK;
-		in_dev = NULL;
+		confirm_dev = NULL;
 		break;
 	case 4:	/* Reserved */
 	case 5:
@@ -429,7 +474,9 @@ static int arp_ignore(struct in_device *in_dev, __be32 sip, __be32 tip)
 	default:
 		return 0;
 	}
-	return !inet_confirm_addr(net, in_dev, sip, tip, scope);
+	__unsafe {
+		return !inet_confirm_addr(net, confirm_dev, sip, tip, scope);
+	}
 }
 
 static int arp_accept(struct in_device *in_dev, __be32 sip)
@@ -553,7 +600,7 @@ struct sk_buff *arp_create(int type, int ptype, __be32 dest_ip,
 {
 	struct sk_buff *skb;
 	struct arphdr *arp;
-	unsigned char *arp_ptr;
+	unsigned char *__bidi_indexable arp_ptr;
 	int hlen = LL_RESERVED_SPACE(dev);
 	int tlen = dev->needed_tailroom;
 
@@ -563,12 +610,16 @@ struct sk_buff *arp_create(int type, int ptype, __be32 dest_ip,
 
 	skb = alloc_skb(arp_hdr_len(dev) + hlen + tlen, GFP_ATOMIC);
 	if (!skb)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	skb_reserve(skb, hlen);
 	skb_reset_network_header(skb);
 	skb_put(skb, arp_hdr_len(dev));
-	skb->dev = dev;
+	__unsafe {
+		skb->dev = dev;
+	}
 	skb->protocol = htons(ETH_P_ARP);
 	if (!src_hw)
 		src_hw = dev->dev_addr;
@@ -624,9 +675,21 @@ struct sk_buff *arp_create(int type, int ptype, __be32 dest_ip,
 	arp->ar_pln = 4;
 	arp->ar_op = htons(type);
 
-	arp_ptr = (unsigned char *)(arp + 1);
+	__unsafe {
+		arp_ptr = __unsafe_forge_bidi_indexable(unsigned char *, arp,
+							arp_hdr_len(dev)) +
+			  sizeof(*arp);
+	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		memcpy(arp_ptr,
+		       __unsafe_forge_bidi_indexable(const void *, src_hw, dev->addr_len),
+		       dev->addr_len);
+	}
+#else
 	memcpy(arp_ptr, src_hw, dev->addr_len);
+#endif
 	arp_ptr += dev->addr_len;
 	memcpy(arp_ptr, &src_ip, 4);
 	arp_ptr += 4;
@@ -638,7 +701,15 @@ struct sk_buff *arp_create(int type, int ptype, __be32 dest_ip,
 #endif
 	default:
 		if (target_hw)
+#ifdef __SAFE_C__
+			__unsafe {
+				memcpy(arp_ptr,
+				       __unsafe_forge_bidi_indexable(const void *, target_hw, dev->addr_len),
+				       dev->addr_len);
+			}
+#else
 			memcpy(arp_ptr, target_hw, dev->addr_len);
+#endif
 		else
 			memset(arp_ptr, 0, dev->addr_len);
 		arp_ptr += dev->addr_len;
@@ -649,7 +720,9 @@ struct sk_buff *arp_create(int type, int ptype, __be32 dest_ip,
 
 out:
 	kfree_skb(skb);
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(arp_create);
 
@@ -665,9 +738,11 @@ void arp_xmit(struct sk_buff *skb)
 {
 	rcu_read_lock();
 	/* Send it off, maybe filter it using firewalling first.  */
-	NF_HOOK(NFPROTO_ARP, NF_ARP_OUT,
-		dev_net_rcu(skb->dev), NULL, skb, NULL, skb->dev,
-		arp_xmit_finish);
+	__unsafe {
+		NF_HOOK(NFPROTO_ARP, NF_ARP_OUT,
+			dev_net_rcu(skb->dev), NULL, skb, NULL, skb->dev,
+			arp_xmit_finish);
+	}
 	rcu_read_unlock();
 }
 EXPORT_SYMBOL(arp_xmit);
@@ -705,18 +780,24 @@ static bool arp_is_garp(struct net *net, struct net_device *dev,
 static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
 	struct neigh_table *tbl = arp_table(net);
-	struct dst_entry *reply_dst = NULL;
-	struct net_device *dev = skb->dev;
-	unsigned char *sha, *tha = NULL;
+	struct dst_entry *__safec_nullable reply_dst = NULL;
+	struct net_device *dev;
+	unsigned char *sha;
+	unsigned char *__safec_nullable tha = NULL;
 	struct in_device *in_dev;
-	u16 dev_type = dev->type;
-	unsigned char *arp_ptr;
+	u16 dev_type;
+	unsigned char *__bidi_indexable arp_ptr;
 	bool is_garp = false;
 	struct neighbour *n;
 	struct arphdr *arp;
 	struct rtable *rt;
 	__be32 sip, tip;
 	int addr_type;
+
+	__unsafe {
+		dev = skb->dev;
+	}
+	dev_type = dev->type;
 
 	/* arp_rcv below verifies the ARP header and verifies the device
 	 * is ARP'able.
@@ -771,7 +852,11 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 /*
  *	Extract fields
  */
-	arp_ptr = (unsigned char *)(arp + 1);
+	__unsafe {
+		arp_ptr = __unsafe_forge_bidi_indexable(unsigned char *, arp,
+							arp_hdr_len(dev)) +
+			  sizeof(*arp);
+	}
 	sha	= arp_ptr;
 	arp_ptr += dev->addr_len;
 	memcpy(&sip, arp_ptr, 4);
@@ -826,9 +911,11 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
  */
 
 	if (arp->ar_op == htons(ARPOP_REQUEST) && skb_metadata_dst(skb))
-		reply_dst = (struct dst_entry *)
-			    iptunnel_metadata_reply(skb_metadata_dst(skb),
-						    GFP_ATOMIC);
+		__unsafe {
+			reply_dst = (struct dst_entry *)
+				    iptunnel_metadata_reply(skb_metadata_dst(skb),
+							    GFP_ATOMIC);
+		}
 
 	/* Special case: IPv4 duplicate address detection packet (RFC2131) */
 	if (sip == 0) {
@@ -873,17 +960,19 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 				if (n)
 					neigh_release(n);
 
-				if (NEIGH_CB(skb)->flags & LOCALLY_ENQUEUED ||
-				    skb->pkt_type == PACKET_HOST ||
-				    NEIGH_VAR(in_dev->arp_parms, PROXY_DELAY) == 0) {
-					arp_send_dst(ARPOP_REPLY, ETH_P_ARP,
-						     sip, dev, tip, sha,
-						     dev->dev_addr, sha,
-						     reply_dst);
-				} else {
-					pneigh_enqueue(tbl,
-						       in_dev->arp_parms, skb);
-					goto out_free_dst;
+				__unsafe {
+					if (NEIGH_CB(skb)->flags & LOCALLY_ENQUEUED ||
+					    skb->pkt_type == PACKET_HOST ||
+					    NEIGH_VAR(in_dev->arp_parms, PROXY_DELAY) == 0) {
+						arp_send_dst(ARPOP_REPLY, ETH_P_ARP,
+							     sip, dev, tip, sha,
+							     dev->dev_addr, sha,
+							     reply_dst);
+					} else {
+						pneigh_enqueue(tbl,
+							       in_dev->arp_parms, skb);
+						goto out_free_dst;
+					}
 				}
 				goto out_consume_skb;
 			}
@@ -960,12 +1049,16 @@ out_free_skb:
 
 static void parp_redo(struct sk_buff *skb)
 {
-	arp_process(dev_net(skb->dev), NULL, skb);
+	__unsafe {
+		arp_process(dev_net(skb->dev), NULL, skb);
+	}
 }
 
 static int arp_is_multicast(const void *pkey)
 {
-	return ipv4_is_multicast(*((__be32 *)pkey));
+	__unsafe {
+		return ipv4_is_multicast(*((const __be32 *)pkey));
+	}
 }
 
 /*
@@ -999,11 +1092,13 @@ static int arp_rcv(struct sk_buff *skb, struct net_device *dev,
 		goto freeskb;
 	}
 
-	memset(NEIGH_CB(skb), 0, sizeof(struct neighbour_cb));
+	__unsafe {
+		memset(NEIGH_CB(skb), 0, sizeof(struct neighbour_cb));
 
-	return NF_HOOK(NFPROTO_ARP, NF_ARP_IN,
-		       dev_net(dev), NULL, skb, dev, NULL,
-		       arp_process);
+		return NF_HOOK(NFPROTO_ARP, NF_ARP_IN,
+			       dev_net(dev), NULL, skb, dev, NULL,
+			       arp_process);
+	}
 
 consumeskb:
 	consume_skb(skb);
@@ -1023,24 +1118,26 @@ static struct net_device *arp_req_dev_by_name(struct net *net, struct arpreq *r,
 {
 	struct net_device *dev;
 
-	if (getarp)
-		dev = dev_get_by_name_rcu(net, r->arp_dev);
-	else
-		dev = __dev_get_by_name(net, r->arp_dev);
-	if (!dev)
-		return ERR_PTR(-ENODEV);
+	__unsafe {
+		if (getarp)
+			dev = dev_get_by_name_rcu(net, r->arp_dev);
+		else
+			dev = __dev_get_by_name(net, r->arp_dev);
+		if (!dev)
+			return ERR_PTR(-ENODEV);
 
-	/* Mmmm... It is wrong... ARPHRD_NETROM == 0 */
-	if (!r->arp_ha.sa_family)
-		r->arp_ha.sa_family = dev->type;
+		/* Mmmm... It is wrong... ARPHRD_NETROM == 0 */
+		if (!r->arp_ha.sa_family)
+			r->arp_ha.sa_family = dev->type;
 
-	if ((r->arp_flags & ATF_COM) && r->arp_ha.sa_family != dev->type)
-		return ERR_PTR(-EINVAL);
+		if ((r->arp_flags & ATF_COM) && r->arp_ha.sa_family != dev->type)
+			return ERR_PTR(-EINVAL);
+	}
 
 	return dev;
 }
 
-static struct net_device *arp_req_dev(struct net *net, struct arpreq *r)
+static struct net_device *__safec_nullable arp_req_dev(struct net *net, struct arpreq *r)
 {
 	struct net_device *dev;
 	struct rtable *rt;
@@ -1052,17 +1149,23 @@ static struct net_device *arp_req_dev(struct net *net, struct arpreq *r)
 	if (r->arp_flags & ATF_PUBL)
 		return NULL;
 
-	ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	__unsafe {
+		ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	}
 
 	rt = ip_route_output(net, ip, 0, 0, 0, RT_SCOPE_LINK);
 	if (IS_ERR(rt))
-		return ERR_CAST(rt);
+		__unsafe {
+			return ERR_CAST(rt);
+		}
 
 	dev = rt->dst.dev;
 	ip_rt_put(rt);
 
 	if (!dev)
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 
 	return dev;
 }
@@ -1071,7 +1174,7 @@ static struct net_device *arp_req_dev(struct net *net, struct arpreq *r)
  *	Set (create) an ARP cache entry.
  */
 
-static int arp_req_set_proxy(struct net *net, struct net_device *dev, int on)
+static int arp_req_set_proxy(struct net *net, struct net_device *__safec_nullable dev, int on)
 {
 	if (!dev) {
 		IPV4_DEVCONF_ALL(net, PROXY_ARP) = on;
@@ -1085,21 +1188,33 @@ static int arp_req_set_proxy(struct net *net, struct net_device *dev, int on)
 }
 
 static int arp_req_set_public(struct net *net, struct arpreq *r,
-			      struct net_device *dev)
+			      struct net_device *__safec_nullable dev)
 {
-	__be32 mask = ((struct sockaddr_in *)&r->arp_netmask)->sin_addr.s_addr;
+	__be32 mask;
 	struct neigh_table *tbl = arp_table(net);
 
+	__unsafe {
+		mask = ((struct sockaddr_in *)&r->arp_netmask)->sin_addr.s_addr;
+	}
+
 	if (!dev && (r->arp_flags & ATF_COM)) {
-		dev = dev_getbyhwaddr(net, r->arp_ha.sa_family,
-				      r->arp_ha.sa_data);
+		__unsafe {
+			dev = dev_getbyhwaddr(net, r->arp_ha.sa_family,
+					      r->arp_ha.sa_data);
+		}
 		if (!dev)
 			return -ENODEV;
 	}
 	if (mask) {
-		__be32 ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+		__be32 ip;
 
-		return pneigh_create(tbl, &ip, dev, 0, 0, false, false);
+		__unsafe {
+			ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+		}
+
+		__unsafe {
+			return pneigh_create(tbl, &ip, dev, 0, 0, false, false);
+		}
 	}
 
 	return arp_req_set_proxy(net, dev, 1);
@@ -1118,6 +1233,8 @@ static int arp_req_set(struct net *net, struct arpreq *r)
 
 	if (r->arp_flags & ATF_PUBL)
 		return arp_req_set_public(net, r, dev);
+	if (unlikely(!dev))
+		return -EINVAL;
 
 	switch (dev->type) {
 #if IS_ENABLED(CONFIG_FDDI)
@@ -1140,7 +1257,9 @@ static int arp_req_set(struct net *net, struct arpreq *r)
 		break;
 	}
 
-	ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	__unsafe {
+		ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	}
 
 	neigh = ipv4_neigh_lookup(dev, &ip);
 	if (!neigh)
@@ -1154,10 +1273,12 @@ static int arp_req_set(struct net *net, struct arpreq *r)
 			state = NUD_PERMANENT;
 		}
 
-		err = neigh_update(neigh, (r->arp_flags & ATF_COM) ?
-				   r->arp_ha.sa_data : NULL, state,
-				   NEIGH_UPDATE_F_OVERRIDE |
-				   NEIGH_UPDATE_F_ADMIN, 0);
+		__unsafe {
+			err = neigh_update(neigh, (r->arp_flags & ATF_COM) ?
+					   r->arp_ha.sa_data : NULL, state,
+					   NEIGH_UPDATE_F_OVERRIDE |
+					   NEIGH_UPDATE_F_ADMIN, 0);
+		}
 		neigh_release(neigh);
 	}
 	return err;
@@ -1179,9 +1300,13 @@ static unsigned int arp_state_to_flags(struct neighbour *neigh)
 
 static int arp_req_get(struct net *net, struct arpreq *r)
 {
-	__be32 ip = ((struct sockaddr_in *) &r->arp_pa)->sin_addr.s_addr;
+	__be32 ip;
 	struct neighbour *neigh;
 	struct net_device *dev;
+
+	__unsafe {
+		ip = ((struct sockaddr_in *) &r->arp_pa)->sin_addr.s_addr;
+	}
 
 	if (!r->arp_dev[0])
 		return -ENODEV;
@@ -1228,9 +1353,11 @@ int arp_invalidate(struct net_device *dev, __be32 ip, bool force)
 		}
 
 		if (READ_ONCE(neigh->nud_state) & ~NUD_NOARP)
-			err = neigh_update(neigh, NULL, NUD_FAILED,
-					   NEIGH_UPDATE_F_OVERRIDE|
-					   NEIGH_UPDATE_F_ADMIN, 0);
+			__unsafe {
+				err = neigh_update(neigh, NULL, NUD_FAILED,
+						   NEIGH_UPDATE_F_OVERRIDE|
+						   NEIGH_UPDATE_F_ADMIN, 0);
+			}
 		spin_lock_bh(&tbl->lock);
 		neigh_release(neigh);
 		neigh_remove_one(neigh);
@@ -1241,15 +1368,25 @@ int arp_invalidate(struct net_device *dev, __be32 ip, bool force)
 }
 
 static int arp_req_delete_public(struct net *net, struct arpreq *r,
-				 struct net_device *dev)
+				 struct net_device *__safec_nullable dev)
 {
-	__be32 mask = ((struct sockaddr_in *)&r->arp_netmask)->sin_addr.s_addr;
+	__be32 mask;
 	struct neigh_table *tbl = arp_table(net);
 
-	if (mask) {
-		__be32 ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	__unsafe {
+		mask = ((struct sockaddr_in *)&r->arp_netmask)->sin_addr.s_addr;
+	}
 
-		return pneigh_delete(tbl, &ip, dev);
+	if (mask) {
+		__be32 ip;
+
+		__unsafe {
+			ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+		}
+
+		__unsafe {
+			return pneigh_delete(tbl, &ip, dev);
+		}
 	}
 
 	return arp_req_set_proxy(net, dev, 0);
@@ -1266,8 +1403,12 @@ static int arp_req_delete(struct net *net, struct arpreq *r)
 
 	if (r->arp_flags & ATF_PUBL)
 		return arp_req_delete_public(net, r, dev);
+	if (unlikely(!dev))
+		return -EINVAL;
 
-	ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	__unsafe {
+		ip = ((struct sockaddr_in *)&r->arp_pa)->sin_addr.s_addr;
+	}
 
 	return arp_invalidate(dev, ip, true);
 }
@@ -1305,7 +1446,9 @@ int arp_ioctl(struct net *net, unsigned int cmd, void __user *arg)
 	    (r.arp_flags & (ATF_NETMASK | ATF_DONTPUB)))
 		return -EINVAL;
 
-	netmask = &((struct sockaddr_in *)&r.arp_netmask)->sin_addr.s_addr;
+	__unsafe {
+		netmask = &((struct sockaddr_in *)&r.arp_netmask)->sin_addr.s_addr;
+	}
 	if (!(r.arp_flags & ATF_NETMASK))
 		*netmask = htonl(0xFFFFFFFFUL);
 	else if (*netmask && *netmask != htonl(0xFFFFFFFFUL))
@@ -1338,12 +1481,17 @@ int arp_ioctl(struct net *net, unsigned int cmd, void __user *arg)
 static int arp_netdev_event(struct notifier_block *this, unsigned long event,
 			    void *ptr)
 {
-	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
-	struct netdev_notifier_change_info *change_info;
-	struct net *net = dev_net(dev);
+	struct net_device *dev;
+	struct netdev_notifier_change_info *__single change_info;
+	struct net *net;
 	struct in_device *in_dev;
 	struct neigh_table *tbl;
 	bool evict_nocarrier;
+
+	__unsafe {
+		dev = netdev_notifier_info_to_dev(ptr);
+	}
+	net = dev_net(dev);
 
 	tbl = arp_table(net);
 
@@ -1353,7 +1501,9 @@ static int arp_netdev_event(struct notifier_block *this, unsigned long event,
 		rt_cache_flush(net);
 		break;
 	case NETDEV_CHANGE:
-		change_info = ptr;
+		__unsafe {
+			change_info = ptr;
+		}
 		if (change_info->flags_changed & IFF_NOARP)
 			neigh_changeaddr(tbl, dev);
 
@@ -1462,9 +1612,12 @@ static void arp_format_neigh_entry(struct seq_file *seq,
 #if IS_ENABLED(CONFIG_AX25)
 	}
 #endif
-	sprintf(tbuf, "%pI4", n->primary_key);
-	seq_printf(seq, "%-16s 0x%-10x0x%-10x%-17s     *        %s\n",
-		   tbuf, hatype, arp_state_to_flags(n), hbuffer, dev->name);
+	__unsafe {
+		sprintf(tbuf, "%pI4", n->primary_key);
+		seq_printf(seq, "%-16s 0x%-10x0x%-10x%-17s     *        %s\n",
+			   tbuf, hatype, arp_state_to_flags(n), hbuffer,
+			   dev->name);
+	}
 	read_unlock(&n->lock);
 }
 
@@ -1475,10 +1628,12 @@ static void arp_format_pneigh_entry(struct seq_file *seq,
 	int hatype = dev ? dev->type : 0;
 	char tbuf[16];
 
-	sprintf(tbuf, "%pI4", n->key);
-	seq_printf(seq, "%-16s 0x%-10x0x%-10x%s     *        %s\n",
-		   tbuf, hatype, ATF_PUBL | ATF_PERM, "00:00:00:00:00:00",
-		   dev ? dev->name : "*");
+	__unsafe {
+		sprintf(tbuf, "%pI4", n->key);
+		seq_printf(seq, "%-16s 0x%-10x0x%-10x%s     *        %s\n",
+			   tbuf, hatype, ATF_PUBL | ATF_PERM,
+			   "00:00:00:00:00:00", dev ? dev->name : "*");
+	}
 }
 
 static int arp_seq_show(struct seq_file *seq, void *v)
@@ -1487,12 +1642,16 @@ static int arp_seq_show(struct seq_file *seq, void *v)
 		seq_puts(seq, "IP address       HW type     Flags       "
 			      "HW address            Mask     Device\n");
 	} else {
-		struct neigh_seq_state *state = seq->private;
+		struct neigh_seq_state *__single state;
 
-		if (state->flags & NEIGH_SEQ_IS_PNEIGH)
-			arp_format_pneigh_entry(seq, v);
-		else
-			arp_format_neigh_entry(seq, v);
+		__unsafe {
+			state = seq->private;
+
+			if (state->flags & NEIGH_SEQ_IS_PNEIGH)
+				arp_format_pneigh_entry(seq, v);
+			else
+				arp_format_neigh_entry(seq, v);
+		}
 	}
 
 	return 0;
@@ -1526,15 +1685,19 @@ static int __net_init arp_net_init(struct net *net)
 
 #ifdef CONFIG_PROC_FS
 #ifdef CONFIG_SYSCTL
-	err = neigh_sysctl_register(NULL, &arp_table(net)->parms, NULL);
+	__unsafe {
+		err = neigh_sysctl_register(NULL, &arp_table(net)->parms, NULL);
+	}
 	if (err)
 		goto err_sysctl;
 #endif
 
-	if (!proc_create_net("arp", 0444, net->proc_net, &arp_seq_ops,
-			     sizeof(struct neigh_seq_state))) {
-		err = -ENOMEM;
-		goto err_proc_create;
+	__unsafe {
+		if (!proc_create_net("arp", 0444, net->proc_net, &arp_seq_ops,
+				     sizeof(struct neigh_seq_state))) {
+			err = -ENOMEM;
+			goto err_proc_create;
+		}
 	}
 #endif
 

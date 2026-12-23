@@ -44,14 +44,14 @@ struct fib_config {
 	u32			fc_priority;
 	__be32			fc_prefsrc;
 	u32			fc_nh_id;
-	struct nlattr		*_Unchecked fc_mx;
-	struct rtnexthop	*_Unchecked fc_mp;
+	struct nlattr		*_Unchecked __safec_nullable fc_mx;
+	struct rtnexthop	*_Unchecked __safec_nullable fc_mp;
 	int			fc_mx_len;
 	int			fc_mp_len;
 	u32			fc_flow;
 	u32			fc_nlflags;
 	struct nl_info		fc_nlinfo;
-	struct nlattr		*_Unchecked fc_encap;
+	struct nlattr		*_Unchecked __safec_nullable fc_encap;
 	u16			fc_encap_type;
 };
 
@@ -528,7 +528,7 @@ int fib_nh_init(struct net *net, struct fib_nh *fib_nh,
 		struct netlink_ext_ack *extack);
 void fib_nh_release(struct net *net, struct fib_nh *fib_nh);
 int fib_nh_common_init(struct net *net, struct fib_nh_common *nhc,
-		       struct nlattr *fc_encap, u16 fc_encap_type,
+		       struct nlattr *__safec_nullable fc_encap, u16 fc_encap_type,
 		       void *cfg, gfp_t gfp_flags,
 		       struct netlink_ext_ack *extack);
 void fib_nh_common_release(struct fib_nh_common *nhc);
@@ -629,7 +629,11 @@ struct fib_info {
 	bool			pfsrc_removed;
 	struct nexthop		*nh;
 	struct rcu_head		rcu;
-	struct fib_nh		fib_nh[] __counted_by(fib_nhs);
+	struct fib_nh		fib_nh[]
+#ifndef __SAFE_C__
+				__counted_by(fib_nhs)
+#endif
+	;
 };
 
 static inline bool nhc_l3mdev_matches_dev(const struct fib_nh_common *nhc,

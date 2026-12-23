@@ -165,11 +165,22 @@ static unsigned short mxpcie8250_get_nports(unsigned short device)
 	}
 }
 
+#ifdef __SAFE_C__
+#define __MX_SINGLE __single
+__unsafe static __always_inline void __iomem *__single __mx_io_add(void __iomem *base, unsigned long off)
+{
+	return __unsafe_forge_single(void __iomem *, (unsigned long)base + off);
+}
+#else
+#define __MX_SINGLE
+#define __mx_io_add(base, off) ((base) + (off))
+#endif
+
 static void mxpcie8250_set_interface(struct mxpcie8250 *priv,
 				     unsigned int port_idx,
 				     u8 mode)
 {
-	void __iomem *uir_addr = priv->bar2_base + MOXA_UIR_OFFSET + port_idx / 2;
+	void __iomem *__MX_SINGLE uir_addr = __mx_io_add(priv->bar2_base, MOXA_UIR_OFFSET + port_idx / 2);
 	u8 cval;
 
 	cval = ioread8(uir_addr);
@@ -192,11 +203,11 @@ static void mxpcie8250_set_interface(struct mxpcie8250 *priv,
  *	RS485_2W (half-duplex)	= SER_RS485_ENABLED
  *	RS485_4W (full-duplex)	= SER_RS485_ENABLED | SER_RS485_RX_DURING_TX
  */
-static int mxpcie8250_rs485_config(struct uart_port *port,
+__unsafe static int mxpcie8250_rs485_config(struct uart_port *port,
 				   struct ktermios *termios,
 				   struct serial_rs485 *rs485)
 {
-	struct mxpcie8250 *priv = dev_get_drvdata(port->dev);
+	struct mxpcie8250 *__MX_SINGLE priv = dev_get_drvdata(port->dev);
 	u8 mode = MOXA_UIR_RS232;
 
 	if (rs485->flags & SER_RS485_ENABLED) {
@@ -257,9 +268,9 @@ static int mxpcie8250_get_rxtrig(struct uart_port *port)
 	return serial_port_in(port, MOXA_PUART_RTL);
 }
 
-static int mxpcie8250_set_rxtrig(struct uart_port *port, unsigned char bytes)
+__unsafe static int mxpcie8250_set_rxtrig(struct uart_port *port, unsigned char bytes)
 {
-	struct mxpcie8250 *priv = dev_get_drvdata(port->dev);
+	struct mxpcie8250 *__MX_SINGLE priv = dev_get_drvdata(port->dev);
 
 	if (bytes > port->fifosize)
 		return -EINVAL;
@@ -270,9 +281,9 @@ static int mxpcie8250_set_rxtrig(struct uart_port *port, unsigned char bytes)
 	return 0;
 }
 
-static int mxpcie8250_startup(struct uart_port *port)
+__unsafe static int mxpcie8250_startup(struct uart_port *port)
 {
-	struct mxpcie8250 *priv = dev_get_drvdata(port->dev);
+	struct mxpcie8250 *__MX_SINGLE priv = dev_get_drvdata(port->dev);
 	struct uart_8250_port *up = up_to_u8250p(port);
 	int ret;
 
@@ -337,7 +348,11 @@ static void mxpcie8250_rx_chars(struct uart_8250_port *up)
 	struct uart_port *port = &up->port;
 	struct tty_port *tport = &port->state->port;
 	unsigned int count;
+#ifdef __SAFE_C__
+	u8 *__single buf;
+#else
 	u8 *buf;
+#endif
 
 	count = serial_in(up, MOXA_PUART_RX_FIFO_CNT);
 	count = min(count, port->fifosize);
@@ -345,8 +360,11 @@ static void mxpcie8250_rx_chars(struct uart_8250_port *up)
 	if (!count)
 		return;
 
-	for (unsigned int i = 0; i < count; ++i)
-		buf[i] = serial_in(up, MOXA_PUART_RX_FIFO_MEM + i);
+	__unsafe {
+		u8 *__bidi_indexable b = __unsafe_forge_bidi_indexable(u8 *, buf, count);
+		for (unsigned int i = 0; i < count; ++i)
+			b[i] = serial_in(up, MOXA_PUART_RX_FIFO_MEM + i);
+	}
 
 	port->icount.rx += count;
 	tty_flip_buffer_push(tport);
@@ -460,17 +478,17 @@ static void mxpcie8250_break_ctl(struct uart_port *port, int break_state)
 		serial8250_do_break_ctl(port, break_state);
 }
 
-static void mxpcie8250_init_board(struct pci_dev *pdev, struct mxpcie8250 *priv)
+__unsafe static void mxpcie8250_init_board(struct pci_dev *pdev, struct mxpcie8250 *priv)
 {
-	void __iomem *bar2_base = priv->bar2_base;
+	void __iomem *__MX_SINGLE bar2_base = priv->bar2_base;
 	unsigned short device = pdev->device;
 	u8 cval;
 
 	/* Initial terminator */
 	if (device == PCI_DEVICE_ID_MOXA_CP114EL ||
 	    device == PCI_DEVICE_ID_MOXA_CP118EL_A) {
-		iowrite8(0xff, bar2_base + MOXA_GPIO_DIRECTION);
-		iowrite8(0x00, bar2_base + MOXA_GPIO_OUTPUT);
+		iowrite8(0xff, __mx_io_add(bar2_base, MOXA_GPIO_DIRECTION));
+		iowrite8(0x00, __mx_io_add(bar2_base, MOXA_GPIO_OUTPUT));
 	}
 	/*
 	 * Enable hardware buffer to prevent break signal output when system boots up.
@@ -478,13 +496,13 @@ static void mxpcie8250_init_board(struct pci_dev *pdev, struct mxpcie8250 *priv)
 	 */
 	if (mxpcie8250_is_mini_pcie(device)) {
 		/* Set GPIO direction */
-		cval = ioread8(bar2_base + MOXA_GPIO_DIRECTION);
+		cval = ioread8(__mx_io_add(bar2_base, MOXA_GPIO_DIRECTION));
 		cval |= MOXA_GPIO_PIN2;
-		iowrite8(cval, bar2_base + MOXA_GPIO_DIRECTION);
+		iowrite8(cval, __mx_io_add(bar2_base, MOXA_GPIO_DIRECTION));
 		/* Enable low GPIO */
-		cval = ioread8(bar2_base + MOXA_GPIO_OUTPUT);
+		cval = ioread8(__mx_io_add(bar2_base, MOXA_GPIO_OUTPUT));
 		cval &= ~MOXA_GPIO_PIN2;
-		iowrite8(cval, bar2_base + MOXA_GPIO_OUTPUT);
+		iowrite8(cval, __mx_io_add(bar2_base, MOXA_GPIO_OUTPUT));
 	}
 }
 
@@ -514,10 +532,22 @@ static void mxpcie8250_setup_port(struct pci_dev *pdev,
 		offset = 7 * MOXA_PUART_OFFSET;
 
 	up->port.mapbase = pci_resource_start(pdev, FL_BASE1) + offset;
+#ifdef __SAFE_C__
+	__unsafe {
+		void __iomem *const *__bidi_indexable tbl =
+			__unsafe_forge_bidi_indexable(void __iomem *const *,
+						      pcim_iomap_table(pdev),
+						      PCI_STD_NUM_BARS * sizeof(void __iomem *));
+		up->port.membase = __unsafe_forge_single(
+			unsigned char __iomem *__safec_nullable,
+			(unsigned long)tbl[FL_BASE1] + offset);
+	}
+#else
 	up->port.membase = pcim_iomap_table(pdev)[FL_BASE1] + offset;
+#endif
 }
 
-static int mxpcie8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+__unsafe static int mxpcie8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct device *dev = &pdev->dev;
 	struct uart_8250_port up = {};
@@ -533,7 +563,12 @@ static int mxpcie8250_probe(struct pci_dev *pdev, const struct pci_device_id *id
 
 	num_ports = mxpcie8250_get_nports(device);
 
+#ifdef __SAFE_C__
+	priv = __unsafe_forge_single(struct mxpcie8250 *,
+		devm_kzalloc(dev, struct_size(priv, port, num_ports), GFP_KERNEL));
+#else
 	priv = devm_kzalloc_flex(dev, *priv, port, num_ports);
+#endif
 	if (!priv)
 		return -ENOMEM;
 
@@ -593,9 +628,9 @@ static int mxpcie8250_probe(struct pci_dev *pdev, const struct pci_device_id *id
 	return 0;
 }
 
-static void mxpcie8250_remove(struct pci_dev *pdev)
+__unsafe static void mxpcie8250_remove(struct pci_dev *pdev)
 {
-	struct mxpcie8250 *priv = pci_get_drvdata(pdev);
+	struct mxpcie8250 *__MX_SINGLE priv = pci_get_drvdata(pdev);
 
 	for (unsigned int i = 0; i < priv->nr; i++)
 		serial8250_unregister_port(priv->port[i].uport);

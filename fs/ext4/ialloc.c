@@ -34,6 +34,19 @@
 
 #include <trace/events/ext4.h>
 
+static __always_inline void *__safec_bidi_indexable
+safec_bh_data(struct buffer_head *bh)
+{
+#ifdef __SAFE_C__
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(void *, bh->b_data,
+						     bh->b_size);
+	}
+#else
+	return bh->b_data;
+#endif
+}
+
 /*
  * ialloc.c contains the inodes allocation and deallocation routines
  */
@@ -63,14 +76,21 @@ void ext4_mark_bitmap_end(int start_bit, int end_bit, char *bitmap)
 	ext4_debug("mark end bits +%d through +%d used\n", start_bit, end_bit);
 	for (i = start_bit; i < ((start_bit + 7) & ~7UL); i++)
 		ext4_set_bit(i, bitmap);
-	if (i < end_bit)
-		memset(bitmap + (i >> 3), 0xff, (end_bit - i) >> 3);
+	if (i < end_bit) {
+		size_t n = (end_bit - i) >> 3;
+
+		__unsafe {
+			memset(__unsafe_forge_bidi_indexable(char *, bitmap,
+					(size_t)(i >> 3) + n) + (i >> 3),
+			       0xff, n);
+		}
+	}
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mark_bitmap_end);
 
 void ext4_end_bitmap_read(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool uptodate = bio_endio_bh(bio, &bh);
 
 	if (uptodate) {
@@ -124,7 +144,7 @@ verified:
  *
  * Return buffer_head of bitmap on success, or an ERR_PTR on error.
  */
-static struct buffer_head *
+__unsafe static struct buffer_head *
 ext4_read_inode_bitmap(struct super_block *sb, ext4_group_t block_group)
 {
 	struct ext4_group_desc *desc;
@@ -173,9 +193,9 @@ ext4_read_inode_bitmap(struct super_block *sb, ext4_group_t block_group)
 			err = -EFSCORRUPTED;
 			goto out;
 		}
-		memset(bh->b_data, 0, (EXT4_INODES_PER_GROUP(sb) + 7) / 8);
+		memset(safec_bh_data(bh), 0, (EXT4_INODES_PER_GROUP(sb) + 7) / 8);
 		ext4_mark_bitmap_end(EXT4_INODES_PER_GROUP(sb),
-				     sb->s_blocksize * 8, bh->b_data);
+				     sb->s_blocksize * 8, safec_bh_data(bh));
 		set_bitmap_uptodate(bh);
 		set_buffer_uptodate(bh);
 		set_buffer_verified(bh);
@@ -237,13 +257,13 @@ out:
  * though), and then we'd have two inodes sharing the
  * same inode number and space on the harddisk.
  */
-void ext4_free_inode(handle_t *handle, struct inode *inode)
+__unsafe void ext4_free_inode(handle_t *handle, struct inode *inode)
 {
 	struct super_block *sb = inode->i_sb;
 	int is_directory;
 	unsigned long ino;
 	struct buffer_head *bitmap_bh = NULL;
-	struct buffer_head *bh2;
+	struct buffer_head *__single bh2;
 	ext4_group_t block_group;
 	unsigned long bit;
 	struct ext4_group_desc *gdp;
@@ -320,7 +340,7 @@ void ext4_free_inode(handle_t *handle, struct inode *inode)
 						      EXT4_JTR_NONE);
 	}
 	ext4_lock_group(sb, block_group);
-	cleared = ext4_test_and_clear_bit(bit, bitmap_bh->b_data);
+	cleared = ext4_test_and_clear_bit(bit, safec_bh_data(bitmap_bh));
 	if (fatal || !cleared) {
 		ext4_unlock_group(sb, block_group);
 		goto out;
@@ -343,11 +363,17 @@ void ext4_free_inode(handle_t *handle, struct inode *inode)
 	if (sbi->s_log_groups_per_flex) {
 		struct flex_groups *fg;
 
-		fg = sbi_array_rcu_deref(sbi, s_flex_groups,
-					 ext4_flex_group(sbi, block_group));
+		rcu_read_lock();
+		fg = __unsafe_forge_bidi_indexable(
+				struct flex_groups *__single *,
+				rcu_dereference(sbi->s_flex_groups),
+				(size_t)(ext4_flex_group(sbi, block_group) + 1) *
+					sizeof(struct flex_groups *__single))
+				[ext4_flex_group(sbi, block_group)];
 		atomic_inc(&fg->free_inodes);
 		if (is_directory)
 			atomic_dec(&fg->used_dirs);
+		rcu_read_unlock();
 	}
 	BUFFER_TRACE(bh2, "call ext4_handle_dirty_metadata");
 	fatal = ext4_handle_dirty_metadata(handle, NULL, bh2);
@@ -380,21 +406,41 @@ struct orlov_stats {
  * for a particular block group or flex_bg.  If flex_size is 1, then g
  * is a block group number; otherwise it is flex_bg number.
  */
+__unsafe static struct flex_groups *
+ext4_fg_rcu(struct ext4_sb_info *sbi, ext4_group_t fg_idx)
+{
+	struct flex_groups *fg;
+
+	rcu_read_lock();
+	fg = __unsafe_forge_bidi_indexable(
+			struct flex_groups *__single *,
+			rcu_dereference(sbi->s_flex_groups),
+			(size_t)(fg_idx + 1) *
+				sizeof(struct flex_groups *__single))[fg_idx];
+	rcu_read_unlock();
+	return fg;
+}
+
 static void get_orlov_stats(struct super_block *sb, ext4_group_t g,
 			    int flex_size, struct orlov_stats *stats)
 {
 	struct ext4_group_desc *desc;
 
 	if (flex_size > 1) {
-		struct flex_groups *fg = sbi_array_rcu_deref(EXT4_SB(sb),
-							     s_flex_groups, g);
+		struct flex_groups *fg;
+
+		__unsafe {
+			fg = ext4_fg_rcu(EXT4_SB(sb), g);
+		}
 		stats->free_inodes = atomic_read(&fg->free_inodes);
 		stats->free_clusters = atomic64_read(&fg->free_clusters);
 		stats->used_dirs = atomic_read(&fg->used_dirs);
 		return;
 	}
 
-	desc = ext4_get_group_desc(sb, g, NULL);
+	__unsafe {
+		desc = ext4_get_group_desc(sb, g, NULL);
+	}
 	if (desc) {
 		stats->free_inodes = ext4_free_inodes_count(sb, desc);
 		stats->free_clusters = ext4_free_group_clusters(sb, desc);
@@ -427,7 +473,7 @@ static void get_orlov_stats(struct super_block *sb, ext4_group_t g,
  * free inodes than average (starting at parent's group).
  */
 
-static int find_group_orlov(struct super_block *sb, struct inode *parent,
+__unsafe static int find_group_orlov(struct super_block *sb, struct inode *parent,
 			    ext4_group_t *group, umode_t mode,
 			    const struct qstr *qstr)
 {
@@ -575,7 +621,7 @@ fallback_retry:
 	return -1;
 }
 
-static bool ext4_group_has_free_inode(struct super_block *sb, ext4_group_t g)
+__unsafe static bool ext4_group_has_free_inode(struct super_block *sb, ext4_group_t g)
 {
 	struct ext4_group_desc *desc = ext4_get_group_desc(sb, g, NULL);
 
@@ -592,7 +638,7 @@ static bool ext4_group_has_free_inode(struct super_block *sb, ext4_group_t g)
  * directory uses yet, then take any group with a free inode. Return -1 if
  * no group in the flex group has a free inode.
  */
-static int find_group_in_flex(struct super_block *sb, struct inode *parent,
+__unsafe static int find_group_in_flex(struct super_block *sb, struct inode *parent,
 			      ext4_group_t first, ext4_group_t last,
 			      int flex_size, ext4_group_t *group)
 {
@@ -634,7 +680,7 @@ static int find_group_in_flex(struct super_block *sb, struct inode *parent,
 	return 0;
 }
 
-static int find_group_other(struct super_block *sb, struct inode *parent,
+__unsafe static int find_group_other(struct super_block *sb, struct inode *parent,
 			    ext4_group_t *group, umode_t mode)
 {
 	ext4_group_t parent_group = EXT4_I(parent)->i_block_group;
@@ -739,7 +785,7 @@ static int find_group_other(struct super_block *sb, struct inode *parent,
 #define RECENTCY_MIN	60
 #define RECENTCY_DIRTY	300
 
-static int recently_deleted(struct super_block *sb, ext4_group_t group, int ino)
+__unsafe static int recently_deleted(struct super_block *sb, ext4_group_t group, int ino)
 {
 	struct ext4_group_desc	*gdp;
 	struct ext4_inode	*raw_inode;
@@ -770,7 +816,10 @@ static int recently_deleted(struct super_block *sb, ext4_group_t group, int ino)
 		goto out;
 
 	offset = (ino % inodes_per_block) * EXT4_INODE_SIZE(sb);
-	raw_inode = (struct ext4_inode *) (bh->b_data + offset);
+	raw_inode = __unsafe_forge_bidi_indexable(struct ext4_inode *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      sb->s_blocksize) + offset,
+			EXT4_INODE_SIZE(sb));
 
 	/* i_dtime is only 32 bits on disk, but we only care about relative
 	 * times in the range of a few minutes (i.e. long enough to sync a
@@ -789,15 +838,14 @@ out:
 	return ret;
 }
 
-static int find_inode_bit(struct super_block *sb, ext4_group_t group,
+__unsafe static int find_inode_bit(struct super_block *sb, ext4_group_t group,
 			  struct buffer_head *bitmap, unsigned long *ino)
 {
 	bool check_recently_deleted = EXT4_SB(sb)->s_journal == NULL;
 	unsigned long recently_deleted_ino = EXT4_INODES_PER_GROUP(sb);
 
 next:
-	*ino = ext4_find_next_zero_bit((unsigned long *)
-				       bitmap->b_data,
+	*ino = ext4_find_next_zero_bit(safec_bh_data(bitmap),
 				       EXT4_INODES_PER_GROUP(sb), *ino);
 	if (*ino >= EXT4_INODES_PER_GROUP(sb))
 		goto not_found;
@@ -823,10 +871,11 @@ not_found:
 	return 1;
 }
 
-int ext4_mark_inode_used(struct super_block *sb, int ino)
+__unsafe int ext4_mark_inode_used(struct super_block *sb, int ino)
 {
 	unsigned long max_ino = le32_to_cpu(EXT4_SB(sb)->s_es->s_inodes_count);
-	struct buffer_head *inode_bitmap_bh = NULL, *group_desc_bh = NULL;
+	struct buffer_head *inode_bitmap_bh = NULL;
+	struct buffer_head *__single group_desc_bh = NULL;
 	struct ext4_group_desc *gdp;
 	ext4_group_t group;
 	int bit;
@@ -843,7 +892,7 @@ int ext4_mark_inode_used(struct super_block *sb, int ino)
 	if (IS_ERR(inode_bitmap_bh))
 		return PTR_ERR(inode_bitmap_bh);
 
-	if (ext4_test_bit(bit, inode_bitmap_bh->b_data)) {
+	if (ext4_test_bit(bit, safec_bh_data(inode_bitmap_bh))) {
 		err = 0;
 		goto out;
 	}
@@ -854,7 +903,7 @@ int ext4_mark_inode_used(struct super_block *sb, int ino)
 		goto out;
 	}
 
-	ext4_set_bit(bit, inode_bitmap_bh->b_data);
+	ext4_set_bit(bit, safec_bh_data(inode_bitmap_bh));
 
 	BUFFER_TRACE(inode_bitmap_bh, "call ext4_handle_dirty_metadata");
 	err = ext4_handle_dirty_metadata(NULL, NULL, inode_bitmap_bh);
@@ -941,7 +990,7 @@ out:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_mark_inode_used);
 
-static int ext4_xattr_credits_for_new_inode(struct inode *dir, mode_t mode,
+__unsafe static int ext4_xattr_credits_for_new_inode(struct inode *dir, mode_t mode,
 					    bool encrypt)
 {
 	struct super_block *sb = dir->i_sb;
@@ -998,7 +1047,7 @@ static int ext4_xattr_credits_for_new_inode(struct inode *dir, mode_t mode,
  * For other inodes, search forward from the parent directory's block
  * group to find a free inode.
  */
-struct inode *__ext4_new_inode(const struct mnt_idmap *idmap,
+__unsafe struct inode *__ext4_new_inode(const struct mnt_idmap *idmap,
 			       handle_t *handle, struct inode *dir,
 			       umode_t mode, const struct qstr *qstr,
 			       __u32 goal, uid_t *owner, __u32 i_flags,
@@ -1007,7 +1056,7 @@ struct inode *__ext4_new_inode(const struct mnt_idmap *idmap,
 {
 	struct super_block *sb;
 	struct buffer_head *inode_bitmap_bh = NULL;
-	struct buffer_head *group_desc_bh;
+	struct buffer_head *__single group_desc_bh;
 	ext4_group_t ngroups, group = 0;
 	unsigned long ino = 0;
 	struct inode *inode;
@@ -1049,9 +1098,12 @@ struct inode *__ext4_new_inode(const struct mnt_idmap *idmap,
 	 * transaction
 	 */
 	if (owner) {
+		const uid_t *__bidi_indexable own =
+			__unsafe_forge_bidi_indexable(const uid_t *, owner,
+						      2 * sizeof(*owner));
 		inode->i_mode = mode;
-		i_uid_write(inode, owner[0]);
-		i_gid_write(inode, owner[1]);
+		i_uid_write(inode, own[0]);
+		i_gid_write(inode, own[1]);
 	} else if (test_opt(sb, GRPID)) {
 		inode->i_mode = mode;
 		inode_fsuid_set(inode, idmap);
@@ -1177,14 +1229,14 @@ got_group:
 			goto out;
 		}
 		ext4_lock_group(sb, group);
-		ret2 = ext4_test_and_set_bit(ino, inode_bitmap_bh->b_data);
+		ret2 = ext4_test_and_set_bit(ino, safec_bh_data(inode_bitmap_bh));
 		if (ret2) {
 			/* Someone already took the bit. Repeat the search
 			 * with lock held.
 			 */
 			ret2 = find_inode_bit(sb, group, inode_bitmap_bh, &ino);
 			if (ret2) {
-				ext4_set_bit(ino, inode_bitmap_bh->b_data);
+				ext4_set_bit(ino, safec_bh_data(inode_bitmap_bh));
 				ret2 = 0;
 			} else {
 				ret2 = 1; /* we didn't grab the inode */
@@ -1301,9 +1353,16 @@ got:
 		ext4_used_dirs_set(sb, gdp, ext4_used_dirs_count(sb, gdp) + 1);
 		if (sbi->s_log_groups_per_flex) {
 			ext4_group_t f = ext4_flex_group(sbi, group);
+			struct flex_groups *fg;
 
-			atomic_inc(&sbi_array_rcu_deref(sbi, s_flex_groups,
-							f)->used_dirs);
+			rcu_read_lock();
+			fg = __unsafe_forge_bidi_indexable(
+					struct flex_groups *__single *,
+					rcu_dereference(sbi->s_flex_groups),
+					(size_t)(f + 1) *
+						sizeof(struct flex_groups *__single))[f];
+			atomic_inc(&fg->used_dirs);
+			rcu_read_unlock();
 		}
 	}
 	if (ext4_has_group_desc_csum(sb)) {
@@ -1324,9 +1383,17 @@ got:
 		percpu_counter_inc(&sbi->s_dirs_counter);
 
 	if (sbi->s_log_groups_per_flex) {
+		struct flex_groups *fg;
+
 		flex_group = ext4_flex_group(sbi, group);
-		atomic_dec(&sbi_array_rcu_deref(sbi, s_flex_groups,
-						flex_group)->free_inodes);
+		rcu_read_lock();
+		fg = __unsafe_forge_bidi_indexable(
+				struct flex_groups *__single *,
+				rcu_dereference(sbi->s_flex_groups),
+				(size_t)(flex_group + 1) *
+					sizeof(struct flex_groups *__single))[flex_group];
+		atomic_dec(&fg->free_inodes);
+		rcu_read_unlock();
 	}
 
 	inode->i_ino = ino + group * EXT4_INODES_PER_GROUP(sb);
@@ -1449,7 +1516,7 @@ out:
 EXPORT_SYMBOL_FOR_EXT4_TEST(__ext4_new_inode);
 
 /* Verify that we are loading a valid orphan from disk */
-struct inode *ext4_orphan_get(struct super_block *sb, unsigned long ino)
+__unsafe struct inode *ext4_orphan_get(struct super_block *sb, unsigned long ino)
 {
 	unsigned long max_ino = le32_to_cpu(EXT4_SB(sb)->s_es->s_inodes_count);
 	ext4_group_t block_group;
@@ -1471,7 +1538,7 @@ struct inode *ext4_orphan_get(struct super_block *sb, unsigned long ino)
 	 * is a valid orphan (no e2fsck run on fs).  Orphans also include
 	 * inodes that were being truncated, so we can't check i_nlink==0.
 	 */
-	if (!ext4_test_bit(bit, bitmap_bh->b_data))
+	if (!ext4_test_bit(bit, safec_bh_data(bitmap_bh)))
 		goto bad_orphan;
 
 	inode = ext4_iget(sb, ino, EXT4_IGET_NORMAL);
@@ -1504,7 +1571,7 @@ bad_orphan:
 	if (bitmap_bh)
 		printk(KERN_ERR "ext4_test_bit(bit=%d, block=%llu) = %d\n",
 		       bit, (unsigned long long)bitmap_bh->b_blocknr,
-		       ext4_test_bit(bit, bitmap_bh->b_data));
+		       ext4_test_bit(bit, safec_bh_data(bitmap_bh)));
 	if (inode) {
 		printk(KERN_ERR "is_bad_inode(inode)=%d\n",
 		       is_bad_inode(inode));
@@ -1522,7 +1589,7 @@ bad_orphan:
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_orphan_get);
 
-unsigned long ext4_count_free_inodes(struct super_block *sb)
+__unsafe unsigned long ext4_count_free_inodes(struct super_block *sb)
 {
 	unsigned long desc_count;
 	struct ext4_group_desc *gdp;
@@ -1548,7 +1615,7 @@ unsigned long ext4_count_free_inodes(struct super_block *sb)
 			continue;
 		}
 
-		x = ext4_count_free(bitmap_bh->b_data,
+		x = ext4_count_free(safec_bh_data(bitmap_bh),
 				    EXT4_INODES_PER_GROUP(sb) / 8);
 		printk(KERN_DEBUG "group %lu: stored = %d, counted = %lu\n",
 			(unsigned long) i, ext4_free_inodes_count(sb, gdp), x);
@@ -1574,7 +1641,7 @@ unsigned long ext4_count_free_inodes(struct super_block *sb)
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_count_free_inodes);
 
 /* Called at mount-time, super-block is locked */
-unsigned long ext4_count_dirs(struct super_block * sb)
+__unsafe unsigned long ext4_count_dirs(struct super_block * sb)
 {
 	unsigned long count = 0;
 	ext4_group_t i, ngroups = ext4_get_groups_count(sb);
@@ -1616,13 +1683,13 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_itable_zeroout);
  * inode allocation from the current group, so we take alloc_sem lock, to
  * block ext4_new_inode() until we are finished.
  */
-int ext4_init_inode_table(struct super_block *sb, ext4_group_t group,
+__unsafe int ext4_init_inode_table(struct super_block *sb, ext4_group_t group,
 				 int barrier)
 {
 	struct ext4_group_info *grp = ext4_get_group_info(sb, group);
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_group_desc *gdp = NULL;
-	struct buffer_head *group_desc_bh;
+	struct buffer_head *__single group_desc_bh;
 	handle_t *handle;
 	ext4_fsblk_t blk;
 	int num, ret = 0, used_blks = 0;

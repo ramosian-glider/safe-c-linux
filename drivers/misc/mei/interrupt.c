@@ -63,7 +63,7 @@ static inline int mei_cl_hbm_equal(struct mei_cl *cl,
  * @hdr: message header
  * @discard_len: the length of the message to discard (excluding header)
  */
-static void mei_irq_discard_msg(struct mei_device *dev, struct mei_msg_hdr *hdr,
+__unsafe static void mei_irq_discard_msg(struct mei_device *dev, struct mei_msg_hdr *hdr,
 				size_t discard_len)
 {
 	if (hdr->dma_ring) {
@@ -90,9 +90,9 @@ static void mei_irq_discard_msg(struct mei_device *dev, struct mei_msg_hdr *hdr,
  *
  * Return: always 0
  */
-static int mei_cl_irq_read_msg(struct mei_cl *cl,
+__unsafe static int mei_cl_irq_read_msg(struct mei_cl *cl,
 			       struct mei_msg_hdr *mei_hdr,
-			       struct mei_ext_meta_hdr *meta,
+			       struct mei_ext_meta_hdr *__safec_nullable meta,
 			       struct list_head *cmpl_list)
 {
 	struct mei_device *dev = cl->dev;
@@ -216,11 +216,13 @@ static int mei_cl_irq_read_msg(struct mei_cl *cl,
 	}
 
 	if (mei_hdr->dma_ring) {
-		mei_dma_ring_read(dev, cb->buf.data + cb->buf_idx, length);
+		unsigned char *p = cb->buf.data;
+		mei_dma_ring_read(dev, p + cb->buf_idx, length);
 		/*  for DMA read 0 length to generate interrupt to the device */
-		mei_read_slots(dev, cb->buf.data + cb->buf_idx, 0);
+		mei_read_slots(dev, p + cb->buf_idx, 0);
 	} else {
-		mei_read_slots(dev, cb->buf.data + cb->buf_idx, length);
+		unsigned char *p = cb->buf.data;
+		mei_read_slots(dev, p + cb->buf_idx, length);
 	}
 
 	cb->buf_idx += length;
@@ -326,7 +328,7 @@ static inline bool hdr_is_fixed(struct mei_msg_hdr *mei_hdr)
 	return mei_hdr->host_addr == 0 && mei_hdr->me_addr != 0;
 }
 
-static inline int hdr_is_valid(u32 msg_hdr)
+__unsafe static inline int hdr_is_valid(u32 msg_hdr)
 {
 	struct mei_msg_hdr *mei_hdr;
 	u32 expected_len = 0;
@@ -355,7 +357,7 @@ static inline int hdr_is_valid(u32 msg_hdr)
  *
  * Return: 0 on success, <0 on failure.
  */
-int mei_irq_read_handler(struct mei_device *dev,
+__unsafe int mei_irq_read_handler(struct mei_device *dev,
 			 struct list_head *cmpl_list, s32 *slots)
 {
 	struct mei_msg_hdr *mei_hdr;

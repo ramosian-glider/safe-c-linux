@@ -1379,6 +1379,9 @@ static inline void mnt_dec_count(struct mount *mnt)
 /*
  * vfsmount lock must be held for write
  */
+#ifdef CONFIG_SMP
+__unsafe
+#endif
 int mnt_get_count(struct mount *mnt)
 {
 #ifdef CONFIG_SMP
@@ -1512,6 +1515,9 @@ bool __mnt_is_readonly(const struct vfsmount *mnt)
 }
 EXPORT_SYMBOL_GPL(__mnt_is_readonly);
 
+#ifdef CONFIG_SMP
+__unsafe
+#endif
 static inline void mnt_inc_writers(struct mount *mnt)
 {
 #ifdef CONFIG_SMP
@@ -1521,6 +1527,9 @@ static inline void mnt_inc_writers(struct mount *mnt)
 #endif
 }
 
+#ifdef CONFIG_SMP
+__unsafe
+#endif
 static inline void mnt_dec_writers(struct mount *mnt)
 {
 #ifdef CONFIG_SMP
@@ -1530,6 +1539,9 @@ static inline void mnt_dec_writers(struct mount *mnt)
 #endif
 }
 
+#ifdef CONFIG_SMP
+__unsafe
+#endif
 static unsigned int mnt_get_writers(struct mount *mnt)
 {
 #ifdef CONFIG_SMP

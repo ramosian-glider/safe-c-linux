@@ -850,6 +850,9 @@ rwsem_owner_state(struct task_struct *__safec_nullable owner, unsigned long flag
 	return owner ? OWNER_WRITER : OWNER_NULL;
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static noinline enum owner_state
 rwsem_spin_on_owner(struct rw_semaphore *sem)
 {
@@ -871,8 +874,11 @@ rwsem_spin_on_owner(struct rw_semaphore *sem)
 		 * we can spin on it. So we don't need to quit even when the
 		 * handoff bit is set.
 		 */
+		bool changed;
+
 		new = rwsem_owner_flags(sem, &new_flags);
-		if ((new != owner) || (new_flags != flags)) {
+		__unsafe { changed = (new != owner) || (new_flags != flags); }
+		if (changed) {
 			state = rwsem_owner_state(new, new_flags);
 			break;
 		}
@@ -921,6 +927,11 @@ static inline u64 rwsem_rspin_threshold(struct rw_semaphore *sem)
 	delta = (20 + readers) * NSEC_PER_USEC / 2;
 
 	return sched_clock() + delta;
+}
+
+__unsafe static __always_inline bool __safec_curr_rt_or_dl(void)
+{
+	return rt_or_dl_task(current);
 }
 
 static bool rwsem_optimistic_spin(struct rw_semaphore *sem)
@@ -1021,8 +1032,8 @@ static bool rwsem_optimistic_spin(struct rw_semaphore *sem)
 		if (owner_state != OWNER_WRITER) {
 			if (need_resched())
 				break;
-			if (rt_or_dl_task(current) &&
-			   (prev_owner_state != OWNER_WRITER))
+			if (__safec_curr_rt_or_dl() &&
+			    (prev_owner_state != OWNER_WRITER))
 				break;
 		}
 		prev_owner_state = owner_state;

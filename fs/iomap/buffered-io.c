@@ -35,9 +35,17 @@ struct iomap_folio_state {
 static inline bool ifs_is_fully_uptodate(struct folio *folio,
 		struct iomap_folio_state *ifs)
 {
-	struct inode *inode = folio->mapping->host;
+	__unsafe {
+		struct inode *inode = folio->mapping->host;
+		unsigned int nr_blocks = i_blocks_per_folio(inode, folio);
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(nr_blocks) *
+					sizeof(unsigned long));
 
-	return bitmap_full(ifs->state, i_blocks_per_folio(inode, folio));
+		return bitmap_full(state, nr_blocks);
+	}
 }
 
 /*
@@ -47,9 +55,18 @@ static inline bool ifs_is_fully_uptodate(struct folio *folio,
 static unsigned ifs_next_uptodate_block(struct folio *folio,
 		unsigned start_blk, unsigned end_blk)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	__unsafe {
+		struct iomap_folio_state *ifs =
+			__unsafe_forge_single(struct iomap_folio_state *,
+					      folio->private);
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(end_blk + 1) *
+					sizeof(unsigned long));
 
-	return find_next_bit(ifs->state, end_blk + 1, start_blk);
+		return find_next_bit(state, end_blk + 1, start_blk);
+	}
 }
 
 /*
@@ -59,21 +76,43 @@ static unsigned ifs_next_uptodate_block(struct folio *folio,
 static unsigned ifs_next_nonuptodate_block(struct folio *folio,
 		unsigned start_blk, unsigned end_blk)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	__unsafe {
+		struct iomap_folio_state *ifs =
+			__unsafe_forge_single(struct iomap_folio_state *,
+					      folio->private);
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(end_blk + 1) *
+					sizeof(unsigned long));
 
-	return find_next_zero_bit(ifs->state, end_blk + 1, start_blk);
+		return find_next_zero_bit(state, end_blk + 1, start_blk);
+	}
 }
 
 static bool ifs_set_range_uptodate(struct folio *folio,
 		struct iomap_folio_state *ifs, size_t off, size_t len)
 {
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	unsigned int first_blk, last_blk;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
 
 	if (len) {
 		first_blk = off >> inode->i_blkbits;
 		last_blk = (off + len - 1) >> inode->i_blkbits;
-		bitmap_set(ifs->state, first_blk, last_blk - first_blk + 1);
+		__unsafe {
+			unsigned long *__bidi_indexable state =
+				__unsafe_forge_bidi_indexable(unsigned long *,
+					ifs->state,
+					BITS_TO_LONGS(last_blk + 1) *
+						sizeof(unsigned long));
+
+			bitmap_set(state, first_blk,
+				   last_blk - first_blk + 1);
+		}
 	}
 	return ifs_is_fully_uptodate(folio, ifs);
 }
@@ -81,9 +120,14 @@ static bool ifs_set_range_uptodate(struct folio *folio,
 static void iomap_set_range_uptodate(struct folio *folio, size_t off,
 		size_t len)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
 	unsigned long flags;
 	bool mark_uptodate = true;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (folio_test_uptodate(folio))
 		return;
@@ -120,12 +164,21 @@ EXPORT_SYMBOL_GPL(iomap_folio_mark_uptodate);
 static unsigned ifs_next_dirty_block(struct folio *folio,
 		unsigned start_blk, unsigned end_blk)
 {
-	struct iomap_folio_state *ifs = folio->private;
-	struct inode *inode = folio->mapping->host;
-	unsigned int blks = i_blocks_per_folio(inode, folio);
+	__unsafe {
+		struct iomap_folio_state *ifs =
+			__unsafe_forge_single(struct iomap_folio_state *,
+					      folio->private);
+		struct inode *inode = folio->mapping->host;
+		unsigned int blks = i_blocks_per_folio(inode, folio);
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(blks + end_blk + 1) *
+					sizeof(unsigned long));
 
-	return find_next_bit(ifs->state, blks + end_blk + 1,
-			blks + start_blk) - blks;
+		return find_next_bit(state, blks + end_blk + 1,
+				blks + start_blk) - blks;
+	}
 }
 
 /*
@@ -135,21 +188,35 @@ static unsigned ifs_next_dirty_block(struct folio *folio,
 static unsigned ifs_next_clean_block(struct folio *folio,
 		unsigned start_blk, unsigned end_blk)
 {
-	struct iomap_folio_state *ifs = folio->private;
-	struct inode *inode = folio->mapping->host;
-	unsigned int blks = i_blocks_per_folio(inode, folio);
+	__unsafe {
+		struct iomap_folio_state *ifs =
+			__unsafe_forge_single(struct iomap_folio_state *,
+					      folio->private);
+		struct inode *inode = folio->mapping->host;
+		unsigned int blks = i_blocks_per_folio(inode, folio);
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(blks + end_blk + 1) *
+					sizeof(unsigned long));
 
-	return find_next_zero_bit(ifs->state, blks + end_blk + 1,
-			blks + start_blk) - blks;
+		return find_next_zero_bit(state, blks + end_blk + 1,
+				blks + start_blk) - blks;
+	}
 }
 
 static unsigned ifs_find_dirty_range(struct folio *folio, u64 *range_start,
 		u64 range_end)
 {
-	struct inode *inode = folio->mapping->host;
-	unsigned start_blk =
-		offset_in_folio(folio, *range_start) >> inode->i_blkbits;
-	unsigned end_blk = min_not_zero(
+	struct inode *inode;
+	unsigned start_blk;
+	unsigned end_blk;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
+	start_blk = offset_in_folio(folio, *range_start) >> inode->i_blkbits;
+	end_blk = min_not_zero(
 		offset_in_folio(folio, range_end) >> inode->i_blkbits,
 		i_blocks_per_folio(inode, folio)) - 1;
 	unsigned nblks;
@@ -170,7 +237,12 @@ static unsigned ifs_find_dirty_range(struct folio *folio, u64 *range_start,
 static unsigned iomap_find_dirty_range(struct folio *folio, u64 *range_start,
 		u64 range_end)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (*range_start >= range_end)
 		return 0;
@@ -190,25 +262,44 @@ static unsigned iomap_find_dirty_range(struct folio *folio, u64 *range_start,
 static void ifs_clear_range_dirty(struct folio *folio,
 		struct iomap_folio_state *ifs, size_t off, size_t len)
 {
-	struct inode *inode = folio->mapping->host;
-	unsigned int blks_per_folio = i_blocks_per_folio(inode, folio);
-	unsigned int first_blk = round_up(off, i_blocksize(inode)) >>
-				 inode->i_blkbits;
-	unsigned int last_blk = (off + len) >> inode->i_blkbits;
+	struct inode *inode;
+	unsigned int blks_per_folio;
+	unsigned int first_blk;
+	unsigned int last_blk;
 	unsigned long flags;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
+	blks_per_folio = i_blocks_per_folio(inode, folio);
+	first_blk = round_up(off, i_blocksize(inode)) >> inode->i_blkbits;
+	last_blk = (off + len) >> inode->i_blkbits;
 
 	if (first_blk >= last_blk)
 		return;
 
 	spin_lock_irqsave(&ifs->state_lock, flags);
-	bitmap_clear(ifs->state, first_blk + blks_per_folio,
-		     last_blk - first_blk);
+	__unsafe {
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(last_blk + blks_per_folio) *
+					sizeof(unsigned long));
+
+		bitmap_clear(state, first_blk + blks_per_folio,
+			     last_blk - first_blk);
+	}
 	spin_unlock_irqrestore(&ifs->state_lock, flags);
 }
 
 static void iomap_clear_range_dirty(struct folio *folio, size_t off, size_t len)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (ifs)
 		ifs_clear_range_dirty(folio, ifs, off, len);
@@ -224,10 +315,15 @@ static void iomap_clear_range_dirty(struct folio *folio, size_t off, size_t len)
 static void ifs_set_range_dirty(struct folio *folio,
 		struct iomap_folio_state *ifs, size_t off, size_t len)
 {
-	struct inode *inode = folio->mapping->host;
-	unsigned int blks_per_folio = i_blocks_per_folio(inode, folio);
+	struct inode *inode;
+	unsigned int blks_per_folio;
 	unsigned int first_blk, last_blk;
 	unsigned long flags;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
+	blks_per_folio = i_blocks_per_folio(inode, folio);
 
 	if (!len)
 		return;
@@ -235,14 +331,27 @@ static void ifs_set_range_dirty(struct folio *folio,
 	first_blk = off >> inode->i_blkbits;
 	last_blk = (off + len - 1) >> inode->i_blkbits;
 	spin_lock_irqsave(&ifs->state_lock, flags);
-	bitmap_set(ifs->state, first_blk + blks_per_folio,
-		   last_blk - first_blk + 1);
+	__unsafe {
+		unsigned long *__bidi_indexable state =
+			__unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state,
+				BITS_TO_LONGS(last_blk + 1 + blks_per_folio) *
+					sizeof(unsigned long));
+
+		bitmap_set(state, first_blk + blks_per_folio,
+			   last_blk - first_blk + 1);
+	}
 	spin_unlock_irqrestore(&ifs->state_lock, flags);
 }
 
 static void iomap_set_range_dirty(struct folio *folio, size_t off, size_t len)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (ifs)
 		ifs_set_range_dirty(folio, ifs, off, len);
@@ -251,12 +360,17 @@ static void iomap_set_range_dirty(struct folio *folio, size_t off, size_t len)
 static struct iomap_folio_state *ifs_alloc(struct inode *inode,
 		struct folio *folio, unsigned int flags)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
 	unsigned int nr_blocks = i_blocks_per_folio(inode, folio);
 	gfp_t gfp;
 
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
+
 	if (ifs || nr_blocks <= 1)
-		return ifs;
+		__unsafe { return ifs; }
 
 	if (flags & IOMAP_NOWAIT)
 		gfp = GFP_NOWAIT;
@@ -269,15 +383,23 @@ static struct iomap_folio_state *ifs_alloc(struct inode *inode,
 	 * The first state tracks per-block uptodate and the
 	 * second tracks per-block dirty state.
 	 */
-	ifs = kzalloc_flex(*ifs, state, BITS_TO_LONGS(2 * nr_blocks), gfp);
-	if (!ifs)
-		return ifs;
+	__unsafe {
+		size_t nlongs = BITS_TO_LONGS(2 * nr_blocks);
+		unsigned long *__bidi_indexable state;
 
-	spin_lock_init(&ifs->state_lock);
-	if (folio_test_uptodate(folio))
-		bitmap_set(ifs->state, 0, nr_blocks);
-	if (folio_test_dirty(folio))
-		bitmap_set(ifs->state, nr_blocks, nr_blocks);
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+			kzalloc(sizeof(*ifs) + nlongs * sizeof(unsigned long),
+				gfp));
+		if (!ifs)
+			return ifs;
+		spin_lock_init(&ifs->state_lock);
+		state = __unsafe_forge_bidi_indexable(unsigned long *,
+				ifs->state, nlongs * sizeof(unsigned long));
+		if (folio_test_uptodate(folio))
+			bitmap_set(state, 0, nr_blocks);
+		if (folio_test_dirty(folio))
+			bitmap_set(state, nr_blocks, nr_blocks);
+	}
 	folio_attach_private(folio, ifs);
 
 	return ifs;
@@ -285,7 +407,12 @@ static struct iomap_folio_state *ifs_alloc(struct inode *inode,
 
 static void ifs_free(struct folio *folio)
 {
-	struct iomap_folio_state *ifs = folio_detach_private(folio);
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio_detach_private(folio));
+	}
 
 	if (!ifs)
 		return;
@@ -318,8 +445,13 @@ static size_t iomap_bytes_to_truncate(loff_t end_pos, unsigned block_bits,
 static void iomap_adjust_read_range(struct inode *inode, struct folio *folio,
 		loff_t *pos, loff_t length, size_t *offp, size_t *lenp)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
 	loff_t orig_pos = *pos;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 	loff_t isize = i_size_read(inode);
 	unsigned block_bits = inode->i_blkbits;
 	unsigned block_size = (1 << block_bits);
@@ -436,7 +568,9 @@ static int iomap_read_inline_data(const struct iomap_iter *iter,
 	if (offset > 0)
 		ifs_alloc(iter->inode, folio, iter->flags);
 
-	folio_fill_tail(folio, offset, iomap->inline_data, size);
+	__unsafe {
+		folio_fill_tail(folio, offset, iomap->inline_data, size);
+	}
 	iomap_set_range_uptodate(folio, offset, folio_size(folio) - offset);
 	return 0;
 }
@@ -444,14 +578,19 @@ static int iomap_read_inline_data(const struct iomap_iter *iter,
 void iomap_finish_folio_read(struct folio *folio, size_t off, size_t len,
 		int error)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
 	bool uptodate = !error;
 	bool finished = true;
 
-	if (error)
-		fserror_report_io(folio->mapping->host, FSERR_BUFFERED_READ,
-				  folio_pos(folio) + off, len, error,
-				  GFP_ATOMIC);
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+		if (error)
+			fserror_report_io(folio->mapping->host,
+					  FSERR_BUFFERED_READ,
+					  folio_pos(folio) + off, len, error,
+					  GFP_ATOMIC);
+	}
 
 	if (ifs) {
 		unsigned long flags;
@@ -471,7 +610,12 @@ EXPORT_SYMBOL_GPL(iomap_finish_folio_read);
 
 static void iomap_read_init(struct folio *folio)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (ifs) {
 		/*
@@ -509,10 +653,15 @@ static void iomap_read_init(struct folio *folio)
  */
 static void iomap_read_end(struct folio *folio, size_t bytes_submitted)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	if (ifs) {
-		bool end_read, uptodate;
+		bool end_read, uptodate = false;
 
 		spin_lock_irq(&ifs->state_lock);
 		if (!ifs->read_bytes_pending) {
@@ -635,8 +784,11 @@ static int iomap_read_folio_iter(struct iomap_iter *iter,
 			 * size but the underlying filesystem or block device
 			 * uses a smaller granularity for IO.
 			 */
-			if (*bytes_submitted == folio_len || !ifs)
-				ctx->cur_folio = NULL;
+			if (*bytes_submitted == folio_len || !ifs) {
+				__unsafe {
+					ctx->cur_folio = NULL;
+				}
+			}
 		}
 
 		ret = iomap_iter_advance(iter, plen);
@@ -652,14 +804,22 @@ void iomap_read_folio(iomap_iter_next_fn next, struct iomap_read_folio_ctx *ctx,
 		void *private)
 {
 	struct folio *folio = ctx->cur_folio;
-	struct iomap_iter iter = {
-		.inode		= folio->mapping->host,
-		.pos		= folio_pos(folio),
-		.len		= folio_size(folio),
-		.private	= private,
-	};
+	struct inode *inode;
+	struct iomap_iter iter;
 	size_t bytes_submitted = 0;
 	int ret;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
+	__unsafe {
+		iter = (struct iomap_iter){
+			.inode		= inode,
+			.pos		= folio_pos(folio),
+			.len		= folio_size(folio),
+			.private	= private,
+		};
+	}
 
 	trace_iomap_readpage(iter.inode, 1);
 
@@ -667,10 +827,12 @@ void iomap_read_folio(iomap_iter_next_fn next, struct iomap_read_folio_ctx *ctx,
 	 * Fetch fsverity_info for both data and fsverity metadata, as iomap
 	 * needs zeroed hash for merkle tree block synthesis
 	 */
-	ctx->vi = fsverity_get_info(iter.inode);
-	if (ctx->vi && iter.pos < i_size_read(iter.inode))
-		fsverity_readahead(ctx->vi, folio->index,
-				   folio_nr_pages(folio));
+	__unsafe {
+		ctx->vi = fsverity_get_info(iter.inode);
+		if (ctx->vi && iter.pos < i_size_read(iter.inode))
+			fsverity_readahead(ctx->vi, folio->index,
+					   folio_nr_pages(folio));
+	}
 
 	while ((ret = iomap_iter(&iter, next)) > 0) {
 		iter.status = iomap_read_folio_iter(&iter, ctx,
@@ -693,10 +855,14 @@ static int iomap_readahead_iter(struct iomap_iter *iter,
 		if (ctx->cur_folio &&
 		    offset_in_folio(ctx->cur_folio, iter->pos) == 0) {
 			iomap_read_end(ctx->cur_folio, *cur_bytes_submitted);
-			ctx->cur_folio = NULL;
+			__unsafe {
+				ctx->cur_folio = NULL;
+			}
 		}
 		if (!ctx->cur_folio) {
-			ctx->cur_folio = readahead_folio(ctx->rac);
+			__unsafe {
+				ctx->cur_folio = readahead_folio(ctx->rac);
+			}
 			if (WARN_ON_ONCE(!ctx->cur_folio))
 				return -EINVAL;
 			*cur_bytes_submitted = 0;
@@ -735,7 +901,7 @@ void iomap_readahead(iomap_iter_next_fn next, struct iomap_read_folio_ctx *ctx,
 		.len	= readahead_length(rac),
 		.private = private,
 	};
-	size_t cur_bytes_submitted;
+	size_t cur_bytes_submitted = 0;
 
 	trace_iomap_readahead(rac->mapping->host, readahead_count(rac));
 
@@ -743,7 +909,9 @@ void iomap_readahead(iomap_iter_next_fn next, struct iomap_read_folio_ctx *ctx,
 	 * Fetch fsverity_info for both data and fsverity metadata, as iomap
 	 * needs zeroed hash for merkle tree block synthesis
 	 */
-	ctx->vi = fsverity_get_info(iter.inode);
+	__unsafe {
+		ctx->vi = fsverity_get_info(iter.inode);
+	}
 	if (ctx->vi && iter.pos < i_size_read(iter.inode))
 		fsverity_readahead(ctx->vi, readahead_index(rac),
 				readahead_count(rac));
@@ -769,9 +937,15 @@ EXPORT_SYMBOL_GPL(iomap_readahead);
  */
 bool iomap_is_partially_uptodate(struct folio *folio, size_t from, size_t count)
 {
-	struct iomap_folio_state *ifs = folio->private;
-	struct inode *inode = folio->mapping->host;
+	struct iomap_folio_state *__safec_nullable ifs;
+	struct inode *inode;
 	unsigned first, last;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+		inode = folio->mapping->host;
+	}
 
 	if (!ifs)
 		return false;
@@ -813,8 +987,10 @@ EXPORT_SYMBOL_GPL(iomap_get_folio);
 
 bool iomap_release_folio(struct folio *folio, gfp_t gfp_flags)
 {
-	trace_iomap_release_folio(folio->mapping->host, folio_pos(folio),
-			folio_size(folio));
+	__unsafe {
+		trace_iomap_release_folio(folio->mapping->host,
+					  folio_pos(folio), folio_size(folio));
+	}
 
 	/*
 	 * If the folio is dirty, we refuse to release our metadata because
@@ -830,8 +1006,10 @@ EXPORT_SYMBOL_GPL(iomap_release_folio);
 
 void iomap_invalidate_folio(struct folio *folio, size_t offset, size_t len)
 {
-	trace_iomap_invalidate_folio(folio->mapping->host,
-					folio_pos(folio) + offset, len);
+	__unsafe {
+		trace_iomap_invalidate_folio(folio->mapping->host,
+					     folio_pos(folio) + offset, len);
+	}
 
 	/*
 	 * If we're invalidating the entire folio, clear the dirty state
@@ -960,10 +1138,15 @@ static struct folio *__iomap_get_folio(struct iomap_iter *iter,
 		len = min_t(size_t, len, PAGE_SIZE - offset_in_page(pos));
 
 	if (iter->iomap.flags & IOMAP_F_FOLIO_BATCH) {
-		struct folio *folio = folio_batch_next(iter->fbatch);
+		struct folio_batch *__safec_nullable fbatch = iter->fbatch;
+		struct folio *folio;
+
+		if (!fbatch)
+			__unsafe { return NULL; }
+		folio = folio_batch_next(fbatch);
 
 		if (!folio)
-			return NULL;
+			__unsafe { return NULL; }
 
 		/*
 		 * The folio mapping generally shouldn't have changed based on
@@ -971,10 +1154,18 @@ static struct folio *__iomap_get_folio(struct iomap_iter *iter,
 		 * the iter if it does.
 		 */
 		folio_lock(folio);
-		if (unlikely(folio->mapping != iter->inode->i_mapping)) {
-			iter->iomap.flags |= IOMAP_F_STALE;
-			folio_unlock(folio);
-			return NULL;
+		{
+			bool mismatch;
+
+			__unsafe {
+				mismatch = folio->mapping !=
+					   iter->inode->i_mapping;
+			}
+			if (unlikely(mismatch)) {
+				iter->iomap.flags |= IOMAP_F_STALE;
+				folio_unlock(folio);
+				__unsafe { return NULL; }
+			}
 		}
 
 		folio_get(folio);
@@ -1042,7 +1233,9 @@ static int iomap_write_begin(struct iomap_iter *iter,
 	int status = 0;
 
 	len = min_not_zero(len, *plen);
-	*foliop = NULL;
+	__unsafe {
+		*foliop = NULL;
+	}
 	*plen = 0;
 
 	if (fatal_signal_pending(current))
@@ -1102,7 +1295,10 @@ static int iomap_write_begin(struct iomap_iter *iter,
 	if (srcmap->type == IOMAP_INLINE)
 		status = iomap_write_begin_inline(iter, folio);
 	else if (srcmap->flags & IOMAP_F_BUFFER_HEAD)
-		status = __block_write_begin_int(folio, pos, len, NULL, srcmap);
+		__unsafe {
+			status = __block_write_begin_int(folio, pos, len, NULL,
+							 srcmap);
+		}
 	else
 		status = __iomap_write_begin(iter, write_ops, len, folio);
 
@@ -1146,7 +1342,7 @@ static bool iomap_write_end_inline(const struct iomap_iter *iter,
 		struct folio *folio, loff_t pos, size_t copied)
 {
 	const struct iomap *iomap = &iter->iomap;
-	void *addr;
+	void *__single addr;
 
 	WARN_ON_ONCE(!folio_test_uptodate(folio));
 
@@ -1154,7 +1350,10 @@ static bool iomap_write_end_inline(const struct iomap_iter *iter,
 		return false;
 
 	flush_dcache_folio(folio);
-	addr = kmap_local_folio(folio, pos);
+	__unsafe {
+		addr = __unsafe_forge_single(void *,
+					     kmap_local_folio(folio, pos));
+	}
 	memcpy(iomap_inline_data(iomap, pos), addr, copied);
 	kunmap_local(addr);
 
@@ -1195,7 +1394,7 @@ static int iomap_write_iter(struct iomap_iter *iter, struct iov_iter *i,
 	unsigned int bdp_flags = (iter->flags & IOMAP_NOWAIT) ? BDP_ASYNC : 0;
 
 	do {
-		struct folio *folio;
+		struct folio *__single folio;
 		loff_t old_size;
 		size_t offset;		/* Offset into folio */
 		u64 bytes;		/* Bytes to write to folio */
@@ -1332,7 +1531,6 @@ int iomap_fsverity_write(struct file *file, loff_t pos, size_t length,
 	int			ret;
 	struct iov_iter		iiter;
 	struct kvec		kvec = {
-		.iov_base	= (void *)buf,
 		.iov_len	= length,
 	};
 	struct kiocb		iocb = {
@@ -1341,9 +1539,16 @@ int iomap_fsverity_write(struct file *file, loff_t pos, size_t length,
 		.ki_pos		= pos,
 	};
 
+	__unsafe {
+		kvec.iov_base = __unsafe_forge_single(void *, (uintptr_t)buf);
+	}
+
 	iov_iter_kvec(&iiter, WRITE, &kvec, 1, length);
 
-	ret = iomap_file_buffered_write(&iocb, &iiter, next, write_ops, NULL);
+	__unsafe {
+		ret = iomap_file_buffered_write(&iocb, &iiter, next, write_ops,
+						NULL);
+	}
 	if (ret < 0)
 		return ret;
 	return ret == length ? 0 : -EIO;
@@ -1357,7 +1562,7 @@ static void iomap_write_delalloc_ifs_punch(struct inode *inode,
 	unsigned int first_blk, last_blk;
 	loff_t last_byte;
 	u8 blkbits = inode->i_blkbits;
-	struct iomap_folio_state *ifs;
+	struct iomap_folio_state *__safec_nullable ifs;
 
 	/*
 	 * When we have per-block dirty tracking, there can be
@@ -1365,7 +1570,10 @@ static void iomap_write_delalloc_ifs_punch(struct inode *inode,
 	 * but not dirty. In that case it is necessary to punch
 	 * out such blocks to avoid leaking any delalloc blocks.
 	 */
-	ifs = folio->private;
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 	if (!ifs)
 		return;
 
@@ -1610,7 +1818,7 @@ static int iomap_unshare_iter(struct iomap_iter *iter,
 		return iomap_iter_advance(iter, bytes);
 
 	do {
-		struct folio *folio;
+		struct folio *__single folio;
 		size_t offset;
 		bool ret;
 
@@ -1684,20 +1892,24 @@ static int iomap_zero_iter(struct iomap_iter *iter, bool *did_zero,
 	int status;
 
 	do {
-		struct folio *folio;
+		struct folio *__single raw_folio;
+		struct folio *__safec_nullable folio;
 		size_t offset;
 		bool ret;
 
 		balance_dirty_pages_ratelimited(iter->inode->i_mapping);
 
 		bytes = min_t(u64, SIZE_MAX, bytes);
-		status = iomap_write_begin(iter, write_ops, &folio, &offset,
+		status = iomap_write_begin(iter, write_ops, &raw_folio, &offset,
 				&bytes);
 		if (status)
 			return status;
 		if (iter->iomap.flags & IOMAP_F_STALE)
 			break;
 
+		__unsafe {
+			folio = raw_folio;
+		}
 		/* a NULL folio means we're done with a folio batch */
 		if (!folio) {
 			status = iomap_iter_advance_full(iter);
@@ -1755,12 +1967,14 @@ iomap_fill_dirty_folios(
 	pgoff_t			pend = (end - 1) >> PAGE_SHIFT;
 	unsigned int		count;
 
-	if (!iter->fbatch) {
+	struct folio_batch *__safec_nullable fbatch = iter->fbatch;
+
+	if (!fbatch) {
 		*start = end;
 		return 0;
 	}
 
-	count = filemap_get_folios_dirty(mapping, &pstart, pend, iter->fbatch);
+	count = filemap_get_folios_dirty(mapping, &pstart, pend, fbatch);
 	*start = (pstart << PAGE_SHIFT);
 	*iomap_flags |= IOMAP_F_FOLIO_BATCH;
 	return count;
@@ -1841,8 +2055,10 @@ static int iomap_folio_mkwrite_iter(struct iomap_iter *iter,
 	int ret;
 
 	if (iter->iomap.flags & IOMAP_F_BUFFER_HEAD) {
-		ret = __block_write_begin_int(folio, iter->pos, length, NULL,
-					      &iter->iomap);
+		__unsafe {
+			ret = __block_write_begin_int(folio, iter->pos, length,
+						      NULL, &iter->iomap);
+		}
 		if (ret)
 			return ret;
 		block_commit_write(folio, 0, length);
@@ -1886,7 +2102,12 @@ EXPORT_SYMBOL_GPL(iomap_page_mkwrite);
 
 static void iomap_writeback_init(struct inode *inode, struct folio *folio)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	WARN_ON_ONCE(i_blocks_per_folio(inode, folio) > 1 && !ifs);
 	if (ifs) {
@@ -1907,7 +2128,12 @@ static void iomap_writeback_init(struct inode *inode, struct folio *folio)
 void iomap_finish_folio_write(struct inode *inode, struct folio *folio,
 		size_t len)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 
 	WARN_ON_ONCE(i_blocks_per_folio(inode, folio) > 1 && !ifs);
 	WARN_ON_ONCE(ifs && atomic_read(&ifs->write_bytes_pending) <= 0);
@@ -1983,8 +2209,12 @@ static bool iomap_writeback_handle_eof(struct folio *folio,
 		 * checking if the folio is totally beyond i_size or if its
 		 * offset is just equal to the EOF.
 		 */
-		if (folio->index > end_index ||
-		    (folio->index == end_index && poff == 0))
+		pgoff_t idx;
+
+		__unsafe {
+			idx = folio->index;
+		}
+		if (idx > end_index || (idx == end_index && poff == 0))
 			return false;
 
 		/*
@@ -2010,8 +2240,13 @@ static bool iomap_writeback_handle_eof(struct folio *folio,
 
 int iomap_writeback_folio(struct iomap_writepage_ctx *wpc, struct folio *folio)
 {
-	struct iomap_folio_state *ifs = folio->private;
+	struct iomap_folio_state *__safec_nullable ifs;
 	struct inode *inode = wpc->inode;
+
+	__unsafe {
+		ifs = __unsafe_forge_single(struct iomap_folio_state *,
+					    folio->private);
+	}
 	u64 pos = folio_pos(folio);
 	u64 end_pos = pos + folio_size(folio);
 	u64 end_aligned = 0;

@@ -477,6 +477,11 @@ __unsafe static __always_inline int exit_put_stat(int stat, int __user *stat_add
 	return put_user(stat, stat_addr);
 }
 
+__unsafe static __always_inline void safec_this_cpu_dec_process_counts(void)
+{
+	__this_cpu_dec(process_counts);
+}
+
 static void __unhash_process(struct release_task_post *post, struct task_struct *p,
 			     bool group_dead)
 {
@@ -491,7 +496,7 @@ static void __unhash_process(struct release_task_post *post, struct task_struct 
 
 		list_del_rcu(&p->tasks);
 		list_del_init(&p->sibling);
-		__this_cpu_dec(process_counts);
+		safec_this_cpu_dec_process_counts();
 	}
 	list_del_rcu(&p->thread_node);
 }

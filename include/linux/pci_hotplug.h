@@ -63,7 +63,7 @@ struct hotplug_slot {
 	const char			*mod_name;
 };
 
-static inline const char *hotplug_slot_name(const struct hotplug_slot *slot)
+static inline const char *__safec_null_terminated __safec_nullable hotplug_slot_name(const struct hotplug_slot *slot)
 {
 	return pci_slot_name(slot->pci_slot);
 }

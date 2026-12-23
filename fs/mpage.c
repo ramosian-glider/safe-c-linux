@@ -53,6 +53,11 @@ static void mpage_read_end_io(struct bio *bio)
 	bio_put(bio);
 }
 
+static inline struct address_space *__mpage_folio_mapping(struct folio *folio)
+{
+	__unsafe { return folio->mapping; }
+}
+
 static void mpage_write_end_io(struct bio *bio)
 {
 	struct folio_iter fi;
@@ -60,14 +65,14 @@ static void mpage_write_end_io(struct bio *bio)
 
 	bio_for_each_folio_all(fi, bio) {
 		if (err)
-			mapping_set_error(fi.folio->mapping, err);
+			__unsafe { mapping_set_error(__mpage_folio_mapping(fi.folio), err); }
 		folio_end_writeback(fi.folio);
 	}
 
 	bio_put(bio);
 }
 
-static struct bio *mpage_bio_submit_read(struct bio *bio)
+static struct bio *__safec_nullable mpage_bio_submit_read(struct bio *bio)
 {
 	bio->bi_end_io = mpage_read_end_io;
 	guard_bio_eod(bio);
@@ -75,7 +80,7 @@ static struct bio *mpage_bio_submit_read(struct bio *bio)
 	return NULL;
 }
 
-static struct bio *mpage_bio_submit_write(struct bio *bio)
+static struct bio *__safec_nullable mpage_bio_submit_write(struct bio *bio)
 {
 	bio->bi_end_io = mpage_write_end_io;
 	guard_bio_eod(bio);
@@ -96,11 +101,14 @@ static struct bio *mpage_bio_submit_write(struct bio *bio)
 static void map_buffer_to_folio(struct folio *folio, struct buffer_head *bh,
 		int page_block)
 {
-	struct inode *inode = folio->mapping->host;
-	struct buffer_head *page_bh, *head;
+	struct inode *inode;
+	struct buffer_head *page_bh;
+	struct buffer_head *__single head;
 	int block = 0;
 
-	head = folio_buffers(folio);
+	__unsafe { inode = __mpage_folio_mapping(folio)->host; }
+
+	__unsafe { head = folio_buffers(folio); }
 	if (!head) {
 		/*
 		 * don't make any buffers if there is only one buffer on
@@ -128,7 +136,7 @@ static void map_buffer_to_folio(struct folio *folio, struct buffer_head *bh,
 }
 
 struct mpage_readpage_args {
-	struct bio *bio;
+	struct bio *__safec_nullable bio;
 	struct folio *folio;
 	unsigned int nr_pages;
 	bool is_readahead;
@@ -150,24 +158,33 @@ struct mpage_readpage_args {
 static void do_mpage_readpage(struct mpage_readpage_args *args)
 {
 	struct folio *folio = args->folio;
-	struct inode *inode = folio->mapping->host;
-	const unsigned blkbits = inode->i_blkbits;
-	const unsigned blocks_per_folio = folio_size(folio) >> blkbits;
-	const unsigned blocksize = 1 << blkbits;
+	struct inode *inode;
+	unsigned blkbits;
+	unsigned blocks_per_folio;
+	unsigned blocksize;
 	struct buffer_head *map_bh = &args->map_bh;
 	sector_t block_in_file;
 	sector_t last_block;
 	sector_t last_block_in_file;
-	sector_t first_block;
+	sector_t first_block = 0;
 	unsigned page_block;
-	unsigned first_hole = blocks_per_folio;
+	unsigned first_hole = 0;
 	struct block_device *bdev = NULL;
 	int length;
 	int fully_mapped = 1;
 	blk_opf_t opf = REQ_OP_READ;
 	unsigned nblocks;
 	unsigned relative_block;
-	gfp_t gfp = mapping_gfp_constraint(folio->mapping, GFP_KERNEL);
+	gfp_t gfp;
+
+	__unsafe {
+		inode = __mpage_folio_mapping(folio)->host;
+		gfp = mapping_gfp_constraint(__mpage_folio_mapping(folio), GFP_KERNEL);
+	}
+	blkbits = inode->i_blkbits;
+	blocks_per_folio = folio_size(folio) >> blkbits;
+	blocksize = 1 << blkbits;
+	first_hole = blocks_per_folio;
 
 	if (args->is_readahead) {
 		opf |= REQ_RAHEAD;
@@ -364,7 +381,7 @@ void mpage_readahead(struct readahead_control *rac, get_block_t get_block)
 	};
 
 	while ((folio = readahead_folio(rac))) {
-		prefetchw(&folio->flags);
+		__unsafe { prefetchw(&folio->flags); }
 		args.folio = folio;
 		args.nr_pages = readahead_count(rac);
 		do_mpage_readpage(&args);
@@ -416,7 +433,7 @@ EXPORT_SYMBOL(mpage_read_folio);
  */
 
 struct mpage_data {
-	struct bio *bio;
+	struct bio *__safec_nullable bio;
 	sector_t last_block_in_bio;
 	get_block_t *get_block;
 };
@@ -428,7 +445,10 @@ struct mpage_data {
 static void clean_buffers(struct folio *folio, unsigned first_unmapped)
 {
 	unsigned buffer_counter = 0;
-	struct buffer_head *bh, *head = folio_buffers(folio);
+	struct buffer_head *bh;
+	struct buffer_head *__single head;
+
+	__unsafe { head = folio_buffers(folio); }
 
 	if (!head)
 		return;
@@ -454,24 +474,32 @@ static int mpage_write_folio(struct writeback_control *wbc, struct folio *folio,
 		struct mpage_data *mpd)
 {
 	struct bio *bio = mpd->bio;
-	struct address_space *mapping = folio->mapping;
-	struct inode *inode = mapping->host;
-	const unsigned blkbits = inode->i_blkbits;
-	const unsigned blocks_per_folio = folio_size(folio) >> blkbits;
+	struct address_space *mapping = __mpage_folio_mapping(folio);
+	struct inode *inode;
+	unsigned blkbits;
+	unsigned blocks_per_folio;
 	sector_t last_block;
 	sector_t block_in_file;
-	sector_t first_block;
+	sector_t first_block = 0;
 	unsigned page_block;
-	unsigned first_unmapped = blocks_per_folio;
+	unsigned first_unmapped;
 	struct block_device *bdev = NULL;
 	int boundary = 0;
 	sector_t boundary_block = 0;
 	struct block_device *boundary_bdev = NULL;
 	size_t length;
 	struct buffer_head map_bh;
-	loff_t i_size = i_size_read(inode);
+	loff_t i_size;
 	int ret = 0;
-	struct buffer_head *head = folio_buffers(folio);
+	struct buffer_head *__single head;
+
+	__unsafe { head = folio_buffers(folio); }
+
+	__unsafe { inode = mapping->host; }
+	blkbits = inode->i_blkbits;
+	blocks_per_folio = folio_size(folio) >> blkbits;
+	first_unmapped = blocks_per_folio;
+	i_size = i_size_read(inode);
 
 	if (head) {
 		struct buffer_head *bh = head;
@@ -621,7 +649,7 @@ alloc_new:
 	folio_unlock(folio);
 	if (boundary || (first_unmapped != blocks_per_folio)) {
 		bio = mpage_bio_submit_write(bio);
-		if (boundary_block) {
+		if (boundary_block && boundary_bdev) {
 			write_boundary_block(boundary_bdev,
 					boundary_block, 1 << blkbits);
 		}
@@ -637,8 +665,10 @@ confused:
 	/*
 	 * The caller has a ref on the inode, so *mapping is stable
 	 */
-	ret = block_write_full_folio(folio, wbc, mpd->get_block);
-	mapping_set_error(mapping, ret);
+	__unsafe {
+		ret = block_write_full_folio(folio, wbc, mpd->get_block);
+		mapping_set_error(mapping, ret);
+	}
 out:
 	mpd->bio = bio;
 	return ret;
@@ -661,7 +691,7 @@ out:
 int
 __mpage_writepages(struct address_space *mapping,
 		   struct writeback_control *wbc, get_block_t get_block,
-		   int (*write_folio)(struct folio *folio,
+		   int (*__safec_nullable write_folio)(struct folio *folio,
 				      struct writeback_control *wbc))
 {
 	struct mpage_data mpd = {

@@ -301,9 +301,9 @@ static inline int mptcp_subflow_init_cookie_req(struct request_sock *req,
 	return 0; /* TCP fallback */
 }
 
-static inline struct request_sock *mptcp_subflow_reqsk_alloc(const struct request_sock_ops *ops,
-							     struct sock *sk_listener,
-							     bool attach_listener)
+static inline struct request_sock *__safec_nullable mptcp_subflow_reqsk_alloc(const struct request_sock_ops *ops,
+									       struct sock *sk_listener,
+									       bool attach_listener)
 {
 	return NULL;
 }
@@ -330,7 +330,7 @@ static inline void mptcpv6_handle_mapped(struct sock *sk, bool mapped) { }
 #if defined(CONFIG_MPTCP) && defined(CONFIG_BPF_SYSCALL)
 struct mptcp_sock *bpf_mptcp_sock_from_subflow(struct sock *sk);
 #else
-static inline struct mptcp_sock *bpf_mptcp_sock_from_subflow(struct sock *sk) { return NULL; }
+static inline struct mptcp_sock *__safec_nullable bpf_mptcp_sock_from_subflow(struct sock *sk) { return NULL; }
 #endif
 
 #if !IS_ENABLED(CONFIG_MPTCP)

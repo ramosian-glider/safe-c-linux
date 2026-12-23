@@ -186,10 +186,17 @@ static int ethnl_set_mm(struct ethnl_req_info *req_info, struct genl_info *info)
 	struct netlink_ext_ack *extack = info->extack;
 	struct net_device *dev = req_info->dev;
 	struct ethtool_mm_state state = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct ethtool_mm_cfg cfg = {};
 	bool mod = false;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_mm_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = dev->ethtool_ops->get_mm(dev, &state);
 	if (ret)

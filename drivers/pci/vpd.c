@@ -18,7 +18,7 @@
 #define PCI_VPD_STIN_END		0x0f
 #define PCI_VPD_INFO_FLD_HDR_SIZE	3
 
-static u16 pci_vpd_lrdt_size(const u8 *lrdt)
+static u16 pci_vpd_lrdt_size(const u8 *__bidi_indexable lrdt)
 {
 	return get_unaligned_le16(lrdt + 1);
 }
@@ -33,14 +33,14 @@ static u8 pci_vpd_srdt_size(const u8 *srdt)
 	return *srdt & PCI_VPD_SRDT_LEN_MASK;
 }
 
-static u8 pci_vpd_info_field_size(const u8 *info_field)
+static u8 pci_vpd_info_field_size(const u8 *__bidi_indexable info_field)
 {
 	return info_field[2];
 }
 
 /* VPD access through PCI 2.2+ VPD capability */
 
-static struct pci_dev *pci_get_func0_dev(struct pci_dev *dev)
+static struct pci_dev *__safec_nullable pci_get_func0_dev(struct pci_dev *dev)
 {
 	return pci_get_slot(dev->bus, PCI_DEVFN(PCI_SLOT(dev->devfn), 0));
 }
@@ -90,9 +90,12 @@ static size_t pci_vpd_size(struct pci_dev *dev)
 	return off;
 
 error:
-	pci_info(dev, "invalid VPD tag %#04x (size %zu) at offset %zu%s\n",
-		 header[0], size, off, off == 0 ?
-		 "; assume missing optional EEPROM" : "");
+	if (off == 0)
+		pci_info(dev, "invalid VPD tag %#04x (size %zu) at offset %zu; assume missing optional EEPROM\n",
+			 header[0], size, off);
+	else
+		pci_info(dev, "invalid VPD tag %#04x (size %zu) at offset %zu\n",
+			 header[0], size, off);
 	return off ?: PCI_VPD_SZ_INVALID;
 }
 
@@ -159,7 +162,7 @@ static ssize_t pci_vpd_read(struct pci_dev *dev, loff_t pos, size_t count,
 	unsigned int max_len;
 	int ret = 0;
 	loff_t end = pos + count;
-	u8 *buf = arg;
+	u8 *__bidi_indexable buf;
 
 	if (!pci_vpd_available(dev, check_size))
 		return -ENODEV;
@@ -176,6 +179,8 @@ static ssize_t pci_vpd_read(struct pci_dev *dev, loff_t pos, size_t count,
 		end = max_len;
 		count = end - pos;
 	}
+
+	__unsafe { buf = __unsafe_forge_bidi_indexable(u8 *, arg, count); }
 
 	if (mutex_lock_killable(&vpd->lock))
 		return -EINTR;
@@ -221,7 +226,7 @@ static ssize_t pci_vpd_write(struct pci_dev *dev, loff_t pos, size_t count,
 {
 	struct pci_vpd *vpd = &dev->vpd;
 	unsigned int max_len;
-	const u8 *buf = arg;
+	const u8 *__bidi_indexable buf;
 	loff_t end = pos + count;
 	int ret = 0;
 
@@ -235,6 +240,8 @@ static ssize_t pci_vpd_write(struct pci_dev *dev, loff_t pos, size_t count,
 
 	if (end > max_len)
 		return -EINVAL;
+
+	__unsafe { buf = __unsafe_forge_bidi_indexable(const u8 *, arg, count); }
 
 	if (mutex_lock_killable(&vpd->lock))
 		return -EINTR;
@@ -267,7 +274,7 @@ void pci_vpd_init(struct pci_dev *dev)
 		return;
 
 	dev->vpd.cap = pci_find_capability(dev, PCI_CAP_ID_VPD);
-	mutex_init(&dev->vpd.lock);
+	__unsafe { mutex_init(&dev->vpd.lock); }
 }
 
 static ssize_t vpd_read(struct file *filp, struct kobject *kobj,
@@ -319,7 +326,7 @@ static ssize_t vpd_write(struct file *filp, struct kobject *kobj,
 }
 static const BIN_ATTR(vpd, 0600, vpd_read, vpd_write, 0);
 
-static const struct bin_attribute *const vpd_attrs[] = {
+static const struct bin_attribute *__safec_nullable const vpd_attrs[] = {
 	&bin_attr_vpd,
 	NULL,
 };
@@ -369,12 +376,15 @@ EXPORT_SYMBOL_GPL(pci_vpd_alloc);
 
 static int pci_vpd_find_tag(const u8 *buf, unsigned int len, u8 rdt, unsigned int *size)
 {
+	const u8 *__bidi_indexable b;
 	int i = 0;
 
+	__unsafe { b = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
+
 	/* look for LRDT tags only, end tag is the only SRDT tag */
-	while (i + PCI_VPD_LRDT_TAG_SIZE <= len && buf[i] & PCI_VPD_LRDT) {
-		unsigned int lrdt_len = pci_vpd_lrdt_size(buf + i);
-		u8 tag = buf[i];
+	while (i + PCI_VPD_LRDT_TAG_SIZE <= len && b[i] & PCI_VPD_LRDT) {
+		unsigned int lrdt_len = pci_vpd_lrdt_size(b + i);
+		u8 tag = b[i];
 
 		i += PCI_VPD_LRDT_TAG_SIZE;
 		if (tag == rdt) {
@@ -400,15 +410,20 @@ EXPORT_SYMBOL_GPL(pci_vpd_find_id_string);
 static int pci_vpd_find_info_keyword(const u8 *buf, unsigned int off,
 			      unsigned int len, const char *kw)
 {
+	const u8 *__bidi_indexable b;
+	char kw0 = *kw;
+	char kw1 = kw0 ? *(kw + 1) : '\0';
 	int i;
 
+	__unsafe { b = __unsafe_forge_bidi_indexable(const u8 *, buf, off + len); }
+
 	for (i = off; i + PCI_VPD_INFO_FLD_HDR_SIZE <= off + len;) {
-		if (buf[i + 0] == kw[0] &&
-		    buf[i + 1] == kw[1])
+		if (b[i + 0] == kw0 &&
+		    b[i + 1] == kw1)
 			return i;
 
 		i += PCI_VPD_INFO_FLD_HDR_SIZE +
-		     pci_vpd_info_field_size(&buf[i]);
+		     pci_vpd_info_field_size(&b[i]);
 	}
 
 	return -ENOENT;
@@ -493,18 +508,21 @@ EXPORT_SYMBOL(pci_write_vpd_any);
 int pci_vpd_find_ro_info_keyword(const void *buf, unsigned int len,
 				 const char *kw, unsigned int *size)
 {
+	const u8 *__bidi_indexable b;
 	int ro_start, infokw_start;
 	unsigned int ro_len, infokw_size;
 
-	ro_start = pci_vpd_find_tag(buf, len, PCI_VPD_LRDT_RO_DATA, &ro_len);
+	__unsafe { b = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
+
+	ro_start = pci_vpd_find_tag(b, len, PCI_VPD_LRDT_RO_DATA, &ro_len);
 	if (ro_start < 0)
 		return ro_start;
 
-	infokw_start = pci_vpd_find_info_keyword(buf, ro_start, ro_len, kw);
+	infokw_start = pci_vpd_find_info_keyword(b, ro_start, ro_len, kw);
 	if (infokw_start < 0)
 		return infokw_start;
 
-	infokw_size = pci_vpd_info_field_size(buf + infokw_start);
+	infokw_size = pci_vpd_info_field_size(b + infokw_start);
 	infokw_start += PCI_VPD_INFO_FLD_HDR_SIZE;
 
 	if (infokw_start + infokw_size > len)
@@ -519,10 +537,12 @@ EXPORT_SYMBOL_GPL(pci_vpd_find_ro_info_keyword);
 
 int pci_vpd_check_csum(const void *buf, unsigned int len)
 {
-	const u8 *vpd = buf;
+	const u8 *__bidi_indexable vpd;
 	unsigned int size;
 	u8 csum = 0;
 	int rv_start;
+
+	__unsafe { vpd = __unsafe_forge_bidi_indexable(const u8 *, buf, len); }
 
 	rv_start = pci_vpd_find_ro_info_keyword(buf, len, PCI_VPD_RO_KEYWORD_CHKSUM, &size);
 	if (rv_start == -ENOENT) /* no checksum in VPD */

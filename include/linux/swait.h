@@ -148,7 +148,7 @@ static inline bool swq_has_sleeper(struct swait_queue_head *wq)
 	 * This memory barrier should be paired with one on the
 	 * waiting side.
 	 */
-	smp_mb();
+	__unsafe { smp_mb(); }
 	return swait_active(wq);
 }
 

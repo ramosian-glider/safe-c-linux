@@ -59,7 +59,7 @@ static inline int virtio_net_hdr_set_proto(struct sk_buff *skb,
  * @thoff, or NULL if truncated or malformed.  The whole header,
  * options included, is guaranteed linear on return.
  */
-static inline struct iphdr *virtio_net_ip4_parse(struct sk_buff *skb,
+__unsafe static inline struct iphdr *__safec_nullable virtio_net_ip4_parse(struct sk_buff *skb,
 						  unsigned int nhoff,
 						  unsigned int *thoff)
 {
@@ -69,7 +69,8 @@ static inline struct iphdr *virtio_net_ip4_parse(struct sk_buff *skb,
 	if (!pskb_may_pull(skb, nhoff + sizeof(struct iphdr)))
 		return NULL;
 
-	iph = (struct iphdr *)(skb->data + nhoff);
+	iph = __unsafe_forge_single(struct iphdr *,
+				    (unsigned long)skb->data + nhoff);
 	if (iph->version != 4 ||
 	    iph->ihl < sizeof(struct iphdr) / sizeof(u32))
 		return NULL;
@@ -83,7 +84,8 @@ static inline struct iphdr *virtio_net_ip4_parse(struct sk_buff *skb,
 	if (!pskb_may_pull(skb, nhoff + ihl))
 		return NULL;
 
-	return (struct iphdr *)(skb->data + nhoff);
+	return __unsafe_forge_single(struct iphdr *,
+				     (unsigned long)skb->data + nhoff);
 }
 
 /* Where does the L3 header start, and what protocol is it?
@@ -94,7 +96,7 @@ static inline struct iphdr *virtio_net_ip4_parse(struct sk_buff *skb,
  * The caller knows how the frame will be parsed later: the device
  * type does not tell, as tun can change it with TUNSETLINK.
  */
-static inline bool
+__unsafe static inline bool
 virtio_net_l3_start(struct sk_buff *skb, bool has_eth, int *nhoff,
 		    __be16 *proto)
 {
@@ -132,7 +134,8 @@ virtio_net_l3_start(struct sk_buff *skb, bool has_eth, int *nhoff,
 		 */
 		if (!pskb_may_pull(skb, *nhoff + 1))
 			return false;
-		iph = (const struct iphdr *)(skb->data + *nhoff);
+		iph = __unsafe_forge_single(const struct iphdr *,
+					    (unsigned long)skb->data + *nhoff);
 		if (iph->version == 4)
 			*proto = htons(ETH_P_IP);
 		else if (iph->version == 6)
@@ -149,7 +152,7 @@ virtio_net_l3_start(struct sk_buff *skb, bool has_eth, int *nhoff,
  * start, and which protocol is it?  Returns false if the header
  * is truncated, malformed or fragmented.
  */
-static inline bool
+__unsafe static inline bool
 virtio_net_l4_start(struct sk_buff *skb, unsigned int nhoff, __be16 proto,
 		    unsigned int *thoff, int *ip_proto)
 {
@@ -168,7 +171,8 @@ virtio_net_l4_start(struct sk_buff *skb, unsigned int nhoff, __be16 proto,
 
 		if (!pskb_may_pull(skb, nhoff + sizeof(*iph)))
 			return false;
-		iph = (const void *)(skb->data + nhoff);
+		iph = __unsafe_forge_single(const struct ipv6hdr *,
+					    (unsigned long)skb->data + nhoff);
 		if (iph->version != 6)
 			return false;
 		*thoff = nhoff + sizeof(*iph);
@@ -198,7 +202,7 @@ static inline int __virtio_net_hdr_to_skb(struct sk_buff *skb,
 	unsigned int gso_type = 0;
 	unsigned int thlen = 0;
 	unsigned int p_off = 0;
-	unsigned int ip_proto;
+	unsigned int ip_proto = 0;
 
 	if (hdr_gso_type != VIRTIO_NET_HDR_GSO_NONE) {
 		switch (hdr_gso_type & ~VIRTIO_NET_HDR_GSO_ECN) {
@@ -447,7 +451,7 @@ virtio_net_tnl_offsets_ok(struct sk_buff *skb, bool has_eth, bool outer_isv6,
 	return ip_proto == IPPROTO_UDP && outer_th == thoff;
 }
 
-static inline int
+__unsafe static inline int
 virtio_net_hdr_tnl_to_skb(struct sk_buff *skb,
 			  const struct virtio_net_hdr_v1_hash_tunnel *vhdr,
 			  bool has_eth,
@@ -513,7 +517,8 @@ virtio_net_hdr_tnl_to_skb(struct sk_buff *skb,
 	 * network header is safe.
 	 */
 	if (gso_inner_type == VIRTIO_NET_HDR_GSO_UDP_L4) {
-		struct iphdr *iphdr = (struct iphdr *)(skb->data + inner_nh);
+		struct iphdr *iphdr = __unsafe_forge_single(struct iphdr *,
+							    (unsigned long)skb->data + inner_nh);
 
 		inner_isv6 = iphdr->version == 6;
 		inner_l3min = virtio_l3min(inner_isv6);
@@ -575,7 +580,7 @@ static inline int virtio_net_handle_csum_offload(struct sk_buff *skb,
  * means it refers to the only MAC header, if the packet does not carry
  * any encapsulation.
  */
-static inline int
+__unsafe static inline int
 virtio_net_hdr_tnl_from_skb(const struct sk_buff *skb,
 			    struct virtio_net_hdr_v1_hash_tunnel *vhdr,
 			    bool tnl_hdr_negotiated,

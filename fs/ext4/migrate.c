@@ -34,7 +34,9 @@ static int finish_range(handle_t *handle, struct inode *inode,
 	ext4_ext_store_pblock(&newext, lb->first_pblock);
 	/* Locking only for convenience since we are operating on temp inode */
 	down_write(&EXT4_I(inode)->i_data_sem);
-	path = ext4_find_extent(inode, lb->first_block, NULL, 0);
+	__unsafe {
+		path = ext4_find_extent(inode, lb->first_block, NULL, 0);
+	}
 	if (IS_ERR(path)) {
 		retval = PTR_ERR(path);
 		goto err_out;
@@ -96,7 +98,7 @@ static int update_ind_extent_range(handle_t *handle, struct inode *inode,
 				   struct migrate_struct *lb)
 {
 	struct buffer_head *bh;
-	__le32 *i_data;
+	__le32 *__bidi_indexable i_data;
 	int i, retval = 0;
 	unsigned long max_entries = inode->i_sb->s_blocksize >> 2;
 
@@ -104,7 +106,10 @@ static int update_ind_extent_range(handle_t *handle, struct inode *inode,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	i_data = (__le32 *)bh->b_data;
+	__unsafe {
+		i_data = __unsafe_forge_bidi_indexable(__le32 *, bh->b_data,
+						       inode->i_sb->s_blocksize);
+	}
 	for (i = 0; i < max_entries; i++) {
 		if (i_data[i]) {
 			retval = update_extent_range(handle, inode,
@@ -125,7 +130,7 @@ static int update_dind_extent_range(handle_t *handle, struct inode *inode,
 				    struct migrate_struct *lb)
 {
 	struct buffer_head *bh;
-	__le32 *i_data;
+	__le32 *__bidi_indexable i_data;
 	int i, retval = 0;
 	unsigned long max_entries = inode->i_sb->s_blocksize >> 2;
 
@@ -133,7 +138,10 @@ static int update_dind_extent_range(handle_t *handle, struct inode *inode,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	i_data = (__le32 *)bh->b_data;
+	__unsafe {
+		i_data = __unsafe_forge_bidi_indexable(__le32 *, bh->b_data,
+						       inode->i_sb->s_blocksize);
+	}
 	for (i = 0; i < max_entries; i++) {
 		if (i_data[i]) {
 			retval = update_ind_extent_range(handle, inode,
@@ -155,7 +163,7 @@ static int update_tind_extent_range(handle_t *handle, struct inode *inode,
 				    struct migrate_struct *lb)
 {
 	struct buffer_head *bh;
-	__le32 *i_data;
+	__le32 *__bidi_indexable i_data;
 	int i, retval = 0;
 	unsigned long max_entries = inode->i_sb->s_blocksize >> 2;
 
@@ -163,7 +171,10 @@ static int update_tind_extent_range(handle_t *handle, struct inode *inode,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	i_data = (__le32 *)bh->b_data;
+	__unsafe {
+		i_data = __unsafe_forge_bidi_indexable(__le32 *, bh->b_data,
+						       inode->i_sb->s_blocksize);
+	}
 	for (i = 0; i < max_entries; i++) {
 		if (i_data[i]) {
 			retval = update_dind_extent_range(handle, inode,
@@ -184,7 +195,7 @@ static int free_dind_blocks(handle_t *handle,
 				struct inode *inode, __le32 i_data)
 {
 	int i;
-	__le32 *tmp_idata;
+	__le32 *__bidi_indexable tmp_idata;
 	struct buffer_head *bh;
 	struct super_block *sb = inode->i_sb;
 	unsigned long max_entries = inode->i_sb->s_blocksize >> 2;
@@ -194,7 +205,10 @@ static int free_dind_blocks(handle_t *handle,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	tmp_idata = (__le32 *)bh->b_data;
+	__unsafe {
+		tmp_idata = __unsafe_forge_bidi_indexable(__le32 *, bh->b_data,
+							  sb->s_blocksize);
+	}
 	for (i = 0; i < max_entries; i++) {
 		if (tmp_idata[i]) {
 			err = ext4_journal_ensure_credits(handle,
@@ -204,10 +218,12 @@ static int free_dind_blocks(handle_t *handle,
 				put_bh(bh);
 				return err;
 			}
-			ext4_free_blocks(handle, inode, NULL,
-					 le32_to_cpu(tmp_idata[i]), 1,
-					 EXT4_FREE_BLOCKS_METADATA |
-					 EXT4_FREE_BLOCKS_FORGET);
+			__unsafe {
+				ext4_free_blocks(handle, inode, NULL,
+						 le32_to_cpu(tmp_idata[i]), 1,
+						 EXT4_FREE_BLOCKS_METADATA |
+						 EXT4_FREE_BLOCKS_FORGET);
+			}
 		}
 	}
 	put_bh(bh);
@@ -215,9 +231,11 @@ static int free_dind_blocks(handle_t *handle,
 				ext4_free_metadata_revoke_credits(sb, 1));
 	if (err < 0)
 		return err;
-	ext4_free_blocks(handle, inode, NULL, le32_to_cpu(i_data), 1,
-			 EXT4_FREE_BLOCKS_METADATA |
-			 EXT4_FREE_BLOCKS_FORGET);
+	__unsafe {
+		ext4_free_blocks(handle, inode, NULL, le32_to_cpu(i_data), 1,
+				 EXT4_FREE_BLOCKS_METADATA |
+				 EXT4_FREE_BLOCKS_FORGET);
+	}
 	return 0;
 }
 
@@ -225,7 +243,7 @@ static int free_tind_blocks(handle_t *handle,
 				struct inode *inode, __le32 i_data)
 {
 	int i, retval = 0;
-	__le32 *tmp_idata;
+	__le32 *__bidi_indexable tmp_idata;
 	struct buffer_head *bh;
 	unsigned long max_entries = inode->i_sb->s_blocksize >> 2;
 
@@ -233,7 +251,10 @@ static int free_tind_blocks(handle_t *handle,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	tmp_idata = (__le32 *)bh->b_data;
+	__unsafe {
+		tmp_idata = __unsafe_forge_bidi_indexable(__le32 *, bh->b_data,
+						inode->i_sb->s_blocksize);
+	}
 	for (i = 0; i < max_entries; i++) {
 		if (tmp_idata[i]) {
 			retval = free_dind_blocks(handle,
@@ -249,15 +270,24 @@ static int free_tind_blocks(handle_t *handle,
 			ext4_free_metadata_revoke_credits(inode->i_sb, 1));
 	if (retval < 0)
 		return retval;
-	ext4_free_blocks(handle, inode, NULL, le32_to_cpu(i_data), 1,
-			 EXT4_FREE_BLOCKS_METADATA |
-			 EXT4_FREE_BLOCKS_FORGET);
+	__unsafe {
+		ext4_free_blocks(handle, inode, NULL, le32_to_cpu(i_data), 1,
+				 EXT4_FREE_BLOCKS_METADATA |
+				 EXT4_FREE_BLOCKS_FORGET);
+	}
 	return 0;
 }
 
-static int free_ind_block(handle_t *handle, struct inode *inode, __le32 *i_data)
+static int free_ind_block(handle_t *handle, struct inode *inode,
+			  __le32 *i_data_arg)
 {
+	__le32 *__bidi_indexable i_data;
 	int retval;
+
+	__unsafe {
+		i_data = __unsafe_forge_bidi_indexable(__le32 *, i_data_arg,
+						       3 * sizeof(__le32));
+	}
 
 	/* ei->i_data[EXT4_IND_BLOCK] */
 	if (i_data[0]) {
@@ -266,10 +296,12 @@ static int free_ind_block(handle_t *handle, struct inode *inode, __le32 *i_data)
 			ext4_free_metadata_revoke_credits(inode->i_sb, 1));
 		if (retval < 0)
 			return retval;
-		ext4_free_blocks(handle, inode, NULL,
-				le32_to_cpu(i_data[0]), 1,
-				 EXT4_FREE_BLOCKS_METADATA |
-				 EXT4_FREE_BLOCKS_FORGET);
+		__unsafe {
+			ext4_free_blocks(handle, inode, NULL,
+					le32_to_cpu(i_data[0]), 1,
+					 EXT4_FREE_BLOCKS_METADATA |
+					 EXT4_FREE_BLOCKS_FORGET);
+		}
 	}
 
 	/* ei->i_data[EXT4_DIND_BLOCK] */
@@ -376,14 +408,23 @@ static int free_ext_idx(handle_t *handle, struct inode *inode,
 	if (IS_ERR(bh))
 		return PTR_ERR(bh);
 
-	eh = (struct ext4_extent_header *)bh->b_data;
-	if (eh->eh_depth != 0) {
-		ix = EXT_FIRST_INDEX(eh);
-		for (i = 0; i < le16_to_cpu(eh->eh_entries); i++, ix++) {
-			retval = free_ext_idx(handle, inode, ix);
-			if (retval) {
-				put_bh(bh);
-				return retval;
+	__unsafe {
+		eh = __unsafe_forge_single(struct ext4_extent_header *,
+					   bh->b_data);
+		if (eh->eh_depth != 0) {
+			struct ext4_extent_idx *__bidi_indexable ix_b =
+				__unsafe_forge_bidi_indexable(
+					struct ext4_extent_idx *,
+					EXT_FIRST_INDEX(eh),
+					(size_t)le16_to_cpu(eh->eh_entries) *
+						sizeof(*ix_b));
+
+			for (i = 0; i < le16_to_cpu(eh->eh_entries); i++) {
+				retval = free_ext_idx(handle, inode, &ix_b[i]);
+				if (retval) {
+					put_bh(bh);
+					return retval;
+				}
 			}
 		}
 	}
@@ -392,8 +433,11 @@ static int free_ext_idx(handle_t *handle, struct inode *inode,
 			ext4_free_metadata_revoke_credits(inode->i_sb, 1));
 	if (retval < 0)
 		return retval;
-	ext4_free_blocks(handle, inode, NULL, block, 1,
-			 EXT4_FREE_BLOCKS_METADATA | EXT4_FREE_BLOCKS_FORGET);
+	__unsafe {
+		ext4_free_blocks(handle, inode, NULL, block, 1,
+				 EXT4_FREE_BLOCKS_METADATA |
+				 EXT4_FREE_BLOCKS_FORGET);
+	}
 	return 0;
 }
 
@@ -404,18 +448,26 @@ static int free_ext_block(handle_t *handle, struct inode *inode)
 {
 	int i, retval = 0;
 	struct ext4_inode_info *ei = EXT4_I(inode);
-	struct ext4_extent_header *eh = (struct ext4_extent_header *)ei->i_data;
-	struct ext4_extent_idx *ix;
-	if (eh->eh_depth == 0)
-		/*
-		 * No extra blocks allocated for extent meta data
-		 */
-		return 0;
-	ix = EXT_FIRST_INDEX(eh);
-	for (i = 0; i < le16_to_cpu(eh->eh_entries); i++, ix++) {
-		retval = free_ext_idx(handle, inode, ix);
-		if (retval)
-			return retval;
+	struct ext4_extent_header *eh;
+	struct ext4_extent_idx *__bidi_indexable ix;
+
+	__unsafe {
+		eh = __unsafe_forge_single(struct ext4_extent_header *,
+					   ei->i_data);
+		if (eh->eh_depth == 0)
+			/*
+			 * No extra blocks allocated for extent meta data
+			 */
+			return 0;
+		ix = __unsafe_forge_bidi_indexable(struct ext4_extent_idx *,
+				EXT_FIRST_INDEX(eh),
+				(size_t)le16_to_cpu(eh->eh_entries) *
+					sizeof(*ix));
+		for (i = 0; i < le16_to_cpu(eh->eh_entries); i++) {
+			retval = free_ext_idx(handle, inode, &ix[i]);
+			if (retval)
+				return retval;
+		}
 	}
 	return retval;
 }
@@ -472,8 +524,10 @@ int ext4_ext_migrate(struct inode *inode)
 		EXT4_INODES_PER_GROUP(inode->i_sb)) + 1;
 	owner[0] = i_uid_read(inode);
 	owner[1] = i_gid_read(inode);
-	tmp_inode = ext4_new_inode(handle, d_inode(inode->i_sb->s_root),
-				   S_IFREG, NULL, goal, owner, 0);
+	__unsafe {
+		tmp_inode = ext4_new_inode(handle, d_inode(inode->i_sb->s_root),
+					   S_IFREG, NULL, goal, owner, 0);
+	}
 	if (IS_ERR(tmp_inode)) {
 		retval = PTR_ERR(tmp_inode);
 		ext4_journal_stop(handle);
@@ -612,7 +666,9 @@ out_tmp_inode:
 	unlock_new_inode(tmp_inode);
 out_unlock:
 	ext4_writepages_up_write(inode->i_sb, alloc_ctx);
-	iput(tmp_inode);
+	__unsafe {
+		iput(tmp_inode);
+	}
 	return retval;
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_ext_migrate);
@@ -671,7 +727,10 @@ int ext4_ind_migrate(struct inode *inode)
 		goto errout;
 
 	eh = ext_inode_hdr(inode);
-	ex  = EXT_FIRST_EXTENT(eh);
+	__unsafe {
+		ex = __unsafe_forge_single(struct ext4_extent *,
+					   EXT_FIRST_EXTENT(eh));
+	}
 	if (ext4_blocks_count(es) > EXT4_MAX_BLOCK_FILE_PHYS ||
 	    eh->eh_depth != 0 || le16_to_cpu(eh->eh_entries) > 1) {
 		ret = -EOPNOTSUPP;

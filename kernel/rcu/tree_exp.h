@@ -93,7 +93,9 @@ static void sync_exp_reset_tree_hotplug(void)
 	 * Each pass through the following loop propagates newly onlined
 	 * CPUs for the current rcu_node structure up the rcu_node tree.
 	 */
-	rcu_for_each_leaf_node(rnp) {
+	for (rnp = rcu_first_leaf_node();
+	     rnp < &rcu_state.node[rcu_num_nodes];
+	     __extension__({ __unsafe { rnp++; } })) {
 		raw_spin_lock_irqsave_rcu_node(rnp, flags);
 		if (rnp->expmaskinit == rnp->expmaskinitnext) {
 			raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
@@ -452,7 +454,7 @@ static void sync_rcu_exp_select_node_cpus(struct kthread_work *wp)
 	struct rcu_exp_work *rewp =
 		container_of(wp, struct rcu_exp_work, rew_work);
 
-	__sync_rcu_exp_select_node_cpus(rewp);
+	__unsafe { __sync_rcu_exp_select_node_cpus(rewp); }
 }
 
 static inline bool rcu_exp_worker_started(void)
@@ -473,7 +475,12 @@ static inline void sync_rcu_exp_select_cpus_queue_work(struct rcu_node *rnp)
 	 * another work item on the same kthread worker can result in
 	 * deadlock.
 	 */
-	kthread_queue_work(READ_ONCE(rnp->exp_kworker), &rnp->rew.rew_work);
+	{
+		struct kthread_worker *__safec_nullable kw = READ_ONCE(rnp->exp_kworker);
+
+		if (kw)
+			kthread_queue_work(kw, &rnp->rew.rew_work);
+	}
 }
 
 static inline void sync_rcu_exp_select_cpus_flush_work(struct rcu_node *rnp)
@@ -495,7 +502,7 @@ static void wait_rcu_exp_gp(struct kthread_work *wp)
 static inline void synchronize_rcu_expedited_queue_work(struct rcu_exp_work *rew)
 {
 	kthread_init_work(&rew->rew_work, wait_rcu_exp_gp);
-	kthread_queue_work(rcu_exp_gp_kworker, &rew->rew_work);
+	__unsafe { kthread_queue_work(rcu_exp_gp_kworker, &rew->rew_work); }
 }
 
 /*
@@ -511,7 +518,9 @@ static void sync_rcu_exp_select_cpus(void)
 	trace_rcu_exp_grace_period(rcu_state.name, rcu_exp_gp_seq_endval(), TPS("select"));
 
 	/* Schedule work for each leaf rcu_node structure. */
-	rcu_for_each_leaf_node(rnp) {
+	for (rnp = rcu_first_leaf_node();
+	     rnp < &rcu_state.node[rcu_num_nodes];
+	     __extension__({ __unsafe { rnp++; } })) {
 		rnp->exp_need_flush = false;
 		if (!READ_ONCE(rnp->expmask))
 			continue; /* Avoid early boot non-existent wq. */
@@ -527,7 +536,9 @@ static void sync_rcu_exp_select_cpus(void)
 	}
 
 	/* Wait for jobs (if any) to complete. */
-	rcu_for_each_leaf_node(rnp)
+	for (rnp = rcu_first_leaf_node();
+	     rnp < &rcu_state.node[rcu_num_nodes];
+	     __extension__({ __unsafe { rnp++; } }))
 		if (rnp->exp_need_flush)
 			sync_rcu_exp_select_cpus_flush_work(rnp);
 }
@@ -640,7 +651,9 @@ static void synchronize_rcu_expedited_wait(void)
 	if (tick_nohz_full_enabled() && rcu_inkernel_boot_has_ended()) {
 		if (synchronize_rcu_expedited_wait_once(1))
 			return;
-		rcu_for_each_leaf_node(rnp) {
+		for (rnp = rcu_first_leaf_node();
+		     rnp < &rcu_state.node[rcu_num_nodes];
+		     __extension__({ __unsafe { rnp++; } })) {
 			raw_spin_lock_irqsave_rcu_node(rnp, flags);
 			mask = READ_ONCE(rnp->expmask);
 			for_each_leaf_node_cpu_mask(rnp, cpu, mask) {
@@ -671,7 +684,10 @@ static void synchronize_rcu_expedited_wait(void)
 		nbcon_cpu_emergency_enter();
 
 		j = jiffies;
-		rcu_stall_notifier_call_chain(RCU_STALL_NOTIFY_EXP, (void *)(j - jiffies_start));
+		__unsafe {
+			rcu_stall_notifier_call_chain(RCU_STALL_NOTIFY_EXP,
+				__unsafe_forge_single(void *, j - jiffies_start));
+		}
 		trace_rcu_stall_warning(rcu_state.name, TPS("ExpeditedStall"));
 		synchronize_rcu_expedited_stall(jiffies_start, j);
 		jiffies_stall = 3 * rcu_exp_jiffies_till_stall_check() + 3;
@@ -819,12 +835,15 @@ static int rcu_print_task_exp_stall(struct rcu_node *rnp)
 	int ndetected = 0;
 	struct task_struct *t;
 
+	struct list_head *__safec_nullable exp;
+
 	raw_spin_lock_irqsave_rcu_node(rnp, flags);
-	if (!rnp->exp_tasks) {
+	exp = rnp->exp_tasks;
+	if (!exp) {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
 		return 0;
 	}
-	t = list_entry(rnp->exp_tasks->prev,
+	t = list_entry(exp->prev,
 		       struct task_struct, rcu_node_entry);
 	list_for_each_entry_continue(t, &rnp->blkd_tasks, rcu_node_entry) {
 		pr_cont(" P%d", t->pid);
@@ -844,14 +863,17 @@ static void rcu_exp_print_detail_task_stall_rnp(struct rcu_node *rnp)
 	unsigned long flags;
 	struct task_struct *t;
 
+	struct list_head *__safec_nullable exp;
+
 	if (!rcu_exp_stall_task_details)
 		return;
 	raw_spin_lock_irqsave_rcu_node(rnp, flags);
-	if (!READ_ONCE(rnp->exp_tasks)) {
+	exp = READ_ONCE(rnp->exp_tasks);
+	if (!exp) {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
 		return;
 	}
-	t = list_entry(rnp->exp_tasks->prev,
+	t = list_entry(exp->prev,
 		       struct task_struct, rcu_node_entry);
 	list_for_each_entry_continue(t, &rnp->blkd_tasks, rcu_node_entry) {
 		/*
@@ -1027,7 +1049,7 @@ static void sync_rcu_do_polled_gp(struct work_struct *wp)
  */
 unsigned long start_poll_synchronize_rcu_expedited(void)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct rcu_data *rdp;
 	struct rcu_node *rnp;
 	unsigned long s;
@@ -1040,7 +1062,7 @@ unsigned long start_poll_synchronize_rcu_expedited(void)
 	if (!poll_state_synchronize_rcu(s)) {
 		if (rcu_init_invoked()) {
 			rnp->exp_seq_poll_rq = s;
-			queue_work(rcu_gp_wq, &rnp->exp_poll_wq);
+			__unsafe { queue_work(rcu_gp_wq, &rnp->exp_poll_wq); }
 		}
 	}
 	if (rcu_init_invoked())

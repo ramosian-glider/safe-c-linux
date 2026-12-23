@@ -481,7 +481,9 @@ static int param_set_first_fqs_jiffies(const char *val, const struct kernel_para
 	int ret = kstrtoul(val, 0, &j);
 
 	if (!ret) {
-		WRITE_ONCE(*(ulong *)kp->arg, (j > HZ) ? HZ : j);
+		__unsafe {
+			WRITE_ONCE(*(ulong *)kp->arg, (j > HZ) ? HZ : j);
+		}
 		adjust_jiffies_till_sched_qs();
 	}
 	return ret;
@@ -493,7 +495,9 @@ static int param_set_next_fqs_jiffies(const char *val, const struct kernel_param
 	int ret = kstrtoul(val, 0, &j);
 
 	if (!ret) {
-		WRITE_ONCE(*(ulong *)kp->arg, clamp_val(j, 1, HZ));
+		__unsafe {
+			WRITE_ONCE(*(ulong *)kp->arg, clamp_val(j, 1, HZ));
+		}
 		adjust_jiffies_till_sched_qs();
 	}
 	return ret;
@@ -1114,7 +1118,7 @@ static bool rcu_future_gp_cleanup(struct rcu_node *rnp)
  */
 static void rcu_gp_kthread_wake(void)
 {
-	struct task_struct *t = READ_ONCE(rcu_state.gp_kthread);
+	struct task_struct *__safec_nullable t = READ_ONCE(rcu_state.gp_kthread);
 
 	if ((current == t && !in_hardirq() && !in_serving_softirq()) ||
 	    !READ_ONCE(rcu_state.gp_flags) || !t)
@@ -1336,7 +1340,7 @@ static void note_gp_changes(struct rcu_data *rdp)
 		rcu_gp_kthread_wake();
 }
 
-static atomic_t *rcu_gp_slow_suppress;
+static atomic_t *__safec_nullable rcu_gp_slow_suppress;
 
 /* Register a counter to suppress debugging grace-period delays. */
 void rcu_gp_slow_register(atomic_t *rgssp)
@@ -1444,7 +1448,7 @@ static void rcu_poll_gp_seq_end(unsigned long *snap)
 // where caller does not hold the root rcu_node structure's lock.
 static void rcu_poll_gp_seq_start_unlocked(unsigned long *snap)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct rcu_node *rnp = rcu_get_root();
 
 	if (rcu_init_invoked()) {
@@ -1461,7 +1465,7 @@ static void rcu_poll_gp_seq_start_unlocked(unsigned long *snap)
 // caller does not hold the root rcu_node structure's lock.
 static void rcu_poll_gp_seq_end_unlocked(unsigned long *snap)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 	struct rcu_node *rnp = rcu_get_root();
 
 	if (rcu_init_invoked()) {
@@ -1606,7 +1610,7 @@ static bool rcu_sr_is_wait_head(struct llist_node *node)
 		node <= &(rcu_state.srs_wait_nodes)[SR_NORMAL_GP_WAIT_HEAD_MAX - 1].node;
 }
 
-static struct llist_node *rcu_sr_get_wait_head(void)
+static struct llist_node *__safec_nullable rcu_sr_get_wait_head(void)
 {
 	struct sr_wait_node *sr_wn;
 	int i;
@@ -1630,7 +1634,7 @@ static void rcu_sr_put_wait_head(struct llist_node *node)
 
 static int rcu_normal_wake_from_gp = 1;
 module_param(rcu_normal_wake_from_gp, int, 0644);
-static struct workqueue_struct *sync_wq;
+static struct workqueue_struct *__safec_nullable sync_wq;
 
 #define RCU_SR_NORMAL_LATCH_THR 64
 
@@ -1640,8 +1644,12 @@ static int rcu_sr_normal_latched; /* 0/1 */
 
 static void rcu_sr_normal_complete(struct llist_node *node)
 {
-	struct rcu_synchronize *rs = container_of(
-		(struct rcu_head *) node, struct rcu_synchronize, head);
+	struct rcu_synchronize *rs;
+
+	__unsafe {
+		rs = container_of((struct rcu_head *) node,
+				  struct rcu_synchronize, head);
+	}
 	long nr;
 
 	WARN_ONCE(IS_ENABLED(CONFIG_PROVE_RCU) &&
@@ -1663,7 +1671,8 @@ static void rcu_sr_normal_complete(struct llist_node *node)
 
 static void rcu_sr_normal_gp_cleanup_work(struct work_struct *work)
 {
-	struct llist_node *done, *rcu, *next, *head;
+	struct llist_node *__safec_nullable done;
+	struct llist_node *rcu, *next, *head;
 
 	/*
 	 * This work execution can potentially execute
@@ -1760,7 +1769,7 @@ static void rcu_sr_normal_gp_cleanup(void)
 	 * of outstanding users(if still left) and releasing wait-heads
 	 * added by rcu_sr_normal_gp_init() call.
 	 */
-	if (wait_tail->next) {
+	if (wait_tail->next && sync_wq) {
 		atomic_inc(&rcu_state.srs_cleanups_pending);
 		if (!queue_work(sync_wq, &rcu_state.srs_cleanup_work))
 			atomic_dec(&rcu_state.srs_cleanups_pending);
@@ -1822,7 +1831,9 @@ static void rcu_sr_normal_add_req(struct rcu_synchronize *rs)
 		(void)cmpxchg_relaxed(&rcu_sr_normal_latched, 0, 1);
 
 	/* Publish for the GP kthread/worker. */
-	llist_add((struct llist_node *) &rs->head, &rcu_state.srs_next);
+	__unsafe {
+		llist_add((struct llist_node *) &rs->head, &rcu_state.srs_next);
+	}
 }
 
 /*
@@ -2242,7 +2253,8 @@ static noinline void rcu_gp_cleanup(void)
 			}
 		sq = rcu_nocb_gp_get(rnp);
 		raw_spin_unlock_irq_rcu_node(rnp);
-		rcu_nocb_gp_cleanup(sq);
+		if (sq)
+			rcu_nocb_gp_cleanup(sq);
 		cond_resched_tasks_rcu_qs();
 		WRITE_ONCE(rcu_state.gp_activity, jiffies);
 		rcu_gp_slow(gp_cleanup_delay);
@@ -2577,7 +2589,7 @@ static void rcu_do_batch(struct rcu_data *rdp)
 	int div;
 	bool __maybe_unused empty;
 	unsigned long flags;
-	unsigned long jlimit;
+	unsigned long jlimit = 0;
 	bool jlimit_check = false;
 	long pending;
 	struct rcu_cblist rcl = RCU_CBLIST_INITIALIZER(rcl);
@@ -2646,7 +2658,9 @@ static void rcu_do_batch(struct rcu_data *rdp)
 
 		f = rhp->func;
 		debug_rcu_head_callback(rhp);
-		WRITE_ONCE(rhp->func, (rcu_callback_t)0L);
+		__unsafe {
+			WRITE_ONCE(rhp->func, (rcu_callback_t)0L);
+		}
 		f(rhp);
 
 		rcu_lock_release(&rcu_callback_map);
@@ -2770,7 +2784,9 @@ static void force_qs_rnp(int (*f)(struct rcu_data *rdp))
 
 	rcu_state.cbovld = rcu_state.cbovldnext;
 	rcu_state.cbovldnext = false;
-	rcu_for_each_leaf_node(rnp) {
+	for (rnp = rcu_first_leaf_node();
+	     rnp < &rcu_state.node[rcu_num_nodes];
+	     __extension__({ __unsafe { rnp++; } })) {
 		unsigned long mask = 0;
 		unsigned long rsmask = 0;
 
@@ -2842,6 +2858,8 @@ void rcu_force_quiescent_state(void)
 		rnp_old = rnp;
 	}
 	/* rnp_old == rcu_get_root(), rnp == NULL. */
+	if (!rnp_old)
+		return;
 
 	/* Reached the root of the rcu_node tree, acquire lock. */
 	raw_spin_lock_irqsave_rcu_node(rnp_old, flags);
@@ -2948,7 +2966,7 @@ static void rcu_wake_cond(struct task_struct *t, int status)
 
 static void invoke_rcu_core_kthread(void)
 {
-	struct task_struct *t;
+	struct task_struct *__safec_nullable t;
 	unsigned long flags;
 
 	local_irq_save(flags);
@@ -3156,7 +3174,7 @@ static void check_cb_ovld(struct rcu_data *rdp)
  */
 static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func, bool lazy_in)
 {
-	static atomic_t doublefrees;
+	__unsafe static atomic_t doublefrees;
 	unsigned long flags;
 	bool lazy;
 	struct rcu_data *rdp;
@@ -3169,7 +3187,9 @@ static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func, bool lazy
 		 */
 		if (atomic_inc_return(&doublefrees) < 4) {
 			pr_err("%s(): Double-freed CB %p->%pS()!!!  ", __func__, head, head->func);
-			mem_dump_obj(head);
+			__unsafe {
+				mem_dump_obj(head);
+			}
 		}
 		WRITE_ONCE(head->func, rcu_leak_callback);
 		return;
@@ -3218,7 +3238,15 @@ static void __rcu_defer_drain(struct rcu_data *rdp)
 
 	raw_spin_lock_irqsave(&rdp->defer_lock, flags);
 	llist_for_each_safe(node, next, llist_del_all(&rdp->defer_head)) {
-		struct rcu_head *head = (struct rcu_head *)node;
+		struct rcu_head *head;
+
+#ifdef __SAFE_C__
+		__unsafe {
+			head = __unsafe_forge_single(struct rcu_head *, node);
+		}
+#else
+		head = (struct rcu_head *)node;
+#endif
 
 		/* Bounds a node self-linked by a double call_rcu(). */
 		head->next = NULL;
@@ -3261,8 +3289,10 @@ static void call_rcu_defer(struct rcu_head *head, rcu_callback_t func)
 		return;
 	}
 	head->func = func;
-	if (llist_add((struct llist_node *)head, &rdp->defer_head))
-		irq_work_queue(&rdp->defer_work);
+	__unsafe {
+		if (llist_add((struct llist_node *)head, &rdp->defer_head))
+			irq_work_queue(&rdp->defer_work);
+	}
 }
 
 static void rcu_defer_flush(void)
@@ -3284,7 +3314,9 @@ __call_rcu_common(struct rcu_head *head, rcu_callback_t func, bool lazy_in)
 		return;
 
 	/* Record the caller: the irq_work's stack says nothing about it. */
-	kasan_record_aux_stack(head);
+	__unsafe {
+		kasan_record_aux_stack(head);
+	}
 
 	if (should_rcu_defer()) {
 		call_rcu_defer(head, func);
@@ -4051,9 +4083,12 @@ retry:
 			continue;
 		}
 		raw_spin_unlock_irqrestore(&rcu_state.barrier_lock, flags);
-		if (smp_call_function_single(cpu, rcu_barrier_handler, (void *)cpu, 1)) {
-			schedule_timeout_uninterruptible(1);
-			goto retry;
+		__unsafe {
+			if (smp_call_function_single(cpu, rcu_barrier_handler,
+						     __unsafe_forge_single(void *, (unsigned long)cpu), 1)) {
+				schedule_timeout_uninterruptible(1);
+				goto retry;
+			}
 		}
 		WARN_ON_ONCE(READ_ONCE(rdp->barrier_seq_snap) != gseq);
 		rcu_barrier_trace(TPS("OnlineQ"), cpu, rcu_state.barrier_sequence);
@@ -4148,9 +4183,13 @@ static int param_set_do_rcu_barrier(const char *val, const struct kernel_param *
 		return -EAGAIN;
 	ret = kstrtobool(val, &b);
 	if (!ret && b) {
-		atomic_inc((atomic_t *)kp->arg);
+		__unsafe {
+			atomic_inc((atomic_t *)kp->arg);
+		}
 		rcu_barrier_throttled();
-		atomic_dec((atomic_t *)kp->arg);
+		__unsafe {
+			atomic_dec((atomic_t *)kp->arg);
+		}
 	}
 	return ret;
 }
@@ -4160,7 +4199,12 @@ static int param_set_do_rcu_barrier(const char *val, const struct kernel_param *
  */
 static int param_get_do_rcu_barrier(char *buffer, const struct kernel_param *kp)
 {
-	return sprintf(buffer, "%d\n", atomic_read((atomic_t *)kp->arg));
+	int v;
+
+	__unsafe {
+		v = atomic_read((atomic_t *)kp->arg);
+	}
+	return sprintf(buffer, "%d\n", v);
 }
 
 static const struct kernel_param_ops do_rcu_barrier_ops = {
@@ -4341,7 +4385,8 @@ rcu_boot_init_percpu_data(int cpu)
 	rdp->cpu = cpu;
 	init_llist_head(&rdp->defer_head);
 	raw_spin_lock_init(&rdp->defer_lock);
-	rdp->defer_work = IRQ_WORK_INIT_HARD(rcu_defer_drain);
+	init_irq_work(&rdp->defer_work, rcu_defer_drain);
+	rdp->defer_work.node.u_flags = IRQ_WORK_HARD_IRQ;
 	rcu_boot_init_nocb_percpu_data(rdp);
 }
 
@@ -4361,7 +4406,7 @@ static void rcu_thread_affine_rnp(struct task_struct *t, struct rcu_node *rnp)
 	free_cpumask_var(affinity);
 }
 
-struct kthread_worker *rcu_exp_gp_kworker;
+struct kthread_worker *__safec_nullable rcu_exp_gp_kworker;
 
 static void rcu_spawn_exp_par_gp_kworker(struct rcu_node *rnp)
 {
@@ -4373,7 +4418,9 @@ static void rcu_spawn_exp_par_gp_kworker(struct rcu_node *rnp)
 	if (rnp->exp_kworker)
 		return;
 
-	kworker = kthread_create_worker(0, name, rnp_index);
+	__unsafe {
+		kworker = kthread_create_worker(0, name, rnp_index);
+	}
 	if (IS_ERR_OR_NULL(kworker)) {
 		pr_err("Failed to create par gp kworker on %d/%d\n",
 		       rnp->grplo, rnp->grphi);
@@ -4384,8 +4431,10 @@ static void rcu_spawn_exp_par_gp_kworker(struct rcu_node *rnp)
 	if (IS_ENABLED(CONFIG_RCU_EXP_KTHREAD))
 		sched_setscheduler_nocheck(kworker->task, SCHED_FIFO, &param);
 
-	rcu_thread_affine_rnp(kworker->task, rnp);
-	wake_up_process(kworker->task);
+	if (kworker->task) {
+		rcu_thread_affine_rnp(kworker->task, rnp);
+		wake_up_process(kworker->task);
+	}
 }
 
 static void __init rcu_start_exp_gp_kworker(void)
@@ -4393,7 +4442,9 @@ static void __init rcu_start_exp_gp_kworker(void)
 	const char *name = "rcu_exp_gp_kthread_worker";
 	struct sched_param param = { .sched_priority = kthread_prio };
 
-	rcu_exp_gp_kworker = kthread_run_worker(0, name);
+	__unsafe {
+		rcu_exp_gp_kworker = kthread_run_worker(0, name);
+	}
 	if (IS_ERR_OR_NULL(rcu_exp_gp_kworker)) {
 		pr_err("Failed to create %s!\n", name);
 		rcu_exp_gp_kworker = NULL;
@@ -4458,7 +4509,8 @@ int rcutree_prepare_cpu(unsigned int cpu)
 	rdp->cpu_no_qs.b.norm = true;
 	rdp->core_needs_qs = false;
 	rdp->rcu_iw_pending = false;
-	rdp->rcu_iw = IRQ_WORK_INIT_HARD(rcu_iw_handler);
+	init_irq_work(&rdp->rcu_iw, rcu_iw_handler);
+	rdp->rcu_iw.node.u_flags = IRQ_WORK_HARD_IRQ;
 	rdp->rcu_iw_gp_seq = rdp->gp_seq - 1;
 	trace_rcu_grace_period(rcu_state.name, rdp->gp_seq, TPS("cpuonl"));
 	raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
@@ -4847,8 +4899,8 @@ static void __init rcu_init_one(void)
 {
 	static const char * const buf[] = RCU_NODE_NAME_INIT;
 	static const char * const fqs[] = RCU_FQS_NAME_INIT;
-	static struct lock_class_key rcu_node_class[RCU_NUM_LVLS];
-	static struct lock_class_key rcu_fqs_class[RCU_NUM_LVLS];
+	__unsafe static struct lock_class_key rcu_node_class[RCU_NUM_LVLS];
+	__unsafe static struct lock_class_key rcu_fqs_class[RCU_NUM_LVLS];
 
 	int levelspread[RCU_NUM_LVLS];		/* kids/node in each level. */
 	int cpustride = 1;
@@ -4865,8 +4917,13 @@ static void __init rcu_init_one(void)
 	/* Initialize the level-tracking arrays. */
 
 	for (i = 1; i < rcu_num_lvls; i++)
-		rcu_state.level[i] =
-			rcu_state.level[i - 1] + num_rcu_lvl[i - 1];
+		__unsafe {
+			struct rcu_node *__unsafe_indexable prev_lvl =
+				(struct rcu_node *__unsafe_indexable)rcu_state.level[i - 1];
+
+			rcu_state.level[i] = __unsafe_forge_single(
+				struct rcu_node *, prev_lvl + num_rcu_lvl[i - 1]);
+		}
 	rcu_init_levelspread(levelspread, num_rcu_lvl);
 
 	/* Initialize the elements themselves, starting from the leaves. */
@@ -4874,7 +4931,7 @@ static void __init rcu_init_one(void)
 	for (i = rcu_num_lvls - 1; i >= 0; i--) {
 		cpustride *= levelspread[i];
 		rnp = rcu_state.level[i];
-		for (j = 0; j < num_rcu_lvl[i]; j++, rnp++) {
+		for (j = 0; j < num_rcu_lvl[i]; j++, __extension__({ __unsafe { rnp++; } })) {
 			raw_spin_lock_init(&ACCESS_PRIVATE(rnp, lock));
 			lockdep_set_class_and_name(&ACCESS_PRIVATE(rnp, lock),
 						   &rcu_node_class[i], buf[i]);
@@ -4897,8 +4954,13 @@ static void __init rcu_init_one(void)
 			} else {
 				rnp->grpnum = j % levelspread[i - 1];
 				rnp->grpmask = BIT(rnp->grpnum);
-				rnp->parent = rcu_state.level[i - 1] +
-					      j / levelspread[i - 1];
+				__unsafe {
+					struct rcu_node *__unsafe_indexable prev_lvl =
+						(struct rcu_node *__unsafe_indexable)rcu_state.level[i - 1];
+
+					rnp->parent = __unsafe_forge_single(
+						struct rcu_node *, prev_lvl + j / levelspread[i - 1]);
+				}
 			}
 			rnp->level = i;
 			INIT_LIST_HEAD(&rnp->blkd_tasks);
@@ -4908,7 +4970,9 @@ static void __init rcu_init_one(void)
 			init_waitqueue_head(&rnp->exp_wq[2]);
 			init_waitqueue_head(&rnp->exp_wq[3]);
 			spin_lock_init(&rnp->exp_lock);
-			mutex_init(&rnp->kthread_mutex);
+			__unsafe {
+				mutex_init(&rnp->kthread_mutex);
+			}
 			raw_spin_lock_init(&rnp->exp_poll_lock);
 			rnp->exp_seq_poll_rq = RCU_GET_STATE_COMPLETED;
 			INIT_WORK(&rnp->exp_poll_wq, sync_rcu_do_polled_gp);
@@ -4920,7 +4984,9 @@ static void __init rcu_init_one(void)
 	rnp = rcu_first_leaf_node();
 	for_each_possible_cpu(i) {
 		while (i > rnp->grphi)
-			rnp++;
+			__unsafe {
+				rnp++;
+			}
 		per_cpu_ptr(&rcu_data, i)->mynode = rnp;
 		per_cpu_ptr(&rcu_data, i)->barrier_head.next =
 			&per_cpu_ptr(&rcu_data, i)->barrier_head;
@@ -4959,9 +5025,9 @@ void rcu_init_geometry(void)
 {
 	ulong d;
 	int i;
-	static unsigned long old_nr_cpu_ids;
+	__unsafe static unsigned long old_nr_cpu_ids;
 	int rcu_capacity[RCU_NUM_LVLS];
-	static bool initialized;
+	__unsafe static bool initialized;
 
 	if (initialized) {
 		/*
@@ -5065,7 +5131,7 @@ static void __init rcu_dump_rcu_node_tree(void)
 	pr_cont("\n");
 }
 
-struct workqueue_struct *rcu_gp_wq;
+struct workqueue_struct *__safec_nullable rcu_gp_wq;
 
 static struct cpumask rcu_stall_cpumask;
 static struct cpumask rcu_exp_stall_cpumask;

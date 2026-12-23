@@ -126,8 +126,8 @@ static void init_counter_refs(void *__safec_nullable data)
 
 DEFINE_STATIC_KEY_FALSE(arch_scale_freq_key);
 
-static u64 arch_turbo_freq_ratio = SCHED_CAPACITY_SCALE;
-static u64 arch_max_freq_ratio = SCHED_CAPACITY_SCALE;
+__unsafe static u64 arch_turbo_freq_ratio = SCHED_CAPACITY_SCALE;
+__unsafe static u64 arch_max_freq_ratio = SCHED_CAPACITY_SCALE;
 
 void arch_set_max_freq_ratio(bool turbo_disabled)
 {
@@ -370,12 +370,13 @@ static void __init bp_init_freq_invariance(void)
 		return;
 
 	if (intel_set_max_freq_ratio()) {
-		guard(cpus_read_lock)();
+		cpus_read_lock();
 		freq_invariance_enable();
+		cpus_read_unlock();
 	}
 }
 
-static void disable_freq_invariance_workfn(struct work_struct *work)
+__unsafe static void disable_freq_invariance_workfn(struct work_struct *work)
 {
 	int cpu;
 
@@ -389,7 +390,7 @@ static void disable_freq_invariance_workfn(struct work_struct *work)
 		per_cpu(arch_freq_scale, cpu) = SCHED_CAPACITY_SCALE;
 }
 
-static DECLARE_WORK(disable_freq_invariance_work,
+__unsafe static DECLARE_WORK(disable_freq_invariance_work,
 		    disable_freq_invariance_workfn);
 
 DEFINE_PER_CPU(unsigned long, arch_freq_scale) = SCHED_CAPACITY_SCALE;
@@ -402,7 +403,7 @@ struct arch_hybrid_cpu_scale {
 	unsigned long freq_ratio;
 };
 
-static struct arch_hybrid_cpu_scale __percpu *arch_cpu_scale;
+__unsafe static struct arch_hybrid_cpu_scale __percpu *__safec_nullable arch_cpu_scale;
 
 /**
  * arch_enable_hybrid_capacity_scale() - Enable hybrid CPU capacity scaling
@@ -412,7 +413,7 @@ static struct arch_hybrid_cpu_scale __percpu *arch_cpu_scale;
  *
  * Must be called before arch_set_cpu_capacity().
  */
-bool arch_enable_hybrid_capacity_scale(void)
+__unsafe bool arch_enable_hybrid_capacity_scale(void)
 {
 	int cpu;
 
@@ -453,7 +454,7 @@ bool arch_enable_hybrid_capacity_scale(void)
  * to let the scheduler know that capacity-aware scheduling can be used going
  * forward.
  */
-void arch_set_cpu_capacity(int cpu, unsigned long cap, unsigned long max_cap,
+__unsafe void arch_set_cpu_capacity(int cpu, unsigned long cap, unsigned long max_cap,
 			   unsigned long cap_freq, unsigned long base_freq)
 {
 	if (static_branch_likely(&arch_hybrid_cap_scale_key)) {
@@ -466,7 +467,7 @@ void arch_set_cpu_capacity(int cpu, unsigned long cap, unsigned long max_cap,
 	}
 }
 
-unsigned long arch_scale_cpu_capacity(int cpu)
+__unsafe unsigned long arch_scale_cpu_capacity(int cpu)
 {
 	if (static_branch_unlikely(&arch_hybrid_cap_scale_key))
 		return READ_ONCE(per_cpu_ptr(arch_cpu_scale, cpu)->capacity);
@@ -475,7 +476,7 @@ unsigned long arch_scale_cpu_capacity(int cpu)
 }
 EXPORT_SYMBOL_GPL(arch_scale_cpu_capacity);
 
-static void scale_freq_tick(u64 acnt, u64 mcnt)
+__unsafe static void scale_freq_tick(u64 acnt, u64 mcnt)
 {
 	u64 freq_scale, freq_ratio;
 

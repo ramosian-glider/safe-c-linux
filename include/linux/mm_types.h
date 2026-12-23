@@ -1274,7 +1274,7 @@ int mm_init_sched(struct mm_struct *mm,
 		  struct sched_cache_time __percpu *pcpu_sched);
 void mm_destroy_sched(struct mm_struct *mm);
 
-static inline int mm_alloc_sched_noprof(struct mm_struct *mm)
+__unsafe static inline int mm_alloc_sched_noprof(struct mm_struct *mm)
 {
 	struct sched_cache_time __percpu *pcpu_sched =
 		alloc_percpu_noprof(struct sched_cache_time);

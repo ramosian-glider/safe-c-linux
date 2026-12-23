@@ -130,12 +130,14 @@ struct throtl_grp {
 
 extern struct blkcg_policy blkcg_policy_throtl;
 
-static inline struct throtl_grp *pd_to_tg(struct blkg_policy_data *pd)
+static inline struct throtl_grp *__safec_nullable
+pd_to_tg(struct blkg_policy_data *pd)
 {
 	return pd ? container_of(pd, struct throtl_grp, pd) : NULL;
 }
 
-static inline struct throtl_grp *blkg_to_tg(struct blkcg_gq *blkg)
+static inline struct throtl_grp *__safec_nullable
+blkg_to_tg(struct blkcg_gq *blkg)
 {
 	return pd_to_tg(blkg_to_pd(blkg, &blkcg_policy_throtl));
 }

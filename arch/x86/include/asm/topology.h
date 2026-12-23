@@ -308,7 +308,7 @@ DECLARE_STATIC_KEY_FALSE(arch_scale_freq_key);
 
 DECLARE_PER_CPU(unsigned long, arch_freq_scale);
 
-static inline long arch_scale_freq_capacity(int cpu)
+__unsafe static inline long arch_scale_freq_capacity(int cpu)
 {
 	return per_cpu(arch_freq_scale, cpu);
 }

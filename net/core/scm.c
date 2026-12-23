@@ -68,9 +68,16 @@ static __inline__ int scm_check_creds(struct ucred *creds)
 
 static int scm_fp_copy(struct cmsghdr *cmsg, struct scm_fp_list **fplp)
 {
-	int *fdp = (int*)CMSG_DATA(cmsg);
+	int *fdp;
 	struct scm_fp_list *fpl = *fplp;
 	struct file **fpp;
+
+	__unsafe {
+		unsigned char *__unsafe_indexable c = (unsigned char *__unsafe_indexable)cmsg;
+
+		fdp = __unsafe_forge_bidi_indexable(int *, c + CMSG_ALIGN(sizeof(struct cmsghdr)),
+						    cmsg->cmsg_len - sizeof(*cmsg));
+	}
 	int i, num;
 
 	num = (cmsg->cmsg_len - sizeof(struct cmsghdr))/sizeof(int);
@@ -90,11 +97,15 @@ static int scm_fp_copy(struct cmsghdr *cmsg, struct scm_fp_list **fplp)
 		fpl->count = 0;
 		fpl->count_unix = 0;
 		fpl->max = SCM_MAX_FD;
-		fpl->user = NULL;
+		__unsafe {
+			fpl->user = NULL;
+		}
 #if IS_ENABLED(CONFIG_UNIX)
 		fpl->inflight = false;
 		fpl->dead = false;
-		fpl->edges = NULL;
+		__unsafe {
+			fpl->edges = NULL;
+		}
 		INIT_LIST_HEAD(&fpl->vertices);
 #endif
 	}
@@ -175,14 +186,18 @@ static inline int scm_replace_pid(struct scm_cookie *scm, struct pid *pid)
 	return 0;
 }
 
-int __scm_send(struct socket *sock, struct msghdr *msg, struct scm_cookie *p)
+__unsafe int __scm_send(struct socket *sock, struct msghdr *msg, struct scm_cookie *p)
 {
 	const struct proto_ops *ops = READ_ONCE(sock->ops);
-	struct cmsghdr *cmsg;
+	struct cmsghdr *__unsafe_indexable cmsg;
 	int err;
 
-	for_each_cmsghdr(cmsg, msg) {
-		err = -EINVAL;
+	__unsafe {
+		for (cmsg = (struct cmsghdr *__unsafe_indexable)msg->msg_control;
+		     cmsg && msg->msg_controllen >= sizeof(struct cmsghdr);
+		     cmsg = (struct cmsghdr *__unsafe_indexable)
+			    ((unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(cmsg->cmsg_len))) {
+			err = -EINVAL;
 
 		/* Verify that cmsg_len is at least sizeof(struct cmsghdr) */
 		/* The first check was omitted in <= 2.2.5. The reasoning was
@@ -203,7 +218,7 @@ int __scm_send(struct socket *sock, struct msghdr *msg, struct scm_cookie *p)
 		case SCM_RIGHTS:
 			if (!ops || ops->family != PF_UNIX)
 				goto error;
-			err=scm_fp_copy(cmsg, &p->fp);
+			err = scm_fp_copy(__unsafe_forge_single(struct cmsghdr *, cmsg), &p->fp);
 			if (err<0)
 				goto error;
 			break;
@@ -214,7 +229,11 @@ int __scm_send(struct socket *sock, struct msghdr *msg, struct scm_cookie *p)
 			kgid_t gid;
 			if (cmsg->cmsg_len != CMSG_LEN(sizeof(struct ucred)))
 				goto error;
-			memcpy(&creds, CMSG_DATA(cmsg), sizeof(struct ucred));
+			memcpy(&creds,
+			       __unsafe_forge_bidi_indexable(const void *,
+							     (unsigned char *__unsafe_indexable)cmsg + CMSG_ALIGN(sizeof(struct cmsghdr)),
+							     sizeof(struct ucred)),
+			       sizeof(struct ucred));
 			err = scm_check_creds(&creds);
 			if (err)
 				goto error;
@@ -257,6 +276,7 @@ int __scm_send(struct socket *sock, struct msghdr *msg, struct scm_cookie *p)
 		kfree(p->fp);
 		p->fp = NULL;
 	}
+	}
 	return 0;
 
 error:
@@ -265,7 +285,7 @@ error:
 }
 EXPORT_SYMBOL(__scm_send);
 
-int put_cmsg(struct msghdr * msg, int level, int type, int len, void *data)
+__unsafe int put_cmsg(struct msghdr * msg, int level, int type, int len, void *data)
 {
 	int cmlen = CMSG_LEN(len);
 
@@ -282,7 +302,7 @@ int put_cmsg(struct msghdr * msg, int level, int type, int len, void *data)
 	}
 
 	if (msg->msg_control_is_user) {
-		struct cmsghdr __user *cm = msg->msg_control_user;
+		struct cmsghdr __user *__single cm = msg->msg_control_user;
 
 		check_object_size(data, cmlen - sizeof(*cm), true);
 
@@ -290,23 +310,46 @@ int put_cmsg(struct msghdr * msg, int level, int type, int len, void *data)
 			unsafe_put_user(cmlen, &cm->cmsg_len, efault);
 			unsafe_put_user(level, &cm->cmsg_level, efault);
 			unsafe_put_user(type, &cm->cmsg_type, efault);
-			unsafe_copy_to_user(CMSG_USER_DATA(cm), data,
-					    cmlen - sizeof(*cm), efault);
+			__unsafe {
+				unsigned char __user *__unsafe_indexable c =
+					(unsigned char __user *__unsafe_indexable)cm;
+
+				unsafe_copy_to_user(__unsafe_forge_single(void __user *,
+									  c + CMSG_ALIGN(sizeof(struct cmsghdr))),
+						    data, cmlen - sizeof(*cm), efault);
+			}
 		}
 	} else {
-		struct cmsghdr *cm = msg->msg_control;
+		struct cmsghdr *__single cm = msg->msg_control;
 
 		cm->cmsg_level = level;
 		cm->cmsg_type = type;
 		cm->cmsg_len = cmlen;
-		memcpy(CMSG_DATA(cm), data, cmlen - sizeof(*cm));
+		__unsafe {
+			unsigned char *__unsafe_indexable c =
+				(unsigned char *__unsafe_indexable)cm;
+
+			memcpy(__unsafe_forge_bidi_indexable(void *,
+							     c + CMSG_ALIGN(sizeof(struct cmsghdr)),
+							     cmlen - sizeof(*cm)),
+			       data, cmlen - sizeof(*cm));
+		}
 	}
 
 	cmlen = min(CMSG_SPACE(len), msg->msg_controllen);
-	if (msg->msg_control_is_user)
-		msg->msg_control_user += cmlen;
-	else
-		msg->msg_control += cmlen;
+	if (msg->msg_control_is_user) {
+		unsigned char __user *__unsafe_indexable u =
+			(unsigned char __user *__unsafe_indexable)msg->msg_control_user;
+		__unsafe {
+			msg->msg_control_user = __unsafe_forge_single(void __user *, u + cmlen);
+		}
+	} else {
+		unsigned char *__unsafe_indexable k =
+			(unsigned char *__unsafe_indexable)msg->msg_control;
+		__unsafe {
+			msg->msg_control = __unsafe_forge_single(void *, k + cmlen);
+		}
+	}
 	msg->msg_controllen -= cmlen;
 	return 0;
 
@@ -390,12 +433,23 @@ int scm_recv_one_fd(struct file *f, int __user *ufd, unsigned int flags,
 
 void scm_detach_fds(struct msghdr *msg, struct scm_cookie *scm, bool notrunc)
 {
-	struct cmsghdr __user *cm =
-		(__force struct cmsghdr __user *)msg->msg_control_user;
+	struct cmsghdr __user *__single cm;
 	unsigned int o_flags = (msg->msg_flags & MSG_CMSG_CLOEXEC) ? O_CLOEXEC : 0;
-	int fdmax = min_t(int, scm_max_fds(msg), scm->fp->count);
-	int __user *cmsg_data = CMSG_USER_DATA(cm);
+	int fdmax;
+	int __user *cmsg_data;
 	int err = 0, i;
+
+	__unsafe {
+		unsigned char __user *__unsafe_indexable c;
+
+		cm = __unsafe_forge_single(struct cmsghdr __user *,
+					   (__force struct cmsghdr __user *)msg->msg_control_user);
+		fdmax = min_t(int, scm_max_fds(msg), scm->fp->count);
+		c = (unsigned char __user *__unsafe_indexable)cm;
+		cmsg_data = __unsafe_forge_bidi_indexable(int __user *,
+							  c + CMSG_ALIGN(sizeof(struct cmsghdr)),
+							  fdmax > 0 ? (size_t)fdmax * sizeof(int) : 0);
+	}
 
 	/* no use for FD passing from kernel space callers */
 	if (WARN_ON_ONCE(!msg->msg_control_is_user))
@@ -407,7 +461,9 @@ void scm_detach_fds(struct msghdr *msg, struct scm_cookie *scm, bool notrunc)
 	}
 
 	for (i = 0; i < fdmax; i++) {
-		err = scm_recv_one_fd(scm->fp->fp[i], cmsg_data + i, o_flags, notrunc);
+		__unsafe {
+			err = scm_recv_one_fd(scm->fp->fp[i], cmsg_data + i, o_flags, notrunc);
+		}
 		if (err < 0)
 			break;
 	}
@@ -424,13 +480,20 @@ void scm_detach_fds(struct msghdr *msg, struct scm_cookie *scm, bool notrunc)
 			cmlen = CMSG_SPACE(i * sizeof(int));
 			if (msg->msg_controllen < cmlen)
 				cmlen = msg->msg_controllen;
-			msg->msg_control_user += cmlen;
+			__unsafe {
+				unsigned char __user *__unsafe_indexable u =
+					(unsigned char __user *__unsafe_indexable)msg->msg_control_user;
+
+				msg->msg_control_user = __unsafe_forge_single(void __user *, u + cmlen);
+			}
 			msg->msg_controllen -= cmlen;
 		}
 	}
 
-	if (i < scm->fp->count || (scm->fp->count && fdmax <= 0))
-		msg->msg_flags |= MSG_CTRUNC;
+	__unsafe {
+		if (i < scm->fp->count || (scm->fp->count && fdmax <= 0))
+			msg->msg_flags |= MSG_CTRUNC;
+	}
 
 	/*
 	 * All of the files that fit in the message have had their usage counts
@@ -446,10 +509,14 @@ struct scm_fp_list *scm_fp_dup(struct scm_fp_list *fpl)
 	int i;
 
 	if (!fpl)
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
-	new_fpl = kmemdup(fpl, offsetof(struct scm_fp_list, fp[fpl->count]),
-			  GFP_KERNEL_ACCOUNT);
+	__unsafe {
+		new_fpl = kmemdup(fpl, offsetof(struct scm_fp_list, fp[fpl->count]),
+				  GFP_KERNEL_ACCOUNT);
+	}
 	if (new_fpl) {
 		for (i = 0; i < fpl->count; i++)
 			get_file(fpl->fp[i]);
@@ -458,7 +525,9 @@ struct scm_fp_list *scm_fp_dup(struct scm_fp_list *fpl)
 		new_fpl->user = get_uid(fpl->user);
 #if IS_ENABLED(CONFIG_UNIX)
 		new_fpl->inflight = false;
-		new_fpl->edges = NULL;
+		__unsafe {
+			new_fpl->edges = NULL;
+		}
 		INIT_LIST_HEAD(&new_fpl->vertices);
 #endif
 	}
@@ -503,7 +572,7 @@ static void scm_pidfd_recv(struct msghdr *msg, struct scm_cookie *scm,
 			   enum pid_type type, int cmsg_type)
 {
 	unsigned int flags = PIDFD_STALE;
-	struct file *pidfd_file = NULL;
+	struct file *__single pidfd_file = NULL;
 	struct pid *pid;
 	int len, pidfd;
 
@@ -528,7 +597,9 @@ static void scm_pidfd_recv(struct msghdr *msg, struct scm_cookie *scm,
 	if (type == PIDTYPE_PID)
 		flags |= PIDFD_THREAD;
 
-	pidfd = pidfd_prepare(pid, flags, &pidfd_file);
+	__unsafe {
+		pidfd = pidfd_prepare(pid, flags, &pidfd_file);
+	}
 
 	if (put_cmsg(msg, SOL_SOCKET, cmsg_type, sizeof(int), &pidfd)) {
 		if (pidfd_file) {

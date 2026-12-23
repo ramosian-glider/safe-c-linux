@@ -32,17 +32,25 @@ static int pause_parse_request(struct ethnl_req_info *req_base,
 			       struct nlattr **tb,
 			       struct netlink_ext_ack *extack)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	enum ethtool_mac_stats_src src = ETHTOOL_MAC_STATS_SRC_AGGREGATE;
 	struct pause_req_info *req_info = PAUSE_REQINFO(req_base);
 
-	if (tb[ETHTOOL_A_PAUSE_STATS_SRC]) {
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_pause_get_policy) *
+						      sizeof(struct nlattr *));
+	}
+
+	if (attrs[ETHTOOL_A_PAUSE_STATS_SRC]) {
 		if (!(req_base->flags & ETHTOOL_FLAG_STATS)) {
 			NL_SET_ERR_MSG_MOD(extack,
 					   "ETHTOOL_FLAG_STATS must be set when requesting a source of stats");
 			return -EINVAL;
 		}
 
-		src = nla_get_u32(tb[ETHTOOL_A_PAUSE_STATS_SRC]);
+		src = nla_get_u32(attrs[ETHTOOL_A_PAUSE_STATS_SRC]);
 	}
 
 	req_info->src = src;
@@ -63,8 +71,10 @@ static int pause_prepare_data(const struct ethnl_req_info *req_base,
 	if (!dev->ethtool_ops->get_pauseparam)
 		return -EOPNOTSUPP;
 
-	ethtool_stats_init((u64 *)&data->pausestat,
-			   sizeof(data->pausestat) / 8);
+	__unsafe {
+		ethtool_stats_init((u64 *)&data->pausestat,
+				   sizeof(data->pausestat) / 8);
+	}
 	data->pausestat.src = src;
 
 	ret = ethnl_ops_begin(dev);
@@ -188,9 +198,16 @@ ethnl_set_pause(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	struct net_device *dev = req_info->dev;
 	struct ethtool_pauseparam params = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	bool mod = false;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_pause_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	dev->ethtool_ops->get_pauseparam(dev, &params);
 

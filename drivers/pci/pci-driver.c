@@ -132,8 +132,8 @@ static void pci_free_dynids(struct pci_driver *drv)
  *
  * Return: the matching pci_device_id structure or %NULL if there is no match.
  */
-static const struct pci_device_id *
-do_pci_match_id(const struct pci_device_id *ids,
+static const struct pci_device_id *__safec_nullable
+do_pci_match_id(const struct pci_device_id *__single ids,
 		const struct pci_device_id *dev_id,
 		bool include_override_only)
 {
@@ -142,7 +142,11 @@ do_pci_match_id(const struct pci_device_id *ids,
 			if ((!ids->override_only || include_override_only) &&
 			    pci_match_one_id(ids, dev_id))
 				return ids;
-			ids++;
+			__unsafe {
+				ids = __unsafe_forge_single(
+					const struct pci_device_id *,
+					(uintptr_t)ids + sizeof(*ids));
+			}
 		}
 	}
 	return NULL;
@@ -187,7 +191,7 @@ static const struct pci_device_id pci_device_id_any = {
  * via the sysfs "new_id" file.  Returns the matching pci_device_id
  * structure or %NULL if there is no match.
  */
-static const struct pci_device_id *pci_match_device(struct pci_driver *drv,
+static const struct pci_device_id *__safec_nullable pci_match_device(struct pci_driver *drv,
 						    struct pci_dev *dev,
 						    struct pci_device_id *id_copy)
 {
@@ -234,8 +238,8 @@ static const struct pci_device_id *pci_match_device(struct pci_driver *drv,
 static ssize_t new_id_store(struct device_driver *driver, const char *buf,
 			    size_t count)
 {
-	struct pci_driver *pdrv = to_pci_driver(driver);
-	const struct pci_device_id *ids = pdrv->id_table;
+	struct pci_driver *__safec_nullable pdrv = to_pci_driver(driver);
+	const struct pci_device_id *__single ids;
 	struct pci_device_id id = {
 		.subvendor = PCI_ANY_ID,
 		.subdevice = PCI_ANY_ID
@@ -243,9 +247,15 @@ static ssize_t new_id_store(struct device_driver *driver, const char *buf,
 	int fields;
 	int retval = 0;
 
-	fields = sscanf(buf, "%x %x %x %x %x %x %lx",
-			&id.vendor, &id.device, &id.subvendor, &id.subdevice,
-			&id.class, &id.class_mask, &id.driver_data);
+	if (!pdrv)
+		return -ENODEV;
+	ids = pdrv->id_table;
+
+	__unsafe {
+		fields = sscanf(buf, "%x %x %x %x %x %x %lx",
+				&id.vendor, &id.device, &id.subvendor, &id.subdevice,
+				&id.class, &id.class_mask, &id.driver_data);
+	}
 	if (fields < 2)
 		return -EINVAL;
 
@@ -263,7 +273,11 @@ static ssize_t new_id_store(struct device_driver *driver, const char *buf,
 				retval = 0;
 				break;
 			}
-			ids++;
+			__unsafe {
+				ids = __unsafe_forge_single(
+					const struct pci_device_id *,
+					(uintptr_t)ids + sizeof(*ids));
+			}
 		}
 		if (retval)	/* No match */
 			return retval;
@@ -288,11 +302,14 @@ static ssize_t remove_id_store(struct device_driver *driver, const char *buf,
 			       size_t count)
 {
 	struct pci_dynid *dynid, *n;
-	struct pci_driver *pdrv = to_pci_driver(driver);
+	struct pci_driver *__safec_nullable pdrv = to_pci_driver(driver);
 	u32 vendor, device, subvendor = PCI_ANY_ID,
 		subdevice = PCI_ANY_ID, class = 0, class_mask = 0;
 	int fields;
 	size_t retval = -ENODEV;
+
+	if (!pdrv)
+		return -ENODEV;
 
 	fields = sscanf(buf, "%x %x %x %x %x %x",
 			&vendor, &device, &subvendor, &subdevice,
@@ -320,12 +337,18 @@ static ssize_t remove_id_store(struct device_driver *driver, const char *buf,
 }
 static DRIVER_ATTR_WO(remove_id);
 
-static struct attribute *pci_drv_attrs[] = {
+static struct attribute *__safec_nullable pci_drv_attrs[] = {
 	&driver_attr_new_id.attr,
 	&driver_attr_remove_id.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(pci_drv);
+static const struct attribute_group pci_drv_group = {
+	.attrs = pci_drv_attrs,
+};
+static const struct attribute_group *__safec_nullable pci_drv_groups[] = {
+	&pci_drv_group,
+	NULL,
+};
 
 struct drv_dev_and_id {
 	struct pci_driver *drv;
@@ -368,7 +391,7 @@ static int local_pci_probe(struct drv_dev_and_id *ddi)
 	return 0;
 }
 
-static struct workqueue_struct *pci_probe_wq;
+static struct workqueue_struct *__safec_nullable pci_probe_wq;
 
 struct pci_probe_arg {
 	struct drv_dev_and_id *ddi;
@@ -430,14 +453,20 @@ static int pci_call_probe(struct pci_driver *drv, struct pci_dev *dev,
 				      housekeeping_cpumask(HK_TYPE_DOMAIN));
 
 		if (cpu < nr_cpu_ids) {
-			struct workqueue_struct *wq = pci_probe_wq;
+			struct workqueue_struct *__safec_nullable wq = pci_probe_wq;
 
-			if (WARN_ON_ONCE(!wq))
-				wq = system_percpu_wq;
-			queue_work_on(cpu, wq, &arg.work);
-			rcu_read_unlock();
-			flush_work(&arg.work);
-			error = arg.ret;
+			if (WARN_ON_ONCE(!wq)) {
+				__unsafe { wq = system_percpu_wq; }
+			}
+			if (wq) {
+				queue_work_on(cpu, wq, &arg.work);
+				rcu_read_unlock();
+				flush_work(&arg.work);
+				error = arg.ret;
+			} else {
+				rcu_read_unlock();
+				error = local_pci_probe(&ddi);
+			}
 		} else {
 			rcu_read_unlock();
 			error = local_pci_probe(&ddi);
@@ -453,7 +482,8 @@ static int pci_call_probe(struct pci_driver *drv, struct pci_dev *dev,
 
 void pci_probe_flush_workqueue(void)
 {
-	flush_workqueue(pci_probe_wq);
+	if (pci_probe_wq)
+		flush_workqueue(pci_probe_wq);
 }
 
 /**
@@ -497,7 +527,10 @@ static int pci_device_probe(struct device *dev)
 {
 	int error;
 	struct pci_dev *pci_dev = to_pci_dev(dev);
-	struct pci_driver *drv = to_pci_driver(dev->driver);
+	struct pci_driver *__safec_nullable drv = to_pci_driver(dev->driver);
+
+	if (!drv)
+		return -ENODEV;
 
 	if (!pci_device_can_probe(pci_dev))
 		return -ENODEV;
@@ -523,7 +556,7 @@ static void pci_device_remove(struct device *dev)
 	struct pci_dev *pci_dev = to_pci_dev(dev);
 	struct pci_driver *drv = pci_dev->driver;
 
-	if (drv->remove) {
+	if (drv && drv->remove) {
 		pm_runtime_get_sync(dev);
 		/*
 		 * If the driver provides a .runtime_idle() callback and it has
@@ -1599,14 +1632,16 @@ EXPORT_SYMBOL(pci_dev_driver);
 static int pci_bus_match(struct device *dev, const struct device_driver *drv)
 {
 	struct pci_dev *pci_dev = to_pci_dev(dev);
-	struct pci_driver *pci_drv;
+	struct pci_driver *__safec_nullable pci_drv;
 	const struct pci_device_id *found_id;
 	struct pci_device_id id_copy;
 
 	if (pci_dev_binding_disallowed(pci_dev))
 		return 0;
 
-	pci_drv = (struct pci_driver *)to_pci_driver(drv);
+	__unsafe { pci_drv = (struct pci_driver *)to_pci_driver(drv); }
+	if (!pci_drv)
+		return 0;
 	found_id = pci_match_device(pci_drv, pci_dev, &id_copy);
 	if (found_id)
 		return 1;
@@ -1741,9 +1776,10 @@ static int pci_dma_configure(struct device *dev)
 	    bridge->parent->of_node) {
 		ret = of_dma_configure(dev, bridge->parent->of_node, true);
 	} else if (has_acpi_companion(bridge)) {
-		struct acpi_device *adev = to_acpi_device_node(bridge->fwnode);
+		struct acpi_device *__safec_nullable adev = to_acpi_device_node(bridge->fwnode);
 
-		ret = acpi_dma_configure(dev, acpi_get_dma_attr(adev));
+		if (adev)
+			ret = acpi_dma_configure(dev, acpi_get_dma_attr(adev));
 	}
 
 	/*
@@ -1757,10 +1793,14 @@ static int pci_dma_configure(struct device *dev)
 	pci_put_host_bridge_device(bridge);
 
 	/* @drv may not be valid when we're called from the IOMMU layer */
-	if (!ret && drv && !to_pci_driver(drv)->driver_managed_dma) {
-		ret = iommu_device_use_default_domain(dev);
-		if (ret)
-			arch_teardown_dma_ops(dev);
+	if (!ret && drv) {
+		const struct pci_driver *__safec_nullable pdrv = to_pci_driver(drv);
+
+		if (pdrv && !pdrv->driver_managed_dma) {
+			ret = iommu_device_use_default_domain(dev);
+			if (ret)
+				arch_teardown_dma_ops(dev);
+		}
 	}
 
 	return ret;
@@ -1768,9 +1808,9 @@ static int pci_dma_configure(struct device *dev)
 
 static void pci_dma_cleanup(struct device *dev)
 {
-	struct pci_driver *driver = to_pci_driver(dev->driver);
+	struct pci_driver *__safec_nullable driver = to_pci_driver(dev->driver);
 
-	if (!driver->driver_managed_dma)
+	if (driver && !driver->driver_managed_dma)
 		iommu_device_unuse_default_domain(dev);
 }
 
@@ -1781,7 +1821,7 @@ static void pci_dma_cleanup(struct device *dev)
  *
  * Return the CPU affinity mask for @dev and @irq_vec.
  */
-static const struct cpumask *pci_device_irq_get_affinity(struct device *dev,
+static const struct cpumask *__safec_nullable pci_device_irq_get_affinity(struct device *dev,
 					unsigned int irq_vec)
 {
 	return pci_irq_get_affinity(to_pci_dev(dev), irq_vec);

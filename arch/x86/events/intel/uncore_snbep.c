@@ -624,8 +624,11 @@ static u64 snbep_uncore_pci_read_counter(struct intel_uncore_box *box, struct pe
 	struct hw_perf_event *hwc = &event->hw;
 	u64 count = 0;
 
-	pci_read_config_dword(pdev, hwc->event_base, (u32 *)&count);
-	pci_read_config_dword(pdev, hwc->event_base + 4, (u32 *)&count + 1);
+	u32 lo = 0, hi = 0;
+
+	pci_read_config_dword(pdev, hwc->event_base, &lo);
+	pci_read_config_dword(pdev, hwc->event_base + 4, &hi);
+	count = ((u64)hi << 32) | lo;
 
 	return count;
 }
@@ -667,7 +670,7 @@ static void snbep_uncore_msr_enable_box(struct intel_uncore_box *box)
 static void snbep_uncore_msr_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE)
 		wrmsrq(reg1->reg, uncore_shared_reg_config(box, 0));
@@ -693,7 +696,7 @@ static int snbep_uncore_msr_init_box(struct intel_uncore_box *box)
 	return 0;
 }
 
-static struct attribute *snbep_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable snbep_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -702,7 +705,7 @@ static struct attribute *snbep_uncore_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *snbep_uncore_ubox_formats_attr[] = {
+static struct attribute *__safec_nullable snbep_uncore_ubox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -711,7 +714,7 @@ static struct attribute *snbep_uncore_ubox_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *snbep_uncore_cbox_formats_attr[] = {
+static struct attribute *__safec_nullable snbep_uncore_cbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -725,7 +728,7 @@ static struct attribute *snbep_uncore_cbox_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *snbep_uncore_pcu_formats_attr[] = {
+static struct attribute *__safec_nullable snbep_uncore_pcu_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_occ_sel.attr,
 	&format_attr_edge.attr,
@@ -740,7 +743,7 @@ static struct attribute *snbep_uncore_pcu_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *snbep_uncore_qpi_formats_attr[] = {
+static struct attribute *__safec_nullable snbep_uncore_qpi_formats_attr[] = {
 	&format_attr_event_ext.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -921,8 +924,8 @@ static struct extra_reg snbep_uncore_cbox_extra_regs[] = {
 
 static void snbep_cbox_put_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct intel_uncore_extra_reg *er = &box->shared_regs[0];
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct intel_uncore_extra_reg *er = uncore_shared_reg(box, 0);
 	int i;
 
 	if (uncore_box_is_fake(box))
@@ -935,12 +938,12 @@ static void snbep_cbox_put_constraint(struct intel_uncore_box *box, struct perf_
 	reg1->alloc = 0;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 __snbep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event,
 			    u64 (*cbox_filter_mask)(int fields))
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct intel_uncore_extra_reg *er = &box->shared_regs[0];
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct intel_uncore_extra_reg *er = uncore_shared_reg(box, 0);
 	int i, alloc = 0;
 	unsigned long flags;
 	u64 mask;
@@ -998,7 +1001,7 @@ static u64 snbep_cbox_filter_mask(int fields)
 	return mask;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 snbep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	return __snbep_cbox_get_constraint(box, event, snbep_cbox_filter_mask);
@@ -1006,7 +1009,7 @@ snbep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event
 
 static int snbep_cbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	struct extra_reg *er;
 	int idx = 0;
 
@@ -1051,7 +1054,7 @@ static struct intel_uncore_type snbep_uncore_cbox = {
 static u64 snbep_pcu_alter_er(struct perf_event *event, int new_idx, bool modify)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 	u64 config = reg1->config;
 
 	if (new_idx > reg1->idx)
@@ -1067,11 +1070,11 @@ static u64 snbep_pcu_alter_er(struct perf_event *event, int new_idx, bool modify
 	return config;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 snbep_pcu_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct intel_uncore_extra_reg *er = &box->shared_regs[0];
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct intel_uncore_extra_reg *er = uncore_shared_reg(box, 0);
 	unsigned long flags;
 	int idx = reg1->idx;
 	u64 mask, config1 = reg1->config;
@@ -1111,8 +1114,8 @@ again:
 
 static void snbep_pcu_put_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct intel_uncore_extra_reg *er = &box->shared_regs[0];
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct intel_uncore_extra_reg *er = uncore_shared_reg(box, 0);
 
 	if (uncore_box_is_fake(box) || !reg1->alloc)
 		return;
@@ -1124,7 +1127,7 @@ static void snbep_pcu_put_constraint(struct intel_uncore_box *box, struct perf_e
 static int snbep_pcu_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 	int ev_sel = hwc->config & SNBEP_PMON_CTL_EV_SEL_MASK;
 
 	if (ev_sel >= 0xb && ev_sel <= 0xe) {
@@ -1156,7 +1159,7 @@ static struct intel_uncore_type snbep_uncore_pcu = {
 	.format_group		= &snbep_uncore_pcu_format_group,
 };
 
-static struct intel_uncore_type *snbep_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snbep_msr_uncores[] = {
 	&snbep_uncore_ubox,
 	&snbep_uncore_cbox,
 	&snbep_uncore_pcu,
@@ -1179,8 +1182,8 @@ enum {
 static int snbep_qpi_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 
 	if ((hwc->config & SNBEP_PMON_CTL_EV_SEL_MASK) == 0x38) {
 		reg1->idx = 0;
@@ -1196,13 +1199,18 @@ static void snbep_qpi_enable_event(struct intel_uncore_box *box, struct perf_eve
 {
 	struct pci_dev *pdev = box->pci_dev;
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE) {
 		int idx = box->pmu->pmu_idx + SNBEP_PCI_QPI_PORT0_FILTER;
 		int die = box->dieid;
-		struct pci_dev *filter_pdev = uncore_extra_pci_dev[die].dev[idx];
+		struct pci_dev *filter_pdev = NULL;
+
+		if (uncore_extra_pci_dev)
+			__unsafe {
+				filter_pdev = ((struct pci_extra_dev *__unsafe_indexable)uncore_extra_pci_dev)[die].dev[idx];
+			}
 
 		if (filter_pdev) {
 			pci_write_config_dword(filter_pdev, reg1->reg,
@@ -1297,7 +1305,7 @@ enum {
 	SNBEP_PCI_UNCORE_R3QPI,
 };
 
-static struct intel_uncore_type *snbep_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snbep_pci_uncores[] = {
 	[SNBEP_PCI_UNCORE_HA]		= &snbep_uncore_ha,
 	[SNBEP_PCI_UNCORE_IMC]		= &snbep_uncore_imc,
 	[SNBEP_PCI_UNCORE_QPI]		= &snbep_uncore_qpi,
@@ -1495,7 +1503,8 @@ static int snbep_pci2phy_map_init(int devid, int nodeid_loc, int idmap_loc, bool
 		raw_spin_unlock(&pci2phy_map_lock);
 	}
 
-	pci_dev_put(ubox_dev);
+	if (ubox_dev)
+		pci_dev_put(ubox_dev);
 
 	return pcibios_err_to_errno(err);
 }
@@ -1558,7 +1567,7 @@ static struct intel_uncore_ops ivbep_uncore_pci_ops = {
 	.ops		= &ivbep_uncore_pci_ops,			\
 	.format_group	= &ivbep_uncore_format_group
 
-static struct attribute *ivbep_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable ivbep_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1567,7 +1576,7 @@ static struct attribute *ivbep_uncore_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *ivbep_uncore_ubox_formats_attr[] = {
+static struct attribute *__safec_nullable ivbep_uncore_ubox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1576,7 +1585,7 @@ static struct attribute *ivbep_uncore_ubox_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *ivbep_uncore_cbox_formats_attr[] = {
+static struct attribute *__safec_nullable ivbep_uncore_cbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1593,7 +1602,7 @@ static struct attribute *ivbep_uncore_cbox_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *ivbep_uncore_pcu_formats_attr[] = {
+static struct attribute *__safec_nullable ivbep_uncore_pcu_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_occ_sel.attr,
 	&format_attr_edge.attr,
@@ -1607,7 +1616,7 @@ static struct attribute *ivbep_uncore_pcu_formats_attr[] = {
 	NULL,
 };
 
-static struct attribute *ivbep_uncore_qpi_formats_attr[] = {
+static struct attribute *__safec_nullable ivbep_uncore_qpi_formats_attr[] = {
 	&format_attr_event_ext.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1736,7 +1745,7 @@ static u64 ivbep_cbox_filter_mask(int fields)
 	return mask;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 ivbep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	return __snbep_cbox_get_constraint(box, event, ivbep_cbox_filter_mask);
@@ -1744,7 +1753,7 @@ ivbep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event
 
 static int ivbep_cbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	struct extra_reg *er;
 	int idx = 0;
 
@@ -1766,7 +1775,7 @@ static int ivbep_cbox_hw_config(struct intel_uncore_box *box, struct perf_event 
 static void ivbep_cbox_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE) {
 		u64 filter = uncore_shared_reg_config(box, 0);
@@ -1826,7 +1835,7 @@ static struct intel_uncore_type ivbep_uncore_pcu = {
 	.format_group		= &ivbep_uncore_pcu_format_group,
 };
 
-static struct intel_uncore_type *ivbep_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable ivbep_msr_uncores[] = {
 	&ivbep_uncore_ubox,
 	&ivbep_uncore_cbox,
 	&ivbep_uncore_pcu,
@@ -1887,8 +1896,11 @@ static u64 ivbep_uncore_irp_read_counter(struct intel_uncore_box *box, struct pe
 	struct hw_perf_event *hwc = &event->hw;
 	u64 count = 0;
 
-	pci_read_config_dword(pdev, ivbep_uncore_irp_ctrs[hwc->idx], (u32 *)&count);
-	pci_read_config_dword(pdev, ivbep_uncore_irp_ctrs[hwc->idx] + 4, (u32 *)&count + 1);
+	u32 lo = 0, hi = 0;
+
+	pci_read_config_dword(pdev, ivbep_uncore_irp_ctrs[hwc->idx], &lo);
+	pci_read_config_dword(pdev, ivbep_uncore_irp_ctrs[hwc->idx] + 4, &hi);
+	count = ((u64)hi << 32) | lo;
 
 	return count;
 }
@@ -1966,7 +1978,7 @@ enum {
 	IVBEP_PCI_UNCORE_R3QPI,
 };
 
-static struct intel_uncore_type *ivbep_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable ivbep_pci_uncores[] = {
 	[IVBEP_PCI_UNCORE_HA]	= &ivbep_uncore_ha,
 	[IVBEP_PCI_UNCORE_IMC]	= &ivbep_uncore_imc,
 	[IVBEP_PCI_UNCORE_IRP]	= &ivbep_uncore_irp,
@@ -2079,7 +2091,7 @@ int ivbep_uncore_pci_init(void)
 /* end of IvyTown uncore support */
 
 /* KNL uncore support */
-static struct attribute *knl_uncore_ubox_formats_attr[] = {
+static struct attribute *__safec_nullable knl_uncore_ubox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -2109,7 +2121,7 @@ static struct intel_uncore_type knl_uncore_ubox = {
 	.format_group		= &knl_uncore_ubox_format_group,
 };
 
-static struct attribute *knl_uncore_cha_formats_attr[] = {
+static struct attribute *__safec_nullable knl_uncore_cha_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_qor.attr,
@@ -2163,7 +2175,7 @@ static u64 knl_cha_filter_mask(int fields)
 	return mask;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 knl_cha_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	return __snbep_cbox_get_constraint(box, event, knl_cha_filter_mask);
@@ -2172,7 +2184,7 @@ knl_cha_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 static int knl_cha_hw_config(struct intel_uncore_box *box,
 			     struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	struct extra_reg *er;
 	int idx = 0;
 
@@ -2226,7 +2238,7 @@ static struct intel_uncore_type knl_uncore_cha = {
 	.format_group		= &knl_uncore_cha_format_group,
 };
 
-static struct attribute *knl_uncore_pcu_formats_attr[] = {
+static struct attribute *__safec_nullable knl_uncore_pcu_formats_attr[] = {
 	&format_attr_event2.attr,
 	&format_attr_use_occ_ctr.attr,
 	&format_attr_occ_sel.attr,
@@ -2257,7 +2269,7 @@ static struct intel_uncore_type knl_uncore_pcu = {
 	.format_group		= &knl_uncore_pcu_format_group,
 };
 
-static struct intel_uncore_type *knl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable knl_msr_uncores[] = {
 	&knl_uncore_ubox,
 	&knl_uncore_cha,
 	&knl_uncore_pcu,
@@ -2379,7 +2391,7 @@ static struct intel_uncore_type knl_uncore_m2pcie = {
 	SNBEP_UNCORE_PCI_COMMON_INIT(),
 };
 
-static struct attribute *knl_uncore_irp_formats_attr[] = {
+static struct attribute *__safec_nullable knl_uncore_irp_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_qor.attr,
@@ -2416,7 +2428,7 @@ enum {
 	KNL_PCI_UNCORE_IRP,
 };
 
-static struct intel_uncore_type *knl_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable knl_pci_uncores[] = {
 	[KNL_PCI_UNCORE_MC_UCLK]	= &knl_uncore_imc_uclk,
 	[KNL_PCI_UNCORE_MC_DCLK]	= &knl_uncore_imc_dclk,
 	[KNL_PCI_UNCORE_EDC_UCLK]	= &knl_uncore_edc_uclk,
@@ -2576,7 +2588,7 @@ int knl_uncore_pci_init(void)
 /* end of KNL uncore support */
 
 /* Haswell-EP uncore support */
-static struct attribute *hswep_uncore_ubox_formats_attr[] = {
+static struct attribute *__safec_nullable hswep_uncore_ubox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -2594,7 +2606,7 @@ static const struct attribute_group hswep_uncore_ubox_format_group = {
 
 static int hswep_ubox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	reg1->reg = HSWEP_U_MSR_PMON_FILTER;
 	reg1->config = event->attr.config1 & HSWEP_U_MSR_PMON_BOX_FILTER_MASK;
 	reg1->idx = 0;
@@ -2624,7 +2636,7 @@ static struct intel_uncore_type hswep_uncore_ubox = {
 	.format_group		= &hswep_uncore_ubox_format_group,
 };
 
-static struct attribute *hswep_uncore_cbox_formats_attr[] = {
+static struct attribute *__safec_nullable hswep_uncore_cbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -2719,7 +2731,7 @@ static u64 hswep_cbox_filter_mask(int fields)
 	return mask;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 hswep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	return __snbep_cbox_get_constraint(box, event, hswep_cbox_filter_mask);
@@ -2727,7 +2739,7 @@ hswep_cbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event
 
 static int hswep_cbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	struct extra_reg *er;
 	int idx = 0;
 
@@ -2750,7 +2762,7 @@ static void hswep_cbox_enable_event(struct intel_uncore_box *box,
 				  struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE) {
 		u64 filter = uncore_shared_reg_config(box, 0);
@@ -2797,11 +2809,11 @@ static int hswep_uncore_sbox_msr_init_box(struct intel_uncore_box *box)
 	unsigned msr = uncore_msr_box_ctl(box);
 
 	if (msr) {
-		u64 init = SNBEP_PMON_BOX_CTL_INT;
+		unsigned long init = SNBEP_PMON_BOX_CTL_INT;
 		u64 flags = 0;
 		int i;
 
-		for_each_set_bit(i, (unsigned long *)&init, 64) {
+		for_each_set_bit(i, &init, 64) {
 			flags |= (1ULL << i);
 			wrmsrq(msr, flags);
 		}
@@ -2815,7 +2827,7 @@ static struct intel_uncore_ops hswep_uncore_sbox_msr_ops = {
 	.init_box		= hswep_uncore_sbox_msr_init_box
 };
 
-static struct attribute *hswep_uncore_sbox_formats_attr[] = {
+static struct attribute *__safec_nullable hswep_uncore_sbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -2847,7 +2859,7 @@ static struct intel_uncore_type hswep_uncore_sbox = {
 static int hswep_pcu_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 	int ev_sel = hwc->config & SNBEP_PMON_CTL_EV_SEL_MASK;
 
 	if (ev_sel >= 0xb && ev_sel <= 0xe) {
@@ -2879,7 +2891,7 @@ static struct intel_uncore_type hswep_uncore_pcu = {
 	.format_group		= &snbep_uncore_pcu_format_group,
 };
 
-static struct intel_uncore_type *hswep_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable hswep_msr_uncores[] = {
 	&hswep_uncore_ubox,
 	&hswep_uncore_cbox,
 	&hswep_uncore_sbox,
@@ -2958,8 +2970,11 @@ static u64 hswep_uncore_irp_read_counter(struct intel_uncore_box *box, struct pe
 	struct hw_perf_event *hwc = &event->hw;
 	u64 count = 0;
 
-	pci_read_config_dword(pdev, hswep_uncore_irp_ctrs[hwc->idx], (u32 *)&count);
-	pci_read_config_dword(pdev, hswep_uncore_irp_ctrs[hwc->idx] + 4, (u32 *)&count + 1);
+	u32 lo = 0, hi = 0;
+
+	pci_read_config_dword(pdev, hswep_uncore_irp_ctrs[hwc->idx], &lo);
+	pci_read_config_dword(pdev, hswep_uncore_irp_ctrs[hwc->idx] + 4, &hi);
+	count = ((u64)hi << 32) | lo;
 
 	return count;
 }
@@ -3054,7 +3069,7 @@ enum {
 	HSWEP_PCI_UNCORE_R3QPI,
 };
 
-static struct intel_uncore_type *hswep_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable hswep_pci_uncores[] = {
 	[HSWEP_PCI_UNCORE_HA]	= &hswep_uncore_ha,
 	[HSWEP_PCI_UNCORE_IMC]	= &hswep_uncore_imc,
 	[HSWEP_PCI_UNCORE_IRP]	= &hswep_uncore_irp,
@@ -3224,7 +3239,7 @@ static struct intel_uncore_type bdx_uncore_sbox = {
 
 #define BDX_MSR_UNCORE_SBOX	3
 
-static struct intel_uncore_type *bdx_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable bdx_msr_uncores[] = {
 	&bdx_uncore_ubox,
 	&bdx_uncore_cbox,
 	&hswep_uncore_pcu,
@@ -3248,7 +3263,9 @@ void bdx_uncore_cpu_init(void)
 
 	/* Detect systems with no SBOXes */
 	if (boot_cpu_data.x86_vfm == INTEL_BROADWELL_D || hswep_has_limit_sbox(BDX_PCU_DID))
-		uncore_msr_uncores[BDX_MSR_UNCORE_SBOX] = NULL;
+		__unsafe {
+			((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncore_msr_uncores)[BDX_MSR_UNCORE_SBOX] = NULL;
+		}
 
 	hswep_uncore_pcu.constraints = bdx_uncore_pcu_constraints;
 }
@@ -3354,7 +3371,7 @@ enum {
 	BDX_PCI_UNCORE_R3QPI,
 };
 
-static struct intel_uncore_type *bdx_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable bdx_pci_uncores[] = {
 	[BDX_PCI_UNCORE_HA]	= &bdx_uncore_ha,
 	[BDX_PCI_UNCORE_IMC]	= &bdx_uncore_imc,
 	[BDX_PCI_UNCORE_IRP]	= &bdx_uncore_irp,
@@ -3490,7 +3507,7 @@ static struct intel_uncore_type skx_uncore_ubox = {
 	.format_group		= &ivbep_uncore_ubox_format_group,
 };
 
-static struct attribute *skx_uncore_cha_formats_attr[] = {
+static struct attribute *__safec_nullable skx_uncore_cha_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -3559,7 +3576,7 @@ static u64 skx_cha_filter_mask(int fields)
 	return mask;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 skx_cha_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	return __snbep_cbox_get_constraint(box, event, skx_cha_filter_mask);
@@ -3567,7 +3584,7 @@ skx_cha_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 
 static int skx_cha_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	struct extra_reg *er;
 	int idx = 0;
 	/* Any of the CHA events may be filtered by Thread/Core-ID.*/
@@ -3617,7 +3634,7 @@ static struct intel_uncore_type skx_uncore_chabox = {
 	.format_group		= &skx_uncore_chabox_format_group,
 };
 
-static struct attribute *skx_uncore_iio_formats_attr[] = {
+static struct attribute *__safec_nullable skx_uncore_iio_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -3660,13 +3677,23 @@ static struct intel_uncore_ops skx_uncore_iio_ops = {
 	.read_counter		= uncore_msr_read_counter,
 };
 
-static struct intel_uncore_topology *pmu_topology(struct intel_uncore_pmu *pmu, int die)
+static struct intel_uncore_topology *__safec_nullable pmu_topology(struct intel_uncore_pmu *pmu, int die)
 {
+	struct intel_uncore_topology *__safec_nullable *__unsafe_indexable topo;
+	struct intel_uncore_topology *__unsafe_indexable row;
 	int idx;
 
-	for (idx = 0; idx < pmu->type->num_boxes; idx++) {
-		if (pmu->type->topology[die][idx].pmu_idx == pmu->pmu_idx)
-			return &pmu->type->topology[die][idx];
+	if (!pmu->type->topology)
+		return NULL;
+	__unsafe {
+		topo = (struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)pmu->type->topology;
+		row = (struct intel_uncore_topology *__unsafe_indexable)topo[die];
+		if (!row)
+			return NULL;
+		for (idx = 0; idx < pmu->type->num_boxes; idx++) {
+			if (row[idx].pmu_idx == pmu->pmu_idx)
+				return __unsafe_forge_single(struct intel_uncore_topology *, &row[idx]);
+		}
 	}
 
 	return NULL;
@@ -3678,8 +3705,11 @@ pmu_iio_mapping_visible(struct kobject *kobj, struct attribute *attr,
 {
 	struct intel_uncore_pmu *pmu = dev_to_uncore_pmu(kobj_to_dev(kobj));
 	struct intel_uncore_topology *pmut = pmu_topology(pmu, die);
+	bool no_bus = false;
 
-	return (pmut && !pmut->iio->pci_bus_no && pmu->pmu_idx != zero_bus_pmu) ? 0 : attr->mode;
+	if (pmut)
+		__unsafe { no_bus = !pmut->iio->pci_bus_no; }
+	return (pmut && no_bus && pmu->pmu_idx != zero_bus_pmu) ? 0 : attr->mode;
 }
 
 static umode_t
@@ -3696,9 +3726,15 @@ static ssize_t skx_iio_mapping_show(struct device *dev,
 	struct dev_ext_attribute *ea = to_dev_ext_attribute(attr);
 	long die = (long)ea->var;
 	struct intel_uncore_topology *pmut = pmu_topology(pmu, die);
+	int seg = 0, bus = 0;
 
-	return sprintf(buf, "%04x:%02x\n", pmut ? pmut->iio->segment : 0,
-					   pmut ? pmut->iio->pci_bus_no : 0);
+	if (pmut) {
+		__unsafe {
+			seg = pmut->iio->segment;
+			bus = pmut->iio->pci_bus_no;
+		}
+	}
+	return sprintf(buf, "%04x:%02x\n", seg, bus);
 }
 
 static int skx_msr_cpu_bus_read(int cpu, u64 *topology)
@@ -3721,14 +3757,14 @@ enum {
 };
 
 static const size_t topology_size[TOPOLOGY_MAX] = {
-	sizeof(*((struct intel_uncore_topology *)NULL)->iio),
-	sizeof(*((struct intel_uncore_topology *)NULL)->upi)
+	sizeof(struct uncore_iio_topology),
+	sizeof(struct uncore_upi_topology)
 };
 
 static int pmu_alloc_topology(struct intel_uncore_type *type, int topology_type)
 {
 	int die, idx;
-	struct intel_uncore_topology **topology;
+	struct intel_uncore_topology *__safec_nullable *__bidi_indexable topology;
 
 	if (!type->num_boxes)
 		return -EPERM;
@@ -3738,14 +3774,18 @@ static int pmu_alloc_topology(struct intel_uncore_type *type, int topology_type)
 		goto err;
 
 	for (die = 0; die < uncore_max_dies(); die++) {
-		topology[die] = kzalloc_objs(**topology, type->num_boxes);
-		if (!topology[die])
+		struct intel_uncore_topology *__bidi_indexable row;
+
+		row = kzalloc_objs(**topology, type->num_boxes);
+		topology[die] = row;
+		if (!row)
 			goto clear;
 		for (idx = 0; idx < type->num_boxes; idx++) {
-			topology[die][idx].untyped = kcalloc(type->num_boxes,
-							     topology_size[topology_type],
-							     GFP_KERNEL);
-			if (!topology[die][idx].untyped)
+			void *__single p = kcalloc(type->num_boxes,
+					  topology_size[topology_type],
+					  GFP_KERNEL);
+			__unsafe { row[idx].untyped = p; }
+			if (!p)
 				goto clear;
 		}
 	}
@@ -3755,9 +3795,14 @@ static int pmu_alloc_topology(struct intel_uncore_type *type, int topology_type)
 	return 0;
 clear:
 	for (; die >= 0; die--) {
-		for (idx = 0; idx < type->num_boxes; idx++)
-			kfree(topology[die][idx].untyped);
-		kfree(topology[die]);
+		struct intel_uncore_topology *__unsafe_indexable row;
+
+		__unsafe { row = (struct intel_uncore_topology *__unsafe_indexable)topology[die]; }
+		if (row) {
+			for (idx = 0; idx < type->num_boxes; idx++)
+				__unsafe { kfree(row[idx].untyped); }
+			kfree(topology[die]);
+		}
 	}
 	kfree(topology);
 err:
@@ -3769,10 +3814,19 @@ static void pmu_free_topology(struct intel_uncore_type *type)
 	int die, idx;
 
 	if (type->topology) {
-		for (die = 0; die < uncore_max_dies(); die++) {
-			for (idx = 0; idx < type->num_boxes; idx++)
-				kfree(type->topology[die][idx].untyped);
-			kfree(type->topology[die]);
+		struct intel_uncore_topology *__safec_nullable *__unsafe_indexable topo;
+
+		__unsafe {
+			topo = (struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)type->topology;
+			for (die = 0; die < uncore_max_dies(); die++) {
+				struct intel_uncore_topology *__unsafe_indexable row =
+					(struct intel_uncore_topology *__unsafe_indexable)topo[die];
+				if (row) {
+					for (idx = 0; idx < type->num_boxes; idx++)
+						kfree(row[idx].untyped);
+					kfree(topo[die]);
+				}
+			}
 		}
 		kfree(type->topology);
 		type->topology = NULL;
@@ -3815,11 +3869,20 @@ static int skx_iio_topology_cb(struct intel_uncore_type *type, int segment,
 	int idx;
 	struct intel_uncore_topology *t;
 
-	for (idx = 0; idx < type->num_boxes; idx++) {
-		t = &type->topology[die][idx];
-		t->pmu_idx = idx;
-		t->iio->segment = segment;
-		t->iio->pci_bus_no = (cpu_bus_msr >> (idx * BUS_NUM_STRIDE)) & 0xff;
+	struct intel_uncore_topology *__unsafe_indexable row;
+
+	if (!type->topology)
+		return -ENODEV;
+	__unsafe {
+		row = (struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)type->topology)[die];
+		if (!row)
+			return -ENODEV;
+		for (idx = 0; idx < type->num_boxes; idx++) {
+			t = __unsafe_forge_single(struct intel_uncore_topology *, &row[idx]);
+			t->pmu_idx = idx;
+			t->iio->segment = segment;
+			t->iio->pci_bus_no = (cpu_bus_msr >> (idx * BUS_NUM_STRIDE)) & 0xff;
+		}
 	}
 
 	return 0;
@@ -3834,22 +3897,28 @@ static struct attribute_group skx_iio_mapping_group = {
 	.is_visible	= skx_iio_mapping_visible,
 };
 
-static const struct attribute_group *skx_iio_attr_update[] = {
+static const struct attribute_group *__safec_nullable skx_iio_attr_update[] = {
 	&skx_iio_mapping_group,
 	NULL,
 };
 
-static void pmu_clear_mapping_attr(const struct attribute_group **groups,
+static void pmu_clear_mapping_attr(const struct attribute_group *__safec_nullable *__safec_nullable groups,
 				   struct attribute_group *ag)
 {
+	const struct attribute_group *__safec_nullable *__unsafe_indexable g;
 	int i;
 
-	for (i = 0; groups[i]; i++) {
-		if (groups[i] == ag) {
-			for (i++; groups[i]; i++)
-				groups[i - 1] = groups[i];
-			groups[i - 1] = NULL;
-			break;
+	if (!groups)
+		return;
+	__unsafe {
+		g = (const struct attribute_group *__safec_nullable *__unsafe_indexable)groups;
+		for (i = 0; g[i]; i++) {
+			if (g[i] == ag) {
+				for (i++; g[i]; i++)
+					g[i - 1] = g[i];
+				g[i - 1] = NULL;
+				break;
+			}
 		}
 	}
 }
@@ -3885,21 +3954,23 @@ pmu_set_mapping(struct intel_uncore_type *type, struct attribute_group *ag,
 	for (die = 0; die < uncore_max_dies(); die++) {
 		snprintf(buf, sizeof(buf), "die%ld", die);
 		sysfs_attr_init(&eas[die].attr.attr);
-		eas[die].attr.attr.name = kstrdup(buf, GFP_KERNEL);
+		__unsafe {
+			eas[die].attr.attr.name = __unsafe_forge_null_terminated(const char *, kstrdup(buf, GFP_KERNEL));
+		}
 		if (!eas[die].attr.attr.name)
 			goto err;
 		eas[die].attr.attr.mode = 0444;
 		eas[die].attr.show = show;
 		eas[die].attr.store = NULL;
-		eas[die].var = (void *)die;
+		__unsafe { eas[die].var = __unsafe_forge_single(void *, die); }
 		attrs[die] = &eas[die].attr.attr;
 	}
-	ag->attrs = attrs;
+	__unsafe { ag->attrs = (struct attribute **)attrs; }
 
 	return;
 err:
 	for (; die >= 0; die--)
-		kfree(eas[die].attr.attr.name);
+		__unsafe { kfree(__unsafe_null_terminated_to_indexable(eas[die].attr.attr.name)); }
 	kfree(eas);
 clear_attrs:
 	kfree(attrs);
@@ -3912,16 +3983,19 @@ clear_attr_update:
 static void
 pmu_cleanup_mapping(struct intel_uncore_type *type, struct attribute_group *ag)
 {
-	struct attribute **attr = ag->attrs;
+	struct attribute *__safec_nullable *__unsafe_indexable attr;
 
-	if (!attr)
-		return;
+	__unsafe {
+		attr = (struct attribute *__safec_nullable *__unsafe_indexable)ag->attrs;
+		if (!attr)
+			return;
 
-	for (; *attr; attr++)
-		kfree((*attr)->name);
-	kfree(attr_to_ext_attr(*ag->attrs));
-	kfree(ag->attrs);
-	ag->attrs = NULL;
+		for (; *attr; attr++)
+			kfree(__unsafe_null_terminated_to_indexable((*attr)->name));
+		kfree(attr_to_ext_attr(*(struct attribute *__safec_nullable *__unsafe_indexable)ag->attrs));
+		kfree(ag->attrs);
+		ag->attrs = NULL;
+	}
 	pmu_free_topology(type);
 }
 
@@ -4011,7 +4085,7 @@ static struct intel_uncore_ops skx_uncore_iio_freerunning_ops = {
 	.hw_config		= uncore_freerunning_hw_config,
 };
 
-static struct attribute *skx_uncore_iio_freerunning_formats_attr[] = {
+static struct attribute *__safec_nullable skx_uncore_iio_freerunning_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	NULL,
@@ -4033,7 +4107,7 @@ static struct intel_uncore_type skx_uncore_iio_free_running = {
 	.format_group		= &skx_uncore_iio_freerunning_format_group,
 };
 
-static struct attribute *skx_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable skx_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -4061,7 +4135,7 @@ static struct intel_uncore_type skx_uncore_irp = {
 	.format_group		= &skx_uncore_format_group,
 };
 
-static struct attribute *skx_uncore_pcu_formats_attr[] = {
+static struct attribute *__safec_nullable skx_uncore_pcu_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -4102,7 +4176,7 @@ static struct intel_uncore_type skx_uncore_pcu = {
 	.format_group		= &skx_uncore_pcu_format_group,
 };
 
-static struct intel_uncore_type *skx_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable skx_msr_uncores[] = {
 	&skx_uncore_ubox,
 	&skx_uncore_chabox,
 	&skx_uncore_iio,
@@ -4131,7 +4205,8 @@ static int skx_count_chabox(void)
 	pci_read_config_dword(dev, SKX_CAPID6, &val);
 	val &= SKX_CHA_BIT_MASK;
 out:
-	pci_dev_put(dev);
+	if (dev)
+		pci_dev_put(dev);
 	return hweight32(val);
 }
 
@@ -4158,7 +4233,7 @@ static struct intel_uncore_type skx_uncore_imc = {
 	.format_group	= &skx_uncore_format_group,
 };
 
-static struct attribute *skx_upi_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable skx_upi_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext.attr,
 	&format_attr_edge.attr,
@@ -4194,8 +4269,14 @@ static umode_t
 skx_upi_mapping_visible(struct kobject *kobj, struct attribute *attr, int die)
 {
 	struct intel_uncore_pmu *pmu = dev_to_uncore_pmu(kobj_to_dev(kobj));
+	int enabled = 0;
 
-	return pmu->type->topology[die][pmu->pmu_idx].upi->enabled ? attr->mode : 0;
+	__unsafe {
+		struct intel_uncore_topology *__unsafe_indexable row =
+			(struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)pmu->type->topology)[die];
+		enabled = row[pmu->pmu_idx].upi->enabled;
+	}
+	return enabled ? attr->mode : 0;
 }
 
 static ssize_t skx_upi_mapping_show(struct device *dev,
@@ -4204,8 +4285,13 @@ static ssize_t skx_upi_mapping_show(struct device *dev,
 	struct intel_uncore_pmu *pmu = dev_to_uncore_pmu(dev);
 	struct dev_ext_attribute *ea = to_dev_ext_attribute(attr);
 	long die = (long)ea->var;
-	struct uncore_upi_topology *upi = pmu->type->topology[die][pmu->pmu_idx].upi;
+	struct uncore_upi_topology *upi;
 
+	__unsafe {
+		struct intel_uncore_topology *__unsafe_indexable row =
+			(struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)pmu->type->topology)[die];
+		upi = row[pmu->pmu_idx].upi;
+	}
 	return sysfs_emit(buf, "upi_%d,die_%d\n", upi->pmu_idx_to, upi->die_to);
 }
 
@@ -4234,7 +4320,9 @@ static int upi_fill_topology(struct pci_dev *dev, struct intel_uncore_topology *
 {
 	int ret;
 	u32 upi_conf;
-	struct uncore_upi_topology *upi = tp->upi;
+	struct uncore_upi_topology *upi;
+
+	__unsafe { upi = tp->upi; }
 
 	tp->pmu_idx = pmu_idx;
 	ret = pci_read_config_dword(dev, SKX_KTIPCSTS_OFFSET, &upi_conf);
@@ -4267,7 +4355,11 @@ static int skx_upi_topology_cb(struct intel_uncore_type *type, int segment,
 	u8 bus = cpu_bus_msr >> (3 * BUS_NUM_STRIDE);
 
 	for (idx = 0; idx < type->num_boxes; idx++) {
-		upi = &type->topology[die][idx];
+		__unsafe {
+			struct intel_uncore_topology *__unsafe_indexable row =
+				(struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)type->topology)[die];
+			upi = __unsafe_forge_single(struct intel_uncore_topology *, &row[idx]);
+		}
 		devfn = PCI_DEVFN(SKX_UPI_REGS_ADDR_DEVICE_LINK0 + idx,
 				  SKX_UPI_REGS_ADDR_FUNCTION);
 		dev = pci_get_domain_bus_and_slot(segment, bus, devfn);
@@ -4295,7 +4387,7 @@ static struct attribute_group skx_upi_mapping_group = {
 	.is_visible	= skx_upi_mapping_visible,
 };
 
-static const struct attribute_group *skx_upi_attr_update[] = {
+static const struct attribute_group *__safec_nullable skx_upi_attr_update[] = {
 	&skx_upi_mapping_group,
 	NULL
 };
@@ -4413,7 +4505,7 @@ enum {
 	SKX_PCI_UNCORE_M3UPI,
 };
 
-static struct intel_uncore_type *skx_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable skx_pci_uncores[] = {
 	[SKX_PCI_UNCORE_IMC]	= &skx_uncore_imc,
 	[SKX_PCI_UNCORE_M2M]	= &skx_uncore_m2m,
 	[SKX_PCI_UNCORE_UPI]	= &skx_uncore_upi,
@@ -4536,7 +4628,7 @@ static struct intel_uncore_type snr_uncore_ubox = {
 	.format_group		= &ivbep_uncore_format_group,
 };
 
-static struct attribute *snr_uncore_cha_formats_attr[] = {
+static struct attribute *__safec_nullable snr_uncore_cha_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext2.attr,
 	&format_attr_edge.attr,
@@ -4553,7 +4645,7 @@ static const struct attribute_group snr_uncore_chabox_format_group = {
 
 static int snr_cha_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 
 	reg1->reg = SNR_C0_MSR_PMON_BOX_FILTER0 +
 		    box->pmu->type->msr_offset * box->pmu->pmu_idx;
@@ -4567,7 +4659,7 @@ static void snr_cha_enable_event(struct intel_uncore_box *box,
 				   struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE)
 		wrmsrq(reg1->reg, reg1->config);
@@ -4600,7 +4692,7 @@ static struct intel_uncore_type snr_uncore_chabox = {
 	.format_group		= &snr_uncore_chabox_format_group,
 };
 
-static struct attribute *snr_uncore_iio_formats_attr[] = {
+static struct attribute *__safec_nullable snr_uncore_iio_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -4627,7 +4719,7 @@ static struct attribute_group snr_iio_mapping_group = {
 	.is_visible	= snr_iio_mapping_visible,
 };
 
-static const struct attribute_group *snr_iio_attr_update[] = {
+static const struct attribute_group *__safec_nullable snr_iio_attr_update[] = {
 	&snr_iio_mapping_group,
 	NULL,
 };
@@ -4653,14 +4745,18 @@ static int sad_cfg_iio_topology(struct intel_uncore_type *type, u8 *sad_pmon_map
 		}
 
 		/* Convert stack id from SAD_CONTROL to PMON notation. */
-		stack_id = sad_pmon_mapping[stack_id];
-
-		type->topology[die][stack_id].iio->segment = pci_domain_nr(dev->bus);
-		type->topology[die][stack_id].pmu_idx = stack_id;
-		type->topology[die][stack_id].iio->pci_bus_no = dev->bus->number;
+		__unsafe {
+			stack_id = ((int *__unsafe_indexable)sad_pmon_mapping)[stack_id];
+			struct intel_uncore_topology *__unsafe_indexable row =
+				(struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)type->topology)[die];
+			row[stack_id].iio->segment = pci_domain_nr(dev->bus);
+			row[stack_id].pmu_idx = stack_id;
+			row[stack_id].iio->pci_bus_no = dev->bus->number;
+		}
 	}
 
-	pci_dev_put(dev);
+	if (dev)
+		pci_dev_put(dev);
 
 	return ret;
 }
@@ -4757,7 +4853,7 @@ static struct intel_uncore_type snr_uncore_m2pcie = {
 static int snr_pcu_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 	int ev_sel = hwc->config & SNBEP_PMON_CTL_EV_SEL_MASK;
 
 	if (ev_sel >= 0xb && ev_sel <= 0xe) {
@@ -4827,7 +4923,7 @@ static struct intel_uncore_type snr_uncore_iio_free_running = {
 	.format_group		= &skx_uncore_iio_freerunning_format_group,
 };
 
-static struct intel_uncore_type *snr_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snr_msr_uncores[] = {
 	&snr_uncore_ubox,
 	&snr_uncore_chabox,
 	&snr_uncore_iio,
@@ -4861,7 +4957,7 @@ static struct intel_uncore_ops snr_m2m_uncore_pci_ops = {
 	.read_counter	= snbep_uncore_pci_read_counter,
 };
 
-static struct attribute *snr_m2m_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable snr_m2m_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext3.attr,
 	&format_attr_edge.attr,
@@ -4926,7 +5022,7 @@ enum {
 	SNR_PCI_UNCORE_PCIE3,
 };
 
-static struct intel_uncore_type *snr_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snr_pci_uncores[] = {
 	[SNR_PCI_UNCORE_M2M]		= &snr_uncore_m2m,
 	[SNR_PCI_UNCORE_PCIE3]		= &snr_uncore_pcie3,
 	NULL,
@@ -4975,7 +5071,7 @@ int snr_uncore_pci_init(void)
 
 #define SNR_MC_DEVICE_ID	0x3451
 
-static struct pci_dev *snr_uncore_get_mc_dev(unsigned int device, int id)
+static struct pci_dev *__safec_nullable snr_uncore_get_mc_dev(unsigned int device, int id)
 {
 	struct pci_dev *mc_dev = NULL;
 	int pkg;
@@ -5029,7 +5125,7 @@ static int __snr_uncore_mmio_init_box(struct intel_uncore_box *box,
 	int ret;
 
 	ret = snr_uncore_mmio_map(box, box_ctl, mem_offset, device);
-	if (!ret)
+	if (!ret && box->io_addr)
 		writel(IVBEP_PMON_BOX_CTL_INT, box->io_addr);
 
 	return ret;
@@ -5078,7 +5174,7 @@ static void snr_uncore_mmio_enable_event(struct intel_uncore_box *box,
 		return;
 
 	writel(hwc->config | SNBEP_PMON_CTL_EN,
-	       box->io_addr + hwc->config_base);
+	       uncore_io_ptr(box->io_addr, hwc->config_base));
 }
 
 static void snr_uncore_mmio_disable_event(struct intel_uncore_box *box,
@@ -5092,7 +5188,7 @@ static void snr_uncore_mmio_disable_event(struct intel_uncore_box *box,
 	if (!uncore_mmio_is_valid_offset(box, hwc->config_base))
 		return;
 
-	writel(hwc->config, box->io_addr + hwc->config_base);
+	writel(hwc->config, uncore_io_ptr(box->io_addr, hwc->config_base));
 }
 
 static struct intel_uncore_ops snr_uncore_mmio_ops = {
@@ -5174,7 +5270,7 @@ static struct intel_uncore_type snr_uncore_imc_free_running = {
 	.format_group		= &skx_uncore_iio_freerunning_format_group,
 };
 
-static struct intel_uncore_type *snr_mmio_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snr_mmio_uncores[] = {
 	&snr_uncore_imc,
 	&snr_uncore_imc_free_running,
 	NULL,
@@ -5199,7 +5295,7 @@ static u64 icx_cha_msr_offsets[] = {
 
 static int icx_cha_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	bool tie_en = !!(event->hw.config & SNBEP_CBO_PMON_CTL_TID_EN);
 
 	if (tie_en) {
@@ -5263,7 +5359,7 @@ static struct attribute_group icx_iio_mapping_group = {
 	.is_visible	= icx_iio_mapping_visible,
 };
 
-static const struct attribute_group *icx_iio_attr_update[] = {
+static const struct attribute_group *__safec_nullable icx_iio_attr_update[] = {
 	&icx_iio_mapping_group,
 	NULL,
 };
@@ -5396,7 +5492,7 @@ static struct intel_uncore_type icx_uncore_iio_free_running = {
 	.format_group		= &skx_uncore_iio_freerunning_format_group,
 };
 
-static struct intel_uncore_type *icx_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable icx_msr_uncores[] = {
 	&skx_uncore_ubox,
 	&icx_uncore_chabox,
 	&icx_uncore_iio,
@@ -5423,10 +5519,16 @@ static u64 icx_count_chabox(void)
 	if (!dev)
 		goto out;
 
-	pci_read_config_dword(dev, ICX_CAPID6, (u32 *)&caps);
-	pci_read_config_dword(dev, ICX_CAPID7, (u32 *)&caps + 1);
+	{
+		u32 lo = 0, hi = 0;
+
+		pci_read_config_dword(dev, ICX_CAPID6, &lo);
+		pci_read_config_dword(dev, ICX_CAPID7, &hi);
+		caps = ((u64)hi << 32) | lo;
+	}
 out:
-	pci_dev_put(dev);
+	if (dev)
+		pci_dev_put(dev);
 	return hweight64(caps);
 }
 
@@ -5454,7 +5556,7 @@ static struct intel_uncore_type icx_uncore_m2m = {
 	.format_group	= &snr_m2m_uncore_format_group,
 };
 
-static struct attribute *icx_upi_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable icx_upi_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext4.attr,
 	&format_attr_edge.attr,
@@ -5497,7 +5599,11 @@ static int discover_upi_topology(struct intel_uncore_type *type, int ubox_did, i
 			goto err;
 		}
 		for (idx = 0; idx < type->num_boxes; idx++) {
-			upi = &type->topology[lgc_pkg][idx];
+			__unsafe {
+				struct intel_uncore_topology *__unsafe_indexable row =
+					(struct intel_uncore_topology *__unsafe_indexable)((struct intel_uncore_topology *__safec_nullable *__unsafe_indexable)type->topology)[lgc_pkg];
+				upi = __unsafe_forge_single(struct intel_uncore_topology *, &row[idx]);
+			}
 			devfn = PCI_DEVFN(dev_link0 + idx, ICX_UPI_REGS_ADDR_FUNCTION);
 			dev = pci_get_domain_bus_and_slot(pci_domain_nr(ubox->bus),
 							  ubox->bus->number,
@@ -5511,7 +5617,8 @@ static int discover_upi_topology(struct intel_uncore_type *type, int ubox_did, i
 		}
 	}
 err:
-	pci_dev_put(ubox);
+	if (ubox)
+		pci_dev_put(ubox);
 	return ret;
 }
 
@@ -5524,7 +5631,7 @@ static struct attribute_group icx_upi_mapping_group = {
 	.is_visible	= skx_upi_mapping_visible,
 };
 
-static const struct attribute_group *icx_upi_attr_update[] = {
+static const struct attribute_group *__safec_nullable icx_upi_attr_update[] = {
 	&icx_upi_mapping_group,
 	NULL
 };
@@ -5584,7 +5691,7 @@ enum {
 	ICX_PCI_UNCORE_M3UPI,
 };
 
-static struct intel_uncore_type *icx_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable icx_pci_uncores[] = {
 	[ICX_PCI_UNCORE_M2M]		= &icx_uncore_m2m,
 	[ICX_PCI_UNCORE_UPI]		= &icx_uncore_upi,
 	[ICX_PCI_UNCORE_M3UPI]		= &icx_uncore_m3upi,
@@ -5746,7 +5853,7 @@ static struct intel_uncore_type icx_uncore_imc_free_running = {
 	.format_group		= &skx_uncore_iio_freerunning_format_group,
 };
 
-static struct intel_uncore_type *icx_mmio_uncores[] = {
+static struct intel_uncore_type *__safec_nullable icx_mmio_uncores[] = {
 	&icx_uncore_imc,
 	&icx_uncore_imc_free_running,
 	NULL,
@@ -5765,7 +5872,7 @@ static void spr_uncore_msr_enable_event(struct intel_uncore_box *box,
 					struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE)
 		wrmsrq(reg1->reg, reg1->config);
@@ -5777,7 +5884,7 @@ static void spr_uncore_msr_disable_event(struct intel_uncore_box *box,
 					 struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE)
 		wrmsrq(reg1->reg, 0);
@@ -5787,7 +5894,7 @@ static void spr_uncore_msr_disable_event(struct intel_uncore_box *box,
 
 static int spr_cha_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	bool tie_en = !!(event->hw.config & SPR_CHA_PMON_CTL_TID_EN);
 	struct intel_uncore_type *type = box->pmu->type;
 	int id = intel_uncore_find_discovery_unit_id(type->boxes, -1, box->pmu->pmu_idx);
@@ -5814,7 +5921,7 @@ static struct intel_uncore_ops spr_uncore_chabox_ops = {
 	.put_constraint		= uncore_put_constraint,
 };
 
-static struct attribute *spr_uncore_cha_formats_attr[] = {
+static struct attribute *__safec_nullable spr_uncore_cha_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext5.attr,
 	&format_attr_tid_en2.attr,
@@ -5842,12 +5949,18 @@ static ssize_t alias_show(struct device *dev,
 
 static DEVICE_ATTR_RO(alias);
 
-static struct attribute *uncore_alias_attrs[] = {
+static struct attribute *__safec_nullable uncore_alias_attrs[] = {
 	&dev_attr_alias.attr,
 	NULL
 };
 
-ATTRIBUTE_GROUPS(uncore_alias);
+__unsafe static const struct attribute_group uncore_alias_group = {
+	.attrs = uncore_alias_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable uncore_alias_groups[] = {
+	&uncore_alias_group,
+	NULL,
+};
 
 static struct intel_uncore_type spr_uncore_chabox = {
 	.name			= "cha",
@@ -5869,7 +5982,7 @@ static struct intel_uncore_type spr_uncore_iio = {
 	.constraints		= icx_uncore_iio_constraints,
 };
 
-static struct attribute *spr_uncore_raw_formats_attr[] = {
+static struct attribute *__safec_nullable spr_uncore_raw_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext4.attr,
 	&format_attr_edge.attr,
@@ -5921,9 +6034,9 @@ static void spr_uncore_mmio_enable_event(struct intel_uncore_box *box,
 		return;
 
 	if (uncore_pmc_fixed(hwc->idx))
-		writel(SNBEP_PMON_CTL_EN, box->io_addr + hwc->config_base);
+		writel(SNBEP_PMON_CTL_EN, uncore_io_ptr(box->io_addr, hwc->config_base));
 	else
-		writel(hwc->config, box->io_addr + hwc->config_base);
+		writel(hwc->config, uncore_io_ptr(box->io_addr, hwc->config_base));
 }
 
 static struct intel_uncore_ops spr_uncore_mmio_ops = {
@@ -5992,7 +6105,7 @@ static struct attribute_group spr_upi_mapping_group = {
 	.is_visible	= skx_upi_mapping_visible,
 };
 
-static const struct attribute_group *spr_upi_attr_update[] = {
+static const struct attribute_group *__safec_nullable spr_upi_attr_update[] = {
 	&uncore_alias_group,
 	&spr_upi_mapping_group,
 	NULL
@@ -6076,7 +6189,7 @@ static struct intel_uncore_type spr_uncore_hbm = {
  * The uncore units, which are supported by the discovery table,
  * are defined here.
  */
-static struct intel_uncore_type *spr_uncores[UNCORE_SPR_NUM_UNCORE_TYPES] = {
+static struct intel_uncore_type *__safec_nullable spr_uncores[UNCORE_SPR_NUM_UNCORE_TYPES] = {
 	&spr_uncore_chabox,
 	&spr_uncore_iio,
 	&spr_uncore_irp,
@@ -6114,6 +6227,8 @@ static void spr_extra_boxes_cleanup(struct intel_uncore_type *type)
 
 	while (!RB_EMPTY_ROOT(type->boxes)) {
 		node = rb_first(type->boxes);
+		if (!node)
+			break;
 		pos = rb_entry(node, struct intel_uncore_discovery_unit, node);
 		rb_erase(node, type->boxes);
 		kfree(pos);
@@ -6299,36 +6414,45 @@ uncore_get_uncores(enum uncore_access_type type_id, int num_extra,
 		   struct intel_uncore_type **extra, int max_num_types,
 		   struct intel_uncore_type **uncores)
 {
-	struct intel_uncore_type **types, **start_types;
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable types;
+	struct intel_uncore_type *__safec_nullable *start_types;
 	int i;
 
-	start_types = types = intel_uncore_generic_init_uncores(type_id, num_extra);
+	start_types = intel_uncore_generic_init_uncores(type_id, num_extra);
+	__unsafe {
+		types = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)start_types;
+		/* Only copy the customized features */
+		for (; *types; types++) {
+			if ((*types)->type_id >= max_num_types)
+				continue;
+			uncore_type_customized_copy(*types, ((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)uncores)[(*types)->type_id]);
+		}
 
-	/* Only copy the customized features */
-	for (; *types; types++) {
-		if ((*types)->type_id >= max_num_types)
-			continue;
-		uncore_type_customized_copy(*types, uncores[(*types)->type_id]);
+		for (i = 0; i < num_extra; i++, types++)
+			*types = ((struct intel_uncore_type *__safec_nullable *__unsafe_indexable)extra)[i];
 	}
-
-	for (i = 0; i < num_extra; i++, types++)
-		*types = extra[i];
 
 	return start_types;
 }
 
-static struct intel_uncore_type *
-uncore_find_type_by_id(struct intel_uncore_type **types, int type_id)
+static struct intel_uncore_type *__safec_nullable
+uncore_find_type_by_id(struct intel_uncore_type *__safec_nullable *__safec_nullable types, int type_id)
 {
-	for (; *types; types++) {
-		if (type_id == (*types)->type_id)
-			return *types;
+	struct intel_uncore_type *__safec_nullable *__unsafe_indexable t;
+
+	if (!types)
+		return NULL;
+	__unsafe {
+		for (t = (struct intel_uncore_type *__safec_nullable *__unsafe_indexable)types; *t; t++) {
+			if (type_id == (*t)->type_id)
+				return *t;
+		}
 	}
 
 	return NULL;
 }
 
-static int uncore_type_max_boxes(struct intel_uncore_type **types,
+static int uncore_type_max_boxes(struct intel_uncore_type *__safec_nullable *__safec_nullable types,
 				 int type_id)
 {
 	struct intel_uncore_discovery_unit *unit;
@@ -6337,7 +6461,7 @@ static int uncore_type_max_boxes(struct intel_uncore_type **types,
 	int max = 0;
 
 	type = uncore_find_type_by_id(types, type_id);
-	if (!type)
+	if (!type || !type->boxes)
 		return 0;
 
 	for (node = rb_first(type->boxes); node; node = rb_next(node)) {
@@ -6414,7 +6538,7 @@ static void spr_update_device_location(int type_id)
 		type->num_boxes = 0;
 		return;
 	}
-	*root = RB_ROOT;
+	root->rb_node = NULL;
 
 	while ((dev = pci_get_device(PCI_VENDOR_ID_INTEL, device, dev)) != NULL) {
 
@@ -6566,7 +6690,7 @@ static struct intel_uncore_type gnr_uncore_mdf_sbo = {
 	.attr_update		= uncore_alias_groups,
 };
 
-static struct intel_uncore_type *gnr_uncores[UNCORE_GNR_NUM_UNCORE_TYPES] = {
+static struct intel_uncore_type *__safec_nullable gnr_uncores[UNCORE_GNR_NUM_UNCORE_TYPES] = {
 	&spr_uncore_chabox,
 	&spr_uncore_iio,
 	&spr_uncore_irp,
@@ -6629,7 +6753,7 @@ void gnr_uncore_mmio_init(void)
 /* DMR uncore support */
 #define UNCORE_DMR_NUM_UNCORE_TYPES	52
 
-static struct attribute *dmr_imc_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable dmr_imc_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -6653,7 +6777,7 @@ static struct intel_uncore_type dmr_uncore_imc = {
 	.attr_update		= uncore_alias_groups,
 };
 
-static struct attribute *dmr_sca_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable dmr_sca_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask_ext5.attr,
 	&format_attr_edge.attr,
@@ -6674,7 +6798,7 @@ static struct intel_uncore_type dmr_uncore_sca = {
 	.attr_update		= uncore_alias_groups,
 };
 
-static struct attribute *dmr_cxlcm_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable dmr_cxlcm_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -6781,7 +6905,7 @@ static struct intel_uncore_type dmr_uncore_ubr = {
 	.attr_update		= uncore_alias_groups,
 };
 
-static struct attribute *dmr_pcie4_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable dmr_pcie4_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -6847,7 +6971,7 @@ static struct intel_uncore_type dmr_uncore_pcie6 = {
 	.attr_update		= uncore_alias_groups,
 };
 
-static struct intel_uncore_type *dmr_uncores[UNCORE_DMR_NUM_UNCORE_TYPES] = {
+static struct intel_uncore_type *__safec_nullable dmr_uncores[UNCORE_DMR_NUM_UNCORE_TYPES] = {
 	NULL, NULL, NULL, NULL,
 	&spr_uncore_pcu,
 	&gnr_uncore_ubox,

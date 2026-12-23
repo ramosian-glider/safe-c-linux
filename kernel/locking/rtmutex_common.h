@@ -66,7 +66,7 @@ struct rt_mutex_waiter {
  */
 struct rt_wake_q_head {
 	struct wake_q_head	head;
-	struct task_struct	*rtlock_task;
+	struct task_struct	*__safec_nullable rtlock_task;
 };
 
 #define DEFINE_RT_WAKE_Q(name)						\
@@ -95,7 +95,7 @@ extern int rt_mutex_start_proxy_lock(struct rt_mutex_base *lock,
 				     struct rt_mutex_waiter *waiter,
 				     struct task_struct *task);
 extern int rt_mutex_wait_proxy_lock(struct rt_mutex_base *lock,
-			       struct hrtimer_sleeper *to,
+			       struct hrtimer_sleeper *__safec_nullable to,
 			       struct rt_mutex_waiter *waiter);
 extern bool rt_mutex_cleanup_proxy_lock(struct rt_mutex_base *lock,
 				 struct rt_mutex_waiter *waiter);
@@ -135,7 +135,7 @@ static inline bool rt_mutex_waiter_is_top_waiter(struct rt_mutex_base *lock,
 	return rb_entry(leftmost, struct rt_mutex_waiter, tree.entry) == waiter;
 }
 
-static inline struct rt_mutex_waiter *rt_mutex_top_waiter(struct rt_mutex_base *lock)
+static inline struct rt_mutex_waiter *__safec_nullable rt_mutex_top_waiter(struct rt_mutex_base *lock)
 	__must_hold(&lock->wait_lock)
 {
 	struct rb_node *leftmost = rb_first_cached(&lock->waiters);
@@ -178,7 +178,7 @@ enum rtmutex_chainwalk {
 	RT_MUTEX_FULL_CHAINWALK,
 };
 
-static inline void __rt_mutex_base_init(struct rt_mutex_base *lock)
+__unsafe static inline void __rt_mutex_base_init(struct rt_mutex_base *lock)
 {
 	scoped_guard (raw_spinlock_init, &lock->wait_lock) {
 		lock->waiters = RB_ROOT_CACHED;
@@ -199,19 +199,19 @@ static inline void debug_rt_mutex_proxy_unlock(struct rt_mutex_base *lock)
 		DEBUG_LOCKS_WARN_ON(!rt_mutex_owner(lock));
 }
 
-static inline void debug_rt_mutex_init_waiter(struct rt_mutex_waiter *waiter)
+__unsafe static inline void debug_rt_mutex_init_waiter(struct rt_mutex_waiter *waiter)
 {
 	if (IS_ENABLED(CONFIG_DEBUG_RT_MUTEXES))
 		memset(waiter, 0x11, sizeof(*waiter));
 }
 
-static inline void debug_rt_mutex_free_waiter(struct rt_mutex_waiter *waiter)
+__unsafe static inline void debug_rt_mutex_free_waiter(struct rt_mutex_waiter *waiter)
 {
 	if (IS_ENABLED(CONFIG_DEBUG_RT_MUTEXES))
 		memset(waiter, 0x22, sizeof(*waiter));
 }
 
-static inline void rt_mutex_init_waiter(struct rt_mutex_waiter *waiter)
+__unsafe static inline void rt_mutex_init_waiter(struct rt_mutex_waiter *waiter)
 {
 	debug_rt_mutex_init_waiter(waiter);
 	RB_CLEAR_NODE(&waiter->pi_tree.entry);

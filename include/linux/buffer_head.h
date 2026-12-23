@@ -607,8 +607,8 @@ void mmb_invalidate(struct mapping_metadata_bhs *mmb);
 int mmb_sync(struct mapping_metadata_bhs *mmb);
 void invalidate_bh_lrus(void);
 void invalidate_bh_lrus_cpu(void);
-bool has_bh_in_lru(int cpu, void *dummy);
-extern int buffer_heads_over_limit;
+bool has_bh_in_lru(int cpu, void *__safec_nullable dummy);
+__unsafe extern int buffer_heads_over_limit;
 
 #else /* CONFIG_BUFFER_HEAD */
 

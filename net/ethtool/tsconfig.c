@@ -100,26 +100,32 @@ static int tsconfig_reply_size(const struct ethnl_req_info *req_base,
 	BUILD_BUG_ON(__HWTSTAMP_FLAG_CNT > 32);
 
 	if (data->hwtst_config.flags) {
-		ret = ethnl_bitset32_size(&data->hwtst_config.flags,
-					  NULL, __HWTSTAMP_FLAG_CNT,
-					  ts_flags_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&data->hwtst_config.flags,
+						  NULL, __HWTSTAMP_FLAG_CNT,
+						  ts_flags_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSCONFIG_HWTSTAMP_FLAGS */
 	}
 
 	if (data->hwtst_config.tx_type) {
-		ret = ethnl_bitset32_size(&data->hwtst_config.tx_type,
-					  NULL, __HWTSTAMP_TX_CNT,
-					  ts_tx_type_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&data->hwtst_config.tx_type,
+						  NULL, __HWTSTAMP_TX_CNT,
+						  ts_tx_type_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSCONFIG_TX_TYPES */
 	}
 	if (data->hwtst_config.rx_filter) {
-		ret = ethnl_bitset32_size(&data->hwtst_config.rx_filter,
-					  NULL, __HWTSTAMP_FILTER_CNT,
-					  ts_rx_filter_names, compact);
+		__unsafe {
+			ret = ethnl_bitset32_size(&data->hwtst_config.rx_filter,
+						  NULL, __HWTSTAMP_FILTER_CNT,
+						  ts_rx_filter_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 		len += ret;	/* _TSCONFIG_RX_FILTERS */
@@ -142,28 +148,37 @@ static int tsconfig_fill_reply(struct sk_buff *skb,
 	int ret;
 
 	if (data->hwtst_config.flags) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSCONFIG_HWTSTAMP_FLAGS,
-					 &data->hwtst_config.flags, NULL,
-					 __HWTSTAMP_FLAG_CNT,
-					 ts_flags_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb,
+						 ETHTOOL_A_TSCONFIG_HWTSTAMP_FLAGS,
+						 &data->hwtst_config.flags,
+						 NULL, __HWTSTAMP_FLAG_CNT,
+						 ts_flags_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
 
 	if (data->hwtst_config.tx_type) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSCONFIG_TX_TYPES,
-					 &data->hwtst_config.tx_type, NULL,
-					 __HWTSTAMP_TX_CNT,
-					 ts_tx_type_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb,
+						 ETHTOOL_A_TSCONFIG_TX_TYPES,
+						 &data->hwtst_config.tx_type,
+						 NULL, __HWTSTAMP_TX_CNT,
+						 ts_tx_type_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
 
 	if (data->hwtst_config.rx_filter) {
-		ret = ethnl_put_bitset32(skb, ETHTOOL_A_TSCONFIG_RX_FILTERS,
-					 &data->hwtst_config.rx_filter,
-					 NULL, __HWTSTAMP_FILTER_CNT,
-					 ts_rx_filter_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset32(skb,
+						 ETHTOOL_A_TSCONFIG_RX_FILTERS,
+						 &data->hwtst_config.rx_filter,
+						 NULL, __HWTSTAMP_FILTER_CNT,
+						 ts_rx_filter_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
@@ -204,7 +219,7 @@ static int tsconfig_send_reply(struct net_device *dev, struct genl_info *info)
 	struct tsconfig_reply_data *reply_data;
 	struct tsconfig_req_info *req_info;
 	struct sk_buff *rskb;
-	void *reply_payload;
+	void *__single reply_payload;
 	int reply_len = 0;
 	int ret;
 
@@ -244,7 +259,8 @@ static int tsconfig_send_reply(struct net_device *dev, struct genl_info *info)
 	rskb = NULL;
 
 err_free_msg:
-	nlmsg_free(rskb);
+	if (rskb)
+		nlmsg_free(rskb);
 err_cleanup:
 	kfree(reply_data);
 	kfree(req_info);
@@ -274,7 +290,9 @@ tsconfig_set_hwprov_from_desc(struct net_device *dev,
 				NL_SET_ERR_MSG_ATTR(info->extack,
 						    tb[ETHTOOL_A_TSCONFIG_HWTSTAMP_PROVIDER],
 						    "phc not in this net device topology");
-			return ERR_CAST(phy);
+			__unsafe {
+				return ERR_CAST(phy);
+			}
 		}
 
 		source = HWTSTAMP_SOURCE_PHYLIB;
@@ -282,7 +300,9 @@ tsconfig_set_hwprov_from_desc(struct net_device *dev,
 
 	hwprov = kzalloc_obj(*hwprov);
 	if (!hwprov)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	hwprov->desc.index = hwprov_desc->index;
 	hwprov->desc.qualifier = hwprov_desc->qualifier;
@@ -299,8 +319,15 @@ static int ethnl_set_tsconfig(struct ethnl_req_info *req_base,
 	bool hwprov_mod = false, config_mod = false;
 	struct hwtstamp_provider *hwprov = NULL;
 	struct net_device *dev = req_base->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_tsconfig_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!netif_device_present(dev))
 		return -ENODEV;
@@ -348,11 +375,13 @@ static int ethnl_set_tsconfig(struct ethnl_req_info *req_base,
 		u32 req_tx_type;
 
 		req_tx_type = BIT(hwtst_config.tx_type);
-		ret = ethnl_update_bitset32(&req_tx_type,
-					    __HWTSTAMP_TX_CNT,
-					    tb[ETHTOOL_A_TSCONFIG_TX_TYPES],
-					    ts_tx_type_names, info->extack,
-					    &config_mod);
+		__unsafe {
+			ret = ethnl_update_bitset32(&req_tx_type,
+						    __HWTSTAMP_TX_CNT,
+						    tb[ETHTOOL_A_TSCONFIG_TX_TYPES],
+						    ts_tx_type_names,
+						    info->extack, &config_mod);
+		}
 		if (ret < 0)
 			goto err_free_hwprov;
 
@@ -371,11 +400,13 @@ static int ethnl_set_tsconfig(struct ethnl_req_info *req_base,
 		u32 req_rx_filter;
 
 		req_rx_filter = BIT(hwtst_config.rx_filter);
-		ret = ethnl_update_bitset32(&req_rx_filter,
-					    __HWTSTAMP_FILTER_CNT,
-					    tb[ETHTOOL_A_TSCONFIG_RX_FILTERS],
-					    ts_rx_filter_names, info->extack,
-					    &config_mod);
+		__unsafe {
+			ret = ethnl_update_bitset32(&req_rx_filter,
+						    __HWTSTAMP_FILTER_CNT,
+						    tb[ETHTOOL_A_TSCONFIG_RX_FILTERS],
+						    ts_rx_filter_names,
+						    info->extack, &config_mod);
+		}
 		if (ret < 0)
 			goto err_free_hwprov;
 
@@ -391,11 +422,13 @@ static int ethnl_set_tsconfig(struct ethnl_req_info *req_base,
 	}
 
 	if (tb[ETHTOOL_A_TSCONFIG_HWTSTAMP_FLAGS]) {
-		ret = ethnl_update_bitset32(&hwtst_config.flags,
-					    __HWTSTAMP_FLAG_CNT,
-					    tb[ETHTOOL_A_TSCONFIG_HWTSTAMP_FLAGS],
-					    ts_flags_names, info->extack,
-					    &config_mod);
+		__unsafe {
+			ret = ethnl_update_bitset32(&hwtst_config.flags,
+						    __HWTSTAMP_FLAG_CNT,
+						    tb[ETHTOOL_A_TSCONFIG_HWTSTAMP_FLAGS],
+						    ts_flags_names,
+						    info->extack, &config_mod);
+		}
 		if (ret < 0)
 			goto err_free_hwprov;
 	}
@@ -419,7 +452,9 @@ static int ethnl_set_tsconfig(struct ethnl_req_info *req_base,
 		__hwprov = rcu_replace_pointer(dev->hwprov, hwprov,
 					       netdev_is_locked_ops_compat(dev));
 		if (__hwprov)
-			kfree_rcu(__hwprov, rcu_head);
+			__unsafe {
+				kfree_rcu(__hwprov, rcu_head);
+			}
 	}
 
 	if (config_mod) {

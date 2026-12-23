@@ -14,7 +14,7 @@
 
 #define DELTA 0x9E3779B9
 
-static void TEA_transform(__u32 buf[4], __u32 const in[])
+static void TEA_transform(__u32 buf[4], __u32 const in[4])
 {
 	__u32	sum = 0;
 	__u32	b0 = buf[0], b1 = buf[1];
@@ -101,10 +101,11 @@ static __u32 half_md4_transform(__u32 buf[4], __u32 const in[8])
 #undef H
 
 /* The old legacy hash */
-static __u32 dx_hack_hash_unsigned(const char *name, int len)
+__unsafe static __u32 dx_hack_hash_unsigned(const char *name, int len)
 {
 	__u32 hash, hash0 = 0x12a3fe2d, hash1 = 0x37abe8f9;
-	const unsigned char *ucp = (const unsigned char *) name;
+	const unsigned char *__unsafe_indexable ucp =
+		(const unsigned char *__unsafe_indexable)name;
 
 	while (len--) {
 		hash = hash1 + (hash0 ^ (((int) *ucp++) * 7152373));
@@ -117,10 +118,11 @@ static __u32 dx_hack_hash_unsigned(const char *name, int len)
 	return hash0 << 1;
 }
 
-static __u32 dx_hack_hash_signed(const char *name, int len)
+__unsafe static __u32 dx_hack_hash_signed(const char *name, int len)
 {
 	__u32 hash, hash0 = 0x12a3fe2d, hash1 = 0x37abe8f9;
-	const signed char *scp = (const signed char *) name;
+	const signed char *__unsafe_indexable scp =
+		(const signed char *__unsafe_indexable)name;
 
 	while (len--) {
 		hash = hash1 + (hash0 ^ (((int) *scp++) * 7152373));
@@ -133,11 +135,14 @@ static __u32 dx_hack_hash_signed(const char *name, int len)
 	return hash0 << 1;
 }
 
-static void str2hashbuf_signed(const char *msg, int len, __u32 *buf, int num)
+__unsafe static void str2hashbuf_signed(const char *__unsafe_indexable msg,
+					int len, __u32 *__unsafe_indexable buf,
+					int num)
 {
 	__u32	pad, val;
 	int	i;
-	const signed char *scp = (const signed char *) msg;
+	const signed char *__unsafe_indexable scp =
+		(const signed char *__unsafe_indexable)msg;
 
 	pad = (__u32)len | ((__u32)len << 8);
 	pad |= pad << 16;
@@ -166,11 +171,15 @@ static void str2hashbuf_signed(const char *msg, int len, __u32 *buf, int num)
 
 }
 
-static void str2hashbuf_unsigned(const char *msg, int len, __u32 *buf, int num)
+__unsafe static void str2hashbuf_unsigned(const char *__unsafe_indexable msg,
+					  int len,
+					  __u32 *__unsafe_indexable buf,
+					  int num)
 {
 	__u32	pad, val;
 	int	i;
-	const unsigned char *ucp = (const unsigned char *) msg;
+	const unsigned char *__unsafe_indexable ucp =
+		(const unsigned char *__unsafe_indexable)msg;
 
 	pad = (__u32)len | ((__u32)len << 8);
 	pad |= pad << 16;
@@ -179,7 +188,8 @@ static void str2hashbuf_unsigned(const char *msg, int len, __u32 *buf, int num)
 		len = num * 4;
 
 	while (len >= 4) {
-		val = get_unaligned_be32(ucp);
+		val = get_unaligned_be32(__unsafe_forge_single(const void *,
+							       ucp));
 		*buf++ = val;
 		ucp += 4;
 		len -= 4;
@@ -212,12 +222,13 @@ static void str2hashbuf_unsigned(const char *msg, int len, __u32 *buf, int num)
  * represented, and whether or not the returned hash is 32 bits or 64
  * bits.  32 bit hashes will return 0 for the minor hash.
  */
-static int __ext4fs_dirhash(const struct inode *dir, const char *name, int len,
-			    struct dx_hash_info *hinfo)
+__unsafe static int __ext4fs_dirhash(const struct inode *dir,
+				     const char *name, int len,
+				     struct dx_hash_info *hinfo)
 {
 	__u32	hash;
 	__u32	minor_hash = 0;
-	const char	*p;
+	const char *__unsafe_indexable p;
 	int		i;
 	__u32		in[8], buf[4];
 	bool use_unsigned = false;
@@ -230,9 +241,13 @@ static int __ext4fs_dirhash(const struct inode *dir, const char *name, int len,
 
 	/* Check to see if the seed is all zero's */
 	if (hinfo->seed) {
+		__u32 *__bidi_indexable seed =
+			__unsafe_forge_bidi_indexable(__u32 *, hinfo->seed,
+						      sizeof(buf));
+
 		for (i = 0; i < 4; i++) {
-			if (hinfo->seed[i]) {
-				memcpy(buf, hinfo->seed, sizeof(buf));
+			if (seed[i]) {
+				memcpy(buf, seed, sizeof(buf));
 				break;
 			}
 		}
@@ -281,7 +296,8 @@ static int __ext4fs_dirhash(const struct inode *dir, const char *name, int len,
 		break;
 	case DX_HASH_SIPHASH:
 	{
-		struct qstr qname = QSTR_INIT(name, len);
+		struct qstr qname = QSTR_INIT(
+			__unsafe_null_terminated_to_indexable(name), len);
 		__u64	combined_hash;
 
 		if (fscrypt_has_encryption_key(dir)) {

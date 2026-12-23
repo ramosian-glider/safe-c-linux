@@ -156,10 +156,12 @@ static void linkwatch_schedule_work(int urgent)
 	 * If urgent, schedule immediate execution; otherwise, don't
 	 * override the existing timer.
 	 */
-	if (test_bit(LW_URGENT, &linkwatch_flags))
-		mod_delayed_work(system_dfl_wq, &linkwatch_work, 0);
-	else
-		queue_delayed_work(system_dfl_wq, &linkwatch_work, delay);
+	__unsafe {
+		if (test_bit(LW_URGENT, &linkwatch_flags))
+			mod_delayed_work(system_dfl_wq, &linkwatch_work, 0);
+		else
+			queue_delayed_work(system_dfl_wq, &linkwatch_work, delay);
+	}
 }
 
 

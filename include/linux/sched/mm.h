@@ -100,7 +100,7 @@ static inline void mmdrop_lazy_tlb(struct mm_struct *mm)
 		 * mmdrop_lazy_tlb must provide a full memory barrier, see the
 		 * membarrier comment finish_task_switch which relies on this.
 		 */
-		smp_mb();
+		__unsafe { smp_mb(); }
 	}
 }
 
@@ -109,7 +109,7 @@ static inline void mmdrop_lazy_tlb_sched(struct mm_struct *mm)
 	if (IS_ENABLED(CONFIG_MMU_LAZY_TLB_REFCOUNT))
 		mmdrop_sched(mm);
 	else
-		smp_mb(); /* see mmdrop_lazy_tlb() above */
+		__unsafe { smp_mb(); } /* see mmdrop_lazy_tlb() above */
 }
 
 /**

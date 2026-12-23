@@ -36,10 +36,10 @@
 
 #define RNG_BUFFER_SIZE		MAX(32, SMP_CACHE_BYTES)
 
-static struct hwrng __rcu *current_rng;
+static struct hwrng __rcu *__safec_nullable current_rng;
 /* the current rng has been explicitly chosen by user via sysfs */
 static int cur_rng_set_by_user;
-static struct task_struct *hwrng_fill;
+static struct task_struct *__safec_nullable hwrng_fill;
 /* list of registered rngs */
 static LIST_HEAD(rng_list);
 /* Protects rng_list, hwrng_fill and updating on current_rng */
@@ -47,7 +47,8 @@ static DEFINE_MUTEX(rng_mutex);
 /* Protects rng read functions, data_avail, rng_buffer and rng_fillbuf */
 static DEFINE_MUTEX(reading_mutex);
 static int data_avail;
-static u8 *rng_buffer, *rng_fillbuf;
+static u8 *__safec_nullable rng_buffer;
+static u8 *__safec_nullable rng_fillbuf;
 /* Set to true during suspend-resume by PM notifier, protected by rng_mutex */
 static bool hwrng_fillfn_stopped;
 static unsigned short current_quality;
@@ -145,7 +146,7 @@ static void drop_current_rng(void)
 }
 
 /* Returns NULL or refcounted hwrng */
-static struct hwrng *get_current_rng_nolock(void)
+static struct hwrng *__safec_nullable get_current_rng_nolock(void)
 {
 	struct hwrng *rng;
 
@@ -157,7 +158,7 @@ static struct hwrng *get_current_rng_nolock(void)
 	return rng;
 }
 
-static struct hwrng *get_current_rng(void)
+static struct hwrng *__safec_nullable get_current_rng(void)
 {
 	struct hwrng *rng;
 
@@ -171,7 +172,7 @@ static struct hwrng *get_current_rng(void)
 	return rng;
 }
 
-static void put_rng(struct hwrng *rng)
+static void put_rng(struct hwrng *__safec_nullable rng)
 {
 	if (rng)
 		kref_put(&rng->ref, cleanup_rng);
@@ -229,8 +230,14 @@ static inline int rng_get_data(struct hwrng *rng, u8 *buffer, size_t size, bool 
 	else
 		present = 1;
 
-	if (present)
-		return rng->data_read(rng, (u32 *)buffer);
+	if (present && rng->data_read) {
+		u32 val = 0;
+		int ret = rng->data_read(rng, &val);
+
+		if (ret > 0)
+			memcpy(buffer, &val, min_t(size_t, ret, size));
+		return ret;
+	}
 
 	return 0;
 }
@@ -256,6 +263,10 @@ static ssize_t rng_dev_read(struct file *filp, char __user *buf,
 			goto out_put;
 		}
 		if (!data_avail) {
+			if (!rng_buffer) {
+				err = -ENOMEM;
+				goto out_unlock_reading;
+			}
 			bytes_read = rng_get_data(rng, rng_buffer,
 				rng_buffer_size(),
 				!(filp->f_flags & O_NONBLOCK));
@@ -278,13 +289,29 @@ static ssize_t rng_dev_read(struct file *filp, char __user *buf,
 
 			data_avail -= len;
 
-			memcpy(buffer, rng_buffer + data_avail, len);
+			__unsafe {
+				memcpy(buffer,
+				       __unsafe_forge_bidi_indexable(
+					       const void *,
+					       (u8 *__unsafe_indexable)rng_buffer + data_avail,
+					       len),
+				       len);
+			}
 		}
 		mutex_unlock(&reading_mutex);
 		put_rng(rng);
 
 		if (len) {
-			if (copy_to_user(buf + ret, buffer, len)) {
+			int copy_err;
+
+			__unsafe {
+				copy_err = copy_to_user(
+					__unsafe_forge_single(
+						void __user *,
+						(char __user *__unsafe_indexable)buf + ret),
+					buffer, len);
+			}
+			if (copy_err) {
 				err = -EFAULT;
 				goto out;
 			}
@@ -320,14 +347,13 @@ static const struct file_operations rng_chrdev_ops = {
 	.llseek		= noop_llseek,
 };
 
-static const struct attribute_group *rng_dev_groups[];
+static const struct attribute_group *__safec_nullable rng_dev_groups[];
 
 static struct miscdevice rng_miscdev = {
 	.minor		= HWRNG_MINOR,
 	.name		= RNG_MODULE_NAME,
 	.nodename	= "hwrng",
 	.fops		= &rng_chrdev_ops,
-	.groups		= rng_dev_groups,
 };
 
 static int enable_best_rng(void)
@@ -352,7 +378,7 @@ static int enable_best_rng(void)
 
 	cur_rng = rcu_dereference_protected(current_rng,
 					    lockdep_is_held(&rng_mutex));
-	ret = ((new_rng == cur_rng) ? 0 : set_current_rng(new_rng));
+	ret = ((!new_rng || new_rng == cur_rng) ? 0 : set_current_rng(new_rng));
 	if (!ret)
 		cur_rng_set_by_user = 0;
 
@@ -495,7 +521,7 @@ static DEVICE_ATTR_RO(rng_available);
 static DEVICE_ATTR_RO(rng_selected);
 static DEVICE_ATTR_RW(rng_quality);
 
-static struct attribute *rng_dev_attrs[] = {
+static struct attribute *__safec_nullable rng_dev_attrs[] = {
 	&dev_attr_rng_current.attr,
 	&dev_attr_rng_available.attr,
 	&dev_attr_rng_selected.attr,
@@ -503,7 +529,13 @@ static struct attribute *rng_dev_attrs[] = {
 	NULL
 };
 
-ATTRIBUTE_GROUPS(rng_dev);
+__unsafe static const struct attribute_group rng_dev_group = {
+	.attrs = rng_dev_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable rng_dev_groups[] = {
+	&rng_dev_group,
+	NULL,
+};
 
 static void hwrng_start_hwrng_fillfn(void)
 {
@@ -560,7 +592,7 @@ static int hwrng_fillfn(void *unused)
 		}
 
 		mutex_lock(&reading_mutex);
-		rc = rng_get_data(rng, rng_fillbuf, rng_buffer_size(), true);
+		rc = rng_fillbuf ? rng_get_data(rng, rng_fillbuf, rng_buffer_size(), true) : -ENOMEM;
 		if (current_quality != rng->quality)
 			rng->quality = current_quality; /* obsolete */
 		quality = rng->quality;
@@ -582,8 +614,9 @@ static int hwrng_fillfn(void *unused)
 			entropy_credit = entropy;
 
 		/* Outside lock, sure, but y'know: randomness. */
-		add_hwgenerator_randomness((void *)rng_fillbuf, rc,
-					   entropy >> 10, true);
+		if (rng_fillbuf)
+			add_hwgenerator_randomness((void *)rng_fillbuf, rc,
+						   entropy >> 10, true);
 	}
 	return 0;
 }
@@ -695,14 +728,14 @@ void hwrng_unregister(struct hwrng *rng)
 }
 EXPORT_SYMBOL_GPL(hwrng_unregister);
 
-static void devm_hwrng_release(struct device *dev, void *res)
+__unsafe static void devm_hwrng_release(struct device *dev, void *res)
 {
 	hwrng_unregister(*(struct hwrng **)res);
 }
 
-static int devm_hwrng_match(struct device *dev, void *res, void *data)
+__unsafe static int devm_hwrng_match(struct device *dev, void *res, void *data)
 {
-	struct hwrng **r = res;
+	struct hwrng **__single r = res;
 
 	if (WARN_ON(!r || !*r))
 		return 0;
@@ -710,9 +743,9 @@ static int devm_hwrng_match(struct device *dev, void *res, void *data)
 	return *r == data;
 }
 
-int devm_hwrng_register(struct device *dev, struct hwrng *rng)
+__unsafe int devm_hwrng_register(struct device *dev, struct hwrng *rng)
 {
-	struct hwrng **ptr;
+	struct hwrng **__single ptr;
 	int error;
 
 	ptr = devres_alloc(devm_hwrng_release, sizeof(*ptr), GFP_KERNEL);
@@ -731,7 +764,7 @@ int devm_hwrng_register(struct device *dev, struct hwrng *rng)
 }
 EXPORT_SYMBOL_GPL(devm_hwrng_register);
 
-void devm_hwrng_unregister(struct device *dev, struct hwrng *rng)
+__unsafe void devm_hwrng_unregister(struct device *dev, struct hwrng *rng)
 {
 	devres_release(dev, devm_hwrng_release, devm_hwrng_match, rng);
 }
@@ -766,6 +799,9 @@ static int __init hwrng_modinit(void)
 		return -ENOMEM;
 	}
 
+	__unsafe {
+		rng_miscdev.groups = rng_dev_groups;
+	}
 	ret = misc_register(&rng_miscdev);
 	if (ret)
 		goto misc_err;

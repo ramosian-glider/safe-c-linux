@@ -6,6 +6,17 @@
 #include "common.h"
 #include "netlink.h"
 
+#ifdef __SAFE_C__
+#undef for_each_netdev_lock_ops_compat_scoped
+#define for_each_netdev_lock_ops_compat_scoped(net, var_name, ifindex)	\
+	for (struct net_device *var_name __free(netdev_unlock_ops_compat) = NULL; \
+	     (var_name = __extension__({				\
+		struct net_device *__safec_nullable __d;		\
+		__unsafe { __d = netdev_xa_find_lock_ops_compat(net, var_name, &ifindex); } \
+		__d; }));						\
+	     ifindex++)
+#endif
+
 struct rss_req_info {
 	struct ethnl_req_info		base;
 	u32				rss_context;
@@ -73,11 +84,18 @@ rss_parse_request(struct ethnl_req_info *req_info,
 		  struct netlink_ext_ack *extack)
 {
 	struct rss_req_info *request = RSS_REQINFO(req_info);
+	struct nlattr *__single *__bidi_indexable attrs;
 
-	if (tb[ETHTOOL_A_RSS_CONTEXT])
-		request->rss_context = nla_get_u32(tb[ETHTOOL_A_RSS_CONTEXT]);
-	if (tb[ETHTOOL_A_RSS_START_CONTEXT]) {
-		NL_SET_BAD_ATTR(extack, tb[ETHTOOL_A_RSS_START_CONTEXT]);
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_rss_get_policy) *
+						      sizeof(struct nlattr *));
+	}
+	if (attrs[ETHTOOL_A_RSS_CONTEXT])
+		request->rss_context = nla_get_u32(attrs[ETHTOOL_A_RSS_CONTEXT]);
+	if (attrs[ETHTOOL_A_RSS_START_CONTEXT]) {
+		NL_SET_BAD_ATTR(extack, attrs[ETHTOOL_A_RSS_START_CONTEXT]);
 		return -EINVAL;
 	}
 
@@ -135,7 +153,9 @@ rss_get_data_alloc(struct net_device *dev, struct rss_reply_data *data)
 	if (!rss_config)
 		return -ENOMEM;
 
-	data->indir_table = (u32 *)rss_config;
+	__unsafe {
+		data->indir_table = (u32 *)rss_config;
+	}
 	if (data->hkey_size)
 		data->hkey = rss_config + indir_bytes;
 
@@ -206,13 +226,15 @@ static int
 rss_prepare_ctx(const struct rss_req_info *request, struct net_device *dev,
 		struct rss_reply_data *data, const struct genl_info *info)
 {
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	u32 total_size, indir_bytes;
 	u8 *rss_config;
 	int ret;
 
 	mutex_lock(&dev->ethtool->rss_lock);
-	ctx = xa_load(&dev->ethtool->rss_ctx, request->rss_context);
+	__unsafe {
+		ctx = xa_load(&dev->ethtool->rss_ctx, request->rss_context);
+	}
 	if (!ctx) {
 		ret = -ENOENT;
 		goto out_unlock;
@@ -229,7 +251,9 @@ rss_prepare_ctx(const struct rss_req_info *request, struct net_device *dev,
 		goto out_unlock;
 	}
 
-	data->indir_table = (u32 *)rss_config;
+	__unsafe {
+		data->indir_table = (u32 *)rss_config;
+	}
 	if (data->hkey_size)
 		data->hkey = rss_config + indir_bytes;
 
@@ -363,17 +387,25 @@ static struct rss_nl_dump_ctx *rss_dump_ctx(struct netlink_callback *cb)
 {
 	NL_ASSERT_CTX_FITS(struct rss_nl_dump_ctx);
 
-	return (struct rss_nl_dump_ctx *)cb->ctx;
+	__unsafe {
+		return (struct rss_nl_dump_ctx *)cb->ctx;
+	}
 }
 
 int ethnl_rss_dump_start(struct netlink_callback *cb)
 {
 	const struct genl_info *info = genl_info_dump(cb);
 	struct rss_nl_dump_ctx *ctx = rss_dump_ctx(cb);
+	struct nlattr *__single *__bidi_indexable tb;
 	struct ethnl_req_info req_info = {};
-	struct nlattr **tb = info->attrs;
 	int ret;
 
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_get_policy) *
+						   sizeof(struct nlattr *));
+	}
 	/* Filtering by context not supported */
 	if (tb[ETHTOOL_A_RSS_CONTEXT]) {
 		NL_SET_BAD_ATTR(info->extack, tb[ETHTOOL_A_RSS_CONTEXT]);
@@ -384,15 +416,19 @@ int ethnl_rss_dump_start(struct netlink_callback *cb)
 		ctx->ctx_idx = ctx->start_ctx;
 	}
 
-	ret = ethnl_parse_header_dev_get(&req_info,
-					 tb[ETHTOOL_A_RSS_HEADER],
-					 sock_net(cb->skb->sk), cb->extack,
-					 false);
+	__unsafe {
+		ret = ethnl_parse_header_dev_get(&req_info,
+						 tb[ETHTOOL_A_RSS_HEADER],
+						 sock_net(cb->skb->sk),
+						 cb->extack, false);
+	}
 	if (req_info.dev) {
 		ctx->match_ifindex = req_info.dev->ifindex;
 		ctx->ifindex = ctx->match_ifindex;
 		ethnl_parse_header_dev_put(&req_info);
-		req_info.dev = NULL;
+		__unsafe {
+			req_info.dev = NULL;
+		}
 	}
 
 	return ret;
@@ -405,7 +441,7 @@ rss_dump_one_ctx(struct sk_buff *skb, struct netlink_callback *cb,
 	const struct genl_info *info = genl_info_dump(cb);
 	struct rss_reply_data data = {};
 	struct rss_req_info req = {};
-	void *ehdr;
+	void *__single ehdr;
 	int ret;
 
 	req.rss_context = rss_context;
@@ -489,7 +525,7 @@ static void ethnl_rss_delete_notify(struct net_device *dev, u32 rss_context)
 {
 	struct sk_buff *ntf;
 	size_t ntf_size;
-	void *hdr;
+	void *__single hdr;
 
 	ntf_size = ethnl_reply_header_size() +
 		nla_total_size(sizeof(u32));	/* _RSS_CONTEXT */
@@ -583,9 +619,16 @@ ethnl_rss_set_validate(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	const struct ethtool_ops *ops = req_info->dev->ethtool_ops;
 	struct rss_req_info *request = RSS_REQINFO(req_info);
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct nlattr *bad_attr = NULL;
 	u32 input_xfrm;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (request->rss_context && !ops->create_rxfh_context)
 		bad_attr = bad_attr ?: tb[ETHTOOL_A_RSS_CONTEXT];
@@ -620,11 +663,19 @@ rss_set_prep_indir(struct net_device *dev, struct genl_info *info,
 		   bool *reset, bool *mod)
 {
 	struct netlink_ext_ack *extack = info->extack;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
+	u32 *__bidi_indexable indir;
 	size_t alloc_size;
 	int num_rx_rings;
 	u32 user_size;
 	int i, err;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!tb[ETHTOOL_A_RSS_INDIR])
 		return 0;
@@ -661,14 +712,18 @@ rss_set_prep_indir(struct net_device *dev, struct genl_info *info,
 	if (!rxfh->indir)
 		return -ENOMEM;
 
-	nla_memcpy(rxfh->indir, tb[ETHTOOL_A_RSS_INDIR], alloc_size);
+	__unsafe {
+		indir = __unsafe_forge_bidi_indexable(u32 *, rxfh->indir,
+						      alloc_size);
+	}
+	nla_memcpy(indir, tb[ETHTOOL_A_RSS_INDIR], alloc_size);
 	for (i = 0; i < user_size; i++) {
-		if (rxfh->indir[i] < num_rx_rings)
+		if (indir[i] < num_rx_rings)
 			continue;
 
 		NL_SET_ERR_MSG_ATTR_FMT(extack, tb[ETHTOOL_A_RSS_INDIR],
 					"entry %d: queue out of range (%d)",
-					i, rxfh->indir[i]);
+					i, indir[i]);
 		err = -EINVAL;
 		goto err_free;
 	}
@@ -676,20 +731,22 @@ rss_set_prep_indir(struct net_device *dev, struct genl_info *info,
 	if (user_size) {
 		/* Replicate the user-provided table to fill the device table */
 		for (i = user_size; i < data->indir_size; i++)
-			rxfh->indir[i] = rxfh->indir[i % user_size];
+			indir[i] = indir[i % user_size];
 	} else {
 		for (i = 0; i < data->indir_size; i++)
-			rxfh->indir[i] =
+			indir[i] =
 				ethtool_rxfh_indir_default(i, num_rx_rings);
 	}
 
-	*mod |= memcmp(rxfh->indir, data->indir_table, alloc_size);
+	*mod |= memcmp(indir, data->indir_table, alloc_size);
 
 	return user_size;
 
 err_free:
 	kfree(rxfh->indir);
-	rxfh->indir = NULL;
+	__unsafe {
+		rxfh->indir = NULL;
+	}
 	return err;
 }
 
@@ -698,7 +755,14 @@ rss_set_prep_hkey(struct net_device *dev, struct genl_info *info,
 		  struct rss_reply_data *data, struct ethtool_rxfh_param *rxfh,
 		  bool *mod)
 {
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!tb[ETHTOOL_A_RSS_HKEY])
 		return 0;
@@ -750,10 +814,19 @@ ethnl_set_rss_fields(struct net_device *dev, struct genl_info *info,
 		     u32 rss_context, struct rss_reply_data *data,
 		     bool xfrm_sym, bool *mod)
 {
-	struct nlattr *flow_nest = info->attrs[ETHTOOL_A_RSS_FLOW_HASH];
+	struct nlattr *__single *__bidi_indexable attrs;
+	struct nlattr *flow_nest;
 	struct nlattr *flows[ETHTOOL_A_FLOW_MAX + 1];
 	const struct ethtool_ops *ops;
 	int i, ret;
+
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      info->attrs,
+						      ARRAY_SIZE(ethnl_rss_set_policy) *
+						      sizeof(struct nlattr *));
+	}
+	flow_nest = attrs[ETHTOOL_A_RSS_FLOW_HASH];
 
 	ops = dev->ethtool_ops;
 
@@ -802,12 +875,27 @@ static void
 rss_set_ctx_update(struct ethtool_rxfh_context *ctx, struct nlattr **tb,
 		   struct rss_reply_data *data, struct ethtool_rxfh_param *rxfh)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	int i;
 
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_rss_set_policy) *
+						      sizeof(struct nlattr *));
+	}
 	if (rxfh->indir) {
+		u32 *__bidi_indexable indir;
+
+		__unsafe {
+			indir = __unsafe_forge_bidi_indexable(u32 *,
+							      rxfh->indir,
+							      data->indir_size *
+							      sizeof(u32));
+		}
 		for (i = 0; i < data->indir_size; i++)
-			ethtool_rxfh_context_indir(ctx)[i] = rxfh->indir[i];
-		ctx->indir_configured = !!nla_len(tb[ETHTOOL_A_RSS_INDIR]);
+			ethtool_rxfh_context_indir(ctx)[i] = indir[i];
+		ctx->indir_configured = !!nla_len(attrs[ETHTOOL_A_RSS_INDIR]);
 	}
 	if (rxfh->key) {
 		memcpy(ethtool_rxfh_context_key(ctx), rxfh->key,
@@ -825,15 +913,22 @@ ethnl_rss_set(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	struct rss_req_info *request = RSS_REQINFO(req_info);
 	bool indir_reset = false, indir_mod, xfrm_sym;
-	struct ethtool_rxfh_context *ctx = NULL;
+	struct ethtool_rxfh_context *__single ctx = NULL;
 	struct net_device *dev = req_info->dev;
 	bool mod = false, fields_mod = false;
 	struct ethtool_rxfh_param rxfh = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct rss_reply_data data = {};
 	const struct ethtool_ops *ops;
 	u32 indir_user_size;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ops = dev->ethtool_ops;
 	data.base.dev = dev;
@@ -868,7 +963,10 @@ ethnl_rss_set(struct ethnl_req_info *req_info, struct genl_info *info)
 
 	mutex_lock(&dev->ethtool->rss_lock);
 	if (request->rss_context) {
-		ctx = xa_load(&dev->ethtool->rss_ctx, request->rss_context);
+		__unsafe {
+			ctx = xa_load(&dev->ethtool->rss_ctx,
+				      request->rss_context);
+		}
 		if (!ctx) {
 			ret = -ENOENT;
 			goto exit_unlock;
@@ -887,12 +985,15 @@ ethnl_rss_set(struct ethnl_req_info *req_info, struct genl_info *info)
 	else if (!rxfh.rss_context)
 		ret = ops->set_rxfh(dev, &rxfh, info->extack);
 	else
-		ret = ops->modify_rxfh_context(dev, ctx, &rxfh, info->extack);
+		__unsafe {
+			ret = ops->modify_rxfh_context(dev, ctx, &rxfh,
+						       info->extack);
+		}
 	if (ret)
 		goto exit_unlock;
 
 	if (ctx) {
-		rss_set_ctx_update(ctx, tb, &data, &rxfh);
+		rss_set_ctx_update(ctx, info->attrs, &data, &rxfh);
 		if (indir_user_size)
 			ctx->indir_user_size = indir_user_size;
 	} else if (indir_reset) {
@@ -946,9 +1047,16 @@ static int
 ethnl_rss_create_validate(struct net_device *dev, struct genl_info *info)
 {
 	const struct ethtool_ops *ops = dev->ethtool_ops;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct nlattr *bad_attr = NULL;
 	u32 rss_context, input_xfrm;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_create_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!ops->create_rxfh_context)
 		return -EOPNOTSUPP;
@@ -981,7 +1089,7 @@ ethnl_rss_create_validate(struct net_device *dev, struct genl_info *info)
 static void
 ethnl_rss_create_send_ntf(const struct sk_buff *rsp, struct net_device *dev)
 {
-	struct genlmsghdr *genl_hdr;
+	struct genlmsghdr *__single genl_hdr;
 	struct nlmsghdr *nlh;
 	struct sk_buff *ntf;
 
@@ -993,7 +1101,9 @@ ethnl_rss_create_send_ntf(const struct sk_buff *rsp, struct net_device *dev)
 	/* Convert the reply into a notification */
 	nlh->nlmsg_pid = 0;
 
-	genl_hdr = nlmsg_data(nlh);
+	__unsafe {
+		genl_hdr = nlmsg_data(nlh);
+	}
 	genl_hdr->cmd =	ETHTOOL_MSG_RSS_CREATE_NTF;
 
 	ethnl_multicast(ntf, dev);
@@ -1003,17 +1113,24 @@ int ethnl_rss_create_doit(struct sk_buff *skb, struct genl_info *info)
 {
 	bool indir_dflt = false, mod = false, ntf_fail = false;
 	struct ethtool_rxfh_param rxfh = {};
-	struct ethtool_rxfh_context *ctx;
-	struct nlattr **tb = info->attrs;
+	struct ethtool_rxfh_context *__single ctx;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct rss_reply_data data = {};
 	const struct ethtool_ops *ops;
 	struct rss_req_info req = {};
 	struct net_device *dev;
 	u32 indir_user_size;
 	struct sk_buff *rsp;
-	void *hdr;
+	void *__single hdr;
 	u32 limit;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_create_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	rsp = genlmsg_new(NLMSG_GOODSIZE, GFP_KERNEL);
 	if (!rsp)
@@ -1091,7 +1208,7 @@ int ethnl_rss_create_doit(struct sk_buff *skb, struct genl_info *info)
 				 ctx->key_size));
 
 	/* Store the config from rxfh to Xarray.. */
-	rss_set_ctx_update(ctx, tb, &data, &rxfh);
+	rss_set_ctx_update(ctx, info->attrs, &data, &rxfh);
 	ctx->indir_user_size = indir_user_size;
 	/* .. copy from Xarray to data. */
 	__rss_prepare_ctx(dev, &data, ctx);
@@ -1126,13 +1243,16 @@ exit_dev_unlock:
 exit_free_dev:
 	ethnl_parse_header_dev_put(&req.base);
 exit_free_rsp:
-	nlmsg_free(rsp);
+	if (rsp)
+		nlmsg_free(rsp);
 	return ret;
 
 err_remove_ctx:
-	if (ops->remove_rxfh_context(dev, ctx, req.rss_context, NULL))
-		/* leave the context on failure, like ethnl_rss_delete_doit() */
-		goto exit_unlock;
+	__unsafe {
+		if (ops->remove_rxfh_context(dev, ctx, req.rss_context, NULL))
+			/* leave the context on failure, like ethnl_rss_delete_doit() */
+			goto exit_unlock;
+	}
 err_ctx_id_free:
 	xa_erase(&dev->ethtool->rss_ctx, req.rss_context);
 err_unlock_free_ctx:
@@ -1149,13 +1269,20 @@ const struct nla_policy ethnl_rss_delete_policy[ETHTOOL_A_RSS_CONTEXT + 1] = {
 
 int ethnl_rss_delete_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct ethtool_rxfh_context *ctx;
-	struct nlattr **tb = info->attrs;
+	struct ethtool_rxfh_context *__single ctx;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct ethnl_req_info req = {};
 	const struct ethtool_ops *ops;
 	struct net_device *dev;
 	u32 rss_context;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_rss_delete_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_RSS_CONTEXT))
 		return -EINVAL;
@@ -1186,7 +1313,9 @@ int ethnl_rss_delete_doit(struct sk_buff *skb, struct genl_info *info)
 	if (ret)
 		goto exit_unlock;
 
-	ctx = xa_load(&dev->ethtool->rss_ctx, rss_context);
+	__unsafe {
+		ctx = xa_load(&dev->ethtool->rss_ctx, rss_context);
+	}
 	if (!ctx) {
 		ret = -ENOENT;
 		goto exit_unlock;

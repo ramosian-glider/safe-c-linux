@@ -222,7 +222,12 @@ static void rcu_preempt_ctxt_queue(struct rcu_node *rnp, struct rcu_data *rdp)
 		 * first task blocking the normal GP.  Queue just after
 		 * the first task blocking the expedited GP.
 		 */
-		list_add(&t->rcu_node_entry, rnp->exp_tasks);
+		{
+			struct list_head *__safec_nullable exp = rnp->exp_tasks;
+
+			if (exp)
+				list_add(&t->rcu_node_entry, exp);
+		}
 		break;
 
 	case RCU_GP_TASKS |                 RCU_GP_BLKD:
@@ -233,7 +238,12 @@ static void rcu_preempt_ctxt_queue(struct rcu_node *rnp, struct rcu_data *rdp)
 		 * The task does not block the expedited GP. Queue just
 		 * after the first task blocking the normal GP.
 		 */
-		list_add(&t->rcu_node_entry, rnp->gp_tasks);
+		{
+			struct list_head *__safec_nullable gp = rnp->gp_tasks;
+
+			if (gp)
+				list_add(&t->rcu_node_entry, gp);
+		}
 		break;
 
 	default:
@@ -815,11 +825,15 @@ static void rcu_preempt_check_blocked_tasks(struct rcu_node *rnp)
 		dump_blkd_tasks(rnp, 10);
 	if (rcu_preempt_has_tasks(rnp) &&
 	    (rnp->qsmaskinit || rnp->wait_blkd_tasks)) {
-		WRITE_ONCE(rnp->gp_tasks, rnp->blkd_tasks.next);
-		t = container_of(rnp->gp_tasks, struct task_struct,
-				 rcu_node_entry);
-		trace_rcu_unlock_preempted_task(TPS("rcu_preempt-GPS"),
-						rnp->gp_seq, t->pid);
+		struct list_head *__safec_nullable gp = rnp->blkd_tasks.next;
+
+		WRITE_ONCE(rnp->gp_tasks, gp);
+		if (gp) {
+			t = container_of(gp, struct task_struct,
+					 rcu_node_entry);
+			trace_rcu_unlock_preempted_task(TPS("rcu_preempt-GPS"),
+							rnp->gp_seq, t->pid);
+		}
 	}
 	WARN_ON_ONCE(rnp->qsmask);
 }
@@ -1179,7 +1193,7 @@ static int rcu_boost(struct rcu_node *rnp)
 {
 	unsigned long flags;
 	struct task_struct *t;
-	struct list_head *tb;
+	struct list_head *__safec_nullable tb;
 
 	if (READ_ONCE(rnp->exp_tasks) == NULL &&
 	    READ_ONCE(rnp->boost_tasks) == NULL)
@@ -1206,6 +1220,10 @@ static int rcu_boost(struct rcu_node *rnp)
 		tb = rnp->exp_tasks;
 	else
 		tb = rnp->boost_tasks;
+	if (!tb) {
+		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
+		return 0;
+	}
 
 	/*
 	 * We boost task t by manufacturing an rt_mutex that appears to
@@ -1283,8 +1301,11 @@ static int rcu_boost_kthread(void *arg)
 static void rcu_initiate_boost(struct rcu_node *rnp, unsigned long flags)
 	__releases(rnp->lock)
 {
+	struct task_struct *__safec_nullable bkt;
+
 	raw_lockdep_assert_held_rcu_node(rnp);
-	if (!rnp->boost_kthread_task ||
+	bkt = rnp->boost_kthread_task;
+	if (!bkt ||
 	    (!rcu_preempt_blocked_readers_cgp(rnp) && !rnp->exp_tasks)) {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
 		return;
@@ -1298,7 +1319,7 @@ static void rcu_initiate_boost(struct rcu_node *rnp, unsigned long flags)
 		if (rnp->exp_tasks == NULL)
 			WRITE_ONCE(rnp->boost_tasks, rnp->gp_tasks);
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);
-		rcu_wake_cond(rnp->boost_kthread_task,
+		rcu_wake_cond(bkt,
 			      READ_ONCE(rnp->boost_kthread_status));
 	} else {
 		raw_spin_unlock_irqrestore_rcu_node(rnp, flags);

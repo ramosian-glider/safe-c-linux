@@ -166,15 +166,21 @@ static inline struct ts_config *alloc_ts_config(size_t payload,
 	struct ts_config *conf;
 
 	conf = kzalloc(TS_PRIV_ALIGN(sizeof(*conf)) + payload, gfp_mask);
-	if (conf == NULL)
-		return ERR_PTR(-ENOMEM);
+	if (conf == NULL) {
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
+	}
 
 	return conf;
 }
 
 static inline void *ts_config_priv(struct ts_config *conf)
 {
-	return ((u8 *) conf + TS_PRIV_ALIGN(sizeof(struct ts_config)));
+	__unsafe {
+		return __unsafe_forge_single(void *,
+			(unsigned long)conf + TS_PRIV_ALIGN(sizeof(struct ts_config)));
+	}
 }
 
 #endif

@@ -51,16 +51,20 @@ static int eee_reply_size(const struct ethnl_req_info *req_base,
 	int ret;
 
 	/* MODES_OURS */
-	ret = ethnl_bitset_size(eee->advertised, eee->supported,
-				__ETHTOOL_LINK_MODE_MASK_NBITS,
-				link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_bitset_size(eee->advertised, eee->supported,
+					__ETHTOOL_LINK_MODE_MASK_NBITS,
+					link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
 	/* MODES_PEERS */
-	ret = ethnl_bitset_size(eee->lp_advertised, NULL,
-				__ETHTOOL_LINK_MODE_MASK_NBITS,
-				link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_bitset_size(eee->lp_advertised, NULL,
+					__ETHTOOL_LINK_MODE_MASK_NBITS,
+					link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
@@ -82,16 +86,20 @@ static int eee_fill_reply(struct sk_buff *skb,
 	const struct ethtool_keee *eee = &data->eee;
 	int ret;
 
-	ret = ethnl_put_bitset(skb, ETHTOOL_A_EEE_MODES_OURS,
-			       eee->advertised, eee->supported,
-			       __ETHTOOL_LINK_MODE_MASK_NBITS,
-			       link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_put_bitset(skb, ETHTOOL_A_EEE_MODES_OURS,
+				       eee->advertised, eee->supported,
+				       __ETHTOOL_LINK_MODE_MASK_NBITS,
+				       link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
-	ret = ethnl_put_bitset(skb, ETHTOOL_A_EEE_MODES_PEER,
-			       eee->lp_advertised, NULL,
-			       __ETHTOOL_LINK_MODE_MASK_NBITS,
-			       link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_put_bitset(skb, ETHTOOL_A_EEE_MODES_PEER,
+				       eee->lp_advertised, NULL,
+				       __ETHTOOL_LINK_MODE_MASK_NBITS,
+				       link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -128,19 +136,28 @@ static int
 ethnl_set_eee(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct ethtool_keee eee = {};
 	bool mod = false;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_eee_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = dev->ethtool_ops->get_eee(dev, &eee);
 	if (ret < 0)
 		return ret;
 
-	ret = ethnl_update_bitset(eee.advertised,
-				  __ETHTOOL_LINK_MODE_MASK_NBITS,
-				  tb[ETHTOOL_A_EEE_MODES_OURS],
-				  link_mode_names, info->extack, &mod);
+	__unsafe {
+		ret = ethnl_update_bitset(eee.advertised,
+					  __ETHTOOL_LINK_MODE_MASK_NBITS,
+					  tb[ETHTOOL_A_EEE_MODES_OURS],
+					  link_mode_names, info->extack, &mod);
+	}
 	if (ret < 0)
 		return ret;
 	ethnl_update_bool(&eee.eee_enabled, tb[ETHTOOL_A_EEE_ENABLED], &mod);

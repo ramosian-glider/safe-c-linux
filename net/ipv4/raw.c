@@ -90,13 +90,19 @@ EXPORT_SYMBOL_GPL(raw_v4_hashinfo);
 
 int raw_hash_sk(struct sock *sk)
 {
-	struct raw_hashinfo *h = sk->sk_prot->h.raw_hash;
+	struct raw_hashinfo *h;
 	struct hlist_head *hlist;
 
-	hlist = &h->ht[raw_hashfunc(sock_net(sk), inet_sk(sk)->inet_num)];
+	__unsafe { h = sk->sk_prot->h.raw_hash; }
+	{
+		struct net *net = sock_net(sk);
+		unsigned short num = inet_sk(sk)->inet_num;
+
+		hlist = &h->ht[raw_hashfunc(net, num)];
+	}
 
 	spin_lock(&h->lock);
-	sk_add_node_rcu(sk, hlist);
+	__unsafe { sk_add_node_rcu(sk, hlist); }
 	sock_set_flag(sk, SOCK_RCU_FREE);
 	spin_unlock(&h->lock);
 	sock_prot_inuse_add(sock_net(sk), sk->sk_prot, 1);
@@ -106,11 +112,15 @@ int raw_hash_sk(struct sock *sk)
 
 void raw_unhash_sk(struct sock *sk)
 {
-	struct raw_hashinfo *h = sk->sk_prot->h.raw_hash;
+	struct raw_hashinfo *h;
+
+	__unsafe { h = sk->sk_prot->h.raw_hash; }
 
 	spin_lock(&h->lock);
-	if (sk_del_node_init_rcu(sk))
-		sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
+	__unsafe {
+		if (sk_del_node_init_rcu(sk))
+			sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
+	}
 	spin_unlock(&h->lock);
 }
 
@@ -123,11 +133,11 @@ bool raw_v4_match(struct net *net, const struct sock *sk, unsigned short num,
 	if (!net_eq(sock_net(sk), net) || inet->inet_num != num)
 		return false;
 
-	daddr = READ_ONCE(inet->inet_daddr);
+	__unsafe { daddr = READ_ONCE(inet->inet_daddr); }
 	if (daddr && daddr != raddr)
 		return false;
 
-	rcv_saddr = READ_ONCE(inet->inet_rcv_saddr);
+	__unsafe { rcv_saddr = READ_ONCE(inet->inet_rcv_saddr); }
 	if (rcv_saddr && rcv_saddr != laddr)
 		return false;
 
@@ -143,10 +153,12 @@ EXPORT_SYMBOL_GPL(raw_v4_match);
 static int icmp_filter(const struct sock *sk, const struct sk_buff *skb)
 {
 	struct icmphdr _hdr;
-	const struct icmphdr *hdr;
+	const struct icmphdr *__single hdr;
 
-	hdr = skb_header_pointer(skb, skb_transport_offset(skb),
-				 sizeof(_hdr), &_hdr);
+	__unsafe {
+		hdr = skb_header_pointer(skb, skb_transport_offset(skb),
+					 sizeof(_hdr), &_hdr);
+	}
 	if (!hdr)
 		return 1;
 
@@ -177,27 +189,29 @@ static int raw_v4_input(struct net *net, struct sk_buff *skb,
 
 	hlist = &raw_v4_hashinfo.ht[hash];
 	rcu_read_lock();
-	sk_for_each_rcu(sk, hlist) {
-		if (!raw_v4_match(net, sk, iph->protocol,
-				  iph->saddr, iph->daddr, dif, sdif))
-			continue;
-
-		delivered = 1;
-		if ((iph->protocol != IPPROTO_ICMP || !icmp_filter(sk, skb)) &&
-		    ip_mc_sf_allow(sk, iph->daddr, iph->saddr,
-				   skb->dev->ifindex, sdif)) {
-			struct sk_buff *clone;
-
-			if (atomic_read(&sk->sk_rmem_alloc) >=
-			    READ_ONCE(sk->sk_rcvbuf)) {
-				sk_drops_inc(sk);
+	__unsafe {
+		sk_for_each_rcu(sk, hlist) {
+			if (!raw_v4_match(net, sk, iph->protocol,
+					  iph->saddr, iph->daddr, dif, sdif))
 				continue;
-			}
 
-			clone = skb_clone(skb, GFP_ATOMIC);
-			/* Not releasing hash table! */
-			if (clone)
-				raw_rcv(sk, clone);
+			delivered = 1;
+			if ((iph->protocol != IPPROTO_ICMP || !icmp_filter(sk, skb)) &&
+			    ip_mc_sf_allow(sk, iph->daddr, iph->saddr,
+					   skb->dev->ifindex, sdif)) {
+				struct sk_buff *clone;
+
+				if (atomic_read(&sk->sk_rmem_alloc) >=
+				    READ_ONCE(sk->sk_rcvbuf)) {
+					sk_drops_inc(sk);
+					continue;
+				}
+
+				clone = skb_clone(skb, GFP_ATOMIC);
+				/* Not releasing hash table! */
+				if (clone)
+					raw_rcv(sk, clone);
+			}
 		}
 	}
 	rcu_read_unlock();
@@ -206,7 +220,9 @@ static int raw_v4_input(struct net *net, struct sk_buff *skb,
 
 int raw_local_deliver(struct sk_buff *skb, int protocol)
 {
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
+
+	__unsafe { net = dev_net(skb->dev); }
 
 	return raw_v4_input(net, skb, ip_hdr(skb),
 			    raw_hashfunc(net, protocol));
@@ -256,14 +272,27 @@ static void raw_err(struct sock *sk, struct sk_buff *skb, u32 info)
 			harderr = READ_ONCE(inet->pmtudisc) != IP_PMTUDISC_DONT;
 			err = EMSGSIZE;
 		} else {
-			err = icmp_err_convert[code].errno;
-			harderr = icmp_err_convert[code].fatal;
+			__unsafe {
+				const struct icmp_err *errtab = __unsafe_forge_bidi_indexable(const struct icmp_err *,
+											      icmp_err_convert,
+											      (NR_ICMP_UNREACH + 1) * sizeof(*icmp_err_convert));
+				err = errtab[code].errno;
+				harderr = errtab[code].fatal;
+			}
 		}
 	}
 
 	if (recverr) {
-		const struct iphdr *iph = (const struct iphdr *)skb->data;
-		u8 *payload = skb->data + (iph->ihl << 2);
+		const struct iphdr *iph;
+		u8 *payload;
+
+		__unsafe {
+			unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+									 skb->data,
+									 skb_end_pointer(skb) - skb->data);
+			iph = (const struct iphdr *)d;
+			payload = d + (iph->ihl << 2);
+		}
 
 		if (inet_test_bit(HDRINCL, sk))
 			payload = skb->data;
@@ -278,24 +307,31 @@ static void raw_err(struct sock *sk, struct sk_buff *skb, u32 info)
 
 void raw_icmp_error(struct sk_buff *skb, int protocol, u32 info)
 {
-	struct net *net = dev_net(skb->dev);
-	int dif = skb->dev->ifindex;
+	struct net *net;
+	int dif;
 	int sdif = inet_sdif(skb);
 	struct hlist_head *hlist;
 	const struct iphdr *iph;
 	struct sock *sk;
 	int hash;
 
+	__unsafe {
+		net = dev_net(skb->dev);
+		dif = skb->dev->ifindex;
+	}
+
 	hash = raw_hashfunc(net, protocol);
 	hlist = &raw_v4_hashinfo.ht[hash];
 
 	rcu_read_lock();
-	sk_for_each_rcu(sk, hlist) {
-		iph = (const struct iphdr *)skb->data;
-		if (!raw_v4_match(net, sk, iph->protocol,
-				  iph->daddr, iph->saddr, dif, sdif))
-			continue;
-		raw_err(sk, skb, info);
+	__unsafe {
+		sk_for_each_rcu(sk, hlist) {
+			iph = (const struct iphdr *)skb->data;
+			if (!raw_v4_match(net, sk, iph->protocol,
+					  iph->daddr, iph->saddr, dif, sdif))
+				continue;
+			raw_err(sk, skb, info);
+		}
 	}
 	rcu_read_unlock();
 }
@@ -370,7 +406,7 @@ static int raw_send_hdrinc(struct sock *sk, struct flowi4 *fl4,
 	skb->mark = sockc->mark;
 	skb_set_delivery_type_by_clockid(skb, sockc->transmit_time, sk->sk_clockid);
 	skb_dst_set(skb, &rt->dst);
-	*rtp = NULL;
+	__unsafe { *rtp = NULL; }
 
 	skb_reset_network_header(skb);
 	iph = ip_hdr(skb);
@@ -407,19 +443,23 @@ static int raw_send_hdrinc(struct sock *sk, struct flowi4 *fl4,
 		iph->check   = 0;
 		iph->tot_len = htons(length);
 		if (!iph->id)
-			ip_select_ident(net, skb, NULL);
+			__unsafe { ip_select_ident(net, skb, NULL); }
 
 		iph->check = ip_fast_csum((unsigned char *)iph, iph->ihl);
 		skb->transport_header += iphlen;
 		if (iph->protocol == IPPROTO_ICMP &&
 		    length >= iphlen + sizeof(struct icmphdr))
-			icmp_out_count(net, ((struct icmphdr *)
-				skb_transport_header(skb))->type);
+			__unsafe {
+				icmp_out_count(net, ((struct icmphdr *)
+					skb_transport_header(skb))->type);
+			}
 	}
 
-	err = NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_OUT,
-		      net, sk, skb, NULL, rt->dst.dev,
-		      dst_output);
+	__unsafe {
+		err = NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_OUT,
+			      net, sk, skb, NULL, rt->dst.dev,
+			      dst_output);
+	}
 	if (err > 0)
 		err = net_xmit_errno(err);
 	if (err)
@@ -459,23 +499,31 @@ static int raw_probe_proto_opt(struct raw_frag_vec *rfv, struct flowi4 *fl4)
 static int raw_getfrag(void *from, char *to, int offset, int len, int odd,
 		       struct sk_buff *skb)
 {
-	struct raw_frag_vec *rfv = from;
+	struct raw_frag_vec *__single rfv;
+	char *out;
+
+	__unsafe {
+		rfv = from;
+		out = __unsafe_forge_bidi_indexable(char *, to, len);
+	}
 
 	if (offset < rfv->hlen) {
 		int copy = min(rfv->hlen - offset, len);
 
 		if (skb->ip_summed == CHECKSUM_PARTIAL)
-			memcpy(to, rfv->hdr.c + offset, copy);
+			__unsafe { memcpy(out, rfv->hdr.c + offset, copy); }
 		else
-			skb->csum = csum_block_add(
-				skb->csum,
-				csum_partial_copy_nocheck(rfv->hdr.c + offset,
-							  to, copy),
-				odd);
+			__unsafe {
+				skb->csum = csum_block_add(
+					skb->csum,
+					csum_partial_copy_nocheck(rfv->hdr.c + offset,
+								  out, copy),
+					odd);
+			}
 
 		odd = 0;
 		offset += copy;
-		to += copy;
+		out += copy;
 		len -= copy;
 
 		if (!len)
@@ -484,17 +532,17 @@ static int raw_getfrag(void *from, char *to, int offset, int len, int odd,
 
 	offset -= rfv->hlen;
 
-	return ip_generic_getfrag(rfv->msg, to, offset, len, odd, skb);
+	__unsafe { return ip_generic_getfrag(rfv->msg, out, offset, len, odd, skb); }
 }
 
 static int raw_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 {
-	DEFINE_RAW_FLEX(struct ip_options_rcu, opt_copy, opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	u8 opt_copy_buf[sizeof(struct ip_options_rcu) + IP_OPTIONS_DATA_FIXED_SIZE] __aligned(__alignof__(struct ip_options_rcu));
+	struct ip_options_rcu *opt_copy;
 	struct inet_sock *inet = inet_sk(sk);
 	struct net *net = sock_net(sk);
 	struct ipcm_cookie ipc;
-	struct rtable *rt = NULL;
+	struct rtable *__single rt = NULL;
 	struct flowi4 fl4;
 	u8 scope;
 	int free = 0;
@@ -503,6 +551,8 @@ static int raw_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 	int uc_index, err;
 	struct raw_frag_vec rfv;
 	int hdrincl;
+
+	__unsafe { opt_copy = (struct ip_options_rcu *)opt_copy_buf; }
 
 	err = -EMSGSIZE;
 	if (len > 0xFFFF)
@@ -523,13 +573,17 @@ static int raw_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 	 */
 
 	if (msg->msg_namelen) {
-		DECLARE_SOCKADDR(struct sockaddr_in *, usin, msg->msg_name);
+		struct sockaddr_in *usin;
+
+		__unsafe { usin = (struct sockaddr_in *)msg->msg_name; }
 		err = -EINVAL;
 		if (msg->msg_namelen < sizeof(*usin))
 			goto out;
 		if (usin->sin_family != AF_INET) {
-			pr_info_once("%s: %s forgot to set AF_INET. Fix it!\n",
-				     __func__, current->comm);
+			__unsafe {
+				pr_info_once("%s: %s forgot to set AF_INET. Fix it!\n",
+					     __func__, current->comm);
+			}
 			err = -EAFNOSUPPORT;
 			if (usin->sin_family)
 				goto out;
@@ -570,8 +624,10 @@ static int raw_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 		rcu_read_lock();
 		inet_opt = rcu_dereference(inet->inet_opt);
 		if (inet_opt) {
-			memcpy(opt_copy, inet_opt,
-			       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			__unsafe {
+				memcpy(opt_copy, inet_opt,
+				       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			}
 			ipc.opt = opt_copy;
 		}
 		rcu_read_unlock();
@@ -650,16 +706,20 @@ static int raw_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 back_from_confirm:
 
 	if (hdrincl)
-		err = raw_send_hdrinc(sk, &fl4, msg, len,
-				      &rt, msg->msg_flags, &ipc.sockc);
+		__unsafe {
+			err = raw_send_hdrinc(sk, &fl4, msg, len,
+					      &rt, msg->msg_flags, &ipc.sockc);
+		}
 
 	 else {
 		if (!ipc.addr)
 			ipc.addr = fl4.daddr;
 		lock_sock(sk);
-		err = ip_append_data(sk, &fl4, raw_getfrag,
-				     &rfv, len, 0,
-				     &ipc, &rt, msg->msg_flags);
+		__unsafe {
+			err = ip_append_data(sk, &fl4, raw_getfrag,
+					     &rfv, len, 0,
+					     &ipc, &rt, msg->msg_flags);
+		}
 		if (err)
 			ip_flush_pending_frames(sk);
 		else if (!(msg->msg_flags & MSG_MORE)) {
@@ -693,7 +753,7 @@ static void raw_close(struct sock *sk, long timeout)
 	/*
 	 * Raw sockets may have direct kernel references. Kill them.
 	 */
-	ip_ra_control(sk, 0, NULL);
+	__unsafe { ip_ra_control(sk, 0, NULL); }
 
 	sk_common_release(sk);
 }
@@ -710,11 +770,13 @@ static int raw_bind(struct sock *sk, struct sockaddr_unsized *uaddr,
 		    int addr_len)
 {
 	struct inet_sock *inet = inet_sk(sk);
-	struct sockaddr_in *addr = (struct sockaddr_in *) uaddr;
+	struct sockaddr_in *addr;
 	struct net *net = sock_net(sk);
 	u32 tb_id = RT_TABLE_LOCAL;
 	int ret = -EINVAL;
 	int chk_addr_ret;
+
+	__unsafe { addr = (struct sockaddr_in *)uaddr; }
 
 	lock_sock(sk);
 	if (sk->sk_state != TCP_CLOSE || addr_len < sizeof(struct sockaddr_in))
@@ -732,7 +794,7 @@ static int raw_bind(struct sock *sk, struct sockaddr_unsized *uaddr,
 		goto out;
 
 	inet->inet_saddr = addr->sin_addr.s_addr;
-	WRITE_ONCE(inet->inet_rcv_saddr, addr->sin_addr.s_addr);
+	__unsafe { WRITE_ONCE(inet->inet_rcv_saddr, addr->sin_addr.s_addr); }
 	if (chk_addr_ret == RTN_MULTICAST || chk_addr_ret == RTN_BROADCAST)
 		inet->inet_saddr = 0;  /* Use device */
 	sk_dst_reset(sk);
@@ -753,8 +815,10 @@ static int raw_recvmsg(struct sock *sk, struct msghdr *msg, size_t len,
 	struct inet_sock *inet = inet_sk(sk);
 	size_t copied = 0;
 	int err = -EOPNOTSUPP;
-	DECLARE_SOCKADDR(struct sockaddr_in *, sin, msg->msg_name);
+	struct sockaddr_in *__safec_nullable sin;
 	struct sk_buff *skb;
+
+	__unsafe { sin = (struct sockaddr_in *)msg->msg_name; }
 
 	if (flags & MSG_OOB)
 		goto out;
@@ -975,30 +1039,34 @@ struct proto raw_prot = {
 };
 
 #ifdef CONFIG_PROC_FS
-static struct sock *raw_get_first(struct seq_file *seq, int bucket)
+static struct sock *__safec_nullable raw_get_first(struct seq_file *seq, int bucket)
 {
-	struct raw_hashinfo *h = pde_data(file_inode(seq->file));
+	struct raw_hashinfo *__single h;
 	struct raw_iter_state *state = raw_seq_private(seq);
 	struct hlist_head *hlist;
-	struct sock *sk;
+	struct sock *__safec_nullable sk;
+
+	__unsafe { h = pde_data(file_inode(seq->file)); }
 
 	for (state->bucket = bucket; state->bucket < RAW_HTABLE_SIZE;
 			++state->bucket) {
 		hlist = &h->ht[state->bucket];
-		sk_for_each(sk, hlist) {
-			if (sock_net(sk) == seq_file_net(seq))
-				return sk;
+		__unsafe {
+			sk_for_each(sk, hlist) {
+				if (sock_net(sk) == seq_file_net(seq))
+					return sk;
+			}
 		}
 	}
 	return NULL;
 }
 
-static struct sock *raw_get_next(struct seq_file *seq, struct sock *sk)
+static struct sock *__safec_nullable raw_get_next(struct seq_file *seq, struct sock *sk)
 {
 	struct raw_iter_state *state = raw_seq_private(seq);
 
 	do {
-		sk = sk_next(sk);
+		__unsafe { sk = sk_next(sk); }
 	} while (sk && sock_net(sk) != seq_file_net(seq));
 
 	if (!sk)
@@ -1006,9 +1074,9 @@ static struct sock *raw_get_next(struct seq_file *seq, struct sock *sk)
 	return sk;
 }
 
-static struct sock *raw_get_idx(struct seq_file *seq, loff_t pos)
+static struct sock *__safec_nullable raw_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct sock *sk = raw_get_first(seq, 0);
+	struct sock *__safec_nullable sk = raw_get_first(seq, 0);
 
 	if (sk)
 		while (pos && (sk = raw_get_next(seq, sk)) != NULL)
@@ -1019,29 +1087,36 @@ static struct sock *raw_get_idx(struct seq_file *seq, loff_t pos)
 void *raw_seq_start(struct seq_file *seq, loff_t *pos)
 	__acquires(&h->lock)
 {
-	struct raw_hashinfo *h = pde_data(file_inode(seq->file));
+	struct raw_hashinfo *__single h;
+
+	__unsafe { h = pde_data(file_inode(seq->file)); }
 
 	spin_lock(&h->lock);
 
-	return *pos ? raw_get_idx(seq, *pos - 1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? __unsafe_forge_single(void *, raw_get_idx(seq, *pos - 1)) :
+			      __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
 void *raw_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct sock *sk;
+	struct sock *__safec_nullable sk;
 
 	if (v == SEQ_START_TOKEN)
 		sk = raw_get_first(seq, 0);
 	else
-		sk = raw_get_next(seq, v);
+		__unsafe { sk = raw_get_next(seq, v); }
 	++*pos;
-	return sk;
+	__unsafe { return sk; }
 }
 
 void raw_seq_stop(struct seq_file *seq, void *v)
 	__releases(&h->lock)
 {
-	struct raw_hashinfo *h = pde_data(file_inode(seq->file));
+	struct raw_hashinfo *__single h;
+
+	__unsafe { h = pde_data(file_inode(seq->file)); }
 
 	spin_unlock(&h->lock);
 }
@@ -1072,7 +1147,7 @@ static int raw_seq_show(struct seq_file *seq, void *v)
 				"rx_queue tr tm->when retrnsmt   uid  timeout "
 				"inode ref pointer drops\n");
 	else
-		raw_sock_seq_show(seq, v, raw_seq_private(seq)->bucket);
+		__unsafe { raw_sock_seq_show(seq, v, raw_seq_private(seq)->bucket); }
 	return 0;
 }
 
@@ -1085,9 +1160,11 @@ static const struct seq_operations raw_seq_ops = {
 
 static __net_init int raw_init_net(struct net *net)
 {
-	if (!proc_create_net_data("raw", 0444, net->proc_net, &raw_seq_ops,
-			sizeof(struct raw_iter_state), &raw_v4_hashinfo))
-		return -ENOMEM;
+	__unsafe {
+		if (!proc_create_net_data("raw", 0444, net->proc_net, &raw_seq_ops,
+				sizeof(struct raw_iter_state), &raw_v4_hashinfo))
+			return -ENOMEM;
+	}
 
 	return 0;
 }

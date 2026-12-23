@@ -230,15 +230,17 @@ static inline unsigned long zone_page_state(struct zone *zone,
  * deltas. There is no synchronization so the result cannot be
  * exactly accurate either.
  */
-static inline unsigned long zone_page_state_snapshot(struct zone *zone,
+__unsafe static inline unsigned long zone_page_state_snapshot(struct zone *zone,
 					enum zone_stat_item item)
 {
 	long x = atomic_long_read(&zone->vm_stat[item]);
 
 #ifdef CONFIG_SMP
 	int cpu;
-	for_each_online_cpu(cpu)
-		x += per_cpu_ptr(zone->per_cpu_zonestats, cpu)->vm_stat_diff[item];
+	for_each_online_cpu(cpu) {
+		struct per_cpu_zonestat *__s = per_cpu_ptr(zone->per_cpu_zonestats, cpu);
+		x += __s->vm_stat_diff[item];
+	}
 
 	if (x < 0)
 		x = 0;

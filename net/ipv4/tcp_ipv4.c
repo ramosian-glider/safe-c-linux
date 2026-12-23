@@ -220,7 +220,9 @@ static int tcp_v4_pre_connect(struct sock *sk, struct sockaddr_unsized *uaddr,
 /* This will initiate an outgoing connection. */
 int tcp_v4_connect(struct sock *sk, struct sockaddr_unsized *uaddr, int addr_len)
 {
-	struct sockaddr_in *usin = (struct sockaddr_in *)uaddr;
+	struct sockaddr_in *usin;
+
+	__unsafe { usin = (struct sockaddr_in *)uaddr; }
 	struct inet_timewait_death_row *tcp_death_row;
 	struct inet_sock *inet = inet_sk(sk);
 	struct tcp_sock *tp = tcp_sk(sk);
@@ -252,7 +254,9 @@ int tcp_v4_connect(struct sock *sk, struct sockaddr_unsized *uaddr, int addr_len
 
 	orig_sport = inet->inet_sport;
 	orig_dport = usin->sin_port;
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe {
+		fl4 = &inet->cork.fl.u.ip4;
+	}
 	rt = ip_route_connect(fl4, nexthop, inet->inet_saddr,
 			      sk->sk_bound_dev_if, IPPROTO_TCP, orig_sport,
 			      orig_dport, sk);
@@ -431,8 +435,10 @@ void tcp_req_err(struct sock *sk, u32 seq, bool abort)
 		 * created socket, and POSIX does not want network
 		 * errors returned from accept().
 		 */
-		inet_csk_reqsk_queue_drop(req->rsk_listener, req);
-		tcp_listendrop(req->rsk_listener);
+		__unsafe {
+			inet_csk_reqsk_queue_drop(req->rsk_listener, req);
+			tcp_listendrop(req->rsk_listener);
+		}
 	}
 	reqsk_put(req);
 }
@@ -493,9 +499,16 @@ void tcp_ld_RTO_revert(struct sock *sk, u32 seq)
 
 int tcp_v4_err(struct sk_buff *skb, u32 info)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
-	struct tcphdr *th = (struct tcphdr *)(skb->data + (iph->ihl << 2));
-	struct net *net = dev_net_rcu(skb->dev);
+	const struct iphdr *iph;
+	struct tcphdr *th;
+	struct net *net;
+
+	__unsafe {
+		iph = (const struct iphdr *)skb->data;
+		th = __unsafe_forge_single(struct tcphdr *,
+					   (unsigned char *__unsafe_indexable)skb->data + (iph->ihl << 2));
+		net = dev_net_rcu(skb->dev);
+	}
 	const int type = icmp_hdr(skb)->type;
 	const int code = icmp_hdr(skb)->code;
 	struct request_sock *fastopen;
@@ -531,7 +544,9 @@ int tcp_v4_err(struct sk_buff *skb, u32 info)
 		return 0;
 	}
 
-	bh_lock_sock(sk);
+	__unsafe {
+		bh_lock_sock(sk);
+	}
 	/* If too many ICMPs get dropped on busy
 	 * servers this needs to be solved differently.
 	 * We do take care of PMTU discovery (RFC1191) special case :
@@ -595,7 +610,9 @@ int tcp_v4_err(struct sk_buff *skb, u32 info)
 			goto out;
 		}
 
-		err = icmp_err_convert[code].errno;
+		__unsafe {
+			err = icmp_err_convert[code].errno;
+		}
 		/* check if this ICMP message allows revert of backoff.
 		 * (see RFC 6069)
 		 */
@@ -653,7 +670,9 @@ int tcp_v4_err(struct sk_buff *skb, u32 info)
 	}
 
 out:
-	bh_unlock_sock(sk);
+	__unsafe {
+		bh_unlock_sock(sk);
+	}
 	sock_put(sk);
 	return 0;
 }
@@ -726,7 +745,7 @@ static void tcp_v4_send_reset(const struct sock *sk, struct sk_buff *skb,
 		__be32 opt[REPLY_OPTIONS_LEN];
 	} rep;
 	const __u8 *md5_hash_location = NULL;
-	const struct tcp_ao_hdr *aoh;
+	const struct tcp_ao_hdr *__single aoh;
 	struct ip_reply_arg arg;
 #ifdef CONFIG_TCP_MD5SIG
 	struct tcp_md5sig_key *key = NULL;
@@ -770,8 +789,11 @@ static void tcp_v4_send_reset(const struct sock *sk, struct sk_buff *skb,
 	net = sk ? sock_net(sk) : skb_dst_dev_net_rcu(skb);
 
 	/* Invalid TCP option size or twice included auth */
-	if (tcp_parse_auth_options(tcp_hdr(skb), &md5_hash_location, &aoh))
+	const __u8 *__single md5_hash_loc;
+
+	if (tcp_parse_auth_options(tcp_hdr(skb), &md5_hash_loc, &aoh))
 		return;
+	md5_hash_location = md5_hash_loc;
 
 	if (aoh && tcp_v4_ao_sign_reset(sk, skb, aoh, &arg, &rep.th, rep.opt))
 		return;
@@ -886,11 +908,13 @@ static void tcp_v4_send_reset(const struct sock *sk, struct sk_buff *skb,
 		ctl_sk->sk_mark = 0;
 		ctl_sk->sk_priority = 0;
 	}
-	ip_send_unicast_reply(ctl_sk, sk,
-			      skb, &TCP_SKB_CB(skb)->header.h4.opt,
-			      ip_hdr(skb)->saddr, ip_hdr(skb)->daddr,
-			      &arg, arg.iov[0].iov_len,
-			      transmit_time, txhash);
+	__unsafe {
+		ip_send_unicast_reply(ctl_sk, sk,
+				      skb, &TCP_SKB_CB(skb)->header.h4.opt,
+				      ip_hdr(skb)->saddr, ip_hdr(skb)->daddr,
+				      &arg, arg.iov[0].iov_len,
+				      transmit_time, txhash);
+	}
 
 	xfrm_sk_free_policy(ctl_sk);
 	sock_net_set(ctl_sk, &init_net);
@@ -1003,11 +1027,13 @@ static void tcp_v4_send_ack(const struct sock *sk,
 	ctl_sk->sk_priority = (sk->sk_state == TCP_TIME_WAIT) ?
 			   inet_twsk(sk)->tw_priority : READ_ONCE(sk->sk_priority);
 	transmit_time = tcp_transmit_time(sk);
-	ip_send_unicast_reply(ctl_sk, sk,
-			      skb, &TCP_SKB_CB(skb)->header.h4.opt,
-			      ip_hdr(skb)->saddr, ip_hdr(skb)->daddr,
-			      &arg, arg.iov[0].iov_len,
-			      transmit_time, txhash);
+	__unsafe {
+		ip_send_unicast_reply(ctl_sk, sk,
+				      skb, &TCP_SKB_CB(skb)->header.h4.opt,
+				      ip_hdr(skb)->saddr, ip_hdr(skb)->daddr,
+				      &arg, arg.iov[0].iov_len,
+				      transmit_time, txhash);
+	}
 
 	sock_net_set(ctl_sk, &init_net);
 	__TCP_INC_STATS(net, TCP_MIB_OUTSEGS);
@@ -1037,7 +1063,7 @@ static void tcp_v4_timewait_ack(struct sock *sk, struct sk_buff *skb,
 		/* FIXME: the segment to-be-acked is not verified yet */
 		ao_info = rcu_dereference(tcptw->ao_info);
 		if (ao_info) {
-			const struct tcp_ao_hdr *aoh;
+			const struct tcp_ao_hdr *__single aoh;
 
 			if (tcp_parse_auth_options(tcp_hdr(skb), NULL, &aoh)) {
 				inet_twsk_put(tw);
@@ -1061,9 +1087,11 @@ static void tcp_v4_timewait_ack(struct sock *sk, struct sk_buff *skb,
 	if (0) {
 #endif
 	} else if (static_branch_tcp_md5()) {
-		key.md5_key = tcp_twsk_md5_key(tcptw);
-		if (key.md5_key)
-			key.type = TCP_KEY_MD5;
+		__unsafe {
+			key.md5_key = tcp_twsk_md5_key(tcptw);
+			if (key.md5_key)
+				key.type = TCP_KEY_MD5;
+		}
 	}
 
 	tcp_v4_send_ack(sk, skb,
@@ -1094,7 +1122,7 @@ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
 	if (static_branch_unlikely(&tcp_ao_needed.key) &&
 	    tcp_rsk_used_ao(req)) {
 		const union tcp_md5_addr *addr;
-		const struct tcp_ao_hdr *aoh;
+		const struct tcp_ao_hdr *__single aoh;
 		int l3index;
 
 		/* Invalid TCP option size or twice included auth */
@@ -1136,11 +1164,13 @@ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
 		const union tcp_md5_addr *addr;
 		int l3index;
 
-		addr = (union tcp_md5_addr *)&ip_hdr(skb)->saddr;
-		l3index = tcp_v4_sdif(skb) ? inet_iif(skb) : 0;
-		key.md5_key = tcp_md5_do_lookup(sk, l3index, addr, AF_INET);
-		if (key.md5_key)
-			key.type = TCP_KEY_MD5;
+		__unsafe {
+			addr = (union tcp_md5_addr *)&ip_hdr(skb)->saddr;
+			l3index = tcp_v4_sdif(skb) ? inet_iif(skb) : 0;
+			key.md5_key = tcp_md5_do_lookup(sk, l3index, addr, AF_INET);
+			if (key.md5_key)
+				key.type = TCP_KEY_MD5;
+		}
 	}
 
 	/* Cleaning ECN bits of TW ACKs of oow data or is paws_reject */
@@ -1154,7 +1184,9 @@ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
 			ip_hdr(skb)->tos & ~INET_ECN_MASK,
 			READ_ONCE(tcp_rsk(req)->txhash));
 	if (tcp_key_is_ao(&key))
-		kfree(key.traffic_key);
+		__unsafe {
+			kfree(key.traffic_key);
+		}
 }
 
 /*
@@ -1191,9 +1223,11 @@ static int tcp_v4_send_synack(const struct sock *sk, struct dst_entry *dst,
 			tos = (tcp_rsk(req)->syn_tos & ~INET_ECN_MASK) |
 			      (tos & INET_ECN_MASK);
 
-		if (!INET_ECN_is_capable(tos) &&
-		    tcp_bpf_ca_needs_ecn((struct sock *)req))
-			tos |= INET_ECN_ECT_0;
+		__unsafe {
+			if (!INET_ECN_is_capable(tos) &&
+			    tcp_bpf_ca_needs_ecn((struct sock *)req))
+				tos |= INET_ECN_ECT_0;
+		}
 
 		rcu_read_lock();
 		err = ip_build_and_send_pkt(skb, sk, ireq->ir_loc_addr,
@@ -1212,7 +1246,9 @@ static int tcp_v4_send_synack(const struct sock *sk, struct dst_entry *dst,
  */
 static void tcp_v4_reqsk_destructor(struct request_sock *req)
 {
-	kfree_rcu(rcu_dereference_protected(inet_rsk(req)->ireq_opt, 1), rcu);
+	__unsafe {
+		kfree_rcu(rcu_dereference_protected(inet_rsk(req)->ireq_opt, 1), rcu);
+	}
 }
 
 #ifdef CONFIG_TCP_MD5SIG
@@ -1623,9 +1659,11 @@ static struct dst_entry *tcp_v4_route_req(const struct sock *sk,
 	tcp_v4_init_req(req, sk, skb);
 
 	if (security_inet_conn_request(sk, skb, req))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
-	return inet_csk_route_req(sk, &fl->u.ip4, req);
+	__unsafe { return inet_csk_route_req(sk, &fl->u.ip4, req); }
 }
 
 struct request_sock_ops tcp_request_sock_ops __read_mostly = {
@@ -1767,20 +1805,28 @@ struct sock *tcp_v4_syn_recv_sock(const struct sock *sk, struct sk_buff *skb,
 				       &found_dup_sk);
 	if (likely(*own_req)) {
 		tcp_move_syn(newtp, req);
-		ireq->ireq_opt = NULL;
+		__unsafe {
+			ireq->ireq_opt = NULL;
+		}
 	} else {
-		newinet->inet_opt = NULL;
+		__unsafe {
+			newinet->inet_opt = NULL;
+		}
 
 		if (!req_unhash && found_dup_sk) {
 			/* This code path should only be executed in the
 			 * syncookie case only
 			 */
-			bh_unlock_sock(newsk);
+			__unsafe {
+				bh_unlock_sock(newsk);
+			}
 			sock_put(newsk);
 			newsk = NULL;
 		}
 	}
-	return newsk;
+	__unsafe {
+		return newsk;
+	}
 
 exit_overflow:
 	NET_INC_STATS(sock_net(sk), LINUX_MIB_LISTENOVERFLOWS);
@@ -1788,9 +1834,13 @@ exit_nonewsk:
 	dst_release(dst);
 exit:
 	tcp_listendrop(sk);
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 put_and_exit:
-	newinet->inet_opt = NULL;
+	__unsafe {
+		newinet->inet_opt = NULL;
+	}
 	inet_csk_prepare_forced_close(newsk);
 	tcp_done(newsk);
 	goto exit;
@@ -1852,7 +1902,9 @@ int tcp_v4_do_rcv(struct sock *sk, struct sk_buff *skb)
 			if (sk->sk_rx_dst_ifindex != skb->skb_iif ||
 			    !INDIRECT_CALL_1(dst->ops->check, ipv4_dst_check,
 					     dst, 0)) {
-				RCU_INIT_POINTER(sk->sk_rx_dst, NULL);
+				__unsafe {
+					RCU_INIT_POINTER(sk->sk_rx_dst, NULL);
+				}
 				dst_release(dst);
 			}
 		}
@@ -1929,7 +1981,9 @@ enum skb_drop_reason tcp_add_backlog(struct sock *sk, struct sk_buff *skb)
 	tcp_cleanup_skb(skb);
 
 	if (unlikely(tcp_checksum_complete(skb))) {
-		bh_unlock_sock(sk);
+		__unsafe {
+			bh_unlock_sock(sk);
+		}
 		trace_tcp_bad_csum(skb);
 		__TCP_INC_STATS(sock_net(sk), TCP_MIB_CSUMERRORS);
 		__TCP_INC_STATS(sock_net(sk), TCP_MIB_INERRS);
@@ -1940,31 +1994,44 @@ enum skb_drop_reason tcp_add_backlog(struct sock *sk, struct sk_buff *skb)
 	 * above the limits.
 	 * This is okay because skb capacity is limited to MAX_SKB_FRAGS.
 	 */
-	th = (const struct tcphdr *)skb->data;
+	__unsafe {
+		th = (const struct tcphdr *)skb->data;
+	}
 	hdrlen = th->doff * 4;
 
 	tail = sk->sk_backlog.tail;
 	if (!tail)
 		goto no_coalesce;
-	thtail = (struct tcphdr *)tail->data;
+	__unsafe {
+		thtail = (struct tcphdr *)tail->data;
 
-	if (TCP_SKB_CB(tail)->end_seq != TCP_SKB_CB(skb)->seq ||
-	    TCP_SKB_CB(tail)->ip_dsfield != TCP_SKB_CB(skb)->ip_dsfield ||
-	    ((TCP_SKB_CB(tail)->tcp_flags |
-	      TCP_SKB_CB(skb)->tcp_flags) & (TCPHDR_SYN | TCPHDR_RST | TCPHDR_URG)) ||
-	    !((TCP_SKB_CB(tail)->tcp_flags &
-	      TCP_SKB_CB(skb)->tcp_flags) & TCPHDR_ACK) ||
-	    ((TCP_SKB_CB(tail)->tcp_flags ^
-	      TCP_SKB_CB(skb)->tcp_flags) &
-	     (TCPHDR_ECE | TCPHDR_CWR | TCPHDR_AE)) ||
-	    /* Nothing follows a FIN, see tcp_try_coalesce() */
-	    (TCP_SKB_CB(tail)->tcp_flags & TCPHDR_FIN) ||
-	    !tcp_skb_can_collapse_rx(tail, skb) ||
-	    thtail->doff != th->doff ||
-	    memcmp(thtail + 1, th + 1, hdrlen - sizeof(*th)) ||
-	    /* prior to PSP Rx policy check, retain exact PSP metadata */
-	    psp_skb_coalesce_diff(tail, skb))
-		goto no_coalesce;
+		if (TCP_SKB_CB(tail)->end_seq != TCP_SKB_CB(skb)->seq ||
+		    TCP_SKB_CB(tail)->ip_dsfield != TCP_SKB_CB(skb)->ip_dsfield ||
+		    ((TCP_SKB_CB(tail)->tcp_flags |
+		      TCP_SKB_CB(skb)->tcp_flags) & (TCPHDR_SYN | TCPHDR_RST | TCPHDR_URG)) ||
+		    !((TCP_SKB_CB(tail)->tcp_flags &
+		      TCP_SKB_CB(skb)->tcp_flags) & TCPHDR_ACK) ||
+		    ((TCP_SKB_CB(tail)->tcp_flags ^
+		      TCP_SKB_CB(skb)->tcp_flags) &
+		     (TCPHDR_ECE | TCPHDR_CWR | TCPHDR_AE)) ||
+		    /* Nothing follows a FIN, see tcp_try_coalesce() */
+		    (TCP_SKB_CB(tail)->tcp_flags & TCPHDR_FIN) ||
+		    !tcp_skb_can_collapse_rx(tail, skb) ||
+		    thtail->doff != th->doff ||
+#ifdef __SAFE_C__
+		    (hdrlen > sizeof(*th) &&
+		     memcmp(__unsafe_forge_bidi_indexable(const void *, thtail + 1,
+							  hdrlen - sizeof(*th)),
+			    __unsafe_forge_bidi_indexable(const void *, th + 1,
+							  hdrlen - sizeof(*th)),
+			    hdrlen - sizeof(*th))) ||
+#else
+		    memcmp(thtail + 1, th + 1, hdrlen - sizeof(*th)) ||
+#endif
+		    /* prior to PSP Rx policy check, retain exact PSP metadata */
+		    psp_skb_coalesce_diff(tail, skb))
+			goto no_coalesce;
+	}
 
 	__skb_pull(skb, hdrlen);
 
@@ -1977,11 +2044,13 @@ enum skb_drop_reason tcp_add_backlog(struct sock *sk, struct sk_buff *skb)
 	tail_gso_segs = shinfo->gso_segs ?: 1;
 
 	if (skb_try_coalesce(tail, skb, &fragstolen, &delta)) {
-		TCP_SKB_CB(tail)->end_seq = TCP_SKB_CB(skb)->end_seq;
+		__unsafe {
+			TCP_SKB_CB(tail)->end_seq = TCP_SKB_CB(skb)->end_seq;
 
-		if (likely(!before(TCP_SKB_CB(skb)->ack_seq, TCP_SKB_CB(tail)->ack_seq))) {
-			TCP_SKB_CB(tail)->ack_seq = TCP_SKB_CB(skb)->ack_seq;
-			thtail->window = th->window;
+			if (likely(!before(TCP_SKB_CB(skb)->ack_seq, TCP_SKB_CB(tail)->ack_seq))) {
+				TCP_SKB_CB(tail)->ack_seq = TCP_SKB_CB(skb)->ack_seq;
+				thtail->window = th->window;
+			}
 		}
 
 		/* We have to update both TCP_SKB_CB(tail)->tcp_flags and
@@ -1993,12 +2062,14 @@ enum skb_drop_reason tcp_add_backlog(struct sock *sk, struct sk_buff *skb)
 		 *       at least for 'GRO' packets.
 		 */
 		thtail->fin |= th->fin;
-		TCP_SKB_CB(tail)->tcp_flags |= TCP_SKB_CB(skb)->tcp_flags;
+		__unsafe {
+			TCP_SKB_CB(tail)->tcp_flags |= TCP_SKB_CB(skb)->tcp_flags;
 
-		if (TCP_SKB_CB(skb)->has_rxtstamp) {
-			TCP_SKB_CB(tail)->has_rxtstamp = true;
-			tail->tstamp = skb->tstamp;
-			skb_hwtstamps(tail)->hwtstamp = skb_hwtstamps(skb)->hwtstamp;
+			if (TCP_SKB_CB(skb)->has_rxtstamp) {
+				TCP_SKB_CB(tail)->has_rxtstamp = true;
+				tail->tstamp = skb->tstamp;
+				skb_hwtstamps(tail)->hwtstamp = skb_hwtstamps(skb)->hwtstamp;
+			}
 		}
 
 		/* Not as strict as GRO. We only need to carry mss max value */
@@ -2032,7 +2103,9 @@ no_coalesce:
 
 	err = sk_add_backlog(sk, skb, limit);
 	if (unlikely(err)) {
-		bh_unlock_sock(sk);
+		__unsafe {
+			bh_unlock_sock(sk);
+		}
 		if (err == -ENOMEM) {
 			__NET_INC_STATS(sock_net(sk), LINUX_MIB_PFMEMALLOCDROP);
 			return SKB_DROP_REASON_PFMEMALLOC;
@@ -2045,8 +2118,10 @@ no_coalesce:
 
 static void tcp_v4_restore_cb(struct sk_buff *skb)
 {
-	memmove(IPCB(skb), &TCP_SKB_CB(skb)->header.h4,
-		sizeof(struct inet_skb_parm));
+	__unsafe {
+		memmove(IPCB(skb), &TCP_SKB_CB(skb)->header.h4,
+			sizeof(struct inet_skb_parm));
+	}
 }
 
 static void tcp_v4_fill_cb(struct sk_buff *skb, const struct iphdr *iph,
@@ -2055,19 +2130,21 @@ static void tcp_v4_fill_cb(struct sk_buff *skb, const struct iphdr *iph,
 	/* This is tricky : We move IPCB at its correct location into TCP_SKB_CB()
 	 * barrier() makes sure compiler wont play fool^Waliasing games.
 	 */
-	memmove(&TCP_SKB_CB(skb)->header.h4, IPCB(skb),
-		sizeof(struct inet_skb_parm));
-	barrier();
+	__unsafe {
+		memmove(&TCP_SKB_CB(skb)->header.h4, IPCB(skb),
+			sizeof(struct inet_skb_parm));
+		barrier();
 
-	TCP_SKB_CB(skb)->seq = ntohl(th->seq);
-	TCP_SKB_CB(skb)->end_seq = (TCP_SKB_CB(skb)->seq + th->syn + th->fin +
-				    skb->len - th->doff * 4);
-	TCP_SKB_CB(skb)->ack_seq = ntohl(th->ack_seq);
-	TCP_SKB_CB(skb)->tcp_flags = tcp_flags_ntohs(th);
-	TCP_SKB_CB(skb)->ip_dsfield = ipv4_get_dsfield(iph);
-	TCP_SKB_CB(skb)->sacked	 = 0;
-	TCP_SKB_CB(skb)->has_rxtstamp =
-			skb->tstamp || skb_hwtstamps(skb)->hwtstamp;
+		TCP_SKB_CB(skb)->seq = ntohl(th->seq);
+		TCP_SKB_CB(skb)->end_seq = (TCP_SKB_CB(skb)->seq + th->syn + th->fin +
+					    skb->len - th->doff * 4);
+		TCP_SKB_CB(skb)->ack_seq = ntohl(th->ack_seq);
+		TCP_SKB_CB(skb)->tcp_flags = tcp_flags_ntohs(th);
+		TCP_SKB_CB(skb)->ip_dsfield = ipv4_get_dsfield(iph);
+		TCP_SKB_CB(skb)->sacked	 = 0;
+		TCP_SKB_CB(skb)->has_rxtstamp =
+				skb->tstamp || skb_hwtstamps(skb)->hwtstamp;
+	}
 }
 
 /*
@@ -2076,7 +2153,9 @@ static void tcp_v4_fill_cb(struct sk_buff *skb, const struct iphdr *iph,
 
 int tcp_v4_rcv(struct sk_buff *skb)
 {
-	struct net *net = dev_net_rcu(skb->dev);
+	struct net *net;
+
+	__unsafe { net = dev_net_rcu(skb->dev); }
 	enum skb_drop_reason drop_reason;
 	enum tcp_tw_status tw_status;
 	int sdif = inet_sdif(skb);
@@ -2098,7 +2177,9 @@ int tcp_v4_rcv(struct sk_buff *skb)
 	if (!pskb_may_pull(skb, sizeof(struct tcphdr)))
 		goto discard_it;
 
-	th = (const struct tcphdr *)skb->data;
+	__unsafe {
+		th = (const struct tcphdr *)skb->data;
+	}
 
 	if (unlikely(th->doff < sizeof(struct tcphdr) / 4)) {
 		drop_reason = SKB_DROP_REASON_PKT_TOO_SMALL;
@@ -2115,7 +2196,9 @@ int tcp_v4_rcv(struct sk_buff *skb)
 	if (skb_checksum_init(skb, IPPROTO_TCP, inet_compute_pseudo))
 		goto csum_error;
 
-	th = (const struct tcphdr *)skb->data;
+	__unsafe {
+		th = (const struct tcphdr *)skb->data;
+	}
 	iph = ip_hdr(skb);
 lookup:
 	sk = __inet_lookup_skb(skb, __tcp_hdrlen(th), th->source,
@@ -2131,13 +2214,15 @@ lookup:
 		bool req_stolen = false;
 		struct sock *nsk;
 
-		sk = req->rsk_listener;
-		if (!xfrm4_policy_check(sk, XFRM_POLICY_IN, skb))
-			drop_reason = SKB_DROP_REASON_XFRM_POLICY;
-		else
-			drop_reason = tcp_inbound_hash(sk, req, skb,
-						       &iph->saddr, &iph->daddr,
-						       AF_INET, dif, sdif);
+		__unsafe {
+			sk = req->rsk_listener;
+			if (!xfrm4_policy_check(sk, XFRM_POLICY_IN, skb))
+				drop_reason = SKB_DROP_REASON_XFRM_POLICY;
+			else
+				drop_reason = tcp_inbound_hash(sk, req, skb,
+							       &iph->saddr, &iph->daddr,
+							       AF_INET, dif, sdif);
+		}
 		if (unlikely(drop_reason)) {
 			sk_drops_skbadd(sk, skb);
 			reqsk_put(req);
@@ -2167,7 +2252,9 @@ lookup:
 		nsk = NULL;
 		drop_reason = tcp_filter(sk, skb);
 		if (!drop_reason) {
-			th = (const struct tcphdr *)skb->data;
+			__unsafe {
+				th = (const struct tcphdr *)skb->data;
+			}
 			iph = ip_hdr(skb);
 			tcp_v4_fill_cb(skb, iph, th);
 			nsk = tcp_check_req(sk, skb, req, false, &req_stolen,
@@ -2223,8 +2310,10 @@ process:
 		goto discard_and_relse;
 	}
 
-	drop_reason = tcp_inbound_hash(sk, NULL, skb, &iph->saddr, &iph->daddr,
-				       AF_INET, dif, sdif);
+	__unsafe {
+		drop_reason = tcp_inbound_hash(sk, NULL, skb, &iph->saddr, &iph->daddr,
+					       AF_INET, dif, sdif);
+	}
 	if (drop_reason)
 		goto discard_and_relse;
 
@@ -2234,12 +2323,14 @@ process:
 	if (drop_reason)
 		goto discard_and_relse;
 
-	th = (const struct tcphdr *)skb->data;
-	iph = ip_hdr(skb);
-	tcp_v4_fill_cb(skb, iph, th);
-	TCP_SKB_CB(skb)->tcp_tw_isn = isn;
+	__unsafe {
+		th = (const struct tcphdr *)skb->data;
+		iph = ip_hdr(skb);
+		tcp_v4_fill_cb(skb, iph, th);
+		TCP_SKB_CB(skb)->tcp_tw_isn = isn;
 
-	skb->dev = NULL;
+		skb->dev = NULL;
+	}
 
 	if (sk->sk_state == TCP_LISTEN) {
 		ret = tcp_v4_do_rcv(sk, skb);
@@ -2248,7 +2339,9 @@ process:
 
 	sk_incoming_cpu_update(sk);
 
-	bh_lock_sock_nested(sk);
+	__unsafe {
+		bh_lock_sock_nested(sk);
+	}
 	tcp_segs_in(tcp_sk(sk), skb);
 	ret = 0;
 	if (!sock_owned_by_user(sk)) {
@@ -2258,7 +2351,9 @@ process:
 		if (drop_reason)
 			goto discard_and_relse;
 	}
-	bh_unlock_sock(sk);
+	__unsafe {
+		bh_unlock_sock(sk);
+	}
 
 put_and_return:
 	if (refcounted)
@@ -2268,8 +2363,10 @@ put_and_return:
 
 no_tcp_socket:
 	drop_reason = SKB_DROP_REASON_NO_SOCKET;
-	if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb))
-		goto discard_it;
+	__unsafe {
+		if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb))
+			goto discard_it;
+	}
 
 	tcp_v4_fill_cb(skb, iph, th);
 
@@ -2297,10 +2394,12 @@ discard_and_relse:
 	goto discard_it;
 
 do_time_wait:
-	if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
-		drop_reason = SKB_DROP_REASON_XFRM_POLICY;
-		inet_twsk_put(inet_twsk(sk));
-		goto discard_it;
+	__unsafe {
+		if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb)) {
+			drop_reason = SKB_DROP_REASON_XFRM_POLICY;
+			inet_twsk_put(inet_twsk(sk));
+			goto discard_it;
+		}
 	}
 
 	tcp_v4_fill_cb(skb, iph, th);
@@ -2420,10 +2519,12 @@ static void tcp_release_user_frags(struct sock *sk)
 {
 #ifdef CONFIG_PAGE_POOL
 	unsigned long index;
-	void *netmem;
+	void *__single netmem;
 
-	xa_for_each(&sk->sk_user_frags, index, netmem)
-		WARN_ON_ONCE(!napi_pp_put_page((__force netmem_ref)netmem));
+	__unsafe {
+		xa_for_each(&sk->sk_user_frags, index, netmem)
+			WARN_ON_ONCE(!napi_pp_put_page((__force netmem_ref)netmem));
+	}
 #endif
 }
 
@@ -2483,25 +2584,32 @@ static bool seq_sk_match(struct seq_file *seq, const struct sock *sk)
 /* Find a non empty bucket (starting from st->bucket)
  * and return the first sk from it.
  */
-static void *listening_get_first(struct seq_file *seq)
+static void *__safec_nullable listening_get_first(struct seq_file *seq)
 {
 	struct inet_hashinfo *hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	struct tcp_iter_state *st = seq->private;
+	struct tcp_iter_state *__single st;
 
+	__unsafe { st = seq->private; }
 	st->offset = 0;
 	for (; st->bucket <= hinfo->lhash2_mask; st->bucket++) {
+		struct inet_listen_hashbucket *__unsafe_indexable lhash2 = hinfo->lhash2;
 		struct inet_listen_hashbucket *ilb2;
-		struct hlist_nulls_node *node;
+		struct hlist_nulls_node *__safec_nullable node;
 		struct sock *sk;
 
-		ilb2 = &hinfo->lhash2[st->bucket];
+		__unsafe {
+			ilb2 = __unsafe_forge_single(struct inet_listen_hashbucket *,
+						     &lhash2[st->bucket]);
+		}
 		if (hlist_nulls_empty(&ilb2->nulls_head))
 			continue;
 
 		spin_lock(&ilb2->lock);
-		sk_nulls_for_each(sk, node, &ilb2->nulls_head) {
-			if (seq_sk_match(seq, sk))
-				return sk;
+		__unsafe {
+			sk_nulls_for_each(sk, node, &ilb2->nulls_head) {
+				if (seq_sk_match(seq, sk))
+					return sk;
+			}
 		}
 		spin_unlock(&ilb2->lock);
 	}
@@ -2514,35 +2622,47 @@ static void *listening_get_first(struct seq_file *seq)
  * call listening_get_first() to return the first sk of the next
  * non empty bucket.
  */
-static void *listening_get_next(struct seq_file *seq, void *cur)
+static void *__safec_nullable listening_get_next(struct seq_file *seq, void *cur)
 {
-	struct tcp_iter_state *st = seq->private;
+	struct tcp_iter_state *__single st;
 	struct inet_listen_hashbucket *ilb2;
-	struct hlist_nulls_node *node;
+	struct hlist_nulls_node *__safec_nullable node;
 	struct inet_hashinfo *hinfo;
-	struct sock *sk = cur;
+	struct sock *__single sk;
 
+	__unsafe {
+		st = seq->private;
+		sk = cur;
+	}
 	++st->num;
 	++st->offset;
 
-	sk = sk_nulls_next(sk);
-	sk_nulls_for_each_from(sk, node) {
-		if (seq_sk_match(seq, sk))
-			return sk;
+	__unsafe {
+		sk = sk_nulls_next(sk);
+		sk_nulls_for_each_from(sk, node) {
+			if (seq_sk_match(seq, sk))
+				return sk;
+		}
 	}
 
 	hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	ilb2 = &hinfo->lhash2[st->bucket];
+	__unsafe {
+		struct inet_listen_hashbucket *__unsafe_indexable lhash2 = hinfo->lhash2;
+
+		ilb2 = __unsafe_forge_single(struct inet_listen_hashbucket *,
+					     &lhash2[st->bucket]);
+	}
 	spin_unlock(&ilb2->lock);
 	++st->bucket;
 	return listening_get_first(seq);
 }
 
-static void *listening_get_idx(struct seq_file *seq, loff_t *pos)
+static void *__safec_nullable listening_get_idx(struct seq_file *seq, loff_t *pos)
 {
-	struct tcp_iter_state *st = seq->private;
-	void *rc;
+	struct tcp_iter_state *__single st;
+	void *__single rc;
 
+	__unsafe { st = seq->private; }
 	st->bucket = 0;
 	st->offset = 0;
 	rc = listening_get_first(seq);
@@ -2557,22 +2677,27 @@ static void *listening_get_idx(struct seq_file *seq, loff_t *pos)
 static inline bool empty_bucket(struct inet_hashinfo *hinfo,
 				const struct tcp_iter_state *st)
 {
-	return hlist_nulls_empty(&hinfo->ehash[st->bucket].chain);
+	__unsafe {
+		struct inet_ehash_bucket *__unsafe_indexable ehash = hinfo->ehash;
+
+		return hlist_nulls_empty(&ehash[st->bucket].chain);
+	}
 }
 
 /*
  * Get first established socket starting from bucket given in st->bucket.
  * If st->bucket is zero, the very first socket in the hash is returned.
  */
-static void *established_get_first(struct seq_file *seq)
+static void *__safec_nullable established_get_first(struct seq_file *seq)
 {
 	struct inet_hashinfo *hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	struct tcp_iter_state *st = seq->private;
+	struct tcp_iter_state *__single st;
 
+	__unsafe { st = seq->private; }
 	st->offset = 0;
 	for (; st->bucket <= hinfo->ehash_mask; ++st->bucket) {
 		struct sock *sk;
-		struct hlist_nulls_node *node;
+		struct hlist_nulls_node *__safec_nullable node;
 		spinlock_t *lock = inet_ehash_lockp(hinfo, st->bucket);
 
 		cond_resched();
@@ -2582,9 +2707,13 @@ static void *established_get_first(struct seq_file *seq)
 			continue;
 
 		spin_lock_bh(lock);
-		sk_nulls_for_each(sk, node, &hinfo->ehash[st->bucket].chain) {
-			if (seq_sk_match(seq, sk))
-				return sk;
+		__unsafe {
+			struct inet_ehash_bucket *__unsafe_indexable ehash = hinfo->ehash;
+
+			sk_nulls_for_each(sk, node, &ehash[st->bucket].chain) {
+				if (seq_sk_match(seq, sk))
+					return sk;
+			}
 		}
 		spin_unlock_bh(lock);
 	}
@@ -2592,21 +2721,27 @@ static void *established_get_first(struct seq_file *seq)
 	return NULL;
 }
 
-static void *established_get_next(struct seq_file *seq, void *cur)
+static void *__safec_nullable established_get_next(struct seq_file *seq, void *cur)
 {
 	struct inet_hashinfo *hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	struct tcp_iter_state *st = seq->private;
-	struct hlist_nulls_node *node;
-	struct sock *sk = cur;
+	struct tcp_iter_state *__single st;
+	struct hlist_nulls_node *__safec_nullable node;
+	struct sock *__single sk;
 
+	__unsafe {
+		st = seq->private;
+		sk = cur;
+	}
 	++st->num;
 	++st->offset;
 
-	sk = sk_nulls_next(sk);
+	__unsafe {
+		sk = sk_nulls_next(sk);
 
-	sk_nulls_for_each_from(sk, node) {
-		if (seq_sk_match(seq, sk))
-			return sk;
+		sk_nulls_for_each_from(sk, node) {
+			if (seq_sk_match(seq, sk))
+				return sk;
+		}
 	}
 
 	spin_unlock_bh(inet_ehash_lockp(hinfo, st->bucket));
@@ -2614,11 +2749,12 @@ static void *established_get_next(struct seq_file *seq, void *cur)
 	return established_get_first(seq);
 }
 
-static void *established_get_idx(struct seq_file *seq, loff_t pos)
+static void *__safec_nullable established_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct tcp_iter_state *st = seq->private;
-	void *rc;
+	struct tcp_iter_state *__single st;
+	void *__single rc;
 
+	__unsafe { st = seq->private; }
 	st->bucket = 0;
 	rc = established_get_first(seq);
 
@@ -2629,11 +2765,12 @@ static void *established_get_idx(struct seq_file *seq, loff_t pos)
 	return rc;
 }
 
-static void *tcp_get_idx(struct seq_file *seq, loff_t pos)
+static void *__safec_nullable tcp_get_idx(struct seq_file *seq, loff_t pos)
 {
-	void *rc;
-	struct tcp_iter_state *st = seq->private;
+	void *__single rc;
+	struct tcp_iter_state *__single st;
 
+	__unsafe { st = seq->private; }
 	st->state = TCP_SEQ_STATE_LISTENING;
 	rc	  = listening_get_idx(seq, &pos);
 
@@ -2645,14 +2782,17 @@ static void *tcp_get_idx(struct seq_file *seq, loff_t pos)
 	return rc;
 }
 
-static void *tcp_seek_last_pos(struct seq_file *seq)
+static void *__safec_nullable tcp_seek_last_pos(struct seq_file *seq)
 {
 	struct inet_hashinfo *hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	struct tcp_iter_state *st = seq->private;
-	int bucket = st->bucket;
-	int offset = st->offset;
-	int orig_num = st->num;
-	void *rc = NULL;
+	struct tcp_iter_state *__single st;
+	int bucket, offset, orig_num;
+	void *__single rc = NULL;
+
+	__unsafe { st = seq->private; }
+	bucket = st->bucket;
+	offset = st->offset;
+	orig_num = st->num;
 
 	switch (st->state) {
 	case TCP_SEQ_STATE_LISTENING:
@@ -2681,9 +2821,10 @@ static void *tcp_seek_last_pos(struct seq_file *seq)
 
 void *tcp_seq_start(struct seq_file *seq, loff_t *pos)
 {
-	struct tcp_iter_state *st = seq->private;
-	void *rc;
+	struct tcp_iter_state *__single st;
+	void *__single rc;
 
+	__unsafe { st = seq->private; }
 	if (*pos && *pos == st->last_pos) {
 		rc = tcp_seek_last_pos(seq);
 		if (rc)
@@ -2694,18 +2835,21 @@ void *tcp_seq_start(struct seq_file *seq, loff_t *pos)
 	st->num = 0;
 	st->bucket = 0;
 	st->offset = 0;
-	rc = *pos ? tcp_get_idx(seq, *pos - 1) : SEQ_START_TOKEN;
+	__unsafe {
+		rc = *pos ? tcp_get_idx(seq, *pos - 1) : __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 
 out:
 	st->last_pos = *pos;
-	return rc;
+	__unsafe { return rc; }
 }
 
 void *tcp_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct tcp_iter_state *st = seq->private;
-	void *rc = NULL;
+	struct tcp_iter_state *__single st;
+	void *__single rc = NULL;
 
+	__unsafe { st = seq->private; }
 	if (v == SEQ_START_TOKEN) {
 		rc = tcp_get_idx(seq, 0);
 		goto out;
@@ -2728,18 +2872,23 @@ void *tcp_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 out:
 	++*pos;
 	st->last_pos = *pos;
-	return rc;
+	__unsafe { return rc; }
 }
 
 void tcp_seq_stop(struct seq_file *seq, void *v)
 {
 	struct inet_hashinfo *hinfo = seq_file_net(seq)->ipv4.tcp_death_row.hashinfo;
-	struct tcp_iter_state *st = seq->private;
+	struct tcp_iter_state *__single st;
 
+	__unsafe { st = seq->private; }
 	switch (st->state) {
 	case TCP_SEQ_STATE_LISTENING:
 		if (v != SEQ_START_TOKEN)
-			spin_unlock(&hinfo->lhash2[st->bucket].lock);
+			__unsafe {
+				struct inet_listen_hashbucket *__unsafe_indexable lhash2 = hinfo->lhash2;
+
+				spin_unlock(&lhash2[st->bucket].lock);
+			}
 		break;
 	case TCP_SEQ_STATE_ESTABLISHED:
 		if (v)
@@ -2754,23 +2903,25 @@ static void get_openreq4(const struct request_sock *req,
 	const struct inet_request_sock *ireq = inet_rsk(req);
 	long delta = req->rsk_timer.expires - jiffies;
 
-	seq_printf(f, "%4d: %08X:%04X %08X:%04X"
-		" %02X %08X:%08X %02X:%08lX %08X %5u %8d %u %d 0",
-		i,
-		ireq->ir_loc_addr,
-		ireq->ir_num,
-		ireq->ir_rmt_addr,
-		ntohs(ireq->ir_rmt_port),
-		TCP_SYN_RECV,
-		0, 0, /* could print option size, but that is af dependent. */
-		1,    /* timers active (only the expire timer) */
-		jiffies_delta_to_clock_t(delta),
-		req->num_timeout,
-		from_kuid_munged(seq_user_ns(f),
-				 sk_uid(req->rsk_listener)),
-		0,  /* non standard timer */
-		0, /* open_requests have no inode */
-		0);
+	__unsafe {
+		seq_printf(f, "%4d: %08X:%04X %08X:%04X"
+			" %02X %08X:%08X %02X:%08lX %08X %5u %8d %u %d 0",
+			i,
+			ireq->ir_loc_addr,
+			ireq->ir_num,
+			ireq->ir_rmt_addr,
+			ntohs(ireq->ir_rmt_port),
+			TCP_SYN_RECV,
+			0, 0, /* could print option size, but that is af dependent. */
+			1,    /* timers active (only the expire timer) */
+			jiffies_delta_to_clock_t(delta),
+			req->num_timeout,
+			from_kuid_munged(seq_user_ns(f),
+					 sk_uid(req->rsk_listener)),
+			0,  /* non standard timer */
+			0, /* open_requests have no inode */
+			0);
+	}
 }
 
 static void get_tcp4_sock(struct sock *sk, struct seq_file *f, int i)
@@ -2860,9 +3011,10 @@ static void get_timewait4_sock(const struct inet_timewait_sock *tw,
 
 static int tcp4_seq_show(struct seq_file *seq, void *v)
 {
-	struct tcp_iter_state *st;
-	struct sock *sk = v;
+	struct tcp_iter_state *__single st;
+	struct sock *__single sk;
 
+	__unsafe { sk = v; }
 	seq_setwidth(seq, TMPSZ - 1);
 	if (v == SEQ_START_TOKEN) {
 		seq_puts(seq, "  sl  local_address rem_address   st tx_queue "
@@ -2870,14 +3022,16 @@ static int tcp4_seq_show(struct seq_file *seq, void *v)
 			   "inode");
 		goto out;
 	}
-	st = seq->private;
+	__unsafe {
+		st = seq->private;
 
-	if (sk->sk_state == TCP_TIME_WAIT)
-		get_timewait4_sock(v, seq, st->num);
-	else if (sk->sk_state == TCP_NEW_SYN_RECV)
-		get_openreq4(v, seq, st->num);
-	else
-		get_tcp4_sock(v, seq, st->num);
+		if (sk->sk_state == TCP_TIME_WAIT)
+			get_timewait4_sock(v, seq, st->num);
+		else if (sk->sk_state == TCP_NEW_SYN_RECV)
+			get_openreq4(v, seq, st->num);
+		else
+			get_tcp4_sock(v, seq, st->num);
+	}
 out:
 	seq_pad(seq, '\n');
 	return 0;
@@ -3298,7 +3452,7 @@ static const struct seq_operations bpf_iter_tcp_seq_ops = {
 #endif
 static unsigned short seq_file_family(const struct seq_file *seq)
 {
-	const struct tcp_seq_afinfo *afinfo;
+	const struct tcp_seq_afinfo *__single afinfo;
 
 #ifdef CONFIG_BPF_SYSCALL
 	/* Iterated from bpf_iter.  Let the bpf prog to filter instead. */
@@ -3307,7 +3461,7 @@ static unsigned short seq_file_family(const struct seq_file *seq)
 #endif
 
 	/* Iterated from proc fs */
-	afinfo = pde_data(file_inode(seq->file));
+	__unsafe { afinfo = pde_data(file_inode(seq->file)); }
 	return afinfo->family;
 }
 
@@ -3677,7 +3831,7 @@ void __init tcp_v4_init(void)
 	int cpu, res;
 
 	for_each_possible_cpu(cpu) {
-		struct sock *sk;
+		struct sock *__single sk;
 
 		res = inet_ctl_sock_create(&sk, PF_INET, SOCK_RAW,
 					   IPPROTO_TCP, &init_net);

@@ -18,7 +18,7 @@
 static LIST_HEAD(failover_list);
 static DEFINE_SPINLOCK(failover_lock);
 
-static struct net_device *failover_get_bymac(u8 *mac, struct failover_ops **ops)
+static struct net_device *__safec_nullable failover_get_bymac(u8 *mac, struct failover_ops **ops)
 {
 	struct net_device *failover_dev;
 	struct failover *failover;
@@ -48,7 +48,7 @@ static int failover_slave_register(struct net_device *slave_dev)
 {
 	struct netdev_lag_upper_info lag_upper_info;
 	struct net_device *failover_dev;
-	struct failover_ops *fops;
+	struct failover_ops *__single fops;
 	int err;
 
 	if (slave_dev->type != ARPHRD_ETHER)
@@ -64,8 +64,10 @@ static int failover_slave_register(struct net_device *slave_dev)
 	    fops->slave_pre_register(slave_dev, failover_dev))
 		goto done;
 
-	err = netdev_rx_handler_register(slave_dev, fops->slave_handle_frame,
-					 failover_dev);
+	__unsafe {
+		err = netdev_rx_handler_register(slave_dev, fops->slave_handle_frame,
+						 failover_dev);
+	}
 	if (err) {
 		netdev_err(slave_dev, "can not register failover rx handler (err = %d)\n",
 			   err);
@@ -73,11 +75,15 @@ static int failover_slave_register(struct net_device *slave_dev)
 	}
 
 	lag_upper_info.tx_type = NETDEV_LAG_TX_TYPE_ACTIVEBACKUP;
-	err = netdev_master_upper_dev_link(slave_dev, failover_dev, NULL,
-					   &lag_upper_info, NULL);
+	__unsafe {
+		err = netdev_master_upper_dev_link(slave_dev, failover_dev, NULL,
+						   &lag_upper_info, NULL);
+	}
 	if (err) {
-		netdev_err(slave_dev, "can not set failover device %s (err = %d)\n",
-			   failover_dev->name, err);
+		__unsafe {
+			netdev_err(slave_dev, "can not set failover device %s (err = %d)\n",
+				   failover_dev->name, err);
+		}
 		goto err_upper_link;
 	}
 
@@ -105,7 +111,7 @@ done:
 int failover_slave_unregister(struct net_device *slave_dev)
 {
 	struct net_device *failover_dev;
-	struct failover_ops *fops;
+	struct failover_ops *__single fops;
 
 	if (!netif_is_failover_slave(slave_dev))
 		goto done;
@@ -136,7 +142,7 @@ EXPORT_SYMBOL_GPL(failover_slave_unregister);
 static int failover_slave_link_change(struct net_device *slave_dev)
 {
 	struct net_device *failover_dev;
-	struct failover_ops *fops;
+	struct failover_ops *__single fops;
 
 	if (!netif_is_failover_slave(slave_dev))
 		goto done;
@@ -161,7 +167,7 @@ done:
 static int failover_slave_name_change(struct net_device *slave_dev)
 {
 	struct net_device *failover_dev;
-	struct failover_ops *fops;
+	struct failover_ops *__single fops;
 
 	if (!netif_is_failover_slave(slave_dev))
 		goto done;
@@ -186,7 +192,11 @@ done:
 static int
 failover_event(struct notifier_block *this, unsigned long event, void *ptr)
 {
-	struct net_device *event_dev = netdev_notifier_info_to_dev(ptr);
+	struct net_device *event_dev;
+
+	__unsafe {
+		event_dev = netdev_notifier_info_to_dev(ptr);
+	}
 
 	/* Skip parent events */
 	if (netif_is_failover(event_dev))
@@ -249,11 +259,15 @@ struct failover *failover_register(struct net_device *dev,
 	struct failover *failover;
 
 	if (dev->type != ARPHRD_ETHER || !ops)
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 
 	failover = kzalloc_obj(*failover);
 	if (!failover)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	rcu_assign_pointer(failover->ops, ops);
 	netdev_hold(dev, &failover->dev_tracker, GFP_KERNEL);
@@ -264,7 +278,9 @@ struct failover *failover_register(struct net_device *dev,
 	list_add_tail(&failover->list, &failover_list);
 	spin_unlock(&failover_lock);
 
-	netdev_info(dev, "failover master:%s registered\n", dev->name);
+	__unsafe {
+		netdev_info(dev, "failover master:%s registered\n", dev->name);
+	}
 
 	failover_existing_slave_register(dev);
 
@@ -285,8 +301,10 @@ void failover_unregister(struct failover *failover)
 
 	failover_dev = rcu_dereference(failover->failover_dev);
 
-	netdev_info(failover_dev, "failover master:%s unregistered\n",
-		    failover_dev->name);
+	__unsafe {
+		netdev_info(failover_dev, "failover master:%s unregistered\n",
+			    failover_dev->name);
+	}
 
 	failover_dev->priv_flags &= ~IFF_FAILOVER;
 	netdev_put(failover_dev, &failover->dev_tracker);

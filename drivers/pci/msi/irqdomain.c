@@ -60,7 +60,14 @@ static void pci_device_domain_set_desc(msi_alloc_info_t *arg, struct msi_desc *d
 
 static void cond_shutdown_parent(struct irq_data *data)
 {
-	struct msi_domain_info *info = data->domain->host_data;
+	struct irq_domain *__safec_nullable domain = data->domain;
+	struct msi_domain_info *__single __safec_nullable info;
+
+	if (unlikely(!domain))
+		return;
+	__unsafe { info = domain->host_data; }
+	if (unlikely(!info))
+		return;
 
 	if (unlikely(info->flags & MSI_FLAG_PCI_MSI_STARTUP_PARENT))
 		irq_chip_shutdown_parent(data);
@@ -70,7 +77,14 @@ static void cond_shutdown_parent(struct irq_data *data)
 
 static unsigned int cond_startup_parent(struct irq_data *data)
 {
-	struct msi_domain_info *info = data->domain->host_data;
+	struct irq_domain *__safec_nullable domain = data->domain;
+	struct msi_domain_info *__single __safec_nullable info;
+
+	if (unlikely(!domain))
+		return 0;
+	__unsafe { info = domain->host_data; }
+	if (unlikely(!info))
+		return 0;
 
 	if (unlikely(info->flags & MSI_FLAG_PCI_MSI_STARTUP_PARENT))
 		return irq_chip_startup_parent(data);
@@ -170,8 +184,11 @@ static void pci_irq_unmask_msix(struct irq_data *data)
 void pci_msix_prepare_desc(struct irq_domain *domain, msi_alloc_info_t *arg,
 			   struct msi_desc *desc)
 {
+	bool has_mask_base;
+
 	/* Don't fiddle with preallocated MSI descriptors */
-	if (!desc->pci.mask_base)
+	__unsafe { has_mask_base = !!desc->pci.mask_base; }
+	if (!has_mask_base)
 		msix_prepare_msi_desc(to_pci_dev(desc->dev), desc);
 }
 EXPORT_SYMBOL_GPL(pci_msix_prepare_desc);
@@ -293,7 +310,7 @@ bool pci_setup_msix_device_domain(struct pci_dev *pdev, unsigned int hwsize)
 bool pci_msi_domain_supports(struct pci_dev *pdev, unsigned int feature_mask,
 			     enum support_mode mode)
 {
-	struct msi_domain_info *info;
+	struct msi_domain_info *__single info;
 	struct irq_domain *domain;
 	unsigned int supported;
 
@@ -311,8 +328,12 @@ bool pci_msi_domain_supports(struct pci_dev *pdev, unsigned int feature_mask,
 		 * msi_domain_info::flags is the authoritative source of
 		 * information.
 		 */
-		info = domain->host_data;
-		supported = info->flags;
+		struct msi_domain_info *__single __safec_nullable info_p;
+
+		__unsafe { info_p = domain->host_data; }
+		if (unlikely(!info_p))
+			return false;
+		supported = info_p->flags;
 	} else {
 		/*
 		 * For MSI parent domains the supported feature set
@@ -321,7 +342,11 @@ bool pci_msi_domain_supports(struct pci_dev *pdev, unsigned int feature_mask,
 		 * per device domain because the parent is never
 		 * expanding the PCI/MSI functionality.
 		 */
-		supported = domain->msi_parent_ops->supported_flags;
+		const struct msi_parent_ops *__safec_nullable ops = domain->msi_parent_ops;
+
+		if (!ops)
+			return false;
+		supported = ops->supported_flags;
 	}
 
 	return (supported & feature_mask) == feature_mask;
@@ -342,7 +367,9 @@ bool pci_msi_domain_supports(struct pci_dev *pdev, unsigned int feature_mask,
  */
 static int get_msi_id_cb(struct pci_dev *pdev, u16 alias, void *data)
 {
-	u32 *pa = data;
+	u32 *__single pa;
+
+	__unsafe { pa = data; }
 	u8 bus = PCI_BUS_NUM(*pa);
 
 	if (pdev->bus->number != bus || PCI_BUS_NUM(alias) != bus)
@@ -363,7 +390,7 @@ static int get_msi_id_cb(struct pci_dev *pdev, u16 alias, void *data)
  */
 u32 pci_msi_domain_get_msi_rid(struct irq_domain *domain, struct pci_dev *pdev)
 {
-	struct device_node *of_node;
+	struct device_node *__single of_node;
 	u32 rid = pci_dev_id(pdev);
 
 	pci_for_each_dma_alias(pdev, get_msi_id_cb, &rid);
@@ -396,11 +423,15 @@ u32 pci_msi_map_rid_ctlr_node(struct irq_domain *domain, struct pci_dev *pdev,
 
 	/* Check whether the domain fwnode is an OF node */
 	if (irq_domain_get_of_node(domain)) {
-		struct device_node *msi_ctlr_node = NULL;
+		struct device_node *__single msi_ctlr_node = NULL;
 
 		rid = of_msi_xlate(&pdev->dev, &msi_ctlr_node, rid);
-		if (msi_ctlr_node)
-			*node = of_fwnode_handle(msi_ctlr_node);
+		if (msi_ctlr_node) {
+			struct fwnode_handle *__safec_nullable fwnode = of_fwnode_handle(msi_ctlr_node);
+
+			if (fwnode)
+				*node = fwnode;
+		}
 	} else {
 		rid = iort_msi_xlate(&pdev->dev, rid, node);
 	}

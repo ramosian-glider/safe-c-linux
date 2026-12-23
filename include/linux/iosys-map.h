@@ -278,13 +278,17 @@ static inline void iosys_map_clear(struct iosys_map *map)
  * system memory. Depending on the buffer's location, the helper picks the
  * correct method of accessing the memory.
  */
-static inline void iosys_map_memcpy_to(struct iosys_map *dst, size_t dst_offset,
-				       const void *src, size_t len)
+__unsafe static inline void iosys_map_memcpy_to(struct iosys_map *dst, size_t dst_offset,
+						const void *src, size_t len)
 {
 	if (dst->is_iomem)
-		memcpy_toio(dst->vaddr_iomem + dst_offset, src, len);
+		memcpy_toio(__unsafe_forge_single(void __iomem *,
+				(unsigned long)dst->vaddr_iomem + dst_offset),
+			    src, len);
 	else
-		memcpy(dst->vaddr + dst_offset, src, len);
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+				(unsigned long)dst->vaddr + dst_offset, len),
+		       src, len);
 }
 
 /**
@@ -298,13 +302,19 @@ static inline void iosys_map_memcpy_to(struct iosys_map *dst, size_t dst_offset,
  * system memory. Depending on the mapping location, the helper picks the
  * correct method of accessing the memory.
  */
-static inline void iosys_map_memcpy_from(void *dst, const struct iosys_map *src,
-					 size_t src_offset, size_t len)
+__unsafe static inline void iosys_map_memcpy_from(void *dst, const struct iosys_map *src,
+						  size_t src_offset, size_t len)
 {
 	if (src->is_iomem)
-		memcpy_fromio(dst, src->vaddr_iomem + src_offset, len);
+		memcpy_fromio(dst,
+			      __unsafe_forge_single(const void __iomem *,
+				(unsigned long)src->vaddr_iomem + src_offset),
+			      len);
 	else
-		memcpy(dst, src->vaddr + src_offset, len);
+		memcpy(dst,
+		       __unsafe_forge_bidi_indexable(const void *,
+				(unsigned long)src->vaddr + src_offset, len),
+		       len);
 }
 
 /**
@@ -315,12 +325,14 @@ static inline void iosys_map_memcpy_from(void *dst, const struct iosys_map *src,
  * Increments the address stored in a iosys mapping. Depending on the
  * buffer's location, the correct value will be updated.
  */
-static inline void iosys_map_incr(struct iosys_map *map, size_t incr)
+__unsafe static inline void iosys_map_incr(struct iosys_map *map, size_t incr)
 {
 	if (map->is_iomem)
-		map->vaddr_iomem += incr;
+		map->vaddr_iomem = __unsafe_forge_single(void __iomem *,
+				(unsigned long)map->vaddr_iomem + incr);
 	else
-		map->vaddr += incr;
+		map->vaddr = __unsafe_forge_single(void *,
+				(unsigned long)map->vaddr + incr);
 }
 
 /**
@@ -333,13 +345,17 @@ static inline void iosys_map_incr(struct iosys_map *map, size_t incr)
  * Set value in iosys_map. Depending on the buffer's location, the helper
  * picks the correct method of accessing the memory.
  */
-static inline void iosys_map_memset(struct iosys_map *dst, size_t offset,
-				    int value, size_t len)
+__unsafe static inline void iosys_map_memset(struct iosys_map *dst, size_t offset,
+					     int value, size_t len)
 {
 	if (dst->is_iomem)
-		memset_io(dst->vaddr_iomem + offset, value, len);
+		memset_io(__unsafe_forge_single(void __iomem *,
+				(unsigned long)dst->vaddr_iomem + offset),
+			  value, len);
 	else
-		memset(dst->vaddr + offset, value, len);
+		memset(__unsafe_forge_bidi_indexable(void *,
+				(unsigned long)dst->vaddr + offset, len),
+		       value, len);
 }
 
 #ifdef CONFIG_64BIT

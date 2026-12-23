@@ -29,7 +29,7 @@ int pci_for_each_dma_alias(struct pci_dev *pdev,
 			   int (*fn)(struct pci_dev *pdev,
 				     u16 alias, void *data), void *data)
 {
-	struct pci_bus *bus;
+	struct pci_bus *__safec_nullable bus;
 	int ret;
 
 	/*
@@ -57,7 +57,7 @@ int pci_for_each_dma_alias(struct pci_dev *pdev,
 		}
 	}
 
-	for (bus = pdev->bus; !pci_is_root_bus(bus); bus = bus->parent) {
+	for (bus = pdev->bus; bus && !pci_is_root_bus(bus); bus = bus->parent) {
 		struct pci_dev *tmp;
 
 		/* Skip virtual buses */
@@ -88,6 +88,8 @@ int pci_for_each_dma_alias(struct pci_dev *pdev,
 			case PCI_EXP_TYPE_PCI_BRIDGE:
 				if (tmp->dev_flags & PCI_DEV_FLAGS_PCI_BRIDGE_NO_ALIAS)
 					continue;
+				if (!tmp->subordinate)
+					continue;
 				ret = fn(tmp,
 					 PCI_DEVID(tmp->subordinate->number,
 						   PCI_DEVFN(0, 0)), data);
@@ -101,11 +103,13 @@ int pci_for_each_dma_alias(struct pci_dev *pdev,
 				continue;
 			}
 		} else {
-			if (tmp->dev_flags & PCI_DEV_FLAG_PCIE_BRIDGE_ALIAS)
+			if (tmp->dev_flags & PCI_DEV_FLAG_PCIE_BRIDGE_ALIAS) {
+				if (!tmp->subordinate)
+					continue;
 				ret = fn(tmp,
 					 PCI_DEVID(tmp->subordinate->number,
 						   PCI_DEVFN(0, 0)), data);
-			else
+			} else
 				ret = fn(tmp, pci_dev_id(tmp), data);
 			if (ret)
 				return ret;
@@ -115,7 +119,7 @@ int pci_for_each_dma_alias(struct pci_dev *pdev,
 	return ret;
 }
 
-static struct pci_bus *pci_do_find_bus(struct pci_bus *bus, unsigned char busnr)
+static struct pci_bus *__safec_nullable pci_do_find_bus(struct pci_bus *bus, unsigned char busnr)
 {
 	struct pci_bus *child;
 	struct pci_bus *tmp;
@@ -140,7 +144,7 @@ static struct pci_bus *pci_do_find_bus(struct pci_bus *bus, unsigned char busnr)
  * in the global list of PCI buses.  If the bus is found, a pointer to its
  * data structure is returned.  If no bus is found, %NULL is returned.
  */
-struct pci_bus *pci_find_bus(int domain, int busnr)
+struct pci_bus *__safec_nullable pci_find_bus(int domain, int busnr)
 {
 	struct pci_bus *bus = NULL;
 	struct pci_bus *tmp_bus;
@@ -165,7 +169,7 @@ EXPORT_SYMBOL(pci_find_bus);
  * @from is not %NULL, searches continue from next device on the
  * global list.
  */
-struct pci_bus *pci_find_next_bus(const struct pci_bus *from)
+struct pci_bus *__safec_nullable pci_find_next_bus(const struct pci_bus *__safec_nullable from)
 {
 	struct list_head *n;
 	struct pci_bus *b = NULL;
@@ -193,7 +197,7 @@ EXPORT_SYMBOL(pci_find_next_bus);
  * decrement the reference count by calling pci_dev_put().
  * If no device is found, %NULL is returned.
  */
-struct pci_dev *pci_get_slot(struct pci_bus *bus, unsigned int devfn)
+struct pci_dev *__safec_nullable pci_get_slot(struct pci_bus *bus, unsigned int devfn)
 {
 	struct pci_dev *dev;
 
@@ -206,7 +210,8 @@ struct pci_dev *pci_get_slot(struct pci_bus *bus, unsigned int devfn)
 
 	dev = NULL;
  out:
-	pci_dev_get(dev);
+	if (dev)
+		pci_dev_get(dev);
 	up_read(&pci_bus_sem);
 	return dev;
 }
@@ -244,7 +249,11 @@ EXPORT_SYMBOL(pci_get_domain_bus_and_slot);
 static int match_pci_dev_by_id(struct device *dev, const void *data)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	const struct pci_device_id *id = data;
+	const struct pci_device_id *__single id;
+
+	__unsafe {
+		id = data;
+	}
 	struct pci_device_id dev_id;
 
 	dev_id = pci_id_from_device(pdev);
@@ -269,8 +278,8 @@ static int match_pci_dev_by_id(struct device *dev, const void *data)
  * This is an internal function for use by the other search functions in
  * this file.
  */
-static struct pci_dev *pci_get_dev_by_id(const struct pci_device_id *id,
-					 struct pci_dev *from)
+static struct pci_dev *__safec_nullable pci_get_dev_by_id(const struct pci_device_id *id,
+					 struct pci_dev *__safec_nullable from)
 {
 	struct device *dev;
 	struct device *dev_start = NULL;
@@ -278,16 +287,19 @@ static struct pci_dev *pci_get_dev_by_id(const struct pci_device_id *id,
 
 	if (from)
 		dev_start = &from->dev;
-	dev = bus_find_device(&pci_bus_type, dev_start, (void *)id,
-			      match_pci_dev_by_id);
+	__unsafe {
+		dev = bus_find_device(&pci_bus_type, dev_start, (void *)id,
+				      match_pci_dev_by_id);
+	}
 	if (dev)
 		pdev = to_pci_dev(dev);
-	pci_dev_put(from);
+	if (from)
+		pci_dev_put(from);
 	return pdev;
 }
 
-static struct pci_dev *pci_get_dev_by_id_reverse(const struct pci_device_id *id,
-						 struct pci_dev *from)
+static struct pci_dev *__safec_nullable pci_get_dev_by_id_reverse(const struct pci_device_id *id,
+						 struct pci_dev *__safec_nullable from)
 {
 	struct device *dev;
 	struct device *dev_start = NULL;
@@ -295,11 +307,14 @@ static struct pci_dev *pci_get_dev_by_id_reverse(const struct pci_device_id *id,
 
 	if (from)
 		dev_start = &from->dev;
-	dev = bus_find_device_reverse(&pci_bus_type, dev_start, (void *)id,
-				      match_pci_dev_by_id);
+	__unsafe {
+		dev = bus_find_device_reverse(&pci_bus_type, dev_start,
+					      (void *)id, match_pci_dev_by_id);
+	}
 	if (dev)
 		pdev = to_pci_dev(dev);
-	pci_dev_put(from);
+	if (from)
+		pci_dev_put(from);
 	return pdev;
 }
 
@@ -308,9 +323,9 @@ enum pci_search_direction {
 	PCI_SEARCH_REVERSE,
 };
 
-static struct pci_dev *__pci_get_subsys(unsigned int vendor, unsigned int device,
+static struct pci_dev *__safec_nullable __pci_get_subsys(unsigned int vendor, unsigned int device,
 				 unsigned int ss_vendor, unsigned int ss_device,
-				 struct pci_dev *from, enum pci_search_direction dir)
+				 struct pci_dev *__safec_nullable from, enum pci_search_direction dir)
 {
 	struct pci_device_id id = {
 		.vendor = vendor,
@@ -343,7 +358,7 @@ static struct pci_dev *__pci_get_subsys(unsigned int vendor, unsigned int device
  */
 struct pci_dev *pci_get_subsys(unsigned int vendor, unsigned int device,
 			       unsigned int ss_vendor, unsigned int ss_device,
-			       struct pci_dev *from)
+			       struct pci_dev *__safec_nullable from)
 {
 	return __pci_get_subsys(vendor, device, ss_vendor, ss_device, from,
 				PCI_SEARCH_FORWARD);
@@ -377,7 +392,7 @@ EXPORT_SYMBOL(pci_get_device);
  */
 struct pci_dev *pci_get_device_reverse(unsigned int vendor,
 				       unsigned int device,
-				       struct pci_dev *from)
+				       struct pci_dev *__safec_nullable from)
 {
 	return __pci_get_subsys(vendor, device, PCI_ANY_ID, PCI_ANY_ID, from,
 				PCI_SEARCH_REVERSE);
@@ -457,15 +472,18 @@ EXPORT_SYMBOL(pci_get_base_class);
  */
 int pci_dev_present(const struct pci_device_id *ids)
 {
+	const struct pci_device_id *__unsafe_indexable cur = ids;
 	struct pci_dev *found = NULL;
 
-	while (ids->vendor || ids->subvendor || ids->class_mask) {
-		found = pci_get_dev_by_id(ids, NULL);
-		if (found) {
-			pci_dev_put(found);
-			return 1;
+	__unsafe {
+		while (cur->vendor || cur->subvendor || cur->class_mask) {
+			found = pci_get_dev_by_id(__unsafe_forge_single(const struct pci_device_id *, cur), NULL);
+			if (found) {
+				pci_dev_put(found);
+				return 1;
+			}
+			cur++;
 		}
-		ids++;
 	}
 
 	return 0;

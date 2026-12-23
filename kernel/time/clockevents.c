@@ -793,14 +793,9 @@ void clockevents_resume(void)
  *
  * Called by the dying CPU during teardown.
  */
-void tick_offline_cpu(unsigned int cpu)
+__unsafe static void safec_tick_offline_cleanup(unsigned int cpu)
 {
 	struct clock_event_device *dev, *tmp;
-
-	raw_spin_lock(&clockevents_lock);
-
-	tick_broadcast_offline(cpu);
-	tick_shutdown();
 
 	/*
 	 * Unregister the clock event devices which were
@@ -813,13 +808,24 @@ void tick_offline_cpu(unsigned int cpu)
 	 * Now check whether the CPU has left unused per cpu devices
 	 */
 	list_for_each_entry_safe(dev, tmp, &clockevent_devices, list) {
-		if (cpumask_test_cpu(cpu, dev->cpumask) &&
+		if (dev->cpumask &&
+		    cpumask_test_cpu(cpu, dev->cpumask) &&
 		    cpumask_weight(dev->cpumask) == 1 &&
 		    !tick_is_broadcast_device(dev)) {
 			WARN_ON(!clockevent_state_detached(dev));
 			list_del(&dev->list);
 		}
 	}
+}
+
+void tick_offline_cpu(unsigned int cpu)
+{
+	raw_spin_lock(&clockevents_lock);
+
+	tick_broadcast_offline(cpu);
+	tick_shutdown();
+
+	safec_tick_offline_cleanup(cpu);
 
 	raw_spin_unlock(&clockevents_lock);
 }

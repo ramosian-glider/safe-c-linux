@@ -61,7 +61,7 @@ static ssize_t features_show(struct device *_d,
 }
 static DEVICE_ATTR_RO(features);
 
-static struct attribute *virtio_dev_attrs[] = {
+static struct attribute *__safec_nullable virtio_dev_attrs[] = {
 	&dev_attr_device.attr,
 	&dev_attr_vendor.attr,
 	&dev_attr_status.attr,
@@ -69,7 +69,13 @@ static struct attribute *virtio_dev_attrs[] = {
 	&dev_attr_features.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(virtio_dev);
+static const struct attribute_group virtio_dev_group = {
+	.attrs = virtio_dev_attrs,
+};
+static const struct attribute_group *__safec_nullable virtio_dev_groups[] = {
+	&virtio_dev_group,
+	NULL,
+};
 
 static inline int virtio_id_match(const struct virtio_device *dev,
 				  const struct virtio_device_id *id)
@@ -86,12 +92,23 @@ static int virtio_dev_match(struct device *_dv, const struct device_driver *_dr)
 {
 	unsigned int i;
 	struct virtio_device *dev = dev_to_virtio(_dv);
+#ifdef __SAFE_C__
+	const struct virtio_device_id *__unsafe_indexable ids;
+#else
 	const struct virtio_device_id *ids;
+#endif
 
-	ids = drv_to_virtio(_dr)->id_table;
-	for (i = 0; ids[i].device; i++)
-		if (virtio_id_match(dev, &ids[i]))
-			return 1;
+	__unsafe {
+		ids = drv_to_virtio(_dr)->id_table;
+		for (i = 0; ids[i].device; i++) {
+#ifdef __SAFE_C__
+			if (virtio_id_match(dev, __unsafe_forge_single(const struct virtio_device_id *, &ids[i])))
+#else
+			if (virtio_id_match(dev, &ids[i]))
+#endif
+				return 1;
+		}
+	}
 	return 0;
 }
 
@@ -109,13 +126,27 @@ void virtio_check_driver_offered_feature(const struct virtio_device *vdev,
 	unsigned int i;
 	struct virtio_driver *drv = drv_to_virtio(vdev->dev.driver);
 
+	const unsigned int *__bidi_indexable ft;
+
+	__unsafe {
+		ft = __unsafe_forge_bidi_indexable(const unsigned int *,
+						   drv->feature_table,
+						   drv->feature_table_size * sizeof(*drv->feature_table));
+	}
 	for (i = 0; i < drv->feature_table_size; i++)
-		if (drv->feature_table[i] == fbit)
+		if (ft[i] == fbit)
 			return;
 
 	if (drv->feature_table_legacy) {
+		const unsigned int *__bidi_indexable ftl;
+
+		__unsafe {
+			ftl = __unsafe_forge_bidi_indexable(const unsigned int *,
+							    drv->feature_table_legacy,
+							    drv->feature_table_size_legacy * sizeof(*drv->feature_table_legacy));
+		}
 		for (i = 0; i < drv->feature_table_size_legacy; i++)
-			if (drv->feature_table_legacy[i] == fbit)
+			if (ftl[i] == fbit)
 				return;
 	}
 
@@ -286,17 +317,33 @@ static int virtio_dev_probe(struct device *_d)
 
 	/* Figure out what features the driver supports. */
 	virtio_features_zero(driver_features);
-	for (i = 0; i < drv->feature_table_size; i++) {
-		unsigned int f = drv->feature_table[i];
-		if (!WARN_ON_ONCE(f >= VIRTIO_FEATURES_BITS))
-			virtio_features_set_bit(driver_features, f);
+	{
+		const unsigned int *__bidi_indexable ft;
+
+		__unsafe {
+			ft = __unsafe_forge_bidi_indexable(const unsigned int *,
+							   drv->feature_table,
+							   drv->feature_table_size * sizeof(*drv->feature_table));
+		}
+		for (i = 0; i < drv->feature_table_size; i++) {
+			unsigned int f = ft[i];
+			if (!WARN_ON_ONCE(f >= VIRTIO_FEATURES_BITS))
+				virtio_features_set_bit(driver_features, f);
+		}
 	}
 
 	/* Some drivers have a separate feature table for virtio v1.0 */
 	if (drv->feature_table_legacy) {
+		const unsigned int *__bidi_indexable ftl;
+
+		__unsafe {
+			ftl = __unsafe_forge_bidi_indexable(const unsigned int *,
+							    drv->feature_table_legacy,
+							    drv->feature_table_size_legacy * sizeof(*drv->feature_table_legacy));
+		}
 		driver_features_legacy = 0;
 		for (i = 0; i < drv->feature_table_size_legacy; i++) {
-			unsigned int f = drv->feature_table_legacy[i];
+			unsigned int f = ftl[i];
 			if (!WARN_ON_ONCE(f >= 64))
 				driver_features_legacy |= (1ULL << f);
 		}
@@ -392,7 +439,7 @@ static void virtio_dev_remove(struct device *_d)
  *
  * Return the CPU affinity mask for @_d and @irq_vec.
  */
-static const struct cpumask *virtio_irq_get_affinity(struct device *_d,
+static const struct cpumask *__safec_nullable virtio_irq_get_affinity(struct device *_d,
 						     unsigned int irq_vec)
 {
 	struct virtio_device *dev = dev_to_virtio(_d);
@@ -649,7 +696,7 @@ static int virtio_device_restore_priv(struct virtio_device *dev, bool restore)
 			if (ret)
 				goto err;
 		}
-	} else {
+	} else if (drv->reset_done) {
 		ret = drv->reset_done(dev);
 		if (ret)
 			goto err;

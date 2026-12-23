@@ -96,17 +96,17 @@ static bool elevator_match(const struct elevator_type *e, const char *name)
 		(e->elevator_alias && !strcmp(e->elevator_alias, name));
 }
 
-static struct elevator_type *__elevator_find(const char *name)
+static struct elevator_type *__safec_nullable __elevator_find(const char *name)
 {
 	struct elevator_type *e;
 
 	list_for_each_entry(e, &elv_list, list)
 		if (elevator_match(e, name))
 			return e;
-	return NULL;
+	__unsafe { return NULL; }
 }
 
-static struct elevator_type *elevator_find_get(const char *name)
+static struct elevator_type *__safec_nullable elevator_find_get(const char *name)
 {
 	struct elevator_type *e;
 
@@ -127,15 +127,17 @@ struct elevator_queue *elevator_alloc(struct request_queue *q,
 
 	eq = kzalloc_node(sizeof(*eq), GFP_KERNEL, q->node);
 	if (unlikely(!eq))
-		return NULL;
+		__unsafe { return NULL; }
 
 	__elevator_get(e);
 	eq->type = e;
 	kobject_init(&eq->kobj, &elv_ktype);
-	mutex_init(&eq->sysfs_lock);
+	__unsafe { mutex_init(&eq->sysfs_lock); }
 	hash_init(eq->hash);
-	eq->et = res->et;
-	eq->elevator_data = res->data;
+	__unsafe {
+		eq->et = res->et;
+		eq->elevator_data = res->data;
+	}
 
 	return eq;
 }
@@ -164,7 +166,7 @@ static void elevator_exit(struct request_queue *q)
 
 static inline void __elv_rqhash_del(struct request *rq)
 {
-	hash_del(&rq->hash);
+	__unsafe { hash_del(&rq->hash); }
 	rq->rq_flags &= ~RQF_HASHED;
 }
 
@@ -180,7 +182,7 @@ void elv_rqhash_add(struct request_queue *q, struct request *rq)
 	struct elevator_queue *e = q->elevator;
 
 	BUG_ON(ELV_ON_HASH(rq));
-	hash_add(e->hash, &rq->hash, rq_hash_key(rq));
+	__unsafe { hash_add(e->hash, &rq->hash, rq_hash_key(rq)); }
 	rq->rq_flags |= RQF_HASHED;
 }
 EXPORT_SYMBOL_GPL(elv_rqhash_add);
@@ -191,25 +193,27 @@ void elv_rqhash_reposition(struct request_queue *q, struct request *rq)
 	elv_rqhash_add(q, rq);
 }
 
-struct request *elv_rqhash_find(struct request_queue *q, sector_t offset)
+struct request *__safec_nullable elv_rqhash_find(struct request_queue *q, sector_t offset)
 {
 	struct elevator_queue *e = q->elevator;
 	struct hlist_node *next;
 	struct request *rq;
 
-	hash_for_each_possible_safe(e->hash, rq, next, hash, offset) {
-		BUG_ON(!ELV_ON_HASH(rq));
+	__unsafe {
+		hash_for_each_possible_safe(e->hash, rq, next, hash, offset) {
+			BUG_ON(!ELV_ON_HASH(rq));
 
-		if (unlikely(!rq_mergeable(rq))) {
-			__elv_rqhash_del(rq);
-			continue;
+			if (unlikely(!rq_mergeable(rq))) {
+				__elv_rqhash_del(rq);
+				continue;
+			}
+
+			if (rq_hash_key(rq) == offset)
+				return rq;
 		}
-
-		if (rq_hash_key(rq) == offset)
-			return rq;
 	}
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -224,7 +228,7 @@ void elv_rb_add(struct rb_root *root, struct request *rq)
 
 	while (*p) {
 		parent = *p;
-		__rq = rb_entry(parent, struct request, rb_node);
+		__unsafe { __rq = rb_entry(parent, struct request, rb_node); }
 
 		if (blk_rq_pos(rq) < blk_rq_pos(__rq))
 			p = &(*p)->rb_left;
@@ -232,16 +236,20 @@ void elv_rb_add(struct rb_root *root, struct request *rq)
 			p = &(*p)->rb_right;
 	}
 
-	rb_link_node(&rq->rb_node, parent, p);
-	rb_insert_color(&rq->rb_node, root);
+	__unsafe {
+		rb_link_node(&rq->rb_node, parent, p);
+		rb_insert_color(&rq->rb_node, root);
+	}
 }
 EXPORT_SYMBOL(elv_rb_add);
 
 void elv_rb_del(struct rb_root *root, struct request *rq)
 {
-	BUG_ON(RB_EMPTY_NODE(&rq->rb_node));
-	rb_erase(&rq->rb_node, root);
-	RB_CLEAR_NODE(&rq->rb_node);
+	__unsafe {
+		BUG_ON(RB_EMPTY_NODE(&rq->rb_node));
+		rb_erase(&rq->rb_node, root);
+		RB_CLEAR_NODE(&rq->rb_node);
+	}
 }
 EXPORT_SYMBOL(elv_rb_del);
 
@@ -251,7 +259,7 @@ struct request *elv_rb_find(struct rb_root *root, sector_t sector)
 	struct request *rq;
 
 	while (n) {
-		rq = rb_entry(n, struct request, rb_node);
+		__unsafe { rq = rb_entry(n, struct request, rb_node); }
 
 		if (sector < blk_rq_pos(rq))
 			n = n->rb_left;
@@ -261,7 +269,7 @@ struct request *elv_rb_find(struct rb_root *root, sector_t sector)
 			return rq;
 	}
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(elv_rb_find);
 
@@ -334,7 +342,7 @@ bool elv_attempt_insert_merge(struct request_queue *q, struct request *rq,
 	 * First try one-hit cache.
 	 */
 	if (q->last_merge && blk_attempt_req_merge(q, q->last_merge, rq)) {
-		list_add(&rq->queuelist, free);
+		__unsafe { list_add(&rq->queuelist, free); }
 		return true;
 	}
 
@@ -350,7 +358,7 @@ bool elv_attempt_insert_merge(struct request_queue *q, struct request *rq,
 		if (!__rq || !blk_attempt_req_merge(q, __rq, rq))
 			break;
 
-		list_add(&rq->queuelist, free);
+		__unsafe { list_add(&rq->queuelist, free); }
 		/* The merged request could be merged with others, try again */
 		ret = true;
 		rq = __rq;
@@ -392,7 +400,7 @@ struct request *elv_latter_request(struct request_queue *q, struct request *rq)
 	if (e->type->ops.next_request)
 		return e->type->ops.next_request(q, rq);
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 struct request *elv_former_request(struct request_queue *q, struct request *rq)
@@ -402,7 +410,7 @@ struct request *elv_former_request(struct request_queue *q, struct request *rq)
 	if (e->type->ops.former_request)
 		return e->type->ops.former_request(q, rq);
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 #define to_elv(atr) container_of_const((atr), struct elv_fs_entry, attr)
@@ -464,10 +472,16 @@ static int elv_register_queue(struct request_queue *q,
 	if (!error) {
 		const struct elv_fs_entry *attr = e->type->elevator_attrs;
 		if (attr) {
-			while (attr->attr.name) {
+			const char *__safec_null_terminated __safec_nullable attr_name;
+
+			__unsafe { attr_name = attr->attr.name; }
+			while (attr_name) {
 				if (sysfs_create_file(&e->kobj, &attr->attr))
 					break;
-				attr++;
+				__unsafe {
+					attr++;
+					attr_name = attr->attr.name;
+				}
 			}
 		}
 		if (uevent)
@@ -510,10 +524,13 @@ int elv_register(struct elevator_type *e)
 		    WARN_ON(e->icq_align < __alignof__(struct io_cq)))
 			return -EINVAL;
 
-		snprintf(e->icq_cache_name, sizeof(e->icq_cache_name),
-			 "%s_io_cq", e->elevator_name);
-		e->icq_cache = kmem_cache_create(e->icq_cache_name, e->icq_size,
-						 e->icq_align, 0, NULL);
+		__unsafe {
+			snprintf(e->icq_cache_name, sizeof(e->icq_cache_name),
+				 "%s_io_cq", e->elevator_name);
+			e->icq_cache = kmem_cache_create(e->icq_cache_name,
+							 e->icq_size,
+							 e->icq_align, 0, NULL);
+		}
 		if (!e->icq_cache)
 			return -ENOMEM;
 	}
@@ -522,6 +539,7 @@ int elv_register(struct elevator_type *e)
 	spin_lock(&elv_list_lock);
 	if (__elevator_find(e->elevator_name)) {
 		spin_unlock(&elv_list_lock);
+		if (e->icq_cache)
 		kmem_cache_destroy(e->icq_cache);
 		return -EBUSY;
 	}
@@ -547,6 +565,7 @@ void elv_unregister(struct elevator_type *e)
 	 */
 	if (e->icq_cache) {
 		rcu_barrier();
+		if (e->icq_cache)
 		kmem_cache_destroy(e->icq_cache);
 		e->icq_cache = NULL;
 	}
@@ -596,7 +615,7 @@ static int elevator_switch(struct request_queue *q, struct elv_change_ctx *ctx)
 out_unfreeze:
 	blk_mq_unquiesce_queue(q);
 
-	if (ret) {
+	if (ret && new_e) {
 		pr_warn("elv: switch to \"%s\" failed, falling back to \"none\"\n",
 			new_e->elevator_name);
 	}
@@ -745,7 +764,7 @@ void elevator_set_default(struct request_queue *q)
 	 * have multiple queues or mq-deadline is not available, default
 	 * to "none".
 	 */
-	ctx.type = elevator_find_get(ctx.name);
+	__unsafe { ctx.type = elevator_find_get(ctx.name); }
 	if (!ctx.type)
 		return;
 
@@ -802,10 +821,13 @@ ssize_t elv_iosched_store(struct gendisk *disk, const char *buf,
 	 * queue is the one for the device storing the module file.
 	 */
 	strscpy(elevator_name, buf, sizeof(elevator_name));
-	ctx.name = strstrip(elevator_name);
+	__unsafe {
+		ctx.name = __unsafe_forge_null_terminated(const char *,
+							  strstrip(elevator_name));
+	}
 
 	elv_iosched_load_module(ctx.name);
-	ctx.type = elevator_find_get(ctx.name);
+	__unsafe { ctx.type = elevator_find_get(ctx.name); }
 
 	/*
 	 * Use trylock to avoid circular lock dependency with kernfs active
@@ -848,23 +870,27 @@ ssize_t elv_iosched_show(struct gendisk *disk, char *name)
 	int len = 0;
 
 	mutex_lock(&q->elevator_lock);
-	if (!q->elevator) {
-		len += sprintf(name+len, "[none] ");
-	} else {
-		len += sprintf(name+len, "none ");
-		cur = q->elevator->type;
-	}
+	__unsafe {
+		char *__bidi_indexable buf =
+			__unsafe_forge_bidi_indexable(char *, name, PAGE_SIZE);
+		if (!q->elevator) {
+			len += sprintf(buf + len, "[none] ");
+		} else {
+			len += sprintf(buf + len, "none ");
+			cur = q->elevator->type;
+		}
 
-	spin_lock(&elv_list_lock);
-	list_for_each_entry(e, &elv_list, list) {
-		if (e == cur)
-			len += sprintf(name+len, "[%s] ", e->elevator_name);
-		else
-			len += sprintf(name+len, "%s ", e->elevator_name);
-	}
-	spin_unlock(&elv_list_lock);
+		spin_lock(&elv_list_lock);
+		list_for_each_entry(e, &elv_list, list) {
+			if (e == cur)
+				len += sprintf(buf + len, "[%s] ", e->elevator_name);
+			else
+				len += sprintf(buf + len, "%s ", e->elevator_name);
+		}
+		spin_unlock(&elv_list_lock);
 
-	len += sprintf(name+len, "\n");
+		len += sprintf(buf + len, "\n");
+	}
 	mutex_unlock(&q->elevator_lock);
 
 	return len;
@@ -873,24 +899,26 @@ ssize_t elv_iosched_show(struct gendisk *disk, char *name)
 struct request *elv_rb_former_request(struct request_queue *q,
 				      struct request *rq)
 {
-	struct rb_node *rbprev = rb_prev(&rq->rb_node);
+	struct rb_node *rbprev;
 
+	__unsafe { rbprev = rb_prev(&rq->rb_node); }
 	if (rbprev)
-		return rb_entry_rq(rbprev);
+		__unsafe { return rb_entry_rq(rbprev); }
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(elv_rb_former_request);
 
 struct request *elv_rb_latter_request(struct request_queue *q,
 				      struct request *rq)
 {
-	struct rb_node *rbnext = rb_next(&rq->rb_node);
+	struct rb_node *rbnext;
 
+	__unsafe { rbnext = rb_next(&rq->rb_node); }
 	if (rbnext)
-		return rb_entry_rq(rbnext);
+		__unsafe { return rb_entry_rq(rbnext); }
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(elv_rb_latter_request);
 

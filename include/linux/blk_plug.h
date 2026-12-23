@@ -8,8 +8,8 @@ struct blk_plug_cb;
 typedef void (*blk_plug_cb_fn)(struct blk_plug_cb *cb, bool from_schedule);
 
 struct rq_list {
-	struct request *_Unchecked head;
-	struct request *_Unchecked tail;
+	struct request *_Unchecked __safec_nullable head;
+	struct request *_Unchecked __safec_nullable tail;
 };
 
 #ifdef CONFIG_BLOCK
@@ -51,7 +51,7 @@ static inline void blk_flush_plug(struct blk_plug *__safec_nullable plug, bool a
 		__blk_flush_plug(plug, async);
 }
 
-static __always_inline void blk_plug_invalidate_ts(void)
+__unsafe static __always_inline void blk_plug_invalidate_ts(void)
 {
 	if (unlikely(current->flags & PF_BLOCK_TS)) {
 		if (current->plug)
@@ -63,7 +63,7 @@ static __always_inline void blk_plug_invalidate_ts(void)
 struct blk_plug_cb {
 	struct list_head list;
 	blk_plug_cb_fn callback;
-	void *data;
+	void *_Unchecked data;
 };
 
 struct blk_plug_cb *blk_check_plugged(blk_plug_cb_fn unplug, void *data,

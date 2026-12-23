@@ -75,7 +75,9 @@ static inline bool ipmr_pimsm_enabled(void)
 
 static inline struct pimhdr *pim_hdr(const struct sk_buff *skb)
 {
-	return (struct pimhdr *)skb_transport_header(skb);
+	__unsafe {
+		return (struct pimhdr *)skb_transport_header(skb);
+	}
 }
 
 static inline u8 pim_hdr_version(const struct pimhdr *pimhdr)

@@ -16,7 +16,7 @@
  * is switched to a proper irq_chip::irq_write_msi_msg() callback. Keep it
  * simple for now.
  */
-static void platform_msi_write_msi_msg(struct irq_data *d, struct msi_msg *msg)
+__unsafe static void platform_msi_write_msi_msg(struct irq_data *d, struct msi_msg *msg)
 {
 	irq_write_msi_msg_t cb = d->chip_data;
 
@@ -75,10 +75,12 @@ int platform_device_msi_init_and_alloc_irqs(struct device *dev, unsigned int nve
 	 * The underlying domain creation mechanism will assign that
 	 * callback to the resulting irq chip.
 	 */
-	if (!msi_create_device_irq_domain(dev, MSI_DEFAULT_DOMAIN,
-					  &platform_msi_template,
-					  nvec, NULL, write_msi_msg))
-		return -ENODEV;
+	__unsafe {
+		if (!msi_create_device_irq_domain(dev, MSI_DEFAULT_DOMAIN,
+						  &platform_msi_template,
+						  nvec, NULL, write_msi_msg))
+			return -ENODEV;
+	}
 
 	return msi_domain_alloc_irqs_range(dev, MSI_DEFAULT_DOMAIN, 0, nvec - 1);
 }

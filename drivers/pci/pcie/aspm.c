@@ -47,7 +47,10 @@ void pci_save_ltr_state(struct pci_dev *dev)
 	}
 
 	/* Some broken devices only support dword access to LTR */
-	cap = &save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, save_state->cap.data,
+						    save_state->cap.size);
+	}
 	pci_read_config_dword(dev, ltr + PCI_LTR_MAX_SNOOP_LAT, cap);
 }
 
@@ -55,7 +58,7 @@ void pci_restore_ltr_state(struct pci_dev *dev)
 {
 	struct pci_cap_saved_state *save_state;
 	int ltr;
-	u32 *cap;
+	u32 *__bidi_indexable cap;
 
 	save_state = pci_find_saved_ext_cap(dev, PCI_EXT_CAP_ID_LTR);
 	ltr = pci_find_ext_capability(dev, PCI_EXT_CAP_ID_LTR);
@@ -63,7 +66,10 @@ void pci_restore_ltr_state(struct pci_dev *dev)
 		return;
 
 	/* Some broken devices only support dword access to LTR */
-	cap = &save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, save_state->cap.data,
+						    save_state->cap.size);
+	}
 	pci_write_config_dword(dev, ltr + PCI_LTR_MAX_SNOOP_LAT, *cap);
 }
 
@@ -84,7 +90,7 @@ void pci_save_aspm_l1ss_state(struct pci_dev *pdev)
 {
 	struct pci_dev *parent = pdev->bus->self;
 	struct pci_cap_saved_state *save_state;
-	u32 *cap;
+	u32 *__bidi_indexable cap;
 
 	/*
 	 * If this is a Downstream Port, we never restore the L1SS state
@@ -105,7 +111,10 @@ void pci_save_aspm_l1ss_state(struct pci_dev *pdev)
 	if (!save_state)
 		return;
 
-	cap = &save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, save_state->cap.data,
+						    save_state->cap.size);
+	}
 	pci_read_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL2, cap++);
 	pci_read_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL1, cap++);
 
@@ -117,7 +126,10 @@ void pci_save_aspm_l1ss_state(struct pci_dev *pdev)
 	if (!save_state)
 		return;
 
-	cap = &save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, save_state->cap.data,
+						    save_state->cap.size);
+	}
 	pci_read_config_dword(parent, parent->l1ss + PCI_L1SS_CTL2, cap++);
 	pci_read_config_dword(parent, parent->l1ss + PCI_L1SS_CTL1, cap++);
 }
@@ -126,7 +138,7 @@ void pci_restore_aspm_l1ss_state(struct pci_dev *pdev)
 {
 	struct pci_cap_saved_state *pl_save_state, *cl_save_state;
 	struct pci_dev *parent = pdev->bus->self;
-	u32 *cap, pl_ctl1, pl_ctl2, pl_l1_2_enable;
+	u32 *__bidi_indexable cap, pl_ctl1, pl_ctl2, pl_l1_2_enable;
 	u32 cl_ctl1, cl_ctl2, cl_l1_2_enable;
 	u16 clnkctl, plnkctl;
 
@@ -146,10 +158,16 @@ void pci_restore_aspm_l1ss_state(struct pci_dev *pdev)
 	if (!cl_save_state || !pl_save_state)
 		return;
 
-	cap = &cl_save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, cl_save_state->cap.data,
+						    cl_save_state->cap.size);
+	}
 	cl_ctl2 = *cap++;
 	cl_ctl1 = *cap;
-	cap = &pl_save_state->cap.data[0];
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u32 *, pl_save_state->cap.data,
+						    pl_save_state->cap.size);
+	}
 	pl_ctl2 = *cap++;
 	pl_ctl1 = *cap;
 
@@ -278,7 +296,7 @@ static const char *policy_str[] = {
  * The L1 PM substate capability is only implemented in function 0 in a
  * multi function device.
  */
-static struct pci_dev *pci_function_0(struct pci_bus *linkbus)
+static struct pci_dev *__safec_nullable pci_function_0(struct pci_bus *linkbus)
 {
 	struct pci_dev *child;
 
@@ -342,16 +360,21 @@ static void pci_update_aspm_saved_state(struct pci_dev *dev)
 	lnkctl &= ~(PCI_EXP_LNKCTL_ASPMC | PCI_EXP_LNKCTL_CLKREQ_EN);
 
 	/* Depends on pci_save_pcie_state(): cap[1] is LNKCTL */
-	cap = (u16 *)&save_state->cap.data[0];
-	cap[1] = lnkctl | aspm_ctl;
+	__unsafe {
+		cap = __unsafe_forge_bidi_indexable(u16 *, save_state->cap.data,
+						    save_state->cap.size);
+		cap[1] = lnkctl | aspm_ctl;
+	}
 }
 
 static void pcie_set_clkpm_nocheck(struct pcie_link_state *link, int enable)
 {
 	struct pci_dev *child;
-	struct pci_bus *linkbus = link->pdev->subordinate;
+	struct pci_bus *__safec_nullable linkbus = link->pdev->subordinate;
 	u32 val = enable ? PCI_EXP_LNKCTL_CLKREQ_EN : 0;
 
+	if (!linkbus)
+		return;
 	list_for_each_entry(child, &linkbus->devices, bus_list) {
 		pcie_capability_clear_and_set_word(child, PCI_EXP_LNKCTL,
 						   PCI_EXP_LNKCTL_CLKREQ_EN,
@@ -381,8 +404,10 @@ static void pcie_clkpm_cap_init(struct pcie_link_state *link, int blacklist)
 	u32 reg32;
 	u16 reg16;
 	struct pci_dev *child;
-	struct pci_bus *linkbus = link->pdev->subordinate;
+	struct pci_bus *__safec_nullable linkbus = link->pdev->subordinate;
 
+	if (!linkbus)
+		return;
 	/* All functions should have the same cap and state, take the worst */
 	list_for_each_entry(child, &linkbus->devices, bus_list) {
 		pcie_capability_read_dword(child, PCI_EXP_LNKCAP, &reg32);
@@ -411,7 +436,12 @@ static void pcie_aspm_configure_common_clock(struct pcie_link_state *link)
 	int same_clock = 1;
 	u16 reg16, ccc, parent_old_ccc, child_old_ccc[8];
 	struct pci_dev *child, *parent = link->pdev;
-	struct pci_bus *linkbus = parent->subordinate;
+	struct pci_bus *__safec_nullable linkbus_opt = parent->subordinate;
+	struct pci_bus *linkbus;
+
+	if (!linkbus_opt)
+		return;
+	linkbus = linkbus_opt;
 	/*
 	 * All functions of a slot should have the same Slot Clock
 	 * Configuration, so just check one function
@@ -618,6 +648,8 @@ static void pcie_aspm_check_latency(struct pci_dev *endpoint)
 	    (endpoint->current_state != PCI_UNKNOWN))
 		return;
 
+	if (!endpoint->bus->self)
+		return;
 	link = endpoint->bus->self->link_state;
 
 	/* Calculate endpoint L0s acceptable latency */
@@ -629,7 +661,13 @@ static void pcie_aspm_check_latency(struct pci_dev *endpoint)
 	acceptable_l1 = calc_l1_acceptable(encoding);
 
 	while (link) {
-		struct pci_dev *dev = pci_function_0(link->pdev->subordinate);
+		struct pci_dev *__safec_nullable dev =
+			link->pdev->subordinate ? pci_function_0(link->pdev->subordinate) : NULL;
+
+		if (!dev) {
+			link = link->parent;
+			continue;
+		}
 
 		/* Read direction exit latencies */
 		pcie_capability_read_dword(link->pdev, PCI_EXP_LNKCAP,
@@ -924,10 +962,12 @@ static void pcie_aspm_override_default_link_state(struct pcie_link_state *link)
 		if (link->aspm_support & PCIE_LINK_STATE_L1)
 			link->aspm_default |= PCIE_LINK_STATE_L1;
 		override = link->aspm_default & ~link->aspm_enabled;
-		if (override)
-			pci_info(pdev, "ASPM: default states%s%s\n",
-				 FLAG(override, L0S, " L0s"),
-				 FLAG(override, L1, " L1"));
+		if (override) {
+			const char *l0s = FLAG(override, L0S, " L0s");
+			const char *l1 = FLAG(override, L1, " L1");
+
+			pci_info(pdev, "ASPM: default states%s%s\n", l0s, l1);
+		}
 	}
 }
 
@@ -936,7 +976,12 @@ static void pcie_aspm_cap_init(struct pcie_link_state *link, int blacklist)
 	struct pci_dev *child = link->downstream, *parent = link->pdev;
 	struct pci_dev *fn;
 	u16 parent_lnkctl, child_lnkctl;
-	struct pci_bus *linkbus = parent->subordinate;
+	struct pci_bus *__safec_nullable linkbus_opt = parent->subordinate;
+	struct pci_bus *linkbus;
+
+	if (!linkbus_opt)
+		return;
+	linkbus = linkbus_opt;
 
 	if (blacklist) {
 		/* Set enabled/disable so that we will disable ASPM later */
@@ -1050,7 +1095,12 @@ static void pcie_config_aspm_link(struct pcie_link_state *link, u32 state)
 {
 	u32 upstream = 0, dwstream = 0;
 	struct pci_dev *child = link->downstream, *parent = link->pdev;
-	struct pci_bus *linkbus = parent->subordinate;
+	struct pci_bus *__safec_nullable linkbus_opt = parent->subordinate;
+	struct pci_bus *linkbus;
+
+	if (!linkbus_opt)
+		return;
+	linkbus = linkbus_opt;
 
 	/* Enable only the states that were not explicitly disabled */
 	state &= (link->aspm_capable & ~link->aspm_disable);
@@ -1135,6 +1185,8 @@ static int pcie_aspm_sanity_check(struct pci_dev *pdev)
 	 * Some functions in a slot might not all be PCIe functions,
 	 * very strange. Disable ASPM for the whole slot
 	 */
+	if (!pdev->subordinate)
+		return -EINVAL;
 	list_for_each_entry(child, &pdev->subordinate->devices, bus_list) {
 		if (!pci_is_pcie(child))
 			return -EINVAL;
@@ -1161,17 +1213,28 @@ static int pcie_aspm_sanity_check(struct pci_dev *pdev)
 	return 0;
 }
 
-static struct pcie_link_state *alloc_pcie_link_state(struct pci_dev *pdev)
+static struct pcie_link_state *__safec_nullable alloc_pcie_link_state(struct pci_dev *pdev)
 {
 	struct pcie_link_state *link;
+	struct pci_dev *__safec_nullable downstream;
 
 	link = kzalloc_obj(*link);
 	if (!link)
 		return NULL;
 
+	if (!pdev->subordinate) {
+		kfree(link);
+		return NULL;
+	}
+	downstream = pci_function_0(pdev->subordinate);
+	if (!downstream) {
+		kfree(link);
+		return NULL;
+	}
+
 	INIT_LIST_HEAD(&link->sibling);
 	link->pdev = pdev;
-	link->downstream = pci_function_0(pdev->subordinate);
+	link->downstream = downstream;
 
 	/*
 	 * Root Ports and PCI/PCI-X to PCIe Bridges are roots of PCIe
@@ -1180,14 +1243,17 @@ static struct pcie_link_state *alloc_pcie_link_state(struct pci_dev *pdev)
 	 * a switch may become the root of the link state chain for all
 	 * its subordinate endpoints.
 	 */
+	struct pci_bus *__safec_nullable parent_bus = pdev->bus->parent;
+
 	if (pci_pcie_type(pdev) == PCI_EXP_TYPE_ROOT_PORT ||
 	    pci_pcie_type(pdev) == PCI_EXP_TYPE_PCIE_BRIDGE ||
-	    !pdev->bus->parent->self) {
+	    !parent_bus ||
+	    !parent_bus->self) {
 		link->root = link;
 	} else {
 		struct pcie_link_state *parent;
 
-		parent = pdev->bus->parent->self->link_state;
+		parent = parent_bus->self->link_state;
 		if (!parent) {
 			kfree(link);
 			return NULL;
@@ -1206,6 +1272,8 @@ static void pcie_aspm_update_sysfs_visibility(struct pci_dev *pdev)
 {
 	struct pci_dev *child;
 
+	if (!pdev->subordinate)
+		return;
 	list_for_each_entry(child, &pdev->subordinate->devices, bus_list)
 		sysfs_update_group(&child->dev.kobj, &aspm_ctrl_attr_group);
 }
@@ -1240,7 +1308,7 @@ void pcie_aspm_init_link_state(struct pci_dev *pdev)
 		return;
 
 	down_read(&pci_bus_sem);
-	if (list_empty(&pdev->subordinate->devices))
+	if (!pdev->subordinate || list_empty(&pdev->subordinate->devices))
 		goto out;
 
 	mutex_lock(&aspm_lock);
@@ -1363,8 +1431,8 @@ static void pcie_update_aspm_capable(struct pcie_link_state *root)
 	}
 	list_for_each_entry(link, &link_list, sibling) {
 		struct pci_dev *child;
-		struct pci_bus *linkbus = link->pdev->subordinate;
-		if (link->root != root)
+		struct pci_bus *__safec_nullable linkbus = link->pdev->subordinate;
+		if (link->root != root || !linkbus)
 			continue;
 		list_for_each_entry(child, &linkbus->devices, bus_list) {
 			if ((pci_pcie_type(child) != PCI_EXP_TYPE_ENDPOINT) &&
@@ -1460,7 +1528,7 @@ void pcie_aspm_powersave_config_link(struct pci_dev *pdev)
 	up_read(&pci_bus_sem);
 }
 
-static struct pcie_link_state *pcie_aspm_get_link(struct pci_dev *pdev)
+static struct pcie_link_state *__safec_nullable pcie_aspm_get_link(struct pci_dev *pdev)
 {
 	struct pci_dev *bridge;
 
@@ -1642,9 +1710,11 @@ void pcie_aspm_remove_cap(struct pci_dev *pdev, u32 lnkcap)
 	if (lnkcap & PCI_EXP_LNKCAP_ASPM_L1)
 		pdev->aspm_l1_support = 0;
 
+	const char *l0s = lnkcap & PCI_EXP_LNKCAP_ASPM_L0S ? " L0s" : "";
+	const char *l1 = lnkcap & PCI_EXP_LNKCAP_ASPM_L1 ? " L1" : "";
+
 	pci_info(pdev, "ASPM: Link Capabilities%s%s treated as unsupported to avoid device defect\n",
-		 lnkcap & PCI_EXP_LNKCAP_ASPM_L0S ? " L0s" : "",
-		 lnkcap & PCI_EXP_LNKCAP_ASPM_L1 ? " L1" : "");
+		 l0s, l1);
 
 }
 
@@ -1676,13 +1746,16 @@ static int pcie_aspm_set_policy(const char *val,
 
 static int pcie_aspm_get_policy(char *buffer, const struct kernel_param *kp)
 {
+	char *__bidi_indexable buf;
 	int i, cnt = 0;
+
+	__unsafe { buf = __unsafe_forge_bidi_indexable(char *, buffer, PAGE_SIZE); }
 	for (i = 0; i < ARRAY_SIZE(policy_str); i++)
 		if (i == aspm_policy)
-			cnt += sprintf(buffer + cnt, "[%s] ", policy_str[i]);
+			cnt += sprintf(buf + cnt, "[%s] ", policy_str[i]);
 		else
-			cnt += sprintf(buffer + cnt, "%s ", policy_str[i]);
-	cnt += sprintf(buffer + cnt, "\n");
+			cnt += sprintf(buf + cnt, "%s ", policy_str[i]);
+	cnt += sprintf(buf + cnt, "\n");
 	return cnt;
 }
 
@@ -1714,7 +1787,10 @@ static ssize_t aspm_attr_show_common(struct device *dev,
 				     char *buf, u8 state)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcie_link_state *link = pcie_aspm_get_link(pdev);
+	struct pcie_link_state *__safec_nullable link = pcie_aspm_get_link(pdev);
+
+	if (!link)
+		return -ENODEV;
 
 	return sysfs_emit(buf, "%d\n", (link->aspm_enabled & state) ? 1 : 0);
 }
@@ -1724,8 +1800,11 @@ static ssize_t aspm_attr_store_common(struct device *dev,
 				      const char *buf, size_t len, u8 state)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcie_link_state *link = pcie_aspm_get_link(pdev);
+	struct pcie_link_state *__safec_nullable link = pcie_aspm_get_link(pdev);
 	bool state_enable;
+
+	if (!link)
+		return -ENODEV;
 
 	if (kstrtobool(buf, &state_enable) < 0)
 		return -EINVAL;
@@ -1773,7 +1852,10 @@ static ssize_t clkpm_show(struct device *dev,
 			  struct device_attribute *attr, char *buf)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcie_link_state *link = pcie_aspm_get_link(pdev);
+	struct pcie_link_state *__safec_nullable link = pcie_aspm_get_link(pdev);
+
+	if (!link)
+		return -ENODEV;
 
 	return sysfs_emit(buf, "%d\n", link->clkpm_enabled);
 }
@@ -1783,8 +1865,11 @@ static ssize_t clkpm_store(struct device *dev,
 			   const char *buf, size_t len)
 {
 	struct pci_dev *pdev = to_pci_dev(dev);
-	struct pcie_link_state *link = pcie_aspm_get_link(pdev);
+	struct pcie_link_state *__safec_nullable link = pcie_aspm_get_link(pdev);
 	bool state_enable;
+
+	if (!link)
+		return -ENODEV;
 
 	if (kstrtobool(buf, &state_enable) < 0)
 		return -EINVAL;
@@ -1809,7 +1894,7 @@ static DEVICE_ATTR_RW(l1_2_aspm);
 static DEVICE_ATTR_RW(l1_1_pcipm);
 static DEVICE_ATTR_RW(l1_2_pcipm);
 
-static struct attribute *aspm_ctrl_attrs[] = {
+static struct attribute *__safec_nullable aspm_ctrl_attrs[] = {
 	&dev_attr_clkpm.attr,
 	&dev_attr_l0s_aspm.attr,
 	&dev_attr_l1_aspm.attr,
@@ -1852,12 +1937,15 @@ const struct attribute_group aspm_ctrl_attr_group = {
 
 static int __init pcie_aspm_disable(char *str)
 {
-	if (!strcmp(str, "off")) {
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
+	if (!strcmp(s, "off")) {
 		aspm_policy = POLICY_DEFAULT;
 		aspm_disabled = true;
 		aspm_support_enabled = false;
 		pr_info("PCIe ASPM is disabled\n");
-	} else if (!strcmp(str, "force")) {
+	} else if (!strcmp(s, "force")) {
 		aspm_force = true;
 		pr_info("PCIe ASPM is forcibly enabled\n");
 	}

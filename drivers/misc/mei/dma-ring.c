@@ -30,8 +30,18 @@ static int mei_dmam_dscr_alloc(struct mei_device *dev,
 	if (dscr->vaddr)
 		return 0;
 
-	dscr->vaddr = dmam_alloc_coherent(dev->parent, dscr->size, &dscr->daddr,
-					  GFP_KERNEL);
+#ifdef __SAFE_C__
+#define __DR_SINGLE __single
+#define __dr_add(p, off) __unsafe_forge_single(unsigned char *, (unsigned long)(p) + (off))
+#else
+#define __DR_SINGLE
+#define __dr_add(p, off) ((unsigned char *)(p) + (off))
+#endif
+
+	__unsafe {
+		dscr->vaddr = dmam_alloc_coherent(dev->parent, dscr->size, &dscr->daddr,
+						  GFP_KERNEL);
+	}
 	if (!dscr->vaddr)
 		return -ENOMEM;
 
@@ -51,7 +61,7 @@ static void mei_dmam_dscr_free(struct mei_device *dev,
 		return;
 
 	dmam_free_coherent(dev->parent, dscr->size, dscr->vaddr, dscr->daddr);
-	dscr->vaddr = NULL;
+	__unsafe { dscr->vaddr = NULL; }
 }
 
 /**
@@ -98,10 +108,11 @@ bool mei_dma_ring_is_allocated(struct mei_device *dev)
 	return !!dev->dr_dscr[DMA_DSCR_HOST].vaddr;
 }
 
-static inline
-struct hbm_dma_ring_ctrl *mei_dma_ring_ctrl(struct mei_device *dev)
+__unsafe static inline
+struct hbm_dma_ring_ctrl *__safec_nullable mei_dma_ring_ctrl(struct mei_device *dev)
 {
-	return (struct hbm_dma_ring_ctrl *)dev->dr_dscr[DMA_DSCR_CTRL].vaddr;
+	return __unsafe_forge_single(struct hbm_dma_ring_ctrl *__safec_nullable,
+				     dev->dr_dscr[DMA_DSCR_CTRL].vaddr);
 }
 
 /**
@@ -127,48 +138,33 @@ void mei_dma_ring_reset(struct mei_device *dev)
  *
  * Return: number of bytes copied
  */
-static size_t mei_dma_copy_from(struct mei_device *dev, unsigned char *buf,
+__unsafe static size_t mei_dma_copy_from(struct mei_device *dev, unsigned char *buf,
 				u32 offset, u32 n)
 {
-	unsigned char *dbuf = dev->dr_dscr[DMA_DSCR_DEVICE].vaddr;
+	unsigned char *__DR_SINGLE dbuf = dev->dr_dscr[DMA_DSCR_DEVICE].vaddr;
 
 	size_t b_offset = offset << 2;
 	size_t b_n = n << 2;
 
-	memcpy(buf, dbuf + b_offset, b_n);
+	memcpy(buf, __dr_add(dbuf, b_offset), b_n);
 
 	return b_n;
 }
 
-/**
- * mei_dma_copy_to() - copy to a buffer to the dma ring
- * @dev: mei device
- * @buf: data buffer
- * @offset: offset in slots.
- * @n: number of slots to copy.
- *
- * Return: number of bytes copied
- */
-static size_t mei_dma_copy_to(struct mei_device *dev, unsigned char *buf,
+__unsafe static size_t mei_dma_copy_to(struct mei_device *dev, unsigned char *buf,
 			      u32 offset, u32 n)
 {
-	unsigned char *hbuf = dev->dr_dscr[DMA_DSCR_HOST].vaddr;
+	unsigned char *__DR_SINGLE hbuf = dev->dr_dscr[DMA_DSCR_HOST].vaddr;
 
 	size_t b_offset = offset << 2;
 	size_t b_n = n << 2;
 
-	memcpy(hbuf + b_offset, buf, b_n);
+	memcpy(__dr_add(hbuf, b_offset), buf, b_n);
 
 	return b_n;
 }
 
-/**
- * mei_dma_ring_read() - read data from the ring
- * @dev: mei device
- * @buf: buffer to read into: may be NULL in case of dropping the data.
- * @len: length to read.
- */
-void mei_dma_ring_read(struct mei_device *dev, unsigned char *buf, u32 len)
+__unsafe void mei_dma_ring_read(struct mei_device *dev, unsigned char *buf, u32 len)
 {
 	struct hbm_dma_ring_ctrl *ctrl = mei_dma_ring_ctrl(dev);
 	u32 dbuf_depth;
@@ -191,7 +187,8 @@ void mei_dma_ring_read(struct mei_device *dev, unsigned char *buf, u32 len)
 		goto out;
 
 	if (rd_idx + slots > dbuf_depth) {
-		buf += mei_dma_copy_from(dev, buf, rd_idx, dbuf_depth - rd_idx);
+		size_t copied = mei_dma_copy_from(dev, buf, rd_idx, dbuf_depth - rd_idx);
+		buf = __dr_add(buf, copied);
 		rem = slots - (dbuf_depth - rd_idx);
 		rd_idx = 0;
 	} else {
@@ -214,7 +211,7 @@ static inline u32 mei_dma_ring_hbuf_depth(struct mei_device *dev)
  *
  * Return: number of empty slots
  */
-u32 mei_dma_ring_empty_slots(struct mei_device *dev)
+__unsafe u32 mei_dma_ring_empty_slots(struct mei_device *dev)
 {
 	struct hbm_dma_ring_ctrl *ctrl = mei_dma_ring_ctrl(dev);
 	u32 wr_idx, rd_idx, hbuf_depth, empty;
@@ -245,7 +242,7 @@ u32 mei_dma_ring_empty_slots(struct mei_device *dev)
  * @buf: data will be written
  * @len: data length
  */
-void mei_dma_ring_write(struct mei_device *dev, unsigned char *buf, u32 len)
+__unsafe void mei_dma_ring_write(struct mei_device *dev, unsigned char *buf, u32 len)
 {
 	struct hbm_dma_ring_ctrl *ctrl = mei_dma_ring_ctrl(dev);
 	u32 hbuf_depth;
@@ -260,7 +257,8 @@ void mei_dma_ring_write(struct mei_device *dev, unsigned char *buf, u32 len)
 	slots = mei_data2slots(len);
 
 	if (wr_idx + slots > hbuf_depth) {
-		buf += mei_dma_copy_to(dev, buf, wr_idx, hbuf_depth - wr_idx);
+		size_t copied = mei_dma_copy_to(dev, buf, wr_idx, hbuf_depth - wr_idx);
+		buf = __dr_add(buf, copied);
 		rem = slots - (hbuf_depth - wr_idx);
 		wr_idx = 0;
 	} else {

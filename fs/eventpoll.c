@@ -228,7 +228,7 @@
 /* Wait structure used by the poll hooks */
 struct eppoll_entry {
 	/* List header used to link this structure to the "struct epitem" */
-	struct eppoll_entry *next;
+	struct eppoll_entry *__safec_nullable next;
 
 	/* The "base" pointer is set to the container "struct epitem" */
 	struct epitem *base;
@@ -272,7 +272,7 @@ struct epitem {
 	struct epoll_key ffd;
 
 	/* List containing poll wait queues */
-	struct eppoll_entry *pwqlist;
+	struct eppoll_entry *__safec_nullable pwqlist;
 
 	/* The "container" of this item */
 	struct eventpoll *ep;
@@ -327,7 +327,7 @@ struct eventpoll {
 	struct epitem *ovflist;
 
 	/* wakeup_source used when ep_send_events or __ep_eventpoll_poll is running */
-	struct wakeup_source *ws;
+	struct wakeup_source *__safec_nullable ws;
 
 	/* The user that created the eventpoll descriptor */
 	struct user_struct *user;
@@ -450,10 +450,10 @@ struct ep_ctl_ctx {
 };
 
 /* Slab cache used to allocate "struct epitem" */
-static struct kmem_cache *epi_cache __ro_after_init;
+static struct kmem_cache *__safec_nullable epi_cache __ro_after_init;
 
 /* Slab cache used to allocate "struct eppoll_entry" */
-static struct kmem_cache *pwq_cache __ro_after_init;
+static struct kmem_cache *__safec_nullable pwq_cache __ro_after_init;
 
 /*
  * Wrapper anchor for file->f_ep when the watched file is not itself an
@@ -465,16 +465,16 @@ static struct kmem_cache *pwq_cache __ro_after_init;
  */
 struct epitems_head {
 	struct hlist_head epitems;
-	struct epitems_head *next;
-	struct file *file;
+	struct epitems_head *__safec_nullable next;
+	struct file *__safec_nullable file;
 };
 
-static struct kmem_cache *ephead_cache __ro_after_init;
+static struct kmem_cache *__safec_nullable ephead_cache __ro_after_init;
 
 static inline void free_ephead(struct epitems_head *head)
 {
 	if (head)
-		kmem_cache_free(ephead_cache, head);
+		__unsafe { kmem_cache_free(ephead_cache, head); }
 }
 
 static void list_file(struct file *file, struct ep_ctl_ctx *ctx)
@@ -513,7 +513,7 @@ static void unlist_file(struct epitems_head *head)
 		spin_unlock(&epi->ffd.file->f_lock);
 	}
 	free_ephead(to_free);
-	fput(file);
+	__unsafe { fput(file); }
 }
 
 #ifdef CONFIG_SYSCTL
@@ -582,33 +582,33 @@ static inline struct epitem *ep_item_from_wait(wait_queue_entry_t *p)
  */
 
 /* True iff @ep is between ep_enter_scan() and ep_exit_scan(). */
-static inline bool ep_is_scanning(struct eventpoll *ep)
+__unsafe static inline bool ep_is_scanning(struct eventpoll *ep)
 {
 	return READ_ONCE(ep->ovflist) != EP_UNACTIVE_PTR;
 }
 
 /* Called by ep_start_scan(): divert ep_poll_callback() to ovflist. */
-static inline void ep_enter_scan(struct eventpoll *ep)
+__unsafe static inline void ep_enter_scan(struct eventpoll *ep)
 {
 	WRITE_ONCE(ep->ovflist, NULL);
 }
 
 /* Called by ep_done_scan(): redirect ep_poll_callback() back to rdllist. */
-static inline void ep_exit_scan(struct eventpoll *ep)
+__unsafe static inline void ep_exit_scan(struct eventpoll *ep)
 {
-	WRITE_ONCE(ep->ovflist, EP_UNACTIVE_PTR);
+	WRITE_ONCE(ep->ovflist, __unsafe_forge_single(struct epitem *, EP_UNACTIVE_PTR));
 }
 
 /* True iff @epi is currently linked on its ep's ovflist. */
-static inline bool epi_on_ovflist(const struct epitem *epi)
+__unsafe static inline bool epi_on_ovflist(const struct epitem *epi)
 {
 	return epi->ovflist_next != EP_UNACTIVE_PTR;
 }
 
 /* Mark @epi as not on any ovflist (init and post-drain). */
-static inline void epi_clear_ovflist(struct epitem *epi)
+__unsafe static inline void epi_clear_ovflist(struct epitem *epi)
 {
-	epi->ovflist_next = EP_UNACTIVE_PTR;
+	epi->ovflist_next = __unsafe_forge_single(struct epitem *, EP_UNACTIVE_PTR);
 }
 
 /* True iff @ep has ready events that epoll_wait() might harvest. */
@@ -655,7 +655,9 @@ static bool ep_busy_loop_on(struct eventpoll *ep)
 
 static bool ep_busy_loop_end(void *p, unsigned long start_time)
 {
-	struct eventpoll *ep = p;
+	struct eventpoll *__single ep;
+
+	__unsafe { ep = p; }
 
 	return ep_events_available(ep) || busy_loop_ep_timeout(start_time, ep);
 }
@@ -676,8 +678,10 @@ static bool ep_busy_loop(struct eventpoll *ep)
 		budget = BUSY_POLL_BUDGET;
 
 	if (napi_id_valid(napi_id) && ep_busy_loop_on(ep)) {
-		napi_busy_loop(napi_id, ep_busy_loop_end,
-			       ep, prefer_busy_poll, budget);
+		__unsafe {
+			napi_busy_loop(napi_id, ep_busy_loop_end,
+				       ep, prefer_busy_poll, budget);
+		}
 		if (ep_events_available(ep))
 			return true;
 		/*
@@ -730,9 +734,14 @@ static inline void ep_set_busy_poll_napi_id(struct epitem *epi)
 static long ep_eventpoll_bp_ioctl(struct file *file, unsigned int cmd,
 				  unsigned long arg)
 {
-	struct eventpoll *ep = file->private_data;
-	void __user *uarg = (void __user *)arg;
+	struct eventpoll *__single ep;
+	void __user *__single uarg;
 	struct epoll_params epoll_params;
+
+	__unsafe {
+		ep = file->private_data;
+		uarg = __unsafe_forge_single(void __user *, arg);
+	}
 
 	switch (cmd) {
 	case EPIOCSPARAMS:
@@ -759,9 +768,11 @@ static long ep_eventpoll_bp_ioctl(struct file *file, unsigned int cmd,
 		return 0;
 	case EPIOCGPARAMS:
 		memset(&epoll_params, 0, sizeof(epoll_params));
-		epoll_params.busy_poll_usecs = READ_ONCE(ep->busy_poll_usecs);
-		epoll_params.busy_poll_budget = READ_ONCE(ep->busy_poll_budget);
-		epoll_params.prefer_busy_poll = READ_ONCE(ep->prefer_busy_poll);
+		__unsafe {
+			epoll_params.busy_poll_usecs = READ_ONCE(ep->busy_poll_usecs);
+			epoll_params.busy_poll_budget = READ_ONCE(ep->busy_poll_budget);
+			epoll_params.prefer_busy_poll = READ_ONCE(ep->prefer_busy_poll);
+		}
 		if (copy_to_user(uarg, &epoll_params, sizeof(epoll_params)))
 			return -EFAULT;
 		return 0;
@@ -879,10 +890,13 @@ static void ep_poll_safewake(struct eventpoll *ep, struct epitem *epi,
 
 #else
 
-static void ep_poll_safewake(struct eventpoll *ep, struct epitem *epi,
+static void ep_poll_safewake(struct eventpoll *ep, struct epitem *__safec_nullable epi,
 			     __poll_t pollflags)
 {
-	wake_up_poll(&ep->poll_wait, EPOLLIN | pollflags);
+	__unsafe {
+		__wake_up(&ep->poll_wait, TASK_NORMAL, 1,
+			  __unsafe_forge_single(void *, poll_to_key(EPOLLIN | pollflags)));
+	}
 }
 
 #endif
@@ -915,18 +929,18 @@ static void ep_remove_wait_queue(struct eppoll_entry *pwq)
  */
 static void ep_unregister_pollwait(struct eventpoll *ep, struct epitem *epi)
 {
-	struct eppoll_entry **p = &epi->pwqlist;
-	struct eppoll_entry *pwq;
+	struct eppoll_entry *__safec_nullable *p = &epi->pwqlist;
+	struct eppoll_entry *__single __safec_nullable pwq;
 
 	while ((pwq = *p) != NULL) {
 		*p = pwq->next;
 		ep_remove_wait_queue(pwq);
-		kmem_cache_free(pwq_cache, pwq);
+		__unsafe { kmem_cache_free(pwq_cache, pwq); }
 	}
 }
 
 /* call only when ep->mtx is held */
-static inline struct wakeup_source *ep_wakeup_source(struct epitem *epi)
+static inline struct wakeup_source *__safec_nullable ep_wakeup_source(struct epitem *epi)
 {
 	return rcu_dereference_check(epi->ws, lockdep_is_held(&epi->ep->mtx));
 }
@@ -934,7 +948,7 @@ static inline struct wakeup_source *ep_wakeup_source(struct epitem *epi)
 /* call only when ep->mtx is held */
 static inline void ep_pm_stay_awake(struct epitem *epi)
 {
-	struct wakeup_source *ws = ep_wakeup_source(epi);
+	struct wakeup_source *__safec_nullable ws = ep_wakeup_source(epi);
 
 	if (ws)
 		__pm_stay_awake(ws);
@@ -1023,7 +1037,12 @@ static void ep_done_scan(struct eventpoll *ep,
 
 	write_seqcount_end(&ep->seq);
 
-	__pm_relax(ep->ws);
+	{
+		struct wakeup_source *__safec_nullable ws = ep->ws;
+
+		if (ws)
+			__pm_relax(ws);
+	}
 
 	if (!list_empty(&ep->rdllist)) {
 		if (waitqueue_active(&ep->wq))
@@ -1056,9 +1075,14 @@ static void ep_free(struct eventpoll *ep)
 	ep_resume_napi_irqs(ep);
 	mutex_destroy(&ep->mtx);
 	free_uid(ep->user);
-	wakeup_source_unregister(ep->ws);
+	{
+		struct wakeup_source *__safec_nullable ws = ep->ws;
+
+		if (ws)
+			wakeup_source_unregister(ws);
+	}
 	/* ep_get_upwards_depth_proc() may still hold epi->ep under RCU */
-	kfree_rcu(ep, rcu);
+	__unsafe { kfree_rcu(ep, rcu); }
 }
 
 /*
@@ -1087,7 +1111,7 @@ static struct file *epi_fget(const struct epitem *epi)
 	file = epi->ffd.file;
 	if (!file_ref_get(&file->f_ref))
 		file = NULL;
-	return file;
+	__unsafe { return file; }
 }
 
 /*
@@ -1111,7 +1135,7 @@ static void ep_remove_file(struct eventpoll *ep, struct epitem *epi,
 		 * either holds a pin on @file via epi_fget() or is __fput()
 		 * itself -- see the comment in eventpoll_release().
 		 */
-		WRITE_ONCE(file->f_ep, NULL);
+		__unsafe { WRITE_ONCE(file->f_ep, NULL); }
 		if (!is_file_epoll(file)) {
 			struct epitems_head *v;
 			v = container_of(head, struct epitems_head, epitems);
@@ -1128,7 +1152,7 @@ static void ep_remove_epi(struct eventpoll *ep, struct epitem *epi)
 {
 	lockdep_assert_held(&ep->mtx);
 
-	rb_erase_cached(&epi->rbn, &ep->rbr);
+	__unsafe { rb_erase_cached(&epi->rbn, &ep->rbr); }
 
 	spin_lock_irq(&ep->lock);
 	if (ep_is_linked(epi))
@@ -1143,7 +1167,7 @@ static void ep_remove_epi(struct eventpoll *ep, struct epitem *epi)
 	 * ep->mtx. The rcu read side, reverse_path_check_proc(), does not make
 	 * use of the rbn field.
 	 */
-	kfree_rcu(epi, rcu);
+	__unsafe { kfree_rcu(epi, rcu); }
 
 	percpu_counter_dec(&ep->user->epoll_watches);
 }
@@ -1191,7 +1215,7 @@ static void ep_drain_pollwaits(struct eventpoll *ep)
 	lockdep_assert_held(&ep->mtx);
 
 	for (rbp = rb_first_cached(&ep->rbr); rbp; rbp = rb_next(rbp)) {
-		epi = rb_entry(rbp, struct epitem, rbn);
+		__unsafe { epi = rb_entry(rbp, struct epitem, rbn); }
 
 		ep_unregister_pollwait(ep, epi);
 		cond_resched();
@@ -1219,7 +1243,7 @@ static void ep_drain_tree(struct eventpoll *ep)
 
 	for (rbp = rb_first_cached(&ep->rbr); rbp; rbp = next) {
 		next = rb_next(rbp);
-		epi = rb_entry(rbp, struct epitem, rbn);
+		__unsafe { epi = rb_entry(rbp, struct epitem, rbn); }
 		ep_remove(ep, epi);
 		cond_resched();
 	}
@@ -1273,7 +1297,9 @@ static long ep_eventpoll_ioctl(struct file *file, unsigned int cmd,
 
 static int ep_eventpoll_release(struct inode *inode, struct file *file)
 {
-	struct eventpoll *ep = file->private_data;
+	struct eventpoll *__single ep;
+
+	__unsafe { ep = file->private_data; }
 
 	if (ep)
 		ep_clear_and_put(ep);
@@ -1285,13 +1311,16 @@ static __poll_t ep_item_poll(const struct epitem *epi, poll_table *pt, int depth
 
 static __poll_t __ep_eventpoll_poll(struct file *file, poll_table *wait, int depth)
 {
-	struct eventpoll *ep = file->private_data;
+	struct eventpoll *__single ep;
 	LIST_HEAD(scan_batch);
 	struct epitem *epi, *tmp;
 	poll_table pt;
 	__poll_t res = 0;
 
-	init_poll_funcptr(&pt, NULL);
+	__unsafe {
+		ep = file->private_data;
+		__unsafe { init_poll_funcptr(&pt, NULL); }
+	}
 
 	/* Insert inside our poll wait queue */
 	poll_wait(file, &ep->poll_wait, wait);
@@ -1356,12 +1385,16 @@ static __poll_t ep_eventpoll_poll(struct file *file, poll_table *wait)
 #ifdef CONFIG_PROC_FS
 static void ep_show_fdinfo(struct seq_file *m, struct file *f)
 {
-	struct eventpoll *ep = f->private_data;
+	struct eventpoll *__single ep;
 	struct rb_node *rbp;
+
+	__unsafe { ep = f->private_data; }
 
 	mutex_lock(&ep->mtx);
 	for (rbp = rb_first_cached(&ep->rbr); rbp; rbp = rb_next(rbp)) {
-		struct epitem *epi = rb_entry(rbp, struct epitem, rbn);
+		struct epitem *epi;
+
+		__unsafe { epi = rb_entry(rbp, struct epitem, rbn); }
 		struct inode *inode = file_inode(epi->ffd.file);
 
 		seq_printf(m, "tfd: %8d events: %8x data: %16llx "
@@ -1432,7 +1465,7 @@ again:
 	spin_unlock(&file->f_lock);
 }
 
-static int ep_alloc(struct eventpoll **pep)
+__unsafe static int ep_alloc(struct eventpoll **pep)
 {
 	struct eventpoll *ep;
 
@@ -1447,7 +1480,7 @@ static int ep_alloc(struct eventpoll **pep)
 	init_waitqueue_head(&ep->poll_wait);
 	INIT_LIST_HEAD(&ep->rdllist);
 	ep->rbr = RB_ROOT_CACHED;
-	ep->ovflist = EP_UNACTIVE_PTR;	/* not scanning */
+	ep->ovflist = __unsafe_forge_single(struct epitem *, EP_UNACTIVE_PTR);	/* not scanning */
 	ep->user = get_current_user();
 	refcount_set(&ep->refcount, 1);
 
@@ -1461,11 +1494,12 @@ static int ep_alloc(struct eventpoll **pep)
  * are protected by the "mtx" mutex, and ep_find() must be called with
  * "mtx" held.
  */
-static struct epitem *ep_find(struct eventpoll *ep, struct epoll_key *tf)
+__unsafe static struct epitem *__safec_nullable ep_find(struct eventpoll *ep, struct epoll_key *tf)
 {
 	int kcmp;
 	struct rb_node *rbp;
-	struct epitem *epi, *epir = NULL;
+	struct epitem *epi = NULL;
+	struct epitem *epir = NULL;
 
 	for (rbp = ep->rbr.rb_root.rb_node; rbp; ) {
 		epi = rb_entry(rbp, struct epitem, rbn);
@@ -1596,7 +1630,7 @@ out_unlock:
 		 * protects ep / epi / wait.
 		 */
 		list_del_init(&wait->entry);
-		smp_store_release(&ep_pwq_from_wait(wait)->whead, NULL);
+		__unsafe { smp_store_release(&ep_pwq_from_wait(wait)->whead, NULL); }
 	}
 
 	return ewake;
@@ -1611,14 +1645,14 @@ static void ep_ptable_queue_proc(struct file *file, wait_queue_head_t *whead,
 {
 	struct ep_pqueue *epq = container_of(pt, struct ep_pqueue, pt);
 	struct epitem *epi = epq->epi;
-	struct eppoll_entry *pwq;
+	struct eppoll_entry *__single pwq;
 
 	if (unlikely(!epi))	// an earlier allocation has failed
 		return;
 
-	pwq = kmem_cache_alloc(pwq_cache, GFP_KERNEL);
+	__unsafe { pwq = kmem_cache_alloc(pwq_cache, GFP_KERNEL); }
 	if (unlikely(!pwq)) {
-		epq->epi = NULL;
+		__unsafe { epq->epi = NULL; }
 		return;
 	}
 
@@ -1639,18 +1673,20 @@ static void ep_rbtree_insert(struct eventpoll *ep, struct epitem *epi)
 	struct epitem *epic;
 	bool leftmost = true;
 
-	while (*p) {
-		parent = *p;
-		epic = rb_entry(parent, struct epitem, rbn);
-		kcmp = ep_cmp_ffd(&epi->ffd, &epic->ffd);
-		if (kcmp > 0) {
-			p = &parent->rb_right;
-			leftmost = false;
-		} else
-			p = &parent->rb_left;
+	__unsafe {
+		while (*p) {
+			parent = *p;
+			epic = rb_entry(parent, struct epitem, rbn);
+			kcmp = ep_cmp_ffd(&epi->ffd, &epic->ffd);
+			if (kcmp > 0) {
+				p = &parent->rb_right;
+				leftmost = false;
+			} else
+				p = &parent->rb_left;
+		}
+		rb_link_node(&epi->rbn, parent, p);
+		rb_insert_color_cached(&epi->rbn, &ep->rbr, leftmost);
 	}
-	rb_link_node(&epi->rbn, parent, p);
-	rb_insert_color_cached(&epi->rbn, &ep->rbr, leftmost);
 }
 
 
@@ -1723,14 +1759,16 @@ static int reverse_path_check(struct ep_ctl_ctx *ctx)
 {
 	struct epitems_head *p;
 
-	for (p = ctx->tfile_check_list; p != EP_UNACTIVE_PTR; p = p->next) {
-		int error;
-		path_count_init(ctx);
-		rcu_read_lock();
-		error = reverse_path_check_proc(ctx, &p->epitems, 0);
-		rcu_read_unlock();
-		if (error)
-			return error;
+	__unsafe {
+		for (p = ctx->tfile_check_list; p != EP_UNACTIVE_PTR; p = p->next) {
+			int error;
+			path_count_init(ctx);
+			rcu_read_lock();
+			error = reverse_path_check_proc(ctx, &p->epitems, 0);
+			rcu_read_unlock();
+			if (error)
+				return error;
+		}
 	}
 	return 0;
 }
@@ -1741,13 +1779,13 @@ static int ep_create_wakeup_source(struct epitem *epi)
 	struct wakeup_source *ws;
 
 	if (!epi->ep->ws) {
-		epi->ep->ws = wakeup_source_register(NULL, "eventpoll");
+		__unsafe { epi->ep->ws = wakeup_source_register(NULL, "eventpoll"); }
 		if (!epi->ep->ws)
 			return -ENOMEM;
 	}
 
-	take_dentry_name_snapshot(&n, epi->ffd.file->f_path.dentry);
-	ws = wakeup_source_register(NULL, n.name.name);
+	__unsafe { take_dentry_name_snapshot(&n, epi->ffd.file->f_path.dentry); }
+	__unsafe { ws = wakeup_source_register(NULL, __unsafe_forge_single(const char *, n.name.name)); }
 	release_dentry_name_snapshot(&n);
 
 	if (!ws)
@@ -1762,7 +1800,7 @@ static noinline void ep_destroy_wakeup_source(struct epitem *epi)
 {
 	struct wakeup_source *ws = ep_wakeup_source(epi);
 
-	RCU_INIT_POINTER(epi->ws, NULL);
+	__unsafe { RCU_INIT_POINTER(epi->ws, NULL); }
 
 	/*
 	 * wait for ep_pm_stay_awake_rcu to finish, synchronize_rcu is
@@ -1775,18 +1813,18 @@ static noinline void ep_destroy_wakeup_source(struct epitem *epi)
 
 static int ep_attach_file(struct file *file, struct epitem *epi)
 {
-	struct epitems_head *to_free = NULL;
+	struct epitems_head *__single to_free = NULL;
 	struct hlist_head *head = NULL;
-	struct eventpoll *ep = NULL;
+	struct eventpoll *__single ep = NULL;
 
 	if (is_file_epoll(file))
-		ep = file->private_data;
+		__unsafe { ep = file->private_data; }
 
 	if (ep) {
 		head = &ep->refs;
 	} else if (!READ_ONCE(file->f_ep)) {
 allocate:
-		to_free = kmem_cache_zalloc(ephead_cache, GFP_KERNEL);
+		__unsafe { to_free = kmem_cache_zalloc(ephead_cache, GFP_KERNEL); }
 		if (!to_free)
 			return -ENOMEM;
 		head = &to_free->epitems;
@@ -1817,11 +1855,11 @@ allocate:
  * Returns ERR_PTR(-ENOSPC) if the quota is exceeded, ERR_PTR(-ENOMEM)
  * if the slab allocation fails.
  */
-static struct epitem *ep_alloc_epitem(struct eventpoll *ep,
+__unsafe static struct epitem *ep_alloc_epitem(struct eventpoll *ep,
 				      const struct epoll_event *event,
 				      struct epoll_key *tf)
 {
-	struct epitem *epi;
+	struct epitem *__single epi;
 
 	if (unlikely(percpu_counter_compare(&ep->user->epoll_watches,
 					    max_user_watches) >= 0))
@@ -1872,7 +1910,7 @@ static int ep_register_epitem(struct ep_ctl_ctx *ctx, struct eventpoll *ep,
 	if (unlikely(error)) {
 		if (tep)
 			mutex_unlock(&tep->mtx);
-		kmem_cache_free(epi_cache, epi);
+		__unsafe { kmem_cache_free(epi_cache, epi); }
 		percpu_counter_dec(&ep->user->epoll_watches);
 		return error;
 	}
@@ -1900,10 +1938,10 @@ static int ep_insert(struct ep_ctl_ctx *ctx, struct eventpoll *ep,
 	__poll_t revents;
 	struct epitem *epi;
 	struct ep_pqueue epq;
-	struct eventpoll *tep = NULL;
+	struct eventpoll *__single tep = NULL;
 
 	if (is_file_epoll(tf->file))
-		tep = tf->file->private_data;
+		__unsafe { tep = tf->file->private_data; }
 
 	lockdep_assert_irqs_enabled();
 
@@ -1985,7 +2023,7 @@ static int ep_modify(struct eventpoll *ep, struct epitem *epi,
 
 	lockdep_assert_irqs_enabled();
 
-	init_poll_funcptr(&pt, NULL);
+	__unsafe { init_poll_funcptr(&pt, NULL); }
 
 	/*
 	 * Create the wakeup source before committing the new event mask.
@@ -2086,8 +2124,10 @@ static int ep_deliver_event(struct eventpoll *ep, struct epitem *epi,
 	 */
 	ws = ep_wakeup_source(epi);
 	if (ws) {
-		if (ws->active)
-			__pm_stay_awake(ep->ws);
+		struct wakeup_source *__safec_nullable ep_ws = ep->ws;
+
+		if (ws->active && ep_ws)
+			__pm_stay_awake(ep_ws);
 		__pm_relax(ws);
 	}
 
@@ -2155,7 +2195,7 @@ static int ep_send_events(struct eventpoll *ep,
 		return -EINTR;
 	}
 
-	init_poll_funcptr(&pt, NULL);
+	__unsafe { init_poll_funcptr(&pt, NULL); }
 
 	mutex_lock(&ep->mtx);
 	ep_start_scan(ep, &scan_batch);
@@ -2190,7 +2230,7 @@ static struct timespec64 *ep_timeout_to_timespec(struct timespec64 *to, long ms)
 	struct timespec64 now;
 
 	if (ms < 0)
-		return NULL;
+		__unsafe { return NULL; }
 
 	if (!ms) {
 		to->tv_sec = 0;
@@ -2414,10 +2454,10 @@ static int ep_loop_check_proc(struct ep_ctl_ctx *ctx,
 	mutex_lock_nested(&ep->mtx, depth + 1);
 	ep->gen = loop_check_gen;
 	for (rbp = rb_first_cached(&ep->rbr); rbp; rbp = rb_next(rbp)) {
-		epi = rb_entry(rbp, struct epitem, rbn);
+		__unsafe { epi = rb_entry(rbp, struct epitem, rbn); }
 		if (unlikely(is_file_epoll(epi->ffd.file))) {
-			struct eventpoll *ep_tovisit;
-			ep_tovisit = epi->ffd.file->private_data;
+			struct eventpoll *__single ep_tovisit;
+			__unsafe { ep_tovisit = epi->ffd.file->private_data; }
 			if (ep_tovisit == ctx->inserting_into ||
 			    depth > EP_MAX_NESTS)
 				result = EP_MAX_NESTS+1;
@@ -2494,10 +2534,12 @@ static int ep_loop_check(struct ep_ctl_ctx *ctx, struct eventpoll *ep,
 static void clear_tfile_check_list(struct ep_ctl_ctx *ctx)
 {
 	rcu_read_lock();
-	while (ctx->tfile_check_list != EP_UNACTIVE_PTR) {
-		struct epitems_head *head = ctx->tfile_check_list;
-		ctx->tfile_check_list = head->next;
-		unlist_file(head);
+	__unsafe {
+		while (ctx->tfile_check_list != EP_UNACTIVE_PTR) {
+			struct epitems_head *head = ctx->tfile_check_list;
+			ctx->tfile_check_list = head->next;
+			unlist_file(head);
+		}
 	}
 	rcu_read_unlock();
 }
@@ -2508,7 +2550,7 @@ static void clear_tfile_check_list(struct ep_ctl_ctx *ctx)
 static int do_epoll_create(int flags)
 {
 	int error;
-	struct eventpoll *ep;
+	struct eventpoll *__single ep;
 
 	/* Check the EPOLL_* constant for consistency.  */
 	BUILD_BUG_ON(EPOLL_CLOEXEC != O_CLOEXEC);
@@ -2518,22 +2560,26 @@ static int do_epoll_create(int flags)
 	/*
 	 * Create the internal data structure ("struct eventpoll").
 	 */
-	error = ep_alloc(&ep);
-	if (error < 0)
-		return error;
+	__unsafe {
+		error = ep_alloc(&ep);
+		if (error < 0)
+			return error;
+	}
 	/*
 	 * Creates all the items needed to setup an eventpoll file. That is,
 	 * a file structure and a free file descriptor.
 	 */
-	FD_PREPARE(fdf, O_RDWR | (flags & O_CLOEXEC),
-		   anon_inode_getfile("[eventpoll]", &eventpoll_fops, ep,
-				      O_RDWR | (flags & O_CLOEXEC)));
-	if (fdf->fd < 0) {
-		ep_clear_and_put(ep);
-		return fdf->fd;
+	__unsafe {
+		FD_PREPARE(fdf, O_RDWR | (flags & O_CLOEXEC),
+			   anon_inode_getfile("[eventpoll]", &eventpoll_fops, ep,
+					      O_RDWR | (flags & O_CLOEXEC)));
+		if (fdf->fd < 0) {
+			ep_clear_and_put(ep);
+			return fdf->fd;
+		}
+		ep->file = fdf->file;
+		return fd_publish(fdf);
 	}
-	ep->file = fdf->file;
-	return fd_publish(fdf);
 }
 
 SYSCALL_DEFINE1(epoll_create1, int, flags)
@@ -2597,7 +2643,7 @@ static inline int epoll_mutex_lock(struct mutex *mutex, bool nonblock)
 static int ep_ctl_lock(struct ep_ctl_ctx *ctx, struct eventpoll *ep, int op,
 		       struct file *epfile, struct file *tfile, bool nonblock)
 {
-	struct eventpoll *tep;
+	struct eventpoll *__single tep;
 	int error;
 
 	error = epoll_mutex_lock(&ep->mtx, nonblock);
@@ -2619,7 +2665,7 @@ static int ep_ctl_lock(struct ep_ctl_ctx *ctx, struct eventpoll *ep, int op,
 	loop_check_gen++;
 
 	if (is_file_epoll(tfile)) {
-		tep = tfile->private_data;
+		__unsafe { tep = tfile->private_data; }
 		if (ep_loop_check(ctx, ep, tep) != 0) {
 			error = -ELOOP;
 			goto err_unlock_nested;
@@ -2655,11 +2701,11 @@ int do_epoll_ctl_file(struct file *f, int op, struct epoll_key *tf,
 {
 	int error;
 	int full_check;
-	struct eventpoll *ep;
-	struct epitem *epi;
-	struct ep_ctl_ctx ctx = {
-		.tfile_check_list = EP_UNACTIVE_PTR,
-	};
+	struct eventpoll *__single ep;
+	struct epitem *__single epi;
+	struct ep_ctl_ctx ctx;
+
+	__unsafe { ctx = (struct ep_ctl_ctx){ .tfile_check_list = __unsafe_forge_single(struct epitems_head *, EP_UNACTIVE_PTR) }; }
 
 	/* The target file descriptor must support poll */
 	if (!file_can_poll(tf->file))
@@ -2689,7 +2735,7 @@ int do_epoll_ctl_file(struct file *f, int op, struct epoll_key *tf,
 			return -EINVAL;
 	}
 
-	ep = f->private_data;
+	__unsafe { ep = f->private_data; }
 
 	full_check = ep_ctl_lock(&ctx, ep, op, f, tf->file, nonblock);
 	if (full_check < 0)
@@ -2797,14 +2843,14 @@ static int ep_check_params(struct file *file, struct epoll_event __user *evs,
 int epoll_sendevents(struct file *file, struct epoll_event __user *events,
 		     int maxevents)
 {
-	struct eventpoll *ep;
+	struct eventpoll *__single ep;
 	int ret;
 
 	ret = ep_check_params(file, events, maxevents);
 	if (unlikely(ret))
 		return ret;
 
-	ep = file->private_data;
+	__unsafe { ep = file->private_data; }
 	/*
 	 * Racy call, but that's ok - it should get retried based on
 	 * poll readiness anyway.
@@ -2821,7 +2867,7 @@ int epoll_sendevents(struct file *file, struct epoll_event __user *events,
 static int do_epoll_wait(int epfd, struct epoll_event __user *events,
 			 int maxevents, struct timespec64 *to)
 {
-	struct eventpoll *ep;
+	struct eventpoll *__single ep;
 	int ret;
 
 	/* Get the "struct file *" for the eventpoll file */
@@ -2837,7 +2883,7 @@ static int do_epoll_wait(int epfd, struct epoll_event __user *events,
 	 * At this point it is safe to assume that the "private_data" contains
 	 * our own data structure.
 	 */
-	ep = fd_file(f)->private_data;
+	__unsafe { ep = fd_file(f)->private_data; }
 
 	/* Time to fish for events ... */
 	return ep_poll(ep, events, maxevents, to);
@@ -2902,8 +2948,10 @@ SYSCALL_DEFINE6(epoll_pwait2, int, epfd, struct epoll_event __user *, events,
 			return -EINVAL;
 	}
 
-	return do_epoll_pwait(epfd, events, maxevents, to,
-			      sigmask, sigsetsize);
+	__unsafe {
+		return do_epoll_pwait(epfd, events, maxevents, to,
+				      sigmask, sigsetsize);
+	}
 }
 
 #ifdef CONFIG_KCMP
@@ -2913,7 +2961,7 @@ static struct epitem *ep_find_tfd(struct eventpoll *ep, int tfd, unsigned long t
 	struct epitem *epi;
 
 	for (rbp = rb_first_cached(&ep->rbr); rbp; rbp = rb_next(rbp)) {
-		epi = rb_entry(rbp, struct epitem, rbn);
+		__unsafe { epi = rb_entry(rbp, struct epitem, rbn); }
 		if (epi->ffd.fd == tfd) {
 			if (toff == 0)
 				return epi;

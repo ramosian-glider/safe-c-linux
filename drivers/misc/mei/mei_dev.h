@@ -152,12 +152,12 @@ enum mei_cl_io_mode {
  */
 struct mei_msg_data {
 	size_t size;
-	unsigned char *data;
+	unsigned char *__safec_nullable data;
 };
 
 struct mei_dma_data {
 	u8 buffer_id;
-	void *vaddr;
+	void *__safec_nullable vaddr;
 	dma_addr_t daddr;
 	size_t size;
 };
@@ -238,11 +238,11 @@ struct mei_cl_cb {
 	struct mei_msg_data buf;
 	size_t buf_idx;
 	u8 vtag;
-	const struct file *fp;
+	const struct file *__safec_nullable fp;
 	int status;
 	u32 internal:1;
 	u32 blocking:1;
-	struct mei_ext_hdr *ext_hdr;
+	struct mei_ext_hdr *__safec_nullable ext_hdr;
 };
 
 /**
@@ -255,7 +255,7 @@ struct mei_cl_cb {
  */
 struct mei_cl_vtag {
 	struct list_head list;
-	const struct file *fp;
+	const struct file *__safec_nullable fp;
 	u8 vtag;
 	u8 pending_read:1;
 };
@@ -302,8 +302,8 @@ struct mei_cl {
 	wait_queue_head_t ev_wait;
 	struct fasync_struct *ev_async;
 	int status;
-	struct mei_me_client *me_cl;
-	const struct file *fp;
+	struct mei_me_client *__safec_nullable me_cl;
+	const struct file *__safec_nullable fp;
 	u8 host_client_id;
 	struct list_head vtag_map;
 	u8 tx_flow_ctrl_creds;
@@ -384,7 +384,7 @@ struct mei_hw_ops {
 	u32 (*hbuf_depth)(const struct mei_device *dev);
 	int (*write)(struct mei_device *dev,
 		     const void *hdr, size_t hdr_len,
-		     const void *data, size_t data_len);
+		     const void *__safec_nullable data, size_t data_len);
 
 	int (*rdbuf_full_slots)(struct mei_device *dev);
 
@@ -400,7 +400,7 @@ ssize_t __mei_cl_send(struct mei_cl *cl, const u8 *buf, size_t length, u8 vtag,
 		      unsigned int mode);
 ssize_t __mei_cl_send_timeout(struct mei_cl *cl, const u8 *buf, size_t length, u8 vtag,
 			      unsigned int mode, unsigned long timeout);
-ssize_t __mei_cl_recv(struct mei_cl *cl, u8 *buf, size_t length, u8 *vtag,
+ssize_t __mei_cl_recv(struct mei_cl *cl, u8 *buf, size_t length, u8 *__safec_nullable vtag,
 		      unsigned int mode, unsigned long timeout);
 bool mei_cl_bus_rx_event(struct mei_cl *cl);
 bool mei_cl_bus_notify_event(struct mei_cl *cl);
@@ -582,7 +582,7 @@ enum mei_dev_kind {
 struct mei_device {
 	struct device *parent;
 	struct device dev;
-	struct cdev *cdev;
+	struct cdev *__safec_nullable cdev;
 	int minor;
 
 	struct list_head write_list;
@@ -842,7 +842,7 @@ static inline u32 mei_hbuf_depth(const struct mei_device *dev)
 
 static inline int mei_write_message(struct mei_device *dev,
 				    const void *hdr, size_t hdr_len,
-				    const void *data, size_t data_len)
+				    const void *__safec_nullable data, size_t data_len)
 {
 	return dev->ops->write(dev, hdr, hdr_len, data, data_len);
 }

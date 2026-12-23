@@ -117,9 +117,11 @@ int __ip_local_out(struct net *net, struct sock *sk, struct sk_buff *skb)
 
 	skb->protocol = htons(ETH_P_IP);
 
-	return nf_hook(NFPROTO_IPV4, NF_INET_LOCAL_OUT,
-		       net, sk, skb, NULL, skb_dst_dev(skb),
-		       dst_output);
+	__unsafe {
+		return nf_hook(NFPROTO_IPV4, NF_INET_LOCAL_OUT,
+			       net, sk, skb, NULL, skb_dst_dev(skb),
+			       dst_output);
+	}
 }
 
 int ip_local_out(struct net *net, struct sock *sk, struct sk_buff *skb)
@@ -231,9 +233,11 @@ static int ip_finish_output2(struct net *net, struct sock *sk, struct sk_buff *s
 	if (!IS_ERR(neigh)) {
 		int res;
 
-		sock_confirm_neigh(skb, neigh);
-		/* if crossing protocols, can not use the cached header */
-		res = neigh_output(neigh, skb, is_v6gw);
+		__unsafe {
+			sock_confirm_neigh(skb, neigh);
+			/* if crossing protocols, can not use the cached header */
+			res = neigh_output(neigh, skb, is_v6gw);
+		}
 		rcu_read_unlock();
 		return res;
 	}
@@ -372,7 +376,7 @@ int ip_mc_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 	/*
 	 *	If the indicated interface is up and running, send the packet.
 	 */
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 	skb->protocol = htons(ETH_P_IP);
 
 	/*
@@ -397,9 +401,11 @@ int ip_mc_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 		   ) {
 			struct sk_buff *newskb = skb_clone(skb, GFP_ATOMIC);
 			if (newskb)
-				NF_HOOK(NFPROTO_IPV4, NF_INET_POST_ROUTING,
-					net, sk, newskb, NULL, newskb->dev,
-					ip_mc_finish_output);
+				__unsafe {
+					NF_HOOK(NFPROTO_IPV4, NF_INET_POST_ROUTING,
+						net, sk, newskb, NULL, newskb->dev,
+						ip_mc_finish_output);
+				}
 		}
 
 		/* Multicasts with ttl 0 must not go beyond the host */
@@ -413,25 +419,31 @@ int ip_mc_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 	if (rt->rt_flags&RTCF_BROADCAST) {
 		struct sk_buff *newskb = skb_clone(skb, GFP_ATOMIC);
 		if (newskb)
-			NF_HOOK(NFPROTO_IPV4, NF_INET_POST_ROUTING,
-				net, sk, newskb, NULL, newskb->dev,
-				ip_mc_finish_output);
+			__unsafe {
+				NF_HOOK(NFPROTO_IPV4, NF_INET_POST_ROUTING,
+					net, sk, newskb, NULL, newskb->dev,
+					ip_mc_finish_output);
+			}
 	}
 
-	return NF_HOOK_COND(NFPROTO_IPV4, NF_INET_POST_ROUTING,
-			    net, sk, skb, NULL, skb->dev,
-			    ip_finish_output,
-			    !(IPCB(skb)->flags & IPSKB_REROUTED));
+	__unsafe {
+		return NF_HOOK_COND(NFPROTO_IPV4, NF_INET_POST_ROUTING,
+				    net, sk, skb, NULL, skb->dev,
+				    ip_finish_output,
+				    !(IPCB(skb)->flags & IPSKB_REROUTED));
+	}
 }
 
 int ip_output(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
-	struct net_device *dev, *indev = skb->dev;
+	struct net_device *dev, *indev;
 	int ret_val;
+
+	__unsafe { indev = skb->dev; }
 
 	rcu_read_lock();
 	dev = skb_dst_dev_rcu(skb);
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 	skb->protocol = htons(ETH_P_IP);
 
 	ret_val = NF_HOOK_COND(NFPROTO_IPV4, NF_INET_POST_ROUTING,
@@ -475,7 +487,7 @@ int __ip_queue_xmit(struct sock *sk, struct sk_buff *skb, struct flowi *fl,
 	 */
 	rcu_read_lock();
 	inet_opt = rcu_dereference(inet->inet_opt);
-	fl4 = &fl->u.ip4;
+	__unsafe { fl4 = &fl->u.ip4; }
 	rt = skb_rtable(skb);
 	if (rt)
 		goto packet_routed;
@@ -507,7 +519,7 @@ packet_routed:
 	skb_push(skb, sizeof(struct iphdr) + (inet_opt ? inet_opt->opt.optlen : 0));
 	skb_reset_network_header(skb);
 	iph = ip_hdr(skb);
-	*((__be16 *)iph) = htons((4 << 12) | (5 << 8) | (tos & 0xff));
+	__unsafe { *((__be16 *)iph) = htons((4 << 12) | (5 << 8) | (tos & 0xff)); }
 	if (ip_dont_fragment(sk, &rt->dst) && !skb->ignore_df)
 		iph->frag_off = htons(IP_DF);
 	else
@@ -556,7 +568,7 @@ static void ip_copy_metadata(struct sk_buff *to, struct sk_buff *from)
 	to->skb_iif = from->skb_iif;
 	skb_dst_drop(to);
 	skb_dst_copy(to, from);
-	to->dev = from->dev;
+	__unsafe { to->dev = from->dev; }
 	to->mark = from->mark;
 
 	skb_copy_hash(to, from);
@@ -620,20 +632,22 @@ void ip_fraglist_prepare(struct sk_buff *skb, struct ip_fraglist_iter *iter)
 	struct iphdr *iph = iter->iph;
 	struct sk_buff *frag;
 
-	frag = iter->frag;
-	frag->ip_summed = CHECKSUM_NONE;
-	skb_reset_transport_header(frag);
-	__skb_push(frag, hlen);
-	skb_reset_network_header(frag);
-	memcpy(skb_network_header(frag), iph, hlen);
-	iter->iph = ip_hdr(frag);
-	iph = iter->iph;
-	iph->tot_len = htons(frag->len);
-	ip_copy_metadata(frag, skb);
-	iter->offset += skb->len - hlen;
-	iph->frag_off = htons(iter->offset >> 3);
-	if (frag->next)
-		iph->frag_off |= htons(IP_MF);
+	__unsafe {
+		frag = iter->frag;
+		frag->ip_summed = CHECKSUM_NONE;
+		skb_reset_transport_header(frag);
+		__skb_push(frag, hlen);
+		skb_reset_network_header(frag);
+		memcpy(skb_network_header(frag), iph, hlen);
+		iter->iph = ip_hdr(frag);
+		iph = iter->iph;
+		iph->tot_len = htons(frag->len);
+		ip_copy_metadata(frag, skb);
+		iter->offset += skb->len - hlen;
+		iph->frag_off = htons(iter->offset >> 3);
+		if (frag->next)
+			iph->frag_off |= htons(IP_MF);
+	}
 	/* Ready, complete checksum */
 	ip_send_check(iph);
 }
@@ -692,7 +706,7 @@ struct sk_buff *ip_frag_next(struct sk_buff *skb, struct ip_frag_state *state)
 	/* Allocate buffer */
 	skb2 = alloc_skb(len + state->hlen + state->ll_rs, GFP_ATOMIC);
 	if (!skb2)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	/*
 	 *	Set up data on packet
@@ -709,8 +723,10 @@ struct sk_buff *ip_frag_next(struct sk_buff *skb, struct ip_frag_state *state)
 	 *	it might possess
 	 */
 
-	if (skb->sk)
-		skb_set_owner_w(skb2, skb->sk);
+	__unsafe {
+		if (skb->sk)
+			skb_set_owner_w(skb2, skb->sk);
+	}
 
 	/*
 	 *	Copy the packet header into the new buffer.
@@ -820,23 +836,25 @@ int ip_do_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
 		    skb_headroom(skb) < ll_rs)
 			goto slow_path;
 
-		skb_walk_frags(skb, frag) {
-			/* Correct geometry. */
-			if (frag->len > mtu ||
-			    ((frag->len & 7) && frag->next) ||
-			    skb_headroom(frag) < hlen + ll_rs)
-				goto slow_path_clean;
+		__unsafe {
+			skb_walk_frags(skb, frag) {
+				/* Correct geometry. */
+				if (frag->len > mtu ||
+				    ((frag->len & 7) && frag->next) ||
+				    skb_headroom(frag) < hlen + ll_rs)
+					goto slow_path_clean;
 
-			/* Partially cloned skb? */
-			if (skb_shared(frag))
-				goto slow_path_clean;
+				/* Partially cloned skb? */
+				if (skb_shared(frag))
+					goto slow_path_clean;
 
-			BUG_ON(frag->sk);
-			if (skb->sk) {
-				frag->sk = skb->sk;
-				frag->destructor = sock_wfree;
+				BUG_ON(frag->sk);
+				if (skb->sk) {
+					frag->sk = skb->sk;
+					frag->destructor = sock_wfree;
+				}
+				skb->truesize -= frag->truesize;
 			}
-			skb->truesize -= frag->truesize;
 		}
 
 		/* Everything is OK. Generate! */
@@ -884,12 +902,14 @@ int ip_do_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
 		return err;
 
 slow_path_clean:
-		skb_walk_frags(skb, frag2) {
-			if (frag2 == frag)
-				break;
-			frag2->sk = NULL;
-			frag2->destructor = NULL;
-			skb->truesize += frag2->truesize;
+		__unsafe {
+			skb_walk_frags(skb, frag2) {
+				if (frag2 == frag)
+					break;
+				frag2->sk = NULL;
+				frag2->destructor = NULL;
+				skb->truesize += frag2->truesize;
+			}
 		}
 	}
 
@@ -939,7 +959,9 @@ EXPORT_SYMBOL(ip_do_fragment);
 int
 ip_generic_getfrag(void *from, char *to, int offset, int len, int odd, struct sk_buff *skb)
 {
-	struct msghdr *msg = from;
+	struct msghdr *__single msg;
+
+	__unsafe { msg = from; }
 
 	if (skb->ip_summed == CHECKSUM_PARTIAL) {
 		if (!copy_from_iter_full(to, len, &msg->msg_iter))
@@ -965,14 +987,14 @@ static int __ip_append_data(struct sock *sk,
 			    unsigned int flags)
 {
 	struct inet_sock *inet = inet_sk(sk);
-	struct ubuf_info *uarg = NULL;
+	struct ubuf_info *__safec_nullable uarg = NULL;
 	struct sk_buff *skb;
-	struct ip_options *opt = cork->opt;
+	struct ip_options *__safec_nullable opt = cork->opt;
 	int hh_len;
 	int exthdrlen;
 	int mtu;
 	int copy;
-	int err;
+	int err = 0;
 	int offset = 0;
 	bool zc = false;
 	unsigned int maxfraglen, fragheaderlen, maxnonfragsize;
@@ -1012,7 +1034,9 @@ static int __ip_append_data(struct sock *sk,
 		csummode = CHECKSUM_PARTIAL;
 
 	if ((flags & MSG_ZEROCOPY) && length) {
-		struct msghdr *msg = from;
+		struct msghdr *__single msg;
+
+		__unsafe { msg = from; }
 
 		if (getfrag == ip_generic_getfrag && msg->msg_ubuf) {
 			if (skb_zcopy(skb) && msg->msg_ubuf != skb_zcopy(skb))
@@ -1028,8 +1052,10 @@ static int __ip_append_data(struct sock *sk,
 				uarg = msg->msg_ubuf;
 			}
 		} else if (sock_flag(sk, SOCK_ZEROCOPY)) {
-			uarg = msg_zerocopy_realloc(sk, length, skb_zcopy(skb),
-						    false);
+			__unsafe {
+				uarg = msg_zerocopy_realloc(sk, length, skb_zcopy(skb),
+							    false);
+			}
 			if (!uarg)
 				return -ENOBUFS;
 			extra_uref = !skb_zcopy(skb);	/* only ref on new uarg */
@@ -1155,20 +1181,26 @@ alloc_new_skb:
 			/*
 			 *	Find where to start putting bytes.
 			 */
-			data = skb_put(skb, fraglen - pagedlen);
-			skb_reset_network_header(skb);
-			skb->transport_header = (skb->network_header +
-						 fragheaderlen);
-			data += fragheaderlen;
+			__unsafe {
+				data = __unsafe_forge_bidi_indexable(char *,
+								     skb_put(skb, fraglen - pagedlen),
+								     fraglen - pagedlen);
+				skb_reset_network_header(skb);
+				skb->transport_header = (skb->network_header +
+							 fragheaderlen);
+				data += fragheaderlen;
+			}
 
 			if (fraggap) {
-				skb->csum = skb_copy_and_csum_bits(
-					skb_prev, maxfraglen,
-					data + transhdrlen, fraggap);
-				skb_prev->csum = csum_sub(skb_prev->csum,
-							  skb->csum);
-				data += fraggap;
-				pskb_trim_unique(skb_prev, maxfraglen);
+				__unsafe {
+					skb->csum = skb_copy_and_csum_bits(
+						skb_prev, maxfraglen,
+						data + transhdrlen, fraggap);
+					skb_prev->csum = csum_sub(skb_prev->csum,
+								  skb->csum);
+					data += fraggap;
+					pskb_trim_unique(skb_prev, maxfraglen);
+				}
 			}
 
 			copy = datalen - transhdrlen - fraggap - pagedlen;
@@ -1202,10 +1234,12 @@ alloc_new_skb:
 			/*
 			 * Put the packet on the pending queue.
 			 */
-			if (!skb->destructor) {
-				skb->destructor = sock_wfree;
-				skb->sk = sk;
-				wmem_alloc_delta += skb->truesize;
+			__unsafe {
+				if (!skb->destructor) {
+					skb->destructor = sock_wfree;
+					skb->sk = sk;
+					wmem_alloc_delta += skb->truesize;
+				}
 			}
 			__skb_queue_tail(queue, skb);
 			continue;
@@ -1219,19 +1253,25 @@ alloc_new_skb:
 			unsigned int off;
 
 			off = skb->len;
-			if (INDIRECT_CALL_1(getfrag, ip_generic_getfrag,
-					    from, skb_put(skb, copy),
-					    offset, copy, off, skb) < 0) {
-				__skb_trim(skb, off);
-				err = -EFAULT;
-				goto error;
+			__unsafe {
+				if (INDIRECT_CALL_1(getfrag, ip_generic_getfrag,
+						    from, skb_put(skb, copy),
+						    offset, copy, off, skb) < 0) {
+					__skb_trim(skb, off);
+					err = -EFAULT;
+					goto error;
+				}
 			}
 		} else if (flags & MSG_SPLICE_PAGES) {
-			struct msghdr *msg = from;
+			struct msghdr *__single msg;
+
+			__unsafe { msg = from; }
 
 			err = -EIO;
-			if (WARN_ON_ONCE(copy > msg->msg_iter.count))
-				goto error;
+			__unsafe {
+				if (WARN_ON_ONCE(copy > msg->msg_iter.count))
+					goto error;
+			}
 
 			err = skb_splice_from_iter(skb, &msg->msg_iter, copy);
 			if (err < 0)
@@ -1244,34 +1284,41 @@ alloc_new_skb:
 			int i = skb_shinfo(skb)->nr_frags;
 
 			err = -ENOMEM;
-			if (!sk_page_frag_refill(sk, pfrag))
-				goto error;
-
-			skb_zcopy_downgrade_managed(skb);
-			if (!skb_can_coalesce(skb, i, pfrag->page,
-					      pfrag->offset)) {
-				err = -EMSGSIZE;
-				if (i == MAX_SKB_FRAGS)
+			__unsafe {
+				if (!sk_page_frag_refill(sk, pfrag))
 					goto error;
 
-				__skb_fill_page_desc(skb, i, pfrag->page,
-						     pfrag->offset, 0);
-				skb_shinfo(skb)->nr_frags = ++i;
-				get_page(pfrag->page);
+				skb_zcopy_downgrade_managed(skb);
+				if (!skb_can_coalesce(skb, i, pfrag->page,
+						      pfrag->offset)) {
+					err = -EMSGSIZE;
+					if (i == MAX_SKB_FRAGS)
+						goto error;
+
+					__skb_fill_page_desc(skb, i, pfrag->page,
+							     pfrag->offset, 0);
+					skb_shinfo(skb)->nr_frags = ++i;
+					get_page(pfrag->page);
+				}
+				copy = min_t(int, copy, pfrag->size - pfrag->offset);
+				{
+					char *pg = __unsafe_forge_bidi_indexable(char *,
+										 page_address(pfrag->page),
+										 PAGE_SIZE << compound_order(pfrag->page));
+					if (INDIRECT_CALL_1(getfrag, ip_generic_getfrag,
+							    from,
+							    pg + pfrag->offset,
+							    offset, copy, skb->len, skb) < 0)
+						goto error_efault;
+				}
 			}
-			copy = min_t(int, copy, pfrag->size - pfrag->offset);
-			if (INDIRECT_CALL_1(getfrag, ip_generic_getfrag,
-				    from,
-				    page_address(pfrag->page) + pfrag->offset,
-				    offset, copy, skb->len, skb) < 0)
-				goto error_efault;
 
 			pfrag->offset += copy;
 			skb_frag_size_add(&skb_shinfo(skb)->frags[i - 1], copy);
 			skb_len_add(skb, copy);
 			wmem_alloc_delta += copy;
 		} else {
-			err = skb_zerocopy_iter_dgram(skb, from, copy);
+			__unsafe { err = skb_zerocopy_iter_dgram(skb, from, copy); }
 			if (err < 0)
 				goto error;
 		}
@@ -1317,13 +1364,16 @@ static int ip_setup_cork(struct sock *sk, struct inet_cork *cork,
 	 */
 	opt = ipc->opt;
 	if (opt) {
-		if (!cork->opt) {
-			cork->opt = kmalloc(sizeof(struct ip_options) + 40,
-					    sk->sk_allocation);
-			if (unlikely(!cork->opt))
+		struct ip_options *__safec_nullable cork_opt = cork->opt;
+
+		if (!cork_opt) {
+			cork_opt = kmalloc(sizeof(struct ip_options) + 40,
+					   sk->sk_allocation);
+			if (unlikely(!cork_opt))
 				return -ENOBUFS;
+			cork->opt = cork_opt;
 		}
-		memcpy(cork->opt, &opt->opt, sizeof(struct ip_options) + opt->opt.optlen);
+		memcpy(cork_opt, &opt->opt, sizeof(struct ip_options) + opt->opt.optlen);
 		cork->flags |= IPCORK_OPT;
 		cork->addr = ipc->addr;
 	}
@@ -1332,7 +1382,7 @@ static int ip_setup_cork(struct sock *sk, struct inet_cork *cork,
 
 	cork->dst = &rt->dst;
 	/* We stole this route, caller should not release it. */
-	*rtp = NULL;
+	__unsafe { *rtp = NULL; }
 
 	cork->length = 0;
 	cork->ttl = ipc->ttl;
@@ -1391,9 +1441,11 @@ static void ip_cork_release(struct inet_cork *cork)
 {
 	cork->flags &= ~IPCORK_OPT;
 	kfree(cork->opt);
-	cork->opt = NULL;
-	dst_release(cork->dst);
-	cork->dst = NULL;
+	__unsafe {
+		cork->opt = NULL;
+		dst_release(cork->dst);
+		cork->dst = NULL;
+	}
 }
 
 /*
@@ -1409,30 +1461,32 @@ struct sk_buff *__ip_make_skb(struct sock *sk,
 	struct sk_buff **tail_skb;
 	struct inet_sock *inet = inet_sk(sk);
 	struct net *net = sock_net(sk);
-	struct ip_options *opt = NULL;
+	struct ip_options *__safec_nullable opt = NULL;
 	struct rtable *rt = dst_rtable(cork->dst);
 	struct iphdr *iph;
 	u8 pmtudisc, ttl;
 	__be16 df = 0;
 	int segs;
 
-	skb = __skb_dequeue(queue);
-	if (!skb)
-		goto out;
-	tail_skb = &(skb_shinfo(skb)->frag_list);
+	__unsafe {
+		skb = __skb_dequeue(queue);
+		if (!skb)
+			goto out;
+		tail_skb = &(skb_shinfo(skb)->frag_list);
 
-	/* move skb->data to ip header from ext header */
-	if (skb->data < skb_network_header(skb))
-		__skb_pull(skb, skb_network_offset(skb));
-	while ((tmp_skb = __skb_dequeue(queue)) != NULL) {
-		__skb_pull(tmp_skb, skb_network_header_len(skb));
-		*tail_skb = tmp_skb;
-		tail_skb = &(tmp_skb->next);
-		skb->len += tmp_skb->len;
-		skb->data_len += tmp_skb->len;
-		skb->truesize += tmp_skb->truesize;
-		tmp_skb->destructor = NULL;
-		tmp_skb->sk = NULL;
+		/* move skb->data to ip header from ext header */
+		if (skb->data < skb_network_header(skb))
+			__skb_pull(skb, skb_network_offset(skb));
+		while ((tmp_skb = __skb_dequeue(queue)) != NULL) {
+			__skb_pull(tmp_skb, skb_network_header_len(skb));
+			*tail_skb = tmp_skb;
+			tail_skb = &(tmp_skb->next);
+			skb->len += tmp_skb->len;
+			skb->data_len += tmp_skb->len;
+			skb->truesize += tmp_skb->truesize;
+			tmp_skb->destructor = NULL;
+			tmp_skb->sk = NULL;
+		}
 	}
 
 	/* Unless user demanded real pmtu discovery (IP_PMTUDISC_DO), we allow
@@ -1498,7 +1552,7 @@ struct sk_buff *__ip_make_skb(struct sock *sk,
 	 * Steal rt from cork.dst to avoid a pair of atomic_inc/atomic_dec
 	 * on dst refcount
 	 */
-	cork->dst = NULL;
+	__unsafe { cork->dst = NULL; }
 	skb_dst_set(skb, &rt->dst);
 
 	if (iph->protocol == IPPROTO_ICMP) {
@@ -1518,7 +1572,7 @@ struct sk_buff *__ip_make_skb(struct sock *sk,
 
 	ip_cork_release(cork);
 out:
-	return skb;
+	__unsafe { return skb; }
 }
 
 int ip_send_skb(struct net *net, struct sk_buff *skb)
@@ -1580,23 +1634,23 @@ struct sk_buff *ip_make_skb(struct sock *sk,
 	int err;
 
 	if (flags & MSG_PROBE)
-		return NULL;
+		__unsafe { return NULL; }
 
 	__skb_queue_head_init(&queue);
 
 	cork->flags = 0;
 	cork->addr = 0;
-	cork->opt = NULL;
+	__unsafe { cork->opt = NULL; }
 	err = ip_setup_cork(sk, cork, ipc, rtp);
 	if (err)
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 
 	err = __ip_append_data(sk, fl4, &queue, cork,
 			       &current->task_frag, getfrag,
 			       from, length, transhdrlen, flags);
 	if (err) {
 		__ip_flush_pending_frames(sk, &queue, cork);
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 	}
 
 	return __ip_make_skb(sk, fl4, &queue, cork);
@@ -1610,7 +1664,12 @@ static int ip_reply_glue_bits(void *dptr, char *to, int offset,
 {
 	__wsum csum;
 
-	csum = csum_partial_copy_nocheck(dptr+offset, to, len);
+	__unsafe {
+		const unsigned char *src = __unsafe_forge_bidi_indexable(const unsigned char *,
+									 dptr,
+									 offset + len);
+		csum = csum_partial_copy_nocheck(src + offset, to, len);
+	}
 	skb->csum = csum_block_add(skb->csum, csum, odd);
 	return 0;
 }
@@ -1626,15 +1685,17 @@ void ip_send_unicast_reply(struct sock *sk, const struct sock *orig_sk,
 			   const struct ip_reply_arg *arg,
 			   unsigned int len, u64 transmit_time, u32 txhash)
 {
-	DEFINE_RAW_FLEX(struct ip_options_rcu, replyopts, opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	u8 replyopts_buf[sizeof(struct ip_options_rcu) + IP_OPTIONS_DATA_FIXED_SIZE] __aligned(__alignof__(struct ip_options_rcu));
+	struct ip_options_rcu *replyopts;
 	struct ipcm_cookie ipc;
 	struct flowi4 fl4;
-	struct rtable *rt = skb_rtable(skb);
+	struct rtable *__single rt = skb_rtable(skb);
 	struct net *net = sock_net(sk);
 	struct sk_buff *nskb;
-	int err;
+	int err = 0;
 	int oif;
+
+	__unsafe { replyopts = (struct ip_options_rcu *)replyopts_buf; }
 
 	if (__ip_options_echo(net, &replyopts->opt, skb, sopt))
 		return;
@@ -1682,13 +1743,18 @@ void ip_send_unicast_reply(struct sock *sk, const struct sock *orig_sk,
 
 	nskb = skb_peek(&sk->sk_write_queue);
 	if (nskb) {
-		if (arg->csumoffset >= 0)
-			*((__sum16 *)skb_transport_header(nskb) +
-			  arg->csumoffset) = csum_fold(csum_add(nskb->csum,
-								arg->csum));
+		if (arg->csumoffset >= 0) {
+			__unsafe {
+				__sum16 *th = __unsafe_forge_bidi_indexable(__sum16 *,
+									    skb_transport_header(nskb),
+									    (arg->csumoffset + 1) * sizeof(__sum16));
+				th[arg->csumoffset] = csum_fold(csum_add(nskb->csum,
+									 arg->csum));
+			}
+		}
 		nskb->ip_summed = CHECKSUM_NONE;
 		if (orig_sk) {
-			skb_set_owner_edemux(nskb, (struct sock *)orig_sk);
+			__unsafe { skb_set_owner_edemux(nskb, (struct sock *)orig_sk); }
 			psp_reply_set_decrypted(orig_sk, nskb);
 		}
 		if (transmit_time)

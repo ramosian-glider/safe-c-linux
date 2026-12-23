@@ -379,7 +379,7 @@ static inline void flush_tlb_page(struct vm_area_struct *vma, unsigned long a)
 	flush_tlb_mm_range(__safec_tlb_vma_mm(vma), a, a + PAGE_SIZE, PAGE_SHIFT, false);
 }
 
-static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
+__unsafe static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
 {
 	bool should_defer = false;
 

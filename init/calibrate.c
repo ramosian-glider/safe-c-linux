@@ -292,11 +292,7 @@ calibrate_set_cpu_lpj(int cpu, unsigned long lpj)
  * Architectures should override this function if a faster calibration
  * method is available.
  */
-#if defined(__SAFE_C__) && defined(CONFIG_X86) && !defined(CONFIG_SMP)
-unsigned long calibrate_delay_is_known(void)
-#else
-unsigned long __attribute__((weak)) calibrate_delay_is_known(void)
-#endif
+unsigned long __weak calibrate_delay_is_known(void)
 {
 	return 0;
 }

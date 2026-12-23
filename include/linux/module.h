@@ -252,9 +252,13 @@ struct module_kobject *__safec_nullable lookup_or_create_module_kobject(const ch
 	__PASTE(__, name))))))
 
 /* Creates an alias so file2alias.c can find device table. */
+#if defined(__SAFE_C__) && !defined(MODULE)
+#define MODULE_DEVICE_TABLE(type, name)
+#else
 #define MODULE_DEVICE_TABLE(type, name)					\
 static typeof(name) __mod_device_table(type, name)			\
   __attribute__ ((used, alias(__stringify(name))))
+#endif
 
 /* Version of form [<epoch>:]<version>[-<extra-version>].
  * Or for CVS/RCS ID version, everything but the number is stripped.
@@ -491,7 +495,11 @@ struct module {
 #endif
 #ifdef CONFIG_TREE_SRCU
 	unsigned int num_srcu_structs;
+#ifdef __SAFE_C__
+	void *_Unchecked __safec_nullable srcu_struct_ptrs;
+#else
 	struct srcu_struct *_Unchecked *_Unchecked srcu_struct_ptrs;
+#endif
 #endif
 #ifdef CONFIG_BPF_EVENTS
 	unsigned int num_bpf_raw_events;

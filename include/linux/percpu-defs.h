@@ -256,8 +256,20 @@ do {									\
  * Add an offset to a pointer.  Use RELOC_HIDE() to prevent the compiler
  * from making incorrect assumptions about the pointer value.
  */
+#ifdef __SAFE_C__
+#define SHIFT_PERCPU_PTR(__p, __offset) ({				\
+	TYPEOF_UNQUAL(*(__p)) *__single __safec_pcpu;			\
+	__unsafe {							\
+		__safec_pcpu = __unsafe_forge_single(			\
+			TYPEOF_UNQUAL(*(__p)) *,			\
+			(__force unsigned long)(__p) + (__offset));	\
+	}								\
+	__safec_pcpu;							\
+})
+#else
 #define SHIFT_PERCPU_PTR(__p, __offset)					\
 	RELOC_HIDE(PERCPU_PTR(__p), (__offset))
+#endif
 
 #define per_cpu_ptr(ptr, cpu)						\
 ({									\

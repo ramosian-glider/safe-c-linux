@@ -6,6 +6,8 @@
 #include "bitset.h"
 #include "netlink.h"
 
+typedef const char ethnl_gstring_t[ETH_GSTRING_LEN];
+
 /* Some bitmaps are internally represented as an array of unsigned long, some
  * as an array of u32 (some even as single u32 for now). To avoid the need of
  * wrappers on caller side, we provide two set of functions: those with "32"
@@ -37,39 +39,46 @@ static void ethnl_bitmap32_clear(u32 *dst, unsigned int start, unsigned int end,
 {
 	unsigned int start_word = start / 32;
 	unsigned int end_word = end / 32;
+	u32 *__bidi_indexable d;
 	unsigned int i;
 	u32 mask;
 
 	if (end <= start)
 		return;
 
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u32 *, dst,
+						  DIV_ROUND_UP(end, 32) *
+						  sizeof(u32));
+	}
+
 	if (start % 32) {
 		mask = ethnl_upper_bits(start);
 		if (end_word == start_word) {
 			mask &= ethnl_lower_bits(end);
-			if (dst[start_word] & mask) {
-				dst[start_word] &= ~mask;
+			if (d[start_word] & mask) {
+				d[start_word] &= ~mask;
 				*mod = true;
 			}
 			return;
 		}
-		if (dst[start_word] & mask) {
-			dst[start_word] &= ~mask;
+		if (d[start_word] & mask) {
+			d[start_word] &= ~mask;
 			*mod = true;
 		}
 		start_word++;
 	}
 
 	for (i = start_word; i < end_word; i++) {
-		if (dst[i]) {
-			dst[i] = 0;
+		if (d[i]) {
+			d[i] = 0;
 			*mod = true;
 		}
 	}
 	if (end % 32) {
 		mask = ethnl_lower_bits(end);
-		if (dst[end_word] & mask) {
-			dst[end_word] &= ~mask;
+		if (d[end_word] & mask) {
+			d[end_word] &= ~mask;
 			*mod = true;
 		}
 	}
@@ -89,28 +98,35 @@ static bool ethnl_bitmap32_not_zero(const u32 *map, unsigned int start,
 {
 	unsigned int start_word = start / 32;
 	unsigned int end_word = end / 32;
+	const u32 *__bidi_indexable m;
 	u32 mask;
 
 	if (end <= start)
 		return false;
 
+	__unsafe {
+		m = __unsafe_forge_bidi_indexable(const u32 *, map,
+						  DIV_ROUND_UP(end, 32) *
+						  sizeof(u32));
+	}
+
 	if (start % 32) {
 		mask = ethnl_upper_bits(start);
 		if (end_word == start_word) {
 			mask &= ethnl_lower_bits(end);
-			return map[start_word] & mask;
+			return m[start_word] & mask;
 		}
-		if (map[start_word] & mask)
+		if (m[start_word] & mask)
 			return true;
 		start_word++;
 	}
 
-	if (memchr_inv(map + start_word, '\0',
+	if (memchr_inv(m + start_word, '\0',
 		       (end_word - start_word) * sizeof(u32)))
 		return true;
 	if (end % 32 == 0)
 		return false;
-	return map[end_word] & ethnl_lower_bits(end);
+	return m[end_word] & ethnl_lower_bits(end);
 }
 
 /**
@@ -129,31 +145,54 @@ static bool ethnl_bitmap32_not_zero(const u32 *map, unsigned int start,
 static void ethnl_bitmap32_update(u32 *dst, unsigned int nbits,
 				  const u32 *value, const u32 *mask, bool *mod)
 {
+	const u32 *__bidi_indexable mk = NULL;
+	const u32 *__bidi_indexable v;
+	u32 *__bidi_indexable d;
+
+	__unsafe {
+		d = __unsafe_forge_bidi_indexable(u32 *, dst,
+						  DIV_ROUND_UP(nbits, 32) *
+						  sizeof(u32));
+		v = __unsafe_forge_bidi_indexable(const u32 *, value,
+						  DIV_ROUND_UP(nbits, 32) *
+						  sizeof(u32));
+		if (mask)
+			mk = __unsafe_forge_bidi_indexable(const u32 *, mask,
+							   DIV_ROUND_UP(nbits, 32) *
+							   sizeof(u32));
+	}
 	while (nbits > 0) {
-		u32 real_mask = mask ? *mask : ~(u32)0;
+		u32 real_mask = mk ? *mk : ~(u32)0;
 		u32 new_value;
 
 		if (nbits < 32)
 			real_mask &= ethnl_lower_bits(nbits);
-		new_value = (*dst & ~real_mask) | (*value & real_mask);
-		if (new_value != *dst) {
-			*dst = new_value;
+		new_value = (*d & ~real_mask) | (*v & real_mask);
+		if (new_value != *d) {
+			*d = new_value;
 			*mod = true;
 		}
 
 		if (nbits <= 32)
 			break;
-		dst++;
+		d++;
 		nbits -= 32;
-		value++;
-		if (mask)
-			mask++;
+		v++;
+		if (mk)
+			mk++;
 	}
 }
 
 static bool ethnl_bitmap32_test_bit(const u32 *map, unsigned int index)
 {
-	return map[index / 32] & (1U << (index % 32));
+	const u32 *__bidi_indexable m;
+
+	__unsafe {
+		m = __unsafe_forge_bidi_indexable(const u32 *, map,
+						  (index / 32 + 1) *
+						  sizeof(u32));
+	}
+	return m[index / 32] & (1U << (index % 32));
 }
 
 /**
@@ -186,11 +225,18 @@ int ethnl_bitset32_size(const u32 *val, const u32 *mask, unsigned int nbits,
 		/* value, mask */
 		len += (mask ? 2 : 1) * nla_total_size(nwords * sizeof(u32));
 	} else {
+		const char (*__bidi_indexable ns)[ETH_GSTRING_LEN] = NULL;
 		unsigned int bits_len = 0;
 		unsigned int bit_len, i;
 
+		if (names)
+			__unsafe {
+				ns = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+								   names,
+								   nbits * ETH_GSTRING_LEN);
+			}
 		for (i = 0; i < nbits; i++) {
-			const char *name = names ? names[i] : NULL;
+			const char *name = ns ? ns[i] : NULL;
 
 			if (!ethnl_bitmap32_test_bit(mask ?: val, i))
 				continue;
@@ -198,7 +244,9 @@ int ethnl_bitset32_size(const u32 *val, const u32 *mask, unsigned int nbits,
 			bit_len = nla_total_size(sizeof(u32));
 			/* name */
 			if (name)
-				bit_len += ethnl_strz_size(name);
+				__unsafe {
+					bit_len += ethnl_strz_size(name);
+				}
 			/* value */
 			if (mask && ethnl_bitmap32_test_bit(val, i))
 				bit_len += nla_total_size(0);
@@ -248,12 +296,16 @@ int ethnl_put_bitset32(struct sk_buff *skb, int attrtype, const u32 *val,
 	if (compact) {
 		unsigned int nwords = DIV_ROUND_UP(nbits, 32);
 		unsigned int nbytes = nwords * sizeof(u32);
-		u32 *dst;
+		u32 *__bidi_indexable dst;
 
 		attr = nla_reserve(skb, ETHTOOL_A_BITSET_VALUE, nbytes);
 		if (!attr)
 			goto nla_put_failure;
-		dst = nla_data(attr);
+		__unsafe {
+			dst = __unsafe_forge_bidi_indexable(u32 *,
+							    nla_data(attr),
+							    nbytes);
+		}
 		memcpy(dst, val, nbytes);
 		if (nbits % 32)
 			dst[nwords - 1] &= ethnl_lower_bits(nbits);
@@ -262,20 +314,31 @@ int ethnl_put_bitset32(struct sk_buff *skb, int attrtype, const u32 *val,
 			attr = nla_reserve(skb, ETHTOOL_A_BITSET_MASK, nbytes);
 			if (!attr)
 				goto nla_put_failure;
-			dst = nla_data(attr);
+			__unsafe {
+				dst = __unsafe_forge_bidi_indexable(u32 *,
+								    nla_data(attr),
+								    nbytes);
+			}
 			memcpy(dst, mask, nbytes);
 			if (nbits % 32)
 				dst[nwords - 1] &= ethnl_lower_bits(nbits);
 		}
 	} else {
+		const char (*__bidi_indexable ns)[ETH_GSTRING_LEN] = NULL;
 		struct nlattr *bits;
 		unsigned int i;
 
+		if (names)
+			__unsafe {
+				ns = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+								   names,
+								   nbits * ETH_GSTRING_LEN);
+			}
 		bits = nla_nest_start(skb, ETHTOOL_A_BITSET_BITS);
 		if (!bits)
 			goto nla_put_failure;
 		for (i = 0; i < nbits; i++) {
-			const char *name = names ? names[i] : NULL;
+			const char *name = ns ? ns[i] : NULL;
 
 			if (!ethnl_bitmap32_test_bit(mask ?: val, i))
 				continue;
@@ -284,9 +347,12 @@ int ethnl_put_bitset32(struct sk_buff *skb, int attrtype, const u32 *val,
 				goto nla_put_failure;
 			if (nla_put_u32(skb, ETHTOOL_A_BITSET_BIT_INDEX, i))
 				goto nla_put_failure;
-			if (name &&
-			    ethnl_put_strz(skb, ETHTOOL_A_BITSET_BIT_NAME, name))
-				goto nla_put_failure;
+			__unsafe {
+				if (name &&
+				    ethnl_put_strz(skb, ETHTOOL_A_BITSET_BIT_NAME,
+						   name))
+					goto nla_put_failure;
+			}
 			if (mask && ethnl_bitmap32_test_bit(val, i) &&
 			    nla_put_flag(skb, ETHTOOL_A_BITSET_BIT_VALUE))
 				goto nla_put_failure;
@@ -360,16 +426,24 @@ int ethnl_bitset_is_compact(const struct nlattr *bitset, bool *compact)
 static int ethnl_name_to_idx(ethnl_string_array_t names, unsigned int n_names,
 			     const char *name)
 {
+	const char (*__bidi_indexable ns)[ETH_GSTRING_LEN];
 	unsigned int i;
 
 	if (!names)
 		return -ENOENT;
 
+	__unsafe {
+		ns = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+						   names,
+						   n_names * ETH_GSTRING_LEN);
+	}
 	for (i = 0; i < n_names; i++) {
 		/* names[i] may not be null terminated */
-		if (!strncmp(names[i], name, ETH_GSTRING_LEN) &&
-		    strlen(name) <= ETH_GSTRING_LEN)
-			return i;
+		__unsafe {
+			if (!strncmp(ns[i], name, ETH_GSTRING_LEN) &&
+			    strlen(name) <= ETH_GSTRING_LEN)
+				return i;
+		}
 	}
 
 	return -ENOENT;
@@ -380,6 +454,7 @@ static int ethnl_parse_bit(unsigned int *index, bool *val, unsigned int nbits,
 			   ethnl_string_array_t names,
 			   struct netlink_ext_ack *extack)
 {
+	const char (*__bidi_indexable ns)[ETH_GSTRING_LEN] = NULL;
 	struct nlattr *tb[ARRAY_SIZE(bit_policy)];
 	int ret, idx;
 
@@ -388,6 +463,12 @@ static int ethnl_parse_bit(unsigned int *index, bool *val, unsigned int nbits,
 	if (ret < 0)
 		return ret;
 
+	if (names)
+		__unsafe {
+			ns = __unsafe_forge_bidi_indexable(ethnl_gstring_t *,
+							   names,
+							   nbits * ETH_GSTRING_LEN);
+		}
 	if (tb[ETHTOOL_A_BITSET_BIT_INDEX]) {
 		const char *name;
 
@@ -398,17 +479,26 @@ static int ethnl_parse_bit(unsigned int *index, bool *val, unsigned int nbits,
 					    "bit index too high");
 			return -EOPNOTSUPP;
 		}
-		name = names ? names[idx] : NULL;
-		if (tb[ETHTOOL_A_BITSET_BIT_NAME] && name &&
-		    strncmp(nla_data(tb[ETHTOOL_A_BITSET_BIT_NAME]), name,
-			    nla_len(tb[ETHTOOL_A_BITSET_BIT_NAME]))) {
-			NL_SET_ERR_MSG_ATTR(extack, bit_attr,
-					    "bit index and name mismatch");
-			return -EINVAL;
+		name = ns ? ns[idx] : NULL;
+		if (tb[ETHTOOL_A_BITSET_BIT_NAME] && name) {
+			__unsafe {
+				if (strncmp(__unsafe_forge_null_terminated(const char *,
+									   nla_data(tb[ETHTOOL_A_BITSET_BIT_NAME])),
+					    __unsafe_forge_null_terminated(const char *,
+									   name),
+					    nla_len(tb[ETHTOOL_A_BITSET_BIT_NAME]))) {
+					NL_SET_ERR_MSG_ATTR(extack, bit_attr,
+							    "bit index and name mismatch");
+					return -EINVAL;
+				}
+			}
 		}
 	} else if (tb[ETHTOOL_A_BITSET_BIT_NAME]) {
-		idx = ethnl_name_to_idx(names, nbits,
-					nla_data(tb[ETHTOOL_A_BITSET_BIT_NAME]));
+		__unsafe {
+			idx = ethnl_name_to_idx(names, nbits,
+						__unsafe_forge_null_terminated(const char *,
+									       nla_data(tb[ETHTOOL_A_BITSET_BIT_NAME])));
+		}
 		if (idx < 0) {
 			NL_SET_ERR_MSG_ATTR(extack,
 					    tb[ETHTOOL_A_BITSET_BIT_NAME],
@@ -437,11 +527,22 @@ static int ethnl_parse_bit(unsigned int *index, bool *val, unsigned int nbits,
 static bool ethnl_bitmap32_equal(const u32 *map1, const u32 *map2,
 				 unsigned int nbits)
 {
-	if (memcmp(map1, map2, nbits / 32 * sizeof(u32)))
+	const u32 *__bidi_indexable m1;
+	const u32 *__bidi_indexable m2;
+
+	__unsafe {
+		m1 = __unsafe_forge_bidi_indexable(const u32 *, map1,
+						   DIV_ROUND_UP(nbits, 32) *
+						   sizeof(u32));
+		m2 = __unsafe_forge_bidi_indexable(const u32 *, map2,
+						   DIV_ROUND_UP(nbits, 32) *
+						   sizeof(u32));
+	}
+	if (memcmp(m1, m2, nbits / 32 * sizeof(u32)))
 		return false;
 	if (nbits % 32 == 0)
 		return true;
-	return !((map1[nbits / 32] ^ map2[nbits / 32]) &
+	return !((m1[nbits / 32] ^ m2[nbits / 32]) &
 		 ethnl_lower_bits(nbits % 32));
 }
 
@@ -451,24 +552,36 @@ ethnl_update_bitset32_verbose(u32 *bitmap, unsigned int nbits,
 			      ethnl_string_array_t names,
 			      struct netlink_ext_ack *extack, bool *mod)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
+	u32 *__bidi_indexable bm;
 	u32 *saved_bitmap = NULL;
-	struct nlattr *bit_attr;
+	struct nlattr *__single bit_attr;
 	bool no_mask;
 	int rem;
 	int ret;
 
-	if (tb[ETHTOOL_A_BITSET_VALUE]) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_BITSET_VALUE],
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(bitset_policy) *
+						      sizeof(struct nlattr *));
+		bm = __unsafe_forge_bidi_indexable(u32 *, bitmap,
+						   DIV_ROUND_UP(nbits, 32) *
+						   sizeof(u32));
+	}
+
+	if (attrs[ETHTOOL_A_BITSET_VALUE]) {
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_BITSET_VALUE],
 				    "value only allowed in compact bitset");
 		return -EINVAL;
 	}
-	if (tb[ETHTOOL_A_BITSET_MASK]) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_BITSET_MASK],
+	if (attrs[ETHTOOL_A_BITSET_MASK]) {
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_BITSET_MASK],
 				    "mask only allowed in compact bitset");
 		return -EINVAL;
 	}
 
-	no_mask = tb[ETHTOOL_A_BITSET_NOMASK];
+	no_mask = attrs[ETHTOOL_A_BITSET_NOMASK];
 	if (no_mask) {
 		unsigned int nwords = DIV_ROUND_UP(nbits, 32);
 		unsigned int nbytes = nwords * sizeof(u32);
@@ -480,38 +593,41 @@ ethnl_update_bitset32_verbose(u32 *bitmap, unsigned int nbits,
 		saved_bitmap = kzalloc_objs(u32, nwords);
 		if (!saved_bitmap)
 			return -ENOMEM;
-		memcpy(saved_bitmap, bitmap, nbytes);
-		ethnl_bitmap32_clear(bitmap, 0, nbits, &dummy);
+		memcpy(saved_bitmap, bm, nbytes);
+		ethnl_bitmap32_clear(bm, 0, nbits, &dummy);
 	}
 
-	nla_for_each_nested(bit_attr, tb[ETHTOOL_A_BITSET_BITS], rem) {
-		bool old_val, new_val;
-		unsigned int idx;
+	__unsafe {
+		nla_for_each_nested(bit_attr, attrs[ETHTOOL_A_BITSET_BITS], rem) {
+			bool old_val, new_val;
+			unsigned int idx;
 
-		if (nla_type(bit_attr) != ETHTOOL_A_BITSET_BITS_BIT) {
-			NL_SET_ERR_MSG_ATTR(extack, bit_attr,
-					    "only ETHTOOL_A_BITSET_BITS_BIT allowed in ETHTOOL_A_BITSET_BITS");
-			kfree(saved_bitmap);
-			return -EINVAL;
-		}
-		ret = ethnl_parse_bit(&idx, &new_val, nbits, bit_attr, no_mask,
-				      names, extack);
-		if (ret < 0) {
-			kfree(saved_bitmap);
-			return ret;
-		}
-		old_val = bitmap[idx / 32] & ((u32)1 << (idx % 32));
-		if (new_val != old_val) {
-			if (new_val)
-				bitmap[idx / 32] |= ((u32)1 << (idx % 32));
-			else
-				bitmap[idx / 32] &= ~((u32)1 << (idx % 32));
-			if (!no_mask)
-				*mod = true;
+			if (nla_type(bit_attr) != ETHTOOL_A_BITSET_BITS_BIT) {
+				NL_SET_ERR_MSG_ATTR(extack, bit_attr,
+						    "only ETHTOOL_A_BITSET_BITS_BIT allowed in ETHTOOL_A_BITSET_BITS");
+				kfree(saved_bitmap);
+				return -EINVAL;
+			}
+			ret = ethnl_parse_bit(&idx, &new_val, nbits, bit_attr,
+					      no_mask, names, extack);
+			if (ret < 0) {
+				kfree(saved_bitmap);
+				return ret;
+			}
+			old_val = bm[idx / 32] & ((u32)1 << (idx % 32));
+			if (new_val != old_val) {
+				if (new_val)
+					bm[idx / 32] |= ((u32)1 << (idx % 32));
+				else
+					bm[idx / 32] &= ~((u32)1 << (idx % 32));
+				if (!no_mask)
+					*mod = true;
+			}
 		}
 	}
 
-	if (no_mask && !ethnl_bitmap32_equal(saved_bitmap, bitmap, nbits))
+	if (no_mask && saved_bitmap &&
+	    !ethnl_bitmap32_equal(saved_bitmap, bm, nbits))
 		*mod = true;
 
 	kfree(saved_bitmap);
@@ -523,53 +639,65 @@ static int ethnl_compact_sanity_checks(unsigned int nbits,
 				       struct nlattr **tb,
 				       struct netlink_ext_ack *extack)
 {
-	bool no_mask = tb[ETHTOOL_A_BITSET_NOMASK];
+	struct nlattr *__single *__bidi_indexable attrs;
+	bool no_mask;
 	unsigned int attr_nbits, attr_nwords;
 	const struct nlattr *test_attr;
 
-	if (no_mask && tb[ETHTOOL_A_BITSET_MASK]) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_BITSET_MASK],
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(bitset_policy) *
+						      sizeof(struct nlattr *));
+	}
+	no_mask = attrs[ETHTOOL_A_BITSET_NOMASK];
+
+	if (no_mask && attrs[ETHTOOL_A_BITSET_MASK]) {
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_BITSET_MASK],
 				    "mask not allowed in list bitset");
 		return -EINVAL;
 	}
-	if (!tb[ETHTOOL_A_BITSET_SIZE]) {
+	if (!attrs[ETHTOOL_A_BITSET_SIZE]) {
 		NL_SET_ERR_MSG_ATTR(extack, nest,
 				    "missing size in compact bitset");
 		return -EINVAL;
 	}
-	if (!tb[ETHTOOL_A_BITSET_VALUE]) {
+	if (!attrs[ETHTOOL_A_BITSET_VALUE]) {
 		NL_SET_ERR_MSG_ATTR(extack, nest,
 				    "missing value in compact bitset");
 		return -EINVAL;
 	}
-	if (!no_mask && !tb[ETHTOOL_A_BITSET_MASK]) {
+	if (!no_mask && !attrs[ETHTOOL_A_BITSET_MASK]) {
 		NL_SET_ERR_MSG_ATTR(extack, nest,
 				    "missing mask in compact nonlist bitset");
 		return -EINVAL;
 	}
 
-	attr_nbits = nla_get_u32(tb[ETHTOOL_A_BITSET_SIZE]);
+	attr_nbits = nla_get_u32(attrs[ETHTOOL_A_BITSET_SIZE]);
 	attr_nwords = DIV_ROUND_UP(attr_nbits, 32);
-	if (nla_len(tb[ETHTOOL_A_BITSET_VALUE]) != attr_nwords * sizeof(u32)) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_BITSET_VALUE],
+	if (nla_len(attrs[ETHTOOL_A_BITSET_VALUE]) != attr_nwords * sizeof(u32)) {
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_BITSET_VALUE],
 				    "bitset value length does not match size");
 		return -EINVAL;
 	}
-	if (tb[ETHTOOL_A_BITSET_MASK] &&
-	    nla_len(tb[ETHTOOL_A_BITSET_MASK]) != attr_nwords * sizeof(u32)) {
-		NL_SET_ERR_MSG_ATTR(extack, tb[ETHTOOL_A_BITSET_MASK],
+	if (attrs[ETHTOOL_A_BITSET_MASK] &&
+	    nla_len(attrs[ETHTOOL_A_BITSET_MASK]) != attr_nwords * sizeof(u32)) {
+		NL_SET_ERR_MSG_ATTR(extack, attrs[ETHTOOL_A_BITSET_MASK],
 				    "bitset mask length does not match size");
 		return -EINVAL;
 	}
 	if (attr_nbits <= nbits)
 		return 0;
 
-	test_attr = no_mask ? tb[ETHTOOL_A_BITSET_VALUE] :
-			      tb[ETHTOOL_A_BITSET_MASK];
-	if (ethnl_bitmap32_not_zero(nla_data(test_attr), nbits, attr_nbits)) {
-		NL_SET_ERR_MSG_ATTR(extack, test_attr,
-				    "cannot modify bits past kernel bitset size");
-		return -EINVAL;
+	test_attr = no_mask ? attrs[ETHTOOL_A_BITSET_VALUE] :
+			      attrs[ETHTOOL_A_BITSET_MASK];
+	__unsafe {
+		if (ethnl_bitmap32_not_zero(nla_data(test_attr), nbits,
+					    attr_nbits)) {
+			NL_SET_ERR_MSG_ATTR(extack, test_attr,
+					    "cannot modify bits past kernel bitset size");
+			return -EINVAL;
+		}
 	}
 	return 0;
 }
@@ -616,11 +744,13 @@ int ethnl_update_bitset32(u32 *bitmap, unsigned int nbits,
 	no_mask = tb[ETHTOOL_A_BITSET_NOMASK];
 	change_bits = min_t(unsigned int,
 			    nla_get_u32(tb[ETHTOOL_A_BITSET_SIZE]), nbits);
-	ethnl_bitmap32_update(bitmap, change_bits,
-			      nla_data(tb[ETHTOOL_A_BITSET_VALUE]),
-			      no_mask ? NULL :
-					nla_data(tb[ETHTOOL_A_BITSET_MASK]),
-			      mod);
+	__unsafe {
+		ethnl_bitmap32_update(bitmap, change_bits,
+				      nla_data(tb[ETHTOOL_A_BITSET_VALUE]),
+				      no_mask ? NULL :
+						nla_data(tb[ETHTOOL_A_BITSET_MASK]),
+				      mod);
+	}
 	if (no_mask && change_bits < nbits)
 		ethnl_bitmap32_clear(bitmap, change_bits, nbits, mod);
 
@@ -648,7 +778,7 @@ int ethnl_parse_bitset(unsigned long *val, unsigned long *mask,
 		       struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[ARRAY_SIZE(bitset_policy)];
-	const struct nlattr *bit_attr;
+	const struct nlattr *__single bit_attr;
 	bool no_mask;
 	int rem;
 	int ret;
@@ -671,16 +801,21 @@ int ethnl_parse_bitset(unsigned long *val, unsigned long *mask,
 		change_bits = nla_get_u32(tb[ETHTOOL_A_BITSET_SIZE]);
 		if (change_bits > nbits)
 			change_bits = nbits;
-		bitmap_from_arr32(val, nla_data(tb[ETHTOOL_A_BITSET_VALUE]),
-				  change_bits);
+		__unsafe {
+			bitmap_from_arr32(val,
+					  nla_data(tb[ETHTOOL_A_BITSET_VALUE]),
+					  change_bits);
+		}
 		if (change_bits < nbits)
 			bitmap_clear(val, change_bits, nbits - change_bits);
 		if (no_mask) {
 			bitmap_fill(mask, nbits);
 		} else {
-			bitmap_from_arr32(mask,
-					  nla_data(tb[ETHTOOL_A_BITSET_MASK]),
-					  change_bits);
+			__unsafe {
+				bitmap_from_arr32(mask,
+						  nla_data(tb[ETHTOOL_A_BITSET_MASK]),
+						  change_bits);
+			}
 			if (change_bits < nbits)
 				bitmap_clear(mask, change_bits,
 					     nbits - change_bits);
@@ -706,18 +841,20 @@ int ethnl_parse_bitset(unsigned long *val, unsigned long *mask,
 	else
 		bitmap_zero(mask, nbits);
 
-	nla_for_each_nested(bit_attr, tb[ETHTOOL_A_BITSET_BITS], rem) {
-		unsigned int idx;
-		bool bit_val;
+	__unsafe {
+		nla_for_each_nested(bit_attr, tb[ETHTOOL_A_BITSET_BITS], rem) {
+			unsigned int idx;
+			bool bit_val;
 
-		ret = ethnl_parse_bit(&idx, &bit_val, nbits, bit_attr, no_mask,
-				      names, extack);
-		if (ret < 0)
-			return ret;
-		if (bit_val)
-			__set_bit(idx, val);
-		if (!no_mask)
-			__set_bit(idx, mask);
+			ret = ethnl_parse_bit(&idx, &bit_val, nbits, bit_attr,
+					      no_mask, names, extack);
+			if (ret < 0)
+				return ret;
+			if (bit_val)
+				__set_bit(idx, val);
+			if (!no_mask)
+				__set_bit(idx, mask);
+		}
 	}
 
 	return 0;
@@ -850,8 +987,10 @@ int ethnl_bitset_size(const unsigned long *val, const unsigned long *mask,
 		      unsigned int nbits, ethnl_string_array_t names,
 		      bool compact)
 {
-	return ethnl_bitset32_size((const u32 *)val, (const u32 *)mask, nbits,
-				   names, compact);
+	__unsafe {
+		return ethnl_bitset32_size((const u32 *)val, (const u32 *)mask,
+					   nbits, names, compact);
+	}
 }
 
 int ethnl_put_bitset(struct sk_buff *skb, int attrtype,
@@ -859,16 +998,21 @@ int ethnl_put_bitset(struct sk_buff *skb, int attrtype,
 		     unsigned int nbits, ethnl_string_array_t names,
 		     bool compact)
 {
-	return ethnl_put_bitset32(skb, attrtype, (const u32 *)val,
-				  (const u32 *)mask, nbits, names, compact);
+	__unsafe {
+		return ethnl_put_bitset32(skb, attrtype, (const u32 *)val,
+					  (const u32 *)mask, nbits, names,
+					  compact);
+	}
 }
 
 int ethnl_update_bitset(unsigned long *bitmap, unsigned int nbits,
 			const struct nlattr *attr, ethnl_string_array_t names,
 			struct netlink_ext_ack *extack, bool *mod)
 {
-	return ethnl_update_bitset32((u32 *)bitmap, nbits, attr, names, extack,
-				     mod);
+	__unsafe {
+		return ethnl_update_bitset32((u32 *)bitmap, nbits, attr, names,
+					     extack, mod);
+	}
 }
 
 #endif /* BITS_PER_LONG == 64 && defined(__BIG_ENDIAN) */

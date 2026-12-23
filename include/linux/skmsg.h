@@ -43,8 +43,8 @@ struct sk_msg_sg {
 /* UAPI in filter.c depends on struct sk_msg_sg being first element. */
 struct sk_msg {
 	struct sk_msg_sg		sg;
-	void				*data;
-	void				*data_end;
+	void				*__safec_nullable data;
+	void				*__safec_nullable data_end;
 	u32				apply_bytes;
 	u32				cork_bytes;
 	u32				flags;
@@ -88,7 +88,7 @@ struct sk_psock {
 	u32				cork_bytes;
 	u32				eval;
 	bool				redir_ingress; /* undefined if sk_redir is null */
-	struct sk_msg			*cork;
+	struct sk_msg			*__safec_nullable cork;
 	struct sk_psock_progs		progs;
 #if IS_ENABLED(CONFIG_BPF_STREAM_PARSER)
 	struct strparser		strp;
@@ -273,8 +273,11 @@ static inline void sk_msg_compute_data_pointers(struct sk_msg *msg)
 		msg->data = NULL;
 		msg->data_end = NULL;
 	} else {
-		msg->data = sg_virt(sge);
-		msg->data_end = msg->data + sge->length;
+		__unsafe {
+			msg->data = sg_virt(sge);
+			msg->data_end = __unsafe_forge_single(void *,
+				(unsigned long)msg->data + sge->length);
+		}
 	}
 }
 
@@ -319,10 +322,12 @@ static inline void sk_msg_sg_copy_clear(struct sk_msg *msg, u32 start)
 	sk_msg_sg_copy(msg, start, false);
 }
 
-static inline struct sk_psock *sk_psock(const struct sock *sk)
+static inline struct sk_psock *__safec_nullable sk_psock(const struct sock *sk)
 {
-	return __rcu_dereference_sk_user_data_with_flags(sk,
-							 SK_USER_DATA_PSOCK);
+	__unsafe {
+		return __rcu_dereference_sk_user_data_with_flags(sk,
+								 SK_USER_DATA_PSOCK);
+	}
 }
 
 static inline void sk_psock_set_state(struct sk_psock *psock,
@@ -418,10 +423,10 @@ static inline struct sk_msg *sk_psock_peek_msg(struct sk_psock *psock)
 	return msg;
 }
 
-static inline struct sk_msg *sk_psock_next_msg(struct sk_psock *psock,
+static inline struct sk_msg *__safec_nullable sk_psock_next_msg(struct sk_psock *psock,
 					       struct sk_msg *msg)
 {
-	struct sk_msg *ret;
+	struct sk_msg *__safec_nullable ret;
 
 	spin_lock_bh(&psock->ingress_lock);
 	if (list_is_last(&msg->list, &psock->ingress_msg))
@@ -511,9 +516,9 @@ static inline void sk_psock_restore_proto(struct sock *sk,
 		psock->psock_update_sk_prot(sk, psock, true);
 }
 
-static inline struct sk_psock *sk_psock_get(struct sock *sk)
+static inline struct sk_psock *__safec_nullable sk_psock_get(struct sock *sk)
 {
-	struct sk_psock *psock;
+	struct sk_psock *__safec_nullable psock;
 
 	rcu_read_lock();
 	psock = sk_psock(sk);

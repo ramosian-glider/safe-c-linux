@@ -21,7 +21,10 @@ static inline __u8 ipv4_get_dsfield(const struct iphdr *iph)
 
 static inline __u8 ipv6_get_dsfield(const struct ipv6hdr *ipv6h)
 {
-	return ntohs(*(__force const __be16 *)ipv6h) >> 4;
+	__be16 val;
+
+	memcpy(&val, ipv6h, sizeof(val));
+	return ntohs(val) >> 4;
 }
 
 
@@ -44,9 +47,11 @@ static inline void ipv4_change_dsfield(struct iphdr *iph,__u8 mask,
 static inline void ipv6_change_dsfield(struct ipv6hdr *ipv6h,__u8 mask,
     __u8 value)
 {
-	__be16 *p = (__force __be16 *)ipv6h;
+	__be16 val;
 
-	*p = (*p & htons((((u16)mask << 4) | 0xf00f))) | htons((u16)value << 4);
+	memcpy(&val, ipv6h, sizeof(val));
+	val = (val & htons((((u16)mask << 4) | 0xf00f))) | htons((u16)value << 4);
+	memcpy(ipv6h, &val, sizeof(val));
 }
 
 

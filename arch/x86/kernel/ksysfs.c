@@ -29,7 +29,7 @@ __unsafe static struct kobj_attribute boot_params_version_attr = __ATTR_RO(versi
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_copy_boot_params_slice(char *__safec_sized_by(count) buf,
+__safec_copy_boot_params_slice(char *buf,
 			       loff_t off, size_t count)
 {
 	memcpy(__unsafe_forge_bidi_indexable(char *, buf, count),
@@ -156,7 +156,7 @@ __safec_read_setup_indirect(u64 paddr, u32 data_len, struct setup_indirect *ind)
 }
 
 __unsafe static inline int
-__safec_copy_memremap(char *__safec_sized_by(count) buf,
+__safec_copy_memremap(char *buf,
 		      u64 paddr, u64 len, loff_t off, size_t count)
 {
 	void *__single __safec_nullable mapped = memremap(paddr, len, MEMREMAP_WB);

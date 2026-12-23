@@ -43,11 +43,22 @@ irq_create_affinity_masks(unsigned int nvecs, struct irq_affinity *affd)
 	 * Simple invocations do not provide a calc_sets() callback. Install
 	 * the generic one.
 	 */
-	if (!affd->calc_sets)
-		affd->calc_sets = default_calc_sets;
+	{
+		void (*__safec_nullable calc_sets)(struct irq_affinity *, unsigned int);
 
-	/* Recalculate the sets */
-	affd->calc_sets(affd, affvecs);
+#ifdef __SAFE_C__
+		__unsafe { calc_sets = affd->calc_sets; }
+#else
+		calc_sets = affd->calc_sets;
+#endif
+		if (!calc_sets) {
+			affd->calc_sets = default_calc_sets;
+			default_calc_sets(affd, affvecs);
+		} else {
+			/* Recalculate the sets */
+			calc_sets(affd, affvecs);
+		}
+	}
 
 	if (WARN_ON_ONCE(affd->nr_sets > IRQ_AFFINITY_MAX_SETS))
 		return NULL;
@@ -77,8 +88,12 @@ irq_create_affinity_masks(unsigned int nvecs, struct irq_affinity *affd)
 			return NULL;
 		}
 
-		for (int j = 0; j < nr_masks; j++)
-			cpumask_copy(&masks[curvec + j].mask, &result[j]);
+		__unsafe {
+			struct cpumask *__bidi_indexable res =
+				__unsafe_forge_bidi_indexable(struct cpumask *, result, nr_masks * sizeof(*result));
+			for (int j = 0; j < nr_masks; j++)
+				cpumask_copy(&masks[curvec + j].mask, &res[j]);
+		}
 		kfree(result);
 
 		curvec += nr_masks;
@@ -115,10 +130,19 @@ unsigned int irq_calc_affinity_vectors(unsigned int minvec, unsigned int maxvec,
 	if (resv > minvec)
 		return 0;
 
-	if (affd->calc_sets)
-		set_vecs = maxvec - resv;
-	else
-		set_vecs = cpumask_weight(cpu_possible_mask);
+	{
+		void (*__safec_nullable calc_sets)(struct irq_affinity *, unsigned int);
+
+#ifdef __SAFE_C__
+		__unsafe { calc_sets = affd->calc_sets; }
+#else
+		calc_sets = affd->calc_sets;
+#endif
+		if (calc_sets)
+			set_vecs = maxvec - resv;
+		else
+			set_vecs = cpumask_weight(cpu_possible_mask);
+	}
 
 	return resv + min(set_vecs, maxvec - resv);
 }

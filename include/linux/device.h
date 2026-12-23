@@ -473,8 +473,8 @@ struct dev_links_info {
  */
 struct dev_msi_info {
 #ifdef CONFIG_GENERIC_MSI_IRQ
-	struct irq_domain	*_Unchecked domain;
-	struct msi_device_data	*_Unchecked data;
+	struct irq_domain	*_Unchecked __safec_nullable domain;
+	struct msi_device_data	*_Unchecked __safec_nullable data;
 #endif
 };
 

@@ -2732,7 +2732,7 @@ failed:
 
 static struct ctl_dir *xlate_dir(struct ctl_table_set *set, struct ctl_dir *dir)
 {
-	struct ctl_dir *parent;
+	struct ctl_dir *__single parent;
 	__auto_type dir_parent = ctl_header_parent(&dir->header);
 
 	if (!dir_parent)

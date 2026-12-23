@@ -23,11 +23,17 @@
  * we have: div(F) * (16 * baud) = rem
  * so frac = 2^dlf_size * rem / (16 * baud) = (rem << dlf_size) / (16 * baud)
  */
-static unsigned int dw8250_get_divisor(struct uart_port *p, unsigned int baud,
+#ifdef __SAFE_C__
+#define __DW_SINGLE __single
+#else
+#define __DW_SINGLE
+#endif
+
+__unsafe static unsigned int dw8250_get_divisor(struct uart_port *p, unsigned int baud,
 				       unsigned int *frac)
 {
 	unsigned int quot, rem, base_baud = baud * 16;
-	struct dw8250_port_data *d = p->private_data;
+	struct dw8250_port_data *__DW_SINGLE d = p->private_data;
 
 	quot = p->uartclk / base_baud;
 	rem = p->uartclk % base_baud;
@@ -158,7 +164,7 @@ static int dw8250_rs485_config(struct uart_port *p, struct ktermios *termios,
 
 	if (!(rs485->flags & SER_RS485_RTS_ON_SEND))
 		tcr &= ~DW_UART_TCR_DE_POL;
-	if (device_property_read_bool(p->dev, "rs485-rx-active-high"))
+	if (p->dev && device_property_read_bool(p->dev, "rs485-rx-active-high"))
 		tcr |= DW_UART_TCR_RE_POL;
 
 	dw8250_writel_ext(p, DW_UART_TCR, tcr);
@@ -190,9 +196,9 @@ static const struct serial_rs485 dw8250_rs485_supported = {
 		 SER_RS485_ADDR_DEST,
 };
 
-void dw8250_setup_port(struct uart_port *p)
+__unsafe void dw8250_setup_port(struct uart_port *p)
 {
-	struct dw8250_port_data *pd = p->private_data;
+	struct dw8250_port_data *__DW_SINGLE pd = p->private_data;
 	struct uart_8250_port *up = up_to_u8250p(p);
 	u32 reg, old_dlf;
 

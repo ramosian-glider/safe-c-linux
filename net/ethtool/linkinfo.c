@@ -100,9 +100,16 @@ ethnl_set_linkinfo(struct ethnl_req_info *req_info, struct genl_info *info)
 	struct ethtool_link_ksettings ksettings = {};
 	struct ethtool_link_settings *lsettings;
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	bool mod = false;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_linkinfo_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = netif_get_link_ksettings(dev, &ksettings);
 	if (ret < 0) {

@@ -280,7 +280,7 @@ static inline bool nexthop_cmp(const struct nexthop *nh1,
 	return nh1 == nh2;
 }
 
-static inline bool nexthop_is_fdb(const struct nexthop *nh)
+__unsafe static inline bool nexthop_is_fdb(const struct nexthop *nh)
 {
 	if (nh->is_group) {
 		const struct nh_group *nh_grp;
@@ -295,7 +295,7 @@ static inline bool nexthop_is_fdb(const struct nexthop *nh)
 	}
 }
 
-static inline bool nexthop_has_v4(const struct nexthop *nh)
+__unsafe static inline bool nexthop_has_v4(const struct nexthop *nh)
 {
 	if (nh->is_group) {
 		struct nh_group *nh_grp;
@@ -306,7 +306,7 @@ static inline bool nexthop_has_v4(const struct nexthop *nh)
 	return false;
 }
 
-static inline bool nexthop_is_multipath(const struct nexthop *nh)
+__unsafe static inline bool nexthop_is_multipath(const struct nexthop *nh)
 {
 	if (nh->is_group) {
 		struct nh_group *nh_grp;
@@ -319,7 +319,7 @@ static inline bool nexthop_is_multipath(const struct nexthop *nh)
 
 struct nexthop *nexthop_select_path(struct nexthop *nh, int hash);
 
-static inline unsigned int nexthop_num_path(const struct nexthop *nh)
+__unsafe static inline unsigned int nexthop_num_path(const struct nexthop *nh)
 {
 	unsigned int rc = 1;
 
@@ -334,7 +334,7 @@ static inline unsigned int nexthop_num_path(const struct nexthop *nh)
 	return rc;
 }
 
-static inline
+__unsafe static inline
 struct nexthop *nexthop_mpath_select(const struct nh_group *nhg, int nhsel)
 {
 	/* for_nexthops macros in fib_semantics.c grabs a pointer to
@@ -346,7 +346,7 @@ struct nexthop *nexthop_mpath_select(const struct nh_group *nhg, int nhsel)
 	return nhg->nh_entries[nhsel].nh;
 }
 
-static inline
+__unsafe static inline
 int nexthop_mpath_fill_node(struct sk_buff *skb, struct nexthop *nh,
 			    u8 rt_family)
 {
@@ -367,7 +367,7 @@ int nexthop_mpath_fill_node(struct sk_buff *skb, struct nexthop *nh,
 }
 
 /* called with rcu lock */
-static inline bool nexthop_is_blackhole(const struct nexthop *nh)
+__unsafe static inline bool nexthop_is_blackhole(const struct nexthop *nh)
 {
 	const struct nh_info *nhi;
 
@@ -385,7 +385,7 @@ static inline bool nexthop_is_blackhole(const struct nexthop *nh)
 	return nhi->reject_nh;
 }
 
-static inline void nexthop_path_fib_result(struct fib_result *res, int hash)
+__unsafe static inline void nexthop_path_fib_result(struct fib_result *res, int hash)
 {
 	struct nh_info *nhi;
 	struct nexthop *nh;
@@ -396,7 +396,7 @@ static inline void nexthop_path_fib_result(struct fib_result *res, int hash)
 }
 
 /* called with rcu read lock or rtnl held */
-static inline
+__unsafe static inline
 struct fib_nh_common *nexthop_fib_nhc(struct nexthop *nh, int nhsel)
 {
 	struct nh_info *nhi;
@@ -420,7 +420,7 @@ struct fib_nh_common *nexthop_fib_nhc(struct nexthop *nh, int nhsel)
 }
 
 /* called from fib_table_lookup with rcu_lock */
-static inline
+__unsafe static inline
 struct fib_nh_common *nexthop_get_nhc_lookup(const struct nexthop *nh,
 					     int fib_flags,
 					     const struct flowi4 *flp,
@@ -452,7 +452,7 @@ struct fib_nh_common *nexthop_get_nhc_lookup(const struct nexthop *nh,
 	return NULL;
 }
 
-static inline bool nexthop_uses_dev(const struct nexthop *nh,
+__unsafe static inline bool nexthop_uses_dev(const struct nexthop *nh,
 				    const struct net_device *dev)
 {
 	struct nh_info *nhi;
@@ -493,7 +493,16 @@ static inline struct fib_nh_common *fib_info_nhc(struct fib_info *fi, int nhsel)
 	if (unlikely(fi->nh))
 		return nexthop_fib_nhc(fi->nh, nhsel);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct fib_nh *__bidi_indexable nhs =
+			__unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
+						      (size_t)fi->fib_nhs * sizeof(struct fib_nh));
+		return &nhs[nhsel].nh_common;
+	}
+#else
 	return &fi->fib_nh[nhsel].nh_common;
+#endif
 }
 
 /* only used when fib_nh is built into fib_info */
@@ -501,7 +510,16 @@ static inline struct fib_nh *fib_info_nh(struct fib_info *fi, int nhsel)
 {
 	WARN_ON(fi->nh);
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct fib_nh *__bidi_indexable nhs =
+			__unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
+						      (size_t)fi->fib_nhs * sizeof(struct fib_nh));
+		return &nhs[nhsel];
+	}
+#else
 	return &fi->fib_nh[nhsel];
+#endif
 }
 
 /*
@@ -511,7 +529,7 @@ int fib6_check_nexthop(struct nexthop *nh, struct fib6_config *cfg,
 		       struct netlink_ext_ack *extack);
 
 /* Caller should either hold rcu_read_lock(), or RTNL. */
-static inline struct fib6_nh *nexthop_fib6_nh(struct nexthop *nh)
+__unsafe static inline struct fib6_nh *nexthop_fib6_nh(struct nexthop *nh)
 {
 	struct nh_info *nhi;
 
@@ -531,15 +549,17 @@ static inline struct fib6_nh *nexthop_fib6_nh(struct nexthop *nh)
 	return NULL;
 }
 
-static inline struct net_device *fib6_info_nh_dev(struct fib6_info *f6i)
+__unsafe static inline struct net_device *fib6_info_nh_dev(struct fib6_info *f6i)
 {
 	struct fib6_nh *fib6_nh;
 
-	fib6_nh = f6i->nh ? nexthop_fib6_nh(f6i->nh) : f6i->fib6_nh;
+	fib6_nh = f6i->nh ? nexthop_fib6_nh(f6i->nh) :
+		__unsafe_forge_single(struct fib6_nh *,
+				      (uintptr_t)f6i + offsetof(struct fib6_info, fib6_nh));
 	return fib6_nh->fib_nh_dev;
 }
 
-static inline void nexthop_path_fib6_result(struct fib6_result *res, int hash)
+__unsafe static inline void nexthop_path_fib6_result(struct fib6_result *res, int hash)
 {
 	struct nexthop *nh = res->f6i->nh;
 	struct nh_info *nhi;
@@ -560,14 +580,14 @@ int nexthop_for_each_fib6_nh(struct nexthop *nh,
 			     int (*cb)(struct fib6_nh *nh, void *arg),
 			     void *arg);
 
-static inline int nexthop_get_family(struct nexthop *nh)
+__unsafe static inline int nexthop_get_family(struct nexthop *nh)
 {
 	struct nh_info *nhi = rcu_dereference_rtnl(nh->nh_info);
 
 	return nhi->family;
 }
 
-static inline
+__unsafe static inline
 struct fib_nh_common *nexthop_fdb_nhc(struct nexthop *nh)
 {
 	struct nh_info *nhi = rcu_dereference_rtnl(nh->nh_info);
@@ -575,7 +595,7 @@ struct fib_nh_common *nexthop_fdb_nhc(struct nexthop *nh)
 	return &nhi->fib_nhc;
 }
 
-static inline struct fib_nh_common *nexthop_path_fdb_result(struct nexthop *nh,
+__unsafe static inline struct fib_nh_common *nexthop_path_fdb_result(struct nexthop *nh,
 							    int hash,
 							    __be16 *dst_port)
 {

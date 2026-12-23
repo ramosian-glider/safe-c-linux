@@ -2551,13 +2551,35 @@ void update_process_times(int user_tick)
 }
 
 #ifdef CONFIG_HOTPLUG_CPU
-static void migrate_timer_list(struct timer_base *new_base, struct hlist_head *head)
+__unsafe static __always_inline struct timer_list *
+safec_timer_from_hlist(struct hlist_node *n)
+{
+	return hlist_entry(n, struct timer_list, entry);
+}
+
+__unsafe static __always_inline struct timer_base *
+safec_timer_base_cpu(int b, unsigned int cpu)
+{
+	return per_cpu_ptr(&timer_bases[b], cpu);
+}
+
+__unsafe static __always_inline struct timer_base *
+safec_get_timer_base(int b)
+{
+	return get_cpu_ptr(&timer_bases[b]);
+}
+
+__unsafe static void migrate_timer_list(struct timer_base *new_base, struct hlist_head *head)
 {
 	struct timer_list *timer;
 	int cpu = new_base->cpu;
 
 	while (!hlist_empty(head)) {
-		timer = hlist_entry(head->first, struct timer_list, entry);
+		struct hlist_node *first = head->first;
+
+		if (!first)
+			break;
+		timer = safec_timer_from_hlist(first);
 		detach_timer(timer, false);
 		timer->flags = (timer->flags & ~TIMER_BASEMASK) | cpu;
 		debug_timer_activate(timer);
@@ -2565,13 +2587,13 @@ static void migrate_timer_list(struct timer_base *new_base, struct hlist_head *h
 	}
 }
 
-int timers_prepare_cpu(unsigned int cpu)
+__unsafe int timers_prepare_cpu(unsigned int cpu)
 {
 	struct timer_base *base;
 	int b;
 
 	for (b = 0; b < NR_BASES; b++) {
-		base = per_cpu_ptr(&timer_bases[b], cpu);
+		base = safec_timer_base_cpu(b, cpu);
 		base->clk = jiffies;
 		base->next_expiry = base->clk + TIMER_NEXT_MAX_DELTA;
 		base->next_expiry_recalc = false;
@@ -2581,15 +2603,15 @@ int timers_prepare_cpu(unsigned int cpu)
 	return 0;
 }
 
-int timers_dead_cpu(unsigned int cpu)
+__unsafe int timers_dead_cpu(unsigned int cpu)
 {
 	struct timer_base *old_base;
 	struct timer_base *new_base;
 	int b, i;
 
 	for (b = 0; b < NR_BASES; b++) {
-		old_base = per_cpu_ptr(&timer_bases[b], cpu);
-		new_base = get_cpu_ptr(&timer_bases[b]);
+		old_base = safec_timer_base_cpu(b, cpu);
+		new_base = safec_get_timer_base(b);
 		/*
 		 * The caller is globally serialized and nobody else
 		 * takes two locks at once, deadlock is not possible.

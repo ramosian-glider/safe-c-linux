@@ -20,7 +20,7 @@ static inline int rtnetlink_maybe_send(struct sk_buff *__safec_nullable skb,
 
 extern int rtnl_unicast(struct sk_buff *skb, struct net *net, u32 pid);
 extern void rtnl_notify(struct sk_buff *skb, struct net *net, u32 pid,
-			u32 group, const struct nlmsghdr *nlh, gfp_t flags);
+			u32 group, const struct nlmsghdr *__safec_nullable nlh, gfp_t flags);
 extern void rtnl_set_sk_err(struct net *net, u32 group, int error);
 extern int rtnetlink_put_metrics(struct sk_buff *skb, u32 *metrics);
 extern int rtnl_put_cacheinfo(struct sk_buff *skb, struct dst_entry *dst,

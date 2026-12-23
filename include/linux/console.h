@@ -298,7 +298,7 @@ struct nbcon_context {
  */
 struct nbcon_write_context {
 	struct nbcon_context	__private ctxt;
-	char			*_Unchecked outbuf;
+	char			*_Unchecked __safec_nullable outbuf;
 	unsigned int		len;
 	bool			unsafe_takeover;
 #ifdef CONFIG_PRINTK_EXECUTION_CTX
@@ -633,6 +633,11 @@ static inline bool nbcon_is_braille(struct console *con)
  * which can also play a role in deciding if @con can be used to print
  * records.
  */
+__unsafe static __always_inline int __nbcon_raw_smp_processor_id(void)
+{
+	return raw_smp_processor_id();
+}
+
 static inline bool console_is_usable(struct console *con, short flags, bool use_atomic)
 {
 	if (!(flags & CON_ENABLED))
@@ -671,7 +676,7 @@ static inline bool console_is_usable(struct console *con, short flags, bool use_
 	 * allocated. So unless they're explicitly marked as being able to
 	 * cope (CON_ANYTIME) don't call them until this CPU is officially up.
 	 */
-	if (!cpu_online(raw_smp_processor_id()) && !(flags & CON_ANYTIME))
+	if (!cpu_online(__nbcon_raw_smp_processor_id()) && !(flags & CON_ANYTIME))
 		return false;
 
 	return true;

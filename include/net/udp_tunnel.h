@@ -344,7 +344,7 @@ struct udp_tunnel_nic_ops {
 };
 
 #ifdef CONFIG_INET
-extern const struct udp_tunnel_nic_ops *udp_tunnel_nic_ops;
+extern const struct udp_tunnel_nic_ops *__safec_nullable udp_tunnel_nic_ops;
 #else
 #define udp_tunnel_nic_ops	((struct udp_tunnel_nic_ops *)NULL)
 #endif

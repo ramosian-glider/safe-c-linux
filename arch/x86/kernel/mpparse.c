@@ -975,7 +975,7 @@ static int __init update_mptable_setup(char *str)
 {
 	enable_update_mptable = 1;
 #ifdef CONFIG_PCI
-	pci_routeirq = 1;
+	__unsafe { pci_routeirq = 1; }
 #endif
 	return 0;
 }
@@ -990,7 +990,7 @@ static int __init parse_alloc_mptable_opt(char *p)
 {
 	enable_update_mptable = 1;
 #ifdef CONFIG_PCI
-	pci_routeirq = 1;
+	__unsafe { pci_routeirq = 1; }
 #endif
 	alloc_mptable = 1;
 	if (!p)

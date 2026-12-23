@@ -100,19 +100,27 @@ struct dw8250_port_data {
 void dw8250_do_set_termios(struct uart_port *p, struct ktermios *termios, const struct ktermios *old);
 void dw8250_setup_port(struct uart_port *p);
 
-static inline u32 dw8250_readl_ext(struct uart_port *p, int offset)
+__unsafe static inline u32 dw8250_readl_ext(struct uart_port *p, int offset)
 {
+	unsigned char __iomem *__unsafe_indexable base =
+		(unsigned char __iomem *__unsafe_indexable)p->membase;
+	void __iomem *__single addr = __unsafe_forge_single(void __iomem *, base + offset);
+
 	if (p->iotype == UPIO_MEM32BE)
-		return ioread32be(p->membase + offset);
-	return readl(p->membase + offset);
+		return ioread32be(addr);
+	return readl(addr);
 }
 
-static inline void dw8250_writel_ext(struct uart_port *p, int offset, u32 reg)
+__unsafe static inline void dw8250_writel_ext(struct uart_port *p, int offset, u32 reg)
 {
+	unsigned char __iomem *__unsafe_indexable base =
+		(unsigned char __iomem *__unsafe_indexable)p->membase;
+	void __iomem *__single addr = __unsafe_forge_single(void __iomem *, base + offset);
+
 	if (p->iotype == UPIO_MEM32BE)
-		iowrite32be(reg, p->membase + offset);
+		iowrite32be(reg, addr);
 	else
-		writel(reg, p->membase + offset);
+		writel(reg, addr);
 }
 
 #endif /* _SERIAL_8250_DWLIB_H_ */

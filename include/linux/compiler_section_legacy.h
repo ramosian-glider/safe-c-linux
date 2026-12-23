@@ -7,5 +7,6 @@
 #endif
 
 #define __section(section)              __attribute__((__section__(section)))
+#define __weak                          __attribute__((__weak__))
 
 #endif /* __LINUX_COMPILER_SECTION_LEGACY_H */

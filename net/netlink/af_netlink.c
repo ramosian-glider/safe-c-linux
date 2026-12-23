@@ -80,15 +80,31 @@ struct listeners {
 	unsigned long		masks[];
 };
 
+#ifdef __SAFE_C__
+__unsafe static inline unsigned long *__safec_bidi_indexable
+safec_listeners_masks(struct listeners *l, unsigned int groups)
+{
+	return __unsafe_forge_bidi_indexable(unsigned long *,
+		(uintptr_t)l + offsetof(struct listeners, masks),
+		NLGRPSZ(groups));
+}
+#else
+static inline unsigned long *
+safec_listeners_masks(struct listeners *l, unsigned int groups)
+{
+	return l->masks;
+}
+#endif
+
 /* state bits */
 #define NETLINK_S_CONGESTED		0x0
 
-static inline int netlink_is_kernel(struct sock *sk)
+__unsafe static inline int netlink_is_kernel(struct sock *sk)
 {
 	return nlk_test_bit(KERNEL_SOCKET, sk);
 }
 
-struct netlink_table *nl_table __read_mostly;
+struct netlink_table *__safec_nullable nl_table __read_mostly;
 EXPORT_SYMBOL_GPL(nl_table);
 
 static DECLARE_WAIT_QUEUE_HEAD(nl_table_wait);
@@ -165,7 +181,7 @@ static inline u32 netlink_group_mask(u32 group)
 	return group ? 1 << (group - 1) : 0;
 }
 
-static struct sk_buff *netlink_to_full_skb(const struct sk_buff *skb,
+static struct sk_buff *__safec_nullable netlink_to_full_skb(const struct sk_buff *skb,
 					   gfp_t gfp_mask)
 {
 	unsigned int len = skb->len;
@@ -190,10 +206,10 @@ struct netlink_tap_net {
 	struct mutex netlink_tap_lock;
 };
 
-int netlink_add_tap(struct netlink_tap *nt)
+__unsafe int netlink_add_tap(struct netlink_tap *nt)
 {
 	struct net *net = dev_net(nt->dev);
-	struct netlink_tap_net *nn = net_generic(net, netlink_tap_net_id);
+	struct netlink_tap_net *__single nn = net_generic(net, netlink_tap_net_id);
 
 	if (unlikely(nt->dev->type != ARPHRD_NETLINK))
 		return -EINVAL;
@@ -208,10 +224,10 @@ int netlink_add_tap(struct netlink_tap *nt)
 }
 EXPORT_SYMBOL_GPL(netlink_add_tap);
 
-static int __netlink_remove_tap(struct netlink_tap *nt)
+__unsafe static int __netlink_remove_tap(struct netlink_tap *nt)
 {
 	struct net *net = dev_net(nt->dev);
-	struct netlink_tap_net *nn = net_generic(net, netlink_tap_net_id);
+	struct netlink_tap_net *__single nn = net_generic(net, netlink_tap_net_id);
 	bool found = false;
 	struct netlink_tap *tmp;
 
@@ -246,9 +262,9 @@ int netlink_remove_tap(struct netlink_tap *nt)
 }
 EXPORT_SYMBOL_GPL(netlink_remove_tap);
 
-static __net_init int netlink_tap_init_net(struct net *net)
+__unsafe static __net_init int netlink_tap_init_net(struct net *net)
 {
-	struct netlink_tap_net *nn = net_generic(net, netlink_tap_net_id);
+	struct netlink_tap_net *__single nn = net_generic(net, netlink_tap_net_id);
 
 	INIT_LIST_HEAD(&nn->netlink_tap_all);
 	mutex_init(&nn->netlink_tap_lock);
@@ -283,7 +299,7 @@ static bool netlink_filter_tap(const struct sk_buff *skb)
 	return false;
 }
 
-static int __netlink_deliver_tap_skb(struct sk_buff *skb,
+__unsafe static int __netlink_deliver_tap_skb(struct sk_buff *skb,
 				     struct net_device *dev)
 {
 	struct sk_buff *nskb;
@@ -326,9 +342,9 @@ static void __netlink_deliver_tap(struct sk_buff *skb, struct netlink_tap_net *n
 	}
 }
 
-static void netlink_deliver_tap(struct net *net, struct sk_buff *skb)
+__unsafe static void netlink_deliver_tap(struct net *net, struct sk_buff *skb)
 {
-	struct netlink_tap_net *nn = net_generic(net, netlink_tap_net_id);
+	struct netlink_tap_net *__single nn = net_generic(net, netlink_tap_net_id);
 
 	rcu_read_lock();
 
@@ -380,7 +396,7 @@ static void netlink_skb_destructor(struct sk_buff *skb)
 		sock_rfree(skb);
 }
 
-static void netlink_skb_set_owner_r(struct sk_buff *skb, struct sock *sk)
+__unsafe static void netlink_skb_set_owner_r(struct sk_buff *skb, struct sock *sk)
 {
 	WARN_ON(skb->sk != NULL);
 	skb->sk = sk;
@@ -408,7 +424,7 @@ static void netlink_sock_destruct(struct sock *sk)
  * this, _but_ remember, it adds useless work on UP machines.
  */
 
-void netlink_table_grab(void)
+__unsafe void netlink_table_grab(void)
 	__acquires(nl_table_lock)
 {
 	might_sleep();
@@ -469,11 +485,11 @@ struct netlink_compare_arg
 #define netlink_compare_arg_len \
 	(offsetof(struct netlink_compare_arg, portid) + sizeof(u32))
 
-static inline int netlink_compare(struct rhashtable_compare_arg *arg,
+__unsafe static inline int netlink_compare(struct rhashtable_compare_arg *arg,
 				  const void *ptr)
 {
-	const struct netlink_compare_arg *x = arg->key;
-	const struct netlink_sock *nlk = ptr;
+	const struct netlink_compare_arg *__single x = arg->key;
+	const struct netlink_sock *__single nlk = ptr;
 
 	return nlk->portid != x->portid ||
 	       sock_net(&nlk->sk)->net_cookie != x->net_cookie;
@@ -487,7 +503,7 @@ static void netlink_compare_arg_init(struct netlink_compare_arg *arg,
 	arg->portid = portid;
 }
 
-static struct sock *__netlink_lookup(struct netlink_table *table, u32 portid,
+__unsafe static struct sock *__safec_nullable __netlink_lookup(struct netlink_table *table, u32 portid,
 				     struct net *net)
 {
 	struct netlink_compare_arg arg;
@@ -507,9 +523,9 @@ static int __netlink_insert(struct netlink_table *table, struct sock *sk)
 					    netlink_rhashtable_params);
 }
 
-static struct sock *netlink_lookup(struct net *net, int protocol, u32 portid)
+__unsafe static struct sock *__safec_nullable netlink_lookup(struct net *net, int protocol, u32 portid)
 {
-	struct netlink_table *table = &nl_table[protocol];
+	struct netlink_table *table = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[protocol]);
 	struct sock *sk;
 
 	rcu_read_lock();
@@ -523,10 +539,10 @@ static struct sock *netlink_lookup(struct net *net, int protocol, u32 portid)
 
 static const struct proto_ops netlink_ops;
 
-static void
+__unsafe static void
 netlink_update_listeners(struct sock *sk)
 {
-	struct netlink_table *tbl = &nl_table[sk->sk_protocol];
+	struct netlink_table *tbl = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol]);
 	unsigned long mask;
 	unsigned int i;
 	struct listeners *listeners;
@@ -539,17 +555,17 @@ netlink_update_listeners(struct sock *sk)
 		mask = 0;
 		sk_for_each_bound(sk, &tbl->mc_list) {
 			if (i < NLGRPLONGS(nlk_sk(sk)->ngroups))
-				mask |= nlk_sk(sk)->groups[i];
+				mask |= ((unsigned long *__unsafe_indexable)nlk_sk(sk)->groups)[i];
 		}
-		listeners->masks[i] = mask;
+		safec_listeners_masks(listeners, tbl->groups)[i] = mask;
 	}
 	/* this function is only called with the netlink table "grabbed", which
 	 * makes sure updates are visible before bind or setsockopt return. */
 }
 
-static int netlink_insert(struct sock *sk, u32 portid)
+__unsafe static int netlink_insert(struct sock *sk, u32 portid)
 {
-	struct netlink_table *table = &nl_table[sk->sk_protocol];
+	struct netlink_table *table = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol]);
 	int err;
 
 	lock_sock(sk);
@@ -588,11 +604,11 @@ err:
 	return err;
 }
 
-static void netlink_remove(struct sock *sk)
+__unsafe static void netlink_remove(struct sock *sk)
 {
 	struct netlink_table *table;
 
-	table = &nl_table[sk->sk_protocol];
+	table = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol]);
 	if (!rhashtable_remove_fast(&table->hash, &nlk_sk(sk)->node,
 				    netlink_rhashtable_params))
 		__sock_put(sk);
@@ -613,7 +629,7 @@ static struct proto netlink_proto = {
 	.obj_size = sizeof(struct netlink_sock),
 };
 
-static int __netlink_create(struct net *net, struct socket *sock,
+__unsafe static int __netlink_create(struct net *net, struct socket *sock,
 			    int protocol, int kern)
 {
 	struct sock *sk;
@@ -639,7 +655,7 @@ static int __netlink_create(struct net *net, struct socket *sock,
 	return 0;
 }
 
-static int netlink_create(struct net *net, struct socket *sock, int protocol,
+__unsafe static int netlink_create(struct net *net, struct socket *sock, int protocol,
 			  int kern)
 {
 	struct module *module = NULL;
@@ -660,20 +676,20 @@ static int netlink_create(struct net *net, struct socket *sock, int protocol,
 
 	netlink_lock_table();
 #ifdef CONFIG_MODULES
-	if (!nl_table[protocol].registered) {
+	if (!((struct netlink_table *__unsafe_indexable)nl_table)[protocol].registered) {
 		netlink_unlock_table();
 		request_module("net-pf-%d-proto-%d", PF_NETLINK, protocol);
 		netlink_lock_table();
 	}
 #endif
-	if (nl_table[protocol].registered &&
-	    try_module_get(nl_table[protocol].module))
-		module = nl_table[protocol].module;
+	if (((struct netlink_table *__unsafe_indexable)nl_table)[protocol].registered &&
+	    try_module_get(((struct netlink_table *__unsafe_indexable)nl_table)[protocol].module))
+		module = ((struct netlink_table *__unsafe_indexable)nl_table)[protocol].module;
 	else
 		err = -EPROTONOSUPPORT;
-	bind = nl_table[protocol].bind;
-	unbind = nl_table[protocol].unbind;
-	release = nl_table[protocol].release;
+	bind = ((struct netlink_table *__unsafe_indexable)nl_table)[protocol].bind;
+	unbind = ((struct netlink_table *__unsafe_indexable)nl_table)[protocol].unbind;
+	release = ((struct netlink_table *__unsafe_indexable)nl_table)[protocol].release;
 	netlink_unlock_table();
 
 	if (err < 0)
@@ -698,7 +714,7 @@ out_module:
 	goto out;
 }
 
-static void deferred_put_nlk_sk(struct rcu_head *head)
+__unsafe static void deferred_put_nlk_sk(struct rcu_head *head)
 {
 	struct netlink_sock *nlk = container_of(head, struct netlink_sock, rcu);
 	struct sock *sk = &nlk->sk;
@@ -712,7 +728,7 @@ static void deferred_put_nlk_sk(struct rcu_head *head)
 	sk_free(sk);
 }
 
-static int netlink_release(struct socket *sock)
+__unsafe static int netlink_release(struct socket *sock)
 {
 	struct sock *sk = sock->sk;
 	struct netlink_sock *nlk;
@@ -773,18 +789,18 @@ static int netlink_release(struct socket *sock)
 
 	if (netlink_is_kernel(sk)) {
 		netlink_table_grab();
-		BUG_ON(nl_table[sk->sk_protocol].registered == 0);
-		if (--nl_table[sk->sk_protocol].registered == 0) {
+		BUG_ON(((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].registered == 0);
+		if (--((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].registered == 0) {
 			struct listeners *old;
 
-			old = nl_deref_protected(nl_table[sk->sk_protocol].listeners);
-			RCU_INIT_POINTER(nl_table[sk->sk_protocol].listeners, NULL);
+			old = nl_deref_protected(((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].listeners);
+			RCU_INIT_POINTER(((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].listeners, NULL);
 			kfree_rcu(old, rcu);
-			nl_table[sk->sk_protocol].module = NULL;
-			nl_table[sk->sk_protocol].bind = NULL;
-			nl_table[sk->sk_protocol].unbind = NULL;
-			nl_table[sk->sk_protocol].flags = 0;
-			nl_table[sk->sk_protocol].registered = 0;
+			((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].module = NULL;
+			((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].bind = NULL;
+			((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].unbind = NULL;
+			((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].flags = 0;
+			((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].registered = 0;
 		}
 		netlink_table_ungrab();
 	}
@@ -795,11 +811,11 @@ static int netlink_release(struct socket *sock)
 	return 0;
 }
 
-static int netlink_autobind(struct socket *sock)
+__unsafe static int netlink_autobind(struct socket *sock)
 {
 	struct sock *sk = sock->sk;
 	struct net *net = sock_net(sk);
-	struct netlink_table *table = &nl_table[sk->sk_protocol];
+	struct netlink_table *table = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol]);
 	s32 portid = task_tgid_vnr(current);
 	int err;
 	s32 rover = -4096;
@@ -899,13 +915,13 @@ bool netlink_net_capable(const struct sk_buff *skb, int cap)
 }
 EXPORT_SYMBOL(netlink_net_capable);
 
-static inline int netlink_allowed(const struct socket *sock, unsigned int flag)
+__unsafe static inline int netlink_allowed(const struct socket *sock, unsigned int flag)
 {
-	return (nl_table[sock->sk->sk_protocol].flags & flag) ||
+	return (((struct netlink_table *__unsafe_indexable)nl_table)[sock->sk->sk_protocol].flags & flag) ||
 		ns_capable(sock_net(sock->sk)->user_ns, CAP_NET_ADMIN);
 }
 
-static void
+__unsafe static void
 netlink_update_subscriptions(struct sock *sk, unsigned int subscriptions)
 {
 	struct netlink_sock *nlk = nlk_sk(sk);
@@ -913,11 +929,11 @@ netlink_update_subscriptions(struct sock *sk, unsigned int subscriptions)
 	if (nlk->subscriptions && !subscriptions)
 		__sk_del_bind_node(sk);
 	else if (!nlk->subscriptions && subscriptions)
-		sk_add_bind_node(sk, &nl_table[sk->sk_protocol].mc_list);
+		sk_add_bind_node(sk, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].mc_list);
 	nlk->subscriptions = subscriptions;
 }
 
-static int netlink_realloc_groups(struct sock *sk)
+__unsafe static int netlink_realloc_groups(struct sock *sk)
 {
 	unsigned long *new_groups, *old_groups = NULL;
 	struct netlink_sock *nlk = nlk_sk(sk);
@@ -926,8 +942,8 @@ static int netlink_realloc_groups(struct sock *sk)
 
 	netlink_table_grab();
 
-	groups = nl_table[sk->sk_protocol].groups;
-	if (!nl_table[sk->sk_protocol].registered) {
+	groups = ((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].groups;
+	if (!((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].registered) {
 		err = -ENOENT;
 		goto out_unlock;
 	}
@@ -983,7 +999,7 @@ static void netlink_undo_bind(int group, long unsigned int groups,
 			nlk->netlink_unbind(sock_net(sk), undo + 1);
 }
 
-static int netlink_bind(struct socket *sock, struct sockaddr_unsized *addr,
+__unsafe static int netlink_bind(struct socket *sock, struct sockaddr_unsized *addr,
 			int addr_len)
 {
 	struct sock *sk = sock->sk;
@@ -1072,7 +1088,7 @@ unlock:
 	return err;
 }
 
-static int netlink_connect(struct socket *sock, struct sockaddr_unsized *addr,
+__unsafe static int netlink_connect(struct socket *sock, struct sockaddr_unsized *addr,
 			   int alen, int flags)
 {
 	int err = 0;
@@ -1119,7 +1135,7 @@ static int netlink_connect(struct socket *sock, struct sockaddr_unsized *addr,
 	return err;
 }
 
-static int netlink_getname(struct socket *sock, struct sockaddr *addr,
+__unsafe static int netlink_getname(struct socket *sock, struct sockaddr *addr,
 			   int peer)
 {
 	struct sock *sk = sock->sk;
@@ -1151,7 +1167,7 @@ static int netlink_ioctl(struct socket *sock, unsigned int cmd,
 	return -ENOIOCTLCMD;
 }
 
-static struct sock *netlink_getsockbyportid(struct sock *ssk, u32 portid)
+__unsafe static struct sock *netlink_getsockbyportid(struct sock *ssk, u32 portid)
 {
 	struct sock *sock;
 	struct netlink_sock *nlk;
@@ -1171,7 +1187,7 @@ static struct sock *netlink_getsockbyportid(struct sock *ssk, u32 portid)
 	return sock;
 }
 
-struct sock *netlink_getsockbyfd(int fd)
+__unsafe struct sock *netlink_getsockbyfd(int fd)
 {
 	CLASS(fd, f)(fd);
 	struct inode *inode;
@@ -1192,7 +1208,7 @@ struct sock *netlink_getsockbyfd(int fd)
 	return sock;
 }
 
-struct sk_buff *netlink_alloc_large_skb(unsigned int size, int broadcast)
+__unsafe struct sk_buff *netlink_alloc_large_skb(unsigned int size, int broadcast)
 {
 	size_t head_size = SKB_HEAD_ALIGN(size);
 	struct sk_buff *skb;
@@ -1224,7 +1240,7 @@ struct sk_buff *netlink_alloc_large_skb(unsigned int size, int broadcast)
  * 0: continue
  * 1: repeat lookup - reference dropped while waiting for socket memory.
  */
-int netlink_attachskb(struct sock *sk, struct sk_buff *skb,
+__unsafe int netlink_attachskb(struct sock *sk, struct sk_buff *skb,
 		      long *timeo, struct sock *ssk)
 {
 	DECLARE_WAITQUEUE(wait, current);
@@ -1380,7 +1396,7 @@ retry:
 }
 EXPORT_SYMBOL(netlink_unicast);
 
-int netlink_has_listeners(struct sock *sk, unsigned int group)
+__unsafe int netlink_has_listeners(struct sock *sk, unsigned int group)
 {
 	int res = 0;
 	struct listeners *listeners;
@@ -1388,10 +1404,13 @@ int netlink_has_listeners(struct sock *sk, unsigned int group)
 	BUG_ON(!netlink_is_kernel(sk));
 
 	rcu_read_lock();
-	listeners = rcu_dereference(nl_table[sk->sk_protocol].listeners);
+	listeners = rcu_dereference(((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].listeners);
 
-	if (listeners && group - 1 < nl_table[sk->sk_protocol].groups)
-		res = test_bit(group - 1, listeners->masks);
+	if (listeners && group - 1 < ((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].groups) {
+		unsigned int ngrps = ((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol].groups;
+
+		res = test_bit(group - 1, safec_listeners_masks(listeners, ngrps));
+	}
 
 	rcu_read_unlock();
 
@@ -1439,7 +1458,7 @@ struct netlink_broadcast_data {
 	void *tx_data;
 };
 
-static void do_one_broadcast(struct sock *sk,
+__unsafe static void do_one_broadcast(struct sock *sk,
 				    struct netlink_broadcast_data *p)
 {
 	struct netlink_sock *nlk = nlk_sk(sk);
@@ -1526,7 +1545,7 @@ out:
 	sock_put(sk);
 }
 
-int netlink_broadcast_filtered(struct sock *ssk, struct sk_buff *skb,
+__unsafe int netlink_broadcast_filtered(struct sock *ssk, struct sk_buff *skb,
 			       u32 portid,
 			       u32 group, gfp_t allocation,
 			       netlink_filter_fn filter,
@@ -1556,7 +1575,7 @@ int netlink_broadcast_filtered(struct sock *ssk, struct sk_buff *skb,
 
 	netlink_lock_table();
 
-	sk_for_each_bound(sk, &nl_table[ssk->sk_protocol].mc_list)
+	sk_for_each_bound(sk, &((struct netlink_table *__unsafe_indexable)nl_table)[ssk->sk_protocol].mc_list)
 		do_one_broadcast(sk, &info);
 
 	consume_skb(skb);
@@ -1578,7 +1597,7 @@ int netlink_broadcast_filtered(struct sock *ssk, struct sk_buff *skb,
 }
 EXPORT_SYMBOL(netlink_broadcast_filtered);
 
-int netlink_broadcast(struct sock *ssk, struct sk_buff *skb, u32 portid,
+__unsafe int netlink_broadcast(struct sock *ssk, struct sk_buff *skb, u32 portid,
 		      u32 group, gfp_t allocation)
 {
 	return netlink_broadcast_filtered(ssk, skb, portid, group, allocation,
@@ -1629,7 +1648,7 @@ out:
  * This function returns the number of broadcast listeners that have set the
  * NETLINK_NO_ENOBUFS socket option.
  */
-int netlink_set_err(struct sock *ssk, u32 portid, u32 group, int code)
+__unsafe int netlink_set_err(struct sock *ssk, u32 portid, u32 group, int code)
 {
 	struct netlink_set_err_data info;
 	unsigned long flags;
@@ -1644,7 +1663,7 @@ int netlink_set_err(struct sock *ssk, u32 portid, u32 group, int code)
 
 	read_lock_irqsave(&nl_table_lock, flags);
 
-	sk_for_each_bound(sk, &nl_table[ssk->sk_protocol].mc_list)
+	sk_for_each_bound(sk, &((struct netlink_table *__unsafe_indexable)nl_table)[ssk->sk_protocol].mc_list)
 		ret += do_one_set_err(sk, &info);
 
 	read_unlock_irqrestore(&nl_table_lock, flags);
@@ -1742,7 +1761,7 @@ static int netlink_setsockopt(struct socket *sock, int level, int optname,
 	return 0;
 }
 
-static int netlink_getsockopt(struct socket *sock, int level, int optname,
+__unsafe static int netlink_getsockopt(struct socket *sock, int level, int optname,
 			      sockopt_t *opt)
 {
 	struct sock *sk = sock->sk;
@@ -1778,7 +1797,7 @@ static int netlink_getsockopt(struct socket *sock, int level, int optname,
 
 			idx = pos / sizeof(unsigned long);
 			shift = (pos % sizeof(unsigned long)) * 8;
-			group = (u32)(nlk->groups[idx] >> shift);
+			group = (u32)(((unsigned long *__unsafe_indexable)nlk->groups)[idx] >> shift);
 			if (copy_to_iter(&group, sizeof(u32),
 					 &opt->iter_out) != sizeof(u32)) {
 				err = -EFAULT;
@@ -1836,7 +1855,7 @@ static void netlink_cmsg_listen_all_nsid(struct sock *sk, struct msghdr *msg,
 		 &NETLINK_CB(skb).nsid);
 }
 
-static int netlink_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
+__unsafe static int netlink_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
 {
 	struct sock *sk = sock->sk;
 	struct netlink_sock *nlk = nlk_sk(sk);
@@ -1925,7 +1944,7 @@ out:
 	return err;
 }
 
-static int netlink_recvmsg(struct socket *sock, struct msghdr *msg, size_t len,
+__unsafe static int netlink_recvmsg(struct socket *sock, struct msghdr *msg, size_t len,
 			   int flags)
 {
 	struct scm_cookie scm;
@@ -2024,11 +2043,11 @@ static void netlink_data_ready(struct sock *sk)
  *	queueing.
  */
 
-struct sock *
+__unsafe struct sock *
 __netlink_kernel_create(struct net *net, int unit, struct module *module,
 			struct netlink_kernel_cfg *cfg)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	struct sock *sk;
 	struct netlink_sock *nlk;
 	struct listeners *listeners = NULL;
@@ -2067,20 +2086,20 @@ __netlink_kernel_create(struct net *net, int unit, struct module *module,
 	set_bit(NETLINK_F_KERNEL_SOCKET, &nlk->flags);
 
 	netlink_table_grab();
-	if (!nl_table[unit].registered) {
-		nl_table[unit].groups = groups;
-		rcu_assign_pointer(nl_table[unit].listeners, listeners);
-		nl_table[unit].module = module;
+	if (!((struct netlink_table *__unsafe_indexable)nl_table)[unit].registered) {
+		((struct netlink_table *__unsafe_indexable)nl_table)[unit].groups = groups;
+		rcu_assign_pointer(((struct netlink_table *__unsafe_indexable)nl_table)[unit].listeners, listeners);
+		((struct netlink_table *__unsafe_indexable)nl_table)[unit].module = module;
 		if (cfg) {
-			nl_table[unit].bind = cfg->bind;
-			nl_table[unit].unbind = cfg->unbind;
-			nl_table[unit].release = cfg->release;
-			nl_table[unit].flags = cfg->flags;
+			((struct netlink_table *__unsafe_indexable)nl_table)[unit].bind = cfg->bind;
+			((struct netlink_table *__unsafe_indexable)nl_table)[unit].unbind = cfg->unbind;
+			((struct netlink_table *__unsafe_indexable)nl_table)[unit].release = cfg->release;
+			((struct netlink_table *__unsafe_indexable)nl_table)[unit].flags = cfg->flags;
 		}
-		nl_table[unit].registered = 1;
+		((struct netlink_table *__unsafe_indexable)nl_table)[unit].registered = 1;
 	} else {
 		kfree(listeners);
-		nl_table[unit].registered++;
+		((struct netlink_table *__unsafe_indexable)nl_table)[unit].registered++;
 	}
 	netlink_table_ungrab();
 	return sk;
@@ -2106,10 +2125,10 @@ netlink_kernel_release(struct sock *sk)
 }
 EXPORT_SYMBOL(netlink_kernel_release);
 
-int __netlink_change_ngroups(struct sock *sk, unsigned int groups)
+__unsafe int __netlink_change_ngroups(struct sock *sk, unsigned int groups)
 {
 	struct listeners *new, *old;
-	struct netlink_table *tbl = &nl_table[sk->sk_protocol];
+	struct netlink_table *tbl = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[sk->sk_protocol]);
 
 	if (groups < 32)
 		groups = 32;
@@ -2119,7 +2138,9 @@ int __netlink_change_ngroups(struct sock *sk, unsigned int groups)
 		if (!new)
 			return -ENOMEM;
 		old = nl_deref_protected(tbl->listeners);
-		memcpy(new->masks, old->masks, NLGRPSZ(tbl->groups));
+		memcpy(safec_listeners_masks(new, groups),
+		       safec_listeners_masks(old, tbl->groups),
+		       NLGRPSZ(tbl->groups));
 		rcu_assign_pointer(tbl->listeners, new);
 
 		kfree_rcu(old, rcu);
@@ -2152,10 +2173,10 @@ int netlink_change_ngroups(struct sock *sk, unsigned int groups)
 	return err;
 }
 
-void __netlink_clear_multicast_users(struct sock *ksk, unsigned int group)
+__unsafe void __netlink_clear_multicast_users(struct sock *ksk, unsigned int group)
 {
 	struct sock *sk;
-	struct netlink_table *tbl = &nl_table[ksk->sk_protocol];
+	struct netlink_table *tbl = __unsafe_forge_single(struct netlink_table *, &((struct netlink_table *__unsafe_indexable)nl_table)[ksk->sk_protocol]);
 	struct hlist_node *tmp;
 
 	sk_for_each_bound_safe(sk, tmp, &tbl->mc_list) {
@@ -2166,10 +2187,10 @@ void __netlink_clear_multicast_users(struct sock *ksk, unsigned int group)
 	}
 }
 
-struct nlmsghdr *
+__unsafe struct nlmsghdr *
 __nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq, int type, int len, int flags)
 {
-	struct nlmsghdr *nlh;
+	struct nlmsghdr *__single nlh;
 	int size = nlmsg_msg_size(len);
 
 	nlh = skb_put(skb, NLMSG_ALIGN(size));
@@ -2179,7 +2200,7 @@ __nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq, int type, int len, int fla
 	nlh->nlmsg_pid = portid;
 	nlh->nlmsg_seq = seq;
 	if (!__builtin_constant_p(size) || NLMSG_ALIGN(size) - size != 0)
-		memset(nlmsg_data(nlh) + len, 0, NLMSG_ALIGN(size) - size);
+		memset(__unsafe_forge_bidi_indexable(void *, (char *__unsafe_indexable)nlmsg_data(nlh) + len, NLMSG_ALIGN(size) - size), 0, NLMSG_ALIGN(size) - size);
 	return nlh;
 }
 EXPORT_SYMBOL(__nlmsg_put);
@@ -2221,7 +2242,7 @@ static bool nlmsg_check_in_payload(const struct nlmsghdr *nlh, const void *addr)
 			addr - (const void *) nlh >= nlh->nlmsg_len);
 }
 
-static void
+__unsafe static void
 netlink_ack_tlv_fill(struct sk_buff *skb, const struct nlmsghdr *nlh, int err,
 		     const struct netlink_ext_ack *extack)
 {
@@ -2253,7 +2274,7 @@ netlink_ack_tlv_fill(struct sk_buff *skb, const struct nlmsghdr *nlh, int err,
  * It would be better to create kernel thread.
  */
 
-static int netlink_dump_done(struct netlink_sock *nlk, struct sk_buff *skb,
+__unsafe static int netlink_dump_done(struct netlink_sock *nlk, struct sk_buff *skb,
 			     struct netlink_callback *cb,
 			     struct netlink_ext_ack *extack)
 {
@@ -2266,7 +2287,7 @@ static int netlink_dump_done(struct netlink_sock *nlk, struct sk_buff *skb,
 		return -ENOBUFS;
 
 	nl_dump_check_consistent(cb, nlh);
-	memcpy(nlmsg_data(nlh), &nlk->dump_done_errno, sizeof(nlk->dump_done_errno));
+	memcpy(__unsafe_forge_bidi_indexable(void *, nlmsg_data(nlh), sizeof(nlk->dump_done_errno)), &nlk->dump_done_errno, sizeof(nlk->dump_done_errno));
 
 	extack_len = netlink_ack_tlv_len(nlk, nlk->dump_done_errno, extack);
 	if (extack_len) {
@@ -2281,7 +2302,7 @@ static int netlink_dump_done(struct netlink_sock *nlk, struct sk_buff *skb,
 	return 0;
 }
 
-static int netlink_dump(struct sock *sk, bool lock_taken)
+__unsafe static int netlink_dump(struct sock *sk, bool lock_taken)
 {
 	struct netlink_sock *nlk = nlk_sk(sk);
 	struct netlink_ext_ack extack = {};
@@ -2495,12 +2516,12 @@ error_free:
 }
 EXPORT_SYMBOL(__netlink_dump_start);
 
-void netlink_ack(struct sk_buff *in_skb, struct nlmsghdr *nlh, int err,
+__unsafe void netlink_ack(struct sk_buff *in_skb, struct nlmsghdr *nlh, int err,
 		 const struct netlink_ext_ack *extack)
 {
 	struct sk_buff *skb;
 	struct nlmsghdr *rep;
-	struct nlmsgerr *errmsg;
+	struct nlmsgerr *__single errmsg;
 	size_t payload = sizeof(*errmsg);
 	struct netlink_sock *nlk = nlk_sk(NETLINK_CB(in_skb).sk);
 	unsigned int flags = 0;
@@ -2649,9 +2670,9 @@ struct nl_seq_iter {
 	int link;
 };
 
-static void netlink_walk_start(struct nl_seq_iter *iter)
+__unsafe static void netlink_walk_start(struct nl_seq_iter *iter)
 {
-	rhashtable_walk_enter(&nl_table[iter->link].hash, &iter->hti);
+	rhashtable_walk_enter(&((struct netlink_table *__unsafe_indexable)nl_table)[iter->link].hash, &iter->hti);
 	rhashtable_walk_start(&iter->hti);
 }
 
@@ -2661,10 +2682,10 @@ static void netlink_walk_stop(struct nl_seq_iter *iter)
 	rhashtable_walk_exit(&iter->hti);
 }
 
-static void *__netlink_seq_next(struct seq_file *seq)
+__unsafe static void *__safec_nullable __netlink_seq_next(struct seq_file *seq)
 {
-	struct nl_seq_iter *iter = seq->private;
-	struct netlink_sock *nlk;
+	struct nl_seq_iter *__single iter = seq->private;
+	struct netlink_sock *__single nlk;
 
 	do {
 		for (;;) {
@@ -2691,11 +2712,11 @@ static void *__netlink_seq_next(struct seq_file *seq)
 	return nlk;
 }
 
-static void *netlink_seq_start(struct seq_file *seq, loff_t *posp)
+__unsafe static void *__safec_nullable netlink_seq_start(struct seq_file *seq, loff_t *posp)
 	__acquires(RCU)
 {
-	struct nl_seq_iter *iter = seq->private;
-	void *obj = SEQ_START_TOKEN;
+	struct nl_seq_iter *__single iter = seq->private;
+	void *__single obj = __unsafe_forge_single(void *, SEQ_START_TOKEN);
 	loff_t pos;
 
 	iter->link = 0;
@@ -2708,15 +2729,15 @@ static void *netlink_seq_start(struct seq_file *seq, loff_t *posp)
 	return obj;
 }
 
-static void *netlink_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+static void *__safec_nullable netlink_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	++*pos;
 	return __netlink_seq_next(seq);
 }
 
-static void netlink_native_seq_stop(struct seq_file *seq, void *v)
+__unsafe static void netlink_native_seq_stop(struct seq_file *seq, void *v)
 {
-	struct nl_seq_iter *iter = seq->private;
+	struct nl_seq_iter *__single iter = seq->private;
 
 	if (iter->link >= MAX_LINKS)
 		return;
@@ -2725,14 +2746,14 @@ static void netlink_native_seq_stop(struct seq_file *seq, void *v)
 }
 
 
-static int netlink_native_seq_show(struct seq_file *seq, void *v)
+__unsafe static int netlink_native_seq_show(struct seq_file *seq, void *v)
 {
 	if (v == SEQ_START_TOKEN) {
 		seq_puts(seq,
 			 "sk Eth Pid        Groups   "
 			 "Rmem     Wmem     Dump  Locks    Drops    Inode\n");
 	} else {
-		struct sock *s = v;
+		struct sock *__single s = v;
 		struct netlink_sock *nlk = nlk_sk(s);
 		const unsigned long *groups;
 
@@ -2866,7 +2887,7 @@ static const struct net_proto_family netlink_family_ops = {
 	.owner	= THIS_MODULE,	/* for consistency 8) */
 };
 
-static int __net_init netlink_net_init(struct net *net)
+__unsafe static int __net_init netlink_net_init(struct net *net)
 {
 #ifdef CONFIG_PROC_FS
 	if (!proc_create_net("netlink", 0, net->proc_net, &netlink_seq_ops,
@@ -2883,7 +2904,7 @@ static void __net_exit netlink_net_exit(struct net *net)
 #endif
 }
 
-static void __init netlink_add_usersock_entry(void)
+__unsafe static void __init netlink_add_usersock_entry(void)
 {
 	struct listeners *listeners;
 	int groups = 32;
@@ -2894,11 +2915,11 @@ static void __init netlink_add_usersock_entry(void)
 
 	netlink_table_grab();
 
-	nl_table[NETLINK_USERSOCK].groups = groups;
-	rcu_assign_pointer(nl_table[NETLINK_USERSOCK].listeners, listeners);
-	nl_table[NETLINK_USERSOCK].module = THIS_MODULE;
-	nl_table[NETLINK_USERSOCK].registered = 1;
-	nl_table[NETLINK_USERSOCK].flags = NL_CFG_F_NONROOT_SEND;
+	((struct netlink_table *__unsafe_indexable)nl_table)[NETLINK_USERSOCK].groups = groups;
+	rcu_assign_pointer(((struct netlink_table *__unsafe_indexable)nl_table)[NETLINK_USERSOCK].listeners, listeners);
+	((struct netlink_table *__unsafe_indexable)nl_table)[NETLINK_USERSOCK].module = THIS_MODULE;
+	((struct netlink_table *__unsafe_indexable)nl_table)[NETLINK_USERSOCK].registered = 1;
+	((struct netlink_table *__unsafe_indexable)nl_table)[NETLINK_USERSOCK].flags = NL_CFG_F_NONROOT_SEND;
 
 	netlink_table_ungrab();
 }
@@ -2908,9 +2929,9 @@ static struct pernet_operations __net_initdata netlink_net_ops = {
 	.exit = netlink_net_exit,
 };
 
-static inline u32 netlink_hash(const void *data, u32 len, u32 seed)
+__unsafe static inline u32 netlink_hash(const void *data, u32 len, u32 seed)
 {
-	const struct netlink_sock *nlk = data;
+	const struct netlink_sock *__single nlk = data;
 	struct netlink_compare_arg arg;
 
 	netlink_compare_arg_init(&arg, sock_net(&nlk->sk), nlk->portid);
@@ -2952,7 +2973,7 @@ static int __init bpf_iter_register(void)
 }
 #endif
 
-static int __init netlink_proto_init(void)
+__unsafe static int __init netlink_proto_init(void)
 {
 	int i;
 	int err = proto_register(&netlink_proto, 0);
@@ -2973,7 +2994,7 @@ static int __init netlink_proto_init(void)
 		goto panic;
 
 	for (i = 0; i < MAX_LINKS; i++) {
-		if (rhashtable_init(&nl_table[i].hash,
+		if (rhashtable_init(&((struct netlink_table *__unsafe_indexable)nl_table)[i].hash,
 				    &netlink_rhashtable_params) < 0)
 			goto panic;
 	}

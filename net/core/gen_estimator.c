@@ -136,10 +136,14 @@ int gen_new_estimator(struct gnet_stats_basic_sync *bstats,
 		      bool running,
 		      struct nlattr *opt)
 {
-	struct gnet_estimator *parm = nla_data(opt);
+	struct gnet_estimator *__single parm;
 	struct net_rate_estimator *old, *est;
 	struct gnet_stats_basic_sync b;
 	int intvl_log;
+
+	__unsafe {
+		parm = nla_data(opt);
+	}
 
 	if (nla_len(opt) < sizeof(*parm))
 		return -EINVAL;
@@ -192,7 +196,9 @@ int gen_new_estimator(struct gnet_stats_basic_sync *bstats,
 	if (lock)
 		spin_unlock_bh(lock);
 	if (old)
-		kfree_rcu(old, rcu);
+		__unsafe {
+			kfree_rcu(old, rcu);
+		}
 	return 0;
 }
 EXPORT_SYMBOL(gen_new_estimator);
@@ -211,7 +217,9 @@ void gen_kill_estimator(struct net_rate_estimator __rcu **rate_est)
 	est = unrcu_pointer(xchg(rate_est, NULL));
 	if (est) {
 		timer_shutdown_sync(&est->timer);
-		kfree_rcu(est, rcu);
+		__unsafe {
+			kfree_rcu(est, rcu);
+		}
 	}
 }
 EXPORT_SYMBOL(gen_kill_estimator);

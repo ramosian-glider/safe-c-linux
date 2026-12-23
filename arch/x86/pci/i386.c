@@ -55,7 +55,7 @@ static DEFINE_SPINLOCK(pcibios_fwaddrmap_lock);
 static bool pcibios_fw_addr_done;
 
 /* Must be called with 'pcibios_fwaddrmap_lock' lock held. */
-static struct pcibios_fwaddrmap *pcibios_fwaddrmap_lookup(struct pci_dev *dev)
+static struct pcibios_fwaddrmap *__safec_nullable pcibios_fwaddrmap_lookup(struct pci_dev *dev)
 {
 	struct pcibios_fwaddrmap *map;
 
@@ -156,7 +156,9 @@ pcibios_align_resource(void *data, const struct resource *res,
 		       const struct resource *empty_res,
 		       resource_size_t size, resource_size_t align)
 {
-	struct pci_dev *dev = data;
+	struct pci_dev *__single dev;
+
+	__unsafe { dev = data; }
 	resource_size_t start = res->start;
 
 	if (res->flags & IORESOURCE_IO) {

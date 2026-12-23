@@ -23,12 +23,12 @@ DEFINE_STATIC_KEY_FALSE(housekeeping_overridden);
 EXPORT_SYMBOL_GPL(housekeeping_overridden);
 
 struct housekeeping {
-	struct cpumask __rcu *cpumasks[HK_TYPE_MAX];
+	struct cpumask __rcu *_Unchecked cpumasks[HK_TYPE_MAX];
 	unsigned long flags;
 };
 
-static struct housekeeping housekeeping;
-static __initdata LLIST_HEAD(memblock_freelist);
+__unsafe static struct housekeeping housekeeping;
+__unsafe static __initdata LLIST_HEAD(memblock_freelist);
 
 bool housekeeping_enabled(enum hk_type type)
 {
@@ -57,13 +57,13 @@ static bool housekeeping_dereference_check(enum hk_type type)
 	return true;
 }
 
-static inline struct cpumask *housekeeping_cpumask_dereference(enum hk_type type)
+__unsafe static inline struct cpumask *housekeeping_cpumask_dereference(enum hk_type type)
 {
 	return rcu_dereference_all_check(housekeeping.cpumasks[type],
 					 housekeeping_dereference_check(type));
 }
 
-const struct cpumask *housekeeping_cpumask(enum hk_type type)
+__unsafe const struct cpumask *housekeeping_cpumask(enum hk_type type)
 {
 	const struct cpumask *mask = NULL;
 
@@ -77,7 +77,7 @@ const struct cpumask *housekeeping_cpumask(enum hk_type type)
 }
 EXPORT_SYMBOL_GPL(housekeeping_cpumask);
 
-int housekeeping_any_cpu(enum hk_type type)
+__unsafe int housekeeping_any_cpu(enum hk_type type)
 {
 	int cpu;
 
@@ -103,7 +103,7 @@ int housekeeping_any_cpu(enum hk_type type)
 }
 EXPORT_SYMBOL_GPL(housekeeping_any_cpu);
 
-void housekeeping_affine(struct task_struct *t, enum hk_type type)
+__unsafe void housekeeping_affine(struct task_struct *t, enum hk_type type)
 {
 	if (static_branch_unlikely(&housekeeping_overridden))
 		if (housekeeping.flags & BIT(type))
@@ -111,7 +111,7 @@ void housekeeping_affine(struct task_struct *t, enum hk_type type)
 }
 EXPORT_SYMBOL_GPL(housekeeping_affine);
 
-bool housekeeping_test_cpu(int cpu, enum hk_type type)
+__unsafe bool housekeeping_test_cpu(int cpu, enum hk_type type)
 {
 	if (static_branch_unlikely(&housekeeping_overridden) &&
 	    READ_ONCE(housekeeping.flags) & BIT(type))
@@ -120,7 +120,8 @@ bool housekeeping_test_cpu(int cpu, enum hk_type type)
 }
 EXPORT_SYMBOL_GPL(housekeeping_test_cpu);
 
-void __init housekeeping_set_cpu(int cpu, enum hk_type type)
+__unsafe static __always_inline void
+__housekeeping_set_cpu_body(int cpu, enum hk_type type)
 {
 	/* Only CPU setting of HK_TYPE_KERNEL_NOISE is currently supported */
 	if (type != HK_TYPE_KERNEL_NOISE)
@@ -131,7 +132,12 @@ void __init housekeeping_set_cpu(int cpu, enum hk_type type)
 		cpumask_set_cpu(cpu, housekeeping_cpumask_dereference(type));
 }
 
-int housekeeping_update(struct cpumask *isol_mask)
+void __init housekeeping_set_cpu(int cpu, enum hk_type type)
+{
+	__housekeeping_set_cpu_body(cpu, type);
+}
+
+__unsafe int housekeeping_update(struct cpumask *isol_mask)
 {
 	struct cpumask *trial, *old = NULL;
 	int err;
@@ -175,7 +181,7 @@ int housekeeping_update(struct cpumask *isol_mask)
 	return 0;
 }
 
-void __init housekeeping_init(void)
+__unsafe static __always_inline void __housekeeping_init_body(void)
 {
 	enum hk_type type;
 
@@ -206,7 +212,12 @@ void __init housekeeping_init(void)
 	}
 }
 
-static int __init housekeeping_late_init(void)
+void __init housekeeping_init(void)
+{
+	__housekeeping_init_body();
+}
+
+__unsafe static __always_inline int __housekeeping_late_init_body(void)
 {
 	struct llist_node *llnode, *pos, *t;
 
@@ -216,18 +227,39 @@ static int __init housekeeping_late_init(void)
 		memblock_free(pos, cpumask_size());
 	return 0;
 }
+
+static int __init housekeeping_late_init(void)
+{
+	return __housekeeping_late_init_body();
+}
 pure_initcall(housekeeping_late_init);
 
-static void __init housekeeping_setup_type(enum hk_type type,
-					   cpumask_var_t housekeeping_staging)
+#ifdef __SAFE_C__
+#define __HK_SINGLE __single
+#define __HK_UNSAFE_IDX __unsafe_indexable
+#else
+#define __HK_SINGLE
+#define __HK_UNSAFE_IDX
+#endif
+
+__unsafe static __always_inline void
+__housekeeping_setup_type_body(enum hk_type type,
+			       cpumask_var_t housekeeping_staging)
 {
-	struct cpumask *mask = memblock_alloc_or_panic(cpumask_size(), SMP_CACHE_BYTES);
+	struct cpumask *__HK_SINGLE mask = memblock_alloc_or_panic(cpumask_size(), SMP_CACHE_BYTES);
 
 	cpumask_copy(mask, housekeeping_staging);
 	RCU_INIT_POINTER(housekeeping.cpumasks[type], mask);
 }
 
-static int __init housekeeping_setup(char *str, unsigned long flags)
+static void __init housekeeping_setup_type(enum hk_type type,
+					   cpumask_var_t housekeeping_staging)
+{
+	__housekeeping_setup_type_body(type, housekeeping_staging);
+}
+
+__unsafe static __always_inline int
+__housekeeping_setup_body(char *str, unsigned long flags)
 {
 	cpumask_var_t non_housekeeping_mask, housekeeping_staging;
 	unsigned int first_cpu;
@@ -326,6 +358,11 @@ free_non_housekeeping_mask:
 	return err;
 }
 
+static int __init housekeeping_setup(char *str, unsigned long flags)
+{
+	return __housekeeping_setup_body(str, flags);
+}
+
 static int __init housekeeping_nohz_full_setup(char *str)
 {
 	unsigned long flags;
@@ -336,31 +373,32 @@ static int __init housekeeping_nohz_full_setup(char *str)
 }
 __setup("nohz_full=", housekeeping_nohz_full_setup);
 
-static int __init housekeeping_isolcpus_setup(char *str)
+__unsafe static __always_inline int __housekeeping_isolcpus_setup_body(char *str)
 {
 	unsigned long flags = 0;
 	bool illegal = false;
-	char *par;
+	char *__HK_UNSAFE_IDX s = str;
+	char *__HK_UNSAFE_IDX par;
 	int len;
 
-	while (isalpha(*str)) {
+	while (isalpha(*s)) {
 		/*
 		 * isolcpus=nohz is equivalent to nohz_full.
 		 */
-		if (!strncmp(str, "nohz,", 5)) {
-			str += 5;
+		if (!strncmp(s, "nohz,", 5)) {
+			s += 5;
 			flags |= HK_FLAG_KERNEL_NOISE;
 			continue;
 		}
 
-		if (!strncmp(str, "domain,", 7)) {
-			str += 7;
+		if (!strncmp(s, "domain,", 7)) {
+			s += 7;
 			flags |= HK_FLAG_DOMAIN | HK_FLAG_DOMAIN_BOOT;
 			continue;
 		}
 
-		if (!strncmp(str, "managed_irq,", 12)) {
-			str += 12;
+		if (!strncmp(s, "managed_irq,", 12)) {
+			s += 12;
 			flags |= HK_FLAG_MANAGED_IRQ;
 			continue;
 		}
@@ -369,8 +407,8 @@ static int __init housekeeping_isolcpus_setup(char *str)
 		 * Skip unknown sub-parameter and validate that it is not
 		 * containing an invalid character.
 		 */
-		for (par = str, len = 0; *str && *str != ','; str++, len++) {
-			if (!isalpha(*str) && *str != '_')
+		for (par = s, len = 0; *s && *s != ','; s++, len++) {
+			if (!isalpha(*s) && *s != '_')
 				illegal = true;
 		}
 
@@ -380,13 +418,18 @@ static int __init housekeeping_isolcpus_setup(char *str)
 		}
 
 		pr_info("isolcpus: Skipped unknown flag %.*s\n", len, par);
-		str++;
+		s++;
 	}
 
 	/* Default behaviour for isolcpus without flags */
 	if (!flags)
 		flags |= HK_FLAG_DOMAIN | HK_FLAG_DOMAIN_BOOT;
 
-	return housekeeping_setup(str, flags);
+	return __housekeeping_setup_body(__unsafe_forge_single(char *, s), flags);
+}
+
+static int __init housekeeping_isolcpus_setup(char *str)
+{
+	return __housekeeping_isolcpus_setup_body(str);
 }
 __setup("isolcpus=", housekeeping_isolcpus_setup);

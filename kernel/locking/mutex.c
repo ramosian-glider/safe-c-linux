@@ -467,11 +467,14 @@ EXPORT_SYMBOL(mutex_lock);
 /*
  * Trylock variant that returns the owning task on failure.
  */
-static inline struct task_struct *__mutex_trylock_or_owner(struct mutex *lock)
+static inline struct task_struct *__safec_nullable __mutex_trylock_or_owner(struct mutex *lock)
 {
 	return __mutex_trylock_common(lock, false);
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline
 bool ww_mutex_spin_on_owner(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
 			    struct mutex_waiter *waiter)
@@ -589,6 +592,14 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
 	return retval;
 }
 
+__unsafe static __always_inline bool
+__safec_mutex_spin_on_owner(struct mutex *lock, struct task_struct *owner,
+			    struct ww_acquire_ctx *__safec_nullable ww_ctx,
+			    struct mutex_waiter *__safec_nullable waiter)
+{
+	return mutex_spin_on_owner(lock, owner, ww_ctx, waiter);
+}
+
 /*
  * Optimistic spinning.
  *
@@ -610,6 +621,9 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
  * with the spinner at the head of the OSQ, if present, until the owner is
  * changed to itself.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static __always_inline bool
 mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullable ww_ctx,
 		      struct mutex_waiter *__safec_nullable waiter)
@@ -646,7 +660,7 @@ mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullabl
 		 * There's an owner, wait for it to either
 		 * release the lock or go to sleep.
 		 */
-		if (!mutex_spin_on_owner(lock, owner, ww_ctx, waiter))
+		if (!__safec_mutex_spin_on_owner(lock, owner, ww_ctx, waiter))
 			goto fail_unlock;
 
 		/*
@@ -686,6 +700,9 @@ fail:
 	return false;
 }
 #else
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static __always_inline bool
 mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullable ww_ctx,
 		      struct mutex_waiter *__safec_nullable waiter)

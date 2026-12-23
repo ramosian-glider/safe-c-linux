@@ -85,12 +85,17 @@ struct fcoe_fc_els_lesb {
  */
 static inline void fc_fcoe_set_mac(u8 *mac, u8 *did)
 {
-	mac[0] = (u8) (FC_FCOE_OUI >> 16);
-	mac[1] = (u8) (FC_FCOE_OUI >> 8);
-	mac[2] = (u8) FC_FCOE_OUI;
-	mac[3] = did[0];
-	mac[4] = did[1];
-	mac[5] = did[2];
+	__unsafe {
+		u8 *__unsafe_indexable m = mac;
+		u8 *__unsafe_indexable d = did;
+
+		m[0] = (u8) (FC_FCOE_OUI >> 16);
+		m[1] = (u8) (FC_FCOE_OUI >> 8);
+		m[2] = (u8) FC_FCOE_OUI;
+		m[3] = d[0];
+		m[4] = d[1];
+		m[5] = d[2];
+	}
 }
 
 #endif /* _FC_FCOE_H_ */

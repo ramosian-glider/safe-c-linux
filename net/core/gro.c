@@ -89,7 +89,7 @@ void dev_remove_offload(struct packet_offload *po)
 EXPORT_SYMBOL(dev_remove_offload);
 
 
-int skb_gro_receive(struct sk_buff *p, struct sk_buff *skb)
+__unsafe int skb_gro_receive(struct sk_buff *p, struct sk_buff *skb)
 {
 	struct skb_shared_info *pinfo, *skbinfo = skb_shinfo(skb);
 	unsigned int offset = skb_gro_offset(skb);
@@ -231,7 +231,7 @@ done:
 	return 0;
 }
 
-int skb_gro_receive_list(struct sk_buff *p, struct sk_buff *skb)
+__unsafe int skb_gro_receive_list(struct sk_buff *p, struct sk_buff *skb)
 {
 	/* make sure to check flush flag and to not merge */
 	if (unlikely(p->len + skb->len >= 65536 ||
@@ -275,7 +275,7 @@ int skb_gro_receive_list(struct sk_buff *p, struct sk_buff *skb)
 	return 0;
 }
 
-static void gro_complete(struct gro_node *gro, struct sk_buff *skb)
+__unsafe static void gro_complete(struct gro_node *gro, struct sk_buff *skb)
 {
 	struct list_head *head = &net_hotdata.offload_base;
 	struct packet_offload *ptype;
@@ -313,7 +313,7 @@ out:
 	gro_normal_one(gro, skb, NAPI_GRO_CB(skb)->count);
 }
 
-static void __gro_flush_chain(struct gro_node *gro, u32 index, bool flush_old)
+__unsafe static void __gro_flush_chain(struct gro_node *gro, u32 index, bool flush_old)
 {
 	struct list_head *head = &gro->hash[index].list;
 	struct sk_buff *skb, *p;
@@ -366,7 +366,7 @@ static unsigned long gro_list_prepare_tc_ext(const struct sk_buff *skb,
 	return diffs;
 }
 
-static void gro_list_prepare(const struct list_head *head,
+__unsafe static void gro_list_prepare(const struct list_head *head,
 			     const struct sk_buff *skb)
 {
 	unsigned int maclen = skb->dev->hard_header_len;
@@ -411,7 +411,7 @@ static void gro_list_prepare(const struct list_head *head,
 	}
 }
 
-static inline void skb_gro_reset_offset(struct sk_buff *skb, u32 nhoff)
+__unsafe static inline void skb_gro_reset_offset(struct sk_buff *skb, u32 nhoff)
 {
 	const struct skb_shared_info *pinfo;
 	const skb_frag_t *frag0;
@@ -439,7 +439,7 @@ static inline void skb_gro_reset_offset(struct sk_buff *skb, u32 nhoff)
 	}
 }
 
-static void gro_pull_from_frag0(struct sk_buff *skb, int grow)
+__unsafe static void gro_pull_from_frag0(struct sk_buff *skb, int grow)
 {
 	struct skb_shared_info *pinfo = skb_shinfo(skb);
 
@@ -460,7 +460,7 @@ static void gro_pull_from_frag0(struct sk_buff *skb, int grow)
 	}
 }
 
-static bool gro_try_pull_from_frag0(struct sk_buff *skb)
+__unsafe static bool gro_try_pull_from_frag0(struct sk_buff *skb)
 {
 	int grow = skb_gro_offset(skb) - skb_headlen(skb);
 
@@ -475,7 +475,7 @@ static bool gro_try_pull_from_frag0(struct sk_buff *skb)
 	return pskb_may_pull(skb, skb_gro_offset(skb));
 }
 
-static void gro_flush_oldest(struct gro_node *gro, struct list_head *head)
+__unsafe static void gro_flush_oldest(struct gro_node *gro, struct list_head *head)
 {
 	struct sk_buff *oldest;
 
@@ -494,7 +494,7 @@ static void gro_flush_oldest(struct gro_node *gro, struct list_head *head)
 	gro_complete(gro, oldest);
 }
 
-static enum gro_result dev_gro_receive(struct gro_node *gro,
+__unsafe static enum gro_result dev_gro_receive(struct gro_node *gro,
 				       struct sk_buff *skb)
 {
 	u32 bucket = skb_get_hash_raw(skb) & (GRO_HASH_BUCKETS - 1);
@@ -607,7 +607,7 @@ normal:
 	goto ok;
 }
 
-struct packet_offload *gro_find_receive_by_type(__be16 type)
+__unsafe struct packet_offload *gro_find_receive_by_type(__be16 type)
 {
 	struct list_head *offload_head = &net_hotdata.offload_base;
 	struct packet_offload *ptype;
@@ -621,7 +621,7 @@ struct packet_offload *gro_find_receive_by_type(__be16 type)
 }
 EXPORT_SYMBOL(gro_find_receive_by_type);
 
-struct packet_offload *gro_find_complete_by_type(__be16 type)
+__unsafe struct packet_offload *gro_find_complete_by_type(__be16 type)
 {
 	struct list_head *offload_head = &net_hotdata.offload_base;
 	struct packet_offload *ptype;
@@ -635,7 +635,7 @@ struct packet_offload *gro_find_complete_by_type(__be16 type)
 }
 EXPORT_SYMBOL(gro_find_complete_by_type);
 
-static gro_result_t gro_skb_finish(struct gro_node *gro, struct sk_buff *skb,
+__unsafe static gro_result_t gro_skb_finish(struct gro_node *gro, struct sk_buff *skb,
 				   gro_result_t ret)
 {
 	switch (ret) {
@@ -677,7 +677,7 @@ gro_result_t gro_receive_skb(struct gro_node *gro, struct sk_buff *skb)
 }
 EXPORT_SYMBOL(gro_receive_skb);
 
-static void napi_reuse_skb(struct napi_struct *napi, struct sk_buff *skb)
+__unsafe static void napi_reuse_skb(struct napi_struct *napi, struct sk_buff *skb)
 {
 	struct skb_shared_info *shinfo;
 
@@ -728,7 +728,7 @@ struct sk_buff *napi_get_frags(struct napi_struct *napi)
 }
 EXPORT_SYMBOL(napi_get_frags);
 
-static gro_result_t napi_frags_finish(struct napi_struct *napi,
+__unsafe static gro_result_t napi_frags_finish(struct napi_struct *napi,
 				      struct sk_buff *skb,
 				      gro_result_t ret)
 {
@@ -760,10 +760,10 @@ static gro_result_t napi_frags_finish(struct napi_struct *napi,
  * Drivers could call both napi_gro_frags() and napi_gro_receive()
  * We copy ethernet header into skb->data to have a common layout.
  */
-static struct sk_buff *napi_frags_skb(struct napi_struct *napi)
+__unsafe static struct sk_buff *__safec_nullable napi_frags_skb(struct napi_struct *napi)
 {
 	struct sk_buff *skb = napi->skb;
-	const struct ethhdr *eth;
+	const struct ethhdr *__single eth;
 	unsigned int hlen = sizeof(*eth);
 
 	napi->skb = NULL;
@@ -785,7 +785,14 @@ static struct sk_buff *napi_frags_skb(struct napi_struct *napi)
 		if (NAPI_GRO_CB(skb)->frag0 != skb->data)
 			gro_pull_from_frag0(skb, hlen);
 
-		NAPI_GRO_CB(skb)->frag0 += hlen;
+		{
+			unsigned char *__unsafe_indexable f0;
+			__unsafe {
+				f0 = NAPI_GRO_CB(skb)->frag0;
+				NAPI_GRO_CB(skb)->frag0 =
+					__unsafe_forge_single(void *, f0 + hlen);
+			}
+		}
 		NAPI_GRO_CB(skb)->frag0_len -= hlen;
 	}
 	__skb_pull(skb, hlen);
@@ -800,7 +807,7 @@ static struct sk_buff *napi_frags_skb(struct napi_struct *napi)
 	return skb;
 }
 
-gro_result_t napi_gro_frags(struct napi_struct *napi)
+__unsafe gro_result_t napi_gro_frags(struct napi_struct *napi)
 {
 	gro_result_t ret;
 	struct sk_buff *skb = napi_frags_skb(napi);
@@ -817,7 +824,7 @@ EXPORT_SYMBOL(napi_gro_frags);
 /* Compute the checksum from gro_offset and return the folded value
  * after adding in any pseudo checksum.
  */
-__sum16 __skb_gro_checksum_complete(struct sk_buff *skb)
+__unsafe __sum16 __skb_gro_checksum_complete(struct sk_buff *skb)
 {
 	__wsum wsum;
 	__sum16 sum;
@@ -854,7 +861,7 @@ void gro_init(struct gro_node *gro)
 	gro->rx_count = 0;
 }
 
-void gro_cleanup(struct gro_node *gro)
+__unsafe void gro_cleanup(struct gro_node *gro)
 {
 	struct sk_buff *skb, *n;
 

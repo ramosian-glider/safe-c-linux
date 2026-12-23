@@ -75,7 +75,7 @@ void pci_bus_add_resource(struct pci_bus *bus, struct resource *res)
 	list_add_tail(&bus_res->list, &bus->resources);
 }
 
-struct resource *pci_bus_resource_n(const struct pci_bus *bus, int n)
+struct resource *__safec_nullable pci_bus_resource_n(const struct pci_bus *bus, int n)
 {
 	struct pci_bus_resource *bus_res;
 
@@ -98,7 +98,9 @@ void pci_bus_remove_resource(struct pci_bus *bus, struct resource *res)
 
 	for (i = 0; i < PCI_BRIDGE_RESOURCE_NUM; i++) {
 		if (bus->resource[i] == res) {
-			bus->resource[i] = NULL;
+			__unsafe {
+				bus->resource[i] = NULL;
+			}
 			return;
 		}
 	}
@@ -117,8 +119,11 @@ void pci_bus_remove_resources(struct pci_bus *bus)
 	int i;
 	struct pci_bus_resource *bus_res, *tmp;
 
-	for (i = 0; i < PCI_BRIDGE_RESOURCE_NUM; i++)
-		bus->resource[i] = NULL;
+	for (i = 0; i < PCI_BRIDGE_RESOURCE_NUM; i++) {
+		__unsafe {
+			bus->resource[i] = NULL;
+		}
+	}
 
 	list_for_each_entry_safe(bus_res, tmp, &bus->resources, list) {
 		list_del(&bus_res->list);
@@ -219,7 +224,9 @@ static int pci_bus_alloc_from_region(struct pci_bus *bus, struct resource *res,
 		    !(res->flags & IORESOURCE_PREFETCH))
 			continue;
 
-		avail = *r;
+		__unsafe {
+			avail = *r;
+		}
 		pci_clip_resource_to_region(bus, &avail, region);
 
 		/*
@@ -299,7 +306,11 @@ bool pci_bus_clip_resource(struct pci_dev *dev, int idx)
 {
 	struct pci_bus *bus = dev->bus;
 	struct resource *res = &dev->resource[idx];
-	struct resource orig_res = *res;
+	struct resource orig_res;
+
+	__unsafe {
+		orig_res = *res;
+	}
 	struct resource *r;
 
 	pci_bus_for_each_resource(bus, r) {
@@ -405,8 +416,9 @@ void pci_bus_add_devices(const struct pci_bus *bus)
 }
 EXPORT_SYMBOL(pci_bus_add_devices);
 
-static int __pci_walk_bus(struct pci_bus *top, int (*cb)(struct pci_dev *, void *),
-			  void *userdata)
+static int __pci_walk_bus(struct pci_bus *top,
+			  int (*cb)(struct pci_dev *, void *__safec_nullable),
+			  void *__safec_nullable userdata)
 {
 	struct pci_dev *dev;
 	int ret = 0;
@@ -458,7 +470,9 @@ static int __pci_walk_bus_reverse(struct pci_bus *top,
  *  We check the return of @cb each time. If it returns anything
  *  other than 0, we break out.
  */
-void pci_walk_bus(struct pci_bus *top, int (*cb)(struct pci_dev *, void *), void *userdata)
+void pci_walk_bus(struct pci_bus *top,
+		  int (*cb)(struct pci_dev *, void *__safec_nullable),
+		  void *__safec_nullable userdata)
 {
 	down_read(&pci_bus_sem);
 	__pci_walk_bus(top, cb, userdata);

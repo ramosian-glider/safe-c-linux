@@ -37,7 +37,7 @@ struct mb_cache_entry {
 	u64			e_value;
 };
 
-struct mb_cache *mb_cache_create(int bucket_bits);
+struct mb_cache *__safec_nullable mb_cache_create(int bucket_bits);
 void mb_cache_destroy(struct mb_cache *cache);
 
 int mb_cache_entry_create(struct mb_cache *cache, gfp_t mask, u32 key,
@@ -58,13 +58,13 @@ static inline void mb_cache_entry_put(struct mb_cache *cache,
 	__mb_cache_entry_free(cache, entry);
 }
 
-struct mb_cache_entry *mb_cache_entry_delete_or_get(struct mb_cache *cache,
+struct mb_cache_entry *__safec_nullable mb_cache_entry_delete_or_get(struct mb_cache *cache,
 						    u32 key, u64 value);
-struct mb_cache_entry *mb_cache_entry_get(struct mb_cache *cache, u32 key,
+struct mb_cache_entry *__safec_nullable mb_cache_entry_get(struct mb_cache *cache, u32 key,
 					  u64 value);
-struct mb_cache_entry *mb_cache_entry_find_first(struct mb_cache *cache,
+struct mb_cache_entry *__safec_nullable mb_cache_entry_find_first(struct mb_cache *cache,
 						 u32 key);
-struct mb_cache_entry *mb_cache_entry_find_next(struct mb_cache *cache,
+struct mb_cache_entry *__safec_nullable mb_cache_entry_find_next(struct mb_cache *cache,
 						struct mb_cache_entry *entry);
 void mb_cache_entry_touch(struct mb_cache *cache,
 			  struct mb_cache_entry *entry);

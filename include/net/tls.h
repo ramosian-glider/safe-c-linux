@@ -378,25 +378,33 @@ static inline struct tls_context *tls_get_ctx(const struct sock *sk)
 	/* Use RCU on icsk_ulp_data only for sock diag code,
 	 * TLS data path doesn't need rcu_dereference().
 	 */
-	return (__force void *)icsk->icsk_ulp_data;
+	__unsafe {
+		return (__force void *)icsk->icsk_ulp_data;
+	}
 }
 
 static inline struct tls_sw_context_rx *tls_sw_ctx_rx(
 		const struct tls_context *tls_ctx)
 {
-	return (struct tls_sw_context_rx *)tls_ctx->priv_ctx_rx;
+	__unsafe {
+		return (struct tls_sw_context_rx *)tls_ctx->priv_ctx_rx;
+	}
 }
 
 static inline struct tls_sw_context_tx *tls_sw_ctx_tx(
 		const struct tls_context *tls_ctx)
 {
-	return (struct tls_sw_context_tx *)tls_ctx->priv_ctx_tx;
+	__unsafe {
+		return (struct tls_sw_context_tx *)tls_ctx->priv_ctx_tx;
+	}
 }
 
 static inline struct tls_offload_context_tx *
 tls_offload_ctx_tx(const struct tls_context *tls_ctx)
 {
-	return (struct tls_offload_context_tx *)tls_ctx->priv_ctx_tx;
+	__unsafe {
+		return (struct tls_offload_context_tx *)tls_ctx->priv_ctx_tx;
+	}
 }
 
 static inline bool tls_sw_has_ctx_tx(const struct sock *sk)
@@ -428,7 +436,9 @@ static inline bool tls_sw_has_ctx_rx(const struct sock *sk)
 static inline struct tls_offload_context_rx *
 tls_offload_ctx_rx(const struct tls_context *tls_ctx)
 {
-	return (struct tls_offload_context_rx *)tls_ctx->priv_ctx_rx;
+	__unsafe {
+		return (struct tls_offload_context_rx *)tls_ctx->priv_ctx_rx;
+	}
 }
 
 static inline void *__tls_driver_ctx(struct tls_context *tls_ctx,
@@ -454,7 +464,9 @@ static inline void tls_offload_rx_resync_request(struct sock *sk, __be32 seq)
 	struct tls_context *tls_ctx = tls_get_ctx(sk);
 	struct tls_offload_context_rx *rx_ctx = tls_offload_ctx_rx(tls_ctx);
 
-	atomic64_set(&rx_ctx->resync_req, ((u64)ntohl(seq) << 32) | RESYNC_REQ);
+	__unsafe {
+		atomic64_set(&rx_ctx->resync_req, ((u64)ntohl(seq) << 32) | RESYNC_REQ);
+	}
 }
 
 /* Log all TLS record header TCP sequences in [seq, seq+len] */

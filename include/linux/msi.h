@@ -300,29 +300,29 @@ struct msi_domain_info;
  * special case XEN all over the place.
  */
 struct msi_domain_ops {
-	irq_hw_number_t	(*get_hwirq)(struct msi_domain_info *info,
+	irq_hw_number_t	(*__safec_nullable get_hwirq)(struct msi_domain_info *info,
 				     msi_alloc_info_t *arg);
-	int		(*msi_init)(struct irq_domain *domain,
+	int		(*__safec_nullable msi_init)(struct irq_domain *domain,
 				    struct msi_domain_info *info,
 				    unsigned int virq, irq_hw_number_t hwirq,
 				    msi_alloc_info_t *arg);
-	void		(*msi_free)(struct irq_domain *domain,
+	void		(*__safec_nullable msi_free)(struct irq_domain *domain,
 				    struct msi_domain_info *info,
 				    unsigned int virq);
-	int		(*msi_prepare)(struct irq_domain *domain,
+	int		(*__safec_nullable msi_prepare)(struct irq_domain *domain,
 				       struct device *dev, int nvec,
 				       msi_alloc_info_t *arg);
-	void		(*msi_teardown)(struct irq_domain *domain,
+	void		(*__safec_nullable msi_teardown)(struct irq_domain *domain,
 					msi_alloc_info_t *arg);
-	void		(*prepare_desc)(struct irq_domain *domain, msi_alloc_info_t *arg,
+	void		(*__safec_nullable prepare_desc)(struct irq_domain *domain, msi_alloc_info_t *arg,
 					struct msi_desc *desc);
-	void		(*set_desc)(msi_alloc_info_t *arg,
+	void		(*__safec_nullable set_desc)(msi_alloc_info_t *arg,
 				    struct msi_desc *desc);
-	int		(*domain_alloc_irqs)(struct irq_domain *domain,
+	int		(*__safec_nullable domain_alloc_irqs)(struct irq_domain *domain,
 					     struct device *dev, int nvec);
-	void		(*domain_free_irqs)(struct irq_domain *domain,
+	void		(*__safec_nullable domain_free_irqs)(struct irq_domain *domain,
 					    struct device *dev);
-	int		(*msi_translate)(struct irq_domain *domain, struct irq_fwspec *fwspec,
+	int		(*__safec_nullable msi_translate)(struct irq_domain *domain, struct irq_fwspec *fwspec,
 					 irq_hw_number_t *hwirq, unsigned int *type);
 };
 
@@ -493,8 +493,9 @@ struct irq_domain *msi_create_parent_irq_domain(struct irq_domain_info *info,
 
 bool msi_create_device_irq_domain(struct device *dev, unsigned int domid,
 				  const struct msi_domain_template *template,
-				  unsigned int hwsize, void *domain_data,
-				  void *chip_data);
+				  unsigned int hwsize,
+				  void *__safec_nullable domain_data,
+				  void *__safec_nullable chip_data);
 void msi_remove_device_irq_domain(struct device *dev, unsigned int domid);
 
 bool msi_match_device_irq_domain(struct device *dev, unsigned int domid,

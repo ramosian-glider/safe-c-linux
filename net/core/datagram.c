@@ -149,12 +149,16 @@ static struct sk_buff *skb_set_peeked(struct sk_buff *skb)
 
 	nskb = skb_clone(skb, GFP_ATOMIC);
 	if (!nskb)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
-	skb->prev->next = nskb;
-	skb->next->prev = nskb;
-	nskb->prev = skb->prev;
-	nskb->next = skb->next;
+	__unsafe {
+		skb->prev->next = nskb;
+		skb->next->prev = nskb;
+		nskb->prev = skb->prev;
+		nskb->next = skb->next;
+	}
 
 	consume_skb(skb);
 	skb = nskb;
@@ -179,7 +183,9 @@ struct sk_buff *__skb_try_recv_from_queue(struct sk_buff_head *queue,
 		_off = *off;
 	}
 
-	*last = queue->prev;
+	__unsafe {
+		*last = queue->prev;
+	}
 	skb_queue_walk(queue, skb) {
 		if (flags & MSG_PEEK) {
 			if (peek_at_off && _off >= skb->len &&
@@ -191,7 +197,9 @@ struct sk_buff *__skb_try_recv_from_queue(struct sk_buff_head *queue,
 				skb = skb_set_peeked(skb);
 				if (IS_ERR(skb)) {
 					*err = PTR_ERR(skb);
-					return NULL;
+					__unsafe {
+						return NULL;
+					}
 				}
 			}
 			refcount_inc(&skb->users);
@@ -201,7 +209,9 @@ struct sk_buff *__skb_try_recv_from_queue(struct sk_buff_head *queue,
 		*off = _off;
 		return skb;
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 /**
@@ -280,7 +290,9 @@ struct sk_buff *__skb_try_recv_datagram(struct sock *sk,
 
 no_packet:
 	*err = error;
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(__skb_try_recv_datagram);
 
@@ -288,7 +300,7 @@ struct sk_buff *__skb_recv_datagram(struct sock *sk,
 				    struct sk_buff_head *sk_queue,
 				    unsigned int flags, int *off, int *err)
 {
-	struct sk_buff *skb, *last;
+	struct sk_buff *skb, *__single last;
 	long timeo;
 
 	timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
@@ -305,7 +317,9 @@ struct sk_buff *__skb_recv_datagram(struct sock *sk,
 		 !__skb_wait_for_more_packets(sk, sk_queue, err,
 					      &timeo, last));
 
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL(__skb_recv_datagram);
 
@@ -335,13 +349,15 @@ int __sk_queue_drop_skb(struct sock *sk, struct sk_buff_head *sk_queue,
 	if (flags & MSG_PEEK) {
 		err = -ENOENT;
 		spin_lock_bh(&sk_queue->lock);
-		if (skb->next) {
-			__skb_unlink(skb, sk_queue);
-			refcount_dec(&skb->users);
-			if (destructor)
-				destructor(sk, skb);
-			err = 0;
+		__unsafe {
+			if (skb->next) {
+				__skb_unlink(skb, sk_queue);
+				refcount_dec(&skb->users);
+			}
 		}
+		if (destructor)
+			destructor(sk, skb);
+		err = 0;
 		spin_unlock_bh(&sk_queue->lock);
 	}
 
@@ -399,8 +415,13 @@ static int __skb_datagram_iter(const struct sk_buff *skb, int offset,
 	if (copy > 0) {
 		if (copy > len)
 			copy = len;
-		n = INDIRECT_CALL_1(cb, simple_copy_to_iter,
-				    skb->data + offset, copy, data, to);
+		__unsafe {
+			unsigned char *__unsafe_indexable d = (unsigned char *__unsafe_indexable)skb->data;
+
+			n = INDIRECT_CALL_1(cb, simple_copy_to_iter,
+					    __unsafe_forge_single(void *, d + offset),
+					    copy, data, to);
+		}
 		offset += n;
 		if (n != copy)
 			goto short_copy;
@@ -431,7 +452,9 @@ static int __skb_datagram_iter(const struct sk_buff *skb, int offset,
 			skb_frag_foreach_page(frag,
 					      skb_frag_off(frag) + offset - start,
 					      copy, p, p_off, p_len, copied) {
-				vaddr = kmap_local_page(p);
+				__unsafe {
+					vaddr = kmap_local_page(p);
+				}
 				n += INDIRECT_CALL_1(cb, simple_copy_to_iter,
 					vaddr + p_off, p_len, data, to);
 				kunmap_local(vaddr);
@@ -532,8 +555,10 @@ int skb_copy_datagram_iter(const struct sk_buff *skb, int offset,
 			   struct iov_iter *to, int len)
 {
 	trace_skb_copy_datagram_iovec(skb, len);
-	return __skb_datagram_iter(skb, offset, to, len, false,
-			simple_copy_to_iter, NULL);
+	__unsafe {
+		return __skb_datagram_iter(skb, offset, to, len, false,
+				simple_copy_to_iter, NULL);
+	}
 }
 EXPORT_SYMBOL(skb_copy_datagram_iter);
 
@@ -558,8 +583,13 @@ int skb_copy_datagram_from_iter(struct sk_buff *skb, int offset,
 	if (copy > 0) {
 		if (copy > len)
 			copy = len;
-		if (copy_from_iter(skb->data + offset, copy, from) != copy)
-			goto fault;
+		__unsafe {
+			unsigned char *__unsafe_indexable d = (unsigned char *__unsafe_indexable)skb->data;
+
+			if (copy_from_iter(__unsafe_forge_single(void *, d + offset),
+					   copy, from) != copy)
+				goto fault;
+		}
 		if ((len -= copy) == 0)
 			return 0;
 		offset += copy;
@@ -578,9 +608,11 @@ int skb_copy_datagram_from_iter(struct sk_buff *skb, int offset,
 
 			if (copy > len)
 				copy = len;
-			copied = copy_page_from_iter(skb_frag_page(frag),
-					  skb_frag_off(frag) + offset - start,
-					  copy, from);
+			__unsafe {
+				copied = copy_page_from_iter(skb_frag_page(frag),
+						  skb_frag_off(frag) + offset - start,
+						  copy, from);
+			}
 			if (copied != copy)
 				goto fault;
 
@@ -692,13 +724,17 @@ int zerocopy_fill_skb_from_iter(struct sk_buff *skb,
 				}
 			}
 			if (refs) {
-				page_ref_sub(last_head, refs);
+				__unsafe {
+					page_ref_sub(last_head, refs);
+				}
 				refs = 0;
 			}
 			skb_fill_page_desc_noacc(skb, frag++, head, start, size);
 		}
 		if (refs)
-			page_ref_sub(last_head, refs);
+			__unsafe {
+				page_ref_sub(last_head, refs);
+			}
 	}
 	return 0;
 }
@@ -800,9 +836,16 @@ static __always_inline
 size_t copy_to_user_iter_csum(void __user *iter_to, size_t progress,
 			      size_t len, void *from, void *priv2)
 {
-	__wsum next, *csum = priv2;
+	__wsum next, *__single csum;
 
-	next = csum_and_copy_to_user(from + progress, iter_to, len);
+	__unsafe {
+		const unsigned char *__unsafe_indexable f =
+			(const unsigned char *__unsafe_indexable)from;
+
+		csum = priv2;
+		next = csum_and_copy_to_user(__unsafe_forge_single(const void *, f + progress),
+					     iter_to, len);
+	}
 	*csum = csum_block_add(*csum, next, progress);
 	return next ? 0 : len;
 }
@@ -811,8 +854,17 @@ static __always_inline
 size_t memcpy_to_iter_csum(void *iter_to, size_t progress,
 			   size_t len, void *from, void *priv2)
 {
-	__wsum *csum = priv2;
-	__wsum next = csum_partial_copy_nocheck(from + progress, iter_to, len);
+	__wsum *__single csum;
+	__wsum next;
+
+	__unsafe {
+		const unsigned char *__unsafe_indexable f =
+			(const unsigned char *__unsafe_indexable)from;
+
+		csum = priv2;
+		next = csum_partial_copy_nocheck(__unsafe_forge_single(const void *, f + progress),
+						 iter_to, len);
+	}
 
 	*csum = csum_block_add(*csum, next, progress);
 	return 0;
@@ -826,8 +878,12 @@ struct csum_state {
 static size_t csum_and_copy_to_iter(const void *addr, size_t bytes, void *_csstate,
 				    struct iov_iter *i)
 {
-	struct csum_state *csstate = _csstate;
+	struct csum_state *__single csstate;
 	__wsum sum;
+
+	__unsafe {
+		csstate = _csstate;
+	}
 
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
@@ -842,9 +898,11 @@ static size_t csum_and_copy_to_iter(const void *addr, size_t bytes, void *_cssta
 
 	sum = csum_shift(csstate->csum, csstate->off);
 
-	bytes = iterate_and_advance2(i, bytes, (void *)addr, &sum,
-				     copy_to_user_iter_csum,
-				     memcpy_to_iter_csum);
+	__unsafe {
+		bytes = iterate_and_advance2(i, bytes, (void *)addr, &sum,
+					     copy_to_user_iter_csum,
+					     memcpy_to_iter_csum);
+	}
 	csstate->csum = csum_shift(sum, csstate->off);
 	csstate->off += bytes;
 	return bytes;
@@ -914,7 +972,9 @@ int skb_copy_and_csum_datagram_msg(struct sk_buff *skb,
 
 		if (unlikely(skb->ip_summed == CHECKSUM_COMPLETE) &&
 		    !skb->csum_complete_sw)
-			netdev_rx_csum_fault(NULL, skb);
+			__unsafe {
+				netdev_rx_csum_fault(NULL, skb);
+			}
 	}
 	return 0;
 fault:

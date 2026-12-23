@@ -5,7 +5,7 @@
 #include <linux/refcount.h>
 
 struct packet_mclist {
-	struct packet_mclist	*next;
+	struct packet_mclist	*__safec_nullable next;
 	int			ifindex;
 	int			count;
 	unsigned short		type;
@@ -104,7 +104,7 @@ struct packet_rollover {
 struct packet_sock {
 	/* struct sock has to be the first member of packet_sock */
 	struct sock		sk;
-	struct packet_fanout	*fanout;
+	struct packet_fanout	*__safec_nullable fanout;
 	union  tpacket_stats_u	stats;
 	struct packet_ring_buffer	rx_ring;
 	struct packet_ring_buffer	tx_ring;
@@ -116,14 +116,14 @@ struct packet_sock {
 	u8			vnet_hdr_sz;
 	__be16			num;
 	struct packet_rollover	*rollover;
-	struct packet_mclist	*mclist;
+	struct packet_mclist	*__safec_nullable mclist;
 	atomic_long_t		mapped;
 	enum tpacket_versions	tp_version;
 	unsigned int		tp_hdrlen;
 	unsigned int		tp_reserve;
 	unsigned int		tp_tstamp;
 	struct completion	skb_completion;
-	struct net_device __rcu	*cached_dev;
+	struct net_device __rcu	*__safec_nullable cached_dev;
 	struct packet_type	prot_hook ____cacheline_aligned_in_smp;
 	atomic_t		tp_drops ____cacheline_aligned_in_smp;
 };

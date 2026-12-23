@@ -38,7 +38,9 @@ void ethtool_cmis_cdb_compose_args(struct ethtool_cmis_cdb_cmd_args *args,
 	args->msleep_pre_rpl = msleep_pre_rpl;
 	args->rpl_exp_len = rpl_exp_len;
 	args->flags = flags;
-	args->err_msg = NULL;
+	__unsafe {
+		args->err_msg = NULL;
+	}
 }
 
 void ethtool_cmis_page_init(struct ethtool_module_eeprom *page_data,
@@ -126,9 +128,11 @@ static int cmis_cdb_advertisement_get(struct ethtool_cmis_cdb *cdb,
 	}
 
 	if (!cmis_cdb_advert_rpl_inst_supported(&rpl)) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "CDB functionality is not supported",
-					      NULL);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "CDB functionality is not supported",
+						      NULL);
+		}
 		return -EOPNOTSUPP;
 	}
 
@@ -170,7 +174,7 @@ cmis_cdb_validate_password(struct ethtool_cmis_cdb *cdb,
 	struct ethtool_module_eeprom page_data = {};
 	struct ethtool_cmis_cdb_cmd_args args = {};
 	struct cmis_password_entry_pl pe_pl = {};
-	struct cmis_cdb_query_status_rpl *rpl;
+	struct cmis_cdb_query_status_rpl rpl;
 	struct netlink_ext_ack extack = {};
 	int err;
 
@@ -178,7 +182,9 @@ cmis_cdb_validate_password(struct ethtool_cmis_cdb *cdb,
 			       CMIS_PASSWORD_ENTRY_OFFSET, sizeof(pe_pl));
 	page_data.data = (u8 *)&pe_pl;
 
-	pe_pl = *((struct cmis_password_entry_pl *)page_data.data);
+	__unsafe {
+		pe_pl = *((struct cmis_password_entry_pl *)page_data.data);
+	}
 	pe_pl.password = params->password;
 	netdev_assert_locked_ops(dev);
 	err = ops->set_module_eeprom_by_page(dev, &page_data, &extack);
@@ -191,22 +197,28 @@ cmis_cdb_validate_password(struct ethtool_cmis_cdb *cdb,
 	ethtool_cmis_cdb_compose_args(&args, ETHTOOL_CMIS_CDB_CMD_QUERY_STATUS,
 				      (u8 *)&qs_pl, sizeof(qs_pl), NULL, 0, 0,
 				      cdb->read_write_len_ext, 1000,
-				      sizeof(*rpl),
+				      sizeof(rpl),
 				      CDB_F_COMPLETION_VALID | CDB_F_STATUS_VALID);
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Query Status command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Query Status command failed",
+						      args.err_msg);
+		}
 		return err;
 	}
 
-	rpl = (struct cmis_cdb_query_status_rpl *)args.req.payload;
-	if (!rpl->length || !rpl->status) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Password was not accepted",
-					      NULL);
+	__unsafe {
+		memcpy(&rpl, args.req.payload, sizeof(rpl));
+	}
+	if (!rpl.length || !rpl.status) {
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Password was not accepted",
+						      NULL);
+		}
 		return -EINVAL;
 	}
 
@@ -244,7 +256,7 @@ static int cmis_cdb_module_features_get(struct ethtool_cmis_cdb *cdb,
 					struct ethnl_module_fw_flash_ntf_params *ntf_params)
 {
 	struct ethtool_cmis_cdb_cmd_args args = {};
-	struct cmis_cdb_module_features_rpl *rpl;
+	struct cmis_cdb_module_features_rpl rpl;
 	u8 flags = CDB_F_STATUS_VALID;
 	int err;
 
@@ -253,19 +265,23 @@ static int cmis_cdb_module_features_get(struct ethtool_cmis_cdb *cdb,
 				      ETHTOOL_CMIS_CDB_CMD_MODULE_FEATURES,
 				      NULL, 0, NULL, 0, 0,
 				      cdb->read_write_len_ext, 1000,
-				      sizeof(*rpl), flags);
+				      sizeof(rpl), flags);
 
 	err = ethtool_cmis_cdb_execute_cmd(dev, &args);
 	if (err < 0) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "Module Features command failed",
-					      args.err_msg);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "Module Features command failed",
+						      args.err_msg);
+		}
 		return err;
 	}
 
-	rpl = (struct cmis_cdb_module_features_rpl *)args.req.payload;
+	__unsafe {
+		memcpy(&rpl, args.req.payload, sizeof(rpl));
+	}
 	cdb->max_completion_time =
-		cmis_cdb_module_features_completion_time(rpl);
+		cmis_cdb_module_features_completion_time(&rpl);
 
 	return 0;
 }
@@ -280,16 +296,20 @@ ethtool_cmis_cdb_init(struct net_device *dev,
 
 	cdb = kzalloc_obj(*cdb);
 	if (!cdb)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	err = cmis_rev_major_get(dev, &cdb->cmis_rev);
 	if (err < 0)
 		goto err;
 
 	if (cdb->cmis_rev < 4) {
-		ethnl_module_fw_flash_ntf_err(dev, ntf_params,
-					      "CMIS revision doesn't support module firmware flashing",
-					      NULL);
+		__unsafe {
+			ethnl_module_fw_flash_ntf_err(dev, ntf_params,
+						      "CMIS revision doesn't support module firmware flashing",
+						      NULL);
+		}
 		err = -EOPNOTSUPP;
 		goto err;
 	}
@@ -312,7 +332,9 @@ ethtool_cmis_cdb_init(struct net_device *dev,
 
 err:
 	ethtool_cmis_cdb_fini(cdb);
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 void ethtool_cmis_cdb_fini(struct ethtool_cmis_cdb *cdb)
@@ -359,7 +381,9 @@ ethtool_cmis_module_poll(struct net_device *dev,
 	err = ops->get_module_eeprom_by_page(dev, &page_data, &extack);
 	if (err < 0) {
 		if (extack._msg)
-			netdev_err_once(dev, "%s\n", extack._msg);
+			__unsafe {
+				netdev_err_once(dev, "%s\n", extack._msg);
+			}
 		return -EBUSY;
 	}
 
@@ -420,13 +444,17 @@ static int cmis_cdb_wait_for_completion(struct net_device *dev,
 	 */
 	msleep(args->msleep_pre_rpl);
 
-	err = ethtool_cmis_wait_for_cond(dev, args->flags,
-					 CDB_F_COMPLETION_VALID,
-					 args->max_duration,
-					 CMIS_CDB_COMPLETION_FLAG_OFFSET,
-					 is_completed, NULL, &flag);
+	__unsafe {
+		err = ethtool_cmis_wait_for_cond(dev, args->flags,
+						 CDB_F_COMPLETION_VALID,
+						 args->max_duration,
+						 CMIS_CDB_COMPLETION_FLAG_OFFSET,
+						 is_completed, NULL, &flag);
+	}
 	if (err < 0)
-		args->err_msg = "Completion Flag did not set on time";
+		__unsafe {
+			args->err_msg = "Completion Flag did not set on time";
+		}
 
 	return err;
 }
@@ -435,32 +463,34 @@ static int cmis_cdb_wait_for_completion(struct net_device *dev,
 
 static void cmis_cdb_status_fail_msg_get(u8 status, char **err_msg)
 {
-	switch (status) {
-	case 0b10000001:
-		*err_msg = "CDB Status is in progress: Busy capturing command";
-		break;
-	case 0b10000010:
-		*err_msg =
-			"CDB Status is in progress: Busy checking/validating command";
-		break;
-	case 0b10000011:
-		*err_msg = "CDB Status is in progress: Busy executing";
-		break;
-	case 0b01000000:
-		*err_msg = "CDB status failed: no specific failure";
-		break;
-	case 0b01000010:
-		*err_msg =
-			"CDB status failed: Parameter range error or parameter not supported";
-		break;
-	case 0b01000101:
-		*err_msg = "CDB status failed: CdbChkCode error";
-		break;
-	case 0b01000110:
-		*err_msg = "CDB status failed: Password error";
-		break;
-	default:
-		*err_msg = "Unknown failure reason";
+	__unsafe {
+		switch (status) {
+		case 0b10000001:
+			*err_msg = "CDB Status is in progress: Busy capturing command";
+			break;
+		case 0b10000010:
+			*err_msg =
+				"CDB Status is in progress: Busy checking/validating command";
+			break;
+		case 0b10000011:
+			*err_msg = "CDB Status is in progress: Busy executing";
+			break;
+		case 0b01000000:
+			*err_msg = "CDB status failed: no specific failure";
+			break;
+		case 0b01000010:
+			*err_msg =
+				"CDB status failed: Parameter range error or parameter not supported";
+			break;
+		case 0b01000101:
+			*err_msg = "CDB status failed: CdbChkCode error";
+			break;
+		case 0b01000110:
+			*err_msg = "CDB status failed: Password error";
+			break;
+		default:
+			*err_msg = "Unknown failure reason";
+		}
 	}
 };
 
@@ -495,7 +525,7 @@ static int cmis_cdb_process_reply(struct net_device *dev,
 	u8 rpl_exp_len = args->rpl_exp_len + rpl_hdr_len;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	struct netlink_ext_ack extack = {};
-	struct ethtool_cmis_cdb_rpl *rpl;
+	struct ethtool_cmis_cdb_rpl *__single rpl;
 	int err;
 
 	if (!args->rpl_exp_len)
@@ -514,7 +544,9 @@ static int cmis_cdb_process_reply(struct net_device *dev,
 		goto out;
 	}
 
-	rpl = (struct ethtool_cmis_cdb_rpl *)page_data->data;
+	__unsafe {
+		rpl = (struct ethtool_cmis_cdb_rpl *)page_data->data;
+	}
 	if (rpl->hdr.rpl_len != args->rpl_exp_len) {
 		netdev_warn(dev, "CDB reply length mismatch, expected %u got %u\n",
 			    args->rpl_exp_len, rpl->hdr.rpl_len);
@@ -570,9 +602,15 @@ ethtool_cmis_cdb_execute_epl_cmd(struct net_device *dev,
 				 struct ethtool_module_eeprom *page_data)
 {
 	u16 epl_len = be16_to_cpu(args->req.epl_len);
+	u8 *__bidi_indexable epl;
 	u32 bytes_written = 0;
 	u8 page;
 	int err;
+
+	__unsafe {
+		epl = __unsafe_forge_bidi_indexable(u8 *, args->req.epl,
+						    epl_len);
+	}
 
 	for (page = CMIS_CDB_EPL_PAGE_START;
 	     page <= CMIS_CDB_EPL_PAGE_END && bytes_written < epl_len; page++) {
@@ -591,7 +629,7 @@ ethtool_cmis_cdb_execute_epl_cmd(struct net_device *dev,
 			err = __ethtool_cmis_cdb_execute_cmd(dev, page_data,
 							     page, offset,
 							     bytes_to_write,
-							     args->req.epl + bytes_written);
+							     epl + bytes_written);
 			if (err < 0)
 				return err;
 
@@ -604,9 +642,12 @@ ethtool_cmis_cdb_execute_epl_cmd(struct net_device *dev,
 
 static u8 cmis_cdb_calc_checksum(const void *data, size_t size)
 {
-	const u8 *bytes = (const u8 *)data;
+	const u8 *__bidi_indexable bytes;
 	u8 checksum = 0;
 
+	__unsafe {
+		bytes = __unsafe_forge_bidi_indexable(const u8 *, data, size);
+	}
 	for (size_t i = 0; i < size; i++)
 		checksum += bytes[i];
 
@@ -628,7 +669,9 @@ int ethtool_cmis_cdb_execute_cmd(struct net_device *dev,
 						epl));
 
 	if (args->req.lpl_len > args->read_write_len_ext) {
-		args->err_msg = "LPL length is longer than CDB read write length extension allows";
+		__unsafe {
+			args->err_msg = "LPL length is longer than CDB read write length extension allows";
+		}
 		return -EINVAL;
 	}
 
@@ -640,10 +683,13 @@ int ethtool_cmis_cdb_execute_cmd(struct net_device *dev,
 	 */
 	offset = CMIS_CDB_CMD_ID_OFFSET +
 		offsetof(struct ethtool_cmis_cdb_request, body);
-	err = __ethtool_cmis_cdb_execute_cmd(dev, &page_data,
-					     ETHTOOL_CMIS_CDB_CMD_PAGE, offset,
-					     sizeof(args->req.body),
-					     &args->req.body);
+	__unsafe {
+		err = __ethtool_cmis_cdb_execute_cmd(dev, &page_data,
+						     ETHTOOL_CMIS_CDB_CMD_PAGE,
+						     offset,
+						     sizeof(args->req.body),
+						     &args->req.body);
+	}
 	if (err < 0)
 		return err;
 

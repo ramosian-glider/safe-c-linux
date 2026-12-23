@@ -54,6 +54,7 @@ static inline __u8 INET_ECN_encapsulate(__u8 outer, __u8 inner)
 /* Apply either ECT(0) or ECT(1) */
 static inline void __INET_ECN_xmit(struct sock *sk, bool use_ect_1)
 {
+	struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
 	__u8 ect = use_ect_1 ? INET_ECN_ECT_1 : INET_ECN_ECT_0;
 
 	/* Mask the complete byte in case the connection alternates between
@@ -61,9 +62,9 @@ static inline void __INET_ECN_xmit(struct sock *sk, bool use_ect_1)
 	 */
 	inet_sk(sk)->tos &= ~INET_ECN_MASK;
 	inet_sk(sk)->tos |= ect;
-	if (inet6_sk(sk)) {
-		inet6_sk(sk)->tclass &= ~INET_ECN_MASK;
-		inet6_sk(sk)->tclass |= ect;
+	if (np) {
+		np->tclass &= ~INET_ECN_MASK;
+		np->tclass |= ect;
 	}
 }
 
@@ -74,9 +75,11 @@ static inline void INET_ECN_xmit(struct sock *sk)
 
 static inline void INET_ECN_dontxmit(struct sock *sk)
 {
+	struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);
+
 	inet_sk(sk)->tos &= ~INET_ECN_MASK;
-	if (inet6_sk(sk) != NULL)
-		inet6_sk(sk)->tclass &= ~INET_ECN_MASK;
+	if (np)
+		np->tclass &= ~INET_ECN_MASK;
 }
 
 #define IP6_ECN_flow_init(label) do {		\
@@ -152,9 +155,9 @@ static inline int IP6_ECN_set_ce(struct sk_buff *skb, struct ipv6hdr *iph)
 	if (INET_ECN_is_not_ect(ipv6_get_dsfield(iph)))
 		return 0;
 
-	from = *(__be32 *)iph;
+	memcpy(&from, iph, sizeof(from));
 	to = from | htonl(INET_ECN_CE << 20);
-	*(__be32 *)iph = to;
+	memcpy(iph, &to, sizeof(to));
 	if (skb->ip_summed == CHECKSUM_COMPLETE)
 		skb->csum = csum_add(csum_sub(skb->csum, (__force __wsum)from),
 				     (__force __wsum)to);
@@ -168,9 +171,9 @@ static inline int IP6_ECN_set_ect1(struct sk_buff *skb, struct ipv6hdr *iph)
 	if ((ipv6_get_dsfield(iph) & INET_ECN_MASK) != INET_ECN_ECT_0)
 		return 0;
 
-	from = *(__be32 *)iph;
+	memcpy(&from, iph, sizeof(from));
 	to = from ^ htonl(INET_ECN_MASK << 20);
-	*(__be32 *)iph = to;
+	memcpy(iph, &to, sizeof(to));
 	if (skb->ip_summed == CHECKSUM_COMPLETE)
 		skb->csum = csum_add(csum_sub(skb->csum, (__force __wsum)from),
 				     (__force __wsum)to);
@@ -183,18 +186,18 @@ static inline void ipv6_copy_dscp(unsigned int dscp, struct ipv6hdr *inner)
 	ipv6_change_dsfield(inner, INET_ECN_MASK, dscp);
 }
 
-static inline int INET_ECN_set_ce(struct sk_buff *skb)
+__unsafe static inline int INET_ECN_set_ce(struct sk_buff *skb)
 {
 	switch (skb_protocol(skb, true)) {
 	case cpu_to_be16(ETH_P_IP):
-		if (skb_network_header(skb) + sizeof(struct iphdr) <=
-		    skb_tail_pointer(skb))
+		if ((uintptr_t)skb_network_header(skb) + sizeof(struct iphdr) <=
+		    (uintptr_t)skb_tail_pointer(skb))
 			return IP_ECN_set_ce(ip_hdr(skb));
 		break;
 
 	case cpu_to_be16(ETH_P_IPV6):
-		if (skb_network_header(skb) + sizeof(struct ipv6hdr) <=
-		    skb_tail_pointer(skb))
+		if ((uintptr_t)skb_network_header(skb) + sizeof(struct ipv6hdr) <=
+		    (uintptr_t)skb_tail_pointer(skb))
 			return IP6_ECN_set_ce(skb, ipv6_hdr(skb));
 		break;
 	}
@@ -219,18 +222,18 @@ static inline int skb_get_dsfield(struct sk_buff *skb)
 	return -1;
 }
 
-static inline int INET_ECN_set_ect1(struct sk_buff *skb)
+__unsafe static inline int INET_ECN_set_ect1(struct sk_buff *skb)
 {
 	switch (skb_protocol(skb, true)) {
 	case cpu_to_be16(ETH_P_IP):
-		if (skb_network_header(skb) + sizeof(struct iphdr) <=
-		    skb_tail_pointer(skb))
+		if ((uintptr_t)skb_network_header(skb) + sizeof(struct iphdr) <=
+		    (uintptr_t)skb_tail_pointer(skb))
 			return IP_ECN_set_ect1(ip_hdr(skb));
 		break;
 
 	case cpu_to_be16(ETH_P_IPV6):
-		if (skb_network_header(skb) + sizeof(struct ipv6hdr) <=
-		    skb_tail_pointer(skb))
+		if ((uintptr_t)skb_network_header(skb) + sizeof(struct ipv6hdr) <=
+		    (uintptr_t)skb_tail_pointer(skb))
 			return IP6_ECN_set_ect1(skb, ipv6_hdr(skb));
 		break;
 	}

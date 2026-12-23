@@ -98,62 +98,83 @@ static void
 __nh_notifier_single_info_init(struct nh_notifier_single_info *nh_info,
 			       const struct nh_info *nhi)
 {
-	nh_info->dev = nhi->fib_nhc.nhc_dev;
-	nh_info->gw_family = nhi->fib_nhc.nhc_gw_family;
-	if (nh_info->gw_family == AF_INET)
-		nh_info->ipv4 = nhi->fib_nhc.nhc_gw.ipv4;
-	else if (nh_info->gw_family == AF_INET6)
-		nh_info->ipv6 = nhi->fib_nhc.nhc_gw.ipv6;
+	__unsafe {
+		nh_info->dev = nhi->fib_nhc.nhc_dev;
+		nh_info->gw_family = nhi->fib_nhc.nhc_gw_family;
+		if (nh_info->gw_family == AF_INET)
+			nh_info->ipv4 = nhi->fib_nhc.nhc_gw.ipv4;
+		else if (nh_info->gw_family == AF_INET6)
+			nh_info->ipv6 = nhi->fib_nhc.nhc_gw.ipv6;
 
-	nh_info->id = nhi->nh_parent->id;
-	nh_info->is_reject = nhi->reject_nh;
-	nh_info->is_fdb = nhi->fdb_nh;
-	nh_info->has_encap = !!nhi->fib_nhc.nhc_lwtstate;
+		nh_info->id = nhi->nh_parent->id;
+		nh_info->is_reject = nhi->reject_nh;
+		nh_info->is_fdb = nhi->fdb_nh;
+		nh_info->has_encap = !!nhi->fib_nhc.nhc_lwtstate;
+	}
 }
 
 static int nh_notifier_single_info_init(struct nh_notifier_info *info,
 					const struct nexthop *nh)
 {
-	struct nh_info *nhi = rtnl_dereference(nh->nh_info);
+	struct nh_info *nhi;
+	struct nh_notifier_single_info *__single sinfo;
 
+	__unsafe {
+		nhi = rtnl_dereference(nh->nh_info);
+	}
 	info->type = NH_NOTIFIER_INFO_TYPE_SINGLE;
-	info->nh = kzalloc_obj(*info->nh);
-	if (!info->nh)
+	sinfo = kzalloc_obj(*sinfo);
+	if (!sinfo)
 		return -ENOMEM;
 
-	__nh_notifier_single_info_init(info->nh, nhi);
+	__nh_notifier_single_info_init(sinfo, nhi);
+	__unsafe {
+		info->nh = sinfo;
+	}
 
 	return 0;
 }
 
 static void nh_notifier_single_info_fini(struct nh_notifier_info *info)
 {
-	kfree(info->nh);
+	__unsafe {
+		kfree(info->nh);
+	}
 }
 
 static int nh_notifier_mpath_info_init(struct nh_notifier_info *info,
 				       struct nh_group *nhg)
 {
+	struct nh_notifier_grp_info *__bidi_indexable grp;
+	void *__single __safec_nullable raw;
 	u16 num_nh = nhg->num_nh;
+	size_t sz = struct_size(grp, nh_entries, num_nh);
 	int i;
 
 	info->type = NH_NOTIFIER_INFO_TYPE_GRP;
-	info->nh_grp = kzalloc_flex(*info->nh_grp, nh_entries, num_nh);
-	if (!info->nh_grp)
+	raw = kzalloc(sz, GFP_KERNEL);
+	if (!raw)
 		return -ENOMEM;
 
-	info->nh_grp->num_nh = num_nh;
-	info->nh_grp->is_fdb = nhg->fdb_nh;
-	info->nh_grp->hw_stats = nhg->hw_stats;
+	__unsafe {
+		grp = __unsafe_forge_bidi_indexable(struct nh_notifier_grp_info *, raw, sz);
+		grp->num_nh = num_nh;
+	}
+	grp->is_fdb = nhg->fdb_nh;
+	grp->hw_stats = nhg->hw_stats;
 
 	for (i = 0; i < num_nh; i++) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 		struct nh_info *nhi;
 
-		nhi = rtnl_dereference(nhge->nh->nh_info);
-		info->nh_grp->nh_entries[i].weight = nhge->weight;
-		__nh_notifier_single_info_init(&info->nh_grp->nh_entries[i].nh,
-					       nhi);
+		__unsafe {
+			nhi = rtnl_dereference(nhge->nh->nh_info);
+		}
+		grp->nh_entries[i].weight = nhge->weight;
+		__nh_notifier_single_info_init(&grp->nh_entries[i].nh, nhi);
+	}
+	__unsafe {
+		info->nh_grp = grp;
 	}
 
 	return 0;
@@ -163,19 +184,23 @@ static int nh_notifier_res_table_info_init(struct nh_notifier_info *info,
 					   struct nh_group *nhg)
 {
 	struct nh_res_table *res_table = rtnl_dereference(nhg->res_table);
+	struct nh_notifier_res_table_info *__bidi_indexable res;
+	void *__single __safec_nullable raw;
 	u16 num_nh_buckets = res_table->num_nh_buckets;
 	unsigned long size;
 	u16 i;
 
 	info->type = NH_NOTIFIER_INFO_TYPE_RES_TABLE;
-	size = struct_size(info->nh_res_table, nhs, num_nh_buckets);
-	info->nh_res_table = __vmalloc(size, GFP_KERNEL | __GFP_ZERO |
-				       __GFP_NOWARN);
-	if (!info->nh_res_table)
+	size = struct_size(res, nhs, num_nh_buckets);
+	raw = __vmalloc(size, GFP_KERNEL | __GFP_ZERO | __GFP_NOWARN);
+	if (!raw)
 		return -ENOMEM;
 
-	info->nh_res_table->num_nh_buckets = num_nh_buckets;
-	info->nh_res_table->hw_stats = nhg->hw_stats;
+	__unsafe {
+		res = __unsafe_forge_bidi_indexable(struct nh_notifier_res_table_info *, raw, size);
+		res->num_nh_buckets = num_nh_buckets;
+	}
+	res->hw_stats = nhg->hw_stats;
 
 	for (i = 0; i < num_nh_buckets; i++) {
 		struct nh_res_bucket *bucket = &res_table->nh_buckets[i];
@@ -183,9 +208,13 @@ static int nh_notifier_res_table_info_init(struct nh_notifier_info *info,
 		struct nh_info *nhi;
 
 		nhge = rtnl_dereference(bucket->nh_entry);
-		nhi = rtnl_dereference(nhge->nh->nh_info);
-		__nh_notifier_single_info_init(&info->nh_res_table->nhs[i],
-					       nhi);
+		__unsafe {
+			nhi = rtnl_dereference(nhge->nh->nh_info);
+		}
+		__nh_notifier_single_info_init(&res->nhs[i], nhi);
+	}
+	__unsafe {
+		info->nh_res_table = res;
 	}
 
 	return 0;
@@ -194,8 +223,11 @@ static int nh_notifier_res_table_info_init(struct nh_notifier_info *info,
 static int nh_notifier_grp_info_init(struct nh_notifier_info *info,
 				     const struct nexthop *nh)
 {
-	struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
+	struct nh_group *nhg;
 
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	if (nhg->hash_threshold)
 		return nh_notifier_mpath_info_init(info, nhg);
 	else if (nhg->resilient)
@@ -206,12 +238,15 @@ static int nh_notifier_grp_info_init(struct nh_notifier_info *info,
 static void nh_notifier_grp_info_fini(struct nh_notifier_info *info,
 				      const struct nexthop *nh)
 {
-	struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
+	struct nh_group *nhg;
 
-	if (nhg->hash_threshold)
-		kfree(info->nh_grp);
-	else if (nhg->resilient)
-		vfree(info->nh_res_table);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+		if (nhg->hash_threshold)
+			kfree(info->nh_grp);
+		else if (nhg->resilient)
+			vfree(info->nh_res_table);
+	}
 }
 
 static int nh_notifier_info_init(struct nh_notifier_info *info,
@@ -256,8 +291,10 @@ static int call_nexthop_notifiers(struct net *net,
 		return err;
 	}
 
-	err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
-					   event_type, &info);
+	__unsafe {
+		err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
+						   event_type, &info);
+	}
 	nh_notifier_info_fini(&info, nh);
 
 	return notifier_to_errno(err);
@@ -294,7 +331,9 @@ nh_notifier_res_bucket_idle_timer_get(const struct nh_notifier_info *info,
 		goto out;
 	}
 
-	nhg = rcu_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rcu_dereference(nh->nh_grp);
+	}
 	res_table = rcu_dereference(nhg->res_table);
 	*p_idle_timer_ms = jiffies_to_msecs(res_table->idle_timer);
 
@@ -309,6 +348,7 @@ static int nh_notifier_res_bucket_info_init(struct nh_notifier_info *info,
 					    struct nh_info *oldi,
 					    struct nh_info *newi)
 {
+	struct nh_notifier_res_bucket_info *__single b;
 	unsigned int idle_timer_ms;
 	int err;
 
@@ -318,21 +358,26 @@ static int nh_notifier_res_bucket_info_init(struct nh_notifier_info *info,
 		return err;
 
 	info->type = NH_NOTIFIER_INFO_TYPE_RES_BUCKET;
-	info->nh_res_bucket = kzalloc_obj(*info->nh_res_bucket);
-	if (!info->nh_res_bucket)
+	b = kzalloc_obj(*b);
+	if (!b)
 		return -ENOMEM;
 
-	info->nh_res_bucket->bucket_index = bucket_index;
-	info->nh_res_bucket->idle_timer_ms = idle_timer_ms;
-	info->nh_res_bucket->force = force;
-	__nh_notifier_single_info_init(&info->nh_res_bucket->old_nh, oldi);
-	__nh_notifier_single_info_init(&info->nh_res_bucket->new_nh, newi);
+	b->bucket_index = bucket_index;
+	b->idle_timer_ms = idle_timer_ms;
+	b->force = force;
+	__nh_notifier_single_info_init(&b->old_nh, oldi);
+	__nh_notifier_single_info_init(&b->new_nh, newi);
+	__unsafe {
+		info->nh_res_bucket = b;
+	}
 	return 0;
 }
 
 static void nh_notifier_res_bucket_info_fini(struct nh_notifier_info *info)
 {
-	kfree(info->nh_res_bucket);
+	__unsafe {
+		kfree(info->nh_res_bucket);
+	}
 }
 
 static int __call_nexthop_res_bucket_notifiers(struct net *net, u32 nhg_id,
@@ -356,8 +401,10 @@ static int __call_nexthop_res_bucket_notifiers(struct net *net, u32 nhg_id,
 	if (err)
 		return err;
 
-	err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
-					   NEXTHOP_EVENT_BUCKET_REPLACE, &info);
+	__unsafe {
+		err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
+						   NEXTHOP_EVENT_BUCKET_REPLACE, &info);
+	}
 	nh_notifier_res_bucket_info_fini(&info);
 
 	return notifier_to_errno(err);
@@ -393,8 +440,13 @@ static int call_nexthop_res_bucket_notifiers(struct net *net, u32 nhg_id,
 					     struct nexthop *new_nh,
 					     struct netlink_ext_ack *extack)
 {
-	struct nh_info *oldi = nh_res_dereference(old_nh->nh_info);
-	struct nh_info *newi = nh_res_dereference(new_nh->nh_info);
+	struct nh_info *oldi;
+	struct nh_info *newi;
+
+	__unsafe {
+		oldi = nh_res_dereference(old_nh->nh_info);
+		newi = nh_res_dereference(new_nh->nh_info);
+	}
 
 	return __call_nexthop_res_bucket_notifiers(net, nhg_id, bucket_index,
 						   force, oldi, newi, extack);
@@ -420,17 +472,21 @@ static int call_nexthop_res_table_notifiers(struct net *net, struct nexthop *nh,
 	 * emit a notification with the logical nexthops, so that a listener
 	 * could potentially veto it in case of unsupported configuration.
 	 */
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	err = nh_notifier_mpath_info_init(&info, nhg);
 	if (err) {
 		NL_SET_ERR_MSG(extack, "Failed to initialize nexthop notifier info");
 		return err;
 	}
 
-	err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
-					   NEXTHOP_EVENT_RES_TABLE_PRE_REPLACE,
-					   &info);
-	kfree(info.nh_grp);
+	__unsafe {
+		err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
+						   NEXTHOP_EVENT_RES_TABLE_PRE_REPLACE,
+						   &info);
+		kfree(info.nh_grp);
+	}
 
 	return notifier_to_errno(err);
 }
@@ -450,7 +506,9 @@ static int call_nexthop_notifier(struct notifier_block *nb, struct net *net,
 	if (err)
 		return err;
 
-	err = nb->notifier_call(nb, event_type, &info);
+	__unsafe {
+		err = nb->notifier_call(nb, event_type, &info);
+	}
 	nh_notifier_info_fini(&info, nh);
 
 	return notifier_to_errno(err);
@@ -467,14 +525,21 @@ static unsigned int nh_dev_hashfn(unsigned int val)
 
 static void nexthop_devhash_add(struct net *net, struct nh_info *nhi)
 {
-	struct net_device *dev = nhi->fib_nhc.nhc_dev;
+	struct net_device *dev;
 	struct hlist_head *head;
 	unsigned int hash;
 
+	__unsafe {
+		dev = nhi->fib_nhc.nhc_dev;
+	}
 	WARN_ON(!dev);
 
 	hash = nh_dev_hashfn(dev->ifindex);
-	head = &net->nexthop.devhash[hash];
+	__unsafe {
+		head = &__unsafe_forge_bidi_indexable(struct hlist_head *,
+						      net->nexthop.devhash,
+						      sizeof(struct hlist_head) * NH_DEV_HASHSIZE)[hash];
+	}
 	hlist_add_head(&nhi->dev_hash, head);
 }
 
@@ -483,7 +548,9 @@ static void nexthop_free_group(struct nexthop *nh)
 	struct nh_group *nhg;
 	int i;
 
-	nhg = rcu_dereference_raw(nh->nh_grp);
+	__unsafe {
+		nhg = rcu_dereference_raw(nh->nh_grp);
+	}
 	for (i = 0; i < nhg->num_nh; ++i) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 
@@ -505,14 +572,16 @@ static void nexthop_free_single(struct nexthop *nh)
 {
 	struct nh_info *nhi;
 
-	nhi = rcu_dereference_raw(nh->nh_info);
-	switch (nhi->family) {
-	case AF_INET:
-		fib_nh_release(nh->net, &nhi->fib_nh);
-		break;
-	case AF_INET6:
-		fib6_nh_release(&nhi->fib6_nh);
-		break;
+	__unsafe {
+		nhi = rcu_dereference_raw(nh->nh_info);
+		switch (nhi->family) {
+		case AF_INET:
+			fib_nh_release(nh->net, &nhi->fib_nh);
+			break;
+		case AF_INET6:
+			fib6_nh_release(&nhi->fib6_nh);
+			break;
+		}
 	}
 	kfree(nhi);
 }
@@ -558,7 +627,7 @@ static struct nh_group *nexthop_grp_alloc(u16 num_nh)
 
 static void nh_res_table_upkeep_dw(struct work_struct *work);
 
-static struct nh_res_table *
+static struct nh_res_table *__safec_nullable
 nexthop_res_table_alloc(struct net *net, u32 nhg_id, struct nh_config *cfg)
 {
 	const u16 num_nh_buckets = cfg->nh_grp_res_num_buckets;
@@ -608,7 +677,9 @@ struct nexthop *nexthop_find_by_id(struct net *net, u32 id)
 		else
 			return nh;
 	}
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(nexthop_find_by_id);
 
@@ -706,24 +777,35 @@ static void nh_grp_entry_stats_read(struct nh_grp_entry *nhge,
 static int nh_notifier_grp_hw_stats_init(struct nh_notifier_info *info,
 					 const struct nexthop *nh)
 {
+	struct nh_notifier_grp_hw_stats_info *__bidi_indexable stats;
+	void *__single __safec_nullable raw;
 	struct nh_group *nhg;
+	size_t sz;
 	int i;
 
 	ASSERT_RTNL();
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 
 	info->id = nh->id;
 	info->type = NH_NOTIFIER_INFO_TYPE_GRP_HW_STATS;
-	info->nh_grp_hw_stats = kzalloc_flex(*info->nh_grp_hw_stats, stats,
-					     nhg->num_nh);
-	if (!info->nh_grp_hw_stats)
+	sz = struct_size(stats, stats, nhg->num_nh);
+	raw = kzalloc(sz, GFP_KERNEL);
+	if (!raw)
 		return -ENOMEM;
 
-	info->nh_grp_hw_stats->num_nh = nhg->num_nh;
+	__unsafe {
+		stats = __unsafe_forge_bidi_indexable(struct nh_notifier_grp_hw_stats_info *, raw, sz);
+		stats->num_nh = nhg->num_nh;
+	}
 	for (i = 0; i < nhg->num_nh; i++) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 
-		info->nh_grp_hw_stats->stats[i].id = nhge->nh->id;
+		stats->stats[i].id = nhge->nh->id;
+	}
+	__unsafe {
+		info->nh_grp_hw_stats = stats;
 	}
 
 	return 0;
@@ -731,7 +813,9 @@ static int nh_notifier_grp_hw_stats_init(struct nh_notifier_info *info,
 
 static void nh_notifier_grp_hw_stats_fini(struct nh_notifier_info *info)
 {
-	kfree(info->nh_grp_hw_stats);
+	__unsafe {
+		kfree(info->nh_grp_hw_stats);
+	}
 }
 
 void nh_grp_hw_stats_report_delta(struct nh_notifier_grp_hw_stats_info *info,
@@ -750,12 +834,14 @@ static void nh_grp_hw_stats_apply_update(struct nexthop *nh,
 	int i;
 
 	ASSERT_RTNL();
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
 
-	for (i = 0; i < nhg->num_nh; i++) {
-		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
+		for (i = 0; i < nhg->num_nh; i++) {
+			struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 
-		nhge->packets_hw += info->nh_grp_hw_stats->stats[i].packets;
+			nhge->packets_hw += info->nh_grp_hw_stats->stats[i].packets;
+		}
 	}
 }
 
@@ -776,15 +862,19 @@ static int nh_grp_hw_stats_update(struct nexthop *nh, bool *hw_stats_used)
 	if (err)
 		return err;
 
-	err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
-					   NEXTHOP_EVENT_HW_STATS_REPORT_DELTA,
-					   &info);
+	__unsafe {
+		err = blocking_notifier_call_chain(&net->nexthop.notifier_chain,
+						   NEXTHOP_EVENT_HW_STATS_REPORT_DELTA,
+						   &info);
+	}
 
 	/* Cache whatever we got, even if there was an error, otherwise the
 	 * successful stats retrievals would get lost.
 	 */
 	nh_grp_hw_stats_apply_update(nh, &info);
-	*hw_stats_used = info.nh_grp_hw_stats->hw_stats_used;
+	__unsafe {
+		*hw_stats_used = info.nh_grp_hw_stats->hw_stats_used;
+	}
 
 	nh_notifier_grp_hw_stats_fini(&info);
 	return notifier_to_errno(err);
@@ -824,11 +914,15 @@ nla_put_failure:
 static int nla_put_nh_group_stats(struct sk_buff *skb, struct nexthop *nh,
 				  u32 op_flags)
 {
-	struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
+	struct nh_group *nhg;
 	struct nlattr *nest;
 	bool hw_stats_used;
 	int err;
 	int i;
+
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 
 	if (nla_put_u32(skb, NHA_HW_STATS_ENABLE, nhg->hw_stats))
 		goto err_out;
@@ -866,14 +960,18 @@ out:
 static int nla_put_nh_group(struct sk_buff *skb, struct nexthop *nh,
 			    u32 op_flags, u32 *resp_op_flags)
 {
-	struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
-	struct nexthop_grp *p;
-	size_t len = nhg->num_nh * sizeof(*p);
+	struct nh_group *nhg;
+	struct nexthop_grp *__bidi_indexable p;
+	size_t len;
 	struct nlattr *nla;
 	u16 group_type = 0;
 	u16 weight;
 	int i;
 
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
+	len = nhg->num_nh * sizeof(*p);
 	*resp_op_flags |= NHA_OP_FLAG_RESP_GRP_RESVD_0;
 
 	if (nhg->hash_threshold)
@@ -888,7 +986,10 @@ static int nla_put_nh_group(struct sk_buff *skb, struct nexthop *nh,
 	if (!nla)
 		goto nla_put_failure;
 
-	p = nla_data(nla);
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(struct nexthop_grp *,
+						  nla_data(nla), len);
+	}
 	for (i = 0; i < nhg->num_nh; ++i) {
 		weight = nhg->nh_entries[i].weight - 1;
 
@@ -920,13 +1021,15 @@ static int nh_fill_node(struct sk_buff *skb, struct nexthop *nh,
 	struct fib_nh *fib_nh;
 	struct nlmsghdr *nlh;
 	struct nh_info *nhi;
-	struct nhmsg *nhm;
+	struct nhmsg *__single nhm;
 
 	nlh = nlmsg_put(skb, portid, seq, event, sizeof(*nhm), nlflags);
 	if (!nlh)
 		return -EMSGSIZE;
 
-	nhm = nlmsg_data(nlh);
+	__unsafe {
+		nhm = nlmsg_data(nlh);
+	}
 	nhm->nh_family = AF_UNSPEC;
 	nhm->nh_flags = nh->nh_flags;
 	nhm->nh_protocol = nh->protocol;
@@ -937,9 +1040,12 @@ static int nh_fill_node(struct sk_buff *skb, struct nexthop *nh,
 		goto nla_put_failure;
 
 	if (nh->is_group) {
-		struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
+		struct nh_group *nhg;
 		u32 resp_op_flags = 0;
 
+		__unsafe {
+			nhg = rtnl_dereference(nh->nh_grp);
+		}
 		if (nhg->fdb_nh && nla_put_flag(skb, NHA_FDB))
 			goto nla_put_failure;
 		if (nla_put_nh_group(skb, nh, op_flags, &resp_op_flags) ||
@@ -948,7 +1054,9 @@ static int nh_fill_node(struct sk_buff *skb, struct nexthop *nh,
 		goto out;
 	}
 
-	nhi = rtnl_dereference(nh->nh_info);
+	__unsafe {
+		nhi = rtnl_dereference(nh->nh_info);
+	}
 	nhm->nh_family = nhi->family;
 	if (nhi->reject_nh) {
 		if (nla_put_flag(skb, NHA_BLACKHOLE))
@@ -963,31 +1071,35 @@ static int nh_fill_node(struct sk_buff *skb, struct nexthop *nh,
 	} else {
 		const struct net_device *dev;
 
-		dev = nhi->fib_nhc.nhc_dev;
+		__unsafe {
+			dev = nhi->fib_nhc.nhc_dev;
+		}
 		if (dev && nla_put_u32(skb, NHA_OIF, dev->ifindex))
 			goto nla_put_failure;
 	}
 
-	nhm->nh_scope = nhi->fib_nhc.nhc_scope;
-	switch (nhi->family) {
-	case AF_INET:
-		fib_nh = &nhi->fib_nh;
-		if (fib_nh->fib_nh_gw_family &&
-		    nla_put_be32(skb, NHA_GATEWAY, fib_nh->fib_nh_gw4))
-			goto nla_put_failure;
-		break;
+	__unsafe {
+		nhm->nh_scope = nhi->fib_nhc.nhc_scope;
+		switch (nhi->family) {
+		case AF_INET:
+			fib_nh = &nhi->fib_nh;
+			if (fib_nh->fib_nh_gw_family &&
+			    nla_put_be32(skb, NHA_GATEWAY, fib_nh->fib_nh_gw4))
+				goto nla_put_failure;
+			break;
 
-	case AF_INET6:
-		fib6_nh = &nhi->fib6_nh;
-		if (fib6_nh->fib_nh_gw_family &&
-		    nla_put_in6_addr(skb, NHA_GATEWAY, &fib6_nh->fib_nh_gw6))
+		case AF_INET6:
+			fib6_nh = &nhi->fib6_nh;
+			if (fib6_nh->fib_nh_gw_family &&
+			    nla_put_in6_addr(skb, NHA_GATEWAY, &fib6_nh->fib_nh_gw6))
+				goto nla_put_failure;
+			break;
+		}
+
+		if (lwtunnel_fill_encap(skb, nhi->fib_nhc.nhc_lwtstate,
+					NHA_ENCAP, NHA_ENCAP_TYPE) < 0)
 			goto nla_put_failure;
-		break;
 	}
-
-	if (lwtunnel_fill_encap(skb, nhi->fib_nhc.nhc_lwtstate,
-				NHA_ENCAP, NHA_ENCAP_TYPE) < 0)
-		goto nla_put_failure;
 
 out:
 	nlmsg_end(skb, nlh);
@@ -1009,9 +1121,15 @@ static size_t nh_nlmsg_size_grp_res(struct nh_group *nhg)
 
 static size_t nh_nlmsg_size_grp(struct nexthop *nh, u32 op_flags)
 {
-	struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
-	size_t sz = sizeof(struct nexthop_grp) * nhg->num_nh;
-	size_t tot = nla_total_size(sz) +
+	struct nh_group *nhg;
+	size_t sz;
+	size_t tot;
+
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
+	sz = sizeof(struct nexthop_grp) * nhg->num_nh;
+	tot = nla_total_size(sz) +
 		nla_total_size(2) +	/* NHA_GROUP_TYPE */
 		nla_total_size(0);	/* NHA_FDB */
 
@@ -1038,33 +1156,41 @@ static size_t nh_nlmsg_size_grp(struct nexthop *nh, u32 op_flags)
 
 static size_t nh_nlmsg_size_single(struct nexthop *nh)
 {
-	struct nh_info *nhi = rtnl_dereference(nh->nh_info);
+	struct nh_info *nhi;
 	size_t sz;
+
+	__unsafe {
+		nhi = rtnl_dereference(nh->nh_info);
+	}
 
 	/* covers NHA_BLACKHOLE since NHA_OIF and BLACKHOLE
 	 * are mutually exclusive
 	 */
 	sz = nla_total_size(4);  /* NHA_OIF */
 
-	switch (nhi->family) {
-	case AF_INET:
-		if (nhi->fib_nh.fib_nh_gw_family)
-			sz += nla_total_size(4);  /* NHA_GATEWAY */
-		break;
+	__unsafe {
+		switch (nhi->family) {
+		case AF_INET:
+			if (nhi->fib_nh.fib_nh_gw_family)
+				sz += nla_total_size(4);  /* NHA_GATEWAY */
+			break;
 
-	case AF_INET6:
-		/* NHA_GATEWAY */
-		if (nhi->fib6_nh.fib_nh_gw_family)
-			sz += nla_total_size(sizeof(const struct in6_addr));
-		break;
+		case AF_INET6:
+			/* NHA_GATEWAY */
+			if (nhi->fib6_nh.fib_nh_gw_family)
+				sz += nla_total_size(sizeof(const struct in6_addr));
+			break;
+		}
 	}
 
 	if (nhi->dst_port)
 		sz += nla_total_size(2);	/* NHA_DST_PORT */
 
-	if (nhi->fib_nhc.nhc_lwtstate) {
-		sz += lwtunnel_get_encap_size(nhi->fib_nhc.nhc_lwtstate);
-		sz += nla_total_size(2);  /* NHA_ENCAP_TYPE */
+	__unsafe {
+		if (nhi->fib_nhc.nhc_lwtstate) {
+			sz += lwtunnel_get_encap_size(nhi->fib_nhc.nhc_lwtstate);
+			sz += nla_total_size(2);  /* NHA_ENCAP_TYPE */
+		}
 	}
 
 	return sz;
@@ -1162,18 +1288,20 @@ static int nh_fill_res_bucket(struct sk_buff *skb, struct nexthop *nh,
 			      struct nh_res_bucket *bucket, u16 bucket_index,
 			      int event, u32 portid, u32 seq,
 			      unsigned int nlflags,
-			      struct netlink_ext_ack *extack)
+			      struct netlink_ext_ack *__safec_nullable extack)
 {
 	struct nh_grp_entry *nhge = nh_res_dereference(bucket->nh_entry);
 	struct nlmsghdr *nlh;
 	struct nlattr *nest;
-	struct nhmsg *nhm;
+	struct nhmsg *__single nhm;
 
 	nlh = nlmsg_put(skb, portid, seq, event, sizeof(*nhm), nlflags);
 	if (!nlh)
 		return -EMSGSIZE;
 
-	nhm = nlmsg_data(nlh);
+	__unsafe {
+		nhm = nlmsg_data(nlh);
+	}
 	nhm->nh_family = AF_UNSPEC;
 	nhm->nh_flags = bucket->nh_flags;
 	nhm->nh_protocol = nh->protocol;
@@ -1226,7 +1354,9 @@ static void nexthop_bucket_notify(struct nh_res_table *res_table,
 		goto errout;
 	}
 
-	rtnl_notify(skb, nh->net, 0, RTNLGRP_NEXTHOP, NULL, GFP_KERNEL);
+	__unsafe {
+		rtnl_notify(skb, nh->net, 0, RTNLGRP_NEXTHOP, NULL, GFP_KERNEL);
+	}
 	return;
 errout:
 	rtnl_set_sk_err(nh->net, RTNLGRP_NEXTHOP, err);
@@ -1236,7 +1366,11 @@ static bool valid_group_nh(struct nexthop *nh, unsigned int npaths,
 			   bool *is_fdb, struct netlink_ext_ack *extack)
 {
 	if (nh->is_group) {
-		struct nh_group *nhg = rtnl_dereference(nh->nh_grp);
+		struct nh_group *nhg;
+
+		__unsafe {
+			nhg = rtnl_dereference(nh->nh_grp);
+		}
 
 		/* Nesting groups within groups is not supported. */
 		if (nhg->hash_threshold) {
@@ -1251,7 +1385,11 @@ static bool valid_group_nh(struct nexthop *nh, unsigned int npaths,
 		}
 		*is_fdb = nhg->fdb_nh;
 	} else {
-		struct nh_info *nhi = rtnl_dereference(nh->nh_info);
+		struct nh_info *nhi;
+
+		__unsafe {
+			nhi = rtnl_dereference(nh->nh_info);
+		}
 
 		if (nhi->reject_nh && npaths > 1) {
 			NL_SET_ERR_MSG(extack,
@@ -1269,7 +1407,9 @@ static int nh_check_attr_fdb_group(struct nexthop *nh, u8 *nh_family,
 {
 	struct nh_info *nhi;
 
-	nhi = rtnl_dereference(nh->nh_info);
+	__unsafe {
+		nhi = rtnl_dereference(nh->nh_info);
+	}
 
 	if (!nhi->fdb_nh) {
 		NL_SET_ERR_MSG(extack, "FDB nexthop group can only have fdb nexthops");
@@ -1287,11 +1427,11 @@ static int nh_check_attr_fdb_group(struct nexthop *nh, u8 *nh_family,
 }
 
 static int nh_check_attr_group(struct net *net,
-			       struct nlattr *tb[], size_t tb_size,
+			       struct nlattr *__single *__bidi_indexable tb, size_t tb_size,
 			       u16 nh_grp_type, struct netlink_ext_ack *extack)
 {
 	unsigned int len = nla_len(tb[NHA_GROUP]);
-	struct nexthop_grp *nhg;
+	struct nexthop_grp *__bidi_indexable nhg;
 	unsigned int i, j;
 
 	if (!len || len & (sizeof(struct nexthop_grp) - 1)) {
@@ -1303,7 +1443,11 @@ static int nh_check_attr_group(struct net *net,
 	/* convert len to number of nexthop ids */
 	len /= sizeof(*nhg);
 
-	nhg = nla_data(tb[NHA_GROUP]);
+	__unsafe {
+		nhg = __unsafe_forge_bidi_indexable(struct nexthop_grp *,
+						    nla_data(tb[NHA_GROUP]),
+						    len * sizeof(*nhg));
+	}
 	for (i = 0; i < len; ++i) {
 		if (nhg[i].resvd2) {
 			NL_SET_ERR_MSG(extack, "Reserved field in nexthop_grp must be 0");
@@ -1324,7 +1468,6 @@ static int nh_check_attr_group(struct net *net,
 		}
 	}
 
-	nhg = nla_data(tb[NHA_GROUP]);
 	for (i = NHA_GROUP_TYPE + 1; i < tb_size; ++i) {
 		if (!tb[i])
 			continue;
@@ -1345,17 +1488,21 @@ static int nh_check_attr_group(struct net *net,
 	return 0;
 }
 
-static int nh_check_attr_group_rtnl(struct net *net, struct nlattr *tb[],
+static int nh_check_attr_group_rtnl(struct net *net, struct nlattr *__single *__bidi_indexable tb,
 				    struct netlink_ext_ack *extack)
 {
 	u8 nh_family = AF_UNSPEC;
-	struct nexthop_grp *nhg;
+	struct nexthop_grp *__bidi_indexable nhg;
 	unsigned int len;
 	unsigned int i;
 	u8 nhg_fdb;
 
 	len = nla_len(tb[NHA_GROUP]) / sizeof(*nhg);
-	nhg = nla_data(tb[NHA_GROUP]);
+	__unsafe {
+		nhg = __unsafe_forge_bidi_indexable(struct nexthop_grp *,
+						    nla_data(tb[NHA_GROUP]),
+						    len * sizeof(*nhg));
+	}
 	nhg_fdb = !!tb[NHA_FDB];
 
 	for (i = 0; i < len; i++) {
@@ -1389,7 +1536,9 @@ static bool ipv6_good_nh(const struct fib6_nh *nh)
 
 	rcu_read_lock();
 
-	n = __ipv6_neigh_lookup_noref(nh->fib_nh_dev, &nh->fib_nh_gw6);
+	__unsafe {
+		n = __ipv6_neigh_lookup_noref(nh->fib_nh_dev, &nh->fib_nh_gw6);
+	}
 	if (n)
 		state = READ_ONCE(n->nud_state);
 
@@ -1417,27 +1566,33 @@ static bool ipv4_good_nh(const struct fib_nh *nh)
 
 static bool nexthop_is_good_nh(const struct nexthop *nh)
 {
-	struct nh_info *nhi = rcu_dereference(nh->nh_info);
+	struct nh_info *nhi;
 
-	switch (nhi->family) {
-	case AF_INET:
-		return ipv4_good_nh(&nhi->fib_nh);
-	case AF_INET6:
-		return IS_ENABLED(CONFIG_IPV6) && ipv6_good_nh(&nhi->fib6_nh);
+	__unsafe {
+		nhi = rcu_dereference(nh->nh_info);
+
+		switch (nhi->family) {
+		case AF_INET:
+			return ipv4_good_nh(&nhi->fib_nh);
+		case AF_INET6:
+			return IS_ENABLED(CONFIG_IPV6) && ipv6_good_nh(&nhi->fib6_nh);
+		}
 	}
 
 	return false;
 }
 
-static struct nexthop *nexthop_select_path_fdb(struct nh_group *nhg, int hash)
+static struct nexthop *__safec_nullable nexthop_select_path_fdb(struct nh_group *nhg, int hash)
 {
 	int i;
 
 	for (i = 0; i < nhg->num_nh; i++) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 
-		if (hash > atomic_read(&nhge->hthr.upper_bound))
-			continue;
+		__unsafe {
+			if (hash > atomic_read(&nhge->hthr.upper_bound))
+				continue;
+		}
 
 		nh_grp_entry_stats_inc(nhge);
 		return nhge->nh;
@@ -1453,7 +1608,9 @@ static struct nexthop *nexthop_select_path_hthr(struct nh_group *nhg, int hash)
 	int i;
 
 	if (nhg->fdb_nh)
-		return nexthop_select_path_fdb(nhg, hash);
+		__unsafe {
+			return nexthop_select_path_fdb(nhg, hash);
+		}
 
 	for (i = 0; i < nhg->num_nh; ++i) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
@@ -1467,8 +1624,10 @@ static struct nexthop *nexthop_select_path_hthr(struct nh_group *nhg, int hash)
 		if (!nhge0)
 			nhge0 = nhge;
 
-		if (hash > atomic_read(&nhge->hthr.upper_bound))
-			continue;
+		__unsafe {
+			if (hash > atomic_read(&nhge->hthr.upper_bound))
+				continue;
+		}
 
 		nh_grp_entry_stats_inc(nhge);
 		return nhge->nh;
@@ -1504,14 +1663,18 @@ struct nexthop *nexthop_select_path(struct nexthop *nh, int hash)
 	if (!nh->is_group)
 		return nh;
 
-	nhg = rcu_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rcu_dereference(nh->nh_grp);
+	}
 	if (nhg->hash_threshold)
 		return nexthop_select_path_hthr(nhg, hash);
 	else if (nhg->resilient)
 		return nexthop_select_path_res(nhg, hash);
 
 	/* Unreachable. */
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 EXPORT_SYMBOL_GPL(nexthop_select_path);
 
@@ -1526,18 +1689,24 @@ int nexthop_for_each_fib6_nh(struct nexthop *nh,
 		struct nh_group *nhg;
 		int i;
 
-		nhg = rcu_dereference_rtnl(nh->nh_grp);
+		__unsafe {
+			nhg = rcu_dereference_rtnl(nh->nh_grp);
+		}
 		for (i = 0; i < nhg->num_nh; i++) {
 			struct nh_grp_entry *nhge = &nhg->nh_entries[i];
 
-			nhi = rcu_dereference_rtnl(nhge->nh->nh_info);
-			err = cb(&nhi->fib6_nh, arg);
+			__unsafe {
+				nhi = rcu_dereference_rtnl(nhge->nh->nh_info);
+				err = cb(&nhi->fib6_nh, arg);
+			}
 			if (err)
 				return err;
 		}
 	} else {
-		nhi = rcu_dereference_rtnl(nh->nh_info);
-		err = cb(&nhi->fib6_nh, arg);
+		__unsafe {
+			nhi = rcu_dereference_rtnl(nh->nh_info);
+			err = cb(&nhi->fib6_nh, arg);
+		}
 		if (err)
 			return err;
 	}
@@ -1574,12 +1743,16 @@ int fib6_check_nexthop(struct nexthop *nh, struct fib6_config *cfg,
 	if (nh->is_group) {
 		struct nh_group *nhg;
 
-		nhg = rcu_dereference_rtnl(nh->nh_grp);
+		__unsafe {
+			nhg = rcu_dereference_rtnl(nh->nh_grp);
+		}
 		if (nhg->has_v4)
 			goto no_v4_nh;
 		is_fdb_nh = nhg->fdb_nh;
 	} else {
-		nhi = rcu_dereference_rtnl(nh->nh_info);
+		__unsafe {
+			nhi = rcu_dereference_rtnl(nh->nh_info);
+		}
 		if (nhi->family == AF_INET)
 			goto no_v4_nh;
 		is_fdb_nh = nhi->fdb_nh;
@@ -1626,15 +1799,17 @@ static int fib6_check_nh_list(struct nexthop *old, struct nexthop *new,
 static int nexthop_check_scope(struct nh_info *nhi, u8 scope,
 			       struct netlink_ext_ack *extack)
 {
-	if (scope == RT_SCOPE_HOST && nhi->fib_nhc.nhc_gw_family) {
-		NL_SET_ERR_MSG(extack,
-			       "Route with host scope can not have a gateway");
-		return -EINVAL;
-	}
+	__unsafe {
+		if (scope == RT_SCOPE_HOST && nhi->fib_nhc.nhc_gw_family) {
+			NL_SET_ERR_MSG(extack,
+				       "Route with host scope can not have a gateway");
+			return -EINVAL;
+		}
 
-	if (nhi->fib_nhc.nhc_flags & RTNH_F_ONLINK && scope >= RT_SCOPE_LINK) {
-		NL_SET_ERR_MSG(extack, "Scope mismatch with nexthop");
-		return -EINVAL;
+		if (nhi->fib_nhc.nhc_flags & RTNH_F_ONLINK && scope >= RT_SCOPE_LINK) {
+			NL_SET_ERR_MSG(extack, "Scope mismatch with nexthop");
+			return -EINVAL;
+		}
 	}
 
 	return 0;
@@ -1653,7 +1828,9 @@ int fib_check_nexthop(struct nexthop *nh, u8 scope,
 	if (nh->is_group) {
 		struct nh_group *nhg;
 
-		nhg = rtnl_dereference(nh->nh_grp);
+		__unsafe {
+			nhg = rtnl_dereference(nh->nh_grp);
+		}
 		if (nhg->fdb_nh) {
 			NL_SET_ERR_MSG(extack, "Route cannot point to a fdb nexthop");
 			err = -EINVAL;
@@ -1667,10 +1844,14 @@ int fib_check_nexthop(struct nexthop *nh, u8 scope,
 		}
 
 		/* all nexthops in a group have the same scope */
-		nhi = rtnl_dereference(nhg->nh_entries[0].nh->nh_info);
+		__unsafe {
+			nhi = rtnl_dereference(nhg->nh_entries[0].nh->nh_info);
+		}
 		err = nexthop_check_scope(nhi, scope, extack);
 	} else {
-		nhi = rtnl_dereference(nh->nh_info);
+		__unsafe {
+			nhi = rtnl_dereference(nh->nh_info);
+		}
 		if (nhi->fdb_nh) {
 			NL_SET_ERR_MSG(extack, "Route cannot point to a fdb nexthop");
 			err = -EINVAL;
@@ -1700,17 +1881,23 @@ static int fib_check_nh_list(struct nexthop *old, struct nexthop *new,
 
 static bool nh_res_nhge_is_balanced(const struct nh_grp_entry *nhge)
 {
-	return nhge->res.count_buckets == nhge->res.wants_buckets;
+	__unsafe {
+		return nhge->res.count_buckets == nhge->res.wants_buckets;
+	}
 }
 
 static bool nh_res_nhge_is_ow(const struct nh_grp_entry *nhge)
 {
-	return nhge->res.count_buckets > nhge->res.wants_buckets;
+	__unsafe {
+		return nhge->res.count_buckets > nhge->res.wants_buckets;
+	}
 }
 
 static bool nh_res_nhge_is_uw(const struct nh_grp_entry *nhge)
 {
-	return nhge->res.count_buckets < nhge->res.wants_buckets;
+	__unsafe {
+		return nhge->res.count_buckets < nhge->res.wants_buckets;
+	}
 }
 
 static bool nh_res_table_is_balanced(const struct nh_res_table *res_table)
@@ -1724,7 +1911,9 @@ static void nh_res_bucket_unset_nh(struct nh_res_bucket *bucket)
 
 	if (bucket->occupied) {
 		nhge = nh_res_dereference(bucket->nh_entry);
-		nhge->res.count_buckets--;
+		__unsafe {
+			nhge->res.count_buckets--;
+		}
 		bucket->occupied = false;
 	}
 }
@@ -1736,7 +1925,9 @@ static void nh_res_bucket_set_nh(struct nh_res_bucket *bucket,
 
 	bucket->occupied = true;
 	rcu_assign_pointer(bucket->nh_entry, nhge);
-	nhge->res.count_buckets++;
+	__unsafe {
+		nhge->res.count_buckets++;
+	}
 }
 
 static bool nh_res_bucket_should_migrate(struct nh_res_table *res_table,
@@ -1806,9 +1997,11 @@ static bool nh_res_bucket_migrate(struct nh_res_table *res_table,
 	struct nh_grp_entry *new_nhge;
 	int err;
 
-	new_nhge = list_first_entry_or_null(&res_table->uw_nh_entries,
-					    struct nh_grp_entry,
-					    res.uw_nh_entry);
+	__unsafe {
+		new_nhge = list_first_entry_or_null(&res_table->uw_nh_entries,
+						    struct nh_grp_entry,
+						    res.uw_nh_entry);
+	}
 	if (WARN_ON_ONCE(!new_nhge))
 		/* If this function is called, "bucket" is either not
 		 * occupied, or it belongs to a next hop that is
@@ -1846,7 +2039,9 @@ static bool nh_res_bucket_migrate(struct nh_res_table *res_table,
 		nexthop_bucket_notify(res_table, bucket_index);
 
 	if (nh_res_nhge_is_balanced(new_nhge))
-		list_del(&new_nhge->res.uw_nh_entry);
+		__unsafe {
+			list_del(&new_nhge->res.uw_nh_entry);
+		}
 	return true;
 }
 
@@ -1908,8 +2103,10 @@ static void nh_res_table_upkeep(struct nh_res_table *res_table,
 		if (time_before(deadline, min_deadline))
 			deadline = min_deadline;
 
-		queue_delayed_work(system_power_efficient_wq,
-				   &res_table->upkeep_dw, deadline - now);
+		__unsafe {
+			queue_delayed_work(system_power_efficient_wq,
+					   &res_table->upkeep_dw, deadline - now);
+		}
 	}
 }
 
@@ -1948,14 +2145,18 @@ static void nh_res_group_rebalance(struct nh_group *nhg,
 		w += nhge->weight;
 		btw = ((u64)res_table->num_nh_buckets) * w;
 		upper_bound = DIV_ROUND_CLOSEST_ULL(btw, total);
-		nhge->res.wants_buckets = upper_bound - prev_upper_bound;
+		__unsafe {
+			nhge->res.wants_buckets = upper_bound - prev_upper_bound;
+		}
 		prev_upper_bound = upper_bound;
 
 		if (nh_res_nhge_is_uw(nhge)) {
 			if (list_empty(&res_table->uw_nh_entries))
 				res_table->unbalanced_since = jiffies;
-			list_add(&nhge->res.uw_nh_entry,
-				 &res_table->uw_nh_entries);
+			__unsafe {
+				list_add(&nhge->res.uw_nh_entry,
+					 &res_table->uw_nh_entries);
+			}
 		}
 	}
 }
@@ -2026,7 +2227,9 @@ static void nh_hthr_group_rebalance(struct nh_group *nhg)
 
 		w += nhge->weight;
 		upper_bound = DIV_ROUND_CLOSEST_ULL((u64)w << 31, total) - 1;
-		atomic_set(&nhge->hthr.upper_bound, upper_bound);
+		__unsafe {
+			atomic_set(&nhge->hthr.upper_bound, upper_bound);
+		}
 	}
 }
 
@@ -2043,7 +2246,9 @@ remove_nh_grp_entry(struct net *net, struct nh_grp_entry *nhge,
 
 	WARN_ON(!nh);
 
-	nhg = rtnl_dereference(nhp->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nhp->nh_grp);
+	}
 	newg = nhg->spare;
 
 	/* last entry, keep it visible and remove the parent */
@@ -2069,7 +2274,9 @@ remove_nh_grp_entry(struct net *net, struct nh_grp_entry *nhge,
 			continue;
 		}
 
-		nhi = rtnl_dereference(nhges[i].nh->nh_info);
+		__unsafe {
+			nhi = rtnl_dereference(nhges[i].nh->nh_info);
+		}
 		if (nhi->family == AF_INET)
 			newg->has_v4 = true;
 
@@ -2141,9 +2348,14 @@ remove_nexthop_from_groups(struct net *net, struct nexthop *nh,
 
 static void remove_nexthop_group(struct nexthop *nh, struct nl_info *nlinfo)
 {
-	struct nh_group *nhg = rcu_dereference_rtnl(nh->nh_grp);
+	struct nh_group *nhg;
 	struct nh_res_table *res_table;
-	int i, num_nh = nhg->num_nh;
+	int i, num_nh;
+
+	__unsafe {
+		nhg = rcu_dereference_rtnl(nh->nh_grp);
+	}
+	num_nh = nhg->num_nh;
 
 	for (i = 0; i < num_nh; ++i) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
@@ -2203,9 +2415,11 @@ static bool __must_check __remove_nexthop(struct net *net, struct nexthop *nh,
 	} else {
 		struct nh_info *nhi;
 
-		nhi = rtnl_dereference(nh->nh_info);
-		if (nhi->fib_nhc.nhc_dev)
-			hlist_del(&nhi->dev_hash);
+		__unsafe {
+			nhi = rtnl_dereference(nh->nh_info);
+			if (nhi->fib_nhc.nhc_dev)
+				hlist_del(&nhi->dev_hash);
+		}
 
 		need_flush |= remove_nexthop_from_groups(net, nh, nlinfo);
 	}
@@ -2218,7 +2432,9 @@ static bool __must_check remove_nexthop(struct net *net, struct nexthop *nh,
 {
 	bool need_flush;
 
-	call_nexthop_notifiers(net, NEXTHOP_EVENT_DEL, nh, NULL);
+	__unsafe {
+		call_nexthop_notifiers(net, NEXTHOP_EVENT_DEL, nh, NULL);
+	}
 
 	/* remove from the tree */
 	rb_erase(&nh->rb_node, &net->nexthop.rb_root);
@@ -2266,13 +2482,18 @@ static void nh_rt_cache_flush(struct net *net, struct nexthop *nh,
 	if (!replaced_nh->is_group)
 		return;
 
-	nhg = rtnl_dereference(replaced_nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(replaced_nh->nh_grp);
+	}
 	for (i = 0; i < nhg->num_nh; i++) {
 		struct nh_grp_entry *nhge = &nhg->nh_entries[i];
-		struct nh_info *nhi = rtnl_dereference(nhge->nh->nh_info);
+		struct nh_info *nhi;
 
-		if (nhi->family == AF_INET6)
-			fib6_nh_release_dsts(&nhi->fib6_nh);
+		__unsafe {
+			nhi = rtnl_dereference(nhge->nh->nh_info);
+			if (nhi->family == AF_INET6)
+				fib6_nh_release_dsts(&nhi->fib6_nh);
+		}
 	}
 }
 
@@ -2291,8 +2512,10 @@ static int replace_nexthop_grp(struct net *net, struct nexthop *old,
 		return -EINVAL;
 	}
 
-	oldg = rtnl_dereference(old->nh_grp);
-	newg = rtnl_dereference(new->nh_grp);
+	__unsafe {
+		oldg = rtnl_dereference(old->nh_grp);
+		newg = rtnl_dereference(new->nh_grp);
+	}
 
 	if (newg->hash_threshold != oldg->hash_threshold) {
 		NL_SET_ERR_MSG(extack, "Can not replace a nexthop group with one of a different type.");
@@ -2373,7 +2596,9 @@ static void nh_group_v4_update(struct nh_group *nhg)
 	for (i = 0; i < nhg->num_nh; i++) {
 		struct nh_info *nhi;
 
-		nhi = rtnl_dereference(nhges[i].nh->nh_info);
+		__unsafe {
+			nhi = rtnl_dereference(nhges[i].nh->nh_info);
+		}
 		if (nhi->family == AF_INET)
 			has_v4 = true;
 	}
@@ -2429,8 +2654,12 @@ static int replace_nexthop_single_notify(struct net *net,
 					 struct nh_info *newi,
 					 struct netlink_ext_ack *extack)
 {
-	struct nh_group *nhg = rtnl_dereference(group_nh->nh_grp);
+	struct nh_group *nhg;
 	struct nh_res_table *res_table;
+
+	__unsafe {
+		nhg = rtnl_dereference(group_nh->nh_grp);
+	}
 
 	if (nhg->hash_threshold) {
 		return call_nexthop_notifiers(net, NEXTHOP_EVENT_REPLACE,
@@ -2459,11 +2688,17 @@ static int replace_nexthop_single(struct net *net, struct nexthop *old,
 		return -EINVAL;
 	}
 
-	if (!list_empty(&old->grp_list) &&
-	    rtnl_dereference(new->nh_info)->fdb_nh !=
-	    rtnl_dereference(old->nh_info)->fdb_nh) {
-		NL_SET_ERR_MSG(extack, "Cannot change nexthop FDB status while in a group");
-		return -EINVAL;
+	if (!list_empty(&old->grp_list)) {
+		bool new_fdb, old_fdb;
+
+		__unsafe {
+			new_fdb = rtnl_dereference(new->nh_info)->fdb_nh;
+			old_fdb = rtnl_dereference(old->nh_info)->fdb_nh;
+		}
+		if (new_fdb != old_fdb) {
+			NL_SET_ERR_MSG(extack, "Cannot change nexthop FDB status while in a group");
+			return -EINVAL;
+		}
 	}
 
 	err = call_nexthop_notifiers(net, NEXTHOP_EVENT_REPLACE, new, extack);
@@ -2475,8 +2710,10 @@ static int replace_nexthop_single(struct net *net, struct nexthop *old,
 	 */
 	new->nh_flags |= old->nh_flags & (RTNH_F_OFFLOAD | RTNH_F_TRAP);
 
-	oldi = rtnl_dereference(old->nh_info);
-	newi = rtnl_dereference(new->nh_info);
+	__unsafe {
+		oldi = rtnl_dereference(old->nh_info);
+		newi = rtnl_dereference(new->nh_info);
+	}
 
 	newi->nh_parent = old;
 	oldi->nh_parent = new;
@@ -2508,7 +2745,9 @@ static int replace_nexthop_single(struct net *net, struct nexthop *old,
 			struct nexthop *nhp = nhge->nh_parent;
 			struct nh_group *nhg;
 
-			nhg = rtnl_dereference(nhp->nh_grp);
+			__unsafe {
+		nhg = rtnl_dereference(nhp->nh_grp);
+	}
 			nh_group_v4_update(nhg);
 		}
 	}
@@ -2525,7 +2764,9 @@ err_notify:
 	list_for_each_entry_continue_reverse(nhge, &old->grp_list, nh_list) {
 		struct nexthop *nhp = nhge->nh_parent;
 
-		replace_nexthop_single_notify(net, nhp, old, newi, oldi, NULL);
+		__unsafe {
+			replace_nexthop_single_notify(net, nhp, old, newi, oldi, NULL);
+		}
 	}
 	call_nexthop_notifiers(net, NEXTHOP_EVENT_REPLACE, old, extack);
 	return err;
@@ -2593,8 +2834,11 @@ static int replace_nexthop(struct net *net, struct nexthop *old,
 		return err;
 
 	if (!new->is_group) {
-		struct nh_info *nhi = rtnl_dereference(new->nh_info);
+		struct nh_info *nhi;
 
+		__unsafe {
+			nhi = rtnl_dereference(new->nh_info);
+		}
 		new_is_reject = nhi->reject_nh;
 	}
 
@@ -2625,7 +2869,9 @@ static int replace_nexthop(struct net *net, struct nexthop *old,
 	if (!err) {
 		nh_rt_cache_flush(net, old, new);
 
-		WARN_ON_ONCE(__remove_nexthop(net, new, NULL));
+		__unsafe {
+			WARN_ON_ONCE(__remove_nexthop(net, new, NULL));
+		}
 		nexthop_put(new);
 	}
 
@@ -2679,8 +2925,12 @@ static int insert_nexthop(struct net *net, struct nexthop *new_nh,
 	}
 
 	if (new_nh->is_group) {
-		struct nh_group *nhg = rtnl_dereference(new_nh->nh_grp);
+		struct nh_group *nhg;
 		struct nh_res_table *res_table;
+
+		__unsafe {
+			nhg = rtnl_dereference(new_nh->nh_grp);
+		}
 
 		if (nhg->resilient) {
 			res_table = rtnl_dereference(nhg->res_table);
@@ -2731,14 +2981,21 @@ static void nexthop_flush_dev(struct net_device *dev, unsigned long event)
 {
 	unsigned int hash = nh_dev_hashfn(dev->ifindex);
 	struct net *net = dev_net(dev);
-	struct hlist_head *head = &net->nexthop.devhash[hash];
+	struct hlist_head *head;
 	bool need_flush = false;
 	struct hlist_node *n;
 	struct nh_info *nhi;
 
+	__unsafe {
+		head = &__unsafe_forge_bidi_indexable(struct hlist_head *,
+						      net->nexthop.devhash,
+						      sizeof(struct hlist_head) * NH_DEV_HASHSIZE)[hash];
+	}
 	hlist_for_each_entry_safe(nhi, n, head, dev_hash) {
-		if (nhi->fib_nhc.nhc_dev != dev)
-			continue;
+		__unsafe {
+			if (nhi->fib_nhc.nhc_dev != dev)
+				continue;
+		}
 
 		if (nhi->reject_nh &&
 		    (event == NETDEV_DOWN || event == NETDEV_CHANGE))
@@ -2772,23 +3029,32 @@ static struct nexthop *nexthop_create_group(struct net *net,
 					    struct nh_config *cfg)
 {
 	struct nlattr *grps_attr = cfg->nh_grp;
-	struct nexthop_grp *entry = nla_data(grps_attr);
-	u16 num_nh = nla_len(grps_attr) / sizeof(*entry);
+	u16 num_nh = nla_len(grps_attr) / sizeof(struct nexthop_grp);
+	struct nexthop_grp *__bidi_indexable entry;
 	struct nh_group *nhg;
 	struct nexthop *nh;
 	int err;
 	int i;
 
+	__unsafe {
+		entry = __unsafe_forge_bidi_indexable(struct nexthop_grp *,
+						      nla_data(grps_attr),
+						      num_nh * sizeof(*entry));
+	}
 	nh = nexthop_alloc();
 	if (!nh)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	nh->is_group = 1;
 
 	nhg = nexthop_grp_alloc(num_nh);
 	if (!nhg) {
 		kfree(nh);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 	}
 
 	/* spare group used for removals */
@@ -2796,7 +3062,9 @@ static struct nexthop *nexthop_create_group(struct net *net,
 	if (!nhg->spare) {
 		kfree(nhg);
 		kfree(nh);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 	}
 	nhg->spare->spare = nhg;
 
@@ -2810,7 +3078,9 @@ static struct nexthop *nexthop_create_group(struct net *net,
 			goto out_no_nh;
 		}
 
-		nhi = rtnl_dereference(nhe->nh_info);
+		__unsafe {
+			nhi = rtnl_dereference(nhe->nh_info);
+		}
 		if (nhi->family == AF_INET)
 			nhg->has_v4 = true;
 
@@ -2872,14 +3142,16 @@ out_no_nh:
 	kfree(nhg);
 	kfree(nh);
 
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 
 static int nh_create_ipv4(struct net *net, struct nexthop *nh,
 			  struct nh_info *nhi, struct nh_config *cfg,
 			  struct netlink_ext_ack *extack)
 {
-	struct fib_nh *fib_nh = &nhi->fib_nh;
+	struct fib_nh *fib_nh;
 	struct fib_config fib_cfg = {
 		.fc_oif   = cfg->nh_ifindex,
 		.fc_gw4   = cfg->gw.ipv4,
@@ -2891,6 +3163,10 @@ static int nh_create_ipv4(struct net *net, struct nexthop *nh,
 	};
 	u32 tb_id = (cfg->dev ? l3mdev_fib_table(cfg->dev) : RT_TABLE_MAIN);
 	int err;
+
+	__unsafe {
+		fib_nh = &nhi->fib_nh;
+	}
 
 	err = fib_nh_init(net, fib_nh, &fib_cfg, 1, extack);
 	if (err) {
@@ -2918,7 +3194,7 @@ static int nh_create_ipv6(struct net *net,  struct nexthop *nh,
 			  struct nh_info *nhi, struct nh_config *cfg,
 			  struct netlink_ext_ack *extack)
 {
-	struct fib6_nh *fib6_nh = &nhi->fib6_nh;
+	struct fib6_nh *fib6_nh;
 	struct fib6_config fib6_cfg = {
 		.fc_table = l3mdev_fib_table(cfg->dev),
 		.fc_ifindex = cfg->nh_ifindex,
@@ -2931,8 +3207,11 @@ static int nh_create_ipv6(struct net *net,  struct nexthop *nh,
 	};
 	int err;
 
-	if (!ipv6_addr_any(&cfg->gw.ipv6))
-		fib6_cfg.fc_flags |= RTF_GATEWAY;
+	__unsafe {
+		fib6_nh = &nhi->fib6_nh;
+		if (!ipv6_addr_any(&cfg->gw.ipv6))
+			fib6_cfg.fc_flags |= RTF_GATEWAY;
+	}
 
 	/* sets nh_dev if successful */
 	err = fib6_nh_init(net, fib6_nh, &fib6_cfg, GFP_KERNEL, extack);
@@ -2957,12 +3236,16 @@ static struct nexthop *nexthop_create(struct net *net, struct nh_config *cfg,
 
 	nh = nexthop_alloc();
 	if (!nh)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	nhi = kzalloc_obj(*nhi);
 	if (!nhi) {
 		kfree(nh);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 	}
 
 	nh->nh_flags = cfg->nh_flags;
@@ -2970,7 +3253,9 @@ static struct nexthop *nexthop_create(struct net *net, struct nh_config *cfg,
 
 	nhi->nh_parent = nh;
 	nhi->family = cfg->nh_family;
-	nhi->fib_nhc.nhc_scope = RT_SCOPE_LINK;
+	__unsafe {
+		nhi->fib_nhc.nhc_scope = RT_SCOPE_LINK;
+	}
 
 	if (cfg->nh_fdb) {
 		nhi->fdb_nh = 1;
@@ -2994,7 +3279,9 @@ static struct nexthop *nexthop_create(struct net *net, struct nh_config *cfg,
 	if (err) {
 		kfree(nhi);
 		kfree(nh);
-		return ERR_PTR(err);
+		__unsafe {
+			return ERR_PTR(err);
+		}
 	}
 
 	/* add the entry to the device based hash */
@@ -3010,14 +3297,16 @@ static struct nexthop *nexthop_create(struct net *net, struct nh_config *cfg,
 static struct nexthop *nexthop_add(struct net *net, struct nh_config *cfg,
 				   struct netlink_ext_ack *extack)
 {
-	struct nexthop *nh;
+	struct nexthop *__single nh;
 	int err;
 
 	if (!cfg->nh_id) {
 		cfg->nh_id = nh_find_unused_id(net);
 		if (!cfg->nh_id) {
 			NL_SET_ERR_MSG(extack, "No unused id");
-			return ERR_PTR(-EINVAL);
+			__unsafe {
+				return ERR_PTR(-EINVAL);
+			}
 		}
 	}
 
@@ -3036,9 +3325,11 @@ static struct nexthop *nexthop_add(struct net *net, struct nh_config *cfg,
 
 	err = insert_nexthop(net, nh, cfg, extack);
 	if (err) {
-		WARN_ON_ONCE(__remove_nexthop(net, nh, NULL));
-		nexthop_put(nh);
-		nh = ERR_PTR(err);
+		__unsafe {
+			WARN_ON_ONCE(__remove_nexthop(net, nh, NULL));
+			nexthop_put(nh);
+			nh = ERR_PTR(err);
+		}
 	}
 
 	return nh;
@@ -3109,12 +3400,16 @@ static int rtm_to_nh_config_grp_res(struct nlattr *res, struct nh_config *cfg,
 }
 
 static int rtm_to_nh_config(struct net *net, struct sk_buff *skb,
-			    struct nlmsghdr *nlh, struct nlattr **tb,
+			    struct nlmsghdr *nlh, struct nlattr *__single *__bidi_indexable tb,
 			    struct nh_config *cfg,
 			    struct netlink_ext_ack *extack)
 {
-	struct nhmsg *nhm = nlmsg_data(nlh);
+	struct nhmsg *__single nhm;
 	int err;
+
+	__unsafe {
+		nhm = nlmsg_data(nlh);
+	}
 
 	err = -EINVAL;
 	if (nhm->resvd || nhm->nh_scope) {
@@ -3284,7 +3579,7 @@ out:
 	return err;
 }
 
-static int rtm_to_nh_config_rtnl(struct net *net, struct nlattr **tb,
+static int rtm_to_nh_config_rtnl(struct net *net, struct nlattr *__single *__bidi_indexable tb,
 				 struct nh_config *cfg,
 				 struct netlink_ext_ack *extack)
 {
@@ -3358,10 +3653,14 @@ out:
 }
 
 static int nh_valid_get_del_req(const struct nlmsghdr *nlh,
-				struct nlattr **tb, u32 *id, u32 *op_flags,
+				struct nlattr *__single *__bidi_indexable tb, u32 *id, u32 *op_flags,
 				struct netlink_ext_ack *extack)
 {
-	struct nhmsg *nhm = nlmsg_data(nlh);
+	struct nhmsg *__single nhm;
+
+	__unsafe {
+		nhm = nlmsg_data(nlh);
+	}
 
 	if (nhm->nh_protocol || nhm->resvd || nhm->nh_scope || nhm->nh_flags) {
 		NL_SET_ERR_MSG(extack, "Invalid values in header");
@@ -3495,11 +3794,15 @@ static bool nh_dump_filtered(struct nexthop *nh,
 	if (nh->is_group)
 		return true;
 
-	nhi = rtnl_dereference(nh->nh_info);
+	__unsafe {
+		nhi = rtnl_dereference(nh->nh_info);
+	}
 	if (family && nhi->family != family)
 		return true;
 
-	dev = nhi->fib_nhc.nhc_dev;
+	__unsafe {
+		dev = nhi->fib_nhc.nhc_dev;
+	}
 	if (filter->dev_idx && (!dev || dev->ifindex != filter->dev_idx))
 		return true;
 
@@ -3509,7 +3812,9 @@ static bool nh_dump_filtered(struct nexthop *nh,
 		if (!dev)
 			return true;
 
-		master = netdev_master_upper_dev_get((struct net_device *)dev);
+		__unsafe {
+			master = netdev_master_upper_dev_get((struct net_device *)dev);
+		}
 		if (!master || master->ifindex != filter->master_idx)
 			return true;
 	}
@@ -3517,11 +3822,11 @@ static bool nh_dump_filtered(struct nexthop *nh,
 	return false;
 }
 
-static int __nh_valid_dump_req(const struct nlmsghdr *nlh, struct nlattr **tb,
+static int __nh_valid_dump_req(const struct nlmsghdr *nlh, struct nlattr *__single *__bidi_indexable tb,
 			       struct nh_dump_filter *filter,
-			       struct netlink_ext_ack *extack)
+			       struct netlink_ext_ack *__safec_nullable extack)
 {
-	struct nhmsg *nhm;
+	struct nhmsg *__single nhm;
 	u32 idx;
 
 	if (tb[NHA_OIF]) {
@@ -3543,7 +3848,9 @@ static int __nh_valid_dump_req(const struct nlmsghdr *nlh, struct nlattr **tb,
 	filter->group_filter = nla_get_flag(tb[NHA_GROUPS]);
 	filter->fdb_filter = nla_get_flag(tb[NHA_FDB]);
 
-	nhm = nlmsg_data(nlh);
+	__unsafe {
+		nhm = nlmsg_data(nlh);
+	}
 	if (nhm->nh_protocol || nhm->resvd || nhm->nh_scope || nhm->nh_flags) {
 		NL_SET_ERR_MSG(extack, "Invalid values in header for nexthop dump request");
 		return -EINVAL;
@@ -3559,9 +3866,11 @@ static int nh_valid_dump_req(const struct nlmsghdr *nlh,
 	struct nlattr *tb[ARRAY_SIZE(rtm_nh_policy_dump)];
 	int err;
 
-	err = nlmsg_parse(nlh, sizeof(struct nhmsg), tb,
-			  ARRAY_SIZE(rtm_nh_policy_dump) - 1,
-			  rtm_nh_policy_dump, cb->extack);
+	__unsafe {
+		err = nlmsg_parse(nlh, sizeof(struct nhmsg), tb,
+				  ARRAY_SIZE(rtm_nh_policy_dump) - 1,
+				  rtm_nh_policy_dump, cb->extack);
+	}
 	if (err < 0)
 		return err;
 
@@ -3577,7 +3886,11 @@ struct rtm_dump_nh_ctx {
 static struct rtm_dump_nh_ctx *
 rtm_dump_nh_ctx(struct netlink_callback *cb)
 {
-	struct rtm_dump_nh_ctx *ctx = (void *)cb->ctx;
+	struct rtm_dump_nh_ctx *__single ctx;
+
+	__unsafe {
+		ctx = (void *)cb->ctx;
+	}
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 	return ctx;
@@ -3646,8 +3959,13 @@ static int rtm_dump_walk_nexthops(struct sk_buff *skb,
 static int rtm_dump_nexthop_cb(struct sk_buff *skb, struct netlink_callback *cb,
 			       struct nexthop *nh, void *data)
 {
-	struct nhmsg *nhm = nlmsg_data(cb->nlh);
-	struct nh_dump_filter *filter = data;
+	struct nhmsg *__single nhm;
+	struct nh_dump_filter *__single filter;
+
+	__unsafe {
+		nhm = nlmsg_data(cb->nlh);
+		filter = data;
+	}
 
 	if (nh_dump_filtered(nh, filter, nhm->nh_family))
 		return 0;
@@ -3670,8 +3988,10 @@ static int rtm_dump_nexthop(struct sk_buff *skb, struct netlink_callback *cb)
 	if (err < 0)
 		return err;
 
-	err = rtm_dump_walk_nexthops(skb, cb, root, ctx,
-				     &rtm_dump_nexthop_cb, &filter);
+	__unsafe {
+		err = rtm_dump_walk_nexthops(skb, cb, root, ctx,
+					     &rtm_dump_nexthop_cb, &filter);
+	}
 
 	cb->seq = net->nexthop.seq;
 	nl_dump_check_consistent(cb, nlmsg_hdr(skb));
@@ -3680,31 +4000,39 @@ static int rtm_dump_nexthop(struct sk_buff *skb, struct netlink_callback *cb)
 
 static struct nexthop *
 nexthop_find_group_resilient(struct net *net, u32 id,
-			     struct netlink_ext_ack *extack)
+			     struct netlink_ext_ack *__safec_nullable extack)
 {
 	struct nh_group *nhg;
 	struct nexthop *nh;
 
 	nh = nexthop_find_by_id(net, id);
 	if (!nh)
-		return ERR_PTR(-ENOENT);
+		__unsafe {
+			return ERR_PTR(-ENOENT);
+		}
 
 	if (!nh->is_group) {
 		NL_SET_ERR_MSG(extack, "Not a nexthop group");
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 	}
 
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	if (!nhg->resilient) {
 		NL_SET_ERR_MSG(extack, "Nexthop group not of type resilient");
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 	}
 
 	return nh;
 }
 
 static int nh_valid_dump_nhid(struct nlattr *attr, u32 *nh_id_p,
-			      struct netlink_ext_ack *extack)
+			      struct netlink_ext_ack *__safec_nullable extack)
 {
 	u32 idx;
 
@@ -3768,7 +4096,11 @@ struct rtm_dump_res_bucket_ctx {
 static struct rtm_dump_res_bucket_ctx *
 rtm_dump_res_bucket_ctx(struct netlink_callback *cb)
 {
-	struct rtm_dump_res_bucket_ctx *ctx = (void *)cb->ctx;
+	struct rtm_dump_res_bucket_ctx *__single ctx;
+
+	__unsafe {
+		ctx = (void *)cb->ctx;
+	}
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 	return ctx;
@@ -3785,13 +4117,16 @@ static int rtm_dump_nexthop_bucket_nh(struct sk_buff *skb,
 				      struct rtm_dump_nexthop_bucket_data *dd)
 {
 	u32 portid = NETLINK_CB(cb->skb).portid;
-	struct nhmsg *nhm = nlmsg_data(cb->nlh);
+	struct nhmsg *__single nhm;
 	struct nh_res_table *res_table;
 	struct nh_group *nhg;
 	u16 bucket_index;
 	int err;
 
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhm = nlmsg_data(cb->nlh);
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	res_table = rtnl_dereference(nhg->res_table);
 	for (bucket_index = dd->ctx->bucket_index;
 	     bucket_index < res_table->num_nh_buckets;
@@ -3826,13 +4161,18 @@ static int rtm_dump_nexthop_bucket_cb(struct sk_buff *skb,
 				      struct netlink_callback *cb,
 				      struct nexthop *nh, void *data)
 {
-	struct rtm_dump_nexthop_bucket_data *dd = data;
+	struct rtm_dump_nexthop_bucket_data *__single dd;
 	struct nh_group *nhg;
 
+	__unsafe {
+		dd = data;
+	}
 	if (!nh->is_group)
 		return 0;
 
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	if (!nhg->resilient)
 		return 0;
 
@@ -3862,8 +4202,10 @@ static int rtm_dump_nexthop_bucket(struct sk_buff *skb,
 	} else {
 		struct rb_root *root = &net->nexthop.rb_root;
 
-		err = rtm_dump_walk_nexthops(skb, cb, root, &ctx->nh,
-					     &rtm_dump_nexthop_bucket_cb, &dd);
+		__unsafe {
+			err = rtm_dump_walk_nexthops(skb, cb, root, &ctx->nh,
+						     &rtm_dump_nexthop_bucket_cb, &dd);
+		}
 	}
 
 	cb->seq = net->nexthop.seq;
@@ -3943,7 +4285,9 @@ static int rtm_get_nexthop_bucket(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 	if (IS_ERR(nh))
 		return PTR_ERR(nh);
 
-	nhg = rtnl_dereference(nh->nh_grp);
+	__unsafe {
+		nhg = rtnl_dereference(nh->nh_grp);
+	}
 	res_table = rtnl_dereference(nhg->res_table);
 	if (bucket_index >= res_table->num_nh_buckets) {
 		NL_SET_ERR_MSG(extack, "Bucket index out of bounds");
@@ -3974,15 +4318,22 @@ static void nexthop_sync_mtu(struct net_device *dev, u32 orig_mtu)
 {
 	unsigned int hash = nh_dev_hashfn(dev->ifindex);
 	struct net *net = dev_net(dev);
-	struct hlist_head *head = &net->nexthop.devhash[hash];
+	struct hlist_head *head;
 	struct hlist_node *n;
 	struct nh_info *nhi;
 
+	__unsafe {
+		head = &__unsafe_forge_bidi_indexable(struct hlist_head *,
+						      net->nexthop.devhash,
+						      sizeof(struct hlist_head) * NH_DEV_HASHSIZE)[hash];
+	}
 	hlist_for_each_entry_safe(nhi, n, head, dev_hash) {
-		if (nhi->fib_nhc.nhc_dev == dev) {
-			if (nhi->family == AF_INET)
-				fib_nhc_update_mtu(&nhi->fib_nhc, dev->mtu,
-						   orig_mtu);
+		__unsafe {
+			if (nhi->fib_nhc.nhc_dev == dev) {
+				if (nhi->family == AF_INET)
+					fib_nhc_update_mtu(&nhi->fib_nhc, dev->mtu,
+							   orig_mtu);
+			}
 		}
 	}
 }
@@ -3991,9 +4342,12 @@ static void nexthop_sync_mtu(struct net_device *dev, u32 orig_mtu)
 static int nh_netdev_event(struct notifier_block *this,
 			   unsigned long event, void *ptr)
 {
-	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
-	struct netdev_notifier_info_ext *info_ext;
+	struct net_device *dev;
+	struct netdev_notifier_info_ext *__single info_ext;
 
+	__unsafe {
+		dev = netdev_notifier_info_to_dev(ptr);
+	}
 	switch (event) {
 	case NETDEV_DOWN:
 	case NETDEV_UNREGISTER:
@@ -4004,7 +4358,9 @@ static int nh_netdev_event(struct notifier_block *this,
 			nexthop_flush_dev(dev, event);
 		break;
 	case NETDEV_CHANGEMTU:
-		info_ext = ptr;
+		__unsafe {
+			info_ext = ptr;
+		}
 		nexthop_sync_mtu(dev, info_ext->ext.mtu);
 		rt_cache_flush(dev_net(dev));
 		break;
@@ -4018,7 +4374,7 @@ static struct notifier_block nh_netdev_notifier = {
 
 static int nexthops_dump(struct net *net, struct notifier_block *nb,
 			 enum nexthop_event_type event_type,
-			 struct netlink_ext_ack *extack)
+			 struct netlink_ext_ack *__safec_nullable extack)
 {
 	struct rb_root *root = &net->nexthop.rb_root;
 	struct rb_node *node;
@@ -4028,7 +4384,9 @@ static int nexthops_dump(struct net *net, struct notifier_block *nb,
 		struct nexthop *nh;
 
 		nh = rb_entry(node, struct nexthop, rb_node);
-		err = call_nexthop_notifier(nb, net, event_type, nh, extack);
+		__unsafe {
+			err = call_nexthop_notifier(nb, net, event_type, nh, extack);
+		}
 		if (err)
 			break;
 	}
@@ -4111,7 +4469,9 @@ void nexthop_bucket_set_hw_flags(struct net *net, u32 id, u16 bucket_index,
 	if (!nexthop || !nexthop->is_group)
 		goto out;
 
-	nhg = rcu_dereference(nexthop->nh_grp);
+	__unsafe {
+		nhg = rcu_dereference(nexthop->nh_grp);
+	}
 	if (!nhg->resilient)
 		goto out;
 
@@ -4145,7 +4505,9 @@ void nexthop_res_grp_activity_update(struct net *net, u32 id, u16 num_buckets,
 	if (!nexthop || !nexthop->is_group)
 		goto out;
 
-	nhg = rcu_dereference(nexthop->nh_grp);
+	__unsafe {
+		nhg = rcu_dereference(nexthop->nh_grp);
+	}
 	if (!nhg->resilient)
 		goto out;
 
@@ -4176,17 +4538,23 @@ static void __net_exit nexthop_net_exit_rtnl(struct net *net,
 static void __net_exit nexthop_net_exit(struct net *net)
 {
 	kfree(net->nexthop.devhash);
-	net->nexthop.devhash = NULL;
+	__unsafe {
+		net->nexthop.devhash = NULL;
+	}
 }
 
 static int __net_init nexthop_net_init(struct net *net)
 {
 	size_t sz = sizeof(struct hlist_head) * NH_DEV_HASHSIZE;
+	struct hlist_head *__single __safec_nullable devhash;
 
-	net->nexthop.rb_root = RB_ROOT;
-	net->nexthop.devhash = kzalloc(sz, GFP_KERNEL);
-	if (!net->nexthop.devhash)
+	__unsafe {
+		net->nexthop.rb_root = RB_ROOT;
+	}
+	devhash = kzalloc(sz, GFP_KERNEL);
+	if (!devhash)
 		return -ENOMEM;
+	net->nexthop.devhash = devhash;
 	BLOCKING_INIT_NOTIFIER_HEAD(&net->nexthop.notifier_chain);
 
 	return 0;

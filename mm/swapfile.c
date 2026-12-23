@@ -106,7 +106,7 @@ static DEFINE_SPINLOCK(swap_avail_lock);
 
 struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
-static struct kmem_cache *swap_table_cachep;
+static struct kmem_cache *__safec_nullable swap_table_cachep;
 
 /* Protects si->swap_file for /proc/swaps usage */
 static DEFINE_MUTEX(swapon_mutex);
@@ -118,10 +118,15 @@ static atomic_t proc_poll_event = ATOMIC_INIT(0);
 atomic_t nr_rotate_swap = ATOMIC_INIT(0);
 
 struct percpu_swap_cluster {
-	struct swap_info_struct *si[SWAP_NR_ORDERS];
+	struct swap_info_struct *__safec_nullable si[SWAP_NR_ORDERS];
 	unsigned long offset[SWAP_NR_ORDERS];
 	local_lock_t lock;
 };
+
+__unsafe static inline swp_entry_t __sf_folio_swap(struct folio *folio)
+{
+	return folio->swap;
+}
 
 static DEFINE_PER_CPU(struct percpu_swap_cluster, percpu_swap_cluster) = {
 	.si = { NULL },
@@ -130,15 +135,15 @@ static DEFINE_PER_CPU(struct percpu_swap_cluster, percpu_swap_cluster) = {
 };
 
 /* May return NULL on invalid type, caller must check for NULL return */
-static struct swap_info_struct *swap_type_to_info(int type)
+static struct swap_info_struct *__safec_nullable swap_type_to_info(int type)
 {
 	if (type < 0 || type >= MAX_SWAPFILES)
 		return NULL;
-	return READ_ONCE(swap_info[type]); /* rcu_dereference() */
+	__unsafe { return READ_ONCE(swap_info[type]); } /* rcu_dereference() */
 }
 
 /* May return NULL on invalid entry, caller must check for NULL return */
-static struct swap_info_struct *swap_entry_to_info(swp_entry_t entry)
+static struct swap_info_struct *__safec_nullable swap_entry_to_info(swp_entry_t entry)
 {
 	return swap_type_to_info(swp_type(entry));
 }
@@ -230,7 +235,7 @@ again:
 		folio_put(folio);
 		goto again;
 	}
-	offset = swp_offset(folio->swap);
+	offset = swp_offset(__sf_folio_swap(folio));
 
 	need_reclaim = ((flags & TTRS_ANYWAY) ||
 			((flags & TTRS_UNMAPPED) && !folio_mapped(folio)) ||
@@ -265,7 +270,7 @@ static inline struct swap_extent *first_se(struct swap_info_struct *sis)
 	return rb_entry(rb, struct swap_extent, rb_node);
 }
 
-static inline struct swap_extent *next_se(struct swap_extent *se)
+static inline struct swap_extent *__safec_nullable next_se(struct swap_extent *se)
 {
 	struct rb_node *rb = rb_next(&se->rb_node);
 	return rb ? rb_entry(rb, struct swap_extent, rb_node) : NULL;
@@ -330,12 +335,12 @@ offset_to_swap_extent(struct swap_info_struct *sis, unsigned long offset)
 
 sector_t swap_folio_sector(struct folio *folio)
 {
-	struct swap_info_struct *sis = __swap_entry_to_info(folio->swap);
+	struct swap_info_struct *sis = __swap_entry_to_info(__sf_folio_swap(folio));
 	struct swap_extent *se;
 	sector_t sector;
 	pgoff_t offset;
 
-	offset = swp_offset(folio->swap);
+	offset = swp_offset(__sf_folio_swap(folio));
 	se = offset_to_swap_extent(sis, offset);
 	sector = se->start_block + (offset - se->start_page);
 	return sector << (PAGE_SHIFT - 9);
@@ -350,7 +355,7 @@ static void discard_swap_cluster(struct swap_info_struct *si,
 {
 	struct swap_extent *se = offset_to_swap_extent(si, start_page);
 
-	while (nr_pages) {
+	while (nr_pages && se) {
 		pgoff_t offset = start_page - se->start_page;
 		sector_t start_block = se->start_block + offset;
 		sector_t nr_blocks = se->nr_pages - offset;
@@ -412,19 +417,21 @@ static void swap_cluster_free_table_folio_rcu_cb(struct rcu_head *head)
 {
 	struct folio *folio;
 
-	folio = page_folio(container_of(head, struct page, rcu_head));
+	__unsafe { folio = page_folio(container_of(head, struct page, rcu_head)); }
 	folio_put(folio);
 }
 
 static void swap_cluster_free_count_table(struct swap_table *table)
 {
 	if (!SWP_TABLE_USE_PAGE) {
-		kmem_cache_free(swap_table_cachep, table);
+		__unsafe { kmem_cache_free(swap_table_cachep, table); }
 		return;
 	}
 
-	call_rcu(&(folio_page(virt_to_folio(table), 0)->rcu_head),
-		 swap_cluster_free_table_folio_rcu_cb);
+	__unsafe {
+		call_rcu(&(folio_page(virt_to_folio(table), 0)->rcu_head),
+			 swap_cluster_free_table_folio_rcu_cb);
+	}
 }
 
 static void swap_cluster_free_table(struct swap_cluster_info *ci)
@@ -441,7 +448,7 @@ static void swap_cluster_free_table(struct swap_cluster_info *ci)
 	ci->zero_bitmap = NULL;
 #endif
 
-	table = (struct swap_table *)rcu_access_pointer(ci->table);
+	__unsafe { table = (struct swap_table *)rcu_access_pointer(ci->table); }
 	if (!table)
 		return;
 
@@ -457,7 +464,7 @@ static int swap_cluster_alloc_table(struct swap_info_struct *si,
 				    struct swap_cluster_info *ci,
 				    gfp_t gfp, bool locked)
 {
-	struct swap_table *table = NULL;
+	struct swap_table *__single table = NULL;
 #ifdef CONFIG_MEMCG
 	struct swap_memcg_table *memcg_table = NULL;
 #endif
@@ -470,9 +477,9 @@ static int swap_cluster_alloc_table(struct swap_info_struct *si,
 	if (SWP_TABLE_USE_PAGE) {
 		folio = folio_alloc(gfp | __GFP_ZERO, 0);
 		if (folio)
-			table = folio_address(folio);
+			__unsafe { table = folio_address(folio); }
 	} else {
-		table = kmem_cache_zalloc(swap_table_cachep, gfp);
+		__unsafe { table = kmem_cache_zalloc(swap_table_cachep, gfp); }
 	}
 	if (!table)
 		goto lock;
@@ -572,7 +579,7 @@ static void swap_cluster_assert_empty(struct swap_cluster_info *ci,
  * Allocate swap table for one cluster. Attempt an atomic allocation first,
  * then fallback to sleeping allocation.
  */
-static struct swap_cluster_info *
+static struct swap_cluster_info *__safec_nullable
 swap_cluster_populate(struct swap_info_struct *si,
 			 struct swap_cluster_info *ci)
 {
@@ -665,7 +672,7 @@ static void __free_cluster(struct swap_info_struct *si, struct swap_cluster_info
  * Note it's possible that all clusters on a list are contented so
  * this returns NULL for an non-empty list.
  */
-static struct swap_cluster_info *isolate_lock_cluster(
+static struct swap_cluster_info *__safec_nullable isolate_lock_cluster(
 		struct swap_info_struct *si, struct list_head *list)
 {
 	struct swap_cluster_info *ci, *found = NULL;
@@ -867,7 +874,7 @@ static int swap_cluster_setup_bad_slot(struct swap_info_struct *si,
 		return -EINVAL;
 	}
 
-	ci = cluster_info + idx;
+	__unsafe { ci = __unsafe_forge_single(struct swap_cluster_info *, (struct swap_cluster_info *__unsafe_indexable)cluster_info + idx); }
 	/* Need to allocate swap table first for initial bad slot marking. */
 	if (!ci->count) {
 		ret = swap_cluster_alloc_table(NULL, ci, GFP_KERNEL, false);
@@ -1553,8 +1560,10 @@ static int swap_extend_table_alloc(struct swap_info_struct *si,
 	if (ci->extend_table)
 		goto out_free;
 
-	ci->extend_table = table;
-	spin_unlock(&ci->lock);
+	__unsafe {
+		ci->extend_table = table;
+		spin_unlock(&ci->lock);
+	}
 	return 0;
 
 out_free:
@@ -1589,12 +1598,14 @@ static void swap_extend_table_try_free(struct swap_cluster_info *ci)
 		return;
 
 	for (i = 0; i < SWAPFILE_CLUSTER; i++) {
-		if (ci->extend_table[i])
-			return;
+		__unsafe {
+			if (((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[i])
+				return;
+		}
 	}
 
 	kfree(ci->extend_table);
-	ci->extend_table = NULL;
+	__unsafe { ci->extend_table = NULL; }
 }
 
 /* Decrease the swap count of one slot, without freeing it */
@@ -1612,15 +1623,15 @@ static void __swap_cluster_put_entry(struct swap_cluster_info *ci,
 	VM_WARN_ON_ONCE(count > SWP_TB_COUNT_MAX);
 
 	if (count == SWP_TB_COUNT_MAX) {
-		count = ci->extend_table[ci_off];
+		__unsafe { count = ((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off]; }
 		/* Overflow starts with SWP_TB_COUNT_MAX */
 		VM_WARN_ON_ONCE(count < SWP_TB_COUNT_MAX);
 		count--;
 		if (count == (SWP_TB_COUNT_MAX - 1)) {
-			ci->extend_table[ci_off] = 0;
+			__unsafe { ((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off] = 0; }
 			__swap_table_set(ci, ci_off, __swp_tb_mk_count(swp_tb, count));
 		} else {
-			ci->extend_table[ci_off] = count;
+			__unsafe { ((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off] = count; }
 		}
 	} else {
 		__swap_table_set(ci, ci_off, __swp_tb_mk_count(swp_tb, --count));
@@ -1724,19 +1735,23 @@ static int __swap_cluster_dup_entry(struct swap_cluster_info *ci,
 
 	if (likely(count < (SWP_TB_COUNT_MAX - 1))) {
 		__swap_table_set(ci, ci_off, __swp_tb_mk_count(swp_tb, count + 1));
-		VM_WARN_ON_ONCE(ci->extend_table && ci->extend_table[ci_off]);
+		__unsafe { VM_WARN_ON_ONCE(ci->extend_table && ((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off]); }
 	} else if (count == (SWP_TB_COUNT_MAX - 1)) {
 		if (ci->extend_table) {
-			VM_WARN_ON_ONCE(ci->extend_table[ci_off]);
-			ci->extend_table[ci_off] = SWP_TB_COUNT_MAX;
+			__unsafe {
+				VM_WARN_ON_ONCE(((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off]);
+				((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off] = SWP_TB_COUNT_MAX;
+			}
 			__swap_table_set(ci, ci_off, __swp_tb_mk_count(swp_tb, SWP_TB_COUNT_MAX));
 		} else {
 			return -ENOMEM;
 		}
 	} else if (count == SWP_TB_COUNT_MAX) {
-		VM_WARN_ON_ONCE(ci->extend_table[ci_off] >=
-                               type_max(typeof(ci->extend_table[0])));
-		++ci->extend_table[ci_off];
+		__unsafe {
+			VM_WARN_ON_ONCE(((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off] >=
+				       type_max(typeof(ci->extend_table[0])));
+			++((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[ci_off];
+		}
 	} else {
 		/* Never happens unless counting went wrong */
 		WARN_ON_ONCE(1);
@@ -1876,9 +1891,9 @@ failed:
  * swap_put_entries_direct on its swap entry before this helper returns, or
  * the swap count may underflow.
  */
-int folio_dup_swap(struct folio *folio, struct page *page)
+int folio_dup_swap(struct folio *folio, struct page *__safec_nullable page)
 {
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry = __sf_folio_swap(folio);
 	unsigned long nr_pages = folio_nr_pages(folio);
 
 	VM_WARN_ON_FOLIO(!folio_test_locked(folio), folio);
@@ -1889,8 +1904,13 @@ int folio_dup_swap(struct folio *folio, struct page *page)
 		nr_pages = 1;
 	}
 
-	return swap_dup_entries_cluster(swap_entry_to_info(entry),
-					swp_offset(entry), nr_pages);
+	{
+		struct swap_info_struct *si = swap_entry_to_info(entry);
+
+		if (WARN_ON_ONCE(!si))
+			return -EINVAL;
+		return swap_dup_entries_cluster(si, swp_offset(entry), nr_pages);
+	}
 }
 
 /**
@@ -1904,7 +1924,7 @@ int folio_dup_swap(struct folio *folio, struct page *page)
  */
 void folio_put_swap(struct folio *folio, struct page *__safec_nullable page)
 {
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry = __sf_folio_swap(folio);
 	unsigned long nr_pages = folio_nr_pages(folio);
 	struct swap_info_struct *si = __swap_entry_to_info(entry);
 
@@ -1959,7 +1979,7 @@ void folio_put_swap(struct folio *folio, struct page *__safec_nullable page)
  * changed with the page table locked to check whether the swap device
  * has been swapoff or swapoff+swapon.
  */
-struct swap_info_struct *get_swap_device(swp_entry_t entry)
+__unsafe struct swap_info_struct *get_swap_device(swp_entry_t entry)
 {
 	struct swap_info_struct *si;
 	unsigned long offset;
@@ -2087,8 +2107,11 @@ int swp_swapcount(swp_entry_t entry)
 	ci = swap_cluster_lock(si, swp_offset(entry));
 	swp_tb = __swap_table_get(ci, swp_cluster_offset(entry));
 	count = swp_tb_get_count(swp_tb);
-	if (count == SWP_TB_COUNT_MAX)
-		count = ci->extend_table[swp_cluster_offset(entry)];
+	if (count == SWP_TB_COUNT_MAX) {
+		unsigned int __ci_off = swp_cluster_offset(entry);
+
+		__unsafe { count = ((typeof(*ci->extend_table) *__unsafe_indexable)ci->extend_table)[__ci_off]; }
+	}
 	swap_cluster_unlock(ci);
 	put_swap_device(si);
 
@@ -2108,7 +2131,7 @@ int swp_swapcount(swp_entry_t entry)
  */
 static bool folio_maybe_swapped(struct folio *folio)
 {
-	swp_entry_t entry = folio->swap;
+	swp_entry_t entry = __sf_folio_swap(folio);
 	struct swap_cluster_info *ci;
 	unsigned int ci_off, ci_end;
 	bool ret = false;
@@ -2562,7 +2585,7 @@ static int unuse_pte(struct vm_area_struct *vma, pmd_t *pmd,
 {
 	struct page *page;
 	struct folio *swapcache;
-	spinlock_t *ptl;
+	spinlock_t *__single ptl;
 	pte_t *pte, new_pte, old_pte;
 	bool hwpoisoned = false;
 	int ret = 1;
@@ -2579,7 +2602,7 @@ static int unuse_pte(struct vm_area_struct *vma, pmd_t *pmd,
 				       folio_file_page(folio, swp_offset(entry)), vma, addr);
 	if (unlikely(!folio))
 		return -ENOMEM;
-	else if (unlikely(folio == ERR_PTR(-EHWPOISON))) {
+	else if (unlikely((void *)folio == ERR_PTR(-EHWPOISON))) {
 		hwpoisoned = true;
 		folio = swapcache;
 	}
@@ -2588,7 +2611,7 @@ static int unuse_pte(struct vm_area_struct *vma, pmd_t *pmd,
 	if (PageHWPoison(page))
 		hwpoisoned = true;
 
-	pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
+	__unsafe { pte = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl); }
 	if (unlikely(!pte || !pte_same_as_swp(ptep_get(pte),
 						swp_entry_to_pte(entry)))) {
 		ret = 0;
@@ -2684,13 +2707,15 @@ static int unuse_pte_range(struct vm_area_struct *vma, pmd_t *pmd,
 		int ret;
 		pte_t ptent;
 
-		if (!pte++) {
+		if (!pte) {
 			pte = pte_offset_map(pmd, addr);
 			if (!pte)
 				break;
+		} else {
+			__unsafe { pte = __unsafe_forge_single(pte_t *, (pte_t *__unsafe_indexable)pte + 1); }
 		}
 
-		ptent = ptep_get_lockless(pte);
+		__unsafe { ptent = ptep_get_lockless(pte); }
 		entry = softleaf_from_pte(ptent);
 
 		if (!softleaf_is_swap(entry))
@@ -2698,7 +2723,7 @@ static int unuse_pte_range(struct vm_area_struct *vma, pmd_t *pmd,
 		if (swp_type(entry) != type)
 			continue;
 
-		pte_unmap(pte);
+		__unsafe { pte_unmap(pte); }
 		pte = NULL;
 
 		folio = swap_cache_get_folio(entry);
@@ -3028,7 +3053,7 @@ static void destroy_swap_extents(struct swap_info_struct *sis,
 		struct rb_node *rb = sis->swap_extent_root.rb_node;
 		struct swap_extent *se = rb_entry(rb, struct swap_extent, rb_node);
 
-		rb_erase(rb, &sis->swap_extent_root);
+		__unsafe { rb_erase(rb, &sis->swap_extent_root); }
 		kfree(se);
 	}
 
@@ -3208,7 +3233,7 @@ static void free_swap_cluster_info(struct swap_cluster_info *cluster_info,
 	if (!cluster_info)
 		return;
 	for (i = 0; i < nr_clusters; i++) {
-		ci = cluster_info + i;
+		__unsafe { ci = __unsafe_forge_single(struct swap_cluster_info *, (struct swap_cluster_info *__unsafe_indexable)cluster_info + i); }
 		/* Cluster with bad marks count will have a remaining table */
 		spin_lock(&ci->lock);
 		if (cluster_table_is_alloced(ci)) {
@@ -3358,7 +3383,7 @@ SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
 	inode_lock(inode);
 	inode->i_flags &= ~S_SWAPFILE;
 	inode_unlock(inode);
-	filp_close(swap_file, NULL);
+	__unsafe { filp_close(swap_file, NULL); }
 
 	/*
 	 * Clear the SWP_USED flag after all resources are freed so that swapon
@@ -3374,14 +3399,16 @@ SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
 	wake_up_interruptible(&proc_poll_wait);
 
 out_dput:
-	filp_close(victim, NULL);
+	__unsafe { filp_close(victim, NULL); }
 	return err;
 }
 
 #ifdef CONFIG_PROC_FS
 static __poll_t swaps_poll(struct file *file, poll_table *wait)
 {
-	struct seq_file *seq = file->private_data;
+	struct seq_file *__single seq;
+
+	__unsafe { seq = file->private_data; }
 
 	poll_wait(file, &proc_poll_wait, wait);
 
@@ -3394,7 +3421,7 @@ static __poll_t swaps_poll(struct file *file, poll_table *wait)
 }
 
 /* iterator */
-static void *swap_start(struct seq_file *swap, loff_t *pos)
+__unsafe static void *swap_start(struct seq_file *swap, loff_t *pos)
 {
 	struct swap_info_struct *si;
 	int type;
@@ -3403,7 +3430,7 @@ static void *swap_start(struct seq_file *swap, loff_t *pos)
 	mutex_lock(&swapon_mutex);
 
 	if (!l)
-		return SEQ_START_TOKEN;
+		return __unsafe_forge_single(void *, SEQ_START_TOKEN);
 
 	for (type = 0; (si = swap_type_to_info(type)); type++) {
 		if (!(si->swap_file))
@@ -3415,15 +3442,17 @@ static void *swap_start(struct seq_file *swap, loff_t *pos)
 	return NULL;
 }
 
-static void *swap_next(struct seq_file *swap, void *v, loff_t *pos)
+__unsafe static void *swap_next(struct seq_file *swap, void *v, loff_t *pos)
 {
-	struct swap_info_struct *si = v;
+	struct swap_info_struct *__single si;
 	int type;
 
 	if (v == SEQ_START_TOKEN)
 		type = 0;
-	else
+	else {
+		si = v;
 		type = si->type + 1;
+	}
 
 	++(*pos);
 	for (; (si = swap_type_to_info(type)); type++) {
@@ -3440,9 +3469,9 @@ static void swap_stop(struct seq_file *swap, void *v)
 	mutex_unlock(&swapon_mutex);
 }
 
-static int swap_show(struct seq_file *swap, void *v)
+__unsafe static int swap_show(struct seq_file *swap, void *v)
 {
-	struct swap_info_struct *si = v;
+	struct swap_info_struct *__single si = v;
 	struct file *file;
 	int len;
 	unsigned long bytes, inuse;
@@ -3476,14 +3505,14 @@ static const struct seq_operations swaps_op = {
 
 static int swaps_open(struct inode *inode, struct file *file)
 {
-	struct seq_file *seq;
+	struct seq_file *__single seq;
 	int ret;
 
 	ret = seq_open(file, &swaps_op);
 	if (ret)
 		return ret;
 
-	seq = file->private_data;
+	__unsafe { seq = file->private_data; }
 	seq->poll_event = atomic_read(&proc_poll_event);
 	return 0;
 }
@@ -3514,7 +3543,7 @@ static int __init max_swapfiles_check(void)
 late_initcall(max_swapfiles_check);
 #endif
 
-static struct swap_info_struct *alloc_swap_info(void)
+__unsafe static struct swap_info_struct *alloc_swap_info(void)
 {
 	struct swap_info_struct *p;
 	struct swap_info_struct *defer = NULL;
@@ -3781,7 +3810,7 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 	struct dentry *dentry;
 	int prio;
 	int error;
-	union swap_header *swap_header;
+	union swap_header *__single swap_header = NULL;
 	int nr_extents;
 	sector_t span;
 	unsigned long maxpages;
@@ -3861,7 +3890,7 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 		error = PTR_ERR(folio);
 		goto bad_swap_unlock_inode;
 	}
-	swap_header = kmap_local_folio(folio, 0);
+	__unsafe { swap_header = kmap_local_folio(folio, 0); }
 
 	maxpages = read_swap_header(si, swap_header, inode);
 	if (unlikely(!maxpages)) {
@@ -3968,13 +3997,15 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 	/* Sets SWP_WRITEOK, resurrect the percpu ref, expose the swap device */
 	enable_swap_info(si);
 
-	pr_info("Adding %luk swap on %s.  Priority:%d extents:%d across:%lluk %s%s%s%s\n",
-		K((unsigned long)si->pages), name->name, si->prio, nr_extents,
-		K((unsigned long long)span),
-		(si->flags & SWP_SOLIDSTATE) ? "SS" : "",
-		(si->flags & SWP_DISCARDABLE) ? "D" : "",
-		(si->flags & SWP_AREA_DISCARD) ? "s" : "",
-		(si->flags & SWP_PAGE_DISCARD) ? "c" : "");
+	__unsafe {
+		pr_info("Adding %luk swap on %s.  Priority:%d extents:%d across:%lluk %s%s%s%s\n",
+			K((unsigned long)si->pages), name->name, si->prio, nr_extents,
+			K((unsigned long long)span),
+			(si->flags & SWP_SOLIDSTATE) ? "SS" : "",
+			(si->flags & SWP_DISCARDABLE) ? "D" : "",
+			(si->flags & SWP_AREA_DISCARD) ? "s" : "",
+			(si->flags & SWP_PAGE_DISCARD) ? "c" : "");
+	}
 
 	mutex_unlock(&swapon_mutex);
 	atomic_inc(&proc_poll_event);
@@ -3990,7 +4021,7 @@ bad_swap:
 	kfree(si->global_cluster);
 	si->global_cluster = NULL;
 	inode = NULL;
-	destroy_swap_extents(si, swap_file);
+	__unsafe { destroy_swap_extents(si, swap_file); }
 	free_swap_cluster_info(si->cluster_info, si->max);
 	si->cluster_info = NULL;
 	/*
@@ -4003,10 +4034,13 @@ bad_swap:
 	if (inced_nr_rotate_swap)
 		atomic_dec(&nr_rotate_swap);
 	if (swap_file)
-		filp_close(swap_file, NULL);
+		__unsafe { filp_close(swap_file, NULL); }
 out:
-	if (!IS_ERR_OR_NULL(folio))
-		folio_release_kmap(folio, swap_header);
+	if (!IS_ERR_OR_NULL(folio) && swap_header) {
+		struct folio *f = folio;
+
+		__unsafe { folio_release_kmap(f, swap_header); }
+	}
 	if (inode)
 		inode_unlock(inode);
 	return error;
@@ -4049,7 +4083,7 @@ int swap_dup_entry_direct(swp_entry_t entry)
 
 	si = swap_entry_to_info(entry);
 	if (WARN_ON_ONCE(!si)) {
-		pr_err_ratelimited("%s%08lx\n", Bad_file, entry.val);
+		__unsafe { pr_err_ratelimited("%s%08lx\n", Bad_file, entry.val); }
 		return -EINVAL;
 	}
 

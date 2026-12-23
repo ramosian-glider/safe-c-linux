@@ -198,8 +198,10 @@ static int page_pool_init(struct page_pool *pool,
 
 	page_pool_struct_check();
 
-	memcpy(&pool->p, &params->fast, sizeof(pool->p));
-	memcpy(&pool->slow, &params->slow, sizeof(pool->slow));
+	__unsafe {
+		memcpy(&pool->p, &params->fast, sizeof(pool->p));
+		memcpy(&pool->slow, &params->slow, sizeof(pool->slow));
+	}
 
 	pool->cpuid = cpuid;
 	pool->dma_sync_for_cpu = true;
@@ -343,9 +345,13 @@ page_pool_create_percpu(const struct page_pool_params *params, int cpuid)
 	struct page_pool *pool;
 	int err;
 
-	pool = kzalloc_node(sizeof(*pool), GFP_KERNEL, params->nid);
+	__unsafe {
+		pool = kzalloc_node(sizeof(*pool), GFP_KERNEL, params->nid);
+	}
 	if (!pool)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	err = page_pool_init(pool, params, cpuid);
 	if (err < 0)
@@ -362,7 +368,9 @@ err_uninit:
 err_free:
 	pr_warn("%s() gave up with errno %d\n", __func__, err);
 	kfree(pool);
-	return ERR_PTR(err);
+	__unsafe {
+		return ERR_PTR(err);
+	}
 }
 EXPORT_SYMBOL(page_pool_create_percpu);
 
@@ -491,12 +499,14 @@ static int page_pool_register_dma_index(struct page_pool *pool,
 	 */
 	gfp &= ~(__GFP_DMA | __GFP_DMA32 | __GFP_HIGHMEM | __GFP_COMP);
 
-	if (in_softirq())
-		err = xa_alloc(&pool->dma_mapped, &id, netmem_to_page(netmem),
-			       PP_DMA_INDEX_LIMIT, gfp);
-	else
-		err = xa_alloc_bh(&pool->dma_mapped, &id, netmem_to_page(netmem),
-				  PP_DMA_INDEX_LIMIT, gfp);
+	__unsafe {
+		if (in_softirq())
+			err = xa_alloc(&pool->dma_mapped, &id, netmem_to_page(netmem),
+				       PP_DMA_INDEX_LIMIT, gfp);
+		else
+			err = xa_alloc_bh(&pool->dma_mapped, &id, netmem_to_page(netmem),
+					  PP_DMA_INDEX_LIMIT, gfp);
+	}
 	if (err) {
 		WARN_ONCE(err != -ENOMEM, "couldn't track DMA mapping, please report to netdev@");
 		goto out;
@@ -528,12 +538,17 @@ static void __page_pool_unmap_netmem_dma(struct page_pool *pool,
 		if (!id)
 			return;
 
-		if (in_softirq())
-			old = xa_cmpxchg(&pool->dma_mapped,
-					 id, page, NULL, 0);
-		else
-			old = xa_cmpxchg_bh(&pool->dma_mapped,
-					    id, page, NULL, 0);
+		__unsafe {
+			struct page *__single old_p;
+
+			if (in_softirq())
+				old_p = xa_cmpxchg(&pool->dma_mapped,
+						   id, page, NULL, 0);
+			else
+				old_p = xa_cmpxchg_bh(&pool->dma_mapped,
+						      id, page, NULL, 0);
+			old = old_p;
+		}
 		if (old != page)
 			return;
 	}
@@ -553,10 +568,12 @@ static bool page_pool_dma_map(struct page_pool *pool, netmem_ref netmem, gfp_t g
 	 * into page private data (i.e 32bit cpu with 64bit DMA caps)
 	 * This mapping is kept for lifetime of page, until leaving pool.
 	 */
-	dma = dma_map_page_attrs(pool->p.dev, netmem_to_page(netmem), 0,
-				 (PAGE_SIZE << pool->p.order), pool->p.dma_dir,
-				 DMA_ATTR_SKIP_CPU_SYNC |
-					 DMA_ATTR_WEAK_ORDERING);
+	__unsafe {
+		dma = dma_map_page_attrs(pool->p.dev, netmem_to_page(netmem), 0,
+					 (PAGE_SIZE << pool->p.order), pool->p.dma_dir,
+					 DMA_ATTR_SKIP_CPU_SYNC |
+						 DMA_ATTR_WEAK_ORDERING);
+	}
 	if (dma_mapping_error(pool->p.dev, dma))
 		return false;
 
@@ -590,11 +607,15 @@ static struct page *__page_pool_alloc_page_order(struct page_pool *pool,
 	gfp |= __GFP_COMP;
 	page = alloc_pages_node(pool->p.nid, gfp, pool->p.order);
 	if (unlikely(!page))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	if (pool->dma_map && unlikely(!page_pool_dma_map(pool, page_to_netmem(page), gfp))) {
 		put_page(page);
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 	}
 
 	alloc_stat_inc(pool, slow_high_order);
@@ -634,8 +655,10 @@ static noinline netmem_ref __page_pool_alloc_netmems_slow(struct page_pool *pool
 	/* Mark empty alloc.cache slots "empty" for alloc_pages_bulk */
 	memset(&pool->alloc.cache, 0, sizeof(void *) * bulk);
 
-	nr_pages = alloc_pages_bulk_node(gfp, pool->p.nid, bulk,
-					 (struct page **)pool->alloc.cache);
+	__unsafe {
+		nr_pages = alloc_pages_bulk_node(gfp, pool->p.nid, bulk,
+						 (struct page **)pool->alloc.cache);
+	}
 	if (unlikely(!nr_pages))
 		return 0;
 
@@ -645,7 +668,9 @@ static noinline netmem_ref __page_pool_alloc_netmems_slow(struct page_pool *pool
 	for (i = 0; i < nr_pages; i++) {
 		netmem = pool->alloc.cache[i];
 		if (dma_map && unlikely(!page_pool_dma_map(pool, netmem, gfp))) {
-			put_page(netmem_to_page(netmem));
+			__unsafe {
+				put_page(netmem_to_page(netmem));
+			}
 			continue;
 		}
 
@@ -693,7 +718,9 @@ ALLOW_ERROR_INJECTION(page_pool_alloc_netmems, NULL);
 
 struct page *page_pool_alloc_pages(struct page_pool *pool, gfp_t gfp)
 {
-	return netmem_to_page(page_pool_alloc_netmems(pool, gfp));
+	__unsafe {
+		return netmem_to_page(page_pool_alloc_netmems(pool, gfp));
+	}
 }
 EXPORT_SYMBOL(page_pool_alloc_pages);
 
@@ -740,7 +767,9 @@ void page_pool_set_pp_info(struct page_pool *pool, netmem_ref netmem)
 void page_pool_clear_pp_info(netmem_ref netmem)
 {
 	netmem_clear_pp_magic(netmem);
-	netmem_set_pp(netmem, NULL);
+	__unsafe {
+		netmem_set_pp(netmem, NULL);
+	}
 }
 
 static __always_inline void __page_pool_release_netmem_dma(struct page_pool *pool,
@@ -782,7 +811,9 @@ static void page_pool_return_netmem(struct page_pool *pool, netmem_ref netmem)
 
 	if (put) {
 		page_pool_clear_pp_info(netmem);
-		put_page(netmem_to_page(netmem));
+		__unsafe {
+			put_page(netmem_to_page(netmem));
+		}
 	}
 	/* An optimization would be to call __free_pages(page, pool->p.order)
 	 * knowing page is not part of page-cache (thus avoiding a
@@ -825,9 +856,11 @@ static bool page_pool_recycle_in_cache(netmem_ref netmem,
 
 static bool __page_pool_page_can_be_recycled(netmem_ref netmem)
 {
-	return netmem_is_net_iov(netmem) ||
-	       (page_ref_count(netmem_to_page(netmem)) == 1 &&
-		!page_is_pfmemalloc(netmem_to_page(netmem)));
+	__unsafe {
+		return netmem_is_net_iov(netmem) ||
+		       (page_ref_count(netmem_to_page(netmem)) == 1 &&
+			!page_is_pfmemalloc(netmem_to_page(netmem)));
+	}
 }
 
 /* If the page refcnt == 1, this will try to recycle the page.
@@ -943,11 +976,15 @@ static void page_pool_recycle_ring_bulk(struct page_pool *pool,
 	/* Bulk produce into ptr_ring page_pool cache */
 	in_softirq = page_pool_producer_lock(pool);
 
-	for (i = 0; i < bulk_len; i++) {
-		if (__ptr_ring_produce(&pool->ring, (__force void *)bulk[i])) {
-			/* ring full */
-			recycle_stat_inc(pool, ring_full);
-			break;
+	__unsafe {
+		netmem_ref *__unsafe_indexable b = (netmem_ref *__unsafe_indexable)bulk;
+
+		for (i = 0; i < bulk_len; i++) {
+			if (__ptr_ring_produce(&pool->ring, (__force void *)b[i])) {
+				/* ring full */
+				recycle_stat_inc(pool, ring_full);
+				break;
+			}
 		}
 	}
 
@@ -962,8 +999,12 @@ static void page_pool_recycle_ring_bulk(struct page_pool *pool,
 	 * ptr_ring cache is full, free remaining pages outside producer lock
 	 * since put_page() with refcnt == 1 can be an expensive operation.
 	 */
-	for (; i < bulk_len; i++)
-		page_pool_return_netmem(pool, bulk[i]);
+	__unsafe {
+		netmem_ref *__unsafe_indexable b = (netmem_ref *__unsafe_indexable)bulk;
+
+		for (; i < bulk_len; i++)
+			page_pool_return_netmem(pool, b[i]);
+	}
 }
 
 /**
@@ -984,47 +1025,55 @@ void page_pool_put_netmem_bulk(netmem_ref *data, u32 count)
 {
 	u32 bulk_len = 0;
 
-	for (u32 i = 0; i < count; i++) {
-		netmem_ref netmem = netmem_compound_head(data[i]);
+	__unsafe {
+		netmem_ref *__unsafe_indexable d = (netmem_ref *__unsafe_indexable)data;
 
-		if (page_pool_unref_and_test(netmem))
-			data[bulk_len++] = netmem;
+		for (u32 i = 0; i < count; i++) {
+			netmem_ref netmem = netmem_compound_head(d[i]);
+
+			if (page_pool_unref_and_test(netmem))
+				d[bulk_len++] = netmem;
+		}
 	}
 
 	count = bulk_len;
 	while (count) {
 		netmem_ref bulk[XDP_BULK_QUEUE_SIZE];
 		struct page_pool *pool = NULL;
-		bool allow_direct;
 		u32 foreign = 0;
 
 		bulk_len = 0;
 
-		for (u32 i = 0; i < count; i++) {
-			struct page_pool *netmem_pp;
-			netmem_ref netmem = data[i];
+		__unsafe {
+			netmem_ref *__unsafe_indexable d = (netmem_ref *__unsafe_indexable)data;
+			bool allow_direct = false;
 
-			netmem_pp = netmem_get_pp(netmem);
-			if (unlikely(!pool)) {
-				pool = netmem_pp;
-				allow_direct = page_pool_napi_local(pool);
-			} else if (netmem_pp != pool) {
-				/*
-				 * If the netmem belongs to a different
-				 * page_pool, save it for another round.
-				 */
-				data[foreign++] = netmem;
-				continue;
+			for (u32 i = 0; i < count; i++) {
+				struct page_pool *netmem_pp;
+				netmem_ref netmem = d[i];
+
+				netmem_pp = netmem_get_pp(netmem);
+				if (unlikely(!pool)) {
+					pool = netmem_pp;
+					allow_direct = page_pool_napi_local(pool);
+				} else if (netmem_pp != pool) {
+					/*
+					 * If the netmem belongs to a different
+					 * page_pool, save it for another round.
+					 */
+					d[foreign++] = netmem;
+					continue;
+				}
+
+				netmem = __page_pool_put_page(pool, netmem, -1,
+							      allow_direct);
+				/* Approved for bulk recycling in ptr_ring cache */
+				if (netmem)
+					bulk[bulk_len++] = netmem;
 			}
-
-			netmem = __page_pool_put_page(pool, netmem, -1,
-						      allow_direct);
-			/* Approved for bulk recycling in ptr_ring cache */
-			if (netmem)
-				bulk[bulk_len++] = netmem;
 		}
 
-		if (bulk_len)
+		if (bulk_len && pool)
 			page_pool_recycle_ring_bulk(pool, bulk, bulk_len);
 
 		count = foreign;
@@ -1112,8 +1161,10 @@ EXPORT_SYMBOL(page_pool_alloc_frag_netmem);
 struct page *page_pool_alloc_frag(struct page_pool *pool, unsigned int *offset,
 				  unsigned int size, gfp_t gfp)
 {
-	return netmem_to_page(page_pool_alloc_frag_netmem(pool, offset, size,
-							  gfp));
+	__unsafe {
+		return netmem_to_page(page_pool_alloc_frag_netmem(pool, offset, size,
+								  gfp));
+	}
 }
 EXPORT_SYMBOL(page_pool_alloc_frag);
 
@@ -1135,7 +1186,9 @@ static void page_pool_empty_ring(struct page_pool *pool)
 static void __page_pool_destroy(struct page_pool *pool)
 {
 	if (pool->disconnect)
-		pool->disconnect(pool);
+		__unsafe {
+			pool->disconnect(pool);
+		}
 
 	page_pool_unlist(pool);
 	page_pool_uninit(pool);
@@ -1163,7 +1216,6 @@ static void page_pool_empty_alloc_cache_once(struct page_pool *pool)
 static void page_pool_scrub(struct page_pool *pool)
 {
 	unsigned long id;
-	void *ptr;
 
 	page_pool_empty_alloc_cache_once(pool);
 	if (!pool->destroy_cnt++ && pool->dma_map) {
@@ -1183,8 +1235,12 @@ static void page_pool_scrub(struct page_pool *pool)
 		}
 
 		/* No page ref, dma-unmap only. */
-		xa_for_each(&pool->dma_mapped, id, ptr)
-			__page_pool_unmap_netmem_dma(pool, page_to_netmem((struct page *)ptr));
+		__unsafe {
+			void *__single ptr;
+
+			xa_for_each(&pool->dma_mapped, id, ptr)
+				__page_pool_unmap_netmem_dma(pool, page_to_netmem((struct page *)ptr));
+		}
 	}
 
 	/* No more consumers should exist, but producers could still
@@ -1227,7 +1283,9 @@ static void page_pool_release_retry(struct work_struct *wq)
 		return;
 
 	/* Periodic warning for page pools the user can't see */
-	netdev = READ_ONCE(pool->slow.netdev);
+	__unsafe {
+		netdev = READ_ONCE(pool->slow.netdev);
+	}
 	if (time_after_eq(jiffies, pool->defer_warn) &&
 	    (!netdev || netdev == NET_PTR_POISON)) {
 		int sec = (s32)((u32)jiffies - (u32)pool->defer_start) / HZ;
@@ -1291,7 +1349,9 @@ void page_pool_disable_direct_recycling(struct page_pool *pool)
 	napi_assert_will_not_race(pool->p.napi);
 
 	mutex_lock(&page_pools_lock);
-	WRITE_ONCE(pool->p.napi, NULL);
+	__unsafe {
+		WRITE_ONCE(pool->p.napi, NULL);
+	}
 	mutex_unlock(&page_pools_lock);
 }
 EXPORT_SYMBOL(page_pool_disable_direct_recycling);

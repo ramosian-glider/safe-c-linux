@@ -844,12 +844,12 @@ int crashing_cpu = -1;
 
 #if defined(CONFIG_SMP)
 
-static nmi_shootdown_cb shootdown_callback;
+__unsafe static nmi_shootdown_cb __safec_nullable shootdown_callback;
 
-static atomic_t waiting_for_crash_ipi;
-static int crash_ipi_issued;
+__unsafe static atomic_t waiting_for_crash_ipi;
+__unsafe static int crash_ipi_issued;
 
-static int crash_nmi_callback(unsigned int val, struct pt_regs *regs)
+__unsafe static int crash_nmi_callback(unsigned int val, struct pt_regs *regs)
 {
 	int cpu;
 
@@ -900,7 +900,7 @@ static int crash_nmi_callback(unsigned int val, struct pt_regs *regs)
  * invocation all other CPUs are stuck in crash_nmi_callback() and
  * cannot respond to a second NMI.
  */
-void nmi_shootdown_cpus(nmi_shootdown_cb callback)
+__unsafe void nmi_shootdown_cpus(nmi_shootdown_cb callback)
 {
 	unsigned long msecs;
 
@@ -947,7 +947,7 @@ void nmi_shootdown_cpus(nmi_shootdown_cb callback)
 static inline void nmi_shootdown_cpus_on_restart(void)
 {
 	if (!crash_ipi_issued)
-		nmi_shootdown_cpus(NULL);
+		__unsafe { nmi_shootdown_cpus(NULL); }
 }
 
 /*
@@ -972,7 +972,7 @@ void __noreturn nmi_panic_self_stop(struct pt_regs *regs)
 }
 
 #else /* !CONFIG_SMP */
-void nmi_shootdown_cpus(nmi_shootdown_cb callback)
+__unsafe void nmi_shootdown_cpus(nmi_shootdown_cb callback)
 {
 	/* No other CPUs to shoot down */
 }

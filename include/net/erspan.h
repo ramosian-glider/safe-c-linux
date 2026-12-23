@@ -174,9 +174,9 @@ static inline void erspan_build_header(struct sk_buff *skb,
 				u32 id, u32 index,
 				bool truncate, bool is_ipv4)
 {
-	struct ethhdr *eth = (struct ethhdr *)skb->data;
+	struct ethhdr *eth;
 	enum erspan_encap_type enc_type;
-	struct erspan_base_hdr *ershdr;
+	struct erspan_base_hdr *__single ershdr;
 	struct qtag_prefix {
 		__be16 eth_type;
 		__be16 tci;
@@ -191,18 +191,28 @@ static inline void erspan_build_header(struct sk_buff *skb,
 
 	enc_type = ERSPAN_ENCAP_NOVLAN;
 
-	/* If mirrored packet has vlan tag, extract tci and
-	 * preserve vlan header in the mirrored frame.
-	 */
-	if (eth->h_proto == htons(ETH_P_8021Q)) {
-		qp = (struct qtag_prefix *)(skb->data + 2 * ETH_ALEN);
-		vlan_tci = ntohs(qp->tci);
-		enc_type = ERSPAN_ENCAP_INFRAME;
+	__unsafe {
+		eth = (struct ethhdr *)skb->data;
+		/* If mirrored packet has vlan tag, extract tci and
+		 * preserve vlan header in the mirrored frame.
+		 */
+		if (eth->h_proto == htons(ETH_P_8021Q)) {
+			qp = __unsafe_forge_single(struct qtag_prefix *,
+						   (unsigned char *__unsafe_indexable)skb->data + 2 * ETH_ALEN);
+			vlan_tci = ntohs(qp->tci);
+			enc_type = ERSPAN_ENCAP_INFRAME;
+		}
 	}
 
 	skb_push(skb, sizeof(*ershdr) + ERSPAN_V1_MDSIZE);
-	ershdr = (struct erspan_base_hdr *)skb->data;
-	memset(ershdr, 0, sizeof(*ershdr) + ERSPAN_V1_MDSIZE);
+	__unsafe {
+		void *__bidi_indexable raw =
+			__unsafe_forge_bidi_indexable(void *, skb->data,
+						      sizeof(*ershdr) + ERSPAN_V1_MDSIZE);
+
+		ershdr = (struct erspan_base_hdr *)skb->data;
+		memset(raw, 0, sizeof(*ershdr) + ERSPAN_V1_MDSIZE);
+	}
 
 	/* Build base header */
 	ershdr->ver = ERSPAN_VERSION;
@@ -213,8 +223,11 @@ static inline void erspan_build_header(struct sk_buff *skb,
 	set_session_id(ershdr, id);
 
 	/* Build metadata */
-	idx = (__be32 *)(ershdr + 1);
-	*idx = htonl(index & INDEX_MASK);
+	__unsafe {
+		idx = __unsafe_forge_single(__be32 *,
+					    (struct erspan_base_hdr *__unsafe_indexable)ershdr + 1);
+		*idx = htonl(index & INDEX_MASK);
+	}
 }
 
 /* ERSPAN GRA: timestamp granularity
@@ -268,8 +281,8 @@ static inline void erspan_build_header_v2(struct sk_buff *skb,
 					  u32 id, u8 direction, u16 hwid,
 					  bool truncate, bool is_ipv4)
 {
-	struct ethhdr *eth = (struct ethhdr *)skb->data;
-	struct erspan_base_hdr *ershdr;
+	struct ethhdr *eth;
+	struct erspan_base_hdr *__single ershdr;
 	struct erspan_md2 *md2;
 	struct qtag_prefix {
 		__be16 eth_type;
@@ -285,18 +298,28 @@ static inline void erspan_build_header_v2(struct sk_buff *skb,
 			(ipv6_hdr(skb)->priority << 4) +
 			(ipv6_hdr(skb)->flow_lbl[0] >> 4);
 
-	/* Unlike v1, v2 does not have En field,
-	 * so only extract vlan tci field.
-	 */
-	if (eth->h_proto == htons(ETH_P_8021Q)) {
-		qp = (struct qtag_prefix *)(skb->data + 2 * ETH_ALEN);
-		vlan_tci = ntohs(qp->tci);
+	__unsafe {
+		eth = (struct ethhdr *)skb->data;
+		/* Unlike v1, v2 does not have En field,
+		 * so only extract vlan tci field.
+		 */
+		if (eth->h_proto == htons(ETH_P_8021Q)) {
+			qp = __unsafe_forge_single(struct qtag_prefix *,
+						   (unsigned char *__unsafe_indexable)skb->data + 2 * ETH_ALEN);
+			vlan_tci = ntohs(qp->tci);
+		}
 	}
 
 	bso = erspan_detect_bso(skb);
 	skb_push(skb, sizeof(*ershdr) + ERSPAN_V2_MDSIZE);
-	ershdr = (struct erspan_base_hdr *)skb->data;
-	memset(ershdr, 0, sizeof(*ershdr) + ERSPAN_V2_MDSIZE);
+	__unsafe {
+		void *__bidi_indexable raw =
+			__unsafe_forge_bidi_indexable(void *, skb->data,
+						      sizeof(*ershdr) + ERSPAN_V2_MDSIZE);
+
+		ershdr = (struct erspan_base_hdr *)skb->data;
+		memset(raw, 0, sizeof(*ershdr) + ERSPAN_V2_MDSIZE);
+	}
 
 	/* Build base header */
 	ershdr->ver = ERSPAN_VERSION2;
@@ -307,15 +330,18 @@ static inline void erspan_build_header_v2(struct sk_buff *skb,
 	set_session_id(ershdr, id);
 
 	/* Build metadata */
-	md2 = (struct erspan_md2 *)(ershdr + 1);
-	md2->timestamp = erspan_get_timestamp();
-	md2->sgt = htons(sgt);
-	md2->p = 1;
-	md2->ft = 0;
-	md2->dir = direction;
-	md2->gra = gra;
-	md2->o = 0;
-	set_hwid(md2, hwid);
+	__unsafe {
+		md2 = __unsafe_forge_single(struct erspan_md2 *,
+					    (struct erspan_base_hdr *__unsafe_indexable)ershdr + 1);
+		md2->timestamp = erspan_get_timestamp();
+		md2->sgt = htons(sgt);
+		md2->p = 1;
+		md2->ft = 0;
+		md2->dir = direction;
+		md2->gra = gra;
+		md2->o = 0;
+		set_hwid(md2, hwid);
+	}
 }
 
 #endif

@@ -122,6 +122,10 @@ struct vring_used_elem {
 	__virtio32 len;
 };
 
+#ifdef __SAFE_C__
+#pragma clang safe_c legacy
+#endif
+
 typedef struct vring_used_elem __attribute__((aligned(VRING_USED_ALIGN_SIZE)))
 	vring_used_elem_t;
 

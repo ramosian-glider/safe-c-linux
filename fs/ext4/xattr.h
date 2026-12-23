@@ -149,14 +149,17 @@ extern const struct xattr_handler ext4_xattr_hurd_handler;
  */
 static inline void ext4_write_lock_xattr(struct inode *inode, int *save)
 {
-	down_write(&EXT4_I(inode)->xattr_sem);
+	__unsafe { down_write(&EXT4_I(inode)->xattr_sem); }
 	*save = ext4_test_inode_state(inode, EXT4_STATE_NO_EXPAND);
 	ext4_set_inode_state(inode, EXT4_STATE_NO_EXPAND);
 }
 
 static inline int ext4_write_trylock_xattr(struct inode *inode, int *save)
 {
-	if (down_write_trylock(&EXT4_I(inode)->xattr_sem) == 0)
+	int locked;
+
+	__unsafe { locked = down_write_trylock(&EXT4_I(inode)->xattr_sem); }
+	if (locked == 0)
 		return 0;
 	*save = ext4_test_inode_state(inode, EXT4_STATE_NO_EXPAND);
 	ext4_set_inode_state(inode, EXT4_STATE_NO_EXPAND);
@@ -167,7 +170,7 @@ static inline void ext4_write_unlock_xattr(struct inode *inode, int *save)
 {
 	if (*save == 0)
 		ext4_clear_inode_state(inode, EXT4_STATE_NO_EXPAND);
-	up_write(&EXT4_I(inode)->xattr_sem);
+	__unsafe { up_write(&EXT4_I(inode)->xattr_sem); }
 }
 
 extern ssize_t ext4_listxattr(struct dentry *, char *, size_t);
@@ -190,7 +193,12 @@ extern int ext4_expand_extra_isize_ea(struct inode *inode, int new_extra_isize,
 			    struct ext4_inode *raw_inode, handle_t *handle);
 extern void ext4_evict_ea_inode(struct inode *inode);
 
-extern const struct xattr_handler * const ext4_xattr_handlers[];
+#ifdef CONFIG_EXT4_FS_SECURITY
+#define EXT4_XATTR_HANDLERS_COUNT 5
+#else
+#define EXT4_XATTR_HANDLERS_COUNT 4
+#endif
+extern const struct xattr_handler *__safec_nullable const ext4_xattr_handlers[EXT4_XATTR_HANDLERS_COUNT];
 
 extern int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
 				 struct ext4_xattr_ibody_find *is);
@@ -201,7 +209,7 @@ extern int ext4_xattr_ibody_set(handle_t *handle, struct inode *inode,
 				struct ext4_xattr_info *i,
 				struct ext4_xattr_ibody_find *is);
 
-extern struct mb_cache *ext4_xattr_create_cache(void);
+extern struct mb_cache *__safec_nullable ext4_xattr_create_cache(void);
 extern void ext4_xattr_destroy_cache(struct mb_cache *);
 
 extern int

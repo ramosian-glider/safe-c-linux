@@ -28,13 +28,13 @@ struct skb_gso_cb {
 #define SKB_GSO_CB_OFFSET	32
 #define SKB_GSO_CB(skb) ((struct skb_gso_cb *)((skb)->cb + SKB_GSO_CB_OFFSET))
 
-static inline bool gso_recursion_inc_test(struct sk_buff *skb,
+__unsafe static inline bool gso_recursion_inc_test(struct sk_buff *skb,
 					  unsigned int limit)
 {
 	return ++SKB_GSO_CB(skb)->recursion_counter > limit;
 }
 
-static inline int skb_tnl_header_len(const struct sk_buff *inner_skb)
+__unsafe static inline int skb_tnl_header_len(const struct sk_buff *inner_skb)
 {
 	return (skb_mac_header(inner_skb) - inner_skb->head) -
 		SKB_GSO_CB(inner_skb)->mac_offset;
@@ -72,7 +72,7 @@ static inline bool skb_gso_fraglist_ok(const struct sk_buff *skb,
 	return true;
 }
 
-static inline int gso_pskb_expand_head(struct sk_buff *skb, int extra)
+__unsafe static inline int gso_pskb_expand_head(struct sk_buff *skb, int extra)
 {
 	int new_headroom, headroom;
 	int ret;
@@ -87,7 +87,7 @@ static inline int gso_pskb_expand_head(struct sk_buff *skb, int extra)
 	return 0;
 }
 
-static inline void gso_reset_checksum(struct sk_buff *skb, __wsum res)
+__unsafe static inline void gso_reset_checksum(struct sk_buff *skb, __wsum res)
 {
 	/* Do not update partial checksums if remote checksum is enabled. */
 	if (skb->remcsum_offload)
@@ -105,10 +105,11 @@ static inline void gso_reset_checksum(struct sk_buff *skb, __wsum res)
  * is in the res argument (i.e. normally zero or ~ of checksum of a pseudo
  * header.
  */
-static inline __sum16 gso_make_checksum(struct sk_buff *skb, __wsum res)
+__unsafe static inline __sum16 gso_make_checksum(struct sk_buff *skb, __wsum res)
 {
 	unsigned char *csum_start = skb_transport_header(skb);
-	int plen = (skb->head + SKB_GSO_CB(skb)->csum_start) - csum_start;
+	int plen = (int)((uintptr_t)skb->head + SKB_GSO_CB(skb)->csum_start -
+			 (uintptr_t)csum_start);
 	__wsum partial = SKB_GSO_CB(skb)->csum;
 
 	SKB_GSO_CB(skb)->csum = res;

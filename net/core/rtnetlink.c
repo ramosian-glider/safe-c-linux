@@ -86,13 +86,13 @@ int rtnl_lock_interruptible(void)
 	return mutex_lock_interruptible(&rtnl_mutex);
 }
 
-int rtnl_lock_killable(void)
+__unsafe int rtnl_lock_killable(void)
 {
 	return mutex_lock_killable(&rtnl_mutex);
 }
 
-static struct sk_buff *defer_kfree_skb_list;
-void rtnl_kfree_skbs(struct sk_buff *head, struct sk_buff *tail)
+static struct sk_buff *__safec_nullable defer_kfree_skb_list;
+__unsafe void rtnl_kfree_skbs(struct sk_buff *head, struct sk_buff *tail)
 {
 	if (head && tail) {
 		tail->next = defer_kfree_skb_list;
@@ -101,7 +101,7 @@ void rtnl_kfree_skbs(struct sk_buff *head, struct sk_buff *tail)
 }
 EXPORT_SYMBOL(rtnl_kfree_skbs);
 
-void __rtnl_unlock(void)
+__unsafe void __rtnl_unlock(void)
 {
 	struct sk_buff *head = defer_kfree_skb_list;
 
@@ -319,7 +319,7 @@ static void rtnl_nets_init(struct rtnl_nets *rtnl_nets)
 	memset(rtnl_nets, 0, sizeof(*rtnl_nets));
 }
 
-static void rtnl_nets_destroy(struct rtnl_nets *rtnl_nets)
+__unsafe static void rtnl_nets_destroy(struct rtnl_nets *rtnl_nets)
 {
 	int i;
 
@@ -409,13 +409,13 @@ static struct rtnl_link *rtnl_get_link(int protocol, int msgtype)
 	return rcu_dereference_rtnl(tab[msgtype]);
 }
 
-static int rtnl_register_internal(struct module *owner,
+__unsafe static int rtnl_register_internal(struct module *owner,
 				  int protocol, int msgtype,
 				  rtnl_doit_func doit, rtnl_dumpit_func dumpit,
 				  unsigned int flags)
 {
 	struct rtnl_link *link, *old;
-	struct rtnl_link __rcu **tab;
+	struct rtnl_link __rcu *__single *__unsafe_indexable tab;
 	int msgindex;
 	int ret = -ENOBUFS;
 
@@ -475,7 +475,7 @@ unlock:
  *
  * Returns 0 on success or a negative error code.
  */
-static int rtnl_unregister(int protocol, int msgtype)
+__unsafe static int rtnl_unregister(int protocol, int msgtype)
 {
 	struct rtnl_link __rcu **tab;
 	struct rtnl_link *link;
@@ -491,7 +491,12 @@ static int rtnl_unregister(int protocol, int msgtype)
 		return -ENOENT;
 	}
 
-	link = rcu_replace_pointer_rtnl(tab[msgindex], NULL);
+	{
+		struct rtnl_link __rcu *__single *__unsafe_indexable utab =
+			(struct rtnl_link __rcu *__single *__unsafe_indexable)tab;
+		link = __unsafe_forge_single(struct rtnl_link *,
+					     rcu_replace_pointer_rtnl(utab[msgindex], NULL));
+	}
 	rtnl_unlock();
 
 	kfree_rcu(link, rcu);
@@ -506,22 +511,25 @@ static int rtnl_unregister(int protocol, int msgtype)
  * Identical to calling rtnl_unregister() for all registered message types
  * of a certain protocol family.
  */
-void rtnl_unregister_all(int protocol)
+__unsafe void rtnl_unregister_all(int protocol)
 {
-	struct rtnl_link __rcu **tab;
+	struct rtnl_link __rcu *__single *__unsafe_indexable tab;
 	struct rtnl_link *link;
 	int msgindex;
 
 	BUG_ON(protocol < 0 || protocol > RTNL_FAMILY_MAX);
 
 	rtnl_lock();
-	tab = rcu_replace_pointer_rtnl(rtnl_msg_handlers[protocol], NULL);
+	tab = __unsafe_forge_bidi_indexable(struct rtnl_link __rcu *__single *,
+					    rcu_replace_pointer_rtnl(rtnl_msg_handlers[protocol], NULL),
+					    RTM_NR_MSGTYPES * sizeof(void *));
 	if (!tab) {
 		rtnl_unlock();
 		return;
 	}
 	for (msgindex = 0; msgindex < RTM_NR_MSGTYPES; msgindex++) {
-		link = rcu_replace_pointer_rtnl(tab[msgindex], NULL);
+		link = __unsafe_forge_single(struct rtnl_link *,
+					     rcu_replace_pointer_rtnl(tab[msgindex], NULL));
 		kfree_rcu(link, rcu);
 	}
 	rtnl_unlock();
@@ -531,7 +539,7 @@ void rtnl_unregister_all(int protocol)
 	 */
 	synchronize_net();
 
-	kfree(tab);
+	kfree(__unsafe_forge_single(void *, tab));
 }
 EXPORT_SYMBOL_GPL(rtnl_unregister_all);
 
@@ -555,12 +563,14 @@ EXPORT_SYMBOL_GPL(rtnl_unregister_all);
  *
  * Use rtnl_register_many().
  */
-int __rtnl_register_many(const struct rtnl_msg_handler *handlers, int n)
+__unsafe int __rtnl_register_many(const struct rtnl_msg_handler *handlers, int n)
 {
-	const struct rtnl_msg_handler *handler;
+	const struct rtnl_msg_handler *__bidi_indexable handler;
 	int i, err;
 
-	for (i = 0, handler = handlers; i < n; i++, handler++) {
+	handler = __unsafe_forge_bidi_indexable(const struct rtnl_msg_handler *,
+						handlers, (size_t)n * sizeof(*handlers));
+	for (i = 0; i < n; i++, handler++) {
 		err = rtnl_register_internal(handler->owner, handler->protocol,
 					     handler->msgtype, handler->doit,
 					     handler->dumpit, handler->flags);
@@ -578,12 +588,13 @@ int __rtnl_register_many(const struct rtnl_msg_handler *handlers, int n)
 }
 EXPORT_SYMBOL_GPL(__rtnl_register_many);
 
-void __rtnl_unregister_many(const struct rtnl_msg_handler *handlers, int n)
+__unsafe void __rtnl_unregister_many(const struct rtnl_msg_handler *handlers, int n)
 {
-	const struct rtnl_msg_handler *handler;
+	const struct rtnl_msg_handler *__unsafe_indexable handler;
 	int i;
 
-	for (i = n - 1, handler = handlers + n - 1; i >= 0; i--, handler--)
+	handler = (const struct rtnl_msg_handler *__unsafe_indexable)handlers;
+	for (i = n - 1, handler = handler + n - 1; i >= 0; i--, handler--)
 		rtnl_unregister(handler->protocol, handler->msgtype);
 }
 EXPORT_SYMBOL_GPL(__rtnl_unregister_many);
@@ -591,7 +602,7 @@ EXPORT_SYMBOL_GPL(__rtnl_unregister_many);
 static DEFINE_MUTEX(link_ops_mutex);
 static LIST_HEAD(link_ops);
 
-static struct rtnl_link_ops *rtnl_link_ops_get(const char *kind, int *srcu_index)
+__unsafe static struct rtnl_link_ops *rtnl_link_ops_get(const char *kind, int *srcu_index)
 {
 	struct rtnl_link_ops *ops;
 
@@ -622,7 +633,7 @@ static void rtnl_link_ops_put(struct rtnl_link_ops *ops, int srcu_index)
  *
  * Returns 0 on success or a negative error code.
  */
-int rtnl_link_register(struct rtnl_link_ops *ops)
+__unsafe int rtnl_link_register(struct rtnl_link_ops *ops)
 {
 	struct rtnl_link_ops *tmp;
 	int err;
@@ -735,7 +746,7 @@ void rtnl_link_unregister(struct rtnl_link_ops *ops)
 }
 EXPORT_SYMBOL_GPL(rtnl_link_unregister);
 
-static size_t rtnl_link_get_slave_info_data_size(const struct net_device *dev)
+__unsafe static size_t rtnl_link_get_slave_info_data_size(const struct net_device *dev)
 {
 	struct net_device *master_dev;
 	const struct rtnl_link_ops *ops;
@@ -790,7 +801,7 @@ static size_t rtnl_link_get_size(const struct net_device *dev)
 static LIST_HEAD(rtnl_af_ops);
 static DEFINE_SPINLOCK(rtnl_af_ops_lock);
 
-static struct rtnl_af_ops *rtnl_af_lookup(const int family, int *srcu_index)
+__unsafe static struct rtnl_af_ops *rtnl_af_lookup(const int family, int *srcu_index)
 {
 	struct rtnl_af_ops *ops;
 
@@ -821,7 +832,7 @@ static void rtnl_af_put(struct rtnl_af_ops *ops, int srcu_index)
  *
  * Return: 0 on success or a negative error code.
  */
-int rtnl_af_register(struct rtnl_af_ops *ops)
+__unsafe int rtnl_af_register(struct rtnl_af_ops *ops)
 {
 	int err = init_srcu_struct(&ops->srcu);
 
@@ -877,7 +888,7 @@ static size_t rtnl_link_get_af_size(const struct net_device *dev,
 	return size;
 }
 
-static bool rtnl_have_link_slave_info(const struct net_device *dev)
+__unsafe static bool rtnl_have_link_slave_info(const struct net_device *dev)
 {
 	struct net_device *master_dev;
 	bool ret = false;
@@ -891,7 +902,7 @@ static bool rtnl_have_link_slave_info(const struct net_device *dev)
 	return ret;
 }
 
-static int rtnl_link_slave_info_fill(struct sk_buff *skb,
+__unsafe static int rtnl_link_slave_info_fill(struct sk_buff *skb,
 				     const struct net_device *dev)
 {
 	struct net_device *master_dev;
@@ -997,7 +1008,7 @@ int rtnl_unicast(struct sk_buff *skb, struct net *net, u32 pid)
 EXPORT_SYMBOL(rtnl_unicast);
 
 void rtnl_notify(struct sk_buff *skb, struct net *net, u32 pid, u32 group,
-		 const struct nlmsghdr *nlh, gfp_t flags)
+		 const struct nlmsghdr *__safec_nullable nlh, gfp_t flags)
 {
 	struct sock *rtnl = net->rtnl;
 
@@ -1013,7 +1024,7 @@ void rtnl_set_sk_err(struct net *net, u32 group, int error)
 }
 EXPORT_SYMBOL(rtnl_set_sk_err);
 
-int rtnetlink_put_metrics(struct sk_buff *skb, u32 *metrics)
+__unsafe int rtnetlink_put_metrics(struct sk_buff *skb, u32 *metrics)
 {
 	struct nlattr *mx;
 	int i, valid = 0;
@@ -1022,22 +1033,24 @@ int rtnetlink_put_metrics(struct sk_buff *skb, u32 *metrics)
 	if (metrics == dst_default_metrics.metrics)
 		return 0;
 
+	u32 *__unsafe_indexable m = (u32 *__unsafe_indexable)metrics;
+
 	mx = nla_nest_start_noflag(skb, RTA_METRICS);
 	if (mx == NULL)
 		return -ENOBUFS;
 
 	for (i = 0; i < RTAX_MAX; i++) {
-		if (metrics[i]) {
+		if (m[i]) {
 			if (i == RTAX_CC_ALGO - 1) {
 				char tmp[TCP_CA_NAME_MAX], *name;
 
-				name = tcp_ca_get_name_by_key(metrics[i], tmp);
+				name = tcp_ca_get_name_by_key(m[i], tmp);
 				if (!name)
 					continue;
 				if (nla_put_string(skb, i + 1, name))
 					goto nla_put_failure;
 			} else if (i == RTAX_FEATURES - 1) {
-				u32 user_features = metrics[i] & RTAX_FEATURE_MASK;
+				u32 user_features = m[i] & RTAX_FEATURE_MASK;
 
 				if (!user_features)
 					continue;
@@ -1045,7 +1058,7 @@ int rtnetlink_put_metrics(struct sk_buff *skb, u32 *metrics)
 				if (nla_put_u32(skb, i + 1, user_features))
 					goto nla_put_failure;
 			} else {
-				if (nla_put_u32(skb, i + 1, metrics[i]))
+				if (nla_put_u32(skb, i + 1, m[i]))
 					goto nla_put_failure;
 			}
 			valid++;
@@ -1515,7 +1528,7 @@ static int rtnl_phys_port_id_fill(struct sk_buff *skb, struct net_device *dev)
 	return 0;
 }
 
-static int rtnl_phys_port_name_fill(struct sk_buff *skb, struct net_device *dev)
+__unsafe static int rtnl_phys_port_name_fill(struct sk_buff *skb, struct net_device *dev)
 {
 	char name[IFNAMSIZ];
 	int err;
@@ -1551,10 +1564,10 @@ static int rtnl_phys_switch_id_fill(struct sk_buff *skb, struct net_device *dev)
 	return 0;
 }
 
-static noinline_for_stack int rtnl_fill_stats(struct sk_buff *skb,
+__unsafe static noinline_for_stack int rtnl_fill_stats(struct sk_buff *skb,
 					      struct net_device *dev)
 {
-	struct rtnl_link_stats64 *sp;
+	struct rtnl_link_stats64 *__single sp;
 	struct nlattr *attr;
 
 	attr = nla_reserve_64bit(skb, IFLA_STATS64,
@@ -1927,7 +1940,7 @@ static int nla_put_iflink(struct sk_buff *skb, const struct net_device *dev,
 	return 0;
 }
 
-static noinline_for_stack int nla_put_ifalias(struct sk_buff *skb,
+__unsafe static noinline_for_stack int nla_put_ifalias(struct sk_buff *skb,
 					      struct net_device *dev)
 {
 	char buf[IFALIASZ];
@@ -2118,7 +2131,7 @@ nest_cancel:
 	return ret;
 }
 
-static int rtnl_fill_ifinfo(struct sk_buff *skb,
+__unsafe static int rtnl_fill_ifinfo(struct sk_buff *skb,
 			    struct net_device *dev, struct net *src_net,
 			    int type, u32 pid, u32 seq, u32 change,
 			    unsigned int flags, u32 ext_filter_mask,
@@ -2134,7 +2147,7 @@ static int rtnl_fill_ifinfo(struct sk_buff *skb,
 	if (nlh == NULL)
 		return -EMSGSIZE;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	ifm->ifi_family = AF_UNSPEC;
 	ifm->__ifi_pad = 0;
 	ifm->ifi_type = READ_ONCE(dev->type);
@@ -2420,7 +2433,7 @@ static const struct nla_policy ifla_xdp_policy[IFLA_XDP_MAX + 1] = {
 	[IFLA_XDP_PROG_ID]	= { .type = NLA_U32 },
 };
 
-static struct rtnl_link_ops *linkinfo_to_kind_ops(const struct nlattr *nla,
+__unsafe static struct rtnl_link_ops *linkinfo_to_kind_ops(const struct nlattr *nla,
 						  int *ops_srcu_index)
 {
 	struct nlattr *linfo[IFLA_INFO_MAX + 1];
@@ -2490,7 +2503,7 @@ static bool link_dump_filtered(struct net_device *dev,
  * Returns the network namespace identified by netnsid on success or an error
  * pointer on failure.
  */
-struct net *rtnl_get_net_ns_capable(struct sock *sk, int netnsid)
+__unsafe struct net *rtnl_get_net_ns_capable(struct sock *sk, int netnsid)
 {
 	struct net *net;
 
@@ -2517,16 +2530,16 @@ bool rtnl_dev_link_net_capable(const struct net_device *dev,
 }
 EXPORT_SYMBOL_GPL(rtnl_dev_link_net_capable);
 
-static int rtnl_valid_dump_ifinfo_req(const struct nlmsghdr *nlh,
+__unsafe static int rtnl_valid_dump_ifinfo_req(const struct nlmsghdr *nlh,
 				      bool strict_check, struct nlattr **tb,
 				      struct netlink_ext_ack *extack)
 {
 	int hdrlen;
 
 	if (strict_check) {
-		struct ifinfomsg *ifm;
+		struct ifinfomsg *__single ifm;
 
-		ifm = nlmsg_payload(nlh, sizeof(*ifm));
+		ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_payload(nlh, sizeof(*ifm)));
 		if (!ifm) {
 			NL_SET_ERR_MSG(extack, "Invalid header for link dump");
 			return -EINVAL;
@@ -2561,7 +2574,7 @@ static int rtnl_valid_dump_ifinfo_req(const struct nlmsghdr *nlh,
 				      extack);
 }
 
-static int rtnl_dump_ifinfo(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_dump_ifinfo(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct netlink_ext_ack *extack = cb->extack;
 	struct rtnl_link_ops *kind_ops = NULL;
@@ -2574,8 +2587,8 @@ static int rtnl_dump_ifinfo(struct sk_buff *skb, struct netlink_callback *cb)
 	} *ctx = (void *)cb->ctx;
 	struct net *tgt_net = net;
 	u32 ext_filter_mask = 0;
-	struct net_device *dev;
-	int ops_srcu_index;
+	struct net_device *__single dev;
+	int ops_srcu_index = 0;
 	int master_idx = 0;
 	int netnsid = -1;
 	bool need_rtnl;
@@ -2669,8 +2682,12 @@ int rtnl_nla_parse_ifinfomsg(struct nlattr **tb, const struct nlattr *nla_peer,
 	const struct nlattr *attrs;
 	size_t len;
 
-	ifmp = nla_data(nla_peer);
-	attrs = nla_data(nla_peer) + sizeof(struct ifinfomsg);
+	__unsafe {
+		ifmp = __unsafe_forge_single(const struct ifinfomsg *, nla_data(nla_peer));
+		attrs = __unsafe_forge_single(const struct nlattr *,
+					      (const char *__unsafe_indexable)nla_data(nla_peer) +
+					      sizeof(struct ifinfomsg));
+	}
 	len = nla_len(nla_peer) - sizeof(struct ifinfomsg);
 
 	if (ifmp->ifi_index < 0) {
@@ -2684,7 +2701,7 @@ int rtnl_nla_parse_ifinfomsg(struct nlattr **tb, const struct nlattr *nla_peer,
 }
 EXPORT_SYMBOL(rtnl_nla_parse_ifinfomsg);
 
-static struct net *rtnl_link_get_net_ifla(struct nlattr *tb[])
+__unsafe static struct net *rtnl_link_get_net_ifla(struct nlattr *__single *__unsafe_indexable tb)
 {
 	struct net *net = NULL;
 
@@ -2699,9 +2716,9 @@ static struct net *rtnl_link_get_net_ifla(struct nlattr *tb[])
 	return net;
 }
 
-struct net *rtnl_link_get_net(struct net *src_net, struct nlattr *tb[])
+__unsafe struct net *rtnl_link_get_net(struct net *src_net, struct nlattr **tb)
 {
-	struct net *net = rtnl_link_get_net_ifla(tb);
+	struct net *net = rtnl_link_get_net_ifla((struct nlattr *__single *__unsafe_indexable)tb);
 
 	if (!net)
 		net = get_net(src_net);
@@ -2717,13 +2734,13 @@ EXPORT_SYMBOL(rtnl_link_get_net);
  * 2. IFLA_NET_NS_FD
  * 3. IFLA_TARGET_NETNSID
  */
-static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
-					       struct nlattr *tb[])
+__unsafe static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
+					       struct nlattr *__single *__unsafe_indexable tb)
 {
 	struct net *net;
 
 	if (tb[IFLA_NET_NS_PID] || tb[IFLA_NET_NS_FD])
-		return rtnl_link_get_net(src_net, tb);
+		return rtnl_link_get_net(src_net, __unsafe_forge_single(struct nlattr *__single *, tb));
 
 	if (!tb[IFLA_TARGET_NETNSID])
 		return get_net(src_net);
@@ -2735,9 +2752,9 @@ static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
 	return net;
 }
 
-static struct net *rtnl_link_get_net_capable(const struct sk_buff *skb,
+__unsafe static struct net *rtnl_link_get_net_capable(const struct sk_buff *skb,
 					     struct net *src_net,
-					     struct nlattr *tb[], int cap)
+					     struct nlattr *__single *__unsafe_indexable tb, int cap)
 {
 	struct net *net;
 
@@ -2756,7 +2773,7 @@ static struct net *rtnl_link_get_net_capable(const struct sk_buff *skb,
 /* Verify that rtnetlink requests do not pass additional properties
  * potentially referring to different network namespaces.
  */
-static int rtnl_ensure_unique_netns(struct nlattr *tb[],
+__unsafe static int rtnl_ensure_unique_netns(struct nlattr *__single *__unsafe_indexable tb,
 				    struct netlink_ext_ack *extack,
 				    bool netns_id_only)
 {
@@ -2798,7 +2815,7 @@ static	int rtnl_set_vf_rate(struct net_device *dev, int vf, int min_tx_rate,
 	return ops->ndo_set_vf_rate(dev, vf, min_tx_rate, max_tx_rate);
 }
 
-static int validate_linkmsg(struct net_device *dev, struct nlattr *tb[],
+__unsafe static int validate_linkmsg(struct net_device *dev, struct nlattr *__single *__unsafe_indexable tb,
 			    struct netlink_ext_ack *extack)
 {
 	if (tb[IFLA_ADDRESS] &&
@@ -2849,7 +2866,7 @@ static int validate_linkmsg(struct net_device *dev, struct nlattr *tb[],
 	}
 
 	if (tb[IFLA_AF_SPEC]) {
-		struct nlattr *af;
+		struct nlattr *__single af;
 		int rem, err;
 
 		nla_for_each_nested(af, tb[IFLA_AF_SPEC], rem) {
@@ -2893,13 +2910,13 @@ static int handle_vf_guid(struct net_device *dev, struct ifla_vf_guid *ivt, int 
 	return handle_infiniband_guid(dev, ivt, guid_type);
 }
 
-static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
+__unsafe static int do_setvfinfo(struct net_device *dev, struct nlattr *__single *__unsafe_indexable tb)
 {
 	const struct net_device_ops *ops = dev->netdev_ops;
 	int err = -EINVAL;
 
 	if (tb[IFLA_VF_MAC]) {
-		struct ifla_vf_mac *ivm = nla_data(tb[IFLA_VF_MAC]);
+		struct ifla_vf_mac *__single ivm = nla_data(tb[IFLA_VF_MAC]);
 
 		if (ivm->vf >= INT_MAX)
 			return -EINVAL;
@@ -2912,7 +2929,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_VLAN]) {
-		struct ifla_vf_vlan *ivv = nla_data(tb[IFLA_VF_VLAN]);
+		struct ifla_vf_vlan *__single ivv = nla_data(tb[IFLA_VF_VLAN]);
 
 		if (ivv->vf >= INT_MAX)
 			return -EINVAL;
@@ -2927,7 +2944,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 
 	if (tb[IFLA_VF_VLAN_LIST]) {
 		struct ifla_vf_vlan_info *ivvl[MAX_VLAN_LIST_LEN];
-		struct nlattr *attr;
+		struct nlattr *__single attr;
 		int rem, len = 0;
 
 		err = -EOPNOTSUPP;
@@ -2957,7 +2974,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_TX_RATE]) {
-		struct ifla_vf_tx_rate *ivt = nla_data(tb[IFLA_VF_TX_RATE]);
+		struct ifla_vf_tx_rate *__single ivt = nla_data(tb[IFLA_VF_TX_RATE]);
 		struct ifla_vf_info ivf;
 
 		if (ivt->vf >= INT_MAX)
@@ -2975,7 +2992,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_RATE]) {
-		struct ifla_vf_rate *ivt = nla_data(tb[IFLA_VF_RATE]);
+		struct ifla_vf_rate *__single ivt = nla_data(tb[IFLA_VF_RATE]);
 
 		if (ivt->vf >= INT_MAX)
 			return -EINVAL;
@@ -2987,7 +3004,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_SPOOFCHK]) {
-		struct ifla_vf_spoofchk *ivs = nla_data(tb[IFLA_VF_SPOOFCHK]);
+		struct ifla_vf_spoofchk *__single ivs = nla_data(tb[IFLA_VF_SPOOFCHK]);
 
 		if (ivs->vf >= INT_MAX)
 			return -EINVAL;
@@ -3000,7 +3017,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_LINK_STATE]) {
-		struct ifla_vf_link_state *ivl = nla_data(tb[IFLA_VF_LINK_STATE]);
+		struct ifla_vf_link_state *__single ivl = nla_data(tb[IFLA_VF_LINK_STATE]);
 
 		if (ivl->vf >= INT_MAX)
 			return -EINVAL;
@@ -3013,7 +3030,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_RSS_QUERY_EN]) {
-		struct ifla_vf_rss_query_en *ivrssq_en;
+		struct ifla_vf_rss_query_en *__single ivrssq_en;
 
 		err = -EOPNOTSUPP;
 		ivrssq_en = nla_data(tb[IFLA_VF_RSS_QUERY_EN]);
@@ -3027,7 +3044,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_TRUST]) {
-		struct ifla_vf_trust *ivt = nla_data(tb[IFLA_VF_TRUST]);
+		struct ifla_vf_trust *__single ivt = nla_data(tb[IFLA_VF_TRUST]);
 
 		if (ivt->vf >= INT_MAX)
 			return -EINVAL;
@@ -3039,7 +3056,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_IB_NODE_GUID]) {
-		struct ifla_vf_guid *ivt = nla_data(tb[IFLA_VF_IB_NODE_GUID]);
+		struct ifla_vf_guid *__single ivt = nla_data(tb[IFLA_VF_IB_NODE_GUID]);
 
 		if (ivt->vf >= INT_MAX)
 			return -EINVAL;
@@ -3049,7 +3066,7 @@ static int do_setvfinfo(struct net_device *dev, struct nlattr **tb)
 	}
 
 	if (tb[IFLA_VF_IB_PORT_GUID]) {
-		struct ifla_vf_guid *ivt = nla_data(tb[IFLA_VF_IB_PORT_GUID]);
+		struct ifla_vf_guid *__single ivt = nla_data(tb[IFLA_VF_IB_PORT_GUID]);
 
 		if (ivt->vf >= INT_MAX)
 			return -EINVAL;
@@ -3169,10 +3186,10 @@ static int do_set_proto_down(struct net_device *dev,
 #define DO_SETLINK_MODIFIED	0x01
 /* notify flag means notify + modified. */
 #define DO_SETLINK_NOTIFY	0x03
-static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
+__unsafe static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
 		      struct net *tgt_net, struct ifinfomsg *ifm,
 		      struct netlink_ext_ack *extack,
-		      struct nlattr **tb, int status)
+		      struct nlattr *__single *__unsafe_indexable tb, int status)
 {
 	const struct net_device_ops *ops = dev->netdev_ops;
 	char ifname[IFNAMSIZ];
@@ -3204,7 +3221,7 @@ static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
 	netdev_lock_ops(dev);
 
 	if (tb[IFLA_MAP]) {
-		struct rtnl_link_ifmap *u_map;
+		struct rtnl_link_ifmap *__single u_map;
 		struct ifmap k_map;
 
 		if (!ops->ndo_set_config) {
@@ -3387,7 +3404,7 @@ static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
 
 	if (tb[IFLA_VFINFO_LIST]) {
 		struct nlattr *vfinfo[IFLA_VF_MAX + 1];
-		struct nlattr *attr;
+		struct nlattr *__single attr;
 		int rem;
 
 		nla_for_each_nested(attr, tb[IFLA_VFINFO_LIST], rem) {
@@ -3412,7 +3429,7 @@ static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
 
 	if (tb[IFLA_VF_PORTS]) {
 		struct nlattr *port[IFLA_PORT_MAX+1];
-		struct nlattr *attr;
+		struct nlattr *__single attr;
 		int vf;
 		int rem;
 
@@ -3463,7 +3480,7 @@ static int do_setlink(const struct sk_buff *skb, struct net_device *dev,
 	}
 
 	if (tb[IFLA_AF_SPEC]) {
-		struct nlattr *af;
+		struct nlattr *__single af;
 		int rem;
 
 		nla_for_each_nested(af, tb[IFLA_AF_SPEC], rem) {
@@ -3560,8 +3577,8 @@ errout:
 	return err;
 }
 
-static struct net_device *rtnl_dev_get(struct net *net,
-				       struct nlattr *tb[])
+__unsafe static struct net_device *rtnl_dev_get(struct net *net,
+				       struct nlattr *__single *__unsafe_indexable tb)
 {
 	char ifname[ALTIFNAMSIZ];
 
@@ -3575,8 +3592,8 @@ static struct net_device *rtnl_dev_get(struct net *net,
 	return __dev_get_by_name(net, ifname);
 }
 
-static struct net_device *rtnl_dev_get_rcu(struct net *net,
-					   struct nlattr *tb[])
+__unsafe static struct net_device *rtnl_dev_get_rcu(struct net *net,
+					   struct nlattr *__single *__unsafe_indexable tb)
 {
 	char ifname[ALTIFNAMSIZ];
 
@@ -3590,10 +3607,10 @@ static struct net_device *rtnl_dev_get_rcu(struct net *net,
 	return dev_get_by_name_rcu(net, ifname);
 }
 
-static int rtnl_setlink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_setlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
-	struct ifinfomsg *ifm = nlmsg_data(nlh);
+	struct ifinfomsg *__single ifm = nlmsg_data(nlh);
 	struct net *net = sock_net(skb->sk);
 	struct nlattr *tb[IFLA_MAX+1];
 	struct net_device *dev = NULL;
@@ -3692,10 +3709,10 @@ int rtnl_delete_link(struct net_device *dev, u32 portid, const struct nlmsghdr *
 }
 EXPORT_SYMBOL_GPL(rtnl_delete_link);
 
-static int rtnl_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
-	struct ifinfomsg *ifm = nlmsg_data(nlh);
+	struct ifinfomsg *__single ifm = nlmsg_data(nlh);
 	struct net *net = sock_net(skb->sk);
 	u32 portid = NETLINK_CB(skb).portid;
 	struct nlattr *tb[IFLA_MAX+1];
@@ -3744,7 +3761,7 @@ static int rtnl_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	return err;
 }
 
-int rtnl_configure_link(struct net_device *dev, const struct ifinfomsg *ifm,
+__unsafe int rtnl_configure_link(struct net_device *dev, const struct ifinfomsg *ifm,
 			u32 portid, const struct nlmsghdr *nlh)
 {
 	unsigned int old_flags, changed;
@@ -3774,10 +3791,10 @@ out:
 }
 EXPORT_SYMBOL(rtnl_configure_link);
 
-struct net_device *rtnl_create_link(struct net *net, const char *ifname,
+__unsafe struct net_device *rtnl_create_link(struct net *net, const char *ifname,
 				    unsigned char name_assign_type,
 				    const struct rtnl_link_ops *ops,
-				    struct nlattr *tb[],
+				    struct nlattr *__single *__unsafe_indexable tb,
 				    struct netlink_ext_ack *extack)
 {
 	struct net_device *dev;
@@ -3806,7 +3823,7 @@ struct net_device *rtnl_create_link(struct net *net, const char *ifname,
 	}
 
 	if (ops->alloc) {
-		dev = ops->alloc(tb, ifname, name_assign_type,
+		dev = ops->alloc(__unsafe_forge_single(struct nlattr *__single *, tb), ifname, name_assign_type,
 				 num_tx_queues, num_rx_queues);
 		if (IS_ERR(dev))
 			return dev;
@@ -3877,7 +3894,7 @@ struct rtnl_newlink_tbs {
 	struct nlattr *slave_attr[RTNL_SLAVE_MAX_TYPE + 1];
 };
 
-static int rtnl_changelink(const struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_changelink(const struct sk_buff *skb, struct nlmsghdr *nlh,
 			   const struct rtnl_link_ops *ops,
 			   struct net_device *dev, struct net *tgt_net,
 			   struct rtnl_newlink_tbs *tbs,
@@ -3942,7 +3959,7 @@ static int rtnl_changelink(const struct sk_buff *skb, struct nlmsghdr *nlh,
 	return do_setlink(skb, dev, tgt_net, nlmsg_data(nlh), extack, tb, status);
 }
 
-static int rtnl_group_changelink(const struct sk_buff *skb,
+__unsafe static int rtnl_group_changelink(const struct sk_buff *skb,
 				 struct net *net, struct net *tgt_net,
 				 int group, struct ifinfomsg *ifm,
 				 struct netlink_ext_ack *extack,
@@ -3962,7 +3979,7 @@ static int rtnl_group_changelink(const struct sk_buff *skb,
 	return 0;
 }
 
-static int rtnl_newlink_create(struct sk_buff *skb, struct ifinfomsg *ifm,
+__unsafe __unsafe static int rtnl_newlink_create(struct sk_buff *skb, struct ifinfomsg *ifm,
 			       const struct rtnl_link_ops *ops,
 			       struct net *tgt_net, struct net *link_net,
 			       struct net *peer_net,
@@ -3986,8 +4003,8 @@ static int rtnl_newlink_create(struct sk_buff *skb, struct ifinfomsg *ifm,
 	if (!ops->alloc && !ops->setup)
 		return -EOPNOTSUPP;
 
-	if (tb[IFLA_IFNAME]) {
-		nla_strscpy(ifname, tb[IFLA_IFNAME], IFNAMSIZ);
+	if (((struct nlattr *__single *__unsafe_indexable)tb)[IFLA_IFNAME]) {
+		nla_strscpy(ifname, ((struct nlattr *__single *__unsafe_indexable)tb)[IFLA_IFNAME], IFNAMSIZ);
 	} else {
 		snprintf(ifname, IFNAMSIZ, "%s%%d", ops->kind);
 		name_assign_type = NET_NAME_ENUM;
@@ -4014,9 +4031,9 @@ static int rtnl_newlink_create(struct sk_buff *skb, struct ifinfomsg *ifm,
 	err = rtnl_configure_link(dev, ifm, portid, nlh);
 	if (err < 0)
 		goto out_unregister;
-	if (tb[IFLA_MASTER]) {
+	if (((struct nlattr *__single *__unsafe_indexable)tb)[IFLA_MASTER]) {
 		netdev_lock_ops(dev);
-		err = do_set_master(dev, nla_get_u32(tb[IFLA_MASTER]), extack);
+		err = do_set_master(dev, nla_get_u32(((struct nlattr *__single *__unsafe_indexable)tb)[IFLA_MASTER]), extack);
 		netdev_unlock_ops(dev);
 		if (err)
 			goto out_unregister;
@@ -4036,13 +4053,14 @@ out_unregister:
 	goto out;
 }
 
-static struct net *rtnl_get_peer_net(struct sk_buff *skb,
+__unsafe static struct net *rtnl_get_peer_net(struct sk_buff *skb,
 				     const struct rtnl_link_ops *ops,
-				     struct nlattr *tbp[],
-				     struct nlattr *data[],
+				     struct nlattr *__single *__unsafe_indexable tbp,
+				     struct nlattr *__single *__unsafe_indexable data,
 				     struct netlink_ext_ack *extack)
 {
-	struct nlattr *tb[IFLA_MAX + 1], **attrs;
+	struct nlattr *tb[IFLA_MAX + 1];
+	struct nlattr *__single *__unsafe_indexable attrs;
 	struct net *net;
 	int err;
 
@@ -4074,7 +4092,7 @@ static struct net *rtnl_get_peer_net(struct sk_buff *skb,
 	return net;
 }
 
-static int __rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int __rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			  const struct rtnl_link_ops *ops,
 			  struct net *tgt_net, struct net *link_net,
 			  struct net *peer_net,
@@ -4094,7 +4112,7 @@ static int __rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 		     (nlh->nlmsg_flags & NLM_F_EXCL) ?
 		     tgt_net : net;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	if (ifm->ifi_index > 0) {
 		link_specified = true;
 		dev = __dev_get_by_index(device_net, ifm->ifi_index);
@@ -4136,7 +4154,7 @@ static int __rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 				   tb, data, extack);
 }
 
-static int rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct net *tgt_net, *link_net = NULL, *peer_net = NULL;
@@ -4144,7 +4162,7 @@ static int rtnl_newlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	struct rtnl_link_ops *ops = NULL;
 	struct rtnl_newlink_tbs *tbs;
 	struct rtnl_nets rtnl_nets;
-	int ops_srcu_index;
+	int ops_srcu_index = 0;
 	int ret;
 
 	tbs = kmalloc_obj(*tbs);
@@ -4262,12 +4280,12 @@ free:
 	return ret;
 }
 
-static int rtnl_valid_getlink_req(struct sk_buff *skb,
+__unsafe static int rtnl_valid_getlink_req(struct sk_buff *skb,
 				  const struct nlmsghdr *nlh,
-				  struct nlattr **tb,
+				  struct nlattr *__single *__unsafe_indexable tb,
 				  struct netlink_ext_ack *extack)
 {
-	struct ifinfomsg *ifm;
+	struct ifinfomsg *__single ifm;
 	int i, err;
 
 	ifm = nlmsg_payload(nlh, sizeof(*ifm));
@@ -4277,7 +4295,7 @@ static int rtnl_valid_getlink_req(struct sk_buff *skb,
 	}
 
 	if (!netlink_strict_get_check(skb))
-		return nlmsg_parse_deprecated(nlh, sizeof(*ifm), tb, IFLA_MAX,
+		return nlmsg_parse_deprecated(nlh, sizeof(*ifm), __unsafe_forge_single(struct nlattr *__single *, tb), IFLA_MAX,
 					      ifla_policy, extack);
 
 	if (ifm->__ifi_pad || ifm->ifi_type || ifm->ifi_flags ||
@@ -4286,7 +4304,7 @@ static int rtnl_valid_getlink_req(struct sk_buff *skb,
 		return -EINVAL;
 	}
 
-	err = nlmsg_parse_deprecated_strict(nlh, sizeof(*ifm), tb, IFLA_MAX,
+	err = nlmsg_parse_deprecated_strict(nlh, sizeof(*ifm), __unsafe_forge_single(struct nlattr *__single *, tb), IFLA_MAX,
 					    ifla_policy, extack);
 	if (err)
 		return err;
@@ -4310,7 +4328,7 @@ static int rtnl_valid_getlink_req(struct sk_buff *skb,
 	return 0;
 }
 
-static int rtnl_getlink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_getlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
@@ -4343,7 +4361,7 @@ static int rtnl_getlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	if (tb[IFLA_EXT_MASK])
 		ext_filter_mask = nla_get_u32(tb[IFLA_EXT_MASK]);
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	rcu_read_lock();
 	if (ifm->ifi_index > 0) {
 		dev = dev_get_by_index_rcu(tgt_net, ifm->ifi_index);
@@ -4414,7 +4432,7 @@ out:
 	return err;
 }
 
-static int rtnl_alt_ifname(int cmd, struct net_device *dev, struct nlattr *attr,
+__unsafe static int rtnl_alt_ifname(int cmd, struct net_device *dev, struct nlattr *attr,
 			   bool *changed, struct netlink_ext_ack *extack)
 {
 	char *alt_ifname;
@@ -4456,7 +4474,7 @@ static int rtnl_alt_ifname(int cmd, struct net_device *dev, struct nlattr *attr,
 	return err;
 }
 
-static int rtnl_linkprop(int cmd, struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_linkprop(int cmd, struct sk_buff *skb, struct nlmsghdr *nlh,
 			 struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
@@ -4464,7 +4482,7 @@ static int rtnl_linkprop(int cmd, struct sk_buff *skb, struct nlmsghdr *nlh,
 	struct net_device *dev;
 	struct ifinfomsg *ifm;
 	bool changed = false;
-	struct nlattr *attr;
+	struct nlattr *__single attr;
 	int err, rem;
 
 	err = nlmsg_parse(nlh, sizeof(*ifm), tb, IFLA_MAX, ifla_policy, extack);
@@ -4475,7 +4493,7 @@ static int rtnl_linkprop(int cmd, struct sk_buff *skb, struct nlmsghdr *nlh,
 	if (err)
 		return err;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	if (ifm->ifi_index > 0)
 		dev = __dev_get_by_index(net, ifm->ifi_index);
 	else if (tb[IFLA_IFNAME] || tb[IFLA_ALT_IFNAME])
@@ -4603,7 +4621,7 @@ static int rtnl_dump_all(struct sk_buff *skb, struct netlink_callback *cb)
 	return skb->len ? : ret;
 }
 
-struct sk_buff *rtmsg_ifinfo_build_skb(int type, struct net_device *dev,
+__unsafe struct sk_buff *rtmsg_ifinfo_build_skb(int type, struct net_device *dev,
 				       unsigned int change,
 				       u32 event, gfp_t flags, int *new_nsid,
 				       int new_ifindex, u32 portid,
@@ -4662,28 +4680,28 @@ static void rtmsg_ifinfo_event(int type, struct net_device *dev,
 		rtmsg_ifinfo_send(skb, dev, flags, portid, nlh);
 }
 
-void rtmsg_ifinfo(int type, struct net_device *dev, unsigned int change,
+__unsafe void rtmsg_ifinfo(int type, struct net_device *dev, unsigned int change,
 		  gfp_t flags, u32 portid, const struct nlmsghdr *nlh)
 {
 	rtmsg_ifinfo_event(type, dev, change, rtnl_get_event(0), flags,
 			   NULL, 0, portid, nlh);
 }
 
-void rtmsg_ifinfo_newnet(int type, struct net_device *dev, unsigned int change,
+__unsafe void rtmsg_ifinfo_newnet(int type, struct net_device *dev, unsigned int change,
 			 gfp_t flags, int *new_nsid, int new_ifindex)
 {
 	rtmsg_ifinfo_event(type, dev, change, rtnl_get_event(0), flags,
 			   new_nsid, new_ifindex, 0, NULL);
 }
 
-static int nlmsg_populate_fdb_fill(struct sk_buff *skb,
+__unsafe static int nlmsg_populate_fdb_fill(struct sk_buff *skb,
 				   struct net_device *dev,
 				   u8 *addr, u16 vid, u32 pid, u32 seq,
 				   int type, unsigned int flags,
 				   int nlflags, u16 ndm_state)
 {
 	struct nlmsghdr *nlh;
-	struct ndmsg *ndm;
+	struct ndmsg *__single ndm;
 
 	nlh = nlmsg_put(skb, pid, seq, type, sizeof(*ndm), nlflags);
 	if (!nlh)
@@ -4720,7 +4738,7 @@ static inline size_t rtnl_fdb_nlmsg_size(const struct net_device *dev)
 	       0;
 }
 
-static void rtnl_fdb_notify(struct net_device *dev, u8 *addr, u16 vid, int type,
+__unsafe static void rtnl_fdb_notify(struct net_device *dev, u8 *addr, u16 vid, int type,
 			    u16 ndm_state)
 {
 	struct net *net = dev_net(dev);
@@ -4747,8 +4765,8 @@ errout:
 /*
  * ndo_dflt_fdb_add - default netdevice operation to add an FDB entry
  */
-int ndo_dflt_fdb_add(struct ndmsg *ndm,
-		     struct nlattr *tb[],
+__unsafe __unsafe int ndo_dflt_fdb_add(struct ndmsg *ndm,
+		     struct nlattr **tb,
 		     struct net_device *dev,
 		     const unsigned char *addr, u16 vid,
 		     u16 flags)
@@ -4763,7 +4781,7 @@ int ndo_dflt_fdb_add(struct ndmsg *ndm,
 		return err;
 	}
 
-	if (tb[NDA_FLAGS_EXT]) {
+	if (((struct nlattr *__single *__unsafe_indexable)tb)[NDA_FLAGS_EXT]) {
 		netdev_info(dev, "invalid flags given to default FDB implementation\n");
 		return err;
 	}
@@ -4808,14 +4826,14 @@ static int fdb_vid_parse(struct nlattr *vlan_attr, u16 *p_vid,
 	return 0;
 }
 
-static int rtnl_fdb_add(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_fdb_add(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
-	struct ndmsg *ndm;
+	struct ndmsg *__single ndm;
 	struct nlattr *tb[NDA_MAX+1];
 	struct net_device *dev;
-	u8 *addr;
+	u8 *__single addr;
 	u16 vid;
 	int err;
 
@@ -4896,7 +4914,7 @@ out:
  * ndo_dflt_fdb_del - default netdevice operation to delete an FDB entry
  */
 int ndo_dflt_fdb_del(struct ndmsg *ndm,
-		     struct nlattr *tb[],
+		     struct nlattr **tb,
 		     struct net_device *dev,
 		     const unsigned char *addr, u16 vid)
 {
@@ -4919,16 +4937,16 @@ int ndo_dflt_fdb_del(struct ndmsg *ndm,
 }
 EXPORT_SYMBOL(ndo_dflt_fdb_del);
 
-static int rtnl_fdb_del(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_fdb_del(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	bool del_bulk = !!(nlh->nlmsg_flags & NLM_F_BULK);
 	struct net *net = sock_net(skb->sk);
 	const struct net_device_ops *ops;
-	struct ndmsg *ndm;
+	struct ndmsg *__single ndm;
 	struct nlattr *tb[NDA_MAX+1];
 	struct net_device *dev;
-	__u8 *addr = NULL;
+	__u8 *__single addr = NULL;
 	int err;
 	u16 vid;
 
@@ -5026,7 +5044,7 @@ out:
 	return err;
 }
 
-static int nlmsg_populate_fdb(struct sk_buff *skb,
+__unsafe static int nlmsg_populate_fdb(struct sk_buff *skb,
 			      struct netlink_callback *cb,
 			      struct net_device *dev,
 			      int *idx,
@@ -5089,12 +5107,12 @@ out:
 }
 EXPORT_SYMBOL(ndo_dflt_fdb_dump);
 
-static int valid_fdb_dump_strict(const struct nlmsghdr *nlh,
+__unsafe static int valid_fdb_dump_strict(const struct nlmsghdr *nlh,
 				 int *br_idx, int *brport_idx,
 				 struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[NDA_MAX + 1];
-	struct ndmsg *ndm;
+	struct ndmsg *__single ndm;
 	int err, i;
 
 	ndm = nlmsg_payload(nlh, sizeof(*ndm));
@@ -5143,7 +5161,7 @@ static int valid_fdb_dump_strict(const struct nlmsghdr *nlh,
 	return 0;
 }
 
-static int valid_fdb_dump_legacy(const struct nlmsghdr *nlh,
+__unsafe static int valid_fdb_dump_legacy(const struct nlmsghdr *nlh,
 				 int *br_idx, int *brport_idx,
 				 struct netlink_ext_ack *extack)
 {
@@ -5172,17 +5190,17 @@ static int valid_fdb_dump_legacy(const struct nlmsghdr *nlh,
 				*br_idx = nla_get_u32(tb[IFLA_MASTER]);
 		}
 
-		ifm = nlmsg_data(nlh);
+		ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 		*brport_idx = ifm->ifi_index;
 	}
 	return 0;
 }
 
-static int rtnl_fdb_dump(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_fdb_dump(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	const struct net_device_ops *ops = NULL, *cops = NULL;
 	struct ndo_fdb_dump_context *ctx = (void *)cb->ctx;
-	struct net_device *dev, *br_dev = NULL;
+	struct net_device *__single dev, *br_dev = NULL;
 	struct net *net = sock_net(skb->sk);
 	int brport_idx = 0;
 	int br_idx = 0;
@@ -5257,12 +5275,12 @@ static int rtnl_fdb_dump(struct sk_buff *skb, struct netlink_callback *cb)
 	return skb->len;
 }
 
-static int valid_fdb_get_strict(const struct nlmsghdr *nlh,
-				struct nlattr **tb, u8 *ndm_flags,
+__unsafe static int valid_fdb_get_strict(const struct nlmsghdr *nlh,
+				struct nlattr *__single *__unsafe_indexable tb, u8 *ndm_flags,
 				int *br_idx, int *brport_idx, u8 **addr,
 				u16 *vid, struct netlink_ext_ack *extack)
 {
-	struct ndmsg *ndm;
+	struct ndmsg *__single ndm;
 	int err, i;
 
 	ndm = nlmsg_payload(nlh, sizeof(*ndm));
@@ -5320,7 +5338,7 @@ static int valid_fdb_get_strict(const struct nlmsghdr *nlh,
 	return 0;
 }
 
-static int rtnl_fdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_fdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct net_device *dev = NULL, *br_dev = NULL;
@@ -5331,7 +5349,7 @@ static int rtnl_fdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 	int brport_idx = 0;
 	u8 ndm_flags = 0;
 	int br_idx = 0;
-	u8 *addr = NULL;
+	u8 *__single addr = NULL;
 	u16 vid = 0;
 	int err;
 
@@ -5424,7 +5442,7 @@ static int brport_nla_put_flag(struct sk_buff *skb, u32 flags, u32 mask,
 	return 0;
 }
 
-int ndo_dflt_bridge_getlink(struct sk_buff *skb, u32 pid, u32 seq,
+__unsafe int ndo_dflt_bridge_getlink(struct sk_buff *skb, u32 pid, u32 seq,
 			    struct net_device *dev, u16 mode,
 			    u32 flags, u32 mask, int nlflags,
 			    u32 filter_mask,
@@ -5444,7 +5462,7 @@ int ndo_dflt_bridge_getlink(struct sk_buff *skb, u32 pid, u32 seq,
 	if (nlh == NULL)
 		return -EMSGSIZE;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	ifm->ifi_family = AF_BRIDGE;
 	ifm->__ifi_pad = 0;
 	ifm->ifi_type = dev->type;
@@ -5527,7 +5545,7 @@ nla_put_failure:
 }
 EXPORT_SYMBOL_GPL(ndo_dflt_bridge_getlink);
 
-static int valid_bridge_getlink_req(const struct nlmsghdr *nlh,
+__unsafe static int valid_bridge_getlink_req(const struct nlmsghdr *nlh,
 				    bool strict_check, u32 *filter_mask,
 				    struct netlink_ext_ack *extack)
 {
@@ -5535,9 +5553,9 @@ static int valid_bridge_getlink_req(const struct nlmsghdr *nlh,
 	int err, i;
 
 	if (strict_check) {
-		struct ifinfomsg *ifm;
+		struct ifinfomsg *__single ifm;
 
-		ifm = nlmsg_payload(nlh, sizeof(*ifm));
+		ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_payload(nlh, sizeof(*ifm)));
 		if (!ifm) {
 			NL_SET_ERR_MSG(extack, "Invalid header for bridge link dump");
 			return -EINVAL;
@@ -5581,7 +5599,7 @@ static int valid_bridge_getlink_req(const struct nlmsghdr *nlh,
 	return 0;
 }
 
-static int rtnl_bridge_getlink(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_bridge_getlink(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	const struct nlmsghdr *nlh = cb->nlh;
 	struct net *net = sock_net(skb->sk);
@@ -5656,7 +5674,7 @@ static inline size_t bridge_nlmsg_size(void)
 		+ nla_total_size(sizeof(u16));	/* IFLA_BRIDGE_MODE */
 }
 
-static int rtnl_bridge_notify(struct net_device *dev)
+__unsafe static int rtnl_bridge_notify(struct net_device *dev)
 {
 	struct net *net = dev_net(dev);
 	struct sk_buff *skb;
@@ -5692,20 +5710,20 @@ errout:
 	return err;
 }
 
-static int rtnl_bridge_setlink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_bridge_setlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			       struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
 	struct ifinfomsg *ifm;
 	struct net_device *dev;
-	struct nlattr *br_spec, *attr, *br_flags_attr = NULL;
+	struct nlattr *br_spec, *__single attr, *br_flags_attr = NULL;
 	int rem, err = -EOPNOTSUPP;
 	u16 flags = 0;
 
 	if (nlmsg_len(nlh) < sizeof(*ifm))
 		return -EINVAL;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	if (ifm->ifi_family != AF_BRIDGE)
 		return -EPFNOSUPPORT;
 
@@ -5767,18 +5785,18 @@ static int rtnl_bridge_setlink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	}
 
 	if (br_flags_attr)
-		memcpy(nla_data(br_flags_attr), &flags, sizeof(flags));
+		memcpy(__unsafe_forge_bidi_indexable(void *, nla_data(br_flags_attr), sizeof(flags)), &flags, sizeof(flags));
 out:
 	return err;
 }
 
-static int rtnl_bridge_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_bridge_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
 			       struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
 	struct ifinfomsg *ifm;
 	struct net_device *dev;
-	struct nlattr *br_spec, *attr = NULL;
+	struct nlattr *br_spec, *__single attr = NULL;
 	int rem, err = -EOPNOTSUPP;
 	u16 flags = 0;
 	bool have_flags = false;
@@ -5786,7 +5804,7 @@ static int rtnl_bridge_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	if (nlmsg_len(nlh) < sizeof(*ifm))
 		return -EINVAL;
 
-	ifm = nlmsg_data(nlh);
+	ifm = __unsafe_forge_single(struct ifinfomsg *, nlmsg_data(nlh));
 	if (ifm->ifi_family != AF_BRIDGE)
 		return -EPFNOSUPPORT;
 
@@ -5842,7 +5860,7 @@ static int rtnl_bridge_dellink(struct sk_buff *skb, struct nlmsghdr *nlh,
 	}
 
 	if (have_flags)
-		memcpy(nla_data(attr), &flags, sizeof(flags));
+		memcpy(__unsafe_forge_bidi_indexable(void *, nla_data(attr), sizeof(flags)), &flags, sizeof(flags));
 out:
 	return err;
 }
@@ -5875,7 +5893,7 @@ rtnl_offload_xstats_fill_ndo(struct net_device *dev, int attr_id,
 {
 	unsigned int size = rtnl_offload_xstats_get_size_ndo(dev, attr_id);
 	struct nlattr *attr = NULL;
-	void *attr_data;
+	void *__single attr_data;
 	int err;
 
 	if (!size)
@@ -5963,7 +5981,7 @@ nla_put_failure:
 	return -EMSGSIZE;
 }
 
-static int
+__unsafe static int
 rtnl_offload_xstats_fill_hw_s_info(struct sk_buff *skb, struct net_device *dev,
 				   struct netlink_ext_ack *extack)
 {
@@ -5993,7 +6011,7 @@ nla_put_failure:
 	return -EMSGSIZE;
 }
 
-static int rtnl_offload_xstats_fill(struct sk_buff *skb, struct net_device *dev,
+__unsafe static int rtnl_offload_xstats_fill(struct sk_buff *skb, struct net_device *dev,
 				    int *prividx, u32 off_filter_mask,
 				    struct netlink_ext_ack *extack)
 {
@@ -6120,7 +6138,7 @@ struct rtnl_stats_dump_filters {
 	u32 mask[IFLA_STATS_MAX + 1];
 };
 
-static int rtnl_fill_statsinfo(struct sk_buff *skb, struct net_device *dev,
+__unsafe static int rtnl_fill_statsinfo(struct sk_buff *skb, struct net_device *dev,
 			       int type, u32 pid, u32 seq, u32 change,
 			       unsigned int flags,
 			       const struct rtnl_stats_dump_filters *filters,
@@ -6128,7 +6146,7 @@ static int rtnl_fill_statsinfo(struct sk_buff *skb, struct net_device *dev,
 			       struct netlink_ext_ack *extack)
 {
 	unsigned int filter_mask = filters->mask[0];
-	struct if_stats_msg *ifsm;
+	struct if_stats_msg *__single ifsm;
 	struct nlmsghdr *nlh;
 	struct nlattr *attr;
 	int s_prividx = *prividx;
@@ -6148,7 +6166,7 @@ static int rtnl_fill_statsinfo(struct sk_buff *skb, struct net_device *dev,
 	ifsm->filter_mask = filter_mask;
 
 	if (stats_attr_valid(filter_mask, IFLA_STATS_LINK_64, *idxattr)) {
-		struct rtnl_link_stats64 *sp;
+		struct rtnl_link_stats64 *__single sp;
 
 		attr = nla_reserve_64bit(skb, IFLA_STATS_LINK_64,
 					 sizeof(struct rtnl_link_stats64),
@@ -6287,7 +6305,7 @@ nla_put_failure:
 	return err;
 }
 
-static size_t if_nlmsg_stats_size(const struct net_device *dev,
+__unsafe static size_t if_nlmsg_stats_size(const struct net_device *dev,
 				  const struct rtnl_stats_dump_filters *filters)
 {
 	size_t size = NLMSG_ALIGN(sizeof(struct if_stats_msg));
@@ -6429,10 +6447,10 @@ static int rtnl_stats_get_parse(const struct nlmsghdr *nlh,
 	return 0;
 }
 
-static int rtnl_valid_stats_req(const struct nlmsghdr *nlh, bool strict_check,
+__unsafe static int rtnl_valid_stats_req(const struct nlmsghdr *nlh, bool strict_check,
 				bool is_dump, struct netlink_ext_ack *extack)
 {
-	struct if_stats_msg *ifsm;
+	struct if_stats_msg *__single ifsm;
 
 	ifsm = nlmsg_payload(nlh, sizeof(*ifsm));
 	if (!ifsm) {
@@ -6458,14 +6476,14 @@ static int rtnl_valid_stats_req(const struct nlmsghdr *nlh, bool strict_check,
 	return 0;
 }
 
-static int rtnl_stats_get(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_stats_get(struct sk_buff *skb, struct nlmsghdr *nlh,
 			  struct netlink_ext_ack *extack)
 {
 	struct rtnl_stats_dump_filters filters;
 	struct net *net = sock_net(skb->sk);
 	struct net_device *dev = NULL;
 	int idxattr = 0, prividx = 0;
-	struct if_stats_msg *ifsm;
+	struct if_stats_msg *__single ifsm;
 	struct sk_buff *nskb;
 	int err;
 
@@ -6511,19 +6529,19 @@ static int rtnl_stats_get(struct sk_buff *skb, struct nlmsghdr *nlh,
 	return err;
 }
 
-static int rtnl_stats_dump(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_stats_dump(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct netlink_ext_ack *extack = cb->extack;
 	struct rtnl_stats_dump_filters filters;
 	struct net *net = sock_net(skb->sk);
 	unsigned int flags = NLM_F_MULTI;
-	struct if_stats_msg *ifsm;
+	struct if_stats_msg *__single ifsm;
 	struct {
 		unsigned long ifindex;
 		int idxattr;
 		int prividx;
 	} *ctx = (void *)cb->ctx;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int err;
 
 	cb->seq = net->dev_base_seq;
@@ -6565,7 +6583,7 @@ static int rtnl_stats_dump(struct sk_buff *skb, struct netlink_callback *cb)
 	return err;
 }
 
-void rtnl_offload_xstats_notify(struct net_device *dev)
+__unsafe void rtnl_offload_xstats_notify(struct net_device *dev)
 {
 	struct rtnl_stats_dump_filters response_filters = {};
 	struct net *net = dev_net(dev);
@@ -6600,7 +6618,7 @@ errout:
 }
 EXPORT_SYMBOL(rtnl_offload_xstats_notify);
 
-static int rtnl_stats_set(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_stats_set(struct sk_buff *skb, struct nlmsghdr *nlh,
 			  struct netlink_ext_ack *extack)
 {
 	enum netdev_offload_xstats_type t_l3 = NETDEV_OFFLOAD_XSTATS_TYPE_L3;
@@ -6608,7 +6626,7 @@ static int rtnl_stats_set(struct sk_buff *skb, struct nlmsghdr *nlh,
 	struct nlattr *tb[IFLA_STATS_GETSET_MAX + 1];
 	struct net *net = sock_net(skb->sk);
 	struct net_device *dev = NULL;
-	struct if_stats_msg *ifsm;
+	struct if_stats_msg *__single ifsm;
 	bool notify = false;
 	int err;
 
@@ -6666,10 +6684,10 @@ static int rtnl_stats_set(struct sk_buff *skb, struct nlmsghdr *nlh,
 	return 0;
 }
 
-static int rtnl_mdb_valid_dump_req(const struct nlmsghdr *nlh,
+__unsafe static int rtnl_mdb_valid_dump_req(const struct nlmsghdr *nlh,
 				   struct netlink_ext_ack *extack)
 {
-	struct br_port_msg *bpm;
+	struct br_port_msg *__single bpm;
 
 	bpm = nlmsg_payload(nlh, sizeof(*bpm));
 	if (!bpm) {
@@ -6693,7 +6711,7 @@ struct rtnl_mdb_dump_ctx {
 	long idx;
 };
 
-static int rtnl_mdb_dump(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_mdb_dump(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct rtnl_mdb_dump_ctx *ctx = (void *)cb->ctx;
 	struct net *net = sock_net(skb->sk);
@@ -6736,10 +6754,10 @@ out:
 	return skb->len;
 }
 
-static int rtnl_validate_mdb_entry_get(const struct nlattr *attr,
+__unsafe static int rtnl_validate_mdb_entry_get(const struct nlattr *attr,
 				       struct netlink_ext_ack *extack)
 {
-	struct br_mdb_entry *entry = nla_data(attr);
+	struct br_mdb_entry *__single entry = nla_data(attr);
 
 	if (nla_len(attr) != sizeof(struct br_mdb_entry)) {
 		NL_SET_ERR_MSG_ATTR(extack, attr, "Invalid attribute length");
@@ -6783,12 +6801,12 @@ static const struct nla_policy mdba_get_policy[MDBA_GET_ENTRY_MAX + 1] = {
 	[MDBA_GET_ENTRY_ATTRS] = { .type = NLA_NESTED },
 };
 
-static int rtnl_mdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_mdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[MDBA_GET_ENTRY_MAX + 1];
 	struct net *net = sock_net(in_skb->sk);
-	struct br_port_msg *bpm;
+	struct br_port_msg *__single bpm;
 	struct net_device *dev;
 	int err;
 
@@ -6823,10 +6841,10 @@ static int rtnl_mdb_get(struct sk_buff *in_skb, struct nlmsghdr *nlh,
 					    nlh->nlmsg_seq, extack);
 }
 
-static int rtnl_validate_mdb_entry(const struct nlattr *attr,
+__unsafe static int rtnl_validate_mdb_entry(const struct nlattr *attr,
 				   struct netlink_ext_ack *extack)
 {
-	struct br_mdb_entry *entry = nla_data(attr);
+	struct br_mdb_entry *__single entry = nla_data(attr);
 
 	if (nla_len(attr) != sizeof(struct br_mdb_entry)) {
 		NL_SET_ERR_MSG_ATTR(extack, attr, "Invalid attribute length");
@@ -6886,12 +6904,12 @@ static const struct nla_policy mdba_policy[MDBA_SET_ENTRY_MAX + 1] = {
 	[MDBA_SET_ENTRY_ATTRS] = { .type = NLA_NESTED },
 };
 
-static int rtnl_mdb_add(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_mdb_add(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[MDBA_SET_ENTRY_MAX + 1];
 	struct net *net = sock_net(skb->sk);
-	struct br_port_msg *bpm;
+	struct br_port_msg *__single bpm;
 	struct net_device *dev;
 	int err;
 
@@ -6925,10 +6943,10 @@ static int rtnl_mdb_add(struct sk_buff *skb, struct nlmsghdr *nlh,
 	return dev->netdev_ops->ndo_mdb_add(dev, tb, nlh->nlmsg_flags, extack);
 }
 
-static int rtnl_validate_mdb_entry_del_bulk(const struct nlattr *attr,
+__unsafe static int rtnl_validate_mdb_entry_del_bulk(const struct nlattr *attr,
 					    struct netlink_ext_ack *extack)
 {
-	struct br_mdb_entry *entry = nla_data(attr);
+	struct br_mdb_entry *__single entry = nla_data(attr);
 	struct br_mdb_entry zero_entry = {};
 
 	if (nla_len(attr) != sizeof(struct br_mdb_entry)) {
@@ -6966,13 +6984,13 @@ static const struct nla_policy mdba_del_bulk_policy[MDBA_SET_ENTRY_MAX + 1] = {
 	[MDBA_SET_ENTRY_ATTRS] = { .type = NLA_NESTED },
 };
 
-static int rtnl_mdb_del(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnl_mdb_del(struct sk_buff *skb, struct nlmsghdr *nlh,
 			struct netlink_ext_ack *extack)
 {
 	bool del_bulk = !!(nlh->nlmsg_flags & NLM_F_BULK);
 	struct nlattr *tb[MDBA_SET_ENTRY_MAX + 1];
 	struct net *net = sock_net(skb->sk);
-	struct br_port_msg *bpm;
+	struct br_port_msg *__single bpm;
 	struct net_device *dev;
 	int err;
 
@@ -7021,7 +7039,7 @@ static int rtnl_mdb_del(struct sk_buff *skb, struct nlmsghdr *nlh,
 
 /* Process one rtnetlink message. */
 
-static int rtnl_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int rtnl_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	const bool needs_lock = !(cb->flags & RTNL_FLAG_DUMP_UNLOCKED);
 	rtnl_dumpit_func dumpit = cb->data;
@@ -7067,7 +7085,7 @@ static int rtnetlink_dump_start(struct sock *ssk, struct sk_buff *skb,
 	return netlink_dump_start(ssk, skb, nlh, control);
 }
 
-static int rtnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int rtnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,
 			     struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
@@ -7208,7 +7226,7 @@ static int rtnetlink_bind(struct net *net, int group)
 	return 0;
 }
 
-static int rtnetlink_event(struct notifier_block *this, unsigned long event, void *ptr)
+__unsafe static int rtnetlink_event(struct notifier_block *this, unsigned long event, void *ptr)
 {
 	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
 
@@ -7257,7 +7275,7 @@ static int __net_init rtnetlink_net_init(struct net *net)
 	return 0;
 }
 
-static void __net_exit rtnetlink_net_exit(struct net *net)
+__unsafe static void __net_exit rtnetlink_net_exit(struct net *net)
 {
 	netlink_kernel_release(net->rtnl);
 	net->rtnl = NULL;

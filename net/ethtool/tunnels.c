@@ -22,8 +22,11 @@ static ssize_t ethnl_udp_table_reply_size(unsigned int types, bool compact)
 {
 	ssize_t size;
 
-	size = ethnl_bitset32_size(&types, NULL, __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
-				   udp_tunnel_type_names, compact);
+	__unsafe {
+		size = ethnl_bitset32_size(&types, NULL,
+					   __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
+					   udp_tunnel_type_names, compact);
+	}
 	if (size < 0)
 		return size;
 
@@ -107,11 +110,15 @@ ethnl_tunnel_info_fill_reply(const struct ethnl_req_info *req_base,
 				info->tables[i].n_entries))
 			goto err_cancel_table;
 
-		if (ethnl_put_bitset32(skb, ETHTOOL_A_TUNNEL_UDP_TABLE_TYPES,
-				       &info->tables[i].tunnel_types, NULL,
-				       __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
-				       udp_tunnel_type_names, compact))
-			goto err_cancel_table;
+		__unsafe {
+			if (ethnl_put_bitset32(skb,
+					       ETHTOOL_A_TUNNEL_UDP_TABLE_TYPES,
+					       &info->tables[i].tunnel_types,
+					       NULL,
+					       __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
+					       udp_tunnel_type_names, compact))
+				goto err_cancel_table;
+		}
 
 		if (udp_tunnel_nic_dump_write(req_base->dev, i, skb))
 			goto err_cancel_table;
@@ -129,11 +136,14 @@ ethnl_tunnel_info_fill_reply(const struct ethnl_req_info *req_base,
 		if (nla_put_u32(skb, ETHTOOL_A_TUNNEL_UDP_TABLE_SIZE, 1))
 			goto err_cancel_table;
 
-		if (ethnl_put_bitset32(skb, ETHTOOL_A_TUNNEL_UDP_TABLE_TYPES,
-				       &zero, NULL,
-				       __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
-				       udp_tunnel_type_names, compact))
-			goto err_cancel_table;
+		__unsafe {
+			if (ethnl_put_bitset32(skb,
+					       ETHTOOL_A_TUNNEL_UDP_TABLE_TYPES,
+					       &zero, NULL,
+					       __ETHTOOL_UDP_TUNNEL_TYPE_CNT,
+					       udp_tunnel_type_names, compact))
+				goto err_cancel_table;
+		}
 
 		entry = nla_nest_start(skb, ETHTOOL_A_TUNNEL_UDP_TABLE_ENTRY);
 		if (!entry)
@@ -165,11 +175,18 @@ err_cancel_ports:
 int ethnl_tunnel_info_doit(struct sk_buff *skb, struct genl_info *info)
 {
 	struct ethnl_req_info req_info = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct sk_buff *rskb;
-	void *reply_payload;
+	void *__single reply_payload;
 	int reply_len;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_tunnel_info_get_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = ethnl_parse_header_dev_get(&req_info,
 					 tb[ETHTOOL_A_TUNNEL_INFO_HEADER],
@@ -218,21 +235,33 @@ struct ethnl_tunnel_info_dump_ctx {
 int ethnl_tunnel_info_start(struct netlink_callback *cb)
 {
 	const struct genl_dumpit_info *info = genl_dumpit_info(cb);
-	struct ethnl_tunnel_info_dump_ctx *ctx = (void *)cb->ctx;
-	struct nlattr **tb = info->info.attrs;
+	struct ethnl_tunnel_info_dump_ctx *__single ctx;
+	struct nlattr *__single *__bidi_indexable tb;
 	int ret;
+
+	__unsafe {
+		ctx = (struct ethnl_tunnel_info_dump_ctx *)cb->ctx;
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->info.attrs,
+						   ARRAY_SIZE(ethnl_tunnel_info_get_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 
 	memset(ctx, 0, sizeof(*ctx));
 
-	ret = ethnl_parse_header_dev_get(&ctx->req_info,
-					 tb[ETHTOOL_A_TUNNEL_INFO_HEADER],
-					 sock_net(cb->skb->sk), cb->extack,
-					 false);
+	__unsafe {
+		ret = ethnl_parse_header_dev_get(&ctx->req_info,
+						 tb[ETHTOOL_A_TUNNEL_INFO_HEADER],
+						 sock_net(cb->skb->sk),
+						 cb->extack, false);
+	}
 	if (ctx->req_info.dev) {
 		ethnl_parse_header_dev_put(&ctx->req_info);
-		ctx->req_info.dev = NULL;
+		__unsafe {
+			ctx->req_info.dev = NULL;
+		}
 	}
 
 	return ret;
@@ -240,38 +269,44 @@ int ethnl_tunnel_info_start(struct netlink_callback *cb)
 
 int ethnl_tunnel_info_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
-	struct ethnl_tunnel_info_dump_ctx *ctx = (void *)cb->ctx;
+	struct ethnl_tunnel_info_dump_ctx *__single ctx;
 	struct net *net = sock_net(skb->sk);
-	struct net_device *dev;
+	struct net_device *__single dev;
+	void *__single ehdr;
 	int ret = 0;
-	void *ehdr;
+
+	__unsafe {
+		ctx = (struct ethnl_tunnel_info_dump_ctx *)cb->ctx;
+	}
 
 	rtnl_lock();
-	for_each_netdev_dump(net, dev, ctx->ifindex) {
-		ehdr = ethnl_dump_put(skb, cb,
-				      ETHTOOL_MSG_TUNNEL_INFO_GET_REPLY);
-		if (!ehdr) {
-			ret = -EMSGSIZE;
-			break;
-		}
+	__unsafe {
+		for_each_netdev_dump(net, dev, ctx->ifindex) {
+			ehdr = ethnl_dump_put(skb, cb,
+					      ETHTOOL_MSG_TUNNEL_INFO_GET_REPLY);
+			if (!ehdr) {
+				ret = -EMSGSIZE;
+				break;
+			}
 
-		ret = ethnl_fill_reply_header(skb, dev,
-					      ETHTOOL_A_TUNNEL_INFO_HEADER);
-		if (ret < 0) {
-			genlmsg_cancel(skb, ehdr);
-			break;
-		}
+			ret = ethnl_fill_reply_header(skb, dev,
+						      ETHTOOL_A_TUNNEL_INFO_HEADER);
+			if (ret < 0) {
+				genlmsg_cancel(skb, ehdr);
+				break;
+			}
 
-		ctx->req_info.dev = dev;
-		ret = ethnl_tunnel_info_fill_reply(&ctx->req_info, skb);
-		ctx->req_info.dev = NULL;
-		if (ret < 0) {
-			genlmsg_cancel(skb, ehdr);
-			if (ret == -EOPNOTSUPP)
-				continue;
-			break;
+			ctx->req_info.dev = dev;
+			ret = ethnl_tunnel_info_fill_reply(&ctx->req_info, skb);
+			ctx->req_info.dev = NULL;
+			if (ret < 0) {
+				genlmsg_cancel(skb, ehdr);
+				if (ret == -EOPNOTSUPP)
+					continue;
+				break;
+			}
+			genlmsg_end(skb, ehdr);
 		}
-		genlmsg_end(skb, ehdr);
 	}
 	rtnl_unlock();
 

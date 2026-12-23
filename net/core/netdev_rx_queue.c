@@ -30,8 +30,10 @@ void netdev_rx_queue_unlease(struct netdev_rx_queue *rxq_dst,
 
 	netif_rxq_cleanup_unlease(rxq_src, rxq_dst);
 
-	WRITE_ONCE(rxq_src->lease, NULL);
-	WRITE_ONCE(rxq_dst->lease, NULL);
+	__unsafe {
+		WRITE_ONCE(rxq_src->lease, NULL);
+		WRITE_ONCE(rxq_dst->lease, NULL);
+	}
 
 	netdev_put(rxq_src->dev, &rxq_src->lease_tracker);
 }
@@ -71,7 +73,9 @@ __netif_get_rx_queue_lease(struct net_device **dev, unsigned int *rxq_idx,
 
 	if (rxq->lease) {
 		if (!netif_lease_dir_ok(orig_dev, dir))
-			return NULL;
+			__unsafe {
+				return NULL;
+			}
 		rxq = rxq->lease;
 		*rxq_idx = get_netdev_rx_queue_index(rxq);
 		*dev = rxq->dev;
@@ -226,7 +230,9 @@ static int __netif_mp_open_rxq(struct net_device *dev, unsigned int rxq_idx,
 #endif
 
 	netdev_queue_config(dev, rxq_idx, &qcfg[0]);
-	rxq->mp_params = *p;
+	__unsafe {
+		rxq->mp_params = *p;
+	}
 	ret = netdev_queue_config_validate(dev, rxq_idx, &qcfg[1], extack);
 	if (ret)
 		goto err_clear_mp;
@@ -339,7 +345,11 @@ void netif_rxq_cleanup_unlease(struct netdev_rx_queue *phys_rxq,
 			       struct netdev_rx_queue *virt_rxq)
 {
 	unsigned int rxq_idx = get_netdev_rx_queue_index(phys_rxq);
-	struct pp_memory_provider_params p = phys_rxq->mp_params;
+	struct pp_memory_provider_params p;
+
+	__unsafe {
+		p = phys_rxq->mp_params;
+	}
 
 	if (!p.mp_ops)
 		return;

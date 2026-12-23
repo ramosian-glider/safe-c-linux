@@ -322,7 +322,7 @@ static struct uncore_event_desc snb_uncore_events[] = {
 	{ /* end: all zeroes */ },
 };
 
-static struct attribute *snb_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable snb_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -383,7 +383,7 @@ static struct intel_uncore_type snb_uncore_arb = {
 	.format_group	= &snb_uncore_format_group,
 };
 
-static struct intel_uncore_type *snb_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snb_msr_uncores[] = {
 	&snb_uncore_cbox,
 	&snb_uncore_arb,
 	NULL,
@@ -449,7 +449,7 @@ static struct intel_uncore_type skl_uncore_cbox = {
 	.event_descs	= snb_uncore_events,
 };
 
-static struct intel_uncore_type *skl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable skl_msr_uncores[] = {
 	&skl_uncore_cbox,
 	&snb_uncore_arb,
 	NULL,
@@ -486,7 +486,7 @@ static struct uncore_event_desc icl_uncore_events[] = {
 	{ /* end: all zeroes */ },
 };
 
-static struct attribute *icl_uncore_clock_formats_attr[] = {
+static struct attribute *__safec_nullable icl_uncore_clock_formats_attr[] = {
 	&format_attr_event.attr,
 	NULL,
 };
@@ -522,7 +522,7 @@ static struct intel_uncore_type icl_uncore_arb = {
 	.format_group	= &snb_uncore_format_group,
 };
 
-static struct intel_uncore_type *icl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable icl_msr_uncores[] = {
 	&icl_uncore_cbox,
 	&icl_uncore_arb,
 	&icl_uncore_clockbox,
@@ -544,7 +544,7 @@ void icl_uncore_cpu_init(void)
 	icl_uncore_cbox.num_boxes = icl_get_cbox_num();
 }
 
-static struct intel_uncore_type *tgl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable tgl_msr_uncores[] = {
 	&icl_uncore_cbox,
 	&snb_uncore_arb,
 	&icl_uncore_clockbox,
@@ -595,7 +595,7 @@ static struct intel_uncore_ops adl_uncore_msr_ops = {
 	.read_counter	= uncore_msr_read_counter,
 };
 
-static struct attribute *adl_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable adl_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -649,7 +649,7 @@ static struct intel_uncore_type adl_uncore_clockbox = {
 	.event_descs	= icl_uncore_events,
 };
 
-static struct intel_uncore_type *adl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable adl_msr_uncores[] = {
 	&adl_uncore_cbox,
 	&adl_uncore_arb,
 	&adl_uncore_clockbox,
@@ -756,7 +756,7 @@ static struct intel_uncore_type mtl_uncore_sncu = {
 	.event_descs	= icl_uncore_events,
 };
 
-static struct intel_uncore_type *mtl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable mtl_msr_uncores[] = {
 	&mtl_uncore_cbox,
 	&mtl_uncore_hac_arb,
 	&mtl_uncore_arb,
@@ -772,7 +772,7 @@ void mtl_uncore_cpu_init(void)
 	uncore_msr_uncores = mtl_msr_uncores;
 }
 
-static struct intel_uncore_type *lnl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable lnl_msr_uncores[] = {
 	&mtl_uncore_cbox,
 	&mtl_uncore_arb,
 	NULL
@@ -873,7 +873,7 @@ static struct freerunning_counters snb_uncore_imc_freerunning[] = {
 							0x0, 0x0, 1, 32 },
 };
 
-static struct attribute *snb_uncore_imc_formats_attr[] = {
+static struct attribute *__safec_nullable snb_uncore_imc_formats_attr[] = {
 	&format_attr_event.attr,
 	NULL,
 };
@@ -901,7 +901,7 @@ static int snb_uncore_imc_init_box(struct intel_uncore_box *box)
 
 	addr &= ~(PAGE_SIZE - 1);
 
-	box->io_addr = ioremap(addr, type->mmio_map_size);
+	__unsafe { box->io_addr = ioremap(addr, type->mmio_map_size); }
 	if (!box->io_addr) {
 		pr_warn("perf uncore: Failed to ioremap for %s.\n", type->name);
 		return -ENOMEM;
@@ -967,7 +967,7 @@ static int snb_uncore_imc_event_init(struct perf_event *event)
 		return -EINVAL;
 
 	event->cpu = box->cpu;
-	event->pmu_private = box;
+	__unsafe { event->pmu_private = box; }
 
 	event->event_caps |= PERF_EV_CAP_READ_ACTIVE_PKG;
 
@@ -1048,6 +1048,15 @@ int snb_pci2phy_map_init(int devid)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __iomem *__single __snb_io(void __iomem *p, unsigned long off)
+{
+	return __unsafe_forge_single(void __iomem *, (unsigned long)p + off);
+}
+#else
+#define __snb_io(p, off) ((p) + (off))
+#endif
+
 static u64 snb_uncore_imc_read_counter(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
@@ -1061,7 +1070,7 @@ static u64 snb_uncore_imc_read_counter(struct intel_uncore_box *box, struct perf
 	 * 32-bits but not okay for plain uncore_read_counter() as invoked
 	 * in uncore_pmu_event_start().
 	 */
-	return (u64)readl(box->io_addr + hwc->event_base);
+	__unsafe { return (u64)readl(__snb_io(box->io_addr, hwc->event_base)); }
 }
 
 static struct pmu snb_uncore_imc_pmu = {
@@ -1099,7 +1108,7 @@ static struct intel_uncore_type snb_uncore_imc = {
 	.pmu		= &snb_uncore_imc_pmu,
 };
 
-static struct intel_uncore_type *snb_pci_uncores[] = {
+static struct intel_uncore_type *__safec_nullable snb_pci_uncores[] = {
 	[SNB_PCI_UNCORE_IMC]	= &snb_uncore_imc,
 	NULL,
 };
@@ -1281,7 +1290,7 @@ static const struct imc_uncore_pci_dev desktop_imc_pci_ids[] = {
 #define for_each_imc_pci_id(x, t) \
 	for (x = (t); (x)->pci_id; x++)
 
-static struct pci_driver *imc_uncore_find_dev(void)
+static struct pci_driver *__safec_nullable imc_uncore_find_dev(void)
 {
 	const struct imc_uncore_pci_dev *p;
 	int ret;
@@ -1354,7 +1363,7 @@ static void nhm_uncore_msr_enable_event(struct intel_uncore_box *box, struct per
 		wrmsrq(hwc->config_base, NHM_UNC_FIXED_CTR_CTL_EN);
 }
 
-static struct attribute *nhm_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable nhm_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1405,7 +1414,7 @@ static struct intel_uncore_type nhm_uncore = {
 	.format_group	= &nhm_uncore_format_group,
 };
 
-static struct intel_uncore_type *nhm_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable nhm_msr_uncores[] = {
 	&nhm_uncore,
 	NULL,
 };
@@ -1522,7 +1531,7 @@ static struct uncore_event_desc tgl_uncore_imc_events[] = {
 	{ /* end: all zeroes */ }
 };
 
-static struct pci_dev *tgl_uncore_get_mc_dev(void)
+static struct pci_dev *__safec_nullable tgl_uncore_get_mc_dev(void)
 {
 	const struct pci_device_id *ids = tgl_uncore_pci_ids;
 	struct pci_dev *mc_dev = NULL;
@@ -1577,7 +1586,7 @@ uncore_get_box_mmio_addr(struct intel_uncore_box *box,
 #endif
 
 	addr += base_offset;
-	box->io_addr = ioremap(addr, type->mmio_map_size);
+	__unsafe { box->io_addr = ioremap(addr, type->mmio_map_size); }
 	if (!box->io_addr) {
 		ret = -ENOMEM;
 		pr_warn("perf uncore: Failed to ioremap for %s.\n", type->name);
@@ -1607,7 +1616,7 @@ static struct intel_uncore_ops tgl_uncore_imc_freerunning_ops = {
 	.hw_config	= uncore_freerunning_hw_config,
 };
 
-static struct attribute *tgl_uncore_imc_formats_attr[] = {
+static struct attribute *__safec_nullable tgl_uncore_imc_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	NULL
@@ -1630,7 +1639,7 @@ static struct intel_uncore_type tgl_uncore_imc_free_running = {
 	.format_group		= &tgl_uncore_imc_format_group,
 };
 
-static struct intel_uncore_type *tgl_mmio_uncores[] = {
+static struct intel_uncore_type *__safec_nullable tgl_mmio_uncores[] = {
 	&tgl_uncore_imc_free_running,
 	NULL
 };
@@ -1670,7 +1679,7 @@ static int adl_uncore_imc_init_box(struct intel_uncore_box *box)
 
 	/* The global control in MC1 can control both MCs. */
 	if (!ret && (box->pmu->pmu_idx == 1))
-		writel(ADL_UNCORE_IMC_CTL_INT, box->io_addr + ADL_UNCORE_IMC_GLOBAL_CTL);
+		__unsafe { writel(ADL_UNCORE_IMC_CTL_INT, __snb_io(box->io_addr, ADL_UNCORE_IMC_GLOBAL_CTL)); }
 
 	return ret;
 }
@@ -1680,7 +1689,7 @@ static void adl_uncore_mmio_disable_box(struct intel_uncore_box *box)
 	if (!box->io_addr)
 		return;
 
-	writel(ADL_UNCORE_IMC_CTL_FRZ, box->io_addr + uncore_mmio_box_ctl(box));
+	__unsafe { writel(ADL_UNCORE_IMC_CTL_FRZ, __snb_io(box->io_addr, uncore_mmio_box_ctl(box))); }
 }
 
 static void adl_uncore_mmio_enable_box(struct intel_uncore_box *box)
@@ -1688,7 +1697,7 @@ static void adl_uncore_mmio_enable_box(struct intel_uncore_box *box)
 	if (!box->io_addr)
 		return;
 
-	writel(0, box->io_addr + uncore_mmio_box_ctl(box));
+	__unsafe { writel(0, __snb_io(box->io_addr, uncore_mmio_box_ctl(box))); }
 }
 
 #define MMIO_UNCORE_COMMON_OPS()				\
@@ -1709,7 +1718,7 @@ static struct intel_uncore_ops adl_uncore_mmio_ops = {
 						 ADL_UNC_CTL_CHMASK_MASK | \
 						 SNB_UNC_CTL_EDGE_DET)
 
-static struct attribute *adl_uncore_imc_formats_attr[] = {
+static struct attribute *__safec_nullable adl_uncore_imc_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_chmask.attr,
 	&format_attr_edge.attr,
@@ -1773,7 +1782,7 @@ static struct intel_uncore_type adl_uncore_imc_free_running = {
 	.format_group		= &tgl_uncore_imc_format_group,
 };
 
-static struct intel_uncore_type *adl_mmio_uncores[] = {
+static struct intel_uncore_type *__safec_nullable adl_mmio_uncores[] = {
 	&adl_uncore_imc,
 	&adl_uncore_imc_free_running,
 	NULL
@@ -1807,7 +1816,7 @@ void adl_uncore_mmio_init(void)
 						 SNB_UNC_CTL_INVERT | \
 						 LNL_UNC_CTL_THRESHOLD)
 
-static struct attribute *lnl_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable lnl_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -1854,7 +1863,7 @@ static int lnl_uncore_sncu_init_box(struct intel_uncore_box *box)
 				 0);
 
 	if (!ret)
-		writel(ADL_UNCORE_IMC_CTL_INT, box->io_addr + LNL_UNCORE_GLOBAL_CTL);
+		__unsafe { writel(ADL_UNCORE_IMC_CTL_INT, __snb_io(box->io_addr, LNL_UNCORE_GLOBAL_CTL)); }
 
 	return ret;
 }
@@ -1878,7 +1887,7 @@ static struct intel_uncore_type lnl_uncore_sncu = {
 	.format_group	= &lnl_uncore_format_group,
 };
 
-static struct intel_uncore_type *lnl_mmio_uncores[] = {
+static struct intel_uncore_type *__safec_nullable lnl_mmio_uncores[] = {
 	&adl_uncore_imc,
 	&lnl_uncore_hbo,
 	&lnl_uncore_sncu,
@@ -1913,7 +1922,7 @@ static int ptl_uncore_sncu_init_box(struct intel_uncore_box *box)
 
 	/* Clear the global freeze bit */
 	if (box->io_addr)
-		writel(0, box->io_addr + PTL_UNCORE_GLOBAL_CTL_OFFSET);
+		__unsafe { writel(0, __snb_io(box->io_addr, PTL_UNCORE_GLOBAL_CTL_OFFSET)); }
 
 	return ret;
 }
@@ -1985,7 +1994,7 @@ static struct intel_uncore_type ptl_uncore_santa = {
 	.format_group	= &adl_uncore_format_group,
 };
 
-static struct intel_uncore_type *ptl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable ptl_msr_uncores[] = {
 	&mtl_uncore_cbox,
 	&ptl_uncore_ia_core_bridge,
 	&ptl_uncore_santa,
@@ -2010,7 +2019,7 @@ void ptl_uncore_cpu_init(void)
 
 /* Nova Lake uncore support */
 
-static struct intel_uncore_type *nvl_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable nvl_msr_uncores[] = {
 	&mtl_uncore_cbox,
 	&ptl_uncore_santa,
 	&mtl_uncore_cncu,

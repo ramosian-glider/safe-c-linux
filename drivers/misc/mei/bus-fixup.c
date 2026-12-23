@@ -122,13 +122,15 @@ static int mei_osver(struct mei_cl_device *cldev)
 	req->hdr.group_id = MKHI_FWCAPS_GROUP_ID;
 	req->hdr.command = MKHI_FWCAPS_SET_OS_VER_APP_RULE_CMD;
 
-	fwcaps = (struct mkhi_fwcaps *)req->data;
+	__unsafe {
+		struct mei_os_ver tmp_os = { .os_type = OSTYPE_LINUX };
 
-	fwcaps->id.rule_type = 0x0;
-	fwcaps->id.feature_id = MKHI_FEATURE_PTT;
-	fwcaps->len = sizeof(*os_ver);
-	os_ver = (struct mei_os_ver *)fwcaps->data;
-	os_ver->os_type = OSTYPE_LINUX;
+		fwcaps = (struct mkhi_fwcaps *)req->data;
+		fwcaps->id.rule_type = 0x0;
+		fwcaps->id.feature_id = MKHI_FEATURE_PTT;
+		fwcaps->len = sizeof(tmp_os);
+		memcpy(fwcaps->data, &tmp_os, sizeof(tmp_os));
+	}
 
 	return __mei_cl_send_timeout(cldev->cl, buf, size, 0, mode, MKHI_SEND_MAX_TIMEOUT_MSEC);
 }
@@ -170,21 +172,26 @@ static int mei_fwver(struct mei_cl_device *cldev)
 	}
 
 	rsp = (struct mkhi_msg *)buf;
-	fwver = (struct mkhi_fw_ver *)rsp->data;
-	memset(cldev->bus->fw_ver, 0, sizeof(cldev->bus->fw_ver));
-	for (i = 0; i < MEI_MAX_FW_VER_BLOCKS; i++) {
-		if ((size_t)bytes_recv < MKHI_FWVER_LEN(i + 1))
-			break;
-		dev_dbg(&cldev->dev, "FW version%d %d:%d.%d.%d.%d\n",
-			i, fwver->ver[i].platform,
-			fwver->ver[i].major, fwver->ver[i].minor,
-			fwver->ver[i].hotfix, fwver->ver[i].buildno);
+	__unsafe {
+		struct mkhi_fw_ver tmp_fwver;
 
-		cldev->bus->fw_ver[i].platform = fwver->ver[i].platform;
-		cldev->bus->fw_ver[i].major = fwver->ver[i].major;
-		cldev->bus->fw_ver[i].minor = fwver->ver[i].minor;
-		cldev->bus->fw_ver[i].hotfix = fwver->ver[i].hotfix;
-		cldev->bus->fw_ver[i].buildno = fwver->ver[i].buildno;
+		memcpy(&tmp_fwver, rsp->data, sizeof(tmp_fwver));
+		fwver = &tmp_fwver;
+		memset(cldev->bus->fw_ver, 0, sizeof(cldev->bus->fw_ver));
+		for (i = 0; i < MEI_MAX_FW_VER_BLOCKS; i++) {
+			if ((size_t)bytes_recv < MKHI_FWVER_LEN(i + 1))
+				break;
+			dev_dbg(&cldev->dev, "FW version%d %d:%d.%d.%d.%d\n",
+				i, fwver->ver[i].platform,
+				fwver->ver[i].major, fwver->ver[i].minor,
+				fwver->ver[i].hotfix, fwver->ver[i].buildno);
+
+			cldev->bus->fw_ver[i].platform = fwver->ver[i].platform;
+			cldev->bus->fw_ver[i].major = fwver->ver[i].major;
+			cldev->bus->fw_ver[i].minor = fwver->ver[i].minor;
+			cldev->bus->fw_ver[i].hotfix = fwver->ver[i].hotfix;
+			cldev->bus->fw_ver[i].buildno = fwver->ver[i].buildno;
+		}
 	}
 	cldev->bus->fw_ver_received = 1;
 
@@ -301,7 +308,11 @@ out:
 #include "hw-me-regs.h"
 static void mei_wd(struct mei_cl_device *cldev)
 {
-	struct pci_dev *pdev = to_pci_dev(cldev->dev.parent);
+	struct pci_dev *pdev;
+
+	if (!cldev->dev.parent)
+		return;
+	pdev = to_pci_dev(cldev->dev.parent);
 
 	if (pdev->device == PCI_DEVICE_ID_INTEL_MEI_WPT_LP ||
 	    pdev->device == PCI_DEVICE_ID_INTEL_MEI_SPT ||
@@ -406,7 +417,9 @@ static int mei_nfc_if_version(struct mei_cl *cl,
 		goto err;
 	}
 
-	memcpy(ver, reply->data, sizeof(*ver));
+	__unsafe {
+		memcpy(ver, reply->data, sizeof(*ver));
+	}
 
 	dev_info(&bus->dev, "NFC MEI VERSION: IVN 0x%x Vendor ID 0x%x Type 0x%x\n",
 		 ver->fw_ivn, ver->vendor_id, ver->radio_type);
@@ -423,7 +436,7 @@ err:
  *
  * Return: radio name string
  */
-static const char *mei_nfc_radio_name(struct mei_nfc_if_version *ver)
+static const char *__safec_nullable mei_nfc_radio_name(struct mei_nfc_if_version *ver)
 {
 
 	if (ver->vendor_id == MEI_NFC_VENDOR_INSIDE) {
@@ -449,10 +462,10 @@ static const char *mei_nfc_radio_name(struct mei_nfc_if_version *ver)
 static void mei_nfc(struct mei_cl_device *cldev)
 {
 	struct mei_device *bus;
-	struct mei_cl *cl;
-	struct mei_me_client *me_cl = NULL;
+	struct mei_cl *__safec_nullable cl;
+	struct mei_me_client *__safec_nullable me_cl = NULL;
 	struct mei_nfc_if_version ver;
-	const char *radio_name = NULL;
+	const char *__safec_null_terminated __safec_nullable radio_name = NULL;
 	int ret;
 
 	bus = cldev->bus;
@@ -464,6 +477,10 @@ static void mei_nfc(struct mei_cl_device *cldev)
 		ret = PTR_ERR(cl);
 		cl = NULL;
 		dev_err(&cldev->dev, "nfc hook alloc failed %d\n", ret);
+		goto out;
+	}
+	if (!cl) {
+		ret = -ENOMEM;
 		goto out;
 	}
 
@@ -497,7 +514,9 @@ static void mei_nfc(struct mei_cl_device *cldev)
 	}
 
 	dev_dbg(&cldev->dev, "nfc radio %s\n", radio_name);
-	strscpy(cldev->name, radio_name, sizeof(cldev->name));
+	__unsafe {
+		strscpy(cldev->name, radio_name, sizeof(cldev->name));
+	}
 
 disconnect:
 	mutex_lock(&bus->device_lock);
@@ -507,8 +526,11 @@ disconnect:
 	mei_cl_flush_queues(cl, NULL);
 
 out:
-	mei_cl_unlink(cl);
-	mutex_unlock(&bus->device_lock);
+	if (cl) {
+		mutex_lock(&bus->device_lock);
+		mei_cl_unlink(cl);
+		mutex_unlock(&bus->device_lock);
+	}
 	mei_me_cl_put(me_cl);
 	kfree(cl);
 

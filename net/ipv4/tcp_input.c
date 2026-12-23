@@ -243,9 +243,11 @@ static __cold void tcp_gro_dev_warn(const struct sock *sk, const struct sk_buff 
 
 	rcu_read_lock();
 	dev = dev_get_by_index_rcu(sock_net(sk), skb->skb_iif);
-	if (!dev || len >= READ_ONCE(dev->mtu))
-		pr_warn("%s: Driver has suspect GRO implementation, TCP performance may be compromised.\n",
-			dev ? dev->name : "Unknown driver");
+	__unsafe {
+		if (!dev || len >= READ_ONCE(dev->mtu))
+			pr_warn("%s: Driver has suspect GRO implementation, TCP performance may be compromised.\n",
+				dev ? dev->name : "Unknown driver");
+	}
 	rcu_read_unlock();
 }
 
@@ -302,8 +304,10 @@ static void tcp_measure_rcv_mss(struct sock *sk, const struct sk_buff *skb)
 		 * tcp_cleanup_rbuf() will always ACK immediately if the app
 		 * reads data and there is more than an MSS of unACKed data.
 		 */
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_PSH)
-			icsk->icsk_ack.pending |= ICSK_ACK_PUSHED;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_PSH)
+				icsk->icsk_ack.pending |= ICSK_ACK_PUSHED;
+		}
 	} else {
 		/* Otherwise, we make more careful check taking into account,
 		 * that SACKs block is variable.
@@ -311,23 +315,25 @@ static void tcp_measure_rcv_mss(struct sock *sk, const struct sk_buff *skb)
 		 * "len" is invariant segment length, including TCP header.
 		 */
 		len += skb->data - skb_transport_header(skb);
-		if (len >= TCP_MSS_DEFAULT + sizeof(struct tcphdr) ||
-		    /* If PSH is not set, packet should be
-		     * full sized, provided peer TCP is not badly broken.
-		     * This observation (if it is correct 8)) allows
-		     * to handle super-low mtu links fairly.
-		     */
-		    (len >= TCP_MIN_MSS + sizeof(struct tcphdr) &&
-		     !(tcp_flag_word(tcp_hdr(skb)) & TCP_REMNANT))) {
-			/* Subtract also invariant (if peer is RFC compliant),
-			 * tcp header plus fixed timestamp option length.
-			 * Resulting "len" is MSS free of SACK jitter.
-			 */
-			len -= tcp_sk(sk)->tcp_header_len;
-			icsk->icsk_ack.last_seg_size = len;
-			if (len == lss) {
-				icsk->icsk_ack.rcv_mss = len;
-				return;
+		__unsafe {
+			if (len >= TCP_MSS_DEFAULT + sizeof(struct tcphdr) ||
+			    /* If PSH is not set, packet should be
+			     * full sized, provided peer TCP is not badly broken.
+			     * This observation (if it is correct 8)) allows
+			     * to handle super-low mtu links fairly.
+			     */
+			    (len >= TCP_MIN_MSS + sizeof(struct tcphdr) &&
+			     !(tcp_flag_word(tcp_hdr(skb)) & TCP_REMNANT))) {
+				/* Subtract also invariant (if peer is RFC compliant),
+				 * tcp header plus fixed timestamp option length.
+				 * Resulting "len" is MSS free of SACK jitter.
+				 */
+				len -= tcp_sk(sk)->tcp_header_len;
+				icsk->icsk_ack.last_seg_size = len;
+				if (len == lss) {
+					icsk->icsk_ack.rcv_mss = len;
+					return;
+				}
 			}
 		}
 		if (icsk->icsk_ack.pending & ICSK_ACK_PUSHED)
@@ -376,40 +382,42 @@ static void tcp_data_ecn_check(struct sock *sk, const struct sk_buff *skb)
 	if (tcp_ecn_disabled(tp))
 		return;
 
-	switch (TCP_SKB_CB(skb)->ip_dsfield & INET_ECN_MASK) {
-	case INET_ECN_NOT_ECT:
-		/* Funny extension: if ECT is not set on a segment,
-		 * and we already seen ECT on a previous segment,
-		 * it is probably a retransmit.
-		 */
-		if (tp->ecn_flags & TCP_ECN_SEEN)
-			tcp_enter_quickack_mode(sk, 2);
-		break;
-	case INET_ECN_CE:
-		if (tcp_ca_needs_ecn(sk))
-			tcp_ca_event(sk, CA_EVENT_ECN_IS_CE);
+	__unsafe {
+		switch (TCP_SKB_CB(skb)->ip_dsfield & INET_ECN_MASK) {
+		case INET_ECN_NOT_ECT:
+			/* Funny extension: if ECT is not set on a segment,
+			 * and we already seen ECT on a previous segment,
+			 * it is probably a retransmit.
+			 */
+			if (tp->ecn_flags & TCP_ECN_SEEN)
+				tcp_enter_quickack_mode(sk, 2);
+			break;
+		case INET_ECN_CE:
+			if (tcp_ca_needs_ecn(sk))
+				tcp_ca_event(sk, CA_EVENT_ECN_IS_CE);
 
-		if (!(tp->ecn_flags & TCP_ECN_DEMAND_CWR) &&
-		    tcp_ecn_mode_rfc3168(tp)) {
-			/* Better not delay acks, sender can have a very low cwnd */
-			tcp_enter_quickack_mode(sk, 2);
-			tp->ecn_flags |= TCP_ECN_DEMAND_CWR;
+			if (!(tp->ecn_flags & TCP_ECN_DEMAND_CWR) &&
+			    tcp_ecn_mode_rfc3168(tp)) {
+				/* Better not delay acks, sender can have a very low cwnd */
+				tcp_enter_quickack_mode(sk, 2);
+				tp->ecn_flags |= TCP_ECN_DEMAND_CWR;
+			}
+			/* As for RFC3168 ECN, the TCP_ECN_SEEN flag is set by
+			 * tcp_data_ecn_check() when the ECN codepoint of
+			 * received TCP data contains ECT(0), ECT(1), or CE.
+			 */
+			if (!tcp_ecn_mode_rfc3168(tp))
+				break;
+			tp->ecn_flags |= TCP_ECN_SEEN;
+			break;
+		default:
+			if (tcp_ca_needs_ecn(sk))
+				tcp_ca_event(sk, CA_EVENT_ECN_NO_CE);
+			if (!tcp_ecn_mode_rfc3168(tp))
+				break;
+			tp->ecn_flags |= TCP_ECN_SEEN;
+			break;
 		}
-		/* As for RFC3168 ECN, the TCP_ECN_SEEN flag is set by
-		 * tcp_data_ecn_check() when the ECN codepoint of
-		 * received TCP data contains ECT(0), ECT(1), or CE.
-		 */
-		if (!tcp_ecn_mode_rfc3168(tp))
-			break;
-		tp->ecn_flags |= TCP_ECN_SEEN;
-		break;
-	default:
-		if (tcp_ca_needs_ecn(sk))
-			tcp_ca_event(sk, CA_EVENT_ECN_NO_CE);
-		if (!tcp_ecn_mode_rfc3168(tp))
-			break;
-		tp->ecn_flags |= TCP_ECN_SEEN;
-		break;
 	}
 }
 
@@ -451,12 +459,14 @@ static bool tcp_accecn_process_option(struct tcp_sock *tp,
 		return false;
 	}
 
-	ptr = skb_transport_header(skb) + tp->rx_opt.accecn;
-	optlen = ptr[1] - 2;
-	if (WARN_ON_ONCE(ptr[0] != TCPOPT_ACCECN0 && ptr[0] != TCPOPT_ACCECN1))
-		return false;
-	order1 = (ptr[0] == TCPOPT_ACCECN1);
-	ptr += 2;
+	__unsafe {
+		u8 *__unsafe_indexable aptr = (u8 *__unsafe_indexable)skb_transport_header(skb) + tp->rx_opt.accecn;
+		optlen = aptr[1] - 2;
+		if (WARN_ON_ONCE(aptr[0] != TCPOPT_ACCECN0 && aptr[0] != TCPOPT_ACCECN1))
+			return false;
+		order1 = (aptr[0] == TCPOPT_ACCECN1);
+		ptr = __unsafe_forge_bidi_indexable(u8 *, aptr + 2, optlen > 0 ? optlen : 0);
+	}
 
 	if (tp->saw_accecn_opt < TCP_ACCECN_OPT_COUNTER_SEEN) {
 		tp->saw_accecn_opt = tcp_accecn_option_init(skb,
@@ -478,7 +488,9 @@ static bool tcp_accecn_process_option(struct tcp_sock *tp,
 		ecnfield = tcp_accecn_optfield_to_ecnfield(i, order1);
 		init_offset = tcp_accecn_field_init_offset(ecnfield);
 		cnt = &tp->delivered_ecn_bytes[ecnfield - 1];
-		delta = tcp_update_ecn_bytes(cnt, ptr, init_offset);
+		__unsafe {
+			delta = tcp_update_ecn_bytes(cnt, ptr, init_offset);
+		}
 		if (delta && delta < 0) {
 			res = false;
 			ambiguous_ecn_bytes_incr = true;
@@ -654,7 +666,16 @@ static void tcp_sndbuf_expand(struct sock *sk)
 	 * Cubic needs 1.7 factor, rounded to 2 to include
 	 * extra cushion (application might react slowly to EPOLLOUT)
 	 */
-	sndmem = ca_ops->sndbuf_expand ? ca_ops->sndbuf_expand(sk) : 2;
+	{
+		u32 (*__safec_nullable sndbuf_fn)(struct sock *sk);
+
+#ifdef __SAFE_C__
+		__unsafe { sndbuf_fn = ca_ops->sndbuf_expand; }
+#else
+		sndbuf_fn = ca_ops->sndbuf_expand;
+#endif
+		sndmem = sndbuf_fn ? sndbuf_fn(sk) : 2;
+	}
 	sndmem *= nr_segs * per_mss;
 
 	if (sk->sk_sndbuf < sndmem)
@@ -932,12 +953,14 @@ static inline void tcp_rcv_rtt_measure_ts(struct sock *sk,
 		return;
 	tp->rcv_rtt_last_tsecr = tp->rx_opt.rcv_tsecr;
 
-	if (TCP_SKB_CB(skb)->end_seq -
-	    TCP_SKB_CB(skb)->seq >= inet_csk(sk)->icsk_ack.rcv_mss) {
-		s32 delta = tcp_rtt_tsopt_us(tp, 0);
+	__unsafe {
+		if (TCP_SKB_CB(skb)->end_seq -
+		    TCP_SKB_CB(skb)->seq >= inet_csk(sk)->icsk_ack.rcv_mss) {
+			s32 delta = tcp_rtt_tsopt_us(tp, 0);
 
-		if (delta > 0)
-			tcp_rcv_rtt_update(tp, delta, 0);
+			if (delta > 0)
+				tcp_rcv_rtt_update(tp, delta, 0);
+		}
 	}
 }
 
@@ -974,7 +997,9 @@ void tcp_rcvbuf_grow(struct sock *sk, u32 newval)
 	rcvwin += grow;
 
 	if (!RB_EMPTY_ROOT(&tp->out_of_order_queue))
-		rcvwin += TCP_SKB_CB(tp->ooo_last_skb)->end_seq - tp->rcv_nxt;
+		__unsafe {
+			rcvwin += TCP_SKB_CB(tp->ooo_last_skb)->end_seq - tp->rcv_nxt;
+		}
 
 	cap = READ_ONCE(net->ipv4.sysctl_tcp_rmem[2]);
 
@@ -1348,11 +1373,13 @@ static void tcp_check_sack_reordering(struct sock *sk, const u32 low_seq,
   */
 static void tcp_verify_retransmit_hint(struct tcp_sock *tp, struct sk_buff *skb)
 {
-	if ((!tp->retransmit_skb_hint && tp->retrans_out >= tp->lost_out) ||
-	    (tp->retransmit_skb_hint &&
-	     before(TCP_SKB_CB(skb)->seq,
-		    TCP_SKB_CB(tp->retransmit_skb_hint)->seq)))
-		tp->retransmit_skb_hint = skb;
+	__unsafe {
+		if ((!tp->retransmit_skb_hint && tp->retrans_out >= tp->lost_out) ||
+		    (tp->retransmit_skb_hint &&
+		     before(TCP_SKB_CB(skb)->seq,
+			    TCP_SKB_CB(tp->retransmit_skb_hint)->seq)))
+			tp->retransmit_skb_hint = skb;
+	}
 }
 
 /* Sum the number of packets on the wire we have marked as lost, and
@@ -1365,8 +1392,10 @@ static void tcp_notify_skb_loss_event(struct tcp_sock *tp, const struct sk_buff 
 
 void tcp_mark_skb_lost(struct sock *sk, struct sk_buff *skb)
 {
-	__u8 sacked = TCP_SKB_CB(skb)->sacked;
+	__u8 sacked;
 	struct tcp_sock *tp = tcp_sk(sk);
+
+	__unsafe { sacked = TCP_SKB_CB(skb)->sacked; }
 
 	if (sacked & TCPCB_SACKED_ACKED)
 		return;
@@ -1375,7 +1404,9 @@ void tcp_mark_skb_lost(struct sock *sk, struct sk_buff *skb)
 	if (sacked & TCPCB_LOST) {
 		if (sacked & TCPCB_SACKED_RETRANS) {
 			/* Account for retransmits that are lost again */
-			TCP_SKB_CB(skb)->sacked &= ~TCPCB_SACKED_RETRANS;
+			__unsafe {
+				TCP_SKB_CB(skb)->sacked &= ~TCPCB_SACKED_RETRANS;
+			}
 			tp->retrans_out -= tcp_skb_pcount(skb);
 			NET_ADD_STATS(sock_net(sk), LINUX_MIB_TCPLOSTRETRANSMIT,
 				      tcp_skb_pcount(skb));
@@ -1383,7 +1414,9 @@ void tcp_mark_skb_lost(struct sock *sk, struct sk_buff *skb)
 		}
 	} else {
 		tp->lost_out += tcp_skb_pcount(skb);
-		TCP_SKB_CB(skb)->sacked |= TCPCB_LOST;
+		__unsafe {
+			TCP_SKB_CB(skb)->sacked |= TCPCB_LOST;
+		}
 		tcp_notify_skb_loss_event(tp, skb);
 	}
 }
@@ -1523,21 +1556,27 @@ static bool tcp_check_dsack(struct sock *sk, const struct sk_buff *ack_skb,
 			    u32 prior_snd_una, struct tcp_sacktag_state *state)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	u32 start_seq_0 = get_unaligned_be32(&sp[0].start_seq);
-	u32 end_seq_0 = get_unaligned_be32(&sp[0].end_seq);
+	struct tcp_sack_block_wire *__unsafe_indexable sp_idx;
+	u32 start_seq_0;
+	u32 end_seq_0;
 	u32 dup_segs;
 
-	if (before(start_seq_0, TCP_SKB_CB(ack_skb)->ack_seq)) {
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDSACKRECV);
-	} else if (num_sacks > 1) {
-		u32 end_seq_1 = get_unaligned_be32(&sp[1].end_seq);
-		u32 start_seq_1 = get_unaligned_be32(&sp[1].start_seq);
+	__unsafe {
+		sp_idx = (struct tcp_sack_block_wire *__unsafe_indexable)sp;
+		start_seq_0 = get_unaligned_be32(&sp_idx[0].start_seq);
+		end_seq_0 = get_unaligned_be32(&sp_idx[0].end_seq);
+		if (before(start_seq_0, TCP_SKB_CB(ack_skb)->ack_seq)) {
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDSACKRECV);
+		} else if (num_sacks > 1) {
+			u32 end_seq_1 = get_unaligned_be32(&sp_idx[1].end_seq);
+			u32 start_seq_1 = get_unaligned_be32(&sp_idx[1].start_seq);
 
-		if (after(end_seq_0, end_seq_1) || before(start_seq_0, start_seq_1))
+			if (after(end_seq_0, end_seq_1) || before(start_seq_0, start_seq_1))
+				return false;
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDSACKOFORECV);
+		} else {
 			return false;
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPDSACKOFORECV);
-	} else {
-		return false;
+		}
 	}
 
 	dup_segs = tcp_dsack_seen(tp, start_seq_0, end_seq_0, state);
@@ -1573,41 +1612,45 @@ static int tcp_match_skb_to_sack(struct sock *sk, struct sk_buff *skb,
 	unsigned int pkt_len;
 	unsigned int mss;
 
-	in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq) &&
-		  !before(end_seq, TCP_SKB_CB(skb)->end_seq);
+	__unsafe {
+		in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq) &&
+			  !before(end_seq, TCP_SKB_CB(skb)->end_seq);
+	}
 
-	if (tcp_skb_pcount(skb) > 1 && !in_sack &&
-	    after(TCP_SKB_CB(skb)->end_seq, start_seq)) {
-		mss = tcp_skb_mss(skb);
-		in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq);
+	__unsafe {
+		if (tcp_skb_pcount(skb) > 1 && !in_sack &&
+		    after(TCP_SKB_CB(skb)->end_seq, start_seq)) {
+			mss = tcp_skb_mss(skb);
+			in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq);
 
-		if (!in_sack) {
-			pkt_len = start_seq - TCP_SKB_CB(skb)->seq;
-			if (pkt_len < mss)
-				pkt_len = mss;
-		} else {
-			pkt_len = end_seq - TCP_SKB_CB(skb)->seq;
-			if (pkt_len < mss)
-				return -EINVAL;
+			if (!in_sack) {
+				pkt_len = start_seq - TCP_SKB_CB(skb)->seq;
+				if (pkt_len < mss)
+					pkt_len = mss;
+			} else {
+				pkt_len = end_seq - TCP_SKB_CB(skb)->seq;
+				if (pkt_len < mss)
+					return -EINVAL;
+			}
+
+			/* Round if necessary so that SACKs cover only full MSSes
+			 * and/or the remaining small portion (if present)
+			 */
+			if (pkt_len > mss) {
+				unsigned int new_len = (pkt_len / mss) * mss;
+				if (!in_sack && new_len < pkt_len)
+					new_len += mss;
+				pkt_len = new_len;
+			}
+
+			if (pkt_len >= skb->len && !in_sack)
+				return 0;
+
+			err = tcp_fragment(sk, TCP_FRAG_IN_RTX_QUEUE, skb,
+					   pkt_len, mss, GFP_ATOMIC);
+			if (err < 0)
+				return err;
 		}
-
-		/* Round if necessary so that SACKs cover only full MSSes
-		 * and/or the remaining small portion (if present)
-		 */
-		if (pkt_len > mss) {
-			unsigned int new_len = (pkt_len / mss) * mss;
-			if (!in_sack && new_len < pkt_len)
-				new_len += mss;
-			pkt_len = new_len;
-		}
-
-		if (pkt_len >= skb->len && !in_sack)
-			return 0;
-
-		err = tcp_fragment(sk, TCP_FRAG_IN_RTX_QUEUE, skb,
-				   pkt_len, mss, GFP_ATOMIC);
-		if (err < 0)
-			return err;
 	}
 
 	return in_sack;
@@ -1845,9 +1888,11 @@ static void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 static void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 				   struct rate_sample *rs)
 {
-	struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
+	struct tcp_skb_cb *scb;
 	struct tcp_sock *tp = tcp_sk(sk);
 	u64 tx_tstamp;
+
+	__unsafe { scb = TCP_SKB_CB(skb); }
 
 	if (!scb->tx.delivered_mstamp)
 		return;
@@ -1888,8 +1933,11 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
 			    bool dup_sack)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	u32 start_seq = TCP_SKB_CB(skb)->seq;	/* start of newly-SACKed */
-	u32 end_seq = start_seq + shifted;	/* end of newly-SACKed */
+	u32 start_seq;
+	u32 end_seq;
+
+	__unsafe { start_seq = TCP_SKB_CB(skb)->seq; }
+	end_seq = start_seq + shifted;
 
 	BUG_ON(!pcount);
 
@@ -1899,13 +1947,17 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
 	 * advancement below implicitly advances
 	 * tcp_highest_sack_seq() when skb is highest_sack.
 	 */
-	tcp_sacktag_one(sk, state, TCP_SKB_CB(skb)->sacked,
-			start_seq, end_seq, dup_sack, pcount, skb->len,
-			tcp_skb_timestamp_us(skb));
+	__unsafe {
+		tcp_sacktag_one(sk, state, TCP_SKB_CB(skb)->sacked,
+				start_seq, end_seq, dup_sack, pcount, skb->len,
+				tcp_skb_timestamp_us(skb));
+	}
 	tcp_rate_skb_delivered(sk, skb, state->rate);
 
-	TCP_SKB_CB(prev)->end_seq += shifted;
-	TCP_SKB_CB(skb)->seq += shifted;
+	__unsafe {
+		TCP_SKB_CB(prev)->end_seq += shifted;
+		TCP_SKB_CB(skb)->seq += shifted;
+	}
 
 	tcp_skb_pcount_add(prev, pcount);
 	WARN_ON_ONCE(tcp_skb_pcount(skb) < pcount);
@@ -1916,15 +1968,19 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
 	 * code can come after this skb later on it's better to keep
 	 * setting gso_size to something.
 	 */
-	if (!TCP_SKB_CB(prev)->tcp_gso_size)
-		TCP_SKB_CB(prev)->tcp_gso_size = mss;
+	__unsafe {
+		if (!TCP_SKB_CB(prev)->tcp_gso_size)
+			TCP_SKB_CB(prev)->tcp_gso_size = mss;
+	}
 
 	/* CHECKME: To clear or not to clear? Mimics normal skb currently */
 	if (tcp_skb_pcount(skb) <= 1)
-		TCP_SKB_CB(skb)->tcp_gso_size = 0;
+		__unsafe {
+			TCP_SKB_CB(skb)->tcp_gso_size = 0;
 
-	/* Difference in this won't matter, both ACKed by the same cumul. ACK */
-	TCP_SKB_CB(prev)->sacked |= (TCP_SKB_CB(skb)->sacked & TCPCB_EVER_RETRANS);
+			/* Difference in this won't matter, both ACKed by the same cumul. ACK */
+			TCP_SKB_CB(prev)->sacked |= (TCP_SKB_CB(skb)->sacked & TCPCB_EVER_RETRANS);
+		}
 
 	if (skb->len > 0) {
 		BUG_ON(!tcp_skb_pcount(skb));
@@ -1937,17 +1993,21 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
 	if (skb == tp->retransmit_skb_hint)
 		tp->retransmit_skb_hint = prev;
 
-	TCP_SKB_CB(prev)->tcp_flags |= TCP_SKB_CB(skb)->tcp_flags;
-	TCP_SKB_CB(prev)->eor = TCP_SKB_CB(skb)->eor;
-	if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-		TCP_SKB_CB(prev)->end_seq++;
+	__unsafe {
+		TCP_SKB_CB(prev)->tcp_flags |= TCP_SKB_CB(skb)->tcp_flags;
+		TCP_SKB_CB(prev)->eor = TCP_SKB_CB(skb)->eor;
+		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+			TCP_SKB_CB(prev)->end_seq++;
+	}
 
 	if (skb == tcp_highest_sack(sk))
 		tcp_advance_highest_sack(sk, skb);
 
 	tcp_skb_collapse_tstamp(prev, skb);
-	if (unlikely(TCP_SKB_CB(prev)->tx.delivered_mstamp))
-		TCP_SKB_CB(prev)->tx.delivered_mstamp = 0;
+	__unsafe {
+		if (unlikely(TCP_SKB_CB(prev)->tx.delivered_mstamp))
+			TCP_SKB_CB(prev)->tx.delivered_mstamp = 0;
+	}
 
 	tcp_rtx_queue_unlink_and_free(skb, sk);
 
@@ -1988,7 +2048,7 @@ int tcp_skb_shift(struct sk_buff *to, struct sk_buff *from,
 /* Try collapsing SACK blocks spanning across multiple skbs to a single
  * skb.
  */
-static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
+static struct sk_buff *__safec_nullable tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 					  struct tcp_sacktag_state *state,
 					  u32 start_seq, u32 end_seq,
 					  bool dup_sack)
@@ -2001,28 +2061,36 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 	int in_sack;
 
 	/* Normally R but no L won't result in plain S */
-	if (!dup_sack &&
-	    (TCP_SKB_CB(skb)->sacked & (TCPCB_LOST|TCPCB_SACKED_RETRANS)) == TCPCB_SACKED_RETRANS)
-		goto fallback;
+	__unsafe {
+		if (!dup_sack &&
+		    (TCP_SKB_CB(skb)->sacked & (TCPCB_LOST|TCPCB_SACKED_RETRANS)) == TCPCB_SACKED_RETRANS)
+			goto fallback;
+	}
 	if (!skb_can_shift(skb))
 		goto fallback;
 	/* This frame is about to be dropped (was ACKed). */
-	if (!after(TCP_SKB_CB(skb)->end_seq, tp->snd_una))
-		goto fallback;
+	__unsafe {
+		if (!after(TCP_SKB_CB(skb)->end_seq, tp->snd_una))
+			goto fallback;
+	}
 
 	/* Can only happen with delayed DSACK + discard craziness */
-	prev = skb_rb_prev(skb);
-	if (!prev)
-		goto fallback;
+	__unsafe {
+		prev = skb_rb_prev(skb);
+		if (!prev)
+			goto fallback;
 
-	if ((TCP_SKB_CB(prev)->sacked & TCPCB_TAGBITS) != TCPCB_SACKED_ACKED)
-		goto fallback;
+		if ((TCP_SKB_CB(prev)->sacked & TCPCB_TAGBITS) != TCPCB_SACKED_ACKED)
+			goto fallback;
+	}
 
 	if (!tcp_skb_can_collapse(prev, skb))
 		goto fallback;
 
-	in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq) &&
-		  !before(end_seq, TCP_SKB_CB(skb)->end_seq);
+	__unsafe {
+		in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq) &&
+			  !before(end_seq, TCP_SKB_CB(skb)->end_seq);
+	}
 
 	if (in_sack) {
 		len = skb->len;
@@ -2035,8 +2103,10 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 		if (mss != tcp_skb_seglen(prev))
 			goto fallback;
 	} else {
-		if (!after(TCP_SKB_CB(skb)->end_seq, start_seq))
-			goto noop;
+		__unsafe {
+			if (!after(TCP_SKB_CB(skb)->end_seq, start_seq))
+				goto noop;
+		}
 		/* CHECKME: This is non-MSS split case only?, this will
 		 * cause skipped skbs due to advancing loop btw, original
 		 * has that feature too
@@ -2044,7 +2114,9 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 		if (tcp_skb_pcount(skb) <= 1)
 			goto noop;
 
-		in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq);
+		__unsafe {
+			in_sack = !after(start_seq, TCP_SKB_CB(skb)->seq);
+		}
 		if (!in_sack) {
 			/* TODO: head merge to next could be attempted here
 			 * if (!after(TCP_SKB_CB(skb)->end_seq, end_seq)),
@@ -2060,7 +2132,9 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 			goto fallback;
 		}
 
-		len = end_seq - TCP_SKB_CB(skb)->seq;
+		__unsafe {
+			len = end_seq - TCP_SKB_CB(skb)->seq;
+		}
 		BUG_ON(len < 0);
 		BUG_ON(len > skb->len);
 
@@ -2087,8 +2161,10 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 	}
 
 	/* tcp_sacktag_one() won't SACK-tag ranges below snd_una */
-	if (!after(TCP_SKB_CB(skb)->seq + len, tp->snd_una))
-		goto fallback;
+	__unsafe {
+		if (!after(TCP_SKB_CB(skb)->seq + len, tp->snd_una))
+			goto fallback;
+	}
 
 	if (!tcp_skb_shift(prev, skb, pcount, len))
 		goto fallback;
@@ -2098,14 +2174,16 @@ static struct sk_buff *tcp_shift_skb_data(struct sock *sk, struct sk_buff *skb,
 	/* Hole filled allows collapsing with the next as well, this is very
 	 * useful when hole on every nth skb pattern happens
 	 */
-	skb = skb_rb_next(prev);
-	if (!skb)
-		goto out;
+	__unsafe {
+		skb = skb_rb_next(prev);
+		if (!skb)
+			goto out;
 
-	if (!skb_can_shift(skb) ||
-	    ((TCP_SKB_CB(skb)->sacked & TCPCB_TAGBITS) != TCPCB_SACKED_ACKED) ||
-	    (mss != tcp_skb_seglen(skb)))
-		goto out;
+		if (!skb_can_shift(skb) ||
+		    ((TCP_SKB_CB(skb)->sacked & TCPCB_TAGBITS) != TCPCB_SACKED_ACKED) ||
+		    (mss != tcp_skb_seglen(skb)))
+			goto out;
+	}
 
 	if (!tcp_skb_can_collapse(prev, skb))
 		goto out;
@@ -2135,96 +2213,102 @@ static struct sk_buff *tcp_sacktag_walk(struct sk_buff *skb, struct sock *sk,
 	struct tcp_sock *tp = tcp_sk(sk);
 	struct sk_buff *tmp;
 
-	skb_rbtree_walk_from(skb) {
-		int in_sack = 0;
-		bool dup_sack = dup_sack_in;
+	__unsafe {
+		skb_rbtree_walk_from(skb) {
+			int in_sack = 0;
+			bool dup_sack = dup_sack_in;
 
-		/* queue is in-order => we can short-circuit the walk early */
-		if (!before(TCP_SKB_CB(skb)->seq, end_seq))
-			break;
+			/* queue is in-order => we can short-circuit the walk early */
+			if (!before(TCP_SKB_CB(skb)->seq, end_seq))
+				break;
 
-		if (next_dup  &&
-		    before(TCP_SKB_CB(skb)->seq, next_dup->end_seq)) {
-			in_sack = tcp_match_skb_to_sack(sk, skb,
-							next_dup->start_seq,
-							next_dup->end_seq);
-			if (in_sack > 0)
-				dup_sack = true;
-		}
-
-		/* skb reference here is a bit tricky to get right, since
-		 * shifting can eat and free both this skb and the next,
-		 * so not even _safe variant of the loop is enough.
-		 */
-		if (in_sack <= 0) {
-			tmp = tcp_shift_skb_data(sk, skb, state,
-						 start_seq, end_seq, dup_sack);
-			if (tmp) {
-				if (tmp != skb) {
-					skb = tmp;
-					continue;
-				}
-
-				in_sack = 0;
-			} else {
+			if (next_dup  &&
+			    before(TCP_SKB_CB(skb)->seq, next_dup->end_seq)) {
 				in_sack = tcp_match_skb_to_sack(sk, skb,
-								start_seq,
-								end_seq);
+								next_dup->start_seq,
+								next_dup->end_seq);
+				if (in_sack > 0)
+					dup_sack = true;
 			}
-		}
 
-		if (unlikely(in_sack < 0))
-			break;
+			/* skb reference here is a bit tricky to get right, since
+			 * shifting can eat and free both this skb and the next,
+			 * so not even _safe variant of the loop is enough.
+			 */
+			if (in_sack <= 0) {
+				tmp = tcp_shift_skb_data(sk, skb, state,
+							 start_seq, end_seq, dup_sack);
+				if (tmp) {
+					if (tmp != skb) {
+						skb = tmp;
+						continue;
+					}
 
-		if (in_sack) {
-			TCP_SKB_CB(skb)->sacked =
-				tcp_sacktag_one(sk,
-						state,
-						TCP_SKB_CB(skb)->sacked,
-						TCP_SKB_CB(skb)->seq,
-						TCP_SKB_CB(skb)->end_seq,
-						dup_sack,
-						tcp_skb_pcount(skb),
-						skb->len,
-						tcp_skb_timestamp_us(skb));
-			tcp_rate_skb_delivered(sk, skb, state->rate);
-			if (TCP_SKB_CB(skb)->sacked & TCPCB_SACKED_ACKED)
-				list_del_init(&skb->tcp_tsorted_anchor);
+					in_sack = 0;
+				} else {
+					in_sack = tcp_match_skb_to_sack(sk, skb,
+									start_seq,
+									end_seq);
+				}
+			}
 
-			if (!before(TCP_SKB_CB(skb)->seq,
-				    tcp_highest_sack_seq(tp)))
-				tcp_advance_highest_sack(sk, skb);
+			if (unlikely(in_sack < 0))
+				break;
+
+			if (in_sack) {
+				TCP_SKB_CB(skb)->sacked =
+					tcp_sacktag_one(sk,
+							state,
+							TCP_SKB_CB(skb)->sacked,
+							TCP_SKB_CB(skb)->seq,
+							TCP_SKB_CB(skb)->end_seq,
+							dup_sack,
+							tcp_skb_pcount(skb),
+							skb->len,
+							tcp_skb_timestamp_us(skb));
+				tcp_rate_skb_delivered(sk, skb, state->rate);
+				if (TCP_SKB_CB(skb)->sacked & TCPCB_SACKED_ACKED)
+					list_del_init(&skb->tcp_tsorted_anchor);
+
+				if (!before(TCP_SKB_CB(skb)->seq,
+					    tcp_highest_sack_seq(tp)))
+					tcp_advance_highest_sack(sk, skb);
+			}
 		}
 	}
 	return skb;
 }
 
-static struct sk_buff *tcp_sacktag_bsearch(struct sock *sk, u32 seq)
+static struct sk_buff *__safec_nullable tcp_sacktag_bsearch(struct sock *sk, u32 seq)
 {
-	struct rb_node *parent, **p = &sk->tcp_rtx_queue.rb_node;
-	struct sk_buff *skb;
+	__unsafe {
+		struct rb_node *parent, **p = &sk->tcp_rtx_queue.rb_node;
+		struct sk_buff *skb;
 
-	while (*p) {
-		parent = *p;
-		skb = rb_to_skb(parent);
-		if (before(seq, TCP_SKB_CB(skb)->seq)) {
-			p = &parent->rb_left;
-			continue;
+		while (*p) {
+			parent = *p;
+			skb = rb_to_skb(parent);
+			if (before(seq, TCP_SKB_CB(skb)->seq)) {
+				p = &parent->rb_left;
+				continue;
+			}
+			if (!before(seq, TCP_SKB_CB(skb)->end_seq)) {
+				p = &parent->rb_right;
+				continue;
+			}
+			return skb;
 		}
-		if (!before(seq, TCP_SKB_CB(skb)->end_seq)) {
-			p = &parent->rb_right;
-			continue;
-		}
-		return skb;
 	}
 	return NULL;
 }
 
-static struct sk_buff *tcp_sacktag_skip(struct sk_buff *skb, struct sock *sk,
+static struct sk_buff *__safec_nullable tcp_sacktag_skip(struct sk_buff *skb, struct sock *sk,
 					u32 skip_to_seq)
 {
-	if (skb && after(TCP_SKB_CB(skb)->seq, skip_to_seq))
-		return skb;
+	__unsafe {
+		if (skb && after(TCP_SKB_CB(skb)->seq, skip_to_seq))
+			return skb;
+	}
 
 	return tcp_sacktag_bsearch(sk, skip_to_seq);
 }
@@ -2258,17 +2342,23 @@ tcp_sacktag_write_queue(struct sock *sk, const struct sk_buff *ack_skb,
 			u32 prior_snd_una, struct tcp_sacktag_state *state)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
-	const unsigned char *ptr = (skb_transport_header(ack_skb) +
-				    TCP_SKB_CB(ack_skb)->sacked);
-	struct tcp_sack_block_wire *sp_wire = (struct tcp_sack_block_wire *)(ptr+2);
+	const unsigned char *__unsafe_indexable ptr;
+	struct tcp_sack_block_wire *__unsafe_indexable sp_wire;
 	struct tcp_sack_block sp[TCP_NUM_SACKS];
 	struct tcp_sack_block *cache;
 	struct sk_buff *skb;
-	int num_sacks = min(TCP_NUM_SACKS, (ptr[1] - TCPOLEN_SACK_BASE) >> 3);
+	int num_sacks;
 	int used_sacks;
 	bool found_dup_sack = false;
 	int i, j;
 	int first_sack_index;
+
+	__unsafe {
+		ptr = (const unsigned char *__unsafe_indexable)skb_transport_header(ack_skb) +
+		      TCP_SKB_CB(ack_skb)->sacked;
+		sp_wire = (struct tcp_sack_block_wire *__unsafe_indexable)(ptr + 2);
+		num_sacks = min(TCP_NUM_SACKS, (ptr[1] - TCPOLEN_SACK_BASE) >> 3);
+	}
 
 	state->flag = 0;
 	state->reord = tp->snd_nxt;
@@ -2276,15 +2366,22 @@ tcp_sacktag_write_queue(struct sock *sk, const struct sk_buff *ack_skb,
 	if (!tp->sacked_out)
 		tcp_highest_sack_reset(sk);
 
-	found_dup_sack = tcp_check_dsack(sk, ack_skb, sp_wire,
-					 num_sacks, prior_snd_una, state);
-
+	__unsafe {
+		found_dup_sack = tcp_check_dsack(
+			sk, ack_skb,
+			__unsafe_forge_bidi_indexable(struct tcp_sack_block_wire *,
+						      sp_wire,
+						      num_sacks * sizeof(*sp_wire)),
+			num_sacks, prior_snd_una, state);
+	}
 	/* Eliminate too old ACKs, but take into
 	 * account more or less fresh ones, they can
 	 * contain valid SACK info.
 	 */
-	if (before(TCP_SKB_CB(ack_skb)->ack_seq, prior_snd_una - tp->max_window))
-		return 0;
+	__unsafe {
+		if (before(TCP_SKB_CB(ack_skb)->ack_seq, prior_snd_una - tp->max_window))
+			return 0;
+	}
 
 	if (!tp->packets_out)
 		goto out;
@@ -2294,8 +2391,10 @@ tcp_sacktag_write_queue(struct sock *sk, const struct sk_buff *ack_skb,
 	for (i = 0; i < num_sacks; i++) {
 		bool dup_sack = !i && found_dup_sack;
 
-		sp[used_sacks].start_seq = get_unaligned_be32(&sp_wire[i].start_seq);
-		sp[used_sacks].end_seq = get_unaligned_be32(&sp_wire[i].end_seq);
+		__unsafe {
+			sp[used_sacks].start_seq = get_unaligned_be32(&sp_wire[i].start_seq);
+			sp[used_sacks].end_seq = get_unaligned_be32(&sp_wire[i].end_seq);
+		}
 
 		if (!tcp_is_sackblock_valid(tp, dup_sack,
 					    sp[used_sacks].start_seq,
@@ -2309,9 +2408,11 @@ tcp_sacktag_write_queue(struct sock *sk, const struct sk_buff *ack_skb,
 					mib_idx = LINUX_MIB_TCPDSACKIGNOREDOLD;
 			} else {
 				/* Don't count olds caused by ACK reordering */
-				if ((TCP_SKB_CB(ack_skb)->ack_seq != tp->snd_una) &&
-				    !after(sp[used_sacks].end_seq, tp->snd_una))
-					continue;
+				__unsafe {
+					if ((TCP_SKB_CB(ack_skb)->ack_seq != tp->snd_una) &&
+					    !after(sp[used_sacks].end_seq, tp->snd_una))
+						continue;
+				}
 				mib_idx = LINUX_MIB_TCPSACKDISCARD;
 			}
 
@@ -2391,9 +2492,11 @@ tcp_sacktag_write_queue(struct sock *sk, const struct sk_buff *ack_skb,
 			if (!after(end_seq, cache->end_seq))
 				goto advance_sp;
 
-			skb = tcp_maybe_skipping_dsack(skb, sk, next_dup,
-						       state,
-						       cache->end_seq);
+			__unsafe {
+				skb = tcp_maybe_skipping_dsack(skb, sk, next_dup,
+							       state,
+							       cache->end_seq);
+			}
 
 			/* ...tail remains todo... */
 			if (tcp_highest_sack_seq(tp) == cache->end_seq) {
@@ -2565,7 +2668,9 @@ static void tcp_timeout_mark_lost(struct sock *sk)
 	bool is_reneg;			/* is receiver reneging on SACKs? */
 
 	head = tcp_rtx_queue_head(sk);
-	is_reneg = head && (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED);
+	__unsafe {
+		is_reneg = head && (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED);
+	}
 	if (is_reneg) {
 		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPSACKRENEGING);
 		tp->sacked_out = 0;
@@ -2576,12 +2681,14 @@ static void tcp_timeout_mark_lost(struct sock *sk)
 	}
 
 	skb = head;
-	skb_rbtree_walk_from(skb) {
-		if (is_reneg)
-			TCP_SKB_CB(skb)->sacked &= ~TCPCB_SACKED_ACKED;
-		else if (skb != head && tcp_rack_skb_timeout(tp, skb, 0) > 0)
-			continue; /* Don't mark recently sent ones lost yet */
-		tcp_mark_skb_lost(sk, skb);
+	__unsafe {
+		skb_rbtree_walk_from(skb) {
+			if (is_reneg)
+				TCP_SKB_CB(skb)->sacked &= ~TCPCB_SACKED_ACKED;
+			else if (skb != head && tcp_rack_skb_timeout(tp, skb, 0) > 0)
+				continue; /* Don't mark recently sent ones lost yet */
+			tcp_mark_skb_lost(sk, skb);
+		}
 	}
 	tcp_verify_left_out(tp);
 	tcp_clear_all_retrans_hints(tp);
@@ -2769,8 +2876,10 @@ static bool tcp_tsopt_ecr_before(const struct tcp_sock *tp, u32 when)
 static bool tcp_skb_spurious_retrans(const struct tcp_sock *tp,
 				     const struct sk_buff *skb)
 {
-	return (TCP_SKB_CB(skb)->sacked & TCPCB_RETRANS) &&
-	       tcp_tsopt_ecr_before(tp, tcp_skb_timestamp_ts(tp->tcp_usec_ts, skb));
+	__unsafe {
+		return (TCP_SKB_CB(skb)->sacked & TCPCB_RETRANS) &&
+		       tcp_tsopt_ecr_before(tp, tcp_skb_timestamp_ts(tp->tcp_usec_ts, skb));
+	}
 }
 
 /* Nothing was retransmitted or returned timestamp is less
@@ -2778,7 +2887,9 @@ static bool tcp_skb_spurious_retrans(const struct tcp_sock *tp,
  */
 static inline bool tcp_packet_delayed(const struct tcp_sock *tp)
 {
-	const struct sock *sk = (const struct sock *)tp;
+	const struct sock *sk;
+
+	__unsafe { sk = (const struct sock *)tp; }
 
 	/* Received an echoed timestamp before the first retransmission? */
 	if (tp->retrans_stamp)
@@ -2834,8 +2945,10 @@ static bool tcp_any_retrans_done(const struct sock *sk)
 		return true;
 
 	skb = tcp_rtx_queue_head(sk);
-	if (unlikely(skb && TCP_SKB_CB(skb)->sacked & TCPCB_EVER_RETRANS))
-		return true;
+	__unsafe {
+		if (unlikely(skb && TCP_SKB_CB(skb)->sacked & TCPCB_EVER_RETRANS))
+			return true;
+	}
 
 	return false;
 }
@@ -2884,8 +2997,10 @@ static void tcp_undo_cwnd_reduction(struct sock *sk, bool unmark_loss)
 	if (unmark_loss) {
 		struct sk_buff *skb;
 
-		skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
-			TCP_SKB_CB(skb)->sacked &= ~TCPCB_LOST;
+		__unsafe {
+			skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
+				TCP_SKB_CB(skb)->sacked &= ~TCPCB_LOST;
+			}
 		}
 		tp->lost_out = 0;
 		tcp_clear_all_retrans_hints(tp);
@@ -3050,8 +3165,15 @@ void tcp_cwnd_reduction(struct sock *sk, int newly_acked_sacked, int newly_lost,
 static inline void tcp_end_cwnd_reduction(struct sock *sk)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
+	void (*__safec_nullable cc_fn)(struct sock *sk, u32 ack, int flag,
+				       const struct rate_sample *rs);
 
-	if (inet_csk(sk)->icsk_ca_ops->cong_control)
+#ifdef __SAFE_C__
+	__unsafe { cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control; }
+#else
+	cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control;
+#endif
+	if (cc_fn)
 		return;
 
 	/* Reset cwnd to ssthresh in CWR or Recovery (unless it's undone) */
@@ -3190,9 +3312,11 @@ void tcp_simple_retransmit(struct sock *sk)
 	else
 		mss = tcp_current_mss(sk);
 
-	skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
-		if (tcp_skb_seglen(skb) > mss)
-			tcp_mark_skb_lost(sk, skb);
+	__unsafe {
+		skb_rbtree_walk(skb, &sk->tcp_rtx_queue) {
+			if (tcp_skb_seglen(skb) > mss)
+				tcp_mark_skb_lost(sk, skb);
+		}
 	}
 
 	if (!tp->lost_out)
@@ -3599,16 +3723,22 @@ static u32 tcp_tso_acked(struct sock *sk, struct sk_buff *skb)
 	struct tcp_sock *tp = tcp_sk(sk);
 	u32 packets_acked;
 
-	BUG_ON(!after(TCP_SKB_CB(skb)->end_seq, tp->snd_una));
+	__unsafe {
+		BUG_ON(!after(TCP_SKB_CB(skb)->end_seq, tp->snd_una));
+	}
 
 	packets_acked = tcp_skb_pcount(skb);
-	if (tcp_trim_head(sk, skb, tp->snd_una - TCP_SKB_CB(skb)->seq))
-		return 0;
+	__unsafe {
+		if (tcp_trim_head(sk, skb, tp->snd_una - TCP_SKB_CB(skb)->seq))
+			return 0;
+	}
 	packets_acked -= tcp_skb_pcount(skb);
 
 	if (packets_acked) {
 		BUG_ON(tcp_skb_pcount(skb) == 0);
-		BUG_ON(!before(TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq));
+		__unsafe {
+			BUG_ON(!before(TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq));
+		}
 	}
 
 	return packets_acked;
@@ -3620,15 +3750,19 @@ static void tcp_ack_tstamp(struct sock *sk, struct sk_buff *skb,
 	const struct skb_shared_info *shinfo;
 
 	/* Avoid cache line misses to get skb_shinfo() and shinfo->tx_flags */
-	if (likely(!TCP_SKB_CB(skb)->txstamp_ack))
-		return;
+	__unsafe {
+		if (likely(!TCP_SKB_CB(skb)->txstamp_ack))
+			return;
+	}
 
 	shinfo = skb_shinfo(skb);
 	if (!before(shinfo->tskey, prior_snd_una) &&
 	    before(shinfo->tskey, tcp_sk(sk)->snd_una)) {
-		tcp_skb_tsorted_save(skb) {
-			__skb_tstamp_tx(skb, ack_skb, NULL, sk, SCM_TSTAMP_ACK);
-		} tcp_skb_tsorted_restore(skb);
+		__unsafe {
+			tcp_skb_tsorted_save(skb) {
+				__skb_tstamp_tx(skb, ack_skb, NULL, sk, SCM_TSTAMP_ACK);
+			} tcp_skb_tsorted_restore(skb);
+		}
 	}
 }
 
@@ -3656,83 +3790,85 @@ static int tcp_clean_rtx_queue(struct sock *sk, const struct sk_buff *ack_skb,
 
 	first_ackt = 0;
 
-	for (skb = skb_rb_first(&sk->tcp_rtx_queue); skb; skb = next) {
-		struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
-		const u32 start_seq = scb->seq;
-		u8 sacked = scb->sacked;
-		u32 acked_pcount;
+	__unsafe {
+		for (skb = skb_rb_first(&sk->tcp_rtx_queue); skb; skb = next) {
+			struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
+			const u32 start_seq = scb->seq;
+			u8 sacked = scb->sacked;
+			u32 acked_pcount;
 
-		/* Determine how many packets and what bytes were acked, tso and else */
-		if (after(scb->end_seq, tp->snd_una)) {
-			if (tcp_skb_pcount(skb) == 1 ||
-			    !after(tp->snd_una, scb->seq))
+			/* Determine how many packets and what bytes were acked, tso and else */
+			if (after(scb->end_seq, tp->snd_una)) {
+				if (tcp_skb_pcount(skb) == 1 ||
+				    !after(tp->snd_una, scb->seq))
+					break;
+
+				acked_pcount = tcp_tso_acked(sk, skb);
+				if (!acked_pcount)
+					break;
+				fully_acked = false;
+			} else {
+				acked_pcount = tcp_skb_pcount(skb);
+			}
+
+			if (unlikely(sacked & TCPCB_RETRANS)) {
+				if (sacked & TCPCB_SACKED_RETRANS)
+					tp->retrans_out -= acked_pcount;
+				flag |= FLAG_RETRANS_DATA_ACKED;
+			} else if (!(sacked & TCPCB_SACKED_ACKED)) {
+				last_ackt = tcp_skb_timestamp_us(skb);
+				WARN_ON_ONCE(last_ackt == 0);
+				if (!first_ackt)
+					first_ackt = last_ackt;
+
+				if (before(start_seq, reord))
+					reord = start_seq;
+				if (!after(scb->end_seq, tp->high_seq))
+					flag |= FLAG_ORIG_SACK_ACKED;
+			}
+
+			if (sacked & TCPCB_SACKED_ACKED) {
+				tp->sacked_out -= acked_pcount;
+				/* snd_una delta covers these skbs */
+				sack->delivered_bytes -= skb->len;
+			} else if (tcp_is_sack(tp)) {
+				tcp_count_delivered(tp, acked_pcount, ece_ack);
+				if (!tcp_skb_spurious_retrans(tp, skb))
+					tcp_rack_advance(tp, sacked, scb->end_seq,
+							 tcp_skb_timestamp_us(skb));
+			}
+			if (sacked & TCPCB_LOST)
+				tp->lost_out -= acked_pcount;
+
+			tp->packets_out -= acked_pcount;
+			pkts_acked += acked_pcount;
+			tcp_rate_skb_delivered(sk, skb, sack->rate);
+
+			/* Initial outgoing SYN's get put onto the write_queue
+			 * just like anything else we transmit.  It is not
+			 * true data, and if we misinform our callers that
+			 * this ACK acks real data, we will erroneously exit
+			 * connection startup slow start one packet too
+			 * quickly.  This is severely frowned upon behavior.
+			 */
+			if (likely(!(scb->tcp_flags & TCPHDR_SYN))) {
+				flag |= FLAG_DATA_ACKED;
+			} else {
+				flag |= FLAG_SYN_ACKED;
+				tp->retrans_stamp = 0;
+			}
+
+			if (!fully_acked)
 				break;
 
-			acked_pcount = tcp_tso_acked(sk, skb);
-			if (!acked_pcount)
-				break;
-			fully_acked = false;
-		} else {
-			acked_pcount = tcp_skb_pcount(skb);
+			tcp_ack_tstamp(sk, skb, ack_skb, prior_snd_una);
+
+			next = skb_rb_next(skb);
+			if (unlikely(skb == tp->retransmit_skb_hint))
+				tp->retransmit_skb_hint = NULL;
+			tcp_highest_sack_replace(sk, skb, next);
+			tcp_rtx_queue_unlink_and_free(skb, sk);
 		}
-
-		if (unlikely(sacked & TCPCB_RETRANS)) {
-			if (sacked & TCPCB_SACKED_RETRANS)
-				tp->retrans_out -= acked_pcount;
-			flag |= FLAG_RETRANS_DATA_ACKED;
-		} else if (!(sacked & TCPCB_SACKED_ACKED)) {
-			last_ackt = tcp_skb_timestamp_us(skb);
-			WARN_ON_ONCE(last_ackt == 0);
-			if (!first_ackt)
-				first_ackt = last_ackt;
-
-			if (before(start_seq, reord))
-				reord = start_seq;
-			if (!after(scb->end_seq, tp->high_seq))
-				flag |= FLAG_ORIG_SACK_ACKED;
-		}
-
-		if (sacked & TCPCB_SACKED_ACKED) {
-			tp->sacked_out -= acked_pcount;
-			/* snd_una delta covers these skbs */
-			sack->delivered_bytes -= skb->len;
-		} else if (tcp_is_sack(tp)) {
-			tcp_count_delivered(tp, acked_pcount, ece_ack);
-			if (!tcp_skb_spurious_retrans(tp, skb))
-				tcp_rack_advance(tp, sacked, scb->end_seq,
-						 tcp_skb_timestamp_us(skb));
-		}
-		if (sacked & TCPCB_LOST)
-			tp->lost_out -= acked_pcount;
-
-		tp->packets_out -= acked_pcount;
-		pkts_acked += acked_pcount;
-		tcp_rate_skb_delivered(sk, skb, sack->rate);
-
-		/* Initial outgoing SYN's get put onto the write_queue
-		 * just like anything else we transmit.  It is not
-		 * true data, and if we misinform our callers that
-		 * this ACK acks real data, we will erroneously exit
-		 * connection startup slow start one packet too
-		 * quickly.  This is severely frowned upon behavior.
-		 */
-		if (likely(!(scb->tcp_flags & TCPHDR_SYN))) {
-			flag |= FLAG_DATA_ACKED;
-		} else {
-			flag |= FLAG_SYN_ACKED;
-			tp->retrans_stamp = 0;
-		}
-
-		if (!fully_acked)
-			break;
-
-		tcp_ack_tstamp(sk, skb, ack_skb, prior_snd_una);
-
-		next = skb_rb_next(skb);
-		if (unlikely(skb == tp->retransmit_skb_hint))
-			tp->retransmit_skb_hint = NULL;
-		tcp_highest_sack_replace(sk, skb, next);
-		tcp_rtx_queue_unlink_and_free(skb, sk);
 	}
 
 	if (!skb)
@@ -3743,13 +3879,17 @@ static int tcp_clean_rtx_queue(struct sock *sk, const struct sk_buff *ack_skb,
 
 	if (skb) {
 		tcp_ack_tstamp(sk, skb, ack_skb, prior_snd_una);
-		if (TCP_SKB_CB(skb)->sacked & TCPCB_SACKED_ACKED)
-			flag |= FLAG_SACK_RENEGING;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->sacked & TCPCB_SACKED_ACKED)
+				flag |= FLAG_SACK_RENEGING;
+		}
 	}
 
 	if (likely(first_ackt) && !(flag & FLAG_RETRANS_DATA_ACKED)) {
 		seq_rtt_us = tcp_stamp_us_delta(tp->tcp_mstamp, first_ackt);
-		ca_rtt_us = tcp_stamp_us_delta(tp->tcp_mstamp, last_ackt);
+		__unsafe {
+			ca_rtt_us = tcp_stamp_us_delta(tp->tcp_mstamp, last_ackt);
+		}
 
 		if (pkts_acked == 1 && fully_acked && !prior_sacked &&
 		    (tp->snd_una - prior_snd_una) < tp->mss_cache &&
@@ -3793,9 +3933,11 @@ static int tcp_clean_rtx_queue(struct sock *sk, const struct sk_buff *ack_skb,
 				tcp_check_sack_reordering(sk, reord, 0);
 		}
 
-		sack->delivered_bytes = (skb ?
-					 TCP_SKB_CB(skb)->seq : tp->snd_una) -
-					 prior_snd_una;
+		__unsafe {
+			sack->delivered_bytes = (skb ?
+						 TCP_SKB_CB(skb)->seq : tp->snd_una) -
+						 prior_snd_una;
+		}
 	} else if (skb && rtt_update && sack_rtt_us >= 0 &&
 		   sack_rtt_us > tcp_stamp_us_delta(tp->tcp_mstamp,
 						    tcp_skb_timestamp_us(skb))) {
@@ -3806,13 +3948,23 @@ static int tcp_clean_rtx_queue(struct sock *sk, const struct sk_buff *ack_skb,
 		flag |= FLAG_SET_XMIT_TIMER;  /* set TLP or RTO timer */
 	}
 
-	if (icsk->icsk_ca_ops->pkts_acked) {
-		struct ack_sample sample = { .pkts_acked = pkts_acked,
-					     .rtt_us = sack->rate->rtt_us };
+	{
+		void (*__safec_nullable pkts_acked_fn)(struct sock *sk,
+						       const struct ack_sample *sample);
 
-		sample.in_flight = tp->mss_cache *
-			(tp->delivered - sack->rate->prior_delivered);
-		icsk->icsk_ca_ops->pkts_acked(sk, &sample);
+#ifdef __SAFE_C__
+		__unsafe { pkts_acked_fn = icsk->icsk_ca_ops->pkts_acked; }
+#else
+		pkts_acked_fn = icsk->icsk_ca_ops->pkts_acked;
+#endif
+		if (pkts_acked_fn) {
+			struct ack_sample sample = { .pkts_acked = pkts_acked,
+						     .rtt_us = sack->rate->rtt_us };
+
+			sample.in_flight = tp->mss_cache *
+				(tp->delivered - sack->rate->prior_delivered);
+			pkts_acked_fn(sk, &sample);
+		}
 	}
 
 #if FASTRETRANS_DEBUG > 0
@@ -3850,18 +4002,20 @@ static void tcp_ack_probe(struct sock *sk)
 	/* Was it a usable window open? */
 	if (!head)
 		return;
-	if (!after(TCP_SKB_CB(head)->end_seq, tcp_wnd_end(tp))) {
-		icsk->icsk_backoff = 0;
-		icsk->icsk_probes_tstamp = 0;
-		inet_csk_clear_xmit_timer(sk, ICSK_TIME_PROBE0);
-		/* Socket must be waked up by subsequent tcp_data_snd_check().
-		 * This function is not for random using!
-		 */
-	} else {
-		unsigned long when = tcp_probe0_when(sk, tcp_rto_max(sk));
+	__unsafe {
+		if (!after(TCP_SKB_CB(head)->end_seq, tcp_wnd_end(tp))) {
+			icsk->icsk_backoff = 0;
+			icsk->icsk_probes_tstamp = 0;
+			inet_csk_clear_xmit_timer(sk, ICSK_TIME_PROBE0);
+			/* Socket must be waked up by subsequent tcp_data_snd_check().
+			 * This function is not for random using!
+			 */
+		} else {
+			unsigned long when = tcp_probe0_when(sk, tcp_rto_max(sk));
 
-		when = tcp_clamp_probe0_to_user_timeout(sk, when);
-		tcp_reset_xmit_timer(sk, ICSK_TIME_PROBE0, when, true);
+			when = tcp_clamp_probe0_to_user_timeout(sk, when);
+			tcp_reset_xmit_timer(sk, ICSK_TIME_PROBE0, when, true);
+		}
 	}
 }
 
@@ -3897,8 +4051,16 @@ static void tcp_cong_control(struct sock *sk, u32 ack, u32 acked_sacked,
 {
 	const struct inet_connection_sock *icsk = inet_csk(sk);
 
-	if (icsk->icsk_ca_ops->cong_control) {
-		icsk->icsk_ca_ops->cong_control(sk, ack, flag, rs);
+	void (*__safec_nullable cc_fn)(struct sock *sk, u32 ack, int flag,
+				       const struct rate_sample *rs);
+
+#ifdef __SAFE_C__
+	__unsafe { cc_fn = icsk->icsk_ca_ops->cong_control; }
+#else
+	cc_fn = icsk->icsk_ca_ops->cong_control;
+#endif
+	if (cc_fn) {
+		cc_fn(sk, ack, flag, rs);
 		return;
 	}
 
@@ -3946,7 +4108,9 @@ static void tcp_snd_una_update(struct tcp_sock *tp, u32 ack)
 {
 	u32 delta = ack - tp->snd_una;
 
-	sock_owned_by_me((struct sock *)tp);
+	__unsafe {
+		sock_owned_by_me((struct sock *)tp);
+	}
 	tp->bytes_acked += delta;
 	tcp_snd_sne_update(tp, ack);
 	WRITE_ONCE(tp->snd_una, ack);
@@ -3974,7 +4138,9 @@ static void tcp_rcv_nxt_update(struct tcp_sock *tp, u32 seq)
 {
 	u32 delta = seq - tp->rcv_nxt;
 
-	sock_owned_by_me((struct sock *)tp);
+	__unsafe {
+		sock_owned_by_me((struct sock *)tp);
+	}
 	tp->bytes_received += delta;
 	tcp_rcv_sne_update(tp, seq);
 	WRITE_ONCE(tp->rcv_nxt, seq);
@@ -4058,9 +4224,11 @@ bool tcp_oow_rate_limited(struct net *net, const struct sk_buff *skb,
 			  int mib_idx, u32 *last_oow_ack_time)
 {
 	/* Data packets without SYNs are not likely part of an ACK loop. */
-	if ((TCP_SKB_CB(skb)->seq != TCP_SKB_CB(skb)->end_seq) &&
-	    !tcp_hdr(skb)->syn)
-		return false;
+	__unsafe {
+		if ((TCP_SKB_CB(skb)->seq != TCP_SKB_CB(skb)->end_seq) &&
+		    !tcp_hdr(skb)->syn)
+			return false;
+	}
 
 	return __tcp_oow_rate_limited(net, mib_idx, last_oow_ack_time);
 }
@@ -4209,8 +4377,14 @@ static void tcp_process_tlp_ack(struct sock *sk, u32 ack, int flag)
 static void tcp_in_ack_event(struct sock *sk, int flag)
 {
 	const struct inet_connection_sock *icsk = inet_csk(sk);
+	void (*__safec_nullable in_ack_fn)(struct sock *sk, u32 flags);
 
-	if (icsk->icsk_ca_ops->in_ack_event) {
+#ifdef __SAFE_C__
+	__unsafe { in_ack_fn = icsk->icsk_ca_ops->in_ack_event; }
+#else
+	in_ack_fn = icsk->icsk_ca_ops->in_ack_event;
+#endif
+	if (in_ack_fn) {
 		u32 ack_ev_flags = 0;
 
 		if (flag & FLAG_WIN_UPDATE)
@@ -4221,7 +4395,7 @@ static void tcp_in_ack_event(struct sock *sk, int flag)
 				ack_ev_flags |= CA_ACK_ECE;
 		}
 
-		icsk->icsk_ca_ops->in_ack_event(sk, ack_ev_flags);
+		in_ack_fn(sk, ack_ev_flags);
 	}
 }
 
@@ -4318,8 +4492,13 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
 	struct rate_sample rs = { .prior_delivered = 0 };
 	u32 prior_snd_una = tp->snd_una;
 	bool is_sack_reneg = tp->is_sack_reneg;
-	u32 ack_seq = TCP_SKB_CB(skb)->seq;
-	u32 ack = TCP_SKB_CB(skb)->ack_seq;
+	u32 ack_seq;
+	u32 ack;
+
+	__unsafe {
+		ack_seq = TCP_SKB_CB(skb)->seq;
+		ack = TCP_SKB_CB(skb)->ack_seq;
+	}
 	int num_dupack = 0;
 	int prior_packets = tp->packets_out;
 	u32 delivered = tp->delivered;
@@ -4334,7 +4513,9 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
 	sack_state.delivered_bytes = 0;
 
 	/* We very likely will need to access rtx queue. */
-	prefetch(sk->tcp_rtx_queue.rb_node);
+	__unsafe {
+		prefetch(sk->tcp_rtx_queue.rb_node);
+	}
 
 	/* If the ack is older than previous acks
 	 * then we can probably ignore it.
@@ -4381,7 +4562,9 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
 	 * is in window.
 	 */
 	if (flag & FLAG_UPDATE_TS_RECENT)
-		flag |= tcp_replace_ts_recent(tp, TCP_SKB_CB(skb)->seq);
+		__unsafe {
+			flag |= tcp_replace_ts_recent(tp, TCP_SKB_CB(skb)->seq);
+		}
 
 	if ((flag & (FLAG_SLOWPATH | FLAG_SND_UNA_ADVANCED)) ==
 	    FLAG_SND_UNA_ADVANCED) {
@@ -4394,16 +4577,20 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
 
 		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPHPACKS);
 	} else {
-		if (ack_seq != TCP_SKB_CB(skb)->end_seq)
-			flag |= FLAG_DATA;
-		else
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPPUREACKS);
+		__unsafe {
+			if (ack_seq != TCP_SKB_CB(skb)->end_seq)
+				flag |= FLAG_DATA;
+			else
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPPUREACKS);
+		}
 
 		flag |= tcp_ack_update_window(sk, skb, ack, ack_seq);
 
-		if (TCP_SKB_CB(skb)->sacked)
-			flag |= tcp_sacktag_write_queue(sk, skb, prior_snd_una,
-							&sack_state);
+		__unsafe {
+			if (TCP_SKB_CB(skb)->sacked)
+				flag |= tcp_sacktag_write_queue(sk, skb, prior_snd_una,
+								&sack_state);
+		}
 
 		if (tcp_ecn_rcv_ecn_echo(tp, tcp_hdr(skb)))
 			flag |= FLAG_ECE;
@@ -4505,18 +4692,22 @@ old_ack:
 	 * processing can trigger a retransmission.
 	 */
 	if (flag & FLAG_UPDATE_TS_RECENT)
-		tcp_replace_ts_recent(tp, TCP_SKB_CB(skb)->seq);
+		__unsafe {
+			tcp_replace_ts_recent(tp, TCP_SKB_CB(skb)->seq);
+		}
 
 	/* If data was SACKed, tag it and see if we should send more data.
 	 * If data was DSACKed, see if we can undo a cwnd reduction.
 	 */
-	if (TCP_SKB_CB(skb)->sacked) {
-		flag |= tcp_sacktag_write_queue(sk, skb, prior_snd_una,
-						&sack_state);
-		tcp_fastretrans_alert(sk, prior_snd_una, num_dupack, &flag,
-				      &rexmit);
-		tcp_newly_delivered(sk, delivered, ecn_count, flag);
-		tcp_xmit_recovery(sk, rexmit);
+	__unsafe {
+		if (TCP_SKB_CB(skb)->sacked) {
+			flag |= tcp_sacktag_write_queue(sk, skb, prior_snd_una,
+							&sack_state);
+			tcp_fastretrans_alert(sk, prior_snd_una, num_dupack, &flag,
+					      &rexmit);
+			tcp_newly_delivered(sk, delivered, ecn_count, flag);
+			tcp_xmit_recovery(sk, rexmit);
+		}
 	}
 
 	return 0;
@@ -4562,9 +4753,15 @@ static bool smc_parse_options(const struct tcphdr *th,
  */
 u16 tcp_parse_mss_option(const struct tcphdr *th, u16 user_mss)
 {
-	const unsigned char *ptr = (const unsigned char *)(th + 1);
+	const unsigned char *ptr;
 	int length = (th->doff * 4) - sizeof(struct tcphdr);
 	u16 mss = 0;
+
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(const unsigned char *,
+						    (const struct tcphdr *__unsafe_indexable)th + 1,
+						    length > 0 ? length : 0);
+	}
 
 	while (length > 0) {
 		int opcode = *ptr++;
@@ -4613,7 +4810,11 @@ void tcp_parse_options(const struct net *net,
 	const struct tcphdr *th = tcp_hdr(skb);
 	int length = (th->doff * 4) - sizeof(struct tcphdr);
 
-	ptr = (const unsigned char *)(th + 1);
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(const unsigned char *,
+						    (const struct tcphdr *__unsafe_indexable)th + 1,
+						    length > 0 ? length : 0);
+	}
 	opt_rx->saw_tstamp = 0;
 	opt_rx->accecn = 0;
 	opt_rx->saw_unknown = 0;
@@ -4651,7 +4852,11 @@ void tcp_parse_options(const struct net *net,
 			case TCPOPT_WINDOW:
 				if (opsize == TCPOLEN_WINDOW && th->syn &&
 				    !estab && READ_ONCE(net->ipv4.sysctl_tcp_window_scaling)) {
-					__u8 snd_wscale = *(__u8 *)ptr;
+					__u8 snd_wscale;
+
+					__unsafe {
+						snd_wscale = *(__u8 *)ptr;
+					}
 					opt_rx->wscale_ok = 1;
 					if (snd_wscale > TCP_MAX_WSCALE) {
 						net_info_ratelimited("%s: Illegal window scaling value %d > %u received\n",
@@ -4684,7 +4889,9 @@ void tcp_parse_options(const struct net *net,
 				if ((opsize >= (TCPOLEN_SACK_BASE + TCPOLEN_SACK_PERBLOCK)) &&
 				   !((opsize - TCPOLEN_SACK_BASE) % TCPOLEN_SACK_PERBLOCK) &&
 				   opt_rx->sack_ok) {
-					TCP_SKB_CB(skb)->sacked = (ptr - 2) - (unsigned char *)th;
+					__unsafe {
+						TCP_SKB_CB(skb)->sacked = (ptr - 2) - (unsigned char *)th;
+					}
 				}
 				break;
 #ifdef CONFIG_TCP_MD5SIG
@@ -4710,7 +4917,9 @@ void tcp_parse_options(const struct net *net,
 			case TCPOPT_ACCECN0:
 			case TCPOPT_ACCECN1:
 				/* Save offset of AccECN option in TCP header */
-				opt_rx->accecn = (ptr - 2) - (__u8 *)th;
+				__unsafe {
+					opt_rx->accecn = (ptr - 2) - (__u8 *)th;
+				}
 				break;
 
 			case TCPOPT_EXP:
@@ -4744,7 +4953,13 @@ EXPORT_SYMBOL(tcp_parse_options);
 
 static bool tcp_parse_aligned_timestamp(struct tcp_sock *tp, const struct tcphdr *th)
 {
-	const __be32 *ptr = (const __be32 *)(th + 1);
+	const __be32 *ptr;
+
+	__unsafe {
+		ptr = __unsafe_forge_bidi_indexable(const __be32 *,
+						    (const struct tcphdr *__unsafe_indexable)th + 1,
+						    3 * sizeof(__be32));
+	}
 
 	if (*ptr == htonl((TCPOPT_NOP << 24) | (TCPOPT_NOP << 16)
 			  | (TCPOPT_TIMESTAMP << 8) | TCPOLEN_TIMESTAMP)) {
@@ -4783,7 +4998,9 @@ static bool tcp_fast_parse_options(const struct net *net,
 		}
 	}
 
-	tcp_parse_options(net, skb, &tp->rx_opt, 1, NULL);
+	__unsafe {
+		tcp_parse_options(net, skb, &tp->rx_opt, 1, NULL);
+	}
 	if (tp->rx_opt.saw_tstamp && tp->rx_opt.rcv_tsecr)
 		tp->rx_opt.rcv_tsecr -= tp->tsoffset;
 
@@ -4836,12 +5053,19 @@ static enum skb_drop_reason tcp_disordered_ack_check(const struct sock *sk,
 	const struct tcp_sock *tp = tcp_sk(sk);
 	const struct tcphdr *th = tcp_hdr(skb);
 	SKB_DR_INIT(reason, TCP_RFC7323_PAWS);
-	u32 ack = TCP_SKB_CB(skb)->ack_seq;
-	u32 seq = TCP_SKB_CB(skb)->seq;
+	u32 ack;
+	u32 seq;
+
+	__unsafe {
+		ack = TCP_SKB_CB(skb)->ack_seq;
+		seq = TCP_SKB_CB(skb)->seq;
+	}
 
 	/* 1. Is this not a pure ACK ? */
-	if (!th->ack || seq != TCP_SKB_CB(skb)->end_seq)
-		return reason;
+	__unsafe {
+		if (!th->ack || seq != TCP_SKB_CB(skb)->end_seq)
+			return reason;
+	}
 
 	/* 2. Is its sequence not the expected one ? */
 	if (seq != tp->rcv_nxt)
@@ -5105,28 +5329,32 @@ static void tcp_rcv_spurious_retrans(struct sock *sk,
 	 * AccECN option was lost after the second retransmision, and then
 	 * stop sending AccECN option in all subsequent ACKs.
 	 */
-	if (tcp_ecn_mode_accecn(tp) &&
-	    tp->accecn_opt_sent_w_dsack &&
-	    TCP_SKB_CB(skb)->seq == tp->duplicate_sack[0].start_seq)
-		tcp_accecn_fail_mode_set(tp, TCP_ACCECN_OPT_FAIL_SEND);
+	__unsafe {
+		if (tcp_ecn_mode_accecn(tp) &&
+		    tp->accecn_opt_sent_w_dsack &&
+		    TCP_SKB_CB(skb)->seq == tp->duplicate_sack[0].start_seq)
+			tcp_accecn_fail_mode_set(tp, TCP_ACCECN_OPT_FAIL_SEND);
+	}
 }
 
 static void tcp_send_dupack(struct sock *sk, const struct sk_buff *skb)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 
-	if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
-	    before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_DELAYEDACKLOST);
-		tcp_enter_quickack_mode(sk, TCP_MAX_QUICKACKS);
+	__unsafe {
+		if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
+		    before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_DELAYEDACKLOST);
+			tcp_enter_quickack_mode(sk, TCP_MAX_QUICKACKS);
 
-		if (tcp_is_sack(tp) && READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_dsack)) {
-			u32 end_seq = TCP_SKB_CB(skb)->end_seq;
+			if (tcp_is_sack(tp) && READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_dsack)) {
+				u32 end_seq = TCP_SKB_CB(skb)->end_seq;
 
-			tcp_rcv_spurious_retrans(sk, skb);
-			if (after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt))
-				end_seq = tp->rcv_nxt;
-			tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, end_seq);
+				tcp_rcv_spurious_retrans(sk, skb);
+				if (after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt))
+					end_seq = tp->rcv_nxt;
+				tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, end_seq);
+			}
 		}
 	}
 
@@ -5293,15 +5521,19 @@ static bool tcp_try_coalesce(struct sock *sk,
 	*fragstolen = false;
 
 	/* Its possible this segment overlaps with prior segment in queue */
-	if (TCP_SKB_CB(from)->seq != TCP_SKB_CB(to)->end_seq)
-		return false;
+	__unsafe {
+		if (TCP_SKB_CB(from)->seq != TCP_SKB_CB(to)->end_seq)
+			return false;
+	}
 
 	if (!tcp_skb_can_collapse_rx(to, from))
 		return false;
 
 	/* Nothing follows a FIN. */
-	if (unlikely(TCP_SKB_CB(to)->tcp_flags & TCPHDR_FIN))
-		return false;
+	__unsafe {
+		if (unlikely(TCP_SKB_CB(to)->tcp_flags & TCPHDR_FIN))
+			return false;
+	}
 
 	if (!skb_try_coalesce(to, from, fragstolen, &delta))
 		return false;
@@ -5309,14 +5541,16 @@ static bool tcp_try_coalesce(struct sock *sk,
 	atomic_add(delta, &sk->sk_rmem_alloc);
 	sk_mem_charge(sk, delta);
 	NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPRCVCOALESCE);
-	TCP_SKB_CB(to)->end_seq = TCP_SKB_CB(from)->end_seq;
-	TCP_SKB_CB(to)->ack_seq = TCP_SKB_CB(from)->ack_seq;
-	TCP_SKB_CB(to)->tcp_flags |= TCP_SKB_CB(from)->tcp_flags;
+	__unsafe {
+		TCP_SKB_CB(to)->end_seq = TCP_SKB_CB(from)->end_seq;
+		TCP_SKB_CB(to)->ack_seq = TCP_SKB_CB(from)->ack_seq;
+		TCP_SKB_CB(to)->tcp_flags |= TCP_SKB_CB(from)->tcp_flags;
 
-	if (TCP_SKB_CB(from)->has_rxtstamp) {
-		TCP_SKB_CB(to)->has_rxtstamp = true;
-		to->tstamp = from->tstamp;
-		skb_hwtstamps(to)->hwtstamp = skb_hwtstamps(from)->hwtstamp;
+		if (TCP_SKB_CB(from)->has_rxtstamp) {
+			TCP_SKB_CB(to)->has_rxtstamp = true;
+			to->tstamp = from->tstamp;
+			skb_hwtstamps(to)->hwtstamp = skb_hwtstamps(from)->hwtstamp;
+		}
 	}
 
 	return true;
@@ -5358,43 +5592,45 @@ static void tcp_ofo_queue(struct sock *sk)
 	struct rb_node *p;
 
 	p = rb_first(&tp->out_of_order_queue);
-	while (p) {
-		skb = rb_to_skb(p);
-		if (after(TCP_SKB_CB(skb)->seq, tp->rcv_nxt))
-			break;
+	__unsafe {
+		while (p) {
+			skb = rb_to_skb(p);
+			if (after(TCP_SKB_CB(skb)->seq, tp->rcv_nxt))
+				break;
 
-		if (before(TCP_SKB_CB(skb)->seq, dsack_high)) {
-			__u32 dsack = dsack_high;
+			if (before(TCP_SKB_CB(skb)->seq, dsack_high)) {
+				__u32 dsack = dsack_high;
 
-			if (before(TCP_SKB_CB(skb)->end_seq, dsack_high))
-				dsack = TCP_SKB_CB(skb)->end_seq;
-			tcp_dsack_extend(sk, TCP_SKB_CB(skb)->seq, dsack);
-		}
-		p = rb_next(p);
-		rb_erase(&skb->rbnode, &tp->out_of_order_queue);
+				if (before(TCP_SKB_CB(skb)->end_seq, dsack_high))
+					dsack = TCP_SKB_CB(skb)->end_seq;
+				tcp_dsack_extend(sk, TCP_SKB_CB(skb)->seq, dsack);
+			}
+			p = rb_next(p);
+			rb_erase(&skb->rbnode, &tp->out_of_order_queue);
 
-		if (unlikely(!after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt))) {
-			tcp_drop_reason(sk, skb, SKB_DROP_REASON_TCP_OFO_DROP);
-			continue;
-		}
+			if (unlikely(!after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt))) {
+				tcp_drop_reason(sk, skb, SKB_DROP_REASON_TCP_OFO_DROP);
+				continue;
+			}
 
-		bpf_tcp_ops_call_flag(enqueue_rcvq, RCVQ, sk, skb);
+			bpf_tcp_ops_call_flag(enqueue_rcvq, RCVQ, sk, skb);
 
-		tail = skb_peek_tail(&sk->sk_receive_queue);
-		eaten = tail && tcp_try_coalesce(sk, tail, skb, &fragstolen);
-		tcp_rcv_nxt_update(tp, TCP_SKB_CB(skb)->end_seq);
-		fin = TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN;
-		if (!eaten)
-			tcp_add_receive_queue(sk, skb);
-		else
-			kfree_skb_partial(skb, fragstolen);
+			tail = skb_peek_tail(&sk->sk_receive_queue);
+			eaten = tail && tcp_try_coalesce(sk, tail, skb, &fragstolen);
+			tcp_rcv_nxt_update(tp, TCP_SKB_CB(skb)->end_seq);
+			fin = TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN;
+			if (!eaten)
+				tcp_add_receive_queue(sk, skb);
+			else
+				kfree_skb_partial(skb, fragstolen);
 
-		if (unlikely(fin)) {
-			tcp_fin(sk);
-			/* tcp_fin() purges tp->out_of_order_queue,
-			 * so we must end this loop right now.
-			 */
-			break;
+			if (unlikely(fin)) {
+				tcp_fin(sk);
+				/* tcp_fin() purges tp->out_of_order_queue,
+				 * so we must end this loop right now.
+				 */
+				break;
+			}
 		}
 	}
 }
@@ -5468,8 +5704,10 @@ static void tcp_data_queue_ofo(struct sock *sk, struct sk_buff *skb)
 
 	tp->rcv_ooopack += max_t(u16, 1, skb_shinfo(skb)->gso_segs);
 	NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPOFOQUEUE);
-	seq = TCP_SKB_CB(skb)->seq;
-	end_seq = TCP_SKB_CB(skb)->end_seq;
+	__unsafe {
+		seq = TCP_SKB_CB(skb)->seq;
+		end_seq = TCP_SKB_CB(skb)->end_seq;
+	}
 
 	p = &tp->out_of_order_queue.rb_node;
 	if (RB_EMPTY_ROOT(&tp->out_of_order_queue)) {
@@ -5479,8 +5717,10 @@ static void tcp_data_queue_ofo(struct sock *sk, struct sk_buff *skb)
 			tp->selective_acks[0].start_seq = seq;
 			tp->selective_acks[0].end_seq = end_seq;
 		}
-		rb_link_node(&skb->rbnode, NULL, p);
-		rb_insert_color(&skb->rbnode, &tp->out_of_order_queue);
+		__unsafe {
+			rb_link_node(&skb->rbnode, NULL, p);
+			rb_insert_color(&skb->rbnode, &tp->out_of_order_queue);
+		}
 		tp->ooo_last_skb = skb;
 		goto end;
 	}
@@ -5501,76 +5741,84 @@ coalesce_done:
 		goto add_sack;
 	}
 	/* Can avoid an rbtree lookup if we are adding skb after ooo_last_skb */
-	if (!before(seq, TCP_SKB_CB(tp->ooo_last_skb)->end_seq)) {
-		parent = &tp->ooo_last_skb->rbnode;
-		p = &parent->rb_right;
-		goto insert;
+	__unsafe {
+		if (!before(seq, TCP_SKB_CB(tp->ooo_last_skb)->end_seq)) {
+			parent = &tp->ooo_last_skb->rbnode;
+			p = &parent->rb_right;
+			goto insert;
+		}
 	}
 
 	/* Find place to insert this segment. Handle overlaps on the way. */
 	parent = NULL;
-	while (*p) {
-		parent = *p;
-		skb1 = rb_to_skb(parent);
-		if (before(seq, TCP_SKB_CB(skb1)->seq)) {
-			p = &parent->rb_left;
-			continue;
-		}
-		if (before(seq, TCP_SKB_CB(skb1)->end_seq)) {
-			if (!after(end_seq, TCP_SKB_CB(skb1)->end_seq)) {
-				/* All the bits are present. Drop. */
-				NET_INC_STATS(sock_net(sk),
-					      LINUX_MIB_TCPOFOMERGE);
-				tcp_drop_reason(sk, skb,
-						SKB_DROP_REASON_TCP_OFOMERGE);
-				skb = NULL;
-				tcp_dsack_set(sk, seq, end_seq);
-				goto add_sack;
+	__unsafe {
+		while (*p) {
+			parent = *p;
+			skb1 = rb_to_skb(parent);
+			if (before(seq, TCP_SKB_CB(skb1)->seq)) {
+				p = &parent->rb_left;
+				continue;
 			}
-			if (after(seq, TCP_SKB_CB(skb1)->seq)) {
-				/* Partial overlap. */
-				tcp_dsack_set(sk, seq, TCP_SKB_CB(skb1)->end_seq);
-			} else {
-				/* skb's seq == skb1's seq and skb covers skb1.
-				 * Replace skb1 with skb.
-				 */
-				rb_replace_node(&skb1->rbnode, &skb->rbnode,
-						&tp->out_of_order_queue);
-				tcp_dsack_extend(sk,
-						 TCP_SKB_CB(skb1)->seq,
-						 TCP_SKB_CB(skb1)->end_seq);
-				NET_INC_STATS(sock_net(sk),
-					      LINUX_MIB_TCPOFOMERGE);
-				tcp_drop_reason(sk, skb1,
-						SKB_DROP_REASON_TCP_OFOMERGE);
-				goto merge_right;
+			if (before(seq, TCP_SKB_CB(skb1)->end_seq)) {
+				if (!after(end_seq, TCP_SKB_CB(skb1)->end_seq)) {
+					/* All the bits are present. Drop. */
+					NET_INC_STATS(sock_net(sk),
+						      LINUX_MIB_TCPOFOMERGE);
+					tcp_drop_reason(sk, skb,
+							SKB_DROP_REASON_TCP_OFOMERGE);
+					skb = NULL;
+					tcp_dsack_set(sk, seq, end_seq);
+					goto add_sack;
+				}
+				if (after(seq, TCP_SKB_CB(skb1)->seq)) {
+					/* Partial overlap. */
+					tcp_dsack_set(sk, seq, TCP_SKB_CB(skb1)->end_seq);
+				} else {
+					/* skb's seq == skb1's seq and skb covers skb1.
+					 * Replace skb1 with skb.
+					 */
+					rb_replace_node(&skb1->rbnode, &skb->rbnode,
+							&tp->out_of_order_queue);
+					tcp_dsack_extend(sk,
+							 TCP_SKB_CB(skb1)->seq,
+							 TCP_SKB_CB(skb1)->end_seq);
+					NET_INC_STATS(sock_net(sk),
+						      LINUX_MIB_TCPOFOMERGE);
+					tcp_drop_reason(sk, skb1,
+							SKB_DROP_REASON_TCP_OFOMERGE);
+					goto merge_right;
+				}
+			} else if (tcp_ooo_try_coalesce(sk, skb1,
+							skb, &fragstolen)) {
+				goto coalesce_done;
 			}
-		} else if (tcp_ooo_try_coalesce(sk, skb1,
-						skb, &fragstolen)) {
-			goto coalesce_done;
+			p = &parent->rb_right;
 		}
-		p = &parent->rb_right;
 	}
 insert:
 	/* Insert segment into RB tree. */
-	rb_link_node(&skb->rbnode, parent, p);
-	rb_insert_color(&skb->rbnode, &tp->out_of_order_queue);
+	__unsafe {
+		rb_link_node(&skb->rbnode, parent, p);
+		rb_insert_color(&skb->rbnode, &tp->out_of_order_queue);
+	}
 
 merge_right:
 	/* Remove other segments covered by skb. */
-	while ((skb1 = skb_rb_next(skb)) != NULL) {
-		if (!after(end_seq, TCP_SKB_CB(skb1)->seq))
-			break;
-		if (before(end_seq, TCP_SKB_CB(skb1)->end_seq)) {
+	__unsafe {
+		while ((skb1 = skb_rb_next(skb)) != NULL) {
+			if (!after(end_seq, TCP_SKB_CB(skb1)->seq))
+				break;
+			if (before(end_seq, TCP_SKB_CB(skb1)->end_seq)) {
+				tcp_dsack_extend(sk, TCP_SKB_CB(skb1)->seq,
+						 end_seq);
+				break;
+			}
+			rb_erase(&skb1->rbnode, &tp->out_of_order_queue);
 			tcp_dsack_extend(sk, TCP_SKB_CB(skb1)->seq,
-					 end_seq);
-			break;
+					 TCP_SKB_CB(skb1)->end_seq);
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPOFOMERGE);
+			tcp_drop_reason(sk, skb1, SKB_DROP_REASON_TCP_OFOMERGE);
 		}
-		rb_erase(&skb1->rbnode, &tp->out_of_order_queue);
-		tcp_dsack_extend(sk, TCP_SKB_CB(skb1)->seq,
-				 TCP_SKB_CB(skb1)->end_seq);
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPOFOMERGE);
-		tcp_drop_reason(sk, skb1, SKB_DROP_REASON_TCP_OFOMERGE);
 	}
 	/* If there is no skb after us, we are the last_skb ! */
 	if (!skb1)
@@ -5610,7 +5858,9 @@ static int __must_check tcp_queue_rcv(struct sock *sk, struct sk_buff *skb,
 	eaten = (tail &&
 		 tcp_try_coalesce(sk, tail,
 				  skb, fragstolen)) ? 1 : 0;
-	tcp_rcv_nxt_update(tcp_sk(sk), TCP_SKB_CB(skb)->end_seq);
+	__unsafe {
+		tcp_rcv_nxt_update(tcp_sk(sk), TCP_SKB_CB(skb)->end_seq);
+	}
 	if (!eaten) {
 		tcp_add_receive_queue(sk, skb);
 		skb_set_owner_r(skb, sk);
@@ -5654,9 +5904,11 @@ int tcp_send_rcvq(struct sock *sk, struct msghdr *msg, size_t size)
 	if (err)
 		goto err_free;
 
-	TCP_SKB_CB(skb)->seq = tcp_sk(sk)->rcv_nxt;
-	TCP_SKB_CB(skb)->end_seq = TCP_SKB_CB(skb)->seq + size;
-	TCP_SKB_CB(skb)->ack_seq = tcp_sk(sk)->snd_una - 1;
+	__unsafe {
+		TCP_SKB_CB(skb)->seq = tcp_sk(sk)->rcv_nxt;
+		TCP_SKB_CB(skb)->end_seq = TCP_SKB_CB(skb)->seq + size;
+		TCP_SKB_CB(skb)->ack_seq = tcp_sk(sk)->snd_una - 1;
+	}
 
 	if (tcp_queue_rcv(sk, skb, &fragstolen)) {
 		WARN_ON_ONCE(fragstolen); /* should not happen */
@@ -5692,9 +5944,11 @@ static void tcp_data_queue(struct sock *sk, struct sk_buff *skb)
 		return;
 	}
 
-	if (TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq) {
-		__kfree_skb(skb);
-		return;
+	__unsafe {
+		if (TCP_SKB_CB(skb)->seq == TCP_SKB_CB(skb)->end_seq) {
+			__kfree_skb(skb);
+			return;
+		}
 	}
 	tcp_cleanup_skb(skb);
 	__skb_pull(skb, tcp_hdr(skb)->doff * 4);
@@ -5706,118 +5960,128 @@ static void tcp_data_queue(struct sock *sk, struct sk_buff *skb)
 	 *  Packets in sequence go to the receive queue.
 	 *  Out of sequence packets to the out_of_order_queue.
 	 */
-	if (TCP_SKB_CB(skb)->seq == tp->rcv_nxt) {
-		if (tcp_receive_window(tp) == 0) {
-			/* Some stacks are known to send bare FIN packets
-			 * in a loop even if we send RWIN 0 in our ACK.
-			 * Accepting this FIN does not hurt memory pressure
-			 * because the FIN flag will simply be merged to the
-			 * receive queue tail skb in most cases.
-			 */
-			if (!skb->len &&
-			    (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN))
-				goto queue_and_out;
+	__unsafe {
+		if (TCP_SKB_CB(skb)->seq == tp->rcv_nxt) {
+			if (tcp_receive_window(tp) == 0) {
+				/* Some stacks are known to send bare FIN packets
+				 * in a loop even if we send RWIN 0 in our ACK.
+				 * Accepting this FIN does not hurt memory pressure
+				 * because the FIN flag will simply be merged to the
+				 * receive queue tail skb in most cases.
+				 */
+				if (!skb->len &&
+				    (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN))
+					goto queue_and_out;
 
-			reason = SKB_DROP_REASON_TCP_ZEROWINDOW;
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPZEROWINDOWDROP);
-			goto out_of_window;
-		}
-
-		/* Ok. In sequence. In window. */
-queue_and_out:
-		if (tcp_try_rmem_schedule(sk, skb, skb->truesize)) {
-			/* TODO: maybe ratelimit these WIN 0 ACK ? */
-			inet_csk(sk)->icsk_ack.pending |=
-					(ICSK_ACK_NOMEM | ICSK_ACK_NOW);
-			inet_csk_schedule_ack(sk);
-			READ_ONCE(sk->sk_data_ready)(sk);
-
-			if (skb_queue_len(&sk->sk_receive_queue) && skb->len) {
-				reason = SKB_DROP_REASON_PROTO_MEM;
-				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPRCVQDROP);
-				goto drop;
+				reason = SKB_DROP_REASON_TCP_ZEROWINDOW;
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPZEROWINDOWDROP);
+				goto out_of_window;
 			}
-			sk_forced_mem_schedule(sk, skb->truesize);
+
+			/* Ok. In sequence. In window. */
+		queue_and_out:
+			if (tcp_try_rmem_schedule(sk, skb, skb->truesize)) {
+				/* TODO: maybe ratelimit these WIN 0 ACK ? */
+				inet_csk(sk)->icsk_ack.pending |=
+						(ICSK_ACK_NOMEM | ICSK_ACK_NOW);
+				inet_csk_schedule_ack(sk);
+				READ_ONCE(sk->sk_data_ready)(sk);
+
+				if (skb_queue_len(&sk->sk_receive_queue) && skb->len) {
+					reason = SKB_DROP_REASON_PROTO_MEM;
+					NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPRCVQDROP);
+					goto drop;
+				}
+				sk_forced_mem_schedule(sk, skb->truesize);
+			}
+
+			eaten = tcp_queue_rcv(sk, skb, &fragstolen);
+			if (skb->len)
+				tcp_event_data_recv(sk, skb);
+			if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
+				tcp_fin(sk);
+
+			if (!RB_EMPTY_ROOT(&tp->out_of_order_queue)) {
+				tcp_ofo_queue(sk);
+
+				/* RFC5681. 4.2. SHOULD send immediate ACK, when
+				 * gap in queue is filled.
+				 */
+				if (RB_EMPTY_ROOT(&tp->out_of_order_queue))
+					inet_csk(sk)->icsk_ack.pending |= ICSK_ACK_NOW;
+			}
+
+			if (tp->rx_opt.num_sacks)
+				tcp_sack_remove(tp);
+
+			tcp_fast_path_check(sk);
+
+			if (eaten > 0)
+				kfree_skb_partial(skb, fragstolen);
+			if (!sock_flag(sk, SOCK_DEAD))
+				tcp_data_ready(sk);
+			return;
 		}
-
-		eaten = tcp_queue_rcv(sk, skb, &fragstolen);
-		if (skb->len)
-			tcp_event_data_recv(sk, skb);
-		if (TCP_SKB_CB(skb)->tcp_flags & TCPHDR_FIN)
-			tcp_fin(sk);
-
-		if (!RB_EMPTY_ROOT(&tp->out_of_order_queue)) {
-			tcp_ofo_queue(sk);
-
-			/* RFC5681. 4.2. SHOULD send immediate ACK, when
-			 * gap in queue is filled.
-			 */
-			if (RB_EMPTY_ROOT(&tp->out_of_order_queue))
-				inet_csk(sk)->icsk_ack.pending |= ICSK_ACK_NOW;
-		}
-
-		if (tp->rx_opt.num_sacks)
-			tcp_sack_remove(tp);
-
-		tcp_fast_path_check(sk);
-
-		if (eaten > 0)
-			kfree_skb_partial(skb, fragstolen);
-		if (!sock_flag(sk, SOCK_DEAD))
-			tcp_data_ready(sk);
-		return;
 	}
 
-	if (!after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt)) {
-		tcp_rcv_spurious_retrans(sk, skb);
-		/* A retransmit, 2nd most common case.  Force an immediate ack. */
-		reason = SKB_DROP_REASON_TCP_OLD_DATA;
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_DELAYEDACKLOST);
-		tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq);
+	__unsafe {
+		if (!after(TCP_SKB_CB(skb)->end_seq, tp->rcv_nxt)) {
+			tcp_rcv_spurious_retrans(sk, skb);
+			/* A retransmit, 2nd most common case.  Force an immediate ack. */
+			reason = SKB_DROP_REASON_TCP_OLD_DATA;
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_DELAYEDACKLOST);
+			tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, TCP_SKB_CB(skb)->end_seq);
 
-out_of_window:
-		tcp_enter_quickack_mode(sk, TCP_MAX_QUICKACKS);
-		inet_csk_schedule_ack(sk);
-drop:
-		tcp_drop_reason(sk, skb, reason);
-		return;
+		out_of_window:
+			tcp_enter_quickack_mode(sk, TCP_MAX_QUICKACKS);
+			inet_csk_schedule_ack(sk);
+		drop:
+			tcp_drop_reason(sk, skb, reason);
+			return;
+		}
 	}
 
 	/* Out of window. F.e. zero window probe. */
-	if (!before(TCP_SKB_CB(skb)->seq,
-		    tp->rcv_nxt + tcp_receive_window(tp))) {
-		reason = SKB_DROP_REASON_TCP_OVERWINDOW;
-		NET_INC_STATS(sock_net(sk), LINUX_MIB_BEYOND_WINDOW);
-		goto out_of_window;
-	}
-
-	if (before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
-		/* Partial packet, seq < rcv_next < end_seq */
-		tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, tp->rcv_nxt);
-
-		/* If window is closed, drop tail of packet. But after
-		 * remembering D-SACK for its head made in previous line.
-		 */
-		if (!tcp_receive_window(tp)) {
-			reason = SKB_DROP_REASON_TCP_ZEROWINDOW;
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPZEROWINDOWDROP);
+	__unsafe {
+		if (!before(TCP_SKB_CB(skb)->seq,
+			    tp->rcv_nxt + tcp_receive_window(tp))) {
+			reason = SKB_DROP_REASON_TCP_OVERWINDOW;
+			NET_INC_STATS(sock_net(sk), LINUX_MIB_BEYOND_WINDOW);
 			goto out_of_window;
 		}
-		goto queue_and_out;
+	}
+
+	__unsafe {
+		if (before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
+			/* Partial packet, seq < rcv_next < end_seq */
+			tcp_dsack_set(sk, TCP_SKB_CB(skb)->seq, tp->rcv_nxt);
+
+			/* If window is closed, drop tail of packet. But after
+			 * remembering D-SACK for its head made in previous line.
+			 */
+			if (!tcp_receive_window(tp)) {
+				reason = SKB_DROP_REASON_TCP_ZEROWINDOW;
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPZEROWINDOWDROP);
+				goto out_of_window;
+			}
+			goto queue_and_out;
+		}
 	}
 
 	tcp_data_queue_ofo(sk, skb);
 }
 
-static struct sk_buff *tcp_skb_next(struct sk_buff *skb, struct sk_buff_head *list)
+static struct sk_buff *__safec_nullable tcp_skb_next(struct sk_buff *skb, struct sk_buff_head *list)
 {
-	if (list)
-		return !skb_queue_is_last(list, skb) ? skb->next : NULL;
+	__unsafe {
+		if (list)
+			return !skb_queue_is_last(list, skb) ? skb->next : NULL;
 
-	return skb_rb_next(skb);
+		return skb_rb_next(skb);
+	}
 }
 
-static struct sk_buff *tcp_collapse_one(struct sock *sk, struct sk_buff *skb,
+static struct sk_buff *__safec_nullable tcp_collapse_one(struct sock *sk, struct sk_buff *skb,
 					struct sk_buff_head *list,
 					struct rb_root *root)
 {
@@ -5826,7 +6090,9 @@ static struct sk_buff *tcp_collapse_one(struct sock *sk, struct sk_buff *skb,
 	if (list)
 		__skb_unlink(skb, list);
 	else
-		rb_erase(&skb->rbnode, root);
+		__unsafe {
+			rb_erase(&skb->rbnode, root);
+		}
 
 	__kfree_skb(skb);
 	NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPRCVCOLLAPSED);
@@ -5861,11 +6127,13 @@ restart:
 			goto skip_this;
 
 		/* No new bits? It is possible on ofo queue. */
-		if (!before(start, TCP_SKB_CB(skb)->end_seq)) {
-			skb = tcp_collapse_one(sk, skb, list, root);
-			if (!skb)
-				break;
-			goto restart;
+		__unsafe {
+			if (!before(start, TCP_SKB_CB(skb)->end_seq)) {
+				skb = tcp_collapse_one(sk, skb, list, root);
+				if (!skb)
+					break;
+				goto restart;
+			}
 		}
 
 		/* The first skb to collapse is:
@@ -5873,28 +6141,38 @@ restart:
 		 * - bloated or contains data before "start" or
 		 *   overlaps to the next one and mptcp allow collapsing.
 		 */
-		if (!(TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) &&
-		    (tcp_win_from_space(sk, skb->truesize) > skb->len ||
-		     before(TCP_SKB_CB(skb)->seq, start))) {
-			end_of_skbs = false;
-			break;
+		__unsafe {
+			if (!(TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) &&
+			    (tcp_win_from_space(sk, skb->truesize) > skb->len ||
+			     before(TCP_SKB_CB(skb)->seq, start))) {
+				end_of_skbs = false;
+				break;
+			}
 		}
 
-		if (n && n != tail && skb_frags_readable(n) &&
-		    tcp_skb_can_collapse_rx(skb, n) &&
-		    TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(n)->seq) {
-			end_of_skbs = false;
-			break;
+		__unsafe {
+			if (n && n != tail && skb_frags_readable(n) &&
+			    tcp_skb_can_collapse_rx(skb, n) &&
+			    TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(n)->seq) {
+				end_of_skbs = false;
+				break;
+			}
 		}
 
 skip_this:
 		/* Decided to skip this, advance start seq. */
-		start = TCP_SKB_CB(skb)->end_seq;
+		__unsafe {
+			start = TCP_SKB_CB(skb)->end_seq;
+		}
 	}
-	if (end_of_skbs ||
-	    (TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) ||
-	    !skb_frags_readable(skb))
+	if (!skb)
 		return;
+	__unsafe {
+		if (end_of_skbs ||
+		    (TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) ||
+		    !skb_frags_readable(skb))
+			return;
+	}
 
 	__skb_queue_head_init(&tmp);
 
@@ -5907,9 +6185,11 @@ skip_this:
 			break;
 
 		memcpy(nskb->cb, skb->cb, sizeof(skb->cb));
-		TCP_SKB_CB(nskb)->has_rxtstamp = false;
-		skb_copy_decrypted(nskb, skb);
-		TCP_SKB_CB(nskb)->seq = TCP_SKB_CB(nskb)->end_seq = start;
+		__unsafe {
+			TCP_SKB_CB(nskb)->has_rxtstamp = false;
+			skb_copy_decrypted(nskb, skb);
+			TCP_SKB_CB(nskb)->seq = TCP_SKB_CB(nskb)->end_seq = start;
+		}
 		if (list)
 			__skb_queue_before(list, skb, nskb);
 		else
@@ -5923,32 +6203,41 @@ skip_this:
 
 		/* Copy data, releasing collapsed skbs. */
 		while (copy > 0) {
-			int offset = start - TCP_SKB_CB(skb)->seq;
-			int size = TCP_SKB_CB(skb)->end_seq - start;
+			int offset;
+			int size;
+
+			__unsafe {
+				offset = start - TCP_SKB_CB(skb)->seq;
+				size = TCP_SKB_CB(skb)->end_seq - start;
+			}
 
 			BUG_ON(offset < 0);
 			if (size > 0) {
 				size = min(copy, size);
 				if (skb_copy_bits(skb, offset, skb_put(nskb, size), size))
 					BUG();
-				TCP_SKB_CB(nskb)->end_seq += size;
-				if (TCP_SKB_CB(skb)->has_rxtstamp) {
-					TCP_SKB_CB(nskb)->has_rxtstamp = true;
-					nskb->tstamp = skb->tstamp;
-					skb_hwtstamps(nskb)->hwtstamp =
-						skb_hwtstamps(skb)->hwtstamp;
+				__unsafe {
+					TCP_SKB_CB(nskb)->end_seq += size;
+					if (TCP_SKB_CB(skb)->has_rxtstamp) {
+						TCP_SKB_CB(nskb)->has_rxtstamp = true;
+						nskb->tstamp = skb->tstamp;
+						skb_hwtstamps(nskb)->hwtstamp =
+							skb_hwtstamps(skb)->hwtstamp;
+					}
 				}
 				copy -= size;
 				start += size;
 			}
-			if (!before(start, TCP_SKB_CB(skb)->end_seq)) {
-				skb = tcp_collapse_one(sk, skb, list, root);
-				if (!skb ||
-				    skb == tail ||
-				    !tcp_skb_can_collapse_rx(nskb, skb) ||
-				    (TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) ||
-				    !skb_frags_readable(skb))
-					goto end;
+			__unsafe {
+				if (!before(start, TCP_SKB_CB(skb)->end_seq)) {
+					skb = tcp_collapse_one(sk, skb, list, root);
+					if (!skb ||
+					    skb == tail ||
+					    !tcp_skb_can_collapse_rx(nskb, skb) ||
+					    (TCP_SKB_CB(skb)->tcp_flags & (TCPHDR_SYN | TCPHDR_FIN)) ||
+					    !skb_frags_readable(skb))
+						goto end;
+				}
 			}
 		}
 	}
@@ -5967,43 +6256,45 @@ static void tcp_collapse_ofo_queue(struct sock *sk)
 	struct sk_buff *skb, *head;
 	u32 start, end;
 
-	skb = skb_rb_first(&tp->out_of_order_queue);
-new_range:
-	if (!skb) {
-		tp->ooo_last_skb = skb_rb_last(&tp->out_of_order_queue);
-		return;
-	}
-	start = TCP_SKB_CB(skb)->seq;
-	end = TCP_SKB_CB(skb)->end_seq;
-	range_truesize = skb->truesize;
-
-	for (head = skb;;) {
-		skb = skb_rb_next(skb);
-
-		/* Range is terminated when we see a gap or when
-		 * we are at the queue end.
-		 */
-		if (!skb ||
-		    after(TCP_SKB_CB(skb)->seq, end) ||
-		    before(TCP_SKB_CB(skb)->end_seq, start)) {
-			/* Do not attempt collapsing tiny skbs */
-			if (range_truesize != head->truesize ||
-			    end - start >= SKB_WITH_OVERHEAD(PAGE_SIZE)) {
-				tcp_collapse(sk, NULL, &tp->out_of_order_queue,
-					     head, skb, start, end);
-			} else {
-				sum_tiny += range_truesize;
-				if (sum_tiny > sk->sk_rcvbuf >> 3)
-					return;
-			}
-			goto new_range;
+	__unsafe {
+		skb = skb_rb_first(&tp->out_of_order_queue);
+		new_range:
+		if (!skb) {
+			tp->ooo_last_skb = skb_rb_last(&tp->out_of_order_queue);
+			return;
 		}
+		start = TCP_SKB_CB(skb)->seq;
+		end = TCP_SKB_CB(skb)->end_seq;
+		range_truesize = skb->truesize;
 
-		range_truesize += skb->truesize;
-		if (unlikely(before(TCP_SKB_CB(skb)->seq, start)))
-			start = TCP_SKB_CB(skb)->seq;
-		if (after(TCP_SKB_CB(skb)->end_seq, end))
-			end = TCP_SKB_CB(skb)->end_seq;
+		for (head = skb;;) {
+			skb = skb_rb_next(skb);
+
+			/* Range is terminated when we see a gap or when
+			 * we are at the queue end.
+			 */
+			if (!skb ||
+			    after(TCP_SKB_CB(skb)->seq, end) ||
+			    before(TCP_SKB_CB(skb)->end_seq, start)) {
+				/* Do not attempt collapsing tiny skbs */
+				if (range_truesize != head->truesize ||
+				    end - start >= SKB_WITH_OVERHEAD(PAGE_SIZE)) {
+					tcp_collapse(sk, NULL, &tp->out_of_order_queue,
+						     head, skb, start, end);
+				} else {
+					sum_tiny += range_truesize;
+					if (sum_tiny > sk->sk_rcvbuf >> 3)
+						return;
+				}
+				goto new_range;
+			}
+
+			range_truesize += skb->truesize;
+			if (unlikely(before(TCP_SKB_CB(skb)->seq, start)))
+				start = TCP_SKB_CB(skb)->seq;
+			if (after(TCP_SKB_CB(skb)->end_seq, end))
+				end = TCP_SKB_CB(skb)->end_seq;
+		}
 	}
 }
 
@@ -6031,28 +6322,30 @@ static bool tcp_prune_ofo_queue(struct sock *sk, const struct sk_buff *in_skb)
 		return false;
 
 	goal = sk->sk_rcvbuf >> 3;
-	node = &tp->ooo_last_skb->rbnode;
+	__unsafe {
+		node = &tp->ooo_last_skb->rbnode;
 
-	do {
-		struct sk_buff *skb = rb_to_skb(node);
+		do {
+			struct sk_buff *skb = rb_to_skb(node);
 
-		/* If incoming skb would land last in ofo queue, stop pruning. */
-		if (after(TCP_SKB_CB(in_skb)->seq, TCP_SKB_CB(skb)->seq))
-			break;
-		pruned = true;
-		prev = rb_prev(node);
-		rb_erase(node, &tp->out_of_order_queue);
-		goal -= skb->truesize;
-		tcp_drop_reason(sk, skb, SKB_DROP_REASON_TCP_OFO_QUEUE_PRUNE);
-		tp->ooo_last_skb = rb_to_skb(prev);
-		if (!prev || goal <= 0) {
-			if (tcp_can_ingest(sk, in_skb) &&
-			    !tcp_under_memory_pressure(sk))
+			/* If incoming skb would land last in ofo queue, stop pruning. */
+			if (after(TCP_SKB_CB(in_skb)->seq, TCP_SKB_CB(skb)->seq))
 				break;
-			goal = sk->sk_rcvbuf >> 3;
-		}
-		node = prev;
-	} while (node);
+			pruned = true;
+			prev = rb_prev(node);
+			rb_erase(node, &tp->out_of_order_queue);
+			goal -= skb->truesize;
+			tcp_drop_reason(sk, skb, SKB_DROP_REASON_TCP_OFO_QUEUE_PRUNE);
+			tp->ooo_last_skb = rb_to_skb(prev);
+			if (!prev || goal <= 0) {
+				if (tcp_can_ingest(sk, in_skb) &&
+				    !tcp_under_memory_pressure(sk))
+					break;
+				goal = sk->sk_rcvbuf >> 3;
+			}
+			node = prev;
+		} while (node);
+	}
 
 	if (pruned) {
 		NET_INC_STATS(sock_net(sk), LINUX_MIB_OFOPRUNED);
@@ -6101,11 +6394,13 @@ static int tcp_prune_queue(struct sock *sk, const struct sk_buff *in_skb)
 		tp->rcv_collapse_credit = 0;
 
 		tcp_collapse_ofo_queue(sk);
-		if (!skb_queue_empty(&sk->sk_receive_queue))
-			tcp_collapse(sk, &sk->sk_receive_queue, NULL,
-				     skb_peek(&sk->sk_receive_queue),
-				     NULL,
-				     tp->copied_seq, tp->rcv_nxt);
+		__unsafe {
+			if (!skb_queue_empty(&sk->sk_receive_queue))
+				tcp_collapse(sk, &sk->sk_receive_queue, NULL,
+					     skb_peek(&sk->sk_receive_queue),
+					     NULL,
+					     tp->copied_seq, tp->rcv_nxt);
+		}
 
 		if (tcp_can_ingest(sk, in_skb))
 			return 0;
@@ -6360,9 +6655,11 @@ static void tcp_check_urg(struct sock *sk, const struct tcphdr *th)
 	    !sock_flag(sk, SOCK_URGINLINE) && tp->copied_seq != tp->rcv_nxt) {
 		struct sk_buff *skb = skb_peek(&sk->sk_receive_queue);
 		tp->copied_seq++;
-		if (skb && !before(tp->copied_seq, TCP_SKB_CB(skb)->end_seq)) {
-			__skb_unlink(skb, &sk->sk_receive_queue);
-			__kfree_skb(skb);
+		__unsafe {
+			if (skb && !before(tp->copied_seq, TCP_SKB_CB(skb)->end_seq)) {
+				__skb_unlink(skb, &sk->sk_receive_queue);
+				__kfree_skb(skb);
+			}
 		}
 	}
 
@@ -6411,9 +6708,11 @@ static bool tcp_reset_check(const struct sock *sk, const struct sk_buff *skb)
 {
 	const struct tcp_sock *tp = tcp_sk(sk);
 
-	return unlikely(TCP_SKB_CB(skb)->seq == (tp->rcv_nxt - 1) &&
-			(1 << sk->sk_state) & (TCPF_CLOSE_WAIT | TCPF_LAST_ACK |
-					       TCPF_CLOSING));
+	__unsafe {
+		return unlikely(TCP_SKB_CB(skb)->seq == (tp->rcv_nxt - 1) &&
+				(1 << sk->sk_state) & (TCPF_CLOSE_WAIT | TCPF_LAST_ACK |
+						       TCPF_CLOSING));
+	}
 }
 
 /* Does PAWS and seqno based validation of an incoming segment, flags will
@@ -6457,8 +6756,10 @@ static bool tcp_validate_incoming(struct sock *sk, struct sk_buff *skb,
 
 step1:
 	/* Step 1: check sequence number */
-	reason = tcp_sequence(sk, TCP_SKB_CB(skb)->seq,
-			      TCP_SKB_CB(skb)->end_seq, th);
+	__unsafe {
+		reason = tcp_sequence(sk, TCP_SKB_CB(skb)->seq,
+				      TCP_SKB_CB(skb)->end_seq, th);
+	}
 	if (reason) {
 		/* RFC793, page 37: "In all states except SYN-SENT, all reset
 		 * (RST) segments are validated by checking their SEQ-fields."
@@ -6495,9 +6796,11 @@ step1:
 		 * else
 		 *     Send a challenge ACK
 		 */
-		if (TCP_SKB_CB(skb)->seq == tp->rcv_nxt ||
-		    tcp_reset_check(sk, skb))
-			goto reset;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->seq == tp->rcv_nxt ||
+			    tcp_reset_check(sk, skb))
+				goto reset;
+		}
 
 		if (tcp_is_sack(tp) && tp->rx_opt.num_sacks > 0) {
 			struct tcp_sack_block *sp = &tp->selective_acks[0];
@@ -6511,8 +6814,10 @@ step1:
 					sp[this_sack].end_seq : max_sack;
 			}
 
-			if (TCP_SKB_CB(skb)->seq == max_sack)
-				goto reset;
+			__unsafe {
+				if (TCP_SKB_CB(skb)->seq == max_sack)
+					goto reset;
+			}
 		}
 
 		/* Disable TFO if RST is out-of-order
@@ -6535,8 +6840,10 @@ step1:
 	if (th->syn) {
 		if (tcp_ecn_mode_accecn(tp)) {
 			accecn_reflector = true;
-			tp->syn_ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
-					  INET_ECN_MASK;
+			__unsafe {
+				tp->syn_ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
+						  INET_ECN_MASK;
+			}
 			if (tp->rx_opt.accecn &&
 			    tp->saw_accecn_opt < TCP_ACCECN_OPT_COUNTER_SEEN) {
 				u8 saw_opt = tcp_accecn_option_init(skb, tp->rx_opt.accecn);
@@ -6545,11 +6852,13 @@ step1:
 				tcp_accecn_opt_demand_min(sk, 1);
 			}
 		}
-		if (sk->sk_state == TCP_SYN_RECV && sk->sk_socket && th->ack &&
-		    TCP_SKB_CB(skb)->seq + 1 == TCP_SKB_CB(skb)->end_seq &&
-		    TCP_SKB_CB(skb)->seq + 1 == tp->rcv_nxt &&
-		    TCP_SKB_CB(skb)->ack_seq == tp->snd_nxt)
-			goto pass;
+		__unsafe {
+			if (sk->sk_state == TCP_SYN_RECV && sk->sk_socket && th->ack &&
+			    TCP_SKB_CB(skb)->seq + 1 == TCP_SKB_CB(skb)->end_seq &&
+			    TCP_SKB_CB(skb)->seq + 1 == tp->rcv_nxt &&
+			    TCP_SKB_CB(skb)->ack_seq == tp->snd_nxt)
+				goto pass;
+		}
 syn_challenge:
 		if (syn_inerr)
 			TCP_INC_STATS(sock_net(sk), TCP_MIB_INERRS);
@@ -6602,7 +6911,9 @@ reset:
 void tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
 {
 	enum skb_drop_reason reason = SKB_DROP_REASON_NOT_SPECIFIED;
-	const struct tcphdr *th = (const struct tcphdr *)skb->data;
+	const struct tcphdr *th;
+
+	__unsafe { th = (const struct tcphdr *)skb->data; }
 	struct tcp_sock *tp = tcp_sk(sk);
 	unsigned int len = skb->len;
 
@@ -6639,40 +6950,84 @@ void tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
 	 *	PSH flag is ignored.
 	 */
 
-	if ((tcp_flag_word(th) & TCP_HP_BITS) == tp->pred_flags &&
-	    TCP_SKB_CB(skb)->seq == tp->rcv_nxt &&
-	    between(TCP_SKB_CB(skb)->ack_seq, tp->snd_una, tp->snd_nxt)) {
-		int tcp_header_len = tp->tcp_header_len;
-		s32 delta = 0;
-		int flag = 0;
+	__unsafe {
+		if ((tcp_flag_word(th) & TCP_HP_BITS) == tp->pred_flags &&
+		    TCP_SKB_CB(skb)->seq == tp->rcv_nxt &&
+		    between(TCP_SKB_CB(skb)->ack_seq, tp->snd_una, tp->snd_nxt)) {
+			int tcp_header_len = tp->tcp_header_len;
+			s32 delta = 0;
+			int flag = 0;
 
-		/* Timestamp header prediction: tcp_header_len
-		 * is automatically equal to th->doff*4 due to pred_flags
-		 * match.
-		 */
-
-		/* Check timestamp */
-		if (tcp_header_len == sizeof(struct tcphdr) + TCPOLEN_TSTAMP_ALIGNED) {
-			/* No? Slow path! */
-			if (!tcp_parse_aligned_timestamp(tp, th))
-				goto slow_path;
-
-			delta = tp->rx_opt.rcv_tsval -
-				tp->rx_opt.ts_recent;
-			/* If PAWS failed, check it more carefully in slow path */
-			if (delta < 0)
-				goto slow_path;
-
-			/* DO NOT update ts_recent here, if checksum fails
-			 * and timestamp was corrupted part, it will result
-			 * in a hung connection since we will drop all
-			 * future packets due to the PAWS test.
+			/* Timestamp header prediction: tcp_header_len
+			 * is automatically equal to th->doff*4 due to pred_flags
+			 * match.
 			 */
-		}
 
-		if (len <= tcp_header_len) {
-			/* Bulk data transfer: sender */
-			if (len == tcp_header_len) {
+			/* Check timestamp */
+			if (tcp_header_len == sizeof(struct tcphdr) + TCPOLEN_TSTAMP_ALIGNED) {
+				/* No? Slow path! */
+				if (!tcp_parse_aligned_timestamp(tp, th))
+					goto slow_path;
+
+				delta = tp->rx_opt.rcv_tsval -
+					tp->rx_opt.ts_recent;
+				/* If PAWS failed, check it more carefully in slow path */
+				if (delta < 0)
+					goto slow_path;
+
+				/* DO NOT update ts_recent here, if checksum fails
+				 * and timestamp was corrupted part, it will result
+				 * in a hung connection since we will drop all
+				 * future packets due to the PAWS test.
+				 */
+			}
+
+			if (len <= tcp_header_len) {
+				/* Bulk data transfer: sender */
+				if (len == tcp_header_len) {
+					/* Predicted packet is in window by definition.
+					 * seq == rcv_nxt and rcv_wup <= rcv_nxt.
+					 * Hence, check seq<=rcv_wup reduces to:
+					 */
+					if (tcp_header_len ==
+					    (sizeof(struct tcphdr) + TCPOLEN_TSTAMP_ALIGNED) &&
+					    tp->rcv_nxt == tp->rcv_wup)
+						flag |= __tcp_replace_ts_recent(tp,
+										delta);
+
+					tcp_ecn_received_counters(sk, skb, 0);
+
+					/* We know that such packets are checksummed
+					 * on entry.
+					 */
+					tcp_ack(sk, skb, flag);
+					__kfree_skb(skb);
+					tcp_data_snd_check(sk);
+					/* When receiving pure ack in fast path, update
+					 * last ts ecr directly instead of calling
+					 * tcp_rcv_rtt_measure_ts()
+					 */
+					tp->rcv_rtt_last_tsecr = tp->rx_opt.rcv_tsecr;
+					return;
+				} else { /* Header too small */
+					reason = SKB_DROP_REASON_PKT_TOO_SMALL;
+					TCP_INC_STATS(sock_net(sk), TCP_MIB_INERRS);
+					goto discard;
+				}
+			} else {
+				int eaten = 0;
+				bool fragstolen = false;
+
+				if (tcp_checksum_complete(skb))
+					goto csum_error;
+
+				if (after(TCP_SKB_CB(skb)->end_seq,
+					  tp->rcv_nxt + tcp_receive_window(tp)))
+					goto validate;
+
+				if ((int)skb->truesize > sk->sk_forward_alloc)
+					goto step5;
+
 				/* Predicted packet is in window by definition.
 				 * seq == rcv_nxt and rcv_wup <= rcv_nxt.
 				 * Hence, check seq<=rcv_wup reduces to:
@@ -6683,78 +7038,36 @@ void tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
 					flag |= __tcp_replace_ts_recent(tp,
 									delta);
 
-				tcp_ecn_received_counters(sk, skb, 0);
+				tcp_rcv_rtt_measure_ts(sk, skb);
 
-				/* We know that such packets are checksummed
-				 * on entry.
-				 */
-				tcp_ack(sk, skb, flag);
-				__kfree_skb(skb);
-				tcp_data_snd_check(sk);
-				/* When receiving pure ack in fast path, update
-				 * last ts ecr directly instead of calling
-				 * tcp_rcv_rtt_measure_ts()
-				 */
-				tp->rcv_rtt_last_tsecr = tp->rx_opt.rcv_tsecr;
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPHPHITS);
+
+				/* Bulk data transfer: receiver */
+				tcp_cleanup_skb(skb);
+				__skb_pull(skb, tcp_header_len);
+				tcp_ecn_received_counters(sk, skb,
+							  len - tcp_header_len);
+				eaten = tcp_queue_rcv(sk, skb, &fragstolen);
+
+				tcp_event_data_recv(sk, skb);
+
+				if (TCP_SKB_CB(skb)->ack_seq != tp->snd_una) {
+					/* Well, only one small jumplet in fast path... */
+					tcp_ack(sk, skb, flag | FLAG_DATA);
+					tcp_data_snd_check(sk);
+					if (!inet_csk_ack_scheduled(sk))
+						goto no_ack;
+				} else {
+					tcp_update_wl(tp, TCP_SKB_CB(skb)->seq);
+				}
+
+				__tcp_ack_snd_check(sk, 0);
+		no_ack:
+				if (eaten)
+					kfree_skb_partial(skb, fragstolen);
+				tcp_data_ready(sk);
 				return;
-			} else { /* Header too small */
-				reason = SKB_DROP_REASON_PKT_TOO_SMALL;
-				TCP_INC_STATS(sock_net(sk), TCP_MIB_INERRS);
-				goto discard;
 			}
-		} else {
-			int eaten = 0;
-			bool fragstolen = false;
-
-			if (tcp_checksum_complete(skb))
-				goto csum_error;
-
-			if (after(TCP_SKB_CB(skb)->end_seq,
-				  tp->rcv_nxt + tcp_receive_window(tp)))
-				goto validate;
-
-			if ((int)skb->truesize > sk->sk_forward_alloc)
-				goto step5;
-
-			/* Predicted packet is in window by definition.
-			 * seq == rcv_nxt and rcv_wup <= rcv_nxt.
-			 * Hence, check seq<=rcv_wup reduces to:
-			 */
-			if (tcp_header_len ==
-			    (sizeof(struct tcphdr) + TCPOLEN_TSTAMP_ALIGNED) &&
-			    tp->rcv_nxt == tp->rcv_wup)
-				flag |= __tcp_replace_ts_recent(tp,
-								delta);
-
-			tcp_rcv_rtt_measure_ts(sk, skb);
-
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPHPHITS);
-
-			/* Bulk data transfer: receiver */
-			tcp_cleanup_skb(skb);
-			__skb_pull(skb, tcp_header_len);
-			tcp_ecn_received_counters(sk, skb,
-						  len - tcp_header_len);
-			eaten = tcp_queue_rcv(sk, skb, &fragstolen);
-
-			tcp_event_data_recv(sk, skb);
-
-			if (TCP_SKB_CB(skb)->ack_seq != tp->snd_una) {
-				/* Well, only one small jumplet in fast path... */
-				tcp_ack(sk, skb, flag | FLAG_DATA);
-				tcp_data_snd_check(sk);
-				if (!inet_csk_ack_scheduled(sk))
-					goto no_ack;
-			} else {
-				tcp_update_wl(tp, TCP_SKB_CB(skb)->seq);
-			}
-
-			__tcp_ack_snd_check(sk, 0);
-no_ack:
-			if (eaten)
-				kfree_skb_partial(skb, fragstolen);
-			tcp_data_ready(sk);
-			return;
 		}
 	}
 
@@ -6881,7 +7194,9 @@ static bool tcp_rcv_fastopen_synack(struct sock *sk, struct sk_buff *synack,
 		/* Get original SYNACK MSS value if user MSS sets mss_clamp */
 		tcp_clear_options(&opt);
 		opt.user_mss = opt.mss_clamp = 0;
-		tcp_parse_options(sock_net(sk), synack, &opt, 0, NULL);
+		__unsafe {
+			tcp_parse_options(sock_net(sk), synack, &opt, 0, NULL);
+		}
 		mss = opt.mss_clamp;
 	}
 
@@ -6910,8 +7225,10 @@ static bool tcp_rcv_fastopen_synack(struct sock *sk, struct sk_buff *synack,
 			tp->fastopen_client_fail = TFO_SYN_RETRANSMITTED;
 		else
 			tp->fastopen_client_fail = TFO_DATA_NOT_ACKED;
-		skb_rbtree_walk_from(data)
-			 tcp_mark_skb_lost(sk, data);
+		__unsafe {
+			skb_rbtree_walk_from(data)
+				 tcp_mark_skb_lost(sk, data);
+		}
 		tcp_non_congestion_loss_retransmit(sk);
 		NET_INC_STATS(sock_net(sk),
 				LINUX_MIB_TCPFASTOPENACTIVEFAIL);
@@ -6978,14 +7295,16 @@ static int tcp_rcv_synsent_state_process(struct sock *sk, struct sk_buff *skb,
 		 *        a reset (unless the RST bit is set, if so drop
 		 *        the segment and return)"
 		 */
-		if (!after(TCP_SKB_CB(skb)->ack_seq, tp->snd_una) ||
-		    after(TCP_SKB_CB(skb)->ack_seq, tp->snd_nxt)) {
-			/* Previous FIN/ACK or RST/ACK might be ignored. */
-			if (icsk->icsk_retransmits == 0)
-				tcp_reset_xmit_timer(sk, ICSK_TIME_RETRANS,
-						     TCP_TIMEOUT_MIN, false);
-			SKB_DR_SET(reason, TCP_INVALID_ACK_SEQUENCE);
-			goto reset_and_undo;
+		__unsafe {
+			if (!after(TCP_SKB_CB(skb)->ack_seq, tp->snd_una) ||
+			    after(TCP_SKB_CB(skb)->ack_seq, tp->snd_nxt)) {
+				/* Previous FIN/ACK or RST/ACK might be ignored. */
+				if (icsk->icsk_retransmits == 0)
+					tcp_reset_xmit_timer(sk, ICSK_TIME_RETRANS,
+							     TCP_TIMEOUT_MIN, false);
+				SKB_DR_SET(reason, TCP_INVALID_ACK_SEQUENCE);
+				goto reset_and_undo;
+			}
 		}
 
 		if (tp->rx_opt.saw_tstamp && tp->rx_opt.rcv_tsecr &&
@@ -7030,19 +7349,25 @@ consume:
 		 *    state to ESTABLISHED..."
 		 */
 
-		if (tcp_ecn_mode_any(tp))
-			tcp_ecn_rcv_synack(sk, skb, th,
-					   TCP_SKB_CB(skb)->ip_dsfield);
+		__unsafe {
+			if (tcp_ecn_mode_any(tp))
+				tcp_ecn_rcv_synack(sk, skb, th,
+						   TCP_SKB_CB(skb)->ip_dsfield);
+		}
 
-		tcp_init_wl(tp, TCP_SKB_CB(skb)->seq);
+		__unsafe {
+			tcp_init_wl(tp, TCP_SKB_CB(skb)->seq);
+		}
 		tcp_try_undo_spurious_syn(sk);
 		tcp_ack(sk, skb, FLAG_SLOWPATH);
 
 		/* Ok.. it's good. Set up sequence numbers and
 		 * move to established.
 		 */
-		WRITE_ONCE(tp->rcv_nxt, TCP_SKB_CB(skb)->seq + 1);
-		tp->rcv_wup = TCP_SKB_CB(skb)->seq + 1;
+		__unsafe {
+			WRITE_ONCE(tp->rcv_nxt, TCP_SKB_CB(skb)->seq + 1);
+			tp->rcv_wup = TCP_SKB_CB(skb)->seq + 1;
+		}
 		tp->rcv_mwnd_seq = tp->rcv_wup + tp->rcv_wnd;
 
 		/* RFC1323: The window in SYN & SYN/ACK segments is
@@ -7153,16 +7478,20 @@ consume:
 			tp->tcp_header_len = sizeof(struct tcphdr);
 		}
 
-		WRITE_ONCE(tp->rcv_nxt, TCP_SKB_CB(skb)->seq + 1);
-		WRITE_ONCE(tp->copied_seq, tp->rcv_nxt);
-		tp->rcv_wup = TCP_SKB_CB(skb)->seq + 1;
+		__unsafe {
+			WRITE_ONCE(tp->rcv_nxt, TCP_SKB_CB(skb)->seq + 1);
+			WRITE_ONCE(tp->copied_seq, tp->rcv_nxt);
+			tp->rcv_wup = TCP_SKB_CB(skb)->seq + 1;
+		}
 		tp->rcv_mwnd_seq = tp->rcv_wup + tp->rcv_wnd;
 
 		/* RFC1323: The window in SYN & SYN/ACK segments is
 		 * never scaled.
 		 */
 		tp->snd_wnd    = ntohs(th->window);
-		tp->snd_wl1    = TCP_SKB_CB(skb)->seq;
+		__unsafe {
+			tp->snd_wl1    = TCP_SKB_CB(skb)->seq;
+		}
 		tp->max_window = tp->snd_wnd;
 
 		tcp_ecn_rcv_syn(sk, th, skb);
@@ -7234,7 +7563,9 @@ static void tcp_rcv_synrecv_state_fastopen(struct sock *sk)
 	 */
 	req = rcu_dereference_protected(tp->fastopen_rsk,
 					lockdep_sock_is_held(sk));
-	reqsk_fastopen_remove(sk, req, false);
+	__unsafe {
+		reqsk_fastopen_remove(sk, req, false);
+	}
 
 	/* Re-arm the timer because data may have been sent out.
 	 * This is similar to the regular data transmission case
@@ -7387,12 +7718,25 @@ tcp_rcv_state_process(struct sock *sk, struct sk_buff *skb)
 		if (sk->sk_socket)
 			sk_wake_async(sk, SOCK_WAKE_IO, POLL_OUT);
 
-		WRITE_ONCE(tp->snd_una, TCP_SKB_CB(skb)->ack_seq);
-		tp->snd_wnd = ntohs(th->window) << tp->rx_opt.snd_wscale;
-		tcp_init_wl(tp, TCP_SKB_CB(skb)->seq);
+		__unsafe {
+			WRITE_ONCE(tp->snd_una, TCP_SKB_CB(skb)->ack_seq);
+			tp->snd_wnd = ntohs(th->window) << tp->rx_opt.snd_wscale;
+			tcp_init_wl(tp, TCP_SKB_CB(skb)->seq);
+		}
 
-		if (!inet_csk(sk)->icsk_ca_ops->cong_control)
-			tcp_update_pacing_rate(sk);
+		{
+			void (*__safec_nullable cc_fn)(struct sock *sk, u32 ack,
+						       int flag,
+						       const struct rate_sample *rs);
+
+#ifdef __SAFE_C__
+			__unsafe { cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control; }
+#else
+			cc_fn = inet_csk(sk)->icsk_ca_ops->cong_control;
+#endif
+			if (!cc_fn)
+				tcp_update_pacing_rate(sk);
+		}
 
 		/* Prevent spurious tcp_cwnd_restart() on first data packet */
 		tp->lsndtime = tcp_jiffies32;
@@ -7431,14 +7775,16 @@ tcp_rcv_state_process(struct sock *sk, struct sk_buff *skb)
 			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPABORTONDATA);
 			return SKB_DROP_REASON_TCP_ABORT_ON_DATA;
 		}
-		if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
-		    after(TCP_SKB_CB(skb)->end_seq - th->fin, tp->rcv_nxt)) {
-			/* Receive out of order FIN after close() */
-			if (tp->syn_fastopen && th->fin)
-				tcp_fastopen_active_disable(sk);
-			tcp_done(sk);
-			NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPABORTONDATA);
-			return SKB_DROP_REASON_TCP_ABORT_ON_DATA;
+		__unsafe {
+			if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
+			    after(TCP_SKB_CB(skb)->end_seq - th->fin, tp->rcv_nxt)) {
+				/* Receive out of order FIN after close() */
+				if (tp->syn_fastopen && th->fin)
+					tcp_fastopen_active_disable(sk);
+				tcp_done(sk);
+				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPABORTONDATA);
+				return SKB_DROP_REASON_TCP_ABORT_ON_DATA;
+			}
 		}
 
 		tmo = tcp_fin_time(sk);
@@ -7483,13 +7829,15 @@ tcp_rcv_state_process(struct sock *sk, struct sk_buff *skb)
 	case TCP_CLOSE_WAIT:
 	case TCP_CLOSING:
 	case TCP_LAST_ACK:
-		if (!before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
-			/* If a subflow has been reset, the packet should not
-			 * continue to be processed, drop the packet.
-			 */
-			if (sk_is_mptcp(sk) && !mptcp_incoming_options(sk, skb))
-				goto discard;
-			break;
+		__unsafe {
+			if (!before(TCP_SKB_CB(skb)->seq, tp->rcv_nxt)) {
+				/* If a subflow has been reset, the packet should not
+				 * continue to be processed, drop the packet.
+				 */
+				if (sk_is_mptcp(sk) && !mptcp_incoming_options(sk, skb))
+					goto discard;
+				break;
+			}
 		}
 		fallthrough;
 	case TCP_FIN_WAIT1:
@@ -7499,11 +7847,13 @@ tcp_rcv_state_process(struct sock *sk, struct sk_buff *skb)
 		 * BSD 4.4 also does reset.
 		 */
 		if (sk->sk_shutdown & RCV_SHUTDOWN) {
-			if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
-			    after(TCP_SKB_CB(skb)->end_seq - th->fin, tp->rcv_nxt)) {
-				NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPABORTONDATA);
-				tcp_reset(sk, skb);
-				return SKB_DROP_REASON_TCP_ABORT_ON_DATA;
+			__unsafe {
+				if (TCP_SKB_CB(skb)->end_seq != TCP_SKB_CB(skb)->seq &&
+				    after(TCP_SKB_CB(skb)->end_seq - th->fin, tp->rcv_nxt)) {
+					NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPABORTONDATA);
+					tcp_reset(sk, skb);
+					return SKB_DROP_REASON_TCP_ABORT_ON_DATA;
+				}
 			}
 		}
 		fallthrough;
@@ -7535,8 +7885,10 @@ static inline void pr_drop_req(struct request_sock *req, __u16 port, int family)
 	struct inet_request_sock *ireq = inet_rsk(req);
 
 	if (family == AF_INET)
-		net_dbg_ratelimited("drop open request from %pI4/%u\n",
-				    &ireq->ir_rmt_addr, port);
+		__unsafe {
+			net_dbg_ratelimited("drop open request from %pI4/%u\n",
+					    &ireq->ir_rmt_addr, port);
+		}
 #if IS_ENABLED(CONFIG_IPV6)
 	else if (family == AF_INET6)
 		net_dbg_ratelimited("drop open request from %pI6/%u\n",
@@ -7577,23 +7929,29 @@ static void tcp_ecn_create_request(struct request_sock *req,
 	     tcp_ca_needs_accecn(listen_sk))) {
 		inet_rsk(req)->ecn_ok = 1;
 		tcp_rsk(req)->accecn_ok = 1;
-		tcp_rsk(req)->syn_ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
-					    INET_ECN_MASK;
+		__unsafe {
+			tcp_rsk(req)->syn_ect_rcv = TCP_SKB_CB(skb)->ip_dsfield &
+						    INET_ECN_MASK;
+		}
 		return;
 	}
 
 	if (!th_ecn)
 		return;
 
-	ect = !INET_ECN_is_not_ect(TCP_SKB_CB(skb)->ip_dsfield);
+	__unsafe {
+		ect = !INET_ECN_is_not_ect(TCP_SKB_CB(skb)->ip_dsfield);
+	}
 	ecn_ok_dst = dst_feature(dst, DST_FEATURE_ECN_MASK);
 	ecn_ok = READ_ONCE(net->ipv4.sysctl_tcp_ecn) || ecn_ok_dst;
 
-	if (((!ect || th->res1 || th->ae) && ecn_ok) ||
-	    tcp_ca_needs_ecn(listen_sk) ||
-	    (ecn_ok_dst & DST_FEATURE_ECN_CA) ||
-	    tcp_bpf_ca_needs_ecn((struct sock *)req))
-		inet_rsk(req)->ecn_ok = 1;
+	__unsafe {
+		if (((!ect || th->res1 || th->ae) && ecn_ok) ||
+		    tcp_ca_needs_ecn(listen_sk) ||
+		    (ecn_ok_dst & DST_FEATURE_ECN_CA) ||
+		    tcp_bpf_ca_needs_ecn((struct sock *)req))
+			inet_rsk(req)->ecn_ok = 1;
+	}
 }
 
 static void tcp_openreq_init(struct request_sock *req,
@@ -7603,8 +7961,10 @@ static void tcp_openreq_init(struct request_sock *req,
 	struct inet_request_sock *ireq = inet_rsk(req);
 
 	req->rsk_rcv_wnd = 0;		/* So that tcp_send_synack() knows! */
-	tcp_rsk(req)->rcv_isn = TCP_SKB_CB(skb)->seq;
-	tcp_rsk(req)->rcv_nxt = TCP_SKB_CB(skb)->seq + 1;
+	__unsafe {
+		tcp_rsk(req)->rcv_isn = TCP_SKB_CB(skb)->seq;
+		tcp_rsk(req)->rcv_nxt = TCP_SKB_CB(skb)->seq + 1;
+	}
 	tcp_rsk(req)->snt_synack = 0;
 	tcp_rsk(req)->snt_tsval_first = 0;
 	tcp_rsk(req)->last_oow_ack_time = 0;
@@ -7659,9 +8019,11 @@ static bool tcp_syn_flood_action(struct sock *sk, const char *proto)
 					proto, inet6_rcv_saddr(sk),
 					sk->sk_num, msg);
 		} else {
-			net_info_ratelimited("%s: Possible SYN flooding on port %pI4:%u. %s.\n",
-					proto, &sk->sk_rcv_saddr,
-					sk->sk_num, msg);
+			__unsafe {
+				net_info_ratelimited("%s: Possible SYN flooding on port %pI4:%u. %s.\n",
+						proto, &sk->sk_rcv_saddr,
+						sk->sk_num, msg);
+			}
 		}
 	}
 
@@ -7676,7 +8038,7 @@ static void tcp_reqsk_record_syn(const struct sock *sk,
 		u32 len = skb_network_header_len(skb) + tcp_hdrlen(skb);
 		struct saved_syn *saved_syn;
 		u32 mac_hdrlen;
-		void *base;
+		void *__single base;
 
 		if (tcp_sk(sk)->save_syn == 2) {  /* Save full header. */
 			base = skb_mac_header(skb);
@@ -7687,13 +8049,15 @@ static void tcp_reqsk_record_syn(const struct sock *sk,
 			mac_hdrlen = 0;
 		}
 
-		saved_syn = kmalloc_flex(*saved_syn, data, len, GFP_ATOMIC);
-		if (saved_syn) {
-			saved_syn->mac_hdrlen = mac_hdrlen;
-			saved_syn->network_hdrlen = skb_network_header_len(skb);
-			saved_syn->tcp_hdrlen = tcp_hdrlen(skb);
-			memcpy(saved_syn->data, base, len);
-			RCU_INIT_POINTER(req->saved_syn, saved_syn);
+		__unsafe {
+			saved_syn = kmalloc_flex(*saved_syn, data, len, GFP_ATOMIC);
+			if (saved_syn) {
+				saved_syn->mac_hdrlen = mac_hdrlen;
+				saved_syn->network_hdrlen = skb_network_header_len(skb);
+				saved_syn->tcp_hdrlen = tcp_hdrlen(skb);
+				memcpy(saved_syn->data, base, len);
+				RCU_INIT_POINTER(req->saved_syn, saved_syn);
+			}
 		}
 	}
 }
@@ -7712,8 +8076,10 @@ u16 tcp_get_syncookie_mss(struct request_sock_ops *rsk_ops,
 	    !inet_csk_reqsk_queue_is_full(sk))
 		return 0;
 
-	if (!tcp_syn_flood_action(sk, rsk_ops->slab_name))
-		return 0;
+	__unsafe {
+		if (!tcp_syn_flood_action(sk, rsk_ops->slab_name))
+			return 0;
+	}
 
 	if (sk_acceptq_is_full(sk)) {
 		NET_INC_STATS(sock_net(sk), LINUX_MIB_LISTENOVERFLOWS);
@@ -7732,7 +8098,9 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 		     struct sock *sk, struct sk_buff *skb)
 {
 	struct tcp_fastopen_cookie foc = { .len = -1 };
-	u32 isn = TCP_SKB_CB(skb)->tcp_tw_isn;
+	u32 isn;
+
+	__unsafe { isn = TCP_SKB_CB(skb)->tcp_tw_isn; }
 	struct tcp_options_received tmp_opt;
 	const struct tcp_sock *tp = tcp_sk(sk);
 	struct net *net = sock_net(sk);
@@ -7756,8 +8124,10 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 		syncookies = READ_ONCE(net->ipv4.sysctl_tcp_syncookies);
 
 		if (syncookies == 2 || inet_csk_reqsk_queue_is_full(sk)) {
-			want_cookie = tcp_syn_flood_action(sk,
-							   rsk_ops->slab_name);
+			__unsafe {
+				want_cookie = tcp_syn_flood_action(sk,
+								   rsk_ops->slab_name);
+			}
 			if (!want_cookie)
 				goto drop;
 		}
@@ -7784,8 +8154,10 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 	tcp_clear_options(&tmp_opt);
 	tmp_opt.mss_clamp = af_ops->mss_clamp;
 	tmp_opt.user_mss  = READ_ONCE(tp->rx_opt.user_mss);
-	tcp_parse_options(sock_net(sk), skb, &tmp_opt, 0,
-			  want_cookie ? NULL : &foc);
+	__unsafe {
+		tcp_parse_options(sock_net(sk), skb, &tmp_opt, 0,
+				  want_cookie ? NULL : &foc);
+	}
 
 	if (want_cookie && !tmp_opt.saw_tstamp)
 		tcp_clear_options(&tmp_opt);
@@ -7826,20 +8198,22 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 		int max_syn_backlog = READ_ONCE(net->ipv4.sysctl_max_syn_backlog);
 
 		/* Kill the following clause, if you dislike this way. */
-		if (!syncookies &&
-		    (max_syn_backlog - inet_csk_reqsk_queue_len(sk) <
-		     (max_syn_backlog >> 2)) &&
-		    !tcp_peer_is_proven(req, dst)) {
-			/* Without syncookies last quarter of
-			 * backlog is filled with destinations,
-			 * proven to be alive.
-			 * It means that we continue to communicate
-			 * to destinations, already remembered
-			 * to the moment of synflood.
-			 */
-			pr_drop_req(req, ntohs(tcp_hdr(skb)->source),
-				    rsk_ops->family);
-			goto drop_and_release;
+		__unsafe {
+			if (!syncookies &&
+			    (max_syn_backlog - inet_csk_reqsk_queue_len(sk) <
+			     (max_syn_backlog >> 2)) &&
+			    !tcp_peer_is_proven(req, dst)) {
+				/* Without syncookies last quarter of
+				 * backlog is filled with destinations,
+				 * proven to be alive.
+				 * It means that we continue to communicate
+				 * to destinations, already remembered
+				 * to the moment of synflood.
+				 */
+				pr_drop_req(req, ntohs(tcp_hdr(skb)->source),
+					    rsk_ops->family);
+				goto drop_and_release;
+			}
 		}
 
 		isn = st.seq;
@@ -7866,7 +8240,9 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 	}
 #endif
 	tcp_rsk(req)->snt_isn = isn;
-	tcp_rsk(req)->syn_tos = TCP_SKB_CB(skb)->ip_dsfield;
+	__unsafe {
+		tcp_rsk(req)->syn_tos = TCP_SKB_CB(skb)->ip_dsfield;
+	}
 	tcp_openreq_init_rwin(req, sk, dst);
 	sk_rx_queue_set(req_to_sk(req), skb);
 	if (!want_cookie) {
@@ -7878,14 +8254,18 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 				    &foc, TCP_SYNACK_FASTOPEN, skb);
 		/* Add the child socket directly into the accept queue */
 		if (!inet_csk_reqsk_queue_add(sk, req, fastopen_sk)) {
-			bh_unlock_sock(fastopen_sk);
+			__unsafe {
+				bh_unlock_sock(fastopen_sk);
+			}
 			sock_put(fastopen_sk);
 			/* tcp_disconnect() already dropped one reqsk ref. */
 			reqsk_put(req);
 			goto drop;
 		}
 		READ_ONCE(sk->sk_data_ready)(sk);
-		bh_unlock_sock(fastopen_sk);
+		__unsafe {
+			bh_unlock_sock(fastopen_sk);
+		}
 		sock_put(fastopen_sk);
 	} else {
 		tcp_rsk(req)->tfo_listener = false;

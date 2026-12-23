@@ -155,10 +155,29 @@ __pcpu_base_addr_set(void *base)
 			 __pcpu_base_addr_ul() -			\
 			 (unsigned long)__per_cpu_start)
 #endif
+#ifdef __SAFE_C__
+__unsafe static __always_inline size_t __pcpu_static_size(void)
+{
+	return (unsigned long)__per_cpu_end - (unsigned long)__per_cpu_start;
+}
+
+__unsafe static __always_inline void __percpu *__single __pcpu_base_single(void)
+{
+	return __unsafe_forge_single(void __percpu *,
+				     __addr_to_pcpu_ptr(__pcpu_base_addr_get()));
+}
+#endif
 #else	/* CONFIG_SMP */
 /* on UP, it's always identity mapped */
 #define __addr_to_pcpu_ptr(addr)	(void __percpu *)(addr)
 #define __pcpu_ptr_to_addr(ptr)		(void __force *)(ptr)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __percpu *__single __pcpu_base_single(void)
+{
+	return __unsafe_forge_single(void __percpu *,
+				     __addr_to_pcpu_ptr(__pcpu_base_addr_get()));
+}
+#endif
 #endif	/* CONFIG_SMP */
 
 __unsafe static int pcpu_unit_pages __ro_after_init;
@@ -2120,7 +2139,7 @@ static void pcpu_post_unmap_tlb_flush(struct pcpu_chunk *chunk,
 				      int page_start, int page_end);
 __unsafe static struct pcpu_chunk *__safec_nullable pcpu_create_chunk(gfp_t gfp);
 __unsafe static void pcpu_destroy_chunk(struct pcpu_chunk *chunk);
-__unsafe static struct page *pcpu_addr_to_page(void *addr);
+__unsafe static struct page *__safec_nullable pcpu_addr_to_page(void *addr);
 static int __init pcpu_verify_alloc_info(const struct pcpu_alloc_info *ai);
 
 #ifdef __SAFE_C__
@@ -3063,12 +3082,20 @@ void free_percpu(void __percpu *__safec_nullable ptr)
 }
 EXPORT_SYMBOL_GPL(free_percpu);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 bool __is_kernel_percpu_address(unsigned long addr,
 				unsigned long *__safec_nullable can_addr)
 {
 #ifdef CONFIG_SMP
-	const size_t static_size = __per_cpu_end - __per_cpu_start;
-	void __percpu *base = __addr_to_pcpu_ptr(__pcpu_base_addr_get());
+#ifdef __SAFE_C__
+	const size_t static_size = __pcpu_static_size();
+	void __percpu *__single base = __pcpu_base_single();
+#else
+	const size_t static_size = (unsigned long)__per_cpu_end - (unsigned long)__per_cpu_start;
+	void __percpu *__single base = __addr_to_pcpu_ptr(__pcpu_base_addr_get());
+#endif
 	unsigned int cpu;
 
 	for_each_possible_cpu(cpu) {
@@ -3145,7 +3172,11 @@ bool is_kernel_percpu_address(unsigned long addr)
  */
 __unsafe static bool __pcpu_in_first_chunk_range(void *addr)
 {
+#ifdef __SAFE_C__
+	void __percpu *__single base = __pcpu_base_single();
+#else
 	void __percpu *__single base = __addr_to_pcpu_ptr(__pcpu_base_addr_get());
+#endif
 	unsigned long first_low, first_high;
 	unsigned int cpu;
 
@@ -3568,7 +3599,7 @@ void __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 	PCPU_SETUP_BUG_ON(ai->nr_groups <= 0);
 #ifdef CONFIG_SMP
 	PCPU_SETUP_BUG_ON(!ai->static_size);
-	PCPU_SETUP_BUG_ON(offset_in_page(__per_cpu_start));
+	__unsafe { PCPU_SETUP_BUG_ON(offset_in_page(__per_cpu_start)); }
 #endif
 	PCPU_SETUP_BUG_ON(!base_addr);
 	PCPU_SETUP_BUG_ON(offset_in_page(base_addr));
@@ -3660,7 +3691,7 @@ const char * const pcpu_fc_names[PCPU_FC_NR] __initconst = {
 
 enum pcpu_fc pcpu_chosen_fc __initdata = PCPU_FC_AUTO;
 
-static int __init percpu_alloc_setup(char *str)
+__unsafe static int __init percpu_alloc_setup(char *str)
 {
 	if (!str)
 		return -EINVAL;
@@ -3720,7 +3751,130 @@ early_param("percpu_alloc", percpu_alloc_setup);
  * On success, pointer to the new allocation_info is returned.  On
  * failure, ERR_PTR value is returned.
  */
-static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct pcpu_alloc_info *
+__pcpu_build_alloc_info_impl(size_t reserved_size, size_t dyn_size,
+			     size_t atom_size,
+			     pcpu_fc_cpu_distance_fn_t cpu_distance_fn,
+			     int *__safec_counted_by(NR_CPUS) group_map,
+			     int *__safec_counted_by(NR_CPUS) group_cnt,
+			     struct cpumask *mask)
+{
+	const size_t static_size = __pcpu_static_size();
+	int nr_groups, nr_units = 0;
+	size_t size_sum, min_unit_size, alloc_size;
+	int upa, max_upa, best_upa;	/* units_per_alloc */
+	int last_allocs, group, unit;
+	unsigned int cpu, tcpu;
+	struct pcpu_alloc_info *ai;
+	unsigned int *cpu_map;
+
+	/* this function may be called multiple times */
+	memset(group_map, 0, NR_CPUS * sizeof(int));
+	memset(group_cnt, 0, NR_CPUS * sizeof(int));
+
+	/* calculate size_sum and ensure dyn_size is enough for early alloc */
+	size_sum = PFN_ALIGN(static_size + reserved_size +
+			    max_t(size_t, dyn_size, PERCPU_DYNAMIC_EARLY_SIZE));
+	dyn_size = size_sum - static_size - reserved_size;
+
+	min_unit_size = max_t(size_t, size_sum, PCPU_MIN_UNIT_SIZE);
+
+	/* determine the maximum # of units that can fit in an allocation */
+	alloc_size = roundup(min_unit_size, atom_size);
+	upa = alloc_size / min_unit_size;
+	while (alloc_size % upa || (offset_in_page(alloc_size / upa)))
+		upa--;
+	max_upa = upa;
+
+	cpumask_copy(mask, cpu_possible_mask);
+
+	/* group cpus according to their proximity */
+	for (group = 0; !cpumask_empty(mask); group++) {
+		/* pop the group's first cpu */
+		cpu = cpumask_first(mask);
+		group_map[cpu] = group;
+		group_cnt[group]++;
+		cpumask_clear_cpu(cpu, mask);
+
+		for_each_cpu(tcpu, mask) {
+			if (!cpu_distance_fn ||
+			    (cpu_distance_fn(cpu, tcpu) == LOCAL_DISTANCE &&
+			     cpu_distance_fn(tcpu, cpu) == LOCAL_DISTANCE)) {
+				group_map[tcpu] = group;
+				group_cnt[group]++;
+				cpumask_clear_cpu(tcpu, mask);
+			}
+		}
+	}
+	nr_groups = group;
+
+	last_allocs = INT_MAX;
+	best_upa = 0;
+	for (upa = max_upa; upa; upa--) {
+		int allocs = 0, wasted = 0;
+
+		if (alloc_size % upa || (offset_in_page(alloc_size / upa)))
+			continue;
+
+		for (group = 0; group < nr_groups; group++) {
+			int this_allocs = DIV_ROUND_UP(group_cnt[group], upa);
+			allocs += this_allocs;
+			wasted += this_allocs * upa - group_cnt[group];
+		}
+
+		if (wasted > num_possible_cpus() / 3)
+			continue;
+
+		if (allocs > last_allocs)
+			break;
+		last_allocs = allocs;
+		best_upa = upa;
+	}
+	BUG_ON(!best_upa);
+	upa = best_upa;
+
+	/* allocate and fill alloc_info */
+	for (group = 0; group < nr_groups; group++)
+		nr_units += roundup(group_cnt[group], upa);
+
+	ai = pcpu_alloc_alloc_info(nr_groups, nr_units);
+	if (!ai)
+		return ERR_PTR(-ENOMEM);
+	cpu_map = ai->groups[0].cpu_map;
+
+	for (group = 0; group < nr_groups; group++) {
+		ai->groups[group].nr_units = roundup(group_cnt[group], upa);
+		ai->groups[group].cpu_map = cpu_map;
+		cpu_map += roundup(group_cnt[group], upa);
+	}
+
+	ai->static_size = static_size;
+	ai->reserved_size = reserved_size;
+	ai->dyn_size = dyn_size;
+	ai->unit_size = alloc_size / upa;
+	ai->atom_size = atom_size;
+	ai->alloc_size = alloc_size;
+
+	for (group = 0, unit = 0; group < nr_groups; group++) {
+		struct pcpu_group_info *gi = &ai->groups[group];
+		unsigned int nr = 0;
+
+		gi->base_offset = unit * ai->unit_size;
+
+		for_each_possible_cpu(cpu)
+			if (group_map[cpu] == group)
+				gi->cpu_map[nr++] = cpu;
+		BUG_ON(roundup(nr, upa) != gi->nr_units);
+		unit += gi->nr_units;
+	}
+	BUG_ON(unit != nr_units);
+
+	return ai;
+}
+#endif
+
+__unsafe static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
 				size_t reserved_size, size_t dyn_size,
 				size_t atom_size,
 				pcpu_fc_cpu_distance_fn_t cpu_distance_fn)
@@ -3728,7 +3882,12 @@ static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
 	static int group_map[NR_CPUS] __initdata;
 	static int group_cnt[NR_CPUS] __initdata;
 	static struct cpumask mask __initdata;
-	const size_t static_size = __per_cpu_end - __per_cpu_start;
+#ifdef __SAFE_C__
+	return __pcpu_build_alloc_info_impl(reserved_size, dyn_size, atom_size,
+					    cpu_distance_fn, group_map,
+					    group_cnt, &mask);
+#else
+	const size_t static_size = (unsigned long)__per_cpu_end - (unsigned long)__per_cpu_start;
 	int nr_groups, nr_units = 0;
 	size_t size_sum, min_unit_size, alloc_size;
 	int upa, max_upa, best_upa;	/* units_per_alloc */
@@ -3829,6 +3988,7 @@ static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
 	cpu_map = ai->groups[0].cpu_map;
 
 	for (group = 0; group < nr_groups; group++) {
+		ai->groups[group].nr_units = roundup(group_cnt[group], upa);
 		ai->groups[group].cpu_map = cpu_map;
 		cpu_map += roundup(group_cnt[group], upa);
 	}
@@ -3842,6 +4002,7 @@ static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
 
 	for (group = 0, unit = 0; group < nr_groups; group++) {
 		struct pcpu_group_info *gi = &ai->groups[group];
+		unsigned int nr = 0;
 
 		/*
 		 * Initialize base_offset as if all groups are located
@@ -3852,17 +4013,20 @@ static struct pcpu_alloc_info * __init __flatten pcpu_build_alloc_info(
 
 		for_each_possible_cpu(cpu)
 			if (group_map[cpu] == group)
-				gi->cpu_map[gi->nr_units++] = cpu;
-		gi->nr_units = roundup(gi->nr_units, upa);
+				gi->cpu_map[nr++] = cpu;
+		BUG_ON(roundup(nr, upa) != gi->nr_units);
 		unit += gi->nr_units;
 	}
 	BUG_ON(unit != nr_units);
 
 	return ai;
+#endif
 }
 
-static void * __init pcpu_fc_alloc(unsigned int cpu, size_t size, size_t align,
-				   pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void *_Static
+__pcpu_fc_alloc_impl(unsigned int cpu, size_t size, size_t align,
+		     pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
 {
 	const unsigned long goal = __pa(MAX_DMA_ADDRESS);
 #ifdef CONFIG_NUMA
@@ -3889,6 +4053,42 @@ static void * __init pcpu_fc_alloc(unsigned int cpu, size_t size, size_t align,
 	return ptr;
 #else
 	return memblock_alloc_from(size, align, goal);
+#endif
+}
+#endif
+
+__unsafe static void * __init pcpu_fc_alloc(unsigned int cpu, size_t size, size_t align,
+				   pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+{
+#ifdef __SAFE_C__
+	return __pcpu_fc_alloc_impl(cpu, size, align, cpu_to_nd_fn);
+#else
+	const unsigned long goal = __pa(MAX_DMA_ADDRESS);
+#ifdef CONFIG_NUMA
+	int node = NUMA_NO_NODE;
+	void *ptr;
+
+	if (cpu_to_nd_fn)
+		node = cpu_to_nd_fn(cpu);
+
+	if (node == NUMA_NO_NODE || !node_online(node) || !NODE_DATA(node)) {
+		ptr = memblock_alloc_from(size, align, goal);
+		pr_info("cpu %d has no node %d or node-local memory\n",
+			cpu, node);
+		pr_debug("per cpu data for cpu%d %zu bytes at 0x%llx\n",
+			 cpu, size, (u64)__pa(ptr));
+	} else {
+		ptr = memblock_alloc_try_nid(size, align, goal,
+					     MEMBLOCK_ALLOC_ACCESSIBLE,
+					     node);
+
+		pr_debug("per cpu data for cpu%d %zu bytes on node%d at 0x%llx\n",
+			 cpu, size, node, (u64)__pa(ptr));
+	}
+	return ptr;
+#else
+	return memblock_alloc_from(size, align, goal);
+#endif
 #endif
 }
 
@@ -3930,13 +4130,15 @@ static void __init pcpu_fc_free(void *ptr, size_t size)
  * RETURNS:
  * 0 on success, -errno on failure.
  */
-int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
-				  size_t atom_size,
-				  pcpu_fc_cpu_distance_fn_t cpu_distance_fn,
-				  pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__pcpu_embed_first_chunk_impl(size_t reserved_size, size_t dyn_size,
+			      size_t atom_size,
+			      pcpu_fc_cpu_distance_fn_t cpu_distance_fn,
+			      pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
 {
-	void *base = (void *)ULONG_MAX;
-	void **areas = NULL;
+	void *__unsafe_indexable base = __unsafe_forge_bidi_indexable(void *, ULONG_MAX, 0);
+	void *__single *__unsafe_indexable areas = NULL;
 	struct pcpu_alloc_info *ai;
 	size_t size_sum, areas_size;
 	unsigned long max_distance;
@@ -3950,7 +4152,111 @@ int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
 	size_sum = ai->static_size + ai->reserved_size + ai->dyn_size;
 	areas_size = PFN_ALIGN(ai->nr_groups * sizeof(void *));
 
-	areas = memblock_alloc(areas_size, SMP_CACHE_BYTES);
+	areas = __unsafe_forge_single(void *__single *, memblock_alloc(areas_size, SMP_CACHE_BYTES));
+	if (!areas) {
+		rc = -ENOMEM;
+		goto out_free;
+	}
+
+	highest_group = 0;
+	for (group = 0; group < ai->nr_groups; group++) {
+		struct pcpu_group_info *gi = &ai->groups[group];
+		unsigned int cpu = NR_CPUS;
+		void *__single ptr;
+
+		for (i = 0; i < gi->nr_units && cpu == NR_CPUS; i++)
+			cpu = gi->cpu_map[i];
+		BUG_ON(cpu == NR_CPUS);
+
+		ptr = pcpu_fc_alloc(cpu, gi->nr_units * ai->unit_size, atom_size, cpu_to_nd_fn);
+		if (!ptr) {
+			rc = -ENOMEM;
+			goto out_free_areas;
+		}
+		kmemleak_ignore_phys(__pa(ptr));
+		areas[group] = ptr;
+
+		if ((unsigned long)ptr < (unsigned long)base)
+			base = __unsafe_forge_bidi_indexable(void *, ptr, 0);
+		if ((unsigned long)ptr > (unsigned long)areas[highest_group])
+			highest_group = group;
+	}
+	max_distance = (unsigned long)areas[highest_group] - (unsigned long)base;
+	max_distance += ai->unit_size * ai->groups[highest_group].nr_units;
+
+	if (max_distance > VMALLOC_TOTAL * 3 / 4) {
+		pr_warn("max_distance=0x%lx too large for vmalloc space 0x%lx\n",
+				max_distance, VMALLOC_TOTAL);
+#ifdef CONFIG_NEED_PER_CPU_PAGE_FIRST_CHUNK
+		rc = -EINVAL;
+		goto out_free_areas;
+#endif
+	}
+
+	for (group = 0; group < ai->nr_groups; group++) {
+		struct pcpu_group_info *gi = &ai->groups[group];
+		char *__unsafe_indexable ptr = (char *__unsafe_indexable)areas[group];
+
+		for (i = 0; i < gi->nr_units; i++, ptr += ai->unit_size) {
+			if (gi->cpu_map[i] == NR_CPUS) {
+				pcpu_fc_free(__unsafe_forge_single(void *, ptr), ai->unit_size);
+				continue;
+			}
+			memcpy(__unsafe_forge_bidi_indexable(void *, ptr, ai->static_size),
+			       __unsafe_forge_bidi_indexable(const void *, __per_cpu_start, ai->static_size),
+			       ai->static_size);
+			pcpu_fc_free(__unsafe_forge_single(void *, ptr + size_sum), ai->unit_size - size_sum);
+		}
+	}
+
+	for (group = 0; group < ai->nr_groups; group++)
+		ai->groups[group].base_offset = (unsigned long)areas[group] - (unsigned long)base;
+
+	pr_info("Embedded %zu pages/cpu s%zu r%zu d%zu u%zu\n",
+		PFN_DOWN(size_sum), ai->static_size, ai->reserved_size,
+		ai->dyn_size, ai->unit_size);
+
+	pcpu_setup_first_chunk(ai, __unsafe_forge_single(void *, base));
+	goto out_free;
+
+out_free_areas:
+	for (group = 0; group < ai->nr_groups; group++)
+		if (areas[group])
+			pcpu_fc_free(areas[group],
+				ai->groups[group].nr_units * ai->unit_size);
+out_free:
+	pcpu_free_alloc_info(ai);
+	if (areas)
+		memblock_free(__unsafe_forge_single(void *, areas), areas_size);
+	return rc;
+}
+#endif
+
+__unsafe int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
+				  size_t atom_size,
+				  pcpu_fc_cpu_distance_fn_t cpu_distance_fn,
+				  pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+{
+#ifdef __SAFE_C__
+	return __pcpu_embed_first_chunk_impl(reserved_size, dyn_size, atom_size,
+					     cpu_distance_fn, cpu_to_nd_fn);
+#else
+	void *__unsafe_indexable base = __unsafe_forge_bidi_indexable(void *, ULONG_MAX, 0);
+	void *__single *__unsafe_indexable areas = NULL;
+	struct pcpu_alloc_info *ai;
+	size_t size_sum, areas_size;
+	unsigned long max_distance;
+	int group, i, highest_group, rc = 0;
+
+	ai = pcpu_build_alloc_info(reserved_size, dyn_size, atom_size,
+				   cpu_distance_fn);
+	if (IS_ERR(ai))
+		return PTR_ERR(ai);
+
+	size_sum = ai->static_size + ai->reserved_size + ai->dyn_size;
+	areas_size = PFN_ALIGN(ai->nr_groups * sizeof(void *));
+
+	areas = __unsafe_forge_single(void *__single *, memblock_alloc(areas_size, SMP_CACHE_BYTES));
 	if (!areas) {
 		rc = -ENOMEM;
 		goto out_free;
@@ -3961,7 +4267,7 @@ int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
 	for (group = 0; group < ai->nr_groups; group++) {
 		struct pcpu_group_info *gi = &ai->groups[group];
 		unsigned int cpu = NR_CPUS;
-		void *ptr;
+		void *__single ptr;
 
 		for (i = 0; i < gi->nr_units && cpu == NR_CPUS; i++)
 			cpu = gi->cpu_map[i];
@@ -3977,11 +4283,12 @@ int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
 		kmemleak_ignore_phys(__pa(ptr));
 		areas[group] = ptr;
 
-		base = min(ptr, base);
-		if (ptr > areas[highest_group])
+		if ((unsigned long)ptr < (unsigned long)base)
+			base = __unsafe_forge_bidi_indexable(void *, ptr, 0);
+		if ((unsigned long)ptr > (unsigned long)areas[highest_group])
 			highest_group = group;
 	}
-	max_distance = areas[highest_group] - base;
+	max_distance = (unsigned long)areas[highest_group] - (unsigned long)base;
 	max_distance += ai->unit_size * ai->groups[highest_group].nr_units;
 
 	/* warn if maximum distance is further than 75% of vmalloc space */
@@ -4002,30 +4309,32 @@ int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
 	 */
 	for (group = 0; group < ai->nr_groups; group++) {
 		struct pcpu_group_info *gi = &ai->groups[group];
-		void *ptr = areas[group];
+		char *__unsafe_indexable ptr = (char *__unsafe_indexable)areas[group];
 
 		for (i = 0; i < gi->nr_units; i++, ptr += ai->unit_size) {
 			if (gi->cpu_map[i] == NR_CPUS) {
 				/* unused unit, free whole */
-				pcpu_fc_free(ptr, ai->unit_size);
+				pcpu_fc_free(__unsafe_forge_single(void *, ptr), ai->unit_size);
 				continue;
 			}
 			/* copy and return the unused part */
-			memcpy(ptr, __per_cpu_start, ai->static_size);
-			pcpu_fc_free(ptr + size_sum, ai->unit_size - size_sum);
+			memcpy(__unsafe_forge_bidi_indexable(void *, ptr, ai->static_size),
+			       __unsafe_forge_bidi_indexable(const void *, __per_cpu_start, ai->static_size),
+			       ai->static_size);
+			pcpu_fc_free(__unsafe_forge_single(void *, ptr + size_sum), ai->unit_size - size_sum);
 		}
 	}
 
 	/* base address is now known, determine group base offsets */
 	for (group = 0; group < ai->nr_groups; group++) {
-		ai->groups[group].base_offset = areas[group] - base;
+		ai->groups[group].base_offset = (unsigned long)areas[group] - (unsigned long)base;
 	}
 
 	pr_info("Embedded %zu pages/cpu s%zu r%zu d%zu u%zu\n",
 		PFN_DOWN(size_sum), ai->static_size, ai->reserved_size,
 		ai->dyn_size, ai->unit_size);
 
-	pcpu_setup_first_chunk(ai, base);
+	pcpu_setup_first_chunk(ai, __unsafe_forge_single(void *, base));
 	goto out_free;
 
 out_free_areas:
@@ -4036,8 +4345,9 @@ out_free_areas:
 out_free:
 	pcpu_free_alloc_info(ai);
 	if (areas)
-		memblock_free(areas, areas_size);
+		memblock_free(__unsafe_forge_single(void *, areas), areas_size);
 	return rc;
+#endif
 }
 #endif /* BUILD_EMBED_FIRST_CHUNK */
 
@@ -4059,12 +4369,13 @@ out_free:
 #ifndef PTE_TABLE_SIZE
 #define PTE_TABLE_SIZE PAGE_SIZE
 #endif
-void __init __weak pcpu_populate_pte(unsigned long addr)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __pcpu_populate_pte_impl(unsigned long addr)
 {
 	pgd_t *pgd = pgd_offset_k(addr);
-	p4d_t *p4d;
-	pud_t *pud;
-	pmd_t *pmd;
+	p4d_t *__single p4d;
+	pud_t *__single pud;
+	pmd_t *__single pmd;
 
 	if (pgd_none(*pgd)) {
 		p4d = memblock_alloc_or_panic(P4D_TABLE_SIZE, P4D_TABLE_SIZE);
@@ -4085,11 +4396,49 @@ void __init __weak pcpu_populate_pte(unsigned long addr)
 
 	pmd = pmd_offset(pud, addr);
 	if (!pmd_present(*pmd)) {
-		pte_t *new;
+		pte_t *__single new;
 
 		new = memblock_alloc_or_panic(PTE_TABLE_SIZE, PTE_TABLE_SIZE);
 		pmd_populate_kernel(&init_mm, pmd, new);
 	}
+}
+#endif
+
+__unsafe void __init __weak pcpu_populate_pte(unsigned long addr)
+{
+#ifdef __SAFE_C__
+	__pcpu_populate_pte_impl(addr);
+#else
+	pgd_t *pgd = pgd_offset_k(addr);
+	p4d_t *__single p4d;
+	pud_t *__single pud;
+	pmd_t *__single pmd;
+
+	if (pgd_none(*pgd)) {
+		p4d = memblock_alloc_or_panic(P4D_TABLE_SIZE, P4D_TABLE_SIZE);
+		pgd_populate_kernel(addr, pgd, p4d);
+	}
+
+	p4d = p4d_offset(pgd, addr);
+	if (p4d_none(*p4d)) {
+		pud = memblock_alloc_or_panic(PUD_TABLE_SIZE, PUD_TABLE_SIZE);
+		p4d_populate_kernel(addr, p4d, pud);
+	}
+
+	pud = pud_offset(p4d, addr);
+	if (pud_none(*pud)) {
+		pmd = memblock_alloc_or_panic(PMD_TABLE_SIZE, PMD_TABLE_SIZE);
+		pud_populate(&init_mm, pud, pmd);
+	}
+
+	pmd = pmd_offset(pud, addr);
+	if (!pmd_present(*pmd)) {
+		pte_t *__single new;
+
+		new = memblock_alloc_or_panic(PTE_TABLE_SIZE, PTE_TABLE_SIZE);
+		pmd_populate_kernel(&init_mm, pmd, new);
+	}
+#endif
 }
 
 /**
@@ -4106,14 +4455,109 @@ void __init __weak pcpu_populate_pte(unsigned long addr)
  * RETURNS:
  * 0 on success, -errno on failure.
  */
-int __init pcpu_page_first_chunk(size_t reserved_size, pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__pcpu_page_first_chunk_impl(size_t reserved_size,
+			     pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
 {
 	static struct vm_struct vm;
 	struct pcpu_alloc_info *ai;
 	char psize_str[16];
 	int unit_pages;
 	size_t pages_size;
-	struct page **pages;
+	struct page *__single *__unsafe_indexable pages;
+	int unit, i, j, rc = 0;
+	int upa;
+	int nr_g0_units;
+
+	snprintf(psize_str, sizeof(psize_str), "%luK", PAGE_SIZE >> 10);
+
+	ai = pcpu_build_alloc_info(reserved_size, 0, PAGE_SIZE, NULL);
+	if (IS_ERR(ai))
+		return PTR_ERR(ai);
+	BUG_ON(ai->nr_groups != 1);
+	upa = ai->alloc_size/ai->unit_size;
+	nr_g0_units = roundup(num_possible_cpus(), upa);
+	if (WARN_ON(ai->groups[0].nr_units != nr_g0_units)) {
+		pcpu_free_alloc_info(ai);
+		return -EINVAL;
+	}
+
+	unit_pages = ai->unit_size >> PAGE_SHIFT;
+
+	pages_size = PFN_ALIGN(unit_pages * num_possible_cpus() *
+			       sizeof(pages[0]));
+	pages = __unsafe_forge_single(struct page *__single *, memblock_alloc_or_panic(pages_size, SMP_CACHE_BYTES));
+
+	j = 0;
+	for (unit = 0; unit < num_possible_cpus(); unit++) {
+		unsigned int cpu = ai->groups[0].cpu_map[unit];
+		for (i = 0; i < unit_pages; i++) {
+			void *__single ptr;
+
+			ptr = pcpu_fc_alloc(cpu, PAGE_SIZE, PAGE_SIZE, cpu_to_nd_fn);
+			if (!ptr) {
+				pr_warn("failed to allocate %s page for cpu%u\n",
+						psize_str, cpu);
+				goto enomem;
+			}
+			kmemleak_ignore_phys(__pa(ptr));
+			pages[j++] = virt_to_page(ptr);
+		}
+	}
+
+	vm.flags = VM_ALLOC;
+	vm.size = num_possible_cpus() * ai->unit_size;
+	vm_area_register_early(&vm, PAGE_SIZE);
+
+	for (unit = 0; unit < num_possible_cpus(); unit++) {
+		unsigned long unit_addr =
+			(unsigned long)vm.addr + unit * ai->unit_size;
+
+		for (i = 0; i < unit_pages; i++)
+			pcpu_populate_pte(unit_addr + (i << PAGE_SHIFT));
+
+		rc = __pcpu_map_pages(unit_addr, __unsafe_forge_single(struct page **, &pages[unit * unit_pages]),
+				      unit_pages, GFP_KERNEL);
+		if (rc < 0)
+			panic("failed to map percpu area, err=%d\n", rc);
+
+		flush_cache_vmap_early(unit_addr, unit_addr + ai->unit_size);
+
+		memcpy(__unsafe_forge_bidi_indexable(void *, unit_addr, ai->static_size),
+		       __unsafe_forge_bidi_indexable(const void *, __per_cpu_start, ai->static_size),
+		       ai->static_size);
+	}
+
+	pr_info("%d %s pages/cpu s%zu r%zu d%zu\n",
+		unit_pages, psize_str, ai->static_size,
+		ai->reserved_size, ai->dyn_size);
+
+	pcpu_setup_first_chunk(ai, vm.addr);
+	goto out_free_ar;
+
+enomem:
+	while (--j >= 0)
+		pcpu_fc_free(page_address(pages[j]), PAGE_SIZE);
+	rc = -ENOMEM;
+out_free_ar:
+	memblock_free(__unsafe_forge_single(void *, pages), pages_size);
+	pcpu_free_alloc_info(ai);
+	return rc;
+}
+#endif
+
+__unsafe int __init pcpu_page_first_chunk(size_t reserved_size, pcpu_fc_cpu_to_node_fn_t cpu_to_nd_fn)
+{
+#ifdef __SAFE_C__
+	return __pcpu_page_first_chunk_impl(reserved_size, cpu_to_nd_fn);
+#else
+	static struct vm_struct vm;
+	struct pcpu_alloc_info *ai;
+	char psize_str[16];
+	int unit_pages;
+	size_t pages_size;
+	struct page *__single *__unsafe_indexable pages;
 	int unit, i, j, rc = 0;
 	int upa;
 	int nr_g0_units;
@@ -4136,14 +4580,14 @@ int __init pcpu_page_first_chunk(size_t reserved_size, pcpu_fc_cpu_to_node_fn_t 
 	/* unaligned allocations can't be freed, round up to page size */
 	pages_size = PFN_ALIGN(unit_pages * num_possible_cpus() *
 			       sizeof(pages[0]));
-	pages = memblock_alloc_or_panic(pages_size, SMP_CACHE_BYTES);
+	pages = __unsafe_forge_single(struct page *__single *, memblock_alloc_or_panic(pages_size, SMP_CACHE_BYTES));
 
 	/* allocate pages */
 	j = 0;
 	for (unit = 0; unit < num_possible_cpus(); unit++) {
 		unsigned int cpu = ai->groups[0].cpu_map[unit];
 		for (i = 0; i < unit_pages; i++) {
-			void *ptr;
+			void *__single ptr;
 
 			ptr = pcpu_fc_alloc(cpu, PAGE_SIZE, PAGE_SIZE, cpu_to_nd_fn);
 			if (!ptr) {
@@ -4170,7 +4614,7 @@ int __init pcpu_page_first_chunk(size_t reserved_size, pcpu_fc_cpu_to_node_fn_t 
 			pcpu_populate_pte(unit_addr + (i << PAGE_SHIFT));
 
 		/* pte already populated, the following shouldn't fail */
-		rc = __pcpu_map_pages(unit_addr, &pages[unit * unit_pages],
+		rc = __pcpu_map_pages(unit_addr, __unsafe_forge_single(struct page **, &pages[unit * unit_pages]),
 				      unit_pages, GFP_KERNEL);
 		if (rc < 0)
 			panic("failed to map percpu area, err=%d\n", rc);
@@ -4178,7 +4622,9 @@ int __init pcpu_page_first_chunk(size_t reserved_size, pcpu_fc_cpu_to_node_fn_t 
 		flush_cache_vmap_early(unit_addr, unit_addr + ai->unit_size);
 
 		/* copy static data */
-		memcpy((void *)unit_addr, __per_cpu_start, ai->static_size);
+		memcpy(__unsafe_forge_bidi_indexable(void *, unit_addr, ai->static_size),
+		       __unsafe_forge_bidi_indexable(const void *, __per_cpu_start, ai->static_size),
+		       ai->static_size);
 	}
 
 	/* we're ready, commit */
@@ -4194,9 +4640,10 @@ enomem:
 		pcpu_fc_free(page_address(pages[j]), PAGE_SIZE);
 	rc = -ENOMEM;
 out_free_ar:
-	memblock_free(pages, pages_size);
+	memblock_free(__unsafe_forge_single(void *, pages), pages_size);
 	pcpu_free_alloc_info(ai);
 	return rc;
+#endif
 }
 #endif /* BUILD_PAGE_FIRST_CHUNK */
 

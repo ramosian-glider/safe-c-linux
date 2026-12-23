@@ -163,12 +163,17 @@ static inline int irq_select_affinity_usr(unsigned int irq)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static ssize_t write_irq_affinity(int type, struct file *file,
 		const char __user *buffer, size_t count, loff_t *pos)
 {
-	unsigned int irq = (int)(long)pde_data(file_inode(file));
+	unsigned int irq;
 	cpumask_var_t new_value;
 	int err;
+
+	__unsafe { irq = (int)(long)pde_data(file_inode(file)); }
 
 	if (!irq_can_set_affinity_usr(irq) || no_irq_affinity)
 		return -EPERM;
@@ -255,9 +260,12 @@ static int irq_effective_aff_list_proc_show(struct seq_file *m, void *v)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static int default_affinity_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, "%*pb\n", cpumask_pr_args(irq_default_affinity));
+	__unsafe { seq_printf(m, "%*pb\n", cpumask_pr_args(irq_default_affinity)); }
 	return 0;
 }
 

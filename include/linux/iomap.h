@@ -269,7 +269,7 @@ struct iomap_iter {
 	unsigned flags;
 	struct iomap iomap;
 	struct iomap srcmap;
-	struct folio_batch *_Unchecked fbatch;
+	struct folio_batch *_Unchecked __safec_nullable fbatch;
 	void *_Unchecked private;
 };
 
@@ -817,7 +817,7 @@ void iomap_bio_submit_read_endio(const struct iomap_iter *iter,
 
 extern const struct iomap_read_ops iomap_bio_read_ops;
 
-static inline void iomap_bio_read_folio(struct folio *folio,
+__unsafe static inline void iomap_bio_read_folio(struct folio *folio,
 		iomap_iter_next_fn next)
 {
 	struct iomap_read_folio_ctx ctx = {
@@ -828,7 +828,7 @@ static inline void iomap_bio_read_folio(struct folio *folio,
 	iomap_read_folio(next, &ctx, NULL);
 }
 
-static inline void iomap_bio_readahead(struct readahead_control *rac,
+__unsafe static inline void iomap_bio_readahead(struct readahead_control *rac,
 		iomap_iter_next_fn next)
 {
 	struct iomap_read_folio_ctx ctx = {

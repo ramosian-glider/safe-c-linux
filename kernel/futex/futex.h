@@ -169,7 +169,7 @@ struct futex_pi_state {
 	 */
 	struct rt_mutex_base pi_mutex;
 
-	struct task_struct *owner;
+	struct task_struct *__safec_nullable owner;
 	refcount_t refcount;
 
 	union futex_key key;
@@ -209,16 +209,16 @@ struct futex_q {
 	struct plist_node list;
 
 	struct task_struct *task;
-	spinlock_t *lock_ptr;
-	futex_wake_fn *wake;
-	void *wake_data;
+	spinlock_t *__safec_nullable lock_ptr;
+	futex_wake_fn *__safec_nullable wake;
+	void *__safec_nullable wake_data;
 	union futex_key key;
-	struct futex_pi_state *pi_state;
-	struct rt_mutex_waiter *rt_waiter;
-	union futex_key *requeue_pi_key;
+	struct futex_pi_state *__safec_nullable pi_state;
+	struct rt_mutex_waiter *__safec_nullable rt_waiter;
+	union futex_key *__safec_nullable requeue_pi_key;
 	u32 bitset;
 	atomic_t requeue_state;
-	struct futex_private_hash *drop_fph;
+	struct futex_private_hash *__safec_nullable drop_fph;
 #ifdef CONFIG_PREEMPT_RT
 	struct rcuwait requeue_wait;
 #endif
@@ -234,9 +234,11 @@ enum futex_access {
 extern int get_futex_key(u32 __user *uaddr, unsigned int flags, union futex_key *key,
 			 enum futex_access rw);
 extern void futex_q_lockptr_lock(struct futex_q *q) __acquires(q->lock_ptr);
-extern struct hrtimer_sleeper *
-futex_setup_timer(ktime_t *time, struct hrtimer_sleeper *timeout,
+extern struct hrtimer_sleeper *__safec_nullable
+futex_setup_timer(ktime_t *__safec_nullable time, struct hrtimer_sleeper *timeout,
 		  int flags, u64 range_ns);
+
+extern void futex_private_hash_put(struct futex_private_hash *__safec_nullable fph);
 
 struct futex_bucket_ref {
 	struct futex_hash_bucket *hb;
@@ -244,7 +246,7 @@ struct futex_bucket_ref {
 };
 
 #ifdef CONFIG_FUTEX_PRIVATE_HASH
-extern struct futex_private_hash *futex_private_hash(struct mm_struct *mm);
+extern struct futex_private_hash *__safec_nullable futex_private_hash(struct mm_struct *mm);
 extern void futex_private_hash_put(struct futex_private_hash *fph);
 
 #else /* !CONFIG_FUTEX_PRIVATE_HASH */
@@ -280,12 +282,12 @@ static inline int futex_match(union futex_key *key1, union futex_key *key2)
 extern int futex_wait_setup(u32 __user *uaddr, u32 val, unsigned int flags,
 			    struct futex_q *q, union futex_key *key2,
 			    struct task_struct *task);
-extern void futex_do_wait(struct futex_q *q, struct hrtimer_sleeper *timeout);
+extern void futex_do_wait(struct futex_q *q, struct hrtimer_sleeper *__safec_nullable timeout);
 extern bool __futex_wake_mark(struct futex_q *q);
 extern void futex_wake_mark(struct wake_q_head *wake_q, struct futex_q *q);
 
 extern int fault_in_user_writeable(u32 __user *uaddr);
-extern struct futex_q *futex_top_waiter(struct futex_hash_bucket *hb, union futex_key *key);
+extern struct futex_q *__safec_nullable futex_top_waiter(struct futex_hash_bucket *hb, union futex_key *key);
 
 static inline int futex_cmpxchg_value_locked(u32 *curval, u32 __user *uaddr, u32 uval, u32 newval)
 {
@@ -337,7 +339,7 @@ static inline void futex_queue(struct futex_q *q, struct futex_hash_bucket *hb,
 
 extern void futex_unqueue_pi(struct futex_q *q);
 
-extern void wait_for_owner_exiting(int ret, struct task_struct *exiting);
+extern void wait_for_owner_exiting(int ret, struct task_struct *__safec_nullable exiting);
 
 /*
  * Reflects a new waiter being added to the waitqueue.
@@ -386,9 +388,9 @@ extern void futex_q_unlock(struct futex_hash_bucket *hb)
 
 extern int futex_lock_pi_atomic(u32 __user *uaddr, struct futex_hash_bucket *hb,
 				union futex_key *key,
-				struct futex_pi_state **ps,
+				struct futex_pi_state *__safec_nullable *ps,
 				struct task_struct *task,
-				struct task_struct **exiting,
+				struct task_struct *__safec_nullable *exiting,
 				int set_waiters);
 
 extern int refill_pi_state_cache(void);
@@ -427,19 +429,19 @@ double_unlock_hb(struct futex_hash_bucket *hb1, struct futex_hash_bucket *hb2)
 /* syscalls */
 
 extern int futex_wait_requeue_pi(u32 __user *uaddr, unsigned int flags, u32
-				 val, ktime_t *abs_time, u32 bitset, u32 __user
-				 *uaddr2);
+				 val, ktime_t *__safec_nullable abs_time, u32 bitset,
+				 u32 __user *__safec_nullable uaddr2);
 
 extern int futex_requeue(u32 __user *uaddr1, unsigned int flags1,
-			 u32 __user *uaddr2, unsigned int flags2,
+			 u32 __user *__safec_nullable uaddr2, unsigned int flags2,
 			 int nr_wake, int nr_requeue,
-			 u32 *cmpval, int requeue_pi);
+			 u32 *__safec_nullable cmpval, int requeue_pi);
 
 extern int __futex_wait(u32 __user *uaddr, unsigned int flags, u32 val,
-			struct hrtimer_sleeper *to, u32 bitset);
+			struct hrtimer_sleeper *__safec_nullable to, u32 bitset);
 
 extern int futex_wait(u32 __user *uaddr, unsigned int flags, u32 val,
-		      ktime_t *abs_time, u32 bitset);
+		      ktime_t *__safec_nullable abs_time, u32 bitset);
 
 /**
  * struct futex_vector - Auxiliary struct for futex_waitv()
@@ -453,29 +455,29 @@ struct futex_vector {
 	struct futex_q q;
 };
 
-extern int futex_parse_waitv(struct futex_vector *futexv,
-			     struct futex_waitv __user *uwaitv,
+extern int futex_parse_waitv(struct futex_vector *__safec_counted_by(nr_futexes) futexv,
+			     struct futex_waitv __user *__safec_counted_by(nr_futexes) uwaitv,
 			     unsigned int nr_futexes, futex_wake_fn *wake,
-			     void *wake_data);
+			     void *__safec_nullable wake_data);
 
-extern int futex_wait_multiple_setup(struct futex_vector *vs, int count,
+extern int futex_wait_multiple_setup(struct futex_vector *__safec_counted_by(count) vs, int count,
 				     int *woken);
 
-extern int futex_unqueue_multiple(struct futex_vector *v, int count);
+extern int futex_unqueue_multiple(struct futex_vector *__safec_counted_by(count) v, int count);
 
-extern int futex_wait_multiple(struct futex_vector *vs, unsigned int count,
-			       struct hrtimer_sleeper *to);
+extern int futex_wait_multiple(struct futex_vector *__safec_counted_by(count) vs, unsigned int count,
+			       struct hrtimer_sleeper *__safec_nullable to);
 
-extern int futex_wake(u32 __user *uaddr, unsigned int flags, void __user *pop,
+extern int futex_wake(u32 __user *uaddr, unsigned int flags, void __user *__safec_nullable pop,
 		      int nr_wake, u32 bitset);
 
 extern int futex_wake_op(u32 __user *uaddr1, unsigned int flags,
-			 u32 __user *uaddr2, int nr_wake, int nr_wake2, int op);
+			 u32 __user *__safec_nullable uaddr2, int nr_wake, int nr_wake2, int op);
 
-extern int futex_unlock_pi(u32 __user *uaddr, unsigned int flags, void __user *pop);
+extern int futex_unlock_pi(u32 __user *uaddr, unsigned int flags, void __user *__safec_nullable pop);
 
-extern int futex_lock_pi(u32 __user *uaddr, unsigned int flags, ktime_t *time, int trylock);
+extern int futex_lock_pi(u32 __user *uaddr, unsigned int flags, ktime_t *__safec_nullable time, int trylock);
 
-bool futex_robust_list_clear_pending(void __user *pop, unsigned int flags);
+extern bool futex_robust_list_clear_pending(void __user *__safec_nullable pop, unsigned int flags);
 
 #endif /* _FUTEX_H */

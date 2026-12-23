@@ -432,7 +432,9 @@
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html#index-weak-function-attribute
  *   gcc: https://gcc.gnu.org/onlinedocs/gcc/Common-Variable-Attributes.html#index-weak-variable-attribute
  */
+#ifndef __SAFE_C__
 #define __weak                          __attribute__((__weak__))
+#endif
 
 /*
  * Used by functions that use '__builtin_return_address'. These function

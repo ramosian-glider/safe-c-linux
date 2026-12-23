@@ -122,7 +122,9 @@ queue_requests_store(struct gendisk *disk, const char *page, size_t count)
 
 	memflags = blk_mq_freeze_queue(q);
 	mutex_lock(&q->elevator_lock);
-	et = blk_mq_update_nr_requests(q, et, nr);
+	__unsafe {
+		et = blk_mq_update_nr_requests(q, et, nr);
+	}
 	mutex_unlock(&q->elevator_lock);
 	blk_mq_unfreeze_queue(q, memflags);
 
@@ -732,7 +734,7 @@ QUEUE_RW_ENTRY(queue_wb_lat, "wbt_lat_usec");
 #endif
 
 /* Common attributes for bio-based and request-based queues. */
-static const struct attribute *const queue_attrs[] = {
+static const struct attribute *const __safec_nullable queue_attrs[] = {
 	/*
 	 * Attributes which are protected with q->limits_lock.
 	 */
@@ -792,7 +794,7 @@ static const struct attribute *const queue_attrs[] = {
 };
 
 /* Request-based queue attributes that are not relevant for bio-based queues. */
-static const struct attribute *const blk_mq_queue_attrs[] = {
+static const struct attribute *const __safec_nullable blk_mq_queue_attrs[] = {
 	/*
 	 * Attributes which require some form of locking other than
 	 * q->sysfs_lock.
@@ -911,7 +913,7 @@ static const struct sysfs_ops queue_sysfs_ops = {
 	.store	= queue_attr_store,
 };
 
-static const struct attribute_group *blk_queue_attr_groups[] = {
+static const struct attribute_group *__safec_nullable blk_queue_attr_groups[] = {
 	&queue_attr_group,
 	&blk_mq_queue_attr_group,
 	NULL
@@ -965,7 +967,9 @@ int blk_register_queue(struct gendisk *disk)
 	mutex_lock(&q->sysfs_lock);
 
 	memflags = blk_debugfs_lock(q);
-	q->debugfs_dir = debugfs_create_dir(disk->disk_name, blk_debugfs_root);
+	__unsafe {
+		q->debugfs_dir = debugfs_create_dir(disk->disk_name, blk_debugfs_root);
+	}
 	if (IS_ENABLED(CONFIG_BLK_ERROR_INJECTION))
 		blk_error_injection_init(disk);
 	if (queue_is_mq(q))

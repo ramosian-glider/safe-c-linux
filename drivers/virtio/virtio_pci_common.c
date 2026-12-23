@@ -16,6 +16,8 @@
 
 #include "virtio_pci_common.h"
 
+typedef char vp_msix_name_t[256];
+
 static bool force_legacy = false;
 
 #if IS_ENABLED(CONFIG_VIRTIO_PCI_LEGACY)
@@ -64,15 +66,22 @@ static void vp_vring_slow_path_interrupt(int irq,
 	unsigned long flags;
 
 	spin_lock_irqsave(&vp_dev->lock, flags);
-	list_for_each_entry(info, &vp_dev->slow_virtqueues, node)
-		vring_interrupt(irq, info->vq);
+	list_for_each_entry(info, &vp_dev->slow_virtqueues, node) {
+		__unsafe {
+			vring_interrupt(irq, info->vq);
+		}
+	}
 	spin_unlock_irqrestore(&vp_dev->lock, flags);
 }
 
 /* Handle a configuration change: Tell driver if it wants to know. */
 static irqreturn_t vp_config_changed(int irq, void *opaque)
 {
-	struct virtio_pci_device *vp_dev = opaque;
+	struct virtio_pci_device *__single vp_dev;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)opaque;
+	}
 
 	virtio_config_changed(&vp_dev->vdev);
 	vp_vring_slow_path_interrupt(irq, vp_dev);
@@ -82,14 +91,23 @@ static irqreturn_t vp_config_changed(int irq, void *opaque)
 /* Notify all virtqueues on an interrupt. */
 static irqreturn_t vp_vring_interrupt(int irq, void *opaque)
 {
-	struct virtio_pci_device *vp_dev = opaque;
+	struct virtio_pci_device *__single vp_dev;
 	struct virtio_pci_vq_info *info;
 	irqreturn_t ret = IRQ_NONE;
 	unsigned long flags;
 
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)opaque;
+	}
+
 	spin_lock_irqsave(&vp_dev->lock, flags);
 	list_for_each_entry(info, &vp_dev->virtqueues, node) {
-		if (vring_interrupt(irq, info->vq) == IRQ_HANDLED)
+		irqreturn_t r;
+
+		__unsafe {
+			r = vring_interrupt(irq, info->vq);
+		}
+		if (r == IRQ_HANDLED)
 			ret = IRQ_HANDLED;
 	}
 	spin_unlock_irqrestore(&vp_dev->lock, flags);
@@ -105,8 +123,12 @@ static irqreturn_t vp_vring_interrupt(int irq, void *opaque)
  * interrupt. */
 static irqreturn_t vp_interrupt(int irq, void *opaque)
 {
-	struct virtio_pci_device *vp_dev = opaque;
+	struct virtio_pci_device *__single vp_dev;
 	u8 isr;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)opaque;
+	}
 
 	/* reading the ISR has the effect of also clearing it so it's very
 	 * important to save off the value. */
@@ -126,10 +148,13 @@ static irqreturn_t vp_interrupt(int irq, void *opaque)
 }
 
 static int vp_request_msix_vectors(struct virtio_device *vdev, int nvectors,
-				   bool per_vq_vectors, struct irq_affinity *desc)
+				   bool per_vq_vectors,
+				   struct irq_affinity *__safec_nullable desc)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 	const char *name = dev_name(&vp_dev->vdev.dev);
+	cpumask_var_t *__bidi_indexable masks;
+	vp_msix_name_t *__bidi_indexable names;
 	unsigned int flags = PCI_IRQ_MSIX;
 	unsigned int i, v;
 	int err = -ENOMEM;
@@ -143,8 +168,16 @@ static int vp_request_msix_vectors(struct virtio_device *vdev, int nvectors,
 		= kzalloc_objs(*vp_dev->msix_affinity_masks, nvectors);
 	if (!vp_dev->msix_affinity_masks)
 		goto error;
+	__unsafe {
+		masks = __unsafe_forge_bidi_indexable(
+			cpumask_var_t *, vp_dev->msix_affinity_masks,
+			nvectors * sizeof(*masks));
+		names = __unsafe_forge_bidi_indexable(
+			vp_msix_name_t *, vp_dev->msix_names,
+			nvectors * sizeof(*names));
+	}
 	for (i = 0; i < nvectors; ++i)
-		if (!alloc_cpumask_var(&vp_dev->msix_affinity_masks[i],
+		if (!alloc_cpumask_var(&masks[i],
 					GFP_KERNEL))
 			goto error;
 
@@ -164,11 +197,13 @@ static int vp_request_msix_vectors(struct virtio_device *vdev, int nvectors,
 
 	/* Set the vector used for configuration */
 	v = vp_dev->msix_used_vectors;
-	snprintf(vp_dev->msix_names[v], sizeof *vp_dev->msix_names,
-		 "%s-config", name);
-	err = request_irq(pci_irq_vector(vp_dev->pci_dev, v),
-			  vp_config_changed, 0, vp_dev->msix_names[v],
-			  vp_dev);
+	__unsafe {
+		snprintf(names[v], sizeof *vp_dev->msix_names,
+			 "%s-config", name);
+		err = request_irq(pci_irq_vector(vp_dev->pci_dev, v),
+				  vp_config_changed, 0, names[v],
+				  vp_dev);
+	}
 	if (err)
 		goto error;
 	++vp_dev->msix_used_vectors;
@@ -183,11 +218,13 @@ static int vp_request_msix_vectors(struct virtio_device *vdev, int nvectors,
 	if (!per_vq_vectors) {
 		/* Shared vector for all VQs */
 		v = vp_dev->msix_used_vectors;
-		snprintf(vp_dev->msix_names[v], sizeof *vp_dev->msix_names,
-			 "%s-virtqueues", name);
-		err = request_irq(pci_irq_vector(vp_dev->pci_dev, v),
-				  vp_vring_interrupt, 0, vp_dev->msix_names[v],
-				  vp_dev);
+		__unsafe {
+			snprintf(names[v], sizeof *vp_dev->msix_names,
+				 "%s-virtqueues", name);
+			err = request_irq(pci_irq_vector(vp_dev->pci_dev, v),
+					  vp_vring_interrupt, 0, names[v],
+					  vp_dev);
+		}
 		if (err)
 			goto error;
 		++vp_dev->msix_used_vectors;
@@ -203,7 +240,7 @@ static bool vp_is_slow_path_vector(u16 msix_vec)
 }
 
 static struct virtqueue *vp_setup_vq(struct virtio_device *vdev, unsigned int index,
-				     void (*callback)(struct virtqueue *vq),
+				     void (*__safec_nullable callback)(struct virtqueue *vq),
 				     const char *name,
 				     bool ctx,
 				     u16 msix_vec,
@@ -215,8 +252,11 @@ static struct virtqueue *vp_setup_vq(struct virtio_device *vdev, unsigned int in
 	unsigned long flags;
 
 	/* fill out our structure that represents an active queue */
-	if (!info)
-		return ERR_PTR(-ENOMEM);
+	if (!info) {
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
+	}
 
 	vq = vp_dev->setup_vq(vp_dev, info, index, callback, name, ctx,
 			      msix_vec);
@@ -277,8 +317,19 @@ void vp_del_vqs(struct virtio_device *vdev)
 	int i;
 
 	list_for_each_entry_safe(vq, n, &vdev->vqs, list) {
-		info = vp_is_avq(vdev, vq->index) ? vp_dev->admin_vq.info :
-						    vp_dev->vqs[vq->index];
+		if (vp_is_avq(vdev, vq->index)) {
+			info = vp_dev->admin_vq.info;
+		} else {
+			struct virtio_pci_vq_info **__bidi_indexable vqs;
+
+			__unsafe {
+				vqs = __unsafe_forge_bidi_indexable(
+					struct virtio_pci_vq_info **,
+					vp_dev->vqs,
+					(vq->index + 1) * sizeof(*vqs));
+			}
+			info = vqs[vq->index];
+		}
 
 		if (vp_dev->per_vq_vectors) {
 			int v = info->msix_vector;
@@ -287,7 +338,9 @@ void vp_del_vqs(struct virtio_device *vdev)
 				int irq = pci_irq_vector(vp_dev->pci_dev, v);
 
 				irq_update_affinity_hint(irq, NULL);
-				free_irq(irq, vq);
+				__unsafe {
+					free_irq(irq, vq);
+				}
 			}
 		}
 		vp_del_vq(vq, info);
@@ -295,16 +348,28 @@ void vp_del_vqs(struct virtio_device *vdev)
 	vp_dev->per_vq_vectors = false;
 
 	if (vp_dev->intx_enabled) {
-		free_irq(vp_dev->pci_dev->irq, vp_dev);
+		__unsafe {
+			free_irq(vp_dev->pci_dev->irq, vp_dev);
+		}
 		vp_dev->intx_enabled = 0;
 	}
 
-	for (i = 0; i < vp_dev->msix_used_vectors; ++i)
-		free_irq(pci_irq_vector(vp_dev->pci_dev, i), vp_dev);
+	for (i = 0; i < vp_dev->msix_used_vectors; ++i) {
+		__unsafe {
+			free_irq(pci_irq_vector(vp_dev->pci_dev, i), vp_dev);
+		}
+	}
 
 	if (vp_dev->msix_affinity_masks) {
+		cpumask_var_t *__bidi_indexable masks;
+
+		__unsafe {
+			masks = __unsafe_forge_bidi_indexable(
+				cpumask_var_t *, vp_dev->msix_affinity_masks,
+				vp_dev->msix_vectors * sizeof(*masks));
+		}
 		for (i = 0; i < vp_dev->msix_vectors; i++)
-			free_cpumask_var(vp_dev->msix_affinity_masks[i]);
+			free_cpumask_var(masks[i]);
 	}
 
 	if (vp_dev->msix_enabled) {
@@ -333,7 +398,7 @@ enum vp_vq_vector_policy {
 
 static struct virtqueue *
 vp_find_one_vq_msix(struct virtio_device *vdev, int queue_idx,
-		    vq_callback_t *callback, const char *name, bool ctx,
+		    vq_callback_t *__safec_nullable callback, const char *name, bool ctx,
 		    bool slow_path, int *allocated_vectors,
 		    enum vp_vq_vector_policy vector_policy,
 		    struct virtio_pci_vq_info **p_info)
@@ -365,27 +430,41 @@ vp_find_one_vq_msix(struct virtio_device *vdev, int queue_idx,
 		return vq;
 
 	/* allocate per-vq irq if available and necessary */
-	snprintf(vp_dev->msix_names[msix_vec], sizeof(*vp_dev->msix_names),
-		 "%s-%s", dev_name(&vp_dev->vdev.dev), name);
-	err = request_irq(pci_irq_vector(vp_dev->pci_dev, msix_vec),
-			  vring_interrupt, 0,
-			  vp_dev->msix_names[msix_vec], vq);
+	{
+		vp_msix_name_t *__bidi_indexable names;
+
+		__unsafe {
+			names = __unsafe_forge_bidi_indexable(
+				vp_msix_name_t *, vp_dev->msix_names,
+				vp_dev->msix_vectors * sizeof(*names));
+			snprintf(names[msix_vec], sizeof(*vp_dev->msix_names),
+				 "%s-%s", dev_name(&vp_dev->vdev.dev), name);
+			err = request_irq(pci_irq_vector(vp_dev->pci_dev, msix_vec),
+					  vring_interrupt, 0,
+					  names[msix_vec], vq);
+		}
+	}
 	if (err) {
 		vp_del_vq(vq, *p_info);
-		return ERR_PTR(err);
+		__unsafe {
+			return ERR_PTR(err);
+		}
 	}
 
 	return vq;
 }
 
 static int vp_find_vqs_msix(struct virtio_device *vdev, unsigned int nvqs,
-			    struct virtqueue *vqs[],
-			    struct virtqueue_info vqs_info[],
+			    struct virtqueue **vqs,
+			    struct virtqueue_info *vqs_info,
 			    enum vp_vq_vector_policy vector_policy,
-			    struct irq_affinity *desc)
+			    struct irq_affinity *__safec_nullable desc)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 	struct virtio_pci_admin_vq *avq = &vp_dev->admin_vq;
+	struct virtio_pci_vq_info **__bidi_indexable vp_vqs;
+	struct virtqueue_info *__bidi_indexable info_arr;
+	struct virtqueue *__safec_nullable *__bidi_indexable vqs_arr;
 	struct virtqueue_info *vqi;
 	int i, err, nvectors, allocated_vectors, queue_idx = 0;
 	struct virtqueue *vq;
@@ -395,6 +474,18 @@ static int vp_find_vqs_msix(struct virtio_device *vdev, unsigned int nvqs,
 	vp_dev->vqs = kzalloc_objs(*vp_dev->vqs, nvqs);
 	if (!vp_dev->vqs)
 		return -ENOMEM;
+
+	__unsafe {
+		vp_vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			nvqs * sizeof(*vp_vqs));
+		vqs_arr = __unsafe_forge_bidi_indexable(
+			struct virtqueue *__safec_nullable *, vqs,
+			nvqs * sizeof(*vqs_arr));
+		info_arr = __unsafe_forge_bidi_indexable(
+			struct virtqueue_info *, vqs_info,
+			nvqs * sizeof(*info_arr));
+	}
 
 	if (vp_dev->avq_index) {
 		err = vp_dev->avq_index(vdev, &avq->vq_index, &avq_num);
@@ -408,7 +499,7 @@ static int vp_find_vqs_msix(struct virtio_device *vdev, unsigned int nvqs,
 		/* Best option: one for change interrupt, one per vq. */
 		nvectors = 1;
 		for (i = 0; i < nvqs; ++i) {
-			vqi = &vqs_info[i];
+			vqi = &info_arr[i];
 			if (vqi->name && vqi->callback)
 				++nvectors;
 		}
@@ -426,28 +517,30 @@ static int vp_find_vqs_msix(struct virtio_device *vdev, unsigned int nvqs,
 	vp_dev->per_vq_vectors = per_vq_vectors;
 	allocated_vectors = vp_dev->msix_used_vectors;
 	for (i = 0; i < nvqs; ++i) {
-		vqi = &vqs_info[i];
+		vqi = &info_arr[i];
 		if (!vqi->name) {
-			vqs[i] = NULL;
+			vqs_arr[i] = NULL;
 			continue;
 		}
-		vqs[i] = vp_find_one_vq_msix(vdev, queue_idx, vqi->callback,
-					     vqi->name, vqi->ctx, false,
-					     &allocated_vectors, vector_policy,
-					     &vp_dev->vqs[queue_idx]);
+		vqs_arr[i] = vp_find_one_vq_msix(vdev, queue_idx, vqi->callback,
+						 vqi->name, vqi->ctx, false,
+						 &allocated_vectors, vector_policy,
+						 &vp_vqs[queue_idx]);
 		queue_idx++;
-		if (IS_ERR(vqs[i])) {
-			err = PTR_ERR(vqs[i]);
+		if (IS_ERR(vqs_arr[i])) {
+			err = PTR_ERR(vqs_arr[i]);
 			goto error_find;
 		}
 	}
 
 	if (!avq_num)
 		return 0;
-	sprintf(avq->name, "avq.%u", avq->vq_index);
-	vq = vp_find_one_vq_msix(vdev, avq->vq_index, vp_modern_avq_done,
-				 avq->name, false, true, &allocated_vectors,
-				 vector_policy, &vp_dev->admin_vq.info);
+	__unsafe {
+		sprintf(avq->name, "avq.%u", avq->vq_index);
+		vq = vp_find_one_vq_msix(vdev, avq->vq_index, vp_modern_avq_done,
+					 avq->name, false, true, &allocated_vectors,
+					 vector_policy, &vp_dev->admin_vq.info);
+	}
 	if (IS_ERR(vq)) {
 		err = PTR_ERR(vq);
 		goto error_find;
@@ -461,11 +554,14 @@ error_find:
 }
 
 static int vp_find_vqs_intx(struct virtio_device *vdev, unsigned int nvqs,
-			    struct virtqueue *vqs[],
-			    struct virtqueue_info vqs_info[])
+			    struct virtqueue **vqs,
+			    struct virtqueue_info *vqs_info)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
 	struct virtio_pci_admin_vq *avq = &vp_dev->admin_vq;
+	struct virtio_pci_vq_info **__bidi_indexable vp_vqs;
+	struct virtqueue_info *__bidi_indexable info_arr;
+	struct virtqueue *__safec_nullable *__bidi_indexable vqs_arr;
 	int i, err, queue_idx = 0;
 	struct virtqueue *vq;
 	u16 avq_num = 0;
@@ -474,42 +570,58 @@ static int vp_find_vqs_intx(struct virtio_device *vdev, unsigned int nvqs,
 	if (!vp_dev->vqs)
 		return -ENOMEM;
 
+	__unsafe {
+		vp_vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			nvqs * sizeof(*vp_vqs));
+		vqs_arr = __unsafe_forge_bidi_indexable(
+			struct virtqueue *__safec_nullable *, vqs,
+			nvqs * sizeof(*vqs_arr));
+		info_arr = __unsafe_forge_bidi_indexable(
+			struct virtqueue_info *, vqs_info,
+			nvqs * sizeof(*info_arr));
+	}
+
 	if (vp_dev->avq_index) {
 		err = vp_dev->avq_index(vdev, &avq->vq_index, &avq_num);
 		if (err)
 			goto out_del_vqs;
 	}
 
-	err = request_irq(vp_dev->pci_dev->irq, vp_interrupt, IRQF_SHARED,
-			dev_name(&vdev->dev), vp_dev);
+	__unsafe {
+		err = request_irq(vp_dev->pci_dev->irq, vp_interrupt, IRQF_SHARED,
+				  dev_name(&vdev->dev), vp_dev);
+	}
 	if (err)
 		goto out_del_vqs;
 
 	vp_dev->intx_enabled = 1;
 	vp_dev->per_vq_vectors = false;
 	for (i = 0; i < nvqs; ++i) {
-		struct virtqueue_info *vqi = &vqs_info[i];
+		struct virtqueue_info *vqi = &info_arr[i];
 
 		if (!vqi->name) {
-			vqs[i] = NULL;
+			vqs_arr[i] = NULL;
 			continue;
 		}
-		vqs[i] = vp_setup_vq(vdev, queue_idx, vqi->callback,
-				     vqi->name, vqi->ctx,
-				     VIRTIO_MSI_NO_VECTOR, &vp_dev->vqs[queue_idx]);
+		vqs_arr[i] = vp_setup_vq(vdev, queue_idx, vqi->callback,
+					 vqi->name, vqi->ctx,
+					 VIRTIO_MSI_NO_VECTOR, &vp_vqs[queue_idx]);
 		queue_idx++;
-		if (IS_ERR(vqs[i])) {
-			err = PTR_ERR(vqs[i]);
+		if (IS_ERR(vqs_arr[i])) {
+			err = PTR_ERR(vqs_arr[i]);
 			goto out_del_vqs;
 		}
 	}
 
 	if (!avq_num)
 		return 0;
-	sprintf(avq->name, "avq.%u", avq->vq_index);
-	vq = vp_setup_vq(vdev, avq->vq_index, vp_modern_avq_done, avq->name,
-			 false, VIRTIO_MSI_NO_VECTOR,
-			 &vp_dev->admin_vq.info);
+	__unsafe {
+		sprintf(avq->name, "avq.%u", avq->vq_index);
+		vq = vp_setup_vq(vdev, avq->vq_index, vp_modern_avq_done, avq->name,
+				 false, VIRTIO_MSI_NO_VECTOR,
+				 &vp_dev->admin_vq.info);
+	}
 	if (IS_ERR(vq)) {
 		err = PTR_ERR(vq);
 		goto out_del_vqs;
@@ -523,8 +635,8 @@ out_del_vqs:
 
 /* the config->find_vqs() implementation */
 int vp_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
-		struct virtqueue *vqs[], struct virtqueue_info vqs_info[],
-		struct irq_affinity *desc)
+		struct virtqueue **vqs, struct virtqueue_info *vqs_info,
+		struct irq_affinity *__safec_nullable desc)
 {
 	int err;
 
@@ -568,15 +680,29 @@ int vp_set_vq_affinity(struct virtqueue *vq, const struct cpumask *cpu_mask)
 {
 	struct virtio_device *vdev = vq->vdev;
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
-	struct virtio_pci_vq_info *info = vp_dev->vqs[vq->index];
+	struct virtio_pci_vq_info **__bidi_indexable vqs;
+	struct virtio_pci_vq_info *info;
+	cpumask_var_t *__bidi_indexable masks;
 	struct cpumask *mask;
 	unsigned int irq;
+
+	__unsafe {
+		vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			(vq->index + 1) * sizeof(*vqs));
+	}
+	info = vqs[vq->index];
 
 	if (!vq->callback)
 		return -EINVAL;
 
 	if (vp_dev->msix_enabled) {
-		mask = vp_dev->msix_affinity_masks[info->msix_vector];
+		__unsafe {
+			masks = __unsafe_forge_bidi_indexable(
+				cpumask_var_t *, vp_dev->msix_affinity_masks,
+				(info->msix_vector + 1) * sizeof(*masks));
+		}
+		mask = masks[info->msix_vector];
 		irq = info->virq;
 		if (!cpu_mask)
 			irq_update_affinity_hint(irq, NULL);
@@ -591,14 +717,22 @@ int vp_set_vq_affinity(struct virtqueue *vq, const struct cpumask *cpu_mask)
 const struct cpumask *vp_get_vq_affinity(struct virtio_device *vdev, int index)
 {
 	struct virtio_pci_device *vp_dev = to_vp_device(vdev);
+	struct virtio_pci_vq_info **__bidi_indexable vqs;
+	struct virtio_pci_vq_info *info;
 
-	if (!vp_dev->per_vq_vectors ||
-	    vp_dev->vqs[index]->msix_vector == VIRTIO_MSI_NO_VECTOR ||
-	    vp_is_slow_path_vector(vp_dev->vqs[index]->msix_vector))
+	if (!vp_dev->per_vq_vectors)
+		return NULL;
+	__unsafe {
+		vqs = __unsafe_forge_bidi_indexable(
+			struct virtio_pci_vq_info **, vp_dev->vqs,
+			(index + 1) * sizeof(*vqs));
+	}
+	info = vqs[index];
+	if (info->msix_vector == VIRTIO_MSI_NO_VECTOR ||
+	    vp_is_slow_path_vector(info->msix_vector))
 		return NULL;
 
-	return pci_irq_get_affinity(vp_dev->pci_dev,
-				    vp_dev->vqs[index]->msix_vector);
+	return pci_irq_get_affinity(vp_dev->pci_dev, info->msix_vector);
 }
 
 #ifdef CONFIG_PM_SLEEP
@@ -697,7 +831,9 @@ static int virtio_pci_probe(struct pci_dev *pci_dev,
 	if (!vp_dev)
 		return -ENOMEM;
 
-	pci_set_drvdata(pci_dev, vp_dev);
+	__unsafe {
+		pci_set_drvdata(pci_dev, vp_dev);
+	}
 	vp_dev->vdev.dev.parent = &pci_dev->dev;
 	vp_dev->vdev.dev.release = virtio_pci_release_dev;
 	vp_dev->pci_dev = pci_dev;
@@ -751,8 +887,13 @@ err_enable_device:
 
 static void virtio_pci_remove(struct pci_dev *pci_dev)
 {
-	struct virtio_pci_device *vp_dev = pci_get_drvdata(pci_dev);
-	struct device *dev = get_device(&vp_dev->vdev.dev);
+	struct virtio_pci_device *__single vp_dev;
+	struct device *dev;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)pci_get_drvdata(pci_dev);
+	}
+	dev = get_device(&vp_dev->vdev.dev);
 
 	/*
 	 * Device is marked broken on surprise removal so that virtio upper
@@ -776,9 +917,14 @@ static void virtio_pci_remove(struct pci_dev *pci_dev)
 
 static int virtio_pci_sriov_configure(struct pci_dev *pci_dev, int num_vfs)
 {
-	struct virtio_pci_device *vp_dev = pci_get_drvdata(pci_dev);
-	struct virtio_device *vdev = &vp_dev->vdev;
+	struct virtio_pci_device *__single vp_dev;
+	struct virtio_device *vdev;
 	int ret;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)pci_get_drvdata(pci_dev);
+	}
+	vdev = &vp_dev->vdev;
 
 	if (!(vdev->config->get_status(vdev) & VIRTIO_CONFIG_S_DRIVER_OK))
 		return -EBUSY;
@@ -803,8 +949,12 @@ static int virtio_pci_sriov_configure(struct pci_dev *pci_dev, int num_vfs)
 
 static void virtio_pci_reset_prepare(struct pci_dev *pci_dev)
 {
-	struct virtio_pci_device *vp_dev = pci_get_drvdata(pci_dev);
+	struct virtio_pci_device *__single vp_dev;
 	int ret = 0;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)pci_get_drvdata(pci_dev);
+	}
 
 	ret = virtio_device_reset_prepare(&vp_dev->vdev);
 	if (ret) {
@@ -820,8 +970,12 @@ static void virtio_pci_reset_prepare(struct pci_dev *pci_dev)
 
 static void virtio_pci_reset_done(struct pci_dev *pci_dev)
 {
-	struct virtio_pci_device *vp_dev = pci_get_drvdata(pci_dev);
+	struct virtio_pci_device *__single vp_dev;
 	int ret;
+
+	__unsafe {
+		vp_dev = (struct virtio_pci_device *)pci_get_drvdata(pci_dev);
+	}
 
 	if (pci_is_enabled(pci_dev))
 		return;
@@ -855,9 +1009,12 @@ static struct pci_driver virtio_pci_driver = {
 
 struct virtio_device *virtio_pci_vf_get_pf_dev(struct pci_dev *pdev)
 {
-	struct virtio_pci_device *pf_vp_dev;
+	struct virtio_pci_device *__single pf_vp_dev;
 
-	pf_vp_dev = pci_iov_get_pf_drvdata(pdev, &virtio_pci_driver);
+	__unsafe {
+		pf_vp_dev = (struct virtio_pci_device *)
+			pci_iov_get_pf_drvdata(pdev, &virtio_pci_driver);
+	}
 	if (IS_ERR(pf_vp_dev))
 		return NULL;
 

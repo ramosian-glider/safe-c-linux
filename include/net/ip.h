@@ -85,7 +85,7 @@ struct ipcm_cookie {
 	struct sockcm_cookie	sockc;
 	__be32			addr;
 	int			oif;
-	struct ip_options_rcu	*_Unchecked opt;
+	struct ip_options_rcu	*_Unchecked __safec_nullable opt;
 	__u8			protocol;
 	__u8			ttl;
 	__s16			tos;
@@ -453,14 +453,14 @@ static inline dscp_t ip4h_dscp(const struct iphdr *ip4h)
 	return inet_dsfield_to_dscp(ip4h->tos);
 }
 
-static inline int ip_mtu_locked(const struct dst_entry *dst)
+__unsafe static inline int ip_mtu_locked(const struct dst_entry *dst)
 {
 	const struct rtable *rt = dst_rtable(dst);
 
 	return rt->rt_mtu_locked || dst_metric_locked(dst, RTAX_MTU);
 }
 
-static inline
+__unsafe static inline
 int ip_dont_fragment(const struct sock *sk, const struct dst_entry *dst)
 {
 	u8 pmtudisc = READ_ONCE(inet_sk(sk)->pmtudisc);
@@ -470,7 +470,7 @@ int ip_dont_fragment(const struct sock *sk, const struct dst_entry *dst)
 		 !ip_mtu_locked(dst));
 }
 
-static inline bool ip_sk_accept_pmtu(const struct sock *sk)
+__unsafe static inline bool ip_sk_accept_pmtu(const struct sock *sk)
 {
 	u8 pmtudisc = READ_ONCE(inet_sk(sk)->pmtudisc);
 
@@ -478,19 +478,19 @@ static inline bool ip_sk_accept_pmtu(const struct sock *sk)
 	       pmtudisc != IP_PMTUDISC_OMIT;
 }
 
-static inline bool ip_sk_use_pmtu(const struct sock *sk)
+__unsafe static inline bool ip_sk_use_pmtu(const struct sock *sk)
 {
 	return READ_ONCE(inet_sk(sk)->pmtudisc) < IP_PMTUDISC_PROBE;
 }
 
-static inline bool ip_sk_ignore_df(const struct sock *sk)
+__unsafe static inline bool ip_sk_ignore_df(const struct sock *sk)
 {
 	u8 pmtudisc = READ_ONCE(inet_sk(sk)->pmtudisc);
 
 	return pmtudisc < IP_PMTUDISC_DO || pmtudisc == IP_PMTUDISC_OMIT;
 }
 
-static inline unsigned int ip_dst_mtu_maybe_forward(const struct dst_entry *dst,
+__unsafe static inline unsigned int ip_dst_mtu_maybe_forward(const struct dst_entry *dst,
 						    bool forwarding)
 {
 	const struct rtable *rt = dst_rtable(dst);
@@ -532,7 +532,7 @@ out:
 	return res;
 }
 
-static inline unsigned int ip_skb_dst_mtu(struct sock *sk,
+__unsafe static inline unsigned int ip_skb_dst_mtu(struct sock *sk,
 					  const struct sk_buff *skb)
 {
 	const struct dst_entry *dst = skb_dst(skb);
@@ -548,7 +548,7 @@ static inline unsigned int ip_skb_dst_mtu(struct sock *sk,
 	return mtu - lwtunnel_headroom(dst->lwtstate, mtu);
 }
 
-struct dst_metrics *ip_fib_metrics_init(struct nlattr *fc_mx, int fc_mx_len,
+struct dst_metrics *ip_fib_metrics_init(struct nlattr *__safec_nullable fc_mx, int fc_mx_len,
 					struct netlink_ext_ack *extack);
 static inline void ip_fib_metrics_put(struct dst_metrics *fib_metrics)
 {
@@ -558,7 +558,7 @@ static inline void ip_fib_metrics_put(struct dst_metrics *fib_metrics)
 }
 
 /* ipv4 and ipv6 both use refcounted metrics if it is not the default */
-static inline
+__unsafe static inline
 void ip_dst_init_metrics(struct dst_entry *dst, struct dst_metrics *fib_metrics)
 {
 	dst_init_metrics(dst, fib_metrics->metrics, true);
@@ -569,7 +569,7 @@ void ip_dst_init_metrics(struct dst_entry *dst, struct dst_metrics *fib_metrics)
 	}
 }
 
-static inline
+__unsafe static inline
 void ip_dst_metrics_put(struct dst_entry *dst)
 {
 	struct dst_metrics *p = (struct dst_metrics *)DST_METRICS_PTR(dst);
@@ -580,7 +580,7 @@ void ip_dst_metrics_put(struct dst_entry *dst)
 
 void __ip_select_ident(struct net *net, struct iphdr *iph, int segs);
 
-static inline void ip_select_ident_segs(struct net *net, struct sk_buff *skb,
+__unsafe static inline void ip_select_ident_segs(struct net *net, struct sk_buff *skb,
 					struct sock *sk, int segs)
 {
 	struct iphdr *iph = ip_hdr(skb);
@@ -621,7 +621,7 @@ static inline void ip_select_ident(struct net *net, struct sk_buff *skb,
 	ip_select_ident_segs(net, skb, sk, 1);
 }
 
-static inline __wsum inet_compute_pseudo(struct sk_buff *skb, int proto)
+__unsafe static inline __wsum inet_compute_pseudo(struct sk_buff *skb, int proto)
 {
 	return csum_tcpudp_nofold(ip_hdr(skb)->saddr, ip_hdr(skb)->daddr,
 				  skb->len, proto, 0);
@@ -631,7 +631,7 @@ static inline __wsum inet_compute_pseudo(struct sk_buff *skb, int proto)
  * Equivalent to :	flow->v4addrs.src = iph->saddr;
  *			flow->v4addrs.dst = iph->daddr;
  */
-static inline void iph_to_flow_copy_v4addrs(struct flow_keys *flow,
+__unsafe static inline void iph_to_flow_copy_v4addrs(struct flow_keys *flow,
 					    const struct iphdr *iph)
 {
 	BUILD_BUG_ON(offsetof(typeof(flow->addrs), v4addrs.dst) !=
@@ -645,7 +645,7 @@ static inline void iph_to_flow_copy_v4addrs(struct flow_keys *flow,
  *	Map a multicast IP onto multicast MAC for type ethernet.
  */
 
-static inline void ip_eth_mc_map(__be32 naddr, char *buf)
+__unsafe static inline void ip_eth_mc_map(__be32 naddr, char *buf)
 {
 	__u32 addr=ntohl(naddr);
 #ifdef __SAFE_C__
@@ -677,7 +677,7 @@ static inline void ip_eth_mc_map(__be32 naddr, char *buf)
  *	Leave P_Key as 0 to be filled in by driver.
  */
 
-static inline void ip_ib_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
+__unsafe static inline void ip_ib_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
 {
 	__u32 addr;
 #ifdef __SAFE_C__
@@ -745,7 +745,7 @@ static inline void ip_ib_mc_map(__be32 naddr, const unsigned char *broadcast, ch
 #endif
 }
 
-static inline void ip_ipgre_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
+__unsafe static inline void ip_ipgre_mc_map(__be32 naddr, const unsigned char *broadcast, char *buf)
 {
 #ifdef __SAFE_C__
 	const unsigned char *__bidi_indexable b;
@@ -771,10 +771,10 @@ static inline void ip_ipgre_mc_map(__be32 naddr, const unsigned char *broadcast,
 #include <linux/ipv6.h>
 #endif
 
-static __inline__ void inet_reset_saddr(struct sock *sk)
+__unsafe static __inline__ void inet_reset_saddr(struct sock *sk)
 {
 	inet_sk(sk)->inet_saddr = 0;
-	WRITE_ONCE(inet_sk(sk)->inet_rcv_saddr, 0);
+	__unsafe { WRITE_ONCE(inet_sk(sk)->inet_rcv_saddr, 0); }
 #if IS_ENABLED(CONFIG_IPV6)
 	if (sk->sk_family == PF_INET6) {
 		struct ipv6_pinfo *__safec_nullable np = inet6_sk(sk);

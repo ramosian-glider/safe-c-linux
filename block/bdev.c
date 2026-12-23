@@ -415,18 +415,19 @@ EXPORT_SYMBOL_GPL(bdev_allow_freeze);
  */
 
 static  __cacheline_aligned_in_smp DEFINE_MUTEX(bdev_lock);
-static struct kmem_cache *bdev_cachep __ro_after_init;
+static struct kmem_cache *__safec_nullable bdev_cachep __ro_after_init;
 
-static struct inode *bdev_alloc_inode(struct super_block *sb)
+static struct inode *__safec_nullable bdev_alloc_inode(struct super_block *sb)
 {
-	struct bdev_inode *ei = alloc_inode_sb(sb, bdev_cachep, GFP_KERNEL);
+	struct bdev_inode *__single ei;
 
+	__unsafe { ei = alloc_inode_sb(sb, bdev_cachep, GFP_KERNEL); }
 	if (!ei)
 		return NULL;
 	memset(&ei->bdev, 0, sizeof(ei->bdev));
 
 	if (security_bdev_alloc(&ei->bdev)) {
-		kmem_cache_free(bdev_cachep, ei);
+		__unsafe { kmem_cache_free(bdev_cachep, ei); }
 		return NULL;
 	}
 	return &ei->vfs_inode;
@@ -449,12 +450,14 @@ static void bdev_free_inode(struct inode *inode)
 	if (MAJOR(bdev->bd_dev) == BLOCK_EXT_MAJOR)
 		blk_free_ext_minor(MINOR(bdev->bd_dev));
 
-	kmem_cache_free(bdev_cachep, BDEV_I(inode));
+	__unsafe { kmem_cache_free(bdev_cachep, BDEV_I(inode)); }
 }
 
 static void init_once(void *data)
 {
-	struct bdev_inode *ei = data;
+	struct bdev_inode *__single ei;
+
+	__unsafe { ei = data; }
 
 	inode_init_once(&ei->vfs_inode);
 }
@@ -482,39 +485,49 @@ static struct file_system_type bd_type = {
 	.kill_sb	= kill_anon_super,
 };
 
-struct super_block *blockdev_superblock __ro_after_init;
-static struct vfsmount *blockdev_mnt __ro_after_init;
+struct super_block *__safec_nullable blockdev_superblock __ro_after_init;
+static struct vfsmount *__safec_nullable blockdev_mnt __ro_after_init;
 EXPORT_SYMBOL_GPL(blockdev_superblock);
 
 void __init bdev_cache_init(void)
 {
+	struct vfsmount *__safec_nullable mnt;
+
 	bdev_cachep = kmem_cache_create("bdev_cache", sizeof(struct bdev_inode),
 			0, (SLAB_HWCACHE_ALIGN|SLAB_RECLAIM_ACCOUNT|
 				SLAB_ACCOUNT|SLAB_PANIC),
 			init_once);
-	blockdev_mnt = kern_mount(&bd_type);
-	if (IS_ERR(blockdev_mnt))
+	mnt = kern_mount(&bd_type);
+	if (!mnt || IS_ERR(mnt))
 		panic("Cannot create bdev pseudo-fs");
-	blockdev_superblock = blockdev_mnt->mnt_sb;   /* For writeback */
+	blockdev_mnt = mnt;
+	blockdev_superblock = mnt->mnt_sb;   /* For writeback */
 }
 
 struct block_device *bdev_alloc(struct gendisk *disk, u8 partno)
 {
+	struct super_block *__single sb = blockdev_superblock;
 	struct block_device *bdev;
 	struct inode *inode;
 
-	inode = new_inode(blockdev_superblock);
-	if (!inode)
-		return NULL;
+	if (WARN_ON_ONCE(!sb)) {
+		__unsafe { return NULL; }
+	}
+	inode = new_inode(sb);
+	if (!inode) {
+		__unsafe { return NULL; }
+	}
 	inode->i_mode = S_IFBLK;
 	inode->i_rdev = 0;
 	inode->i_data.a_ops = &def_blk_aops;
 	mapping_set_gfp_mask(&inode->i_data, GFP_USER);
 
 	bdev = I_BDEV(inode);
-	mutex_init(&bdev->bd_fsfreeze_mutex);
-	spin_lock_init(&bdev->bd_size_lock);
-	mutex_init(&bdev->bd_holder_lock);
+	__unsafe {
+		mutex_init(&bdev->bd_fsfreeze_mutex);
+		spin_lock_init(&bdev->bd_size_lock);
+		mutex_init(&bdev->bd_holder_lock);
+	}
 	atomic_set(&bdev->__bd_flags, partno);
 	bdev->bd_mapping = &inode->i_data;
 	bdev->bd_queue = disk->queue;
@@ -523,7 +536,7 @@ struct block_device *bdev_alloc(struct gendisk *disk, u8 partno)
 	bdev->bd_stats = alloc_percpu(struct disk_stats);
 	if (!bdev->bd_stats) {
 		iput(inode);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 	bdev->bd_disk = disk;
 	return bdev;
@@ -560,13 +573,16 @@ void bdev_drop(struct block_device *bdev)
 
 long nr_blockdev_pages(void)
 {
+	struct super_block *__single sb = blockdev_superblock;
 	struct inode *inode;
 	long ret = 0;
 
-	spin_lock(&blockdev_superblock->s_inode_list_lock);
-	list_for_each_entry(inode, &blockdev_superblock->s_inodes, i_sb_list)
+	if (!sb)
+		return 0;
+	spin_lock(&sb->s_inode_list_lock);
+	list_for_each_entry(inode, &sb->s_inodes, i_sb_list)
 		ret += inode->i_mapping->nrpages;
-	spin_unlock(&blockdev_superblock->s_inode_list_lock);
+	spin_unlock(&sb->s_inode_list_lock);
 
 	return ret;
 }
@@ -583,7 +599,7 @@ long nr_blockdev_pages(void)
  * %true if @bdev can be claimed, %false otherwise.
  */
 static bool bd_may_claim(struct block_device *bdev, void *holder,
-		const struct blk_holder_ops *hops)
+		const struct blk_holder_ops *__safec_nullable hops)
 {
 	struct block_device *whole = bdev_whole(bdev);
 
@@ -641,8 +657,10 @@ retry:
 
 	/* if claiming is already in progress, wait for it to finish */
 	if (whole->bd_claiming) {
-		wait_queue_head_t *wq = __var_waitqueue(&whole->bd_claiming);
+		wait_queue_head_t *wq;
 		DEFINE_WAIT(wait);
+
+		__unsafe { wq = __var_waitqueue(&whole->bd_claiming); }
 
 		prepare_to_wait(wq, &wait, TASK_UNINTERRUPTIBLE);
 		mutex_unlock(&bdev_lock);
@@ -664,7 +682,7 @@ static void bd_clear_claiming(struct block_device *whole, void *holder)
 	/* tell others that we're done */
 	BUG_ON(whole->bd_claiming != holder);
 	whole->bd_claiming = NULL;
-	wake_up_var(&whole->bd_claiming);
+	__unsafe { wake_up_var(&whole->bd_claiming); }
 }
 
 /**
@@ -862,26 +880,31 @@ static void blkdev_put_part(struct block_device *part)
 
 struct block_device *blkdev_get_no_open(dev_t dev, bool autoload)
 {
+	struct super_block *__single sb = blockdev_superblock;
 	struct block_device *bdev;
 	struct inode *inode;
 
-	inode = ilookup(blockdev_superblock, dev);
+	if (WARN_ON_ONCE(!sb)) {
+		__unsafe { return NULL; }
+	}
+	inode = ilookup(sb, dev);
 	if (!inode && autoload && IS_ENABLED(CONFIG_BLOCK_LEGACY_AUTOLOAD)) {
 		blk_request_module(dev);
-		inode = ilookup(blockdev_superblock, dev);
+		inode = ilookup(sb, dev);
 		if (inode)
 			pr_warn_ratelimited(
 "block device autoloading is deprecated and will be removed.\n");
 	}
-	if (!inode)
-		return NULL;
+	if (!inode) {
+		__unsafe { return NULL; }
+	}
 
 	/* switch from the inode reference to a device mode one: */
 	bdev = &BDEV_I(inode)->bdev;
 	if (!kobject_get_unless_zero(&bdev->bd_device.kobj))
 		bdev = NULL;
 	iput(inode);
-	return bdev;
+	__unsafe { return bdev; }
 }
 
 void blkdev_put_no_open(struct block_device *bdev)
@@ -1086,27 +1109,35 @@ struct file *bdev_file_open_by_dev(dev_t dev, blk_mode_t mode, void *holder,
 
 	ret = bdev_permission(dev, mode, holder);
 	if (ret)
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 
 	bdev = blkdev_get_no_open(dev, true);
 	if (!bdev)
-		return ERR_PTR(-ENXIO);
+		__unsafe { return ERR_PTR(-ENXIO); }
 
 	flags = blk_to_file_flags(mode);
-	bdev_file = alloc_file_pseudo_noaccount(BD_INODE(bdev),
-			blockdev_mnt, "", flags | O_LARGEFILE, &def_blk_fops);
+	{
+		struct vfsmount *__safec_nullable mnt = blockdev_mnt;
+
+		if (unlikely(!mnt)) {
+			blkdev_put_no_open(bdev);
+			__unsafe { return ERR_PTR(-ENODEV); }
+		}
+		bdev_file = alloc_file_pseudo_noaccount(BD_INODE(bdev),
+				mnt, "", flags | O_LARGEFILE, &def_blk_fops);
+	}
 	if (IS_ERR(bdev_file)) {
 		blkdev_put_no_open(bdev);
-		return bdev_file;
+		__unsafe { return bdev_file; }
 	}
 	ihold(BD_INODE(bdev));
 
-	ret = bdev_open(bdev, mode, holder, hops, bdev_file);
+	__unsafe { ret = bdev_open(bdev, mode, holder, hops, bdev_file); }
 	if (ret) {
 		/* We failed to open the block device. Let ->release() know. */
 		bdev_file->private_data = ERR_PTR(ret);
 		fput(bdev_file);
-		return ERR_PTR(ret);
+		__unsafe { return ERR_PTR(ret); }
 	}
 	return bdev_file;
 }
@@ -1116,19 +1147,19 @@ struct file *bdev_file_open_by_path(const char *path, blk_mode_t mode,
 				    void *holder,
 				    const struct blk_holder_ops *hops)
 {
-	struct file *file;
+	struct file *__single file;
 	dev_t dev;
 	int error;
 
 	error = lookup_bdev(path, &dev);
 	if (error)
-		return ERR_PTR(error);
+		__unsafe { return ERR_PTR(error); }
 
 	file = bdev_file_open_by_dev(dev, mode, holder, hops);
 	if (!IS_ERR(file) && (mode & BLK_OPEN_WRITE)) {
 		if (bdev_read_only(file_bdev(file))) {
 			fput(file);
-			file = ERR_PTR(-EACCES);
+			__unsafe { file = ERR_PTR(-EACCES); }
 		}
 	}
 
@@ -1139,7 +1170,7 @@ EXPORT_SYMBOL(bdev_file_open_by_path);
 static inline void bd_yield_claim(struct file *bdev_file)
 {
 	struct block_device *bdev = file_bdev(bdev_file);
-	void *holder = bdev_file->private_data;
+	void *__single holder = bdev_file->private_data;
 
 	lockdep_assert_held(&bdev->bd_disk->open_mutex);
 
@@ -1153,7 +1184,7 @@ static inline void bd_yield_claim(struct file *bdev_file)
 void bdev_release(struct file *bdev_file)
 {
 	struct block_device *bdev = file_bdev(bdev_file);
-	void *holder = bdev_file->private_data;
+	void *__single holder = bdev_file->private_data;
 	struct gendisk *disk = bdev->bd_disk;
 
 	/* We failed to open that block device. */
@@ -1222,7 +1253,9 @@ void bdev_yield_claim(struct file *bdev_file)
 	 * device and if write restrictions are available that
 	 * we already gave up write access to the device.
 	 */
-	bdev_file->private_data = BDEV_I(bdev_file->f_mapping->host);
+	__unsafe {
+		bdev_file->private_data = BDEV_I(bdev_file->f_mapping->host);
+	}
 	mutex_unlock(&disk->open_mutex);
 }
 EXPORT_SYMBOL_GPL(bdev_yield_claim);
@@ -1338,10 +1371,13 @@ EXPORT_SYMBOL_GPL(bdev_mark_dead);
 
 void sync_bdevs(bool wait)
 {
+	struct super_block *__single sb = blockdev_superblock;
 	struct inode *inode, *old_inode = NULL;
 
-	spin_lock(&blockdev_superblock->s_inode_list_lock);
-	list_for_each_entry(inode, &blockdev_superblock->s_inodes, i_sb_list) {
+	if (!sb)
+		return;
+	spin_lock(&sb->s_inode_list_lock);
+	list_for_each_entry(inode, &sb->s_inodes, i_sb_list) {
 		struct address_space *mapping = inode->i_mapping;
 		struct block_device *bdev;
 
@@ -1353,7 +1389,7 @@ void sync_bdevs(bool wait)
 		}
 		__iget(inode);
 		spin_unlock(&inode->i_lock);
-		spin_unlock(&blockdev_superblock->s_inode_list_lock);
+		spin_unlock(&sb->s_inode_list_lock);
 		/*
 		 * We hold a reference to 'inode' so it couldn't have been
 		 * removed from s_inodes list while we dropped the
@@ -1362,7 +1398,8 @@ void sync_bdevs(bool wait)
 		 * s_inode_list_lock. So we keep the reference and iput it
 		 * later.
 		 */
-		iput(old_inode);
+		if (old_inode)
+			iput(old_inode);
 		old_inode = inode;
 		bdev = I_BDEV(inode);
 
@@ -1371,7 +1408,7 @@ void sync_bdevs(bool wait)
 		 * device does.
 		 */
 		if (!kobject_get_unless_zero(&bdev->bd_device.kobj)) {
-			spin_lock(&blockdev_superblock->s_inode_list_lock);
+			spin_lock(&sb->s_inode_list_lock);
 			continue;
 		}
 
@@ -1392,10 +1429,11 @@ void sync_bdevs(bool wait)
 		mutex_unlock(&bdev->bd_disk->open_mutex);
 		put_device(&bdev->bd_device);
 
-		spin_lock(&blockdev_superblock->s_inode_list_lock);
+		spin_lock(&sb->s_inode_list_lock);
 	}
-	spin_unlock(&blockdev_superblock->s_inode_list_lock);
-	iput(old_inode);
+	spin_unlock(&sb->s_inode_list_lock);
+	if (old_inode)
+		iput(old_inode);
 }
 
 /*
@@ -1449,9 +1487,11 @@ EXPORT_SYMBOL_GPL(block_size);
 
 static int __init setup_bdev_allow_write_mounted(char *str)
 {
-	if (kstrtobool(str, &bdev_allow_write_mounted))
-		pr_warn("Invalid option string for bdev_allow_write_mounted:"
-			" '%s'\n", str);
+	__unsafe {
+		if (kstrtobool(str, &bdev_allow_write_mounted))
+			pr_warn("Invalid option string for bdev_allow_write_mounted:"
+				" '%s'\n", str);
+	}
 	return 1;
 }
 __setup("bdev_allow_write_mounted=", setup_bdev_allow_write_mounted);

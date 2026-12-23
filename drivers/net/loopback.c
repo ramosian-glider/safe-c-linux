@@ -61,7 +61,7 @@
  * This is global device (instead of per-net-ns) since it's not needed
  * to be per-ns and gets initialized at boot time.
  */
-struct net_device *blackhole_netdev;
+struct net_device *__safec_nullable blackhole_netdev;
 EXPORT_SYMBOL(blackhole_netdev);
 
 /* The higher levels take care of making this non-reentrant (it's
@@ -111,7 +111,9 @@ void dev_lstats_read(struct net_device *dev, u64 *packets, u64 *bytes)
 		u64 tbytes, tpackets;
 		unsigned int start;
 
-		lb_stats = per_cpu_ptr(dev->lstats, i);
+		__unsafe {
+			lb_stats = per_cpu_ptr(dev->lstats, i);
+		}
 		do {
 			start = u64_stats_fetch_begin(&lb_stats->syncp);
 			tpackets = u64_stats_read(&lb_stats->packets);
@@ -148,7 +150,9 @@ static const struct ethtool_ops loopback_ethtool_ops = {
 
 static int loopback_dev_init(struct net_device *dev)
 {
-	netdev_lockdep_set_classes(dev);
+	__unsafe {
+		netdev_lockdep_set_classes(dev);
+	}
 	return 0;
 }
 
@@ -166,10 +170,10 @@ static const struct net_device_ops loopback_ops = {
 
 static void gen_lo_setup(struct net_device *dev,
 			 unsigned int mtu,
-			 const struct ethtool_ops *eth_ops,
-			 const struct header_ops *hdr_ops,
+			 const struct ethtool_ops *__safec_nullable eth_ops,
+			 const struct header_ops *__safec_nullable hdr_ops,
 			 const struct net_device_ops *dev_ops,
-			 void (*dev_destructor)(struct net_device *dev))
+			 void (*__safec_nullable dev_destructor)(struct net_device *dev))
 {
 	dev->mtu		= mtu;
 	dev->hard_header_len	= ETH_HLEN;	/* 14	*/

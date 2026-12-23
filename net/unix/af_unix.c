@@ -225,31 +225,35 @@ static unsigned int unix_abstract_hash(struct sockaddr_un *sunaddr,
 	return UNIX_HASH_MOD + 1 + (hash & UNIX_HASH_MOD);
 }
 
-static void unix_table_double_lock(struct net *net,
+__unsafe static void unix_table_double_lock(struct net *net,
 				   unsigned int hash1, unsigned int hash2)
 {
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
 	if (hash1 == hash2) {
-		spin_lock(&net->unx.table.locks[hash1]);
+		spin_lock(__unsafe_forge_single(spinlock_t *, &locks[hash1]));
 		return;
 	}
 
 	if (hash1 > hash2)
 		swap(hash1, hash2);
 
-	spin_lock(&net->unx.table.locks[hash1]);
-	spin_lock(&net->unx.table.locks[hash2]);
+	spin_lock(__unsafe_forge_single(spinlock_t *, &locks[hash1]));
+	spin_lock(__unsafe_forge_single(spinlock_t *, &locks[hash2]));
 }
 
-static void unix_table_double_unlock(struct net *net,
+__unsafe static void unix_table_double_unlock(struct net *net,
 				     unsigned int hash1, unsigned int hash2)
 {
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
 	if (hash1 == hash2) {
-		spin_unlock(&net->unx.table.locks[hash1]);
+		spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[hash1]));
 		return;
 	}
 
-	spin_unlock(&net->unx.table.locks[hash1]);
-	spin_unlock(&net->unx.table.locks[hash2]);
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[hash1]));
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[hash2]));
 }
 
 #ifdef CONFIG_SECURITY_NETWORK
@@ -290,9 +294,9 @@ static inline int unix_recvq_full_lockless(const struct sock *sk)
 	return skb_queue_len_lockless(&sk->sk_receive_queue) > sk->sk_max_ack_backlog;
 }
 
-struct sock *unix_peer_get(struct sock *s)
+struct sock *__safec_nullable unix_peer_get(struct sock *s)
 {
-	struct sock *peer;
+	struct sock *__safec_nullable peer;
 
 	unix_state_lock(s);
 	peer = unix_peer(s);
@@ -303,7 +307,7 @@ struct sock *unix_peer_get(struct sock *s)
 }
 EXPORT_SYMBOL_GPL(unix_peer_get);
 
-static struct unix_address *unix_create_addr(struct sockaddr_un *sunaddr,
+__unsafe static struct unix_address *__safec_nullable unix_create_addr(struct sockaddr_un *sunaddr,
 					     int addr_len)
 {
 	struct unix_address *addr;
@@ -344,7 +348,7 @@ static int unix_validate_addr(struct sockaddr_un *sunaddr, int addr_len)
 	return 0;
 }
 
-static int unix_mkname_bsd(struct sockaddr_un *sunaddr, int addr_len)
+__unsafe static int unix_mkname_bsd(struct sockaddr_un *sunaddr, int addr_len)
 {
 	struct sockaddr_storage *addr = (struct sockaddr_storage *)sunaddr;
 	short offset = offsetof(struct sockaddr_storage, __data);
@@ -374,10 +378,12 @@ static void __unix_remove_socket(struct sock *sk)
 	sk_del_node_init(sk);
 }
 
-static void __unix_insert_socket(struct net *net, struct sock *sk)
+__unsafe static void __unix_insert_socket(struct net *net, struct sock *sk)
 {
+	struct hlist_head *__unsafe_indexable buckets =
+		(struct hlist_head *__unsafe_indexable)net->unx.table.buckets;
 	DEBUG_NET_WARN_ON_ONCE(!sk_unhashed(sk));
-	sk_add_node(sk, &net->unx.table.buckets[sk->sk_hash]);
+	sk_add_node(sk, &buckets[sk->sk_hash]);
 }
 
 static void __unix_set_addr_hash(struct net *net, struct sock *sk,
@@ -390,18 +396,22 @@ static void __unix_set_addr_hash(struct net *net, struct sock *sk,
 	__unix_insert_socket(net, sk);
 }
 
-static void unix_remove_socket(struct net *net, struct sock *sk)
+__unsafe static void unix_remove_socket(struct net *net, struct sock *sk)
 {
-	spin_lock(&net->unx.table.locks[sk->sk_hash]);
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
+	spin_lock(__unsafe_forge_single(spinlock_t *, &locks[sk->sk_hash]));
 	__unix_remove_socket(sk);
-	spin_unlock(&net->unx.table.locks[sk->sk_hash]);
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[sk->sk_hash]));
 }
 
-static void unix_insert_unbound_socket(struct net *net, struct sock *sk)
+__unsafe static void unix_insert_unbound_socket(struct net *net, struct sock *sk)
 {
-	spin_lock(&net->unx.table.locks[sk->sk_hash]);
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
+	spin_lock(__unsafe_forge_single(spinlock_t *, &locks[sk->sk_hash]));
 	__unix_insert_socket(net, sk);
-	spin_unlock(&net->unx.table.locks[sk->sk_hash]);
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[sk->sk_hash]));
 }
 
 static void unix_insert_bsd_socket(struct sock *sk)
@@ -422,13 +432,15 @@ static void unix_remove_bsd_socket(struct sock *sk)
 	}
 }
 
-static struct sock *__unix_find_socket_byname(struct net *net,
+__unsafe static struct sock *__safec_nullable __unix_find_socket_byname(struct net *net,
 					      struct sockaddr_un *sunname,
 					      int len, unsigned int hash)
 {
+	struct hlist_head *__unsafe_indexable buckets =
+		(struct hlist_head *__unsafe_indexable)net->unx.table.buckets;
 	struct sock *s;
 
-	sk_for_each(s, &net->unx.table.buckets[hash]) {
+	sk_for_each(s, &buckets[hash]) {
 		struct unix_sock *u = unix_sk(s);
 
 		if (u->addr->len == len &&
@@ -438,21 +450,23 @@ static struct sock *__unix_find_socket_byname(struct net *net,
 	return NULL;
 }
 
-static inline struct sock *unix_find_socket_byname(struct net *net,
+__unsafe static inline struct sock *__safec_nullable unix_find_socket_byname(struct net *net,
 						   struct sockaddr_un *sunname,
 						   int len, unsigned int hash)
 {
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
 	struct sock *s;
 
-	spin_lock(&net->unx.table.locks[hash]);
+	spin_lock(__unsafe_forge_single(spinlock_t *, &locks[hash]));
 	s = __unix_find_socket_byname(net, sunname, len, hash);
 	if (s)
 		sock_hold(s);
-	spin_unlock(&net->unx.table.locks[hash]);
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[hash]));
 	return s;
 }
 
-static struct sock *unix_find_socket_byinode(struct inode *i)
+static struct sock *__safec_nullable unix_find_socket_byinode(struct inode *i)
 {
 	unsigned int hash = unix_bsd_hash(i);
 	struct sock *s;
@@ -496,7 +510,7 @@ static struct sock *unix_find_socket_byinode(struct inode *i)
  * was relayed.
  */
 
-static int unix_dgram_peer_wake_relay(wait_queue_entry_t *q, unsigned mode, int flags,
+__unsafe static int unix_dgram_peer_wake_relay(wait_queue_entry_t *q, unsigned mode, int flags,
 				      void *key)
 {
 	struct unix_sock *u;
@@ -511,12 +525,13 @@ static int unix_dgram_peer_wake_relay(wait_queue_entry_t *q, unsigned mode, int 
 	/* relaying can only happen while the wq still exists */
 	u_sleep = sk_sleep(&u->sk);
 	if (u_sleep)
-		wake_up_interruptible_poll(u_sleep, key_to_poll(key));
+		__wake_up(u_sleep, TASK_INTERRUPTIBLE, 1,
+			  __unsafe_forge_single(void *, poll_to_key(key_to_poll(key))));
 
 	return 0;
 }
 
-static int unix_dgram_peer_wake_connect(struct sock *sk, struct sock *other)
+__unsafe static int unix_dgram_peer_wake_connect(struct sock *sk, struct sock *other)
 {
 	struct unix_sock *u, *u_other;
 	int rc;
@@ -554,14 +569,13 @@ static void unix_dgram_peer_wake_disconnect(struct sock *sk,
 	spin_unlock(&u_other->peer_wait.lock);
 }
 
-static void unix_dgram_peer_wake_disconnect_wakeup(struct sock *sk,
+__unsafe static void unix_dgram_peer_wake_disconnect_wakeup(struct sock *sk,
 						   struct sock *other)
 {
 	unix_dgram_peer_wake_disconnect(sk, other);
-	wake_up_interruptible_poll(sk_sleep(sk),
-				   EPOLLOUT |
-				   EPOLLWRNORM |
-				   EPOLLWRBAND);
+	__wake_up(sk_sleep(sk), TASK_INTERRUPTIBLE, 1,
+		  __unsafe_forge_single(void *,
+			poll_to_key(EPOLLOUT | EPOLLWRNORM | EPOLLWRBAND)));
 }
 
 /* preconditions:
@@ -594,7 +608,7 @@ static int unix_writable(const struct sock *sk, unsigned char state)
 		(refcount_read(&sk->sk_wmem_alloc) << 2) <= READ_ONCE(sk->sk_sndbuf);
 }
 
-static void unix_write_space(struct sock *sk)
+__unsafe static void unix_write_space(struct sock *sk)
 {
 	struct socket_wq *wq;
 
@@ -602,14 +616,15 @@ static void unix_write_space(struct sock *sk)
 	if (unix_writable(sk, READ_ONCE(sk->sk_state))) {
 		wq = rcu_dereference(sk->sk_wq);
 		if (skwq_has_sleeper(wq))
-			wake_up_interruptible_sync_poll(&wq->wait,
-				EPOLLOUT | EPOLLWRNORM | EPOLLWRBAND);
+			__wake_up_sync_key(&wq->wait, TASK_INTERRUPTIBLE,
+					   __unsafe_forge_single(void *,
+						poll_to_key(EPOLLOUT | EPOLLWRNORM | EPOLLWRBAND)));
 		sk_wake_async_rcu(sk, SOCK_WAKE_SPACE, POLL_OUT);
 	}
 	rcu_read_unlock();
 }
 
-static void scm_stat_add(struct sock *sk, struct sk_buff *skb)
+__unsafe static void scm_stat_add(struct sock *sk, struct sk_buff *skb)
 {
 	struct scm_fp_list *fp = UNIXCB(skb).fp;
 	struct unix_sock *u = unix_sk(sk);
@@ -620,7 +635,7 @@ static void scm_stat_add(struct sock *sk, struct sk_buff *skb)
 	}
 }
 
-static void scm_stat_del(struct sock *sk, struct sk_buff *skb)
+__unsafe static void scm_stat_del(struct sock *sk, struct sk_buff *skb)
 {
 	struct scm_fp_list *fp = UNIXCB(skb).fp;
 	struct unix_sock *u = unix_sk(sk);
@@ -690,12 +705,12 @@ static void unix_sock_destructor(struct sock *sk)
 #endif
 }
 
-static unsigned int unix_skb_len(const struct sk_buff *skb)
+__unsafe static unsigned int unix_skb_len(const struct sk_buff *skb)
 {
 	return skb->len - UNIXCB(skb).consumed;
 }
 
-static void unix_release_sock(struct sock *sk, int embrion)
+__unsafe static void unix_release_sock(struct sock *sk, int embrion)
 {
 	struct unix_sock *u = unix_sk(sk);
 	struct sock *skpair;
@@ -789,7 +804,7 @@ static inline int prepare_peercred(struct unix_peercred *peercred)
 	return 0;
 }
 
-static void drop_peercred(struct unix_peercred *peercred)
+__unsafe static void drop_peercred(struct unix_peercred *peercred)
 {
 	const struct cred *cred = NULL;
 
@@ -1122,7 +1137,7 @@ struct proto unix_stream_proto = {
 #endif
 };
 
-static struct sock *unix_create1(struct net *net, struct socket *sock, int kern, int type)
+__unsafe static struct sock *unix_create1(struct net *net, struct socket *sock, int kern, int type)
 {
 	struct unix_sock *u;
 	struct sock *sk;
@@ -1215,7 +1230,7 @@ static int unix_create(struct net *net, struct socket *sock, int protocol,
 	return 0;
 }
 
-static int unix_release(struct socket *sock)
+__unsafe static int unix_release(struct socket *sock)
 {
 	struct sock *sk = sock->sk;
 
@@ -1229,7 +1244,7 @@ static int unix_release(struct socket *sock)
 	return 0;
 }
 
-static struct sock *unix_find_bsd(struct sockaddr_un *sunaddr, int addr_len,
+__unsafe static struct sock *unix_find_bsd(struct sockaddr_un *sunaddr, int addr_len,
 				  int type, int flags)
 {
 	struct inode *inode;
@@ -1289,7 +1304,7 @@ fail:
 	return ERR_PTR(err);
 }
 
-static struct sock *unix_find_abstract(struct net *net,
+__unsafe static struct sock *unix_find_abstract(struct net *net,
 				       struct sockaddr_un *sunaddr,
 				       int addr_len, int type)
 {
@@ -1322,7 +1337,7 @@ static struct sock *unix_find_other(struct net *net,
 	return sk;
 }
 
-static int unix_autobind(struct sock *sk)
+__unsafe static int unix_autobind(struct sock *sk)
 {
 	struct unix_sock *u = unix_sk(sk);
 	unsigned int new_hash, old_hash;
@@ -1384,7 +1399,7 @@ out:	mutex_unlock(&u->bindlock);
 	return err;
 }
 
-static int unix_bind_bsd(struct sock *sk, struct sockaddr_un *sunaddr,
+__unsafe static int unix_bind_bsd(struct sock *sk, struct sockaddr_un *sunaddr,
 			 int addr_len)
 {
 	umode_t mode = S_IFSOCK |
@@ -1453,7 +1468,7 @@ out:
 	return err == -EEXIST ? -EADDRINUSE : err;
 }
 
-static int unix_bind_abstract(struct sock *sk, struct sockaddr_un *sunaddr,
+__unsafe static int unix_bind_abstract(struct sock *sk, struct sockaddr_un *sunaddr,
 			      int addr_len)
 {
 	struct unix_sock *u = unix_sk(sk);
@@ -1497,7 +1512,7 @@ out:
 	return err;
 }
 
-static int unix_bind(struct socket *sock, struct sockaddr_unsized *uaddr, int addr_len)
+__unsafe static int unix_bind(struct socket *sock, struct sockaddr_unsized *uaddr, int addr_len)
 {
 	struct sockaddr_un *sunaddr = (struct sockaddr_un *)uaddr;
 	struct sock *sk = sock->sk;
@@ -1543,7 +1558,7 @@ static void unix_state_double_unlock(struct sock *sk1, struct sock *sk2)
 	unix_state_unlock(sk2);
 }
 
-static int unix_dgram_connect(struct socket *sock, struct sockaddr_unsized *addr,
+__unsafe static int unix_dgram_connect(struct socket *sock, struct sockaddr_unsized *addr,
 			      int alen, int flags)
 {
 	struct sockaddr_un *sunaddr = (struct sockaddr_un *)addr;
@@ -1662,7 +1677,7 @@ static long unix_wait_for_peer(struct sock *other, long timeo)
 	return timeo;
 }
 
-static int unix_stream_connect(struct socket *sock, struct sockaddr_unsized *uaddr,
+__unsafe static int unix_stream_connect(struct socket *sock, struct sockaddr_unsized *uaddr,
 			       int addr_len, int flags)
 {
 	struct sockaddr_un *sunaddr = (struct sockaddr_un *)uaddr;
@@ -1919,7 +1934,7 @@ out:
 }
 
 
-static int unix_getname(struct socket *sock, struct sockaddr *uaddr, int peer)
+__unsafe static int unix_getname(struct socket *sock, struct sockaddr *uaddr, int peer)
 {
 	struct sock *sk = sock->sk;
 	struct unix_address *addr;
@@ -1972,7 +1987,7 @@ static inline bool too_many_unix_fds(struct task_struct *p)
 	return false;
 }
 
-static int unix_attach_fds(struct scm_cookie *scm, struct sk_buff *skb)
+__unsafe static int unix_attach_fds(struct scm_cookie *scm, struct sk_buff *skb)
 {
 	if (too_many_unix_fds(current))
 		return -ETOOMANYREFS;
@@ -1986,7 +2001,7 @@ static int unix_attach_fds(struct scm_cookie *scm, struct sk_buff *skb)
 	return 0;
 }
 
-static void unix_detach_fds(struct scm_cookie *scm, struct sk_buff *skb)
+__unsafe static void unix_detach_fds(struct scm_cookie *scm, struct sk_buff *skb)
 {
 	scm->fp = UNIXCB(skb).fp;
 	UNIXCB(skb).fp = NULL;
@@ -1994,14 +2009,14 @@ static void unix_detach_fds(struct scm_cookie *scm, struct sk_buff *skb)
 	unix_destroy_fpl(scm->fp);
 }
 
-static void unix_peek_fds(struct scm_cookie *scm, struct sk_buff *skb)
+__unsafe static void unix_peek_fds(struct scm_cookie *scm, struct sk_buff *skb)
 {
 	scm->fp = scm_fp_dup(UNIXCB(skb).fp);
 
 	unix_peek_fpl(scm->fp);
 }
 
-static void unix_destruct_scm(struct sk_buff *skb)
+__unsafe static void unix_destruct_scm(struct sk_buff *skb)
 {
 	struct scm_cookie scm = {};
 
@@ -2019,7 +2034,7 @@ static void unix_wfree(struct sk_buff *skb)
 	sock_wfree(skb);
 }
 
-static int unix_scm_to_skb(struct scm_cookie *scm, struct sk_buff *skb, bool send_fds)
+__unsafe static int unix_scm_to_skb(struct scm_cookie *scm, struct sk_buff *skb, bool send_fds)
 {
 	int err = 0;
 
@@ -2035,7 +2050,7 @@ static int unix_scm_to_skb(struct scm_cookie *scm, struct sk_buff *skb, bool sen
 	return err;
 }
 
-static void unix_skb_to_scm(struct sk_buff *skb, struct scm_cookie *scm)
+__unsafe static void unix_skb_to_scm(struct sk_buff *skb, struct scm_cookie *scm)
 {
 	get_pids(scm->pid, UNIXCB(skb).pid);
 	scm_set_cred(scm, UNIXCB(skb).pid[PIDTYPE_TGID], UNIXCB(skb).uid, UNIXCB(skb).gid);
@@ -2055,7 +2070,7 @@ static void unix_skb_to_scm(struct sk_buff *skb, struct scm_cookie *scm)
  * Context: May sleep.
  * Return: On success zero, on error a negative error code is returned.
  */
-static int unix_maybe_add_creds(struct sk_buff *skb, const struct sock *sk,
+__unsafe static int unix_maybe_add_creds(struct sk_buff *skb, const struct sock *sk,
 				const struct sock *other)
 {
 	if (UNIXCB(skb).pid[PIDTYPE_TGID])
@@ -2078,7 +2093,7 @@ static int unix_maybe_add_creds(struct sk_buff *skb, const struct sock *sk,
 	return 0;
 }
 
-static bool unix_skb_scm_eq(const struct sock *sk, struct sk_buff *skb,
+__unsafe static bool unix_skb_scm_eq(const struct sock *sk, struct sk_buff *skb,
 			    struct scm_cookie *scm)
 {
 	/* Only a thread pidfd receiver can tell threads of one process apart. */
@@ -2092,7 +2107,7 @@ static bool unix_skb_scm_eq(const struct sock *sk, struct sk_buff *skb,
 	       unix_secdata_eq(scm, skb);
 }
 
-static void unix_orphan_scm(struct sock *sk, struct sk_buff *skb)
+__unsafe static void unix_orphan_scm(struct sock *sk, struct sk_buff *skb)
 {
 	scm_stat_del(sk, skb);
 	unix_destruct_scm(skb);
@@ -2103,7 +2118,7 @@ static void unix_orphan_scm(struct sock *sk, struct sk_buff *skb)
  *	Send AF_UNIX data.
  */
 
-static int unix_dgram_sendmsg(struct socket *sock, struct msghdr *msg,
+__unsafe static int unix_dgram_sendmsg(struct socket *sock, struct msghdr *msg,
 			      size_t len)
 {
 	struct sock *sk = sock->sk, *other = NULL;
@@ -2337,7 +2352,7 @@ out:
 #define UNIX_SKB_FRAGS_SZ (PAGE_SIZE << get_order(32768))
 
 #if IS_ENABLED(CONFIG_AF_UNIX_OOB)
-static int queue_oob(struct sock *sk, struct msghdr *msg, struct sock *other,
+__unsafe static int queue_oob(struct sock *sk, struct msghdr *msg, struct sock *other,
 		     struct scm_cookie *scm, bool fds_sent)
 {
 	struct unix_sock *ousk = unix_sk(other);
@@ -2397,7 +2412,7 @@ out:
 }
 #endif
 
-static int unix_stream_sendmsg(struct socket *sock, struct msghdr *msg,
+__unsafe static int unix_stream_sendmsg(struct socket *sock, struct msghdr *msg,
 			       size_t len)
 {
 	struct sock *sk = sock->sk;
@@ -2572,7 +2587,7 @@ static int unix_seqpacket_recvmsg(struct socket *sock, struct msghdr *msg,
 	return unix_dgram_recvmsg(sock, msg, size, flags);
 }
 
-static void unix_copy_addr(struct msghdr *msg, struct sock *sk)
+__unsafe static void unix_copy_addr(struct msghdr *msg, struct sock *sk)
 {
 	struct unix_address *addr = smp_load_acquire(&unix_sk(sk)->addr);
 
@@ -2582,13 +2597,13 @@ static void unix_copy_addr(struct msghdr *msg, struct sock *sk)
 	}
 }
 
-int __unix_dgram_recvmsg(struct sock *sk, struct msghdr *msg, size_t size,
+__unsafe int __unix_dgram_recvmsg(struct sock *sk, struct msghdr *msg, size_t size,
 			 int flags)
 {
 	struct scm_cookie scm;
 	struct socket *sock = sk->sk_socket;
 	struct unix_sock *u = unix_sk(sk);
-	struct sk_buff *skb, *last;
+	struct sk_buff *skb, *__single last;
 	long timeo;
 	int skip;
 	int err;
@@ -2628,9 +2643,10 @@ int __unix_dgram_recvmsg(struct sock *sk, struct msghdr *msg, size_t size,
 	}
 
 	if (wq_has_sleeper(&u->peer_wait))
-		wake_up_interruptible_sync_poll(&u->peer_wait,
-						EPOLLOUT | EPOLLWRNORM |
-						EPOLLWRBAND);
+		__wake_up_sync_key(&u->peer_wait, TASK_INTERRUPTIBLE,
+				   __unsafe_forge_single(void *,
+					poll_to_key(EPOLLOUT | EPOLLWRNORM |
+						    EPOLLWRBAND)));
 
 	if (msg->msg_name) {
 		unix_copy_addr(msg, skb->sk);
@@ -2777,7 +2793,7 @@ struct unix_stream_read_state {
 };
 
 #if IS_ENABLED(CONFIG_AF_UNIX_OOB)
-static int unix_stream_recv_urg(struct unix_stream_read_state *state)
+__unsafe static int unix_stream_recv_urg(struct unix_stream_read_state *state)
 {
 	struct sk_buff *oob_skb, *read_skb = NULL;
 	struct socket *sock = state->socket;
@@ -2828,7 +2844,7 @@ static int unix_stream_recv_urg(struct unix_stream_read_state *state)
 	return 1;
 }
 
-static struct sk_buff *manage_oob(struct sk_buff *skb, struct sk_buff **last,
+__unsafe static struct sk_buff *__safec_nullable manage_oob(struct sk_buff *skb, struct sk_buff **last,
 				  struct sock *sk, int flags, int copied)
 {
 	struct sk_buff *read_skb = NULL, *unread_skb = NULL;
@@ -2885,7 +2901,7 @@ unlock:
 }
 #endif
 
-static int unix_stream_read_skb(struct sock *sk, skb_read_actor_t recv_actor)
+__unsafe static int unix_stream_read_skb(struct sock *sk, skb_read_actor_t recv_actor)
 {
 	struct sk_buff_head *queue = &sk->sk_receive_queue;
 	struct unix_sock *u = unix_sk(sk);
@@ -2931,7 +2947,7 @@ static int unix_stream_read_skb(struct sock *sk, skb_read_actor_t recv_actor)
 	return recv_actor(sk, skb);
 }
 
-static int unix_stream_read_generic(struct unix_stream_read_state *state,
+__unsafe static int unix_stream_read_generic(struct unix_stream_read_state *state,
 				    bool freezable)
 {
 	int noblock = state->flags & MSG_DONTWAIT;
@@ -2978,7 +2994,7 @@ redo:
 	skip = max(sk_peek_offset(sk, flags), 0);
 
 	do {
-		struct sk_buff *skb, *last;
+		struct sk_buff *skb, *__single last;
 		int chunk;
 
 		unix_state_lock(sk);
@@ -3140,7 +3156,7 @@ out:
 	return copied ? : err;
 }
 
-static int unix_stream_read_actor(struct sk_buff *skb,
+__unsafe static int unix_stream_read_actor(struct sk_buff *skb,
 				  int skip, int chunk,
 				  struct unix_stream_read_state *state)
 {
@@ -3186,7 +3202,7 @@ static int unix_stream_recvmsg(struct socket *sock, struct msghdr *msg,
 	return unix_stream_read_generic(&state, true);
 }
 
-static int unix_stream_splice_actor(struct sk_buff *skb,
+__unsafe static int unix_stream_splice_actor(struct sk_buff *skb,
 				    int skip, int chunk,
 				    struct unix_stream_read_state *state)
 {
@@ -3491,14 +3507,16 @@ static __poll_t unix_dgram_poll(struct file *file, struct socket *sock,
 #define get_offset(x) ((x) & ((1UL << BUCKET_SPACE) - 1))
 #define set_bucket_offset(b, o) ((b) << BUCKET_SPACE | (o))
 
-static struct sock *unix_from_bucket(struct seq_file *seq, loff_t *pos)
+__unsafe static struct sock *__safec_nullable unix_from_bucket(struct seq_file *seq, loff_t *pos)
 {
 	unsigned long offset = get_offset(*pos);
 	unsigned long bucket = get_bucket(*pos);
 	unsigned long count = 0;
 	struct sock *sk;
 
-	for (sk = sk_head(&seq_file_net(seq)->unx.table.buckets[bucket]);
+	struct hlist_head *__unsafe_indexable buckets =
+		(struct hlist_head *__unsafe_indexable)seq_file_net(seq)->unx.table.buckets;
+	for (sk = sk_head(&buckets[bucket]);
 	     sk; sk = sk_next(sk)) {
 		if (++count == offset)
 			break;
@@ -3507,20 +3525,22 @@ static struct sock *unix_from_bucket(struct seq_file *seq, loff_t *pos)
 	return sk;
 }
 
-static struct sock *unix_get_first(struct seq_file *seq, loff_t *pos)
+__unsafe static struct sock *__safec_nullable unix_get_first(struct seq_file *seq, loff_t *pos)
 {
 	unsigned long bucket = get_bucket(*pos);
 	struct net *net = seq_file_net(seq);
 	struct sock *sk;
 
+	spinlock_t *__unsafe_indexable locks =
+		(spinlock_t *__unsafe_indexable)net->unx.table.locks;
 	while (bucket < UNIX_HASH_SIZE) {
-		spin_lock(&net->unx.table.locks[bucket]);
+		spin_lock(__unsafe_forge_single(spinlock_t *, &locks[bucket]));
 
 		sk = unix_from_bucket(seq, pos);
 		if (sk)
 			return sk;
 
-		spin_unlock(&net->unx.table.locks[bucket]);
+		spin_unlock(__unsafe_forge_single(spinlock_t *, &locks[bucket]));
 
 		*pos = set_bucket_offset(++bucket, 1);
 	}
@@ -3528,7 +3548,7 @@ static struct sock *unix_get_first(struct seq_file *seq, loff_t *pos)
 	return NULL;
 }
 
-static struct sock *unix_get_next(struct seq_file *seq, struct sock *sk,
+__unsafe static struct sock *__safec_nullable unix_get_next(struct seq_file *seq, struct sock *sk,
 				  loff_t *pos)
 {
 	unsigned long bucket = get_bucket(*pos);
@@ -3538,22 +3558,22 @@ static struct sock *unix_get_next(struct seq_file *seq, struct sock *sk,
 		return sk;
 
 
-	spin_unlock(&seq_file_net(seq)->unx.table.locks[bucket]);
+	spin_unlock(__unsafe_forge_single(spinlock_t *, &((spinlock_t *__unsafe_indexable)seq_file_net(seq)->unx.table.locks)[bucket]));
 
 	*pos = set_bucket_offset(++bucket, 1);
 
 	return unix_get_first(seq, pos);
 }
 
-static void *unix_seq_start(struct seq_file *seq, loff_t *pos)
+__unsafe static void *unix_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	if (!*pos)
-		return SEQ_START_TOKEN;
+		return __unsafe_forge_single(void *, SEQ_START_TOKEN);
 
 	return unix_get_first(seq, pos);
 }
 
-static void *unix_seq_next(struct seq_file *seq, void *v, loff_t *pos)
+__unsafe static void *unix_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	++*pos;
 
@@ -3563,22 +3583,22 @@ static void *unix_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 	return unix_get_next(seq, v, pos);
 }
 
-static void unix_seq_stop(struct seq_file *seq, void *v)
+__unsafe static void unix_seq_stop(struct seq_file *seq, void *v)
 {
-	struct sock *sk = v;
+	struct sock *__single sk = v;
 
 	if (sk)
-		spin_unlock(&seq_file_net(seq)->unx.table.locks[sk->sk_hash]);
+		spin_unlock(__unsafe_forge_single(spinlock_t *, &((spinlock_t *__unsafe_indexable)seq_file_net(seq)->unx.table.locks)[sk->sk_hash]));
 }
 
-static int unix_seq_show(struct seq_file *seq, void *v)
+__unsafe static int unix_seq_show(struct seq_file *seq, void *v)
 {
 
 	if (v == SEQ_START_TOKEN)
 		seq_puts(seq, "Num       RefCount Protocol Flags    Type St "
 			 "Inode Path\n");
 	else {
-		struct sock *s = v;
+		struct sock *__single s = v;
 		struct unix_sock *u = unix_sk(s);
 		unix_state_lock(s);
 
@@ -3737,7 +3757,7 @@ again:
 static void *bpf_iter_unix_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	if (!*pos)
-		return SEQ_START_TOKEN;
+		return __unsafe_forge_single(void *, SEQ_START_TOKEN);
 
 	/* bpf iter does not support lseek, so it always
 	 * continue from where it was stop()-ped.
@@ -3829,7 +3849,7 @@ static const struct net_proto_family unix_family_ops = {
 };
 
 
-static int __net_init unix_net_init(struct net *net)
+__unsafe static int __net_init unix_net_init(struct net *net)
 {
 	int i;
 
@@ -3852,10 +3872,16 @@ static int __net_init unix_net_init(struct net *net)
 	if (!net->unx.table.buckets)
 		goto free_locks;
 
-	for (i = 0; i < UNIX_HASH_SIZE; i++) {
-		spin_lock_init(&net->unx.table.locks[i]);
-		lock_set_cmp_fn(&net->unx.table.locks[i], unix_table_lock_cmp_fn, NULL);
-		INIT_HLIST_HEAD(&net->unx.table.buckets[i]);
+	{
+		spinlock_t *__unsafe_indexable locks =
+			(spinlock_t *__unsafe_indexable)net->unx.table.locks;
+		struct hlist_head *__unsafe_indexable buckets =
+			(struct hlist_head *__unsafe_indexable)net->unx.table.buckets;
+		for (i = 0; i < UNIX_HASH_SIZE; i++) {
+			spin_lock_init(__unsafe_forge_single(spinlock_t *, &locks[i]));
+			lock_set_cmp_fn(__unsafe_forge_single(spinlock_t *, &locks[i]), unix_table_lock_cmp_fn, NULL);
+			INIT_HLIST_HEAD(&buckets[i]);
+		}
 	}
 
 	return 0;

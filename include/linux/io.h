@@ -95,7 +95,7 @@ pgprot_t __init early_memremap_pgprot_adjust(resource_size_t phys_addr,
  */
 #ifndef pci_remap_cfgspace
 #define pci_remap_cfgspace pci_remap_cfgspace
-static inline void __iomem *__safec_nullable pci_remap_cfgspace(phys_addr_t offset,
+__unsafe static inline void __iomem *__safec_nullable pci_remap_cfgspace(phys_addr_t offset,
 								   size_t size)
 {
 	return ioremap_np(offset, size) ?: ioremap(offset, size);

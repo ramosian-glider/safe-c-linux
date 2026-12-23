@@ -29,10 +29,12 @@
  */
 static inline void __buffer_unlink(struct journal_head *jh)
 {
-	transaction_t *transaction = jh->b_cp_transaction;
+	transaction_t *__safec_nullable transaction = jh->b_cp_transaction;
 
 	jh->b_cpnext->b_cpprev = jh->b_cpprev;
 	jh->b_cpprev->b_cpnext = jh->b_cpnext;
+	if (!transaction)
+		return;
 	if (transaction->t_checkpoint_list == jh) {
 		transaction->t_checkpoint_list = jh->b_cpnext;
 		if (transaction->t_checkpoint_list == jh)
@@ -109,9 +111,11 @@ __releases(&journal->j_state_lock)
 				printk(KERN_ERR "%s: needed %d blocks and "
 				       "only had %d space available\n",
 				       __func__, nblocks, space_left);
-				printk(KERN_ERR "%s: no way to get more "
-				       "journal space in %s\n", __func__,
-				       journal->j_devname);
+				__unsafe {
+					printk(KERN_ERR "%s: no way to get more "
+					       "journal space in %s\n", __func__,
+					       journal->j_devname);
+				}
 				WARN_ON(1);
 				jbd2_journal_abort(journal, -ENOSPC);
 			}
@@ -138,7 +142,9 @@ __flush_batch(journal_t *journal, int *batch_count)
 		struct buffer_head *bh = journal->j_chkpt_bhs[i];
 		BUFFER_TRACE(bh, "brelse");
 		__brelse(bh);
-		journal->j_chkpt_bhs[i] = NULL;
+		__unsafe {
+			journal->j_chkpt_bhs[i] = NULL;
+		}
 	}
 	*batch_count = 0;
 }
@@ -176,10 +182,13 @@ int jbd2_log_do_checkpoint(journal_t *journal)
 	 * OK, we need to start writing disk blocks.  Take one transaction
 	 * and write it.
 	 */
+	transaction_t *__safec_nullable cp;
+
 	spin_lock(&journal->j_list_lock);
-	if (!journal->j_checkpoint_transactions)
+	cp = journal->j_checkpoint_transactions;
+	if (!cp)
 		goto out;
-	transaction = journal->j_checkpoint_transactions;
+	transaction = cp;
 	if (transaction->t_chp_stats.cs_chp_time == 0)
 		transaction->t_chp_stats.cs_chp_time = jiffies;
 	this_tid = transaction->t_tid;
@@ -211,9 +220,11 @@ restart:
 				 * to finish will cause us to wait for
 				 * a _very_ long time.
 				 */
-				printk(KERN_ERR
-		"JBD2: %s: Waiting for Godot: block %llu\n",
-		journal->j_devname, (unsigned long long) bh->b_blocknr);
+				__unsafe {
+					printk(KERN_ERR
+			"JBD2: %s: Waiting for Godot: block %llu\n",
+			journal->j_devname, (unsigned long long) bh->b_blocknr);
+				}
 
 			if (batch_count)
 				__flush_batch(journal, &batch_count);
@@ -283,7 +294,8 @@ restart:
 
 		if ((batch_count == JBD2_NR_BATCH) ||
 		    need_resched() || spin_needbreak(&journal->j_list_lock) ||
-		    jh2bh(transaction->t_checkpoint_list) == journal->j_chkpt_bhs[0])
+		    (transaction->t_checkpoint_list &&
+		     jh2bh(transaction->t_checkpoint_list) == journal->j_chkpt_bhs[0]))
 			goto unlock_and_flush;
 	}
 
@@ -436,9 +448,13 @@ unsigned long jbd2_journal_shrink_checkpoint_list(journal_t *journal,
 	unsigned long nr_freed = 0;
 	bool first_set = false;
 
+	transaction_t *__safec_nullable cp;
+	transaction_t *__safec_nullable shrink;
+
 again:
 	spin_lock(&journal->j_list_lock);
-	if (!journal->j_checkpoint_transactions) {
+	cp = journal->j_checkpoint_transactions;
+	if (!cp) {
 		spin_unlock(&journal->j_list_lock);
 		goto out;
 	}
@@ -449,16 +465,17 @@ again:
 	 * from the checkpoint list, we ignore saved j_shrink_transaction
 	 * and start over unconditionally.
 	 */
-	if (journal->j_shrink_transaction)
-		transaction = journal->j_shrink_transaction;
+	shrink = journal->j_shrink_transaction;
+	if (shrink)
+		transaction = shrink;
 	else
-		transaction = journal->j_checkpoint_transactions;
+		transaction = cp;
 
 	if (!first_set) {
 		first_tid = transaction->t_tid;
 		first_set = true;
 	}
-	last_transaction = journal->j_checkpoint_transactions->t_cpprev;
+	last_transaction = cp->t_cpprev;
 	next_transaction = transaction;
 	last_tid = last_transaction->t_tid;
 	do {
@@ -509,14 +526,16 @@ out:
 void __jbd2_journal_clean_checkpoint_list(journal_t *journal,
 					  enum jbd2_shrink_type type)
 {
+	transaction_t *__safec_nullable cp;
 	transaction_t *transaction, *last_transaction, *next_transaction;
 	bool released;
 
 	WARN_ON_ONCE(type == JBD2_SHRINK_BUSY_SKIP);
 
-	transaction = journal->j_checkpoint_transactions;
-	if (!transaction)
+	cp = journal->j_checkpoint_transactions;
+	if (!cp)
 		return;
+	transaction = cp;
 
 	last_transaction = transaction->t_cpprev;
 	next_transaction = transaction;
@@ -600,7 +619,9 @@ int __jbd2_journal_remove_checkpoint(struct journal_head *jh)
 	JBUFFER_TRACE(jh, "removing from transaction");
 
 	__buffer_unlink(jh);
-	jh->b_cp_transaction = NULL;
+	__unsafe {
+		jh->b_cp_transaction = NULL;
+	}
 	percpu_counter_dec(&journal->j_checkpoint_jh_count);
 	jbd2_journal_put_journal_head(jh);
 

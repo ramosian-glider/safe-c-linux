@@ -18,7 +18,7 @@
  *
  * Returns the io address of for the part of the capability
  */
-static void __iomem *
+static void __iomem *__safec_nullable
 vp_modern_map_capability(struct virtio_pci_modern_device *mdev, int off,
 			 size_t minlen, u32 align, u32 start, u32 size,
 			 size_t *len, resource_size_t *pa)
@@ -26,7 +26,7 @@ vp_modern_map_capability(struct virtio_pci_modern_device *mdev, int off,
 	struct pci_dev *dev = mdev->pci_dev;
 	u8 bar;
 	u32 offset, length;
-	void __iomem *p;
+	void __iomem *__single __safec_nullable p;
 
 	pci_read_config_byte(dev, off + offsetof(struct virtio_pci_cap,
 						 bar),
@@ -223,6 +223,7 @@ static inline void check_offsets(void)
 int vp_modern_probe(struct virtio_pci_modern_device *mdev)
 {
 	struct pci_dev *pci_dev = mdev->pci_dev;
+	void __iomem *__single __safec_nullable mapped;
 	int err, common, isr, notify, device;
 	u32 notify_length;
 	u32 notify_offset;
@@ -297,18 +298,24 @@ int vp_modern_probe(struct virtio_pci_modern_device *mdev)
 		return err;
 
 	err = -EINVAL;
-	mdev->common = vp_modern_map_capability(mdev, common,
+	mapped = vp_modern_map_capability(mdev, common,
 			      sizeof(struct virtio_pci_common_cfg), 4, 0,
 			      offsetofend(struct virtio_pci_modern_common_cfg,
 					  admin_queue_num),
 			      &mdev->common_len, NULL);
-	if (!mdev->common)
+	if (!mapped)
 		goto err_map_common;
-	mdev->isr = vp_modern_map_capability(mdev, isr, sizeof(u8), 1,
-					     0, 1,
-					     NULL, NULL);
-	if (!mdev->isr)
+	__unsafe {
+		mdev->common = (struct virtio_pci_common_cfg __iomem *)mapped;
+	}
+	mapped = vp_modern_map_capability(mdev, isr, sizeof(u8), 1,
+					  0, 1,
+					  NULL, NULL);
+	if (!mapped)
 		goto err_map_isr;
+	__unsafe {
+		mdev->isr = (u8 __iomem *)mapped;
+	}
 
 	/* Read notify_off_multiplier from config space. */
 	pci_read_config_dword(pci_dev,
@@ -331,13 +338,14 @@ int vp_modern_probe(struct virtio_pci_modern_device *mdev)
 	 * Otherwise, map each VQ individually later.
 	 */
 	if ((u64)notify_length + (notify_offset % PAGE_SIZE) <= PAGE_SIZE) {
-		mdev->notify_base = vp_modern_map_capability(mdev, notify,
-							     2, 2,
-							     0, notify_length,
-							     &mdev->notify_len,
-							     &mdev->notify_pa);
-		if (!mdev->notify_base)
+		mapped = vp_modern_map_capability(mdev, notify,
+						  2, 2,
+						  0, notify_length,
+						  &mdev->notify_len,
+						  &mdev->notify_pa);
+		if (!mapped)
 			goto err_map_notify;
+		mdev->notify_base = mapped;
 	} else {
 		mdev->notify_map_cap = notify;
 	}
@@ -346,12 +354,13 @@ int vp_modern_probe(struct virtio_pci_modern_device *mdev)
 	 * is more than enough for all existing devices.
 	 */
 	if (device) {
-		mdev->device = vp_modern_map_capability(mdev, device, 0, 4,
-							0, PAGE_SIZE,
-							&mdev->device_len,
-							NULL);
-		if (!mdev->device)
+		mapped = vp_modern_map_capability(mdev, device, 0, 4,
+						  0, PAGE_SIZE,
+						  &mdev->device_len,
+						  NULL);
+		if (!mapped)
 			goto err_map_device;
+		mdev->device = mapped;
 	}
 
 	return 0;
@@ -398,15 +407,20 @@ void vp_modern_get_extended_features(struct virtio_pci_modern_device *mdev,
 				     u64 *features)
 {
 	struct virtio_pci_common_cfg __iomem *cfg = mdev->common;
+	u64 *__bidi_indexable feat;
 	int i;
 
+	__unsafe {
+		feat = __unsafe_forge_bidi_indexable(
+			u64 *, features, VIRTIO_FEATURES_U64S * sizeof(*feat));
+	}
 	virtio_features_zero(features);
 	for (i = 0; i < VIRTIO_FEATURES_BITS / 32; i++) {
 		u64 cur;
 
 		vp_iowrite32(i, &cfg->device_feature_select);
 		cur = vp_ioread32(&cfg->device_feature);
-		features[i >> 1] |= cur << (32 * (i & 1));
+		feat[i >> 1] |= cur << (32 * (i & 1));
 	}
 }
 EXPORT_SYMBOL_GPL(vp_modern_get_extended_features);
@@ -424,15 +438,20 @@ vp_modern_get_driver_extended_features(struct virtio_pci_modern_device *mdev,
 				       u64 *features)
 {
 	struct virtio_pci_common_cfg __iomem *cfg = mdev->common;
+	u64 *__bidi_indexable feat;
 	int i;
 
+	__unsafe {
+		feat = __unsafe_forge_bidi_indexable(
+			u64 *, features, VIRTIO_FEATURES_U64S * sizeof(*feat));
+	}
 	virtio_features_zero(features);
 	for (i = 0; i < VIRTIO_FEATURES_BITS / 32; i++) {
 		u64 cur;
 
 		vp_iowrite32(i, &cfg->guest_feature_select);
 		cur = vp_ioread32(&cfg->guest_feature);
-		features[i >> 1] |= cur << (32 * (i & 1));
+		feat[i >> 1] |= cur << (32 * (i & 1));
 	}
 }
 EXPORT_SYMBOL_GPL(vp_modern_get_driver_extended_features);
@@ -446,10 +465,16 @@ void vp_modern_set_extended_features(struct virtio_pci_modern_device *mdev,
 				     const u64 *features)
 {
 	struct virtio_pci_common_cfg __iomem *cfg = mdev->common;
+	const u64 *__bidi_indexable feat;
 	int i;
 
+	__unsafe {
+		feat = __unsafe_forge_bidi_indexable(
+			const u64 *, features,
+			VIRTIO_FEATURES_U64S * sizeof(*feat));
+	}
 	for (i = 0; i < VIRTIO_FEATURES_BITS / 32; i++) {
-		u32 cur = features[i >> 1] >> (32 * (i & 1));
+		u32 cur = feat[i >> 1] >> (32 * (i & 1));
 
 		vp_iowrite32(i, &cfg->guest_feature_select);
 		vp_iowrite32(cur, &cfg->guest_feature);
@@ -513,7 +538,9 @@ int vp_modern_get_queue_reset(struct virtio_pci_modern_device *mdev, u16 index)
 {
 	struct virtio_pci_modern_common_cfg __iomem *cfg;
 
-	cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	__unsafe {
+		cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	}
 
 	vp_iowrite16(index, &cfg->cfg.queue_select);
 	return vp_ioread16(&cfg->queue_reset);
@@ -529,7 +556,9 @@ void vp_modern_set_queue_reset(struct virtio_pci_modern_device *mdev, u16 index)
 {
 	struct virtio_pci_modern_common_cfg __iomem *cfg;
 
-	cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	__unsafe {
+		cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	}
 
 	vp_iowrite16(index, &cfg->cfg.queue_select);
 	vp_iowrite16(1, &cfg->queue_reset);
@@ -721,10 +750,19 @@ void __iomem *vp_modern_map_vq_notify(struct virtio_pci_modern_device *mdev,
 				 index, mdev->notify_len);
 			return NULL;
 		}
+		u8 __iomem *__bidi_indexable base;
+		u8 __iomem *__single addr;
+
 		if (pa)
 			*pa = mdev->notify_pa +
 			      off * mdev->notify_offset_multiplier;
-		return mdev->notify_base + off * mdev->notify_offset_multiplier;
+		__unsafe {
+			base = __unsafe_forge_bidi_indexable(u8 __iomem *,
+							     mdev->notify_base,
+							     mdev->notify_len);
+			addr = base + off * mdev->notify_offset_multiplier;
+		}
+		return addr;
 	} else {
 		return vp_modern_map_capability(mdev,
 				       mdev->notify_map_cap, 2, 2,
@@ -738,7 +776,9 @@ u16 vp_modern_avq_num(struct virtio_pci_modern_device *mdev)
 {
 	struct virtio_pci_modern_common_cfg __iomem *cfg;
 
-	cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	__unsafe {
+		cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	}
 	return vp_ioread16(&cfg->admin_queue_num);
 }
 EXPORT_SYMBOL_GPL(vp_modern_avq_num);
@@ -747,7 +787,9 @@ u16 vp_modern_avq_index(struct virtio_pci_modern_device *mdev)
 {
 	struct virtio_pci_modern_common_cfg __iomem *cfg;
 
-	cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	__unsafe {
+		cfg = (struct virtio_pci_modern_common_cfg __iomem *)mdev->common;
+	}
 	return vp_ioread16(&cfg->admin_queue_index);
 }
 EXPORT_SYMBOL_GPL(vp_modern_avq_index);

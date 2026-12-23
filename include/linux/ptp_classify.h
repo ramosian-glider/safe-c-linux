@@ -216,7 +216,7 @@ static inline unsigned int ptp_classify_raw(struct sk_buff *skb)
 {
 	return PTP_CLASS_NONE;
 }
-static inline struct ptp_header *ptp_parse_header(struct sk_buff *skb,
+static inline struct ptp_header *__safec_nullable ptp_parse_header(struct sk_buff *skb,
 						  unsigned int type)
 {
 	return NULL;

@@ -54,8 +54,14 @@ static const u16 crc16_table[256] = {
  */
 u16 crc16(u16 crc, const u8 *p, size_t len)
 {
+#ifdef __SAFE_C__
+	const u8 *__bidi_indexable buf;
+	__unsafe { buf = __unsafe_forge_bidi_indexable(const u8 *, p, len); }
+#else
+	const u8 *buf = p;
+#endif
 	while (len--)
-		crc = (crc >> 8) ^ crc16_table[(crc & 0xff) ^ *p++];
+		crc = (crc >> 8) ^ crc16_table[(crc & 0xff) ^ *buf++];
 	return crc;
 }
 EXPORT_SYMBOL(crc16);

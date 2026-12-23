@@ -58,21 +58,33 @@ EXPORT_SYMBOL_GPL(blk_mq_num_online_queues);
 
 void blk_mq_map_queues(struct blk_mq_queue_map *qmap)
 {
-	const struct cpumask *masks;
+	const struct cpumask *raw_masks;
+	const struct cpumask *__bidi_indexable masks;
+	unsigned int *__bidi_indexable mq_map;
 	unsigned int queue, cpu, nr_masks;
 
-	masks = group_cpus_evenly(qmap->nr_queues, &nr_masks);
-	if (!masks) {
+	__unsafe {
+		mq_map = __unsafe_forge_bidi_indexable(unsigned int *,
+						       qmap->mq_map,
+						       nr_cpu_ids * sizeof(*qmap->mq_map));
+	}
+	raw_masks = group_cpus_evenly(qmap->nr_queues, &nr_masks);
+	if (!raw_masks) {
 		for_each_possible_cpu(cpu)
-			qmap->mq_map[cpu] = qmap->queue_offset;
+			mq_map[cpu] = qmap->queue_offset;
 		return;
+	}
+	__unsafe {
+		masks = __unsafe_forge_bidi_indexable(const struct cpumask *,
+						      raw_masks,
+						      nr_masks * sizeof(*masks));
 	}
 
 	for (queue = 0; queue < qmap->nr_queues; queue++) {
 		for_each_cpu(cpu, &masks[queue % nr_masks])
-			qmap->mq_map[cpu] = qmap->queue_offset + queue;
+			mq_map[cpu] = qmap->queue_offset + queue;
 	}
-	kfree(masks);
+	kfree(raw_masks);
 }
 EXPORT_SYMBOL_GPL(blk_mq_map_queues);
 
@@ -86,10 +98,16 @@ EXPORT_SYMBOL_GPL(blk_mq_map_queues);
  */
 int blk_mq_hw_queue_to_node(struct blk_mq_queue_map *qmap, unsigned int index)
 {
+	unsigned int *__bidi_indexable mq_map;
 	int i;
 
+	__unsafe {
+		mq_map = __unsafe_forge_bidi_indexable(unsigned int *,
+						       qmap->mq_map,
+						       nr_cpu_ids * sizeof(*qmap->mq_map));
+	}
 	for_each_possible_cpu(i) {
-		if (index == qmap->mq_map[i])
+		if (index == mq_map[i])
 			return cpu_to_node(i);
 	}
 
@@ -109,19 +127,26 @@ void blk_mq_map_hw_queues(struct blk_mq_queue_map *qmap,
 			  struct device *dev, unsigned int offset)
 
 {
+	const struct bus_type *bus = dev->bus;
+	unsigned int *__bidi_indexable mq_map;
 	const struct cpumask *mask;
 	unsigned int queue, cpu;
 
-	if (!dev->bus->irq_get_affinity)
+	if (!bus || !bus->irq_get_affinity)
 		goto fallback;
 
+	__unsafe {
+		mq_map = __unsafe_forge_bidi_indexable(unsigned int *,
+						       qmap->mq_map,
+						       nr_cpu_ids * sizeof(*qmap->mq_map));
+	}
 	for (queue = 0; queue < qmap->nr_queues; queue++) {
-		mask = dev->bus->irq_get_affinity(dev, queue + offset);
+		mask = bus->irq_get_affinity(dev, queue + offset);
 		if (!mask)
 			goto fallback;
 
 		for_each_cpu(cpu, mask)
-			qmap->mq_map[cpu] = qmap->queue_offset + queue;
+			mq_map[cpu] = qmap->queue_offset + queue;
 	}
 
 	return;

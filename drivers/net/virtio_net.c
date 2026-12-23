@@ -313,7 +313,7 @@ struct send_queue {
 	/* Record whether sq is in reset state. */
 	bool reset;
 
-	struct xsk_buff_pool *xsk_pool;
+	struct xsk_buff_pool *__safec_nullable xsk_pool;
 
 	dma_addr_t xsk_hdr_dma_addr;
 };
@@ -325,7 +325,7 @@ struct receive_queue {
 
 	struct napi_struct napi;
 
-	struct bpf_prog __rcu *xdp_prog;
+	struct bpf_prog __rcu *__safec_nullable xdp_prog;
 
 	struct virtnet_rq_stats stats;
 
@@ -346,12 +346,12 @@ struct receive_queue {
 	struct virtnet_interrupt_coalesce intr_coal;
 
 	/* Chain pages by the private ptr. */
-	struct page *pages;
+	struct page *__safec_nullable pages;
 
 	/* Average packet length for mergeable receive buffers. */
 	struct ewma_pkt_len mrg_avg_pkt_len;
 
-	struct page_pool *page_pool;
+	struct page_pool *__safec_nullable page_pool;
 
 	/* True if page_pool handles DMA mapping via PP_FLAG_DMA_MAP */
 	bool use_page_pool_dma;
@@ -367,7 +367,7 @@ struct receive_queue {
 
 	struct xdp_rxq_info xdp_rxq;
 
-	struct xsk_buff_pool *xsk_pool;
+	struct xsk_buff_pool *__safec_nullable xsk_pool;
 
 	/* xdp rxq used by xsk */
 	struct xdp_rxq_info xsk_rxq_info;
@@ -385,8 +385,14 @@ struct virtnet_info {
 	struct virtio_device *vdev;
 	struct virtqueue *cvq;
 	struct net_device *dev;
+#ifdef __SAFE_C__
+	struct send_queue *__safec_counted_by(sq_rq_count) sq;
+	struct receive_queue *__safec_counted_by(sq_rq_count) rq;
+	u16 sq_rq_count;
+#else
 	struct send_queue *sq;
 	struct receive_queue *rq;
+#endif
 	unsigned int status;
 
 	/* Max # of queue pairs supported by the device */
@@ -450,7 +456,7 @@ struct virtnet_info {
 	struct hlist_node node;
 	struct hlist_node node_dead;
 
-	struct control_buf *ctrl;
+	struct control_buf *__safec_nullable ctrl;
 
 	/* Ethtool settings */
 	u8 duplex;
@@ -510,11 +516,12 @@ static int virtnet_xdp_handler(struct bpf_prog *xdp_prog, struct xdp_buff *xdp,
 			       struct virtnet_rq_stats *stats);
 static void virtnet_receive_done(struct virtnet_info *vi, struct receive_queue *rq,
 				 struct sk_buff *skb, u8 flags);
-static struct sk_buff *virtnet_skb_append_frag(struct receive_queue *rq,
-					       struct sk_buff *head_skb,
-					       struct sk_buff *curr_skb,
-					       struct page *page, void *buf,
-					       int len, int truesize);
+static struct sk_buff *__safec_nullable
+virtnet_skb_append_frag(struct receive_queue *rq,
+			struct sk_buff *head_skb,
+			struct sk_buff *curr_skb,
+			struct page *page, void *buf,
+			int len, int truesize);
 static void virtnet_xsk_completed(struct send_queue *sq, int num);
 static void free_unused_bufs(struct virtnet_info *vi);
 static void virtnet_del_vqs(struct virtnet_info *vi);
@@ -530,12 +537,18 @@ static size_t virtnet_rss_hdr_size(const struct virtnet_info *vi)
 {
 	u16 indir_table_size = vi->has_rss ? vi->rss_indir_table_size : 1;
 
-	return struct_size(vi->rss_hdr, indirection_table, indir_table_size);
+	__unsafe {
+		return struct_size(vi->rss_hdr, indirection_table,
+				   indir_table_size);
+	}
 }
 
 static size_t virtnet_rss_trailer_size(const struct virtnet_info *vi)
 {
-	return struct_size(&vi->rss_trailer, hash_key_data, vi->rss_key_size);
+	__unsafe {
+		return struct_size(&vi->rss_trailer, hash_key_data,
+				   vi->rss_key_size);
+	}
 }
 
 /* We use the last two bits of the pointer to distinguish the xmit type. */
@@ -543,18 +556,23 @@ static size_t virtnet_rss_trailer_size(const struct virtnet_info *vi)
 
 #define VIRTIO_XSK_FLAG_OFFSET 2
 
-static enum virtnet_xmit_type virtnet_xmit_ptr_unpack(void **ptr)
+static enum virtnet_xmit_type virtnet_xmit_ptr_unpack(void *__single *ptr)
 {
-	unsigned long p = (unsigned long)*ptr;
+	unsigned long p;
 
-	*ptr = (void *)(p & ~VIRTNET_XMIT_TYPE_MASK);
+	__unsafe {
+		p = (unsigned long)*ptr;
+		*ptr = __unsafe_forge_single(void *, p & ~VIRTNET_XMIT_TYPE_MASK);
+	}
 
 	return p & VIRTNET_XMIT_TYPE_MASK;
 }
 
 static void *virtnet_xmit_ptr_pack(void *ptr, enum virtnet_xmit_type type)
 {
-	return (void *)((unsigned long)ptr | type);
+	__unsafe {
+		return __unsafe_forge_single(void *, (unsigned long)ptr | type);
+	}
 }
 
 static int virtnet_add_outbuf(struct send_queue *sq, int num, void *data,
@@ -579,15 +597,18 @@ static void sg_fill_dma(struct scatterlist *sg, dma_addr_t addr, u32 len)
 static void __free_old_xmit(struct send_queue *sq, struct netdev_queue *txq,
 			    bool in_napi, struct virtnet_sq_free_stats *stats)
 {
-	struct xdp_frame *frame;
-	struct sk_buff *skb;
+	struct xdp_frame *__single frame;
+	struct sk_buff *__single skb;
 	unsigned int len;
-	void *ptr;
+	void *__single ptr;
 
-	while ((ptr = virtqueue_get_buf(sq->vq, &len)) != NULL) {
+	for (;;) {
+		__unsafe { ptr = virtqueue_get_buf(sq->vq, &len); }
+		if (!ptr)
+			break;
 		switch (virtnet_xmit_ptr_unpack(&ptr)) {
 		case VIRTNET_XMIT_TYPE_SKB:
-			skb = ptr;
+			__unsafe { skb = ptr; }
 
 			pr_debug("Sent skb %p\n", skb);
 			stats->napi_packets++;
@@ -596,7 +617,7 @@ static void __free_old_xmit(struct send_queue *sq, struct netdev_queue *txq,
 			break;
 
 		case VIRTNET_XMIT_TYPE_SKB_ORPHAN:
-			skb = ptr;
+			__unsafe { skb = ptr; }
 
 			stats->packets++;
 			stats->bytes += skb->len;
@@ -604,7 +625,7 @@ static void __free_old_xmit(struct send_queue *sq, struct netdev_queue *txq,
 			break;
 
 		case VIRTNET_XMIT_TYPE_XDP:
-			frame = ptr;
+			__unsafe { frame = ptr; }
 
 			stats->packets++;
 			stats->bytes += xdp_get_frame_len(frame);
@@ -668,7 +689,7 @@ static int vq_type(struct virtnet_info *vi, int qid)
 static inline struct virtio_net_common_hdr *
 skb_vnet_common_hdr(struct sk_buff *skb)
 {
-	return (struct virtio_net_common_hdr *)skb->cb;
+	__unsafe { return (struct virtio_net_common_hdr *)skb->cb; }
 }
 
 /*
@@ -680,19 +701,27 @@ static void give_pages(struct receive_queue *rq, struct page *page)
 	struct page *end;
 
 	/* Find end of list, sew whole thing into vi->rq.pages. */
-	for (end = page; end->private; end = (struct page *)end->private);
-	end->private = (unsigned long)rq->pages;
+	__unsafe {
+		for (end = page; end->private;
+		     end = __unsafe_forge_single(struct page *, end->private))
+			;
+		end->private = (unsigned long)rq->pages;
+	}
 	rq->pages = page;
 }
 
-static struct page *get_a_page(struct receive_queue *rq, gfp_t gfp_mask)
+static struct page *__safec_nullable
+get_a_page(struct receive_queue *rq, gfp_t gfp_mask)
 {
 	struct page *p = rq->pages;
 
 	if (p) {
-		rq->pages = (struct page *)p->private;
-		/* clear private here, it is used to chain pages */
-		p->private = 0;
+		__unsafe {
+			rq->pages = __unsafe_forge_single(struct page *,
+							  p->private);
+			/* clear private here, it is used to chain pages */
+			p->private = 0;
+		}
 	} else
 		p = alloc_page(gfp_mask);
 	return p;
@@ -702,7 +731,7 @@ static void virtnet_rq_free_buf(struct virtnet_info *vi,
 				struct receive_queue *rq, void *buf)
 {
 	if (!rq->page_pool)
-		give_pages(rq, buf);
+		__unsafe { give_pages(rq, buf); }
 	else
 		page_pool_put_page(rq->page_pool, virt_to_head_page(buf), -1, false);
 }
@@ -761,10 +790,14 @@ static void virtnet_tx_wake_queue(struct virtnet_info *vi,
 
 static void skb_xmit_done(struct virtqueue *vq)
 {
-	struct virtnet_info *vi = vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	unsigned int index = vq2txq(vq);
-	struct send_queue *sq = &vi->sq[index];
-	struct napi_struct *napi = &sq->napi;
+	struct send_queue *sq;
+	struct napi_struct *napi;
+
+	__unsafe { vi = vq->vdev->priv; }
+	sq = &vi->sq[index];
+	napi = &sq->napi;
 
 	/* Suppress further interrupts. */
 	virtqueue_disable_cb(vq);
@@ -779,21 +812,26 @@ static void skb_xmit_done(struct virtqueue *vq)
 static void *mergeable_len_to_ctx(unsigned int truesize,
 				  unsigned int headroom)
 {
-	return (void *)(unsigned long)((headroom << MRG_CTX_HEADER_SHIFT) | truesize);
+	__unsafe {
+		return __unsafe_forge_single(
+			void *,
+			(unsigned long)((headroom << MRG_CTX_HEADER_SHIFT) |
+					truesize));
+	}
 }
 
-static unsigned int mergeable_ctx_to_headroom(void *mrg_ctx)
+static unsigned int mergeable_ctx_to_headroom(void *__safec_nullable mrg_ctx)
 {
 	return (unsigned long)mrg_ctx >> MRG_CTX_HEADER_SHIFT;
 }
 
-static unsigned int mergeable_ctx_to_truesize(void *mrg_ctx)
+static unsigned int mergeable_ctx_to_truesize(void *__safec_nullable mrg_ctx)
 {
 	return (unsigned long)mrg_ctx & ((1 << MRG_CTX_HEADER_SHIFT) - 1);
 }
 
 /* Length of the mergeable buffer that add_recvbuf_mergeable() posted. */
-static unsigned int mergeable_ctx_to_buflen(void *mrg_ctx)
+static unsigned int mergeable_ctx_to_buflen(void *__safec_nullable mrg_ctx)
 {
 	unsigned int headroom, tailroom, room;
 
@@ -810,24 +848,27 @@ static unsigned int small_buflen(const struct virtnet_info *vi)
 	return vi->hdr_len + GOOD_PACKET_LEN;
 }
 
-static int check_mergeable_len(struct net_device *dev, void *mrg_ctx,
+static int check_mergeable_len(struct net_device *dev,
+			       void *__safec_nullable mrg_ctx,
 			       unsigned int len)
 {
 	unsigned int buflen = mergeable_ctx_to_buflen(mrg_ctx);
 
 	if (len > buflen) {
-		pr_debug("%s: rx error: len %u exceeds buffer length %u\n",
-			 dev->name, len, buflen);
-		DEV_STATS_INC(dev, rx_length_errors);
+		__unsafe {
+			pr_debug("%s: rx error: len %u exceeds buffer length %u\n",
+				 dev->name, len, buflen);
+			DEV_STATS_INC(dev, rx_length_errors);
+		}
 		return -1;
 	}
 
 	return 0;
 }
 
-static struct sk_buff *virtnet_build_skb(void *buf, unsigned int buflen,
-					 unsigned int headroom,
-					 unsigned int len)
+static struct sk_buff *__safec_nullable
+virtnet_build_skb(void *buf, unsigned int buflen,
+		  unsigned int headroom, unsigned int len)
 {
 	struct sk_buff *skb;
 
@@ -842,20 +883,25 @@ static struct sk_buff *virtnet_build_skb(void *buf, unsigned int buflen,
 }
 
 /* Called from bottom half context */
-static struct sk_buff *page_to_skb(struct virtnet_info *vi,
-				   struct receive_queue *rq,
-				   struct page *page, unsigned int offset,
-				   unsigned int len, unsigned int truesize,
-				   unsigned int headroom)
+static struct sk_buff *__safec_nullable
+page_to_skb(struct virtnet_info *vi,
+	    struct receive_queue *rq,
+	    struct page *page, unsigned int offset,
+	    unsigned int len, unsigned int truesize,
+	    unsigned int headroom)
 {
 	struct sk_buff *skb;
 	struct virtio_net_common_hdr *hdr;
 	unsigned int copy, hdr_len, hdr_padded_len;
-	struct page *page_to_free = NULL;
+	struct page *__safec_nullable page_to_free = NULL;
 	int tailroom, shinfo_size;
 	char *p, *hdr_p, *buf;
 
-	p = page_address(page) + offset;
+	__unsafe {
+		p = __unsafe_forge_single(char *,
+					  (unsigned long)page_address(page) +
+						  offset);
+	}
 	hdr_p = p;
 
 	hdr_len = vi->hdr_len;
@@ -864,16 +910,24 @@ static struct sk_buff *page_to_skb(struct virtnet_info *vi,
 	else
 		hdr_padded_len = sizeof(struct padded_vnet_hdr);
 
-	buf = p - headroom;
+	__unsafe {
+		buf = __unsafe_forge_single(char *,
+					    (unsigned long)p - headroom);
+	}
 	len -= hdr_len;
 	offset += hdr_padded_len;
-	p += hdr_padded_len;
+	__unsafe {
+		p = __unsafe_forge_single(char *,
+					  (unsigned long)p + hdr_padded_len);
+	}
 	tailroom = truesize - headroom  - hdr_padded_len - len;
 
 	shinfo_size = SKB_DATA_ALIGN(sizeof(struct skb_shared_info));
 
 	if (!NET_IP_ALIGN && len > GOOD_COPY_LEN && tailroom >= shinfo_size) {
-		skb = virtnet_build_skb(buf, truesize, p - buf, len);
+		skb = virtnet_build_skb(buf, truesize,
+					(unsigned long)p - (unsigned long)buf,
+					len);
 		if (unlikely(!skb))
 			return NULL;
 		/* Big packets mode chains pages via page->private, which is
@@ -881,9 +935,14 @@ static struct sk_buff *page_to_skb(struct virtnet_info *vi,
 		 * Currently, big packets mode doesn't use page pools.
 		 */
 		if (!rq->page_pool) {
-			page = (struct page *)page->private;
-			if (page)
-				give_pages(rq, page);
+			struct page *__safec_nullable next_page;
+
+			__unsafe {
+				next_page = __unsafe_forge_single(
+					struct page *, page->private);
+			}
+			if (next_page)
+				give_pages(rq, next_page);
 		}
 
 		goto ok;
@@ -918,34 +977,52 @@ static struct sk_buff *page_to_skb(struct virtnet_info *vi,
 
 	/* The first frag starts at offset, each next frag is a full page. */
 	if (unlikely(DIV_ROUND_UP(offset + len, PAGE_SIZE) > MAX_SKB_FRAGS)) {
-		pr_debug("%s: rx error: len %u needs more than %d frags\n",
-			 vi->dev->name, len, MAX_SKB_FRAGS);
+		__unsafe {
+			pr_debug("%s: rx error: len %u needs more than %d frags\n",
+				 vi->dev->name, len, MAX_SKB_FRAGS);
+		}
 		kfree_skb(skb);
 		return NULL;
 	}
 
-	while (len) {
-		unsigned int frag_size = min((unsigned)PAGE_SIZE - offset, len);
-		skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags, page, offset,
-				frag_size, truesize);
-		len -= frag_size;
-		page = (struct page *)page->private;
-		offset = 0;
-	}
+	{
+		struct page *__safec_nullable cur = page;
 
-	if (page)
-		give_pages(rq, page);
+		while (len) {
+			unsigned int frag_size = min((unsigned)PAGE_SIZE - offset, len);
+			if (unlikely(!cur))
+				break;
+			skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags, cur,
+					offset, frag_size, truesize);
+			len -= frag_size;
+			__unsafe {
+				cur = __unsafe_forge_single(struct page *,
+							    cur->private);
+			}
+			offset = 0;
+		}
+
+		if (cur)
+			give_pages(rq, cur);
+	}
 
 ok:
 	hdr = skb_vnet_common_hdr(skb);
-	memcpy(hdr, hdr_p, hdr_len);
-	if (page_to_free)
+	__unsafe {
+		memcpy(hdr,
+		       __unsafe_forge_bidi_indexable(const void *, hdr_p,
+						     hdr_len),
+		       hdr_len);
+	}
+	if (page_to_free && rq->page_pool)
 		page_pool_put_page(rq->page_pool, page_to_free, -1, true);
 
 	return skb;
 }
 
-static void *virtnet_rq_get_buf(struct receive_queue *rq, u32 *len, void **ctx)
+static void *__safec_nullable
+virtnet_rq_get_buf(struct receive_queue *rq, u32 *len,
+		   void *__single *ctx)
 {
 	BUG_ON(!rq->page_pool);
 
@@ -954,14 +1031,15 @@ static void *virtnet_rq_get_buf(struct receive_queue *rq, u32 *len, void **ctx)
 
 static void virtnet_rq_unmap_free_buf(struct virtqueue *vq, void *buf)
 {
-	struct virtnet_info *vi = vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct receive_queue *rq;
 	int i = vq2rxq(vq);
 
+	__unsafe { vi = vq->vdev->priv; }
 	rq = &vi->rq[i];
 
 	if (rq->xsk_pool) {
-		xsk_buff_free((struct xdp_buff *)buf);
+		__unsafe { xsk_buff_free((struct xdp_buff *)buf); }
 		return;
 	}
 
@@ -1059,14 +1137,18 @@ static void check_sq_full_and_disable(struct virtnet_info *vi,
 }
 
 /* Note that @len is the length of received data without virtio header */
-static struct xdp_buff *buf_to_xdp(struct virtnet_info *vi,
-				   struct receive_queue *rq, void *buf,
-				   u32 len, bool first_buf)
+static struct xdp_buff *__safec_nullable
+buf_to_xdp(struct virtnet_info *vi,
+	   struct receive_queue *rq, void *buf,
+	   u32 len, bool first_buf)
 {
-	struct xdp_buff *xdp;
+	struct xdp_buff *__single xdp;
+	struct xsk_buff_pool *xsk_pool = rq->xsk_pool;
 	u32 bufsize;
 
-	xdp = (struct xdp_buff *)buf;
+	if (unlikely(!xsk_pool))
+		return NULL;
+	__unsafe { xdp = (struct xdp_buff *)buf; }
 
 	/* In virtnet_add_recvbuf_xsk, we use part of XDP_PACKET_HEADROOM for
 	 * virtio header and ask the vhost to fill data from
@@ -1078,14 +1160,16 @@ static struct xdp_buff *buf_to_xdp(struct virtnet_info *vi,
 	 * the maximum frame data's length can be
 	 *         xsk_pool_get_rx_frame_size() + vi->hdr_len
 	 */
-	bufsize = xsk_pool_get_rx_frame_size(rq->xsk_pool);
+	bufsize = xsk_pool_get_rx_frame_size(xsk_pool);
 	if (!first_buf)
 		bufsize += vi->hdr_len;
 
 	if (unlikely(len > bufsize)) {
-		pr_debug("%s: rx error: len %u exceeds truesize %u\n",
-			 vi->dev->name, len, bufsize);
-		DEV_STATS_INC(vi->dev, rx_length_errors);
+		__unsafe {
+			pr_debug("%s: rx error: len %u exceeds truesize %u\n",
+				 vi->dev->name, len, bufsize);
+			DEV_STATS_INC(vi->dev, rx_length_errors);
+		}
 		xsk_buff_free(xdp);
 		return NULL;
 	}
@@ -1093,8 +1177,11 @@ static struct xdp_buff *buf_to_xdp(struct virtnet_info *vi,
 	if (first_buf) {
 		xsk_buff_set_size(xdp, len);
 	} else {
-		xdp_prepare_buff(xdp, xdp->data_hard_start,
-				 XDP_PACKET_HEADROOM - vi->hdr_len, len, 1);
+		__unsafe {
+			xdp_prepare_buff(xdp, xdp->data_hard_start,
+					 XDP_PACKET_HEADROOM - vi->hdr_len,
+					 len, 1);
+		}
 		xdp->flags = 0;
 	}
 
@@ -1103,8 +1190,8 @@ static struct xdp_buff *buf_to_xdp(struct virtnet_info *vi,
 	return xdp;
 }
 
-static struct sk_buff *xsk_construct_skb(struct receive_queue *rq,
-					 struct xdp_buff *xdp)
+static struct sk_buff *__safec_nullable
+xsk_construct_skb(struct receive_queue *rq, struct xdp_buff *xdp)
 {
 	unsigned int metasize = xdp->data - xdp->data_meta;
 	struct sk_buff *skb;
@@ -1132,10 +1219,11 @@ static struct sk_buff *xsk_construct_skb(struct receive_queue *rq,
 	return skb;
 }
 
-static struct sk_buff *virtnet_receive_xsk_small(struct net_device *dev, struct virtnet_info *vi,
-						 struct receive_queue *rq, struct xdp_buff *xdp,
-						 unsigned int *xdp_xmit,
-						 struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+virtnet_receive_xsk_small(struct net_device *dev, struct virtnet_info *vi,
+			  struct receive_queue *rq, struct xdp_buff *xdp,
+			  unsigned int *xdp_xmit,
+			  struct virtnet_rq_stats *stats)
 {
 	struct bpf_prog *prog;
 	u32 ret;
@@ -1168,15 +1256,17 @@ static void xsk_drop_follow_bufs(struct net_device *dev,
 				 u32 num_buf,
 				 struct virtnet_rq_stats *stats)
 {
-	struct xdp_buff *xdp;
+	struct xdp_buff *__single xdp;
 	u32 len;
 
 	while (num_buf-- > 1) {
-		xdp = virtqueue_get_buf(rq->vq, &len);
+		__unsafe { xdp = virtqueue_get_buf(rq->vq, &len); }
 		if (unlikely(!xdp)) {
-			pr_debug("%s: rx error: %d buffers missing\n",
-				 dev->name, num_buf);
-			DEV_STATS_INC(dev, rx_length_errors);
+			__unsafe {
+				pr_debug("%s: rx error: %d buffers missing\n",
+					 dev->name, num_buf);
+				DEV_STATS_INC(dev, rx_length_errors);
+			}
 			break;
 		}
 		u64_stats_add(&stats->bytes, len);
@@ -1195,18 +1285,20 @@ static int xsk_append_merge_buffer(struct virtnet_info *vi,
 	struct xdp_buff *xdp;
 	u32 len, truesize;
 	struct page *page;
-	void *buf;
+	void *__single buf;
 
 	curr_skb = head_skb;
 
 	while (--num_buf) {
 		buf = virtqueue_get_buf(rq->vq, &len);
 		if (unlikely(!buf)) {
-			pr_debug("%s: rx error: %d buffers out of %d missing\n",
-				 vi->dev->name, num_buf,
-				 virtio16_to_cpu(vi->vdev,
-						 hdr->num_buffers));
-			DEV_STATS_INC(vi->dev, rx_length_errors);
+			__unsafe {
+				pr_debug("%s: rx error: %d buffers out of %d missing\n",
+					 vi->dev->name, num_buf,
+					 virtio16_to_cpu(vi->vdev,
+							 hdr->num_buffers));
+				DEV_STATS_INC(vi->dev, rx_length_errors);
+			}
 			return -EINVAL;
 		}
 
@@ -1245,17 +1337,22 @@ err:
 	return -EINVAL;
 }
 
-static struct sk_buff *virtnet_receive_xsk_merge(struct net_device *dev, struct virtnet_info *vi,
-						 struct receive_queue *rq, struct xdp_buff *xdp,
-						 unsigned int *xdp_xmit,
-						 struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+virtnet_receive_xsk_merge(struct net_device *dev, struct virtnet_info *vi,
+			  struct receive_queue *rq, struct xdp_buff *xdp,
+			  unsigned int *xdp_xmit,
+			  struct virtnet_rq_stats *stats)
 {
 	struct virtio_net_hdr_mrg_rxbuf *hdr;
 	struct bpf_prog *prog;
 	struct sk_buff *skb;
 	u32 ret, num_buf;
 
-	hdr = xdp->data - vi->hdr_len;
+	__unsafe {
+		hdr = __unsafe_forge_single(
+			struct virtio_net_hdr_mrg_rxbuf *,
+			(unsigned long)xdp->data - vi->hdr_len);
+	}
 	num_buf = virtio16_to_cpu(vi->vdev, hdr->num_buffers);
 
 	ret = XDP_PASS;
@@ -1320,13 +1417,20 @@ static void virtnet_receive_xsk_buf(struct virtnet_info *vi, struct receive_queu
 		return;
 
 	if (unlikely(len < ETH_HLEN)) {
-		pr_debug("%s: short packet %i\n", dev->name, len);
-		DEV_STATS_INC(dev, rx_length_errors);
+		__unsafe {
+			pr_debug("%s: short packet %i\n", dev->name, len);
+			DEV_STATS_INC(dev, rx_length_errors);
+		}
 		xsk_buff_free(xdp);
 		return;
 	}
 
-	flags = ((struct virtio_net_common_hdr *)(xdp->data - vi->hdr_len))->hdr.flags;
+	__unsafe {
+		flags = __unsafe_forge_single(
+				struct virtio_net_common_hdr *,
+				(unsigned long)xdp->data - vi->hdr_len)
+				->hdr.flags;
+	}
 
 	if (!vi->mergeable_rx_bufs)
 		skb = virtnet_receive_xsk_small(dev, vi, rq, xdp, xdp_xmit, stats);
@@ -1340,15 +1444,20 @@ static void virtnet_receive_xsk_buf(struct virtnet_info *vi, struct receive_queu
 static int virtnet_add_recvbuf_xsk(struct virtnet_info *vi, struct receive_queue *rq,
 				   struct xsk_buff_pool *pool, gfp_t gfp)
 {
-	struct xdp_buff **xsk_buffs;
+	struct xdp_buff *__single *__bidi_indexable xsk_buffs;
 	dma_addr_t addr;
 	int err = 0;
-	u32 len, i;
+	u32 len, i, ring_size;
 	int num;
 
-	xsk_buffs = rq->xsk_buffs;
+	ring_size = virtqueue_get_vring_size(rq->vq);
+	__unsafe {
+		xsk_buffs = __unsafe_forge_bidi_indexable(
+			struct xdp_buff *__single *, rq->xsk_buffs,
+			(size_t)ring_size * sizeof(*xsk_buffs));
+	}
 
-	num = xsk_buff_alloc_batch(pool, xsk_buffs, rq->vq->num_free);
+	num = xsk_buff_alloc_batch(pool, rq->xsk_buffs, rq->vq->num_free);
 	if (!num) {
 		if (xsk_uses_need_wakeup(pool)) {
 			xsk_set_rx_need_wakeup(pool);
@@ -1375,8 +1484,11 @@ static int virtnet_add_recvbuf_xsk(struct virtnet_info *vi, struct receive_queue
 		sg_init_table(rq->sg, 1);
 		sg_fill_dma(rq->sg, addr, len);
 
-		err = virtqueue_add_inbuf_premapped(rq->vq, rq->sg, 1,
-						    xsk_buffs[i], NULL, gfp);
+		__unsafe {
+			err = virtqueue_add_inbuf_premapped(rq->vq, rq->sg, 1,
+							    xsk_buffs[i], NULL,
+							    gfp);
+		}
 		if (err)
 			goto err;
 	}
@@ -1396,17 +1508,20 @@ static void *virtnet_xsk_to_ptr(u32 len)
 
 	p = len << VIRTIO_XSK_FLAG_OFFSET;
 
-	return virtnet_xmit_ptr_pack((void *)p, VIRTNET_XMIT_TYPE_XSK);
+	__unsafe {
+		return virtnet_xmit_ptr_pack(__unsafe_forge_single(void *, p),
+					     VIRTNET_XMIT_TYPE_XSK);
+	}
 }
 
 static int virtnet_xsk_xmit_one(struct send_queue *sq,
 				struct xsk_buff_pool *pool,
 				struct xdp_desc *desc)
 {
-	struct virtnet_info *vi;
+	struct virtnet_info *__single vi;
 	dma_addr_t addr;
 
-	vi = sq->vq->vdev->priv;
+	__unsafe { vi = sq->vq->vdev->priv; }
 
 	addr = xsk_buff_raw_get_dma(pool, desc->addr);
 	xsk_buff_raw_dma_sync_for_device(pool, addr, desc->len);
@@ -1425,7 +1540,7 @@ static int virtnet_xsk_xmit_batch(struct send_queue *sq,
 				  unsigned int budget,
 				  u64 *kicks)
 {
-	struct xdp_desc *descs = pool->tx_descs;
+	struct xdp_desc *__bidi_indexable descs;
 	bool kick = false;
 	u32 nb_pkts, i;
 	int err;
@@ -1436,10 +1551,17 @@ static int virtnet_xsk_xmit_batch(struct send_queue *sq,
 	if (!nb_pkts)
 		return 0;
 
+	__unsafe {
+		descs = __unsafe_forge_bidi_indexable(
+			struct xdp_desc *, pool->tx_descs,
+			(size_t)nb_pkts * sizeof(*descs));
+	}
+
 	for (i = 0; i < nb_pkts; i++) {
 		err = virtnet_xsk_xmit_one(sq, pool, &descs[i]);
 		if (unlikely(err)) {
-			xsk_tx_completed(sq->xsk_pool, nb_pkts - i);
+			if (sq->xsk_pool)
+				xsk_tx_completed(sq->xsk_pool, nb_pkts - i);
 			break;
 		}
 
@@ -1455,18 +1577,21 @@ static int virtnet_xsk_xmit_batch(struct send_queue *sq,
 static bool virtnet_xsk_xmit(struct send_queue *sq, struct xsk_buff_pool *pool,
 			     int budget)
 {
-	struct virtnet_info *vi = sq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct virtnet_sq_free_stats stats = {};
-	struct net_device *dev = vi->dev;
+	struct net_device *dev;
 	u64 kicks = 0;
 	int sent;
+
+	__unsafe { vi = sq->vq->vdev->priv; }
+	dev = vi->dev;
 
 	/* Avoid to wakeup napi meanless, so call __free_old_xmit instead of
 	 * free_old_xmit().
 	 */
 	__free_old_xmit(sq, netdev_get_tx_queue(dev, sq - vi->sq), true, &stats);
 
-	if (stats.xsk)
+	if (stats.xsk && sq->xsk_pool)
 		xsk_tx_completed(sq->xsk_pool, stats.xsk);
 
 	sent = virtnet_xsk_xmit_batch(sq, pool, budget, &kicks);
@@ -1506,7 +1631,9 @@ static void xsk_wakeup(struct napi_struct *napi, struct virtqueue *vq)
 
 static int virtnet_xsk_wakeup(struct net_device *dev, u32 qid, u32 flag)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (!netif_running(dev))
 		return -ENETDOWN;
@@ -1531,7 +1658,8 @@ static int virtnet_xsk_wakeup(struct net_device *dev, u32 qid, u32 flag)
 
 static void virtnet_xsk_completed(struct send_queue *sq, int num)
 {
-	xsk_tx_completed(sq->xsk_pool, num);
+	if (sq->xsk_pool)
+		xsk_tx_completed(sq->xsk_pool, num);
 
 	/* If this is called by rx poll, start_xmit and xdp xmit we should
 	 * wakeup the tx napi to consume the xsk tx queue, because the tx
@@ -1544,8 +1672,8 @@ static int __virtnet_xdp_xmit_one(struct virtnet_info *vi,
 				   struct send_queue *sq,
 				   struct xdp_frame *xdpf)
 {
-	struct virtio_net_hdr_mrg_rxbuf *hdr;
-	struct skb_shared_info *shinfo;
+	struct virtio_net_hdr_mrg_rxbuf *__single hdr;
+	struct skb_shared_info *shinfo = NULL;
 	u8 nr_frags = 0;
 	int err, i;
 
@@ -1565,22 +1693,33 @@ static int __virtnet_xdp_xmit_one(struct virtnet_info *vi,
 	 * headroom synchronously here.
 	 */
 	xdpf->headroom -= vi->hdr_len;
-	xdpf->data -= vi->hdr_len;
-	/* Zero header and leave csum up to XDP layers */
-	hdr = xdpf->data;
+	__unsafe {
+		xdpf->data = __unsafe_forge_single(
+			void *, (unsigned long)xdpf->data - vi->hdr_len);
+		/* Zero header and leave csum up to XDP layers */
+		hdr = xdpf->data;
+	}
+	if (unlikely(!hdr))
+		return -EINVAL;
 	memset(hdr, 0, vi->hdr_len);
 	xdpf->len   += vi->hdr_len;
 
 	sg_init_table(sq->sg, nr_frags + 1);
-	sg_set_buf(sq->sg, xdpf->data, xdpf->len);
-	for (i = 0; i < nr_frags; i++) {
+	sg_set_buf(sq->sg, hdr, xdpf->len);
+	for (i = 0; i < nr_frags && shinfo; i++) {
 		skb_frag_t *frag = &shinfo->frags[i];
+		struct page *frag_page = skb_frag_page(frag);
 
-		sg_set_page(&sq->sg[i + 1], skb_frag_page(frag),
+		if (unlikely(!frag_page))
+			return -EINVAL;
+		sg_set_page(&sq->sg[i + 1], frag_page,
 			    skb_frag_size(frag), skb_frag_off(frag));
 	}
 
-	err = virtnet_add_outbuf(sq, nr_frags + 1, xdpf, VIRTNET_XMIT_TYPE_XDP);
+	__unsafe {
+		err = virtnet_add_outbuf(sq, nr_frags + 1, xdpf,
+					 VIRTNET_XMIT_TYPE_XDP);
+	}
 	if (unlikely(err))
 		return -ENOSPC; /* Caller handle free/refcnt */
 
@@ -1598,7 +1737,7 @@ static int __virtnet_xdp_xmit_one(struct virtnet_info *vi,
 #define virtnet_xdp_get_sq(vi) ({                                       \
 	int cpu = smp_processor_id();                                   \
 	struct netdev_queue *txq;                                       \
-	typeof(vi) v = (vi);                                            \
+	struct virtnet_info *v = (vi);                                  \
 	unsigned int qp;                                                \
 									\
 	if (v->curr_queue_pairs > nr_cpu_ids) {                         \
@@ -1616,7 +1755,7 @@ static int __virtnet_xdp_xmit_one(struct virtnet_info *vi,
 
 #define virtnet_xdp_put_sq(vi, q) {                                     \
 	struct netdev_queue *txq;                                       \
-	typeof(vi) v = (vi);                                            \
+	struct virtnet_info *v = (vi);                                  \
 									\
 	txq = netdev_get_tx_queue(v->dev, (q) - v->sq);                 \
 	if (v->curr_queue_pairs > nr_cpu_ids)                           \
@@ -1628,15 +1767,19 @@ static int __virtnet_xdp_xmit_one(struct virtnet_info *vi,
 static int virtnet_xdp_xmit(struct net_device *dev,
 			    int n, struct xdp_frame **frames, u32 flags)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct virtnet_sq_free_stats stats = {0};
-	struct receive_queue *rq = vi->rq;
+	struct receive_queue *rq;
+	struct xdp_frame *__single *__bidi_indexable f;
 	struct bpf_prog *xdp_prog;
 	struct send_queue *sq;
 	int nxmit = 0;
 	int kicks = 0;
 	int ret;
 	int i;
+
+	__unsafe { vi = netdev_priv(dev); }
+	rq = vi->rq;
 
 	/* Only allow ndo_xdp_xmit if XDP is loaded on dev, as this
 	 * indicate XDP resources have been successfully allocated.
@@ -1656,8 +1799,13 @@ static int virtnet_xdp_xmit(struct net_device *dev,
 	virtnet_free_old_xmit(sq, netdev_get_tx_queue(dev, sq - vi->sq),
 			      false, &stats);
 
+	__unsafe {
+		f = __unsafe_forge_bidi_indexable(
+			struct xdp_frame *__single *, frames,
+			(size_t)n * sizeof(*f));
+	}
 	for (i = 0; i < n; i++) {
-		struct xdp_frame *xdpf = frames[i];
+		struct xdp_frame *xdpf = f[i];
 
 		if (__virtnet_xdp_xmit_one(vi, sq, xdpf))
 			break;
@@ -1687,15 +1835,17 @@ out:
 
 static void put_xdp_frags(struct receive_queue *rq, struct xdp_buff *xdp)
 {
+	struct page_pool *pp = rq->page_pool;
 	struct skb_shared_info *shinfo;
 	struct page *xdp_page;
 	int i;
 
-	if (xdp_buff_has_frags(xdp)) {
+	if (xdp_buff_has_frags(xdp) && pp) {
 		shinfo = xdp_get_shared_info_from_buff(xdp);
 		for (i = 0; i < shinfo->nr_frags; i++) {
 			xdp_page = skb_frag_page(&shinfo->frags[i]);
-			page_pool_put_page(rq->page_pool, xdp_page, -1, true);
+			if (xdp_page)
+				page_pool_put_page(pp, xdp_page, -1, true);
 		}
 	}
 }
@@ -1705,7 +1855,7 @@ static int virtnet_xdp_handler(struct bpf_prog *xdp_prog, struct xdp_buff *xdp,
 			       unsigned int *xdp_xmit,
 			       struct virtnet_rq_stats *stats)
 {
-	struct xdp_frame *xdpf;
+	struct xdp_frame *__single xdpf;
 	int err;
 	u32 act;
 
@@ -1773,25 +1923,38 @@ static unsigned int virtnet_get_headroom(struct virtnet_info *vi)
  * across multiple buffers (num_buf > 1), and we make sure buffers
  * have enough headroom.
  */
-static struct page *xdp_linearize_page(struct net_device *dev,
-				       struct receive_queue *rq,
-				       int *num_buf,
-				       struct page *p,
-				       int offset,
-				       int page_off,
-				       unsigned int *len)
+static struct page *__safec_nullable
+xdp_linearize_page(struct net_device *dev,
+		   struct receive_queue *rq,
+		   int *num_buf,
+		   struct page *p,
+		   int offset,
+		   int page_off,
+		   unsigned int *len)
 {
 	int tailroom = SKB_DATA_ALIGN(sizeof(struct skb_shared_info));
+	struct page_pool *pp = rq->page_pool;
 	struct page *page;
+
+	if (!pp)
+		return NULL;
 
 	if (page_off + *len + tailroom > PAGE_SIZE)
 		return NULL;
 
-	page = page_pool_alloc_pages(rq->page_pool, GFP_ATOMIC);
+	page = page_pool_alloc_pages(pp, GFP_ATOMIC);
 	if (!page)
 		return NULL;
 
-	memcpy(page_address(page) + page_off, page_address(p) + offset, *len);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(
+			       void *, (unsigned long)page_address(page) + page_off,
+			       *len),
+		       __unsafe_forge_bidi_indexable(
+			       const void *, (unsigned long)page_address(p) + offset,
+			       *len),
+		       *len);
+	}
 	page_off += *len;
 
 	/* Only mergeable mode can go inside this while loop. In small mode,
@@ -1799,8 +1962,8 @@ static struct page *xdp_linearize_page(struct net_device *dev,
 	 */
 	while (--*num_buf) {
 		unsigned int buflen;
-		void *buf;
-		void *ctx;
+		void *__single buf;
+		void *__single ctx;
 		int off;
 
 		buf = virtnet_rq_get_buf(rq, &buflen, &ctx);
@@ -1808,44 +1971,54 @@ static struct page *xdp_linearize_page(struct net_device *dev,
 			goto err_buf;
 
 		p = virt_to_head_page(buf);
-		off = buf - page_address(p);
+		off = (unsigned long)buf - (unsigned long)page_address(p);
 
 		if (check_mergeable_len(dev, ctx, buflen)) {
-			page_pool_put_page(rq->page_pool, p, -1, true);
+			page_pool_put_page(pp, p, -1, true);
 			goto err_buf;
 		}
 
 		if (rq->use_page_pool_dma)
-			page_pool_dma_sync_for_cpu(rq->page_pool, p,
-						   off, buflen);
+			page_pool_dma_sync_for_cpu(pp, p, off, buflen);
 
 		/* guard against a misconfigured or uncooperative backend that
 		 * is sending packet larger than the MTU.
 		 */
 		if ((page_off + buflen + tailroom) > PAGE_SIZE) {
-			page_pool_put_page(rq->page_pool, p, -1, true);
+			page_pool_put_page(pp, p, -1, true);
 			goto err_buf;
 		}
 
-		memcpy(page_address(page) + page_off,
-		       page_address(p) + off, buflen);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(
+				       void *,
+				       (unsigned long)page_address(page) +
+					       page_off,
+				       buflen),
+			       __unsafe_forge_bidi_indexable(
+				       const void *,
+				       (unsigned long)page_address(p) + off,
+				       buflen),
+			       buflen);
+		}
 		page_off += buflen;
-		page_pool_put_page(rq->page_pool, p, -1, true);
+		page_pool_put_page(pp, p, -1, true);
 	}
 
 	/* Headroom does not contribute to packet length */
 	*len = page_off - XDP_PACKET_HEADROOM;
 	return page;
 err_buf:
-	page_pool_put_page(rq->page_pool, page, -1, true);
+	page_pool_put_page(pp, page, -1, true);
 	return NULL;
 }
 
-static struct sk_buff *receive_small_build_skb(struct virtnet_info *vi,
-					       unsigned int xdp_headroom,
-					       void *buf,
-					       unsigned int len,
-					       unsigned int buflen)
+static struct sk_buff *__safec_nullable
+receive_small_build_skb(struct virtnet_info *vi,
+			unsigned int xdp_headroom,
+			void *buf,
+			unsigned int len,
+			unsigned int buflen)
 {
 	unsigned int header_offset;
 	unsigned int headroom;
@@ -1858,32 +2031,49 @@ static struct sk_buff *receive_small_build_skb(struct virtnet_info *vi,
 	if (unlikely(!skb))
 		return NULL;
 
-	buf += header_offset;
-	memcpy(skb_vnet_common_hdr(skb), buf, vi->hdr_len);
+	__unsafe {
+		buf = __unsafe_forge_single(void *,
+					    (unsigned long)buf + header_offset);
+		memcpy(skb_vnet_common_hdr(skb),
+		       __unsafe_forge_bidi_indexable(const void *, buf,
+						     vi->hdr_len),
+		       vi->hdr_len);
+	}
 
 	return skb;
 }
 
-static struct sk_buff *receive_small_xdp(struct net_device *dev,
-					 struct virtnet_info *vi,
-					 struct receive_queue *rq,
-					 struct bpf_prog *xdp_prog,
-					 void *buf,
-					 unsigned int xdp_headroom,
-					 unsigned int len,
-					 unsigned int buflen,
-					 unsigned int *xdp_xmit,
-					 struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+receive_small_xdp(struct net_device *dev,
+		  struct virtnet_info *vi,
+		  struct receive_queue *rq,
+		  struct bpf_prog *xdp_prog,
+		  void *buf,
+		  unsigned int xdp_headroom,
+		  unsigned int len,
+		  unsigned int buflen,
+		  unsigned int *xdp_xmit,
+		  struct virtnet_rq_stats *stats)
 {
 	unsigned int header_offset = VIRTNET_RX_PAD + xdp_headroom;
 	unsigned int headroom = vi->hdr_len + header_offset;
-	struct virtio_net_hdr_mrg_rxbuf *hdr = buf + header_offset;
+	struct virtio_net_hdr_mrg_rxbuf *hdr;
 	struct page *page = virt_to_head_page(buf);
+	struct page_pool *pp = rq->page_pool;
 	struct page *xdp_page;
 	struct xdp_buff xdp;
 	struct sk_buff *skb;
 	unsigned int metasize = 0;
 	u32 act;
+
+	if (unlikely(!pp))
+		return NULL;
+
+	__unsafe {
+		hdr = __unsafe_forge_single(
+			struct virtio_net_hdr_mrg_rxbuf *,
+			(unsigned long)buf + header_offset);
+	}
 
 	if (unlikely(hdr->hdr.gso_type))
 		goto err_xdp;
@@ -1893,7 +2083,8 @@ static struct sk_buff *receive_small_xdp(struct net_device *dev,
 		goto err_xdp;
 
 	if (unlikely(xdp_headroom < virtnet_get_headroom(vi))) {
-		int offset = buf - page_address(page) + header_offset;
+		int offset = (unsigned long)buf -
+			     (unsigned long)page_address(page) + header_offset;
 		unsigned int tlen = len + vi->hdr_len;
 		int num_buf = 1;
 
@@ -1909,13 +2100,20 @@ static struct sk_buff *receive_small_xdp(struct net_device *dev,
 			goto err_xdp;
 
 		buf = page_address(xdp_page);
-		page_pool_put_page(rq->page_pool, page, -1, true);
+		page_pool_put_page(pp, page, -1, true);
 		page = xdp_page;
 	}
 
 	xdp_init_buff(&xdp, buflen, &rq->xdp_rxq);
-	xdp_prepare_buff(&xdp, buf + VIRTNET_RX_PAD + vi->hdr_len,
-			 xdp_headroom, len, true);
+	__unsafe {
+		xdp_prepare_buff(
+			&xdp,
+			__unsafe_forge_single(void *,
+					      (unsigned long)buf +
+						      VIRTNET_RX_PAD +
+						      vi->hdr_len),
+			xdp_headroom, len, true);
+	}
 
 	act = virtnet_xdp_handler(xdp_prog, &xdp, dev, xdp_xmit, stats);
 
@@ -1934,7 +2132,9 @@ static struct sk_buff *receive_small_xdp(struct net_device *dev,
 		goto err_xdp;
 	}
 
-	skb = virtnet_build_skb(buf, buflen, xdp.data - buf, len);
+	skb = virtnet_build_skb(buf, buflen,
+				(unsigned long)xdp.data - (unsigned long)buf,
+				len);
 	if (unlikely(!skb)) {
 		u64_stats_inc(&stats->alloc_fail);
 		goto err;
@@ -1951,18 +2151,19 @@ err_xdp:
 	u64_stats_inc(&stats->xdp_drops);
 err:
 	u64_stats_inc(&stats->drops);
-	page_pool_put_page(rq->page_pool, page, -1, true);
+	page_pool_put_page(pp, page, -1, true);
 xdp_xmit:
 	return NULL;
 }
 
-static struct sk_buff *receive_small(struct net_device *dev,
-				     struct virtnet_info *vi,
-				     struct receive_queue *rq,
-				     void *buf, void *ctx,
-				     unsigned int len,
-				     unsigned int *xdp_xmit,
-				     struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+receive_small(struct net_device *dev,
+	      struct virtnet_info *vi,
+	      struct receive_queue *rq,
+	      void *buf, void *__safec_nullable ctx,
+	      unsigned int len,
+	      unsigned int *xdp_xmit,
+	      struct virtnet_rq_stats *stats)
 {
 	unsigned int xdp_headroom = mergeable_ctx_to_headroom(ctx);
 	unsigned int buflen = mergeable_ctx_to_truesize(ctx);
@@ -1972,15 +2173,21 @@ static struct sk_buff *receive_small(struct net_device *dev,
 	/* We passed the address of virtnet header to virtio-core,
 	 * so truncate the padding.
 	 */
-	buf -= VIRTNET_RX_PAD + xdp_headroom;
+	__unsafe {
+		buf = __unsafe_forge_single(
+			void *,
+			(unsigned long)buf - (VIRTNET_RX_PAD + xdp_headroom));
+	}
 
 	len -= vi->hdr_len;
 	u64_stats_add(&stats->bytes, len);
 
 	if (unlikely(len > GOOD_PACKET_LEN)) {
-		pr_debug("%s: rx error: len %u exceeds max size %d\n",
-			 dev->name, len, GOOD_PACKET_LEN);
-		DEV_STATS_INC(dev, rx_length_errors);
+		__unsafe {
+			pr_debug("%s: rx error: len %u exceeds max size %d\n",
+				 dev->name, len, GOOD_PACKET_LEN);
+			DEV_STATS_INC(dev, rx_length_errors);
+		}
 		goto err;
 	}
 
@@ -2008,20 +2215,24 @@ static struct sk_buff *receive_small(struct net_device *dev,
 	u64_stats_inc(&stats->alloc_fail);
 err:
 	u64_stats_inc(&stats->drops);
-	page_pool_put_page(rq->page_pool, page, -1, true);
+	if (rq->page_pool)
+		page_pool_put_page(rq->page_pool, page, -1, true);
 	return NULL;
 }
 
-static struct sk_buff *receive_big(struct net_device *dev,
-				   struct virtnet_info *vi,
-				   struct receive_queue *rq,
-				   void *buf,
-				   unsigned int len,
-				   struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+receive_big(struct net_device *dev,
+	    struct virtnet_info *vi,
+	    struct receive_queue *rq,
+	    void *buf,
+	    unsigned int len,
+	    struct virtnet_rq_stats *stats)
 {
-	struct page *page = buf;
+	struct page *__single page;
 	unsigned long max_len;
 	struct sk_buff *skb;
+
+	__unsafe { page = buf; }
 
 	max_len = (vi->big_packets_num_skbfrags + 1) * PAGE_SIZE -
 		  sizeof(struct padded_vnet_hdr) + vi->hdr_len;
@@ -2030,8 +2241,10 @@ static struct sk_buff *receive_big(struct net_device *dev,
 	 * add_recvbuf_big.
 	 */
 	if (unlikely(len > max_len)) {
-		pr_debug("%s: rx error: len %u exceeds allocated size %lu\n",
-			 dev->name, len, max_len);
+		__unsafe {
+			pr_debug("%s: rx error: len %u exceeds allocated size %lu\n",
+				 dev->name, len, max_len);
+		}
 		goto err;
 	}
 
@@ -2054,21 +2267,25 @@ static void mergeable_buf_free(struct receive_queue *rq, int num_buf,
 			       struct net_device *dev,
 			       struct virtnet_rq_stats *stats)
 {
+	struct page_pool *pp = rq->page_pool;
 	struct page *page;
-	void *buf;
+	void *__single buf;
 	int len;
 
 	while (num_buf-- > 1) {
-		buf = virtnet_rq_get_buf(rq, &len, NULL);
+		__unsafe { buf = virtnet_rq_get_buf(rq, &len, NULL); }
 		if (unlikely(!buf)) {
-			pr_debug("%s: rx error: %d buffers missing\n",
-				 dev->name, num_buf);
-			DEV_STATS_INC(dev, rx_length_errors);
+			__unsafe {
+				pr_debug("%s: rx error: %d buffers missing\n",
+					 dev->name, num_buf);
+				DEV_STATS_INC(dev, rx_length_errors);
+			}
 			break;
 		}
 		u64_stats_add(&stats->bytes, len);
 		page = virt_to_head_page(buf);
-		page_pool_put_page(rq->page_pool, page, -1, true);
+		if (pp)
+			page_pool_put_page(pp, page, -1, true);
 	}
 }
 
@@ -2079,16 +2296,17 @@ static void mergeable_buf_free(struct receive_queue *rq, int num_buf,
  *  2. xdp_build_skb_from_frame() does more checks that we don't need,
  *     like eth_type_trans() (which virtio-net does in receive_buf()).
  */
-static struct sk_buff *build_skb_from_xdp_buff(struct net_device *dev,
-					       struct virtnet_info *vi,
-					       struct xdp_buff *xdp,
-					       unsigned int xdp_frags_truesz)
+static struct sk_buff *__safec_nullable
+build_skb_from_xdp_buff(struct net_device *dev,
+			struct virtnet_info *vi,
+			struct xdp_buff *xdp,
+			unsigned int xdp_frags_truesz)
 {
 	struct skb_shared_info *sinfo = xdp_get_shared_info_from_buff(xdp);
 	unsigned int headroom, data_len;
 	struct sk_buff *skb;
 	int metasize;
-	u8 nr_frags;
+	u8 nr_frags = 0;
 
 	if (unlikely(xdp->data_end > xdp_data_hard_end(xdp))) {
 		pr_debug("Error building skb as missing reserved tailroom for xdp");
@@ -2132,18 +2350,31 @@ static int virtnet_build_xdp_buff_mrg(struct net_device *dev,
 				      unsigned int *xdp_frags_truesize,
 				      struct virtnet_rq_stats *stats)
 {
-	struct virtio_net_hdr_mrg_rxbuf *hdr = buf;
-	struct skb_shared_info *shinfo;
+	struct virtio_net_hdr_mrg_rxbuf *__single hdr;
+	struct skb_shared_info *shinfo = NULL;
+	struct page_pool *pp = rq->page_pool;
 	unsigned int xdp_frags_truesz = 0;
 	unsigned int truesize;
 	struct page *page;
 	skb_frag_t *frag;
 	int offset;
-	void *ctx;
+	void *__single ctx;
+
+	__unsafe { hdr = buf; }
+
+	if (unlikely(!pp))
+		return -EINVAL;
 
 	xdp_init_buff(xdp, frame_sz, &rq->xdp_rxq);
-	xdp_prepare_buff(xdp, buf - XDP_PACKET_HEADROOM,
-			 XDP_PACKET_HEADROOM + vi->hdr_len, len - vi->hdr_len, true);
+	__unsafe {
+		xdp_prepare_buff(
+			xdp,
+			__unsafe_forge_single(void *,
+					      (unsigned long)buf -
+						      XDP_PACKET_HEADROOM),
+			XDP_PACKET_HEADROOM + vi->hdr_len, len - vi->hdr_len,
+			true);
+	}
 
 	if (!*num_buf)
 		return 0;
@@ -2167,29 +2398,33 @@ static int virtnet_build_xdp_buff_mrg(struct net_device *dev,
 	while (--*num_buf > 0) {
 		buf = virtnet_rq_get_buf(rq, &len, &ctx);
 		if (unlikely(!buf)) {
-			pr_debug("%s: rx error: %d buffers out of %d missing\n",
-				 dev->name, *num_buf,
-				 virtio16_to_cpu(vi->vdev, hdr->num_buffers));
-			DEV_STATS_INC(dev, rx_length_errors);
+			__unsafe {
+				pr_debug("%s: rx error: %d buffers out of %d missing\n",
+					 dev->name, *num_buf,
+					 virtio16_to_cpu(vi->vdev,
+							 hdr->num_buffers));
+				DEV_STATS_INC(dev, rx_length_errors);
+			}
 			goto err;
 		}
 
 		u64_stats_add(&stats->bytes, len);
 		page = virt_to_head_page(buf);
-		offset = buf - page_address(page);
+		offset = (unsigned long)buf - (unsigned long)page_address(page);
 
 		if (check_mergeable_len(dev, ctx, len)) {
-			page_pool_put_page(rq->page_pool, page, -1, true);
+			page_pool_put_page(pp, page, -1, true);
 			goto err;
 		}
 
 		if (rq->use_page_pool_dma)
-			page_pool_dma_sync_for_cpu(rq->page_pool, page,
-						   offset, len);
+			page_pool_dma_sync_for_cpu(pp, page, offset, len);
 
 		truesize = mergeable_ctx_to_truesize(ctx);
 		xdp_frags_truesz += truesize;
 
+		if (unlikely(!shinfo))
+			goto err;
 		frag = &shinfo->frags[shinfo->nr_frags++];
 		skb_frag_fill_page_desc(frag, page, offset, len);
 		if (page_is_pfmemalloc(page))
@@ -2206,21 +2441,26 @@ err:
 	return -EINVAL;
 }
 
-static void *mergeable_xdp_get_buf(struct virtnet_info *vi,
-				   struct receive_queue *rq,
-				   struct bpf_prog *xdp_prog,
-				   void *ctx,
-				   unsigned int *frame_sz,
-				   int *num_buf,
-				   struct page **page,
-				   int offset,
-				   unsigned int *len,
-				   struct virtio_net_hdr_mrg_rxbuf *hdr)
+static void *__safec_nullable
+mergeable_xdp_get_buf(struct virtnet_info *vi,
+		      struct receive_queue *rq,
+		      struct bpf_prog *xdp_prog,
+		      void *__safec_nullable ctx,
+		      unsigned int *frame_sz,
+		      int *num_buf,
+		      struct page *__single *page,
+		      int offset,
+		      unsigned int *len,
+		      struct virtio_net_hdr_mrg_rxbuf *hdr)
 {
 	unsigned int truesize = mergeable_ctx_to_truesize(ctx);
 	unsigned int headroom = mergeable_ctx_to_headroom(ctx);
+	struct page_pool *pp = rq->page_pool;
 	struct page *xdp_page;
 	unsigned int xdp_room;
+
+	if (unlikely(!pp))
+		return NULL;
 
 	/* Transient failure which in theory could occur if
 	 * in-flight packets from before XDP was enabled reach
@@ -2242,7 +2482,11 @@ static void *mergeable_xdp_get_buf(struct virtnet_info *vi,
 
 	if (likely(headroom >= virtnet_get_headroom(vi) &&
 		   (*num_buf == 1 || xdp_prog->aux->xdp_has_frags))) {
-		return page_address(*page) + offset;
+		__unsafe {
+			return __unsafe_forge_single(
+				void *,
+				(unsigned long)page_address(*page) + offset);
+		}
 	}
 
 	/* This happens when headroom is not enough because
@@ -2267,44 +2511,64 @@ static void *mergeable_xdp_get_buf(struct virtnet_info *vi,
 		if (*len + xdp_room > PAGE_SIZE)
 			return NULL;
 
-		xdp_page = page_pool_alloc_pages(rq->page_pool, GFP_ATOMIC);
+		xdp_page = page_pool_alloc_pages(pp, GFP_ATOMIC);
 		if (!xdp_page)
 			return NULL;
 
-		memcpy(page_address(xdp_page) + XDP_PACKET_HEADROOM,
-		       page_address(*page) + offset, *len);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(
+				       void *,
+				       (unsigned long)page_address(xdp_page) +
+					       XDP_PACKET_HEADROOM,
+				       *len),
+			       __unsafe_forge_bidi_indexable(
+				       const void *,
+				       (unsigned long)page_address(*page) +
+					       offset,
+				       *len),
+			       *len);
+		}
 	}
 
 	*frame_sz = PAGE_SIZE;
 
-	page_pool_put_page(rq->page_pool, *page, -1, true);
+	page_pool_put_page(pp, *page, -1, true);
 
 	*page = xdp_page;
 
-	return page_address(*page) + XDP_PACKET_HEADROOM;
+	__unsafe {
+		return __unsafe_forge_single(
+			void *,
+			(unsigned long)page_address(*page) +
+				XDP_PACKET_HEADROOM);
+	}
 }
 
-static struct sk_buff *receive_mergeable_xdp(struct net_device *dev,
-					     struct virtnet_info *vi,
-					     struct receive_queue *rq,
-					     struct bpf_prog *xdp_prog,
-					     void *buf,
-					     void *ctx,
-					     unsigned int len,
-					     unsigned int *xdp_xmit,
-					     struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+receive_mergeable_xdp(struct net_device *dev,
+		      struct virtnet_info *vi,
+		      struct receive_queue *rq,
+		      struct bpf_prog *xdp_prog,
+		      void *buf,
+		      void *__safec_nullable ctx,
+		      unsigned int len,
+		      unsigned int *xdp_xmit,
+		      struct virtnet_rq_stats *stats)
 {
-	struct virtio_net_hdr_mrg_rxbuf *hdr = buf;
-	int num_buf = virtio16_to_cpu(vi->vdev, hdr->num_buffers);
-	struct page *page = virt_to_head_page(buf);
-	int offset = buf - page_address(page);
+	struct virtio_net_hdr_mrg_rxbuf *__single hdr;
+	int num_buf;
+	struct page *__single page = virt_to_head_page(buf);
+	int offset = (unsigned long)buf - (unsigned long)page_address(page);
 	unsigned int xdp_frags_truesz = 0;
 	struct sk_buff *head_skb;
 	unsigned int frame_sz;
 	struct xdp_buff xdp;
-	void *data;
+	void *__single data;
 	u32 act;
 	int err;
+
+	__unsafe { hdr = buf; }
+	num_buf = virtio16_to_cpu(vi->vdev, hdr->num_buffers);
 
 	data = mergeable_xdp_get_buf(vi, rq, xdp_prog, ctx, &frame_sz, &num_buf, &page,
 				     offset, &len, hdr);
@@ -2340,7 +2604,8 @@ static struct sk_buff *receive_mergeable_xdp(struct net_device *dev,
 	put_xdp_frags(rq, &xdp);
 
 err_xdp:
-	page_pool_put_page(rq->page_pool, page, -1, true);
+	if (rq->page_pool)
+		page_pool_put_page(rq->page_pool, page, -1, true);
 	mergeable_buf_free(rq, num_buf, dev, stats);
 
 	u64_stats_inc(&stats->xdp_drops);
@@ -2348,11 +2613,12 @@ err_xdp:
 	return NULL;
 }
 
-static struct sk_buff *virtnet_skb_append_frag(struct receive_queue *rq,
-					       struct sk_buff *head_skb,
-					       struct sk_buff *curr_skb,
-					       struct page *page, void *buf,
-					       int len, int truesize)
+static struct sk_buff *__safec_nullable
+virtnet_skb_append_frag(struct receive_queue *rq,
+			struct sk_buff *head_skb,
+			struct sk_buff *curr_skb,
+			struct page *page, void *buf,
+			int len, int truesize)
 {
 	int num_skb_frags;
 	int offset;
@@ -2370,7 +2636,7 @@ static struct sk_buff *virtnet_skb_append_frag(struct receive_queue *rq,
 		if (curr_skb == head_skb)
 			skb_shinfo(curr_skb)->frag_list = nskb;
 		else
-			curr_skb->next = nskb;
+			__unsafe { curr_skb->next = nskb; }
 		curr_skb = nskb;
 		head_skb->truesize += nskb->truesize;
 		num_skb_frags = 0;
@@ -2382,9 +2648,9 @@ static struct sk_buff *virtnet_skb_append_frag(struct receive_queue *rq,
 		head_skb->truesize += truesize;
 	}
 
-	offset = buf - page_address(page);
+	offset = (unsigned long)buf - (unsigned long)page_address(page);
 	if (skb_can_coalesce(curr_skb, num_skb_frags, page, offset)) {
-		if (head_skb->pp_recycle)
+		if (head_skb->pp_recycle && rq->page_pool)
 			page_pool_put_page(rq->page_pool, page, -1, true);
 		else
 			put_page(page);
@@ -2398,23 +2664,27 @@ static struct sk_buff *virtnet_skb_append_frag(struct receive_queue *rq,
 	return curr_skb;
 }
 
-static struct sk_buff *receive_mergeable(struct net_device *dev,
-					 struct virtnet_info *vi,
-					 struct receive_queue *rq,
-					 void *buf,
-					 void *ctx,
-					 unsigned int len,
-					 unsigned int *xdp_xmit,
-					 struct virtnet_rq_stats *stats)
+static struct sk_buff *__safec_nullable
+receive_mergeable(struct net_device *dev,
+		  struct virtnet_info *vi,
+		  struct receive_queue *rq,
+		  void *buf,
+		  void *__safec_nullable ctx,
+		  unsigned int len,
+		  unsigned int *xdp_xmit,
+		  struct virtnet_rq_stats *stats)
 {
-	struct virtio_net_hdr_mrg_rxbuf *hdr = buf;
-	int num_buf = virtio16_to_cpu(vi->vdev, hdr->num_buffers);
+	struct virtio_net_hdr_mrg_rxbuf *__single hdr;
+	int num_buf;
 	struct page *page = virt_to_head_page(buf);
-	int offset = buf - page_address(page);
-	struct sk_buff *head_skb, *curr_skb;
+	int offset = (unsigned long)buf - (unsigned long)page_address(page);
+	struct sk_buff *__safec_nullable head_skb;
+	struct sk_buff *__safec_nullable curr_skb;
 	unsigned int truesize = mergeable_ctx_to_truesize(ctx);
 	unsigned int headroom = mergeable_ctx_to_headroom(ctx);
 
+	__unsafe { hdr = buf; }
+	num_buf = virtio16_to_cpu(vi->vdev, hdr->num_buffers);
 	head_skb = NULL;
 
 	u64_stats_add(&stats->bytes, len - vi->hdr_len);
@@ -2446,13 +2716,18 @@ static struct sk_buff *receive_mergeable(struct net_device *dev,
 
 	skb_mark_for_recycle(head_skb);
 	while (--num_buf) {
-		buf = virtnet_rq_get_buf(rq, &len, &ctx);
+		void *__single next_ctx;
+
+		buf = virtnet_rq_get_buf(rq, &len, &next_ctx);
+		ctx = next_ctx;
 		if (unlikely(!buf)) {
-			pr_debug("%s: rx error: %d buffers out of %d missing\n",
-				 dev->name, num_buf,
-				 virtio16_to_cpu(vi->vdev,
-						 hdr->num_buffers));
-			DEV_STATS_INC(dev, rx_length_errors);
+			__unsafe {
+				pr_debug("%s: rx error: %d buffers out of %d missing\n",
+					 dev->name, num_buf,
+					 virtio16_to_cpu(vi->vdev,
+							 hdr->num_buffers));
+				DEV_STATS_INC(dev, rx_length_errors);
+			}
 			goto err_buf;
 		}
 
@@ -2462,8 +2737,9 @@ static struct sk_buff *receive_mergeable(struct net_device *dev,
 		if (check_mergeable_len(dev, ctx, len))
 			goto err_skb;
 
-		if (rq->use_page_pool_dma) {
-			offset = buf - page_address(page);
+		if (rq->use_page_pool_dma && rq->page_pool) {
+			offset = (unsigned long)buf -
+				 (unsigned long)page_address(page);
 			page_pool_dma_sync_for_cpu(rq->page_pool, page,
 						   offset, len);
 		}
@@ -2481,12 +2757,14 @@ static struct sk_buff *receive_mergeable(struct net_device *dev,
 	return head_skb;
 
 err_skb:
-	page_pool_put_page(rq->page_pool, page, -1, true);
+	if (rq->page_pool)
+		page_pool_put_page(rq->page_pool, page, -1, true);
 	mergeable_buf_free(rq, num_buf, dev, stats);
 
 err_buf:
 	u64_stats_inc(&stats->drops);
-	dev_kfree_skb(head_skb);
+	if (head_skb)
+		dev_kfree_skb(head_skb);
 	return NULL;
 }
 
@@ -2534,26 +2812,31 @@ static void virtnet_receive_done(struct virtnet_info *vi, struct receive_queue *
 
 	hdr = skb_vnet_common_hdr(skb);
 	if (dev->features & NETIF_F_RXHASH && vi->has_rss_hash_report)
-		virtio_skb_set_hash(&hdr->hash_v1_hdr, skb);
+		__unsafe { virtio_skb_set_hash(&hdr->hash_v1_hdr, skb); }
 
 	hdr->hdr.flags = flags;
-	if (virtio_net_handle_csum_offload(skb, &hdr->hdr, vi->rx_tnl_csum)) {
-		net_warn_ratelimited("%s: bad csum: flags: %x, gso_type: %x rx_tnl_csum %d\n",
-				     dev->name, hdr->hdr.flags,
-				     hdr->hdr.gso_type, vi->rx_tnl_csum);
-		goto frame_err;
-	}
+	__unsafe {
+		if (virtio_net_handle_csum_offload(skb, &hdr->hdr,
+						   vi->rx_tnl_csum)) {
+			net_warn_ratelimited("%s: bad csum: flags: %x, gso_type: %x rx_tnl_csum %d\n",
+					     dev->name, hdr->hdr.flags,
+					     hdr->hdr.gso_type, vi->rx_tnl_csum);
+			goto frame_err;
+		}
 
-	skb->dev = dev;
+		skb->dev = dev;
+	}
 	skb_set_network_header(skb, ETH_HLEN);
-	if (virtio_net_hdr_tnl_to_skb(skb, &hdr->tnl_hdr, true, vi->rx_tnl,
-				      vi->rx_tnl_csum,
-				      virtio_is_little_endian(vi->vdev))) {
-		net_warn_ratelimited("%s: bad gso: type: %x, size: %u, flags %x tunnel %d tnl csum %d\n",
-				     dev->name, hdr->hdr.gso_type,
-				     hdr->hdr.gso_size, hdr->hdr.flags,
-				     vi->rx_tnl, vi->rx_tnl_csum);
-		goto frame_err;
+	__unsafe {
+		if (virtio_net_hdr_tnl_to_skb(skb, &hdr->tnl_hdr, true,
+					      vi->rx_tnl, vi->rx_tnl_csum,
+					      virtio_is_little_endian(vi->vdev))) {
+			net_warn_ratelimited("%s: bad gso: type: %x, size: %u, flags %x tunnel %d tnl csum %d\n",
+					     dev->name, hdr->hdr.gso_type,
+					     hdr->hdr.gso_size, hdr->hdr.flags,
+					     vi->rx_tnl, vi->rx_tnl_csum);
+			goto frame_err;
+		}
 	}
 
 	skb_record_rx_queue(skb, vq2rxq(rq->vq));
@@ -2565,12 +2848,13 @@ static void virtnet_receive_done(struct virtnet_info *vi, struct receive_queue *
 	return;
 
 frame_err:
-	DEV_STATS_INC(dev, rx_frame_errors);
+	__unsafe { DEV_STATS_INC(dev, rx_frame_errors); }
 	dev_kfree_skb(skb);
 }
 
 static void receive_buf(struct virtnet_info *vi, struct receive_queue *rq,
-			void *buf, unsigned int len, void **ctx,
+			void *buf, unsigned int len,
+			void *__safec_nullable ctx,
 			unsigned int *xdp_xmit,
 			struct virtnet_rq_stats *stats)
 {
@@ -2579,8 +2863,10 @@ static void receive_buf(struct virtnet_info *vi, struct receive_queue *rq,
 	u8 flags;
 
 	if (unlikely(len < vi->hdr_len + ETH_HLEN)) {
-		pr_debug("%s: short packet %i\n", dev->name, len);
-		DEV_STATS_INC(dev, rx_length_errors);
+		__unsafe {
+			pr_debug("%s: short packet %i\n", dev->name, len);
+			DEV_STATS_INC(dev, rx_length_errors);
+		}
 		virtnet_rq_free_buf(vi, rq, buf);
 		return;
 	}
@@ -2594,9 +2880,10 @@ static void receive_buf(struct virtnet_info *vi, struct receive_queue *rq,
 	 * mergeable drop path read. Big buffers never come from the page
 	 * pool, so a buffer here is either mergeable or small.
 	 */
-	if (rq->use_page_pool_dma) {
+	if (rq->use_page_pool_dma && rq->page_pool) {
 		struct page *page = virt_to_head_page(buf);
-		int offset = buf - page_address(page);
+		int offset = (unsigned long)buf -
+			     (unsigned long)page_address(page);
 		unsigned int buflen = vi->mergeable_rx_bufs ?
 				      mergeable_ctx_to_buflen(ctx) :
 				      small_buflen(vi);
@@ -2615,16 +2902,23 @@ static void receive_buf(struct virtnet_info *vi, struct receive_queue *rq,
 	 */
 
 	if (vi->mergeable_rx_bufs) {
-		flags = ((struct virtio_net_common_hdr *)buf)->hdr.flags;
+		__unsafe {
+			flags = ((struct virtio_net_common_hdr *)buf)->hdr.flags;
+		}
 		skb = receive_mergeable(dev, vi, rq, buf, ctx, len, xdp_xmit,
 					stats);
 	} else if (vi->big_packets) {
-		void *p = page_address((struct page *)buf);
+		void *__single p;
 
-		flags = ((struct virtio_net_common_hdr *)p)->hdr.flags;
+		__unsafe {
+			p = page_address((struct page *)buf);
+			flags = ((struct virtio_net_common_hdr *)p)->hdr.flags;
+		}
 		skb = receive_big(dev, vi, rq, buf, len, stats);
 	} else {
-		flags = ((struct virtio_net_common_hdr *)buf)->hdr.flags;
+		__unsafe {
+			flags = ((struct virtio_net_common_hdr *)buf)->hdr.flags;
+		}
 		skb = receive_small(dev, vi, rq, buf, ctx, len, xdp_xmit, stats);
 	}
 
@@ -2640,7 +2934,8 @@ static int virtnet_rq_submit(struct receive_queue *rq, char *buf,
 	if (rq->use_page_pool_dma) {
 		struct page *page = virt_to_head_page(buf);
 		dma_addr_t addr = page_pool_get_dma_addr(page) +
-				  (buf - (char *)page_address(page));
+				  ((unsigned long)buf -
+				   (unsigned long)page_address(page));
 
 		sg_init_table(rq->sg, 1);
 		sg_fill_dma(rq->sg, addr, len);
@@ -2662,34 +2957,42 @@ static int add_recvbuf_small(struct virtnet_info *vi, struct receive_queue *rq,
 {
 	unsigned int xdp_headroom = virtnet_get_headroom(vi);
 	unsigned int len = vi->hdr_len + VIRTNET_RX_PAD + GOOD_PACKET_LEN + xdp_headroom;
+	struct page_pool *pp = rq->page_pool;
 	unsigned int alloc_len;
-	char *buf;
-	void *ctx;
+	char *__single buf;
+	void *__single ctx;
 	int err;
+
+	if (unlikely(!pp))
+		return -ENOMEM;
 
 	len = SKB_DATA_ALIGN(len) +
 	      SKB_DATA_ALIGN(sizeof(struct skb_shared_info));
 
 	alloc_len = len;
-	buf = page_pool_alloc_va(rq->page_pool, &alloc_len, gfp);
+	__unsafe { buf = page_pool_alloc_va(pp, &alloc_len, gfp); }
 	if (unlikely(!buf))
 		return -ENOMEM;
 
-	buf += VIRTNET_RX_PAD + xdp_headroom;
+	__unsafe {
+		buf = __unsafe_forge_single(
+			char *,
+			(unsigned long)buf + VIRTNET_RX_PAD + xdp_headroom);
+	}
 
 	ctx = mergeable_len_to_ctx(alloc_len, xdp_headroom);
 	err = virtnet_rq_submit(rq, buf, small_buflen(vi), ctx, gfp);
 
 	if (err < 0)
-		page_pool_put_page(rq->page_pool, virt_to_head_page(buf), -1, false);
+		page_pool_put_page(pp, virt_to_head_page(buf), -1, false);
 	return err;
 }
 
 static int add_recvbuf_big(struct virtnet_info *vi, struct receive_queue *rq,
 			   gfp_t gfp)
 {
-	struct page *first, *list = NULL;
-	char *p;
+	struct page *first, *__safec_nullable list = NULL;
+	char *__bidi_indexable p;
 	int i, err, offset;
 
 	sg_init_table(rq->sg, vi->big_packets_num_skbfrags + 2);
@@ -2705,16 +3008,20 @@ static int add_recvbuf_big(struct virtnet_info *vi, struct receive_queue *rq,
 		sg_set_buf(&rq->sg[i], page_address(first), PAGE_SIZE);
 
 		/* chain new page in list head to match sg */
-		first->private = (unsigned long)list;
+		__unsafe { first->private = (unsigned long)list; }
 		list = first;
 	}
 
 	first = get_a_page(rq, gfp);
 	if (!first) {
-		give_pages(rq, list);
+		if (list)
+			give_pages(rq, list);
 		return -ENOMEM;
 	}
-	p = page_address(first);
+	__unsafe {
+		p = __unsafe_forge_bidi_indexable(char *, page_address(first),
+						  PAGE_SIZE);
+	}
 
 	/* rq->sg[0], rq->sg[1] share the same page */
 	/* a separated rq->sg[0] for header - required in case !any_header_sg */
@@ -2725,9 +3032,12 @@ static int add_recvbuf_big(struct virtnet_info *vi, struct receive_queue *rq,
 	sg_set_buf(&rq->sg[1], p + offset, PAGE_SIZE - offset);
 
 	/* chain first in list head */
-	first->private = (unsigned long)list;
-	err = virtqueue_add_inbuf(rq->vq, rq->sg, vi->big_packets_num_skbfrags + 2,
-				  first, gfp);
+	__unsafe {
+		first->private = (unsigned long)list;
+		err = virtqueue_add_inbuf(rq->vq, rq->sg,
+					  vi->big_packets_num_skbfrags + 2,
+					  first, gfp);
+	}
 	if (err < 0)
 		give_pages(rq, first);
 
@@ -2738,9 +3048,12 @@ static unsigned int get_mergeable_buf_len(struct receive_queue *rq,
 					  struct ewma_pkt_len *avg_pkt_len,
 					  unsigned int room)
 {
-	struct virtnet_info *vi = rq->vq->vdev->priv;
-	const size_t hdr_len = vi->hdr_len;
+	struct virtnet_info *__single vi;
+	size_t hdr_len;
 	unsigned int len;
+
+	__unsafe { vi = rq->vq->vdev->priv; }
+	hdr_len = vi->hdr_len;
 
 	if (room)
 		return PAGE_SIZE - room;
@@ -2757,10 +3070,14 @@ static int add_recvbuf_mergeable(struct virtnet_info *vi,
 	unsigned int headroom = virtnet_get_headroom(vi);
 	unsigned int tailroom = headroom ? sizeof(struct skb_shared_info) : 0;
 	unsigned int room = SKB_DATA_ALIGN(headroom + tailroom);
+	struct page_pool *pp = rq->page_pool;
 	unsigned int len, alloc_len;
-	char *buf;
-	void *ctx;
+	char *__single buf;
+	void *__single ctx;
 	int err;
+
+	if (unlikely(!pp))
+		return -ENOMEM;
 
 	/* Extra tailroom is needed to satisfy XDP's assumption. This
 	 * means rx frags coalescing won't work, but consider we've
@@ -2769,11 +3086,15 @@ static int add_recvbuf_mergeable(struct virtnet_info *vi,
 	len = get_mergeable_buf_len(rq, &rq->mrg_avg_pkt_len, room);
 
 	alloc_len = len + room;
-	buf = page_pool_alloc_va(rq->page_pool, &alloc_len, gfp);
+	__unsafe { buf = page_pool_alloc_va(pp, &alloc_len, gfp); }
 	if (unlikely(!buf))
 		return -ENOMEM;
 
-	buf += headroom; /* advance address leaving hole at front of pkt */
+	/* advance address leaving hole at front of pkt */
+	__unsafe {
+		buf = __unsafe_forge_single(char *,
+					    (unsigned long)buf + headroom);
+	}
 
 	if (!headroom)
 		len = alloc_len - room;
@@ -2783,7 +3104,7 @@ static int add_recvbuf_mergeable(struct virtnet_info *vi,
 	err = virtnet_rq_submit(rq, buf, len, ctx, gfp);
 
 	if (err < 0)
-		page_pool_put_page(rq->page_pool, virt_to_head_page(buf), -1, false);
+		page_pool_put_page(pp, virt_to_head_page(buf), -1, false);
 	return err;
 }
 
@@ -2832,8 +3153,13 @@ kick:
 
 static void skb_recv_done(struct virtqueue *rvq)
 {
-	struct virtnet_info *vi = rvq->vdev->priv;
-	struct receive_queue *rq = &vi->rq[vq2rxq(rvq)];
+	struct virtnet_info *__single vi;
+	struct receive_queue *rq;
+	int qidx;
+
+	__unsafe { vi = rvq->vdev->priv; }
+	qidx = vq2rxq(rvq);
+	rq = &vi->rq[qidx];
 
 	rq->calls++;
 	virtqueue_napi_schedule(&rq->napi, rvq);
@@ -2855,8 +3181,10 @@ static void virtnet_napi_do_enable(struct virtqueue *vq,
 
 static void virtnet_napi_enable(struct receive_queue *rq)
 {
-	struct virtnet_info *vi = rq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	int qidx = vq2rxq(rq->vq);
+
+	__unsafe { vi = rq->vq->vdev->priv; }
 
 	virtnet_napi_do_enable(rq->vq, &rq->napi);
 	netif_queue_set_napi(vi->dev, qidx, NETDEV_QUEUE_TYPE_RX, &rq->napi);
@@ -2864,9 +3192,11 @@ static void virtnet_napi_enable(struct receive_queue *rq)
 
 static void virtnet_napi_tx_enable(struct send_queue *sq)
 {
-	struct virtnet_info *vi = sq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct napi_struct *napi = &sq->napi;
 	int qidx = vq2txq(sq->vq);
+
+	__unsafe { vi = sq->vq->vdev->priv; }
 
 	if (!napi->weight)
 		return;
@@ -2885,9 +3215,11 @@ static void virtnet_napi_tx_enable(struct send_queue *sq)
 
 static void virtnet_napi_tx_disable(struct send_queue *sq)
 {
-	struct virtnet_info *vi = sq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct napi_struct *napi = &sq->napi;
 	int qidx = vq2txq(sq->vq);
+
+	__unsafe { vi = sq->vq->vdev->priv; }
 
 	if (napi->weight) {
 		netif_queue_set_napi(vi->dev, qidx, NETDEV_QUEUE_TYPE_TX, NULL);
@@ -2897,9 +3229,11 @@ static void virtnet_napi_tx_disable(struct send_queue *sq)
 
 static void virtnet_napi_disable(struct receive_queue *rq)
 {
-	struct virtnet_info *vi = rq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct napi_struct *napi = &rq->napi;
 	int qidx = vq2rxq(rq->vq);
+
+	__unsafe { vi = rq->vq->vdev->priv; }
 
 	netif_queue_set_napi(vi->dev, qidx, NETDEV_QUEUE_TYPE_RX, NULL);
 	napi_disable(napi);
@@ -2913,7 +3247,7 @@ static int virtnet_receive_xsk_bufs(struct virtnet_info *vi,
 {
 	unsigned int len;
 	int packets = 0;
-	void *buf;
+	void *__single buf;
 
 	while (packets < budget) {
 		buf = virtqueue_get_buf(rq->vq, &len);
@@ -2935,10 +3269,10 @@ static int virtnet_receive_packets(struct virtnet_info *vi,
 {
 	unsigned int len;
 	int packets = 0;
-	void *buf;
+	void *__single buf;
 
 	if (rq->page_pool) {
-		void *ctx;
+		void *__single ctx;
 		while (packets < budget &&
 		       (buf = virtnet_rq_get_buf(rq, &len, &ctx))) {
 			receive_buf(vi, rq, buf, len, ctx, xdp_xmit, stats);
@@ -2958,9 +3292,11 @@ static int virtnet_receive_packets(struct virtnet_info *vi,
 static int virtnet_receive(struct receive_queue *rq, int budget,
 			   unsigned int *xdp_xmit)
 {
-	struct virtnet_info *vi = rq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct virtnet_rq_stats stats = {};
 	int i, packets;
+
+	__unsafe { vi = rq->vq->vdev->priv; }
 
 	if (rq->xsk_pool)
 		packets = virtnet_receive_xsk_bufs(vi, rq, budget, xdp_xmit, &stats);
@@ -2984,8 +3320,10 @@ static int virtnet_receive(struct receive_queue *rq, int budget,
 		size_t offset = virtnet_rq_stats_desc[i].offset;
 		u64_stats_t *item, *src;
 
-		item = (u64_stats_t *)((u8 *)&rq->stats + offset);
-		src = (u64_stats_t *)((u8 *)&stats + offset);
+		__unsafe {
+			item = (u64_stats_t *)((u8 *)&rq->stats + offset);
+			src = (u64_stats_t *)((u8 *)&stats + offset);
+		}
 		u64_stats_add(item, u64_stats_read(src));
 	}
 
@@ -3000,10 +3338,14 @@ static int virtnet_receive(struct receive_queue *rq, int budget,
 
 static void virtnet_poll_cleantx(struct receive_queue *rq, int budget)
 {
-	struct virtnet_info *vi = rq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	unsigned int index = vq2rxq(rq->vq);
-	struct send_queue *sq = &vi->sq[index];
-	struct netdev_queue *txq = netdev_get_tx_queue(vi->dev, index);
+	struct send_queue *sq;
+	struct netdev_queue *txq;
+
+	__unsafe { vi = rq->vq->vdev->priv; }
+	sq = &vi->sq[index];
+	txq = netdev_get_tx_queue(vi->dev, index);
 
 	if (!sq->napi.weight || is_xdp_raw_buffer_queue(vi, index))
 		return;
@@ -3049,11 +3391,13 @@ static int virtnet_poll(struct napi_struct *napi, int budget)
 {
 	struct receive_queue *rq =
 		container_of(napi, struct receive_queue, napi);
-	struct virtnet_info *vi = rq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct send_queue *sq;
 	unsigned int received;
 	unsigned int xdp_xmit = 0;
 	bool napi_complete;
+
+	__unsafe { vi = rq->vq->vdev->priv; }
 
 	if (budget)
 		virtqueue_disable_cb(rq->vq);
@@ -3107,11 +3451,13 @@ static int virtnet_enable_queue_pair(struct virtnet_info *vi, int qp_index)
 	if (err < 0)
 		return err;
 
-	err = xdp_rxq_info_reg_mem_model(&vi->rq[qp_index].xdp_rxq,
-					 vi->rq[qp_index].page_pool ?
-						MEM_TYPE_PAGE_POOL :
-						MEM_TYPE_PAGE_SHARED,
-					 vi->rq[qp_index].page_pool);
+	__unsafe {
+		err = xdp_rxq_info_reg_mem_model(
+			&vi->rq[qp_index].xdp_rxq,
+			vi->rq[qp_index].page_pool ? MEM_TYPE_PAGE_POOL :
+						     MEM_TYPE_PAGE_SHARED,
+			vi->rq[qp_index].page_pool);
+	}
 	if (err < 0)
 		goto err_xdp_reg_mem_model;
 
@@ -3169,27 +3515,30 @@ static int virtnet_create_page_pools(struct virtnet_info *vi)
 		if (rq->xsk_pool)
 			continue;
 
-		pp_params.order = 0;
-		pp_params.pool_size = virtqueue_get_vring_size(rq->vq);
-		pp_params.nid = dev_to_node(vi->vdev->dev.parent);
-		pp_params.netdev = vi->dev;
-		pp_params.napi = &rq->napi;
+		__unsafe {
+			pp_params.order = 0;
+			pp_params.pool_size = virtqueue_get_vring_size(rq->vq);
+			pp_params.nid = dev_to_node(vi->vdev->dev.parent);
+			pp_params.netdev = vi->dev;
+			pp_params.napi = &rq->napi;
 
-		/* Use page_pool DMA mapping if backend supports DMA API.
-		 * DMA_SYNC_DEV is needed for non-coherent archs on recycle.
-		 */
-		dma_dev = virtqueue_dma_dev(rq->vq);
-		if (dma_dev) {
-			pp_params.dev = dma_dev;
-			pp_params.flags = PP_FLAG_DMA_MAP | PP_FLAG_DMA_SYNC_DEV;
-			pp_params.dma_dir = DMA_FROM_DEVICE;
-			pp_params.max_len = PAGE_SIZE;
-			pp_params.offset = 0;
-			rq->use_page_pool_dma = true;
-		} else {
-			/* No DMA API (e.g., VDUSE): page_pool for allocation only. */
-			pp_params.flags = 0;
-			rq->use_page_pool_dma = false;
+			/* Use page_pool DMA mapping if backend supports DMA API.
+			 * DMA_SYNC_DEV is needed for non-coherent archs on recycle.
+			 */
+			dma_dev = virtqueue_dma_dev(rq->vq);
+			if (dma_dev) {
+				pp_params.dev = dma_dev;
+				pp_params.flags = PP_FLAG_DMA_MAP |
+						  PP_FLAG_DMA_SYNC_DEV;
+				pp_params.dma_dir = DMA_FROM_DEVICE;
+				pp_params.max_len = PAGE_SIZE;
+				pp_params.offset = 0;
+				rq->use_page_pool_dma = true;
+			} else {
+				/* No DMA API (e.g., VDUSE): page_pool for allocation only. */
+				pp_params.flags = 0;
+				rq->use_page_pool_dma = false;
+			}
 		}
 
 		rq->page_pool = page_pool_create(&pp_params);
@@ -3229,8 +3578,10 @@ static void virtnet_destroy_page_pools(struct virtnet_info *vi)
 
 static int virtnet_open(struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int i, err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	for (i = 0; i < vi->max_queue_pairs; i++) {
 		if (i < vi->curr_queue_pairs)
@@ -3267,11 +3618,13 @@ err_enable_qp:
 static int virtnet_poll_tx(struct napi_struct *napi, int budget)
 {
 	struct send_queue *sq = container_of(napi, struct send_queue, napi);
-	struct virtnet_info *vi = sq->vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	unsigned int index = vq2txq(sq->vq);
 	struct netdev_queue *txq;
 	int opaque, xsk_done = 0;
 	bool done;
+
+	__unsafe { vi = sq->vq->vdev->priv; }
 
 	if (unlikely(is_xdp_raw_buffer_queue(vi, index))) {
 		/* We don't need to enable cb for XDP */
@@ -3321,18 +3674,24 @@ static int virtnet_poll_tx(struct napi_struct *napi, int budget)
 
 static int xmit_skb(struct send_queue *sq, struct sk_buff *skb, bool orphan)
 {
-	const unsigned char *dest = ((struct ethhdr *)skb->data)->h_dest;
-	struct virtnet_info *vi = sq->vq->vdev->priv;
-	struct virtio_net_hdr_v1_hash_tunnel *hdr;
+	const unsigned char *dest;
+	struct virtnet_info *__single vi;
+	struct virtio_net_hdr_v1_hash_tunnel *__single hdr;
 	int num_sg;
-	unsigned hdr_len = vi->hdr_len;
+	unsigned hdr_len;
 	bool feature_hdrlen;
 	bool can_push;
+
+	__unsafe {
+		dest = ((struct ethhdr *)skb->data)->h_dest;
+		vi = sq->vq->vdev->priv;
+	}
+	hdr_len = vi->hdr_len;
 
 	feature_hdrlen = virtio_has_feature(vi->vdev,
 					    VIRTIO_NET_F_GUEST_HDRLEN);
 
-	pr_debug("%s: xmit %p %pM\n", vi->dev->name, skb, dest);
+	__unsafe { pr_debug("%s: xmit %p %pM\n", vi->dev->name, skb, dest); }
 
 	/* Make sure it's safe to cast between formats */
 	BUILD_BUG_ON(__alignof__(*hdr) != __alignof__(hdr->hash_hdr));
@@ -3343,11 +3702,15 @@ static int xmit_skb(struct send_queue *sq, struct sk_buff *skb, bool orphan)
 		!skb_header_cloned(skb) && skb_headroom(skb) >= hdr_len;
 	/* Even if we can, don't push here yet as this would skew
 	 * csum_start offset below. */
-	if (can_push)
-		hdr = (struct virtio_net_hdr_v1_hash_tunnel *)(skb->data -
-							       hdr_len);
-	else
-		hdr = &skb_vnet_common_hdr(skb)->tnl_hdr;
+	if (can_push) {
+		__unsafe {
+			hdr = __unsafe_forge_single(
+				struct virtio_net_hdr_v1_hash_tunnel *,
+				(unsigned long)skb->data - hdr_len);
+		}
+	} else {
+		__unsafe { hdr = &skb_vnet_common_hdr(skb)->tnl_hdr; }
+	}
 
 	if (virtio_net_hdr_tnl_from_skb(skb, hdr, vi->tx_tnl,
 					virtio_is_little_endian(vi->vdev), 0,
@@ -3373,20 +3736,27 @@ static int xmit_skb(struct send_queue *sq, struct sk_buff *skb, bool orphan)
 		num_sg++;
 	}
 
-	return virtnet_add_outbuf(sq, num_sg, skb,
-				  orphan ? VIRTNET_XMIT_TYPE_SKB_ORPHAN : VIRTNET_XMIT_TYPE_SKB);
+	__unsafe {
+		return virtnet_add_outbuf(sq, num_sg, skb,
+					  orphan ? VIRTNET_XMIT_TYPE_SKB_ORPHAN :
+						   VIRTNET_XMIT_TYPE_SKB);
+	}
 }
 
 static netdev_tx_t start_xmit(struct sk_buff *skb, struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int qnum = skb_get_queue_mapping(skb);
-	struct send_queue *sq = &vi->sq[qnum];
+	struct send_queue *sq;
 	int err;
 	struct netdev_queue *txq = netdev_get_tx_queue(dev, qnum);
 	bool xmit_more = netdev_xmit_more();
-	bool use_napi = sq->napi.weight;
+	bool use_napi;
 	bool kick;
+
+	__unsafe { vi = netdev_priv(dev); }
+	sq = &vi->sq[qnum];
+	use_napi = sq->napi.weight;
 
 	if (!use_napi)
 		free_old_xmit(sq, txq, false);
@@ -3395,7 +3765,7 @@ static netdev_tx_t start_xmit(struct sk_buff *skb, struct net_device *dev)
 
 	if (!use_napi &&
 	    unlikely(skb_orphan_frags(skb, GFP_ATOMIC))) {
-		DEV_STATS_INC(dev, tx_dropped);
+		__unsafe { DEV_STATS_INC(dev, tx_dropped); }
 		dev_kfree_skb_any(skb);
 		kick = !xmit_more || netif_xmit_stopped(txq);
 		goto kick_vq;
@@ -3409,12 +3779,12 @@ static netdev_tx_t start_xmit(struct sk_buff *skb, struct net_device *dev)
 
 	/* This should not happen! */
 	if (unlikely(err)) {
-		DEV_STATS_INC(dev, tx_fifo_errors);
+		__unsafe { DEV_STATS_INC(dev, tx_fifo_errors); }
 		if (net_ratelimit())
 			dev_warn(&dev->dev,
 				 "Unexpected TXQ (%d) queue failure: %d\n",
 				 qnum, err);
-		DEV_STATS_INC(dev, tx_dropped);
+		__unsafe { DEV_STATS_INC(dev, tx_dropped); }
 		dev_kfree_skb_any(skb);
 		return NETDEV_TX_OK;
 	}
@@ -3605,37 +3975,43 @@ static int virtnet_tx_resize(struct virtnet_info *vi, struct send_queue *sq,
  * never fail unless improperly formatted.
  */
 static bool virtnet_send_command_reply(struct virtnet_info *vi, u8 class, u8 cmd,
-				       struct scatterlist *out,
-				       struct scatterlist *in)
+				       struct scatterlist *__safec_nullable out,
+				       struct scatterlist *__safec_nullable in)
 {
 	struct scatterlist *sgs[5], hdr, stat;
+	struct control_buf *ctrl = vi->ctrl;
 	u32 out_num = 0, tmp, in_num = 0;
 	bool ok;
 	int ret;
 
 	/* Caller should know better */
 	BUG_ON(!virtio_has_feature(vi->vdev, VIRTIO_NET_F_CTRL_VQ));
+	if (unlikely(!ctrl))
+		return false;
 
 	mutex_lock(&vi->cvq_lock);
-	vi->ctrl->status = ~0;
-	vi->ctrl->hdr.class = class;
-	vi->ctrl->hdr.cmd = cmd;
+	ctrl->status = ~0;
+	ctrl->hdr.class = class;
+	ctrl->hdr.cmd = cmd;
 	/* Add header */
-	sg_init_one(&hdr, &vi->ctrl->hdr, sizeof(vi->ctrl->hdr));
+	sg_init_one(&hdr, &ctrl->hdr, sizeof(ctrl->hdr));
 	sgs[out_num++] = &hdr;
 
 	if (out)
 		sgs[out_num++] = out;
 
 	/* Add return status. */
-	sg_init_one(&stat, &vi->ctrl->status, sizeof(vi->ctrl->status));
+	sg_init_one(&stat, &ctrl->status, sizeof(ctrl->status));
 	sgs[out_num + in_num++] = &stat;
 
 	if (in)
 		sgs[out_num + in_num++] = in;
 
 	BUG_ON(out_num + in_num > ARRAY_SIZE(sgs));
-	ret = virtqueue_add_sgs(vi->cvq, sgs, out_num, in_num, vi, GFP_ATOMIC);
+	__unsafe {
+		ret = virtqueue_add_sgs(vi->cvq, sgs, out_num, in_num, vi,
+					GFP_ATOMIC);
+	}
 	if (ret < 0) {
 		dev_warn(&vi->vdev->dev,
 			 "Failed to add sgs for command vq: %d\n.", ret);
@@ -3656,24 +4032,27 @@ static bool virtnet_send_command_reply(struct virtnet_info *vi, u8 class, u8 cmd
 	}
 
 unlock:
-	ok = vi->ctrl->status == VIRTIO_NET_OK;
+	ok = ctrl->status == VIRTIO_NET_OK;
 	mutex_unlock(&vi->cvq_lock);
 	return ok;
 }
 
 static bool virtnet_send_command(struct virtnet_info *vi, u8 class, u8 cmd,
-				 struct scatterlist *out)
+				 struct scatterlist *__safec_nullable out)
 {
 	return virtnet_send_command_reply(vi, class, cmd, out, NULL);
 }
 
 static int virtnet_set_mac_address(struct net_device *dev, void *p)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
-	struct virtio_device *vdev = vi->vdev;
+	struct virtnet_info *__single vi;
+	struct virtio_device *vdev;
 	int ret;
 	struct sockaddr *addr;
 	struct scatterlist sg;
+
+	__unsafe { vi = netdev_priv(dev); }
+	vdev = vi->vdev;
 
 	if (virtio_has_feature(vi->vdev, VIRTIO_NET_F_STANDBY))
 		return -EOPNOTSUPP;
@@ -3717,9 +4096,11 @@ out:
 static void virtnet_stats(struct net_device *dev,
 			  struct rtnl_link_stats64 *tot)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	unsigned int start;
 	int i;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	for (i = 0; i < vi->max_queue_pairs; i++) {
 		u64 tpackets, tbytes, terrors, rpackets, rbytes, rdrops;
@@ -3748,10 +4129,12 @@ static void virtnet_stats(struct net_device *dev,
 		tot->tx_errors  += terrors;
 	}
 
-	tot->tx_dropped = DEV_STATS_READ(dev, tx_dropped);
-	tot->tx_fifo_errors = DEV_STATS_READ(dev, tx_fifo_errors);
-	tot->rx_length_errors = DEV_STATS_READ(dev, rx_length_errors);
-	tot->rx_frame_errors = DEV_STATS_READ(dev, rx_frame_errors);
+	__unsafe {
+		tot->tx_dropped = DEV_STATS_READ(dev, tx_dropped);
+		tot->tx_fifo_errors = DEV_STATS_READ(dev, tx_fifo_errors);
+		tot->rx_length_errors = DEV_STATS_READ(dev, rx_length_errors);
+		tot->rx_frame_errors = DEV_STATS_READ(dev, rx_frame_errors);
+	}
 }
 
 static void virtnet_ack_link_announce(struct virtnet_info *vi)
@@ -3765,12 +4148,18 @@ static bool virtnet_commit_rss_command(struct virtnet_info *vi);
 
 static void virtnet_rss_update_by_qpairs(struct virtnet_info *vi, u16 queue_pairs)
 {
+	__le16 *__bidi_indexable tbl;
 	u32 indir_val = 0;
 	int i = 0;
 
+	__unsafe {
+		tbl = __unsafe_forge_bidi_indexable(
+			__le16 *, vi->rss_hdr->indirection_table,
+			(size_t)vi->rss_indir_table_size * sizeof(*tbl));
+	}
 	for (; i < vi->rss_indir_table_size; ++i) {
 		indir_val = ethtool_rxfh_indir_default(i, queue_pairs);
-		vi->rss_hdr->indirection_table[i] = cpu_to_le16(indir_val);
+		tbl[i] = cpu_to_le16(indir_val);
 	}
 	vi->rss_trailer.max_tx_vq = cpu_to_le16(queue_pairs);
 }
@@ -3779,7 +4168,8 @@ static int virtnet_set_queues(struct virtnet_info *vi, u16 queue_pairs)
 {
 	struct virtio_net_ctrl_mq *mq __free(kfree) = NULL;
 	struct virtio_net_rss_config_hdr *old_rss_hdr;
-	struct virtio_net_rss_config_trailer old_rss_trailer;
+	struct virtio_net_rss_config_hdr *__single new_rss_hdr;
+	__le16 old_max_tx_vq;
 	struct net_device *dev = vi->dev;
 	struct scatterlist sg;
 
@@ -3795,21 +4185,24 @@ static int virtnet_set_queues(struct virtnet_info *vi, u16 queue_pairs)
 	 */
 	if (vi->has_rss && !netif_is_rxfh_configured(dev)) {
 		old_rss_hdr = vi->rss_hdr;
-		old_rss_trailer = vi->rss_trailer;
-		vi->rss_hdr = devm_kzalloc(&vi->vdev->dev, virtnet_rss_hdr_size(vi), GFP_KERNEL);
-		if (!vi->rss_hdr) {
-			vi->rss_hdr = old_rss_hdr;
-			return -ENOMEM;
+		old_max_tx_vq = vi->rss_trailer.max_tx_vq;
+		__unsafe {
+			new_rss_hdr = devm_kzalloc(&vi->vdev->dev,
+						   virtnet_rss_hdr_size(vi),
+						   GFP_KERNEL);
 		}
+		if (!new_rss_hdr)
+			return -ENOMEM;
 
-		*vi->rss_hdr = *old_rss_hdr;
+		vi->rss_hdr = new_rss_hdr;
+		memcpy(vi->rss_hdr, old_rss_hdr, sizeof(*old_rss_hdr));
 		virtnet_rss_update_by_qpairs(vi, queue_pairs);
 
 		if (!virtnet_commit_rss_command(vi)) {
 			/* restore ctrl_rss if commit_rss_command failed */
 			devm_kfree(&vi->vdev->dev, vi->rss_hdr);
 			vi->rss_hdr = old_rss_hdr;
-			vi->rss_trailer = old_rss_trailer;
+			vi->rss_trailer.max_tx_vq = old_max_tx_vq;
 
 			dev_warn(&dev->dev, "Fail to set num of queue pairs to %d, because committing RSS failed\n",
 				 queue_pairs);
@@ -3852,8 +4245,10 @@ succ:
 
 static int virtnet_close(struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int i;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	/* Prevent the config change callback from changing carrier
 	 * after close
@@ -3905,49 +4300,73 @@ static void virtnet_rx_mode_work(struct work_struct *work)
 
 	if (!virtnet_send_command(vi, VIRTIO_NET_CTRL_RX,
 				  VIRTIO_NET_CTRL_RX_PROMISC, sg))
-		dev_warn(&dev->dev, "Failed to %sable promisc mode.\n",
-			 *promisc_allmulti ? "en" : "dis");
+		__unsafe {
+			dev_warn(&dev->dev, "Failed to %sable promisc mode.\n",
+				 *promisc_allmulti ? "en" : "dis");
+		}
 
 	*promisc_allmulti = !!(dev->flags & IFF_ALLMULTI);
 	sg_init_one(sg, promisc_allmulti, sizeof(*promisc_allmulti));
 
 	if (!virtnet_send_command(vi, VIRTIO_NET_CTRL_RX,
 				  VIRTIO_NET_CTRL_RX_ALLMULTI, sg))
-		dev_warn(&dev->dev, "Failed to %sable allmulti mode.\n",
-			 *promisc_allmulti ? "en" : "dis");
+		__unsafe {
+			dev_warn(&dev->dev, "Failed to %sable allmulti mode.\n",
+				 *promisc_allmulti ? "en" : "dis");
+		}
 
 	netif_addr_lock_bh(dev);
 
 	uc_count = netdev_uc_count(dev);
 	mc_count = netdev_mc_count(dev);
 	/* MAC filter - use one buffer for both lists */
-	buf = kzalloc(((uc_count + mc_count) * ETH_ALEN) +
-		      (2 * sizeof(mac_data->entries)), GFP_ATOMIC);
-	mac_data = buf;
-	if (!buf) {
-		netif_addr_unlock_bh(dev);
-		rtnl_unlock();
-		return;
+	{
+		size_t buf_size = ((uc_count + mc_count) * ETH_ALEN) +
+				  (2 * sizeof(mac_data->entries));
+		u8 *__bidi_indexable macs;
+
+		buf = kzalloc(buf_size, GFP_ATOMIC);
+		if (!buf) {
+			netif_addr_unlock_bh(dev);
+			rtnl_unlock();
+			return;
+		}
+		__unsafe { mac_data = buf; }
+
+		sg_init_table(sg, 2);
+
+		/* Store the unicast list and count in the front of the buffer */
+		mac_data->entries = cpu_to_virtio32(vi->vdev, uc_count);
+		__unsafe {
+			macs = __unsafe_forge_bidi_indexable(
+				u8 *, (u8 *)buf + sizeof(mac_data->entries),
+				(size_t)uc_count * ETH_ALEN);
+		}
+		i = 0;
+		netdev_for_each_uc_addr(ha, dev)
+			memcpy(&macs[i++ * ETH_ALEN], ha->addr, ETH_ALEN);
+
+		sg_set_buf(&sg[0], mac_data,
+			   sizeof(mac_data->entries) + (uc_count * ETH_ALEN));
+
+		/* multicast list and count fill the end */
+		__unsafe {
+			mac_data = __unsafe_forge_single(
+				struct virtio_net_ctrl_mac *,
+				(u8 *)buf + sizeof(mac_data->entries) +
+					(size_t)uc_count * ETH_ALEN);
+		}
+
+		mac_data->entries = cpu_to_virtio32(vi->vdev, mc_count);
+		__unsafe {
+			macs = __unsafe_forge_bidi_indexable(
+				u8 *, (u8 *)mac_data + sizeof(mac_data->entries),
+				(size_t)mc_count * ETH_ALEN);
+		}
+		i = 0;
+		netdev_for_each_mc_addr(ha, dev)
+			memcpy(&macs[i++ * ETH_ALEN], ha->addr, ETH_ALEN);
 	}
-
-	sg_init_table(sg, 2);
-
-	/* Store the unicast list and count in the front of the buffer */
-	mac_data->entries = cpu_to_virtio32(vi->vdev, uc_count);
-	i = 0;
-	netdev_for_each_uc_addr(ha, dev)
-		memcpy(&mac_data->macs[i++][0], ha->addr, ETH_ALEN);
-
-	sg_set_buf(&sg[0], mac_data,
-		   sizeof(mac_data->entries) + (uc_count * ETH_ALEN));
-
-	/* multicast list and count fill the end */
-	mac_data = (void *)&mac_data->macs[uc_count][0];
-
-	mac_data->entries = cpu_to_virtio32(vi->vdev, mc_count);
-	i = 0;
-	netdev_for_each_mc_addr(ha, dev)
-		memcpy(&mac_data->macs[i++][0], ha->addr, ETH_ALEN);
 
 	netif_addr_unlock_bh(dev);
 
@@ -3965,7 +4384,9 @@ static void virtnet_rx_mode_work(struct work_struct *work)
 
 static void virtnet_set_rx_mode(struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	schedule_work(&vi->rx_mode_work);
 }
@@ -3973,9 +4394,11 @@ static void virtnet_set_rx_mode(struct net_device *dev)
 static int virtnet_vlan_rx_add_vid(struct net_device *dev,
 				   __be16 proto, u16 vid)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	__virtio16 *_vid __free(kfree) = NULL;
 	struct scatterlist sg;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	_vid = kzalloc_obj(*_vid);
 	if (!_vid)
@@ -3993,9 +4416,11 @@ static int virtnet_vlan_rx_add_vid(struct net_device *dev,
 static int virtnet_vlan_rx_kill_vid(struct net_device *dev,
 				    __be16 proto, u16 vid)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	__virtio16 *_vid __free(kfree) = NULL;
 	struct scatterlist sg;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	_vid = kzalloc_obj(*_vid);
 	if (!_vid)
@@ -4182,7 +4607,9 @@ static void virtnet_get_ringparam(struct net_device *dev,
 				  struct kernel_ethtool_ringparam *kernel_ring,
 				  struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	ring->rx_max_pending = vi->rq[0].vq->num_max;
 	ring->tx_max_pending = vi->sq[0].vq->num_max;
@@ -4195,11 +4622,13 @@ static int virtnet_set_ringparam(struct net_device *dev,
 				 struct kernel_ethtool_ringparam *kernel_ring,
 				 struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	u32 rx_pending, tx_pending;
 	struct receive_queue *rq;
 	struct send_queue *sq;
 	int i, err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (ring->rx_mini_pending || ring->rx_jumbo_pending)
 		return -EINVAL;
@@ -4302,7 +4731,9 @@ static void virtnet_init_default_rss(struct virtnet_info *vi)
 static int virtnet_get_hashflow(struct net_device *dev,
 				struct ethtool_rxfh_fields *info)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	info->data = 0;
 	switch (info->flow_type) {
@@ -4360,10 +4791,13 @@ static int virtnet_set_hashflow(struct net_device *dev,
 				const struct ethtool_rxfh_fields *info,
 				struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
-	u32 new_hashtypes = vi->rss_hash_types_saved;
+	struct virtnet_info *__single vi;
+	u32 new_hashtypes;
 	bool is_disable = info->data & RXH_DISCARD;
 	bool is_l4 = info->data == (RXH_IP_SRC | RXH_IP_DST | RXH_L4_B_0_1 | RXH_L4_B_2_3);
+
+	__unsafe { vi = netdev_priv(dev); }
+	new_hashtypes = vi->rss_hash_types_saved;
 
 	/* supports only 'sd', 'sdfn' and 'r' */
 	if (!((info->data == (RXH_IP_SRC | RXH_IP_DST)) | is_l4 | is_disable))
@@ -4427,8 +4861,11 @@ static int virtnet_set_hashflow(struct net_device *dev,
 static void virtnet_get_drvinfo(struct net_device *dev,
 				struct ethtool_drvinfo *info)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
-	struct virtio_device *vdev = vi->vdev;
+	struct virtnet_info *__single vi;
+	struct virtio_device *vdev;
+
+	__unsafe { vi = netdev_priv(dev); }
+	vdev = vi->vdev;
 
 	strscpy(info->driver, KBUILD_MODNAME, sizeof(info->driver));
 	strscpy(info->version, VIRTNET_DRIVER_VERSION, sizeof(info->version));
@@ -4440,9 +4877,11 @@ static void virtnet_get_drvinfo(struct net_device *dev,
 static int virtnet_set_channels(struct net_device *dev,
 				struct ethtool_channels *channels)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	u16 queue_pairs = channels->combined_count;
 	int err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	/* We don't support separate rx/tx channels.
 	 * We don't allow setting 'other' channels.
@@ -4475,17 +4914,20 @@ static int virtnet_set_channels(struct net_device *dev,
 	return err;
 }
 
-static void virtnet_stats_sprintf(u8 **p, const char *fmt, const char *noq_fmt,
-				  int num, int qid, const struct virtnet_stat_desc *desc)
+static void virtnet_stats_sprintf(u8 **p, const char *__safec_nullable fmt,
+				  const char *noq_fmt, int num, int qid,
+				  const struct virtnet_stat_desc *__safec_counted_by(num) desc)
 {
 	int i;
 
 	if (qid < 0) {
 		for (i = 0; i < num; ++i)
-			ethtool_sprintf(p, noq_fmt, desc[i].desc);
+			__unsafe { ethtool_sprintf(p, noq_fmt, desc[i].desc); }
 	} else {
 		for (i = 0; i < num; ++i)
-			ethtool_sprintf(p, fmt, qid, desc[i].desc);
+			__unsafe {
+				ethtool_sprintf(p, fmt, qid, desc[i].desc);
+			}
 	}
 }
 
@@ -4494,7 +4936,7 @@ static void virtnet_get_stats_string(struct virtnet_info *vi, int type, int qid,
 {
 	const struct virtnet_stat_desc *desc;
 	const char *fmt, *noq_fmt;
-	u8 *p = *data;
+	u8 *__single p = *data;
 	u32 num;
 
 	if (type == VIRTNET_Q_TYPE_CQ && qid >= 0) {
@@ -4593,12 +5035,12 @@ struct virtnet_stats_ctx {
 	u32 size[3];
 
 	/* Record the output buffer. */
-	u64 *data;
+	u64 *__safec_nullable data;
 };
 
 static void virtnet_stats_ctx_init(struct virtnet_info *vi,
 				   struct virtnet_stats_ctx *ctx,
-				   u64 *data, bool to_qstat)
+				   u64 *__safec_nullable data, bool to_qstat)
 {
 	u32 queue_type;
 
@@ -4726,35 +5168,59 @@ static void stats_sum_queue(u64 *sum, u32 num, u64 *q_value, u32 q_num)
 {
 	u32 step = num;
 	int i, j;
+	u64 *__bidi_indexable s;
+	u64 *__bidi_indexable q;
 	u64 *p;
 
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(u64 *, sum,
+						  (size_t)num * sizeof(*sum));
+		q = __unsafe_forge_bidi_indexable(
+			u64 *, q_value,
+			(size_t)num * (size_t)q_num * sizeof(*q_value));
+	}
 	for (i = 0; i < num; ++i) {
-		p = sum + i;
+		p = s + i;
 		*p = 0;
 
 		for (j = 0; j < q_num; ++j)
-			*p += *(q_value + i + j * step);
+			*p += *(q + i + j * step);
 	}
 }
 
 static void virtnet_fill_total_fields(struct virtnet_info *vi,
 				      struct virtnet_stats_ctx *ctx)
 {
-	u64 *data, *first_rx_q, *first_tx_q;
+	u64 *data = ctx->data, *first_rx_q, *first_tx_q;
 	u32 num_cq, num_rx, num_tx;
+
+	if (unlikely(!data))
+		return;
 
 	num_cq = ctx->desc_num[VIRTNET_Q_TYPE_CQ];
 	num_rx = ctx->desc_num[VIRTNET_Q_TYPE_RX];
 	num_tx = ctx->desc_num[VIRTNET_Q_TYPE_TX];
 
-	first_rx_q = ctx->data + num_rx + num_tx + num_cq;
-	first_tx_q = first_rx_q + vi->curr_queue_pairs * num_rx;
-
-	data = ctx->data;
+	__unsafe {
+		first_rx_q = __unsafe_forge_single(
+			u64 *,
+			(unsigned long)data +
+				(size_t)(num_rx + num_tx + num_cq) *
+					sizeof(*data));
+		first_tx_q = __unsafe_forge_single(
+			u64 *,
+			(unsigned long)first_rx_q +
+				(size_t)vi->curr_queue_pairs * num_rx *
+					sizeof(*data));
+	}
 
 	stats_sum_queue(data, num_rx, first_rx_q, vi->curr_queue_pairs);
 
-	data = ctx->data + num_rx;
+	__unsafe {
+		data = __unsafe_forge_single(
+			u64 *,
+			(unsigned long)data + (size_t)num_rx * sizeof(*data));
+	}
 
 	stats_sum_queue(data, num_tx, first_tx_q, vi->curr_queue_pairs);
 }
@@ -4763,10 +5229,10 @@ static void virtnet_fill_stats_qstat(struct virtnet_info *vi, u32 qid,
 				     struct virtnet_stats_ctx *ctx,
 				     const u8 *base, bool drv_stats, u8 reply_type)
 {
-	const struct virtnet_stat_desc *desc;
-	const u64_stats_t *v_stat;
+	const struct virtnet_stat_desc *__bidi_indexable desc;
+	const u64_stats_t *__single v_stat;
 	u64 offset, bitmap;
-	const __le64 *v;
+	const __le64 *__single v;
 	u32 queue_type;
 	int i, num;
 
@@ -4775,72 +5241,81 @@ static void virtnet_fill_stats_qstat(struct virtnet_info *vi, u32 qid,
 
 	if (drv_stats) {
 		if (queue_type == VIRTNET_Q_TYPE_RX) {
-			desc = &virtnet_rq_stats_desc_qstat[0];
+			desc = virtnet_rq_stats_desc_qstat;
 			num = ARRAY_SIZE(virtnet_rq_stats_desc_qstat);
 		} else {
-			desc = &virtnet_sq_stats_desc_qstat[0];
+			desc = virtnet_sq_stats_desc_qstat;
 			num = ARRAY_SIZE(virtnet_sq_stats_desc_qstat);
 		}
 
 		for (i = 0; i < num; ++i) {
+			u64 *__bidi_indexable d;
+
 			offset = desc[i].qstat_offset / sizeof(*ctx->data);
-			v_stat = (const u64_stats_t *)(base + desc[i].offset);
-			ctx->data[offset] = u64_stats_read(v_stat);
+			__unsafe {
+				v_stat = __unsafe_forge_single(
+					const u64_stats_t *,
+					(unsigned long)base + desc[i].offset);
+				d = __unsafe_forge_bidi_indexable(
+					u64 *, ctx->data,
+					(offset + 1) * sizeof(*d));
+			}
+			d[offset] = u64_stats_read(v_stat);
 		}
 		return;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_BASIC) {
-		desc = &virtnet_stats_rx_basic_desc_qstat[0];
+		desc = virtnet_stats_rx_basic_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_rx_basic_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_BASIC)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_CSUM) {
-		desc = &virtnet_stats_rx_csum_desc_qstat[0];
+		desc = virtnet_stats_rx_csum_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_rx_csum_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_CSUM)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_GSO) {
-		desc = &virtnet_stats_rx_gso_desc_qstat[0];
+		desc = virtnet_stats_rx_gso_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_rx_gso_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_GSO)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_SPEED) {
-		desc = &virtnet_stats_rx_speed_desc_qstat[0];
+		desc = virtnet_stats_rx_speed_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_rx_speed_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_SPEED)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_BASIC) {
-		desc = &virtnet_stats_tx_basic_desc_qstat[0];
+		desc = virtnet_stats_tx_basic_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_tx_basic_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_BASIC)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_CSUM) {
-		desc = &virtnet_stats_tx_csum_desc_qstat[0];
+		desc = virtnet_stats_tx_csum_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_tx_csum_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_CSUM)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_GSO) {
-		desc = &virtnet_stats_tx_gso_desc_qstat[0];
+		desc = virtnet_stats_tx_gso_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_tx_gso_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_GSO)
 			goto found;
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_SPEED) {
-		desc = &virtnet_stats_tx_speed_desc_qstat[0];
+		desc = virtnet_stats_tx_speed_desc_qstat;
 		num = ARRAY_SIZE(virtnet_stats_tx_speed_desc_qstat);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_SPEED)
 			goto found;
@@ -4850,9 +5325,17 @@ static void virtnet_fill_stats_qstat(struct virtnet_info *vi, u32 qid,
 
 found:
 	for (i = 0; i < num; ++i) {
+		u64 *__bidi_indexable d;
+
 		offset = desc[i].qstat_offset / sizeof(*ctx->data);
-		v = (const __le64 *)(base + desc[i].offset);
-		ctx->data[offset] = le64_to_cpu(*v);
+		__unsafe {
+			v = __unsafe_forge_single(
+				const __le64 *,
+				(unsigned long)base + desc[i].offset);
+			d = __unsafe_forge_bidi_indexable(
+				u64 *, ctx->data, (offset + 1) * sizeof(*d));
+		}
+		d[offset] = le64_to_cpu(*v);
 	}
 }
 
@@ -4871,10 +5354,10 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 			       const u8 *base, bool drv_stats, u8 reply_type)
 {
 	u32 queue_type, num_rx, num_tx, num_cq;
-	const struct virtnet_stat_desc *desc;
-	const u64_stats_t *v_stat;
+	const struct virtnet_stat_desc *__bidi_indexable desc;
+	const u64_stats_t *__single v_stat;
 	u64 offset, bitmap;
-	const __le64 *v;
+	const __le64 *__single v;
 	int i, num;
 
 	if (ctx->to_qstat)
@@ -4895,7 +5378,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 
 		num = ARRAY_SIZE(virtnet_sq_stats_desc);
 		if (drv_stats) {
-			desc = &virtnet_sq_stats_desc[0];
+			desc = virtnet_sq_stats_desc;
 			goto drv_stats;
 		}
 
@@ -4906,7 +5389,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 
 		num = ARRAY_SIZE(virtnet_rq_stats_desc);
 		if (drv_stats) {
-			desc = &virtnet_rq_stats_desc[0];
+			desc = virtnet_rq_stats_desc;
 			goto drv_stats;
 		}
 
@@ -4914,7 +5397,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_CVQ) {
-		desc = &virtnet_stats_cvq_desc[0];
+		desc = virtnet_stats_cvq_desc;
 		num = ARRAY_SIZE(virtnet_stats_cvq_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_CVQ)
 			goto found;
@@ -4923,7 +5406,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_BASIC) {
-		desc = &virtnet_stats_rx_basic_desc[0];
+		desc = virtnet_stats_rx_basic_desc;
 		num = ARRAY_SIZE(virtnet_stats_rx_basic_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_BASIC)
 			goto found;
@@ -4932,7 +5415,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_CSUM) {
-		desc = &virtnet_stats_rx_csum_desc[0];
+		desc = virtnet_stats_rx_csum_desc;
 		num = ARRAY_SIZE(virtnet_stats_rx_csum_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_CSUM)
 			goto found;
@@ -4941,7 +5424,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_RX_SPEED) {
-		desc = &virtnet_stats_rx_speed_desc[0];
+		desc = virtnet_stats_rx_speed_desc;
 		num = ARRAY_SIZE(virtnet_stats_rx_speed_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_RX_SPEED)
 			goto found;
@@ -4950,7 +5433,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_BASIC) {
-		desc = &virtnet_stats_tx_basic_desc[0];
+		desc = virtnet_stats_tx_basic_desc;
 		num = ARRAY_SIZE(virtnet_stats_tx_basic_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_BASIC)
 			goto found;
@@ -4959,7 +5442,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_GSO) {
-		desc = &virtnet_stats_tx_gso_desc[0];
+		desc = virtnet_stats_tx_gso_desc;
 		num = ARRAY_SIZE(virtnet_stats_tx_gso_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_GSO)
 			goto found;
@@ -4968,7 +5451,7 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 	}
 
 	if (bitmap & VIRTIO_NET_STATS_TYPE_TX_SPEED) {
-		desc = &virtnet_stats_tx_speed_desc[0];
+		desc = virtnet_stats_tx_speed_desc;
 		num = ARRAY_SIZE(virtnet_stats_tx_speed_desc);
 		if (reply_type == VIRTIO_NET_STATS_TYPE_REPLY_TX_SPEED)
 			goto found;
@@ -4980,16 +5463,34 @@ static void virtnet_fill_stats(struct virtnet_info *vi, u32 qid,
 
 found:
 	for (i = 0; i < num; ++i) {
-		v = (const __le64 *)(base + desc[i].offset);
-		ctx->data[offset + i] = le64_to_cpu(*v);
+		u64 *__bidi_indexable d;
+
+		__unsafe {
+			v = __unsafe_forge_single(
+				const __le64 *,
+				(unsigned long)base + desc[i].offset);
+			d = __unsafe_forge_bidi_indexable(
+				u64 *, ctx->data,
+				(offset + i + 1) * sizeof(*d));
+		}
+		d[offset + i] = le64_to_cpu(*v);
 	}
 
 	return;
 
 drv_stats:
 	for (i = 0; i < num; ++i) {
-		v_stat = (const u64_stats_t *)(base + desc[i].offset);
-		ctx->data[offset + i] = u64_stats_read(v_stat);
+		u64 *__bidi_indexable d;
+
+		__unsafe {
+			v_stat = __unsafe_forge_single(
+				const u64_stats_t *,
+				(unsigned long)base + desc[i].offset);
+			d = __unsafe_forge_bidi_indexable(
+				u64 *, ctx->data,
+				(offset + i + 1) * sizeof(*d));
+		}
+		d[offset + i] = u64_stats_read(v_stat);
 	}
 }
 
@@ -4998,9 +5499,9 @@ static int __virtnet_get_hw_stats(struct virtnet_info *vi,
 				  struct virtio_net_ctrl_queue_stats *req,
 				  int req_size, void *reply, int res_size)
 {
-	struct virtio_net_stats_reply_hdr *hdr;
+	struct virtio_net_stats_reply_hdr *__single hdr;
 	struct scatterlist sgs_in, sgs_out;
-	void *p;
+	void *__single p;
 	u32 qid;
 	int ok;
 
@@ -5014,10 +5515,15 @@ static int __virtnet_get_hw_stats(struct virtnet_info *vi,
 	if (!ok)
 		return ok;
 
-	for (p = reply; p - reply < res_size; p += le16_to_cpu(hdr->size)) {
-		hdr = p;
-		qid = le16_to_cpu(hdr->vq_index);
-		virtnet_fill_stats(vi, qid, ctx, p, false, hdr->type);
+	for (p = reply; (unsigned long)p - (unsigned long)reply < res_size; ) {
+		__unsafe {
+			hdr = p;
+			qid = le16_to_cpu(hdr->vq_index);
+			virtnet_fill_stats(vi, qid, ctx, p, false, hdr->type);
+			p = __unsafe_forge_single(
+				void *,
+				(unsigned long)p + le16_to_cpu(hdr->size));
+		}
 	}
 
 	return 0;
@@ -5106,9 +5612,11 @@ static int virtnet_get_hw_stats(struct virtnet_info *vi,
 
 static void virtnet_get_strings(struct net_device *dev, u32 stringset, u8 *data)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	unsigned int i;
-	u8 *p = data;
+	u8 *__single p = data;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	switch (stringset) {
 	case ETH_SS_STATS:
@@ -5129,9 +5637,11 @@ static void virtnet_get_strings(struct net_device *dev, u32 stringset, u8 *data)
 
 static int virtnet_get_sset_count(struct net_device *dev, int sset)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct virtnet_stats_ctx ctx = {0};
 	u32 pair_count;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	switch (sset) {
 	case ETH_SS_STATS:
@@ -5149,10 +5659,12 @@ static int virtnet_get_sset_count(struct net_device *dev, int sset)
 static void virtnet_get_ethtool_stats(struct net_device *dev,
 				      struct ethtool_stats *stats, u64 *data)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct virtnet_stats_ctx ctx = {0};
 	unsigned int start, i;
 	const u8 *stats_base;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	virtnet_stats_ctx_init(vi, &ctx, data, false);
 	if (virtnet_get_hw_stats(vi, &ctx, -1))
@@ -5181,7 +5693,9 @@ static void virtnet_get_ethtool_stats(struct net_device *dev,
 static void virtnet_get_channels(struct net_device *dev,
 				 struct ethtool_channels *channels)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	channels->combined_count = vi->curr_queue_pairs;
 	channels->max_combined = vi->max_queue_pairs;
@@ -5194,7 +5708,9 @@ static void virtnet_get_channels(struct net_device *dev,
 static int virtnet_set_link_ksettings(struct net_device *dev,
 				      const struct ethtool_link_ksettings *cmd)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	return ethtool_virtdev_set_link_ksettings(dev, cmd,
 						  &vi->speed, &vi->duplex);
@@ -5203,7 +5719,9 @@ static int virtnet_set_link_ksettings(struct net_device *dev,
 static int virtnet_get_link_ksettings(struct net_device *dev,
 				      struct ethtool_link_ksettings *cmd)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	cmd->base.speed = vi->speed;
 	cmd->base.duplex = vi->duplex;
@@ -5384,26 +5902,30 @@ static void virtnet_rx_dim_work(struct work_struct *work)
 	struct dim *dim = container_of(work, struct dim, work);
 	struct receive_queue *rq = container_of(dim,
 			struct receive_queue, dim);
-	struct virtnet_info *vi = rq->vq->vdev->priv;
-	struct net_device *dev = vi->dev;
+	struct virtnet_info *__single vi;
+	struct net_device *dev;
 	struct dim_cq_moder update_moder;
 	int qnum, err;
 
+	__unsafe { vi = rq->vq->vdev->priv; }
+	dev = vi->dev;
 	qnum = rq - vi->rq;
 
 	mutex_lock(&rq->dim_lock);
 	if (!rq->dim_enabled)
 		goto out;
 
-	update_moder = net_dim_get_rx_irq_moder(dev, dim);
+	__unsafe { update_moder = net_dim_get_rx_irq_moder(dev, dim); }
 	if (update_moder.usec != rq->intr_coal.max_usecs ||
 	    update_moder.pkts != rq->intr_coal.max_packets) {
 		err = virtnet_send_rx_ctrl_coal_vq_cmd(vi, qnum,
 						       update_moder.usec,
 						       update_moder.pkts);
 		if (err)
-			pr_debug("%s: Failed to send dim parameters on rxq%d\n",
-				 dev->name, qnum);
+			__unsafe {
+				pr_debug("%s: Failed to send dim parameters on rxq%d\n",
+					 dev->name, qnum);
+			}
 	}
 out:
 	dim->state = DIM_START_MEASURE;
@@ -5442,9 +5964,11 @@ static int virtnet_set_coalesce(struct net_device *dev,
 				struct kernel_ethtool_coalesce *kernel_coal,
 				struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int ret, queue_number, napi_weight, i;
 	bool update_napi = false;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	/* Can't change NAPI weight if the link is up */
 	napi_weight = ec->tx_max_coalesced_frames ? NAPI_POLL_WEIGHT : 0;
@@ -5492,7 +6016,9 @@ static int virtnet_get_coalesce(struct net_device *dev,
 				struct kernel_ethtool_coalesce *kernel_coal,
 				struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (virtio_has_feature(vi->vdev, VIRTIO_NET_F_NOTF_COAL)) {
 		ec->rx_coalesce_usecs = vi->intr_coal_rx.max_usecs;
@@ -5514,9 +6040,11 @@ static int virtnet_set_per_queue_coalesce(struct net_device *dev,
 					  u32 queue,
 					  struct ethtool_coalesce *ec)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int ret, napi_weight;
 	bool update_napi = false;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (queue >= vi->max_queue_pairs)
 		return -EINVAL;
@@ -5547,7 +6075,9 @@ static int virtnet_get_per_queue_coalesce(struct net_device *dev,
 					  u32 queue,
 					  struct ethtool_coalesce *ec)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (queue >= vi->max_queue_pairs)
 		return -EINVAL;
@@ -5572,7 +6102,9 @@ static int virtnet_get_per_queue_coalesce(struct net_device *dev,
 
 static void virtnet_init_settings(struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	vi->speed = SPEED_UNKNOWN;
 	vi->duplex = DUPLEX_UNKNOWN;
@@ -5580,23 +6112,44 @@ static void virtnet_init_settings(struct net_device *dev)
 
 static u32 virtnet_get_rxfh_key_size(struct net_device *dev)
 {
-	return ((struct virtnet_info *)netdev_priv(dev))->rss_key_size;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
+	return vi->rss_key_size;
 }
 
 static u32 virtnet_get_rxfh_indir_size(struct net_device *dev)
 {
-	return ((struct virtnet_info *)netdev_priv(dev))->rss_indir_table_size;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
+	return vi->rss_indir_table_size;
 }
 
 static int virtnet_get_rxfh(struct net_device *dev,
 			    struct ethtool_rxfh_param *rxfh)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int i;
 
+	__unsafe { vi = netdev_priv(dev); }
+
 	if (rxfh->indir) {
+		u32 *__bidi_indexable indir;
+		__le16 *__bidi_indexable tbl;
+
+		__unsafe {
+			indir = __unsafe_forge_bidi_indexable(
+				u32 *, rxfh->indir,
+				(size_t)vi->rss_indir_table_size *
+					sizeof(*indir));
+			tbl = __unsafe_forge_bidi_indexable(
+				__le16 *, vi->rss_hdr->indirection_table,
+				(size_t)vi->rss_indir_table_size *
+					sizeof(*tbl));
+		}
 		for (i = 0; i < vi->rss_indir_table_size; ++i)
-			rxfh->indir[i] = le16_to_cpu(vi->rss_hdr->indirection_table[i]);
+			indir[i] = le16_to_cpu(tbl[i]);
 	}
 
 	if (rxfh->key)
@@ -5611,20 +6164,35 @@ static int virtnet_set_rxfh(struct net_device *dev,
 			    struct ethtool_rxfh_param *rxfh,
 			    struct netlink_ext_ack *extack)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	bool update = false;
 	int i;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (rxfh->hfunc != ETH_RSS_HASH_NO_CHANGE &&
 	    rxfh->hfunc != ETH_RSS_HASH_TOP)
 		return -EOPNOTSUPP;
 
 	if (rxfh->indir) {
+		u32 *__bidi_indexable indir;
+		__le16 *__bidi_indexable tbl;
+
 		if (!vi->has_rss)
 			return -EOPNOTSUPP;
 
+		__unsafe {
+			indir = __unsafe_forge_bidi_indexable(
+				u32 *, rxfh->indir,
+				(size_t)vi->rss_indir_table_size *
+					sizeof(*indir));
+			tbl = __unsafe_forge_bidi_indexable(
+				__le16 *, vi->rss_hdr->indirection_table,
+				(size_t)vi->rss_indir_table_size *
+					sizeof(*tbl));
+		}
 		for (i = 0; i < vi->rss_indir_table_size; ++i)
-			vi->rss_hdr->indirection_table[i] = cpu_to_le16(rxfh->indir[i]);
+			tbl[i] = cpu_to_le16(indir[i]);
 		update = true;
 	}
 
@@ -5648,7 +6216,9 @@ static int virtnet_set_rxfh(struct net_device *dev,
 
 static u32 virtnet_get_rx_ring_count(struct net_device *dev)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	return vi->curr_queue_pairs;
 }
@@ -5684,34 +6254,48 @@ static const struct ethtool_ops virtnet_ethtool_ops = {
 static void virtnet_get_queue_stats_rx(struct net_device *dev, int i,
 				       struct netdev_queue_stats_rx *stats)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
-	struct receive_queue *rq = &vi->rq[i];
+	struct virtnet_info *__single vi;
+	struct receive_queue *rq;
 	struct virtnet_stats_ctx ctx = {0};
 
-	virtnet_stats_ctx_init(vi, &ctx, (void *)stats, true);
+	__unsafe { vi = netdev_priv(dev); }
+	rq = &vi->rq[i];
+
+	__unsafe { virtnet_stats_ctx_init(vi, &ctx, (void *)stats, true); }
 
 	virtnet_get_hw_stats(vi, &ctx, i * 2);
-	virtnet_fill_stats(vi, i * 2, &ctx, (void *)&rq->stats, true, 0);
+	__unsafe {
+		virtnet_fill_stats(vi, i * 2, &ctx, (void *)&rq->stats, true,
+				   0);
+	}
 }
 
 static void virtnet_get_queue_stats_tx(struct net_device *dev, int i,
 				       struct netdev_queue_stats_tx *stats)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
-	struct send_queue *sq = &vi->sq[i];
+	struct virtnet_info *__single vi;
+	struct send_queue *sq;
 	struct virtnet_stats_ctx ctx = {0};
 
-	virtnet_stats_ctx_init(vi, &ctx, (void *)stats, true);
+	__unsafe { vi = netdev_priv(dev); }
+	sq = &vi->sq[i];
+
+	__unsafe { virtnet_stats_ctx_init(vi, &ctx, (void *)stats, true); }
 
 	virtnet_get_hw_stats(vi, &ctx, i * 2 + 1);
-	virtnet_fill_stats(vi, i * 2 + 1, &ctx, (void *)&sq->stats, true, 0);
+	__unsafe {
+		virtnet_fill_stats(vi, i * 2 + 1, &ctx, (void *)&sq->stats,
+				   true, 0);
+	}
 }
 
 static void virtnet_get_base_stats(struct net_device *dev,
 				   struct netdev_queue_stats_rx *rx,
 				   struct netdev_queue_stats_tx *tx)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	/* The queue stats of the virtio-net will not be reset. So here we
 	 * return 0.
@@ -5779,7 +6363,9 @@ static const struct netdev_stat_ops virtnet_stat_ops = {
 
 static void virtnet_freeze_down(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = vdev->priv; }
 
 	/* Make sure no work handler is accessing the device */
 	flush_work(&vi->config_work);
@@ -5800,8 +6386,10 @@ static int init_vqs(struct virtnet_info *vi);
 
 static int virtnet_restore_up(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
 	int err;
+
+	__unsafe { vi = vdev->priv; }
 
 	err = init_vqs(vi);
 	if (err)
@@ -5884,7 +6472,7 @@ static int virtnet_restore_guest_offloads(struct virtnet_info *vi)
 }
 
 static int virtnet_rq_bind_xsk_pool(struct virtnet_info *vi, struct receive_queue *rq,
-				    struct xsk_buff_pool *pool)
+				    struct xsk_buff_pool *__safec_nullable pool)
 {
 	int err, qindex;
 
@@ -5895,8 +6483,10 @@ static int virtnet_rq_bind_xsk_pool(struct virtnet_info *vi, struct receive_queu
 		if (err < 0)
 			return err;
 
-		err = xdp_rxq_info_reg_mem_model(&rq->xsk_rxq_info,
-						 MEM_TYPE_XSK_BUFF_POOL, NULL);
+		__unsafe {
+			err = xdp_rxq_info_reg_mem_model(&rq->xsk_rxq_info,
+							 MEM_TYPE_XSK_BUFF_POOL, NULL);
+		}
 		if (err < 0)
 			goto unreg;
 
@@ -5926,7 +6516,7 @@ unreg:
 
 static int virtnet_sq_bind_xsk_pool(struct virtnet_info *vi,
 				    struct send_queue *sq,
-				    struct xsk_buff_pool *pool)
+				    struct xsk_buff_pool *__safec_nullable pool)
 {
 	int err, qindex;
 
@@ -5952,12 +6542,14 @@ static int virtnet_xsk_pool_enable(struct net_device *dev,
 				   struct xsk_buff_pool *pool,
 				   u16 qid)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct receive_queue *rq;
 	struct device *dma_dev;
 	struct send_queue *sq;
 	dma_addr_t hdr_dma;
 	int err, size;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (vi->hdr_len > xsk_pool_get_headroom(pool))
 		return -EINVAL;
@@ -6023,7 +6615,8 @@ static int virtnet_xsk_pool_enable(struct net_device *dev,
 err_sq:
 	virtnet_rq_bind_xsk_pool(vi, rq, NULL);
 err_rq:
-	xsk_pool_dma_unmap(pool, 0);
+	if (pool)
+		xsk_pool_dma_unmap(pool, 0);
 err_xsk_map:
 	virtqueue_unmap_single_attrs(rq->vq, hdr_dma, vi->hdr_len,
 				     DMA_TO_DEVICE, 0);
@@ -6034,11 +6627,13 @@ err_free_buffs:
 
 static int virtnet_xsk_pool_disable(struct net_device *dev, u16 qid)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct xsk_buff_pool *pool;
 	struct receive_queue *rq;
 	struct send_queue *sq;
 	int err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	/* Removing XDP can leave the pool on a queue above curr_queue_pairs */
 	if (qid >= vi->max_queue_pairs)
@@ -6052,7 +6647,8 @@ static int virtnet_xsk_pool_disable(struct net_device *dev, u16 qid)
 	err = virtnet_rq_bind_xsk_pool(vi, rq, NULL);
 	err |= virtnet_sq_bind_xsk_pool(vi, sq, NULL);
 
-	xsk_pool_dma_unmap(pool, 0);
+	if (pool)
+		xsk_pool_dma_unmap(pool, 0);
 
 	virtqueue_unmap_single_attrs(sq->vq, sq->xsk_hdr_dma_addr,
 				     vi->hdr_len, DMA_TO_DEVICE, 0);
@@ -6063,11 +6659,13 @@ static int virtnet_xsk_pool_disable(struct net_device *dev, u16 qid)
 
 static int virtnet_xsk_pool_setup(struct net_device *dev, struct netdev_bpf *xdp)
 {
-	if (xdp->xsk.pool)
-		return virtnet_xsk_pool_enable(dev, xdp->xsk.pool,
-					       xdp->xsk.queue_id);
-	else
-		return virtnet_xsk_pool_disable(dev, xdp->xsk.queue_id);
+	__unsafe {
+		if (xdp->xsk.pool)
+			return virtnet_xsk_pool_enable(dev, xdp->xsk.pool,
+						       xdp->xsk.queue_id);
+		else
+			return virtnet_xsk_pool_disable(dev, xdp->xsk.queue_id);
+	}
 }
 
 static int virtnet_xdp_set(struct net_device *dev, struct bpf_prog *prog,
@@ -6076,10 +6674,12 @@ static int virtnet_xdp_set(struct net_device *dev, struct bpf_prog *prog,
 	unsigned int room = SKB_DATA_ALIGN(XDP_PACKET_HEADROOM +
 					   sizeof(struct skb_shared_info));
 	unsigned int max_sz = PAGE_SIZE - room - ETH_HLEN;
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	struct bpf_prog *old_prog;
 	u16 xdp_qp = 0, curr_qp;
 	int i, err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (!virtio_has_feature(vi->vdev, VIRTIO_NET_F_CTRL_GUEST_OFFLOADS)
 	    && (virtio_has_feature(vi->vdev, VIRTIO_NET_F_GUEST_TSO4) ||
@@ -6110,8 +6710,10 @@ static int virtnet_xdp_set(struct net_device *dev, struct bpf_prog *prog,
 
 	/* XDP requires extra queues for XDP_TX */
 	if (curr_qp + xdp_qp > vi->max_queue_pairs) {
-		netdev_warn_once(dev, "XDP request %i queues but max is %i. XDP_TX and XDP_REDIRECT will operate in a slower locked tx mode.\n",
-				 curr_qp + xdp_qp, vi->max_queue_pairs);
+		__unsafe {
+			netdev_warn_once(dev, "XDP request %i queues but max is %i. XDP_TX and XDP_REDIRECT will operate in a slower locked tx mode.\n",
+					 curr_qp + xdp_qp, vi->max_queue_pairs);
+		}
 		xdp_qp = 0;
 	}
 
@@ -6190,7 +6792,9 @@ static int virtnet_xdp(struct net_device *dev, struct netdev_bpf *xdp)
 {
 	switch (xdp->command) {
 	case XDP_SETUP_PROG:
-		return virtnet_xdp_set(dev, xdp->prog, xdp->extack);
+		__unsafe {
+			return virtnet_xdp_set(dev, xdp->prog, xdp->extack);
+		}
 	case XDP_SETUP_XSK_POOL:
 		return virtnet_xsk_pool_setup(dev, xdp);
 	default:
@@ -6201,8 +6805,10 @@ static int virtnet_xdp(struct net_device *dev, struct netdev_bpf *xdp)
 static int virtnet_get_phys_port_name(struct net_device *dev, char *buf,
 				      size_t len)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	int ret;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if (!virtio_has_feature(vi->vdev, VIRTIO_NET_F_STANDBY))
 		return -EOPNOTSUPP;
@@ -6217,9 +6823,11 @@ static int virtnet_get_phys_port_name(struct net_device *dev, char *buf,
 static int virtnet_set_features(struct net_device *dev,
 				netdev_features_t features)
 {
-	struct virtnet_info *vi = netdev_priv(dev);
+	struct virtnet_info *__single vi;
 	u64 offloads;
 	int err;
+
+	__unsafe { vi = netdev_priv(dev); }
 
 	if ((dev->features ^ features) & NETIF_F_GRO_HW) {
 		if (vi->xdp_enabled)
@@ -6252,17 +6860,22 @@ static int virtnet_set_features(struct net_device *dev,
 
 static void virtnet_tx_timeout(struct net_device *dev, unsigned int txqueue)
 {
-	struct virtnet_info *priv = netdev_priv(dev);
-	struct send_queue *sq = &priv->sq[txqueue];
+	struct virtnet_info *__single priv;
+	struct send_queue *sq;
 	struct netdev_queue *txq = netdev_get_tx_queue(dev, txqueue);
+
+	__unsafe { priv = netdev_priv(dev); }
+	sq = &priv->sq[txqueue];
 
 	u64_stats_update_begin(&sq->stats.syncp);
 	u64_stats_inc(&sq->stats.tx_timeouts);
 	u64_stats_update_end(&sq->stats.syncp);
 
-	netdev_err(dev, "TX timeout on queue: %u, sq: %s, vq: 0x%x, name: %s, %u usecs ago\n",
-		   txqueue, sq->name, sq->vq->index, sq->vq->name,
-		   jiffies_to_usecs(jiffies - READ_ONCE(txq->trans_start)));
+	__unsafe {
+		netdev_err(dev, "TX timeout on queue: %u, sq: %s, vq: 0x%x, name: %s, %u usecs ago\n",
+			   txqueue, sq->name, sq->vq->index, sq->vq->name,
+			   jiffies_to_usecs(jiffies - READ_ONCE(txq->trans_start)));
+	}
 }
 
 static int virtnet_init_irq_moder(struct virtnet_info *vi)
@@ -6272,9 +6885,11 @@ static int virtnet_init_irq_moder(struct virtnet_info *vi)
 
 	profile_flags |= DIM_PROFILE_RX;
 	coal_flags |= DIM_COALESCE_USEC | DIM_COALESCE_PKTS;
-	ret = net_dim_init_irq_moder(vi->dev, profile_flags, coal_flags,
-				     DIM_CQ_PERIOD_MODE_START_FROM_EQE,
-				     0, virtnet_rx_dim_work, NULL);
+	__unsafe {
+		ret = net_dim_init_irq_moder(vi->dev, profile_flags, coal_flags,
+					     DIM_CQ_PERIOD_MODE_START_FROM_EQE,
+					     0, virtnet_rx_dim_work, NULL);
+	}
 
 	if (ret)
 		return ret;
@@ -6331,7 +6946,7 @@ static void virtnet_config_changed_work(struct work_struct *work)
 {
 	struct virtnet_info *vi =
 		container_of(work, struct virtnet_info, config_work);
-	u16 v;
+	u16 v = 0;
 
 	if (virtio_cread_feature(vi->vdev, VIRTIO_NET_F_STATUS,
 				 struct virtio_net_config, status, &v) < 0)
@@ -6362,7 +6977,9 @@ static void virtnet_config_changed_work(struct work_struct *work)
 
 static void virtnet_config_changed(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = vdev->priv; }
 
 	schedule_work(&vi->config_work);
 }
@@ -6392,8 +7009,12 @@ static void _free_receive_bufs(struct virtnet_info *vi)
 	int i;
 
 	for (i = 0; i < vi->max_queue_pairs; i++) {
-		while (vi->rq[i].pages)
-			__free_pages(get_a_page(&vi->rq[i], GFP_KERNEL), 0);
+		while (vi->rq[i].pages) {
+			struct page *p = get_a_page(&vi->rq[i], GFP_KERNEL);
+
+			if (p)
+				__free_pages(p, 0);
+		}
 
 		old_prog = rtnl_dereference(vi->rq[i].xdp_prog);
 		RCU_INIT_POINTER(vi->rq[i].xdp_prog, NULL);
@@ -6411,39 +7032,43 @@ static void free_receive_bufs(struct virtnet_info *vi)
 
 static void virtnet_sq_free_unused_buf(struct virtqueue *vq, void *buf)
 {
-	struct virtnet_info *vi = vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	struct send_queue *sq;
 	int i = vq2txq(vq);
 
+	__unsafe { vi = vq->vdev->priv; }
 	sq = &vi->sq[i];
 
 	switch (virtnet_xmit_ptr_unpack(&buf)) {
 	case VIRTNET_XMIT_TYPE_SKB:
 	case VIRTNET_XMIT_TYPE_SKB_ORPHAN:
-		dev_kfree_skb(buf);
+		__unsafe { dev_kfree_skb(buf); }
 		break;
 
 	case VIRTNET_XMIT_TYPE_XDP:
-		xdp_return_frame(buf);
+		__unsafe { xdp_return_frame(buf); }
 		break;
 
 	case VIRTNET_XMIT_TYPE_XSK:
-		xsk_tx_completed(sq->xsk_pool, 1);
+		if (sq->xsk_pool)
+			xsk_tx_completed(sq->xsk_pool, 1);
 		break;
 	}
 }
 
 static void virtnet_sq_free_unused_buf_done(struct virtqueue *vq)
 {
-	struct virtnet_info *vi = vq->vdev->priv;
+	struct virtnet_info *__single vi;
 	int i = vq2txq(vq);
+
+	__unsafe { vi = vq->vdev->priv; }
 
 	netdev_tx_reset_queue(netdev_get_tx_queue(vi->dev, i));
 }
 
 static void free_unused_bufs(struct virtnet_info *vi)
 {
-	void *buf;
+	void *__single buf;
 	int i;
 
 	for (i = 0; i < vi->max_queue_pairs; i++) {
@@ -6531,8 +7156,14 @@ static int virtnet_find_vqs(struct virtnet_info *vi)
 		vqs_info[txq2vq(i)].callback = skb_xmit_done;
 		sprintf(vi->rq[i].name, "input.%u", i);
 		sprintf(vi->sq[i].name, "output.%u", i);
-		vqs_info[rxq2vq(i)].name = vi->rq[i].name;
-		vqs_info[txq2vq(i)].name = vi->sq[i].name;
+		__unsafe {
+			vqs_info[rxq2vq(i)].name =
+				__unsafe_null_terminated_from_indexable(
+					vi->rq[i].name);
+			vqs_info[txq2vq(i)].name =
+				__unsafe_null_terminated_from_indexable(
+					vi->sq[i].name);
+		}
 		if (ctx)
 			vqs_info[rxq2vq(i)].ctx = true;
 	}
@@ -6566,6 +7197,9 @@ err_vq:
 
 static int virtnet_alloc_queues(struct virtnet_info *vi)
 {
+	struct send_queue *__bidi_indexable sq;
+	struct receive_queue *__bidi_indexable rq;
+	void *raw_sq, *raw_rq;
 	int i;
 
 	if (vi->has_cvq) {
@@ -6575,21 +7209,46 @@ static int virtnet_alloc_queues(struct virtnet_info *vi)
 	} else {
 		vi->ctrl = NULL;
 	}
-	vi->sq = kzalloc_objs(*vi->sq, vi->max_queue_pairs);
-	if (!vi->sq)
+	__unsafe {
+		raw_sq = kzalloc_objs(*sq, vi->max_queue_pairs);
+	}
+	if (!raw_sq)
 		goto err_sq;
-	vi->rq = kzalloc_objs(*vi->rq, vi->max_queue_pairs);
-	if (!vi->rq)
+	__unsafe {
+		raw_rq = kzalloc_objs(*rq, vi->max_queue_pairs);
+	}
+	if (!raw_rq) {
+		kfree(raw_sq);
 		goto err_rq;
+	}
+	__unsafe {
+		sq = __unsafe_forge_bidi_indexable(
+			struct send_queue *, raw_sq,
+			(size_t)vi->max_queue_pairs * sizeof(*sq));
+		rq = __unsafe_forge_bidi_indexable(
+			struct receive_queue *, raw_rq,
+			(size_t)vi->max_queue_pairs * sizeof(*rq));
+	}
+#ifdef __SAFE_C__
+	vi->sq = sq;
+	vi->rq = rq;
+	vi->sq_rq_count = vi->max_queue_pairs;
+#else
+	vi->sq = sq;
+	vi->rq = rq;
+	vi->max_queue_pairs = vi->max_queue_pairs;
+#endif
 
 	for (i = 0; i < vi->max_queue_pairs; i++) {
 		vi->rq[i].pages = NULL;
-		netif_napi_add_config(vi->dev, &vi->rq[i].napi, virtnet_poll,
-				      i);
-		vi->rq[i].napi.weight = napi_weight;
-		netif_napi_add_tx_weight(vi->dev, &vi->sq[i].napi,
-					 virtnet_poll_tx,
-					 napi_tx ? napi_weight : 0);
+		__unsafe {
+			netif_napi_add_config(vi->dev, &vi->rq[i].napi,
+					      virtnet_poll, i);
+			vi->rq[i].napi.weight = napi_weight;
+			netif_napi_add_tx_weight(vi->dev, &vi->sq[i].napi,
+						 virtnet_poll_tx,
+						 napi_tx ? napi_weight : 0);
+		}
 
 		sg_init_table(vi->rq[i].sg, ARRAY_SIZE(vi->rq[i].sg));
 		ewma_pkt_len_init(&vi->rq[i].mrg_avg_pkt_len);
@@ -6597,13 +7256,12 @@ static int virtnet_alloc_queues(struct virtnet_info *vi)
 
 		u64_stats_init(&vi->rq[i].stats.syncp);
 		u64_stats_init(&vi->sq[i].stats.syncp);
-		mutex_init(&vi->rq[i].dim_lock);
+		__unsafe { mutex_init(&vi->rq[i].dim_lock); }
 	}
 
 	return 0;
 
 err_rq:
-	kfree(vi->sq);
 err_sq:
 	kfree(vi->ctrl);
 err_ctrl:
@@ -6639,11 +7297,15 @@ err:
 static ssize_t mergeable_rx_buffer_size_show(struct netdev_rx_queue *queue,
 		char *buf)
 {
-	struct virtnet_info *vi = netdev_priv(queue->dev);
+	struct virtnet_info *__single vi;
 	unsigned int queue_index = get_netdev_rx_queue_index(queue);
-	unsigned int headroom = virtnet_get_headroom(vi);
-	unsigned int tailroom = headroom ? sizeof(struct skb_shared_info) : 0;
+	unsigned int headroom;
+	unsigned int tailroom;
 	struct ewma_pkt_len *avg;
+
+	__unsafe { vi = netdev_priv(queue->dev); }
+	headroom = virtnet_get_headroom(vi);
+	tailroom = headroom ? sizeof(struct skb_shared_info) : 0;
 
 	BUG_ON(queue_index >= vi->max_queue_pairs);
 	avg = &vi->rq[queue_index].mrg_avg_pkt_len;
@@ -6655,7 +7317,7 @@ static ssize_t mergeable_rx_buffer_size_show(struct netdev_rx_queue *queue,
 static struct rx_queue_attribute mergeable_rx_buffer_size_attribute =
 	__ATTR_RO(mergeable_rx_buffer_size);
 
-static struct attribute *virtio_net_mrg_rx_attrs[] = {
+static struct attribute *__safec_nullable virtio_net_mrg_rx_attrs[] = {
 	&mergeable_rx_buffer_size_attribute.attr,
 	NULL
 };
@@ -6782,16 +7444,22 @@ virtnet_xdp_rss_type[VIRTIO_NET_HASH_REPORT_MAX_TABLE] = {
 static int virtnet_xdp_rx_hash(const struct xdp_md *_ctx, u32 *hash,
 			       enum xdp_rss_hash_type *rss_type)
 {
-	const struct xdp_buff *xdp = (void *)_ctx;
-	struct virtio_net_hdr_v1_hash *hdr_hash;
-	struct virtnet_info *vi;
+	const struct xdp_buff *__single xdp;
+	struct virtio_net_hdr_v1_hash *__single hdr_hash;
+	struct virtnet_info *__single vi;
 	u16 hash_report;
+
+	__unsafe { xdp = (const void *)_ctx; }
 
 	if (!(xdp->rxq->dev->features & NETIF_F_RXHASH))
 		return -ENODATA;
 
-	vi = netdev_priv(xdp->rxq->dev);
-	hdr_hash = (struct virtio_net_hdr_v1_hash *)(xdp->data - vi->hdr_len);
+	__unsafe {
+		vi = netdev_priv(xdp->rxq->dev);
+		hdr_hash = __unsafe_forge_single(
+			struct virtio_net_hdr_v1_hash *,
+			(unsigned long)xdp->data - vi->hdr_len);
+	}
 	hash_report = __le16_to_cpu(hdr_hash->hash_report);
 
 	if (hash_report >= VIRTIO_NET_HASH_REPORT_MAX_TABLE)
@@ -6810,7 +7478,7 @@ static int virtnet_probe(struct virtio_device *vdev)
 {
 	int i, err = -ENOMEM;
 	struct net_device *dev;
-	struct virtnet_info *vi;
+	struct virtnet_info *__single vi;
 	u16 max_queue_pairs;
 	int mtu = 0;
 	u16 key_sz;
@@ -6916,10 +7584,12 @@ static int virtnet_probe(struct virtio_device *vdev)
 	}
 
 	/* Set up our device-specific information */
-	vi = netdev_priv(dev);
-	vi->dev = dev;
-	vi->vdev = vdev;
-	vdev->priv = vi;
+	__unsafe {
+		vi = netdev_priv(dev);
+		vi->dev = dev;
+		vi->vdev = vdev;
+		vdev->priv = vi;
+	}
 
 	INIT_WORK(&vi->config_work, virtnet_config_changed_work);
 	INIT_WORK(&vi->rx_mode_work, virtnet_rx_mode_work);
@@ -6940,7 +7610,10 @@ static int virtnet_probe(struct virtio_device *vdev)
 			virtio_cread16(vdev, offsetof(struct virtio_net_config,
 				rss_max_indirection_table_length));
 	}
-	vi->rss_hdr = devm_kzalloc(&vdev->dev, virtnet_rss_hdr_size(vi), GFP_KERNEL);
+	__unsafe {
+		vi->rss_hdr = devm_kzalloc(&vdev->dev, virtnet_rss_hdr_size(vi),
+					   GFP_KERNEL);
+	}
 	if (!vi->rss_hdr) {
 		err = -ENOMEM;
 		goto free;
@@ -6991,7 +7664,7 @@ static int virtnet_probe(struct virtio_device *vdev)
 	if (virtio_has_feature(vdev, VIRTIO_NET_F_CTRL_VQ))
 		vi->has_cvq = true;
 
-	mutex_init(&vi->cvq_lock);
+	__unsafe { mutex_init(&vi->cvq_lock); }
 
 	if (virtio_has_feature(vdev, VIRTIO_NET_F_MTU)) {
 		mtu = virtio_cread16(vdev,
@@ -7022,6 +7695,10 @@ static int virtnet_probe(struct virtio_device *vdev)
 		vi->curr_queue_pairs = max_queue_pairs;
 	else
 		vi->curr_queue_pairs = num_online_cpus();
+#ifndef __SAFE_C__
+	vi->sq = vi->sq;
+	vi->rq = vi->rq;
+#endif
 	vi->max_queue_pairs = max_queue_pairs;
 
 	/* Allocate/initialize the rx/tx queues, and invoke find_vqs */
@@ -7187,8 +7864,10 @@ static int virtnet_probe(struct virtio_device *vdev)
 
 	enable_rx_mode_work(vi);
 
-	pr_debug("virtnet: registered device %s with %d RX and TX vq's\n",
-		 dev->name, max_queue_pairs);
+	__unsafe {
+		pr_debug("virtnet: registered device %s with %d RX and TX vq's\n",
+			 dev->name, max_queue_pairs);
+	}
 
 	return 0;
 
@@ -7232,7 +7911,9 @@ static void remove_vq_common(struct virtnet_info *vi)
 
 static void virtnet_remove(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = vdev->priv; }
 
 	virtnet_cpu_notif_remove(vi);
 
@@ -7253,7 +7934,9 @@ static void virtnet_remove(struct virtio_device *vdev)
 
 static __maybe_unused int virtnet_freeze(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
+
+	__unsafe { vi = vdev->priv; }
 
 	virtnet_cpu_notif_remove(vi);
 	virtnet_freeze_down(vdev);
@@ -7264,8 +7947,10 @@ static __maybe_unused int virtnet_freeze(struct virtio_device *vdev)
 
 static __maybe_unused int virtnet_restore(struct virtio_device *vdev)
 {
-	struct virtnet_info *vi = vdev->priv;
+	struct virtnet_info *__single vi;
 	int err;
+
+	__unsafe { vi = vdev->priv; }
 
 	err = virtnet_restore_up(vdev);
 	if (err)

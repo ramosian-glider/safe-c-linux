@@ -194,7 +194,7 @@ static inline struct irq_matrix *x86_vector_matrix(void)
 #endif
 #ifdef CONFIG_SMP
 
-static void vector_cleanup_callback(struct timer_list *tmr);
+__unsafe static void vector_cleanup_callback(struct timer_list *tmr);
 
 struct vector_cleanup {
 	struct hlist_head	head;
@@ -1142,7 +1142,11 @@ int __init arch_early_irq_init(void)
 
 #ifdef CONFIG_SMP
 
-static struct irq_desc *__safec_nullable __setup_vector_irq(int vector)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe static struct irq_desc *__safec_nullable __setup_vector_irq(int vector)
 {
 	int isairq = vector - ISA_IRQ_VECTOR(0);
 
@@ -1156,7 +1160,7 @@ static struct irq_desc *__safec_nullable __setup_vector_irq(int vector)
 }
 
 /* Online the local APIC infrastructure and initialize the vectors */
-void lapic_online(void)
+__unsafe void lapic_online(void)
 {
 	unsigned int vector;
 
@@ -1175,12 +1179,12 @@ void lapic_online(void)
 	 * cleared.
 	 */
 	for (vector = 0; vector < NR_VECTORS; vector++)
-		this_cpu_write(vector_irq[vector], __setup_vector_irq(vector));
+		__unsafe { this_cpu_write(vector_irq[vector], __setup_vector_irq(vector)); }
 }
 
-static void __vector_cleanup(struct vector_cleanup *cl, bool check_irr);
+__unsafe static void __vector_cleanup(struct vector_cleanup *cl, bool check_irr);
 
-void lapic_offline(void)
+__unsafe void lapic_offline(void)
 {
 	struct vector_cleanup *cl = this_cpu_ptr(&vector_cleanup);
 
@@ -1214,7 +1218,7 @@ static int apic_set_affinity(struct irq_data *irqd,
 	return err ? err : IRQ_SET_MASK_OK;
 }
 
-static void free_moved_vector(struct apic_chip_data *apicd)
+__unsafe static void free_moved_vector(struct apic_chip_data *apicd)
 {
 	unsigned int vector = apicd->prev_vector;
 	unsigned int cpu = apicd->prev_cpu;
@@ -1232,7 +1236,7 @@ static void free_moved_vector(struct apic_chip_data *apicd)
 	 */
 	trace_vector_free_moved(apicd->irq, cpu, vector, managed);
 	apic_free_vector(cpu, vector, managed);
-	per_cpu(vector_irq, cpu)[vector] = VECTOR_UNUSED;
+	__unsafe { per_cpu(vector_irq, cpu)[vector] = VECTOR_UNUSED; }
 	hlist_del_init(&apicd->clist);
 	apicd->prev_vector = 0;
 	apicd->move_in_progress = 0;
@@ -1241,7 +1245,7 @@ static void free_moved_vector(struct apic_chip_data *apicd)
 /*
  * Called from fixup_irqs() with @desc->lock held and interrupts disabled.
  */
-static void apic_force_complete_move(struct irq_data *irqd)
+__unsafe static void apic_force_complete_move(struct irq_data *irqd)
 {
 	unsigned int cpu = smp_processor_id();
 	struct apic_chip_data *apicd;
@@ -1360,7 +1364,7 @@ __unsafe static struct irq_chip lapic_controller = {
 
 #ifdef CONFIG_SMP
 
-static void __vector_cleanup(struct vector_cleanup *cl, bool check_irr)
+__unsafe static void __vector_cleanup(struct vector_cleanup *cl, bool check_irr)
 {
 	struct apic_chip_data *apicd;
 	struct hlist_node *tmp;
@@ -1399,7 +1403,7 @@ static void __vector_cleanup(struct vector_cleanup *cl, bool check_irr)
 		mod_timer(&cl->timer, jiffies + 1);
 }
 
-static void vector_cleanup_callback(struct timer_list *tmr)
+__unsafe static void vector_cleanup_callback(struct timer_list *tmr)
 {
 	struct vector_cleanup *cl = container_of(tmr, typeof(*cl), timer);
 
@@ -1409,7 +1413,7 @@ static void vector_cleanup_callback(struct timer_list *tmr)
 	raw_spin_unlock_irq(&vector_lock);
 }
 
-static void __vector_schedule_cleanup(struct apic_chip_data *apicd)
+__unsafe static void __vector_schedule_cleanup(struct apic_chip_data *apicd)
 {
 	unsigned int cpu = apicd->prev_cpu;
 
@@ -1445,7 +1449,7 @@ static void __vector_schedule_cleanup(struct apic_chip_data *apicd)
 	raw_spin_unlock(&vector_lock);
 }
 
-void vector_schedule_cleanup(struct irq_cfg *cfg)
+__unsafe void vector_schedule_cleanup(struct irq_cfg *cfg)
 {
 	struct apic_chip_data *apicd;
 
@@ -1454,7 +1458,7 @@ void vector_schedule_cleanup(struct irq_cfg *cfg)
 		__vector_schedule_cleanup(apicd);
 }
 
-void irq_complete_move(struct irq_cfg *cfg)
+__unsafe void irq_complete_move(struct irq_cfg *cfg)
 {
 	struct apic_chip_data *apicd;
 
@@ -1700,6 +1704,9 @@ static __init int setup_show_lapic(char *arg)
 }
 __setup("show_lapic=", setup_show_lapic);
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 static int __init print_ICs(void)
 {
 	if (apic_verbosity == APIC_QUIET)

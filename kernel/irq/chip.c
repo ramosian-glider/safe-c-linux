@@ -1402,10 +1402,13 @@ EXPORT_SYMBOL_GPL(handle_fasteoi_mask_irq);
 #endif /* CONFIG_IRQ_FASTEOI_HIERARCHY_HANDLERS */
 
 #ifdef CONFIG_SMP
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void irq_chip_pre_redirect_parent(struct irq_data *data)
 {
 	data = irqd_get_parent_data(data);
-	if (data && data->chip->irq_pre_redirect)
+	if (data && data->chip && data->chip->irq_pre_redirect)
 		data->chip->irq_pre_redirect(data);
 }
 EXPORT_SYMBOL_GPL(irq_chip_pre_redirect_parent);

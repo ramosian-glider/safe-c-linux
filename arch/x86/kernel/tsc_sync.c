@@ -192,7 +192,11 @@ bool __init tsc_store_and_check_tsc_adjust(bool bootcpu)
 /*
  * Store and check the TSC ADJUST MSR if available
  */
-bool tsc_store_and_check_tsc_adjust(bool bootcpu)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe bool tsc_store_and_check_tsc_adjust(bool bootcpu)
 {
 	struct tsc_adjust *ref, *cur = this_cpu_ptr(&tsc_adjust);
 	unsigned int refcpu, cpu = smp_processor_id();
@@ -257,21 +261,21 @@ bool tsc_store_and_check_tsc_adjust(bool bootcpu)
  * Entry/exit counters that make sure that both CPUs
  * run the measurement code at once:
  */
-static atomic_t start_count;
-static atomic_t stop_count;
-static atomic_t test_runs;
+__unsafe static atomic_t start_count;
+__unsafe static atomic_t stop_count;
+__unsafe static atomic_t test_runs;
 
 /*
  * We use a raw spinlock in this exceptional case, because
  * we want to have the fastest, inlined, non-debug version
  * of a critical section, to be able to prove TSC time-warps:
  */
-static arch_spinlock_t sync_lock = __ARCH_SPIN_LOCK_UNLOCKED;
+__unsafe static arch_spinlock_t sync_lock = __ARCH_SPIN_LOCK_UNLOCKED;
 
-static cycles_t last_tsc;
-static cycles_t max_warp;
-static int nr_warps;
-static int random_warps;
+__unsafe static cycles_t last_tsc;
+__unsafe static cycles_t max_warp;
+__unsafe static int nr_warps;
+__unsafe static int random_warps;
 
 /*
  * TSC-warp measurement loop running on both CPUs.  This is not called
@@ -351,7 +355,7 @@ static cycles_t check_tsc_warp(unsigned int timeout)
  * to catch such errors. Also this will catch the condition where all the
  * cores in the socket don't get reset at the same time.
  */
-static inline unsigned int loop_timeout(int cpu)
+__unsafe static inline unsigned int loop_timeout(int cpu)
 {
 	return (cpumask_weight(topology_core_cpumask(cpu)) > 1) ? 2 : 20;
 }
@@ -361,7 +365,7 @@ static void tsc_sync_mark_tsc_unstable(struct work_struct *work)
 	mark_tsc_unstable("check_tsc_sync_source failed");
 }
 
-static DECLARE_WORK(tsc_sync_work, tsc_sync_mark_tsc_unstable);
+__unsafe static DECLARE_WORK(tsc_sync_work, tsc_sync_mark_tsc_unstable);
 
 /*
  * The freshly booted CPU initiates this via an async SMP function call.
@@ -443,7 +447,7 @@ retry:
 /*
  * Freshly booted CPUs call into this:
  */
-void check_tsc_sync_target(void)
+__unsafe void check_tsc_sync_target(void)
 {
 	struct tsc_adjust *cur = this_cpu_ptr(&tsc_adjust);
 	unsigned int cpu = smp_processor_id();
@@ -466,9 +470,12 @@ void check_tsc_sync_target(void)
 	if (tsc_store_and_check_tsc_adjust(false) || tsc_clocksource_reliable)
 		return;
 
+	void *__single cpu_arg;
+
+	__unsafe { cpu_arg = __unsafe_forge_single(void *, (unsigned long)cpu); }
 	/* Kick the control CPU into the TSC synchronization function */
 	smp_call_function_single(cpumask_first(cpu_online_mask), check_tsc_sync_source,
-				 (unsigned long *)(unsigned long)cpu, 0);
+				 cpu_arg, 0);
 retry:
 	/*
 	 * Register this CPU's participation and wait for the
@@ -538,4 +545,7 @@ retry:
 
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif /* CONFIG_SMP */

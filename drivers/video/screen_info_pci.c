@@ -6,7 +6,7 @@
 #include <linux/string.h>
 #include <linux/sysfb.h>
 
-static struct pci_dev *screen_info_lfb_pdev;
+static struct pci_dev *__safec_nullable screen_info_lfb_pdev;
 static size_t screen_info_lfb_bar;
 static resource_size_t screen_info_lfb_res_start; // original start of resource
 static resource_size_t screen_info_lfb_offset; // framebuffer offset within resource
@@ -113,7 +113,7 @@ static void screen_info_fixup_lfb(struct pci_dev *pdev)
 DECLARE_PCI_FIXUP_CLASS_HEADER(PCI_ANY_ID, PCI_ANY_ID, PCI_BASE_CLASS_DISPLAY, 16,
 			       screen_info_fixup_lfb);
 
-static struct pci_dev *__screen_info_pci_dev(struct resource *res)
+static struct pci_dev *__safec_nullable __screen_info_pci_dev(struct resource *res)
 {
 	struct pci_dev *pdev = NULL;
 	const struct resource *r = NULL;
@@ -144,7 +144,7 @@ struct pci_dev *screen_info_pci_dev(const struct screen_info *si)
 
 	numres = screen_info_resources(si, res, ARRAY_SIZE(res));
 	if (numres < 0)
-		return ERR_PTR(numres);
+		__unsafe { return __unsafe_forge_single(struct pci_dev *__safec_nullable, ERR_PTR(numres)); }
 
 	for (i = 0; i < numres; ++i) {
 		struct pci_dev *pdev = __screen_info_pci_dev(&res[i]);

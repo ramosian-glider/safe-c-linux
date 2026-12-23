@@ -39,7 +39,7 @@ static struct amd_hostbridge hb_probes[] __initdata = {
 	{ 0, 0x18, 0x1600 }, /* Family15h */
 };
 
-static struct pci_root_info __init *find_pci_root_info(int node, int link)
+static struct pci_root_info *__safec_nullable __init find_pci_root_info(int node, int link)
 {
 	struct pci_root_info *info;
 
@@ -68,8 +68,8 @@ static inline resource_size_t cap_resource(u64 val)
 static int __init early_root_info_init(void)
 {
 	int i;
-	unsigned bus;
-	unsigned slot;
+	unsigned bus = 0;
+	unsigned slot = 0;
 	int node;
 	int link;
 	int def_node;
@@ -276,9 +276,13 @@ static int __init early_root_info_init(void)
 			}
 			if (changed) {
 				if (start <= end) {
-					printk(KERN_CONT " %s [%llx, %llx]", endx ? "and" : "==>", start, end);
+					const char *sep = endx ? "and" : "==>";
+
+					printk(KERN_CONT " %s [%llx, %llx]", sep, start, end);
 				} else {
-					printk(KERN_CONT "%s\n", endx?"":" ==> none");
+					const char *sep = endx ? "" : " ==> none";
+
+					printk(KERN_CONT "%s\n", sep);
 					continue;
 				}
 			}
@@ -354,10 +358,18 @@ static void __init pci_enable_pci_io_ecs(void)
 #ifdef CONFIG_AMD_NB
 	unsigned int i, n;
 
-	for (n = i = 0; !n && amd_nb_bus_dev_ranges[i].dev_limit; ++i) {
-		u8 bus = amd_nb_bus_dev_ranges[i].bus;
-		u8 slot = amd_nb_bus_dev_ranges[i].dev_base;
-		u8 limit = amd_nb_bus_dev_ranges[i].dev_limit;
+	for (n = i = 0; ; ++i) {
+		const struct amd_nb_bus_dev_range *__unsafe_indexable ranges;
+		u8 bus, slot, limit;
+
+		__unsafe {
+			ranges = amd_nb_bus_dev_ranges;
+			if (n || !ranges[i].dev_limit)
+				break;
+			bus = ranges[i].bus;
+			slot = ranges[i].dev_base;
+			limit = ranges[i].dev_limit;
+		}
 
 		for (; slot < limit; ++slot) {
 			u32 val = read_pci_config(bus, slot, 3, 0);

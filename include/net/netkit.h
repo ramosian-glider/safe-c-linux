@@ -36,7 +36,7 @@ static inline int netkit_prog_query(const union bpf_attr *attr,
 	return -EINVAL;
 }
 
-static inline struct net_device *netkit_peer_dev(struct net_device *dev)
+static inline struct net_device *__safec_nullable netkit_peer_dev(struct net_device *dev)
 {
 	return NULL;
 }

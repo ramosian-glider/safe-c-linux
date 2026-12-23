@@ -536,7 +536,7 @@ struct _gpiochip_for_each_data {
 
 DEFINE_CLASS(_gpiochip_for_each_data,
 	     struct _gpiochip_for_each_data,
-	     if (*_T.label) kfree(*_T.label),
+	     if (*_T.label) kfree(__unsafe_null_terminated_to_indexable(*_T.label)),
 	     ({
 		struct _gpiochip_for_each_data _data = { label, i };
 		*_data.i = 0;
@@ -668,7 +668,7 @@ static inline void gpio_irq_chip_set_chip(struct gpio_irq_chip *girq,
 					  const struct irq_chip *chip)
 {
 	/* Yes, dropping const is ugly, but it isn't like we have a choice */
-	girq->chip = (struct irq_chip *)chip;
+	__unsafe { girq->chip = (struct irq_chip *)chip; }
 }
 
 /* Line status inquiry for drivers */
@@ -845,13 +845,13 @@ static inline struct gpio_chip *gpiod_to_chip(const struct gpio_desc *desc)
 {
 	/* GPIO can never have been requested */
 	WARN_ON(1);
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline struct gpio_device *gpiod_to_gpio_device(struct gpio_desc *desc)
 {
 	WARN_ON(1);
-	return ERR_PTR(-ENODEV);
+	__unsafe { return ERR_PTR(-ENODEV); }
 }
 
 static inline int gpio_device_get_base(struct gpio_device *gdev)
@@ -860,19 +860,19 @@ static inline int gpio_device_get_base(struct gpio_device *gdev)
 	return -ENODEV;
 }
 
-static inline const char *gpio_device_get_label(struct gpio_device *gdev)
+static inline const char *__safec_nullable gpio_device_get_label(struct gpio_device *gdev)
 {
 	WARN_ON(1);
 	return NULL;
 }
 
-static inline struct gpio_device *gpio_device_find_by_label(const char *label)
+static inline struct gpio_device *__safec_nullable gpio_device_find_by_label(const char *label)
 {
 	WARN_ON(1);
 	return NULL;
 }
 
-static inline struct gpio_device *gpio_device_find_by_fwnode(const struct fwnode_handle *fwnode)
+static inline struct gpio_device *__safec_nullable gpio_device_find_by_fwnode(const struct fwnode_handle *fwnode)
 {
 	WARN_ON(1);
 	return NULL;
@@ -907,7 +907,7 @@ static inline unsigned int gpiochip_node_count(struct device *dev)
 	return count;
 }
 
-static inline struct fwnode_handle *gpiochip_node_get_first(struct device *dev)
+static inline struct fwnode_handle *__safec_nullable gpiochip_node_get_first(struct device *dev)
 {
 	struct fwnode_handle *fwnode;
 

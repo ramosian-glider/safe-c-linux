@@ -25,10 +25,19 @@
 __unsafe static struct lock_class_key irq_desc_lock_class;
 
 #if defined(CONFIG_SMP)
+__unsafe static __always_inline int
+__safec_irq_cpulist_parse(char *str, struct cpumask *mask)
+{
+	return cpulist_parse(__unsafe_forge_null_terminated(const char *, str), mask);
+}
+
 static int __init irq_affinity_setup(char *str)
 {
+	int parsed;
+
 	alloc_bootmem_cpumask_var(&irq_default_affinity);
-	if (cpulist_parse(str, irq_default_affinity) < 0) {
+	parsed = __safec_irq_cpulist_parse(str, irq_default_affinity);
+	if (parsed < 0) {
 		/*
 		 * Clear the mask so that init_irq_default_affinity()
 		 * defaults it later.
@@ -102,7 +111,8 @@ static void desc_smp_init(struct irq_desc *desc, int node,
 {
 	if (!affinity)
 		affinity = irq_default_affinity;
-	cpumask_copy(desc->irq_common_data.affinity, affinity);
+	if (affinity)
+		cpumask_copy(desc->irq_common_data.affinity, affinity);
 
 #ifdef CONFIG_GENERIC_PENDING_IRQ
 	cpumask_clear(desc->pending_mask);
@@ -110,7 +120,7 @@ static void desc_smp_init(struct irq_desc *desc, int node,
 #ifdef CONFIG_NUMA
 	desc->irq_common_data.node = node;
 #endif
-	desc->redirect.work = IRQ_WORK_INIT_HARD(irq_redirect_work);
+	__unsafe { desc->redirect.work = IRQ_WORK_INIT_HARD(irq_redirect_work); }
 }
 
 static void free_masks(struct irq_desc *desc)

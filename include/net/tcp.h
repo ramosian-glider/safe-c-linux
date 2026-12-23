@@ -931,7 +931,7 @@ static inline unsigned long tcp_reqsk_timeout_sk(const struct sock *sk,
 	return (unsigned long)min_t(u64, timeout, tcp_rto_max(sk));
 }
 
-static inline unsigned long tcp_reqsk_timeout(struct request_sock *req)
+__unsafe static inline unsigned long tcp_reqsk_timeout(struct request_sock *req)
 {
 	return tcp_reqsk_timeout_sk(req->rsk_listener, req);
 }
@@ -1251,28 +1251,28 @@ static inline int tcp_v4_sdif(struct sk_buff *skb)
 /* Due to TSO, an SKB can be composed of multiple actual
  * packets.  To keep these tracked properly, we use this.
  */
-static inline int tcp_skb_pcount(const struct sk_buff *skb)
+__unsafe static inline int tcp_skb_pcount(const struct sk_buff *skb)
 {
 	return TCP_SKB_CB(skb)->tcp_gso_segs;
 }
 
-static inline void tcp_skb_pcount_set(struct sk_buff *skb, int segs)
+__unsafe static inline void tcp_skb_pcount_set(struct sk_buff *skb, int segs)
 {
 	TCP_SKB_CB(skb)->tcp_gso_segs = segs;
 }
 
-static inline void tcp_skb_pcount_add(struct sk_buff *skb, int segs)
+__unsafe static inline void tcp_skb_pcount_add(struct sk_buff *skb, int segs)
 {
 	TCP_SKB_CB(skb)->tcp_gso_segs += segs;
 }
 
 /* This is valid iff skb is in write queue and tcp_skb_pcount() > 1. */
-static inline int tcp_skb_mss(const struct sk_buff *skb)
+__unsafe static inline int tcp_skb_mss(const struct sk_buff *skb)
 {
 	return TCP_SKB_CB(skb)->tcp_gso_size;
 }
 
-static inline bool tcp_skb_can_collapse_to(const struct sk_buff *skb)
+__unsafe static inline bool tcp_skb_can_collapse_to(const struct sk_buff *skb)
 {
 	return likely(!TCP_SKB_CB(skb)->eor);
 }
@@ -1510,12 +1510,29 @@ static inline void tcp_ca_event(struct sock *sk, const enum tcp_ca_event event)
 	const struct inet_connection_sock *icsk = inet_csk(sk);
 
 	if (event == CA_EVENT_TX_START) {
-		if (icsk->icsk_ca_ops->cwnd_event_tx_start)
-			icsk->icsk_ca_ops->cwnd_event_tx_start(sk);
+		void (*__safec_nullable cwnd_tx_fn)(struct sock *sk);
+
+#ifdef __SAFE_C__
+		__unsafe { cwnd_tx_fn = icsk->icsk_ca_ops->cwnd_event_tx_start; }
+#else
+		cwnd_tx_fn = icsk->icsk_ca_ops->cwnd_event_tx_start;
+#endif
+		if (cwnd_tx_fn)
+			cwnd_tx_fn(sk);
 		return;
 	}
-	if (icsk->icsk_ca_ops->cwnd_event)
-		icsk->icsk_ca_ops->cwnd_event(sk, event);
+	{
+		void (*__safec_nullable cwnd_fn)(struct sock *sk,
+						 enum tcp_ca_event ev);
+
+#ifdef __SAFE_C__
+		__unsafe { cwnd_fn = icsk->icsk_ca_ops->cwnd_event; }
+#else
+		cwnd_fn = icsk->icsk_ca_ops->cwnd_event;
+#endif
+		if (cwnd_fn)
+			cwnd_fn(sk, event);
+	}
 }
 
 /* From tcp_cong.c */
@@ -1757,7 +1774,7 @@ static inline bool tcp_checksum_complete(struct sk_buff *skb)
 
 enum skb_drop_reason tcp_add_backlog(struct sock *sk, struct sk_buff *skb);
 
-static inline enum skb_drop_reason
+__unsafe static inline enum skb_drop_reason
 tcp_filter(struct sock *sk, struct sk_buff *skb)
 {
 	const struct tcphdr *th = (const struct tcphdr *)skb->data;
@@ -1780,11 +1797,18 @@ void tcp_cwnd_restart(struct sock *sk, s32 delta);
 static inline void tcp_slow_start_after_idle_check(struct sock *sk)
 {
 	const struct tcp_congestion_ops *ca_ops = inet_csk(sk)->icsk_ca_ops;
+	void (*__safec_nullable cc_fn)(struct sock *sk, u32 ack, int flag,
+				       const struct rate_sample *rs);
 	struct tcp_sock *tp = tcp_sk(sk);
 	s32 delta;
 
+#ifdef __SAFE_C__
+	__unsafe { cc_fn = ca_ops->cong_control; }
+#else
+	cc_fn = ca_ops->cong_control;
+#endif
 	if (!READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_slow_start_after_idle) ||
-	    tp->packets_out || ca_ops->cong_control)
+	    tp->packets_out || cc_fn)
 		return;
 	delta = tcp_jiffies32 - tp->lsndtime;
 	if (delta > inet_csk(sk)->icsk_rto)
@@ -1914,7 +1938,7 @@ extern void tcp_openreq_init_rwin(struct request_sock *req,
 void tcp_enter_memory_pressure(struct sock *sk);
 void tcp_leave_memory_pressure(struct sock *sk);
 
-static inline int keepalive_intvl_when(const struct tcp_sock *tp)
+__unsafe static inline int keepalive_intvl_when(const struct tcp_sock *tp)
 {
 	struct net *net = sock_net((struct sock *)tp);
 	int val;
@@ -1927,7 +1951,7 @@ static inline int keepalive_intvl_when(const struct tcp_sock *tp)
 	return val ? : READ_ONCE(net->ipv4.sysctl_tcp_keepalive_intvl);
 }
 
-static inline int keepalive_time_when(const struct tcp_sock *tp)
+__unsafe static inline int keepalive_time_when(const struct tcp_sock *tp)
 {
 	struct net *net = sock_net((struct sock *)tp);
 	int val;
@@ -1938,7 +1962,7 @@ static inline int keepalive_time_when(const struct tcp_sock *tp)
 	return val ? : READ_ONCE(net->ipv4.sysctl_tcp_keepalive_time);
 }
 
-static inline int keepalive_probes(const struct tcp_sock *tp)
+__unsafe static inline int keepalive_probes(const struct tcp_sock *tp)
 {
 	struct net *net = sock_net((struct sock *)tp);
 	int val;
@@ -2013,7 +2037,7 @@ static inline bool tcp_paws_reject(const struct tcp_options_received *rx_opt,
 	return true;
 }
 
-static inline void __tcp_fast_path_on(struct tcp_sock *tp, u32 snd_wnd)
+__unsafe static inline void __tcp_fast_path_on(struct tcp_sock *tp, u32 snd_wnd)
 {
 	u32 ace;
 
@@ -2062,7 +2086,7 @@ static inline void tcp_mib_init(struct net *net)
 }
 
 /* from STCP */
-static inline void tcp_clear_all_retrans_hints(struct tcp_sock *tp)
+__unsafe static inline void tcp_clear_all_retrans_hints(struct tcp_sock *tp)
 {
 	tp->retransmit_skb_hint = NULL;
 }
@@ -2144,14 +2168,14 @@ tcp_md5_do_lookup_any_l3index(const struct sock *sk,
 #define tcp_twsk_md5_key(twsk)	((twsk)->tw_md5_key)
 void tcp_md5_destruct_sock(struct sock *sk);
 #else
-static inline struct tcp_md5sig_key *
+__unsafe static inline struct tcp_md5sig_key *
 tcp_md5_do_lookup(const struct sock *sk, int l3index,
 		  const union tcp_md5_addr *addr, int family)
 {
 	return NULL;
 }
 
-static inline struct tcp_md5sig_key *
+__unsafe static inline struct tcp_md5sig_key *
 tcp_md5_do_lookup_any_l3index(const struct sock *sk,
 			      const union tcp_md5_addr *addr, int family)
 {
@@ -2289,7 +2313,7 @@ void tcp_chrono_stop(struct sock *sk, const enum tcp_chrono type);
 /* This helper is needed, because skb->tcp_tsorted_anchor uses
  * the same memory storage than skb->destructor/_skb_refdst
  */
-static inline void tcp_skb_tsorted_anchor_cleanup(struct sk_buff *skb)
+__unsafe static inline void tcp_skb_tsorted_anchor_cleanup(struct sk_buff *skb)
 {
 	skb->destructor = NULL;
 	skb->_skb_refdst = 0UL;
@@ -2305,17 +2329,17 @@ static inline void tcp_skb_tsorted_anchor_cleanup(struct sk_buff *skb)
 
 void tcp_write_queue_purge(struct sock *sk);
 
-static inline struct sk_buff *tcp_rtx_queue_head(const struct sock *sk)
+__unsafe static inline struct sk_buff *tcp_rtx_queue_head(const struct sock *sk)
 {
 	return skb_rb_first(&sk->tcp_rtx_queue);
 }
 
-static inline struct sk_buff *tcp_rtx_queue_tail(const struct sock *sk)
+__unsafe static inline struct sk_buff *tcp_rtx_queue_tail(const struct sock *sk)
 {
 	return skb_rb_last(&sk->tcp_rtx_queue);
 }
 
-static inline struct sk_buff *tcp_write_queue_tail(const struct sock *sk)
+__unsafe static inline struct sk_buff *tcp_write_queue_tail(const struct sock *sk)
 {
 	return skb_peek_tail(&sk->sk_write_queue);
 }
@@ -2323,7 +2347,7 @@ static inline struct sk_buff *tcp_write_queue_tail(const struct sock *sk)
 #define tcp_for_write_queue_from_safe(skb, tmp, sk)			\
 	skb_queue_walk_from_safe(&(sk)->sk_write_queue, skb, tmp)
 
-static inline struct sk_buff *tcp_send_head(const struct sock *sk)
+__unsafe static inline struct sk_buff *tcp_send_head(const struct sock *sk)
 {
 	return skb_peek(&sk->sk_write_queue);
 }
@@ -2348,7 +2372,7 @@ static inline bool tcp_write_queue_empty(const struct sock *sk)
 	return tp->write_seq == tp->snd_nxt;
 }
 
-static inline bool tcp_rtx_queue_empty(const struct sock *sk)
+__unsafe static inline bool tcp_rtx_queue_empty(const struct sock *sk)
 {
 	return RB_EMPTY_ROOT(&sk->tcp_rtx_queue);
 }
@@ -2383,20 +2407,20 @@ static inline void tcp_unlink_write_queue(struct sk_buff *skb, struct sock *sk)
 
 void tcp_rbtree_insert(struct rb_root *root, struct sk_buff *skb);
 
-static inline void tcp_rtx_queue_unlink(struct sk_buff *skb, struct sock *sk)
+__unsafe static inline void tcp_rtx_queue_unlink(struct sk_buff *skb, struct sock *sk)
 {
 	tcp_skb_tsorted_anchor_cleanup(skb);
 	rb_erase(&skb->rbnode, &sk->tcp_rtx_queue);
 }
 
-static inline void tcp_rtx_queue_unlink_and_free(struct sk_buff *skb, struct sock *sk)
+__unsafe static inline void tcp_rtx_queue_unlink_and_free(struct sk_buff *skb, struct sock *sk)
 {
 	list_del(&skb->tcp_tsorted_anchor);
 	tcp_rtx_queue_unlink(skb, sk);
 	tcp_wmem_free_skb(sk, skb);
 }
 
-static inline void tcp_write_collapse_fence(struct sock *sk)
+__unsafe static inline void tcp_write_collapse_fence(struct sock *sk)
 {
 	struct sk_buff *skb = tcp_write_queue_tail(sk) ?: tcp_rtx_queue_tail(sk);
 
@@ -2417,7 +2441,7 @@ static inline void tcp_push_pending_frames(struct sock *sk)
  * bit, valid only if sacked_out > 0 or when the caller has ensured
  * validity by itself.
  */
-static inline u32 tcp_highest_sack_seq(struct tcp_sock *tp)
+__unsafe static inline u32 tcp_highest_sack_seq(struct tcp_sock *tp)
 {
 	if (!tp->sacked_out)
 		return tp->snd_una;
@@ -2428,12 +2452,12 @@ static inline u32 tcp_highest_sack_seq(struct tcp_sock *tp)
 	return TCP_SKB_CB(tp->highest_sack)->seq;
 }
 
-static inline void tcp_advance_highest_sack(struct sock *sk, struct sk_buff *skb)
+__unsafe static inline void tcp_advance_highest_sack(struct sock *sk, struct sk_buff *skb)
 {
 	tcp_sk(sk)->highest_sack = skb_rb_next(skb);
 }
 
-static inline struct sk_buff *tcp_highest_sack(struct sock *sk)
+static inline struct sk_buff *__safec_nullable tcp_highest_sack(struct sock *sk)
 {
 	return tcp_sk(sk)->highest_sack;
 }
@@ -2446,7 +2470,7 @@ static inline void tcp_highest_sack_reset(struct sock *sk)
 /* Called when old skb is about to be deleted and replaced by new skb */
 static inline void tcp_highest_sack_replace(struct sock *sk,
 					    struct sk_buff *old,
-					    struct sk_buff *new)
+					    struct sk_buff *__safec_nullable new)
 {
 	if (old == tcp_highest_sack(sk))
 		tcp_sk(sk)->highest_sack = new;
@@ -2522,7 +2546,7 @@ static inline void __tcp_v4_send_check(struct sk_buff *skb, __be32 saddr,
 	skb->csum_offset = offsetof(struct tcphdr, check);
 }
 
-static inline u32 tcp_notsent_lowat(const struct tcp_sock *tp)
+__unsafe static inline u32 tcp_notsent_lowat(const struct tcp_sock *tp)
 {
 	struct net *net = sock_net((struct sock *)tp);
 	u32 val;
@@ -2780,7 +2804,7 @@ static inline s64 tcp_rto_delta_us(const struct sock *sk)
 /*
  * Save and compile IPv4 options, return a pointer to it
  */
-static inline struct ip_options_rcu *tcp_v4_save_options(struct net *net,
+__unsafe static inline struct ip_options_rcu *tcp_v4_save_options(struct net *net,
 							 struct sk_buff *skb)
 {
 	const struct ip_options *opt = &TCP_SKB_CB(skb)->header.h4.opt;
@@ -2860,7 +2884,7 @@ static inline void tcp_segs_in(struct tcp_sock *tp, const struct sk_buff *skb)
  * Here, we increment sk_drops which is an atomic_t, so we can safely
  * make sock writable again.
  */
-static inline void tcp_listendrop(const struct sock *sk)
+__unsafe static inline void tcp_listendrop(const struct sock *sk)
 {
 	sk_drops_inc((struct sock *)sk);
 	__NET_INC_STATS(sock_net(sk), LINUX_MIB_LISTENDROPS);
@@ -2971,7 +2995,7 @@ static inline void bpf_skops_init_skb(struct bpf_sock_ops_kern *skops,
  * program loaded).
  */
 #ifdef CONFIG_BPF
-static inline int __tcp_call_bpf(struct sock *sk, int op, u32 nargs, u32 *args)
+__unsafe static inline int __tcp_call_bpf(struct sock *sk, int op, u32 nargs, u32 *args)
 {
 	struct bpf_sock_ops_kern sock_ops;
 	int ret;
@@ -2986,7 +3010,10 @@ static inline int __tcp_call_bpf(struct sock *sk, int op, u32 nargs, u32 *args)
 	sock_ops.sk = sk;
 	sock_ops.op = op;
 	if (nargs > 0)
-		memcpy(sock_ops.args, args, nargs * sizeof(*args));
+		memcpy(sock_ops.args,
+		       __unsafe_forge_bidi_indexable(const void *, args,
+						     nargs * sizeof(*args)),
+		       nargs * sizeof(*args));
 
 	ret = __BPF_CGROUP_RUN_PROG_SOCK_OPS(&sock_ops);
 	if (ret == 0)
@@ -3284,10 +3311,10 @@ static inline u64 tcp_transmit_time(const struct sock *sk)
 	return 0;
 }
 
-static inline int tcp_parse_auth_options(const struct tcphdr *th,
+__unsafe static inline int tcp_parse_auth_options(const struct tcphdr *th,
 		const u8 **md5_hash, const struct tcp_ao_hdr **aoh)
 {
-	const u8 *md5_tmp, *ao_tmp;
+	const u8 *__single md5_tmp, *__single ao_tmp;
 	int ret;
 
 	ret = tcp_do_parse_auth_options(th, &md5_tmp, &ao_tmp);
@@ -3301,7 +3328,8 @@ static inline int tcp_parse_auth_options(const struct tcphdr *th,
 		if (!ao_tmp)
 			*aoh = NULL;
 		else
-			*aoh = (struct tcp_ao_hdr *)(ao_tmp - 2);
+			*aoh = __unsafe_forge_single(struct tcp_ao_hdr *,
+						     (uintptr_t)ao_tmp - 2);
 	}
 
 	return 0;

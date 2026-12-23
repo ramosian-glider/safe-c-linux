@@ -331,7 +331,8 @@ static inline struct dma_fence *dma_fence_get(struct dma_fence *fence)
  *
  * Function returns NULL if no refcount could be obtained, or the fence.
  */
-static inline struct dma_fence *dma_fence_get_rcu(struct dma_fence *fence)
+static inline struct dma_fence *__safec_nullable
+dma_fence_get_rcu(struct dma_fence *fence)
 {
 	if (kref_get_unless_zero(&fence->refcount))
 		return fence;
@@ -355,7 +356,7 @@ static inline struct dma_fence *dma_fence_get_rcu(struct dma_fence *fence)
  *
  * The caller is required to hold the RCU read lock.
  */
-static inline struct dma_fence *
+static inline struct dma_fence *__safec_nullable
 dma_fence_get_rcu_safe(struct dma_fence __rcu **fencep)
 {
 	do {
@@ -397,8 +398,10 @@ dma_fence_get_rcu_safe(struct dma_fence __rcu **fencep)
  */
 static inline spinlock_t *dma_fence_spinlock(struct dma_fence *fence)
 {
-	return test_bit(DMA_FENCE_FLAG_INLINE_LOCK_BIT, &fence->flags) ?
-		&fence->inline_lock : fence->extern_lock;
+	__unsafe {
+		return test_bit(DMA_FENCE_FLAG_INLINE_LOCK_BIT, &fence->flags) ?
+			&fence->inline_lock : fence->extern_lock;
+	}
 }
 
 /**
@@ -638,7 +641,8 @@ static inline bool dma_fence_is_later_or_same(struct dma_fence *f1,
  * signaled last. Both fences must be from the same context, since a seqno is
  * not re-used across contexts.
  */
-static inline struct dma_fence *dma_fence_later(struct dma_fence *f1,
+static inline struct dma_fence *__safec_nullable
+dma_fence_later(struct dma_fence *f1,
 						struct dma_fence *f2)
 {
 	if (WARN_ON(f1->context != f2->context))

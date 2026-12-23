@@ -145,7 +145,7 @@ struct bpf_mprog_bundle {
 	struct bpf_mprog_entry a;
 	struct bpf_mprog_entry b;
 	struct bpf_mprog_cp cp_items[BPF_MPROG_MAX];
-	struct bpf_prog *ref;
+	struct bpf_prog *__safec_nullable ref;
 	atomic64_t revision;
 	u32 count;
 };

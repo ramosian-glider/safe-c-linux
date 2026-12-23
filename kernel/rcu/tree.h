@@ -68,7 +68,7 @@ struct rcu_node {
 				/* Online CPUs for next expedited GP. */
 				/*  Any CPU that has ever been online will */
 				/*  have its bit set. */
-	struct kthread_worker *exp_kworker;
+	struct kthread_worker *__safec_nullable exp_kworker;
 				/* Workers performing per node expedited GP */
 				/* initialization. */
 	unsigned long cbovldmask;
@@ -84,22 +84,22 @@ struct rcu_node {
 				/*  exit RCU read-side critical sections */
 				/*  before propagating offline up the */
 				/*  rcu_node tree? */
-	struct rcu_node *parent;
+	struct rcu_node *__safec_nullable parent;
 	struct list_head blkd_tasks;
 				/* Tasks blocked in RCU read-side critical */
 				/*  section.  Tasks are placed at the head */
 				/*  of this list and age towards the tail. */
-	struct list_head *gp_tasks;
+	struct list_head *__safec_nullable gp_tasks;
 				/* Pointer to the first task blocking the */
 				/*  current grace period, or NULL if there */
 				/*  is no such task. */
-	struct list_head *exp_tasks;
+	struct list_head *__safec_nullable exp_tasks;
 				/* Pointer to the first task blocking the */
 				/*  current expedited grace period, or NULL */
 				/*  if there is no such task.  If there */
 				/*  is no current expedited grace period, */
 				/*  then there can cannot be any such task. */
-	struct list_head *boost_tasks;
+	struct list_head *__safec_nullable boost_tasks;
 				/* Pointer to first task that needs to be */
 				/*  priority boosted, or NULL if no priority */
 				/*  boosting is needed for this rcu_node */
@@ -115,7 +115,7 @@ struct rcu_node {
 	struct mutex kthread_mutex;
 				/* Exclusion for thread spawning and affinity */
 				/*  manipulation. */
-	struct task_struct *boost_kthread_task;
+	struct task_struct *__safec_nullable boost_kthread_task;
 				/* kthread that takes care of priority */
 				/*  boosting for this rcu_node structure. */
 	unsigned int boost_kthread_status;
@@ -277,7 +277,7 @@ struct rcu_data {
 #endif /* #ifdef CONFIG_RCU_NOCB_CPU */
 
 	/* 6) RCU priority boosting. */
-	struct task_struct *rcu_cpu_kthread_task;
+	struct task_struct *__safec_nullable rcu_cpu_kthread_task;
 					/* rcuc per-CPU kthread or NULL. */
 	unsigned int rcu_cpu_kthread_status;
 	char rcu_cpu_has_work;
@@ -373,7 +373,7 @@ struct rcu_state {
 						/* Grace-period sequence #. */
 	unsigned long gp_max;			/* Maximum GP duration in */
 						/*  jiffies. */
-	struct task_struct *gp_kthread;		/* Task for grace periods. */
+	struct task_struct *__safec_nullable gp_kthread;		/* Task for grace periods. */
 	struct swait_queue_head gp_wq;		/* Where GP task waits. */
 	short gp_flags;				/* Commands for GP task. */
 	short gp_state;				/* GP kthread sleep state. */
@@ -435,8 +435,8 @@ struct rcu_state {
 
 	/* synchronize_rcu() part. */
 	struct llist_head srs_next;	/* request a GP users. */
-	struct llist_node *srs_wait_tail; /* wait for GP users. */
-	struct llist_node *srs_done_tail; /* ready for GP users. */
+	struct llist_node *__safec_nullable srs_wait_tail; /* wait for GP users. */
+	struct llist_node *__safec_nullable srs_done_tail; /* ready for GP users. */
 	struct sr_wait_node srs_wait_nodes[SR_NORMAL_GP_WAIT_HEAD_MAX];
 	struct work_struct srs_cleanup_work;
 	atomic_t srs_cleanups_pending; /* srs inflight worker cleanups. */
@@ -506,12 +506,12 @@ static void rcu_spawn_one_boost_kthread(struct rcu_node *rnp);
 static bool rcu_preempt_has_tasks(struct rcu_node *rnp);
 static bool rcu_preempt_need_deferred_qs(struct task_struct *t);
 static void zero_cpu_stall_ticks(struct rcu_data *rdp);
-static struct swait_queue_head *rcu_nocb_gp_get(struct rcu_node *rnp);
+static struct swait_queue_head *__safec_nullable rcu_nocb_gp_get(struct rcu_node *rnp);
 static void rcu_nocb_gp_cleanup(struct swait_queue_head *sq);
 static void rcu_nocb_exp_cleanup(struct rcu_node *rnp);
 static void rcu_init_one_nocb(struct rcu_node *rnp);
 static bool wake_nocb_gp(struct rcu_data *rdp);
-static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *rhp,
+static bool rcu_nocb_flush_bypass(struct rcu_data *rdp, struct rcu_head *__safec_nullable rhp,
 				  unsigned long j, bool lazy);
 static void call_rcu_nocb(struct rcu_data *rdp, struct rcu_head *head,
 			  unsigned long flags, bool lazy);

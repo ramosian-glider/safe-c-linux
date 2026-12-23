@@ -175,7 +175,7 @@ static inline void __raw_spin_lock_irq_disable(raw_spinlock_t *lock)
 	LOCK_CONTENDED(lock, do_raw_spin_trylock, do_raw_spin_lock);
 }
 
-static inline void __raw_spin_lock_bh(raw_spinlock_t *lock)
+__unsafe static inline void __raw_spin_lock_bh(raw_spinlock_t *lock)
 	__acquires(lock) __no_context_analysis
 {
 	__local_bh_disable_ip(_RET_IP_, SOFTIRQ_LOCK_OFFSET);
@@ -229,7 +229,7 @@ static inline void __raw_spin_unlock_irq_enable(raw_spinlock_t *lock)
 	preempt_enable();
 }
 
-static inline void __raw_spin_unlock_bh(raw_spinlock_t *lock)
+__unsafe static inline void __raw_spin_unlock_bh(raw_spinlock_t *lock)
 	__releases(lock)
 {
 	spin_release(&lock->dep_map, _RET_IP_);
@@ -237,7 +237,7 @@ static inline void __raw_spin_unlock_bh(raw_spinlock_t *lock)
 	__local_bh_enable_ip(_RET_IP_, SOFTIRQ_LOCK_OFFSET);
 }
 
-static inline int __raw_spin_trylock_bh(raw_spinlock_t *lock)
+__unsafe static inline int __raw_spin_trylock_bh(raw_spinlock_t *lock)
 	__cond_acquires(true, lock)
 {
 	__local_bh_disable_ip(_RET_IP_, SOFTIRQ_LOCK_OFFSET);

@@ -171,13 +171,14 @@ u64 intel_generic_uncore_pci_read_counter(struct intel_uncore_box *box,
 struct intel_uncore_type **
 intel_uncore_generic_init_uncores(enum uncore_access_type type_id, int num_extra);
 
-int intel_uncore_find_discovery_unit_id(struct rb_root *units, int die,
+int intel_uncore_find_discovery_unit_id(struct rb_root *__safec_nullable units, int die,
 					unsigned int pmu_idx);
 bool intel_generic_uncore_assign_hw_event(struct perf_event *event,
 					  struct intel_uncore_box *box);
 void uncore_find_add_unit(struct intel_uncore_discovery_unit *node,
-			  struct rb_root *root, u16 *num_units);
-struct intel_uncore_type **
+			  struct rb_root *root, u16 *__safec_nullable num_units);
+struct intel_uncore_type *__safec_nullable *
 uncore_get_uncores(enum uncore_access_type type_id, int num_extra,
-		   struct intel_uncore_type **extra, int max_num_types,
-		   struct intel_uncore_type **uncores);
+		   struct intel_uncore_type *__safec_nullable *__safec_nullable extra,
+		   int max_num_types,
+		   struct intel_uncore_type *__safec_nullable *uncores);

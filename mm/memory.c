@@ -775,28 +775,34 @@ __mm_ksm_might_unmap_zero_page(struct mm_struct *_Unchecked mm, pte_t pte)
 	__unsafe { ksm_might_unmap_zero_page(mm, pte); }
 }
 
-static __always_inline struct swap_info_struct *_Static __safec_nullable
+__unsafe static __always_inline struct swap_info_struct *_Static __safec_nullable
 __mm_get_swap_device(softleaf_t entry)
 {
 #ifdef CONFIG_SWAP
-	__unsafe {
-		return __unsafe_forge_single(struct swap_info_struct *,
-					     get_swap_device(entry));
-	}
+	return __unsafe_forge_single(struct swap_info_struct *,
+				     get_swap_device(entry));
 #else
 	(void)entry;
 	return NULL;
 #endif
 }
 
-static __always_inline struct folio *_Static __safec_nullable
+__unsafe static __always_inline void
+__mm_put_swap_device(struct swap_info_struct *si)
+{
+#ifdef CONFIG_SWAP
+	put_swap_device(si);
+#else
+	(void)si;
+#endif
+}
+
+__unsafe static __always_inline struct folio *_Static __safec_nullable
 __mm_swap_cache_get_folio(softleaf_t entry)
 {
 #ifdef CONFIG_SWAP
-	__unsafe {
-		return __unsafe_forge_single(struct folio *,
-					     swap_cache_get_folio(entry));
-	}
+	return __unsafe_forge_single(struct folio *,
+				     swap_cache_get_folio(entry));
 #else
 	(void)entry;
 	return NULL;
@@ -7466,7 +7472,7 @@ unlock:
 		__mm_vmf_pte_unmap_unlock_self(vmf);
 out:
 	if (si && !IS_ERR(si))
-		put_swap_device(si);
+		__mm_put_swap_device(si);
 	return ret;
 out_nomap:
 	if (__mm_vmf_pte(vmf))
@@ -7495,7 +7501,7 @@ out_release:
 #endif
 	}
 	if (si)
-		put_swap_device(si);
+		__mm_put_swap_device(si);
 	return ret;
 }
 
@@ -8143,9 +8149,10 @@ static bool vmf_pte_changed(struct vm_fault *vmf)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline vm_fault_t
-__mm_do_set_pmd_off(struct vm_fault *vmf, unsigned long page_off)
+__mm_do_set_pmd_off(struct vm_fault *vmf, unsigned long page_off, bool is_cow)
 {
-	struct page *__safec_nullable p = __mm_vmf_page(vmf);
+	struct page *__safec_nullable p =
+		is_cow ? __mm_vmf_cow_page(vmf) : __mm_vmf_page(vmf);
 	struct folio *folio;
 
 	if (unlikely(!p))
@@ -8160,7 +8167,8 @@ __unsafe static __always_inline vm_fault_t
 __mm_finish_fault_set_pte_range(struct vm_fault *vmf, unsigned long nr_pages,
 				unsigned long addr, bool is_cow)
 {
-	struct page *__safec_nullable p = __mm_vmf_page(vmf);
+	struct page *__safec_nullable p =
+		is_cow ? __mm_vmf_cow_page(vmf) : __mm_vmf_page(vmf);
 	struct vm_area_struct *vma = __mm_vmf_vma(vmf);
 	struct folio *folio;
 	struct page *target_page;
@@ -8250,7 +8258,8 @@ fallback:
 		if (!needs_fallback && folio_test_pmd_mappable(folio)) {
 #ifdef __SAFE_C__
 			ret = __mm_do_set_pmd_off(vmf,
-						  page_to_pfn(page) - folio_pfn(folio));
+						  page_to_pfn(page) - folio_pfn(folio),
+						  is_cow);
 #else
 			ret = do_set_pmd(vmf, folio, page);
 #endif
@@ -8276,7 +8285,8 @@ fallback:
 
 #ifdef __SAFE_C__
 	{
-		struct page *__mm_single __safec_nullable p = __mm_vmf_page(vmf);
+		struct page *__mm_single __safec_nullable p =
+			is_cow ? __mm_vmf_cow_page(vmf) : __mm_vmf_page(vmf);
 
 		if (unlikely(!p))
 			return VM_FAULT_SIGBUS;
@@ -8293,7 +8303,8 @@ fallback:
 	} else if (nr_pages > 1) {
 #ifdef __SAFE_C__
 		{
-			struct page *__mm_single __safec_nullable p = __mm_vmf_page(vmf);
+			struct page *__mm_single __safec_nullable p =
+				is_cow ? __mm_vmf_cow_page(vmf) : __mm_vmf_page(vmf);
 
 			if (unlikely(!p))
 				return VM_FAULT_SIGBUS;
@@ -8611,10 +8622,13 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 	}
 #ifdef __SAFE_C__
 	{
-		struct page *__mm_single __safec_nullable p = __mm_vmf_page(vmf);
+		struct page *__mm_single __safec_nullable p =
+			__mm_vmf_cow_page(vmf);
 
-		if (unlikely(!p))
-			return VM_FAULT_SIGBUS;
+		if (unlikely(!p)) {
+			ret = VM_FAULT_SIGBUS;
+			goto unlock;
+		}
 		folio = page_folio(p);
 	}
 #endif
@@ -8624,7 +8638,7 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 unlock:
 #ifdef __SAFE_C__
 	{
-		struct page *__mm_single __safec_nullable p = __mm_vmf_cow_page(vmf);
+		struct page *__mm_single __safec_nullable p = __mm_vmf_page(vmf);
 
 		if (p) {
 			unlock_page(p);
@@ -10288,7 +10302,8 @@ EXPORT_SYMBOL_GPL(generic_access_phys);
 __unsafe static __always_inline void
 __mm_access_remote_page(struct vm_area_struct *vma, struct page *page,
 			unsigned long addr, unsigned long offset,
-			void *cur, unsigned int bytes, int write)
+			void *__safec_sized_by(bytes) cur, unsigned int bytes,
+			int write)
 {
 	struct folio *folio = page_folio(page);
 	void *__single maddr_raw = kmap_local_folio(folio,

@@ -59,7 +59,7 @@ __unsafe static LIST_HEAD(callbacks);
 /* Zero'd bits are available for assigning callback users */
 __unsafe static unsigned long unwind_mask = RESERVED_BITS;
 #if defined(__SAFE_C__) && defined(CONFIG_TINY_SRCU)
-__unsafe static struct srcu_struct unwind_srcu = {
+__unsafe __unsafe static struct srcu_struct unwind_srcu = {
 	.srcu_wq = {
 		.lock = __RAW_SPIN_LOCK_INITIALIZER(unwind_srcu.srcu_wq.lock),
 		.task_list = LIST_HEAD_INIT(unwind_srcu.srcu_wq.task_list),
@@ -72,6 +72,20 @@ __unsafe static struct srcu_struct unwind_srcu = {
 		      .func = srcu_defer_drain },
 	__SRCU_DEP_MAP_INIT(unwind_srcu)
 };
+#elif defined(__SAFE_C__) && !defined(CONFIG_TINY_SRCU)
+static void safec_unwind_srcu_noop_work(struct work_struct *w) {}
+static DEFINE_PER_CPU(struct srcu_data, unwind_srcu_srcu_data);
+__unsafe static struct srcu_usage unwind_srcu_srcu_usage = {
+	.lock = __RAW_SPIN_LOCK_INITIALIZER(unwind_srcu_srcu_usage.lock),
+	.srcu_gp_seq = SRCU_GP_SEQ_INITIAL_VAL,
+	.srcu_gp_seq_needed = SRCU_GP_SEQ_INITIAL_VAL_WITH_STATE,
+	.srcu_gp_seq_needed_exp = SRCU_GP_SEQ_INITIAL_VAL,
+	.work = __DELAYED_WORK_INITIALIZER(unwind_srcu_srcu_usage.work,
+					   safec_unwind_srcu_noop_work, 0),
+};
+__unsafe static struct srcu_struct unwind_srcu =
+	__SRCU_STRUCT_INIT(unwind_srcu, unwind_srcu_srcu_usage,
+			   unwind_srcu_srcu_data, 0);
 #else
 __unsafe DEFINE_STATIC_SRCU(unwind_srcu);
 #endif

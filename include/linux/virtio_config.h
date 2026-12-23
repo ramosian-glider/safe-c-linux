@@ -27,8 +27,8 @@ typedef void vq_callback_t(struct virtqueue *);
  * @ctx: whether to maintain an extra context per virtqueue.
  */
 struct virtqueue_info {
-	const char *name;
-	vq_callback_t *callback;
+	const char *__safec_nullable name;
+	vq_callback_t *__safec_nullable callback;
 	bool ctx;
 };
 
@@ -110,18 +110,18 @@ struct virtqueue_info {
  *	set.
  */
 struct virtio_config_ops {
-	void (*get)(struct virtio_device *vdev, unsigned offset,
+	void (*__safec_nullable get)(struct virtio_device *vdev, unsigned offset,
 		    void *buf, unsigned len);
-	void (*set)(struct virtio_device *vdev, unsigned offset,
+	void (*__safec_nullable set)(struct virtio_device *vdev, unsigned offset,
 		    const void *buf, unsigned len);
 	u32 (*generation)(struct virtio_device *vdev);
 	u8 (*get_status)(struct virtio_device *vdev);
 	void (*set_status)(struct virtio_device *vdev, u8 status);
 	void (*reset)(struct virtio_device *vdev);
 	int (*find_vqs)(struct virtio_device *vdev, unsigned int nvqs,
-			struct virtqueue *vqs[],
-			struct virtqueue_info vqs_info[],
-			struct irq_affinity *desc);
+			struct virtqueue **vqs,
+			struct virtqueue_info *vqs_info,
+			struct irq_affinity *__safec_nullable desc);
 	void (*del_vqs)(struct virtio_device *);
 	void (*synchronize_cbs)(struct virtio_device *);
 	u64 (*get_features)(struct virtio_device *vdev);
@@ -130,8 +130,8 @@ struct virtio_config_ops {
 	int (*finalize_features)(struct virtio_device *vdev);
 	const char *(*bus_name)(struct virtio_device *vdev);
 	int (*set_vq_affinity)(struct virtqueue *vq,
-			       const struct cpumask *cpu_mask);
-	const struct cpumask *(*get_vq_affinity)(struct virtio_device *vdev,
+			       const struct cpumask *__safec_nullable cpu_mask);
+	const struct cpumask *__safec_nullable (*get_vq_affinity)(struct virtio_device *vdev,
 						 int index);
 	bool (*get_shm_region)(struct virtio_device *vdev,
 			       struct virtio_shm_region *region, u8 id);
@@ -291,9 +291,9 @@ static inline bool virtio_has_dma_quirk(const struct virtio_device *vdev)
 
 static inline
 int virtio_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
-		    struct virtqueue *vqs[],
-		    struct virtqueue_info vqs_info[],
-		    struct irq_affinity *desc)
+		    struct virtqueue **vqs,
+		    struct virtqueue_info *vqs_info,
+		    struct irq_affinity *__safec_nullable desc)
 {
 	return vdev->config->find_vqs(vdev, nvqs, vqs, vqs_info, desc);
 }
@@ -305,11 +305,14 @@ struct virtqueue *virtio_find_single_vq(struct virtio_device *vdev,
 	struct virtqueue_info vqs_info[] = {
 		{ n, c },
 	};
-	struct virtqueue *vq;
+	struct virtqueue *__single vq;
 	int err = virtio_find_vqs(vdev, 1, &vq, vqs_info, NULL);
 
 	if (err < 0)
-		return ERR_PTR(err);
+		__unsafe {
+			return __unsafe_forge_single(struct virtqueue *,
+						     ERR_PTR(err));
+		}
 	return vq;
 }
 
@@ -389,7 +392,7 @@ const char *virtio_bus_name(struct virtio_device *vdev)
  *
  */
 static inline
-int virtqueue_set_affinity(struct virtqueue *vq, const struct cpumask *cpu_mask)
+int virtqueue_set_affinity(struct virtqueue *vq, const struct cpumask *__safec_nullable cpu_mask)
 {
 	struct virtio_device *vdev = vq->vdev;
 	if (vdev->config->set_vq_affinity)
@@ -475,10 +478,13 @@ static inline __virtio64 cpu_to_virtio64(struct virtio_device *vdev, u64 val)
 		case 1:							\
 		case 2:							\
 		case 4:							\
-			vdev->config->get((vdev), 			\
-					  offsetof(structname, member), \
-					  &virtio_cread_v,		\
-					  sizeof(virtio_cread_v));	\
+			if (vdev->config->get)				\
+				vdev->config->get((vdev),		\
+						  offsetof(structname, member), \
+						  &virtio_cread_v,	\
+						  sizeof(virtio_cread_v)); \
+			else						\
+				virtio_cread_v = (typeof(virtio_cread_v)){ 0 }; \
 			break;						\
 		default:						\
 			__virtio_cread_many((vdev), 			\
@@ -501,9 +507,10 @@ static inline __virtio64 cpu_to_virtio64(struct virtio_device *vdev, u64 val)
 		/* Sanity check: must match the member's type */	\
 		typecheck(typeof(virtio_to_cpu((vdev), virtio_cwrite_v)), *(ptr)); \
 									\
-		vdev->config->set((vdev), offsetof(structname, member),	\
-				  &virtio_cwrite_v,			\
-				  sizeof(virtio_cwrite_v));		\
+		if (vdev->config->set)					\
+			vdev->config->set((vdev), offsetof(structname, member), \
+					  &virtio_cwrite_v,		\
+					  sizeof(virtio_cwrite_v));	\
 	} while(0)
 
 /*
@@ -539,10 +546,13 @@ static inline __virtio64 cpu_to_virtio64(struct virtio_device *vdev, u64 val)
 		case 1:							\
 		case 2:							\
 		case 4:							\
-			vdev->config->get((vdev), 			\
-					  offsetof(structname, member), \
-					  &virtio_cread_v,		\
-					  sizeof(virtio_cread_v));	\
+			if (vdev->config->get)				\
+				vdev->config->get((vdev),		\
+						  offsetof(structname, member), \
+						  &virtio_cread_v,	\
+						  sizeof(virtio_cread_v)); \
+			else						\
+				virtio_cread_v = (typeof(virtio_cread_v)){ 0 }; \
 			break;						\
 		default:						\
 			__virtio_cread_many((vdev), 			\
@@ -564,9 +574,10 @@ static inline __virtio64 cpu_to_virtio64(struct virtio_device *vdev, u64 val)
 		/* Sanity check: must match the member's type */	\
 		typecheck(typeof(virtio_le_to_cpu(virtio_cwrite_v)), *(ptr)); \
 									\
-		vdev->config->set((vdev), offsetof(structname, member),	\
-				  &virtio_cwrite_v,			\
-				  sizeof(virtio_cwrite_v));		\
+		if (vdev->config->set)					\
+			vdev->config->set((vdev), offsetof(structname, member), \
+					  &virtio_cwrite_v,		\
+					  sizeof(virtio_cwrite_v));	\
 	} while(0)
 
 
@@ -579,13 +590,22 @@ static inline void __virtio_cread_many(struct virtio_device *vdev,
 		vdev->config->generation(vdev) : 0;
 	int i;
 
+	if (!vdev->config->get)
+		return;
 	might_sleep();
 	do {
 		old = gen;
 
-		for (i = 0; i < count; i++)
+		for (i = 0; i < count; i++) {
+			void *__single __p;
+
+			__unsafe {
+				__p = __unsafe_forge_single(
+					void *, (unsigned long)buf + i * bytes);
+			}
 			vdev->config->get(vdev, offset + bytes * i,
-					  buf + i * bytes, bytes);
+					  __p, bytes);
+		}
 
 		gen = vdev->config->generation ?
 			vdev->config->generation(vdev) : 0;
@@ -601,10 +621,11 @@ static inline void virtio_cread_bytes(struct virtio_device *vdev,
 
 static inline u8 virtio_cread8(struct virtio_device *vdev, unsigned int offset)
 {
-	u8 ret;
+	u8 ret = 0;
 
 	might_sleep();
-	vdev->config->get(vdev, offset, &ret, sizeof(ret));
+	if (vdev->config->get)
+		vdev->config->get(vdev, offset, &ret, sizeof(ret));
 	return ret;
 }
 
@@ -612,16 +633,18 @@ static inline void virtio_cwrite8(struct virtio_device *vdev,
 				  unsigned int offset, u8 val)
 {
 	might_sleep();
-	vdev->config->set(vdev, offset, &val, sizeof(val));
+	if (vdev->config->set)
+		vdev->config->set(vdev, offset, &val, sizeof(val));
 }
 
 static inline u16 virtio_cread16(struct virtio_device *vdev,
 				 unsigned int offset)
 {
-	__virtio16 ret;
+	__virtio16 ret = 0;
 
 	might_sleep();
-	vdev->config->get(vdev, offset, &ret, sizeof(ret));
+	if (vdev->config->get)
+		vdev->config->get(vdev, offset, &ret, sizeof(ret));
 	return virtio16_to_cpu(vdev, ret);
 }
 
@@ -632,16 +655,18 @@ static inline void virtio_cwrite16(struct virtio_device *vdev,
 
 	might_sleep();
 	v = cpu_to_virtio16(vdev, val);
-	vdev->config->set(vdev, offset, &v, sizeof(v));
+	if (vdev->config->set)
+		vdev->config->set(vdev, offset, &v, sizeof(v));
 }
 
 static inline u32 virtio_cread32(struct virtio_device *vdev,
 				 unsigned int offset)
 {
-	__virtio32 ret;
+	__virtio32 ret = 0;
 
 	might_sleep();
-	vdev->config->get(vdev, offset, &ret, sizeof(ret));
+	if (vdev->config->get)
+		vdev->config->get(vdev, offset, &ret, sizeof(ret));
 	return virtio32_to_cpu(vdev, ret);
 }
 
@@ -652,7 +677,8 @@ static inline void virtio_cwrite32(struct virtio_device *vdev,
 
 	might_sleep();
 	v = cpu_to_virtio32(vdev, val);
-	vdev->config->set(vdev, offset, &v, sizeof(v));
+	if (vdev->config->set)
+		vdev->config->set(vdev, offset, &v, sizeof(v));
 }
 
 static inline u64 virtio_cread64(struct virtio_device *vdev,
@@ -671,7 +697,8 @@ static inline void virtio_cwrite64(struct virtio_device *vdev,
 
 	might_sleep();
 	v = cpu_to_virtio64(vdev, val);
-	vdev->config->set(vdev, offset, &v, sizeof(v));
+	if (vdev->config->set)
+		vdev->config->set(vdev, offset, &v, sizeof(v));
 }
 
 /* Conditional config space accessors. */

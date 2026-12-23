@@ -78,7 +78,7 @@ ssize_t __mei_cl_send_timeout(struct mei_cl *cl, const u8 *buf, size_t length, u
 	}
 
 	/* Check if we have an ME client device */
-	if (!mei_me_cl_is_active(cl->me_cl)) {
+	if (!cl->me_cl || !mei_me_cl_is_active(cl->me_cl)) {
 		rets = -ENOTTY;
 		goto out;
 	}
@@ -121,10 +121,18 @@ ssize_t __mei_cl_send_timeout(struct mei_cl *cl, const u8 *buf, size_t length, u
 
 	cb->internal = !!(mode & MEI_CL_IO_TX_INTERNAL);
 	cb->blocking = !!(mode & MEI_CL_IO_TX_BLOCKING);
-	memcpy(cb->buf.data, buf, length);
+	if (length && !cb->buf.data) {
+		mei_io_cb_free(cb);
+		rets = -ENOMEM;
+		goto out;
+	}
+	if (cb->buf.data)
+		memcpy(cb->buf.data, buf, length);
 	/* hack we point data to header */
 	if (mode & MEI_CL_IO_SGL) {
-		cb->ext_hdr = (struct mei_ext_hdr *)cb->buf.data;
+		__unsafe {
+			cb->ext_hdr = (struct mei_ext_hdr *)cb->buf.data;
+		}
 		cb->buf.data = NULL;
 		cb->buf.size = 0;
 	}
@@ -242,7 +250,8 @@ copy:
 		memcpy(buf, cb->ext_hdr, r_length);
 	} else {
 		r_length = min_t(size_t, length, cb->buf_idx);
-		memcpy(buf, cb->buf.data, r_length);
+		if (cb->buf.data)
+			memcpy(buf, cb->buf.data, r_length);
 	}
 	rets = r_length;
 
@@ -339,7 +348,9 @@ EXPORT_SYMBOL_GPL(mei_cldev_recv_vtag);
 ssize_t mei_cldev_recv_timeout(struct mei_cl_device *cldev, u8 *buf, size_t length,
 			       unsigned long timeout)
 {
-	return mei_cldev_recv_vtag_timeout(cldev, buf, length, NULL, timeout);
+	__unsafe {
+		return mei_cldev_recv_vtag_timeout(cldev, buf, length, NULL, timeout);
+	}
 }
 EXPORT_SYMBOL_GPL(mei_cldev_recv_timeout);
 
@@ -413,7 +424,9 @@ EXPORT_SYMBOL_GPL(mei_cldev_send_timeout);
  */
 ssize_t mei_cldev_recv(struct mei_cl_device *cldev, u8 *buf, size_t length)
 {
-	return mei_cldev_recv_vtag(cldev, buf, length, NULL);
+	__unsafe {
+		return mei_cldev_recv_vtag(cldev, buf, length, NULL);
+	}
 }
 EXPORT_SYMBOL_GPL(mei_cldev_recv);
 
@@ -531,7 +544,7 @@ int mei_cldev_register_rx_cb(struct mei_cl_device *cldev, mei_cldev_cb_t rx_cb)
 	mutex_unlock(&bus->device_lock);
 	if (ret && ret != -EBUSY) {
 		cancel_work_sync(&cldev->rx_work);
-		cldev->rx_cb = NULL;
+		__unsafe { cldev->rx_cb = NULL; }
 		return ret;
 	}
 
@@ -569,7 +582,7 @@ int mei_cldev_register_notif_cb(struct mei_cl_device *cldev,
 	mutex_unlock(&bus->device_lock);
 	if (ret) {
 		cancel_work_sync(&cldev->notif_work);
-		cldev->notif_cb = NULL;
+		__unsafe { cldev->notif_cb = NULL; }
 		return ret;
 	}
 
@@ -664,7 +677,7 @@ EXPORT_SYMBOL_GPL(mei_cldev_enabled);
  */
 static bool mei_cl_bus_module_get(struct mei_cl_device *cldev)
 {
-	return try_module_get(cldev->bus->parent->driver->owner);
+	return try_module_get(cldev->bus->parent->driver ? cldev->bus->parent->driver->owner : NULL);
 }
 
 /**
@@ -674,7 +687,7 @@ static bool mei_cl_bus_module_get(struct mei_cl_device *cldev)
  */
 static void mei_cl_bus_module_put(struct mei_cl_device *cldev)
 {
-	module_put(cldev->bus->parent->driver->owner);
+	module_put(cldev->bus->parent->driver ? cldev->bus->parent->driver->owner : NULL);
 }
 
 /**
@@ -773,6 +786,8 @@ notlinked:
 	mutex_unlock(&bus->device_lock);
 	if (ret)
 		return ERR_PTR(ret);
+	if (!cl->dma.vaddr)
+		return ERR_PTR(-ENOMEM);
 	return cl->dma.vaddr;
 }
 EXPORT_SYMBOL_GPL(mei_cldev_dma_map);
@@ -865,12 +880,12 @@ static void mei_cldev_unregister_callbacks(struct mei_cl_device *cldev)
 {
 	if (cldev->rx_cb) {
 		cancel_work_sync(&cldev->rx_work);
-		cldev->rx_cb = NULL;
+		__unsafe { cldev->rx_cb = NULL; }
 	}
 
 	if (cldev->notif_cb) {
 		cancel_work_sync(&cldev->notif_work);
-		cldev->notif_cb = NULL;
+		__unsafe { cldev->notif_cb = NULL; }
 	}
 }
 
@@ -990,21 +1005,29 @@ ssize_t mei_cldev_send_gsc_command(struct mei_cl_device *cldev,
 	ext_hdr->reserved[0] = 0;
 	ext_hdr->reserved[1] = 0;
 
-	/* copy in-sgl to the message */
-	for (i = 0, sg = sg_in; i < sg_in_nents; i++, sg++) {
-		ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg));
-		ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg));
-		sg_len = min_t(unsigned int, sg_dma_len(sg), PAGE_SIZE);
-		ext_hdr->sgl[i].length = (sg_len <= total_in_len) ? sg_len : total_in_len;
-		total_in_len -= ext_hdr->sgl[i].length;
-	}
+	__unsafe {
+		struct scatterlist *__unsafe_indexable sg_u;
 
-	/* copy out-sgl to the message */
-	for (i = sg_in_nents, sg = sg_out; i < sg_in_nents + sg_out_nents; i++, sg++) {
-		ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg));
-		ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg));
-		sg_len = min_t(unsigned int, sg_dma_len(sg), PAGE_SIZE);
-		ext_hdr->sgl[i].length = sg_len;
+		/* copy in-sgl to the message */
+		for (i = 0, sg_u = sg_in; i < sg_in_nents; i++, sg_u++) {
+			struct scatterlist *__single sg_i = __unsafe_forge_single(struct scatterlist *, sg_u);
+
+			ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
+			ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
+			sg_len = min_t(unsigned int, sg_dma_len(sg_i), PAGE_SIZE);
+			ext_hdr->sgl[i].length = (sg_len <= total_in_len) ? sg_len : total_in_len;
+			total_in_len -= ext_hdr->sgl[i].length;
+		}
+
+		/* copy out-sgl to the message */
+		for (i = sg_in_nents, sg_u = sg_out; i < sg_in_nents + sg_out_nents; i++, sg_u++) {
+			struct scatterlist *__single sg_i = __unsafe_forge_single(struct scatterlist *, sg_u);
+
+			ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
+			ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
+			sg_len = min_t(unsigned int, sg_dma_len(sg_i), PAGE_SIZE);
+			ext_hdr->sgl[i].length = sg_len;
+		}
 	}
 
 	/* send the message to GSC */
@@ -1056,11 +1079,11 @@ EXPORT_SYMBOL_GPL(mei_cldev_send_gsc_command);
  *
  * Return: id on success; NULL if no id is matching
  */
-static const
-struct mei_cl_device_id *mei_cl_device_find(const struct mei_cl_device *cldev,
+__unsafe static const
+struct mei_cl_device_id *__safec_nullable mei_cl_device_find(const struct mei_cl_device *cldev,
 					    const struct mei_cl_driver *cldrv)
 {
-	const struct mei_cl_device_id *id;
+	const struct mei_cl_device_id *__unsafe_indexable id;
 	const uuid_le *uuid;
 	u8 version;
 	bool match;
@@ -1082,7 +1105,7 @@ struct mei_cl_device_id *mei_cl_device_find(const struct mei_cl_device *cldev,
 				if (id->version != version)
 					match = false;
 			if (match)
-				return id;
+				return __unsafe_forge_single(const struct mei_cl_device_id *, id);
 		}
 
 		id++;
@@ -1183,7 +1206,9 @@ static ssize_t name_show(struct device *dev, struct device_attribute *a,
 {
 	struct mei_cl_device *cldev = to_mei_cl_device(dev);
 
-	return sysfs_emit(buf, "%s", cldev->name);
+	__unsafe {
+		return sysfs_emit(buf, "%s", cldev->name);
+	}
 }
 static DEVICE_ATTR_RO(name);
 
@@ -1214,7 +1239,9 @@ static ssize_t modalias_show(struct device *dev, struct device_attribute *a,
 	const uuid_le *uuid = mei_me_cl_uuid(cldev->me_cl);
 	u8 version = mei_me_cl_ver(cldev->me_cl);
 
-	return sysfs_emit(buf, "mei:%s:%pUl:%02X:", cldev->name, uuid, version);
+	__unsafe {
+		return sysfs_emit(buf, "mei:%s:%pUl:%02X:", cldev->name, uuid, version);
+	}
 }
 static DEVICE_ATTR_RO(modalias);
 
@@ -1258,7 +1285,7 @@ static ssize_t max_len_show(struct device *dev, struct device_attribute *a,
 }
 static DEVICE_ATTR_RO(max_len);
 
-static struct attribute *mei_cldev_attrs[] = {
+static struct attribute *__safec_nullable mei_cldev_attrs[] = {
 	&dev_attr_name.attr,
 	&dev_attr_uuid.attr,
 	&dev_attr_version.attr,
@@ -1269,7 +1296,13 @@ static struct attribute *mei_cldev_attrs[] = {
 	&dev_attr_max_len.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(mei_cldev);
+__unsafe static const struct attribute_group mei_cldev_group = {
+	.attrs = mei_cldev_attrs,
+};
+__unsafe static const struct attribute_group *__safec_nullable mei_cldev_groups[] = {
+	&mei_cldev_group,
+	NULL,
+};
 
 /**
  * mei_cl_device_uevent - me client bus uevent handler
@@ -1291,12 +1324,14 @@ static int mei_cl_device_uevent(const struct device *dev, struct kobj_uevent_env
 	if (add_uevent_var(env, "MEI_CL_UUID=%pUl", uuid))
 		return -ENOMEM;
 
-	if (add_uevent_var(env, "MEI_CL_NAME=%s", cldev->name))
-		return -ENOMEM;
+	__unsafe {
+		if (add_uevent_var(env, "MEI_CL_NAME=%s", cldev->name))
+			return -ENOMEM;
 
-	if (add_uevent_var(env, "MODALIAS=mei:%s:%pUl:%02X:",
-			   cldev->name, uuid, version))
-		return -ENOMEM;
+		if (add_uevent_var(env, "MODALIAS=mei:%s:%pUl:%02X:",
+				   cldev->name, uuid, version))
+			return -ENOMEM;
+	}
 
 	return 0;
 }
@@ -1372,7 +1407,7 @@ static inline void mei_cl_bus_set_name(struct mei_cl_device *cldev)
  *
  * Return: allocated device structure or NULL on allocation failure
  */
-static struct mei_cl_device *mei_cl_bus_dev_alloc(struct mei_device *bus,
+static struct mei_cl_device *__safec_nullable mei_cl_bus_dev_alloc(struct mei_device *bus,
 						  struct mei_me_client *me_cl)
 {
 	struct mei_cl_device *cldev;
@@ -1393,7 +1428,7 @@ static struct mei_cl_device *mei_cl_bus_dev_alloc(struct mei_device *bus,
 	cldev->dev.bus    = &mei_cl_bus_type;
 	cldev->dev.type   = &mei_cl_device_type;
 	cldev->bus        = mei_dev_bus_get(bus);
-	cldev->me_cl      = mei_me_cl_get(me_cl);
+	__unsafe { cldev->me_cl = mei_me_cl_get(me_cl); }
 	cldev->cl         = cl;
 	mei_cl_bus_set_name(cldev);
 	cldev->is_added   = 0;

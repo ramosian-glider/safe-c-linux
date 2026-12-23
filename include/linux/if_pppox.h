@@ -18,7 +18,9 @@
 
 static inline struct pppoe_hdr *pppoe_hdr(const struct sk_buff *skb)
 {
-	return (struct pppoe_hdr *)skb_network_header(skb);
+	__unsafe {
+		return (struct pppoe_hdr *)skb_network_header(skb);
+	}
 }
 
 struct pppoe_opt {

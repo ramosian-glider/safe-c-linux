@@ -6,7 +6,7 @@
 
 #include "dev.h"
 
-static struct device *
+static struct device *__safec_nullable
 __netdev_queue_get_dma_dev(struct net_device *dev, unsigned int idx)
 {
 	const struct netdev_queue_mgmt_ops *queue_ops = dev->queue_mgmt_ops;
@@ -44,9 +44,13 @@ struct device *netdev_queue_get_dma_dev(struct net_device *dev,
 
 	/* Only RX side supports queue leasing today. */
 	if (type != NETDEV_QUEUE_TYPE_RX || !netif_rxq_is_leased(dev, idx))
-		return __netdev_queue_get_dma_dev(dev, idx);
+		__unsafe {
+			return __netdev_queue_get_dma_dev(dev, idx);
+		}
 	if (!netif_is_queue_leasee(dev))
-		return NULL;
+		__unsafe {
+			return NULL;
+		}
 
 	hw_rxq = __netif_get_rx_queue(dev, idx)->lease;
 
@@ -55,7 +59,9 @@ struct device *netdev_queue_get_dma_dev(struct net_device *dev,
 	dma_dev = __netdev_queue_get_dma_dev(hw_rxq->dev, idx);
 	netdev_unlock(hw_rxq->dev);
 
-	return dma_dev;
+	__unsafe {
+		return dma_dev;
+	}
 }
 
 bool netdev_can_create_queue(const struct net_device *dev,
@@ -76,7 +82,9 @@ bool netdev_can_create_queue(const struct net_device *dev,
 	 * the extack tracepoint.
 	 */
 	if (msg && extack)
-		NL_SET_ERR_MSG_FMT(extack, "%s", msg);
+		__unsafe {
+			NL_SET_ERR_MSG_FMT(extack, "%s", msg);
+		}
 
 	return !msg;
 }

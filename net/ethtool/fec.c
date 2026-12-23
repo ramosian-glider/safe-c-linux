@@ -32,38 +32,52 @@ const struct nla_policy ethnl_fec_get_policy[ETHTOOL_A_FEC_HEADER + 1] = {
 static void
 ethtool_fec_to_link_modes(u32 fec, unsigned long *link_modes, u8 *fec_auto)
 {
+	unsigned long *__bidi_indexable lm;
+
+	__unsafe {
+		lm = __unsafe_forge_bidi_indexable(unsigned long *, link_modes,
+						   BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS) *
+						   sizeof(unsigned long));
+	}
 	if (fec_auto)
 		*fec_auto = !!(fec & ETHTOOL_FEC_AUTO);
 
 	if (fec & ETHTOOL_FEC_OFF)
-		__set_bit(ETHTOOL_LINK_MODE_FEC_NONE_BIT, link_modes);
+		__set_bit(ETHTOOL_LINK_MODE_FEC_NONE_BIT, lm);
 	if (fec & ETHTOOL_FEC_RS)
-		__set_bit(ETHTOOL_LINK_MODE_FEC_RS_BIT, link_modes);
+		__set_bit(ETHTOOL_LINK_MODE_FEC_RS_BIT, lm);
 	if (fec & ETHTOOL_FEC_BASER)
-		__set_bit(ETHTOOL_LINK_MODE_FEC_BASER_BIT, link_modes);
+		__set_bit(ETHTOOL_LINK_MODE_FEC_BASER_BIT, lm);
 	if (fec & ETHTOOL_FEC_LLRS)
-		__set_bit(ETHTOOL_LINK_MODE_FEC_LLRS_BIT, link_modes);
+		__set_bit(ETHTOOL_LINK_MODE_FEC_LLRS_BIT, lm);
 }
 
 static int
 ethtool_link_modes_to_fecparam(struct ethtool_fecparam *fec,
 			       unsigned long *link_modes, u8 fec_auto)
 {
+	unsigned long *__bidi_indexable lm;
+
+	__unsafe {
+		lm = __unsafe_forge_bidi_indexable(unsigned long *, link_modes,
+						   BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS) *
+						   sizeof(unsigned long));
+	}
 	memset(fec, 0, sizeof(*fec));
 
 	if (fec_auto)
 		fec->fec |= ETHTOOL_FEC_AUTO;
 
-	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_NONE_BIT, link_modes))
+	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_NONE_BIT, lm))
 		fec->fec |= ETHTOOL_FEC_OFF;
-	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_RS_BIT, link_modes))
+	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_RS_BIT, lm))
 		fec->fec |= ETHTOOL_FEC_RS;
-	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_BASER_BIT, link_modes))
+	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_BASER_BIT, lm))
 		fec->fec |= ETHTOOL_FEC_BASER;
-	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_LLRS_BIT, link_modes))
+	if (__test_and_clear_bit(ETHTOOL_LINK_MODE_FEC_LLRS_BIT, lm))
 		fec->fec |= ETHTOOL_FEC_LLRS;
 
-	if (!bitmap_empty(link_modes, __ETHTOOL_LINK_MODE_MASK_NBITS))
+	if (!bitmap_empty(lm, __ETHTOOL_LINK_MODE_MASK_NBITS))
 		return -EINVAL;
 
 	return 0;
@@ -113,7 +127,9 @@ static int fec_prepare_data(const struct ethnl_req_info *req_base,
 	    dev->ethtool_ops->get_fec_stats) {
 		struct ethtool_fec_stats stats;
 
-		ethtool_stats_init((u64 *)&stats, sizeof(stats) / 8);
+		__unsafe {
+			ethtool_stats_init((u64 *)&stats, sizeof(stats) / 8);
+		}
 		ethtool_stats_init((u64 *)data->fec_stat_hist.values,
 				   sizeof(data->fec_stat_hist.values) / 8);
 		dev->ethtool_ops->get_fec_stats(dev, &stats,
@@ -151,9 +167,11 @@ static int fec_reply_size(const struct ethnl_req_info *req_base,
 	int len = 0;
 	int ret;
 
-	ret = ethnl_bitset_size(data->fec_link_modes, NULL,
-				__ETHTOOL_LINK_MODE_MASK_NBITS,
-				link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_bitset_size(data->fec_link_modes, NULL,
+					__ETHTOOL_LINK_MODE_MASK_NBITS,
+					link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
@@ -180,14 +198,21 @@ static int fec_reply_size(const struct ethnl_req_info *req_base,
 static int fec_put_hist(struct sk_buff *skb,
 			const struct ethtool_fec_hist *hist)
 {
-	const struct ethtool_fec_hist_range *ranges = hist->ranges;
+	const struct ethtool_fec_hist_range *__bidi_indexable ranges;
 	const struct ethtool_fec_hist_value *values = hist->values;
 	struct nlattr *nest;
 	int i, j;
 	u64 sum;
 
-	if (!ranges)
+	if (!hist->ranges)
 		return 0;
+
+	__unsafe {
+		ranges = __unsafe_forge_bidi_indexable(const struct ethtool_fec_hist_range *,
+						       hist->ranges,
+						       ETHTOOL_FEC_HIST_MAX *
+						       sizeof(*ranges));
+	}
 
 	for (i = 0; i < ETHTOOL_FEC_HIST_MAX; i++) {
 		if (i && !ranges[i].low && !ranges[i].high)
@@ -270,10 +295,12 @@ static int fec_fill_reply(struct sk_buff *skb,
 	const struct fec_reply_data *data = FEC_REPDATA(reply_base);
 	int ret;
 
-	ret = ethnl_put_bitset(skb, ETHTOOL_A_FEC_MODES,
-			       data->fec_link_modes, NULL,
-			       __ETHTOOL_LINK_MODE_MASK_NBITS,
-			       link_mode_names, compact);
+	__unsafe {
+		ret = ethnl_put_bitset(skb, ETHTOOL_A_FEC_MODES,
+				       data->fec_link_modes, NULL,
+				       __ETHTOOL_LINK_MODE_MASK_NBITS,
+				       link_mode_names, compact);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -309,11 +336,18 @@ ethnl_set_fec(struct ethnl_req_info *req_info, struct genl_info *info)
 {
 	__ETHTOOL_DECLARE_LINK_MODE_MASK(fec_link_modes) = {};
 	struct net_device *dev = req_info->dev;
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct ethtool_fecparam fec = {};
 	bool mod = false;
 	u8 fec_auto;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_fec_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	ret = dev->ethtool_ops->get_fecparam(dev, &fec);
 	if (ret < 0)
@@ -321,10 +355,12 @@ ethnl_set_fec(struct ethnl_req_info *req_info, struct genl_info *info)
 
 	ethtool_fec_to_link_modes(fec.fec, fec_link_modes, &fec_auto);
 
-	ret = ethnl_update_bitset(fec_link_modes,
-				  __ETHTOOL_LINK_MODE_MASK_NBITS,
-				  tb[ETHTOOL_A_FEC_MODES],
-				  link_mode_names, info->extack, &mod);
+	__unsafe {
+		ret = ethnl_update_bitset(fec_link_modes,
+					  __ETHTOOL_LINK_MODE_MASK_NBITS,
+					  tb[ETHTOOL_A_FEC_MODES],
+					  link_mode_names, info->extack, &mod);
+	}
 	if (ret < 0)
 		return ret;
 	ethnl_update_u8(&fec_auto, tb[ETHTOOL_A_FEC_AUTO], &mod);

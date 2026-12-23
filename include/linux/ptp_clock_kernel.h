@@ -444,7 +444,7 @@ int ptp_schedule_worker(struct ptp_clock *ptp, unsigned long delay);
 void ptp_cancel_worker_sync(struct ptp_clock *ptp);
 
 #else
-static inline struct ptp_clock *ptp_clock_register(struct ptp_clock_info *info,
+static inline struct ptp_clock *__safec_nullable ptp_clock_register(struct ptp_clock_info *info,
 						   struct device *parent)
 { return NULL; }
 static inline int ptp_clock_unregister(struct ptp_clock *ptp)

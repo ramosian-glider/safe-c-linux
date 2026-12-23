@@ -1724,6 +1724,16 @@ struct super_block *user_get_super(dev_t dev, bool excl)
 #endif
 }
 
+__unsafe static __always_inline bool __sb_bdev_read_only(const struct super_block *sb)
+{
+	return sb->s_bdev && bdev_read_only(sb->s_bdev);
+}
+
+__unsafe static __always_inline bool __sb_bdev_thaw_one(const struct super_block *sb)
+{
+	return sb->s_bdev && !bdev_thaw(sb->s_bdev);
+}
+
 /**
  * reconfigure_super - asks filesystem to change superblock parameters
  * @fc: The superblock and configuration
@@ -1766,8 +1776,7 @@ int reconfigure_super(struct fs_context *fc)
 
 	if (fc->sb_flags_mask & SB_RDONLY) {
 #ifdef CONFIG_BLOCK
-		if (!(fc->sb_flags & SB_RDONLY) && sb->s_bdev &&
-		    bdev_read_only(sb->s_bdev))
+		if (!(fc->sb_flags & SB_RDONLY) && __sb_bdev_read_only(sb))
 			return -EACCES;
 #endif
 		remount_rw = !(fc->sb_flags & SB_RDONLY) && sb_rdonly(sb);
@@ -1945,6 +1954,19 @@ static inline bool get_active_super(struct super_block *sb)
 	return active;
 }
 
+#ifdef __SAFE_C__
+__unsafe static inline struct block_device *__safec_nullable
+safec_sb_bdev(struct super_block *sb)
+{
+	return sb->s_bdev;
+}
+#else
+static inline struct block_device *safec_sb_bdev(struct super_block *sb)
+{
+	return sb->s_bdev;
+}
+#endif
+
 static void do_thaw_all_callback(struct super_block *sb, void *unused)
 {
 	if (!get_active_super(sb))
@@ -1952,8 +1974,8 @@ static void do_thaw_all_callback(struct super_block *sb, void *unused)
 
 	/* fs_bdev_thaw() acquires s_umount so it must not be held here */
 	if (IS_ENABLED(CONFIG_BLOCK))
-		while (sb->s_bdev && !bdev_thaw(sb->s_bdev))
-			pr_warn("Emergency Thaw on %pg\n", sb->s_bdev);
+		while (__sb_bdev_thaw_one(sb))
+			pr_warn("Emergency Thaw on %pg\n", safec_sb_bdev(sb));
 
 	if (super_lock_excl(sb))
 		thaw_super_locked(sb, FREEZE_HOLDER_USERSPACE, NULL);
@@ -2341,7 +2363,7 @@ struct super_block *sget_dev(struct fs_context *fc, dev_t dev)
 EXPORT_SYMBOL(sget_dev);
 
 #ifdef CONFIG_BLOCK
-static int fs_super_freeze(struct super_block *sb)
+__unsafe static int fs_super_freeze(struct super_block *sb)
 {
 	if (sb->s_op->freeze_super)
 		return sb->s_op->freeze_super(sb,
@@ -2349,7 +2371,7 @@ static int fs_super_freeze(struct super_block *sb)
 	return freeze_super(sb, FREEZE_MAY_NEST | FREEZE_HOLDER_USERSPACE, NULL);
 }
 
-static int fs_super_thaw(struct super_block *sb)
+__unsafe static int fs_super_thaw(struct super_block *sb)
 {
 	if (sb->s_op->thaw_super)
 		return sb->s_op->thaw_super(sb,
@@ -2357,7 +2379,7 @@ static int fs_super_thaw(struct super_block *sb)
 	return thaw_super(sb, FREEZE_MAY_NEST | FREEZE_HOLDER_USERSPACE, NULL);
 }
 
-static void fs_bdev_mark_dead(struct block_device *bdev, bool surprise)
+__unsafe static void fs_bdev_mark_dead(struct block_device *bdev, bool surprise)
 {
 	struct super_dev cursor = { .sd_dev = bdev->bd_dev };
 	struct super_block *sb;
@@ -2382,7 +2404,7 @@ static void fs_bdev_mark_dead(struct block_device *bdev, bool surprise)
 	}
 }
 
-static void fs_bdev_sync(struct block_device *bdev)
+__unsafe static void fs_bdev_sync(struct block_device *bdev)
 {
 	struct super_dev cursor = { .sd_dev = bdev->bd_dev };
 	struct super_block *sb;
@@ -2410,7 +2432,7 @@ static void fs_bdev_sync(struct block_device *bdev)
  *         several superblocks share @bdev a per-superblock failure is swallowed
  *         (see below), but a sync_blockdev() failure is always reported.
  */
-static int fs_bdev_freeze(struct block_device *bdev)
+__unsafe static int fs_bdev_freeze(struct block_device *bdev)
 {
 	struct super_dev cursor = { .sd_dev = bdev->bd_dev };
 	struct super_block *sb;
@@ -2455,7 +2477,7 @@ static int fs_bdev_freeze(struct block_device *bdev)
  * Return: 0, or the first error on a single-fs device; a shared device swallows
  *         per-superblock errors, as fs_bdev_freeze() does.
  */
-static int fs_bdev_thaw(struct block_device *bdev)
+__unsafe static int fs_bdev_thaw(struct block_device *bdev)
 {
 	struct super_dev cursor = { .sd_dev = bdev->bd_dev };
 	struct super_block *sb;
@@ -2489,7 +2511,7 @@ static const struct blk_holder_ops fs_holder_ops = {
 	.thaw			= fs_bdev_thaw,
 };
 
-static struct super_dev *super_dev_find(dev_t dev, const struct super_block *sb)
+__unsafe static struct super_dev *__safec_nullable super_dev_find(dev_t dev, const struct super_block *sb)
 {
 	struct super_dev *sd;
 
@@ -2502,7 +2524,7 @@ static struct super_dev *super_dev_find(dev_t dev, const struct super_block *sb)
 	return NULL;
 }
 
-static int fs_bdev_register(struct block_device *bdev, struct super_block *sb)
+__unsafe static int fs_bdev_register(struct block_device *bdev, struct super_block *sb)
 {
 	struct super_dev *new __free(kfree) = NULL;
 	struct super_dev *sd;
@@ -2538,7 +2560,7 @@ static int fs_bdev_register(struct block_device *bdev, struct super_block *sb)
  *
  * Return: an opened block-device file or an ERR_PTR().
  */
-struct file *fs_bdev_file_open_by_dev(dev_t dev, blk_mode_t mode, void *holder,
+__unsafe struct file *fs_bdev_file_open_by_dev(dev_t dev, blk_mode_t mode, void *holder,
 				      struct super_block *sb)
 {
 	struct file *bdev_file;
@@ -2572,7 +2594,7 @@ EXPORT_SYMBOL_GPL(fs_bdev_file_open_by_dev);
  *
  * Return: an opened block-device file or an ERR_PTR().
  */
-struct file *fs_bdev_file_open_by_path(const char *path, blk_mode_t mode,
+__unsafe struct file *fs_bdev_file_open_by_path(const char *path, blk_mode_t mode,
 				       void *holder, struct super_block *sb)
 {
 	struct file *bdev_file;
@@ -2607,8 +2629,9 @@ void fs_bdev_unregister(struct file *bdev_file, struct super_block *sb)
 	struct super_dev *sd;
 
 	/* The claim we're dropping keeps the entry hashed. */
-	scoped_guard(spinlock, &super_dev_lock)
-		sd = super_dev_find(file_bdev(bdev_file)->bd_dev, sb);
+	spin_lock(&super_dev_lock);
+	sd = super_dev_find(file_bdev(bdev_file)->bd_dev, sb);
+	spin_unlock(&super_dev_lock);
 	if (sd)
 		super_dev_put(sd);
 }
@@ -2628,7 +2651,7 @@ void fs_bdev_file_release(struct file *bdev_file, struct super_block *sb)
 }
 EXPORT_SYMBOL_GPL(fs_bdev_file_release);
 
-int setup_bdev_super(struct super_block *sb, int sb_flags,
+__unsafe int setup_bdev_super(struct super_block *sb, int sb_flags,
 		struct fs_context *fc)
 {
 	blk_mode_t mode = sb_open_mode(sb_flags);
@@ -2683,7 +2706,7 @@ EXPORT_SYMBOL_GPL(setup_bdev_super);
  * @fill_super: Helper to initialise a new superblock
  * @flags: GET_TREE_BDEV_* flags
  */
-int get_tree_bdev_flags(struct fs_context *fc,
+__unsafe int get_tree_bdev_flags(struct fs_context *fc,
 		int (*fill_super)(struct super_block *sb,
 				  struct fs_context *fc), unsigned int flags)
 {
@@ -2742,11 +2765,15 @@ int get_tree_bdev(struct fs_context *fc,
 }
 EXPORT_SYMBOL(get_tree_bdev);
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void kill_block_super(struct super_block *sb)
 {
-	struct block_device *bdev = sb->s_bdev;
+	struct block_device *bdev;
 
 	generic_shutdown_super(sb);
+	bdev = safec_sb_bdev(sb);
 	if (bdev) {
 		sync_blockdev(bdev);
 		fs_bdev_file_release(sb->s_bdev_file, sb);

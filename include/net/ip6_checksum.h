@@ -38,9 +38,10 @@ __sum16 csum_ipv6_magic(const struct in6_addr *saddr,
 
 static inline __wsum ip6_compute_pseudo(struct sk_buff *skb, int proto)
 {
-	return ~csum_unfold(csum_ipv6_magic(&ipv6_hdr(skb)->saddr,
-					    &ipv6_hdr(skb)->daddr,
-					    skb->len, proto, 0));
+	struct in6_addr saddr = ipv6_hdr(skb)->saddr;
+	struct in6_addr daddr = ipv6_hdr(skb)->daddr;
+
+	return ~csum_unfold(csum_ipv6_magic(&saddr, &daddr, skb->len, proto, 0));
 }
 
 static __inline__ __sum16 tcp_v6_check(int len,
@@ -66,9 +67,11 @@ static inline void tcp_v6_gso_csum_prep(struct sk_buff *skb)
 {
 	struct ipv6hdr *ipv6h = ipv6_hdr(skb);
 	struct tcphdr *th = tcp_hdr(skb);
+	struct in6_addr saddr = ipv6h->saddr;
+	struct in6_addr daddr = ipv6h->daddr;
 
 	ipv6h->payload_len = 0;
-	th->check = ~tcp_v6_check(0, &ipv6h->saddr, &ipv6h->daddr, 0);
+	th->check = ~tcp_v6_check(0, &saddr, &daddr, 0);
 }
 
 static inline __sum16 udp_v6_check(int len,

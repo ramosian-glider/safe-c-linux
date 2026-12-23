@@ -994,6 +994,9 @@ static void lru_add_drain_per_cpu(struct work_struct *dummy)
 	lru_add_and_bh_lrus_drain();
 }
 
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static bool cpu_needs_drain(unsigned int cpu)
 {
 	struct cpu_fbatches *fbatches = &per_cpu(cpu_fbatches, cpu);
@@ -1016,6 +1019,9 @@ static bool cpu_needs_drain(unsigned int cpu)
  * Calling this function with cpu hotplug locks held can actually lead
  * to obscure indirect dependencies via WQ context.
  */
+#ifdef CONFIG_SMP
+__unsafe
+#endif
 static inline void __lru_add_drain_all(bool force_all_cpus)
 {
 	/*

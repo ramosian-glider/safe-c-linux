@@ -29,11 +29,17 @@ static void pci_vc_save_restore_dwords(struct pci_dev *dev, int pos,
 {
 	int i;
 
-	for (i = 0; i < dwords; i++, buf++) {
+	for (i = 0; i < dwords; i++) {
+		u32 *__bidi_indexable b;
+
+		__unsafe {
+			b = __unsafe_forge_bidi_indexable(u32 *, buf,
+							  dwords * sizeof(*buf));
+		}
 		if (save)
-			pci_read_config_dword(dev, pos + (i * 4), buf);
+			pci_read_config_dword(dev, pos + (i * 4), &b[i]);
 		else
-			pci_write_config_dword(dev, pos + (i * 4), *buf);
+			pci_write_config_dword(dev, pos + (i * 4), b[i]);
 	}
 }
 
@@ -103,8 +109,9 @@ static void pci_vc_load_port_arb_table(struct pci_dev *dev, int pos, int res)
  */
 static void pci_vc_enable(struct pci_dev *dev, int pos, int res)
 {
-	int ctrl_pos, status_pos, id, pos2, evcc, i, ctrl_pos2, status_pos2;
-	u32 ctrl, header, cap1, ctrl2;
+	int ctrl_pos, status_pos, id, pos2, evcc, i;
+	int ctrl_pos2 = 0, status_pos2 = 0;
+	u32 ctrl, header, cap1, ctrl2 = 0;
 	struct pci_dev *link = NULL;
 
 	/* Enable VCs from the downstream device */
@@ -121,14 +128,16 @@ static void pci_vc_enable(struct pci_dev *dev, int pos, int res)
 
 	/* If there is no opposite end of the link, skip to enable */
 	if (PCI_EXT_CAP_ID(header) == PCI_EXT_CAP_ID_VC9 ||
-	    pci_is_root_bus(dev->bus))
+	    pci_is_root_bus(dev->bus) || !dev->bus->self)
 		goto enable;
 
-	pos2 = pci_find_ext_capability(dev->bus->self, PCI_EXT_CAP_ID_VC);
+	struct pci_dev *self = dev->bus->self;
+
+	pos2 = pci_find_ext_capability(self, PCI_EXT_CAP_ID_VC);
 	if (!pos2)
 		goto enable;
 
-	pci_read_config_dword(dev->bus->self, pos2 + PCI_VC_PORT_CAP1, &cap1);
+	pci_read_config_dword(self, pos2 + PCI_VC_PORT_CAP1, &cap1);
 	evcc = cap1 & PCI_VC_CAP1_EVCC;
 
 	/* VC0 is hardwired enabled, so we can start with 1 */
@@ -137,9 +146,9 @@ static void pci_vc_enable(struct pci_dev *dev, int pos, int res)
 				(i * PCI_CAP_VC_PER_VC_SIZEOF);
 		status_pos2 = pos2 + PCI_VC_RES_STATUS +
 				(i * PCI_CAP_VC_PER_VC_SIZEOF);
-		pci_read_config_dword(dev->bus->self, ctrl_pos2, &ctrl2);
+		pci_read_config_dword(self, ctrl_pos2, &ctrl2);
 		if ((ctrl2 & PCI_VC_RES_CTRL_ID) == id) {
-			link = dev->bus->self;
+			link = self;
 			break;
 		}
 	}
@@ -189,7 +198,15 @@ static int pci_vc_do_save_buffer(struct pci_dev *dev, int pos,
 	u32 cap1;
 	char evcc, lpevcc, parb_size;
 	int i, len = 0;
-	u8 *buf = save_state ? (u8 *)save_state->cap.data : NULL;
+	u8 *__bidi_indexable buf = NULL;
+
+	if (save_state) {
+		__unsafe {
+			buf = __unsafe_forge_bidi_indexable(u8 *,
+							    save_state->cap.data,
+							    save_state->cap.size);
+		}
+	}
 
 	/* Sanity check buffer size for save/restore */
 	if (buf && save_state->cap.size !=
@@ -213,12 +230,15 @@ static int pci_vc_do_save_buffer(struct pci_dev *dev, int pos,
 	 * after device reset.
 	 */
 	if (buf) {
-		if (save)
-			pci_read_config_word(dev, pos + PCI_VC_PORT_CTRL,
-					     (u16 *)buf);
-		else
-			pci_write_config_word(dev, pos + PCI_VC_PORT_CTRL,
-					      *(u16 *)buf);
+		u16 val;
+
+		if (save) {
+			pci_read_config_word(dev, pos + PCI_VC_PORT_CTRL, &val);
+			memcpy(buf, &val, sizeof(val));
+		} else {
+			memcpy(&val, buf, sizeof(val));
+			pci_write_config_word(dev, pos + PCI_VC_PORT_CTRL, val);
+		}
 		buf += 4;
 	}
 	len += 4;
@@ -248,10 +268,12 @@ static int pci_vc_do_save_buffer(struct pci_dev *dev, int pos,
 			size = ((lpevcc + 1) * vcarb_phases * 4) / 8;
 
 			if (size && buf) {
-				pci_vc_save_restore_dwords(dev,
-							   pos + vcarb_offset,
-							   (u32 *)buf,
-							   size / 4, save);
+				__unsafe {
+					pci_vc_save_restore_dwords(dev,
+								   pos + vcarb_offset,
+								   (u32 *)buf,
+								   size / 4, save);
+				}
 				/*
 				 * On restore, we need to signal hardware to
 				 * re-load the VC Arbitration Table.
@@ -295,10 +317,12 @@ static int pci_vc_do_save_buffer(struct pci_dev *dev, int pos,
 			size = (parb_size * parb_phases) / 8;
 
 			if (size && buf) {
-				pci_vc_save_restore_dwords(dev,
-							   pos + parb_offset,
-							   (u32 *)buf,
-							   size / 4, save);
+				__unsafe {
+					pci_vc_save_restore_dwords(dev,
+								   pos + parb_offset,
+								   (u32 *)buf,
+								   size / 4, save);
+				}
 				buf += size;
 			}
 			len += size;
@@ -308,11 +332,15 @@ static int pci_vc_do_save_buffer(struct pci_dev *dev, int pos,
 		if (buf) {
 			int ctrl_pos = pos + PCI_VC_RES_CTRL +
 						(i * PCI_CAP_VC_PER_VC_SIZEOF);
-			if (save)
-				pci_read_config_dword(dev, ctrl_pos,
-						      (u32 *)buf);
-			else {
-				u32 tmp, ctrl = *(u32 *)buf;
+			u32 ctrl;
+
+			if (save) {
+				pci_read_config_dword(dev, ctrl_pos, &ctrl);
+				memcpy(buf, &ctrl, sizeof(ctrl));
+			} else {
+				u32 tmp;
+
+				memcpy(&ctrl, buf, sizeof(ctrl));
 				/*
 				 * For an FLR case, the VC config may remain.
 				 * Preserve enable bit, restore the rest.

@@ -42,15 +42,27 @@ struct mb_cache {
 	struct work_struct	c_shrink_work;
 };
 
-static struct kmem_cache *mb_entry_cache;
+static struct kmem_cache *__safec_nullable mb_entry_cache;
 
 static unsigned long mb_cache_shrink(struct mb_cache *cache,
 				     unsigned long nr_to_scan);
 
+#ifdef __SAFE_C__
+#define __MB_SINGLE __single
+#else
+#define __MB_SINGLE
+#endif
+
 static inline struct hlist_bl_head *mb_cache_entry_head(struct mb_cache *cache,
 							u32 key)
 {
-	return &cache->c_hash[hash_32(key, cache->c_bucket_bits)];
+	__unsafe {
+		struct hlist_bl_head *__bidi_indexable h =
+			__unsafe_forge_bidi_indexable(struct hlist_bl_head *,
+						      cache->c_hash,
+						      (1UL << cache->c_bucket_bits) * sizeof(*cache->c_hash));
+		return &h[hash_32(key, cache->c_bucket_bits)];
+	}
 }
 
 /*
@@ -74,7 +86,8 @@ static inline struct hlist_bl_head *mb_cache_entry_head(struct mb_cache *cache,
 int mb_cache_entry_create(struct mb_cache *cache, gfp_t mask, u32 key,
 			  u64 value, bool reusable)
 {
-	struct mb_cache_entry *entry, *dup;
+	struct mb_cache_entry *__single entry;
+	struct mb_cache_entry *dup;
 	struct hlist_bl_node *dup_node;
 	struct hlist_bl_head *head;
 
@@ -85,7 +98,7 @@ int mb_cache_entry_create(struct mb_cache *cache, gfp_t mask, u32 key,
 	if (cache->c_entry_count >= 2*cache->c_max_entries)
 		mb_cache_shrink(cache, SYNC_SHRINK_BATCH);
 
-	entry = kmem_cache_alloc(mb_entry_cache, mask);
+	__unsafe { entry = kmem_cache_alloc(mb_entry_cache, mask); }
 	if (!entry)
 		return -ENOMEM;
 
@@ -108,7 +121,7 @@ int mb_cache_entry_create(struct mb_cache *cache, gfp_t mask, u32 key,
 	hlist_bl_for_each_entry(dup, dup_node, head, e_hash_list) {
 		if (dup->e_key == key && dup->e_value == value) {
 			hlist_bl_unlock(head);
-			kmem_cache_free(mb_entry_cache, entry);
+			__unsafe { kmem_cache_free(mb_entry_cache, entry); }
 			return -EBUSY;
 		}
 	}
@@ -132,7 +145,7 @@ void __mb_cache_entry_free(struct mb_cache *cache, struct mb_cache_entry *entry)
 	hlist_bl_lock(head);
 	hlist_bl_del(&entry->e_hash_list);
 	hlist_bl_unlock(head);
-	kmem_cache_free(mb_entry_cache, entry);
+	__unsafe { kmem_cache_free(mb_entry_cache, entry); }
 }
 EXPORT_SYMBOL(__mb_cache_entry_free);
 
@@ -149,7 +162,7 @@ void mb_cache_entry_wait_unused(struct mb_cache_entry *entry)
 }
 EXPORT_SYMBOL(mb_cache_entry_wait_unused);
 
-static struct mb_cache_entry *__entry_find(struct mb_cache *cache,
+static struct mb_cache_entry *__safec_nullable __entry_find(struct mb_cache *cache,
 					   struct mb_cache_entry *entry,
 					   u32 key)
 {
@@ -224,7 +237,7 @@ struct mb_cache_entry *mb_cache_entry_get(struct mb_cache *cache, u32 key,
 {
 	struct hlist_bl_node *node;
 	struct hlist_bl_head *head;
-	struct mb_cache_entry *entry;
+	struct mb_cache_entry *__MB_SINGLE entry;
 
 	head = mb_cache_entry_head(cache, key);
 	hlist_bl_lock(head);
@@ -254,7 +267,7 @@ EXPORT_SYMBOL(mb_cache_entry_get);
 struct mb_cache_entry *mb_cache_entry_delete_or_get(struct mb_cache *cache,
 						    u32 key, u64 value)
 {
-	struct mb_cache_entry *entry;
+	struct mb_cache_entry *__single entry;
 
 	entry = mb_cache_entry_get(cache, key, value);
 	if (!entry)
@@ -290,10 +303,10 @@ void mb_cache_entry_touch(struct mb_cache *cache,
 }
 EXPORT_SYMBOL(mb_cache_entry_touch);
 
-static unsigned long mb_cache_count(struct shrinker *shrink,
+__unsafe static unsigned long mb_cache_count(struct shrinker *shrink,
 				    struct shrink_control *sc)
 {
-	struct mb_cache *cache = shrink->private_data;
+	struct mb_cache *__MB_SINGLE cache = shrink->private_data;
 
 	return cache->c_entry_count;
 }
@@ -302,7 +315,7 @@ static unsigned long mb_cache_count(struct shrinker *shrink,
 static unsigned long mb_cache_shrink(struct mb_cache *cache,
 				     unsigned long nr_to_scan)
 {
-	struct mb_cache_entry *entry;
+	struct mb_cache_entry *__single entry;
 	unsigned long shrunk = 0;
 
 	spin_lock(&cache->c_list_lock);
@@ -329,10 +342,10 @@ static unsigned long mb_cache_shrink(struct mb_cache *cache,
 	return shrunk;
 }
 
-static unsigned long mb_cache_scan(struct shrinker *shrink,
+__unsafe static unsigned long mb_cache_scan(struct shrinker *shrink,
 				   struct shrink_control *sc)
 {
-	struct mb_cache *cache = shrink->private_data;
+	struct mb_cache *__MB_SINGLE cache = shrink->private_data;
 	return mb_cache_shrink(cache, sc->nr_to_scan);
 }
 
@@ -370,8 +383,14 @@ struct mb_cache *mb_cache_create(int bucket_bits)
 		kfree(cache);
 		goto err_out;
 	}
-	for (i = 0; i < bucket_count; i++)
-		INIT_HLIST_BL_HEAD(&cache->c_hash[i]);
+	__unsafe {
+		struct hlist_bl_head *__bidi_indexable h =
+			__unsafe_forge_bidi_indexable(struct hlist_bl_head *,
+						      cache->c_hash,
+						      bucket_count * sizeof(*cache->c_hash));
+		for (i = 0; i < bucket_count; i++)
+			INIT_HLIST_BL_HEAD(&h[i]);
+	}
 
 	cache->c_shrink = shrinker_alloc(0, "mbcache-shrinker");
 	if (!cache->c_shrink) {
@@ -382,7 +401,7 @@ struct mb_cache *mb_cache_create(int bucket_bits)
 
 	cache->c_shrink->count_objects = mb_cache_count;
 	cache->c_shrink->scan_objects = mb_cache_scan;
-	cache->c_shrink->private_data = cache;
+	__unsafe { cache->c_shrink->private_data = cache; }
 
 	shrinker_register(cache->c_shrink);
 
@@ -433,7 +452,7 @@ static int __init mbcache_init(void)
 
 static void __exit mbcache_exit(void)
 {
-	kmem_cache_destroy(mb_entry_cache);
+	__unsafe { kmem_cache_destroy(mb_entry_cache); }
 }
 
 module_init(mbcache_init)

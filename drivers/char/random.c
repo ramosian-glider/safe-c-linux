@@ -636,7 +636,7 @@ EXPORT_SYMBOL(__get_random_u32_below);
  * This function is called when the CPU is coming up, with entry
  * CPUHP_RANDOM_PREPARE, which comes before CPUHP_WORKQUEUE_PREP.
  */
-int __cold random_prepare_cpu(unsigned int cpu)
+__unsafe int __cold random_prepare_cpu(unsigned int cpu)
 {
 	/*
 	 * When the cpu comes back online, immediately invalidate both
@@ -1144,7 +1144,7 @@ static void fast_mix(unsigned long s[4], unsigned long v1, unsigned long v2)
  * This function is called when the CPU has just come online, with
  * entry CPUHP_AP_RANDOM_ONLINE, just after CPUHP_AP_WORKQUEUE_ONLINE.
  */
-int __cold random_online_cpu(unsigned int cpu)
+__unsafe int __cold random_online_cpu(unsigned int cpu)
 {
 	/*
 	 * During CPU shutdown and before CPU onlining, add_interrupt_
@@ -1330,7 +1330,7 @@ void add_input_randomness(unsigned int type, unsigned int code, unsigned int val
 EXPORT_SYMBOL_GPL(add_input_randomness);
 
 #ifdef CONFIG_BLOCK
-void add_disk_randomness(struct gendisk *disk)
+__unsafe void add_disk_randomness(struct gendisk *disk)
 {
 	if (!disk || !disk->random)
 		return;
@@ -1339,9 +1339,9 @@ void add_disk_randomness(struct gendisk *disk)
 }
 EXPORT_SYMBOL_GPL(add_disk_randomness);
 
-void __cold rand_initialize_disk(struct gendisk *disk)
+__unsafe void __cold rand_initialize_disk(struct gendisk *disk)
 {
-	struct timer_rand_state *state;
+	struct timer_rand_state *__safec_nullable state;
 
 	/*
 	 * If kzalloc returns null, we just won't use that entropy

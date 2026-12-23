@@ -75,7 +75,7 @@ int ping_get_port(struct sock *sk, unsigned short ident)
 {
 	struct net *net = sock_net(sk);
 	struct inet_sock *isk, *isk2;
-	struct hlist_head *hlist;
+	struct hlist_head *hlist = NULL;
 	struct sock *sk2 = NULL;
 
 	isk = inet_sk(sk);
@@ -88,13 +88,15 @@ int ping_get_port(struct sock *sk, unsigned short ident)
 			if (!result)
 				continue; /* avoid zero */
 			hlist = ping_hashslot(&ping_table, net, result);
-			sk_for_each(sk2, hlist) {
-				if (!net_eq(sock_net(sk2), net))
-					continue;
-				isk2 = inet_sk(sk2);
+			__unsafe {
+				sk_for_each(sk2, hlist) {
+					if (!net_eq(sock_net(sk2), net))
+						continue;
+					isk2 = inet_sk(sk2);
 
-				if (isk2->inet_num == result)
-					goto next_port;
+					if (isk2->inet_num == result)
+						goto next_port;
+				}
 			}
 
 			/* found */
@@ -107,19 +109,21 @@ next_port:
 			goto fail;
 	} else {
 		hlist = ping_hashslot(&ping_table, net, ident);
-		sk_for_each(sk2, hlist) {
-			if (!net_eq(sock_net(sk2), net))
-				continue;
-			isk2 = inet_sk(sk2);
+		__unsafe {
+			sk_for_each(sk2, hlist) {
+				if (!net_eq(sock_net(sk2), net))
+					continue;
+				isk2 = inet_sk(sk2);
 
-			/* BUG? Why is this reuse and not reuseaddr? ping.c
-			 * doesn't turn off SO_REUSEADDR, and it doesn't expect
-			 * that other ping processes can steal its packets.
-			 */
-			if ((isk2->inet_num == ident) &&
-			    (sk2 != sk) &&
-			    (!sk2->sk_reuse || !sk->sk_reuse))
-				goto fail;
+				/* BUG? Why is this reuse and not reuseaddr? ping.c
+				 * doesn't turn off SO_REUSEADDR, and it doesn't expect
+				 * that other ping processes can steal its packets.
+				 */
+				if ((isk2->inet_num == ident) &&
+				    (sk2 != sk) &&
+				    (!sk2->sk_reuse || !sk->sk_reuse))
+					goto fail;
+			}
 		}
 	}
 
@@ -127,7 +131,7 @@ next_port:
 	isk->inet_num = ident;
 	if (sk_unhashed(sk)) {
 		pr_debug("was not hashed\n");
-		sk_add_node_rcu(sk, hlist);
+		__unsafe { sk_add_node_rcu(sk, hlist); }
 		sock_set_flag(sk, SOCK_RCU_FREE);
 		sock_prot_inuse_add(net, sk->sk_prot, 1);
 	}
@@ -145,27 +149,31 @@ void ping_unhash(struct sock *sk)
 
 	pr_debug("ping_unhash(isk=%p,isk->num=%u)\n", isk, isk->inet_num);
 	spin_lock(&ping_table.lock);
-	if (sk_del_node_init_rcu(sk)) {
-		WRITE_ONCE(isk->inet_num, 0);
-		isk->inet_sport = 0;
-		sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
+	__unsafe {
+		if (sk_del_node_init_rcu(sk)) {
+			WRITE_ONCE(isk->inet_num, 0);
+			isk->inet_sport = 0;
+			sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
+		}
 	}
 	spin_unlock(&ping_table.lock);
 }
 
 /* Called under rcu_read_lock() */
-static struct sock *ping_lookup(struct net *net, struct sk_buff *skb, u16 ident)
+static struct sock *__safec_nullable ping_lookup(struct net *net, struct sk_buff *skb, u16 ident)
 {
 	struct hlist_head *hslot = ping_hashslot(&ping_table, net, ident);
-	struct sock *sk = NULL;
+	struct sock *__safec_nullable sk = NULL;
 	struct inet_sock *isk;
 	int dif, sdif;
 
 	if (skb->protocol == htons(ETH_P_IP)) {
 		dif = inet_iif(skb);
 		sdif = inet_sdif(skb);
-		pr_debug("try to find: num = %d, daddr = %pI4, dif = %d\n",
-			 (int)ident, &ip_hdr(skb)->daddr, dif);
+		__unsafe {
+			pr_debug("try to find: num = %d, daddr = %pI4, dif = %d\n",
+				 (int)ident, &ip_hdr(skb)->daddr, dif);
+		}
 #if IS_ENABLED(CONFIG_IPV6)
 	} else if (skb->protocol == htons(ETH_P_IPV6)) {
 		dif = inet6_iif(skb);
@@ -177,51 +185,53 @@ static struct sock *ping_lookup(struct net *net, struct sk_buff *skb, u16 ident)
 		return NULL;
 	}
 
-	sk_for_each_rcu(sk, hslot) {
-		int bound_dev_if;
+	__unsafe {
+		sk_for_each_rcu(sk, hslot) {
+			int bound_dev_if;
 
-		if (!net_eq(sock_net(sk), net))
-			continue;
-		isk = inet_sk(sk);
-
-		pr_debug("iterate\n");
-		if (READ_ONCE(isk->inet_num) != ident)
-			continue;
-
-		bound_dev_if = READ_ONCE(sk->sk_bound_dev_if);
-		if (skb->protocol == htons(ETH_P_IP) &&
-		    sk->sk_family == AF_INET) {
-			__be32 rcv_saddr = READ_ONCE(isk->inet_rcv_saddr);
-
-			pr_debug("found: %p: num=%d, daddr=%pI4, dif=%d\n", sk,
-				 ident, &rcv_saddr,
-				 bound_dev_if);
-
-			if (rcv_saddr && rcv_saddr != ip_hdr(skb)->daddr)
+			if (!net_eq(sock_net(sk), net))
 				continue;
+			isk = inet_sk(sk);
+
+			pr_debug("iterate\n");
+			if (READ_ONCE(isk->inet_num) != ident)
+				continue;
+
+			bound_dev_if = READ_ONCE(sk->sk_bound_dev_if);
+			if (skb->protocol == htons(ETH_P_IP) &&
+			    sk->sk_family == AF_INET) {
+				__be32 rcv_saddr = READ_ONCE(isk->inet_rcv_saddr);
+
+				pr_debug("found: %p: num=%d, daddr=%pI4, dif=%d\n", sk,
+					 ident, &rcv_saddr,
+					 bound_dev_if);
+
+				if (rcv_saddr && rcv_saddr != ip_hdr(skb)->daddr)
+					continue;
 #if IS_ENABLED(CONFIG_IPV6)
-		} else if (skb->protocol == htons(ETH_P_IPV6) &&
-			   sk->sk_family == AF_INET6) {
+			} else if (skb->protocol == htons(ETH_P_IPV6) &&
+				   sk->sk_family == AF_INET6) {
 
-			pr_debug("found: %p: num=%d, daddr=%pI6c, dif=%d\n", sk,
-				 ident,
-				 &sk->sk_v6_rcv_saddr,
-				 bound_dev_if);
+				pr_debug("found: %p: num=%d, daddr=%pI6c, dif=%d\n", sk,
+					 ident,
+					 &sk->sk_v6_rcv_saddr,
+					 bound_dev_if);
 
-			if (!ipv6_addr_any(&sk->sk_v6_rcv_saddr) &&
-			    !ipv6_addr_equal(&sk->sk_v6_rcv_saddr,
-					     &ipv6_hdr(skb)->daddr))
-				continue;
+				if (!ipv6_addr_any(&sk->sk_v6_rcv_saddr) &&
+				    !ipv6_addr_equal(&sk->sk_v6_rcv_saddr,
+						     &ipv6_hdr(skb)->daddr))
+					continue;
 #endif
-		} else {
-			continue;
+			} else {
+				continue;
+			}
+
+			if (bound_dev_if && bound_dev_if != dif &&
+			    bound_dev_if != sdif)
+				continue;
+
+			goto exit;
 		}
-
-		if (bound_dev_if && bound_dev_if != dif &&
-		    bound_dev_if != sdif)
-			continue;
-
-		goto exit;
 	}
 
 	sk = NULL;
@@ -304,9 +314,11 @@ static int ping_check_bind_addr(struct sock *sk, struct inet_sock *isk,
 {
 	struct net *net = sock_net(sk);
 	if (sk->sk_family == AF_INET) {
-		struct sockaddr_in *addr = (struct sockaddr_in *) uaddr;
+		struct sockaddr_in *addr;
 		u32 tb_id = RT_TABLE_LOCAL;
 		int chk_addr_ret;
+
+		__unsafe { addr = (struct sockaddr_in *)uaddr; }
 
 		if (addr_len < sizeof(*addr))
 			return -EINVAL;
@@ -390,10 +402,13 @@ static void ping_set_saddr(struct sock *sk, struct sockaddr_unsized *saddr)
 {
 	if (saddr->sa_family == AF_INET) {
 		struct inet_sock *isk = inet_sk(sk);
-		struct sockaddr_in *addr = (struct sockaddr_in *) saddr;
+		struct sockaddr_in *addr;
 
-		isk->inet_saddr = addr->sin_addr.s_addr;
-		WRITE_ONCE(isk->inet_rcv_saddr, addr->sin_addr.s_addr);
+		__unsafe {
+			addr = (struct sockaddr_in *)saddr;
+			isk->inet_saddr = addr->sin_addr.s_addr;
+			WRITE_ONCE(isk->inet_rcv_saddr, addr->sin_addr.s_addr);
+		}
 #if IS_ENABLED(CONFIG_IPV6)
 	} else if (saddr->sa_family == AF_INET6) {
 		struct sockaddr_in6 *addr = (struct sockaddr_in6 *) saddr;
@@ -426,7 +441,7 @@ int ping_bind(struct sock *sk, struct sockaddr_unsized *uaddr, int addr_len)
 		goto out;
 
 	err = -EADDRINUSE;
-	snum = ntohs(((struct sockaddr_in *)uaddr)->sin_port);
+	__unsafe { snum = ntohs(((struct sockaddr_in *)uaddr)->sin_port); }
 	if (ping_get_port(sk, snum) != 0) {
 		/* Restore possibly modified sk->sk_bound_dev_if by ping_check_bind_addr(). */
 		sk->sk_bound_dev_if = dif;
@@ -488,21 +503,33 @@ void ping_err(struct sk_buff *skb, int offset, u32 info)
 	struct inet_sock *inet_sock;
 	int type;
 	int code;
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
 	struct sock *sk;
 	int harderr;
 	int err;
+
+	__unsafe { net = dev_net(skb->dev); }
 
 	if (skb->protocol == htons(ETH_P_IP)) {
 		family = AF_INET;
 		type = icmp_hdr(skb)->type;
 		code = icmp_hdr(skb)->code;
-		icmph = (struct icmphdr *)(skb->data + offset);
+		__unsafe {
+			unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+									 skb->data,
+									 skb_end_pointer(skb) - skb->data);
+			icmph = (struct icmphdr *)(d + offset);
+		}
 	} else if (skb->protocol == htons(ETH_P_IPV6)) {
 		family = AF_INET6;
 		type = icmp6_hdr(skb)->icmp6_type;
 		code = icmp6_hdr(skb)->icmp6_code;
-		icmph = (struct icmphdr *) (skb->data + offset);
+		__unsafe {
+			unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+									 skb->data,
+									 skb_end_pointer(skb) - skb->data);
+			icmph = (struct icmphdr *)(d + offset);
+		}
 	} else {
 		BUG();
 	}
@@ -555,8 +582,13 @@ void ping_err(struct sk_buff *skb, int offset, u32 info)
 			}
 			err = EHOSTUNREACH;
 			if (code <= NR_ICMP_UNREACH) {
-				harderr = icmp_err_convert[code].fatal;
-				err = icmp_err_convert[code].errno;
+				__unsafe {
+					const struct icmp_err *errtab = __unsafe_forge_bidi_indexable(const struct icmp_err *,
+												      icmp_err_convert,
+												      (NR_ICMP_UNREACH + 1) * sizeof(*icmp_err_convert));
+					harderr = errtab[code].fatal;
+					err = errtab[code].errno;
+				}
 			}
 			break;
 		case ICMP_REDIRECT:
@@ -604,11 +636,15 @@ out:
 int ping_getfrag(void *from, char *to,
 		 int offset, int fraglen, int odd, struct sk_buff *skb)
 {
-	struct pingfakehdr *pfh = from;
+	struct pingfakehdr *__single pfh;
 
-	if (!csum_and_copy_from_iter_full(to, fraglen, &pfh->wcheck,
-					  &pfh->msg->msg_iter))
-		return -EFAULT;
+	__unsafe { pfh = from; }
+
+	__unsafe {
+		if (!csum_and_copy_from_iter_full(to, fraglen, &pfh->wcheck,
+						  &pfh->msg->msg_iter))
+			return -EFAULT;
+	}
 
 #if IS_ENABLED(CONFIG_IPV6)
 	/* For IPv6, checksum each skb as we go along, as expected by
@@ -668,8 +704,10 @@ int ping_common_sendmsg(int family, struct msghdr *msg, size_t len,
 		return -EFAULT;
 
 	if (family == AF_INET) {
-		type = ((struct icmphdr *) user_icmph)->type;
-		code = ((struct icmphdr *) user_icmph)->code;
+		__unsafe {
+			type = ((struct icmphdr *)user_icmph)->type;
+			code = ((struct icmphdr *)user_icmph)->code;
+		}
 #if IS_ENABLED(CONFIG_IPV6)
 	} else if (family == AF_INET6) {
 		type = ((struct icmp6hdr *) user_icmph)->icmp6_type;
@@ -687,19 +725,21 @@ int ping_common_sendmsg(int family, struct msghdr *msg, size_t len,
 
 static int ping_v4_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 {
-	DEFINE_RAW_FLEX(struct ip_options_rcu, opt_copy, opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
+	u8 opt_copy_buf[sizeof(struct ip_options_rcu) + IP_OPTIONS_DATA_FIXED_SIZE] __aligned(__alignof__(struct ip_options_rcu));
+	struct ip_options_rcu *opt_copy;
 	struct net *net = sock_net(sk);
 	struct flowi4 fl4;
 	struct inet_sock *inet = inet_sk(sk);
 	struct ipcm_cookie ipc;
 	struct icmphdr user_icmph;
 	struct pingfakehdr pfh;
-	struct rtable *rt = NULL;
+	struct rtable *__single rt = NULL;
 	int free = 0;
 	__be32 saddr, daddr, faddr;
 	u8 scope;
 	int err;
+
+	__unsafe { opt_copy = (struct ip_options_rcu *)opt_copy_buf; }
 
 	pr_debug("ping_v4_sendmsg(sk=%p,sk->num=%u)\n", inet, inet->inet_num);
 
@@ -713,7 +753,9 @@ static int ping_v4_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 	 */
 
 	if (msg->msg_name) {
-		DECLARE_SOCKADDR(struct sockaddr_in *, usin, msg->msg_name);
+		struct sockaddr_in *usin;
+
+		__unsafe { usin = (struct sockaddr_in *)msg->msg_name; }
 		if (msg->msg_namelen < sizeof(*usin))
 			return -EINVAL;
 		if (usin->sin_family != AF_INET)
@@ -744,8 +786,10 @@ static int ping_v4_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 		rcu_read_lock();
 		inet_opt = rcu_dereference(inet->inet_opt);
 		if (inet_opt) {
-			memcpy(opt_copy, inet_opt,
-			       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			__unsafe {
+				memcpy(opt_copy, inet_opt,
+				       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			}
 			ipc.opt = opt_copy;
 		}
 		rcu_read_unlock();
@@ -812,9 +856,11 @@ back_from_confirm:
 	pfh.wcheck = 0;
 	pfh.family = AF_INET;
 
-	err = ip_append_data(sk, &fl4, ping_getfrag, &pfh, len,
-			     sizeof(struct icmphdr), &ipc, &rt,
-			     msg->msg_flags);
+	__unsafe {
+		err = ip_append_data(sk, &fl4, ping_getfrag, &pfh, len,
+				     sizeof(struct icmphdr), &ipc, &rt,
+				     msg->msg_flags);
+	}
 	if (err)
 		ip_flush_pending_frames(sk);
 	else
@@ -846,8 +892,10 @@ int ping_recvmsg(struct sock *sk, struct msghdr *msg, size_t len, int flags)
 	struct sk_buff *skb;
 	int copied, err;
 
-	pr_debug("ping_recvmsg(sk=%p,sk->num=%u)\n", isk,
-		 READ_ONCE(isk->inet_num));
+	__unsafe {
+		pr_debug("ping_recvmsg(sk=%p,sk->num=%u)\n", isk,
+			 READ_ONCE(isk->inet_num));
+	}
 
 	err = -EOPNOTSUPP;
 	if (flags & MSG_OOB)
@@ -875,12 +923,14 @@ int ping_recvmsg(struct sock *sk, struct msghdr *msg, size_t len, int flags)
 
 	/* Copy the address and add cmsg data. */
 	if (family == AF_INET) {
-		DECLARE_SOCKADDR(struct sockaddr_in *, sin, msg->msg_name);
+		struct sockaddr_in *__safec_nullable sin;
+
+		__unsafe { sin = (struct sockaddr_in *)msg->msg_name; }
 
 		if (sin) {
 			sin->sin_family = AF_INET;
 			sin->sin_port = 0 /* skb->h.uh->source */;
-			sin->sin_addr.s_addr = ip_hdr(skb)->saddr;
+			__unsafe { sin->sin_addr.s_addr = ip_hdr(skb)->saddr; }
 			memset(sin->sin_zero, 0, sizeof(sin->sin_zero));
 			msg->msg_namelen = sizeof(*sin);
 		}
@@ -956,9 +1006,11 @@ int ping_queue_rcv_skb(struct sock *sk, struct sk_buff *skb)
 
 enum skb_drop_reason ping_rcv(struct sk_buff *skb)
 {
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
 	struct icmphdr *icmph = icmp_hdr(skb);
 	struct sock *sk;
+
+	__unsafe { net = dev_net(skb->dev); }
 
 	/* We assume the packet has already been checked by icmp_rcv */
 
@@ -999,11 +1051,13 @@ struct proto ping_prot = {
 
 #ifdef CONFIG_PROC_FS
 
-static struct sock *ping_get_first(struct seq_file *seq, int start)
+static struct sock *__safec_nullable ping_get_first(struct seq_file *seq, int start)
 {
-	struct sock *sk;
-	struct ping_iter_state *state = seq->private;
+	struct sock *__safec_nullable sk;
+	struct ping_iter_state *__single state;
 	struct net *net = seq_file_net(seq);
+
+	__unsafe { state = seq->private; }
 
 	for (state->bucket = start; state->bucket < PING_HTABLE_SIZE;
 	     ++state->bucket) {
@@ -1014,10 +1068,12 @@ static struct sock *ping_get_first(struct seq_file *seq, int start)
 		if (hlist_empty(hslot))
 			continue;
 
-		sk_for_each(sk, hslot) {
-			if (net_eq(sock_net(sk), net) &&
-			    sk->sk_family == state->family)
-				goto found;
+		__unsafe {
+			sk_for_each(sk, hslot) {
+				if (net_eq(sock_net(sk), net) &&
+				    sk->sk_family == state->family)
+					goto found;
+			}
 		}
 	}
 	sk = NULL;
@@ -1025,13 +1081,15 @@ found:
 	return sk;
 }
 
-static struct sock *ping_get_next(struct seq_file *seq, struct sock *sk)
+static struct sock *__safec_nullable ping_get_next(struct seq_file *seq, struct sock *sk)
 {
-	struct ping_iter_state *state = seq->private;
+	struct ping_iter_state *__single state;
 	struct net *net = seq_file_net(seq);
 
+	__unsafe { state = seq->private; }
+
 	do {
-		sk = sk_next(sk);
+		__unsafe { sk = sk_next(sk); }
 	} while (sk && (!net_eq(sock_net(sk), net)));
 
 	if (!sk)
@@ -1039,9 +1097,9 @@ static struct sock *ping_get_next(struct seq_file *seq, struct sock *sk)
 	return sk;
 }
 
-static struct sock *ping_get_idx(struct seq_file *seq, loff_t pos)
+static struct sock *__safec_nullable ping_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct sock *sk = ping_get_first(seq, 0);
+	struct sock *__safec_nullable sk = ping_get_first(seq, 0);
 
 	if (sk)
 		while (pos && (sk = ping_get_next(seq, sk)) != NULL)
@@ -1052,13 +1110,18 @@ static struct sock *ping_get_idx(struct seq_file *seq, loff_t pos)
 void *ping_seq_start(struct seq_file *seq, loff_t *pos, sa_family_t family)
 	__acquires(ping_table.lock)
 {
-	struct ping_iter_state *state = seq->private;
+	struct ping_iter_state *__single state;
+
+	__unsafe { state = seq->private; }
 	state->bucket = 0;
 	state->family = family;
 
 	spin_lock(&ping_table.lock);
 
-	return *pos ? ping_get_idx(seq, *pos-1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? __unsafe_forge_single(void *, ping_get_idx(seq, *pos - 1)) :
+			      __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
 static void *ping_v4_seq_start(struct seq_file *seq, loff_t *pos)
@@ -1068,15 +1131,15 @@ static void *ping_v4_seq_start(struct seq_file *seq, loff_t *pos)
 
 void *ping_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct sock *sk;
+	struct sock *__safec_nullable sk;
 
 	if (v == SEQ_START_TOKEN)
 		sk = ping_get_idx(seq, 0);
 	else
-		sk = ping_get_next(seq, v);
+		__unsafe { sk = ping_get_next(seq, v); }
 
 	++*pos;
-	return sk;
+	__unsafe { return sk; }
 }
 
 void ping_seq_stop(struct seq_file *seq, void *v)
@@ -1113,9 +1176,12 @@ static int ping_v4_seq_show(struct seq_file *seq, void *v)
 			   "rx_queue tr tm->when retrnsmt   uid  timeout "
 			   "inode ref pointer drops");
 	else {
-		struct ping_iter_state *state = seq->private;
+		struct ping_iter_state *__single state;
 
-		ping_v4_format_sock(v, seq, state->bucket);
+		__unsafe {
+			state = seq->private;
+			ping_v4_format_sock(v, seq, state->bucket);
+		}
 	}
 	seq_pad(seq, '\n');
 	return 0;
@@ -1130,9 +1196,11 @@ static const struct seq_operations ping_v4_seq_ops = {
 
 static int __net_init ping_v4_proc_init_net(struct net *net)
 {
-	if (!proc_create_net("icmp", 0444, net->proc_net, &ping_v4_seq_ops,
-			sizeof(struct ping_iter_state)))
-		return -ENOMEM;
+	__unsafe {
+		if (!proc_create_net("icmp", 0444, net->proc_net, &ping_v4_seq_ops,
+				sizeof(struct ping_iter_state)))
+			return -ENOMEM;
+	}
 
 	net->ipv4.ping_port_rover = get_random_u16();
 	return 0;

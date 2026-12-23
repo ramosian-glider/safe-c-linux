@@ -18,11 +18,26 @@
 #include <linux/spinlock.h>
 #include <generated/bounds.h>
 
-#define USE_CMPXCHG_LOCKREF \
+#define __USE_CMPXCHG_LOCKREF \
 	(IS_ENABLED(CONFIG_ARCH_USE_CMPXCHG_LOCKREF) && \
 	 IS_ENABLED(CONFIG_SMP) && SPINLOCK_SIZE <= 4)
 
+#ifdef __SAFE_C__
+#define USE_CMPXCHG_LOCKREF 0
+#else
+#define USE_CMPXCHG_LOCKREF __USE_CMPXCHG_LOCKREF
+#endif
+
 struct lockref {
+#ifdef __SAFE_C__
+	spinlock_t lock;
+	int count;
+#if __USE_CMPXCHG_LOCKREF
+} __aligned(8);
+#else
+};
+#endif
+#else
 	union {
 #if USE_CMPXCHG_LOCKREF
 		aligned_u64 lock_count;
@@ -33,6 +48,7 @@ struct lockref {
 		};
 	};
 };
+#endif
 
 #define __LOCKREF_DEAD_VAL	-128
 
@@ -44,7 +60,7 @@ struct lockref {
  */
 static inline void lockref_init(struct lockref *lockref)
 {
-	spin_lock_init(&lockref->lock);
+	__unsafe { spin_lock_init(&lockref->lock); }
 	lockref->count = 1;
 }
 
@@ -59,12 +75,17 @@ bool lockref_get_not_dead(struct lockref *lockref);
 /* Must be called under spinlock for reliable results */
 static inline bool lockref_is_dead(const struct lockref *l)
 {
-	return (READ_ONCE(l->count) == __LOCKREF_DEAD_VAL);
+	int count;
+
+	__unsafe { count = READ_ONCE(l->count); }
+	return (count == __LOCKREF_DEAD_VAL);
 }
 
 static inline bool lockref_is_dead_or_zero(const struct lockref *l)
 {
-	int count = READ_ONCE(l->count);
+	int count;
+
+	__unsafe { count = READ_ONCE(l->count); }
 	return (count == __LOCKREF_DEAD_VAL || count == 0);
 }
 

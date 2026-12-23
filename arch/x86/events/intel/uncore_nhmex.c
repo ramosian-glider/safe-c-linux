@@ -270,7 +270,7 @@ static struct intel_uncore_ops nhmex_uncore_ops = {
 	.enable_event	= nhmex_uncore_msr_enable_event,
 };
 
-static struct attribute *nhmex_uncore_ubox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_ubox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_edge.attr,
 	NULL,
@@ -294,7 +294,7 @@ static struct intel_uncore_type nhmex_uncore_ubox = {
 	.format_group	= &nhmex_uncore_ubox_format_group
 };
 
-static struct attribute *nhmex_uncore_cbox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_cbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -353,8 +353,8 @@ static struct intel_uncore_type nhmex_uncore_wbox = {
 static int nhmex_bbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 	int ctr, ev_sel;
 
 	ctr = (hwc->config & NHMEX_B_PMON_CTR_MASK) >>
@@ -380,8 +380,8 @@ static int nhmex_bbox_hw_config(struct intel_uncore_box *box, struct perf_event 
 static void nhmex_bbox_msr_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE) {
 		wrmsrq(reg1->reg, reg1->config);
@@ -403,7 +403,7 @@ static struct event_constraint nhmex_uncore_bbox_constraints[] = {
 	EVENT_CONSTRAINT_END,
 };
 
-static struct attribute *nhmex_uncore_bbox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_bbox_formats_attr[] = {
 	&format_attr_event5.attr,
 	&format_attr_counter.attr,
 	&format_attr_match.attr,
@@ -444,8 +444,8 @@ static struct intel_uncore_type nhmex_uncore_bbox = {
 static int nhmex_sbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 
 	/* only TO_R_PROG_EV event uses the match/mask register */
 	if ((hwc->config & NHMEX_PMON_CTL_EV_SEL_MASK) !=
@@ -465,8 +465,8 @@ static int nhmex_sbox_hw_config(struct intel_uncore_box *box, struct perf_event 
 static void nhmex_sbox_msr_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 
 	if (reg1->idx != EXTRA_REG_NONE) {
 		wrmsrq(reg1->reg, 0);
@@ -477,7 +477,7 @@ static void nhmex_sbox_msr_enable_event(struct intel_uncore_box *box, struct per
 	wrmsrq(hwc->config_base, hwc->config | NHMEX_PMON_CTL_EN_BIT22);
 }
 
-static struct attribute *nhmex_uncore_sbox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_sbox_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -561,7 +561,7 @@ static bool nhmex_mbox_get_shared_reg(struct intel_uncore_box *box, int idx, u64
 	u64 mask;
 
 	if (idx < EXTRA_REG_NHMEX_M_ZDP_CTL_FVC) {
-		er = &box->shared_regs[idx];
+		er = uncore_shared_reg(box, idx);
 		raw_spin_lock_irqsave(&er->lock, flags);
 		if (!atomic_read(&er->ref) || er->config == config) {
 			atomic_inc(&er->ref);
@@ -586,7 +586,7 @@ static bool nhmex_mbox_get_shared_reg(struct intel_uncore_box *box, int idx, u64
 		mask = NHMEX_M_PMON_ZDP_CTL_FVC_MASK;
 	else
 		mask = WSMEX_M_PMON_ZDP_CTL_FVC_MASK;
-	er = &box->shared_regs[EXTRA_REG_NHMEX_M_ZDP_CTL_FVC];
+	er = uncore_shared_reg(box, EXTRA_REG_NHMEX_M_ZDP_CTL_FVC);
 
 	raw_spin_lock_irqsave(&er->lock, flags);
 	/* add mask of the non-shared field if it's in use */
@@ -619,20 +619,20 @@ static void nhmex_mbox_put_shared_reg(struct intel_uncore_box *box, int idx)
 	struct intel_uncore_extra_reg *er;
 
 	if (idx < EXTRA_REG_NHMEX_M_ZDP_CTL_FVC) {
-		er = &box->shared_regs[idx];
+		er = uncore_shared_reg(box, idx);
 		atomic_dec(&er->ref);
 		return;
 	}
 
 	idx -= EXTRA_REG_NHMEX_M_ZDP_CTL_FVC;
-	er = &box->shared_regs[EXTRA_REG_NHMEX_M_ZDP_CTL_FVC];
+	er = uncore_shared_reg(box, EXTRA_REG_NHMEX_M_ZDP_CTL_FVC);
 	atomic_sub(1 << (idx * 8), &er->ref);
 }
 
 static u64 nhmex_mbox_alter_er(struct perf_event *event, int new_idx, bool modify)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 	u64 idx, orig_idx = __BITS_VALUE(reg1->idx, 0, 8);
 	u64 config = reg1->config;
 
@@ -668,11 +668,11 @@ static u64 nhmex_mbox_alter_er(struct perf_event *event, int new_idx, bool modif
 	return config;
 }
 
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 nhmex_mbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct hw_perf_event_extra *reg2 = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(&event->hw);
 	int i, idx[2], alloc = 0;
 	u64 config1 = reg1->config;
 
@@ -740,8 +740,8 @@ fail:
 
 static void nhmex_mbox_put_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct hw_perf_event_extra *reg2 = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(&event->hw);
 
 	if (uncore_box_is_fake(box))
 		return;
@@ -768,8 +768,8 @@ static int nhmex_mbox_extra_reg_idx(struct extra_reg *er)
 static int nhmex_mbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct intel_uncore_type *type = box->pmu->type;
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct hw_perf_event_extra *reg2 = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(&event->hw);
 	struct extra_reg *er;
 	unsigned msr;
 	int reg_idx = 0;
@@ -826,9 +826,9 @@ static u64 nhmex_mbox_shared_reg_config(struct intel_uncore_box *box, int idx)
 	u64 config;
 
 	if (idx < EXTRA_REG_NHMEX_M_ZDP_CTL_FVC)
-		return box->shared_regs[idx].config;
+		return (*uncore_shared_reg(box, idx)).config;
 
-	er = &box->shared_regs[EXTRA_REG_NHMEX_M_ZDP_CTL_FVC];
+	er = uncore_shared_reg(box, EXTRA_REG_NHMEX_M_ZDP_CTL_FVC);
 	raw_spin_lock_irqsave(&er->lock, flags);
 	config = er->config;
 	raw_spin_unlock_irqrestore(&er->lock, flags);
@@ -838,8 +838,8 @@ static u64 nhmex_mbox_shared_reg_config(struct intel_uncore_box *box, int idx)
 static void nhmex_mbox_msr_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 	int idx;
 
 	idx = __BITS_VALUE(reg1->idx, 0, 8);
@@ -882,7 +882,7 @@ DEFINE_UNCORE_FORMAT_ATTR(map,			map,		"config1:0-31");
 DEFINE_UNCORE_FORMAT_ATTR(iss,			iss,		"config1:0-31");
 DEFINE_UNCORE_FORMAT_ATTR(pld,			pld,		"config1:32-63");
 
-static struct attribute *nhmex_uncore_mbox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_mbox_formats_attr[] = {
 	&format_attr_count_mode.attr,
 	&format_attr_storage_mode.attr,
 	&format_attr_wrap_mode.attr,
@@ -947,7 +947,7 @@ static struct intel_uncore_type nhmex_uncore_mbox = {
 static void nhmex_rbox_alter_er(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
 
 	/* adjust the main event selector and extra register index */
 	if (reg1->idx % 2) {
@@ -977,12 +977,12 @@ static void nhmex_rbox_alter_er(struct intel_uncore_box *box, struct perf_event 
  * an event set use the same extra register. So an event set uses
  * 5 extra registers.
  */
-static struct event_constraint *
+static struct event_constraint *__safec_nullable
 nhmex_rbox_get_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 	struct intel_uncore_extra_reg *er;
 	unsigned long flags;
 	int idx, er_idx;
@@ -1001,7 +1001,7 @@ again:
 		er_idx--;
 	er_idx += (reg1->idx / 6) * 5;
 
-	er = &box->shared_regs[er_idx];
+	er = uncore_shared_reg(box, er_idx);
 	raw_spin_lock_irqsave(&er->lock, flags);
 	if (idx < 2) {
 		if (!atomic_read(&er->ref) || er->config == reg1->config) {
@@ -1065,7 +1065,7 @@ again:
 static void nhmex_rbox_put_constraint(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct intel_uncore_extra_reg *er;
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
 	int idx, er_idx;
 
 	if (uncore_box_is_fake(box) || !reg1->alloc)
@@ -1077,7 +1077,7 @@ static void nhmex_rbox_put_constraint(struct intel_uncore_box *box, struct perf_
 		er_idx--;
 	er_idx += (reg1->idx / 6) * 5;
 
-	er = &box->shared_regs[er_idx];
+	er = uncore_shared_reg(box, er_idx);
 	if (idx == 2 || idx == 3)
 		atomic_sub(1 << ((idx - 2) * 8), &er->ref);
 	else
@@ -1089,8 +1089,8 @@ static void nhmex_rbox_put_constraint(struct intel_uncore_box *box, struct perf_
 static int nhmex_rbox_hw_config(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &event->hw.extra_reg;
-	struct hw_perf_event_extra *reg2 = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(&event->hw);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(&event->hw);
 	int idx;
 
 	idx = (event->hw.config & NHMEX_R_PMON_CTL_EV_SEL_MASK) >>
@@ -1114,8 +1114,8 @@ static int nhmex_rbox_hw_config(struct intel_uncore_box *box, struct perf_event 
 static void nhmex_rbox_msr_enable_event(struct intel_uncore_box *box, struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	struct hw_perf_event_extra *reg1 = &hwc->extra_reg;
-	struct hw_perf_event_extra *reg2 = &hwc->branch_reg;
+	struct hw_perf_event_extra *reg1 = uncore_hwc_extra(hwc);
+	struct hw_perf_event_extra *reg2 = uncore_hwc_branch(hwc);
 	int idx, port;
 
 	idx = reg1->idx;
@@ -1157,7 +1157,7 @@ DEFINE_UNCORE_FORMAT_ATTR(xbr_mask, xbr_mask, "config2:0-63");
 DEFINE_UNCORE_FORMAT_ATTR(qlx_cfg, qlx_cfg, "config1:0-15");
 DEFINE_UNCORE_FORMAT_ATTR(iperf_cfg, iperf_cfg, "config1:0-31");
 
-static struct attribute *nhmex_uncore_rbox_formats_attr[] = {
+static struct attribute *__safec_nullable nhmex_uncore_rbox_formats_attr[] = {
 	&format_attr_event5.attr,
 	&format_attr_xbr_mm_cfg.attr,
 	&format_attr_xbr_match.attr,
@@ -1207,7 +1207,7 @@ static struct intel_uncore_type nhmex_uncore_rbox = {
 	.format_group		= &nhmex_uncore_rbox_format_group
 };
 
-static struct intel_uncore_type *nhmex_msr_uncores[] = {
+static struct intel_uncore_type *__safec_nullable nhmex_msr_uncores[] = {
 	&nhmex_uncore_ubox,
 	&nhmex_uncore_cbox,
 	&nhmex_uncore_bbox,

@@ -26,7 +26,7 @@
  * See "Configuration Space Accesses" section in BKDGs or
  * "Processor x86 Core" -> "Configuration Space" section in PPRs.
  */
-struct pci_dev *amd_node_get_func(u16 node, u8 func)
+__unsafe struct pci_dev *amd_node_get_func(u16 node, u8 func)
 {
 	if (node >= MAX_AMD_NUM_NODES)
 		return NULL;
@@ -34,7 +34,7 @@ struct pci_dev *amd_node_get_func(u16 node, u8 func)
 	return pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(AMD_NODE0_PCI_SLOT + node, func));
 }
 
-static struct pci_dev **amd_roots;
+static struct pci_dev **__safec_nullable amd_roots;
 
 /* Protect the PCI config register pairs used for SMN. */
 static DEFINE_MUTEX(smn_mutex);
@@ -98,7 +98,9 @@ static int __amd_smn_rw(u8 i_off, u8 d_off, u16 node, u32 address, u32 *value, b
 	if (!amd_roots)
 		return err;
 
-	root = amd_roots[node];
+	__unsafe {
+		root = ((struct pci_dev *__safec_nullable *__unsafe_indexable)amd_roots)[node];
+	}
 	if (!root)
 		return err;
 
@@ -141,7 +143,7 @@ int __must_check amd_smn_hsmp_rdwr(u16 node, u32 address, u32 *value, bool write
 }
 EXPORT_SYMBOL_GPL(amd_smn_hsmp_rdwr);
 
-static struct dentry *debugfs_dir;
+static struct dentry *__safec_nullable debugfs_dir;
 static u16 debug_node;
 static u32 debug_address;
 
@@ -222,7 +224,7 @@ DEFINE_SHOW_STORE_ATTRIBUTE(smn_node);
 DEFINE_SHOW_STORE_ATTRIBUTE(smn_address);
 DEFINE_SHOW_STORE_ATTRIBUTE(smn_value);
 
-static struct pci_dev *get_next_root(struct pci_dev *root)
+static struct pci_dev *__safec_nullable get_next_root(struct pci_dev *__safec_nullable root)
 {
 	while ((root = pci_get_class(PCI_CLASS_BRIDGE_HOST << 8, root))) {
 		/* Root device is Device 0 Function 0. */
@@ -263,7 +265,9 @@ static int __init amd_smn_init(void)
 
 	num_roots = 0;
 	while ((root = get_next_root(root))) {
-		pci_dbg(root, "Reserving PCI config space\n");
+		struct pci_dev *r = root;
+
+		pci_dbg(r, "Reserving PCI config space\n");
 
 		/*
 		 * There are a few SMN index/data pairs and other registers
@@ -271,9 +275,11 @@ static int __init amd_smn_init(void)
 		 * entire PCI config space for simplicity rather than covering
 		 * specific registers piecemeal.
 		 */
-		if (!pci_request_config_region_exclusive(root, 0, PCI_CFG_SPACE_SIZE, NULL)) {
-			pci_err(root, "Failed to reserve config space\n");
-			return -EEXIST;
+		__unsafe {
+			if (!pci_request_config_region_exclusive(r, 0, PCI_CFG_SPACE_SIZE, NULL)) {
+				pci_err(r, "Failed to reserve config space\n");
+				return -EEXIST;
+			}
 		}
 
 		num_roots++;
@@ -304,11 +310,14 @@ static int __init amd_smn_init(void)
 			continue;
 
 		pci_dbg(root, "is root for AMD node %u\n", node);
-		amd_roots[node++] = pci_dev_get(root);
+		__unsafe {
+			((struct pci_dev *__safec_nullable *__unsafe_indexable)amd_roots)[node++] =
+				pci_dev_get(root);
+		}
 	}
 
 	if (enable_dfs) {
-		debugfs_dir = debugfs_create_dir("amd_smn", arch_debugfs_dir);
+		__unsafe { debugfs_dir = debugfs_create_dir("amd_smn", arch_debugfs_dir); }
 
 		debugfs_create_file("node",	0600, debugfs_dir, NULL, &smn_node_fops);
 		debugfs_create_file("address",	0600, debugfs_dir, NULL, &smn_address_fops);

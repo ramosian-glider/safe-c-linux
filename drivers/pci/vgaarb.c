@@ -51,8 +51,8 @@ struct vga_device {
 	unsigned int mem_norm_cnt;	/* normal MEM count */
 	bool bridge_has_one_vga;
 	bool is_firmware_default;	/* device selected by firmware */
-	unsigned int (*set_decode)(void *data, bool decode);
-	void *set_decode_data;
+	unsigned int (*__safec_nullable set_decode)(void *__safec_nullable data, bool decode);
+	void *__safec_nullable set_decode_data;
 };
 
 static LIST_HEAD(vga_list);
@@ -78,21 +78,25 @@ static const char *vga_iostate_to_str(unsigned int iostate)
 
 static int vga_str_to_iostate(char *buf, int str_size, unsigned int *io_state)
 {
+	const char *__null_terminated s;
+
+	__unsafe { s = __unsafe_forge_null_terminated(const char *, buf); }
+
 	/*
 	 * In theory, we could hand out locks on IO and MEM separately to
 	 * userspace, but this can cause deadlocks.
 	 */
-	if (strncmp(buf, "none", 4) == 0) {
+	if (strncmp(s, "none", 4) == 0) {
 		*io_state = VGA_RSRC_NONE;
 		return 1;
 	}
 
 	/* XXX We're not checking the str_size! */
-	if (strncmp(buf, "io+mem", 6) == 0)
+	if (strncmp(s, "io+mem", 6) == 0)
 		goto both;
-	else if (strncmp(buf, "io", 2) == 0)
+	else if (strncmp(s, "io", 2) == 0)
 		goto both;
-	else if (strncmp(buf, "mem", 3) == 0)
+	else if (strncmp(s, "mem", 3) == 0)
 		goto both;
 	return 0;
 both:
@@ -101,10 +105,10 @@ both:
 }
 
 /* This is only used as a cookie, it should not be dereferenced */
-static struct pci_dev *vga_default;
+static struct pci_dev *__safec_nullable vga_default;
 
 /* Find somebody in our list */
-static struct vga_device *vgadev_find(struct pci_dev *pdev)
+static struct vga_device *__safec_nullable vgadev_find(struct pci_dev *pdev)
 {
 	struct vga_device *vgadev;
 
@@ -130,19 +134,20 @@ static struct vga_device *vgadev_find(struct pci_dev *pdev)
  * not, then I suppose it's a matter of having the proper arch hook telling
  * us about it, so we basically never allow anybody to succeed a vga_get().
  */
-struct pci_dev *vga_default_device(void)
+struct pci_dev *__safec_nullable vga_default_device(void)
 {
 	return vga_default;
 }
 EXPORT_SYMBOL_GPL(vga_default_device);
 
-void vga_set_default_device(struct pci_dev *pdev)
+void vga_set_default_device(struct pci_dev *__safec_nullable pdev)
 {
 	if (vga_default == pdev)
 		return;
 
-	pci_dev_put(vga_default);
-	vga_default = pci_dev_get(pdev);
+	if (vga_default)
+		pci_dev_put(vga_default);
+	vga_default = pdev ? pci_dev_get(pdev) : NULL;
 }
 
 /**
@@ -208,7 +213,7 @@ static void vga_check_first_use(void)
 	}
 }
 
-static struct vga_device *__vga_tryget(struct vga_device *vgadev,
+static struct vga_device *__safec_nullable __vga_tryget(struct vga_device *vgadev,
 				       unsigned int rsrc)
 {
 	struct device *dev = &vgadev->pdev->dev;
@@ -310,8 +315,12 @@ static struct vga_device *__vga_tryget(struct vga_device *vgadev,
 			flags |= PCI_VGA_STATE_CHANGE_BRIDGE;
 
 		err = pci_set_vga_state(conflict->pdev, false, pci_bits, flags);
-		if (err)
-			return ERR_PTR(err);
+		if (err) {
+			struct vga_device *__single errp;
+
+			__unsafe { errp = ERR_PTR(err); }
+			return errp;
+		}
 		conflict->owns &= ~match;
 
 		/* If we disabled normal decoding, reflect it in owns */
@@ -342,8 +351,12 @@ enable_them:
 		flags |= PCI_VGA_STATE_CHANGE_BRIDGE;
 
 	err = pci_set_vga_state(vgadev->pdev, true, pci_bits, flags);
-	if (err)
-		return ERR_PTR(err);
+	if (err) {
+		struct vga_device *__single errp;
+
+		__unsafe { errp = ERR_PTR(err); }
+		return errp;
+	}
 
 	vgadev->owns |= wants;
 lock_them:
@@ -588,7 +601,8 @@ static bool vga_arb_integrated_gpu(struct device *dev)
  */
 static bool vga_is_boot_device(struct vga_device *vgadev)
 {
-	struct vga_device *boot_vga = vgadev_find(vga_default_device());
+	struct pci_dev *def = vga_default_device();
+	struct vga_device *boot_vga = def ? vgadev_find(def) : NULL;
 	struct pci_dev *pdev = vgadev->pdev;
 	u16 cmd, boot_cmd;
 
@@ -795,9 +809,11 @@ static bool vga_arbiter_add_pci_device(struct pci_dev *pdev)
 	}
 
 	if (vga_is_boot_device(vgadev)) {
+		const char *override = vga_default_device() ?
+			" (overriding previous)" : "";
+
 		vgaarb_info(&pdev->dev, "setting as boot VGA device%s\n",
-			    vga_default_device() ?
-			    " (overriding previous)" : "");
+			    override);
 		vga_set_default_device(pdev);
 	}
 
@@ -958,8 +974,8 @@ EXPORT_SYMBOL(vga_set_legacy_decoding);
  * Returns: 0 on success, -ENODEV on failure
  */
 int vga_client_register(struct pci_dev *pdev,
-		unsigned int (*set_decode)(void *data, bool decode),
-		void *data)
+		unsigned int (*__safec_nullable set_decode)(void *__safec_nullable data, bool decode),
+		void *__safec_nullable data)
 {
 	unsigned long flags;
 	struct vga_device *vgadev;
@@ -1035,14 +1051,14 @@ EXPORT_SYMBOL(vga_client_register);
 
 /* Each user has an array of these, tracking which cards have locks */
 struct vga_arb_user_card {
-	struct pci_dev *pdev;
+	struct pci_dev *__safec_nullable pdev;
 	unsigned int mem_cnt;
 	unsigned int io_cnt;
 };
 
 struct vga_arb_private {
 	struct list_head list;
-	struct pci_dev *target;
+	struct pci_dev *__safec_nullable target;
 	struct vga_arb_user_card cards[MAX_USER_CARDS];
 	spinlock_t lock;
 };
@@ -1061,7 +1077,10 @@ static int vga_pci_str_to_vars(char *buf, int count, unsigned int *domain,
 	int n;
 	unsigned int slot, func;
 
-	n = sscanf(buf, "PCI:%x:%x:%x.%x", domain, bus, &slot, &func);
+	__unsafe {
+		n = sscanf(__unsafe_forge_null_terminated(const char *, buf),
+			   "PCI:%x:%x:%x.%x", domain, bus, &slot, &func);
+	}
 	if (n != 4)
 		return 0;
 
@@ -1073,13 +1092,16 @@ static int vga_pci_str_to_vars(char *buf, int count, unsigned int *domain,
 static ssize_t vga_arb_read(struct file *file, char __user *buf,
 			    size_t count, loff_t *ppos)
 {
-	struct vga_arb_private *priv = file->private_data;
+	struct vga_arb_private *__single priv;
 	struct vga_device *vgadev;
 	struct pci_dev *pdev;
 	unsigned long flags;
 	size_t len;
 	int rc;
 	char *lbuf;
+	bool invalid_card;
+
+	__unsafe { priv = file->private_data; }
 
 	lbuf = kmalloc(1024, GFP_KERNEL);
 	if (lbuf == NULL)
@@ -1090,7 +1112,8 @@ static ssize_t vga_arb_read(struct file *file, char __user *buf,
 
 	/* If we are targeting the default, use it */
 	pdev = priv->target;
-	if (pdev == NULL || pdev == PCI_INVALID_CARD) {
+	__unsafe { invalid_card = (pdev == PCI_INVALID_CARD); }
+	if (pdev == NULL || invalid_card) {
 		spin_unlock_irqrestore(&vga_lock, flags);
 		len = sprintf(lbuf, "invalid");
 		goto done;
@@ -1137,7 +1160,7 @@ done:
 static ssize_t vga_arb_write(struct file *file, const char __user *buf,
 			     size_t count, loff_t *ppos)
 {
-	struct vga_arb_private *priv = file->private_data;
+	struct vga_arb_private *__single priv;
 	struct vga_arb_user_card *uc = NULL;
 	struct pci_dev *pdev;
 
@@ -1149,10 +1172,14 @@ static ssize_t vga_arb_write(struct file *file, const char __user *buf,
 	int err;
 	int ret_val;
 	int i;
+	const void __user *__bidi_indexable ubuf;
+
+	__unsafe { priv = file->private_data; }
 
 	if (count >= sizeof(kbuf))
 		return -EINVAL;
-	if (copy_from_user(kbuf, buf, count))
+	__unsafe { ubuf = __unsafe_forge_bidi_indexable(const void __user *, buf, count); }
+	if (copy_from_user(kbuf, ubuf, count))
 		return -EFAULT;
 	curr_pos = kbuf;
 	kbuf[count] = '\0';
@@ -1302,9 +1329,11 @@ static ssize_t vga_arb_write(struct file *file, const char __user *buf,
 		remaining -= 7;
 		pr_debug("client 0x%p called 'target'\n", priv);
 		/* If target is default */
-		if (!strncmp(curr_pos, "default", 7))
-			pdev = pci_dev_get(vga_default_device());
-		else {
+		if (!strncmp(curr_pos, "default", 7)) {
+			struct pci_dev *def = vga_default_device();
+
+			pdev = def ? pci_dev_get(def) : NULL;
+		} else {
 			if (!vga_pci_str_to_vars(curr_pos, remaining,
 						 &domain, &bus, &devfn)) {
 				ret_val = -EPROTO;
@@ -1324,6 +1353,10 @@ static ssize_t vga_arb_write(struct file *file, const char __user *buf,
 				pdev);
 		}
 
+		if (!pdev) {
+			ret_val = -ENODEV;
+			goto done;
+		}
 		vgadev = vgadev_find(pdev);
 		pr_debug("vgadev %p\n", vgadev);
 		if (vgadev == NULL) {
@@ -1406,7 +1439,7 @@ static int vga_arb_open(struct inode *inode, struct file *file)
 	if (priv == NULL)
 		return -ENOMEM;
 	spin_lock_init(&priv->lock);
-	file->private_data = priv;
+	__unsafe { file->private_data = priv; }
 
 	spin_lock_irqsave(&vga_user_lock, flags);
 	list_add(&priv->list, &vga_user_list);
@@ -1423,10 +1456,12 @@ static int vga_arb_open(struct inode *inode, struct file *file)
 
 static int vga_arb_release(struct inode *inode, struct file *file)
 {
-	struct vga_arb_private *priv = file->private_data;
+	struct vga_arb_private *__single priv;
 	struct vga_arb_user_card *uc;
 	unsigned long flags;
 	int i;
+
+	__unsafe { priv = file->private_data; }
 
 	pr_debug("%s\n", __func__);
 
@@ -1480,9 +1515,12 @@ static void vga_arbiter_notify_clients(void)
 static int pci_notify(struct notifier_block *nb, unsigned long action,
 		      void *data)
 {
-	struct device *dev = data;
-	struct pci_dev *pdev = to_pci_dev(dev);
+	struct device *__single dev;
+	struct pci_dev *pdev;
 	bool notify = false;
+
+	__unsafe { dev = data; }
+	pdev = to_pci_dev(dev);
 
 	vgaarb_dbg(dev, "%s\n", __func__);
 

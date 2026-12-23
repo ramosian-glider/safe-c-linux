@@ -123,7 +123,7 @@ extern void ct_idle_exit(void);
  *
  * No ordering, as we are sampling CPU-local information.
  */
-static __always_inline bool rcu_is_watching_curr_cpu(void)
+__unsafe static __always_inline bool rcu_is_watching_curr_cpu(void)
 {
 	return raw_atomic_read(this_cpu_ptr(&context_tracking.state)) & CT_RCU_WATCHING;
 }
@@ -132,7 +132,7 @@ static __always_inline bool rcu_is_watching_curr_cpu(void)
  * Increment the current CPU's context_tracking structure's ->state field
  * with ordering.  Return the new value.
  */
-static __always_inline unsigned long ct_state_inc(int incby)
+__unsafe static __always_inline unsigned long ct_state_inc(int incby)
 {
 	return raw_atomic_add_return(incby, this_cpu_ptr(&context_tracking.state));
 }

@@ -169,7 +169,7 @@ struct inet6_cork {
 struct inet_cork {
 	unsigned int		flags;
 	__be32			addr;
-	struct ip_options	*_Unchecked opt;
+	struct ip_options	*_Unchecked __safec_nullable opt;
 	unsigned int		fragsize;
 	int			length; /* Total length of all frames */
 	struct dst_entry	*_Unchecked dst;
@@ -232,7 +232,7 @@ struct inet_sock {
 	__be32			inet_saddr;
 	__s16			uc_ttl;
 	__be16			inet_sport;
-	struct ip_options_rcu __rcu	*_Unchecked inet_opt;
+	struct ip_options_rcu __rcu	*_Unchecked __safec_nullable inet_opt;
 	atomic_t		inet_id;
 
 	__u8			tos;

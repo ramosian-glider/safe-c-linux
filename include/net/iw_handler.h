@@ -465,14 +465,14 @@ static inline int iwe_stream_event_len_adjust(struct iw_request_info *info,
 char *iwe_stream_add_event(struct iw_request_info *info, char *stream,
 			   char *ends, struct iw_event *iwe, int event_len);
 
-static inline char *
+__unsafe static inline char *
 iwe_stream_add_event_check(struct iw_request_info *info, char *stream,
 			   char *ends, struct iw_event *iwe, int event_len)
 {
 	char *res = iwe_stream_add_event(info, stream, ends, iwe, event_len);
 
 	if (res == stream)
-		return ERR_PTR(-E2BIG);
+		return __unsafe_forge_single(char *, ERR_PTR(-E2BIG));
 	return res;
 }
 
@@ -484,14 +484,14 @@ iwe_stream_add_event_check(struct iw_request_info *info, char *stream,
 char *iwe_stream_add_point(struct iw_request_info *info, char *stream,
 			   char *ends, struct iw_event *iwe, char *extra);
 
-static inline char *
+__unsafe static inline char *
 iwe_stream_add_point_check(struct iw_request_info *info, char *stream,
 			   char *ends, struct iw_event *iwe, char *extra)
 {
 	char *res = iwe_stream_add_point(info, stream, ends, iwe, extra);
 
 	if (res == stream)
-		return ERR_PTR(-E2BIG);
+		return __unsafe_forge_single(char *, ERR_PTR(-E2BIG));
 	return res;
 }
 

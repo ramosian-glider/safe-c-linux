@@ -177,9 +177,43 @@ static int mincore_hugetlb(pte_t *pte, unsigned long hmask, unsigned long addr,
 	return 0;
 }
 
+__unsafe static __always_inline struct swap_info_struct *_Static __safec_nullable
+__mincore_get_swap_device(softleaf_t entry)
+{
+#ifdef CONFIG_SWAP
+	return __unsafe_forge_single(struct swap_info_struct *,
+				     get_swap_device(entry));
+#else
+	(void)entry;
+	return NULL;
+#endif
+}
+
+__unsafe static __always_inline void
+__mincore_put_swap_device(struct swap_info_struct *si)
+{
+#ifdef CONFIG_SWAP
+	put_swap_device(si);
+#else
+	(void)si;
+#endif
+}
+
+__unsafe static __always_inline struct folio *_Static __safec_nullable
+__mincore_swap_cache_get_folio(softleaf_t entry)
+{
+#ifdef CONFIG_SWAP
+	return __unsafe_forge_single(struct folio *,
+				     swap_cache_get_folio(entry));
+#else
+	(void)entry;
+	return NULL;
+#endif
+}
+
 static unsigned char mincore_swap(swp_entry_t entry, bool shmem)
 {
-	struct swap_info_struct *si;
+	struct swap_info_struct *si = NULL;
 	struct folio *folio = NULL;
 	unsigned char present = 0;
 
@@ -202,13 +236,13 @@ static unsigned char mincore_swap(swp_entry_t entry, bool shmem)
 	 * device is stable, avoid touching the si for better performance.
 	 */
 	if (shmem) {
-		si = get_swap_device(entry);
+		si = __mincore_get_swap_device(entry);
 		if (IS_ERR_OR_NULL(si))
 			return 0;
 	}
-	folio = swap_cache_get_folio(entry);
-	if (shmem)
-		put_swap_device(si);
+	folio = __mincore_swap_cache_get_folio(entry);
+	if (shmem && si)
+		__mincore_put_swap_device(si);
 	if (folio) {
 		present = folio_test_uptodate(folio);
 		folio_put(folio);

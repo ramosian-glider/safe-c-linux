@@ -621,7 +621,11 @@ DEFINE_IDTENTRY_SYSVEC(sysvec_posted_msi_notification)
 
 #ifdef CONFIG_HOTPLUG_CPU
 /* A cpu has been removed from cpu_online_mask.  Reset irq affinities. */
-void fixup_irqs(void)
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+#endif
+__unsafe void fixup_irqs(void)
 {
 	unsigned int vector;
 	struct irq_desc *desc;
@@ -647,25 +651,33 @@ void fixup_irqs(void)
 	 * nothing else will touch it.
 	 */
 	for (vector = FIRST_EXTERNAL_VECTOR; vector < NR_VECTORS; vector++) {
-		if (IS_ERR_OR_NULL(__this_cpu_read(vector_irq[vector])))
+		struct irq_desc *vec_desc;
+
+		__unsafe { vec_desc = __this_cpu_read(vector_irq[vector]); }
+		if (IS_ERR_OR_NULL(vec_desc))
 			continue;
 
 		if (is_vector_pending(vector)) {
-			desc = __this_cpu_read(vector_irq[vector]);
+			desc = vec_desc;
 
 			raw_spin_lock(&desc->lock);
 			data = irq_desc_get_irq_data(desc);
 			chip = irq_data_get_irq_chip(data);
 			if (chip->irq_retrigger) {
 				chip->irq_retrigger(data);
-				__this_cpu_write(vector_irq[vector], VECTOR_RETRIGGERED);
+				__unsafe { __this_cpu_write(vector_irq[vector], VECTOR_RETRIGGERED); }
 			}
 			raw_spin_unlock(&desc->lock);
 		}
-		if (__this_cpu_read(vector_irq[vector]) != VECTOR_RETRIGGERED)
-			__this_cpu_write(vector_irq[vector], VECTOR_UNUSED);
+		__unsafe {
+			if (__this_cpu_read(vector_irq[vector]) != VECTOR_RETRIGGERED)
+				__this_cpu_write(vector_irq[vector], VECTOR_UNUSED);
+		}
 	}
 }
+#ifdef __SAFE_C__
+#pragma clang diagnostic pop
+#endif
 #endif
 
 #ifdef CONFIG_X86_THERMAL_VECTOR

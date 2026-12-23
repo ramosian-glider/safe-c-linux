@@ -131,11 +131,31 @@ static __be32 jbd2_superblock_csum(journal_superblock_t *sb)
  * Helper function used to manage commit timeouts
  */
 
+static inline struct task_struct *__safec_nullable safec_j_task(const journal_t *journal)
+{
+#ifdef __SAFE_C__
+	__unsafe { return journal->j_task; }
+#else
+	return journal->j_task;
+#endif
+}
+
+static inline transaction_t *__safec_nullable safec_j_running(const journal_t *journal)
+{
+#ifdef __SAFE_C__
+	__unsafe { return journal->j_running_transaction; }
+#else
+	return journal->j_running_transaction;
+#endif
+}
+
 static void commit_timeout(struct timer_list *t)
 {
 	journal_t *journal = timer_container_of(journal, t, j_commit_timer);
+	struct task_struct *__safec_nullable task = safec_j_task(journal);
 
-	wake_up_process(journal->j_task);
+	if (task)
+		wake_up_process(task);
 }
 
 /*
@@ -158,7 +178,11 @@ static void commit_timeout(struct timer_list *t)
 
 static int kjournald2(void *arg)
 {
-	journal_t *journal = arg;
+	journal_t *journal;
+
+	__unsafe {
+		journal = __unsafe_forge_single(journal_t *, arg);
+	}
 	transaction_t *transaction;
 
 	/*
@@ -222,7 +246,7 @@ loop:
 
 		prepare_to_wait(&journal->j_wait_commit, &wait,
 				TASK_INTERRUPTIBLE);
-		transaction = journal->j_running_transaction;
+		transaction = safec_j_running(journal);
 		if (transaction == NULL ||
 		    time_before(jiffies, transaction->t_expires)) {
 			write_unlock(&journal->j_state_lock);
@@ -237,7 +261,7 @@ loop:
 	/*
 	 * Were we woken up by a commit wakeup event?
 	 */
-	transaction = journal->j_running_transaction;
+	transaction = safec_j_running(journal);
 	if (transaction && time_after_eq(jiffies, transaction->t_expires)) {
 		journal->j_commit_request = transaction->t_tid;
 		jbd2_debug(1, "woke because of timeout\n");
@@ -246,7 +270,9 @@ loop:
 
 end_loop:
 	timer_delete_sync(&journal->j_commit_timer);
-	journal->j_task = NULL;
+	__unsafe {
+		journal->j_task = NULL;
+	}
 	wake_up(&journal->j_wait_done_commit);
 	jbd2_debug(1, "Journal thread exiting.\n");
 	write_unlock(&journal->j_state_lock);
@@ -257,12 +283,14 @@ static int jbd2_journal_start_thread(journal_t *journal)
 {
 	struct task_struct *t;
 
-	t = kthread_run(kjournald2, journal, "jbd2/%s",
-			journal->j_devname);
+	__unsafe {
+		t = kthread_run(kjournald2, journal, "jbd2/%s",
+				journal->j_devname);
+	}
 	if (IS_ERR(t))
 		return PTR_ERR(t);
 
-	wait_event(journal->j_wait_done_commit, journal->j_task != NULL);
+	wait_event(journal->j_wait_done_commit, safec_j_task(journal) != NULL);
 	return 0;
 }
 
@@ -271,10 +299,10 @@ static void journal_kill_thread(journal_t *journal)
 	write_lock(&journal->j_state_lock);
 	journal->j_flags |= JBD2_UNMOUNT;
 
-	while (journal->j_task) {
+	while (safec_j_task(journal)) {
 		write_unlock(&journal->j_state_lock);
 		wake_up(&journal->j_wait_commit);
-		wait_event(journal->j_wait_done_commit, journal->j_task == NULL);
+		wait_event(journal->j_wait_done_commit, safec_j_task(journal) == NULL);
 		write_lock(&journal->j_state_lock);
 	}
 	write_unlock(&journal->j_state_lock);
@@ -282,12 +310,17 @@ static void journal_kill_thread(journal_t *journal)
 
 static inline bool jbd2_data_needs_escaping(char *data)
 {
-	return *((__be32 *)data) == cpu_to_be32(JBD2_MAGIC_NUMBER);
+	__unsafe {
+		return *__unsafe_forge_single(__be32 *, data) ==
+			cpu_to_be32(JBD2_MAGIC_NUMBER);
+	}
 }
 
 static inline void jbd2_data_do_escape(char *data)
 {
-	*((unsigned int *)data) = 0;
+	__unsafe {
+		*__unsafe_forge_single(unsigned int *, data) = 0;
+	}
 }
 
 /*
@@ -360,18 +393,23 @@ int jbd2_journal_write_metadata_buffer(transaction_t *transaction,
 	 * If a new transaction has already done a buffer copy-out, then
 	 * we use that version of the data for the commit.
 	 */
-	if (jh_in->b_frozen_data) {
-		do_escape = jbd2_data_needs_escaping(jh_in->b_frozen_data);
+	char *__safec_nullable fd = jh_in->b_frozen_data;
+
+	if (fd) {
+		do_escape = jbd2_data_needs_escaping(fd);
 		if (do_escape)
-			jbd2_data_do_escape(jh_in->b_frozen_data);
-		new_bh->b_data = jh_in->b_frozen_data;
+			jbd2_data_do_escape(fd);
+		new_bh->b_data = fd;
 	} else {
 		struct folio *folio = bh_in->b_folio;
 		unsigned int offset = offset_in_folio(folio, bh_in->b_data);
 		char *tmp;
 		char *mapped_data;
 
-		mapped_data = kmap_local_folio(folio, offset);
+		__unsafe {
+			mapped_data = __unsafe_forge_single(char *,
+					kmap_local_folio(folio, offset));
+		}
 		/*
 		 * Fire data frozen trigger if data already wasn't frozen. Do
 		 * this before checking for escaping, as the trigger may modify
@@ -408,15 +446,20 @@ int jbd2_journal_write_metadata_buffer(transaction_t *transaction,
 		jh_in->b_frozen_triggers = jh_in->b_triggers;
 
 copy_done:
-		jbd2_data_do_escape(jh_in->b_frozen_data);
-		new_bh->b_data = jh_in->b_frozen_data;
+		fd = jh_in->b_frozen_data;
+		if (fd) {
+			jbd2_data_do_escape(fd);
+			new_bh->b_data = fd;
+		}
 	}
 
 escape_done:
 	new_bh->b_size = bh_in->b_size;
 	new_bh->b_bdev = journal->j_dev;
 	new_bh->b_blocknr = blocknr;
-	new_bh->b_private = bh_in;
+	__unsafe {
+		new_bh->b_private = bh_in;
+	}
 	set_buffer_mapped(new_bh);
 	set_buffer_dirty(new_bh);
 
@@ -844,12 +887,13 @@ int jbd2_journal_next_log_block(journal_t *journal, unsigned long long *retp)
 }
 
 /* Map one fast commit buffer for use by the file system */
-int jbd2_fc_get_buf(journal_t *journal, struct buffer_head **bh_out)
+__unsafe int jbd2_fc_get_buf(journal_t *journal, struct buffer_head **bh_out)
 {
 	unsigned long long pblock;
 	unsigned long blocknr;
 	int ret = 0;
 	struct buffer_head *bh;
+	struct buffer_head **__bidi_indexable fc_wbuf;
 	int fc_off;
 
 	*bh_out = NULL;
@@ -867,7 +911,10 @@ int jbd2_fc_get_buf(journal_t *journal, struct buffer_head **bh_out)
 	if (!bh)
 		return -ENOMEM;
 
-	journal->j_fc_wbuf[fc_off] = bh;
+	fc_wbuf = __unsafe_forge_bidi_indexable(struct buffer_head **,
+			journal->j_fc_wbuf,
+			(size_t)(fc_off + 1) * sizeof(*fc_wbuf));
+	fc_wbuf[fc_off] = bh;
 	journal->j_fc_off++;
 
 	*bh_out = bh;
@@ -880,19 +927,23 @@ EXPORT_SYMBOL(jbd2_fc_get_buf);
  * Wait on fast commit buffers that were allocated by jbd2_fc_get_buf
  * for completion.
  */
-int jbd2_fc_wait_bufs(journal_t *journal, int num_blks)
+__unsafe int jbd2_fc_wait_bufs(journal_t *journal, int num_blks)
 {
 	struct buffer_head *bh;
+	struct buffer_head **__bidi_indexable fc_wbuf;
 	int i, j_fc_off;
 
 	j_fc_off = journal->j_fc_off;
+	fc_wbuf = __unsafe_forge_bidi_indexable(struct buffer_head **,
+			journal->j_fc_wbuf,
+			(size_t)j_fc_off * sizeof(*fc_wbuf));
 
 	/*
 	 * Wait in reverse order to minimize chances of us being woken up before
 	 * all IOs have completed
 	 */
 	for (i = j_fc_off - 1; i >= j_fc_off - num_blks; i--) {
-		bh = journal->j_fc_wbuf[i];
+		bh = fc_wbuf[i];
 		wait_on_buffer(bh);
 		/*
 		 * Update j_fc_off so jbd2_fc_release_bufs can release remain
@@ -903,26 +954,30 @@ int jbd2_fc_wait_bufs(journal_t *journal, int num_blks)
 			return -EIO;
 		}
 		put_bh(bh);
-		journal->j_fc_wbuf[i] = NULL;
+		fc_wbuf[i] = NULL;
 	}
 
 	return 0;
 }
 EXPORT_SYMBOL(jbd2_fc_wait_bufs);
 
-void jbd2_fc_release_bufs(journal_t *journal)
+__unsafe void jbd2_fc_release_bufs(journal_t *journal)
 {
 	struct buffer_head *bh;
+	struct buffer_head **__bidi_indexable fc_wbuf;
 	int i, j_fc_off;
 
 	j_fc_off = journal->j_fc_off;
+	fc_wbuf = __unsafe_forge_bidi_indexable(struct buffer_head **,
+			journal->j_fc_wbuf,
+			(size_t)j_fc_off * sizeof(*fc_wbuf));
 
 	for (i = j_fc_off - 1; i >= 0; i--) {
-		bh = journal->j_fc_wbuf[i];
+		bh = fc_wbuf[i];
 		if (!bh)
 			break;
 		put_bh(bh);
-		journal->j_fc_wbuf[i] = NULL;
+		fc_wbuf[i] = NULL;
 	}
 }
 EXPORT_SYMBOL(jbd2_fc_release_bufs);
@@ -949,9 +1004,11 @@ int jbd2_journal_bmap(journal_t *journal, unsigned long blocknr,
 		ret = bmap(journal->j_inode, &block);
 
 		if (ret || !block) {
-			printk(KERN_ALERT "%s: journal block not found "
-					"at offset %lu on %s\n",
-			       __func__, blocknr, journal->j_devname);
+			__unsafe {
+				printk(KERN_ALERT "%s: journal block not found "
+						"at offset %lu on %s\n",
+				       __func__, blocknr, journal->j_devname);
+			}
 			jbd2_journal_abort(journal, ret ? ret : -EFSCORRUPTED);
 			err = -EIO;
 		} else {
@@ -974,7 +1031,7 @@ int jbd2_journal_bmap(journal_t *journal, unsigned long blocknr,
  * But we don't bother doing that, so there will be coherency problems with
  * mmaps of blockdevs which hold live JBD-controlled filesystems.
  */
-struct buffer_head *
+__unsafe struct buffer_head *
 jbd2_journal_get_descriptor_buffer(transaction_t *transaction, int type)
 {
 	journal_t *journal = transaction->t_journal;
@@ -993,7 +1050,15 @@ jbd2_journal_get_descriptor_buffer(transaction_t *transaction, int type)
 		return NULL;
 	atomic_dec(&transaction->t_outstanding_credits);
 	lock_buffer(bh);
+#ifdef __SAFE_C__
+	__unsafe {
+		memset(__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						     journal->j_blocksize),
+		       0, journal->j_blocksize);
+	}
+#else
 	memset(bh->b_data, 0, journal->j_blocksize);
+#endif
 	header = (journal_header_t *)bh->b_data;
 	header->h_magic = cpu_to_be32(JBD2_MAGIC_NUMBER);
 	header->h_blocktype = cpu_to_be32(type);
@@ -1012,8 +1077,13 @@ void jbd2_descriptor_block_csum_set(journal_t *j, struct buffer_head *bh)
 	if (!jbd2_journal_has_csum_v2or3(j))
 		return;
 
-	tail = (struct jbd2_journal_block_tail *)(bh->b_data + j->j_blocksize -
+	__unsafe {
+		tail = __unsafe_forge_single(struct jbd2_journal_block_tail *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      j->j_blocksize) +
+			j->j_blocksize -
 			sizeof(struct jbd2_journal_block_tail));
+	}
 	tail->t_checksum = 0;
 	csum = jbd2_chksum(j->j_csum_seed, bh->b_data, j->j_blocksize);
 	tail->t_checksum = cpu_to_be32(csum);
@@ -1032,7 +1102,7 @@ void jbd2_descriptor_block_csum_set(journal_t *j, struct buffer_head *bh)
 int jbd2_journal_get_log_tail(journal_t *journal, tid_t *tid,
 			      unsigned long *block)
 {
-	transaction_t *transaction;
+	transaction_t *__safec_nullable transaction;
 	int ret;
 
 	read_lock(&journal->j_state_lock);
@@ -1127,18 +1197,28 @@ struct jbd2_stats_proc_session {
 
 static void *jbd2_seq_info_start(struct seq_file *seq, loff_t *pos)
 {
-	return *pos ? NULL : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? NULL : __unsafe_forge_single(void *,
+							   SEQ_START_TOKEN);
+	}
 }
 
 static void *jbd2_seq_info_next(struct seq_file *seq, void *v, loff_t *pos)
 {
 	(*pos)++;
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 static int jbd2_seq_info_show(struct seq_file *seq, void *v)
 {
-	struct jbd2_stats_proc_session *s = seq->private;
+	struct jbd2_stats_proc_session *s;
+
+	__unsafe {
+		s = __unsafe_forge_single(struct jbd2_stats_proc_session *,
+					  seq->private);
+	}
 
 	if (v != SEQ_START_TOKEN)
 		return 0;
@@ -1186,7 +1266,11 @@ static const struct seq_operations jbd2_seq_info_ops = {
 
 static int jbd2_seq_info_open(struct inode *inode, struct file *file)
 {
-	journal_t *journal = pde_data(inode);
+	journal_t *journal;
+
+	__unsafe {
+		journal = __unsafe_forge_single(journal_t *, pde_data(inode));
+	}
 	struct jbd2_stats_proc_session *s;
 	int rc, size;
 
@@ -1206,8 +1290,13 @@ static int jbd2_seq_info_open(struct inode *inode, struct file *file)
 
 	rc = seq_open(file, &jbd2_seq_info_ops);
 	if (rc == 0) {
-		struct seq_file *m = file->private_data;
-		m->private = s;
+		struct seq_file *m;
+
+		__unsafe {
+			m = __unsafe_forge_single(struct seq_file *,
+						  file->private_data);
+			m->private = s;
+		}
 	} else {
 		kfree(s->stats);
 		kfree(s);
@@ -1218,8 +1307,15 @@ static int jbd2_seq_info_open(struct inode *inode, struct file *file)
 
 static int jbd2_seq_info_release(struct inode *inode, struct file *file)
 {
-	struct seq_file *seq = file->private_data;
-	struct jbd2_stats_proc_session *s = seq->private;
+	struct seq_file *seq;
+	struct jbd2_stats_proc_session *s;
+
+	__unsafe {
+		seq = __unsafe_forge_single(struct seq_file *,
+					    file->private_data);
+		s = __unsafe_forge_single(struct jbd2_stats_proc_session *,
+					  seq->private);
+	}
 	kfree(s->stats);
 	kfree(s);
 	return seq_release(inode, file);
@@ -1232,9 +1328,9 @@ static const struct proc_ops jbd2_info_proc_ops = {
 	.proc_release	= jbd2_seq_info_release,
 };
 
-static struct proc_dir_entry *proc_jbd2_stats;
+static struct proc_dir_entry *__safec_nullable proc_jbd2_stats;
 
-static void jbd2_stats_proc_init(journal_t *journal)
+__unsafe static void jbd2_stats_proc_init(journal_t *journal)
 {
 	journal->j_proc_entry = proc_mkdir(journal->j_devname, proc_jbd2_stats);
 	if (journal->j_proc_entry) {
@@ -1243,7 +1339,7 @@ static void jbd2_stats_proc_init(journal_t *journal)
 	}
 }
 
-static void jbd2_stats_proc_exit(journal_t *journal)
+__unsafe static void jbd2_stats_proc_exit(journal_t *journal)
 {
 	remove_proc_entry("info", journal->j_proc_entry);
 	remove_proc_entry(journal->j_devname, proc_jbd2_stats);
@@ -1270,7 +1366,12 @@ static int jbd2_min_tag_size(void)
 static unsigned long jbd2_journal_shrink_scan(struct shrinker *shrink,
 					      struct shrink_control *sc)
 {
-	journal_t *journal = shrink->private_data;
+	journal_t *journal;
+
+	__unsafe {
+		journal = __unsafe_forge_single(journal_t *,
+						shrink->private_data);
+	}
 	unsigned long nr_to_scan = sc->nr_to_scan;
 	unsigned long nr_shrunk;
 	unsigned long count;
@@ -1308,7 +1409,12 @@ static unsigned long jbd2_journal_shrink_scan(struct shrinker *shrink,
 static unsigned long jbd2_journal_shrink_count(struct shrinker *shrink,
 					       struct shrink_control *sc)
 {
-	journal_t *journal = shrink->private_data;
+	journal_t *journal;
+
+	__unsafe {
+		journal = __unsafe_forge_single(journal_t *,
+						shrink->private_data);
+	}
 	unsigned long count;
 
 	count = percpu_counter_read_positive(&journal->j_checkpoint_jh_count);
@@ -1326,7 +1432,9 @@ static void journal_fail_superblock(journal_t *journal)
 {
 	struct buffer_head *bh = journal->j_sb_buffer;
 	brelse(bh);
-	journal->j_sb_buffer = NULL;
+	__unsafe {
+		journal->j_sb_buffer = NULL;
+	}
 }
 
 /*
@@ -1484,7 +1592,7 @@ static void jbd2_journal_init_transaction_limits(journal_t *journal)
  */
 static int journal_load_superblock(journal_t *journal)
 {
-	int err;
+	int err = 0;
 	struct buffer_head *bh;
 	journal_superblock_t *sb;
 
@@ -1499,7 +1607,9 @@ static int journal_load_superblock(journal_t *journal)
 	}
 
 	journal->j_sb_buffer = bh;
-	sb = (journal_superblock_t *)bh->b_data;
+	__unsafe {
+		sb = __unsafe_forge_single(journal_superblock_t *, bh->b_data);
+	}
 	journal->j_superblock = sb;
 	err = journal_check_superblock(journal);
 	if (err) {
@@ -1544,7 +1654,7 @@ static int journal_load_superblock(journal_t *journal)
  * superblock and initialize the journal_t object.
  */
 
-static journal_t *journal_init_common(struct block_device *bdev,
+__unsafe static journal_t *journal_init_common(struct block_device *bdev,
 			struct block_device *fs_dev,
 			unsigned long long start, int len, int blocksize)
 {
@@ -1665,7 +1775,7 @@ err_cleanup:
  *  range of blocks on an arbitrary block device.
  *
  */
-journal_t *jbd2_journal_init_dev(struct block_device *bdev,
+__unsafe journal_t *jbd2_journal_init_dev(struct block_device *bdev,
 			struct block_device *fs_dev,
 			unsigned long long start, int len, int blocksize)
 {
@@ -1691,7 +1801,7 @@ journal_t *jbd2_journal_init_dev(struct block_device *bdev,
  * the journal.  The inode must exist already, must support bmap() and
  * must have all data blocks preallocated.
  */
-journal_t *jbd2_journal_init_inode(struct inode *inode)
+__unsafe journal_t *jbd2_journal_init_inode(struct inode *inode)
 {
 	journal_t *journal;
 	sector_t blocknr;
@@ -1839,9 +1949,11 @@ static int jbd2_write_superblock(journal_t *journal, blk_opf_t write_flags)
 		 * be remapped.  Nothing we can do but to retry the
 		 * write and hope for the best.
 		 */
-		printk(KERN_ERR "JBD2: previous I/O error detected "
-		       "for journal superblock update for %s.\n",
-		       journal->j_devname);
+		__unsafe {
+			printk(KERN_ERR "JBD2: previous I/O error detected "
+			       "for journal superblock update for %s.\n",
+			       journal->j_devname);
+		}
 		clear_buffer_write_io_error(bh);
 		set_buffer_uptodate(bh);
 	}
@@ -1855,8 +1967,10 @@ static int jbd2_write_superblock(journal_t *journal, blk_opf_t write_flags)
 		ret = -EIO;
 	}
 	if (ret) {
-		printk(KERN_ERR "JBD2: I/O error when updating journal superblock for %s.\n",
-				journal->j_devname);
+		__unsafe {
+			printk(KERN_ERR "JBD2: I/O error when updating journal superblock for %s.\n",
+					journal->j_devname);
+		}
 		if (!is_journal_aborted(journal))
 			jbd2_journal_abort(journal, ret);
 	}
@@ -1972,7 +2086,7 @@ static int __jbd2_journal_erase(journal_t *journal, unsigned int flags)
 {
 	int err = 0;
 	unsigned long block, log_offset; /* logical */
-	unsigned long long phys_block, block_start, block_stop; /* physical */
+	unsigned long long phys_block, block_start, block_stop = 0; /* physical */
 	loff_t byte_start, byte_stop, byte_count;
 
 	/* flags must be set to either discard or zeroout */
@@ -2099,9 +2213,11 @@ int jbd2_journal_load(journal_t *journal)
 	}
 
 	if (journal->j_failed_commit) {
-		printk(KERN_ERR "JBD2: journal transaction %u on %s "
-		       "is corrupt.\n", journal->j_failed_commit,
-		       journal->j_devname);
+		__unsafe {
+			printk(KERN_ERR "JBD2: journal transaction %u on %s "
+			       "is corrupt.\n", journal->j_failed_commit,
+			       journal->j_devname);
+		}
 		return -EFSCORRUPTED;
 	}
 	/*
@@ -2530,8 +2646,10 @@ int jbd2_journal_wipe(journal_t *journal, int write)
 	if (!journal->j_tail)
 		return 0;
 
-	printk(KERN_WARNING "JBD2: %s recovery information on journal\n",
-		write ? "Clearing" : "Ignoring");
+	__unsafe {
+		printk(KERN_WARNING "JBD2: %s recovery information on journal\n",
+			write ? "Clearing" : "Ignoring");
+	}
 
 	err = jbd2_journal_skip_recovery(journal);
 	if (write) {
@@ -2618,7 +2736,9 @@ void jbd2_journal_abort(journal_t *journal, int errno)
 	 * Mark the abort as occurred and start current running transaction
 	 * to release all journaled buffer.
 	 */
-	pr_err("Aborting journal on device %s.\n", journal->j_devname);
+	__unsafe {
+		pr_err("Aborting journal on device %s.\n", journal->j_devname);
+	}
 
 	journal->j_flags |= JBD2_ABORT;
 	journal->j_errno = errno;
@@ -2724,7 +2844,7 @@ size_t journal_tag_bytes(journal_t *journal)
 /*
  * Journal_head storage management
  */
-static struct kmem_cache *jbd2_journal_head_cache;
+static struct kmem_cache *__safec_nullable jbd2_journal_head_cache;
 #ifdef CONFIG_JBD2_DEBUG
 static atomic_t nr_journal_heads = ATOMIC_INIT(0);
 #endif
@@ -2746,7 +2866,8 @@ static int __init jbd2_journal_init_journal_head_cache(void)
 
 static void jbd2_journal_destroy_journal_head_cache(void)
 {
-	kmem_cache_destroy(jbd2_journal_head_cache);
+	if (jbd2_journal_head_cache)
+		kmem_cache_destroy(jbd2_journal_head_cache);
 	jbd2_journal_head_cache = NULL;
 }
 
@@ -2760,12 +2881,17 @@ static struct journal_head *journal_alloc_journal_head(void)
 #ifdef CONFIG_JBD2_DEBUG
 	atomic_inc(&nr_journal_heads);
 #endif
-	ret = kmem_cache_zalloc(jbd2_journal_head_cache, GFP_NOFS);
-	if (!ret) {
-		jbd2_debug(1, "out of memory for journal_head\n");
-		pr_notice_ratelimited("ENOMEM in %s, retrying.\n", __func__);
-		ret = kmem_cache_zalloc(jbd2_journal_head_cache,
-				GFP_NOFS | __GFP_NOFAIL);
+	__unsafe {
+		ret = __unsafe_forge_single(struct journal_head *,
+			kmem_cache_zalloc(jbd2_journal_head_cache, GFP_NOFS));
+		if (!ret) {
+			jbd2_debug(1, "out of memory for journal_head\n");
+			pr_notice_ratelimited("ENOMEM in %s, retrying.\n",
+					      __func__);
+			ret = __unsafe_forge_single(struct journal_head *,
+				kmem_cache_zalloc(jbd2_journal_head_cache,
+						  GFP_NOFS | __GFP_NOFAIL));
+		}
 	}
 	spin_lock_init(&ret->b_state_lock);
 	return ret;
@@ -2777,7 +2903,9 @@ static void journal_free_journal_head(struct journal_head *jh)
 	atomic_dec(&nr_journal_heads);
 	memset(jh, JBD2_POISON_FREE, sizeof(*jh));
 #endif
-	kmem_cache_free(jbd2_journal_head_cache, jh);
+	__unsafe {
+		kmem_cache_free(jbd2_journal_head_cache, jh);
+	}
 }
 
 /*
@@ -2821,7 +2949,7 @@ static void journal_free_journal_head(struct journal_head *jh)
  *
  * May sleep.
  */
-struct journal_head *jbd2_journal_add_journal_head(struct buffer_head *bh)
+__unsafe struct journal_head *jbd2_journal_add_journal_head(struct buffer_head *bh)
 {
 	struct journal_head *jh;
 	struct journal_head *new_jh = NULL;
@@ -2862,7 +2990,7 @@ repeat:
  * Grab a ref against this buffer_head's journal_head.  If it ended up not
  * having a journal_head, return NULL
  */
-struct journal_head *jbd2_journal_grab_journal_head(struct buffer_head *bh)
+__unsafe struct journal_head *jbd2_journal_grab_journal_head(struct buffer_head *bh)
 {
 	struct journal_head *jh = NULL;
 
@@ -2889,8 +3017,10 @@ static void __journal_remove_journal_head(struct buffer_head *bh)
 	BUFFER_TRACE(bh, "remove journal_head");
 
 	/* Unlink before dropping the lock */
-	bh->b_private = NULL;
-	jh->b_bh = NULL;	/* debug, really */
+	__unsafe {
+		bh->b_private = NULL;
+		jh->b_bh = NULL;	/* debug, really */
+	}
 	clear_buffer_jbd(bh);
 }
 
@@ -2934,8 +3064,10 @@ EXPORT_SYMBOL(jbd2_journal_put_journal_head);
  */
 void jbd2_journal_init_jbd_inode(struct jbd2_inode *jinode, struct inode *inode)
 {
-	jinode->i_transaction = NULL;
-	jinode->i_next_transaction = NULL;
+	__unsafe {
+		jinode->i_transaction = NULL;
+		jinode->i_next_transaction = NULL;
+	}
 	jinode->i_vfs_inode = inode;
 	jinode->i_flags = 0;
 	jinode->i_dirty_start_page = 0;
@@ -2969,7 +3101,9 @@ restart:
 
 	if (jinode->i_transaction) {
 		list_del(&jinode->i_list);
-		jinode->i_transaction = NULL;
+		__unsafe {
+			jinode->i_transaction = NULL;
+		}
 	}
 	spin_unlock(&journal->j_list_lock);
 }
@@ -2987,7 +3121,9 @@ static void __init jbd2_create_jbd_stats_proc_entry(void)
 static void __exit jbd2_remove_jbd_stats_proc_entry(void)
 {
 	if (proc_jbd2_stats)
-		remove_proc_entry(JBD2_STATS_PROC_NAME, NULL);
+		__unsafe {
+			remove_proc_entry(JBD2_STATS_PROC_NAME, NULL);
+		}
 }
 
 #else
@@ -2997,7 +3133,8 @@ static void __exit jbd2_remove_jbd_stats_proc_entry(void)
 
 #endif
 
-struct kmem_cache *jbd2_handle_cache, *jbd2_inode_cache;
+__unsafe struct kmem_cache *__safec_nullable jbd2_handle_cache,
+			    *__safec_nullable jbd2_inode_cache;
 
 static int __init jbd2_journal_init_inode_cache(void)
 {
@@ -3023,14 +3160,18 @@ static int __init jbd2_journal_init_handle_cache(void)
 
 static void jbd2_journal_destroy_inode_cache(void)
 {
-	kmem_cache_destroy(jbd2_inode_cache);
-	jbd2_inode_cache = NULL;
+	__unsafe {
+		kmem_cache_destroy(jbd2_inode_cache);
+		jbd2_inode_cache = NULL;
+	}
 }
 
 static void jbd2_journal_destroy_handle_cache(void)
 {
-	kmem_cache_destroy(jbd2_handle_cache);
-	jbd2_handle_cache = NULL;
+	__unsafe {
+		kmem_cache_destroy(jbd2_handle_cache);
+		jbd2_handle_cache = NULL;
+	}
 }
 
 /*

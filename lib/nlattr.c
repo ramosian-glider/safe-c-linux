@@ -66,7 +66,9 @@ static int __nla_validate_parse(const struct nlattr *head, int len, int maxtype,
 static int validate_nla_bitfield32(const struct nlattr *nla,
 				   const u32 valid_flags_mask)
 {
-	const struct nla_bitfield32 *bf = nla_data(nla);
+	const struct nla_bitfield32 *__single bf;
+
+	__unsafe { bf = nla_data(nla); }
 
 	if (!valid_flags_mask)
 		return -EINVAL;
@@ -106,9 +108,11 @@ static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 			return -ERANGE;
 		}
 
-		ret = __nla_validate_parse(nla_data(entry), nla_len(entry),
-					   maxtype, policy, validate, extack,
-					   NULL, depth + 1);
+		__unsafe {
+			ret = __nla_validate_parse(nla_data(entry), nla_len(entry),
+						   maxtype, policy, validate, extack,
+						   NULL, depth + 1);
+		}
 		if (ret < 0)
 			return ret;
 	}
@@ -154,7 +158,7 @@ void nla_get_range_unsigned(const struct nla_policy *pt,
 		range->max = pt->max;
 		break;
 	case NLA_VALIDATE_RANGE_PTR:
-		*range = *pt->range;
+		__unsafe { *range = *pt->range; }
 		break;
 	case NLA_VALIDATE_MIN:
 		range->min = pt->min;
@@ -211,8 +215,10 @@ static int nla_validate_range_unsigned(const struct nla_policy *pt,
 
 	if (pt->validation_type == NLA_VALIDATE_RANGE_WARN_TOO_LONG &&
 	    pt->type == NLA_BINARY && value > range.max) {
-		pr_warn_ratelimited("netlink: '%s': attribute type %d has an invalid length.\n",
-				    current->comm, pt->type);
+		__unsafe {
+			pr_warn_ratelimited("netlink: '%s': attribute type %d has an invalid length.\n",
+					    current->comm, pt->type);
+		}
 		if (validate & NL_VALIDATE_STRICT_ATTRS) {
 			NL_SET_ERR_MSG_ATTR_POL(extack, nla, pt,
 						"invalid attribute length");
@@ -271,7 +277,7 @@ void nla_get_range_signed(const struct nla_policy *pt,
 		range->max = pt->max;
 		break;
 	case NLA_VALIDATE_RANGE_PTR:
-		*range = *pt->range_signed;
+		__unsafe { *range = *pt->range_signed; }
 		break;
 	case NLA_VALIDATE_MIN:
 		range->min = pt->min;
@@ -406,13 +412,15 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 		return 0;
 
 	type = array_index_nospec(type, maxtype + 1);
-	pt = &policy[type];
+	__unsafe { pt = __unsafe_forge_single(const struct nla_policy *, (const struct nla_policy *__unsafe_indexable)policy + type); }
 
 	BUG_ON(pt->type > NLA_TYPE_MAX);
 
 	if (nla_attr_len[pt->type] && attrlen != nla_attr_len[pt->type]) {
-		pr_warn_ratelimited("netlink: '%s': attribute type %d has an invalid length.\n",
-				    current->comm, type);
+		__unsafe {
+			pr_warn_ratelimited("netlink: '%s': attribute type %d has an invalid length.\n",
+					    current->comm, type);
+		}
 		if (validate & NL_VALIDATE_STRICT_ATTRS) {
 			NL_SET_ERR_MSG_ATTR_POL(extack, nla, pt,
 						"invalid attribute length");
@@ -437,10 +445,12 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 
 	switch (pt->type) {
 	case NLA_REJECT:
-		if (extack && pt->reject_message) {
-			NL_SET_BAD_ATTR(extack, nla);
-			extack->_msg = pt->reject_message;
-			return -EINVAL;
+		__unsafe {
+			if (extack && pt->reject_message) {
+				NL_SET_BAD_ATTR(extack, nla);
+				extack->_msg = pt->reject_message;
+				return -EINVAL;
+			}
 		}
 		err = -EINVAL;
 		goto out_err;
@@ -485,10 +495,14 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 			goto out_err;
 
 		if (pt->len) {
-			char *buf = nla_data(nla);
+			char *__unsafe_indexable buf;
 
-			if (buf[attrlen - 1] == '\0')
-				attrlen--;
+			__unsafe { buf = nla_data(nla); }
+
+			__unsafe {
+				if (buf[attrlen - 1] == '\0')
+					attrlen--;
+			}
 
 			if (attrlen > pt->len)
 				goto out_err;
@@ -508,17 +522,19 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 			break;
 		if (attrlen < NLA_HDRLEN)
 			goto out_err;
-		if (pt->nested_policy) {
-			err = __nla_validate_parse(nla_data(nla), nla_len(nla),
-						   pt->len, pt->nested_policy,
-						   validate, extack, NULL,
-						   depth + 1);
-			if (err < 0) {
-				/*
-				 * return directly to preserve the inner
-				 * error message/attribute pointer
-				 */
-				return err;
+		__unsafe {
+			if (pt->nested_policy) {
+				err = __nla_validate_parse(nla_data(nla), nla_len(nla),
+							   pt->len, pt->nested_policy,
+							   validate, extack, NULL,
+							   depth + 1);
+				if (err < 0) {
+					/*
+					 * return directly to preserve the inner
+					 * error message/attribute pointer
+					 */
+					return err;
+				}
 			}
 		}
 		break;
@@ -530,18 +546,20 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 			break;
 		if (attrlen < NLA_HDRLEN)
 			goto out_err;
-		if (pt->nested_policy) {
-			int err;
+		__unsafe {
+			if (pt->nested_policy) {
+				int err;
 
-			err = nla_validate_array(nla_data(nla), nla_len(nla),
-						 pt->len, pt->nested_policy,
-						 extack, validate, depth);
-			if (err < 0) {
-				/*
-				 * return directly to preserve the inner
-				 * error message/attribute pointer
-				 */
-				return err;
+				err = nla_validate_array(nla_data(nla), nla_len(nla),
+							 pt->len, pt->nested_policy,
+							 extack, validate, depth);
+				if (err < 0) {
+					/*
+					 * return directly to preserve the inner
+					 * error message/attribute pointer
+					 */
+					return err;
+				}
 			}
 		}
 		break;
@@ -586,10 +604,12 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 			return err;
 		break;
 	case NLA_VALIDATE_FUNCTION:
-		if (pt->validate) {
-			err = pt->validate(nla, extack);
-			if (err)
-				return err;
+		__unsafe {
+			if (pt->validate) {
+				err = pt->validate(nla, extack);
+				if (err)
+					return err;
+			}
 		}
 		break;
 	}
@@ -640,12 +660,14 @@ static int __nla_validate_parse(const struct nlattr *head, int len, int maxtype,
 		}
 
 		if (tb)
-			tb[type] = (struct nlattr *)nla;
+			__unsafe { ((struct nlattr *__single *__unsafe_indexable)tb)[type] = (struct nlattr *)nla; }
 	}
 
 	if (unlikely(rem > 0)) {
-		pr_warn_ratelimited("netlink: %d bytes leftover after parsing attributes in process `%s'.\n",
-				    rem, current->comm);
+		__unsafe {
+			pr_warn_ratelimited("netlink: %d bytes leftover after parsing attributes in process `%s'.\n",
+					    rem, current->comm);
+		}
 		NL_SET_ERR_MSG(extack, "bytes leftover after parsing attributes");
 		if (validate & NL_VALIDATE_TRAILING)
 			return -EINVAL;
@@ -674,8 +696,10 @@ int __nla_validate(const struct nlattr *head, int len, int maxtype,
 		   const struct nla_policy *policy, unsigned int validate,
 		   struct netlink_ext_ack *extack)
 {
-	return __nla_validate_parse(head, len, maxtype, policy, validate,
-				    extack, NULL, 0);
+	__unsafe {
+		return __nla_validate_parse(head, len, maxtype, policy, validate,
+					    extack, NULL, 0);
+	}
 }
 EXPORT_SYMBOL(__nla_validate);
 
@@ -693,15 +717,20 @@ EXPORT_SYMBOL(__nla_validate);
 int
 nla_policy_len(const struct nla_policy *p, int n)
 {
+	const struct nla_policy *__unsafe_indexable cur;
 	int i, len = 0;
 
-	for (i = 0; i < n; i++, p++) {
-		if (p->len)
-			len += nla_total_size(p->len);
-		else if (nla_attr_len[p->type])
-			len += nla_total_size(nla_attr_len[p->type]);
-		else if (nla_attr_minlen[p->type])
-			len += nla_total_size(nla_attr_minlen[p->type]);
+	__unsafe { cur = p; }
+	for (i = 0; i < n; i++) {
+		__unsafe {
+			if (cur->len)
+				len += nla_total_size(cur->len);
+			else if (nla_attr_len[cur->type])
+				len += nla_total_size(nla_attr_len[cur->type]);
+			else if (nla_attr_minlen[cur->type])
+				len += nla_total_size(nla_attr_minlen[cur->type]);
+			cur++;
+		}
 	}
 
 	return len;
@@ -729,8 +758,10 @@ int __nla_parse(struct nlattr **tb, int maxtype,
 		const struct nla_policy *policy, unsigned int validate,
 		struct netlink_ext_ack *extack)
 {
-	return __nla_validate_parse(head, len, maxtype, policy, validate,
-				    extack, tb, 0);
+	__unsafe {
+		return __nla_validate_parse(head, len, maxtype, policy, validate,
+					    extack, tb, 0);
+	}
 }
 EXPORT_SYMBOL(__nla_parse);
 
@@ -749,9 +780,9 @@ struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype)
 
 	nla_for_each_attr(nla, head, len, rem)
 		if (nla_type(nla) == attrtype)
-			return (struct nlattr *)nla;
+			__unsafe { return (struct nlattr *)nla; }
 
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(nla_find);
 
@@ -772,15 +803,19 @@ EXPORT_SYMBOL(nla_find);
 ssize_t nla_strscpy(char *dst, const struct nlattr *nla, size_t dstsize)
 {
 	size_t srclen = nla_len(nla);
-	char *src = nla_data(nla);
+	char *__unsafe_indexable src;
 	ssize_t ret;
 	size_t len;
+
+	__unsafe { src = nla_data(nla); }
 
 	if (dstsize == 0 || WARN_ON_ONCE(dstsize > U16_MAX))
 		return -E2BIG;
 
-	if (srclen > 0 && src[srclen - 1] == '\0')
-		srclen--;
+	__unsafe {
+		if (srclen > 0 && src[srclen - 1] == '\0')
+			srclen--;
+	}
 
 	if (srclen >= dstsize) {
 		len = dstsize - 1;
@@ -790,9 +825,13 @@ ssize_t nla_strscpy(char *dst, const struct nlattr *nla, size_t dstsize)
 		ret = len;
 	}
 
-	memcpy(dst, src, len);
-	/* Zero pad end of dst. */
-	memset(dst + len, 0, dstsize - len);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, dst, len),
+		       __unsafe_forge_bidi_indexable(const void *, src, len), len);
+		/* Zero pad end of dst. */
+		memset(__unsafe_forge_bidi_indexable(void *, (char *__unsafe_indexable)dst + len, dstsize - len),
+		       0, dstsize - len);
+	}
 
 	return ret;
 }
@@ -808,17 +847,25 @@ EXPORT_SYMBOL(nla_strscpy);
 char *nla_strdup(const struct nlattr *nla, gfp_t flags)
 {
 	size_t srclen = nla_len(nla);
-	char *src = nla_data(nla), *dst;
+	char *__unsafe_indexable src;
+	char *dst;
 
-	if (srclen > 0 && src[srclen - 1] == '\0')
-		srclen--;
+	__unsafe { src = nla_data(nla); }
+
+	__unsafe {
+		if (srclen > 0 && src[srclen - 1] == '\0')
+			srclen--;
+	}
 
 	dst = kmalloc(srclen + 1, flags);
 	if (dst != NULL) {
-		memcpy(dst, src, srclen);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(void *, dst, srclen),
+			       __unsafe_forge_bidi_indexable(const void *, src, srclen), srclen);
+		}
 		dst[srclen] = '\0';
 	}
-	return dst;
+	__unsafe { return dst; }
 }
 EXPORT_SYMBOL(nla_strdup);
 
@@ -837,9 +884,13 @@ int nla_memcpy(void *dest, const struct nlattr *src, int count)
 {
 	int minlen = min_t(int, count, nla_len(src));
 
-	memcpy(dest, nla_data(src), minlen);
-	if (count > minlen)
-		memset(dest + minlen, 0, count - minlen);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, dest, minlen),
+		       __unsafe_forge_bidi_indexable(const void *, nla_data(src), minlen), minlen);
+		if (count > minlen)
+			memset(__unsafe_forge_bidi_indexable(void *, (char *__unsafe_indexable)dest + minlen, count - minlen),
+			       0, count - minlen);
+	}
 
 	return minlen;
 }
@@ -857,7 +908,10 @@ int nla_memcmp(const struct nlattr *nla, const void *data,
 	int d = nla_len(nla) - size;
 
 	if (d == 0)
-		d = memcmp(nla_data(nla), data, size);
+		__unsafe {
+			d = memcmp(__unsafe_forge_bidi_indexable(const void *, nla_data(nla), size),
+				   __unsafe_forge_bidi_indexable(const void *, data, size), size);
+		}
 
 	return d;
 }
@@ -871,16 +925,20 @@ EXPORT_SYMBOL(nla_memcmp);
 int nla_strcmp(const struct nlattr *nla, const char *str)
 {
 	int len = strlen(str);
-	char *buf = nla_data(nla);
+	char *__unsafe_indexable buf;
 	int attrlen = nla_len(nla);
 	int d;
 
-	while (attrlen > 0 && buf[attrlen - 1] == '\0')
-		attrlen--;
+	__unsafe { buf = nla_data(nla); }
+
+	__unsafe {
+		while (attrlen > 0 && buf[attrlen - 1] == '\0')
+			attrlen--;
+	}
 
 	d = attrlen - len;
 	if (d == 0)
-		d = memcmp(nla_data(nla), str, len);
+		__unsafe { d = memcmp(nla_data(nla), __unsafe_null_terminated_to_indexable(str), len); }
 
 	return d;
 }
@@ -901,13 +959,18 @@ EXPORT_SYMBOL(nla_strcmp);
  */
 struct nlattr *__nla_reserve(struct sk_buff *skb, int attrtype, int attrlen)
 {
-	struct nlattr *nla;
+	struct nlattr *__single nla;
 
-	nla = skb_put(skb, nla_total_size(attrlen));
-	nla->nla_type = attrtype;
-	nla->nla_len = nla_attr_size(attrlen);
+	__unsafe {
+		nla = skb_put(skb, nla_total_size(attrlen));
+		nla->nla_type = attrtype;
+		nla->nla_len = nla_attr_size(attrlen);
 
-	memset((unsigned char *) nla + nla->nla_len, 0, nla_padlen(attrlen));
+		memset(__unsafe_forge_bidi_indexable(void *,
+				(unsigned char *__unsafe_indexable)nla + nla->nla_len,
+				nla_padlen(attrlen)),
+		       0, nla_padlen(attrlen));
+	}
 
 	return nla;
 }
@@ -967,7 +1030,7 @@ EXPORT_SYMBOL(__nla_reserve_nohdr);
 struct nlattr *nla_reserve(struct sk_buff *skb, int attrtype, int attrlen)
 {
 	if (unlikely(skb_tailroom(skb) < nla_total_size(attrlen)))
-		return NULL;
+		__unsafe { return NULL; }
 
 	return __nla_reserve(skb, attrtype, attrlen);
 }
@@ -997,7 +1060,7 @@ struct nlattr *nla_reserve_64bit(struct sk_buff *skb, int attrtype, int attrlen,
 	else
 		len = nla_total_size(attrlen);
 	if (unlikely(skb_tailroom(skb) < len))
-		return NULL;
+		__unsafe { return NULL; }
 
 	return __nla_reserve_64bit(skb, attrtype, attrlen, padattr);
 }
@@ -1016,7 +1079,7 @@ EXPORT_SYMBOL(nla_reserve_64bit);
 void *nla_reserve_nohdr(struct sk_buff *skb, int attrlen)
 {
 	if (unlikely(skb_tailroom(skb) < NLA_ALIGN(attrlen)))
-		return NULL;
+		__unsafe { return NULL; }
 
 	return __nla_reserve_nohdr(skb, attrlen);
 }
@@ -1035,10 +1098,13 @@ EXPORT_SYMBOL(nla_reserve_nohdr);
 void __nla_put(struct sk_buff *skb, int attrtype, int attrlen,
 			     const void *data)
 {
-	struct nlattr *nla;
+	struct nlattr *__single nla;
 
 	nla = __nla_reserve(skb, attrtype, attrlen);
-	memcpy(nla_data(nla), data, attrlen);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, nla_data(nla), attrlen),
+		       __unsafe_forge_bidi_indexable(const void *, data, attrlen), attrlen);
+	}
 }
 EXPORT_SYMBOL(__nla_put);
 
@@ -1056,10 +1122,13 @@ EXPORT_SYMBOL(__nla_put);
 void __nla_put_64bit(struct sk_buff *skb, int attrtype, int attrlen,
 		     const void *data, int padattr)
 {
-	struct nlattr *nla;
+	struct nlattr *__single nla;
 
 	nla = __nla_reserve_64bit(skb, attrtype, attrlen, padattr);
-	memcpy(nla_data(nla), data, attrlen);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, nla_data(nla), attrlen),
+		       __unsafe_forge_bidi_indexable(const void *, data, attrlen), attrlen);
+	}
 }
 EXPORT_SYMBOL(__nla_put_64bit);
 
@@ -1074,10 +1143,13 @@ EXPORT_SYMBOL(__nla_put_64bit);
  */
 void __nla_put_nohdr(struct sk_buff *skb, int attrlen, const void *data)
 {
-	void *start;
+	void *__single start;
 
 	start = __nla_reserve_nohdr(skb, attrlen);
-	memcpy(start, data, attrlen);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, start, attrlen),
+		       __unsafe_forge_bidi_indexable(const void *, data, attrlen), attrlen);
+	}
 }
 EXPORT_SYMBOL(__nla_put_nohdr);
 
@@ -1096,7 +1168,7 @@ int nla_put(struct sk_buff *skb, int attrtype, int attrlen, const void *data)
 	if (unlikely(skb_tailroom(skb) < nla_total_size(attrlen)))
 		return -EMSGSIZE;
 
-	__nla_put(skb, attrtype, attrlen, data);
+	__unsafe { __nla_put(skb, attrtype, attrlen, data); }
 	return 0;
 }
 EXPORT_SYMBOL(nla_put);

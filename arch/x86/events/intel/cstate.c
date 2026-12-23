@@ -169,7 +169,7 @@ PMU_EVENT_GROUP(events, cstate_core_c3);
 PMU_EVENT_GROUP(events, cstate_core_c6);
 PMU_EVENT_GROUP(events, cstate_core_c7);
 
-static bool test_msr(int idx, void *data)
+__unsafe static bool test_msr(int idx, void *data)
 {
 	return test_bit(idx, (unsigned long *) data);
 }
@@ -181,7 +181,7 @@ static struct perf_msr core_msr[] = {
 	[PERF_CSTATE_CORE_C7_RES] = { MSR_CORE_C7_RESIDENCY,	&group_cstate_core_c7,	test_msr },
 };
 
-static struct attribute *attrs_empty[] = {
+static struct attribute *__safec_nullable attrs_empty[] = {
 	NULL,
 };
 
@@ -196,7 +196,7 @@ static struct attribute_group cstate_events_attr_group = {
 };
 
 DEFINE_CSTATE_FORMAT_ATTR(cstate_event, event, "config:0-63");
-static struct attribute *cstate_format_attrs[] = {
+static struct attribute *__safec_nullable cstate_format_attrs[] = {
 	&format_attr_cstate_event.attr,
 	NULL,
 };
@@ -206,7 +206,7 @@ static struct attribute_group cstate_format_attr_group = {
 	.attrs = cstate_format_attrs,
 };
 
-static const struct attribute_group *cstate_attr_groups[] = {
+static const struct attribute_group *__safec_nullable cstate_attr_groups[] = {
 	&cstate_events_attr_group,
 	&cstate_format_attr_group,
 	NULL,
@@ -365,7 +365,7 @@ static int cstate_pmu_event_add(struct perf_event *event, int mode)
 	return 0;
 }
 
-static const struct attribute_group *core_attr_update[] = {
+static const struct attribute_group *__safec_nullable core_attr_update[] = {
 	&group_cstate_core_c1,
 	&group_cstate_core_c3,
 	&group_cstate_core_c6,
@@ -373,7 +373,7 @@ static const struct attribute_group *core_attr_update[] = {
 	NULL,
 };
 
-static const struct attribute_group *pkg_attr_update[] = {
+static const struct attribute_group *__safec_nullable pkg_attr_update[] = {
 	&group_cstate_pkg_c2,
 	&group_cstate_pkg_c3,
 	&group_cstate_pkg_c6,
@@ -384,7 +384,7 @@ static const struct attribute_group *pkg_attr_update[] = {
 	NULL,
 };
 
-static const struct attribute_group *module_attr_update[] = {
+static const struct attribute_group *__safec_nullable module_attr_update[] = {
 	&group_cstate_module_c6,
 	NULL
 };
@@ -677,7 +677,7 @@ static const struct x86_cpu_id intel_cstates_match[] __initconst = {
 };
 MODULE_DEVICE_TABLE(x86cpu, intel_cstates_match);
 
-static int __init cstate_probe(const struct cstate_model *cm)
+__unsafe static __always_inline int __cstate_probe_body(const struct cstate_model *cm)
 {
 	/* SLM has different MSR for PKG C6 */
 	if (cm->quirks & SLM_PKG_C6_USE_C7_MSR)
@@ -704,6 +704,11 @@ static int __init cstate_probe(const struct cstate_model *cm)
 	return (has_cstate_core || has_cstate_pkg || has_cstate_module) ? 0 : -ENODEV;
 }
 
+static int __init cstate_probe(const struct cstate_model *cm)
+{
+	return __cstate_probe_body(cm);
+}
+
 static inline void cstate_cleanup(void)
 {
 	if (has_cstate_core)
@@ -716,7 +721,7 @@ static inline void cstate_cleanup(void)
 		perf_pmu_unregister(&cstate_module_pmu);
 }
 
-static int __init cstate_init(void)
+__unsafe static __always_inline int __cstate_init_body(void)
 {
 	int err;
 
@@ -760,7 +765,12 @@ static int __init cstate_init(void)
 	return 0;
 }
 
-static int __init cstate_pmu_init(void)
+static int __init cstate_init(void)
+{
+	return __cstate_init_body();
+}
+
+__unsafe static __always_inline int __cstate_pmu_init_body(void)
 {
 	const struct x86_cpu_id *id;
 	int err;
@@ -772,11 +782,20 @@ static int __init cstate_pmu_init(void)
 	if (!id)
 		return -ENODEV;
 
-	err = cstate_probe((const struct cstate_model *) id->driver_data);
+#ifdef __SAFE_C__
+	err = __cstate_probe_body(__unsafe_forge_single(const struct cstate_model *, id->driver_data));
+#else
+	err = __cstate_probe_body((const struct cstate_model *) id->driver_data);
+#endif
 	if (err)
 		return err;
 
-	return cstate_init();
+	return __cstate_init_body();
+}
+
+static int __init cstate_pmu_init(void)
+{
+	return __cstate_pmu_init_body();
 }
 module_init(cstate_pmu_init);
 

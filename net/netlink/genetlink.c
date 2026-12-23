@@ -104,7 +104,14 @@ static void
 genl_op_fill_in_reject_policy(const struct genl_family *family,
 			      struct genl_ops *op)
 {
-	if (op->policy || op->cmd < family->resv_start_op)
+	const struct nla_policy *__safec_nullable pol;
+
+#ifdef __SAFE_C__
+	__unsafe { pol = op->policy; }
+#else
+	pol = op->policy;
+#endif
+	if (pol || op->cmd < family->resv_start_op)
 		return;
 
 	op->policy = genl_policy_reject_all;
@@ -114,20 +121,27 @@ static void
 genl_op_fill_in_reject_policy_split(const struct genl_family *family,
 				    struct genl_split_ops *op)
 {
-	if (op->policy)
+	const struct nla_policy *__safec_nullable pol;
+
+#ifdef __SAFE_C__
+	__unsafe { pol = op->policy; }
+#else
+	pol = op->policy;
+#endif
+	if (pol)
 		return;
 
 	op->policy = genl_policy_reject_all;
 }
 
-static const struct genl_family *genl_family_find_byid(unsigned int id)
+__unsafe static const struct genl_family *genl_family_find_byid(unsigned int id)
 {
 	return idr_find(&genl_fam_idr, id);
 }
 
-static const struct genl_family *genl_family_find_byname(char *name)
+__unsafe static const struct genl_family *__safec_nullable genl_family_find_byname(char *name)
 {
-	const struct genl_family *family;
+	const struct genl_family *__single family;
 	unsigned int id;
 
 	idr_for_each_entry(&genl_fam_idr, family, id)
@@ -147,10 +161,10 @@ struct genl_op_iter {
 	u8 flags;
 };
 
-static void genl_op_from_full(const struct genl_family *family,
+__unsafe static void genl_op_from_full(const struct genl_family *family,
 			      unsigned int i, struct genl_ops *op)
 {
-	*op = family->ops[i];
+	*op = ((const struct genl_ops *__unsafe_indexable)family->ops)[i];
 
 	if (!op->maxattr)
 		op->maxattr = family->maxattr;
@@ -160,13 +174,13 @@ static void genl_op_from_full(const struct genl_family *family,
 	genl_op_fill_in_reject_policy(family, op);
 }
 
-static int genl_get_cmd_full(u32 cmd, const struct genl_family *family,
+__unsafe static int genl_get_cmd_full(u32 cmd, const struct genl_family *family,
 			     struct genl_ops *op)
 {
 	int i;
 
 	for (i = 0; i < family->n_ops; i++)
-		if (family->ops[i].cmd == cmd) {
+		if (((const struct genl_ops *__unsafe_indexable)family->ops)[i].cmd == cmd) {
 			genl_op_from_full(family, i, op);
 			return 0;
 		}
@@ -174,16 +188,20 @@ static int genl_get_cmd_full(u32 cmd, const struct genl_family *family,
 	return -ENOENT;
 }
 
-static void genl_op_from_small(const struct genl_family *family,
+__unsafe static void genl_op_from_small(const struct genl_family *family,
 			       unsigned int i, struct genl_ops *op)
 {
 	memset(op, 0, sizeof(*op));
-	op->doit	= family->small_ops[i].doit;
-	op->dumpit	= family->small_ops[i].dumpit;
-	op->cmd		= family->small_ops[i].cmd;
-	op->internal_flags = family->small_ops[i].internal_flags;
-	op->flags	= family->small_ops[i].flags;
-	op->validate	= family->small_ops[i].validate;
+	{
+		const struct genl_small_ops *__unsafe_indexable sops =
+			(const struct genl_small_ops *__unsafe_indexable)family->small_ops;
+		op->doit	= sops[i].doit;
+		op->dumpit	= sops[i].dumpit;
+		op->cmd		= sops[i].cmd;
+		op->internal_flags = sops[i].internal_flags;
+		op->flags	= sops[i].flags;
+		op->validate	= sops[i].validate;
+	}
 
 	op->maxattr = family->maxattr;
 	op->policy = family->policy;
@@ -191,13 +209,13 @@ static void genl_op_from_small(const struct genl_family *family,
 	genl_op_fill_in_reject_policy(family, op);
 }
 
-static int genl_get_cmd_small(u32 cmd, const struct genl_family *family,
+__unsafe static int genl_get_cmd_small(u32 cmd, const struct genl_family *family,
 			      struct genl_ops *op)
 {
 	int i;
 
 	for (i = 0; i < family->n_small_ops; i++)
-		if (family->small_ops[i].cmd == cmd) {
+		if (((const struct genl_small_ops *__unsafe_indexable)family->small_ops)[i].cmd == cmd) {
 			genl_op_from_small(family, i, op);
 			return 0;
 		}
@@ -205,53 +223,60 @@ static int genl_get_cmd_small(u32 cmd, const struct genl_family *family,
 	return -ENOENT;
 }
 
-static void genl_op_from_split(struct genl_op_iter *iter)
+__unsafe static void genl_op_from_split(struct genl_op_iter *iter)
 {
 	const struct genl_family *family = iter->family;
 	int i, cnt = 0;
 
 	i = iter->entry_idx - family->n_ops - family->n_small_ops;
 
-	if (family->split_ops[i + cnt].flags & GENL_CMD_CAP_DO) {
-		iter->doit = family->split_ops[i + cnt];
-		genl_op_fill_in_reject_policy_split(family, &iter->doit);
-		cnt++;
-	} else {
-		memset(&iter->doit, 0, sizeof(iter->doit));
-	}
+	{
+		const struct genl_split_ops *__unsafe_indexable spops =
+			(const struct genl_split_ops *__unsafe_indexable)family->split_ops;
+		if (spops[i + cnt].flags & GENL_CMD_CAP_DO) {
+			iter->doit = spops[i + cnt];
+			genl_op_fill_in_reject_policy_split(family, &iter->doit);
+			cnt++;
+		} else {
+			memset(&iter->doit, 0, sizeof(iter->doit));
+		}
 
-	if (i + cnt < family->n_split_ops &&
-	    family->split_ops[i + cnt].flags & GENL_CMD_CAP_DUMP &&
-	    (!cnt || family->split_ops[i + cnt].cmd == iter->doit.cmd)) {
-		iter->dumpit = family->split_ops[i + cnt];
-		genl_op_fill_in_reject_policy_split(family, &iter->dumpit);
-		cnt++;
-	} else {
-		memset(&iter->dumpit, 0, sizeof(iter->dumpit));
+		if (i + cnt < family->n_split_ops &&
+		    spops[i + cnt].flags & GENL_CMD_CAP_DUMP &&
+		    (!cnt || spops[i + cnt].cmd == iter->doit.cmd)) {
+			iter->dumpit = spops[i + cnt];
+			genl_op_fill_in_reject_policy_split(family, &iter->dumpit);
+			cnt++;
+		} else {
+			memset(&iter->dumpit, 0, sizeof(iter->dumpit));
+		}
 	}
 
 	WARN_ON(!cnt);
 	iter->entry_idx += cnt;
 }
 
-static int
+__unsafe static int
 genl_get_cmd_split(u32 cmd, u8 flag, const struct genl_family *family,
 		   struct genl_split_ops *op)
 {
 	int i;
 
-	for (i = 0; i < family->n_split_ops; i++)
-		if (family->split_ops[i].cmd == cmd &&
-		    family->split_ops[i].flags & flag) {
-			*op = family->split_ops[i];
+	for (i = 0; i < family->n_split_ops; i++) {
+		const struct genl_split_ops *__unsafe_indexable spops =
+			(const struct genl_split_ops *__unsafe_indexable)family->split_ops;
+		if (spops[i].cmd == cmd &&
+		    spops[i].flags & flag) {
+			*op = spops[i];
 			genl_op_fill_in_reject_policy_split(family, op);
 			return 0;
 		}
+	}
 
 	return -ENOENT;
 }
 
-static int
+__unsafe static int
 genl_cmd_full_to_split(struct genl_split_ops *op,
 		       const struct genl_family *family,
 		       const struct genl_ops *full, u8 flags)
@@ -390,7 +415,7 @@ static unsigned int genl_op_iter_idx(struct genl_op_iter *iter)
 	return iter->cmd_idx;
 }
 
-static int genl_allocate_reserve_groups(int n_groups, int *first_id)
+__unsafe static int genl_allocate_reserve_groups(int n_groups, int *first_id)
 {
 	unsigned long *new_groups;
 	int start = 0;
@@ -438,7 +463,7 @@ static int genl_allocate_reserve_groups(int n_groups, int *first_id)
 					return -ENOMEM;
 				mc_groups = new_groups;
 				for (i = 0; i < BITS_TO_LONGS(n_groups); i++)
-					mc_groups[mc_groups_longs + i] = 0;
+					((unsigned long *__unsafe_indexable)mc_groups)[mc_groups_longs + i] = 0;
 			}
 			mc_groups_longs = new_longs;
 		}
@@ -452,7 +477,7 @@ static int genl_allocate_reserve_groups(int n_groups, int *first_id)
 
 static struct genl_family genl_ctrl;
 
-static int genl_validate_assign_mc_groups(struct genl_family *family)
+__unsafe static int genl_validate_assign_mc_groups(struct genl_family *family)
 {
 	int first_id;
 	int n_groups = family->n_mcgrps;
@@ -463,7 +488,8 @@ static int genl_validate_assign_mc_groups(struct genl_family *family)
 		return 0;
 
 	for (i = 0; i < n_groups; i++) {
-		const struct genl_multicast_group *grp = &family->mcgrps[i];
+		const struct genl_multicast_group *grp =
+			__unsafe_forge_single(const struct genl_multicast_group *, &((const struct genl_multicast_group *__unsafe_indexable)family->mcgrps)[i]);
 
 		if (WARN_ON(grp->name[0] == '\0'))
 			return -EINVAL;
@@ -503,7 +529,11 @@ static int genl_validate_assign_mc_groups(struct genl_family *family)
 		netlink_table_grab();
 		rcu_read_lock();
 		for_each_net_rcu(net) {
-			err = __netlink_change_ngroups(net->genl_sock,
+			struct sock *__safec_nullable sk = net->genl_sock;
+
+			if (!sk)
+				continue;
+			err = __netlink_change_ngroups(sk,
 					mc_groups_longs * BITS_PER_LONG);
 			if (err) {
 				/*
@@ -518,8 +548,11 @@ static int genl_validate_assign_mc_groups(struct genl_family *family)
 		rcu_read_unlock();
 		netlink_table_ungrab();
 	} else {
-		err = netlink_change_ngroups(init_net.genl_sock,
-					     mc_groups_longs * BITS_PER_LONG);
+		struct sock *__safec_nullable sk = init_net.genl_sock;
+
+		if (sk)
+			err = netlink_change_ngroups(sk,
+						     mc_groups_longs * BITS_PER_LONG);
 	}
 
 	if (groups_allocated && err) {
@@ -530,7 +563,7 @@ static int genl_validate_assign_mc_groups(struct genl_family *family)
 	return err;
 }
 
-static void genl_unregister_mc_groups(const struct genl_family *family)
+__unsafe static void genl_unregister_mc_groups(const struct genl_family *family)
 {
 	struct net *net;
 	int i;
@@ -538,9 +571,13 @@ static void genl_unregister_mc_groups(const struct genl_family *family)
 	netlink_table_grab();
 	rcu_read_lock();
 	for_each_net_rcu(net) {
+		struct sock *__safec_nullable sk = net->genl_sock;
+
+		if (!sk)
+			continue;
 		for (i = 0; i < family->n_mcgrps; i++)
 			__netlink_clear_multicast_users(
-				net->genl_sock, family->mcgrp_offset + i);
+				sk, family->mcgrp_offset + i);
 	}
 	rcu_read_unlock();
 	netlink_table_ungrab();
@@ -551,7 +588,7 @@ static void genl_unregister_mc_groups(const struct genl_family *family)
 		if (grp_id != 1)
 			clear_bit(grp_id, mc_groups);
 		genl_ctrl_event(CTRL_CMD_DELMCAST_GRP, family,
-				&family->mcgrps[i], grp_id);
+				__unsafe_forge_single(const struct genl_multicast_group *, &((const struct genl_multicast_group *__unsafe_indexable)family->mcgrps)[i]), grp_id);
 	}
 }
 
@@ -563,7 +600,7 @@ static bool genl_split_op_check(const struct genl_split_ops *op)
 	return false;
 }
 
-static int genl_validate_ops(const struct genl_family *family)
+__unsafe static int genl_validate_ops(const struct genl_family *family)
 {
 	struct genl_op_iter i, j;
 	unsigned int s;
@@ -596,8 +633,10 @@ static int genl_validate_ops(const struct genl_family *family)
 	for (s = 1; s < family->n_split_ops; s++) {
 		const struct genl_split_ops *a, *b;
 
-		a = &family->split_ops[s - 1];
-		b = &family->split_ops[s];
+		const struct genl_split_ops *__unsafe_indexable spops =
+			(const struct genl_split_ops *__unsafe_indexable)family->split_ops;
+		a = __unsafe_forge_single(const struct genl_split_ops *, &spops[s - 1]);
+		b = __unsafe_forge_single(const struct genl_split_ops *, &spops[s]);
 
 		if (genl_split_op_check(b))
 			return -EINVAL;
@@ -664,7 +703,7 @@ static int genl_sk_privs_alloc(struct genl_family *family)
 static void genl_sk_privs_free(const struct genl_family *family)
 {
 	unsigned long id;
-	void *priv;
+	void *__single priv;
 
 	if (!family->sock_priv_size)
 		return;
@@ -679,7 +718,7 @@ static void genl_sk_privs_free(const struct genl_family *family)
 static void genl_sk_priv_free_by_sock(struct genl_family *family,
 				      struct sock *sk)
 {
-	void *priv;
+	void *__single priv;
 
 	if (!family->sock_priv_size)
 		return;
@@ -689,9 +728,9 @@ static void genl_sk_priv_free_by_sock(struct genl_family *family,
 	genl_sk_priv_free(family, priv);
 }
 
-static void genl_release(struct sock *sk, unsigned long *groups)
+__unsafe static void genl_release(struct sock *sk, unsigned long *groups)
 {
-	struct genl_family *family;
+	struct genl_family *__single family;
 	unsigned int id;
 
 	down_read(&cb_lock);
@@ -736,7 +775,7 @@ void *__genl_sk_priv_get(struct genl_family *family, struct sock *sk)
  */
 void *genl_sk_priv_get(struct genl_family *family, struct sock *sk)
 {
-	void *priv, *old_priv;
+	void *__single priv, *__single old_priv;
 
 	priv = __genl_sk_priv_get(family, sk);
 	if (priv)
@@ -772,7 +811,7 @@ void *genl_sk_priv_get(struct genl_family *family, struct sock *sk)
  *
  * Return 0 on success or a negative error code.
  */
-int genl_register_family(struct genl_family *family)
+__unsafe int genl_register_family(struct genl_family *family)
 {
 	int err, i;
 	int start = GENL_START_ALLOC, end = GENL_MAX_ID;
@@ -825,7 +864,7 @@ int genl_register_family(struct genl_family *family)
 	genl_ctrl_event(CTRL_CMD_NEWFAMILY, family, NULL, 0);
 	for (i = 0; i < family->n_mcgrps; i++)
 		genl_ctrl_event(CTRL_CMD_NEWMCAST_GRP, family,
-				&family->mcgrps[i], family->mcgrp_offset + i);
+				__unsafe_forge_single(const struct genl_multicast_group *, &((const struct genl_multicast_group *__unsafe_indexable)family->mcgrps)[i]), family->mcgrp_offset + i);
 
 	return 0;
 
@@ -885,11 +924,11 @@ EXPORT_SYMBOL(genl_unregister_family);
  *
  * Returns pointer to user specific header
  */
-void *genlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
+__unsafe void *genlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
 		  const struct genl_family *family, int flags, u8 cmd)
 {
 	struct nlmsghdr *nlh;
-	struct genlmsghdr *hdr;
+	struct genlmsghdr *__single hdr;
 
 	nlh = nlmsg_put(skb, portid, seq, family->id, GENL_HDRLEN +
 			family->hdrsize, flags);
@@ -901,7 +940,7 @@ void *genlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
 	hdr->version = family->version;
 	hdr->reserved = 0;
 
-	return (char *) hdr + GENL_HDRLEN;
+	return __unsafe_forge_single(void *, (char *__unsafe_indexable)hdr + GENL_HDRLEN);
 }
 EXPORT_SYMBOL(genlmsg_put);
 
@@ -915,7 +954,7 @@ static void genl_dumpit_info_free(const struct genl_dumpit_info *info)
 	kfree(info);
 }
 
-static struct nlattr **
+__unsafe static struct nlattr **__safec_nullable
 genl_family_rcv_msg_attrs_parse(const struct genl_family *family,
 				struct nlmsghdr *nlh,
 				struct netlink_ext_ack *extack,
@@ -963,9 +1002,9 @@ struct genl_start_context {
 	int hdrlen;
 };
 
-static int genl_start(struct netlink_callback *cb)
+__unsafe static int genl_start(struct netlink_callback *cb)
 {
-	struct genl_start_context *ctx = cb->data;
+	struct genl_start_context *__single ctx = cb->data;
 	const struct genl_split_ops *ops;
 	struct genl_dumpit_info *info;
 	struct nlattr **attrs = NULL;
@@ -1013,9 +1052,9 @@ static int genl_start(struct netlink_callback *cb)
 	return rc;
 }
 
-static int genl_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int genl_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
-	struct genl_dumpit_info *dump_info = cb->data;
+	struct genl_dumpit_info *__single dump_info = cb->data;
 	const struct genl_split_ops *ops = &dump_info->op;
 	struct genl_info *info = &dump_info->info;
 	int rc;
@@ -1028,9 +1067,9 @@ static int genl_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	return rc;
 }
 
-static int genl_done(struct netlink_callback *cb)
+__unsafe static int genl_done(struct netlink_callback *cb)
 {
-	struct genl_dumpit_info *dump_info = cb->data;
+	struct genl_dumpit_info *__single dump_info = cb->data;
 	const struct genl_split_ops *ops = &dump_info->op;
 	struct genl_info *info = &dump_info->info;
 	int rc = 0;
@@ -1047,7 +1086,7 @@ static int genl_done(struct netlink_callback *cb)
 	return rc;
 }
 
-static int genl_family_rcv_msg_dumpit(const struct genl_family *family,
+__unsafe static int genl_family_rcv_msg_dumpit(const struct genl_family *family,
 				      struct sk_buff *skb,
 				      struct nlmsghdr *nlh,
 				      struct netlink_ext_ack *extack,
@@ -1072,13 +1111,17 @@ static int genl_family_rcv_msg_dumpit(const struct genl_family *family,
 	ctx.hdrlen = hdrlen;
 
 	genl_op_unlock(family);
-	err = __netlink_dump_start(net->genl_sock, skb, nlh, &c);
+	{
+		struct sock *__safec_nullable sk = net->genl_sock;
+
+		err = sk ? __netlink_dump_start(sk, skb, nlh, &c) : -EINVAL;
+	}
 	genl_op_lock(family);
 
 	return err;
 }
 
-static int genl_family_rcv_msg_doit(const struct genl_family *family,
+__unsafe static int genl_family_rcv_msg_doit(const struct genl_family *family,
 				    struct sk_buff *skb,
 				    struct nlmsghdr *nlh,
 				    struct netlink_ext_ack *extack,
@@ -1152,13 +1195,13 @@ static int genl_header_check(const struct genl_family *family,
 	return 0;
 }
 
-static int genl_family_rcv_msg(const struct genl_family *family,
+__unsafe static int genl_family_rcv_msg(const struct genl_family *family,
 			       struct sk_buff *skb,
 			       struct nlmsghdr *nlh,
 			       struct netlink_ext_ack *extack)
 {
 	struct net *net = sock_net(skb->sk);
-	struct genlmsghdr *hdr = nlmsg_data(nlh);
+	struct genlmsghdr *__single hdr = nlmsg_data(nlh);
 	struct genl_split_ops op;
 	int hdrlen;
 	u8 flags;
@@ -1225,11 +1268,11 @@ static void genl_rcv(struct sk_buff *skb)
 
 static struct genl_family genl_ctrl;
 
-static int ctrl_fill_info(const struct genl_family *family, u32 portid, u32 seq,
+__unsafe static int ctrl_fill_info(const struct genl_family *family, u32 portid, u32 seq,
 			  u32 flags, struct sk_buff *skb, u8 cmd)
 {
 	struct genl_op_iter i;
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_put(skb, portid, seq, &genl_ctrl, flags, cmd);
 	if (hdr == NULL)
@@ -1283,7 +1326,7 @@ static int ctrl_fill_info(const struct genl_family *family, u32 portid, u32 seq,
 			struct nlattr *nest;
 			const struct genl_multicast_group *grp;
 
-			grp = &family->mcgrps[i];
+			grp = __unsafe_forge_single(const struct genl_multicast_group *, &((const struct genl_multicast_group *__unsafe_indexable)family->mcgrps)[i]);
 
 			nest = nla_nest_start_noflag(skb, i + 1);
 			if (nest == NULL)
@@ -1308,12 +1351,12 @@ nla_put_failure:
 	return -EMSGSIZE;
 }
 
-static int ctrl_fill_mcgrp_info(const struct genl_family *family,
+__unsafe static int ctrl_fill_mcgrp_info(const struct genl_family *family,
 				const struct genl_multicast_group *grp,
 				int grp_id, u32 portid, u32 seq, u32 flags,
 				struct sk_buff *skb, u8 cmd)
 {
-	void *hdr;
+	void *__single hdr;
 	struct nlattr *nla_grps;
 	struct nlattr *nest;
 
@@ -1349,10 +1392,10 @@ nla_put_failure:
 	return -EMSGSIZE;
 }
 
-static int ctrl_dumpfamily(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int ctrl_dumpfamily(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	int n = 0;
-	struct genl_family *rt;
+	struct genl_family *__single rt;
 	struct net *net = sock_net(skb->sk);
 	int fams_to_skip = cb->args[0];
 	unsigned int id;
@@ -1378,7 +1421,7 @@ static int ctrl_dumpfamily(struct sk_buff *skb, struct netlink_callback *cb)
 	return err;
 }
 
-static struct sk_buff *ctrl_build_family_msg(const struct genl_family *family,
+__unsafe static struct sk_buff *ctrl_build_family_msg(const struct genl_family *family,
 					     u32 portid, int seq, u8 cmd)
 {
 	struct sk_buff *skb;
@@ -1397,7 +1440,7 @@ static struct sk_buff *ctrl_build_family_msg(const struct genl_family *family,
 	return skb;
 }
 
-static struct sk_buff *
+__unsafe static struct sk_buff *
 ctrl_build_mcgrp_msg(const struct genl_family *family,
 		     const struct genl_multicast_group *grp,
 		     int grp_id, u32 portid, int seq, u8 cmd)
@@ -1425,35 +1468,39 @@ static const struct nla_policy ctrl_policy_family[] = {
 				    .len = GENL_NAMSIZ - 1 },
 };
 
-static int ctrl_getfamily(struct sk_buff *skb, struct genl_info *info)
+__unsafe static int ctrl_getfamily(struct sk_buff *skb, struct genl_info *info)
 {
 	struct sk_buff *msg;
 	const struct genl_family *res = NULL;
 	int err = -EINVAL;
 
-	if (info->attrs[CTRL_ATTR_FAMILY_ID]) {
-		u16 id = nla_get_u16(info->attrs[CTRL_ATTR_FAMILY_ID]);
-		res = genl_family_find_byid(id);
-		err = -ENOENT;
-	}
-
-	if (info->attrs[CTRL_ATTR_FAMILY_NAME]) {
-		char *name;
-
-		name = nla_data(info->attrs[CTRL_ATTR_FAMILY_NAME]);
-		res = genl_family_find_byname(name);
-#ifdef CONFIG_MODULES
-		if (res == NULL) {
-			genl_unlock();
-			up_read(&cb_lock);
-			request_module("net-pf-%d-proto-%d-family-%s",
-				       PF_NETLINK, NETLINK_GENERIC, name);
-			down_read(&cb_lock);
-			genl_lock();
-			res = genl_family_find_byname(name);
+	{
+		struct nlattr *__single *__unsafe_indexable attrs =
+			(struct nlattr *__single *__unsafe_indexable)info->attrs;
+		if (attrs[CTRL_ATTR_FAMILY_ID]) {
+			u16 id = nla_get_u16(attrs[CTRL_ATTR_FAMILY_ID]);
+			res = genl_family_find_byid(id);
+			err = -ENOENT;
 		}
+
+		if (attrs[CTRL_ATTR_FAMILY_NAME]) {
+			char *__single name;
+
+			name = nla_data(attrs[CTRL_ATTR_FAMILY_NAME]);
+			res = genl_family_find_byname(name);
+#ifdef CONFIG_MODULES
+			if (res == NULL) {
+				genl_unlock();
+				up_read(&cb_lock);
+				request_module("net-pf-%d-proto-%d-family-%s",
+					       PF_NETLINK, NETLINK_GENERIC, name);
+				down_read(&cb_lock);
+				genl_lock();
+				res = genl_family_find_byname(name);
+			}
 #endif
-		err = -ENOENT;
+			err = -ENOENT;
+		}
 	}
 
 	if (res == NULL)
@@ -1527,7 +1574,7 @@ static const struct nla_policy ctrl_policy_policy[] = {
 	[CTRL_ATTR_OP]		= { .type = NLA_U32 },
 };
 
-static int ctrl_dumppolicy_start(struct netlink_callback *cb)
+__unsafe static int ctrl_dumppolicy_start(struct netlink_callback *cb)
 {
 	const struct genl_dumpit_info *info = genl_dumpit_info(cb);
 	struct ctrl_dump_policy_ctx *ctx = (void *)cb->ctx;
@@ -1637,11 +1684,11 @@ err_put_owner:
 	return err;
 }
 
-static void *ctrl_dumppolicy_prep(struct sk_buff *skb,
+__unsafe static void *__safec_nullable ctrl_dumppolicy_prep(struct sk_buff *skb,
 				  struct netlink_callback *cb)
 {
 	struct ctrl_dump_policy_ctx *ctx = (void *)cb->ctx;
-	void *hdr;
+	void *__single hdr;
 
 	hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid,
 			  cb->nlh->nlmsg_seq, &genl_ctrl,
@@ -1655,14 +1702,14 @@ static void *ctrl_dumppolicy_prep(struct sk_buff *skb,
 	return hdr;
 }
 
-static int ctrl_dumppolicy_put_op(struct sk_buff *skb,
+__unsafe static int ctrl_dumppolicy_put_op(struct sk_buff *skb,
 				  struct netlink_callback *cb, u32 cmd,
 				  struct genl_split_ops *doit,
 				  struct genl_split_ops *dumpit)
 {
 	struct ctrl_dump_policy_ctx *ctx = (void *)cb->ctx;
 	struct nlattr *nest_pol, *nest_op;
-	void *hdr;
+	void *__single hdr;
 	int idx;
 
 	/* skip if we have nothing to show */
@@ -1708,10 +1755,10 @@ err:
 	return -ENOBUFS;
 }
 
-static int ctrl_dumppolicy(struct sk_buff *skb, struct netlink_callback *cb)
+__unsafe static int ctrl_dumppolicy(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct ctrl_dump_policy_ctx *ctx = (void *)cb->ctx;
-	void *hdr;
+	void *__single hdr;
 
 	if (ctx->dump_map) {
 		if (ctx->single_op) {
@@ -1766,7 +1813,7 @@ nla_put_failure:
 	return skb->len;
 }
 
-static int ctrl_dumppolicy_done(struct netlink_callback *cb)
+__unsafe static int ctrl_dumppolicy_done(struct netlink_callback *cb)
 {
 	struct ctrl_dump_policy_ctx *ctx = (void *)cb->ctx;
 
@@ -1821,9 +1868,9 @@ static struct genl_family genl_ctrl __ro_after_init = {
 	.netnsok = true,
 };
 
-static int genl_bind(struct net *net, int group)
+__unsafe static int genl_bind(struct net *net, int group)
 {
-	const struct genl_family *family;
+	const struct genl_family *__single family;
 	unsigned int id;
 	int ret = 0;
 
@@ -1840,7 +1887,7 @@ static int genl_bind(struct net *net, int group)
 		if (i < 0 || i >= family->n_mcgrps)
 			continue;
 
-		grp = &family->mcgrps[i];
+		grp = __unsafe_forge_single(const struct genl_multicast_group *, &((const struct genl_multicast_group *__unsafe_indexable)family->mcgrps)[i]);
 		if ((grp->flags & GENL_MCAST_CAP_NET_ADMIN) &&
 		    !ns_capable(net->user_ns, CAP_NET_ADMIN))
 			ret = -EPERM;
@@ -1861,9 +1908,9 @@ static int genl_bind(struct net *net, int group)
 	return ret;
 }
 
-static void genl_unbind(struct net *net, int group)
+__unsafe static void genl_unbind(struct net *net, int group)
 {
-	const struct genl_family *family;
+	const struct genl_family *__single family;
 	unsigned int id;
 
 	down_read(&cb_lock);
@@ -1909,9 +1956,12 @@ static int __net_init genl_pernet_init(struct net *net)
 	return 0;
 }
 
-static void __net_exit genl_pernet_exit(struct net *net)
+__unsafe static void __net_exit genl_pernet_exit(struct net *net)
 {
-	netlink_kernel_release(net->genl_sock);
+	struct sock *__safec_nullable sk = net->genl_sock;
+
+	if (sk)
+		netlink_kernel_release(sk);
 	net->genl_sock = NULL;
 }
 
@@ -1940,7 +1990,7 @@ problem:
 
 core_initcall(genl_init);
 
-static int genlmsg_mcast(struct sk_buff *skb, u32 portid, unsigned long group)
+__unsafe static int genlmsg_mcast(struct sk_buff *skb, u32 portid, unsigned long group)
 {
 	struct sk_buff *tmp;
 	struct net *net, *prev = NULL;
@@ -1955,8 +2005,15 @@ static int genlmsg_mcast(struct sk_buff *skb, u32 portid, unsigned long group)
 				err = -ENOMEM;
 				goto error;
 			}
-			err = nlmsg_multicast(prev->genl_sock, tmp,
-					      portid, group, GFP_ATOMIC);
+			struct sock *__safec_nullable sk = prev->genl_sock;
+
+			if (!sk) {
+				kfree_skb(tmp);
+				err = -ESRCH;
+			} else {
+				err = nlmsg_multicast(sk, tmp,
+						      portid, group, GFP_ATOMIC);
+			}
 			if (!err)
 				delivered = true;
 			else if (err != -ESRCH)
@@ -1965,7 +2022,19 @@ static int genlmsg_mcast(struct sk_buff *skb, u32 portid, unsigned long group)
 
 		prev = net;
 	}
-	err = nlmsg_multicast(prev->genl_sock, skb, portid, group, GFP_ATOMIC);
+	if (prev) {
+		struct sock *__safec_nullable sk = prev->genl_sock;
+
+		if (!sk) {
+			kfree_skb(skb);
+			err = -ESRCH;
+		} else {
+			err = nlmsg_multicast(sk, skb, portid, group, GFP_ATOMIC);
+		}
+	} else {
+		kfree_skb(skb);
+		err = -ESRCH;
+	}
 
 	rcu_read_unlock();
 
@@ -1999,9 +2068,9 @@ void genl_notify(const struct genl_family *family, struct sk_buff *skb,
 		 struct genl_info *info, u32 group, gfp_t flags)
 {
 	struct net *net = genl_info_net(info);
-	struct sock *sk = net->genl_sock;
+	struct sock *__safec_nullable sk = net->genl_sock;
 
-	if (WARN_ON_ONCE(group >= family->n_mcgrps)) {
+	if (!sk || WARN_ON_ONCE(group >= family->n_mcgrps)) {
 		kfree_skb(skb);
 		return;
 	}

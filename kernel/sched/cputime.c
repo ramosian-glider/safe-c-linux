@@ -103,6 +103,12 @@ static u64 irqtime_tick_accounted(u64 dummy)
 
 #endif /* !CONFIG_IRQ_TIME_ACCOUNTING */
 
+__unsafe static __always_inline void
+safec_account_cpustat_field(int index, u64 tmp)
+{
+	__this_cpu_add(kernel_cpustat.cpustat[index], tmp);
+}
+
 static inline void task_group_account_field(struct task_struct *p, int index,
 					    u64 tmp)
 {
@@ -112,7 +118,7 @@ static inline void task_group_account_field(struct task_struct *p, int index,
 	 * is the only cgroup, then nothing else should be necessary.
 	 *
 	 */
-	__this_cpu_add(kernel_cpustat.cpustat[index], tmp);
+	safec_account_cpustat_field(index, tmp);
 
 	cgroup_account_cputime_field(p, index, tmp);
 }

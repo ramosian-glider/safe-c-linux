@@ -81,7 +81,9 @@ struct inet_bind_bucket *inet_bind_bucket_create(struct kmem_cache *cachep,
 						 const unsigned short snum,
 						 int l3mdev)
 {
-	struct inet_bind_bucket *tb = kmem_cache_alloc(cachep, GFP_ATOMIC);
+	struct inet_bind_bucket *__single tb;
+
+	__unsafe { tb = kmem_cache_alloc(cachep, GFP_ATOMIC); }
 
 	if (tb) {
 		write_pnet(&tb->ib_net, net);
@@ -104,7 +106,7 @@ void inet_bind_bucket_destroy(struct inet_bind_bucket *tb)
 
 	if (hlist_empty(&tb->bhash2)) {
 		hlist_del_rcu(&tb->node);
-		kfree_rcu(tb, rcu);
+		__unsafe { kfree_rcu(tb, rcu); }
 		return;
 	}
 
@@ -159,7 +161,9 @@ struct inet_bind2_bucket *inet_bind2_bucket_create(struct kmem_cache *cachep,
 						   struct inet_bind_bucket *tb,
 						   const struct sock *sk)
 {
-	struct inet_bind2_bucket *tb2 = kmem_cache_alloc(cachep, GFP_ATOMIC);
+	struct inet_bind2_bucket *__single tb2;
+
+	__unsafe { tb2 = kmem_cache_alloc(cachep, GFP_ATOMIC); }
 
 	if (tb2)
 		inet_bind2_bucket_init(tb2, net, head, tb, sk);
@@ -175,7 +179,7 @@ void inet_bind2_bucket_destroy(struct kmem_cache *cachep, struct inet_bind2_buck
 	if (hlist_empty(&tb->owners)) {
 		__hlist_del(&tb->node);
 		__hlist_del(&tb->bhash_node);
-		kmem_cache_free(cachep, tb);
+		__unsafe { kmem_cache_free(cachep, tb); }
 		return;
 	}
 
@@ -205,7 +209,7 @@ static bool inet_bind2_bucket_addr_match(const struct inet_bind2_bucket *tb2,
 void inet_bind_hash(struct sock *sk, struct inet_bind_bucket *tb,
 		    struct inet_bind2_bucket *tb2, unsigned short port)
 {
-	WRITE_ONCE(inet_sk(sk)->inet_num, port);
+	__unsafe { WRITE_ONCE(inet_sk(sk)->inet_num, port); }
 	inet_csk(sk)->icsk_bind_hash = tb;
 	inet_csk(sk)->icsk_bind2_hash = tb2;
 	sk_add_bind_node(sk, &tb2->owners);
@@ -223,13 +227,18 @@ static void __inet_put_port(struct sock *sk)
 	int bhash;
 
 	bhash = inet_bhashfn(net, inet_sk(sk)->inet_num, hashinfo->bhash_size);
-	head = &hashinfo->bhash[bhash];
+	__unsafe {
+		struct inet_bind_hashbucket *bh = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+										hashinfo->bhash,
+										hashinfo->bhash_size * sizeof(*hashinfo->bhash));
+		head = &bh[bhash];
+	}
 	head2 = inet_bhashfn_portaddr(hashinfo, sk, net, inet_sk(sk)->inet_num);
 
 	spin_lock(&head->lock);
 	tb = inet_csk(sk)->icsk_bind_hash;
 	inet_csk(sk)->icsk_bind_hash = NULL;
-	WRITE_ONCE(inet_sk(sk)->inet_num, 0);
+	__unsafe { WRITE_ONCE(inet_sk(sk)->inet_num, 0); }
 	sk->sk_userlocks &= ~SOCK_CONNECT_BIND;
 
 	spin_lock(&head2->lock);
@@ -266,7 +275,12 @@ int __inet_inherit_port(const struct sock *sk, struct sock *child)
 	int bhash, l3mdev;
 
 	bhash = inet_bhashfn(net, port, table->bhash_size);
-	head = &table->bhash[bhash];
+	__unsafe {
+		struct inet_bind_hashbucket *bh = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+										table->bhash,
+										table->bhash_size * sizeof(*table->bhash));
+		head = &bh[bhash];
+	}
 	head2 = inet_bhashfn_portaddr(table, child, net, port);
 
 	spin_lock(&head->lock);
@@ -355,7 +369,10 @@ static inline int compute_score(struct sock *sk, const struct net *net,
 {
 	int score = -1;
 
-	if (net_eq(sock_net(sk), net) && READ_ONCE(sk->sk_num) == hnum &&
+	u16 num;
+
+	__unsafe { num = READ_ONCE(sk->sk_num); }
+	if (net_eq(sock_net(sk), net) && num == hnum &&
 			!ipv6_only_sock(sk)) {
 		if (sk->sk_rcv_saddr != daddr)
 			return -1;
@@ -401,7 +418,7 @@ struct sock *inet_lookup_reuseport(const struct net *net, struct sock *sk,
 					net, daddr, hnum, saddr, sport);
 		reuse_sk = reuseport_select_sock(sk, phash, skb, doff);
 	}
-	return reuse_sk;
+	__unsafe { return reuse_sk; }
 }
 EXPORT_SYMBOL_GPL(inet_lookup_reuseport);
 
@@ -413,27 +430,29 @@ EXPORT_SYMBOL_GPL(inet_lookup_reuseport);
  */
 
 /* called with rcu_read_lock() : No refcount taken on the socket */
-static struct sock *inet_lhash2_lookup(const struct net *net,
+static struct sock *__safec_nullable inet_lhash2_lookup(const struct net *net,
 				struct inet_listen_hashbucket *ilb2,
 				struct sk_buff *skb, int doff,
 				const __be32 saddr, __be16 sport,
 				const __be32 daddr, const unsigned short hnum,
 				const int dif, const int sdif)
 {
-	struct sock *sk, *result = NULL;
+	struct sock *sk, *__safec_nullable result = NULL;
 	struct hlist_nulls_node *node;
 	int score, hiscore = 0;
 
-	sk_nulls_for_each_rcu(sk, node, &ilb2->nulls_head) {
-		score = compute_score(sk, net, hnum, daddr, dif, sdif);
-		if (score > hiscore) {
-			result = inet_lookup_reuseport(net, sk, skb, doff,
-						       saddr, sport, daddr, hnum, inet_ehashfn);
-			if (result)
-				return result;
+	__unsafe {
+		sk_nulls_for_each_rcu(sk, node, &ilb2->nulls_head) {
+			score = compute_score(sk, net, hnum, daddr, dif, sdif);
+			if (score > hiscore) {
+				result = inet_lookup_reuseport(net, sk, skb, doff,
+							       saddr, sport, daddr, hnum, inet_ehashfn);
+				if (result)
+					return result;
 
-			result = sk;
-			hiscore = score;
+				result = sk;
+				hiscore = score;
+			}
 		}
 	}
 
@@ -447,19 +466,24 @@ struct sock *inet_lookup_run_sk_lookup(const struct net *net,
 				       __be32 daddr, u16 hnum, const int dif,
 				       inet_ehashfn_t *ehashfn)
 {
-	struct sock *sk, *reuse_sk;
+	struct sock *__single __safec_nullable sk;
+	struct sock *__safec_nullable reuse_sk;
 	bool no_reuseport;
 
-	no_reuseport = bpf_sk_lookup_run_v4(net, protocol, saddr, sport,
-					    daddr, hnum, dif, &sk);
+	__unsafe {
+		no_reuseport = bpf_sk_lookup_run_v4(net, protocol, saddr, sport,
+						    daddr, hnum, dif, &sk);
+	}
 	if (no_reuseport || IS_ERR_OR_NULL(sk))
-		return sk;
+		__unsafe { return sk; }
 
-	reuse_sk = inet_lookup_reuseport(net, sk, skb, doff, saddr, sport, daddr, hnum,
-					 ehashfn);
+	__unsafe {
+		reuse_sk = inet_lookup_reuseport(net, sk, skb, doff, saddr, sport, daddr, hnum,
+						 ehashfn);
+	}
 	if (reuse_sk)
 		sk = reuse_sk;
-	return sk;
+	__unsafe { return sk; }
 }
 
 struct sock *__inet_lookup_listener(const struct net *net,
@@ -501,8 +525,8 @@ struct sock *__inet_lookup_listener(const struct net *net,
 				    dif, sdif);
 done:
 	if (IS_ERR(result))
-		return NULL;
-	return result;
+		__unsafe { return NULL; }
+	__unsafe { return result; }
 }
 EXPORT_SYMBOL_GPL(__inet_lookup_listener);
 
@@ -543,35 +567,42 @@ struct sock *__inet_lookup_established(const struct net *net,
 	hashinfo = net->ipv4.tcp_death_row.hashinfo;
 	hash = inet_ehashfn(net, daddr, hnum, saddr, sport);
 	slot = hash & hashinfo->ehash_mask;
-	head = &hashinfo->ehash[slot];
+	__unsafe {
+		struct inet_ehash_bucket *eh = __unsafe_forge_bidi_indexable(struct inet_ehash_bucket *,
+									     hashinfo->ehash,
+									     (size_t)(hashinfo->ehash_mask + 1) * sizeof(*hashinfo->ehash));
+		head = &eh[slot];
+	}
 
 begin:
-	sk_nulls_for_each_rcu(sk, node, &head->chain) {
-		if (sk->sk_hash != hash)
-			continue;
-		if (likely(inet_match(net, sk, acookie, ports, dif, sdif))) {
-			if (unlikely(!refcount_inc_not_zero_acquire(&sk->sk_refcnt)))
-				goto out;
-			if (unlikely(hlist_nulls_unhashed_lockless(&sk->sk_nulls_node) ||
-				     !inet_match(net, sk, acookie, ports, dif,
-						 sdif))) {
-				sock_gen_put(sk);
-				goto begin;
+	__unsafe {
+		sk_nulls_for_each_rcu(sk, node, &head->chain) {
+			if (sk->sk_hash != hash)
+				continue;
+			if (likely(inet_match(net, sk, acookie, ports, dif, sdif))) {
+				if (unlikely(!refcount_inc_not_zero_acquire(&sk->sk_refcnt)))
+					goto out;
+				if (unlikely(hlist_nulls_unhashed_lockless(&sk->sk_nulls_node) ||
+					     !inet_match(net, sk, acookie, ports, dif,
+							 sdif))) {
+					sock_gen_put(sk);
+					goto begin;
+				}
+				goto found;
 			}
-			goto found;
 		}
+		/*
+		 * if the nulls value we got at the end of this lookup is
+		 * not the expected one, we must restart lookup.
+		 * We probably met an item that was moved to another chain.
+		 */
+		if (get_nulls_value(node) != slot)
+			goto begin;
 	}
-	/*
-	 * if the nulls value we got at the end of this lookup is
-	 * not the expected one, we must restart lookup.
-	 * We probably met an item that was moved to another chain.
-	 */
-	if (get_nulls_value(node) != slot)
-		goto begin;
 out:
 	sk = NULL;
 found:
-	return sk;
+	__unsafe { return sk; }
 }
 EXPORT_SYMBOL_GPL(__inet_lookup_established);
 
@@ -598,13 +629,15 @@ static int __inet_check_established(struct inet_timewait_death_row *death_row,
 	spinlock_t *lock;
 
 	if (rcu_lookup) {
-		sk_nulls_for_each(sk2, node, &head->chain) {
-			if (sk2->sk_hash != hash ||
-			    !inet_match(net, sk2, acookie, ports, dif, sdif))
-				continue;
-			if (sk2->sk_state == TCP_TIME_WAIT)
-				break;
-			return -EADDRNOTAVAIL;
+		__unsafe {
+			sk_nulls_for_each(sk2, node, &head->chain) {
+				if (sk2->sk_hash != hash ||
+				    !inet_match(net, sk2, acookie, ports, dif, sdif))
+					continue;
+				if (sk2->sk_state == TCP_TIME_WAIT)
+					break;
+				return -EADDRNOTAVAIL;
+			}
 		}
 		return 0;
 	}
@@ -612,17 +645,19 @@ static int __inet_check_established(struct inet_timewait_death_row *death_row,
 	lock = inet_ehash_lockp(hinfo, hash);
 	spin_lock(lock);
 
-	sk_nulls_for_each(sk2, node, &head->chain) {
-		if (sk2->sk_hash != hash)
-			continue;
+	__unsafe {
+		sk_nulls_for_each(sk2, node, &head->chain) {
+			if (sk2->sk_hash != hash)
+				continue;
 
-		if (likely(inet_match(net, sk2, acookie, ports, dif, sdif))) {
-			if (sk2->sk_state == TCP_TIME_WAIT) {
-				tw = inet_twsk(sk2);
-				if (tcp_twsk_unique(sk, sk2, twp))
-					break;
+			if (likely(inet_match(net, sk2, acookie, ports, dif, sdif))) {
+				if (sk2->sk_state == TCP_TIME_WAIT) {
+					tw = inet_twsk(sk2);
+					if (tcp_twsk_unique(sk, sk2, twp))
+						break;
+				}
+				goto not_unique;
 			}
-			goto not_unique;
 		}
 	}
 
@@ -635,14 +670,14 @@ static int __inet_check_established(struct inet_timewait_death_row *death_row,
 	WARN_ON(!sk_unhashed(sk));
 	__sk_nulls_add_node_rcu(sk, &head->chain);
 	if (tw) {
-		sk_nulls_del_node_init_rcu((struct sock *)tw);
+		__unsafe { sk_nulls_del_node_init_rcu((struct sock *)tw); }
 		__NET_INC_STATS(net, LINUX_MIB_TIMEWAITRECYCLED);
 	}
 	spin_unlock(lock);
 	sock_prot_inuse_add(sock_net(sk), sk->sk_prot, 1);
 
 	if (twp) {
-		*twp = tw;
+		__unsafe { *twp = tw; }
 	} else if (tw) {
 		/* Silly. Should hash-dance instead... */
 		inet_twsk_deschedule_put(tw);
@@ -678,25 +713,27 @@ static bool inet_ehash_lookup_by_sk(struct sock *sk,
 
 	INET_ADDR_COOKIE(acookie, sk->sk_daddr, sk->sk_rcv_saddr);
 
-	sk_nulls_for_each_rcu(esk, node, list) {
-		if (esk->sk_hash != sk->sk_hash)
-			continue;
-		if (sk->sk_family == AF_INET) {
-			if (unlikely(inet_match(net, esk, acookie,
-						ports, dif, sdif))) {
-				return true;
+	__unsafe {
+		sk_nulls_for_each_rcu(esk, node, list) {
+			if (esk->sk_hash != sk->sk_hash)
+				continue;
+			if (sk->sk_family == AF_INET) {
+				if (unlikely(inet_match(net, esk, acookie,
+							ports, dif, sdif))) {
+					return true;
+				}
 			}
-		}
 #if IS_ENABLED(CONFIG_IPV6)
-		else if (sk->sk_family == AF_INET6) {
-			if (unlikely(inet6_match(net, esk,
-						 &sk->sk_v6_daddr,
-						 &sk->sk_v6_rcv_saddr,
-						 ports, dif, sdif))) {
-				return true;
+			else if (sk->sk_family == AF_INET6) {
+				if (unlikely(inet6_match(net, esk,
+							 &sk->sk_v6_daddr,
+							 &sk->sk_v6_rcv_saddr,
+							 ports, dif, sdif))) {
+					return true;
+				}
 			}
-		}
 #endif
+		}
 	}
 	return false;
 }
@@ -766,16 +803,18 @@ static int inet_reuseport_add_sock(struct sock *sk,
 	kuid_t uid = sk_uid(sk);
 	struct sock *sk2;
 
-	sk_nulls_for_each_rcu(sk2, node, &ilb->nulls_head) {
-		if (sk2 != sk &&
-		    sk2->sk_family == sk->sk_family &&
-		    ipv6_only_sock(sk2) == ipv6_only_sock(sk) &&
-		    sk2->sk_bound_dev_if == sk->sk_bound_dev_if &&
-		    inet_csk(sk2)->icsk_bind_hash == tb &&
-		    sk2->sk_reuseport && uid_eq(uid, sk_uid(sk2)) &&
-		    inet_rcv_saddr_equal(sk, sk2, false))
-			return reuseport_add_sock(sk, sk2,
-						  inet_rcv_saddr_any(sk));
+	__unsafe {
+		sk_nulls_for_each_rcu(sk2, node, &ilb->nulls_head) {
+			if (sk2 != sk &&
+			    sk2->sk_family == sk->sk_family &&
+			    ipv6_only_sock(sk2) == ipv6_only_sock(sk) &&
+			    sk2->sk_bound_dev_if == sk->sk_bound_dev_if &&
+			    inet_csk(sk2)->icsk_bind_hash == tb &&
+			    sk2->sk_reuseport && uid_eq(uid, sk_uid(sk2)) &&
+			    inet_rcv_saddr_equal(sk, sk2, false))
+				return reuseport_add_sock(sk, sk2,
+							  inet_rcv_saddr_any(sk));
+		}
 	}
 
 	return reuseport_alloc(sk, inet_rcv_saddr_any(sk));
@@ -792,7 +831,7 @@ int inet_hash(struct sock *sk)
 
 	if (sk->sk_state != TCP_LISTEN) {
 		local_bh_disable();
-		inet_ehash_nolisten(sk, NULL, NULL);
+		__unsafe { inet_ehash_nolisten(sk, NULL, NULL); }
 		local_bh_enable();
 		return 0;
 	}
@@ -924,13 +963,18 @@ inet_bhash2_addr_any_hashbucket(const struct sock *sk, const struct net *net, in
 #endif
 		hash = ipv4_portaddr_hash(net, 0, port);
 
-	return &hinfo->bhash2[hash & (hinfo->bhash_size - 1)];
+	__unsafe {
+		struct inet_bind_hashbucket *bh2 = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+										 hinfo->bhash2,
+										 hinfo->bhash_size * sizeof(*hinfo->bhash2));
+		return &bh2[hash & (hinfo->bhash_size - 1)];
+	}
 }
 
 static void inet_update_saddr(struct sock *sk, void *saddr, int family)
 {
 	if (family == AF_INET) {
-		inet_sk(sk)->inet_saddr = *(__be32 *)saddr;
+		__unsafe { inet_sk(sk)->inet_saddr = *(__be32 *)saddr; }
 		sk_rcv_saddr_set(sk, inet_sk(sk)->inet_saddr);
 	}
 #if IS_ENABLED(CONFIG_IPV6)
@@ -944,7 +988,7 @@ static int __inet_bhash2_update_saddr(struct sock *sk, void *saddr, int family, 
 {
 	struct inet_hashinfo *hinfo = tcp_get_hashinfo(sk);
 	struct inet_bind_hashbucket *head, *head2;
-	struct inet_bind2_bucket *tb2, *new_tb2;
+	struct inet_bind2_bucket *tb2, *__single new_tb2;
 	int l3mdev = inet_sk_bound_l3mdev(sk);
 	int port = inet_sk(sk)->inet_num;
 	struct net *net = sock_net(sk);
@@ -964,7 +1008,7 @@ static int __inet_bhash2_update_saddr(struct sock *sk, void *saddr, int family, 
 	 * the bhash2 table in an inconsistent state if a new tb2 bucket
 	 * allocation fails.
 	 */
-	new_tb2 = kmem_cache_alloc(hinfo->bind2_bucket_cachep, GFP_ATOMIC);
+	__unsafe { new_tb2 = kmem_cache_alloc(hinfo->bind2_bucket_cachep, GFP_ATOMIC); }
 	if (!new_tb2) {
 		if (reset) {
 			/* The (INADDR_ANY, port) bucket might have already
@@ -980,7 +1024,12 @@ static int __inet_bhash2_update_saddr(struct sock *sk, void *saddr, int family, 
 	}
 
 	bhash = inet_bhashfn(net, port, hinfo->bhash_size);
-	head = &hinfo->bhash[bhash];
+	__unsafe {
+		struct inet_bind_hashbucket *bh = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+										hinfo->bhash,
+										hinfo->bhash_size * sizeof(*hinfo->bhash));
+		head = &bh[bhash];
+	}
 	head2 = inet_bhashfn_portaddr(hinfo, sk, net, port);
 
 	/* If we change saddr locklessly, another thread
@@ -1017,7 +1066,7 @@ static int __inet_bhash2_update_saddr(struct sock *sk, void *saddr, int family, 
 	spin_unlock_bh(&head->lock);
 
 	if (tb2 != new_tb2)
-		kmem_cache_free(hinfo->bind2_bucket_cachep, new_tb2);
+		__unsafe { kmem_cache_free(hinfo->bind2_bucket_cachep, new_tb2); }
 
 	return 0;
 }
@@ -1030,7 +1079,7 @@ int inet_bhash2_update_saddr(struct sock *sk, void *saddr, int family)
 void inet_bhash2_reset_saddr(struct sock *sk)
 {
 	if (!(sk->sk_userlocks & SOCK_BINDADDR_LOCK))
-		__inet_bhash2_update_saddr(sk, NULL, 0, true);
+		__unsafe { __inet_bhash2_update_saddr(sk, NULL, 0, true); }
 }
 
 /* RFC 6056 3.3.4.  Algorithm 4: Double-Hash Port Selection Algorithm
@@ -1044,7 +1093,7 @@ void inet_bhash2_reset_saddr(struct sock *sk)
  * of kernel memory.
  */
 #define INET_TABLE_PERTURB_SIZE (1 << CONFIG_INET_TABLE_PERTURB_ORDER)
-static u32 *table_perturb;
+static u32 *__safec_nullable table_perturb;
 
 int __inet_hash_connect(struct inet_timewait_death_row *death_row,
 		struct sock *sk, u64 port_offset,
@@ -1055,7 +1104,7 @@ int __inet_hash_connect(struct inet_timewait_death_row *death_row,
 {
 	struct inet_hashinfo *hinfo = death_row->hashinfo;
 	struct inet_bind_hashbucket *head, *head2;
-	struct inet_timewait_sock *tw = NULL;
+	struct inet_timewait_sock *__safec_nullable __single tw = NULL;
 	int port = inet_sk(sk)->inet_num;
 	struct net *net = sock_net(sk);
 	struct inet_bind2_bucket *tb2;
@@ -1072,8 +1121,10 @@ int __inet_hash_connect(struct inet_timewait_death_row *death_row,
 
 	if (port) {
 		local_bh_disable();
-		ret = check_established(death_row, sk, port, NULL, false,
-					hash_port0 + port);
+		__unsafe {
+			ret = check_established(death_row, sk, port, NULL, false,
+						hash_port0 + port);
+		}
 		local_bh_enable();
 		return ret;
 	}
@@ -1090,11 +1141,17 @@ int __inet_hash_connect(struct inet_timewait_death_row *death_row,
 	if (!local_ports && remaining > 1)
 		remaining &= ~1U;
 
-	get_random_sleepable_once(table_perturb,
-				  INET_TABLE_PERTURB_SIZE * sizeof(*table_perturb));
+	__unsafe {
+		get_random_sleepable_once(table_perturb,
+					  INET_TABLE_PERTURB_SIZE * sizeof(*table_perturb));
+	}
 	index = port_offset & (INET_TABLE_PERTURB_SIZE - 1);
 
-	offset = READ_ONCE(table_perturb[index]) + (port_offset >> 32);
+	__unsafe {
+		u32 *tp = __unsafe_forge_bidi_indexable(u32 *, table_perturb,
+							INET_TABLE_PERTURB_SIZE * sizeof(*table_perturb));
+		offset = READ_ONCE(tp[index]) + (port_offset >> 32);
+	}
 	offset %= remaining;
 
 	/* In first pass we try ports of @low parity.
@@ -1128,8 +1185,12 @@ other_parity_scan:
 			port -= remaining;
 		if (inet_is_local_reserved_port(net, port))
 			continue;
-		head = &hinfo->bhash[inet_bhashfn(net, port,
-						  hinfo->bhash_size)];
+		__unsafe {
+			struct inet_bind_hashbucket *bh = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+											hinfo->bhash,
+											hinfo->bhash_size * sizeof(*hinfo->bhash));
+			head = &bh[inet_bhashfn(net, port, hinfo->bhash_size)];
+		}
 		rcu_read_lock();
 		hlist_for_each_entry_rcu(tb, &head->chain, node) {
 			if (!inet_bind_bucket_match(tb, net, port, l3mdev))
@@ -1138,9 +1199,16 @@ other_parity_scan:
 				rcu_read_unlock();
 				goto next_port;
 			}
-			if (!check_established(death_row, sk, port, &tw, true,
-					       hash_port0 + port))
-				break;
+			{
+				int busy;
+
+				__unsafe {
+					busy = check_established(death_row, sk, port, &tw, true,
+								 hash_port0 + port);
+				}
+				if (!busy)
+					break;
+			}
 			rcu_read_unlock();
 			goto next_port;
 		}
@@ -1157,10 +1225,17 @@ other_parity_scan:
 				    tb->fastreuseport >= 0)
 					goto next_port_unlock;
 				WARN_ON(hlist_empty(&tb->bhash2));
-				if (!check_established(death_row, sk,
-						       port, &tw, false,
-						       hash_port0 + port))
-					goto ok;
+				{
+					int busy;
+
+					__unsafe {
+						busy = check_established(death_row, sk,
+									 port, &tw, false,
+									 hash_port0 + port);
+					}
+					if (!busy)
+						goto ok;
+				}
 				goto next_port_unlock;
 			}
 		}
@@ -1211,7 +1286,11 @@ ok:
 	 * it may be inexistent.
 	 */
 	i = max_t(int, i, get_random_u32_below(8) * step);
-	WRITE_ONCE(table_perturb[index], READ_ONCE(table_perturb[index]) + i + step);
+	__unsafe {
+		u32 *tp = __unsafe_forge_bidi_indexable(u32 *, table_perturb,
+							INET_TABLE_PERTURB_SIZE * sizeof(*table_perturb));
+		WRITE_ONCE(tp[index], READ_ONCE(tp[index]) + i + step);
+	}
 
 	/* Head lock still held and bh's disabled */
 	inet_bind_hash(sk, tb, tb2, port);
@@ -1219,7 +1298,7 @@ ok:
 
 	if (sk_unhashed(sk)) {
 		inet_sk(sk)->inet_sport = htons(port);
-		inet_ehash_nolisten(sk, (struct sock *)tw, NULL);
+		__unsafe { inet_ehash_nolisten(sk, (struct sock *)tw, NULL); }
 	}
 	if (tw)
 		inet_twsk_bind_unhash(tw, hinfo);
@@ -1244,7 +1323,7 @@ error:
 
 		sk->sk_hash = 0;
 		inet_sk(sk)->inet_sport = 0;
-		WRITE_ONCE(inet_sk(sk)->inet_num, 0);
+		__unsafe { WRITE_ONCE(inet_sk(sk)->inet_num, 0); }
 
 		if (tw)
 			inet_twsk_bind_unhash(tw, hinfo);
@@ -1293,36 +1372,43 @@ void __init inet_hashinfo2_init(struct inet_hashinfo *h, const char *name,
 {
 	unsigned int i;
 
-	h->lhash2 = alloc_large_system_hash(name,
-					    sizeof(*h->lhash2),
-					    numentries,
-					    scale,
-					    0,
-					    NULL,
-					    &h->lhash2_mask,
-					    low_limit,
-					    high_limit);
+	__unsafe {
+		h->lhash2 = alloc_large_system_hash(name,
+						    sizeof(*h->lhash2),
+						    numentries,
+						    scale,
+						    0,
+						    NULL,
+						    &h->lhash2_mask,
+						    low_limit,
+						    high_limit);
 
-	for (i = 0; i <= h->lhash2_mask; i++) {
-		spin_lock_init(&h->lhash2[i].lock);
-		INIT_HLIST_NULLS_HEAD(&h->lhash2[i].nulls_head,
-				      i + LISTENING_NULLS_BASE);
+		{
+			struct inet_listen_hashbucket *lh2 = __unsafe_forge_bidi_indexable(struct inet_listen_hashbucket *,
+											   h->lhash2,
+											   (size_t)(h->lhash2_mask + 1) * sizeof(*h->lhash2));
+			for (i = 0; i <= h->lhash2_mask; i++) {
+				spin_lock_init(&lh2[i].lock);
+				INIT_HLIST_NULLS_HEAD(&lh2[i].nulls_head,
+						      i + LISTENING_NULLS_BASE);
+			}
+		}
+
+		/* this one is used for source ports of outgoing connections */
+		table_perturb = alloc_large_system_hash("Table-perturb",
+							sizeof(*table_perturb),
+							INET_TABLE_PERTURB_SIZE,
+							0, 0, NULL, NULL,
+							INET_TABLE_PERTURB_SIZE,
+							INET_TABLE_PERTURB_SIZE);
 	}
-
-	/* this one is used for source ports of outgoing connections */
-	table_perturb = alloc_large_system_hash("Table-perturb",
-						sizeof(*table_perturb),
-						INET_TABLE_PERTURB_SIZE,
-						0, 0, NULL, NULL,
-						INET_TABLE_PERTURB_SIZE,
-						INET_TABLE_PERTURB_SIZE);
 }
 
 int inet_ehash_locks_alloc(struct inet_hashinfo *hashinfo)
 {
 	unsigned int locksz = sizeof(spinlock_t);
 	unsigned int i, nblocks = 1;
-	spinlock_t *ptr = NULL;
+	spinlock_t *__single ptr = NULL;
 
 	if (locksz == 0)
 		goto set_mask;
@@ -1342,15 +1428,19 @@ int inet_ehash_locks_alloc(struct inet_hashinfo *hashinfo)
 		/* Use vmalloc() to allow NUMA policy to spread pages
 		 * on all available nodes if desired.
 		 */
-		ptr = vmalloc_array(nblocks, locksz);
+		__unsafe { ptr = vmalloc_array(nblocks, locksz); }
 	}
 	if (!ptr) {
-		ptr = kvmalloc_array(nblocks, locksz, GFP_KERNEL);
+		__unsafe { ptr = kvmalloc_array(nblocks, locksz, GFP_KERNEL); }
 		if (!ptr)
 			return -ENOMEM;
 	}
-	for (i = 0; i < nblocks; i++)
-		spin_lock_init(&ptr[i]);
+	__unsafe {
+		spinlock_t *p = __unsafe_forge_bidi_indexable(spinlock_t *, ptr,
+							      (size_t)nblocks * locksz);
+		for (i = 0; i < nblocks; i++)
+			spin_lock_init(&p[i]);
+	}
 	hashinfo->ehash_locks = ptr;
 set_mask:
 	hashinfo->ehash_locks_mask = nblocks - 1;
@@ -1363,22 +1453,29 @@ struct inet_hashinfo *inet_pernet_hashinfo_alloc(struct inet_hashinfo *hashinfo,
 	struct inet_hashinfo *new_hashinfo;
 	int i;
 
-	new_hashinfo = kmemdup(hashinfo, sizeof(*hashinfo), GFP_KERNEL);
-	if (!new_hashinfo)
-		goto err;
+	__unsafe {
+		new_hashinfo = kmemdup(hashinfo, sizeof(*hashinfo), GFP_KERNEL);
+		if (!new_hashinfo)
+			goto err;
 
-	new_hashinfo->ehash = vmalloc_huge(ehash_entries * sizeof(struct inet_ehash_bucket),
-					   GFP_KERNEL_ACCOUNT);
-	if (!new_hashinfo->ehash)
-		goto free_hashinfo;
+		new_hashinfo->ehash = vmalloc_huge(ehash_entries * sizeof(struct inet_ehash_bucket),
+						   GFP_KERNEL_ACCOUNT);
+		if (!new_hashinfo->ehash)
+			goto free_hashinfo;
+	}
 
 	new_hashinfo->ehash_mask = ehash_entries - 1;
 
 	if (inet_ehash_locks_alloc(new_hashinfo))
 		goto free_ehash;
 
-	for (i = 0; i < ehash_entries; i++)
-		INIT_HLIST_NULLS_HEAD(&new_hashinfo->ehash[i].chain, i);
+	__unsafe {
+		struct inet_ehash_bucket *eh = __unsafe_forge_bidi_indexable(struct inet_ehash_bucket *,
+									     new_hashinfo->ehash,
+									     (size_t)ehash_entries * sizeof(*new_hashinfo->ehash));
+		for (i = 0; i < ehash_entries; i++)
+			INIT_HLIST_NULLS_HEAD(&eh[i].chain, i);
+	}
 
 	new_hashinfo->pernet = true;
 
@@ -1389,7 +1486,7 @@ free_ehash:
 free_hashinfo:
 	kfree(new_hashinfo);
 err:
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 void inet_pernet_hashinfo_free(struct inet_hashinfo *hashinfo)

@@ -14,7 +14,7 @@
 #define _Q_PENDING_LOOPS	(1 << 9)
 
 #define queued_fetch_set_pending_acquire queued_fetch_set_pending_acquire
-static __always_inline u32 queued_fetch_set_pending_acquire(struct qspinlock *lock)
+__unsafe static __always_inline u32 queued_fetch_set_pending_acquire(struct qspinlock *lock)
 {
 	u32 val;
 

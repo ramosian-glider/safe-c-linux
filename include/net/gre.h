@@ -102,13 +102,15 @@ static inline void gre_build_header(struct sk_buff *skb, int hdr_len,
 				    __be32 key, __be32 seq)
 {
 	IP_TUNNEL_DECLARE_FLAGS(cond) = { };
-	struct gre_base_hdr *greh;
+	struct gre_base_hdr *__single greh;
 
 	skb_push(skb, hdr_len);
 
 	skb_set_inner_protocol(skb, proto);
 	skb_reset_transport_header(skb);
-	greh = (struct gre_base_hdr *)skb->data;
+	__unsafe {
+		greh = (struct gre_base_hdr *)skb->data;
+	}
 	greh->flags = gre_tnl_flags_to_gre_flags(flags);
 	greh->protocol = proto;
 
@@ -117,22 +119,24 @@ static inline void gre_build_header(struct sk_buff *skb, int hdr_len,
 	__set_bit(IP_TUNNEL_SEQ_BIT, cond);
 
 	if (ip_tunnel_flags_intersect(flags, cond)) {
-		__be32 *ptr = (__be32 *)(((u8 *)greh) + hdr_len - 4);
+		__be32 *__unsafe_indexable ptr;
+
+		__unsafe {
+			ptr = (__be32 *)((u8 *__unsafe_indexable)greh + hdr_len - 4);
+		}
 
 		if (test_bit(IP_TUNNEL_SEQ_BIT, flags)) {
-			*ptr = seq;
-			ptr--;
+			__unsafe { *ptr = seq; ptr--; }
 		}
 		if (test_bit(IP_TUNNEL_KEY_BIT, flags)) {
-			*ptr = key;
-			ptr--;
+			__unsafe { *ptr = key; ptr--; }
 		}
 		if (test_bit(IP_TUNNEL_CSUM_BIT, flags) &&
 		    !(skb_shinfo(skb)->gso_type &
 		      (SKB_GSO_GRE | SKB_GSO_GRE_CSUM))) {
-			*ptr = 0;
+			__unsafe { *ptr = 0; }
 			if (skb->ip_summed == CHECKSUM_PARTIAL) {
-				*(__sum16 *)ptr = csum_fold(lco_csum(skb));
+				__unsafe { *(__sum16 *)ptr = csum_fold(lco_csum(skb)); }
 			} else {
 				skb->ip_summed = CHECKSUM_PARTIAL;
 				skb->csum_start = skb_transport_header(skb) - skb->head;

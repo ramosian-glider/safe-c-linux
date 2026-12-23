@@ -42,12 +42,20 @@ static int port_parse_request(struct ethnl_req_info *req_info,
 			      struct nlattr **tb,
 			      struct netlink_ext_ack *extack)
 {
+	struct nlattr *__single *__bidi_indexable attrs;
 	struct port_req_info *request = PORT_REQINFO(req_info);
+
+	__unsafe {
+		attrs = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						      tb,
+						      ARRAY_SIZE(ethnl_port_get_policy) *
+						      sizeof(struct nlattr *));
+	}
 
 	if (GENL_REQ_ATTR_CHECK(info, ETHTOOL_A_PORT_ID))
 		return -EINVAL;
 
-	request->port_id = nla_get_u32(tb[ETHTOOL_A_PORT_ID]);
+	request->port_id = nla_get_u32(attrs[ETHTOOL_A_PORT_ID]);
 
 	return 0;
 }
@@ -58,7 +66,7 @@ static int port_prepare_data(const struct ethnl_req_info *req_info,
 {
 	struct port_reply_data *reply = PORT_REPDATA(reply_data);
 	struct port_req_info *request = PORT_REQINFO(req_info);
-	struct phy_port *port;
+	struct phy_port *__single port;
 
 	/* RTNL must be held while holding a ref to the phy_port. Here, caller
 	 * holds RTNL.
@@ -90,18 +98,22 @@ static int port_reply_size(const struct ethnl_req_info *req_info,
 
 	if (!reply->mii) {
 		/* ETHTOOL_A_PORT_SUPPORTED_MODES */
-		ret = ethnl_bitset_size(reply->supported, NULL,
-					__ETHTOOL_LINK_MODE_MASK_NBITS,
-					link_mode_names, compact);
+		__unsafe {
+			ret = ethnl_bitset_size(reply->supported, NULL,
+						__ETHTOOL_LINK_MODE_MASK_NBITS,
+						link_mode_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 
 		size += ret;
 	} else {
 		/* ETHTOOL_A_PORT_SUPPORTED_INTERFACES */
-		ret = ethnl_bitset_size(reply->interfaces, NULL,
-					PHY_INTERFACE_MODE_MAX,
-					phy_interface_names, compact);
+		__unsafe {
+			ret = ethnl_bitset_size(reply->interfaces, NULL,
+						PHY_INTERFACE_MODE_MAX,
+						phy_interface_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 
@@ -130,17 +142,23 @@ static int port_fill_reply(struct sk_buff *skb,
 		return -EMSGSIZE;
 
 	if (!reply->mii) {
-		ret = ethnl_put_bitset(skb, ETHTOOL_A_PORT_SUPPORTED_MODES,
-				       reply->supported, NULL,
-				       __ETHTOOL_LINK_MODE_MASK_NBITS,
-				       link_mode_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset(skb,
+					       ETHTOOL_A_PORT_SUPPORTED_MODES,
+					       reply->supported, NULL,
+					       __ETHTOOL_LINK_MODE_MASK_NBITS,
+					       link_mode_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	} else {
-		ret = ethnl_put_bitset(skb, ETHTOOL_A_PORT_SUPPORTED_INTERFACES,
-				       reply->interfaces, NULL,
-				       PHY_INTERFACE_MODE_MAX,
-				       phy_interface_names, compact);
+		__unsafe {
+			ret = ethnl_put_bitset(skb,
+					       ETHTOOL_A_PORT_SUPPORTED_INTERFACES,
+					       reply->interfaces, NULL,
+					       PHY_INTERFACE_MODE_MAX,
+					       phy_interface_names, compact);
+		}
 		if (ret < 0)
 			return ret;
 	}
@@ -171,17 +189,26 @@ struct port_dump_ctx {
 static struct port_dump_ctx *
 port_dump_ctx_get(struct netlink_callback *cb)
 {
-	return (struct port_dump_ctx *)cb->ctx;
+	__unsafe {
+		return (struct port_dump_ctx *)cb->ctx;
+	}
 }
 
 int ethnl_port_dump_start(struct netlink_callback *cb)
 {
 	const struct genl_dumpit_info *info = genl_dumpit_info(cb);
 	struct port_dump_ctx *ctx = port_dump_ctx_get(cb);
-	struct nlattr **tb = info->info.attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct port_reply_data *reply_data;
 	struct port_req_info *req_info;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->info.attrs,
+						   ARRAY_SIZE(ethnl_port_get_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	BUILD_BUG_ON(sizeof(*ctx) > sizeof(cb->ctx));
 
@@ -216,7 +243,9 @@ int ethnl_port_dump_start(struct netlink_callback *cb)
 	if (req_info->base.dev) {
 		ctx->ifindex = req_info->base.dev->ifindex;
 		netdev_put(req_info->base.dev, &req_info->base.dev_tracker);
-		req_info->base.dev = NULL;
+		__unsafe {
+			req_info->base.dev = NULL;
+		}
 	}
 
 	ctx->req_info = req_info;
@@ -236,7 +265,7 @@ static int port_dump_one(struct sk_buff *skb, struct net_device *dev,
 			 struct netlink_callback *cb)
 {
 	struct port_dump_ctx *ctx = port_dump_ctx_get(cb);
-	void *ehdr;
+	void *__single ehdr;
 	int ret;
 
 	ehdr = ethnl_dump_put(skb, cb, ETHTOOL_MSG_PORT_GET_REPLY);
@@ -258,7 +287,9 @@ static int port_dump_one(struct sk_buff *skb, struct net_device *dev,
 	ret = port_fill_reply(skb, &ctx->req_info->base, &ctx->reply_data->base);
 
 out:
-	ctx->reply_data->base.dev = NULL;
+	__unsafe {
+		ctx->reply_data->base.dev = NULL;
+	}
 	if (ret < 0)
 		genlmsg_cancel(skb, ehdr);
 	else
@@ -271,7 +302,7 @@ static int port_dump_one_dev(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct port_dump_ctx *ctx = port_dump_ctx_get(cb);
 	struct net_device *dev;
-	struct phy_port *port;
+	struct phy_port *__single port;
 	int ret = 0;
 
 	dev = ctx->req_info->base.dev;
@@ -282,15 +313,17 @@ static int port_dump_one_dev(struct sk_buff *skb, struct netlink_callback *cb)
 	if (!dev->link_topo)
 		goto out;
 
-	xa_for_each_start(&dev->link_topo->ports, ctx->pos_portid, port,
-			  ctx->pos_portid) {
-		ctx->req_info->port_id = ctx->pos_portid;
+	__unsafe {
+		xa_for_each_start(&dev->link_topo->ports, ctx->pos_portid, port,
+				  ctx->pos_portid) {
+			ctx->req_info->port_id = ctx->pos_portid;
 
-		ret = port_dump_one(skb, dev, cb);
-		if (ret == -ENODEV)
-			continue;
-		if (ret)
-			goto out;
+			ret = port_dump_one(skb, dev, cb);
+			if (ret == -ENODEV)
+				continue;
+			if (ret)
+				goto out;
+		}
 	}
 
 	ret = 0;
@@ -308,26 +341,28 @@ static int port_dump_all_dev(struct sk_buff *skb, struct netlink_callback *cb)
 	unsigned long start_ifindex = ctx->pos_ifindex;
 	struct net *net = sock_net(skb->sk);
 	netdevice_tracker dev_tracker;
-	struct net_device *dev;
+	struct net_device *__single dev;
 	int ret = 0;
 
 	rcu_read_lock();
-	for_each_netdev_dump(net, dev, ctx->pos_ifindex) {
-		if (ctx->pos_ifindex != start_ifindex)
-			ctx->pos_portid = 0;
+	__unsafe {
+		for_each_netdev_dump(net, dev, ctx->pos_ifindex) {
+			if (ctx->pos_ifindex != start_ifindex)
+				ctx->pos_portid = 0;
 
-		netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
-		rcu_read_unlock();
+			netdev_hold(dev, &dev_tracker, GFP_ATOMIC);
+			rcu_read_unlock();
 
-		ctx->req_info->base.dev = dev;
-		ret = port_dump_one_dev(skb, cb);
+			ctx->req_info->base.dev = dev;
+			ret = port_dump_one_dev(skb, cb);
 
-		rcu_read_lock();
-		netdev_put(dev, &dev_tracker);
-		ctx->req_info->base.dev = NULL;
+			rcu_read_lock();
+			netdev_put(dev, &dev_tracker);
+			ctx->req_info->base.dev = NULL;
 
-		if (ret)
-			break;
+			if (ret)
+				break;
+		}
 	}
 	rcu_read_unlock();
 

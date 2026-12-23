@@ -406,7 +406,10 @@ static inline int vxlan_headroom(u32 flags)
 
 static inline struct vxlanhdr *vxlan_hdr(struct sk_buff *skb)
 {
-	return (struct vxlanhdr *)(udp_hdr(skb) + 1);
+	__unsafe {
+		return __unsafe_forge_single(struct vxlanhdr *,
+					     (struct udphdr *__unsafe_indexable)udp_hdr(skb) + 1);
+	}
 }
 
 static inline __be32 vxlan_vni(__be32 vni_field)
@@ -597,16 +600,18 @@ static inline void vxlan_build_gbp_hdr(struct vxlanhdr *vxh, const struct vxlan_
 	if (!md->gbp)
 		return;
 
-	gbp = (struct vxlanhdr_gbp *)vxh;
-	vxh->vx_flags |= VXLAN_HF_GBP;
+	__unsafe {
+		gbp = (struct vxlanhdr_gbp *)vxh;
+		vxh->vx_flags |= VXLAN_HF_GBP;
 
-	if (md->gbp & VXLAN_GBP_DONT_LEARN)
-		gbp->dont_learn = 1;
+		if (md->gbp & VXLAN_GBP_DONT_LEARN)
+			gbp->dont_learn = 1;
 
-	if (md->gbp & VXLAN_GBP_POLICY_APPLIED)
-		gbp->policy_applied = 1;
+		if (md->gbp & VXLAN_GBP_POLICY_APPLIED)
+			gbp->policy_applied = 1;
 
-	gbp->policy_id = htons(md->gbp & VXLAN_GBP_ID_MASK);
+		gbp->policy_id = htons(md->gbp & VXLAN_GBP_ID_MASK);
+	}
 }
 
 #endif

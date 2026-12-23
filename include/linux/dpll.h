@@ -266,7 +266,7 @@ dpll_netdev_add_pin_handle(struct sk_buff *msg, const struct net_device *dev)
 	return 0;
 }
 
-static inline struct dpll_pin *
+static inline struct dpll_pin *__safec_nullable
 fwnode_dpll_pin_find(struct fwnode_handle *fwnode, dpll_tracker *tracker)
 {
 	return NULL;

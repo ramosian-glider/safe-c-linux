@@ -31,9 +31,14 @@
  */
 static void journal_end_buffer_io_sync(struct bio *bio)
 {
-	struct buffer_head *bh;
+	struct buffer_head *__single bh;
 	bool success = bio_endio_bh(bio, &bh);
-	struct buffer_head *orig_bh = bh->b_private;
+	struct buffer_head *orig_bh;
+
+	__unsafe {
+		orig_bh = __unsafe_forge_single(struct buffer_head *,
+						bh->b_private);
+	}
 
 	BUFFER_TRACE(bh, "");
 	if (success)
@@ -69,8 +74,10 @@ static void release_buffer_page(struct buffer_head *bh)
 	if (atomic_read(&bh->b_count) != 1)
 		goto nope;
 	folio = bh->b_folio;
-	if (folio->mapping)
-		goto nope;
+	__unsafe {
+		if (folio->mapping)
+			goto nope;
+	}
 
 	/* OK, it's a truncated page */
 	if (!folio_trylock(folio))
@@ -95,7 +102,9 @@ static void jbd2_commit_block_csum_set(journal_t *j, struct buffer_head *bh)
 	if (!jbd2_journal_has_csum_v2or3(j))
 		return;
 
-	h = (struct commit_header *)(bh->b_data);
+	__unsafe {
+		h = __unsafe_forge_single(struct commit_header *, bh->b_data);
+	}
 	h->h_chksum_type = 0;
 	h->h_chksum_size = 0;
 	h->h_chksum[0] = 0;
@@ -121,7 +130,9 @@ static int journal_submit_commit_record(journal_t *journal,
 	struct timespec64 now;
 	blk_opf_t write_flags = REQ_OP_WRITE | JBD2_JOURNAL_REQ_FLAGS;
 
-	*cbh = NULL;
+	__unsafe {
+		*cbh = NULL;
+	}
 
 	if (is_journal_aborted(journal))
 		return 0;
@@ -131,7 +142,9 @@ static int journal_submit_commit_record(journal_t *journal,
 	if (!bh)
 		return 1;
 
-	tmp = (struct commit_header *)bh->b_data;
+	__unsafe {
+		tmp = __unsafe_forge_single(struct commit_header *, bh->b_data);
+	}
 	ktime_get_coarse_real_ts64(&now);
 	tmp->h_commit_sec = cpu_to_be64(now.tv_sec);
 	tmp->h_commit_nsec = cpu_to_be32(now.tv_nsec);
@@ -311,11 +324,15 @@ static int journal_finish_inode_data_buffers(journal_t *journal,
 		list_del(&jinode->i_list);
 		if (jinode->i_next_transaction) {
 			jinode->i_transaction = jinode->i_next_transaction;
-			jinode->i_next_transaction = NULL;
+			__unsafe {
+				jinode->i_next_transaction = NULL;
+			}
 			list_add(&jinode->i_list,
 				&jinode->i_transaction->t_inode_list);
 		} else {
-			jinode->i_transaction = NULL;
+			__unsafe {
+				jinode->i_transaction = NULL;
+			}
 			WRITE_ONCE(jinode->i_dirty_start_page, 0);
 			WRITE_ONCE(jinode->i_dirty_end_page, 0);
 		}
@@ -327,10 +344,12 @@ static int journal_finish_inode_data_buffers(journal_t *journal,
 
 static __u32 jbd2_checksum_data(__u32 crc32_sum, struct buffer_head *bh)
 {
-	char *addr;
+	char *__single addr;
 	__u32 checksum;
 
-	addr = kmap_local_bh(bh);
+	__unsafe {
+		addr = __unsafe_forge_single(char *, kmap_local_bh(bh));
+	}
 	checksum = crc32_be(crc32_sum, addr, bh->b_size);
 	kunmap_local_bh(bh, addr);
 
@@ -348,16 +367,22 @@ static void write_tag_block(journal_t *j, journal_block_tag_t *tag,
 static void jbd2_block_tag_csum_set(journal_t *j, journal_block_tag_t *tag,
 				    struct buffer_head *bh, __u32 sequence)
 {
-	journal_block_tag3_t *tag3 = (journal_block_tag3_t *)tag;
-	__u8 *addr;
+	journal_block_tag3_t *tag3;
+	__u8 *__single addr;
 	__u32 csum32;
 	__be32 seq;
+
+	__unsafe {
+		tag3 = __unsafe_forge_single(journal_block_tag3_t *, tag);
+	}
 
 	if (!jbd2_journal_has_csum_v2or3(j))
 		return;
 
 	seq = cpu_to_be32(sequence);
-	addr = kmap_local_bh(bh);
+	__unsafe {
+		addr = __unsafe_forge_single(__u8 *, kmap_local_bh(bh));
+	}
 	csum32 = jbd2_chksum(j->j_csum_seed, (__u8 *)&seq, sizeof(seq));
 	csum32 = jbd2_chksum(csum32, addr, bh->b_size);
 	kunmap_local_bh(bh, addr);
@@ -373,13 +398,16 @@ static void jbd2_block_tag_csum_set(journal_t *j, journal_block_tag_t *tag,
  * The primary function for committing a transaction to the log.  This
  * function is called by the journal thread to begin a complete commit.
  */
-void jbd2_journal_commit_transaction(journal_t *journal)
+__unsafe void jbd2_journal_commit_transaction(journal_t *journal)
 {
 	struct transaction_stats_s stats;
 	transaction_t *commit_transaction;
 	struct journal_head *jh;
 	struct buffer_head *descriptor;
-	struct buffer_head **wbuf = journal->j_wbuf;
+	struct buffer_head **__bidi_indexable wbuf =
+		__unsafe_forge_bidi_indexable(struct buffer_head **,
+			journal->j_wbuf,
+			(size_t)journal->j_wbufsize * sizeof(*wbuf));
 	int bufs;
 	int escape;
 	int err;
@@ -393,7 +421,7 @@ void jbd2_journal_commit_transaction(journal_t *journal)
 	int tag_flag;
 	int i;
 	int tag_bytes = journal_tag_bytes(journal);
-	struct buffer_head *cbh = NULL; /* For transactional checksums */
+	struct buffer_head *__single cbh = NULL; /* For transactional checksums */
 	__u32 crc32_sum = ~0;
 	struct blk_plug plug;
 	/* Tail of the journal */
@@ -514,7 +542,9 @@ void jbd2_journal_commit_transaction(journal_t *journal)
 		if (jh->b_committed_data) {
 			spin_lock(&jh->b_state_lock);
 			kfree(jh->b_committed_data);
-			jh->b_committed_data = NULL;
+			__unsafe {
+				jh->b_committed_data = NULL;
+			}
 			spin_unlock(&jh->b_state_lock);
 		}
 		jbd2_journal_refile_buffer(journal, jh);
@@ -557,7 +587,9 @@ void jbd2_journal_commit_transaction(journal_t *journal)
 
 	commit_transaction->t_state = T_FLUSH;
 	journal->j_committing_transaction = commit_transaction;
-	journal->j_running_transaction = NULL;
+	__unsafe {
+		journal->j_running_transaction = NULL;
+	}
 	start_time = ktime_get();
 	commit_transaction->t_log_start = journal->j_head;
 	wake_up_all(&journal->j_wait_transaction_locked);
@@ -644,7 +676,9 @@ void jbd2_journal_commit_transaction(journal_t *journal)
 			jbd2_debug(4, "JBD2: got buffer %llu (%p)\n",
 				(unsigned long long)descriptor->b_blocknr,
 				descriptor->b_data);
-			tagp = &descriptor->b_data[sizeof(journal_header_t)];
+			tagp = __unsafe_forge_bidi_indexable(char *,
+				descriptor->b_data, descriptor->b_size) +
+				sizeof(journal_header_t);
 			space_left = descriptor->b_size -
 						sizeof(journal_header_t);
 			first_tag = 1;
@@ -982,7 +1016,9 @@ restart_loop:
 		 */
 		if (jh->b_committed_data) {
 			kfree(jh->b_committed_data);
-			jh->b_committed_data = NULL;
+			__unsafe {
+				jh->b_committed_data = NULL;
+			}
 			if (jh->b_frozen_data) {
 				jh->b_committed_data = jh->b_frozen_data;
 				jh->b_frozen_data = NULL;

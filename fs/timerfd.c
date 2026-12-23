@@ -55,13 +55,26 @@ static inline bool isalarm(struct timerfd_ctx *ctx)
 		ctx->clockid == CLOCK_BOOTTIME_ALARM;
 }
 
+__unsafe static inline struct hrtimer *__tfd_tmr(struct timerfd_ctx *ctx)
+{
+	return &ctx->t.tmr;
+}
+
+__unsafe static inline struct alarm *__tfd_alarm(struct timerfd_ctx *ctx)
+{
+	return &ctx->t.alarm;
+}
+
 static void __timerfd_triggered(struct timerfd_ctx *ctx)
 {
 	lockdep_assert_held(&ctx->wqh.lock);
 
 	ctx->expired = 1;
 	ctx->ticks++;
-	wake_up_locked_poll(&ctx->wqh, EPOLLIN);
+	__unsafe {
+		__wake_up_locked_key(&ctx->wqh, TASK_NORMAL,
+				     __unsafe_forge_single(void *, poll_to_key(EPOLLIN)));
+	}
 }
 
 /*
@@ -75,7 +88,7 @@ static void timerfd_triggered(struct timerfd_ctx *ctx)
 	__timerfd_triggered(ctx);
 }
 
-static enum hrtimer_restart timerfd_tmrproc(struct hrtimer *htmr)
+__unsafe static enum hrtimer_restart timerfd_tmrproc(struct hrtimer *htmr)
 {
 	struct timerfd_ctx *ctx = container_of(htmr, struct timerfd_ctx,
 					       t.tmr);
@@ -83,7 +96,7 @@ static enum hrtimer_restart timerfd_tmrproc(struct hrtimer *htmr)
 	return HRTIMER_NORESTART;
 }
 
-static void timerfd_alarmproc(struct alarm *alarm, ktime_t now)
+__unsafe static void timerfd_alarmproc(struct alarm *alarm, ktime_t now)
 {
 	struct timerfd_ctx *ctx = container_of(alarm, struct timerfd_ctx,
 					       t.alarm);
@@ -99,7 +112,7 @@ static void timerfd_alarmproc(struct alarm *alarm, ktime_t now)
 void timerfd_clock_was_set(void)
 {
 	ktime_t moffs = ktime_mono_to_real(0);
-	struct timerfd_ctx *ctx;
+	struct timerfd_ctx *__single ctx;
 	unsigned long flags;
 
 	rcu_read_lock();
@@ -110,7 +123,10 @@ void timerfd_clock_was_set(void)
 		if (ctx->moffs != moffs) {
 			ctx->moffs = KTIME_MAX;
 			ctx->ticks++;
-			wake_up_locked_poll(&ctx->wqh, EPOLLIN);
+			__unsafe {
+		__wake_up_locked_key(&ctx->wqh, TASK_NORMAL,
+				     __unsafe_forge_single(void *, poll_to_key(EPOLLIN)));
+	}
 		}
 		spin_unlock_irqrestore(&ctx->wqh.lock, flags);
 	}
@@ -181,9 +197,9 @@ static ktime_t timerfd_get_remaining(struct timerfd_ctx *ctx)
 	ktime_t remaining;
 
 	if (isalarm(ctx))
-		remaining = alarm_expires_remaining(&ctx->t.alarm);
+		remaining = alarm_expires_remaining(__tfd_alarm(ctx));
 	else
-		remaining = hrtimer_expires_remaining_adjusted(&ctx->t.tmr);
+		remaining = hrtimer_expires_remaining_adjusted(__tfd_tmr(ctx));
 
 	return remaining < 0 ? 0: remaining;
 }
@@ -191,16 +207,17 @@ static ktime_t timerfd_get_remaining(struct timerfd_ctx *ctx)
 static void timerfd_alarm_start(struct timerfd_ctx *ctx, ktime_t exp, bool relative)
 {
 	/* Start the timer. If it's expired already, handle the callback. */
-	if (!alarm_start_timer(&ctx->t.alarm, exp, relative))
+	if (!alarm_start_timer(__tfd_alarm(ctx), exp, relative))
 		__timerfd_triggered(ctx);
 }
 
 static u64 timerfd_alarm_restart(struct timerfd_ctx *ctx)
 {
+	struct alarm *alarm = __tfd_alarm(ctx);
 	/* -1 to account for ctx->ticks++ in __timerfd_triggered() */
-	u64 ticks = alarm_forward_now(&ctx->t.alarm, ctx->tintv) - 1;
+	u64 ticks = alarm_forward_now(alarm, ctx->tintv) - 1;
 
-	timerfd_alarm_start(ctx, alarm_get_expires(&ctx->t.alarm), false);
+	timerfd_alarm_start(ctx, alarm_get_expires(alarm), false);
 	return ticks;
 }
 
@@ -208,16 +225,17 @@ static void timerfd_hrtimer_start(struct timerfd_ctx *ctx, ktime_t exp,
 				  const enum hrtimer_mode mode)
 {
 	/* Start the timer. If it's expired already, handle the callback. */
-	if (!hrtimer_start_range_ns_user(&ctx->t.tmr, exp, 0, mode))
+	if (!hrtimer_start_range_ns_user(__tfd_tmr(ctx), exp, 0, mode))
 		__timerfd_triggered(ctx);
 }
 
 static u64 timerfd_hrtimer_restart(struct timerfd_ctx *ctx)
 {
+	struct hrtimer *tmr = __tfd_tmr(ctx);
 	/* -1 to account for ctx->ticks++ in __timerfd_triggered() */
-	u64 ticks = hrtimer_forward_now(&ctx->t.tmr, ctx->tintv) - 1;
+	u64 ticks = hrtimer_forward_now(tmr, ctx->tintv) - 1;
 
-	timerfd_hrtimer_start(ctx, hrtimer_get_expires(&ctx->t.tmr), HRTIMER_MODE_ABS);
+	timerfd_hrtimer_start(ctx, hrtimer_get_expires(tmr), HRTIMER_MODE_ABS);
 	return ticks;
 }
 
@@ -243,12 +261,12 @@ static int timerfd_setup(struct timerfd_ctx *ctx, int flags,
 	ctx->tintv = timespec64_to_ktime(ktmr->it_interval);
 
 	if (isalarm(ctx)) {
-		alarm_init(&ctx->t.alarm,
+		alarm_init(__tfd_alarm(ctx),
 			   ctx->clockid == CLOCK_REALTIME_ALARM ?
 			   ALARM_REALTIME : ALARM_BOOTTIME,
 			   timerfd_alarmproc);
 	} else {
-		hrtimer_setup(&ctx->t.tmr, timerfd_tmrproc, clockid, htmode);
+		hrtimer_setup(__tfd_tmr(ctx), timerfd_tmrproc, clockid, htmode);
 	}
 
 	if (texp != 0) {
@@ -269,21 +287,25 @@ static int timerfd_setup(struct timerfd_ctx *ctx, int flags,
 
 static int timerfd_release(struct inode *inode, struct file *file)
 {
-	struct timerfd_ctx *ctx = file->private_data;
+	struct timerfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 
 	timerfd_remove_cancel(ctx);
 
 	if (isalarm(ctx))
-		alarm_cancel(&ctx->t.alarm);
+		alarm_cancel(__tfd_alarm(ctx));
 	else
-		hrtimer_cancel(&ctx->t.tmr);
-	kfree_rcu(ctx, rcu);
+		hrtimer_cancel(__tfd_tmr(ctx));
+	__unsafe { kfree_rcu(ctx, rcu); }
 	return 0;
 }
 
 static __poll_t timerfd_poll(struct file *file, poll_table *wait)
 {
-	struct timerfd_ctx *ctx = file->private_data;
+	struct timerfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 	__poll_t events = 0;
 	unsigned long flags;
 
@@ -300,7 +322,9 @@ static __poll_t timerfd_poll(struct file *file, poll_table *wait)
 static ssize_t timerfd_read_iter(struct kiocb *iocb, struct iov_iter *to)
 {
 	struct file *file = iocb->ki_filp;
-	struct timerfd_ctx *ctx = file->private_data;
+	struct timerfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 	ssize_t res;
 	u64 ticks = 0;
 
@@ -351,7 +375,9 @@ static ssize_t timerfd_read_iter(struct kiocb *iocb, struct iov_iter *to)
 #ifdef CONFIG_PROC_FS
 static void timerfd_show(struct seq_file *m, struct file *file)
 {
-	struct timerfd_ctx *ctx = file->private_data;
+	struct timerfd_ctx *__single ctx;
+
+	__unsafe { ctx = file->private_data; }
 	struct timespec64 value, interval;
 
 	spin_lock_irq(&ctx->wqh.lock);
@@ -395,7 +421,10 @@ static long timerfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 		spin_lock_irq(&ctx->wqh.lock);
 		if (!timerfd_canceled(ctx)) {
 			ctx->ticks = ticks;
-			wake_up_locked_poll(&ctx->wqh, EPOLLIN);
+			__unsafe {
+		__wake_up_locked_key(&ctx->wqh, TASK_NORMAL,
+				     __unsafe_forge_single(void *, poll_to_key(EPOLLIN)));
+	}
 		} else
 			ret = -ECANCELED;
 		spin_unlock_irq(&ctx->wqh.lock);
@@ -452,19 +481,21 @@ SYSCALL_DEFINE2(timerfd_create, int, clockid, int, flags)
 	ctx->clockid = clockid;
 
 	if (isalarm(ctx))
-		alarm_init(&ctx->t.alarm,
+		alarm_init(__tfd_alarm(ctx),
 			   ctx->clockid == CLOCK_REALTIME_ALARM ?
 			   ALARM_REALTIME : ALARM_BOOTTIME,
 			   timerfd_alarmproc);
 	else
-		hrtimer_setup(&ctx->t.tmr, timerfd_tmrproc, clockid, HRTIMER_MODE_ABS);
+		hrtimer_setup(__tfd_tmr(ctx), timerfd_tmrproc, clockid, HRTIMER_MODE_ABS);
 
 	ctx->moffs = ktime_mono_to_real(0);
 
-	ret = FD_ADD(flags & TFD_SHARED_FCNTL_FLAGS,
-		     anon_inode_getfile_fmode("[timerfd]", &timerfd_fops, ctx,
-					      O_RDWR | (flags & TFD_SHARED_FCNTL_FLAGS),
-					      FMODE_NOWAIT));
+	__unsafe {
+		ret = FD_ADD(flags & TFD_SHARED_FCNTL_FLAGS,
+			     anon_inode_getfile_fmode("[timerfd]", &timerfd_fops, ctx,
+						      O_RDWR | (flags & TFD_SHARED_FCNTL_FLAGS),
+						      FMODE_NOWAIT));
+	}
 	if (ret >= 0)
 		retain_and_null_ptr(ctx);
 	return ret;
@@ -474,7 +505,7 @@ static int do_timerfd_settime(int ufd, int flags,
 		const struct itimerspec64 *new,
 		struct itimerspec64 *old)
 {
-	struct timerfd_ctx *ctx;
+	struct timerfd_ctx *__single ctx;
 	int ret;
 
 	if ((flags & ~TFD_SETTIME_FLAGS) ||
@@ -488,7 +519,7 @@ static int do_timerfd_settime(int ufd, int flags,
 	if (fd_file(f)->f_op != &timerfd_fops)
 		return -EINVAL;
 
-	ctx = fd_file(f)->private_data;
+	__unsafe { ctx = fd_file(f)->private_data; }
 
 	if (isalarm(ctx) && !capable(CAP_WAKE_ALARM))
 		return -EPERM;
@@ -503,18 +534,18 @@ static int do_timerfd_settime(int ufd, int flags,
 		spin_lock_irq(&ctx->wqh.lock);
 
 		if (isalarm(ctx)) {
-			if (alarm_try_to_cancel(&ctx->t.alarm) >= 0)
+			if (alarm_try_to_cancel(__tfd_alarm(ctx)) >= 0)
 				break;
 		} else {
-			if (hrtimer_try_to_cancel(&ctx->t.tmr) >= 0)
+			if (hrtimer_try_to_cancel(__tfd_tmr(ctx)) >= 0)
 				break;
 		}
 		spin_unlock_irq(&ctx->wqh.lock);
 
 		if (isalarm(ctx))
-			hrtimer_cancel_wait_running(&ctx->t.alarm.timer);
+			hrtimer_cancel_wait_running(&__tfd_alarm(ctx)->timer);
 		else
-			hrtimer_cancel_wait_running(&ctx->t.tmr);
+			hrtimer_cancel_wait_running(__tfd_tmr(ctx));
 	}
 
 	/*
@@ -525,9 +556,9 @@ static int do_timerfd_settime(int ufd, int flags,
 	 */
 	if (ctx->expired && ctx->tintv) {
 		if (isalarm(ctx))
-			alarm_forward_now(&ctx->t.alarm, ctx->tintv);
+			alarm_forward_now(__tfd_alarm(ctx), ctx->tintv);
 		else
-			hrtimer_forward_now(&ctx->t.tmr, ctx->tintv);
+			hrtimer_forward_now(__tfd_tmr(ctx), ctx->tintv);
 	}
 
 	old->it_value = ktime_to_timespec64(timerfd_get_remaining(ctx));
@@ -544,14 +575,14 @@ static int do_timerfd_settime(int ufd, int flags,
 
 static int do_timerfd_gettime(int ufd, struct itimerspec64 *t)
 {
-	struct timerfd_ctx *ctx;
+	struct timerfd_ctx *__single ctx;
 	CLASS(fd, f)(ufd);
 
 	if (fd_empty(f))
 		return -EBADF;
 	if (fd_file(f)->f_op != &timerfd_fops)
 		return -EINVAL;
-	ctx = fd_file(f)->private_data;
+	__unsafe { ctx = fd_file(f)->private_data; }
 
 	spin_lock_irq(&ctx->wqh.lock);
 	if (ctx->expired && ctx->tintv) {

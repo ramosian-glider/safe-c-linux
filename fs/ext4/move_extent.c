@@ -118,12 +118,17 @@ static void mext_folio_double_unlock(struct folio *folio[2])
 /* Force folio buffers uptodate w/o dropping folio's lock */
 static int mext_folio_mkuptodate(struct folio *folio, size_t from, size_t to)
 {
-	struct inode *inode = folio->mapping->host;
+	struct inode *inode;
 	sector_t block;
 	struct buffer_head *bh, *head;
+	struct buffer_head *__safec_nullable tmp;
 	unsigned int blocksize, block_start, block_end;
 	int nr = 0;
 	bool partial = false;
+
+	__unsafe {
+		inode = folio->mapping->host;
+	}
 
 	BUG_ON(!folio_test_locked(folio));
 	BUG_ON(folio_test_writeback(folio));
@@ -132,9 +137,14 @@ static int mext_folio_mkuptodate(struct folio *folio, size_t from, size_t to)
 		return 0;
 
 	blocksize = i_blocksize(inode);
-	head = folio_buffers(folio);
-	if (!head)
+	__unsafe {
+		tmp = __unsafe_forge_single(struct buffer_head *,
+					    folio_buffers(folio));
+	}
+	if (!tmp)
 		head = create_empty_buffers(folio, blocksize, 0);
+	else
+		head = tmp;
 
 	block = folio_pos(folio) >> inode->i_blkbits;
 	block_end = 0;
@@ -164,7 +174,9 @@ static int mext_folio_mkuptodate(struct folio *folio, size_t from, size_t to)
 			unlock_buffer(bh);
 			continue;
 		}
-		ext4_read_bh_nowait(bh, 0, NULL, false);
+		__unsafe {
+			ext4_read_bh_nowait(bh, 0, NULL, false);
+		}
 		nr++;
 	} while (block++, (bh = bh->b_this_page) != head);
 
@@ -235,7 +247,9 @@ static int mext_move_begin(struct mext_data *mext, struct folio *folio[2],
 	donor_map.m_lblk = mext->donor_lblk;
 	donor_map.m_len = mext->orig_map.m_len;
 	donor_map.m_flags = 0;
-	ret = ext4_map_blocks(NULL, donor_inode, &donor_map, 0);
+	__unsafe {
+		ret = ext4_map_blocks(NULL, donor_inode, &donor_map, 0);
+	}
 	if (ret < 0)
 		goto error;
 
@@ -267,13 +281,19 @@ static int mext_folio_mkwrite(struct inode *inode, struct folio *folio,
 {
 	unsigned int blocksize = i_blocksize(inode);
 	struct buffer_head *bh, *head;
+	struct buffer_head *__safec_nullable tmp;
 	size_t block_start, block_end;
 	sector_t block;
 	int ret;
 
-	head = folio_buffers(folio);
-	if (!head)
+	__unsafe {
+		tmp = __unsafe_forge_single(struct buffer_head *,
+					    folio_buffers(folio));
+	}
+	if (!tmp)
 		head = create_empty_buffers(folio, blocksize, 0);
+	else
+		head = tmp;
 
 	block = folio_pos(folio) >> inode->i_blkbits;
 	block_end = 0;
@@ -306,8 +326,8 @@ static int mext_move_extent(struct mext_data *mext, u64 *m_len)
 	struct inode *donor_inode = mext->donor_inode;
 	struct ext4_map_blocks *orig_map = &mext->orig_map;
 	unsigned int blkbits = orig_inode->i_blkbits;
-	struct folio *folio[2] = {NULL, NULL};
-	loff_t from, length;
+	struct folio *folio[2];
+	loff_t from = 0, length;
 	enum mext_move_type move_type = 0;
 	handle_t *handle;
 	u64 r_len = 0;
@@ -623,7 +643,10 @@ int ext4_move_extents(struct file *o_filp, struct file *d_filp, __u64 orig_blk,
 		mext.orig_map.m_flags = 0;
 		mext.donor_lblk = donor_blk;
 
-		ret = ext4_map_blocks(NULL, orig_inode, &mext.orig_map, 0);
+		__unsafe {
+			ret = ext4_map_blocks(NULL, orig_inode, &mext.orig_map,
+					      0);
+		}
 		if (ret < 0)
 			goto out;
 

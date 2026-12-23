@@ -54,7 +54,10 @@ struct rx_queue_attribute {
 static inline struct netdev_rx_queue *
 __netif_get_rx_queue(struct net_device *dev, unsigned int rxq)
 {
-	return dev->_rx + rxq;
+	__unsafe {
+		return __unsafe_forge_single(struct netdev_rx_queue *,
+					     (struct netdev_rx_queue *__unsafe_indexable)dev->_rx + rxq);
+	}
 }
 
 static inline unsigned int

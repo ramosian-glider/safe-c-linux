@@ -284,7 +284,7 @@ static void via_no_dac(struct pci_dev *dev)
 {
 	if (!disable_dac_quirk) {
 		dev_info(&dev->dev, "disabling DAC on VIA PCI bridge\n");
-		pci_walk_bus(dev->subordinate, via_no_dac_cb, NULL);
+		__unsafe { pci_walk_bus(dev->subordinate, via_no_dac_cb, NULL); }
 	}
 }
 DECLARE_PCI_FIXUP_CLASS_FINAL(PCI_VENDOR_ID_VIA, PCI_ANY_ID,

@@ -39,7 +39,7 @@ static inline int of_get_ethdev_address(struct device_node *np, struct net_devic
 	return -ENODEV;
 }
 
-static inline struct net_device *of_find_net_device_by_node(struct device_node *np)
+static inline struct net_device *__safec_nullable of_find_net_device_by_node(struct device_node *np)
 {
 	return NULL;
 }

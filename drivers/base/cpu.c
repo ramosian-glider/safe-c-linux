@@ -48,9 +48,18 @@ static void change_cpu_under_node(struct cpu *cpu,
 	cpu->node_id = to_nid;
 }
 
+__unsafe static struct cpu *safec_dev_to_cpu(struct device *dev)
+{
+	return container_of(dev, struct cpu, dev);
+}
+
+__unsafe static void safec_clear_cpu_sys_device(int logical_cpu)
+{
+	per_cpu(cpu_sys_devices, logical_cpu).ptr = NULL;
+}
+
 static int cpu_subsys_online(struct device *dev)
 {
-	struct cpu *cpu = container_of(dev, struct cpu, dev);
 	int cpuid = dev->id;
 	int from_nid, to_nid;
 	int ret;
@@ -84,7 +93,7 @@ retry:
 	 */
 	to_nid = cpu_to_node(cpuid);
 	if (from_nid != to_nid)
-		change_cpu_under_node(cpu, from_nid, to_nid);
+		change_cpu_under_node(safec_dev_to_cpu(dev), from_nid, to_nid);
 
 	return ret;
 }
@@ -102,9 +111,7 @@ void unregister_cpu(struct cpu *cpu)
 	unregister_cpu_under_node(logical_cpu, cpu_to_node(logical_cpu));
 
 	device_unregister(&cpu->dev);
-	__unsafe {
-		per_cpu(cpu_sys_devices, logical_cpu).ptr = NULL;
-	}
+	safec_clear_cpu_sys_device(logical_cpu);
 	return;
 }
 

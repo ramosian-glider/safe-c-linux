@@ -65,7 +65,7 @@ struct blk_stat_callback {
 	struct rcu_head rcu;
 };
 
-struct blk_queue_stats *blk_alloc_queue_stats(void);
+struct blk_queue_stats *__safec_nullable blk_alloc_queue_stats(void);
 void blk_free_queue_stats(struct blk_queue_stats *);
 
 void blk_stat_add(struct request *rq, u64 now);
@@ -85,7 +85,7 @@ void blk_stat_disable_accounting(struct request_queue *q);
  *
  * Return: &struct blk_stat_callback on success or NULL on ENOMEM.
  */
-struct blk_stat_callback *
+struct blk_stat_callback *__safec_nullable
 blk_stat_alloc_callback(void (*timer_fn)(struct blk_stat_callback *),
 			int (*bucket_fn)(const struct request *),
 			unsigned int buckets, void *data);

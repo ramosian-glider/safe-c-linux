@@ -391,8 +391,13 @@ irq_init_generic_chip(struct irq_chip_generic *gc, const char *name,
 #endif /* CONFIG_GENERIC_IRQ_CHIP */
 
 #ifdef CONFIG_GENERIC_PENDING_IRQ
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static inline bool irq_can_move_pcntxt(struct irq_data *data)
 {
+	if (!data->chip)
+		return false;
 	return !(data->chip->flags & IRQCHIP_MOVE_DEFERRED);
 }
 static inline bool irq_move_pending(struct irq_data *data)

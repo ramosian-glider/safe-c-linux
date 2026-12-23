@@ -189,8 +189,10 @@ int futex_wake(u32 __user *uaddr, unsigned int flags, void __user *pop, int nr_w
 	if (unlikely(ret != 0))
 		return ret;
 
-	if (!futex_robust_unlock(uaddr, flags, pop))
-		return -EFAULT;
+	__unsafe {
+		if (!futex_robust_unlock(uaddr, flags, pop))
+			return -EFAULT;
+	}
 
 	if ((flags & FLAGS_STRICT) && !nr_wake)
 		return 0;
@@ -215,7 +217,7 @@ int futex_wake(u32 __user *uaddr, unsigned int flags, void __user *pop, int nr_w
 			if (!(this->bitset & bitset))
 				continue;
 
-			this->wake(&wake_q, this);
+			__unsafe { this->wake(&wake_q, this); }
 			if (++ret >= nr_wake)
 				break;
 		}
@@ -240,8 +242,10 @@ static int futex_atomic_op_inuser(unsigned int encoded_op, u32 __user *uaddr)
 			 * kill this print and return -EINVAL when userspace
 			 * is sane again
 			 */
-			pr_info_ratelimited("futex_wake_op: %s tries to shift op by %d; fix this program\n",
-					    current->comm, oparg);
+			__unsafe {
+				pr_info_ratelimited("futex_wake_op: %s tries to shift op by %d; fix this program\n",
+						    current->comm, oparg);
+			}
 			oparg &= 31;
 		}
 		oparg = 1 << oparg;
@@ -287,6 +291,8 @@ retry:
 	ret = get_futex_key(uaddr1, flags, &key1, FUTEX_READ);
 	if (unlikely(ret != 0))
 		return ret;
+	if (!uaddr2)
+		return -EFAULT;
 	ret = get_futex_key(uaddr2, flags, &key2, FUTEX_WRITE);
 	if (unlikely(ret != 0))
 		return ret;
@@ -331,7 +337,7 @@ retry_private:
 					ret = -EINVAL;
 					goto out_unlock;
 				}
-				this->wake(&wake_q, this);
+				__unsafe { this->wake(&wake_q, this); }
 				if (++ret >= nr_wake)
 					break;
 			}
@@ -345,7 +351,7 @@ retry_private:
 						ret = -EINVAL;
 						goto out_unlock;
 					}
-					this->wake(&wake_q, this);
+					__unsafe { this->wake(&wake_q, this); }
 					if (++op_ret >= nr_wake2)
 						break;
 				}
@@ -367,7 +373,7 @@ static long futex_wait_restart(struct restart_block *restart);
  * @q:		the futex_q to queue up on
  * @timeout:	the prepared hrtimer_sleeper, or null for no timeout
  */
-void futex_do_wait(struct futex_q *q, struct hrtimer_sleeper *timeout)
+void futex_do_wait(struct futex_q *q, struct hrtimer_sleeper *__safec_nullable timeout)
 {
 	/* Arm the timer */
 	if (timeout)
@@ -400,7 +406,7 @@ void futex_do_wait(struct futex_q *q, struct hrtimer_sleeper *timeout)
  *  - >=0 - Index of the last futex that was awoken;
  *  - -1  - No futex was awoken
  */
-int futex_unqueue_multiple(struct futex_vector *v, int count)
+int futex_unqueue_multiple(struct futex_vector *__safec_counted_by(count) v, int count)
 {
 	int ret = -1, i;
 
@@ -428,7 +434,7 @@ int futex_unqueue_multiple(struct futex_vector *v, int count)
  *  -  0 - Success
  *  - <0 - -EFAULT, -EWOULDBLOCK or -EINVAL
  */
-int futex_wait_multiple_setup(struct futex_vector *vs, int count, int *woken)
+int futex_wait_multiple_setup(struct futex_vector *__safec_counted_by(count) vs, int count, int *woken)
 {
 	bool retry = false;
 	int ret, i;
@@ -438,7 +444,7 @@ int futex_wait_multiple_setup(struct futex_vector *vs, int count, int *woken)
 	 * Make sure to have a reference on the private_hash such that we
 	 * don't block on rehash after changing the task state below.
 	 */
-	guard(private_hash)(current->mm);
+	__unsafe { guard(private_hash)(current->mm); }
 
 	/*
 	 * Enqueuing multiple futexes is tricky, because we need to enqueue
@@ -459,9 +465,11 @@ retry:
 		if (!(vs[i].w.flags & FLAGS_SHARED) && retry)
 			continue;
 
-		ret = get_futex_key(u64_to_user_ptr(vs[i].w.uaddr),
-				    vs[i].w.flags,
-				    &vs[i].q.key, FUTEX_READ);
+		__unsafe {
+			ret = get_futex_key(__unsafe_forge_single(u32 __user *, (unsigned long)u64_to_user_ptr(vs[i].w.uaddr)),
+					    vs[i].w.flags,
+					    &vs[i].q.key, FUTEX_READ);
+		}
 
 		if (unlikely(ret))
 			return ret;
@@ -470,7 +478,9 @@ retry:
 	set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
 
 	for (i = 0; i < count; i++) {
-		u32 __user *uaddr = (u32 __user *)(unsigned long)vs[i].w.uaddr;
+		u32 __user *uaddr;
+
+		__unsafe { uaddr = __unsafe_forge_single(u32 __user *, (unsigned long)vs[i].w.uaddr); }
 		struct futex_q *q = &vs[i].q;
 		u32 val = vs[i].w.val;
 
@@ -536,14 +546,17 @@ retry:
  * Sleep if and only if the timeout hasn't expired and no futex on the list has
  * been woken up.
  */
-static void futex_sleep_multiple(struct futex_vector *vs, unsigned int count,
-				 struct hrtimer_sleeper *to)
+static void futex_sleep_multiple(struct futex_vector *__safec_counted_by(count) vs,
+				 unsigned int count,
+				 struct hrtimer_sleeper *__safec_nullable to)
 {
+	unsigned int i;
+
 	if (to && !hrtimer_sleeper_task_get(to))
 		return;
 
-	for (; count; count--, vs++) {
-		if (!READ_ONCE(vs->q.lock_ptr))
+	for (i = 0; i < count; i++) {
+		if (!READ_ONCE(vs[i].q.lock_ptr))
 			return;
 	}
 
@@ -564,8 +577,8 @@ static void futex_sleep_multiple(struct futex_vector *vs, unsigned int count,
  *  - >=0 - Hint to the futex that was awoken
  *  - <0  - On error
  */
-int futex_wait_multiple(struct futex_vector *vs, unsigned int count,
-			struct hrtimer_sleeper *to)
+int futex_wait_multiple(struct futex_vector *__safec_counted_by(count) vs, unsigned int count,
+			struct hrtimer_sleeper *__safec_nullable to)
 {
 	int ret, hint = 0;
 
@@ -699,9 +712,11 @@ retry_private:
 }
 
 int __futex_wait(u32 __user *uaddr, unsigned int flags, u32 val,
-		 struct hrtimer_sleeper *to, u32 bitset)
+		 struct hrtimer_sleeper *__safec_nullable to, u32 bitset)
 {
-	struct futex_q q = futex_q_init;
+	struct futex_q q;
+
+	__unsafe { q = futex_q_init; }
 	int ret;
 
 	if (!bitset)
@@ -738,7 +753,8 @@ retry:
 	return -ERESTARTSYS;
 }
 
-int futex_wait(u32 __user *uaddr, unsigned int flags, u32 val, ktime_t *abs_time, u32 bitset)
+int futex_wait(u32 __user *uaddr, unsigned int flags, u32 val,
+	       ktime_t *__safec_nullable abs_time, u32 bitset)
 {
 	struct hrtimer_sleeper timeout, *to;
 	struct restart_block *restart;
@@ -760,7 +776,7 @@ int futex_wait(u32 __user *uaddr, unsigned int flags, u32 val, ktime_t *abs_time
 		restart = &current->restart_block;
 		restart->futex.uaddr = uaddr;
 		restart->futex.val = val;
-		restart->futex.time = *abs_time;
+		restart->futex.time = abs_time ? *abs_time : 0;
 		restart->futex.bitset = bitset;
 		restart->futex.flags = flags | FLAGS_HAS_TIMEOUT;
 

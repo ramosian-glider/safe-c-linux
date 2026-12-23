@@ -5,6 +5,21 @@
 #include <linux/module.h>
 #include <linux/pci.h>
 
+static inline u8 __iomem *
+vp_legacy_ioaddr(struct virtio_pci_legacy_device *ldev, unsigned int offset)
+{
+	u8 __iomem *__bidi_indexable base;
+	u8 __iomem *__single addr;
+
+	__unsafe {
+		base = __unsafe_forge_bidi_indexable(
+			u8 __iomem *, ldev->ioaddr,
+			pci_resource_len(ldev->pci_dev, 0));
+		addr = base + offset;
+	}
+	return addr;
+}
+
 
 /*
  * vp_legacy_probe: probe the legacy virtio pci device, note that the
@@ -44,13 +59,16 @@ int vp_legacy_probe(struct virtio_pci_legacy_device *ldev)
 	if (rc)
 		return rc;
 
-	ldev->ioaddr = pci_iomap(pci_dev, 0, 0);
-	if (!ldev->ioaddr) {
+	void __iomem *__single __safec_nullable ioaddr;
+
+	ioaddr = pci_iomap(pci_dev, 0, 0);
+	if (!ioaddr) {
 		rc = -EIO;
 		goto err_iomap;
 	}
+	ldev->ioaddr = ioaddr;
 
-	ldev->isr = ldev->ioaddr + VIRTIO_PCI_ISR;
+	ldev->isr = vp_legacy_ioaddr(ldev, VIRTIO_PCI_ISR);
 
 	ldev->id.vendor = pci_dev->subsystem_vendor;
 	ldev->id.device = pci_dev->subsystem_device;
@@ -84,7 +102,7 @@ EXPORT_SYMBOL_GPL(vp_legacy_remove);
 u64 vp_legacy_get_features(struct virtio_pci_legacy_device *ldev)
 {
 
-	return ioread32(ldev->ioaddr + VIRTIO_PCI_HOST_FEATURES);
+	return ioread32(vp_legacy_ioaddr(ldev, VIRTIO_PCI_HOST_FEATURES));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_get_features);
 
@@ -96,7 +114,7 @@ EXPORT_SYMBOL_GPL(vp_legacy_get_features);
  */
 u64 vp_legacy_get_driver_features(struct virtio_pci_legacy_device *ldev)
 {
-	return ioread32(ldev->ioaddr + VIRTIO_PCI_GUEST_FEATURES);
+	return ioread32(vp_legacy_ioaddr(ldev, VIRTIO_PCI_GUEST_FEATURES));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_get_driver_features);
 
@@ -108,7 +126,7 @@ EXPORT_SYMBOL_GPL(vp_legacy_get_driver_features);
 void vp_legacy_set_features(struct virtio_pci_legacy_device *ldev,
 			    u32 features)
 {
-	iowrite32(features, ldev->ioaddr + VIRTIO_PCI_GUEST_FEATURES);
+	iowrite32(features, vp_legacy_ioaddr(ldev, VIRTIO_PCI_GUEST_FEATURES));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_set_features);
 
@@ -120,7 +138,7 @@ EXPORT_SYMBOL_GPL(vp_legacy_set_features);
  */
 u8 vp_legacy_get_status(struct virtio_pci_legacy_device *ldev)
 {
-	return ioread8(ldev->ioaddr + VIRTIO_PCI_STATUS);
+	return ioread8(vp_legacy_ioaddr(ldev, VIRTIO_PCI_STATUS));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_get_status);
 
@@ -132,7 +150,7 @@ EXPORT_SYMBOL_GPL(vp_legacy_get_status);
 void vp_legacy_set_status(struct virtio_pci_legacy_device *ldev,
 				 u8 status)
 {
-	iowrite8(status, ldev->ioaddr + VIRTIO_PCI_STATUS);
+	iowrite8(status, vp_legacy_ioaddr(ldev, VIRTIO_PCI_STATUS));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_set_status);
 
@@ -147,10 +165,10 @@ EXPORT_SYMBOL_GPL(vp_legacy_set_status);
 u16 vp_legacy_queue_vector(struct virtio_pci_legacy_device *ldev,
 			   u16 index, u16 vector)
 {
-	iowrite16(index, ldev->ioaddr + VIRTIO_PCI_QUEUE_SEL);
-	iowrite16(vector, ldev->ioaddr + VIRTIO_MSI_QUEUE_VECTOR);
+	iowrite16(index, vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_SEL));
+	iowrite16(vector, vp_legacy_ioaddr(ldev, VIRTIO_MSI_QUEUE_VECTOR));
 	/* Flush the write out to device */
-	return ioread16(ldev->ioaddr + VIRTIO_MSI_QUEUE_VECTOR);
+	return ioread16(vp_legacy_ioaddr(ldev, VIRTIO_MSI_QUEUE_VECTOR));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_queue_vector);
 
@@ -165,10 +183,10 @@ u16 vp_legacy_config_vector(struct virtio_pci_legacy_device *ldev,
 			    u16 vector)
 {
 	/* Setup the vector used for configuration events */
-	iowrite16(vector, ldev->ioaddr + VIRTIO_MSI_CONFIG_VECTOR);
+	iowrite16(vector, vp_legacy_ioaddr(ldev, VIRTIO_MSI_CONFIG_VECTOR));
 	/* Verify we had enough resources to assign the vector */
 	/* Will also flush the write out to device */
-	return ioread16(ldev->ioaddr + VIRTIO_MSI_CONFIG_VECTOR);
+	return ioread16(vp_legacy_ioaddr(ldev, VIRTIO_MSI_CONFIG_VECTOR));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_config_vector);
 
@@ -181,8 +199,8 @@ EXPORT_SYMBOL_GPL(vp_legacy_config_vector);
 void vp_legacy_set_queue_address(struct virtio_pci_legacy_device *ldev,
 			     u16 index, u32 queue_pfn)
 {
-	iowrite16(index, ldev->ioaddr + VIRTIO_PCI_QUEUE_SEL);
-	iowrite32(queue_pfn, ldev->ioaddr + VIRTIO_PCI_QUEUE_PFN);
+	iowrite16(index, vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_SEL));
+	iowrite32(queue_pfn, vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_PFN));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_set_queue_address);
 
@@ -196,8 +214,8 @@ EXPORT_SYMBOL_GPL(vp_legacy_set_queue_address);
 bool vp_legacy_get_queue_enable(struct virtio_pci_legacy_device *ldev,
 				u16 index)
 {
-	iowrite16(index, ldev->ioaddr + VIRTIO_PCI_QUEUE_SEL);
-	return ioread32(ldev->ioaddr + VIRTIO_PCI_QUEUE_PFN);
+	iowrite16(index, vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_SEL));
+	return ioread32(vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_PFN));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_get_queue_enable);
 
@@ -211,8 +229,8 @@ EXPORT_SYMBOL_GPL(vp_legacy_get_queue_enable);
 u16 vp_legacy_get_queue_size(struct virtio_pci_legacy_device *ldev,
 			     u16 index)
 {
-	iowrite16(index, ldev->ioaddr + VIRTIO_PCI_QUEUE_SEL);
-	return ioread16(ldev->ioaddr + VIRTIO_PCI_QUEUE_NUM);
+	iowrite16(index, vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_SEL));
+	return ioread16(vp_legacy_ioaddr(ldev, VIRTIO_PCI_QUEUE_NUM));
 }
 EXPORT_SYMBOL_GPL(vp_legacy_get_queue_size);
 

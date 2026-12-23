@@ -3028,7 +3028,7 @@ static struct dentry *proc_map_files_lookup_dentry(struct dentry *dentry,
 	unsigned long vm_start, vm_end;
 	struct vm_area_struct *vma;
 	struct task_struct *task;
-	struct dentry *result;
+	struct dentry *__single result;
 	struct mm_struct *__single mm;
 	fmode_t mode;
 
@@ -3419,14 +3419,10 @@ proc_pident_set_ops(struct inode *inode, const struct pid_entry *p)
 }
 
 __unsafe static __always_inline const struct pid_entry *__safec_nullable
-proc_pident_find(const struct pid_entry *p, const struct pid_entry *end,
-		 const struct dentry *dentry)
+proc_pident_find(const struct pid_entry *__safec_counted_by(n) cur,
+		 unsigned int n, const struct dentry *dentry)
 {
-	size_t n = ((uintptr_t)end - (uintptr_t)p) / sizeof(*p);
-	const struct pid_entry *__safec_counted_by(n) cur =
-		__unsafe_forge_bidi_indexable(const struct pid_entry *, p,
-					      n * sizeof(*p));
-	size_t i;
+	unsigned int i;
 
 	for (i = 0; i < n; i++) {
 		if (cur[i].len != dentry->d_name.len)
@@ -3489,12 +3485,12 @@ proc_pident_instantiate_entry(struct dentry *dentry, struct task_struct *task,
 
 static struct dentry *proc_pident_lookup(struct dentry *dentry,
 					 struct inode *dir,
-					 const struct pid_entry *p,
-					 const struct pid_entry *end)
+					 const struct pid_entry *__safec_counted_by(nents) ents,
+					 unsigned int nents)
 {
 	struct task_struct *task = proc_get_task(dir);
 	const struct pid_entry *__safec_nullable match;
-	struct dentry *res = proc_err_dentry(-ENOENT);
+	struct dentry *__single res = proc_err_dentry(-ENOENT);
 
 	if (!task)
 		goto out_no_task;
@@ -3503,7 +3499,7 @@ static struct dentry *proc_pident_lookup(struct dentry *dentry,
 	 * Yes, it does not scale. And it should not. Don't add
 	 * new entries into /proc/<tgid>/ without very good reasons.
 	 */
-	match = proc_pident_find(p, end, dentry);
+	match = proc_pident_find(ents, nents, dentry);
 	if (match)
 		res = proc_pident_instantiate_entry(dentry, task, match);
 	put_task_struct(task);
@@ -3658,7 +3654,7 @@ __unsafe static struct dentry *proc_##LSM##_attr_dir_lookup(struct inode *dir, \
 { \
 	return proc_pident_lookup(dentry, dir, \
 				  LSM##_attr_dir_stuff, \
-				  LSM##_attr_dir_stuff + ARRAY_SIZE(LSM##_attr_dir_stuff)); \
+				  ARRAY_SIZE(LSM##_attr_dir_stuff)); \
 } \
 \
 static const struct inode_operations proc_##LSM##_attr_dir_inode_ops = { \
@@ -3717,7 +3713,7 @@ __unsafe static struct dentry *proc_attr_dir_lookup(struct inode *dir,
 {
 	return proc_pident_lookup(dentry, dir,
 				  attr_dir_stuff,
-				  attr_dir_stuff + ARRAY_SIZE(attr_dir_stuff));
+				  ARRAY_SIZE(attr_dir_stuff));
 }
 
 static const struct inode_operations proc_attr_dir_inode_operations = {
@@ -4248,7 +4244,7 @@ __unsafe static struct dentry *proc_tgid_base_lookup(struct inode *dir, struct d
 {
 	return proc_pident_lookup(dentry, dir,
 				  tgid_base_stuff,
-				  tgid_base_stuff + ARRAY_SIZE(tgid_base_stuff));
+				  ARRAY_SIZE(tgid_base_stuff));
 }
 
 static const struct inode_operations proc_tgid_base_inode_operations = {
@@ -4315,7 +4311,7 @@ proc_pid_lookup_impl(struct dentry *dentry)
 	unsigned tgid;
 	struct proc_fs_info *fs_info;
 	struct pid_namespace *ns;
-	struct dentry *result = proc_err_dentry(-ENOENT);
+	struct dentry *__single result = proc_err_dentry(-ENOENT);
 
 	tgid = proc_dentry_name_to_int(dentry);
 	if (tgid == ~0U)
@@ -4613,7 +4609,7 @@ __unsafe static struct dentry *proc_tid_base_lookup(struct inode *dir, struct de
 {
 	return proc_pident_lookup(dentry, dir,
 				  tid_base_stuff,
-				  tid_base_stuff + ARRAY_SIZE(tid_base_stuff));
+				  ARRAY_SIZE(tid_base_stuff));
 }
 
 static const struct file_operations proc_tid_base_operations = {
@@ -4662,7 +4658,7 @@ proc_task_lookup_dentry_impl(struct dentry *dentry, struct inode *dir)
 	unsigned tid;
 	struct proc_fs_info *fs_info;
 	struct pid_namespace *ns;
-	struct dentry *result = proc_err_dentry(-ENOENT);
+	struct dentry *__single result = proc_err_dentry(-ENOENT);
 
 	if (!leader)
 		goto out_no_task;

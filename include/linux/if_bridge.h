@@ -210,7 +210,7 @@ bool br_port_flag_is_set(const struct net_device *dev, unsigned long flag);
 u8 br_port_get_stp_state(const struct net_device *dev);
 clock_t br_get_ageing_time(const struct net_device *br_dev);
 #else
-static inline struct net_device *
+static inline struct net_device *__safec_nullable
 br_fdb_find_port(const struct net_device *br_dev,
 		 const unsigned char *addr,
 		 __u16 vid)

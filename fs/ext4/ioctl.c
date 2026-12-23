@@ -37,23 +37,27 @@ typedef void ext4_update_sb_callback(struct ext4_sb_info *sbi,
  * Superblock modification callback function for changing file system
  * label
  */
-static void ext4_sb_setlabel(struct ext4_sb_info *sbi,
+__unsafe static void ext4_sb_setlabel(struct ext4_sb_info *sbi,
 			     struct ext4_super_block *es, const void *arg)
 {
 	/* Sanity check, this should never happen */
 	BUILD_BUG_ON(sizeof(es->s_volume_name) < EXT4_LABEL_MAX);
 
-	memcpy(es->s_volume_name, (char *)arg, EXT4_LABEL_MAX);
+	memcpy(es->s_volume_name,
+	       __unsafe_forge_bidi_indexable(const char *, arg, EXT4_LABEL_MAX),
+	       EXT4_LABEL_MAX);
 }
 
 /*
  * Superblock modification callback function for changing file system
  * UUID.
  */
-static void ext4_sb_setuuid(struct ext4_sb_info *sbi,
+__unsafe static void ext4_sb_setuuid(struct ext4_sb_info *sbi,
 			    struct ext4_super_block *es, const void *arg)
 {
-	memcpy(es->s_uuid, (__u8 *)arg, UUID_SIZE);
+	memcpy(es->s_uuid,
+	       __unsafe_forge_bidi_indexable(const __u8 *, arg, UUID_SIZE),
+	       UUID_SIZE);
 }
 
 int ext4_ioctl_sync_bh(struct buffer_head *bh)
@@ -63,8 +67,7 @@ int ext4_ioctl_sync_bh(struct buffer_head *bh)
 }
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_ioctl_sync_bh);
 
-static
-int ext4_update_primary_sb(struct super_block *sb, handle_t *handle,
+__unsafe static int ext4_update_primary_sb(struct super_block *sb, handle_t *handle,
 			   ext4_update_sb_callback func,
 			   const void *arg)
 {
@@ -112,7 +115,7 @@ out_err:
  *	    1 when the modification was successful
  *	   <0 on error
  */
-static int ext4_update_backup_sb(struct super_block *sb,
+__unsafe static int ext4_update_backup_sb(struct super_block *sb,
 				 handle_t *handle, ext4_group_t grp,
 				 ext4_update_sb_callback func, const void *arg)
 {
@@ -152,7 +155,10 @@ static int ext4_update_backup_sb(struct super_block *sb,
 			goto out_bh;
 	}
 
-	es = (struct ext4_super_block *) (bh->b_data + offset);
+	es = __unsafe_forge_bidi_indexable(struct ext4_super_block *,
+			__unsafe_forge_bidi_indexable(char *, bh->b_data,
+						      sb->s_blocksize) + offset,
+			sizeof(*es));
 	lock_buffer(bh);
 	if (ext4_has_feature_metadata_csum(sb) &&
 	    es->s_checksum != ext4_superblock_csum(es)) {
@@ -192,8 +198,7 @@ out_bh:
  * This is safe because e2fsck will re-write them if there is a problem,
  * and we're very unlikely to ever need more than two backups.
  */
-static
-int ext4_update_superblocks_fn(struct super_block *sb,
+__unsafe static int ext4_update_superblocks_fn(struct super_block *sb,
 			       ext4_update_sb_callback func,
 			       const void *arg)
 {
@@ -294,12 +299,12 @@ out:
  * @len:        number of bytes to swap
  *
  */
-static void memswap(void *a, void *b, size_t len)
+__unsafe static void memswap(void *a, void *b, size_t len)
 {
-	unsigned char *ap, *bp;
+	unsigned char *__bidi_indexable ap, *__bidi_indexable bp;
 
-	ap = (unsigned char *)a;
-	bp = (unsigned char *)b;
+	ap = __unsafe_forge_bidi_indexable(unsigned char *, a, len);
+	bp = __unsafe_forge_bidi_indexable(unsigned char *, b, len);
 	while (len-- > 0) {
 		swap(*ap, *bp);
 		ap++;
@@ -885,9 +890,9 @@ struct getfsmap_info {
 	__u32			gi_last_flags;
 };
 
-static int ext4_getfsmap_format(struct ext4_fsmap *xfm, void *priv)
+__unsafe static int ext4_getfsmap_format(struct ext4_fsmap *xfm, void *priv)
 {
-	struct getfsmap_info *info = priv;
+	struct getfsmap_info *__single info = priv;
 	struct fsmap fm;
 
 	trace_ext4_getfsmap_mapping(info->gi_sb, xfm);
@@ -901,7 +906,7 @@ static int ext4_getfsmap_format(struct ext4_fsmap *xfm, void *priv)
 	return 0;
 }
 
-static int ext4_ioc_getfsmap(struct super_block *sb,
+__unsafe static int ext4_ioc_getfsmap(struct super_block *sb,
 			     struct fsmap_head __user *arg)
 {
 	struct getfsmap_info info = { NULL };
@@ -961,7 +966,7 @@ static int ext4_ioc_getfsmap(struct super_block *sb,
 	return 0;
 }
 
-static long ext4_ioctl_group_add(struct file *file,
+__unsafe static long ext4_ioctl_group_add(struct file *file,
 				 struct ext4_new_group_data *input)
 {
 	struct super_block *sb = file_inode(file)->i_sb;
@@ -1002,7 +1007,7 @@ group_add_out:
 	return err;
 }
 
-int ext4_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
+__unsafe int ext4_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
 {
 	struct inode *inode = d_inode(dentry);
 	struct ext4_inode_info *ei = EXT4_I(inode);
@@ -1053,10 +1058,11 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_fileattr_set);
 /* So that the fiemap access checks can't overflow on 32 bit machines. */
 #define FIEMAP_MAX_EXTENTS	(UINT_MAX / sizeof(struct fiemap_extent))
 
-static int ext4_ioctl_get_es_cache(struct file *filp, unsigned long arg)
+__unsafe static int ext4_ioctl_get_es_cache(struct file *filp, unsigned long arg)
 {
 	struct fiemap fiemap;
-	struct fiemap __user *ufiemap = (struct fiemap __user *) arg;
+	struct fiemap __user *__single ufiemap =
+		__unsafe_forge_single(struct fiemap __user *, arg);
 	struct fiemap_extent_info fieinfo = { 0, };
 	struct inode *inode = file_inode(filp);
 	int error;
@@ -1081,14 +1087,14 @@ static int ext4_ioctl_get_es_cache(struct file *filp, unsigned long arg)
 	return error;
 }
 
-static int ext4_ioctl_checkpoint(struct file *filp, unsigned long arg)
+__unsafe static int ext4_ioctl_checkpoint(struct file *filp, unsigned long arg)
 {
 	int err = 0;
 	__u32 flags = 0;
 	unsigned int flush_flags = 0;
 	struct super_block *sb = file_inode(filp)->i_sb;
 
-	if (copy_from_user(&flags, (__u32 __user *)arg,
+	if (copy_from_user(&flags, __unsafe_forge_single(__u32 __user *, arg),
 				sizeof(__u32)))
 		return -EFAULT;
 
@@ -1126,7 +1132,7 @@ static int ext4_ioctl_checkpoint(struct file *filp, unsigned long arg)
 	return err;
 }
 
-static int ext4_ioctl_setlabel(struct file *filp, const char __user *user_label)
+__unsafe static int ext4_ioctl_setlabel(struct file *filp, const char __user *user_label)
 {
 	size_t len;
 	int ret = 0;
@@ -1141,7 +1147,9 @@ static int ext4_ioctl_setlabel(struct file *filp, const char __user *user_label)
 	 * find the required terminating null byte in order to test the
 	 * label length. The on disk label doesn't need to be null terminated.
 	 */
-	if (copy_from_user(new_label, user_label, EXT4_LABEL_MAX + 1))
+	if (copy_from_user(new_label,
+			   __unsafe_forge_single(const void __user *, user_label),
+			   EXT4_LABEL_MAX + 1))
 		return -EFAULT;
 
 	len = strnlen(new_label, EXT4_LABEL_MAX + 1);
@@ -1183,7 +1191,7 @@ static int ext4_ioctl_getlabel(struct ext4_sb_info *sbi, char __user *user_label
 	return 0;
 }
 
-static int ext4_ioctl_getuuid(struct ext4_sb_info *sbi,
+__unsafe static int ext4_ioctl_getuuid(struct ext4_sb_info *sbi,
 			struct fsuuid __user *ufsuuid)
 {
 	struct fsuuid fsuuid;
@@ -1214,7 +1222,7 @@ static int ext4_ioctl_getuuid(struct ext4_sb_info *sbi,
 	return 0;
 }
 
-static int ext4_ioctl_setuuid(struct file *filp,
+__unsafe static int ext4_ioctl_setuuid(struct file *filp,
 			const struct fsuuid __user *ufsuuid)
 {
 	int ret = 0;
@@ -1290,7 +1298,7 @@ static int ext4_ioctl_setuuid(struct file *filp,
 #define SB_ENC_SUPP_MASK (SB_ENC_STRICT_MODE_FL |	\
 			  SB_ENC_NO_COMPAT_FALLBACK_FL)
 
-static int ext4_ioctl_get_tune_sb(struct ext4_sb_info *sbi,
+__unsafe static int ext4_ioctl_get_tune_sb(struct ext4_sb_info *sbi,
 				  struct ext4_tune_sb_params __user *params)
 {
 	struct ext4_tune_sb_params ret;
@@ -1328,10 +1336,10 @@ static int ext4_ioctl_get_tune_sb(struct ext4_sb_info *sbi,
 	return 0;
 }
 
-static void ext4_sb_setparams(struct ext4_sb_info *sbi,
+__unsafe static void ext4_sb_setparams(struct ext4_sb_info *sbi,
 			      struct ext4_super_block *es, const void *arg)
 {
-	const struct ext4_tune_sb_params *params = arg;
+	const struct ext4_tune_sb_params *__single params = arg;
 
 	if (params->set_flags & EXT4_TUNE_FL_ERRORS_BEHAVIOR)
 		es->s_errors = cpu_to_le16(params->errors_behavior);
@@ -1563,7 +1571,7 @@ static int ext4_ioctl_set_tune_sb(struct file *filp,
 	return ret;
 }
 
-static long __ext4_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+__unsafe static long __ext4_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	struct inode *inode = file_inode(filp);
 	struct super_block *sb = inode->i_sb;
@@ -1573,7 +1581,8 @@ static long __ext4_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 	switch (cmd) {
 	case FS_IOC_GETFSMAP:
-		return ext4_ioc_getfsmap(sb, (void __user *)arg);
+		return ext4_ioc_getfsmap(sb,
+			__unsafe_forge_single(struct fsmap_head __user *, arg));
 	case EXT4_IOC_GETVERSION:
 	case EXT4_IOC_GETVERSION_OLD:
 		return put_user(inode->i_generation, (int __user *) arg);
@@ -1673,7 +1682,8 @@ group_extend_out:
 			return -EBADF;
 
 		if (copy_from_user(&me,
-			(struct move_extent __user *)arg, sizeof(me)))
+			__unsafe_forge_single(struct move_extent __user *, arg),
+			sizeof(me)))
 			return -EFAULT;
 		me.moved_len = 0;
 
@@ -1695,14 +1705,15 @@ group_extend_out:
 					me.donor_start, me.len, &me.moved_len);
 		mnt_drop_write_file(filp);
 
-		if (copy_to_user((struct move_extent __user *)arg,
+		if (copy_to_user(__unsafe_forge_single(struct move_extent __user *, arg),
 				 &me, sizeof(me)))
 			err = -EFAULT;
 		return err;
 	}
 
 	case EXT4_IOC_GROUP_ADD: {
-		struct ext4_new_group_input __user *uinput = (void __user *)arg;
+		struct ext4_new_group_input __user *__single uinput =
+			__unsafe_forge_single(struct ext4_new_group_input __user *, arg);
 		struct ext4_new_group_data input = {};
 
 		if (copy_from_user(&input, uinput, sizeof(*uinput)))
@@ -1765,7 +1776,8 @@ group_extend_out:
 		int err = 0, err2 = 0;
 		ext4_group_t o_group = EXT4_SB(sb)->s_groups_count;
 
-		if (copy_from_user(&n_blocks_count, (__u64 __user *)arg,
+		if (copy_from_user(&n_blocks_count,
+				   __unsafe_forge_single(__u64 __user *, arg),
 				   sizeof(__u64))) {
 			return -EFAULT;
 		}
@@ -1818,7 +1830,8 @@ resizefs_out:
 		if (test_opt(sb, NOLOAD) && ext4_has_feature_journal(sb))
 			return -EROFS;
 
-		if (copy_from_user(&range, (struct fstrim_range __user *)arg,
+		if (copy_from_user(&range,
+		    __unsafe_forge_single(struct fstrim_range __user *, arg),
 		    sizeof(range)))
 			return -EFAULT;
 
@@ -1826,8 +1839,8 @@ resizefs_out:
 		if (ret < 0)
 			return ret;
 
-		if (copy_to_user((struct fstrim_range __user *)arg, &range,
-		    sizeof(range)))
+		if (copy_to_user(__unsafe_forge_single(struct fstrim_range __user *, arg),
+		    &range, sizeof(range)))
 			return -EFAULT;
 
 		return 0;
@@ -1844,45 +1857,53 @@ resizefs_out:
 	case FS_IOC_SET_ENCRYPTION_POLICY:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_set_policy(filp, (const void __user *)arg);
+		return fscrypt_ioctl_set_policy(filp,
+			__unsafe_forge_single(const void __user *, arg));
 
 	case FS_IOC_GET_ENCRYPTION_PWSALT:
-		return ext4_ioctl_get_encryption_pwsalt(filp, (void __user *)arg);
+		return ext4_ioctl_get_encryption_pwsalt(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_GET_ENCRYPTION_POLICY:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_get_policy(filp, (void __user *)arg);
+		return fscrypt_ioctl_get_policy(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_GET_ENCRYPTION_POLICY_EX:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_get_policy_ex(filp, (void __user *)arg);
+		return fscrypt_ioctl_get_policy_ex(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_ADD_ENCRYPTION_KEY:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_add_key(filp, (void __user *)arg);
+		return fscrypt_ioctl_add_key(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_REMOVE_ENCRYPTION_KEY:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_remove_key(filp, (void __user *)arg);
+		return fscrypt_ioctl_remove_key(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_REMOVE_ENCRYPTION_KEY_ALL_USERS:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
 		return fscrypt_ioctl_remove_key_all_users(filp,
-							  (void __user *)arg);
+			__unsafe_forge_single(void __user *, arg));
 	case FS_IOC_GET_ENCRYPTION_KEY_STATUS:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_get_key_status(filp, (void __user *)arg);
+		return fscrypt_ioctl_get_key_status(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_GET_ENCRYPTION_NONCE:
 		if (!ext4_has_feature_encrypt(sb))
 			return -EOPNOTSUPP;
-		return fscrypt_ioctl_get_nonce(filp, (void __user *)arg);
+		return fscrypt_ioctl_get_nonce(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case EXT4_IOC_CLEAR_ES_CACHE:
 	{
@@ -1917,38 +1938,44 @@ resizefs_out:
 	case FS_IOC_ENABLE_VERITY:
 		if (!ext4_has_feature_verity(sb))
 			return -EOPNOTSUPP;
-		return fsverity_ioctl_enable(filp, (const void __user *)arg);
+		return fsverity_ioctl_enable(filp,
+			__unsafe_forge_single(const void __user *, arg));
 
 	case FS_IOC_MEASURE_VERITY:
 		if (!ext4_has_feature_verity(sb))
 			return -EOPNOTSUPP;
-		return fsverity_ioctl_measure(filp, (void __user *)arg);
+		return fsverity_ioctl_measure(filp,
+			__unsafe_forge_single(void __user *, arg));
 
 	case FS_IOC_READ_VERITY_METADATA:
 		if (!ext4_has_feature_verity(sb))
 			return -EOPNOTSUPP;
 		return fsverity_ioctl_read_metadata(filp,
-						    (const void __user *)arg);
+			__unsafe_forge_single(const void __user *, arg));
 
 	case EXT4_IOC_CHECKPOINT:
 		return ext4_ioctl_checkpoint(filp, arg);
 
 	case FS_IOC_GETFSLABEL:
-		return ext4_ioctl_getlabel(EXT4_SB(sb), (void __user *)arg);
+		return ext4_ioctl_getlabel(EXT4_SB(sb),
+			__unsafe_forge_single(char __user *, arg));
 
 	case FS_IOC_SETFSLABEL:
 		return ext4_ioctl_setlabel(filp,
-					   (const void __user *)arg);
+			__unsafe_forge_single(const void __user *, arg));
 
 	case EXT4_IOC_GETFSUUID:
-		return ext4_ioctl_getuuid(EXT4_SB(sb), (void __user *)arg);
+		return ext4_ioctl_getuuid(EXT4_SB(sb),
+			__unsafe_forge_single(struct fsuuid __user *, arg));
 	case EXT4_IOC_SETFSUUID:
-		return ext4_ioctl_setuuid(filp, (const void __user *)arg);
+		return ext4_ioctl_setuuid(filp,
+			__unsafe_forge_single(const struct fsuuid __user *, arg));
 	case EXT4_IOC_GET_TUNE_SB_PARAM:
 		return ext4_ioctl_get_tune_sb(EXT4_SB(sb),
-					      (void __user *)arg);
+			__unsafe_forge_single(struct ext4_tune_sb_params __user *, arg));
 	case EXT4_IOC_SET_TUNE_SB_PARAM:
-		return ext4_ioctl_set_tune_sb(filp, (void __user *)arg);
+		return ext4_ioctl_set_tune_sb(filp,
+			__unsafe_forge_single(struct ext4_tune_sb_params __user *, arg));
 	default:
 		return -ENOTTY;
 	}
@@ -2038,10 +2065,11 @@ long ext4_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_compat_ioctl);
 #endif
 
-static void set_overhead(struct ext4_sb_info *sbi,
+__unsafe static void set_overhead(struct ext4_sb_info *sbi,
 			 struct ext4_super_block *es, const void *arg)
 {
-	es->s_overhead_clusters = cpu_to_le32(*((unsigned long *) arg));
+	es->s_overhead_clusters =
+		cpu_to_le32(*__unsafe_forge_single(const unsigned long *, arg));
 }
 
 int ext4_update_overhead(struct super_block *sb, bool force)

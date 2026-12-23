@@ -75,7 +75,14 @@ static inline bool __screen_info_has_vga_gfx(unsigned int mode)
  */
 ssize_t screen_info_resources(const struct screen_info *si, struct resource *r, size_t num)
 {
+#ifdef __SAFE_C__
+	struct resource *__bidi_indexable pos;
+	__unsafe {
+		pos = __unsafe_forge_bidi_indexable(struct resource *, r, num * sizeof(*r));
+	}
+#else
 	struct resource *pos = r;
+#endif
 	unsigned int type = screen_info_video_type(si);
 	u64 base, size;
 

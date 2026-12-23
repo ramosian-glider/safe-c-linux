@@ -81,7 +81,13 @@ static inline void
 fsmap_advance(
 	struct fsmap_head	*head)
 {
+#ifdef __SAFE_C__
+	__unsafe {
+		head->fmh_keys[0] = head->fmh_recs[head->fmh_entries - 1];
+	}
+#else
 	head->fmh_keys[0] = head->fmh_recs[head->fmh_entries - 1];
+#endif
 }
 
 /*	fmh_iflags values - set by FS_IOC_GETFSMAP caller in the header. */

@@ -27,7 +27,7 @@ struct cpu_stop_work {
 	cpu_stop_fn_t		fn;
 	unsigned long		caller;
 	void			*_Unchecked __safec_nullable arg;
-	struct cpu_stop_done	*_Unchecked done;
+	struct cpu_stop_done	*_Unchecked __safec_nullable done;
 };
 
 int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *__safec_nullable arg);

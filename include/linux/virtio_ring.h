@@ -67,7 +67,7 @@ struct device;
  * expected.  The caller should query virtqueue_get_vring_size to learn
  * the actual size of the ring.
  */
-struct virtqueue *vring_create_virtqueue(unsigned int index,
+struct virtqueue *__safec_nullable vring_create_virtqueue(unsigned int index,
 					 unsigned int num,
 					 unsigned int vring_align,
 					 struct virtio_device *vdev,
@@ -75,14 +75,14 @@ struct virtqueue *vring_create_virtqueue(unsigned int index,
 					 bool may_reduce_num,
 					 bool ctx,
 					 bool (*notify)(struct virtqueue *vq),
-					 void (*callback)(struct virtqueue *vq),
+					 void (*__safec_nullable callback)(struct virtqueue *vq),
 					 const char *name);
 
 /*
  * Creates a virtqueue and allocates the descriptor ring with per
  * virtqueue mapping operations.
  */
-struct virtqueue *vring_create_virtqueue_map(unsigned int index,
+struct virtqueue *__safec_nullable vring_create_virtqueue_map(unsigned int index,
 					     unsigned int num,
 					     unsigned int vring_align,
 					     struct virtio_device *vdev,
@@ -90,7 +90,7 @@ struct virtqueue *vring_create_virtqueue_map(unsigned int index,
 					     bool may_reduce_num,
 					     bool ctx,
 					     bool (*notify)(struct virtqueue *vq),
-					     void (*callback)(struct virtqueue *vq),
+					     void (*__safec_nullable callback)(struct virtqueue *vq),
 					     const char *name,
 					     union virtio_map map);
 
@@ -98,7 +98,7 @@ struct virtqueue *vring_create_virtqueue_map(unsigned int index,
  * Creates a virtqueue with a standard layout but a caller-allocated
  * ring.
  */
-struct virtqueue *vring_new_virtqueue(unsigned int index,
+struct virtqueue *__safec_nullable vring_new_virtqueue(unsigned int index,
 				      unsigned int num,
 				      unsigned int vring_align,
 				      struct virtio_device *vdev,
@@ -106,7 +106,7 @@ struct virtqueue *vring_new_virtqueue(unsigned int index,
 				      bool ctx,
 				      void *pages,
 				      bool (*notify)(struct virtqueue *vq),
-				      void (*callback)(struct virtqueue *vq),
+				      void (*__safec_nullable callback)(struct virtqueue *vq),
 				      const char *name);
 
 /*

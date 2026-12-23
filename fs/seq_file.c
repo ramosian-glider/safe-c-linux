@@ -1260,12 +1260,20 @@ __unsafe void *__seq_open_private(struct file *f,
 				  int psize)
 {
 	int rc;
-	void *private;
+	void *__single private;
 	struct seq_file *seq;
 
-	private = kzalloc(psize, GFP_KERNEL_ACCOUNT);
-	if (private == NULL)
-		goto out;
+	if (psize) {
+		private = kzalloc(psize, GFP_KERNEL_ACCOUNT);
+		if (private == NULL)
+			goto out;
+	} else {
+#ifdef __SAFE_C__
+		private = __unsafe_forge_single(void *, ZERO_SIZE_PTR);
+#else
+		private = ZERO_SIZE_PTR;
+#endif
+	}
 
 	rc = seq_open(f, ops);
 	if (rc < 0)

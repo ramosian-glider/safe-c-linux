@@ -1474,7 +1474,7 @@ __unsafe static struct kobj_attribute reboot_type_attr = __ATTR_RW(type);
 #endif
 
 #ifdef CONFIG_SMP
-static ssize_t cpu_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+__unsafe static ssize_t cpu_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", reboot_cpu);
 }

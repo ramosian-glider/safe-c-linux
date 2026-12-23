@@ -72,7 +72,7 @@ ethtool_phy_get_ts_info_by_phc(struct net_device *dev,
 bool net_support_hwtstamp_qualifier(struct net_device *dev,
 				    enum hwtstamp_provider_qualifier qualifier);
 
-extern const struct ethtool_phy_ops *ethtool_phy_ops;
+extern const struct ethtool_phy_ops *__safec_nullable ethtool_phy_ops;
 extern const struct ethtool_pse_ops *ethtool_pse_ops;
 
 int ethtool_get_module_info_call(struct net_device *dev,

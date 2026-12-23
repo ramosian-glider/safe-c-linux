@@ -19,18 +19,18 @@
 #include <linux/sockptr.h>
 #include <uapi/linux/igmp.h>
 
-static inline struct igmphdr *igmp_hdr(const struct sk_buff *skb)
+__unsafe static inline struct igmphdr *igmp_hdr(const struct sk_buff *skb)
 {
 	return (struct igmphdr *)skb_transport_header(skb);
 }
 
-static inline struct igmpv3_report *
+__unsafe static inline struct igmpv3_report *
 			igmpv3_report_hdr(const struct sk_buff *skb)
 {
 	return (struct igmpv3_report *)skb_transport_header(skb);
 }
 
-static inline struct igmpv3_query *
+__unsafe static inline struct igmpv3_query *
 			igmpv3_query_hdr(const struct sk_buff *skb)
 {
 	return (struct igmpv3_query *)skb_transport_header(skb);
@@ -75,10 +75,10 @@ struct ip_mc_list {
 	struct ip_sf_list __rcu	*tomb;
 	unsigned long		sfcount[2];
 	union {
-		struct ip_mc_list *next;
-		struct ip_mc_list __rcu *next_rcu;
+		struct ip_mc_list *__safec_nullable next;
+		struct ip_mc_list __rcu *__safec_nullable next_rcu;
 	};
-	struct ip_mc_list __rcu *next_hash;
+	struct ip_mc_list __rcu *__safec_nullable next_hash;
 	struct timer_list	timer;
 	int			users;
 	refcount_t		refcnt;

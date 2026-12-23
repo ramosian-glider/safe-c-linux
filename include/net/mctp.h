@@ -63,7 +63,9 @@ static inline bool mctp_address_matches(mctp_eid_t match, mctp_eid_t eid)
 
 static inline struct mctp_hdr *mctp_hdr(struct sk_buff *skb)
 {
-	return (struct mctp_hdr *)skb_network_header(skb);
+	__unsafe {
+		return (struct mctp_hdr *)skb_network_header(skb);
+	}
 }
 
 /* socket implementation */
@@ -206,7 +208,11 @@ struct mctp_skb_cb {
  */
 static inline struct mctp_skb_cb *__mctp_cb(struct sk_buff *skb)
 {
-	struct mctp_skb_cb *cb = (void *)skb->cb;
+	struct mctp_skb_cb *cb;
+
+	__unsafe {
+		cb = (struct mctp_skb_cb *)(void *)skb->cb;
+	}
 
 	cb->magic = 0x4d435450;
 	return cb;
@@ -214,7 +220,11 @@ static inline struct mctp_skb_cb *__mctp_cb(struct sk_buff *skb)
 
 static inline struct mctp_skb_cb *mctp_cb(struct sk_buff *skb)
 {
-	struct mctp_skb_cb *cb = (void *)skb->cb;
+	struct mctp_skb_cb *cb;
+
+	__unsafe {
+		cb = (struct mctp_skb_cb *)(void *)skb->cb;
+	}
 
 	BUILD_BUG_ON(sizeof(struct mctp_skb_cb) > sizeof(skb->cb));
 	WARN_ON(cb->magic != 0x4d435450);

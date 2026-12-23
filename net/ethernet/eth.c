@@ -80,7 +80,9 @@ int eth_header(struct sk_buff *skb, struct net_device *dev,
 	       unsigned short type,
 	       const void *daddr, const void *saddr, unsigned int len)
 {
-	struct ethhdr *eth = skb_push(skb, ETH_HLEN);
+	struct ethhdr *__single eth;
+
+	__unsafe { eth = skb_push(skb, ETH_HLEN); }
 
 	if (type != ETH_P_802_3 && type != ETH_P_802_2)
 		eth->h_proto = htons(type);
@@ -93,10 +95,18 @@ int eth_header(struct sk_buff *skb, struct net_device *dev,
 
 	if (!saddr)
 		saddr = dev->dev_addr;
-	memcpy(eth->h_source, saddr, ETH_ALEN);
+	__unsafe {
+		memcpy(eth->h_source,
+		       __unsafe_forge_bidi_indexable(const void *, saddr, ETH_ALEN),
+		       ETH_ALEN);
+	}
 
 	if (daddr) {
-		memcpy(eth->h_dest, daddr, ETH_ALEN);
+		__unsafe {
+			memcpy(eth->h_dest,
+			       __unsafe_forge_bidi_indexable(const void *, daddr, ETH_ALEN),
+			       ETH_ALEN);
+		}
 		return ETH_HLEN;
 	}
 
@@ -125,8 +135,10 @@ EXPORT_SYMBOL(eth_header);
 u32 eth_get_headlen(const struct net_device *dev, const void *data, u32 len)
 {
 	const unsigned int flags = FLOW_DISSECTOR_F_PARSE_1ST_FRAG;
-	const struct ethhdr *eth = (const struct ethhdr *)data;
+	const struct ethhdr *__single eth;
 	struct flow_keys_basic keys;
+
+	__unsafe { eth = (const struct ethhdr *)data; }
 
 	/* this should never happen, but better safe than sorry */
 	if (unlikely(len < sizeof(*eth)))
@@ -139,7 +151,7 @@ u32 eth_get_headlen(const struct net_device *dev, const void *data, u32 len)
 		return max_t(u32, keys.control.thoff, sizeof(*eth));
 
 	/* parse for any L4 headers */
-	return min_t(u32, __skb_get_poff(NULL, data, &keys, len), len);
+	__unsafe { return min_t(u32, __skb_get_poff(NULL, data, &keys, len), len); }
 }
 EXPORT_SYMBOL(eth_get_headlen);
 
@@ -156,7 +168,7 @@ __be16 eth_type_trans(struct sk_buff *skb, struct net_device *dev)
 {
 	const struct ethhdr *eth;
 
-	skb->dev = dev;
+	__unsafe { skb->dev = dev; }
 	skb_reset_mac_header(skb);
 
 	eth = eth_skb_pull_mac(skb);
@@ -184,7 +196,10 @@ int eth_header_parse(const struct sk_buff *skb, const struct net_device *dev,
 {
 	const struct ethhdr *eth = eth_hdr(skb);
 
-	memcpy(haddr, eth->h_source, ETH_ALEN);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *, haddr, ETH_ALEN),
+		       eth->h_source, ETH_ALEN);
+	}
 	return ETH_ALEN;
 }
 EXPORT_SYMBOL(eth_header_parse);
@@ -202,14 +217,20 @@ int eth_header_cache(const struct neighbour *neigh, struct hh_cache *hh, __be16 
 	struct ethhdr *eth;
 	const struct net_device *dev = neigh->dev;
 
-	eth = (struct ethhdr *)
-	    (((u8 *) hh->hh_data) + (HH_DATA_OFF(sizeof(*eth))));
+	__unsafe {
+		eth = __unsafe_forge_single(struct ethhdr *,
+			((u8 *__unsafe_indexable)hh->hh_data) + (HH_DATA_OFF(sizeof(*eth))));
+	}
 
 	if (type == htons(ETH_P_802_3))
 		return -1;
 
 	eth->h_proto = type;
-	memcpy(eth->h_source, dev->dev_addr, ETH_ALEN);
+	__unsafe {
+		memcpy(eth->h_source,
+		       __unsafe_forge_bidi_indexable(const void *, dev->dev_addr, ETH_ALEN),
+		       ETH_ALEN);
+	}
 	memcpy(eth->h_dest, neigh->ha, ETH_ALEN);
 
 	/* Pairs with READ_ONCE() in neigh_resolve_output(),
@@ -233,8 +254,13 @@ void eth_header_cache_update(struct hh_cache *hh,
 			     const struct net_device *dev,
 			     const unsigned char *haddr)
 {
-	memcpy(((u8 *) hh->hh_data) + HH_DATA_OFF(sizeof(struct ethhdr)),
-	       haddr, ETH_ALEN);
+	__unsafe {
+		memcpy(__unsafe_forge_bidi_indexable(void *,
+			((u8 *__unsafe_indexable)hh->hh_data) + HH_DATA_OFF(sizeof(struct ethhdr)),
+			ETH_ALEN),
+		       __unsafe_forge_bidi_indexable(const void *, haddr, ETH_ALEN),
+		       ETH_ALEN);
+	}
 }
 EXPORT_SYMBOL(eth_header_cache_update);
 
@@ -257,7 +283,9 @@ EXPORT_SYMBOL(eth_header_parse_protocol);
  */
 int eth_prepare_mac_addr_change(struct net_device *dev, void *p)
 {
-	struct sockaddr *addr = p;
+	struct sockaddr *__single addr;
+
+	__unsafe { addr = p; }
 
 	if (!(dev->priv_flags & IFF_LIVE_ADDR_CHANGE) && netif_running(dev))
 		return -EBUSY;
@@ -274,7 +302,9 @@ EXPORT_SYMBOL(eth_prepare_mac_addr_change);
  */
 void eth_commit_mac_addr_change(struct net_device *dev, void *p)
 {
-	struct sockaddr *addr = p;
+	struct sockaddr *__single addr;
+
+	__unsafe { addr = p; }
 
 	eth_hw_addr_set(dev, addr->sa_data);
 }
@@ -377,28 +407,31 @@ struct sk_buff *eth_gro_receive(struct list_head *head, struct sk_buff *skb)
 {
 	const struct packet_offload *ptype;
 	unsigned int hlen, off_eth;
-	struct sk_buff *pp = NULL;
-	struct ethhdr *eh, *eh2;
+	struct sk_buff *__safec_nullable pp = NULL;
+	struct ethhdr *__single eh, *__single eh2;
 	struct sk_buff *p;
 	__be16 type;
 	int flush = 1;
 
 	off_eth = skb_gro_offset(skb);
 	hlen = off_eth + sizeof(*eh);
-	eh = skb_gro_header(skb, hlen, off_eth);
+	__unsafe { eh = skb_gro_header(skb, hlen, off_eth); }
 	if (unlikely(!eh))
 		goto out;
 
 	flush = 0;
 
-	list_for_each_entry(p, head, list) {
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+	__unsafe {
+		list_for_each_entry(p, head, list) {
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		eh2 = (struct ethhdr *)(p->data + off_eth);
-		if (compare_ether_header(eh, eh2)) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
+			eh2 = __unsafe_forge_single(struct ethhdr *,
+				(u8 *__unsafe_indexable)p->data + off_eth);
+			if (compare_ether_header(eh, eh2)) {
+				NAPI_GRO_CB(p)->same_flow = 0;
+				continue;
+			}
 		}
 	}
 
@@ -413,23 +446,32 @@ struct sk_buff *eth_gro_receive(struct list_head *head, struct sk_buff *skb)
 	skb_gro_pull(skb, sizeof(*eh));
 	skb_gro_postpull_rcsum(skb, eh, sizeof(*eh));
 
-	pp = indirect_call_gro_receive_inet(ptype->callbacks.gro_receive,
-					    ipv6_gro_receive, inet_gro_receive,
-					    head, skb);
+	__unsafe {
+		pp = __unsafe_forge_single(struct sk_buff *,
+			indirect_call_gro_receive_inet(ptype->callbacks.gro_receive,
+						       ipv6_gro_receive, inet_gro_receive,
+						       head, skb));
+	}
 
 out:
-	skb_gro_flush_final(skb, pp, flush);
+	__unsafe { skb_gro_flush_final(skb, pp, flush); }
 
-	return pp;
+	__unsafe { return pp; }
 }
 EXPORT_SYMBOL(eth_gro_receive);
 
 int eth_gro_complete(struct sk_buff *skb, int nhoff)
 {
-	struct ethhdr *eh = (struct ethhdr *)(skb->data + nhoff);
-	__be16 type = eh->h_proto;
+	struct ethhdr *__single eh;
+	__be16 type;
 	struct packet_offload *ptype;
 	int err = -ENOSYS;
+
+	__unsafe {
+		eh = __unsafe_forge_single(struct ethhdr *,
+			(u8 *__unsafe_indexable)skb->data + nhoff);
+	}
+	type = eh->h_proto;
 
 	if (skb->encapsulation)
 		skb_set_inner_mac_header(skb, nhoff);
@@ -464,7 +506,7 @@ fs_initcall(eth_offload_init);
 
 unsigned char * __weak arch_get_platform_mac_address(void)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 int eth_platform_get_mac_address(struct device *dev, u8 *mac_addr)
@@ -472,7 +514,7 @@ int eth_platform_get_mac_address(struct device *dev, u8 *mac_addr)
 	unsigned char *addr;
 	int ret;
 
-	ret = of_get_mac_address(dev->of_node, mac_addr);
+	__unsafe { ret = of_get_mac_address(dev->of_node, mac_addr); }
 	if (!ret)
 		return 0;
 
@@ -518,7 +560,7 @@ EXPORT_SYMBOL(platform_get_ethdev_address);
 int nvmem_get_mac_address(struct device *dev, void *addrbuf)
 {
 	struct nvmem_cell *cell;
-	const void *mac;
+	const void *__single mac;
 	size_t len;
 
 	cell = nvmem_cell_get(dev, "mac-address");
@@ -531,12 +573,14 @@ int nvmem_get_mac_address(struct device *dev, void *addrbuf)
 	if (IS_ERR(mac))
 		return PTR_ERR(mac);
 
-	if (len != ETH_ALEN || !is_valid_ether_addr(mac)) {
-		kfree(mac);
-		return -EINVAL;
-	}
+	__unsafe {
+		if (len != ETH_ALEN || !is_valid_ether_addr(mac)) {
+			kfree(mac);
+			return -EINVAL;
+		}
 
-	ether_addr_copy(addrbuf, mac);
+		ether_addr_copy(addrbuf, mac);
+	}
 	kfree(mac);
 
 	return 0;

@@ -13,9 +13,12 @@
 struct sk_buff *skb_eth_gso_segment(struct sk_buff *skb,
 				    netdev_features_t features, __be16 type)
 {
-	struct sk_buff *segs = ERR_PTR(-EPROTONOSUPPORT);
+	struct sk_buff *__single segs;
 	struct packet_offload *ptype;
 
+	__unsafe {
+		segs = __unsafe_forge_single(struct sk_buff *, ERR_PTR(-EPROTONOSUPPORT));
+	}
 	rcu_read_lock();
 	list_for_each_entry_rcu(ptype, &net_hotdata.offload_base, list) {
 		if (ptype->type == type && ptype->callbacks.gso_segment) {
@@ -37,13 +40,19 @@ EXPORT_SYMBOL(skb_eth_gso_segment);
 struct sk_buff *skb_mac_gso_segment(struct sk_buff *skb,
 				    netdev_features_t features)
 {
-	struct sk_buff *segs = ERR_PTR(-EPROTONOSUPPORT);
+	struct sk_buff *__single segs;
 	struct packet_offload *ptype;
 	int vlan_depth = skb->mac_len;
 	__be16 type = skb_network_protocol(skb, &vlan_depth);
 
+	__unsafe {
+		segs = __unsafe_forge_single(struct sk_buff *, ERR_PTR(-EPROTONOSUPPORT));
+	}
+
 	if (unlikely(!type))
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 
 	__skb_pull(skb, vlan_depth);
 
@@ -99,7 +108,9 @@ struct sk_buff *__skb_gso_segment(struct sk_buff *skb,
 		/* We're going to init ->check field in TCP or UDP header */
 		err = skb_cow_head(skb, 0);
 		if (err < 0)
-			return ERR_PTR(err);
+			__unsafe {
+				return ERR_PTR(err);
+			}
 	}
 
 	/* Only report GSO partial support if it will enable us to
@@ -108,20 +119,26 @@ struct sk_buff *__skb_gso_segment(struct sk_buff *skb,
 	 */
 	if (features & NETIF_F_GSO_PARTIAL) {
 		netdev_features_t partial_features = NETIF_F_GSO_ROBUST;
-		struct net_device *dev = skb->dev;
+		struct net_device *dev;
+
+		__unsafe {
+			dev = skb->dev;
+		}
 
 		partial_features |= dev->features & dev->gso_partial_features;
 		if (!skb_gso_ok(skb, features | partial_features))
 			features &= ~NETIF_F_GSO_PARTIAL;
 	}
 
-	BUILD_BUG_ON(SKB_GSO_CB_OFFSET +
-		     sizeof(*SKB_GSO_CB(skb)) > sizeof(skb->cb));
+	__unsafe {
+		BUILD_BUG_ON(SKB_GSO_CB_OFFSET +
+			     sizeof(*SKB_GSO_CB(skb)) > sizeof(skb->cb));
 
-	SKB_GSO_CB(skb)->mac_offset = skb_headroom(skb);
-	SKB_GSO_CB(skb)->encap_level = 0;
-	SKB_GSO_CB(skb)->recursion_counter = 0;
-	SKB_GSO_CB(skb)->max_segs = min(max_segs, U8_MAX);
+		SKB_GSO_CB(skb)->mac_offset = skb_headroom(skb);
+		SKB_GSO_CB(skb)->encap_level = 0;
+		SKB_GSO_CB(skb)->recursion_counter = 0;
+		SKB_GSO_CB(skb)->max_segs = min(max_segs, U8_MAX);
+	}
 
 	skb_reset_mac_header(skb);
 	skb_reset_mac_len(skb);

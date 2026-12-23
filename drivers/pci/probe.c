@@ -45,7 +45,7 @@ struct pci_domain_busn_res {
 	int domain_nr;
 };
 
-static struct resource *get_pci_domain_busn_res(int domain_nr)
+static struct resource *__safec_nullable get_pci_domain_busn_res(int domain_nr)
 {
 	struct pci_domain_busn_res *r;
 
@@ -166,13 +166,18 @@ static inline unsigned long decode_bar(struct pci_dev *dev, u32 bar)
 static void __pci_size_bars(struct pci_dev *dev, int count,
 			    unsigned int pos, u32 *sizes, bool rom)
 {
+	u32 *__bidi_indexable s;
 	u32 orig, mask = rom ? PCI_ROM_ADDRESS_MASK : ~0;
 	int i;
 
-	for (i = 0; i < count; i++, pos += 4, sizes++) {
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(
+			u32 *, sizes, (count > 0 ? (size_t)count : 0) * sizeof(*s));
+	}
+	for (i = 0; i < count; i++, pos += 4, s++) {
 		pci_read_config_dword(dev, pos, &orig);
 		pci_write_config_dword(dev, pos, mask);
-		pci_read_config_dword(dev, pos, sizes);
+		pci_read_config_dword(dev, pos, s);
 		pci_write_config_dword(dev, pos, orig);
 	}
 }
@@ -249,7 +254,10 @@ int __pci_read_base(struct pci_dev *dev, enum pci_bar_type type,
 
 	if (res->flags & IORESOURCE_MEM_64) {
 		pci_read_config_dword(dev, pos + 4, &l);
-		sz = sizes[1];
+		__unsafe {
+			sz = __unsafe_forge_bidi_indexable(
+				u32 *, sizes, 2 * sizeof(u32))[1];
+		}
 
 		l64 |= ((u64)l << 32);
 		sz64 |= ((u64)sz << 32);
@@ -327,7 +335,7 @@ static __always_inline void pci_read_bases(struct pci_dev *dev,
 {
 	u32 rombar, stdbars[PCI_STD_NUM_BARS];
 	unsigned int pos, reg;
-	u16 orig_cmd;
+	u16 orig_cmd = 0;
 
 	BUILD_BUG_ON(statically_true(howmany > PCI_STD_NUM_BARS));
 
@@ -514,8 +522,12 @@ static void pci_read_bridge_windows(struct pci_dev *bridge)
 	res.start = FIELD_GET(PCI_SECONDARY_BUS_MASK, buses);
 	res.end = FIELD_GET(PCI_SUBORDINATE_BUS_MASK, buses);
 	bridge->fw_sec_busnr = res.start;
-	pci_info(bridge, "PCI bridge to %pR%s\n", &res,
-		 bridge->transparent ? " (subtractive decode)" : "");
+	{
+		const char *__null_terminated sub = bridge->transparent ?
+			" (subtractive decode)" : "";
+
+		pci_info(bridge, "PCI bridge to %pR%s\n", &res, sub);
+	}
 
 	pci_read_config_word(bridge, PCI_IO_BASE, &io);
 	if (!io) {
@@ -571,30 +583,35 @@ static void pci_read_bridge_windows(struct pci_dev *bridge)
 
 void pci_read_bridge_bases(struct pci_bus *child)
 {
-	struct pci_dev *dev = child->self;
+	struct pci_dev *__safec_nullable dev_opt = child->self;
+	struct pci_dev *dev;
 	struct resource *res;
 	int i;
 
-	if (pci_is_root_bus(child))	/* It's a host bus, nothing to read */
+	if (pci_is_root_bus(child) || !dev_opt)	/* It's a host bus, nothing to read */
 		return;
+	dev = dev_opt;
 
-	pci_info(dev, "PCI bridge to %pR%s\n",
-		 &child->busn_res,
-		 dev->transparent ? " (subtractive decode)" : "");
+	{
+		const char *__null_terminated sub = dev->transparent ?
+			" (subtractive decode)" : "";
+
+		pci_info(dev, "PCI bridge to %pR%s\n", &child->busn_res, sub);
+	}
 
 	pci_bus_remove_resources(child);
 	for (i = 0; i < PCI_BRIDGE_RESOURCE_NUM; i++)
 		child->resource[i] = &dev->resource[PCI_BRIDGE_RESOURCES+i];
 
-	pci_read_bridge_io(child->self,
-			   child->resource[PCI_BUS_BRIDGE_IO_WINDOW], false);
-	pci_read_bridge_mmio(child->self,
-			     child->resource[PCI_BUS_BRIDGE_MEM_WINDOW], false);
-	pci_read_bridge_mmio_pref(child->self,
-				  child->resource[PCI_BUS_BRIDGE_PREF_MEM_WINDOW],
+	pci_read_bridge_io(dev,
+			   &dev->resource[PCI_BRIDGE_RESOURCES + PCI_BUS_BRIDGE_IO_WINDOW], false);
+	pci_read_bridge_mmio(dev,
+			     &dev->resource[PCI_BRIDGE_RESOURCES + PCI_BUS_BRIDGE_MEM_WINDOW], false);
+	pci_read_bridge_mmio_pref(dev,
+				  &dev->resource[PCI_BRIDGE_RESOURCES + PCI_BUS_BRIDGE_PREF_MEM_WINDOW],
 				  false);
 
-	if (!dev->transparent)
+	if (!dev->transparent || !child->parent)
 		return;
 
 	pci_bus_for_each_resource(child->parent, res) {
@@ -606,7 +623,7 @@ void pci_read_bridge_bases(struct pci_bus *child)
 	}
 }
 
-static struct pci_bus *pci_alloc_bus(struct pci_bus *parent)
+static struct pci_bus *__safec_nullable pci_alloc_bus(struct pci_bus *__safec_nullable parent)
 {
 	struct pci_bus *b;
 
@@ -645,7 +662,7 @@ static void pci_release_host_bridge_dev(struct device *dev)
 	kfree(bridge);
 }
 
-static const struct attribute_group *pci_host_bridge_groups[] = {
+static const struct attribute_group *__safec_nullable pci_host_bridge_groups[] = {
 #ifdef CONFIG_PCI_IDE
 	&pci_ide_attr_group,
 #endif
@@ -687,11 +704,13 @@ static void pci_init_host_bridge(struct pci_host_bridge *bridge)
 
 struct pci_host_bridge *pci_alloc_host_bridge(size_t priv)
 {
-	struct pci_host_bridge *bridge;
+	struct pci_host_bridge *__single bridge;
+	void *__single raw;
 
-	bridge = kzalloc(sizeof(*bridge) + priv, GFP_KERNEL);
-	if (!bridge)
+	raw = kzalloc(sizeof(*bridge) + priv, GFP_KERNEL);
+	if (!raw)
 		return NULL;
+	__unsafe { bridge = raw; }
 
 	pci_init_host_bridge(bridge);
 
@@ -701,7 +720,10 @@ EXPORT_SYMBOL(pci_alloc_host_bridge);
 
 void devm_pci_alloc_host_bridge_release(void *data)
 {
-	pci_free_host_bridge(data);
+	struct pci_host_bridge *__single bridge;
+
+	__unsafe { bridge = data; }
+	pci_free_host_bridge(bridge);
 }
 EXPORT_SYMBOL(devm_pci_alloc_host_bridge_release);
 
@@ -717,8 +739,10 @@ struct pci_host_bridge *devm_pci_alloc_host_bridge(struct device *dev,
 
 	bridge->dev.parent = dev;
 
-	ret = devm_add_action_or_reset(dev, devm_pci_alloc_host_bridge_release,
-				       bridge);
+	__unsafe {
+		ret = devm_add_action_or_reset(dev, devm_pci_alloc_host_bridge_release,
+					       bridge);
+	}
 	if (ret)
 		return NULL;
 
@@ -796,7 +820,7 @@ EXPORT_SYMBOL_GPL(pcie_get_link_speed);
 const char *pci_speed_string(enum pci_bus_speed speed)
 {
 	/* Indexed by the pci_bus_speed enum */
-	static const char *speed_strings[] = {
+	static const char *__safec_nullable const speed_strings[] = {
 	    "33 MHz PCI",		/* 0x00 */
 	    "66 MHz PCI",		/* 0x01 */
 	    "66 MHz PCI-X",		/* 0x02 */
@@ -834,8 +858,12 @@ EXPORT_SYMBOL_GPL(pci_speed_string);
 void pcie_update_link_speed(struct pci_bus *bus,
 			    enum pcie_link_change_reason reason)
 {
-	struct pci_dev *bridge = bus->self;
+	struct pci_dev *bridge;
 	u16 linksta, linksta2;
+
+	if (!bus->self)
+		return;
+	bridge = bus->self;
 
 	pcie_capability_read_word(bridge, PCI_EXP_LNKSTA, &linksta);
 	pcie_capability_read_word(bridge, PCI_EXP_LNKSTA2, &linksta2);
@@ -877,8 +905,12 @@ static enum pci_bus_speed agp_speed(int agp3, int agpstat)
 
 static void pci_set_bus_speed(struct pci_bus *bus)
 {
-	struct pci_dev *bridge = bus->self;
+	struct pci_dev *bridge;
 	int pos;
+
+	if (!bus->self)
+		return;
+	bridge = bus->self;
 
 	pos = pci_find_capability(bridge, PCI_CAP_ID_AGP);
 	if (!pos)
@@ -952,7 +984,9 @@ static struct irq_domain *pci_host_bridge_msi_domain(struct pci_bus *bus)
 	 * directly through the fwnode_handle.
 	 */
 	if (!d) {
-		struct fwnode_handle *fwnode = pci_root_bus_fwnode(bus);
+		struct fwnode_handle *__single fwnode;
+
+		__unsafe { fwnode = pci_root_bus_fwnode(bus); }
 
 		if (fwnode)
 			d = irq_find_matching_fwnode(fwnode,
@@ -965,19 +999,19 @@ static struct irq_domain *pci_host_bridge_msi_domain(struct pci_bus *bus)
 static void pci_set_bus_msi_domain(struct pci_bus *bus)
 {
 	struct irq_domain *d;
-	struct pci_bus *b;
+	struct pci_bus *__safec_nullable b;
 
 	/*
 	 * The bus can be a root bus, a subordinate bus, or a virtual bus
 	 * created by an SR-IOV device.  Walk up to the first bridge device
 	 * found or derive the domain from the host bridge.
 	 */
-	for (b = bus, d = NULL; !d && !pci_is_root_bus(b); b = b->parent) {
+	for (b = bus, d = NULL; !d && b && !pci_is_root_bus(b); b = b->parent) {
 		if (b->self)
 			d = dev_get_msi_domain(&b->self->dev);
 	}
 
-	if (!d)
+	if (!d && b)
 		d = pci_host_bridge_msi_domain(b);
 
 	dev_set_msi_domain(&bus->dev, d);
@@ -1003,8 +1037,8 @@ static int pci_register_host_bridge(struct pci_host_bridge *bridge)
 	LIST_HEAD(resources);
 	struct resource *res, *next_res;
 	bool bus_registered = false;
-	char addr[64], *fmt;
-	const char *name;
+	char addr[64];
+	const char *__null_terminated name;
 	int err;
 
 	bus = pci_alloc_bus(NULL);
@@ -1053,7 +1087,7 @@ static int pci_register_host_bridge(struct pci_host_bridge *bridge)
 	pci_set_bus_of_node(bus);
 	pci_set_bus_msi_domain(bus);
 	if (bridge->msi_domain && !dev_get_msi_domain(&bus->dev) &&
-	    !pci_host_of_has_msi_map(parent))
+	    (!parent || !pci_host_of_has_msi_map(parent)))
 		bus->bus_flags |= PCI_BUS_FLAGS_NO_MSI;
 
 	if (!parent)
@@ -1128,17 +1162,26 @@ static int pci_register_host_bridge(struct pci_host_bridge *bridge)
 
 		if (offset) {
 			if (resource_type(res) == IORESOURCE_IO)
-				fmt = " (bus address [%#06llx-%#06llx])";
+				snprintf(addr, sizeof(addr),
+					 " (bus address [%#06llx-%#06llx])",
+					 (unsigned long long)(res->start - offset),
+					 (unsigned long long)(res->end - offset));
 			else
-				fmt = " (bus address [%#010llx-%#010llx])";
-
-			snprintf(addr, sizeof(addr), fmt,
-				 (unsigned long long)(res->start - offset),
-				 (unsigned long long)(res->end - offset));
+				snprintf(addr, sizeof(addr),
+					 " (bus address [%#010llx-%#010llx])",
+					 (unsigned long long)(res->start - offset),
+					 (unsigned long long)(res->end - offset));
 		} else
 			addr[0] = '\0';
 
-		dev_info(&bus->dev, "root bus resource %pR%s\n", res, addr);
+		{
+			const char *__null_terminated addr_s;
+
+			__unsafe {
+				addr_s = __unsafe_forge_null_terminated(const char *, addr);
+			}
+			dev_info(&bus->dev, "root bus resource %pR%s\n", res, addr_s);
+		}
 	}
 
 	of_pci_make_host_bridge_node(bridge);
@@ -1204,7 +1247,7 @@ static bool pci_bridge_child_ext_cfg_accessible(struct pci_dev *bridge)
 	return status & (PCI_X_STATUS_266MHZ | PCI_X_STATUS_533MHZ);
 }
 
-static struct pci_bus *pci_alloc_child_bus(struct pci_bus *parent,
+static struct pci_bus *__safec_nullable pci_alloc_child_bus(struct pci_bus *parent,
 					   struct pci_dev *bridge, int busnr)
 {
 	struct pci_bus *child;
@@ -1263,7 +1306,11 @@ static struct pci_bus *pci_alloc_child_bus(struct pci_bus *parent,
 	/* Set up default resource pointers and names */
 	for (i = 0; i < PCI_BRIDGE_RESOURCE_NUM; i++) {
 		child->resource[i] = &bridge->resource[PCI_BRIDGE_RESOURCES+i];
-		child->resource[i]->name = child->name;
+		__unsafe {
+			child->resource[i]->name =
+				__unsafe_forge_null_terminated(const char *,
+							       child->name);
+		}
 	}
 	bridge->subordinate = child;
 
@@ -1319,17 +1366,18 @@ static unsigned int pci_scan_child_bus_extend(struct pci_bus *bus,
 
 void pbus_validate_busn(struct pci_bus *bus)
 {
-	struct pci_bus *upstream = bus->parent;
-	struct pci_dev *bridge = bus->self;
+	struct pci_bus *__safec_nullable upstream = bus->parent;
+	struct pci_dev *__safec_nullable bridge = bus->self;
 
 	/* Check that all devices are accessible */
-	while (upstream->parent) {
+	while (upstream && upstream->parent) {
 		if ((bus->busn_res.end > upstream->busn_res.end) ||
 		    (bus->number > upstream->busn_res.end) ||
 		    (bus->number < upstream->number) ||
 		    (bus->busn_res.end < upstream->number)) {
-			pci_info(bridge, "devices behind bridge are unusable because %pR cannot be assigned for them\n",
-				 &bus->busn_res);
+			if (bridge)
+				pci_info(bridge, "devices behind bridge are unusable because %pR cannot be assigned for them\n",
+					 &bus->busn_res);
 			break;
 		}
 		upstream = upstream->parent;
@@ -2516,11 +2564,13 @@ struct pci_dev *pci_alloc_dev(struct pci_bus *bus)
 	INIT_LIST_HEAD(&dev->bus_list);
 	dev->dev.type = &pci_dev_type;
 	dev->bus = pci_bus_get(bus);
-	dev->driver_exclusive_resource = (struct resource) {
-		.name = "PCI Exclusive",
-		.start = 0,
-		.end = -1,
-	};
+	__unsafe {
+		dev->driver_exclusive_resource = (struct resource) {
+			.name = "PCI Exclusive",
+			.start = 0,
+			.end = -1,
+		};
+	}
 
 	spin_lock_init(&dev->pcie_cap_lock);
 #ifdef CONFIG_PCI_MSI
@@ -2602,7 +2652,7 @@ EXPORT_SYMBOL(pci_bus_read_dev_vendor_id);
  * Read the config data for a PCI device, sanity-check it,
  * and fill in the dev structure.
  */
-static struct pci_dev *pci_scan_device(struct pci_bus *bus, int devfn)
+static struct pci_dev *__safec_nullable pci_scan_device(struct pci_bus *bus, int devfn)
 {
 	struct pci_dev *dev;
 	u32 l;
@@ -2692,7 +2742,7 @@ static void pci_init_capabilities(struct pci_dev *dev)
  * devices. Firmware interfaces that can select the MSI domain on a
  * per-device basis should be called from here.
  */
-static struct irq_domain *pci_dev_msi_domain(struct pci_dev *dev)
+static struct irq_domain *__safec_nullable pci_dev_msi_domain(struct pci_dev *dev)
 {
 	struct irq_domain *d;
 
@@ -2842,7 +2892,7 @@ static int next_fn(struct pci_bus *bus, struct pci_dev *dev, int fn)
 
 static int only_one_child(struct pci_bus *bus)
 {
-	struct pci_dev *bridge = bus->self;
+	struct pci_dev *__safec_nullable bridge = bus->self;
 
 	/*
 	 * Systems with unusual topologies set PCI_SCAN_ALL_PCIE_DEVS so
@@ -2910,7 +2960,9 @@ EXPORT_SYMBOL(pci_scan_slot);
 
 static int pcie_find_smpss(struct pci_dev *dev, void *data)
 {
-	u8 *smpss = data;
+	u8 *__single smpss;
+
+	__unsafe { smpss = data; }
 
 	if (!pci_is_pcie(dev))
 		return 0;
@@ -3020,7 +3072,10 @@ static int pcie_bus_configure_set(struct pci_dev *dev, void *data)
 	    pcie_bus_config == PCIE_BUS_DEFAULT)
 		return 0;
 
-	mps = 128 << *(u8 *)data;
+	u8 *__single smpss;
+
+	__unsafe { smpss = data; }
+	mps = 128 << *smpss;
 	orig_mps = pcie_get_mps(dev);
 
 	pcie_write_mps(dev, mps);
@@ -3276,7 +3331,10 @@ int pci_host_probe(struct pci_host_bridge *bridge)
 	ret = pci_scan_root_bus_bridge(bridge);
 	pci_unlock_rescan_remove();
 	if (ret < 0) {
-		dev_err(bridge->dev.parent, "Scanning root bridge failed");
+		if (bridge->dev.parent)
+			dev_err(bridge->dev.parent, "Scanning root bridge failed");
+		else
+			pr_err("Scanning root bridge failed\n");
 		return ret;
 	}
 
@@ -3322,20 +3380,25 @@ int pci_bus_insert_busn_res(struct pci_bus *b, int bus, int bus_max)
 	res->end = bus_max;
 	res->flags = IORESOURCE_BUS;
 
-	if (!pci_is_root_bus(b))
+	if (!pci_is_root_bus(b) && b->parent)
 		parent_res = &b->parent->busn_res;
 	else {
 		parent_res = get_pci_domain_busn_res(pci_domain_nr(b));
+		if (!parent_res)
+			return 0;
 		res->flags |= IORESOURCE_PCI_FIXED;
 	}
 
 	conflict = request_resource_conflict(parent_res, res);
 
-	if (conflict)
+	if (conflict) {
+		const char *__null_terminated prefix = pci_is_root_bus(b) ? "domain " : "";
+
 		dev_info(&b->dev,
 			   "busn_res: can not insert %pR under %s%pR (conflicts with %s %pR)\n",
-			    res, pci_is_root_bus(b) ? "domain " : "",
+			    res, prefix,
 			    parent_res, conflict->name, conflict);
+	}
 
 	return conflict == NULL;
 }
@@ -3343,17 +3406,23 @@ int pci_bus_insert_busn_res(struct pci_bus *b, int bus, int bus_max)
 int pci_bus_update_busn_res_end(struct pci_bus *b, int bus_max)
 {
 	struct resource *res = &b->busn_res;
-	struct resource old_res = *res;
+	struct resource old_res;
 	resource_size_t size;
 	int ret;
+
+	__unsafe { old_res = *res; }
 
 	if (res->start > bus_max)
 		return -EINVAL;
 
 	size = bus_max - res->start + 1;
 	ret = adjust_resource(res, res->start, size);
-	dev_info(&b->dev, "busn_res: %pR end %s updated to %02x\n",
-			&old_res, ret ? "can not be" : "is", bus_max);
+	{
+		const char *verb = ret ? "can not be" : "is";
+
+		dev_info(&b->dev, "busn_res: %pR end %s updated to %02x\n",
+				&old_res, verb, bus_max);
+	}
 
 	if (!ret && !res->parent)
 		pci_bus_insert_busn_res(b, res->start, res->end);
@@ -3370,8 +3439,11 @@ void pci_bus_release_busn_res(struct pci_bus *b)
 		return;
 
 	ret = release_resource(res);
-	dev_info(&b->dev, "busn_res: %pR %s released\n",
-			res, ret ? "can not be" : "is");
+	{
+		const char *verb = ret ? "can not be" : "is";
+
+		dev_info(&b->dev, "busn_res: %pR %s released\n", res, verb);
+	}
 }
 
 int pci_scan_root_bus_bridge(struct pci_host_bridge *bridge)
@@ -3463,7 +3535,7 @@ struct pci_bus *pci_scan_bus(int bus, struct pci_ops *ops,
 	} else {
 		pci_free_resource_list(&resources);
 	}
-	return b;
+	__unsafe { return b; }
 }
 EXPORT_SYMBOL(pci_scan_bus);
 
@@ -3481,7 +3553,12 @@ EXPORT_SYMBOL(pci_scan_bus);
 unsigned int pci_rescan_bus_bridge_resize(struct pci_dev *bridge)
 {
 	unsigned int max;
-	struct pci_bus *bus = bridge->subordinate;
+	struct pci_bus *__safec_nullable bus_opt = bridge->subordinate;
+	struct pci_bus *bus;
+
+	if (!bus_opt)
+		return 0;
+	bus = bus_opt;
 
 	max = pci_scan_child_bus(bus);
 

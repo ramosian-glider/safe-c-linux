@@ -41,9 +41,9 @@ struct uevent_sock {
 };
 
 #ifdef CONFIG_NET
-static LIST_HEAD(uevent_sock_list);
+__unsafe static LIST_HEAD(uevent_sock_list);
 /* This lock protects uevent_sock_list */
-static DEFINE_MUTEX(uevent_sock_mutex);
+__unsafe static DEFINE_MUTEX(uevent_sock_mutex);
 #endif
 
 /* the strings here must match the enum in include/linux/kobject.h */
@@ -576,13 +576,14 @@ static void cleanup_uevent_env(struct subprocess_info *info)
 #endif
 
 #ifdef CONFIG_NET
-static struct sk_buff *alloc_uevent_skb(struct kobj_uevent_env *env,
-					const char *action_string,
-					const char *devpath)
+__unsafe static struct sk_buff *__safec_nullable
+alloc_uevent_skb(struct kobj_uevent_env *env,
+		 const char *action_string,
+		 const char *devpath)
 {
 	struct netlink_skb_parms *parms;
 	struct sk_buff *skb = NULL;
-	char *scratch;
+	char *__single scratch;
 	size_t len;
 
 	/* allocate message with maximum possible size */
@@ -592,7 +593,7 @@ static struct sk_buff *alloc_uevent_skb(struct kobj_uevent_env *env,
 		return NULL;
 
 	/* add header */
-	scratch = skb_put(skb, len);
+	scratch = (char *__single)skb_put(skb, len);
 	sprintf(scratch, "%s@%s", action_string, devpath);
 
 	skb_put_data(skb, env->buf, env->buflen);
@@ -606,7 +607,7 @@ static struct sk_buff *alloc_uevent_skb(struct kobj_uevent_env *env,
 	return skb;
 }
 
-static int uevent_net_broadcast_untagged(struct kobj_uevent_env *env,
+__unsafe static int uevent_net_broadcast_untagged(struct kobj_uevent_env *env,
 					 const char *action_string,
 					 const char *devpath)
 {
@@ -643,7 +644,7 @@ static int uevent_net_broadcast_untagged(struct kobj_uevent_env *env,
 	return retval;
 }
 
-static int uevent_net_broadcast_tagged(struct sock *usk,
+__unsafe static int uevent_net_broadcast_tagged(struct sock *usk,
 				       struct kobj_uevent_env *env,
 				       const char *action_string,
 				       const char *devpath)
@@ -682,6 +683,9 @@ static int uevent_net_broadcast_tagged(struct sock *usk,
 }
 #endif
 
+#ifdef CONFIG_NET
+__unsafe
+#endif
 static int kobject_uevent_net_broadcast(const struct kobject *kobj,
 					struct kobj_uevent_env *env,
 					const char *action_string,
@@ -705,9 +709,12 @@ static int kobject_uevent_net_broadcast(const struct kobject *kobj,
 	 * are the only tag relevant here since we want to decide which
 	 * network namespaces to broadcast the uevent into.
 	 */
-	if (ops && ops->netlink_ns && kobj->ktype->namespace)
-		if (ops->type == KOBJ_NS_TYPE_NET)
-			ns = kobj->ktype->namespace(kobj);
+	if (ops && ops->netlink_ns && kobj->ktype) {
+		const struct kobj_type *ktype = kobj->ktype;
+
+		if (ktype->namespace && ops->type == KOBJ_NS_TYPE_NET)
+			ns = ktype->namespace(kobj);
+	}
 
 	if (!ns)
 		ret = uevent_net_broadcast_untagged(env, action_string,
@@ -1156,7 +1163,7 @@ static int uevent_net_broadcast(struct sock *usk, struct sk_buff *skb,
 	return ret;
 }
 
-static int uevent_net_rcv_skb(struct sk_buff *skb, struct nlmsghdr *nlh,
+__unsafe static int uevent_net_rcv_skb(struct sk_buff *skb, struct nlmsghdr *nlh,
 			      struct netlink_ext_ack *extack)
 {
 	struct net *net;
@@ -1191,7 +1198,7 @@ static void uevent_net_rcv(struct sk_buff *skb)
 	netlink_rcv_skb(skb, &uevent_net_rcv_skb);
 }
 
-static int uevent_net_init(struct net *net)
+__unsafe static int uevent_net_init(struct net *net)
 {
 	struct uevent_sock *ue_sk;
 	struct netlink_kernel_cfg cfg = {
@@ -1225,7 +1232,7 @@ static int uevent_net_init(struct net *net)
 	return 0;
 }
 
-static void uevent_net_exit(struct net *net)
+__unsafe static void uevent_net_exit(struct net *net)
 {
 	struct uevent_sock *ue_sk = net->uevent_sock;
 	struct sock *sk;
@@ -1241,7 +1248,7 @@ static void uevent_net_exit(struct net *net)
 	kfree(ue_sk);
 }
 
-static struct pernet_operations uevent_net_ops = {
+__unsafe static struct pernet_operations uevent_net_ops = {
 	.init	= uevent_net_init,
 	.exit	= uevent_net_exit,
 };

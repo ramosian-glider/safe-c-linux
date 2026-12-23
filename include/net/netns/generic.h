@@ -37,14 +37,18 @@ struct net_generic {
 	};
 };
 
-static inline void *net_generic(const struct net *net, unsigned int id)
+__unsafe static inline void *net_generic(const struct net *net, unsigned int id)
 {
 	struct net_generic *ng;
-	void *ptr;
+	void *__single ptr;
+	void *__single *__single slot;
 
 	rcu_read_lock();
 	ng = rcu_dereference(net->gen);
-	ptr = ng->ptr[id];
+	slot = __unsafe_forge_single(void *__single *,
+				     (uintptr_t)ng + offsetof(struct net_generic, ptr) +
+				     (size_t)id * sizeof(void *));
+	ptr = *slot;
 	rcu_read_unlock();
 
 	return ptr;

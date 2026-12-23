@@ -189,6 +189,12 @@ int __percpu_counter_init_many(struct percpu_counter *fbc, s64 amount,
 			       gfp_t gfp, u32 nr_counters,
 			       struct lock_class_key *key)
 {
+#ifdef __SAFE_C__
+	struct percpu_counter *__bidi_indexable fbcs;
+	__unsafe { fbcs = __unsafe_forge_bidi_indexable(struct percpu_counter *, fbc, nr_counters * sizeof(*fbc)); }
+#else
+	struct percpu_counter *fbcs = fbc;
+#endif
 	unsigned long flags __maybe_unused;
 	size_t counter_size;
 	s32 __percpu *counters;
@@ -198,26 +204,33 @@ int __percpu_counter_init_many(struct percpu_counter *fbc, s64 amount,
 	counters = __alloc_percpu_gfp(nr_counters * counter_size,
 				      __alignof__(*counters), gfp);
 	if (!counters) {
-		fbc[0].counters = NULL;
+		__unsafe { fbcs[0].counters = NULL; }
 		return -ENOMEM;
 	}
 
 	for (i = 0; i < nr_counters; i++) {
-		raw_spin_lock_init(&fbc[i].lock);
-		lockdep_set_class(&fbc[i].lock, key);
+		raw_spin_lock_init(&fbcs[i].lock);
+		lockdep_set_class(&fbcs[i].lock, key);
 #ifdef CONFIG_HOTPLUG_CPU
-		INIT_LIST_HEAD(&fbc[i].list);
+		INIT_LIST_HEAD(&fbcs[i].list);
 #endif
-		fbc[i].count = amount;
-		fbc[i].counters = (void __percpu *)counters + i * counter_size;
+		fbcs[i].count = amount;
+#ifdef __SAFE_C__
+		__unsafe {
+			fbcs[i].counters = __unsafe_forge_single(
+				s32 __percpu *, (unsigned long)counters + i * counter_size);
+		}
+#else
+		fbcs[i].counters = (void __percpu *)counters + i * counter_size;
+#endif
 
-		debug_percpu_counter_activate(&fbc[i]);
+		debug_percpu_counter_activate(&fbcs[i]);
 	}
 
 #ifdef CONFIG_HOTPLUG_CPU
 	spin_lock_irqsave(&percpu_counters_lock, flags);
 	for (i = 0; i < nr_counters; i++)
-		list_add(&fbc[i].list, &percpu_counters);
+		list_add(&fbcs[i].list, &percpu_counters);
 	spin_unlock_irqrestore(&percpu_counters_lock, flags);
 #endif
 	return 0;
@@ -226,29 +239,38 @@ EXPORT_SYMBOL(__percpu_counter_init_many);
 
 void percpu_counter_destroy_many(struct percpu_counter *fbc, u32 nr_counters)
 {
+#ifdef __SAFE_C__
+	struct percpu_counter *__bidi_indexable fbcs;
+#else
+	struct percpu_counter *fbcs = fbc;
+#endif
 	unsigned long flags __maybe_unused;
 	u32 i;
 
 	if (WARN_ON_ONCE(!fbc))
 		return;
 
-	if (!fbc[0].counters)
+#ifdef __SAFE_C__
+	__unsafe { fbcs = __unsafe_forge_bidi_indexable(struct percpu_counter *, fbc, nr_counters * sizeof(*fbc)); }
+#endif
+
+	if (!fbcs[0].counters)
 		return;
 
 	for (i = 0; i < nr_counters; i++)
-		debug_percpu_counter_deactivate(&fbc[i]);
+		debug_percpu_counter_deactivate(&fbcs[i]);
 
 #ifdef CONFIG_HOTPLUG_CPU
 	spin_lock_irqsave(&percpu_counters_lock, flags);
 	for (i = 0; i < nr_counters; i++)
-		list_del(&fbc[i].list);
+		list_del(&fbcs[i].list);
 	spin_unlock_irqrestore(&percpu_counters_lock, flags);
 #endif
 
-	free_percpu(fbc[0].counters);
+	free_percpu(fbcs[0].counters);
 
 	for (i = 0; i < nr_counters; i++)
-		fbc[i].counters = NULL;
+		__unsafe { fbcs[i].counters = NULL; }
 }
 EXPORT_SYMBOL(percpu_counter_destroy_many);
 

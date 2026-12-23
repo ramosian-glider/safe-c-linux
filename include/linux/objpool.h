@@ -264,6 +264,11 @@ __objpool_try_get_slot(struct objpool_head *pool, int cpu)
  *
  * return value: object ptr or NULL if failed
  */
+__unsafe static __always_inline int __objpool_raw_cpu_id(void)
+{
+	return raw_smp_processor_id();
+}
+
 static inline void *__safec_nullable objpool_pop(struct objpool_head *pool)
 {
 	void *__single __safec_nullable obj = NULL;
@@ -273,7 +278,7 @@ static inline void *__safec_nullable objpool_pop(struct objpool_head *pool)
 	/* disable local irq to avoid preemption & interruption */
 	raw_local_irq_save(flags);
 
-	start = raw_smp_processor_id();
+	start = __objpool_raw_cpu_id();
 	for_each_possible_cpu_wrap(cpu, start) {
 		obj = __objpool_try_get_slot(pool, cpu);
 		if (obj)
@@ -351,7 +356,7 @@ static inline int objpool_push(void *obj, struct objpool_head *pool)
 
 	/* disable local irq to avoid preemption & interruption */
 	raw_local_irq_save(flags);
-	rc = __objpool_try_add_slot(obj, pool, raw_smp_processor_id());
+	rc = __objpool_try_add_slot(obj, pool, __objpool_raw_cpu_id());
 	raw_local_irq_restore(flags);
 
 	return rc;

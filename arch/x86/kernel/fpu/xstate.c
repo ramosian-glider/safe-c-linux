@@ -315,9 +315,9 @@ __unsafe static __always_inline void __safec_print_xstate_feature(u64 mask)
 {
 	const char *_Unchecked __safec_nullable name = NULL;
 
-	if (cpu_has_xfeatures(mask, &name))
+	if (cpu_has_xfeatures(mask, &name) && name)
 		pr_info("x86/fpu: Supporting XSAVE feature 0x%03Lx: '%s'\n",
-			mask, (const char *)name);
+			mask, __unsafe_forge_null_terminated(const char *, name));
 }
 
 /*

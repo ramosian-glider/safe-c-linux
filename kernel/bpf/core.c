@@ -78,21 +78,22 @@ bool bpf_global_ma_set;
  *
  * Exported for the bpf jit load helper.
  */
-void *bpf_internal_load_pointer_neg_helper(const struct sk_buff *skb, int k, unsigned int size)
+__unsafe void *bpf_internal_load_pointer_neg_helper(const struct sk_buff *skb, int k, unsigned int size)
 {
-	u8 *ptr = NULL;
+	u8 *__unsafe_indexable __safec_nullable ptr = NULL;
 
 	if (k >= SKF_NET_OFF) {
 		if (unlikely(!bpf_skb_has_network_header(skb)))
 			return NULL;
-		ptr = skb_network_header(skb) + k - SKF_NET_OFF;
+		ptr = (u8 *__unsafe_indexable)skb_network_header(skb) + k - SKF_NET_OFF;
 	} else if (k >= SKF_LL_OFF) {
 		if (unlikely(!skb_mac_header_was_set(skb)))
 			return NULL;
-		ptr = skb_mac_header(skb) + k - SKF_LL_OFF;
+		ptr = (u8 *__unsafe_indexable)skb_mac_header(skb) + k - SKF_LL_OFF;
 	}
-	if (ptr >= skb->head && ptr + size <= skb_tail_pointer(skb))
-		return ptr;
+	if (ptr >= (u8 *__unsafe_indexable)skb->head &&
+	    ptr + size <= (u8 *__unsafe_indexable)skb_tail_pointer(skb))
+		return __unsafe_forge_single(void *, ptr);
 
 	return NULL;
 }
@@ -111,19 +112,19 @@ struct bpf_prog *bpf_prog_alloc_no_stats(unsigned int size, gfp_t gfp_extra_flag
 	size = round_up(size, __PAGE_SIZE);
 	fp = __vmalloc(size, gfp_flags);
 	if (fp == NULL)
-		return NULL;
+		__unsafe { return NULL; }
 
 	aux = kzalloc_obj(*aux, bpf_memcg_flags(GFP_KERNEL | gfp_extra_flags));
 	if (aux == NULL) {
 		vfree(fp);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 	fp->active = __alloc_percpu_gfp(sizeof(u8[BPF_NR_CONTEXTS]), 4,
 					bpf_memcg_flags(GFP_KERNEL | gfp_extra_flags));
 	if (!fp->active) {
 		vfree(fp);
 		kfree(aux);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	fp->pages = size / PAGE_SIZE;
@@ -141,10 +142,12 @@ struct bpf_prog *bpf_prog_alloc_no_stats(unsigned int size, gfp_t gfp_extra_flag
 #ifdef CONFIG_FINEIBT
 	INIT_LIST_HEAD_RCU(&fp->aux->ksym_prefix.lnode);
 #endif
-	mutex_init(&fp->aux->used_maps_mutex);
-	mutex_init(&fp->aux->ext_mutex);
-	mutex_init(&fp->aux->dst_mutex);
-	spin_lock_init(&fp->aux->st_ops_assoc_lock);
+	__unsafe {
+		mutex_init(&fp->aux->used_maps_mutex);
+		mutex_init(&fp->aux->ext_mutex);
+		mutex_init(&fp->aux->dst_mutex);
+		spin_lock_init(&fp->aux->st_ops_assoc_lock);
+	}
 
 	return fp;
 }
@@ -157,14 +160,14 @@ struct bpf_prog *bpf_prog_alloc(unsigned int size, gfp_t gfp_extra_flags)
 
 	prog = bpf_prog_alloc_no_stats(size, gfp_extra_flags);
 	if (!prog)
-		return NULL;
+		__unsafe { return NULL; }
 
 	prog->stats = alloc_percpu_gfp(struct bpf_prog_stats, gfp_flags);
 	if (!prog->stats) {
 		free_percpu(prog->active);
 		kfree(prog->aux);
 		vfree(prog);
-		return NULL;
+		__unsafe { return NULL; }
 	}
 
 	for_each_possible_cpu(cpu) {
@@ -228,12 +231,14 @@ void bpf_prog_jit_attempt_done(struct bpf_prog *prog)
  * jited_linfo[i] = prog->bpf_func - cfi_get_offset() +
  *	insn_to_jit_off[linfo[i].insn_off - insn_start - 1]
  */
-void bpf_prog_fill_jited_linfo(struct bpf_prog *prog,
-			       const u32 *insn_to_jit_off)
+__unsafe void bpf_prog_fill_jited_linfo(struct bpf_prog *prog,
+					const u32 *insn_to_jit_off)
 {
 	u32 linfo_idx, insn_start, insn_end, nr_linfo, i;
-	const struct bpf_line_info *linfo;
-	void **jited_linfo;
+	const struct bpf_line_info *__unsafe_indexable linfo;
+	const u32 *__unsafe_indexable insn_off = insn_to_jit_off;
+	u8 *__unsafe_indexable bpf_func;
+	void **__unsafe_indexable jited_linfo;
 
 	if (!prog->aux->jited_linfo ||
 	    (prog->aux->func_idx && prog->aux->func_idx >= prog->aux->func_cnt))
@@ -241,21 +246,23 @@ void bpf_prog_fill_jited_linfo(struct bpf_prog *prog,
 		return;
 
 	linfo_idx = prog->aux->linfo_idx;
-	linfo = &prog->aux->linfo[linfo_idx];
+	linfo = (const struct bpf_line_info *__unsafe_indexable)prog->aux->linfo + linfo_idx;
 	insn_start = linfo[0].insn_off;
 	insn_end = insn_start + prog->len;
 
-	jited_linfo = &prog->aux->jited_linfo[linfo_idx];
+	jited_linfo = (void **__unsafe_indexable)prog->aux->jited_linfo + linfo_idx;
 	jited_linfo[0] = prog->bpf_func;
 
 	nr_linfo = prog->aux->nr_linfo - linfo_idx;
+	bpf_func = (u8 *__unsafe_indexable)prog->bpf_func;
 
 	for (i = 1; i < nr_linfo && linfo[i].insn_off < insn_end; i++)
 		/* The verifier ensures that linfo[i].insn_off is
 		 * strictly increasing
 		 */
-		jited_linfo[i] = prog->bpf_func - cfi_get_offset() +
-			insn_to_jit_off[linfo[i].insn_off - insn_start - 1];
+		jited_linfo[i] = __unsafe_forge_single(void *,
+			bpf_func - cfi_get_offset() +
+			insn_off[linfo[i].insn_off - insn_start - 1]);
 }
 
 struct bpf_prog *bpf_prog_realloc(struct bpf_prog *fp_old, unsigned int size,
@@ -272,7 +279,9 @@ struct bpf_prog *bpf_prog_realloc(struct bpf_prog *fp_old, unsigned int size,
 
 	fp = __vmalloc(size, gfp_flags);
 	if (fp) {
-		memcpy(fp, fp_old, fp_old->pages * PAGE_SIZE);
+		__unsafe {
+			memcpy(fp, fp_old, fp_old->pages * PAGE_SIZE);
+		}
 		fp->pages = pages;
 		fp->aux->prog = fp;
 		bpf_prog_dev_bound_moved(fp);
@@ -286,7 +295,7 @@ struct bpf_prog *bpf_prog_realloc(struct bpf_prog *fp_old, unsigned int size,
 		__bpf_prog_free(fp_old);
 	}
 
-	return fp;
+	__unsafe { return fp; }
 }
 
 void __bpf_prog_free(struct bpf_prog *fp)
@@ -298,7 +307,9 @@ void __bpf_prog_free(struct bpf_prog *fp)
 		mutex_destroy(&fp->aux->used_maps_mutex);
 		mutex_destroy(&fp->aux->dst_mutex);
 		kfree(fp->aux->poke_tab);
-		free_percpu(fp->aux->timed_may_goto);
+		__unsafe {
+			free_percpu(fp->aux->timed_may_goto);
+		}
 		kfree(fp->aux);
 	}
 	free_percpu(fp->stats);
@@ -321,7 +332,9 @@ int bpf_prog_calc_tag(struct bpf_prog *fp)
 	 * since they are unstable from user space side.
 	 */
 	for (i = 0, was_ld_map = false; i < fp->len; i++) {
-		dst[i] = fp->insnsi[i];
+		__unsafe {
+			dst[i] = fp->insnsi[i];
+		}
 		if (!was_ld_map &&
 		    dst[i].code == (BPF_LD | BPF_IMM | BPF_DW) &&
 		    (dst[i].src_reg == BPF_PSEUDO_MAP_FD ||
@@ -393,8 +406,8 @@ static int bpf_adj_delta_to_off(struct bpf_insn *insn, u32 pos, s32 end_old,
 	return 0;
 }
 
-static int bpf_adj_branches(struct bpf_prog *prog, u32 pos, s32 end_old,
-			    s32 end_new, const bool probe_pass)
+__unsafe static int bpf_adj_branches(struct bpf_prog *prog, u32 pos, s32 end_old,
+				     s32 end_new, const bool probe_pass)
 {
 	u32 i, insn_cnt = prog->len + (probe_pass ? end_new - end_old : 0);
 	struct bpf_insn *insn = prog->insnsi;
@@ -449,7 +462,11 @@ static void bpf_adj_linfo(struct bpf_prog *prog, u32 off, u32 delta)
 	if (!nr_linfo || !delta)
 		return;
 
-	linfo = prog->aux->linfo;
+	__unsafe {
+		linfo = __unsafe_forge_bidi_indexable(struct bpf_line_info *,
+						      prog->aux->linfo,
+						      nr_linfo * sizeof(*linfo));
+	}
 
 	for (i = 0; i < nr_linfo; i++)
 		if (off < linfo[i].insn_off)
@@ -470,7 +487,9 @@ struct bpf_prog *bpf_patch_insn_single(struct bpf_prog *prog, u32 off,
 
 	/* Since our patchlet doesn't expand the image, we're done. */
 	if (insn_delta == 0) {
-		memcpy(prog->insnsi + off, patch, sizeof(*patch));
+		__unsafe {
+			memcpy(prog->insnsi + off, patch, sizeof(*patch));
+		}
 		return prog;
 	}
 
@@ -483,7 +502,7 @@ struct bpf_prog *bpf_patch_insn_single(struct bpf_prog *prog, u32 off,
 	 */
 	if (insn_adj_cnt > cnt_max &&
 	    (err = bpf_adj_branches(prog, off, off + 1, off + len, true)))
-		return ERR_PTR(err);
+		__unsafe { return ERR_PTR(err); }
 
 	/* Several new instructions need to be inserted. Make room
 	 * for them. Likely, there's no need for a new allocation as
@@ -492,7 +511,7 @@ struct bpf_prog *bpf_patch_insn_single(struct bpf_prog *prog, u32 off,
 	prog_adj = bpf_prog_realloc(prog, bpf_prog_size(insn_adj_cnt),
 				    GFP_USER);
 	if (!prog_adj)
-		return ERR_PTR(-ENOMEM);
+		__unsafe { return ERR_PTR(-ENOMEM); }
 
 	prog_adj->len = insn_adj_cnt;
 
@@ -506,9 +525,11 @@ struct bpf_prog *bpf_patch_insn_single(struct bpf_prog *prog, u32 off,
 	 */
 	insn_rest = insn_adj_cnt - off - len;
 
-	memmove(prog_adj->insnsi + off + len, prog_adj->insnsi + off + 1,
-		sizeof(*patch) * insn_rest);
-	memcpy(prog_adj->insnsi + off, patch, sizeof(*patch) * len);
+	__unsafe {
+		memmove(prog_adj->insnsi + off + len, prog_adj->insnsi + off + 1,
+			sizeof(*patch) * insn_rest);
+		memcpy(prog_adj->insnsi + off, patch, sizeof(*patch) * len);
+	}
 
 	/* We are guaranteed to not fail at this point, otherwise
 	 * the ship has sailed to reverse to the original state. An
@@ -528,8 +549,10 @@ int bpf_remove_insns(struct bpf_prog *prog, u32 off, u32 cnt)
 	/* Branch offsets can't overflow when program is shrinking, no need
 	 * to call bpf_adj_branches(..., true) here
 	 */
-	memmove(prog->insnsi + off, prog->insnsi + off + cnt,
-		sizeof(struct bpf_insn) * (prog->len - off - cnt));
+	__unsafe {
+		memmove(prog->insnsi + off, prog->insnsi + off + cnt,
+			sizeof(struct bpf_insn) * (prog->len - off - cnt));
+	}
 	prog->len -= cnt;
 
 	err = bpf_adj_branches(prog, off, off + cnt, off, false);
@@ -541,8 +564,14 @@ static void bpf_prog_kallsyms_del_subprogs(struct bpf_prog *fp)
 {
 	int i;
 
-	for (i = 0; i < fp->aux->real_func_cnt; i++)
-		bpf_prog_kallsyms_del(fp->aux->func[i]);
+	for (i = 0; i < fp->aux->real_func_cnt; i++) {
+		struct bpf_prog *__unsafe_indexable *__unsafe_indexable funcs;
+
+		__unsafe {
+			funcs = (struct bpf_prog *__unsafe_indexable *__unsafe_indexable)fp->aux->func;
+			bpf_prog_kallsyms_del(__unsafe_forge_single(struct bpf_prog *, funcs[i]));
+		}
+	}
 }
 
 void bpf_prog_kallsyms_del_all(struct bpf_prog *fp)
@@ -1835,8 +1864,7 @@ bool bpf_opcode_in_insntable(u8 code)
 #define BPF_INSN_2_TBL(x, y)    [BPF_##x | BPF_##y] = true
 #define BPF_INSN_3_TBL(x, y, z) [BPF_##x | BPF_##y | BPF_##z] = true
 	static const bool public_insntable[256] = {
-		[0 ... 255] = false,
-		/* Now overwrite non-defaults ... */
+		/* Overwrite non-defaults ... */
 		BPF_INSN_MAP(BPF_INSN_2_TBL, BPF_INSN_3_TBL),
 		/* UAPI exposed, but rewritten opcodes. cBPF carry-over. */
 		[BPF_LD | BPF_ABS | BPF_B] = true,
@@ -1873,11 +1901,12 @@ static u64 (*interpreters_args[])(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5,
  *
  * Return: whatever value is in %BPF_R0 at program exit
  */
-static u64 ___bpf_prog_run(u64 *regs, const struct bpf_insn *insn)
+__unsafe static u64 ___bpf_prog_run(u64 *__unsafe_indexable regs,
+				    const struct bpf_insn *__unsafe_indexable insn)
 {
 #define BPF_INSN_2_LBL(x, y)    [BPF_##x | BPF_##y] = &&x##_##y
 #define BPF_INSN_3_LBL(x, y, z) [BPF_##x | BPF_##y | BPF_##z] = &&x##_##y##_##z
-	static const void * const jumptable[256] __annotate_jump_table = {
+	static const void *__unsafe_indexable const jumptable[256] __annotate_jump_table = {
 		[0 ... 255] = &&default_label,
 		/* Now overwrite non-defaults ... */
 		BPF_INSN_MAP(BPF_INSN_2_LBL, BPF_INSN_3_LBL),
@@ -2011,10 +2040,13 @@ select_insn:
 		CONT;
 	ALU64_MOD_X:
 		switch (OFF) {
-		case 0:
-			div64_u64_rem(DST, SRC, &AX);
-			DST = AX;
+		case 0: {
+			u64 rem;
+
+			div64_u64_rem(DST, SRC, &rem);
+			DST = rem;
 			break;
+		}
 		case 1:
 			AX = div64_s64(DST, SRC);
 			DST = DST - AX * SRC;
@@ -2039,10 +2071,13 @@ select_insn:
 		CONT;
 	ALU64_MOD_K:
 		switch (OFF) {
-		case 0:
-			div64_u64_rem(DST, IMM, &AX);
-			DST = AX;
+		case 0: {
+			u64 rem;
+
+			div64_u64_rem(DST, IMM, &rem);
+			DST = rem;
 			break;
+		}
 		case 1:
 			AX = div64_s64(DST, IMM);
 			DST = DST - AX * IMM;
@@ -2165,18 +2200,20 @@ select_insn:
 		 * preserves BPF_R6-BPF_R9, and stores return value
 		 * into BPF_R0.
 		 */
-		BPF_R0 = (__bpf_call_base + insn->imm)(BPF_R1, BPF_R2, BPF_R3,
-						       BPF_R4, BPF_R5);
+		BPF_R0 = ((u64 (*)(u64, u64, u64, u64, u64))
+			  ((const u8 *__unsafe_indexable)__bpf_call_base + insn->imm))(
+			BPF_R1, BPF_R2, BPF_R3, BPF_R4, BPF_R5);
 		CONT;
 
 	JMP_CALL_ARGS:
 		BPF_R0 = interpreters_args[insn->off](BPF_R1, BPF_R2, BPF_R3,
 						      BPF_R4, BPF_R5,
-						      insn + insn->imm + 1);
+						      __unsafe_forge_single(const struct bpf_insn *, insn + insn->imm + 1));
 		CONT;
 
 	JMP_TAIL_CALL: {
-		struct bpf_map *map = (struct bpf_map *) (unsigned long) BPF_R2;
+		struct bpf_map *map = __unsafe_forge_single(struct bpf_map *,
+							    (unsigned long)BPF_R2);
 		struct bpf_array *array = container_of(map, struct bpf_array, map);
 		struct bpf_prog *prog;
 		u32 index = BPF_R3;
@@ -2187,7 +2224,8 @@ select_insn:
 		if (unlikely(tail_call_cnt >= MAX_TAIL_CALL_CNT))
 			goto out;
 
-		prog = READ_ONCE(array->ptrs[index]);
+		prog = __unsafe_forge_single(struct bpf_prog *,
+					     READ_ONCE(array->ptrs[index]));
 		if (!prog)
 			goto out;
 
@@ -2274,8 +2312,9 @@ out:
 		DST = *(SIZE *)(unsigned long) (SRC + insn->off);	\
 		CONT;							\
 	LDX_PROBE_MEM_##SIZEOP:						\
-		bpf_probe_read_kernel_common(&DST, sizeof(SIZE),	\
-			      (const void *)(long) (SRC + insn->off));	\
+		bpf_probe_read_kernel_common(__unsafe_forge_single(void *, &DST), sizeof(SIZE), \
+			      __unsafe_forge_single(const void *,	\
+					(long)(SRC + insn->off)));	\
 		DST = *((SIZE *)&DST);					\
 		CONT;
 
@@ -2290,8 +2329,9 @@ out:
 		DST = *(SIZE *)(unsigned long) (SRC + insn->off);	\
 		CONT;							\
 	LDX_PROBE_MEMSX_##SIZEOP:					\
-		bpf_probe_read_kernel_common(&DST, sizeof(SIZE),		\
-				      (const void *)(long) (SRC + insn->off));	\
+		bpf_probe_read_kernel_common(__unsafe_forge_single(void *, &DST), sizeof(SIZE), \
+				      __unsafe_forge_single(const void *,	\
+						(long)(SRC + insn->off)));	\
 		DST = *((SIZE *)&DST);					\
 		CONT;
 
@@ -2303,11 +2343,11 @@ out:
 #define ATOMIC_ALU_OP(BOP, KOP)						\
 		case BOP:						\
 			if (BPF_SIZE(insn->code) == BPF_W)		\
-				atomic_##KOP((u32) SRC, (atomic_t *)(unsigned long) \
-					     (DST + insn->off));	\
+				atomic_##KOP((u32) SRC, __unsafe_forge_single(atomic_t *, \
+					     (unsigned long)(DST + insn->off))); \
 			else if (BPF_SIZE(insn->code) == BPF_DW)	\
-				atomic64_##KOP((u64) SRC, (atomic64_t *)(unsigned long) \
-					       (DST + insn->off));	\
+				atomic64_##KOP((u64) SRC, __unsafe_forge_single(atomic64_t *, \
+					       (unsigned long)(DST + insn->off))); \
 			else						\
 				goto default_label;			\
 			break;						\
@@ -2315,11 +2355,11 @@ out:
 			if (BPF_SIZE(insn->code) == BPF_W)		\
 				SRC = (u32) atomic_fetch_##KOP(		\
 					(u32) SRC,			\
-					(atomic_t *)(unsigned long) (DST + insn->off)); \
+					__unsafe_forge_single(atomic_t *, (unsigned long)(DST + insn->off))); \
 			else if (BPF_SIZE(insn->code) == BPF_DW)	\
 				SRC = (u64) atomic64_fetch_##KOP(	\
 					(u64) SRC,			\
-					(atomic64_t *)(unsigned long) (DST + insn->off)); \
+					__unsafe_forge_single(atomic64_t *, (unsigned long)(DST + insn->off))); \
 			else						\
 				goto default_label;			\
 			break;
@@ -2341,11 +2381,11 @@ out:
 		case BPF_XCHG:
 			if (BPF_SIZE(insn->code) == BPF_W)
 				SRC = (u32) atomic_xchg(
-					(atomic_t *)(unsigned long) (DST + insn->off),
+					__unsafe_forge_single(atomic_t *, (unsigned long)(DST + insn->off)),
 					(u32) SRC);
 			else if (BPF_SIZE(insn->code) == BPF_DW)
 				SRC = (u64) atomic64_xchg(
-					(atomic64_t *)(unsigned long) (DST + insn->off),
+					__unsafe_forge_single(atomic64_t *, (unsigned long)(DST + insn->off)),
 					(u64) SRC);
 			else
 				goto default_label;
@@ -2353,11 +2393,11 @@ out:
 		case BPF_CMPXCHG:
 			if (BPF_SIZE(insn->code) == BPF_W)
 				BPF_R0 = (u32) atomic_cmpxchg(
-					(atomic_t *)(unsigned long) (DST + insn->off),
+					__unsafe_forge_single(atomic_t *, (unsigned long)(DST + insn->off)),
 					(u32) BPF_R0, (u32) SRC);
 			else if (BPF_SIZE(insn->code) == BPF_DW)
 				BPF_R0 = (u64) atomic64_cmpxchg(
-					(atomic64_t *)(unsigned long) (DST + insn->off),
+					__unsafe_forge_single(atomic64_t *, (unsigned long)(DST + insn->off)),
 					(u64) BPF_R0, (u64) SRC);
 			else
 				goto default_label;
@@ -2422,7 +2462,7 @@ out:
 
 #define PROG_NAME(stack_size) __bpf_prog_run##stack_size
 #define DEFINE_BPF_PROG_RUN(stack_size) \
-static unsigned int PROG_NAME(stack_size)(const void *ctx, const struct bpf_insn *insn) \
+__unsafe static unsigned int PROG_NAME(stack_size)(const void *ctx, const struct bpf_insn *insn) \
 { \
 	u64 stack[stack_size / sizeof(u64)]; \
 	u64 regs[MAX_BPF_EXT_REG] = {}; \
@@ -2435,8 +2475,8 @@ static unsigned int PROG_NAME(stack_size)(const void *ctx, const struct bpf_insn
 
 #define PROG_NAME_ARGS(stack_size) __bpf_prog_run_args##stack_size
 #define DEFINE_BPF_PROG_RUN_ARGS(stack_size) \
-static u64 PROG_NAME_ARGS(stack_size)(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5, \
-				      const struct bpf_insn *insn) \
+__unsafe static u64 PROG_NAME_ARGS(stack_size)(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5, \
+					       const struct bpf_insn *insn) \
 { \
 	u64 stack[stack_size / sizeof(u64)]; \
 	u64 regs[MAX_BPF_EXT_REG]; \
@@ -2622,7 +2662,13 @@ static int bpf_check_tail_call(const struct bpf_prog *fp)
 
 	mutex_lock(&aux->used_maps_mutex);
 	for (i = 0; i < aux->used_map_cnt; i++) {
-		struct bpf_map *map = aux->used_maps[i];
+		struct bpf_map *map;
+
+		__unsafe {
+			struct bpf_map **__unsafe_indexable maps = aux->used_maps;
+
+			map = maps[i];
+		}
 
 		if (!map_type_contains_progs(map))
 			continue;
@@ -2671,7 +2717,7 @@ static bool bpf_prog_select_interpreter(struct bpf_prog *fp)
  * __arena struct member is rewritten with an immediate and needs none;
  * dereferencing the result does.
  */
-bool bpf_prog_has_arena_insns(const struct bpf_prog *prog)
+__unsafe bool bpf_prog_has_arena_insns(const struct bpf_prog *prog)
 {
 	const struct bpf_insn *insn = prog->insnsi;
 	const struct btf_func_model *m;
@@ -2823,7 +2869,9 @@ finalize:
  */
 struct bpf_prog *bpf_prog_select_runtime(struct bpf_prog *fp, int *err)
 {
-	return __bpf_prog_select_runtime(NULL, fp, err);
+	__unsafe {
+		return __bpf_prog_select_runtime(NULL, fp, err);
+	}
 }
 
 static unsigned int __bpf_prog_ret1(const void *ctx,
@@ -2840,11 +2888,19 @@ static struct bpf_prog_dummy {
 	},
 };
 
-struct bpf_prog_array bpf_empty_prog_array = {
+#ifndef __SAFE_C__
+__unsafe struct bpf_prog_array bpf_empty_prog_array = {
 	.items = {
 		{ .prog = NULL },
 	},
 };
+#else
+static_assert(sizeof(struct bpf_prog_array) +
+	      sizeof(struct bpf_prog_array_item) == 40,
+	      "update kernel/bpf/empty_prog_array.S size");
+static_assert(_Alignof(struct bpf_prog_array) == 8,
+	      "update kernel/bpf/empty_prog_array.S alignment");
+#endif
 EXPORT_SYMBOL(bpf_empty_prog_array);
 
 struct bpf_prog_array *bpf_prog_array_alloc(u32 prog_cnt, gfp_t flags)
@@ -2852,7 +2908,7 @@ struct bpf_prog_array *bpf_prog_array_alloc(u32 prog_cnt, gfp_t flags)
 	struct bpf_prog_array *p;
 
 	if (prog_cnt)
-		p = kzalloc_flex(*p, items, prog_cnt + 1, flags);
+		__unsafe { p = kzalloc_flex(*p, items, prog_cnt + 1, flags); }
 	else
 		p = &bpf_empty_prog_array;
 
@@ -2863,7 +2919,7 @@ void bpf_prog_array_free(struct bpf_prog_array *progs)
 {
 	if (!progs || progs == &bpf_empty_prog_array)
 		return;
-	kfree_rcu(progs, rcu);
+	__unsafe { kfree_rcu(progs, rcu); }
 }
 
 static void __bpf_prog_array_free_sleepable_cb(struct rcu_head *rcu)
@@ -2890,7 +2946,7 @@ struct bpf_prog *bpf_prog_dummy(void)
 	return &dummy_bpf_prog.prog;
 }
 
-int bpf_prog_array_length(struct bpf_prog_array *array)
+__unsafe int bpf_prog_array_length(struct bpf_prog_array *array)
 {
 	struct bpf_prog_array_item *item;
 	u32 cnt = 0;
@@ -2901,7 +2957,7 @@ int bpf_prog_array_length(struct bpf_prog_array *array)
 	return cnt;
 }
 
-bool bpf_prog_array_is_empty(struct bpf_prog_array *array)
+__unsafe bool bpf_prog_array_is_empty(struct bpf_prog_array *array)
 {
 	struct bpf_prog_array_item *item;
 
@@ -2911,17 +2967,18 @@ bool bpf_prog_array_is_empty(struct bpf_prog_array *array)
 	return true;
 }
 
-static bool bpf_prog_array_copy_core(struct bpf_prog_array *array,
-				     u32 *prog_ids,
-				     u32 request_cnt)
+__unsafe static bool bpf_prog_array_copy_core(struct bpf_prog_array *array,
+					      u32 *prog_ids,
+					      u32 request_cnt)
 {
 	struct bpf_prog_array_item *item;
+	u32 *__unsafe_indexable ids = prog_ids;
 	int i = 0;
 
 	for (item = array->items; item->prog; item++) {
 		if (item->prog == &dummy_bpf_prog.prog)
 			continue;
-		prog_ids[i] = item->prog->aux->id;
+		ids[i] = item->prog->aux->id;
 		if (++i == request_cnt) {
 			item++;
 			break;
@@ -2957,8 +3014,8 @@ int bpf_prog_array_copy_to_user(struct bpf_prog_array *array,
 	return 0;
 }
 
-void bpf_prog_array_delete_safe(struct bpf_prog_array *array,
-				struct bpf_prog *old_prog)
+__unsafe void bpf_prog_array_delete_safe(struct bpf_prog_array *array,
+					 struct bpf_prog *old_prog)
 {
 	struct bpf_prog_array_item *item;
 
@@ -3004,8 +3061,8 @@ int bpf_prog_array_delete_safe_at(struct bpf_prog_array *array, int index)
  * * -EINVAL	- Invalid index value. Must be a non-negative integer.
  * * -ENOENT	- Index out of range
  */
-int bpf_prog_array_update_at(struct bpf_prog_array *array, int index,
-			     struct bpf_prog *prog)
+__unsafe int bpf_prog_array_update_at(struct bpf_prog_array *array, int index,
+				      struct bpf_prog *prog)
 {
 	struct bpf_prog_array_item *item;
 
@@ -3024,11 +3081,11 @@ int bpf_prog_array_update_at(struct bpf_prog_array *array, int index,
 	return -ENOENT;
 }
 
-int bpf_prog_array_copy(struct bpf_prog_array *old_array,
-			struct bpf_prog *exclude_prog,
-			struct bpf_prog *include_prog,
-			u64 bpf_cookie,
-			struct bpf_prog_array **new_array)
+__unsafe int bpf_prog_array_copy(struct bpf_prog_array *old_array,
+				 struct bpf_prog *exclude_prog,
+				 struct bpf_prog *include_prog,
+				 u64 bpf_cookie,
+				 struct bpf_prog_array **new_array)
 {
 	int new_prog_cnt, carry_prog_cnt = 0;
 	struct bpf_prog_array_item *existing, *new;
@@ -3124,7 +3181,11 @@ void __bpf_free_used_maps(struct bpf_prog_aux *aux,
 
 	sleepable = bpf_prog_runs_sleepable(aux->prog);
 	for (i = 0; i < len; i++) {
-		map = used_maps[i];
+		__unsafe {
+			struct bpf_map **__unsafe_indexable maps = used_maps;
+
+			map = maps[i];
+		}
 		if (map->ops->map_poke_untrack)
 			map->ops->map_poke_untrack(map, aux);
 		if (sleepable)
@@ -3165,30 +3226,34 @@ static void bpf_free_used_btfs(struct bpf_prog_aux *aux)
 	kfree(aux->used_btfs);
 }
 
-struct workqueue_struct *bpf_prog_free_wq __ro_after_init;
+__unsafe struct workqueue_struct *__safec_nullable bpf_prog_free_wq __ro_after_init;
 
 static int __init bpf_prog_free_wq_init(void)
 {
-	bpf_prog_free_wq = alloc_workqueue("bpf_prog_free", WQ_PERCPU, 1);
+	__unsafe {
+		bpf_prog_free_wq = alloc_workqueue("bpf_prog_free", WQ_PERCPU, 1);
+	}
 	if (!bpf_prog_free_wq)
 		panic("Failed to allocate BPF program free workqueue\n");
 	return 0;
 }
 early_initcall(bpf_prog_free_wq_init);
 
-static void bpf_prog_free_images(struct work_struct *work)
+__unsafe static void bpf_prog_free_images(struct work_struct *work)
 {
 	struct bpf_prog_aux *aux;
 	int i;
 
 	aux = container_of(to_rcu_work(work), struct bpf_prog_aux, rwork);
 	for (i = 0; i < aux->real_func_cnt; i++) {
+		struct bpf_prog **__unsafe_indexable funcs = aux->func;
+
 		/* We can just unlink the subprog poke descriptor table as
 		 * it was originally linked to the main program and is also
 		 * released along with it.
 		 */
-		aux->func[i]->aux->poke_tab = NULL;
-		bpf_jit_free(aux->func[i]);
+		funcs[i]->aux->poke_tab = NULL;
+		bpf_jit_free(funcs[i]);
 	}
 	if (aux->real_func_cnt) {
 		kfree(aux->func);
@@ -3198,7 +3263,7 @@ static void bpf_prog_free_images(struct work_struct *work)
 	}
 }
 
-static void bpf_prog_free_deferred(struct work_struct *work)
+__unsafe static void bpf_prog_free_deferred(struct work_struct *work)
 {
 	struct bpf_prog_aux *aux;
 	bool ksyms;
@@ -3236,7 +3301,7 @@ static void bpf_prog_free_deferred(struct work_struct *work)
 		bpf_prog_free_images(&aux->rwork.work);
 }
 
-void bpf_prog_free(struct bpf_prog *fp)
+__unsafe void bpf_prog_free(struct bpf_prog *fp)
 {
 	struct bpf_prog_aux *aux = fp->aux;
 
@@ -3283,66 +3348,88 @@ BPF_CALL_0(bpf_get_raw_cpu_id)
 }
 
 /* Weak definitions of helper functions in case we don't have bpf syscall. */
-const struct bpf_func_proto bpf_map_lookup_elem_proto __weak;
-const struct bpf_func_proto bpf_map_update_elem_proto __weak;
-const struct bpf_func_proto bpf_map_delete_elem_proto __weak;
-const struct bpf_func_proto bpf_map_push_elem_proto __weak;
-const struct bpf_func_proto bpf_map_pop_elem_proto __weak;
-const struct bpf_func_proto bpf_map_peek_elem_proto __weak;
-const struct bpf_func_proto bpf_map_lookup_percpu_elem_proto __weak;
-const struct bpf_func_proto bpf_spin_lock_proto __weak;
-const struct bpf_func_proto bpf_spin_unlock_proto __weak;
-const struct bpf_func_proto bpf_jiffies64_proto __weak;
+#ifndef __SAFE_C__
+#define BPF_CORE_WEAK __weak
+#else
+#define BPF_CORE_WEAK
+#endif
 
-const struct bpf_func_proto bpf_get_prandom_u32_proto __weak;
-const struct bpf_func_proto bpf_get_smp_processor_id_proto __weak;
-const struct bpf_func_proto bpf_get_numa_node_id_proto __weak;
-const struct bpf_func_proto bpf_ktime_get_ns_proto __weak;
-const struct bpf_func_proto bpf_ktime_get_boot_ns_proto __weak;
-const struct bpf_func_proto bpf_ktime_get_coarse_ns_proto __weak;
-const struct bpf_func_proto bpf_ktime_get_tai_ns_proto __weak;
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_SYSCALL)
+const struct bpf_func_proto bpf_map_lookup_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_update_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_delete_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_push_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_pop_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_peek_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_map_lookup_percpu_elem_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_spin_lock_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_spin_unlock_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_jiffies64_proto BPF_CORE_WEAK;
 
-const struct bpf_func_proto bpf_get_current_pid_tgid_proto __weak;
-const struct bpf_func_proto bpf_get_current_uid_gid_proto __weak;
-const struct bpf_func_proto bpf_get_current_comm_proto __weak;
-const struct bpf_func_proto bpf_get_current_cgroup_id_proto __weak;
-const struct bpf_func_proto bpf_get_current_ancestor_cgroup_id_proto __weak;
-const struct bpf_func_proto bpf_get_local_storage_proto __weak;
-const struct bpf_func_proto bpf_get_ns_current_pid_tgid_proto __weak;
-const struct bpf_func_proto bpf_snprintf_btf_proto __weak;
-const struct bpf_func_proto bpf_seq_printf_btf_proto __weak;
-const struct bpf_func_proto bpf_set_retval_proto __weak;
-const struct bpf_func_proto bpf_get_retval_proto __weak;
+const struct bpf_func_proto bpf_get_prandom_u32_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_smp_processor_id_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_numa_node_id_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_ktime_get_ns_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_ktime_get_boot_ns_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_ktime_get_coarse_ns_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_ktime_get_tai_ns_proto BPF_CORE_WEAK;
 
-const struct bpf_func_proto * __weak bpf_get_trace_printk_proto(void)
+const struct bpf_func_proto bpf_get_current_pid_tgid_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_current_uid_gid_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_current_comm_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_current_cgroup_id_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_current_ancestor_cgroup_id_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_local_storage_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_ns_current_pid_tgid_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_snprintf_btf_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_seq_printf_btf_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_set_retval_proto BPF_CORE_WEAK;
+const struct bpf_func_proto bpf_get_retval_proto BPF_CORE_WEAK;
+#endif
+
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_EVENTS)
+const struct bpf_func_proto * BPF_CORE_WEAK bpf_get_trace_printk_proto(void)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 
-const struct bpf_func_proto * __weak bpf_get_trace_vprintk_proto(void)
+const struct bpf_func_proto * BPF_CORE_WEAK bpf_get_trace_vprintk_proto(void)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 
-const struct bpf_func_proto * __weak bpf_get_perf_event_read_value_proto(void)
+const struct bpf_func_proto * BPF_CORE_WEAK bpf_get_perf_event_read_value_proto(void)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
 
-u64 __weak
+u64 BPF_CORE_WEAK
 bpf_event_output(struct bpf_map *map, u64 flags, void *meta, u64 meta_size,
 		 void *ctx, u64 ctx_size, bpf_ctx_copy_t ctx_copy)
 {
 	return -ENOTSUPP;
 }
 EXPORT_SYMBOL_GPL(bpf_event_output);
+#endif
+
+#ifdef __SAFE_C__
+static u64 bpf_tail_call_dummy(u64 a, u64 b, u64 c, u64 d, u64 e)
+{
+	WARN_ON_ONCE(1);
+	return 0;
+}
+#endif
 
 /* Always built-in helper functions. */
 const struct bpf_func_proto bpf_tail_call_proto = {
 	/* func is unused for tail_call, we set it to pass the
 	 * get_helper_proto check
 	 */
+#ifdef __SAFE_C__
+	.func		= bpf_tail_call_dummy,
+#else
 	.func		= BPF_PTR_POISON,
+#endif
 	.gpl_only	= false,
 	.ret_type	= RET_VOID,
 	.arg1_type	= ARG_PTR_TO_CTX,
@@ -3354,23 +3441,28 @@ const struct bpf_func_proto bpf_tail_call_proto = {
  * It is encouraged to implement bpf_int_jit_compile() instead, so that
  * eBPF and implicitly also cBPF can get JITed!
  */
-struct bpf_prog * __weak bpf_int_jit_compile(struct bpf_verifier_env *env, struct bpf_prog *prog)
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_JIT)
+struct bpf_prog * BPF_CORE_WEAK bpf_int_jit_compile(struct bpf_verifier_env *env, struct bpf_prog *prog)
 {
 	return prog;
 }
+#endif
 
 /* Stub for JITs that support eBPF. All cBPF code gets transformed into
  * eBPF by the kernel and is later compiled by bpf_int_jit_compile().
  */
-void __weak bpf_jit_compile(struct bpf_prog *prog)
+void BPF_CORE_WEAK bpf_jit_compile(struct bpf_prog *prog)
 {
 }
 
-bool __weak bpf_helper_changes_pkt_data(enum bpf_func_id func_id)
+#if !defined(__SAFE_C__) || !defined(CONFIG_NET)
+bool BPF_CORE_WEAK bpf_helper_changes_pkt_data(enum bpf_func_id func_id)
 {
 	return false;
 }
+#endif
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_JIT)
 /* Return TRUE if the JIT backend wants verifier to enable sub-register usage
  * analysis code and wants explicit zero extension inserted by verifier.
  * Otherwise, return FALSE.
@@ -3379,7 +3471,7 @@ bool __weak bpf_helper_changes_pkt_data(enum bpf_func_id func_id)
  * you don't override this. JITs that don't want these extra insns can detect
  * them using insn_is_zext.
  */
-bool __weak bpf_jit_needs_zext(void)
+bool BPF_CORE_WEAK bpf_jit_needs_zext(void)
 {
 	return false;
 }
@@ -3389,12 +3481,12 @@ bool __weak bpf_jit_needs_zext(void)
  * currently no support for reloading programs that were loaded without
  * mitigations.
  */
-bool __weak bpf_jit_bypass_spec_v1(void)
+bool BPF_CORE_WEAK bpf_jit_bypass_spec_v1(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_bypass_spec_v4(void)
+bool BPF_CORE_WEAK bpf_jit_bypass_spec_v4(void)
 {
 	return false;
 }
@@ -3405,40 +3497,40 @@ bool __weak bpf_jit_bypass_spec_v4(void)
  * The verifier will not patch the insn->imm for the call to the helper if
  * this returns true.
  */
-bool __weak bpf_jit_inlines_helper_call(s32 imm)
+bool BPF_CORE_WEAK bpf_jit_inlines_helper_call(s32 imm)
 {
 	return false;
 }
 
 /* Return TRUE if the JIT backend supports mixing bpf2bpf and tailcalls. */
-bool __weak bpf_jit_supports_subprog_tailcalls(void)
+bool BPF_CORE_WEAK bpf_jit_supports_subprog_tailcalls(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_percpu_insn(void)
+bool BPF_CORE_WEAK bpf_jit_supports_percpu_insn(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_kfunc_call(void)
+bool BPF_CORE_WEAK bpf_jit_supports_kfunc_call(void)
 {
 	return false;
 }
 
 /* Return TRUE if the JIT backend supports callx (indirect call) instruction. */
-bool __weak bpf_jit_supports_callx(void)
+bool BPF_CORE_WEAK bpf_jit_supports_callx(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_kfunc_ret_reg_pair(void)
+bool BPF_CORE_WEAK bpf_jit_supports_kfunc_ret_reg_pair(void)
 {
 	return false;
 }
 
 /* unwind_goto and unwind_exit */
-bool __weak bpf_jit_supports_unwind(void)
+bool BPF_CORE_WEAK bpf_jit_supports_unwind(void)
 {
 	return false;
 }
@@ -3448,14 +3540,16 @@ bool __weak bpf_jit_supports_unwind(void)
  * not opted in and so only takes an argument of a single eightbyte, which
  * every convention places in slot order.
  */
-const struct bpf_jit_arg_abi * __weak bpf_jit_arg_abi(void)
+const struct bpf_jit_arg_abi * BPF_CORE_WEAK bpf_jit_arg_abi(void)
 {
-	return NULL;
+	__unsafe { return NULL; }
 }
+#endif
 
-u32 bpf_jit_place_args(const struct bpf_jit_arg_abi *abi,
-		       const struct btf_func_model *fm, u8 *pos_of_slot)
+__unsafe u32 bpf_jit_place_args(const struct bpf_jit_arg_abi *abi,
+				 const struct btf_func_model *fm, u8 *pos_of_slot)
 {
+	u8 *__unsafe_indexable pos_arr = pos_of_slot;
 	u32 i, k, nslots, slot = 0, nregs_used = 0, stack_off = 0;
 	bool on_stack = false;
 
@@ -3489,18 +3583,19 @@ u32 bpf_jit_place_args(const struct bpf_jit_arg_abi *abi,
 		}
 
 		for (k = 0; k < nslots; k++)
-			pos_of_slot[slot + k] = pos + k;
+			pos_arr[slot + k] = pos + k;
 		slot += nslots;
 	}
 
 	return slot;
 }
 
-u32 bpf_jit_plan_arg_moves(const struct bpf_jit_arg_abi *abi,
-			   const struct btf_func_model *fm,
-			   struct bpf_jit_arg_move *moves)
+__unsafe u32 bpf_jit_plan_arg_moves(const struct bpf_jit_arg_abi *abi,
+				     const struct btf_func_model *fm,
+				     struct bpf_jit_arg_move *moves)
 {
 	u8 pos_of_slot[MAX_BPF_FUNC_ARG_SLOTS];
+	struct bpf_jit_arg_move *__unsafe_indexable mv = moves;
 	u32 nslots, n = 0, s, back;
 
 	nslots = bpf_jit_place_args(abi, fm, pos_of_slot);
@@ -3519,55 +3614,56 @@ u32 bpf_jit_plan_arg_moves(const struct bpf_jit_arg_abi *abi,
 			continue;
 
 		if (pos < slot) {
-			moves[n].dst = BPF_JIT_ARG_TMP;
+			mv[n].dst = BPF_JIT_ARG_TMP;
 			back = slot;
 		} else {
-			moves[n].dst = pos;
+			mv[n].dst = pos;
 		}
-		moves[n].src = slot;
+		mv[n].src = slot;
 		n++;
 	}
 
 	if (back < nslots) {
-		moves[n].dst = pos_of_slot[back];
-		moves[n].src = BPF_JIT_ARG_TMP;
+		mv[n].dst = pos_of_slot[back];
+		mv[n].src = BPF_JIT_ARG_TMP;
 		n++;
 	}
 
 	return n;
 }
 
-bool __weak bpf_jit_supports_stack_args(void)
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_JIT)
+bool BPF_CORE_WEAK bpf_jit_supports_stack_args(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_arena_args(void)
+bool BPF_CORE_WEAK bpf_jit_supports_arena_args(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_far_kfunc_call(void)
+bool BPF_CORE_WEAK bpf_jit_supports_far_kfunc_call(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_arena(void)
+bool BPF_CORE_WEAK bpf_jit_supports_arena(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_insn(struct bpf_insn *insn, bool in_arena)
+bool BPF_CORE_WEAK bpf_jit_supports_insn(struct bpf_insn *insn, bool in_arena)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_fsession(void)
+bool BPF_CORE_WEAK bpf_jit_supports_fsession(void)
 {
 	return false;
 }
 
-u64 __weak bpf_arch_uaddress_limit(void)
+u64 BPF_CORE_WEAK bpf_arch_uaddress_limit(void)
 {
 #if defined(CONFIG_64BIT) && defined(CONFIG_ARCH_HAS_NON_OVERLAPPING_ADDRESS_SPACE)
 	return TASK_SIZE;
@@ -3581,43 +3677,47 @@ u64 __weak bpf_arch_uaddress_limit(void)
  * 2) Under the specific arch, the implementation of xchg() is the same
  *    as atomic_xchg() on pointer-sized words.
  */
-bool __weak bpf_jit_supports_ptr_xchg(void)
+bool BPF_CORE_WEAK bpf_jit_supports_ptr_xchg(void)
 {
 	return false;
 }
+#endif
 
+#if !defined(__SAFE_C__) || !defined(CONFIG_NET)
 /* To execute LD_ABS/LD_IND instructions __bpf_prog_run() may call
  * skb_copy_bits(), so provide a weak definition of it for NET-less config.
  */
-int __weak skb_copy_bits(const struct sk_buff *skb, int offset, void *to,
-			 int len)
+int BPF_CORE_WEAK skb_copy_bits(const struct sk_buff *skb, int offset, void *to,
+				int len)
 {
 	return -EFAULT;
 }
+#endif
 
-int __weak bpf_arch_text_poke(void *ip, enum bpf_text_poke_type old_t,
-			      enum bpf_text_poke_type new_t, void *old_addr,
-			      void *new_addr)
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_JIT)
+int BPF_CORE_WEAK bpf_arch_text_poke(void *ip, enum bpf_text_poke_type old_t,
+				     enum bpf_text_poke_type new_t, void *old_addr,
+				     void *new_addr)
 {
 	return -ENOTSUPP;
 }
 
-void * __weak bpf_arch_text_copy(void *dst, void *src, size_t len)
+void * BPF_CORE_WEAK bpf_arch_text_copy(void *dst, void *src, size_t len)
 {
 	return ERR_PTR(-ENOTSUPP);
 }
 
-int __weak bpf_arch_text_invalidate(void *dst, size_t len)
+int BPF_CORE_WEAK bpf_arch_text_invalidate(void *dst, size_t len)
 {
 	return -ENOTSUPP;
 }
 
-bool __weak bpf_jit_supports_exceptions(void)
+bool BPF_CORE_WEAK bpf_jit_supports_exceptions(void)
 {
 	return false;
 }
 
-bool __weak bpf_jit_supports_private_stack(void)
+bool BPF_CORE_WEAK bpf_jit_supports_private_stack(void)
 {
 	return false;
 }
@@ -3630,24 +3730,25 @@ bool __weak bpf_jit_supports_private_stack(void)
  * whose tail calls land before the target sets up its own frame; see
  * bpf_prog_stack_limit().
  */
-bool __weak bpf_jit_supports_large_stack(void)
+bool BPF_CORE_WEAK bpf_jit_supports_large_stack(void)
 {
 	return false;
 }
 
-void __weak arch_bpf_stack_walk(bool (*consume_fn)(void *cookie, u64 ip, u64 sp, u64 bp), void *cookie)
+void BPF_CORE_WEAK arch_bpf_stack_walk(bool (*consume_fn)(void *cookie, u64 ip, u64 sp, u64 bp), void *cookie)
 {
 }
 
-bool __weak bpf_jit_supports_timed_may_goto(void)
+bool BPF_CORE_WEAK bpf_jit_supports_timed_may_goto(void)
 {
 	return false;
 }
 
-u64 __weak arch_bpf_timed_may_goto(void)
+u64 BPF_CORE_WEAK arch_bpf_timed_may_goto(void)
 {
 	return 0;
 }
+#endif
 
 static noinline void bpf_prog_report_may_goto_violation(void)
 {
@@ -3698,10 +3799,12 @@ void bpf_timed_may_goto_save(const struct bpf_prog *prog, struct bpf_timed_may_g
 	if (!prog->aux->timed_may_goto)
 		return;
 	cur = this_cpu_ptr(prog->aux->timed_may_goto);
-	*saved = *cur;
-	cur->count = BPF_MAX_TIMED_LOOPS;
-	cur->timestamp = 0;
-	cur->owner = saved;
+	__unsafe {
+		*saved = *cur;
+		cur->count = BPF_MAX_TIMED_LOOPS;
+		cur->timestamp = 0;
+		cur->owner = saved;
+	}
 }
 
 void bpf_timed_may_goto_restore(const struct bpf_prog *prog, struct bpf_timed_may_goto *saved)
@@ -3712,7 +3815,7 @@ void bpf_timed_may_goto_restore(const struct bpf_prog *prog, struct bpf_timed_ma
 		return;
 	cur = this_cpu_ptr(prog->aux->timed_may_goto);
 	if (cur->owner == saved)
-		*cur = *saved;
+		__unsafe { *cur = *saved; }
 }
 
 /* A walk of the stack is too long for BPF_MAX_TIMED_LOOPS trips. The next one looks at the time. */
@@ -3725,15 +3828,17 @@ void bpf_timed_may_goto_check_time(const struct bpf_prog *prog)
 }
 
 /* for configs without MMU or 32-bit */
-__weak const struct bpf_map_ops arena_map_ops;
-__weak u64 bpf_arena_get_user_vm_start(struct bpf_arena *arena)
+#if !defined(__SAFE_C__) || !defined(CONFIG_BPF_SYSCALL)
+BPF_CORE_WEAK const struct bpf_map_ops arena_map_ops;
+BPF_CORE_WEAK u64 bpf_arena_get_user_vm_start(struct bpf_arena *arena)
 {
 	return 0;
 }
-__weak u64 bpf_arena_get_kern_vm_start(struct bpf_arena *arena)
+BPF_CORE_WEAK u64 bpf_arena_get_kern_vm_start(struct bpf_arena *arena)
 {
 	return 0;
 }
+#endif
 
 #ifdef CONFIG_BPF_SYSCALL
 __weak bool bpf_arena_handle_page_fault(unsigned long addr, bool is_write,
@@ -3785,7 +3890,11 @@ const struct bpf_line_info *bpf_find_linfo(const struct bpf_prog *prog, u32 insn
 	if (!nr_linfo || insn_off >= prog->len)
 		return NULL;
 
-	linfo = prog->aux->linfo;
+	__unsafe {
+		linfo = __unsafe_forge_bidi_indexable(struct bpf_line_info *,
+						      prog->aux->linfo,
+						      nr_linfo * sizeof(*linfo));
+	}
 	/* Loop invariant: linfo[l].insn_off <= insns_off.
 	 * linfo[0].insn_off == 0 which always satisfies above condition.
 	 * Binary search is searching for rightmost linfo entry that satisfies
@@ -3823,7 +3932,11 @@ int bpf_prog_get_file_line(struct bpf_prog *prog, unsigned long ip, const char *
 	int nr_linfo;
 
 	btf = prog->aux->btf;
-	linfo = prog->aux->linfo;
+	__unsafe {
+		linfo = __unsafe_forge_bidi_indexable(struct bpf_line_info *,
+						      prog->aux->linfo,
+						      nr_linfo * sizeof(*linfo));
+	}
 	jited_linfo = prog->aux->jited_linfo;
 
 	if (!btf || !linfo || !jited_linfo)

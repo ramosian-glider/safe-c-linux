@@ -19763,10 +19763,22 @@ __unsafe static void perf_swevent_init_cpu(unsigned int cpu)
 }
 
 #if defined CONFIG_HOTPLUG_CPU || defined CONFIG_KEXEC_CORE
-static void __perf_event_exit_context(void *__info)
+__unsafe static __always_inline struct perf_event_context *
+safec_void_to_perf_ctx(void *p)
+{
+	return p;
+}
+
+__unsafe static __always_inline void *
+safec_ulong_to_void(unsigned long v)
+{
+	return __unsafe_forge_single(void *, v);
+}
+
+__unsafe static void __perf_event_exit_context(void *__info)
 {
 	struct perf_cpu_context *cpuctx = this_cpu_ptr(&perf_cpu_context);
-	struct perf_event_context *ctx = __info;
+	struct perf_event_context *ctx = safec_void_to_perf_ctx(__info);
 	struct perf_event *event;
 
 	raw_spin_lock(&ctx->lock);
@@ -19774,7 +19786,7 @@ static void __perf_event_exit_context(void *__info)
 	list_for_each_entry(event, &ctx->event_list, event_entry)
 #ifdef __SAFE_C__
 		__perf_remove_from_context(event, cpuctx, ctx,
-					   __safec_perf_forge_ptr((void *)DETACH_GROUP));
+					   safec_ulong_to_void(DETACH_GROUP));
 #else
 		__perf_remove_from_context(event, cpuctx, ctx, (void *)DETACH_GROUP);
 #endif
@@ -19791,7 +19803,7 @@ static void __perf_event_exit_context(void *__info)
 		}							\
 	} while (0)
 
-static void perf_event_clear_cpumask(unsigned int cpu)
+__unsafe static void perf_event_clear_cpumask(unsigned int cpu)
 {
 	int target[PERF_PMU_MAX_SCOPE];
 	unsigned int scope;
@@ -19828,6 +19840,12 @@ static void perf_event_clear_cpumask(unsigned int cpu)
 	}
 }
 
+__unsafe static __always_inline void
+safec_perf_exit_cpu_ctx(int cpu, struct perf_event_context *ctx)
+{
+	smp_call_function_single(cpu, __perf_event_exit_context, ctx, 1);
+}
+
 static void perf_event_exit_cpu_context(int cpu)
 {
 	struct perf_cpu_context *cpuctx;
@@ -19845,13 +19863,16 @@ static void perf_event_exit_cpu_context(int cpu)
 
 	mutex_lock(&ctx->mutex);
 	if (ctx->nr_events)
+#ifdef __SAFE_C__
+		safec_perf_exit_cpu_ctx(cpu, ctx);
+#else
 		smp_call_function_single(cpu, __perf_event_exit_context, ctx, 1);
+#endif
 	safec_cpuctx_set_online(cpuctx, 0);
 	mutex_unlock(&ctx->mutex);
 	pmus_lock_release();
 }
 #else
-
 static void perf_event_exit_cpu_context(int cpu) { }
 
 #endif

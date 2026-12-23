@@ -9,7 +9,7 @@
 #include "uncore.h"
 #include "uncore_discovery.h"
 
-static struct rb_root discovery_tables = RB_ROOT;
+static struct rb_root discovery_tables = { NULL };
 static int num_discovered_types[UNCORE_ACCESS_MAX];
 
 static int logical_die_id;
@@ -35,7 +35,9 @@ static int get_device_die_id(struct pci_dev *dev)
 static inline int __type_cmp(const void *key, const struct rb_node *b)
 {
 	const struct intel_uncore_discovery_type *type_b = __node_2_type(b);
-	const u16 *type_id = key;
+	const u16 *__single type_id;
+
+	__unsafe { type_id = (const u16 *__single)key; }
 
 	if (type_b->type > *type_id)
 		return -1;
@@ -45,7 +47,7 @@ static inline int __type_cmp(const void *key, const struct rb_node *b)
 	return 0;
 }
 
-static inline struct intel_uncore_discovery_type *
+static inline struct intel_uncore_discovery_type *__safec_nullable
 search_uncore_discovery_type(u16 type_id)
 {
 	struct rb_node *node = rb_find(&type_id, &discovery_tables, __type_cmp);
@@ -58,7 +60,7 @@ static inline bool __type_less(struct rb_node *a, const struct rb_node *b)
 	return (__node_2_type(a)->type < __node_2_type(b)->type);
 }
 
-static struct intel_uncore_discovery_type *
+static struct intel_uncore_discovery_type *__safec_nullable
 add_uncore_discovery_type(struct uncore_unit_discovery *unit)
 {
 	struct intel_uncore_discovery_type *type;
@@ -72,7 +74,7 @@ add_uncore_discovery_type(struct uncore_unit_discovery *unit)
 	if (!type)
 		return NULL;
 
-	type->units = RB_ROOT;
+	type->units.rb_node = NULL;
 
 	type->access_type = unit->access_type;
 	num_discovered_types[type->access_type]++;
@@ -83,7 +85,7 @@ add_uncore_discovery_type(struct uncore_unit_discovery *unit)
 	return type;
 }
 
-static struct intel_uncore_discovery_type *
+static struct intel_uncore_discovery_type *__safec_nullable
 get_uncore_discovery_type(struct uncore_unit_discovery *unit)
 {
 	struct intel_uncore_discovery_type *type;
@@ -98,7 +100,9 @@ get_uncore_discovery_type(struct uncore_unit_discovery *unit)
 static inline int pmu_idx_cmp(const void *key, const struct rb_node *b)
 {
 	const struct intel_uncore_discovery_unit *unit;
-	const unsigned int *id = key;
+	const unsigned int *__single id;
+
+	__unsafe { id = (const unsigned int *__single)key; }
 
 	unit = rb_entry(b, struct intel_uncore_discovery_unit, node);
 
@@ -110,8 +114,8 @@ static inline int pmu_idx_cmp(const void *key, const struct rb_node *b)
 	return 0;
 }
 
-static struct intel_uncore_discovery_unit *
-intel_uncore_find_discovery_unit(struct rb_root *units, int die,
+static struct intel_uncore_discovery_unit *__safec_nullable
+intel_uncore_find_discovery_unit(struct rb_root *__safec_nullable units, int die,
 				 unsigned int pmu_idx)
 {
 	struct intel_uncore_discovery_unit *unit;
@@ -141,7 +145,7 @@ intel_uncore_find_discovery_unit(struct rb_root *units, int die,
 	return NULL;
 }
 
-int intel_uncore_find_discovery_unit_id(struct rb_root *units, int die,
+int intel_uncore_find_discovery_unit_id(struct rb_root *__safec_nullable units, int die,
 					unsigned int pmu_idx)
 {
 	struct intel_uncore_discovery_unit *unit;
@@ -173,7 +177,7 @@ static inline bool unit_less(struct rb_node *a, const struct rb_node *b)
 	return 0;
 }
 
-static inline struct intel_uncore_discovery_unit *
+static inline struct intel_uncore_discovery_unit *__safec_nullable
 uncore_find_unit(struct rb_root *root, unsigned int id)
 {
 	struct intel_uncore_discovery_unit *unit;
@@ -189,7 +193,7 @@ uncore_find_unit(struct rb_root *root, unsigned int id)
 }
 
 void uncore_find_add_unit(struct intel_uncore_discovery_unit *node,
-			  struct rb_root *root, u16 *num_units)
+			  struct rb_root *root, u16 *__safec_nullable num_units)
 {
 	struct intel_uncore_discovery_unit *unit = uncore_find_unit(root, node->id);
 
@@ -249,9 +253,11 @@ uncore_ignore_unit(struct uncore_unit_discovery *unit,
 	if (!domain || !domain->units_ignore)
 		return false;
 
-	for (i = 0; domain->units_ignore[i] != UNCORE_IGNORE_END ; i++) {
-		if (unit->box_type == domain->units_ignore[i])
-			return true;
+	__unsafe {
+		for (i = 0; ((int *__unsafe_indexable)domain->units_ignore)[i] != UNCORE_IGNORE_END; i++) {
+			if (unit->box_type == ((int *__unsafe_indexable)domain->units_ignore)[i])
+				return true;
+		}
 	}
 
 	return false;
@@ -262,13 +268,16 @@ static int __parse_discovery_table(struct uncore_discovery_domain *domain,
 {
 	struct uncore_global_discovery global;
 	struct uncore_unit_discovery unit;
-	void __iomem *io_addr;
+	void __iomem *__bidi_indexable io_addr;
 	unsigned long size;
 	int ret = 0;
 	int i;
 
 	size = UNCORE_DISCOVERY_GLOBAL_MAP_SIZE;
-	io_addr = ioremap(addr, size);
+	__unsafe {
+		io_addr = __unsafe_forge_bidi_indexable(void __iomem *,
+							ioremap(addr, size), size);
+	}
 	if (!io_addr)
 		return -ENOMEM;
 
@@ -283,7 +292,10 @@ static int __parse_discovery_table(struct uncore_discovery_domain *domain,
 	}
 
 	size = (1 + global.max_units) * global.stride * 8;
-	io_addr = ioremap(addr, size);
+	__unsafe {
+		io_addr = __unsafe_forge_bidi_indexable(void __iomem *,
+							ioremap(addr, size), size);
+	}
 	if (!io_addr)
 		return -ENOMEM;
 
@@ -382,7 +394,8 @@ static bool uncore_discovery_pci(struct uncore_discovery_domain *domain)
 	if (!parsed)
 		ret = false;
 err:
-	pci_dev_put(dev);
+	if (dev)
+		pci_dev_put(dev);
 
 	return ret;
 }
@@ -448,6 +461,8 @@ void intel_uncore_clear_discovery_tables(void)
 	rbtree_postorder_for_each_entry_safe(type, next, &discovery_tables, node) {
 		while (!RB_EMPTY_ROOT(&type->units)) {
 			node = rb_first(&type->units);
+			if (!node)
+				break;
 			pos = rb_entry(node, struct intel_uncore_discovery_unit, node);
 			rb_erase(node, &type->units);
 			kfree(pos);
@@ -462,7 +477,7 @@ DEFINE_UNCORE_FORMAT_ATTR(edge, edge, "config:18");
 DEFINE_UNCORE_FORMAT_ATTR(inv, inv, "config:23");
 DEFINE_UNCORE_FORMAT_ATTR(thresh, thresh, "config:24-31");
 
-static struct attribute *generic_uncore_formats_attr[] = {
+static struct attribute *__safec_nullable generic_uncore_formats_attr[] = {
 	&format_attr_event.attr,
 	&format_attr_umask.attr,
 	&format_attr_edge.attr,
@@ -632,8 +647,11 @@ u64 intel_generic_uncore_pci_read_counter(struct intel_uncore_box *box,
 	struct hw_perf_event *hwc = &event->hw;
 	u64 count = 0;
 
-	pci_read_config_dword(pdev, hwc->event_base, (u32 *)&count);
-	pci_read_config_dword(pdev, hwc->event_base + 4, (u32 *)&count + 1);
+	u32 lo = 0, hi = 0;
+
+	pci_read_config_dword(pdev, hwc->event_base, &lo);
+	pci_read_config_dword(pdev, hwc->event_base + 4, &hi);
+	count = ((u64)hi << 32) | lo;
 
 	return count;
 }
@@ -651,7 +669,7 @@ static struct intel_uncore_ops generic_uncore_pci_ops = {
 
 int intel_generic_uncore_mmio_init_box(struct intel_uncore_box *box)
 {
-	static struct intel_uncore_discovery_unit *unit;
+	__unsafe static struct intel_uncore_discovery_unit *__safec_nullable unit;
 	struct intel_uncore_type *type = box->pmu->type;
 	resource_size_t addr;
 
@@ -704,7 +722,7 @@ void intel_generic_uncore_mmio_enable_event(struct intel_uncore_box *box,
 	if (!box->io_addr)
 		return;
 
-	writel(hwc->config, box->io_addr + hwc->config_base);
+	writel(hwc->config, uncore_io_ptr(box->io_addr, hwc->config_base));
 }
 
 void intel_generic_uncore_mmio_disable_event(struct intel_uncore_box *box,
@@ -715,7 +733,7 @@ void intel_generic_uncore_mmio_disable_event(struct intel_uncore_box *box,
 	if (!box->io_addr)
 		return;
 
-	writel(0, box->io_addr + hwc->config_base);
+	writel(0, uncore_io_ptr(box->io_addr, hwc->config_base));
 }
 
 static struct intel_uncore_ops generic_uncore_mmio_ops = {
@@ -770,7 +788,7 @@ intel_uncore_generic_init_uncores(enum uncore_access_type type_id, int num_extra
 	uncores = kzalloc_objs(struct intel_uncore_type *,
 			       num_discovered_types[type_id] + num_extra + 1);
 	if (!uncores)
-		return empty_uncore;
+		__unsafe { return __unsafe_forge_single(struct intel_uncore_type **, empty_uncore); }
 
 	for (node = rb_first(&discovery_tables); node; node = rb_next(node)) {
 		type = rb_entry(node, struct intel_uncore_discovery_type, node);

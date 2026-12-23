@@ -29,10 +29,16 @@ const struct nla_policy ethnl_features_get_policy[] = {
 
 static void ethnl_features_to_bitmap32(u32 *dest, netdev_features_t src)
 {
+	u32 *__bidi_indexable dst;
 	unsigned int i;
 
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(u32 *, dest,
+						    ETHTOOL_DEV_FEATURE_WORDS *
+						    sizeof(u32));
+	}
 	for (i = 0; i < ETHTOOL_DEV_FEATURE_WORDS; i++)
-		dest[i] = src >> (32 * i);
+		dst[i] = src >> (32 * i);
 }
 
 static int features_prepare_data(const struct ethnl_req_info *req_base,
@@ -66,18 +72,27 @@ static int features_reply_size(const struct ethnl_req_info *req_base,
 	if (ret < 0)
 		return ret;
 	len += ret;
-	ret = ethnl_bitset32_size(data->wanted, NULL, NETDEV_FEATURE_COUNT,
-				  netdev_features_strings, compact);
+	__unsafe {
+		ret = ethnl_bitset32_size(data->wanted, NULL,
+					  NETDEV_FEATURE_COUNT,
+					  netdev_features_strings, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
-	ret = ethnl_bitset32_size(data->active, NULL, NETDEV_FEATURE_COUNT,
-				  netdev_features_strings, compact);
+	__unsafe {
+		ret = ethnl_bitset32_size(data->active, NULL,
+					  NETDEV_FEATURE_COUNT,
+					  netdev_features_strings, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
-	ret = ethnl_bitset32_size(data->nochange, NULL, NETDEV_FEATURE_COUNT,
-				  netdev_features_strings, compact);
+	__unsafe {
+		ret = ethnl_bitset32_size(data->nochange, NULL,
+					  NETDEV_FEATURE_COUNT,
+					  netdev_features_strings, compact);
+	}
 	if (ret < 0)
 		return ret;
 	len += ret;
@@ -98,19 +113,28 @@ static int features_fill_reply(struct sk_buff *skb,
 				 netdev_features_strings, compact);
 	if (ret < 0)
 		return ret;
-	ret = ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_WANTED, data->wanted,
-				 NULL, NETDEV_FEATURE_COUNT,
-				 netdev_features_strings, compact);
+	__unsafe {
+		ret = ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_WANTED,
+					 data->wanted, NULL,
+					 NETDEV_FEATURE_COUNT,
+					 netdev_features_strings, compact);
+	}
 	if (ret < 0)
 		return ret;
-	ret = ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_ACTIVE, data->active,
-				 NULL, NETDEV_FEATURE_COUNT,
-				 netdev_features_strings, compact);
+	__unsafe {
+		ret = ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_ACTIVE,
+					 data->active, NULL,
+					 NETDEV_FEATURE_COUNT,
+					 netdev_features_strings, compact);
+	}
 	if (ret < 0)
 		return ret;
-	return ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_NOCHANGE,
-				  data->nochange, NULL, NETDEV_FEATURE_COUNT,
-				  netdev_features_strings, compact);
+	__unsafe {
+		return ethnl_put_bitset32(skb, ETHTOOL_A_FEATURES_NOCHANGE,
+					  data->nochange, NULL,
+					  NETDEV_FEATURE_COUNT,
+					  netdev_features_strings, compact);
+	}
 }
 
 const struct ethnl_request_ops ethnl_features_request_ops = {
@@ -136,21 +160,31 @@ const struct nla_policy ethnl_features_set_policy[] = {
 static void ethnl_features_to_bitmap(unsigned long *dest, netdev_features_t val)
 {
 	const unsigned int words = BITS_TO_LONGS(NETDEV_FEATURE_COUNT);
+	unsigned long *__bidi_indexable dst;
 	unsigned int i;
 
+	__unsafe {
+		dst = __unsafe_forge_bidi_indexable(unsigned long *, dest,
+						    words * sizeof(unsigned long));
+	}
 	for (i = 0; i < words; i++)
-		dest[i] = (unsigned long)(val >> (i * BITS_PER_LONG));
+		dst[i] = (unsigned long)(val >> (i * BITS_PER_LONG));
 }
 
 static netdev_features_t ethnl_bitmap_to_features(unsigned long *src)
 {
 	const unsigned int nft_bits = sizeof(netdev_features_t) * BITS_PER_BYTE;
 	const unsigned int words = BITS_TO_LONGS(NETDEV_FEATURE_COUNT);
+	unsigned long *__bidi_indexable s;
 	netdev_features_t ret = 0;
 	unsigned int i;
 
+	__unsafe {
+		s = __unsafe_forge_bidi_indexable(unsigned long *, src,
+						  words * sizeof(unsigned long));
+	}
 	for (i = 0; i < words; i++)
-		ret |= (netdev_features_t)(src[i]) << (i * BITS_PER_LONG);
+		ret |= (netdev_features_t)(s[i]) << (i * BITS_PER_LONG);
 	ret &= ~(netdev_features_t)0 >> (nft_bits - NETDEV_FEATURE_COUNT);
 	return ret;
 }
@@ -162,7 +196,7 @@ static int features_send_reply(struct net_device *dev, struct genl_info *info,
 			       const unsigned long *active_mask, bool compact)
 {
 	struct sk_buff *rskb;
-	void *reply_payload;
+	void *__single reply_payload;
 	int reply_len = 0;
 	int ret;
 
@@ -220,10 +254,17 @@ int ethnl_set_features(struct sk_buff *skb, struct genl_info *info)
 	DECLARE_BITMAP(req_wanted, NETDEV_FEATURE_COUNT);
 	DECLARE_BITMAP(req_mask, NETDEV_FEATURE_COUNT);
 	struct ethnl_req_info req_info = {};
-	struct nlattr **tb = info->attrs;
+	struct nlattr *__single *__bidi_indexable tb;
 	struct net_device *dev;
 	bool mod;
 	int ret;
+
+	__unsafe {
+		tb = __unsafe_forge_bidi_indexable(struct nlattr *__single *,
+						   info->attrs,
+						   ARRAY_SIZE(ethnl_features_set_policy) *
+						   sizeof(struct nlattr *));
+	}
 
 	if (!tb[ETHTOOL_A_FEATURES_WANTED])
 		return -EINVAL;

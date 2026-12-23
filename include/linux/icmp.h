@@ -17,7 +17,7 @@
 #include <uapi/linux/icmp.h>
 #include <uapi/linux/errqueue.h>
 
-static inline struct icmphdr *icmp_hdr(const struct sk_buff *skb)
+__unsafe static inline struct icmphdr *icmp_hdr(const struct sk_buff *skb)
 {
 	return (struct icmphdr *)skb_transport_header(skb);
 }

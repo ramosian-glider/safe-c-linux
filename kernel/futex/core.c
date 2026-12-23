@@ -57,12 +57,25 @@
 
 static u32 __futex_mask __ro_after_init;
 static u32 __futex_shift __ro_after_init;
-static struct futex_hash_bucket **__futex_queues __ro_after_init;
+static struct futex_hash_bucket **__safec_nullable __futex_queues __ro_after_init;
 
+#ifdef __SAFE_C__
+static __always_inline struct futex_hash_bucket *__single *__safec_bidi_indexable
+futex_queues(void)
+{
+	__unsafe {
+		return __unsafe_forge_bidi_indexable(
+			struct futex_hash_bucket *__single *,
+			runtime_const_ptr(__futex_queues),
+			nr_node_ids * sizeof(struct futex_hash_bucket *__single));
+	}
+}
+#else
 static __always_inline struct futex_hash_bucket **futex_queues(void)
 {
 	return runtime_const_ptr(__futex_queues);
 }
+#endif
 
 struct futex_private_hash {
 	int		state;
@@ -139,16 +152,18 @@ static bool futex_private_hash_get(struct futex_private_hash *fph)
 	return futex_ref_get(fph);
 }
 
-void futex_private_hash_put(struct futex_private_hash *fph)
+void futex_private_hash_put(struct futex_private_hash *__safec_nullable fph)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 
 	if (!fph)
 		return;
 
-	mm = fph->mm;
-	if (futex_ref_put(fph))
-		wake_up_var(mm);
+	__unsafe {
+		mm = fph->mm;
+		if (futex_ref_put(fph))
+			wake_up_var(mm);
+	}
 }
 
 static struct futex_hash_bucket *
@@ -156,10 +171,12 @@ __futex_hash_private(union futex_key *key, struct futex_private_hash *fph)
 {
 	u32 hash;
 
-	hash = jhash2((void *)&key->private.address, sizeof(key->private.address) / 4,
-		      key->both.offset);
-
-	return &fph->queues[hash & fph->hash_mask];
+	__unsafe {
+		hash = jhash2((void *)&key->private.address, sizeof(key->private.address) / 4,
+			      key->both.offset);
+		return __unsafe_forge_single(struct futex_hash_bucket *,
+					     &((struct futex_hash_bucket *__unsafe_indexable)fph->queues)[hash & fph->hash_mask]);
+	}
 }
 
 static void futex_rehash_private(struct futex_private_hash *old,
@@ -172,7 +189,10 @@ static void futex_rehash_private(struct futex_private_hash *old,
 	for (i = 0; i < slots; i++) {
 		struct futex_q *this, *tmp;
 
-		hb_old = &old->queues[i];
+		__unsafe {
+			hb_old = __unsafe_forge_single(struct futex_hash_bucket *,
+						       &((struct futex_hash_bucket *__unsafe_indexable)old->queues)[i]);
+		}
 
 		spin_lock(&hb_old->lock);
 		plist_for_each_entry_safe(this, tmp, &hb_old->chain, list) {
@@ -219,7 +239,7 @@ static bool __futex_pivot_hash(struct mm_struct *mm, struct futex_private_hash *
 	 * mmph->hash was assigned. See futex_ref_drop().
 	 */
 	mmph->batches = get_state_synchronize_rcu();
-	kvfree_rcu(fph, rcu);
+	__unsafe { kvfree_rcu(fph, rcu); }
 	return true;
 }
 
@@ -236,7 +256,7 @@ static void futex_pivot_hash(struct mm_struct *mm)
 	}
 }
 
-struct futex_private_hash *futex_private_hash(struct mm_struct *mm)
+struct futex_private_hash *__safec_nullable futex_private_hash(struct mm_struct *mm)
 {
 	/*
 	 * Ideally we don't loop. If there is a replacement in progress
@@ -267,7 +287,7 @@ struct futex_bucket_ref futex_hash(union futex_key *key)
 {
 again:
 	scoped_guard(rcu) {
-		struct futex_private_hash *fph = NULL;
+		struct futex_private_hash *__single fph = NULL;
 		struct futex_hash_bucket *hb;
 
 		hb = __futex_hash(key, NULL, &fph);
@@ -275,7 +295,7 @@ again:
 		if (!fph || futex_private_hash_get(fph))
 			return (struct futex_bucket_ref){ .hb = hb, .fph = fph };
 	}
-	futex_pivot_hash(key->private.mm);
+	__unsafe { futex_pivot_hash(key->private.mm); }
 	goto again;
 }
 
@@ -379,7 +399,7 @@ __futex_hash(union futex_key *key, struct futex_private_hash *fph, struct futex_
 #ifdef CONFIG_FUTEX_PRIVATE_HASH
 	if (node == FUTEX_NO_NODE && futex_key_is_private(key)) {
 		if (!fph)
-			fph = rcu_dereference(key->private.mm->futex.phash.hash);
+			__unsafe { fph = rcu_dereference(key->private.mm->futex.phash.hash); }
 		if (fph && fph->hash_mask) {
 			if (fph_p)
 				*fph_p = fph;
@@ -388,8 +408,10 @@ __futex_hash(union futex_key *key, struct futex_private_hash *fph, struct futex_
 	}
 #endif
 
-	hash = jhash2((u32 *)key, offsetof(typeof(*key), both.offset) / sizeof(u32),
-		      key->both.offset);
+	__unsafe {
+		hash = jhash2((u32 *)key, offsetof(typeof(*key), both.offset) / sizeof(u32),
+			      key->both.offset);
+	}
 
 	if (node == FUTEX_NO_NODE) {
 		/*
@@ -407,7 +429,21 @@ __futex_hash(union futex_key *key, struct futex_private_hash *fph, struct futex_
 		}
 	}
 
+#ifdef __SAFE_C__
+	__unsafe {
+		struct futex_hash_bucket *__bidi_indexable tbl =
+			__unsafe_forge_bidi_indexable(
+				struct futex_hash_bucket *,
+				futex_queues()[node],
+				((size_t)__futex_mask + 1) * sizeof(struct futex_hash_bucket));
+
+		return __unsafe_forge_single(
+			struct futex_hash_bucket *,
+			&tbl[runtime_const_mask_32(hash, __futex_mask)]);
+	}
+#else
 	return &futex_queues()[node][runtime_const_mask_32(hash, __futex_mask)];
+#endif
 }
 
 /**
@@ -420,8 +456,9 @@ __futex_hash(union futex_key *key, struct futex_private_hash *fph, struct futex_
  * Return: Initialized hrtimer_sleeper structure or NULL if no timeout
  *	   value given
  */
-struct hrtimer_sleeper *futex_setup_timer(ktime_t *time, struct hrtimer_sleeper *timeout,
-					  int flags, u64 range_ns)
+struct hrtimer_sleeper *__safec_nullable
+futex_setup_timer(ktime_t *__safec_nullable time, struct hrtimer_sleeper *timeout,
+		  int flags, u64 range_ns)
 {
 	if (!time)
 		return NULL;
@@ -446,7 +483,7 @@ struct hrtimer_sleeper *futex_setup_timer(ktime_t *time, struct hrtimer_sleeper 
  */
 static u64 get_object_id(atomic64_t *object_seq)
 {
-	static atomic64_t last_assigned_seq;
+	__unsafe static atomic64_t last_assigned_seq;
 	u64 old;
 
 	/* Does the object already have a sequence number? */
@@ -516,7 +553,7 @@ int get_futex_key(u32 __user *uaddr, unsigned int flags, union futex_key *key,
 {
 	unsigned long address = (unsigned long)uaddr;
 	struct mm_struct *mm = current->mm;
-	struct page *page;
+	struct page *__single page;
 	struct folio *folio;
 	struct address_space *mapping;
 	int node, err, size, ro = 0;
@@ -545,10 +582,14 @@ int get_futex_key(u32 __user *uaddr, unsigned int flags, union futex_key *key,
 	node = FUTEX_NO_NODE;
 
 	if (flags & FLAGS_NUMA) {
-		u32 __user *naddr = (void *)uaddr + size / 2;
+		u32 __user *naddr;
 
-		if (get_user_inline(node, naddr))
-			return -EFAULT;
+		__unsafe { naddr = __unsafe_forge_single(u32 __user *, (unsigned long)uaddr + size / 2); }
+
+		__unsafe {
+			if (get_user_inline(node, naddr))
+				return -EFAULT;
+		}
 
 		if ((node != FUTEX_NO_NODE) &&
 		    ((unsigned int)node >= MAX_NUMNODES || !node_possible(node)))
@@ -556,19 +597,24 @@ int get_futex_key(u32 __user *uaddr, unsigned int flags, union futex_key *key,
 	}
 
 	if (node == FUTEX_NO_NODE && (flags & FLAGS_MPOL)) {
-		node = futex_mpol(mm, address);
+		if (mm)
+			node = futex_mpol(mm, address);
 		node_updated = true;
 	}
 
 	if (flags & FLAGS_NUMA) {
-		u32 __user *naddr = (void *)uaddr + size / 2;
+		u32 __user *naddr;
+
+		__unsafe { naddr = __unsafe_forge_single(u32 __user *, (unsigned long)uaddr + size / 2); }
 
 		if (node == FUTEX_NO_NODE) {
 			node = numa_node_id();
 			node_updated = true;
 		}
-		if (node_updated && put_user_inline(node, naddr))
-			return -EFAULT;
+		__unsafe {
+			if (node_updated && put_user_inline(node, naddr))
+				return -EFAULT;
+		}
 	}
 
 	key->both.node = node;
@@ -587,12 +633,14 @@ int get_futex_key(u32 __user *uaddr, unsigned int flags, union futex_key *key,
 		 * there is only one address space, the address is a unique key
 		 * on its own.
 		 */
-		if (IS_ENABLED(CONFIG_MMU))
-			key->private.mm = mm;
-		else
-			key->private.mm = NULL;
+		__unsafe {
+			if (IS_ENABLED(CONFIG_MMU))
+				key->private.mm = mm;
+			else
+				key->private.mm = NULL;
 
-		key->private.address = address;
+			key->private.address = address;
+		}
 		return 0;
 	}
 
@@ -601,14 +649,16 @@ again:
 	if (unlikely(should_fail_futex(true)))
 		return -EFAULT;
 
-	err = get_user_pages_fast(address, 1, FOLL_WRITE, &page);
-	/*
-	 * If write access is not required (eg. FUTEX_WAIT), try
-	 * and get read-only access.
-	 */
-	if (err == -EFAULT && rw == FUTEX_READ) {
-		err = get_user_pages_fast(address, 1, 0, &page);
-		ro = 1;
+	__unsafe {
+		err = get_user_pages_fast(address, 1, FOLL_WRITE, (struct page *__single *__single)&page);
+		/*
+		 * If write access is not required (eg. FUTEX_WAIT), try
+		 * and get read-only access.
+		 */
+		if (err == -EFAULT && rw == FUTEX_READ) {
+			err = get_user_pages_fast(address, 1, 0, (struct page *__single *__single)&page);
+			ro = 1;
+		}
 	}
 	if (err < 0)
 		return err;
@@ -633,7 +683,7 @@ again:
 	 * index of the page determines the key.
 	 */
 	folio = page_folio(page);
-	mapping = READ_ONCE(folio->mapping);
+	__unsafe { mapping = READ_ONCE(folio->mapping); }
 
 	/*
 	 * If folio->mapping is NULL, then it cannot be an anonymous
@@ -659,7 +709,7 @@ again:
 		 * will prevent unexpected transitions.
 		 */
 		folio_lock(folio);
-		shmem_swizzled = folio_test_swapcache(folio) || folio->mapping;
+		__unsafe { shmem_swizzled = folio_test_swapcache(folio) || folio->mapping; }
 		folio_unlock(folio);
 		folio_put(folio);
 
@@ -690,8 +740,10 @@ again:
 		}
 
 		key->both.offset |= FUT_OFF_MMSHARED;
-		key->private.mm_seq = get_object_id(&mm->futex.unique_id);
-		key->private.address = address;
+		__unsafe {
+			key->private.mm_seq = get_object_id(&mm->futex.unique_id);
+			key->private.address = address;
+		}
 
 	} else {
 		struct inode *inode;
@@ -709,7 +761,10 @@ again:
 		 */
 		rcu_read_lock();
 
-		if (READ_ONCE(folio->mapping) != mapping) {
+		struct address_space *__safec_nullable cur_mapping;
+
+		__unsafe { cur_mapping = READ_ONCE(folio->mapping); }
+		if (cur_mapping != mapping) {
 			rcu_read_unlock();
 			folio_put(folio);
 
@@ -752,9 +807,13 @@ int fault_in_user_writeable(u32 __user *uaddr)
 	struct mm_struct *mm = current->mm;
 	int ret;
 
+	if (!mm)
+		return -EFAULT;
 	mmap_read_lock(mm);
-	ret = fixup_user_fault(mm, (unsigned long)uaddr,
-			       FAULT_FLAG_WRITE, NULL);
+	__unsafe {
+		ret = fixup_user_fault(mm, (unsigned long)uaddr,
+				       FAULT_FLAG_WRITE, NULL);
+	}
 	mmap_read_unlock(mm);
 
 	return ret < 0 ? ret : 0;
@@ -792,7 +851,7 @@ void wait_for_owner_exiting(int ret, struct task_struct *exiting)
 		return;
 	}
 
-	if (WARN_ON_ONCE(ret == -EBUSY && !exiting))
+	if (!exiting)
 		return;
 
 	mutex_lock(&exiting->futex.exit_mutex);
@@ -939,6 +998,8 @@ void futex_q_lockptr_lock(struct futex_q *q)
 	guard(rcu)();
 retry:
 	lock_ptr = READ_ONCE(q->lock_ptr);
+	if (WARN_ON_ONCE(!lock_ptr))
+		return;
 	spin_lock(lock_ptr);
 
 	if (unlikely(lock_ptr != q->lock_ptr)) {
@@ -1136,7 +1197,7 @@ static inline int fetch_robust_entry(struct robust_list __user **entry,
 	if (get_user(uentry, (unsigned long __user *)head))
 		return -EFAULT;
 
-	*entry = (void __user *)(uentry & ~FUTEX_ROBUST_MOD_MASK);
+	__unsafe { *entry = __unsafe_forge_single(struct robust_list __user *, uentry & ~FUTEX_ROBUST_MOD_MASK); }
 	*mod = uentry & FUTEX_ROBUST_MOD_MASK;
 
 	return 0;
@@ -1150,11 +1211,14 @@ static inline int fetch_robust_entry(struct robust_list __user **entry,
  */
 static void exit_robust_list(struct task_struct *curr)
 {
-	struct robust_list_head __user *head = curr->futex.robust_list;
+	struct robust_list_head __user *__safec_nullable head = curr->futex.robust_list;
 	unsigned int limit = ROBUST_LIST_LIMIT, cur_mod, next_mod, pend_mod;
-	struct robust_list __user *entry, *next_entry, *pending;
+	struct robust_list __user *__single entry, *__single __safec_nullable next_entry, *__single pending;
 	unsigned long futex_offset;
 	int rc;
+
+	if (!head)
+		return;
 
 	/*
 	 * Fetch the list head (which was registered earlier, via
@@ -1180,14 +1244,16 @@ static void exit_robust_list(struct task_struct *curr)
 		 * Fetch the next entry in the list before calling
 		 * handle_futex_death:
 		 */
-		rc = fetch_robust_entry(&next_entry, &entry->next, &next_mod);
+		__unsafe { rc = fetch_robust_entry(&next_entry, &entry->next, &next_mod); }
 		/*
 		 * A pending lock might already be on the list, so
 		 * don't process it twice:
 		 */
 		if (entry != pending) {
-			if (handle_futex_death((void __user *)entry + futex_offset,
-						curr, cur_mod, HANDLE_DEATH_LIST))
+			u32 __user *uaddr;
+
+			__unsafe { uaddr = __unsafe_forge_single(u32 __user *, (unsigned long)entry + futex_offset); }
+			if (handle_futex_death(uaddr, curr, cur_mod, HANDLE_DEATH_LIST))
 				return;
 		}
 		if (rc)
@@ -1204,8 +1270,10 @@ static void exit_robust_list(struct task_struct *curr)
 	}
 
 	if (pending) {
-		handle_futex_death((void __user *)pending + futex_offset,
-				   curr, pend_mod, HANDLE_DEATH_PENDING);
+		u32 __user *uaddr;
+
+		__unsafe { uaddr = __unsafe_forge_single(u32 __user *, (unsigned long)pending + futex_offset); }
+		handle_futex_death(uaddr, curr, pend_mod, HANDLE_DEATH_PENDING);
 	}
 }
 
@@ -1225,8 +1293,10 @@ static bool robust_list_clear_pending(unsigned long __user *pop)
 	 * task exits.  Better a few stale futexes than corrupted memory. But
 	 * that's mostly an academic exercise.
 	 */
-	if (pop == (unsigned long __user *)&head->list_op_pending)
-		current->futex.robust_list = NULL;
+	__unsafe {
+		if (pop == (unsigned long __user *)&head->list_op_pending)
+			current->futex.robust_list = NULL;
+	}
 	return false;
 }
 
@@ -1366,7 +1436,7 @@ static void exit_pi_state_list(struct task_struct *curr)
 	 * on the mutex.
 	 */
 	WARN_ON(curr != current);
-	guard(private_hash)(current->mm);
+	__unsafe { guard(private_hash)(current->mm); }
 	/*
 	 * We are a ZOMBIE and nobody can enqueue itself on
 	 * pi_state_list anymore, but we have to be careful
@@ -1443,9 +1513,9 @@ bool futex_robust_list_clear_pending(void __user *pop, unsigned int flags)
 		return false;
 
 	if (IS_ENABLED(CONFIG_64BIT) && size32bit)
-		return compat_robust_list_clear_pending(pop);
+		__unsafe { return compat_robust_list_clear_pending(pop); }
 
-	return robust_list_clear_pending(pop);
+	__unsafe { return robust_list_clear_pending(pop); }
 }
 
 #ifdef CONFIG_FUTEX_ROBUST_UNLOCK
@@ -1617,7 +1687,9 @@ static void futex_ref_rcu(struct rcu_head *head);
 
 static void __futex_ref_atomic_begin(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 
 	/*
 	 * The counter we're about to switch to must have fully switched;
@@ -1639,7 +1711,9 @@ static void __futex_ref_atomic_begin(struct futex_private_hash *fph)
 
 static void __futex_ref_atomic_end(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 	unsigned int count = 0;
 	long ret;
 	int cpu;
@@ -1673,7 +1747,7 @@ static void __futex_ref_atomic_end(struct futex_private_hash *fph)
 	 */
 	ret = atomic_long_add_return(count - LONG_MAX - 1, &mm->futex.phash.atomic);
 	if (!ret)
-		wake_up_var(mm);
+		__unsafe { wake_up_var(mm); }
 
 	WARN_ON_ONCE(ret < 0);
 	mmput_async(mm);
@@ -1682,8 +1756,10 @@ static void __futex_ref_atomic_end(struct futex_private_hash *fph)
 static void futex_ref_rcu(struct rcu_head *head)
 {
 	struct mm_struct *mm = container_of(head, struct mm_struct, futex.phash.rcu);
-	struct futex_private_hash *fph = rcu_dereference_raw(mm->futex.phash.hash);
+	struct futex_private_hash *__safec_nullable fph = rcu_dereference_raw(mm->futex.phash.hash);
 
+	if (!fph)
+		return;
 	if (fph->state == FR_PERCPU) {
 		/*
 		 * Per this extra grace-period, everybody must now observe
@@ -1706,7 +1782,9 @@ static void futex_ref_rcu(struct rcu_head *head)
  */
 static void futex_ref_drop(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 
 	/*
 	 * Can only transition the current fph;
@@ -1752,7 +1830,9 @@ static void futex_ref_drop(struct futex_private_hash *fph)
 
 static bool futex_ref_get(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 
 	guard(preempt)();
 
@@ -1766,12 +1846,14 @@ static bool futex_ref_get(struct futex_private_hash *fph)
 
 static bool futex_ref_put(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 
 	guard(preempt)();
 
 	if (READ_ONCE(fph->state) == FR_PERCPU) {
-		__this_cpu_dec(*mm->futex.phash.ref);
+		__unsafe { __this_cpu_dec(*mm->futex.phash.ref); }
 		return false;
 	}
 
@@ -1780,7 +1862,9 @@ static bool futex_ref_put(struct futex_private_hash *fph)
 
 static bool futex_ref_is_dead(struct futex_private_hash *fph)
 {
-	struct mm_struct *mm = fph->mm;
+	struct mm_struct *__single mm;
+
+	__unsafe { mm = fph->mm; }
 
 	guard(rcu)();
 
@@ -1793,7 +1877,7 @@ static bool futex_ref_is_dead(struct futex_private_hash *fph)
 static void futex_hash_init_mm(struct futex_mm_data *fd)
 {
 	memset(&fd->phash, 0, sizeof(fd->phash));
-	mutex_init(&fd->phash.lock);
+	__unsafe { mutex_init(&fd->phash.lock); }
 	fd->phash.batches = get_state_synchronize_rcu();
 }
 
@@ -1818,6 +1902,8 @@ static bool futex_pivot_pending(struct mm_struct *mm)
 		return true;
 
 	fph = rcu_dereference_raw(mmph->hash);
+	if (!fph)
+		return true;
 	return futex_ref_is_dead(fph);
 }
 
@@ -1858,6 +1944,8 @@ static int futex_hash_allocate(unsigned int hash_slots, unsigned int flags)
 	/*
 	 * Once we've disabled the global hash there is no way back.
 	 */
+	if (!mm)
+		return -EINVAL;
 	scoped_guard(rcu) {
 		fph = rcu_dereference(mm->futex.phash.hash);
 		if (fph && !fph->hash_mask) {
@@ -1882,18 +1970,25 @@ static int futex_hash_allocate(unsigned int hash_slots, unsigned int flags)
 			free_percpu(ref);
 	}
 
-	fph = kvzalloc_flex(*fph, queues, hash_slots,
-			    GFP_KERNEL_ACCOUNT | __GFP_NOWARN);
+	__unsafe {
+		fph = kvzalloc_flex(*fph, queues, hash_slots,
+				    GFP_KERNEL_ACCOUNT | __GFP_NOWARN);
+	}
 	if (!fph)
 		return -ENOMEM;
 
 	fph->hash_mask = hash_slots ? hash_slots - 1 : 0;
 	fph->custom = custom;
-	fph->mm = mm;
+	__unsafe { fph->mm = mm; }
 
 	for (i = 0; i < hash_slots; i++)
-		futex_hash_bucket_init(&fph->queues[i]);
+		__unsafe {
+			futex_hash_bucket_init(__unsafe_forge_single(
+				struct futex_hash_bucket *,
+				&((struct futex_hash_bucket *__unsafe_indexable)fph->queues)[i]));
+		}
 
+again:
 	if (custom) {
 		struct wait_bit_queue_entry __wbq_entry;
 		struct wait_queue_head *__wq_head;
@@ -1901,9 +1996,10 @@ static int futex_hash_allocate(unsigned int hash_slots, unsigned int flags)
 		/*
 		 * Only let prctl() wait / retry; don't unduly delay clone().
 		 */
-again:
-		__wq_head = __var_waitqueue(mm);
-		init_wait_var_entry(&__wbq_entry, mm, 0);
+		__unsafe {
+			__wq_head = __var_waitqueue(mm);
+			init_wait_var_entry(&__wbq_entry, mm, 0);
+		}
 		__wbq_entry.wq_entry.func = woken_wake_bit_function;
 		add_wait_queue(__wq_head, &__wbq_entry.wq_entry);
 
@@ -2111,7 +2207,7 @@ static int __init futex_init(void)
 	order = get_order(size);
 
 	__futex_queues = kzalloc_objs(*__futex_queues, nr_node_ids);
-	kmemleak_not_leak(__futex_queues);
+	__unsafe { kmemleak_not_leak(__futex_queues); }
 
 	runtime_const_init(shift, __futex_shift);
 	runtime_const_init(mask,  __futex_mask);
@@ -2122,24 +2218,32 @@ static int __init futex_init(void)
 	BUG_ON(!futex_queues());
 
 	for_each_node(n) {
-		struct futex_hash_bucket *table;
+		struct futex_hash_bucket *__unsafe_indexable table;
 
-		if (order > MAX_PAGE_ORDER)
-			table = vmalloc_huge_node(size, GFP_KERNEL, n);
-		else
-			table = alloc_pages_exact_nid(n, size, GFP_KERNEL);
+		__unsafe {
+			if (order > MAX_PAGE_ORDER)
+				table = vmalloc_huge_node(size, GFP_KERNEL, n);
+			else
+				table = alloc_pages_exact_nid(n, size, GFP_KERNEL);
+		}
 
 		BUG_ON(!table);
 
 		for (i = 0; i < hashsize; i++)
-			futex_hash_bucket_init(&table[i]);
+			__unsafe { futex_hash_bucket_init(__unsafe_forge_single(struct futex_hash_bucket *, &table[i])); }
 
+#ifdef __SAFE_C__
+		__unsafe { futex_queues()[n] = __unsafe_forge_single(struct futex_hash_bucket *, table); }
+#else
 		futex_queues()[n] = table;
+#endif
 	}
 
-	pr_info("futex hash table entries: %lu (%lu bytes on %d NUMA nodes, total %lu KiB, %s).\n",
-		hashsize, size, num_possible_nodes(), size * num_possible_nodes() / 1024,
-		order > MAX_PAGE_ORDER ? "vmalloc" : "linear");
+	__unsafe {
+		pr_info("futex hash table entries: %lu (%lu bytes on %d NUMA nodes, total %lu KiB, %s).\n",
+			hashsize, size, num_possible_nodes(), size * num_possible_nodes() / 1024,
+			order > MAX_PAGE_ORDER ? "vmalloc" : "linear");
+	}
 	return 0;
 }
 core_initcall(futex_init);

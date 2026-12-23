@@ -50,8 +50,12 @@
  */
 static int sockstat_seq_show(struct seq_file *seq, void *v)
 {
-	struct net *net = seq->private;
+	struct net *__single net;
 	int orphans, sockets;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	orphans = tcp_orphan_count_sum();
 	sockets = proto_sockets_allocated_sum_positive(&tcp_prot);
@@ -118,7 +122,7 @@ static const struct snmp_mib snmp4_ipextstats_list[] = {
 };
 
 static const struct {
-	const char *name;
+	const char *__safec_nullable name;
 	int index;
 } icmpmibmap[] = {
 	{ "DestUnreachs", ICMP_DEST_UNREACH },
@@ -304,17 +308,20 @@ static const struct snmp_mib snmp4_net_list[] = {
 	SNMP_MIB_ITEM("TCPAODroppedIcmps", LINUX_MIB_TCPAODROPPEDICMPS),
 };
 
-static void icmpmsg_put_line(struct seq_file *seq, unsigned long *vals,
-			     unsigned short *type, int count)
+static void icmpmsg_put_line(struct seq_file *seq,
+			     unsigned long *__bidi_indexable vals,
+			     unsigned short *__bidi_indexable type, int count)
 {
 	int j;
 
 	if (count) {
 		seq_puts(seq, "\nIcmpMsg:");
 		for (j = 0; j < count; ++j)
-			seq_printf(seq, " %sType%u",
-				type[j] & 0x100 ? "Out" : "In",
-				type[j] & 0xff);
+			__unsafe {
+				seq_printf(seq, " %sType%u",
+					type[j] & 0x100 ? "Out" : "In",
+					type[j] & 0xff);
+			}
 		seq_puts(seq, "\nIcmpMsg:");
 		for (j = 0; j < count; ++j)
 			seq_printf(seq, " %lu", vals[j]);
@@ -328,7 +335,11 @@ static void icmpmsg_put(struct seq_file *seq)
 	int i, count;
 	unsigned short type[PERLINE];
 	unsigned long vals[PERLINE], val;
-	struct net *net = seq->private;
+	struct net *__single net;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	count = 0;
 	for (i = 0; i < ICMPMSG_MIB_MAX; i++) {
@@ -350,8 +361,13 @@ static void icmpmsg_put(struct seq_file *seq)
 static void icmp_put(struct seq_file *seq)
 {
 	int i;
-	struct net *net = seq->private;
-	atomic_long_t *ptr = net->mib.icmpmsg_statistics->mibs;
+	struct net *__single net;
+	atomic_long_t *ptr;
+
+	__unsafe {
+		net = seq->private;
+	}
+	ptr = net->mib.icmpmsg_statistics->mibs;
 
 	seq_puts(seq, "\nIcmp: InMsgs InErrors InCsumErrors");
 	for (i = 0; icmpmibmap[i].name; i++)
@@ -383,8 +399,12 @@ static int snmp_seq_show_ipstats(struct seq_file *seq, void *v)
 {
 	const int cnt = ARRAY_SIZE(snmp4_ipstats_list);
 	u64 buff64[ARRAY_SIZE(snmp4_ipstats_list)];
-	struct net *net = seq->private;
+	struct net *__single net;
 	int i;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	memset(buff64, 0, sizeof(buff64));
 
@@ -411,8 +431,12 @@ static int snmp_seq_show_tcp_udp(struct seq_file *seq, void *v)
 	const int udp_cnt = ARRAY_SIZE(snmp4_udp_list);
 	const int tcp_cnt = ARRAY_SIZE(snmp4_tcp_list);
 	unsigned long buff[TCPUDP_MIB_MAX];
-	struct net *net = seq->private;
+	struct net *__single net;
 	int i;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	memset(buff, 0, tcp_cnt * sizeof(unsigned long));
 
@@ -467,9 +491,13 @@ static int netstat_seq_show(struct seq_file *seq, void *v)
 {
 	const int ip_cnt = ARRAY_SIZE(snmp4_ipextstats_list);
 	const int tcp_cnt = ARRAY_SIZE(snmp4_net_list);
-	struct net *net = seq->private;
+	struct net *__single net;
 	unsigned long *buff;
 	int i;
+
+	__unsafe {
+		net = seq->private;
+	}
 
 	seq_puts(seq, "TcpExt:");
 	for (i = 0; i < tcp_cnt; i++)
@@ -495,7 +523,12 @@ static int netstat_seq_show(struct seq_file *seq, void *v)
 
 	seq_puts(seq, "\nIpExt:");
 	if (buff) {
-		u64 *buff64 = (u64 *)buff;
+		u64 *__bidi_indexable buff64;
+
+		__unsafe {
+			buff64 = __unsafe_forge_bidi_indexable(u64 *, buff,
+							       ip_cnt * sizeof(u64));
+		}
 
 		memset(buff64, 0, ip_cnt * sizeof(u64));
 		snmp_get_cpu_field64_batch_cnt(buff64, snmp4_ipextstats_list, ip_cnt,
@@ -518,15 +551,17 @@ static int netstat_seq_show(struct seq_file *seq, void *v)
 
 static __net_init int ip_proc_init_net(struct net *net)
 {
-	if (!proc_create_net_single("sockstat", 0444, net->proc_net,
-			sockstat_seq_show, NULL))
-		goto out_sockstat;
-	if (!proc_create_net_single("netstat", 0444, net->proc_net,
-			netstat_seq_show, NULL))
-		goto out_netstat;
-	if (!proc_create_net_single("snmp", 0444, net->proc_net, snmp_seq_show,
-			NULL))
-		goto out_snmp;
+	__unsafe {
+		if (!proc_create_net_single("sockstat", 0444, net->proc_net,
+				sockstat_seq_show, NULL))
+			goto out_sockstat;
+		if (!proc_create_net_single("netstat", 0444, net->proc_net,
+				netstat_seq_show, NULL))
+			goto out_netstat;
+		if (!proc_create_net_single("snmp", 0444, net->proc_net,
+				snmp_seq_show, NULL))
+			goto out_snmp;
+	}
 
 	return 0;
 

@@ -8,7 +8,7 @@
 #include <net/tcp.h>
 
 static int ip_metrics_convert(struct nlattr *fc_mx,
-			      int fc_mx_len, u32 *metrics,
+			      int fc_mx_len, u32 *__bidi_indexable metrics,
 			      struct netlink_ext_ack *extack)
 {
 	bool ecn_ca = false;
@@ -31,7 +31,9 @@ static int ip_metrics_convert(struct nlattr *fc_mx,
 			char tmp[TCP_CA_NAME_MAX];
 
 			nla_strscpy(tmp, nla, sizeof(tmp));
-			val = tcp_ca_get_key_by_name(tmp, &ecn_ca);
+			__unsafe {
+				val = tcp_ca_get_key_by_name(tmp, &ecn_ca);
+			}
 			if (val == TCP_CA_UNSPEC) {
 				NL_SET_ERR_MSG(extack, "Unknown tcp congestion algorithm");
 				return -EINVAL;
@@ -68,19 +70,25 @@ static int ip_metrics_convert(struct nlattr *fc_mx,
 	return 0;
 }
 
-struct dst_metrics *ip_fib_metrics_init(struct nlattr *fc_mx,
+struct dst_metrics *ip_fib_metrics_init(struct nlattr *__safec_nullable fc_mx,
 					int fc_mx_len,
 					struct netlink_ext_ack *extack)
 {
-	struct dst_metrics *fib_metrics;
+	struct dst_metrics *__single fib_metrics;
 	int err;
 
 	if (!fc_mx)
-		return (struct dst_metrics *)&dst_default_metrics;
+		__unsafe {
+			return (struct dst_metrics *)&dst_default_metrics;
+		}
 
-	fib_metrics = kzalloc_obj(*fib_metrics);
+	__unsafe {
+		fib_metrics = kzalloc_obj(*fib_metrics);
+	}
 	if (unlikely(!fib_metrics))
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	err = ip_metrics_convert(fc_mx, fc_mx_len, fib_metrics->metrics,
 				 extack);
@@ -88,7 +96,9 @@ struct dst_metrics *ip_fib_metrics_init(struct nlattr *fc_mx,
 		refcount_set(&fib_metrics->refcnt, 1);
 	} else {
 		kfree(fib_metrics);
-		fib_metrics = ERR_PTR(err);
+		__unsafe {
+			fib_metrics = ERR_PTR(err);
+		}
 	}
 
 	return fib_metrics;

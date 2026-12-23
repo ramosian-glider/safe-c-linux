@@ -274,12 +274,12 @@ struct dqstats {
 
 __unsafe extern struct dqstats dqstats;
 
-static inline void dqstats_inc(unsigned int type)
+__unsafe static inline void dqstats_inc(unsigned int type)
 {
 	percpu_counter_inc(&dqstats.counter[type]);
 }
 
-static inline void dqstats_dec(unsigned int type)
+__unsafe static inline void dqstats_dec(unsigned int type)
 {
 	percpu_counter_dec(&dqstats.counter[type]);
 }

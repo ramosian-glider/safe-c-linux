@@ -153,7 +153,7 @@ void __bpf_local_storage_insert_cache(struct bpf_local_storage *local_storage,
 				      struct bpf_local_storage_map *smap,
 				      struct bpf_local_storage_elem *selem);
 /* If cacheit_lockit is false, this lookup function is lockless */
-static inline struct bpf_local_storage_data *
+static inline struct bpf_local_storage_data *__safec_nullable
 bpf_local_storage_lookup(struct bpf_local_storage *local_storage,
 			 struct bpf_local_storage_map *smap,
 			 bool cacheit_lockit)

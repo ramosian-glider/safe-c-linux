@@ -57,7 +57,7 @@
 #ifndef CONFIG_TINY_RCU
 module_param(rcu_expedited, int, 0444);
 module_param(rcu_normal, int, 0444);
-static int rcu_normal_after_boot = IS_ENABLED(CONFIG_PREEMPT_RT);
+__unsafe static int rcu_normal_after_boot = IS_ENABLED(CONFIG_PREEMPT_RT);
 #if !defined(CONFIG_PREEMPT_RT) || defined(CONFIG_NO_HZ_FULL)
 module_param(rcu_normal_after_boot, int, 0444);
 #endif
@@ -145,7 +145,7 @@ bool rcu_gp_is_normal(void)
 }
 EXPORT_SYMBOL_GPL(rcu_gp_is_normal);
 
-static atomic_t rcu_async_hurry_nesting = ATOMIC_INIT(1);
+__unsafe static atomic_t rcu_async_hurry_nesting = ATOMIC_INIT(1);
 /*
  * Should call_rcu() callbacks be processed with urgency or are
  * they OK being executed with arbitrary delays?
@@ -183,7 +183,7 @@ void rcu_async_relax(void)
 }
 EXPORT_SYMBOL_GPL(rcu_async_relax);
 
-static atomic_t rcu_expedited_nesting = ATOMIC_INIT(1);
+__unsafe static atomic_t rcu_expedited_nesting = ATOMIC_INIT(1);
 /*
  * Should normal grace-period primitives be expedited?  Intended for
  * use within RCU.  Note that this function takes the rcu_expedited
@@ -225,7 +225,7 @@ void rcu_unexpedite_gp(void)
 }
 EXPORT_SYMBOL_GPL(rcu_unexpedite_gp);
 
-static bool rcu_boot_ended __read_mostly;
+__unsafe static bool rcu_boot_ended __read_mostly;
 
 /*
  * Inform RCU of the end of the in-kernel boot sequence.

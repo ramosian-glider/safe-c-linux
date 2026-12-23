@@ -92,8 +92,8 @@
 #include <linux/hash.h>
 #endif
 
-static struct kmem_cache *jbd2_revoke_record_cache;
-static struct kmem_cache *jbd2_revoke_table_cache;
+static struct kmem_cache *__safec_nullable jbd2_revoke_record_cache;
+static struct kmem_cache *__safec_nullable jbd2_revoke_table_cache;
 
 /* Each revoke record represents one single revoked block.  During
    journal replay, this involves recording the transaction ID of the
@@ -133,22 +133,38 @@ static inline int hash(journal_t *journal, unsigned long long block)
 	return hash_64(block, journal->j_revoke->hash_shift);
 }
 
+__unsafe static inline struct list_head *__bidi_indexable
+revoke_hash_list(struct jbd2_revoke_table_s *table, int idx)
+{
+	return &__unsafe_forge_bidi_indexable(struct list_head *,
+			table->hash_table,
+			(size_t)table->hash_size * sizeof(*table->hash_table))[idx];
+}
+
 static int insert_revoke_hash(journal_t *journal, unsigned long long blocknr,
 			      tid_t seq)
 {
 	struct list_head *hash_list;
 	struct jbd2_revoke_record_s *record;
 	gfp_t gfp_mask = GFP_NOFS;
+	int idx;
 
 	if (journal_oom_retry)
 		gfp_mask |= __GFP_NOFAIL;
-	record = kmem_cache_alloc(jbd2_revoke_record_cache, gfp_mask);
+	__unsafe {
+		record = __unsafe_forge_single(struct jbd2_revoke_record_s *,
+				kmem_cache_alloc(jbd2_revoke_record_cache,
+						 gfp_mask));
+	}
 	if (!record)
 		return -ENOMEM;
 
 	record->sequence = seq;
 	record->blocknr = blocknr;
-	hash_list = &journal->j_revoke->hash_table[hash(journal, blocknr)];
+	idx = hash(journal, blocknr);
+	__unsafe {
+		hash_list = revoke_hash_list(journal->j_revoke, idx);
+	}
 	spin_lock(&journal->j_revoke_lock);
 	list_add(&record->hash, hash_list);
 	spin_unlock(&journal->j_revoke_lock);
@@ -162,31 +178,45 @@ static struct jbd2_revoke_record_s *find_revoke_record(journal_t *journal,
 {
 	struct list_head *hash_list;
 	struct jbd2_revoke_record_s *record;
+	int idx = hash(journal, blocknr);
 
-	hash_list = &journal->j_revoke->hash_table[hash(journal, blocknr)];
+	__unsafe {
+		hash_list = revoke_hash_list(journal->j_revoke, idx);
+	}
 
 	spin_lock(&journal->j_revoke_lock);
-	record = (struct jbd2_revoke_record_s *) hash_list->next;
+	__unsafe {
+		record = __unsafe_forge_single(struct jbd2_revoke_record_s *,
+					       hash_list->next);
+	}
 	while (&(record->hash) != hash_list) {
 		if (record->blocknr == blocknr) {
 			spin_unlock(&journal->j_revoke_lock);
 			return record;
 		}
-		record = (struct jbd2_revoke_record_s *) record->hash.next;
+		__unsafe {
+			record = __unsafe_forge_single(
+				struct jbd2_revoke_record_s *,
+				record->hash.next);
+		}
 	}
 	spin_unlock(&journal->j_revoke_lock);
-	return NULL;
+	__unsafe {
+		return NULL;
+	}
 }
 
 void jbd2_journal_destroy_revoke_record_cache(void)
 {
-	kmem_cache_destroy(jbd2_revoke_record_cache);
+	if (jbd2_revoke_record_cache)
+		kmem_cache_destroy(jbd2_revoke_record_cache);
 	jbd2_revoke_record_cache = NULL;
 }
 
 void jbd2_journal_destroy_revoke_table_cache(void)
 {
-	kmem_cache_destroy(jbd2_revoke_table_cache);
+	if (jbd2_revoke_table_cache)
+		kmem_cache_destroy(jbd2_revoke_table_cache);
 	jbd2_revoke_table_cache = NULL;
 }
 
@@ -215,13 +245,14 @@ int __init jbd2_journal_init_revoke_table_cache(void)
 	return 0;
 }
 
-struct jbd2_revoke_table_s *jbd2_journal_init_revoke_table(int hash_size)
+__unsafe struct jbd2_revoke_table_s *jbd2_journal_init_revoke_table(int hash_size)
 {
 	int shift = 0;
 	int tmp = hash_size;
 	struct jbd2_revoke_table_s *table;
 
-	table = kmem_cache_alloc(jbd2_revoke_table_cache, GFP_KERNEL);
+	table = __unsafe_forge_single(struct jbd2_revoke_table_s *,
+			kmem_cache_alloc(jbd2_revoke_table_cache, GFP_KERNEL));
 	if (!table)
 		goto out;
 
@@ -239,19 +270,19 @@ struct jbd2_revoke_table_s *jbd2_journal_init_revoke_table(int hash_size)
 	}
 
 	for (tmp = 0; tmp < hash_size; tmp++)
-		INIT_LIST_HEAD(&table->hash_table[tmp]);
+		INIT_LIST_HEAD(revoke_hash_list(table, tmp));
 
 out:
 	return table;
 }
 
-void jbd2_journal_destroy_revoke_table(struct jbd2_revoke_table_s *table)
+__unsafe void jbd2_journal_destroy_revoke_table(struct jbd2_revoke_table_s *table)
 {
 	int i;
 	struct list_head *hash_list;
 
 	for (i = 0; i < table->hash_size; i++) {
-		hash_list = &table->hash_table[i];
+		hash_list = revoke_hash_list(table, i);
 		J_ASSERT(list_empty(hash_list));
 	}
 
@@ -262,7 +293,16 @@ void jbd2_journal_destroy_revoke_table(struct jbd2_revoke_table_s *table)
 /* Initialise the revoke table for a given journal to a given size. */
 int jbd2_journal_init_revoke(journal_t *journal, int hash_size)
 {
-	J_ASSERT(journal->j_revoke_table[0] == NULL);
+	{
+#ifdef __SAFE_C__
+		struct jbd2_revoke_table_s *__safec_nullable t0;
+
+		__unsafe { t0 = journal->j_revoke_table[0]; }
+		J_ASSERT(t0 == NULL);
+#else
+		J_ASSERT(journal->j_revoke_table[0] == NULL);
+#endif
+	}
 	J_ASSERT(is_power_of_2(hash_size));
 
 	journal->j_revoke_table[0] = jbd2_journal_init_revoke_table(hash_size);
@@ -281,7 +321,9 @@ int jbd2_journal_init_revoke(journal_t *journal, int hash_size)
 
 fail1:
 	jbd2_journal_destroy_revoke_table(journal->j_revoke_table[0]);
-	journal->j_revoke_table[0] = NULL;
+	__unsafe {
+		journal->j_revoke_table[0] = NULL;
+	}
 fail0:
 	return -ENOMEM;
 }
@@ -289,7 +331,9 @@ fail0:
 /* Destroy a journal's revoke table.  The table must already be empty! */
 void jbd2_journal_destroy_revoke(journal_t *journal)
 {
-	journal->j_revoke = NULL;
+	__unsafe {
+		journal->j_revoke = NULL;
+	}
 	if (journal->j_revoke_table[0])
 		jbd2_journal_destroy_revoke_table(journal->j_revoke_table[0]);
 	if (journal->j_revoke_table[1])
@@ -335,7 +379,9 @@ int jbd2_journal_revoke(handle_t *handle, unsigned long long blocknr,
 	if (bh_in)
 		BUFFER_TRACE(bh_in, "enter");
 
-	journal = handle->h_transaction->t_journal;
+	__unsafe {
+		journal = handle->h_transaction->t_journal;
+	}
 	if (!jbd2_journal_set_features(journal, 0, 0, JBD2_FEATURE_INCOMPAT_REVOKE)){
 		J_ASSERT (!"Cannot set revoke feature!");
 		return -EINVAL;
@@ -401,8 +447,10 @@ int jbd2_journal_revoke(handle_t *handle, unsigned long long blocknr,
 	handle->h_revoke_credits--;
 
 	jbd2_debug(2, "insert revoke for block %llu, bh_in=%p\n",blocknr, bh_in);
-	err = insert_revoke_hash(journal, blocknr,
-				handle->h_transaction->t_tid);
+	__unsafe {
+		err = insert_revoke_hash(journal, blocknr,
+					 handle->h_transaction->t_tid);
+	}
 	BUFFER_TRACE(bh_in, "exit");
 	return err;
 }
@@ -425,10 +473,15 @@ int jbd2_journal_revoke(handle_t *handle, unsigned long long blocknr,
 void jbd2_journal_cancel_revoke(handle_t *handle, struct journal_head *jh)
 {
 	struct jbd2_revoke_record_s *record;
-	journal_t *journal = handle->h_transaction->t_journal;
+	journal_t *journal;
 	int need_cancel;
 	struct buffer_head *bh = jh2bh(jh);
-	struct address_space *bh_mapping = bh->b_folio->mapping;
+	struct address_space *__safec_nullable bh_mapping;
+
+	__unsafe {
+		journal = handle->h_transaction->t_journal;
+		bh_mapping = bh->b_folio->mapping;
+	}
 
 	jbd2_debug(4, "journal_head %p, cancelling revoke\n", jh);
 
@@ -451,7 +504,10 @@ void jbd2_journal_cancel_revoke(handle_t *handle, struct journal_head *jh)
 			spin_lock(&journal->j_revoke_lock);
 			list_del(&record->hash);
 			spin_unlock(&journal->j_revoke_lock);
-			kmem_cache_free(jbd2_revoke_record_cache, record);
+			__unsafe {
+				kmem_cache_free(jbd2_revoke_record_cache,
+						record);
+			}
 		}
 	}
 
@@ -465,7 +521,8 @@ void jbd2_journal_cancel_revoke(handle_t *handle, struct journal_head *jh)
 	 * buffer_head?  If so, we'd better make sure we clear the
 	 * revoked status on any hashed alias too, otherwise the revoke
 	 * state machine will get very upset later on. */
-	if (need_cancel && !sb_is_blkdev_sb(bh_mapping->host->i_sb)) {
+	if (need_cancel && bh_mapping &&
+	    !sb_is_blkdev_sb(bh_mapping->host->i_sb)) {
 		struct buffer_head *bh2;
 
 		bh2 = __find_get_block_nonatomic(bh->b_bdev, bh->b_blocknr,
@@ -491,12 +548,20 @@ void jbd2_clear_buffer_revoked_flags(journal_t *journal)
 	for (i = 0; i < revoke->hash_size; i++) {
 		struct list_head *hash_list;
 		struct list_head *list_entry;
-		hash_list = &revoke->hash_table[i];
+
+		__unsafe {
+			hash_list = revoke_hash_list(revoke, i);
+		}
 
 		list_for_each(list_entry, hash_list) {
 			struct jbd2_revoke_record_s *record;
 			struct buffer_head *bh;
-			record = (struct jbd2_revoke_record_s *)list_entry;
+
+			__unsafe {
+				record = __unsafe_forge_single(
+					struct jbd2_revoke_record_s *,
+					list_entry);
+			}
 			bh = __find_get_block_nonatomic(journal->j_fs_dev,
 							record->blocknr,
 							journal->j_blocksize);
@@ -521,8 +586,11 @@ void jbd2_journal_switch_revoke_table(journal_t *journal)
 	else
 		journal->j_revoke = journal->j_revoke_table[0];
 
-	for (i = 0; i < journal->j_revoke->hash_size; i++)
-		INIT_LIST_HEAD(&journal->j_revoke->hash_table[i]);
+	for (i = 0; i < journal->j_revoke->hash_size; i++) {
+		__unsafe {
+			INIT_LIST_HEAD(revoke_hash_list(journal->j_revoke, i));
+		}
+	}
 }
 
 /*
@@ -533,7 +601,7 @@ void jbd2_journal_write_revoke_records(transaction_t *transaction,
 				       struct list_head *log_bufs)
 {
 	journal_t *journal = transaction->t_journal;
-	struct buffer_head *descriptor;
+	struct buffer_head *__single descriptor;
 	struct jbd2_revoke_record_s *record;
 	struct jbd2_revoke_table_s *revoke;
 	struct list_head *hash_list;
@@ -548,16 +616,31 @@ void jbd2_journal_write_revoke_records(transaction_t *transaction,
 		journal->j_revoke_table[1] : journal->j_revoke_table[0];
 
 	for (i = 0; i < revoke->hash_size; i++) {
-		hash_list = &revoke->hash_table[i];
+		__unsafe {
+			hash_list = revoke_hash_list(revoke, i);
+		}
 
 		while (!list_empty(hash_list)) {
-			record = (struct jbd2_revoke_record_s *)
-				hash_list->next;
-			write_one_revoke_record(transaction, log_bufs,
-						&descriptor, &offset, record);
+			__unsafe {
+				record = __unsafe_forge_single(
+					struct jbd2_revoke_record_s *,
+					hash_list->next);
+			}
+			__unsafe {
+				struct buffer_head *__single raw_desc =
+					descriptor;
+
+				write_one_revoke_record(transaction, log_bufs,
+							&raw_desc, &offset,
+							record);
+				descriptor = raw_desc;
+			}
 			count++;
 			list_del(&record->hash);
-			kmem_cache_free(jbd2_revoke_record_cache, record);
+			__unsafe {
+				kmem_cache_free(jbd2_revoke_record_cache,
+						record);
+			}
 		}
 	}
 	if (descriptor)
@@ -578,7 +661,7 @@ static void write_one_revoke_record(transaction_t *transaction,
 {
 	journal_t *journal = transaction->t_journal;
 	int csum_size = 0;
-	struct buffer_head *descriptor;
+	struct buffer_head *__single descriptor;
 	int sz, offset;
 
 	/* If we are already aborting, this all becomes a noop.  We
@@ -622,12 +705,19 @@ static void write_one_revoke_record(transaction_t *transaction,
 		*descriptorp = descriptor;
 	}
 
-	if (jbd2_has_feature_64bit(journal))
-		* ((__be64 *)(&descriptor->b_data[offset])) =
-			cpu_to_be64(record->blocknr);
-	else
-		* ((__be32 *)(&descriptor->b_data[offset])) =
-			cpu_to_be32(record->blocknr);
+	__unsafe {
+		char *__bidi_indexable data =
+			__unsafe_forge_bidi_indexable(char *,
+						      descriptor->b_data,
+						      journal->j_blocksize);
+
+		if (jbd2_has_feature_64bit(journal))
+			*(__unsafe_forge_single(__be64 *, data + offset)) =
+				cpu_to_be64(record->blocknr);
+		else
+			*(__unsafe_forge_single(__be32 *, data + offset)) =
+				cpu_to_be32(record->blocknr);
+	}
 	offset += sz;
 
 	*offsetp = offset;
@@ -649,7 +739,10 @@ static void flush_descriptor(journal_t *journal,
 	if (is_journal_aborted(journal))
 		return;
 
-	header = (jbd2_journal_revoke_header_t *)descriptor->b_data;
+	__unsafe {
+		header = __unsafe_forge_single(jbd2_journal_revoke_header_t *,
+					       descriptor->b_data);
+	}
 	header->r_count = cpu_to_be32(offset);
 	jbd2_descriptor_block_csum_set(journal, descriptor);
 
@@ -735,11 +828,20 @@ void jbd2_journal_clear_revoke(journal_t *journal)
 	revoke = journal->j_revoke;
 
 	for (i = 0; i < revoke->hash_size; i++) {
-		hash_list = &revoke->hash_table[i];
+		__unsafe {
+			hash_list = revoke_hash_list(revoke, i);
+		}
 		while (!list_empty(hash_list)) {
-			record = (struct jbd2_revoke_record_s*) hash_list->next;
+			__unsafe {
+				record = __unsafe_forge_single(
+					struct jbd2_revoke_record_s *,
+					hash_list->next);
+			}
 			list_del(&record->hash);
-			kmem_cache_free(jbd2_revoke_record_cache, record);
+			__unsafe {
+				kmem_cache_free(jbd2_revoke_record_cache,
+						record);
+			}
 		}
 	}
 }

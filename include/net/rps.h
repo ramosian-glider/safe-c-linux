@@ -59,17 +59,19 @@ static inline void rps_record_sock_flow(rps_tag_ptr tag_ptr, u32 hash)
 {
 	unsigned int index = hash & rps_tag_to_mask(tag_ptr);
 	u32 val = hash & ~net_hotdata.rps_cpu_mask;
-	struct rps_sock_flow_table *table;
+	struct rps_sock_flow_table *__unsafe_indexable table;
 
 	/* We only give a hint, preemption can change CPU under us */
 	val |= raw_smp_processor_id();
 
-	table = rps_tag_to_table(tag_ptr);
-	/* The following WRITE_ONCE() is paired with the READ_ONCE()
-	 * here, and another one in get_rps_cpu().
-	 */
-	if (READ_ONCE(table[index].ent) != val)
-		WRITE_ONCE(table[index].ent, val);
+	__unsafe {
+		table = rps_tag_to_table(tag_ptr);
+		/* The following WRITE_ONCE() is paired with the READ_ONCE()
+		 * here, and another one in get_rps_cpu().
+		 */
+		if (READ_ONCE(table[index].ent) != val)
+			WRITE_ONCE(table[index].ent, val);
+	}
 }
 
 static inline void _sock_rps_record_flow_hash(__u32 hash)
@@ -107,7 +109,7 @@ static inline void _sock_rps_record_flow(const struct sock *sk)
 
 static inline void _sock_rps_delete_flow(const struct sock *sk)
 {
-	struct rps_sock_flow_table *table;
+	struct rps_sock_flow_table *__unsafe_indexable table;
 	rps_tag_ptr tag_ptr;
 	u32 hash, index;
 
@@ -119,9 +121,11 @@ static inline void _sock_rps_delete_flow(const struct sock *sk)
 	tag_ptr = READ_ONCE(net_hotdata.rps_sock_flow_table);
 	if (tag_ptr) {
 		index = hash & rps_tag_to_mask(tag_ptr);
-		table = rps_tag_to_table(tag_ptr);
-		if (READ_ONCE(table[index].ent) != RPS_NO_CPU)
-			WRITE_ONCE(table[index].ent, RPS_NO_CPU);
+		__unsafe {
+			table = rps_tag_to_table(tag_ptr);
+			if (READ_ONCE(table[index].ent) != RPS_NO_CPU)
+				WRITE_ONCE(table[index].ent, RPS_NO_CPU);
+		}
 	}
 	rcu_read_unlock();
 }

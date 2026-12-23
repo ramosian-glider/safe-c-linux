@@ -118,7 +118,7 @@ struct pcie_tlp_log;
 #define PCI_EXP_AER_FLAGS	(PCI_EXP_DEVCTL_CERE | PCI_EXP_DEVCTL_NFERE | \
 				 PCI_EXP_DEVCTL_FERE | PCI_EXP_DEVCTL_URRE)
 
-extern const unsigned char pcie_link_speed[];
+extern const unsigned char pcie_link_speed[16];
 unsigned char pcie_get_link_speed(unsigned int speed);
 
 extern bool pci_early_dump;
@@ -263,8 +263,8 @@ void pci_free_cap_save_buffers(struct pci_dev *dev);
 int pci_add_cap_save_buffer(struct pci_dev *dev, char cap, unsigned int size);
 int pci_add_ext_cap_save_buffer(struct pci_dev *dev,
 				u16 cap, unsigned int size);
-struct pci_cap_saved_state *pci_find_saved_cap(struct pci_dev *dev, char cap);
-struct pci_cap_saved_state *pci_find_saved_ext_cap(struct pci_dev *dev,
+struct pci_cap_saved_state *__safec_nullable pci_find_saved_cap(struct pci_dev *dev, char cap);
+struct pci_cap_saved_state *__safec_nullable pci_find_saved_ext_cap(struct pci_dev *dev,
 						   u16 cap);
 
 #define PCI_PM_D2_DELAY         200	/* usec; see PCIe r4.0, sec 5.9.1 */
@@ -402,10 +402,50 @@ bool pci_legacy_has_sparse(struct pci_bus *bus, enum pci_mmap_state type);
 #endif
 
 #ifdef CONFIG_SYSFS
-extern const struct attribute_group *pci_dev_groups[];
-extern const struct attribute_group *pci_dev_attr_groups[];
-extern const struct attribute_group *pcibus_groups[];
-extern const struct attribute_group *pci_bus_groups[];
+#if defined(__SAFE_C__) && !defined(ARCH_PCI_DEV_GROUPS)
+extern const struct attribute_group *__safec_nullable pci_dev_groups[
+	7
+#if defined(HAVE_PCI_MMAP) || defined(ARCH_GENERIC_PCI_MMAP_RESOURCE)
+	+ 4
+#endif
+#ifdef CONFIG_DMI
+	+ 1
+#endif
+#ifdef CONFIG_ACPI
+	+ 1
+#endif
+];
+extern const struct attribute_group *__safec_nullable pci_dev_attr_groups[
+	5
+#ifdef CONFIG_PCI_IOV
+	+ 2
+#endif
+#ifdef CONFIG_PCIEAER
+	+ 2
+#endif
+#ifdef CONFIG_PCIEASPM
+	+ 1
+#endif
+#ifdef CONFIG_PCI_DOE
+	+ 1
+#endif
+#ifdef CONFIG_PCI_TSM
+	+ 2
+#endif
+];
+extern const struct attribute_group *__safec_nullable pcibus_groups[
+	2
+#ifdef HAVE_PCI_LEGACY
+	+ 4
+#endif
+];
+extern const struct attribute_group *__safec_nullable pci_bus_groups[2];
+#else
+extern const struct attribute_group *__safec_nullable pci_dev_groups[];
+extern const struct attribute_group *__safec_nullable pci_dev_attr_groups[];
+extern const struct attribute_group *__safec_nullable pcibus_groups[];
+extern const struct attribute_group *__safec_nullable pci_bus_groups[];
+#endif
 extern const struct attribute_group pci_doe_sysfs_group;
 #else
 #define pci_dev_groups NULL
@@ -426,7 +466,7 @@ static inline bool pci_is_cardbus_bridge(struct pci_dev *dev)
 #ifdef CONFIG_CARDBUS
 unsigned long pci_cardbus_resource_alignment(const struct resource *res);
 int pci_bus_size_cardbus_bridge(struct pci_bus *bus,
-				struct list_head *realloc_head);
+				struct list_head *__safec_nullable realloc_head);
 int pci_cardbus_scan_bridge_extend(struct pci_bus *bus, struct pci_dev *dev,
 				   u32 buses, int max,
 				   unsigned int available_buses, int pass);
@@ -438,7 +478,7 @@ static inline unsigned long pci_cardbus_resource_alignment(const struct resource
 	return 0;
 }
 static inline int pci_bus_size_cardbus_bridge(struct pci_bus *bus,
-					      struct list_head *realloc_head)
+					      struct list_head *__safec_nullable realloc_head)
 {
 	return -EOPNOTSUPP;
 }
@@ -479,7 +519,7 @@ static inline struct pci_device_id pci_id_from_device(const struct pci_dev *dev)
  *
  * Return: the matching pci_device_id structure or %NULL if there is no match.
  */
-static inline const struct pci_device_id *
+static inline const struct pci_device_id *__safec_nullable
 pci_match_one_id(const struct pci_device_id *id,
 		 const struct pci_device_id *dev_id)
 {
@@ -495,12 +535,12 @@ pci_match_one_id(const struct pci_device_id *id,
 /* PCI slot sysfs helper code */
 #define to_pci_slot(s) container_of(s, struct pci_slot, kobj)
 
-extern struct kset *pci_slots_kset;
+extern struct kset *__safec_nullable pci_slots_kset;
 
 struct pci_slot_attribute {
 	struct attribute attr;
 	ssize_t (*show)(struct pci_slot *, char *);
-	ssize_t (*store)(struct pci_slot *, const char *, size_t);
+	ssize_t (*__safec_nullable store)(struct pci_slot *, const char *, size_t);
 };
 #define to_pci_slot_attr(s) container_of(s, struct pci_slot_attribute, attr)
 
@@ -521,7 +561,7 @@ int pci_do_resource_release_and_resize(struct pci_dev *dev, int resno, int size,
 unsigned int pci_rescan_bus_bridge_resize(struct pci_dev *bridge);
 int __must_check pci_reassign_resource(struct pci_dev *dev, int i, resource_size_t add_size, resource_size_t align);
 
-int pci_configure_extended_tags(struct pci_dev *dev, void *ign);
+int pci_configure_extended_tags(struct pci_dev *dev, void *__safec_nullable ign);
 bool pci_bus_read_dev_vendor_id(struct pci_bus *bus, int devfn, u32 *pl,
 				int rrs_timeout);
 bool pci_bus_generic_read_dev_vendor_id(struct pci_bus *bus, int devfn, u32 *pl,
@@ -538,10 +578,10 @@ int pci_dev_res_add_to_list(struct list_head *head, struct pci_dev *dev,
 			    struct resource *res, resource_size_t add_size,
 			    resource_size_t min_align);
 void __pci_bus_size_bridges(struct pci_bus *bus,
-			struct list_head *realloc_head);
+			struct list_head *__safec_nullable realloc_head);
 void __pci_bus_assign_resources(const struct pci_bus *bus,
-				struct list_head *add_list,
-				struct list_head *fail_head);
+				struct list_head *__safec_nullable add_list,
+				struct list_head *__safec_nullable fail_head);
 bool pci_bus_clip_resource(struct pci_dev *dev, int idx);
 void pci_walk_bus_locked(struct pci_bus *top,
 			 int (*cb)(struct pci_dev *, void *),
@@ -578,7 +618,7 @@ static inline int pci_resource_num(const struct pci_dev *dev,
 }
 
 void pbus_validate_busn(struct pci_bus *bus);
-struct resource *pbus_select_window(struct pci_bus *bus,
+struct resource *__safec_nullable pbus_select_window(struct pci_bus *bus,
 				    const struct resource *res);
 void pci_reassigndev_resource_alignment(struct pci_dev *dev);
 void pci_disable_bridge_window(struct pci_dev *dev);
@@ -676,7 +716,7 @@ static inline int pcie_dev_speed_mbps(enum pci_bus_speed speed)
 }
 
 u8 pcie_get_supported_speeds(struct pci_dev *dev);
-const char *pci_speed_string(enum pci_bus_speed speed);
+const char *__safec_nullable pci_speed_string(enum pci_bus_speed speed);
 void __pcie_print_link_status(struct pci_dev *dev, bool verbose);
 void pcie_report_downtraining(struct pci_dev *dev);
 
@@ -1182,14 +1222,14 @@ static inline void pcie_reset_lbms(struct pci_dev *port) {}
 struct pci_dev_reset_methods {
 	u16 vendor;
 	u16 device;
-	int (*reset)(struct pci_dev *dev, bool probe);
+	int (*__safec_nullable reset)(struct pci_dev *dev, bool probe);
 };
 
 struct pci_reset_fn_method {
 	int (*reset_fn)(struct pci_dev *pdev, bool probe);
-	char *name;
+	const char *name;
 };
-extern const struct pci_reset_fn_method pci_reset_fn_methods[];
+extern const struct pci_reset_fn_method pci_reset_fn_methods[PCI_NUM_RESET_METHODS];
 
 #ifdef CONFIG_PCI_QUIRKS
 int pci_dev_specific_reset(struct pci_dev *dev, bool probe);

@@ -75,7 +75,7 @@ static inline struct desc_struct *get_cpu_gdt_ro(int cpu)
 #endif
 
 /* Provide the current read-only GDT */
-static inline struct desc_struct *__safec_counted_by(GDT_ENTRIES) _Static get_current_gdt_ro(void)
+__unsafe static inline struct desc_struct *__safec_counted_by(GDT_ENTRIES) _Static get_current_gdt_ro(void)
 {
 	return get_cpu_gdt_ro(smp_processor_id());
 }

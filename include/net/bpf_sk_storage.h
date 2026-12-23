@@ -43,7 +43,7 @@ static inline int bpf_sk_storage_clone(const struct sock *sk,
 {
 	return 0;
 }
-static inline struct bpf_sk_storage_diag *
+static inline struct bpf_sk_storage_diag *__safec_nullable
 bpf_sk_storage_diag_alloc(const struct nlattr *nla)
 {
 	return NULL;

@@ -92,12 +92,12 @@ struct cpuhp_cpu_state {
 	enum cpuhp_state	target;
 	enum cpuhp_state	fail;
 #ifdef CONFIG_SMP
-	struct task_struct	*thread;
+	struct task_struct	*_Unchecked thread;
 	bool			should_run;
 	bool			rollback;
 	bool			single;
 	bool			bringup;
-	struct hlist_node	*node;
+	struct hlist_node	*_Unchecked __safec_nullable node;
 	struct cpuhp_last_node	last;
 	enum cpuhp_state	cb_state;
 	int			result;
@@ -295,13 +295,13 @@ __unsafe static inline void cpuhp_step_store(
 	INIT_HLIST_HEAD(&sp->list);
 }
 
-__unsafe static inline struct cpuhp_cpu_state *_Static
+__unsafe static inline struct cpuhp_cpu_state *
 cpuhp_cpu_state_of(unsigned int cpu)
 {
 	return per_cpu_ptr(&cpuhp_state, cpu);
 }
 
-__unsafe static inline struct cpuhp_cpu_state *_Static
+__unsafe static inline struct cpuhp_cpu_state *
 cpuhp_this_cpu_state(void)
 {
 	return this_cpu_ptr(&cpuhp_state);
@@ -401,7 +401,7 @@ static inline void cpuhp_clear_fail(struct cpuhp_cpu_state *st)
 	st->fail = CPUHP_INVALID;
 }
 
-static int cpuhp_invoke_callback(unsigned int cpu, enum cpuhp_state state,
+__unsafe static int cpuhp_invoke_callback(unsigned int cpu, enum cpuhp_state state,
 				 bool bringup,
 				 struct hlist_node *__safec_nullable node,
 				 struct cpuhp_last_node *__safec_nullable lastp)
@@ -641,8 +641,8 @@ static inline bool cpuhp_can_boot_ap(unsigned int cpu) { return true; }
 #endif /* !CONFIG_HOTPLUG_CORE_SYNC_FULL */
 
 /* Serializes the updates to cpu_online_mask, cpu_present_mask */
-static DEFINE_MUTEX(cpu_add_remove_lock);
-bool cpuhp_tasks_frozen;
+__unsafe static DEFINE_MUTEX(cpu_add_remove_lock);
+__unsafe bool cpuhp_tasks_frozen;
 EXPORT_SYMBOL_GPL(cpuhp_tasks_frozen);
 
 /*
@@ -663,13 +663,25 @@ void cpu_maps_update_done(void)
  * If set, cpu_up and cpu_down will return -EBUSY and do nothing.
  * Should always be manipulated under cpu_add_remove_lock
  */
-static int cpu_hotplug_disabled;
+__unsafe static int cpu_hotplug_disabled;
 
 #ifdef CONFIG_HOTPLUG_CPU
 
+#ifdef __SAFE_C__
+__unsafe static DEFINE_PER_CPU(unsigned int, __percpu_rwsem_rc_cpu_hotplug_lock);
+__unsafe static struct percpu_rw_semaphore cpu_hotplug_lock = {
+	.rss = __RCU_SYNC_INITIALIZER(cpu_hotplug_lock.rss),
+	.read_count = &__percpu_rwsem_rc_cpu_hotplug_lock,
+	.writer = __RCUWAIT_INITIALIZER(cpu_hotplug_lock.writer),
+	.waiters = __WAIT_QUEUE_HEAD_INITIALIZER(cpu_hotplug_lock.waiters),
+	.block = ATOMIC_INIT(0),
+	__PERCPU_RWSEM_DEP_MAP_INIT(cpu_hotplug_lock)
+};
+#else
 DEFINE_STATIC_PERCPU_RWSEM(cpu_hotplug_lock);
+#endif
 
-static bool cpu_hotplug_offline_disabled __ro_after_init;
+__unsafe static bool cpu_hotplug_offline_disabled __ro_after_init;
 
 void cpus_read_lock(void)
 {
@@ -795,7 +807,7 @@ void __weak arch_smt_update(void) { }
 #ifdef CONFIG_HOTPLUG_SMT
 
 enum cpuhp_smt_control cpu_smt_control __read_mostly = CPU_SMT_ENABLED;
-static unsigned int cpu_smt_max_threads __ro_after_init;
+__unsafe static unsigned int cpu_smt_max_threads __ro_after_init;
 unsigned int cpu_smt_num_threads __read_mostly = UINT_MAX;
 
 void __init cpu_smt_disable(bool force)
@@ -841,7 +853,9 @@ void __init cpu_smt_set_num_threads(unsigned int num_threads,
 
 static int __init smt_cmdline_disable(char *str)
 {
-	cpu_smt_disable(str && !strcmp(str, "force"));
+	__unsafe {
+		cpu_smt_disable(str && !strcmp(str, "force"));
+	}
 	return 0;
 }
 early_param("nosmt", smt_cmdline_disable);
@@ -949,7 +963,7 @@ cpuhp_reset_state(int cpu, struct cpuhp_cpu_state *st,
 }
 
 /* Regular hotplug invocation of the AP hotplug thread */
-static void __cpuhp_kick_ap(struct cpuhp_cpu_state *st)
+__unsafe static void __cpuhp_kick_ap(struct cpuhp_cpu_state *st)
 {
 	if (!st->single && st->state == st->target)
 		return;
@@ -965,7 +979,7 @@ static void __cpuhp_kick_ap(struct cpuhp_cpu_state *st)
 	wait_for_ap_thread(st, st->bringup);
 }
 
-static int cpuhp_kick_ap(int cpu, struct cpuhp_cpu_state *st,
+__unsafe static int cpuhp_kick_ap(int cpu, struct cpuhp_cpu_state *st,
 			 enum cpuhp_state target)
 {
 	enum cpuhp_state prev_state;
@@ -981,7 +995,7 @@ static int cpuhp_kick_ap(int cpu, struct cpuhp_cpu_state *st,
 	return ret;
 }
 
-static int bringup_wait_for_ap_online(unsigned int cpu)
+__unsafe static int bringup_wait_for_ap_online(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 
@@ -1006,7 +1020,7 @@ static int bringup_wait_for_ap_online(unsigned int cpu)
 }
 
 #ifdef CONFIG_HOTPLUG_SPLIT_STARTUP
-static int cpuhp_kick_ap_alive(unsigned int cpu)
+__unsafe static int cpuhp_kick_ap_alive(unsigned int cpu)
 {
 	if (!cpuhp_can_boot_ap(cpu))
 		return -EAGAIN;
@@ -1014,7 +1028,7 @@ static int cpuhp_kick_ap_alive(unsigned int cpu)
 	return arch_cpuhp_kick_ap_alive(cpu, idle_thread_get(cpu));
 }
 
-static int cpuhp_bringup_ap(unsigned int cpu)
+__unsafe static int cpuhp_bringup_ap(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	int ret;
@@ -1046,7 +1060,7 @@ out_unlock:
 	return ret;
 }
 #else
-static int bringup_cpu(unsigned int cpu)
+__unsafe static int bringup_cpu(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	struct task_struct *idle = idle_thread_get(cpu);
@@ -1091,7 +1105,7 @@ out_unlock:
 }
 #endif
 
-static int finish_cpu(unsigned int cpu)
+__unsafe static int finish_cpu(unsigned int cpu)
 {
 	struct task_struct *idle = idle_thread_get(cpu);
 	struct mm_struct *mm = idle->active_mm;
@@ -1102,7 +1116,8 @@ static int finish_cpu(unsigned int cpu)
 	 */
 	WARN_ON(mm != &init_mm);
 	idle->active_mm = NULL;
-	mmdrop_lazy_tlb(mm);
+	if (mm)
+		mmdrop_lazy_tlb(mm);
 
 	return 0;
 }
@@ -1160,10 +1175,12 @@ static int __cpuhp_invoke_callback_range(bool bringup,
 			continue;
 
 		if (nofail) {
-			pr_warn("CPU %u %s state %s (%d) failed (%d)\n",
-				cpu, bringup ? "UP" : "DOWN",
-				cpuhp_step_name(st->state),
-				st->state, err);
+			__unsafe {
+				pr_warn("CPU %u %s state %s (%d) failed (%d)\n",
+					cpu, bringup ? "UP" : "DOWN",
+					cpuhp_step_name(st->state),
+					st->state, err);
+			}
 			ret = -1;
 		} else {
 			ret = err;
@@ -1204,7 +1221,7 @@ static inline bool can_rollback_cpu(struct cpuhp_cpu_state *st)
 	return st->state <= CPUHP_BRINGUP_CPU;
 }
 
-static int cpuhp_up_callbacks(unsigned int cpu, struct cpuhp_cpu_state *st,
+__unsafe static int cpuhp_up_callbacks(unsigned int cpu, struct cpuhp_cpu_state *st,
 			      enum cpuhp_state target)
 {
 	enum cpuhp_state prev_state = st->state;
@@ -1227,7 +1244,7 @@ static int cpuhp_up_callbacks(unsigned int cpu, struct cpuhp_cpu_state *st,
 /*
  * The cpu hotplug threads manage the bringup and teardown of the cpus
  */
-static int cpuhp_should_run(unsigned int cpu)
+__unsafe static int cpuhp_should_run(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_this_cpu_state();
 
@@ -1248,7 +1265,7 @@ static int cpuhp_should_run(unsigned int cpu)
  *
  * When complete or on error, should_run is cleared and the completion is fired.
  */
-static void cpuhp_thread_fun(unsigned int cpu)
+__unsafe static void cpuhp_thread_fun(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_this_cpu_state();
 	bool bringup = st->bringup;
@@ -1314,9 +1331,9 @@ end:
 }
 
 /* Invoke a single callback on a remote cpu */
-static int
+__unsafe static int
 cpuhp_invoke_ap_callback(int cpu, enum cpuhp_state state, bool bringup,
-			 struct hlist_node *node)
+			 struct hlist_node *__safec_nullable node)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	int ret;
@@ -1366,7 +1383,7 @@ cpuhp_invoke_ap_callback(int cpu, enum cpuhp_state state, bool bringup,
 	return ret;
 }
 
-static int cpuhp_kick_ap_work(unsigned int cpu)
+__unsafe static int cpuhp_kick_ap_work(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	enum cpuhp_state prev_state = st->state;
@@ -1385,7 +1402,7 @@ static int cpuhp_kick_ap_work(unsigned int cpu)
 	return ret;
 }
 
-static struct smp_hotplug_thread cpuhp_threads = {
+__unsafe static struct smp_hotplug_thread cpuhp_threads = {
 	.store			= &cpuhp_state.thread,
 	.thread_should_run	= cpuhp_should_run,
 	.thread_fn		= cpuhp_thread_fun,
@@ -1393,7 +1410,7 @@ static struct smp_hotplug_thread cpuhp_threads = {
 	.selfparking		= true,
 };
 
-static __init void cpuhp_init_state(void)
+__unsafe static __always_inline void __cpuhp_init_state_body(void)
 {
 	struct cpuhp_cpu_state *st;
 	int cpu;
@@ -1405,11 +1422,21 @@ static __init void cpuhp_init_state(void)
 	}
 }
 
-void __init cpuhp_threads_init(void)
+static __init void cpuhp_init_state(void)
+{
+	__cpuhp_init_state_body();
+}
+
+__unsafe static __always_inline void __cpuhp_threads_init_body(void)
 {
 	cpuhp_init_state();
 	cpuhp_bug_on(smpboot_register_percpu_thread(&cpuhp_threads));
 	kthread_unpark(this_cpu_read(cpuhp_state.thread));
+}
+
+void __init cpuhp_threads_init(void)
+{
+	__cpuhp_threads_init_body();
 }
 
 #ifdef CONFIG_HOTPLUG_CPU
@@ -1429,7 +1456,7 @@ void __init cpuhp_threads_init(void)
  * Also note that the function uses a somewhat relaxed locking scheme, so it may
  * be called only for an already offlined CPU.
  */
-void clear_tasks_mm_cpumask(int cpu)
+__unsafe void clear_tasks_mm_cpumask(int cpu)
 {
 	struct task_struct *p;
 
@@ -1452,14 +1479,15 @@ void clear_tasks_mm_cpumask(int cpu)
 		t = find_lock_task_mm(p);
 		if (!t)
 			continue;
-		arch_clear_mm_cpumask_cpu(cpu, t->mm);
+		if (t->mm)
+			arch_clear_mm_cpumask_cpu(cpu, t->mm);
 		task_unlock(t);
 	}
 	rcu_read_unlock();
 }
 
 /* Take this CPU down. */
-static int take_cpu_down(void *_param)
+__unsafe static int take_cpu_down(void *_param)
 {
 	struct cpuhp_cpu_state *st = cpuhp_this_cpu_state();
 	enum cpuhp_state target = max((int)st->target, CPUHP_AP_OFFLINE);
@@ -1486,7 +1514,7 @@ static int take_cpu_down(void *_param)
 	return 0;
 }
 
-static int takedown_cpu(unsigned int cpu)
+__unsafe static int takedown_cpu(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	int err;
@@ -1541,14 +1569,26 @@ static int takedown_cpu(unsigned int cpu)
 	return 0;
 }
 
+__unsafe static __always_inline void *
+safec_cpuhp_to_void(struct cpuhp_cpu_state *st)
+{
+	return st;
+}
+
+__unsafe static __always_inline struct cpuhp_cpu_state *
+safec_void_to_cpuhp(void *arg)
+{
+	return arg;
+}
+
 static void cpuhp_complete_idle_dead(void *arg)
 {
-	struct cpuhp_cpu_state *st = arg;
+	struct cpuhp_cpu_state *st = safec_void_to_cpuhp(arg);
 
 	complete_ap_thread(st, false);
 }
 
-void cpuhp_report_idle_dead(void)
+__unsafe void cpuhp_report_idle_dead(void)
 {
 	struct cpuhp_cpu_state *st = cpuhp_this_cpu_state();
 
@@ -1561,7 +1601,8 @@ void cpuhp_report_idle_dead(void)
 	 * to an online cpu.
 	 */
 	smp_call_function_single(cpumask_first(cpu_online_mask),
-				 cpuhp_complete_idle_dead, st, 0);
+				 cpuhp_complete_idle_dead,
+				 safec_cpuhp_to_void(st), 0);
 }
 
 static int cpuhp_down_callbacks(unsigned int cpu, struct cpuhp_cpu_state *st,
@@ -1587,8 +1628,8 @@ static int cpuhp_down_callbacks(unsigned int cpu, struct cpuhp_cpu_state *st,
 }
 
 /* Requires cpu_add_remove_lock to be held */
-static int __ref _cpu_down(unsigned int cpu, int tasks_frozen,
-			   enum cpuhp_state target)
+__unsafe static __always_inline int
+__cpu_down_body(unsigned int cpu, int tasks_frozen, enum cpuhp_state target)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	int prev_state, ret = 0;
@@ -1657,6 +1698,12 @@ out:
 	return ret;
 }
 
+static int __ref _cpu_down(unsigned int cpu, int tasks_frozen,
+			   enum cpuhp_state target)
+{
+	return __cpu_down_body(cpu, tasks_frozen, target);
+}
+
 static int cpu_down_maps_locked(unsigned int cpu, enum cpuhp_state target)
 {
 	/*
@@ -1670,7 +1717,7 @@ static int cpu_down_maps_locked(unsigned int cpu, enum cpuhp_state target)
 	return _cpu_down(cpu, 0, target);
 }
 
-static int cpu_down(unsigned int cpu, enum cpuhp_state target)
+__unsafe static int cpu_down(unsigned int cpu, enum cpuhp_state target)
 {
 	int err;
 
@@ -1695,19 +1742,21 @@ int cpu_device_down(struct device *dev)
 	return cpu_down(dev->id, CPUHP_OFFLINE);
 }
 
-int remove_cpu(unsigned int cpu)
+__unsafe int remove_cpu(unsigned int cpu)
 {
+	struct device *dev;
 	int ret;
 
 	lock_device_hotplug();
-	ret = device_offline(get_cpu_device(cpu));
+	dev = get_cpu_device(cpu);
+	ret = dev ? device_offline(dev) : -ENODEV;
 	unlock_device_hotplug();
 
 	return ret;
 }
 EXPORT_SYMBOL_GPL(remove_cpu);
 
-void smp_shutdown_nonboot_cpus(unsigned int primary_cpu)
+__unsafe void smp_shutdown_nonboot_cpus(unsigned int primary_cpu)
 {
 	unsigned int cpu;
 	int error;
@@ -1760,7 +1809,7 @@ void smp_shutdown_nonboot_cpus(unsigned int primary_cpu)
  * It must be called by the arch code on the new cpu, before the new cpu
  * enables interrupts and before the "boot" cpu returns from __cpu_up().
  */
-void notify_cpu_starting(unsigned int cpu)
+__unsafe void notify_cpu_starting(unsigned int cpu)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	enum cpuhp_state target = min((int)st->target, CPUHP_AP_ONLINE);
@@ -1779,7 +1828,7 @@ void notify_cpu_starting(unsigned int cpu)
  * hotplug thread of the upcoming CPU up and then delegates the rest of the
  * online bringup to the hotplug thread.
  */
-void cpuhp_online_idle(enum cpuhp_state state)
+__unsafe void cpuhp_online_idle(enum cpuhp_state state)
 {
 	struct cpuhp_cpu_state *st = cpuhp_this_cpu_state();
 
@@ -1800,7 +1849,7 @@ void cpuhp_online_idle(enum cpuhp_state state)
 }
 
 /* Requires cpu_add_remove_lock to be held */
-static int _cpu_up(unsigned int cpu, int tasks_frozen, enum cpuhp_state target)
+__unsafe static int _cpu_up(unsigned int cpu, int tasks_frozen, enum cpuhp_state target)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(cpu);
 	struct task_struct *idle;
@@ -1865,7 +1914,7 @@ out:
 	return ret;
 }
 
-static int cpu_up(unsigned int cpu, enum cpuhp_state target)
+__unsafe static int cpu_up(unsigned int cpu, enum cpuhp_state target)
 {
 	int err = 0;
 
@@ -1911,12 +1960,14 @@ int cpu_device_up(struct device *dev)
 	return cpu_up(dev->id, CPUHP_ONLINE);
 }
 
-int add_cpu(unsigned int cpu)
+__unsafe int add_cpu(unsigned int cpu)
 {
+	struct device *dev;
 	int ret;
 
 	lock_device_hotplug();
-	ret = device_online(get_cpu_device(cpu));
+	dev = get_cpu_device(cpu);
+	ret = dev ? device_online(dev) : -ENODEV;
 	unlock_device_hotplug();
 
 	return ret;
@@ -1933,7 +1984,7 @@ EXPORT_SYMBOL_GPL(add_cpu);
  *
  * Return: %0 on success or a negative errno code
  */
-int bringup_hibernate_cpu(unsigned int sleep_cpu)
+__unsafe int bringup_hibernate_cpu(unsigned int sleep_cpu)
 {
 	int ret;
 
@@ -1948,8 +1999,9 @@ int bringup_hibernate_cpu(unsigned int sleep_cpu)
 	return 0;
 }
 
-static void __init cpuhp_bringup_mask(const struct cpumask *mask, unsigned int ncpus,
-				      enum cpuhp_state target)
+__unsafe static __always_inline void
+__cpuhp_bringup_mask_body(const struct cpumask *mask, unsigned int ncpus,
+			  enum cpuhp_state target)
 {
 	unsigned int cpu;
 
@@ -1970,12 +2022,20 @@ static void __init cpuhp_bringup_mask(const struct cpumask *mask, unsigned int n
 	}
 }
 
+static void __init cpuhp_bringup_mask(const struct cpumask *mask, unsigned int ncpus,
+				      enum cpuhp_state target)
+{
+	__cpuhp_bringup_mask_body(mask, ncpus, target);
+}
+
 #ifdef CONFIG_HOTPLUG_PARALLEL
-static bool __cpuhp_parallel_bringup __ro_after_init = true;
+__unsafe static bool __cpuhp_parallel_bringup __ro_after_init = true;
 
 static int __init parallel_bringup_parse_param(char *arg)
 {
-	return kstrtobool(arg, &__cpuhp_parallel_bringup);
+	__unsafe {
+		return kstrtobool(arg, &__cpuhp_parallel_bringup);
+	}
 }
 early_param("cpuhp.parallel", parallel_bringup_parse_param);
 
@@ -2015,7 +2075,8 @@ bool __weak arch_cpuhp_init_parallel_bringup(void)
  * This avoids waiting for each AP to respond to the startup IPI in
  * CPUHP_BRINGUP_CPU.
  */
-static bool __init cpuhp_bringup_cpus_parallel(unsigned int ncpus)
+__unsafe static __always_inline bool
+__cpuhp_bringup_cpus_parallel_body(unsigned int ncpus)
 {
 	const struct cpumask *mask = cpu_present_mask;
 
@@ -2026,7 +2087,7 @@ static bool __init cpuhp_bringup_cpus_parallel(unsigned int ncpus)
 
 	if (cpuhp_smt_aware()) {
 		const struct cpumask *pmask = cpuhp_get_primary_thread_mask();
-		static struct cpumask tmp_mask __initdata;
+		__unsafe static struct cpumask tmp_mask __initdata;
 
 		/*
 		 * X86 requires to prevent that SMT siblings stopped while
@@ -2049,6 +2110,11 @@ static bool __init cpuhp_bringup_cpus_parallel(unsigned int ncpus)
 	cpuhp_bringup_mask(mask, ncpus, CPUHP_BP_KICK_AP);
 	cpuhp_bringup_mask(mask, ncpus, CPUHP_ONLINE);
 	return true;
+}
+
+static bool __init cpuhp_bringup_cpus_parallel(unsigned int ncpus)
+{
+	return __cpuhp_bringup_cpus_parallel_body(ncpus);
 }
 #else
 static inline bool cpuhp_bringup_cpus_parallel(unsigned int ncpus) { return false; }
@@ -2514,7 +2580,7 @@ static bool cpuhp_has_teardown_cb(enum cpuhp_state state)
  * Call the startup/teardown function for a step either on the AP or
  * on the current CPU.
  */
-static int cpuhp_issue_call(int cpu, enum cpuhp_state state, bool bringup,
+__unsafe static int cpuhp_issue_call(int cpu, enum cpuhp_state state, bool bringup,
 			    struct hlist_node *__safec_nullable node)
 {
 	int ret;
@@ -2556,7 +2622,7 @@ static int cpuhp_issue_call(int cpu, enum cpuhp_state state, bool bringup,
  *
  * Note: The teardown callbacks for rollback are not allowed to fail!
  */
-static void cpuhp_rollback_install(int failedcpu, enum cpuhp_state state,
+__unsafe static void cpuhp_rollback_install(int failedcpu, enum cpuhp_state state,
 				   struct hlist_node *__safec_nullable node)
 {
 	int cpu;
@@ -2575,7 +2641,7 @@ static void cpuhp_rollback_install(int failedcpu, enum cpuhp_state state,
 	}
 }
 
-int __cpuhp_state_add_instance_cpuslocked(enum cpuhp_state state,
+__unsafe int __cpuhp_state_add_instance_cpuslocked(enum cpuhp_state state,
 					  struct hlist_node *node,
 					  bool invoke)
 {
@@ -2648,7 +2714,7 @@ EXPORT_SYMBOL_GPL(__cpuhp_state_add_instance);
  *      0 for all other states
  *   On failure: proper (negative) error code
  */
-int __cpuhp_setup_state_cpuslocked(enum cpuhp_state state,
+__unsafe int __cpuhp_setup_state_cpuslocked(enum cpuhp_state state,
 				   const char *name, bool invoke,
 				   int (*startup)(unsigned int cpu),
 				   int (*teardown)(unsigned int cpu),
@@ -2723,7 +2789,7 @@ int __cpuhp_setup_state(enum cpuhp_state state,
 }
 EXPORT_SYMBOL(__cpuhp_setup_state);
 
-int __cpuhp_state_remove_instance(enum cpuhp_state state,
+__unsafe int __cpuhp_state_remove_instance(enum cpuhp_state state,
 				  struct hlist_node *node, bool invoke)
 {
 	int cpu;
@@ -2770,7 +2836,7 @@ EXPORT_SYMBOL_GPL(__cpuhp_state_remove_instance);
  * The teardown callback is currently not allowed to fail. Think
  * about module removal!
  */
-void __cpuhp_remove_state_cpuslocked(enum cpuhp_state state, bool invoke)
+__unsafe void __cpuhp_remove_state_cpuslocked(enum cpuhp_state state, bool invoke)
 {
 	int cpu;
 
@@ -2816,19 +2882,23 @@ void __cpuhp_remove_state(enum cpuhp_state state, bool invoke)
 EXPORT_SYMBOL(__cpuhp_remove_state);
 
 #ifdef CONFIG_HOTPLUG_SMT
-static void cpuhp_offline_cpu_device(unsigned int cpu)
+__unsafe static void cpuhp_offline_cpu_device(unsigned int cpu)
 {
 	struct device *dev = get_cpu_device(cpu);
 
+	if (!dev)
+		return;
 	dev_set_offline(dev);
 	/* Tell user space about the state change */
 	kobject_uevent(&dev->kobj, KOBJ_OFFLINE);
 }
 
-static void cpuhp_online_cpu_device(unsigned int cpu)
+__unsafe static void cpuhp_online_cpu_device(unsigned int cpu)
 {
 	struct device *dev = get_cpu_device(cpu);
 
+	if (!dev)
+		return;
 	dev_clear_offline(dev);
 	/* Tell user space about the state change */
 	kobject_uevent(&dev->kobj, KOBJ_ONLINE);
@@ -2904,16 +2974,16 @@ int cpuhp_smt_enable(void)
 #endif
 
 #if defined(CONFIG_SYSFS) && defined(CONFIG_HOTPLUG_CPU)
-static ssize_t state_show(struct device *dev,
+__unsafe static ssize_t state_show(struct device *dev,
 			  struct device_attribute *attr, char *buf)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(dev->id);
 
 	return sprintf(buf, "%d\n", st->state);
 }
-static DEVICE_ATTR_RO(state);
+__unsafe static DEVICE_ATTR_RO(state);
 
-static ssize_t target_store(struct device *dev, struct device_attribute *attr,
+__unsafe static ssize_t target_store(struct device *dev, struct device_attribute *attr,
 			    const char *buf, size_t count)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(dev->id);
@@ -2952,16 +3022,16 @@ out:
 	return ret ? ret : count;
 }
 
-static ssize_t target_show(struct device *dev,
+__unsafe static ssize_t target_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(dev->id);
 
 	return sprintf(buf, "%d\n", st->target);
 }
-static DEVICE_ATTR_RW(target);
+__unsafe static DEVICE_ATTR_RW(target);
 
-static ssize_t fail_store(struct device *dev, struct device_attribute *attr,
+__unsafe static ssize_t fail_store(struct device *dev, struct device_attribute *attr,
 			  const char *buf, size_t count)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(dev->id);
@@ -3009,7 +3079,7 @@ static ssize_t fail_store(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 
-static ssize_t fail_show(struct device *dev,
+__unsafe static ssize_t fail_show(struct device *dev,
 			 struct device_attribute *attr, char *buf)
 {
 	struct cpuhp_cpu_state *st = cpuhp_cpu_state_of(dev->id);
@@ -3017,9 +3087,9 @@ static ssize_t fail_show(struct device *dev,
 	return sprintf(buf, "%d\n", st->fail);
 }
 
-static DEVICE_ATTR_RW(fail);
+__unsafe static DEVICE_ATTR_RW(fail);
 
-static struct attribute *cpuhp_cpu_attrs[] = {
+__unsafe static struct attribute *__safec_nullable cpuhp_cpu_attrs[] = {
 	&dev_attr_state.attr,
 	&dev_attr_target.attr,
 	&dev_attr_fail.attr,
@@ -3031,7 +3101,7 @@ static const struct attribute_group cpuhp_cpu_attr_group = {
 	.name = "hotplug",
 };
 
-static ssize_t states_show(struct device *dev, struct device_attribute *attr, char *buf)
+__unsafe static ssize_t states_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	ssize_t res = 0;
 	int i;
@@ -3044,9 +3114,9 @@ static ssize_t states_show(struct device *dev, struct device_attribute *attr, ch
 	mutex_unlock(&cpuhp_state_mutex);
 	return res;
 }
-static DEVICE_ATTR_RO(states);
+__unsafe static DEVICE_ATTR_RO(states);
 
-static struct attribute *cpuhp_cpu_root_attrs[] = {
+__unsafe static struct attribute *__safec_nullable cpuhp_cpu_root_attrs[] = {
 	&dev_attr_states.attr,
 	NULL
 };
@@ -3125,7 +3195,7 @@ __store_smt_control(struct device *dev, struct device_attribute *attr,
 }
 #endif /* CONFIG_HOTPLUG_SMT */
 
-static const char *smt_states[] = {
+__unsafe static const char *smt_states[] = {
 	[CPU_SMT_ENABLED]		= "on",
 	[CPU_SMT_DISABLED]		= "off",
 	[CPU_SMT_FORCE_DISABLED]	= "forceoff",
@@ -3133,7 +3203,7 @@ static const char *smt_states[] = {
 	[CPU_SMT_NOT_IMPLEMENTED]	= "notimplemented",
 };
 
-static ssize_t control_show(struct device *dev,
+__unsafe static ssize_t control_show(struct device *dev,
 			    struct device_attribute *attr, char *buf)
 {
 	const char *state = smt_states[cpu_smt_control];
@@ -3157,16 +3227,16 @@ static ssize_t control_store(struct device *dev, struct device_attribute *attr,
 {
 	return __store_smt_control(dev, attr, buf, count);
 }
-static DEVICE_ATTR_RW(control);
+__unsafe static DEVICE_ATTR_RW(control);
 
-static ssize_t active_show(struct device *dev,
+__unsafe static ssize_t active_show(struct device *dev,
 			   struct device_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", sched_smt_active());
 }
-static DEVICE_ATTR_RO(active);
+__unsafe static DEVICE_ATTR_RO(active);
 
-static struct attribute *cpuhp_smt_attrs[] = {
+__unsafe static struct attribute *__safec_nullable cpuhp_smt_attrs[] = {
 	&dev_attr_control.attr,
 	&dev_attr_active.attr,
 	NULL
@@ -3190,7 +3260,7 @@ static int __init cpu_smt_sysfs_init(void)
 	return ret;
 }
 
-static int __init cpuhp_sysfs_init(void)
+__unsafe static __always_inline int __cpuhp_sysfs_init_body(void)
 {
 	struct device *dev_root;
 	int cpu, ret;
@@ -3217,6 +3287,11 @@ static int __init cpuhp_sysfs_init(void)
 			return ret;
 	}
 	return 0;
+}
+
+static int __init cpuhp_sysfs_init(void)
+{
+	return __cpuhp_sysfs_init_body();
 }
 device_initcall(cpuhp_sysfs_init);
 #endif /* CONFIG_SYSFS && CONFIG_HOTPLUG_CPU */

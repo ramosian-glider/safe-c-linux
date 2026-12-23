@@ -161,7 +161,7 @@ void inet_sock_destruct(struct sock *sk)
 	WARN_ON_ONCE(sk->sk_wmem_queued);
 	WARN_ON_ONCE(sk->sk_forward_alloc);
 
-	kfree_rcu(rcu_dereference_protected(inet->inet_opt, 1), rcu);
+	__unsafe { kfree_rcu(rcu_dereference_protected(inet->inet_opt, 1), rcu); }
 	dst_release(rcu_dereference_protected(sk->sk_dst_cache, 1));
 	dst_release(rcu_dereference_protected(sk->sk_rx_dst, 1));
 	psp_sk_assoc_free(sk);
@@ -372,7 +372,7 @@ lookup_protocol:
 	inet->mc_ttl	= 1;
 	inet_set_bit(MC_ALL, sk);
 	inet->mc_index	= 0;
-	inet->mc_list	= NULL;
+	__unsafe { inet->mc_list = NULL; }
 	inet->rcv_tos	= 0;
 
 	if (inet->inet_num) {
@@ -406,7 +406,7 @@ out_rcu_unlock:
 	goto out;
 out_sk_release:
 	sk_common_release(sk);
-	sock->sk = NULL;
+	__unsafe { sock->sk = NULL; }
 	goto out;
 }
 
@@ -441,7 +441,7 @@ int inet_release(struct socket *sock)
 		    !(current->flags & PF_EXITING))
 			timeout = sk->sk_lingertime;
 		sk->sk_prot->close(sk, timeout);
-		sock->sk = NULL;
+		__unsafe { sock->sk = NULL; }
 	}
 	return 0;
 }
@@ -479,13 +479,15 @@ EXPORT_SYMBOL(inet_bind);
 int __inet_bind(struct sock *sk, struct sockaddr_unsized *uaddr, int addr_len,
 		u32 flags)
 {
-	struct sockaddr_in *addr = (struct sockaddr_in *)uaddr;
+	struct sockaddr_in *addr;
 	struct inet_sock *inet = inet_sk(sk);
 	struct net *net = sock_net(sk);
 	unsigned short snum;
 	int chk_addr_ret;
 	u32 tb_id = RT_TABLE_LOCAL;
 	int err;
+
+	__unsafe { addr = (struct sockaddr_in *)uaddr; }
 
 	if (addr->sin_family != AF_INET) {
 		/* Compatibility games : accept AF_UNSPEC (mapped to AF_INET)
@@ -811,8 +813,10 @@ int inet_getname(struct socket *sock, struct sockaddr *uaddr,
 {
 	struct sock *sk		= sock->sk;
 	struct inet_sock *inet	= inet_sk(sk);
-	DECLARE_SOCKADDR(struct sockaddr_in *, sin, uaddr);
+	struct sockaddr_in *sin;
 	int sin_addr_len = sizeof(*sin);
+
+	__unsafe { sin = (struct sockaddr_in *)uaddr; }
 
 	sin->sin_family = AF_INET;
 	lock_sock(sk);
@@ -967,15 +971,19 @@ int inet_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
 	struct sock *sk = sock->sk;
 	int err = 0;
 	struct net *net = sock_net(sk);
-	void __user *p = (void __user *)arg;
+	void __user *__single p;
 	struct ifreq ifr;
 	struct rtentry rt;
+
+	__unsafe { p = __unsafe_forge_single(void __user *, (void *)arg); }
 
 	switch (cmd) {
 	case SIOCADDRT:
 	case SIOCDELRT:
-		if (copy_from_user(&rt, p, sizeof(struct rtentry)))
-			return -EFAULT;
+		__unsafe {
+			if (copy_from_user(&rt, p, sizeof(struct rtentry)))
+				return -EFAULT;
+		}
 		err = ip_rt_ioctl(net, cmd, &rt);
 		break;
 	case SIOCRTMSG:
@@ -984,7 +992,7 @@ int inet_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
 	case SIOCDARP:
 	case SIOCGARP:
 	case SIOCSARP:
-		err = arp_ioctl(net, cmd, (void __user *)arg);
+		__unsafe { err = arp_ioctl(net, cmd, p); }
 		break;
 	case SIOCGIFADDR:
 	case SIOCGIFBRDADDR:
@@ -1010,7 +1018,7 @@ int inet_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
 		break;
 	default:
 		if (sk->sk_prot->ioctl)
-			err = sk_ioctl(sk, cmd, (void __user *)arg);
+			__unsafe { err = sk_ioctl(sk, cmd, p); }
 		else
 			err = -ENOIOCTLCMD;
 		break;
@@ -1276,7 +1284,7 @@ static int inet_sk_reselect_saddr(struct sock *sk)
 		daddr = inet_opt->opt.faddr;
 
 	/* Query new route. */
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 	rt = ip_route_connect(fl4, daddr, 0, sk->sk_bound_dev_if,
 			      sk->sk_protocol, inet->inet_sport,
 			      inet->inet_dport, sk);
@@ -1326,7 +1334,7 @@ int inet_sk_rebuild_header(struct sock *sk)
 		return 0;
 
 	/* Reroute. */
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 	inet_sk_init_flowi4(inet, fl4);
 	rt = ip_route_output_flow(sock_net(sk), fl4, sk);
 	if (!IS_ERR(rt)) {
@@ -1365,7 +1373,7 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 				 netdev_features_t features)
 {
 	bool udpfrag = false, fixedid = false, gso_partial, encap;
-	struct sk_buff *segs = ERR_PTR(-EINVAL);
+	struct sk_buff *__single segs;
 	const struct net_offload *ops;
 	unsigned int offset = 0;
 	struct iphdr *iph;
@@ -1373,6 +1381,8 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 	int nhoff;
 	int ihl;
 	int id;
+
+	__unsafe { segs = ERR_PTR(-EINVAL); }
 
 	skb_reset_network_header(skb);
 	if (unlikely(gso_recursion_inc_test(skb,
@@ -1395,14 +1405,16 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 		goto out;
 	__skb_pull(skb, ihl);
 
-	encap = SKB_GSO_CB(skb)->encap_level > 0;
-	if (encap)
-		features &= skb->dev->hw_enc_features;
-	SKB_GSO_CB(skb)->encap_level += ihl;
+	__unsafe {
+		encap = SKB_GSO_CB(skb)->encap_level > 0;
+		if (encap)
+			features &= skb->dev->hw_enc_features;
+		SKB_GSO_CB(skb)->encap_level += ihl;
+	}
 
 	skb_reset_transport_header(skb);
 
-	segs = ERR_PTR(-EPROTONOSUPPORT);
+	__unsafe { segs = ERR_PTR(-EPROTONOSUPPORT); }
 
 	fixedid = !!(skb_shinfo(skb)->gso_type & (SKB_GSO_TCP_FIXEDID << encap));
 
@@ -1412,22 +1424,35 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 	ops = rcu_dereference(inet_offloads[proto]);
 	if (likely(ops && ops->callbacks.gso_segment)) {
 		segs = ops->callbacks.gso_segment(skb, features);
-		if (!segs)
-			skb->network_header = skb_mac_header(skb) + nhoff - skb->head;
+		if (!segs) {
+			__unsafe {
+				unsigned char *mh = __unsafe_forge_bidi_indexable(unsigned char *,
+										  skb_mac_header(skb),
+										  skb_end_pointer(skb) - skb_mac_header(skb));
+				skb->network_header = (mh + nhoff) - skb->head;
+			}
+		}
 	}
 
 	if (IS_ERR_OR_NULL(segs))
 		goto out;
 
-	gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL);
+	__unsafe { gso_partial = !!(skb_shinfo(segs)->gso_type & SKB_GSO_PARTIAL); }
 
 	skb = segs;
 	do {
-		iph = (struct iphdr *)(skb_mac_header(skb) + nhoff);
+		__unsafe {
+			unsigned char *mh = __unsafe_forge_bidi_indexable(unsigned char *,
+									  skb_mac_header(skb),
+									  skb_end_pointer(skb) - skb_mac_header(skb));
+			iph = (struct iphdr *)(mh + nhoff);
+		}
 		if (udpfrag) {
 			iph->frag_off = htons(offset >> 3);
-			if (skb->next)
-				iph->frag_off |= htons(IP_MF);
+			__unsafe {
+				if (skb->next)
+					iph->frag_off |= htons(IP_MF);
+			}
 			offset += skb->len - nhoff - ihl;
 			tot_len = skb->len - nhoff;
 		} else if (skb_is_gso(skb)) {
@@ -1437,9 +1462,14 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 			}
 
 			if (gso_partial)
-				tot_len = skb_shinfo(skb)->gso_size +
-					  SKB_GSO_CB(skb)->data_offset +
-					  skb->head - (unsigned char *)iph;
+				__unsafe {
+					unsigned char *hd = __unsafe_forge_bidi_indexable(unsigned char *,
+											  skb->head,
+											  skb_end_offset(skb));
+					tot_len = skb_shinfo(skb)->gso_size +
+						  SKB_GSO_CB(skb)->data_offset +
+						  hd - (unsigned char *)iph;
+				}
 			else
 				tot_len = skb->len - nhoff;
 		} else {
@@ -1453,7 +1483,7 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 			skb_reset_inner_headers(skb);
 		skb->network_header = (u8 *)iph - skb->head;
 		skb_reset_mac_len(skb);
-	} while ((skb = skb->next));
+	} while (({ __unsafe { skb = skb->next; } skb; }));
 
 out:
 	return segs;
@@ -1463,7 +1493,7 @@ static struct sk_buff *ipip_gso_segment(struct sk_buff *skb,
 					netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_IPXIP4))
-		return ERR_PTR(-EINVAL);
+		__unsafe { return ERR_PTR(-EINVAL); }
 
 	return inet_gso_segment(skb, features);
 }
@@ -1471,8 +1501,8 @@ static struct sk_buff *ipip_gso_segment(struct sk_buff *skb,
 struct sk_buff *inet_gro_receive(struct list_head *head, struct sk_buff *skb)
 {
 	const struct net_offload *ops;
-	struct sk_buff *pp = NULL;
-	const struct iphdr *iph;
+	struct sk_buff *__safec_nullable pp = NULL;
+	const struct iphdr *__single iph;
 	struct sk_buff *p;
 	unsigned int hlen;
 	unsigned int off;
@@ -1481,7 +1511,7 @@ struct sk_buff *inet_gro_receive(struct list_head *head, struct sk_buff *skb)
 
 	off = skb_gro_offset(skb);
 	hlen = off + sizeof(*iph);
-	iph = skb_gro_header(skb, hlen, off);
+	__unsafe { iph = skb_gro_header(skb, hlen, off); }
 	if (unlikely(!iph))
 		goto out;
 
@@ -1491,40 +1521,50 @@ struct sk_buff *inet_gro_receive(struct list_head *head, struct sk_buff *skb)
 	if (!ops || !ops->callbacks.gro_receive)
 		goto out;
 
-	if (*(u8 *)iph != 0x45)
-		goto out;
+	__unsafe {
+		if (*(const u8 *)iph != 0x45)
+			goto out;
+	}
 
 	if (ip_is_fragment(iph))
 		goto out;
 
-	if (unlikely(ip_fast_csum((u8 *)iph, 5)))
-		goto out;
+	__unsafe {
+		if (unlikely(ip_fast_csum((u8 *)iph, 5)))
+			goto out;
 
-	NAPI_GRO_CB(skb)->proto = proto;
-	flush = (u16)((ntohl(*(__be32 *)iph) ^ skb_gro_len(skb)) | (ntohl(*(__be32 *)&iph->id) & ~IP_DF));
+		NAPI_GRO_CB(skb)->proto = proto;
+		flush = (u16)((ntohl(*(__be32 *)iph) ^ skb_gro_len(skb)) |
+			      ((((u32)ntohs(iph->id) << 16) | ntohs(iph->frag_off)) & ~IP_DF));
 
-	list_for_each_entry(p, head, list) {
-		struct iphdr *iph2;
+		list_for_each_entry(p, head, list) {
+			struct iphdr *iph2;
 
-		if (!NAPI_GRO_CB(p)->same_flow)
-			continue;
+			if (!NAPI_GRO_CB(p)->same_flow)
+				continue;
 
-		iph2 = (struct iphdr *)(p->data + off);
-		/* The above works because, with the exception of the top
-		 * (inner most) layer, we only aggregate pkts with the same
-		 * hdr length so all the hdrs we'll need to verify will start
-		 * at the same offset.
-		 */
-		if ((iph->protocol ^ iph2->protocol) |
-		    ((__force u32)iph->saddr ^ (__force u32)iph2->saddr) |
-		    ((__force u32)iph->daddr ^ (__force u32)iph2->daddr)) {
-			NAPI_GRO_CB(p)->same_flow = 0;
-			continue;
+			{
+				unsigned char *pd = __unsafe_forge_bidi_indexable(unsigned char *,
+										  p->data,
+										  skb_end_pointer(p) - p->data);
+				iph2 = (struct iphdr *)(pd + off);
+			}
+			/* The above works because, with the exception of the top
+			 * (inner most) layer, we only aggregate pkts with the same
+			 * hdr length so all the hdrs we'll need to verify will start
+			 * at the same offset.
+			 */
+			if ((iph->protocol ^ iph2->protocol) |
+			    ((__force u32)iph->saddr ^ (__force u32)iph2->saddr) |
+			    ((__force u32)iph->daddr ^ (__force u32)iph2->daddr)) {
+				NAPI_GRO_CB(p)->same_flow = 0;
+				continue;
+			}
 		}
-	}
 
-	NAPI_GRO_CB(skb)->flush |= flush;
-	NAPI_GRO_CB(skb)->network_offsets[NAPI_GRO_CB(skb)->encap_mark] = off;
+		NAPI_GRO_CB(skb)->flush |= flush;
+		NAPI_GRO_CB(skb)->network_offsets[NAPI_GRO_CB(skb)->encap_mark] = off;
+	}
 
 	/* Note : No need to call skb_gro_postpull_rcsum() here,
 	 * as we already checked checksum over ipv4 header was 0
@@ -1532,25 +1572,31 @@ struct sk_buff *inet_gro_receive(struct list_head *head, struct sk_buff *skb)
 	skb_gro_pull(skb, sizeof(*iph));
 	skb_set_transport_header(skb, skb_gro_offset(skb));
 
-	pp = indirect_call_gro_receive(tcp4_gro_receive, udp4_gro_receive,
-				       ops->callbacks.gro_receive, head, skb);
+	__unsafe {
+		pp = __unsafe_forge_single(struct sk_buff *,
+					   indirect_call_gro_receive(tcp4_gro_receive, udp4_gro_receive,
+								     ops->callbacks.gro_receive, head, skb));
+	}
 
 out:
-	skb_gro_flush_final(skb, pp, flush);
-
-	return pp;
+	__unsafe {
+		skb_gro_flush_final(skb, pp, flush);
+		return pp;
+	}
 }
 EXPORT_INDIRECT_CALLABLE(inet_gro_receive);
 
 static struct sk_buff *ipip_gro_receive(struct list_head *head,
 					struct sk_buff *skb)
 {
-	if (NAPI_GRO_CB(skb)->encap_mark) {
-		NAPI_GRO_CB(skb)->flush = 1;
-		return NULL;
-	}
+	__unsafe {
+		if (NAPI_GRO_CB(skb)->encap_mark) {
+			NAPI_GRO_CB(skb)->flush = 1;
+			return NULL;
+		}
 
-	NAPI_GRO_CB(skb)->encap_mark = 1;
+		NAPI_GRO_CB(skb)->encap_mark = 1;
+	}
 
 	return inet_gro_receive(head, skb);
 }
@@ -1596,7 +1642,14 @@ EXPORT_SYMBOL(inet_recv_error);
 
 int inet_gro_complete(struct sk_buff *skb, int nhoff)
 {
-	struct iphdr *iph = (struct iphdr *)(skb->data + nhoff);
+	struct iphdr *iph;
+
+	__unsafe {
+		unsigned char *d = __unsafe_forge_bidi_indexable(unsigned char *,
+								 skb->data,
+								 skb_end_pointer(skb) - skb->data);
+		iph = (struct iphdr *)(d + nhoff);
+	}
 	const struct net_offload *ops;
 	__be16 totlen = iph->tot_len;
 	int proto = iph->protocol;
@@ -1638,7 +1691,7 @@ int inet_ctl_sock_create(struct sock **sk, unsigned short family,
 			 unsigned short type, unsigned char protocol,
 			 struct net *net)
 {
-	struct socket *sock;
+	struct socket *__single sock;
 	int rc = sock_create_kern(net, family, type, protocol, &sock);
 
 	if (rc == 0) {
@@ -1713,12 +1766,14 @@ static __net_init int ipv4_mib_init_net(struct net *net)
 {
 	int i;
 
-	net->mib.tcp_statistics = alloc_percpu(struct tcp_mib);
-	if (!net->mib.tcp_statistics)
-		goto err_tcp_mib;
-	net->mib.ip_statistics = alloc_percpu(struct ipstats_mib);
-	if (!net->mib.ip_statistics)
-		goto err_ip_mib;
+	__unsafe {
+		net->mib.tcp_statistics = alloc_percpu(struct tcp_mib);
+		if (!net->mib.tcp_statistics)
+			goto err_tcp_mib;
+		net->mib.ip_statistics = alloc_percpu(struct ipstats_mib);
+		if (!net->mib.ip_statistics)
+			goto err_ip_mib;
+	}
 
 	for_each_possible_cpu(i) {
 		struct ipstats_mib *af_inet_stats;
@@ -1726,15 +1781,17 @@ static __net_init int ipv4_mib_init_net(struct net *net)
 		u64_stats_init(&af_inet_stats->syncp);
 	}
 
-	net->mib.net_statistics = alloc_percpu(struct linux_mib);
-	if (!net->mib.net_statistics)
-		goto err_net_mib;
-	net->mib.udp_statistics = alloc_percpu(struct udp_mib);
-	if (!net->mib.udp_statistics)
-		goto err_udp_mib;
-	net->mib.icmp_statistics = alloc_percpu(struct icmp_mib);
-	if (!net->mib.icmp_statistics)
-		goto err_icmp_mib;
+	__unsafe {
+		net->mib.net_statistics = alloc_percpu(struct linux_mib);
+		if (!net->mib.net_statistics)
+			goto err_net_mib;
+		net->mib.udp_statistics = alloc_percpu(struct udp_mib);
+		if (!net->mib.udp_statistics)
+			goto err_udp_mib;
+		net->mib.icmp_statistics = alloc_percpu(struct icmp_mib);
+		if (!net->mib.icmp_statistics)
+			goto err_icmp_mib;
+	}
 	net->mib.icmpmsg_statistics = kzalloc_obj(struct icmpmsg_mib);
 	if (!net->mib.icmpmsg_statistics)
 		goto err_icmpmsg_mib;
@@ -1862,14 +1919,16 @@ static int __init ipv4_offload_init(void)
 	if (ipip_offload_init() < 0)
 		pr_crit("%s: Cannot add IPIP protocol offload\n", __func__);
 
-	net_hotdata.ip_packet_offload = (struct packet_offload) {
-		.type = cpu_to_be16(ETH_P_IP),
-		.callbacks = {
-			.gso_segment = inet_gso_segment,
-			.gro_receive = inet_gro_receive,
-			.gro_complete = inet_gro_complete,
-		},
-	};
+	__unsafe {
+		net_hotdata.ip_packet_offload = (struct packet_offload) {
+			.type = cpu_to_be16(ETH_P_IP),
+			.callbacks = {
+				.gso_segment = inet_gso_segment,
+				.gro_receive = inet_gro_receive,
+				.gro_complete = inet_gro_complete,
+			},
+		};
+	}
 	dev_add_offload(&net_hotdata.ip_packet_offload);
 	return 0;
 }

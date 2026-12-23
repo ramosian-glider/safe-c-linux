@@ -99,7 +99,7 @@ struct task_struct;
 void put_io_context(struct io_context *ioc);
 void exit_io_context(struct task_struct *task);
 int __copy_io(u64 clone_flags, struct task_struct *tsk);
-static inline int copy_io(u64 clone_flags, struct task_struct *tsk)
+__unsafe static inline int copy_io(u64 clone_flags, struct task_struct *tsk)
 {
 	if (!current->io_context)
 		return 0;

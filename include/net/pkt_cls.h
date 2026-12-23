@@ -144,13 +144,13 @@ void tcf_block_put_ext(struct tcf_block *block, struct Qdisc *q,
 {
 }
 
-static inline struct Qdisc *tcf_block_q(struct tcf_block *block)
+static inline struct Qdisc *__safec_nullable tcf_block_q(struct tcf_block *block)
 {
 	return NULL;
 }
 
 static inline int tcf_classify(struct sk_buff *skb,
-			       const struct tcf_block *block,
+			       const struct tcf_block *__safec_nullable block,
 			       const struct tcf_proto *tp,
 			       struct tcf_result *res, bool compat_mode)
 {
@@ -183,7 +183,9 @@ __tcf_bind_filter(struct Qdisc *q, struct tcf_result *r, unsigned long base)
 	unsigned long cl;
 
 	cl = q->ops->cl_ops->bind_tcf(q, base, r->classid);
-	cl = __cls_set_class(&r->class, cl);
+	__unsafe {
+		cl = __cls_set_class(&r->class, cl);
+	}
 	if (cl)
 		q->ops->cl_ops->unbind_tcf(q, cl);
 }
@@ -208,7 +210,10 @@ __tcf_unbind_filter(struct Qdisc *q, struct tcf_result *r)
 {
 	unsigned long cl;
 
-	if ((cl = __cls_set_class(&r->class, 0)) != 0)
+	__unsafe {
+		cl = __cls_set_class(&r->class, 0);
+	}
+	if (cl != 0)
 		q->ops->cl_ops->unbind_tcf(q, cl);
 }
 
@@ -222,7 +227,7 @@ tcf_unbind_filter(struct tcf_proto *tp, struct tcf_result *r)
 	__tcf_unbind_filter(q, r);
 }
 
-static inline void tc_cls_bind_class(u32 classid, unsigned long cl,
+__unsafe static inline void tc_cls_bind_class(u32 classid, unsigned long cl,
 				     void *q, struct tcf_result *res,
 				     unsigned long base)
 {
@@ -538,7 +543,8 @@ struct tcf_ematch_tree {
 
 #endif /* CONFIG_NET_EMATCH */
 
-static inline unsigned char * tcf_get_base_ptr(struct sk_buff *skb, int layer)
+static inline unsigned char *__safec_nullable
+tcf_get_base_ptr(struct sk_buff *skb, int layer)
 {
 	switch (layer) {
 		case TCF_LAYER_LINK:
@@ -554,15 +560,18 @@ static inline unsigned char * tcf_get_base_ptr(struct sk_buff *skb, int layer)
 	return NULL;
 }
 
-static inline int tcf_valid_offset(const struct sk_buff *skb,
-				   const unsigned char *ptr, const int len)
+__unsafe static inline int tcf_valid_offset(const struct sk_buff *skb,
+					    const unsigned char *ptr,
+					    const int len)
 {
-	return likely((ptr + len) <= skb_tail_pointer(skb) &&
-		      ptr >= skb->head &&
-		      (ptr <= (ptr + len)));
+	unsigned long p = (unsigned long)ptr;
+
+	return likely((p + len) <= (unsigned long)skb_tail_pointer(skb) &&
+		      p >= (unsigned long)skb->head &&
+		      (p <= (p + len)));
 }
 
-static inline int
+__unsafe static inline int
 tcf_change_indev(struct net *net, struct nlattr *indev_tlv,
 		 struct netlink_ext_ack *extack)
 {
@@ -598,7 +607,7 @@ int tc_setup_offload_action(struct flow_action *flow_action,
 			    struct netlink_ext_ack *extack);
 void tc_cleanup_offload_action(struct flow_action *flow_action);
 int tc_setup_action(struct flow_action *flow_action,
-		    struct tc_action *actions[],
+		    struct tc_action **actions,
 		    u32 miss_cookie_base,
 		    struct netlink_ext_ack *extack);
 

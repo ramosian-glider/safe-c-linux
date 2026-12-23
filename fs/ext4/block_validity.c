@@ -28,7 +28,7 @@ struct ext4_system_zone {
 	u32		ino;
 };
 
-static struct kmem_cache *ext4_system_zone_cachep;
+static struct kmem_cache *__safec_nullable ext4_system_zone_cachep;
 
 int __init ext4_init_system_zone(void)
 {
@@ -41,7 +41,8 @@ int __init ext4_init_system_zone(void)
 void ext4_exit_system_zone(void)
 {
 	rcu_barrier();
-	kmem_cache_destroy(ext4_system_zone_cachep);
+	if (ext4_system_zone_cachep)
+		kmem_cache_destroy(ext4_system_zone_cachep);
 }
 
 static inline int can_merge(struct ext4_system_zone *entry1,
@@ -58,8 +59,11 @@ static void release_system_zone(struct ext4_system_blocks *system_blks)
 	struct ext4_system_zone	*entry, *n;
 
 	rbtree_postorder_for_each_entry_safe(entry, n,
-				&system_blks->root, node)
-		kmem_cache_free(ext4_system_zone_cachep, entry);
+				&system_blks->root, node) {
+		__unsafe {
+			kmem_cache_free(ext4_system_zone_cachep, entry);
+		}
+	}
 }
 
 /*
@@ -89,8 +93,11 @@ static int add_system_zone(struct ext4_system_blocks *system_blks,
 			return -EFSCORRUPTED;
 	}
 
-	new_entry = kmem_cache_alloc(ext4_system_zone_cachep,
-				     GFP_KERNEL);
+	__unsafe {
+		new_entry = __unsafe_forge_single(struct ext4_system_zone *,
+				kmem_cache_alloc(ext4_system_zone_cachep,
+						 GFP_KERNEL));
+	}
 	if (!new_entry)
 		return -ENOMEM;
 	new_entry->start_blk = start_blk;
@@ -109,7 +116,9 @@ static int add_system_zone(struct ext4_system_blocks *system_blks,
 			new_entry->start_blk = entry->start_blk;
 			new_entry->count += entry->count;
 			rb_erase(node, &system_blks->root);
-			kmem_cache_free(ext4_system_zone_cachep, entry);
+			__unsafe {
+				kmem_cache_free(ext4_system_zone_cachep, entry);
+			}
 		}
 	}
 
@@ -120,7 +129,9 @@ static int add_system_zone(struct ext4_system_blocks *system_blks,
 		if (can_merge(new_entry, entry)) {
 			new_entry->count += entry->count;
 			rb_erase(node, &system_blks->root);
-			kmem_cache_free(ext4_system_zone_cachep, entry);
+			__unsafe {
+				kmem_cache_free(ext4_system_zone_cachep, entry);
+			}
 		}
 	}
 	return 0;
@@ -139,8 +150,11 @@ static void debug_print_tree(struct ext4_sb_info *sbi)
 	node = rb_first(&system_blks->root);
 	while (node) {
 		entry = rb_entry(node, struct ext4_system_zone, node);
-		printk(KERN_CONT "%s%llu-%llu", first ? "" : ", ",
-		       entry->start_blk, entry->start_blk + entry->count - 1);
+		__unsafe {
+			printk(KERN_CONT "%s%llu-%llu", first ? "" : ", ",
+			       entry->start_blk,
+			       entry->start_blk + entry->count - 1);
+		}
 		first = 0;
 		node = rb_next(node);
 	}
@@ -169,7 +183,9 @@ static int ext4_protect_reserved_inode(struct super_block *sb,
 		cond_resched();
 		map.m_lblk = i;
 		map.m_len = num - i;
-		n = ext4_map_blocks(NULL, inode, &map, 0);
+		__unsafe {
+			n = ext4_map_blocks(NULL, inode, &map, 0);
+		}
 		if (n < 0) {
 			err = n;
 			break;
@@ -236,7 +252,9 @@ int ext4_setup_system_zone(struct super_block *sb)
 			if (ret)
 				goto err;
 		}
-		gdp = ext4_get_group_desc(sb, i, NULL);
+		__unsafe {
+			gdp = ext4_get_group_desc(sb, i, NULL);
+		}
 		ret = add_system_zone(system_blks,
 				ext4_block_bitmap(sb, gdp), 1, 0);
 		if (ret)
@@ -357,14 +375,21 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_inode_block_valid);
 int ext4_check_blockref(const char *function, unsigned int line,
 			struct inode *inode, __le32 *p, unsigned int max)
 {
-	__le32 *bref = p;
+	__le32 *__bidi_indexable bref;
+	__le32 *__bidi_indexable end;
 	unsigned int blk;
 	journal_t *journal = EXT4_SB(inode->i_sb)->s_journal;
+
+	__unsafe {
+		bref = __unsafe_forge_bidi_indexable(__le32 *, p,
+				(size_t)max * sizeof(__le32));
+	}
+	end = bref + max;
 
 	if (journal && inode == journal->j_inode)
 		return 0;
 
-	while (bref < p+max) {
+	while (bref < end) {
 		blk = le32_to_cpu(*bref++);
 		if (blk &&
 		    unlikely(!ext4_inode_block_valid(inode, blk, 1))) {

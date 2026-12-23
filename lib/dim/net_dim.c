@@ -56,7 +56,7 @@ tx_profile[DIM_CQ_PERIOD_NUM_MODES][NET_DIM_PARAMS_NUM_PROFILES] = {
 	NET_DIM_TX_CQE_PROFILES,
 };
 
-struct dim_cq_moder
+__unsafe struct dim_cq_moder
 net_dim_get_rx_moderation(u8 cq_period_mode, int ix)
 {
 	struct dim_cq_moder cq_moder = rx_profile[cq_period_mode][ix];
@@ -76,7 +76,7 @@ net_dim_get_def_rx_moderation(u8 cq_period_mode)
 }
 EXPORT_SYMBOL(net_dim_get_def_rx_moderation);
 
-struct dim_cq_moder
+__unsafe struct dim_cq_moder
 net_dim_get_tx_moderation(u8 cq_period_mode, int ix)
 {
 	struct dim_cq_moder cq_moder = tx_profile[cq_period_mode][ix];
@@ -159,8 +159,10 @@ void net_dim_free_irq_moder(struct net_device *dev)
 	rcu_assign_pointer(dev->irq_moder->rx_profile, NULL);
 	rcu_assign_pointer(dev->irq_moder->tx_profile, NULL);
 
-	kfree_rcu(rxp, rcu);
-	kfree_rcu(txp, rcu);
+	__unsafe {
+		kfree_rcu(rxp, rcu);
+		kfree_rcu(txp, rcu);
+	}
 	kfree(dev->irq_moder);
 }
 EXPORT_SYMBOL(net_dim_free_irq_moder);
@@ -189,7 +191,7 @@ void net_dim_work_cancel(struct dim *dim)
 }
 EXPORT_SYMBOL(net_dim_work_cancel);
 
-struct dim_cq_moder net_dim_get_rx_irq_moder(struct net_device *dev,
+__unsafe struct dim_cq_moder net_dim_get_rx_irq_moder(struct net_device *dev,
 					     struct dim *dim)
 {
 	struct dim_cq_moder res, *profile;
@@ -205,7 +207,7 @@ struct dim_cq_moder net_dim_get_rx_irq_moder(struct net_device *dev,
 }
 EXPORT_SYMBOL(net_dim_get_rx_irq_moder);
 
-struct dim_cq_moder net_dim_get_tx_irq_moder(struct net_device *dev,
+__unsafe struct dim_cq_moder net_dim_get_tx_irq_moder(struct net_device *dev,
 					     struct dim *dim)
 {
 	struct dim_cq_moder res, *profile;

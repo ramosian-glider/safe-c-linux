@@ -39,7 +39,7 @@
 #define UNCORE_IGNORE_END		-1
 
 struct pci_extra_dev {
-	struct pci_dev *dev[UNCORE_EXTRA_PCI_DEV_MAX];
+	struct pci_dev *__safec_nullable dev[UNCORE_EXTRA_PCI_DEV_MAX];
 };
 
 struct intel_uncore_ops;
@@ -56,7 +56,7 @@ struct uncore_discovery_domain {
 	int	(*global_init)(int die, u64 ctl);
 
 	/* The units in the discovery table should be ignored. */
-	int	*units_ignore;
+	int	*__safec_nullable units_ignore;
 };
 
 #define UNCORE_DISCOVERY_DOMAINS	2
@@ -98,20 +98,20 @@ struct intel_uncore_type {
 	};
 	struct event_constraint unconstrainted;
 	struct event_constraint *constraints;
-	struct intel_uncore_pmu *pmus;
+	struct intel_uncore_pmu *__safec_nullable pmus;
 	struct intel_uncore_ops *ops;
 	struct uncore_event_desc *event_descs;
 	struct freerunning_counters *freerunning;
-	const struct attribute_group *attr_groups[4];
-	const struct attribute_group **attr_update;
-	struct pmu *pmu; /* for custom pmu ops */
-	struct rb_root *boxes;
+	const struct attribute_group *__safec_nullable attr_groups[4];
+	const struct attribute_group *__safec_nullable *__safec_nullable attr_update;
+	struct pmu *__safec_nullable pmu; /* for custom pmu ops */
+	struct rb_root *__safec_nullable boxes;
 	/*
 	 * Uncore PMU would store relevant platform topology configuration here
 	 * to identify which platform component each PMON block of that type is
 	 * supposed to monitor.
 	 */
-	struct intel_uncore_topology **topology;
+	struct intel_uncore_topology *__safec_nullable *__safec_nullable topology;
 	/*
 	 * Optional callbacks for managing mapping of Uncore units to PMONs
 	 */
@@ -137,7 +137,7 @@ struct intel_uncore_ops {
 	void (*enable_event)(struct intel_uncore_box *, struct perf_event *);
 	u64 (*read_counter)(struct intel_uncore_box *, struct perf_event *);
 	int (*hw_config)(struct intel_uncore_box *, struct perf_event *);
-	struct event_constraint *(*get_constraint)(struct intel_uncore_box *,
+	struct event_constraint *__safec_nullable (*get_constraint)(struct intel_uncore_box *,
 						   struct perf_event *);
 	void (*put_constraint)(struct intel_uncore_box *, struct perf_event *);
 };
@@ -150,7 +150,7 @@ struct intel_uncore_pmu {
 	atomic_t			activeboxes;
 	cpumask_t			cpu_mask;
 	struct intel_uncore_type	*type;
-	struct intel_uncore_box		**boxes;
+	struct intel_uncore_box		*__safec_nullable *__safec_nullable boxes;
 };
 
 #define PMU_REGISTERED_BIT	0
@@ -188,9 +188,64 @@ struct intel_uncore_box {
 	struct hrtimer hrtimer;
 	struct list_head list;
 	struct list_head active_list;
-	void __iomem *io_addr;
+	void __iomem *__safec_nullable io_addr;
 	struct intel_uncore_extra_reg shared_regs[];
 };
+
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static inline struct intel_uncore_extra_reg *
+uncore_shared_reg(struct intel_uncore_box *box, int idx)
+{
+	return __unsafe_forge_single(struct intel_uncore_extra_reg *,
+		&((struct intel_uncore_extra_reg *__unsafe_indexable)box->shared_regs)[idx]);
+}
+
+__unsafe static inline struct hw_perf_event_extra *
+uncore_hwc_extra(struct hw_perf_event *hwc)
+{
+	return &hwc->extra_reg;
+}
+
+__unsafe static inline struct hw_perf_event_extra *
+uncore_hwc_branch(struct hw_perf_event *hwc)
+{
+	return &hwc->branch_reg;
+}
+
+__unsafe static inline void __iomem *
+uncore_io_ptr(void __iomem *base, unsigned long offset)
+{
+	return __unsafe_forge_single(void __iomem *,
+		(unsigned char __iomem *__unsafe_indexable)base + offset);
+}
+#pragma clang diagnostic pop
+#else
+static inline struct intel_uncore_extra_reg *
+uncore_shared_reg(struct intel_uncore_box *box, int idx)
+{
+	return &box->shared_regs[idx];
+}
+
+static inline struct hw_perf_event_extra *
+uncore_hwc_extra(struct hw_perf_event *hwc)
+{
+	return &hwc->extra_reg;
+}
+
+static inline struct hw_perf_event_extra *
+uncore_hwc_branch(struct hw_perf_event *hwc)
+{
+	return &hwc->branch_reg;
+}
+
+static inline void __iomem *
+uncore_io_ptr(void __iomem *base, unsigned long offset)
+{
+	return (unsigned char __iomem *)base + offset;
+}
+#endif
 
 /* CFL uncore 8th cbox MSRs */
 #define CFL_UNC_CBO_7_PERFEVTSEL0		0xf70
@@ -230,7 +285,7 @@ struct uncore_upi_topology {
 struct intel_uncore_topology {
 	int pmu_idx;
 	union {
-		void *untyped;
+		void *__safec_nullable untyped;
 		struct uncore_iio_topology *iio;
 		struct uncore_upi_topology *upi;
 	};
@@ -242,7 +297,7 @@ struct pci2phy_map {
 	int pbus_to_dieid[256];
 };
 
-struct pci2phy_map *__find_pci2phy_map(int segment);
+struct pci2phy_map *__safec_nullable __find_pci2phy_map(int segment);
 int uncore_pcibus_to_dieid(struct pci_bus *bus);
 int uncore_die_to_segment(int die);
 int uncore_device_to_die(struct pci_dev *dev);
@@ -339,11 +394,11 @@ unsigned uncore_pci_perf_ctr(struct intel_uncore_box *box, int idx)
 	return idx * 8 + box->pmu->type->perf_ctr;
 }
 
-static inline unsigned uncore_msr_box_offset(struct intel_uncore_box *box)
+__unsafe static inline unsigned uncore_msr_box_offset(struct intel_uncore_box *box)
 {
 	struct intel_uncore_pmu *pmu = box->pmu;
 	return pmu->type->msr_offsets ?
-		pmu->type->msr_offsets[pmu->pmu_idx] :
+		((typeof(*pmu->type->msr_offsets) *__unsafe_indexable)pmu->type->msr_offsets)[pmu->pmu_idx] :
 		pmu->type->msr_offset * pmu->pmu_idx;
 }
 
@@ -407,19 +462,21 @@ static inline unsigned int uncore_freerunning_type(u64 config)
 	return ((((config >> 8) - UNCORE_FREERUNNING_UMASK_START) >> 4) & 0xf);
 }
 
-static inline
+__unsafe static inline
 unsigned int uncore_freerunning_counter(struct intel_uncore_box *box,
 					struct perf_event *event)
 {
 	unsigned int type = uncore_freerunning_type(event->hw.config);
 	unsigned int idx = uncore_freerunning_idx(event->hw.config);
 	struct intel_uncore_pmu *pmu = box->pmu;
+	struct freerunning_counters *__unsafe_indexable fr =
+		&((struct freerunning_counters *__unsafe_indexable)pmu->type->freerunning)[type];
 
-	return pmu->type->freerunning[type].counter_base +
-	       pmu->type->freerunning[type].counter_offset * idx +
-	       (pmu->type->freerunning[type].box_offsets ?
-	        pmu->type->freerunning[type].box_offsets[pmu->pmu_idx] :
-	        pmu->type->freerunning[type].box_offset * pmu->pmu_idx);
+	return fr->counter_base +
+	       fr->counter_offset * idx +
+	       (fr->box_offsets ?
+	        ((typeof(*fr->box_offsets) *__unsafe_indexable)fr->box_offsets)[pmu->pmu_idx] :
+	        fr->box_offset * pmu->pmu_idx);
 }
 
 static inline
@@ -494,21 +551,21 @@ static inline int uncore_fixed_ctr_bits(struct intel_uncore_box *box)
 	return box->pmu->type->fixed_ctr_bits;
 }
 
-static inline
+__unsafe static inline
 unsigned int uncore_freerunning_bits(struct intel_uncore_box *box,
 				     struct perf_event *event)
 {
 	unsigned int type = uncore_freerunning_type(event->hw.config);
 
-	return box->pmu->type->freerunning[type].bits;
+	return ((struct freerunning_counters *__unsafe_indexable)box->pmu->type->freerunning)[type].bits;
 }
 
-static inline int uncore_num_freerunning(struct intel_uncore_box *box,
+__unsafe static inline int uncore_num_freerunning(struct intel_uncore_box *box,
 					 struct perf_event *event)
 {
 	unsigned int type = uncore_freerunning_type(event->hw.config);
 
-	return box->pmu->type->freerunning[type].num_counters;
+	return ((struct freerunning_counters *__unsafe_indexable)box->pmu->type->freerunning)[type].num_counters;
 }
 
 static inline int uncore_num_freerunning_types(struct intel_uncore_box *box,
@@ -606,12 +663,12 @@ static inline struct intel_uncore_pmu *uncore_event_to_pmu(struct perf_event *ev
 	return container_of(event->pmu, struct intel_uncore_pmu, pmu);
 }
 
-static inline struct intel_uncore_box *uncore_event_to_box(struct perf_event *event)
+__unsafe static inline struct intel_uncore_box *uncore_event_to_box(struct perf_event *event)
 {
 	return event->pmu_private;
 }
 
-struct intel_uncore_box *uncore_pmu_to_box(struct intel_uncore_pmu *pmu, int cpu);
+struct intel_uncore_box *__safec_nullable uncore_pmu_to_box(struct intel_uncore_pmu *pmu, int cpu);
 u64 uncore_msr_read_counter(struct intel_uncore_box *box, struct perf_event *event);
 void uncore_mmio_exit_box(struct intel_uncore_box *box);
 u64 uncore_mmio_read_counter(struct intel_uncore_box *box,
@@ -624,26 +681,26 @@ int uncore_pmu_event_add(struct perf_event *event, int flags);
 void uncore_pmu_event_del(struct perf_event *event, int flags);
 void uncore_pmu_event_read(struct perf_event *event);
 void uncore_perf_event_update(struct intel_uncore_box *box, struct perf_event *event);
-struct event_constraint *
+struct event_constraint *__safec_nullable
 uncore_get_constraint(struct intel_uncore_box *box, struct perf_event *event);
 void uncore_put_constraint(struct intel_uncore_box *box, struct perf_event *event);
 u64 uncore_shared_reg_config(struct intel_uncore_box *box, int idx);
 void uncore_get_alias_name(char *pmu_name, struct intel_uncore_pmu *pmu);
 
-extern struct intel_uncore_type *empty_uncore[];
-extern struct intel_uncore_type **uncore_msr_uncores;
-extern struct intel_uncore_type **uncore_pci_uncores;
-extern struct intel_uncore_type **uncore_mmio_uncores;
-extern struct pci_driver *uncore_pci_driver;
-extern struct pci_driver *uncore_pci_sub_driver;
+extern struct intel_uncore_type *__safec_nullable empty_uncore[];
+extern struct intel_uncore_type *__safec_nullable *__safec_nullable uncore_msr_uncores;
+extern struct intel_uncore_type *__safec_nullable *__safec_nullable uncore_pci_uncores;
+extern struct intel_uncore_type *__safec_nullable *__safec_nullable uncore_mmio_uncores;
+extern struct pci_driver *__safec_nullable uncore_pci_driver;
+extern struct pci_driver *__safec_nullable uncore_pci_sub_driver;
 extern raw_spinlock_t pci2phy_map_lock;
 extern struct list_head pci2phy_map_head;
-extern struct pci_extra_dev *uncore_extra_pci_dev;
+extern struct pci_extra_dev *__safec_nullable uncore_extra_pci_dev;
 extern struct event_constraint uncore_constraint_empty;
-extern int spr_uncore_units_ignore[];
-extern int gnr_uncore_units_ignore[];
-extern int dmr_uncore_imh_units_ignore[];
-extern int dmr_uncore_cbb_units_ignore[];
+extern int spr_uncore_units_ignore[3];
+extern int gnr_uncore_units_ignore[1];
+extern int dmr_uncore_imh_units_ignore[2];
+extern int dmr_uncore_cbb_units_ignore[2];
 
 /* uncore_snb.c */
 int snb_uncore_pci_init(void);

@@ -1083,6 +1083,9 @@ char *file_dentry_name(char *buf, char *end, const struct file *f,
 	return dentry_name(buf, end, f->f_path.dentry, spec, fmt);
 }
 #ifdef CONFIG_BLOCK
+#ifdef __SAFE_C__
+__unsafe
+#endif
 static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t bdev_name(vs_buf_t buf, vs_buf_t end, struct block_device *__single __safec_nullable bdev,
@@ -1098,7 +1101,7 @@ char *bdev_name(char *buf, char *end, struct block_device *bdev,
 		return buf;
 
 	hd = bdev->bd_disk;
-	buf = string(buf, end, hd->disk_name, spec);
+	__unsafe { buf = string(buf, end, hd->disk_name, spec); }
 	if (bdev_is_partition(bdev)) {
 		if (isdigit(hd->disk_name[strlen(hd->disk_name)-1])) {
 			if (buf < end)

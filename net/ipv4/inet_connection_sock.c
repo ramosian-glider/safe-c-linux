@@ -312,10 +312,12 @@ static bool inet_bhash2_addr_any_conflict(const struct sock *sk, int port, int l
  * Find an open port number for the socket.  Returns with the
  * inet_bind_hashbucket locks held if successful.
  */
-static struct inet_bind_hashbucket *
-inet_csk_find_open_port(const struct sock *sk, struct inet_bind_bucket **tb_ret,
-			struct inet_bind2_bucket **tb2_ret,
-			struct inet_bind_hashbucket **head2_ret, int *port_ret)
+static struct inet_bind_hashbucket *__safec_nullable
+inet_csk_find_open_port(const struct sock *sk,
+			struct inet_bind_bucket *__safec_nullable *tb_ret,
+			struct inet_bind2_bucket *__safec_nullable *tb2_ret,
+			struct inet_bind_hashbucket *__safec_nullable *head2_ret,
+			int *port_ret)
 {
 	struct inet_hashinfo *hinfo = tcp_get_hashinfo(sk);
 	int i, low, high, attempt_half, port, l3mdev;
@@ -359,8 +361,12 @@ other_parity_scan:
 			port -= remaining;
 		if (inet_is_local_reserved_port(net, port))
 			continue;
-		head = &hinfo->bhash[inet_bhashfn(net, port,
-						  hinfo->bhash_size)];
+		__unsafe {
+			struct inet_bind_hashbucket *bhash = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+											   hinfo->bhash,
+											   hinfo->bhash_size * sizeof(*hinfo->bhash));
+			head = &bhash[inet_bhashfn(net, port, hinfo->bhash_size)];
+		}
 		spin_lock_bh(&head->lock);
 		if (inet_use_hash2_on_bind(sk)) {
 			if (inet_bhash2_addr_any_conflict(sk, port, l3mdev, relax, false))
@@ -515,16 +521,17 @@ int inet_csk_get_port(struct sock *sk, unsigned short snum)
 	bool bhash_created = false, bhash2_created = false;
 	struct inet_hashinfo *hinfo = tcp_get_hashinfo(sk);
 	int ret = -EADDRINUSE, port = snum, l3mdev;
-	struct inet_bind_hashbucket *head, *head2;
-	struct inet_bind2_bucket *tb2 = NULL;
-	struct inet_bind_bucket *tb = NULL;
+	struct inet_bind_hashbucket *__safec_nullable head;
+	struct inet_bind_hashbucket *__safec_nullable __single head2 = NULL;
+	struct inet_bind2_bucket *__safec_nullable __single tb2 = NULL;
+	struct inet_bind_bucket *__safec_nullable __single tb = NULL;
 	bool head2_lock_acquired = false;
 	struct net *net = sock_net(sk);
 
 	l3mdev = inet_sk_bound_l3mdev(sk);
 
 	if (!port) {
-		head = inet_csk_find_open_port(sk, &tb, &tb2, &head2, &port);
+		__unsafe { head = inet_csk_find_open_port(sk, &tb, &tb2, &head2, &port); }
 		if (!head)
 			return ret;
 
@@ -534,8 +541,12 @@ int inet_csk_get_port(struct sock *sk, unsigned short snum)
 			goto success;
 		found_port = true;
 	} else {
-		head = &hinfo->bhash[inet_bhashfn(net, port,
-						  hinfo->bhash_size)];
+		__unsafe {
+			struct inet_bind_hashbucket *bhash = __unsafe_forge_bidi_indexable(struct inet_bind_hashbucket *,
+											   hinfo->bhash,
+											   hinfo->bhash_size * sizeof(*hinfo->bhash));
+			head = &bhash[inet_bhashfn(net, port, hinfo->bhash_size)];
+		}
 		spin_lock_bh(&head->lock);
 		inet_bind_bucket_for_each(tb, &head->chain)
 			if (inet_bind_bucket_match(tb, net, port, l3mdev))
@@ -563,44 +574,54 @@ int inet_csk_get_port(struct sock *sk, unsigned short snum)
 				goto fail_unlock;
 		}
 
-		head2 = inet_bhashfn_portaddr(hinfo, sk, net, port);
-		spin_lock(&head2->lock);
-		head2_lock_acquired = true;
-		tb2 = inet_bind2_bucket_find(head2, net, port, l3mdev, sk);
+		__unsafe {
+			head2 = inet_bhashfn_portaddr(hinfo, sk, net, port);
+			spin_lock(&head2->lock);
+			head2_lock_acquired = true;
+			tb2 = inet_bind2_bucket_find(head2, net, port, l3mdev, sk);
+		}
 	}
 
 	if (!tb2) {
-		tb2 = inet_bind2_bucket_create(hinfo->bind2_bucket_cachep,
-					       net, head2, tb, sk);
+		__unsafe {
+			tb2 = inet_bind2_bucket_create(hinfo->bind2_bucket_cachep,
+						       net, head2, tb, sk);
+		}
 		if (!tb2)
 			goto fail_unlock;
 		bhash2_created = true;
 	}
 
 	if (!found_port && check_bind_conflict) {
-		if (inet_csk_bind_conflict(sk, tb, tb2, true, true))
-			goto fail_unlock;
+		__unsafe {
+			if (inet_csk_bind_conflict(sk, tb, tb2, true, true))
+				goto fail_unlock;
+		}
 	}
 
 success:
-	inet_csk_update_fastreuse(sk, tb, tb2);
+	__unsafe {
+		inet_csk_update_fastreuse(sk, tb, tb2);
 
-	if (!inet_csk(sk)->icsk_bind_hash)
-		inet_bind_hash(sk, tb, tb2, port);
-	WARN_ON(inet_csk(sk)->icsk_bind_hash != tb);
-	WARN_ON(inet_csk(sk)->icsk_bind2_hash != tb2);
+		if (!inet_csk(sk)->icsk_bind_hash)
+			inet_bind_hash(sk, tb, tb2, port);
+		WARN_ON(inet_csk(sk)->icsk_bind_hash != tb);
+		WARN_ON(inet_csk(sk)->icsk_bind2_hash != tb2);
+	}
 	ret = 0;
 
 fail_unlock:
-	if (ret) {
-		if (bhash2_created)
-			inet_bind2_bucket_destroy(hinfo->bind2_bucket_cachep, tb2);
-		if (bhash_created)
-			inet_bind_bucket_destroy(tb);
+	__unsafe {
+		if (ret) {
+			if (bhash2_created)
+				inet_bind2_bucket_destroy(hinfo->bind2_bucket_cachep, tb2);
+			if (bhash_created)
+				inet_bind_bucket_destroy(tb);
+		}
+		if (head2_lock_acquired)
+			spin_unlock(&head2->lock);
+		spin_unlock_bh(&head->lock);
 	}
-	if (head2_lock_acquired)
-		spin_unlock(&head2->lock);
-	spin_unlock_bh(&head->lock);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(inet_csk_get_port);
@@ -661,7 +682,7 @@ struct sock *inet_csk_accept(struct sock *sk, struct proto_accept_arg *arg)
 {
 	struct inet_connection_sock *icsk = inet_csk(sk);
 	struct request_sock_queue *queue = &icsk->icsk_accept_queue;
-	struct request_sock *req;
+	struct request_sock *__safec_nullable req;
 	struct sock *newsk;
 	int error;
 
@@ -687,24 +708,26 @@ struct sock *inet_csk_accept(struct sock *sk, struct proto_accept_arg *arg)
 		if (error)
 			goto out_err;
 	}
-	req = reqsk_queue_remove(queue, sk);
-	arg->is_empty = reqsk_queue_empty(queue);
-	newsk = req->sk;
+	__unsafe {
+		req = reqsk_queue_remove(queue, sk);
+		arg->is_empty = reqsk_queue_empty(queue);
+		newsk = req->sk;
 
-	if (sk->sk_protocol == IPPROTO_TCP &&
-	    tcp_sk(newsk)->syn_fastopen_child) {
-		spin_lock_bh(&queue->fastopenq.lock);
-		if (tcp_rsk(req)->tfo_listener) {
-			/* We are still waiting for the final ACK from 3WHS
-			 * so can't free req now. Instead, we set req->sk to
-			 * NULL to signify that the child socket is taken
-			 * so reqsk_fastopen_remove() will free the req
-			 * when 3WHS finishes (or is aborted).
-			 */
-			req->sk = NULL;
-			req = NULL;
+		if (sk->sk_protocol == IPPROTO_TCP &&
+		    tcp_sk(newsk)->syn_fastopen_child) {
+			spin_lock_bh(&queue->fastopenq.lock);
+			if (tcp_rsk(req)->tfo_listener) {
+				/* We are still waiting for the final ACK from 3WHS
+				 * so can't free req now. Instead, we set req->sk to
+				 * NULL to signify that the child socket is taken
+				 * so reqsk_fastopen_remove() will free the req
+				 * when 3WHS finishes (or is aborted).
+				 */
+				req->sk = NULL;
+				req = NULL;
+			}
+			spin_unlock_bh(&queue->fastopenq.lock);
 		}
-		spin_unlock_bh(&queue->fastopenq.lock);
 	}
 
 	release_sock(sk);
@@ -713,12 +736,12 @@ struct sock *inet_csk_accept(struct sock *sk, struct proto_accept_arg *arg)
 		reqsk_put(req);
 
 	inet_init_csk_locks(newsk);
-	return newsk;
+	__unsafe { return newsk; }
 
 out_err:
 	release_sock(sk);
 	arg->err = error;
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -798,7 +821,7 @@ route_err:
 no_route:
 	rcu_read_unlock();
 	__IP_INC_STATS(net, IPSTATS_MIB_OUTNOROUTES);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 struct dst_entry *inet_csk_route_child_sock(const struct sock *sk,
@@ -813,7 +836,7 @@ struct dst_entry *inet_csk_route_child_sock(const struct sock *sk,
 	struct rtable *rt;
 
 	opt = rcu_dereference(ireq->ireq_opt);
-	fl4 = &newinet->cork.fl.u.ip4;
+	__unsafe { fl4 = &newinet->cork.fl.u.ip4; }
 
 	flowi4_init_output(fl4, ireq->ir_iif, ireq->ir_mark,
 			   ip_sock_rt_tos(sk), ip_sock_rt_scope(sk),
@@ -833,7 +856,7 @@ route_err:
 	ip_rt_put(rt);
 no_route:
 	__IP_INC_STATS(net, IPSTATS_MIB_OUTNOROUTES);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /* Decide when to expire the request and when to resend SYN-ACK */
@@ -857,26 +880,26 @@ static void syn_ack_recalc(struct request_sock *req,
 		  req->num_timeout >= rskq_defer_accept - 1;
 }
 
-static struct request_sock *
+static struct request_sock *__safec_nullable
 reqsk_alloc_noprof(const struct request_sock_ops *ops, struct sock *sk_listener,
 		   bool attach_listener)
 {
-	struct request_sock *req;
+	struct request_sock *__single req;
 
-	req = kmem_cache_alloc_noprof(ops->slab, GFP_ATOMIC | __GFP_NOWARN);
+	__unsafe { req = kmem_cache_alloc_noprof(ops->slab, GFP_ATOMIC | __GFP_NOWARN); }
 	if (!req)
 		return NULL;
-	req->rsk_listener = NULL;
+	__unsafe { req->rsk_listener = NULL; }
 	if (attach_listener) {
 		if (unlikely(!refcount_inc_not_zero(&sk_listener->sk_refcnt))) {
-			kmem_cache_free(ops->slab, req);
+			__unsafe { kmem_cache_free(ops->slab, req); }
 			return NULL;
 		}
-		req->rsk_listener = sk_listener;
+		__unsafe { req->rsk_listener = sk_listener; }
 	}
 	req->rsk_ops = ops;
 	req_to_sk(req)->sk_prot = sk_listener->sk_prot;
-	sk_node_init(&req_to_sk(req)->sk_node);
+	__unsafe { sk_node_init(&req_to_sk(req)->sk_node); }
 	sk_tx_queue_clear(req_to_sk(req));
 	RCU_INIT_POINTER(req->saved_syn, NULL);
 	req->syncookie = 0;
@@ -885,7 +908,7 @@ reqsk_alloc_noprof(const struct request_sock_ops *ops, struct sock *sk_listener,
 	req->sk = NULL;
 	refcount_set(&req->rsk_refcnt, 0);
 
-	return req;
+	__unsafe { return req; }
 }
 #define reqsk_alloc(...)	alloc_hooks(reqsk_alloc_noprof(__VA_ARGS__))
 
@@ -899,7 +922,7 @@ struct request_sock *inet_reqsk_alloc(const struct request_sock_ops *ops,
 	if (req) {
 		struct inet_request_sock *ireq = inet_rsk(req);
 
-		ireq->ireq_opt = NULL;
+		__unsafe { ireq->ireq_opt = NULL; }
 #if IS_ENABLED(CONFIG_IPV6)
 		ireq->pktopts = NULL;
 #endif
@@ -909,25 +932,27 @@ struct request_sock *inet_reqsk_alloc(const struct request_sock_ops *ops,
 		ireq->ireq_family = sk_listener->sk_family;
 	}
 
-	return req;
+	__unsafe { return req; }
 }
 
 void __reqsk_free(struct request_sock *req)
 {
 	req->rsk_ops->destructor(req);
-	if (req->rsk_listener)
-		sock_put(req->rsk_listener);
-	kfree_rcu(unrcu_pointer(req->saved_syn), rcu);
-	kmem_cache_free(req->rsk_ops->slab, req);
+	__unsafe {
+		if (req->rsk_listener)
+			sock_put(req->rsk_listener);
+		kfree_rcu(unrcu_pointer(req->saved_syn), rcu);
+		kmem_cache_free(req->rsk_ops->slab, req);
+	}
 }
 
-static struct request_sock *inet_reqsk_clone(struct request_sock *req,
+static struct request_sock *__safec_nullable inet_reqsk_clone(struct request_sock *req,
 					     struct sock *sk)
 {
 	struct sock *req_sk, *nreq_sk;
-	struct request_sock *nreq;
+	struct request_sock *__single nreq;
 
-	nreq = kmem_cache_alloc(req->rsk_ops->slab, GFP_ATOMIC | __GFP_NOWARN);
+	__unsafe { nreq = kmem_cache_alloc(req->rsk_ops->slab, GFP_ATOMIC | __GFP_NOWARN); }
 	if (!nreq) {
 		__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);
 
@@ -939,20 +964,22 @@ static struct request_sock *inet_reqsk_clone(struct request_sock *req,
 	req_sk = req_to_sk(req);
 	nreq_sk = req_to_sk(nreq);
 
-	memcpy(nreq_sk, req_sk,
-	       offsetof(struct sock, sk_dontcopy_begin));
-	unsafe_memcpy(&nreq_sk->sk_dontcopy_end, &req_sk->sk_dontcopy_end,
-		      req->rsk_ops->obj_size - offsetof(struct sock, sk_dontcopy_end),
-		      /* alloc is larger than struct, see above */);
+	__unsafe {
+		memcpy(nreq_sk, req_sk,
+		       offsetof(struct sock, sk_dontcopy_begin));
+		unsafe_memcpy(&nreq_sk->sk_dontcopy_end, &req_sk->sk_dontcopy_end,
+			      req->rsk_ops->obj_size - offsetof(struct sock, sk_dontcopy_end),
+			      /* alloc is larger than struct, see above */);
 
-	sk_node_init(&nreq_sk->sk_node);
+		sk_node_init(&nreq_sk->sk_node);
+	}
 	nreq_sk->sk_tx_queue_mapping = req_sk->sk_tx_queue_mapping;
 #ifdef CONFIG_SOCK_RX_QUEUE_MAPPING
 	nreq_sk->sk_rx_queue_mapping = req_sk->sk_rx_queue_mapping;
 #endif
 	nreq_sk->sk_incoming_cpu = req_sk->sk_incoming_cpu;
 
-	nreq->rsk_listener = sk;
+	__unsafe { nreq->rsk_listener = sk; }
 
 	if (sk->sk_protocol == IPPROTO_TCP && tcp_rsk(nreq)->tfo_listener) {
 		struct fastopen_queue *fastopenq;
@@ -1048,16 +1075,18 @@ static void reqsk_timer_handler(struct timer_list *t)
 {
 	struct request_sock *req = timer_container_of(req, t, rsk_timer);
 	struct request_sock *nreq = NULL, *oreq = req;
-	struct sock *sk_listener = req->rsk_listener;
+	struct sock *sk_listener;
 	struct inet_connection_sock *icsk;
 	struct request_sock_queue *queue;
 	struct net *net;
 	int max_syn_ack_retries, qlen, expire = 0, resend = 0;
 
+	__unsafe { sk_listener = req->rsk_listener; }
+
 	if (inet_sk_state_load(sk_listener) != TCP_LISTEN) {
 		struct sock *nsk;
 
-		nsk = reuseport_migrate_sock(sk_listener, req_to_sk(req), NULL);
+		__unsafe { nsk = reuseport_migrate_sock(sk_listener, req_to_sk(req), NULL); }
 		if (!nsk)
 			goto drop;
 
@@ -1130,15 +1159,19 @@ static void reqsk_timer_handler(struct timer_list *t)
 		if (!nreq)
 			return;
 
-		if (!inet_ehash_insert(req_to_sk(nreq), req_to_sk(oreq), NULL)) {
-			/* delete timer */
-			__inet_csk_reqsk_queue_drop(sk_listener, nreq, false);
-			goto no_ownership;
+		__unsafe {
+			if (!inet_ehash_insert(req_to_sk(nreq), req_to_sk(oreq), NULL)) {
+				/* delete timer */
+				__inet_csk_reqsk_queue_drop(sk_listener, nreq, false);
+				goto no_ownership;
+			}
 		}
 
 		__NET_INC_STATS(net, LINUX_MIB_TCPMIGRATEREQSUCCESS);
 		reqsk_migrate_reset(oreq);
-		reqsk_queue_removed(&inet_csk(oreq->rsk_listener)->icsk_accept_queue, oreq);
+		__unsafe {
+			reqsk_queue_removed(&inet_csk(oreq->rsk_listener)->icsk_accept_queue, oreq);
+		}
 		reqsk_put(oreq);
 
 		reqsk_put(nreq);
@@ -1162,7 +1195,7 @@ no_ownership:
 	}
 
 drop:
-	__inet_csk_reqsk_queue_drop(oreq->rsk_listener, oreq, true);
+	__unsafe { __inet_csk_reqsk_queue_drop(oreq->rsk_listener, oreq, true); }
 	reqsk_put(oreq);
 }
 
@@ -1170,11 +1203,13 @@ static bool reqsk_queue_hash_req(struct request_sock *req)
 {
 	bool found_dup_sk = false;
 
-	if (!inet_ehash_insert(req_to_sk(req), NULL, &found_dup_sk))
-		return false;
+	__unsafe {
+		if (!inet_ehash_insert(req_to_sk(req), NULL, &found_dup_sk))
+			return false;
 
-	/* The timer needs to be setup after a successful insertion. */
-	req->timeout = tcp_timeout_init((struct sock *)req);
+		/* The timer needs to be setup after a successful insertion. */
+		req->timeout = tcp_timeout_init((struct sock *)req);
+	}
 	timer_setup(&req->rsk_timer, reqsk_timer_handler, TIMER_PINNED);
 
 	preempt_disable_nested();
@@ -1230,7 +1265,7 @@ struct sock *inet_csk_clone_lock(const struct sock *sk,
 	struct inet_sock *newinet;
 
 	if (!newsk)
-		return NULL;
+		__unsafe { return NULL; }
 
 	newicsk = inet_csk(newsk);
 	newinet = inet_sk(newsk);
@@ -1325,7 +1360,7 @@ void inet_csk_prepare_forced_close(struct sock *sk)
 	__releases(&sk->sk_lock.slock)
 {
 	/* sk_clone_lock locked the socket and set refcnt to 2 */
-	bh_unlock_sock(sk);
+	__unsafe { bh_unlock_sock(sk); }
 	sock_put(sk);
 	inet_csk_prepare_for_destroy_sock(sk);
 	inet_sk(sk)->inet_num = 0;
@@ -1347,8 +1382,10 @@ static void reqsk_fastopen_purge_rst(struct request_sock_queue *queue)
 	struct request_sock *next, *req;
 
 	spin_lock_bh(&queue->fastopenq.lock);
-	req = queue->fastopenq.rskq_rst_head;
-	queue->fastopenq.rskq_rst_head = NULL;
+	__unsafe {
+		req = queue->fastopenq.rskq_rst_head;
+		queue->fastopenq.rskq_rst_head = NULL;
+	}
 	spin_unlock_bh(&queue->fastopenq.lock);
 	while (req != NULL) {
 		next = req->dl_next;
@@ -1359,8 +1396,10 @@ static void reqsk_fastopen_purge_rst(struct request_sock_queue *queue)
 
 static void reqsk_queue_alloc(struct request_sock_queue *queue)
 {
-	queue->fastopenq.rskq_rst_head = NULL;
-	queue->fastopenq.rskq_rst_tail = NULL;
+	__unsafe {
+		queue->fastopenq.rskq_rst_head = NULL;
+		queue->fastopenq.rskq_rst_tail = NULL;
+	}
 	queue->fastopenq.qlen = 0;
 
 	queue->rskq_accept_head = NULL;
@@ -1419,7 +1458,7 @@ static void inet_child_forget(struct sock *sk, struct request_sock *req,
 
 	if (sk->sk_protocol == IPPROTO_TCP && tcp_rsk(req)->tfo_listener) {
 		BUG_ON(rcu_access_pointer(tcp_sk(child)->fastopen_rsk) != req);
-		BUG_ON(sk != req->rsk_listener);
+		__unsafe { BUG_ON(sk != req->rsk_listener); }
 
 		/* Paranoid, to prevent race condition if
 		 * an inbound pkt destined for child is
@@ -1441,64 +1480,66 @@ struct sock *inet_csk_reqsk_queue_add(struct sock *sk,
 	spin_lock(&queue->rskq_lock);
 	if (unlikely(sk->sk_state != TCP_LISTEN)) {
 		inet_child_forget(sk, req, child);
-		child = NULL;
+		__unsafe { child = NULL; }
 	} else {
 		req->sk = child;
 		req->dl_next = NULL;
 		if (queue->rskq_accept_head == NULL)
 			WRITE_ONCE(queue->rskq_accept_head, req);
 		else
-			queue->rskq_accept_tail->dl_next = req;
+			__unsafe { queue->rskq_accept_tail->dl_next = req; }
 		queue->rskq_accept_tail = req;
 		sk_acceptq_added(sk);
 	}
 	spin_unlock(&queue->rskq_lock);
-	return child;
+	__unsafe { return child; }
 }
 
 struct sock *inet_csk_complete_hashdance(struct sock *sk, struct sock *child,
 					 struct request_sock *req, bool own_req)
 {
 	if (own_req) {
-		inet_csk_reqsk_queue_drop(req->rsk_listener, req);
-		reqsk_queue_removed(&inet_csk(req->rsk_listener)->icsk_accept_queue, req);
+		__unsafe {
+			inet_csk_reqsk_queue_drop(req->rsk_listener, req);
+			reqsk_queue_removed(&inet_csk(req->rsk_listener)->icsk_accept_queue, req);
 
-		if (sk != req->rsk_listener) {
-			/* another listening sk has been selected,
-			 * migrate the req to it.
-			 */
-			struct request_sock *nreq;
+			if (sk != req->rsk_listener) {
+				/* another listening sk has been selected,
+				 * migrate the req to it.
+				 */
+				struct request_sock *nreq;
 
-			/* hold a refcnt for the nreq->rsk_listener
-			 * which is assigned in inet_reqsk_clone()
-			 */
-			sock_hold(sk);
-			nreq = inet_reqsk_clone(req, sk);
-			if (!nreq) {
-				inet_child_forget(sk, req, child);
-				goto child_put;
-			}
+				/* hold a refcnt for the nreq->rsk_listener
+				 * which is assigned in inet_reqsk_clone()
+				 */
+				sock_hold(sk);
+				nreq = inet_reqsk_clone(req, sk);
+				if (!nreq) {
+					inet_child_forget(sk, req, child);
+					goto child_put;
+				}
 
-			refcount_set_release(&nreq->rsk_refcnt, 1);
-			if (inet_csk_reqsk_queue_add(sk, nreq, child)) {
-				__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQSUCCESS);
-				reqsk_migrate_reset(req);
-				reqsk_put(req);
+				refcount_set_release(&nreq->rsk_refcnt, 1);
+				if (inet_csk_reqsk_queue_add(sk, nreq, child)) {
+					__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQSUCCESS);
+					reqsk_migrate_reset(req);
+					reqsk_put(req);
+					return child;
+				}
+
+				__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);
+				reqsk_migrate_reset(nreq);
+				reqsk_put(nreq);
+			} else if (inet_csk_reqsk_queue_add(sk, req, child)) {
 				return child;
 			}
-
-			__NET_INC_STATS(sock_net(sk), LINUX_MIB_TCPMIGRATEREQFAILURE);
-			reqsk_migrate_reset(nreq);
-			reqsk_put(nreq);
-		} else if (inet_csk_reqsk_queue_add(sk, req, child)) {
-			return child;
 		}
 	}
 	/* Too bad, another child took ownership of the request, undo. */
 child_put:
-	bh_unlock_sock(child);
+	__unsafe { bh_unlock_sock(child); }
 	sock_put(child);
-	return NULL;
+	__unsafe { return NULL; }
 }
 
 /*
@@ -1509,7 +1550,7 @@ void inet_csk_listen_stop(struct sock *sk)
 {
 	struct inet_connection_sock *icsk = inet_csk(sk);
 	struct request_sock_queue *queue = &icsk->icsk_accept_queue;
-	struct request_sock *req;
+	struct request_sock *__safec_nullable req;
 
 	/* Following specs, it would be better either to send FIN
 	 * (and enter FIN-WAIT-1, it is normal close)
@@ -1524,27 +1565,29 @@ void inet_csk_listen_stop(struct sock *sk)
 		struct request_sock *nreq;
 
 		local_bh_disable();
-		bh_lock_sock(child);
+		__unsafe { bh_lock_sock(child); }
 		WARN_ON(sock_owned_by_user(child));
 		sock_hold(child);
 
-		nsk = reuseport_migrate_sock(sk, child, NULL);
+		__unsafe { nsk = reuseport_migrate_sock(sk, child, NULL); }
 		if (nsk) {
 			nreq = inet_reqsk_clone(req, nsk);
 			if (nreq) {
 				refcount_set_release(&nreq->rsk_refcnt, 1);
 
 				rcu_read_lock();
-				if (inet_csk_reqsk_queue_add(nsk, nreq, child)) {
-					__NET_INC_STATS(sock_net(nsk),
-							LINUX_MIB_TCPMIGRATEREQSUCCESS);
-					reqsk_migrate_reset(req);
-					READ_ONCE(nsk->sk_data_ready)(nsk);
-				} else {
-					__NET_INC_STATS(sock_net(nsk),
-							LINUX_MIB_TCPMIGRATEREQFAILURE);
-					reqsk_migrate_reset(nreq);
-					reqsk_put(nreq);
+				__unsafe {
+					if (inet_csk_reqsk_queue_add(nsk, nreq, child)) {
+						__NET_INC_STATS(sock_net(nsk),
+								LINUX_MIB_TCPMIGRATEREQSUCCESS);
+						reqsk_migrate_reset(req);
+						READ_ONCE(nsk->sk_data_ready)(nsk);
+					} else {
+						__NET_INC_STATS(sock_net(nsk),
+								LINUX_MIB_TCPMIGRATEREQFAILURE);
+						reqsk_migrate_reset(nreq);
+						reqsk_put(nreq);
+					}
 				}
 				rcu_read_unlock();
 
@@ -1555,10 +1598,10 @@ void inet_csk_listen_stop(struct sock *sk)
 			}
 		}
 
-		inet_child_forget(sk, req, child);
+		__unsafe { inet_child_forget(sk, req, child); }
 skip_child_forget:
 		reqsk_put(req);
-		bh_unlock_sock(child);
+		__unsafe { bh_unlock_sock(child); }
 		local_bh_enable();
 		sock_put(child);
 
@@ -1569,14 +1612,14 @@ skip_child_forget:
 	WARN_ON_ONCE(sk->sk_ack_backlog);
 }
 
-static struct dst_entry *inet_csk_rebuild_route(struct sock *sk, struct flowi *fl)
+static struct dst_entry *__safec_nullable inet_csk_rebuild_route(struct sock *sk, struct flowi *fl)
 {
 	const struct inet_sock *inet = inet_sk(sk);
 	struct flowi4 *fl4;
-	struct rtable *rt;
+	struct rtable *__safec_nullable rt;
 
 	rcu_read_lock();
-	fl4 = &fl->u.ip4;
+	__unsafe { fl4 = &fl->u.ip4; }
 	inet_sk_init_flowi4(inet, fl4);
 	rt = ip_route_output_flow(sock_net(sk), fl4, sk);
 	if (IS_ERR(rt))
@@ -1585,12 +1628,12 @@ static struct dst_entry *inet_csk_rebuild_route(struct sock *sk, struct flowi *f
 		sk_setup_caps(sk, &rt->dst);
 	rcu_read_unlock();
 
-	return &rt->dst;
+	return rt ? &rt->dst : NULL;
 }
 
 struct dst_entry *inet_csk_update_pmtu(struct sock *sk, u32 mtu)
 {
-	struct dst_entry *dst = __sk_dst_check(sk, 0);
+	struct dst_entry *__safec_nullable dst = __sk_dst_check(sk, 0);
 	struct inet_sock *inet = inet_sk(sk);
 
 	if (!dst) {
@@ -1598,11 +1641,11 @@ struct dst_entry *inet_csk_update_pmtu(struct sock *sk, u32 mtu)
 		if (!dst)
 			goto out;
 	}
-	dst->ops->update_pmtu(dst, sk, NULL, mtu, true);
+	__unsafe { dst->ops->update_pmtu(dst, sk, NULL, mtu, true); }
 
 	dst = __sk_dst_check(sk, 0);
 	if (!dst)
 		dst = inet_csk_rebuild_route(sk, &inet->cork.fl);
 out:
-	return dst;
+	__unsafe { return dst; }
 }

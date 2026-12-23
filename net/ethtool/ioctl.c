@@ -39,14 +39,22 @@
 
 /* State held across locks and calls for commands which have devlink fallback */
 struct ethtool_devlink_compat {
-	struct devlink *devlink;
+	struct devlink *__safec_nullable devlink;
 	union {
 		struct ethtool_flash efl;
 		struct ethtool_drvinfo info;
 	};
 };
 
-static struct devlink *netdev_to_devlink_get(struct net_device *dev)
+__unsafe static __always_inline void __user *eth_uadd(const void __user *p,
+						      size_t off)
+{
+	return __unsafe_forge_single(void __user *,
+				     (const u8 __user *__unsafe_indexable)p +
+				     off);
+}
+
+static struct devlink *__safec_nullable netdev_to_devlink_get(struct net_device *dev)
 {
 	if (!dev->devlink_port)
 		return NULL;
@@ -89,7 +97,7 @@ static int ethtool_get_features(struct net_device *dev, void __user *useraddr)
 		.size = ETHTOOL_DEV_FEATURE_WORDS,
 	};
 	struct ethtool_get_features_block features[ETHTOOL_DEV_FEATURE_WORDS];
-	u32 __user *sizeaddr;
+	u32 __user *__single sizeaddr;
 	u32 copy_size;
 	int i;
 
@@ -104,7 +112,10 @@ static int ethtool_get_features(struct net_device *dev, void __user *useraddr)
 			(u32)(NETIF_F_NEVER_CHANGE >> (32 * i));
 	}
 
-	sizeaddr = useraddr + offsetof(struct ethtool_gfeatures, size);
+	__unsafe {
+		sizeaddr = eth_uadd(useraddr,
+				    offsetof(struct ethtool_gfeatures, size));
+	}
 	if (get_user(copy_size, sizeaddr))
 		return -EFAULT;
 
@@ -113,7 +124,7 @@ static int ethtool_get_features(struct net_device *dev, void __user *useraddr)
 
 	if (copy_to_user(useraddr, &cmd, sizeof(cmd)))
 		return -EFAULT;
-	useraddr += sizeof(cmd);
+	useraddr = eth_uadd(useraddr, sizeof(cmd));
 	if (copy_to_user(useraddr, features,
 			 array_size(copy_size, sizeof(*features))))
 		return -EFAULT;
@@ -130,7 +141,7 @@ static int ethtool_set_features(struct net_device *dev, void __user *useraddr)
 
 	if (copy_from_user(&cmd, useraddr, sizeof(cmd)))
 		return -EFAULT;
-	useraddr += sizeof(cmd);
+	useraddr = eth_uadd(useraddr, sizeof(cmd));
 
 	if (cmd.size != ETHTOOL_DEV_FEATURE_WORDS)
 		return -EINVAL;
@@ -199,22 +210,45 @@ static void __ethtool_get_strings(struct net_device *dev,
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 
 	if (stringset == ETH_SS_FEATURES)
-		memcpy(data, netdev_features_strings,
-			sizeof(netdev_features_strings));
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(u8 *, data,
+							     sizeof(netdev_features_strings)),
+			       netdev_features_strings,
+			       sizeof(netdev_features_strings));
+		}
 	else if (stringset == ETH_SS_RSS_HASH_FUNCS)
-		memcpy(data, rss_hash_func_strings,
-		       sizeof(rss_hash_func_strings));
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(u8 *, data,
+							     sizeof(rss_hash_func_strings)),
+			       rss_hash_func_strings,
+			       sizeof(rss_hash_func_strings));
+		}
 	else if (stringset == ETH_SS_TUNABLES)
-		memcpy(data, tunable_strings, sizeof(tunable_strings));
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(u8 *, data,
+							     sizeof(tunable_strings)),
+			       tunable_strings, sizeof(tunable_strings));
+		}
 	else if (stringset == ETH_SS_PHY_TUNABLES)
-		memcpy(data, phy_tunable_strings, sizeof(phy_tunable_strings));
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(u8 *, data,
+							     sizeof(phy_tunable_strings)),
+			       phy_tunable_strings,
+			       sizeof(phy_tunable_strings));
+		}
 	else if (stringset == ETH_SS_PHY_STATS && dev->phydev &&
 		 !ops->get_ethtool_phy_stats && phy_ops &&
 		 phy_ops->get_strings)
 		phy_ops->get_strings(dev->phydev, data);
 	else if (stringset == ETH_SS_LINK_MODES)
-		memcpy(data, link_mode_names,
-		       __ETHTOOL_LINK_MODE_MASK_NBITS * ETH_GSTRING_LEN);
+		__unsafe {
+			memcpy(__unsafe_forge_bidi_indexable(u8 *, data,
+							     __ETHTOOL_LINK_MODE_MASK_NBITS *
+							     ETH_GSTRING_LEN),
+			       link_mode_names,
+			       __ETHTOOL_LINK_MODE_MASK_NBITS *
+			       ETH_GSTRING_LEN);
+		}
 	else
 		/* ops->get_strings is valid because checked earlier */
 		ops->get_strings(dev, stringset, data);
@@ -250,7 +284,7 @@ static netdev_features_t ethtool_get_feature_mask(u32 eth_cmd)
 }
 
 static int ethtool_get_one_feature(struct net_device *dev,
-	char __user *useraddr, u32 ethcmd)
+	void __user *useraddr, u32 ethcmd)
 {
 	netdev_features_t mask = ethtool_get_feature_mask(ethcmd);
 	struct ethtool_value edata = {
@@ -737,27 +771,29 @@ ethtool_get_drvinfo(struct net_device *dev, struct ethtool_devlink_compat *rsp)
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	struct device *parent = dev->dev.parent;
 
-	rsp->info.cmd = ETHTOOL_GDRVINFO;
-	strscpy(rsp->info.version, init_uts_ns.name.release,
-		sizeof(rsp->info.version));
-	if (ops->get_drvinfo) {
-		ops->get_drvinfo(dev, &rsp->info);
-		if (!rsp->info.bus_info[0] && parent)
+	__unsafe {
+		rsp->info.cmd = ETHTOOL_GDRVINFO;
+		strscpy(rsp->info.version, init_uts_ns.name.release,
+			sizeof(rsp->info.version));
+		if (ops->get_drvinfo) {
+			ops->get_drvinfo(dev, &rsp->info);
+			if (!rsp->info.bus_info[0] && parent)
+				strscpy(rsp->info.bus_info, dev_name(parent),
+					sizeof(rsp->info.bus_info));
+			if (!rsp->info.driver[0] && parent && parent->driver)
+				strscpy(rsp->info.driver, parent->driver->name,
+					sizeof(rsp->info.driver));
+		} else if (parent && parent->driver) {
 			strscpy(rsp->info.bus_info, dev_name(parent),
 				sizeof(rsp->info.bus_info));
-		if (!rsp->info.driver[0] && parent && parent->driver)
 			strscpy(rsp->info.driver, parent->driver->name,
 				sizeof(rsp->info.driver));
-	} else if (parent && parent->driver) {
-		strscpy(rsp->info.bus_info, dev_name(parent),
-			sizeof(rsp->info.bus_info));
-		strscpy(rsp->info.driver, parent->driver->name,
-			sizeof(rsp->info.driver));
-	} else if (dev->rtnl_link_ops) {
-		strscpy(rsp->info.driver, dev->rtnl_link_ops->kind,
-			sizeof(rsp->info.driver));
-	} else {
-		return -EOPNOTSUPP;
+		} else if (dev->rtnl_link_ops) {
+			strscpy(rsp->info.driver, dev->rtnl_link_ops->kind,
+				sizeof(rsp->info.driver));
+		} else {
+			return -EOPNOTSUPP;
+		}
 	}
 
 	/*
@@ -838,7 +874,7 @@ static noinline_for_stack int ethtool_get_sset_info(struct net_device *dev,
 	if (copy_to_user(useraddr, &info, sizeof(info)))
 		goto out;
 
-	useraddr += offsetof(struct ethtool_sset_info, data);
+	useraddr = eth_uadd(useraddr, offsetof(struct ethtool_sset_info, data));
 	if (copy_to_user(useraddr, info_buf, array_size(idx, sizeof(u32))))
 		goto out;
 
@@ -875,21 +911,18 @@ ethtool_rxnfc_copy_from_compat(struct ethtool_rxnfc *rxnfc,
 	if (copy_from_user(&crxnfc, useraddr, min(size, sizeof(crxnfc))))
 		return -EFAULT;
 
-	*rxnfc = (struct ethtool_rxnfc) {
-		.cmd		= crxnfc.cmd,
-		.flow_type	= crxnfc.flow_type,
-		.data		= crxnfc.data,
-		.fs		= {
-			.flow_type	= crxnfc.fs.flow_type,
-			.h_u		= crxnfc.fs.h_u,
-			.h_ext		= crxnfc.fs.h_ext,
-			.m_u		= crxnfc.fs.m_u,
-			.m_ext		= crxnfc.fs.m_ext,
-			.ring_cookie	= crxnfc.fs.ring_cookie,
-			.location	= crxnfc.fs.location,
-		},
-		.rule_cnt	= crxnfc.rule_cnt,
-	};
+	memset(rxnfc, 0, sizeof(*rxnfc));
+	rxnfc->cmd = crxnfc.cmd;
+	rxnfc->flow_type = crxnfc.flow_type;
+	rxnfc->data = crxnfc.data;
+	rxnfc->fs.flow_type = crxnfc.fs.flow_type;
+	rxnfc->fs.h_u = crxnfc.fs.h_u;
+	rxnfc->fs.h_ext = crxnfc.fs.h_ext;
+	rxnfc->fs.m_u = crxnfc.fs.m_u;
+	rxnfc->fs.m_ext = crxnfc.fs.m_ext;
+	rxnfc->fs.ring_cookie = crxnfc.fs.ring_cookie;
+	rxnfc->fs.location = crxnfc.fs.location;
+	rxnfc->rule_cnt = crxnfc.rule_cnt;
 
 	return 0;
 }
@@ -899,7 +932,10 @@ static int ethtool_rxnfc_copy_from_user(struct ethtool_rxnfc *rxnfc,
 					size_t size)
 {
 	if (compat_need_64bit_alignment_fixup())
-		return ethtool_rxnfc_copy_from_compat(rxnfc, useraddr, size);
+		__unsafe {
+			return ethtool_rxnfc_copy_from_compat(rxnfc, useraddr,
+							      size);
+		}
 
 	if (copy_from_user(rxnfc, useraddr, size))
 		return -EFAULT;
@@ -914,21 +950,17 @@ static int ethtool_rxnfc_copy_to_compat(void __user *useraddr,
 	struct compat_ethtool_rxnfc crxnfc;
 
 	memset(&crxnfc, 0, sizeof(crxnfc));
-	crxnfc = (struct compat_ethtool_rxnfc) {
-		.cmd		= rxnfc->cmd,
-		.flow_type	= rxnfc->flow_type,
-		.data		= rxnfc->data,
-		.fs		= {
-			.flow_type	= rxnfc->fs.flow_type,
-			.h_u		= rxnfc->fs.h_u,
-			.h_ext		= rxnfc->fs.h_ext,
-			.m_u		= rxnfc->fs.m_u,
-			.m_ext		= rxnfc->fs.m_ext,
-			.ring_cookie	= rxnfc->fs.ring_cookie,
-			.location	= rxnfc->fs.location,
-		},
-		.rule_cnt	= rxnfc->rule_cnt,
-	};
+	crxnfc.cmd = rxnfc->cmd;
+	crxnfc.flow_type = rxnfc->flow_type;
+	crxnfc.data = rxnfc->data;
+	crxnfc.fs.flow_type = rxnfc->fs.flow_type;
+	crxnfc.fs.h_u = rxnfc->fs.h_u;
+	crxnfc.fs.h_ext = rxnfc->fs.h_ext;
+	crxnfc.fs.m_u = rxnfc->fs.m_u;
+	crxnfc.fs.m_ext = rxnfc->fs.m_ext;
+	crxnfc.fs.ring_cookie = rxnfc->fs.ring_cookie;
+	crxnfc.fs.location = rxnfc->fs.location;
+	crxnfc.rule_cnt = rxnfc->rule_cnt;
 
 	if (copy_to_user(useraddr, &crxnfc, min(size, sizeof(crxnfc))))
 		return -EFAULT;
@@ -977,10 +1009,13 @@ static int ethtool_rxnfc_copy_to_user(void __user *useraddr,
 	if (compat_need_64bit_alignment_fixup()) {
 		ret = ethtool_rxnfc_copy_to_compat(useraddr, rxnfc, size,
 						   rule_buf);
-		useraddr += offsetof(struct compat_ethtool_rxnfc, rule_locs);
+		useraddr = eth_uadd(useraddr,
+				    offsetof(struct compat_ethtool_rxnfc,
+					     rule_locs));
 	} else {
 		ret = copy_to_user(useraddr, rxnfc, size);
-		useraddr += offsetof(struct ethtool_rxnfc, rule_locs);
+		useraddr = eth_uadd(useraddr,
+				    offsetof(struct ethtool_rxnfc, rule_locs));
 	}
 
 	if (ret)
@@ -1141,7 +1176,9 @@ ethtool_set_rxfh_fields(struct net_device *dev, u32 cmd, void __user *useraddr)
 	if (info.flow_type & FLOW_RSS)
 		fields.rss_context = info.rss_context;
 
-	rc = ops->set_rxfh_fields(dev, &fields, NULL);
+	__unsafe {
+		rc = ops->set_rxfh_fields(dev, &fields, NULL);
+	}
 exit_unlock:
 	mutex_unlock(&dev->ethtool->rss_lock);
 	if (rc)
@@ -1252,7 +1289,7 @@ static noinline_for_stack int ethtool_get_rxnfc(struct net_device *dev,
 {
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	struct ethtool_rxnfc info;
-	void *rule_buf = NULL;
+	void *__single rule_buf = NULL;
 	size_t info_size;
 	int ret;
 
@@ -1274,11 +1311,16 @@ static noinline_for_stack int ethtool_get_rxnfc(struct net_device *dev,
 		}
 	}
 
-	ret = ops->get_rxnfc(dev, &info, rule_buf);
+	__unsafe {
+		ret = ops->get_rxnfc(dev, &info, rule_buf);
+	}
 	if (ret < 0)
 		goto err_out;
 
-	ret = ethtool_rxnfc_copy_to_user(useraddr, &info, info_size, rule_buf);
+	__unsafe {
+		ret = ethtool_rxnfc_copy_to_user(useraddr, &info, info_size,
+						 rule_buf);
+	}
 err_out:
 	kfree(rule_buf);
 
@@ -1289,14 +1331,19 @@ static int ethtool_copy_validate_indir(u32 *indir, void __user *useraddr,
 				       int num_rx_rings,
 				       u32 size)
 {
+	u32 *__bidi_indexable tbl;
 	int i;
 
-	if (copy_from_user(indir, useraddr, array_size(size, sizeof(indir[0]))))
+	__unsafe {
+		tbl = __unsafe_forge_bidi_indexable(u32 *, indir,
+						    size * sizeof(u32));
+	}
+	if (copy_from_user(tbl, useraddr, array_size(size, sizeof(indir[0]))))
 		return -EFAULT;
 
 	/* Validate ring indices */
 	for (i = 0; i < size; i++)
-		if (indir[i] >= num_rx_rings)
+		if (tbl[i] >= num_rx_rings)
 			return -EINVAL;
 
 	return 0;
@@ -1318,11 +1365,13 @@ static noinline_for_stack int ethtool_get_rxfh_indir(struct net_device *dev,
 		return -EOPNOTSUPP;
 
 	if (copy_from_user(&user_size,
-			   useraddr + offsetof(struct ethtool_rxfh_indir, size),
+			   eth_uadd(useraddr,
+				    offsetof(struct ethtool_rxfh_indir, size)),
 			   sizeof(user_size)))
 		return -EFAULT;
 
-	if (copy_to_user(useraddr + offsetof(struct ethtool_rxfh_indir, size),
+	if (copy_to_user(eth_uadd(useraddr,
+				  offsetof(struct ethtool_rxfh_indir, size)),
 			 &rxfh.indir_size, sizeof(rxfh.indir_size)))
 		return -EFAULT;
 
@@ -1342,8 +1391,9 @@ static noinline_for_stack int ethtool_get_rxfh_indir(struct net_device *dev,
 	mutex_unlock(&dev->ethtool->rss_lock);
 	if (ret)
 		goto out;
-	if (copy_to_user(useraddr +
-			 offsetof(struct ethtool_rxfh_indir, ring_index[0]),
+	if (copy_to_user(eth_uadd(useraddr,
+				  offsetof(struct ethtool_rxfh_indir,
+					   ring_index[0])),
 			 rxfh.indir, rxfh.indir_size * sizeof(*rxfh.indir)))
 		ret = -EFAULT;
 
@@ -1371,7 +1421,8 @@ static noinline_for_stack int ethtool_set_rxfh_indir(struct net_device *dev,
 		return -EOPNOTSUPP;
 
 	if (copy_from_user(&user_size,
-			   useraddr + offsetof(struct ethtool_rxfh_indir, size),
+			   eth_uadd(useraddr,
+				    offsetof(struct ethtool_rxfh_indir, size)),
 			   sizeof(user_size)))
 		return -EFAULT;
 
@@ -1390,13 +1441,21 @@ static noinline_for_stack int ethtool_set_rxfh_indir(struct net_device *dev,
 	}
 
 	if (user_size == 0) {
-		u32 *indir = rxfh_dev.indir;
+		u32 *__bidi_indexable indir;
+
+		__unsafe {
+			indir = __unsafe_forge_bidi_indexable(u32 *,
+							      rxfh_dev.indir,
+							      rxfh_dev.indir_size *
+							      sizeof(u32));
+		}
 
 		for (i = 0; i < rxfh_dev.indir_size; i++)
 			indir[i] = ethtool_rxfh_indir_default(i, num_rx_rings);
 	} else {
 		ret = ethtool_copy_validate_indir(rxfh_dev.indir,
-						  useraddr + ringidx_offset,
+						  eth_uadd(useraddr,
+							   ringidx_offset),
 						  num_rx_rings,
 						  rxfh_dev.indir_size);
 		if (ret)
@@ -1406,7 +1465,9 @@ static noinline_for_stack int ethtool_set_rxfh_indir(struct net_device *dev,
 	rxfh_dev.hfunc = ETH_RSS_HASH_NO_CHANGE;
 
 	mutex_lock(&dev->ethtool->rss_lock);
-	ret = ops->set_rxfh(dev, &rxfh_dev, extack);
+	__unsafe {
+		ret = ops->set_rxfh(dev, &rxfh_dev, extack);
+	}
 	if (ret)
 		goto out_unlock;
 
@@ -1429,7 +1490,7 @@ static noinline_for_stack int ethtool_get_rxfh(struct net_device *dev,
 	const struct ethtool_ops *ops = dev->ethtool_ops;
 	struct ethtool_rxfh_param rxfh_dev = {};
 	u32 user_indir_size, user_key_size;
-	struct ethtool_rxfh_context *ctx;
+	struct ethtool_rxfh_context *__single ctx;
 	struct ethtool_rxfh rxfh;
 	u32 indir_bytes;
 	u8 *rss_config;
@@ -1472,14 +1533,18 @@ static noinline_for_stack int ethtool_get_rxfh(struct net_device *dev,
 		return -ENOMEM;
 
 	if (user_indir_size)
-		rxfh_dev.indir = (u32 *)rss_config;
+		__unsafe {
+			rxfh_dev.indir = (u32 *)rss_config;
+		}
 
 	if (user_key_size)
 		rxfh_dev.key = rss_config + indir_bytes;
 
 	mutex_lock(&dev->ethtool->rss_lock);
 	if (rxfh.rss_context) {
-		ctx = xa_load(&dev->ethtool->rss_ctx, rxfh.rss_context);
+		__unsafe {
+			ctx = xa_load(&dev->ethtool->rss_ctx, rxfh.rss_context);
+		}
 		if (!ctx) {
 			ret = -ENOENT;
 			goto out;
@@ -1504,22 +1569,26 @@ static noinline_for_stack int ethtool_get_rxfh(struct net_device *dev,
 			goto out;
 	}
 
-	if (copy_to_user(useraddr + offsetof(struct ethtool_rxfh, hfunc),
+	if (copy_to_user(eth_uadd(useraddr,
+				  offsetof(struct ethtool_rxfh, hfunc)),
 			 &rxfh_dev.hfunc, sizeof(rxfh.hfunc))) {
 		ret = -EFAULT;
-	} else if (copy_to_user(useraddr +
-				offsetof(struct ethtool_rxfh, input_xfrm),
+	} else if (copy_to_user(eth_uadd(useraddr,
+					 offsetof(struct ethtool_rxfh,
+						  input_xfrm)),
 				&rxfh_dev.input_xfrm,
 				sizeof(rxfh.input_xfrm))) {
 		ret = -EFAULT;
-	} else if (copy_to_user(useraddr +
-				offsetof(struct ethtool_rxfh, key_size),
+	} else if (copy_to_user(eth_uadd(useraddr,
+					 offsetof(struct ethtool_rxfh,
+						  key_size)),
 				&rxfh_dev.key_size,
 				sizeof(rxfh.key_size))) {
 		ret = -EFAULT;
-	} else if (copy_to_user(useraddr +
-			      offsetof(struct ethtool_rxfh, rss_config[0]),
-			      rss_config, total_size)) {
+	} else if (copy_to_user(eth_uadd(useraddr,
+					 offsetof(struct ethtool_rxfh,
+						  rss_config[0])),
+				rss_config, total_size)) {
 		ret = -EFAULT;
 	}
 out:
@@ -1537,7 +1606,7 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 	u32 dev_indir_size = 0, dev_key_size = 0, i;
 	u32 user_indir_len = 0, indir_bytes = 0;
 	struct ethtool_rxfh_param rxfh_dev = {};
-	struct ethtool_rxfh_context *ctx = NULL;
+	struct ethtool_rxfh_context *__single ctx = NULL;
 	struct netlink_ext_ack *extack = NULL;
 	struct ethtool_rxfh rxfh;
 	bool create = false;
@@ -1615,21 +1684,29 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 	if (rxfh.indir_size &&
 	    rxfh.indir_size != ETH_RXFH_INDIR_NO_CHANGE) {
 		user_indir_len = indir_bytes;
-		rxfh_dev.indir = (u32 *)rss_config;
+		__unsafe {
+			rxfh_dev.indir = (u32 *)rss_config;
+		}
 		rxfh_dev.indir_size = dev_indir_size;
 		ret = ethtool_copy_validate_indir(rxfh_dev.indir,
-						  useraddr + rss_cfg_offset,
+						  eth_uadd(useraddr,
+							   rss_cfg_offset),
 						  num_rx_rings,
 						  rxfh.indir_size);
 		if (ret)
 			goto out_free;
 	} else if (rxfh.indir_size == 0) {
 		if (rxfh.rss_context == 0) {
-			u32 *indir;
+			u32 *__bidi_indexable indir;
 
-			rxfh_dev.indir = (u32 *)rss_config;
+			__unsafe {
+				rxfh_dev.indir = (u32 *)rss_config;
+				indir = __unsafe_forge_bidi_indexable(u32 *,
+								      rxfh_dev.indir,
+								      dev_indir_size *
+								      sizeof(u32));
+			}
 			rxfh_dev.indir_size = dev_indir_size;
-			indir = rxfh_dev.indir;
 			for (i = 0; i < dev_indir_size; i++)
 				indir[i] =
 					ethtool_rxfh_indir_default(i, num_rx_rings);
@@ -1642,7 +1719,8 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 		rxfh_dev.key_size = dev_key_size;
 		rxfh_dev.key = rss_config + indir_bytes;
 		if (copy_from_user(rxfh_dev.key,
-				   useraddr + rss_cfg_offset + user_indir_len,
+				   eth_uadd(useraddr,
+					    rss_cfg_offset + user_indir_len),
 				   rxfh.key_size)) {
 			ret = -EFAULT;
 			goto out_free;
@@ -1684,7 +1762,9 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 		WARN_ON(!ctx_id); /* can't happen */
 		rxfh.rss_context = ctx_id;
 	} else if (rxfh.rss_context) {
-		ctx = xa_load(&dev->ethtool->rss_ctx, rxfh.rss_context);
+		__unsafe {
+			ctx = xa_load(&dev->ethtool->rss_ctx, rxfh.rss_context);
+		}
 		if (!ctx) {
 			ret = -ENOENT;
 			goto out_unlock;
@@ -1696,21 +1776,33 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 
 	if (!rxfh.rss_context) {
 		ntf = ETHTOOL_MSG_RSS_NTF;
-		ret = ops->set_rxfh(dev, &rxfh_dev, extack);
+		__unsafe {
+			ret = ops->set_rxfh(dev, &rxfh_dev, extack);
+		}
 	} else if (create) {
 		ntf = ETHTOOL_MSG_RSS_CREATE_NTF;
-		ret = ops->create_rxfh_context(dev, ctx, &rxfh_dev, extack);
-		/* Make sure driver populates defaults */
-		WARN_ON_ONCE(!ret && !rxfh_dev.key && ops->rxfh_per_ctx_key &&
-			     !memchr_inv(ethtool_rxfh_context_key(ctx), 0,
-					 ctx->key_size));
+		__unsafe {
+			ret = ops->create_rxfh_context(dev, ctx, &rxfh_dev,
+						       extack);
+			/* Make sure driver populates defaults */
+			WARN_ON_ONCE(!ret && !rxfh_dev.key &&
+				     ops->rxfh_per_ctx_key &&
+				     !memchr_inv(ethtool_rxfh_context_key(ctx),
+						 0, ctx->key_size));
+		}
 	} else if (rxfh_dev.rss_delete) {
 		ntf = ETHTOOL_MSG_RSS_DELETE_NTF;
-		ret = ops->remove_rxfh_context(dev, ctx, rxfh.rss_context,
-					       extack);
+		__unsafe {
+			ret = ops->remove_rxfh_context(dev, ctx,
+						       rxfh.rss_context,
+						       extack);
+		}
 	} else {
 		ntf = ETHTOOL_MSG_RSS_NTF;
-		ret = ops->modify_rxfh_context(dev, ctx, &rxfh_dev, extack);
+		__unsafe {
+			ret = ops->modify_rxfh_context(dev, ctx, &rxfh_dev,
+						       extack);
+		}
 	}
 	if (ret) {
 		ntf = 0;
@@ -1722,7 +1814,8 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 		goto out_unlock;
 	}
 
-	if (copy_to_user(useraddr + offsetof(struct ethtool_rxfh, rss_context),
+	if (copy_to_user(eth_uadd(useraddr,
+				  offsetof(struct ethtool_rxfh, rss_context)),
 			 &rxfh_dev.rss_context, sizeof(rxfh_dev.rss_context)))
 		ret = -EFAULT;
 
@@ -1739,8 +1832,16 @@ static noinline_for_stack int ethtool_set_rxfh(struct net_device *dev,
 		kfree(ctx);
 	} else if (ctx) {
 		if (rxfh_dev.indir) {
+			u32 *__bidi_indexable indir;
+
+			__unsafe {
+				indir = __unsafe_forge_bidi_indexable(u32 *,
+								      rxfh_dev.indir,
+								      dev_indir_size *
+								      sizeof(u32));
+			}
 			for (i = 0; i < dev_indir_size; i++)
-				ethtool_rxfh_context_indir(ctx)[i] = rxfh_dev.indir[i];
+				ethtool_rxfh_context_indir(ctx)[i] = indir[i];
 			ctx->indir_configured =
 				rxfh.indir_size &&
 				rxfh.indir_size != ETH_RXFH_INDIR_NO_CHANGE;
@@ -1766,7 +1867,7 @@ out_free:
 	return ret;
 }
 
-static int ethtool_get_regs(struct net_device *dev, char __user *useraddr)
+static int ethtool_get_regs(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_regs regs;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
@@ -1798,7 +1899,7 @@ static int ethtool_get_regs(struct net_device *dev, char __user *useraddr)
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, &regs, sizeof(regs)))
 		goto out;
-	useraddr += offsetof(struct ethtool_regs, data);
+	useraddr = eth_uadd(useraddr, offsetof(struct ethtool_regs, data));
 	if (copy_to_user(useraddr, regbuf, reglen))
 		goto out;
 	ret = 0;
@@ -1808,7 +1909,7 @@ static int ethtool_get_regs(struct net_device *dev, char __user *useraddr)
 	return ret;
 }
 
-static int ethtool_reset(struct net_device *dev, char __user *useraddr)
+static int ethtool_reset(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_value reset;
 	int ret;
@@ -1831,7 +1932,7 @@ static int ethtool_reset(struct net_device *dev, char __user *useraddr)
 	return 0;
 }
 
-static int ethtool_get_wol(struct net_device *dev, char __user *useraddr)
+static int ethtool_get_wol(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_wolinfo wol;
 
@@ -1847,7 +1948,7 @@ static int ethtool_get_wol(struct net_device *dev, char __user *useraddr)
 	return 0;
 }
 
-static int ethtool_set_wol(struct net_device *dev, char __user *useraddr)
+static int ethtool_set_wol(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_wolinfo wol, cur_wol;
 	int ret;
@@ -1914,7 +2015,7 @@ static void keee_to_eee(struct ethtool_eee *eee,
 		pr_warn("Ethtool ioctl interface doesn't support passing EEE linkmodes beyond bit 32\n");
 }
 
-static int ethtool_get_eee(struct net_device *dev, char __user *useraddr)
+static int ethtool_get_eee(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_keee keee;
 	struct ethtool_eee eee;
@@ -1935,7 +2036,7 @@ static int ethtool_get_eee(struct net_device *dev, char __user *useraddr)
 	return 0;
 }
 
-static int ethtool_set_eee(struct net_device *dev, char __user *useraddr)
+static int ethtool_set_eee(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_keee keee;
 	struct ethtool_eee eee;
@@ -1962,7 +2063,7 @@ static int ethtool_nway_reset(struct net_device *dev)
 	return dev->ethtool_ops->nway_reset(dev);
 }
 
-static int ethtool_get_link(struct net_device *dev, char __user *useraddr)
+static int ethtool_get_link(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_value edata = { .cmd = ETHTOOL_GLINK };
 	int link = __ethtool_get_link(dev);
@@ -1982,8 +2083,8 @@ static int ethtool_get_any_eeprom(struct net_device *dev, void __user *useraddr,
 				  u32 total_len)
 {
 	struct ethtool_eeprom eeprom;
-	void __user *userbuf = useraddr + sizeof(eeprom);
-	u32 bytes_remaining;
+	void __user *__single userbuf = eth_uadd(useraddr, sizeof(eeprom));
+	u32 bytes_remaining, orig_len;
 	u8 *data;
 	int ret = 0;
 
@@ -2002,6 +2103,7 @@ static int ethtool_get_any_eeprom(struct net_device *dev, void __user *useraddr,
 	if (!data)
 		return -ENOMEM;
 
+	orig_len = eeprom.len;
 	bytes_remaining = eeprom.len;
 	while (bytes_remaining > 0) {
 		eeprom.len = min(bytes_remaining, (u32)PAGE_SIZE);
@@ -2017,12 +2119,12 @@ static int ethtool_get_any_eeprom(struct net_device *dev, void __user *useraddr,
 			ret = -EFAULT;
 			break;
 		}
-		userbuf += eeprom.len;
+		userbuf = eth_uadd(userbuf, eeprom.len);
 		eeprom.offset += eeprom.len;
 		bytes_remaining -= eeprom.len;
 	}
 
-	eeprom.len = userbuf - (useraddr + sizeof(eeprom));
+	eeprom.len = orig_len - bytes_remaining;
 	eeprom.offset -= eeprom.len;
 	if (copy_to_user(useraddr, &eeprom, sizeof(eeprom)))
 		ret = -EFAULT;
@@ -2047,7 +2149,7 @@ static int ethtool_set_eeprom(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_eeprom eeprom;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
-	void __user *userbuf = useraddr + sizeof(eeprom);
+	void __user *__single userbuf = eth_uadd(useraddr, sizeof(eeprom));
 	u32 bytes_remaining;
 	u8 *data;
 	int ret = 0;
@@ -2082,7 +2184,7 @@ static int ethtool_set_eeprom(struct net_device *dev, void __user *useraddr)
 		ret = ops->set_eeprom(dev, &eeprom, data);
 		if (ret)
 			break;
-		userbuf += eeprom.len;
+		userbuf = eth_uadd(userbuf, eeprom.len);
 		eeprom.offset += eeprom.len;
 		bytes_remaining -= eeprom.len;
 	}
@@ -2101,8 +2203,10 @@ static noinline_for_stack int ethtool_get_coalesce(struct net_device *dev,
 	if (!dev->ethtool_ops->get_coalesce)
 		return -EOPNOTSUPP;
 
-	ret = dev->ethtool_ops->get_coalesce(dev, &coalesce, &kernel_coalesce,
-					     NULL);
+	__unsafe {
+		ret = dev->ethtool_ops->get_coalesce(dev, &coalesce,
+						     &kernel_coalesce, NULL);
+	}
 	if (ret)
 		return ret;
 
@@ -2176,8 +2280,10 @@ static noinline_for_stack int ethtool_set_coalesce(struct net_device *dev,
 	if (!dev->ethtool_ops->set_coalesce || !dev->ethtool_ops->get_coalesce)
 		return -EOPNOTSUPP;
 
-	ret = dev->ethtool_ops->get_coalesce(dev, &coalesce, &kernel_coalesce,
-					     NULL);
+	__unsafe {
+		ret = dev->ethtool_ops->get_coalesce(dev, &coalesce,
+						     &kernel_coalesce, NULL);
+	}
 	if (ret)
 		return ret;
 
@@ -2187,8 +2293,10 @@ static noinline_for_stack int ethtool_set_coalesce(struct net_device *dev,
 	if (!ethtool_set_coalesce_supported(dev, &coalesce))
 		return -EOPNOTSUPP;
 
-	ret = dev->ethtool_ops->set_coalesce(dev, &coalesce, &kernel_coalesce,
-					     NULL);
+	__unsafe {
+		ret = dev->ethtool_ops->set_coalesce(dev, &coalesce,
+						     &kernel_coalesce, NULL);
+	}
 	if (!ret)
 		ethtool_notify(dev, ETHTOOL_MSG_COALESCE_NTF);
 	return ret;
@@ -2202,8 +2310,10 @@ static int ethtool_get_ringparam(struct net_device *dev, void __user *useraddr)
 	if (!dev->ethtool_ops->get_ringparam)
 		return -EOPNOTSUPP;
 
-	dev->ethtool_ops->get_ringparam(dev, &ringparam,
-					&kernel_ringparam, NULL);
+	__unsafe {
+		dev->ethtool_ops->get_ringparam(dev, &ringparam,
+						&kernel_ringparam, NULL);
+	}
 
 	if (copy_to_user(useraddr, &ringparam, sizeof(ringparam)))
 		return -EFAULT;
@@ -2222,7 +2332,9 @@ static int ethtool_set_ringparam(struct net_device *dev, void __user *useraddr)
 	if (copy_from_user(&ringparam, useraddr, sizeof(ringparam)))
 		return -EFAULT;
 
-	ethtool_ringparam_get_cfg(dev, &max, &kernel_ringparam, NULL);
+	__unsafe {
+		ethtool_ringparam_get_cfg(dev, &max, &kernel_ringparam, NULL);
+	}
 
 	/* ensure new ring parameters are within the maximums */
 	if (ringparam.rx_pending > max.rx_max_pending ||
@@ -2237,12 +2349,16 @@ static int ethtool_set_ringparam(struct net_device *dev, void __user *useraddr)
 
 	ethtool_ringparam_set_cfg(dev->cfg_pending, &ringparam);
 
-	ret = netdev_queue_config_revalidate(dev, NULL);
+	__unsafe {
+		ret = netdev_queue_config_revalidate(dev, NULL);
+	}
 	if (ret)
 		goto out_free_cfg;
 
-	ret = dev->ethtool_ops->set_ringparam(dev, &ringparam,
-					      &kernel_ringparam, NULL);
+	__unsafe {
+		ret = dev->ethtool_ops->set_ringparam(dev, &ringparam,
+						      &kernel_ringparam, NULL);
+	}
 	if (ret)
 		goto out_free_cfg;
 
@@ -2305,20 +2421,28 @@ static noinline_for_stack int ethtool_set_channels(struct net_device *dev,
 	    (!channels.rx_count || !channels.tx_count))
 		return -EINVAL;
 
-	ret = ethtool_check_max_channel(dev, channels, NULL);
+	__unsafe {
+		ret = ethtool_check_max_channel(dev, channels, NULL);
+	}
 	if (ret)
 		return ret;
 
 	/* Disabling channels, query busy queues (AF_XDP, queue leasing) */
 	for (i = channels.combined_count + channels.rx_count;
 	     i < curr.combined_count + curr.rx_count; i++) {
-		if (netdev_queue_busy(dev, i, NETDEV_QUEUE_TYPE_RX, NULL))
-			return -EINVAL;
+		__unsafe {
+			if (netdev_queue_busy(dev, i, NETDEV_QUEUE_TYPE_RX,
+					      NULL))
+				return -EINVAL;
+		}
 	}
 	for (i = channels.combined_count + channels.tx_count;
 	     i < curr.combined_count + curr.tx_count; i++) {
-		if (netdev_queue_busy(dev, i, NETDEV_QUEUE_TYPE_TX, NULL))
-			return -EINVAL;
+		__unsafe {
+			if (netdev_queue_busy(dev, i, NETDEV_QUEUE_TYPE_TX,
+					      NULL))
+				return -EINVAL;
+		}
 	}
 
 	ret = dev->ethtool_ops->set_channels(dev, &channels);
@@ -2358,7 +2482,7 @@ static int ethtool_set_pauseparam(struct net_device *dev, void __user *useraddr)
 	return ret;
 }
 
-static int ethtool_self_test(struct net_device *dev, char __user *useraddr)
+static int ethtool_self_test(struct net_device *dev, void __user *useraddr)
 {
 	struct ethtool_test test;
 	const struct ethtool_ops *ops = dev->ethtool_ops;
@@ -2388,7 +2512,7 @@ static int ethtool_self_test(struct net_device *dev, char __user *useraddr)
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, &test, sizeof(test)))
 		goto out;
-	useraddr += sizeof(test);
+	useraddr = eth_uadd(useraddr, sizeof(test));
 	if (copy_to_user(useraddr, data, array_size(test.len, sizeof(u64))))
 		goto out;
 	ret = 0;
@@ -2432,11 +2556,15 @@ static int ethtool_get_strings(struct net_device *dev, void __user *useraddr)
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, &gstrings, sizeof(gstrings)))
 		goto out;
-	useraddr += sizeof(gstrings);
-	if (gstrings.len &&
-	    copy_to_user(useraddr, data,
-			 array_size(gstrings.len, ETH_GSTRING_LEN)))
-		goto out;
+	useraddr = eth_uadd(useraddr, sizeof(gstrings));
+	if (gstrings.len) {
+		__unsafe {
+			if (copy_to_user(useraddr, data,
+					 array_size(gstrings.len,
+						    ETH_GSTRING_LEN)))
+				goto out;
+		}
+	}
 	ret = 0;
 
 out:
@@ -2452,14 +2580,22 @@ __printf(2, 3) void ethtool_sprintf(u8 **data, const char *fmt, ...)
 	vsnprintf(*data, ETH_GSTRING_LEN, fmt, args);
 	va_end(args);
 
-	*data += ETH_GSTRING_LEN;
+	__unsafe {
+		*data = __unsafe_forge_single(u8 *,
+					      (u8 *__unsafe_indexable)*data +
+					      ETH_GSTRING_LEN);
+	}
 }
 EXPORT_SYMBOL(ethtool_sprintf);
 
 void ethtool_puts(u8 **data, const char *str)
 {
 	strscpy(*data, str, ETH_GSTRING_LEN);
-	*data += ETH_GSTRING_LEN;
+	__unsafe {
+		*data = __unsafe_forge_single(u8 *,
+					      (u8 *__unsafe_indexable)*data +
+					      ETH_GSTRING_LEN);
+	}
 }
 EXPORT_SYMBOL(ethtool_puts);
 
@@ -2564,11 +2700,15 @@ static int ethtool_get_stats(struct net_device *dev, void __user *useraddr)
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, &stats, sizeof(stats)))
 		goto out;
-	useraddr += sizeof(stats);
-	if (stats.n_stats &&
-	    copy_to_user(useraddr, data,
-			 array_size(stats.n_stats, sizeof(u64))))
-		goto out;
+	useraddr = eth_uadd(useraddr, sizeof(stats));
+	if (stats.n_stats) {
+		__unsafe {
+			if (copy_to_user(useraddr, data,
+					 array_size(stats.n_stats,
+						    sizeof(u64))))
+				goto out;
+		}
+	}
 	ret = 0;
 
  out:
@@ -2585,7 +2725,9 @@ static int ethtool_vzalloc_stats_array(int n_stats, u64 **data)
 	if (WARN_ON_ONCE(!n_stats))
 		return -EOPNOTSUPP;
 
-	*data = vzalloc(array_size(n_stats, sizeof(u64)));
+	__unsafe {
+		*data = vzalloc(array_size(n_stats, sizeof(u64)));
+	}
 	if (!*data)
 		return -ENOMEM;
 
@@ -2646,7 +2788,7 @@ static int ethtool_get_phy_stats(struct net_device *dev, void __user *useraddr)
 {
 	struct phy_device *phydev = dev->phydev;
 	struct ethtool_stats stats;
-	u64 *data = NULL;
+	u64 *__single data = NULL;
 	int ret = -EOPNOTSUPP;
 
 	if (copy_from_user(&stats, useraddr, sizeof(stats)))
@@ -2666,11 +2808,15 @@ static int ethtool_get_phy_stats(struct net_device *dev, void __user *useraddr)
 		goto out;
 	}
 
-	useraddr += sizeof(stats);
-	if (stats.n_stats &&
-	    copy_to_user(useraddr, data,
-			 array_size(stats.n_stats, sizeof(u64))))
-		ret = -EFAULT;
+	useraddr = eth_uadd(useraddr, sizeof(stats));
+	if (stats.n_stats) {
+		__unsafe {
+			if (copy_to_user(useraddr, data,
+					 array_size(stats.n_stats,
+						    sizeof(u64))))
+				ret = -EFAULT;
+		}
+	}
 
  out:
 	vfree(data);
@@ -2690,13 +2836,13 @@ static int ethtool_get_perm_addr(struct net_device *dev, void __user *useraddr)
 
 	if (copy_to_user(useraddr, &epaddr, sizeof(epaddr)))
 		return -EFAULT;
-	useraddr += sizeof(epaddr);
+	useraddr = eth_uadd(useraddr, sizeof(epaddr));
 	if (copy_to_user(useraddr, dev->perm_addr, epaddr.size))
 		return -EFAULT;
 	return 0;
 }
 
-static int ethtool_get_value(struct net_device *dev, char __user *useraddr,
+static int ethtool_get_value(struct net_device *dev, void __user *useraddr,
 			     u32 cmd, u32 (*actor)(struct net_device *))
 {
 	struct ethtool_value edata = { .cmd = cmd };
@@ -2711,7 +2857,7 @@ static int ethtool_get_value(struct net_device *dev, char __user *useraddr,
 	return 0;
 }
 
-static int ethtool_set_value_void(struct net_device *dev, char __user *useraddr,
+static int ethtool_set_value_void(struct net_device *dev, void __user *useraddr,
 			     void (*actor)(struct net_device *, u32))
 {
 	struct ethtool_value edata;
@@ -2726,7 +2872,7 @@ static int ethtool_set_value_void(struct net_device *dev, char __user *useraddr,
 	return 0;
 }
 
-static int ethtool_set_value(struct net_device *dev, char __user *useraddr,
+static int ethtool_set_value(struct net_device *dev, void __user *useraddr,
 			     int (*actor)(struct net_device *, u32))
 {
 	struct ethtool_value edata;
@@ -2748,7 +2894,9 @@ ethtool_flash_device(struct net_device *dev, struct ethtool_devlink_compat *req)
 		return 0;
 	}
 
-	return dev->ethtool_ops->flash_device(dev, &req->efl);
+	__unsafe {
+		return dev->ethtool_ops->flash_device(dev, &req->efl);
+	}
 }
 
 static int ethtool_set_dump(struct net_device *dev,
@@ -2842,7 +2990,7 @@ static int ethtool_get_dump_data(struct net_device *dev,
 		ret = -EFAULT;
 		goto out;
 	}
-	useraddr += offsetof(struct ethtool_dump, data);
+	useraddr = eth_uadd(useraddr, offsetof(struct ethtool_dump, data));
 	if (copy_to_user(useraddr, data, len))
 		ret = -EFAULT;
 out:
@@ -2979,8 +3127,10 @@ static int ethtool_get_tunable(struct net_device *dev, void __user *useraddr)
 
 	if (!ops->get_tunable)
 		return -EOPNOTSUPP;
-	if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
+			return -EFAULT;
+	}
 	ret = ethtool_tunable_valid(&tuna);
 	if (ret)
 		return ret;
@@ -2990,7 +3140,7 @@ static int ethtool_get_tunable(struct net_device *dev, void __user *useraddr)
 	ret = ops->get_tunable(dev, &tuna, data);
 	if (ret)
 		goto out;
-	useraddr += sizeof(tuna);
+	useraddr = eth_uadd(useraddr, sizeof(tuna));
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, data, tuna.len))
 		goto out;
@@ -3010,12 +3160,14 @@ static int ethtool_set_tunable(struct net_device *dev, void __user *useraddr)
 
 	if (!ops->set_tunable)
 		return -EOPNOTSUPP;
-	if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
+			return -EFAULT;
+	}
 	ret = ethtool_tunable_valid(&tuna);
 	if (ret)
 		return ret;
-	useraddr += sizeof(tuna);
+	useraddr = eth_uadd(useraddr, sizeof(tuna));
 	data = memdup_user(useraddr, tuna.len);
 	if (IS_ERR(data))
 		return PTR_ERR(data);
@@ -3037,7 +3189,7 @@ ethtool_get_per_queue_coalesce(struct net_device *dev,
 	if (!dev->ethtool_ops->get_per_queue_coalesce)
 		return -EOPNOTSUPP;
 
-	useraddr += sizeof(*per_queue_opt);
+	useraddr = eth_uadd(useraddr, sizeof(*per_queue_opt));
 
 	bitmap_from_arr32(queue_mask, per_queue_opt->queue_mask,
 			  MAX_NUM_QUEUE);
@@ -3050,7 +3202,7 @@ ethtool_get_per_queue_coalesce(struct net_device *dev,
 			return ret;
 		if (copy_to_user(useraddr, &coalesce, sizeof(coalesce)))
 			return -EFAULT;
-		useraddr += sizeof(coalesce);
+		useraddr = eth_uadd(useraddr, sizeof(coalesce));
 	}
 
 	return 0;
@@ -3071,7 +3223,7 @@ ethtool_set_per_queue_coalesce(struct net_device *dev,
 	    (!dev->ethtool_ops->get_per_queue_coalesce))
 		return -EOPNOTSUPP;
 
-	useraddr += sizeof(*per_queue_opt);
+	useraddr = eth_uadd(useraddr, sizeof(*per_queue_opt));
 
 	bitmap_from_arr32(queue_mask, per_queue_opt->queue_mask, MAX_NUM_QUEUE);
 	n_queue = bitmap_weight(queue_mask, MAX_NUM_QUEUE);
@@ -3102,7 +3254,7 @@ ethtool_set_per_queue_coalesce(struct net_device *dev,
 		if (ret != 0)
 			goto roll_back;
 
-		useraddr += sizeof(coalesce);
+		useraddr = eth_uadd(useraddr, sizeof(coalesce));
 	}
 
 roll_back:
@@ -3178,8 +3330,10 @@ static int get_phy_tunable(struct net_device *dev, void __user *useraddr)
 	phy_drv_tunable = phydev && phydev->drv && phydev->drv->get_tunable;
 	if (!phy_drv_tunable && !dev->ethtool_ops->get_phy_tunable)
 		return -EOPNOTSUPP;
-	if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
+			return -EFAULT;
+	}
 	ret = ethtool_phy_tunable_valid(&tuna);
 	if (ret)
 		return ret;
@@ -3195,7 +3349,7 @@ static int get_phy_tunable(struct net_device *dev, void __user *useraddr)
 	}
 	if (ret)
 		goto out;
-	useraddr += sizeof(tuna);
+	useraddr = eth_uadd(useraddr, sizeof(tuna));
 	ret = -EFAULT;
 	if (copy_to_user(useraddr, data, tuna.len))
 		goto out;
@@ -3217,12 +3371,14 @@ static int set_phy_tunable(struct net_device *dev, void __user *useraddr)
 	phy_drv_tunable = phydev && phydev->drv && phydev->drv->get_tunable;
 	if (!phy_drv_tunable && !dev->ethtool_ops->set_phy_tunable)
 		return -EOPNOTSUPP;
-	if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
-		return -EFAULT;
+	__unsafe {
+		if (copy_from_user(&tuna, useraddr, sizeof(tuna)))
+			return -EFAULT;
+	}
 	ret = ethtool_phy_tunable_valid(&tuna);
 	if (ret)
 		return ret;
-	useraddr += sizeof(tuna);
+	useraddr = eth_uadd(useraddr, sizeof(tuna));
 	data = memdup_user(useraddr, tuna.len);
 	if (IS_ERR(data))
 		return PTR_ERR(data);
@@ -3290,7 +3446,9 @@ dev_ethtool_locked(struct net *net, struct net_device *dev,
 	netdev_features_t old_features;
 
 	if (ethcmd == ETHTOOL_PERQUEUE) {
-		if (copy_from_user(&sub_cmd, useraddr + sizeof(ethcmd), sizeof(sub_cmd)))
+		if (copy_from_user(&sub_cmd,
+				   eth_uadd(useraddr, sizeof(ethcmd)),
+				   sizeof(sub_cmd)))
 			return -EFAULT;
 	} else {
 		sub_cmd = ethcmd;
@@ -3626,7 +3784,10 @@ __dev_ethtool(struct net *net, struct ifreq *ifr, void __user *useraddr,
 	bool need_rtnl;
 	int rc;
 
-	dev = netdev_get_by_name(net, ifr->ifr_name, &dev_tracker, GFP_KERNEL);
+	__unsafe {
+		dev = netdev_get_by_name(net, ifr->ifr_name, &dev_tracker,
+					 GFP_KERNEL);
+	}
 	if (!dev)
 		return -ENODEV;
 
@@ -3669,9 +3830,12 @@ int dev_ethtool(struct net *net, struct ifreq *ifr, void __user *useraddr)
 
 	switch (ethcmd) {
 	case ETHTOOL_FLASHDEV:
-		if (copy_from_user(&state->efl, useraddr, sizeof(state->efl))) {
-			rc = -EFAULT;
-			goto exit_free;
+		__unsafe {
+			if (copy_from_user(&state->efl, useraddr,
+					   sizeof(state->efl))) {
+				rc = -EFAULT;
+				goto exit_free;
+			}
 		}
 		state->efl.data[ETHTOOL_FLASH_MAX_FILENAME - 1] = 0;
 		break;
@@ -3684,17 +3848,24 @@ int dev_ethtool(struct net *net, struct ifreq *ifr, void __user *useraddr)
 	switch (ethcmd) {
 	case ETHTOOL_FLASHDEV:
 		if (state->devlink)
-			rc = devlink_compat_flash_update(state->devlink,
-							 state->efl.data);
+			__unsafe {
+				rc = devlink_compat_flash_update(state->devlink,
+								 state->efl.data);
+			}
 		break;
 	case ETHTOOL_GDRVINFO:
 		if (state->devlink)
-			devlink_compat_running_version(state->devlink,
-						       state->info.fw_version,
-						       sizeof(state->info.fw_version));
-		if (copy_to_user(useraddr, &state->info, sizeof(state->info))) {
-			rc = -EFAULT;
-			goto exit_free;
+			__unsafe {
+				devlink_compat_running_version(state->devlink,
+							       state->info.fw_version,
+							       sizeof(state->info.fw_version));
+			}
+		__unsafe {
+			if (copy_to_user(useraddr, &state->info,
+					 sizeof(state->info))) {
+				rc = -EFAULT;
+				goto exit_free;
+			}
 		}
 		break;
 	}
@@ -3735,16 +3906,22 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 	flow = kzalloc(sizeof(struct ethtool_rx_flow_rule) +
 		       sizeof(struct ethtool_rx_flow_match), GFP_KERNEL);
 	if (!flow)
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 
 	/* ethtool_rx supports only one single action per rule. */
 	flow->rule = flow_rule_alloc(1);
 	if (!flow->rule) {
 		kfree(flow);
-		return ERR_PTR(-ENOMEM);
+		__unsafe {
+			return ERR_PTR(-ENOMEM);
+		}
 	}
 
-	match = (struct ethtool_rx_flow_match *)flow->priv;
+	__unsafe {
+		match = (struct ethtool_rx_flow_match *)flow->priv;
+	}
 	flow->rule->match.dissector	= &match->dissector;
 	flow->rule->match.mask		= &match->mask;
 	flow->rule->match.key		= &match->key;
@@ -3755,8 +3932,10 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 	case ETHER_FLOW: {
 		const struct ethhdr *ether_spec, *ether_m_spec;
 
-		ether_spec = &fs->h_u.ether_spec;
-		ether_m_spec = &fs->m_u.ether_spec;
+		__unsafe {
+			ether_spec = &fs->h_u.ether_spec;
+			ether_m_spec = &fs->m_u.ether_spec;
+		}
 
 		if (!is_zero_ether_addr(ether_m_spec->h_source)) {
 			ether_addr_copy(match->key.eth_addrs.src,
@@ -3782,8 +3961,10 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 
 		match->key.basic.n_proto = htons(ETH_P_IP);
 
-		v4_spec = &fs->h_u.tcp_ip4_spec;
-		v4_m_spec = &fs->m_u.tcp_ip4_spec;
+		__unsafe {
+			v4_spec = &fs->h_u.tcp_ip4_spec;
+			v4_m_spec = &fs->m_u.tcp_ip4_spec;
+		}
 
 		if (v4_m_spec->ip4src) {
 			match->key.ipv4.src = v4_spec->ip4src;
@@ -3831,26 +4012,28 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 
 		match->key.basic.n_proto = htons(ETH_P_IPV6);
 
-		v6_spec = &fs->h_u.tcp_ip6_spec;
-		v6_m_spec = &fs->m_u.tcp_ip6_spec;
-		if (!ipv6_addr_any((struct in6_addr *)v6_m_spec->ip6src)) {
-			memcpy(&match->key.ipv6.src, v6_spec->ip6src,
-			       sizeof(match->key.ipv6.src));
-			memcpy(&match->mask.ipv6.src, v6_m_spec->ip6src,
-			       sizeof(match->mask.ipv6.src));
-		}
-		if (!ipv6_addr_any((struct in6_addr *)v6_m_spec->ip6dst)) {
-			memcpy(&match->key.ipv6.dst, v6_spec->ip6dst,
-			       sizeof(match->key.ipv6.dst));
-			memcpy(&match->mask.ipv6.dst, v6_m_spec->ip6dst,
-			       sizeof(match->mask.ipv6.dst));
-		}
-		if (!ipv6_addr_any((struct in6_addr *)v6_m_spec->ip6src) ||
-		    !ipv6_addr_any((struct in6_addr *)v6_m_spec->ip6dst)) {
-			match->dissector.used_keys |=
-				BIT_ULL(FLOW_DISSECTOR_KEY_IPV6_ADDRS);
-			match->dissector.offset[FLOW_DISSECTOR_KEY_IPV6_ADDRS] =
-				offsetof(struct ethtool_rx_flow_key, ipv6);
+		__unsafe {
+			v6_spec = &fs->h_u.tcp_ip6_spec;
+			v6_m_spec = &fs->m_u.tcp_ip6_spec;
+			if (!ipv6_addr_any((const struct in6_addr *)v6_m_spec->ip6src)) {
+				memcpy(&match->key.ipv6.src, v6_spec->ip6src,
+				       sizeof(match->key.ipv6.src));
+				memcpy(&match->mask.ipv6.src, v6_m_spec->ip6src,
+				       sizeof(match->mask.ipv6.src));
+			}
+			if (!ipv6_addr_any((const struct in6_addr *)v6_m_spec->ip6dst)) {
+				memcpy(&match->key.ipv6.dst, v6_spec->ip6dst,
+				       sizeof(match->key.ipv6.dst));
+				memcpy(&match->mask.ipv6.dst, v6_m_spec->ip6dst,
+				       sizeof(match->mask.ipv6.dst));
+			}
+			if (!ipv6_addr_any((const struct in6_addr *)v6_m_spec->ip6src) ||
+			    !ipv6_addr_any((const struct in6_addr *)v6_m_spec->ip6dst)) {
+				match->dissector.used_keys |=
+					BIT_ULL(FLOW_DISSECTOR_KEY_IPV6_ADDRS);
+				match->dissector.offset[FLOW_DISSECTOR_KEY_IPV6_ADDRS] =
+					offsetof(struct ethtool_rx_flow_key, ipv6);
+			}
 		}
 		if (v6_m_spec->psrc) {
 			match->key.tp.src = v6_spec->psrc;
@@ -3879,7 +4062,9 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 		break;
 	default:
 		ethtool_rx_flow_rule_destroy(flow);
-		return ERR_PTR(-EINVAL);
+		__unsafe {
+			return ERR_PTR(-EINVAL);
+		}
 	}
 
 	switch (fs->flow_type & ~(FLOW_EXT | FLOW_MAC_EXT | FLOW_RSS)) {
@@ -3948,7 +4133,9 @@ ethtool_rx_flow_rule_create(const struct ethtool_rx_flow_spec_input *input)
 			offsetof(struct ethtool_rx_flow_key, eth_addrs);
 	}
 
-	act = &flow->rule->action.entries[0];
+	__unsafe {
+		act = &flow->rule->action.entries[0];
+	}
 	switch (fs->ring_cookie) {
 	case RX_CLS_FLOW_DISC:
 		act->id = FLOW_ACTION_DROP;

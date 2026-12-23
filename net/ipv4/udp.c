@@ -152,25 +152,27 @@ static int udp_lib_lport_inuse(struct net *net, __u16 num,
 	 * is marked, whatever reuse options the sockets have. Without it
 	 * we are checking a specific port and honour the reuse options.
 	 */
-	sk_for_each(sk2, &hslot->head) {
-		if (net_eq(sock_net(sk2), net) &&
-		    sk2 != sk &&
-		    (bitmap || udp_sk(sk2)->udp_port_hash == num) &&
-		    (bitmap || !sk2->sk_reuse || !sk->sk_reuse) &&
-		    (!sk2->sk_bound_dev_if || !sk->sk_bound_dev_if ||
-		     sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
-		    inet_rcv_saddr_equal(sk, sk2, true)) {
-			if (!bitmap) {
-				if (sk2->sk_reuseport && sk->sk_reuseport &&
-				    !rcu_access_pointer(sk->sk_reuseport_cb) &&
-				    uid_eq(uid, sk_uid(sk2))) {
-					if (udp_sk_reuseport_match(sk, sk2))
-						return 0;
-					continue;
+	__unsafe {
+		sk_for_each(sk2, &hslot->head) {
+			if (net_eq(sock_net(sk2), net) &&
+			    sk2 != sk &&
+			    (bitmap || udp_sk(sk2)->udp_port_hash == num) &&
+			    (bitmap || !sk2->sk_reuse || !sk->sk_reuse) &&
+			    (!sk2->sk_bound_dev_if || !sk->sk_bound_dev_if ||
+			     sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
+			    inet_rcv_saddr_equal(sk, sk2, true)) {
+				if (!bitmap) {
+					if (sk2->sk_reuseport && sk->sk_reuseport &&
+					    !rcu_access_pointer(sk->sk_reuseport_cb) &&
+					    uid_eq(uid, sk_uid(sk2))) {
+						if (udp_sk_reuseport_match(sk, sk2))
+							return 0;
+						continue;
+					}
+					return 1;
 				}
-				return 1;
+				__set_bit(udp_sk(sk2)->udp_port_hash >> log, bitmap);
 			}
-			__set_bit(udp_sk(sk2)->udp_port_hash >> log, bitmap);
 		}
 	}
 	return 0;
@@ -189,25 +191,27 @@ static int udp_lib_lport_inuse2(struct net *net, __u16 num,
 	int res = 0;
 
 	spin_lock(&hslot2->lock);
-	udp_portaddr_for_each_entry(sk2, &hslot2->head) {
-		if (net_eq(sock_net(sk2), net) &&
-		    sk2 != sk &&
-		    (udp_sk(sk2)->udp_port_hash == num) &&
-		    (!sk2->sk_reuse || !sk->sk_reuse) &&
-		    (!sk2->sk_bound_dev_if || !sk->sk_bound_dev_if ||
-		     sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
-		    inet_rcv_saddr_equal(sk, sk2, true)) {
-			if (sk2->sk_reuseport && sk->sk_reuseport &&
-			    !rcu_access_pointer(sk->sk_reuseport_cb) &&
-			    uid_eq(uid, sk_uid(sk2))) {
-				if (udp_sk_reuseport_match(sk, sk2)) {
-					res = 0;
-					break;
+	__unsafe {
+		udp_portaddr_for_each_entry(sk2, &hslot2->head) {
+			if (net_eq(sock_net(sk2), net) &&
+			    sk2 != sk &&
+			    (udp_sk(sk2)->udp_port_hash == num) &&
+			    (!sk2->sk_reuse || !sk->sk_reuse) &&
+			    (!sk2->sk_bound_dev_if || !sk->sk_bound_dev_if ||
+			     sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
+			    inet_rcv_saddr_equal(sk, sk2, true)) {
+				if (sk2->sk_reuseport && sk->sk_reuseport &&
+				    !rcu_access_pointer(sk->sk_reuseport_cb) &&
+				    uid_eq(uid, sk_uid(sk2))) {
+					if (udp_sk_reuseport_match(sk, sk2)) {
+						res = 0;
+						break;
+					}
+					continue;
 				}
-				continue;
+				res = 1;
+				break;
 			}
-			res = 1;
-			break;
 		}
 	}
 	spin_unlock(&hslot2->lock);
@@ -220,17 +224,19 @@ static int udp_reuseport_add_sock(struct sock *sk, struct udp_hslot *hslot)
 	kuid_t uid = sk_uid(sk);
 	struct sock *sk2;
 
-	sk_for_each(sk2, &hslot->head) {
-		if (net_eq(sock_net(sk2), net) &&
-		    sk2 != sk &&
-		    sk2->sk_family == sk->sk_family &&
-		    ipv6_only_sock(sk2) == ipv6_only_sock(sk) &&
-		    (udp_sk(sk2)->udp_port_hash == udp_sk(sk)->udp_port_hash) &&
-		    (sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
-		    sk2->sk_reuseport && uid_eq(uid, sk_uid(sk2)) &&
-		    inet_rcv_saddr_equal(sk, sk2, false)) {
-			return reuseport_add_sock(sk, sk2,
-						  inet_rcv_saddr_any(sk));
+	__unsafe {
+		sk_for_each(sk2, &hslot->head) {
+			if (net_eq(sock_net(sk2), net) &&
+			    sk2 != sk &&
+			    sk2->sk_family == sk->sk_family &&
+			    ipv6_only_sock(sk2) == ipv6_only_sock(sk) &&
+			    (udp_sk(sk2)->udp_port_hash == udp_sk(sk)->udp_port_hash) &&
+			    (sk2->sk_bound_dev_if == sk->sk_bound_dev_if) &&
+			    sk2->sk_reuseport && uid_eq(uid, sk_uid(sk2)) &&
+			    inet_rcv_saddr_equal(sk, sk2, false)) {
+				return reuseport_add_sock(sk, sk2,
+							  inet_rcv_saddr_any(sk));
+			}
 		}
 	}
 
@@ -339,19 +345,21 @@ found:
 
 		sock_set_flag(sk, SOCK_RCU_FREE);
 
-		sk_add_node_rcu(sk, &hslot->head);
+		__unsafe { sk_add_node_rcu(sk, &hslot->head); }
 		hslot->count++;
 		sock_prot_inuse_add(sock_net(sk), sk->sk_prot, 1);
 
 		hslot2 = udp_hashslot2(udptable, udp_sk(sk)->udp_portaddr_hash);
 		spin_lock(&hslot2->lock);
-		if (IS_ENABLED(CONFIG_IPV6) && sk->sk_reuseport &&
-		    sk->sk_family == AF_INET6)
-			hlist_add_tail_rcu(&udp_sk(sk)->udp_portaddr_node,
-					   &hslot2->head);
-		else
-			hlist_add_head_rcu(&udp_sk(sk)->udp_portaddr_node,
-					   &hslot2->head);
+		__unsafe {
+			if (IS_ENABLED(CONFIG_IPV6) && sk->sk_reuseport &&
+			    sk->sk_family == AF_INET6)
+				hlist_add_tail_rcu(&udp_sk(sk)->udp_portaddr_node,
+						   &hslot2->head);
+			else
+				hlist_add_head_rcu(&udp_sk(sk)->udp_portaddr_node,
+						   &hslot2->head);
+		}
 		hslot2->count++;
 		spin_unlock(&hslot2->lock);
 	}
@@ -448,23 +456,29 @@ u32 udp_ehashfn(const struct net *net, const __be32 laddr, const __u16 lport,
  *
  * Return: socket with highest matching score if any, NULL if none
  */
-static struct sock *udp4_lib_lookup1(const struct net *net,
+static struct sock *__safec_nullable udp4_lib_lookup1(const struct net *net,
 				     __be32 saddr, __be16 sport,
 				     __be32 daddr, unsigned int hnum,
 				     int dif, int sdif,
 				     const struct udp_table *udptable)
 {
 	unsigned int slot = udp_hashfn(net, hnum, udptable->mask);
-	struct udp_hslot *hslot = &udptable->hash[slot];
-	struct sock *sk, *result = NULL;
+	struct udp_hslot *hslot;
+	struct sock *sk, *__safec_nullable result = NULL;
 	int score, badness = 0;
 
-	sk_for_each_rcu(sk, &hslot->head) {
-		score = compute_score(sk, net,
-				      saddr, sport, daddr, hnum, dif, sdif);
-		if (score > badness) {
-			result = sk;
-			badness = score;
+	__unsafe {
+		struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+								       udptable->hash,
+								       (udptable->mask + 1) * sizeof(*udptable->hash));
+		hslot = &hash[slot];
+		sk_for_each_rcu(sk, &hslot->head) {
+			score = compute_score(sk, net,
+					      saddr, sport, daddr, hnum, dif, sdif);
+			if (score > badness) {
+				result = sk;
+				badness = score;
+			}
 		}
 	}
 
@@ -472,65 +486,67 @@ static struct sock *udp4_lib_lookup1(const struct net *net,
 }
 
 /* called with rcu_read_lock() */
-static struct sock *udp4_lib_lookup2(const struct net *net,
+static struct sock *__safec_nullable udp4_lib_lookup2(const struct net *net,
 				     __be32 saddr, __be16 sport,
 				     __be32 daddr, unsigned int hnum,
 				     int dif, int sdif,
 				     struct udp_hslot *hslot2,
 				     struct sk_buff *skb)
 {
-	struct sock *sk, *result;
+	struct sock *sk, *__safec_nullable result;
 	int score, badness;
 	bool need_rescore;
 
 	result = NULL;
 	badness = 0;
-	udp_portaddr_for_each_entry_rcu(sk, &hslot2->head) {
-		need_rescore = false;
+	__unsafe {
+		udp_portaddr_for_each_entry_rcu(sk, &hslot2->head) {
+			need_rescore = false;
 rescore:
-		score = compute_score(need_rescore ? result : sk, net, saddr,
-				      sport, daddr, hnum, dif, sdif);
-		if (score > badness) {
-			badness = score;
+			score = compute_score(need_rescore ? result : sk, net, saddr,
+					      sport, daddr, hnum, dif, sdif);
+			if (score > badness) {
+				badness = score;
 
-			if (need_rescore)
-				continue;
+				if (need_rescore)
+					continue;
 
-			if (sk->sk_state == TCP_ESTABLISHED) {
-				result = sk;
-				continue;
+				if (sk->sk_state == TCP_ESTABLISHED) {
+					result = sk;
+					continue;
+				}
+
+				result = inet_lookup_reuseport(net, sk, skb, sizeof(struct udphdr),
+							       saddr, sport, daddr, hnum, udp_ehashfn);
+				if (!result) {
+					result = sk;
+					continue;
+				}
+
+				/* Fall back to scoring if group has connections */
+				if (!reuseport_has_conns(sk))
+					return result;
+
+				/* Reuseport logic returned an error, keep original score. */
+				if (IS_ERR(result))
+					continue;
+
+				/* compute_score is too long of a function to be
+				 * inlined twice here, and calling it uninlined
+				 * here yields measurable overhead for some
+				 * workloads. Work around it by jumping
+				 * backwards to rescore 'result'.
+				 */
+				need_rescore = true;
+				goto rescore;
 			}
-
-			result = inet_lookup_reuseport(net, sk, skb, sizeof(struct udphdr),
-						       saddr, sport, daddr, hnum, udp_ehashfn);
-			if (!result) {
-				result = sk;
-				continue;
-			}
-
-			/* Fall back to scoring if group has connections */
-			if (!reuseport_has_conns(sk))
-				return result;
-
-			/* Reuseport logic returned an error, keep original score. */
-			if (IS_ERR(result))
-				continue;
-
-			/* compute_score is too long of a function to be
-			 * inlined twice here, and calling it uninlined
-			 * here yields measurable overhead for some
-			 * workloads. Work around it by jumping
-			 * backwards to rescore 'result'.
-			 */
-			need_rescore = true;
-			goto rescore;
 		}
 	}
 	return result;
 }
 
 #if IS_ENABLED(CONFIG_BASE_SMALL)
-static struct sock *udp4_lib_lookup4(const struct net *net,
+static struct sock *__safec_nullable udp4_lib_lookup4(const struct net *net,
 				     __be32 saddr, __be16 sport,
 				     __be32 daddr, unsigned int hnum,
 				     int dif, int sdif,
@@ -548,7 +564,7 @@ static void udp_unhash4(struct udp_table *udptable, struct sock *sk)
 {
 }
 #else /* !CONFIG_BASE_SMALL */
-static struct sock *udp4_lib_lookup4(const struct net *net,
+static struct sock *__safec_nullable udp4_lib_lookup4(const struct net *net,
 				     __be32 saddr, __be16 sport,
 				     __be32 daddr, unsigned int hnum,
 				     int dif, int sdif,
@@ -563,15 +579,22 @@ static struct sock *udp4_lib_lookup4(const struct net *net,
 
 	hash4 = udp_ehashfn(net, daddr, hnum, saddr, sport);
 	slot = hash4 & udptable->mask;
-	hslot4 = &udptable->hash4[slot];
+	__unsafe {
+		struct udp_hslot *hash4_tbl = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+									    udptable->hash4,
+									    (udptable->mask + 1) * sizeof(*udptable->hash4));
+		hslot4 = &hash4_tbl[slot];
+	}
 	INET_ADDR_COOKIE(acookie, saddr, daddr);
 
 begin:
 	/* SLAB_TYPESAFE_BY_RCU not used, so we don't need to touch sk_refcnt */
-	udp_lrpa_for_each_entry_rcu(up, node, &hslot4->nulls_head) {
-		sk = (struct sock *)up;
-		if (inet_match(net, sk, acookie, ports, dif, sdif))
-			return sk;
+	__unsafe {
+		udp_lrpa_for_each_entry_rcu(up, node, &hslot4->nulls_head) {
+			sk = (struct sock *)up;
+			if (inet_match(net, sk, acookie, ports, dif, sdif))
+				return sk;
+		}
 	}
 
 	/* if the nulls value we got at the end of this lookup is not the
@@ -601,8 +624,10 @@ static void udp_rehash4(struct udp_table *udptable, struct sock *sk,
 		spin_unlock_bh(&hslot4->lock);
 
 		spin_lock_bh(&nhslot4->lock);
-		hlist_nulls_add_head_rcu(&udp_sk(sk)->udp_lrpa_node,
-					 &nhslot4->nulls_head);
+		__unsafe {
+			hlist_nulls_add_head_rcu(&udp_sk(sk)->udp_lrpa_node,
+						 &nhslot4->nulls_head);
+		}
 		nhslot4->count++;
 		spin_unlock_bh(&nhslot4->lock);
 	}
@@ -659,8 +684,10 @@ void udp_lib_hash4(struct sock *sk, u16 hash)
 		reuseport_detach_sock(sk);
 
 	spin_lock(&hslot4->lock);
-	hlist_nulls_add_head_rcu(&udp_sk(sk)->udp_lrpa_node,
-				 &hslot4->nulls_head);
+	__unsafe {
+		hlist_nulls_add_head_rcu(&udp_sk(sk)->udp_lrpa_node,
+					 &hslot4->nulls_head);
+	}
 	hslot4->count++;
 	spin_unlock(&hslot4->lock);
 
@@ -697,7 +724,7 @@ struct sock *__udp4_lib_lookup(const struct net *net, __be32 saddr,
 	struct udp_table *udptable = net->ipv4.udp_table;
 	unsigned short hnum = ntohs(dport);
 	struct udp_hslot *hslot2;
-	struct sock *result, *sk;
+	struct sock *__safec_nullable result, *__safec_nullable sk;
 	unsigned int hash2;
 
 	hash2 = ipv4_portaddr_hash(net, daddr, hnum);
@@ -707,15 +734,17 @@ struct sock *__udp4_lib_lookup(const struct net *net, __be32 saddr,
 		result = udp4_lib_lookup4(net, saddr, sport, daddr, hnum,
 					  dif, sdif, udptable);
 		if (result) /* udp4_lib_lookup4 return sk or NULL */
-			return result;
+			__unsafe { return result; }
 	}
 
 	/* Lookup connected or non-wildcard socket */
 	result = udp4_lib_lookup2(net, saddr, sport,
 				  daddr, hnum, dif, sdif,
 				  hslot2, skb);
-	if (!IS_ERR_OR_NULL(result) && result->sk_state == TCP_ESTABLISHED)
-		goto done;
+	__unsafe {
+		if (!IS_ERR_OR_NULL(result) && result->sk_state == TCP_ESTABLISHED)
+			goto done;
+	}
 
 	/* Lookup redirect from BPF */
 	if (static_branch_unlikely(&bpf_sk_lookup_enabled)) {
@@ -754,32 +783,46 @@ struct sock *__udp4_lib_lookup(const struct net *net, __be32 saddr,
 
 done:
 	if (IS_ERR(result))
-		return NULL;
-	return result;
+		__unsafe { return NULL; }
+	__unsafe { return result; }
 }
 EXPORT_SYMBOL_GPL(__udp4_lib_lookup);
 
-static inline struct sock *__udp4_lib_lookup_skb(struct sk_buff *skb,
+static inline struct sock *__safec_nullable __udp4_lib_lookup_skb(struct sk_buff *skb,
 						 __be16 sport, __be16 dport)
 {
 	const struct iphdr *iph = ip_hdr(skb);
 
-	return __udp4_lib_lookup(dev_net(skb->dev), iph->saddr, sport,
-				 iph->daddr, dport, inet_iif(skb),
-				 inet_sdif(skb), skb);
+	__unsafe {
+		return __udp4_lib_lookup(dev_net(skb->dev), iph->saddr, sport,
+					 iph->daddr, dport, inet_iif(skb),
+					 inet_sdif(skb), skb);
+	}
 }
 
 struct sock *udp4_lib_lookup_skb(const struct sk_buff *skb,
 				 __be16 sport, __be16 dport)
 {
-	const u16 offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
-	const struct iphdr *iph = (struct iphdr *)(skb->data + offset);
+	u16 offset;
+	const struct iphdr *iph;
+	struct net *net;
 	int iif, sdif;
+
+	__unsafe {
+		unsigned char *data = __unsafe_forge_bidi_indexable(unsigned char *,
+								    skb->data,
+								    skb_end_pointer(skb) - skb->data);
+		offset = NAPI_GRO_CB(skb)->network_offsets[skb->encapsulation];
+		iph = (struct iphdr *)(data + offset);
+		net = dev_net(skb->dev);
+	}
 
 	inet_get_iif_sdif(skb, &iif, &sdif);
 
-	return __udp4_lib_lookup(dev_net(skb->dev), iph->saddr, sport,
-				 iph->daddr, dport, iif, sdif, NULL);
+	__unsafe {
+		return __udp4_lib_lookup(net, iph->saddr, sport,
+					 iph->daddr, dport, iif, sdif, NULL);
+	}
 }
 
 /* Must be called under rcu_read_lock().
@@ -876,7 +919,7 @@ static int __udp4_lib_err_encap_no_sk(struct sk_buff *skb, u32 info)
  * Return an error if we can't find a match, the socket if we need further
  * processing, zero otherwise.
  */
-static struct sock *__udp4_lib_err_encap(struct net *net,
+static struct sock *__safec_nullable __udp4_lib_err_encap(struct net *net,
 					 const struct iphdr *iph,
 					 struct udphdr *uh,
 					 struct sock *sk,
@@ -905,8 +948,10 @@ static struct sock *__udp4_lib_err_encap(struct net *net,
 		goto out;
 	}
 
-	sk = __udp4_lib_lookup(net, iph->daddr, uh->source,
-			       iph->saddr, uh->dest, skb->dev->ifindex, 0, NULL);
+	__unsafe {
+		sk = __udp4_lib_lookup(net, iph->daddr, uh->source,
+				       iph->saddr, uh->dest, skb->dev->ifindex, 0, NULL);
+	}
 	if (sk) {
 		up = udp_sk(sk);
 
@@ -917,7 +962,7 @@ static struct sock *__udp4_lib_err_encap(struct net *net,
 
 out:
 	if (!sk)
-		sk = ERR_PTR(__udp4_lib_err_encap_no_sk(skb, info));
+		__unsafe { sk = ERR_PTR(__udp4_lib_err_encap_no_sk(skb, info)); }
 
 	skb_set_transport_header(skb, transport_offset);
 	skb_set_network_header(skb, network_offset);
@@ -946,32 +991,43 @@ static void udp_err_update_exception(struct net *net, struct sk_buff *skb,
  */
 int udp_err(struct sk_buff *skb, u32 info)
 {
-	const struct iphdr *iph = (const struct iphdr *)skb->data;
+	const struct iphdr *iph;
 	const int type = icmp_hdr(skb)->type;
 	const int code = icmp_hdr(skb)->code;
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
 	struct inet_sock *inet;
 	bool tunnel = false;
 	struct udphdr *uh;
-	struct sock *sk;
+	struct sock *__single sk;
 	int harderr;
 	int err;
 
+	__unsafe {
+		unsigned char *data = __unsafe_forge_bidi_indexable(unsigned char *,
+								    skb->data,
+								    skb_end_pointer(skb) - skb->data);
+		iph = (const struct iphdr *)data;
+		net = dev_net(skb->dev);
+		uh = (struct udphdr *)(data + (iph->ihl << 2));
+	}
+
 	udp_err_update_exception(net, skb, type, code, info);
 
-	uh = (struct udphdr *)(skb->data + (iph->ihl << 2));
-	sk = __udp4_lib_lookup(net, iph->daddr, uh->dest,
-			       iph->saddr, uh->source, skb->dev->ifindex,
-			       inet_sdif(skb), NULL);
+	__unsafe {
+		sk = __udp4_lib_lookup(net, iph->daddr, uh->dest,
+				       iph->saddr, uh->source, skb->dev->ifindex,
+				       inet_sdif(skb), NULL);
+	}
 
 	if (!sk || READ_ONCE(udp_sk(sk)->encap_type)) {
 		/* No socket for error: try tunnels before discarding */
 		if (static_branch_unlikely(&udp_encap_needed_key)) {
-			sk = __udp4_lib_err_encap(net, iph, uh, sk, skb, info);
+			__unsafe { sk = __udp4_lib_err_encap(net, iph, uh, sk, skb, info); }
 			if (!sk)
 				return 0;
-		} else
-			sk = ERR_PTR(-ENOENT);
+		} else {
+			__unsafe { sk = ERR_PTR(-ENOENT); }
+		}
 
 		if (IS_ERR(sk)) {
 			__ICMP_INC_STATS(net, ICMP_MIB_INERRORS);
@@ -1008,8 +1064,13 @@ int udp_err(struct sk_buff *skb, u32 info)
 		}
 		err = EHOSTUNREACH;
 		if (code <= NR_ICMP_UNREACH) {
-			harderr = icmp_err_convert[code].fatal;
-			err = icmp_err_convert[code].errno;
+			__unsafe {
+				const struct icmp_err *err_tbl = __unsafe_forge_bidi_indexable(const struct icmp_err *,
+											       icmp_err_convert,
+											       (NR_ICMP_UNREACH + 1) * sizeof(*icmp_err_convert));
+				harderr = err_tbl[code].fatal;
+				err = err_tbl[code].errno;
+			}
 		}
 		break;
 	case ICMP_REDIRECT:
@@ -1216,9 +1277,11 @@ int udp_push_pending_frames(struct sock *sk)
 {
 	struct udp_sock  *up = udp_sk(sk);
 	struct inet_sock *inet = inet_sk(sk);
-	struct flowi4 *fl4 = &inet->cork.fl.u.ip4;
+	struct flowi4 *fl4;
 	struct sk_buff *skb;
 	int err = 0;
+
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 
 	skb = ip_finish_skb(sk, fl4);
 	if (!skb)
@@ -1238,7 +1301,12 @@ static int __udp_cmsg_send(struct cmsghdr *cmsg, u16 *gso_size)
 	case UDP_SEGMENT:
 		if (cmsg->cmsg_len != CMSG_LEN(sizeof(__u16)))
 			return -EINVAL;
-		*gso_size = *(__u16 *)CMSG_DATA(cmsg);
+		__unsafe {
+			struct cmsghdr *c = __unsafe_forge_bidi_indexable(struct cmsghdr *,
+									  cmsg,
+									  CMSG_LEN(sizeof(__u16)));
+			*gso_size = *(__u16 *)CMSG_DATA(c);
+		}
 		return 0;
 	default:
 		return -EINVAL;
@@ -1247,22 +1315,24 @@ static int __udp_cmsg_send(struct cmsghdr *cmsg, u16 *gso_size)
 
 int udp_cmsg_send(struct sock *sk, struct msghdr *msg, u16 *gso_size)
 {
-	struct cmsghdr *cmsg;
+	struct cmsghdr *__unsafe_indexable cmsg;
 	bool need_ip = false;
 	int err;
 
-	for_each_cmsghdr(cmsg, msg) {
-		if (!CMSG_OK(msg, cmsg))
-			return -EINVAL;
+	__unsafe {
+		for_each_cmsghdr(cmsg, msg) {
+			if (!CMSG_OK(msg, cmsg))
+				return -EINVAL;
 
-		if (cmsg->cmsg_level != SOL_UDP) {
-			need_ip = true;
-			continue;
+			if (cmsg->cmsg_level != SOL_UDP) {
+				need_ip = true;
+				continue;
+			}
+
+			err = __udp_cmsg_send(__unsafe_forge_single(struct cmsghdr *, cmsg), gso_size);
+			if (err)
+				return err;
 		}
-
-		err = __udp_cmsg_send(cmsg, gso_size);
-		if (err)
-			return err;
 	}
 
 	return need_ip;
@@ -1271,14 +1341,14 @@ int udp_cmsg_send(struct sock *sk, struct msghdr *msg, u16 *gso_size)
 int udp_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 {
 	int corkreq = udp_test_bit(CORK, sk) || msg->msg_flags & MSG_MORE;
-	DEFINE_RAW_FLEX(struct ip_options_rcu, opt_copy, opt.__data,
-			IP_OPTIONS_DATA_FIXED_SIZE);
-	DECLARE_SOCKADDR(struct sockaddr_in *, usin, msg->msg_name);
+	u8 opt_copy_buf[sizeof(struct ip_options_rcu) + IP_OPTIONS_DATA_FIXED_SIZE] __aligned(__alignof__(struct ip_options_rcu));
+	struct ip_options_rcu *opt_copy;
+	struct sockaddr_in *usin;
 	int ulen = len, free = 0, connected = 0;
 	struct inet_sock *inet = inet_sk(sk);
 	struct udp_sock *up = udp_sk(sk);
 	__be32 daddr, faddr, saddr;
-	struct rtable *rt = NULL;
+	struct rtable *__single rt = NULL;
 	struct flowi4 fl4_stack;
 	struct ipcm_cookie ipc;
 	struct sk_buff *skb;
@@ -1287,6 +1357,11 @@ int udp_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 	int uc_index;
 	u8 scope;
 	int err;
+
+	__unsafe {
+		opt_copy = (struct ip_options_rcu *)opt_copy_buf;
+		usin = (struct sockaddr_in *)msg->msg_name;
+	}
 
 	if (len > 0xFFFF)
 		return -EMSGSIZE;
@@ -1298,7 +1373,7 @@ int udp_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 	if (msg->msg_flags & MSG_OOB) /* Mirror BSD error message compatibility */
 		return -EOPNOTSUPP;
 
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 	if (READ_ONCE(up->pending)) {
 		/*
 		 * There are pending frames.
@@ -1365,8 +1440,10 @@ int udp_sendmsg(struct sock *sk, struct msghdr *msg, size_t len)
 		rcu_read_lock();
 		inet_opt = rcu_dereference(inet->inet_opt);
 		if (inet_opt) {
-			memcpy(opt_copy, inet_opt,
-			       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			__unsafe {
+				memcpy(opt_copy, inet_opt,
+				       sizeof(*inet_opt) + inet_opt->opt.optlen);
+			}
 			ipc.opt = opt_copy;
 		}
 		rcu_read_unlock();
@@ -1473,9 +1550,11 @@ back_from_confirm:
 	if (!corkreq) {
 		struct inet_cork cork;
 
-		skb = ip_make_skb(sk, fl4, ip_generic_getfrag, msg, ulen,
-				  sizeof(struct udphdr), &ipc, &rt,
-				  &cork, msg->msg_flags);
+		__unsafe {
+			skb = ip_make_skb(sk, fl4, ip_generic_getfrag, msg, ulen,
+					  sizeof(struct udphdr), &ipc, &rt,
+					  &cork, msg->msg_flags);
+		}
 		err = PTR_ERR(skb);
 		if (!IS_ERR_OR_NULL(skb))
 			err = udp_send_skb(skb, fl4, &cork);
@@ -1495,7 +1574,7 @@ back_from_confirm:
 	/*
 	 *	Now cork the socket to pend data.
 	 */
-	fl4 = &inet->cork.fl.u.ip4;
+	__unsafe { fl4 = &inet->cork.fl.u.ip4; }
 	fl4->daddr = daddr;
 	fl4->saddr = saddr;
 	fl4->fl4_dport = dport;
@@ -1504,9 +1583,11 @@ back_from_confirm:
 
 do_append_data:
 	up->len += ulen;
-	err = ip_append_data(sk, fl4, ip_generic_getfrag, msg, ulen,
-			     sizeof(struct udphdr), &ipc, &rt,
-			     corkreq ? msg->msg_flags|MSG_MORE : msg->msg_flags);
+	__unsafe {
+		err = ip_append_data(sk, fl4, ip_generic_getfrag, msg, ulen,
+				     sizeof(struct udphdr), &ipc, &rt,
+				     corkreq ? msg->msg_flags|MSG_MORE : msg->msg_flags);
+	}
 	if (err)
 		udp_flush_pending_frames(sk);
 	else if (!corkreq)
@@ -1707,7 +1788,13 @@ int __udp_enqueue_schedule_skb(struct sock *sk, struct sk_buff *skb)
 	rcvbuf = READ_ONCE(sk->sk_rcvbuf);
 	size = skb->truesize;
 
-	udp_prod_queue = &udp_sk(sk)->udp_prod_queue[numa_node_id()];
+	__unsafe {
+		int node = numa_node_id();
+		struct udp_prod_queue *pq = __unsafe_forge_bidi_indexable(struct udp_prod_queue *,
+									  udp_sk(sk)->udp_prod_queue,
+									  (size_t)(node + 1) * sizeof(*pq));
+		udp_prod_queue = &pq[node];
+	}
 
 	rmem += atomic_read(&udp_prod_queue->rmem_alloc);
 
@@ -1738,37 +1825,41 @@ int __udp_enqueue_schedule_skb(struct sock *sk, struct sk_buff *skb)
 
 	atomic_add(size, &udp_prod_queue->rmem_alloc);
 
-	if (!llist_add(&skb->ll_node, &udp_prod_queue->ll_root))
-		return 0;
+	__unsafe {
+		if (!llist_add(&skb->ll_node, &udp_prod_queue->ll_root))
+			return 0;
+	}
 
 	dropcount = sock_flag(sk, SOCK_RXQ_OVFL) ? sk_drops_read(sk) : 0;
 
 	spin_lock(&list->lock);
 
-	ll_list = llist_del_all(&udp_prod_queue->ll_root);
+	__unsafe {
+		ll_list = llist_del_all(&udp_prod_queue->ll_root);
 
-	ll_list = llist_reverse_order(ll_list);
+		ll_list = llist_reverse_order(ll_list);
 
-	llist_for_each_entry_safe(skb, next, ll_list, ll_node) {
-		size = udp_skb_truesize(skb);
-		total_size += size;
-		err = udp_rmem_schedule(sk, size);
-		if (unlikely(err)) {
-			/*  Free the skbs outside of locked section. */
-			skb->next = to_drop;
-			to_drop = skb;
-			continue;
+		llist_for_each_entry_safe(skb, next, ll_list, ll_node) {
+			size = udp_skb_truesize(skb);
+			total_size += size;
+			err = udp_rmem_schedule(sk, size);
+			if (unlikely(err)) {
+				/*  Free the skbs outside of locked section. */
+				skb->next = to_drop;
+				to_drop = skb;
+				continue;
+			}
+
+			q_size += size;
+			sk_forward_alloc_add(sk, -size);
+
+			/* no need to setup a destructor, we will explicitly release the
+			 * forward allocated memory on dequeue
+			 */
+			SOCK_SKB_CB(skb)->dropcount = dropcount;
+			nb++;
+			__skb_queue_tail(list, skb);
 		}
-
-		q_size += size;
-		sk_forward_alloc_add(sk, -size);
-
-		/* no need to setup a destructor, we will explicitly release the
-		 * forward allocated memory on dequeue
-		 */
-		SOCK_SKB_CB(skb)->dropcount = dropcount;
-		nb++;
-		__skb_queue_tail(list, skb);
 	}
 
 	atomic_add(q_size, &sk->sk_rmem_alloc);
@@ -1796,7 +1887,7 @@ int __udp_enqueue_schedule_skb(struct sock *sk, struct sk_buff *skb)
 				err_ipv4++;
 			else
 				err_ipv6++;
-			to_drop = skb->next;
+			__unsafe { to_drop = skb->next; }
 			skb_mark_not_on_list(skb);
 			sk_skb_reason_drop(sk, skb, SKB_DROP_REASON_PROTO_MEM);
 		}
@@ -1877,7 +1968,7 @@ void skb_consume_udp(struct sock *sk, struct sk_buff *skb, int len)
 	__consume_stateless_skb(skb);
 }
 
-static struct sk_buff *__first_packet_length(struct sock *sk,
+static struct sk_buff *__safec_nullable __first_packet_length(struct sock *sk,
 					     struct sk_buff_head *rcvq,
 					     unsigned int *total)
 {
@@ -1963,7 +2054,7 @@ struct sk_buff *__skb_recv_udp(struct sock *sk, unsigned int flags,
 {
 	struct sk_buff_head *sk_queue = &sk->sk_receive_queue;
 	struct sk_buff_head *queue;
-	struct sk_buff *last;
+	struct sk_buff *__single last;
 	long timeo;
 	int error;
 
@@ -2021,10 +2112,10 @@ busy_check:
 	} while (timeo &&
 		 !__skb_wait_for_more_packets(sk, &sk->sk_receive_queue,
 					      &error, &timeo,
-					      (struct sk_buff *)sk_queue));
+					      ({ struct sk_buff *__q; __unsafe { __q = (struct sk_buff *)sk_queue; } __q; })));
 
 	*err = error;
-	return NULL;
+	__unsafe { return NULL; }
 }
 EXPORT_SYMBOL(__skb_recv_udp);
 
@@ -2055,7 +2146,7 @@ try_again:
 	 * on dequeue above); a sockmap verdict program may deref it via
 	 * bpf_sk_lookup_*(), so clear it -> bpf_skc_lookup() uses skb->sk
 	 */
-	skb->dev = NULL;
+	__unsafe { skb->dev = NULL; }
 
 	return recv_actor(sk, skb);
 }
@@ -2068,13 +2159,15 @@ try_again:
 INDIRECT_CALLABLE_SCOPE
 int udp_recvmsg(struct sock *sk, struct msghdr *msg, size_t len, int flags)
 {
-	DECLARE_SOCKADDR(struct sockaddr_in *, sin, msg->msg_name);
+	struct sockaddr_in *sin;
 	int off, err, peeking = flags & MSG_PEEK;
 	struct inet_sock *inet = inet_sk(sk);
 	struct net *net = sock_net(sk);
 	bool checksum_valid = false;
 	unsigned int ulen, copied;
 	struct sk_buff *skb;
+
+	__unsafe { sin = (struct sockaddr_in *)msg->msg_name; }
 
 	if (flags & MSG_ERRQUEUE)
 		return ip_recv_error(sk, msg, len);
@@ -2202,10 +2295,10 @@ int __udp_disconnect(struct sock *sk, int flags)
 	 */
 
 	sk->sk_state = TCP_CLOSE;
-	WRITE_ONCE(inet->inet_daddr, 0);
+	__unsafe { WRITE_ONCE(inet->inet_daddr, 0); }
 	inet->inet_dport = 0;
 	sock_rps_reset_rxhash(sk);
-	WRITE_ONCE(sk->sk_bound_dev_if, 0);
+	__unsafe { WRITE_ONCE(sk->sk_bound_dev_if, 0); }
 	if (!(sk->sk_userlocks & SOCK_BINDADDR_LOCK)) {
 		inet_reset_saddr(sk);
 		if (sk->sk_prot->rehash &&
@@ -2312,8 +2405,10 @@ void udp_lib_rehash(struct sock *sk, u16 newhash, u16 newhash4)
 				spin_unlock(&hslot2->lock);
 
 				spin_lock(&nhslot2->lock);
-				hlist_add_head_rcu(&udp_sk(sk)->udp_portaddr_node,
-							 &nhslot2->head);
+				__unsafe {
+					hlist_add_head_rcu(&udp_sk(sk)->udp_portaddr_node,
+								 &nhslot2->head);
+				}
 				nhslot2->count++;
 				spin_unlock(&nhslot2->lock);
 			}
@@ -2496,7 +2591,7 @@ static int udp_queue_rcv_skb(struct sock *sk, struct sk_buff *skb)
 		udp_post_segment_fix_csum(skb);
 		ret = udp_queue_rcv_one_skb(sk, skb);
 		if (ret > 0)
-			ip_protocol_deliver_rcu(dev_net(skb->dev), skb, ret);
+			__unsafe { ip_protocol_deliver_rcu(dev_net(skb->dev), skb, ret); }
 	}
 	return 0;
 }
@@ -2529,13 +2624,15 @@ static int __udp4_lib_mcast_deliver(struct net *net, struct sk_buff *skb,
 	unsigned int hash2, hash2_any, offset;
 	unsigned short hnum = ntohs(uh->dest);
 	struct sock *sk, *first = NULL;
-	int dif = skb->dev->ifindex;
+	int dif;
 	int sdif = inet_sdif(skb);
 	struct hlist_node *node;
 	struct udp_hslot *hslot;
 	struct sk_buff *nskb;
 	bool use_hash2;
 	int ret;
+
+	__unsafe { dif = skb->dev->ifindex; }
 
 	hash2_any = 0;
 	hash2 = 0;
@@ -2548,29 +2645,36 @@ static int __udp4_lib_mcast_deliver(struct net *net, struct sk_buff *skb,
 			    udptable->mask;
 		hash2 = ipv4_portaddr_hash(net, daddr, hnum) & udptable->mask;
 start_lookup:
-		hslot = &udptable->hash2[hash2].hslot;
+		__unsafe {
+			struct udp_hslot_main *hash2_tbl = __unsafe_forge_bidi_indexable(struct udp_hslot_main *,
+											 udptable->hash2,
+											 (udptable->mask + 1) * sizeof(*udptable->hash2));
+			hslot = &hash2_tbl[hash2].hslot;
+		}
 		offset = offsetof(typeof(*sk), __sk_common.skc_portaddr_node);
 	}
 
-	sk_for_each_entry_offset_rcu(sk, node, &hslot->head, offset) {
-		if (!__udp_is_mcast_sock(net, sk, uh->dest, daddr,
-					 uh->source, saddr, dif, sdif, hnum))
-			continue;
+	__unsafe {
+		sk_for_each_entry_offset_rcu(sk, node, &hslot->head, offset) {
+			if (!__udp_is_mcast_sock(net, sk, uh->dest, daddr,
+						 uh->source, saddr, dif, sdif, hnum))
+				continue;
 
-		if (!first) {
-			first = sk;
-			continue;
-		}
-		nskb = skb_clone(skb, GFP_ATOMIC);
+			if (!first) {
+				first = sk;
+				continue;
+			}
+			nskb = skb_clone(skb, GFP_ATOMIC);
 
-		if (unlikely(!nskb)) {
-			udp_drops_inc(sk);
-			__UDP_INC_STATS(net, UDP_MIB_RCVBUFERRORS);
-			__UDP_INC_STATS(net, UDP_MIB_INERRORS);
-			continue;
+			if (unlikely(!nskb)) {
+				udp_drops_inc(sk);
+				__UDP_INC_STATS(net, UDP_MIB_RCVBUFERRORS);
+				__UDP_INC_STATS(net, UDP_MIB_INERRORS);
+				continue;
+			}
+			if (udp_queue_rcv_skb(sk, nskb) > 0)
+				consume_skb(nskb);
 		}
-		if (udp_queue_rcv_skb(sk, nskb) > 0)
-			consume_skb(nskb);
 	}
 
 	/* Also lookup *:port if we are using hash2 and haven't done so yet. */
@@ -2650,13 +2754,15 @@ static int udp_unicast_rcv_skb(struct sock *sk, struct sk_buff *skb,
 int udp_rcv(struct sk_buff *skb)
 {
 	struct rtable *rt = skb_rtable(skb);
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
 	struct sock *sk = NULL;
 	__be32 saddr, daddr;
 	unsigned int ulen;
 	struct udphdr *uh;
 	bool refcounted;
 	int drop_reason;
+
+	__unsafe { net = dev_net(skb->dev); }
 
 	drop_reason = SKB_DROP_REASON_NOT_SPECIFIED;
 
@@ -2712,8 +2818,10 @@ int udp_rcv(struct sk_buff *skb)
 	if (sk)
 		return udp_unicast_rcv_skb(sk, skb, uh);
 no_sk:
-	if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb))
-		goto drop;
+	__unsafe {
+		if (!xfrm4_policy_check(NULL, XFRM_POLICY_IN, skb))
+			goto drop;
+	}
 	nf_reset_ct(skb);
 
 	/* No socket. Drop packet silently, if checksum is wrong */
@@ -2728,7 +2836,7 @@ no_sk:
 	 * Hmm.  We got an UDP packet to a port to which we
 	 * don't wanna listen.  Ignore it.
 	 */
-	sk_skb_reason_drop(sk, skb, drop_reason);
+	__unsafe { sk_skb_reason_drop(sk, skb, drop_reason); }
 	return 0;
 
 short_packet:
@@ -2758,31 +2866,38 @@ drop:
 /* We can only early demux multicast if there is a single matching socket.
  * If more than one socket found returns NULL
  */
-static struct sock *__udp4_lib_mcast_demux_lookup(struct net *net,
+static struct sock *__safec_nullable __udp4_lib_mcast_demux_lookup(struct net *net,
 						  __be16 loc_port, __be32 loc_addr,
 						  __be16 rmt_port, __be32 rmt_addr,
 						  int dif, int sdif)
 {
 	struct udp_table *udptable = net->ipv4.udp_table;
 	unsigned short hnum = ntohs(loc_port);
-	struct sock *sk, *result;
+	struct sock *sk, *__safec_nullable result;
 	struct udp_hslot *hslot;
 	unsigned int slot;
 
 	slot = udp_hashfn(net, hnum, udptable->mask);
-	hslot = &udptable->hash[slot];
+	__unsafe {
+		struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+								       udptable->hash,
+								       (udptable->mask + 1) * sizeof(*udptable->hash));
+		hslot = &hash[slot];
+	}
 
 	/* Do not bother scanning a too big list */
 	if (hslot->count > 10)
 		return NULL;
 
 	result = NULL;
-	sk_for_each_rcu(sk, &hslot->head) {
-		if (__udp_is_mcast_sock(net, sk, loc_port, loc_addr,
-					rmt_port, rmt_addr, dif, sdif, hnum)) {
-			if (result)
-				return NULL;
-			result = sk;
+	__unsafe {
+		sk_for_each_rcu(sk, &hslot->head) {
+			if (__udp_is_mcast_sock(net, sk, loc_port, loc_addr,
+						rmt_port, rmt_addr, dif, sdif, hnum)) {
+				if (result)
+					return NULL;
+				result = sk;
+			}
 		}
 	}
 
@@ -2793,7 +2908,7 @@ static struct sock *__udp4_lib_mcast_demux_lookup(struct net *net,
  * break forwarding setups.  The chains here can be long so only check
  * if the first socket is an exact match and if not move on.
  */
-static struct sock *__udp4_lib_demux_lookup(struct net *net,
+static struct sock *__safec_nullable __udp4_lib_demux_lookup(struct net *net,
 					    __be16 loc_port, __be32 loc_addr,
 					    __be16 rmt_port, __be32 rmt_addr,
 					    int dif, int sdif)
@@ -2810,26 +2925,33 @@ static struct sock *__udp4_lib_demux_lookup(struct net *net,
 	hslot2 = udp_hashslot2(udptable, hash2);
 	ports = INET_COMBINED_PORTS(rmt_port, hnum);
 
-	udp_portaddr_for_each_entry_rcu(sk, &hslot2->head) {
-		if (inet_match(net, sk, acookie, ports, dif, sdif))
-			return sk;
-		/* Only check first socket in chain */
-		break;
+	__unsafe {
+		udp_portaddr_for_each_entry_rcu(sk, &hslot2->head) {
+			if (inet_match(net, sk, acookie, ports, dif, sdif))
+				return sk;
+			/* Only check first socket in chain */
+			break;
+		}
 	}
 	return NULL;
 }
 
 enum skb_drop_reason udp_v4_early_demux(struct sk_buff *skb)
 {
-	struct net *net = dev_net(skb->dev);
+	struct net *net;
 	struct in_device *in_dev = NULL;
 	const struct iphdr *iph;
 	const struct udphdr *uh;
 	struct sock *sk = NULL;
 	struct dst_entry *dst;
-	int dif = skb->dev->ifindex;
+	int dif;
 	int sdif = inet_sdif(skb);
 	int ours;
+
+	__unsafe {
+		net = dev_net(skb->dev);
+		dif = skb->dev->ifindex;
+	}
 
 	/* validate the packet */
 	if (!pskb_may_pull(skb, skb_transport_offset(skb) + sizeof(struct udphdr)))
@@ -2839,7 +2961,7 @@ enum skb_drop_reason udp_v4_early_demux(struct sk_buff *skb)
 	uh = udp_hdr(skb);
 
 	if (skb->pkt_type == PACKET_MULTICAST) {
-		in_dev = __in_dev_get_rcu(skb->dev);
+		__unsafe { in_dev = __in_dev_get_rcu(skb->dev); }
 
 		if (!in_dev)
 			return SKB_NOT_DROPPED_YET;
@@ -2862,7 +2984,7 @@ enum skb_drop_reason udp_v4_early_demux(struct sk_buff *skb)
 
 	skb->sk = sk;
 	DEBUG_NET_WARN_ON_ONCE(sk_is_refcounted(sk));
-	skb->destructor = sock_pfree;
+	__unsafe { skb->destructor = sock_pfree; }
 	dst = rcu_dereference(sk->sk_rx_dst);
 
 	/* A dual-stack socket can cache an IPv6 dst. */
@@ -2883,10 +3005,12 @@ enum skb_drop_reason udp_v4_early_demux(struct sk_buff *skb)
 		 * the source on each packet
 		 */
 		if (!inet_sk(sk)->inet_daddr && in_dev)
-			return ip_mc_validate_source(skb, iph->daddr,
-						     iph->saddr,
-						     ip4h_dscp(iph),
-						     skb->dev, in_dev, &itag);
+			__unsafe {
+				return ip_mc_validate_source(skb, iph->daddr,
+							     iph->saddr,
+							     ip4h_dscp(iph),
+							     skb->dev, in_dev, &itag);
+			}
 	}
 	return SKB_NOT_DROPPED_YET;
 }
@@ -3243,39 +3367,49 @@ static bool seq_sk_match(struct seq_file *seq, const struct sock *sk)
 static const struct seq_operations bpf_iter_udp_seq_ops;
 #endif
 
-static struct sock *udp_get_first(struct seq_file *seq, int start)
+static struct sock *__safec_nullable udp_get_first(struct seq_file *seq, int start)
 {
-	struct udp_iter_state *state = seq->private;
+	struct udp_iter_state *__single state;
 	struct net *net = seq_file_net(seq);
 	struct udp_table *udptable;
-	struct sock *sk;
+	struct sock *__safec_nullable sk;
+
+	__unsafe { state = seq->private; }
 
 	udptable = net->ipv4.udp_table;
 
 	for (state->bucket = start; state->bucket <= udptable->mask;
 	     ++state->bucket) {
-		struct udp_hslot *hslot = &udptable->hash[state->bucket];
+		struct udp_hslot *hslot;
 
-		if (hlist_empty(&hslot->head))
-			continue;
+		__unsafe {
+			struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+									       udptable->hash,
+									       (udptable->mask + 1) * sizeof(*udptable->hash));
+			hslot = &hash[state->bucket];
+			if (hlist_empty(&hslot->head))
+				continue;
 
-		spin_lock_bh(&hslot->lock);
-		sk_for_each(sk, &hslot->head) {
-			if (seq_sk_match(seq, sk))
-				goto found;
+			spin_lock_bh(&hslot->lock);
+			sk_for_each(sk, &hslot->head) {
+				if (seq_sk_match(seq, sk))
+					goto found;
+			}
+			spin_unlock_bh(&hslot->lock);
 		}
-		spin_unlock_bh(&hslot->lock);
 	}
 	sk = NULL;
 found:
 	return sk;
 }
 
-static struct sock *udp_get_next(struct seq_file *seq, struct sock *sk)
+static struct sock *__safec_nullable udp_get_next(struct seq_file *seq, struct sock *sk)
 {
-	struct udp_iter_state *state = seq->private;
+	struct udp_iter_state *__single state;
 	struct net *net = seq_file_net(seq);
 	struct udp_table *udptable;
+
+	__unsafe { state = seq->private; }
 
 	do {
 		sk = sk_next(sk);
@@ -3285,16 +3419,21 @@ static struct sock *udp_get_next(struct seq_file *seq, struct sock *sk)
 		udptable = net->ipv4.udp_table;
 
 		if (state->bucket <= udptable->mask)
-			spin_unlock_bh(&udptable->hash[state->bucket].lock);
+			__unsafe {
+				struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+										       udptable->hash,
+										       (udptable->mask + 1) * sizeof(*udptable->hash));
+				spin_unlock_bh(&hash[state->bucket].lock);
+			}
 
 		return udp_get_first(seq, state->bucket + 1);
 	}
 	return sk;
 }
 
-static struct sock *udp_get_idx(struct seq_file *seq, loff_t pos)
+static struct sock *__safec_nullable udp_get_idx(struct seq_file *seq, loff_t pos)
 {
-	struct sock *sk = udp_get_first(seq, 0);
+	struct sock *__safec_nullable sk = udp_get_first(seq, 0);
 
 	if (sk)
 		while (pos && (sk = udp_get_next(seq, sk)) != NULL)
@@ -3304,34 +3443,47 @@ static struct sock *udp_get_idx(struct seq_file *seq, loff_t pos)
 
 void *udp_seq_start(struct seq_file *seq, loff_t *pos)
 {
-	struct udp_iter_state *state = seq->private;
+	struct udp_iter_state *__single state;
+
+	__unsafe { state = seq->private; }
 	state->bucket = MAX_UDP_PORTS;
 
-	return *pos ? udp_get_idx(seq, *pos-1) : SEQ_START_TOKEN;
+	__unsafe {
+		return *pos ? udp_get_idx(seq, *pos - 1) : __unsafe_forge_single(void *, SEQ_START_TOKEN);
+	}
 }
 
 void *udp_seq_next(struct seq_file *seq, void *v, loff_t *pos)
 {
-	struct sock *sk;
+	struct sock *__single __safec_nullable sk;
 
-	if (v == SEQ_START_TOKEN)
-		sk = udp_get_idx(seq, 0);
-	else
-		sk = udp_get_next(seq, v);
+	__unsafe {
+		if (v == SEQ_START_TOKEN)
+			sk = udp_get_idx(seq, 0);
+		else
+			sk = udp_get_next(seq, v);
+	}
 
 	++*pos;
-	return sk;
+	__unsafe { return sk; }
 }
 
 void udp_seq_stop(struct seq_file *seq, void *v)
 {
-	struct udp_iter_state *state = seq->private;
+	struct udp_iter_state *__single state;
 	struct udp_table *udptable;
+
+	__unsafe { state = seq->private; }
 
 	udptable = seq_file_net(seq)->ipv4.udp_table;
 
 	if (state->bucket <= udptable->mask)
-		spin_unlock_bh(&udptable->hash[state->bucket].lock);
+		__unsafe {
+			struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+									       udptable->hash,
+									       (udptable->mask + 1) * sizeof(*udptable->hash));
+			spin_unlock_bh(&hash[state->bucket].lock);
+		}
 }
 
 /* ------------------------------------------------------------------------ */
@@ -3363,9 +3515,12 @@ static int udp4_seq_show(struct seq_file *seq, void *v)
 			   "rx_queue tr tm->when retrnsmt   uid  timeout "
 			   "inode ref pointer drops");
 	else {
-		struct udp_iter_state *state = seq->private;
+		struct udp_iter_state *__single state;
 
-		udp4_format_sock(v, seq, state->bucket);
+		__unsafe {
+			state = seq->private;
+			udp4_format_sock(v, seq, state->bucket);
+		}
 	}
 	seq_pad(seq, '\n');
 	return 0;
@@ -3646,7 +3801,7 @@ static const struct seq_operations bpf_iter_udp_seq_ops = {
 
 static unsigned short seq_file_family(const struct seq_file *seq)
 {
-	const struct udp_seq_afinfo *afinfo;
+	const struct udp_seq_afinfo *__single afinfo;
 
 #ifdef CONFIG_BPF_SYSCALL
 	/* BPF iterator: bpf programs to filter sockets. */
@@ -3655,7 +3810,7 @@ static unsigned short seq_file_family(const struct seq_file *seq)
 #endif
 
 	/* Proc fs iterator */
-	afinfo = pde_data(file_inode(seq->file));
+	__unsafe { afinfo = pde_data(file_inode(seq->file)); }
 	return afinfo->family;
 }
 
@@ -3707,7 +3862,7 @@ static int __init set_uhash_entries(char *str)
 	if (!str)
 		return 0;
 
-	ret = kstrtoul(str, 0, &uhash_entries);
+	__unsafe { ret = kstrtoul(__unsafe_forge_null_terminated(const char *, str), 0, &uhash_entries); }
 	if (ret)
 		return 0;
 
@@ -3723,35 +3878,48 @@ static void __init udp_table_init(struct udp_table *table, const char *name)
 
 	slot_size = sizeof(struct udp_hslot) + sizeof(struct udp_hslot_main) +
 		    udp_hash4_slot_size();
-	table->hash = alloc_large_system_hash(name,
-					      slot_size,
-					      uhash_entries,
-					      21, /* one slot per 2 MB */
-					      0,
-					      &table->log,
-					      &table->mask,
-					      UDP_HTABLE_SIZE_MIN,
-					      UDP_HTABLE_SIZE_MAX);
+	__unsafe {
+		struct udp_hslot *hash;
+		struct udp_hslot_main *hash2;
 
-	table->hash2 = (void *)(table->hash + (table->mask + 1));
-	for (i = 0; i <= table->mask; i++) {
-		INIT_HLIST_HEAD(&table->hash[i].head);
-		table->hash[i].count = 0;
-		spin_lock_init(&table->hash[i].lock);
-	}
-	for (i = 0; i <= table->mask; i++) {
-		INIT_HLIST_HEAD(&table->hash2[i].hslot.head);
-		table->hash2[i].hslot.count = 0;
-		spin_lock_init(&table->hash2[i].hslot.lock);
+		table->hash = alloc_large_system_hash(name,
+						      slot_size,
+						      uhash_entries,
+						      21, /* one slot per 2 MB */
+						      0,
+						      &table->log,
+						      &table->mask,
+						      UDP_HTABLE_SIZE_MIN,
+						      UDP_HTABLE_SIZE_MAX);
+
+		hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+						     table->hash,
+						     (table->mask + 1) * sizeof(*table->hash));
+		table->hash2 = (void *)(__unsafe_forge_bidi_indexable(u8 *, table->hash,
+								      (size_t)(table->mask + 1) * slot_size) +
+					(table->mask + 1) * sizeof(*table->hash));
+		hash2 = __unsafe_forge_bidi_indexable(struct udp_hslot_main *,
+						      table->hash2,
+						      (table->mask + 1) * sizeof(*table->hash2));
+		for (i = 0; i <= table->mask; i++) {
+			INIT_HLIST_HEAD(&hash[i].head);
+			hash[i].count = 0;
+			spin_lock_init(&hash[i].lock);
+		}
+		for (i = 0; i <= table->mask; i++) {
+			INIT_HLIST_HEAD(&hash2[i].hslot.head);
+			hash2[i].hslot.count = 0;
+			spin_lock_init(&hash2[i].hslot.lock);
+		}
 	}
 	udp_table_hash4_init(table);
 }
 
 u32 udp_flow_hashrnd(void)
 {
-	static u32 hashrnd __read_mostly;
+	__unsafe static u32 hashrnd __read_mostly;
 
-	net_get_random_once(&hashrnd, sizeof(hashrnd));
+	__unsafe { net_get_random_once(&hashrnd, sizeof(hashrnd)); }
 
 	return hashrnd;
 }
@@ -3767,7 +3935,7 @@ static void __net_init udp_sysctl_init(struct net *net)
 #endif
 }
 
-static struct udp_table __net_init *udp_pernet_table_alloc(unsigned int hash_entries)
+static struct udp_table __net_init *__safec_nullable udp_pernet_table_alloc(unsigned int hash_entries)
 {
 	struct udp_table *udptable;
 	unsigned int slot_size;
@@ -3779,23 +3947,35 @@ static struct udp_table __net_init *udp_pernet_table_alloc(unsigned int hash_ent
 
 	slot_size = sizeof(struct udp_hslot) + sizeof(struct udp_hslot_main) +
 		    udp_hash4_slot_size();
-	udptable->hash = vmalloc_huge(hash_entries * slot_size,
-				      GFP_KERNEL_ACCOUNT);
-	if (!udptable->hash)
-		goto free_table;
+	__unsafe {
+		udptable->hash = vmalloc_huge(hash_entries * slot_size,
+					      GFP_KERNEL_ACCOUNT);
+		if (!udptable->hash)
+			goto free_table;
 
-	udptable->hash2 = (void *)(udptable->hash + hash_entries);
-	udptable->mask = hash_entries - 1;
-	udptable->log = ilog2(hash_entries);
+		udptable->hash2 = (void *)(__unsafe_forge_bidi_indexable(u8 *, udptable->hash,
+									 (size_t)hash_entries * slot_size) +
+					   hash_entries * sizeof(*udptable->hash));
+		udptable->mask = hash_entries - 1;
+		udptable->log = ilog2(hash_entries);
 
-	for (i = 0; i < hash_entries; i++) {
-		INIT_HLIST_HEAD(&udptable->hash[i].head);
-		udptable->hash[i].count = 0;
-		spin_lock_init(&udptable->hash[i].lock);
+		{
+			struct udp_hslot *hash = __unsafe_forge_bidi_indexable(struct udp_hslot *,
+									       udptable->hash,
+									       (size_t)hash_entries * sizeof(*udptable->hash));
+			struct udp_hslot_main *hash2 = __unsafe_forge_bidi_indexable(struct udp_hslot_main *,
+										     udptable->hash2,
+										     (size_t)hash_entries * sizeof(*udptable->hash2));
+			for (i = 0; i < hash_entries; i++) {
+				INIT_HLIST_HEAD(&hash[i].head);
+				hash[i].count = 0;
+				spin_lock_init(&hash[i].lock);
 
-		INIT_HLIST_HEAD(&udptable->hash2[i].hslot.head);
-		udptable->hash2[i].hslot.count = 0;
-		spin_lock_init(&udptable->hash2[i].hslot.lock);
+				INIT_HLIST_HEAD(&hash2[i].hslot.head);
+				hash2[i].hslot.count = 0;
+				spin_lock_init(&hash2[i].hslot.lock);
+			}
+		}
 	}
 	udp_table_hash4_init(udptable);
 

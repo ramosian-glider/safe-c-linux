@@ -43,6 +43,12 @@
 #define PCI_DEVICE_ID_ACCESSIO_PCIE_ICM_2SM	0x11d0
 #define PCI_DEVICE_ID_ACCESSIO_PCIE_ICM_4SM	0x11d8
 
+#ifdef __SAFE_C__
+#define __PR_SINGLE __single
+#else
+#define __PR_SINGLE
+#endif
+
 struct pericom8250 {
 	void __iomem *virt;
 	unsigned int nr;
@@ -83,10 +89,10 @@ static void pericom_do_set_divisor(struct uart_port *port, unsigned int baud,
 	}
 }
 
-static int pericom8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+__unsafe static int pericom8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	unsigned int nr, i, bar = 0, maxnr;
-	struct pericom8250 *pericom;
+	struct pericom8250 *__PR_SINGLE pericom;
 	struct uart_8250_port uart;
 	int ret;
 
@@ -103,9 +109,15 @@ static int pericom8250_probe(struct pci_dev *pdev, const struct pci_device_id *i
 	else
 		nr = 1;
 
+#ifdef __SAFE_C__
+	pericom = __unsafe_forge_single(struct pericom8250 *,
+		devm_kzalloc(&pdev->dev, struct_size(pericom, uport, nr), GFP_KERNEL));
+#else
 	pericom = devm_kzalloc_flex(&pdev->dev, *pericom, uport, nr);
+#endif
 	if (!pericom)
 		return -ENOMEM;
+	pericom->nr = nr;
 
 	pericom->virt = pcim_iomap(pdev, bar, 0);
 	if (!pericom->virt)
@@ -143,9 +155,9 @@ static int pericom8250_probe(struct pci_dev *pdev, const struct pci_device_id *i
 	return 0;
 }
 
-static void pericom8250_remove(struct pci_dev *pdev)
+__unsafe static void pericom8250_remove(struct pci_dev *pdev)
 {
-	struct pericom8250 *pericom = pci_get_drvdata(pdev);
+	struct pericom8250 *__PR_SINGLE pericom = pci_get_drvdata(pdev);
 	unsigned int i;
 
 	for (i = 0; i < pericom->nr; i++)
