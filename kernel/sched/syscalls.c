@@ -62,7 +62,7 @@ static int effective_prio(struct task_struct *p)
 	return p->prio;
 }
 
-void set_user_nice(struct task_struct *p, long nice)
+__unsafe void set_user_nice(struct task_struct *p, long nice)
 {
 	int old_prio;
 
@@ -129,7 +129,7 @@ int can_nice(const struct task_struct *p, const int nice)
  * sys_setpriority is a more generic, but much slower function that
  * does similar things.
  */
-SYSCALL_DEFINE1(nice, int, increment)
+__unsafe static __always_inline long safec_sys_nice(int increment)
 {
 	long nice, retval;
 
@@ -151,6 +151,11 @@ SYSCALL_DEFINE1(nice, int, increment)
 
 	set_user_nice(current, nice);
 	return 0;
+}
+
+SYSCALL_DEFINE1(nice, int, increment)
+{
+	return safec_sys_nice(increment);
 }
 
 #endif /* __ARCH_WANT_SYS_NICE */
@@ -189,7 +194,7 @@ int idle_cpu(int cpu)
  *
  * Return: The idle task for the CPU @cpu.
  */
-struct task_struct *idle_task(int cpu)
+__unsafe struct task_struct *idle_task(int cpu)
 {
 	return cpu_rq(cpu)->idle;
 }
@@ -212,12 +217,12 @@ int sched_core_idle_cpu(int cpu)
  *
  * The task of @pid, if found. %NULL otherwise.
  */
-static struct task_struct *find_process_by_pid(pid_t pid)
+__unsafe static struct task_struct *find_process_by_pid(pid_t pid)
 {
 	return pid ? find_task_by_vpid(pid) : current;
 }
 
-static struct task_struct *find_get_task(pid_t pid)
+__unsafe static struct task_struct *find_get_task(pid_t pid)
 {
 	struct task_struct *p;
 	guard(rcu)();
@@ -274,7 +279,7 @@ static void __setscheduler_params(struct task_struct *p,
 /*
  * Check the target process has a UID that matches the current process's:
  */
-static bool check_same_owner(struct task_struct *p)
+__unsafe static bool check_same_owner(struct task_struct *p)
 {
 	const struct cred *cred = current_cred(), *pcred;
 	guard(rcu)();
@@ -490,7 +495,7 @@ req_priv:
 	return 0;
 }
 
-int __sched_setscheduler(struct task_struct *p,
+__unsafe int __sched_setscheduler(struct task_struct *p,
 			 const struct sched_attr *attr,
 			 bool user, bool pi)
 {
@@ -853,7 +858,7 @@ void sched_set_normal(struct task_struct *p, int nice)
 }
 EXPORT_SYMBOL_GPL(sched_set_normal);
 
-static int
+__unsafe static int
 do_sched_setscheduler(pid_t pid, int policy, struct sched_param __user *param)
 {
 	struct sched_param lparam;
@@ -873,7 +878,7 @@ do_sched_setscheduler(pid_t pid, int policy, struct sched_param __user *param)
 /*
  * Mimics kernel/events/core.c perf_copy_attr().
  */
-static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *attr)
+__unsafe static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *attr)
 {
 	u32 size;
 	int ret;
@@ -961,8 +966,8 @@ SYSCALL_DEFINE2(sched_setparam, pid_t, pid, struct sched_param __user *, param)
  * @uattr: structure containing the extended parameters.
  * @flags: for future extension.
  */
-SYSCALL_DEFINE3(sched_setattr, pid_t, pid, struct sched_attr __user *, uattr,
-			       unsigned int, flags)
+__unsafe static __always_inline long
+safec_sys_sched_setattr(pid_t pid, struct sched_attr __user *uattr, unsigned int flags)
 {
 	struct sched_attr attr;
 	int retval;
@@ -989,6 +994,12 @@ SYSCALL_DEFINE3(sched_setattr, pid_t, pid, struct sched_attr __user *, uattr,
 	return sched_setattr(p, &attr);
 }
 
+SYSCALL_DEFINE3(sched_setattr, pid_t, pid, struct sched_attr __user *, uattr,
+			       unsigned int, flags)
+{
+	return safec_sys_sched_setattr(pid, uattr, flags);
+}
+
 /**
  * sys_sched_getscheduler - get the policy (scheduling class) of a thread
  * @pid: the pid in question.
@@ -996,7 +1007,7 @@ SYSCALL_DEFINE3(sched_setattr, pid_t, pid, struct sched_attr __user *, uattr,
  * Return: On success, the policy of the thread. Otherwise, a negative error
  * code.
  */
-SYSCALL_DEFINE1(sched_getscheduler, pid_t, pid)
+__unsafe static __always_inline long safec_sys_sched_getscheduler(pid_t pid)
 {
 	struct task_struct *p;
 	int retval;
@@ -1018,6 +1029,11 @@ SYSCALL_DEFINE1(sched_getscheduler, pid_t, pid)
 	return retval;
 }
 
+SYSCALL_DEFINE1(sched_getscheduler, pid_t, pid)
+{
+	return safec_sys_sched_getscheduler(pid);
+}
+
 /**
  * sys_sched_getparam - get the RT priority of a thread
  * @pid: the pid in question.
@@ -1026,7 +1042,8 @@ SYSCALL_DEFINE1(sched_getscheduler, pid_t, pid)
  * Return: On success, 0 and the RT priority is in @param. Otherwise, an error
  * code.
  */
-SYSCALL_DEFINE2(sched_getparam, pid_t, pid, struct sched_param __user *, param)
+__unsafe static __always_inline long
+safec_sys_sched_getparam(pid_t pid, struct sched_param __user *param)
 {
 	struct sched_param lp = { .sched_priority = 0 };
 	struct task_struct *p;
@@ -1054,6 +1071,11 @@ SYSCALL_DEFINE2(sched_getparam, pid_t, pid, struct sched_param __user *, param)
 	return copy_to_user(param, &lp, sizeof(*param)) ? -EFAULT : 0;
 }
 
+SYSCALL_DEFINE2(sched_getparam, pid_t, pid, struct sched_param __user *, param)
+{
+	return safec_sys_sched_getparam(pid, param);
+}
+
 /**
  * sys_sched_getattr - similar to sched_getparam, but with sched_attr
  * @pid: the pid in question.
@@ -1061,8 +1083,9 @@ SYSCALL_DEFINE2(sched_getparam, pid_t, pid, struct sched_param __user *, param)
  * @usize: sizeof(attr) for fwd/bwd comp.
  * @flags: for future extension.
  */
-SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
-		unsigned int, usize, unsigned int, flags)
+__unsafe static __always_inline long
+safec_sys_sched_getattr(pid_t pid, struct sched_attr __user *uattr,
+			unsigned int usize, unsigned int flags)
 {
 	struct sched_attr kattr = { };
 	struct task_struct *p;
@@ -1108,7 +1131,13 @@ SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
 	return copy_struct_to_user(uattr, usize, &kattr, sizeof(kattr), NULL);
 }
 
-int dl_task_check_affinity(struct task_struct *p, const struct cpumask *mask)
+SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
+		unsigned int, usize, unsigned int, flags)
+{
+	return safec_sys_sched_getattr(pid, uattr, usize, flags);
+}
+
+__unsafe int dl_task_check_affinity(struct task_struct *p, const struct cpumask *mask)
 {
 	/*
 	 * If the task isn't a deadline task or admission control is
@@ -1137,7 +1166,7 @@ int dl_task_check_affinity(struct task_struct *p, const struct cpumask *mask)
 	return 0;
 }
 
-int __sched_setaffinity(struct task_struct *p, struct affinity_context *ctx)
+__unsafe int __sched_setaffinity(struct task_struct *p, struct affinity_context *ctx)
 {
 	int retval;
 	cpumask_var_t cpus_allowed, new_mask;
@@ -1200,7 +1229,7 @@ out_free_cpus_allowed:
 	return retval;
 }
 
-long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
+__unsafe long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 {
 	struct affinity_context ac;
 	struct cpumask *user_mask;
@@ -1281,7 +1310,7 @@ SYSCALL_DEFINE3(sched_setaffinity, pid_t, pid, unsigned int, len,
 	return retval;
 }
 
-long sched_getaffinity(pid_t pid, struct cpumask *mask)
+__unsafe long sched_getaffinity(pid_t pid, struct cpumask *mask)
 {
 	struct task_struct *p;
 	int retval;
@@ -1338,7 +1367,7 @@ SYSCALL_DEFINE3(sched_getaffinity, pid_t, pid, unsigned int, len,
 	return ret;
 }
 
-static void do_sched_yield(void)
+__unsafe static void do_sched_yield(void)
 {
 	struct rq_flags rf;
 	struct rq *rq;
@@ -1391,10 +1420,15 @@ SYSCALL_DEFINE0(sched_yield)
  * If you want to use yield() to be 'nice' for others, use cond_resched().
  * If you still want to use yield(), do not!
  */
-void __sched yield(void)
+__unsafe static __always_inline void safec_yield_impl(void)
 {
 	set_current_state(TASK_RUNNING);
 	do_sched_yield();
+}
+
+void __sched yield(void)
+{
+	safec_yield_impl();
 }
 EXPORT_SYMBOL(yield);
 
@@ -1413,7 +1447,7 @@ EXPORT_SYMBOL(yield);
  *	false (0) if we failed to boost the target.
  *	-ESRCH if there's no task to yield to.
  */
-int __sched yield_to(struct task_struct *p, bool preempt)
+__unsafe static __always_inline int safec_yield_to_impl(struct task_struct *p, bool preempt)
 {
 	struct task_struct *curr;
 	struct rq *rq, *p_rq;
@@ -1464,6 +1498,11 @@ again:
 		schedule();
 
 	return yielded;
+}
+
+int __sched yield_to(struct task_struct *p, bool preempt)
+{
+	return safec_yield_to_impl(p, preempt);
 }
 EXPORT_SYMBOL_GPL(yield_to);
 
@@ -1522,7 +1561,7 @@ SYSCALL_DEFINE1(sched_get_priority_min, int, policy)
 	return ret;
 }
 
-static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
+__unsafe static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
 {
 	unsigned int time_slice = 0;
 	int retval;

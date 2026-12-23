@@ -253,3 +253,4 @@ SAFEC_OWNERSHIP_nsproxy.o := y
 SAFEC_OWNERSHIP_pid.o := y
 SAFEC_OWNERSHIP_signal.o := y
 SAFEC_OWNERSHIP_workqueue.o := y
+SAFEC_OWNERSHIP_exit.o := y

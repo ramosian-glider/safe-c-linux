@@ -1676,6 +1676,10 @@ static void check_preempt_equal_prio(struct rq *rq, struct task_struct *p)
 	    !safec_rt_donor_has_cpupri(rq))
 		return;
 
+	rd = safec_rq_rd(rq);
+	if (!rd)
+		return;
+
 	/*
 	 * p is migratable, so let's not schedule it and
 	 * see if it is pushed or pulled somewhere else.
@@ -1754,12 +1758,13 @@ static void wakeup_preempt_rt(struct rq *rq, struct task_struct *p, int flags)
 static inline void set_next_task_rt(struct rq *rq, struct task_struct *p, enum snt_e type)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
-	struct rt_rq *rt_rq = &rq->rt;
+	struct rt_rq *rt_rq;
 
 	if (type == SNT_REPICK)
 		return;
 
 	p->se.exec_start = rq_clock_task(rq);
+	rt_rq = &rq->rt;
 	if (on_rt_rq(&p->rt))
 		update_stats_wait_end_rt(rt_rq, rt_se);
 
@@ -2100,6 +2105,43 @@ safec_find_lock_lowest_rq_cpu(struct task_struct *task, int cpu)
 	return find_lock_lowest_rq(task, safec_cpu_rq(cpu));
 }
 
+__unsafe static inline int safec_rt_donor_prio(const struct rq *rq)
+{
+	return safec_rq_donor((struct rq *)rq)->prio;
+}
+
+__unsafe static inline bool
+safec_rt_task_is_curr(const struct rq *rq, const struct task_struct *p)
+{
+	return p == safec_rq_curr((struct rq *)rq);
+}
+
+__unsafe static inline bool
+safec_rt_pushable_changed(const struct rq *rq, unsigned long prev_addr)
+{
+	struct task_struct *task = pick_next_pushable_task((struct rq *)rq);
+
+	return task && (unsigned long)task != prev_addr;
+}
+
+__unsafe static inline void safec_rt_put_task_addr(unsigned long task_addr)
+{
+	put_task_struct(__unsafe_forge_single(struct task_struct *, task_addr));
+}
+
+__unsafe static inline void safec_rt_try_push_current(struct rq *rq)
+{
+	struct task_struct *push_task = get_push_task(rq);
+
+	if (push_task) {
+		preempt_disable();
+		raw_spin_rq_unlock(rq);
+		safec_sched_push_cpu_stop_nowait_cpu(rq->cpu, push_task);
+		safec_preempt_enable();
+		raw_spin_rq_lock(rq);
+	}
+}
+
 static int push_rt_task(struct rq *rq, bool pull)
 {
 	struct task_struct *next_task;
@@ -2119,13 +2161,12 @@ retry:
 	 * higher priority than current. If that's the case
 	 * just reschedule current.
 	 */
-	if (unlikely(next_task->prio < safec_rq_donor(rq)->prio)) {
+	if (unlikely(next_task->prio < safec_rt_donor_prio(rq))) {
 		resched_curr(rq);
 		return 0;
 	}
 
 	if (is_migration_disabled(next_task)) {
-		struct task_struct *push_task = 0;
 		int cpu;
 
 		if (!pull || rq->push_busy)
@@ -2153,28 +2194,21 @@ retry:
 		 * to this other CPU, instead attempt to push the current
 		 * running task on this CPU away.
 		 */
-		push_task = get_push_task(rq);
-		if (push_task) {
-			preempt_disable();
-			raw_spin_rq_unlock(rq);
-			safec_sched_push_cpu_stop_nowait_cpu(rq->cpu, push_task);
-			safec_preempt_enable();
-			raw_spin_rq_lock(rq);
-		}
+		safec_rt_try_push_current(rq);
 
 		return 0;
 	}
 
-	if (WARN_ON(next_task == safec_rq_curr(rq)))
+	if (WARN_ON(safec_rt_task_is_curr(rq, next_task)))
 		return 0;
 
 	/* We might release rq lock */
 	get_task_struct(next_task);
 
 	/* find_lock_lowest_rq locks the rq if found */
+	unsigned long next_addr = (unsigned long)next_task;
 	lowest_rq = safec_find_lock_lowest_rq_cpu(next_task, rq->cpu);
 	if (!lowest_rq) {
-		struct task_struct *task;
 		/*
 		 * find_lock_lowest_rq releases rq->lock
 		 * so it is possible that next_task has migrated.
@@ -2183,19 +2217,7 @@ retry:
 		 * run-queue and is also still the next task eligible for
 		 * pushing.
 		 */
-		task = pick_next_pushable_task(rq);
-		if (task == next_task) {
-			/*
-			 * The task hasn't migrated, and is still the next
-			 * eligible task, but we failed to find a run-queue
-			 * to push it to.  Do not retry in this case, since
-			 * other CPUs will pull from us when ready.
-			 */
-			goto out;
-		}
-
-		if (!task)
-			/* No more tasks, just exit */
+		if (!safec_rt_pushable_changed(rq, next_addr))
 			goto out;
 
 		/*
@@ -2216,6 +2238,8 @@ retry:
 		ret = 1;
 
 		double_unlock_balance(rq, safec_cpu_rq(lowest_cpu));
+		safec_rt_put_task_addr(next_addr);
+		return ret;
 	}
 out:
 	put_task_struct(next_task);
@@ -2440,7 +2464,13 @@ static void pull_rt_task(struct rq *this_rq)
 	}
 #endif
 
-	for_each_cpu(cpu, rd->rto_mask) {
+	for (cpu = -1; ; ) {
+		rd = safec_rq_rd(this_rq);
+		if (!rd)
+			break;
+		cpu = cpumask_next(cpu, rd->rto_mask);
+		if (cpu >= nr_cpu_ids)
+			break;
 		if (this_cpu == cpu)
 			continue;
 
@@ -2539,13 +2569,14 @@ static void task_woken_rt(struct rq *rq, struct task_struct *p)
 /* Assumes rq->lock is held */
 static void rq_online_rt(struct rq *rq)
 {
-	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+	struct root_domain *__safec_nullable rd;
 
 	if (rq->rt.overloaded)
 		rt_set_overload(rq);
 
 	__enable_runtime(rq);
 
+	rd = safec_rq_rd(rq);
 	if (rd)
 		cpupri_set(&rd->cpupri, rq->cpu, rq->rt.highest_prio.curr);
 }
@@ -2553,13 +2584,14 @@ static void rq_online_rt(struct rq *rq)
 /* Assumes rq->lock is held */
 static void rq_offline_rt(struct rq *rq)
 {
-	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+	struct root_domain *__safec_nullable rd;
 
 	if (rq->rt.overloaded)
 		rt_clear_overload(rq);
 
 	__disable_runtime(rq);
 
+	rd = safec_rq_rd(rq);
 	if (rd)
 		cpupri_set(&rd->cpupri, rq->cpu, CPUPRI_INVALID);
 }

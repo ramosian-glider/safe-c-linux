@@ -43,3 +43,5 @@ obj-y += build_utility.o
 
 SAFEC_OWNERSHIP_core.o := y
 SAFEC_OWNERSHIP_fair.o := y
+SAFEC_OWNERSHIP_build_policy.o := y
+SAFEC_OWNERSHIP_build_utility.o := y

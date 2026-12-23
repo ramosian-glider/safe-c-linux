@@ -296,7 +296,9 @@ ___update_load_avg(struct sched_avg *sa, unsigned long load)
 int __update_load_avg_blocked_se(u64 now, struct sched_entity *se)
 {
 	if (___update_load_sum(now, &se->avg, 0, 0, 0)) {
-		___update_load_avg(&se->avg, se_weight(se));
+		unsigned long weight = se_weight(se);
+
+		___update_load_avg(&se->avg, weight);
 		trace_pelt_se_tp(se);
 		return 1;
 	}
@@ -306,10 +308,14 @@ int __update_load_avg_blocked_se(u64 now, struct sched_entity *se)
 
 int __update_load_avg_se(u64 now, struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
-	if (___update_load_sum(now, &se->avg, !!se->on_rq, se_runnable(se),
-				cfs_rq->h_curr == se)) {
+	int on_rq = !!se->on_rq;
+	unsigned long runnable = se_runnable(se);
+	bool is_curr = cfs_rq->h_curr == se;
 
-		___update_load_avg(&se->avg, se_weight(se));
+	if (___update_load_sum(now, &se->avg, on_rq, runnable, is_curr)) {
+		unsigned long weight = se_weight(se);
+
+		___update_load_avg(&se->avg, weight);
 		cfs_se_util_change(&se->avg);
 		trace_pelt_se_tp(se);
 		return 1;
@@ -474,17 +480,24 @@ int update_irq_load_avg(struct rq *rq, u64 running)
  * consumption. This function updates the metrics for all subsystems except for
  * the fair class. @rq must be locked and have its clock updated.
  */
+__unsafe static __always_inline bool safec_donor_class_is(struct rq *rq,
+							  const struct sched_class *cls)
+{
+	return safec_rq_donor(rq)->sched_class == cls;
+}
+
 bool update_other_load_avgs(struct rq *rq)
 {
 	u64 now = rq_clock_pelt(rq);
-	const struct sched_class *curr_class = rq->donor->sched_class;
+	bool is_rt = safec_donor_class_is(rq, &rt_sched_class);
+	bool is_dl = safec_donor_class_is(rq, &dl_sched_class);
 	unsigned long hw_pressure = arch_scale_hw_pressure(cpu_of(rq));
 
 	lockdep_assert_rq_held(rq);
 
 	/* hw_pressure doesn't care about invariance */
-	return update_rt_rq_load_avg(now, rq, curr_class == &rt_sched_class) |
-		update_dl_rq_load_avg(now, rq, curr_class == &dl_sched_class) |
+	return update_rt_rq_load_avg(now, rq, is_rt) |
+		update_dl_rq_load_avg(now, rq, is_dl) |
 		update_hw_load_avg(rq_clock_task(rq), rq, hw_pressure) |
 		update_irq_load_avg(rq, 0);
 }

@@ -23,7 +23,7 @@ static inline int right_child(int i)
 	return (i << 1) + 2;
 }
 
-static void cpudl_heapify_down(struct cpudl *cp, int idx)
+__unsafe static void cpudl_heapify_down(struct cpudl *cp, int idx)
 {
 	int l, r, largest;
 	int orig_cpu;
@@ -71,7 +71,7 @@ static void cpudl_heapify_down(struct cpudl *cp, int idx)
 	cp->elements[cp->elements[idx].cpu].idx = idx;
 }
 
-static void cpudl_heapify_up(struct cpudl *cp, int idx)
+__unsafe static void cpudl_heapify_up(struct cpudl *cp, int idx)
 {
 	int p;
 	int orig_cpu;
@@ -102,7 +102,7 @@ static void cpudl_heapify_up(struct cpudl *cp, int idx)
 	cp->elements[cp->elements[idx].cpu].idx = idx;
 }
 
-static void cpudl_heapify(struct cpudl *cp, int idx)
+__unsafe static void cpudl_heapify(struct cpudl *cp, int idx)
 {
 	if (!cp->elements)
 		return;
@@ -114,7 +114,7 @@ static void cpudl_heapify(struct cpudl *cp, int idx)
 		cpudl_heapify_down(cp, idx);
 }
 
-static inline int cpudl_maximum(struct cpudl *cp)
+__unsafe static inline int cpudl_maximum(struct cpudl *cp)
 {
 	return cp->elements ? cp->elements[0].cpu : -1;
 }
@@ -127,7 +127,7 @@ static inline int cpudl_maximum(struct cpudl *cp)
  *
  * Returns: int - CPUs were found
  */
-int cpudl_find(struct cpudl *cp, struct task_struct *p,
+__unsafe int cpudl_find(struct cpudl *cp, struct task_struct *p,
 	       struct cpumask *later_mask)
 {
 	const struct sched_dl_entity *dl_se = &p->dl;
@@ -186,7 +186,7 @@ int cpudl_find(struct cpudl *cp, struct task_struct *p,
  *
  * Returns: (void)
  */
-void cpudl_clear(struct cpudl *cp, int cpu, bool online)
+__unsafe void cpudl_clear(struct cpudl *cp, int cpu, bool online)
 {
 	int old_idx, new_cpu;
 	unsigned long flags;
@@ -234,7 +234,7 @@ void cpudl_clear(struct cpudl *cp, int cpu, bool online)
  *
  * Returns: (void)
  */
-void cpudl_set(struct cpudl *cp, int cpu, u64 dl)
+__unsafe void cpudl_set(struct cpudl *cp, int cpu, u64 dl)
 {
 	int old_idx;
 	unsigned long flags;
@@ -269,7 +269,7 @@ void cpudl_set(struct cpudl *cp, int cpu, u64 dl)
  * cpudl_init - initialize the cpudl structure
  * @cp: the cpudl max-heap context
  */
-int cpudl_init(struct cpudl *cp)
+__unsafe int cpudl_init(struct cpudl *cp)
 {
 	int i;
 
@@ -302,7 +302,7 @@ int cpudl_init(struct cpudl *cp)
  * cpudl_cleanup - clean up the cpudl structure
  * @cp: the cpudl max-heap context
  */
-void cpudl_cleanup(struct cpudl *cp)
+__unsafe void cpudl_cleanup(struct cpudl *cp)
 {
 	free_cpumask_var(cp->free_cpus);
 	kfree(cp->elements);

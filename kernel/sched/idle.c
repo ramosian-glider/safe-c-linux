@@ -617,8 +617,8 @@ prio_changed_idle(struct rq *rq, struct task_struct *p, u64 oldprio)
 
 static void update_curr_idle(struct rq *rq)
 {
-	struct sched_entity *se = &safec_rq_idle(rq)->se;
 	u64 now = rq_clock_task(rq);
+	struct sched_entity *se = &safec_rq_idle(rq)->se;
 	s64 delta_exec;
 
 	delta_exec = now - se->exec_start;

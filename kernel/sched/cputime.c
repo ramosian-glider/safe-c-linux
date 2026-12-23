@@ -144,10 +144,19 @@ void account_user_time(struct task_struct *p, u64 cputime)
  * @p: the process that the CPU time gets accounted to
  * @cputime: the CPU time spent in virtual machine since the last update
  */
+__unsafe static __always_inline void
+safec_kcpustat_this_cpu_add(enum cpu_usage_stat idx, u64 cputime)
+{
+	kcpustat_this_cpu->cpustat[idx] += cputime;
+}
+
+__unsafe static __always_inline u64 safec_kcpustat_cpu_field(int cpu, enum cpu_usage_stat idx)
+{
+	return kcpustat_cpu(cpu).cpustat[idx];
+}
+
 void account_guest_time(struct task_struct *p, u64 cputime)
 {
-	u64 *cpustat = kcpustat_this_cpu->cpustat;
-
 	/* Add guest time to process. */
 	p->utime += cputime;
 	account_group_user_time(p, cputime);
@@ -156,10 +165,10 @@ void account_guest_time(struct task_struct *p, u64 cputime)
 	/* Add guest time to cpustat. */
 	if (task_nice(p) > 0) {
 		task_group_account_field(p, CPUTIME_NICE, cputime);
-		cpustat[CPUTIME_GUEST_NICE] += cputime;
+		safec_kcpustat_this_cpu_add(CPUTIME_GUEST_NICE, cputime);
 	} else {
 		task_group_account_field(p, CPUTIME_USER, cputime);
-		cpustat[CPUTIME_GUEST] += cputime;
+		safec_kcpustat_this_cpu_add(CPUTIME_GUEST, cputime);
 	}
 }
 
@@ -214,9 +223,7 @@ void account_system_time(struct task_struct *p, int hardirq_offset, u64 cputime)
  */
 void account_steal_time(u64 cputime)
 {
-	u64 *cpustat = kcpustat_this_cpu->cpustat;
-
-	cpustat[CPUTIME_STEAL] += cputime;
+	safec_kcpustat_this_cpu_add(CPUTIME_STEAL, cputime);
 }
 
 /*
@@ -225,12 +232,10 @@ void account_steal_time(u64 cputime)
  */
 void account_idle_time(u64 cputime)
 {
-	u64 *cpustat = kcpustat_this_cpu->cpustat;
-
 	if (cpu_has_iowait(smp_processor_id()))
-		cpustat[CPUTIME_IOWAIT] += cputime;
+		safec_kcpustat_this_cpu_add(CPUTIME_IOWAIT, cputime);
 	else
-		cpustat[CPUTIME_IDLE] += cputime;
+		safec_kcpustat_this_cpu_add(CPUTIME_IDLE, cputime);
 }
 
 
@@ -325,7 +330,7 @@ static u64 read_sum_exec_runtime(struct task_struct *t)
  * Accumulate raw cputime values of dead tasks (sig->[us]time) and live
  * tasks (sum on group iteration) belonging to @tsk's group.
  */
-void thread_group_cputime(struct task_struct *tsk, struct task_cputime *times)
+__unsafe void thread_group_cputime(struct task_struct *tsk, struct task_cputime *times)
 {
 	struct signal_struct *sig = tsk->signal;
 	struct task_struct *t;
@@ -588,7 +593,7 @@ static inline u64 kcpustat_tick_overlap(void)
 static u64 kcpustat_field_dyntick(int cpu, enum cpu_usage_stat idx,
 				  bool compute_delta, ktime_t now)
 {
-	return kcpustat_cpu(cpu).cpustat[idx];
+	return safec_kcpustat_cpu_field(cpu, idx);
 }
 #endif /* CONFIG_NO_HZ_COMMON && !CONFIG_HAVE_VIRT_CPU_ACCOUNTING_IDLE */
 
@@ -741,7 +746,7 @@ void account_process_tick(struct task_struct *p, int user_tick)
 
 	if (user_tick)
 		account_user_time(p, cputime);
-	else if ((p != this_rq()->idle) || (irq_count() != HARDIRQ_OFFSET))
+	else if ((p != safec_rq_idle(this_rq())) || (irq_count() != HARDIRQ_OFFSET))
 		account_system_time(p, HARDIRQ_OFFSET, cputime);
 	else
 		account_idle_time(cputime);
@@ -851,7 +856,7 @@ void task_cputime_adjusted(struct task_struct *p, u64 *ut, u64 *st)
 }
 EXPORT_SYMBOL_GPL(task_cputime_adjusted);
 
-void thread_group_cputime_adjusted(struct task_struct *p, u64 *ut, u64 *st)
+__unsafe void thread_group_cputime_adjusted(struct task_struct *p, u64 *ut, u64 *st)
 {
 	struct task_cputime cputime;
 

@@ -1313,7 +1313,6 @@ static enum hrtimer_restart dl_server_timer(struct sched_dl_entity *dl_se)
 {
 	struct rq *rq = rq_of_dl_se(dl_se);
 	enum hrtimer_restart ret = HRTIMER_NORESTART;
-	struct hrtimer *timer = &dl_se->dl_timer;
 	struct rq_flags rf;
 	u64 fw;
 
@@ -1350,7 +1349,7 @@ static enum hrtimer_restart dl_server_timer(struct sched_dl_entity *dl_se)
 			/* reset the defer timer */
 			fw = dl_se->deadline - rq_clock(safec_dl_se_rq(dl_se)) - dl_se->runtime;
 
-			hrtimer_forward_now(timer, ns_to_ktime(fw));
+			hrtimer_forward_now(&dl_se->dl_timer, ns_to_ktime(fw));
 			ret = HRTIMER_RESTART;
 			goto out;
 		}
@@ -2420,7 +2419,11 @@ static enum hrtimer_restart inactive_task_timer(struct hrtimer *timer)
 	sched_clock_tick();
 	update_rq_clock(rq);
 
-	if (is_server || !p)
+	if (is_server)
+		goto no_task;
+
+	p = dl_task_of(dl_se);
+	if (!p)
 		goto no_task;
 
 	if (!safec_dl_task_const(p) || READ_ONCE(p->__state) == TASK_DEAD) {
@@ -3006,6 +3009,10 @@ static void check_preempt_equal_dl(struct rq *rq, struct task_struct *p)
 	    !safec_dl_donor_has_cpu(rq))
 		return;
 
+	rd = safec_rq_rd(rq);
+	if (!rd)
+		return;
+
 	/*
 	 * p is migratable, so let's not schedule it and
 	 * see if it is pushed or pulled somewhere else.
@@ -3088,18 +3095,20 @@ static void start_hrtick_dl(struct rq *rq, struct sched_dl_entity *dl_se)
 static void set_next_task_dl(struct rq *rq, struct task_struct *p, enum snt_e type)
 {
 	struct sched_dl_entity *dl_se = &p->dl;
-	struct dl_rq *dl_rq = &rq->dl;
+	struct dl_rq *dl_rq;
 
 	if (type == SNT_REPICK)
 		return;
 
 	p->se.exec_start = rq_clock_task(rq);
+	dl_rq = &rq->dl;
 	if (on_dl_rq(&p->dl))
 		update_stats_wait_end_dl(dl_rq, dl_se);
 
 	/* You can't push away the running task */
 	dequeue_pushable_dl_task(rq, p);
 
+	dl_rq = &rq->dl;
 	WARN_ON_ONCE(dl_rq->curr);
 	dl_rq->curr = &p->dl;
 
@@ -3151,6 +3160,7 @@ again:
 	if (!sched_dl_runnable(rq))
 		return 0;
 
+	dl_rq = &rq->dl;
 	dl_se = pick_next_dl_entity(dl_rq);
 	if (!dl_se) {
 		WARN_ON_ONCE(1);
@@ -3187,6 +3197,7 @@ static void put_prev_task_dl(struct rq *rq, struct task_struct *p, struct task_s
 
 	update_dl_rq_load_avg(rq_clock_pelt(rq), rq, 1);
 
+	dl_rq = &rq->dl;
 	WARN_ON_ONCE(dl_rq->curr != dl_se);
 	dl_rq->curr = NULL;
 
@@ -3513,6 +3524,31 @@ safec_find_lock_later_rq_cpu(struct task_struct *task, int cpu)
 	return find_lock_later_rq(task, safec_cpu_rq(cpu));
 }
 
+__unsafe static inline bool
+safec_dl_donor_can_preempt_const(const struct rq *rq, u64 next_deadline)
+{
+	return safec_dl_donor_can_preempt((struct rq *)rq, next_deadline);
+}
+
+__unsafe static inline bool
+safec_dl_task_is_curr(const struct rq *rq, const struct task_struct *p)
+{
+	return p == safec_rq_curr((struct rq *)rq);
+}
+
+__unsafe static inline bool
+safec_dl_pushable_changed(const struct rq *rq, unsigned long prev_addr)
+{
+	struct task_struct *task = pick_next_pushable_dl_task((struct rq *)rq);
+
+	return task && (unsigned long)task != prev_addr;
+}
+
+__unsafe static inline void safec_dl_put_task_addr(unsigned long task_addr)
+{
+	put_task_struct(__unsafe_forge_single(struct task_struct *, task_addr));
+}
+
 static int push_dl_task(struct rq *rq)
 {
 	struct task_struct *next_task;
@@ -3529,7 +3565,7 @@ retry:
 	 * can move away, it makes sense to just reschedule
 	 * without going further in pushing next_task.
 	 */
-	if (safec_dl_donor_can_preempt(rq, next_task->dl.deadline)) {
+	if (safec_dl_donor_can_preempt_const(rq, next_task->dl.deadline)) {
 		resched_curr(rq);
 		return 0;
 	}
@@ -3537,33 +3573,22 @@ retry:
 	if (is_migration_disabled(next_task))
 		return 0;
 
-	if (WARN_ON(next_task == safec_rq_curr(rq)))
+	if (WARN_ON(safec_dl_task_is_curr(rq, next_task)))
 		return 0;
 
 	/* We might release rq lock */
 	get_task_struct(next_task);
 
 	/* Will lock the rq it'll find */
+	unsigned long next_addr = (unsigned long)next_task;
 	later_rq = safec_find_lock_later_rq_cpu(next_task, rq->cpu);
 	if (!later_rq) {
-		struct task_struct *task;
-
 		/*
 		 * We must check all this again, since
 		 * find_lock_later_rq releases rq->lock and it is
 		 * then possible that next_task has migrated.
 		 */
-		task = pick_next_pushable_dl_task(rq);
-		if (task == next_task) {
-			/*
-			 * The task is still there. We don't try
-			 * again, some other CPU will pull it when ready.
-			 */
-			goto out;
-		}
-
-		if (!task)
-			/* No more tasks */
+		if (!safec_dl_pushable_changed(rq, next_addr))
 			goto out;
 
 		put_task_struct(next_task);
@@ -3582,6 +3607,8 @@ retry:
 		resched_curr(safec_cpu_rq(later_cpu));
 
 		double_unlock_balance(rq, safec_cpu_rq(later_cpu));
+		safec_dl_put_task_addr(next_addr);
+		return ret;
 	}
 
 out:
@@ -3619,7 +3646,13 @@ static void pull_dl_task(struct rq *this_rq)
 	if (!rd)
 		return;
 
-	for_each_cpu(cpu, rd->dlo_mask) {
+	for (cpu = -1; ; ) {
+		rd = safec_rq_rd(this_rq);
+		if (!rd)
+			break;
+		cpu = cpumask_next(cpu, rd->dlo_mask);
+		if (cpu >= nr_cpu_ids)
+			break;
 		if (this_cpu == cpu)
 			continue;
 
@@ -3764,11 +3797,12 @@ bool dl_task_needs_bw_move(struct task_struct *p,
 /* Assumes rq->lock is held */
 static void rq_online_dl(struct rq *rq)
 {
-	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+	struct root_domain *__safec_nullable rd;
 
 	if (rq->dl.overloaded)
 		dl_set_overload(rq);
 
+	rd = safec_rq_rd(rq);
 	if (rd) {
 		if (rq->dl.dl_nr_running > 0)
 			cpudl_set(&rd->cpudl, rq->cpu, rq->dl.earliest_dl.curr);
@@ -3780,11 +3814,12 @@ static void rq_online_dl(struct rq *rq)
 /* Assumes rq->lock is held */
 static void rq_offline_dl(struct rq *rq)
 {
-	struct root_domain *__safec_nullable rd = safec_rq_rd(rq);
+	struct root_domain *__safec_nullable rd;
 
 	if (rq->dl.overloaded)
 		dl_clear_overload(rq);
 
+	rd = safec_rq_rd(rq);
 	if (rd)
 		cpudl_clear(&rd->cpudl, rq->cpu, false);
 }

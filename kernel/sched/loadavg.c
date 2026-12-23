@@ -70,21 +70,25 @@ EXPORT_SYMBOL(avenrun); /* should be removed */
  *
  * These values are estimates at best, so no need for locking.
  */
+__unsafe static __always_inline void
+__safec_loadavg_store(unsigned long *loads, unsigned long v0,
+		      unsigned long v1, unsigned long v2)
+{
+	unsigned long *__bidi_indexable l =
+		__unsafe_forge_bidi_indexable(unsigned long *, loads,
+					      3 * sizeof(unsigned long));
+
+	l[0] = v0;
+	l[1] = v1;
+	l[2] = v2;
+}
+
 void get_avenrun(unsigned long *loads, unsigned long offset, int shift)
 {
-#ifdef __SAFE_C__
-	unsigned long *__bidi_indexable l;
-
-	__unsafe {
-		l = __unsafe_forge_bidi_indexable(unsigned long *, loads,
-						  3 * sizeof(unsigned long));
-	}
-#else
-	unsigned long *l = loads;
-#endif
-	l[0] = (avenrun[0] + offset) << shift;
-	l[1] = (avenrun[1] + offset) << shift;
-	l[2] = (avenrun[2] + offset) << shift;
+	__safec_loadavg_store(loads,
+			      (avenrun[0] + offset) << shift,
+			      (avenrun[1] + offset) << shift,
+			      (avenrun[2] + offset) << shift);
 }
 
 long calc_load_fold_active(struct rq *this_rq, long adjust)
