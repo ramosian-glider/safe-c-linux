@@ -104,9 +104,9 @@ enum hash_pointers_policy {
 	HASH_PTR_ALWAYS,
 	HASH_PTR_NEVER
 };
-static enum hash_pointers_policy hash_pointers_mode __initdata;
+__unsafe static enum hash_pointers_policy hash_pointers_mode __initdata;
 
-noinline
+__unsafe noinline
 static unsigned long long simple_strntoull(const char *startp, char **__safec_nullable endp,
 					   unsigned int base, size_t max_chars)
 {
@@ -161,7 +161,7 @@ static unsigned long long simple_strntoull(const char *startp, char **__safec_nu
  *
  * This function has caveats. Please use kstrtoull instead.
  */
-noinline
+__unsafe noinline
 unsigned long long simple_strtoull(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strntoull(cp, endp, base, INT_MAX);
@@ -176,7 +176,7 @@ EXPORT_SYMBOL(simple_strtoull);
  *
  * This function has caveats. Please use kstrtoul instead.
  */
-unsigned long simple_strtoul(const char *cp, char **__safec_nullable endp, unsigned int base)
+__unsafe unsigned long simple_strtoul(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strtoull(cp, endp, base);
 }
@@ -190,7 +190,7 @@ EXPORT_SYMBOL(simple_strtoul);
  *
  * This function has caveats. Please use kstrtol instead.
  */
-long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int base)
+__unsafe long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	if (*cp == '-')
 		return -simple_strtoul(cp + 1, endp, base);
@@ -199,7 +199,7 @@ long simple_strtol(const char *cp, char **__safec_nullable endp, unsigned int ba
 }
 EXPORT_SYMBOL(simple_strtol);
 
-noinline
+__unsafe noinline
 static long long simple_strntoll(const char *cp, char **__safec_nullable endp,
 				   unsigned int base, size_t max_chars)
 {
@@ -223,13 +223,13 @@ static long long simple_strntoll(const char *cp, char **__safec_nullable endp,
  *
  * This function has caveats. Please use kstrtoll instead.
  */
-long long simple_strtoll(const char *cp, char **__safec_nullable endp, unsigned int base)
+__unsafe long long simple_strtoll(const char *cp, char **__safec_nullable endp, unsigned int base)
 {
 	return simple_strntoll(cp, endp, base, INT_MAX);
 }
 EXPORT_SYMBOL(simple_strtoll);
 
-static inline int skip_atoi(const char **s)
+__unsafe static inline int skip_atoi(const char **s)
 {
 	const char *p = *s;
 	int i = 0;
@@ -460,7 +460,7 @@ vs_buf_t put_dec(vs_buf_t buf, unsigned long long n)
  *
  * If speed is not important, use snprintf(). It's easy to read the code.
  */
-int num_to_str(char *buf, int size, unsigned long long num, unsigned int width)
+__unsafe int num_to_str(char *buf, int size, unsigned long long num, unsigned int width)
 {
 	/* put_dec requires 2-byte alignment of the buffer. */
 	char tmp[sizeof(num) * 3] __aligned(2);
@@ -740,7 +740,7 @@ static vs_buf_t string_nocheck(vs_buf_t buf, vs_buf_t end,
 	return widen_string(buf, len, end, spec);
 }
 
-static vs_buf_t err_ptr(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
+__unsafe static vs_buf_t err_ptr(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 			struct printf_spec spec)
 {
 	int err;
@@ -795,8 +795,8 @@ static vs_cstr_t check_pointer_msg(vs_cptr_t ptr)
 	return NULL;
 }
 
-static int check_pointer(vs_buf_t *__single buf, vs_buf_t end, vs_cptr_t ptr,
-			 struct printf_spec spec)
+__unsafe static int check_pointer(vs_buf_t *__single buf, vs_buf_t end, vs_cptr_t ptr,
+				  struct printf_spec spec)
 {
 	vs_cstr_t err_msg;
 
@@ -809,7 +809,7 @@ static int check_pointer(vs_buf_t *__single buf, vs_buf_t end, vs_cptr_t ptr,
 	return 0;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t string(vs_buf_t buf, vs_buf_t end,
 		const char *__null_terminated __safec_nullable _Noescape s,
 		struct printf_spec spec)
@@ -844,7 +844,7 @@ static vs_buf_t pointer_string(vs_buf_t buf, vs_buf_t end,
 }
 
 /* Make pointers available for printing early in the boot sequence. */
-static int debug_boot_weak_hash __ro_after_init;
+__unsafe static int debug_boot_weak_hash __ro_after_init;
 
 static int __init debug_boot_weak_hash_enable(char *str)
 {
@@ -854,8 +854,8 @@ static int __init debug_boot_weak_hash_enable(char *str)
 }
 early_param("debug_boot_weak_hash", debug_boot_weak_hash_enable);
 
-static bool filled_random_ptr_key __read_mostly;
-static siphash_key_t ptr_key __read_mostly;
+__unsafe static bool filled_random_ptr_key __read_mostly;
+__unsafe static siphash_key_t ptr_key __read_mostly;
 
 static int fill_ptr_key(struct notifier_block *nb, unsigned long action, void *data)
 {
@@ -902,7 +902,7 @@ int ptr_to_hashval(const void *ptr, unsigned long *hashval_out)
 	return __ptr_to_hashval(ptr, hashval_out);
 }
 
-static vs_buf_t ptr_to_id(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
+__unsafe static vs_buf_t ptr_to_id(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 			  struct printf_spec spec)
 {
 	const char *__null_terminated str = sizeof(ptr) == 8 ? "(____ptrval____)" : "(ptrval)";
@@ -956,7 +956,7 @@ static vs_buf_t default_pointer(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 int kptr_restrict __read_mostly;
 EXPORT_SYMBOL_IF_KUNIT(kptr_restrict);
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t restricted_pointer(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 			    struct printf_spec spec)
 {
@@ -1003,7 +1003,7 @@ vs_buf_t restricted_pointer(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 	return pointer_string(buf, end, ptr, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t dentry_name(vs_buf_t buf, vs_buf_t end, const struct dentry *__single __safec_nullable d,
 		     struct printf_spec spec, const char *fmt)
@@ -1068,7 +1068,7 @@ char *dentry_name(char *buf, char *end, const struct dentry *d, struct printf_sp
 	return widen_string(buf, n, end, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t file_dentry_name(vs_buf_t buf, vs_buf_t end, const struct file *__single __safec_nullable f,
 			  struct printf_spec spec, const char *fmt)
@@ -1111,6 +1111,12 @@ char *bdev_name(char *buf, char *end, struct block_device *bdev,
 }
 #endif
 
+__unsafe static __always_inline vs_ptr_t
+vs_extract_return_addr(vs_ptr_t ptr)
+{
+	return __unsafe_forge_single(void *, __builtin_extract_return_addr(ptr));
+}
+
 static noinline_for_stack
 vs_buf_t symbol_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 		       struct printf_spec spec, const char *fmt)
@@ -1121,12 +1127,8 @@ vs_buf_t symbol_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 	char sym[KSYM_SYMBOL_LEN];
 #endif
 
-	if (*f1 == 'R') {
-		__unsafe {
-			ptr = __unsafe_forge_single(void *,
-						    __builtin_extract_return_addr(ptr));
-		}
-	}
+	if (*f1 == 'R')
+		ptr = vs_extract_return_addr(ptr);
 	value = (unsigned long)ptr;
 
 #ifdef CONFIG_KALLSYMS
@@ -1191,7 +1193,7 @@ vs_buf_t hex_range(vs_buf_t buf, vs_buf_t end, u64 start_val, u64 end_val,
 	return number(buf, end, end_val, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t resource_string(vs_buf_t buf, vs_buf_t end, struct resource *__single __safec_nullable res,
 			 struct printf_spec spec, const char *fmt)
@@ -1293,7 +1295,7 @@ char *resource_string(char *buf, char *end, struct resource *res,
 	return string_nocheck(buf, end, sym, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t range_string(vs_buf_t buf, vs_buf_t end, const struct range *__single __safec_nullable range,
 		      struct printf_spec spec, const char *fmt)
@@ -1316,7 +1318,7 @@ char *range_string(char *buf, char *end, const struct range *range,
 	return string_nocheck(buf, end, sym, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t hex_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
 		    struct printf_spec spec, const char *fmt)
@@ -1377,7 +1379,7 @@ char *hex_string(char *buf, char *end, u8 *addr, struct printf_spec spec,
 	return buf;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t bitmap_string(vs_buf_t buf, vs_buf_t end, const unsigned long *__single __safec_nullable bitmap,
 		       struct printf_spec spec, const char *fmt)
@@ -1432,7 +1434,7 @@ char *bitmap_string(char *buf, char *end, const unsigned long *bitmap,
 	return buf;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t bitmap_list_string(vs_buf_t buf, vs_buf_t end, const unsigned long *__single __safec_nullable bitmap,
 			    struct printf_spec spec, const char *fmt)
@@ -1468,7 +1470,7 @@ char *bitmap_list_string(char *buf, char *end, const unsigned long *bitmap,
 	return buf;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t mac_address_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
 			    struct printf_spec spec, const char *fmt)
@@ -1580,7 +1582,7 @@ vs_buf_t ip4_string(vs_buf_t p, vs_cbytes_t addr, const char *_Noescape fmt)
 	return p;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t ip6_compressed_string(vs_buf_t p, vs_cbytes_t addr)
 {
 	int i, j, range;
@@ -1663,7 +1665,7 @@ vs_buf_t ip6_compressed_string(vs_buf_t p, vs_cbytes_t addr)
 	return p;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t ip6_string(vs_buf_t p, vs_cbytes_t addr, const char *_Noescape fmt)
 {
 	int i;
@@ -1770,7 +1772,7 @@ vs_buf_t ip6_addr_string_sa(vs_buf_t buf, vs_buf_t end, const struct sockaddr_in
 	return string_nocheck(buf, end, ip6_addr, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t ip4_addr_string_sa(vs_buf_t buf, vs_buf_t end, const struct sockaddr_in *sa,
 			    struct printf_spec spec, const char *fmt)
 {
@@ -1818,7 +1820,7 @@ vs_buf_t ip4_addr_string_sa(vs_buf_t buf, vs_buf_t end, const struct sockaddr_in
 	return string_nocheck(buf, end, ip4_addr, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t ip_addr_string(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 			struct printf_spec spec, const char *fmt)
 {
@@ -1884,7 +1886,7 @@ vs_buf_t ip_addr_string(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 	return error_string(buf, end, err_fmt_msg, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t escaped_string(vs_buf_t buf, vs_buf_t end, u8 *__single __safec_nullable addr,
 			struct printf_spec spec, const char *fmt)
@@ -1968,11 +1970,11 @@ __diag_ignore(GCC, all, "-Wsuggest-attribute=format",
 	      "Not a valid __printf() conversion candidate.");
 #endif
 #ifdef __SAFE_C__
-static vs_buf_t va_format(vs_buf_t buf, vs_buf_t end, struct va_format *__single __safec_nullable va_fmt,
-			  struct printf_spec spec)
+__unsafe static vs_buf_t va_format(vs_buf_t buf, vs_buf_t end, struct va_format *__single __safec_nullable va_fmt,
+				   struct printf_spec spec)
 #else
-static char *va_format(char *buf, char *end, struct va_format *va_fmt,
-		       struct printf_spec spec)
+__unsafe static char *va_format(char *buf, char *end, struct va_format *va_fmt,
+				struct printf_spec spec)
 #endif
 {
 	va_list va;
@@ -2005,7 +2007,7 @@ static char *va_format(char *buf, char *end, struct va_format *va_fmt,
 __diag_pop();
 #endif
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t uuid_string(vs_buf_t buf, vs_buf_t end, const u8 *__single __safec_nullable addr,
 		     struct printf_spec spec, const char *fmt)
@@ -2060,7 +2062,7 @@ char *uuid_string(char *buf, char *end, const u8 *addr,
 	return string_nocheck(buf, end, uuid, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t netdev_bits(vs_buf_t buf, vs_buf_t end, vs_cptr_t addr,
 		     struct printf_spec spec,  const char *fmt)
 {
@@ -2084,7 +2086,7 @@ vs_buf_t netdev_bits(vs_buf_t buf, vs_buf_t end, vs_cptr_t addr,
 	return special_hex_number(buf, end, num, size);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t fourcc_string(vs_buf_t buf, vs_buf_t end, const u32 *__single __safec_nullable fourcc,
 		       struct printf_spec spec, const char *fmt)
@@ -2154,7 +2156,7 @@ char *fourcc_string(char *buf, char *end, const u32 *fourcc,
 	return string(buf, end, output, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t address_val(vs_buf_t buf, vs_buf_t end, vs_cptr_t addr,
 		     struct printf_spec spec, const char *fmt)
 {
@@ -2314,7 +2316,7 @@ vs_buf_t timespec64_str(vs_buf_t buf, vs_buf_t end, const struct timespec64 *ts,
 	return number(buf, end, ts->tv_nsec, default_dec09_spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t time_and_date(vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr, struct printf_spec spec,
 		       const char *fmt)
 {
@@ -2401,8 +2403,8 @@ struct page_flags_fields {
 	int width;
 	int shift;
 	int mask;
-	const struct printf_spec *spec;
-	const char *name;
+	const struct printf_spec *_Static spec;
+	const char *_Static name;
 };
 
 static const struct page_flags_fields pff[] = {
@@ -2468,7 +2470,7 @@ vs_buf_t format_page_flags(vs_buf_t buf, vs_buf_t end, unsigned long flags)
 	return buf;
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t flags_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t flags_ptr,
 		      struct printf_spec spec, const char *fmt)
 {
@@ -2504,7 +2506,7 @@ vs_buf_t flags_string(vs_buf_t buf, vs_buf_t end, vs_ptr_t flags_ptr,
 	return format_flags(buf, end, flags, names);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t fwnode_full_name_string(struct fwnode_handle *fwnode, vs_buf_t buf,
 				 vs_buf_t end)
 {
@@ -2630,7 +2632,7 @@ char *device_node_string(char *buf, char *end, struct device_node *dn,
 	return widen_string(buf, buf - buf_start, end, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 #ifdef __SAFE_C__
 vs_buf_t fwnode_string(vs_buf_t buf, vs_buf_t end, struct fwnode_handle *__single __safec_nullable fwnode,
 		       struct printf_spec spec, const char *fmt)
@@ -2665,7 +2667,7 @@ char *fwnode_string(char *buf, char *end, struct fwnode_handle *fwnode,
 	return widen_string(buf, buf - buf_start, end, spec);
 }
 
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t resource_or_range(const char *fmt, vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 			   struct printf_spec spec)
 {
@@ -2748,15 +2750,17 @@ static int __init __hash_pointers_mode_parse(vs_cstr_t s)
 	return 0;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline vs_cstr_t __vs_forge_cstr_nullable(char *str)
+{
+	return str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
+}
+#endif
+
 static int __init hash_pointers_mode_parse(char *str)
 {
 #ifdef __SAFE_C__
-	vs_cstr_t s;
-
-	__unsafe {
-		s = str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
-	}
-	return __hash_pointers_mode_parse(s);
+	return __hash_pointers_mode_parse(__vs_forge_cstr_nullable(str));
 #else
 	return __hash_pointers_mode_parse(str);
 #endif
@@ -2908,7 +2912,7 @@ early_param("no_hash_pointers", no_hash_pointers_enable);
  * from Rust code to format core::fmt::Arguments. Do *not* use it from C.
  * See rust/kernel/print.rs for details.
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 vs_buf_t pointer(const char *fmt, vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 		 struct printf_spec spec)
 {
@@ -3119,7 +3123,7 @@ vs_buf_t pointer(const char *fmt, vs_buf_t buf, vs_buf_t end, vs_ptr_t ptr,
 	}
 }
 
-struct fmt {
+struct _View fmt {
 	const char *str;
 	unsigned char state;	// enum format_state
 	unsigned char size;	// size of numbers
@@ -3172,7 +3176,7 @@ static void set_precision(struct printf_spec *spec, int prec)
  * @precision: precision of a number
  * @qualifier: qualifier of a number (long, size_t, ...)
  */
-static noinline_for_stack
+__unsafe static noinline_for_stack
 struct fmt format_decode(struct fmt fmt, struct printf_spec *spec)
 {
 	const char *start = fmt.str;
@@ -3355,7 +3359,7 @@ static unsigned long long convert_num_spec(unsigned int val, int size, struct pr
  *
  * If you're not already dealing with a va_list consider using snprintf().
  */
-int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
+__unsafe int vsnprintf(char *buf, size_t size, const char *fmt_str, va_list args)
 {
 	vs_buf_t str, end;
 	size_t ret_size;
@@ -3546,7 +3550,7 @@ EXPORT_SYMBOL(vsnprintf);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
-int vscnprintf(char *buf, size_t size, const char *fmt, va_list args)
+__unsafe int vscnprintf(char *buf, size_t size, const char *fmt, va_list args)
 {
 	int i;
 
@@ -3576,7 +3580,7 @@ EXPORT_SYMBOL(vscnprintf);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
-int snprintf(char *buf, size_t size, const char *fmt, ...)
+__unsafe int snprintf(char *buf, size_t size, const char *fmt, ...)
 {
 	va_list args;
 	int i;
@@ -3600,7 +3604,7 @@ EXPORT_SYMBOL(snprintf);
  * the trailing '\0'. If @size is == 0 the function returns 0.
  */
 
-int scnprintf(char *buf, size_t size, const char *fmt, ...)
+__unsafe int scnprintf(char *buf, size_t size, const char *fmt, ...)
 {
 	va_list args;
 	int i;
@@ -3627,7 +3631,7 @@ EXPORT_SYMBOL(scnprintf);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
-int vsprintf(char *buf, const char *fmt, va_list args)
+__unsafe int vsprintf(char *buf, const char *fmt, va_list args)
 {
 	return vsnprintf(buf, INT_MAX, fmt, args);
 }
@@ -3645,7 +3649,7 @@ EXPORT_SYMBOL(vsprintf);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
-int sprintf(char *buf, const char *fmt, ...)
+__unsafe int sprintf(char *buf, const char *fmt, ...)
 {
 	va_list args;
 	int i;
@@ -3997,7 +4001,7 @@ EXPORT_SYMBOL_GPL(bstr_printf);
  * @fmt:	format of buffer
  * @args:	arguments
  */
-int vsscanf(const char *buf, const char *fmt, va_list args)
+__unsafe int vsscanf(const char *buf, const char *fmt, va_list args)
 {
 	const char *__null_terminated str = buf;
 	char *__single next;
@@ -4322,7 +4326,7 @@ EXPORT_SYMBOL(vsscanf);
  * @fmt:	formatting of buffer
  * @...:	resulting arguments
  */
-int sscanf(const char *buf, const char *fmt, ...)
+__unsafe int sscanf(const char *buf, const char *fmt, ...)
 {
 	va_list args;
 	int i;

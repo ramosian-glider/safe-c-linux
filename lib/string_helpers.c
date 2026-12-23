@@ -37,7 +37,7 @@
  * Return value: number of characters of output that would have been written
  * (which may be greater than len, if output was truncated).
  */
-int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
+__unsafe int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
 		    char *buf, int len)
 {
 	enum string_size_units units_base = units & STRING_UNITS_MASK;
@@ -150,7 +150,7 @@ int string_get_size(u64 size, u64 blk_size, const enum string_size_units units,
 }
 EXPORT_SYMBOL(string_get_size);
 
-int parse_int_array(const char *buf, size_t count, int **array)
+__unsafe int parse_int_array(const char *buf, size_t count, int **array)
 {
 	int *ints, nints;
 
@@ -182,7 +182,7 @@ EXPORT_SYMBOL(parse_int_array);
  * Caller takes responsibility for freeing @array when it is no longer
  * needed.
  */
-int parse_int_array_user(const char __user *from, size_t count, int **array)
+__unsafe int parse_int_array_user(const char __user *from, size_t count, int **array)
 {
 #ifdef __SAFE_C__
 	void *__single __safec_nullable buf;
@@ -220,7 +220,7 @@ typedef char *__bidi_indexable sh_str_t;
 typedef const char *__bidi_indexable sh_cstr_t;
 typedef char *__unsafe_indexable sh_uchk_t;
 
-static bool unescape_space(sh_str_t *src, sh_str_t *dst)
+__unsafe static bool unescape_space(sh_str_t *src, sh_str_t *dst)
 {
 	sh_str_t p = *dst, q = *src;
 
@@ -248,7 +248,7 @@ static bool unescape_space(sh_str_t *src, sh_str_t *dst)
 	return true;
 }
 
-static bool unescape_octal(sh_str_t *src, sh_str_t *dst)
+__unsafe static bool unescape_octal(sh_str_t *src, sh_str_t *dst)
 {
 	sh_str_t p = *dst, q = *src;
 	u8 num;
@@ -267,7 +267,7 @@ static bool unescape_octal(sh_str_t *src, sh_str_t *dst)
 	return true;
 }
 
-static bool unescape_hex(sh_str_t *src, sh_str_t *dst)
+__unsafe static bool unescape_hex(sh_str_t *src, sh_str_t *dst)
 {
 	sh_str_t p = *dst, q = *src;
 	int digit;
@@ -291,7 +291,7 @@ static bool unescape_hex(sh_str_t *src, sh_str_t *dst)
 	return true;
 }
 
-static bool unescape_special(sh_str_t *src, sh_str_t *dst)
+__unsafe static bool unescape_special(sh_str_t *src, sh_str_t *dst)
 {
 	sh_str_t p = *dst, q = *src;
 
@@ -355,7 +355,7 @@ static bool unescape_special(sh_str_t *src, sh_str_t *dst)
  * The amount of the characters processed to the destination buffer excluding
  * trailing '\0' is returned.
  */
-int string_unescape(char *src, char *dst, size_t size, unsigned int flags)
+__unsafe int string_unescape(char *src, char *dst, size_t size, unsigned int flags)
 {
 	sh_str_t s, out, dst_start;
 
@@ -408,7 +408,7 @@ int string_unescape(char *src, char *dst, size_t size, unsigned int flags)
 }
 EXPORT_SYMBOL(string_unescape);
 
-static bool escape_passthrough(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_passthrough(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -429,7 +429,7 @@ static bool escape_passthrough(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 #endif
 }
 
-static bool escape_space(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_space(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -502,7 +502,7 @@ static bool escape_space(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 #endif
 }
 
-static bool escape_special(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_special(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -569,7 +569,7 @@ static bool escape_special(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 #endif
 }
 
-static bool escape_null(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_null(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -606,7 +606,7 @@ static bool escape_null(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 #endif
 }
 
-static bool escape_octal(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_octal(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -649,7 +649,7 @@ static bool escape_octal(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 #endif
 }
 
-static bool escape_hex(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
+__unsafe static bool escape_hex(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -769,7 +769,7 @@ static bool escape_hex(unsigned char c, sh_uchk_t *dst, sh_uchk_t end)
  * truncated, compare the return value to osz. There is room left in
  * dst for a '\0' terminator if and only if ret < osz.
  */
-int string_escape_mem(const char *src, size_t isz, char *dst, size_t osz,
+__unsafe int string_escape_mem(const char *src, size_t isz, char *dst, size_t osz,
 		      unsigned int flags, const char *only)
 {
 #ifdef __SAFE_C__
@@ -865,7 +865,7 @@ EXPORT_SYMBOL(string_escape_mem);
  * Return an allocated string that has been escaped of special characters
  * and double quotes, making it safe to log in quotes.
  */
-char *kstrdup_quotable(const char *src, gfp_t gfp)
+__unsafe char *kstrdup_quotable(const char *src, gfp_t gfp)
 {
 	size_t slen, dlen;
 #ifdef __SAFE_C__
@@ -931,7 +931,7 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable);
  * command line, with inter-argument NULLs replaced with spaces,
  * and other special characters escaped.
  */
-char *kstrdup_quotable_cmdline(struct task_struct *task, gfp_t gfp)
+__unsafe char *kstrdup_quotable_cmdline(struct task_struct *task, gfp_t gfp)
 {
 #ifdef __SAFE_C__
 	char *__bidi_indexable __safec_nullable buffer;
@@ -1001,7 +1001,7 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable_cmdline);
  * with special characters escaped, able to be safely logged. If
  * there is an error, the leading character will be "<".
  */
-char *kstrdup_quotable_file(struct file *file, gfp_t gfp)
+__unsafe char *kstrdup_quotable_file(struct file *file, gfp_t gfp)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable temp;
@@ -1057,7 +1057,7 @@ EXPORT_SYMBOL_GPL(kstrdup_quotable_file);
 /*
  * Returns duplicate string in which the @old characters are replaced by @new.
  */
-char *kstrdup_and_replace(const char *src, char old, char new, gfp_t gfp)
+__unsafe char *kstrdup_and_replace(const char *src, char old, char new, gfp_t gfp)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable dst;
@@ -1094,7 +1094,7 @@ EXPORT_SYMBOL_GPL(kstrdup_and_replace);
  *
  * Returns array of strings or NULL when memory can't be allocated.
  */
-char **kasprintf_strarray(gfp_t gfp, const char *prefix, size_t n)
+__unsafe char **kasprintf_strarray(gfp_t gfp, const char *prefix, size_t n)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable *__bidi_indexable names;
@@ -1157,7 +1157,7 @@ EXPORT_SYMBOL_GPL(kasprintf_strarray);
  * Passing a non-NULL @array and @n == 0 as well as NULL @array are valid
  * use-cases. If @array is NULL, the function does nothing.
  */
-void kfree_strarray(char **array, size_t n)
+__unsafe void kfree_strarray(char **array, size_t n)
 {
 	unsigned int i;
 
@@ -1184,11 +1184,15 @@ void kfree_strarray(char **array, size_t n)
 EXPORT_SYMBOL_GPL(kfree_strarray);
 
 struct strarray {
+#ifdef __SAFE_C__
+	void *_Unchecked __safec_nullable array;
+#else
 	char **array __counted_by_ptr(n);
+#endif
 	size_t n;
 };
 
-static void devm_kfree_strarray(struct device *dev, void *res)
+__unsafe static void devm_kfree_strarray(struct device *dev, void *res)
 {
 	__unsafe {
 		struct strarray *__single array =
@@ -1199,7 +1203,7 @@ static void devm_kfree_strarray(struct device *dev, void *res)
 	}
 }
 
-char **devm_kasprintf_strarray(struct device *dev, const char *prefix, size_t n)
+__unsafe char **devm_kasprintf_strarray(struct device *dev, const char *prefix, size_t n)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -1254,7 +1258,7 @@ EXPORT_SYMBOL_GPL(devm_kasprintf_strarray);
  *
  * Returns a pointer to the first non-whitespace character in @str.
  */
-char *skip_spaces(const char *str)
+__unsafe char *skip_spaces(const char *str)
 {
 	while (*str && isspace(*str))
 		++str;
@@ -1272,7 +1276,7 @@ EXPORT_SYMBOL(skip_spaces);
  * in the given string @s. Returns a pointer to the first non-whitespace
  * character in @s.
  */
-char *strim(char *s)
+__unsafe char *strim(char *s)
 {
 	size_t size;
 #ifdef __SAFE_C__
@@ -1364,7 +1368,7 @@ EXPORT_SYMBOL(sysfs_streq);
  * Return:
  * index of a @string in the @array if matches, or %-EINVAL otherwise.
  */
-int match_string(const char *_Unchecked const *__safec_counted_by(n) array,
+__unsafe int match_string(const char *_Unchecked const *__safec_counted_by(n) array,
 		 size_t n, const char *string)
 {
 	int index;
@@ -1414,7 +1418,7 @@ EXPORT_SYMBOL(match_string);
  * when finishing the search: either @n elements have been compared OR
  * the first NULL element was found.
  */
-int __sysfs_match_string(const char *_Unchecked const *__safec_counted_by(n) array,
+__unsafe int __sysfs_match_string(const char *_Unchecked const *__safec_counted_by(n) array,
 			 size_t n, const char *str)
 {
 	int index;
@@ -1457,7 +1461,7 @@ EXPORT_SYMBOL(__sysfs_match_string);
  *
  * Return: pointer to the string @str itself.
  */
-char *strreplace(char *str, char old, char new)
+__unsafe char *strreplace(char *str, char old, char new)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -1486,7 +1490,7 @@ EXPORT_SYMBOL(strreplace);
  * @count: The number of bytes to copy
  * @pad: Character to use for padding if space is left in destination.
  */
-void memcpy_and_pad(void *dest, size_t dest_len, const void *src, size_t count,
+__unsafe void memcpy_and_pad(void *dest, size_t dest_len, const void *src, size_t count,
 		    int pad)
 {
 #ifdef __SAFE_C__

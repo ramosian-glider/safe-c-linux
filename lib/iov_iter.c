@@ -13,7 +13,7 @@
 #include <linux/instrumented.h>
 #include <linux/iov_iter.h>
 
-static __always_inline
+__unsafe static __always_inline
 size_t copy_to_user_iter(void __user *iter_to, size_t progress,
 			 size_t len, void *from, void *priv2)
 {
@@ -38,7 +38,7 @@ size_t copy_to_user_iter(void __user *iter_to, size_t progress,
 	return len;
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t copy_to_user_iter_nofault(void __user *iter_to, size_t progress,
 				 size_t len, void *from, void *priv2)
 {
@@ -64,7 +64,7 @@ size_t copy_to_user_iter_nofault(void __user *iter_to, size_t progress,
 	return res < 0 ? len : res;
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t copy_from_user_iter(void __user *iter_from, size_t progress,
 			   size_t len, void *to, void *priv2)
 {
@@ -107,7 +107,7 @@ size_t copy_from_user_iter(void __user *iter_from, size_t progress,
 	return res;
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t memcpy_to_iter(void *iter_to, size_t progress,
 		      size_t len, void *from, void *priv2)
 {
@@ -126,7 +126,7 @@ size_t memcpy_to_iter(void *iter_to, size_t progress,
 	return 0;
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t memcpy_from_iter(void *iter_from, size_t progress,
 			size_t len, void *to, void *priv2)
 {
@@ -160,7 +160,7 @@ size_t memcpy_from_iter(void *iter_from, size_t progress,
  *
  * Always returns 0 for non-userspace iterators.
  */
-size_t fault_in_iov_iter_readable(const struct iov_iter *i, size_t size)
+__unsafe size_t fault_in_iov_iter_readable(const struct iov_iter *i, size_t size)
 {
 	if (iter_is_ubuf(i)) {
 		size_t n = min(size, iov_iter_count(i));
@@ -247,7 +247,7 @@ EXPORT_SYMBOL(fault_in_iov_iter_readable);
  *
  * Always returns 0 for non-user-space iterators.
  */
-size_t fault_in_iov_iter_writeable(const struct iov_iter *i, size_t size)
+__unsafe size_t fault_in_iov_iter_writeable(const struct iov_iter *i, size_t size)
 {
 	if (iter_is_ubuf(i)) {
 		size_t n = min(size, iov_iter_count(i));
@@ -320,7 +320,7 @@ size_t fault_in_iov_iter_writeable(const struct iov_iter *i, size_t size)
 }
 EXPORT_SYMBOL(fault_in_iov_iter_writeable);
 
-void iov_iter_init(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_init(struct iov_iter *i, unsigned int direction,
 			const struct iovec *iov, unsigned long nr_segs,
 			size_t count)
 {
@@ -337,7 +337,7 @@ void iov_iter_init(struct iov_iter *i, unsigned int direction,
 }
 EXPORT_SYMBOL(iov_iter_init);
 
-size_t _copy_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
+__unsafe size_t _copy_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 {
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
@@ -359,7 +359,7 @@ size_t _copy_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 EXPORT_SYMBOL(_copy_to_iter);
 
 #ifdef CONFIG_ARCH_HAS_COPY_MC
-static __always_inline
+__unsafe static __always_inline
 size_t copy_to_user_iter_mc(void __user *iter_to, size_t progress,
 			    size_t len, void *from, void *priv2)
 {
@@ -382,7 +382,7 @@ size_t copy_to_user_iter_mc(void __user *iter_to, size_t progress,
 	return len;
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t memcpy_to_iter_mc(void *iter_to, size_t progress,
 			 size_t len, void *from, void *priv2)
 {
@@ -423,7 +423,7 @@ size_t memcpy_to_iter_mc(void *iter_to, size_t progress,
  *
  * Return: number of bytes copied (may be %0)
  */
-size_t _copy_mc_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
+__unsafe size_t _copy_mc_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 {
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
@@ -452,7 +452,7 @@ size_t __copy_from_iter(void *addr, size_t bytes, struct iov_iter *i)
 				   copy_from_user_iter, memcpy_from_iter);
 }
 
-size_t _copy_from_iter(void *addr, size_t bytes, struct iov_iter *i)
+__unsafe size_t _copy_from_iter(void *addr, size_t bytes, struct iov_iter *i)
 {
 	if (WARN_ON_ONCE(!i->data_source))
 		return 0;
@@ -463,7 +463,7 @@ size_t _copy_from_iter(void *addr, size_t bytes, struct iov_iter *i)
 }
 EXPORT_SYMBOL(_copy_from_iter);
 
-static __always_inline
+__unsafe static __always_inline
 size_t copy_from_user_iter_nocache(void __user *iter_from, size_t progress,
 				   size_t len, void *to, void *priv2)
 {
@@ -489,7 +489,7 @@ size_t _copy_from_iter_nocache(void *addr, size_t bytes, struct iov_iter *i)
 EXPORT_SYMBOL(_copy_from_iter_nocache);
 
 #ifdef CONFIG_ARCH_HAS_UACCESS_FLUSHCACHE
-static __always_inline
+__unsafe static __always_inline
 size_t copy_from_user_iter_flushcache(void __user *iter_from, size_t progress,
 				      size_t len, void *to, void *priv2)
 {
@@ -503,7 +503,7 @@ size_t copy_from_user_iter_flushcache(void __user *iter_from, size_t progress,
 #endif
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t memcpy_from_iter_flushcache(void *iter_from, size_t progress,
 				   size_t len, void *to, void *priv2)
 {
@@ -574,7 +574,7 @@ static inline bool page_copy_sane(struct page *page, size_t offset, size_t n)
 	return true;
 }
 
-size_t copy_page_to_iter(struct page *page, size_t offset, size_t bytes,
+__unsafe size_t copy_page_to_iter(struct page *page, size_t offset, size_t bytes,
 			 struct iov_iter *i)
 {
 	size_t res = 0;
@@ -626,7 +626,7 @@ size_t copy_page_to_iter(struct page *page, size_t offset, size_t bytes,
 }
 EXPORT_SYMBOL(copy_page_to_iter);
 
-size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t bytes,
+__unsafe size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t bytes,
 				 struct iov_iter *i)
 {
 	size_t res = 0;
@@ -683,7 +683,7 @@ size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t byte
 }
 EXPORT_SYMBOL(copy_page_to_iter_nofault);
 
-size_t copy_page_from_iter(struct page *page, size_t offset, size_t bytes,
+__unsafe size_t copy_page_from_iter(struct page *page, size_t offset, size_t bytes,
 			 struct iov_iter *i)
 {
 	size_t res = 0;
@@ -740,7 +740,7 @@ size_t zero_to_user_iter(void __user *iter_to, size_t progress,
 	return clear_user(iter_to, len);
 }
 
-static __always_inline
+__unsafe static __always_inline
 size_t zero_to_iter(void *iter_to, size_t progress,
 		    size_t len, void *priv, void *priv2)
 {
@@ -799,7 +799,7 @@ size_t copy_folio_from_iter_atomic(struct folio *folio, size_t offset,
 }
 EXPORT_SYMBOL(copy_folio_from_iter_atomic);
 
-static void iov_iter_bvec_advance(struct iov_iter *i, size_t size)
+__unsafe static void iov_iter_bvec_advance(struct iov_iter *i, size_t size)
 {
 #ifdef __SAFE_C__
 	const struct bio_vec *__bidi_indexable bvec, *__bidi_indexable end;
@@ -846,7 +846,7 @@ static void iov_iter_bvec_advance(struct iov_iter *i, size_t size)
 #endif
 }
 
-static void iov_iter_iovec_advance(struct iov_iter *i, size_t size)
+__unsafe static void iov_iter_iovec_advance(struct iov_iter *i, size_t size)
 {
 #ifdef __SAFE_C__
 	const struct iovec *__bidi_indexable iov, *__bidi_indexable end;
@@ -891,7 +891,7 @@ static void iov_iter_iovec_advance(struct iov_iter *i, size_t size)
 #endif
 }
 
-static void iov_iter_folioq_advance(struct iov_iter *i, size_t size)
+__unsafe static void iov_iter_folioq_advance(struct iov_iter *i, size_t size)
 {
 #ifdef __SAFE_C__
 	const struct folio_queue *folioq;
@@ -939,7 +939,7 @@ static void iov_iter_folioq_advance(struct iov_iter *i, size_t size)
 	}
 }
 
-void iov_iter_advance(struct iov_iter *i, size_t size)
+__unsafe void iov_iter_advance(struct iov_iter *i, size_t size)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -981,7 +981,7 @@ void iov_iter_advance(struct iov_iter *i, size_t size)
 }
 EXPORT_SYMBOL(iov_iter_advance);
 
-static void iov_iter_folioq_revert(struct iov_iter *i, size_t unroll)
+__unsafe static void iov_iter_folioq_revert(struct iov_iter *i, size_t unroll)
 {
 #ifdef __SAFE_C__
 	const struct folio_queue *folioq;
@@ -1019,7 +1019,7 @@ static void iov_iter_folioq_revert(struct iov_iter *i, size_t unroll)
 	}
 }
 
-void iov_iter_revert(struct iov_iter *i, size_t unroll)
+__unsafe void iov_iter_revert(struct iov_iter *i, size_t unroll)
 {
 	if (!unroll)
 		return;
@@ -1117,7 +1117,7 @@ EXPORT_SYMBOL(iov_iter_revert);
 /*
  * Return the count of just the current iov_iter segment.
  */
-size_t iov_iter_single_seg_count(const struct iov_iter *i)
+__unsafe size_t iov_iter_single_seg_count(const struct iov_iter *i)
 {
 #ifdef __SAFE_C__
 	size_t count;
@@ -1150,7 +1150,7 @@ size_t iov_iter_single_seg_count(const struct iov_iter *i)
 }
 EXPORT_SYMBOL(iov_iter_single_seg_count);
 
-void iov_iter_kvec(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_kvec(struct iov_iter *i, unsigned int direction,
 			const struct kvec *kvec, unsigned long nr_segs,
 			size_t count)
 {
@@ -1166,7 +1166,7 @@ void iov_iter_kvec(struct iov_iter *i, unsigned int direction,
 }
 EXPORT_SYMBOL(iov_iter_kvec);
 
-void iov_iter_bvec(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_bvec(struct iov_iter *i, unsigned int direction,
 			const struct bio_vec *bvec, unsigned long nr_segs,
 			size_t count)
 {
@@ -1196,7 +1196,7 @@ EXPORT_SYMBOL(iov_iter_bvec);
  * from evaporation, either by taking a ref on them or locking them by the
  * caller.
  */
-void iov_iter_folio_queue(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_folio_queue(struct iov_iter *i, unsigned int direction,
 			  const struct folio_queue *folioq, unsigned int first_slot,
 			  unsigned int offset, size_t count)
 {
@@ -1225,7 +1225,7 @@ EXPORT_SYMBOL(iov_iter_folio_queue);
  * from evaporation, either by taking a ref on them or locking them by the
  * caller.
  */
-void iov_iter_xarray(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_xarray(struct iov_iter *i, unsigned int direction,
 		     struct xarray *xarray, loff_t start, size_t count)
 {
 	BUG_ON(direction & ~1);
@@ -1240,7 +1240,7 @@ void iov_iter_xarray(struct iov_iter *i, unsigned int direction,
 }
 EXPORT_SYMBOL(iov_iter_xarray);
 
-void iov_iter_dmabuf_map(struct iov_iter *i, unsigned int direction,
+__unsafe void iov_iter_dmabuf_map(struct iov_iter *i, unsigned int direction,
 			 struct dma_buf_io_map *map,
 			 loff_t off, size_t count)
 {
@@ -1263,7 +1263,7 @@ void iov_iter_dmabuf_map(struct iov_iter *i, unsigned int direction,
  * Set up an I/O iterator that just discards everything that's written to it.
  * It's only available as a READ iterator.
  */
-void iov_iter_discard(struct iov_iter *i, unsigned int direction, size_t count)
+__unsafe void iov_iter_discard(struct iov_iter *i, unsigned int direction, size_t count)
 {
 	BUG_ON(direction != READ);
 	*i = (struct iov_iter){
@@ -1275,7 +1275,7 @@ void iov_iter_discard(struct iov_iter *i, unsigned int direction, size_t count)
 }
 EXPORT_SYMBOL(iov_iter_discard);
 
-static unsigned long iov_iter_alignment_iovec(const struct iov_iter *i)
+__unsafe static unsigned long iov_iter_alignment_iovec(const struct iov_iter *i)
 {
 #ifdef __SAFE_C__
 	const struct iovec *__bidi_indexable iov;
@@ -1313,7 +1313,7 @@ static unsigned long iov_iter_alignment_iovec(const struct iov_iter *i)
 	return res;
 }
 
-static unsigned long iov_iter_alignment_bvec(const struct iov_iter *i)
+__unsafe static unsigned long iov_iter_alignment_bvec(const struct iov_iter *i)
 {
 #ifdef __SAFE_C__
 	const struct bio_vec *__bidi_indexable bvec;
@@ -1350,7 +1350,7 @@ static unsigned long iov_iter_alignment_bvec(const struct iov_iter *i)
 	return res;
 }
 
-unsigned long iov_iter_alignment(const struct iov_iter *i)
+__unsafe unsigned long iov_iter_alignment(const struct iov_iter *i)
 {
 #ifdef __SAFE_C__
 	size_t size;
@@ -1416,7 +1416,7 @@ unsigned long iov_iter_alignment(const struct iov_iter *i)
 }
 EXPORT_SYMBOL(iov_iter_alignment);
 
-unsigned long iov_iter_gap_alignment(const struct iov_iter *i)
+__unsafe unsigned long iov_iter_gap_alignment(const struct iov_iter *i)
 {
 	unsigned long res = 0;
 	unsigned long v = 0;
@@ -1479,7 +1479,7 @@ unsigned long iov_iter_gap_alignment(const struct iov_iter *i)
 }
 EXPORT_SYMBOL(iov_iter_gap_alignment);
 
-static int want_pages_array(struct page ***res, size_t size,
+__unsafe static int want_pages_array(struct page ***res, size_t size,
 			    size_t start, unsigned int maxpages)
 {
 	unsigned int count = DIV_ROUND_UP(size + start, PAGE_SIZE);
@@ -1495,7 +1495,7 @@ static int want_pages_array(struct page ***res, size_t size,
 	return count;
 }
 
-static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
+__unsafe static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
 				     struct page ***ppages, size_t maxsize,
 				     unsigned maxpages, size_t *_start_offset)
 {
@@ -1580,7 +1580,7 @@ static ssize_t iter_folioq_get_pages(struct iov_iter *iter,
 	return extracted;
 }
 
-static ssize_t iter_xarray_populate_pages(struct page *__single *__safec_counted_by(nr_pages) pages,
+__unsafe static ssize_t iter_xarray_populate_pages(struct page *__single *__safec_counted_by(nr_pages) pages,
 					  struct xarray *xa,
 					  pgoff_t index, unsigned int nr_pages)
 {
@@ -1633,7 +1633,7 @@ static ssize_t iter_xarray_populate_pages(struct page *__single *__safec_counted
 	return ret;
 }
 
-static ssize_t iter_xarray_get_pages(struct iov_iter *i,
+__unsafe static ssize_t iter_xarray_get_pages(struct iov_iter *i,
 				     struct page ***pages, size_t maxsize,
 				     unsigned maxpages, size_t *_start_offset)
 {
@@ -1675,7 +1675,7 @@ static ssize_t iter_xarray_get_pages(struct iov_iter *i,
 }
 
 /* must be done on non-empty ITER_UBUF or ITER_IOVEC one */
-static unsigned long first_iovec_segment(const struct iov_iter *i, size_t *size)
+__unsafe static unsigned long first_iovec_segment(const struct iov_iter *i, size_t *size)
 {
 	size_t skip;
 	long k;
@@ -1729,7 +1729,7 @@ static unsigned long first_iovec_segment(const struct iov_iter *i, size_t *size)
 }
 
 /* must be done on non-empty ITER_BVEC one */
-static struct page *first_bvec_segment(const struct iov_iter *i,
+__unsafe static struct page *first_bvec_segment(const struct iov_iter *i,
 				       size_t *size, size_t *start)
 {
 	struct page *page;
@@ -1762,7 +1762,7 @@ static struct page *first_bvec_segment(const struct iov_iter *i,
 	return page;
 }
 
-static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
+__unsafe static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
 		   struct page ***pages, size_t maxsize,
 		   unsigned int maxpages, size_t *start)
 {
@@ -1868,7 +1868,7 @@ static ssize_t __iov_iter_get_pages_alloc(struct iov_iter *i,
 	return -EFAULT;
 }
 
-ssize_t iov_iter_get_pages2(struct iov_iter *i, struct page **pages,
+__unsafe ssize_t iov_iter_get_pages2(struct iov_iter *i, struct page **pages,
 		size_t maxsize, unsigned maxpages, size_t *start)
 {
 	if (!maxpages)
@@ -1879,7 +1879,7 @@ ssize_t iov_iter_get_pages2(struct iov_iter *i, struct page **pages,
 }
 EXPORT_SYMBOL(iov_iter_get_pages2);
 
-ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i,
+__unsafe ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i,
 		struct page ***pages, size_t maxsize, size_t *start)
 {
 	ssize_t len;
@@ -1895,7 +1895,7 @@ ssize_t iov_iter_get_pages_alloc2(struct iov_iter *i,
 }
 EXPORT_SYMBOL(iov_iter_get_pages_alloc2);
 
-static int iov_npages(const struct iov_iter *i, int maxpages)
+__unsafe static int iov_npages(const struct iov_iter *i, int maxpages)
 {
 #ifdef __SAFE_C__
 	size_t skip = i->iov_offset, size;
@@ -1950,7 +1950,7 @@ static int iov_npages(const struct iov_iter *i, int maxpages)
 	return npages;
 }
 
-static int bvec_npages(const struct iov_iter *i, int maxpages)
+__unsafe static int bvec_npages(const struct iov_iter *i, int maxpages)
 {
 #ifdef __SAFE_C__
 	size_t skip = i->iov_offset, size;
@@ -1993,7 +1993,7 @@ static int bvec_npages(const struct iov_iter *i, int maxpages)
 	return npages;
 }
 
-int iov_iter_npages(const struct iov_iter *i, int maxpages)
+__unsafe int iov_iter_npages(const struct iov_iter *i, int maxpages)
 {
 #ifdef __SAFE_C__
 	size_t count;
@@ -2057,7 +2057,7 @@ int iov_iter_npages(const struct iov_iter *i, int maxpages)
 }
 EXPORT_SYMBOL(iov_iter_npages);
 
-const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags)
+__unsafe const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags)
 {
 	*new = *old;
 #ifdef __SAFE_C__
@@ -2096,7 +2096,7 @@ const void *dup_iter(struct iov_iter *new, struct iov_iter *old, gfp_t flags)
 }
 EXPORT_SYMBOL(dup_iter);
 
-static __noclone int copy_compat_iovec_from_user(struct iovec *iov,
+__unsafe static __noclone int copy_compat_iovec_from_user(struct iovec *iov,
 		const struct iovec __user *uvec, u32 nr_segs)
 {
 #ifdef __SAFE_C__
@@ -2168,7 +2168,7 @@ uaccess_end:
 	return ret;
 }
 
-static __noclone int copy_iovec_from_user(struct iovec *iov,
+__unsafe static __noclone int copy_iovec_from_user(struct iovec *iov,
 		const struct iovec __user *uiov, unsigned long nr_segs)
 {
 	int ret = -EFAULT;
@@ -2190,10 +2190,12 @@ static __noclone int copy_iovec_from_user(struct iovec *iov,
 
 	do {
 		void __user *__single buf;
+		unsigned long raw_buf;
 		ssize_t len;
 
 		unsafe_get_user(len, &uiov_cur->iov_len, uaccess_end);
-		unsafe_get_user(buf, &uiov_cur->iov_base, uaccess_end);
+		unsafe_get_user(raw_buf, (const unsigned long __user *)&uiov_cur->iov_base, uaccess_end);
+		buf = __unsafe_forge_single(void __user *, raw_buf);
 
 		/* check for size_t not fitting in ssize_t .. */
 		if (unlikely(len < 0)) {
@@ -2235,7 +2237,7 @@ uaccess_end:
 }
 
 #ifdef __SAFE_C__
-static __always_inline struct iovec *iov_err_ptr(long err)
+__unsafe static __always_inline struct iovec *iov_err_ptr(long err)
 {
 	__unsafe {
 		return __unsafe_forge_single(struct iovec *, (void *)err);
@@ -2245,7 +2247,7 @@ static __always_inline struct iovec *iov_err_ptr(long err)
 #define iov_err_ptr(err) ERR_PTR(err)
 #endif
 
-struct iovec *iovec_from_user(const struct iovec __user *uvec,
+__unsafe struct iovec *iovec_from_user(const struct iovec __user *uvec,
 		unsigned long nr_segs, unsigned long fast_segs,
 		struct iovec *fast_iov, bool compat)
 {
@@ -2283,7 +2285,7 @@ struct iovec *iovec_from_user(const struct iovec __user *uvec,
 /*
  * Single segment iovec supplied by the user, import it as ITER_UBUF.
  */
-static ssize_t __import_iovec_ubuf(int type, const struct iovec __user *uvec,
+__unsafe static ssize_t __import_iovec_ubuf(int type, const struct iovec __user *uvec,
 				   struct iovec **iovp, struct iov_iter *i,
 				   bool compat)
 {
@@ -2305,7 +2307,7 @@ static ssize_t __import_iovec_ubuf(int type, const struct iovec __user *uvec,
 	__unsafe { return i->count; }
 }
 
-ssize_t __import_iovec(int type, const struct iovec __user *uvec,
+__unsafe ssize_t __import_iovec(int type, const struct iovec __user *uvec,
 		 unsigned long nr_segs, unsigned int fast_segs,
 		 struct iovec **iovp, struct iov_iter *i, bool compat)
 {
@@ -2410,7 +2412,7 @@ ssize_t __import_iovec(int type, const struct iovec __user *uvec,
  *
  * Return: Negative error code on error, bytes imported on success
  */
-ssize_t import_iovec(int type, const struct iovec __user *uvec,
+__unsafe ssize_t import_iovec(int type, const struct iovec __user *uvec,
 		 unsigned long nr_segs, unsigned int fast_segs,
 		 struct iovec **iovp, struct iov_iter *i)
 {
@@ -2419,7 +2421,7 @@ ssize_t import_iovec(int type, const struct iovec __user *uvec,
 }
 EXPORT_SYMBOL(import_iovec);
 
-int import_ubuf(int rw, void __user *buf, size_t len, struct iov_iter *i)
+__unsafe int import_ubuf(int rw, void __user *buf, size_t len, struct iov_iter *i)
 {
 	if (len > MAX_RW_COUNT)
 		len = MAX_RW_COUNT;
@@ -2443,7 +2445,7 @@ EXPORT_SYMBOL_GPL(import_ubuf);
  *
  * Note: only works on ITER_IOVEC, ITER_BVEC, and ITER_KVEC
  */
-void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state)
+__unsafe void iov_iter_restore(struct iov_iter *i, struct iov_iter_state *state)
 {
 	if (WARN_ON_ONCE(!iov_iter_is_bvec(i) && !iter_is_iovec(i) &&
 			 !iter_is_ubuf(i) && !iov_iter_is_kvec(i) &&
@@ -2491,7 +2493,7 @@ EXPORT_SYMBOL_FOR_MODULES(iov_iter_restore, "vmw_vsock_virtio_transport_common")
  * Extract a list of contiguous pages from an ITER_FOLIOQ iterator.  This does
  * not get references on the pages, nor does it get a pin on them.
  */
-static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
+__unsafe static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
 					     struct page ***pages, size_t maxsize,
 					     unsigned int maxpages,
 					     iov_iter_extraction_t extraction_flags,
@@ -2571,7 +2573,7 @@ static ssize_t iov_iter_extract_folioq_pages(struct iov_iter *i,
  * Extract a list of contiguous pages from an ITER_XARRAY iterator.  This does not
  * get references on the pages, nor does it get a pin on them.
  */
-static ssize_t iov_iter_extract_xarray_pages(struct iov_iter *i,
+__unsafe static ssize_t iov_iter_extract_xarray_pages(struct iov_iter *i,
 					     struct page ***pages, size_t maxsize,
 					     unsigned int maxpages,
 					     iov_iter_extraction_t extraction_flags,
@@ -2681,7 +2683,7 @@ static ssize_t iov_iter_extract_xarray_pages(struct iov_iter *i,
  * Extract a list of virtually contiguous pages from an ITER_BVEC iterator.
  * This does not get references on the pages, nor does it get a pin on them.
  */
-static ssize_t iov_iter_extract_bvec_pages(struct iov_iter *i,
+__unsafe static ssize_t iov_iter_extract_bvec_pages(struct iov_iter *i,
 					   struct page ***pages, size_t maxsize,
 					   unsigned int maxpages,
 					   iov_iter_extraction_t extraction_flags,
@@ -2805,7 +2807,7 @@ static ssize_t iov_iter_extract_bvec_pages(struct iov_iter *i,
  * Extract a list of virtually contiguous pages from an ITER_KVEC iterator.
  * This does not get references on the pages, nor does it get a pin on them.
  */
-static ssize_t iov_iter_extract_kvec_pages(struct iov_iter *i,
+__unsafe static ssize_t iov_iter_extract_kvec_pages(struct iov_iter *i,
 					   struct page ***pages, size_t maxsize,
 					   unsigned int maxpages,
 					   iov_iter_extraction_t extraction_flags,
@@ -2927,7 +2929,7 @@ static ssize_t iov_iter_extract_kvec_pages(struct iov_iter *i,
  * the buffer; using a pin rather than a ref makes forces fork() to give the
  * child a copy of the page.
  */
-static ssize_t iov_iter_extract_user_pages(struct iov_iter *i,
+__unsafe static ssize_t iov_iter_extract_user_pages(struct iov_iter *i,
 					   struct page ***pages,
 					   size_t maxsize,
 					   unsigned int maxpages,
@@ -3010,7 +3012,7 @@ static ssize_t iov_iter_extract_user_pages(struct iov_iter *i,
  *
  * It may also return -ENOMEM and -EFAULT.
  */
-ssize_t iov_iter_extract_pages(struct iov_iter *i,
+__unsafe ssize_t iov_iter_extract_pages(struct iov_iter *i,
 			       struct page ***pages,
 			       size_t maxsize,
 			       unsigned int maxpages,
@@ -3045,7 +3047,7 @@ ssize_t iov_iter_extract_pages(struct iov_iter *i,
 }
 EXPORT_SYMBOL_GPL(iov_iter_extract_pages);
 
-static unsigned int get_contig_folio_len(struct page **pages,
+__unsafe static unsigned int get_contig_folio_len(struct page **pages,
 		unsigned int *num_pages, size_t left, size_t offset)
 {
 #ifdef __SAFE_C__
@@ -3128,7 +3130,7 @@ static unsigned int get_contig_folio_len(struct page **pages,
  * If @nr_vecs was non-zero on entry, the number of successfully extracted bytes
  * can be 0.
  */
-ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
+__unsafe ssize_t iov_iter_extract_bvecs(struct iov_iter *iter, struct bio_vec *bv,
 		size_t max_size, unsigned short *nr_vecs,
 		unsigned short max_vecs, unsigned mem_align_mask,
 		iov_iter_extraction_t extraction_flags)

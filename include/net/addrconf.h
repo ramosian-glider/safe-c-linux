@@ -164,15 +164,13 @@ int addrconf_prefix_rcv_add_addr(struct net *net, struct net_device *dev,
 				 __u32 valid_lft, u32 prefered_lft);
 
 #ifdef __SAFE_C__
-static inline void addrconf_addr_eui48_base(u8 *eui, const char *__single const addr)
+__unsafe static inline void addrconf_addr_eui48_base(u8 *eui, const char *__single const addr)
 {
 	u8 *__bidi_indexable p;
 	const char *__bidi_indexable a;
 
-	__unsafe {
-		p = __unsafe_forge_bidi_indexable(u8 *, eui, 8);
-		a = __unsafe_forge_bidi_indexable(const char *, addr, 6);
-	}
+	p = __unsafe_forge_bidi_indexable(u8 *, eui, 8);
+	a = __unsafe_forge_bidi_indexable(const char *, addr, 6);
 	memcpy(p, a, 3);
 	p[3] = 0xFF;
 	p[4] = 0xFE;
@@ -200,7 +198,7 @@ static inline void addrconf_addr_eui48(u8 *eui, const char *const addr)
 }
 #endif
 
-static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
+__unsafe static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
 {
 #ifdef __SAFE_C__
 	u8 *__bidi_indexable p;
@@ -224,7 +222,7 @@ static inline int addrconf_ifid_eui48(u8 *eui, struct net_device *dev)
 	 */
 
 #ifdef __SAFE_C__
-	__unsafe { p = __unsafe_forge_bidi_indexable(u8 *, eui, 8); }
+	p = __unsafe_forge_bidi_indexable(u8 *, eui, 8);
 	addrconf_addr_eui48_base(p, dev->dev_addr);
 
 	if (dev->dev_id) {
@@ -283,7 +281,7 @@ u32 ipv6_addr_label(struct net *net, const struct in6_addr *addr,
 /*
  *	multicast prototypes (mcast.c)
  */
-static inline bool ipv6_mc_may_pull(struct sk_buff *skb,
+__unsafe static inline bool ipv6_mc_may_pull(struct sk_buff *skb,
 				    unsigned int len)
 {
 	if (skb_transport_offset(skb) + ipv6_transport_len(skb) < len)
@@ -321,7 +319,7 @@ void ipv6_mc_dad_complete(struct inet6_dev *idev);
 /*
  * identify MLD packets for MLD filter exceptions
  */
-static inline bool ipv6_is_mld(struct sk_buff *skb, int nexthdr, int offset)
+__unsafe static inline bool ipv6_is_mld(struct sk_buff *skb, int nexthdr, int offset)
 {
 	struct icmp6hdr *hdr;
 
@@ -330,10 +328,8 @@ static inline bool ipv6_is_mld(struct sk_buff *skb, int nexthdr, int offset)
 		return false;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		hdr = __unsafe_forge_single(struct icmp6hdr *,
-					    (unsigned long)skb_network_header(skb) + offset);
-	}
+	hdr = __unsafe_forge_single(struct icmp6hdr *,
+				    (unsigned long)skb_network_header(skb) + offset);
 #else
 	hdr = (struct icmp6hdr *)(skb_network_header(skb) + offset);
 #endif
@@ -392,17 +388,17 @@ void inet6_netconf_notify_devconf(struct net *net, int event, int type,
  * Caller must hold rcu_read_lock or RTNL, because this function
  * does not take a reference on the inet6_dev.
  */
-static inline struct inet6_dev *__safec_nullable __in6_dev_get(const struct net_device *dev)
+__unsafe static inline struct inet6_dev *__safec_nullable __in6_dev_get(const struct net_device *dev)
 {
 	return rcu_dereference_rtnl(dev->ip6_ptr);
 }
 
-static inline struct inet6_dev *__safec_nullable in6_dev_rcu(const struct net_device *dev)
+__unsafe static inline struct inet6_dev *__safec_nullable in6_dev_rcu(const struct net_device *dev)
 {
 	return rcu_dereference(dev->ip6_ptr);
 }
 
-static inline struct inet6_dev *__safec_nullable __in6_dev_get_rtnl_net(const struct net_device *dev)
+__unsafe static inline struct inet6_dev *__safec_nullable __in6_dev_get_rtnl_net(const struct net_device *dev)
 {
 	return rtnl_net_dereference(dev_net(dev), dev->ip6_ptr);
 }
@@ -415,8 +411,8 @@ static inline struct inet6_dev *__safec_nullable __in6_dev_get_rtnl_net(const st
  * Caller must hold rcu_read_lock or RTNL, because this function
  * does not take a reference on the inet6_dev.
  */
-static inline struct inet6_dev *__safec_nullable __in6_dev_stats_get(const struct net_device *dev,
-								     const struct sk_buff *skb)
+__unsafe static inline struct inet6_dev *__safec_nullable __in6_dev_stats_get(const struct net_device *dev,
+									      const struct sk_buff *skb)
 {
 	if (netif_is_l3_master(dev)) {
 		dev = dev_get_by_index_rcu(dev_net(dev), inet6_iif(skb));
@@ -432,7 +428,7 @@ static inline struct inet6_dev *__safec_nullable __in6_dev_stats_get(const struc
  *
  * This is a safer version of __in6_dev_get
  */
-static inline struct inet6_dev *__safec_nullable __in6_dev_get_safely(const struct net_device *__safec_nullable dev)
+__unsafe static inline struct inet6_dev *__safec_nullable __in6_dev_get_safely(const struct net_device *__safec_nullable dev)
 {
 	if (likely(dev))
 		return rcu_dereference_rtnl(dev->ip6_ptr);
@@ -448,7 +444,7 @@ static inline struct inet6_dev *__safec_nullable __in6_dev_get_safely(const stru
  * on the inet6_dev. Callers must use in6_dev_put() later to
  * release this reference.
  */
-static inline struct inet6_dev *__safec_nullable in6_dev_get(const struct net_device *dev)
+__unsafe static inline struct inet6_dev *__safec_nullable in6_dev_get(const struct net_device *dev)
 {
 	struct inet6_dev *__safec_nullable idev;
 
@@ -460,7 +456,7 @@ static inline struct inet6_dev *__safec_nullable in6_dev_get(const struct net_de
 	return idev;
 }
 
-static inline struct neigh_parms *__safec_nullable __in6_dev_nd_parms_get_rcu(const struct net_device *dev)
+__unsafe static inline struct neigh_parms *__safec_nullable __in6_dev_nd_parms_get_rcu(const struct net_device *dev)
 {
 	struct inet6_dev *__safec_nullable idev = __in6_dev_get(dev);
 

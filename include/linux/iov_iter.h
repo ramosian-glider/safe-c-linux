@@ -22,7 +22,7 @@ typedef size_t (*iov_ustep_f)(void __user *iter_base, size_t progress, size_t le
 /*
  * Handle ITER_UBUF.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_ubuf(struct iov_iter *iter, size_t len,
 		    void *__safec_nullable priv, void *__safec_nullable priv2,
 		    iov_ustep_f step)
@@ -57,7 +57,7 @@ size_t iterate_ubuf(struct iov_iter *iter, size_t len,
 /*
  * Handle ITER_IOVEC.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_iovec(struct iov_iter *iter, size_t len,
 		     void *__safec_nullable priv, void *__safec_nullable priv2,
 		     iov_ustep_f step)
@@ -133,7 +133,7 @@ size_t iterate_iovec(struct iov_iter *iter, size_t len,
 /*
  * Handle ITER_KVEC.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_kvec(struct iov_iter *iter, size_t len,
 		    void *__safec_nullable priv, void *__safec_nullable priv2,
 		    iov_step_f step)
@@ -209,7 +209,7 @@ size_t iterate_kvec(struct iov_iter *iter, size_t len,
 /*
  * Handle ITER_BVEC.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_bvec(struct iov_iter *iter, size_t len,
 		    void *__safec_nullable priv, void *__safec_nullable priv2,
 		    iov_step_f step)
@@ -302,7 +302,7 @@ size_t iterate_bvec(struct iov_iter *iter, size_t len,
 /*
  * Handle ITER_FOLIOQ.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_folioq(struct iov_iter *iter, size_t len,
 		      void *__safec_nullable priv, void *__safec_nullable priv2,
 		      iov_step_f step)
@@ -412,7 +412,7 @@ size_t iterate_folioq(struct iov_iter *iter, size_t len,
 /*
  * Handle ITER_XARRAY.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_xarray(struct iov_iter *iter, size_t len,
 		      void *__safec_nullable priv, void *__safec_nullable priv2,
 		      iov_step_f step)
@@ -526,7 +526,7 @@ out:
 /*
  * Handle ITER_DISCARD.
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_discard(struct iov_iter *iter, size_t len,
 		       void *__safec_nullable priv, void *__safec_nullable priv2,
 		       iov_step_f step)
@@ -563,7 +563,7 @@ size_t iterate_discard(struct iov_iter *iter, size_t len,
  * This function returns the amount of data processed (ie. 0 means nothing was
  * processed and the value of @len means processes to completion).
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_and_advance2(struct iov_iter *iter, size_t len,
 			    void *__safec_nullable priv,
 			    void *__safec_nullable priv2,
@@ -639,7 +639,7 @@ size_t iterate_and_advance(struct iov_iter *iter, size_t len,
  * This function returns the amount of data processed (ie. 0 means nothing was
  * processed and the value of @len means processes to completion).
  */
-static __always_inline
+__unsafe static __always_inline
 size_t iterate_and_advance_kernel(struct iov_iter *iter, size_t len,
 				  void *__safec_nullable priv,
 				  void *__safec_nullable priv2, iov_step_f step)

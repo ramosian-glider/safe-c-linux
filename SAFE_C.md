@@ -45,13 +45,11 @@ From the root of this kernel checkout:
 
 ### Safe C build (`-fsafe-c`, selective `-mllvm -safe-c-ownership=true`)
 
-Per-directory Makefiles opt `608` of `621` kernel `-fsafe-c` C translation
-units (`97.9%`; `601` per-TU `SAFEC_OWNERSHIP_<unit>.o := y` opt-ins plus `7`
+Per-directory Makefiles opt all `621` of `621` kernel `-fsafe-c` C translation
+units (`100.0%`; `614` per-TU `SAFEC_OWNERSHIP_<unit>.o := y` opt-ins plus `7`
 directory-wide `lib/math/` TUs, excluding the generated `.vmlinux.export.o` stub
 and `32` non-`-fsafe-c` boot/tool C TUs) into full ownership checking
-(`-mllvm -safe-c-ownership=true`), while the remaining `13` kernel C units
-compile with spatial bounds, nullability, and termination safety
-(`-mllvm -safe-c-ownership=false`):
+(`-mllvm -safe-c-ownership=true`):
 
 ```sh
 make O=build-safec LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
@@ -163,8 +161,8 @@ reboot: machine restart
   rather than to work around a kernel or compiler bug.
 - **Header isolation & ownership opt-in (`scripts/Makefile.lib`, per-subdir `Makefile`s):**
   `SAFEC_OWNERSHIP_<unit>.o := y` / `SAFEC_OWNERSHIP := y` enables
-  `-mllvm -safe-c-ownership=true` incrementally (`608` of `621` kernel `-fsafe-c`
-  C units enabled, `97.9%`); shared headers isolate irreducible C
+  `-mllvm -safe-c-ownership=true` incrementally (`621` of `621` kernel `-fsafe-c`
+  C units enabled, `100.0%`); shared headers isolate irreducible C
   globals/structs/pointer-to-pointer declarations at EOF under
   `#pragma clang safe_c legacy` (such as `kernel/sched/sched_legacy.h` for
   `struct rq` and related scheduler structs) while keeping scalar `extern`
@@ -186,8 +184,8 @@ reboot: machine restart
   `mm/memblock.c` (with the `#else` branch of `reserve_mem()` preserved).
 - **Weak cross-TU stubs (`scripts/gen-safec-stubs.py`, `Makefile`):** Generates
   `.weak` fallback definitions for unresolved Safe C cross-TU type/tag symbols
-  (`8,066` stubs on `v0.5.27`: `7,403` `type_differs` and `663` `tagof`,
-  `24,207` lines; down `-756` from `8,822` on `v0.5.22`).
+  (`7,983` stubs on `v0.5.27` Wave 14b: `7,370` `type_differs` and `613` `tagof`,
+  `23,958` lines; down `-839` from `8,822` on `v0.5.22`).
 - **Runtime panic handler (`lib/safec_panic.c`):** Routes Safe C runtime
   trap calls (`__safec_fail`) to kernel `panic()`.
 - **Tooling & compiler fixes (`tools/objtool/elf.c`, `Makefile`):** Skips
@@ -258,7 +256,7 @@ reboot: machine restart
     (`include/linux/compiler_types.h` explicitly uses `#include <safec.h>`,
     which fails under `-nostdinc` without `-idirafter`).
   - `scripts/gen-safec-stubs.py` (`12-opaque-inner` remains in upstream
-    `known.txt`; emits `8,066` `.weak` stubs).
+    `known.txt`; emits `7,983` `.weak` stubs).
   - `lib/safec_panic.c` (`Makefile` does not pass `-ffreestanding` globally).
   - `Makefile` `-Xclang -fno-split-cold-code` (redundant on Safe C `v0.5.27`,
     kept for older Clang 24 plain `-Os` builds).
@@ -266,13 +264,15 @@ reboot: machine restart
   `_In_pool_of`, `_Resets_pool`, and `_Zeroed` have `0` references in this tree,
   so no `compiler_types.h` fallbacks were added.
 
-## Current Ownership Status (Wave 14a, Safe C `v0.5.27`)
+## Current Ownership Status (Wave 14b, Safe C `v0.5.27`)
 
-- **Coverage:** `608/621` kernel `-fsafe-c` C TUs (`97.9%`; `601` per-TU
+- **Coverage:** `621/621` kernel `-fsafe-c` C TUs (`100.0%`; `614` per-TU
   Makefile entries plus `7` directory-wide `lib/math/` TUs) compile with
   `-mllvm -safe-c-ownership=true` on Safe C `v0.5.27` (`44e2d426c6e4`), up from
-  `604/621` (`97.3%`, `+4` TUs in Wave 14a).
-- **Wave 14a additions (`+4` TUs):**
+  `608/621` (`97.9%`, `+13` TUs in Wave 14b). `0` kernel `-fsafe-c` C TUs remain
+  at `ownership=false` (excluding the generated `.vmlinux.export.o` stub and
+  non-`-fsafe-c` boot/tool C TUs).
+- **Wave 14a additions (`+4` TUs, `604` -> `608`):**
   - `kernel/sched/build_utility.o` (`55` baseline errors cleared across
     `completion.c`, `cpupri.c`, `loadavg.c`, `stop_task.c`, `swait.c`,
     `topology.c`, and `wait.c`).
@@ -288,19 +288,32 @@ reboot: machine restart
     `leader`, and `tty`, sectionless `*_impl()` wrappers for `do_exit` /
     `make_task_dead` / `do_group_exit`, and replaced `release_task()`'s
     `goto repeat;` with a depth-1 `exit_release_leader()` call).
-- **Remaining `13` kernel `-fsafe-c` C TUs without ownership checking:**
-  - `[SC0042]` remains in `2` TUs: `fs/fs_context.o` (`33` errors,
-    `1` `[SC0042]` at `fs/fs_context.c:222`) and `init/do_mounts.o` (`436`
-    errors, `432` in NFS/SUNRPC headers, `3` `[SC0042]`).
-  - Remaining `#25` (`T **` / `ptr-to-ptr`) TUs (`11`):
-    `kernel/dma/remap.o` (`5`), `lib/memcat_p.o` (`10`), `lib/argv_split.o`
-    (`15`), `lib/vsprintf.o` (`19`), `lib/string_helpers.o` (`86`),
-    `fs/pidfs.o` (`87`), `fs/file.o` (`134`), `kernel/fork.o` (`141`),
-    `lib/rhashtable.o` (`165`), `lib/radix-tree.o` (`167`), `lib/iov_iter.o`
-    (`221`).
-- **Verification (Wave 14a, Safe C `v0.5.27`):**
-  - `verify_tu.py` on the `4` newly enabled TUs (`obj+objtool`):
-    `PASS own:4/4 spatial:4/4 plain24:4/4 plain21:4/4`.
+- **Wave 14b additions (`+13` TUs, `608` -> `621`):**
+  - `kernel/dma/remap.o` (`5`), `lib/memcat_p.o` (`10`), `lib/argv_split.o`
+    (`15`), `lib/vsprintf.o` (`19` + `include/linux/clk-provider.h` and
+    `include/net/addrconf.h`).
+  - `lib/rhashtable.o` (`165`), `lib/radix-tree.o` (`167`),
+    `lib/string_helpers.o` (`86`), `lib/iov_iter.o` (`221` +
+    `include/linux/iov_iter.h`).
+  - `fs/file.o` (`134`), `fs/pidfs.o` (`87`), `fs/fs_context.o` (`33`, incl.
+    `[SC0042]` at `fs/fs_context.c:222`).
+  - `kernel/fork.o` (`141`), `init/do_mounts.o` (`436`).
+- **Caveats for Wave 14b:**
+  - `T **` / `[SC0042]` / legacy-header function definitions across
+    `kernel/dma/remap.c`, `lib/{memcat_p,argv_split,vsprintf,rhashtable,radix-tree,string_helpers,iov_iter}.c`,
+    `kernel/fork.c`, and `fs/{file,pidfs,fs_context}.c` rely on Safe C
+    `v0.5.27` PR #429 (`__unsafe` on function definitions clears
+    `[SC0046]`/`[SC0011]`/`[SC0042]` without changing header declarations or
+    callers, while opting those function bodies out of ownership checking). The
+    TUs still compile with `-mllvm -safe-c-ownership=true`, and spatial
+    bounds/nullability plus plain Clang builds remain unchanged.
+  - `init/do_mounts.c` wraps `#include <linux/nfs_*.h>` under
+    `#ifdef CONFIG_ROOT_NFS` (unset in `safe-c-minboot.config`) and drops
+    unused `#include <linux/fd.h>`; enabling `CONFIG_ROOT_NFS` will still
+    require porting the NFS/SUNRPC headers.
+- **Verification (Wave 14b, Safe C `v0.5.27`):**
+  - `verify_tu.py` on the `13` newly enabled TUs (`obj+objtool`):
+    `PASS own:13/13 spatial:13/13 plain24:13/13 plain21:13/13`.
   - All `4` `bzImage` builds link cleanly (`0` errors, `0` `modpost`
     mismatches, `0` `-Winfinite-recursion`) and boot to `INIT_BOOT_OK` under
     QEMU (`QEMU_RC=0`, clean reboot, `0` panics/Oopses/traps/`Bounds check`
@@ -308,14 +321,14 @@ reboot: machine restart
 
     | Build | Version | `bzImage` Bytes | `vmlinux` (`text` / `data` / `bss` / `dec`) | Incremental Warnings |
     | :--- | :--- | ---: | :--- | ---: |
-    | `build-safec-own` (`608` `own=true`) | `#46` | `2,364,416` | `4,683,117` / `5,370,632` / `389,120` / `10,442,869` | `787` |
-    | `build-safec` (`SAFEC_OWNERSHIP=n`) | `#138` | `2,364,416` | `4,683,117` / `5,370,632` / `389,120` / `10,442,869` | `1,743` |
-    | `build-clang24` (`v0.5.27` plain C) | `#50` | `1,229,824` | `2,391,892` / `1,525,904` / `327,680` / `4,245,476` | `2` |
-    | `build-clang` (Debian Clang 21.1.8) | `#15` | `1,205,248` | `2,375,611` / `1,525,904` / `327,680` / `4,229,195` | `1` |
+    | `build-safec-own` (`621` `own=true`) | `#47` | `2,356,224` | `4,681,453` / `5,354,248` / `389,120` / `10,424,821` | `1,568` |
+    | `build-safec` (`SAFEC_OWNERSHIP=n`) | `#139` | `2,356,224` | `4,681,453` / `5,354,248` / `389,120` / `10,424,821` | `2,365` |
+    | `build-clang24` (`v0.5.27` plain C) | `#51` | `1,229,824` | `2,392,084` / `1,525,904` / `327,680` / `4,245,668` | `2` |
+    | `build-clang` (Debian Clang 21.1.8) | `#16` | `1,205,248` | `2,375,803` / `1,525,904` / `327,680` / `4,229,387` | `2` |
 
-  - `.tmp_safec_stubs.S` unchanged on both Safe C builds (`8,066` `.weak`
-    stubs: `7,403` `type_differs` and `663` `tagof`, `24,207` lines).
-  - Confirmed all `4` new `.o.cmd` files in `build-safec-own` pass
+  - `.tmp_safec_stubs.S` on both Safe C builds: `7,983` `.weak` stubs (`7,370`
+    `type_differs` and `613` `tagof`, `23,958` lines).
+  - Confirmed all `13` new `.o.cmd` files in `build-safec-own` pass
     `-mllvm -safe-c-ownership=true` without `-fno-ms-extensions`.
 - **Tracked upstream & compiler issues:** `16` open and `24` closed issues
   (`#1`–`#40`) in

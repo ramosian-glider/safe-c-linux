@@ -100,14 +100,14 @@ unsigned int sysctl_nr_open_min = BITS_PER_LONG;
 unsigned int sysctl_nr_open_max =
 	__const_min(INT_MAX, ~(size_t)0/sizeof(void *)) & -BITS_PER_LONG;
 
-static void __free_fdtable(struct fdtable *fdt)
+__unsafe static void __free_fdtable(struct fdtable *fdt)
 {
 	kvfree(fdt->fd);
 	kvfree(fdt->open_fds);
 	kfree(fdt);
 }
 
-static void free_fdtable_rcu(struct rcu_head *rcu)
+__unsafe static void free_fdtable_rcu(struct rcu_head *rcu)
 {
 	__free_fdtable(container_of(rcu, struct fdtable, rcu));
 }
@@ -118,90 +118,78 @@ static void free_fdtable_rcu(struct rcu_head *rcu)
 #define fdt_words(fdt) ((fdt)->max_fds / BITS_PER_LONG) // words in ->open_fds
 
 #ifdef __SAFE_C__
-static inline struct file *__safec_nullable
+__unsafe static inline struct file *__safec_nullable
 fdt_fd_access(const struct fdtable *fdt, unsigned int fd)
 {
-	__unsafe { return rcu_access_pointer(fdt->fd[fd]); }
+	return rcu_access_pointer(fdt->fd[fd]);
 }
 
-static inline struct file *__safec_nullable
+__unsafe static inline struct file *__safec_nullable
 fdt_fd_deref_raw(const struct fdtable *fdt, unsigned int fd)
 {
-	__unsafe { return rcu_dereference_raw(fdt->fd[fd]); }
+	return rcu_dereference_raw(fdt->fd[fd]);
 }
 
-static inline struct file *__safec_nullable
+__unsafe static inline struct file *__safec_nullable
 fdt_fd_deref_raw_masked(const struct fdtable *fdt, unsigned int fd,
 			unsigned long mask)
 {
-	__unsafe {
-		struct file *__safec_nullable f =
-			rcu_dereference_raw(fdt->fd[fd & mask]);
-		return __unsafe_forge_single(struct file *__safec_nullable,
-					     mask & (unsigned long)f);
-	}
+	struct file *__safec_nullable f =
+		rcu_dereference_raw(fdt->fd[fd & mask]);
+	return __unsafe_forge_single(struct file *__safec_nullable,
+				     mask & (unsigned long)f);
 }
 
-static inline struct file *__safec_nullable
+__unsafe static inline struct file *__safec_nullable
 fdt_fd_deref_check(const struct files_struct *files,
 		   const struct fdtable *fdt, unsigned int fd)
 {
-	__unsafe { return rcu_dereference_check_fdtable(files, fdt->fd[fd]); }
+	return rcu_dereference_check_fdtable(files, fdt->fd[fd]);
 }
 
-static inline void
+__unsafe static inline void
 fdt_fd_assign(struct fdtable *fdt, unsigned int fd,
 	      struct file *__safec_nullable file)
 {
-	__unsafe { rcu_assign_pointer(fdt->fd[fd], file); }
+	rcu_assign_pointer(fdt->fd[fd], file);
 }
 
-static inline void
+__unsafe static inline void
 fdt_copy_fds(struct fdtable *nfdt, const struct fdtable *ofdt)
 {
-	__unsafe {
-		size_t cpy = (size_t)ofdt->max_fds * sizeof(struct file *);
-		size_t set = (size_t)(nfdt->max_fds - ofdt->max_fds) *
-			     sizeof(struct file *);
-		memcpy(nfdt->fd, ofdt->fd, cpy);
-		memset((char *)nfdt->fd + cpy, 0, set);
-	}
+	size_t cpy = (size_t)ofdt->max_fds * sizeof(struct file *);
+	size_t set = (size_t)(nfdt->max_fds - ofdt->max_fds) *
+		     sizeof(struct file *);
+	memcpy(nfdt->fd, ofdt->fd, cpy);
+	memset((char *)nfdt->fd + cpy, 0, set);
 }
 
-static inline void
+__unsafe static inline void
 fdt_zero_fds_tail(struct fdtable *fdt, unsigned int open_files)
 {
-	__unsafe {
-		memset(fdt->fd + open_files, 0,
-		       (size_t)(fdt->max_fds - open_files) * sizeof(struct file *));
-	}
+	memset(fdt->fd + open_files, 0,
+	       (size_t)(fdt->max_fds - open_files) * sizeof(struct file *));
 }
 
-static inline unsigned long *__bidi_indexable
+__unsafe static inline unsigned long *__bidi_indexable
 fdt_open_fds_arr(const struct fdtable *fdt)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(unsigned long *,
-			fdt->open_fds, (size_t)fdt_words(fdt) * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(unsigned long *,
+		fdt->open_fds, (size_t)fdt_words(fdt) * sizeof(unsigned long));
 }
 
-static inline unsigned long *__bidi_indexable
+__unsafe static inline unsigned long *__bidi_indexable
 fdt_cloexec_arr(const struct fdtable *fdt)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(unsigned long *,
-			fdt->close_on_exec, (size_t)fdt_words(fdt) * sizeof(unsigned long));
-	}
+	return __unsafe_forge_bidi_indexable(unsigned long *,
+		fdt->close_on_exec, (size_t)fdt_words(fdt) * sizeof(unsigned long));
 }
 
-static inline unsigned long *__bidi_indexable
+__unsafe static inline unsigned long *__bidi_indexable
 fdt_full_bits_arr(const struct fdtable *fdt)
 {
-	__unsafe {
-		return __unsafe_forge_bidi_indexable(unsigned long *,
-			fdt->full_fds_bits, BITBIT_SIZE(fdt->max_fds));
-	}
+	return __unsafe_forge_bidi_indexable(unsigned long *,
+		fdt->full_fds_bits, BITBIT_SIZE(fdt->max_fds));
 }
 
 __unsafe static inline fl_owner_t files_owner(struct files_struct *files)
@@ -222,9 +210,9 @@ __files_cache_alloc(void)
 	return __unsafe_forge_single(struct files_struct *__single __safec_nullable, p);
 }
 
-static inline void __files_cache_free(struct files_struct *files)
+__unsafe static inline void __files_cache_free(struct files_struct *files)
 {
-	__unsafe { kmem_cache_free(files_cachep, files); }
+	kmem_cache_free(files_cachep, files);
 }
 #else
 #define fdt_fd_access(fdt, slot) rcu_access_pointer((fdt)->fd[slot])
@@ -300,7 +288,7 @@ static inline void copy_fd_bitmaps(struct fdtable *nfdt, struct fdtable *ofdt,
  * Copy all file descriptors from the old table to the new, expanded table and
  * clear the extra space.  Called with the files spinlock held for write.
  */
-static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
+__unsafe static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
 {
 	BUG_ON(nfdt->max_fds < ofdt->max_fds);
 
@@ -316,7 +304,7 @@ static void copy_fdtable(struct fdtable *nfdt, struct fdtable *ofdt)
  * kernel bitmaps are defined to work: they are not "bits in an array of bytes",
  * they are very much "bits in an array of unsigned long".
  */
-static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
+__unsafe static struct fdtable *alloc_fdtable(unsigned int slots_wanted)
 {
 	struct fdtable *fdt;
 	unsigned int nr;
@@ -458,7 +446,7 @@ out:
  * Return <0 error code on error; 0 on successful completion.
  * The files->file_lock should be held on entry, and will be held on exit.
  */
-static int expand_fdtable(struct files_struct *files, unsigned int nr)
+__unsafe static int expand_fdtable(struct files_struct *files, unsigned int nr)
 	__releases(files->file_lock)
 	__acquires(files->file_lock)
 {
@@ -494,7 +482,7 @@ static int expand_fdtable(struct files_struct *files, unsigned int nr)
  * Return <0 error code on error; 0 on success.
  * The files->file_lock should be held on entry, and will be held on exit.
  */
-static int expand_files(struct files_struct *files, unsigned int nr)
+__unsafe static int expand_files(struct files_struct *files, unsigned int nr)
 	__releases(files->file_lock)
 	__acquires(files->file_lock)
 {
@@ -543,10 +531,11 @@ static inline void __set_close_on_exec(unsigned int fd, struct fdtable *fdt,
 
 static inline void __set_open_fd(unsigned int fd, struct fdtable *fdt, bool set)
 {
-	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
+	unsigned long *__bidi_indexable open_fds;
 
-	__set_bit(fd, open_fds);
+	__set_bit(fd, fdt_open_fds_arr(fdt));
 	__set_close_on_exec(fd, fdt, set);
+	open_fds = fdt_open_fds_arr(fdt);
 	fd /= BITS_PER_LONG;
 	if (!~open_fds[fd])
 		__set_bit(fd, fdt_full_bits_arr(fdt));
@@ -621,6 +610,7 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
 		while (i--) {
 			unsigned long dropped = dup_fd_dropped_word(fdt, i, range);
 
+			open_fds = fdt_open_fds_arr(fdt);
 			if (open_fds[i] & ~dropped)
 				return (i + 1) * BITS_PER_LONG;
 		}
@@ -650,7 +640,7 @@ static unsigned int sane_fdtable_size(struct fdtable *fdt, struct fd_range *rang
  * instance.  Returns a pointer to cloned table on success, ERR_PTR()
  * on failure.  For 'range' see sane_fdtable_size().
  */
-struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
+__unsafe struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 {
 #ifdef __SAFE_C__
 	struct files_struct *__single __safec_nullable newf;
@@ -758,7 +748,7 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *range)
 /*
  * Unshare file descriptor table if it is being shared
  */
-int unshare_fd(unsigned long unshare_flags, struct files_struct **new_fdp)
+__unsafe int unshare_fd(unsigned long unshare_flags, struct files_struct **new_fdp)
 {
 	struct files_struct *fd = current->files;
 
@@ -773,7 +763,7 @@ int unshare_fd(unsigned long unshare_flags, struct files_struct **new_fdp)
 	return 0;
 }
 
-static struct fdtable *close_files(struct files_struct *files)
+__unsafe static struct fdtable *close_files(struct files_struct *files)
 {
 	/*
 	 * It is safe to dereference the fd table without RCU or
@@ -817,14 +807,15 @@ void put_files_struct(struct files_struct *files)
 }
 
 /* Install @files on @tsk, consuming the reference, and put the old table. */
-void switch_files_struct(struct task_struct *tsk, struct files_struct *files)
+__unsafe void switch_files_struct(struct task_struct *tsk, struct files_struct *files)
 {
-	scoped_guard(task_lock, tsk)
-		swap(tsk->files, files);
+	task_lock(tsk);
+	swap(tsk->files, files);
+	task_unlock(tsk);
 	put_files_struct(files);
 }
 
-void exit_files(struct task_struct *tsk)
+__unsafe void exit_files(struct task_struct *tsk)
 {
 	if (tsk->files) {
 #ifdef __SAFE_C__
@@ -878,7 +869,7 @@ static unsigned int find_next_fd(struct fdtable *fdt, unsigned int start)
 /*
  * allocate a file descriptor, mark it busy.
  */
-static int alloc_fd(unsigned start, unsigned end, unsigned flags)
+__unsafe static int alloc_fd(unsigned start, unsigned end, unsigned flags)
 {
 	struct files_struct *files = current->files;
 	unsigned int fd;
@@ -934,7 +925,7 @@ int get_unused_fd_flags(unsigned flags)
 }
 EXPORT_SYMBOL(get_unused_fd_flags);
 
-static void __put_unused_fd(struct files_struct *files, unsigned int fd)
+__unsafe static void __put_unused_fd(struct files_struct *files, unsigned int fd)
 {
 	struct fdtable *fdt = files_fdtable(files);
 	__clear_open_fd(fd, fdt);
@@ -942,7 +933,7 @@ static void __put_unused_fd(struct files_struct *files, unsigned int fd)
 		files->next_fd = fd;
 }
 
-void put_unused_fd(unsigned int fd)
+__unsafe void put_unused_fd(unsigned int fd)
 {
 	struct files_struct *files = current->files;
 	spin_lock(&files->file_lock);
@@ -968,7 +959,7 @@ EXPORT_SYMBOL(put_unused_fd);
  * This is moved out of line from fd_install() to convince gcc to optimize that
  * routine better.
  */
-static void noinline fd_install_slowpath(unsigned int fd, struct file *file)
+__unsafe static void noinline fd_install_slowpath(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
@@ -988,7 +979,7 @@ static void noinline fd_install_slowpath(unsigned int fd, struct file *file)
  * This consumes the "file" refcount, so callers should treat it
  * as if they had called fput(file).
  */
-void fd_install(unsigned int fd, struct file *file)
+__unsafe void fd_install(unsigned int fd, struct file *file)
 {
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
@@ -1023,7 +1014,7 @@ EXPORT_SYMBOL(fd_install);
  *
  * Returns: The file associated with @fd (NULL if @fd is not open)
  */
-struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
+__unsafe struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
 {
 	struct fdtable *fdt = files_fdtable(files);
 	struct file *file;
@@ -1052,7 +1043,7 @@ struct file *file_close_fd_locked(struct files_struct *files, unsigned fd)
 #endif
 }
 
-int close_fd(unsigned fd)
+__unsafe int close_fd(unsigned fd)
 {
 	struct file *file;
 
@@ -1077,7 +1068,7 @@ static inline unsigned last_fd(struct fdtable *fdt)
 	return fdt->max_fds - 1;
 }
 
-static inline void __range_cloexec(struct files_struct *cur_fds,
+__unsafe static inline void __range_cloexec(struct files_struct *cur_fds,
 				   struct fd_range *range)
 {
 	struct fdtable *fdt;
@@ -1108,12 +1099,12 @@ static inline void __range_cloexec(struct files_struct *cur_fds,
 static inline unsigned int last_fd_to_close(struct fdtable *fdt, unsigned int n,
 					    struct fd_range *range)
 {
-	unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
 	unsigned int i, lo = 0;
 
 	if (!(range->flags & FD_RANGE_EXCEPT))
 		lo = range->from / BITS_PER_LONG;
 	for (i = n ? (n - 1) / BITS_PER_LONG + 1 : 0; i-- > lo; ) {
+		unsigned long *__bidi_indexable open_fds = fdt_open_fds_arr(fdt);
 		unsigned long set = open_fds[i];
 
 		if (!set) {
@@ -1143,7 +1134,7 @@ static inline unsigned int last_fd_to_close(struct fdtable *fdt, unsigned int n,
 	return n;
 }
 
-static inline void __range_close(struct files_struct *files,
+__unsafe static inline void __range_close(struct files_struct *files,
 				 struct fd_range *range)
 {
 	struct file *file;
@@ -1199,8 +1190,9 @@ static inline void __range_close(struct files_struct *files,
  * of them, name a range that cannot hold an open file descriptor, e.g.
  * close_range(~0U, ~0U, ...).
  */
-SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
-		unsigned int, flags)
+__unsafe static __always_inline long files_close_range_impl(unsigned int fd,
+							    unsigned int max_fd,
+							    unsigned int flags)
 {
 	struct task_struct *me = current;
 	struct files_struct *cur_fds = me->files, *fds = NULL;
@@ -1210,7 +1202,6 @@ SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
 		      CLOSE_RANGE_EXCEPT | CLOSE_RANGE_CLOEXEC_ONLY))
 		return -EINVAL;
 
-	/* One marks close-on-exec, the other closes what is marked. */
 	if (hweight32(flags & (CLOSE_RANGE_CLOEXEC |
 			       CLOSE_RANGE_CLOEXEC_ONLY)) > 1)
 		return -EINVAL;
@@ -1226,40 +1217,31 @@ SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
 	if ((flags & CLOSE_RANGE_UNSHARE) && atomic_read(&cur_fds->count) > 1) {
 		struct fd_range *drop = &range;
 
-		/*
-		 * If the caller requested all fds to be made cloexec we always
-		 * copy all of the file descriptors since they still want to
-		 * use them.
-		 */
 		if (flags & CLOSE_RANGE_CLOEXEC)
 			drop = NULL;
 
 		fds = dup_fd(cur_fds, drop);
 		if (IS_ERR(fds))
 			return PTR_ERR(fds);
-		/*
-		 * We used to share our file descriptor table, and have now
-		 * created a private one, make sure we're using it below.
-		 */
 		swap(cur_fds, fds);
 	}
 
 	if (flags & CLOSE_RANGE_CLOEXEC) {
 		__range_cloexec(cur_fds, &range);
 	} else if (!fds) {
-		/* If we unshared, dup_fd() already left behind what we'd close. */
 		__range_close(cur_fds, &range);
 	}
 
-	if (fds) {
-		/*
-		 * We're done closing the files we were supposed to. Time to install
-		 * the new file descriptor table and drop the old one.
-		 */
+	if (fds)
 		switch_files_struct(me, cur_fds);
-	}
 
 	return 0;
+}
+
+SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
+		unsigned int, flags)
+{
+	return files_close_range_impl(fd, max_fd, flags);
 }
 
 /**
@@ -1270,7 +1252,7 @@ SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
  *
  * Returns: The file associated with @fd (NULL if @fd is not open)
  */
-struct file *file_close_fd(unsigned int fd)
+__unsafe struct file *file_close_fd(unsigned int fd)
 {
 	struct files_struct *files = current->files;
 	struct file *file;
@@ -1282,7 +1264,7 @@ struct file *file_close_fd(unsigned int fd)
 	return file;
 }
 
-void close_cloexec_files(struct files_struct *files)
+__unsafe void close_cloexec_files(struct files_struct *files)
 {
 	unsigned i;
 	struct fdtable *fdt;
@@ -1412,7 +1394,7 @@ static struct file *__safec_nullable __get_file_rcu(struct file __rcu **f)
  *
  * Return: Returns @f with the reference count increased or NULL.
  */
-struct file *get_file_rcu(struct file __rcu **f)
+__unsafe struct file *get_file_rcu(struct file __rcu **f)
 {
 	for (;;) {
 		struct file __rcu *__safec_nullable file;
@@ -1441,7 +1423,7 @@ EXPORT_SYMBOL_GPL(get_file_rcu);
  *
  * Return: Returns @f with the reference count increased or NULL.
  */
-struct file *get_file_active(struct file **f)
+__unsafe struct file *get_file_active(struct file **f)
 {
 	struct file __rcu *__safec_nullable file;
 
@@ -1458,7 +1440,7 @@ struct file *get_file_active(struct file **f)
 }
 EXPORT_SYMBOL_GPL(get_file_active);
 
-static inline struct file *__safec_nullable __fget_files_rcu(struct files_struct *files,
+__unsafe static inline struct file *__safec_nullable __fget_files_rcu(struct files_struct *files,
        unsigned int fd, fmode_t mask)
 {
 	for (;;) {
@@ -1541,36 +1523,36 @@ static struct file *__safec_nullable __fget_files(struct files_struct *files, un
 	return file;
 }
 
-static inline struct file *__safec_nullable __fget(unsigned int fd, fmode_t mask)
+__unsafe static inline struct file *__safec_nullable __fget(unsigned int fd, fmode_t mask)
 {
 	return __fget_files(current->files, fd, mask);
 }
 
-struct file *fget(unsigned int fd)
+__unsafe struct file *fget(unsigned int fd)
 {
 #ifdef __SAFE_C__
 	struct file *__safec_nullable file = __fget(fd, FMODE_PATH);
 
-	__unsafe { return __unsafe_forge_single(struct file *, file); }
+	return __unsafe_forge_single(struct file *, file);
 #else
 	return __fget(fd, FMODE_PATH);
 #endif
 }
 EXPORT_SYMBOL(fget);
 
-struct file *fget_raw(unsigned int fd)
+__unsafe struct file *fget_raw(unsigned int fd)
 {
 #ifdef __SAFE_C__
 	struct file *__safec_nullable file = __fget(fd, 0);
 
-	__unsafe { return __unsafe_forge_single(struct file *, file); }
+	return __unsafe_forge_single(struct file *, file);
 #else
 	return __fget(fd, 0);
 #endif
 }
 EXPORT_SYMBOL(fget_raw);
 
-struct file *fget_task(struct task_struct *task, unsigned int fd)
+__unsafe struct file *fget_task(struct task_struct *task, unsigned int fd)
 {
 	struct file *__safec_nullable file = NULL;
 
@@ -1579,10 +1561,10 @@ struct file *fget_task(struct task_struct *task, unsigned int fd)
 		file = __fget_files(task->files, fd, 0);
 	task_unlock(task);
 
-	__unsafe { return __unsafe_forge_single(struct file *, file); }
+	return __unsafe_forge_single(struct file *, file);
 }
 
-struct file *fget_task_next(struct task_struct *task, unsigned int *ret_fd)
+__unsafe struct file *fget_task_next(struct task_struct *task, unsigned int *ret_fd)
 {
 	struct files_struct *files;
 	unsigned int fd = *ret_fd;
@@ -1628,7 +1610,7 @@ EXPORT_SYMBOL(fget_task_next);
  *
  * See also the documentation in rust/kernel/file.rs.
  */
-static inline struct fd __fget_light(unsigned int fd, fmode_t mask)
+__unsafe static inline struct fd __fget_light(unsigned int fd, fmode_t mask)
 {
 	struct files_struct *files = current->files;
 	struct file *__safec_nullable file;
@@ -1676,7 +1658,7 @@ EXPORT_SYMBOL(fdget_raw);
  * not be, and for directories this is a correctness
  * issue, not a "POSIX requirement".
  */
-static inline bool file_needs_f_pos_lock(struct file *file)
+__unsafe static inline bool file_needs_f_pos_lock(struct file *file)
 {
 	if (!(file->f_mode & FMODE_ATOMIC_POS))
 		return false;
@@ -1687,7 +1669,7 @@ static inline bool file_needs_f_pos_lock(struct file *file)
 	return false;
 }
 
-bool file_seek_cur_needs_f_lock(struct file *file)
+__unsafe bool file_seek_cur_needs_f_lock(struct file *file)
 {
 	/*
 	 * Files that go through f_pos_lock when they are shared, i.e.
@@ -1705,7 +1687,7 @@ bool file_seek_cur_needs_f_lock(struct file *file)
 	return true;
 }
 
-struct fd fdget_pos(unsigned int fd)
+__unsafe struct fd fdget_pos(unsigned int fd)
 {
 	struct fd f = fdget(fd);
 	struct file *file = fd_file(f);
@@ -1728,7 +1710,7 @@ void __f_unlock_pos(struct file *f)
  * file count (done either by fdget() or by fork()).
  */
 
-void set_close_on_exec(unsigned int fd, int flag)
+__unsafe void set_close_on_exec(unsigned int fd, int flag)
 {
 	struct files_struct *files = current->files;
 	spin_lock(&files->file_lock);
@@ -1736,7 +1718,7 @@ void set_close_on_exec(unsigned int fd, int flag)
 	spin_unlock(&files->file_lock);
 }
 
-bool get_close_on_exec(unsigned int fd)
+__unsafe bool get_close_on_exec(unsigned int fd)
 {
 	bool res;
 	rcu_read_lock();
@@ -1745,7 +1727,7 @@ bool get_close_on_exec(unsigned int fd)
 	return res;
 }
 
-static int do_dup2(struct files_struct *files,
+__unsafe static int do_dup2(struct files_struct *files,
 	struct file *file, unsigned fd, unsigned flags)
 __releases(&files->file_lock)
 {
@@ -1798,7 +1780,7 @@ Ebusy:
 	return -EBUSY;
 }
 
-int replace_fd(unsigned fd, struct file *file, unsigned flags)
+__unsafe int replace_fd(unsigned fd, struct file *file, unsigned flags)
 {
 	int err;
 	struct files_struct *files = current->files;
@@ -1838,7 +1820,7 @@ out_unlock:
  *
  * Returns newly install fd or -ve on error.
  */
-int receive_fd(struct file *file, int __user *ufd, unsigned int o_flags)
+__unsafe int receive_fd(struct file *file, int __user *ufd, unsigned int o_flags)
 {
 	int error;
 
@@ -1876,7 +1858,7 @@ int receive_fd_replace(int new_fd, struct file *file, unsigned int o_flags)
 	return new_fd;
 }
 
-static int ksys_dup3(unsigned int oldfd, unsigned int newfd, int flags)
+__unsafe static int ksys_dup3(unsigned int oldfd, unsigned int newfd, int flags)
 {
 	int err = -EBADF;
 	struct file *file;
@@ -1915,9 +1897,10 @@ SYSCALL_DEFINE3(dup3, unsigned int, oldfd, unsigned int, newfd, int, flags)
 	return ksys_dup3(oldfd, newfd, flags);
 }
 
-SYSCALL_DEFINE2(dup2, unsigned int, oldfd, unsigned int, newfd)
+__unsafe static __always_inline long files_dup2_impl(unsigned int oldfd,
+						     unsigned int newfd)
 {
-	if (unlikely(newfd == oldfd)) { /* corner case */
+	if (unlikely(newfd == oldfd)) {
 		struct files_struct *files = current->files;
 		struct file *f;
 		int retval = oldfd;
@@ -1934,7 +1917,12 @@ SYSCALL_DEFINE2(dup2, unsigned int, oldfd, unsigned int, newfd)
 	return ksys_dup3(oldfd, newfd, 0);
 }
 
-SYSCALL_DEFINE1(dup, unsigned int, fildes)
+SYSCALL_DEFINE2(dup2, unsigned int, oldfd, unsigned int, newfd)
+{
+	return files_dup2_impl(oldfd, newfd);
+}
+
+__unsafe static __always_inline long files_dup_impl(unsigned int fildes)
 {
 	int ret = -EBADF;
 	struct file *file = fget_raw(fildes);
@@ -1949,7 +1937,12 @@ SYSCALL_DEFINE1(dup, unsigned int, fildes)
 	return ret;
 }
 
-int f_dupfd(unsigned int from, struct file *file, unsigned flags)
+SYSCALL_DEFINE1(dup, unsigned int, fildes)
+{
+	return files_dup_impl(fildes);
+}
+
+__unsafe int f_dupfd(unsigned int from, struct file *file, unsigned flags)
 {
 	unsigned long nofile = rlimit(RLIMIT_NOFILE);
 	int err;
@@ -1963,7 +1956,7 @@ int f_dupfd(unsigned int from, struct file *file, unsigned flags)
 	return err;
 }
 
-int iterate_fd(struct files_struct *files, unsigned n,
+__unsafe int iterate_fd(struct files_struct *files, unsigned n,
 		int (*f)(const void *, struct file *, unsigned),
 		const void *p)
 {

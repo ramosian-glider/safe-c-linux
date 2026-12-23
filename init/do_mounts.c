@@ -2,7 +2,6 @@
 #include <linux/module.h>
 #include <linux/sched.h>
 #include <linux/ctype.h>
-#include <linux/fd.h>
 #include <linux/tty.h>
 #include <linux/suspend.h>
 #include <linux/root_dev.h>
@@ -20,9 +19,11 @@
 #include <linux/shmem_fs.h>
 #include <linux/ktime.h>
 
+#ifdef CONFIG_ROOT_NFS
 #include <linux/nfs_fs.h>
 #include <linux/nfs_fs_sb.h>
 #include <linux/nfs_mount.h>
+#endif
 #include <linux/raid/detect.h>
 #include <uapi/linux/mount.h>
 
@@ -64,6 +65,29 @@ __safec_init_mount_null(const char *__null_terminated dev_name,
 			unsigned long flags)
 {
 	return init_mount(dev_name, dir_name, type, flags, NULL);
+}
+
+__unsafe static __always_inline void __safec_log_mounted_root(void)
+{
+	struct super_block *s = current->fs->pwd.dentry->d_sb;
+	const char *__null_terminated ro_str = sb_rdonly(s) ? " readonly" : "";
+
+	ROOT_DEV = s->s_dev;
+	printk(KERN_INFO
+	       "VFS: Mounted root (%s filesystem)%s on device %u:%u.\n",
+	       s->s_type->name, ro_str, MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
+}
+
+__unsafe static __always_inline void
+__safec_put_filesystem_c(const struct file_system_type *fs)
+{
+	put_filesystem((struct file_system_type *)fs);
+}
+
+__unsafe static __always_inline void
+__safec_kfree_owned(void *_Owned __safec_nullable p)
+{
+	kfree(p);
 }
 #endif
 
@@ -221,7 +245,9 @@ static int __init do_mount_root(const char *__null_terminated name,
 				const int flags,
 				const void *__safec_nullable data)
 {
+#ifndef __SAFE_C__
 	struct super_block *s;
+#endif
 	char *_Owned __safec_nullable data_page = NULL;
 	int ret;
 
@@ -256,6 +282,9 @@ static int __init do_mount_root(const char *__null_terminated name,
 		goto out;
 
 	init_chdir("/root");
+#ifdef __SAFE_C__
+	__safec_log_mounted_root();
+#else
 	s = current->fs->pwd.dentry->d_sb;
 	ROOT_DEV = s->s_dev;
 	{
@@ -266,16 +295,22 @@ static int __init do_mount_root(const char *__null_terminated name,
 		       ro_str,
 		       MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
 	}
+#endif
 
 out:
 	if (data_page)
+#ifdef __SAFE_C__
+		__safec_kfree_owned(data_page);
+#else
 		kfree(data_page);
+#endif
 	return ret;
 }
 
-void __init mount_root_generic(char *name, char *pretty_name, int flags)
-{
 #ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_mount_root_generic_impl(char *name, char *pretty_name, int flags)
+{
 	char *__bidi_indexable _Owned __safec_nullable fs_names =
 		kmalloc(PAGE_SIZE, GFP_KERNEL);
 	const char *__null_terminated name_nt;
@@ -362,6 +397,13 @@ retry:
 	panic("VFS: Unable to mount root fs on \"%s\" or %s", pretty_nt, b);
 out:
 	kfree(fs_names);
+}
+#endif
+
+void __init mount_root_generic(char *name, char *pretty_name, int flags)
+{
+#ifdef __SAFE_C__
+	__safec_mount_root_generic_impl(name, pretty_name, flags);
 #else
 	char *fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	char *p;
@@ -520,7 +562,11 @@ static bool __init fs_is_nodev(const char *__null_terminated fstype)
 
 	if (fs) {
 		ret = !(fs->fs_flags & FS_REQUIRES_DEV);
+#ifdef __SAFE_C__
+		__safec_put_filesystem_c(fs);
+#else
 		put_filesystem(fs);
+#endif
 	}
 
 	return ret;
@@ -557,7 +603,7 @@ static int __init mount_nodev_root(char *root_device_name)
 		off += step;
 	}
 
-	kfree(fs_names);
+	__safec_kfree_owned(fs_names);
 	return err;
 #else
 	char *fs_names, *fstype;

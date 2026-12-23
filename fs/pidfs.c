@@ -34,16 +34,76 @@
 
 #define PIDFS_PID_DEAD ERR_PTR(-ESRCH)
 
-static struct kmem_cache *__safec_nullable pidfs_attr_cachep __ro_after_init;
+__unsafe static struct kmem_cache *__safec_nullable pidfs_attr_cachep __ro_after_init;
 
-static struct path pidfs_root_path = {};
+__unsafe static struct path pidfs_root_path = {};
 
-static struct simple_xattr_cache pidfs_xa_cache;
+__unsafe static struct simple_xattr_cache pidfs_xa_cache;
 
-void pidfs_get_root(struct path *path)
+__unsafe static __always_inline struct pidfs_attr *__safec_nullable
+pidfs_pid_attr(const struct pid *pid)
+{
+	return pid->attr;
+}
+
+__unsafe static __always_inline struct pidfs_attr *__safec_nullable
+pidfs_read_attr(const struct pid *pid)
+{
+	return READ_ONCE(pid->attr);
+}
+
+__unsafe static __always_inline struct dentry *
+pidfs_dentry_err(long err)
+{
+	return __unsafe_forge_single(struct dentry *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+pidfs_dentry_null(void)
+{
+	return 0;
+}
+
+__unsafe static __always_inline struct file *
+pidfs_file_err(long err)
+{
+	return __unsafe_forge_single(struct file *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline struct pid *
+pidfs_pid_err(long err)
+{
+	return __unsafe_forge_single(struct pid *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline struct pidfs_attr *__safec_nullable __single
+pidfs_alloc_attr(gfp_t gfp)
+{
+	return kmem_cache_zalloc(pidfs_attr_cachep, gfp);
+}
+
+__unsafe static __always_inline void
+pidfs_set_attr_dead(struct pid *pid)
+{
+	pid->attr = PIDFS_PID_DEAD;
+}
+
+__unsafe static __always_inline void
+pidfs_set_attr(struct pid *pid, struct pidfs_attr *__single attr)
+{
+	pid->attr = attr;
+}
+
+__unsafe static __always_inline void
+pidfs_get_root_impl(struct path *path)
 {
 	*path = pidfs_root_path;
 	path_get(path);
+}
+
+void pidfs_get_root(struct path *path)
+{
+	pidfs_get_root_impl(path);
 }
 
 enum pidfs_attr_mask_bits {
@@ -62,7 +122,7 @@ struct pidfs_anon_attr {
 	__u32 coredump_code;
 };
 
-static struct rhashtable pidfs_ino_ht;
+__unsafe static struct rhashtable pidfs_ino_ht;
 
 static const struct rhashtable_params pidfs_ino_ht_params = {
 	.key_offset		= offsetof(struct pid, ino),
@@ -152,9 +212,14 @@ static inline u32 pidfs_gen(u64 ino)
 	return 0;
 }
 
-DEFINE_COOKIE(pidfs_ino_cookie);
+static DEFINE_PER_CPU(struct pcpu_gen_cookie, __pidfs_ino_cookie);
+__unsafe static struct gen_cookie pidfs_ino_cookie = {
+	.local		= &__pidfs_ino_cookie,
+	.forward_last	= ATOMIC64_INIT(0),
+	.reverse_last	= ATOMIC64_INIT(0),
+};
 
-static u64 pidfs_alloc_ino(void)
+__unsafe static __always_inline u64 pidfs_alloc_ino(void)
 {
 	u64 ino;
 
@@ -201,46 +266,29 @@ void pidfs_remove_pid(struct pid *pid)
 				       pidfs_ino_ht_params);
 }
 
-static LLIST_HEAD(pidfs_free_list);
+__unsafe static LLIST_HEAD(pidfs_free_list);
 
-static void pidfs_free_attr_work(struct work_struct *work)
+__unsafe static void pidfs_free_attr_work(struct work_struct *work)
 {
 	struct pidfs_attr *attr, *next;
 	struct llist_node *head;
 
 	head = llist_del_all(&pidfs_free_list);
 	llist_for_each_entry_safe(attr, next, head, pidfs_llist) {
-#ifdef __SAFE_C__
-		__unsafe {
-			simple_xattrs_free(&pidfs_xa_cache, &attr->xattrs, 0);
-		}
-#else
 		simple_xattrs_free(&pidfs_xa_cache, &attr->xattrs, NULL);
-#endif
 		kfree(attr);
 	}
 }
 
-static DECLARE_WORK(pidfs_free_work, pidfs_free_attr_work);
+__unsafe static DECLARE_WORK(pidfs_free_work, pidfs_free_attr_work);
 
-void pidfs_free_pid(struct pid *pid)
+__unsafe static __always_inline void pidfs_free_pid_impl(struct pid *pid)
 {
 	struct pidfs_attr *__safec_nullable attr = pid->attr;
 
-	/*
-	 * Any dentry must've been wiped from the pid by now.
-	 * Otherwise there's a reference count bug.
-	 */
 	VFS_WARN_ON_ONCE(pid->stashed);
-
-	/*
-	 * This if an error occurred during e.g., task creation that
-	 * causes us to never go through the exit path.
-	 */
 	if (unlikely(!attr))
 		return;
-
-	/* This never had a pidfd created. */
 	if (IS_ERR(attr))
 		return;
 
@@ -248,6 +296,11 @@ void pidfs_free_pid(struct pid *pid)
 		kfree(attr);
 	else if (llist_add(&attr->pidfs_llist, &pidfs_free_list))
 		schedule_work(&pidfs_free_work);
+}
+
+void pidfs_free_pid(struct pid *pid)
+{
+	pidfs_free_pid_impl(pid);
 }
 
 #ifdef CONFIG_PROC_FS
@@ -286,7 +339,7 @@ void pidfs_free_pid(struct pid *pid)
  * - read /proc/self/fdinfo/<pidfd> and observe that both Pid and NSpid
  *   have exactly one entry, which is 0
  */
-static void pidfd_show_fdinfo(struct seq_file *m, struct file *f)
+__unsafe static void pidfd_show_fdinfo(struct seq_file *m, struct file *f)
 {
 	struct pid *pid = pidfd_pid(f);
 	struct pid_namespace *ns;
@@ -332,42 +385,47 @@ static void pidfd_show_fdinfo(struct seq_file *m, struct file *f)
 /*
  * Poll support for process exit notification.
  */
+__unsafe static __always_inline void
+pidfs_poll_wait(struct file *file, struct poll_table_struct *pts)
+{
+	poll_wait(file, &pidfd_pid(file)->wait_pidfd, pts);
+}
+
 static __poll_t pidfd_poll(struct file *file, struct poll_table_struct *pts)
 {
 	struct pid *pid = pidfd_pid(file);
 	struct task_struct *task;
 	__poll_t poll_flags = 0;
 
-	poll_wait(file, &pid->wait_pidfd, pts);
+	pidfs_poll_wait(file, pts);
+	pid = pidfd_pid(file);
 	/*
 	 * Don't wake waiters if the thread-group leader exited
 	 * prematurely. They either get notified when the last subthread
 	 * exits or not at all if one of the remaining subthreads execs
 	 * and assumes the struct pid of the old thread-group leader.
 	 */
-	guard(rcu)();
+	rcu_read_lock();
 	task = pid_task(pid, PIDTYPE_PID);
 	if (!task)
 		poll_flags = EPOLLIN | EPOLLRDNORM | EPOLLHUP;
 	else if (task->exit_state && !delay_group_leader(task))
 		poll_flags = EPOLLIN | EPOLLRDNORM;
+	rcu_read_unlock();
 
 	return poll_flags;
 }
 
-static inline bool pid_in_current_pidns(const struct pid *pid)
+__unsafe static inline bool pid_in_current_pidns(const struct pid *pid)
 {
 	const struct pid_namespace *ns = task_active_pid_ns(current);
 
 	if (ns->level <= pid->level) {
 #ifdef __SAFE_C__
-		const struct upid *nums;
-
-		__unsafe {
-			nums = __unsafe_forge_bidi_indexable(const struct upid *,
+		const struct upid *nums =
+			__unsafe_forge_bidi_indexable(const struct upid *,
 				pid->numbers,
 				(pid->level + 1) * sizeof(struct upid));
-		}
 		return nums[ns->level].ns == ns;
 #else
 		return pid->numbers[ns->level].ns == ns;
@@ -405,21 +463,30 @@ static __u32 pidfs_coredump_mask(enum task_dumpable dumpable)
 
 static bool pidfs_task_owns_pid(struct task_struct *task, struct pid *pid)
 {
-	guard(rcu)();
-	return pid_task(pid, PIDTYPE_PID) == task;
+	bool owns;
+
+	rcu_read_lock();
+	owns = pid_task(pid, PIDTYPE_PID) == task;
+	rcu_read_unlock();
+	return owns;
 }
 
-static long pidfd_info(struct file *file, unsigned int cmd, unsigned long arg)
+__unsafe static __always_inline struct pidfd_info __user *__safec_nullable __single
+pidfs_uinfo_ptr(unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct pidfd_info __user *__safec_nullable __single uinfo;
-	struct task_struct *task __free(put_task) = 0;
+	return __unsafe_forge_single(struct pidfd_info __user *, arg);
+}
 
-	__unsafe { uinfo = __unsafe_forge_single(struct pidfd_info __user *, arg); }
-#else
-	struct pidfd_info __user *uinfo = (struct pidfd_info __user *)arg;
-	struct task_struct *task __free(put_task) = NULL;
-#endif
+__unsafe static __always_inline __u32 __user *__single
+pidfs_u32_user_ptr(unsigned long arg)
+{
+	return __unsafe_forge_single(__u32 __user *, arg);
+}
+
+__unsafe static long pidfd_info(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct pidfd_info __user *__safec_nullable __single uinfo = pidfs_uinfo_ptr(arg);
+	struct task_struct *__safec_nullable task = NULL;
 	struct pid *pid = pidfd_pid(file);
 	size_t usize = _IOC_SIZE(cmd);
 	struct pidfd_info kinfo = {};
@@ -427,6 +494,7 @@ static long pidfd_info(struct file *file, unsigned int cmd, unsigned long arg)
 	struct pidfs_attr *__safec_nullable attr;
 	const struct cred *c;
 	__u64 mask;
+	long ret;
 
 	BUILD_BUG_ON(sizeof(struct pidfd_info) != PIDFD_INFO_SIZE_VER3);
 
@@ -445,7 +513,7 @@ static long pidfd_info(struct file *file, unsigned int cmd, unsigned long arg)
 	if (!pid_in_current_pidns(pid))
 		return -EREMOTE;
 
-	attr = READ_ONCE(pid->attr);
+	attr = pidfs_read_attr(pid);
 	if (!attr || IS_ERR(attr))
 		return -ESRCH;
 again:
@@ -492,8 +560,10 @@ again:
 	}
 
 	c = get_task_cred(task);
-	if (!c)
-		return -ESRCH;
+	if (!c) {
+		ret = -ESRCH;
+		goto out_put_task;
+	}
 
 	if ((mask & PIDFD_INFO_COREDUMP) && !kinfo.coredump_mask) {
 		kinfo.coredump_mask = pidfs_coredump_mask(task_exec_state_get_dumpable(task));
@@ -550,11 +620,7 @@ again:
 	 */
 	if (!pidfs_task_owns_pid(task, pid) || kinfo.tgid == 0) {
 		put_task_struct(task);
-#ifdef __SAFE_C__
-		task = 0;
-#else
 		task = NULL;
-#endif
 		memset(&kinfo, 0, sizeof(kinfo));
 		goto again;
 	}
@@ -581,7 +647,11 @@ copy_out:
 	 * userspace knows about will be copied. If userspace provides a new
 	 * struct, only the bits that the kernel knows about will be copied.
 	 */
-	return copy_struct_to_user(uinfo, usize, &kinfo, sizeof(kinfo), NULL);
+	ret = copy_struct_to_user(uinfo, usize, &kinfo, sizeof(kinfo), NULL);
+out_put_task:
+	if (task)
+		put_task_struct(task);
+	return ret;
 }
 
 static bool pidfs_ioctl_valid(unsigned int cmd)
@@ -615,34 +685,24 @@ static bool pidfs_ioctl_valid(unsigned int cmd)
 	return false;
 }
 
-static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+__unsafe static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-#ifdef __SAFE_C__
-	struct task_struct *task __free(put_task) = 0;
-#else
-	struct task_struct *task __free(put_task) = NULL;
-#endif
-	struct nsproxy *nsp __free(put_nsproxy) = NULL;
-	struct ns_common *ns_common = NULL;
+	struct task_struct *task = NULL;
+	struct nsproxy *__safec_nullable nsp = NULL;
+	struct ns_common *__safec_nullable ns_common = NULL;
 	int error;
+	long ret;
 
 	if (!pidfs_ioctl_valid(cmd))
 		return -ENOIOCTLCMD;
 
 	if (cmd == FS_IOC_GETVERSION) {
-#ifdef __SAFE_C__
 		__u32 __user *__single argp;
 
 		if (!arg)
 			return -EINVAL;
 
-		__unsafe { argp = __unsafe_forge_single(__u32 __user *, arg); }
-#else
-		if (!arg)
-			return -EINVAL;
-
-		__u32 __user *argp = (__u32 __user *)arg;
-#endif
+		argp = pidfs_u32_user_ptr(arg);
 		return put_user(file_inode(file)->i_generation, argp);
 	}
 
@@ -654,16 +714,20 @@ static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	if (!task)
 		return -ESRCH;
 
-	if (arg)
-		return -EINVAL;
+	if (arg) {
+		ret = -EINVAL;
+		goto out_put_task;
+	}
 
 	/*
 	 * Require the target to be visible in the caller's pid namespace
 	 * for operations that grant access to its resources, mirroring
 	 * procfs and PIDFD_GET_INFO.
 	 */
-	if (!pid_in_current_pidns(pidfd_pid(file)))
-		return -EREMOTE;
+	if (!pid_in_current_pidns(pidfd_pid(file))) {
+		ret = -EREMOTE;
+		goto out_put_task;
+	}
 
 	/*
 	 * We're trying to open a file descriptor to the namespace so perform a
@@ -675,19 +739,21 @@ static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	 * mirror nsfs behavior.
 	 */
 	error = down_read_killable(&task->signal->exec_update_lock);
-	if (error)
-		return error;
+	if (error) {
+		ret = error;
+		goto out_put_task;
+	}
 
 	if (!ptrace_may_access(task, PTRACE_MODE_READ_FSCREDS)) {
 		error = -EACCES;
 		goto out_unlock;
 	}
 
-	scoped_guard(task_lock, task) {
-		nsp = task->nsproxy;
-		if (nsp)
-			get_nsproxy(nsp);
-	}
+	task_lock(task);
+	nsp = task->nsproxy;
+	if (nsp)
+		get_nsproxy(nsp);
+	task_unlock(task);
 	if (!nsp) {
 		error = -ESRCH; /* just pretend it didn't exist */
 		goto out_unlock;
@@ -752,24 +818,28 @@ static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	/* Namespaces that don't hang of nsproxy. */
 	case PIDFD_GET_USER_NAMESPACE:
 #ifdef CONFIG_USER_NS
-		scoped_guard(rcu) {
+		rcu_read_lock();
+		{
 			struct user_namespace *user_ns;
 
 			user_ns = task_cred_xxx(task, user_ns);
 			if (ns_ref_get(user_ns))
 				ns_common = to_ns_common(user_ns);
 		}
+		rcu_read_unlock();
 #endif
 		break;
 	case PIDFD_GET_PID_NAMESPACE:
 #ifdef CONFIG_PID_NS
-		scoped_guard(rcu) {
+		rcu_read_lock();
+		{
 			struct pid_namespace *pid_ns;
 
 			pid_ns = task_active_pid_ns(task);
 			if (ns_ref_get(pid_ns))
 				ns_common = to_ns_common(pid_ns);
 		}
+		rcu_read_unlock();
 #endif
 		break;
 	default:
@@ -781,13 +851,22 @@ static long pidfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 out_unlock:
 	up_read(&task->signal->exec_update_lock);
-	if (error)
-		return error;
-	if (!ns_common)
-		return -EOPNOTSUPP;
+	if (nsp)
+		put_nsproxy(nsp);
+	if (error) {
+		ret = error;
+		goto out_put_task;
+	}
+	if (!ns_common) {
+		ret = -EOPNOTSUPP;
+		goto out_put_task;
+	}
 
 	/* open_namespace() unconditionally consumes the reference */
-	return open_namespace(ns_common);
+	ret = open_namespace(ns_common);
+out_put_task:
+	put_task_struct(task);
+	return ret;
 }
 
 #ifdef CONFIG_COMPAT
@@ -801,9 +880,17 @@ static long pidfd_compat_ioctl(struct file *file, unsigned int cmd,
 }
 #endif
 
-static inline struct pid *pidfs_inode_pid(const struct inode *inode)
+__unsafe static inline struct pid *pidfs_inode_pid(const struct inode *inode)
 {
-	__unsafe { return inode->i_private; }
+	return inode->i_private;
+}
+
+__unsafe static __always_inline void pidfs_send_sigkill(struct task_struct *task)
+{
+	do_send_sig_info(SIGKILL,
+			 __unsafe_forge_single(struct kernel_siginfo *,
+					       SEND_SIG_PRIV),
+			 task, PIDTYPE_TGID);
 }
 
 static int pidfs_file_release(struct inode *inode, struct file *file)
@@ -814,20 +901,11 @@ static int pidfs_file_release(struct inode *inode, struct file *file)
 	if (!(file->f_flags & PIDFD_AUTOKILL))
 		return 0;
 
-	guard(rcu)();
+	rcu_read_lock();
 	task = pid_task(pid, PIDTYPE_TGID);
-	if (!task)
-		return 0;
-
-	/* Not available for kthreads or user workers for now. */
-	if (WARN_ON_ONCE(task->flags & (PF_KTHREAD | PF_USER_WORKER)))
-		return 0;
-	__unsafe {
-		do_send_sig_info(SIGKILL,
-				 __unsafe_forge_single(struct kernel_siginfo *,
-						       SEND_SIG_PRIV),
-				 task, PIDTYPE_TGID);
-	}
+	if (task && !WARN_ON_ONCE(task->flags & (PF_KTHREAD | PF_USER_WORKER)))
+		pidfs_send_sigkill(task);
+	rcu_read_unlock();
 	return 0;
 }
 
@@ -843,11 +921,10 @@ static const struct file_operations pidfs_file_operations = {
 #endif
 };
 
-struct pid *pidfd_pid(const struct file *file)
+__unsafe struct pid *pidfd_pid(const struct file *file)
 {
-	if (file->f_op != &pidfs_file_operations) {
-		__unsafe { return ERR_PTR(-EBADF); }
-	}
+	if (file->f_op != &pidfs_file_operations)
+		return pidfs_pid_err(-EBADF);
 	return pidfs_inode_pid(file_inode(file));
 }
 
@@ -879,19 +956,20 @@ void pidfs_exit(struct task_struct *tsk)
 	might_sleep();
 
 	/* Synchronize with pidfs_register_pid(). */
-	scoped_guard(spinlock_irq, &pid->wait_pidfd.lock) {
-		attr = pid->attr;
-		if (!attr) {
-			/*
-			 * No one ever held a pidfd for this struct pid.
-			 * Mark it as dead so no one can add a pidfs
-			 * entry anymore. We're about to be reaped and
-			 * so no exit information would be available.
-			 */
-			__unsafe { pid->attr = PIDFS_PID_DEAD; }
-			return;
-		}
+	spin_lock_irq(&pid->wait_pidfd.lock);
+	attr = pidfs_pid_attr(pid);
+	if (!attr) {
+		/*
+		 * No one ever held a pidfd for this struct pid.
+		 * Mark it as dead so no one can add a pidfs
+		 * entry anymore. We're about to be reaped and
+		 * so no exit information would be available.
+		 */
+		pidfs_set_attr_dead(pid);
+		spin_unlock_irq(&pid->wait_pidfd.lock);
+		return;
 	}
+	spin_unlock_irq(&pid->wait_pidfd.lock);
 
 	if (!attr)
 		return;
@@ -956,27 +1034,34 @@ void pidfs_coredump(const struct coredump_params *cprm)
 }
 #endif
 
-static struct vfsmount *__safec_nullable pidfs_mnt __ro_after_init;
+__unsafe static struct vfsmount *__safec_nullable pidfs_mnt __ro_after_init;
+
+__unsafe static __always_inline int
+pidfs_path_from_stashed(struct pid *pid, bool get_ref, struct path *path)
+{
+	return path_from_stashed(&pid->stashed, pidfs_mnt,
+				 get_ref ? get_pid(pid) : pid, path);
+}
 
 /*
  * The vfs falls back to simple_setattr() if i_op->setattr() isn't
  * implemented. Let's reject it completely until we have a clean
  * permission concept for pidfds.
  */
-static int pidfs_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
-			 struct iattr *attr)
+__unsafe static int pidfs_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+				  struct iattr *attr)
 {
 	return anon_inode_setattr(idmap, dentry, attr);
 }
 
-static int pidfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
-			 struct kstat *stat, u32 request_mask,
-			 unsigned int query_flags)
+__unsafe static int pidfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
+				  struct kstat *stat, u32 request_mask,
+				  unsigned int query_flags)
 {
 	return anon_inode_getattr(idmap, path, stat, request_mask, query_flags);
 }
 
-static ssize_t pidfs_listxattr(struct dentry *dentry, char *buf, size_t size)
+__unsafe static ssize_t pidfs_listxattr(struct dentry *dentry, char *buf, size_t size)
 {
 	struct inode *inode = d_inode(dentry);
 	struct pid *pid = pidfs_inode_pid(inode);
@@ -994,7 +1079,7 @@ static const struct inode_operations pidfs_inode_operations = {
 	.listxattr	= pidfs_listxattr,
 };
 
-static void pidfs_evict_inode(struct inode *inode)
+__unsafe static void pidfs_evict_inode(struct inode *inode)
 {
 	struct pid *pid = pidfs_inode_pid(inode);
 
@@ -1012,7 +1097,7 @@ static const struct super_operations pidfs_sops = {
  * 'lsof' has knowledge of out historical anon_inode use, and expects
  * the pidfs dentry name to start with 'anon_inode'.
  */
-static char *pidfs_dname(struct dentry *dentry, char *buffer, int buflen)
+__unsafe static char *pidfs_dname(struct dentry *dentry, char *buffer, int buflen)
 {
 	return dynamic_dname(buffer, buflen, "anon_inode:[pidfd]");
 }
@@ -1021,6 +1106,16 @@ const struct dentry_operations pidfs_dentry_operations = {
 	.d_dname	= pidfs_dname,
 	.d_prune	= stashed_dentry_prune,
 };
+
+__unsafe static __always_inline void pidfs_fh_write_u64(u32 *fh, u64 ino)
+{
+#ifdef __SAFE_C__
+	memcpy(__unsafe_forge_bidi_indexable(void *, fh, sizeof(ino)),
+	       &ino, sizeof(ino));
+#else
+	*(u64 *)fh = ino;
+#endif
+}
 
 static int pidfs_encode_fh(struct inode *inode, u32 *fh, int *max_len,
 			   struct inode *parent)
@@ -1033,94 +1128,69 @@ static int pidfs_encode_fh(struct inode *inode, u32 *fh, int *max_len,
 	}
 
 	*max_len = 2;
-#ifdef __SAFE_C__
-	__unsafe {
-		u64 ino = pid->ino;
-
-		memcpy(__unsafe_forge_bidi_indexable(void *, fh, sizeof(ino)),
-		       &ino, sizeof(ino));
-	}
-#else
-	*(u64 *)fh = pid->ino;
-#endif
+	pidfs_fh_write_u64(fh, pid->ino);
 	return FILEID_KERNFS;
 }
 
 /* Find a struct pid based on the inode number. */
-static struct pid *__safec_nullable pidfs_ino_get_pid(u64 ino)
+__unsafe static struct pid *__safec_nullable pidfs_ino_get_pid(u64 ino)
 {
 	struct pid *__safec_nullable __single pid;
 	struct pidfs_attr *__safec_nullable attr;
 
-	guard(rcu)();
-	__unsafe {
-		pid = rhashtable_lookup(&pidfs_ino_ht, &ino,
-					pidfs_ino_ht_params);
-	}
+	rcu_read_lock();
+	pid = rhashtable_lookup(&pidfs_ino_ht, &ino, pidfs_ino_ht_params);
 	if (!pid)
-		return NULL;
+		goto out_unlock;
 	attr = READ_ONCE(pid->attr);
-	if (!attr || IS_ERR(attr))
-		return NULL;
-	if (test_bit(PIDFS_ATTR_BIT_EXIT, &attr->attr_mask))
-		return NULL;
+	if (!attr || IS_ERR(attr)) {
+		pid = NULL;
+		goto out_unlock;
+	}
+	if (test_bit(PIDFS_ATTR_BIT_EXIT, &attr->attr_mask)) {
+		pid = NULL;
+		goto out_unlock;
+	}
 	/* Within our pid namespace hierarchy? */
-	if (pid_vnr(pid) == 0)
-		return NULL;
-	return get_pid(pid);
+	if (pid_vnr(pid) == 0) {
+		pid = NULL;
+		goto out_unlock;
+	}
+	pid = get_pid(pid);
+out_unlock:
+	rcu_read_unlock();
+	return pid;
 }
 
-static struct dentry *__safec_nullable pidfs_fh_to_dentry(struct super_block *sb,
+__unsafe static struct dentry *__safec_nullable pidfs_fh_to_dentry(struct super_block *sb,
 							 struct fid *fid, int fh_len,
 							 int fh_type)
 {
 	int ret;
 	u64 pid_ino;
 	struct path path;
-	struct pid *__safec_nullable pid;
+	struct pid *__safec_nullable __single pid;
 
-	if (fh_len < 2) {
-#ifdef __SAFE_C__
-		__unsafe { return 0; }
-#else
-		return NULL;
-#endif
-	}
+	if (fh_len < 2)
+		return pidfs_dentry_null();
 
 	switch (fh_type) {
 	case FILEID_KERNFS:
 		memcpy(&pid_ino, fid, sizeof(pid_ino));
 		break;
 	default:
-#ifdef __SAFE_C__
-		__unsafe { return 0; }
-#else
-		return NULL;
-#endif
+		return pidfs_dentry_null();
 	}
 
 	pid = pidfs_ino_get_pid(pid_ino);
-	if (!pid) {
-#ifdef __SAFE_C__
-		__unsafe { return 0; }
-#else
-		return NULL;
-#endif
-	}
+	if (!pid)
+		return pidfs_dentry_null();
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ret = path_from_stashed(&pid->stashed, pidfs_mnt, pid, &path);
-	}
+	ret = pidfs_path_from_stashed(pid, false, &path);
 	if (ret < 0)
-		__unsafe { return __unsafe_forge_single(struct dentry *, ERR_PTR(ret)); }
-#else
-	ret = path_from_stashed(&pid->stashed, pidfs_mnt, pid, &path);
-	if (ret < 0)
-		return ERR_PTR(ret);
-#endif
+		return pidfs_dentry_err(ret);
 
-	VFS_WARN_ON_ONCE(!pid->attr);
+	VFS_WARN_ON_ONCE(!pidfs_pid_attr(pid));
 
 	mntput(path.mnt);
 	return path.dentry;
@@ -1162,15 +1232,14 @@ static int pidfs_export_permission(struct handle_to_path_ctx *ctx,
 	return 0;
 }
 
-static struct file *pidfs_export_open(const struct path *path, unsigned int oflags)
+__unsafe static struct file *pidfs_export_open(const struct path *path, unsigned int oflags)
 {
 	/*
 	 * Opening via file handle may never raise PIDFD_AUTOKILL. That can
 	 * only be done at task creation!
 	 */
-	if (WARN_ON_ONCE(oflags & PIDFD_AUTOKILL)) {
-		__unsafe { return __unsafe_forge_single(struct file *, ERR_PTR(-EINVAL)); }
-	}
+	if (WARN_ON_ONCE(oflags & PIDFD_AUTOKILL))
+		return pidfs_file_err(-EINVAL);
 	/* Clear O_LARGEFILE as open_by_handle_at() forces it. */
 	return pidfs_dentry_open(path, oflags & ~O_LARGEFILE, current_cred());
 }
@@ -1182,15 +1251,9 @@ static const struct export_operations pidfs_export_operations = {
 	.permission	= pidfs_export_permission,
 };
 
-static int pidfs_init_inode(struct inode *inode, void *data)
+__unsafe static int pidfs_init_inode(struct inode *inode, void *data)
 {
-#ifdef __SAFE_C__
-	const struct pid *__single pid;
-
-	__unsafe { pid = data; }
-#else
-	const struct pid *pid = data;
-#endif
+	const struct pid *__single pid = data;
 
 	inode->i_private = data;
 	inode->i_flags |= S_PRIVATE | S_ANON_INODE;
@@ -1198,27 +1261,21 @@ static int pidfs_init_inode(struct inode *inode, void *data)
 	inode->i_flags &= ~S_IMMUTABLE;
 	inode->i_mode |= S_IRWXU;
 	inode->i_op = &pidfs_inode_operations;
-	__unsafe { inode->i_fop = &pidfs_file_operations; }
+	inode->i_fop = &pidfs_file_operations;
 	inode->i_ino = pidfs_ino(pid->ino);
 	inode->i_generation = pidfs_gen(pid->ino);
 	return 0;
 }
 
-static void pidfs_put_data(void *data)
+__unsafe static void pidfs_put_data(void *data)
 {
-#ifdef __SAFE_C__
-	struct pid *__single pid;
-
-	__unsafe { pid = data; }
-#else
-	struct pid *pid = data;
-#endif
+	struct pid *__single pid = data;
 	put_pid(pid);
 }
 
-static inline bool pidfs_attr_is_dead(const struct pidfs_attr *__safec_nullable attr)
+__unsafe static inline bool pidfs_attr_is_dead(const struct pidfs_attr *__safec_nullable attr)
 {
-	__unsafe { return attr == PIDFS_PID_DEAD; }
+	return attr == PIDFS_PID_DEAD;
 }
 
 /**
@@ -1231,43 +1288,55 @@ static inline bool pidfs_attr_is_dead(const struct pidfs_attr *__safec_nullable 
  *
  * Return: On success zero, on error a negative error code is returned.
  */
-int pidfs_register_pid_gfp(struct pid *pid, gfp_t gfp)
+__unsafe static __always_inline int
+pidfs_register_pid_gfp_impl(struct pid *pid, gfp_t gfp)
 {
-	struct pidfs_attr *__safec_nullable __single new_attr __free(kfree) = NULL;
+	struct pidfs_attr *__safec_nullable __single new_attr = NULL;
 	struct pidfs_attr *__safec_nullable attr;
+	int ret = 0;
 
 	might_sleep();
 
 	if (!pid)
 		return 0;
 
-	attr = READ_ONCE(pid->attr);
+	attr = pidfs_read_attr(pid);
 	if (unlikely(pidfs_attr_is_dead(attr)))
-		return PTR_ERR(PIDFS_PID_DEAD);
+		return -ESRCH;
 	if (attr)
 		return 0;
 
-	__unsafe { new_attr = kmem_cache_zalloc(pidfs_attr_cachep, gfp); }
+	new_attr = pidfs_alloc_attr(gfp);
 	if (!new_attr)
 		return -ENOMEM;
 
 	INIT_LIST_HEAD_RCU(&new_attr->xattrs);
 
 	/* Synchronize with pidfs_exit(). */
-	guard(spinlock_irq)(&pid->wait_pidfd.lock);
-
-	attr = pid->attr;
-	if (unlikely(pidfs_attr_is_dead(attr)))
-		return PTR_ERR(PIDFS_PID_DEAD);
+	spin_lock_irq(&pid->wait_pidfd.lock);
+	attr = pidfs_pid_attr(pid);
+	if (unlikely(pidfs_attr_is_dead(attr))) {
+		ret = -ESRCH;
+		goto out_unlock;
+	}
 	if (unlikely(attr))
-		return 0;
+		goto out_unlock;
 
-	__unsafe { pid->attr = no_free_ptr(new_attr); }
-	return 0;
+	pidfs_set_attr(pid, new_attr);
+	new_attr = NULL;
+out_unlock:
+	spin_unlock_irq(&pid->wait_pidfd.lock);
+	kfree(new_attr);
+	return ret;
+}
+
+int pidfs_register_pid_gfp(struct pid *pid, gfp_t gfp)
+{
+	return pidfs_register_pid_gfp_impl(pid, gfp);
 }
 
 /* Register the pids up to pid type @last of @pids in pidfs. */
-int __pidfs_register_pids(struct pid *const *pids, enum pid_type last)
+__unsafe int __pidfs_register_pids(struct pid *const *pids, enum pid_type last)
 {
 #ifdef __SAFE_C__
 	struct pid *const *apids;
@@ -1277,10 +1346,8 @@ int __pidfs_register_pids(struct pid *const *pids, enum pid_type last)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		apids = __unsafe_forge_bidi_indexable(struct pid *const *, pids,
-						      (last + 1) * sizeof(*pids));
-	}
+	apids = __unsafe_forge_bidi_indexable(struct pid *const *, pids,
+					      (last + 1) * sizeof(*pids));
 #endif
 
 	for (enum pid_type type = PIDTYPE_PID; type <= last; type++) {
@@ -1297,8 +1364,8 @@ int __pidfs_register_pids(struct pid *const *pids, enum pid_type last)
 	return 0;
 }
 
-static struct dentry *pidfs_stash_dentry(struct dentry **stashed,
-					 struct dentry *dentry)
+__unsafe static struct dentry *pidfs_stash_dentry(struct dentry **stashed,
+						  struct dentry *dentry)
 {
 	int ret;
 	struct pid *pid = pidfs_inode_pid(d_inode(dentry));
@@ -1306,9 +1373,8 @@ static struct dentry *pidfs_stash_dentry(struct dentry **stashed,
 	VFS_WARN_ON_ONCE(stashed != &pid->stashed);
 
 	ret = pidfs_register_pid(pid);
-	if (ret) {
-		__unsafe { return __unsafe_forge_single(struct dentry *, ERR_PTR(ret)); }
-	}
+	if (ret)
+		return pidfs_dentry_err(ret);
 
 	return stash_dentry(stashed, dentry);
 }
@@ -1319,12 +1385,12 @@ static const struct stashed_operations pidfs_stashed_ops = {
 	.put_data	= pidfs_put_data,
 };
 
-static int pidfs_xattr_get(const struct xattr_handler *handler,
+__unsafe static int pidfs_xattr_get(const struct xattr_handler *handler,
 			   struct dentry *unused, struct inode *inode,
 			   const char *suffix, void *value, size_t size)
 {
 	struct pid *pid = pidfs_inode_pid(inode);
-	struct pidfs_attr *__safec_nullable attr = pid->attr;
+	struct pidfs_attr *__safec_nullable attr = pidfs_pid_attr(pid);
 	const char *name = xattr_full_name(handler, suffix);
 
 	if (!attr || IS_ERR(attr))
@@ -1333,13 +1399,13 @@ static int pidfs_xattr_get(const struct xattr_handler *handler,
 	return simple_xattr_get(&pidfs_xa_cache, &attr->xattrs, name, value, size);
 }
 
-static int pidfs_xattr_set(const struct xattr_handler *handler,
+__unsafe static int pidfs_xattr_set(const struct xattr_handler *handler,
 			   const struct mnt_idmap *idmap, struct dentry *unused,
 			   struct inode *inode, const char *suffix,
 			   const void *value, size_t size, int flags)
 {
 	struct pid *pid = pidfs_inode_pid(inode);
-	struct pidfs_attr *__safec_nullable attr = pid->attr;
+	struct pidfs_attr *__safec_nullable attr = pidfs_pid_attr(pid);
 	const char *name = xattr_full_name(handler, suffix);
 	struct simple_xattr *old_xattr;
 
@@ -1368,7 +1434,7 @@ static const struct xattr_handler *__safec_nullable const pidfs_xattr_handlers[]
 	NULL
 };
 
-static int pidfs_init_fs_context(struct fs_context *fc)
+__unsafe static int pidfs_init_fs_context(struct fs_context *fc)
 {
 	struct pseudo_fs_context *ctx;
 
@@ -1381,19 +1447,20 @@ static int pidfs_init_fs_context(struct fs_context *fc)
 	ctx->eops = &pidfs_export_operations;
 	ctx->dops = &pidfs_dentry_operations;
 	ctx->xattr = pidfs_xattr_handlers;
-	__unsafe { fc->s_fs_info = (void *)&pidfs_stashed_ops; }
+	fc->s_fs_info = (void *)&pidfs_stashed_ops;
 	return 0;
 }
 
-static struct file_system_type pidfs_type = {
+__unsafe static struct file_system_type pidfs_type = {
 	.name			= "pidfs",
 	.init_fs_context	= pidfs_init_fs_context,
 	.kill_sb		= kill_anon_super,
 };
 
-struct file *pidfs_alloc_file(struct pid *pid, unsigned int flags)
+__unsafe struct file *pidfs_alloc_file(struct pid *pid, unsigned int flags)
 {
-	struct path path __free(path_put) = {};
+	struct path path = {};
+	struct file *file;
 	int ret;
 
 	/*
@@ -1403,42 +1470,32 @@ struct file *pidfs_alloc_file(struct pid *pid, unsigned int flags)
 	BUILD_BUG_ON(hweight32(PIDFD_THREAD | PIDFD_NONBLOCK |
 				PIDFD_STALE | PIDFD_AUTOKILL) != 4);
 
-#ifdef __SAFE_C__
-	__unsafe {
-		ret = path_from_stashed(&pid->stashed, pidfs_mnt, get_pid(pid),
-					&path);
-	}
+	ret = pidfs_path_from_stashed(pid, true, &path);
 	if (ret < 0)
-		__unsafe { return __unsafe_forge_single(struct file *, ERR_PTR(ret)); }
-#else
-	ret = path_from_stashed(&pid->stashed, pidfs_mnt, get_pid(pid), &path);
-	if (ret < 0)
-		return ERR_PTR(ret);
-#endif
+		return pidfs_file_err(ret);
 
-	VFS_WARN_ON_ONCE(!pid->attr);
+	VFS_WARN_ON_ONCE(!pidfs_pid_attr(pid));
 
 	flags &= ~PIDFD_STALE;
-	return pidfs_dentry_open(&path, flags, current_cred());
+	file = pidfs_dentry_open(&path, flags, current_cred());
+	path_put(&path);
+	return file;
 }
 
-void __init pidfs_init(void)
+__unsafe static __always_inline void pidfs_init_impl(void)
 {
-#ifdef __SAFE_C__
 	struct vfsmount *mnt;
 
-	__unsafe {
-		if (rhashtable_init(&pidfs_ino_ht, &pidfs_ino_ht_params))
-			panic("Failed to initialize pidfs hashtable");
+	if (rhashtable_init(&pidfs_ino_ht, &pidfs_ino_ht_params))
+		panic("Failed to initialize pidfs hashtable");
 
-		pidfs_attr_cachep = kmem_cache_create("pidfs_attr_cache",
-						      sizeof(struct pidfs_attr),
-						      0,
-						      (SLAB_HWCACHE_ALIGN |
-						       SLAB_RECLAIM_ACCOUNT |
-						       SLAB_ACCOUNT | SLAB_PANIC),
-						      0);
-	}
+	pidfs_attr_cachep = kmem_cache_create("pidfs_attr_cache",
+					      sizeof(struct pidfs_attr),
+					      0,
+					      (SLAB_HWCACHE_ALIGN |
+					       SLAB_RECLAIM_ACCOUNT |
+					       SLAB_ACCOUNT | SLAB_PANIC),
+					      NULL);
 
 	mnt = kern_mount(&pidfs_type);
 	if (IS_ERR(mnt))
@@ -1447,19 +1504,9 @@ void __init pidfs_init(void)
 	pidfs_mnt = mnt;
 	pidfs_root_path.mnt = mnt;
 	pidfs_root_path.dentry = mnt->mnt_root;
-#else
-	if (rhashtable_init(&pidfs_ino_ht, &pidfs_ino_ht_params))
-		panic("Failed to initialize pidfs hashtable");
+}
 
-	pidfs_attr_cachep = kmem_cache_create("pidfs_attr_cache", sizeof(struct pidfs_attr), 0,
-					 (SLAB_HWCACHE_ALIGN | SLAB_RECLAIM_ACCOUNT |
-					  SLAB_ACCOUNT | SLAB_PANIC), NULL);
-
-	pidfs_mnt = kern_mount(&pidfs_type);
-	if (IS_ERR(pidfs_mnt))
-		panic("Failed to mount pidfs pseudo filesystem");
-
-	pidfs_root_path.mnt = pidfs_mnt;
-	pidfs_root_path.dentry = pidfs_mnt->mnt_root;
-#endif
+void __init pidfs_init(void)
+{
+	pidfs_init_impl();
 }

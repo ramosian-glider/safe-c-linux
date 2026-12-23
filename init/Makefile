@@ -59,6 +59,7 @@ include/generated/utsversion.h: FORCE
 	$(call filechk,uts_version)
 
 SAFEC_OWNERSHIP_calibrate.o := y
+SAFEC_OWNERSHIP_do_mounts.o := y
 SAFEC_OWNERSHIP_do_mounts_initrd.o := y
 SAFEC_OWNERSHIP_init_task.o := y
 SAFEC_OWNERSHIP_initramfs.o := y

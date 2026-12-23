@@ -24,6 +24,261 @@
 #include "mount.h"
 #include "internal.h"
 
+static int vfs_parse_sb_flag(struct fs_context *fc, const char *key);
+
+__unsafe static __always_inline bool
+fc_param_is_string(const struct fs_parameter *param)
+{
+	return param->type == fs_value_is_string;
+}
+
+__unsafe static __always_inline void
+fc_take_param_source(struct fs_context *fc, struct fs_parameter *param)
+{
+	fc->source = __unsafe_forge_null_terminated(const char *,
+						    param->string);
+	param->string = NULL;
+}
+
+__unsafe static __always_inline int
+fc_parse_fs_param_source_impl(struct fs_context *fc, struct fs_parameter *param)
+{
+	const char *__safec_nullable key = param->key;
+
+	if (!key || strcmp(key, "source") != 0)
+		return -ENOPARAM;
+
+	if (!fc_param_is_string(param))
+		return invalf(fc, "Non-string source");
+
+	if (fc->source)
+		return invalf(fc, "Multiple sources");
+
+	fc_take_param_source(fc, param);
+	return 0;
+}
+
+__unsafe static __always_inline int
+fc_parse_fs_param_impl(struct fs_context *fc, struct fs_parameter *param)
+{
+	const char *__safec_nullable key = param->key;
+	int ret;
+
+	if (!key)
+		return invalf(fc, "Unnamed parameter\n");
+
+	ret = vfs_parse_sb_flag(fc, key);
+	if (ret != -ENOPARAM)
+		return ret;
+
+	ret = security_fs_context_parse_param(fc, param);
+	if (ret != -ENOPARAM)
+		return ret;
+
+	if (fc->ops->parse_param) {
+		ret = fc->ops->parse_param(fc, param);
+		if (ret != -ENOPARAM)
+			return ret;
+	}
+
+	ret = vfs_parse_fs_param_source(fc, param);
+	if (ret != -ENOPARAM)
+		return ret;
+
+	return invalf(fc, "%s: Unknown parameter '%s'",
+		      fc->fs_type->name, param->key);
+}
+
+__unsafe static __always_inline int
+fc_parse_fs_qstr_impl(struct fs_context *fc, const char *key,
+		      const struct qstr *__safec_nullable value)
+{
+	int ret;
+	struct fs_parameter param = {
+		.key	= key,
+		.type	= fs_value_is_flag,
+		.size	= value ? value->len : 0,
+	};
+
+	if (value) {
+		char *s = kmemdup_nul(__unsafe_forge_null_terminated(const char *,
+								     value->name),
+				      value->len, GFP_KERNEL);
+		if (!s)
+			return -ENOMEM;
+		param.string = s;
+		param.type = fs_value_is_string;
+	}
+
+	ret = vfs_parse_fs_param(fc, &param);
+	kfree(param.string);
+	return ret;
+}
+
+__unsafe static __always_inline struct fs_context *
+fc_alloc_ctx(void)
+{
+	return kzalloc_obj(struct fs_context, GFP_KERNEL_ACCOUNT);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+fc_root_get(const struct fs_context *fc)
+{
+	return fc->root;
+}
+
+__unsafe static __always_inline void
+fc_root_clear(struct fs_context *fc)
+{
+	fc->root = NULL;
+}
+
+__unsafe static __always_inline struct fc_log *__safec_nullable
+fc_log_get(const struct fs_context *fc)
+{
+	return fc->log.log;
+}
+
+__unsafe static __always_inline void
+fc_log_clear(struct fs_context *fc)
+{
+	fc->log.log = NULL;
+}
+
+__unsafe static __always_inline void
+fc_drop_locked_impl(struct fs_context *fc)
+{
+	struct dentry *__safec_nullable root = fc_root_get(fc);
+	struct super_block *sb;
+
+	if (!root)
+		return;
+	sb = root->d_sb;
+	dput(root);
+	fc_root_clear(fc);
+	deactivate_locked_super(sb);
+}
+
+__unsafe static __always_inline void
+fc_put_log_impl(struct fs_context *fc)
+{
+	struct fc_log *__safec_nullable log = fc_log_get(fc);
+	int i;
+
+	if (log) {
+		if (refcount_dec_and_test(&log->usage)) {
+			fc_log_clear(fc);
+			for (i = 0; i < ARRAY_SIZE(log->buffer); i++)
+				if (log->need_free & (1 << i))
+					kfree(log->buffer[i]);
+			kfree(log);
+		}
+	}
+}
+
+__unsafe static __always_inline void
+fc_drop_root(struct fs_context *fc)
+{
+	struct dentry *__safec_nullable root = fc_root_get(fc);
+
+	if (root) {
+		struct super_block *sb = root->d_sb;
+
+		dput(root);
+		fc_root_clear(fc);
+		deactivate_super(sb);
+	}
+}
+
+__unsafe static __always_inline void
+fc_security_free(struct fs_context *fc)
+{
+	security_free_mnt_opts(&fc->security);
+}
+
+__unsafe static __always_inline void
+fc_put_refs(struct fs_context *fc)
+{
+	put_net(fc->net_ns);
+	put_user_ns(fc->user_ns);
+	put_cred(fc->cred);
+	fc_put_log_impl(fc);
+	put_filesystem(fc->fs_type);
+}
+
+__unsafe static __always_inline void
+fc_free_source(struct fs_context *fc)
+{
+#ifdef __SAFE_C__
+	const char *__safec_nullable src = fc->source;
+
+	if (src)
+		kfree(__unsafe_null_terminated_to_indexable(src));
+#else
+	kfree(fc->source);
+#endif
+}
+
+__unsafe static __always_inline void
+fc_free_ctx(struct fs_context *fc)
+{
+	kfree(fc);
+}
+
+__unsafe static __always_inline struct fs_context *
+fc_err_ptr(long err)
+{
+	return __unsafe_forge_single(struct fs_context *, ERR_PTR(err));
+}
+
+__unsafe static __always_inline void
+fc_uapi_mutex_init(struct fs_context *fc)
+{
+	mutex_init(&fc->uapi_mutex);
+}
+
+__unsafe static __always_inline bool
+fc_dentry_sb_nouser(const struct dentry *dentry)
+{
+	return !!(dentry->d_sb->s_flags & SB_NOUSER);
+}
+
+__unsafe static __always_inline int
+fc_security_submount(struct fs_context *fc, struct dentry *reference)
+{
+	return security_fs_context_submount(fc, reference->d_sb);
+}
+
+__unsafe static __always_inline bool
+fc_ops_has_dup(const struct fs_context *src_fc)
+{
+	return src_fc->ops->dup != NULL;
+}
+
+__unsafe static __always_inline int
+fc_ops_parse_monolithic(struct fs_context *fc, void *data)
+{
+	int (*__safec_nullable fn)(struct fs_context *, void *) =
+		fc->ops->parse_monolithic;
+
+	if (!fn)
+		return generic_parse_monolithic(fc, data);
+	return fn(fc, data);
+}
+
+__unsafe static __always_inline void
+fc_ops_free(struct fs_context *fc)
+{
+	if (fc->need_free && fc->ops && fc->ops->free)
+		fc->ops->free(fc);
+}
+
+__unsafe static __always_inline int
+fc_type_init(struct fs_context *fc)
+{
+	return fc->fs_type->init_fs_context(fc);
+}
+
 static const struct constant_table common_set_sb_flag[] = {
 	{ "dirsync",	SB_DIRSYNC },
 	{ "lazytime",	SB_LAZYTIME },
@@ -79,28 +334,7 @@ static int vfs_parse_sb_flag(struct fs_context *fc, const char *key)
  */
 int vfs_parse_fs_param_source(struct fs_context *fc, struct fs_parameter *param)
 {
-	const char *__safec_nullable key = param->key;
-
-	if (!key || strcmp(key, "source") != 0)
-		return -ENOPARAM;
-
-	if (param->type != fs_value_is_string)
-		return invalf(fc, "Non-string source");
-
-	if (fc->source)
-		return invalf(fc, "Multiple sources");
-
-#ifdef __SAFE_C__
-	__unsafe {
-		fc->source = __unsafe_forge_null_terminated(const char *,
-							    param->string);
-		param->string = 0;
-	}
-#else
-	fc->source = param->string;
-	param->string = NULL;
-#endif
-	return 0;
+	return fc_parse_fs_param_source_impl(fc, param);
 }
 EXPORT_SYMBOL(vfs_parse_fs_param_source);
 
@@ -122,38 +356,7 @@ EXPORT_SYMBOL(vfs_parse_fs_param_source);
  */
 int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param)
 {
-	const char *__safec_nullable key = param->key;
-	int ret;
-
-	if (!key)
-		return invalf(fc, "Unnamed parameter\n");
-
-	ret = vfs_parse_sb_flag(fc, key);
-	if (ret != -ENOPARAM)
-		return ret;
-
-	ret = security_fs_context_parse_param(fc, param);
-	if (ret != -ENOPARAM)
-		/* Param belongs to the LSM or is disallowed by the LSM; so
-		 * don't pass to the FS.
-		 */
-		return ret;
-
-	if (fc->ops->parse_param) {
-		ret = fc->ops->parse_param(fc, param);
-		if (ret != -ENOPARAM)
-			return ret;
-	}
-
-	/* If the filesystem doesn't take any arguments, give it the
-	 * default handling of source.
-	 */
-	ret = vfs_parse_fs_param_source(fc, param);
-	if (ret != -ENOPARAM)
-		return ret;
-
-	return invalf(fc, "%s: Unknown parameter '%s'",
-		      fc->fs_type->name, param->key);
+	return fc_parse_fs_param_impl(fc, param);
 }
 EXPORT_SYMBOL(vfs_parse_fs_param);
 
@@ -166,43 +369,7 @@ EXPORT_SYMBOL(vfs_parse_fs_param);
 int vfs_parse_fs_qstr(struct fs_context *fc, const char *key,
 			const struct qstr *__safec_nullable value)
 {
-	int ret;
-
-	struct fs_parameter param = {
-		.key	= key,
-		.type	= fs_value_is_flag,
-		.size	= value ? value->len : 0,
-	};
-
-	if (value) {
-#ifdef __SAFE_C__
-		char *__single __safec_nullable s;
-
-		__unsafe {
-			s = kmemdup_nul(__unsafe_forge_null_terminated(const char *, value->name),
-					value->len, GFP_KERNEL);
-		}
-		if (!s)
-			return -ENOMEM;
-		__unsafe { param.string = s; }
-#else
-		param.string = kmemdup_nul(value->name, value->len, GFP_KERNEL);
-		if (!param.string)
-			return -ENOMEM;
-#endif
-		param.type = fs_value_is_string;
-	}
-
-	ret = vfs_parse_fs_param(fc, &param);
-#ifdef __SAFE_C__
-	__unsafe {
-		if (param.string)
-			kfree(param.string);
-	}
-#else
-	kfree(param.string);
-#endif
-	return ret;
+	return fc_parse_fs_qstr_impl(fc, key, value);
 }
 EXPORT_SYMBOL(vfs_parse_fs_qstr);
 
@@ -218,8 +385,8 @@ EXPORT_SYMBOL(vfs_parse_fs_qstr);
  * Returns 0 on success or the error returned by the ->parse_option() fs_context
  * operation on failure.
  */
-int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
-			     char *(*sep)(char **))
+__unsafe int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
+				      char *(*sep)(char **))
 {
 #ifdef __SAFE_C__
 	char *__null_terminated __safec_nullable options;
@@ -301,9 +468,9 @@ int vfs_parse_monolithic_sep(struct fs_context *fc, void *data,
 }
 EXPORT_SYMBOL(vfs_parse_monolithic_sep);
 
-static char *vfs_parse_comma_sep(char **s)
+__unsafe static char *vfs_parse_comma_sep(char **s)
 {
-	__unsafe { return strsep(s, ","); }
+	return strsep(s, ",");
 }
 
 /**
@@ -317,7 +484,7 @@ static char *vfs_parse_comma_sep(char **s)
  * Returns 0 on success or the error returned by the ->parse_option() fs_context
  * operation on failure.
  */
-int generic_parse_monolithic(struct fs_context *fc, void *data)
+__unsafe int generic_parse_monolithic(struct fs_context *fc, void *data)
 {
 	return vfs_parse_monolithic_sep(fc, data, vfs_parse_comma_sep);
 }
@@ -336,7 +503,7 @@ EXPORT_SYMBOL(generic_parse_monolithic);
  * another superblock (referred to by @reference) is supplied, may have
  * parameters such as namespaces copied across from that superblock.
  */
-static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
+__unsafe static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 				      struct dentry *reference,
 				      unsigned int sb_flags,
 				      unsigned int sb_flags_mask,
@@ -345,10 +512,9 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 	struct fs_context *fc;
 	int ret = -ENOMEM;
 
-	fc = kzalloc_obj(struct fs_context, GFP_KERNEL_ACCOUNT);
-	if (!fc) {
-		__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(-ENOMEM)); }
-	}
+	fc = fc_alloc_ctx();
+	if (!fc)
+		return fc_err_ptr(-ENOMEM);
 
 	fc->purpose	= purpose;
 	fc->sb_flags	= sb_flags;
@@ -358,7 +524,7 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 	fc->net_ns	= get_net(current->nsproxy->net_ns);
 	fc->log.prefix	= fs_type->name;
 
-	__unsafe { mutex_init(&fc->uapi_mutex); }
+	fc_uapi_mutex_init(fc);
 
 	switch (purpose) {
 	case FS_CONTEXT_FOR_MOUNT:
@@ -374,7 +540,7 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 		break;
 	}
 
-	ret = fc->fs_type->init_fs_context(fc);
+	ret = fc_type_init(fc);
 	if (ret < 0)
 		goto err_fc;
 	fc->need_free = true;
@@ -382,7 +548,7 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 
 err_fc:
 	put_fs_context(fc);
-	__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(ret)); }
+	return fc_err_ptr(ret);
 }
 
 struct fs_context *fs_context_for_mount(struct file_system_type *fs_type,
@@ -400,14 +566,13 @@ struct fs_context *fs_context_for_mount(struct file_system_type *fs_type,
 }
 EXPORT_SYMBOL(fs_context_for_mount);
 
-struct fs_context *fs_context_for_reconfigure(struct dentry *dentry,
+__unsafe struct fs_context *fs_context_for_reconfigure(struct dentry *dentry,
 					unsigned int sb_flags,
 					unsigned int sb_flags_mask)
 {
 	/* kernel-internal superblocks are nobody's to reconfigure */
-	if (dentry->d_sb->s_flags & SB_NOUSER) {
-		__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(-EINVAL)); }
-	}
+	if (fc_dentry_sb_nouser(dentry))
+		return fc_err_ptr(-EINVAL);
 
 	return alloc_fs_context(dentry->d_sb->s_type, dentry, sb_flags,
 				sb_flags_mask, FS_CONTEXT_FOR_RECONFIGURE);
@@ -421,7 +586,7 @@ struct fs_context *fs_context_for_reconfigure(struct dentry *dentry,
  * Allocate a new fs_context suitable for a submount. This also ensures that
  * the fc->security object is inherited from @reference (if needed).
  */
-struct fs_context *fs_context_for_submount(struct file_system_type *type,
+__unsafe struct fs_context *fs_context_for_submount(struct file_system_type *type,
 					   struct dentry *reference)
 {
 	struct fs_context *fc;
@@ -431,10 +596,10 @@ struct fs_context *fs_context_for_submount(struct file_system_type *type,
 	if (IS_ERR(fc))
 		return fc;
 
-	ret = security_fs_context_submount(fc, reference->d_sb);
+	ret = fc_security_submount(fc, reference);
 	if (ret) {
 		put_fs_context(fc);
-		__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(ret)); }
+		return fc_err_ptr(ret);
 	}
 
 	return fc;
@@ -443,37 +608,27 @@ EXPORT_SYMBOL(fs_context_for_submount);
 
 void fc_drop_locked(struct fs_context *fc)
 {
-	struct dentry *__safec_nullable root = fc->root;
-	struct super_block *sb;
-
-	if (!root)
-		return;
-	sb = root->d_sb;
-	dput(root);
-	fc->root = NULL;
-	deactivate_locked_super(sb);
+	fc_drop_locked_impl(fc);
 }
 
 /**
  * vfs_dup_fs_context - Duplicate a filesystem context.
  * @src_fc: The context to copy.
  */
-struct fs_context *vfs_dup_fs_context(struct fs_context *src_fc)
+__unsafe struct fs_context *vfs_dup_fs_context(struct fs_context *src_fc)
 {
 	struct fs_context *fc;
 	int ret;
 
-	if (!src_fc->ops->dup) {
-		__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(-EOPNOTSUPP)); }
-	}
+	if (!fc_ops_has_dup(src_fc))
+		return fc_err_ptr(-EOPNOTSUPP);
 
 	fc = kmemdup(src_fc, sizeof(struct fs_context), GFP_KERNEL);
-	if (!fc) {
-		__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(-ENOMEM)); }
-	}
+	if (!fc)
+		return fc_err_ptr(-ENOMEM);
 
 #ifdef __SAFE_C__
-	__unsafe { mutex_init(&fc->uapi_mutex); }
+	fc_uapi_mutex_init(fc);
 
 	__unsafe {
 		fc->fs_private	= 0;
@@ -494,7 +649,7 @@ struct fs_context *vfs_dup_fs_context(struct fs_context *src_fc)
 	get_user_ns(fc->user_ns);
 	get_cred(fc->cred);
 	{
-		struct fc_log *__safec_nullable log = fc->log.log;
+		struct fc_log *__safec_nullable log = fc_log_get(fc);
 
 		if (log)
 			refcount_inc(&log->usage);
@@ -514,7 +669,7 @@ struct fs_context *vfs_dup_fs_context(struct fs_context *src_fc)
 
 err_fc:
 	put_fs_context(fc);
-	__unsafe { return __unsafe_forge_single(struct fs_context *, ERR_PTR(ret)); }
+	return fc_err_ptr(ret);
 }
 EXPORT_SYMBOL(vfs_dup_fs_context);
 
@@ -525,7 +680,7 @@ EXPORT_SYMBOL(vfs_dup_fs_context);
  * @level: 'w' for a warning, 'e' for an error.  Anything else is a notice.
  * @fmt: The format of the buffer.
  */
-void logfc(struct fc_log *__safec_nullable log, const char *__safec_nullable prefix, char level, const char *fmt, ...)
+__unsafe void logfc(struct fc_log *__safec_nullable log, const char *__safec_nullable prefix, char level, const char *fmt, ...)
 {
 	va_list va;
 	struct va_format vaf = {.fmt = fmt, .va = &va};
@@ -581,76 +736,26 @@ void logfc(struct fc_log *__safec_nullable log, const char *__safec_nullable pre
 }
 EXPORT_SYMBOL(logfc);
 
-/*
- * Free a logging structure.
- */
-static void put_fc_log(struct fs_context *fc)
-{
-	struct fc_log *__safec_nullable log = fc->log.log;
-	int i;
-
-	if (log) {
-		if (refcount_dec_and_test(&log->usage)) {
-			fc->log.log = NULL;
-			for (i = 0; i < ARRAY_SIZE(log->buffer) ; i++)
-				if (log->need_free & (1 << i))
-					kfree(log->buffer[i]);
-			kfree(log);
-		}
-	}
-}
-
 /**
  * put_fs_context - Dispose of a superblock configuration context.
  * @fc: The context to dispose of.
  */
 void put_fs_context(struct fs_context *fc)
 {
-	struct super_block *sb;
+	fc_drop_root(fc);
 
-	{
-		struct dentry *__safec_nullable root = fc->root;
+	fc_ops_free(fc);
 
-		if (root) {
-			sb = root->d_sb;
-			dput(root);
-			fc->root = NULL;
-			deactivate_super(sb);
-		}
-	}
-
-	if (fc->need_free && fc->ops && fc->ops->free)
-		fc->ops->free(fc);
-
-	security_free_mnt_opts(&fc->security);
-	put_net(fc->net_ns);
-	put_user_ns(fc->user_ns);
-	put_cred(fc->cred);
-	put_fc_log(fc);
-	put_filesystem(fc->fs_type);
-#ifdef __SAFE_C__
-	{
-		const char *__safec_nullable src = fc->source;
-
-		if (src)
-			kfree(__unsafe_null_terminated_to_indexable(src));
-	}
-#else
-	kfree(fc->source);
-#endif
-	kfree(fc);
+	fc_security_free(fc);
+	fc_put_refs(fc);
+	fc_free_source(fc);
+	fc_free_ctx(fc);
 }
 EXPORT_SYMBOL(put_fs_context);
 
 int parse_monolithic_mount_data(struct fs_context *fc, void *data)
 {
-	int (*__safec_nullable monolithic_mount_data)(struct fs_context *, void *);
-
-	monolithic_mount_data = fc->ops->parse_monolithic;
-	if (!monolithic_mount_data)
-		return generic_parse_monolithic(fc, data);
-
-	return monolithic_mount_data(fc, data);
+	return fc_ops_parse_monolithic(fc, data);
 }
 
 /*
@@ -668,8 +773,7 @@ int parse_monolithic_mount_data(struct fs_context *fc, void *data)
  */
 void vfs_clean_context(struct fs_context *fc)
 {
-	if (fc->need_free && fc->ops && fc->ops->free)
-		fc->ops->free(fc);
+	fc_ops_free(fc);
 	fc->need_free = false;
 #ifdef __SAFE_C__
 	__unsafe {
@@ -677,13 +781,8 @@ void vfs_clean_context(struct fs_context *fc)
 		fc->s_fs_info = 0;
 	}
 	fc->sb_flags = 0;
-	security_free_mnt_opts(&fc->security);
-	{
-		const char *__safec_nullable src = fc->source;
-
-		if (src)
-			kfree(__unsafe_null_terminated_to_indexable(src));
-	}
+	fc_security_free(fc);
+	fc_free_source(fc);
 	fc->source = NULL;
 #else
 	fc->fs_private = NULL;
@@ -706,7 +805,7 @@ int finish_clean_context(struct fs_context *fc)
 	if (fc->phase != FS_CONTEXT_AWAITING_RECONF)
 		return 0;
 
-	error = fc->fs_type->init_fs_context(fc);
+	error = fc_type_init(fc);
 
 	if (unlikely(error)) {
 		fc->phase = FS_CONTEXT_FAILED;

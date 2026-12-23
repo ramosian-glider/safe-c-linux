@@ -13,4 +13,5 @@ obj-$(CONFIG_DMA_MAP_BENCHMARK)		+= map_benchmark.o
 
 SAFEC_OWNERSHIP_direct.o := y
 SAFEC_OWNERSHIP_mapping.o := y
+SAFEC_OWNERSHIP_remap.o := y
 SAFEC_OWNERSHIP_swiotlb.o := y

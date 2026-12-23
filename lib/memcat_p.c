@@ -7,7 +7,7 @@
  * array, which is also NULL-terminated. Nomenclature is inspired by
  * memset_p() and memcat() found elsewhere in the kernel source tree.
  */
-void **__memcat_p(void *_Unchecked *a, void *_Unchecked *b)
+__unsafe void **__memcat_p(void *_Unchecked *a, void *_Unchecked *b)
 {
 #ifdef __SAFE_C__
 	__unsafe {

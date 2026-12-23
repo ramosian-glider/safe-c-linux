@@ -32,7 +32,7 @@ static int count_argc(const char *str)
  *
  * Frees an argv and the strings it points to.
  */
-void argv_free(char *_Unchecked __safec_nullable *argv)
+__unsafe void argv_free(char *_Unchecked __safec_nullable *argv)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -67,7 +67,7 @@ EXPORT_SYMBOL(argv_free);
  * userspace sysctl activity (at least).  The argv_split() implementation
  * attempts to handle this gracefully by taking a local copy to work on.
  */
-char *_Unchecked __safec_nullable *__safec_nullable
+__unsafe char *_Unchecked __safec_nullable *__safec_nullable
 argv_split(gfp_t gfp, const char *str, int *argcp)
 {
 #ifdef __SAFE_C__

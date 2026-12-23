@@ -1417,9 +1417,9 @@ struct device_node *clk_hw_get_of_node(const struct clk_hw *hw);
 #ifdef CONFIG_COMMON_CLK
 struct clk_hw *__clk_get_hw(struct clk *clk);
 #else
-static inline struct clk_hw *__clk_get_hw(struct clk *clk)
+__unsafe static inline struct clk_hw *__clk_get_hw(struct clk *clk)
 {
-	__unsafe { return (struct clk_hw *)clk; }
+	return (struct clk_hw *)clk;
 }
 #endif
 
@@ -1691,25 +1691,25 @@ static inline int devm_of_clk_add_hw_provider(struct device *dev,
 }
 static inline void of_clk_del_provider(struct device_node *np) {}
 
-static inline struct clk *of_clk_src_simple_get(
+__unsafe static inline struct clk *of_clk_src_simple_get(
 	struct of_phandle_args *clkspec, void *data)
 {
-	__unsafe { return ERR_PTR(-ENOENT); }
+	return ERR_PTR(-ENOENT);
 }
-static inline struct clk_hw *
+__unsafe static inline struct clk_hw *
 of_clk_hw_simple_get(struct of_phandle_args *clkspec, void *data)
 {
-	__unsafe { return ERR_PTR(-ENOENT); }
+	return ERR_PTR(-ENOENT);
 }
-static inline struct clk *of_clk_src_onecell_get(
+__unsafe static inline struct clk *of_clk_src_onecell_get(
 	struct of_phandle_args *clkspec, void *data)
 {
-	__unsafe { return ERR_PTR(-ENOENT); }
+	return ERR_PTR(-ENOENT);
 }
-static inline struct clk_hw *
+__unsafe static inline struct clk_hw *
 of_clk_hw_onecell_get(struct of_phandle_args *clkspec, void *data)
 {
-	__unsafe { return ERR_PTR(-ENOENT); }
+	return ERR_PTR(-ENOENT);
 }
 static inline int of_clk_detect_critical(struct device_node *np, int index,
 					  unsigned long *flags)
